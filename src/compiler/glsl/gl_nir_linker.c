@@ -68,7 +68,7 @@ gl_nir_opts(nir_shader *nir)
       NIR_PASS(progress, nir, nir_opt_dead_write_vars);
 
       if (nir->options->lower_to_scalar) {
-         NIR_PASS(_, nir, nir_lower_alu_to_scalar,
+         NIR_PASS(_, nir, nir_optimized_lower_alu_to_scalar,
                     nir->options->lower_to_scalar_filter, NULL);
          NIR_PASS(_, nir, nir_lower_phis_to_scalar, NULL, NULL);
       }
@@ -1340,7 +1340,7 @@ preprocess_shader(const struct pipe_screen *screen,
                  nir_var_function_temp | nir_var_shader_temp |
                  nir_var_mem_shared, NULL);
       NIR_PASS(_, nir, nir_opt_copy_prop_vars);
-      NIR_PASS(_, nir, nir_lower_alu_to_scalar,
+      NIR_PASS(_, nir, nir_optimized_lower_alu_to_scalar,
                  options->lower_to_scalar_filter, NULL);
    }
 
