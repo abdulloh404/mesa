@@ -515,7 +515,9 @@ nir_optimized_lower_alu_to_scalar(nir_shader *shader, nir_instr_filter_cb cb, co
       NIR_PASS(progress, shader,
                nir_opt_algebraic_before_vector_to_scalar_lowering);
 
-      /* Clean up any junk that the previous pass may have created. */
+      NIR_PASS(progress, shader, nir_opt_reassociate_vector_scalar_math);
+
+      /* Clean up any junk that the previous passes may have created. */
       if (progress) {
          NIR_PASS(_, shader, nir_copy_prop);
          NIR_PASS(_, shader, nir_opt_dce);
