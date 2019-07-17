@@ -1003,7 +1003,7 @@ brw_nir_optimize(nir_shader *nir,
       LOOP_OPT(nir_opt_ray_queries);
       LOOP_OPT(nir_opt_ray_query_ranges);
 
-      LOOP_OPT(nir_lower_alu_to_scalar, NULL, NULL);
+      LOOP_OPT(nir_optimized_lower_alu_to_scalar, NULL, NULL);
       LOOP_OPT(nir_lower_phis_to_scalar, NULL, NULL);
 
       LOOP_OPT(nir_copy_prop);
@@ -1269,7 +1269,7 @@ brw_preprocess_nir(const struct brw_compiler *compiler, nir_shader *nir,
 
    OPT(nir_lower_frexp);
 
-   OPT(nir_lower_alu_to_scalar, NULL, NULL);
+   OPT(nir_optimized_lower_alu_to_scalar, NULL, NULL);
 
    if (nir->info.stage == MESA_SHADER_GEOMETRY)
       OPT(nir_lower_gs_intrinsics, 0);
@@ -2129,7 +2129,7 @@ brw_postprocess_nir(nir_shader *nir, const struct brw_compiler *compiler,
       }
    }
 
-   OPT(nir_lower_alu_to_scalar, NULL, NULL);
+   OPT(nir_optimized_lower_alu_to_scalar, NULL, NULL);
 
    while (OPT(nir_opt_algebraic_distribute_src_mods)) {
       OPT(nir_opt_constant_folding);
