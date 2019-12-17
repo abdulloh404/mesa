@@ -1666,6 +1666,7 @@ all_functions = [
     "GetnHistogramARB",
     "GetnMinmaxARB",
     "GetnSeparableFilterARB",
+    "BlitFramebufferANGLE",
 ]
 
 offsets = {}
