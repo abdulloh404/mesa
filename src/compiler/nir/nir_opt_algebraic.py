@@ -847,6 +847,45 @@ optimizations.extend([
    (('ieq', 'a', ('inot', 'a')), False),
    (('ine', 'a', ('inot', 'a')), True),
 
+   # (a == b) && (a != c) <=> (a == b) && (b != c)
+   #
+   # If the first clause is true, then neither 'a' nor 'b' is NaN, and they
+   # are the same value. In that case, we can replace 'a' with 'b' in the
+   # second clause.
+   #
+   # The inot versions exist because the patterns that replace inot(condition)
+   # with the inverted condition are predicated on is_used_once. These
+   # replacements should always occur.
+   (('iand', ('feq', a, '#b'), ('inot', ('feq',  a, '#c'))), ('iand', ('feq', a, b), ('fneu', b, c))),
+   (('iand', ('feq', a, '#b'),          ('fneu', a, '#c') ), ('iand', ('feq', a, b), ('fneu', b, c))),
+   (('iand', ('feq', a, '#b'), ('inot', ('flt',  a, '#c'))), ('iand', ('feq', a, b), ('fgeu', b, c))),
+   (('iand', ('feq', a, '#b'),          ('flt',  a, '#c') ), ('iand', ('feq', a, b), ('flt',  b, c))),
+   (('iand', ('feq', a, '#b'), ('inot', ('flt',  '#c', a))), ('iand', ('feq', a, b), ('fgeu', c, b))),
+   (('iand', ('feq', a, '#b'),          ('flt',  '#c', a) ), ('iand', ('feq', a, b), ('flt',  c, b))),
+   (('iand', ('feq', a, '#b'), ('inot', ('fge',  a, '#c'))), ('iand', ('feq', a, b), ('fltu', b, c))),
+   (('iand', ('feq', a, '#b'),          ('fge',  a, '#c') ), ('iand', ('feq', a, b), ('fge',  b, c))),
+   (('iand', ('feq', a, '#b'), ('inot', ('fge',  '#c', a))), ('iand', ('feq', a, b), ('fltu', c, b))),
+   (('iand', ('feq', a, '#b'),          ('fge',  '#c', a) ), ('iand', ('feq', a, b), ('fge',  c, b))),
+
+   (('iand', ('ieq', a, '#b'), ('inot', ('ieq', a, '#c'))), ('iand', ('ieq', a, b), ('ine', b, c))),
+   (('iand', ('ieq', a, '#b'),          ('ine', a, '#c') ), ('iand', ('ieq', a, b), ('ine', b, c))),
+   (('iand', ('ieq', a, '#b'), ('inot', ('ilt', a, '#c'))), ('iand', ('ieq', a, b), ('ige', b, c))),
+   (('iand', ('ieq', a, '#b'),          ('ilt', a, '#c') ), ('iand', ('ieq', a, b), ('ilt', b, c))),
+   (('iand', ('ieq', a, '#b'), ('inot', ('ilt', '#c', a))), ('iand', ('ieq', a, b), ('ige', c, b))),
+   (('iand', ('ieq', a, '#b'),          ('ilt', '#c', a) ), ('iand', ('ieq', a, b), ('ilt', c, b))),
+   (('iand', ('ieq', a, '#b'), ('inot', ('ige', a, '#c'))), ('iand', ('ieq', a, b), ('ilt', b, c))),
+   (('iand', ('ieq', a, '#b'),          ('ige', a, '#c') ), ('iand', ('ieq', a, b), ('ige', b, c))),
+   (('iand', ('ieq', a, '#b'), ('inot', ('ige', '#c', a))), ('iand', ('ieq', a, b), ('ilt', c, b))),
+   (('iand', ('ieq', a, '#b'),          ('ige', '#c', a) ), ('iand', ('ieq', a, b), ('ige', c, b))),
+   (('iand', ('ieq', a, '#b'), ('inot', ('ult', a, '#c'))), ('iand', ('ieq', a, b), ('uge', b, c))),
+   (('iand', ('ieq', a, '#b'),          ('ult', a, '#c') ), ('iand', ('ieq', a, b), ('ult', b, c))),
+   (('iand', ('ieq', a, '#b'), ('inot', ('ult', '#c', a))), ('iand', ('ieq', a, b), ('uge', c, b))),
+   (('iand', ('ieq', a, '#b'),          ('ult', '#c', a) ), ('iand', ('ieq', a, b), ('ult', c, b))),
+   (('iand', ('ieq', a, '#b'), ('inot', ('uge', a, '#c'))), ('iand', ('ieq', a, b), ('ult', b, c))),
+   (('iand', ('ieq', a, '#b'),          ('uge', a, '#c') ), ('iand', ('ieq', a, b), ('uge', b, c))),
+   (('iand', ('ieq', a, '#b'), ('inot', ('uge', '#c', a))), ('iand', ('ieq', a, b), ('ult', c, b))),
+   (('iand', ('ieq', a, '#b'),          ('uge', '#c', a) ), ('iand', ('ieq', a, b), ('uge', c, b))),
+
    # This helps some shaders because, after some optimizations, they end up
    # with patterns like (-a < -b) || (b < a).  In an ideal world, this sort of
    # matching would be handled by CSE.
