@@ -4088,6 +4088,24 @@ for s in [8, 16]:
             ((u2u, (op, ('i2i32', aN), ('i2i32', bN))), (op, a, b)),
         ])
 
+before_vector_to_scalar_lowering_optimizations = [
+    (('fabs', ('fabs', a)), ('fabs', a)),
+    (('fabs', ('fneg', a)), ('fabs', a)),
+    (('fneg', ('fneg', a)), a),
+]
+
+for op in ['fdot2', 'fdot3', 'fdot4', 'fdph']:
+    before_vector_to_scalar_lowering_optimizations.extend([
+        # DPH is a dot-product of vec4(src0.xyz, 1.0) with src1.  The
+        # reassociation only works when the multiply is with src1. The other
+        # dot-products are marked commutative, so the order doesn't matter for
+        # them.
+        ((f'~{op}', a, ('fmul(is_used_once)', 'b(is_scalar)', c)), ('fmul', 'b.x', (op, a, c))),
+        ((f'~{op}', a, ('fneg(is_used_once)', ('fmul(is_used_once)', 'b(is_scalar)', c))), ('fmul', ('fneg', 'b.x'), (op, a, c))),
+        ((f'~{op}', a, ('fabs(is_used_once)', ('fmul(is_used_once)', 'b(is_scalar)', c))), ('fmul', ('fabs', 'b.x'), (op, a, ('fabs', c)))),
+        ((f'~{op}', a, ('fneg(is_used_once)', ('fabs(is_used_once)', ('fmul(is_used_once)', 'b(is_scalar)', c)))), ('fmul', ('fneg', ('fabs', 'b.x')), (op, a, ('fabs', c)))),
+    ])
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--out', required=True)
 args = parser.parse_args()
@@ -4106,3 +4124,5 @@ with open(args.out, "w", encoding='utf-8') as f:
                                         integer_promotion_optimizations).render())
     f.write(nir_algebraic.AlgebraicPass("nir_opt_reassociate_matrix_mul",
                                         mat_mul_optimizations).render())
+    f.write(nir_algebraic.AlgebraicPass("nir_opt_algebraic_before_vector_to_scalar_lowering",
+                                        before_vector_to_scalar_lowering_optimizations).render())
