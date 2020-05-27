@@ -756,6 +756,30 @@ is_lower_half_zero(UNUSED struct hash_table *ht, const nir_alu_instr *instr,
 }
 
 static inline bool
+is_scalar(UNUSED struct hash_table *ht, const nir_alu_instr *instr,
+          unsigned src, unsigned num_components, const uint8_t *swizzle)
+{
+   if (nir_src_num_components(instr->src[src].src) == 1)
+      return true;
+
+   if (nir_src_is_const(instr->src[src].src)) {
+      const int64_t v = nir_src_comp_as_int(instr->src[src].src, swizzle[0]);
+
+      for (unsigned i = 1; i < num_components; i++) {
+         if (v != nir_src_comp_as_int(instr->src[src].src, swizzle[i]))
+            return false;
+      }
+
+      return true;
+   }
+
+   /* An ALU source is scalar if all of the used components come from the same
+    * component of the source SSA value.
+    */
+   return nir_is_same_comp_swizzle(swizzle, num_components);
+}
+
+static inline bool
 is_upper_half_negative_one(UNUSED struct hash_table *ht, const nir_alu_instr *instr,
                            unsigned src, unsigned num_components,
                            const uint8_t *swizzle)
