@@ -1004,9 +1004,6 @@ brw_nir_optimize(nir_shader *nir,
       LOOP_OPT(nir_opt_ray_query_ranges);
 
       LOOP_OPT(nir_lower_alu_to_scalar, NULL, NULL);
-
-      LOOP_OPT(nir_copy_prop);
-
       LOOP_OPT(nir_lower_phis_to_scalar, NULL, NULL);
 
       LOOP_OPT(nir_copy_prop);
