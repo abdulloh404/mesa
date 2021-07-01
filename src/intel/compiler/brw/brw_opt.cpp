@@ -95,6 +95,8 @@ brw_optimize(brw_shader &s)
     */
    OPT(brw_opt_mac);
 
+   OPT(brw_lower_bool2flag);
+
    if (OPT(brw_lower_load_reg)) {
       OPT(brw_opt_copy_propagation);
       OPT(brw_opt_register_coalesce);

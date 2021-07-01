@@ -997,6 +997,22 @@ public:
       return retype(inst->dst, src0.type);
    }
 
+   brw_inst *
+   BOOL2FLAG(const brw_reg &src, brw_conditional_mod condition) const
+   {
+      assert(src.type == BRW_TYPE_UD || src.type == BRW_TYPE_D);
+      assert(condition == BRW_CONDITIONAL_Z ||
+             condition == BRW_CONDITIONAL_NZ);
+
+      brw_inst *inst = emit(SHADER_OPCODE_BOOL2FLAG,
+                            null_reg_d(),
+                            retype(src, BRW_TYPE_D));
+
+      inst->conditional_mod = condition;
+
+      return inst;
+   }
+
    brw_shader *shader;
 
    brw_inst *BREAK()    const { return emit(BRW_OPCODE_BREAK); }

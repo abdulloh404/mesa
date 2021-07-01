@@ -1064,3 +1064,27 @@ brw_lower_indirect_mov(brw_shader &s)
    return progress;
 }
 
+bool
+brw_lower_bool2flag(brw_shader &s)
+{
+   bool progress = false;
+
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
+      if (inst->opcode != SHADER_OPCODE_BOOL2FLAG)
+         continue;
+
+      assert(inst->conditional_mod == BRW_CONDITIONAL_Z ||
+             inst->conditional_mod == BRW_CONDITIONAL_NZ);
+      assert(inst->src[0].type == BRW_TYPE_UD ||
+             inst->src[0].type == BRW_TYPE_D);
+      assert(inst->dst.is_null());
+
+      inst->opcode = BRW_OPCODE_MOV;
+      progress = true;
+   }
+
+   if (progress)
+      s.invalidate_analysis(BRW_DEPENDENCY_INSTRUCTIONS);
+
+   return progress;
+}

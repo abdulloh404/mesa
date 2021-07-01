@@ -545,6 +545,18 @@ enum ENUM_PACKED opcode {
 
    SHADER_OPCODE_LSC_FILL,
    SHADER_OPCODE_LSC_SPILL,
+
+   /**
+    * Convert a bool32 to flags.
+    *
+    * The source of this instruction is assumed to have either the value 0
+    * (false) or ~0 (true). Generated during translation from NIR to backend
+    * IR, this is used as a form of ad-hoc dataflow analysis. Backend
+    * optimizations can infer that the value of the source must be 0 or ~0
+    * where as such inferences cannot be made of 'cmp.nz null, src0, 0' or
+    * 'mov.nz null, src0' instructions.
+    */
+   SHADER_OPCODE_BOOL2FLAG,
 };
 
 enum send_srcs {
