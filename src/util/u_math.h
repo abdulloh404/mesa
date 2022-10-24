@@ -831,9 +831,10 @@ util_quantize_range_granularity(float value, float min, float max,
  * precision would have no effect anyway.
  */
 static inline float
-util_quantize_lod_bias(float lod)
+util_quantize_lod_bias(float lod, float max_texture_lod_bias)
 {
-   return util_quantize_range_granularity(lod, -32, 31, 1.0f / 256);
+   return util_quantize_range_granularity(lod, -max_texture_lod_bias,
+                                          max_texture_lod_bias, 1.0f / 256);
 }
 
 /**
