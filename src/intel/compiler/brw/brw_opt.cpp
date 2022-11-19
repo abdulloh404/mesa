@@ -95,6 +95,13 @@ brw_optimize(brw_shader &s)
     */
    OPT(brw_opt_mac);
 
+   if (OPT(brw_opt_select)) {
+      OPT(brw_opt_dead_code_eliminate);
+
+      if (OPT(brw_opt_cmod_propagation))
+         OPT(brw_opt_dead_code_eliminate);
+   }
+
    OPT(brw_lower_bool2flag);
 
    if (OPT(brw_lower_load_reg)) {

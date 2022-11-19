@@ -382,6 +382,7 @@ bool brw_opt_remove_redundant_halts(brw_shader &s);
 bool brw_opt_saturate_propagation(brw_shader &s);
 bool brw_opt_send_gather_to_send(brw_shader &s);
 bool brw_opt_send_to_send_gather(brw_shader &s);
+bool brw_opt_select(brw_shader &s);
 bool brw_opt_split_sends(brw_shader &s);
 bool brw_opt_split_virtual_grfs(brw_shader &s);
 bool brw_opt_zero_samples(brw_shader &s);
