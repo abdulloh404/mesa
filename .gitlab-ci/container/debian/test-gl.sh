@@ -50,6 +50,7 @@ EPHEMERAL=(
     patch
     pkgconf
     python-is-python3
+    python3-jsonschema
     xz-utils
 )
 
@@ -110,9 +111,10 @@ DEQP_TARGET=surfaceless \
 
 rm -rf /VK-GL-CTS
 
-############### Build validation layer for zink
+############### Build validation and profiles layers for zink
 
 . .gitlab-ci/container/build-vulkan-validation.sh
+. .gitlab-ci/container/build-vulkan-profiles.sh
 
 
 ############### Build SKQP
