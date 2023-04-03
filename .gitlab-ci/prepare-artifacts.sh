@@ -53,6 +53,7 @@ for f in \
   .gitlab-ci/*-runner.sh \
   .gitlab-ci/bin/structured_logger.py \
   .gitlab-ci/bin/custom_logger.py \
+  src/gallium/drivers/zink/VP_ZINK_requirements.json \
 ; do
   cp -Rp "$f" install/
 done
