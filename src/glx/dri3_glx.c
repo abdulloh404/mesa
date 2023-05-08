@@ -507,8 +507,10 @@ dri3_create_screen(int screen, struct glx_display * priv, bool driver_name_is_in
           * will not crash. Also need this check since image extension
           * pointer from render gpu is shared with display gpu. Image
           * extension pointer is shared because it keeps things simple.
+          * let virtio_gpu pass the check as it only has a mesa driver.
           */
-         if (strcmp(driverName, driverNameDisplayGPU) == 0) {
+         if (strcmp(driverName, driverNameDisplayGPU) == 0 ||
+             strcmp(driverNameDisplayGPU, "virtio_gpu") == 0) {
             psc->driScreenDisplayGPU = driCreateNewScreen3(screen, psc->fd_display_gpu,
                                                            loader_extensions,
                                                            DRI_SCREEN_DRI3,
