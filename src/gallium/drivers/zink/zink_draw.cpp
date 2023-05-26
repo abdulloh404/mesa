@@ -477,8 +477,12 @@ emit_dynamic_state(struct zink_context *ctx, bool pipeline_changed, unsigned num
             VKCTX(CmdSetDepthClipEnableEXT)(bs->cmdbuf, rast_state->hw_state.depth_clip);
          if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_RAST_CLAMP))
             VKCTX(CmdSetDepthClampEnableEXT)(bs->cmdbuf, rast_state->hw_state.depth_clamp);
-         if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_RAST_POLYGON))
-            VKCTX(CmdSetPolygonModeEXT)(bs->cmdbuf, (VkPolygonMode)rast_state->hw_state.polygon_mode);
+         if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_RAST_POLYGON)) {
+            if (zink_get_fs_key(ctx)->lower_line_smooth)
+               VKCTX(CmdSetPolygonModeEXT)(bs->cmdbuf, VK_POLYGON_MODE_FILL);
+            else
+               VKCTX(CmdSetPolygonModeEXT)(bs->cmdbuf, (VkPolygonMode)rast_state->hw_state.polygon_mode);
+         }
          if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_RAST_HALFZ))
             VKCTX(CmdSetDepthClipNegativeOneToOneEXT)(bs->cmdbuf, !rast_state->hw_state.clip_halfz);
          if (ctx->ds3_states & BITFIELD_BIT(ZINK_DS3_RAST_PV))
@@ -700,6 +704,8 @@ zink_draw(struct pipe_context *pctx,
 
    if ((mode_changed || prim_changed || rast_state_changed || ctx->gfx_pipeline_state.modules_changed)) {
       zink_set_primitive_emulation_keys(ctx);
+      if (zink_get_fs_key(ctx)->lower_line_smooth)
+         rast_state_changed = true;
    }
 
    if (index_buffer) {
