@@ -463,7 +463,11 @@ emit_dynamic_state(struct zink_context *ctx, bool pipeline_changed, unsigned num
    if (BATCH_CHANGED || ctx->rast_state_changed) {
       if (DYNAMIC_STATE != ZINK_NO_DYNAMIC_STATE) {
          VKCTX(CmdSetFrontFace)(bs->cmdbuf, (VkFrontFace)ctx->gfx_pipeline_state.dyn_state1.front_face);
-         VKCTX(CmdSetCullMode)(bs->cmdbuf, ctx->gfx_pipeline_state.dyn_state1.cull_mode);
+
+         if (ctx->gfx_pipeline_state.rast_prim == MESA_PRIM_LINES)
+            VKCTX(CmdSetCullMode)(bs->cmdbuf, VK_CULL_MODE_NONE);
+         else
+            VKCTX(CmdSetCullMode)(bs->cmdbuf, ctx->gfx_pipeline_state.dyn_state1.cull_mode);
       }
 
       if (DYNAMIC_STATE >= ZINK_DYNAMIC_STATE3) {
