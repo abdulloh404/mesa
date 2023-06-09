@@ -50,8 +50,9 @@ is_color_output(nir_shader *shader, int location)
 }
 
 static bool
-lower_intrinsic(nir_builder *b, nir_intrinsic_instr *intr, nir_shader *shader)
+lower_intrinsic(nir_builder *b, nir_intrinsic_instr *intr)
 {
+   nir_shader *shader = b->shader;
    int loc = -1;
 
    switch (intr->intrinsic) {
@@ -78,7 +79,7 @@ static bool
 lower_instr(nir_builder *b, nir_instr *instr, void *cb_data)
 {
    if (instr->type == nir_instr_type_intrinsic)
-      return lower_intrinsic(b, nir_instr_as_intrinsic(instr), cb_data);
+      return lower_intrinsic(b, nir_instr_as_intrinsic(instr));
    return false;
 }
 
@@ -88,5 +89,5 @@ nir_lower_clamp_color_outputs(nir_shader *shader)
    assert(shader->info.io_lowered);
    return nir_shader_instructions_pass(shader, lower_instr,
                                        nir_metadata_control_flow,
-                                       shader);
+                                       NULL);
 }
