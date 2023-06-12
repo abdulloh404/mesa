@@ -1155,6 +1155,8 @@ zink_init_screen_caps(struct zink_screen *screen)
 
    caps->string_marker = screen->instance_info->have_EXT_debug_utils;
 
+   caps->fragment_color_clamped = screen->optimal_keys;
+
    caps->min_line_width =
    caps->min_line_width_aa =
       screen->info.feats.features.wideLines ?
