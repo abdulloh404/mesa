@@ -107,6 +107,8 @@ fields[member_idx].offset = offsetof(struct zink_gfx_push_constant, field);
    PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_LINE_STIPPLE_PATTERN, line_stipple_pattern);
    PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_VIEWPORT_SCALE, viewport_scale);
    PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_LINE_WIDTH, line_width);
+   PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_FLAT_MASK, flat_mask);
+   PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_PV_LAST_VERT, pv_last_vert);
 
    pushconst = nir_variable_create(nir, nir_var_mem_push_const,
                                    glsl_struct_type(fields, ZINK_GFX_PUSHCONST_MAX, "struct", false),
@@ -1187,52 +1189,6 @@ zink_create_quads_emulation_gs(const nir_shader_compiler_options *options,
    return nir;
 }
 
-static bool
-lower_system_values_to_inlined_uniforms_instr(nir_builder *b,
-                                              nir_intrinsic_instr *intrin,
-                                              void *data)
-{
-   int inlined_uniform_offset;
-   switch (intrin->intrinsic) {
-   case nir_intrinsic_load_flat_mask:
-      inlined_uniform_offset = ZINK_INLINE_VAL_FLAT_MASK * sizeof(uint32_t);
-      break;
-   case nir_intrinsic_load_provoking_last:
-      inlined_uniform_offset = ZINK_INLINE_VAL_PV_LAST_VERT * sizeof(uint32_t);
-      break;
-   default:
-      return false;
-   }
-
-   b->cursor = nir_before_instr(&intrin->instr);
-   assert(intrin->def.bit_size == 32 || intrin->def.bit_size == 64);
-   /* nir_inline_uniforms can't handle bit_size != 32 (it will silently ignore
-    * anything with a different bit_size) so we need to split the load. */
-   int num_dwords = intrin->def.bit_size / 32;
-   nir_def *dwords[2] = {NULL};
-   for (unsigned i = 0; i < num_dwords; i++)
-      dwords[i] = nir_load_ubo(b, 1, 32, nir_imm_int(b, 0),
-                                   nir_imm_int(b, inlined_uniform_offset + i),
-                                   .align_mul = intrin->def.bit_size / 8,
-                                   .align_offset = 0,
-                                   .range_base = 0, .range = ~0);
-   nir_def *new_dest_def;
-   if (intrin->def.bit_size == 32)
-      new_dest_def = dwords[0];
-   else
-      new_dest_def = nir_pack_64_2x32_split(b, dwords[0], dwords[1]);
-   nir_def_replace(&intrin->def, new_dest_def);
-   return true;
-}
-
-bool
-zink_lower_system_values_to_inlined_uniforms(nir_shader *nir)
-{
-   return nir_shader_intrinsics_pass(nir,
-                                       lower_system_values_to_inlined_uniforms_instr,
-                                       nir_metadata_control_flow, NULL);
-}
-
 /* from radeonsi */
 static unsigned
 amd_varying_expression_max_cost(nir_shader *producer, nir_shader *consumer)
@@ -1258,6 +1214,44 @@ amd_varying_expression_max_cost(nir_shader *producer, nir_shader *consumer)
    default:
       UNREACHABLE("unexpected shader stage");
    }
+}
+
+static bool
+lower_system_values_to_push_constants(nir_builder *b, nir_intrinsic_instr *intrin, void *data)
+{
+   int push_constant_index;
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_load_flat_mask:
+      push_constant_index = ZINK_GFX_PUSHCONST_FLAT_MASK;
+      break;
+   case nir_intrinsic_load_provoking_last:
+      push_constant_index = ZINK_GFX_PUSHCONST_PV_LAST_VERT;
+      break;
+   default:
+      return false;
+   }
+
+   b->cursor = nir_instr_remove(&intrin->instr);
+
+   int num_dwords = intrin->def.bit_size / 32;
+   nir_def *dwords = NULL;
+   for (unsigned i = 0; i < num_dwords; i++)
+      dwords = nir_load_push_constant_zink(b, 2, 32,
+                                           nir_imm_int(b, push_constant_index));
+   nir_def *new_dest_def;
+   if (intrin->def.bit_size == 32)
+      new_dest_def = dwords;
+   else
+      new_dest_def = nir_pack_64_2x32_split(b, nir_channel(b, dwords, 0), nir_channel(b, dwords, 1));
+   nir_def_rewrite_uses(&intrin->def, new_dest_def);
+   return true;
+}
+
+bool
+zink_lower_system_values_to_push_constants(nir_shader *nir)
+{
+   return nir_shader_intrinsics_pass(nir, lower_system_values_to_push_constants,
+                                     nir_metadata_control_flow, NULL);
 }
 
 void

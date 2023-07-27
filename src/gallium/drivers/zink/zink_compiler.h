@@ -30,8 +30,6 @@
 #define ZINK_WORKGROUP_SIZE_Y 2
 #define ZINK_WORKGROUP_SIZE_Z 3
 #define ZINK_VARIABLE_SHARED_MEM 4
-#define ZINK_INLINE_VAL_FLAT_MASK 0
-#define ZINK_INLINE_VAL_PV_LAST_VERT 2
 
 /* stop inlining shaders if they have >limit ssa vals after inlining:
  * recompile time isn't worth the inline
@@ -57,7 +55,7 @@ zink_create_quads_emulation_gs(const nir_shader_compiler_options *options,
                                const nir_shader *prev_stage);
 
 bool
-zink_lower_system_values_to_inlined_uniforms(nir_shader *nir);
+zink_lower_system_values_to_push_constants(nir_shader *nir);
 
 void
 zink_screen_init_compiler(struct zink_screen *screen);
