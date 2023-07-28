@@ -722,6 +722,21 @@ zink_bind_rasterizer_state(struct pipe_context *pctx, void *cso)
 
       if (!screen->optimal_keys)
          zink_update_gs_key_rectangular_line(ctx);
+
+      if (screen->optimal_keys) {
+         struct zink_st_variant_key *key = &ctx->gfx_pipeline_state.st_key;
+
+        if ((zink_get_st_small_key(ctx)->clamp_color) != ctx->rast_state->base.clamp_fragment_color)
+           zink_set_st_small_key(ctx)->clamp_color = ctx->rast_state->base.clamp_fragment_color;
+
+        if ((zink_get_st_small_key(ctx)->lower_flatshade) != ctx->rast_state->base.flatshade)
+           zink_set_st_small_key(ctx)->lower_flatshade = ctx->rast_state->base.flatshade;
+
+        key->ucp_enables = ctx->rast_state->base.clip_plane_enable;
+
+        if ((zink_get_st_small_key(ctx)->lower_ucp) != !!key->ucp_enables)
+           zink_set_st_small_key(ctx)->lower_ucp = !!key->ucp_enables;
+      }
    }
 }
 

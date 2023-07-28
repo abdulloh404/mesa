@@ -128,7 +128,7 @@ zink_mesh_program_update_optimal(struct zink_context *ctx);
 
 
 struct zink_gfx_library_key *
-zink_create_pipeline_lib(struct zink_screen *screen, struct zink_gfx_program *prog, struct zink_gfx_pipeline_state *state);
+zink_create_pipeline_lib(struct zink_screen *screen, struct zink_gfx_program *prog, struct zink_gfx_pipeline_state *state, bool compile_uber);
 uint32_t hash_gfx_output(const void *key);
 uint32_t hash_gfx_output_ds3(const void *key);
 uint32_t hash_gfx_input(const void *key);
@@ -159,7 +159,7 @@ zink_create_gfx_program(struct zink_context *ctx,
                         struct zink_shader **stages,
                         unsigned vertices_per_patch,
                         uint32_t gfx_hash,
-                        bool is_mesh);
+                        bool is_mesh, bool variant);
 
 void
 zink_destroy_gfx_program(struct zink_screen *screen,
@@ -405,6 +405,27 @@ zink_set_zs_needs_shader_swizzle_key(struct zink_context *ctx, mesa_shader_stage
       zink_set_shader_key_base(ctx, pstage)->needs_zs_shader_swizzle = enable;
 }
 
+static inline const union zink_st_small_key *
+zink_get_st_small_key(struct zink_context *ctx)
+{
+   assert(zink_screen(ctx->base.screen)->optimal_keys);
+   return &ctx->gfx_pipeline_state.st_key.small_key;
+}
+
+static inline union zink_st_small_key *
+zink_set_st_small_key(struct zink_context *ctx)
+{
+   ctx->dirty_gfx_stages |= ctx->shader_stages & (MESA_SHADER_VERTEX | MESA_SHADER_GEOMETRY | MESA_SHADER_FRAGMENT);
+   assert(zink_screen(ctx->base.screen)->optimal_keys);
+   return &ctx->gfx_pipeline_state.st_key.small_key;
+}
+
+static inline bool
+needs_st_emulation(struct zink_context *ctx)
+{
+   return ctx->gfx_pipeline_state.st_key.small_key.val != 0;
+}
+
 ALWAYS_INLINE static bool
 zink_can_use_pipeline_libs(const struct zink_context *ctx)
 {
@@ -462,6 +483,14 @@ zink_can_use_shader_objects_mesh(const struct zink_context *ctx)
           !ctx->gfx_pipeline_state.force_persample_interp &&
           !ctx->gfx_pipeline_state.min_samples &&
           !ctx->fb_state.viewmask;
+}
+
+ALWAYS_INLINE static bool
+zink_can_use_uber(struct zink_context *ctx)
+{
+   bool generated_tcs = ctx->gfx_stages[MESA_SHADER_TESS_EVAL] && !ctx->gfx_stages[MESA_SHADER_TESS_CTRL];
+   return zink_shader_key_optimal_no_tcs(ctx->gfx_pipeline_state.optimal_key) == ZINK_SHADER_KEY_OPTIMAL_DEFAULT &&
+      zink_can_use_pipeline_libs(ctx) && (!generated_tcs || ctx->gfx_pipeline_state.dyn_state2.vertices_per_patch == 3);
 }
 
 bool

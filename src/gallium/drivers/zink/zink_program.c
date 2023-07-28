@@ -41,6 +41,7 @@
 #include "nir_serialize.h"
 #include "nir.h"
 #include "nir/nir_draw_helpers.h"
+#include "util/u_queue.h"
 
 /* for pipeline cache */
 #define XXH_INLINE_ALL
@@ -48,8 +49,33 @@
 
 static void
 gfx_program_precompile_job(void *data, void *gdata, int thread_index);
+static void
+precompile_variant_job(void *data, void *gdata, int thread_index);
+static void
+precompile_variant_separate_shader_job(void *data, void *gdata, int thread_index);
 struct zink_gfx_program *
 create_gfx_program_separable(struct zink_context *ctx, struct zink_shader **stages, unsigned vertices_per_patch, bool is_mesh);
+
+struct precompile_variant_data {
+   struct zink_gfx_program *prog;
+   struct zink_gfx_pipeline_state state;
+};
+
+struct precompile_separate_variant_data {
+   struct zink_program *prog;
+   struct zink_shader_module *zm;
+   struct zink_shader *zs;
+   struct blob *blob;
+   bool uses_shobj;
+   struct zink_shader_key key;
+   struct zink_st_variant_key st_key;
+   bool has_key;
+};
+
+struct program_variant_key {
+   uint32_t key, st_key;
+   struct zink_gfx_program *prog;
+};
 
 void
 debug_describe_zink_gfx_program(char *buf, const struct zink_gfx_program *ptr)
@@ -69,9 +95,9 @@ shader_key_matches_tcs_nongenerated(const struct zink_shader_module *zm, const s
    if (zm->num_uniforms != num_uniforms || zm->has_nonseamless != !!key->base.nonseamless_cube_mask ||
        zm->needs_zs_shader_swizzle != key->base.needs_zs_shader_swizzle)
       return false;
-   const uint32_t nonseamless_size = zm->has_nonseamless ? sizeof(uint32_t) : 0;
-   return (!nonseamless_size || !memcmp(zm->key + zm->key_size, &key->base.nonseamless_cube_mask, nonseamless_size)) &&
-          (!num_uniforms || !memcmp(zm->key + zm->key_size + nonseamless_size,
+   const uint32_t nonseamless_size = zm->has_nonseamless ? sizeof(union zink_st_small_key) : 0;
+   return (!nonseamless_size || !memcmp(zm->key + zm->key_size + sizeof(union zink_st_small_key), &key->base.nonseamless_cube_mask, nonseamless_size)) &&
+          (!num_uniforms || !memcmp(zm->key + zm->key_size + sizeof(union zink_st_small_key) + nonseamless_size,
                                     key->base.inlined_uniform_values, zm->num_uniforms * sizeof(uint32_t)));
 }
 
@@ -84,13 +110,13 @@ shader_key_matches(const struct zink_shader_module *zm,
    if (has_inline) {
       if (zm->num_uniforms != num_uniforms ||
           (num_uniforms &&
-           memcmp(zm->key + zm->key_size + nonseamless_size,
+           memcmp(zm->key + zm->key_size + sizeof(union zink_st_small_key) + nonseamless_size,
                   key->base.inlined_uniform_values, zm->num_uniforms * sizeof(uint32_t))))
          return false;
    }
    if (!has_nonseamless) {
       if (zm->has_nonseamless != !!key->base.nonseamless_cube_mask ||
-          (nonseamless_size && memcmp(zm->key + zm->key_size, &key->base.nonseamless_cube_mask, nonseamless_size)))
+          (nonseamless_size && memcmp(zm->key + zm->key_size + sizeof(union zink_st_small_key), &key->base.nonseamless_cube_mask, nonseamless_size)))
          return false;
    }
    if (zm->needs_zs_shader_swizzle != key->base.needs_zs_shader_swizzle)
@@ -142,18 +168,19 @@ create_shader_module_for_stage(struct zink_context *ctx, struct zink_screen *scr
    const bool is_nongenerated_tcs = stage == MESA_SHADER_TESS_CTRL && !zs->non_fs.is_generated;
    const bool shadow_needs_shader_swizzle = key->base.needs_zs_shader_swizzle ||
                                             (stage == MESA_SHADER_FRAGMENT && key->key.fs.base.shadow_needs_shader_swizzle);
-   zm = malloc(sizeof(struct zink_shader_module) + key->size +
+   zm = malloc(sizeof(struct zink_shader_module) + sizeof(union zink_st_small_key) + key->size +
                (!has_nonseamless ? nonseamless_size : 0) + inline_size * sizeof(uint32_t) +
                (shadow_needs_shader_swizzle ? sizeof(struct zink_zs_swizzle_key) : 0));
    if (!zm) {
       return NULL;
    }
+   util_queue_fence_init(&zm->fence);
    unsigned patch_vertices = state->shader_keys.key[MESA_SHADER_TESS_CTRL].key.tcs.patch_vertices;
    if (stage == MESA_SHADER_TESS_CTRL && zs->non_fs.is_generated && zs->spirv) {
       assert(ctx); //TODO async
       zm->obj = zink_shader_tcs_compile(screen, zs, patch_vertices, prog->base.uses_shobj, &prog->base);
    } else {
-      zm->obj = zink_shader_compile(screen, prog->base.uses_shobj, zs, zink_shader_blob_deserialize(screen, &prog->blobs[stage]), key, &ctx->di.zs_swizzle[stage], &prog->base);
+      zm->obj = zink_shader_compile(screen, prog->base.uses_shobj, zs, zink_shader_blob_deserialize(screen, &prog->blobs[stage]), key, &state->st_key, false, &ctx->di.zs_swizzle[stage], &prog->base);
    }
    if (!zm->obj.mod) {
       FREE(zm);
@@ -168,20 +195,22 @@ create_shader_module_for_stage(struct zink_context *ctx, struct zink_screen *scr
       zm->key_size = 0;
       memset(zm->key, 0, key->size);
    }
+   uint16_t st_val = state->st_key.small_key.val;
+   memcpy(zm->key + key->size, &st_val, sizeof(st_val));
    if (!has_nonseamless && nonseamless_size) {
       /* nonseamless mask gets added to base key if it exists */
-      memcpy(zm->key + key->size, &key->base.nonseamless_cube_mask, nonseamless_size);
+      memcpy(zm->key + key->size + sizeof(st_val), &key->base.nonseamless_cube_mask, nonseamless_size);
    }
    zm->needs_zs_shader_swizzle = shadow_needs_shader_swizzle;
    zm->has_nonseamless = has_nonseamless ? 0 : !!nonseamless_size;
    if (inline_size)
-      memcpy(zm->key + key->size + nonseamless_size, key->base.inlined_uniform_values, inline_size * sizeof(uint32_t));
+      memcpy(zm->key + key->size + sizeof(st_val) + nonseamless_size, key->base.inlined_uniform_values, inline_size * sizeof(uint32_t));
    if (stage == MESA_SHADER_TESS_CTRL && zs->non_fs.is_generated)
       zm->hash = patch_vertices;
    else
       zm->hash = shader_module_hash(zm);
    if (unlikely(shadow_needs_shader_swizzle)) {
-      memcpy(zm->key + key->size + nonseamless_size + inline_size * sizeof(uint32_t), &ctx->di.zs_swizzle[stage], sizeof(struct zink_zs_swizzle_key));
+      memcpy(zm->key + key->size + sizeof(st_val) + nonseamless_size + inline_size * sizeof(uint32_t), &ctx->di.zs_swizzle[stage], sizeof(struct zink_zs_swizzle_key));
       zm->hash ^= _mesa_hash_data(&ctx->di.zs_swizzle[stage], sizeof(struct zink_zs_swizzle_key));
    }
    zm->default_variant = !shadow_needs_shader_swizzle && !inline_size && !util_dynarray_contains(&prog->shader_cache[stage][0][0], void*);
@@ -219,9 +248,12 @@ get_shader_module_for_stage(struct zink_context *ctx, struct zink_screen *screen
             continue;
          if (!shader_key_matches(iter, key, inline_size, has_inline, has_nonseamless))
             continue;
+         uint16_t st_val = state->st_key.small_key.val;
+         if (memcmp(iter->key + iter->key_size, &st_val, sizeof(st_val)))
+            continue;
          if (unlikely(shadow_needs_shader_swizzle)) {
             /* shadow swizzle data needs a manual compare since it's so fat */
-            if (memcmp(iter->key + iter->key_size + nonseamless_size + iter->num_uniforms * sizeof(uint32_t),
+            if (memcmp(iter->key + iter->key_size + sizeof(st_val) + nonseamless_size + iter->num_uniforms * sizeof(uint32_t),
                        &ctx->di.zs_swizzle[stage], sizeof(struct zink_zs_swizzle_key)))
                continue;
          }
@@ -241,7 +273,8 @@ ALWAYS_INLINE static struct zink_shader_module *
 create_shader_module_for_stage_optimal(struct zink_context *ctx, struct zink_screen *screen,
                                        struct zink_shader *zs, struct zink_gfx_program *prog,
                                        mesa_shader_stage stage,
-                                       struct zink_gfx_pipeline_state *state)
+                                       struct zink_gfx_pipeline_state *state,
+                                       bool unpopulated, bool compile_uber)
 {
    struct zink_shader_module *zm;
    uint16_t *key;
@@ -258,23 +291,30 @@ create_shader_module_for_stage_optimal(struct zink_context *ctx, struct zink_scr
       key = NULL;
    }
    size_t key_size = sizeof(uint16_t);
-   zm = calloc(1, sizeof(struct zink_shader_module) + (key ? key_size : 0) + (unlikely(shadow_needs_shader_swizzle) ? sizeof(struct zink_zs_swizzle_key) : 0));
+   zm = calloc(1, sizeof(struct zink_shader_module) +
+               sizeof(union zink_st_small_key) +
+               (key ? key_size : 0) +
+               (unlikely(shadow_needs_shader_swizzle) ? sizeof(struct zink_zs_swizzle_key) : 0));
    if (!zm) {
       return NULL;
    }
-   if (stage == MESA_SHADER_TESS_CTRL && zs->non_fs.is_generated && zs->spirv) {
-      assert(ctx || screen->info.dynamic_state2_feats.extendedDynamicState2PatchControlPoints);
-      unsigned patch_vertices = 3;
-      if (ctx) {
-         struct zink_tcs_key *tcs = (struct zink_tcs_key*)key;
-         patch_vertices = tcs->patch_vertices;
-      }
-      zm->obj = zink_shader_tcs_compile(screen, zs, patch_vertices, prog->base.uses_shobj, &prog->base);
-   } else {
-      zm->obj = zink_shader_compile(screen, prog->base.uses_shobj, zs, zink_shader_blob_deserialize(screen, &prog->blobs[stage]),
-                                    (struct zink_shader_key*)key, shadow_needs_shader_swizzle ? &ctx->di.zs_swizzle[stage] : NULL, &prog->base);
+   util_queue_fence_init(&zm->fence);
+   if (!unpopulated) {
+        if (stage == MESA_SHADER_TESS_CTRL && zs->non_fs.is_generated && zs->spirv) {
+           assert(ctx || screen->info.dynamic_state2_feats.extendedDynamicState2PatchControlPoints);
+           unsigned patch_vertices = 3;
+           if (ctx) {
+                   struct zink_tcs_key *tcs = (struct zink_tcs_key*)key;
+                   patch_vertices = tcs->patch_vertices;
+           }
+           zm->obj = zink_shader_tcs_compile(screen, zs, patch_vertices, prog->base.uses_shobj, &prog->base);
+        } else {
+           zm->obj = zink_shader_compile(screen, prog->base.uses_shobj, zs, zink_shader_blob_deserialize(screen, &prog->blobs[stage]),
+                                           (struct zink_shader_key*)key, &state->st_key, compile_uber,
+                                           shadow_needs_shader_swizzle ? &ctx->di.zs_swizzle[stage] : NULL, &prog->base);
+        }
    }
-   if (!zm->obj.mod) {
+   if (!zm->obj.mod && !unpopulated) {
       FREE(zm);
       return NULL;
    }
@@ -288,9 +328,17 @@ create_shader_module_for_stage_optimal(struct zink_context *ctx, struct zink_scr
       *data = (*key) & mask;
       if (unlikely(shadow_needs_shader_swizzle))
          memcpy(&data[1], &ctx->di.zs_swizzle[stage], sizeof(struct zink_zs_swizzle_key));
+      uint16_t st_val = state->st_key.small_key.val;
+      uint8_t *p = (uint8_t*)&data[1];
+      if (unlikely(shadow_needs_shader_swizzle))
+         p += sizeof(struct zink_zs_swizzle_key);
+      memcpy(p, &st_val, sizeof(st_val));
    }
    zm->default_variant = !util_dynarray_contains(&prog->shader_cache[stage][0][0], void*);
-   util_dynarray_append(&prog->shader_cache[stage][0][0], zm);
+   if (!compile_uber)
+      util_dynarray_append(&prog->shader_cache[stage][0][0], zm);
+   else
+      util_dynarray_append(&prog->uber_modules, zm);
    return zm;
 }
 
@@ -298,7 +346,7 @@ ALWAYS_INLINE static struct zink_shader_module *
 get_shader_module_for_stage_optimal_key(struct zink_context *ctx, struct zink_screen *screen,
                                         struct zink_shader *zs, struct zink_gfx_program *prog,
                                         mesa_shader_stage stage,
-                                        struct zink_gfx_pipeline_state *state, uint16_t *key)
+                                        struct zink_gfx_pipeline_state *state, uint16_t *key, uint16_t *st_key)
 {
    /* non-generated tcs won't use the shader key */
    const bool is_nongenerated_tcs = stage == MESA_SHADER_TESS_CTRL && !zs->non_fs.is_generated;
@@ -324,6 +372,12 @@ get_shader_module_for_stage_optimal_key(struct zink_context *ctx, struct zink_sc
             if (memcmp(iter->key + sizeof(uint16_t), &ctx->di.zs_swizzle[stage], sizeof(struct zink_zs_swizzle_key)))
                continue;
          }
+         uint16_t st_val = *st_key;
+         uint8_t *p = iter->key + sizeof(union zink_st_small_key);
+         if (unlikely(shadow_needs_shader_swizzle))
+            p += sizeof(struct zink_zs_swizzle_key);
+         if (memcmp(p, &st_val, sizeof(st_val)))
+            continue;
       }
       if (i > 0) {
          struct zink_shader_module *zero = pzm[0];
@@ -360,16 +414,18 @@ get_shader_module_for_stage_optimal(struct zink_context *ctx, struct zink_screen
                                     mesa_shader_stage stage,
                                     struct zink_gfx_pipeline_state *state)
 {
-   uint16_t *key;
+   uint16_t *key, st_key;
 
    key = get_shader_module_optimal_key(ctx, prog, zs, stage);
+   st_key = state->st_key.small_key.val;
 
-   return get_shader_module_for_stage_optimal_key(ctx, screen, zs, prog, stage, state, key);
+   return get_shader_module_for_stage_optimal_key(ctx, screen, zs, prog, stage, state, key, &st_key);
 }
 
 static void
 zink_destroy_shader_module(struct zink_screen *screen, struct zink_shader_module *zm)
 {
+   util_queue_fence_wait(&zm->fence);
    if (zm->shobj)
       VKSCR(DestroyShaderEXT)(screen->dev, zm->obj.obj, NULL);
    else
@@ -480,7 +536,7 @@ generate_gfx_program_modules(struct zink_context *ctx, struct zink_screen *scree
 }
 
 static void
-generate_gfx_program_modules_optimal(struct zink_context *ctx, struct zink_screen *screen, struct zink_gfx_program *prog, struct zink_gfx_pipeline_state *state)
+generate_gfx_program_modules_optimal(struct zink_context *ctx, struct zink_screen *screen, struct zink_gfx_program *prog, struct zink_gfx_pipeline_state *state, bool compile_uber)
 {
    assert(!prog->objs[MESA_SHADER_VERTEX].mod && !prog->objs[MESA_SHADER_MESH].mod);
    for (unsigned i = 0; i < MESA_SHADER_MESH_STAGES; i++) {
@@ -489,7 +545,7 @@ generate_gfx_program_modules_optimal(struct zink_context *ctx, struct zink_scree
 
       assert(prog->shaders[i]);
 
-      struct zink_shader_module *zm = create_shader_module_for_stage_optimal(ctx, screen, prog->shaders[i], prog, i, state);
+      struct zink_shader_module *zm = create_shader_module_for_stage_optimal(ctx, screen, prog->shaders[i], prog, i, state, false, compile_uber);
       prog->objs[i] = zm->obj;
       prog->objects[i] = zm->obj.obj;
    }
@@ -498,21 +554,11 @@ generate_gfx_program_modules_optimal(struct zink_context *ctx, struct zink_scree
       state->modules_changed = true;
    else
       state->mesh_modules_changed = true;
-   prog->last_variant_hash = prog->shaders[MESA_SHADER_MESH] ? state->mesh_optimal_key : state->optimal_key;
-}
 
-static uint32_t
-hash_pipeline_lib_generated_tcs(const void *key)
-{
-   const struct zink_gfx_library_key *gkey = key;
-   return gkey->optimal_key;
-}
-
-
-static bool
-equals_pipeline_lib_generated_tcs(const void *a, const void *b)
-{
-   return !memcmp(a, b, sizeof(uint32_t));
+   if (!compile_uber) {
+      prog->last_variant_hash = prog->shaders[MESA_SHADER_MESH] ? state->mesh_optimal_key : state->optimal_key;
+      prog->st_key = state->st_key.small_key.val;
+   }
 }
 
 static uint32_t
@@ -528,25 +574,6 @@ equals_pipeline_lib_mesh(const void *a, const void *b)
    const struct zink_gfx_library_key *ak = a;
    const struct zink_gfx_library_key *bk = b;
    return ak->optimal_key == bk->optimal_key;
-}
-
-static uint32_t
-hash_pipeline_lib(const void *key)
-{
-   const struct zink_gfx_library_key *gkey = key;
-   /* remove generated tcs bits */
-   return zink_shader_key_optimal_no_tcs(gkey->optimal_key);
-}
-
-static bool
-equals_pipeline_lib(const void *a, const void *b)
-{
-   const struct zink_gfx_library_key *ak = a;
-   const struct zink_gfx_library_key *bk = b;
-   /* remove generated tcs bits */
-   uint32_t val_a = zink_shader_key_optimal_no_tcs(ak->optimal_key);
-   uint32_t val_b = zink_shader_key_optimal_no_tcs(bk->optimal_key);
-   return val_a == val_b;
 }
 
 uint32_t
@@ -673,7 +700,7 @@ zink_gfx_program_update(struct zink_context *ctx)
          update_gfx_program(ctx, prog);
       } else {
          ctx->dirty_gfx_stages |= ctx->shader_stages;
-         prog = zink_create_gfx_program(ctx, ctx->gfx_stages, ctx->gfx_pipeline_state.dyn_state2.vertices_per_patch, hash, false);
+         prog = zink_create_gfx_program(ctx, ctx->gfx_stages, ctx->gfx_pipeline_state.dyn_state2.vertices_per_patch, hash, false, false);
          zink_screen_get_pipeline_cache(zink_screen(ctx->base.screen), &prog->base, false);
          _mesa_hash_table_insert_pre_hashed(ht, hash, prog->shaders, prog);
          prog->base.removed = false;
@@ -682,7 +709,8 @@ zink_gfx_program_update(struct zink_context *ctx)
       simple_mtx_unlock(&ctx->program_lock[zink_program_cache_stages(ctx->shader_stages)]);
       if (prog && prog != ctx->curr_program)
          zink_batch_reference_program(ctx, &prog->base);
-      ctx->curr_program = prog;
+      ctx->curr_program_uber = ctx->curr_program = prog;
+      ctx->gfx_pipeline_state.uber_required = false;
       ctx->gfx_pipeline_state.final_hash ^= ctx->curr_program->last_variant_hash;
       ctx->gfx_dirty = false;
    } else if (ctx->dirty_gfx_stages) {
@@ -695,41 +723,72 @@ zink_gfx_program_update(struct zink_context *ctx)
    ctx->dirty_gfx_stages = 0;
 }
 
-ALWAYS_INLINE static bool
-update_gfx_shader_module_optimal(struct zink_context *ctx, struct zink_gfx_program *prog, mesa_shader_stage pstage)
+ALWAYS_INLINE static void
+gfx_program_cache_populate_queue(struct zink_context *ctx, struct zink_gfx_program *prog, mesa_shader_stage pstage, struct zink_shader_module *zm)
+{
+   struct zink_screen *screen = zink_screen(ctx->base.screen);
+   if (screen->info.have_EXT_graphics_pipeline_library)
+      util_queue_fence_wait(&prog->base.cache_fence);
+   struct precompile_separate_variant_data *data = CALLOC_STRUCT(precompile_separate_variant_data);
+   data->prog = &prog->base;
+   data->zs = prog->shaders[pstage];
+   data->blob = &prog->blobs[pstage];
+   data->uses_shobj = prog->base.uses_shobj;
+   data->zm = zm;
+   struct zink_shader_key* keyp = (struct zink_shader_key*)get_shader_module_optimal_key(ctx, prog, data->zs, pstage);
+   if (keyp)
+      data->key = *keyp;
+   data->has_key = !!keyp;
+   data->st_key = ctx->gfx_pipeline_state.st_key;
+   if (zink_debug & ZINK_DEBUG_NOBGC) {
+      precompile_variant_separate_shader_job(data, screen, 0);
+   } else {
+      util_queue_add_job(&screen->cache_get_thread, data, &zm->fence, precompile_variant_separate_shader_job, NULL, 0);
+   }
+}
+
+ALWAYS_INLINE static struct zink_shader_module *
+update_or_queue_gfx_shader_module_optimal(struct zink_context *ctx, struct zink_gfx_program *prog, mesa_shader_stage pstage, bool async)
 {
    struct zink_screen *screen = zink_screen(ctx->base.screen);
    if (screen->info.have_EXT_graphics_pipeline_library)
       util_queue_fence_wait(&prog->base.cache_fence);
    struct zink_shader_module *zm = get_shader_module_for_stage_optimal(ctx, screen, prog->shaders[pstage], prog, pstage, &ctx->gfx_pipeline_state);
+   bool entry_found = !!zm;
+   bool async_done = zm && util_queue_fence_is_signalled(&zm->fence);
    if (!zm) {
-      zm = create_shader_module_for_stage_optimal(ctx, screen, prog->shaders[pstage], prog, pstage, &ctx->gfx_pipeline_state);
+      zm = create_shader_module_for_stage_optimal(ctx, screen, prog->shaders[pstage], prog, pstage, &ctx->gfx_pipeline_state, async, false);
       perf_debug(ctx, "zink[gfx_compile]: %s shader variant required\n", _mesa_shader_stage_to_string(pstage));
    }
-
-   bool changed = prog->objs[pstage].mod != zm->obj.mod;
-   prog->objs[pstage] = zm->obj;
-   prog->objects[pstage] = zm->obj.obj;
-   return changed;
+   if (!async || async_done) {
+      return zm;
+   } else {
+      if (!entry_found)
+         gfx_program_cache_populate_queue(ctx, prog, pstage, zm);
+   }
+   return NULL;
 }
 
-static void
-update_gfx_program_optimal(struct zink_context *ctx, struct zink_gfx_program *prog)
+static bool
+update_gfx_program_optimal(struct zink_context *ctx, struct zink_gfx_program *prog, struct zink_gfx_program *variant_prog, bool async)
 {
+   bool async_done = true;
+   struct zink_shader_module *zms[3] = {0};
    const union zink_shader_key_optimal *key = (union zink_shader_key_optimal*)&ctx->gfx_pipeline_state.optimal_key;
    const union zink_shader_key_optimal *last_prog_key = (union zink_shader_key_optimal*)&prog->last_variant_hash;
-   if (key->vs_bits != last_prog_key->vs_bits) {
-      assert(!prog->is_separable);
-      bool changed = update_gfx_shader_module_optimal(ctx, prog, ctx->last_vertex_stage->info.stage);
-      ctx->gfx_pipeline_state.modules_changed |= changed;
+   bool st_key_diff = ctx->gfx_pipeline_state.st_key.small_key.val != prog->st_key;
+   if (st_key_diff || key->vs_bits != last_prog_key->vs_bits) {
+      assert(!variant_prog->is_separable);
+      zms[0] = update_or_queue_gfx_shader_module_optimal(ctx, prog, ctx->last_vertex_stage->info.stage, async);
+      async_done &= !!zms[0];
    }
    const bool shadow_needs_shader_swizzle = last_prog_key->fs.shadow_needs_shader_swizzle && (ctx->dirty_gfx_stages & BITFIELD_BIT(MESA_SHADER_FRAGMENT));
-   if (key->fs_bits != last_prog_key->fs_bits ||
+   if (st_key_diff || key->fs_bits != last_prog_key->fs_bits ||
        /* always recheck shadow swizzles since they aren't directly part of the key */
        unlikely(shadow_needs_shader_swizzle)) {
-      assert(!prog->is_separable);
-      bool changed = update_gfx_shader_module_optimal(ctx, prog, MESA_SHADER_FRAGMENT);
-      ctx->gfx_pipeline_state.modules_changed |= changed;
+      assert(!variant_prog->is_separable);
+      zms[1] = update_or_queue_gfx_shader_module_optimal(ctx, prog, MESA_SHADER_FRAGMENT, async);
+      async_done &= !!zms[1];
       if (unlikely(shadow_needs_shader_swizzle)) {
          struct zink_shader_module **pzm = prog->shader_cache[MESA_SHADER_FRAGMENT][0][0].data;
          ctx->gfx_pipeline_state.shadow = (struct zink_zs_swizzle_key*)pzm[0]->key + sizeof(uint16_t);
@@ -737,11 +796,77 @@ update_gfx_program_optimal(struct zink_context *ctx, struct zink_gfx_program *pr
    }
    if (prog->shaders[MESA_SHADER_TESS_CTRL] && prog->shaders[MESA_SHADER_TESS_CTRL]->non_fs.is_generated &&
        key->tcs_bits != last_prog_key->tcs_bits) {
-      assert(!prog->is_separable);
-      bool changed = update_gfx_shader_module_optimal(ctx, prog, MESA_SHADER_TESS_CTRL);
-      ctx->gfx_pipeline_state.modules_changed |= changed;
+      assert(!variant_prog->is_separable);
+      zms[2] = update_or_queue_gfx_shader_module_optimal(ctx, prog, MESA_SHADER_TESS_CTRL, async);
+      async_done &= !!zms[2];
    }
-   prog->last_variant_hash = ctx->gfx_pipeline_state.optimal_key;
+   mesa_shader_stage stages[] = {ctx->last_vertex_stage->info.stage, MESA_SHADER_FRAGMENT, MESA_SHADER_TESS_CTRL};
+   if (async_done) {
+      for (int i = 0;i < 3; i++) {
+         if (!zms[i])
+            continue;
+         variant_prog->objs[stages[i]] = zms[i]->obj;
+         variant_prog->objects[stages[i]] = zms[i]->obj.obj;
+      }
+      variant_prog->last_variant_hash = prog->last_variant_hash = ctx->gfx_pipeline_state.optimal_key;
+      variant_prog->st_key = prog->st_key = ctx->gfx_pipeline_state.st_key.small_key.val;
+   }
+   return async_done;
+}
+
+static bool
+update_gfx_program_missing_shaders(struct zink_context *ctx, struct zink_gfx_program *prog,
+                                   struct zink_gfx_program *variant_prog, bool async)
+{
+   bool async_done = true;
+   for (int rstage = 0; rstage < MESA_SHADER_COMPUTE; rstage++) {
+      assert(!!variant_prog->shaders[rstage] == !!prog->shaders[rstage]);
+      if (variant_prog->shaders[rstage] && !variant_prog->objs[rstage].mod) {
+         assert(!variant_prog->is_separable);
+         struct zink_shader_module *mod = update_or_queue_gfx_shader_module_optimal(ctx, prog, rstage, async);
+         async_done &= !!mod;
+         if (mod) {
+            bool changed = variant_prog->objs[rstage].mod != mod->obj.mod;
+            variant_prog->objs[rstage] = mod->obj;
+               variant_prog->objects[rstage] = mod->obj.obj;
+               ctx->gfx_pipeline_state.modules_changed |= changed;
+         }
+      }
+   }
+   return async_done;
+}
+
+static void
+copy_gfx_program_missing_shaders(struct zink_context *ctx, struct zink_gfx_program *base_prog,
+                                   struct zink_gfx_program *variant_prog)
+{
+   for (int rstage = 0; rstage < MESA_SHADER_COMPUTE; rstage++) {
+      assert(!!variant_prog->shaders[rstage] == !!base_prog->shaders[rstage]);
+      if (variant_prog->shaders[rstage] && !variant_prog->objs[rstage].mod) {
+         bool changed = variant_prog->objs[rstage].mod != base_prog->objs[rstage].mod;
+         variant_prog->objs[rstage] = base_prog->objs[rstage];
+         variant_prog->objects[rstage] = base_prog->objects[rstage];
+         ctx->gfx_pipeline_state.modules_changed |= changed;
+      }
+   }
+}
+
+ALWAYS_INLINE static bool
+update_gfx_shader_module_mesh(struct zink_context *ctx, struct zink_gfx_program *prog, mesa_shader_stage pstage)
+{
+   struct zink_screen *screen = zink_screen(ctx->base.screen);
+   if (screen->info.have_EXT_graphics_pipeline_library)
+      util_queue_fence_wait(&prog->base.cache_fence);
+   struct zink_shader_module *zm = get_shader_module_for_stage_optimal(ctx, screen, prog->shaders[pstage], prog, pstage, &ctx->gfx_pipeline_state);
+   if (!zm) {
+      zm = create_shader_module_for_stage_optimal(ctx, screen, prog->shaders[pstage], prog, pstage, &ctx->gfx_pipeline_state, false, false);
+      perf_debug(ctx, "zink[gfx_compile]: %s shader variant required\n", _mesa_shader_stage_to_string(pstage));
+   }
+
+   bool changed = prog->objs[pstage].mod != zm->obj.mod;
+   prog->objs[pstage] = zm->obj;
+   prog->objects[pstage] = zm->obj.obj;
+   return changed;
 }
 
 static void
@@ -754,7 +879,7 @@ update_mesh_program_optimal(struct zink_context *ctx, struct zink_gfx_program *p
        /* always recheck shadow swizzles since they aren't directly part of the key */
        unlikely(shadow_needs_shader_swizzle)) {
       assert(!prog->is_separable);
-      bool changed = update_gfx_shader_module_optimal(ctx, prog, MESA_SHADER_FRAGMENT);
+      bool changed = update_gfx_shader_module_mesh(ctx, prog, MESA_SHADER_FRAGMENT);
       ctx->gfx_pipeline_state.modules_changed |= changed;
       if (unlikely(shadow_needs_shader_swizzle)) {
          struct zink_shader_module **pzm = prog->shader_cache[MESA_SHADER_FRAGMENT][0][0].data;
@@ -771,7 +896,7 @@ replace_separable_prog(struct zink_context *ctx, struct hash_entry *entry, struc
    struct zink_gfx_program *real = prog->full_prog ?
                                    prog->full_prog :
                                    /* this will be NULL with ZINK_DEBUG_NOOPT */
-                                   zink_create_gfx_program(ctx, ctx->gfx_stages, ctx->gfx_pipeline_state.dyn_state2.vertices_per_patch, ctx->gfx_hash, false);
+                                   zink_create_gfx_program(ctx, ctx->gfx_stages, ctx->gfx_pipeline_state.dyn_state2.vertices_per_patch, ctx->gfx_hash, false, false);
    entry->data = real;
    entry->key = real->shaders;
    real->base.removed = false;
@@ -780,12 +905,116 @@ replace_separable_prog(struct zink_context *ctx, struct hash_entry *entry, struc
    return real;
 }
 
+static uint32_t
+hash_gfx_program(const void *key)
+{
+   const uint32_t *k = key;
+
+   return XXH32(k, sizeof(uint32_t[2]), 0);
+}
+
+static bool
+equals_program_variant(const void *a, const void *b)
+{
+   const struct program_variant_key *ak = a;
+   const struct program_variant_key *bk = b;
+   uint32_t val_a = ak->key;
+   uint32_t val_b = bk->key;
+   uint32_t val_a_st = ak->st_key;
+   uint32_t val_b_st = bk->st_key;
+   return val_a == val_b && val_a_st == val_b_st;
+}
+
+#define CURR_KEY_PROGRAM(ctx) (ctx->gfx_pipeline_state.uber_required ? ctx->curr_program_uber: ctx->curr_program)
+
+static void
+async_variant_program_update(struct zink_context *ctx, bool can_use_uber, bool needs_emulation)
+{
+   struct zink_screen *screen = zink_screen(ctx->base.screen);
+   bool needs_uber = false;
+   if (!ctx->curr_program_uber->is_separable && (!ctx->curr_program_uber->base_variant || needs_emulation)) {
+      struct program_variant_key prog_variant_key = {0};
+      prog_variant_key.key = ctx->gfx_pipeline_state.shader_keys_optimal.key.val;//ctx->gfx_pipeline_state.optimal_key;
+      prog_variant_key.st_key = ctx->gfx_pipeline_state.st_key.small_key.val;
+      struct set_entry * variant_entry = _mesa_set_search(&ctx->curr_program_uber->variants, &prog_variant_key);
+      struct zink_gfx_program *variant;
+      if (!variant_entry) {
+         variant = zink_create_gfx_program(ctx, ctx->gfx_stages, 0, ctx->curr_program_uber->gfx_hash, false, true);
+         variant->base.uses_shobj = ctx->curr_program_uber->base.uses_shobj;
+         util_queue_fence_init(&variant->base.cache_fence);
+         struct program_variant_key *prog_variant_key_p = MALLOC(sizeof(struct program_variant_key));
+         memcpy(prog_variant_key_p, &prog_variant_key, sizeof(struct program_variant_key));
+         prog_variant_key_p->prog = variant;
+         variant->uber_variant = ctx->curr_program_uber;
+         _mesa_set_add(&ctx->curr_program_uber->variants, prog_variant_key_p);
+         needs_uber = true;
+      } else
+         variant = ((struct program_variant_key *)variant_entry->key)->prog;
+      /* fetches shader modules from cache and starts async compilation on a miss */
+      bool async_done = update_gfx_program_optimal(ctx, ctx->curr_program_uber, variant, can_use_uber);
+      assert(can_use_uber || async_done);
+      if (async_done) {
+         if (ctx->curr_program_uber->base_variant)
+            copy_gfx_program_missing_shaders(ctx, ctx->curr_program_uber->base_variant, variant);
+         else
+            async_done = update_gfx_program_missing_shaders(ctx, ctx->curr_program_uber, variant, can_use_uber);
+      }
+      assert(can_use_uber || async_done);
+      needs_uber &= !async_done;
+
+      if (async_done && !variant->started_compiling) {
+         /* Modules are ready but the program isn't. Start a job for it. */
+         struct precompile_variant_data *data = CALLOC_STRUCT(precompile_variant_data);
+         data->prog = variant;
+         data->state = ctx->gfx_pipeline_state;
+         if (can_use_uber && !(zink_debug & ZINK_DEBUG_NOBGC))
+            util_queue_add_job(&screen->cache_get_thread, data, &variant->base.cache_fence, precompile_variant_job, NULL, 0);
+         else
+            precompile_variant_job(data, screen, 0);
+         variant->started_compiling = true;
+      }
+      if (!can_use_uber)
+         util_queue_fence_wait(&variant->base.cache_fence);
+      bool variant_prog_ready = variant->started_compiling &&
+                                (!can_use_uber || util_queue_fence_is_signalled(&variant->base.cache_fence));
+      assert(can_use_uber || variant_prog_ready);
+      if(variant_prog_ready) {
+         /* variant prog is ready, use it */
+         if (ctx->curr_program != variant) {
+            ctx->gfx_pipeline_state.modules_changed = true;
+            ctx->curr_program = variant;
+         }
+         assert(async_done);
+         if (!needs_emulation)
+            ctx->curr_program_uber->base_variant = variant;
+      }
+      needs_uber |= !async_done || !variant_prog_ready;
+   } else if (ctx->curr_program_uber->base_variant && !needs_emulation) {
+      ctx->curr_program = ctx->curr_program_uber->base_variant;
+      ctx->curr_program_uber->last_variant_hash = ctx->curr_program->last_variant_hash;
+      ctx->curr_program_uber->st_key = ctx->curr_program->st_key;
+      needs_uber = false;
+   } else if (ctx->curr_program_uber->is_separable) {
+      assert(can_use_uber);
+      ctx->curr_program = ctx->curr_program_uber;
+      needs_uber = true;
+   }
+   if (ctx->gfx_pipeline_state.uber_required != needs_uber) {
+      ctx->gfx_pipeline_state.modules_changed = true;
+      ctx->gfx_pipeline_state.uber_required = needs_uber;
+   }
+
+   if (needs_uber || !ctx->curr_program_uber)
+      ctx->curr_program = ctx->curr_program_uber;
+}
+
 void
 zink_gfx_program_update_optimal(struct zink_context *ctx)
 {
    MESA_TRACE_FUNC();
    struct zink_screen *screen = zink_screen(ctx->base.screen);
    assert(!ctx->gfx_stages[MESA_SHADER_TESS_CTRL] || !ctx->gfx_stages[MESA_SHADER_TESS_CTRL]->non_fs.is_generated);
+   struct zink_gfx_program *old_prog = ctx->curr_program_uber;
    if (ctx->gfx_dirty) {
       struct zink_gfx_program *prog = NULL;
       ctx->gfx_pipeline_state.optimal_key = zink_sanitize_optimal_key(ctx->gfx_stages, ctx->gfx_pipeline_state.shader_keys_optimal.key.val);
@@ -794,72 +1023,93 @@ zink_gfx_program_update_optimal(struct zink_context *ctx)
       simple_mtx_lock(&ctx->program_lock[zink_program_cache_stages(ctx->shader_stages)]);
       struct hash_entry *entry = _mesa_hash_table_search_pre_hashed(ht, hash, ctx->gfx_stages);
 
-      if (ctx->curr_program)
-         ctx->gfx_pipeline_state.final_hash ^= ctx->curr_program->last_variant_hash;
+      if (CURR_KEY_PROGRAM(ctx)) {
+         ctx->gfx_pipeline_state.final_hash ^= CURR_KEY_PROGRAM(ctx)->last_variant_hash;
+         ctx->gfx_pipeline_state.final_hash ^= CURR_KEY_PROGRAM(ctx)->st_key;
+      }
+      bool needs_emulation = needs_st_emulation(ctx) || (ctx->gfx_pipeline_state.optimal_key != ZINK_SHADER_KEY_OPTIMAL_DEFAULT);
+      bool can_use_uber = zink_can_use_uber(ctx);
       if (entry) {
          prog = (struct zink_gfx_program*)entry->data;
-         bool must_replace = prog->base.uses_shobj ? !zink_can_use_shader_objects(ctx) : (prog->is_separable && !zink_can_use_pipeline_libs(ctx));
-         if (prog->is_separable) {
-            /* shader variants can't be handled by separable programs: sync and compile */
-            if (!ZINK_SHADER_KEY_OPTIMAL_IS_DEFAULT(ctx->gfx_pipeline_state.optimal_key) || must_replace)
+         if (prog->is_separable && !(zink_debug & ZINK_DEBUG_NOOPT)) {
+            /* if uber cannot be used we need to compile the variant synchrously,
+             * so we need the full prog: sync and compile */
+            if (!can_use_uber)
                util_queue_fence_wait(&prog->base.cache_fence);
             /* If the optimized linked pipeline is done compiling, swap it into place. */
-            if (util_queue_fence_is_signalled(&prog->base.cache_fence) &&
-                /* but only if needed for ZINK_DEBUG=noopt */
-                (!(zink_debug & ZINK_DEBUG_NOOPT) || !ZINK_SHADER_KEY_OPTIMAL_IS_DEFAULT(ctx->gfx_pipeline_state.optimal_key) || must_replace)) {
+            if (util_queue_fence_is_signalled(&prog->base.cache_fence)) {
                prog = replace_separable_prog(ctx, entry, prog);
             }
-         } else if (must_replace) {
-            /* this is a non-separable, incompatible prog which needs replacement */
-            struct zink_gfx_program *real = zink_create_gfx_program(ctx, ctx->gfx_stages, ctx->gfx_pipeline_state.dyn_state2.vertices_per_patch, ctx->gfx_hash, false);
-            generate_gfx_program_modules_optimal(ctx, screen, real, &ctx->gfx_pipeline_state);
-            entry->data = real;
-            entry->key = real->shaders;
-            real->base.removed = false;
-            prog->base.removed = true;
-            prog = real;
-         } else if (!prog->base.precompile_done) {
-            util_queue_fence_wait(&prog->base.cache_fence);
          }
-         update_gfx_program_optimal(ctx, prog);
+         ctx->curr_program_uber = prog;
+         async_variant_program_update(ctx, can_use_uber, needs_emulation);
       } else {
          ctx->dirty_gfx_stages |= ctx->shader_stages;
          prog = create_gfx_program_separable(ctx, ctx->gfx_stages, ctx->gfx_pipeline_state.dyn_state2.vertices_per_patch, false);
+         ctx->gfx_pipeline_state.uber_required = true;
          prog->base.removed = false;
          _mesa_hash_table_insert_pre_hashed(ht, hash, prog->shaders, prog);
          if (!prog->is_separable) {
-            zink_screen_get_pipeline_cache(screen, &prog->base, false);
             perf_debug(ctx, "zink[gfx_compile]: new program created (probably legacy GL features in use)\n");
-            generate_gfx_program_modules_optimal(ctx, screen, prog, &ctx->gfx_pipeline_state);
+            prog->is_uber_program = true;
+            {
+               struct zink_gfx_pipeline_state state = {0};
+               state.shader_keys_optimal.key.vs_base.last_vertex_stage = true;
+               state.shader_keys_optimal.key.tcs.patch_vertices = 3; //random guess, generated tcs precompile is hard
+               state.optimal_key = state.shader_keys_optimal.key.val;
+               generate_gfx_program_modules_optimal(NULL, screen, prog, &state, prog->is_uber_program);
+               zink_screen_get_pipeline_cache(screen, &prog->base, true);
+               if (!prog->base.uses_shobj) {
+                  simple_mtx_lock(&prog->libs->lock);
+                  zink_create_pipeline_lib(screen, prog, &state, prog->is_uber_program);
+                  simple_mtx_unlock(&prog->libs->lock);
+               }
+               zink_screen_update_pipeline_cache(screen, &prog->base, true);
+            }
+            if (needs_emulation && !can_use_uber) {
+               ctx->curr_program_uber = prog;
+               async_variant_program_update(ctx, can_use_uber, needs_emulation);
+            }
          }
       }
       simple_mtx_unlock(&ctx->program_lock[zink_program_cache_stages(ctx->shader_stages)]);
-      if (prog && prog != ctx->curr_program)
-         zink_batch_reference_program(ctx, &prog->base);
-      ctx->curr_program = prog;
-      ctx->gfx_pipeline_state.final_hash ^= ctx->curr_program->last_variant_hash;
+      ctx->curr_program_uber = prog;
+      if (ctx->gfx_pipeline_state.uber_required)
+         ctx->curr_program = prog;
+      if (ctx->curr_program_uber && ctx->curr_program_uber != old_prog)
+      {
+         assert(!ctx->curr_program_uber->is_variant_program);
+         zink_batch_reference_program(ctx, &ctx->curr_program_uber->base);
+      }
+      ctx->gfx_pipeline_state.final_hash ^= CURR_KEY_PROGRAM(ctx)->last_variant_hash;
+      ctx->gfx_pipeline_state.final_hash ^= CURR_KEY_PROGRAM(ctx)->st_key;
    } else if (ctx->dirty_gfx_stages) {
       /* remove old hash */
       ctx->gfx_pipeline_state.optimal_key = zink_sanitize_optimal_key(ctx->gfx_stages, ctx->gfx_pipeline_state.shader_keys_optimal.key.val);
-      ctx->gfx_pipeline_state.final_hash ^= ctx->curr_program->last_variant_hash;
-
-      bool must_replace = ctx->curr_program->base.uses_shobj ? !zink_can_use_shader_objects(ctx) : (ctx->curr_program->is_separable && !zink_can_use_pipeline_libs(ctx));
-      if (must_replace || (ctx->curr_program->is_separable && !ZINK_SHADER_KEY_OPTIMAL_IS_DEFAULT(ctx->gfx_pipeline_state.optimal_key))) {
-         struct zink_gfx_program *prog = ctx->curr_program;
-
-         util_queue_fence_wait(&prog->base.cache_fence);
-         /* shader variants can't be handled by separable programs: sync and compile */
-         perf_debug(ctx, "zink[gfx_compile]: non-default shader variant required with separate shader object program\n");
-         struct hash_table *ht = &ctx->program_cache[zink_program_cache_stages(ctx->shader_stages)];
-         const uint32_t hash = ctx->gfx_hash;
-         simple_mtx_lock(&ctx->program_lock[zink_program_cache_stages(ctx->shader_stages)]);
-         struct hash_entry *entry = _mesa_hash_table_search_pre_hashed(ht, hash, ctx->gfx_stages);
-         ctx->curr_program = replace_separable_prog(ctx, entry, prog);
-         simple_mtx_unlock(&ctx->program_lock[zink_program_cache_stages(ctx->shader_stages)]);
+      ctx->gfx_pipeline_state.final_hash ^= CURR_KEY_PROGRAM(ctx)->last_variant_hash;
+      ctx->gfx_pipeline_state.final_hash ^= CURR_KEY_PROGRAM(ctx)->st_key;
+      bool needs_emulation = needs_st_emulation(ctx) || (ctx->gfx_pipeline_state.optimal_key != ZINK_SHADER_KEY_OPTIMAL_DEFAULT);
+      bool can_use_uber = zink_can_use_uber(ctx);
+      if (ctx->curr_program->is_separable && !(zink_debug & ZINK_DEBUG_NOOPT)) {
+         struct zink_gfx_program *prog = ctx->curr_program_uber;
+         if (needs_emulation || ctx->curr_program_uber->is_separable) {
+            if (!can_use_uber)
+               util_queue_fence_wait(&prog->base.cache_fence);
+            perf_debug(ctx, "zink[gfx_compile]: non-default shader variant required with separate shader object program\n");
+            if (util_queue_fence_is_signalled(&prog->base.cache_fence)) {
+               struct hash_table *ht = &ctx->program_cache[zink_program_cache_stages(ctx->shader_stages)];
+               const uint32_t hash = ctx->gfx_hash;
+               simple_mtx_lock(&ctx->program_lock[zink_program_cache_stages(ctx->shader_stages)]);
+               struct hash_entry *entry = _mesa_hash_table_search_pre_hashed(ht, hash, ctx->gfx_stages);
+               ctx->curr_program_uber = replace_separable_prog(ctx, entry, prog);
+               simple_mtx_unlock(&ctx->program_lock[zink_program_cache_stages(ctx->shader_stages)]);
+            }
+         }
       }
-      update_gfx_program_optimal(ctx, ctx->curr_program);
+      async_variant_program_update(ctx, can_use_uber, needs_emulation);
       /* apply new hash */
-      ctx->gfx_pipeline_state.final_hash ^= ctx->curr_program->last_variant_hash;
+      ctx->gfx_pipeline_state.final_hash ^= CURR_KEY_PROGRAM(ctx)->last_variant_hash;
+      ctx->gfx_pipeline_state.final_hash ^= CURR_KEY_PROGRAM(ctx)->st_key;
    }
    ctx->dirty_gfx_stages = 0;
    ctx->gfx_dirty = false;
@@ -898,8 +1148,8 @@ zink_mesh_program_update_optimal(struct zink_context *ctx)
             }
          } else if (must_replace) {
             /* this is a non-separable, incompatible prog which needs replacement */
-            struct zink_gfx_program *real = zink_create_gfx_program(ctx, ctx->gfx_stages, 0, ctx->mesh_hash, true);
-            generate_gfx_program_modules_optimal(ctx, screen, real, &ctx->gfx_pipeline_state);
+            struct zink_gfx_program *real = zink_create_gfx_program(ctx, ctx->gfx_stages, 0, ctx->mesh_hash, true, false);
+            generate_gfx_program_modules_optimal(ctx, screen, real, &ctx->gfx_pipeline_state, false);
             entry->data = real;
             entry->key = real->shaders;
             real->base.removed = false;
@@ -917,7 +1167,7 @@ zink_mesh_program_update_optimal(struct zink_context *ctx)
          if (!prog->is_separable) {
             zink_screen_get_pipeline_cache(screen, &prog->base, false);
             perf_debug(ctx, "zink[gfx_compile]: new program created (probably legacy GL features in use)\n");
-            generate_gfx_program_modules_optimal(ctx, screen, prog, &ctx->gfx_pipeline_state);
+            generate_gfx_program_modules_optimal(ctx, screen, prog, &ctx->gfx_pipeline_state, false);
          }
       }
       simple_mtx_unlock(lock);
@@ -960,8 +1210,10 @@ optimized_compile_job(void *data, void *gdata, int thread_index)
    VkPrimitiveTopology vkmode = is_mesh ? VK_PRIMITIVE_TOPOLOGY_MAX_ENUM : zink_primitive_topology(pc_entry->state.gfx_prim_mode);
    if (pc_entry->gpl.gkey)
       pipeline = zink_create_gfx_pipeline_combined(screen, pc_entry->prog, pc_entry->gpl.ikey ? pc_entry->gpl.ikey->pipeline : VK_NULL_HANDLE, &pc_entry->gpl.gkey->pipeline, 1, pc_entry->gpl.okey->pipeline, true, false);
-   else
-      pipeline = zink_create_gfx_pipeline(screen, pc_entry->prog, pc_entry->prog->objs, &pc_entry->state, pc_entry->state.element_state->binding_map, vkmode, true);
+   else {
+      struct zink_shader_object *objs = pc_entry->prog->objs;
+      pipeline = zink_create_gfx_pipeline(screen, pc_entry->prog, objs, &pc_entry->state, pc_entry->state.element_state->binding_map, vkmode, true);
+   }
    if (pipeline) {
       pc_entry->gpl.unoptimized_pipeline = pc_entry->pipeline;
       pc_entry->pipeline = pipeline;
@@ -1009,10 +1261,12 @@ zink_program_finish(struct zink_context *ctx, struct zink_program *pg)
    if (pg->is_compute)
       return;
    struct zink_gfx_program *prog = (struct zink_gfx_program*)pg;
-   for (int i = 0; i < ARRAY_SIZE(prog->pipelines); ++i) {
-      hash_table_foreach(&prog->pipelines[i], entry) {
-         struct zink_gfx_pipeline_cache_entry *pc_entry = entry->data;
-         util_queue_fence_wait(&pc_entry->fence);
+   for (int r = 0; r < ARRAY_SIZE(prog->pipelines); ++r) {
+      for (int i = 0; i < ARRAY_SIZE(prog->pipelines[0]); ++i) {
+         hash_table_foreach(&prog->pipelines[r][i], entry) {
+            struct zink_gfx_pipeline_cache_entry *pc_entry = entry->data;
+            util_queue_fence_wait(&pc_entry->fence);
+         }
       }
    }
 }
@@ -1073,7 +1327,7 @@ update_cs_shader_module(struct zink_context *ctx, struct zink_compute_program *c
          return;
       }
       zm->shobj = false;
-      zm->obj = zink_shader_compile(screen, false, zs, zink_shader_blob_deserialize(screen, &comp->shader->blob), key, zs_swizzle_size ? &ctx->di.zs_swizzle[MESA_SHADER_COMPUTE] : NULL, &comp->base);
+      zm->obj = zink_shader_compile(screen, false, zs, zink_shader_blob_deserialize(screen, &comp->shader->blob), key, NULL, false, zs_swizzle_size ? &ctx->di.zs_swizzle[MESA_SHADER_COMPUTE] : NULL, &comp->base);
       if (!zm->obj.spirv) {
          FREE(zm);
          return;
@@ -1198,7 +1452,11 @@ zink_gfx_lib_cache_unref(struct zink_screen *screen, struct zink_gfx_lib_cache *
 {
    if (!p_atomic_dec_zero(&libs->refcount))
       return;
-
+   if (libs->lib) {
+      struct zink_gfx_library_key *gkey = libs->lib;
+      VKSCR(DestroyPipeline)(screen->dev, gkey->pipeline, NULL);
+      FREE(gkey);
+   }
    simple_mtx_destroy(&libs->lock);
    set_foreach_remove(&libs->libs, he) {
       struct zink_gfx_library_key *gkey = (void*)he->key;
@@ -1217,10 +1475,6 @@ create_lib_cache(struct zink_gfx_program *prog, bool generated_tcs)
    if (generated_tcs)
       libs->stages_present &= ~BITFIELD_BIT(MESA_SHADER_TESS_CTRL);
    simple_mtx_init(&libs->lock, mtx_plain);
-   if (generated_tcs)
-      _mesa_set_init(&libs->libs, NULL, hash_pipeline_lib_generated_tcs, equals_pipeline_lib_generated_tcs);
-   else
-      _mesa_set_init(&libs->libs, NULL, hash_pipeline_lib, equals_pipeline_lib);
    return libs;
 }
 
@@ -1229,6 +1483,8 @@ find_or_create_lib_cache(struct zink_screen *screen, struct zink_gfx_program *pr
 {
    unsigned stages_present = prog->stages_present;
    bool generated_tcs = prog->shaders[MESA_SHADER_TESS_CTRL] && prog->shaders[MESA_SHADER_TESS_CTRL]->non_fs.is_generated;
+   if (prog->is_variant_program)
+      return create_lib_cache(prog, generated_tcs);
    if (generated_tcs)
       stages_present &= ~BITFIELD_BIT(MESA_SHADER_TESS_CTRL);
    unsigned idx = zink_program_cache_stages(stages_present);
@@ -1307,7 +1563,7 @@ gfx_program_create(struct zink_context *ctx,
                         struct zink_shader **stages,
                         unsigned vertices_per_patch,
                         uint32_t gfx_hash,
-                        bool is_mesh)
+                        bool is_mesh, bool variant)
 {
    struct zink_screen *screen = zink_screen(ctx->base.screen);
    struct zink_gfx_program *prog = create_program(ctx, false);
@@ -1317,6 +1573,7 @@ gfx_program_create(struct zink_context *ctx,
    prog->gfx_hash = gfx_hash;
    prog->base.removed = true;
    prog->optimal_keys = screen->optimal_keys;
+   prog->is_variant_program = variant;
 
    for (int i = is_mesh ? MESA_SHADER_FRAGMENT : 0; i < (is_mesh ? MESA_SHADER_MESH_STAGES : MESA_SHADER_STAGES); ++i) {
       util_dynarray_init(&prog->shader_cache[i][0][0], prog->base.ralloc_ctx);
@@ -1331,6 +1588,7 @@ gfx_program_create(struct zink_context *ctx,
          prog->needs_inlining |= prog->shaders[i]->needs_inlining;
       }
    }
+   util_dynarray_init(&prog->uber_modules, prog->base.ralloc_ctx);
    if (stages[MESA_SHADER_TESS_EVAL] && !stages[MESA_SHADER_TESS_CTRL]) {
       util_queue_fence_wait(&stages[MESA_SHADER_TESS_EVAL]->precompile.fence);
       if (!prog->shaders[MESA_SHADER_TESS_EVAL]->non_fs.generated_tcs)
@@ -1340,13 +1598,17 @@ gfx_program_create(struct zink_context *ctx,
    }
    prog->stages_remaining = prog->stages_present;
    for (int i = 0; i < MESA_SHADER_MESH_STAGES; ++i) {
-      if (prog->shaders[i]) {
+      if (prog->shaders[i] && !variant) {
          simple_mtx_lock(&prog->shaders[i]->lock);
          _mesa_set_add(prog->shaders[i]->programs, prog);
          simple_mtx_unlock(&prog->shaders[i]->lock);
          zink_gfx_program_reference(screen, NULL, prog);
       }
    }
+
+   if (variant)
+      zink_gfx_program_reference(screen, NULL, prog);
+
    p_atomic_dec(&prog->base.reference.count);
 
    if (is_mesh)
@@ -1360,8 +1622,12 @@ gfx_program_create(struct zink_context *ctx,
    prog->has_edgeflags = prog->shaders[MESA_SHADER_VERTEX] &&
                          prog->shaders[MESA_SHADER_VERTEX]->has_edgeflags;
 
-   for (int i = 0; i < ARRAY_SIZE(prog->pipelines); ++i) {
-      _mesa_hash_table_init(&prog->pipelines[i], prog->base.ralloc_ctx, NULL, zink_get_gfx_pipeline_eq_func(screen, prog));
+   _mesa_set_init(&prog->variants, prog->base.ralloc_ctx, hash_gfx_program, equals_program_variant);
+
+   for (int r = 0; r < ARRAY_SIZE(prog->pipelines); ++r) {
+      for (int i = 0; i < ARRAY_SIZE(prog->pipelines[0]); ++i) {
+         _mesa_hash_table_init(&prog->pipelines[r][i], prog->base.ralloc_ctx, NULL, zink_get_gfx_pipeline_eq_func(screen, prog));
+      }
    }
    return prog;
 
@@ -1436,9 +1702,9 @@ zink_create_gfx_program(struct zink_context *ctx,
                         struct zink_shader **stages,
                         unsigned vertices_per_patch,
                         uint32_t gfx_hash,
-                        bool is_mesh)
+                        bool is_mesh, bool variant)
 {
-   struct zink_gfx_program *prog = gfx_program_create(ctx, stages, vertices_per_patch, gfx_hash, is_mesh);
+   struct zink_gfx_program *prog = gfx_program_create(ctx, stages, vertices_per_patch, gfx_hash, is_mesh, variant);
    if (prog)
       prog = gfx_program_init(ctx, prog);
    return prog;
@@ -1454,7 +1720,8 @@ create_linked_separable_job(void *data, void *gdata, int thread_index)
    /* this is a dead program */
    if (prog->base.removed)
       return;
-   prog->full_prog = gfx_program_create(prog->base.ctx, prog->shaders, 0, prog->gfx_hash, !!prog->shaders[MESA_SHADER_MESH]);
+   prog->full_prog = gfx_program_create(prog->base.ctx, prog->shaders, 0, prog->gfx_hash, !!prog->shaders[MESA_SHADER_MESH], false);
+   prog->full_prog->is_uber_program = prog->is_uber_program;
    /* block gfx_shader_prune in the main thread */
    util_queue_fence_reset(&prog->full_prog->base.cache_fence);
    /* add an ownership ref */
@@ -1479,15 +1746,16 @@ create_gfx_program_separable(struct zink_context *ctx, struct zink_shader **stag
    uint32_t hash = is_mesh ? ctx->mesh_hash : ctx->gfx_hash;
    if (!is_separate ||
        /* TODO: maybe try variants? grimace */
+       /* TODO allow if uber is usable */
        !is_default ||
        !can_gpl)
-      return zink_create_gfx_program(ctx, stages, vertices_per_patch, hash, is_mesh);
+      return zink_create_gfx_program(ctx, stages, vertices_per_patch, hash, is_mesh, false);
    for (unsigned i = 0; i < MESA_SHADER_MESH_STAGES; i++) {
       /* ensure async shader creation is done */
       if (stages[i]) {
          util_queue_fence_wait(&stages[i]->precompile.fence);
-         if (!stages[i]->precompile.obj.mod)
-            return zink_create_gfx_program(ctx, stages, vertices_per_patch, hash, is_mesh);
+         if (!stages[i]->precompile.obj.mod && !stages[i]->precompile.obj.mod)
+            return zink_create_gfx_program(ctx, stages, vertices_per_patch, hash, is_mesh, false);
       }
    }
 
@@ -1496,6 +1764,7 @@ create_gfx_program_separable(struct zink_context *ctx, struct zink_shader **stag
       goto fail;
 
    prog->is_separable = true;
+   prog->is_uber_program = true;
    prog->gfx_hash = hash;
    prog->base.uses_shobj = screen->info.have_EXT_shader_object &&
                            ((stages[MESA_SHADER_VERTEX] && !stages[MESA_SHADER_VERTEX]->info.view_mask) ||
@@ -1535,8 +1804,12 @@ create_gfx_program_separable(struct zink_context *ctx, struct zink_shader **stag
    */
    p_atomic_add(&prog->base.reference.count, refs - 1);
 
-   for (int i = 0; i < ARRAY_SIZE(prog->pipelines); ++i) {
-      _mesa_hash_table_init(&prog->pipelines[i], prog->base.ralloc_ctx, NULL, zink_get_gfx_pipeline_eq_func(screen, prog));
+   _mesa_set_init(&prog->variants, prog->base.ralloc_ctx, hash_gfx_program, equals_program_variant);
+
+   for (int r = 0; r < ARRAY_SIZE(prog->pipelines); ++r) {
+      for (int i = 0; i < ARRAY_SIZE(prog->pipelines[0]); ++i) {
+         _mesa_hash_table_init(&prog->pipelines[r][i], prog->base.ralloc_ctx, NULL, zink_get_gfx_pipeline_eq_func(screen, prog));
+      }
    }
 
    for (int i = 0; i < MESA_SHADER_MESH_STAGES; ++i) {
@@ -1557,18 +1830,25 @@ create_gfx_program_separable(struct zink_context *ctx, struct zink_shader **stag
    prog->base.layout = zink_pipeline_layout_create(screen, prog->base.dsl, prog->base.num_dsl, false, VK_PIPELINE_LAYOUT_CREATE_INDEPENDENT_SETS_BIT_EXT);
 
    prog->last_variant_hash = is_mesh ? ctx->gfx_pipeline_state.mesh_optimal_key : ctx->gfx_pipeline_state.optimal_key;
+   prog->st_key = ctx->gfx_pipeline_state.st_key.small_key.val;
 
    if (!prog->base.uses_shobj) {
-      VkPipeline libs[] = {stages[MESA_SHADER_VERTEX]->precompile.gpl, stages[MESA_SHADER_FRAGMENT]->precompile.gpl};
-      struct zink_gfx_library_key *gkey = CALLOC_STRUCT(zink_gfx_library_key);
-      if (!gkey) {
-         mesa_loge("ZINK: failed to allocate gkey!");
-         goto fail;
+      if (!is_mesh) {
+         VkPipeline uber_libs[] = {stages[MESA_SHADER_VERTEX]->precompile.gpl, stages[MESA_SHADER_FRAGMENT]->precompile.gpl};
+         prog->libs->lib = CALLOC_STRUCT(zink_gfx_library_key);
+         prog->libs->lib->pipeline = zink_create_gfx_pipeline_combined(screen, prog, VK_NULL_HANDLE, uber_libs, 2, VK_NULL_HANDLE, false, false);
+      } else {
+         VkPipeline libs[] = {stages[MESA_SHADER_VERTEX]->precompile.gpl, stages[MESA_SHADER_FRAGMENT]->precompile.gpl};
+         struct zink_gfx_library_key *gkey = CALLOC_STRUCT(zink_gfx_library_key);
+         if (!gkey) {
+            mesa_loge("ZINK: failed to allocate gkey!");
+            goto fail;
+         }
+         gkey->optimal_key = prog->last_variant_hash;
+         assert(gkey->optimal_key);
+         gkey->pipeline = zink_create_gfx_pipeline_combined(screen, prog, VK_NULL_HANDLE, libs, 2, VK_NULL_HANDLE, false, false);
+         _mesa_set_add(&prog->libs->libs, gkey);
       }
-      gkey->optimal_key = prog->last_variant_hash;
-      assert(gkey->optimal_key);
-      gkey->pipeline = zink_create_gfx_pipeline_combined(screen, prog, VK_NULL_HANDLE, libs, 2, VK_NULL_HANDLE, false, false);
-      _mesa_set_add(&prog->libs->libs, gkey);
    }
 
    if (!(zink_debug & ZINK_DEBUG_NOOPT))
@@ -1722,7 +2002,7 @@ precompile_compute_job(void *data, void *gdata, int thread_index)
    comp->curr = comp->module = CALLOC_STRUCT(zink_shader_module);
    assert(comp->module);
    comp->module->shobj = false;
-   comp->module->obj = zink_shader_compile(screen, false, comp->shader, comp->nir, NULL, NULL, &comp->base);
+   comp->module->obj = zink_shader_compile(screen, false, comp->shader, comp->nir, NULL, NULL, false, NULL, &comp->base);
    /* comp->nir will be freed by zink_shader_compile */
    comp->nir = NULL;
    assert(comp->module->obj.spirv);
@@ -1869,21 +2149,41 @@ zink_destroy_gfx_program(struct zink_screen *screen,
 {
    if (prog->is_separable)
       zink_gfx_program_reference(screen, &prog->full_prog, NULL);
-   for (int i = 0; i < ARRAY_SIZE(prog->pipelines); ++i) {
-      hash_table_foreach(&prog->pipelines[i], entry) {
-         struct zink_gfx_pipeline_cache_entry *pc_entry = entry->data;
+   for (int r = 0; r < ARRAY_SIZE(prog->pipelines); ++r) {
+      for (int i = 0; i < ARRAY_SIZE(prog->pipelines[0]); ++i) {
+         hash_table_foreach(&prog->pipelines[r][i], entry) {
+            struct zink_gfx_pipeline_cache_entry *pc_entry = entry->data;
 
-         util_queue_fence_wait(&pc_entry->fence);
-         VKSCR(DestroyPipeline)(screen->dev, pc_entry->pipeline, NULL);
-         VKSCR(DestroyPipeline)(screen->dev, pc_entry->gpl.unoptimized_pipeline, NULL);
-         free(pc_entry);
+            util_queue_fence_wait(&pc_entry->fence);
+            VKSCR(DestroyPipeline)(screen->dev, pc_entry->pipeline, NULL);
+            VKSCR(DestroyPipeline)(screen->dev, pc_entry->gpl.unoptimized_pipeline, NULL);
+            free(pc_entry);
+         }
       }
+   }
+
+   /* wait for all async compilation jobs */
+   for (unsigned stage = 0; stage < ZINK_GFX_SHADER_COUNT; stage++) {
+        struct util_dynarray *shader_cache = &prog->shader_cache[stage][0][0];
+        unsigned count = util_dynarray_num_elements(shader_cache, struct zink_shader_module *);
+        struct zink_shader_module **pzm = shader_cache->data;
+        for (unsigned i = 0; i < count; i++) {
+           struct zink_shader_module *iter = pzm[i];
+           util_queue_fence_wait(&iter->fence);
+        }
+   }
+
+   set_foreach(&prog->variants, entry) {
+      struct program_variant_key *prog_variant_key = (void*)entry->key;
+      assert(prog_variant_key->prog->is_variant_program);
+      zink_destroy_gfx_program(screen, prog_variant_key->prog);
+      FREE(prog_variant_key);
    }
 
    deinit_program(screen, &prog->base);
 
    for (int i = 0; i < MESA_SHADER_MESH_STAGES; ++i) {
-      if (prog->shaders[i]) {
+      if (prog->shaders[i] && !prog->is_variant_program) {
          _mesa_set_remove_key(prog->shaders[i]->programs, prog);
          prog->shaders[i] = NULL;
       }
@@ -1894,6 +2194,10 @@ zink_destroy_gfx_program(struct zink_screen *screen,
          destroy_shader_cache(screen, &prog->shader_cache[i][1][1]);
          blob_finish(&prog->blobs[i]);
       }
+   }
+   while (util_dynarray_contains(&prog->uber_modules, void*)) {
+      struct zink_shader_module *zm = util_dynarray_pop(&prog->uber_modules, struct zink_shader_module*);
+      zink_destroy_shader_module(screen, zm);
    }
    if (prog->libs)
       zink_gfx_lib_cache_unref(screen, prog->libs);
@@ -2046,8 +2350,11 @@ bind_gfx_stage(struct zink_context *ctx, mesa_shader_stage stage, struct zink_sh
          zink_descriptors_init_bindless(ctx);
    } else {
       if (stage < MESA_SHADER_COMPUTE) {
-         if (ctx->curr_program)
-            ctx->gfx_pipeline_state.final_hash ^= ctx->curr_program->last_variant_hash;
+         if (ctx->curr_program_uber) {
+            ctx->gfx_pipeline_state.final_hash ^= CURR_KEY_PROGRAM(ctx)->last_variant_hash;
+            ctx->gfx_pipeline_state.final_hash ^= ctx->curr_program_uber->st_key;
+         }
+         ctx->curr_program_uber = NULL;
          ctx->curr_program = NULL;
       }
       if (stage == MESA_SHADER_FRAGMENT || stage > MESA_SHADER_COMPUTE) {
@@ -2391,7 +2698,7 @@ zink_delete_cs_shader_state(struct pipe_context *pctx, void *cso)
 
 /* caller must lock prog->libs->lock */
 struct zink_gfx_library_key *
-zink_create_pipeline_lib(struct zink_screen *screen, struct zink_gfx_program *prog, struct zink_gfx_pipeline_state *state)
+zink_create_pipeline_lib(struct zink_screen *screen, struct zink_gfx_program *prog, struct zink_gfx_pipeline_state *state, bool compile_uber)
 {
    struct zink_gfx_library_key *gkey = CALLOC_STRUCT(zink_gfx_library_key);
    bool is_mesh = !prog->shaders[MESA_SHADER_VERTEX];
@@ -2401,11 +2708,15 @@ zink_create_pipeline_lib(struct zink_screen *screen, struct zink_gfx_program *pr
    }
 
    gkey->optimal_key = !is_mesh ? state->optimal_key : state->mesh_optimal_key;
+   gkey->st_key = state->st_key.small_key.val;
    assert(is_mesh || gkey->optimal_key);
    for (unsigned i = 0; i < MESA_SHADER_MESH_STAGES; i++)
       gkey->modules[i] = prog->objs[i].mod;
-   gkey->pipeline = zink_create_gfx_pipeline_library(screen, prog);
-   _mesa_set_add(&prog->libs->libs, gkey);
+   gkey->pipeline = zink_create_gfx_pipeline_library(screen, prog->objs, prog);
+   if (is_mesh)
+      _mesa_set_add(&prog->libs->libs, gkey);
+   else
+      prog->libs->lib = gkey;
    return gkey;
 }
 
@@ -2434,6 +2745,26 @@ print_exe_stages(VkShaderStageFlags stages)
 }
 
 static void
+precompile_variant_job(void *data, void *gdata, int thread_index)
+{
+   struct zink_screen *screen = gdata;
+   struct precompile_variant_data *precompile_data = data;
+   struct zink_gfx_program *prog = precompile_data->prog;
+   struct zink_gfx_pipeline_state *state = &precompile_data->state;
+
+   //generate_gfx_program_modules_optimal(NULL, screen, prog, state);
+   zink_screen_get_pipeline_cache(screen, &prog->base, true);
+   if (!screen->info.have_EXT_shader_object) {
+      simple_mtx_lock(&prog->libs->lock);
+      zink_create_pipeline_lib(screen, prog, state, false);
+      simple_mtx_unlock(&prog->libs->lock);
+   }
+   zink_screen_update_pipeline_cache(screen, &prog->base, true);
+
+   FREE(data);
+}
+
+static void
 gfx_program_precompile_job(void *data, void *gdata, int thread_index)
 {
    struct zink_screen *screen = gdata;
@@ -2446,11 +2777,11 @@ gfx_program_precompile_job(void *data, void *gdata, int thread_index)
    state.shader_keys_optimal.key.vs_base.last_vertex_stage = true;
    state.shader_keys_optimal.key.tcs.patch_vertices = 3; //random guess, generated tcs precompile is hard
    state.optimal_key = state.shader_keys_optimal.key.val;
-   generate_gfx_program_modules_optimal(NULL, screen, prog, &state);
+   generate_gfx_program_modules_optimal(NULL, screen, prog, &state, prog->is_uber_program);
    zink_screen_get_pipeline_cache(screen, &prog->base, true);
    if (!prog->base.uses_shobj) {
       simple_mtx_lock(&prog->libs->lock);
-      zink_create_pipeline_lib(screen, prog, &state);
+      zink_create_pipeline_lib(screen, prog, &state, prog->is_uber_program);
       simple_mtx_unlock(&prog->libs->lock);
    }
    prog->base.precompile_done = true;
@@ -2494,17 +2825,18 @@ zink_link_gfx_shader(struct pipe_context *pctx, void **shaders)
       simple_mtx_unlock(lock);
       return;
    }
-   struct zink_gfx_program *prog = gfx_program_create(ctx, zshaders, 3, hash, is_mesh);
+   struct zink_gfx_program *prog = gfx_program_create(ctx, zshaders, 3, hash, is_mesh, false);
    u_foreach_bit(i, shader_stages)
       assert(prog->shaders[i]);
    _mesa_hash_table_insert_pre_hashed(ht, hash, prog->shaders, prog);
    prog->base.removed = false;
+   prog->is_uber_program = true;
    simple_mtx_unlock(lock);
    if (zink_debug & ZINK_DEBUG_SHADERDB) {
       struct zink_screen *screen = zink_screen(pctx->screen);
       gfx_program_init(ctx, prog);
       if (screen->optimal_keys)
-         generate_gfx_program_modules_optimal(ctx, screen,  prog, &ctx->gfx_pipeline_state);
+         generate_gfx_program_modules_optimal(ctx, screen,  prog, &ctx->gfx_pipeline_state, false);
       else
          generate_gfx_program_modules(ctx, screen,  prog, &ctx->gfx_pipeline_state);
       VkPipeline pipeline = zink_create_gfx_pipeline(screen, prog, prog->objs, &ctx->gfx_pipeline_state,
@@ -2535,12 +2867,26 @@ zink_delete_shader_state(struct pipe_context *pctx, void *cso)
 static void
 precompile_separate_shader(struct zink_shader *zs, struct zink_screen *screen)
 {
-   zs->precompile.obj = zink_shader_compile_separate(screen, zs);
+   zs->precompile.obj = zink_shader_compile_separate(screen, zs, zs->is_uber);
    if (!screen->info.have_EXT_shader_object) {
       struct zink_shader_object objs[MESA_SHADER_MESH_STAGES] = {0};
       objs[zs->info.stage].mod = zs->precompile.obj.mod;
       zs->precompile.gpl = zink_create_gfx_pipeline_separate(screen, objs, zs->precompile.layout, zs->info.stage);
    }
+}
+
+static void
+precompile_variant_separate_shader_job(void *data, void *gdata, int thread_index)
+{
+   struct zink_screen *screen = gdata;
+   struct precompile_separate_variant_data *precompile_data = data;
+
+   nir_shader *nir = zink_shader_blob_deserialize(screen, precompile_data->blob);
+   precompile_data->zm->obj = zink_shader_compile(screen, precompile_data->uses_shobj, precompile_data->zs, nir,
+                                                  precompile_data->has_key ? &precompile_data->key: NULL,
+                                                  &precompile_data->st_key,
+                                                  false, NULL, precompile_data->prog);
+   FREE(data);
 }
 
 static void
@@ -2581,6 +2927,7 @@ zink_create_gfx_shader_state(struct pipe_context *pctx, const struct pipe_shader
       zink_descriptor_util_init_fbfetch(zink_context(pctx));
 
    struct zink_shader *zs = zink_shader_create(zink_screen(pctx->screen), nir);
+   zs->is_uber = true;
    if (zink_debug & ZINK_DEBUG_NOBGC)
       gfx_shader_init_job(zs, screen, 0);
    else
@@ -2593,6 +2940,8 @@ static void
 zink_delete_cached_shader_state(struct pipe_context *pctx, void *cso)
 {
    struct zink_screen *screen = zink_screen(pctx->screen);
+   // HACK this is oversyncing but we have no way of konwing which jobs use this zink_shader
+   util_queue_finish(&screen->cache_get_thread);
    util_shader_reference(pctx, &screen->shaders, &cso, NULL);
 }
 
