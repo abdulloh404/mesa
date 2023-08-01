@@ -3966,6 +3966,20 @@ zink_optimized_st_emulation_passes(nir_shader *nir, struct zink_shader *zs,
 {
    if (!nir->info.io_lowered)
       return;
+   switch (zs->info.stage) {
+   case MESA_SHADER_VERTEX:
+      break;
+   case MESA_SHADER_TESS_EVAL:
+   case MESA_SHADER_GEOMETRY:
+      break;
+   case MESA_SHADER_FRAGMENT:
+      if (key->small_key.clamp_color)
+         NIR_PASS(_, nir, nir_lower_clamp_color_outputs);
+      break;
+
+   default: break;
+   }
+   NIR_PASS(_, nir, lower_st_key_sysvals);
 }
 
 static void
@@ -3973,6 +3987,19 @@ zink_emulation_passes(nir_shader *nir, struct zink_shader *zs)
 {
    if (!nir->info.io_lowered)
       return;
+   switch (zs->info.stage) {
+   case MESA_SHADER_VERTEX:
+      break;
+   case MESA_SHADER_TESS_EVAL:
+   case MESA_SHADER_GEOMETRY:
+      break;
+   case MESA_SHADER_FRAGMENT:
+      NIR_PASS(_, nir, nir_lower_clamp_color_outputs_enable);
+      break;
+
+   default: break;
+   }
+   NIR_PASS(_, nir, lower_st_key_sysvals);
 }
 
 struct zink_shader_object
