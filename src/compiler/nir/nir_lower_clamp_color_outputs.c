@@ -50,7 +50,7 @@ is_color_output(nir_shader *shader, int location)
 }
 
 static bool
-lower_intrinsic(nir_builder *b, nir_intrinsic_instr *intr)
+lower_intrinsic(nir_builder *b, nir_intrinsic_instr *intr, bool *enable)
 {
    nir_shader *shader = b->shader;
    int loc = -1;
@@ -66,8 +66,12 @@ lower_intrinsic(nir_builder *b, nir_intrinsic_instr *intr)
 
    if (is_color_output(shader, loc)) {
       b->cursor = nir_before_instr(&intr->instr);
-      nir_def *s = intr->src[0].ssa;
-      s = nir_fsat(b, s);
+      nir_def *orig = intr->src[0].ssa;
+      nir_def *s = nir_fsat(b, orig);
+      if (*enable) {
+         nir_def *clamp_color_enabled = nir_b2b1(b, nir_load_clamp_color_enabled(b));
+         s = nir_bcsel(b, clamp_color_enabled, s, orig);
+      }
       nir_src_rewrite(&intr->src[0], s);
       return true;
    }
@@ -79,7 +83,7 @@ static bool
 lower_instr(nir_builder *b, nir_instr *instr, void *cb_data)
 {
    if (instr->type == nir_instr_type_intrinsic)
-      return lower_intrinsic(b, nir_instr_as_intrinsic(instr));
+      return lower_intrinsic(b, nir_instr_as_intrinsic(instr), cb_data);
    return false;
 }
 
@@ -87,7 +91,18 @@ bool
 nir_lower_clamp_color_outputs(nir_shader *shader)
 {
    assert(shader->info.io_lowered);
+   bool enable = false;
    return nir_shader_instructions_pass(shader, lower_instr,
                                        nir_metadata_control_flow,
-                                       NULL);
+                                       &enable);
+}
+
+bool
+nir_lower_clamp_color_outputs_enable(nir_shader *shader)
+{
+   assert(shader->info.io_lowered);
+   bool enable = true;
+   return nir_shader_instructions_pass(shader, lower_instr,
+                                       nir_metadata_control_flow,
+                                       &enable);
 }
