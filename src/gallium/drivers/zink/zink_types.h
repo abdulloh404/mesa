@@ -987,6 +987,7 @@ struct zink_gfx_push_constant {
    float line_width;
    uint32_t flat_mask[2];
    uint32_t pv_last_vert;
+   uint32_t st_variant_key[5 + 8 * 4];
 };
 
 /* The order of the enums MUST match the order of the zink_gfx_push_constant
@@ -1003,6 +1004,7 @@ enum zink_gfx_push_constant_member {
    ZINK_GFX_PUSHCONST_LINE_WIDTH,
    ZINK_GFX_PUSHCONST_FLAT_MASK,
    ZINK_GFX_PUSHCONST_PV_LAST_VERT,
+   ZINK_GFX_PUSHCONST_ST_VARIANT_KEY,
    ZINK_GFX_PUSHCONST_MAX
 };
 
