@@ -275,6 +275,7 @@ struct lower_clip_state {
    nir_variable *out[2];
    unsigned ucp_enables;
    bool use_clipdist_array;
+   bool use_enables_sysval;
    const gl_state_index16 (*clipplane_state_tokens)[STATE_LENGTH];
 
    /* This holds the current CLIP_VERTEX value for GS. */
@@ -294,17 +295,16 @@ lower_clip_vertex_var(nir_builder *b, const struct lower_clip_state *state)
    }
 
    for (int plane = 0; plane < MAX_CLIP_PLANES; plane++) {
-      if (state->ucp_enables & (1 << plane)) {
-         nir_def *ucp = get_ucp(b, plane, state->clipplane_state_tokens);
-
-         /* calculate clipdist[plane] - dot(ucp, cv): */
-         clipdist[plane] = nir_fdot(b, ucp, cv);
-      } else {
-         /* 0.0 == don't-clip == disabled: */
-         clipdist[plane] = nir_imm_float(b, 0.0);
-      }
+      nir_def *ucp = get_ucp(b, plane, state->clipplane_state_tokens);
+      nir_def *ucp_enable_def;
+      if (state->use_enables_sysval)
+         ucp_enable_def = nir_load_clip_plane_enable(b);
+      else
+         ucp_enable_def = nir_imm_int(b, state->ucp_enables);
+      clipdist[plane] = nir_bcsel(b, nir_b2b1(b, nir_iand_imm(b, ucp_enable_def, 1 << plane)),
+                                  nir_fdot(b, ucp, cv), nir_imm_float(b, 0.0));
       if (state->use_clipdist_array &&
-          plane < util_last_bit(state->ucp_enables)) {
+          (state->use_enables_sysval || plane < util_last_bit(state->ucp_enables))) {
          nir_deref_instr *deref;
          deref = nir_build_deref_array_imm(b,
                                            nir_build_deref_var(b, state->out[0]),
@@ -338,15 +338,14 @@ lower_clip_vertex_intrin(nir_builder *b, const struct lower_clip_state *state)
    }
 
    for (int plane = 0; plane < MAX_CLIP_PLANES; plane++) {
-      if (state->ucp_enables & (1 << plane)) {
-         nir_def *ucp = get_ucp(b, plane, state->clipplane_state_tokens);
-
-         /* calculate clipdist[plane] - dot(ucp, cv): */
-         clipdist[plane] = nir_fdot(b, ucp, cv);
-      } else {
-         /* 0.0 == don't-clip == disabled: */
-         clipdist[plane] = nir_imm_float(b, 0.0);
-      }
+      nir_def *ucp = get_ucp(b, plane, state->clipplane_state_tokens);
+      nir_def *ucp_enable_def;
+      if (state->use_enables_sysval)
+         ucp_enable_def = nir_load_clip_plane_enable(b);
+      else
+         ucp_enable_def = nir_imm_int(b, state->ucp_enables);
+      clipdist[plane] = nir_bcsel(b, nir_b2b1(b, nir_iand_imm(b, ucp_enable_def, 1 << plane)),
+                                  nir_fdot(b, ucp, cv), nir_imm_float(b, 0.0));
    }
 
    if (state->use_clipdist_array) {
@@ -383,11 +382,13 @@ lower_clip_vertex_intrin(nir_builder *b, const struct lower_clip_state *state)
  * clipdist output instead of two vec4s.
  */
 bool
-nir_lower_clip_vs(nir_shader *shader, unsigned ucp_enables, bool use_vars,
+nir_lower_clip_vs(nir_shader *shader, unsigned *ucp_enables, bool use_vars,
                   bool use_clipdist_array,
                   const gl_state_index16 clipplane_state_tokens[][STATE_LENGTH])
 {
-   if (!ucp_enables)
+   unsigned ucp_enables_val  = ucp_enables ? *ucp_enables : 0xff;
+
+   if (!ucp_enables_val)
       return false;
 
    nir_function_impl *impl = nir_shader_get_entrypoint(shader);
@@ -406,8 +407,9 @@ nir_lower_clip_vs(nir_shader *shader, unsigned ucp_enables, bool use_vars,
    b.cursor = nir_after_impl(impl);
 
    struct lower_clip_state state = { NULL };
-   state.ucp_enables = ucp_enables;
+   state.ucp_enables = ucp_enables_val;
    state.use_clipdist_array = use_clipdist_array;
+   state.use_enables_sysval = !ucp_enables;
    state.clipplane_state_tokens = clipplane_state_tokens;
 
    /* find clipvertex/position outputs */
@@ -415,20 +417,20 @@ nir_lower_clip_vs(nir_shader *shader, unsigned ucp_enables, bool use_vars,
                                              &state.position))
       return false;
 
-   shader->info.clip_distance_array_size = util_last_bit(ucp_enables);
+   shader->info.clip_distance_array_size = util_last_bit(ucp_enables_val);
 
    if (!use_vars || shader->info.io_lowered) {
       /* If the driver has lowered IO instead of st/mesa, the driver expects
        * that variables are present even with lowered IO, so create them.
        */
       if (!shader->info.io_lowered) {
-         create_clipdist_vars(shader, state.out, ucp_enables, true,
+         create_clipdist_vars(shader, state.out, ucp_enables_val, true,
                               use_clipdist_array);
       }
 
       lower_clip_vertex_intrin(&b, &state);
    } else {
-      create_clipdist_vars(shader, state.out, ucp_enables, true,
+      create_clipdist_vars(shader, state.out, ucp_enables_val, true,
                            use_clipdist_array);
       lower_clip_vertex_var(&b, &state);
    }
@@ -504,16 +506,19 @@ save_clipvertex_to_temp_gs(nir_builder *b, nir_intrinsic_instr *intr,
 }
 
 bool
-nir_lower_clip_gs(nir_shader *shader, unsigned ucp_enables,
+nir_lower_clip_gs(nir_shader *shader, unsigned *ucp_enables,
                   bool use_clipdist_array,
                   const gl_state_index16 clipplane_state_tokens[][STATE_LENGTH])
 {
-   if (!ucp_enables)
+   unsigned ucp_enables_val  = ucp_enables ? *ucp_enables : 0xff;
+
+   if (!ucp_enables_val)
       return false;
 
    struct lower_clip_state state = { NULL };
-   state.ucp_enables = ucp_enables;
+   state.ucp_enables = ucp_enables ? *ucp_enables : 0xff;
    state.use_clipdist_array = use_clipdist_array;
+   state.use_enables_sysval = !ucp_enables;
    state.clipplane_state_tokens = clipplane_state_tokens;
 
    /* find clipvertex/position outputs */
@@ -521,7 +526,7 @@ nir_lower_clip_gs(nir_shader *shader, unsigned ucp_enables,
                                              &state.position))
       return false;
 
-   shader->info.clip_distance_array_size = util_last_bit(ucp_enables);
+   shader->info.clip_distance_array_size = util_last_bit(ucp_enables_val);
 
    if (shader->info.io_lowered) {
       /* Track the current value of CLIP_VERTEX or POS in a local variable. */
@@ -533,7 +538,7 @@ nir_lower_clip_gs(nir_shader *shader, unsigned ucp_enables,
          return false;
    } else {
       /* insert CLIPDIST outputs */
-      create_clipdist_vars(shader, state.out, ucp_enables, true,
+      create_clipdist_vars(shader, state.out, ucp_enables_val, true,
                            use_clipdist_array);
    }
 
@@ -548,7 +553,8 @@ nir_lower_clip_gs(nir_shader *shader, unsigned ucp_enables,
 
 static void
 lower_clip_fs(nir_function_impl *impl, unsigned ucp_enables,
-              nir_variable **in, bool use_clipdist_array, bool use_load_interp)
+              nir_variable **in, bool use_clipdist_array, bool use_load_interp,
+              bool use_enables_sysval)
 {
    nir_def *clipdist[MAX_CLIP_PLANES];
    nir_builder b = nir_builder_at(nir_before_impl(impl));
@@ -568,12 +574,23 @@ lower_clip_fs(nir_function_impl *impl, unsigned ucp_enables,
 
    nir_def *cond = NULL;
 
-   for (int plane = 0; plane < MAX_CLIP_PLANES; plane++) {
-      if (ucp_enables & (1 << plane)) {
-         nir_def *this_cond =
-            nir_flt_imm(&b, clipdist[plane], 0.0);
+   if (use_enables_sysval)
+      cond = nir_imm_int(&b, 0);
 
-         cond = cond ? nir_ior(&b, cond, this_cond) : this_cond;
+   for (int plane = 0; plane < MAX_CLIP_PLANES; plane++) {
+      if (use_enables_sysval) {
+         nir_def *this_cond =
+            nir_iand(&b, nir_flt(&b, clipdist[plane], nir_imm_float(&b, 0.0)),
+                     nir_iand_imm(&b, nir_load_user_clip_plane(&b), (1 << plane)));
+
+         cond = nir_ior(&b, cond, this_cond);
+      } else {
+         if (ucp_enables & (1 << plane)) {
+            nir_def *this_cond =
+               nir_flt_imm(&b, clipdist[plane], 0.0);
+
+            cond = cond ? nir_ior(&b, cond, this_cond) : this_cond;
+         }
       }
    }
 
@@ -607,31 +624,32 @@ fs_has_clip_dist_input_var(nir_shader *shader, nir_variable **io_vars,
 /* insert conditional kill based on interpolated CLIPDIST
  */
 bool
-nir_lower_clip_fs(nir_shader *shader, unsigned ucp_enables,
+nir_lower_clip_fs(nir_shader *shader, unsigned *ucp_enables,
                   bool use_clipdist_array, bool use_load_interp)
 {
    nir_variable *in[2] = { 0 };
+   unsigned ucp_enables_val  = ucp_enables ? *ucp_enables : 0xff;
 
-   if (!ucp_enables)
+   if (!ucp_enables_val)
       return false;
 
    /* this is probably broken until https://gitlab.freedesktop.org/mesa/mesa/-/issues/10826 is fixed */
    assert(!shader->info.io_lowered);
-   shader->info.clip_distance_array_size = util_last_bit(ucp_enables);
+   shader->info.clip_distance_array_size = util_last_bit(ucp_enables_val);
 
    /* No hard reason to require use_clipdist_arr to work with
     * frag-shader-based gl_ClipDistance, except that the only user that does
     * not enable this does not support GL 3.0 (or EXT_clip_cull_distance).
     */
-   if (!fs_has_clip_dist_input_var(shader, in, &ucp_enables))
-      create_clipdist_vars(shader, in, ucp_enables, false, use_clipdist_array);
+   if (!fs_has_clip_dist_input_var(shader, in, &ucp_enables_val))
+      create_clipdist_vars(shader, in,  ucp_enables_val, false, use_clipdist_array);
    else
       assert(use_clipdist_array);
 
    nir_foreach_function_with_impl(function, impl, shader) {
       if (!strcmp(function->name, "main")) {
-         lower_clip_fs(impl, ucp_enables, in, use_clipdist_array,
-                       use_load_interp);
+         lower_clip_fs(impl, ucp_enables_val, in, use_clipdist_array,
+                       use_load_interp, !ucp_enables);
       }
    }
 

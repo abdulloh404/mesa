@@ -1255,8 +1255,9 @@ v3d_nir_lower_fs_late(struct v3d_compile *c)
          * array variable, so we have GL's clip lowering follow suit
          * (compact_arrays option at nir_shader_compiler_options)
          */
-        if (c->fs_key->ucp_enables)
-                NIR_PASS(_, c->s, nir_lower_clip_fs, c->fs_key->ucp_enables, true, false);
+        unsigned ucp_enables = c->fs_key->ucp_enables;
+        if (ucp_enables)
+                NIR_PASS(_, c->s, nir_lower_clip_fs, &ucp_enables, true, false);
 
         NIR_PASS(_, c->s, nir_lower_io_to_scalar, nir_var_shader_in, NULL, NULL);
 }
