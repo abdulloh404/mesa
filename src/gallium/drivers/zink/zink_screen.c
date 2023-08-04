@@ -1116,7 +1116,7 @@ zink_init_screen_caps(struct zink_screen *screen)
       PIPE_POINT_SIZE_LOWER_USER_ONLY : PIPE_POINT_SIZE_LOWER_ALWAYS;
    caps->flatshade = false;
    caps->alpha_test = false;
-   caps->clip_planes = 0;
+   caps->clip_planes = screen->optimal_keys;
    caps->two_sided_color = false;
 
    caps->max_shader_patch_varyings =
