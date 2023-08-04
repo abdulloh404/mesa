@@ -699,7 +699,7 @@ lower_ucp(struct st_context *st,
           struct gl_program_parameter_list *params)
 {
    if (nir->info.outputs_written & VARYING_BIT_CLIP_DIST0)
-      NIR_PASS(_, nir, nir_lower_clip_disable, ucp_enables);
+      NIR_PASS(_, nir, nir_lower_clip_disable, &ucp_enables);
    else {
       bool can_compact = nir->options->compact_arrays;
       bool use_eye = st->ctx->_Shader->CurrentProgram[MESA_SHADER_VERTEX] != NULL;

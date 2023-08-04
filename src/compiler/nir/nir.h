@@ -6063,7 +6063,7 @@ bool nir_lower_clip_fs(nir_shader *shader, unsigned *ucp_enables,
 
 bool nir_lower_clip_cull_distance_to_vec4s(nir_shader *shader);
 bool nir_merge_clip_cull_distance_vars(nir_shader *nir);
-bool nir_lower_clip_disable(nir_shader *shader, unsigned clip_plane_enable);
+bool nir_lower_clip_disable(nir_shader *shader, unsigned *clip_plane_enable);
 
 bool nir_lower_frexp(nir_shader *nir);
 
