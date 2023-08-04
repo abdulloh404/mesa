@@ -981,6 +981,7 @@ system_value("workgroup_index", 1)
 # API specific base added to the workgroup_id, e.g. baseGroup* of vkCmdDispatchBase
 system_value("base_workgroup_id", 3, bit_sizes=[32, 64])
 system_value("user_clip_plane", 4, indices=[UCP_ID])
+system_value("clip_plane_enable", 1)
 system_value("num_workgroups", 3)
 system_value("num_vertices", 1)
 # This can't be reordered because it's undefined after an invocation is demoted.
