@@ -3940,6 +3940,14 @@ lower_st_key_sysvals_instr(nir_builder *b, nir_instr *instr, void *data)
       return true;
       break;
    }
+   case nir_intrinsic_load_alpha_reference:
+      component = offsetof(struct zink_st_variant_key, alpha_test_reference) / 4;
+      break;
+   case nir_intrinsic_load_alpha_compare_func:
+      /* offset and size of lower_alpha_func bitfield */
+      offset = 24;
+      bitsize = 3;
+      break;
    default:
       return false;
    }
@@ -4044,6 +4052,11 @@ zink_optimized_st_emulation_passes(nir_shader *nir, struct zink_shader *zs,
    case MESA_SHADER_FRAGMENT:
       if (key->small_key.clamp_color)
          NIR_PASS(_, nir, nir_lower_clamp_color_outputs);
+      if (key->small_key.lower_alpha_test) {
+         NIR_PASS(_, nir, nir_lower_alpha_test, NULL,
+                    false, NULL);
+         NIR_PASS(_, nir, nir_lower_discard_if, nir_lower_demote_if_to_cf | nir_lower_terminate_if_to_cf);
+      }
       break;
 
    default: break;
@@ -4073,6 +4086,9 @@ zink_emulation_passes(nir_shader *nir, struct zink_shader *zs)
       break;
    case MESA_SHADER_FRAGMENT:
       NIR_PASS(_, nir, nir_lower_clamp_color_outputs_enable);
+      NIR_PASS(_, nir, nir_lower_alpha_test, NULL,
+                 false, NULL);
+      NIR_PASS(_, nir, nir_lower_discard_if, nir_lower_demote_if_to_cf | nir_lower_terminate_if_to_cf);
       break;
 
    default: break;
