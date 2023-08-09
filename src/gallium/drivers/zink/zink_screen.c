@@ -1115,7 +1115,7 @@ zink_init_screen_caps(struct zink_screen *screen)
       screen->info.have_KHR_maintenance5 ?
       PIPE_POINT_SIZE_LOWER_USER_ONLY : PIPE_POINT_SIZE_LOWER_ALWAYS;
    caps->flatshade = false;
-   caps->alpha_test = false;
+   caps->alpha_test = screen->optimal_keys;
    caps->clip_planes = screen->optimal_keys;
    caps->two_sided_color = false;
 
