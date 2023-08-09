@@ -69,10 +69,15 @@ lower(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    else
       alpha = nir_channel(b, intr->src[0].ssa, 3);
 
-   nir_variable *var = nir_state_variable_create(b->shader, glsl_float_type(),
-                                                 "gl_AlphaRefMESA",
-                                                 state->alpha_ref_state_tokens);
-   nir_def *alpha_ref = nir_load_var(b, var);
+   nir_def *alpha_ref;
+   if (state->alpha_ref_state_tokens) {
+      nir_variable *var = nir_state_variable_create(b->shader, glsl_float_type(),
+                                                    "gl_AlphaRefMESA",
+                                                    state->alpha_ref_state_tokens);
+      alpha_ref = nir_load_var(b, var);
+   } else {
+      alpha_ref = nir_load_alpha_reference(b);
+   }
    nir_def *condition = nir_compare_func(b, state->func, alpha, alpha_ref);
 
    nir_discard_if(b, nir_inot(b, condition));
