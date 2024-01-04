@@ -41,6 +41,8 @@
  */
 #define VIRGL_QUEUED_STAGING_RES_SIZE_LIMIT (128 * 1024 * 1024)
 
+#define VIRGL_PRIME_LINEAR_STRIDE_ALIGN 256
+
 enum virgl_transfer_map_type {
    VIRGL_TRANSFER_MAP_ERROR = -1,
    VIRGL_TRANSFER_MAP_HW_RES,
@@ -733,13 +735,26 @@ static struct pipe_resource *virgl_resource_create_front(struct pipe_screen *scr
    struct virgl_screen *vs = virgl_screen(screen);
    struct virgl_resource *res = CALLOC_STRUCT(virgl_resource);
    uint32_t alloc_size;
+   uint32_t winsys_stride = 0;
 
    res->b = *templ;
    res->b.screen = &vs->base;
    pipe_reference_init(&res->b.reference, 1);
    vbind = pipe_to_virgl_bind(vs, templ->bind);
    vflags = pipe_to_virgl_flags(vs, templ->flags);
-   virgl_resource_layout(&res->b, &res->metadata, 0, 0, 0, 0);
+
+   /* When dGPU try to import buffer created by virtio-gpu, it would fail
+    * because the stride of iGPU buffer is not correct for dGPU buffer.
+    * So here align stride to VIRGL_PRIME_LINEAR_STRIDE_ALIGN to get correct
+    * stride.
+    */
+   if (templ->bind & PIPE_BIND_LINEAR) {
+      winsys_stride = align(res->b.width0 * util_format_get_blocksize(templ->format),
+                            VIRGL_PRIME_LINEAR_STRIDE_ALIGN);
+      vflags |= PIPE_RESOURCE_FLAG_MAP_PERSISTENT;
+      vflags |= PIPE_RESOURCE_FLAG_MAP_COHERENT;
+   }
+   virgl_resource_layout(&res->b, &res->metadata, 0, winsys_stride, 0, 0);
    simple_mtx_init(&res->metadata.gbm.lock, mtx_plain);
 
    if ((vs->caps.caps.v2.capability_bits & VIRGL_CAP_APP_TWEAK_SUPPORT) &&
@@ -762,7 +777,7 @@ static struct pipe_resource *virgl_resource_create_front(struct pipe_screen *scr
       alloc_size = virgl_resource_shared_tex_size(res);
    else
       alloc_size = res->metadata.total_size;
-   
+
    res->hw_res = vs->vws->resource_create(vs->vws, templ->target,
                                           map_front_private,
                                           templ->format, vbind,
