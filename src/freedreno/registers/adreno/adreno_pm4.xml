@@ -1314,22 +1314,43 @@ opcode: CP_LOAD_STATE4 (30) (4 dwords)
 <domain name="CP_REG_TO_MEM_OFFSET_REG" width="32">
 	<doc>
                 Like CP_REG_TO_MEM, but the memory address to write to can be
-                offsetted using either one or two registers or scratch
-                registers.
+                offsetted using a 32b or 64b (OFFSET_REG + OFFSET_REG_HI)
+                value from registers or scratch registers.
 	</doc>
 	<reg32 offset="0" name="0">
 		<bitfield name="REG" low="0" high="17" type="hex"/>
-		<!-- number of registers/dwords copied is max(CNT, 1). -->
-		<bitfield name="CNT" low="18" high="29" type="uint"/>
+		<!--
+			Number of registers/dwords copied is max(CNT, 1).
+			Older A6XX firmware (e.g. A630) uses bits 18-29 for CNT,
+			later firmware uses bits 28-29 for the flags below.
+		-->
+		<bitfield name="CNT" low="18" high="27" type="uint"/>
+		<!-- Increment the offset reg(s) by CNT dwords, allowing to append data to a buffer -->
+		<bitfield name="INCREMENT_OFFSET" pos="28" type="boolean" varset="chip" variants="A7XX-"/>
+		<!-- skip implied CP_WAIT_FOR_IDLE + CP_WAIT_FOR_ME -->
+		<bitfield name="SKIP_WAIT_FOR_ME" pos="29" type="boolean" varset="chip" variants="A7XX-"/>
 		<bitfield name="IS_64B" pos="30" type="boolean"/>
 		<bitfield name="ACCUMULATE" pos="31" type="boolean"/>
 	</reg32>
 	<reg64 offset="1" name="DEST" type="waddress"/>
+	<!--
+		OFFSET_REG is the register (or the scratch reg index when
+		OFFSET_SCRATCH is set) holding a byte offset added to DEST.
+	-->
 	<reg32 offset="3" name="3">
-		<bitfield name="OFFSET0" low="0" high="17" type="hex"/>
-		<bitfield name="OFFSET0_SCRATCH" pos="19" type="boolean"/>
+		<bitfield name="OFFSET_REG" low="0" high="17" type="hex"/>
+		<bitfield name="OFFSET_SCRATCH" pos="19" type="boolean"/>
 	</reg32>
-	<!-- followed by an optional identical OFFSET1 dword -->
+	<!-- optional, present only if the packet has one more dword -->
+	<reg32 offset="4" name="4">
+		<!--
+			OFFSET_REG_HI is the register (or the scratch reg index when
+			OFFSET_HI_SCRATCH is set) holding the high 32 bits of the
+			byte offset, added to DEST with the carry of the low half.
+		-->
+		<bitfield name="OFFSET_REG_HI" low="0" high="17" type="hex"/>
+		<bitfield name="OFFSET_HI_SCRATCH" pos="19" type="boolean"/>
+	</reg32>
 </domain>
 
 <domain name="CP_REG_TO_MEM_OFFSET_MEM" width="32">
