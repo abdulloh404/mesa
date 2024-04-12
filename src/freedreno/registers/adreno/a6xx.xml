@@ -291,6 +291,16 @@ by a particular renderpass/blit.
 	<array offset="0x0883" name="CP_SCRATCH" stride="1" length="8" variants="A6XX-A7XX">
 		<reg32 offset="0x0" name="REG" type="uint"/>
 	</array>
+	<array offset="0x0883" name="CP_SCRATCH_GLOBAL" stride="1" length="4" variants="A7XX">
+		<doc>Shared between BR/BV/LPAC</doc>
+		<reg32 offset="0x0" name="REG" type="uint"/>
+	</array>
+	<array offset="0x0887" name="CP_SCRATCH_PIPE" stride="1" length="6" variants="A7XX">
+		<doc>
+			Private to each pipe (BR/BV/LPAC).
+		</doc>
+		<reg32 offset="0x0" name="REG" type="uint"/>
+	</array>
 	<array offset="0x0850" name="CP_PROTECT" stride="1" length="32" variants="A6XX-A7XX">
 		<reg32 offset="0x0" name="REG" type="a6x_cp_protect"/>
 	</array>
