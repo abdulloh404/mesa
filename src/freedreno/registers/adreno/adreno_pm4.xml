@@ -372,7 +372,7 @@ xsi:schemaLocation="https://gitlab.freedesktop.org/freedreno/ rules-fd.xsd">
 		sets draw initiator flags register in PFP, gets bitwise-ORed into
 		every draw initiator
 	</doc>
-	<value name="CP_SET_DRAW_INIT_FLAGS" value="0x4b"/>
+	<value name="CP_SET_DRAW_INIT_FLAGS" value="0x4b" variants="A2XX"/>
 	<doc>sets the register protection mode</doc>
 	<value name="CP_SET_PROTECTED_MODE" value="0x5f"/>
 
@@ -650,6 +650,8 @@ xsi:schemaLocation="https://gitlab.freedesktop.org/freedreno/ rules-fd.xsd">
 		However it uses the same memory space.
 	</doc>
 	<value name="CP_MEM_TO_OC_MEM" value="0x49" variants="A7XX-"/>
+	<doc>Writes immediate dwords into DEST at offset from a register</doc>
+	<value name="CP_MEM_WRITE_AT_OFFSET" value="0x4b" variants="A7XX-"/>
 
 	<doc>
 		Executes an array of fixed-size command buffers where each
@@ -2453,6 +2455,48 @@ opcode: CP_LOAD_STATE4 (30) (4 dwords)
 		<bitfield name="WRITE" pos="0" type="boolean"/>
 		<bitfield name="ENCODING" low="62" high="63" type="cp_br_resource_encoding"/>
 	</reg64>
+</domain>
+
+<domain name="CP_MEM_WRITE_AT_OFFSET" width="32">
+	<doc>
+		Writes the immediate dwords that follow the packet header into
+		DEST plus an offset read from OFFSET_REG (and OFFSET_REG_HI).
+		With INCREMENT_OFFSET makes possible to append data to a buffer.
+	</doc>
+	<reg32 offset="0" name="0">
+		<!--
+			Number of dwords written, used only to increment the offset.
+			The data written is all of the remaining packet dwords, so
+			CNT should match the payload size.
+		-->
+		<bitfield name="CNT" low="18" high="27" type="uint"/>
+		<!-- Increment the offset reg(s) by CNT dwords, allowing to append data to a buffer -->
+		<bitfield name="INCREMENT_OFFSET" pos="28" type="boolean"/>
+		<!-- skip implied CP_WAIT_FOR_IDLE + CP_WAIT_FOR_ME -->
+		<bitfield name="SKIP_WAIT_FOR_ME" pos="29" type="boolean"/>
+		<!-- The offset is 64b, OFFSET_REG_HI dword is present -->
+		<bitfield name="IS_64B" pos="30" type="boolean"/>
+	</reg32>
+	<reg64 offset="1" name="DEST" type="waddress"/>
+	<!--
+		OFFSET_REG is the register (or the scratch reg index when
+		OFFSET_SCRATCH is set) holding a byte offset added to DEST.
+	-->
+	<reg32 offset="3" name="3">
+		<bitfield name="OFFSET_REG" low="0" high="17" type="hex"/>
+		<bitfield name="OFFSET_SCRATCH" pos="19" type="boolean"/>
+	</reg32>
+	<!-- Only present if IS_64B is set, otherwise the data starts here -->
+	<reg32 offset="4" name="4">
+		<!--
+			OFFSET_REG_HI is the register (or the scratch reg index when
+			OFFSET_HI_SCRATCH is set) holding the high 32 bits of the
+			byte offset, added to DEST with the carry of the low half.
+		-->
+		<bitfield name="OFFSET_REG_HI" low="0" high="17" type="hex"/>
+		<bitfield name="OFFSET_HI_SCRATCH" pos="19" type="boolean"/>
+	</reg32>
+	<!-- Followed by CNT dwords -->
 </domain>
 
 </database>
