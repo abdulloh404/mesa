@@ -336,36 +336,27 @@ v3d_nir_lower_logic_ops_block(nir_block *block, struct v3d_compile *c)
                 if (intr->intrinsic != nir_intrinsic_store_output)
                         continue;
 
-                nir_foreach_shader_out_variable(var, c->s) {
-                        const int driver_loc = var->data.driver_location;
-                        if (driver_loc != nir_intrinsic_base(intr))
-                                continue;
-
-                        const int loc = var->data.location;
-                        if (loc != FRAG_RESULT_COLOR &&
-                            (loc < FRAG_RESULT_DATA0 ||
-                             loc >= FRAG_RESULT_DATA0 + V3D_MAX_DRAW_BUFFERS)) {
-                                continue;
-                        }
-
-                        /* Logic operations do not apply on floating point or
-                         * sRGB enabled render targets.
-                         */
-                        const int rt = driver_loc;
-                        assert(rt < V3D_MAX_DRAW_BUFFERS);
-
-                        const enum pipe_format format =
-                                c->fs_key->color_fmt[rt].format;
-                        if (util_format_is_float(format) ||
-                            util_format_is_srgb(format)) {
-                                continue;
-                        }
-
-                        nir_builder b = nir_builder_at(nir_before_instr(&intr->instr));
-                        v3d_nir_lower_logic_op_instr(c, &b, intr, rt);
-
-                        progress = true;
+                const int loc = nir_intrinsic_io_semantics(intr).location;
+                if (loc != FRAG_RESULT_COLOR &&
+                    (loc < FRAG_RESULT_DATA0 ||
+                     loc >= FRAG_RESULT_DATA0 + V3D_MAX_DRAW_BUFFERS)) {
+                        continue;
                 }
+
+                const int rt = nir_src_as_uint(intr->src[1]);
+                assert(rt < V3D_MAX_DRAW_BUFFERS);
+
+                /* Logic operations do not apply on floating point or sRGB
+                 * enabled render targets.
+                 */
+                const enum pipe_format format = c->fs_key->color_fmt[rt].format;
+                if (util_format_is_float(format) || util_format_is_srgb(format))
+                        continue;
+
+                nir_builder b = nir_builder_at(nir_before_instr(&intr->instr));
+                v3d_nir_lower_logic_op_instr(c, &b, intr, rt);
+
+                progress = true;
         }
 
         return progress;
