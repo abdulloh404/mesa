@@ -2879,9 +2879,21 @@ static void
 ntq_emit_color_write(struct v3d_compile *c,
                      nir_intrinsic_instr *instr)
 {
-        unsigned offset = (nir_intrinsic_base(instr) +
-                           nir_src_as_uint(instr->src[1])) * 4 +
-                          nir_intrinsic_component(instr);
+        unsigned location  = nir_intrinsic_io_semantics(instr).location;
+        unsigned component = nir_intrinsic_component(instr);
+
+        unsigned offset = 0;
+        while (offset < c->outputs_array_size) {
+                struct v3d_varying_slot slot = c->output_slots[offset];
+                if (v3d_slot_get_slot(slot) == location &&
+                    v3d_slot_get_component(slot) == component) {
+                        break;
+                }
+                offset++;
+        }
+        assert(offset < c->outputs_array_size);
+
+        offset += nir_src_as_uint(instr->src[1]) * 4;
         for (int i = 0; i < instr->num_components; i++) {
                 c->outputs[offset + i] =
                         vir_MOV(c, ntq_get_src(c, instr->src[0], i));
