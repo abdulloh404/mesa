@@ -809,12 +809,12 @@ v3d_vs_set_prog_data(struct v3d_compile *c,
                 prog_data->vpm_input_size += c->vattr_sizes[i];
         }
 
-        memset(prog_data->driver_location_map, -1,
-               sizeof(prog_data->driver_location_map));
+        memset(prog_data->location_index_map, -1,
+               sizeof(prog_data->location_index_map));
 
         nir_foreach_shader_in_variable(var, c->s) {
-                prog_data->driver_location_map[var->data.location] =
-                        var->data.driver_location;
+                prog_data->location_index_map[var->data.location] =
+                   v3d_get_location_index(c, var->data.location, false);
         }
 
         prog_data->uses_vid = BITSET_TEST(c->s->info.system_values_read,
@@ -1704,6 +1704,35 @@ should_lower_robustness(const nir_intrinsic_instr *intr, const void *data)
 }
 
 static void
+v3d_setup_location_map(struct v3d_compile *c)
+{
+        memset(c->input_location_map, -1, sizeof(c->input_location_map));
+        memset(c->output_location_map, -1, sizeof (c->output_location_map));
+
+        int index = 0;
+        nir_sort_variables_by_location(c->s, nir_var_shader_in);
+        nir_foreach_shader_in_variable(var, c->s) {
+                if (c->input_location_map[var->data.location] == -1) {
+                        int slots = DIV_ROUND_UP(glsl_count_attribute_slots(var->type, false), 4);
+                        for (int i = 0; i < slots; i++) {
+                                c->input_location_map[var->data.location + i] = index++;
+                        }
+                }
+        }
+
+        index = 0;
+        nir_sort_variables_by_location(c->s, nir_var_shader_out);
+        nir_foreach_shader_out_variable(var, c->s) {
+                if (c->output_location_map[var->data.location] == -1) {
+                        int slots = DIV_ROUND_UP(glsl_count_attribute_slots(var->type, false), 4);
+                        for (int i = 0; i < slots; i++) {
+                                c->output_location_map[var->data.location] = index++;
+                        }
+                }
+        }
+}
+
+static void
 v3d_attempt_compile(struct v3d_compile *c)
 {
         switch (c->s->info.stage) {
@@ -1751,6 +1780,8 @@ v3d_attempt_compile(struct v3d_compile *c)
         default:
                 break;
         }
+
+        v3d_setup_location_map(c);
 
         NIR_PASS(_, c->s, v3d_nir_lower_io, c);
         NIR_PASS(_, c->s, v3d_nir_lower_txf_ms);
@@ -2567,4 +2598,13 @@ v3d_update_double_buffer_score(uint32_t vertex_count,
 {
         score->geom += vertex_count * compute_prog_score(vs, vs_qpu_size);
         score->render += compute_prog_score(fs, fs_qpu_size);
+}
+
+unsigned int
+v3d_get_location_index(struct v3d_compile *c, int location, bool is_output)
+{
+        if (is_output)
+           return c->output_location_map[location];
+        else
+           return c->input_location_map[location];
 }

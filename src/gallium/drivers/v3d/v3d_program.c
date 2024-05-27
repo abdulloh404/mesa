@@ -879,12 +879,9 @@ v3d_update_compiled_vs(struct v3d_context *v3d, uint8_t prim_mode)
         uint64_t inputs_read = s->info.inputs_read;
         assert(util_bitcount(inputs_read) <= v3d->vtx->num_elements);
 
+        int driver_location = 0;
         while (inputs_read) {
                 int location = u_bit_scan64(&inputs_read);
-                nir_variable *var =
-                        nir_find_variable_with_location(s, nir_var_shader_in, location);
-                assert (var != NULL);
-                int driver_location = var->data.driver_location;
                 switch (v3d->vtx->pipe[driver_location].src_format) {
                 case PIPE_FORMAT_B8G8R8A8_UNORM:
                 case PIPE_FORMAT_B10G10R10A2_UNORM:
@@ -896,6 +893,7 @@ v3d_update_compiled_vs(struct v3d_context *v3d, uint8_t prim_mode)
                 default:
                         break;
                 }
+                driver_location++;
         }
 
         struct v3d_uncompiled_shader *shader_state = v3d->prog.bind_vs;
