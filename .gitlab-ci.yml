@@ -311,18 +311,38 @@ sanity:
       optional: true
 
 test-sigterm:
-  before_script: []
+  before_script:
+    # Remove conflicting signal handler
+    - ps auxww
   after_script:
-    - cat sigterm_test.log
-    - cat /tmp/sigterm_test.log
+    - set +e
+    - ps auxww
+    - echo "=== Sigterm test log ==="
+    - cat /tmp/sigterm_test.log || echo "No log file found"
+    - echo "=== Cleanup any remaining processes ==="
+    - killall sigterm_test.sh || true
+    - kill $(pidof sigterm_test.sh) || true
+    - kill $(cat /tmp/sigterm_test.pid 2>/dev/null) || true
   artifacts:
+    when: always
     paths:
-      - sigterm_test.log
+      - /tmp/sigterm_test.log
+    expire_in: 1 hour
   script:
-  - sh .gitlab-ci/sigterm_test.sh | tee sigterm_test.log
+    - |
+      .gitlab-ci/sigterm_test.sh &
+      TEST_PID=$!
+      echo "Started test script with PID $TEST_PID" && sleep 5
+      echo "Sending SIGTERM to $TEST_PID" && kill -SIGTERM $TEST_PID
+      wait $TEST_PID || echo "Script exited with code $?"
+      echo "=== Testing job cancellation (this should be cancelled manually) ==="
+      .gitlab-ci/sigterm_test.sh &
+      MAIN_PID=$!
+      echo $MAIN_PID | tee /tmp/sigterm_test.pid
+      echo "Now cancel this job to test SIGTERM handling" && wait $MAIN_PID || echo "Main script exited with code $?"
   interruptible: true
   stage: sanity
   needs: []
   tags:
-    # Run in some brea, as it has gitlab-runner 16.6+
+    # Run in some brea, as it has gitlab-runner 17+
     - mesa-ci-x86-64-lava-hp-x360-14-G1-sona

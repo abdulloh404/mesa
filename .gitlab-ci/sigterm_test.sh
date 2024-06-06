@@ -1,6 +1,8 @@
 #!/bin/sh
 
 echo "My PID: $$"
+echo "Parent PID: $PPID"
+echo "Process group: $(ps -o pgid= -p $$)"
 
 # String to hold child process IDs
 child_pids=""
@@ -18,25 +20,42 @@ start_child() {
 
 # Function to be executed when SIGTERM is received
 handle_sigterm() {
-    echo "SIGTERM received, propagating to child processes..." | tee /tmp/sigterm_test.log
+    echo "SIGTERM received by PID $$ at $(date)" | tee -a /tmp/sigterm_test.log
+    echo "Process tree before cleanup:" | tee -a /tmp/sigterm_test.log
+    ps auxww | tee -a /tmp/sigterm_test.log
 
     # Loop over child PIDs and send SIGTERM
     for pid in $child_pids; do
-        echo "Sending SIGTERM to child process $pid"
-        kill -SIGTERM "$pid" 2>/dev/null
+        if kill -0 "$pid" 2>/dev/null; then
+            echo "Sending SIGTERM to child process $pid" | tee -a /tmp/sigterm_test.log
+            kill -SIGTERM "$pid" 2>/dev/null
+        else
+            echo "Child process $pid already terminated" | tee -a /tmp/sigterm_test.log
+        fi
     done
 
+    echo "Waiting for children to terminate..." | tee -a /tmp/sigterm_test.log
+    sleep 2
+
+    echo "Process tree after cleanup:" | tee -a /tmp/sigterm_test.log
+    ps auxww | tee -a /tmp/sigterm_test.log
+
     # Exit the script
+    echo "Exiting gracefully" | tee -a /tmp/sigterm_test.log
     exit 0
 }
 
-# Trap SIGTERM
-trap 'handle_sigterm' TERM
+# Trap multiple signals for better coverage
+trap 'handle_sigterm' TERM INT QUIT
+
+echo "Signal handlers installed, starting child processes..." | tee -a /tmp/sigterm_test.log
 
 # Start a few child processes
 start_child
 start_child
 start_child
+
+echo "All children started, waiting..." | tee -a /tmp/sigterm_test.log
 
 # Wait for child processes to finish
 wait
