@@ -71,6 +71,8 @@ void vk_buffer_destroy(struct vk_device *device,
                        const VkAllocationCallbacks *alloc,
                        struct vk_buffer *buffer);
 
+uint64_t vk_get_bda_replay_addr(const VkBufferCreateInfo *pCreateInfo);
+
 static inline VkDeviceAddress
 vk_buffer_address(const struct vk_buffer *buffer,
                   VkDeviceSize offset)
