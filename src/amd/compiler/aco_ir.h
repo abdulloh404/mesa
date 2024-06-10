@@ -2516,6 +2516,8 @@ unsigned emit_program(Program* program, std::vector<uint32_t>& code,
  * configuration
  */
 bool check_print_asm_support(Program* program, enum radeon_family family);
+bool disasm_program(Program* program, std::vector<uint32_t>& binary, unsigned exec_size,
+                    char** string);
 bool print_asm(Program* program, enum radeon_family family, std::vector<uint32_t>& binary,
                unsigned exec_size, FILE* output);
 bool validate_ir(Program* program);
