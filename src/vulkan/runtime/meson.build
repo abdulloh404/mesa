@@ -58,6 +58,11 @@ vulkan_lite_runtime_deps = [
 ]
 vulkan_dx_runtime_deps = []
 
+inc_vulkan_lite_runtime = [
+  inc_include,
+  inc_src,
+]
+
 if dep_libdrm.found()
   vulkan_lite_runtime_files += files('vk_drm_syncobj.c')
   vulkan_lite_runtime_deps += dep_libdrm
@@ -74,6 +79,12 @@ endif
 
 if with_vulkan_dx
   vulkan_lite_runtime_files += files('vk_dxcore.cpp')
+  vulkan_lite_runtime_files += files(
+    'vk_wddm2_monitored_fence.c',
+    'vk_wddm2_monitored_fence.h',
+  )
+  inc_vulkan_lite_runtime += inc_winddk
+  vulkan_dx_runtime_deps += idep_wddm
 endif
 
 if with_vulkan_dx or host_machine.system() == 'windows'
@@ -217,7 +228,7 @@ vulkan_lite_runtime_deps += vulkan_lite_runtime_header_gen_deps
 libvulkan_lite_runtime = static_library(
   'vulkan_lite_runtime',
   vulkan_lite_runtime_files,
-  include_directories : [inc_include, inc_src],
+  include_directories : inc_vulkan_lite_runtime,
   dependencies : [vulkan_lite_runtime_deps, vulkan_dx_runtime_deps],
   c_args : [c_msvc_compat_args, soong_compat_c_args, '-DMESA_VK_LOG=@0@'.format(get_option('debug').to_int())],
   cpp_args : [cpp_msvc_compat_args, soong_compat_cpp_args],
