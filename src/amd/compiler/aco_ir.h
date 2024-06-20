@@ -2094,6 +2094,12 @@ unsigned get_mimg_nsa_dwords(const Instruction* instr);
 
 unsigned get_vopd_opy_start(const Instruction* instr);
 
+static inline aco_mimg_op_info
+aco_mimg_op_info_get_op(aco_mimg_op_info info)
+{
+   return (aco_mimg_op_info)(info & (util_next_power_of_two(aco_mimg_op_info::count) - 1));
+}
+
 bool should_form_clause(const Instruction* a, const Instruction* b);
 
 bool instr_is_vmem_fp_atomic(Instruction* instr);
@@ -2650,6 +2656,8 @@ typedef struct {
    const aco::Format format[static_cast<int>(aco_opcode::num_opcodes)];
    const instr_class classes[static_cast<int>(aco_opcode::num_opcodes)];
    const aco_alu_opcode_info alu_opcode_infos[static_cast<int>(aco_opcode::num_opcodes)];
+   const std::unordered_map<aco_opcode, aco_mimg_op_info> mimg_infos;
+   const std::unordered_map<aco_mimg_op_info, aco_opcode> sample_opcodes;
 } Info;
 
 extern const Info instr_info;
