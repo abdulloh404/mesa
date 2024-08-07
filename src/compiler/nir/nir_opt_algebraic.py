@@ -3906,6 +3906,28 @@ before_lower_int64_optimizations = [
     (('iadd', ('u2u64', a), ('u2u64', a)), ('ishl', ('u2u64', a), 1)),
 ]
 
+for s in [8, 16, 32]:
+    before_lower_int64_optimizations.extend([
+        (('ishl', ('i2i64', f"a@{s}"), b),
+         # Effective shift count of zero, just return 'a'.
+         ('bcsel', ('ieq', ('iand', b, 63), 0), ('i2i64', a),
+          ('bcsel', ('ilt', ('iand', b, 63), 32),
+           # Shifting less than 32 bits, so both 32-bit halves will have
+           # some data. These (and the else case) shift counts are of 32-bit
+           # values, so the shift counts are implicitly moduolo 32.
+           ('pack_64_2x32_split', ('ishl', ('i2i32', a), b), ('ishr', ('i2i32', a),          ('iadd', ('ineg', ('iand', b, 63)), 32) )),
+           # Shifting 32 bits or more, so lower 32 bits must be zero.
+           ('pack_64_2x32_split', 0                        , ('ishl', ('i2i32', a), ('iabs', ('iadd', ('ineg', ('iand', b, 63)), 32)))))),
+         '(options->lower_int64_options & nir_lower_shift64) != 0'),
+
+        (('ishl', ('u2u64', f"a@{s}"), b),
+         ('bcsel', ('ieq', ('iand', b, 63), 0), ('u2u64', a),
+          ('bcsel', ('ilt', ('iand', b, 63), 32),
+           ('pack_64_2x32_split', ('ishl', ('u2u32', a), b), ('ushr', ('u2u32', a),          ('iadd', ('ineg', ('iand', b, 63)), 32) )),
+           ('pack_64_2x32_split', 0                        , ('ishl', ('u2u32', a), ('iabs', ('iadd', ('ineg', ('iand', b, 63)), 32)))))),
+         '(options->lower_int64_options & nir_lower_shift64) != 0'),
+        ])
+
 # Those optimizations try to reverse integer promotion found in e.g. OpenCL C. Those should be ran
 # before any bit_size lowering is done.
 integer_promotion_optimizations = []
