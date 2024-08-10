@@ -6,6 +6,8 @@
 
 #include "aco_ir.h"
 
+#include "disassembler/aco_disassembler.h"
+
 #include "amd_family.h"
 
 #if AMD_LLVM_AVAILABLE
@@ -435,6 +437,14 @@ bool
 print_asm(Program* program, enum radeon_family family, std::vector<uint32_t>& binary,
           unsigned exec_size, FILE* output)
 {
+   if (!(debug_flags & DEBUG_LLVM_DISASM) && program->gfx_level <= GFX12) {
+      char* string = NULL;
+      bool result = disasm_program(program, binary, exec_size, &string);
+      fprintf(output, "%s", string);
+      free(string);
+      return result;
+   }
+
 #if AMD_LLVM_AVAILABLE
    if (program->gfx_level >= GFX8) {
       return print_asm_llvm(program, family, binary, exec_size, output);

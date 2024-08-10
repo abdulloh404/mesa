@@ -47,6 +47,7 @@ enum {
    DEBUG_NO_SCHED_ILP = 0x800,
    DEBUG_NO_SCHED_VOPD = 0x1000,
    DEBUG_VALIDATE_OPT = 0x2000,
+   DEBUG_LLVM_DISASM = 0x4000,
 };
 
 enum storage_class : uint8_t {
