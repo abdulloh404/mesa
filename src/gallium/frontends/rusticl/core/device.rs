@@ -147,6 +147,7 @@ pub trait HelperContextWrapper {
         &self,
         res: &PipeResource,
         bx: &pipe_box,
+        mipmap_level: cl_uint,
         rw: RWFlags,
     ) -> Option<PipeTransfer>;
 
@@ -178,7 +179,7 @@ impl HelperContext<'_> {
         layer_stride: usize,
     ) {
         self.lock
-            .texture_subdata(res, bx, data, stride, layer_stride)
+            .texture_subdata(res, bx, 0, data, stride, layer_stride)
     }
 }
 
@@ -236,10 +237,15 @@ impl HelperContextWrapper for HelperContext<'_> {
         &self,
         res: &PipeResource,
         bx: &pipe_box,
+        mipmap_level: cl_uint,
         rw: RWFlags,
     ) -> Option<PipeTransfer> {
-        self.lock
-            .texture_map_flags(res, bx, pipe_map_flags::PIPE_MAP_UNSYNCHRONIZED | rw.into())
+        self.lock.texture_map_flags(
+            res,
+            bx,
+            mipmap_level,
+            pipe_map_flags::PIPE_MAP_UNSYNCHRONIZED | rw.into(),
+        )
     }
 
     fn is_create_fence_fd_supported(&self) -> bool {
@@ -693,10 +699,12 @@ impl DeviceBase {
             add_cap(SpvCapability::SpvCapabilityImage1D);
             add_cap(SpvCapability::SpvCapabilityImageBasic);
             add_cap(SpvCapability::SpvCapabilityImageBuffer);
+            add_cap(SpvCapability::SpvCapabilityImageMipmap);
             add_cap(SpvCapability::SpvCapabilityLiteralSampler);
             add_cap(SpvCapability::SpvCapabilitySampled1D);
             add_cap(SpvCapability::SpvCapabilitySampledBuffer);
             add_feat(1, 0, 0, "__opencl_c_images");
+            add_ext(1, 0, 0, "cl_khr_mipmap_image");
 
             if self.image2d_from_buffer_supported() {
                 add_ext(1, 0, 0, "cl_khr_image2d_from_buffer");
@@ -1238,6 +1246,7 @@ impl DeviceBase {
             int64: self.int64_supported(),
             images: self.caps.has_images,
             images_depth: self.caps.has_depth_images,
+            images_mipmap: self.caps.has_images,
             images_unorm_int_2_101010: self.caps.has_image_unorm_int_2_101010,
             images_read_write: self.caps.has_rw_images,
             images_write_3d: self.caps.has_3d_image_writes,
@@ -1369,6 +1378,10 @@ impl Device {
             return false;
         }
         true
+    }
+
+    pub const fn image_max_mipmap_levels() -> u32 {
+        PIPE_MAX_TEXTURE_LEVELS
     }
 
     /// Converts a temporary reference to a static if and only if this device lives inside static
