@@ -607,6 +607,14 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
    }
 #endif
 
+#if GFX_VER >= 12
+   anv_batch_write_reg(batch, GENX(CMD_BUF_CCTL_RCSUNIT), reg) {
+      reg.CommandBufferCacheSize = 4;
+      reg.MOCS = device->isl_dev.mocs.internal;
+      reg.Mask = 0xffff;
+   }
+#endif
+
    /* Set the "CONSTANT_BUFFER Address Offset Disable" bit, so
     * 3DSTATE_CONSTANT_XS buffer 0 is an absolute address.
     *
@@ -809,6 +817,14 @@ init_compute_queue_state(struct anv_queue *queue)
    }
 #endif
 
+#if GFX_VER >= 12
+   anv_batch_write_reg(batch, GENX(CMD_BUF_CCTL_CCSUNIT0), reg) {
+      reg.CommandBufferCacheSize = 4;
+      reg.MOCS = device->isl_dev.mocs.internal;
+      reg.Mask = 0xffff;
+   }
+#endif
+
    anv_batch_emit(batch, GENX(MI_BATCH_BUFFER_END), bbe);
 
    result = batch->status;
@@ -851,6 +867,18 @@ init_copy_video_queue_state(struct anv_queue *queue)
 #if GFX_VERx10 >= 125
          reg = GENX(BCS_AUX_TABLE_BASE_ADDR_num);
 #endif
+      }
+
+      anv_batch_write_reg(batch, GENX(CMD_BUF_CCTL_BCSUNIT), reg) {
+         reg.CommandBufferCacheSize = 4;
+         reg.MOCS = device->isl_dev.mocs.internal;
+         reg.Mask = 0xffff;
+      }
+
+      anv_batch_write_reg(batch, GENX(CMD_BUF_CCTL_VCSUNIT0), reg) {
+         reg.CommandBufferCacheSize = 4;
+         reg.MOCS = device->isl_dev.mocs.internal;
+         reg.Mask = 0xffff;
       }
 
       uint64_t aux_base_addr =

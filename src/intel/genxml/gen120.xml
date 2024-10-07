@@ -2198,6 +2198,26 @@
     <field name="TR-VA Data Value" start="0" end="3" type="uint" />
     <field name="TR-VA Mask Value" start="4" end="7" type="uint" />
   </register>
+  <register name="CMD_BUF_CCTL_BCSUNIT" length="1" num="0x18084">
+    <field name="MOCS" start="0" end="6" type="uint" nonzero="true" />
+    <field name="Command Buffer Cache Size" start="8" end="11" type="uint" />
+    <field name="Mask" start="16" end="31" type="uint" />
+  </register>
+  <register name="CMD_BUF_CCTL_CCSUNIT0" length="1" num="0x1A084">
+    <field name="MOCS" start="0" end="6" type="uint" nonzero="true" />
+    <field name="Command Buffer Cache Size" start="8" end="11" type="uint" />
+    <field name="Mask" start="16" end="31" type="uint" />
+  </register>
+  <register name="CMD_BUF_CCTL_RCSUNIT" length="1" num="0x2084">
+    <field name="MOCS" start="0" end="6" type="uint" nonzero="true" />
+    <field name="Command Buffer Cache Size" start="8" end="11" type="uint" />
+    <field name="Mask" start="16" end="31" type="uint" />
+  </register>
+  <register name="CMD_BUF_CCTL_VCSUNIT0" length="1" num="0x1C0084">
+    <field name="MOCS" start="0" end="6" type="uint" nonzero="true" />
+    <field name="Command Buffer Cache Size" start="8" end="11" type="uint" />
+    <field name="Mask" start="16" end="31" type="uint" />
+  </register>
   <register name="COMMON_SLICE_CHICKEN1" length="1" num="0x7010">
     <field name="HIZ Plane Optimization disable bit" start="9" end="9" type="bool" />
     <field name="RCC RHWO Optimization Disable" start="14" end="14" type="bool" />
