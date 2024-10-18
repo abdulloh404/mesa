@@ -1042,6 +1042,12 @@ struct v3d_gs_prog_data {
         uint8_t num_invocations;
 
         bool writes_psiz;
+
+        /* Maps the nir->data.location to the location index.
+         *
+         * Returns -1 if the location is not used
+         */
+        int32_t location_index_map[V3D_MAX_GS_INPUTS];
 };
 
 struct v3d_fs_prog_data {
@@ -1122,7 +1128,7 @@ void v3d_optimize_nir(struct v3d_compile *c, struct nir_shader *s);
 
 uint64_t *v3d_compile(const struct v3d_compiler *compiler,
                       struct v3d_key *key,
-                      struct v3d_prog_data **prog_data,
+                      struct v3d_prog_data *prog_data,
                       nir_shader *s,
                       void (*debug_output)(const char *msg,
                                            void *debug_output_data),
