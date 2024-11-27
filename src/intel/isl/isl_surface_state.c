@@ -1088,6 +1088,8 @@ isl_genX(buffer_fill_state_s)(const struct isl_device *dev, void *state,
    s.SurfaceFormat = info->format;
 
    s.SurfaceType = SURFTYPE_BUFFER;
+
+   bool extended_scrach_size_enabled = false;
 #if GFX_VERx10 >= 125
    if (info->is_scratch) {
       /* From the BSpec:
@@ -1098,14 +1100,23 @@ isl_genX(buffer_fill_state_s)(const struct isl_device *dev, void *state,
        */
       assert(info->format == ISL_FORMAT_RAW);
       assert(info->stride_B % 64 == 0);
+#if GFX_VERx10 >= 350
+      if (info->stride_B > (256 * 1024))
+         s.ExtendScrachSurfaceSize = extended_scrach_size_enabled = true;
+      assert(info->stride_B <= 16 * 1024 * 1024);
+#else
       assert(info->stride_B <= 256 * 1024);
+#endif
       s.SurfaceType = SURFTYPE_SCRATCH;
    }
 #else
    assert(!info->is_scratch);
 #endif
 
-   s.SurfacePitch = info->stride_B - 1;
+   if (extended_scrach_size_enabled)
+      s.SurfacePitch = info->stride_B / 64;
+   else
+      s.SurfacePitch = info->stride_B - 1;
 
 #if GFX_VER >= 6
    s.SurfaceVerticalAlignment = isl_encode_valign(4);
