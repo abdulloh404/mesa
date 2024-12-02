@@ -1103,4 +1103,31 @@
     <field name="Bindless Sampler State Base Address" dword="19" bits="63:12" type="address" />
     <field name="Bindless Sampler State Buffer Size" dword="21" bits="31:12" type="uint" />
   </instruction>
+  <register name="INSTDONE_GEOM" length="1" num="0x666c">
+    <field name="VFL Done" dword="0" bits="1:1" type="bool" />
+    <field name="VS Done" dword="0" bits="2:2" type="bool" />
+    <field name="HS Done" dword="0" bits="3:3" type="bool" />
+    <field name="TE Done" dword="0" bits="4:4" type="bool" />
+    <field name="DS Done" dword="0" bits="5:5" type="bool" />
+    <field name="GS Done" dword="0" bits="6:6" type="bool" />
+    <field name="SOL Done" dword="0" bits="7:7" type="bool" />
+    <field name="CL Done" dword="0" bits="8:8" type="bool" />
+    <field name="SF Done" dword="0" bits="9:9" type="bool" />
+    <field name="CLBE Done" dword="0" bits="10:10" type="bool" />
+    <field name="TDG Done" dword="0" bits="11:11" type="bool" />
+    <field name="URBM Done" dword="0" bits="13:13" type="bool" />
+    <field name="SVG Done" dword="0" bits="14:14" type="bool" />
+    <field name="VDW Done" dword="0" bits="15:15" type="bool" />
+    <field name="CL1 Done" dword="0" bits="21:21" type="bool" />
+    <field name="SDE Done" dword="0" bits="22:22" type="bool" />
+    <field name="URBM1 Done" dword="0" bits="23:23" type="bool" />
+    <field name="TDG1 Done" dword="0" bits="24:24" type="bool" />
+    <field name="VF1 Done" dword="0" bits="25:25" type="bool" />
+    <field name="VS1 Done" dword="0" bits="26:26" type="bool" />
+    <field name="HS1 Done" dword="0" bits="27:27" type="bool" />
+    <field name="TE1 Done" dword="0" bits="28:28" type="bool" />
+    <field name="DS1 Done" dword="0" bits="29:29" type="bool" />
+    <field name="GS1 Done" dword="0" bits="30:30" type="bool" />
+    <field name="SOL1 Done" dword="0" bits="31:31" type="bool" />
+  </register>
 </genxml>
