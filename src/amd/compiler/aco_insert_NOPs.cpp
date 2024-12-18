@@ -1441,6 +1441,8 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
    }
 
    depctr_wait wait = parse_depctr_wait(instr.get());
+   uint16_t depctr_imm = 0xFFFF;
+
    if (debug_flags & DEBUG_FORCE_WAITDEPS)
       wait = parse_depctr_wait(bld.sopp(aco_opcode::s_waitcnt_depctr, 0x0000));
    else if (instr->isLDSDIR() && state.program->gfx_level >= GFX12)
@@ -1472,14 +1474,14 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
          }
       }
       if (num_trans <= 1 && num_valu <= 5) {
-         bld.sopp(aco_opcode::s_waitcnt_depctr, 0x0fff);
+         depctr_imm &= 0x0fff;
          wait.va_vdst = 0;
       }
    }
 
    if (wait.va_vdst > 0 && state.program->gfx_level < GFX12 &&
        handle_valu_partial_forwarding_hazard(state, instr)) {
-      bld.sopp(aco_opcode::s_waitcnt_depctr, 0x0fff);
+      depctr_imm &= 0x0fff;
       wait.va_vdst = 0;
    }
 
@@ -1489,8 +1491,6 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
        * SALU or VALU.
        */
       if (state.program->wave_size == 64 && (instr->isSALU() || instr->isVALU())) {
-         uint16_t imm = 0xffff;
-
          for (Operand op : instr->operands) {
             if (op.physReg() >= state.program->dev.sgpr_limit)
                continue;
@@ -1500,7 +1500,7 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
 
                /* s_waitcnt_depctr on sa_sdst, implicit wait.sa_sdst=0 is not enough. */
                if (ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_salu[reg]) {
-                  imm &= 0xfffe;
+                  depctr_imm &= 0xfffe;
                   wait.sa_sdst = 0;
                }
 
@@ -1508,18 +1508,15 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
                if (ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_valu[reg]) {
                   bool is_vcc = reg == vcc || reg == vcc_hi;
                   if (is_vcc && wait.va_vcc > 0) {
-                     imm &= 0xfffd;
+                     depctr_imm &= 0xfffd;
                      wait.va_vcc = 0;
                   } else if (!is_vcc && wait.va_sdst > 0) {
-                     imm &= 0xf1ff;
+                     depctr_imm &= 0xf1ff;
                      wait.va_sdst = 0;
                   }
                }
             }
          }
-
-         if (imm != 0xffff)
-            bld.sopp(aco_opcode::s_waitcnt_depctr, imm);
       }
 
       if (wait.va_vdst == 0) {
@@ -1605,10 +1602,9 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
        */
       if (instr->isVALU() || instr->isSALU()) {
          unsigned expiry_count = instr->isSALU() ? 10 : 11;
-         uint16_t imm = 0xffff;
 
          if (ctx.force_valu_read_sgpr_wait) {
-            imm &= 0xfffe;
+            depctr_imm &= 0xfffe;
             wait.sa_sdst = 0;
             ctx.force_valu_read_sgpr_wait = false;
          }
@@ -1621,7 +1617,7 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
                PhysReg reg = op.physReg().advance(i * 4);
                /* Implicit wait.sa_sdst=0 is not enough. */
                if (ctx.sgpr_read_by_valu_then_wr_by_salu.get(reg) < expiry_count) {
-                  imm &= 0xfffe;
+                  depctr_imm &= 0xfffe;
                   wait.sa_sdst = 0;
                }
                if (instr->isVALU()) {
@@ -1631,19 +1627,16 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
                   if (ctx.sgpr_read_by_valu_then_wr_by_valu[reg]) {
                      bool is_vcc = reg == vcc || reg == vcc_hi;
                      if (is_vcc && wait.va_vcc > 0) {
-                        imm &= 0xfffd;
+                        depctr_imm &= 0xfffd;
                         wait.va_vcc = 0;
                      } else if (!is_vcc && wait.va_sdst > 0) {
-                        imm &= 0xf1ff;
+                        depctr_imm &= 0xf1ff;
                         wait.va_sdst = 0;
                      }
                   }
                }
             }
          }
-
-         if (imm != 0xffff)
-            bld.sopp(aco_opcode::s_waitcnt_depctr, imm);
       }
 
       if (wait.sa_sdst == 0)
@@ -1739,7 +1732,7 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
          if (state.program->gfx_level >= GFX12)
             instr->ldsdir().wait_vsrc = 0;
          else
-            bld.sopp(aco_opcode::s_waitcnt_depctr, 0xffe3);
+            depctr_imm &= 0xffe3;
          ctx.vgpr_used_by_vmem_load.reset();
          ctx.vgpr_used_by_vmem_sample.reset();
          ctx.vgpr_used_by_vmem_bvh.reset();
@@ -1765,6 +1758,11 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
                        instr->definitions[0].bytes());
    } else if (instr->isVALU()) {
       ctx.vgpr_written_by_wmma.reset();
+   }
+
+   /* Emit wait instruction if necessary */
+   if (depctr_imm != 0xFFFF) {
+      bld.sopp(aco_opcode::s_waitcnt_depctr, depctr_imm);
    }
 }
 
