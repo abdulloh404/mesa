@@ -99,6 +99,7 @@ private:
    uint32_t drm_major, drm_minor;
    uint32_t ctx;
    struct pps_amdgpu_cs *cs = NULL;
+   struct ac_perfcounters pc;
 
    bool amdgpu_device_create(int drm_fd);
    void amdgpu_device_destroy();

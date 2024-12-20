@@ -201,6 +201,9 @@ bool AMDPerf::amdgpu_dev_info_init(int drm_fd)
    if (ac_query_gpu_info(drm_fd, dev, &info, true) != AC_QUERY_GPU_INFO_SUCCESS)
       return false;
 
+   if (!ac_init_perfcounters(&info, false, false, &pc))
+      return false;
+
    enum amd_ip_type ip_type;
    for (ip_type = AMD_IP_UVD; ip_type <= AMD_IP_VCN_ENC; ip_type = (enum amd_ip_type)(ip_type + 1))
       info.max_submitted_ibs[ip_type] = 1;
