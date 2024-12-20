@@ -301,6 +301,11 @@ void AMDDriver::setup_counter()
 bool AMDDriver::init_perfcnt()
 {
    bool is_virtio = false;
+   int ret;
+   unsigned size = PERF_CTR_BO_PASS_OFFSET + sizeof(uint64_t) * PERF_CTR_MAX_PASSES;
+   enum radeon_bo_flag flags = (enum radeon_bo_flag)(RADEON_FLAG_CPU_ACCESS |
+                                                     RADEON_FLAG_NO_INTERPROCESS_SHARING |
+                                                     RADEON_FLAG_GTT_WC);
    next_counter_id = 0;
 
    if (perf.is_dev_initialized())
@@ -308,6 +313,21 @@ bool AMDDriver::init_perfcnt()
 
    if (!perf.amd_perf_init(drm_device.fd, is_virtio))
       return false;
+
+   ret = perf.amdgpu_bo_create(4096, 4096, AMDGPU_GEM_DOMAIN_GTT,
+                              flags, &sample_bo, PPS_BO_PRIORITY_UPLOAD_BUFFER);
+   if (ret) {
+      perf.amd_perf_destroy();
+      return false;
+   }
+
+   ret = perf.amdgpu_bo_create(size, 4096, AMDGPU_GEM_DOMAIN_GTT,
+                              flags, &perfctr_bo, PPS_BO_PRIORITY_UPLOAD_BUFFER);
+   if (ret){
+      perf.amdgpu_bo_destroy(sample_bo);
+      perf.amd_perf_destroy();
+      return false;
+   }
 
    setup_counter();
    state.resize(next_counter_id);
@@ -338,6 +358,8 @@ bool AMDDriver::init_perfcnt()
       }
    }
 
+   perf.perfctr_submit(&regs, perfctr_bo, sample_bo, true, true);
+
    return true;
 }
 
@@ -347,6 +369,9 @@ void AMDDriver::enable_perfcnt(uint64_t sampling_period_ns)
 
 void AMDDriver::disable_perfcnt()
 {
+   perf.perfctr_submit(&regs, perfctr_bo, sample_bo, false, false);
+   perf.amdgpu_bo_destroy(sample_bo);
+   perf.amdgpu_bo_destroy(perfctr_bo);
    perf.amd_perf_destroy();
 }
 
@@ -354,6 +379,7 @@ void AMDDriver::collect_perfcnt()
 {
    last_dump_ts = perfetto::base::GetBootTimeNs().count();
 
+   perf.perfctr_submit(&regs, perfctr_bo, sample_bo, false, true);
    for (const auto &perfcnt : perfCounters)
       perfcnt.collect();
 }

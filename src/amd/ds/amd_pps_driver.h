@@ -35,6 +35,7 @@ public:
 private:
    AMDPerf perf;
    struct pps_amdgpu_bo *sample_bo;
+   struct pps_amdgpu_bo *perfctr_bo;
    uint64_t sampling_period_ns = 0;
    uint64_t last_gpu_timestamp = 0;
    uint64_t last_dump_ts = 0;
