@@ -65,6 +65,7 @@ struct radeon_cmdbuf {
    uint64_t max_dw;
    uint64_t reserved_dw;
    uint32_t *buf;
+   uint64_t vmc_addr;
 };
 
 struct pps_amdgpu_cs_info {
@@ -109,6 +110,11 @@ private:
    bool amdgpu_cs_create(enum amd_ip_type ip_type);
    void amdgpu_cs_destroy();
    uint32_t amdgpu_cs_get_initial_size(enum amd_ip_type ip_type);
+   int amdgpu_cs_submit(struct radeon_cmdbuf **cmds, uint32_t cmd_cnt,
+                        struct pps_amdgpu_bo **res_bos, uint32_t res_cnt,
+                        uint32_t ip_inst, uint32_t ring, uint64_t flags);
+   int amdgpu_device_fence_wait(unsigned ip_inst, unsigned ring, uint64_t seq_no);
+   inline void radeon_emit(struct radeon_cmdbuf *cmd, uint32_t value);
 
 public:
    AMDPerf();
@@ -121,3 +127,9 @@ public:
                         uint8_t priority);
    void amdgpu_bo_destroy(struct pps_amdgpu_bo *bo);
 };
+
+inline void AMDPerf::radeon_emit(struct radeon_cmdbuf *cmd, uint32_t value)
+{
+   assert(cmd->cdw < cmd->reserved_dw);
+   cmd->buf[cmd->cdw++] = value;
+}

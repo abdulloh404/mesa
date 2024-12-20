@@ -22,6 +22,7 @@
 #include "util/bitscan.h"
 #include "util/u_math.h"
 #include "util/u_memory.h"
+#include "util/os_time.h"
 #include "ac_surface.h"
 
 AMDPerf::AMDPerf()
@@ -35,6 +36,96 @@ AMDPerf::~AMDPerf()
 bool AMDPerf::is_dev_initialized()
 {
    return dev != NULL;
+}
+
+int AMDPerf::amdgpu_cs_submit(struct radeon_cmdbuf **cmds, uint32_t cmd_cnt,
+                              struct pps_amdgpu_bo **res_bos, uint32_t res_cnt,
+                              uint32_t ip_inst, uint32_t ring, uint64_t flags)
+{
+   struct drm_amdgpu_bo_list_entry *handles = NULL;
+   struct drm_amdgpu_cs_chunk_data *chunk_datas;
+   struct drm_amdgpu_bo_list_in bo_list_in;
+   struct drm_amdgpu_cs_chunk *chunks;
+   uint32_t num_chunks = cmd_cnt + 1;
+   uint64_t seq_no;
+   int ret = 0;
+
+   chunks = (struct drm_amdgpu_cs_chunk *)malloc(sizeof(chunks[0]) * num_chunks);
+
+   if (!chunks) {
+      ret = -1;
+      goto error_chunks;
+   }
+
+   chunk_datas = (struct drm_amdgpu_cs_chunk_data *)malloc(sizeof(chunk_datas[0]) * cmd_cnt);
+   if (!chunk_datas) {
+      ret = -1;
+      goto error_datas;
+   }
+
+   for (unsigned i = 0; i < cmd_cnt; i++) {
+      chunk_datas[i].ib_data._pad = 0;
+      chunk_datas[i].ib_data.va_start = cmds[i]->vmc_addr;
+      chunk_datas[i].ib_data.ib_bytes = cmds[i]->cdw * 4;
+      chunk_datas[i].ib_data.ip_type = cs->ib.ip_type;
+      chunk_datas[i].ib_data.ip_instance = ip_inst;
+      chunk_datas[i].ib_data.ring = ring;
+      chunk_datas[i].ib_data.flags = flags;
+
+      chunks[i].chunk_id = AMDGPU_CHUNK_ID_IB;
+      chunks[i].length_dw = sizeof(struct drm_amdgpu_cs_chunk_ib) / 4;
+      chunks[i].chunk_data = (uint64_t)(uintptr_t)&chunk_datas[i];
+   }
+
+   handles = (struct drm_amdgpu_bo_list_entry *)malloc(sizeof(handles[0]) * res_cnt);
+   if (!handles) {
+      ret = -1;
+      goto error_handles;
+   }
+
+   for (unsigned i = 0; i < res_cnt; i++) {
+      handles[i].bo_handle = res_bos[i]->bo_handle;
+      handles[i].bo_priority = res_bos[i]->priority;
+   }
+
+   bo_list_in.operation = ~0;
+   bo_list_in.list_handle = ~0;
+   bo_list_in.bo_number = res_cnt;
+   bo_list_in.bo_info_size = sizeof(struct drm_amdgpu_bo_list_entry);
+   bo_list_in.bo_info_ptr = (uint64_t)(uintptr_t)handles;
+   chunks[cmd_cnt].chunk_id = AMDGPU_CHUNK_ID_BO_HANDLES;
+   chunks[cmd_cnt].length_dw = sizeof(struct drm_amdgpu_bo_list_in) / 4;
+   chunks[cmd_cnt].chunk_data = (uintptr_t)&bo_list_in;
+
+   do {
+      if (ret == -ENOMEM)
+         os_time_sleep(1000);
+
+      ret = ac_drm_cs_submit_raw2(dev, ctx, 0, num_chunks, chunks, &seq_no);
+   } while (ret == -ENOMEM);
+
+   if (ret) {
+      goto error_cs;
+   }
+
+   ret = amdgpu_device_fence_wait(ip_inst, ring, seq_no);
+
+error_cs:
+   free(handles);
+error_handles:
+   free(chunk_datas);
+error_datas:
+   free(chunks);
+error_chunks:
+   return ret;
+}
+
+int AMDPerf::amdgpu_device_fence_wait(unsigned ip_inst, unsigned ring, uint64_t seq_no)
+{
+   uint32_t expired;
+
+   return ac_drm_cs_query_fence_status(dev, ctx, cs->ib.ip_type, ip_inst, ring,
+                                       seq_no, AMDGPU_TIMEOUT_INFINITE, 0, &expired);
 }
 
 bool AMDPerf::amd_perf_init(int drm_fd, bool is_virtio)
@@ -256,6 +347,7 @@ int AMDPerf::amdgpu_cs_get_new_ib(uint32_t ib_size)
 
    cs->ib.ib_mc_address = bo->base.va;
    cs->base.buf = (uint32_t *)cs->ib_mapped;
+   cs->base.vmc_addr = bo->base.va;
    cs->base.cdw = 0;
    cs->base.reserved_dw = ib_size / 4 - 4;
    cs->base.max_dw = ib_size / 4 - 4;
