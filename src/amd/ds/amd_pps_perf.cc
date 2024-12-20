@@ -54,8 +54,13 @@ bool AMDPerf::amd_perf_init(int drm_fd, bool is_virtio)
    if (!ret)
       goto error_info_init;
 
+   ret = amdgpu_cs_create(AMD_IP_GFX);
+   if (!ret)
+      goto error_cs_create;
+
    return true;
 
+error_cs_create:
 error_info_init:
    amdgpu_ctx_destroy();
 error_ctx_create:
@@ -65,6 +70,7 @@ error_ctx_create:
 
 void AMDPerf::amd_perf_destroy()
 {
+   amdgpu_cs_destroy();
    amdgpu_ctx_destroy();
    amdgpu_device_destroy();
 }
@@ -218,4 +224,72 @@ void AMDPerf::amdgpu_bo_destroy(struct pps_amdgpu_bo *bo)
    ac_drm_bo_free(dev, bo->bo);
    ac_drm_va_range_free(bo->va_handle);
    FREE(bo);
+}
+
+uint32_t AMDPerf::amdgpu_cs_get_initial_size(enum amd_ip_type ip_type)
+{
+   const uint32_t ib_alignment = info.ip[ip_type].ib_alignment;
+   assert(util_is_power_of_two_nonzero(ib_alignment));
+   return align(20 * 1024 * 4, ib_alignment);
+}
+
+int AMDPerf::amdgpu_cs_get_new_ib(uint32_t ib_size)
+{
+   uint32_t domain = AMDGPU_GEM_DOMAIN_GTT;
+   const enum radeon_bo_flag gtt_wc_flag = RADEON_FLAG_GTT_WC;
+   const enum radeon_bo_flag flags = (enum radeon_bo_flag)(RADEON_FLAG_CPU_ACCESS |
+      RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_READ_ONLY | gtt_wc_flag);
+   struct pps_amdgpu_bo *bo;
+   int ret;
+   cs->ib_buffer = NULL;
+   ret = amdgpu_bo_create(ib_size, info.ip[cs->hw_ip].ib_alignment, domain, flags, &bo, PPS_BO_PRIORITY_CS);
+   if(ret) {
+      return -1;
+   }
+
+   cs->ib_buffer = &bo->base;
+   cs->ib_mapped = (uint8_t *)bo->cpu_map;
+   if (!cs->ib_mapped) {
+      amdgpu_bo_destroy(bo);
+      return -1;
+   }
+
+   cs->ib.ib_mc_address = bo->base.va;
+   cs->base.buf = (uint32_t *)cs->ib_mapped;
+   cs->base.cdw = 0;
+   cs->base.reserved_dw = ib_size / 4 - 4;
+   cs->base.max_dw = ib_size / 4 - 4;
+   cs->ib.size = 0;
+   cs->ib.ip_type = (enum amd_ip_type)cs->hw_ip;
+
+   return 0;
+}
+
+bool AMDPerf::amdgpu_cs_create(enum amd_ip_type ip_type)
+{
+   uint32_t ib_size = amdgpu_cs_get_initial_size(ip_type);
+   cs = (struct pps_amdgpu_cs *)calloc(1, sizeof(struct pps_amdgpu_cs));
+   if (!cs)
+      return false;
+
+   cs->hw_ip = ip_type;
+   int ret = amdgpu_cs_get_new_ib(ib_size);
+   if (ret) {
+      free(cs);
+      cs = NULL;
+      return false;
+   }
+   return true;
+}
+
+void AMDPerf::amdgpu_cs_destroy()
+{
+   struct pps_amdgpu_bo *bo;
+   if (cs->ib_buffer) {
+      bo = (struct pps_amdgpu_bo *)cs->ib_buffer;
+      amdgpu_bo_destroy(bo);
+   }
+
+   free(cs);
+   cs = NULL;
 }

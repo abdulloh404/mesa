@@ -60,6 +60,35 @@ struct pps_amdgpu_bo {
    };
 };
 
+struct radeon_cmdbuf {
+   uint64_t cdw;
+   uint64_t max_dw;
+   uint64_t reserved_dw;
+   uint32_t *buf;
+};
+
+struct pps_amdgpu_cs_info {
+   int64_t flag;
+   uint64_t ib_mc_address;
+   uint32_t size;
+   enum amd_ip_type ip_type;
+};
+
+struct pps_amdgpu_ib {
+   struct radeon_bo *bo;
+   unsigned offset;
+   unsigned cdw;
+   bool is_external;
+};
+
+struct pps_amdgpu_cs {
+   struct radeon_cmdbuf base;
+   struct radeon_bo *ib_buffer;
+   struct pps_amdgpu_cs_info ib;
+   uint8_t *ib_mapped;
+   unsigned hw_ip;
+};
+
 class AMDPerf
 {
 private:
@@ -67,12 +96,19 @@ private:
    struct radeon_info info;
    uint32_t drm_major, drm_minor;
    uint32_t ctx;
+   struct pps_amdgpu_cs *cs = NULL;
 
    bool amdgpu_device_create(int drm_fd);
    void amdgpu_device_destroy();
    bool amdgpu_ctx_create();
    void amdgpu_ctx_destroy();
    bool amdgpu_dev_info_init(int drm_fd);
+   int amdgpu_cs_get_new_ib(uint32_t ib_size);
+   int amdgpu_cs_find_buffer(struct pps_amdgpu_cs *cs, uint32_t bo);
+   void amdgpu_cs_add_buffer(struct pps_amdgpu_cs *cs, uint32_t bo, uint8_t priority);
+   bool amdgpu_cs_create(enum amd_ip_type ip_type);
+   void amdgpu_cs_destroy();
+   uint32_t amdgpu_cs_get_initial_size(enum amd_ip_type ip_type);
 
 public:
    AMDPerf();
