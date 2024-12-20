@@ -46,11 +46,20 @@ bool AMDPerf::amd_perf_init(int drm_fd, bool is_virtio)
    if (!ret)
       return false;
 
+   ret = amdgpu_ctx_create();
+   if (ret)
+      goto error_ctx_create;
+
    return true;
+
+error_ctx_create:
+   amdgpu_device_destroy();
+   return false;
 }
 
 void AMDPerf::amd_perf_destroy()
 {
+   amdgpu_ctx_destroy();
    amdgpu_device_destroy();
 }
 
@@ -71,3 +80,12 @@ void AMDPerf::amdgpu_device_destroy()
    dev = NULL;
 }
 
+bool AMDPerf::amdgpu_ctx_create()
+{
+   return ac_drm_cs_ctx_create2(dev, AMDGPU_CTX_PRIORITY_NORMAL, &ctx);
+}
+
+void AMDPerf::amdgpu_ctx_destroy()
+{
+   ac_drm_cs_ctx_free(dev, ctx);
+}

@@ -17,9 +17,12 @@ private:
    ac_drm_device *dev;
    struct radeon_info info;
    uint32_t drm_major, drm_minor;
+   uint32_t ctx;
 
    bool amdgpu_device_create(int drm_fd);
    void amdgpu_device_destroy();
+   bool amdgpu_ctx_create();
+   void amdgpu_ctx_destroy();
 
 public:
    AMDPerf();
