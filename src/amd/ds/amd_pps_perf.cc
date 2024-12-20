@@ -39,6 +39,139 @@ bool AMDPerf::is_dev_initialized()
    return dev != NULL;
 }
 
+void AMDPerf::radeon_emit_select(struct radeon_cmdbuf *cmd, struct ac_pc_block *block,
+                                 uint32_t count, std::vector<uint32_t> *regs, uint32_t offset)
+{
+   struct ac_pc_block_base *block_base = block->b->b;
+   uint32_t idx;
+   if (!block_base->select0)
+      return;
+
+   for (idx = 0; idx < count; ++idx)
+      radeon_set_perfctr_reg(cmd, block_base->select0[idx], G_REG_SEL((*regs)[offset + idx]) | block_base->select_or);
+
+   for (idx = 0; idx < block_base->num_spm_counters; idx++)
+      radeon_set_uconfig_reg(cmd, block_base->select1[idx], 0);
+}
+
+void AMDPerf::amdgpu_pc_begin_query(struct radeon_cmdbuf *cmd, std::vector<uint32_t> *regs,
+                                    uint64_t perfctr_va, uint64_t sample_va)
+{
+   uint64_t perf_ctr_va = perfctr_va + PERF_CTR_BO_FENCE_OFFSET;
+
+   radeon_emit(cmd, PKT3(PKT3_WRITE_DATA, 3, 0));
+   radeon_emit(cmd, (S_370_DST_SEL(V_370_MEM) | S_370_WR_CONFIRM(1) | S_370_ENGINE_SEL(V_370_ME)));
+   radeon_emit(cmd, perf_ctr_va);       /* SRC_ADDR_LO [31:0] */
+   radeon_emit(cmd, perf_ctr_va >> 32); /* SRC_ADDR_HI [31:0] */
+   radeon_emit(cmd, 0);
+
+   amdgpu_pc_wait_idle(cmd);
+
+   radeon_set_uconfig_reg(cmd, R_036020_CP_PERFMON_CNTL,
+                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET));
+   radeon_emit_inhibit_clockgating(cmd, true);
+   radeon_emit_spi_config_cntl(cmd, true);
+   radeon_emit_perfctr_shaders(cmd, 0x7f);
+
+   for (uint32_t i = 0; i < regs->size();) {
+      enum ac_pc_gpu_block block = (enum ac_pc_gpu_block)G_REG_BLOCK((*regs)[i]);
+      struct ac_pc_block *ac_block = ac_pc_get_block(&pc, block);
+      uint32_t cnt = 1;
+      while (cnt < regs->size() - i && block == G_REG_BLOCK((*regs)[i + cnt]))
+         ++cnt;
+
+      uint32_t pass_reg_cnt = MIN2(cnt, ac_block->b->b->num_counters);
+      radeon_emit_select(cmd, ac_block, pass_reg_cnt, regs, i);
+      i += cnt;
+   }
+
+   radeon_emit_instance(cmd, -1, -1);
+   amdgpu_pc_stop_and_sample(cmd, regs, perfctr_va, sample_va, false);
+   radeon_set_uconfig_reg(cmd, R_036020_CP_PERFMON_CNTL,
+                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_START_COUNTING));
+   radeon_emit_windowed_counters(cmd, true);
+
+   return;
+}
+
+void AMDPerf::radeon_pc_sample_block(struct radeon_cmdbuf *cmd, struct ac_pc_block *block,
+                                     uint32_t count, uint64_t va)
+{
+   uint32_t se_end = 1;
+   if (block->b->b->flags & AC_PC_BLOCK_SE)
+      se_end = info.max_se;
+
+   for (uint32_t se = 0; se < se_end; ++se) {
+      for (uint32_t instance = 0; instance < block->num_instances; ++instance) {
+         radeon_emit_instance(cmd, se, instance);
+         radeon_pc_emit_block_instance_read(cmd, block, count, va);
+         va += sizeof(uint64_t) * 2;
+      }
+   }
+}
+
+void AMDPerf::radeon_pc_emit_block_instance_read(struct radeon_cmdbuf *cmd,
+                                                 struct ac_pc_block *block,
+                                                 uint32_t count, uint64_t va)
+{
+   struct ac_pc_block_base *block_base = block->b->b;
+   uint32_t reg = block_base->counter0_lo;
+   uint32_t reg_delta = 8;
+   uint32_t num_instances = block->num_instances * ((block->b->b->flags & AC_PC_BLOCK_SE) ? info.max_se : 1);
+
+   assert(block_base->select0);
+   for (uint32_t idx = 0; idx < count; ++idx) {
+      if (block_base->counters)
+         reg = block_base->counters[idx];
+
+      radeon_emit(cmd, PKT3(PKT3_COPY_DATA, 4, 0));
+      radeon_emit(cmd, COPY_DATA_SRC_SEL(COPY_DATA_PERF) |
+                       COPY_DATA_DST_SEL(COPY_DATA_TC_L2) |
+                       COPY_DATA_WR_CONFIRM | COPY_DATA_COUNT_SEL); /* 64 bits */
+      radeon_emit(cmd, reg >> 2);
+      radeon_emit(cmd, 0);
+      radeon_emit(cmd, va);
+      radeon_emit(cmd, va >> 32);
+      va += sizeof(uint64_t) * 2 * num_instances;
+      reg += reg_delta;
+   }
+}
+
+void AMDPerf::amdgpu_pc_stop_and_sample(struct radeon_cmdbuf *cmd,
+                                        std::vector<uint32_t>*regs,
+                                        uint64_t perfctr_va,
+                                        uint64_t sample_va, bool end)
+{
+   uint64_t reg_va = sample_va + (end ? 8 : 0);
+
+   radeon_emit(cmd, PKT3(PKT3_EVENT_WRITE, 0, 0));
+   radeon_emit(cmd, EVENT_TYPE(V_028A90_PERFCOUNTER_SAMPLE) | EVENT_INDEX(0));
+
+   amdgpu_pc_wait_idle(cmd);
+
+   radeon_emit_instance(cmd, -1, -1);
+   radeon_emit_windowed_counters(cmd, false);
+   radeon_set_uconfig_reg(cmd, R_036020_CP_PERFMON_CNTL,
+      S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_STOP_COUNTING) | S_036020_PERFMON_SAMPLE_ENABLE(1));
+
+   for (uint32_t i = 0; i < regs->size();) {
+      enum ac_pc_gpu_block block = (enum ac_pc_gpu_block)G_REG_BLOCK((*regs)[i]);
+      struct ac_pc_block *ac_block = ac_pc_get_block(&pc, block);
+      uint32_t cnt = 1;
+      uint32_t num_instances = ac_block->num_instances * ((ac_block->b->b->flags & AC_PC_BLOCK_SE) ? info.max_se : 1);
+      while (cnt < regs->size() - i && block == G_REG_BLOCK((*regs)[i + cnt]))
+         ++cnt;
+
+      uint32_t pass_reg_cnt = MIN2(cnt, ac_block->b->b->num_counters);
+      radeon_pc_sample_block(cmd, ac_block, pass_reg_cnt, reg_va);
+
+      i += cnt;
+      reg_va += num_instances * sizeof(uint64_t) * 2 * cnt;
+   }
+
+   radeon_emit_instance(cmd, -1, -1);
+}
+
 int AMDPerf::amdgpu_cs_submit(struct radeon_cmdbuf **cmds, uint32_t cmd_cnt,
                               struct pps_amdgpu_bo **res_bos, uint32_t res_cnt,
                               uint32_t ip_inst, uint32_t ring, uint64_t flags)

@@ -9,10 +9,14 @@
 #include "ac_perfcounter.h"
 #include "amd_family.h"
 #include <amdgpu.h>
+#include <vector>
 #include "util/list.h"
 #include "drm-uapi/amdgpu_drm.h"
 
 #define PPS_BO_PRIORITY_CS 31
+
+#define PERF_CTR_BO_PASS_OFFSET 16
+#define PERF_CTR_BO_FENCE_OFFSET 8
 
 enum { MAX_RINGS_PER_TYPE = 8 };
 
@@ -91,6 +95,11 @@ struct pps_amdgpu_cs {
    unsigned hw_ip;
 };
 
+#define S_REG_SEL(x)   ((x)&0xFFFF)
+#define G_REG_SEL(x)   ((x)&0xFFFF)
+#define S_REG_BLOCK(x) ((x) << 16)
+#define G_REG_BLOCK(x) (((x) >> 16) & 0x7FFF)
+
 class AMDPerf
 {
 private:
@@ -117,6 +126,17 @@ private:
                         uint32_t ip_inst, uint32_t ring, uint64_t flags);
    int amdgpu_device_fence_wait(unsigned ip_inst, unsigned ring, uint64_t seq_no);
    void amdgpu_pc_wait_idle(struct radeon_cmdbuf *cmd);
+   void amdgpu_pc_begin_query(struct radeon_cmdbuf *cmd, std::vector<uint32_t> *regs,
+                              uint64_t perfctr_va, uint64_t sample_va);
+   void amdgpu_pc_stop_and_sample(struct radeon_cmdbuf *cmd, std::vector<uint32_t> *regs,
+                                  uint64_t perfctr_va, uint64_t sample_va, bool end);
+   void radeon_emit_select(struct radeon_cmdbuf *cmd, struct ac_pc_block *block,
+                           uint32_t count, std::vector<uint32_t> *regs, uint32_t offset);
+   void radeon_pc_sample_block(struct radeon_cmdbuf *cmd, struct ac_pc_block *block,
+                               uint32_t count, uint64_t va);
+   void radeon_pc_emit_block_instance_read(struct radeon_cmdbuf *cmd,
+                                           struct ac_pc_block *block,
+                                           uint32_t count, uint64_t va);
    void radeon_emit_inhibit_clockgating(struct radeon_cmdbuf *cmd, bool inhibit);
    void radeon_emit_spi_config_cntl(struct radeon_cmdbuf *cmd, bool enable);
    void radeon_emit_perfctr_shaders(struct radeon_cmdbuf *cmd, unsigned shaders);
