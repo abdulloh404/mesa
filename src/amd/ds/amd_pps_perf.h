@@ -115,6 +115,12 @@ private:
                         struct pps_amdgpu_bo **res_bos, uint32_t res_cnt,
                         uint32_t ip_inst, uint32_t ring, uint64_t flags);
    int amdgpu_device_fence_wait(unsigned ip_inst, unsigned ring, uint64_t seq_no);
+   void amdgpu_pc_wait_idle(struct radeon_cmdbuf *cmd);
+   void radeon_emit_inhibit_clockgating(struct radeon_cmdbuf *cmd, bool inhibit);
+   void radeon_emit_spi_config_cntl(struct radeon_cmdbuf *cmd, bool enable);
+   void radeon_emit_perfctr_shaders(struct radeon_cmdbuf *cmd, unsigned shaders);
+   void radeon_emit_instance(struct radeon_cmdbuf *cmd, int se, int instance);
+   void radeon_emit_windowed_counters(struct radeon_cmdbuf *cmd, bool enable);
    inline void radeon_emit(struct radeon_cmdbuf *cmd, uint32_t value);
    inline void radeon_set_uconfig_reg(struct radeon_cmdbuf*cmd , unsigned reg, unsigned value);
    inline void radeon_set_uconfig_reg_seq(struct radeon_cmdbuf*cmd , unsigned reg, unsigned num);
