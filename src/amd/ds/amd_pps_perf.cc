@@ -22,7 +22,6 @@
 #include "util/bitscan.h"
 #include "util/u_math.h"
 #include "util/u_memory.h"
-#include "libdrm_amdgpu_loader.h"
 #include "ac_surface.h"
 
 AMDPerf::AMDPerf()
@@ -40,11 +39,35 @@ bool AMDPerf::is_dev_initialized()
 
 bool AMDPerf::amd_perf_init(int drm_fd, bool is_virtio)
 {
+   bool ret;
    info.is_virtio = is_virtio;
+
+   ret = amdgpu_device_create(drm_fd);
+   if (!ret)
+      return false;
+
    return true;
 }
 
 void AMDPerf::amd_perf_destroy()
 {
+   amdgpu_device_destroy();
+}
+
+bool AMDPerf::amdgpu_device_create(int drm_fd)
+{
+   int r = ac_drm_device_initialize(drm_fd, info.is_virtio, &drm_major, &drm_minor, &dev);
+   if (r) {
+      close(drm_fd);
+      return false;
+   }
+
+   return true;
+}
+
+void AMDPerf::amdgpu_device_destroy()
+{
+   ac_drm_device_deinitialize(dev);
+   dev = NULL;
 }
 

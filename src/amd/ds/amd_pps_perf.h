@@ -16,6 +16,10 @@ class AMDPerf
 private:
    ac_drm_device *dev;
    struct radeon_info info;
+   uint32_t drm_major, drm_minor;
+
+   bool amdgpu_device_create(int drm_fd);
+   void amdgpu_device_destroy();
 
 public:
    AMDPerf();
