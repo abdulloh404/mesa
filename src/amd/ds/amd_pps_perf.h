@@ -1,0 +1,26 @@
+/*
+ * Copyright 2025 Advanced Micro Devices, Inc.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "ac_gpu_info.h"
+#include "ac_linux_drm.h"
+#include "amd_family.h"
+#include <amdgpu.h>
+#include "util/list.h"
+#include "drm-uapi/amdgpu_drm.h"
+
+class AMDPerf
+{
+private:
+   ac_drm_device *dev;
+   struct radeon_info info;
+
+public:
+   AMDPerf();
+   ~AMDPerf();
+   bool is_dev_initialized();
+   bool amd_perf_init(int drm_fd, bool is_virtio);
+   void amd_perf_destroy();
+};

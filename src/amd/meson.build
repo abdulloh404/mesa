@@ -14,6 +14,10 @@ if with_amd_vk or with_gallium_radeonsi
   subdir('compiler')
 endif
 
+if with_perfetto and (with_datasources.contains('amd') or with_datasources.contains('auto'))
+  subdir('ds')
+endif
+
 if with_amd_vk
   subdir('vulkan')
   if with_aco_tests
