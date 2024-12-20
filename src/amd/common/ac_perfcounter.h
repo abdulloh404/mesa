@@ -13,6 +13,10 @@
 
 #include "ac_gpu_info.h"
 
+#if defined(HAVE_PERFETTO) && defined(__cplusplus)
+extern "C" {
+#endif
+
 /* Max counters per HW block */
 #define AC_QUERY_MAX_COUNTERS 16
 
@@ -190,4 +194,8 @@ bool ac_init_perfcounters(const struct radeon_info *info,
                           struct ac_perfcounters *pc);
 void ac_destroy_perfcounters(struct ac_perfcounters *pc);
 
+#if defined(HAVE_PERFETTO) && defined(__cplusplus)
+}
 #endif
+
+#endif /* AC_PERFCOUNTER_H */
