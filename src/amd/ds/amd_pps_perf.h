@@ -11,6 +11,8 @@
 #include "util/list.h"
 #include "drm-uapi/amdgpu_drm.h"
 
+enum { MAX_RINGS_PER_TYPE = 8 };
+
 class AMDPerf
 {
 private:
@@ -23,6 +25,7 @@ private:
    void amdgpu_device_destroy();
    bool amdgpu_ctx_create();
    void amdgpu_ctx_destroy();
+   bool amdgpu_dev_info_init(int drm_fd);
 
 public:
    AMDPerf();

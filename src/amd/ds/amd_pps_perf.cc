@@ -50,8 +50,14 @@ bool AMDPerf::amd_perf_init(int drm_fd, bool is_virtio)
    if (ret)
       goto error_ctx_create;
 
+   ret = amdgpu_dev_info_init(drm_fd);
+   if (!ret)
+      goto error_info_init;
+
    return true;
 
+error_info_init:
+   amdgpu_ctx_destroy();
 error_ctx_create:
    amdgpu_device_destroy();
    return false;
@@ -88,4 +94,21 @@ bool AMDPerf::amdgpu_ctx_create()
 void AMDPerf::amdgpu_ctx_destroy()
 {
    ac_drm_cs_ctx_free(dev, ctx);
+}
+
+bool AMDPerf::amdgpu_dev_info_init(int drm_fd)
+{
+   info.drm_major = drm_major;
+   info.drm_minor = drm_minor;
+   if (ac_query_gpu_info(drm_fd, dev, &info, true) != AC_QUERY_GPU_INFO_SUCCESS)
+      return false;
+
+   enum amd_ip_type ip_type;
+   for (ip_type = AMD_IP_UVD; ip_type <= AMD_IP_VCN_ENC; ip_type = (enum amd_ip_type)(ip_type + 1))
+      info.max_submitted_ibs[ip_type] = 1;
+
+   info.ip[AMD_IP_SDMA].num_queues = MIN2(info.ip[AMD_IP_SDMA].num_queues, MAX_RINGS_PER_TYPE);
+   info.ip[AMD_IP_COMPUTE].num_queues = MIN2(info.ip[AMD_IP_COMPUTE].num_queues, MAX_RINGS_PER_TYPE);
+
+   return true;
 }
