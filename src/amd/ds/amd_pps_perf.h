@@ -6,6 +6,7 @@
 
 #include "ac_gpu_info.h"
 #include "ac_linux_drm.h"
+#include "ac_perfcounter.h"
 #include "amd_family.h"
 #include <amdgpu.h>
 #include "util/list.h"
@@ -115,6 +116,11 @@ private:
                         uint32_t ip_inst, uint32_t ring, uint64_t flags);
    int amdgpu_device_fence_wait(unsigned ip_inst, unsigned ring, uint64_t seq_no);
    inline void radeon_emit(struct radeon_cmdbuf *cmd, uint32_t value);
+   inline void radeon_set_uconfig_reg(struct radeon_cmdbuf*cmd , unsigned reg, unsigned value);
+   inline void radeon_set_uconfig_reg_seq(struct radeon_cmdbuf*cmd , unsigned reg, unsigned num);
+   inline void radeon_set_sh_reg(struct radeon_cmdbuf*cmd , unsigned reg, unsigned value);
+   inline void radeon_set_sh_reg_seq(struct radeon_cmdbuf*cmd , unsigned reg, unsigned num);
+   inline void radeon_set_perfctr_reg(struct radeon_cmdbuf*cmd , unsigned reg, unsigned value);
 
 public:
    AMDPerf();
@@ -132,4 +138,48 @@ inline void AMDPerf::radeon_emit(struct radeon_cmdbuf *cmd, uint32_t value)
 {
    assert(cmd->cdw < cmd->reserved_dw);
    cmd->buf[cmd->cdw++] = value;
+}
+
+inline void AMDPerf::radeon_set_uconfig_reg(struct radeon_cmdbuf *cmd,
+                                                   unsigned reg, unsigned value)
+{
+   radeon_set_uconfig_reg_seq(cmd, reg, 1);
+   radeon_emit(cmd, value);
+}
+
+inline void AMDPerf::radeon_set_uconfig_reg_seq(struct radeon_cmdbuf *cmd,
+                                                       unsigned reg, unsigned num)
+{
+   assert(reg >= CIK_UCONFIG_REG_OFFSET && reg < CIK_UCONFIG_REG_END);
+   assert(cmd->cdw + 2 + num <= cmd->reserved_dw);
+   assert(num);
+   radeon_emit(cmd, PKT3(PKT3_SET_UCONFIG_REG, num, 0));
+   radeon_emit(cmd, (reg - CIK_UCONFIG_REG_OFFSET) >> 2);
+}
+
+inline void AMDPerf::radeon_set_sh_reg(struct radeon_cmdbuf *cmd,
+                                              unsigned reg, unsigned value)
+{
+   radeon_set_sh_reg_seq(cmd, reg, 1);
+   radeon_emit(cmd ,value);
+}
+
+inline void AMDPerf::radeon_set_sh_reg_seq(struct radeon_cmdbuf *cmd,
+                                                  unsigned reg, unsigned num)
+{
+   assert(reg >= SI_SH_REG_OFFSET && reg < SI_SH_REG_END);
+   assert(cmd->cdw + 2 + num <= cmd->reserved_dw);
+   assert(num);
+   radeon_emit(cmd, PKT3(PKT3_SET_SH_REG, num, 0));
+   radeon_emit(cmd, (reg - SI_SH_REG_OFFSET) >> 2);
+}
+inline void AMDPerf::radeon_set_perfctr_reg(struct radeon_cmdbuf *cmd,
+                                                   unsigned reg, unsigned value)
+{
+   assert(reg >= CIK_UCONFIG_REG_OFFSET && reg < CIK_UCONFIG_REG_END);
+   assert(cmd->cdw + 3 <= cmd->reserved_dw);
+   bool filter_cam_workaround = info.gfx_level >= GFX10;
+   radeon_emit(cmd, PKT3(PKT3_SET_UCONFIG_REG, 1, 0) | PKT3_RESET_FILTER_CAM_S(filter_cam_workaround));
+   radeon_emit(cmd, (reg - CIK_UCONFIG_REG_OFFSET) >> 2);
+   radeon_emit(cmd, value);
 }

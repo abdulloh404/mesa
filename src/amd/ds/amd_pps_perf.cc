@@ -24,6 +24,7 @@
 #include "util/u_memory.h"
 #include "util/os_time.h"
 #include "ac_surface.h"
+#include "sid.h"
 
 AMDPerf::AMDPerf()
 {
