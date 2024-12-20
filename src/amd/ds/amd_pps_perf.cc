@@ -94,6 +94,40 @@ void AMDPerf::amdgpu_pc_begin_query(struct radeon_cmdbuf *cmd, std::vector<uint3
    return;
 }
 
+void AMDPerf::amdgpu_pc_end_query(struct radeon_cmdbuf *cmd, std::vector<uint32_t> *regs,
+                                  uint64_t perfctr_va, uint64_t sample_va)
+{
+   uint64_t perf_ctr_va = perfctr_va + PERF_CTR_BO_FENCE_OFFSET;
+
+   unsigned op = EVENT_TYPE(V_028A90_BOTTOM_OF_PIPE_TS) | EVENT_INDEX(5);
+   unsigned sel = EOP_DST_SEL(EOP_DST_SEL_MEM) | EOP_DATA_SEL(EOP_DATA_SEL_VALUE_32BIT) |
+                  EOP_INT_SEL(EOP_INT_SEL_SEND_DATA_AFTER_WR_CONFIRM);
+   radeon_emit(cmd, PKT3(PKT3_RELEASE_MEM, 6, false));
+   radeon_emit(cmd, op);
+   radeon_emit(cmd, sel);
+   radeon_emit(cmd, perf_ctr_va);
+   radeon_emit(cmd, perf_ctr_va >> 32);
+   radeon_emit(cmd, 1);
+   radeon_emit(cmd, 0);
+   radeon_emit(cmd, 0);
+
+   //cp_wait_mem
+   radeon_emit(cmd, PKT3(PKT3_WAIT_REG_MEM, 5, false));
+   radeon_emit(cmd, WAIT_REG_MEM_EQUAL | WAIT_REG_MEM_MEM_SPACE(1));
+   radeon_emit(cmd, perf_ctr_va);
+   radeon_emit(cmd, perf_ctr_va >> 32);
+   radeon_emit(cmd, 1);
+   radeon_emit(cmd, 0xffffffff);
+   radeon_emit(cmd, 4);
+
+   amdgpu_pc_wait_idle(cmd);
+   amdgpu_pc_stop_and_sample(cmd, regs, perfctr_va, sample_va, true);
+   radeon_set_uconfig_reg(cmd, R_036020_CP_PERFMON_CNTL,
+                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET));
+   radeon_emit_spi_config_cntl(cmd, false);
+   radeon_emit_inhibit_clockgating(cmd, false);
+}
+
 void AMDPerf::radeon_pc_sample_block(struct radeon_cmdbuf *cmd, struct ac_pc_block *block,
                                      uint32_t count, uint64_t va)
 {

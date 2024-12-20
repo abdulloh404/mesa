@@ -14,6 +14,7 @@
 #include "drm-uapi/amdgpu_drm.h"
 
 #define PPS_BO_PRIORITY_CS 31
+#define PPS_BO_PRIORITY_UPLOAD_BUFFER 30
 
 #define PERF_CTR_BO_PASS_OFFSET 16
 #define PERF_CTR_BO_FENCE_OFFSET 8
@@ -128,6 +129,8 @@ private:
    void amdgpu_pc_wait_idle(struct radeon_cmdbuf *cmd);
    void amdgpu_pc_begin_query(struct radeon_cmdbuf *cmd, std::vector<uint32_t> *regs,
                               uint64_t perfctr_va, uint64_t sample_va);
+   void amdgpu_pc_end_query(struct radeon_cmdbuf *cmd, std::vector<uint32_t> *regs,
+                            uint64_t perfctr_va, uint64_t sample_va);
    void amdgpu_pc_stop_and_sample(struct radeon_cmdbuf *cmd, std::vector<uint32_t> *regs,
                                   uint64_t perfctr_va, uint64_t sample_va, bool end);
    void radeon_emit_select(struct radeon_cmdbuf *cmd, struct ac_pc_block *block,
