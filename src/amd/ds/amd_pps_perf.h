@@ -96,6 +96,15 @@ struct pps_amdgpu_cs {
    unsigned hw_ip;
 };
 
+enum amdgpu_pps_perfcounter_op {
+   AMDGPU_PPS_PC_OP_SUM,
+   AMDGPU_PPS_PC_OP_MAX,
+   AMDGPU_PPS_PC_OP_RATIO_DIVSCALE,
+   AMDGPU_PPS_PC_OP_REVERSE_RATIO,
+   AMDGPU_PPS_PC_OP_SUM_WEIGHTED_4,
+   AMDGPU_PPS_PC_OP_DELTA_WEIGHTED_4,
+};
+
 #define S_REG_SEL(x)   ((x)&0xFFFF)
 #define G_REG_SEL(x)   ((x)&0xFFFF)
 #define S_REG_BLOCK(x) ((x) << 16)
@@ -131,6 +140,8 @@ private:
                               uint64_t perfctr_va, uint64_t sample_va);
    void amdgpu_pc_end_query(struct radeon_cmdbuf *cmd, std::vector<uint32_t> *regs,
                             uint64_t perfctr_va, uint64_t sample_va);
+   void amdgpu_pc_sample(struct radeon_cmdbuf *cmd, std::vector<uint32_t> *regs,
+                         uint64_t perfctr_va, uint64_t sample_va);
    void amdgpu_pc_stop_and_sample(struct radeon_cmdbuf *cmd, std::vector<uint32_t> *regs,
                                   uint64_t perfctr_va, uint64_t sample_va, bool end);
    void radeon_emit_select(struct radeon_cmdbuf *cmd, struct ac_pc_block *block,
@@ -162,6 +173,8 @@ public:
                         enum radeon_bo_flag flags, struct pps_amdgpu_bo **out_bo,
                         uint8_t priority);
    void amdgpu_bo_destroy(struct pps_amdgpu_bo *bo);
+   void perfctr_submit(std::vector<uint32_t> *regs, struct pps_amdgpu_bo* perfctr_bo,
+                       struct pps_amdgpu_bo *sample_bo, bool start, bool sample);
 };
 
 inline void AMDPerf::radeon_emit(struct radeon_cmdbuf *cmd, uint32_t value)
