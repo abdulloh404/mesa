@@ -707,3 +707,12 @@ void AMDPerf::radeon_emit_windowed_counters(struct radeon_cmdbuf *cmd, bool enab
    radeon_set_sh_reg(cmd, R_00B82C_COMPUTE_PERFCOUNT_ENABLE, S_00B82C_PERFCOUNT_ENABLE(enable));
 }
 
+uint64_t AMDPerf::get_reg_num_simd()
+{
+   return info.num_simd_per_compute_unit * info.num_cu;
+}
+
+uint64_t AMDPerf::get_reg_cus()
+{
+   return info.num_cu;
+}

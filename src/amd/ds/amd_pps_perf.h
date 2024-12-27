@@ -16,6 +16,8 @@
 #define PPS_BO_PRIORITY_CS 31
 #define PPS_BO_PRIORITY_UPLOAD_BUFFER 30
 
+#define PERF_CTR_MAX_PASSES 512
+
 #define PPS_PERF_CTR_MAX_DESC_SIZE 256
 #define PERF_CTR_BO_PASS_OFFSET 16
 #define PERF_CTR_BO_FENCE_OFFSET 8
@@ -106,6 +108,9 @@ enum amdgpu_pps_perfcounter_op {
    AMDGPU_PPS_PC_OP_DELTA_WEIGHTED_4,
 };
 
+#define CTR(block, ctr) (S_REG_BLOCK(block) | S_REG_SEL(ctr))
+#define CONSTANT(v)     (S_REG_CONSTANT(1) | (uint32_t)(v))
+
 #define S_REG_SEL(x)   ((x)&0xFFFF)
 #define G_REG_SEL(x)   ((x)&0xFFFF)
 #define S_REG_BLOCK(x) ((x) << 16)
@@ -117,6 +122,58 @@ enum amdgpu_pps_perfcounter_op {
 #define G_REG_INSTANCES(x) (((x) >> 16) & 0x7FFF)
 #define S_REG_CONSTANT(x)  ((x) << 31)
 #define G_REG_CONSTANT(x)  ((x) >> 31)
+
+enum {
+   SQ_PERF_SEL_WAVES = CTR(SQ, 0x4),
+   SQ_PERF_SEL_INSTS_ALL_EXEC_GFX10 = CTR(SQ, 0x31),
+   SQ_PERF_SEL_INSTS_GDS_GFX10 = CTR(SQ, 0x37),
+   SQ_PERF_SEL_INSTS_LDS_GFX10 = CTR(SQ, 0x3b),
+   SQ_PERF_SEL_INSTS_SALU_GFX10 = CTR(SQ, 0x3c),
+   SQ_PERF_SEL_INSTS_SMEM_GFX10 = CTR(SQ, 0x3d),
+   SQ_PERF_SEL_INSTS_VALU_GFX10 = CTR(SQ, 0x40),
+   SQ_PERF_SEL_INSTS_TEX_LOAD_GFX10 = CTR(SQ, 0x45),
+   SQ_PERF_SEL_INSTS_TEX_STORE_GFX10 = CTR(SQ, 0x46),
+   SQ_PERF_SEL_INST_CYCLES_VALU_GFX10 = CTR(SQ, 0x75),
+   SQ_PERF_SEL_INSTS_ALL_GFX9 = CTR(SQ, 0x19),
+   SQ_PERF_SEL_INSTS_SALU_GFX9 = CTR(SQ, 0x1e),
+   SQ_PERF_SEL_INST_CYCLES_SALU_GFX9 = CTR(SQ, 0x54),
+   SQ_PERF_SEL_INSTS_SMEM_GFX9 = CTR(SQ, 0x1f),
+   SQ_PERF_SEL_INSTS_LDS_GFX9 = CTR(SQ, 0x22),
+   SQ_PERF_SEL_INSTS_GDS_GFX9 = CTR(SQ, 0x23),
+   SQ_PERF_SEL_THREAD_CYCLES_VALU_GFX9 = CTR(SQ, 0x55),
+   SQ_PERF_SEL_ACTIVE_VALU_GFX9 = CTR(SQ, 0x47),
+   SQ_PERF_SEL_INSTS_VALU_GFX9 = CTR(SQ, 0x1a),
+};
+
+enum {
+   TCP_PERF_SEL_REQ_GFX10 = CTR(TCP, 0x9),
+   TCP_PERF_SEL_REQ_MISS_GFX10 = CTR(TCP, 0x12),
+   TCP_PERF_SEL_TCC_READ_REQ_GFX9 = CTR(TCP, 0x45),
+   TCP_PERF_SEL_TCC_WRITE_REQ_GFX9 = CTR(TCP, 0x46),
+   TCP_PERF_SEL_TOTAL_CACHE_ACCESSES_GFX9 = CTR(TCP, 0x3c),
+};
+
+enum {
+   GL1C_PERF_SEL_REQ = CTR(GL1C, 0xe),
+   GL1C_PERF_SEL_REQ_MISS = CTR(GL1C, 0x12),
+};
+
+enum {
+   GL2C_PERF_SEL_REQ = CTR(GL2C, 0x3),
+   GL2C_PERF_SEL_MISS_GFX10 = CTR(GL2C, 0x2b),
+};
+
+enum {
+   CPF_PERF_SEL_CPF_STAT_BUSY_GFX10 = CTR(CPF, 0x18),
+   CPF_PERF_SEL_CPF_STAT_BUSY_GFX9 = CTR(CPF, 0x17),
+};
+
+enum {
+   TCC_PERF_SEL_HIT_GFX9 = CTR(TCC, 0x14),
+   TCC_PERF_SEL_MISS_GFX9 = CTR(TCC, 0x16),
+};
+
+#define CTR_NUM_SIMD CONSTANT(info.num_simd_per_compute_unit * info.num_cu)
 
 class AMDPerf
 {
@@ -185,6 +242,9 @@ public:
    void perfctr_submit(std::vector<uint32_t> *regs, struct pps_amdgpu_bo* perfctr_bo,
                        struct pps_amdgpu_bo *sample_bo, bool start, bool sample);
    void amdgpu_pc_set_offset(std::vector<uint32_t> *regs, std::vector<uint32_t> *reg_offset);
+   uint64_t get_reg_num_simd();
+   uint64_t get_reg_cus();
+   inline bool is_gfx10();
 };
 
 inline void AMDPerf::radeon_emit(struct radeon_cmdbuf *cmd, uint32_t value)
@@ -235,4 +295,9 @@ inline void AMDPerf::radeon_set_perfctr_reg(struct radeon_cmdbuf *cmd,
    radeon_emit(cmd, PKT3(PKT3_SET_UCONFIG_REG, 1, 0) | PKT3_RESET_FILTER_CAM_S(filter_cam_workaround));
    radeon_emit(cmd, (reg - CIK_UCONFIG_REG_OFFSET) >> 2);
    radeon_emit(cmd, value);
+}
+
+inline bool AMDPerf::is_gfx10()
+{
+   return info.gfx_level >= GFX10;
 }
