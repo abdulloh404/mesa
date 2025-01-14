@@ -1228,7 +1228,7 @@ v3d_intrinsic_dependency_cb(nir_intrinsic_instr *intr,
         struct v3d_compile *c = user_data;
 
         switch (intr->intrinsic) {
-        case nir_intrinsic_store_output:
+        case nir_intrinsic_store_vpm_v3d:
                 /* Writing to location 0 overwrites the value passed in for
                  * gl_PrimitiveID on geometry shaders
                  */

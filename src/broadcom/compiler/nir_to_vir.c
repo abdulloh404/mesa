@@ -2901,7 +2901,7 @@ ntq_emit_color_write(struct v3d_compile *c,
 }
 
 static void
-emit_store_output_gs(struct v3d_compile *c, nir_intrinsic_instr *instr)
+emit_store_vpm_gs(struct v3d_compile *c, nir_intrinsic_instr *instr)
 {
         assert(instr->num_components == 1);
 
@@ -2942,7 +2942,7 @@ emit_store_output_gs(struct v3d_compile *c, nir_intrinsic_instr *instr)
 }
 
 static void
-emit_store_output_vs(struct v3d_compile *c, nir_intrinsic_instr *instr)
+emit_store_vpm_vs(struct v3d_compile *c, nir_intrinsic_instr *instr)
 {
         assert(c->s->info.stage == MESA_SHADER_VERTEX);
         assert(instr->num_components == 1);
@@ -2965,14 +2965,12 @@ emit_store_output_vs(struct v3d_compile *c, nir_intrinsic_instr *instr)
 }
 
 static void
-ntq_emit_store_output(struct v3d_compile *c, nir_intrinsic_instr *instr)
+ntq_emit_store_vpm(struct v3d_compile *c, nir_intrinsic_instr *instr)
 {
-        if (c->s->info.stage == MESA_SHADER_FRAGMENT)
-               ntq_emit_color_write(c, instr);
-        else if (c->s->info.stage == MESA_SHADER_GEOMETRY)
-               emit_store_output_gs(c, instr);
+        if (c->s->info.stage == MESA_SHADER_GEOMETRY)
+               emit_store_vpm_gs(c, instr);
         else
-               emit_store_output_vs(c, instr);
+               emit_store_vpm_vs(c, instr);
 }
 
 /**
@@ -3660,8 +3658,13 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                ntq_emit_per_sample_color_write(c, instr);
                break;
 
-       case nir_intrinsic_store_output:
-                ntq_emit_store_output(c, instr);
+        case nir_intrinsic_store_output:
+                assert(c->s->info.stage == MESA_SHADER_FRAGMENT);
+                ntq_emit_color_write(c, instr);
+                break;
+
+        case nir_intrinsic_store_vpm_v3d:
+                ntq_emit_store_vpm(c, instr);
                 break;
 
         case nir_intrinsic_image_size:
