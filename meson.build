@@ -334,7 +334,8 @@ if freedreno_kmds.length() != 0 and freedreno_kmds != [ 'msm' ] and with_freedre
 endif
 
 # This has to be below the freedreno_kmds check since that can change system_has_kms_drm
-with_gallium_kmsro = with_gallium_drm or (system_has_kms_drm and with_gallium_zink)
+# OHOS reports as 'linux' but has no libdrm, so exclude it from the zink+kmsro fallback.
+with_gallium_kmsro = with_gallium_drm or (system_has_kms_drm and with_gallium_zink and not get_option('platforms').contains('ohos'))
 
 pre_args += ['-DMESA_SYSTEM_HAS_KMS_DRM=@0@'.format(system_has_kms_drm.to_int())]
 if host_machine.cpu_family() == 'x86' and with_glx_read_only_text
@@ -482,6 +483,12 @@ with_platform_wayland = _platforms.contains('wayland')
 with_platform_haiku = _platforms.contains('haiku')
 with_platform_windows = _platforms.contains('windows')
 with_platform_macos = _platforms.contains('macos')
+with_platform_ohos = _platforms.contains('ohos')
+
+if with_platform_ohos
+  pre_args += '-DVK_USE_PLATFORM_OHOS=1'
+  system_has_kms_drm = false
+endif
 
 with_gfxstream_emulated_android = with_gfxstream_vk and with_platform_android and host_machine.system() == 'linux'
 if with_gfxstream_emulated_android
@@ -509,6 +516,8 @@ if with_glx == 'auto'
   if not with_opengl
     with_glx = 'disabled'
   elif with_platform_android
+    with_glx = 'disabled'
+  elif with_platform_ohos
     with_glx = 'disabled'
   elif with_dri
     with_glx = 'dri'
