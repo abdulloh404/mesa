@@ -175,6 +175,80 @@ AMDDriver::perfCounter::get_value() const
 void
 AMDDriver::perfCounter::collect() const
 {
+   const uint64_t *data = (uint64_t *)d->sample_bo->cpu_map;
+   uint64_t result = 0;
+   switch(d->descs[id].op) {
+   case AMDGPU_PPS_PC_OP_SUM:
+      result = pc_sum_reg(d->descs[id].reg_offset[0], data);
+      d->state[id].value = result;
+      break;
+   case AMDGPU_PPS_PC_OP_MAX:
+      result = pc_max_reg(d->descs[id].reg_offset[0], data);
+      d->state[id].value = result;
+      break;
+   case AMDGPU_PPS_PC_OP_SUM_WEIGHTED_4:
+      for (uint32_t i = 0; i < 4; i++) {
+         result += pc_sum_reg(d->descs[id].reg_offset[2 * i], data) *
+                   pc_sum_reg(d->descs[id].reg_offset[2 * i + 1], data);
+      }
+      d->state[id].value = result;
+      break;
+   case AMDGPU_PPS_PC_OP_DELTA_WEIGHTED_4:
+      result = pc_sum_reg(d->descs[id].reg_offset[0], data) *
+               pc_sum_reg(d->descs[id].reg_offset[1], data);
+      for (uint32_t i = 1; i < 4; i++) {
+         result -= pc_sum_reg(d->descs[id].reg_offset[2 * i], data) *
+                   pc_sum_reg(d->descs[id].reg_offset[2 * i + 1], data);
+      }
+      d->state[id].value = result;
+      break;
+   case AMDGPU_PPS_PC_OP_REVERSE_RATIO:
+      result = (pc_sum_reg(d->descs[id].reg_offset[1], data) -
+                pc_sum_reg(d->descs[id].reg_offset[0], data)) /
+               (pc_sum_reg(d->descs[id].reg_offset[1], data) * 1.0) * 100.0;
+      d->state[id].value = result;
+      break;
+   case AMDGPU_PPS_PC_OP_RATIO_DIVSCALE:
+      result = pc_sum_reg(d->descs[id].reg_offset[0], data) /
+               (pc_sum_reg(d->descs[id].reg_offset[1], data) * 1.0) /
+               pc_sum_reg(d->descs[id].reg_offset[2], data) * 100.0;
+      d->state[id].value = result;
+      break;
+   }
+}
+
+uint64_t
+AMDDriver::perfCounter::pc_sum_reg(uint32_t reg_offset, const uint64_t *data) const
+{
+   uint32_t instances = G_REG_INSTANCES(reg_offset);
+   uint32_t offset = G_REG_OFFSET(reg_offset) / 8;
+   uint64_t result = 0;
+
+   if (G_REG_CONSTANT(reg_offset))
+      return reg_offset & 0x7fffffffu;
+
+   for (unsigned i = 0; i < instances; ++i) {
+      result += data[offset + 2 * i];
+   }
+
+   return result;
+}
+
+uint64_t
+AMDDriver::perfCounter::pc_max_reg(uint32_t reg_offset, const uint64_t *data) const
+{
+   uint32_t instances = G_REG_INSTANCES(reg_offset);
+   uint32_t offset = G_REG_OFFSET(reg_offset) / 8;
+   uint64_t result = 0;
+
+   if (G_REG_CONSTANT(reg_offset))
+      return reg_offset & 0x7fffffffu;
+
+   for (unsigned i = 0; i < instances; ++i) {
+      result = MAX2(result, data[offset + 2 * i]);
+   }
+
+   return result;
 }
 
 void
