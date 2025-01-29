@@ -2754,8 +2754,10 @@ impl<'a> ShaderFromNir<'a> {
 
                 let mem_order = if (intrin.access() & ACCESS_CAN_REORDER) != 0 {
                     MemOrder::Constant
-                } else {
+                } else if intrin.access() & ACCESS_VOLATILE != 0 {
                     MemOrder::Strong(MemScope::GPU)
+                } else {
+                    MemOrder::Strong(MemScope::CTA)
                 };
 
                 let comps = intrin.num_components;
@@ -2787,8 +2789,10 @@ impl<'a> ShaderFromNir<'a> {
 
                 let mem_order = if (intrin.access() & ACCESS_CAN_REORDER) != 0 {
                     MemOrder::Constant
-                } else {
+                } else if intrin.access() & ACCESS_VOLATILE != 0 {
                     MemOrder::Strong(MemScope::GPU)
+                } else {
+                    MemOrder::Strong(MemScope::CTA)
                 };
 
                 let comps = intrin.num_components;
@@ -2862,6 +2866,12 @@ impl<'a> ShaderFromNir<'a> {
                 // let sample = self.get_src(&srcs[2]);
                 let data = self.get_src(&srcs[3]);
 
+                let mem_order = if intrin.access() & ACCESS_VOLATILE != 0 {
+                    MemOrder::Strong(MemScope::GPU)
+                } else {
+                    MemOrder::Strong(MemScope::CTA)
+                };
+
                 let comps = intrin.num_components;
                 assert!(srcs[3].bit_size() == 32);
                 assert!(comps == 1 || comps == 2 || comps == 4);
@@ -2871,7 +2881,7 @@ impl<'a> ShaderFromNir<'a> {
                 b.push_op(OpSuSt {
                     image_access,
                     image_dim: dim,
-                    mem_order: MemOrder::Strong(MemScope::GPU),
+                    mem_order,
                     mem_eviction_priority: self
                         .get_eviction_priority(intrin.access()),
                     handle: handle,
