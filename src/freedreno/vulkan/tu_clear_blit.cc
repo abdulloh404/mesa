@@ -468,6 +468,47 @@ r2d_dst_buffer(struct tu_cs *cs, enum pipe_format format, uint64_t va, uint32_t 
                    A6XX_RB_A2D_DEST_BUFFER_PITCH(pitch));
 }
 
+struct r2d_format_conversion {
+   enum a6xx_2d_ifmt ifmt;
+   enum a6xx_sp_a2d_output_ifmt_type ifmt_type;
+   enum a6xx_format dst_format;
+   uint32_t mask;
+};
+
+template <chip CHIP>
+static struct r2d_format_conversion
+r2d_get_format_conversion(enum pipe_format src_format,
+                          enum pipe_format dst_format,
+                          bool ubwc)
+{
+   struct r2d_format_conversion info;
+
+   enum a6xx_format color_format =
+      blit_base_format<CHIP>(dst_format, ubwc, false);
+   fixup_dst_format(src_format, &dst_format, &color_format);
+
+   if (util_format_is_srgb(dst_format))
+      info.ifmt = R2D_UNORM8_SRGB;
+   else
+      info.ifmt = format_to_ifmt(dst_format);
+
+   if (util_format_is_pure_sint(dst_format))
+      info.ifmt_type = OUTPUT_IFMT_2D_SINT;
+   else if (util_format_is_pure_uint(dst_format))
+      info.ifmt_type = OUTPUT_IFMT_2D_UINT;
+   else
+      info.ifmt_type = OUTPUT_IFMT_2D_FLOAT;
+
+   if (color_format == FMT6_10_10_10_2_UNORM_DEST)
+      info.dst_format = FMT6_16_16_16_16_FLOAT;
+   else
+      info.dst_format = color_format;
+
+   info.mask = 0xf;
+
+   return info;
+}
+
 template <chip CHIP>
 static void
 r2d_setup_common(struct tu_cmd_buffer *cmd,
@@ -484,10 +525,8 @@ r2d_setup_common(struct tu_cmd_buffer *cmd,
       tu_cs_emit_call(cs, cmd->device->dbg_renderpass_stomp_cs);
    }
 
-   enum a6xx_format color_format =
-      blit_base_format<CHIP>(dst_format, ubwc, false);
-   fixup_dst_format(src_format, &dst_format, &color_format);
-   enum a6xx_2d_ifmt ifmt = format_to_ifmt(dst_format);
+   const struct r2d_format_conversion fmt_conv =
+      r2d_get_format_conversion<CHIP>(src_format, dst_format, ubwc);
 
    uint32_t unknown_8c01 = 0;
 
@@ -507,12 +546,12 @@ r2d_setup_common(struct tu_cmd_buffer *cmd,
    uint32_t blit_cntl = A6XX_RB_A2D_BLT_CNTL(
          .rotate = (enum a6xx_rotation) blit_param,
          .solid_color = op == TU_BLIT_CLEAR,
-         .color_format = color_format,
+         .color_format = fmt_conv.dst_format,
          .scissor = scissor,
-         .d24s8 = color_format == FMT6_Z24_UNORM_S8_UINT_AS_R8G8B8A8 && 
+         .d24s8 = fmt_conv.dst_format == FMT6_Z24_UNORM_S8_UINT_AS_R8G8B8A8 && 
                   op != TU_BLIT_CLEAR,
-         .mask = 0xf,
-         .ifmt = util_format_is_srgb(dst_format) ? R2D_UNORM8_SRGB : ifmt,
+         .mask = fmt_conv.mask,
+         .ifmt = fmt_conv.ifmt,
       ).value;
 
    tu_cs_emit_pkt4(cs, REG_A6XX_RB_A2D_BLT_CNTL, 1);
@@ -528,23 +567,14 @@ r2d_setup_common(struct tu_cmd_buffer *cmd,
                                             .type = A6XX_TEX_2D));
    }
 
-   if (color_format == FMT6_10_10_10_2_UNORM_DEST)
-      color_format = FMT6_16_16_16_16_FLOAT;
-
-   enum a6xx_sp_a2d_output_ifmt_type output_ifmt_type;
-   if (util_format_is_pure_uint(dst_format))
-      output_ifmt_type = OUTPUT_IFMT_2D_UINT;
-   else if (util_format_is_pure_sint(dst_format))
-      output_ifmt_type = OUTPUT_IFMT_2D_SINT;
-   else
-      output_ifmt_type = OUTPUT_IFMT_2D_FLOAT;
+   assert(fmt_conv.ifmt == R2D_UNORM8_SRGB || !util_format_is_srgb(dst_format));
 
    tu_cs_emit_regs(cs, SP_A2D_OUTPUT_INFO(CHIP,
          .half_precision = util_format_is_float16(src_format),
-         .ifmt_type = output_ifmt_type,
-         .color_format = color_format,
-         .srgb = util_format_is_srgb(dst_format),
-         .mask = 0xf));
+         .ifmt_type = fmt_conv.ifmt_type,
+         .color_format = fmt_conv.dst_format,
+         .srgb = fmt_conv.ifmt == R2D_UNORM8_SRGB,
+         .mask = fmt_conv.mask));
 }
 
 template <chip CHIP>
