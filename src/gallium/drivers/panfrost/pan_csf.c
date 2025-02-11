@@ -877,10 +877,15 @@ GENX(csf_emit_fragment_job)(struct panfrost_batch *batch,
       }
    }
 
-   /* Run the fragment job and wait */
-   cs_run_fragment(b, MALI_TILE_RENDER_ORDER_Z_ORDER, false,
-                   false, 0);
-   cs_wait_slot(b, 2);
+   if (batch->manipulates_protected_content) {
+      /* Run the fragment job, which waits for all protected mode slots. */
+      cs_run_fragment(b, false, MALI_TILE_RENDER_ORDER_Z_ORDER, true,
+                      BITFIELD_MASK(CS_MAX_SB_COUNT));
+   } else {
+      /* Run the fragment job and wait. */
+      cs_run_fragment(b, false, MALI_TILE_RENDER_ORDER_Z_ORDER, false, 0);
+      cs_wait_slot(b, 2);
+   }
 
    /* Gather freed heap chunks and add them to the heap context free list
     * so they can be re-used next time the tiler heap runs out of chunks.
@@ -1513,6 +1518,7 @@ GENX(csf_init_context)(struct panfrost_context *ctx)
       .priority = get_panthor_group_priority(ctx),
       .queues = DRM_PANTHOR_OBJ_ARRAY(ARRAY_SIZE(qc), qc),
       .vm_id = pan_kmod_vm_handle(dev->kmod.vm),
+      .flags = ctx->flags & PIPE_CONTEXT_PROTECTED ? DRM_PANTHOR_GROUP_CREATE_PROTECTED : 0,
    };
 
    int ret =

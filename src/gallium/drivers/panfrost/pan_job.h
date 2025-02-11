@@ -168,6 +168,9 @@ struct panfrost_batch {
    /* The batch contains a time query. */
    bool has_time_query;
 
+   /* True if the batch manipulates protected content. */
+   bool manipulates_protected_content;
+
    /* Job frontend specific fields. */
    union {
       struct panfrost_jm_batch jm;

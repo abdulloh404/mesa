@@ -52,6 +52,49 @@ panfrost_batch_add_surface(struct panfrost_batch *batch,
    }
 }
 
+static bool
+fb_is_protected(const struct pipe_framebuffer_state *fb)
+{
+   bool fb_protected = false, first_res = true;
+   for (unsigned i = 0; i < fb->nr_cbufs; i++) {
+      const struct pipe_surface *cbuf = &fb->cbufs[i];
+
+      if (!cbuf->texture)
+         continue;
+
+      bool res_protected = cbuf->texture->bind & PIPE_BIND_PROTECTED;
+
+      if (!first_res)
+         assert(fb_protected == res_protected);
+      else
+         fb_protected = res_protected;
+
+      first_res = false;
+   }
+
+   if (fb->zsbuf.texture) {
+      bool res_protected = fb->zsbuf.texture->bind & PIPE_BIND_PROTECTED;
+
+      if (!first_res)
+         assert(fb_protected == res_protected);
+      else
+         fb_protected = res_protected;
+
+      first_res = false;
+   }
+
+   if (fb->resolve) {
+      bool res_protected = fb->resolve->bind & PIPE_BIND_PROTECTED;
+
+      if (!first_res)
+         assert(fb_protected == res_protected);
+      else
+         fb_protected = res_protected;
+   }
+
+   return fb_protected;
+}
+
 static int
 panfrost_batch_init(struct panfrost_context *ctx,
                     const struct pipe_framebuffer_state *key,
@@ -89,6 +132,7 @@ panfrost_batch_init(struct panfrost_context *ctx,
       panfrost_batch_add_surface(batch, &batch->key.cbufs[i]);
 
    panfrost_batch_add_surface(batch, &batch->key.zsbuf);
+   batch->manipulates_protected_content = fb_is_protected(key);
 
    return screen->vtbl.init_batch(batch);
 }
@@ -359,6 +403,11 @@ panfrost_batch_read_rsrc(struct panfrost_batch *batch,
 {
    uint32_t access = PAN_BO_ACCESS_READ | panfrost_access_for_stage(stage);
 
+   if (rsrc->base.bind & PIPE_BIND_PROTECTED) {
+      assert(stage == MESA_SHADER_FRAGMENT);
+      assert(batch->manipulates_protected_content);
+   }
+
    pan_resource_update_access(batch->ctx, rsrc, false);
 
    panfrost_batch_add_bo_old(batch, rsrc->bo, access);
@@ -377,6 +426,9 @@ panfrost_batch_write_rsrc(struct panfrost_batch *batch,
                           mesa_shader_stage stage)
 {
    uint32_t access = PAN_BO_ACCESS_WRITE | panfrost_access_for_stage(stage);
+
+   if (batch->manipulates_protected_content && stage == MESA_SHADER_FRAGMENT)
+      assert(rsrc->base.bind & PIPE_BIND_PROTECTED);
 
    pan_resource_update_access(batch->ctx, rsrc, true);
 

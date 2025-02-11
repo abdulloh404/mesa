@@ -1116,6 +1116,7 @@ panfrost_resource_create_with_modifier(struct pipe_screen *screen,
          .height0 = effective_rows,
          .depth0 = 1,
          .array_size = 1,
+         .bind = template->bind & PIPE_BIND_PROTECTED,
       };
 
       so->scanout =
@@ -1144,6 +1145,9 @@ panfrost_resource_create_with_modifier(struct pipe_screen *screen,
       /* If the resource is never exported, we can make the BO private. */
       if (template->bind & PIPE_BIND_SHARED)
          flags |= PAN_BO_SHAREABLE;
+
+      if (template->bind & PIPE_BIND_PROTECTED)
+         flags |= PAN_BO_PROTECTED;
 
       char *res_label =
          panfrost_resource_new_label(so, so->image.props.modifier , NULL);

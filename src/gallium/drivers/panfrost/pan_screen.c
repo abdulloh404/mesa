@@ -934,6 +934,9 @@ panfrost_init_screen_caps(struct panfrost_screen *screen)
 
    /* Avoid emulating non-perspective interpolation when not needed */
    caps->prefer_persp = true;
+
+   if (dev->kmod.dev->props.supported_bo_flags & PAN_KMOD_BO_FLAG_PROTECTED)
+      caps->device_protected_context = true;
 }
 
 static void
