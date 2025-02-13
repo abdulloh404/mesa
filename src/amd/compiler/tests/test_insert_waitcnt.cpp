@@ -54,28 +54,28 @@ BEGIN_TEST(insert_waitcnt.clause)
    //>> p_unit_test 0
    bld.pseudo(aco_opcode::p_unit_test, Operand::zero());
 
-   //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
-   //! v1: %0:v[5] = buffer_load_dword %0:s[0-3], %0:v[0], 0
-   //! v1: %0:v[6] = buffer_load_dword %0:s[0-3], %0:v[0], 0
-   //! v1: %0:v[7] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+   //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
+   //! v1: %0:v[5] = buffer_load_dword %0:s[0:3], %0:v[0], 0
+   //! v1: %0:v[6] = buffer_load_dword %0:s[0:3], %0:v[0], 0
+   //! v1: %0:v[7] = buffer_load_dword %0:s[0:3], %0:v[0], 0
    bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc0, op_v0, Operand::zero(), 0, false);
    bld.mubuf(aco_opcode::buffer_load_dword, def_v5, desc0, op_v0, Operand::zero(), 0, false);
    bld.mubuf(aco_opcode::buffer_load_dword, def_v6, desc0, op_v0, Operand::zero(), 0, false);
    bld.mubuf(aco_opcode::buffer_load_dword, def_v7, desc0, op_v0, Operand::zero(), 0, false);
    //! s_waitcnt vmcnt(0)
-   //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[4], 0
-   //! v1: %0:v[5] = buffer_load_dword %0:s[0-3], %0:v[5], 0
-   //! v1: %0:v[6] = buffer_load_dword %0:s[0-3], %0:v[6], 0
-   //! v1: %0:v[7] = buffer_load_dword %0:s[0-3], %0:v[7], 0
+   //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[4], 0
+   //! v1: %0:v[5] = buffer_load_dword %0:s[0:3], %0:v[5], 0
+   //! v1: %0:v[6] = buffer_load_dword %0:s[0:3], %0:v[6], 0
+   //! v1: %0:v[7] = buffer_load_dword %0:s[0:3], %0:v[7], 0
    bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc0, op_v4, Operand::zero(), 0, false);
    bld.mubuf(aco_opcode::buffer_load_dword, def_v5, desc0, op_v5, Operand::zero(), 0, false);
    bld.mubuf(aco_opcode::buffer_load_dword, def_v6, desc0, op_v6, Operand::zero(), 0, false);
    bld.mubuf(aco_opcode::buffer_load_dword, def_v7, desc0, op_v7, Operand::zero(), 0, false);
    //! s_waitcnt vmcnt(0)
-   //! buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[4]
-   //! buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[5]
-   //! buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[6]
-   //! buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[7]
+   //! buffer_store_dword %0:s[0:3], %0:v[0], 0, %0:v[4]
+   //! buffer_store_dword %0:s[0:3], %0:v[0], 0, %0:v[5]
+   //! buffer_store_dword %0:s[0:3], %0:v[0], 0, %0:v[6]
+   //! buffer_store_dword %0:s[0:3], %0:v[0], 0, %0:v[7]
    bld.mubuf(aco_opcode::buffer_store_dword, desc0, op_v0, Operand::zero(), op_v4, 0, false);
    bld.mubuf(aco_opcode::buffer_store_dword, desc0, op_v0, Operand::zero(), op_v5, 0, false);
    bld.mubuf(aco_opcode::buffer_store_dword, desc0, op_v0, Operand::zero(), op_v6, 0, false);
@@ -85,13 +85,13 @@ BEGIN_TEST(insert_waitcnt.clause)
    bld.reset(program->create_and_insert_block());
    bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
 
-   //! s4: %0:s[4-7] = s_load_dwordx4 %0:s[0-1], 0
+   //! s4: %0:s[4:7] = s_load_dwordx4 %0:s[0:1], 0
    bld.smem(aco_opcode::s_load_dwordx4, Definition(PhysReg(4), s4), Operand(PhysReg(0), s2),
             Operand::zero());
-   //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+   //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
    bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc0, op_v0, Operand::zero(), 0, false);
    //! s_waitcnt lgkmcnt(0) vmcnt(0)
-   //! v1: %0:v[5] = buffer_load_dword %0:s[4-7], %0:v[4], 0
+   //! v1: %0:v[5] = buffer_load_dword %0:s[4:7], %0:v[4], 0
    bld.mubuf(aco_opcode::buffer_load_dword, def_v5, Operand(PhysReg(4), s4), op_v4, Operand::zero(),
              0, false);
 
@@ -99,14 +99,14 @@ BEGIN_TEST(insert_waitcnt.clause)
    bld.reset(program->create_and_insert_block());
    bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2));
 
-   //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+   //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
    bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc0, op_v0, Operand::zero(), 0, false);
    //! v_nop
    bld.vop1(aco_opcode::v_nop);
-   //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+   //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
    bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc0, op_v0, Operand::zero(), 0, false);
    //! s_waitcnt vmcnt(0)
-   //! v1: %0:v[5] = buffer_load_dword %0:s[0-3], %0:v[4], 0
+   //! v1: %0:v[5] = buffer_load_dword %0:s[0:3], %0:v[4], 0
    bld.mubuf(aco_opcode::buffer_load_dword, def_v5, desc0, op_v4, Operand::zero(), 0, false);
 
    finish_waitcnt_test();
@@ -122,7 +122,7 @@ BEGIN_TEST(insert_waitcnt.waw.mixed_vmem_lds.vmem)
 
    //>> BB0
    //! /* logical preds: / linear preds: / kind: top-level, */
-   //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+   //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
    bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc0, op_v0, Operand::zero(), 0, false);
 
    //>> BB1
@@ -140,7 +140,7 @@ BEGIN_TEST(insert_waitcnt.waw.mixed_vmem_lds.vmem)
    //>> BB2
    //! /* logical preds: BB0, BB1, / linear preds: BB0, BB1, / kind: uniform, */
    //! s_waitcnt lgkmcnt(0)
-   //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+   //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
    bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc0, op_v0, Operand::zero(), 0, false);
 
    finish_waitcnt_test();
@@ -156,7 +156,7 @@ BEGIN_TEST(insert_waitcnt.waw.mixed_vmem_lds.lds)
 
    //>> BB0
    //! /* logical preds: / linear preds: / kind: top-level, */
-   //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+   //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
    bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc0, op_v0, Operand::zero(), 0, false);
 
    //>> BB1
@@ -191,28 +191,28 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_types)
       Operand desc_s8(PhysReg(8), s8);
 
       //>> p_unit_test 0
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       //~gfx12! s_wait_loadcnt imm:0
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(0));
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
 
       //>> p_unit_test 1
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       //~gfx11! s_waitcnt vmcnt(0)
       //~gfx12! s_wait_loadcnt imm:0
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
 
       //>> p_unit_test 2
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       //~gfx11! s_waitcnt vmcnt(0)
       //~gfx12! s_wait_loadcnt imm:0
-      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0-3],  s4: undef,  v1: undef, %0:v[16-26] 1d
+      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0:3],  s4: undef,  v1: undef, %0:v[16:26] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2));
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
@@ -220,29 +220,29 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_types)
                Operand(PhysReg(272), RegClass::get(RegType::vgpr, 11 * 4)));
 
       //>> p_unit_test 3
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d
       //~gfx12! s_wait_samplecnt imm:0
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(3));
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
 
       //>> p_unit_test 4
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d
       //~gfx11! s_waitcnt vmcnt(0)
       //~gfx12! s_wait_samplecnt imm:0
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(4));
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
 
       //>> p_unit_test 5
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d
       //~gfx11! s_waitcnt vmcnt(0)
       //~gfx12! s_wait_samplecnt imm:0
-      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0-3],  s4: undef,  v1: undef, %0:v[16-26] 1d
+      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0:3],  s4: undef,  v1: undef, %0:v[16:26] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(5));
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
@@ -250,9 +250,9 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_types)
                Operand(PhysReg(272), RegClass::get(RegType::vgpr, 11 * 4)));
 
       //>> p_unit_test 6
-      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0-3],  s4: undef,  v1: undef, %0:v[16-26] 1d
+      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0:3],  s4: undef,  v1: undef, %0:v[16:26] 1d
       //~gfx12! s_wait_bvhcnt imm:0
-      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0-3],  s4: undef,  v1: undef, %0:v[16-26] 1d
+      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0:3],  s4: undef,  v1: undef, %0:v[16:26] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(6));
       bld.mimg(aco_opcode::image_bvh64_intersect_ray, def_v4, desc_s4, Operand(s4), Operand(v1),
@@ -261,10 +261,10 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_types)
                Operand(PhysReg(272), RegClass::get(RegType::vgpr, 11 * 4)));
 
       //>> p_unit_test 7
-      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0-3],  s4: undef,  v1: undef, %0:v[16-26] 1d
+      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0:3],  s4: undef,  v1: undef, %0:v[16:26] 1d
       //~gfx11! s_waitcnt vmcnt(0)
       //~gfx12! s_wait_bvhcnt imm:0
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(7));
       bld.mimg(aco_opcode::image_bvh64_intersect_ray, def_v4, desc_s4, Operand(s4), Operand(v1),
@@ -272,10 +272,10 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_types)
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
 
       //>> p_unit_test 8
-      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0-3],  s4: undef,  v1: undef, %0:v[16-26] 1d
+      //! v1: %0:v[4] = image_bvh64_intersect_ray %0:s[0:3],  s4: undef,  v1: undef, %0:v[16:26] 1d
       //~gfx11! s_waitcnt vmcnt(0)
       //~gfx12! s_wait_bvhcnt imm:0
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(8));
       bld.mimg(aco_opcode::image_bvh64_intersect_ray, def_v4, desc_s4, Operand(s4), Operand(v1),
@@ -284,13 +284,13 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_types)
 
       //>> BB9
       //! /* logical preds: / linear preds: / kind: */
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       bld.reset(program->create_and_insert_block());
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
 
       //>> BB10
       //! /* logical preds: / linear preds: / kind: */
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       bld.reset(program->create_and_insert_block());
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
 
@@ -304,19 +304,19 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_types)
       //! /* logical preds: BB9, BB10, / linear preds: BB9, BB10, / kind: uniform, */
       //! p_unit_test 9
       //~gfx12! s_wait_loadcnt imm:0
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(9));
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
 
       //>> BB12
       //! /* logical preds: / linear preds: / kind: */
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
 
       //>> BB13
       //! /* logical preds: / linear preds: / kind: */
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       bld.reset(program->create_and_insert_block());
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
 
@@ -332,7 +332,7 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_types)
       //~gfx11! s_waitcnt vmcnt(0)
       //~gfx12! s_wait_loadcnt imm:0
       //~gfx12! s_wait_samplecnt imm:0
-      //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(10));
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
 
@@ -354,60 +354,60 @@ BEGIN_TEST(insert_waitcnt.waw.point_sample_accel)
        * sample instructions. */
 
       //>> p_unit_test 0
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       //~gfx11_5_0! s_waitcnt vmcnt(0)
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(0));
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
 
       //>> p_unit_test 1
-      //! v1: %0:v[4] = image_sample_b %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample_b %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       //~gfx11_5_0! s_waitcnt vmcnt(0)
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
       bld.mimg(aco_opcode::image_sample_b, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
 
       //>> p_unit_test 2
-      //! v1: %0:v[4] = image_load %0:s[8-15], s4: undef, v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_load %0:s[8:15], s4: undef, v1: undef, %0:v[0] 1d
       //! s_waitcnt vmcnt(0)
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2));
       bld.mimg(aco_opcode::image_load, def_v4, desc_s8, Operand(s4), Operand(v1), op_v0);
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
 
       //>> p_unit_test 3
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       //~gfx11_5_0! s_waitcnt vmcnt(0)
-      //! v1: %0:v[4] = image_sample_b %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample_b %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(3));
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
       bld.mimg(aco_opcode::image_sample_b, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
 
       //>> p_unit_test 4
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       //! s_waitcnt vmcnt(0)
-      //! v1: %0:v[4] = image_load %0:s[8-15], s4: undef, v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_load %0:s[8:15], s4: undef, v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(4));
       bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
       bld.mimg(aco_opcode::image_load, def_v4, desc_s8, Operand(s4), Operand(v1), op_v0);
 
       //>> p_unit_test 5
-      //! v1: %0:v[4] = image_sample_b %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
-      //! v1: %0:v[4] = image_sample_b %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample_b %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample_b %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(5));
       bld.mimg(aco_opcode::image_sample_b, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
       bld.mimg(aco_opcode::image_sample_b, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
 
       //>> p_unit_test 5
-      //! v1: %0:v[4] = image_load %0:s[8-15], s4: undef, v1: undef, %0:v[0] 1d
-      //! v1: %0:v[4] = image_load %0:s[8-15], s4: undef, v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_load %0:s[8:15], s4: undef, v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_load %0:s[8:15], s4: undef, v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(5));
       bld.mimg(aco_opcode::image_load, def_v4, desc_s8, Operand(s4), Operand(v1), op_v0);
@@ -437,9 +437,9 @@ BEGIN_TEST(insert_waitcnt.vmem)
    Operand desc_s4(PhysReg(0), s4);
    Operand desc_s8(PhysReg(8), s8);
 
-   //>> v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
-   //! v1: %0:v[5] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d
-   //! v1: %0:v[6] = image_bvh64_intersect_ray %0:s[0-3],  s4: undef,  v1: undef, %0:v[16-26] 1d unrm r128
+   //>> v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
+   //! v1: %0:v[5] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d
+   //! v1: %0:v[6] = image_bvh64_intersect_ray %0:s[0:3],  s4: undef,  v1: undef, %0:v[16:26] 1d unrm r128
    bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
    bld.mimg(aco_opcode::image_sample, def_v5, desc_s8, desc_s4, Operand(v1), op_v0);
    Instruction* instr =
@@ -449,9 +449,9 @@ BEGIN_TEST(insert_waitcnt.vmem)
    instr->mimg().unrm = true;
    instr->mimg().r128 = true;
 
-   //! v1: %0:v[7] = image_load %0:s[8-15],  s4: undef,  v1: undef, %0:v[0] 1d
-   //! v1: %0:v[8] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d
-   //! v1: %0:v[9] = image_bvh64_intersect_ray %0:s[0-3],  s4: undef,  v1: undef, %0:v[16-26] 1d unrm r128
+   //! v1: %0:v[7] = image_load %0:s[8:15],  s4: undef,  v1: undef, %0:v[0] 1d
+   //! v1: %0:v[8] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d
+   //! v1: %0:v[9] = image_bvh64_intersect_ray %0:s[0:3],  s4: undef,  v1: undef, %0:v[16:26] 1d unrm r128
    bld.mimg(aco_opcode::image_load, def_v7, desc_s8, Operand(s4), Operand(v1), op_v0, 0x1);
    bld.mimg(aco_opcode::image_sample, def_v8, desc_s8, desc_s4, Operand(v1), op_v0);
    instr = bld.mimg(aco_opcode::image_bvh64_intersect_ray, def_v9, desc_s4, Operand(s4),
@@ -480,7 +480,7 @@ BEGIN_TEST(insert_waitcnt.vmem)
    bld.pseudo(aco_opcode::p_unit_test, Operand::c32(5), op_v9);
 
    /* Despite not using a sampler, this uses samplecnt. */
-   //! v1: %0:v[5] = image_msaa_load %0:s[8-15], s4: undef, v1: undef, %0:v[0] 1d
+   //! v1: %0:v[5] = image_msaa_load %0:s[8:15], s4: undef, v1: undef, %0:v[0] 1d
    //! s_wait_samplecnt imm:0
    //! p_unit_test 6, %0:v[5]
    bld.mimg(aco_opcode::image_msaa_load, def_v5, desc_s8, Operand(s4), Operand(v1), op_v0);
@@ -507,9 +507,9 @@ BEGIN_TEST(insert_waitcnt.lds_smem)
       Operand desc_s4(PhysReg(0), s4);
 
       //>> v1: %0:v[4] = ds_read_b32 %0:v[0]
-      //! s1: %0:s[4] = s_buffer_load_dword %0:s[0-3], %0:s[0]
+      //! s1: %0:s[4] = s_buffer_load_dword %0:s[0:3], %0:s[0]
       //! v1: %0:v[5] = ds_read_b32 %0:v[0]
-      //! s1: %0:s[5] = s_buffer_load_dword %0:s[0-3], %0:s[0]
+      //! s1: %0:s[5] = s_buffer_load_dword %0:s[0:3], %0:s[0]
       bld.ds(aco_opcode::ds_read_b32, def_v4, op_v0);
       bld.smem(aco_opcode::s_buffer_load_dword, def_s4, desc_s4, op_s0);
       bld.ds(aco_opcode::ds_read_b32, def_v5, op_v0);
@@ -550,9 +550,9 @@ BEGIN_TEST(insert_waitcnt.sendmsg_smem)
       Operand desc_s4(PhysReg(0), s4);
 
       //>> s1: %0:s[4] = s_sendmsg_rtn_b32 3 sendmsg(rtn_get_realtime)
-      //! s1: %0:s[5] = s_buffer_load_dword %0:s[0-3], %0:s[0]
+      //! s1: %0:s[5] = s_buffer_load_dword %0:s[0:3], %0:s[0]
       //! s1: %0:s[6] = s_sendmsg_rtn_b32 3 sendmsg(rtn_get_realtime)
-      //! s1: %0:s[7] = s_buffer_load_dword %0:s[0-3], %0:s[0]
+      //! s1: %0:s[7] = s_buffer_load_dword %0:s[0:3], %0:s[0]
       bld.sop1(aco_opcode::s_sendmsg_rtn_b32, def_s4, Operand::c32(sendmsg_rtn_get_realtime));
       bld.smem(aco_opcode::s_buffer_load_dword, def_s5, desc_s4, op_s0);
       bld.sop1(aco_opcode::s_sendmsg_rtn_b32, def_s6, Operand::c32(sendmsg_rtn_get_realtime));
@@ -590,7 +590,7 @@ BEGIN_TEST(insert_waitcnt.vmem_ds)
    program->workgroup_size = 128;
    program->wgp_mode = true;
 
-   //>> v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+   //>> v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
    //! v1: %0:v[5] = ds_read_b32 %0:v[0]
    bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
    bld.ds(aco_opcode::ds_read_b32, def_v5, op_v0);
@@ -599,7 +599,7 @@ BEGIN_TEST(insert_waitcnt.vmem_ds)
    //! p_unit_test 0, %0:v[4], %0:v[5]
    bld.pseudo(aco_opcode::p_unit_test, Operand::c32(0), op_v4, op_v5);
 
-   //! buffer_store_dword %0:s[0-3], %0:v[0], 0, %0:v[1] storage:buffer
+   //! buffer_store_dword %0:s[0:3], %0:v[0], 0, %0:v[1] storage:buffer
    //! v1: %0:v[5] = ds_write_b32 %0:v[0], %0:v[1] storage:shared
    Instruction* instr =
       bld.mubuf(aco_opcode::buffer_store_dword, desc_s4, op_v0, Operand::zero(), op_v1, 0, false)
@@ -630,7 +630,7 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_ds_valu)
          [&]()
          {
             //>> p_unit_test 1
-            //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+            //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
             bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
             bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0,
                       false);
@@ -691,8 +691,8 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_halves)
    Operand desc_s8(PhysReg(8), s8);
 
    //>> p_unit_test 0
-   //! v2b: %0:v[4][0:16] = buffer_load_short_d16 %0:s[0-3], %0:v[0], 0
-   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0-3], %0:v[0], 0
+   //! v2b: %0:v[4][0:16] = buffer_load_short_d16 %0:s[0:3], %0:v[0], 0
+   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0:3], %0:v[0], 0
    bld.pseudo(aco_opcode::p_unit_test, Operand::zero());
    bld.mubuf(aco_opcode::buffer_load_short_d16, def_v4_lo, desc_s4, op_v0, Operand::zero(), 0,
              false);
@@ -700,8 +700,8 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_halves)
              false);
 
    //>> p_unit_test 1
-   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0-3], %0:v[0], 0
-   //! v2b: %0:v[4][0:16] = buffer_load_short_d16 %0:s[0-3], %0:v[0], 0
+   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0:3], %0:v[0], 0
+   //! v2b: %0:v[4][0:16] = buffer_load_short_d16 %0:s[0:3], %0:v[0], 0
    bld.reset(program->create_and_insert_block());
    bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
    bld.mubuf(aco_opcode::buffer_load_short_d16_hi, def_v4_hi, desc_s4, op_v0, Operand::zero(), 0,
@@ -710,9 +710,9 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_halves)
              false);
 
    //>> p_unit_test 2
-   //! v2b: %0:v[4][0:16] = buffer_load_short_d16 %0:s[0-3], %0:v[0], 0
+   //! v2b: %0:v[4][0:16] = buffer_load_short_d16 %0:s[0:3], %0:v[0], 0
    //! s_wait_loadcnt imm:0
-   //! v2b: %0:v[4][0:16] = buffer_load_short_d16 %0:s[0-3], %0:v[0], 0
+   //! v2b: %0:v[4][0:16] = buffer_load_short_d16 %0:s[0:3], %0:v[0], 0
    bld.reset(program->create_and_insert_block());
    bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2));
    bld.mubuf(aco_opcode::buffer_load_short_d16, def_v4_lo, desc_s4, op_v0, Operand::zero(), 0,
@@ -721,9 +721,9 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_halves)
              false);
 
    //>> p_unit_test 3
-   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0-3], %0:v[0], 0
+   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0:3], %0:v[0], 0
    //! s_wait_loadcnt imm:0
-   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0-3], %0:v[0], 0
+   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0:3], %0:v[0], 0
    bld.reset(program->create_and_insert_block());
    bld.pseudo(aco_opcode::p_unit_test, Operand::c32(3));
    bld.mubuf(aco_opcode::buffer_load_short_d16_hi, def_v4_hi, desc_s4, op_v0, Operand::zero(), 0,
@@ -732,9 +732,9 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_halves)
              false);
 
    //>> p_unit_test 4
-   //! v2b: %0:v[4][0:16] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d d16
+   //! v2b: %0:v[4][0:16] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d d16
    //! s_wait_samplecnt imm:0
-   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0-3], %0:v[0], 0
+   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0:3], %0:v[0], 0
    bld.reset(program->create_and_insert_block());
    bld.pseudo(aco_opcode::p_unit_test, Operand::c32(4));
    Instruction* instr =
@@ -745,9 +745,9 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_halves)
              false);
 
    //>> p_unit_test 5
-   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0-3], %0:v[0], 0
+   //! v2b: %0:v[4][16:32] = buffer_load_short_d16_hi %0:s[0:3], %0:v[0], 0
    //! s_wait_loadcnt imm:0
-   //! v2b: %0:v[4][0:16] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d d16
+   //! v2b: %0:v[4][0:16] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d d16
    bld.reset(program->create_and_insert_block());
    bld.pseudo(aco_opcode::p_unit_test, Operand::c32(5));
    bld.mubuf(aco_opcode::buffer_load_short_d16_hi, def_v4_hi, desc_s4, op_v0, Operand::zero(), 0,
@@ -774,7 +774,7 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_lanes)
          [&]()
          {
             //>> p_unit_test 1
-            //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+            //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
             bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
             bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0,
                       false);
@@ -782,7 +782,7 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_lanes)
          [&]()
          {
             //>> p_unit_test 2
-            //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+            //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
             bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2));
             bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0,
                       false);
@@ -799,7 +799,7 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_lanes)
          [&]()
          {
             //>> p_unit_test 4
-            //! v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+            //! v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
             bld.pseudo(aco_opcode::p_unit_test, Operand::c32(4));
             bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0,
                       false);
@@ -808,7 +808,7 @@ BEGIN_TEST(insert_waitcnt.waw.vmem_different_lanes)
          {
             //>> p_unit_test 5
             //~gfx12! s_wait_loadcnt imm:0
-            //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3],  v1: undef, %0:v[0] 1d
+            //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3],  v1: undef, %0:v[0] 1d
             bld.pseudo(aco_opcode::p_unit_test, Operand::c32(5));
             bld.mimg(aco_opcode::image_sample, def_v4, desc_s8, desc_s4, Operand(v1), op_v0);
          });
@@ -835,7 +835,7 @@ BEGIN_TEST(insert_waitcnt.divergent_branch.inc_counter)
       Operand desc_s4(PhysReg(0), s4);
       Operand desc_s8(PhysReg(8), s8);
 
-      //>> v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //>> v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
 
       emit_divergent_if_else(
@@ -843,7 +843,7 @@ BEGIN_TEST(insert_waitcnt.divergent_branch.inc_counter)
          [&]()
          {
             //>> p_unit_test 1
-            //! v1: %0:v[5] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+            //! v1: %0:v[5] = buffer_load_dword %0:s[0:3], %0:v[0], 0
             bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
             bld.mubuf(aco_opcode::buffer_load_dword, def_v5, desc_s4, op_v0, Operand::zero(), 0,
                       false);
@@ -851,7 +851,7 @@ BEGIN_TEST(insert_waitcnt.divergent_branch.inc_counter)
          [&]()
          {
             //>> p_unit_test 2
-            //! v1: %0:v[5] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+            //! v1: %0:v[5] = buffer_load_dword %0:s[0:3], %0:v[0], 0
             bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2));
             bld.mubuf(aco_opcode::buffer_load_dword, def_v5, desc_s4, op_v0, Operand::zero(), 0,
                       false);
@@ -877,7 +877,7 @@ BEGIN_TEST(insert_waitcnt.divergent_branch.no_skip)
       Operand desc_s4(PhysReg(0), s4);
       Operand desc_s8(PhysReg(8), s8);
 
-      //>> v1: %0:v[4] = buffer_load_dword %0:s[0-3], %0:v[0], 0
+      //>> v1: %0:v[4] = buffer_load_dword %0:s[0:3], %0:v[0], 0
       bld.mubuf(aco_opcode::buffer_load_dword, def_v4, desc_s4, op_v0, Operand::zero(), 0, false);
 
       //>> p_unit_test 1
@@ -914,8 +914,8 @@ BEGIN_TEST(insert_waitcnt.flat.wait_zero)
       Operand addr(PhysReg(256), v2);
 
       //>> p_unit_test 0
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef
-      //! v1: %0:v[5] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef
+      //! v1: %0:v[5] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       //~gfx9! s_waitcnt vmcnt(0)
       //~gfx10! s_waitcnt vmcnt(1)
       //! p_unit_test %0:v[4]
@@ -926,7 +926,7 @@ BEGIN_TEST(insert_waitcnt.flat.wait_zero)
 
       //>> p_unit_test 1
       //! v1: %0:v[4] = ds_read_b32 %0:v[0]
-      //! v1: %0:v[5] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[5] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       //~gfx9! s_waitcnt lgkmcnt(0)
       //~gfx10! s_waitcnt lgkmcnt(1)
       //! p_unit_test %0:v[4]
@@ -937,8 +937,8 @@ BEGIN_TEST(insert_waitcnt.flat.wait_zero)
       bld.pseudo(aco_opcode::p_unit_test, Operand(dest0.physReg(), v1));
 
       //>> p_unit_test 2
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
-      //! v1: %0:v[5] = global_load_dword %0:v[0-1], s1: undef
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
+      //! v1: %0:v[5] = global_load_dword %0:v[0:1], s1: undef
       //~gfx9! s_waitcnt lgkmcnt(0) vmcnt(0)
       //~gfx10! s_waitcnt lgkmcnt(0) vmcnt(1)
       //! p_unit_test %0:v[4]
@@ -949,7 +949,7 @@ BEGIN_TEST(insert_waitcnt.flat.wait_zero)
       bld.pseudo(aco_opcode::p_unit_test, Operand(dest0.physReg(), v1));
 
       //>> p_unit_test 3
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       //! v1: %0:v[5] = ds_read_b32 %0:v[0]
       //~gfx9! s_waitcnt lgkmcnt(0) vmcnt(0)
       //~gfx10! s_waitcnt lgkmcnt(1) vmcnt(0)
@@ -961,8 +961,8 @@ BEGIN_TEST(insert_waitcnt.flat.wait_zero)
       bld.pseudo(aco_opcode::p_unit_test, Operand(dest0.physReg(), v1));
 
       //>> p_unit_test 4
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
-      //! v1: %0:v[5] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
+      //! v1: %0:v[5] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       //~gfx9! s_waitcnt lgkmcnt(0) vmcnt(0)
       //~gfx10! s_waitcnt lgkmcnt(1) vmcnt(1)
       //! p_unit_test %0:v[4]
@@ -973,8 +973,8 @@ BEGIN_TEST(insert_waitcnt.flat.wait_zero)
       bld.pseudo(aco_opcode::p_unit_test, Operand(dest0.physReg(), v1));
 
       //>> p_unit_test 5
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef
-      //! v1: %0:v[5] = flat_load_dword %0:v[0-1], s1: undef
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef
+      //! v1: %0:v[5] = flat_load_dword %0:v[0:1], s1: undef
       //! s_waitcnt vmcnt(1)
       //! p_unit_test %0:v[4]
       bld.reset(program->create_and_insert_block());
@@ -984,8 +984,8 @@ BEGIN_TEST(insert_waitcnt.flat.wait_zero)
       bld.pseudo(aco_opcode::p_unit_test, Operand(dest0.physReg(), v1));
 
       //>> p_unit_test 6
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef
-      //! v1: %0:v[5] = global_load_dword %0:v[0-1], s1: undef
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef
+      //! v1: %0:v[5] = global_load_dword %0:v[0:1], s1: undef
       //! s_waitcnt vmcnt(1)
       //! p_unit_test %0:v[4]
       bld.reset(program->create_and_insert_block());
@@ -995,8 +995,8 @@ BEGIN_TEST(insert_waitcnt.flat.wait_zero)
       bld.pseudo(aco_opcode::p_unit_test, Operand(dest0.physReg(), v1));
 
       //>> p_unit_test 7
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef
-      //! v1: %0:v[5] = flat_load_dword %0:v[0-1], s1: undef
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef
+      //! v1: %0:v[5] = flat_load_dword %0:v[0:1], s1: undef
       //! s_waitcnt vmcnt(1)
       //! p_unit_test %0:v[4]
       bld.reset(program->create_and_insert_block());
@@ -1006,8 +1006,8 @@ BEGIN_TEST(insert_waitcnt.flat.wait_zero)
       bld.pseudo(aco_opcode::p_unit_test, Operand(dest0.physReg(), v1));
 
       //>> p_unit_test 8
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef
-      //! v1: %0:v[5] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef
+      //! v1: %0:v[5] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       //~gfx9! s_waitcnt vmcnt(0)
       //~gfx10! s_waitcnt vmcnt(1)
       //! p_unit_test %0:v[4]
@@ -1034,17 +1034,17 @@ BEGIN_TEST(insert_waitcnt.flat.waw)
       Operand desc_s8(PhysReg(8), s8);
 
       //>> p_unit_test 0
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef
       //! s_waitcnt vmcnt(0)
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(0));
       bld.global(aco_opcode::global_load_dword, dest, addr, Operand(s1));
       bld.flat(aco_opcode::flat_load_dword, dest, addr, Operand(s1)).instr->flat().may_use_lds = true;
 
       //>> p_unit_test 1
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       //! s_waitcnt lgkmcnt(0) vmcnt(0)
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
       bld.flat(aco_opcode::flat_load_dword, dest, addr, Operand(s1)).instr->flat().may_use_lds = true;
@@ -1053,14 +1053,14 @@ BEGIN_TEST(insert_waitcnt.flat.waw)
       //>> p_unit_test 2
       //! v1: %0:v[4] = ds_read_b32 %0:v[0]
       //! s_waitcnt lgkmcnt(0)
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2));
       bld.ds(aco_opcode::ds_read_b32, dest, offset);
       bld.flat(aco_opcode::flat_load_dword, dest, addr, Operand(s1)).instr->flat().may_use_lds = true;
 
       //>> p_unit_test 3
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       //! s_waitcnt vmcnt(0)
       //! v1: %0:v[4] = ds_read_b32 %0:v[0]
       bld.reset(program->create_and_insert_block());
@@ -1070,27 +1070,27 @@ BEGIN_TEST(insert_waitcnt.flat.waw)
 
       /* In theory, we don't need a wait here, but we don't optimize this. */
       //>> p_unit_test 4
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       //! s_waitcnt lgkmcnt(0) vmcnt(0)
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(4));
       bld.flat(aco_opcode::flat_load_dword, dest, addr, Operand(s1)).instr->flat().may_use_lds = true;
       bld.flat(aco_opcode::flat_load_dword, dest, addr, Operand(s1)).instr->flat().may_use_lds = true;
 
       //>> p_unit_test 5
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       //! s_waitcnt lgkmcnt(0) vmcnt(0)
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(5));
       bld.flat(aco_opcode::flat_load_dword, dest, addr, Operand(s1)).instr->flat().may_use_lds = true;
       bld.mimg(aco_opcode::image_sample, dest, desc_s8, desc_s4, Operand(v1), offset);
 
       //>> p_unit_test 6
-      //! v1: %0:v[4] = flat_load_dword %0:v[0-1], s1: undef
+      //! v1: %0:v[4] = flat_load_dword %0:v[0:1], s1: undef
       //! s_waitcnt vmcnt(0)
-      //! v1: %0:v[4] = image_sample %0:s[8-15], %0:s[0-3], v1: undef, %0:v[0] 1d
+      //! v1: %0:v[4] = image_sample %0:s[8:15], %0:s[0:3], v1: undef, %0:v[0] 1d
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(6));
       bld.flat(aco_opcode::flat_load_dword, dest, addr, Operand(s1));
@@ -1111,8 +1111,8 @@ BEGIN_TEST(insert_waitcnt.flat.barrier)
       Operand data(PhysReg(256), v1);
 
       //>> p_unit_test 0
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer
-      //! v1: %0:v[5] = flat_load_dword %0:v[0-1], s1: undef may_use_lds
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer
+      //! v1: %0:v[5] = flat_load_dword %0:v[0:1], s1: undef may_use_lds
       //~gfx9! s_waitcnt vmcnt(0)
       //~gfx10! s_waitcnt vmcnt(1)
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(0));
@@ -1123,8 +1123,8 @@ BEGIN_TEST(insert_waitcnt.flat.barrier)
                   memory_sync_info(storage_buffer, semantic_acqrel, scope_device), scope_workgroup);
 
       //>> p_unit_test 1
-      //! v1: %0:v[5] = flat_load_dword %0:v[0-1], s1: undef may_use_lds storage:buffer
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef
+      //! v1: %0:v[5] = flat_load_dword %0:v[0:1], s1: undef may_use_lds storage:buffer
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef
       //~gfx9! s_waitcnt lgkmcnt(0) vmcnt(0)
       //~gfx10! s_waitcnt lgkmcnt(0) vmcnt(1)
       bld.reset(program->create_and_insert_block());
@@ -1136,7 +1136,7 @@ BEGIN_TEST(insert_waitcnt.flat.barrier)
                   memory_sync_info(storage_buffer, semantic_acqrel, scope_device), scope_workgroup);
 
       //>> p_unit_test 2
-      //! flat_store_dword %0:v[0-1], s1: undef, %0:v[0] may_use_lds storage:buffer
+      //! flat_store_dword %0:v[0:1], s1: undef, %0:v[0] may_use_lds storage:buffer
       //~gfx9! s_waitcnt lgkmcnt(0) vmcnt(0)
       //~gfx10! s_waitcnt_vscnt %0:null imm:0
       //~gfx10! s_waitcnt lgkmcnt(0)
@@ -1229,18 +1229,18 @@ BEGIN_TEST(insert_waitcnt.barrier.release)
 
       /* global->global, device scope */
       //>> p_unit_test 0
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer
       //! s_waitcnt_vscnt %0:null imm:0
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer semantics:atomic
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer semantics:atomic
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(0));
       store_global();
       barrier(storage_buffer, semantic_release, scope_device);
       store_global(semantic_atomic);
 
       //>> p_unit_test 1
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer
       //! s_waitcnt vmcnt(0)
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer semantics:atomic
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer semantics:atomic
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
       load_global();
@@ -1249,9 +1249,9 @@ BEGIN_TEST(insert_waitcnt.barrier.release)
 
       /* global->global, workgroup scope */
       //>> p_unit_test 2
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer
       //~gfx10_wg128wgp! s_waitcnt_vscnt %0:null imm:0
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer semantics:atomic
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer semantics:atomic
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2));
       store_global();
@@ -1259,9 +1259,9 @@ BEGIN_TEST(insert_waitcnt.barrier.release)
       store_global(semantic_atomic);
 
       //>> p_unit_test 3
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer
       //~gfx10_wg128wgp! s_waitcnt vmcnt(0)
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer semantics:atomic
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer semantics:atomic
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(3));
       load_global();
@@ -1291,7 +1291,7 @@ BEGIN_TEST(insert_waitcnt.barrier.release)
       //>> p_unit_test 6
       //! ds_write_b32 %0:v[0], %0:v[0] storage:shared
       //~gfx10_wg128(cu|wgp)! s_waitcnt lgkmcnt(0)
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer semantics:atomic
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer semantics:atomic
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(6));
       store_shared();
@@ -1300,7 +1300,7 @@ BEGIN_TEST(insert_waitcnt.barrier.release)
 
       /* global->shared */
       //>> p_unit_test 7
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer
       //~gfx10_wg128(cu|wgp)! s_waitcnt_vscnt %0:null imm:0
       //! ds_write_b32 %0:v[0], %0:v[0] storage:shared semantics:atomic
       bld.reset(program->create_and_insert_block());
@@ -1311,9 +1311,9 @@ BEGIN_TEST(insert_waitcnt.barrier.release)
 
       /* global->global, device scope, release in the atomic */
       //>> p_unit_test 8
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer
       //! s_waitcnt_vscnt %0:null imm:0
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer semantics:release,atomic scope:device
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer semantics:release,atomic scope:device
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(8));
       store_global();
@@ -1321,7 +1321,7 @@ BEGIN_TEST(insert_waitcnt.barrier.release)
 
       /* global->global, workgroup scope, control barrier */
       //>> p_unit_test 9
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer
       //~gfx10_wg128wgp! s_waitcnt_vscnt %0:null imm:0
       //~gfx10_wg128cu! s_waitcnt_depctr vm_vsrc(0)
       //! s_barrier
@@ -1347,10 +1347,10 @@ BEGIN_TEST(insert_waitcnt.barrier.release)
 
       /* global->global, device scope, delayed waitcnt */
       //>> p_unit_test 11
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer
       //! v_nop
       //! s_waitcnt_vscnt %0:null imm:0
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer semantics:atomic
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer semantics:atomic
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(11));
       store_global();
@@ -1359,11 +1359,11 @@ BEGIN_TEST(insert_waitcnt.barrier.release)
       store_global(semantic_atomic);
 
       //>> p_unit_test 12
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer
       //! v_nop
       //! s_waitcnt_vscnt %0:null imm:0
       //! v_nop
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer semantics:atomic
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer semantics:atomic
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(12));
       store_global();
@@ -1376,11 +1376,11 @@ BEGIN_TEST(insert_waitcnt.barrier.release)
       store_global(semantic_atomic);
 
       //>> p_unit_test 13
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer semantics:private
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer semantics:private
       //! v_nop
       //! s_waitcnt_vscnt %0:null imm:1
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer semantics:atomic
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer semantics:atomic
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(13));
       store_global();
@@ -1422,7 +1422,7 @@ BEGIN_TEST(insert_waitcnt.barrier.release_vmvsrc)
    //! ds_write_b32 %0:v[0], %0:v[0] storage:shared
    //! s_waitcnt_depctr vm_vsrc(0)
    //! s_barrier
-   //! image_store %0:s[8-15],  s4: undef,  v1: undef, %0:v[0], %0:v[0-3] 1d storage:image
+   //! image_store %0:s[8:15],  s4: undef,  v1: undef, %0:v[0], %0:v[0:3] 1d storage:image
    //! s_barrier
    bld.reset(program->create_and_insert_block());
    bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
@@ -1492,18 +1492,18 @@ BEGIN_TEST(insert_waitcnt.barrier.acquire)
 
       /* global->global, device scope */
       //>> p_unit_test 0
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer semantics:atomic
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer semantics:atomic
       //! s_waitcnt vmcnt(0)
-      //! v1: %0:v[5] = global_load_dword %0:v[0-1], s1: undef storage:buffer
+      //! v1: %0:v[5] = global_load_dword %0:v[0:1], s1: undef storage:buffer
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(0));
       load_global(semantic_atomic);
       barrier(storage_buffer, semantic_acquire, scope_device);
       load_global() = dest1;
 
       //>> p_unit_test 1
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer semantics:atomic
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer semantics:atomic
       //! s_waitcnt vmcnt(0)
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
       load_global(semantic_atomic);
@@ -1512,9 +1512,9 @@ BEGIN_TEST(insert_waitcnt.barrier.acquire)
 
       /* global->global, workgroup scope */
       //>> p_unit_test 2
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer semantics:atomic
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer semantics:atomic
       //~gfx10_wg128wgp! s_waitcnt vmcnt(0)
-      //! v1: %0:v[5] = global_load_dword %0:v[0-1], s1: undef storage:buffer
+      //! v1: %0:v[5] = global_load_dword %0:v[0:1], s1: undef storage:buffer
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2));
       load_global(semantic_atomic);
@@ -1522,9 +1522,9 @@ BEGIN_TEST(insert_waitcnt.barrier.acquire)
       load_global() = dest1;
 
       //>> p_unit_test 3
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer semantics:atomic
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer semantics:atomic
       //~gfx10_wg128wgp! s_waitcnt vmcnt(0)
-      //! global_store_dword %0:v[0-1], s1: undef, %0:v[0] storage:buffer
+      //! global_store_dword %0:v[0:1], s1: undef, %0:v[0] storage:buffer
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(3));
       load_global(semantic_atomic);
@@ -1554,7 +1554,7 @@ BEGIN_TEST(insert_waitcnt.barrier.acquire)
       //>> p_unit_test 6
       //! v1: %0:v[4] = ds_read_b32 %0:v[0] storage:shared semantics:atomic
       //~gfx10_wg128(cu|wgp)! s_waitcnt lgkmcnt(0)
-      //! v1: %0:v[5] = global_load_dword %0:v[0-1], s1: undef storage:buffer
+      //! v1: %0:v[5] = global_load_dword %0:v[0:1], s1: undef storage:buffer
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(6));
       load_shared(semantic_atomic);
@@ -1563,7 +1563,7 @@ BEGIN_TEST(insert_waitcnt.barrier.acquire)
 
       /* global->shared */
       //>> p_unit_test 7
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer semantics:atomic
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer semantics:atomic
       //~gfx10_wg128(cu|wgp)! s_waitcnt vmcnt(0)
       //! v1: %0:v[5] = ds_read_b32 %0:v[0] storage:shared
       bld.reset(program->create_and_insert_block());
@@ -1574,9 +1574,9 @@ BEGIN_TEST(insert_waitcnt.barrier.acquire)
 
       /* global->global, device scope, acquire in the atomic */
       //>> p_unit_test 8
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer semantics:acquire,atomic scope:device
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer semantics:acquire,atomic scope:device
       //! s_waitcnt vmcnt(0)
-      //! v1: %0:v[5] = global_load_dword %0:v[0-1], s1: undef storage:buffer
+      //! v1: %0:v[5] = global_load_dword %0:v[0:1], s1: undef storage:buffer
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(8));
       load_global(semantic_atomic | semantic_acquire, scope_device);
@@ -1585,7 +1585,7 @@ BEGIN_TEST(insert_waitcnt.barrier.acquire)
       /* global->global, workgroup scope, control barrier */
       //>> p_unit_test 9
       //! s_barrier
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(9));
       barrier(0, 0, scope_invocation, workgroup_scope);
@@ -1595,10 +1595,10 @@ BEGIN_TEST(insert_waitcnt.barrier.acquire)
 
       /* global->global, device scope, delayed waitcnt */
       //>> p_unit_test 10
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer semantics:atomic
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer semantics:atomic
       //! v_nop
       //! s_waitcnt vmcnt(0)
-      //! v1: %0:v[5] = global_load_dword %0:v[0-1], s1: undef storage:buffer
+      //! v1: %0:v[5] = global_load_dword %0:v[0:1], s1: undef storage:buffer
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(10));
       load_global(semantic_atomic);
@@ -1607,11 +1607,11 @@ BEGIN_TEST(insert_waitcnt.barrier.acquire)
       load_global() = dest1;
 
       //>> p_unit_test 11
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer semantics:atomic
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer semantics:atomic
       //! v_nop
       //! s_waitcnt vmcnt(0)
       //! v_nop
-      //! v1: %0:v[5] = global_load_dword %0:v[0-1], s1: undef storage:buffer
+      //! v1: %0:v[5] = global_load_dword %0:v[0:1], s1: undef storage:buffer
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(11));
       load_global(semantic_atomic);
@@ -1624,11 +1624,11 @@ BEGIN_TEST(insert_waitcnt.barrier.acquire)
       load_global() = dest1;
 
       //>> p_unit_test 12
-      //! v1: %0:v[4] = global_load_dword %0:v[0-1], s1: undef storage:buffer semantics:atomic
-      //! v1: %0:v[5] = global_load_dword %0:v[0-1], s1: undef storage:buffer semantics:private
+      //! v1: %0:v[4] = global_load_dword %0:v[0:1], s1: undef storage:buffer semantics:atomic
+      //! v1: %0:v[5] = global_load_dword %0:v[0:1], s1: undef storage:buffer semantics:private
       //! v_nop
       //! s_waitcnt vmcnt(1)
-      //! v1: %0:v[6] = global_load_dword %0:v[0-1], s1: undef storage:buffer
+      //! v1: %0:v[6] = global_load_dword %0:v[0:1], s1: undef storage:buffer
       bld.reset(program->create_and_insert_block());
       bld.pseudo(aco_opcode::p_unit_test, Operand::c32(12));
       load_global(semantic_atomic);

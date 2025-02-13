@@ -9,7 +9,7 @@
 using namespace aco;
 
 BEGIN_TEST(lower_subdword.simple_extract)
-   //>> v1: %a:v[0], v2: %b:v[1-2] = p_startpgm
+   //>> v1: %a:v[0], v2: %b:v[1:2] = p_startpgm
    if (!setup_cs("v1 v2", GFX6))
       return;
 
@@ -38,7 +38,7 @@ BEGIN_TEST(lower_subdword.simple_extract)
 END_TEST
 
 BEGIN_TEST(lower_subdword.simple_split)
-   //>> v1: %a:v[0], v2: %b:v[1-2] = p_startpgm
+   //>> v1: %a:v[0], v2: %b:v[1:2] = p_startpgm
    if (!setup_cs("v1 v2", GFX6))
       return;
 

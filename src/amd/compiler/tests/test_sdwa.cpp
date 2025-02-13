@@ -116,7 +116,7 @@ END_TEST
 
 BEGIN_TEST(validate.sdwa.vcc)
    for (unsigned i = GFX8; i <= GFX10; i++) {
-      //>> v1: %vgpr0:v[0], v1: %vgpr1:v[1], s2: %sgpr0:s[0-1] = p_startpgm
+      //>> v1: %vgpr0:v[0], v1: %vgpr1:v[1], s2: %sgpr0:s[0:1] = p_startpgm
       if (!setup_cs("v1 v1 s2", (amd_gfx_level)i))
          continue;
       //>> Validation results:
@@ -207,7 +207,7 @@ BEGIN_TEST(optimize.sdwa.extract)
                bld.pseudo(ins, bld.def(v1), inputs[1], Operand::c32(1u), Operand::c32(8u));
             writeout(8, bld.vop2(aco_opcode::v_mul_f32, bld.def(v1), inputs[0], bfi_byte1_b));
 
-            /* v_cvt_f32_ubyte[0-3] can be used instead of v_cvt_f32_u32+sdwa */
+            /* v_cvt_f32_ubyte[0:3] can be used instead of v_cvt_f32_u32+sdwa */
             //~gfx7_signed! v1: %bfe_byte0_b = p_extract %b, 0, 8, 1
             //~gfx7_signed! v1: %res9 = v_cvt_f32_u32 %bfe_byte0_b
             //~gfx[^7]+_signed! v1: %res9 = v_cvt_f32_u32 %b dst_sel:dword src0_sel:sbyte0
@@ -682,7 +682,7 @@ BEGIN_TEST(optimize.sdwa.extract_sgpr_limits)
 END_TEST
 
 BEGIN_TEST(optimize.sdwa.subdword_extract)
-   //>> v1: %a:v[0], v1: %b:v[1], s2: %c:s[0-1] = p_startpgm
+   //>> v1: %a:v[0], v1: %b:v[1], s2: %c:s[0:1] = p_startpgm
    if (!setup_cs("v1 v1 s2", GFX10_3))
       return;
 
