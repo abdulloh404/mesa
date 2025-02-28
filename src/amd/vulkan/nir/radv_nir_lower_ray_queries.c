@@ -145,17 +145,20 @@ struct ray_query_vars {
 
 static void
 init_ray_query_vars(nir_shader *shader, const glsl_type *opaque_type, struct ray_query_vars *dst, const char *base_name,
-                    uint32_t max_shared_size)
+                    const struct radv_physical_device *pdev)
 {
    memset(dst, 0, sizeof(*dst));
 
    uint32_t workgroup_size =
       shader->info.workgroup_size[0] * shader->info.workgroup_size[1] * shader->info.workgroup_size[2];
+   if (shader->info.stage == MESA_SHADER_FRAGMENT)
+      workgroup_size = pdev->ps_wave_size;
    uint32_t shared_stack_entries = shader->info.ray_queries == 1 ? 16 : 8;
    uint32_t shared_stack_size = workgroup_size * shared_stack_entries * 4;
    uint32_t shared_offset = align(shader->info.shared_size, 4);
-   bool stage_is_supported = shader->info.stage == MESA_SHADER_COMPUTE || gl_shader_stage_is_rt(shader->info.stage);
-   if (!stage_is_supported || glsl_type_is_array(opaque_type) || shared_offset + shared_stack_size > max_shared_size) {
+   bool stage_is_supported = shader->info.stage == MESA_SHADER_COMPUTE || gl_shader_stage_is_rt(shader->info.stage) ||
+                             shader->info.stage == MESA_SHADER_FRAGMENT;
+   if (!stage_is_supported || glsl_type_is_array(opaque_type) || shared_offset + shared_stack_size > pdev->max_shared_size) {
       dst->stack_entries = MAX_SCRATCH_STACK_ENTRY_COUNT;
    } else {
       dst->shared_stack = true;
@@ -170,11 +173,12 @@ init_ray_query_vars(nir_shader *shader, const glsl_type *opaque_type, struct ray
 }
 
 static void
-lower_ray_query(nir_shader *shader, nir_variable *ray_query, struct hash_table *ht, uint32_t max_shared_size)
+lower_ray_query(nir_shader *shader, nir_variable *ray_query, struct hash_table *ht,
+                const struct radv_physical_device *pdev)
 {
    struct ray_query_vars *vars = ralloc(ht, struct ray_query_vars);
 
-   init_ray_query_vars(shader, ray_query->type, vars, ray_query->name == NULL ? "" : ray_query->name, max_shared_size);
+   init_ray_query_vars(shader, ray_query->type, vars, ray_query->name == NULL ? "" : ray_query->name, pdev);
 
    _mesa_hash_table_insert(ht, ray_query, vars);
 }
@@ -532,6 +536,8 @@ lower_rq_proceed(nir_builder *b, nir_intrinsic_instr *instr, struct ray_query_va
    if (vars->shared_stack) {
       uint32_t workgroup_size =
          b->shader->info.workgroup_size[0] * b->shader->info.workgroup_size[1] * b->shader->info.workgroup_size[2];
+      if (b->shader->info.stage == MESA_SHADER_FRAGMENT)
+         workgroup_size = radv_device_physical(device)->ps_wave_size;
       args.stack_stride = workgroup_size * 4;
       args.stack_base = vars->shared_base;
    } else {
@@ -577,7 +583,7 @@ radv_nir_lower_ray_queries(struct nir_shader *shader, struct radv_device *device
       if (!var->data.ray_query)
          continue;
 
-      lower_ray_query(shader, var, query_ht, pdev->max_shared_size);
+      lower_ray_query(shader, var, query_ht, pdev);
 
       progress = true;
    }
@@ -589,7 +595,7 @@ radv_nir_lower_ray_queries(struct nir_shader *shader, struct radv_device *device
          if (!var->data.ray_query)
             continue;
 
-         lower_ray_query(shader, var, query_ht, pdev->max_shared_size);
+         lower_ray_query(shader, var, query_ht, pdev);
 
          progress = true;
       }
