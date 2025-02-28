@@ -154,8 +154,8 @@ init_ray_query_vars(nir_shader *shader, const glsl_type *opaque_type, struct ray
    uint32_t shared_stack_entries = shader->info.ray_queries == 1 ? 16 : 8;
    uint32_t shared_stack_size = workgroup_size * shared_stack_entries * 4;
    uint32_t shared_offset = align(shader->info.shared_size, 4);
-   if (shader->info.stage != MESA_SHADER_COMPUTE || glsl_type_is_array(opaque_type) ||
-       shared_offset + shared_stack_size > max_shared_size) {
+   bool stage_is_supported = shader->info.stage == MESA_SHADER_COMPUTE || gl_shader_stage_is_rt(shader->info.stage);
+   if (!stage_is_supported || glsl_type_is_array(opaque_type) || shared_offset + shared_stack_size > max_shared_size) {
       dst->stack_entries = MAX_SCRATCH_STACK_ENTRY_COUNT;
    } else {
       dst->shared_stack = true;
