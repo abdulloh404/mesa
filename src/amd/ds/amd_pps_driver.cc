@@ -311,6 +311,8 @@ bool AMDDriver::init_perfcnt()
    if (perf.is_dev_initialized())
       return true;
 
+   if (drm_device.name == "virtio_gpu")
+      is_virtio = true;
    if (!perf.amd_perf_init(drm_device.fd, is_virtio))
       return false;
 

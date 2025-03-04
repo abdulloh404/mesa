@@ -61,6 +61,9 @@ std::unordered_map<std::string, std::unique_ptr<Driver>> create_supported_driver
 
 #ifdef PPS_AMD
    map.emplace("amdgpu", std::make_unique<AMDDriver>());
+#ifdef HAVE_AMDGPU_VIRTIO
+   map.emplace("virtio_gpu", std::make_unique<AMDDriver>());
+#endif // HAVE_AMDGPU_VIRTIO
 #endif // PPS_AMD
 
    return map;

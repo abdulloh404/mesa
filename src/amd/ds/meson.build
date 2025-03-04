@@ -25,6 +25,10 @@ pps_amd_lib = static_library(
 )
 
 pps_flags = ['-DPPS_AMD']
+if with_amdgpu_virtio
+  pps_flags += '-DHAVE_AMDGPU_VIRTIO'
+endif
+
 pps_amd_dep = declare_dependency(
   link_with: [
     pps_amd_lib,
