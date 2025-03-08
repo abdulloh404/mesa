@@ -94,6 +94,12 @@ nvk_get_vk_version(const struct nv_device_info *info)
    return VK_MAKE_VERSION(1, 4, VK_HEADER_VERSION);
 }
 
+static bool
+is_zink(const struct nvk_instance *instance)
+{
+   return strcmp("mesa zink", instance->vk.app_info.engine_name) == 0;
+}
+
 static void
 nvk_get_device_extensions(const struct nvk_instance *instance,
                           const struct nv_device_info *info,
@@ -290,6 +296,7 @@ nvk_get_device_extensions(const struct nvk_instance *instance,
       .GOOGLE_hlsl_functionality1 = true,
       .GOOGLE_user_type = true,
       .MESA_image_alignment_control = true,
+      .MESA_legacy_dma_buf_drm_format_modifier_query = is_zink(instance),
       .NV_compute_shader_derivatives = nvk_use_nak(info) &&
                                        info->cls_eng3d >= TURING_A,
       .NV_shader_sm_builtins = true,
@@ -695,6 +702,10 @@ nvk_get_device_features(const struct nv_device_info *info,
 
       /* VK_MESA_image_alignment_control */
       .imageAlignmentControl = true,
+
+      /* VK_MESA_legacy_dma_buf_drm_format_modifier_query */
+      .legacyDmaBufDrmFormatModifierQuery =
+         supported_extensions->MESA_legacy_dma_buf_drm_format_modifier_query,
 
       /* VK_NV_shader_sm_builtins */
       .shaderSMBuiltins = true,

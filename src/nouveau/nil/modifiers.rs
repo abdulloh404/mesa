@@ -242,6 +242,72 @@ pub fn drm_format_mods_for_format(
     *mod_count += 1;
 }
 
+pub fn drm_format_mod_for_tiling(
+    dev: &nil_rs_bindings::nv_device_info,
+    pte_kind: u8,
+    tile_mode: u16,
+) -> u64 {
+    if dev.cls_eng3d >= clc597::TURING_A {
+        use nvidia_headers::hwref::tu102::mmu::*;
+        if u32::from(pte_kind) != NV_MMU_PTE_KIND_GENERIC_MEMORY {
+            return DRM_FORMAT_MOD_INVALID;
+        }
+    } else if dev.cls_eng3d >= cl9097::FERMI_A {
+        use nvidia_headers::hwref::gp100::mmu::*;
+        match u32::from(pte_kind) {
+            NV_MMU_PTE_KIND_GENERIC_16BX2 => (),
+            NV_MMU_PTE_KIND_PITCH => {
+                if tile_mode == 0 {
+                    return DRM_FORMAT_MOD_LINEAR;
+                } else {
+                    return DRM_FORMAT_MOD_INVALID;
+                }
+            }
+            _ => {
+                // Anything else is MSAA, Z/S, or compressed
+                return DRM_FORMAT_MOD_INVALID;
+            }
+        }
+    } else {
+        panic!("Unsupported 3d engine class")
+    }
+
+    let tiling_x_log2 = ((tile_mode >> 0) & 0xf) as u8;
+    let tiling_y_log2 = ((tile_mode >> 4) & 0xf) as u8;
+    let tiling_z_log2 = ((tile_mode >> 8) & 0xf) as u8;
+
+    if tiling_x_log2 != 0 {
+        // We should only get wide tiles for sparse
+        return DRM_FORMAT_MOD_INVALID;
+    }
+    if tiling_z_log2 != 0 {
+        // 3D images don't have modifiers
+        return DRM_FORMAT_MOD_INVALID;
+    }
+
+    let compression_type = CompressionType::None;
+    let sector_layout = SectorLayout::for_dev(dev);
+    let gob_kind_version = GOBKindVersion::for_dev(dev);
+    let bl_mod = BlockLinearModifier::block_linear_2d(
+        compression_type,
+        sector_layout,
+        gob_kind_version,
+        pte_kind,
+        tiling_y_log2,
+    );
+
+    bl_mod.drm_modifier
+}
+
+#[no_mangle]
+pub extern "C" fn nil_drm_format_mod_for_tiling(
+    dev: &nil_rs_bindings::nv_device_info,
+    pte_kind: u8,
+    tile_mode: u16,
+) -> u64 {
+    drm_format_mod_for_tiling(dev, pte_kind, tile_mode)
+}
+
 pub fn drm_format_mod_is_supported(
     dev: &nil_rs_bindings::nv_device_info,
     format: Format,

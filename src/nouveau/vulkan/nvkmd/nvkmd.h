@@ -224,6 +224,10 @@ struct nvkmd_mem_ops {
 
    /** Handle to use for NVK_DEBUG_VM logging */
    uint32_t (*log_handle)(struct nvkmd_mem *mem);
+
+   VkResult (*get_tiling)(struct nvkmd_mem *mem,
+                          struct vk_object_base *log_obj,
+                          uint8_t *pte_kind, uint16_t *tile_mode);
 };
 
 struct nvkmd_mem {
@@ -518,6 +522,17 @@ nvkmd_mem_export_dma_buf(struct nvkmd_mem *mem,
    assert(mem->flags & NVKMD_MEM_SHARED);
 
    return mem->ops->export_dma_buf(mem, log_obj, fd_out);
+}
+
+static inline VkResult
+nvkmd_mem_get_tiling(struct nvkmd_mem *mem,
+                     struct vk_object_base *log_obj,
+                     uint8_t *pte_kind, uint16_t *tile_mode)
+{
+   if (mem->ops->get_tiling == NULL)
+      return VK_ERROR_FEATURE_NOT_PRESENT;
+
+   return mem->ops->get_tiling(mem, log_obj, pte_kind, tile_mode);
 }
 
 void

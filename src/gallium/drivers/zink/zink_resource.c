@@ -2004,27 +2004,45 @@ zink_resource_from_handle(struct pipe_screen *pscreen,
                  unsigned usage)
 {
 #ifdef ZINK_USE_DMABUF
-   if (whandle->modifier != DRM_FORMAT_MOD_INVALID &&
-       !zink_screen(pscreen)->info.have_EXT_image_drm_format_modifier)
+   struct zink_screen *screen = zink_screen(pscreen);
+
+   if (whandle->modifier != DRM_FORMAT_MOD_INVALID && !screen->info.have_EXT_image_drm_format_modifier)
       return NULL;
 
    struct pipe_resource templ2 = *templ;
    if (templ->format == PIPE_FORMAT_NONE)
       templ2.format = whandle->format;
 
-   uint64_t modifier = DRM_FORMAT_MOD_LINEAR;
+   uint64_t modifier = DRM_FORMAT_MOD_INVALID;
    int modifier_count = 1;
    if (templ->target == PIPE_BUFFER) {
+      modifier = DRM_FORMAT_MOD_LINEAR;
       modifier_count = 0;
    } else {
       if (whandle->modifier != DRM_FORMAT_MOD_INVALID)
          modifier = whandle->modifier;
-      else {
-         if (!zink_screen(pscreen)->driver_workarounds.can_do_invalid_linear_modifier) {
+      else if (whandle->type == WINSYS_HANDLE_TYPE_FD &&
+               screen->info.have_MESA_legacy_dma_buf_drm_format_modifier_query) {
+         VkMemoryFdLegacyDmaBufDrmFormatModifierPropertiesMESA dbdfmp = {0};
+         dbdfmp.sType = VK_STRUCTURE_TYPE_MEMORY_FD_LEGACY_DMA_BUF_DRM_FORMAT_MODIFIER_PROPERTIES_MESA,
+         dbdfmp.drmFormatModifier = DRM_FORMAT_MOD_INVALID;
+
+         VkMemoryFdPropertiesKHR mfp = {0};
+         mfp.sType = VK_STRUCTURE_TYPE_MEMORY_FD_PROPERTIES_KHR;
+         mfp.pNext = &dbdfmp;
+
+         VkExternalMemoryHandleTypeFlagBits handle_type = VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT;
+         VkResult result = VKSCR(GetMemoryFdPropertiesKHR)(screen->dev, handle_type, whandle->handle, &mfp);
+         if (result == VK_SUCCESS && dbdfmp.drmFormatModifier != DRM_FORMAT_MOD_INVALID)
+            modifier = dbdfmp.drmFormatModifier;
+      }
+
+      if (modifier == DRM_FORMAT_MOD_INVALID) {
+         if (!screen->driver_workarounds.can_do_invalid_linear_modifier) {
             mesa_loge("zink: display server doesn't support DRI3 modifiers and driver can't handle INVALID<->LINEAR!");
             return NULL;
          }
-         whandle->modifier = modifier;
+         modifier = whandle->modifier = DRM_FORMAT_MOD_LINEAR;
       }
    }
    templ2.bind |= ZINK_BIND_DMABUF;

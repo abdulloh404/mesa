@@ -38,6 +38,8 @@ struct nouveau_ws_bo {
    uint64_t map_handle;
    uint32_t handle;
    enum nouveau_ws_bo_flags flags;
+   uint8_t pte_kind;
+   uint16_t tile_mode;
    atomic_uint_fast32_t refcnt;
 };
 

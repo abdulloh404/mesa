@@ -259,6 +259,19 @@ nvkmd_nouveau_mem_log_handle(struct nvkmd_mem *_mem)
    return nvkmd_nouveau_mem(_mem)->bo->handle;
 }
 
+static VkResult
+nvkmd_nouveau_mem_get_tiling(struct nvkmd_mem *_mem,
+                             struct vk_object_base *log_obj,
+                             uint8_t *pte_kind, uint16_t *tile_mode)
+{
+   struct nvkmd_nouveau_mem *mem = nvkmd_nouveau_mem(_mem);
+
+   *pte_kind = mem->bo->pte_kind;
+   *tile_mode = mem->bo->tile_mode;
+
+   return VK_SUCCESS;
+}
+
 const struct nvkmd_mem_ops nvkmd_nouveau_mem_ops = {
    .free = nvkmd_nouveau_mem_free,
    .map = nvkmd_nouveau_mem_map,
@@ -266,4 +279,5 @@ const struct nvkmd_mem_ops nvkmd_nouveau_mem_ops = {
    .overmap = nvkmd_nouveau_mem_overmap,
    .export_dma_buf = nvkmd_nouveau_mem_export_dma_buf,
    .log_handle = nvkmd_nouveau_mem_log_handle,
+   .get_tiling = nvkmd_nouveau_mem_get_tiling,
 };

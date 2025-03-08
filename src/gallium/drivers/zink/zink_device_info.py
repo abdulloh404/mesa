@@ -330,6 +330,9 @@ EXTENSIONS = [
     Extension("VK_KHR_shader_float_controls",
               alias="float_controls"),
     Extension("VK_KHR_format_feature_flags2"),
+    Extension("VK_MESA_legacy_dma_buf_drm_format_modifier_query",
+              alias="dma_buf_modifier_query",
+              features=True),
 ]
 
 # constructor: Versions(device_version(major, minor, patch), struct_version(major, minor))

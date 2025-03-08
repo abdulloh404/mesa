@@ -97,6 +97,40 @@ nvk_GetMemoryFdPropertiesKHR(VkDevice device,
 
    pMemoryFdProperties->memoryTypeBits = type_bits;
 
+   vk_foreach_struct(s, pMemoryFdProperties->pNext) {
+      switch (s->sType) {
+      case VK_STRUCTURE_TYPE_MEMORY_FD_LEGACY_DMA_BUF_DRM_FORMAT_MODIFIER_PROPERTIES_MESA: {
+         VkMemoryFdLegacyDmaBufDrmFormatModifierPropertiesMESA *ext = (void *)s;
+         uint8_t pte_kind = 0;
+         uint16_t tile_mode = 0;
+         VkResult result = nvkmd_mem_get_tiling(mem, &dev->vk.base,
+                                                &pte_kind, &tile_mode);
+         if (result != VK_SUCCESS) {
+            ext->drmFormatModifier = DRM_FORMAT_MOD_INVALID;
+         } else if (pte_kind == 0 && tile_mode == 0) {
+            /* In this case, we don't actually have any information about
+             * tiling.  It might be DRM_FORMAT_MOD_LINEAR but there's no way
+             * to actually know.  NVK puts tiled images in linear BOs all the
+             * time.  This is also what we'll see if the BO comes from a
+             * different DRM driver, in which case we have no idea what the
+             * contents look like.
+             *
+             * Instead, of returning LINEAR, return INVALID and let the
+             * client guess linear if it wants.
+             */
+            ext->drmFormatModifier = DRM_FORMAT_MOD_INVALID;
+         } else {
+            ext->drmFormatModifier =
+               nil_drm_format_mod_for_tiling(&pdev->info, pte_kind, tile_mode);
+         }
+         break;
+      }
+      default:
+         vk_debug_ignored_stype(s->sType);
+         break;
+      }
+   }
+
    nvkmd_mem_unref(mem);
 
    return VK_SUCCESS;

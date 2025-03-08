@@ -130,6 +130,8 @@ nouveau_ws_bo_new_tiled_locked(struct nouveau_ws_device *dev,
    bo->map_handle = req.info.map_handle;
    bo->dev = dev;
    bo->flags = flags;
+   bo->pte_kind = pte_kind;
+   bo->tile_mode = tile_mode;
    bo->refcnt = 1;
 
    _mesa_hash_table_insert(dev->bos, (void *)(uintptr_t)bo->handle, bo);
@@ -204,6 +206,8 @@ nouveau_ws_bo_from_dma_buf_locked(struct nouveau_ws_device *dev, int fd)
    bo->map_handle = info.map_handle;
    bo->dev = dev;
    bo->flags = flags;
+   bo->pte_kind = info.tile_flags >> 8;
+   bo->tile_mode = info.tile_mode;
    bo->refcnt = 1;
 
    uint64_t align = (1ULL << 12);
