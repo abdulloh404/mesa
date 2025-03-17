@@ -10,7 +10,9 @@
 #include "nvk_physical_device.h"
 #include "nvk_shader.h"
 
+#include "cl/nvk_indirect.h"
 #include "nir_builder.h"
+#include "nvkcl.h"
 #include "vk_pipeline.h"
 
 #include "nv_push.h"
@@ -38,17 +40,6 @@ struct nvk_indirect_commands_layout {
 VK_DEFINE_NONDISP_HANDLE_CASTS(nvk_indirect_commands_layout, base,
                                VkIndirectCommandsLayoutEXT,
                                VK_OBJECT_TYPE_INDIRECT_COMMANDS_LAYOUT_EXT);
-
-struct process_cmd_push {
-    uint64_t in_addr;
-    uint64_t out_addr;
-    uint64_t qmd_pool_addr;
-    uint64_t count_addr;
-    uint32_t max_seq_count;
-    uint32_t ies_stride;
-    uint64_t ies_addr;
-    uint64_t root_addr;
-};
 
 struct process_cmd_in {
     nir_def *in_addr;
@@ -714,15 +705,9 @@ build_init_shader(struct nvk_device *dev,
    build.shader->info.workgroup_size[0] = 32;
    nir_builder *b = &build;
 
-   struct process_cmd_in in = load_process_cmd_in(b);
-
-   if (qmd_size_per_seq_B > 0) {
-      /* Initialize the QMD allocator to 1 * QMD_ALIGN so that the QMDs we
-       * allocate don't stomp the allocator.
-       */
-      assert(info->shaderStages == VK_SHADER_STAGE_COMPUTE_BIT);
-      store_global_dw(b, in.qmd_pool_addr, 0, nir_imm_int(b, 1));
-   }
+   assert(qmd_size_per_seq_B > 0);
+   assert(info->shaderStages == VK_SHADER_STAGE_COMPUTE_BIT);
+   nvk_init_indirect_commands(b);
 
    return nvk_compile_nir_shader(dev, build.shader, pAllocator, shader_out);
 }
@@ -951,7 +936,7 @@ nvk_cmd_process_cmds(struct nvk_cmd_buffer *cmd,
    VK_FROM_HANDLE(nvk_indirect_commands_layout, layout,
                   info->indirectCommandsLayout);
 
-   struct process_cmd_push push = {
+   struct nvk_process_cmd_push push = {
       .in_addr       = info->indirectAddress,
       .out_addr      = info->preprocessAddress,
       .count_addr    = info->sequenceCountAddress,
