@@ -65,8 +65,12 @@
 
 .meson-build-for-tests:
   extends:
+    - .s3_jwt
     - .build-linux
   stage: build-for-tests
+  before_script:
+    - !reference [.s3_jwt, before_script]
+    - !reference [.build-linux, before_script]
   script:
     - &meson-build timeout --verbose ${BUILD_JOB_TIMEOUT_OVERRIDE:-$BUILD_JOB_TIMEOUT} bash --login .gitlab-ci/meson/build.sh
     - .gitlab-ci/prepare-artifacts.sh
@@ -256,6 +260,7 @@ debian-build-testing:
 # Test a release build with -Werror so new warnings don't sneak in.
 debian-release:
   extends:
+    - .s3_jwt
     - .meson-build-only
     - .use-debian/x86_64_build
   variables:
@@ -287,6 +292,9 @@ debian-release:
       -D imagination-srv=true
     BUILDTYPE: "release"
     S3_ARTIFACT_NAME: "mesa-x86_64-default-${BUILDTYPE}"
+  before_script:
+    - !reference [.s3_jwt, before_script]
+    - !reference [.meson-build-only, before_script]
   script:
     - *meson-build
     - 'if [ -n "$MESA_CI_PERFORMANCE_ENABLED" ]; then .gitlab-ci/prepare-artifacts.sh; fi'
@@ -609,6 +617,7 @@ debian-arm64-build-test:
 
 debian-arm64-release:
   extends:
+    - .s3_jwt
     - debian-arm64
     - .meson-build-only
   variables:
@@ -617,6 +626,9 @@ debian-arm64-release:
     C_ARGS: >
       -Wno-error=array-bounds
       -Wno-error=stringop-overread
+  before_script:
+    - !reference [.s3_jwt, before_script]
+    - !reference [.meson-build-only, before_script]
   script:
     - *meson-build
     - 'if [ -n "$MESA_CI_PERFORMANCE_ENABLED" ]; then .gitlab-ci/prepare-artifacts.sh; fi'

@@ -18,6 +18,9 @@ llvmpipe-traces:
     - .test-gl
     - .piglit-traces-test
     - .llvmpipe-test
+  before_script:
+    - !reference [.test-gl, before_script]
+    - !reference [.piglit-traces-test, before_script]
   variables:
     EGL_PLATFORM: "surfaceless"
     PIGLIT_TRACES_FILE: traces-llvmpipe.yml

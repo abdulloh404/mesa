@@ -57,6 +57,9 @@ lavapipe-vkd3d:
     - .piglit-traces-test
     - .lavapipe-test
     - .lavapipe-manual-rules
+  before_script:
+    - !reference [.piglit-traces-test, before_script]
+    - !reference [.lavapipe-test, before_script]
 
 android-angle-lavapipe:
   variables:
