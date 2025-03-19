@@ -73,7 +73,7 @@
 
 .meson-build-only:
   extends:
-    - .meson-build-for-tests
+    - .build-linux
     - .build-only-delayed-rules
   stage: build-only
   script:
