@@ -595,6 +595,16 @@ v3d_setup_shared_key(struct v3d_context *v3d, struct v3d_key *key,
                 key->tex[i].swizzle[2] = PIPE_SWIZZLE_Z;
                 key->tex[i].swizzle[3] = PIPE_SWIZZLE_W;
         }
+
+        for (int i = 0; i < texstate->num_samplers; i++) {
+                struct pipe_sampler_state *state = texstate->samplers[i];
+
+                if (!state)
+                        continue;
+
+                if (!state->seamless_cube_map)
+                    key->non_seamless_cube_mask |= 1 << i;
+        }
 }
 
 static void
