@@ -100,17 +100,25 @@ brw_opt_dead_code_eliminate(brw_shader &s)
    const intel_device_info *devinfo = s.devinfo;
 
    bool progress = false;
+   const unsigned addr_words = BITSET_WORDS(s.next_address_register_nr);
 
    const brw_live_variables &live_vars = s.live_analysis.require();
    int num_vars = live_vars.num_vars;
    BITSET_WORD *live = rzalloc_array(NULL, BITSET_WORD, BITSET_WORDS(num_vars));
    BITSET_WORD *flag_live = rzalloc_array(NULL, BITSET_WORD, 1);
+   BITSET_WORD *addr_live = rzalloc_array(NULL, BITSET_WORD, addr_words);
 
    foreach_block_reverse_safe(block, s.cfg) {
       memcpy(live, live_vars.block_data[block->num].liveout,
              sizeof(BITSET_WORD) * BITSET_WORDS(num_vars));
       memcpy(flag_live, live_vars.block_data[block->num].flag_liveout,
              sizeof(BITSET_WORD));
+
+      /* The address register liveness is confined within a block (ensured by
+       * validation) so we can just consider them all unused at the end of a
+       * block.
+       */
+      memset(addr_live, 0, sizeof(BITSET_WORD) * addr_words);
 
       foreach_inst_in_block_reverse_safe(brw_inst, inst, block) {
          if (inst->dst.file == VGRF) {
@@ -122,6 +130,12 @@ brw_opt_dead_code_eliminate(brw_shader &s)
 
             if (!result_live &&
                 (can_omit_write(inst) || can_eliminate(devinfo, inst, flag_live))) {
+               inst->dst = brw_reg(spread(retype(brw_null_reg(), inst->dst.type),
+                                          inst->dst.stride));
+               progress = true;
+            }
+         } else if (inst->dst.file == ADDRESS) {
+            if (!BITSET_TEST(addr_live, inst->dst.nr)) {
                inst->dst = brw_reg(spread(retype(brw_null_reg(), inst->dst.type),
                                           inst->dst.stride));
                progress = true;
@@ -162,6 +176,8 @@ brw_opt_dead_code_eliminate(brw_shader &s)
                for (unsigned j = 0; j < regs_read(devinfo, inst, i); j++) {
                   BITSET_SET(live, var + j);
                }
+            } else if (inst->src[i].file == ADDRESS) {
+               BITSET_SET(addr_live, inst->src[i].nr);
             }
          }
 
