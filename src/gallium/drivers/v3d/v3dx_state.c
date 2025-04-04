@@ -926,23 +926,20 @@ v3d_setup_texture_shader_state(const struct v3d_device_info *devinfo,
         }
 }
 
-void
-v3dX(create_texture_shader_state_bo)(struct v3d_context *v3d,
-                                     struct v3d_sampler_view *so)
+static void populate_texture_shader_state_bo(struct v3d_context *v3d,
+                                             struct pipe_resource *prsc,
+                                             struct v3d_sampler_view *so,
+                                             struct v3d_bo **bo,
+                                             bool for_cubemap_sample)
 {
-        struct pipe_resource *prsc = so->texture;
-        struct v3d_resource *rsc = v3d_resource(prsc);
-        const struct pipe_sampler_view *cso = &so->base;
         struct v3d_screen *screen = v3d->screen;
-
+        const struct pipe_sampler_view *cso = &so->base;
         void *map;
 
-        assert(so->serial_id != rsc->serial_id);
-
-        v3d_bo_unreference(&so->bo);
-        so->bo = v3d_bo_alloc(v3d->screen,
+        v3d_bo_unreference(bo);
+        *bo = v3d_bo_alloc(v3d->screen,
                               cl_packet_length(TEXTURE_SHADER_STATE), "sampler");
-        map = v3d_bo_map(so->bo);
+        map = v3d_bo_map(*bo);
 
         v3dx_pack(map, TEXTURE_SHADER_STATE, tex) {
                 if (prsc->target != PIPE_BUFFER) {
@@ -974,7 +971,28 @@ v3dX(create_texture_shader_state_bo)(struct v3d_context *v3d,
 
                 tex.texture_type = v3d_get_tex_format(&screen->devinfo,
                                                       cso->format);
+
+                if (for_cubemap_sample)
+                        tex.image_depth /= 6;
         };
+}
+
+void
+v3dX(create_texture_shader_state_bo)(struct v3d_context *v3d,
+                                     struct v3d_sampler_view *so)
+{
+        struct pipe_resource *prsc = so->texture;
+        struct v3d_resource *rsc = v3d_resource(prsc);
+
+
+        assert(so->serial_id != rsc->serial_id);
+
+        populate_texture_shader_state_bo(v3d, prsc, so, &so->bo, false);
+
+        if (so->base.target == PIPE_TEXTURE_CUBE ||
+            so->base.target == PIPE_TEXTURE_CUBE_ARRAY) {
+                populate_texture_shader_state_bo(v3d, prsc, so, &so->bo_for_cubemap_sample, true);
+        }
 
         so->serial_id = rsc->serial_id;
 }
@@ -1140,6 +1158,8 @@ v3d_sampler_view_destroy(struct pipe_context *pctx,
         struct v3d_sampler_view *sview = v3d_sampler_view(psview);
 
         v3d_bo_unreference(&sview->bo);
+        if (sview->bo_for_cubemap_sample)
+                v3d_bo_unreference(&sview->bo_for_cubemap_sample);
         pipe_resource_reference(&psview->texture, NULL);
         pipe_resource_reference(&sview->texture, NULL);
         free(psview);
@@ -1172,8 +1192,9 @@ v3d_set_sampler_views(struct pipe_context *pctx,
                         struct v3d_sampler_view *so =
                                 v3d_sampler_view(stage_tex->textures[i]);
                         struct v3d_resource *rsc = v3d_resource(so->texture);
-                        if (so->serial_id != rsc->serial_id)
+                        if (so->serial_id != rsc->serial_id) {
                                 v3dX(create_texture_shader_state_bo)(v3d, so);
+                        }
                 }
         }
 

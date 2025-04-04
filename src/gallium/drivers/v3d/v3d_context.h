@@ -171,6 +171,9 @@ struct v3d_sampler_view {
         /* V3D 4.x: Texture state struct. */
         struct v3d_bo *bo;
 
+        /* Texture state for sampling cube maps. */
+        struct v3d_bo *bo_for_cubemap_sample;
+
         enum v3d_sampler_state_variant sampler_variant;
 
         /* Actual texture to be read by this sampler view.  May be different

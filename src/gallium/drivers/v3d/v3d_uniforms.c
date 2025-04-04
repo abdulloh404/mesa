@@ -129,7 +129,8 @@ static void
 write_tmu_p0(struct v3d_job *job,
              struct v3d_cl_out **uniforms,
              struct v3d_texture_stateobj *texstate,
-             uint32_t data)
+             uint32_t data,
+             bool cubemap)
 {
         int unit = v3d_unit_data_get_unit(data);
         struct pipe_sampler_view *psview = texstate->textures[unit];
@@ -150,7 +151,9 @@ write_tmu_p0(struct v3d_job *job,
 
         struct v3d_resource *rsc = v3d_resource(sview->texture);
 
-        cl_aligned_reloc(&job->indirect, uniforms, sview->bo,
+        struct v3d_bo *bo = cubemap ? sview->bo_for_cubemap_sample : sview->bo;
+
+        cl_aligned_reloc(&job->indirect, uniforms, bo,
                          v3d_unit_data_get_offset(data));
         v3d_job_add_bo(job, rsc->bo);
 }
@@ -269,7 +272,11 @@ v3d_write_uniforms(struct v3d_context *v3d, struct v3d_job *job,
                         break;
 
                 case QUNIFORM_TMU_CONFIG_P0:
-                        write_tmu_p0(job, &uniforms, texstate, data);
+                        write_tmu_p0(job, &uniforms, texstate, data, false);
+                        break;
+
+                case QUNIFORM_CUBEMAP_TMU_CONFIG_P0:
+                        write_tmu_p0(job, &uniforms, texstate, data, true);
                         break;
 
                 case QUNIFORM_TMU_CONFIG_P1:
@@ -438,6 +445,7 @@ v3d_set_shader_uniform_dirty_flags(struct v3d_compiled_shader *shader)
                         break;
 
                 case QUNIFORM_TMU_CONFIG_P0:
+                case QUNIFORM_CUBEMAP_TMU_CONFIG_P0:
                 case QUNIFORM_TMU_CONFIG_P1:
                 case QUNIFORM_TEXTURE_CONFIG_P1:
                 case QUNIFORM_TEXTURE_FIRST_LEVEL:

@@ -265,6 +265,12 @@ enum quniform_contents {
         QUNIFORM_TMU_CONFIG_P0,
         QUNIFORM_TMU_CONFIG_P1,
 
+        /* When sampling cubemap arrays we require the array length to be
+         * 1/6th of the total number of faces. All other operations require
+         * the same descriptor as an array of faces.
+         */
+        QUNIFORM_CUBEMAP_TMU_CONFIG_P0,
+
         QUNIFORM_IMAGE_TMU_CONFIG_P0,
 
         QUNIFORM_TEXTURE_FIRST_LEVEL,
