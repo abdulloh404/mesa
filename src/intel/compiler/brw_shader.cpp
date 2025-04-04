@@ -37,6 +37,12 @@
 #include "compiler/nir/nir_builder.h"
 #include "util/u_math.h"
 
+static bool
+brw_is_valid_output(const brw_shader &s, int varying)
+{
+   return varying != BRW_VARYING_SLOT_PAD && s.outputs[varying].file != BAD_FILE;
+}
+
 void
 brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
 {
@@ -46,8 +52,8 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
       brw_vue_prog_data(this->prog_data);
    const struct intel_vue_map *vue_map = &vue_prog_data->vue_map;
    bool flush;
-   brw_reg sources[8];
-   brw_reg urb_handle;
+   brw_reg sources[8] = {};
+   brw_reg urb_handle = {};
 
    switch (stage) {
    case MESA_SHADER_VERTEX:
@@ -65,7 +71,7 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
 
    const brw_builder bld = brw_builder(this);
 
-   brw_reg per_slot_offsets;
+   brw_reg per_slot_offsets = {};
 
    if (stage == MESA_SHADER_GEOMETRY) {
       const struct brw_gs_prog_data *gs_prog_data =
@@ -110,8 +116,7 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
     */
    int last_slot = vue_map->num_slots - 1;
    while (last_slot > 0 &&
-          (vue_map->slot_to_varying[last_slot] == BRW_VARYING_SLOT_PAD ||
-           outputs[vue_map->slot_to_varying[last_slot]].file == BAD_FILE)) {
+          !brw_is_valid_output(*this, vue_map->slot_to_varying[last_slot])) {
       last_slot--;
    }
 
@@ -160,7 +165,7 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
          bld.MOV(zero, brw_imm_ud(0u));
 
          if (vue_map->slots_valid & VARYING_BIT_PRIMITIVE_SHADING_RATE &&
-             this->outputs[VARYING_SLOT_PRIMITIVE_SHADING_RATE].file != BAD_FILE) {
+             brw_is_valid_output(*this, VARYING_SLOT_PRIMITIVE_SHADING_RATE)) {
             sources[length++] = this->outputs[VARYING_SLOT_PRIMITIVE_SHADING_RATE];
          } else if (devinfo->has_coarse_pixel_primitive_and_cb) {
             uint32_t one_fp16 = 0x3C00;
@@ -172,17 +177,20 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
             sources[length++] = zero;
          }
 
-         if (vue_map->slots_valid & VARYING_BIT_LAYER)
+         if (vue_map->slots_valid & VARYING_BIT_LAYER &&
+             brw_is_valid_output(*this, VARYING_SLOT_LAYER))
             sources[length++] = this->outputs[VARYING_SLOT_LAYER];
          else
             sources[length++] = zero;
 
-         if (vue_map->slots_valid & VARYING_BIT_VIEWPORT)
+         if (vue_map->slots_valid & VARYING_BIT_VIEWPORT &&
+             brw_is_valid_output(*this, VARYING_SLOT_VIEWPORT))
             sources[length++] = this->outputs[VARYING_SLOT_VIEWPORT];
          else
             sources[length++] = zero;
 
-         if (vue_map->slots_valid & VARYING_BIT_PSIZ)
+         if (vue_map->slots_valid & VARYING_BIT_PSIZ &&
+             brw_is_valid_output(*this, VARYING_SLOT_PSIZ))
             sources[length++] = this->outputs[VARYING_SLOT_PSIZ];
          else
             sources[length++] = zero;
@@ -201,8 +209,7 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
           * slot for writing we flush a mlen 5 urb write, otherwise we just
           * advance the urb_offset.
           */
-         if (varying == BRW_VARYING_SLOT_PAD ||
-             this->outputs[varying].file == BAD_FILE) {
+         if (!brw_is_valid_output(*this, varying)) {
             if (length > 0)
                flush = true;
             else
@@ -228,13 +235,13 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
       const brw_builder abld = bld.annotate("URB write");
 
       /* If we've queued up 8 registers of payload (2 VUE slots), if this is
-       * the last slot or if we need to flush (see BAD_FILE varying case
+       * the last slot or if we need to flush (see invalid output varying case
        * above), emit a URB write send now to flush out the data.
        */
       if (length == 8 || (length > 0 && slot == last_slot))
          flush = true;
       if (flush) {
-         brw_reg srcs[URB_LOGICAL_NUM_SRCS];
+         brw_reg srcs[URB_LOGICAL_NUM_SRCS] = {};
 
          srcs[URB_LOGICAL_SRC_HANDLE] = urb_handle;
          srcs[URB_LOGICAL_SRC_PER_SLOT_OFFSETS] = per_slot_offsets;
@@ -285,7 +292,7 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
 
       bld.exec_all().MOV(uniform_urb_handle, urb_handle);
 
-      brw_reg srcs[URB_LOGICAL_NUM_SRCS];
+      brw_reg srcs[URB_LOGICAL_NUM_SRCS] = {};
       srcs[URB_LOGICAL_SRC_HANDLE] = uniform_urb_handle;
       srcs[URB_LOGICAL_SRC_DATA] = payload;
       srcs[URB_LOGICAL_SRC_COMPONENTS] = brw_imm_ud(1);
@@ -336,7 +343,7 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
       bld.exec_all().MOV(offset(payload, bld, 2), brw_imm_ud(0u));
       bld.exec_all().MOV(offset(payload, bld, 3), brw_imm_ud(0u));
 
-      brw_reg srcs[URB_LOGICAL_NUM_SRCS];
+      brw_reg srcs[URB_LOGICAL_NUM_SRCS] = {};
       srcs[URB_LOGICAL_SRC_HANDLE] = uniform_urb_handle;
       srcs[URB_LOGICAL_SRC_CHANNEL_MASK] = uniform_mask;
       srcs[URB_LOGICAL_SRC_DATA] = payload;
@@ -379,7 +386,7 @@ brw_shader::emit_cs_terminate()
       brw_imm_ud(desc), /* desc */
       brw_imm_ud(0), /* ex_desc */
       payload,       /* payload */
-      brw_reg(),      /* payload2 */
+      {},            /* payload2 */
    };
 
    brw_inst *send = ubld.emit(SHADER_OPCODE_SEND, reg_undef, srcs, 4);
@@ -717,7 +724,7 @@ brw_shader::assign_curb_setup()
             brw_imm_ud(0), /* desc */
             brw_imm_ud(0), /* ex_desc */
             addr,          /* payload */
-            brw_reg(),      /* payload2 */
+            {},            /* payload2 */
          };
 
          brw_reg dest = retype(brw_vec8_grf(payload().num_regs + i, 0),
@@ -807,7 +814,7 @@ brw_shader::assign_curb_setup()
       struct brw_reg mask = brw_vec1_grf(payload().num_regs + mask_param / 8,
                                                               mask_param % 8);
 
-      brw_reg b32;
+      brw_reg b32 = {};
       for (unsigned i = 0; i < 64; i++) {
          if (i % 16 == 0 && (want_zero & BITFIELD64_RANGE(i, 16))) {
             brw_reg shifted = ubld.vgrf(BRW_TYPE_W, 2);
