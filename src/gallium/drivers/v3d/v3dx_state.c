@@ -972,7 +972,8 @@ static void populate_texture_shader_state_bo(struct v3d_context *v3d,
                 tex.texture_type = v3d_get_tex_format(&screen->devinfo,
                                                       cso->format);
 
-                if (for_cubemap_sample)
+                // if (for_cubemap_sample)
+                if (cso->target == PIPE_TEXTURE_CUBE_ARRAY && for_cubemap_sample)
                         tex.image_depth /= 6;
         };
 }
