@@ -1736,8 +1736,8 @@ v3d_attempt_compile(struct v3d_compile *c)
                 break;
         }
 
-        // if (c->key->non_seamless_cube_mask)
-        //         NIR_PASS_V(c->s, v3d_nir_lower_cubemap_to_array, c->key->non_seamless_cube_mask);
+        if (c->key->non_seamless_cube_mask)
+                NIR_PASS_V(c->s, v3d_nir_lower_cubemap_to_array, c->key->non_seamless_cube_mask);
 
         v3d_lower_nir(c);
 
