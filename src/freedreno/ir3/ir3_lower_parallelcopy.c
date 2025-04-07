@@ -150,7 +150,6 @@ do_swap(struct ir3_compiler *compiler, struct ir3_instruction *instr,
       ir3_src_create(swz, dst_num, entry->flags);
       swz->cat1.dst_type = (entry->flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
       swz->cat1.src_type = (entry->flags & IR3_REG_HALF) ? TYPE_U16 : TYPE_U32;
-      swz->repeat = 1;
    }
 }
 
@@ -580,7 +579,6 @@ ir3_lower_copies(struct ir3_shader_variant *v)
                         ir3_src_create(swz, src_num - 1, IR3_REG_HALF);
                         swz->cat1.dst_type = TYPE_U16;
                         swz->cat1.src_type = TYPE_U16;
-                        swz->repeat = 1;
                      }
                   }
 
