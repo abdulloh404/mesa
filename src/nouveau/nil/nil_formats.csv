@@ -225,10 +225,6 @@ R8G8_R8B8_UNORM         , NONE                  , B8G8R8G8          , NNNN , GRB
 G8B8_G8R8_UNORM         , NONE                  , B8G8R8G8          , NNNN , BGR1 , T
 B8G8_R8G8_UNORM         , NONE                  , G8B8G8R8          , NNNN , BGR1 , T
 
-# Weird D3D9 formats
-R8SG8SB8UX8U_NORM       , NONE                  , A8B8G8R8          , SSNN , RGB1 , T
-R5SG5SB6U_NORM          , NONE                  , B6G5R5            , SSNN , RGB1 , T
-
 # DXT compressed formats
 DXT1_RGB                , NONE                  , DXT1              , NNNN , RGB1 , T
 DXT1_SRGB               , NONE                  , DXT1              , NNNN , RGB1 , T
