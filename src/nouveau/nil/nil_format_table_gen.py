@@ -109,14 +109,6 @@ TCS_PREFIX = {
     'tk1'       : 'NVB097_TEXHEAD_BL_COMPONENTS_SIZES_',
 }
 
-DATA_TYPES = {
-    'S' : 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_SNORM',
-    'N' : 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_UNORM',
-    'I' : 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_SINT',
-    'U' : 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_UINT',
-    'F' : 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_FLOAT',
-}
-
 SOURCES = {
     '0' : 'NV9097_TEXHEADV2_0_Z_SOURCE_IN_ZERO',
     'R' : 'NV9097_TEXHEADV2_0_Z_SOURCE_IN_R',
@@ -141,7 +133,7 @@ class Format(object):
         self.pipe = line[0].strip()
         self._czt = line[1].strip()
         self._tcs = line[2].strip()
-        self._types = list(line[3].strip())
+        self._type = line[3].strip()
         self._srcs = list(line[4].strip())
         self._support = list(line[5].strip())
         if len(line) > 6:
@@ -164,10 +156,7 @@ class Format(object):
         return TCS_PREFIX[self.hw] + self._tcs
 
     def type(self, comp):
-        if comp < len(self._types):
-            return DATA_TYPES[self._types[comp]]
-        else:
-            return DATA_TYPES[self._types[0]]
+        return 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_' + self._type
 
     def src(self, comp):
         if self._srcs[comp] == '1':
@@ -177,14 +166,12 @@ class Format(object):
             for s in self._srcs:
                 c = 'RGBA'.find(s)
                 if c >= 0:
-                    if self._types[c] in 'SNF':
+                    if self._type in ('UNORM', 'SNORM', 'FLOAT'):
                         return SOURCES['1'] + '_FLOAT'
                     else:
                         return SOURCES['1'] + '_INT'
             assert False, self.pipe + ': Failed to find non-constant component'
         else:
-            c = 'RGBA'.find(self._srcs[comp])
-            assert c < len(self._types), self.pipe + ': Swizzle is out of bounds'
             return SOURCES[self._srcs[comp]]
 
 def reader(csvfile):
