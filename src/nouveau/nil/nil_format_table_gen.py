@@ -31,14 +31,12 @@ enum nil_format_support_flags {
 
 struct nil_tic_format {
    unsigned comp_sizes:8;
-   unsigned type_r:3;
-   unsigned type_g:3;
-   unsigned type_b:3;
-   unsigned type_a:3;
+   unsigned data_type:3;
    unsigned src_x:3;
    unsigned src_y:3;
    unsigned src_z:3;
    unsigned src_w:3;
+   unsigned _pad:9;
 };
 
 struct nil_format_info {
@@ -75,10 +73,7 @@ const struct nil_format_info nil_format_table[PIPE_FORMAT_COUNT] = {
         .support = ${f.support()},
         .tic = {
             .comp_sizes = ${f.tcs()},
-            .type_r = ${f.type(0)},
-            .type_g = ${f.type(1)},
-            .type_b = ${f.type(2)},
-            .type_a = ${f.type(3)},
+            .data_type = ${f.data_type()},
             .src_x = ${f.src(0)},
             .src_y = ${f.src(1)},
             .src_z = ${f.src(2)},
@@ -155,7 +150,7 @@ class Format(object):
     def tcs(self):
         return TCS_PREFIX[self.hw] + self._tcs
 
-    def type(self, comp):
+    def data_type(self):
         return 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_' + self._type
 
     def src(self, comp):
