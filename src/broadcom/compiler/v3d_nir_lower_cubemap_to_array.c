@@ -426,6 +426,7 @@ lower_tex_to_txl(nir_builder *b, nir_tex_instr *tex)
 
    if (bias_idx >= 0)
       lod = nir_fadd(b, lod, tex->src[bias_idx].src.ssa);
+   // lod = nir_fadd_imm(b, lod, -1.0);
    txl->src[s] = nir_tex_src_for_ssa(nir_tex_src_lod, lod);
 
    b->cursor = nir_before_instr(&tex->instr);

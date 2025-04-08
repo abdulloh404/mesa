@@ -414,7 +414,7 @@ struct v3d_key {
                 uint8_t return_channels;
         } sampler[V3D_MAX_TEXTURE_SAMPLERS];
 
-        uint8_t non_seamless_cube_mask;
+        uint32_t non_seamless_cube_mask;
         uint8_t num_tex_used;
         uint8_t num_samplers_used;
         uint8_t ucp_enables;
