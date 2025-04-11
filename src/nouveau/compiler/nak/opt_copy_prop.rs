@@ -659,18 +659,19 @@ impl CopyPropPass {
                 }
             }
             Op::IAdd3(add) => {
-                let dst = add.dst.as_ssa().unwrap();
-                assert!(dst.comps() == 1);
-                let dst = dst[0];
+                if let Some(dst) = add.dst.as_ssa() {
+                    assert!(dst.comps() == 1);
+                    let dst = dst[0];
 
-                if add.srcs[0].is_zero() {
-                    if add.srcs[1].is_zero() {
-                        self.add_copy(bi, dst, SrcType::I32, add.srcs[2]);
-                    } else if add.srcs[2].is_zero() {
-                        self.add_copy(bi, dst, SrcType::I32, add.srcs[1]);
+                    if add.srcs[0].is_zero() {
+                        if add.srcs[1].is_zero() {
+                            self.add_copy(bi, dst, SrcType::I32, add.srcs[2]);
+                        } else if add.srcs[2].is_zero() {
+                            self.add_copy(bi, dst, SrcType::I32, add.srcs[1]);
+                        }
+                    } else if add.srcs[1].is_zero() && add.srcs[2].is_zero() {
+                        self.add_copy(bi, dst, SrcType::I32, add.srcs[0]);
                     }
-                } else if add.srcs[1].is_zero() && add.srcs[2].is_zero() {
-                    self.add_copy(bi, dst, SrcType::I32, add.srcs[0]);
                 }
             }
             Op::Prmt(prmt) => {
