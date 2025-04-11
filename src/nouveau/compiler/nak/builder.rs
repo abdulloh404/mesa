@@ -427,6 +427,37 @@ pub trait SSABuilder: Builder {
         dst
     }
 
+    fn iadd_uge(&mut self, x: Src, y: Src, z: Src) -> SSARef {
+        // NVIDIA's iadd3 is implemented as a 34-bit unsigned integer add with
+        // the overflow bits being the the first and second carry, respectively.
+        // (If only a 1 is carried, the first bit is set. If a 2 is carried,
+        // both bits are set.) Negation source modifiers are implemented as 2's
+        // complement quite literally by negating the 32-bit source, extending
+        // to 34 bits, and then adding a 1 to the total add.
+        //
+        // If `x + y == z` then `x + y + !z` will be `u32::MAX` and, when the
+        // extra 1 gets added in, `iadd3 x y -z` will return zero in the
+        // destination and a true carry bit.  If `x + y < z`, no overflow occurs
+        // and the carry bit is zero.  If `x + y > z`, we get overflow with a
+        // non-zero result.  Therefore, the carry bit returned by `iadd3 x y -z`
+        // is the infinite precision comparison `x + y >= z` where `x`, `y`, and
+        // `z` are treated as unsigned.
+        //
+        // The tricks we're pulling here don't work if there are already source
+        // modifiers.
+        assert!(self.sm() >= 70);
+        assert!(x.src_mod.is_none());
+        assert!(y.src_mod.is_none());
+        assert!(z.src_mod.is_none());
+        let carry = self.alloc_ssa(RegFile::Pred, 1);
+        self.push_op(OpIAdd3 {
+            dst: Dst::None,
+            overflow: [carry.into(), Dst::None],
+            srcs: [x, y, z.ineg()],
+        });
+        carry
+    }
+
     fn imnmx(&mut self, tp: IntCmpType, x: Src, y: Src, min: Src) -> SSARef {
         let dst = self.alloc_ssa(RegFile::GPR, 1);
         self.push_op(OpIMnMx {

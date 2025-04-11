@@ -830,6 +830,12 @@ binop_compare_all_sizes("bitnz", tuint, "", "((uint64_t)src0 >> (src1 & (bit_siz
 binop_compare_all_sizes("bitz", tuint, "", "((uint64_t)src0 >> (src1 & (bit_size - 1)) & 0x1) == 0x0",
    "only uses the least significant bits like SM5 shifts", tuint32)
 
+# NVIDIA op for accelerating SSBO bounds checks
+opcode("iadd_uge_nv", 0, tbool1, [0, 0, 0], [tuint, tuint, tuint],
+       False, _2src_commutative,
+       "(src0 + src1 < src0) || (src0 + src1 >= src2)",
+       description = "a + b >= c")
+
 # integer-aware GLSL-style comparisons that compare floats and ints
 
 binop_reduce_all_sizes("ball_fequal",  1, tfloat, "{src0} == {src1}",
