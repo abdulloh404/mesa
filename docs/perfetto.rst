@@ -99,7 +99,8 @@ the steps above :
    # Within the Mesa repo, build perfetto
    mesa $ cd subprojects/perfetto
    perfetto $ ./tools/install-build-deps
-   perfetto $ ./tools/gn gen --args='is_debug=false' out/linux
+   perfetto $ ./tools/gn gen --args='is_debug=false is_hermetic_clang=false' out/linux
+   # Possibly delete -Werror from gn/standalone/BUILD.gn on failure
    perfetto $ ./tools/ninja -C out/linux
 
    # Start perfetto
