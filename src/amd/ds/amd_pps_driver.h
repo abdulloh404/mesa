@@ -53,6 +53,17 @@ private:
    // save counter value
    std::vector<struct counterState> state;
 
+   struct perfcounter_desc {
+      enum amdgpu_pps_perfcounter_op op;
+      uint32_t regs[8];
+      uint32_t reg_offset[8];
+      std::string name;
+      char description[PPS_PERF_CTR_MAX_DESC_SIZE];
+   };
+   std::vector<struct perfcounter_desc> descs;
+   std::vector<uint32_t>reg_offset;
+   std::vector<uint32_t>regs;
+
    // performance counter of a GPU block
    class perfCounter {
    public:

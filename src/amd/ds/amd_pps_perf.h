@@ -16,6 +16,7 @@
 #define PPS_BO_PRIORITY_CS 31
 #define PPS_BO_PRIORITY_UPLOAD_BUFFER 30
 
+#define PPS_PERF_CTR_MAX_DESC_SIZE 256
 #define PERF_CTR_BO_PASS_OFFSET 16
 #define PERF_CTR_BO_FENCE_OFFSET 8
 
@@ -110,6 +111,13 @@ enum amdgpu_pps_perfcounter_op {
 #define S_REG_BLOCK(x) ((x) << 16)
 #define G_REG_BLOCK(x) (((x) >> 16) & 0x7FFF)
 
+#define S_REG_OFFSET(x)    ((x)&0xFFFF)
+#define G_REG_OFFSET(x)    ((x)&0xFFFF)
+#define S_REG_INSTANCES(x) ((x) << 16)
+#define G_REG_INSTANCES(x) (((x) >> 16) & 0x7FFF)
+#define S_REG_CONSTANT(x)  ((x) << 31)
+#define G_REG_CONSTANT(x)  ((x) >> 31)
+
 class AMDPerf
 {
 private:
@@ -119,6 +127,7 @@ private:
    uint32_t ctx;
    struct pps_amdgpu_cs *cs = NULL;
    struct ac_perfcounters pc;
+   uint32_t offset;
 
    bool amdgpu_device_create(int drm_fd);
    void amdgpu_device_destroy();
@@ -175,6 +184,7 @@ public:
    void amdgpu_bo_destroy(struct pps_amdgpu_bo *bo);
    void perfctr_submit(std::vector<uint32_t> *regs, struct pps_amdgpu_bo* perfctr_bo,
                        struct pps_amdgpu_bo *sample_bo, bool start, bool sample);
+   void amdgpu_pc_set_offset(std::vector<uint32_t> *regs, std::vector<uint32_t> *reg_offset);
 };
 
 inline void AMDPerf::radeon_emit(struct radeon_cmdbuf *cmd, uint32_t value)

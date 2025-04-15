@@ -66,6 +66,9 @@ void AMDDriver::setup_counter()
    counters.clear();
    perfCounters.clear();
    enabled_counters.clear();
+   reg_offset.clear();
+   regs.clear();
+   descs.clear();
    groups.emplace_back(std::move(group));
 
    auto* wave_ctr = perfcnt_create("Waves");

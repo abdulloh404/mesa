@@ -266,6 +266,19 @@ void AMDPerf::amdgpu_pc_stop_and_sample(struct radeon_cmdbuf *cmd,
    radeon_emit_instance(cmd, -1, -1);
 }
 
+void AMDPerf::amdgpu_pc_set_offset(std::vector<uint32_t> *regs,
+                                   std::vector<uint32_t> *reg_offset)
+{
+   for (auto reg : *regs) {
+      enum ac_pc_gpu_block block = (enum ac_pc_gpu_block)G_REG_BLOCK(reg);
+      struct ac_pc_block *ac_block = ac_pc_get_block(&pc, block);
+      unsigned num_instances = ac_block->num_instances * ((ac_block->b->b->flags & AC_PC_BLOCK_SE) ? info.max_se : 1);
+
+      reg_offset->emplace_back(S_REG_OFFSET(offset) | S_REG_INSTANCES(num_instances));
+      offset += sizeof(uint64_t) * 2 * num_instances;
+   }
+}
+
 int AMDPerf::amdgpu_cs_submit(struct radeon_cmdbuf **cmds, uint32_t cmd_cnt,
                               struct pps_amdgpu_bo **res_bos, uint32_t res_cnt,
                               uint32_t ip_inst, uint32_t ring, uint64_t flags)
@@ -359,6 +372,7 @@ int AMDPerf::amdgpu_device_fence_wait(unsigned ip_inst, unsigned ring, uint64_t 
 bool AMDPerf::amd_perf_init(int drm_fd, bool is_virtio)
 {
    bool ret;
+   offset = 0;
    info.is_virtio = is_virtio;
 
    ret = amdgpu_device_create(drm_fd);
