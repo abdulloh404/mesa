@@ -3363,32 +3363,90 @@ tu_cmd_fill_buffer(VkCommandBuffer commandBuffer,
    const struct blit_ops *ops = &r2d_ops<CHIP>;
    struct tu_cs *cs = &cmd->cs;
 
-   uint32_t blocks = fillSize / 4;
+   VkClearValue clear_val = {};
+   clear_val.color.uint32[0] = data;
 
    bool unaligned_store = false;
    handle_buffer_unaligned_store<CHIP>(cmd, dstAddr, fillSize, &unaligned_store);
 
-   ops->setup(cmd, cs, PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R32_UINT,
-              VK_IMAGE_ASPECT_COLOR_BIT, 0, true, false,
-              VK_SAMPLE_COUNT_1_BIT);
+   if (cmd->device->physical_device->info->a7xx.has_generic_clear) {
+      struct tu_resolve_group resolve_group = {
+         .pending_resolves = true,
+      };
 
-   VkClearValue clear_val = {};
-   clear_val.color.uint32[0] = data;
-   ops->clear_value(cmd, cs, PIPE_FORMAT_R32_UINT, &clear_val);
+      if (!cmd->state.pass) {
+         tu_emit_cache_flush_ccu<CHIP>(cmd, cs, TU_CMD_CCU_SYSMEM);
+      }
 
-   while (blocks) {
-      uint32_t dst_x = (dstAddr & 63) / 4;
-      uint32_t width = MIN2(blocks, 0x4000 - dst_x);
+      uint32_t clear_vals[4] = {};
+      pack_blit_event_clear_value(&clear_val, PIPE_FORMAT_R32_UINT, clear_vals);
+      tu_cs_emit_pkt4(cs, REG_A6XX_RB_BLIT_CLEAR_COLOR_DW0, 4);
+      tu_cs_emit_array(cs, clear_vals, 4);
 
-      ops->dst_buffer(cs, PIPE_FORMAT_R32_UINT, dstAddr & ~63, 0, PIPE_FORMAT_R32_UINT);
-      ops->coords(cmd, cs, (VkOffset2D) {dst_x}, blt_no_coord, (VkExtent2D) {width, 1});
-      ops->run(cmd, cs);
+      tu_cs_emit_pkt4(cs, REG_A6XX_RB_UNKNOWN_88D0, 1);
+      tu_cs_emit(cs, 0);
+      tu_cs_emit_regs(cs,
+                      A6XX_RB_BLIT_DST_INFO(.tile_mode = TILE6_LINEAR,
+                                            .color_format = FMT6_32_UINT),
+                      A6XX_RB_BLIT_DST(.qword = dstAddr & ~63),
+                      A6XX_RB_BLIT_DST_PITCH(65536),
+                      A6XX_RB_BLIT_DST_ARRAY_PITCH(fillSize));
+      tu_cs_emit_regs(cs,
+                      A6XX_RB_BLIT_INFO(.type = BLIT_EVENT_CLEAR,
+                                        .sample_0 = true,
+                                        .clear_mask = 0xf),
+                      A7XX_RB_BLIT_CLEAR_MODE(.clear_mode = CLEAR_MODE_SYSMEM));
 
-      dstAddr += width * 4;
-      blocks -= width;
+      uint32_t dst_x = dstAddr & 63;
+      uint32_t dst_y = 0;
+
+      while (fillSize > 0) {
+         uint32_t dst_w, dst_h;
+
+         if (dst_x) {
+            dst_w = MIN2(fillSize, 65536 - dst_x);
+            dst_h = 1;
+         } else if (fillSize > 65536) {
+            dst_w = 65536;
+            dst_h = fillSize / 65536;
+         } else {
+            dst_w = fillSize;
+            dst_h = 1;
+         }
+
+         tu_cs_emit_regs(cs,
+                         A6XX_RB_BLIT_SCISSOR_TL(.x = dst_x / 4, .y = dst_y),
+                         A6XX_RB_BLIT_SCISSOR_BR(.x = (dst_x + dst_w) / 4 - 1, .y = dst_y + dst_h - 1));
+         tu_emit_event_write<A7XX>(cmd, cs, FD_BLIT);
+
+         dst_x = 0;
+         dst_y += dst_h;
+         fillSize -= dst_w * dst_h;
+      }
+
+      tu_emit_resolve_group<A7XX>(cmd, cs, &resolve_group);
+   } else {
+      uint32_t blocks = fillSize / 4;
+
+      ops->setup(cmd, cs, PIPE_FORMAT_R32_UINT, PIPE_FORMAT_R32_UINT,
+                 VK_IMAGE_ASPECT_COLOR_BIT, 0, true, false,
+                 VK_SAMPLE_COUNT_1_BIT);
+      ops->clear_value(cmd, cs, PIPE_FORMAT_R32_UINT, &clear_val);
+
+      while (blocks) {
+         uint32_t dst_x = (dstAddr & 63) / 4;
+         uint32_t width = MIN2(blocks, 0x4000 - dst_x);
+
+         ops->dst_buffer(cs, PIPE_FORMAT_R32_UINT, dstAddr & ~63, 0, PIPE_FORMAT_R32_UINT);
+         ops->coords(cmd, cs, (VkOffset2D) {dst_x}, blt_no_coord, (VkExtent2D) {width, 1});
+         ops->run(cmd, cs);
+
+         dstAddr += width * 4;
+         blocks -= width;
+      }
+
+      ops->teardown(cmd, cs);
    }
-
-   ops->teardown(cmd, cs);
 
    after_buffer_unaligned_buffer_store<CHIP>(cmd, unaligned_store);
 }
