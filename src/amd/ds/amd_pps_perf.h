@@ -242,6 +242,7 @@ public:
    void perfctr_submit(std::vector<uint32_t> *regs, struct pps_amdgpu_bo* perfctr_bo,
                        struct pps_amdgpu_bo *sample_bo, bool start, bool sample);
    void amdgpu_pc_set_offset(std::vector<uint32_t> *regs, std::vector<uint32_t> *reg_offset);
+   void set_pstate(bool set_peak);
    uint64_t get_reg_num_simd();
    uint64_t get_reg_cus();
    inline bool is_gfx10();

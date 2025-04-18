@@ -360,6 +360,7 @@ bool AMDDriver::init_perfcnt()
       }
    }
 
+   perf.set_pstate(true);
    perf.perfctr_submit(&regs, perfctr_bo, sample_bo, true, true);
 
    return true;
@@ -371,6 +372,7 @@ void AMDDriver::enable_perfcnt(uint64_t sampling_period_ns)
 
 void AMDDriver::disable_perfcnt()
 {
+   perf.set_pstate(false);
    perf.perfctr_submit(&regs, perfctr_bo, sample_bo, false, false);
    perf.amdgpu_bo_destroy(sample_bo);
    perf.amdgpu_bo_destroy(perfctr_bo);

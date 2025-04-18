@@ -39,6 +39,14 @@ bool AMDPerf::is_dev_initialized()
    return dev != NULL;
 }
 
+void AMDPerf::set_pstate(bool set_peak)
+{
+   uint32_t current_pstate = 0;
+   ac_drm_cs_ctx_stable_pstate(dev, ctx, AMDGPU_CTX_OP_SET_STABLE_PSTATE,
+                               set_peak ? AMDGPU_CTX_STABLE_PSTATE_PEAK :
+                               AMDGPU_CTX_STABLE_PSTATE_NONE, &current_pstate);
+}
+
 void AMDPerf::perfctr_submit(std::vector<uint32_t> *regs,
                              struct pps_amdgpu_bo *perfctr_bo,
                              struct pps_amdgpu_bo *sample_bo,
