@@ -7187,6 +7187,7 @@ impl Instr {
             | Op::WarpSync(_)
             | Op::Bar(_)
             | Op::TexDepBar(_)
+            | Op::SrcBar(_)
             | Op::RegOut(_)
             | Op::Out(_)
             | Op::OutFinal(_)
