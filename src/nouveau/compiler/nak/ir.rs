@@ -6835,7 +6835,8 @@ impl Op {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Bra(_)
-            | Op::Exit(_) => true,
+            | Op::Exit(_)
+            | Op::SrcBar(_) => true,
             _ => false,
         }
     }
