@@ -573,53 +573,60 @@ nak_nir_lower_system_value_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
    }
 
    case nir_intrinsic_shader_clock: {
-      /* The CS2R opcode can load 64 bits worth of sysval data at a time but
-       * it's not actually atomic.  In order to get correct shader clocks, we
-       * need to do a loop where we do
-       *
-       *    CS2R SV_CLOCK_HI
-       *    CS2R SV_CLOCK_LO
-       *    CS2R SV_CLOCK_HI
-       *    CS2R SV_CLOCK_LO
-       *    CS2R SV_CLOCK_HI
-       *    ...
-       *
-       * The moment two high values are the same, we take the low value
-       * between them and that gives us our clock.
-       *
-       * In order to make sure we don't run into any weird races, we also need
-       * to insert a barrier after every load to ensure the one load completes
-       * before we kick off the next load.  Otherwise, if one load happens to
-       * be faster than the other (they are variable latency, after all) we're
-       * still guaranteed that the loads happen in the order we want.
-       */
-      nir_variable *clock =
-         nir_local_variable_create(b->impl, glsl_uvec2_type(), NULL);
+      if (nak->sm >= 70) {
+         val = nir_load_sysval_nv(b, 64, .base = NAK_SV_CLOCK_LO);
+         nir_ssa_bar_nv(b, val);
+         if (intrin->def.bit_size == 32)
+            val = nir_unpack_64_2x32(b, val);
+      } else {
+         /* Prior to Volta, we only have 32-bit CS2R.  Because there's no way
+          * to ensure coherency here, we have to do a loop where we do
+          *
+          *    CS2R SV_CLOCK_HI
+          *    CS2R SV_CLOCK_LO
+          *    CS2R SV_CLOCK_HI
+          *    CS2R SV_CLOCK_LO
+          *    CS2R SV_CLOCK_HI
+          *    ...
+          *
+          * The moment two high values are the same, we take the low value
+          * between them and that gives us our clock.
+          *
+          * In order to make sure we don't run into any weird races, we also
+          * need to insert a barrier after every load to ensure the one load
+          * completes before we kick off the next load.  Otherwise, if one
+          * load happens to be faster than the other (they are variable
+          * latency, after all) we're still guaranteed that the loads happen
+          * in the order we want.
+          */
+         nir_variable *clock =
+            nir_local_variable_create(b->impl, glsl_uvec2_type(), NULL);
 
-      nir_def *clock_hi = nir_load_sysval_nv(b, 32, .base = NAK_SV_CLOCK_HI);
-      nir_ssa_bar_nv(b, clock_hi);
-
-      nir_store_var(b, clock, nir_vec2(b, nir_imm_int(b, 0), clock_hi), 0x3);
-
-      nir_push_loop(b);
-      {
-         nir_def *last_clock = nir_load_var(b, clock);
-
-         nir_def *clock_lo = nir_load_sysval_nv(b, 32, .base = NAK_SV_CLOCK_LO);
-         nir_ssa_bar_nv(b, clock_lo);
-
-         clock_hi = nir_load_sysval_nv(b, 32, .base = NAK_SV_CLOCK + 1);
+         nir_def *clock_hi = nir_load_sysval_nv(b, 32, .base = NAK_SV_CLOCK_HI);
          nir_ssa_bar_nv(b, clock_hi);
 
-         nir_store_var(b, clock, nir_vec2(b, clock_lo, clock_hi), 0x3);
+         nir_store_var(b, clock, nir_vec2(b, nir_imm_int(b, 0), clock_hi), 0x3);
 
-         nir_break_if(b, nir_ieq(b, clock_hi, nir_channel(b, last_clock, 1)));
+         nir_push_loop(b);
+         {
+            nir_def *last_clock = nir_load_var(b, clock);
+
+            nir_def *clock_lo = nir_load_sysval_nv(b, 32, .base = NAK_SV_CLOCK_LO);
+            nir_ssa_bar_nv(b, clock_lo);
+
+            clock_hi = nir_load_sysval_nv(b, 32, .base = NAK_SV_CLOCK + 1);
+            nir_ssa_bar_nv(b, clock_hi);
+
+            nir_store_var(b, clock, nir_vec2(b, clock_lo, clock_hi), 0x3);
+
+            nir_break_if(b, nir_ieq(b, clock_hi, nir_channel(b, last_clock, 1)));
+         }
+         nir_pop_loop(b, NULL);
+
+         val = nir_load_var(b, clock);
+         if (intrin->def.bit_size == 64)
+            val = nir_pack_64_2x32(b, val);
       }
-      nir_pop_loop(b, NULL);
-
-      val = nir_load_var(b, clock);
-      if (intrin->def.bit_size == 64)
-         val = nir_pack_64_2x32(b, val);
       break;
    }
 
