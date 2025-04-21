@@ -91,9 +91,6 @@ if [ -n "$HWCI_ENABLE_X86_KVM" ]; then
         modprobe ${KVM_KERNEL_MODULE}
 fi
 
-# Fix prefix confusion: the build installs to $CI_PROJECT_DIR, but we expect
-# it in /install
-ln -sf $CI_PROJECT_DIR/install /install
 export LD_LIBRARY_PATH=/install/lib
 export LIBGL_DRIVERS_PATH=/install/lib/dri
 

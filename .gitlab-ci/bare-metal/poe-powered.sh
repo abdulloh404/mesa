@@ -10,9 +10,9 @@
 # filesystem.
 
 # We're run from the root of the repo, make a helper var for our paths
-BM=$CI_PROJECT_DIR/install/bare-metal
-CI_COMMON=$CI_PROJECT_DIR/install/common
-CI_INSTALL=$CI_PROJECT_DIR/install
+BM=/install/bare-metal
+CI_COMMON=/install/common
+CI_INSTALL=/install
 
 # Runner config checks
 if [ -z "$BM_SERIAL" ]; then
@@ -139,6 +139,9 @@ if [ -n "$BM_BOOTCONFIG" ]; then
 fi
 
 section_end prepare_rootfs
+
+mkdir -p $CI_PROJECT_DIR
+ln -s /install $CI_PROJECT_DIR
 
 set +e
 STRUCTURED_LOG_FILE=results/job_detail.json

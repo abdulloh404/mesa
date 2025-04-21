@@ -12,8 +12,8 @@ set -o xtrace
 CROSS_FILE=/cross_file-"$CROSS".txt
 
 # Delete unused bin and includes from artifacts to save space.
-rm -rf install/bin install/include
-rm -f install/lib/*.a
+rm -rf /install/bin /install/include
+rm -f /install/lib/*.a
 
 # Strip the drivers in the artifacts to cut 80% of the artifacts size.
 if [ -n "$CROSS" ]; then
@@ -26,26 +26,26 @@ else
     STRIP="strip"
 fi
 if [ -z "$ARTIFACTS_DEBUG_SYMBOLS" ]; then
-    find install -name \*.so -exec $STRIP --strip-debug {} \;
+    find /install -name \*.so -exec $STRIP --strip-debug {} \;
 fi
 
 # Test runs don't pull down the git tree, so put the dEQP helper
 # script and associated bits there.
 git_sha=$(git rev-parse --short=10 HEAD)
-echo "$(cat VERSION) (git-$git_sha)" > install/VERSION
-cp -Rp .gitlab-ci/bare-metal install/
-cp -Rp .gitlab-ci/common install/
-cp -Rp .gitlab-ci/piglit install/
-cp -Rp .gitlab-ci/fossils.yml install/
-cp -Rp .gitlab-ci/fossils install/
-cp -Rp .gitlab-ci/fossilize-runner.sh install/
-cp -Rp .gitlab-ci/crosvm-init.sh install/
-cp -Rp .gitlab-ci/*.txt install/
-cp -Rp .gitlab-ci/report-flakes.py install/
-cp -Rp .gitlab-ci/setup-test-env.sh install/
-cp -Rp .gitlab-ci/*-runner.sh install/
-cp -Rp .gitlab-ci/bin/structured_logger.py install/
-cp -Rp .gitlab-ci/bin/custom_logger.py install/
+echo "$(cat VERSION) (git-$git_sha)" > /install/VERSION
+cp -Rp .gitlab-ci/bare-metal /install/
+cp -Rp .gitlab-ci/common /install/
+cp -Rp .gitlab-ci/piglit /install/
+cp -Rp .gitlab-ci/fossils.yml /install/
+cp -Rp .gitlab-ci/fossils /install/
+cp -Rp .gitlab-ci/fossilize-runner.sh /install/
+cp -Rp .gitlab-ci/crosvm-init.sh /install/
+cp -Rp .gitlab-ci/*.txt /install/
+cp -Rp .gitlab-ci/report-flakes.py /install/
+cp -Rp .gitlab-ci/setup-test-env.sh /install/
+cp -Rp .gitlab-ci/*-runner.sh /install/
+cp -Rp .gitlab-ci/bin/structured_logger.py /install/
+cp -Rp .gitlab-ci/bin/custom_logger.py /install/
 
 mapfile -t duplicate_files < <(
   find src/ -path '*/ci/*' \
@@ -68,12 +68,12 @@ find src/ -path '*/ci/*' \
     -o -name '*.toml' \
     -o -name '*traces*.yml' \
   \) \
-  -exec cp -p {} install/ \;
+  -exec cp -p {} /install/ \;
 
 if [ -n "$S3_ARTIFACT_NAME" ]; then
     # Pass needed files to the test stage
     S3_ARTIFACT_TAR="$S3_ARTIFACT_NAME.tar.zst"
-    tar -c install | zstd --quiet --threads ${FDO_CI_CONCURRENT:-0} -o ${S3_ARTIFACT_TAR}
+    tar -c /install | zstd --quiet --threads ${FDO_CI_CONCURRENT:-0} -o ${S3_ARTIFACT_TAR}
     ci-fairy s3cp --token-file "${S3_JWT_FILE}" ${S3_ARTIFACT_TAR} https://${PIPELINE_ARTIFACTS_BASE}/${S3_ARTIFACT_TAR}
 fi
 
