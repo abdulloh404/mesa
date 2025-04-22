@@ -390,6 +390,9 @@ v3d_init_screen_caps(struct v3d_screen *screen)
 
         caps->max_texture_anisotropy = 16.0f;
         caps->max_texture_lod_bias = 16.0f;
+
+        caps->seamless_cube_map = true;
+        caps->seamless_cube_map_per_texture = true;
 }
 
 static bool

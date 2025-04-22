@@ -546,6 +546,7 @@ v3dv_write_uniforms_wg_offsets(struct v3dv_cmd_buffer *cmd_buffer,
         break;
 
       case QUNIFORM_IMAGE_TMU_CONFIG_P0:
+      case QUNIFORM_CUBEMAP_TMU_CONFIG_P0:
       case QUNIFORM_TMU_CONFIG_P0:
          write_tmu_p0(cmd_buffer, pipeline, variant->stage,
                       &uniforms, data, &tex_bos, &state_bos);

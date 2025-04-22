@@ -298,7 +298,11 @@ v3d_vir_emit_tex(struct v3d_compile *c, nir_tex_instr *instr)
          */
         p0_packed |= texture_idx << 24;
 
-        vir_WRTMUC(c, QUNIFORM_TMU_CONFIG_P0, p0_packed);
+        if (instr->sampler_dim == GLSL_SAMPLER_DIM_CUBE) {
+                vir_WRTMUC(c, QUNIFORM_CUBEMAP_TMU_CONFIG_P0, p0_packed);
+        } else {
+                vir_WRTMUC(c, QUNIFORM_TMU_CONFIG_P0, p0_packed);
+        }
 
         /* p1 is optional, but we can skip it only if p2 can be skipped too */
         bool needs_p2_config =

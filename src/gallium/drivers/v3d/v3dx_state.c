@@ -861,16 +861,8 @@ v3d_setup_texture_shader_state(const struct v3d_device_info *devinfo,
                                struct V3DX(TEXTURE_SHADER_STATE) *tex,
                                struct pipe_resource *prsc,
                                int base_level, int last_level,
-                               int first_layer, int last_layer,
-                               bool sampling_cube_array)
+                               int first_layer, int last_layer)
 {
-        /* Due to ARB_texture_view, a cubemap array can be seen as 2D texture
-         * array.
-         */
-        assert(!sampling_cube_array ||
-               prsc->target == PIPE_TEXTURE_CUBE_ARRAY ||
-               prsc->target == PIPE_TEXTURE_2D_ARRAY);
-
         struct v3d_resource *rsc = v3d_resource(prsc);
         int msaa_scale = prsc->nr_samples > 1 ? 2 : 1;
 
@@ -892,15 +884,6 @@ v3d_setup_texture_shader_state(const struct v3d_device_info *devinfo,
                 tex->image_depth = prsc->depth0;
         } else {
                 tex->image_depth = (last_layer - first_layer) + 1;
-        }
-
-        /* Empirical testing with CTS shows that when we are sampling from
-         * cube arrays we want to set image depth to layers / 6, but not when
-         * doing image load/store or sampling from 2d image arrays.
-         */
-        if (sampling_cube_array) {
-                assert(tex->image_depth % 6 == 0);
-                tex->image_depth /= 6;
         }
 
         tex->base_level = base_level;
@@ -943,23 +926,20 @@ v3d_setup_texture_shader_state(const struct v3d_device_info *devinfo,
         }
 }
 
-void
-v3dX(create_texture_shader_state_bo)(struct v3d_context *v3d,
-                                     struct v3d_sampler_view *so)
+static void populate_texture_shader_state_bo(struct v3d_context *v3d,
+                                             struct pipe_resource *prsc,
+                                             struct v3d_sampler_view *so,
+                                             struct v3d_bo **bo,
+                                             bool for_cubemap_sample)
 {
-        struct pipe_resource *prsc = so->texture;
-        struct v3d_resource *rsc = v3d_resource(prsc);
-        const struct pipe_sampler_view *cso = &so->base;
         struct v3d_screen *screen = v3d->screen;
-
+        const struct pipe_sampler_view *cso = &so->base;
         void *map;
 
-        assert(so->serial_id != rsc->serial_id);
-
-        v3d_bo_unreference(&so->bo);
-        so->bo = v3d_bo_alloc(v3d->screen,
+        v3d_bo_unreference(bo);
+        *bo = v3d_bo_alloc(v3d->screen,
                               cl_packet_length(TEXTURE_SHADER_STATE), "sampler");
-        map = v3d_bo_map(so->bo);
+        map = v3d_bo_map(*bo);
 
         v3dx_pack(map, TEXTURE_SHADER_STATE, tex) {
                 if (prsc->target != PIPE_BUFFER) {
@@ -968,8 +948,7 @@ v3dX(create_texture_shader_state_bo)(struct v3d_context *v3d,
                                                        cso->u.tex.first_level,
                                                        cso->u.tex.last_level,
                                                        cso->u.tex.first_layer,
-                                                       cso->u.tex.last_layer,
-                                                       cso->target == PIPE_TEXTURE_CUBE_ARRAY);
+                                                       cso->u.tex.last_layer);
                 } else {
                         v3d_setup_texture_shader_state_from_buffer(&tex, prsc,
                                                                    cso->format,
@@ -992,7 +971,29 @@ v3dX(create_texture_shader_state_bo)(struct v3d_context *v3d,
 
                 tex.texture_type = v3d_get_tex_format(&screen->devinfo,
                                                       cso->format);
+
+                // if (for_cubemap_sample)
+                if (cso->target == PIPE_TEXTURE_CUBE_ARRAY && for_cubemap_sample)
+                        tex.image_depth /= 6;
         };
+}
+
+void
+v3dX(create_texture_shader_state_bo)(struct v3d_context *v3d,
+                                     struct v3d_sampler_view *so)
+{
+        struct pipe_resource *prsc = so->texture;
+        struct v3d_resource *rsc = v3d_resource(prsc);
+
+
+        assert(so->serial_id != rsc->serial_id);
+
+        populate_texture_shader_state_bo(v3d, prsc, so, &so->bo, false);
+
+        if (so->base.target == PIPE_TEXTURE_CUBE ||
+            so->base.target == PIPE_TEXTURE_CUBE_ARRAY) {
+                populate_texture_shader_state_bo(v3d, prsc, so, &so->bo_for_cubemap_sample, true);
+        }
 
         so->serial_id = rsc->serial_id;
 }
@@ -1158,6 +1159,8 @@ v3d_sampler_view_destroy(struct pipe_context *pctx,
         struct v3d_sampler_view *sview = v3d_sampler_view(psview);
 
         v3d_bo_unreference(&sview->bo);
+        if (sview->bo_for_cubemap_sample)
+                v3d_bo_unreference(&sview->bo_for_cubemap_sample);
         pipe_resource_reference(&psview->texture, NULL);
         pipe_resource_reference(&sview->texture, NULL);
         free(psview);
@@ -1190,8 +1193,9 @@ v3d_set_sampler_views(struct pipe_context *pctx,
                         struct v3d_sampler_view *so =
                                 v3d_sampler_view(stage_tex->textures[i]);
                         struct v3d_resource *rsc = v3d_resource(so->texture);
-                        if (so->serial_id != rsc->serial_id)
+                        if (so->serial_id != rsc->serial_id) {
                                 v3dX(create_texture_shader_state_bo)(v3d, so);
+                        }
                 }
         }
 
@@ -1343,8 +1347,7 @@ v3d_create_image_view_texture_shader_state(struct v3d_context *v3d,
                                                        iview->base.u.tex.level,
                                                        iview->base.u.tex.level,
                                                        iview->base.u.tex.first_layer,
-                                                       iview->base.u.tex.last_layer,
-                                                       false);
+                                                       iview->base.u.tex.last_layer);
                 } else {
                         v3d_setup_texture_shader_state_from_buffer(&tex, prsc,
                                                                    iview->base.format,

@@ -265,6 +265,12 @@ enum quniform_contents {
         QUNIFORM_TMU_CONFIG_P0,
         QUNIFORM_TMU_CONFIG_P1,
 
+        /* When sampling cubemap arrays we require the array length to be
+         * 1/6th of the total number of faces. All other operations require
+         * the same descriptor as an array of faces.
+         */
+        QUNIFORM_CUBEMAP_TMU_CONFIG_P0,
+
         QUNIFORM_IMAGE_TMU_CONFIG_P0,
 
         QUNIFORM_TEXTURE_FIRST_LEVEL,
@@ -408,6 +414,7 @@ struct v3d_key {
                 uint8_t return_channels;
         } sampler[V3D_MAX_TEXTURE_SAMPLERS];
 
+        uint32_t non_seamless_cube_mask;
         uint8_t num_tex_used;
         uint8_t num_samplers_used;
         uint8_t ucp_enables;
@@ -1203,6 +1210,7 @@ bool vir_opt_small_immediates(struct v3d_compile *c);
 bool vir_opt_vpm(struct v3d_compile *c);
 bool vir_opt_constant_alu(struct v3d_compile *c);
 bool v3d_nir_lower_io(nir_shader *s, struct v3d_compile *c);
+bool v3d_nir_lower_cubemap_to_array(nir_shader *s, uint32_t nonseamless_cube_mask);
 bool v3d_nir_lower_line_smooth(nir_shader *shader);
 bool v3d_nir_lower_logic_ops(nir_shader *s, struct v3d_compile *c);
 bool v3d_nir_lower_scratch(nir_shader *s);

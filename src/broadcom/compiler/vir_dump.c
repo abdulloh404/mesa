@@ -58,6 +58,12 @@ vir_dump_uniform(enum quniform_contents contents,
                         v3d_unit_data_get_offset(data));
                 break;
 
+        case QUNIFORM_CUBEMAP_TMU_CONFIG_P0:
+                fprintf(stderr, "tex[%d].cube_p0 | 0x%x",
+                        v3d_unit_data_get_unit(data),
+                        v3d_unit_data_get_offset(data));
+                break;
+
         case QUNIFORM_TMU_CONFIG_P1:
                 fprintf(stderr, "tex[%d].p1 | 0x%x",
                         v3d_unit_data_get_unit(data),
