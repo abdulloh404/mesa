@@ -69,7 +69,7 @@ lower_line_smooth_func(struct lower_line_smooth_state *state,
                                 nir_instr_as_intrinsic(instr);
 
                         if (intr->intrinsic != nir_intrinsic_store_output ||
-                            nir_intrinsic_base(intr) != 0 ||
+                            nir_src_as_uint(intr->src[1]) != 0 ||
                             intr->num_components != 4)
                                 continue;
 

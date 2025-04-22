@@ -537,6 +537,7 @@ static struct v3d_compile *
 vir_compile_init(const struct v3d_compiler *compiler,
                  struct v3d_key *key,
                  nir_shader *s,
+                 struct v3d_prog_data *prog_data,
                  void (*debug_output)(const char *msg,
                                       void *debug_output_data),
                  void *debug_output_data,
@@ -583,6 +584,29 @@ vir_compile_init(const struct v3d_compiler *compiler,
 
         c->tmu.outstanding_regs = _mesa_pointer_set_create(c);
         c->flags_temp = -1;
+
+        switch (c->s->info.stage) {
+        case MESA_SHADER_VERTEX:
+                struct v3d_vs_key *vs_key = (struct v3d_vs_key *)key;
+                if (vs_key->is_coord) {
+                        struct v3d_vs_prog_data *vs_prog_data = (struct v3d_vs_prog_data *)prog_data;
+                        memcpy(c->input_location_map, vs_prog_data->location_index_map, sizeof(c->input_location_map));
+                } else {
+                        c->input_location_map[0] = -2;
+                }
+                break;
+        case MESA_SHADER_GEOMETRY:
+                struct v3d_gs_key *gs_key = (struct v3d_gs_key *)key;
+                if (gs_key->is_coord) {
+                        struct v3d_gs_prog_data *gs_prog_data = (struct v3d_gs_prog_data *)prog_data;
+                        memcpy(c->input_location_map, gs_prog_data->location_index_map, sizeof(c->input_location_map));
+                } else {
+                        c->input_location_map[0] = -2;
+                }
+                break;
+        default:
+                c->input_location_map[0] = -2;
+        }
 
         return c;
 }
@@ -809,12 +833,12 @@ v3d_vs_set_prog_data(struct v3d_compile *c,
                 prog_data->vpm_input_size += c->vattr_sizes[i];
         }
 
-        memset(prog_data->driver_location_map, -1,
-               sizeof(prog_data->driver_location_map));
+        memset(prog_data->location_index_map, -1,
+               sizeof(prog_data->location_index_map));
 
         nir_foreach_shader_in_variable(var, c->s) {
-                prog_data->driver_location_map[var->data.location] =
-                        var->data.driver_location;
+                prog_data->location_index_map[var->data.location] =
+                   v3d_get_location_index(c, var->data.location, false);
         }
 
         prog_data->uses_vid = BITSET_TEST(c->s->info.system_values_read,
@@ -1228,7 +1252,7 @@ v3d_intrinsic_dependency_cb(nir_intrinsic_instr *intr,
         struct v3d_compile *c = user_data;
 
         switch (intr->intrinsic) {
-        case nir_intrinsic_store_output:
+        case nir_intrinsic_store_vpm_v3d:
                 /* Writing to location 0 overwrites the value passed in for
                  * gl_PrimitiveID on geometry shaders
                  */
@@ -1704,6 +1728,37 @@ should_lower_robustness(const nir_intrinsic_instr *intr, const void *data)
 }
 
 static void
+v3d_setup_location_map(struct v3d_compile *c)
+{
+
+        int index = 0;
+        memset(c->output_location_map, -1, sizeof (c->output_location_map));
+        nir_sort_variables_by_location(c->s, nir_var_shader_out);
+        nir_foreach_shader_out_variable(var, c->s) {
+                if (c->output_location_map[var->data.location] == -1) {
+                        int slots = DIV_ROUND_UP(glsl_count_attribute_slots(var->type, false), 4);
+                        for (int i = 0; i < slots; i++) {
+                                c->output_location_map[var->data.location] = index++;
+                        }
+                }
+        }
+
+        if (c->input_location_map[0] == -2) {
+                index = 0;
+                memset(c->input_location_map, -1, sizeof(c->input_location_map));
+                nir_sort_variables_by_location(c->s, nir_var_shader_in);
+                nir_foreach_shader_in_variable(var, c->s) {
+                        if (c->input_location_map[var->data.location] == -1) {
+                                int slots = DIV_ROUND_UP(glsl_count_attribute_slots(var->type, false), 4);
+                                for (int i = 0; i < slots; i++) {
+                                        c->input_location_map[var->data.location + i] = index++;
+                                }
+                        }
+                }
+        }
+}
+
+static void
 v3d_attempt_compile(struct v3d_compile *c)
 {
         switch (c->s->info.stage) {
@@ -1751,6 +1806,8 @@ v3d_attempt_compile(struct v3d_compile *c)
         default:
                 break;
         }
+
+        v3d_setup_location_map(c);
 
         NIR_PASS(_, c->s, v3d_nir_lower_io, c);
         NIR_PASS(_, c->s, v3d_nir_lower_txf_ms);
@@ -2005,7 +2062,7 @@ set_best_compile(struct v3d_compile **best, struct v3d_compile *c)
 
 uint64_t *v3d_compile(const struct v3d_compiler *compiler,
                       struct v3d_key *key,
-                      struct v3d_prog_data **out_prog_data,
+                      struct v3d_prog_data *prog_data,
                       nir_shader *s,
                       void (*debug_output)(const char *msg,
                                            void *debug_output_data),
@@ -2046,7 +2103,7 @@ uint64_t *v3d_compile(const struct v3d_compiler *compiler,
                                 vir_compile_destroy(c);
                 }
 
-                c = vir_compile_init(compiler, key, s,
+                c = vir_compile_init(compiler, key, s, prog_data,
                                      debug_output, debug_output_data,
                                      program_id, variant_id,
                                      strat, &strategies[strat],
@@ -2134,13 +2191,7 @@ uint64_t *v3d_compile(const struct v3d_compiler *compiler,
                 return NULL;
         }
 
-        struct v3d_prog_data *prog_data;
-
-        prog_data = rzalloc_size(NULL, v3d_prog_data_size(c->s->info.stage));
-
         v3d_set_prog_data(c, prog_data);
-
-        *out_prog_data = prog_data;
 
         char *shaderdb;
         int ret = v3d_shaderdb_dump(c, &shaderdb);
@@ -2564,4 +2615,13 @@ v3d_update_double_buffer_score(uint32_t vertex_count,
 {
         score->geom += vertex_count * compute_prog_score(vs, vs_qpu_size);
         score->render += compute_prog_score(fs, fs_qpu_size);
+}
+
+unsigned int
+v3d_get_location_index(struct v3d_compile *c, int location, bool is_output)
+{
+        if (is_output)
+           return c->output_location_map[location];
+        else
+           return c->input_location_map[location];
 }

@@ -70,7 +70,7 @@ v3d_nir_emit_ff_vpm_outputs(struct v3d_compile *c, nir_builder *b,
                             struct v3d_nir_lower_io_state *state);
 
 static void
-v3d_nir_store_output(nir_builder *b, int base, nir_def *offset,
+v3d_nir_store_vpm(nir_builder *b, int base, nir_def *offset,
                      nir_def *chan)
 {
         if (offset) {
@@ -85,8 +85,8 @@ v3d_nir_store_output(nir_builder *b, int base, nir_def *offset,
                 offset = nir_imm_int(b, 0);
         }
 
-        nir_store_output(b, chan, offset, .base = base, .write_mask = 0x1, .component = 0,
-                         .src_type = nir_type_uint | chan->bit_size);
+        nir_store_vpm_v3d(b, chan, offset, .base = base, .write_mask = 0x1, .component = 0,
+                          .src_type = nir_type_uint | chan->bit_size);
 }
 
 static int
@@ -154,7 +154,7 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
         /* Just psiz to the position in the FF header right now. */
         if (location == VARYING_SLOT_PSIZ &&
             state->psiz_vpm_offset != -1) {
-                v3d_nir_store_output(b, state->psiz_vpm_offset, offset_reg, src);
+                v3d_nir_store_vpm(b, state->psiz_vpm_offset, offset_reg, src);
         }
 
         if (location == VARYING_SLOT_LAYER) {
@@ -211,7 +211,7 @@ v3d_nir_lower_vpm_output(struct v3d_compile *c, nir_builder *b,
                 assert(BITSET_BITWORD(vpm_offset) < ARRAY_SIZE(state->varyings_stored));
                 BITSET_SET(state->varyings_stored, vpm_offset);
 
-                v3d_nir_store_output(b, state->varyings_vpm_offset + vpm_offset,
+                v3d_nir_store_vpm(b, state->varyings_vpm_offset + vpm_offset,
                                      offset_reg, nir_channel(b, src, i));
         }
 
@@ -248,7 +248,7 @@ v3d_nir_lower_emit_vertex(struct v3d_compile *c, nir_builder *b,
         v3d_nir_emit_ff_vpm_outputs(c, b, state);
 
         /* Emit vertex header */
-        v3d_nir_store_output(b, 0, header_offset, header);
+        v3d_nir_store_vpm(b, 0, header_offset, header);
 
         /* Update VPM offset for next vertex output data and header */
         output_offset =
@@ -509,7 +509,7 @@ v3d_nir_emit_ff_vpm_outputs(struct v3d_compile *c, nir_builder *b,
 
         if (state->pos_vpm_offset != -1) {
                 for (int i = 0; i < 4; i++) {
-                        v3d_nir_store_output(b, state->pos_vpm_offset + i,
+                        v3d_nir_store_vpm(b, state->pos_vpm_offset + i,
                                              offset_reg, state->pos[i]);
                 }
         }
@@ -541,7 +541,7 @@ v3d_nir_emit_ff_vpm_outputs(struct v3d_compile *c, nir_builder *b,
                         else
                                  pos = nir_f2i32(b, nir_fround_even(b, pos));
 
-                       v3d_nir_store_output(b, state->vp_vpm_offset + i,
+                       v3d_nir_store_vpm(b, state->vp_vpm_offset + i,
                                             offset_reg, pos);
                 }
         }
@@ -551,11 +551,11 @@ v3d_nir_emit_ff_vpm_outputs(struct v3d_compile *c, nir_builder *b,
                 z = nir_fmul(b, z, nir_load_viewport_z_scale(b));
                 z = nir_fmul(b, z, rcp_wc);
                 z = nir_fadd(b, z, nir_load_viewport_z_offset(b));
-                v3d_nir_store_output(b, state->zs_vpm_offset, offset_reg, z);
+                v3d_nir_store_vpm(b, state->zs_vpm_offset, offset_reg, z);
         }
 
         if (state->rcp_wc_vpm_offset != -1) {
-                v3d_nir_store_output(b, state->rcp_wc_vpm_offset,
+                v3d_nir_store_vpm(b, state->rcp_wc_vpm_offset,
                                      offset_reg, rcp_wc);
         }
 
@@ -577,7 +577,7 @@ v3d_nir_emit_ff_vpm_outputs(struct v3d_compile *c, nir_builder *b,
 
         for (int i = 0; i < num_used_outputs; i++) {
                 if (!BITSET_TEST(state->varyings_stored, i)) {
-                        v3d_nir_store_output(b, state->varyings_vpm_offset + i,
+                        v3d_nir_store_vpm(b, state->varyings_vpm_offset + i,
                                              offset_reg, nir_imm_int(b, 0));
                 }
         }
@@ -633,7 +633,7 @@ emit_gs_vpm_output_header_prolog(struct v3d_compile *c, nir_builder *b,
                                          VERTEX_COUNT_OFFSET),
                             state->gs.output_header_size);
 
-        v3d_nir_store_output(b, 0, NULL, header);
+        v3d_nir_store_vpm(b, 0, NULL, header);
 }
 
 bool

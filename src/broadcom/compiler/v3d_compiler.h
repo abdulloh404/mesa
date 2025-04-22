@@ -941,6 +941,12 @@ struct v3d_compile {
          * flow.
          */
         bool emitted_discard;
+
+        /* Maps a driver location to an offset. For now assume that the number
+         * of inputs and outputs on each stage is the same.
+         */
+        int32_t input_location_map[V3D_MAX_VS_INPUTS];
+        int32_t output_location_map[V3D_MAX_GS_INPUTS];
 };
 
 struct v3d_uniform_list {
@@ -999,14 +1005,11 @@ struct v3d_vs_prog_data {
 
         bool writes_psiz;
 
-        /* Maps the nir->data.location to its
-         * nir->data.driver_location. In general we are using the
-         * driver location as index (like vattr_sizes above), so this
-         * map is useful when what we have is the location
+        /* Maps the nir->data.location to the location index.
          *
          * Returns -1 if the location is not used
          */
-        int32_t driver_location_map[V3D_MAX_VS_INPUTS];
+        int32_t location_index_map[V3D_MAX_VS_INPUTS];
 };
 
 struct v3d_gs_prog_data {
@@ -1039,6 +1042,12 @@ struct v3d_gs_prog_data {
         uint8_t num_invocations;
 
         bool writes_psiz;
+
+        /* Maps the nir->data.location to the location index.
+         *
+         * Returns -1 if the location is not used
+         */
+        int32_t location_index_map[V3D_MAX_GS_INPUTS];
 };
 
 struct v3d_fs_prog_data {
@@ -1119,7 +1128,7 @@ void v3d_optimize_nir(struct v3d_compile *c, struct nir_shader *s);
 
 uint64_t *v3d_compile(const struct v3d_compiler *compiler,
                       struct v3d_key *key,
-                      struct v3d_prog_data **prog_data,
+                      struct v3d_prog_data *prog_data,
                       nir_shader *s,
                       void (*debug_output)(const char *msg,
                                            void *debug_output_data),
@@ -1228,6 +1237,9 @@ bool vir_init_reg_sets(struct v3d_compiler *compiler);
 int v3d_shaderdb_dump(struct v3d_compile *c, char **shaderdb_str);
 
 bool v3d_gl_format_is_return_32(enum pipe_format format);
+
+unsigned int
+v3d_get_location_index(struct v3d_compile *c, int location, bool is_output);
 
 uint32_t
 v3d_get_op_for_atomic_add(nir_intrinsic_instr *instr, unsigned src);

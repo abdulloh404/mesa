@@ -701,21 +701,16 @@ v3dX(pipeline_pack_compile_state)(struct v3dv_pipeline *pipeline,
          &vi_info->pVertexAttributeDescriptions[i];
       uint32_t location = desc->location + VERT_ATTRIB_GENERIC0;
 
-      /* We use a custom driver_location_map instead of
-       * nir_find_variable_with_location because if we were able to get the
-       * shader variant from the cache, we would not have the nir shader
-       * available.
-       */
-      uint32_t driver_location =
-         prog_data_vs->driver_location_map[location];
+      uint32_t location_index =
+         prog_data_vs->location_index_map[location];
 
-      if (driver_location != -1) {
-         assert(driver_location < MAX_VERTEX_ATTRIBS);
-         pipeline->va[driver_location].offset = desc->offset;
-         pipeline->va[driver_location].binding = desc->binding;
-         pipeline->va[driver_location].vk_format = desc->format;
+      if (location_index != -1) {
+         assert(location_index < MAX_VERTEX_ATTRIBS);
+         pipeline->va[location_index].offset = desc->offset;
+         pipeline->va[location_index].binding = desc->binding;
+         pipeline->va[location_index].vk_format = desc->format;
 
-         pack_shader_state_attribute_record(pipeline, driver_location, desc);
+         pack_shader_state_attribute_record(pipeline, location_index, desc);
 
          pipeline->va_count++;
       }

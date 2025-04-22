@@ -368,6 +368,7 @@ nir_schedule_intrinsic_deps(nir_deps_state *state,
       break;
 
    case nir_intrinsic_store_output:
+   case nir_intrinsic_store_vpm_v3d:
       /* For some hardware and stages, output stores affect the same shared
        * memory as input loads.
        */

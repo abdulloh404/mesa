@@ -1658,11 +1658,29 @@ pipeline_compile_shader_variant(struct v3dv_pipeline_stage *p_stage,
 
    uint64_t *qpu_insts;
    uint32_t qpu_insts_size;
-   struct v3d_prog_data *prog_data;
    uint32_t prog_data_size = v3d_prog_data_size(gl_stage);
+   struct v3d_prog_data *prog_data = rzalloc_size(NULL, prog_data_size);
+   int32_t *location_index_map;
+
+   switch(p_stage->stage) {
+   case BROADCOM_SHADER_VERTEX_BIN:
+      struct v3d_vs_prog_data *vs_prog_data = (struct v3d_vs_prog_data *)prog_data;
+      location_index_map =
+         p_stage->pipeline->shared_data->variants[BROADCOM_SHADER_VERTEX]->prog_data.vs->location_index_map;
+      memcpy(vs_prog_data->location_index_map, location_index_map, sizeof(vs_prog_data->location_index_map));
+      break;
+   case BROADCOM_SHADER_GEOMETRY_BIN:
+      struct v3d_gs_prog_data *gs_prog_data = (struct v3d_gs_prog_data *)prog_data;
+      location_index_map =
+         p_stage->pipeline->shared_data->variants[BROADCOM_SHADER_GEOMETRY]->prog_data.gs->location_index_map;
+      memcpy(gs_prog_data->location_index_map, location_index_map, sizeof(gs_prog_data->location_index_map));
+      break;
+   default:
+      break;
+   }
 
    qpu_insts = v3d_compile(compiler,
-                           key, &prog_data,
+                           key, prog_data,
                            p_stage->nir,
                            shader_debug_output, NULL,
                            p_stage->program_id, 0,

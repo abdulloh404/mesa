@@ -1896,7 +1896,7 @@ vir_emit_tlb_color_write(struct v3d_compile *c, unsigned rt)
         for (int i = 0; i < num_samples; i++) {
                 struct qreg *color = c->msaa_per_sample_output ?
                         &c->sample_colors[(rt * V3D_MAX_SAMPLES + i) * 4] :
-                        &c->outputs[var->data.driver_location * 4];
+                        &c->outputs[v3d_get_location_index(c, var->data.location, true) * 4];
 
                 struct qreg r = color[0];
                 struct qreg g = color[1];
@@ -1962,7 +1962,8 @@ emit_frag_end(struct v3d_compile *c)
 
         if (c->fs_key->sample_alpha_to_coverage && c->output_color_var[0]) {
                 struct nir_variable *var = c->output_color_var[0];
-                struct qreg *color = &c->outputs[var->data.driver_location * 4];
+                unsigned index = v3d_get_location_index(c, var->data.location, true);
+                struct qreg *color = &c->outputs[index * 4];
 
                 vir_SETMSF_dest(c, vir_nop_reg(),
                                 vir_AND(c,
@@ -2278,14 +2279,6 @@ v3d_optimize_nir(struct v3d_compile *c, struct nir_shader *s)
         NIR_PASS(progress, s, nir_opt_sink, sink_opts);
 }
 
-static int
-driver_location_compare(const nir_variable *a, const nir_variable *b)
-{
-        return a->data.driver_location == b->data.driver_location ?
-               a->data.location_frac - b->data.location_frac :
-               a->data.driver_location - b->data.driver_location;
-}
-
 static struct qreg
 ntq_emit_vpm_read(struct v3d_compile *c, uint32_t num_components)
 {
@@ -2310,17 +2303,17 @@ ntq_setup_vs_inputs(struct v3d_compile *c)
                 /* No VS attribute array support. */
                 assert(MAX2(glsl_get_length(var->type), 1) == 1);
 
-                unsigned loc = var->data.driver_location;
+                unsigned index = v3d_get_location_index(c, var->data.location, false);
                 int start_component = var->data.location_frac;
                 int num_components = glsl_get_components(var->type);
 
-                c->vattr_sizes[loc] = MAX2(c->vattr_sizes[loc],
+                c->vattr_sizes[index] = MAX2(c->vattr_sizes[index],
                                            start_component + num_components);
 
                 /* Handle BGRA inputs */
                 if (start_component == 0 &&
                     c->vs_key->va_swap_rb_mask & (1 << var->data.location)) {
-                        c->vattr_sizes[loc] = MAX2(3, c->vattr_sizes[loc]);
+                        c->vattr_sizes[index] = MAX2(3, c->vattr_sizes[index]);
                 }
         }
 
@@ -2366,9 +2359,6 @@ program_reads_point_coord(struct v3d_compile *c)
 static void
 ntq_setup_gs_inputs(struct v3d_compile *c)
 {
-        nir_sort_variables_with_modes(c->s, driver_location_compare,
-                                      nir_var_shader_in);
-
         nir_foreach_shader_in_variable(var, c->s) {
                 /* All GS inputs are arrays with as many entries as vertices
                  * in the input primitive, but here we only care about the
@@ -2377,10 +2367,10 @@ ntq_setup_gs_inputs(struct v3d_compile *c)
                 assert(glsl_type_is_array(var->type));
                 const struct glsl_type *type = glsl_get_array_element(var->type);
                 unsigned var_len = glsl_count_vec4_slots(type, false, false);
-                unsigned loc = var->data.driver_location;
+                unsigned index = v3d_get_location_index(c, var->data.location, false);
 
                 resize_qreg_array(c, &c->inputs, &c->inputs_array_size,
-                                  (loc + var_len) * 4);
+                                  (index + var_len) * 4);
 
                 if (var->data.compact) {
                         for (unsigned j = 0; j < var_len; j++) {
@@ -2413,22 +2403,19 @@ ntq_setup_gs_inputs(struct v3d_compile *c)
 static void
 ntq_setup_fs_inputs(struct v3d_compile *c)
 {
-        nir_sort_variables_with_modes(c->s, driver_location_compare,
-                                      nir_var_shader_in);
-
         nir_foreach_shader_in_variable(var, c->s) {
                 unsigned var_len = glsl_count_vec4_slots(var->type, false, false);
-                unsigned loc = var->data.driver_location;
+                unsigned index = v3d_get_location_index(c, var->data.location, false);
 
                 uint32_t inputs_array_size = c->inputs_array_size;
-                uint32_t inputs_array_required_size = (loc + var_len) * 4;
+                uint32_t inputs_array_required_size = (index + var_len) * 4;
                 resize_qreg_array(c, &c->inputs, &c->inputs_array_size,
                                   inputs_array_required_size);
                 resize_interp_array(c, &c->interp, &inputs_array_size,
                                     inputs_array_required_size);
 
                 if (var->data.location == VARYING_SLOT_POS) {
-                        emit_fragcoord_input(c, loc);
+                        emit_fragcoord_input(c, index);
                 } else if (var->data.location == VARYING_SLOT_PRIMITIVE_ID &&
                            !c->fs_key->has_gs) {
                         /* If the fragment shader reads gl_PrimitiveID and we
@@ -2436,21 +2423,21 @@ ntq_setup_fs_inputs(struct v3d_compile *c)
                          * it then we program the hardware to inject it as
                          * an implicit varying. Take it from there.
                          */
-                        c->inputs[loc * 4] = c->primitive_id;
+                        c->inputs[index * 4] = c->primitive_id;
                 } else if (util_varying_is_point_coord(var->data.location,
                                                        c->fs_key->point_sprite_mask)) {
-                        c->inputs[loc * 4 + 0] = c->point_x;
-                        c->inputs[loc * 4 + 1] = c->point_y;
+                        c->inputs[index * 4 + 0] = c->point_x;
+                        c->inputs[index * 4 + 1] = c->point_y;
                 } else if (var->data.compact) {
                         for (int j = 0; j < var_len; j++)
-                                emit_compact_fragment_input(c, loc, var, j);
+                                emit_compact_fragment_input(c, index, var, j);
                 } else if (glsl_type_is_struct(glsl_without_array(var->type))) {
                         for (int j = 0; j < var_len; j++) {
-                           emit_fragment_input(c, loc, var, j, 4);
+                           emit_fragment_input(c, index, var, j, 4);
                         }
                 } else {
                         for (int j = 0; j < var_len; j++) {
-                                emit_fragment_input(c, loc, var, j, glsl_get_vector_elements(var->type));
+                                emit_fragment_input(c, index, var, j, glsl_get_vector_elements(var->type));
                         }
                 }
         }
@@ -2464,10 +2451,10 @@ ntq_setup_outputs(struct v3d_compile *c)
 
         nir_foreach_shader_out_variable(var, c->s) {
                 assert(glsl_type_is_vector_or_scalar(var->type));
-                unsigned loc = var->data.driver_location * 4;
+                unsigned index = v3d_get_location_index(c, var->data.location, true) * 4;
 
                 for (int i = 0; i < 4 - var->data.location_frac; i++) {
-                        add_output(c, loc + var->data.location_frac + i,
+                        add_output(c, index + var->data.location_frac + i,
                                    var->data.location,
                                    var->data.location_frac + i);
                 }
@@ -2489,10 +2476,10 @@ ntq_setup_outputs(struct v3d_compile *c)
                                             FRAG_RESULT_DATA0] = var;
                         break;
                 case FRAG_RESULT_DEPTH:
-                        c->output_position_index = loc;
+                        c->output_position_index = index;
                         break;
                 case FRAG_RESULT_SAMPLE_MASK:
-                        c->output_sample_mask_index = loc;
+                        c->output_sample_mask_index = index;
                         break;
                 }
         }
@@ -2796,8 +2783,9 @@ ntq_emit_load_input(struct v3d_compile *c, nir_intrinsic_instr *instr)
          * to avoid the temp and scratch lowering, which involves copying from
          * the input to the temp variable, possibly making code more optimal.
          */
-        unsigned offset =
-                nir_intrinsic_base(instr) + nir_src_as_uint(instr->src[0]);
+        unsigned offset = v3d_get_location_index(c, nir_intrinsic_io_semantics(instr).location, false);
+
+        offset += nir_src_as_uint(instr->src[0]);
 
         if (c->s->info.stage != MESA_SHADER_FRAGMENT) {
                /* Emit the LDVPM directly now, rather than at the top
@@ -2880,9 +2868,21 @@ static void
 ntq_emit_color_write(struct v3d_compile *c,
                      nir_intrinsic_instr *instr)
 {
-        unsigned offset = (nir_intrinsic_base(instr) +
-                           nir_src_as_uint(instr->src[1])) * 4 +
-                          nir_intrinsic_component(instr);
+        unsigned location  = nir_intrinsic_io_semantics(instr).location;
+        unsigned component = nir_intrinsic_component(instr);
+
+        unsigned offset = 0;
+        while (offset < c->outputs_array_size) {
+                struct v3d_varying_slot slot = c->output_slots[offset];
+                if (v3d_slot_get_slot(slot) == location &&
+                    v3d_slot_get_component(slot) == component) {
+                        break;
+                }
+                offset++;
+        }
+        assert(offset < c->outputs_array_size);
+
+        offset += nir_src_as_uint(instr->src[1]) * 4;
         for (int i = 0; i < instr->num_components; i++) {
                 c->outputs[offset + i] =
                         vir_MOV(c, ntq_get_src(c, instr->src[0], i));
@@ -2890,7 +2890,7 @@ ntq_emit_color_write(struct v3d_compile *c,
 }
 
 static void
-emit_store_output_gs(struct v3d_compile *c, nir_intrinsic_instr *instr)
+emit_store_vpm_gs(struct v3d_compile *c, nir_intrinsic_instr *instr)
 {
         assert(instr->num_components == 1);
 
@@ -2931,7 +2931,7 @@ emit_store_output_gs(struct v3d_compile *c, nir_intrinsic_instr *instr)
 }
 
 static void
-emit_store_output_vs(struct v3d_compile *c, nir_intrinsic_instr *instr)
+emit_store_vpm_vs(struct v3d_compile *c, nir_intrinsic_instr *instr)
 {
         assert(c->s->info.stage == MESA_SHADER_VERTEX);
         assert(instr->num_components == 1);
@@ -2954,14 +2954,12 @@ emit_store_output_vs(struct v3d_compile *c, nir_intrinsic_instr *instr)
 }
 
 static void
-ntq_emit_store_output(struct v3d_compile *c, nir_intrinsic_instr *instr)
+ntq_emit_store_vpm(struct v3d_compile *c, nir_intrinsic_instr *instr)
 {
-        if (c->s->info.stage == MESA_SHADER_FRAGMENT)
-               ntq_emit_color_write(c, instr);
-        else if (c->s->info.stage == MESA_SHADER_GEOMETRY)
-               emit_store_output_gs(c, instr);
+        if (c->s->info.stage == MESA_SHADER_GEOMETRY)
+               emit_store_vpm_gs(c, instr);
         else
-               emit_store_output_vs(c, instr);
+               emit_store_vpm_vs(c, instr);
 }
 
 /**
@@ -3649,8 +3647,13 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                ntq_emit_per_sample_color_write(c, instr);
                break;
 
-       case nir_intrinsic_store_output:
-                ntq_emit_store_output(c, instr);
+        case nir_intrinsic_store_output:
+                assert(c->s->info.stage == MESA_SHADER_FRAGMENT);
+                ntq_emit_color_write(c, instr);
+                break;
+
+        case nir_intrinsic_store_vpm_v3d:
+                ntq_emit_store_vpm(c, instr);
                 break;
 
         case nir_intrinsic_image_size:

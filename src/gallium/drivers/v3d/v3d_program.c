@@ -488,13 +488,38 @@ v3d_get_compiled_shader(struct v3d_context *v3d,
         shader = v3d_disk_cache_retrieve(v3d, key, uncompiled);
 #endif
         if (!shader) {
+                uint32_t prog_data_size = v3d_prog_data_size(s->info.stage);
                 shader = rzalloc(NULL, struct v3d_compiled_shader);
+                shader->prog_data.base = rzalloc_size(NULL, prog_data_size);
+
+                switch(s->info.stage) {
+                case MESA_SHADER_VERTEX:
+                        struct v3d_vs_key *vs_key = (struct v3d_vs_key *)key;
+                        if (vs_key->is_coord) {
+                                struct v3d_vs_prog_data *vs_prog_data = (struct v3d_vs_prog_data *) v3d->prog.vs->prog_data.vs;
+                                memcpy(shader->prog_data.vs->location_index_map,
+                                       vs_prog_data->location_index_map,
+                                       sizeof(shader->prog_data.vs->location_index_map));
+                        }
+                        break;
+                case MESA_SHADER_GEOMETRY:
+                        struct v3d_gs_key *gs_key = (struct v3d_gs_key *)key;
+                        if (gs_key->is_coord) {
+                                struct v3d_gs_prog_data *gs_prog_data = (struct v3d_gs_prog_data *) v3d->prog.gs->prog_data.gs;
+                                memcpy(shader->prog_data.gs->location_index_map,
+                                       gs_prog_data->location_index_map,
+                                       sizeof(shader->prog_data.gs->location_index_map));
+                        }
+                        break;
+                default:
+                        break;
+                }
 
                 int program_id = uncompiled->program_id;
                 uint64_t *qpu_insts;
 
                 qpu_insts = v3d_compile(v3d->screen->compiler, key,
-                                        &shader->prog_data.base, s,
+                                        shader->prog_data.base, s,
                                         v3d_shader_debug_output,
                                         v3d,
                                         program_id, variant_id,
@@ -880,12 +905,9 @@ v3d_update_compiled_vs(struct v3d_context *v3d, uint8_t prim_mode)
         uint64_t inputs_read = s->info.inputs_read;
         assert(util_bitcount(inputs_read) <= v3d->vtx->num_elements);
 
+        int driver_location = 0;
         while (inputs_read) {
                 int location = u_bit_scan64(&inputs_read);
-                nir_variable *var =
-                        nir_find_variable_with_location(s, nir_var_shader_in, location);
-                assert (var != NULL);
-                int driver_location = var->data.driver_location;
                 switch (v3d->vtx->pipe[driver_location].src_format) {
                 case PIPE_FORMAT_B8G8R8A8_UNORM:
                 case PIPE_FORMAT_B10G10R10A2_UNORM:
@@ -897,6 +919,7 @@ v3d_update_compiled_vs(struct v3d_context *v3d, uint8_t prim_mode)
                 default:
                         break;
                 }
+                driver_location++;
         }
 
         struct v3d_uncompiled_shader *shader_state = v3d->prog.bind_vs;
