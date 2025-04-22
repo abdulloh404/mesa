@@ -1972,33 +1972,31 @@ get_properties(const struct anv_physical_device *pdevice,
  *
  * The i915.ko driver has always reported 100% of the total available RAM.
  * The xe.ko driver changed its behavior after commit d2d5f6d57884 ("drm/xe:
- * Increase the XE_PL_TT watermark"), so we need to detect that and make a
- * choice based on it.
+ * Increase the XE_PL_TT watermark").
  */
 static uint64_t
 anv_restrict_sys_heap_size(struct anv_physical_device *device,
                            uint64_t kmd_reported_sram)
 {
-   if (device->info.kmd_type == INTEL_KMD_TYPE_XE) {
-      uint64_t sys_reported_sram;
-      if (!os_get_total_physical_memory(&sys_reported_sram))
-         return kmd_reported_sram;
+   uint64_t total_sram;
+   uint64_t limited_sram;
 
-      /* From what I could gather, kmd_reported_sram always seems to be
-       * exactly half of sys_reported_sram in older Kernels, but let's leave
-       * some room for imprecision here in case the interfaces chosen to
-       * report memory end up changing, accounting things differently somehow.
-       *
-       * If we detect an older Kernel (i.e., kmd_reported_sram == ~50% of
-       * sys_reported_sram) we just return the values reported by the KMD
-       * since they are already restricted. If we detect a newer Kernel, we
-       * deal with the value below, along with i915.ko (which is expected to
-       * always report 100% of SRAM).
+   if (device->info.kmd_type == INTEL_KMD_TYPE_XE) {
+      /* The xe.ko kmd_reported_sram fraction of total_sram
+       * is unreliable, and currently depends on whether the
+       * TTM system memory limit is bypassed or not.
+       * So for the purpose of carving out a fraction of
+       * total_sram for the rest of the system, instead
+       * rely on the total amount of sram reported by the
+       * system itself.
        */
-      uint64_t ratio = kmd_reported_sram * 10 / sys_reported_sram;
-      assert(ratio <= 11);
-      if (ratio <= 6)
+      if (!os_get_total_physical_memory(&total_sram))
          return kmd_reported_sram;
+   } else {
+      /* The i915.ko driver always reports the total system
+       * memory.
+       */
+      total_sram = kmd_reported_sram;
    }
 
    const char *env_limit = os_get_option("ANV_SYS_MEM_LIMIT");
@@ -2009,13 +2007,15 @@ anv_restrict_sys_heap_size(struct anv_physical_device *device,
       else if (limit_percent > 100)
          limit_percent = 100;
 
-      return kmd_reported_sram * limit_percent / 100;
+      limited_sram = total_sram * limit_percent / 100;
+   } else {
+      if (total_sram <= 4ull * 1024ull * 1024ull * 1024ull)
+         limited_sram = total_sram / 2;
+      else
+         limited_sram = total_sram * 3 / 4;
    }
 
-   if (kmd_reported_sram <= 4ull * 1024ull * 1024ull * 1024ull)
-      return kmd_reported_sram / 2;
-   else
-      return kmd_reported_sram * 3 / 4;
+   return MIN2(limited_sram, kmd_reported_sram);
 }
 
 static VkResult MUST_CHECK
