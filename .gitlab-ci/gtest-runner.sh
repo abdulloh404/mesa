@@ -6,7 +6,7 @@
 
 set -ex
 
-INSTALL=$PWD/install
+INSTALL=/install
 
 export PATH=/va/bin:$PATH
 

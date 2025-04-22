@@ -16,7 +16,7 @@ if [ -z "$GPU_VERSION" ]; then
    exit 1
 fi
 
-INSTALL=$(realpath -s "$PWD"/install)
+INSTALL=/install
 
 # Set up the driver environment.
 export LD_LIBRARY_PATH="$INSTALL"/lib/:$LD_LIBRARY_PATH

@@ -7,7 +7,7 @@ if [ -z "$VK_DRIVER" ]; then
    exit 1
 fi
 
-INSTALL=$PWD/install
+INSTALL=/install
 
 # Set up the driver environment.
 export LD_LIBRARY_PATH="$INSTALL/lib/"

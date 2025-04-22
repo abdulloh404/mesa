@@ -23,7 +23,7 @@ fi
 # Are we using the right vkd3d-proton version?
 ci_tag_test_time_check "VKD3D_PROTON_TAG"
 
-INSTALL=$(realpath -s "$PWD"/install)
+INSTALL=/install
 
 # Set up the driver environment.
 # Modifiying here directly LD_LIBRARY_PATH may cause problems when

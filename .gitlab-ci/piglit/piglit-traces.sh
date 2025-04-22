@@ -15,7 +15,7 @@ export PAGER=cat  # FIXME: export everywhere
 # Check we're using the version of Piglit we think we are
 ci_tag_test_time_check "PIGLIT_TAG"
 
-INSTALL=$(realpath -s "$PWD"/install)
+INSTALL=/install
 
 export PIGLIT_REPLAY_DESCRIPTION_FILE="$INSTALL/$PIGLIT_TRACES_FILE"
 

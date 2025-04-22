@@ -17,10 +17,10 @@ zink-lavapipe:
     # Enable validation (except for on piglit, see deqp-zink-lavapipe.toml), logging
     # to stdout and aborting on unknown failures.
     ZINK_DEBUG: validation
-    XVFB_SCRIPT: "VK_DRIVER=lvp install/deqp-runner.sh"
+    XVFB_SCRIPT: "VK_DRIVER=lvp /install/deqp-runner.sh"
   script: |
-    export LD_LIBRARY_PATH="$CI_PROJECT_DIR/install/lib"
-    export LIBGL_DRIVERS_PATH="$CI_PROJECT_DIR/install/lib/dri"
+    export LD_LIBRARY_PATH="/install/lib"
+    export LIBGL_DRIVERS_PATH="/install/lib/dri"
     xvfb-run --server-args='-noreset' bash -c ". $SCRIPTS_DIR/setup-test-env.sh && ${XVFB_SCRIPT}"
 
 zink-venus-lavapipe:
@@ -41,10 +41,10 @@ zink-venus-lavapipe:
     LP_NUM_THREADS: 2
     CROSVM_MEMORY: 12288
     CROSVM_CPU: $FDO_CI_CONCURRENT
-    XVFB_SCRIPT: "./install/crosvm-runner.sh ./install/deqp-runner.sh"
+    XVFB_SCRIPT: "/install/crosvm-runner.sh /install/deqp-runner.sh"
   script: |
-    export LD_LIBRARY_PATH="$CI_PROJECT_DIR/install/lib"
-    export LIBGL_DRIVERS_PATH="$CI_PROJECT_DIR/install/lib/dri"
+    export LD_LIBRARY_PATH="/install/lib"
+    export LIBGL_DRIVERS_PATH="/install/lib/dri"
     xvfb-run --server-args='-noreset' bash -c ". $SCRIPTS_DIR/setup-test-env.sh && ${XVFB_SCRIPT}"
 
 zink-venus-lavapipe-full:

@@ -289,7 +289,7 @@
 
 .broadcom-test:
   script:
-    - ./install/bare-metal/poe-powered.sh
+    - /install/bare-metal/poe-powered.sh
   variables:
     BOOT_PHASE_TIMEOUT_SECONDS: 90
     HWCI_TEST_SCRIPT: "/install/deqp-runner.sh"
