@@ -94,7 +94,10 @@ modifier_is_supported(const struct intel_device_info *devinfo,
    /* Check for basic device support. */
    switch (modifier) {
    case DRM_FORMAT_MOD_LINEAR:
+      break;
    case I915_FORMAT_MOD_X_TILED:
+      if (devinfo->verx10 < 125)
+         return false;
       break;
    case I915_FORMAT_MOD_Y_TILED:
       if (devinfo->ver <= 8 && (bind & PIPE_BIND_SCANOUT))
