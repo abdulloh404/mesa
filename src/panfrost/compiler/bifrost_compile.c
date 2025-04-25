@@ -1262,7 +1262,8 @@ bi_emit_store_vary(bi_builder *b, nir_intrinsic_instr *instr)
       if (output_type == VA_SHADER_OUTPUT_ATTRIB)
          index_offset += 4;
 
-      if (sem.location == VARYING_SLOT_LAYER) {
+      if (sem.location == VARYING_SLOT_LAYER ||
+          sem.location == VARYING_SLOT_VIEWPORT) {
          assert(nr == 1 && src_bit_sz == 32);
          src_bit_sz = 8;
          pos_attr_offset = 2;
