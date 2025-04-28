@@ -4131,6 +4131,19 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                               vir_uniform(c, QUNIFORM_PRINTF_ADDR, 0));
                 break;
 #endif
+        case nir_intrinsic_load_frag_coord:
+                ntq_store_def(c, &instr->def, 0, vir_FXCD(c));
+                ntq_store_def(c, &instr->def, 1, vir_FYCD(c));
+
+                /* Avoid setting reads_z if we don't have to */
+                uint32_t components_read = nir_def_components_read(&instr->def);
+                if (components_read & 0xc) {
+                        ntq_store_def(c, &instr->def, 2, vir_MOV(c, c->payload_z));
+                        ntq_store_def(c, &instr->def, 3, vir_RECIP(c, c->payload_z));
+                        c->reads_z = true;
+                }
+                break;
+
         default:
                 fprintf(stderr, "Unknown intrinsic: ");
                 nir_print_instr(&instr->instr, stderr);
