@@ -513,77 +513,96 @@ prepare_vp(struct panvk_cmd_buffer *cmdbuf)
 {
    struct cs_builder *b =
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
-   const VkViewport *viewport =
-      &cmdbuf->vk.dynamic_graphics_state.vp.viewports[0];
-   const VkRect2D *scissor = &cmdbuf->vk.dynamic_graphics_state.vp.scissors[0];
 
-   /* XXX: Switch scissor_array_enable to true and use array based variant
-    * for future proofness */
+   uint8_t vp_count = cmdbuf->vk.dynamic_graphics_state.vp.viewport_count;
+   assert(vp_count == cmdbuf->vk.dynamic_graphics_state.vp.scissor_count);
 
-   if (dyn_gfx_state_dirty(cmdbuf, VP_SCISSORS)) {
-      struct mali_scissor_packed scissor_box;
-      pan_pack(&scissor_box, SCISSOR, cfg) {
-         assert(scissor->offset.x >= 0 && scissor->offset.y >= 0);
+   struct panfrost_ptr scissor_box_ptr =
+      panvk_cmd_alloc_desc_array(cmdbuf, vp_count, SCISSOR);
+   struct mali_scissor_packed *scissor_boxes = scissor_box_ptr.cpu;
 
-         int minx = scissor->offset.x;
-         int miny = scissor->offset.y;
-         int maxx = scissor->offset.x + scissor->extent.width;
-         int maxy = scissor->offset.y + scissor->extent.height;
+   struct panfrost_ptr mali_viewport_ptr =
+      panvk_cmd_alloc_desc_array(cmdbuf, vp_count, VIEWPORT);
+   struct mali_viewport_packed *viewports = mali_viewport_ptr.cpu;
 
-         /* Make sure we don't end up with a max < min when width/height is 0 */
-         maxx = maxx > minx ? maxx - 1 : maxx;
-         maxy = maxy > miny ? maxy - 1 : maxy;
+   for (uint32_t i = 0; i < MIN2(vp_count, MAX_VIEWPORTS); i++) {
+      const VkViewport *viewport =
+         &cmdbuf->vk.dynamic_graphics_state.vp.viewports[i];
+      const VkRect2D *scissor =
+         &cmdbuf->vk.dynamic_graphics_state.vp.scissors[i];
 
-         /* Clamp scissor to valid range */
-         cfg.scissor_minimum_x = CLAMP(minx, 0, UINT16_MAX);
-         cfg.scissor_minimum_y = CLAMP(miny, 0, UINT16_MAX);
-         cfg.scissor_maximum_x = CLAMP(maxx, 0, UINT16_MAX);
-         cfg.scissor_maximum_y = CLAMP(maxy, 0, UINT16_MAX);
+      /* XXX: Switch scissor_array_enable to true and use array based variant
+       * for future proofness */
+
+      if (dyn_gfx_state_dirty(cmdbuf, VP_SCISSORS)) {
+         pan_pack(&scissor_boxes[i], SCISSOR, cfg) {
+            assert(scissor->offset.x >= 0 && scissor->offset.y >= 0);
+
+            int minx = scissor->offset.x;
+            int miny = scissor->offset.y;
+            int maxx = scissor->offset.x + scissor->extent.width;
+            int maxy = scissor->offset.y + scissor->extent.height;
+
+            /* Make sure we don't end up with a max < min when width/height
+             * is 0
+             */
+            maxx = maxx > minx ? maxx - 1 : maxx;
+            maxy = maxy > miny ? maxy - 1 : maxy;
+
+            /* Clamp scissor to valid range */
+            cfg.scissor_minimum_x = CLAMP(minx, 0, UINT16_MAX);
+            cfg.scissor_minimum_y = CLAMP(miny, 0, UINT16_MAX);
+            cfg.scissor_maximum_x = CLAMP(maxx, 0, UINT16_MAX);
+            cfg.scissor_maximum_y = CLAMP(maxy, 0, UINT16_MAX);
+         }
       }
 
-      struct mali_scissor_packed *scissor_box_ptr = &scissor_box;
+      if (dyn_gfx_state_dirty(cmdbuf, VP_VIEWPORTS) ||
+          dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_CLIP_ENABLE) ||
+          dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_CLAMP_ENABLE)) {
+         pan_pack(&viewports[i], VIEWPORT, cfg) {
+            /* The spec says "width must be greater than 0.0" */
+            assert(viewport->width >= 0);
+            int minx = (int)viewport->x;
+            int maxx = (int)(viewport->x + viewport->width);
+
+            /* Viewport height can be negative */
+            int miny =
+               MIN2((int)viewport->y, (int)(viewport->y + viewport->height));
+            int maxy =
+               MAX2((int)viewport->y, (int)(viewport->y + viewport->height));
+
+            /* Make sure we don't end up with a max < min when width/height
+             * is 0
+             */
+            maxx = maxx > minx ? maxx - 1 : maxx;
+            maxy = maxy > miny ? maxy - 1 : maxy;
+
+            /* Clamp viewport to valid range */
+            cfg.min_x = CLAMP(minx, 0, UINT16_MAX);
+            cfg.min_y = CLAMP(miny, 0, UINT16_MAX);
+            cfg.max_x = CLAMP(maxx, 0, UINT16_MAX);
+            cfg.max_y = CLAMP(maxy, 0, UINT16_MAX);
+
+            struct panvk_graphics_sysvals *sysvals = &cmdbuf->state.gfx.sysvals;
+            float z_min = sysvals->viewports.offset[i].z;
+            float z_max = z_min + sysvals->viewports.scale[i].z;
+            cfg.min_depth = CLAMP(z_min, 0.0f, 1.0f);
+            cfg.max_depth = CLAMP(z_max, 0.0f, 1.0f);
+         }
+      }
+   }
+
+   if (dyn_gfx_state_dirty(cmdbuf, VP_SCISSORS)) {
       cs_move64_to(b, cs_sr_reg64(b, IDVS, SCISSOR_BOX),
-                   *((uint64_t *)scissor_box_ptr));
+                   scissor_box_ptr.gpu | ((uint64_t)vp_count << 56));
    }
 
    if (dyn_gfx_state_dirty(cmdbuf, VP_VIEWPORTS) ||
        dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_CLIP_ENABLE) ||
        dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_CLAMP_ENABLE)) {
-      struct mali_viewport_packed mali_viewport;
-      pan_pack(&mali_viewport, VIEWPORT, cfg) {
-         /* The spec says "width must be greater than 0.0" */
-         assert(viewport->width >= 0);
-         int minx = (int)viewport->x;
-         int maxx = (int)(viewport->x + viewport->width);
-
-         /* Viewport height can be negative */
-         int miny =
-            MIN2((int)viewport->y, (int)(viewport->y + viewport->height));
-         int maxy =
-            MAX2((int)viewport->y, (int)(viewport->y + viewport->height));
-
-         /* Make sure we don't end up with a max < min when width/height is 0 */
-         maxx = maxx > minx ? maxx - 1 : maxx;
-         maxy = maxy > miny ? maxy - 1 : maxy;
-
-         /* Clamp viewport to valid range */
-         cfg.min_x = CLAMP(minx, 0, UINT16_MAX);
-         cfg.min_y = CLAMP(miny, 0, UINT16_MAX);
-         cfg.max_x = CLAMP(maxx, 0, UINT16_MAX);
-         cfg.max_y = CLAMP(maxy, 0, UINT16_MAX);
-
-         struct panvk_graphics_sysvals *sysvals = &cmdbuf->state.gfx.sysvals;
-         float z_min = sysvals->viewport.offset.z;
-         float z_max = z_min + sysvals->viewport.scale.z;
-         cfg.min_depth = CLAMP(z_min, 0.0f, 1.0f);
-         cfg.max_depth = CLAMP(z_max, 0.0f, 1.0f);
-      }
-
-      uint64_t *mali_viewport_ptr = (uint64_t *)&mali_viewport;
       cs_move64_to(b, cs_sr_reg64(b, IDVS, VIEWPORT_HIGH),
-                   mali_viewport_ptr[0]);
-      cs_move64_to(b, cs_sr_reg64(b, IDVS, VIEWPORT_LOW),
-                   mali_viewport_ptr[1]);
+                   mali_viewport_ptr.gpu | ((uint64_t)vp_count << 56));
    }
 }
 #else
@@ -592,59 +611,73 @@ prepare_vp(struct panvk_cmd_buffer *cmdbuf)
 {
    struct cs_builder *b =
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
-   const VkViewport *viewport =
-      &cmdbuf->vk.dynamic_graphics_state.vp.viewports[0];
-   const VkRect2D *scissor = &cmdbuf->vk.dynamic_graphics_state.vp.scissors[0];
 
-   if (dyn_gfx_state_dirty(cmdbuf, VP_VIEWPORTS) ||
-       dyn_gfx_state_dirty(cmdbuf, VP_SCISSORS)) {
-      struct mali_scissor_packed scissor_box;
-      pan_pack(&scissor_box, SCISSOR, cfg) {
+   uint8_t vp_count = cmdbuf->vk.dynamic_graphics_state.vp.viewport_count;
+   assert(vp_count == cmdbuf->vk.dynamic_graphics_state.vp.scissor_count);
 
-         /* The spec says "width must be greater than 0.0" */
-         assert(viewport->width >= 0);
-         int minx = (int)viewport->x;
-         int maxx = (int)(viewport->x + viewport->width);
+   struct panfrost_ptr ptr =
+      panvk_cmd_alloc_desc_array(cmdbuf, vp_count, SCISSOR);
+   struct mali_scissor_packed *scissor_boxes = ptr.cpu;
 
-         /* Viewport height can be negative */
-         int miny =
-            MIN2((int)viewport->y, (int)(viewport->y + viewport->height));
-         int maxy =
-            MAX2((int)viewport->y, (int)(viewport->y + viewport->height));
+   for (uint32_t i = 0; i < MIN2(vp_count, MAX_VIEWPORTS); i++) {
+      const VkViewport *viewport =
+         &cmdbuf->vk.dynamic_graphics_state.vp.viewports[i];
+      const VkRect2D *scissor =
+         &cmdbuf->vk.dynamic_graphics_state.vp.scissors[i];
 
-         assert(scissor->offset.x >= 0 && scissor->offset.y >= 0);
-         minx = MAX2(scissor->offset.x, minx);
-         miny = MAX2(scissor->offset.y, miny);
-         maxx = MIN2(scissor->offset.x + scissor->extent.width, maxx);
-         maxy = MIN2(scissor->offset.y + scissor->extent.height, maxy);
+      if (dyn_gfx_state_dirty(cmdbuf, VP_VIEWPORTS) ||
+          dyn_gfx_state_dirty(cmdbuf, VP_SCISSORS)) {
+         pan_pack(&scissor_boxes[i], SCISSOR, cfg) {
 
-         /* Make sure we don't end up with a max < min when width/height is 0 */
-         maxx = maxx > minx ? maxx - 1 : maxx;
-         maxy = maxy > miny ? maxy - 1 : maxy;
+            /* The spec says "width must be greater than 0.0" */
+            assert(viewport->width >= 0);
+            int minx = (int)viewport->x;
+            int maxx = (int)(viewport->x + viewport->width);
 
-         /* Clamp viewport scissor to valid range */
-         cfg.scissor_minimum_x = CLAMP(minx, 0, UINT16_MAX);
-         cfg.scissor_minimum_y = CLAMP(miny, 0, UINT16_MAX);
-         cfg.scissor_maximum_x = CLAMP(maxx, 0, UINT16_MAX);
-         cfg.scissor_maximum_y = CLAMP(maxy, 0, UINT16_MAX);
+            /* Viewport height can be negative */
+            int miny =
+               MIN2((int)viewport->y, (int)(viewport->y + viewport->height));
+            int maxy =
+               MAX2((int)viewport->y, (int)(viewport->y + viewport->height));
+
+            assert(scissor->offset.x >= 0 && scissor->offset.y >= 0);
+            minx = MAX2(scissor->offset.x, minx);
+            miny = MAX2(scissor->offset.y, miny);
+            maxx = MIN2(scissor->offset.x + scissor->extent.width, maxx);
+            maxy = MIN2(scissor->offset.y + scissor->extent.height, maxy);
+
+            /* Make sure we don't end up with a max < min when width/height
+             * is 0
+             */
+            maxx = maxx > minx ? maxx - 1 : maxx;
+            maxy = maxy > miny ? maxy - 1 : maxy;
+
+            /* Clamp viewport scissor to valid range */
+            cfg.scissor_minimum_x = CLAMP(minx, 0, UINT16_MAX);
+            cfg.scissor_minimum_y = CLAMP(miny, 0, UINT16_MAX);
+            cfg.scissor_maximum_x = CLAMP(maxx, 0, UINT16_MAX);
+            cfg.scissor_maximum_y = CLAMP(maxy, 0, UINT16_MAX);
+         }
       }
 
-      struct mali_scissor_packed *scissor_box_ptr = &scissor_box;
-      cs_move64_to(b, cs_sr_reg64(b, IDVS, SCISSOR_BOX),
-                   *((uint64_t *)scissor_box_ptr));
+      if (dyn_gfx_state_dirty(cmdbuf, VP_VIEWPORTS) ||
+          dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_CLIP_ENABLE) ||
+          dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_CLAMP_ENABLE)) {
+         struct panvk_graphics_sysvals *sysvals = &cmdbuf->state.gfx.sysvals;
+
+         float z_min = sysvals->viewports.offset[i].z;
+         float z_max = z_min + sysvals->viewports.scale[i].z;
+         cs_move32_to(b, cs_sr_reg32(b, IDVS, LOW_DEPTH_CLAMP),
+                      fui(MIN2(z_min, z_max)));
+         cs_move32_to(b, cs_sr_reg32(b, IDVS, HIGH_DEPTH_CLAMP),
+                      fui(MAX2(z_min, z_max)));
+      }
    }
 
    if (dyn_gfx_state_dirty(cmdbuf, VP_VIEWPORTS) ||
-       dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_CLIP_ENABLE) ||
-       dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_CLAMP_ENABLE)) {
-      struct panvk_graphics_sysvals *sysvals = &cmdbuf->state.gfx.sysvals;
-
-      float z_min = sysvals->viewport.offset.z;
-      float z_max = z_min + sysvals->viewport.scale.z;
-      cs_move32_to(b, cs_sr_reg32(b, IDVS, LOW_DEPTH_CLAMP),
-                   fui(MIN2(z_min, z_max)));
-      cs_move32_to(b, cs_sr_reg32(b, IDVS, HIGH_DEPTH_CLAMP),
-                   fui(MAX2(z_min, z_max)));
+       dyn_gfx_state_dirty(cmdbuf, VP_SCISSORS)) {
+      cs_move64_to(b, cs_sr_reg64(b, IDVS, SCISSOR_BOX),
+                   ptr.gpu | ((uint64_t)vp_count << 56));
    }
 }
 #endif
@@ -1847,6 +1880,7 @@ set_tiler_idvs_flags(struct cs_builder *b, struct panvk_cmd_buffer *cmdbuf,
       ia->primitive_topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
    bool multiview = cmdbuf->state.gfx.render.view_mask;
    bool writes_layer = vs->info.outputs_written & VARYING_BIT_LAYER;
+   bool writes_viewport = vs->info.outputs_written & VARYING_BIT_VIEWPORT;
 
    /* Multiview shaders depend on the FIFO format for indexing per-view
     * output writes. We don't currently patch these offsets in the no_psiz
@@ -1872,6 +1906,7 @@ set_tiler_idvs_flags(struct cs_builder *b, struct panvk_cmd_buffer *cmdbuf,
 #endif
 
          cfg.layer_index_enable = writes_layer;
+         cfg.scissor_array_enable = writes_viewport;
 
          cfg.position_fifo_format = extended_fifo
             ? MALI_FIFO_FORMAT_EXTENDED
@@ -2221,7 +2256,7 @@ panvk_cmd_draw_indirect(struct panvk_cmd_buffer *cmdbuf,
     *
     * Multiview is limited to 8 layers, and so will always fit in one TD.
     * Therefore layered rendering is allowed with multiview. */
-   assert(cmdbuf->state.gfx.render.layer_count <= 1 ||
+   assert(cmdbuf->state.gfx.render.layer_count == 1 ||
           cmdbuf->state.gfx.render.view_mask);
 
    /* Force a new push uniform block to be allocated */
@@ -2547,7 +2582,7 @@ panvk_per_arch(cmd_inherit_render_state)(
    cmdbuf->state.gfx.render.view_mask = inheritance_info->viewMask;
    cmdbuf->state.gfx.render.layer_count = inheritance_info->viewMask ?
       util_last_bit(inheritance_info->viewMask) :
-      0;
+      0; /* TODO */
 
    /* If a draw was performed, the inherited sample count should match our current sample count */
    assert(fbinfo->nr_samples == 0 || inheritance_info->rasterizationSamples == fbinfo->nr_samples);

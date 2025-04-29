@@ -68,6 +68,8 @@ struct panvk_input_attachment_info {
 
 #define aligned_u64 __attribute__((aligned(sizeof(uint64_t)))) uint64_t
 
+#define MAX_VIEWPORTS (PAN_ARCH >= 10 ? 5 : 1)
+
 struct panvk_graphics_sysvals {
    struct {
       float constants[4];
@@ -76,8 +78,8 @@ struct panvk_graphics_sysvals {
    struct {
       struct {
          float x, y, z;
-      } scale, offset;
-   } viewport;
+      } scale[MAX_VIEWPORTS], offset[MAX_VIEWPORTS];
+   } viewports;
 
    struct {
 #if PAN_ARCH <= 7

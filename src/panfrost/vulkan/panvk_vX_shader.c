@@ -67,6 +67,32 @@ struct panvk_lower_sysvals_context {
    const struct vk_graphics_pipeline_state *state;
 };
 
+static nir_def *
+find_viewport_index(nir_shader *shader)
+{
+   assert(shader->info.stage == MESA_SHADER_VERTEX);
+
+   nir_foreach_function_impl(impl, shader) {
+      nir_foreach_block(block, impl) {
+         nir_foreach_instr_safe(instr, block) {
+            if (instr->type != nir_instr_type_intrinsic)
+               continue;
+            nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+
+            if (intrin->intrinsic != nir_intrinsic_store_output)
+               continue;
+
+            nir_io_semantics sem = nir_intrinsic_io_semantics(intrin);
+
+            if (sem.location == VARYING_SLOT_VIEWPORT)
+               return intrin->src[1].ssa;
+         }
+      }
+   }
+
+   return NULL;
+}
+
 static bool
 panvk_lower_sysvals(nir_builder *b, nir_instr *instr, void *data)
 {
@@ -77,6 +103,7 @@ panvk_lower_sysvals(nir_builder *b, nir_instr *instr, void *data)
    nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
    unsigned bit_size = intr->def.bit_size;
    nir_def *val = NULL;
+   nir_def *vp_index = NULL;
    b->cursor = nir_before_instr(instr);
 
    switch (intr->intrinsic) {
@@ -90,10 +117,24 @@ panvk_lower_sysvals(nir_builder *b, nir_instr *instr, void *data)
       val = load_sysval(b, compute, bit_size, local_group_size);
       break;
    case nir_intrinsic_load_viewport_scale:
-      val = load_sysval(b, graphics, bit_size, viewport.scale);
+      if (b->shader->info.stage == MESA_SHADER_VERTEX)
+         vp_index = find_viewport_index(b->shader);
+
+      if (vp_index)
+         val = load_sysval_entry(b, graphics, bit_size,
+                                 viewports.scale, vp_index);
+      else
+         val = load_sysval(b, graphics, bit_size, viewports.scale[0]);
       break;
    case nir_intrinsic_load_viewport_offset:
-      val = load_sysval(b, graphics, bit_size, viewport.offset);
+      if (b->shader->info.stage == MESA_SHADER_VERTEX)
+         vp_index = find_viewport_index(b->shader);
+
+      if (vp_index)
+         val = load_sysval_entry(b, graphics, bit_size,
+                                 viewports.offset, vp_index);
+      else
+         val = load_sysval(b, graphics, bit_size, viewports.offset[0]);
       break;
    case nir_intrinsic_load_first_vertex:
       val = load_sysval(b, graphics, bit_size, vs.first_vertex);
@@ -236,7 +277,8 @@ lower_gl_pos_layer_writes(nir_builder *b, nir_instr *instr, void *data)
        src_var->data.mode != nir_var_shader_temp)
       return false;
 
-   if (dst_var->data.location == VARYING_SLOT_LAYER) {
+   if (dst_var->data.location == VARYING_SLOT_LAYER ||
+       dst_var->data.location == VARYING_SLOT_VIEWPORT) {
       /* We don't really write the layer, we just make sure primitives are
        * discarded if gl_Layer doesn't match the layer passed to the draw.
        */
@@ -275,11 +317,13 @@ lower_layer_writes(nir_shader *nir)
    nir_foreach_variable_with_modes(var, nir,
                                    nir_var_shader_out | nir_var_shader_temp) {
       if (var->data.mode == nir_var_shader_out &&
-          var->data.location == VARYING_SLOT_LAYER)
+          (var->data.location == VARYING_SLOT_LAYER ||
+           var->data.location == VARYING_SLOT_VIEWPORT))
          has_layer_var = true;
 
       if (var->data.mode == nir_var_shader_temp &&
-          var->data.location == VARYING_SLOT_LAYER)
+          (var->data.location == VARYING_SLOT_LAYER ||
+           var->data.location == VARYING_SLOT_VIEWPORT))
          temp_layer_var = var;
    }
 
@@ -845,6 +889,9 @@ panvk_lower_nir(struct panvk_device *dev, nir_shader *nir,
       fprintf(stderr, "translated nir:\n");
       nir_print_shader(nir, stderr);
    }
+
+   if (stage == MESA_SHADER_VERTEX)
+      NIR_PASS(_, nir, pan_nir_move_viewport_store);
 
    pan_shader_preprocess(nir, compile_input->gpu_id);
 

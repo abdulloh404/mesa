@@ -676,8 +676,8 @@ panvk_emit_viewport(struct panvk_cmd_buffer *cmdbuf,
    struct panvk_graphics_sysvals *sysvals = &cmdbuf->state.gfx.sysvals;
    const VkViewport *viewport = &vp->viewports[0];
    const VkRect2D *scissor = &vp->scissors[0];
-   float minz = sysvals->viewport.offset.z;
-   float maxz = minz + sysvals->viewport.scale.z;
+   float minz = sysvals->viewports.offset[0].z;
+   float maxz = minz + sysvals->viewports.scale[0].z;
 
    /* The spec says "width must be greater than 0.0" */
    assert(viewport->width >= 0);
