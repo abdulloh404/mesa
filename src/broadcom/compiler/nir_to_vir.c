@@ -4125,7 +4125,12 @@ ntq_emit_intrinsic(struct v3d_compile *c, nir_intrinsic_instr *instr)
                 ntq_store_def(c, &instr->def, 0,
                               vir_FTOC(c, ntq_get_src(c, instr->src[0], 0)));
                 break;
-
+#if MESA_DEBUG
+        case nir_intrinsic_load_printf_buffer_address:
+                ntq_store_def(c, &instr->def, 0,
+                              vir_uniform(c, QUNIFORM_PRINTF_ADDR, 0));
+                break;
+#endif
         default:
                 fprintf(stderr, "Unknown intrinsic: ");
                 nir_print_instr(&instr->instr, stderr);
