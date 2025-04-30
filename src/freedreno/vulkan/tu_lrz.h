@@ -108,6 +108,11 @@ tu_lrz_disable_during_renderpass(struct tu_cmd_buffer *cmd,
 
 template <chip CHIP>
 void
+tu_clear_lrz_during_renderpass(struct tu_cmd_buffer *cmd,
+                               float clear_value);
+
+template <chip CHIP>
+void
 tu_lrz_flush_valid_during_renderpass(struct tu_cmd_buffer *cmd,
                                      struct tu_cs *cs);
 

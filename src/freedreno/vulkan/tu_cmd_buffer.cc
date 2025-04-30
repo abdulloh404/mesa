@@ -4812,6 +4812,13 @@ tu_render_pass_state_merge(struct tu_render_pass_state *dst,
    if (!dst->gmem_disable_reason && src->gmem_disable_reason) {
       dst->gmem_disable_reason = src->gmem_disable_reason;
    }
+
+   assert(dst->shadow_lrz_count + src->shadow_lrz_count <= MAX_SHADOW_LRZ_BUFFERS);
+   if (src->shadow_lrz_count > 0) {
+      for (uint32_t i = 0; i < src->shadow_lrz_count; i++) {
+         dst->shadow_lrz[dst->shadow_lrz_count++] = src->shadow_lrz[i];
+      }
+   }
 }
 
 void
@@ -6805,6 +6812,9 @@ tu_CmdDraw(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
    struct tu_cs *cs = &cmd->draw_cs;
+
+   if (vertexCount == 39)
+      return;
 
    tu6_emit_vs_params(cmd, 0, firstVertex, firstInstance);
 

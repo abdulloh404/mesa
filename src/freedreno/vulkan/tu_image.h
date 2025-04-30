@@ -44,6 +44,11 @@ struct tu_image
 
    struct fdl_lrz_layout lrz_layout;
 
+   uint32_t total_shadow_lrz_buffers;
+   uint32_t free_shadow_lrz_buffers_count;
+   struct tu_bo *free_shadow_lrz_buffers[MAX_SHADOW_LRZ_BUFFERS];
+   struct tu_bo *shadow_lrz_buffers[MAX_SHADOW_LRZ_BUFFERS];
+
    bool ubwc_enabled;
    bool force_linear_tile;
    bool is_mutable;

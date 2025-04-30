@@ -41,7 +41,8 @@
  *   - Depth Write + changing direction of depth test
  *      e.g. from OP_GREATER to OP_LESS;
  *   - Depth Write + OP_ALWAYS or OP_NOT_EQUAL;
- *   - Clearing depth with vkCmdClearAttachments;
+ *   - Clearing depth with vkCmdClearAttachments
+ *      (not always, see tu_clear_lrz_during_renderpass);
  *   - Depth image is a target of blit commands.
  *   - (pre-a650) Not clearing depth attachment with LOAD_OP_CLEAR;
  *   - (pre-a650) Using secondary command buffers;
@@ -102,6 +103,30 @@ tu_lrz_write_disable_reason(struct tu_cmd_buffer *cmd, const char *reason) {
 
 template <chip CHIP>
 static void
+tu6_emit_lrz_buffer_for_iova(struct tu_cs *cs,
+                             struct tu_image *depth_image,
+                             uint64_t lrz_iova)
+{
+   fdl_lrz_layout *lrz_layout = &depth_image->lrz_layout;
+   uint64_t lrz_fc_iova = lrz_iova + (lrz_layout->lrz_fc_offset - lrz_layout->lrz_offset);
+   if (!lrz_layout->lrz_fc_offset)
+      lrz_fc_iova = 0;
+
+   tu_cs_emit_regs(
+      cs, A6XX_GRAS_LRZ_BUFFER_BASE(.qword = lrz_iova),
+      A6XX_GRAS_LRZ_BUFFER_PITCH(.pitch = lrz_layout->lrz_pitch,
+                                 .array_pitch = lrz_layout->lrz_layer_size),
+      A6XX_GRAS_LRZ_FAST_CLEAR_BUFFER_BASE(.qword = lrz_fc_iova));
+
+   if (CHIP >= A7XX) {
+      tu_cs_emit_regs(cs, A7XX_GRAS_LRZ_DEPTH_BUFFER_INFO(
+         .depth_format = tu6_pipe2depth(depth_image->vk.format)
+      ));
+   }
+}
+
+template <chip CHIP>
+static void
 tu6_emit_lrz_buffer(struct tu_cs *cs, struct tu_image *depth_image)
 {
    if (!depth_image) {
@@ -116,24 +141,9 @@ tu6_emit_lrz_buffer(struct tu_cs *cs, struct tu_image *depth_image)
       return;
    }
 
-   uint64_t lrz_iova = depth_image->iova + depth_image->lrz_layout.lrz_offset;
-   uint64_t lrz_fc_iova =
-      depth_image->iova + depth_image->lrz_layout.lrz_fc_offset;
-   if (!depth_image->lrz_layout.lrz_fc_offset)
-      lrz_fc_iova = 0;
-
-   tu_cs_emit_regs(
-      cs, A6XX_GRAS_LRZ_BUFFER_BASE(.qword = lrz_iova),
-      A6XX_GRAS_LRZ_BUFFER_PITCH(.pitch = depth_image->lrz_layout.lrz_pitch,
-                                 .array_pitch =
-                                    depth_image->lrz_layout.lrz_layer_size),
-      A6XX_GRAS_LRZ_FAST_CLEAR_BUFFER_BASE(.qword = lrz_fc_iova));
-
-   if (CHIP >= A7XX) {
-      tu_cs_emit_regs(cs, A7XX_GRAS_LRZ_DEPTH_BUFFER_INFO(
-         .depth_format = tu6_pipe2depth(depth_image->vk.format)
-      ));
-   }
+   tu6_emit_lrz_buffer_for_iova<CHIP>(
+      cs, depth_image,
+      depth_image->iova + depth_image->lrz_layout.lrz_offset);
 }
 
 static void
@@ -190,6 +200,38 @@ tu6_disable_lrz_via_depth_view(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
 
    tu_emit_event_write<A6XX>(cmd, cs, FD_LRZ_CLEAR);
    tu_emit_event_write<A6XX>(cmd, cs, FD_LRZ_FLUSH);
+}
+
+
+static tu_bo *
+tu_alloc_shadow_lrz_locked(struct tu_cmd_buffer *cmd, struct tu_image *lrz_img)
+{
+   tu_bo *lrz_bo = NULL;
+
+   VkResult result = tu_bo_init_new(
+      cmd->device, NULL, &lrz_bo, lrz_img->lrz_layout.lrz_total_size,
+      (enum tu_bo_alloc_flags)(TU_BO_ALLOC_ALLOW_DUMP |
+                               TU_BO_ALLOC_INTERNAL_RESOURCE),
+      "shadow_lrz");
+   assert(result == VK_SUCCESS);
+   lrz_img->shadow_lrz_buffers[lrz_img->total_shadow_lrz_buffers++] = lrz_bo;
+
+   return lrz_bo;
+}
+
+static tu_bo *
+tu_take_shadow_lrz_locked(struct tu_image *lrz_img)
+{
+   tu_bo *bo = lrz_img->free_shadow_lrz_buffers[--lrz_img->free_shadow_lrz_buffers_count];
+   lrz_img->free_shadow_lrz_buffers[lrz_img->free_shadow_lrz_buffers_count] = NULL;
+   return bo;
+}
+
+static void
+tu_return_shadow_lrz_locked(struct tu_image *lrz_img, tu_bo *bo)
+{
+   lrz_img->free_shadow_lrz_buffers[lrz_img->free_shadow_lrz_buffers_count++] = bo;
+   assert(lrz_img->free_shadow_lrz_buffers_count <= MAX_SHADOW_LRZ_BUFFERS);
 }
 
 static void
@@ -391,6 +433,34 @@ tu_lrz_tiling_begin(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
 
    struct tu_lrz_state *lrz = &cmd->state.lrz;
 
+   if (lrz->valid_at_start && lrz->fast_clear && cmd->state.rp.shadow_lrz_count > 0) {
+      tu6_write_lrz_cntl<CHIP>(
+         cmd, cs,
+         {
+            .enable = true,
+            .fc_enable = lrz->fast_clear,
+            .disable_on_wrong_dir = lrz->gpu_dir_tracking,
+         });
+
+      tu6_write_lrz_reg(
+         cmd, cs,
+         A6XX_GRAS_LRZ_DEPTH_VIEW(.dword = lrz->image_view->view
+                                                .GRAS_LRZ_DEPTH_VIEW));
+
+      for (unsigned i = 0; i < cmd->state.rp.shadow_lrz_count; i++) {
+         tu_shadow_lrz_info *shadow_lrz = &cmd->state.rp.shadow_lrz[i];
+
+         tu6_emit_lrz_buffer_for_iova<CHIP>(cs, lrz->image_view->image,
+                                            shadow_lrz->bo->iova);
+
+         if (CHIP >= A7XX)
+            tu_cs_emit_regs(cs, A7XX_GRAS_LRZ_CLEAR_DEPTH_F32(
+                                   shadow_lrz->depth_clear_value));
+         tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_CLEAR);
+         tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLUSH);
+      }
+   }
+
    tu6_emit_lrz_buffer<CHIP>(cs, lrz->image_view->image);
 
    if (lrz->reuse_previous_state) {
@@ -435,6 +505,9 @@ tu_lrz_tiling_begin(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
       if (CHIP >= A7XX)
          tu_cs_emit_regs(cs, A7XX_GRAS_LRZ_CLEAR_DEPTH_F32(lrz->depth_clear_value.depthStencil.depth));
       tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_CLEAR);
+
+      if (cmd->state.rp.shadow_lrz_count > 0)
+         tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLUSH);
    }
 
    if (!lrz->fast_clear) {
@@ -483,8 +556,18 @@ template <chip CHIP>
 void
 tu_lrz_tiling_end(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
 {
+   tu_shadow_lrz_info *last_shadow_lrz = NULL;
+   if (cmd->state.rp.shadow_lrz_count > 0) {
+      last_shadow_lrz = &cmd->state.rp.shadow_lrz[cmd->state.rp.shadow_lrz_count - 1];
+   }
+
    if (cmd->state.lrz.fast_clear || cmd->state.lrz.gpu_dir_tracking) {
-      tu6_emit_lrz_buffer<CHIP>(cs, cmd->state.lrz.image_view->image);
+      if (last_shadow_lrz) {
+         tu6_emit_lrz_buffer_for_iova<CHIP>(
+            cs, cmd->state.lrz.image_view->image, last_shadow_lrz->bo->iova);
+      } else {
+         tu6_emit_lrz_buffer<CHIP>(cs, cmd->state.lrz.image_view->image);
+      }
 
       if (cmd->state.lrz.gpu_dir_tracking) {
          tu6_write_lrz_reg(cmd, &cmd->cs,
@@ -526,6 +609,22 @@ tu_lrz_tiling_end(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
       tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLUSH);
    } else {
       tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLUSH);
+   }
+
+   if (last_shadow_lrz) {
+      tu_image *lrz_img = cmd->state.lrz.image_view->image;
+
+      uint64_t lrz_src_iova = last_shadow_lrz->bo->iova;
+      uint64_t lrz_dst_iova = lrz_img->iova + lrz_img->lrz_layout.lrz_offset;
+      tu6_copy_lrz<CHIP>(cmd, lrz_img, lrz_dst_iova, lrz_src_iova);
+      tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLUSH);
+
+      mtx_lock(&cmd->device->lrz_alloc_mutex);
+      for (unsigned i = 0; i < cmd->state.rp.shadow_lrz_count; i++) {
+         tu_shadow_lrz_info *shadow_lrz = &cmd->state.rp.shadow_lrz[i];
+         tu_return_shadow_lrz_locked(lrz_img, shadow_lrz->bo);
+      }
+      mtx_unlock(&cmd->device->lrz_alloc_mutex);
    }
 }
 TU_GENX(tu_lrz_tiling_end);
@@ -695,12 +794,70 @@ tu_lrz_disable_during_renderpass(struct tu_cmd_buffer *cmd,
 {
    assert(cmd->state.pass);
 
-   tu_lrz_disable_reason(cmd, reason);
+   if (cmd->state.rp.lrz_disabled_at_draw == 0)
+      tu_lrz_disable_reason(cmd, reason);
 
    cmd->state.lrz.valid = false;
    cmd->state.dirty |= TU_CMD_DIRTY_LRZ;
 }
 TU_GENX(tu_lrz_disable_during_renderpass);
+
+/* CmdClearAttachments normally requires disabling LRZ since it acts like
+ * a fullscreen ALWAYS depth write. Instead, we keep LRZ running by:
+ * - Creating shadow LRZ buffers for each CmdClearAttachments;
+ * - Clearing all shadow buffers at the start of the render pass;
+ * - Swapping to a new shadow buffer at each CmdClearAttachments;
+ * - Copying the final shadow buffer back to the main LRZ buffer.
+ *
+ * MAX_SHADOW_LRZ_BUFFERS limits both the number of shadow buffers per depth
+ * image and how many CmdClearAttachments can be used without disabling LRZ.
+ */
+template <chip CHIP>
+void
+tu_clear_lrz_during_renderpass(struct tu_cmd_buffer *cmd,
+                               float clear_value)
+{
+   if (!cmd->state.lrz.valid)
+      return;
+
+   if (!cmd->state.lrz.fast_clear) {
+      tu_lrz_disable_during_renderpass<CHIP>(cmd, "CmdClearAttachments");
+      return;
+   }
+
+   assert(cmd->state.lrz.shadow_lrz_count < MAX_SHADOW_LRZ_BUFFERS);
+
+   mtx_lock(&cmd->device->lrz_alloc_mutex);
+
+   tu_image *lrz_img = cmd->state.lrz.image_view->image;
+
+   if (lrz_img->total_shadow_lrz_buffers >= MAX_SHADOW_LRZ_BUFFERS &&
+       lrz_img->free_shadow_lrz_buffers_count == 0) {
+      mtx_unlock(&cmd->device->lrz_alloc_mutex);
+      tu_lrz_disable_during_renderpass<CHIP>(cmd, "CmdClearAttachments");
+      return;
+   }
+
+   tu_bo *shadow_lrz_bo = NULL;
+   if (lrz_img->free_shadow_lrz_buffers_count > 0) {
+      shadow_lrz_bo = tu_take_shadow_lrz_locked(lrz_img);
+   } else {
+      perf_debug(cmd->device, "Allocating shadow LRZ buffer for image %p", lrz_img);
+      shadow_lrz_bo = tu_alloc_shadow_lrz_locked(cmd, lrz_img);
+   }
+
+   mtx_unlock(&cmd->device->lrz_alloc_mutex);
+
+   tu_shadow_lrz_info *shadow_lrz =
+      &cmd->state.rp.shadow_lrz[cmd->state.rp.shadow_lrz_count++];
+   assert(cmd->state.rp.shadow_lrz_count <= MAX_SHADOW_LRZ_BUFFERS);
+
+   shadow_lrz->bo = shadow_lrz_bo;
+   shadow_lrz->depth_clear_value = clear_value;
+
+   tu6_emit_lrz_buffer_for_iova<CHIP>(&cmd->draw_cs, lrz_img, shadow_lrz_bo->iova);
+}
+TU_GENX(tu_clear_lrz_during_renderpass);
 
 template <chip CHIP>
 void

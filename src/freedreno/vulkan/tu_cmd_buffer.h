@@ -276,6 +276,12 @@ struct tu_tess_params {
    enum a6xx_tess_spacing spacing;
 };
 
+struct tu_shadow_lrz_info
+{
+   tu_bo *bo;
+   float depth_clear_value;
+};
+
 /* This should be for state that is set inside a renderpass and used at
  * renderpass end time, e.g. to decide whether to use sysmem. This needs
  * special handling for secondary cmdbufs and suspending/resuming render
@@ -323,6 +329,9 @@ struct tu_render_pass_state
    const char *lrz_disable_reason;
    uint32_t lrz_disabled_at_draw;
    uint32_t lrz_write_disabled_at_draw;
+
+   tu_shadow_lrz_info shadow_lrz[MAX_SHADOW_LRZ_BUFFERS];
+   uint32_t shadow_lrz_count;
 
    const char *gmem_disable_reason;
 };
