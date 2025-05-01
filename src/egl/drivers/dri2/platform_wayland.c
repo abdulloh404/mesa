@@ -1920,6 +1920,9 @@ drm_handle_device(void *data, struct wl_drm *drm, const char *device)
    struct dri2_egl_display *dri2_dpy = data;
    drm_magic_t magic;
 
+   if(dri2_dpy->dri_screen_render_gpu->base.screen->caps.virtual_device)
+      return;
+
    dri2_dpy->device_name = strdup(device);
    if (!dri2_dpy->device_name)
       return;
@@ -2307,6 +2310,9 @@ dri2_initialize_wayland_drm_extensions(struct dri2_egl_display *dri2_dpy)
       dri2_dpy->wl_dmabuf_feedback = NULL;
       dmabuf_feedback_format_table_fini(&dri2_dpy->format_table);
    }
+
+   if(dri2_dpy->dri_screen_render_gpu->base.screen->caps.virtual_device)
+      return true;
 
    /* We couldn't retrieve a render node from the dma-buf feedback (or the
     * feedback was not advertised at all), so we must fallback to wl_drm. */
@@ -3129,6 +3135,14 @@ dri2_initialize_wayland_swrast(_EGLDisplay *disp)
                           dri2_dpy->formats.num_formats))
       goto cleanup;
 
+   dri2_dpy->driver_name = strdup(disp->Options.Zink ? "zink" : "swrast");
+   dri2_detect_swrast(disp);
+
+   dri2_dpy->loader_extensions = disp->Options.Zink ? kopper_swrast_loader_extensions : swrast_loader_extensions;
+
+   if (!dri2_create_screen(disp))
+      goto cleanup;
+
    if (disp->Options.Zink) {
       if (!dri2_initialize_wayland_drm_extensions(dri2_dpy) && !disp->Options.ForceSoftware)
          goto cleanup;
@@ -3156,14 +3170,6 @@ dri2_initialize_wayland_swrast(_EGLDisplay *disp)
             drmGetNodeTypeFromFd(dri2_dpy->fd_render_gpu) == DRM_NODE_RENDER;
       }
    }
-
-   dri2_dpy->driver_name = strdup(disp->Options.Zink ? "zink" : "swrast");
-   dri2_detect_swrast(disp);
-
-   dri2_dpy->loader_extensions = disp->Options.Zink ? kopper_swrast_loader_extensions : swrast_loader_extensions;
-
-   if (!dri2_create_screen(disp))
-      goto cleanup;
 
    if (!dri2_setup_device(disp, disp->Options.ForceSoftware)) {
       _eglError(EGL_NOT_INITIALIZED, "DRI2: failed to setup EGLDevice");
