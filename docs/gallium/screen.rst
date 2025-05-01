@@ -264,6 +264,8 @@ Capability about the features and limits of the driver/GPU.
 * ``pipe_caps.video_memory``: The amount of video memory in megabytes.
 * ``pipe_caps.uma``: If the device has a unified memory architecture or on-card
   memory and GART.
+* ``pipe_caps.virtual_device``: If the device is a pure virtual device. /dev/dri/*
+  is not available, only an unix socket.
 * ``pipe_caps.conditional_render_inverted``: Whether the driver supports inverted
   condition for conditional rendering.
 * ``pipe_caps.max_vertex_attrib_stride``: The maximum supported vertex stride.

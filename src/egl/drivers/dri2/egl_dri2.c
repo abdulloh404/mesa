@@ -814,6 +814,9 @@ dri2_setup_device(_EGLDisplay *disp, EGLBoolean software)
    _EGLDevice *dev;
    int render_fd;
 
+   if (dri2_dpy->dri_screen_render_gpu->base.screen->caps.virtual_device)
+      return EGL_TRUE;
+
    /* If we're not software, we need a DRM node FD */
    assert(software || dri2_dpy->fd_render_gpu >= 0);
 

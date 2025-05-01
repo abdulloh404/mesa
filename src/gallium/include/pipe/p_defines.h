@@ -865,6 +865,7 @@ struct pipe_caps {
    bool draw_indirect;
    bool fs_fine_derivative;
    bool uma;
+   bool virtual_device;
    bool conditional_render_inverted;
    bool sampler_view_target;
    bool clip_halfz;
