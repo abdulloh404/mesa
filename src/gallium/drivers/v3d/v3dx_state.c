@@ -641,8 +641,6 @@ v3d_upload_sampler_state_variant(void *map,
                         case V3D_SAMPLER_STATE_32_A:
                         case V3D_SAMPLER_STATE_32_A_UNORM:
                         case V3D_SAMPLER_STATE_32_A_SNORM:
-                        case V3D_SAMPLER_STATE_32I_A:
-                        case V3D_SAMPLER_STATE_32U_A:
                         case V3D_SAMPLER_STATE_16I_A:
                         case V3D_SAMPLER_STATE_16U_A:
                         case V3D_SAMPLER_STATE_8I_A:
@@ -656,6 +654,13 @@ v3d_upload_sampler_state_variant(void *map,
                         case V3D_SAMPLER_STATE_F16_LA:
                         case V3D_SAMPLER_STATE_F16_LA_UNORM:
                         case V3D_SAMPLER_STATE_F16_LA_SNORM:
+                        case V3D_SAMPLER_STATE_32_LA:
+                        case V3D_SAMPLER_STATE_32_LA_UNORM:
+                        case V3D_SAMPLER_STATE_32_LA_SNORM:
+                        case V3D_SAMPLER_STATE_16I_LA:
+                        case V3D_SAMPLER_STATE_16U_LA:
+                        case V3D_SAMPLER_STATE_8I_LA:
+                        case V3D_SAMPLER_STATE_8U_LA:
                                 border.i[0] = cso->border_color.i[0];
                                 border.i[1] = cso->border_color.i[3];
                                 border.i[2] = 0;
@@ -674,6 +679,7 @@ v3d_upload_sampler_state_variant(void *map,
                         case V3D_SAMPLER_STATE_F16_LA_UNORM:
                         case V3D_SAMPLER_STATE_32_UNORM:
                         case V3D_SAMPLER_STATE_32_A_UNORM:
+                        case V3D_SAMPLER_STATE_32_LA_UNORM:
                                 for (int i = 0; i < 4; i++)
                                         border.f[i] = CLAMP(border.f[i], 0, 1);
                                 break;
@@ -684,6 +690,7 @@ v3d_upload_sampler_state_variant(void *map,
                         case V3D_SAMPLER_STATE_F16_LA_SNORM:
                         case V3D_SAMPLER_STATE_32_SNORM:
                         case V3D_SAMPLER_STATE_32_A_SNORM:
+                        case V3D_SAMPLER_STATE_32_LA_SNORM:
                                 for (int i = 0; i < 4; i++)
                                         border.f[i] = CLAMP(border.f[i], -1, 1);
                                 break;
@@ -701,6 +708,7 @@ v3d_upload_sampler_state_variant(void *map,
 
                         case V3D_SAMPLER_STATE_16U:
                         case V3D_SAMPLER_STATE_16U_A:
+                        case V3D_SAMPLER_STATE_16U_LA:
                                 for (int i = 0; i < 4; i++)
                                         border.ui[i] = CLAMP(border.ui[i],
                                                              0, 0xffff);
@@ -708,6 +716,7 @@ v3d_upload_sampler_state_variant(void *map,
 
                         case V3D_SAMPLER_STATE_16I:
                         case V3D_SAMPLER_STATE_16I_A:
+                        case V3D_SAMPLER_STATE_16I_LA:
                                 for (int i = 0; i < 4; i++)
                                         border.i[i] = CLAMP(border.i[i],
                                                             -32768, 32767);
@@ -715,6 +724,7 @@ v3d_upload_sampler_state_variant(void *map,
 
                         case V3D_SAMPLER_STATE_8U:
                         case V3D_SAMPLER_STATE_8U_A:
+                        case V3D_SAMPLER_STATE_8U_LA:
                                 for (int i = 0; i < 4; i++)
                                         border.ui[i] = CLAMP(border.ui[i],
                                                              0, 0xff);
@@ -722,6 +732,7 @@ v3d_upload_sampler_state_variant(void *map,
 
                         case V3D_SAMPLER_STATE_8I:
                         case V3D_SAMPLER_STATE_8I_A:
+                        case V3D_SAMPLER_STATE_8I_LA:
                                 for (int i = 0; i < 4; i++)
                                         border.i[i] = CLAMP(border.i[i],
                                                             -128, 127);
@@ -1083,14 +1094,18 @@ v3d_create_sampler_view(struct pipe_context *pctx, struct pipe_resource *prsc,
                 if (util_format_is_pure_uint(sample_format)) {
                         switch (desc->channel[chan].size) {
                         case 32:
-                                if (util_format_is_alpha(sample_format)) {
+                                if (util_format_is_luminance_alpha(sample_format)) {
+                                        so->sampler_variant = V3D_SAMPLER_STATE_32_LA;
+                                } else if (util_format_is_alpha(sample_format)) {
                                         so->sampler_variant = V3D_SAMPLER_STATE_32_A;
                                 } else {
                                         so->sampler_variant = V3D_SAMPLER_STATE_32;
                                 }
                                 break;
                         case 16:
-                                if (util_format_is_alpha(sample_format)) {
+                                if (util_format_is_luminance_alpha(sample_format)) {
+                                        so->sampler_variant = V3D_SAMPLER_STATE_16U_LA;
+                                } else if (util_format_is_alpha(sample_format)) {
                                         so->sampler_variant = V3D_SAMPLER_STATE_16U_A;
                                 } else {
                                         so->sampler_variant = V3D_SAMPLER_STATE_16U;
@@ -1100,7 +1115,9 @@ v3d_create_sampler_view(struct pipe_context *pctx, struct pipe_resource *prsc,
                                 so->sampler_variant = V3D_SAMPLER_STATE_1010102U;
                                 break;
                         case 8:
-                                if (util_format_is_alpha(sample_format)) {
+                                if (util_format_is_luminance_alpha(sample_format)) {
+                                        so->sampler_variant = V3D_SAMPLER_STATE_8U_LA;
+                                } else if (util_format_is_alpha(sample_format)) {
                                         so->sampler_variant = V3D_SAMPLER_STATE_8U_A;
                                 } else {
                                         so->sampler_variant = V3D_SAMPLER_STATE_8U;
@@ -1110,21 +1127,27 @@ v3d_create_sampler_view(struct pipe_context *pctx, struct pipe_resource *prsc,
                 } else {
                         switch (desc->channel[chan].size) {
                         case 32:
-                                if (util_format_is_alpha(sample_format)) {
+                                if (util_format_is_luminance_alpha(sample_format)) {
+                                        so->sampler_variant = V3D_SAMPLER_STATE_32_LA;
+                                } else if (util_format_is_alpha(sample_format)) {
                                         so->sampler_variant = V3D_SAMPLER_STATE_32_A;
                                 } else {
                                         so->sampler_variant = V3D_SAMPLER_STATE_32;
                                 }
                                 break;
                         case 16:
-                                if (util_format_is_alpha(sample_format)) {
+                                if (util_format_is_luminance_alpha(sample_format)) {
+                                        so->sampler_variant = V3D_SAMPLER_STATE_16I_LA;
+                                } else if (util_format_is_alpha(sample_format)) {
                                         so->sampler_variant = V3D_SAMPLER_STATE_16I_A;
                                 } else {
                                         so->sampler_variant = V3D_SAMPLER_STATE_16I;
                                 }
                                 break;
                         case 8:
-                                if (util_format_is_alpha(sample_format)) {
+                                if (util_format_is_luminance_alpha(sample_format)) {
+                                        so->sampler_variant = V3D_SAMPLER_STATE_8I_LA;
+                                } else if (util_format_is_alpha(sample_format)) {
                                         so->sampler_variant = V3D_SAMPLER_STATE_8I_A;
                                 } else {
                                         so->sampler_variant = V3D_SAMPLER_STATE_8I;
@@ -1134,7 +1157,9 @@ v3d_create_sampler_view(struct pipe_context *pctx, struct pipe_resource *prsc,
                 }
         } else {
                 if (v3d_get_tex_return_size(&screen->devinfo, sample_format) == 32) {
-                        if (util_format_is_alpha(sample_format))
+                        if (util_format_is_luminance_alpha(sample_format))
+                                so->sampler_variant = V3D_SAMPLER_STATE_32_LA;
+                        else if (util_format_is_alpha(sample_format))
                                 so->sampler_variant = V3D_SAMPLER_STATE_32_A;
                         else
                                 so->sampler_variant = V3D_SAMPLER_STATE_32;
