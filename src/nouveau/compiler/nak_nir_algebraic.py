@@ -44,6 +44,15 @@ algebraic_lowering = [
         ('lea_nv', a, b, s), 'nak->sm >= 70'),
     (('iadd', 'a@64', ('ishl', 'b@64', '#s@32')),
         ('lea_nv', a, b, s), 'nak->sm >= 70'),
+
+    (('uge', ('iadd@32(no_unsigned_wrap)', a, "#b"), c),
+     ('iadd_uge_nv', a, b, c), 'nak->sm >= 70'),
+    (('uge', ('uadd_sat@32', a, "#b"), c),
+     ('iadd_uge_nv', a, b, c), 'nak->sm >= 70'),
+    (('ult', ('iadd@32(no_unsigned_wrap)', a, "#b"), c),
+     ('inot', ('iadd_uge_nv', a, b, c)), 'nak->sm >= 70'),
+    (('ult', ('uadd_sat@32', a, "#b"), c),
+     ('inot', ('iadd_uge_nv', a, b, c)), 'nak->sm >= 70'),
 ]
 
 def main():

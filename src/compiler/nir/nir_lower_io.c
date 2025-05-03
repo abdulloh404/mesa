@@ -1298,13 +1298,26 @@ addr_format_needs_bounds_check(nir_address_format addr_format)
 
 static nir_def *
 addr_is_in_bounds(nir_builder *b, nir_def *addr,
-                  nir_address_format addr_format, unsigned size)
+                  nir_address_format addr_format,
+                  uint32_t align_mul, uint32_t align_offset,
+                  unsigned access_size)
 {
    assert(addr_format == nir_address_format_64bit_bounded_global);
    assert(addr->num_components == 4);
-   assert(size > 0);
-   return nir_ult(b, nir_iadd_imm(b, nir_channel(b, addr, 3), size - 1),
-                  nir_channel(b, addr, 2));
+   assert(access_size > 0);
+
+   nir_def *addr_size = nir_channel(b, addr, 2);
+   nir_def *addr_offset = nir_channel(b, addr, 3);
+
+   nir_def *end;
+   if (util_is_power_of_two_nonzero(align_mul) &&
+       align_offset + access_size - 1 < align_mul) {
+      end = nir_iadd_imm_nuw(b, addr_offset, access_size - 1);
+   } else {
+      end = nir_uadd_sat(b, addr_offset, nir_imm_int(b, access_size - 1));
+   }
+
+   return nir_ult(b, end, addr_size);
 }
 
 static void
@@ -1679,7 +1692,9 @@ build_explicit_io_load(nir_builder *b, nir_intrinsic_instr *intrin,
       /* TODO: Better handle block_intel. */
       assert(load->num_components == 1);
       const unsigned load_size = bit_size / 8;
-      nir_push_if(b, addr_is_in_bounds(b, addr, addr_format, load_size));
+      nir_push_if(b, addr_is_in_bounds(b, addr, addr_format,
+                                       align_mul, align_offset,
+                                       load_size));
 
       nir_builder_instr_insert(b, &load->instr);
 
@@ -1865,7 +1880,9 @@ build_explicit_io_store(nir_builder *b, nir_intrinsic_instr *intrin,
       /* TODO: Better handle block_intel. */
       assert(store->num_components == 1);
       const unsigned store_size = value->bit_size / 8;
-      nir_push_if(b, addr_is_in_bounds(b, addr, addr_format, store_size));
+      nir_push_if(b, addr_is_in_bounds(b, addr, addr_format,
+                                       align_mul, align_offset,
+                                       store_size));
 
       nir_builder_instr_insert(b, &store->instr);
 
@@ -1976,7 +1993,8 @@ build_explicit_io_atomic(nir_builder *b, nir_intrinsic_instr *intrin,
 
    if (addr_format_needs_bounds_check(addr_format)) {
       const unsigned atomic_size = atomic->def.bit_size / 8;
-      nir_push_if(b, addr_is_in_bounds(b, addr, addr_format, atomic_size));
+      nir_push_if(b, addr_is_in_bounds(b, addr, addr_format,
+                                       atomic_size, 0, atomic_size));
 
       nir_builder_instr_insert(b, &atomic->instr);
 

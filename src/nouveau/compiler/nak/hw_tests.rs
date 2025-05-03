@@ -1152,6 +1152,45 @@ fn test_ineg64() {
 }
 
 #[test]
+fn test_iadd_uge() {
+    let run = RunSingleton::get();
+    let invocations = 100;
+
+    let mut b = TestShaderBuilder::new(run.sm.as_ref());
+
+    let x = b.ld_test_data(0, MemType::B32).into();
+    let y = b.ld_test_data(4, MemType::B32).into();
+    let z = b.ld_test_data(8, MemType::B32).into();
+    let dst = b.iadd_uge(x, y, z);
+    let dst = b.sel(dst.into(), 1.into(), 0.into());
+    b.st_test_data(12, MemType::B32, dst.into());
+
+    let bin = b.compile();
+
+    let mut a = Acorn::new();
+    let mut data = Vec::new();
+    for _ in 0..invocations {
+        data.push([
+            get_iadd_int(&mut a),
+            get_iadd_int(&mut a),
+            get_iadd_int(&mut a),
+            0,
+        ]);
+    }
+
+    run.run.run(&bin, &mut data).unwrap();
+
+    for d in &data {
+        let res = match d[0].checked_add(d[1]) {
+            None => true,
+            Some(s) => s >= d[2],
+        };
+        let res = if res { 1 } else { 0 };
+        assert_eq!(d[3], res);
+    }
+}
+
+#[test]
 fn test_isetp64() {
     let run = RunSingleton::get();
     let invocations = 100;

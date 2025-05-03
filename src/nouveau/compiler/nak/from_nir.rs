@@ -1369,6 +1369,11 @@ impl<'a> ShaderFromNir<'a> {
                 64 => b.iadd64(srcs[0], srcs[1], srcs[2]),
                 x => panic!("unsupported bit size for nir_op_iadd3: {x}"),
             },
+            nir_op_iadd_uge_nv => {
+                assert!(alu.def.bit_size == 1);
+                assert!(alu.get_src(1).bit_size() == 32);
+                b.iadd_uge(srcs[0], srcs[1], srcs[2])
+            },
             nir_op_iand => b.lop2(LogicOp2::And, srcs[0], srcs[1]),
             nir_op_ieq => {
                 if alu.get_src(0).bit_size() == 1 {
