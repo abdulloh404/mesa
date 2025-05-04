@@ -42,7 +42,6 @@
                 TEXTURE_DATA_FORMAT_##tex,                              \
                 swiz,                                                   \
                 return_size,                                            \
-                return_channels,                                        \
         }
 
 #define SWIZ_X001	SWIZ(X, 0, 0, 1)
