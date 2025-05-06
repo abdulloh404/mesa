@@ -311,6 +311,37 @@ You can work around that by adding a dummy change in a file core to what you're
 working on and then making a new push with that change, and removing that change
 before you create the MR.
 
+Test job naming
+---------------
+
+Tests are named in the following format::
+
+   {driver}-{gpu}-{test}-{suffix}:{arch}
+
+``{driver}`` should be self-explanatory, but to give a couple of examples:
+``anv``, ``iris``, ``llvmpipe``, ``radv``, ``v3dv``.
+For layered drivers, order them top-to-bottom (i.e. starting with the one the
+client talks to), e.g. ``zink-radv``, ``venus-lavapipe``.
+
+``{gpu}`` is any string identifying the device that this job runs on, e.g.
+``rpi4``, ``tgl``, ``vangogh``. It's up to driver developers to decide how
+they want to refer to a device (codename or commercial name, of the product,
+or the soc, or the gpu, etc.), as long as they are consistent across all the
+jobs.
+For some drivers (e.g. ``llvmpipe``), this concept doesn't apply and therefore
+that part is not present.
+
+``{test}`` indicates the test suite executed in this job; e.g. ``vkcts``,
+``glcts``, ``piglit``, ``vkd3d``, ``traces``. If multiple suites are executed
+together, combine them with a ``-`` dash, e.g. ``glcts-piglit``.
+
+The ``-{suffix}`` part is optional; for variants of jobs that run only
+a fraction of the tests, use the ``-fraction`` suffix.
+
+The ``:{arch}`` is also optional, and is useful for differentiating the
+``arm32`` from the ``arm64`` variant of a job, for instance.
+
+
 Conformance Tests
 -----------------
 
