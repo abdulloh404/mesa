@@ -797,6 +797,13 @@ option(
 )
 
 option(
+  'sysroot',
+  type : 'string',
+  value : '',
+  description : 'Custom sysroot for OpenCL headers (if needed for cross builds).'
+)
+
+option(
   'precomp-compiler',
   type : 'combo',
   value : 'auto',

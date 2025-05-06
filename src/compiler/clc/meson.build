@@ -21,18 +21,19 @@ if not _shared_llvm or \
     # LLVM 16 changed to only using a major version
     clang_version_dir = dep_llvm.version().split('.')[0]
   endif
+  sysroot = get_option('sysroot')
   clang_resource_dir = join_paths(llvm_libdir, 'clang', clang_version_dir, 'include')
 
   opencl_c_base_h = custom_target(
     'opencl-c-base.h',
-    input : [files_xxd, join_paths(clang_resource_dir, 'opencl-c-base.h')],
+    input : [files_xxd, join_paths(sysroot + clang_resource_dir, 'opencl-c-base.h')],
     output : 'opencl-c-base.h.h',
     command : [prog_python, '@INPUT@', '@OUTPUT@', '-n', 'opencl_c_base_source'],
   )
 
   opencl_c_h = custom_target(
     'opencl-c.h',
-    input : [files_xxd, join_paths(clang_resource_dir, 'opencl-c.h')],
+    input : [files_xxd, join_paths(sysroot + clang_resource_dir, 'opencl-c.h')],
     output : 'opencl-c.h.h',
     command : [prog_python, '@INPUT@', '@OUTPUT@', '-n', 'opencl_c_source'],
   )
