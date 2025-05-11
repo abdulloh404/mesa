@@ -46,9 +46,4 @@ struct v3d_format {
 
         /* Whether the return value is 16F/I/UI or 32F/I/UI. */
         uint8_t return_size;
-
-        /* If return_size == 32, how many channels are returned by texturing.
-         * 16 always returns 2 pairs of 16 bit values.
-         */
-        uint8_t return_channels;
 };

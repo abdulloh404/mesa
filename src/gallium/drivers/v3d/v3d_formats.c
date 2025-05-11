@@ -102,18 +102,6 @@ v3d_get_tex_return_size(const struct v3d_device_info *devinfo,
         return vf->return_size;
 }
 
-uint8_t
-v3d_get_tex_return_channels(const struct v3d_device_info *devinfo,
-                            enum pipe_format f)
-{
-        const struct v3d_format *vf = v3d_X(devinfo, get_format_desc)(f);
-
-        if (!vf)
-                return 0;
-
-        return vf->return_channels;
-}
-
 const uint8_t *
 v3d_get_format_swizzle(const struct v3d_device_info *devinfo, enum pipe_format f)
 {

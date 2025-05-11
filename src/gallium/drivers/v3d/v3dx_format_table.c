@@ -42,7 +42,6 @@
                 TEXTURE_DATA_FORMAT_##tex,                              \
                 swiz,                                                   \
                 return_size,                                            \
-                return_channels,                                        \
         }
 
 #define SWIZ_X001	SWIZ(X, 0, 0, 1)
@@ -111,6 +110,15 @@ static const struct v3d_format format_table[] = {
         FORMAT(L16A16_UNORM,      NO,           RG16,        SWIZ_XXXY, 32, 2),
         FORMAT(L16A16_SNORM,      NO,           RG16_SNORM,  SWIZ_XXXY, 32, 2),
 
+        FORMAT(A16_FLOAT,         NO,           R16F,        SWIZ_000X, 16, 0),
+        FORMAT(L16_FLOAT,         NO,           R16F,        SWIZ_XXX1, 16, 0),
+        FORMAT(I16_FLOAT,         NO,           R16F,        SWIZ_XXXX, 16, 0),
+        FORMAT(L16A16_FLOAT,      NO,           RG16F,       SWIZ_XXXY, 32, 0),
+        FORMAT(A32_FLOAT,         NO,           R32F,        SWIZ_000X, 32, 1),
+        FORMAT(L32_FLOAT,         NO,           R32F,        SWIZ_XXX1, 32, 1),
+        FORMAT(I32_FLOAT,         NO,           R32F,        SWIZ_XXXX, 32, 1),
+        FORMAT(L32A32_FLOAT,      NO,           RG32F,       SWIZ_XXXY, 32, 2),
+
         FORMAT(A8_UNORM,          NO,           R8,          SWIZ_000X, 16, 0),
         FORMAT(L8_UNORM,          NO,           R8,          SWIZ_XXX1, 16, 0),
         FORMAT(I8_UNORM,          NO,           R8,          SWIZ_XXXX, 16, 0),
@@ -137,12 +145,33 @@ static const struct v3d_format format_table[] = {
         FORMAT(R32G32B32A32_SINT, RGBA32I,      RGBA32I,     SWIZ_XYZW, 32, 4),
         FORMAT(R32G32B32A32_UINT, RGBA32UI,     RGBA32UI,    SWIZ_XYZW, 32, 4),
 
-        FORMAT(A8_SINT,           R8I,          R8I,         SWIZ_000X, 16, 0),
-        FORMAT(A8_UINT,           R8UI,         R8UI,        SWIZ_000X, 16, 0),
-        FORMAT(A16_SINT,          R16I,         R16I,        SWIZ_000X, 16, 0),
-        FORMAT(A16_UINT,          R16UI,        R16UI,       SWIZ_000X, 16, 0),
-        FORMAT(A32_SINT,          R32I,         R32I,        SWIZ_000X, 32, 1),
-        FORMAT(A32_UINT,          R32UI,        R32UI,       SWIZ_000X, 32, 1),
+        FORMAT(A8_SINT,           NO,          R8I,         SWIZ_000X, 16, 0),
+        FORMAT(A8_UINT,           NO,         R8UI,        SWIZ_000X, 16, 0),
+        FORMAT(A16_SINT,          NO,         R16I,        SWIZ_000X, 16, 0),
+        FORMAT(A16_UINT,          NO,        R16UI,       SWIZ_000X, 16, 0),
+        FORMAT(A32_SINT,          NO,         R32I,        SWIZ_000X, 32, 1),
+        FORMAT(A32_UINT,          NO,        R32UI,       SWIZ_000X, 32, 1),
+
+        FORMAT(L8_SINT,           NO,          R8I,         SWIZ_XXX1, 16, 0),
+        FORMAT(L8_UINT,           NO,         R8UI,        SWIZ_XXX1, 16, 0),
+        FORMAT(L16_SINT,          NO,         R16I,        SWIZ_XXX1, 16, 0),
+        FORMAT(L16_UINT,          NO,        R16UI,       SWIZ_XXX1, 16, 0),
+        FORMAT(L32_SINT,          NO,         R32I,        SWIZ_XXX1, 32, 1),
+        FORMAT(L32_UINT,          NO,        R32UI,       SWIZ_XXX1, 32, 1),
+
+        FORMAT(I8_SINT,           NO,          R8I,         SWIZ_XXXX, 16, 0),
+        FORMAT(I8_UINT,           NO,         R8UI,        SWIZ_XXXX, 16, 0),
+        FORMAT(I16_SINT,          NO,         R16I,        SWIZ_XXXX, 16, 0),
+        FORMAT(I16_UINT,          NO,        R16UI,       SWIZ_XXXX, 16, 0),
+        FORMAT(I32_SINT,          NO,         R32I,        SWIZ_XXXX, 32, 1),
+        FORMAT(I32_UINT,          NO,        R32UI,       SWIZ_XXXX, 32, 1),
+
+        FORMAT(L8A8_SINT,         NO,         RG8I,        SWIZ_XXXY, 16, 0),
+        FORMAT(L8A8_UINT,         NO,        RG8UI,       SWIZ_XXXY, 16, 0),
+        FORMAT(L16A16_SINT,       NO,        RG16I,       SWIZ_XXXY, 16, 0),
+        FORMAT(L16A16_UINT,       NO,       RG16UI,      SWIZ_XXXY, 16, 0),
+        FORMAT(L32A32_SINT,       NO,        RG32I,       SWIZ_XXXY, 32, 2),
+        FORMAT(L32A32_UINT,       NO,       RG32UI,      SWIZ_XXXY, 32, 2),
 
         FORMAT(R11G11B10_FLOAT,   R11F_G11F_B10F, R11F_G11F_B10F, SWIZ_XYZ1, 16, 0),
         FORMAT(R9G9B9E5_FLOAT,    NO,           RGB9_E5,     SWIZ_XYZ1, 16, 0),
