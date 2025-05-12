@@ -26,6 +26,13 @@ tu6_dirty_lrz_fc(struct tu_cmd_buffer *cmd, struct tu_cs *cs, struct tu_image* i
 
 template <chip CHIP>
 void
+tu6_copy_lrz(struct tu_cmd_buffer *cmd,
+             struct tu_image *image,
+             uint64_t dst_iova,
+             uint64_t src_iova);
+
+template <chip CHIP>
+void
 tu_resolve_sysmem(struct tu_cmd_buffer *cmd,
                   struct tu_cs *cs,
                   const struct tu_image_view *src,

@@ -882,6 +882,11 @@ tu_DestroyImage(VkDevice _device,
    tu_perfetto_log_destroy_image(device, image);
 #endif
 
+   for (uint32_t i = 0; i < image->total_shadow_lrz_buffers; i++) {
+      tu_bo *shadow_lrz_bo = image->shadow_lrz_buffers[i];
+      tu_bo_finish(device, shadow_lrz_bo);
+   }
+
    if (image->iova)
       vk_address_binding_report(&instance->vk, &image->vk.base,
                                 image->iova, image->total_size,

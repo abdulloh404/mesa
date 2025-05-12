@@ -3326,6 +3326,23 @@ copy_buffer(struct tu_cmd_buffer *cmd,
 }
 
 template <chip CHIP>
+void
+tu6_copy_lrz(struct tu_cmd_buffer *cmd,
+             struct tu_image *image,
+             uint64_t dst_iova,
+             uint64_t src_iova)
+{
+   tu_emit_event_write<CHIP>(cmd, &cmd->cs, FD_CACHE_CLEAN);
+   bool unaligned_store = false;
+   copy_buffer<CHIP>(cmd, dst_iova, src_iova,
+                     image->lrz_layout.lrz_total_size, 4, &unaligned_store);
+   cmd->state.cache.flush_bits |=
+      TU_CMD_FLAG_CCU_CLEAN_COLOR | TU_CMD_FLAG_CACHE_INVALIDATE |
+      TU_CMD_FLAG_WAIT_FOR_IDLE;
+}
+TU_GENX(tu6_copy_lrz);
+
+template <chip CHIP>
 VKAPI_ATTR void VKAPI_CALL
 tu_CmdCopyBuffer2(VkCommandBuffer commandBuffer,
                   const VkCopyBufferInfo2 *pCopyBufferInfo)
@@ -4602,11 +4619,27 @@ tu_CmdClearAttachments(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
 
+   uint32_t depth_clear_count = 0;
    for (uint32_t j = 0; j < attachmentCount; j++) {
       if ((pAttachments[j].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) == 0)
          continue;
 
-      tu_lrz_disable_during_renderpass<CHIP>(cmd, "CmdClearAttachments");
+      depth_clear_count++;
+   }
+
+   for (uint32_t j = 0; j < attachmentCount; j++) {
+      if ((pAttachments[j].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) == 0)
+         continue;
+
+      if (depth_clear_count == 1 &&
+          cmd->state.framebuffer->width == pRects[j].rect.extent.width &&
+          cmd->state.framebuffer->height == pRects[j].rect.extent.height &&
+          cmd->state.framebuffer->layers == pRects[j].layerCount) {
+         tu_clear_lrz_during_renderpass<CHIP>(
+            cmd, pAttachments[j].clearValue.depthStencil.depth);
+      } else {
+         tu_lrz_disable_during_renderpass<CHIP>(cmd, "CmdClearAttachments");
+      }
    }
 
    if (cmd->device->physical_device->info->a7xx.has_generic_clear &&
