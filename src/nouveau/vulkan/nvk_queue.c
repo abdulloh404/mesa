@@ -18,6 +18,7 @@
 #include "cla1c0.h"
 #include "nv_push_clc3c0.h"
 #include "nv_push_clc397.h"
+#include "clcbc0.h"
 
 static VkResult
 nvk_queue_submit_simple(struct nvk_queue *queue,
@@ -185,6 +186,12 @@ nvk_queue_state_update(struct nvk_queue *queue,
    if (queue->engines & NVKMD_ENGINE_COMPUTE) {
       if (pdev->info.cls_compute >= VOLTA_COMPUTE_A) {
          uint64_t temp = 0xfeULL << 24;
+
+         /* shared memory window needs 4GB alignment on hopper+ */
+         if (pdev->info.cls_compute >= HOPPER_COMPUTE_A) {
+            temp <<= 8;
+         }
+
          P_MTHD(p, NVC3C0, SET_SHADER_SHARED_MEMORY_WINDOW_A);
          P_NVC3C0_SET_SHADER_SHARED_MEMORY_WINDOW_A(p, temp >> 32);
          P_NVC3C0_SET_SHADER_SHARED_MEMORY_WINDOW_B(p, temp & 0xffffffff);
