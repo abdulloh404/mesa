@@ -191,8 +191,7 @@ case "${DEQP_API}" in
     deqp_build_targets+=(glcts)
     ;;
   GLES)
-    deqp_build_targets+=(deqp-gles{2,3,31})
-    deqp_build_targets+=(glcts)  # needed for gles*-khr tests
+    deqp_build_targets+=(glcts)
     # deqp-egl also comes from this build, but it is handled separately below.
     ;;
   tools)
