@@ -1,6 +1,6 @@
 # Basic test set
 [[deqp]]
-deqp = "/deqp-gles/modules/gles2/deqp-gles2"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles2-main.txt"]
 skips = ["/install/iris-skips.txt"]
 deqp_args = [
@@ -12,7 +12,7 @@ version_check = "GL ES 3.2.*git"
 renderer_check = "APL"
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles3-main.txt"]
 skips = ["/install/iris-skips.txt"]
 deqp_args = [
@@ -23,7 +23,7 @@ deqp_args = [
 fraction = 3
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-main.txt"]
 skips = ["/install/iris-skips.txt"]
 deqp_args = [
@@ -65,7 +65,7 @@ deqp_args = [
 
 # 565-nozs
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles3-565-no-depth-no-stencil.txt"]
 skips = ["/install/iris-skips.txt"]
 deqp_args = [
@@ -76,7 +76,7 @@ deqp_args = [
 prefix = "565-nozs-"
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-565-no-depth-no-stencil.txt"]
 skips = ["/install/iris-skips.txt"]
 deqp_args = [
@@ -88,7 +88,7 @@ prefix = "565-nozs-"
 
 # multisample
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles3-multisample.txt"]
 skips = ["/install/iris-skips.txt"]
 deqp_args = [
@@ -99,7 +99,7 @@ deqp_args = [
 prefix = "multisample-"
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-multisample.txt"]
 skips = ["/install/iris-skips.txt"]
 deqp_args = [

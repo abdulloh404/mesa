@@ -1,5 +1,5 @@
 [[deqp]]
-deqp = "/deqp-gles/modules/gles2/deqp-gles2"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles2-main.txt"]
 skips = ["install/all-skips.txt", "install/nouveau-gm20b-skips.txt"]
 deqp_args = [
@@ -13,7 +13,7 @@ renderer_check = "NV12B"
 version_check = "GL ES 3.2"
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles3-main.txt"]
 skips = ["install/all-skips.txt", "install/nouveau-gm20b-skips.txt"]
 deqp_args = [
@@ -25,7 +25,7 @@ deqp_args = [
 ]
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-main.txt"]
 skips = ["install/all-skips.txt", "install/nouveau-gm20b-skips.txt"]
 deqp_args = [

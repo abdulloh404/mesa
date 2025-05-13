@@ -1,6 +1,6 @@
 # Basic test set
 [[deqp]]
-deqp = "/deqp-gles/modules/gles2/deqp-gles2"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles2-main.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 deqp_args = [
@@ -12,7 +12,7 @@ version_check = "GL ES 3.2.*git"
 renderer_check = "FD630"
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles3-main.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 deqp_args = [
@@ -22,7 +22,7 @@ deqp_args = [
 ]
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-main.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 deqp_args = [
@@ -84,7 +84,7 @@ prefix = "wayland-"
 
 # force-gmem testing
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-main.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 deqp_args = [
@@ -100,7 +100,7 @@ FD_MESA_DEBUG = "gmem"
 
 # force-bypass testing
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-main.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 deqp_args = [
@@ -118,7 +118,7 @@ FD_MESA_DEBUG = "sysmem"
 
 # noubo testing
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-main.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 include = ["functional.*ubo"]
@@ -134,7 +134,7 @@ IR3_SHADER_DEBUG = "nouboopt"
 
 # 565-nozs
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles3-565-no-depth-no-stencil.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 deqp_args = [
@@ -145,7 +145,7 @@ deqp_args = [
 prefix = "565-nozs-"
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-565-no-depth-no-stencil.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 deqp_args = [
@@ -157,7 +157,7 @@ prefix = "565-nozs-"
 
 # multisample
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles3-multisample.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 deqp_args = [
@@ -168,7 +168,7 @@ deqp_args = [
 prefix = "multisample-"
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-multisample.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 deqp_args = [
@@ -180,7 +180,7 @@ prefix = "multisample-"
 
 # spilling testing
 [[deqp]]
-deqp = "/deqp-gles/modules/gles2/deqp-gles2"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles2-main.txt"]
 skips = ["install/freedreno-a6xx-skips.txt"]
 include = ["functional.shaders"]

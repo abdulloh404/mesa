@@ -1,5 +1,5 @@
 [[deqp]]
-deqp = "/deqp-gles/modules/gles2/deqp-gles2"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles2-main.txt"]
 tests_per_group = 250
 deqp_args = [

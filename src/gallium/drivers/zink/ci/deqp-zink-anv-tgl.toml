@@ -1,5 +1,5 @@
 [[deqp]]
-deqp = "/deqp-gles/modules/gles2/deqp-gles2"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles2-main.txt"]
 deqp_args = [
     "--deqp-surface-width=256",
@@ -14,7 +14,7 @@ renderer_check = "zink.*Intel.*"
 fraction = 4
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles3-main.txt"]
 deqp_args = [
     "--deqp-surface-width=256",
@@ -27,7 +27,7 @@ timeout = 180.0
 fraction = 4
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-main.txt"]
 deqp_args = [
     "--deqp-surface-width=256",
@@ -80,7 +80,7 @@ prefix = "noopt-"
 # Regression testing for graphics pipelines where fragment shaders
 # don't know about multisampling etc... at compile time
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-main.txt"]
 deqp_args = [
    "--deqp-surface-width=256",

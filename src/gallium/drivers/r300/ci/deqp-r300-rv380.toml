@@ -1,7 +1,7 @@
 # swtcl tests come first, since otherwise there are some flakes,
 # see https://gitlab.freedesktop.org/mesa/mesa/-/issues/12765
 [[deqp]]
-deqp = "/deqp-gles/modules/gles2/deqp-gles2"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles2-main.txt"]
 deqp_args = [
     "--deqp-surface-width=256",
@@ -17,7 +17,7 @@ prefix = "swtcl-"
 RADEON_DEBUG = "notcl"
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles2/deqp-gles2"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles2-main.txt"]
 deqp_args = [
     "--deqp-surface-width=256",

@@ -1,6 +1,6 @@
 # Basic test set
 [[deqp]]
-deqp = "/deqp-gles/modules/gles2/deqp-gles2"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles2-main.txt"]
 deqp_args = [
     "--deqp-surface-width=256", "--deqp-surface-height=256",
@@ -11,7 +11,7 @@ version_check = "GL ES 3.2"
 renderer_check = "ANGLE.*JSL"
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles3-main.txt"]
 deqp_args = [
     "--deqp-surface-width=256", "--deqp-surface-height=256",
@@ -20,7 +20,7 @@ deqp_args = [
 ]
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-main.txt"]
 deqp_args = [
     "--deqp-surface-width=256", "--deqp-surface-height=256",
@@ -45,7 +45,7 @@ deqp_args = [
 
 # multisample
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles3-multisample.txt"]
 deqp_args = [
     "--deqp-surface-width=256", "--deqp-surface-height=256",
@@ -55,7 +55,7 @@ deqp_args = [
 prefix = "multisample-"
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = ["/deqp-gles/mustpass/gles31-multisample.txt"]
 deqp_args = [
     "--deqp-surface-width=256", "--deqp-surface-height=256",

@@ -1,5 +1,5 @@
 [[deqp]]
-deqp = "/deqp-gles/modules/gles31/deqp-gles31"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = [
     "/deqp-gles/mustpass/gles31-main.txt",
 ]
@@ -10,7 +10,7 @@ deqp_args = [
 ]
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles3/deqp-gles3"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = [
     "/deqp-gles/mustpass/gles3-main.txt",
 ]
@@ -21,7 +21,7 @@ deqp_args = [
 ]
 
 [[deqp]]
-deqp = "/deqp-gles/modules/gles2/deqp-gles2"
+deqp = "/deqp-gles/external/openglcts/modules/glcts"
 caselists = [
     "/deqp-gles/mustpass/gles2-main.txt",
 ]
