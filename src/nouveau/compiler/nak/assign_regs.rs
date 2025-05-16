@@ -401,6 +401,23 @@ impl RegAllocator {
         )
     }
 
+    /// Try to find a free register while keeping groups of 4 free. The
+    /// intention is to keep spaces free that are appropriate for allocating
+    /// vectors.
+    pub fn try_find_unused_nonvec_reg(&self) -> Option<u32> {
+        let unset_groups = self.used.count_unset_groups_of_4();
+        for target_free in 1..4 {
+            if let Some(group_base) = unset_groups[target_free] {
+                let reg =
+                    u32::try_from(self.used.next_unset(group_base)).unwrap();
+                if reg < self.num_regs {
+                    return Some(reg);
+                }
+            }
+        }
+        return None;
+    }
+
     pub fn alloc_scalar(
         &mut self,
         ip: usize,
@@ -469,6 +486,13 @@ impl RegAllocator {
                         return reg;
                     }
                 }
+            }
+        }
+
+        if ssa.file().is_gpr() {
+            if let Some(reg) = self.try_find_unused_nonvec_reg() {
+                self.assign_reg(ssa, reg);
+                return reg;
             }
         }
 
