@@ -213,6 +213,52 @@ impl BitSet<usize> {
             mask = 0;
         }
     }
+
+    /// Split the integers into groups of four: [0, 4), [4, 8), ... then count
+    /// how many of those are not contained in the set. result[0] will be the
+    /// lowest element of the first group with zero items absent from the set,
+    /// result[1] the element of the first group with one item absent, etc.
+    pub fn count_unset_groups_of_4(&self) -> [Option<usize>; 4] {
+        let every4 = every_nth_bit(4);
+        let mut result = [None; 4];
+
+        for (word_idx, word) in self.words.iter().enumerate() {
+            let not_word = !word;
+            let counts = ((not_word >> 0) & every4)
+                + ((not_word >> 1) & every4)
+                + ((not_word >> 2) & every4)
+                + ((not_word >> 3) & every4);
+
+            let mut not_found = 0;
+            for target_count in 0_u8..4 {
+                if result[usize::from(target_count)].is_some() {
+                    continue;
+                }
+
+                let matching_bits =
+                    !((every4 * u32::from(target_count)) ^ counts);
+                let matches = every4
+                    & (matching_bits >> 0)
+                    & (matching_bits >> 1)
+                    & (matching_bits >> 2);
+
+                if matches != 0 {
+                    let group_base = matches.trailing_zeros();
+                    result[usize::from(target_count)] = Some(
+                        word_idx * 32 + usize::try_from(group_base).unwrap(),
+                    );
+                } else {
+                    not_found += 1;
+                }
+            }
+
+            if not_found == 0 {
+                break;
+            }
+        }
+
+        result
+    }
 }
 
 fn every_nth_bit(n: usize) -> u32 {
@@ -699,5 +745,29 @@ mod tests {
         assert_eq!(a.find_aligned_unset_range(40, 16, 16, 0), 64);
         assert_eq!(a.find_aligned_unset_range(1337, 1, 1, 0), 1337);
         assert_eq!(a.find_aligned_unset_range(161, 1, 2, 0), 162);
+    }
+
+    #[test]
+    fn test_count_unset_groups_of_4() {
+        let a: BitSet = vec![
+            // 0, 1, 2, 3
+            4, // 5, 6, 7
+            8, 9, // 10, 11
+            12, 13, 14, // 15
+            16, 17, 18, 19,
+        ]
+        .into_iter()
+        .collect();
+        assert_eq!(
+            a.count_unset_groups_of_4(),
+            [Some(16), Some(12), Some(8), Some(4)]
+        );
+
+        let b: BitSet =
+            vec![0, 4, 5, 6, 7, 61, 128, 129, 130].into_iter().collect();
+        assert_eq!(
+            b.count_unset_groups_of_4(),
+            [Some(4), Some(128), None, Some(0)]
+        );
     }
 }
