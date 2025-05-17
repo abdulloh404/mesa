@@ -1404,9 +1404,9 @@ get_properties_1_1(const struct anv_physical_device *pdevice,
     */
    p->maxPerSetDescriptors       = 1024;
 
-   for (uint32_t i = 0; i < pdevice->memory.heap_count; i++) {
+   for (uint32_t i = 0; i < pdevice->memory_heaps.count; i++) {
       p->maxMemoryAllocationSize = MAX2(p->maxMemoryAllocationSize,
-                                        pdevice->memory.heaps[i].size);
+                                        pdevice->memory_heaps.heaps[i].size);
    }
 }
 
@@ -2215,7 +2215,7 @@ get_properties(const struct anv_physical_device *pdevice,
        * memory types for host image copies.
        */
       props->identicalMemoryTypeRequirements = pdevice->has_small_bar ||
-         pdevice->memory.compressed_mem_types != 0;
+         pdevice->memory_types.compressed_images != 0;
    }
 
    /* VK_EXT_legacy_vertex_attributes */
@@ -2622,8 +2622,8 @@ anv_physical_device_init_heaps(struct anv_physical_device *device, int fd)
        * memory size and the third is added only if part of the vram is
        * mappable to the host.
        */
-      device->memory.heap_count = 2;
-      device->memory.heaps[0] = (struct anv_memory_heap) {
+      device->memory_heaps.count = 2;
+      device->memory_heaps.heaps[0] = (struct anv_memory_heap) {
          /* If there is a vram_non_mappable, use that for the device only
           * heap. Otherwise use the vram_mappable.
           */
@@ -2632,7 +2632,7 @@ anv_physical_device_init_heaps(struct anv_physical_device *device, int fd)
          .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
          .is_local_mem = true,
       };
-      device->memory.heaps[1] = (struct anv_memory_heap) {
+      device->memory_heaps.heaps[1] = (struct anv_memory_heap) {
          .size = device->sys.size,
          .flags = 0,
          .is_local_mem = false,
@@ -2641,128 +2641,23 @@ anv_physical_device_init_heaps(struct anv_physical_device *device, int fd)
        * vram to the host.
        */
       if (device->vram_non_mappable.size > 0) {
-         device->memory.heap_count++;
-         device->memory.heaps[2] = (struct anv_memory_heap) {
+         device->memory_heaps.count++;
+         device->memory_heaps.heaps[2] = (struct anv_memory_heap) {
             .size = device->vram_mappable.size,
             .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
             .is_local_mem = true,
          };
       }
    } else {
-      device->memory.heap_count = 1;
-      device->memory.heaps[0] = (struct anv_memory_heap) {
+      device->memory_heaps.count = 1;
+      device->memory_heaps.heaps[0] = (struct anv_memory_heap) {
          .size = device->sys.size,
          .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
          .is_local_mem = false,
       };
    }
 
-   switch (device->info.kmd_type) {
-   case INTEL_KMD_TYPE_XE:
-      result = anv_xe_physical_device_init_memory_types(device);
-      break;
-   case INTEL_KMD_TYPE_I915:
-   default:
-      result = anv_i915_physical_device_init_memory_types(device);
-      break;
-   }
-
-   if (device->has_protected_contexts) {
-      /* Add a memory type for protected buffers, local and not host
-       * visible.
-       */
-      device->memory.types[device->memory.type_count++] =
-         (struct anv_memory_type) {
-            .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
-                             VK_MEMORY_PROPERTY_PROTECTED_BIT,
-            .heapIndex = 0,
-      };
-   }
-
-   assert(device->memory.type_count < ARRAY_SIZE(device->memory.types));
-
-   if (result != VK_SUCCESS)
-      return result;
-
-   /* Some games (e.g., Total War: WARHAMMER III) sometimes seem to expect to
-    * find memory types both with and without
-    * VK_MEMORY_TYPE_PROPERTY_DEVICE_LOCAL_BIT. So here we duplicate all our
-    * memory types just to make these games happy.
-    * This behavior is not spec-compliant as we still only have one heap that
-    * is now inconsistent with some of the memory types, but the game doesn't
-    * seem to care about it.
-    */
-   if (device->drirc.debug.fake_nonlocal_mem &&
-       !anv_physical_device_has_vram(device)) {
-      const uint32_t base_types_count = device->memory.type_count;
-      for (int i = 0; i < base_types_count; i++) {
-         if (!(device->memory.types[i].propertyFlags &
-               VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
-            continue;
-
-         assert(device->memory.type_count < ARRAY_SIZE(device->memory.types));
-         struct anv_memory_type *new_type =
-            &device->memory.types[device->memory.type_count++];
-         *new_type = device->memory.types[i];
-
-         device->memory.types[i].propertyFlags &=
-            ~VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
-      }
-   }
-
-   /* Replicate all non protected memory types for descriptor buffers because
-    * we want to identify memory allocations to place them in the right memory
-    * heap.
-    */
-   device->memory.default_buffer_mem_types =
-      BITFIELD_RANGE(0, device->memory.type_count);
-   device->memory.protected_mem_types = 0;
-   device->memory.dynamic_visible_mem_types = 0;
-   device->memory.compressed_mem_types = 0;
-
-   const uint32_t base_types_count = device->memory.type_count;
-   for (int i = 0; i < base_types_count; i++) {
-      bool skip = false;
-
-      if (device->memory.types[i].propertyFlags &
-          VK_MEMORY_PROPERTY_PROTECTED_BIT) {
-         device->memory.protected_mem_types |= BITFIELD_BIT(i);
-         device->memory.default_buffer_mem_types &= (~BITFIELD_BIT(i));
-         skip = true;
-      }
-
-      if (device->memory.types[i].compressed) {
-         device->memory.compressed_mem_types |= BITFIELD_BIT(i);
-         device->memory.default_buffer_mem_types &= (~BITFIELD_BIT(i));
-         skip = true;
-      }
-
-      if (skip)
-         continue;
-
-      device->memory.dynamic_visible_mem_types |=
-         BITFIELD_BIT(device->memory.type_count);
-
-      assert(device->memory.type_count < ARRAY_SIZE(device->memory.types));
-      struct anv_memory_type *new_type =
-         &device->memory.types[device->memory.type_count++];
-      *new_type = device->memory.types[i];
-      new_type->dynamic_visible = true;
-   }
-
-   assert(device->memory.type_count <= VK_MAX_MEMORY_TYPES);
-
-   for (unsigned i = 0; i < device->memory.type_count; i++) {
-      VkMemoryPropertyFlags props = device->memory.types[i].propertyFlags;
-      if ((props & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) &&
-          !(props & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))
-#ifdef SUPPORT_INTEL_INTEGRATED_GPUS
-         device->memory.need_flush = true;
-#else
-         return vk_errorf(device, VK_ERROR_INITIALIZATION_FAILED,
-                          "Memory configuration requires flushing, but it's not implemented for this architecture");
-#endif
-   }
+   anv_physical_device_init_memory_types(device);
 
    return VK_SUCCESS;
 }
@@ -3346,7 +3241,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    get_features(device, &device->vk.supported_features);
    get_properties(device, &device->vk.properties);
 
-   device->memory.heaps_budget =
+   device->memory_heaps.heaps_budget =
       get_physical_device_budget(device->local_major, device->local_minor);
 
    result = anv_init_wsi(device);
@@ -3363,7 +3258,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    return VK_SUCCESS;
 
 fail_perf:
-   release_physical_device_budget(device->memory.heaps_budget);
+   release_physical_device_budget(device->memory_heaps.heaps_budget);
    intel_perf_free(device->perf);
    free(device->engine_info);
    anv_physical_device_free_disk_cache(device);
@@ -3394,7 +3289,7 @@ anv_physical_device_destroy(struct vk_physical_device *vk_device)
    free(device->engine_info);
    anv_physical_device_free_disk_cache(device);
    ralloc_free(device->compiler);
-   release_physical_device_budget(device->memory.heaps_budget);
+   release_physical_device_budget(device->memory_heaps.heaps_budget);
    intel_perf_free(device->perf);
    anv_physical_device_finish_drirc(device);
    intel_virtio_unref_fd(device->local_fd);
@@ -3535,19 +3430,19 @@ void anv_GetPhysicalDeviceMemoryProperties(
 {
    ANV_FROM_HANDLE(anv_physical_device, physical_device, physicalDevice);
 
-   pMemoryProperties->memoryTypeCount = physical_device->memory.type_count;
-   for (uint32_t i = 0; i < physical_device->memory.type_count; i++) {
+   pMemoryProperties->memoryTypeCount = physical_device->memory_types.count;
+   for (uint32_t i = 0; i < physical_device->memory_types.count; i++) {
       pMemoryProperties->memoryTypes[i] = (VkMemoryType) {
-         .propertyFlags = physical_device->memory.types[i].propertyFlags,
-         .heapIndex     = physical_device->memory.types[i].heapIndex,
+         .propertyFlags = physical_device->memory_types.types[i].propertyFlags,
+         .heapIndex     = physical_device->memory_types.types[i].heapIndex,
       };
    }
 
-   pMemoryProperties->memoryHeapCount = physical_device->memory.heap_count;
-   for (uint32_t i = 0; i < physical_device->memory.heap_count; i++) {
+   pMemoryProperties->memoryHeapCount = physical_device->memory_heaps.count;
+   for (uint32_t i = 0; i < physical_device->memory_heaps.count; i++) {
       pMemoryProperties->memoryHeaps[i] = (VkMemoryHeap) {
-         .size    = physical_device->memory.heaps[i].size,
-         .flags   = physical_device->memory.heaps[i].flags,
+         .size    = physical_device->memory_heaps.heaps[i].size,
+         .flags   = physical_device->memory_heaps.heaps[i].flags,
       };
    }
 }
@@ -3564,22 +3459,22 @@ anv_get_memory_budget(VkPhysicalDevice physicalDevice,
    anv_update_meminfo(device, device->local_fd);
 
    VkDeviceSize total_sys_heaps_size = 0, total_vram_heaps_size = 0;
-   for (size_t i = 0; i < device->memory.heap_count; i++) {
-      if (device->memory.heaps[i].is_local_mem) {
-         total_vram_heaps_size += device->memory.heaps[i].size;
+   for (size_t i = 0; i < device->memory_heaps.count; i++) {
+      if (device->memory_heaps.heaps[i].is_local_mem) {
+         total_vram_heaps_size += device->memory_heaps.heaps[i].size;
       } else {
-         total_sys_heaps_size += device->memory.heaps[i].size;
+         total_sys_heaps_size += device->memory_heaps.heaps[i].size;
       }
    }
 
-   for (size_t i = 0; i < device->memory.heap_count; i++) {
-      VkDeviceSize heap_size = device->memory.heaps[i].size;
+   for (size_t i = 0; i < device->memory_heaps.count; i++) {
+      VkDeviceSize heap_size = device->memory_heaps.heaps[i].size;
       VkDeviceSize heap_used =
-         p_atomic_read(&device->memory.heaps_budget->used[i]);
+         p_atomic_read(&device->memory_heaps.heaps_budget->used[i]);
       VkDeviceSize heap_budget, total_heaps_size;
       uint64_t mem_available = 0;
 
-      if (device->memory.heaps[i].is_local_mem) {
+      if (device->memory_heaps.heaps[i].is_local_mem) {
          total_heaps_size = total_vram_heaps_size;
          if (device->vram_non_mappable.size > 0 && i == 0) {
             mem_available = device->vram_non_mappable.available;
@@ -3620,7 +3515,7 @@ anv_get_memory_budget(VkPhysicalDevice physicalDevice,
    /* The heapBudget and heapUsage values must be zero for array elements
     * greater than or equal to VkPhysicalDeviceMemoryProperties::memoryHeapCount
     */
-   for (uint32_t i = device->memory.heap_count; i < VK_MAX_MEMORY_HEAPS; i++) {
+   for (uint32_t i = device->memory_heaps.count; i < VK_MAX_MEMORY_HEAPS; i++) {
       memoryBudget->heapBudget[i] = 0;
       memoryBudget->heapUsage[i] = 0;
    }

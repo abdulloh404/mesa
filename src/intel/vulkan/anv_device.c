@@ -1776,18 +1776,18 @@ VkResult anv_AllocateMemory(
    VkDeviceSize aligned_alloc_size =
       align64(pAllocateInfo->allocationSize, 4096);
 
-   assert(pAllocateInfo->memoryTypeIndex < pdevice->memory.type_count);
+   assert(pAllocateInfo->memoryTypeIndex < pdevice->memory_types.count);
    const struct anv_memory_type *mem_type =
-      &pdevice->memory.types[pAllocateInfo->memoryTypeIndex];
-   assert(mem_type->heapIndex < pdevice->memory.heap_count);
+      &pdevice->memory_types.types[pAllocateInfo->memoryTypeIndex];
+   assert(mem_type->heapIndex < pdevice->memory_heaps.count);
    struct anv_memory_heap *mem_heap =
-      &pdevice->memory.heaps[mem_type->heapIndex];
+      &pdevice->memory_heaps.heaps[mem_type->heapIndex];
 
    if (aligned_alloc_size > mem_heap->size)
       return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
 
    uint64_t mem_heap_used = p_atomic_read(
-      &pdevice->memory.heaps_budget->used[mem_type->heapIndex]);
+      &pdevice->memory_heaps.heaps_budget->used[mem_type->heapIndex]);
    if (mem_heap_used + aligned_alloc_size > mem_heap->size)
       return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
 
@@ -1801,7 +1801,7 @@ VkResult anv_AllocateMemory(
    mem->map_size = 0;
    mem->map_delta = 0;
 
-   enum anv_bo_alloc_flags alloc_flags = 0;
+   enum anv_bo_alloc_flags alloc_flags = mem_type->alloc_flags;
 
    const VkImportMemoryFdInfoKHR *fd_info = NULL;
    const VkMemoryDedicatedAllocateInfo *dedicated_info = NULL;
@@ -1846,24 +1846,8 @@ VkResult anv_AllocateMemory(
       }
    }
 
-   /* If i915 reported a mappable/non_mappable vram regions and the
-    * application want lmem mappable, then we need to use the
-    * I915_GEM_CREATE_EXT_FLAG_NEEDS_CPU_ACCESS flag to create our BO.
-    */
-   if (pdevice->vram_mappable.size > 0 &&
-       pdevice->vram_non_mappable.size > 0 &&
-       (mem_type->propertyFlags & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) &&
-       (mem_type->propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT))
-      alloc_flags |= ANV_BO_ALLOC_LOCAL_MEM_CPU_VISIBLE;
-
-   if (!mem_heap->is_local_mem)
-      alloc_flags |= ANV_BO_ALLOC_NO_LOCAL_MEM;
-
    if (mem->vk.alloc_flags & VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT)
       alloc_flags |= ANV_BO_ALLOC_CAPTURE_REPLAY;
-
-   if (mem_type->propertyFlags & VK_MEMORY_PROPERTY_PROTECTED_BIT)
-      alloc_flags |= ANV_BO_ALLOC_PROTECTED;
 
    /* For now, always allocated AUX-TT aligned memory, regardless of dedicated
     * allocations. An application can for example, suballocate a large
@@ -1876,7 +1860,8 @@ VkResult anv_AllocateMemory(
     * Allocations with the special dynamic_visible mem type are for things like
     * descriptor buffers, so AUX-TT alignment is not needed here.
     */
-   if (device->info->has_aux_map && !mem_type->dynamic_visible)
+   if (device->info->has_aux_map &&
+       (alloc_flags & ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL) == 0)
       alloc_flags |= ANV_BO_ALLOC_AUX_TT_ALIGNED;
 
    /* If the allocation is not dedicated nor a host pointer, allocate
@@ -1888,7 +1873,7 @@ VkResult anv_AllocateMemory(
    if (device->physical->alloc_aux_tt_mem &&
        dedicated_info == NULL &&
        mem->vk.host_ptr == NULL &&
-       !mem_type->dynamic_visible)
+       (alloc_flags & ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL) == 0)
       alloc_flags |= ANV_BO_ALLOC_AUX_CCS;
 
    /* TODO: Android, ChromeOS and other applications may need another way to
@@ -1907,19 +1892,31 @@ VkResult anv_AllocateMemory(
    /* If there is a dedicated image with a modifier, use that to determine
     * compression, otherwise use the memory type.
     */
+   bool disable_compression = false, enable_compression = false;
    if (device->info->ver >= 20 && image &&
        image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
       const bool needs_compression =
          isl_drm_modifier_has_aux(image->vk.drm_format_mod);
       assert(!needs_compression || !INTEL_DEBUG(DEBUG_NO_CCS));
-      alloc_flags |= needs_compression ? ANV_BO_ALLOC_COMPRESSED : 0;
+      disable_compression = !needs_compression;
+      enable_compression = needs_compression;
    } else {
-      alloc_flags |= (mem_type->compressed && !INTEL_DEBUG(DEBUG_NO_CCS)) ?
-                      ANV_BO_ALLOC_COMPRESSED : 0;
+      disable_compression = (alloc_flags & ANV_BO_ALLOC_COMPRESSED) &&
+                            INTEL_DEBUG(DEBUG_NO_CCS);
+   }
+   if (disable_compression) {
+      assert(!enable_compression);
+      alloc_flags &= ~ANV_BO_ALLOC_COMPRESSED;
+   } else if (enable_compression) {
+      assert(!disable_compression);
+      alloc_flags |= ANV_BO_ALLOC_COMPRESSED;
    }
 
    /* Anything imported or exported is EXTERNAL */
    if (mem->vk.export_handle_types || mem->vk.import_handle_type) {
+      /* Hello kernel driver weirdness... */
+      alloc_flags &= ~ANV_BO_ALLOC_HOST_CACHED_COHERENT;
+
       alloc_flags |= ANV_BO_ALLOC_EXTERNAL;
 
       /* wsi has its own way of synchronizing with the compositor */
@@ -1939,13 +1936,6 @@ VkResult anv_AllocateMemory(
              (image->vk.usage & VK_IMAGE_USAGE_2_COLOR_ATTACHMENT_BIT_KHR))
             alloc_flags |= ANV_BO_ALLOC_IMPLICIT_WRITE;
       }
-   }
-
-   if (mem_type->dynamic_visible) {
-      alloc_flags |=
-         device->physical->uses_efficient_64bit ?
-         ANV_BO_ALLOC_DESCRIPTOR_POOL :
-         ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL;
    }
 
    if (mem->vk.ahardware_buffer) {
@@ -2047,12 +2037,7 @@ VkResult anv_AllocateMemory(
 
    if (alloc_flags & (ANV_BO_ALLOC_EXTERNAL | ANV_BO_ALLOC_SCANOUT)) {
       alloc_flags |= ANV_BO_ALLOC_HOST_COHERENT;
-   } else if (mem_type->propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
-      if (mem_type->propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
-         alloc_flags |= ANV_BO_ALLOC_HOST_COHERENT;
-      if (mem_type->propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)
-         alloc_flags |= ANV_BO_ALLOC_HOST_CACHED;
-   } else {
+   } else if (!(mem_type->propertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT)) {
       /* Required to set some host mode to have a valid pat index set */
       alloc_flags |= ANV_BO_ALLOC_HOST_COHERENT;
    }
@@ -2080,9 +2065,9 @@ VkResult anv_AllocateMemory(
 
  success:
    mem_heap_used = p_atomic_add_return(
-      &pdevice->memory.heaps_budget->used[mem_type->heapIndex], mem->bo->size);
+      &pdevice->memory_heaps.heaps_budget->used[mem_type->heapIndex], mem->bo->size);
    if (mem_heap_used > mem_heap->size) {
-      p_atomic_add(&pdevice->memory.heaps_budget->used[mem_type->heapIndex],
+      p_atomic_add(&pdevice->memory_heaps.heaps_budget->used[mem_type->heapIndex],
                    -mem->bo->size);
       anv_device_release_bo(device, mem->bo);
       result = vk_errorf(device, VK_ERROR_OUT_OF_DEVICE_MEMORY,
@@ -2138,7 +2123,7 @@ VkResult anv_GetMemoryFdPropertiesKHR(
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT:
       /* dma-buf can be imported as any memory type */
       pMemoryFdProperties->memoryTypeBits =
-         (1 << device->physical->memory.type_count) - 1;
+         (1 << device->physical->memory_types.count) - 1;
       return VK_SUCCESS;
 
    default:
@@ -2168,9 +2153,7 @@ VkResult anv_GetMemoryHostPointerPropertiesEXT(
    case VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT:
 
       pMemoryHostPointerProperties->memoryTypeBits =
-         device->info->ver >= 20 ?
-         device->physical->memory.default_buffer_mem_types :
-         (1ull << device->physical->memory.type_count) - 1;
+         device->physical->memory_types.buffers;
 
       return VK_SUCCESS;
 
@@ -2203,7 +2186,8 @@ void anv_FreeMemory(
       anv_UnmapMemory2(_device, &unmap);
    }
 
-   p_atomic_add(&pdevice->memory.heaps_budget->used[mem->type->heapIndex],
+   p_atomic_add(&device->physical->memory_heaps.heaps_budget->used[
+                   mem->type->heapIndex],
                 -mem->bo->size);
 
    ANV_DMR_BO_FREE_IMPORT(&mem->vk.base, mem->bo,
@@ -2321,7 +2305,7 @@ VkResult anv_FlushMappedMemoryRanges(
 #ifdef SUPPORT_INTEL_INTEGRATED_GPUS
    ANV_FROM_HANDLE(anv_device, device, _device);
 
-   if (!device->physical->memory.need_flush)
+   if (!device->physical->memory_types.need_flush)
       return VK_SUCCESS;
 
    /* Make sure the writes we're flushing have landed. */
@@ -2352,7 +2336,7 @@ VkResult anv_InvalidateMappedMemoryRanges(
 #ifdef SUPPORT_INTEL_INTEGRATED_GPUS
    ANV_FROM_HANDLE(anv_device, device, _device);
 
-   if (!device->physical->memory.need_flush)
+   if (!device->physical->memory_types.need_flush)
       return VK_SUCCESS;
 
    for (uint32_t i = 0; i < memoryRangeCount; i++) {

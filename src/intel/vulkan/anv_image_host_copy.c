@@ -136,7 +136,7 @@ anv_copy_image_memory(struct anv_device *device,
 #ifdef SUPPORT_INTEL_INTEGRATED_GPUS
    const bool need_invalidate_flush =
       (binding->address.bo->flags & ANV_BO_ALLOC_HOST_COHERENT) == 0 &&
-      device->physical->memory.need_flush;
+      device->physical->memory_types.need_flush;
    if (need_invalidate_flush && !mem_to_img)
       util_flush_inval_range(img_ptr + start_tile_B, end_tile_B - start_tile_B);
 #endif

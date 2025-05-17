@@ -374,7 +374,7 @@ anv_batch_bo_link(struct anv_cmd_buffer *cmd_buffer,
    *map = intel_canonical_address(next_bbo->bo->offset + next_bbo_offset);
 
 #ifdef SUPPORT_INTEL_INTEGRATED_GPUS
-   if (cmd_buffer->device->physical->memory.need_flush &&
+   if (cmd_buffer->device->physical->memory_types.need_flush &&
        anv_bo_needs_host_cache_flush(prev_bbo->bo->alloc_flags))
       util_flush_range(map, sizeof(uint64_t));
 #endif
