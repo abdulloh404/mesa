@@ -520,15 +520,35 @@ prepare_vp(struct panvk_cmd_buffer *cmdbuf)
    /* XXX: Switch scissor_array_enable to true and use array based variant
     * for future proofness */
 
-   if (dyn_gfx_state_dirty(cmdbuf, VP_SCISSORS)) {
+   if (dyn_gfx_state_dirty(cmdbuf, VP_SCISSORS) ||
+       dyn_gfx_state_dirty(cmdbuf, VP_VIEWPORTS)) {
       struct mali_scissor_packed scissor_box;
       pan_pack(&scissor_box, SCISSOR, cfg) {
-         assert(scissor->offset.x >= 0 && scissor->offset.y >= 0);
+         /* We shouldn't be forced to intersect the viewport with the scissor
+          * here but since v12, the hardware doesn't take into account primitive
+          * size when clipping.
+          *
+          * Vulkan spec doesn't specify the behavior expected here but most
+          * vendors will do this and some CTS tests assume that wide line will be
+          * clipped outside the viewport for example.
+          */
 
-         int minx = scissor->offset.x;
-         int miny = scissor->offset.y;
-         int maxx = scissor->offset.x + scissor->extent.width;
-         int maxy = scissor->offset.y + scissor->extent.height;
+         /* The spec says "width must be greater than 0.0" */
+         assert(viewport->width >= 0);
+         int minx = (int)viewport->x;
+         int maxx = (int)(viewport->x + viewport->width);
+
+         /* Viewport height can be negative */
+         int miny =
+            MIN2((int)viewport->y, (int)(viewport->y + viewport->height));
+         int maxy =
+            MAX2((int)viewport->y, (int)(viewport->y + viewport->height));
+
+         assert(scissor->offset.x >= 0 && scissor->offset.y >= 0);
+         minx = MAX2(scissor->offset.x, minx);
+         miny = MAX2(scissor->offset.y, miny);
+         maxx = MIN2(scissor->offset.x + scissor->extent.width, maxx);
+         maxy = MIN2(scissor->offset.y + scissor->extent.height, maxy);
 
          /* Make sure we don't end up with a max < min when width/height is 0 */
          maxx = maxx > minx ? maxx - 1 : maxx;
