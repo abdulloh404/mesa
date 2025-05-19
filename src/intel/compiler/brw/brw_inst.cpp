@@ -365,6 +365,7 @@ brw_inst::can_do_source_mods(const struct intel_device_info *devinfo) const
    case SHADER_OPCODE_SHUFFLE:
    case SHADER_OPCODE_INT_QUOTIENT:
    case SHADER_OPCODE_INT_REMAINDER:
+   case SHADER_OPCODE_PARTITION:
    case SHADER_OPCODE_REDUCE:
    case SHADER_OPCODE_INCLUSIVE_SCAN:
    case SHADER_OPCODE_EXCLUSIVE_SCAN:
@@ -724,6 +725,7 @@ brw_inst::flags_written(const intel_device_info *devinfo) const
       return brw_flag_mask(this, 1);
    } else if (opcode == FS_OPCODE_LOAD_LIVE_CHANNELS ||
               opcode == SHADER_OPCODE_BALLOT ||
+              opcode == SHADER_OPCODE_PARTITION ||
               opcode == SHADER_OPCODE_VOTE_ANY ||
               opcode == SHADER_OPCODE_VOTE_ALL ||
               opcode == SHADER_OPCODE_VOTE_EQUAL) {
