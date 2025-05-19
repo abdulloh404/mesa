@@ -1081,6 +1081,11 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
    case nir_intrinsic_load_global_transpose_amd:
    case nir_intrinsic_load_deref_transpose_amd:
    case nir_intrinsic_load_global_tr_amd:
+   case nir_intrinsic_partition_feq_ext:
+   case nir_intrinsic_partition_ieq_ext:
+   case nir_intrinsic_partitioned_exclusive_scan_ext:
+   case nir_intrinsic_partitioned_inclusive_scan_ext:
+   case nir_intrinsic_partitioned_reduce_ext:
       is_divergent = true;
       break;
 

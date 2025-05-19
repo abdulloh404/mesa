@@ -762,7 +762,9 @@ build_scan_full(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
 
    switch (op) {
    case nir_intrinsic_exclusive_scan:
-   case nir_intrinsic_inclusive_scan: {
+   case nir_intrinsic_inclusive_scan:
+   case nir_intrinsic_partitioned_exclusive_scan_ext:
+   case nir_intrinsic_partitioned_inclusive_scan_ext: {
       for (unsigned i = 1; i < cluster_size; i *= 2) {
          nir_def *old_data = data;
 
@@ -782,7 +784,8 @@ build_scan_full(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
          }
       }
 
-      if (op == nir_intrinsic_exclusive_scan) {
+      if (op == nir_intrinsic_exclusive_scan ||
+          op == nir_intrinsic_partitioned_exclusive_scan_ext) {
          /* For exclusive scans, we need to shift one more time and fill in the
           * bottom channel with identity.
           */
@@ -797,6 +800,7 @@ build_scan_full(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
       return data;
    }
 
+   case nir_intrinsic_partitioned_reduce_ext:
    case nir_intrinsic_reduce: {
       for (unsigned i = 1; i < cluster_size; i *= 2) {
          nir_def *old_data = data;
@@ -901,6 +905,64 @@ build_scan_reduce(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
    }
 }
 
+static nir_def *build_subgroup_ge_mask(nir_builder *,
+                                       const nir_lower_subgroups_options *);
+static nir_def *build_subgroup_gt_mask(nir_builder *,
+                                       const nir_lower_subgroups_options *);
+
+static nir_def *
+build_partitioned_scan_reduce(nir_builder *b, nir_intrinsic_op op, nir_op red_op,
+                  nir_def *data, nir_def *mask, unsigned max_mask_bits,
+                  const nir_lower_subgroups_options *options)
+{
+   /* Mask of all channels whose values we need to accumulate. */
+   nir_def *remaining;
+
+   switch (op) {
+   case nir_intrinsic_partitioned_exclusive_scan_ext: {
+      nir_def *exclusive_mask =
+         nir_inot(b, build_subgroup_ge_mask(b, options));
+
+      remaining = nir_iand(b, mask, exclusive_mask);
+      break;
+   }
+
+   case nir_intrinsic_partitioned_inclusive_scan_ext: {
+      nir_def *inclusive_mask =
+         nir_inot(b, build_subgroup_gt_mask(b, options));
+
+      remaining = nir_iand(b, mask, inclusive_mask);
+      break;
+   }
+
+   case nir_intrinsic_partitioned_reduce_ext:
+      remaining = mask;
+      break;
+
+   default:
+      UNREACHABLE("Unsupported scan/reduce op");
+   }
+
+   nir_def *result = build_identity(b, data->bit_size, red_op);
+
+   /* FINISHME: The lowering code does not yet support larger ballot sizes. */
+   assert(options->ballot_components == 1);
+
+   for (unsigned i = 0; i < max_mask_bits; i++) {
+      nir_def *buddy = nir_find_lsb(b, remaining);
+      nir_def *has_buddy = nir_ine_imm(b, remaining, 0);
+      nir_def *buddy_data = nir_shuffle(b, data, nir_imax_imm(b, buddy, 0));
+
+      nir_def *accum = nir_build_alu2(b, red_op, result, buddy_data);
+
+      result = nir_bcsel(b, has_buddy, accum, result);
+
+      remaining = nir_iand(b, remaining, nir_iadd_imm(b, remaining, -1));
+   }
+
+   return result;
+}
+
 static nir_def *
 build_cluster_mask(nir_builder *b, unsigned cluster_size,
                    const nir_lower_subgroups_options *options)
@@ -956,11 +1018,51 @@ lower_scan_reduce(nir_builder *b, nir_intrinsic_instr *intrin,
    nir_def *mask = nir_ballot(b, options->ballot_components,
                               options->ballot_bit_size, nir_imm_true(b));
 
+   if (intrin->intrinsic == nir_intrinsic_partitioned_exclusive_scan_ext ||
+       intrin->intrinsic == nir_intrinsic_partitioned_inclusive_scan_ext ||
+       intrin->intrinsic == nir_intrinsic_partitioned_reduce_ext) {
+      mask = nir_iand(b, mask, intrin->src[1].ssa);
+   }
+
    nir_def *full, *partial;
    nir_push_if(b, nir_ball_iequal(b, mask, build_subgroup_mask(b, options)));
    {
-      full = build_scan_full(b, intrin->intrinsic, red_op,
-                             intrin->src[0].ssa, cluster_size, options);
+      /* Some platforms have more efficient implementations of the
+       * non-partitioned operations. For the fast path, convert the
+       * partitioned operation to a non-partitioned operation, and let the
+       * driver do its thing.
+       */
+      if (!options->lower_reduce) {
+         nir_op op;
+
+         switch (intrin->intrinsic) {
+         case nir_intrinsic_partitioned_exclusive_scan_ext:
+            op = nir_intrinsic_exclusive_scan;
+            break;
+         case nir_intrinsic_partitioned_inclusive_scan_ext:
+            op = nir_intrinsic_inclusive_scan;
+            break;
+         case nir_intrinsic_partitioned_reduce_ext:
+            op = nir_intrinsic_reduce;
+            break;
+         default:
+            UNREACHABLE("bad intrinsic");
+         }
+
+         nir_intrinsic_instr *intr =
+            build_subgroup_instr(b, op,
+                                 intrin->def.num_components,
+                                 intrin->def.bit_size,
+                                 intrin->const_index[0],
+                                 intrin->const_index[1],
+                                 intrin->src[0].ssa,
+                                 NULL);
+
+         full = &intr->def;
+      } else {
+         full = build_scan_full(b, intrin->intrinsic, red_op,
+                                intrin->src[0].ssa, cluster_size, options);
+      }
    }
    nir_push_else(b, NULL);
    {
@@ -970,9 +1072,18 @@ lower_scan_reduce(nir_builder *b, nir_intrinsic_instr *intrin,
          mask = nir_iand(b, mask, cluster_mask);
       }
 
-      partial = build_scan_reduce(b, intrin->intrinsic, red_op,
-                                  intrin->src[0].ssa, mask, cluster_size,
-                                  options);
+      if (intrin->intrinsic == nir_intrinsic_partitioned_exclusive_scan_ext ||
+          intrin->intrinsic == nir_intrinsic_partitioned_inclusive_scan_ext ||
+          intrin->intrinsic == nir_intrinsic_partitioned_reduce_ext) {
+         assert(cluster_size == subgroup_size);
+         partial = build_partitioned_scan_reduce(b, intrin->intrinsic, red_op,
+                                                 intrin->src[0].ssa, mask, cluster_size,
+                                                 options);
+      } else {
+         partial = build_scan_reduce(b, intrin->intrinsic, red_op,
+                                     intrin->src[0].ssa, mask, cluster_size,
+                                     options);
+      }
    }
    nir_pop_if(b, NULL);
    return nir_if_phi(b, full, partial);
@@ -1345,6 +1456,61 @@ lower_subgroups_instr(nir_builder *b, nir_instr *instr, void *_options)
          return NULL;
 
       return nir_ieq(b, nir_load_subgroup_invocation(b), nir_first_invocation(b));
+   }
+
+   case nir_intrinsic_partition_feq_ext:
+   case nir_intrinsic_partition_ieq_ext: {
+      /* Much like nir_intrinsic_ballot, the partition intrinsics need to be
+       * modified so the return types match what the implementation actually
+       * does.
+       */
+      if (intrin->def.num_components == options->ballot_components &&
+          intrin->def.bit_size == options->ballot_bit_size)
+         return NULL;
+
+      nir_def *part;
+
+      if (intrin->intrinsic == nir_intrinsic_partition_feq_ext) {
+         part = nir_partition_feq_ext(b, options->ballot_components,
+                                     options->ballot_bit_size,
+                                     intrin->src[0].ssa);
+      } else {
+         part = nir_partition_ieq_ext(b, options->ballot_components,
+                                     options->ballot_bit_size,
+                                     intrin->src[0].ssa);
+      }
+
+      return uint_to_ballot_type(b, part,
+                                 intrin->def.num_components,
+                                 intrin->def.bit_size);
+   }
+
+   case nir_intrinsic_partitioned_exclusive_scan_ext:
+   case nir_intrinsic_partitioned_inclusive_scan_ext:
+   case nir_intrinsic_partitioned_reduce_ext: {
+      nir_def *ret = NULL;
+
+      if (intrin->src[1].ssa->num_components != options->ballot_components) {
+         assert(intrin->src[1].ssa->num_components > options->ballot_components);
+         assert(intrin->src[1].ssa->bit_size == options->ballot_bit_size);
+
+         nir_builder b2 = nir_builder_at(nir_before_instr(&intrin->instr));
+
+         nir_def *trim = nir_trim_vector(&b2, intrin->src[1].ssa,
+                                         options->ballot_components);
+
+         nir_src_rewrite(&intrin->src[1], trim);
+
+         ret = NIR_LOWER_INSTR_PROGRESS;
+      }
+
+      if (options->lower_to_scalar && intrin->num_components > 1)
+         return lower_subgroup_op_to_scalar(b, intrin, false);
+
+      if (options->lower_partitioned_reduce)
+         return lower_scan_reduce(b, intrin, options);
+
+      return ret;
    }
 
    case nir_intrinsic_shuffle:
