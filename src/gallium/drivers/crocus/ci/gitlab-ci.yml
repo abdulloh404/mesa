@@ -19,6 +19,9 @@ crocus-hsw-traces:
     - .test-gl
     - .piglit-traces-test
     - .crocus-manual-rules
+  before_script:
+    - !reference [.test-gl, before_script]
+    - !reference [.piglit-traces-test, before_script]
   variables:
     EGL_PLATFORM: "surfaceless"
     PIGLIT_TRACES_FILE: traces-crocus.yml

@@ -52,7 +52,10 @@ a306-traces:
     - .google-freedreno-test-traces
     - .a306-test
   rules:
-    - when: never # Google nginx needs updating
+    - when: never  # Google nginx needs updating
+  before_script:
+    - !reference [.google-freedreno-test-traces, before_script]
+    - !reference [.a306-test, before_script]
   variables:
     PIGLIT_REPLAY_DEVICE_NAME: "freedreno-a306"
     PIGLIT_RESULTS: "freedreno-a306-replay"
@@ -72,7 +75,10 @@ a530-traces:
     - .google-freedreno-test-traces
     - .a530-test
   rules:
-    - when: never # Google nginx needs updating
+    - when: never  # Google nginx needs updating
+  before_script:
+    - !reference [.google-freedreno-test-traces, before_script]
+    - !reference [.a530-test, before_script]
   variables:
     PIGLIT_REPLAY_DEVICE_NAME: "freedreno-a530"
     PIGLIT_RESULTS: "freedreno-a530-replay"
@@ -317,7 +323,7 @@ a660-vk-full:
     - .baremetal-arm64-asan-test-gl
   variables:
     DEQP_SUITE: freedreno-a630-gles-asan
-    FDO_CI_CONCURRENT: 2 # We get OOMkills if we go too wide with asan enabled
+    FDO_CI_CONCURRENT: 2  # We get OOMkills if we go too wide with asan enabled
 
 a630-gles-asan-full:
   # Like in a630-vk-full, we use a longer timeout (here 1h) to not use the
@@ -365,7 +371,7 @@ a630-vk-full:
     - .google-turnip-rules
   variables:
     DEQP_SUITE: freedreno-a630-vk-asan
-    FDO_CI_CONCURRENT: 2 # We get OOMkills if we go too wide with asan enabled
+    FDO_CI_CONCURRENT: 2  # We get OOMkills if we go too wide with asan enabled
 
 .a630-piglit:
   extends:
@@ -399,7 +405,7 @@ a630-traces:
     - .google-freedreno-test-gl
     - .a630-test
   rules:
-    - when: never # Google nginx needs updating
+    - when: never  # Google nginx needs updating
   variables:
     PIGLIT_REPLAY_DEVICE_NAME: "freedreno-a630"
     PIGLIT_RESULTS: "freedreno-a630-replay"
@@ -414,7 +420,7 @@ a630-traces-restricted:
     - a630-traces
     - .google-freedreno-rules-restricted
   rules:
-    - when: never # Google nginx needs updating
+    - when: never  # Google nginx needs updating
   variables:
     PIGLIT_TRACES_FILE: restricted-traces-freedreno.yml
     PIGLIT_REPLAY_EXTRA_ARGS: "--download-caching-proxy-url=http://10.42.0.1:8888/cache/?uri= --db-path ${CI_PROJECT_DIR}/replayer-db/ --minio_bucket=${S3_TRACIE_PRIVATE_BUCKET} --jwt-file=${S3_JWT_FILE}"
@@ -425,7 +431,7 @@ a630-traces-performance:
     - a630-traces
     - .google-freedreno-rules-performance
   rules:
-    - when: never # Google nginx needs updating
+    - when: never  # Google nginx needs updating
   variables:
     PIGLIT_REPLAY_SUBCOMMAND: "profile"
     PIGLIT_REPLAY_EXTRA_ARGS: "--download-caching-proxy-url=http://10.42.0.1:8888/cache/?uri= --db-path ${CI_PROJECT_DIR}/replayer-db/"

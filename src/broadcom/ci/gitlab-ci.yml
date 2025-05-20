@@ -96,6 +96,9 @@ v3d-rpi4-traces:arm64:
     - .piglit-traces-test
     - .broadcom-test:arm64-gl
     - .v3d-rules
+  before_script:
+    - !reference [.piglit-traces-test, before_script]
+    - !reference [.broadcom-test:arm64-gl, before_script]
   variables:
     HWCI_TEST_SCRIPT: "/install/piglit/piglit-traces.sh"
     PIGLIT_TRACES_FILE: traces-broadcom.yml
@@ -233,6 +236,9 @@ v3d-rpi5-traces:arm64:
     - .piglit-traces-test
     - .broadcom-test:arm64-gl
     - .v3d-rules
+  before_script:
+    - !reference [.piglit-traces-test, before_script]
+    - !reference [.broadcom-test:arm64-gl, before_script]
   variables:
     HWCI_TEST_SCRIPT: "/install/piglit/piglit-traces.sh"
     PIGLIT_TRACES_FILE: traces-broadcom.yml
