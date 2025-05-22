@@ -879,11 +879,14 @@ endif
 
 with_libbacktrace = get_option('android-libbacktrace') \
   .require(with_platform_android, error_message : '`-D android-libbacktrace=enabled` makes no sense without `-D platforms=android`') \
-  .disable_auto_if(not with_platform_android) \
   .allowed()
 
 if with_libbacktrace
-  cpp_args += '-DWITH_LIBBACKTRACE'
+  if get_option('platform-sdk-version') >= 34
+    cpp_args += '-DWITH_LIBUNWINDSTACK'
+  else
+    cpp_args += '-DWITH_LIBBACKTRACE'
+  endif
 endif
 
 if with_platform_android
@@ -897,7 +900,11 @@ if with_platform_android
       dependency('sync'),
     ]
     if with_libbacktrace
-      dep_android += dependency('backtrace')
+      if get_option('platform-sdk-version') >= 34
+        dep_android += dependency('unwindstack')
+      else
+        dep_android += dependency('backtrace')
+      endif
     endif
     if get_option('platform-sdk-version') >= 26
       dep_android += dependency('nativewindow')
