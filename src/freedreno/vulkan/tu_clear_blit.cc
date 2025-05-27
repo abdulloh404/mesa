@@ -238,8 +238,9 @@ r2d_clear_value(struct tu_cmd_buffer *cmd,
 }
 
 static void
-fixup_src_format(enum pipe_format *src_format, enum pipe_format dst_format,
-                 enum a6xx_format *fmt)
+fixup_src_format(enum pipe_format *src_format,
+                 enum pipe_format dst_format,
+                 enum a6xx_format *color_format)
 {
    /* When blitting S8 -> D24S8 or vice versa, we have to override S8, which
     * is normally R8_UINT for sampling/blitting purposes, to a unorm format.
@@ -253,20 +254,21 @@ fixup_src_format(enum pipe_format *src_format, enum pipe_format dst_format,
    if (*src_format == PIPE_FORMAT_S8_UINT &&
        (dst_format == PIPE_FORMAT_Z24_UNORM_S8_UINT ||
         dst_format == PIPE_FORMAT_Z24_UNORM_S8_UINT_AS_R8G8B8A8)) {
-      *fmt = FMT6_A8_UNORM;
+      *color_format = FMT6_A8_UNORM;
       *src_format = PIPE_FORMAT_A8_UNORM;
    }
 }
 
 static void
-fixup_dst_format(enum pipe_format src_format, enum pipe_format *dst_format,
-                 enum a6xx_format *fmt)
+fixup_dst_format(enum pipe_format src_format,
+                 enum pipe_format *dst_format,
+                 enum a6xx_format *color_format)
 {
    if (*dst_format == PIPE_FORMAT_S8_UINT &&
        (src_format == PIPE_FORMAT_Z24_UNORM_S8_UINT ||
         src_format == PIPE_FORMAT_Z24_UNORM_S8_UINT_AS_R8G8B8A8)) {
       *dst_format = PIPE_FORMAT_A8_UNORM;
-      *fmt = FMT6_A8_UNORM;
+      *color_format = FMT6_A8_UNORM;
    }
 }
 
@@ -283,13 +285,13 @@ r2d_src(struct tu_cmd_buffer *cmd,
    if (filter != VK_FILTER_NEAREST)
       src_info |= A6XX_TPL1_A2D_SRC_TEXTURE_INFO_FILTER;
 
-   enum a6xx_format fmt = (enum a6xx_format) pkt_field_get(
+   enum a6xx_format color_format = (enum a6xx_format) pkt_field_get(
       A6XX_TPL1_A2D_SRC_TEXTURE_INFO_COLOR_FORMAT, src_info);
    enum pipe_format src_format = iview->format;
-   fixup_src_format(&src_format, dst_format, &fmt);
+   fixup_src_format(&src_format, dst_format, &color_format);
 
-   src_info =
-      pkt_field_set(A6XX_TPL1_A2D_SRC_TEXTURE_INFO_COLOR_FORMAT, src_info, fmt);
+   src_info = pkt_field_set(A6XX_TPL1_A2D_SRC_TEXTURE_INFO_COLOR_FORMAT,
+                            src_info, color_format);
 
    tu_cs_emit_pkt4(cs, TPL1_A2D_SRC_TEXTURE_INFO(CHIP,).reg, 5);
    tu_cs_emit(cs, src_info);
@@ -343,13 +345,16 @@ r2d_src_buffer(struct tu_cmd_buffer *cmd,
                uint32_t width, uint32_t height,
                enum pipe_format dst_format)
 {
-   struct tu_native_format fmt = blit_format_texture<CHIP>(format, TILE6_LINEAR, false, false);
+   struct tu_native_format fmt =
+      blit_format_texture<CHIP>(format, TILE6_LINEAR, false, false);
+
    enum a6xx_format color_format = fmt.fmt;
    fixup_src_format(&format, dst_format, &color_format);
+   fmt.fmt = color_format;
 
    tu_cs_emit_regs(cs,
                    TPL1_A2D_SRC_TEXTURE_INFO(CHIP,
-                      .color_format = color_format,
+                      .color_format = fmt.fmt,
                       .color_swap = fmt.swap,
                       .srgb = util_format_is_srgb(format),
                       .unk20 = 1,
@@ -377,8 +382,10 @@ r2d_src_buffer_unaligned(struct tu_cmd_buffer *cmd,
 
    struct tu_native_format fmt =
       blit_format_texture<CHIP>(format, TILE6_LINEAR, false, false);
+
    enum a6xx_format color_format = fmt.fmt;
    fixup_src_format(&format, dst_format, &color_format);
+   fmt.fmt = color_format;
 
    uint32_t offset_texels = ((va & 0x3f) / util_format_get_blocksize(format));
    va &= ~0x3f;
@@ -390,7 +397,7 @@ r2d_src_buffer_unaligned(struct tu_cmd_buffer *cmd,
    tu_cs_emit_regs(
       cs,
       TPL1_A2D_SRC_TEXTURE_INFO(CHIP,
-                                .color_format = color_format,
+                                .color_format = fmt.fmt,
                                 .color_swap = fmt.swap,
                                 .srgb = util_format_is_srgb(format),
                                 .unk20 = 1, .unk22 = 1),
@@ -405,12 +412,14 @@ r2d_dst(struct tu_cs *cs, const struct fdl6_view *iview, uint32_t layer,
         enum pipe_format src_format)
 {
    uint32_t dst_info = iview->RB_A2D_DEST_BUFFER_INFO;
-   enum a6xx_format fmt = (enum a6xx_format) pkt_field_get(
+   enum a6xx_format color_format = (enum a6xx_format) pkt_field_get(
       A6XX_RB_A2D_DEST_BUFFER_INFO_COLOR_FORMAT, dst_info);
    enum pipe_format dst_format = iview->format;
-   fixup_dst_format(src_format, &dst_format, &fmt);
+   fixup_dst_format(src_format, &dst_format, &color_format);
 
-   dst_info = pkt_field_set(A6XX_RB_A2D_DEST_BUFFER_INFO_COLOR_FORMAT, dst_info, fmt);
+   dst_info = pkt_field_set(A6XX_RB_A2D_DEST_BUFFER_INFO_COLOR_FORMAT,
+                            dst_info, color_format);
+
    tu_cs_emit_pkt4(cs, REG_A6XX_RB_A2D_DEST_BUFFER_INFO, 4);
    tu_cs_emit(cs, dst_info);
    tu_cs_image_ref_2d<CHIP>(cs, iview, layer, false);
@@ -445,9 +454,10 @@ r2d_dst_buffer(struct tu_cs *cs, enum pipe_format format, uint64_t va, uint32_t 
                enum pipe_format src_format)
 {
    struct tu_native_format fmt = blit_format_color(format, TILE6_LINEAR);
-   enum a6xx_format color_fmt = fmt.fmt;
-   fixup_dst_format(src_format, &format, &color_fmt);
-   fmt.fmt = color_fmt;
+
+   enum a6xx_format color_format = fmt.fmt;
+   fixup_dst_format(src_format, &format, &color_format);
+   fmt.fmt = color_format;
 
    tu_cs_emit_regs(cs,
                    A6XX_RB_A2D_DEST_BUFFER_INFO(
@@ -474,8 +484,9 @@ r2d_setup_common(struct tu_cmd_buffer *cmd,
       tu_cs_emit_call(cs, cmd->device->dbg_renderpass_stomp_cs);
    }
 
-   enum a6xx_format fmt = blit_base_format<CHIP>(dst_format, ubwc, false);
-   fixup_dst_format(src_format, &dst_format, &fmt);
+   enum a6xx_format color_format =
+      blit_base_format<CHIP>(dst_format, ubwc, false);
+   fixup_dst_format(src_format, &dst_format, &color_format);
    enum a6xx_2d_ifmt ifmt = format_to_ifmt(dst_format);
 
    uint32_t unknown_8c01 = 0;
@@ -496,9 +507,9 @@ r2d_setup_common(struct tu_cmd_buffer *cmd,
    uint32_t blit_cntl = A6XX_RB_A2D_BLT_CNTL(
          .rotate = (enum a6xx_rotation) blit_param,
          .solid_color = op == TU_BLIT_CLEAR,
-         .color_format = fmt,
+         .color_format = color_format,
          .scissor = scissor,
-         .d24s8 = fmt == FMT6_Z24_UNORM_S8_UINT_AS_R8G8B8A8 && 
+         .d24s8 = color_format == FMT6_Z24_UNORM_S8_UINT_AS_R8G8B8A8 && 
                   op != TU_BLIT_CLEAR,
          .mask = 0xf,
          .ifmt = util_format_is_srgb(dst_format) ? R2D_UNORM8_SRGB : ifmt,
@@ -517,8 +528,8 @@ r2d_setup_common(struct tu_cmd_buffer *cmd,
                                             .type = A6XX_TEX_2D));
    }
 
-   if (fmt == FMT6_10_10_10_2_UNORM_DEST)
-      fmt = FMT6_16_16_16_16_FLOAT;
+   if (color_format == FMT6_10_10_10_2_UNORM_DEST)
+      color_format = FMT6_16_16_16_16_FLOAT;
 
    enum a6xx_sp_a2d_output_ifmt_type output_ifmt_type;
    if (util_format_is_pure_uint(dst_format))
@@ -531,7 +542,7 @@ r2d_setup_common(struct tu_cmd_buffer *cmd,
    tu_cs_emit_regs(cs, SP_A2D_OUTPUT_INFO(CHIP,
          .half_precision = util_format_is_float16(src_format),
          .ifmt_type = output_ifmt_type,
-         .color_format = fmt,
+         .color_format = color_format,
          .srgb = util_format_is_srgb(dst_format),
          .mask = 0xf));
 }
@@ -1145,11 +1156,12 @@ r3d_src(struct tu_cmd_buffer *cmd,
    uint32_t desc[A6XX_TEX_CONST_DWORDS];
    memcpy(desc, iview->descriptor, sizeof(desc));
 
-   enum a6xx_format fmt =
+   enum a6xx_format color_format =
       (enum a6xx_format) pkt_field_get(A6XX_TEX_CONST_0_FMT, desc[0]);
    enum pipe_format src_format = iview->format;
-   fixup_src_format(&src_format, dst_format, &fmt);
-   desc[0] = pkt_field_set(A6XX_TEX_CONST_0_FMT, desc[0], fmt);
+   fixup_src_format(&src_format, dst_format, &color_format);
+
+   desc[0] = pkt_field_set(A6XX_TEX_CONST_0_FMT, desc[0], color_format);
 
    r3d_src_common(cmd, cs, desc,
                   iview->layer_size * layer,
@@ -1168,12 +1180,15 @@ r3d_src_buffer(struct tu_cmd_buffer *cmd,
 {
    uint32_t desc[A6XX_TEX_CONST_DWORDS];
 
-   struct tu_native_format fmt = blit_format_texture<CHIP>(format, TILE6_LINEAR, false, false);
+   struct tu_native_format fmt =
+      blit_format_texture<CHIP>(format, TILE6_LINEAR, false, false);
+
    enum a6xx_format color_format = fmt.fmt;
    fixup_src_format(&format, dst_format, &color_format);
+   fmt.fmt = color_format;
 
    desc[0] = COND(util_format_is_srgb(format), A6XX_TEX_CONST_0_SRGB) |
-             A6XX_TEX_CONST_0_FMT(color_format) |
+             A6XX_TEX_CONST_0_FMT(fmt.fmt) |
              A6XX_TEX_CONST_0_SWAP(fmt.swap) |
              A6XX_TEX_CONST_0_SWIZ_X(A6XX_TEX_X) |
              A6XX_TEX_CONST_0_SWIZ_Y(A6XX_TEX_Y) |
@@ -1337,16 +1352,16 @@ r3d_src_gmem(struct tu_cmd_buffer *cmd,
    uint32_t desc[A6XX_TEX_CONST_DWORDS];
    memcpy(desc, iview->view.descriptor, sizeof(desc));
 
-   enum a6xx_format fmt =
+   enum a6xx_format color_format =
       blit_format_texture<CHIP>(format, TILE6_2,
                                 iview->view.is_mutable, true).fmt;
-   fixup_src_format(&format, dst_format, &fmt);
+   fixup_src_format(&format, dst_format, &color_format);
 
    /* patch the format so that depth/stencil get the right format and swizzle */
    desc[0] &= ~(A6XX_TEX_CONST_0_FMT__MASK |
                 A6XX_TEX_CONST_0_SWIZ_X__MASK | A6XX_TEX_CONST_0_SWIZ_Y__MASK |
                 A6XX_TEX_CONST_0_SWIZ_Z__MASK | A6XX_TEX_CONST_0_SWIZ_W__MASK);
-   desc[0] |= A6XX_TEX_CONST_0_FMT(fmt) |
+   desc[0] |= A6XX_TEX_CONST_0_FMT(color_format) |
               A6XX_TEX_CONST_0_SWIZ_X(A6XX_TEX_X) |
               A6XX_TEX_CONST_0_SWIZ_Y(A6XX_TEX_Y) |
               A6XX_TEX_CONST_0_SWIZ_Z(A6XX_TEX_Z) |
@@ -1389,12 +1404,12 @@ r3d_dst(struct tu_cs *cs, const struct fdl6_view *iview, uint32_t layer,
 {
    uint32_t mrt_buf_info = iview->RB_MRT_BUF_INFO;
 
-   enum a6xx_format fmt = (enum a6xx_format) pkt_field_get(
+   enum a6xx_format color_format = (enum a6xx_format) pkt_field_get(
       A6XX_RB_MRT_BUF_INFO_COLOR_FORMAT, mrt_buf_info);
    enum pipe_format dst_format = iview->format;
-   fixup_dst_format(src_format, &dst_format, &fmt);
+   fixup_dst_format(src_format, &dst_format, &color_format);
    mrt_buf_info =
-      pkt_field_set(A6XX_RB_MRT_BUF_INFO_COLOR_FORMAT, mrt_buf_info, fmt);
+      pkt_field_set(A6XX_RB_MRT_BUF_INFO_COLOR_FORMAT, mrt_buf_info, color_format);
 
    tu_cs_emit_regs(cs,
       RB_MRT_BUF_INFO(CHIP, 0, .dword = mrt_buf_info),
@@ -1410,7 +1425,8 @@ r3d_dst(struct tu_cs *cs, const struct fdl6_view *iview, uint32_t layer,
    /* Use color format from RB_MRT_BUF_INFO. This register is relevant for
     * FMT6_NV12_Y.
     */
-   tu_cs_emit_regs(cs, GRAS_LRZ_MRT_BUFFER_INFO_0(CHIP, .color_format = fmt));
+   tu_cs_emit_regs(cs,
+                   GRAS_LRZ_MRT_BUFFER_INFO_0(CHIP, .color_format = color_format));
 
    tu_cs_emit_regs(cs, RB_RENDER_CNTL(CHIP, .flag_mrts = iview->ubwc_enabled));
    if (CHIP >= A7XX)
@@ -1468,11 +1484,12 @@ r3d_dst_buffer(struct tu_cs *cs, enum pipe_format format, uint64_t va, uint32_t 
 {
    struct tu_native_format fmt = blit_format_color(format, TILE6_LINEAR);
 
-   enum a6xx_format color_fmt = fmt.fmt;
-   fixup_dst_format(src_format, &format, &color_fmt);
+   enum a6xx_format color_format = fmt.fmt;
+   fixup_dst_format(src_format, &format, &color_format);
+   fmt.fmt = color_format;
 
    tu_cs_emit_regs(cs,
-                   RB_MRT_BUF_INFO(CHIP, 0, .color_format = color_fmt, .color_swap = fmt.swap),
+                   RB_MRT_BUF_INFO(CHIP, 0, .color_format = fmt.fmt, .color_swap = fmt.swap),
                    A6XX_RB_MRT_PITCH(0, pitch),
                    A6XX_RB_MRT_ARRAY_PITCH(0, 0),
                    A6XX_RB_MRT_BASE(0, .qword = va),
@@ -1589,9 +1606,9 @@ r3d_setup(struct tu_cmd_buffer *cmd,
       tu_cs_emit_call(cs, cmd->device->dbg_renderpass_stomp_cs);
    }
 
-   enum a6xx_format fmt = blit_base_format<CHIP>(dst_format, ubwc, 
-                                                 blit_param & R3D_DST_GMEM);
-   fixup_dst_format(src_format, &dst_format, &fmt);
+   enum a6xx_format color_format =
+      blit_base_format<CHIP>(dst_format, ubwc, blit_param & R3D_DST_GMEM);
+   fixup_dst_format(src_format, &dst_format, &color_format);
 
    if (!cmd->state.pass) {
       tu_emit_cache_flush_ccu<CHIP>(cmd, cs, TU_CMD_CCU_SYSMEM);
@@ -1647,7 +1664,7 @@ r3d_setup(struct tu_cmd_buffer *cmd,
    tu_cs_emit_regs(cs, A6XX_RB_STENCIL_REF_CNTL());
 
    tu_cs_emit_regs(cs, A6XX_SP_PS_MRT_REG(0,
-                        .color_format = fmt,
+                        .color_format = color_format,
                         .color_sint = util_format_is_pure_sint(dst_format),
                         .color_uint = util_format_is_pure_uint(dst_format)));
 
@@ -5229,8 +5246,9 @@ store_cp_blit(struct tu_cmd_buffer *cmd,
    struct tu_native_format fmt =
       blit_format_texture<CHIP>(src_format, TILE6_2,
                                 src_iview->view.is_mutable, true);
-   enum a6xx_format format = fmt.fmt;
-   fixup_src_format(&src_format, dst_format, &format);
+   enum a6xx_format color_format = fmt.fmt;
+   fixup_src_format(&src_format, dst_format, &color_format);
+   fmt.fmt = color_format;
 
    uint32_t src_width = dst_iview->vk.extent.width;
    uint32_t src_height = dst_iview->vk.extent.height;
@@ -5247,7 +5265,7 @@ store_cp_blit(struct tu_cmd_buffer *cmd,
 
    tu_cs_emit_regs(cs,
                    TPL1_A2D_SRC_TEXTURE_INFO(CHIP,
-                      .color_format = format,
+                      .color_format = fmt.fmt,
                       .tile_mode = TILE6_2,
                       .color_swap = fmt.swap,
                       .srgb = util_format_is_srgb(src_format),
