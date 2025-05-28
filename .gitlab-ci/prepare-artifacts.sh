@@ -41,7 +41,6 @@ echo "$(cat VERSION) (git-$git_sha)" > install/VERSION
 # Test runs don't pull down the git tree, so put the dEQP helper
 # script and associated bits there.
 for f in \
-  .gitlab-ci/bare-metal \
   .gitlab-ci/common \
   .gitlab-ci/piglit \
   .gitlab-ci/fossils.yml \
