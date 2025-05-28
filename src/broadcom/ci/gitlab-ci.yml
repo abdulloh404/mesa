@@ -3,18 +3,6 @@ include:
 
 vc4-rpi3-gl:arm64:
   extends:
-    - .igalia-bcm2837-rpi-3-b
-    - .broadcom-test:arm64-gl
-    - .test-piglit
-    - .vc4-rules
-  timeout: 25m
-  parallel: 3
-  variables:
-    DEQP_SUITE: broadcom-rpi3-gl
-    HWCI_START_WESTON: 1
-
-.ci-tron-vc4-rpi3-gl:arm64:
-  extends:
     - .ci-tron-arm64-test-gl
     - .ci-tron-broadcom-rpi3:arm64
     - .test-piglit
@@ -28,7 +16,7 @@ vc4-rpi3-gl:arm64:
 
 vc4-rpi3-gl-piglit-full:arm64:
   extends:
-    - .ci-tron-vc4-rpi3-gl:arm64
+    - vc4-rpi3-gl:arm64
     - .vc4-manual-rules
   timeout: 25m
   variables:
@@ -75,18 +63,6 @@ vc4-rpi3-gl-ubsan:arm64:
 
 v3d-rpi4-gl:arm64:
   extends:
-    - .igalia-bcm2711-rpi-4
-    - .broadcom-test:arm64-gl
-    - .test-piglit
-    - .v3d-rules
-  timeout: 25m
-  parallel: 7
-  variables:
-    HWCI_START_WESTON: 1
-    DEQP_SUITE: broadcom-rpi4-gl
-
-.ci-tron-v3d-rpi4-gl:arm64:
-  extends:
     - .ci-tron-arm64-test-gl
     - .ci-tron-broadcom-rpi4:arm64
     - .test-piglit
@@ -100,7 +76,7 @@ v3d-rpi4-gl:arm64:
 
 v3d-rpi4-gl-full:arm64:
   extends:
-    - .ci-tron-v3d-rpi4-gl:arm64
+    - v3d-rpi4-gl:arm64
     - .v3d-manual-rules
   timeout: 45m
   parallel: 8
@@ -120,16 +96,6 @@ v3d-rpi4-rusticl-full:arm64:
     DEQP_SUITE: v3d-rusticl
 
 v3d-rpi4-traces:arm64:
-  extends:
-    - .igalia-bcm2711-rpi-4
-    - .broadcom-test:arm64-gl
-    - .piglit-traces-test
-    - .v3d-rules
-  timeout: 25m
-  variables:
-    PIGLIT_TRACES_FILE: traces-broadcom.yml
-
-.ci-tron-v3d-rpi4-traces:arm64:
   extends:
     - .ci-tron-v3d-traces:arm64
     - .ci-tron-broadcom-rpi4:arm64
@@ -176,19 +142,6 @@ v3d-rpi4-gl-ubsan:arm64:
 
 v3dv-rpi4-vk:arm64:
   extends:
-    - .igalia-bcm2711-rpi-4
-    - .broadcom-test:arm64-vk
-    - .v3dv-rules
-  timeout: 25m
-  parallel: 7
-  variables:
-    HWCI_START_WESTON: 1
-    DEQP_SUITE: broadcom-rpi4-vk
-    DEQP_FRACTION: 4
-    FLAKES_CHANNEL: "#videocore-ci"
-
-.ci-tron-v3dv-rpi4-vk:arm64:
-  extends:
     - .ci-tron-arm64-test-vk
     - .ci-tron-broadcom-rpi4:arm64
     - .v3dv-rules
@@ -202,7 +155,7 @@ v3dv-rpi4-vk:arm64:
 
 v3dv-rpi4-vk-full:arm64:
   extends:
-    - .ci-tron-v3dv-rpi4-vk:arm64
+    - v3dv-rpi4-vk:arm64
     - .v3dv-manual-rules
   parallel: 8
   timeout: 2h
@@ -240,18 +193,6 @@ v3dv-rpi4-vk-ubsan:arm64:
 
 v3d-rpi5-gl:arm64:
   extends:
-    - .igalia-bcm2712-rpi-5
-    - .broadcom-test:arm64-gl
-    - .test-piglit
-    - .v3d-rules
-  timeout: 25m
-  variables:
-    HWCI_START_WESTON: 1
-    DEQP_SUITE: broadcom-rpi5-gl
-    DEQP_FRACTION: 3
-
-.ci-tron-v3d-rpi5-gl:arm64:
-  extends:
     - .ci-tron-arm64-test-gl
     - .ci-tron-broadcom-rpi5:arm64
     - .test-piglit
@@ -265,7 +206,7 @@ v3d-rpi5-gl:arm64:
 
 v3d-rpi5-gl-full:arm64:
   extends:
-    - .ci-tron-v3d-rpi5-gl:arm64
+    - v3d-rpi5-gl:arm64
     - .v3d-manual-rules
   timeout: 1h
   variables:
@@ -296,16 +237,6 @@ v3d-rpi5-opencl-cts-quick:
     RUSTICL_ENABLE: v3d
     DEQP_SUITE: broadcom-rpi-opencl-cts-quick
 
-v3d-rpi5-traces:arm64:
-  extends:
-    - .igalia-bcm2712-rpi-5
-    - .broadcom-test:arm64-gl
-    - .piglit-traces-test
-    - .v3d-rules
-  timeout: 25m
-  variables:
-    PIGLIT_TRACES_FILE: traces-broadcom.yml
-
 v3d-rpi5-gl-asan:arm64:
   extends:
     - .ci-tron-arm64-test-asan-gl
@@ -318,7 +249,7 @@ v3d-rpi5-gl-asan:arm64:
     DEQP_SUITE: broadcom-rpi5-gl-asan
     DEQP_FRACTION: 4
 
-.ci-tron-v3d-rpi5-traces:arm64:
+v3d-rpi5-traces:arm64:
   extends:
     - .ci-tron-v3d-traces:arm64
     - .ci-tron-broadcom-rpi5:arm64
@@ -327,19 +258,6 @@ v3d-rpi5-gl-asan:arm64:
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 5
 
 v3dv-rpi5-vk:arm64:
-  extends:
-    - .igalia-bcm2712-rpi-5
-    - .broadcom-test:arm64-vk
-    - .v3dv-rules
-  timeout: 25m
-  parallel: 2
-  variables:
-    HWCI_START_WESTON: 1
-    DEQP_SUITE: broadcom-rpi5-vk
-    DEQP_FRACTION: 6
-    FLAKES_CHANNEL: "#videocore-ci"
-
-.ci-tron-v3dv-rpi5-vk:arm64:
   extends:
     - .ci-tron-arm64-test-vk
     - .ci-tron-broadcom-rpi5:arm64
@@ -354,7 +272,7 @@ v3dv-rpi5-vk:arm64:
 
 v3dv-rpi5-vk-full:arm64:
   extends:
-    - .ci-tron-v3dv-rpi5-vk:arm64
+    - v3dv-rpi5-vk:arm64
     - .v3dv-manual-rules
   timeout: 2h 30m
   variables:
