@@ -173,9 +173,9 @@
   before_script:
     - !reference [default, before_script]
     # Use this instead of gitlab's artifacts download because it hits packet.net
-    # instead of fd.o.  Set FDO_HTTP_CACHE_URI to an http cache for your test lab to
-    # improve it even more (see https://docs.mesa3d.org/ci/bare-metal.html for
-    # setup).
+    # instead of fd.o. LAVA farms should set FDO_HTTP_CACHE_URI to an http cache
+    # for your test lab to improve it even more (see
+    # https://docs.mesa3d.org/ci/LAVA.html for setup).
     - section_start artifacts_download "Downloading artifacts from s3"
     # Note: Build dir (and thus install) may be dirty due to GIT_STRATEGY
     - rm -rf install
