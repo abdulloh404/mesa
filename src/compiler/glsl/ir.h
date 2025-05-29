@@ -317,6 +317,14 @@ enum ir_variable_mode {
    ir_var_mode_count            /**< Number of variable modes */
 };
 
+static inline bool
+ir_variable_mode_is_function(enum ir_variable_mode var_mode)
+{
+   return var_mode == ir_var_function_in ||
+          var_mode == ir_var_function_out ||
+          var_mode == ir_var_function_inout;
+}
+
 /**
  * Enum keeping track of how a variable was declared.  For error checking of
  * the gl_PerVertex redeclaration rules.

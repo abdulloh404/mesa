@@ -4602,6 +4602,12 @@ get_variable_being_redeclared(ir_variable **var_ptr, YYLTYPE loc,
       /* Allow verbatim redeclarations of built-in variables. Not explicitly
        * valid, but some applications do it.
        */
+   } else if (state->es_shader && var->data.mode == ir_var_auto &&
+              ir_variable_mode_is_function((enum ir_variable_mode)earlier->data.mode)) {
+      /* OpenGL ES shading language allows redeclarations in different
+       * scopes what includes function parameters scope x local function
+       * variables scope.
+       */
    } else {
       _mesa_glsl_error(&loc, state, "`%s' redeclared", var->name);
    }
