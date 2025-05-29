@@ -1220,6 +1220,28 @@ nvk_get_device_properties(const struct nvk_instance *instance,
       .resourceDescriptorBufferAddressSpaceSize = UINT32_MAX,
       .descriptorBufferAddressSpaceSize = UINT32_MAX,
 
+      /* VK_EXT_descriptor_heap */
+      .samplerHeapAlignment = NVK_SAMPLER_HEADER_SIZE,
+      .resourceHeapAlignment = NVK_TEXTURE_HEADER_SIZE,
+      .maxSamplerHeapSize = NVK_MAX_HEAP_SAMPLERS * NVK_SAMPLER_HEADER_SIZE,
+      .maxResourceHeapSize = NVK_MAX_HEAP_RESOURCES * NVK_TEXTURE_HEADER_SIZE,
+      .minSamplerHeapReservedRange = NVK_INTERNAL_SAMPLER_HEAP_SIZE,
+      .minSamplerHeapReservedRangeWithEmbedded = NVK_EMBEDDED_SAMPLER_HEAP_SIZE,
+      .minResourceHeapReservedRange =
+         NVK_MAX_INTERNAL_RESOURCES * NVK_TEXTURE_HEADER_SIZE,
+      .samplerDescriptorSize = NVK_SAMPLER_HEADER_SIZE,
+      .imageDescriptorSize = NVK_TEXTURE_HEADER_SIZE,
+      .bufferDescriptorSize = sizeof(union nvk_buffer_descriptor),
+      .samplerDescriptorAlignment = NVK_SAMPLER_HEADER_SIZE,
+      .imageDescriptorAlignment = NVK_TEXTURE_HEADER_SIZE,
+      .bufferDescriptorAlignment = 8,
+      .maxPushDataSize = NVK_MAX_PUSH_SIZE,
+      .imageCaptureReplayOpaqueDataSize = NVK_TEXTURE_HEADER_SIZE,
+      .maxDescriptorHeapEmbeddedSamplers = NVK_MAX_EMBEDDED_SAMPLERS,
+      .samplerYcbcrConversionCount = NVK_MAX_SAMPLER_PLANES,
+      .sparseDescriptorHeaps = true,
+      .protectedDescriptorHeaps = false,
+
       /* VK_EXT_device_generated_commands */
       .maxIndirectPipelineCount = UINT32_MAX,
       .maxIndirectShaderObjectCount = UINT32_MAX,
@@ -2184,4 +2206,32 @@ nvk_GetPhysicalDeviceCooperativeMatrixPropertiesKHR(VkPhysicalDevice physicalDev
    }
 
    return vk_outarray_status(&out);
+}
+
+VKAPI_ATTR VkDeviceSize VKAPI_CALL
+nvk_GetPhysicalDeviceDescriptorSizeEXT(VkPhysicalDevice physicalDevice,
+                                       VkDescriptorType descriptorType)
+{
+   VK_FROM_HANDLE(nvk_physical_device, pdev, physicalDevice);
+
+   switch (descriptorType) {
+   case VK_DESCRIPTOR_TYPE_SAMPLER:
+      return sizeof(struct nvk_sampler_descriptor);
+
+   case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+   case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+   case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+   case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+   case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+      return sizeof(union nvk_image_descriptor);
+
+   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+      return nvk_ubo_descriptor_size(pdev);
+
+   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+      return sizeof(union nvk_buffer_descriptor);
+
+   default:
+      UNREACHABLE("Invalid descriptor type in GetPhysicalDeviceDescriptorSizeEXT");
+   }
 }

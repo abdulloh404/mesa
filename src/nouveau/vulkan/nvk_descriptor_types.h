@@ -193,6 +193,15 @@ nvk_ubo_descriptor(const struct nvk_physical_device *pdev,
    }
 }
 
+static inline uint32_t
+nvk_ubo_descriptor_size(const struct nvk_physical_device *pdev)
+{
+   if (nvk_use_bindless_cbuf(&pdev->info))
+      return 8;
+
+   return sizeof(union nvk_buffer_descriptor);
+}
+
 static inline struct nvk_buffer_address
 nvk_ubo_descriptor_addr(const struct nvk_physical_device *pdev,
                         union nvk_buffer_descriptor desc)
