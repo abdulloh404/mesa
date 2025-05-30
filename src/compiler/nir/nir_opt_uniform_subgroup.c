@@ -190,6 +190,8 @@ opt_uniform_subgroup_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *_s
       if (!nir_intrinsic_fetch_inactive(intrin))
          return false;
       FALLTHROUGH;
+   case nir_intrinsic_partition_feq_ext:
+   case nir_intrinsic_partition_ieq_ext:
    case nir_intrinsic_shuffle:
    case nir_intrinsic_shuffle_up:
    case nir_intrinsic_shuffle_down:
@@ -209,7 +211,14 @@ opt_uniform_subgroup_instr(nir_builder *b, nir_intrinsic_instr *intrin, void *_s
       if (nir_src_is_divergent(&intrin->src[0]))
          return false;
 
-      if (intrin->intrinsic == nir_intrinsic_vote_feq) {
+      /* If the source is convergent, then all active channels will, by
+       * definition, have the same value. This is the same as ballot(true).
+       */
+      if (intrin->intrinsic == nir_intrinsic_partition_feq_ext ||
+          intrin->intrinsic == nir_intrinsic_partition_ieq_ext) {
+         replacement = nir_ballot(b, intrin->def.num_components,
+                                  intrin->def.bit_size, nir_imm_true(b));
+      } else if (intrin->intrinsic == nir_intrinsic_vote_feq) {
          nir_def *x = intrin->src[0].ssa;
          b->fp_math_ctrl = nir_fp_preserve_nan | nir_fp_preserve_inf;
          replacement = nir_feq(b, x, x);
