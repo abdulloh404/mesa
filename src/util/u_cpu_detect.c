@@ -839,6 +839,7 @@ _util_cpu_detect_once(void)
          uint32_t regs7[4];
          cpuid_count(0x00000007, 0x00000000, regs7);
          util_cpu_caps.has_clflushopt = (regs7[1] >> 23) & 1;
+         util_cpu_caps.has_sha_extn = (regs7[1] >> 29) & 1;
          if (util_cpu_caps.has_avx) {
             util_cpu_caps.has_avx2 = (regs7[1] >> 5) & 1;
 
@@ -928,6 +929,7 @@ _util_cpu_detect_once(void)
       printf("util_cpu_caps.has_clflushopt = %u\n", util_cpu_caps.has_clflushopt);
       printf("util_cpu_caps.num_L3_caches = %u\n", util_cpu_caps.num_L3_caches);
       printf("util_cpu_caps.num_cpu_mask_bits = %u\n", util_cpu_caps.num_cpu_mask_bits);
+      printf("util_cpu_caps.has_sha_extn = %u\n", util_cpu_caps.has_sha_extn);
    }
    _util_cpu_caps_state.caps = util_cpu_caps;
 
