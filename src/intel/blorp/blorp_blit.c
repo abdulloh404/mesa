@@ -2591,14 +2591,14 @@ blorp_blit(struct blorp_batch *batch,
          .src1 = src_x1,
          .dst0 = dst_x0,
          .dst1 = dst_x1,
-         .mirror = mirror_x
+         .mirror = mirror_x,
       },
       .y = {
          .src0 = src_y0,
          .src1 = src_y1,
          .dst0 = dst_y0,
          .dst1 = dst_y1,
-         .mirror = mirror_y
+         .mirror = mirror_y,
       }
    };
 
@@ -3068,14 +3068,14 @@ blorp_copy(struct blorp_batch *batch,
          .src1 = src_x + src_width,
          .dst0 = dst_x,
          .dst1 = dst_x + dst_width,
-         .mirror = false
+         .mirror = false,
       },
       .y = {
          .src0 = src_y,
          .src1 = src_y + src_height,
          .dst0 = dst_y,
          .dst1 = dst_y + dst_height,
-         .mirror = false
+         .mirror = false,
       }
    };
 
