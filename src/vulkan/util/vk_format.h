@@ -328,6 +328,9 @@ struct vk_format_ycbcr_plane {
     * We use uint8_t for compactness but it's actually VkComponentSwizzle.
     */
    uint8_t ycbcr_swizzle[4];
+
+   /* Multiplicator to compensate for LSB compensation */
+   float lsb_compensation;
 };
 
 struct vk_format_ycbcr_info {
