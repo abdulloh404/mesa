@@ -25,6 +25,7 @@
 
 #include "vk_alloc.h"
 #include "vk_common_entrypoints.h"
+#include "vk_cpu_time.h"
 #include "vk_instance.h"
 #include "vk_log.h"
 #include "vk_physical_device.h"
@@ -630,43 +631,15 @@ vk_common_DeviceWaitIdle(VkDevice _device)
 static uint64_t
 get_time_resolution(struct vk_device *device, VkTimeDomainKHR domain)
 {
-   if (domain == VK_TIME_DOMAIN_DEVICE_KHR)
+   if (domain == VK_TIME_DOMAIN_DEVICE_KHR) {
       return device->device_time_domain_period;
+   } else {
+      uint64_t resolution;
+      VkResult result = vk_get_cpu_time_resolution(domain, &resolution);
+      assert(result == VK_SUCCESS);
 
-   /* device is not used for host time domains */
-#ifndef _WIN32
-   clockid_t clockid;
-   struct timespec ts;
-
-   switch (domain) {
-   case VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR:
-      clockid = CLOCK_MONOTONIC;
-      break;
-   case VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR:
-      /* The "RAW" clocks on Linux are called "FAST" on FreeBSD */
-#if defined(CLOCK_MONOTONIC_RAW)
-      clockid = CLOCK_MONOTONIC_RAW;
-      break;
-#elif defined(CLOCK_MONOTONIC_FAST)
-      clockid = CLOCK_MONOTONIC_FAST;
-      break;
-#else
-      FALLTHROUGH;
-#endif
-   default:
-      return 1;
-      goto fail;
+      return result == VK_SUCCESS ? resolution : 1;
    }
-
-   if (clock_getres(clockid, &ts) < 0)
-      goto fail;
-
-   return (uint64_t)ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
-
-fail:
-#endif /* _WIN32 */
-   assert(!"Failed to get clock resolution");
-   return 1;
 }
 
 VkResult
@@ -676,41 +649,9 @@ vk_device_get_timestamp(struct vk_device *device, VkTimeDomainKHR domain,
    if (domain == VK_TIME_DOMAIN_DEVICE_KHR) {
       assert(device && device->get_timestamp);
       return device->get_timestamp(device, timestamp);
+   } else {
+      return vk_get_cpu_timestamp(domain, timestamp);
    }
-
-   /* device is not used for host time domains */
-#ifndef _WIN32
-   clockid_t clockid;
-   struct timespec ts;
-
-   switch (domain) {
-   case VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR:
-      clockid = CLOCK_MONOTONIC;
-      break;
-   case VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR:
-      /* The "RAW" clocks on Linux are called "FAST" on FreeBSD */
-#if defined(CLOCK_MONOTONIC_RAW)
-      clockid = CLOCK_MONOTONIC_RAW;
-      break;
-#elif defined(CLOCK_MONOTONIC_FAST)
-      clockid = CLOCK_MONOTONIC_FAST;
-      break;
-#else
-      FALLTHROUGH;
-#endif
-   default:
-      goto fail;
-   }
-
-   if (clock_gettime(clockid, &ts) < 0)
-      goto fail;
-
-   *timestamp = (uint64_t)ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
-   return VK_SUCCESS;
-
-fail:
-#endif /* _WIN32 */
-   return VK_ERROR_FEATURE_NOT_PRESENT;
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
