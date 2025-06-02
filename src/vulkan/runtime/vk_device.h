@@ -213,9 +213,6 @@ struct vk_device {
    /* Get the device timestamp in the VK_TIME_DOMAIN_DEVICE_KHR domain */
    VkResult (*get_timestamp)(struct vk_device *device, uint64_t *timestamp);
 
-   /** Period of VK_TIME_DOMAIN_DEVICE_KHR */
-   uint64_t device_time_domain_period;
-
    /** Creates a vk_sync that wraps a memory object
     *
     * This is always a one-shot object so it need not track any additional

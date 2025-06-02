@@ -238,12 +238,6 @@ vk_device_init(struct vk_device *device,
       }
    }
 
-   if (device->enabled_extensions.KHR_calibrated_timestamps ||
-       device->enabled_extensions.EXT_calibrated_timestamps) {
-      device->device_time_domain_period =
-         (uint64_t)ceilf(device->physical->properties.timestampPeriod);
-   }
-
    result = vk_device_memory_report_init(device, pCreateInfo);
    if (result != VK_SUCCESS)
       return result;
@@ -617,7 +611,7 @@ static uint64_t
 get_time_resolution(struct vk_device *device, VkTimeDomainKHR domain)
 {
    if (domain == VK_TIME_DOMAIN_DEVICE_KHR) {
-      return device->device_time_domain_period;
+      return (uint64_t)ceilf(device->physical->properties.timestampPeriod);
    } else {
       for (uint32_t i = 0; i < device->physical->cpu_time_domain_count; i++) {
          if (device->physical->cpu_time_domains[i].domain == domain)
