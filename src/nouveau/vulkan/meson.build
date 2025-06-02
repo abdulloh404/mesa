@@ -50,6 +50,8 @@ nvk_files = files(
   'nvk_device_memory.h',
   'nvk_edb_bview_cache.c',
   'nvk_edb_bview_cache.h',
+  'nvk_embedded_sampler_heap.c',
+  'nvk_embedded_sampler_heap.h',
   'nvk_event.c',
   'nvk_event.h',
   'nvk_format.c',

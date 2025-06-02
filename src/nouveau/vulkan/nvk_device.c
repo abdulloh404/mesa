@@ -288,6 +288,12 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
       if (result != VK_SUCCESS)
          goto fail_images;
 
+      if (dev->vk.enabled_features.descriptorHeap) {
+         result = nvk_embedded_sampler_heap_init(dev, &dev->embedded_samplers);
+         if (result != VK_SUCCESS)
+            goto fail_samplers;
+      }
+
       /* On Kepler and earlier, TXF takes a sampler but SPIR-V defines it as
        * not taking one so we need to reserve one at device create time.  If
        * we do so now then it will always have sampler index 0 so we can rely
@@ -303,13 +309,21 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
                                            &txf_sampler_index);
          assert(result == VK_SUCCESS);
          assert(txf_sampler_index == 0);
+
+         if (dev->vk.enabled_features.descriptorHeap) {
+            struct nvk_embedded_sampler *txf_samp;
+            result = nvk_embedded_sampler_heap_get(dev, &dev->embedded_samplers,
+                                                   txf_sampler, true, &txf_samp);
+            assert(result == VK_SUCCESS);
+            assert(txf_samp->index == 0);
+         }
       }
 
       if (dev->vk.enabled_features.descriptorBuffer ||
           nvk_use_edb_buffer_views(pdev)) {
          result = nvk_edb_bview_cache_init(dev, &dev->edb_bview_cache);
          if (result != VK_SUCCESS)
-            goto fail_samplers;
+            goto fail_embedded_samplers;
       }
 
       /* If we have a full BAR, go ahead and do shader uploads on the CPU.
@@ -408,6 +422,9 @@ fail_shader_heap:
    nvk_heap_finish(dev, &dev->shader_heap);
 fail_edb_bview_cache:
    nvk_edb_bview_cache_finish(dev, &dev->edb_bview_cache);
+fail_embedded_samplers:
+   if (dev->vk.enabled_features.descriptorHeap)
+      nvk_embedded_sampler_heap_finish(dev, &dev->embedded_samplers);
 fail_samplers:
    nvk_descriptor_table_finish(dev, &dev->samplers);
 fail_images:
@@ -470,6 +487,8 @@ nvk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       nvk_heap_finish(dev, &dev->event_heap);
       nvk_heap_finish(dev, &dev->shader_heap);
       nvk_edb_bview_cache_finish(dev, &dev->edb_bview_cache);
+      if (dev->vk.enabled_features.descriptorHeap)
+         nvk_embedded_sampler_heap_finish(dev, &dev->embedded_samplers);
       nvk_descriptor_table_finish(dev, &dev->samplers);
       nvk_descriptor_table_finish(dev, &dev->images);
       nvkmd_mem_unref(dev->zero_page);
