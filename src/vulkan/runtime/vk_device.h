@@ -441,7 +441,9 @@ vk_clock_gettime(clockid_t clock_id);
 #endif //!_WIN32
 
 static inline uint64_t
-vk_time_max_deviation(uint64_t begin, uint64_t end, uint64_t max_clock_period)
+vk_time_max_deviation(uint64_t begin, uint64_t end,
+                      uint64_t sample_clock_period,
+                      uint64_t max_clock_period)
 {
     /*
      * The maximum deviation is the sum of the interval over which we
@@ -478,7 +480,7 @@ vk_time_max_deviation(uint64_t begin, uint64_t end, uint64_t max_clock_period)
      * in the interval clock
      */
 
-   uint64_t sample_interval = end - begin + 1;
+   uint64_t sample_interval = end - begin + sample_clock_period;
 
    return sample_interval + max_clock_period;
 }

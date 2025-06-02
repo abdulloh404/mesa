@@ -627,6 +627,48 @@ vk_common_DeviceWaitIdle(VkDevice _device)
    return VK_SUCCESS;
 }
 
+static uint64_t
+get_time_resolution(struct vk_device *device, VkTimeDomainKHR domain)
+{
+   if (domain == VK_TIME_DOMAIN_DEVICE_KHR)
+      return device->device_time_domain_period;
+
+   /* device is not used for host time domains */
+#ifndef _WIN32
+   clockid_t clockid;
+   struct timespec ts;
+
+   switch (domain) {
+   case VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR:
+      clockid = CLOCK_MONOTONIC;
+      break;
+   case VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR:
+      /* The "RAW" clocks on Linux are called "FAST" on FreeBSD */
+#if defined(CLOCK_MONOTONIC_RAW)
+      clockid = CLOCK_MONOTONIC_RAW;
+      break;
+#elif defined(CLOCK_MONOTONIC_FAST)
+      clockid = CLOCK_MONOTONIC_FAST;
+      break;
+#else
+      FALLTHROUGH;
+#endif
+   default:
+      return 1;
+      goto fail;
+   }
+
+   if (clock_getres(clockid, &ts) < 0)
+      goto fail;
+
+   return (uint64_t)ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
+
+fail:
+#endif /* _WIN32 */
+   assert(!"Failed to get clock resolution");
+   return 1;
+}
+
 VkResult
 vk_device_get_timestamp(struct vk_device *device, VkTimeDomainKHR domain,
                         uint64_t *timestamp)
@@ -697,16 +739,21 @@ vk_common_GetCalibratedTimestampsKHR(
    if (result != VK_SUCCESS)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
-   uint64_t max_clock_period = 0;
+   uint64_t sample_clock_res =
+      get_time_resolution(device, device->calibrate_time_domain);
+
+   uint64_t max_clock_res = 0;
    for (uint32_t i = 0; i < timestampCount; i++) {
       const VkTimeDomainKHR domain = pTimestampInfos[i].timeDomain;
-      const uint64_t period = domain == VK_TIME_DOMAIN_DEVICE_KHR
-         ? device->device_time_domain_period
-         : domain != device->calibrate_time_domain ? 1 : 0;
-      max_clock_period = MAX2(max_clock_period, period);
+      if (domain == device->calibrate_time_domain)
+         continue;
+
+      const uint64_t res = get_time_resolution(device, domain);
+      max_clock_res = MAX2(max_clock_res, res);
    }
 
-   *pMaxDeviation = vk_time_max_deviation(begin, end, max_clock_period);
+   *pMaxDeviation = vk_time_max_deviation(begin, end, sample_clock_res,
+                                          max_clock_res);
 
    return VK_SUCCESS;
 }
