@@ -39,6 +39,30 @@ get_max_subgroup_size(const nir_lower_subgroups_options *options)
 }
 
 static nir_intrinsic_instr *
+build_subgroup_instr(nir_builder *b,
+                     nir_intrinsic_op op,
+                     unsigned num_components,
+                     unsigned bit_size,
+                     unsigned const_idx0,
+                     unsigned const_idx1,
+                     nir_def *src0,
+                     nir_def *src1)
+{
+   nir_intrinsic_instr *intr = nir_intrinsic_instr_create(b->shader, op);
+   nir_def_init(&intr->instr, &intr->def, num_components, bit_size);
+   intr->const_index[0] = const_idx0;
+   intr->const_index[1] = const_idx1;
+   intr->src[0] = nir_src_for_ssa(src0);
+   if (src1 != NULL)
+      intr->src[1] = nir_src_for_ssa(src1);
+
+   intr->num_components = num_components;
+   nir_builder_instr_insert(b, &intr->instr);
+
+   return intr;
+}
+
+static nir_intrinsic_instr *
 lower_subgroups_64bit_split_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
                                       unsigned int component)
 {
@@ -48,17 +72,13 @@ lower_subgroups_64bit_split_intrinsic(nir_builder *b, nir_intrinsic_instr *intri
    else
       comp = nir_unpack_64_2x32_split_y(b, intrin->src[0].ssa);
 
-   nir_intrinsic_instr *intr = nir_intrinsic_instr_create(b->shader, intrin->intrinsic);
-   nir_def_init(&intr->instr, &intr->def, 1, 32);
-   intr->const_index[0] = intrin->const_index[0];
-   intr->const_index[1] = intrin->const_index[1];
-   intr->src[0] = nir_src_for_ssa(comp);
-   if (nir_intrinsic_infos[intrin->intrinsic].num_srcs == 2)
-      intr->src[1] = nir_src_for_ssa(intrin->src[1].ssa);
-
-   intr->num_components = 1;
-   nir_builder_instr_insert(b, &intr->instr);
-   return intr;
+   return build_subgroup_instr(b, intrin->intrinsic,
+                               1, 32,
+                               intrin->const_index[0],
+                               intrin->const_index[1],
+                               comp,
+                               nir_intrinsic_infos[intrin->intrinsic].num_srcs == 2 ?
+                               intrin->src[1].ssa : NULL);
 }
 
 static nir_def *
@@ -235,23 +255,16 @@ lower_subgroup_op_to_scalar(nir_builder *b, nir_intrinsic_instr *intrin, bool bi
 
    for (unsigned i = 0; i < value->num_components; i++) {
       nir_intrinsic_instr *chan_intrin =
-         nir_intrinsic_instr_create(b->shader, intrin->intrinsic);
-      nir_def_init(&chan_intrin->instr, &chan_intrin->def, 1,
-                   value->bit_size);
-      chan_intrin->num_components = 1;
+         build_subgroup_instr(b, intrin->intrinsic,
+                              1, value->bit_size,
+                              intrin->const_index[0],
+                              intrin->const_index[1],
+                              /* value */
+                              nir_channel(b, value, i),
+                              /* invocation */
+                              nir_intrinsic_infos[intrin->intrinsic].num_srcs > 1 ?
+                              intrin->src[1].ssa : NULL);
 
-      /* value */
-      chan_intrin->src[0] = nir_src_for_ssa(nir_channel(b, value, i));
-      /* invocation */
-      if (nir_intrinsic_infos[intrin->intrinsic].num_srcs > 1) {
-         assert(nir_intrinsic_infos[intrin->intrinsic].num_srcs == 2);
-         chan_intrin->src[1] = nir_src_for_ssa(intrin->src[1].ssa);
-      }
-
-      chan_intrin->const_index[0] = intrin->const_index[0];
-      chan_intrin->const_index[1] = intrin->const_index[1];
-
-      nir_builder_instr_insert(b, &chan_intrin->instr);
       reads[i] = &chan_intrin->def;
    }
 
