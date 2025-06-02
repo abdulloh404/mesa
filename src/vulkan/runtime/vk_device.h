@@ -213,8 +213,6 @@ struct vk_device {
    /* Get the device timestamp in the VK_TIME_DOMAIN_DEVICE_KHR domain */
    VkResult (*get_timestamp)(struct vk_device *device, uint64_t *timestamp);
 
-   /** Host time domain used for timestamp calibration */
-   VkTimeDomainKHR calibrate_time_domain;
    /** Period of VK_TIME_DOMAIN_DEVICE_KHR */
    uint64_t device_time_domain_period;
 

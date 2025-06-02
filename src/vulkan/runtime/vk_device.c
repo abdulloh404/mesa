@@ -240,21 +240,6 @@ vk_device_init(struct vk_device *device,
 
    if (device->enabled_extensions.KHR_calibrated_timestamps ||
        device->enabled_extensions.EXT_calibrated_timestamps) {
-      /* sorted by preference */
-      const VkTimeDomainKHR calibrate_domains[] = {
-         VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR,
-         VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR,
-      };
-      for (uint32_t i = 0; i < ARRAY_SIZE(calibrate_domains); i++) {
-         const VkTimeDomainKHR domain = calibrate_domains[i];
-         uint64_t ts;
-         if (vk_device_get_timestamp(NULL, domain, &ts) == VK_SUCCESS) {
-            device->calibrate_time_domain = domain;
-            break;
-         }
-      }
-
-      assert(device->calibrate_time_domain != VK_TIME_DOMAIN_DEVICE_KHR);
       device->device_time_domain_period =
          (uint64_t)ceilf(device->physical->properties.timestampPeriod);
    }
@@ -634,11 +619,13 @@ get_time_resolution(struct vk_device *device, VkTimeDomainKHR domain)
    if (domain == VK_TIME_DOMAIN_DEVICE_KHR) {
       return device->device_time_domain_period;
    } else {
-      uint64_t resolution;
-      VkResult result = vk_get_cpu_time_resolution(domain, &resolution);
-      assert(result == VK_SUCCESS);
+      for (uint32_t i = 0; i < device->physical->cpu_time_domain_count; i++) {
+         if (device->physical->cpu_time_domains[i].domain == domain)
+            return device->physical->cpu_time_domains[i].resolution;
+      }
 
-      return result == VK_SUCCESS ? resolution : 1;
+      assert(!"Unsupported CPU time domain");
+      return 1;
    }
 }
 
@@ -661,32 +648,32 @@ vk_common_GetCalibratedTimestampsKHR(
    uint64_t *pMaxDeviation)
 {
    VK_FROM_HANDLE(vk_device, device, _device);
+   const VkTimeDomainKHR calibrate_time_domain =
+      device->physical->calibrate_time_domain;
    uint64_t begin, end;
    VkResult result;
 
    /* collect timestamps as tight as possible */
-   result =
-      vk_device_get_timestamp(device, device->calibrate_time_domain, &begin);
+   result = vk_device_get_timestamp(device, calibrate_time_domain, &begin);
    for (uint32_t i = 0; i < timestampCount; i++) {
       const VkTimeDomainKHR domain = pTimestampInfos[i].timeDomain;
-      if (domain == device->calibrate_time_domain)
+      if (domain == calibrate_time_domain)
          pTimestamps[i] = begin;
       else
          result |= vk_device_get_timestamp(device, domain, &pTimestamps[i]);
    }
-   result |=
-      vk_device_get_timestamp(device, device->calibrate_time_domain, &end);
+   result |= vk_device_get_timestamp(device, calibrate_time_domain, &end);
 
    if (result != VK_SUCCESS)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    uint64_t sample_clock_res =
-      get_time_resolution(device, device->calibrate_time_domain);
+      get_time_resolution(device, calibrate_time_domain);
 
    uint64_t max_clock_res = 0;
    for (uint32_t i = 0; i < timestampCount; i++) {
       const VkTimeDomainKHR domain = pTimestampInfos[i].timeDomain;
-      if (domain == device->calibrate_time_domain)
+      if (domain == calibrate_time_domain)
          continue;
 
       const uint64_t res = get_time_resolution(device, domain);
