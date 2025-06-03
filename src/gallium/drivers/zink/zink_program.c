@@ -753,6 +753,7 @@ update_or_queue_gfx_shader_module_optimal(struct zink_context *ctx, struct zink_
    struct zink_screen *screen = zink_screen(ctx->base.screen);
    if (screen->info.have_EXT_graphics_pipeline_library)
       util_queue_fence_wait(&prog->base.cache_fence);
+   assert(prog->is_initialized);
    struct zink_shader_module *zm = get_shader_module_for_stage_optimal(ctx, screen, prog->shaders[pstage], prog, pstage, &ctx->gfx_pipeline_state);
    bool entry_found = !!zm;
    bool async_done = zm && util_queue_fence_is_signalled(&zm->fence);
@@ -1574,6 +1575,7 @@ gfx_program_create(struct zink_context *ctx,
    prog->base.removed = true;
    prog->optimal_keys = screen->optimal_keys;
    prog->is_variant_program = variant;
+   prog->is_initialized = false;
 
    for (int i = is_mesh ? MESA_SHADER_FRAGMENT : 0; i < (is_mesh ? MESA_SHADER_MESH_STAGES : MESA_SHADER_STAGES); ++i) {
       util_dynarray_init(&prog->shader_cache[i][0][0], prog->base.ralloc_ctx);
@@ -1647,6 +1649,8 @@ gfx_program_init(struct zink_context *ctx, struct zink_gfx_program *prog)
    nir_shader *nir[MESA_SHADER_MESH_STAGES];
    bool is_mesh = !!prog->shaders[MESA_SHADER_MESH];
 
+   assert(!prog->is_initialized);
+   prog->is_initialized = true;
    /* iterate in reverse order to create TES before generated TCS */
    for (int i = MESA_SHADER_MESH; i >= MESA_SHADER_VERTEX; i--) {
       if (prog->shaders[i]) {

@@ -1135,6 +1135,7 @@ struct zink_gfx_program_variant_key {
 struct zink_gfx_program {
    struct zink_program base;
 
+   bool is_initialized;
    bool is_separable; //not a full program
    bool needs_tcs_init;
 
