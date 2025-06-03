@@ -89,6 +89,9 @@ specific to NVK:
    ``dlss_backwards_compat``
       Allow using DLSS bytecode intended for earlier architectures if compatible.
 
+   ``heap``
+      Enable experimental implementation of VK_EXT_descriptor_heap.
+
    ``video``
       Enable video support
 
