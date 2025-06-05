@@ -294,6 +294,10 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
                     caps |= CL_DEVICE_SVM_COARSE_GRAIN_BUFFER;
                 }
 
+                if dev.unified_memory() {
+                    caps |= CL_DEVICE_SVM_FINE_GRAIN_BUFFER;
+                }
+
                 if dev.system_svm_supported() {
                     caps |= CL_DEVICE_SVM_FINE_GRAIN_BUFFER | CL_DEVICE_SVM_FINE_GRAIN_SYSTEM;
                 }

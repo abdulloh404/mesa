@@ -361,6 +361,13 @@ impl Context {
             let res = if dev.system_svm_supported() {
                 dev.screen()
                     .resource_create_buffer_from_user(size, ptr, PIPE_BIND_GLOBAL, 0)
+            } else if dev.unified_memory() {
+                dev.screen().resource_create_buffer_from_user(
+                    size,
+                    ptr,
+                    PIPE_BIND_GLOBAL,
+                    PIPE_RESOURCE_FLAG_FRONTEND_VM,
+                )
             } else {
                 dev.screen().resource_create_buffer(
                     size,
