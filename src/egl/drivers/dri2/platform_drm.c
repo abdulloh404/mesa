@@ -54,6 +54,11 @@ lock_front_buffer(struct gbm_surface *_surf)
    struct gbm_dri_device *device = gbm_dri_device(_surf->gbm);
    struct gbm_bo *bo;
 
+   if (dri2_surf == NULL) {
+      _eglError(EGL_BAD_SURFACE, "no egl window surface");
+      return NULL;
+   }
+
    if (dri2_surf->current == NULL) {
       _eglError(EGL_BAD_SURFACE, "no front buffer");
       return NULL;
@@ -74,6 +79,9 @@ release_buffer(struct gbm_surface *_surf, struct gbm_bo *bo)
 {
    struct gbm_dri_surface *surf = gbm_dri_surface(_surf);
    struct dri2_egl_surface *dri2_surf = surf->dri_private;
+
+   if (dri2_surf == NULL)
+      return;
 
    for (unsigned i = 0; i < ARRAY_SIZE(dri2_surf->color_buffers); i++) {
       if (dri2_surf->color_buffers[i].bo == bo) {
