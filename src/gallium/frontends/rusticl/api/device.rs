@@ -85,7 +85,7 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
             }
             CL_DEVICE_EXTENSIONS => v.write::<&str>(&dev.extension_string),
             CL_DEVICE_EXTENSIONS_WITH_VERSION => v.write::<&[cl_name_version]>(&dev.extensions),
-            CL_DEVICE_GENERIC_ADDRESS_SPACE_SUPPORT => v.write::<bool>(false),
+            CL_DEVICE_GENERIC_ADDRESS_SPACE_SUPPORT => v.write::<bool>(dev.generic_address_space()),
             CL_DEVICE_GLOBAL_MEM_CACHE_TYPE => v.write::<cl_device_mem_cache_type>(CL_NONE),
             CL_DEVICE_GLOBAL_MEM_CACHE_SIZE => v.write::<cl_ulong>(0),
             CL_DEVICE_GLOBAL_MEM_CACHELINE_SIZE => v.write::<cl_uint>(0),
@@ -175,7 +175,13 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
             // TODO atm implemented as mem_const
             CL_DEVICE_MAX_CONSTANT_ARGS => v.write::<cl_uint>(dev.const_max_count()),
             CL_DEVICE_MAX_CONSTANT_BUFFER_SIZE => v.write::<cl_ulong>(dev.const_max_size()),
-            CL_DEVICE_MAX_GLOBAL_VARIABLE_SIZE => v.write::<usize>(0),
+            CL_DEVICE_MAX_GLOBAL_VARIABLE_SIZE => {
+                v.write::<usize>(if Platform::features().prog_var {
+                    64 << 10
+                } else {
+                    0
+                })
+            }
             CL_DEVICE_MAX_MEM_ALLOC_SIZE => v.write::<cl_ulong>(dev.max_mem_alloc()),
             CL_DEVICE_MAX_NUM_SUB_GROUPS => v.write::<cl_uint>(if dev.subgroups_supported() {
                 dev.max_subgroups()

@@ -6,6 +6,7 @@ use crate::core::util::*;
 use crate::core::version::*;
 use crate::impl_cl_type_trait_base;
 
+use mesa_rust::compiler::clc::spirv::SPIRVAddressMode;
 use mesa_rust::compiler::clc::*;
 use mesa_rust::compiler::nir::*;
 use mesa_rust::pipe::context::*;
@@ -142,6 +143,10 @@ pub struct HelperContext<'a> {
 }
 
 impl HelperContext<'_> {
+    pub unsafe fn bind_compute_state(&self, state: *mut c_void) {
+        unsafe { self.lock.bind_compute_state(state) }
+    }
+
     pub fn buffer_subdata(
         &self,
         res: &PipeResource,
@@ -150,6 +155,18 @@ impl HelperContext<'_> {
         size: c_uint,
     ) {
         self.lock.buffer_subdata(res, offset, data, size)
+    }
+
+    pub fn launch_grid(&self) {
+        self.lock.launch_grid(1, [1; 3], [1; 3], 0, &[])
+    }
+
+    pub fn set_constant_buffer(&self, idx: u32, data: &[u8]) {
+        self.lock.set_constant_buffer(idx, data);
+    }
+
+    pub fn set_global_binding(&self, res: &[&PipeResource], out: &mut [*mut u32]) {
+        self.lock.set_global_binding(res, out)
     }
 
     pub fn texture_subdata(
@@ -673,6 +690,10 @@ impl Device {
             "__opencl_c_integer_dot_product_input_4x8bit_packed",
         );
 
+        if Platform::features().generic {
+            add_feat(1, 0, 0, "__opencl_c_generic_address_space");
+        }
+
         add_spirv(c"SPV_KHR_expect_assume");
         add_spirv(c"SPV_KHR_float_controls");
         add_spirv(c"SPV_KHR_integer_dot_product");
@@ -690,6 +711,10 @@ impl Device {
         if self.fp64_supported() {
             add_ext(1, 0, 0, "cl_khr_fp64");
             add_feat(1, 0, 0, "__opencl_c_fp64");
+        }
+
+        if Platform::features().prog_var {
+            add_feat(1, 0, 0, "__opencl_c_program_scope_global_variables");
         }
 
         if self.is_gl_sharing_supported() {
@@ -814,6 +839,18 @@ impl Device {
 
     pub fn address_bits(&self) -> cl_uint {
         self.screen.compute_caps().address_bits
+    }
+
+    pub fn address_mode(&self, generic: bool) -> SPIRVAddressMode {
+        if self.address_bits() == 64 {
+            if generic && self.generic_address_space() {
+                SPIRVAddressMode::Bits64Generic
+            } else {
+                SPIRVAddressMode::Bits64
+            }
+        } else {
+            SPIRVAddressMode::Bits32
+        }
     }
 
     pub fn const_max_size(&self) -> cl_ulong {
@@ -1230,6 +1267,10 @@ impl Device {
         self.screen.caps().nir_samplers_as_deref
     }
 
+    pub fn generic_address_space(&self) -> bool {
+        self.address_bits() == 64 && Platform::features().generic
+    }
+
     pub fn helper_ctx(&self) -> impl HelperContextWrapper + '_ {
         HelperContext {
             lock: self.helper_ctx.lock().unwrap(),
@@ -1241,6 +1282,7 @@ impl Device {
         clc_optional_features {
             fp16: self.fp16_supported(),
             fp64: self.fp64_supported(),
+            generic_address_space: self.generic_address_space(),
             int64: self.int64_supported(),
             images: self.caps.has_images,
             images_depth: self.caps.has_depth_images,
@@ -1249,6 +1291,7 @@ impl Device {
             integer_dot_product: true,
             intel_subgroups: self.intel_subgroups_supported(),
             kernel_clock: self.kernel_clock_supported(),
+            prog_vars: Platform::features().prog_var,
             subgroups: subgroups_supported,
             subgroups_shuffle: subgroups_supported,
             subgroups_shuffle_relative: subgroups_supported,
