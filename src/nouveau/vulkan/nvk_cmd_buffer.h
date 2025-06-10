@@ -63,8 +63,17 @@ struct nvk_root_descriptor_table {
 
    uint64_t printf_buffer_addr;
 
+   uint64_t resource_heap_addr;
+   uint64_t resource_heap_size;
+
+   /* Start of the reserved range for sampler and resource heaps, in units of
+    * one sampler or texture header.
+    */
+   uint32_t reserved_resource_start;
+   uint32_t reserved_sampler_start;
+
    /* enfore total structure alignment to 0x100 as needed pre pascal */
-   uint8_t __padding[0xa0];
+   uint8_t __padding[0x88];
 
    /*
     * Arrays with dynamic (shader-provided) indices need to fit in a single
@@ -266,6 +275,7 @@ struct nvk_cmd_push {
 enum ENUM_PACKED nvk_cmd_bound_heap {
    NVK_CMD_BOUND_HEAP_NONE = 0,
    NVK_CMD_BOUND_HEAP_DEVICE,
+   NVK_CMD_BOUND_HEAP_CLIENT,
 };
 
 enum ENUM_PACKED nvk_cmd_heap_dirty {
@@ -277,6 +287,8 @@ enum ENUM_PACKED nvk_cmd_heap_dirty {
 struct nvk_cmd_heap_state {
    uint64_t addr;
    uint64_t size;
+   uint64_t reserved_offset;
+   uint64_t reserved_size;
    enum nvk_cmd_heap_dirty dirty;
 };
 
@@ -325,6 +337,8 @@ struct nvk_cmd_buffer {
    struct util_dynarray pushes;
 
    uint8_t prev_subc;
+   bool inherit_sampler_heap;
+   bool inherit_resource_heap;
 };
 
 VK_DEFINE_HANDLE_CASTS(nvk_cmd_buffer, vk.base, VkCommandBuffer,

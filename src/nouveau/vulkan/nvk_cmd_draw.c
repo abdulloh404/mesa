@@ -867,6 +867,8 @@ nvk_cmd_buffer_begin_graphics(struct nvk_cmd_buffer *cmd,
 void
 nvk_cmd_invalidate_graphics_state(struct nvk_cmd_buffer *cmd)
 {
+   const struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+
    vk_dynamic_graphics_state_dirty_all(&cmd->vk.dynamic_graphics_state);
 
    /* From the Vulkan 1.3.275 spec:
@@ -876,11 +878,30 @@ nvk_cmd_invalidate_graphics_state(struct nvk_cmd_buffer *cmd)
     *    subpass state is not disturbed by executing secondary command
     *    buffers."
     *
-    * We need to reset everything EXCEPT the render pass state.
+    * We need to reset everything EXCEPT the render pass state and heap
+    * addresses.
     */
    struct nvk_rendering_state render_save = cmd->state.gfx.render;
    memset(&cmd->state.gfx, 0, sizeof(cmd->state.gfx));
    cmd->state.gfx.render = render_save;
+
+   if (dev->vk.enabled_extensions.EXT_descriptor_heap) {
+      /* We need to restore heap addresses */
+      nvk_descriptor_state_set_root(cmd, &cmd->state.gfx.descriptors,
+                                    resource_heap_addr,
+                                    cmd->state.resource_heap.addr);
+      nvk_descriptor_state_set_root(cmd, &cmd->state.gfx.descriptors,
+                                    resource_heap_size,
+                                    cmd->state.resource_heap.size);
+
+      nvk_descriptor_state_set_root(
+         cmd, &cmd->state.gfx.descriptors, reserved_resource_start,
+         cmd->state.resource_heap.reserved_offset / NVK_TEXTURE_HEADER_SIZE);
+
+      nvk_descriptor_state_set_root(
+         cmd, &cmd->state.gfx.descriptors, reserved_sampler_start,
+         cmd->state.sampler_heap.reserved_offset / NVK_TEXTURE_HEADER_SIZE);
+   }
 
    /* We need to keep the flush_root callback */
    cmd->state.gfx.descriptors.flush_root = nvk_cmd_flush_gfx_root_desc;

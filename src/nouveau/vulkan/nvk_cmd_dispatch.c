@@ -117,7 +117,27 @@ nvk_cmd_buffer_begin_compute(struct nvk_cmd_buffer *cmd,
 void
 nvk_cmd_invalidate_compute_state(struct nvk_cmd_buffer *cmd)
 {
+   const struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+
    memset(&cmd->state.cs, 0, sizeof(cmd->state.cs));
+
+   if (dev->vk.enabled_extensions.EXT_descriptor_heap) {
+      /* We need to restore heap addresses */
+      nvk_descriptor_state_set_root(cmd, &cmd->state.cs.descriptors,
+                                    resource_heap_addr,
+                                    cmd->state.resource_heap.addr);
+      nvk_descriptor_state_set_root(cmd, &cmd->state.cs.descriptors,
+                                    resource_heap_size,
+                                    cmd->state.resource_heap.size);
+
+      nvk_descriptor_state_set_root(
+         cmd, &cmd->state.cs.descriptors, reserved_resource_start,
+         cmd->state.resource_heap.reserved_offset / NVK_TEXTURE_HEADER_SIZE);
+
+      nvk_descriptor_state_set_root(
+         cmd, &cmd->state.cs.descriptors, reserved_sampler_start,
+         cmd->state.sampler_heap.reserved_offset / NVK_TEXTURE_HEADER_SIZE);
+   }
 }
 
 void
