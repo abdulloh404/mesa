@@ -9,6 +9,7 @@
 #include "nvk_entrypoints.h"
 #include "nvk_device.h"
 #include "nvk_format.h"
+#include "nvk_image_view.h"
 #include "nvk_physical_device.h"
 
 #include "vk_format.h"
@@ -117,4 +118,37 @@ nvk_DestroyBufferView(VkDevice _device,
       nvk_descriptor_table_remove(dev, &dev->images, view->desc.image_index);
 
    vk_buffer_view_destroy(&dev->vk, pAllocator, &view->vk);
+}
+
+void
+nvk_write_texel_buffer_descriptor(struct nvk_device *dev,
+                                  const VkTexelBufferDescriptorInfoEXT *pTexelBuffer,
+                                  VkDescriptorType desc_type,
+                                  VkHostAddressRangeEXT desc_out)
+{
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+   const bool is_storage = desc_type == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
+
+   union nvk_image_descriptor desc;
+   if (pTexelBuffer == NULL || pTexelBuffer->addressRange.size == 0) {
+      desc = nvk_null_image_descriptor(dev, is_storage);
+   } else {
+      enum pipe_format format = nvk_format_to_pipe_format(pTexelBuffer->format);
+      const uint64_t addr = pTexelBuffer->addressRange.address;
+      const uint64_t size_B = pTexelBuffer->addressRange.size;
+      const uint64_t elements = size_B / util_format_get_blocksize(format);
+
+      if (pdev->info.cls_eng3d >= MAXWELL_A || !is_storage) {
+         desc.desc = nil_buffer_descriptor(&pdev->info, addr,
+                                           nil_format(format),
+                                           elements);
+      } else {
+         desc.su_info = nil_buffer_fill_su_info(&pdev->info, addr,
+                                                nil_format(format),
+                                                elements);
+      }
+   }
+
+   assert(desc_out.size >= sizeof(desc));
+   memcpy(desc_out.address, &desc, sizeof(desc));
 }

@@ -89,6 +89,25 @@ image_3d_view_as_2d_array(struct nil_image *image,
    view->base_level = 0;
 }
 
+union nvk_image_descriptor
+nvk_null_image_descriptor(struct nvk_device *dev, bool is_storage)
+{
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   if (!is_storage || pdev->info.cls_eng3d >= MAXWELL_A) {
+      const struct nil_descriptor desc =
+         nil_null_descriptor(&pdev->info, dev->zero_page->va->addr);
+      return (union nvk_image_descriptor) {
+         .desc = desc,
+      };
+   } else {
+      const struct nil_su_info su_info = nil_fill_null_su_info(&pdev->info);
+      return (union nvk_image_descriptor) {
+         .su_info = su_info,
+      };
+   }
+}
+
 static void
 nvk_image_view_init_no_alloc(struct nvk_device *dev,
                              struct nvk_image_view *view,
@@ -389,6 +408,41 @@ nvk_GetImageViewOpaqueCaptureDescriptorDataEXT(
    return VK_SUCCESS;
 }
 
+void
+nvk_write_image_descriptor(struct nvk_device *dev,
+                           const VkImageDescriptorInfoEXT *pImage,
+                           VkDescriptorType desc_type,
+                           VkHostAddressRangeEXT desc_out)
+{
+   const bool is_storage = desc_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+
+   if (pImage == NULL || pImage->pView == NULL) {
+      const union nvk_image_descriptor desc =
+         nvk_null_image_descriptor(dev, is_storage);
+
+      assert(desc_out.size >= sizeof(desc));
+      memcpy(desc_out.address, &desc, sizeof(desc));
+   } else {
+      struct nvk_image_view view;
+      nvk_image_view_init_no_alloc(dev, &view, pImage->pView);
+
+      /* Depth/stencil must always be a single aspect */
+      assert(!view.separate_zs);
+
+      union nvk_image_descriptor desc[NVK_MAX_IMAGE_PLANES];
+      for (unsigned p = 0; p < view.plane_count; p++) {
+         if (is_storage)
+            desc[p] = view.planes[p].storage.desc;
+         else
+            desc[p] = view.planes[p].sampled.desc;
+      }
+
+      assert(desc_out.size >= view.plane_count * sizeof(desc[0]));
+      memcpy(desc_out.address, desc, view.plane_count * sizeof(desc[0]));
+
+      nvk_image_view_finish(dev, &view);
+   }
+}
 
 VKAPI_ATTR uint32_t VKAPI_CALL
 nvk_GetImageViewHandleNVX(VkDevice _device,

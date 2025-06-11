@@ -4,8 +4,10 @@
  */
 #include "nvk_device.h"
 
+#include "nvk_buffer_view.h"
 #include "nvk_cmd_buffer.h"
 #include "nvk_entrypoints.h"
+#include "nvk_image_view.h"
 #include "nvk_instance.h"
 #include "nvk_physical_device.h"
 #include "nvk_sampler.h"
@@ -487,4 +489,56 @@ nvk_device_ensure_slm(struct nvk_device *dev,
    return nvk_slm_area_ensure(dev, &dev->slm,
                               slm_bytes_per_lane,
                               crs_bytes_per_warp);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+nvk_WriteResourceDescriptorsEXT(VkDevice device,
+                                uint32_t resourceCount,
+                                const VkResourceDescriptorInfoEXT *pResources,
+                                const VkHostAddressRangeEXT *pDescriptors)
+{
+   VK_FROM_HANDLE(nvk_device, dev, device);
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   for (uint32_t i = 0; i < resourceCount; i++) {
+      switch (pResources[i].type) {
+      case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
+      case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
+      case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+         nvk_write_image_descriptor(dev, pResources[i].data.pImage,
+                                    pResources[i].type, pDescriptors[i]);
+         break;
+
+      case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
+      case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
+         nvk_write_texel_buffer_descriptor(dev, pResources[i].data.pTexelBuffer,
+                                           pResources[i].type, pDescriptors[i]);
+         break;
+
+      case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER: {
+         VkDeviceAddressRangeEXT addr_range = {};
+         if (pResources[i].data.pAddressRange != NULL)
+            addr_range = *pResources[i].data.pAddressRange;
+         union nvk_buffer_descriptor desc = nvk_ubo_descriptor(pdev, addr_range);
+         assert(pDescriptors[i].size >= sizeof(desc));
+         memcpy(pDescriptors[i].address, &desc, sizeof(desc));
+         break;
+      }
+
+      case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: {
+         VkDeviceAddressRangeEXT addr_range = {};
+         if (pResources[i].data.pAddressRange != NULL)
+            addr_range = *pResources[i].data.pAddressRange;
+         union nvk_buffer_descriptor desc = nvk_ssbo_descriptor(pdev, addr_range);
+         assert(pDescriptors[i].size >= sizeof(desc));
+         memcpy(pDescriptors[i].address, &desc, sizeof(desc));
+         break;
+      }
+
+      default:
+         return vk_errorf(dev, VK_ERROR_UNKNOWN, "Unknown descriptor type");
+      }
+   }
+
+   return VK_SUCCESS;
 }
