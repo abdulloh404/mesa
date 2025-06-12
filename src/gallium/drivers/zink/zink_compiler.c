@@ -1270,6 +1270,7 @@ zink_screen_init_compiler(struct zink_screen *screen)
 {
    static const struct nir_shader_compiler_options
    default_options = {
+      .instance_id_includes_base_index = true,
       .io_options = nir_io_has_intrinsics | nir_io_separate_clip_cull_distance_arrays,
       .lower_ffma16 = true,
       .lower_ffma32 = true,
@@ -4188,27 +4189,6 @@ zink_shader_compile_separate(struct zink_screen *screen, struct zink_shader *zs)
    return obj;
 }
 
-static bool
-lower_baseinstance_instr(nir_builder *b, nir_intrinsic_instr *intr,
-                         void *data)
-{
-   if (intr->intrinsic != nir_intrinsic_load_instance_id)
-      return false;
-   b->cursor = nir_after_instr(&intr->instr);
-   nir_def *def = nir_isub(b, &intr->def, nir_load_base_instance(b));
-   nir_def_rewrite_uses_after(&intr->def, def, def->parent_instr);
-   return true;
-}
-
-static bool
-lower_baseinstance(nir_shader *shader)
-{
-   if (shader->info.stage != MESA_SHADER_VERTEX)
-      return false;
-   return nir_shader_intrinsics_pass(shader, lower_baseinstance_instr,
-                                     nir_metadata_dominance, NULL);
-}
-
 /* gl_nir_lower_buffers makes variables unusable for all UBO/SSBO access
  * so instead we delete all those broken variables and just make new ones
  */
@@ -6235,7 +6215,6 @@ zink_shader_init(struct zink_screen *screen, struct zink_shader *zs)
       NIR_PASS_V(nir, fixup_io_locations);
 
    NIR_PASS_V(nir, lower_basevertex);
-   NIR_PASS_V(nir, lower_baseinstance);
    NIR_PASS_V(nir, split_bitfields);
    if (!screen->info.feats.features.shaderStorageImageMultisample)
       NIR_PASS_V(nir, strip_tex_ms);
