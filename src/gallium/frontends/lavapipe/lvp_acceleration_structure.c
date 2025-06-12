@@ -631,6 +631,7 @@ VkResult
 lvp_device_init_accel_struct_state(struct lvp_device *device)
 {
    device->accel_struct_args.subgroup_size = lp_native_vector_width / 32;
+   device->accel_struct_args.has_micromaps_offset = UINT32_MAX;
 
    device->vk.as_build_ops = &accel_struct_ops;
    device->vk.write_buffer_cp = lvp_write_buffer_cp;

@@ -774,6 +774,7 @@ anv_device_init_accel_struct_build_state(struct anv_device *device)
          /* See struct anv_accel_struct_header from anv_bvh_defines.h
           */
          .bvh_bounds_offset = 0,
+         .has_micromaps_offset = UINT32_MAX,
    };
 
 exit:
