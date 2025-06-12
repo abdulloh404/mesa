@@ -1461,8 +1461,10 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
    }
 
    for (uint32_t i = 0; i < infoCount; ++i) {
-      if (pInfos[i].type == VK_ACCELERATION_STRUCTURE_TYPE_OPACITY_MICROMAP_KHR)
+      if (pInfos[i].type == VK_ACCELERATION_STRUCTURE_TYPE_OPACITY_MICROMAP_KHR) {
+         states[i].build_info = &pInfos[i];
          continue;
+      }
 
       uint32_t leaf_node_count = 0;
       for (uint32_t j = 0; j < pInfos[i].geometryCount; ++j)

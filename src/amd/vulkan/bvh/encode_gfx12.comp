@@ -278,21 +278,25 @@ encode_gfx12(uint32_t ir_leaf_node_size, REF(vk_ir_box_node) intermediate_intern
 
             switch (args.geometry_type) {
             case VK_GEOMETRY_TYPE_TRIANGLES_KHR: {
-               vk_ir_triangle_node src_node0 = DEREF(REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, offset)));
+               REF(vk_ir_triangle_node) src_node0_ref = REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, offset));
+               vk_ir_triangle_node src_node0 = DEREF(src_node0_ref);
+               vk_ir_triangle_node_micromap micromap0 = vk_ir_triangle_node_get_micromap(src_node0_ref);
 
                bool opaque = (src_node0.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0;
                cull_flags = opaque ? VK_BVH_BOX_FLAG_ONLY_OPAQUE : VK_BVH_BOX_FLAG_NO_OPAQUE;
 
                if (RADV_TEST_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES && second_child != RADV_BVH_INVALID_NODE) {
-                  vk_ir_triangle_node src_node1 =
-                     DEREF(REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, ir_id_to_offset(second_child))));
+                  REF(vk_ir_triangle_node) src_node1_ref =
+                     REF(vk_ir_triangle_node)(OFFSET(args.intermediate_bvh, ir_id_to_offset(second_child)));
+                  vk_ir_triangle_node src_node1 = DEREF(src_node1_ref);
+                  vk_ir_triangle_node_micromap micromap1 = vk_ir_triangle_node_get_micromap(src_node1_ref);
 
                   opaque = (src_node1.geometry_id_and_flags & VK_GEOMETRY_OPAQUE) != 0;
                   cull_flags &= opaque ? VK_BVH_BOX_FLAG_ONLY_OPAQUE : VK_BVH_BOX_FLAG_NO_OPAQUE;
 
-                  radv_encode_triangle_gfx12(dst_child_addr, src_node0, src_node1);
+                  radv_encode_triangle_gfx12(dst_child_addr, src_node0, src_node1, micromap0, micromap1);
                } else {
-                  radv_encode_triangle_gfx12(dst_child_addr, src_node0);
+                  radv_encode_triangle_gfx12(dst_child_addr, src_node0, micromap0);
                }
                break;
             }
