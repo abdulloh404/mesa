@@ -52,7 +52,7 @@ elk_compile_clip(const struct elk_compiler *compiler,
     * the VUE (measured in pairs, since two slots are stored in each
     * register).
     */
-   c.nr_regs = (c.vue_map.num_slots + 1)/2;
+   c.nr_regs = (c.vue_map.num_slots + 1) / 2;
 
    c.prog_data.clip_mode = c.key.clip_mode; /* XXX */
 
@@ -67,15 +67,15 @@ elk_compile_clip(const struct elk_compiler *compiler,
    switch (key->primitive) {
    case MESA_PRIM_TRIANGLES:
       if (key->do_unfilled)
-	 elk_emit_unfilled_clip( &c );
+         elk_emit_unfilled_clip(&c);
       else
-	 elk_emit_tri_clip( &c );
+         elk_emit_tri_clip(&c);
       break;
    case MESA_PRIM_LINES:
-      elk_emit_line_clip( &c );
+      elk_emit_line_clip(&c);
       break;
    case MESA_PRIM_POINTS:
-      elk_emit_point_clip( &c );
+      elk_emit_point_clip(&c);
       break;
    default:
       unreachable("not reached");

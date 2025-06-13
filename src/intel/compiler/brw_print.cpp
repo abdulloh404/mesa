@@ -20,16 +20,16 @@ brw_print_instructions(const brw_shader &s, FILE *file)
 
       unsigned ip = 0, max_pressure = 0;
       unsigned cf_count = 0;
-      foreach_block(block, s.cfg) {
+      foreach_block (block, s.cfg) {
          fprintf(file, "START B%d", block->num);
-         foreach_list_typed(bblock_link, link, link, &block->parents) {
+         foreach_list_typed (bblock_link, link, link, &block->parents) {
             fprintf(file, " <%cB%d",
                     link->kind == bblock_link_logical ? '-' : '~',
                     link->block->num);
          }
          fprintf(file, "\n");
 
-         foreach_inst_in_block(brw_inst, inst, block) {
+         foreach_inst_in_block (brw_inst, inst, block) {
             /* SHADER_OPCODE_FLOW ends a block, but it does not change the
              * control flow nested (i.e., the indentation).
              */
@@ -54,7 +54,7 @@ brw_print_instructions(const brw_shader &s, FILE *file)
          }
 
          fprintf(file, "END B%d", block->num);
-         foreach_list_typed(bblock_link, link, link, &block->children) {
+         foreach_list_typed (bblock_link, link, link, &block->children) {
             fprintf(file, " %c>B%d",
                     link->kind == bblock_link_logical ? '-' : '~',
                     link->block->num);
@@ -64,11 +64,11 @@ brw_print_instructions(const brw_shader &s, FILE *file)
       if (rp)
          fprintf(file, "Maximum %3d registers live at once.\n", max_pressure);
    } else if (s.cfg && exec_list_is_empty(&s.instructions)) {
-      foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+      foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
          brw_print_instruction(s, inst, file);
       }
    } else {
-      foreach_in_list(brw_inst, inst, &s.instructions) {
+      foreach_in_list (brw_inst, inst, &s.instructions) {
          brw_print_instruction(s, inst, file);
       }
    }
@@ -333,11 +333,11 @@ print_memory_logical_source(FILE *file, const brw_inst *inst, unsigned i)
       return true;
    case MEMORY_LOGICAL_MODE: {
       static const char *modes[] = {
-         [MEMORY_MODE_TYPED]        = "typed",
-         [MEMORY_MODE_UNTYPED]      = "untyped",
+         [MEMORY_MODE_TYPED] = "typed",
+         [MEMORY_MODE_UNTYPED] = "untyped",
          [MEMORY_MODE_SHARED_LOCAL] = "shared",
-         [MEMORY_MODE_SCRATCH]      = "scratch",
-         [MEMORY_MODE_CONSTANT]     = "const",
+         [MEMORY_MODE_SCRATCH] = "scratch",
+         [MEMORY_MODE_CONSTANT] = "const",
       };
       assert(inst->src[i].ud < ARRAY_SIZE(modes));
       fprintf(file, " %s", modes[inst->src[i].ud]);
@@ -562,8 +562,8 @@ brw_print_instruction(const brw_shader &s, const brw_inst *inst, FILE *file, con
             break;
          case BRW_TYPE_VF:
             fprintf(file, "[%-gF, %-gF, %-gF, %-gF]",
-                    brw_vf_to_float((inst->src[i].ud >>  0) & 0xff),
-                    brw_vf_to_float((inst->src[i].ud >>  8) & 0xff),
+                    brw_vf_to_float((inst->src[i].ud >> 0) & 0xff),
+                    brw_vf_to_float((inst->src[i].ud >> 8) & 0xff),
                     brw_vf_to_float((inst->src[i].ud >> 16) & 0xff),
                     brw_vf_to_float((inst->src[i].ud >> 24) & 0xff));
             break;
@@ -607,8 +607,8 @@ brw_print_instruction(const brw_shader &s, const brw_inst *inst, FILE *file, con
 
          fprintf(file, ".%d", inst->src[i].subnr / brw_type_size_bytes(inst->src[i].type));
       } else if (inst->src[i].offset ||
-          (!s.grf_used && inst->src[i].file == VGRF &&
-           s.alloc.sizes[inst->src[i].nr] * REG_SIZE != inst->size_read(s.devinfo, i))) {
+                 (!s.grf_used && inst->src[i].file == VGRF &&
+                  s.alloc.sizes[inst->src[i].nr] * REG_SIZE != inst->size_read(s.devinfo, i))) {
          const unsigned reg_size = (inst->src[i].file == UNIFORM ? 4 : REG_SIZE);
          fprintf(file, "+%d.%d", inst->src[i].offset / reg_size,
                  inst->src[i].offset % reg_size);
@@ -624,8 +624,8 @@ brw_print_instruction(const brw_shader &s, const brw_inst *inst, FILE *file, con
          unsigned stride;
          if (inst->src[i].file == ARF || inst->src[i].file == FIXED_GRF) {
             fprintf(file, "<%u,%u,%u>", inst->src[i].vstride == 0 ? 0 : (1 << (inst->src[i].vstride - 1)),
-                                        1 << inst->src[i].width,
-                                        inst->src[i].hstride == 0 ? 0 : (1 << (inst->src[i].hstride - 1)));
+                    1 << inst->src[i].width,
+                    inst->src[i].hstride == 0 ? 0 : (1 << (inst->src[i].hstride - 1)));
          } else {
             stride = inst->src[i].stride;
             if (stride != 1)
@@ -639,9 +639,15 @@ brw_print_instruction(const brw_shader &s, const brw_inst *inst, FILE *file, con
          assert(inst->src[i].file == IMM);
          const char *name = NULL;
          switch (inst->src[i].ud) {
-         case BRW_SWAP_HORIZONTAL: name = "horizontal"; break;
-         case BRW_SWAP_VERTICAL:   name = "vertical";   break;
-         case BRW_SWAP_DIAGONAL:   name = "diagonal";   break;
+         case BRW_SWAP_HORIZONTAL:
+            name = "horizontal";
+            break;
+         case BRW_SWAP_VERTICAL:
+            name = "vertical";
+            break;
+         case BRW_SWAP_DIAGONAL:
+            name = "diagonal";
+            break;
          default:
             unreachable("invalid brw_swap_direction");
          }
@@ -669,28 +675,27 @@ brw_print_instruction(const brw_shader &s, const brw_inst *inst, FILE *file, con
    fprintf(file, "\n");
 }
 
-
 void
 brw_print_swsb(FILE *f, const struct intel_device_info *devinfo, const tgl_swsb swsb)
 {
    if (swsb.regdist) {
       fprintf(f, "%s@%d",
-              (devinfo && devinfo->verx10 < 125 ? "" :
-               swsb.pipe == TGL_PIPE_FLOAT ? "F" :
-               swsb.pipe == TGL_PIPE_INT ? "I" :
-               swsb.pipe == TGL_PIPE_LONG ? "L" :
-               swsb.pipe == TGL_PIPE_ALL ? "A"  :
-               swsb.pipe == TGL_PIPE_MATH ? "M" :
-               swsb.pipe == TGL_PIPE_SCALAR ? "S" : "" ),
+              (devinfo && devinfo->verx10 < 125 ? "" : swsb.pipe == TGL_PIPE_FLOAT ? "F"
+                                                    : swsb.pipe == TGL_PIPE_INT    ? "I"
+                                                    : swsb.pipe == TGL_PIPE_LONG   ? "L"
+                                                    : swsb.pipe == TGL_PIPE_ALL    ? "A"
+                                                    : swsb.pipe == TGL_PIPE_MATH   ? "M"
+                                                    : swsb.pipe == TGL_PIPE_SCALAR ? "S"
+                                                                                   : ""),
               swsb.regdist);
    }
 
    if (swsb.mode) {
       if (swsb.regdist)
-          fprintf(f, " ");
+         fprintf(f, " ");
 
       fprintf(f, "$%d%s", swsb.sbid,
-              (swsb.mode & TGL_SBID_SET ? "" :
-               swsb.mode & TGL_SBID_DST ? ".dst" : ".src"));
+              (swsb.mode & TGL_SBID_SET ? "" : swsb.mode & TGL_SBID_DST ? ".dst"
+                                                                        : ".src"));
    }
 }

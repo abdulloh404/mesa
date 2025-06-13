@@ -67,7 +67,7 @@ i915_ioctl_gem_set_tiling(int fd, unsigned long request, void *arg)
 {
    struct shim_fd *shim_fd = drm_shim_fd_lookup(fd);
    struct drm_i915_gem_set_tiling *tiling_arg = arg;
-   struct i915_bo *bo = (struct i915_bo *) drm_shim_bo_lookup(shim_fd, tiling_arg->handle);
+   struct i915_bo *bo = (struct i915_bo *)drm_shim_bo_lookup(shim_fd, tiling_arg->handle);
 
    if (!bo)
       return -1;
@@ -83,7 +83,7 @@ i915_ioctl_gem_get_tiling(int fd, unsigned long request, void *arg)
 {
    struct shim_fd *shim_fd = drm_shim_fd_lookup(fd);
    struct drm_i915_gem_get_tiling *tiling_arg = arg;
-   struct i915_bo *bo = (struct i915_bo *) drm_shim_bo_lookup(shim_fd, tiling_arg->handle);
+   struct i915_bo *bo = (struct i915_bo *)drm_shim_bo_lookup(shim_fd, tiling_arg->handle);
 
    if (!bo)
       return -1;
@@ -141,7 +141,7 @@ i915_ioctl_gem_mmap(int fd, unsigned long request, void *arg)
       bo->map = drm_shim_mmap(shim_fd, bo->size, PROT_READ | PROT_WRITE, MAP_SHARED, -1,
                               drm_shim_bo_get_mmap_offset(shim_fd, bo));
 
-   mmap_arg->addr_ptr = (uint64_t) (bo->map + mmap_arg->offset);
+   mmap_arg->addr_ptr = (uint64_t)(bo->map + mmap_arg->offset);
 
    return 0;
 }
@@ -196,7 +196,7 @@ i915_ioctl_gem_context_getparam(int fd, unsigned long request, void *arg)
 {
    struct drm_i915_gem_context_param *param = arg;
 
-   if (param->param ==  I915_CONTEXT_PARAM_GTT_SIZE) {
+   if (param->param == I915_CONTEXT_PARAM_GTT_SIZE) {
       if (i915.devinfo.ver >= 8 && i915.devinfo.platform != INTEL_PLATFORM_CHV)
          param->value = 1ull << 48;
       else
@@ -300,13 +300,13 @@ static int
 query_write_topology(struct drm_i915_query_item *item)
 {
    struct drm_i915_query_topology_info *info =
-      (void *) (uintptr_t) item->data_ptr;
+      (void *)(uintptr_t)item->data_ptr;
    int32_t length =
       sizeof(*info) +
       DIV_ROUND_UP(i915.devinfo.num_slices, 8) +
       i915.devinfo.num_slices * DIV_ROUND_UP(i915.devinfo.num_subslices[0], 8) +
       i915.devinfo.num_slices * i915.devinfo.num_subslices[0] *
-      DIV_ROUND_UP(i915.devinfo.max_eus_per_subslice, 8);
+         DIV_ROUND_UP(i915.devinfo.max_eus_per_subslice, 8);
 
    if (item->length == 0) {
       item->length = length;
@@ -362,7 +362,7 @@ static int
 i915_ioctl_query(int fd, unsigned long request, void *arg)
 {
    struct drm_i915_query *query = arg;
-   struct drm_i915_query_item *items = (void *) (uintptr_t) query->items_ptr;
+   struct drm_i915_query_item *items = (void *)(uintptr_t)query->items_ptr;
 
    if (query->flags) {
       fprintf(stderr, "invalid query flags\n");
@@ -387,11 +387,11 @@ i915_ioctl_query(int fd, unsigned long request, void *arg)
          uint32_t num_engines = num_copy + num_render;
 
          struct drm_i915_query_engine_info *info =
-            (struct drm_i915_query_engine_info*)(uintptr_t)item->data_ptr;
+            (struct drm_i915_query_engine_info *)(uintptr_t)item->data_ptr;
 
          int32_t data_length =
             sizeof(*info) +
-               num_engines * sizeof(info->engines[0]);
+            num_engines * sizeof(info->engines[0]);
 
          if (item->length == 0) {
             item->length = data_length;
@@ -433,9 +433,9 @@ i915_ioctl_query(int fd, unsigned long request, void *arg)
       case DRM_I915_QUERY_MEMORY_REGIONS: {
          uint32_t num_regions = i915.devinfo.has_local_mem ? 2 : 1;
          struct drm_i915_query_memory_regions *info =
-            (struct drm_i915_query_memory_regions*)(uintptr_t)item->data_ptr;
+            (struct drm_i915_query_memory_regions *)(uintptr_t)item->data_ptr;
          size_t data_length = sizeof(struct drm_i915_query_memory_regions) +
-            num_regions * sizeof(struct drm_i915_memory_region_info);
+                              num_regions * sizeof(struct drm_i915_memory_region_info);
 
          if (item->length == 0) {
             item->length = data_length;
@@ -499,11 +499,11 @@ i915_gem_get_aperture(int fd, unsigned long request, void *arg)
 static int
 i915_ioctl_load_device_info(int fd, unsigned long request, void *arg)
 {
-   if(!i915_device_from_json)
+   if (!i915_device_from_json)
       return -1;
 
-   struct drm_intel_stub_devinfo *stub_arg = (struct drm_intel_stub_devinfo*) arg;
-   struct intel_device_info *stub_info = (struct intel_device_info*) stub_arg->addr;
+   struct drm_intel_stub_devinfo *stub_arg = (struct drm_intel_stub_devinfo *)arg;
+   struct intel_device_info *stub_info = (struct intel_device_info *)stub_arg->addr;
 
    if (stub_arg->size != sizeof(i915.devinfo)) {
       assert(false);
@@ -513,7 +513,7 @@ i915_ioctl_load_device_info(int fd, unsigned long request, void *arg)
    return 0;
 }
 
-#define DRM_I915_LAST (DRM_COMMAND_END - DRM_COMMAND_BASE - 1)
+#define DRM_I915_LAST              (DRM_COMMAND_END - DRM_COMMAND_BASE - 1)
 #define DRM_I915_LOAD_STUB_DEVINFO DRM_I915_LAST
 
 static ioctl_fn_t driver_ioctls[] = {

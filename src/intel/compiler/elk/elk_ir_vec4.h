@@ -30,9 +30,8 @@ namespace elk {
 
 class dst_reg;
 
-class src_reg : public elk_backend_reg
-{
-public:
+class src_reg : public elk_backend_reg {
+ public:
    DECLARE_RALLOC_CXX_OPERATORS(src_reg)
 
    void init();
@@ -65,31 +64,31 @@ static inline void
 add_byte_offset(elk_backend_reg *reg, unsigned bytes)
 {
    switch (reg->file) {
-      case BAD_FILE:
-         break;
-      case VGRF:
-      case ATTR:
-      case UNIFORM:
-         reg->offset += bytes;
-         assert(reg->offset % 16 == 0);
-         break;
-      case MRF: {
-         const unsigned suboffset = reg->offset + bytes;
-         reg->nr += suboffset / REG_SIZE;
-         reg->offset = suboffset % REG_SIZE;
-         assert(reg->offset % 16 == 0);
-         break;
-      }
-      case ARF:
-      case FIXED_GRF: {
-         const unsigned suboffset = reg->subnr + bytes;
-         reg->nr += suboffset / REG_SIZE;
-         reg->subnr = suboffset % REG_SIZE;
-         assert(reg->subnr % 16 == 0);
-         break;
-      }
-      default:
-         assert(bytes == 0);
+   case BAD_FILE:
+      break;
+   case VGRF:
+   case ATTR:
+   case UNIFORM:
+      reg->offset += bytes;
+      assert(reg->offset % 16 == 0);
+      break;
+   case MRF: {
+      const unsigned suboffset = reg->offset + bytes;
+      reg->nr += suboffset / REG_SIZE;
+      reg->offset = suboffset % REG_SIZE;
+      assert(reg->offset % 16 == 0);
+      break;
+   }
+   case ARF:
+   case FIXED_GRF: {
+      const unsigned suboffset = reg->subnr + bytes;
+      reg->nr += suboffset / REG_SIZE;
+      reg->subnr = suboffset % REG_SIZE;
+      assert(reg->subnr % 16 == 0);
+      break;
+   }
+   default:
+      assert(bytes == 0);
    }
 }
 
@@ -146,9 +145,8 @@ is_uniform(const src_reg &reg)
           (!reg.reladdr || is_uniform(*reg.reladdr));
 }
 
-class dst_reg : public elk_backend_reg
-{
-public:
+class dst_reg : public elk_backend_reg {
+ public:
    DECLARE_RALLOC_CXX_OPERATORS(dst_reg)
 
    void init();
@@ -231,7 +229,8 @@ static inline unsigned
 reg_offset(const elk_backend_reg &r)
 {
    return (r.file == VGRF || r.file == IMM ? 0 : r.nr) *
-          (r.file == UNIFORM ? 16 : REG_SIZE) + r.offset +
+             (r.file == UNIFORM ? 16 : REG_SIZE) +
+          r.offset +
           (r.file == ARF || r.file == FIXED_GRF ? r.subnr : 0);
 }
 
@@ -266,7 +265,7 @@ regions_overlap(const elk_backend_reg &r, unsigned dr,
 }
 
 class vec4_instruction : public elk_backend_instruction {
-public:
+ public:
    DECLARE_RALLOC_CXX_OPERATORS(vec4_instruction)
 
    vec4_instruction(enum elk_opcode opcode,
@@ -282,7 +281,7 @@ public:
 
    unsigned sol_binding; /**< gfx6: SOL binding table index */
    bool sol_final_write; /**< gfx6: send commit message */
-   unsigned sol_vertex; /**< gfx6: used for setting dst index in SVB header */
+   unsigned sol_vertex;  /**< gfx6: used for setting dst index in SVB header */
 
    bool is_send_from_grf() const;
    unsigned size_read(unsigned arg) const;

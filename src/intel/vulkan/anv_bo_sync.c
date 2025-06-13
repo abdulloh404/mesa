@@ -41,13 +41,12 @@ anv_bo_sync_init(struct vk_device *vk_device,
    struct anv_device *device = container_of(vk_device, struct anv_device, vk);
    struct anv_bo_sync *sync = to_anv_bo_sync(vk_sync);
 
-   sync->state = initial_value ? ANV_BO_SYNC_STATE_SIGNALED :
-                                 ANV_BO_SYNC_STATE_RESET;
+   sync->state = initial_value ? ANV_BO_SYNC_STATE_SIGNALED : ANV_BO_SYNC_STATE_RESET;
 
    return anv_device_alloc_bo(device, "bo-sync", 4096,
                               ANV_BO_ALLOC_EXTERNAL |
-                              ANV_BO_ALLOC_IMPLICIT_SYNC |
-                              ANV_BO_ALLOC_INTERNAL,
+                                 ANV_BO_ALLOC_IMPLICIT_SYNC |
+                                 ANV_BO_ALLOC_INTERNAL,
                               0 /* explicit_address */,
                               &sync->bo);
 }
@@ -92,7 +91,7 @@ anv_get_relative_timeout(uint64_t abs_timeout)
       return 0;
 
    uint64_t rel_timeout = abs_timeout - now;
-   if (rel_timeout > (uint64_t) INT64_MAX)
+   if (rel_timeout > (uint64_t)INT64_MAX)
       rel_timeout = INT64_MAX;
 
    return rel_timeout;
@@ -230,8 +229,7 @@ anv_create_sync_for_memory(struct vk_device *device,
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
    bo_sync->sync.type = &anv_bo_sync_type;
-   bo_sync->state = signal_memory ? ANV_BO_SYNC_STATE_RESET :
-                                    ANV_BO_SYNC_STATE_SUBMITTED;
+   bo_sync->state = signal_memory ? ANV_BO_SYNC_STATE_RESET : ANV_BO_SYNC_STATE_SUBMITTED;
    bo_sync->bo = anv_bo_ref(mem->bo);
 
    *sync_out = &bo_sync->sync;

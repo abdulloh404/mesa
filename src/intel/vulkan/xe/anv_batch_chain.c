@@ -31,7 +31,7 @@
 #include "drm-uapi/xe_drm.h"
 
 #define TYPE_SIGNAL true
-#define TYPE_WAIT false
+#define TYPE_WAIT   false
 
 struct drm_xe_sync
 vk_sync_to_drm_xe_sync(struct vk_sync *vk_sync, uint64_t value, bool signal)
@@ -40,8 +40,7 @@ vk_sync_to_drm_xe_sync(struct vk_sync *vk_sync, uint64_t value, bool signal)
    assert(syncobj);
 
    struct drm_xe_sync drm_sync = {
-      .type = value ? DRM_XE_SYNC_TYPE_TIMELINE_SYNCOBJ :
-                      DRM_XE_SYNC_TYPE_SYNCOBJ,
+      .type = value ? DRM_XE_SYNC_TYPE_TIMELINE_SYNCOBJ : DRM_XE_SYNC_TYPE_SYNCOBJ,
       .flags = signal ? DRM_XE_SYNC_FLAG_SIGNAL : 0,
       .addr = 0, /* init union to 0 before setting .handle */
       .timeline_value = value,
@@ -104,7 +103,7 @@ xe_exec_process_syncs(struct anv_queue *queue,
       xe_syncs[count++] = vk_sync_to_drm_xe_sync(queue->sync, 0, TYPE_SIGNAL);
 
    /* vm bind sync */
-   xe_syncs[count] = (struct drm_xe_sync) {
+   xe_syncs[count] = (struct drm_xe_sync){
       .type = DRM_XE_SYNC_TYPE_TIMELINE_SYNCOBJ,
       .flags = 0 /* TYPE_WAIT */,
       .addr = 0, /* init union to 0 before setting .handle */
@@ -125,7 +124,7 @@ xe_exec_print_debug(struct anv_queue *queue, uint32_t cmd_buffer_count,
                     uint32_t perf_query_pass, struct drm_xe_exec *exec)
 {
    if (INTEL_DEBUG(DEBUG_SUBMIT))
-      fprintf(stderr, "Batch offset=0x%016"PRIx64" on queue %u\n",
+      fprintf(stderr, "Batch offset=0x%016" PRIx64 " on queue %u\n",
               (uint64_t)exec->address, queue->vk.index_in_family);
 
    anv_cmd_buffer_exec_batch_debug(queue, cmd_buffer_count, cmd_buffers,
@@ -143,9 +142,9 @@ xe_queue_exec_async(struct anv_async_submit *submit,
    struct anv_device *device = queue->device;
    STACK_ARRAY(struct drm_xe_sync, xe_syncs,
                wait_count + signal_count +
-               ((submit->signal.sync != NULL) ? 1 : 0) +
-               (queue->sync != NULL ? 1 : 0) +
-               + 1);
+                  ((submit->signal.sync != NULL) ? 1 : 0) +
+                  (queue->sync != NULL ? 1 : 0) +
+                  +1);
    uint32_t n_syncs = 0;
 
    for (uint32_t i = 0; i < wait_count; i++) {
@@ -166,7 +165,7 @@ xe_queue_exec_async(struct anv_async_submit *submit,
    if (queue->sync)
       xe_syncs[n_syncs++] = vk_sync_to_drm_xe_sync(queue->sync, 0, TYPE_SIGNAL);
 
-   xe_syncs[n_syncs] = (struct drm_xe_sync) {
+   xe_syncs[n_syncs] = (struct drm_xe_sync){
       .type = DRM_XE_SYNC_TYPE_TIMELINE_SYNCOBJ,
       .flags = 0 /* TYPE_WAIT */,
       .addr = 0, /* init union to 0 before setting .handle */
@@ -178,7 +177,7 @@ xe_queue_exec_async(struct anv_async_submit *submit,
 #ifdef SUPPORT_INTEL_INTEGRATED_GPUS
    if (device->physical->memory.need_flush &&
        anv_bo_needs_host_cache_flush(device->utrace_bo_pool.bo_alloc_flags)) {
-      util_dynarray_foreach(&submit->batch_bos, struct anv_bo *, bo)
+      util_dynarray_foreach (&submit->batch_bos, struct anv_bo *, bo)
          intel_flush_range((*bo)->map, (*bo)->size);
    }
 #endif
@@ -186,8 +185,7 @@ xe_queue_exec_async(struct anv_async_submit *submit,
    struct anv_bo *batch_bo =
       *util_dynarray_element(&submit->batch_bos, struct anv_bo *, 0);
    struct drm_xe_exec exec = {
-      .exec_queue_id = submit->use_companion_rcs ?
-                       queue->companion_rcs_id : queue->exec_queue_id,
+      .exec_queue_id = submit->use_companion_rcs ? queue->companion_rcs_id : queue->exec_queue_id,
       .num_batch_buffer = 1,
       .syncs = (uintptr_t)xe_syncs,
       .num_syncs = n_syncs,
@@ -322,12 +320,12 @@ xe_queue_exec_locked(struct anv_queue *queue,
    if (perf_query_pool && cmd_buffer_count) {
       struct drm_xe_sync xe_syncs[2] = {};
       struct drm_xe_exec perf_query_exec = {
-            .exec_queue_id = queue->exec_queue_id,
-            .num_batch_buffer = 1,
-            .address = perf_query_pool->bo->offset +
-                       khr_perf_query_preamble_offset(perf_query_pool, perf_query_pass),
-            .num_syncs = 1,
-            .syncs = (uintptr_t)xe_syncs,
+         .exec_queue_id = queue->exec_queue_id,
+         .num_batch_buffer = 1,
+         .address = perf_query_pool->bo->offset +
+                    khr_perf_query_preamble_offset(perf_query_pool, perf_query_pass),
+         .num_syncs = 1,
+         .syncs = (uintptr_t)xe_syncs,
       };
       assert(perf_query_pass < perf_query_pool->n_passes);
       struct intel_perf_query_info *query_info = perf_query_pool->pass_query[perf_query_pass];
@@ -353,7 +351,7 @@ xe_queue_exec_locked(struct anv_queue *queue,
 
       /* wait on completion of all vm binds */
       xe_syncs[0].type = DRM_XE_SYNC_TYPE_TIMELINE_SYNCOBJ;
-      xe_syncs[0].flags = 0;/* wait */
+      xe_syncs[0].flags = 0; /* wait */
       xe_syncs[0].handle = intel_bind_timeline_get_syncobj(&device->bind_timeline);
       xe_syncs[0].timeline_value = intel_bind_timeline_get_last_point(&device->bind_timeline);
 
@@ -361,7 +359,7 @@ xe_queue_exec_locked(struct anv_queue *queue,
       if (intel_bind_timeline_get_syncobj(&device->perf_timeline)) {
          perf_query_exec.num_syncs++;
          xe_syncs[1].type = DRM_XE_SYNC_TYPE_TIMELINE_SYNCOBJ;
-         xe_syncs[1].flags = 0;/* wait */
+         xe_syncs[1].flags = 0; /* wait */
          xe_syncs[1].handle = intel_bind_timeline_get_syncobj(&device->perf_timeline);
          xe_syncs[1].timeline_value = intel_bind_timeline_get_last_point(&device->perf_timeline);
       }

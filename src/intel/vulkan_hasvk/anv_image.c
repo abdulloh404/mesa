@@ -39,10 +39,10 @@
 #define ANV_OFFSET_IMPLICIT UINT64_MAX
 
 static const enum isl_surf_dim
-vk_to_isl_surf_dim[] = {
-   [VK_IMAGE_TYPE_1D] = ISL_SURF_DIM_1D,
-   [VK_IMAGE_TYPE_2D] = ISL_SURF_DIM_2D,
-   [VK_IMAGE_TYPE_3D] = ISL_SURF_DIM_3D,
+   vk_to_isl_surf_dim[] = {
+      [VK_IMAGE_TYPE_1D] = ISL_SURF_DIM_1D,
+      [VK_IMAGE_TYPE_2D] = ISL_SURF_DIM_2D,
+      [VK_IMAGE_TYPE_3D] = ISL_SURF_DIM_3D,
 };
 
 static uint64_t MUST_CHECK UNUSED
@@ -165,7 +165,7 @@ image_binding_grow(const struct anv_device *device,
 
    container->alignment = MAX2(container->alignment, alignment);
 
-   *out_range = (struct anv_image_memory_range) {
+   *out_range = (struct anv_image_memory_range){
       .binding = binding,
       .offset = offset,
       .size = size,
@@ -499,9 +499,7 @@ add_aux_state_tracking_buffer(struct anv_device *device,
           image->vk.aspects & (VK_IMAGE_ASPECT_ANY_COLOR_BIT_ANV |
                                VK_IMAGE_ASPECT_DEPTH_BIT));
 
-   const unsigned clear_color_state_size = device->info->ver >= 10 ?
-      device->isl_dev.ss.clear_color_state_size :
-      device->isl_dev.ss.clear_value_size;
+   const unsigned clear_color_state_size = device->info->ver >= 10 ? device->isl_dev.ss.clear_color_state_size : device->isl_dev.ss.clear_value_size;
 
    /* Clear color and fast clear type */
    unsigned state_size = clear_color_state_size + 4;
@@ -560,7 +558,7 @@ add_aux_surface_if_supported(struct anv_device *device,
       /* We don't advertise that depth buffers could be used as storage
        * images.
        */
-       assert(!(image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT));
+      assert(!(image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT));
 
       /* Allow the user to control HiZ enabling. Disable by default on gfx7
        * because resolves are not currently implemented pre-BDW.
@@ -667,19 +665,19 @@ add_shadow_surface(struct anv_device *device,
 
    ok = isl_surf_init(&device->isl_dev,
                       &image->planes[plane].shadow_surface.isl,
-                     .dim = vk_to_isl_surf_dim[image->vk.image_type],
-                     .format = plane_format.isl_format,
-                     .width = image->vk.extent.width,
-                     .height = image->vk.extent.height,
-                     .depth = image->vk.extent.depth,
-                     .levels = image->vk.mip_levels,
-                     .array_len = image->vk.array_layers,
-                     .samples = image->vk.samples,
-                     .min_alignment_B = 0,
-                     .row_pitch_B = stride,
-                     .usage = ISL_SURF_USAGE_TEXTURE_BIT |
-                              (vk_plane_usage & ISL_SURF_USAGE_CUBE_BIT),
-                     .tiling_flags = ISL_TILING_ANY_MASK);
+                      .dim = vk_to_isl_surf_dim[image->vk.image_type],
+                      .format = plane_format.isl_format,
+                      .width = image->vk.extent.width,
+                      .height = image->vk.extent.height,
+                      .depth = image->vk.extent.depth,
+                      .levels = image->vk.mip_levels,
+                      .array_len = image->vk.array_layers,
+                      .samples = image->vk.samples,
+                      .min_alignment_B = 0,
+                      .row_pitch_B = stride,
+                      .usage = ISL_SURF_USAGE_TEXTURE_BIT |
+                               (vk_plane_usage & ISL_SURF_USAGE_CUBE_BIT),
+                      .tiling_flags = ISL_TILING_ANY_MASK);
 
    /* isl_surf_init() will fail only if provided invalid input. Invalid input
     * here is illegal in Vulkan.
@@ -711,18 +709,18 @@ add_primary_surface(struct anv_device *device,
    bool ok;
 
    ok = isl_surf_init(&device->isl_dev, &anv_surf->isl,
-      .dim = vk_to_isl_surf_dim[image->vk.image_type],
-      .format = plane_format.isl_format,
-      .width = image->vk.extent.width / plane_format.denominator_scales[0],
-      .height = image->vk.extent.height / plane_format.denominator_scales[1],
-      .depth = image->vk.extent.depth,
-      .levels = image->vk.mip_levels,
-      .array_len = image->vk.array_layers,
-      .samples = image->vk.samples,
-      .min_alignment_B = 0,
-      .row_pitch_B = stride,
-      .usage = isl_usage,
-      .tiling_flags = isl_tiling_flags);
+                      .dim = vk_to_isl_surf_dim[image->vk.image_type],
+                      .format = plane_format.isl_format,
+                      .width = image->vk.extent.width / plane_format.denominator_scales[0],
+                      .height = image->vk.extent.height / plane_format.denominator_scales[1],
+                      .depth = image->vk.extent.depth,
+                      .levels = image->vk.mip_levels,
+                      .array_len = image->vk.array_layers,
+                      .samples = image->vk.samples,
+                      .min_alignment_B = 0,
+                      .row_pitch_B = stride,
+                      .usage = isl_usage,
+                      .tiling_flags = isl_tiling_flags);
 
    if (!ok) {
       /* TODO: Should return
@@ -763,7 +761,7 @@ struct check_memory_range_params {
 };
 
 #define check_memory_range(...) \
-   check_memory_range_s(&(struct check_memory_range_params) { __VA_ARGS__ })
+   check_memory_range_s(&(struct check_memory_range_params){__VA_ARGS__})
 
 static void UNUSED
 check_memory_range_s(const struct check_memory_range_params *p)
@@ -799,7 +797,7 @@ check_memory_range_s(const struct check_memory_range_params *p)
  */
 static void
 check_memory_bindings(const struct anv_device *device,
-                     const struct anv_image *image)
+                      const struct anv_image *image)
 {
 #if MESA_DEBUG
    /* As we inspect each part of the image, we merge the part's memory range
@@ -807,7 +805,7 @@ check_memory_bindings(const struct anv_device *device,
     */
    struct anv_image_memory_range accum_ranges[ANV_IMAGE_MEMORY_BINDING_END];
    for (int i = 0; i < ANV_IMAGE_MEMORY_BINDING_END; ++i) {
-      accum_ranges[i] = (struct anv_image_memory_range) {
+      accum_ranges[i] = (struct anv_image_memory_range){
          .binding = i,
       };
    }
@@ -817,8 +815,8 @@ check_memory_bindings(const struct anv_device *device,
 
       /* The binding that must contain the plane's primary surface. */
       const enum anv_image_memory_binding primary_binding = image->disjoint
-         ? ANV_IMAGE_MEMORY_BINDING_PLANE_0 + p
-         : ANV_IMAGE_MEMORY_BINDING_MAIN;
+                                                               ? ANV_IMAGE_MEMORY_BINDING_PLANE_0 + p
+                                                               : ANV_IMAGE_MEMORY_BINDING_MAIN;
 
       /* Aliasing is incompatible with the private binding because it does not
        * live in a VkDeviceMemory.  The one exception is swapchain images.
@@ -966,10 +964,10 @@ add_all_surfaces_implicit_layout(
    const struct intel_device_info *devinfo = device->info;
    VkResult result;
 
-   u_foreach_bit(b, image->vk.aspects) {
+   u_foreach_bit (b, image->vk.aspects) {
       VkImageAspectFlagBits aspect = 1 << b;
       const uint32_t plane = anv_image_aspect_to_plane(image, aspect);
-      const  struct anv_format_plane plane_format =
+      const struct anv_format_plane plane_format =
          anv_get_format_plane(devinfo, image->vk.format, plane, image->vk.tiling);
 
       VkImageUsageFlags vk_usage = vk_image_usage(&image->vk, aspect);
@@ -1067,7 +1065,8 @@ add_all_surfaces_explicit_layout(
          return vk_errorf(device,
                           VK_ERROR_INVALID_DRM_FORMAT_MODIFIER_PLANE_LAYOUT_EXT,
                           "VkImageDrmFormatModifierExplicitCreateInfoEXT::"
-                          "pPlaneLayouts[%u]::rowPitch is 0", i);
+                          "pPlaneLayouts[%u]::rowPitch is 0",
+                          i);
       }
 
       if (drm_info->pPlaneLayouts[i].offset == ANV_OFFSET_IMPLICIT) {
@@ -1079,7 +1078,7 @@ add_all_surfaces_explicit_layout(
       }
    }
 
-   u_foreach_bit(b, image->vk.aspects) {
+   u_foreach_bit (b, image->vk.aspects) {
       const VkImageAspectFlagBits aspect = 1 << b;
       const uint32_t plane = anv_image_aspect_to_plane(image, aspect);
       const struct anv_format_plane format_plane =
@@ -1212,8 +1211,8 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
    }
 
    for (int i = 0; i < ANV_IMAGE_MEMORY_BINDING_END; ++i) {
-      image->bindings[i] = (struct anv_image_binding) {
-         .memory_range = { .binding = i },
+      image->bindings[i] = (struct anv_image_binding){
+         .memory_range = {.binding = i},
       };
    }
 
@@ -1350,11 +1349,12 @@ anv_image_init_from_create_info(struct anv_device *device,
    return anv_image_init(device, image, &create_info);
 }
 
-VkResult anv_CreateImage(
-    VkDevice                                    _device,
-    const VkImageCreateInfo*                    pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkImage*                                    pImage)
+VkResult
+anv_CreateImage(
+   VkDevice _device,
+   const VkImageCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkImage *pImage)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -1427,8 +1427,7 @@ resolve_ahw_image(struct anv_device *device,
    assert(result == VK_SUCCESS);
 
    VkImageTiling vk_tiling =
-      tiling == ISL_TILING_LINEAR ? VK_IMAGE_TILING_LINEAR :
-                                    VK_IMAGE_TILING_OPTIMAL;
+      tiling == ISL_TILING_LINEAR ? VK_IMAGE_TILING_LINEAR : VK_IMAGE_TILING_OPTIMAL;
    isl_tiling_flags_t isl_tiling_flags = (1u << tiling);
 
    /* Check format. */
@@ -1481,7 +1480,7 @@ anv_image_get_memory_requirements(struct anv_device *device,
     */
    uint32_t memory_types = (1ull << device->physical->memory.type_count) - 1;
 
-   vk_foreach_struct(ext, pMemoryRequirements->pNext) {
+   vk_foreach_struct (ext, pMemoryRequirements->pNext) {
       switch (ext->sType) {
       case VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS: {
          VkMemoryDedicatedRequirements *requirements = (void *)ext;
@@ -1526,29 +1525,30 @@ anv_image_get_memory_requirements(struct anv_device *device,
       binding = &image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
    }
 
-   pMemoryRequirements->memoryRequirements = (VkMemoryRequirements) {
+   pMemoryRequirements->memoryRequirements = (VkMemoryRequirements){
       .size = binding->memory_range.size,
       .alignment = binding->memory_range.alignment,
       .memoryTypeBits = memory_types,
    };
 }
 
-void anv_GetImageMemoryRequirements2(
-    VkDevice                                    _device,
-    const VkImageMemoryRequirementsInfo2*       pInfo,
-    VkMemoryRequirements2*                      pMemoryRequirements)
+void
+anv_GetImageMemoryRequirements2(
+   VkDevice _device,
+   const VkImageMemoryRequirementsInfo2 *pInfo,
+   VkMemoryRequirements2 *pMemoryRequirements)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_image, image, pInfo->image);
 
    VkImageAspectFlags aspects = image->vk.aspects;
 
-   vk_foreach_struct_const(ext, pInfo->pNext) {
+   vk_foreach_struct_const (ext, pInfo->pNext) {
       switch (ext->sType) {
       case VK_STRUCTURE_TYPE_IMAGE_PLANE_MEMORY_REQUIREMENTS_INFO: {
          assert(image->disjoint);
          const VkImagePlaneMemoryRequirementsInfo *plane_reqs =
-            (const VkImagePlaneMemoryRequirementsInfo *) ext;
+            (const VkImagePlaneMemoryRequirementsInfo *)ext;
          aspects = plane_reqs->planeAspect;
          break;
       }
@@ -1563,13 +1563,14 @@ void anv_GetImageMemoryRequirements2(
                                      pMemoryRequirements);
 }
 
-void anv_GetDeviceImageMemoryRequirements(
-    VkDevice                                    _device,
-    const VkDeviceImageMemoryRequirements*   pInfo,
-    VkMemoryRequirements2*                      pMemoryRequirements)
+void
+anv_GetDeviceImageMemoryRequirements(
+   VkDevice _device,
+   const VkDeviceImageMemoryRequirements *pInfo,
+   VkMemoryRequirements2 *pMemoryRequirements)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
-   struct anv_image image = { 0 };
+   struct anv_image image = {0};
 
    ASSERTED VkResult result =
       anv_image_init_from_create_info(device, &image, pInfo->pCreateInfo);
@@ -1582,37 +1583,41 @@ void anv_GetDeviceImageMemoryRequirements(
                                      pMemoryRequirements);
 }
 
-void anv_GetImageSparseMemoryRequirements(
-    VkDevice                                    device,
-    VkImage                                     image,
-    uint32_t*                                   pSparseMemoryRequirementCount,
-    VkSparseImageMemoryRequirements*            pSparseMemoryRequirements)
+void
+anv_GetImageSparseMemoryRequirements(
+   VkDevice device,
+   VkImage image,
+   uint32_t *pSparseMemoryRequirementCount,
+   VkSparseImageMemoryRequirements *pSparseMemoryRequirements)
 {
    *pSparseMemoryRequirementCount = 0;
 }
 
-void anv_GetImageSparseMemoryRequirements2(
-    VkDevice                                    device,
-    const VkImageSparseMemoryRequirementsInfo2* pInfo,
-    uint32_t*                                   pSparseMemoryRequirementCount,
-    VkSparseImageMemoryRequirements2*           pSparseMemoryRequirements)
+void
+anv_GetImageSparseMemoryRequirements2(
+   VkDevice device,
+   const VkImageSparseMemoryRequirementsInfo2 *pInfo,
+   uint32_t *pSparseMemoryRequirementCount,
+   VkSparseImageMemoryRequirements2 *pSparseMemoryRequirements)
 {
    *pSparseMemoryRequirementCount = 0;
 }
 
-void anv_GetDeviceImageSparseMemoryRequirements(
-    VkDevice                                    device,
-    const VkDeviceImageMemoryRequirements* pInfo,
-    uint32_t*                                   pSparseMemoryRequirementCount,
-    VkSparseImageMemoryRequirements2*           pSparseMemoryRequirements)
+void
+anv_GetDeviceImageSparseMemoryRequirements(
+   VkDevice device,
+   const VkDeviceImageMemoryRequirements *pInfo,
+   uint32_t *pSparseMemoryRequirementCount,
+   VkSparseImageMemoryRequirements2 *pSparseMemoryRequirements)
 {
    *pSparseMemoryRequirementCount = 0;
 }
 
-VkResult anv_BindImageMemory2(
-    VkDevice                                    _device,
-    uint32_t                                    bindInfoCount,
-    const VkBindImageMemoryInfo*                pBindInfos)
+VkResult
+anv_BindImageMemory2(
+   VkDevice _device,
+   uint32_t bindInfoCount,
+   const VkBindImageMemoryInfo *pBindInfos)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -1626,11 +1631,11 @@ VkResult anv_BindImageMemory2(
       if (mem && mem->ahw)
          resolve_ahw_image(device, image, mem);
 
-      vk_foreach_struct_const(s, bind_info->pNext) {
+      vk_foreach_struct_const (s, bind_info->pNext) {
          switch (s->sType) {
          case VK_STRUCTURE_TYPE_BIND_IMAGE_PLANE_MEMORY_INFO: {
             const VkBindImagePlaneMemoryInfo *plane_info =
-               (const VkBindImagePlaneMemoryInfo *) s;
+               (const VkBindImagePlaneMemoryInfo *)s;
 
             /* Workaround for possible spec bug.
              *
@@ -1648,7 +1653,7 @@ VkResult anv_BindImageMemory2(
             struct anv_image_binding *binding =
                image_aspect_to_binding(image, plane_info->planeAspect);
 
-            binding->address = (struct anv_address) {
+            binding->address = (struct anv_address){
                .bo = mem->bo,
                .offset = bind_info->memoryOffset,
             };
@@ -1662,7 +1667,7 @@ VkResult anv_BindImageMemory2(
              */
 #ifndef VK_USE_PLATFORM_ANDROID_KHR
             const VkBindImageMemorySwapchainInfoKHR *swapchain_info =
-               (const VkBindImageMemorySwapchainInfoKHR *) s;
+               (const VkBindImageMemorySwapchainInfoKHR *)s;
             struct anv_image *swapchain_image =
                anv_swapchain_get_image(swapchain_info->swapchain,
                                        swapchain_info->imageIndex);
@@ -1711,7 +1716,7 @@ VkResult anv_BindImageMemory2(
          assert(!image->disjoint);
 
          image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN].address =
-            (struct anv_address) {
+            (struct anv_address){
                .bo = mem->bo,
                .offset = bind_info->memoryOffset,
             };
@@ -1791,7 +1796,7 @@ anv_get_image_subresource_layout(const struct anv_image *image,
    layout->subresourceLayout.arrayPitch = isl_surf_get_array_pitch(&surface->isl);
 
    if (subresource->imageSubresource.mipLevel > 0 ||
-      subresource->imageSubresource.arrayLayer > 0) {
+       subresource->imageSubresource.arrayLayer > 0) {
       assert(surface->isl.tiling == ISL_TILING_LINEAR);
 
       uint64_t offset_B;
@@ -1812,11 +1817,12 @@ anv_get_image_subresource_layout(const struct anv_image *image,
    }
 }
 
-void anv_GetImageSubresourceLayout(
-    VkDevice                                    device,
-    VkImage                                     _image,
-    const VkImageSubresource*                   pSubresource,
-    VkSubresourceLayout*                        pLayout)
+void
+anv_GetImageSubresourceLayout(
+   VkDevice device,
+   VkImage _image,
+   const VkImageSubresource *pSubresource,
+   VkSubresourceLayout *pLayout)
 {
    ANV_FROM_HANDLE(anv_image, image, _image);
 
@@ -1825,35 +1831,38 @@ void anv_GetImageSubresourceLayout(
       .imageSubresource = *pSubresource,
    };
    VkSubresourceLayout2KHR layout = {
-      .sType = VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2_KHR
-   };
+      .sType = VK_STRUCTURE_TYPE_SUBRESOURCE_LAYOUT_2_KHR};
    anv_get_image_subresource_layout(image, &subresource, &layout);
 
    *pLayout = layout.subresourceLayout;
 }
 
-void anv_GetDeviceImageSubresourceLayoutKHR(
-    VkDevice                                    _device,
-    const VkDeviceImageSubresourceInfoKHR*      pInfo,
-    VkSubresourceLayout2KHR*                    pLayout)
+void
+anv_GetDeviceImageSubresourceLayoutKHR(
+   VkDevice _device,
+   const VkDeviceImageSubresourceInfoKHR *pInfo,
+   VkSubresourceLayout2KHR *pLayout)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
-   struct anv_image image = { 0 };
+   struct anv_image image = {0};
 
    if (anv_image_init_from_create_info(device, &image, pInfo->pCreateInfo) != VK_SUCCESS) {
-      pLayout->subresourceLayout = (VkSubresourceLayout) { 0, };
+      pLayout->subresourceLayout = (VkSubresourceLayout){
+         0,
+      };
       return;
    }
 
    anv_get_image_subresource_layout(&image, pInfo->pSubresource, pLayout);
 }
 
-void anv_GetImageSubresourceLayout2KHR(
-    VkDevice                                    device,
-    VkImage                                     _image,
-    const VkImageSubresource2KHR*               pSubresource,
-    VkSubresourceLayout2KHR*                    pLayout)
+void
+anv_GetImageSubresourceLayout2KHR(
+   VkDevice device,
+   VkImage _image,
+   const VkImageSubresource2KHR *pSubresource,
+   VkSubresourceLayout2KHR *pLayout)
 {
    ANV_FROM_HANDLE(anv_image, image, _image);
 
@@ -1873,8 +1882,8 @@ void anv_GetImageSubresourceLayout2KHR(
  * @return The primary buffer that should be used for the given layout.
  */
 enum isl_aux_state ATTRIBUTE_PURE
-anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
-                        const struct anv_image * const image,
+anv_layout_to_aux_state(const struct intel_device_info *const devinfo,
+                        const struct anv_image *const image,
                         const VkImageAspectFlagBits aspect,
                         const VkImageLayout layout)
 {
@@ -2038,8 +2047,8 @@ anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
  * @return The primary buffer that should be used for the given layout.
  */
 enum isl_aux_usage ATTRIBUTE_PURE
-anv_layout_to_aux_usage(const struct intel_device_info * const devinfo,
-                        const struct anv_image * const image,
+anv_layout_to_aux_usage(const struct intel_device_info *const devinfo,
+                        const struct anv_image *const image,
                         const VkImageAspectFlagBits aspect,
                         const VkImageUsageFlagBits usage,
                         const VkImageLayout layout)
@@ -2105,8 +2114,8 @@ anv_layout_to_aux_usage(const struct intel_device_info * const devinfo,
  * @param layout The current layout of the image aspect(s).
  */
 enum anv_fast_clear_type ATTRIBUTE_PURE
-anv_layout_to_fast_clear_type(const struct intel_device_info * const devinfo,
-                              const struct anv_image * const image,
+anv_layout_to_fast_clear_type(const struct intel_device_info *const devinfo,
+                              const struct anv_image *const image,
                               const VkImageAspectFlagBits aspect,
                               const VkImageLayout layout)
 {
@@ -2167,7 +2176,6 @@ anv_layout_to_fast_clear_type(const struct intel_device_info * const devinfo,
    unreachable("Invalid isl_aux_state");
 }
 
-
 static struct anv_state
 alloc_surface_state(struct anv_device *device)
 {
@@ -2179,12 +2187,18 @@ remap_swizzle(VkComponentSwizzle swizzle,
               struct isl_swizzle format_swizzle)
 {
    switch (swizzle) {
-   case VK_COMPONENT_SWIZZLE_ZERO:  return ISL_CHANNEL_SELECT_ZERO;
-   case VK_COMPONENT_SWIZZLE_ONE:   return ISL_CHANNEL_SELECT_ONE;
-   case VK_COMPONENT_SWIZZLE_R:     return format_swizzle.r;
-   case VK_COMPONENT_SWIZZLE_G:     return format_swizzle.g;
-   case VK_COMPONENT_SWIZZLE_B:     return format_swizzle.b;
-   case VK_COMPONENT_SWIZZLE_A:     return format_swizzle.a;
+   case VK_COMPONENT_SWIZZLE_ZERO:
+      return ISL_CHANNEL_SELECT_ZERO;
+   case VK_COMPONENT_SWIZZLE_ONE:
+      return ISL_CHANNEL_SELECT_ONE;
+   case VK_COMPONENT_SWIZZLE_R:
+      return format_swizzle.r;
+   case VK_COMPONENT_SWIZZLE_G:
+      return format_swizzle.g;
+   case VK_COMPONENT_SWIZZLE_B:
+      return format_swizzle.b;
+   case VK_COMPONENT_SWIZZLE_A:
+      return format_swizzle.a;
    default:
       unreachable("Invalid swizzle");
    }
@@ -2205,7 +2219,7 @@ anv_image_fill_surface_state(struct anv_device *device,
    const uint32_t plane = anv_image_aspect_to_plane(image, aspect);
 
    const struct anv_surface *surface = &image->planes[plane].primary_surface,
-      *aux_surface = &image->planes[plane].aux_surface;
+                            *aux_surface = &image->planes[plane].aux_surface;
 
    struct isl_view view = *view_in;
    view.usage |= view_usage;
@@ -2244,7 +2258,9 @@ anv_image_fill_surface_state(struct anv_device *device,
    /* If this is a HiZ buffer we can sample from with a programmable clear
     * value (SKL+), define the clear value to the optimal constant.
     */
-   union isl_color_value default_clear_color = { .u32 = { 0, } };
+   union isl_color_value default_clear_color = {.u32 = {
+                                                   0,
+                                                }};
    if (!clear_color)
       clear_color = &default_clear_color;
 
@@ -2353,7 +2369,7 @@ anv_image_fill_surface_state(struct anv_device *device,
        */
       if (!anv_address_is_null(aux_address)) {
          uint32_t *aux_addr_dw = state_inout->state.map +
-            device->isl_dev.ss.aux_addr_offset;
+                                 device->isl_dev.ss.aux_addr_offset;
          assert((aux_address.offset & 0xfff) == 0);
          state_inout->aux_address.offset |= *aux_addr_dw & 0xfff;
       }
@@ -2401,7 +2417,8 @@ anv_CreateImageView(VkDevice _device,
    /* Now go through the underlying image selected planes and map them to
     * planes in the image view.
     */
-   anv_foreach_image_aspect_bit(iaspect_bit, image, iview->vk.aspects) {
+   anv_foreach_image_aspect_bit(iaspect_bit, image, iview->vk.aspects)
+   {
       const uint32_t iplane =
          anv_aspect_to_plane(image->vk.aspects, 1UL << iaspect_bit);
       const uint32_t vplane =
@@ -2412,7 +2429,7 @@ anv_CreateImageView(VkDevice _device,
 
       iview->planes[vplane].image_plane = iplane;
 
-      iview->planes[vplane].isl = (struct isl_view) {
+      iview->planes[vplane].isl = (struct isl_view){
          .format = format.isl_format,
          .base_level = iview->vk.base_mip_level,
          .levels = iview->vk.level_count,
@@ -2555,7 +2572,6 @@ anv_DestroyImageView(VkDevice _device, VkImageView _iview,
    vk_image_view_destroy(&device->vk, pAllocator, &iview->vk);
 }
 
-
 VkResult
 anv_CreateBufferView(VkDevice _device,
                      const VkBufferViewCreateInfo *pCreateInfo,
@@ -2582,7 +2598,7 @@ anv_CreateBufferView(VkDevice _device,
 
    const uint32_t format_bs = isl_format_get_layout(format.isl_format)->bpb / 8;
    view->range = vk_buffer_range(&buffer->vk, pCreateInfo->offset,
-                                              pCreateInfo->range);
+                                 pCreateInfo->range);
    view->range = align_down_npot_u32(view->range, format_bs);
 
    view->address = anv_address_add(buffer->address, pCreateInfo->offset);
@@ -2595,7 +2611,7 @@ anv_CreateBufferView(VkDevice _device,
                                     ISL_SURF_USAGE_TEXTURE_BIT,
                                     view->address, view->range, format_bs);
    } else {
-      view->surface_state = (struct anv_state){ 0 };
+      view->surface_state = (struct anv_state){0};
    }
 
    if (buffer_usage & VK_BUFFER_USAGE_STORAGE_TEXEL_BUFFER_BIT) {
@@ -2609,9 +2625,9 @@ anv_CreateBufferView(VkDevice _device,
 
       enum isl_format lowered_format =
          isl_has_matching_typed_storage_image_format(device->info,
-                                                     format.isl_format) ?
-         isl_lower_storage_image_format(device->info, format.isl_format) :
-         ISL_FORMAT_RAW;
+                                                     format.isl_format)
+            ? isl_lower_storage_image_format(device->info, format.isl_format)
+            : ISL_FORMAT_RAW;
 
       /* If we lower the format, we should ensure either they both match in
        * bits per channel or that there is no swizzle because we can't use
@@ -2625,15 +2641,14 @@ anv_CreateBufferView(VkDevice _device,
                                     lowered_format, format.swizzle,
                                     ISL_SURF_USAGE_STORAGE_BIT,
                                     view->address, view->range,
-                                    (lowered_format == ISL_FORMAT_RAW ? 1 :
-                                     isl_format_get_layout(lowered_format)->bpb / 8));
+                                    (lowered_format == ISL_FORMAT_RAW ? 1 : isl_format_get_layout(lowered_format)->bpb / 8));
 
       isl_buffer_fill_image_param(&device->isl_dev,
                                   &view->lowered_storage_image_param,
                                   format.isl_format, view->range);
    } else {
-      view->storage_surface_state = (struct anv_state){ 0 };
-      view->lowered_storage_surface_state = (struct anv_state){ 0 };
+      view->storage_surface_state = (struct anv_state){0};
+      view->lowered_storage_surface_state = (struct anv_state){0};
    }
 
    *pView = anv_buffer_view_to_handle(view);
@@ -2666,12 +2681,13 @@ anv_DestroyBufferView(VkDevice _device, VkBufferView bufferView,
    vk_object_free(&device->vk, pAllocator, view);
 }
 
-void anv_GetRenderingAreaGranularityKHR(
-    VkDevice                                    _device,
-    const VkRenderingAreaInfoKHR*               pRenderingAreaInfo,
-    VkExtent2D*                                 pGranularity)
+void
+anv_GetRenderingAreaGranularityKHR(
+   VkDevice _device,
+   const VkRenderingAreaInfoKHR *pRenderingAreaInfo,
+   VkExtent2D *pGranularity)
 {
-   *pGranularity = (VkExtent2D) {
+   *pGranularity = (VkExtent2D){
       .width = 1,
       .height = 1,
    };

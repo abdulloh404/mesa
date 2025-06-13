@@ -24,11 +24,10 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
-
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #include "brw_eu_defines.h"
 #include "brw_eu.h"
@@ -115,13 +114,13 @@ brw_set_dest(struct brw_codegen *p, brw_eu_inst *inst, struct brw_reg dest)
           */
          if (brw_eu_inst_access_mode(devinfo, inst) == BRW_ALIGN_1) {
             brw_eu_inst_set_dst_ia1_addr_imm(devinfo, inst,
-                                          dest.indirect_offset);
+                                             dest.indirect_offset);
             if (dest.hstride == BRW_HORIZONTAL_STRIDE_0)
                dest.hstride = BRW_HORIZONTAL_STRIDE_1;
             brw_eu_inst_set_dst_hstride(devinfo, inst, dest.hstride);
          } else {
             brw_eu_inst_set_dst_ia16_addr_imm(devinfo, inst,
-                                           dest.indirect_offset);
+                                              dest.indirect_offset);
             /* even ignored in da16, still need to set as '01' */
             brw_eu_inst_set_dst_hstride(devinfo, inst, 1);
          }
@@ -137,7 +136,7 @@ brw_set_src0(struct brw_codegen *p, brw_eu_inst *inst, struct brw_reg reg)
    if (reg.file == FIXED_GRF)
       assert(reg.nr < XE3_MAX_GRF);
 
-   if (brw_eu_inst_opcode(p->isa, inst) == BRW_OPCODE_SEND  ||
+   if (brw_eu_inst_opcode(p->isa, inst) == BRW_OPCODE_SEND ||
        brw_eu_inst_opcode(p->isa, inst) == BRW_OPCODE_SENDC ||
        brw_eu_inst_opcode(p->isa, inst) == BRW_OPCODE_SENDS ||
        brw_eu_inst_opcode(p->isa, inst) == BRW_OPCODE_SENDSC) {
@@ -197,9 +196,9 @@ brw_set_src0(struct brw_codegen *p, brw_eu_inst *inst, struct brw_reg reg)
 
          if (devinfo->ver < 12 && brw_type_size_bytes(reg.type) < 8) {
             brw_eu_inst_set_src1_reg_file(devinfo, inst,
-                                       ARF);
+                                          ARF);
             brw_eu_inst_set_src1_reg_hw_type(devinfo, inst,
-                                          brw_eu_inst_src0_reg_hw_type(devinfo, inst));
+                                             brw_eu_inst_src0_reg_hw_type(devinfo, inst));
          }
       } else {
          if (reg.address_mode == BRW_ADDRESS_DIRECT) {
@@ -232,13 +231,13 @@ brw_set_src0(struct brw_codegen *p, brw_eu_inst *inst, struct brw_reg reg)
             }
          } else {
             brw_eu_inst_set_src0_da16_swiz_x(devinfo, inst,
-               BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_X));
+                                             BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_X));
             brw_eu_inst_set_src0_da16_swiz_y(devinfo, inst,
-               BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_Y));
+                                             BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_Y));
             brw_eu_inst_set_src0_da16_swiz_z(devinfo, inst,
-               BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_Z));
+                                             BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_Z));
             brw_eu_inst_set_src0_da16_swiz_w(devinfo, inst,
-               BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_W));
+                                             BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_W));
 
             if (reg.vstride == BRW_VERTICAL_STRIDE_8) {
                /* This is an oddity of the fact we're using the same
@@ -252,7 +251,6 @@ brw_set_src0(struct brw_codegen *p, brw_eu_inst *inst, struct brw_reg reg)
       }
    }
 }
-
 
 void
 brw_set_src1(struct brw_codegen *p, brw_eu_inst *inst, struct brw_reg reg)
@@ -303,7 +301,7 @@ brw_set_src1(struct brw_codegen *p, brw_eu_inst *inst, struct brw_reg reg)
          /* This is a hardware restriction, which may or may not be lifted
           * in the future:
           */
-         assert (reg.address_mode == BRW_ADDRESS_DIRECT);
+         assert(reg.address_mode == BRW_ADDRESS_DIRECT);
          /* assert (reg.file == FIXED_GRF); */
 
          brw_eu_inst_set_src1_da_reg_nr(devinfo, inst, phys_nr(devinfo, reg));
@@ -326,13 +324,13 @@ brw_set_src1(struct brw_codegen *p, brw_eu_inst *inst, struct brw_reg reg)
             }
          } else {
             brw_eu_inst_set_src1_da16_swiz_x(devinfo, inst,
-               BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_X));
+                                             BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_X));
             brw_eu_inst_set_src1_da16_swiz_y(devinfo, inst,
-               BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_Y));
+                                             BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_Y));
             brw_eu_inst_set_src1_da16_swiz_z(devinfo, inst,
-               BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_Z));
+                                             BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_Z));
             brw_eu_inst_set_src1_da16_swiz_w(devinfo, inst,
-               BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_W));
+                                             BRW_GET_SWZ(reg.swizzle, BRW_CHANNEL_W));
 
             if (reg.vstride == BRW_VERTICAL_STRIDE_8) {
                /* This is an oddity of the fact we're using the same
@@ -361,7 +359,7 @@ brw_set_desc_ex(struct brw_codegen *p, brw_eu_inst *inst,
           brw_eu_inst_opcode(p->isa, inst) == BRW_OPCODE_SENDC);
    if (devinfo->ver < 12)
       brw_eu_inst_set_src1_file_type(devinfo, inst,
-                                  IMM, BRW_TYPE_UD);
+                                     IMM, BRW_TYPE_UD);
    brw_eu_inst_set_send_desc(devinfo, inst, desc);
    if (devinfo->ver >= 9)
       brw_eu_inst_set_send_ex_desc(devinfo, inst, ex_desc, gather);
@@ -369,8 +367,8 @@ brw_set_desc_ex(struct brw_codegen *p, brw_eu_inst *inst,
 
 static void
 brw_eu_inst_set_state(const struct brw_isa_info *isa,
-                   brw_eu_inst *insn,
-                   const struct brw_insn_state *state)
+                      brw_eu_inst *insn,
+                      const struct brw_insn_state *state)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
@@ -473,7 +471,7 @@ brw_add_reloc(struct brw_codegen *p, uint32_t id,
                            struct brw_shader_reloc, p->reloc_array_size);
    }
 
-   p->relocs[p->num_relocs++] = (struct brw_shader_reloc) {
+   p->relocs[p->num_relocs++] = (struct brw_shader_reloc){
       .id = id,
       .type = type,
       .offset = offset,
@@ -613,10 +611,10 @@ brw_alu3(struct brw_codegen *p, unsigned opcode, struct brw_reg dest,
 
       if (brw_type_is_float_or_bfloat(dest.type)) {
          brw_eu_inst_set_3src_a1_exec_type(devinfo, inst,
-                                        BRW_ALIGN1_3SRC_EXEC_TYPE_FLOAT);
+                                           BRW_ALIGN1_3SRC_EXEC_TYPE_FLOAT);
       } else {
          brw_eu_inst_set_3src_a1_exec_type(devinfo, inst,
-                                        BRW_ALIGN1_3SRC_EXEC_TYPE_INT);
+                                           BRW_ALIGN1_3SRC_EXEC_TYPE_INT);
       }
 
       brw_eu_inst_set_3src_a1_dst_type(devinfo, inst, dest.type);
@@ -630,7 +628,7 @@ brw_alu3(struct brw_codegen *p, unsigned opcode, struct brw_reg dest,
          brw_eu_inst_set_3src_a1_src0_vstride(
             devinfo, inst, to_3src_align1_vstride(devinfo, src0.vstride));
          brw_eu_inst_set_3src_a1_src0_hstride(devinfo, inst,
-                                           to_3src_align1_hstride(src0.hstride));
+                                              to_3src_align1_hstride(src0.hstride));
          brw_eu_inst_set_3src_a1_src0_subreg_nr(devinfo, inst, phys_subnr(devinfo, src0));
          brw_eu_inst_set_3src_src0_reg_nr(devinfo, inst, phys_nr(devinfo, src0));
          brw_eu_inst_set_3src_src0_abs(devinfo, inst, src0.abs);
@@ -639,7 +637,7 @@ brw_alu3(struct brw_codegen *p, unsigned opcode, struct brw_reg dest,
       brw_eu_inst_set_3src_a1_src1_vstride(
          devinfo, inst, to_3src_align1_vstride(devinfo, src1.vstride));
       brw_eu_inst_set_3src_a1_src1_hstride(devinfo, inst,
-                                        to_3src_align1_hstride(src1.hstride));
+                                           to_3src_align1_hstride(src1.hstride));
 
       brw_eu_inst_set_3src_a1_src1_subreg_nr(devinfo, inst, phys_subnr(devinfo, src1));
       if (src1.file == ARF) {
@@ -654,7 +652,7 @@ brw_alu3(struct brw_codegen *p, unsigned opcode, struct brw_reg dest,
          brw_eu_inst_set_3src_a1_src2_imm(devinfo, inst, src2.ud);
       } else {
          brw_eu_inst_set_3src_a1_src2_hstride(devinfo, inst,
-                                           to_3src_align1_hstride(src2.hstride));
+                                              to_3src_align1_hstride(src2.hstride));
          /* no vstride on src2 */
          brw_eu_inst_set_3src_a1_src2_subreg_nr(devinfo, inst, phys_subnr(devinfo, src2));
          brw_eu_inst_set_3src_src2_reg_nr(devinfo, inst, phys_nr(devinfo, src2));
@@ -692,9 +690,9 @@ brw_alu3(struct brw_codegen *p, unsigned opcode, struct brw_reg dest,
 
    } else {
       assert(dest.file == FIXED_GRF);
-      assert(dest.type == BRW_TYPE_F  ||
+      assert(dest.type == BRW_TYPE_F ||
              dest.type == BRW_TYPE_DF ||
-             dest.type == BRW_TYPE_D  ||
+             dest.type == BRW_TYPE_D ||
              dest.type == BRW_TYPE_UD ||
              dest.type == BRW_TYPE_HF);
       brw_eu_inst_set_3src_dst_reg_nr(devinfo, inst, dest.nr);
@@ -708,7 +706,7 @@ brw_alu3(struct brw_codegen *p, unsigned opcode, struct brw_reg dest,
       brw_eu_inst_set_3src_src0_abs(devinfo, inst, src0.abs);
       brw_eu_inst_set_3src_src0_negate(devinfo, inst, src0.negate);
       brw_eu_inst_set_3src_a16_src0_rep_ctrl(devinfo, inst,
-                                          src0.vstride == BRW_VERTICAL_STRIDE_0);
+                                             src0.vstride == BRW_VERTICAL_STRIDE_0);
 
       assert(src1.file == FIXED_GRF);
       brw_eu_inst_set_3src_a16_src1_swizzle(devinfo, inst, src1.swizzle);
@@ -717,7 +715,7 @@ brw_alu3(struct brw_codegen *p, unsigned opcode, struct brw_reg dest,
       brw_eu_inst_set_3src_src1_abs(devinfo, inst, src1.abs);
       brw_eu_inst_set_3src_src1_negate(devinfo, inst, src1.negate);
       brw_eu_inst_set_3src_a16_src1_rep_ctrl(devinfo, inst,
-                                          src1.vstride == BRW_VERTICAL_STRIDE_0);
+                                             src1.vstride == BRW_VERTICAL_STRIDE_0);
 
       assert(src2.file == FIXED_GRF);
       brw_eu_inst_set_3src_a16_src2_swizzle(devinfo, inst, src2.swizzle);
@@ -726,7 +724,7 @@ brw_alu3(struct brw_codegen *p, unsigned opcode, struct brw_reg dest,
       brw_eu_inst_set_3src_src2_abs(devinfo, inst, src2.abs);
       brw_eu_inst_set_3src_src2_negate(devinfo, inst, src2.negate);
       brw_eu_inst_set_3src_a16_src2_rep_ctrl(devinfo, inst,
-                                          src2.vstride == BRW_VERTICAL_STRIDE_0);
+                                             src2.vstride == BRW_VERTICAL_STRIDE_0);
 
       /* Set both the source and destination types based on dest.type,
        * ignoring the source register types.  The MAD and LRP emitters ensure
@@ -767,16 +765,16 @@ brw_dpas_three_src(struct brw_codegen *p, enum opcode opcode,
 
    assert(dest.file == FIXED_GRF);
    brw_eu_inst_set_dpas_3src_dst_reg_file(devinfo, inst,
-                                       FIXED_GRF);
+                                          FIXED_GRF);
    brw_eu_inst_set_dpas_3src_dst_reg_nr(devinfo, inst, phys_nr(devinfo, dest));
    brw_eu_inst_set_dpas_3src_dst_subreg_nr(devinfo, inst, phys_subnr(devinfo, dest));
 
    if (brw_type_is_float_or_bfloat(dest.type)) {
       brw_eu_inst_set_dpas_3src_exec_type(devinfo, inst,
-                                       BRW_ALIGN1_3SRC_EXEC_TYPE_FLOAT);
+                                          BRW_ALIGN1_3SRC_EXEC_TYPE_FLOAT);
    } else {
       brw_eu_inst_set_dpas_3src_exec_type(devinfo, inst,
-                                       BRW_ALIGN1_3SRC_EXEC_TYPE_INT);
+                                          BRW_ALIGN1_3SRC_EXEC_TYPE_INT);
    }
 
    brw_eu_inst_set_dpas_3src_sdepth(devinfo, inst, sdepth);
@@ -815,70 +813,70 @@ brw_dpas_three_src(struct brw_codegen *p, enum opcode opcode,
 /***********************************************************************
  * Convenience routines.
  */
-#define ALU1(OP)					\
-brw_eu_inst *brw_##OP(struct brw_codegen *p,		\
-	      struct brw_reg dest,			\
-	      struct brw_reg src0)   			\
-{							\
-   return brw_alu1(p, BRW_OPCODE_##OP, dest, src0);    	\
-}
+#define ALU1(OP)                                       \
+   brw_eu_inst *brw_##OP(struct brw_codegen *p,        \
+                         struct brw_reg dest,          \
+                         struct brw_reg src0)          \
+   {                                                   \
+      return brw_alu1(p, BRW_OPCODE_##OP, dest, src0); \
+   }
 
-#define ALU2(OP)					\
-brw_eu_inst *brw_##OP(struct brw_codegen *p,		\
-	      struct brw_reg dest,			\
-	      struct brw_reg src0,			\
-	      struct brw_reg src1)   			\
-{							\
-   return brw_alu2(p, BRW_OPCODE_##OP, dest, src0, src1);	\
-}
+#define ALU2(OP)                                             \
+   brw_eu_inst *brw_##OP(struct brw_codegen *p,              \
+                         struct brw_reg dest,                \
+                         struct brw_reg src0,                \
+                         struct brw_reg src1)                \
+   {                                                         \
+      return brw_alu2(p, BRW_OPCODE_##OP, dest, src0, src1); \
+   }
 
-#define ALU3(OP)					\
-brw_eu_inst *brw_##OP(struct brw_codegen *p,		\
-	      struct brw_reg dest,			\
-	      struct brw_reg src0,			\
-	      struct brw_reg src1,			\
-	      struct brw_reg src2)   			\
-{                                                       \
-   if (p->current->access_mode == BRW_ALIGN_16) {       \
-      if (src0.vstride == BRW_VERTICAL_STRIDE_0)        \
-         src0.swizzle = BRW_SWIZZLE_XXXX;               \
-      if (src1.vstride == BRW_VERTICAL_STRIDE_0)        \
-         src1.swizzle = BRW_SWIZZLE_XXXX;               \
-      if (src2.vstride == BRW_VERTICAL_STRIDE_0)        \
-         src2.swizzle = BRW_SWIZZLE_XXXX;               \
-   }                                                    \
-   return brw_alu3(p, BRW_OPCODE_##OP, dest, src0, src1, src2);	\
-}
+#define ALU3(OP)                                                   \
+   brw_eu_inst *brw_##OP(struct brw_codegen *p,                    \
+                         struct brw_reg dest,                      \
+                         struct brw_reg src0,                      \
+                         struct brw_reg src1,                      \
+                         struct brw_reg src2)                      \
+   {                                                               \
+      if (p->current->access_mode == BRW_ALIGN_16) {               \
+         if (src0.vstride == BRW_VERTICAL_STRIDE_0)                \
+            src0.swizzle = BRW_SWIZZLE_XXXX;                       \
+         if (src1.vstride == BRW_VERTICAL_STRIDE_0)                \
+            src1.swizzle = BRW_SWIZZLE_XXXX;                       \
+         if (src2.vstride == BRW_VERTICAL_STRIDE_0)                \
+            src2.swizzle = BRW_SWIZZLE_XXXX;                       \
+      }                                                            \
+      return brw_alu3(p, BRW_OPCODE_##OP, dest, src0, src1, src2); \
+   }
 
-#define ALU3F(OP)                                               \
-brw_eu_inst *brw_##OP(struct brw_codegen *p,         \
-                                 struct brw_reg dest,           \
-                                 struct brw_reg src0,           \
-                                 struct brw_reg src1,           \
-                                 struct brw_reg src2)           \
-{                                                               \
-   assert(dest.type == BRW_TYPE_F ||                   \
-          dest.type == BRW_TYPE_DF);                   \
-   if (dest.type == BRW_TYPE_F) {                      \
-      assert(src0.type == BRW_TYPE_F);                 \
-      assert(src1.type == BRW_TYPE_F);                 \
-      assert(src2.type == BRW_TYPE_F);                 \
-   } else if (dest.type == BRW_TYPE_DF) {              \
-      assert(src0.type == BRW_TYPE_DF);                \
-      assert(src1.type == BRW_TYPE_DF);                \
-      assert(src2.type == BRW_TYPE_DF);                \
-   }                                                            \
-                                                                \
-   if (p->current->access_mode == BRW_ALIGN_16) {               \
-      if (src0.vstride == BRW_VERTICAL_STRIDE_0)                \
-         src0.swizzle = BRW_SWIZZLE_XXXX;                       \
-      if (src1.vstride == BRW_VERTICAL_STRIDE_0)                \
-         src1.swizzle = BRW_SWIZZLE_XXXX;                       \
-      if (src2.vstride == BRW_VERTICAL_STRIDE_0)                \
-         src2.swizzle = BRW_SWIZZLE_XXXX;                       \
-   }                                                            \
-   return brw_alu3(p, BRW_OPCODE_##OP, dest, src0, src1, src2); \
-}
+#define ALU3F(OP)                                                  \
+   brw_eu_inst *brw_##OP(struct brw_codegen *p,                    \
+                         struct brw_reg dest,                      \
+                         struct brw_reg src0,                      \
+                         struct brw_reg src1,                      \
+                         struct brw_reg src2)                      \
+   {                                                               \
+      assert(dest.type == BRW_TYPE_F ||                            \
+             dest.type == BRW_TYPE_DF);                            \
+      if (dest.type == BRW_TYPE_F) {                               \
+         assert(src0.type == BRW_TYPE_F);                          \
+         assert(src1.type == BRW_TYPE_F);                          \
+         assert(src2.type == BRW_TYPE_F);                          \
+      } else if (dest.type == BRW_TYPE_DF) {                       \
+         assert(src0.type == BRW_TYPE_DF);                         \
+         assert(src1.type == BRW_TYPE_DF);                         \
+         assert(src2.type == BRW_TYPE_DF);                         \
+      }                                                            \
+                                                                   \
+      if (p->current->access_mode == BRW_ALIGN_16) {               \
+         if (src0.vstride == BRW_VERTICAL_STRIDE_0)                \
+            src0.swizzle = BRW_SWIZZLE_XXXX;                       \
+         if (src1.vstride == BRW_VERTICAL_STRIDE_0)                \
+            src1.swizzle = BRW_SWIZZLE_XXXX;                       \
+         if (src2.vstride == BRW_VERTICAL_STRIDE_0)                \
+            src2.swizzle = BRW_SWIZZLE_XXXX;                       \
+      }                                                            \
+      return brw_alu3(p, BRW_OPCODE_##OP, dest, src0, src1, src2); \
+   }
 
 ALU2(SEL)
 ALU1(NOT)
@@ -925,14 +923,14 @@ brw_ADD(struct brw_codegen *p, struct brw_reg dest,
    /* 6.2.2: add */
    if (src0.type == BRW_TYPE_F ||
        (src0.file == IMM &&
-	src0.type == BRW_TYPE_VF)) {
+        src0.type == BRW_TYPE_VF)) {
       assert(src1.type != BRW_TYPE_UD);
       assert(src1.type != BRW_TYPE_D);
    }
 
    if (src1.type == BRW_TYPE_F ||
        (src1.file == IMM &&
-	src1.type == BRW_TYPE_VF)) {
+        src1.type == BRW_TYPE_VF)) {
       assert(src0.type != BRW_TYPE_UD);
       assert(src0.type != BRW_TYPE_D);
    }
@@ -975,22 +973,22 @@ brw_MUL(struct brw_codegen *p, struct brw_reg dest,
 
    if (src0.type == BRW_TYPE_F ||
        (src0.file == IMM &&
-	src0.type == BRW_TYPE_VF)) {
+        src0.type == BRW_TYPE_VF)) {
       assert(src1.type != BRW_TYPE_UD);
       assert(src1.type != BRW_TYPE_D);
    }
 
    if (src1.type == BRW_TYPE_F ||
        (src1.file == IMM &&
-	src1.type == BRW_TYPE_VF)) {
+        src1.type == BRW_TYPE_VF)) {
       assert(src0.type != BRW_TYPE_UD);
       assert(src0.type != BRW_TYPE_D);
    }
 
    assert(src0.file != ARF ||
-	  src0.nr != BRW_ARF_ACCUMULATOR);
+          src0.nr != BRW_ARF_ACCUMULATOR);
    assert(src1.file != ARF ||
-	  src1.nr != BRW_ARF_ACCUMULATOR);
+          src1.nr != BRW_ARF_ACCUMULATOR);
 
    return brw_alu2(p, BRW_OPCODE_MUL, dest, src0, src1);
 }
@@ -1027,14 +1025,16 @@ brw_DPAS(struct brw_codegen *p, enum gfx12_systolic_depth sdepth,
                              src1, src2);
 }
 
-void brw_NOP(struct brw_codegen *p)
+void
+brw_NOP(struct brw_codegen *p)
 {
    brw_eu_inst *insn = next_insn(p, BRW_OPCODE_NOP);
    memset(insn, 0, sizeof(*insn));
    brw_eu_inst_set_opcode(p->isa, insn, BRW_OPCODE_NOP);
 }
 
-void brw_SYNC(struct brw_codegen *p, enum tgl_sync_function func)
+void
+brw_SYNC(struct brw_codegen *p, enum tgl_sync_function func)
 {
    brw_eu_inst *insn = next_insn(p, BRW_OPCODE_SYNC);
    brw_eu_inst_set_cond_modifier(p->devinfo, insn, func);
@@ -1069,7 +1069,7 @@ push_if_stack(struct brw_codegen *p, brw_eu_inst *inst)
    if (p->if_stack_array_size <= p->if_stack_depth) {
       p->if_stack_array_size *= 2;
       p->if_stack = reralloc(p->mem_ctx, p->if_stack, int,
-			     p->if_stack_array_size);
+                             p->if_stack_array_size);
    }
 }
 
@@ -1086,7 +1086,7 @@ push_loop_stack(struct brw_codegen *p, brw_eu_inst *inst)
    if (p->loop_stack_array_size <= (p->loop_stack_depth + 1)) {
       p->loop_stack_array_size *= 2;
       p->loop_stack = reralloc(p->mem_ctx, p->loop_stack, int,
-			       p->loop_stack_array_size);
+                               p->loop_stack_array_size);
    }
 
    p->loop_stack[p->loop_stack_depth] = inst - p->store;
@@ -1224,8 +1224,7 @@ brw_ENDIF(struct brw_codegen *p)
    assert(p->if_stack_depth > 0);
 
    if (devinfo->ver < 11 &&
-       brw_eu_inst_opcode(p->isa, &p->store[p->if_stack[
-                             p->if_stack_depth - 1]]) == BRW_OPCODE_ELSE) {
+       brw_eu_inst_opcode(p->isa, &p->store[p->if_stack[p->if_stack_depth - 1]]) == BRW_OPCODE_ELSE) {
       /* Insert a NOP to be specified as join instruction within the
        * ELSE block, which is valid for an ELSE instruction with
        * branch_ctrl on.  The ELSE instruction will be set to jump
@@ -1351,11 +1350,12 @@ brw_WHILE(struct brw_codegen *p)
    return insn;
 }
 
-void brw_CMP(struct brw_codegen *p,
-	     struct brw_reg dest,
-	     unsigned conditional,
-	     struct brw_reg src0,
-	     struct brw_reg src1)
+void
+brw_CMP(struct brw_codegen *p,
+        struct brw_reg dest,
+        unsigned conditional,
+        struct brw_reg src0,
+        struct brw_reg src1)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    brw_eu_inst *insn = next_insn(p, BRW_OPCODE_CMP);
@@ -1366,11 +1366,12 @@ void brw_CMP(struct brw_codegen *p,
    brw_set_src1(p, insn, src1);
 }
 
-void brw_CMPN(struct brw_codegen *p,
-              struct brw_reg dest,
-              unsigned conditional,
-              struct brw_reg src0,
-              struct brw_reg src1)
+void
+brw_CMPN(struct brw_codegen *p,
+         struct brw_reg dest,
+         unsigned conditional,
+         struct brw_reg src0,
+         struct brw_reg src1)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    brw_eu_inst *insn = next_insn(p, BRW_OPCODE_CMPN);
@@ -1385,11 +1386,12 @@ void brw_CMPN(struct brw_codegen *p,
  * Helpers for the various SEND message types:
  */
 
-void gfx6_math(struct brw_codegen *p,
-	       struct brw_reg dest,
-	       unsigned function,
-	       struct brw_reg src0,
-	       struct brw_reg src1)
+void
+gfx6_math(struct brw_codegen *p,
+          struct brw_reg dest,
+          unsigned function,
+          struct brw_reg src0,
+          struct brw_reg src1)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    brw_eu_inst *insn = next_insn(p, BRW_OPCODE_MATH);
@@ -1419,10 +1421,10 @@ void gfx6_math(struct brw_codegen *p,
              (src1.type == BRW_TYPE_HF && devinfo->ver >= 9));
    }
 
-  /* This workaround says that we cannot use scalar broadcast with HF types.
-   * However, for is_scalar values, all 16 elements contain the same value, so
-   * we can replace a <0,1,0> region with <16,16,1> without ill effect.
-   */
+   /* This workaround says that we cannot use scalar broadcast with HF types.
+    * However, for is_scalar values, all 16 elements contain the same value, so
+    * we can replace a <0,1,0> region with <16,16,1> without ill effect.
+    */
    if (intel_needs_workaround(devinfo, 22016140776)) {
       if (src0.is_scalar && src0.type == BRW_TYPE_HF) {
          src0.vstride = BRW_VERTICAL_STRIDE_16;
@@ -1553,7 +1555,6 @@ while_jumps_before_offset(const struct intel_device_info *devinfo,
    return while_offset + jip * scale <= start_offset;
 }
 
-
 static int
 brw_find_next_block_end(struct brw_codegen *p, int start_offset)
 {
@@ -1617,8 +1618,8 @@ brw_find_loop_end(struct brw_codegen *p, int start_offset)
       brw_eu_inst *insn = store + offset;
 
       if (brw_eu_inst_opcode(p->isa, insn) == BRW_OPCODE_WHILE) {
-	 if (while_jumps_before_offset(devinfo, insn, offset, start_offset))
-	    return offset;
+         if (while_jumps_before_offset(devinfo, insn, offset, start_offset))
+            return offset;
       }
    }
    unreachable("not reached");
@@ -1645,10 +1646,10 @@ brw_set_uip_jip(struct brw_codegen *p, int start_offset)
          int block_end_offset = brw_find_next_block_end(p, offset);
          assert(block_end_offset != 0);
          brw_eu_inst_set_jip(devinfo, insn, (block_end_offset - offset) / scale);
-	 /* Gfx7 UIP points to WHILE; Gfx6 points just after it */
+         /* Gfx7 UIP points to WHILE; Gfx6 points just after it */
          brw_eu_inst_set_uip(devinfo, insn,
-	    (brw_find_loop_end(p, offset) - offset) / scale);
-	 break;
+                             (brw_find_loop_end(p, offset) - offset) / scale);
+         break;
       }
 
       case BRW_OPCODE_CONTINUE: {
@@ -1656,42 +1657,41 @@ brw_set_uip_jip(struct brw_codegen *p, int start_offset)
          assert(block_end_offset != 0);
          brw_eu_inst_set_jip(devinfo, insn, (block_end_offset - offset) / scale);
          brw_eu_inst_set_uip(devinfo, insn,
-            (brw_find_loop_end(p, offset) - offset) / scale);
+                             (brw_find_loop_end(p, offset) - offset) / scale);
 
          assert(brw_eu_inst_uip(devinfo, insn) != 0);
          assert(brw_eu_inst_jip(devinfo, insn) != 0);
-	 break;
+         break;
       }
 
       case BRW_OPCODE_ENDIF: {
          int block_end_offset = brw_find_next_block_end(p, offset);
-         int32_t jump = (block_end_offset == 0) ?
-                        1 * br : (block_end_offset - offset) / scale;
+         int32_t jump = (block_end_offset == 0) ? 1 * br : (block_end_offset - offset) / scale;
          brw_eu_inst_set_jip(devinfo, insn, jump);
-	 break;
+         break;
       }
 
       case BRW_OPCODE_HALT: {
-	 /* From the Sandy Bridge PRM (volume 4, part 2, section 8.3.19):
-	  *
-	  *    "In case of the halt instruction not inside any conditional
-	  *     code block, the value of <JIP> and <UIP> should be the
-	  *     same. In case of the halt instruction inside conditional code
-	  *     block, the <UIP> should be the end of the program, and the
-	  *     <JIP> should be end of the most inner conditional code block."
-	  *
-	  * The uip will have already been set by whoever set up the
-	  * instruction.
-	  */
+         /* From the Sandy Bridge PRM (volume 4, part 2, section 8.3.19):
+          *
+          *    "In case of the halt instruction not inside any conditional
+          *     code block, the value of <JIP> and <UIP> should be the
+          *     same. In case of the halt instruction inside conditional code
+          *     block, the <UIP> should be the end of the program, and the
+          *     <JIP> should be end of the most inner conditional code block."
+          *
+          * The uip will have already been set by whoever set up the
+          * instruction.
+          */
          int block_end_offset = brw_find_next_block_end(p, offset);
-	 if (block_end_offset == 0) {
+         if (block_end_offset == 0) {
             brw_eu_inst_set_jip(devinfo, insn, brw_eu_inst_uip(devinfo, insn));
-	 } else {
+         } else {
             brw_eu_inst_set_jip(devinfo, insn, (block_end_offset - offset) / scale);
-	 }
+         }
          assert(brw_eu_inst_uip(devinfo, insn) != 0);
          assert(brw_eu_inst_jip(devinfo, insn) != 0);
-	 break;
+         break;
       }
 
       default:
@@ -1730,10 +1730,10 @@ brw_broadcast(struct brw_codegen *p,
 
       if (brw_type_size_bytes(src.type) > 4 && !devinfo->has_64bit_int) {
          brw_MOV(p, subscript(dst, BRW_TYPE_D, 0),
-                    subscript(src, BRW_TYPE_D, 0));
+                 subscript(src, BRW_TYPE_D, 0));
          brw_set_default_swsb(p, tgl_swsb_null());
          brw_MOV(p, subscript(dst, BRW_TYPE_D, 1),
-                    subscript(src, BRW_TYPE_D, 1));
+                 subscript(src, BRW_TYPE_D, 1));
       } else {
          brw_MOV(p, dst, src);
       }
@@ -1801,12 +1801,12 @@ brw_broadcast(struct brw_codegen *p,
           * avoid the extra ADD to the register file.
           */
          brw_MOV(p, subscript(dst, BRW_TYPE_D, 0),
-                    retype(brw_vec1_indirect(addr.subnr, offset),
-                           BRW_TYPE_D));
+                 retype(brw_vec1_indirect(addr.subnr, offset),
+                        BRW_TYPE_D));
          brw_set_default_swsb(p, tgl_swsb_null());
          brw_MOV(p, subscript(dst, BRW_TYPE_D, 1),
-                    retype(brw_vec1_indirect(addr.subnr, offset + 4),
-                           BRW_TYPE_D));
+                 retype(brw_vec1_indirect(addr.subnr, offset + 4),
+                        BRW_TYPE_D));
       } else {
          brw_MOV(p, dst,
                  retype(brw_vec1_indirect(addr.subnr, offset), src.type));
@@ -1815,7 +1815,6 @@ brw_broadcast(struct brw_codegen *p,
 
    brw_pop_insn_state(p);
 }
-
 
 /**
  * Emit the SEND message for a barrier
@@ -1832,17 +1831,15 @@ brw_barrier(struct brw_codegen *p, struct brw_reg src)
    brw_set_dest(p, inst, retype(brw_null_reg(), BRW_TYPE_UW));
    brw_set_src0(p, inst, src);
    brw_set_src1(p, inst, brw_null_reg());
-   brw_set_desc(p, inst, brw_message_desc(devinfo,
-                                          1 * reg_unit(devinfo), 0, false), false);
+   brw_set_desc(p, inst, brw_message_desc(devinfo, 1 * reg_unit(devinfo), 0, false), false);
 
    brw_eu_inst_set_sfid(devinfo, inst, BRW_SFID_MESSAGE_GATEWAY);
    brw_eu_inst_set_gateway_subfuncid(devinfo, inst,
-                                  BRW_MESSAGE_GATEWAY_SFID_BARRIER_MSG);
+                                     BRW_MESSAGE_GATEWAY_SFID_BARRIER_MSG);
 
    brw_eu_inst_set_mask_control(devinfo, inst, BRW_MASK_DISABLE);
    brw_pop_insn_state(p);
 }
-
 
 /**
  * Emit the wait instruction for a barrier
@@ -1882,14 +1879,14 @@ brw_float_controls_mode(struct brw_codegen *p,
    brw_set_default_swsb(p, tgl_swsb_regdist(1));
 
    brw_eu_inst *inst = brw_AND(p, brw_cr0_reg(0), brw_cr0_reg(0),
-                            brw_imm_ud(~mask));
+                               brw_imm_ud(~mask));
    brw_eu_inst_set_exec_size(p->devinfo, inst, BRW_EXECUTE_1);
    if (p->devinfo->ver < 12)
       brw_eu_inst_set_thread_control(p->devinfo, inst, BRW_THREAD_SWITCH);
 
    if (mode) {
       brw_eu_inst *inst_or = brw_OR(p, brw_cr0_reg(0), brw_cr0_reg(0),
-                                 brw_imm_ud(mode));
+                                    brw_imm_ud(mode));
       brw_eu_inst_set_exec_size(p->devinfo, inst_or, BRW_EXECUTE_1);
       if (p->devinfo->ver < 12)
          brw_eu_inst_set_thread_control(p->devinfo, inst_or, BRW_THREAD_SWITCH);

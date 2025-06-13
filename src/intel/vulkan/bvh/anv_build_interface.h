@@ -22,7 +22,8 @@ struct encode_args {
    /* Address within the ANV BVH, marking the start of leaves/internal nodes. */
    VOID_REF output_bvh;
 
-   REF(vk_ir_header) header;
+   REF(vk_ir_header)
+   header;
 
    /* The offset from start of anv header to output_bvh */
    uint32_t output_bvh_offset;
@@ -32,8 +33,10 @@ struct encode_args {
 };
 
 struct header_args {
-   REF(vk_ir_header) src;
-   REF(anv_accel_struct_header) dst;
+   REF(vk_ir_header)
+   src;
+   REF(anv_accel_struct_header)
+   dst;
 
    /* The offset from start of anv header to output_bvh */
    uint32_t bvh_offset;
@@ -62,4 +65,3 @@ struct copy_args {
 };
 
 #endif
-

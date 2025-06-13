@@ -16,9 +16,9 @@ initialize_sources(brw_inst *inst, const brw_reg src[], uint8_t num_sources);
 
 void
 brw_inst::init(enum opcode opcode, uint8_t exec_size, const brw_reg &dst,
-              const brw_reg *src, unsigned sources)
+               const brw_reg *src, unsigned sources)
 {
-   memset((void*)this, 0, sizeof(*this));
+   memset((void *)this, 0, sizeof(*this));
 
    initialize_sources(this, src, sources);
 
@@ -71,35 +71,35 @@ brw_inst::brw_inst(enum opcode opcode, uint8_t exec_size, const brw_reg &dst)
 }
 
 brw_inst::brw_inst(enum opcode opcode, uint8_t exec_size, const brw_reg &dst,
-                 const brw_reg &src0)
+                   const brw_reg &src0)
 {
-   const brw_reg src[1] = { src0 };
+   const brw_reg src[1] = {src0};
    init(opcode, exec_size, dst, src, 1);
 }
 
 brw_inst::brw_inst(enum opcode opcode, uint8_t exec_size, const brw_reg &dst,
-                 const brw_reg &src0, const brw_reg &src1)
+                   const brw_reg &src0, const brw_reg &src1)
 {
-   const brw_reg src[2] = { src0, src1 };
+   const brw_reg src[2] = {src0, src1};
    init(opcode, exec_size, dst, src, 2);
 }
 
 brw_inst::brw_inst(enum opcode opcode, uint8_t exec_size, const brw_reg &dst,
-                 const brw_reg &src0, const brw_reg &src1, const brw_reg &src2)
+                   const brw_reg &src0, const brw_reg &src1, const brw_reg &src2)
 {
-   const brw_reg src[3] = { src0, src1, src2 };
+   const brw_reg src[3] = {src0, src1, src2};
    init(opcode, exec_size, dst, src, 3);
 }
 
 brw_inst::brw_inst(enum opcode opcode, uint8_t exec_width, const brw_reg &dst,
-                 const brw_reg src[], unsigned sources)
+                   const brw_reg src[], unsigned sources)
 {
    init(opcode, exec_width, dst, src, sources);
 }
 
 brw_inst::brw_inst(const brw_inst &that)
 {
-   memcpy((void*)this, &that, sizeof(that));
+   memcpy((void *)this, &that, sizeof(that));
    initialize_sources(this, that.src, that.sources);
 }
 
@@ -270,9 +270,7 @@ brw_inst::can_do_source_mods(const struct intel_device_info *devinfo) const
    if (devinfo->ver >= 12 && (opcode == BRW_OPCODE_MUL ||
                               opcode == BRW_OPCODE_MAD)) {
       const brw_reg_type exec_type = get_exec_type(this);
-      const unsigned min_brw_type_size_bytes = opcode == BRW_OPCODE_MAD ?
-         MIN2(brw_type_size_bytes(src[1].type), brw_type_size_bytes(src[2].type)) :
-         MIN2(brw_type_size_bytes(src[0].type), brw_type_size_bytes(src[1].type));
+      const unsigned min_brw_type_size_bytes = opcode == BRW_OPCODE_MAD ? MIN2(brw_type_size_bytes(src[1].type), brw_type_size_bytes(src[2].type)) : MIN2(brw_type_size_bytes(src[0].type), brw_type_size_bytes(src[1].type));
 
       if (brw_type_is_int(exec_type) &&
           brw_type_size_bytes(exec_type) >= 4 &&
@@ -589,9 +587,7 @@ brw_inst::size_read(const struct intel_device_info *devinfo, int arg) const
    }
 
    case SHADER_OPCODE_LOAD_REG:
-      return is_uniform(src[arg]) ?
-         components_read(arg) * brw_type_size_bytes(src[arg].type) :
-         size_written;
+      return is_uniform(src[arg]) ? components_read(arg) * brw_type_size_bytes(src[arg].type) : size_written;
 
    default:
       break;
@@ -615,30 +611,43 @@ brw_inst::size_read(const struct intel_device_info *devinfo, int arg) const
 }
 
 namespace {
-   unsigned
-   predicate_width(const intel_device_info *devinfo, brw_predicate predicate)
-   {
-      if (devinfo->ver >= 20) {
+unsigned
+predicate_width(const intel_device_info *devinfo, brw_predicate predicate)
+{
+   if (devinfo->ver >= 20) {
+      return 1;
+   } else {
+      switch (predicate) {
+      case BRW_PREDICATE_NONE:
          return 1;
-      } else {
-         switch (predicate) {
-         case BRW_PREDICATE_NONE:            return 1;
-         case BRW_PREDICATE_NORMAL:          return 1;
-         case BRW_PREDICATE_ALIGN1_ANY2H:    return 2;
-         case BRW_PREDICATE_ALIGN1_ALL2H:    return 2;
-         case BRW_PREDICATE_ALIGN1_ANY4H:    return 4;
-         case BRW_PREDICATE_ALIGN1_ALL4H:    return 4;
-         case BRW_PREDICATE_ALIGN1_ANY8H:    return 8;
-         case BRW_PREDICATE_ALIGN1_ALL8H:    return 8;
-         case BRW_PREDICATE_ALIGN1_ANY16H:   return 16;
-         case BRW_PREDICATE_ALIGN1_ALL16H:   return 16;
-         case BRW_PREDICATE_ALIGN1_ANY32H:   return 32;
-         case BRW_PREDICATE_ALIGN1_ALL32H:   return 32;
-         default: unreachable("Unsupported predicate");
-         }
+      case BRW_PREDICATE_NORMAL:
+         return 1;
+      case BRW_PREDICATE_ALIGN1_ANY2H:
+         return 2;
+      case BRW_PREDICATE_ALIGN1_ALL2H:
+         return 2;
+      case BRW_PREDICATE_ALIGN1_ANY4H:
+         return 4;
+      case BRW_PREDICATE_ALIGN1_ALL4H:
+         return 4;
+      case BRW_PREDICATE_ALIGN1_ANY8H:
+         return 8;
+      case BRW_PREDICATE_ALIGN1_ALL8H:
+         return 8;
+      case BRW_PREDICATE_ALIGN1_ANY16H:
+         return 16;
+      case BRW_PREDICATE_ALIGN1_ALL16H:
+         return 16;
+      case BRW_PREDICATE_ALIGN1_ANY32H:
+         return 32;
+      case BRW_PREDICATE_ALIGN1_ALL32H:
+         return 32;
+      default:
+         unreachable("Unsupported predicate");
       }
    }
 }
+} // namespace
 
 unsigned
 brw_inst::flags_read(const intel_device_info *devinfo) const
@@ -960,7 +969,8 @@ brw_inst::is_volatile() const
    return opcode == SHADER_OPCODE_MEMORY_LOAD_LOGICAL ||
           opcode == SHADER_OPCODE_LOAD_REG ||
           ((opcode == SHADER_OPCODE_SEND ||
-            opcode == SHADER_OPCODE_SEND_GATHER) && send_is_volatile);
+            opcode == SHADER_OPCODE_SEND_GATHER) &&
+           send_is_volatile);
 }
 
 void
@@ -1073,10 +1083,10 @@ has_dst_aligned_region_restriction(const intel_device_info *devinfo,
     * restricted.
     */
    const bool is_dword_multiply = brw_type_is_int(exec_type) &&
-      ((inst->opcode == BRW_OPCODE_MUL &&
-        MIN2(brw_type_size_bytes(inst->src[0].type), brw_type_size_bytes(inst->src[1].type)) >= 4) ||
-       (inst->opcode == BRW_OPCODE_MAD &&
-        MIN2(brw_type_size_bytes(inst->src[1].type), brw_type_size_bytes(inst->src[2].type)) >= 4));
+                                  ((inst->opcode == BRW_OPCODE_MUL &&
+                                    MIN2(brw_type_size_bytes(inst->src[0].type), brw_type_size_bytes(inst->src[1].type)) >= 4) ||
+                                   (inst->opcode == BRW_OPCODE_MAD &&
+                                    MIN2(brw_type_size_bytes(inst->src[1].type), brw_type_size_bytes(inst->src[2].type)) >= 4));
 
    if (brw_type_size_bytes(dst_type) > 4 || brw_type_size_bytes(exec_type) > 4 ||
        (brw_type_size_bytes(exec_type) == 4 && is_dword_multiply))
@@ -1109,7 +1119,7 @@ has_subdword_integer_region_restriction(const intel_device_info *devinfo,
              ((brw_type_size_bytes(srcs[i].type) < 4 &&
                byte_stride(srcs[i]) >= 4) ||
               (MAX2(byte_stride(inst->dst),
-                   brw_type_size_bytes(inst->dst.type)) == 1 &&
+                    brw_type_size_bytes(inst->dst.type)) == 1 &&
                brw_type_size_bytes(srcs[i].type) == 1 &&
                byte_stride(srcs[i]) >= 2)))
             return true;
@@ -1195,8 +1205,8 @@ is_multi_copy_payload(const struct intel_device_info *devinfo,
 {
    if (is_copy_payload(devinfo, VGRF, inst)) {
       for (unsigned i = 0; i < inst->sources; i++) {
-            if (inst->src[i].nr != inst->src[0].nr)
-               return true;
+         if (inst->src[i].nr != inst->src[0].nr)
+            return true;
       }
    }
 

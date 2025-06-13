@@ -12,7 +12,8 @@
 /* Updates intel_device_info fields that has dependencies on intel/common
  * functions.
  */
-void intel_common_update_device_info(int fd, struct intel_device_info *devinfo)
+void
+intel_common_update_device_info(int fd, struct intel_device_info *devinfo)
 {
    struct intel_query_engine_info *engine_info;
    enum intel_engine_class klass;

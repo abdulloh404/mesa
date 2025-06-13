@@ -33,9 +33,9 @@ struct intel_l3_list {
    int length;
 };
 
-#define DECLARE_L3_LIST(hw) \
+#define DECLARE_L3_LIST(hw)            \
    struct intel_l3_list hw##_l3_list = \
-   { .configs = hw##_l3_configs, .length = ARRAY_SIZE(hw##_l3_configs) }
+      {.configs = hw##_l3_configs, .length = ARRAY_SIZE(hw##_l3_configs)}
 
 /**
  * IVB/HSW validated L3 configurations.  The first entry will be used as
@@ -257,7 +257,7 @@ intel_get_l3_config_weights(const struct intel_l3_config *cfg)
 
       return norm_l3_weights(w);
    } else {
-      const struct intel_l3_weights w = { { 0 } };
+      const struct intel_l3_weights w = {{0}};
       return w;
    }
 }
@@ -297,7 +297,7 @@ struct intel_l3_weights
 intel_get_default_l3_weights(const struct intel_device_info *devinfo,
                              bool needs_dc, bool needs_slm)
 {
-   struct intel_l3_weights w = {{ 0 }};
+   struct intel_l3_weights w = {{0}};
 
    w.w[INTEL_L3P_SLM] = devinfo->ver < 11 && needs_slm;
    w.w[INTEL_L3P_URB] = devinfo->verx10 < 125 ? 1.0 : 0.0;
@@ -326,7 +326,7 @@ intel_get_default_l3_config(const struct intel_device_info *devinfo)
    if (list->length > 0) {
       const struct intel_l3_config *const cfg = &list->configs[0];
       assert(cfg == intel_get_l3_config(devinfo,
-                       intel_get_default_l3_weights(devinfo, false, false)));
+                                        intel_get_default_l3_weights(devinfo, false, false)));
       return cfg;
    } else {
       return NULL;
@@ -370,9 +370,8 @@ get_l3_way_size(const struct intel_device_info *devinfo)
     *  ways.  See BSpec 45319.
     */
    const unsigned way_size_per_bank =
-      devinfo->platform == INTEL_PLATFORM_MTL_U ? 8 :
-      (devinfo->ver >= 9 && devinfo->l3_banks == 1) || devinfo->ver >= 11 ? 4 :
-      2;
+      devinfo->platform == INTEL_PLATFORM_MTL_U ? 8 : (devinfo->ver >= 9 && devinfo->l3_banks == 1) || devinfo->ver >= 11 ? 4
+                                                                                                                          : 2;
 
    assert(devinfo->l3_banks);
    return way_size_per_bank * devinfo->l3_banks;

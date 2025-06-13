@@ -1027,13 +1027,13 @@ set_control_index(const struct compaction_state *c,
 
    if (devinfo->ver >= 8) {
       uncompacted = (elk_inst_bits(src, 33, 31) << 16) | /*  3b */
-                    (elk_inst_bits(src, 23, 12) <<  4) | /* 12b */
-                    (elk_inst_bits(src, 10,  9) <<  2) | /*  2b */
-                    (elk_inst_bits(src, 34, 34) <<  1) | /*  1b */
-                    (elk_inst_bits(src,  8,  8));        /*  1b */
+                    (elk_inst_bits(src, 23, 12) << 4) |  /* 12b */
+                    (elk_inst_bits(src, 10, 9) << 2) |   /*  2b */
+                    (elk_inst_bits(src, 34, 34) << 1) |  /*  1b */
+                    (elk_inst_bits(src, 8, 8));          /*  1b */
    } else {
       uncompacted = (elk_inst_bits(src, 31, 31) << 16) | /*  1b */
-                    (elk_inst_bits(src, 23,  8));        /* 16b */
+                    (elk_inst_bits(src, 23, 8));         /* 16b */
 
       /* On gfx7, the flag register and subregister numbers are integrated into
        * the control index.
@@ -1045,7 +1045,7 @@ set_control_index(const struct compaction_state *c,
    for (int i = 0; i < 32; i++) {
       if (c->control_index_table[i] == uncompacted) {
          elk_compact_inst_set_control_index(devinfo, dst, i);
-	 return true;
+         return true;
       }
    }
 
@@ -1071,7 +1071,7 @@ set_datatype_index(const struct compaction_state *c, elk_compact_inst *dst,
    for (int i = 0; i < 32; i++) {
       if (c->datatype_table[i] == uncompacted) {
          elk_compact_inst_set_datatype_index(devinfo, dst, i);
-	 return true;
+         return true;
       }
    }
 
@@ -1084,9 +1084,9 @@ set_subreg_index(const struct compaction_state *c, elk_compact_inst *dst,
 {
    const struct intel_device_info *devinfo = c->isa->devinfo;
 
-   uint16_t uncompacted =              /* 15b/G45+ */
-      (elk_inst_bits(src, 52, 48) << 0) |    /* 5b */
-      (elk_inst_bits(src, 68, 64) << 5);     /* 5b */
+   uint16_t uncompacted =                 /* 15b/G45+ */
+      (elk_inst_bits(src, 52, 48) << 0) | /* 5b */
+      (elk_inst_bits(src, 68, 64) << 5);  /* 5b */
 
    if (!is_immediate)
       uncompacted |= elk_inst_bits(src, 100, 96) << 10; /* 5b */
@@ -1094,7 +1094,7 @@ set_subreg_index(const struct compaction_state *c, elk_compact_inst *dst,
    for (int i = 0; i < ARRAY_SIZE(g45_subreg_table); i++) {
       if (c->subreg_table[i] == uncompacted) {
          elk_compact_inst_set_subreg_index(devinfo, dst, i);
-	 return true;
+         return true;
       }
    }
 
@@ -1107,13 +1107,13 @@ set_src0_index(const struct compaction_state *c, elk_compact_inst *dst,
 {
    const struct intel_device_info *devinfo = c->isa->devinfo;
 
-   const uint16_t uncompacted =      /* 12b/G45+ */
-      elk_inst_bits(src, 88, 77);         /* 12b */
+   const uint16_t uncompacted =   /* 12b/G45+ */
+      elk_inst_bits(src, 88, 77); /* 12b */
 
    for (int i = 0; i < ARRAY_SIZE(gfx8_src_index_table); i++) {
       if (c->src0_index_table[i] == uncompacted) {
          elk_compact_inst_set_src0_index(devinfo, dst, i);
-	 return true;
+         return true;
       }
    }
 
@@ -1130,8 +1130,8 @@ set_src1_index(const struct compaction_state *c, elk_compact_inst *dst,
       elk_compact_inst_set_src1_index(devinfo, dst, imm >> 8);
       return true;
    } else {
-      const uint16_t uncompacted =         /* 12b/G45+ */
-         elk_inst_bits(src, 120, 109);          /* 12b */
+      const uint16_t uncompacted =     /* 12b/G45+ */
+         elk_inst_bits(src, 120, 109); /* 12b */
 
       for (int i = 0; i < ARRAY_SIZE(gfx8_src_index_table); i++) {
          if (c->src1_index_table[i] == uncompacted) {
@@ -1150,13 +1150,13 @@ set_3src_control_index(const struct intel_device_info *devinfo,
 {
    assert(devinfo->ver >= 8);
 
-   uint32_t uncompacted =      /* 24b/BDW; 26b/CHV */
-      (elk_inst_bits(src, 34, 32) << 21) |  /*  3b */
-      (elk_inst_bits(src, 28,  8));         /* 21b */
+   uint32_t uncompacted =                  /* 24b/BDW; 26b/CHV */
+      (elk_inst_bits(src, 34, 32) << 21) | /*  3b */
+      (elk_inst_bits(src, 28, 8));         /* 21b */
 
    if (devinfo->platform == INTEL_PLATFORM_CHV) {
       uncompacted |=
-         elk_inst_bits(src, 36, 35) << 24;  /*  2b */
+         elk_inst_bits(src, 36, 35) << 24; /*  2b */
    }
 
    for (unsigned i = 0; i < ARRAY_SIZE(gfx8_3src_control_index_table); i++) {
@@ -1175,18 +1175,18 @@ set_3src_source_index(const struct intel_device_info *devinfo,
 {
    assert(devinfo->ver >= 8);
 
-   uint64_t uncompacted =         /* 46b/BDW; 49b/CHV */
-      (elk_inst_bits(src,  83,  83) << 43) |   /*  1b */
-      (elk_inst_bits(src, 114, 107) << 35) |   /*  8b */
-      (elk_inst_bits(src,  93,  86) << 27) |   /*  8b */
-      (elk_inst_bits(src,  72,  65) << 19) |   /*  8b */
-      (elk_inst_bits(src,  55,  37));          /* 19b */
+   uint64_t uncompacted =                    /* 46b/BDW; 49b/CHV */
+      (elk_inst_bits(src, 83, 83) << 43) |   /*  1b */
+      (elk_inst_bits(src, 114, 107) << 35) | /*  8b */
+      (elk_inst_bits(src, 93, 86) << 27) |   /*  8b */
+      (elk_inst_bits(src, 72, 65) << 19) |   /*  8b */
+      (elk_inst_bits(src, 55, 37));          /* 19b */
 
    if (devinfo->platform == INTEL_PLATFORM_CHV) {
       uncompacted |=
          (elk_inst_bits(src, 126, 125) << 47) | /* 2b */
          (elk_inst_bits(src, 105, 104) << 45) | /* 2b */
-         (elk_inst_bits(src,  84,  84) << 44);  /* 1b */
+         (elk_inst_bits(src, 84, 84) << 44);    /* 1b */
    } else {
       uncompacted |=
          (elk_inst_bits(src, 125, 125) << 45) | /* 1b */
@@ -1224,12 +1224,12 @@ has_unmapped_bits(const struct elk_isa_info *isa, const elk_inst *src)
     *  - UIP[31] (bit 95 on Gfx8)
     */
    if (devinfo->ver >= 8) {
-      assert(!elk_inst_bits(src, 7,  7));
+      assert(!elk_inst_bits(src, 7, 7));
       return elk_inst_bits(src, 95, 95) ||
              elk_inst_bits(src, 47, 47) ||
              elk_inst_bits(src, 11, 11);
    } else {
-      assert(!elk_inst_bits(src, 7,  7) &&
+      assert(!elk_inst_bits(src, 7, 7) &&
              !(devinfo->ver < 7 && elk_inst_bits(src, 90, 90)));
       return elk_inst_bits(src, 95, 91) ||
              elk_inst_bits(src, 47, 47);
@@ -1246,13 +1246,13 @@ has_3src_unmapped_bits(const struct intel_device_info *devinfo,
     */
    if (devinfo->platform == INTEL_PLATFORM_CHV) {
       assert(!elk_inst_bits(src, 127, 127) &&
-             !elk_inst_bits(src, 7,  7));
+             !elk_inst_bits(src, 7, 7));
    } else {
       assert(devinfo->ver >= 8);
       assert(!elk_inst_bits(src, 127, 126) &&
              !elk_inst_bits(src, 105, 105) &&
              !elk_inst_bits(src, 84, 84) &&
-             !elk_inst_bits(src, 7,  7));
+             !elk_inst_bits(src, 7, 7));
 
       /* Src1Type and Src2Type, used for mixed-precision floating point */
       if (elk_inst_bits(src, 36, 35))
@@ -1466,9 +1466,9 @@ try_compact_instruction(const struct compaction_state *c,
 
 #define compact(field) \
    elk_compact_inst_set_##field(devinfo, &temp, elk_inst_##field(devinfo, src))
-#define compact_reg(field) \
+#define compact_reg(field)                               \
    elk_compact_inst_set_##field##_reg_nr(devinfo, &temp, \
-                                       elk_inst_##field##_da_reg_nr(devinfo, src))
+                                         elk_inst_##field##_da_reg_nr(devinfo, src))
 
    compact(hw_opcode);
    compact(debug_control);
@@ -1534,13 +1534,13 @@ set_uncompacted_control(const struct compaction_state *c, elk_inst *dst,
 
    if (devinfo->ver >= 8) {
       elk_inst_set_bits(dst, 33, 31, (uncompacted >> 16));
-      elk_inst_set_bits(dst, 23, 12, (uncompacted >>  4) & 0xfff);
-      elk_inst_set_bits(dst, 10,  9, (uncompacted >>  2) & 0x3);
-      elk_inst_set_bits(dst, 34, 34, (uncompacted >>  1) & 0x1);
-      elk_inst_set_bits(dst,  8,  8, (uncompacted >>  0) & 0x1);
+      elk_inst_set_bits(dst, 23, 12, (uncompacted >> 4) & 0xfff);
+      elk_inst_set_bits(dst, 10, 9, (uncompacted >> 2) & 0x3);
+      elk_inst_set_bits(dst, 34, 34, (uncompacted >> 1) & 0x1);
+      elk_inst_set_bits(dst, 8, 8, (uncompacted >> 0) & 0x1);
    } else {
       elk_inst_set_bits(dst, 31, 31, (uncompacted >> 16) & 0x1);
-      elk_inst_set_bits(dst, 23,  8, (uncompacted & 0xffff));
+      elk_inst_set_bits(dst, 23, 8, (uncompacted & 0xffff));
 
       if (devinfo->ver == 7)
          elk_inst_set_bits(dst, 90, 89, uncompacted >> 17);
@@ -1558,7 +1558,7 @@ set_uncompacted_datatype(const struct compaction_state *c, elk_inst *dst,
    if (devinfo->ver >= 8) {
       elk_inst_set_bits(dst, 63, 61, (uncompacted >> 18));
       elk_inst_set_bits(dst, 94, 89, (uncompacted >> 12) & 0x3f);
-      elk_inst_set_bits(dst, 46, 35, (uncompacted >>  0) & 0xfff);
+      elk_inst_set_bits(dst, 46, 35, (uncompacted >> 0) & 0xfff);
    } else {
       elk_inst_set_bits(dst, 63, 61, (uncompacted >> 15));
       elk_inst_set_bits(dst, 46, 32, (uncompacted & 0x7fff));
@@ -1574,8 +1574,8 @@ set_uncompacted_subreg(const struct compaction_state *c, elk_inst *dst,
       c->subreg_table[elk_compact_inst_subreg_index(devinfo, src)];
 
    elk_inst_set_bits(dst, 100, 96, (uncompacted >> 10));
-   elk_inst_set_bits(dst,  68, 64, (uncompacted >>  5) & 0x1f);
-   elk_inst_set_bits(dst,  52, 48, (uncompacted >>  0) & 0x1f);
+   elk_inst_set_bits(dst, 68, 64, (uncompacted >> 5) & 0x1f);
+   elk_inst_set_bits(dst, 52, 48, (uncompacted >> 0) & 0x1f);
 }
 
 static void
@@ -1611,7 +1611,7 @@ set_uncompacted_3src_control_index(const struct compaction_state *c,
    uint32_t uncompacted = gfx8_3src_control_index_table[compacted];
 
    elk_inst_set_bits(dst, 34, 32, (uncompacted >> 21) & 0x7);
-   elk_inst_set_bits(dst, 28,  8, (uncompacted >>  0) & 0x1fffff);
+   elk_inst_set_bits(dst, 28, 8, (uncompacted >> 0) & 0x1fffff);
 
    if (devinfo->platform == INTEL_PLATFORM_CHV)
       elk_inst_set_bits(dst, 36, 35, (uncompacted >> 24) & 0x3);
@@ -1626,16 +1626,16 @@ set_uncompacted_3src_source_index(const struct intel_device_info *devinfo,
    uint32_t compacted = elk_compact_inst_3src_source_index(devinfo, src);
    uint64_t uncompacted = gfx8_3src_source_index_table[compacted];
 
-   elk_inst_set_bits(dst,  83,  83, (uncompacted >> 43) & 0x1);
+   elk_inst_set_bits(dst, 83, 83, (uncompacted >> 43) & 0x1);
    elk_inst_set_bits(dst, 114, 107, (uncompacted >> 35) & 0xff);
-   elk_inst_set_bits(dst,  93,  86, (uncompacted >> 27) & 0xff);
-   elk_inst_set_bits(dst,  72,  65, (uncompacted >> 19) & 0xff);
-   elk_inst_set_bits(dst,  55,  37, (uncompacted >>  0) & 0x7ffff);
+   elk_inst_set_bits(dst, 93, 86, (uncompacted >> 27) & 0xff);
+   elk_inst_set_bits(dst, 72, 65, (uncompacted >> 19) & 0xff);
+   elk_inst_set_bits(dst, 55, 37, (uncompacted >> 0) & 0x7ffff);
 
    if (devinfo->platform == INTEL_PLATFORM_CHV) {
       elk_inst_set_bits(dst, 126, 125, (uncompacted >> 47) & 0x3);
       elk_inst_set_bits(dst, 105, 104, (uncompacted >> 45) & 0x3);
-      elk_inst_set_bits(dst,  84,  84, (uncompacted >> 44) & 0x1);
+      elk_inst_set_bits(dst, 84, 84, (uncompacted >> 44) & 0x1);
    } else {
       elk_inst_set_bits(dst, 125, 125, (uncompacted >> 45) & 0x1);
       elk_inst_set_bits(dst, 104, 104, (uncompacted >> 44) & 0x1);
@@ -1696,7 +1696,7 @@ uncompact_instruction(const struct compaction_state *c, elk_inst *dst,
 
 #define uncompact(field) \
    elk_inst_set_##field(devinfo, dst, elk_compact_inst_##field(devinfo, src))
-#define uncompact_reg(field) \
+#define uncompact_reg(field)                      \
    elk_inst_set_##field##_da_reg_nr(devinfo, dst, \
                                     elk_compact_inst_##field##_reg_nr(devinfo, src))
 
@@ -2047,7 +2047,8 @@ elk_compact_instructions(struct elk_codegen *p, int start_offset,
 
                bool ret = try_compact_instruction(&c, (elk_compact_inst *)insn,
                                                   &uncompacted);
-               assert(ret); (void)ret;
+               assert(ret);
+               (void)ret;
             } else {
                update_uip_jip(p->isa, insn, this_old_ip, compacted_counts);
             }
@@ -2122,11 +2123,13 @@ elk_compact_instructions(struct elk_codegen *p, int start_offset,
    if (disasm) {
       int offset = 0;
 
-      foreach_list_typed(struct inst_group, group, link, &disasm->group_list) {
+      foreach_list_typed (struct inst_group, group, link, &disasm->group_list) {
          while (start_offset + old_ip[offset / sizeof(elk_compact_inst)] *
-                sizeof(elk_inst) != group->offset) {
+                                  sizeof(elk_inst) !=
+                group->offset) {
             assert(start_offset + old_ip[offset / sizeof(elk_compact_inst)] *
-                   sizeof(elk_inst) < group->offset);
+                                     sizeof(elk_inst) <
+                   group->offset);
             offset = next_offset(p, store, offset);
          }
 

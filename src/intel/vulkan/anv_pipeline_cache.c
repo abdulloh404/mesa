@@ -93,7 +93,7 @@ anv_device_init_embedded_samplers(struct anv_device *device)
 void
 anv_device_finish_embedded_samplers(struct anv_device *device)
 {
-   hash_table_foreach(device->embedded_samplers.map, entry) {
+   hash_table_foreach (device->embedded_samplers.map, entry) {
       anv_embedded_sampler_free(device, entry->data);
    }
    ralloc_free(device->embedded_samplers.map);
@@ -134,7 +134,7 @@ anv_shader_bin_get_embedded_samplers(struct anv_device *device,
       }
    }
 
- err:
+err:
    simple_mtx_unlock(&device->embedded_samplers.mutex);
    return result;
 }
@@ -179,8 +179,7 @@ static const struct vk_pipeline_cache_object_ops anv_shader_bin_ops = {
 
 const struct vk_pipeline_cache_object_ops *const anv_cache_import_ops[2] = {
    &anv_shader_bin_ops,
-   NULL
-};
+   NULL};
 
 static void
 anv_shader_bin_rewrite_embedded_samplers(struct anv_device *device,
@@ -192,7 +191,7 @@ anv_shader_bin_rewrite_embedded_samplers(struct anv_device *device,
    struct brw_shader_reloc_value reloc_values[BRW_MAX_EMBEDDED_SAMPLERS];
 
    for (uint32_t i = 0; i < bind_map->embedded_sampler_count; i++) {
-      reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+      reloc_values[rv_count++] = (struct brw_shader_reloc_value){
          .id = BRW_SHADER_RELOC_EMBEDDED_SAMPLER_HANDLE + i,
          .value = shader->embedded_samplers[i]->sampler_state.offset,
       };
@@ -219,17 +218,16 @@ anv_shader_bin_create(struct anv_device *device,
    VK_MULTIALLOC_DECL(&ma, struct anv_shader_bin, shader, 1);
    VK_MULTIALLOC_DECL_SIZE(&ma, void, obj_key_data, key_size);
    VK_MULTIALLOC_DECL_SIZE(&ma, struct brw_stage_prog_data, prog_data,
-                                prog_data_size);
+                           prog_data_size);
    VK_MULTIALLOC_DECL(&ma, struct brw_shader_reloc, prog_data_relocs,
-                           prog_data_in->num_relocs);
+                      prog_data_in->num_relocs);
    VK_MULTIALLOC_DECL(&ma, uint32_t, prog_data_param, prog_data_in->nr_params);
 
    VK_MULTIALLOC_DECL_SIZE(&ma, nir_xfb_info, xfb_info,
-                                xfb_info_in == NULL ? 0 :
-                                nir_xfb_info_size(xfb_info_in->output_count));
+                           xfb_info_in == NULL ? 0 : nir_xfb_info_size(xfb_info_in->output_count));
 
    VK_MULTIALLOC_DECL(&ma, struct anv_pipeline_binding, surface_to_descriptor,
-                           bind_map->surface_count);
+                      bind_map->surface_count);
    VK_MULTIALLOC_DECL(&ma, struct anv_pipeline_binding, sampler_to_descriptor,
                       bind_map->sampler_count);
    VK_MULTIALLOC_DECL(&ma, struct anv_pipeline_embedded_sampler_binding,
@@ -249,7 +247,7 @@ anv_shader_bin_create(struct anv_device *device,
                                  &anv_shader_bin_ops, obj_key_data, key_size);
 
    shader->stage = stage;
-   if(INTEL_DEBUG(DEBUG_SHOW_SHADER_STAGE))
+   if (INTEL_DEBUG(DEBUG_SHOW_SHADER_STAGE))
       fprintf(stderr, "Stage: %s\n", gl_shader_stage_name(shader->stage));
 
    shader->kernel =
@@ -276,30 +274,28 @@ anv_shader_bin_create(struct anv_device *device,
    int rv_count = 0;
    struct brw_shader_reloc_value reloc_values[10];
    assert((device->physical->va.dynamic_visible_pool.addr & 0xffffffff) == 0);
-   reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+   reloc_values[rv_count++] = (struct brw_shader_reloc_value){
       .id = BRW_SHADER_RELOC_DESCRIPTORS_BUFFER_ADDR_HIGH,
       .value = device->physical->va.dynamic_visible_pool.addr >> 32,
    };
    assert((device->physical->va.indirect_descriptor_pool.addr & 0xffffffff) == 0);
    assert((device->physical->va.internal_surface_state_pool.addr & 0xffffffff) == 0);
-   reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+   reloc_values[rv_count++] = (struct brw_shader_reloc_value){
       .id = BRW_SHADER_RELOC_DESCRIPTORS_ADDR_HIGH,
-      .value = device->physical->indirect_descriptors ?
-               (device->physical->va.indirect_descriptor_pool.addr >> 32) :
-               (device->physical->va.internal_surface_state_pool.addr >> 32),
+      .value = device->physical->indirect_descriptors ? (device->physical->va.indirect_descriptor_pool.addr >> 32) : (device->physical->va.internal_surface_state_pool.addr >> 32),
    };
    assert((device->physical->va.instruction_state_pool.addr & 0xffffffff) == 0);
-   reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+   reloc_values[rv_count++] = (struct brw_shader_reloc_value){
       .id = BRW_SHADER_RELOC_CONST_DATA_ADDR_LOW,
       .value = shader_data_addr,
    };
    assert((device->physical->va.instruction_state_pool.addr & 0xffffffff) == 0);
    assert(shader_data_addr >> 32 == device->physical->va.instruction_state_pool.addr >> 32);
-   reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+   reloc_values[rv_count++] = (struct brw_shader_reloc_value){
       .id = BRW_SHADER_RELOC_CONST_DATA_ADDR_HIGH,
       .value = device->physical->va.instruction_state_pool.addr >> 32,
    };
-   reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+   reloc_values[rv_count++] = (struct brw_shader_reloc_value){
       .id = BRW_SHADER_RELOC_SHADER_START_OFFSET,
       .value = shader->kernel.offset,
    };
@@ -310,11 +306,11 @@ anv_shader_bin_create(struct anv_device *device,
          device->physical->va.instruction_state_pool.addr +
          shader->kernel.offset +
          bs_prog_data->resume_sbt_offset;
-      reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+      reloc_values[rv_count++] = (struct brw_shader_reloc_value){
          .id = BRW_SHADER_RELOC_RESUME_SBT_ADDR_LOW,
          .value = resume_sbt_addr,
       };
-      reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+      reloc_values[rv_count++] = (struct brw_shader_reloc_value){
          .id = BRW_SHADER_RELOC_RESUME_SBT_ADDR_HIGH,
          .value = resume_sbt_addr >> 32,
       };
@@ -324,15 +320,15 @@ anv_shader_bin_create(struct anv_device *device,
       struct anv_bo *bo = device->printf.bo;
       assert(bo != NULL);
 
-      reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+      reloc_values[rv_count++] = (struct brw_shader_reloc_value){
          .id = BRW_SHADER_RELOC_PRINTF_BUFFER_ADDR_LOW,
          .value = bo->offset & 0xffffffff,
       };
-      reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+      reloc_values[rv_count++] = (struct brw_shader_reloc_value){
          .id = BRW_SHADER_RELOC_PRINTF_BUFFER_ADDR_HIGH,
          .value = bo->offset >> 32,
       };
-      reloc_values[rv_count++] = (struct brw_shader_reloc_value) {
+      reloc_values[rv_count++] = (struct brw_shader_reloc_value){
          .id = BRW_SHADER_RELOC_PRINTF_BUFFER_SIZE,
          .value = anv_printf_buffer_size(),
       };
@@ -416,7 +412,7 @@ anv_shader_bin_serialize(struct vk_pipeline_cache_object *object,
 
    blob_write_bytes(blob, shader->prog_data->relocs,
                     shader->prog_data->num_relocs *
-                    sizeof(shader->prog_data->relocs[0]));
+                       sizeof(shader->prog_data->relocs[0]));
 
    blob_write_uint32(blob, shader->num_stats);
    blob_write_bytes(blob, shader->stats,
@@ -451,18 +447,18 @@ anv_shader_bin_serialize(struct vk_pipeline_cache_object *object,
    }
    blob_write_bytes(blob, shader->bind_map.surface_to_descriptor,
                     shader->bind_map.surface_count *
-                    sizeof(*shader->bind_map.surface_to_descriptor));
+                       sizeof(*shader->bind_map.surface_to_descriptor));
    blob_write_bytes(blob, shader->bind_map.sampler_to_descriptor,
                     shader->bind_map.sampler_count *
-                    sizeof(*shader->bind_map.sampler_to_descriptor));
+                       sizeof(*shader->bind_map.sampler_to_descriptor));
    blob_write_bytes(blob, shader->bind_map.embedded_sampler_to_binding,
                     shader->bind_map.embedded_sampler_count *
-                    sizeof(*shader->bind_map.embedded_sampler_to_binding));
+                       sizeof(*shader->bind_map.embedded_sampler_to_binding));
    blob_write_bytes(blob, shader->bind_map.input_attachments,
                     sizeof(shader->bind_map.input_attachments));
    blob_write_bytes(blob, shader->bind_map.kernel_args,
                     shader->bind_map.kernel_arg_count *
-                    sizeof(*shader->bind_map.kernel_args));
+                       sizeof(*shader->bind_map.kernel_args));
    blob_write_bytes(blob, shader->bind_map.push_ranges,
                     sizeof(shader->bind_map.push_ranges));
 
@@ -492,7 +488,7 @@ anv_shader_bin_deserialize(struct vk_pipeline_cache *cache,
           MIN2(sizeof(prog_data), prog_data_size));
    prog_data.base.relocs =
       blob_read_bytes(blob, prog_data.base.num_relocs *
-                            sizeof(prog_data.base.relocs[0]));
+                               sizeof(prog_data.base.relocs[0]));
 
    void *mem_ctx = ralloc_context(NULL);
    uint32_t num_stats = blob_read_uint32(blob);
@@ -523,18 +519,18 @@ anv_shader_bin_deserialize(struct vk_pipeline_cache *cache,
    }
    bind_map.surface_to_descriptor = (void *)
       blob_read_bytes(blob, bind_map.surface_count *
-                            sizeof(*bind_map.surface_to_descriptor));
+                               sizeof(*bind_map.surface_to_descriptor));
    bind_map.sampler_to_descriptor = (void *)
       blob_read_bytes(blob, bind_map.sampler_count *
-                            sizeof(*bind_map.sampler_to_descriptor));
+                               sizeof(*bind_map.sampler_to_descriptor));
    bind_map.embedded_sampler_to_binding = (void *)
       blob_read_bytes(blob, bind_map.embedded_sampler_count *
-                            sizeof(*bind_map.embedded_sampler_to_binding));
+                               sizeof(*bind_map.embedded_sampler_to_binding));
    blob_copy_bytes(blob, bind_map.input_attachments,
                    sizeof(bind_map.input_attachments));
    bind_map.kernel_args = (void *)
       blob_read_bytes(blob, bind_map.kernel_arg_count *
-                            sizeof(*bind_map.kernel_args));
+                               sizeof(*bind_map.kernel_args));
    blob_copy_bytes(blob, bind_map.push_ranges, sizeof(bind_map.push_ranges));
 
    if (blob->overrun) {
@@ -649,7 +645,7 @@ anv_load_fp64_shader(struct anv_device *device)
    const nir_shader_compiler_options *nir_options =
       device->physical->compiler->nir_options[MESA_SHADER_VERTEX];
 
-   const char* shader_name = "float64_spv_lib";
+   const char *shader_name = "float64_spv_lib";
    struct mesa_sha1 sha1_ctx;
    uint8_t sha1[20];
    _mesa_sha1_init(&sha1_ctx);
@@ -658,7 +654,7 @@ anv_load_fp64_shader(struct anv_device *device)
 
    device->fp64_nir =
       anv_device_search_for_nir(device, device->internal_cache,
-                                   nir_options, sha1, NULL);
+                                nir_options, sha1, NULL);
 
    /* The shader found, no need to call spirv_to_nir() again. */
    if (device->fp64_nir)
@@ -675,10 +671,9 @@ anv_load_fp64_shader(struct anv_device *device)
    struct spirv_to_nir_options spirv_options = {
       .capabilities = &spirv_caps,
       .environment = NIR_SPIRV_VULKAN,
-      .create_library = true
-   };
+      .create_library = true};
 
-   nir_shader* nir =
+   nir_shader *nir =
       spirv_to_nir(float64_spv_source, sizeof(float64_spv_source) / 4,
                    NULL, 0, MESA_SHADER_VERTEX, "main",
                    &spirv_options, nir_options);

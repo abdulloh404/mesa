@@ -9,28 +9,31 @@ struct AubinatorViewerUrb {
 
    float RowHeight;
 
-   AubinatorViewerUrb() {
+   AubinatorViewerUrb()
+   {
       RowHeight = 10.0f;
    }
 
-   bool _Hovered(const ImVec2& mouse, bool window_hovered,
-                 const ImVec2& tl, const ImVec2& br) {
+   bool _Hovered(const ImVec2 &mouse, bool window_hovered,
+                 const ImVec2 &tl, const ImVec2 &br)
+   {
       return window_hovered &&
-         tl.x <= mouse.x && tl.y <= mouse.y &&
-         br.x > mouse.x && br.y > mouse.y;
+             tl.x <= mouse.x && tl.y <= mouse.y &&
+             br.x > mouse.x && br.y > mouse.y;
    }
 
    void DrawAllocation(const char *label,
                        int n_stages,
                        int end_urb_offset,
                        const char *stage_names[],
-                       const struct aub_decode_urb_stage_state *stages) {
+                       const struct aub_decode_urb_stage_state *stages)
+   {
       const ImVec2 label_size = ImGui::CalcTextSize("VS entry:  ", NULL, true);
       ImVec2 graph_size(ImGui::CalcItemWidth(), 2 * n_stages * label_size.y);
 
       ImGui::BeginChild(label, ImVec2(0, graph_size.y), false);
 
-      ImDrawList* draw_list = ImGui::GetWindowDrawList();
+      ImDrawList *draw_list = ImGui::GetWindowDrawList();
 
       const float row_height = MAX2(RowHeight, label_size.y);
       const float width = ImGui::GetContentRegionAvailWidth() - label_size.x;
@@ -47,7 +50,8 @@ struct AubinatorViewerUrb {
          ImVec2 alloc_pos(window_pos.x, y);
          ImVec2 alloc_tl(x + stages[s].start * alloc_delta, y);
          ImVec2 alloc_br(x + (stages[s].start +
-                              stages[s].n_entries * stages[s].size) * alloc_delta,
+                              stages[s].n_entries * stages[s].size) *
+                                alloc_delta,
                          y + row_height);
          ImVec2 const_tl(x + const_idx * alloc_delta, y);
          ImVec2 const_br(x + (const_idx + stages[s].const_rd_length) * alloc_delta,

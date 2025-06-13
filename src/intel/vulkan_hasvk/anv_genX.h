@@ -72,10 +72,10 @@ void genX(flush_pipeline_select_3d)(struct anv_cmd_buffer *cmd_buffer);
 void genX(flush_pipeline_select_gpgpu)(struct anv_cmd_buffer *cmd_buffer);
 
 enum anv_pipe_bits
-genX(emit_apply_pipe_flushes)(struct anv_batch *batch,
-                              struct anv_device *device,
-                              uint32_t current_pipeline,
-                              enum anv_pipe_bits bits);
+   genX(emit_apply_pipe_flushes)(struct anv_batch *batch,
+                                 struct anv_device *device,
+                                 uint32_t current_pipeline,
+                                 enum anv_pipe_bits bits);
 
 void genX(emit_so_memcpy_init)(struct anv_memcpy_state *state,
                                struct anv_device *device,
@@ -110,11 +110,11 @@ void genX(cmd_buffer_mark_image_written)(struct anv_cmd_buffer *cmd_buffer,
 void genX(cmd_emit_conditional_render_predicate)(struct anv_cmd_buffer *cmd_buffer);
 
 void
-genX(emit_urb_setup)(struct anv_device *device, struct anv_batch *batch,
-                     const struct intel_l3_config *l3_config,
-                     VkShaderStageFlags active_stages,
-                     const unsigned entry_size[4],
-                     enum intel_urb_deref_block_size *deref_block_size);
+   genX(emit_urb_setup)(struct anv_device *device, struct anv_batch *batch,
+                        const struct intel_l3_config *l3_config,
+                        VkShaderStageFlags active_stages,
+                        const unsigned entry_size[4],
+                        enum intel_urb_deref_block_size *deref_block_size);
 
 void genX(emit_multisample)(struct anv_batch *batch, uint32_t samples,
                             const struct vk_sample_locations_state *sl);
@@ -141,23 +141,23 @@ void genX(cmd_capture_data)(struct anv_batch *batch,
                             uint32_t size_B);
 
 void
-genX(rasterization_mode)(VkPolygonMode raster_mode,
-                         VkLineRasterizationModeEXT line_mode,
-                         float line_width,
-                         uint32_t *api_mode,
-                         bool *msaa_rasterization_enable);
+   genX(rasterization_mode)(VkPolygonMode raster_mode,
+                            VkLineRasterizationModeEXT line_mode,
+                            float line_width,
+                            uint32_t *api_mode,
+                            bool *msaa_rasterization_enable);
 
 uint32_t
-genX(ms_rasterization_mode)(struct anv_graphics_pipeline *pipeline,
-                            VkPolygonMode raster_mode);
+   genX(ms_rasterization_mode)(struct anv_graphics_pipeline *pipeline,
+                               VkPolygonMode raster_mode);
 
 VkPolygonMode
-genX(raster_polygon_mode)(struct anv_graphics_pipeline *pipeline,
-                          VkPrimitiveTopology primitive_topology);
+   genX(raster_polygon_mode)(struct anv_graphics_pipeline *pipeline,
+                             VkPrimitiveTopology primitive_topology);
 
 void
-genX(graphics_pipeline_emit)(struct anv_graphics_pipeline *pipeline,
-                             const struct vk_graphics_pipeline_state *state);
+   genX(graphics_pipeline_emit)(struct anv_graphics_pipeline *pipeline,
+                                const struct vk_graphics_pipeline_state *state);
 
 void
-genX(compute_pipeline_emit)(struct anv_compute_pipeline *pipeline);
+   genX(compute_pipeline_emit)(struct anv_compute_pipeline *pipeline);

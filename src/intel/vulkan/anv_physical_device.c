@@ -28,7 +28,7 @@
 /* This is probably far to big but it reflects the max size used for messages
  * in OpenGLs KHR_debug.
  */
-#define MAX_DEBUG_MESSAGE_LENGTH    4096
+#define MAX_DEBUG_MESSAGE_LENGTH 4096
 
 static void
 compiler_debug_log(void *data, UNUSED unsigned *id, const char *fmt, ...)
@@ -39,10 +39,10 @@ compiler_debug_log(void *data, UNUSED unsigned *id, const char *fmt, ...)
 
    va_list args;
    va_start(args, fmt);
-   (void) vsnprintf(str, MAX_DEBUG_MESSAGE_LENGTH, fmt, args);
+   (void)vsnprintf(str, MAX_DEBUG_MESSAGE_LENGTH, fmt, args);
    va_end(args);
 
-   //vk_logd(VK_LOG_NO_OBJS(&instance->vk), "%s", str);
+   // vk_logd(VK_LOG_NO_OBJS(&instance->vk), "%s", str);
 }
 
 static void
@@ -94,22 +94,15 @@ get_device_descriptor_limits(const struct anv_physical_device *device,
     * divide by the size of the descriptor to get a limit value.
     */
    const uint64_t descriptor_heap_size =
-      device->indirect_descriptors ?
-      device->va.indirect_descriptor_pool.size :
-      device->va.bindless_surface_state_pool.size;;
+      device->indirect_descriptors ? device->va.indirect_descriptor_pool.size : device->va.bindless_surface_state_pool.size;
+   ;
 
    const uint32_t buffer_descriptor_size =
-      device->indirect_descriptors ?
-      sizeof(struct anv_address_range_descriptor) :
-      ANV_SURFACE_STATE_SIZE;
+      device->indirect_descriptors ? sizeof(struct anv_address_range_descriptor) : ANV_SURFACE_STATE_SIZE;
    const uint32_t image_descriptor_size =
-      device->indirect_descriptors ?
-      sizeof(struct anv_address_range_descriptor) :
-      ANV_SURFACE_STATE_SIZE;
+      device->indirect_descriptors ? sizeof(struct anv_address_range_descriptor) : ANV_SURFACE_STATE_SIZE;
    const uint32_t sampler_descriptor_size =
-      device->indirect_descriptors ?
-      sizeof(struct anv_sampled_image_descriptor) :
-      ANV_SAMPLER_STATE_SIZE;
+      device->indirect_descriptors ? sizeof(struct anv_sampled_image_descriptor) : ANV_SAMPLER_STATE_SIZE;
 
    limits->max_ubos = descriptor_heap_size / buffer_descriptor_size;
    limits->max_ssbos = descriptor_heap_size / buffer_descriptor_size;
@@ -122,7 +115,6 @@ get_device_descriptor_limits(const struct anv_physical_device *device,
    limits->max_resources = MIN2(limits->max_resources, limits->max_images);
    limits->max_resources = MIN2(limits->max_resources, limits->max_samplers);
 }
-
 
 static const bool
 anv_device_has_bfloat16_cooperative_matrix(const struct anv_physical_device *pdevice)
@@ -149,65 +141,65 @@ get_device_extensions(const struct anv_physical_device *device,
    const bool video_decode_enabled = device->instance->debug & ANV_DEBUG_VIDEO_DECODE;
    const bool video_encode_enabled = device->instance->debug & ANV_DEBUG_VIDEO_ENCODE;
 
-   *ext = (struct vk_device_extension_table) {
-      .KHR_8bit_storage                      = true,
-      .KHR_16bit_storage                     = !device->instance->no_16bit,
-      .KHR_acceleration_structure            = rt_enabled,
-      .KHR_bind_memory2                      = true,
-      .KHR_buffer_device_address             = true,
-      .KHR_calibrated_timestamps             = device->has_reg_timestamp,
-      .KHR_compute_shader_derivatives        = true,
-      .KHR_cooperative_matrix                = anv_has_cooperative_matrix(device),
-      .KHR_copy_commands2                    = true,
-      .KHR_create_renderpass2                = true,
-      .KHR_dedicated_allocation              = true,
-      .KHR_deferred_host_operations          = true,
-      .KHR_depth_clamp_zero_one              = true,
-      .KHR_depth_stencil_resolve             = true,
-      .KHR_descriptor_update_template        = true,
-      .KHR_device_group                      = true,
-      .KHR_draw_indirect_count               = true,
-      .KHR_driver_properties                 = true,
-      .KHR_dynamic_rendering                 = true,
-      .KHR_dynamic_rendering_local_read      = true,
-      .KHR_external_fence                    = has_syncobj_wait,
-      .KHR_external_fence_fd                 = has_syncobj_wait,
-      .KHR_external_memory                   = true,
-      .KHR_external_memory_fd                = true,
-      .KHR_external_semaphore                = true,
-      .KHR_external_semaphore_fd             = true,
-      .KHR_format_feature_flags2             = true,
-      .KHR_fragment_shader_barycentric       = device->info.ver >= 20,
-      .KHR_fragment_shading_rate             = device->info.ver >= 11,
-      .KHR_get_memory_requirements2          = true,
-      .KHR_global_priority                   = device->max_context_priority >=
-                                               VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR,
-      .KHR_image_format_list                 = true,
-      .KHR_imageless_framebuffer             = true,
+   *ext = (struct vk_device_extension_table){
+      .KHR_8bit_storage = true,
+      .KHR_16bit_storage = !device->instance->no_16bit,
+      .KHR_acceleration_structure = rt_enabled,
+      .KHR_bind_memory2 = true,
+      .KHR_buffer_device_address = true,
+      .KHR_calibrated_timestamps = device->has_reg_timestamp,
+      .KHR_compute_shader_derivatives = true,
+      .KHR_cooperative_matrix = anv_has_cooperative_matrix(device),
+      .KHR_copy_commands2 = true,
+      .KHR_create_renderpass2 = true,
+      .KHR_dedicated_allocation = true,
+      .KHR_deferred_host_operations = true,
+      .KHR_depth_clamp_zero_one = true,
+      .KHR_depth_stencil_resolve = true,
+      .KHR_descriptor_update_template = true,
+      .KHR_device_group = true,
+      .KHR_draw_indirect_count = true,
+      .KHR_driver_properties = true,
+      .KHR_dynamic_rendering = true,
+      .KHR_dynamic_rendering_local_read = true,
+      .KHR_external_fence = has_syncobj_wait,
+      .KHR_external_fence_fd = has_syncobj_wait,
+      .KHR_external_memory = true,
+      .KHR_external_memory_fd = true,
+      .KHR_external_semaphore = true,
+      .KHR_external_semaphore_fd = true,
+      .KHR_format_feature_flags2 = true,
+      .KHR_fragment_shader_barycentric = device->info.ver >= 20,
+      .KHR_fragment_shading_rate = device->info.ver >= 11,
+      .KHR_get_memory_requirements2 = true,
+      .KHR_global_priority = device->max_context_priority >=
+                             VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR,
+      .KHR_image_format_list = true,
+      .KHR_imageless_framebuffer = true,
 #ifdef ANV_USE_WSI_PLATFORM
-      .KHR_incremental_present               = true,
+      .KHR_incremental_present = true,
 #endif
-      .KHR_index_type_uint8                  = true,
-      .KHR_line_rasterization                = true,
-      .KHR_load_store_op_none                = true,
-      .KHR_maintenance1                      = true,
-      .KHR_maintenance2                      = true,
-      .KHR_maintenance3                      = true,
-      .KHR_maintenance4                      = true,
-      .KHR_maintenance5                      = true,
-      .KHR_maintenance6                      = true,
-      .KHR_maintenance7                      = true,
-      .KHR_maintenance8                      = true,
-      .KHR_maintenance9                      = true,
-      .KHR_map_memory2                       = true,
-      .KHR_multiview                         = true,
+      .KHR_index_type_uint8 = true,
+      .KHR_line_rasterization = true,
+      .KHR_load_store_op_none = true,
+      .KHR_maintenance1 = true,
+      .KHR_maintenance2 = true,
+      .KHR_maintenance3 = true,
+      .KHR_maintenance4 = true,
+      .KHR_maintenance5 = true,
+      .KHR_maintenance6 = true,
+      .KHR_maintenance7 = true,
+      .KHR_maintenance8 = true,
+      .KHR_maintenance9 = true,
+      .KHR_map_memory2 = true,
+      .KHR_multiview = true,
       .KHR_performance_query =
          device->perf &&
          (intel_perf_has_hold_preemption(device->perf) ||
           INTEL_DEBUG(DEBUG_NO_OACONFIG)) &&
          !(device->instance->debug & ANV_DEBUG_NO_SECONDARY_CALL),
-      .KHR_pipeline_executable_properties    = true,
-      .KHR_pipeline_library                  = true,
+      .KHR_pipeline_executable_properties = true,
+      .KHR_pipeline_library = true,
       /* Hide these behind dri configs for now since we cannot implement it reliably on
        * all surfaces yet. There is no surface capability query for present wait/id,
        * but the feature is useful enough to hide behind an opt-in mechanism for now.
@@ -219,187 +211,187 @@ get_device_extensions(const struct anv_physical_device *device,
       .KHR_present_wait =
          driQueryOptionb(&device->instance->dri_options, "vk_khr_present_wait") ||
          wsi_common_vk_instance_supports_present_wait(&device->instance->vk),
-      .KHR_push_descriptor                   = true,
-      .KHR_present_id2                       = true,
-      .KHR_present_wait2                     = true,
-      .KHR_ray_query                         = rt_enabled,
-      .KHR_ray_tracing_maintenance1          = rt_enabled,
-      .KHR_ray_tracing_pipeline              = rt_enabled,
-      .KHR_ray_tracing_position_fetch        = rt_enabled,
-      .KHR_relaxed_block_layout              = true,
-      .KHR_robustness2                       = true,
-      .KHR_sampler_mirror_clamp_to_edge      = true,
-      .KHR_sampler_ycbcr_conversion          = true,
-      .KHR_separate_depth_stencil_layouts    = true,
-      .KHR_shader_atomic_int64               = true,
-      .KHR_shader_clock                      = true,
-      .KHR_shader_draw_parameters            = true,
-      .KHR_shader_expect_assume              = true,
-      .KHR_shader_float16_int8               = !device->instance->no_16bit,
-      .KHR_shader_float_controls             = true,
-      .KHR_shader_float_controls2            = true,
-      .KHR_shader_integer_dot_product        = true,
-      .KHR_shader_maximal_reconvergence      = true,
-      .KHR_shader_non_semantic_info          = true,
-      .KHR_shader_quad_control               = true,
+      .KHR_push_descriptor = true,
+      .KHR_present_id2 = true,
+      .KHR_present_wait2 = true,
+      .KHR_ray_query = rt_enabled,
+      .KHR_ray_tracing_maintenance1 = rt_enabled,
+      .KHR_ray_tracing_pipeline = rt_enabled,
+      .KHR_ray_tracing_position_fetch = rt_enabled,
+      .KHR_relaxed_block_layout = true,
+      .KHR_robustness2 = true,
+      .KHR_sampler_mirror_clamp_to_edge = true,
+      .KHR_sampler_ycbcr_conversion = true,
+      .KHR_separate_depth_stencil_layouts = true,
+      .KHR_shader_atomic_int64 = true,
+      .KHR_shader_clock = true,
+      .KHR_shader_draw_parameters = true,
+      .KHR_shader_expect_assume = true,
+      .KHR_shader_float16_int8 = !device->instance->no_16bit,
+      .KHR_shader_float_controls = true,
+      .KHR_shader_float_controls2 = true,
+      .KHR_shader_integer_dot_product = true,
+      .KHR_shader_maximal_reconvergence = true,
+      .KHR_shader_non_semantic_info = true,
+      .KHR_shader_quad_control = true,
       .KHR_shader_relaxed_extended_instruction = true,
-      .KHR_shader_subgroup_extended_types    = true,
-      .KHR_shader_subgroup_rotate            = true,
+      .KHR_shader_subgroup_extended_types = true,
+      .KHR_shader_subgroup_rotate = true,
       .KHR_shader_subgroup_uniform_control_flow = true,
-      .KHR_shader_terminate_invocation       = true,
-      .KHR_spirv_1_4                         = true,
-      .KHR_storage_buffer_storage_class      = true,
+      .KHR_shader_terminate_invocation = true,
+      .KHR_spirv_1_4 = true,
+      .KHR_storage_buffer_storage_class = true,
 #ifdef ANV_USE_WSI_PLATFORM
-      .KHR_swapchain                         = true,
-      .KHR_swapchain_mutable_format          = true,
+      .KHR_swapchain = true,
+      .KHR_swapchain_mutable_format = true,
 #endif
-      .KHR_synchronization2                  = true,
-      .KHR_timeline_semaphore                = true,
-      .KHR_uniform_buffer_standard_layout    = true,
-      .KHR_variable_pointers                 = true,
-      .KHR_vertex_attribute_divisor          = true,
-      .KHR_video_queue                       = video_decode_enabled || video_encode_enabled,
-      .KHR_video_decode_queue                = video_decode_enabled,
-      .KHR_video_decode_h264                 = VIDEO_CODEC_H264DEC && video_decode_enabled,
-      .KHR_video_decode_h265                 = VIDEO_CODEC_H265DEC && video_decode_enabled,
-      .KHR_video_decode_av1                  = device->info.ver >= 12 && VIDEO_CODEC_AV1DEC && video_decode_enabled,
-      .KHR_video_decode_vp9                  = VIDEO_CODEC_VP9DEC && video_decode_enabled,
-      .KHR_video_encode_queue                = video_encode_enabled,
-      .KHR_video_encode_h264                 = VIDEO_CODEC_H264ENC && video_encode_enabled,
-      .KHR_video_encode_h265                 = device->info.ver >= 12 && VIDEO_CODEC_H265ENC && video_encode_enabled,
-      .KHR_video_maintenance1                = (video_decode_enabled &&
-                                               (VIDEO_CODEC_H264DEC || VIDEO_CODEC_H265DEC)) ||
-                                               (video_encode_enabled &&
-                                               (VIDEO_CODEC_H264ENC || VIDEO_CODEC_H265ENC)),
-      .KHR_video_maintenance2                = (video_decode_enabled &&
-                                               (VIDEO_CODEC_H264DEC || VIDEO_CODEC_H265DEC)) ||
-                                               (video_encode_enabled &&
-                                               (VIDEO_CODEC_H264ENC || VIDEO_CODEC_H265ENC)),
-      .KHR_vulkan_memory_model               = true,
-      .KHR_workgroup_memory_explicit_layout  = true,
-      .KHR_zero_initialize_workgroup_memory  = true,
-      .EXT_4444_formats                      = true,
-      .EXT_attachment_feedback_loop_layout   = true,
+      .KHR_synchronization2 = true,
+      .KHR_timeline_semaphore = true,
+      .KHR_uniform_buffer_standard_layout = true,
+      .KHR_variable_pointers = true,
+      .KHR_vertex_attribute_divisor = true,
+      .KHR_video_queue = video_decode_enabled || video_encode_enabled,
+      .KHR_video_decode_queue = video_decode_enabled,
+      .KHR_video_decode_h264 = VIDEO_CODEC_H264DEC && video_decode_enabled,
+      .KHR_video_decode_h265 = VIDEO_CODEC_H265DEC && video_decode_enabled,
+      .KHR_video_decode_av1 = device->info.ver >= 12 && VIDEO_CODEC_AV1DEC && video_decode_enabled,
+      .KHR_video_decode_vp9 = VIDEO_CODEC_VP9DEC && video_decode_enabled,
+      .KHR_video_encode_queue = video_encode_enabled,
+      .KHR_video_encode_h264 = VIDEO_CODEC_H264ENC && video_encode_enabled,
+      .KHR_video_encode_h265 = device->info.ver >= 12 && VIDEO_CODEC_H265ENC && video_encode_enabled,
+      .KHR_video_maintenance1 = (video_decode_enabled &&
+                                 (VIDEO_CODEC_H264DEC || VIDEO_CODEC_H265DEC)) ||
+                                (video_encode_enabled &&
+                                 (VIDEO_CODEC_H264ENC || VIDEO_CODEC_H265ENC)),
+      .KHR_video_maintenance2 = (video_decode_enabled &&
+                                 (VIDEO_CODEC_H264DEC || VIDEO_CODEC_H265DEC)) ||
+                                (video_encode_enabled &&
+                                 (VIDEO_CODEC_H264ENC || VIDEO_CODEC_H265ENC)),
+      .KHR_vulkan_memory_model = true,
+      .KHR_workgroup_memory_explicit_layout = true,
+      .KHR_zero_initialize_workgroup_memory = true,
+      .EXT_4444_formats = true,
+      .EXT_attachment_feedback_loop_layout = true,
       .EXT_attachment_feedback_loop_dynamic_state = true,
-      .EXT_border_color_swizzle              = true,
-      .EXT_buffer_device_address             = true,
-      .EXT_calibrated_timestamps             = device->has_reg_timestamp,
-      .EXT_color_write_enable                = true,
-      .EXT_conditional_rendering             = true,
-      .EXT_conservative_rasterization        = true,
-      .EXT_custom_border_color               = true,
-      .EXT_depth_bias_control                = true,
-      .EXT_depth_clamp_control               = true,
-      .EXT_depth_clamp_zero_one              = true,
-      .EXT_depth_clip_control                = true,
-      .EXT_depth_clip_enable                 = true,
-      .EXT_depth_range_unrestricted          = device->info.ver >= 20,
-      .EXT_descriptor_buffer                 = true,
-      .EXT_descriptor_indexing               = true,
-      .EXT_device_memory_report              = true,
+      .EXT_border_color_swizzle = true,
+      .EXT_buffer_device_address = true,
+      .EXT_calibrated_timestamps = device->has_reg_timestamp,
+      .EXT_color_write_enable = true,
+      .EXT_conditional_rendering = true,
+      .EXT_conservative_rasterization = true,
+      .EXT_custom_border_color = true,
+      .EXT_depth_bias_control = true,
+      .EXT_depth_clamp_control = true,
+      .EXT_depth_clamp_zero_one = true,
+      .EXT_depth_clip_control = true,
+      .EXT_depth_clip_enable = true,
+      .EXT_depth_range_unrestricted = device->info.ver >= 20,
+      .EXT_descriptor_buffer = true,
+      .EXT_descriptor_indexing = true,
+      .EXT_device_memory_report = true,
 #ifdef VK_USE_PLATFORM_DISPLAY_KHR
-      .EXT_display_control                   = true,
+      .EXT_display_control = true,
 #endif
       .EXT_dynamic_rendering_unused_attachments = true,
-      .EXT_extended_dynamic_state            = true,
-      .EXT_extended_dynamic_state2           = true,
-      .EXT_extended_dynamic_state3           = true,
+      .EXT_extended_dynamic_state = true,
+      .EXT_extended_dynamic_state2 = true,
+      .EXT_extended_dynamic_state3 = true,
       .EXT_external_memory_acquire_unmodified = true,
-      .EXT_external_memory_dma_buf           = true,
-      .EXT_external_memory_host              = true,
-      .EXT_fragment_shader_interlock         = true,
-      .EXT_global_priority                   = device->max_context_priority >=
-                                               VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR,
-      .EXT_global_priority_query             = device->max_context_priority >=
-                                               VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR,
-      .EXT_graphics_pipeline_library         = !(device->instance->debug & ANV_DEBUG_NO_GPL),
+      .EXT_external_memory_dma_buf = true,
+      .EXT_external_memory_host = true,
+      .EXT_fragment_shader_interlock = true,
+      .EXT_global_priority = device->max_context_priority >=
+                             VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR,
+      .EXT_global_priority_query = device->max_context_priority >=
+                                   VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR,
+      .EXT_graphics_pipeline_library = !(device->instance->debug & ANV_DEBUG_NO_GPL),
       .EXT_hdr_metadata = true,
-      .EXT_host_image_copy                   = !device->emu_astc_ldr,
-      .EXT_host_query_reset                  = true,
-      .EXT_image_2d_view_of_3d               = true,
+      .EXT_host_image_copy = !device->emu_astc_ldr,
+      .EXT_host_query_reset = true,
+      .EXT_image_2d_view_of_3d = true,
       /* Because of Xe2 PAT selected compression and the Vulkan spec
        * requirement to always return the same memory types for Images with
        * same properties we can't support EXT_image_compression_control on Xe2+
        */
-      .EXT_image_compression_control         = device->instance->compression_control_enabled &&
-                                               device->info.ver < 20,
-      .EXT_image_drm_format_modifier         = true,
-      .EXT_image_robustness                  = true,
-      .EXT_image_sliced_view_of_3d           = true,
-      .EXT_image_view_min_lod                = true,
-      .EXT_index_type_uint8                  = true,
-      .EXT_inline_uniform_block              = true,
-      .EXT_legacy_dithering                  = true,
-      .EXT_legacy_vertex_attributes          = true,
-      .EXT_line_rasterization                = true,
-      .EXT_load_store_op_none                = true,
-      .EXT_map_memory_placed                 = device->info.has_mmap_offset,
+      .EXT_image_compression_control = device->instance->compression_control_enabled &&
+                                       device->info.ver < 20,
+      .EXT_image_drm_format_modifier = true,
+      .EXT_image_robustness = true,
+      .EXT_image_sliced_view_of_3d = true,
+      .EXT_image_view_min_lod = true,
+      .EXT_index_type_uint8 = true,
+      .EXT_inline_uniform_block = true,
+      .EXT_legacy_dithering = true,
+      .EXT_legacy_vertex_attributes = true,
+      .EXT_line_rasterization = true,
+      .EXT_load_store_op_none = true,
+      .EXT_map_memory_placed = device->info.has_mmap_offset,
       /* Enable the extension only if we have support on both the local &
        * system memory
        */
-      .EXT_memory_budget                     = (!device->info.has_local_mem ||
-                                                device->vram_mappable.available > 0) &&
-                                               device->sys.available,
-      .EXT_mesh_shader                       = device->info.has_mesh_shading,
-      .EXT_multi_draw                        = true,
-      .EXT_mutable_descriptor_type           = true,
-      .EXT_nested_command_buffer             = true,
-      .EXT_non_seamless_cube_map             = true,
-      .EXT_pci_bus_info                      = true,
-      .EXT_physical_device_drm               = true,
-      .EXT_pipeline_creation_cache_control   = true,
-      .EXT_pipeline_creation_feedback        = true,
-      .EXT_pipeline_library_group_handles    = rt_enabled,
-      .EXT_pipeline_protected_access         = device->has_protected_contexts,
-      .EXT_pipeline_robustness               = true,
-      .EXT_post_depth_coverage               = true,
-      .EXT_primitive_topology_list_restart   = true,
-      .EXT_primitives_generated_query        = true,
-      .EXT_private_data                      = true,
-      .EXT_provoking_vertex                  = true,
-      .EXT_queue_family_foreign              = true,
-      .EXT_robustness2                       = true,
-      .EXT_sample_locations                  = true,
-      .EXT_sampler_filter_minmax             = true,
-      .EXT_scalar_block_layout               = true,
-      .EXT_separate_stencil_usage            = true,
-      .EXT_shader_atomic_float               = true,
-      .EXT_shader_atomic_float2              = true,
+      .EXT_memory_budget = (!device->info.has_local_mem ||
+                            device->vram_mappable.available > 0) &&
+                           device->sys.available,
+      .EXT_mesh_shader = device->info.has_mesh_shading,
+      .EXT_multi_draw = true,
+      .EXT_mutable_descriptor_type = true,
+      .EXT_nested_command_buffer = true,
+      .EXT_non_seamless_cube_map = true,
+      .EXT_pci_bus_info = true,
+      .EXT_physical_device_drm = true,
+      .EXT_pipeline_creation_cache_control = true,
+      .EXT_pipeline_creation_feedback = true,
+      .EXT_pipeline_library_group_handles = rt_enabled,
+      .EXT_pipeline_protected_access = device->has_protected_contexts,
+      .EXT_pipeline_robustness = true,
+      .EXT_post_depth_coverage = true,
+      .EXT_primitive_topology_list_restart = true,
+      .EXT_primitives_generated_query = true,
+      .EXT_private_data = true,
+      .EXT_provoking_vertex = true,
+      .EXT_queue_family_foreign = true,
+      .EXT_robustness2 = true,
+      .EXT_sample_locations = true,
+      .EXT_sampler_filter_minmax = true,
+      .EXT_scalar_block_layout = true,
+      .EXT_separate_stencil_usage = true,
+      .EXT_shader_atomic_float = true,
+      .EXT_shader_atomic_float2 = true,
       .EXT_shader_demote_to_helper_invocation = true,
-      .EXT_shader_image_atomic_int64         = true,
-      .EXT_shader_module_identifier          = true,
-      .EXT_shader_replicated_composites      = true,
-      .EXT_shader_stencil_export             = true,
-      .EXT_shader_subgroup_ballot            = true,
-      .EXT_shader_subgroup_vote              = true,
-      .EXT_shader_viewport_index_layer       = true,
-      .EXT_subgroup_size_control             = true,
+      .EXT_shader_image_atomic_int64 = true,
+      .EXT_shader_module_identifier = true,
+      .EXT_shader_replicated_composites = true,
+      .EXT_shader_stencil_export = true,
+      .EXT_shader_subgroup_ballot = true,
+      .EXT_shader_subgroup_vote = true,
+      .EXT_shader_viewport_index_layer = true,
+      .EXT_subgroup_size_control = true,
 #ifdef ANV_USE_WSI_PLATFORM
-      .EXT_swapchain_maintenance1            = true,
+      .EXT_swapchain_maintenance1 = true,
 #endif
-      .EXT_texel_buffer_alignment            = true,
-      .EXT_tooling_info                      = true,
-      .EXT_transform_feedback                = true,
-      .EXT_vertex_attribute_divisor          = true,
-      .EXT_vertex_input_dynamic_state        = true,
-      .EXT_ycbcr_2plane_444_formats          = true,
-      .EXT_ycbcr_image_arrays                = true,
-      .AMD_buffer_marker                     = true,
-      .AMD_texture_gather_bias_lod           = device->info.ver >= 20,
+      .EXT_texel_buffer_alignment = true,
+      .EXT_tooling_info = true,
+      .EXT_transform_feedback = true,
+      .EXT_vertex_attribute_divisor = true,
+      .EXT_vertex_input_dynamic_state = true,
+      .EXT_ycbcr_2plane_444_formats = true,
+      .EXT_ycbcr_image_arrays = true,
+      .AMD_buffer_marker = true,
+      .AMD_texture_gather_bias_lod = device->info.ver >= 20,
 #if DETECT_OS_ANDROID
       .ANDROID_external_memory_android_hardware_buffer = true,
-      .ANDROID_native_buffer                 = true,
+      .ANDROID_native_buffer = true,
 #endif
-      .GOOGLE_decorate_string                = true,
-      .GOOGLE_hlsl_functionality1            = true,
-      .GOOGLE_user_type                      = true,
-      .INTEL_performance_query               = device->perf &&
-                                               intel_perf_has_hold_preemption(device->perf),
-      .INTEL_shader_integer_functions2       = true,
-      .MESA_image_alignment_control          = true,
-      .NV_compute_shader_derivatives         = true,
-      .VALVE_mutable_descriptor_type         = true,
-      .KHR_shader_bfloat16                   = device->info.has_bfloat16,
+      .GOOGLE_decorate_string = true,
+      .GOOGLE_hlsl_functionality1 = true,
+      .GOOGLE_user_type = true,
+      .INTEL_performance_query = device->perf &&
+                                 intel_perf_has_hold_preemption(device->perf),
+      .INTEL_shader_integer_functions2 = true,
+      .MESA_image_alignment_control = true,
+      .NV_compute_shader_derivatives = true,
+      .VALVE_mutable_descriptor_type = true,
+      .KHR_shader_bfloat16 = device->info.has_bfloat16,
    };
 }
 
@@ -416,136 +408,136 @@ get_features(const struct anv_physical_device *pdevice,
 
    const bool has_sparse_or_fake = pdevice->sparse_type != ANV_SPARSE_TYPE_NOT_SUPPORTED;
 
-   *features = (struct vk_features) {
+   *features = (struct vk_features){
       /* Vulkan 1.0 */
-      .robustBufferAccess                       = true,
-      .fullDrawIndexUint32                      = true,
-      .imageCubeArray                           = true,
-      .independentBlend                         = true,
-      .geometryShader                           = true,
-      .tessellationShader                       = true,
-      .sampleRateShading                        = true,
-      .dualSrcBlend                             = true,
-      .logicOp                                  = true,
-      .multiDrawIndirect                        = true,
-      .drawIndirectFirstInstance                = true,
-      .depthClamp                               = true,
-      .depthBiasClamp                           = true,
-      .fillModeNonSolid                         = true,
-      .depthBounds                              = pdevice->info.ver >= 12,
-      .wideLines                                = true,
-      .largePoints                              = true,
-      .alphaToOne                               = true,
-      .multiViewport                            = true,
-      .samplerAnisotropy                        = true,
-      .textureCompressionETC2                   = true,
-      .textureCompressionASTC_LDR               = pdevice->has_astc_ldr ||
-                                                  pdevice->emu_astc_ldr,
-      .textureCompressionBC                     = true,
-      .occlusionQueryPrecise                    = true,
-      .pipelineStatisticsQuery                  = true,
-      .vertexPipelineStoresAndAtomics           = true,
-      .fragmentStoresAndAtomics                 = true,
-      .shaderTessellationAndGeometryPointSize   = true,
-      .shaderImageGatherExtended                = true,
-      .shaderStorageImageExtendedFormats        = true,
-      .shaderStorageImageMultisample            = false,
+      .robustBufferAccess = true,
+      .fullDrawIndexUint32 = true,
+      .imageCubeArray = true,
+      .independentBlend = true,
+      .geometryShader = true,
+      .tessellationShader = true,
+      .sampleRateShading = true,
+      .dualSrcBlend = true,
+      .logicOp = true,
+      .multiDrawIndirect = true,
+      .drawIndirectFirstInstance = true,
+      .depthClamp = true,
+      .depthBiasClamp = true,
+      .fillModeNonSolid = true,
+      .depthBounds = pdevice->info.ver >= 12,
+      .wideLines = true,
+      .largePoints = true,
+      .alphaToOne = true,
+      .multiViewport = true,
+      .samplerAnisotropy = true,
+      .textureCompressionETC2 = true,
+      .textureCompressionASTC_LDR = pdevice->has_astc_ldr ||
+                                    pdevice->emu_astc_ldr,
+      .textureCompressionBC = true,
+      .occlusionQueryPrecise = true,
+      .pipelineStatisticsQuery = true,
+      .vertexPipelineStoresAndAtomics = true,
+      .fragmentStoresAndAtomics = true,
+      .shaderTessellationAndGeometryPointSize = true,
+      .shaderImageGatherExtended = true,
+      .shaderStorageImageExtendedFormats = true,
+      .shaderStorageImageMultisample = false,
       /* Gfx12.5 has all the required format supported in HW for typed
        * read/writes, on Gfx11 & Gfx12.0 we emulate for 3 formats.
        */
-      .shaderStorageImageReadWithoutFormat      = pdevice->info.verx10 >= 125 ||
-                                                  pdevice->instance->emulate_read_without_format,
-      .shaderStorageImageWriteWithoutFormat     = true,
-      .shaderUniformBufferArrayDynamicIndexing  = true,
-      .shaderSampledImageArrayDynamicIndexing   = true,
-      .shaderStorageBufferArrayDynamicIndexing  = true,
-      .shaderStorageImageArrayDynamicIndexing   = true,
-      .shaderClipDistance                       = true,
-      .shaderCullDistance                       = true,
-      .shaderFloat64                            = pdevice->info.has_64bit_float ||
-                                                  pdevice->instance->fp64_workaround_enabled,
-      .shaderInt64                              = true,
-      .shaderInt16                              = true,
-      .shaderResourceMinLod                     = true,
-      .shaderResourceResidency                  = has_sparse_or_fake,
-      .sparseBinding                            = has_sparse_or_fake,
-      .sparseResidencyAliased                   = has_sparse_or_fake,
-      .sparseResidencyBuffer                    = has_sparse_or_fake,
-      .sparseResidencyImage2D                   = has_sparse_or_fake,
-      .sparseResidencyImage3D                   = has_sparse_or_fake,
-      .sparseResidency2Samples                  = has_sparse_or_fake,
-      .sparseResidency4Samples                  = has_sparse_or_fake,
-      .sparseResidency8Samples                  = has_sparse_or_fake &&
-                                                  pdevice->info.verx10 != 125,
-      .sparseResidency16Samples                 = has_sparse_or_fake &&
-                                                  pdevice->info.verx10 != 125,
-      .variableMultisampleRate                  = true,
-      .inheritedQueries                         = true,
+      .shaderStorageImageReadWithoutFormat = pdevice->info.verx10 >= 125 ||
+                                             pdevice->instance->emulate_read_without_format,
+      .shaderStorageImageWriteWithoutFormat = true,
+      .shaderUniformBufferArrayDynamicIndexing = true,
+      .shaderSampledImageArrayDynamicIndexing = true,
+      .shaderStorageBufferArrayDynamicIndexing = true,
+      .shaderStorageImageArrayDynamicIndexing = true,
+      .shaderClipDistance = true,
+      .shaderCullDistance = true,
+      .shaderFloat64 = pdevice->info.has_64bit_float ||
+                       pdevice->instance->fp64_workaround_enabled,
+      .shaderInt64 = true,
+      .shaderInt16 = true,
+      .shaderResourceMinLod = true,
+      .shaderResourceResidency = has_sparse_or_fake,
+      .sparseBinding = has_sparse_or_fake,
+      .sparseResidencyAliased = has_sparse_or_fake,
+      .sparseResidencyBuffer = has_sparse_or_fake,
+      .sparseResidencyImage2D = has_sparse_or_fake,
+      .sparseResidencyImage3D = has_sparse_or_fake,
+      .sparseResidency2Samples = has_sparse_or_fake,
+      .sparseResidency4Samples = has_sparse_or_fake,
+      .sparseResidency8Samples = has_sparse_or_fake &&
+                                 pdevice->info.verx10 != 125,
+      .sparseResidency16Samples = has_sparse_or_fake &&
+                                  pdevice->info.verx10 != 125,
+      .variableMultisampleRate = true,
+      .inheritedQueries = true,
 
       /* Vulkan 1.1 */
-      .storageBuffer16BitAccess            = !pdevice->instance->no_16bit,
-      .uniformAndStorageBuffer16BitAccess  = !pdevice->instance->no_16bit,
-      .storagePushConstant16               = true,
-      .storageInputOutput16                = false,
-      .multiview                           = true,
-      .multiviewGeometryShader             = true,
-      .multiviewTessellationShader         = true,
-      .variablePointersStorageBuffer       = true,
-      .variablePointers                    = true,
-      .protectedMemory                     = pdevice->has_protected_contexts,
-      .samplerYcbcrConversion              = true,
-      .shaderDrawParameters                = true,
+      .storageBuffer16BitAccess = !pdevice->instance->no_16bit,
+      .uniformAndStorageBuffer16BitAccess = !pdevice->instance->no_16bit,
+      .storagePushConstant16 = true,
+      .storageInputOutput16 = false,
+      .multiview = true,
+      .multiviewGeometryShader = true,
+      .multiviewTessellationShader = true,
+      .variablePointersStorageBuffer = true,
+      .variablePointers = true,
+      .protectedMemory = pdevice->has_protected_contexts,
+      .samplerYcbcrConversion = true,
+      .shaderDrawParameters = true,
 
       /* Vulkan 1.2 */
-      .samplerMirrorClampToEdge            = true,
-      .drawIndirectCount                   = true,
-      .storageBuffer8BitAccess             = true,
-      .uniformAndStorageBuffer8BitAccess   = true,
-      .storagePushConstant8                = true,
-      .shaderBufferInt64Atomics            = true,
-      .shaderSharedInt64Atomics            = false,
-      .shaderFloat16                       = !pdevice->instance->no_16bit,
-      .shaderInt8                          = !pdevice->instance->no_16bit,
+      .samplerMirrorClampToEdge = true,
+      .drawIndirectCount = true,
+      .storageBuffer8BitAccess = true,
+      .uniformAndStorageBuffer8BitAccess = true,
+      .storagePushConstant8 = true,
+      .shaderBufferInt64Atomics = true,
+      .shaderSharedInt64Atomics = false,
+      .shaderFloat16 = !pdevice->instance->no_16bit,
+      .shaderInt8 = !pdevice->instance->no_16bit,
 
-      .descriptorIndexing                                 = true,
-      .shaderInputAttachmentArrayDynamicIndexing          = false,
-      .shaderUniformTexelBufferArrayDynamicIndexing       = true,
-      .shaderStorageTexelBufferArrayDynamicIndexing       = true,
-      .shaderUniformBufferArrayNonUniformIndexing         = true,
-      .shaderSampledImageArrayNonUniformIndexing          = true,
-      .shaderStorageBufferArrayNonUniformIndexing         = true,
-      .shaderStorageImageArrayNonUniformIndexing          = true,
-      .shaderInputAttachmentArrayNonUniformIndexing       = false,
-      .shaderUniformTexelBufferArrayNonUniformIndexing    = true,
-      .shaderStorageTexelBufferArrayNonUniformIndexing    = true,
-      .descriptorBindingUniformBufferUpdateAfterBind      = true,
-      .descriptorBindingSampledImageUpdateAfterBind       = true,
-      .descriptorBindingStorageImageUpdateAfterBind       = true,
-      .descriptorBindingStorageBufferUpdateAfterBind      = true,
+      .descriptorIndexing = true,
+      .shaderInputAttachmentArrayDynamicIndexing = false,
+      .shaderUniformTexelBufferArrayDynamicIndexing = true,
+      .shaderStorageTexelBufferArrayDynamicIndexing = true,
+      .shaderUniformBufferArrayNonUniformIndexing = true,
+      .shaderSampledImageArrayNonUniformIndexing = true,
+      .shaderStorageBufferArrayNonUniformIndexing = true,
+      .shaderStorageImageArrayNonUniformIndexing = true,
+      .shaderInputAttachmentArrayNonUniformIndexing = false,
+      .shaderUniformTexelBufferArrayNonUniformIndexing = true,
+      .shaderStorageTexelBufferArrayNonUniformIndexing = true,
+      .descriptorBindingUniformBufferUpdateAfterBind = true,
+      .descriptorBindingSampledImageUpdateAfterBind = true,
+      .descriptorBindingStorageImageUpdateAfterBind = true,
+      .descriptorBindingStorageBufferUpdateAfterBind = true,
       .descriptorBindingUniformTexelBufferUpdateAfterBind = true,
       .descriptorBindingStorageTexelBufferUpdateAfterBind = true,
-      .descriptorBindingUpdateUnusedWhilePending          = true,
-      .descriptorBindingPartiallyBound                    = true,
-      .descriptorBindingVariableDescriptorCount           = true,
-      .runtimeDescriptorArray                             = true,
+      .descriptorBindingUpdateUnusedWhilePending = true,
+      .descriptorBindingPartiallyBound = true,
+      .descriptorBindingVariableDescriptorCount = true,
+      .runtimeDescriptorArray = true,
 
-      .samplerFilterMinmax                 = true,
-      .scalarBlockLayout                   = true,
-      .imagelessFramebuffer                = true,
-      .uniformBufferStandardLayout         = true,
-      .shaderSubgroupExtendedTypes         = true,
-      .separateDepthStencilLayouts         = true,
-      .hostQueryReset                      = true,
-      .timelineSemaphore                   = true,
-      .bufferDeviceAddress                 = true,
-      .bufferDeviceAddressCaptureReplay    = true,
-      .bufferDeviceAddressMultiDevice      = false,
-      .vulkanMemoryModel                   = true,
-      .vulkanMemoryModelDeviceScope        = true,
+      .samplerFilterMinmax = true,
+      .scalarBlockLayout = true,
+      .imagelessFramebuffer = true,
+      .uniformBufferStandardLayout = true,
+      .shaderSubgroupExtendedTypes = true,
+      .separateDepthStencilLayouts = true,
+      .hostQueryReset = true,
+      .timelineSemaphore = true,
+      .bufferDeviceAddress = true,
+      .bufferDeviceAddressCaptureReplay = true,
+      .bufferDeviceAddressMultiDevice = false,
+      .vulkanMemoryModel = true,
+      .vulkanMemoryModelDeviceScope = true,
       .vulkanMemoryModelAvailabilityVisibilityChains = true,
-      .shaderOutputViewportIndex           = true,
-      .shaderOutputLayer                   = true,
-      .subgroupBroadcastDynamicId          = true,
+      .shaderOutputViewportIndex = true,
+      .shaderOutputLayer = true,
+      .subgroupBroadcastDynamicId = true,
 
       /* Vulkan 1.3 */
       .robustImageAccess = true,
@@ -719,35 +711,35 @@ get_features(const struct anv_physical_device *pdevice,
       .shaderReplicatedComposites = true,
 
       /* VK_EXT_shader_atomic_float */
-      .shaderBufferFloat32Atomics =    true,
-      .shaderBufferFloat32AtomicAdd =  pdevice->info.has_lsc,
+      .shaderBufferFloat32Atomics = true,
+      .shaderBufferFloat32AtomicAdd = pdevice->info.has_lsc,
       .shaderBufferFloat64Atomics =
          pdevice->info.has_64bit_float && pdevice->info.has_lsc,
-      .shaderBufferFloat64AtomicAdd =  pdevice->info.ver >= 20,
-      .shaderSharedFloat32Atomics =    true,
-      .shaderSharedFloat32AtomicAdd =  false,
-      .shaderSharedFloat64Atomics =    false,
-      .shaderSharedFloat64AtomicAdd =  false,
-      .shaderImageFloat32Atomics =     true,
-      .shaderImageFloat32AtomicAdd =   pdevice->info.ver >= 20,
-      .sparseImageFloat32Atomics =     false,
-      .sparseImageFloat32AtomicAdd =   false,
+      .shaderBufferFloat64AtomicAdd = pdevice->info.ver >= 20,
+      .shaderSharedFloat32Atomics = true,
+      .shaderSharedFloat32AtomicAdd = false,
+      .shaderSharedFloat64Atomics = false,
+      .shaderSharedFloat64AtomicAdd = false,
+      .shaderImageFloat32Atomics = true,
+      .shaderImageFloat32AtomicAdd = pdevice->info.ver >= 20,
+      .sparseImageFloat32Atomics = false,
+      .sparseImageFloat32AtomicAdd = false,
 
       /* VK_EXT_shader_atomic_float2 */
-      .shaderBufferFloat16Atomics      = pdevice->info.has_lsc,
-      .shaderBufferFloat16AtomicAdd    = false,
+      .shaderBufferFloat16Atomics = pdevice->info.has_lsc,
+      .shaderBufferFloat16AtomicAdd = false,
       .shaderBufferFloat16AtomicMinMax = pdevice->info.has_lsc,
       .shaderBufferFloat32AtomicMinMax = true,
       .shaderBufferFloat64AtomicMinMax =
          pdevice->info.has_64bit_float && pdevice->info.has_lsc &&
          pdevice->info.ver < 20,
-      .shaderSharedFloat16Atomics      = pdevice->info.has_lsc,
-      .shaderSharedFloat16AtomicAdd    = false,
+      .shaderSharedFloat16Atomics = pdevice->info.has_lsc,
+      .shaderSharedFloat16AtomicAdd = false,
       .shaderSharedFloat16AtomicMinMax = pdevice->info.has_lsc,
       .shaderSharedFloat32AtomicMinMax = true,
       .shaderSharedFloat64AtomicMinMax = false,
-      .shaderImageFloat32AtomicMinMax  = false,
-      .sparseImageFloat32AtomicMinMax  = false,
+      .shaderImageFloat32AtomicMinMax = false,
+      .sparseImageFloat32AtomicMinMax = false,
 
       /* VK_KHR_shader_clock */
       .shaderSubgroupClock = true,
@@ -984,7 +976,7 @@ get_features(const struct anv_physical_device *pdevice,
       features->depthBounds = true;
 }
 
-#define MAX_PER_STAGE_DESCRIPTOR_UNIFORM_BUFFERS   64
+#define MAX_PER_STAGE_DESCRIPTOR_UNIFORM_BUFFERS 64
 
 #define MAX_PER_STAGE_DESCRIPTOR_INPUT_ATTACHMENTS 64
 
@@ -1041,18 +1033,18 @@ get_properties_1_1(const struct anv_physical_device *pdevice,
                                     VK_SUBGROUP_FEATURE_ROTATE_CLUSTERED_BIT_KHR;
    p->subgroupQuadOperationsInAllStages = true;
 
-   p->pointClippingBehavior      = VK_POINT_CLIPPING_BEHAVIOR_USER_CLIP_PLANES_ONLY;
-   p->maxMultiviewViewCount      = 16;
-   p->maxMultiviewInstanceIndex  = UINT32_MAX / 16;
+   p->pointClippingBehavior = VK_POINT_CLIPPING_BEHAVIOR_USER_CLIP_PLANES_ONLY;
+   p->maxMultiviewViewCount = 16;
+   p->maxMultiviewInstanceIndex = UINT32_MAX / 16;
    /* Our protected implementation is a memory encryption mechanism, it
     * shouldn't page fault, but it hangs the HW so in terms of user visibility
     * it's similar to a fault.
     */
-   p->protectedNoFault           = false;
+   p->protectedNoFault = false;
    /* This value doesn't matter for us today as our per-stage descriptors are
     * the real limit.
     */
-   p->maxPerSetDescriptors       = 1024;
+   p->maxPerSetDescriptors = 1024;
 
    for (uint32_t i = 0; i < pdevice->memory.heap_count; i++) {
       p->maxMemoryAllocationSize = MAX2(p->maxMemoryAllocationSize,
@@ -1072,7 +1064,7 @@ get_properties_1_2(const struct anv_physical_device *pdevice,
    snprintf(p->driverInfo, VK_MAX_DRIVER_INFO_SIZE,
             "Mesa " PACKAGE_VERSION MESA_GIT_SHA1);
 
-   p->conformanceVersion = (VkConformanceVersion) {
+   p->conformanceVersion = (VkConformanceVersion){
       .major = 1,
       .minor = 4,
       .subminor = 0,
@@ -1091,65 +1083,65 @@ get_properties_1_2(const struct anv_physical_device *pdevice,
     * [...]
     * Restriction : Half-float denorms are always retained."
     */
-   p->shaderDenormFlushToZeroFloat16         = false;
-   p->shaderDenormPreserveFloat16            = true;
-   p->shaderRoundingModeRTEFloat16           = true;
-   p->shaderRoundingModeRTZFloat16           = true;
-   p->shaderSignedZeroInfNanPreserveFloat16  = true;
+   p->shaderDenormFlushToZeroFloat16 = false;
+   p->shaderDenormPreserveFloat16 = true;
+   p->shaderRoundingModeRTEFloat16 = true;
+   p->shaderRoundingModeRTZFloat16 = true;
+   p->shaderSignedZeroInfNanPreserveFloat16 = true;
 
-   p->shaderDenormFlushToZeroFloat32         = true;
-   p->shaderDenormPreserveFloat32            = true;
-   p->shaderRoundingModeRTEFloat32           = true;
-   p->shaderRoundingModeRTZFloat32           = true;
-   p->shaderSignedZeroInfNanPreserveFloat32  = true;
+   p->shaderDenormFlushToZeroFloat32 = true;
+   p->shaderDenormPreserveFloat32 = true;
+   p->shaderRoundingModeRTEFloat32 = true;
+   p->shaderRoundingModeRTZFloat32 = true;
+   p->shaderSignedZeroInfNanPreserveFloat32 = true;
 
-   p->shaderDenormFlushToZeroFloat64         = true;
-   p->shaderDenormPreserveFloat64            = true;
-   p->shaderRoundingModeRTEFloat64           = true;
-   p->shaderRoundingModeRTZFloat64           = true;
-   p->shaderSignedZeroInfNanPreserveFloat64  = true;
+   p->shaderDenormFlushToZeroFloat64 = true;
+   p->shaderDenormPreserveFloat64 = true;
+   p->shaderRoundingModeRTEFloat64 = true;
+   p->shaderRoundingModeRTZFloat64 = true;
+   p->shaderSignedZeroInfNanPreserveFloat64 = true;
 
    struct anv_descriptor_limits desc_limits;
    get_device_descriptor_limits(pdevice, &desc_limits);
 
-   p->maxUpdateAfterBindDescriptorsInAllPools            = desc_limits.max_resources;
-   p->shaderUniformBufferArrayNonUniformIndexingNative   = false;
-   p->shaderSampledImageArrayNonUniformIndexingNative    = false;
-   p->shaderStorageBufferArrayNonUniformIndexingNative   = true;
-   p->shaderStorageImageArrayNonUniformIndexingNative    = false;
+   p->maxUpdateAfterBindDescriptorsInAllPools = desc_limits.max_resources;
+   p->shaderUniformBufferArrayNonUniformIndexingNative = false;
+   p->shaderSampledImageArrayNonUniformIndexingNative = false;
+   p->shaderStorageBufferArrayNonUniformIndexingNative = true;
+   p->shaderStorageImageArrayNonUniformIndexingNative = false;
    p->shaderInputAttachmentArrayNonUniformIndexingNative = false;
-   p->robustBufferAccessUpdateAfterBind                  = true;
-   p->quadDivergentImplicitLod                           = false;
-   p->maxPerStageDescriptorUpdateAfterBindSamplers       = desc_limits.max_samplers;
+   p->robustBufferAccessUpdateAfterBind = true;
+   p->quadDivergentImplicitLod = false;
+   p->maxPerStageDescriptorUpdateAfterBindSamplers = desc_limits.max_samplers;
    p->maxPerStageDescriptorUpdateAfterBindUniformBuffers = desc_limits.max_ubos;
    p->maxPerStageDescriptorUpdateAfterBindStorageBuffers = desc_limits.max_ssbos;
-   p->maxPerStageDescriptorUpdateAfterBindSampledImages  = desc_limits.max_images;
-   p->maxPerStageDescriptorUpdateAfterBindStorageImages  = desc_limits.max_images;
+   p->maxPerStageDescriptorUpdateAfterBindSampledImages = desc_limits.max_images;
+   p->maxPerStageDescriptorUpdateAfterBindStorageImages = desc_limits.max_images;
    p->maxPerStageDescriptorUpdateAfterBindInputAttachments = MAX_PER_STAGE_DESCRIPTOR_INPUT_ATTACHMENTS;
-   p->maxPerStageUpdateAfterBindResources                = desc_limits.max_resources;
-   p->maxDescriptorSetUpdateAfterBindSamplers            = desc_limits.max_samplers;
-   p->maxDescriptorSetUpdateAfterBindUniformBuffers      = desc_limits.max_ubos;
+   p->maxPerStageUpdateAfterBindResources = desc_limits.max_resources;
+   p->maxDescriptorSetUpdateAfterBindSamplers = desc_limits.max_samplers;
+   p->maxDescriptorSetUpdateAfterBindUniformBuffers = desc_limits.max_ubos;
    p->maxDescriptorSetUpdateAfterBindUniformBuffersDynamic = MAX_DYNAMIC_BUFFERS / 2;
-   p->maxDescriptorSetUpdateAfterBindStorageBuffers      = desc_limits.max_ssbos;
+   p->maxDescriptorSetUpdateAfterBindStorageBuffers = desc_limits.max_ssbos;
    p->maxDescriptorSetUpdateAfterBindStorageBuffersDynamic = MAX_DYNAMIC_BUFFERS / 2;
-   p->maxDescriptorSetUpdateAfterBindSampledImages       = desc_limits.max_images;
-   p->maxDescriptorSetUpdateAfterBindStorageImages       = desc_limits.max_images;
-   p->maxDescriptorSetUpdateAfterBindInputAttachments    = MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS;
+   p->maxDescriptorSetUpdateAfterBindSampledImages = desc_limits.max_images;
+   p->maxDescriptorSetUpdateAfterBindStorageImages = desc_limits.max_images;
+   p->maxDescriptorSetUpdateAfterBindInputAttachments = MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS;
 
    /* We support all of the depth resolve modes */
-   p->supportedDepthResolveModes    = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT |
-                                      VK_RESOLVE_MODE_AVERAGE_BIT |
-                                      VK_RESOLVE_MODE_MIN_BIT |
-                                      VK_RESOLVE_MODE_MAX_BIT;
+   p->supportedDepthResolveModes = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT |
+                                   VK_RESOLVE_MODE_AVERAGE_BIT |
+                                   VK_RESOLVE_MODE_MIN_BIT |
+                                   VK_RESOLVE_MODE_MAX_BIT;
    /* Average doesn't make sense for stencil so we don't support that */
-   p->supportedStencilResolveModes  = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT |
-                                      VK_RESOLVE_MODE_MIN_BIT |
-                                      VK_RESOLVE_MODE_MAX_BIT;
-   p->independentResolveNone  = true;
-   p->independentResolve      = true;
+   p->supportedStencilResolveModes = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT |
+                                     VK_RESOLVE_MODE_MIN_BIT |
+                                     VK_RESOLVE_MODE_MAX_BIT;
+   p->independentResolveNone = true;
+   p->independentResolve = true;
 
-   p->filterMinmaxSingleComponentFormats  = true;
-   p->filterMinmaxImageComponentMapping   = true;
+   p->filterMinmaxSingleComponentFormats = true;
+   p->filterMinmaxImageComponentMapping = true;
 
    p->maxTimelineSemaphoreValueDifference = UINT64_MAX;
 
@@ -1245,7 +1237,7 @@ get_properties(const struct anv_physical_device *pdevice,
                struct vk_properties *props)
 {
 
-      const struct intel_device_info *devinfo = &pdevice->info;
+   const struct intel_device_info *devinfo = &pdevice->info;
 
    const VkDeviceSize max_heap_size = anx_get_physical_device_max_heap_size(pdevice);
 
@@ -1256,9 +1248,8 @@ get_properties(const struct anv_physical_device *pdevice,
    const bool sparse_uses_trtt = pdevice->sparse_type == ANV_SPARSE_TYPE_TRTT;
 
    uint64_t sparse_addr_space_size =
-      !has_sparse_or_fake ? 0 :
-      sparse_uses_trtt ? pdevice->va.trtt.size :
-      pdevice->va.high_heap.size;
+      !has_sparse_or_fake ? 0 : sparse_uses_trtt ? pdevice->va.trtt.size
+                                                 : pdevice->va.high_heap.size;
 
    VkSampleCountFlags sample_counts =
       isl_device_get_sample_counts(&pdevice->isl_dev);
@@ -1276,144 +1267,141 @@ get_properties(const struct anv_physical_device *pdevice,
    struct anv_descriptor_limits desc_limits;
    get_device_descriptor_limits(pdevice, &desc_limits);
 
-   *props = (struct vk_properties) {
+   *props = (struct vk_properties){
       .apiVersion = ANV_API_VERSION,
       .driverVersion = vk_get_driver_version(),
-      .vendorID = pdevice->instance->force_vk_vendor != 0 ?
-                  pdevice->instance->force_vk_vendor : 0x8086,
+      .vendorID = pdevice->instance->force_vk_vendor != 0 ? pdevice->instance->force_vk_vendor : 0x8086,
       .deviceID = pdevice->info.pci_device_id,
-      .deviceType = pdevice->info.has_local_mem ?
-                    VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU :
-                    VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU,
+      .deviceType = pdevice->info.has_local_mem ? VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU : VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU,
 
       /* Limits: */
-      .maxImageDimension1D                      = (1 << 14),
-      .maxImageDimension2D                      = (1 << 14),
-      .maxImageDimension3D                      = (1 << 11),
-      .maxImageDimensionCube                    = (1 << 14),
-      .maxImageArrayLayers                      = (1 << 11),
-      .maxTexelBufferElements                   = 128 * 1024 * 1024,
-      .maxUniformBufferRange                    = pdevice->compiler->indirect_ubos_use_sampler ? (1u << 27) : (1u << 30),
-      .maxStorageBufferRange                    = MIN3(pdevice->isl_dev.max_buffer_size, max_heap_size, UINT32_MAX),
-      .maxPushConstantsSize                     = MAX_PUSH_CONSTANTS_SIZE,
-      .maxMemoryAllocationCount                 = UINT32_MAX,
-      .maxSamplerAllocationCount                = 64 * 1024,
-      .bufferImageGranularity                   = 1,
-      .sparseAddressSpaceSize                   = sparse_addr_space_size,
-      .maxBoundDescriptorSets                   = MAX_SETS,
-      .maxPerStageDescriptorSamplers            = desc_limits.max_samplers,
-      .maxPerStageDescriptorUniformBuffers      = desc_limits.max_ubos,
-      .maxPerStageDescriptorStorageBuffers      = desc_limits.max_ssbos,
-      .maxPerStageDescriptorSampledImages       = desc_limits.max_images,
-      .maxPerStageDescriptorStorageImages       = desc_limits.max_images,
-      .maxPerStageDescriptorInputAttachments    = MAX_PER_STAGE_DESCRIPTOR_INPUT_ATTACHMENTS,
-      .maxPerStageResources                     = desc_limits.max_resources,
-      .maxDescriptorSetSamplers                 = desc_limits.max_samplers,
-      .maxDescriptorSetUniformBuffers           = desc_limits.max_ubos,
-      .maxDescriptorSetUniformBuffersDynamic    = MAX_DYNAMIC_BUFFERS / 2,
-      .maxDescriptorSetStorageBuffers           = desc_limits.max_ssbos,
-      .maxDescriptorSetStorageBuffersDynamic    = MAX_DYNAMIC_BUFFERS / 2,
-      .maxDescriptorSetSampledImages            = desc_limits.max_images,
-      .maxDescriptorSetStorageImages            = desc_limits.max_images,
-      .maxDescriptorSetInputAttachments         = MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS,
-      .maxVertexInputAttributes                 = MAX_VES,
-      .maxVertexInputBindings                   = get_max_vbs(devinfo),
+      .maxImageDimension1D = (1 << 14),
+      .maxImageDimension2D = (1 << 14),
+      .maxImageDimension3D = (1 << 11),
+      .maxImageDimensionCube = (1 << 14),
+      .maxImageArrayLayers = (1 << 11),
+      .maxTexelBufferElements = 128 * 1024 * 1024,
+      .maxUniformBufferRange = pdevice->compiler->indirect_ubos_use_sampler ? (1u << 27) : (1u << 30),
+      .maxStorageBufferRange = MIN3(pdevice->isl_dev.max_buffer_size, max_heap_size, UINT32_MAX),
+      .maxPushConstantsSize = MAX_PUSH_CONSTANTS_SIZE,
+      .maxMemoryAllocationCount = UINT32_MAX,
+      .maxSamplerAllocationCount = 64 * 1024,
+      .bufferImageGranularity = 1,
+      .sparseAddressSpaceSize = sparse_addr_space_size,
+      .maxBoundDescriptorSets = MAX_SETS,
+      .maxPerStageDescriptorSamplers = desc_limits.max_samplers,
+      .maxPerStageDescriptorUniformBuffers = desc_limits.max_ubos,
+      .maxPerStageDescriptorStorageBuffers = desc_limits.max_ssbos,
+      .maxPerStageDescriptorSampledImages = desc_limits.max_images,
+      .maxPerStageDescriptorStorageImages = desc_limits.max_images,
+      .maxPerStageDescriptorInputAttachments = MAX_PER_STAGE_DESCRIPTOR_INPUT_ATTACHMENTS,
+      .maxPerStageResources = desc_limits.max_resources,
+      .maxDescriptorSetSamplers = desc_limits.max_samplers,
+      .maxDescriptorSetUniformBuffers = desc_limits.max_ubos,
+      .maxDescriptorSetUniformBuffersDynamic = MAX_DYNAMIC_BUFFERS / 2,
+      .maxDescriptorSetStorageBuffers = desc_limits.max_ssbos,
+      .maxDescriptorSetStorageBuffersDynamic = MAX_DYNAMIC_BUFFERS / 2,
+      .maxDescriptorSetSampledImages = desc_limits.max_images,
+      .maxDescriptorSetStorageImages = desc_limits.max_images,
+      .maxDescriptorSetInputAttachments = MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS,
+      .maxVertexInputAttributes = MAX_VES,
+      .maxVertexInputBindings = get_max_vbs(devinfo),
       /* Broadwell PRMs: Volume 2d: Command Reference: Structures:
        *
        * VERTEX_ELEMENT_STATE::Source Element Offset: [0,2047]
        */
-      .maxVertexInputAttributeOffset            = 2047,
+      .maxVertexInputAttributeOffset = 2047,
       /* Skylake PRMs: Volume 2d: Command Reference: Structures:
        *
        * VERTEX_BUFFER_STATE::Buffer Pitch: [0,4095]
        */
-      .maxVertexInputBindingStride              = 4095,
-      .maxVertexOutputComponents                = 128,
-      .maxTessellationGenerationLevel           = 64,
-      .maxTessellationPatchSize                 = 32,
+      .maxVertexInputBindingStride = 4095,
+      .maxVertexOutputComponents = 128,
+      .maxTessellationGenerationLevel = 64,
+      .maxTessellationPatchSize = 32,
       .maxTessellationControlPerVertexInputComponents = 128,
       .maxTessellationControlPerVertexOutputComponents = 128,
       .maxTessellationControlPerPatchOutputComponents = 128,
       .maxTessellationControlTotalOutputComponents = 2048,
       .maxTessellationEvaluationInputComponents = 128,
       .maxTessellationEvaluationOutputComponents = 128,
-      .maxGeometryShaderInvocations             = 32,
-      .maxGeometryInputComponents               = 128,
-      .maxGeometryOutputComponents              = 128,
-      .maxGeometryOutputVertices                = 256,
-      .maxGeometryTotalOutputComponents         = 1024,
-      .maxFragmentInputComponents               = 116, /* 128 components - (PSIZ, CLIP_DIST0, CLIP_DIST1) */
-      .maxFragmentOutputAttachments             = 8,
-      .maxFragmentDualSrcAttachments            = 1,
-      .maxFragmentCombinedOutputResources       = MAX_RTS + desc_limits.max_ssbos +
-                                                  desc_limits.max_images,
-      .maxComputeSharedMemorySize               = intel_device_info_get_max_slm_size(&pdevice->info),
-      .maxComputeWorkGroupCount                 = { 65535, 65535, 65535 },
-      .maxComputeWorkGroupInvocations           = max_workgroup_size,
+      .maxGeometryShaderInvocations = 32,
+      .maxGeometryInputComponents = 128,
+      .maxGeometryOutputComponents = 128,
+      .maxGeometryOutputVertices = 256,
+      .maxGeometryTotalOutputComponents = 1024,
+      .maxFragmentInputComponents = 116, /* 128 components - (PSIZ, CLIP_DIST0, CLIP_DIST1) */
+      .maxFragmentOutputAttachments = 8,
+      .maxFragmentDualSrcAttachments = 1,
+      .maxFragmentCombinedOutputResources = MAX_RTS + desc_limits.max_ssbos +
+                                            desc_limits.max_images,
+      .maxComputeSharedMemorySize = intel_device_info_get_max_slm_size(&pdevice->info),
+      .maxComputeWorkGroupCount = {65535, 65535, 65535},
+      .maxComputeWorkGroupInvocations = max_workgroup_size,
       .maxComputeWorkGroupSize = {
          max_workgroup_size,
          max_workgroup_size,
          max_workgroup_size,
       },
-      .subPixelPrecisionBits                    = 8,
-      .subTexelPrecisionBits                    = 8,
-      .mipmapPrecisionBits                      = 8,
-      .maxDrawIndexedIndexValue                 = UINT32_MAX,
-      .maxDrawIndirectCount                     = UINT32_MAX,
-      .maxSamplerLodBias                        = 16,
-      .maxSamplerAnisotropy                     = 16,
-      .maxViewports                             = MAX_VIEWPORTS,
-      .maxViewportDimensions                    = { (1 << 14), (1 << 14) },
-      .viewportBoundsRange                      = { INT16_MIN, INT16_MAX },
-      .viewportSubPixelBits                     = 13, /* We take a float? */
-      .minMemoryMapAlignment                    = 4096, /* A page */
+      .subPixelPrecisionBits = 8,
+      .subTexelPrecisionBits = 8,
+      .mipmapPrecisionBits = 8,
+      .maxDrawIndexedIndexValue = UINT32_MAX,
+      .maxDrawIndirectCount = UINT32_MAX,
+      .maxSamplerLodBias = 16,
+      .maxSamplerAnisotropy = 16,
+      .maxViewports = MAX_VIEWPORTS,
+      .maxViewportDimensions = {(1 << 14), (1 << 14)},
+      .viewportBoundsRange = {INT16_MIN, INT16_MAX},
+      .viewportSubPixelBits = 13,    /* We take a float? */
+      .minMemoryMapAlignment = 4096, /* A page */
       /* The dataport requires texel alignment so we need to assume a worst
        * case of R32G32B32A32 which is 16 bytes.
        */
-      .minTexelBufferOffsetAlignment            = 16,
-      .minUniformBufferOffsetAlignment          = ANV_UBO_ALIGNMENT,
-      .minStorageBufferOffsetAlignment          = ANV_SSBO_ALIGNMENT,
-      .minTexelOffset                           = -8,
-      .maxTexelOffset                           = 7,
-      .minTexelGatherOffset                     = -32,
-      .maxTexelGatherOffset                     = 31,
-      .minInterpolationOffset                   = -0.5,
-      .maxInterpolationOffset                   = 0.4375,
-      .subPixelInterpolationOffsetBits          = 4,
-      .maxFramebufferWidth                      = (1 << 14),
-      .maxFramebufferHeight                     = (1 << 14),
-      .maxFramebufferLayers                     = (1 << 11),
-      .framebufferColorSampleCounts             = sample_counts,
-      .framebufferDepthSampleCounts             = sample_counts,
-      .framebufferStencilSampleCounts           = sample_counts,
-      .framebufferNoAttachmentsSampleCounts     = sample_counts,
-      .maxColorAttachments                      = MAX_RTS,
-      .sampledImageColorSampleCounts            = sample_counts,
-      .sampledImageIntegerSampleCounts          = sample_counts,
-      .sampledImageDepthSampleCounts            = sample_counts,
-      .sampledImageStencilSampleCounts          = sample_counts,
-      .storageImageSampleCounts                 = VK_SAMPLE_COUNT_1_BIT,
-      .maxSampleMaskWords                       = 1,
-      .timestampComputeAndGraphics              = true,
-      .timestampPeriod                          = 1000000000.0 / devinfo->timestamp_frequency,
-      .maxClipDistances                         = 8,
-      .maxCullDistances                         = 8,
-      .maxCombinedClipAndCullDistances          = 8,
-      .discreteQueuePriorities                  = 2,
-      .pointSizeRange                           = { 0.125, 255.875 },
+      .minTexelBufferOffsetAlignment = 16,
+      .minUniformBufferOffsetAlignment = ANV_UBO_ALIGNMENT,
+      .minStorageBufferOffsetAlignment = ANV_SSBO_ALIGNMENT,
+      .minTexelOffset = -8,
+      .maxTexelOffset = 7,
+      .minTexelGatherOffset = -32,
+      .maxTexelGatherOffset = 31,
+      .minInterpolationOffset = -0.5,
+      .maxInterpolationOffset = 0.4375,
+      .subPixelInterpolationOffsetBits = 4,
+      .maxFramebufferWidth = (1 << 14),
+      .maxFramebufferHeight = (1 << 14),
+      .maxFramebufferLayers = (1 << 11),
+      .framebufferColorSampleCounts = sample_counts,
+      .framebufferDepthSampleCounts = sample_counts,
+      .framebufferStencilSampleCounts = sample_counts,
+      .framebufferNoAttachmentsSampleCounts = sample_counts,
+      .maxColorAttachments = MAX_RTS,
+      .sampledImageColorSampleCounts = sample_counts,
+      .sampledImageIntegerSampleCounts = sample_counts,
+      .sampledImageDepthSampleCounts = sample_counts,
+      .sampledImageStencilSampleCounts = sample_counts,
+      .storageImageSampleCounts = VK_SAMPLE_COUNT_1_BIT,
+      .maxSampleMaskWords = 1,
+      .timestampComputeAndGraphics = true,
+      .timestampPeriod = 1000000000.0 / devinfo->timestamp_frequency,
+      .maxClipDistances = 8,
+      .maxCullDistances = 8,
+      .maxCombinedClipAndCullDistances = 8,
+      .discreteQueuePriorities = 2,
+      .pointSizeRange = {0.125, 255.875},
       /* While SKL and up support much wider lines than we are setting here,
        * in practice we run into conformance issues if we go past this limit.
        * Since the Windows driver does the same, it's probably fair to assume
        * that no one needs more than this.
        */
-      .lineWidthRange                           = { 0.0, 8.0 },
-      .pointSizeGranularity                     = (1.0 / 8.0),
-      .lineWidthGranularity                     = (1.0 / 128.0),
-      .strictLines                              = false,
-      .standardSampleLocations                  = true,
-      .optimalBufferCopyOffsetAlignment         = 128,
-      .optimalBufferCopyRowPitchAlignment       = 128,
-      .nonCoherentAtomSize                      = 64,
+      .lineWidthRange = {0.0, 8.0},
+      .pointSizeGranularity = (1.0 / 8.0),
+      .lineWidthGranularity = (1.0 / 128.0),
+      .strictLines = false,
+      .standardSampleLocations = true,
+      .optimalBufferCopyOffsetAlignment = 128,
+      .optimalBufferCopyRowPitchAlignment = 128,
+      .nonCoherentAtomSize = 64,
 
       /* Sparse: */
       .sparseResidencyStandard2DBlockShape = has_sparse_or_fake,
@@ -1466,18 +1454,16 @@ get_properties(const struct anv_physical_device *pdevice,
       props->primitiveFragmentShadingRateWithMultipleViewports =
          pdevice->info.has_coarse_pixel_primitive_and_cb;
       props->layeredShadingRateAttachments =
-      pdevice->info.has_coarse_pixel_primitive_and_cb;
+         pdevice->info.has_coarse_pixel_primitive_and_cb;
       props->fragmentShadingRateNonTrivialCombinerOps =
          pdevice->info.has_coarse_pixel_primitive_and_cb;
-      props->maxFragmentSize = (VkExtent2D) { 4, 4 };
+      props->maxFragmentSize = (VkExtent2D){4, 4};
       props->maxFragmentSizeAspectRatio =
-         pdevice->info.has_coarse_pixel_primitive_and_cb ?
-         2 : 4;
+         pdevice->info.has_coarse_pixel_primitive_and_cb ? 2 : 4;
       props->maxFragmentShadingRateCoverageSamples = 4 * 4 *
-         (pdevice->info.has_coarse_pixel_primitive_and_cb ? 4 : 16);
+                                                     (pdevice->info.has_coarse_pixel_primitive_and_cb ? 4 : 16);
       props->maxFragmentShadingRateRasterizationSamples =
-      pdevice->info.has_coarse_pixel_primitive_and_cb ?
-         VK_SAMPLE_COUNT_4_BIT :  VK_SAMPLE_COUNT_16_BIT;
+         pdevice->info.has_coarse_pixel_primitive_and_cb ? VK_SAMPLE_COUNT_4_BIT : VK_SAMPLE_COUNT_16_BIT;
       props->fragmentShadingRateWithShaderDepthStencilWrites = false;
       props->fragmentShadingRateWithSampleMask = true;
       props->fragmentShadingRateWithShaderSampleMask = false;
@@ -1487,13 +1473,13 @@ get_properties(const struct anv_physical_device *pdevice,
       props->fragmentShadingRateStrictMultiplyCombiner = true;
 
       if (pdevice->info.has_coarse_pixel_primitive_and_cb) {
-         props->minFragmentShadingRateAttachmentTexelSize = (VkExtent2D) { 8, 8 };
-         props->maxFragmentShadingRateAttachmentTexelSize = (VkExtent2D) { 8, 8 };
+         props->minFragmentShadingRateAttachmentTexelSize = (VkExtent2D){8, 8};
+         props->maxFragmentShadingRateAttachmentTexelSize = (VkExtent2D){8, 8};
          props->maxFragmentShadingRateAttachmentTexelSizeAspectRatio = 1;
       } else {
          /* Those must be 0 if attachmentFragmentShadingRate is not supported. */
-         props->minFragmentShadingRateAttachmentTexelSize = (VkExtent2D) { 0, 0 };
-         props->maxFragmentShadingRateAttachmentTexelSize = (VkExtent2D) { 0, 0 };
+         props->minFragmentShadingRateAttachmentTexelSize = (VkExtent2D){0, 0};
+         props->maxFragmentShadingRateAttachmentTexelSize = (VkExtent2D){0, 0};
          props->maxFragmentShadingRateAttachmentTexelSizeAspectRatio = 0;
       }
    }
@@ -1709,9 +1695,9 @@ get_properties(const struct anv_physical_device *pdevice,
          VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR,
       };
 
-      props->pCopySrcLayouts = (VkImageLayout *) supported_layouts;
+      props->pCopySrcLayouts = (VkImageLayout *)supported_layouts;
       props->copySrcLayoutCount = ARRAY_SIZE(supported_layouts);
-      props->pCopyDstLayouts = (VkImageLayout *) supported_layouts;
+      props->pCopyDstLayouts = (VkImageLayout *)supported_layouts;
       props->copyDstLayoutCount = ARRAY_SIZE(supported_layouts);
 
       /* This UUID essentially tells you if you can share an optimially tiling
@@ -1754,7 +1740,7 @@ get_properties(const struct anv_physical_device *pdevice,
        * memory types for host image copies.
        */
       props->identicalMemoryTypeRequirements = pdevice->has_small_bar ||
-         pdevice->memory.compressed_mem_types != 0;
+                                               pdevice->memory.compressed_mem_types != 0;
    }
 
    /* VK_EXT_legacy_vertex_attributes */
@@ -1847,7 +1833,8 @@ get_properties(const struct anv_physical_device *pdevice,
       /* NumPrim + Primitive Data List */
       const uint32_t max_indices_memory =
          ALIGN(sizeof(uint32_t) +
-               sizeof(uint32_t) * props->maxMeshOutputVertices, 32);
+                  sizeof(uint32_t) * props->maxMeshOutputVertices,
+               32);
 
       props->maxMeshOutputMemorySize = MIN2(max_urb_size - max_indices_memory, 32768);
 
@@ -1890,7 +1877,6 @@ get_properties(const struct anv_physical_device *pdevice,
       assert(props->maxTaskPayloadSize >= 16384);
       assert(props->maxTaskSharedMemorySize >= 32768);
       assert(props->maxTaskPayloadAndSharedMemorySize >= 32768);
-
 
       assert(props->maxMeshWorkGroupTotalCount >= (1U << 22));
       assert(props->maxMeshWorkGroupCount[0] >= 65535);
@@ -2007,7 +1993,6 @@ get_properties(const struct anv_physical_device *pdevice,
    }
 #endif /* DETECT_OS_ANDROID */
 
-
    /* VK_MESA_image_alignment_control */
    {
       /* We support 4k/64k tiling alignments on most platforms */
@@ -2119,16 +2104,15 @@ anv_physical_device_init_heaps(struct anv_physical_device *device, int fd)
        * mappable to the host.
        */
       device->memory.heap_count = 2;
-      device->memory.heaps[0] = (struct anv_memory_heap) {
+      device->memory.heaps[0] = (struct anv_memory_heap){
          /* If there is a vram_non_mappable, use that for the device only
           * heap. Otherwise use the vram_mappable.
           */
-         .size = device->vram_non_mappable.size != 0 ?
-                 device->vram_non_mappable.size : device->vram_mappable.size,
+         .size = device->vram_non_mappable.size != 0 ? device->vram_non_mappable.size : device->vram_mappable.size,
          .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
          .is_local_mem = true,
       };
-      device->memory.heaps[1] = (struct anv_memory_heap) {
+      device->memory.heaps[1] = (struct anv_memory_heap){
          .size = device->sys.size,
          .flags = 0,
          .is_local_mem = false,
@@ -2138,7 +2122,7 @@ anv_physical_device_init_heaps(struct anv_physical_device *device, int fd)
        */
       if (device->vram_non_mappable.size > 0) {
          device->memory.heap_count++;
-         device->memory.heaps[2] = (struct anv_memory_heap) {
+         device->memory.heaps[2] = (struct anv_memory_heap){
             .size = device->vram_mappable.size,
             .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
             .is_local_mem = true,
@@ -2146,7 +2130,7 @@ anv_physical_device_init_heaps(struct anv_physical_device *device, int fd)
       }
    } else {
       device->memory.heap_count = 1;
-      device->memory.heaps[0] = (struct anv_memory_heap) {
+      device->memory.heaps[0] = (struct anv_memory_heap){
          .size = device->sys.size,
          .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
          .is_local_mem = false,
@@ -2168,11 +2152,11 @@ anv_physical_device_init_heaps(struct anv_physical_device *device, int fd)
        * visible.
        */
       device->memory.types[device->memory.type_count++] =
-         (struct anv_memory_type) {
+         (struct anv_memory_type){
             .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
                              VK_MEMORY_PROPERTY_PROTECTED_BIT,
             .heapIndex = 0,
-      };
+         };
    }
 
    assert(device->memory.type_count < ARRAY_SIZE(device->memory.types));
@@ -2391,10 +2375,8 @@ static void
 anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
 {
    uint32_t family_count = 0;
-   VkQueueFlags sparse_flags = pdevice->sparse_type != ANV_SPARSE_TYPE_NOT_SUPPORTED ?
-                               VK_QUEUE_SPARSE_BINDING_BIT : 0;
-   VkQueueFlags protected_flag = pdevice->has_protected_contexts ?
-                                 VK_QUEUE_PROTECTED_BIT : 0;
+   VkQueueFlags sparse_flags = pdevice->sparse_type != ANV_SPARSE_TYPE_NOT_SUPPORTED ? VK_QUEUE_SPARSE_BINDING_BIT : 0;
+   VkQueueFlags protected_flag = pdevice->has_protected_contexts ? VK_QUEUE_PROTECTED_BIT : 0;
 
    if (pdevice->engine_info) {
       int gc_count =
@@ -2432,11 +2414,12 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
 
       enum intel_engine_class compute_class =
          pdevice->info.engine_class_supported_count[INTEL_ENGINE_CLASS_COMPUTE] &&
-         c_count >= 1 ? INTEL_ENGINE_CLASS_COMPUTE :
-                        INTEL_ENGINE_CLASS_RENDER;
+               c_count >= 1
+            ? INTEL_ENGINE_CLASS_COMPUTE
+            : INTEL_ENGINE_CLASS_RENDER;
 
       if (gc_count > 0) {
-         pdevice->queue.families[family_count++] = (struct anv_queue_family) {
+         pdevice->queue.families[family_count++] = (struct anv_queue_family){
             .queueFlags = VK_QUEUE_GRAPHICS_BIT |
                           VK_QUEUE_COMPUTE_BIT |
                           VK_QUEUE_TRANSFER_BIT |
@@ -2448,7 +2431,7 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
          };
       }
       if (g_count > 0) {
-         pdevice->queue.families[family_count++] = (struct anv_queue_family) {
+         pdevice->queue.families[family_count++] = (struct anv_queue_family){
             .queueFlags = VK_QUEUE_GRAPHICS_BIT |
                           VK_QUEUE_TRANSFER_BIT |
                           sparse_flags |
@@ -2462,7 +2445,7 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
           * the reason some tests protected memory tests fail on CCS.
           * Re-enable it if a workaround/solution is found.
           */
-         pdevice->queue.families[family_count++] = (struct anv_queue_family) {
+         pdevice->queue.families[family_count++] = (struct anv_queue_family){
             .queueFlags = VK_QUEUE_COMPUTE_BIT |
                           VK_QUEUE_TRANSFER_BIT |
                           sparse_flags,
@@ -2483,17 +2466,15 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
           * correct number of queues.
           */
          /* TODO: enable protected content on video queue */
-         pdevice->queue.families[family_count++] = (struct anv_queue_family) {
-            .queueFlags = ((pdevice->instance->debug & ANV_DEBUG_VIDEO_DECODE) ?
-                           VK_QUEUE_VIDEO_DECODE_BIT_KHR : 0) |
-                          ((pdevice->instance->debug & ANV_DEBUG_VIDEO_ENCODE) ?
-                           VK_QUEUE_VIDEO_ENCODE_BIT_KHR : 0),
+         pdevice->queue.families[family_count++] = (struct anv_queue_family){
+            .queueFlags = ((pdevice->instance->debug & ANV_DEBUG_VIDEO_DECODE) ? VK_QUEUE_VIDEO_DECODE_BIT_KHR : 0) |
+                          ((pdevice->instance->debug & ANV_DEBUG_VIDEO_ENCODE) ? VK_QUEUE_VIDEO_ENCODE_BIT_KHR : 0),
             .queueCount = pdevice->info.ver == 9 ? MIN2(1, v_count) : v_count,
             .engine_class = INTEL_ENGINE_CLASS_VIDEO,
          };
       }
       if (blit_count > 0) {
-         pdevice->queue.families[family_count++] = (struct anv_queue_family) {
+         pdevice->queue.families[family_count++] = (struct anv_queue_family){
             .queueFlags = VK_QUEUE_TRANSFER_BIT |
                           protected_flag,
             .queueCount = blit_count,
@@ -2502,7 +2483,7 @@ anv_physical_device_init_queue_families(struct anv_physical_device *pdevice)
       }
    } else {
       /* Default to a single render queue */
-      pdevice->queue.families[family_count++] = (struct anv_queue_family) {
+      pdevice->queue.families[family_count++] = (struct anv_queue_family){
          .queueFlags = VK_QUEUE_GRAPHICS_BIT |
                        VK_QUEUE_COMPUTE_BIT |
                        VK_QUEUE_TRANSFER_BIT |
@@ -2620,12 +2601,11 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    if (result != VK_SUCCESS)
       goto fail_base;
 
-   device->gtt_size = device->info.gtt_size ? device->info.gtt_size :
-                                              device->info.aperture_bytes;
+   device->gtt_size = device->info.gtt_size ? device->info.gtt_size : device->info.aperture_bytes;
 
    if (device->gtt_size < (4ULL << 30 /* GiB */)) {
       vk_errorf(instance, VK_ERROR_INCOMPATIBLE_DRIVER,
-                "GTT size too small: 0x%016"PRIx64, device->gtt_size);
+                "GTT size too small: 0x%016" PRIx64, device->gtt_size);
       goto fail_base;
    }
 
@@ -2634,7 +2614,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
     * we'll need to edit genxml prior to enabling here.
     */
    device->has_protected_contexts = device->info.ver >= 12 &&
-      intel_gem_supports_protected_context(fd, device->info.kmd_type);
+                                    intel_gem_supports_protected_context(fd, device->info.kmd_type);
 
    /* Just pick one; they're all the same */
    device->has_astc_ldr =
@@ -2722,7 +2702,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    }
 
    device->always_flush_cache = INTEL_DEBUG(DEBUG_STALL) ||
-      driQueryOptionb(&instance->dri_options, "always_flush_cache");
+                                driQueryOptionb(&instance->dri_options, "always_flush_cache");
 
    device->compiler = brw_compiler_create(NULL, &device->info);
    if (device->compiler == NULL) {
@@ -2861,10 +2841,10 @@ get_anv_queue_family_properties_template(const struct anv_physical_device *devic
     *              value
     */
    const VkQueueFamilyProperties anv_queue_family_properties_template =
-   {
-      .timestampValidBits = device->info.ver >= 20 ? 64 : 36,
-      .minImageTransferGranularity = { 1, 1, 1 },
-   };
+      {
+         .timestampValidBits = device->info.ver >= 20 ? 64 : 36,
+         .minImageTransferGranularity = {1, 1, 1},
+      };
 
    return anv_queue_family_properties_template;
 }
@@ -2882,10 +2862,11 @@ anv_device_physical_get_queue_properties(const struct anv_physical_device *devic
    return properties;
 }
 
-void anv_GetPhysicalDeviceQueueFamilyProperties2(
-    VkPhysicalDevice                            physicalDevice,
-    uint32_t*                                   pQueueFamilyPropertyCount,
-    VkQueueFamilyProperties2*                   pQueueFamilyProperties)
+void
+anv_GetPhysicalDeviceQueueFamilyProperties2(
+   VkPhysicalDevice physicalDevice,
+   uint32_t *pQueueFamilyPropertyCount,
+   VkQueueFamilyProperties2 *pQueueFamilyProperties)
 {
    ANV_FROM_HANDLE(anv_physical_device, pdevice, physicalDevice);
    VK_OUTARRAY_MAKE_TYPED(VkQueueFamilyProperties2, out,
@@ -2893,11 +2874,12 @@ void anv_GetPhysicalDeviceQueueFamilyProperties2(
 
    for (uint32_t i = 0; i < pdevice->queue.family_count; i++) {
       struct anv_queue_family *queue_family = &pdevice->queue.families[i];
-      vk_outarray_append_typed(VkQueueFamilyProperties2, &out, p) {
+      vk_outarray_append_typed(VkQueueFamilyProperties2, &out, p)
+      {
          p->queueFamilyProperties =
             anv_device_physical_get_queue_properties(pdevice, i);
 
-         vk_foreach_struct(ext, p->pNext) {
+         vk_foreach_struct (ext, p->pNext) {
             switch (ext->sType) {
             case VK_STRUCTURE_TYPE_QUEUE_FAMILY_GLOBAL_PRIORITY_PROPERTIES_KHR: {
                VkQueueFamilyGlobalPriorityPropertiesKHR *properties =
@@ -2963,25 +2945,26 @@ void anv_GetPhysicalDeviceQueueFamilyProperties2(
    }
 }
 
-void anv_GetPhysicalDeviceMemoryProperties(
-    VkPhysicalDevice                            physicalDevice,
-    VkPhysicalDeviceMemoryProperties*           pMemoryProperties)
+void
+anv_GetPhysicalDeviceMemoryProperties(
+   VkPhysicalDevice physicalDevice,
+   VkPhysicalDeviceMemoryProperties *pMemoryProperties)
 {
    ANV_FROM_HANDLE(anv_physical_device, physical_device, physicalDevice);
 
    pMemoryProperties->memoryTypeCount = physical_device->memory.type_count;
    for (uint32_t i = 0; i < physical_device->memory.type_count; i++) {
-      pMemoryProperties->memoryTypes[i] = (VkMemoryType) {
+      pMemoryProperties->memoryTypes[i] = (VkMemoryType){
          .propertyFlags = physical_device->memory.types[i].propertyFlags,
-         .heapIndex     = physical_device->memory.types[i].heapIndex,
+         .heapIndex = physical_device->memory.types[i].heapIndex,
       };
    }
 
    pMemoryProperties->memoryHeapCount = physical_device->memory.heap_count;
    for (uint32_t i = 0; i < physical_device->memory.heap_count; i++) {
-      pMemoryProperties->memoryHeaps[i] = (VkMemoryHeap) {
-         .size    = physical_device->memory.heaps[i].size,
-         .flags   = physical_device->memory.heaps[i].flags,
+      pMemoryProperties->memoryHeaps[i] = (VkMemoryHeap){
+         .size = physical_device->memory.heaps[i].size,
+         .flags = physical_device->memory.heaps[i].flags,
       };
    }
 }
@@ -3024,7 +3007,7 @@ anv_get_memory_budget(VkPhysicalDevice physicalDevice,
          mem_available = MIN2(device->sys.available, total_heaps_size);
       }
 
-      double heap_proportion = (double) heap_size / total_heaps_size;
+      double heap_proportion = (double)heap_size / total_heaps_size;
       VkDeviceSize available_prop = mem_available * heap_proportion;
 
       /*
@@ -3059,17 +3042,18 @@ anv_get_memory_budget(VkPhysicalDevice physicalDevice,
    }
 }
 
-void anv_GetPhysicalDeviceMemoryProperties2(
-    VkPhysicalDevice                            physicalDevice,
-    VkPhysicalDeviceMemoryProperties2*          pMemoryProperties)
+void
+anv_GetPhysicalDeviceMemoryProperties2(
+   VkPhysicalDevice physicalDevice,
+   VkPhysicalDeviceMemoryProperties2 *pMemoryProperties)
 {
    anv_GetPhysicalDeviceMemoryProperties(physicalDevice,
                                          &pMemoryProperties->memoryProperties);
 
-   vk_foreach_struct(ext, pMemoryProperties->pNext) {
+   vk_foreach_struct (ext, pMemoryProperties->pNext) {
       switch (ext->sType) {
       case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT:
-         anv_get_memory_budget(physicalDevice, (void*)ext);
+         anv_get_memory_budget(physicalDevice, (void *)ext);
          break;
       default:
          vk_debug_ignored_stype(ext->sType);
@@ -3078,10 +3062,11 @@ void anv_GetPhysicalDeviceMemoryProperties2(
    }
 }
 
-void anv_GetPhysicalDeviceMultisamplePropertiesEXT(
-    VkPhysicalDevice                            physicalDevice,
-    VkSampleCountFlagBits                       samples,
-    VkMultisamplePropertiesEXT*                 pMultisampleProperties)
+void
+anv_GetPhysicalDeviceMultisamplePropertiesEXT(
+   VkPhysicalDevice physicalDevice,
+   VkSampleCountFlagBits samples,
+   VkMultisamplePropertiesEXT *pMultisampleProperties)
 {
    ANV_FROM_HANDLE(anv_physical_device, physical_device, physicalDevice);
 
@@ -3098,28 +3083,30 @@ void anv_GetPhysicalDeviceMultisamplePropertiesEXT(
    }
    pMultisampleProperties->maxSampleLocationGridSize = grid_size;
 
-   vk_foreach_struct(ext, pMultisampleProperties->pNext)
+   vk_foreach_struct (ext, pMultisampleProperties->pNext)
       vk_debug_ignored_stype(ext->sType);
 }
 
-VkResult anv_GetPhysicalDeviceFragmentShadingRatesKHR(
-    VkPhysicalDevice                            physicalDevice,
-    uint32_t*                                   pFragmentShadingRateCount,
-    VkPhysicalDeviceFragmentShadingRateKHR*     pFragmentShadingRates)
+VkResult
+anv_GetPhysicalDeviceFragmentShadingRatesKHR(
+   VkPhysicalDevice physicalDevice,
+   uint32_t *pFragmentShadingRateCount,
+   VkPhysicalDeviceFragmentShadingRateKHR *pFragmentShadingRates)
 {
    ANV_FROM_HANDLE(anv_physical_device, physical_device, physicalDevice);
    VK_OUTARRAY_MAKE_TYPED(VkPhysicalDeviceFragmentShadingRateKHR, out,
                           pFragmentShadingRates, pFragmentShadingRateCount);
 
-#define append_rate(_samples, _width, _height)                                      \
-   do {                                                                             \
-      vk_outarray_append_typed(VkPhysicalDeviceFragmentShadingRateKHR, &out, __r) { \
-         __r->sampleCounts = _samples;                                              \
-         __r->fragmentSize = (VkExtent2D) {                                         \
-            .width = _width,                                                        \
-            .height = _height,                                                      \
-         };                                                                         \
-      }                                                                             \
+#define append_rate(_samples, _width, _height)                                    \
+   do {                                                                           \
+      vk_outarray_append_typed(VkPhysicalDeviceFragmentShadingRateKHR, &out, __r) \
+      {                                                                           \
+         __r->sampleCounts = _samples;                                            \
+         __r->fragmentSize = (VkExtent2D){                                        \
+            .width = _width,                                                      \
+            .height = _height,                                                    \
+         };                                                                       \
+      }                                                                           \
    } while (0)
 
    VkSampleCountFlags sample_counts =
@@ -3129,41 +3116,41 @@ VkResult anv_GetPhysicalDeviceFragmentShadingRatesKHR(
     * based off the coarse pixel size.
     */
    static const VkSampleCountFlags cp_size_sample_limits[] = {
-      [1]  = ISL_SAMPLE_COUNT_16_BIT | ISL_SAMPLE_COUNT_8_BIT |
-             ISL_SAMPLE_COUNT_4_BIT | ISL_SAMPLE_COUNT_2_BIT | ISL_SAMPLE_COUNT_1_BIT,
-      [2]  = ISL_SAMPLE_COUNT_4_BIT | ISL_SAMPLE_COUNT_2_BIT | ISL_SAMPLE_COUNT_1_BIT,
-      [4]  = ISL_SAMPLE_COUNT_4_BIT | ISL_SAMPLE_COUNT_2_BIT | ISL_SAMPLE_COUNT_1_BIT,
-      [8]  = ISL_SAMPLE_COUNT_2_BIT | ISL_SAMPLE_COUNT_1_BIT,
+      [1] = ISL_SAMPLE_COUNT_16_BIT | ISL_SAMPLE_COUNT_8_BIT |
+            ISL_SAMPLE_COUNT_4_BIT | ISL_SAMPLE_COUNT_2_BIT | ISL_SAMPLE_COUNT_1_BIT,
+      [2] = ISL_SAMPLE_COUNT_4_BIT | ISL_SAMPLE_COUNT_2_BIT | ISL_SAMPLE_COUNT_1_BIT,
+      [4] = ISL_SAMPLE_COUNT_4_BIT | ISL_SAMPLE_COUNT_2_BIT | ISL_SAMPLE_COUNT_1_BIT,
+      [8] = ISL_SAMPLE_COUNT_2_BIT | ISL_SAMPLE_COUNT_1_BIT,
       [16] = ISL_SAMPLE_COUNT_1_BIT,
    };
 
    for (uint32_t x = 4; x >= 1; x /= 2) {
-       for (uint32_t y = 4; y >= 1; y /= 2) {
-          if (physical_device->info.has_coarse_pixel_primitive_and_cb) {
-             /* BSpec 47003:
-              *   "CPsize 1x4 and 4x1 are not supported"
-              */
-             if ((x == 1 && y == 4) || (x == 4 && y == 1))
-                continue;
+      for (uint32_t y = 4; y >= 1; y /= 2) {
+         if (physical_device->info.has_coarse_pixel_primitive_and_cb) {
+            /* BSpec 47003:
+             *   "CPsize 1x4 and 4x1 are not supported"
+             */
+            if ((x == 1 && y == 4) || (x == 4 && y == 1))
+               continue;
 
-             /* For size {1, 1}, the sample count must be ~0
-              *
-              * 4x2 is also a specially case.
-              */
-             if (x == 1 && y == 1)
-                append_rate(~0, x, y);
-             else if (x == 4 && y == 2)
-                append_rate(ISL_SAMPLE_COUNT_1_BIT, x, y);
-             else
-                append_rate(cp_size_sample_limits[x * y], x, y);
-          } else {
-             /* For size {1, 1}, the sample count must be ~0 */
-             if (x == 1 && y == 1)
-                append_rate(~0, x, y);
-             else
-                append_rate(sample_counts, x, y);
-          }
-       }
+            /* For size {1, 1}, the sample count must be ~0
+             *
+             * 4x2 is also a specially case.
+             */
+            if (x == 1 && y == 1)
+               append_rate(~0, x, y);
+            else if (x == 4 && y == 2)
+               append_rate(ISL_SAMPLE_COUNT_1_BIT, x, y);
+            else
+               append_rate(cp_size_sample_limits[x * y], x, y);
+         } else {
+            /* For size {1, 1}, the sample count must be ~0 */
+            if (x == 1 && y == 1)
+               append_rate(~0, x, y);
+            else
+               append_rate(sample_counts, x, y);
+         }
+      }
    }
 
 #undef append_rate
@@ -3175,13 +3162,20 @@ static VkComponentTypeKHR
 convert_component_type(enum intel_cooperative_matrix_component_type t)
 {
    switch (t) {
-   case INTEL_CMAT_FLOAT16:  return VK_COMPONENT_TYPE_FLOAT16_KHR;
-   case INTEL_CMAT_FLOAT32:  return VK_COMPONENT_TYPE_FLOAT32_KHR;
-   case INTEL_CMAT_SINT32:   return VK_COMPONENT_TYPE_SINT32_KHR;
-   case INTEL_CMAT_SINT8:    return VK_COMPONENT_TYPE_SINT8_KHR;
-   case INTEL_CMAT_UINT32:   return VK_COMPONENT_TYPE_UINT32_KHR;
-   case INTEL_CMAT_UINT8:    return VK_COMPONENT_TYPE_UINT8_KHR;
-   case INTEL_CMAT_BFLOAT16: return VK_COMPONENT_TYPE_BFLOAT16_KHR;
+   case INTEL_CMAT_FLOAT16:
+      return VK_COMPONENT_TYPE_FLOAT16_KHR;
+   case INTEL_CMAT_FLOAT32:
+      return VK_COMPONENT_TYPE_FLOAT32_KHR;
+   case INTEL_CMAT_SINT32:
+      return VK_COMPONENT_TYPE_SINT32_KHR;
+   case INTEL_CMAT_SINT8:
+      return VK_COMPONENT_TYPE_SINT8_KHR;
+   case INTEL_CMAT_UINT32:
+      return VK_COMPONENT_TYPE_UINT32_KHR;
+   case INTEL_CMAT_UINT8:
+      return VK_COMPONENT_TYPE_UINT8_KHR;
+   case INTEL_CMAT_BFLOAT16:
+      return VK_COMPONENT_TYPE_BFLOAT16_KHR;
    }
    unreachable("invalid cooperative matrix component type in configuration");
 }
@@ -3190,16 +3184,18 @@ static VkScopeKHR
 convert_scope(enum intel_cmat_scope scope)
 {
    switch (scope) {
-   case INTEL_CMAT_SCOPE_SUBGROUP: return VK_SCOPE_SUBGROUP_KHR;
+   case INTEL_CMAT_SCOPE_SUBGROUP:
+      return VK_SCOPE_SUBGROUP_KHR;
    default:
       unreachable("invalid cooperative matrix scope in configuration");
    }
 }
 
-VkResult anv_GetPhysicalDeviceCooperativeMatrixPropertiesKHR(
-   VkPhysicalDevice                            physicalDevice,
-   uint32_t*                                   pPropertyCount,
-   VkCooperativeMatrixPropertiesKHR*           pProperties)
+VkResult
+anv_GetPhysicalDeviceCooperativeMatrixPropertiesKHR(
+   VkPhysicalDevice physicalDevice,
+   uint32_t *pPropertyCount,
+   VkCooperativeMatrixPropertiesKHR *pProperties)
 {
    ANV_FROM_HANDLE(anv_physical_device, pdevice, physicalDevice);
    const struct intel_device_info *devinfo = &pdevice->info;
@@ -3215,16 +3211,17 @@ VkResult anv_GetPhysicalDeviceCooperativeMatrixPropertiesKHR(
       if (cfg->scope == INTEL_CMAT_SCOPE_NONE)
          break;
 
-      vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, prop) {
+      vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, prop)
+      {
          prop->sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR;
 
          prop->MSize = cfg->m;
          prop->NSize = cfg->n;
          prop->KSize = cfg->k;
 
-         prop->AType      = convert_component_type(cfg->a);
-         prop->BType      = convert_component_type(cfg->b);
-         prop->CType      = convert_component_type(cfg->c);
+         prop->AType = convert_component_type(cfg->a);
+         prop->BType = convert_component_type(cfg->b);
+         prop->CType = convert_component_type(cfg->c);
          prop->ResultType = convert_component_type(cfg->result);
 
          prop->saturatingAccumulation = VK_FALSE;
@@ -3251,16 +3248,17 @@ VkResult anv_GetPhysicalDeviceCooperativeMatrixPropertiesKHR(
        */
       if (cfg->a != INTEL_CMAT_FLOAT16 &&
           (devinfo->verx10 < 125 || debug_get_bool_option("INTEL_LOWER_DPAS", false))) {
-         vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, prop) {
+         vk_outarray_append_typed(VkCooperativeMatrixPropertiesKHR, &out, prop)
+         {
             prop->sType = VK_STRUCTURE_TYPE_COOPERATIVE_MATRIX_PROPERTIES_KHR;
 
             prop->MSize = cfg->m;
             prop->NSize = cfg->n;
             prop->KSize = cfg->k;
 
-            prop->AType      = convert_component_type(cfg->a);
-            prop->BType      = convert_component_type(cfg->b);
-            prop->CType      = convert_component_type(cfg->c);
+            prop->AType = convert_component_type(cfg->a);
+            prop->BType = convert_component_type(cfg->b);
+            prop->CType = convert_component_type(cfg->c);
             prop->ResultType = convert_component_type(cfg->result);
 
             prop->saturatingAccumulation = VK_TRUE;

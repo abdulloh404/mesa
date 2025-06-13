@@ -26,7 +26,8 @@
 
 void state_pool_padding_test(void);
 
-void state_pool_padding_test(void)
+void
+state_pool_padding_test(void)
 {
    struct anv_physical_device physical_device = {};
    struct anv_device device = {};
@@ -39,12 +40,12 @@ void state_pool_padding_test(void)
    pthread_mutex_init(&device.mutex, NULL);
    anv_bo_cache_init(&device.bo_cache, &device);
    anv_state_pool_init(&state_pool, &device,
-                       &(struct anv_state_pool_params) {
-                          .name         = "test",
+                       &(struct anv_state_pool_params){
+                          .name = "test",
                           .base_address = 4096,
                           .start_offset = 0,
-                          .block_size   = 4096,
-                          .max_size     = _1Gb,
+                          .block_size = 4096,
+                          .max_size = _1Gb,
                        });
 
    /* Get the size of the underlying block_pool */

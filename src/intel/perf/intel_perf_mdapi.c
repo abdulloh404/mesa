@@ -36,7 +36,7 @@ intel_perf_query_result_write_mdapi(void *data, uint32_t data_size,
 {
    switch (devinfo->ver) {
    case 7: {
-      struct gfx7_mdapi_metrics *mdapi_data = (struct gfx7_mdapi_metrics *) data;
+      struct gfx7_mdapi_metrics *mdapi_data = (struct gfx7_mdapi_metrics *)data;
 
       if (data_size < sizeof(*mdapi_data))
          return 0;
@@ -63,7 +63,7 @@ intel_perf_query_result_write_mdapi(void *data, uint32_t data_size,
       return sizeof(*mdapi_data);
    }
    case 8: {
-      struct gfx8_mdapi_metrics *mdapi_data = (struct gfx8_mdapi_metrics *) data;
+      struct gfx8_mdapi_metrics *mdapi_data = (struct gfx8_mdapi_metrics *)data;
 
       if (data_size < sizeof(*mdapi_data))
          return 0;
@@ -96,8 +96,8 @@ intel_perf_query_result_write_mdapi(void *data, uint32_t data_size,
    }
    case 9:
    case 11:
-   case 12:{
-      struct gfx9_mdapi_metrics *mdapi_data = (struct gfx9_mdapi_metrics *) data;
+   case 12: {
+      struct gfx9_mdapi_metrics *mdapi_data = (struct gfx9_mdapi_metrics *)data;
 
       if (data_size < sizeof(*mdapi_data))
          return 0;
@@ -148,34 +148,34 @@ intel_perf_register_mdapi_statistic_query(struct intel_perf_config *perf_cfg,
 
    /* The order has to match mdapi_pipeline_metrics. */
    intel_perf_query_add_basic_stat_reg(query, IA_VERTICES_COUNT,
-                                     "N vertices submitted");
+                                       "N vertices submitted");
    intel_perf_query_add_basic_stat_reg(query, IA_PRIMITIVES_COUNT,
-                                     "N primitives submitted");
+                                       "N primitives submitted");
    intel_perf_query_add_basic_stat_reg(query, VS_INVOCATION_COUNT,
-                                     "N vertex shader invocations");
+                                       "N vertex shader invocations");
    intel_perf_query_add_basic_stat_reg(query, GS_INVOCATION_COUNT,
-                                     "N geometry shader invocations");
+                                       "N geometry shader invocations");
    intel_perf_query_add_basic_stat_reg(query, GS_PRIMITIVES_COUNT,
-                                     "N geometry shader primitives emitted");
+                                       "N geometry shader primitives emitted");
    intel_perf_query_add_basic_stat_reg(query, CL_INVOCATION_COUNT,
-                                     "N primitives entering clipping");
+                                       "N primitives entering clipping");
    intel_perf_query_add_basic_stat_reg(query, CL_PRIMITIVES_COUNT,
-                                     "N primitives leaving clipping");
+                                       "N primitives leaving clipping");
    if (devinfo->verx10 == 75 || devinfo->ver == 8) {
       intel_perf_query_add_stat_reg(query, PS_INVOCATION_COUNT, 1, 4,
-                                  "N fragment shader invocations",
-                                  "N fragment shader invocations");
+                                    "N fragment shader invocations",
+                                    "N fragment shader invocations");
    } else {
       intel_perf_query_add_basic_stat_reg(query, PS_INVOCATION_COUNT,
-                                        "N fragment shader invocations");
+                                          "N fragment shader invocations");
    }
    intel_perf_query_add_basic_stat_reg(query, HS_INVOCATION_COUNT,
-                                     "N TCS shader invocations");
+                                       "N TCS shader invocations");
    intel_perf_query_add_basic_stat_reg(query, DS_INVOCATION_COUNT,
-                                     "N TES shader invocations");
+                                       "N TES shader invocations");
    if (devinfo->ver >= 7) {
       intel_perf_query_add_basic_stat_reg(query, CS_INVOCATION_COUNT,
-                                        "N compute shader invocations");
+                                          "N compute shader invocations");
    }
 
    if (devinfo->ver >= 10) {
@@ -183,7 +183,7 @@ intel_perf_register_mdapi_statistic_query(struct intel_perf_config *perf_cfg,
        * one.
        */
       intel_perf_query_add_basic_stat_reg(query, CS_INVOCATION_COUNT,
-                                        "Reserved1");
+                                          "Reserved1");
    }
 
    query->data_size = sizeof(uint64_t) * query->n_counters;
@@ -212,17 +212,17 @@ fill_mdapi_perf_query_counter(struct intel_perf_query_info *query,
 }
 
 #define MDAPI_QUERY_ADD_COUNTER(query, struct_name, field_name, type_name) \
-   fill_mdapi_perf_query_counter(query, #field_name,                    \
-                                 (uint8_t *) &struct_name.field_name -  \
-                                 (uint8_t *) &struct_name,              \
-                                 sizeof(struct_name.field_name),        \
+   fill_mdapi_perf_query_counter(query, #field_name,                       \
+                                 (uint8_t *)&struct_name.field_name -      \
+                                    (uint8_t *)&struct_name,               \
+                                 sizeof(struct_name.field_name),           \
                                  INTEL_PERF_COUNTER_DATA_TYPE_##type_name)
 #define MDAPI_QUERY_ADD_ARRAY_COUNTER(ctx, query, struct_name, field_name, idx, type_name) \
-   fill_mdapi_perf_query_counter(query,                                 \
-                                 ralloc_asprintf(ctx, "%s%i", #field_name, idx), \
-                                 (uint8_t *) &struct_name.field_name[idx] - \
-                                 (uint8_t *) &struct_name,              \
-                                 sizeof(struct_name.field_name[0]),     \
+   fill_mdapi_perf_query_counter(query,                                                    \
+                                 ralloc_asprintf(ctx, "%s%i", #field_name, idx),           \
+                                 (uint8_t *)&struct_name.field_name[idx] -                 \
+                                    (uint8_t *)&struct_name,                               \
+                                 sizeof(struct_name.field_name[0]),                        \
                                  INTEL_PERF_COUNTER_DATA_TYPE_##type_name)
 
 void

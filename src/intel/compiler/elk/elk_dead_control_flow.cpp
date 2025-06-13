@@ -42,7 +42,8 @@ elk_dead_control_flow_eliminate(elk_backend_shader *s)
 {
    bool progress = false;
 
-   foreach_block_safe (block, s->cfg) {
+   foreach_block_safe(block, s->cfg)
+   {
       elk_bblock_t *prev_block = block->prev();
 
       if (!prev_block)

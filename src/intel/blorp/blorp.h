@@ -114,7 +114,6 @@ void blorp_init_elk(struct blorp_context *blorp, void *driver_ctx,
 
 void blorp_finish(struct blorp_context *blorp);
 
-
 enum blorp_batch_flags {
    /**
     * This flag indicates that blorp should *not* re-emit the depth and
@@ -125,24 +124,24 @@ enum blorp_batch_flags {
    BLORP_BATCH_NO_EMIT_DEPTH_STENCIL = BITFIELD_BIT(0),
 
    /* This flag indicates that the blorp call should be predicated. */
-   BLORP_BATCH_PREDICATE_ENABLE      = BITFIELD_BIT(1),
+   BLORP_BATCH_PREDICATE_ENABLE = BITFIELD_BIT(1),
 
    /* This flag indicates that blorp should use a compute program for the
     * operation.
     */
-   BLORP_BATCH_USE_COMPUTE           = BITFIELD_BIT(2),
+   BLORP_BATCH_USE_COMPUTE = BITFIELD_BIT(2),
 
    /** Use the hardware blitter to perform any operations in this batch */
-   BLORP_BATCH_USE_BLITTER           = BITFIELD_BIT(3),
+   BLORP_BATCH_USE_BLITTER = BITFIELD_BIT(3),
 
    /** Wa_18038825448 */
-   BLORP_BATCH_FORCE_CPS_DEPENDENCY  = BITFIELD_BIT(4),
+   BLORP_BATCH_FORCE_CPS_DEPENDENCY = BITFIELD_BIT(4),
 
    /** Emit 3DSTATE_VF
     *
     * Might be needed by the driver it enabled VF component packing
     */
-   BLORP_BATCH_EMIT_3DSTATE_VF       = BITFIELD_BIT(5),
+   BLORP_BATCH_EMIT_3DSTATE_VF = BITFIELD_BIT(5),
 
    /** Disable geometry distribution
     *
@@ -200,8 +199,7 @@ blorp_address_is_null(struct blorp_address address)
    return address.buffer == NULL && address.offset == 0;
 }
 
-struct blorp_surf
-{
+struct blorp_surf {
    const struct isl_surf *surf;
    struct blorp_address addr;
 
@@ -340,7 +338,6 @@ blorp_hiz_clear_depth_stencil(struct blorp_batch *batch,
                               uint32_t x1, uint32_t y1,
                               bool clear_depth, float depth_value,
                               bool clear_stencil, uint8_t stencil_value);
-
 
 void
 blorp_gfx8_hiz_clear_attachments(struct blorp_batch *batch,

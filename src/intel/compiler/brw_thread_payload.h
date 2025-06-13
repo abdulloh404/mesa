@@ -16,8 +16,11 @@ struct brw_thread_payload {
 
    virtual ~brw_thread_payload() = default;
 
-protected:
-   brw_thread_payload() : num_regs() {}
+ protected:
+   brw_thread_payload()
+       : num_regs()
+   {
+   }
 };
 
 struct brw_vs_thread_payload : public brw_thread_payload {
@@ -54,7 +57,7 @@ struct brw_gs_thread_payload : public brw_thread_payload {
 
 struct brw_fs_thread_payload : public brw_thread_payload {
    brw_fs_thread_payload(const brw_shader &v,
-                     bool &source_depth_to_render_target);
+                         bool &source_depth_to_render_target);
 
    uint8_t subspan_coord_reg[2];
    uint8_t source_depth_reg[2];
@@ -79,7 +82,7 @@ struct brw_cs_thread_payload : public brw_thread_payload {
 
    brw_reg inline_parameter;
 
-protected:
+ protected:
    brw_reg subgroup_id_;
 };
 
@@ -105,5 +108,3 @@ struct brw_bs_thread_payload : public brw_thread_payload {
 
    void load_shader_type(const brw_builder &bld, brw_reg &dest) const;
 };
-
-

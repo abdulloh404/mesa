@@ -30,14 +30,14 @@ static bool
 nir_instr_is_resource_intel(nir_instr *instr)
 {
    return instr->type == nir_instr_type_intrinsic &&
-      nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_resource_intel;
+          nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_resource_intel;
 }
 
 static bool
 add_src_instr(nir_src *src, void *state)
 {
    struct util_dynarray *inst_array = state;
-   util_dynarray_foreach(inst_array, nir_instr *, instr_ptr) {
+   util_dynarray_foreach (inst_array, nir_instr *, instr_ptr) {
       if (*instr_ptr == src->ssa->parent_instr)
          return true;
    }
@@ -286,7 +286,7 @@ intel_nir_cleanup_resource_intel_instr(nir_builder *b,
       return false;
 
    bool progress = false;
-   nir_foreach_use_safe(src, &intrin->def) {
+   nir_foreach_use_safe (src, &intrin->def) {
       if (!nir_src_is_if(src) && skip_resource_intel_cleanup(nir_src_parent_instr(src)))
          continue;
 

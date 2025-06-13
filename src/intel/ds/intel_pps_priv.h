@@ -29,12 +29,10 @@
 #include "util/hash_table.h"
 
 /* Common clock_id name for all perfetto producers */
-static inline uint32_t
-intel_pps_clock_id(uint32_t gpu_id)
+static inline uint32_t intel_pps_clock_id(uint32_t gpu_id)
 {
    char buf[40];
-   snprintf(buf, sizeof(buf),
-            "org.freedesktop.mesa.intel.gpu%u", gpu_id);
+   snprintf(buf, sizeof(buf), "org.freedesktop.mesa.intel.gpu%u", gpu_id);
 
    return _mesa_hash_string(buf) | 0x80000000;
 }

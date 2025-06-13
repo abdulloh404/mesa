@@ -59,7 +59,7 @@ brw_assign_regs_trivial(brw_shader &s)
    }
    s.grf_used = hw_reg_mapping[s.alloc.count];
 
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       assign_reg(devinfo, hw_reg_mapping, &inst->dst);
       for (i = 0; i < inst->sources; i++) {
          assign_reg(devinfo, hw_reg_mapping, &inst->src[i]);
@@ -68,7 +68,7 @@ brw_assign_regs_trivial(brw_shader &s)
 
    if (s.grf_used >= BRW_MAX_GRF) {
       s.fail("Ran out of regs on trivial allocator (%d/%d)\n",
-	     s.grf_used, BRW_MAX_GRF);
+             s.grf_used, BRW_MAX_GRF);
    } else {
       s.alloc.count = s.grf_used;
    }
@@ -80,8 +80,7 @@ extern "C" void
 brw_alloc_reg_sets(struct brw_compiler *compiler)
 {
    const struct intel_device_info *devinfo = compiler->devinfo;
-   int base_reg_count = (devinfo->ver >= 30 ? XE3_MAX_GRF / reg_unit(devinfo) :
-                         BRW_MAX_GRF);
+   int base_reg_count = (devinfo->ver >= 30 ? XE3_MAX_GRF / reg_unit(devinfo) : BRW_MAX_GRF);
 
    /* The registers used to make up almost all values handled in the compiler
     * are a scalar value occupying a single register (or 2 registers in the
@@ -152,9 +151,10 @@ count_to_loop_end(const bblock_t *block, const brw_ip_ranges &ips)
    unreachable("not reached");
 }
 
-void brw_shader::calculate_payload_ranges(bool allow_spilling,
-                                          unsigned payload_node_count,
-                                          int *payload_last_use_ip) const
+void
+brw_shader::calculate_payload_ranges(bool allow_spilling,
+                                     unsigned payload_node_count,
+                                     int *payload_last_use_ip) const
 {
    const brw_ip_ranges &ips = this->ip_ranges_analysis.require();
 
@@ -165,7 +165,7 @@ void brw_shader::calculate_payload_ranges(bool allow_spilling,
       payload_last_use_ip[i] = -1;
 
    int ip = 0;
-   foreach_block_and_inst(block, brw_inst, inst, cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, cfg) {
       switch (inst->opcode) {
       case BRW_OPCODE_DO:
          loop_depth++;
@@ -237,11 +237,11 @@ void brw_shader::calculate_payload_ranges(bool allow_spilling,
 }
 
 class brw_reg_alloc {
-public:
-   brw_reg_alloc(brw_shader *fs):
-      fs(fs), devinfo(fs->devinfo), compiler(fs->compiler),
-      live(fs->live_analysis.require()), g(NULL),
-      have_spill_costs(false)
+ public:
+   brw_reg_alloc(brw_shader *fs)
+       : fs(fs), devinfo(fs->devinfo), compiler(fs->compiler),
+         live(fs->live_analysis.require()), g(NULL),
+         have_spill_costs(false)
    {
       mem_ctx = ralloc_context(NULL);
 
@@ -283,7 +283,7 @@ public:
 
    bool assign_regs(bool allow_spilling, bool spill_all);
 
-private:
+ private:
    void setup_live_interference(unsigned node, brw_range ip_range);
    void setup_inst_interference(const brw_inst *inst);
 
@@ -294,7 +294,7 @@ private:
    brw_reg build_lane_offsets(const brw_builder &bld,
                               uint32_t spill_offset, int ip);
    brw_reg build_single_offset(const brw_builder &bld,
-                              uint32_t spill_offset, int ip);
+                               uint32_t spill_offset, int ip);
    brw_reg build_legacy_scratch_header(const brw_builder &bld,
                                        uint32_t spill_offset, int ip);
 
@@ -336,36 +336,36 @@ private:
 };
 
 namespace {
-   /**
-    * Maximum spill block size we expect to encounter in 32B units.
-    *
-    * This is somewhat arbitrary and doesn't necessarily limit the maximum
-    * variable size that can be spilled -- A higher value will allow a
-    * variable of a given size to be spilled more efficiently with a smaller
-    * number of scratch messages, but will increase the likelihood of a
-    * collision between the MRFs reserved for spilling and other MRFs used by
-    * the program (and possibly increase GRF register pressure on platforms
-    * without hardware MRFs), what could cause register allocation to fail.
-    *
-    * For the moment reserve just enough space so a register of 32 bit
-    * component type and natural region width can be spilled without splitting
-    * into multiple (force_writemask_all) scratch messages.
-    */
-   unsigned
-   spill_max_size(const brw_shader *s)
-   {
-      /* LSC is limited to SIMD16 sends (SIMD32 on Xe2) */
-      if (s->devinfo->has_lsc)
-         return 2 * reg_unit(s->devinfo);
+/**
+ * Maximum spill block size we expect to encounter in 32B units.
+ *
+ * This is somewhat arbitrary and doesn't necessarily limit the maximum
+ * variable size that can be spilled -- A higher value will allow a
+ * variable of a given size to be spilled more efficiently with a smaller
+ * number of scratch messages, but will increase the likelihood of a
+ * collision between the MRFs reserved for spilling and other MRFs used by
+ * the program (and possibly increase GRF register pressure on platforms
+ * without hardware MRFs), what could cause register allocation to fail.
+ *
+ * For the moment reserve just enough space so a register of 32 bit
+ * component type and natural region width can be spilled without splitting
+ * into multiple (force_writemask_all) scratch messages.
+ */
+unsigned
+spill_max_size(const brw_shader *s)
+{
+   /* LSC is limited to SIMD16 sends (SIMD32 on Xe2) */
+   if (s->devinfo->has_lsc)
+      return 2 * reg_unit(s->devinfo);
 
-      /* FINISHME - On Gfx7+ it should be possible to avoid this limit
-       *            altogether by spilling directly from the temporary GRF
-       *            allocated to hold the result of the instruction (and the
-       *            scratch write header).
-       */
-      return s->dispatch_width / 8;
-   }
+   /* FINISHME - On Gfx7+ it should be possible to avoid this limit
+    *            altogether by spilling directly from the temporary GRF
+    *            allocated to hold the result of the instruction (and the
+    *            scratch write header).
+    */
+   return s->dispatch_width / 8;
 }
+} // namespace
 
 void
 brw_reg_alloc::setup_live_interference(unsigned node, brw_range ip_range)
@@ -528,7 +528,7 @@ brw_reg_alloc::setup_inst_interference(const brw_inst *inst)
       for (unsigned i = 0; i < inst->sources; i++) {
          if (inst->src[i].file == VGRF) {
             ra_add_node_interference(g, first_vgrf_node + inst->dst.nr,
-                                        first_vgrf_node + inst->src[i].nr);
+                                     first_vgrf_node + inst->src[i].nr);
          }
       }
    }
@@ -548,7 +548,7 @@ brw_reg_alloc::setup_inst_interference(const brw_inst *inst)
       for (int i = 0; i < inst->sources; ++i) {
          if (inst->src[i].file == VGRF) {
             ra_add_node_interference(g, first_vgrf_node + inst->dst.nr,
-                                        first_vgrf_node + inst->src[i].nr);
+                                     first_vgrf_node + inst->src[i].nr);
          }
       }
    }
@@ -570,7 +570,7 @@ brw_reg_alloc::setup_inst_interference(const brw_inst *inst)
       if (inst->exec_size < 16 && inst->is_send_from_grf() &&
           inst->dst.file == VGRF)
          ra_add_node_interference(g, first_vgrf_node + inst->dst.nr,
-                                     grf127_send_hack_node);
+                                  grf127_send_hack_node);
    }
 
    /* From the Skylake PRM Vol. 2a docs for sends:
@@ -588,7 +588,7 @@ brw_reg_alloc::setup_inst_interference(const brw_inst *inst)
        inst->src[2].file == VGRF && inst->src[3].file == VGRF &&
        inst->src[2].nr != inst->src[3].nr)
       ra_add_node_interference(g, first_vgrf_node + inst->src[2].nr,
-                                  first_vgrf_node + inst->src[3].nr);
+                               first_vgrf_node + inst->src[3].nr);
 
    /* When we do send-from-GRF for FB writes, we need to ensure that the last
     * write instruction sends from a high register.  This is because the
@@ -600,8 +600,7 @@ brw_reg_alloc::setup_inst_interference(const brw_inst *inst)
     * register that works.
     */
    if (inst->eot && devinfo->ver < 30) {
-      const int vgrf = inst->opcode == SHADER_OPCODE_SEND ?
-                       inst->src[2].nr : inst->src[0].nr;
+      const int vgrf = inst->opcode == SHADER_OPCODE_SEND ? inst->src[2].nr : inst->src[0].nr;
       const int size = DIV_ROUND_UP(fs->alloc.sizes[vgrf], reg_unit(devinfo));
       int reg = BRW_MAX_GRF - size;
 
@@ -671,7 +670,7 @@ brw_reg_alloc::build_interference_graph(bool allow_spilling)
 
    /* Add interference based on the instructions in which a register is used.
     */
-   foreach_block_and_inst(block, brw_inst, inst, fs->cfg)
+   foreach_block_and_inst (block, brw_inst, inst, fs->cfg)
       setup_inst_interference(inst);
 }
 
@@ -781,7 +780,7 @@ brw_reg_alloc::build_lane_offsets(const brw_builder &bld, uint32_t spill_offset,
  */
 brw_reg
 brw_reg_alloc::build_legacy_scratch_header(const brw_builder &bld,
-                                          uint32_t spill_offset, int ip)
+                                           uint32_t spill_offset, int ip)
 {
    const brw_builder ubld8 = bld.exec_all().group(8, 0);
    const brw_builder ubld1 = bld.exec_all().group(1, 0);
@@ -804,9 +803,9 @@ brw_reg_alloc::build_legacy_scratch_header(const brw_builder &bld,
 
 void
 brw_reg_alloc::emit_unspill(const brw_builder &bld,
-                           struct brw_shader_stats *stats,
-                           brw_reg dst,
-                           uint32_t spill_offset, unsigned count, int ip)
+                            struct brw_shader_stats *stats,
+                            brw_reg dst,
+                            uint32_t spill_offset, unsigned count, int ip)
 {
    const intel_device_info *devinfo = bld.shader->devinfo;
    const unsigned reg_size = dst.component_size(bld.dispatch_width()) /
@@ -834,8 +833,8 @@ brw_reg_alloc::emit_unspill(const brw_builder &bld,
          brw_reg srcs[] = {
             brw_imm_ud(0), /* desc */
             build_ex_desc(bld, reg_size, true),
-            offset,        /* payload */
-            brw_reg(),      /* payload2 */
+            offset,    /* payload */
+            brw_reg(), /* payload2 */
          };
 
          uint32_t desc = lsc_msg_desc(devinfo, LSC_OP_LOAD,
@@ -845,7 +844,6 @@ brw_reg_alloc::emit_unspill(const brw_builder &bld,
                                       use_transpose ? reg_size * 8 : 1 /* num_channels */,
                                       use_transpose,
                                       LSC_CACHE(devinfo, LOAD, L1STATE_L3MOCS));
-
 
          unspill_inst = ubld.emit(SHADER_OPCODE_SEND, dst,
                                   srcs, ARRAY_SIZE(srcs));
@@ -873,8 +871,7 @@ brw_reg_alloc::emit_unspill(const brw_builder &bld,
          brw_reg srcs[] = {
             brw_imm_ud(0), /* desc */
             brw_imm_ud(0), /* ex_desc */
-            header
-         };
+            header};
          unspill_inst = bld.emit(SHADER_OPCODE_SEND, dst,
                                  srcs, ARRAY_SIZE(srcs));
          unspill_inst->mlen = 1;
@@ -903,9 +900,9 @@ brw_reg_alloc::emit_unspill(const brw_builder &bld,
 
 void
 brw_reg_alloc::emit_spill(const brw_builder &bld,
-                         struct brw_shader_stats *stats,
-                         brw_reg src,
-                         uint32_t spill_offset, unsigned count, int ip)
+                          struct brw_shader_stats *stats,
+                          brw_reg src,
+                          uint32_t spill_offset, unsigned count, int ip)
 {
    const intel_device_info *devinfo = bld.shader->devinfo;
    const unsigned reg_size = src.component_size(bld.dispatch_width()) /
@@ -921,8 +918,8 @@ brw_reg_alloc::emit_spill(const brw_builder &bld,
          brw_reg srcs[] = {
             brw_imm_ud(0), /* desc */
             build_ex_desc(bld, reg_size, false),
-            offset,        /* payload */
-            src,           /* payload2 */
+            offset, /* payload */
+            src,    /* payload2 */
          };
          spill_inst = bld.emit(SHADER_OPCODE_SEND, bld.null_reg_f(),
                                srcs, ARRAY_SIZE(srcs));
@@ -956,8 +953,7 @@ brw_reg_alloc::emit_spill(const brw_builder &bld,
             brw_imm_ud(0), /* desc */
             brw_imm_ud(0), /* ex_desc */
             header,
-            src
-         };
+            src};
          spill_inst = bld.emit(SHADER_OPCODE_SEND, bld.null_reg_f(),
                                srcs, ARRAY_SIZE(srcs));
          spill_inst->mlen = 1;
@@ -997,9 +993,9 @@ brw_reg_alloc::set_spill_costs()
     * spill/unspill we'll have to do, and guess that the insides of
     * loops run 10 times.
     */
-   foreach_block_and_inst(block, brw_inst, inst, fs->cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, fs->cfg) {
       for (unsigned int i = 0; i < inst->sources; i++) {
-	 if (inst->src[i].file == VGRF)
+         if (inst->src[i].file == VGRF)
             spill_costs[inst->src[i].nr] += regs_read(devinfo, inst, i) * block_scale;
       }
 
@@ -1009,22 +1005,22 @@ brw_reg_alloc::set_spill_costs()
       /* Don't spill anything we generated while spilling */
       if (_mesa_set_search(spill_insts, inst)) {
          for (unsigned int i = 0; i < inst->sources; i++) {
-	    if (inst->src[i].file == VGRF)
+            if (inst->src[i].file == VGRF)
                spill_costs[inst->src[i].nr] = INFINITY;
          }
-	 if (inst->dst.file == VGRF)
+         if (inst->dst.file == VGRF)
             spill_costs[inst->dst.nr] = INFINITY;
       }
 
       switch (inst->opcode) {
 
       case BRW_OPCODE_DO:
-	 block_scale *= 10;
-	 break;
+         block_scale *= 10;
+         break;
 
       case BRW_OPCODE_WHILE:
-	 block_scale /= 10;
-	 break;
+         block_scale /= 10;
+         break;
 
       case BRW_OPCODE_IF:
          block_scale *= 0.5;
@@ -1035,7 +1031,7 @@ brw_reg_alloc::set_spill_costs()
          break;
 
       default:
-	 break;
+         break;
       }
    }
 
@@ -1092,7 +1088,7 @@ brw_reg_alloc::alloc_spill_reg(unsigned size, int ip)
    assert(n == first_vgrf_node + vgrf);
    assert(n == first_spill_node + spill_node_count);
 
-   brw_range spill_reg_range{ ip - 1, ip + 2 };
+   brw_range spill_reg_range{ip - 1, ip + 2};
    setup_live_interference(n, spill_reg_range);
 
    /* Add interference between this spill node and any other spill nodes for
@@ -1146,13 +1142,13 @@ brw_reg_alloc::spill_reg(unsigned spill_reg)
       exec_node *after = inst->next;
 
       for (unsigned int i = 0; i < inst->sources; i++) {
-	 if (inst->src[i].file == VGRF &&
+         if (inst->src[i].file == VGRF &&
              inst->src[i].nr == spill_reg) {
             /* Count registers needed in units of physical registers */
             int count = align(regs_read(devinfo, inst, i), reg_unit(devinfo));
             /* Align the spilling offset the physical register size */
             int subset_spill_offset = spill_offset +
-               ROUND_DOWN_TO(inst->src[i].offset, REG_SIZE * reg_unit(devinfo));
+                                      ROUND_DOWN_TO(inst->src[i].offset, REG_SIZE * reg_unit(devinfo));
             brw_reg unspill_dst = alloc_spill_reg(count, ip);
 
             inst->src[i].nr = unspill_dst.nr;
@@ -1178,7 +1174,7 @@ brw_reg_alloc::spill_reg(unsigned spill_reg)
              */
             emit_unspill(ibld.exec_all().group(width, 0), &fs->shader_stats,
                          unspill_dst, subset_spill_offset, count, ip);
-	 }
+         }
       }
 
       if (inst->dst.file == VGRF &&
@@ -1188,7 +1184,7 @@ brw_reg_alloc::spill_reg(unsigned spill_reg)
          int count = align(regs_written(inst), reg_unit(devinfo));
          /* Align the spilling offset the physical register size */
          int subset_spill_offset = spill_offset +
-            ROUND_DOWN_TO(inst->dst.offset, reg_unit(devinfo) * REG_SIZE);
+                                   ROUND_DOWN_TO(inst->dst.offset, reg_unit(devinfo) * REG_SIZE);
          brw_reg spill_src = alloc_spill_reg(count, ip);
 
          inst->dst.nr = spill_src.nr;
@@ -1213,9 +1209,9 @@ brw_reg_alloc::spill_reg(unsigned spill_reg)
           * spills.
           */
          const unsigned width = 8 * reg_unit(devinfo) *
-            DIV_ROUND_UP(MIN2(inst->dst.component_size(inst->exec_size),
-                              spill_max_size(fs) * REG_SIZE),
-                         reg_unit(devinfo) * REG_SIZE);
+                                DIV_ROUND_UP(MIN2(inst->dst.component_size(inst->exec_size),
+                                                  spill_max_size(fs) * REG_SIZE),
+                                             reg_unit(devinfo) * REG_SIZE);
 
          /* Spills should only write data initialized by the instruction for
           * whichever channels are enabled in the execution mask.  If that's
@@ -1230,13 +1226,13 @@ brw_reg_alloc::spill_reg(unsigned spill_reg)
          /* Builder used to emit the scratch messages. */
          const brw_builder ubld = ibld.exec_all(!per_channel).group(width, 0);
 
-	 /* If our write is going to affect just part of the
+         /* If our write is going to affect just part of the
           * regs_written(inst), then we need to unspill the destination since
           * we write back out all of the regs_written().  If the original
           * instruction had force_writemask_all set and is not a partial
           * write, there should be no need for the unspill since the
           * instruction will be overwriting the whole destination in any case.
-	  */
+          */
          if (inst->is_partial_write(reg_unit(devinfo) * REG_SIZE) ||
              (!inst->force_writemask_all && !per_channel))
             emit_unspill(ubld, &fs->shader_stats, spill_src,
@@ -1320,11 +1316,11 @@ brw_reg_alloc::assign_regs(bool allow_spilling, bool spill_all)
 
       hw_reg_mapping[i] = reg;
       fs->grf_used = MAX2(fs->grf_used,
-			  hw_reg_mapping[i] + DIV_ROUND_UP(fs->alloc.sizes[i],
+                          hw_reg_mapping[i] + DIV_ROUND_UP(fs->alloc.sizes[i],
                                                            reg_unit(devinfo)));
    }
 
-   foreach_block_and_inst(block, brw_inst, inst, fs->cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, fs->cfg) {
       assign_reg(devinfo, hw_reg_mapping, &inst->dst);
       for (int i = 0; i < inst->sources; i++) {
          assign_reg(devinfo, hw_reg_mapping, &inst->src[i]);

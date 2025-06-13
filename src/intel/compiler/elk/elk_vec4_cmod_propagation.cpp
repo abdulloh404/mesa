@@ -52,7 +52,7 @@ opt_cmod_propagation_local(elk_bblock_t *block, vec4_visitor *v)
    bool progress = false;
    UNUSED int ip = block->end_ip + 1;
 
-   foreach_inst_in_block_reverse_safe(vec4_instruction, inst, block) {
+   foreach_inst_in_block_reverse_safe (vec4_instruction, inst, block) {
       ip--;
 
       if ((inst->opcode != ELK_OPCODE_AND &&
@@ -82,7 +82,7 @@ opt_cmod_propagation_local(elk_bblock_t *block, vec4_visitor *v)
          continue;
 
       bool read_flag = false;
-      foreach_inst_in_block_reverse_starting_from(vec4_instruction, scan_inst, inst) {
+      foreach_inst_in_block_reverse_starting_from (vec4_instruction, scan_inst, inst) {
          /* A CMP with a second source of zero can match with anything.  A CMP
           * with a second source that is not zero can only match with an ADD
           * instruction.
@@ -352,7 +352,7 @@ vec4_visitor::opt_cmod_propagation()
 {
    bool progress = false;
 
-   foreach_block_reverse(block, cfg) {
+   foreach_block_reverse (block, cfg) {
       progress = opt_cmod_propagation_local(block, this) || progress;
    }
 

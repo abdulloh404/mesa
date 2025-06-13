@@ -129,7 +129,8 @@ print_help(const char *progname, FILE *file)
            progname);
 }
 
-int main(int argc, char *argv[])
+int
+main(int argc, char *argv[])
 {
    FILE *fp = NULL;
    void *assembly = NULL;
@@ -141,12 +142,11 @@ int main(int argc, char *argv[])
 
    bool help = false;
    const struct option i965_disasm_opts[] = {
-      { "help",          no_argument,       (int *) &help,      true },
-      { "input-path",    required_argument, NULL,               'i' },
-      { "type",          required_argument, NULL,               't' },
-      { "gen",           required_argument, NULL,               'g'},
-      { NULL,            0,                 NULL,                0 }
-   };
+      {"help", no_argument, (int *)&help, true},
+      {"input-path", required_argument, NULL, 'i'},
+      {"type", required_argument, NULL, 't'},
+      {"gen", required_argument, NULL, 'g'},
+      {NULL, 0, NULL, 0}};
 
    while ((c = getopt_long(argc, argv, ":i:t:g:h", i965_disasm_opts, NULL)) != -1) {
       switch (c) {
@@ -154,7 +154,8 @@ int main(int argc, char *argv[])
          const int id = intel_device_name_to_pci_device_id(optarg);
          if (id < 0) {
             fprintf(stderr, "can't parse gen: '%s', expected 3 letter "
-                            "platform name\n", optarg);
+                            "platform name\n",
+                    optarg);
             goto end;
          } else {
             pci_id = id;
@@ -225,9 +226,9 @@ int main(int argc, char *argv[])
 
    if (!assembly) {
       if (end)
-        fprintf(stderr, "Unable to allocate buffer to read input file\n");
+         fprintf(stderr, "Unable to allocate buffer to read input file\n");
       else
-        fprintf(stderr, "Failed to read input file\n");
+         fprintf(stderr, "Failed to read input file\n");
 
       goto end;
    }

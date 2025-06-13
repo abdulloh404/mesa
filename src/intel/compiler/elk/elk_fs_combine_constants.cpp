@@ -175,20 +175,20 @@ struct combine_constants_user {
 };
 
 class combine_constants_result {
-public:
+ public:
    combine_constants_result(unsigned num_candidates, bool &success)
-      : num_values_to_emit(0), user_map(NULL)
+       : num_values_to_emit(0), user_map(NULL)
    {
-      user_map = (struct combine_constants_user *) calloc(num_candidates,
-                                                          sizeof(user_map[0]));
+      user_map = (struct combine_constants_user *)calloc(num_candidates,
+                                                         sizeof(user_map[0]));
 
       /* In the worst case, the number of output values will be equal to the
        * number of input values.  Allocate a buffer that is known to be large
        * enough now, and it can be reduced later.
        */
       values_to_emit =
-         (struct combine_constants_value *) calloc(num_candidates,
-                                                   sizeof(values_to_emit[0]));
+         (struct combine_constants_value *)calloc(num_candidates,
+                                                  sizeof(values_to_emit[0]));
 
       success = (user_map != NULL && values_to_emit != NULL);
    }
@@ -201,7 +201,7 @@ public:
       free(user_map);
    }
 
-   combine_constants_result & operator=(const combine_constants_result &) = delete;
+   combine_constants_result &operator=(const combine_constants_result &) = delete;
 
    void append_value(const nir_const_value &value, unsigned bit_size)
    {
@@ -218,14 +218,14 @@ public:
    struct combine_constants_user *user_map;
 };
 
-#define VALUE_INDEX                  0
-#define FLOAT_NEG_INDEX              1
-#define INT_NEG_INDEX                2
-#define MAX_NUM_REACHABLE            3
+#define VALUE_INDEX       0
+#define FLOAT_NEG_INDEX   1
+#define INT_NEG_INDEX     2
+#define MAX_NUM_REACHABLE 3
 
-#define VALUE_EXISTS                 (1 << VALUE_INDEX)
-#define FLOAT_NEG_EXISTS             (1 << FLOAT_NEG_INDEX)
-#define INT_NEG_EXISTS               (1 << INT_NEG_INDEX)
+#define VALUE_EXISTS     (1 << VALUE_INDEX)
+#define FLOAT_NEG_EXISTS (1 << FLOAT_NEG_INDEX)
+#define INT_NEG_EXISTS   (1 << INT_NEG_INDEX)
 
 static bool
 negation_exists(nir_const_value v, unsigned bit_size,
@@ -270,7 +270,9 @@ negate(nir_const_value v, unsigned bit_size, enum interpreted_type base_type)
    /* either_type does not make sense in this context. */
    assert(base_type == float_only || base_type == integer_only);
 
-   nir_const_value ret = { 0, };
+   nir_const_value ret = {
+      0,
+   };
 
    switch (bit_size) {
    case 8:
@@ -312,7 +314,9 @@ absolute(nir_const_value v, unsigned bit_size, enum interpreted_type base_type)
    /* either_type does not make sense in this context. */
    assert(base_type == float_only || base_type == integer_only);
 
-   nir_const_value ret = { 0, };
+   nir_const_value ret = {
+      0,
+   };
 
    switch (bit_size) {
    case 8:
@@ -339,10 +343,10 @@ absolute(nir_const_value v, unsigned bit_size, enum interpreted_type base_type)
          ret.f64 = fabs(v.f64);
       else {
          if (sizeof(v.i64) == sizeof(long int)) {
-            ret.i64 = labs((long int) v.i64);
+            ret.i64 = labs((long int)v.i64);
          } else {
             assert(sizeof(v.i64) == sizeof(long long int));
-            ret.i64 = llabs((long long int) v.i64);
+            ret.i64 = llabs((long long int)v.i64);
          }
       }
       break;
@@ -518,7 +522,7 @@ combine_constants_greedy(struct value *candidates, unsigned num_candidates)
    }
 
    BITSET_WORD *remain =
-      (BITSET_WORD *) calloc(BITSET_WORDS(num_candidates), sizeof(remain[0]));
+      (BITSET_WORD *)calloc(BITSET_WORDS(num_candidates), sizeof(remain[0]));
 
    if (remain == NULL) {
       delete result;
@@ -559,7 +563,7 @@ combine_constants_greedy(struct value *candidates, unsigned num_candidates)
    /* The second pass handles all values that must be emitted and for which a
     * negation can exist.
     */
-   BITSET_FOREACH_SET(i, remain, num_candidates) {
+   BITSET_FOREACH_SET (i, remain, num_candidates) {
       if (candidates[i].allow_one_constant)
          continue;
 
@@ -579,7 +583,7 @@ combine_constants_greedy(struct value *candidates, unsigned num_candidates)
    /* The third pass handles all of the values that may not have to be
     * emitted.  These are the values where allow_one_constant is set.
     */
-   BITSET_FOREACH_SET(i, remain, num_candidates) {
+   BITSET_FOREACH_SET (i, remain, num_candidates) {
       assert(candidates[i].allow_one_constant);
 
       /* The BITSET_FOREACH_SET macro does not detect changes to the bitset
@@ -617,7 +621,7 @@ combine_constants_greedy(struct value *candidates, unsigned num_candidates)
    if (result->num_values_to_emit < num_candidates) {
       result->values_to_emit = (struct combine_constants_value *)
          realloc(result->values_to_emit, sizeof(result->values_to_emit[0]) *
-                 result->num_values_to_emit);
+                                            result->num_values_to_emit);
 
       /* Is it even possible for a reducing realloc to fail? */
       assert(result->values_to_emit != NULL);
@@ -736,18 +740,18 @@ combine_constants_greedy(struct value *candidates, unsigned num_candidates)
 #ifndef NDEBUG
    bool pass = true;
 
-   BITSET_FOREACH_SET(i, remain, num_candidates) {
+   BITSET_FOREACH_SET (i, remain, num_candidates) {
       fprintf(stderr, "candidate %d was not processed: { "
-              ".b = %s, "
-              ".f32 = %f, .f64 = %g, "
-              ".i8 = %d, .u8 = 0x%02x, "
-              ".i16 = %d, .u16 = 0x%04x, "
-              ".i32 = %d, .u32 = 0x%08x, "
-              ".i64 = %" PRId64 ", .u64 = 0x%016" PRIx64 " }\n",
+                      ".b = %s, "
+                      ".f32 = %f, .f64 = %g, "
+                      ".i8 = %d, .u8 = 0x%02x, "
+                      ".i16 = %d, .u16 = 0x%04x, "
+                      ".i32 = %d, .u32 = 0x%08x, "
+                      ".i64 = %" PRId64 ", .u64 = 0x%016" PRIx64 " }\n",
               i,
               candidates[i].value.b ? "true" : "false",
               candidates[i].value.f32, candidates[i].value.f64,
-              candidates[i].value.i8,  candidates[i].value.u8,
+              candidates[i].value.i8, candidates[i].value.u8,
               candidates[i].value.i16, candidates[i].value.u16,
               candidates[i].value.i32, candidates[i].value.u32,
               candidates[i].value.i64, candidates[i].value.u64);
@@ -811,7 +815,9 @@ struct reg_link {
    DECLARE_RALLOC_CXX_OPERATORS(reg_link)
 
    reg_link(elk_fs_inst *inst, unsigned src, bool negate, enum interpreted_type type)
-   : inst(inst), src(src), negate(negate), type(type) {}
+       : inst(inst), src(src), negate(negate), type(type)
+   {
+   }
 
    struct exec_node link;
    elk_fs_inst *inst;
@@ -824,7 +830,7 @@ static struct exec_node *
 link(void *mem_ctx, elk_fs_inst *inst, unsigned src, bool negate,
      enum interpreted_type type)
 {
-   reg_link *l = new(mem_ctx) reg_link(inst, src, negate, type);
+   reg_link *l = new (mem_ctx) reg_link(inst, src, negate, type);
    return &l->link;
 }
 
@@ -938,7 +944,7 @@ box_instruction(struct table *table, void *mem_ctx, elk_fs_inst *inst,
    assert(table->num_boxes < table->size_boxes);
 
    const unsigned idx = table->num_boxes++;
-   fs_inst_box *ib =  &table->boxes[idx];
+   fs_inst_box *ib = &table->boxes[idx];
 
    ib->inst = inst;
    ib->block = block;
@@ -1172,9 +1178,9 @@ parcel_out_registers(struct imm *imm, unsigned len, const elk_bblock_t *cur_bloc
             const unsigned width = ver == 8 && imm[i].is_half_float ? 2 : 1;
 
             const elk_fs_reg reg = allocate_slots(regs, num_regs,
-                                              imm[i].size * width,
-                                              get_alignment_for_imm(&imm[i]),
-                                              alloc);
+                                                  imm[i].size * width,
+                                                  get_alignment_for_imm(&imm[i]),
+                                                  alloc);
 
             imm[i].nr = reg.nr;
             imm[i].subreg_offset = reg.offset;
@@ -1222,7 +1228,7 @@ elk_fs_visitor::opt_combine_constants()
     * constant is used by coissueable instructions or instructions that cannot
     * take immediate arguments.
     */
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       ip++;
 
       switch (inst->opcode) {
@@ -1350,11 +1356,11 @@ elk_fs_visitor::opt_combine_constants()
       imm->first_use_ip = UINT16_MAX;
       imm->last_use_ip = 0;
 
-      imm->uses = new(const_ctx) exec_list;
+      imm->uses = new (const_ctx) exec_list;
 
       const unsigned first_user = result->values_to_emit[i].first_user;
       const unsigned last_user = first_user +
-         result->values_to_emit[i].num_users;
+                                 result->values_to_emit[i].num_users;
 
       for (unsigned j = first_user; j < last_user; j++) {
          const unsigned idx = table.values[result->user_map[j].index].instr_index;
@@ -1384,7 +1390,7 @@ elk_fs_visitor::opt_combine_constants()
             imm->used_in_single_block = true;
          } else {
             elk_bblock_t *intersection = idom.intersect(ib->block,
-                                                    imm->block);
+                                                        imm->block);
 
             if (ib->block != imm->block)
                imm->used_in_single_block = false;
@@ -1437,14 +1443,14 @@ elk_fs_visitor::opt_combine_constants()
 
    if (devinfo->ver > 7) {
       struct register_allocation *regs =
-         (struct register_allocation *) calloc(table.len, sizeof(regs[0]));
+         (struct register_allocation *)calloc(table.len, sizeof(regs[0]));
 
       for (int i = 0; i < table.len; i++) {
          regs[i].nr = UINT_MAX;
          regs[i].avail = 0xffff;
       }
 
-      foreach_block(block, cfg) {
+      foreach_block (block, cfg) {
          parcel_out_registers(table.imm, table.len, block, regs, table.len,
                               alloc, devinfo->ver);
       }
@@ -1568,7 +1574,7 @@ elk_fs_visitor::opt_combine_constants()
 
    /* Rewrite the immediate sources to refer to the new GRFs. */
    for (int i = 0; i < table.len; i++) {
-      foreach_list_typed(reg_link, link, link, table.imm[i].uses) {
+      foreach_list_typed (reg_link, link, link, table.imm[i].uses) {
          elk_fs_reg *reg = &link->inst->src[link->src];
 
          if (link->inst->opcode == ELK_OPCODE_SEL) {
@@ -1630,11 +1636,11 @@ elk_fs_visitor::opt_combine_constants()
             assert(reg->d == table.imm[i].d);
             break;
          case ELK_REGISTER_TYPE_W:
-            assert(abs((int16_t) (reg->d & 0xffff)) == table.imm[i].w);
+            assert(abs((int16_t)(reg->d & 0xffff)) == table.imm[i].w);
             break;
          case ELK_REGISTER_TYPE_UW:
             assert(!link->negate);
-            assert((reg->ud & 0xffffu) == (uint16_t) table.imm[i].w);
+            assert((reg->ud & 0xffffu) == (uint16_t)table.imm[i].w);
             break;
          default:
             break;
@@ -1724,7 +1730,7 @@ elk_fs_visitor::opt_combine_constants()
        * to pull them back before rebuilding the CFG.
        */
       assert(exec_list_length(&instructions) == 0);
-      foreach_block(block, cfg) {
+      foreach_block (block, cfg) {
          exec_list_append(&instructions, &block->instructions);
       }
 

@@ -48,9 +48,9 @@ struct blorp_blit_vars {
 
 static void
 blorp_blit_vars_init(nir_builder *b, struct blorp_blit_vars *v,
-                         const struct blorp_blit_prog_key *key)
+                     const struct blorp_blit_prog_key *key)
 {
-#define LOAD_INPUT(name, type)\
+#define LOAD_INPUT(name, type) \
    v->v_##name = BLORP_CREATE_NIR_INPUT(b->shader, name, type);
 
    LOAD_INPUT(bounds_rect, glsl_vec4_type())
@@ -124,9 +124,9 @@ blorp_blit_apply_transform(nir_builder *b, nir_def *src_pos,
    nir_def *coord_transform = nir_load_var(b, v->v_coord_transform);
 
    nir_def *offset = nir_vec2(b, nir_channel(b, coord_transform, 1),
-                                     nir_channel(b, coord_transform, 3));
+                              nir_channel(b, coord_transform, 3));
    nir_def *mul = nir_vec2(b, nir_channel(b, coord_transform, 0),
-                                  nir_channel(b, coord_transform, 2));
+                           nir_channel(b, coord_transform, 2));
 
    return nir_fadd(b, nir_fmul(b, src_pos, mul), offset);
 }
@@ -155,10 +155,10 @@ blorp_create_nir_tex_instr(nir_builder *b, struct blorp_blit_vars *v,
    if (op == nir_texop_txf || op == nir_texop_txf_ms ||
        op == nir_texop_txf_ms_mcs_intel) {
       pos = nir_vec3(b, nir_channel(b, pos, 0), nir_channel(b, pos, 1),
-                        nir_f2i32(b, nir_load_var(b, v->v_src_z)));
+                     nir_f2i32(b, nir_load_var(b, v->v_src_z)));
    } else {
       pos = nir_vec3(b, nir_channel(b, pos, 0), nir_channel(b, pos, 1),
-                        nir_load_var(b, v->v_src_z));
+                     nir_load_var(b, v->v_src_z));
    }
 
    tex->src[0] = nir_tex_src_for_ssa(nir_tex_src_coord, pos);
@@ -365,8 +365,7 @@ blorp_nir_encode_msaa(nir_builder *b, nir_def *pos,
    case ISL_MSAA_LAYOUT_INTERLEAVED: {
       nir_def *x_in = nir_channel(b, pos, 0);
       nir_def *y_in = nir_channel(b, pos, 1);
-      nir_def *s_in = pos->num_components == 2 ? nir_imm_int(b, 0) :
-                                                     nir_channel(b, pos, 2);
+      nir_def *s_in = pos->num_components == 2 ? nir_imm_int(b, 0) : nir_channel(b, pos, 2);
 
       nir_def *x_out = nir_imm_int(b, 0);
       nir_def *y_out = nir_imm_int(b, 0);
@@ -544,7 +543,8 @@ blorp_nir_decode_msaa(nir_builder *b, nir_def *pos,
  * count_trailing_one_bits(7) == 3
  * count_trailing_one_bits(11) == 2
  */
-static inline int count_trailing_one_bits(unsigned value)
+static inline int
+count_trailing_one_bits(unsigned value)
 {
 #ifdef HAVE___BUILTIN_CTZ
    return __builtin_ctz(~value);
@@ -576,19 +576,33 @@ blorp_nir_combine_samples(nir_builder *b, struct blorp_blit_vars *v,
 
    case BLORP_FILTER_MIN_SAMPLE:
       switch (dst_type) {
-      case nir_type_int:   combine_op = nir_op_imin;  break;
-      case nir_type_uint:  combine_op = nir_op_umin;  break;
-      case nir_type_float: combine_op = nir_op_fmin;  break;
-      default: unreachable("Invalid dst_type");
+      case nir_type_int:
+         combine_op = nir_op_imin;
+         break;
+      case nir_type_uint:
+         combine_op = nir_op_umin;
+         break;
+      case nir_type_float:
+         combine_op = nir_op_fmin;
+         break;
+      default:
+         unreachable("Invalid dst_type");
       }
       break;
 
    case BLORP_FILTER_MAX_SAMPLE:
       switch (dst_type) {
-      case nir_type_int:   combine_op = nir_op_imax;  break;
-      case nir_type_uint:  combine_op = nir_op_umax;  break;
-      case nir_type_float: combine_op = nir_op_fmax;  break;
-      default: unreachable("Invalid dst_type");
+      case nir_type_int:
+         combine_op = nir_op_imax;
+         break;
+      case nir_type_uint:
+         combine_op = nir_op_umax;
+         break;
+      case nir_type_float:
+         combine_op = nir_op_fmax;
+         break;
+      default:
+         unreachable("Invalid dst_type");
       }
       break;
 
@@ -639,8 +653,8 @@ blorp_nir_combine_samples(nir_builder *b, struct blorp_blit_vars *v,
       assert(stack_depth < ARRAY_SIZE(texture_data));
 
       nir_def *ms_pos = nir_vec3(b, nir_channel(b, pos, 0),
-                                        nir_channel(b, pos, 1),
-                                        nir_imm_int(b, i));
+                                 nir_channel(b, pos, 1),
+                                 nir_imm_int(b, i));
       texture_data[stack_depth++] = blorp_nir_txf_ms(b, v, ms_pos, mcs, dst_type);
 
       if (i == 0 && isl_aux_usage_has_mcs(tex_aux_usage)) {
@@ -666,7 +680,7 @@ blorp_nir_combine_samples(nir_builder *b, struct blorp_blit_vars *v,
          nir_def *mcs_zero = nir_ieq_imm(b, nir_channel(b, mcs, 0), 0);
          if (tex_samples == 16) {
             mcs_zero = nir_iand(b, mcs_zero,
-               nir_ieq_imm(b, nir_channel(b, mcs, 1), 0));
+                                nir_ieq_imm(b, nir_channel(b, mcs, 1), 0));
          }
          nir_def *mcs_clear =
             blorp_nir_mcs_is_clear_color(b, mcs, tex_samples);
@@ -684,9 +698,9 @@ blorp_nir_combine_samples(nir_builder *b, struct blorp_blit_vars *v,
 
          texture_data[stack_depth - 1] =
             nir_build_alu(b, combine_op,
-                             texture_data[stack_depth - 1],
-                             texture_data[stack_depth],
-                             NULL, NULL);
+                          texture_data[stack_depth - 1],
+                          texture_data[stack_depth],
+                          NULL, NULL);
       }
    }
 
@@ -729,7 +743,7 @@ blorp_nir_manual_blend_bilinear(nir_builder *b, nir_def *pos,
     * texels on texture edges.
     */
    pos_xy = nir_fmin(b, nir_fmax(b, pos_xy, nir_imm_float(b, 0.0)),
-                        nir_trim_vector(b, rect_grid, 2));
+                     nir_trim_vector(b, rect_grid, 2));
 
    /* Store the fractional parts to be used as bilinear interpolation
     * coefficients.
@@ -808,41 +822,36 @@ blorp_nir_manual_blend_bilinear(nir_builder *b, nir_def *pos,
        */
       nir_def *frac = nir_ffract(b, sample_coords);
       nir_def *sample =
-         nir_fdot2(b, frac, nir_imm_vec2(b, key->x_scale,
-                                            key->x_scale * key->y_scale));
+         nir_fdot2(b, frac, nir_imm_vec2(b, key->x_scale, key->x_scale * key->y_scale));
       sample = nir_f2i32(b, sample);
 
       if (tex_samples == 2) {
          sample = nir_isub_imm(b, 1, sample);
       } else if (tex_samples == 8) {
-         sample = nir_iand_imm(b, nir_ishr(b, nir_imm_int(b, 0x64210573),
-                                           nir_ishl_imm(b, sample, 2)),
+         sample = nir_iand_imm(b, nir_ishr(b, nir_imm_int(b, 0x64210573), nir_ishl_imm(b, sample, 2)),
                                0xf);
       } else if (tex_samples == 16) {
          nir_def *sample_low =
-            nir_iand_imm(b, nir_ishr(b, nir_imm_int(b, 0xd31479af),
-                                     nir_ishl_imm(b, sample, 2)),
+            nir_iand_imm(b, nir_ishr(b, nir_imm_int(b, 0xd31479af), nir_ishl_imm(b, sample, 2)),
                          0xf);
          nir_def *sample_high =
-            nir_iand_imm(b, nir_ishr(b, nir_imm_int(b, 0xe58b602c),
-                                     nir_ishl_imm(b, nir_iadd_imm(b, sample, -8),
-                                                  2)),
+            nir_iand_imm(b, nir_ishr(b, nir_imm_int(b, 0xe58b602c), nir_ishl_imm(b, nir_iadd_imm(b, sample, -8), 2)),
                          0xf);
 
          sample = nir_bcsel(b, nir_ilt_imm(b, sample, 8),
                             sample_low, sample_high);
       }
       nir_def *pos_ms = nir_vec3(b, nir_channel(b, sample_coords_int, 0),
-                                        nir_channel(b, sample_coords_int, 1),
-                                        sample);
+                                 nir_channel(b, sample_coords_int, 1),
+                                 sample);
       tex_data[i] = blorp_nir_txf_ms(b, v, pos_ms, mcs, key->texture_data_type);
    }
 
    nir_def *frac_x = nir_channel(b, frac_xy, 0);
    nir_def *frac_y = nir_channel(b, frac_xy, 1);
    return nir_flrp(b, nir_flrp(b, tex_data[0], tex_data[1], frac_x),
-                      nir_flrp(b, tex_data[2], tex_data[3], frac_x),
-                      frac_y);
+                   nir_flrp(b, tex_data[2], tex_data[3], frac_x),
+                   frac_y);
 }
 
 /** Perform a color bit-cast operation
@@ -883,7 +892,7 @@ bit_cast_color(struct nir_builder *b, nir_def *color,
          const unsigned chan_start_bit = src_fmtl->channels_array[c].start_bit;
          const unsigned chan_bits = src_fmtl->channels_array[c].bits;
 
-         nir_def *chan =  nir_channel(b, color, c);
+         nir_def *chan = nir_channel(b, color, c);
          if (src_fmtl->channels_array[c].type == ISL_UNORM) {
 
             /* Don't touch the alpha channel */
@@ -896,7 +905,7 @@ bit_cast_color(struct nir_builder *b, nir_def *color,
          packed = nir_ior(b, packed, nir_shift_imm(b, chan, chan_start_bit));
       }
 
-      nir_def *chans[4] = { };
+      nir_def *chans[4] = {};
       for (unsigned c = 0; c < 4; c++) {
          if (dst_fmtl->channels_array[c].bits == 0) {
             chans[c] = nir_imm_int(b, 0);
@@ -906,13 +915,11 @@ bit_cast_color(struct nir_builder *b, nir_def *color,
          const unsigned chan_start_bit = dst_fmtl->channels_array[c].start_bit;
          const unsigned chan_bits = dst_fmtl->channels_array[c].bits;
          chans[c] = nir_iand_imm(b, nir_shift_imm(b, packed, -(int)chan_start_bit),
-                                    BITFIELD_MASK(chan_bits));
+                                 BITFIELD_MASK(chan_bits));
 
          if (dst_fmtl->channels_array[c].type == ISL_UNORM) {
             chans[c] =
-               dst_fmtl->format == ISL_FORMAT_R24_UNORM_X8_TYPELESS ?
-               nir_format_unorm_to_float_precise(b, chans[c], &chan_bits) :
-               nir_format_unorm_to_float(b, chans[c], &chan_bits);
+               dst_fmtl->format == ISL_FORMAT_R24_UNORM_X8_TYPELESS ? nir_format_unorm_to_float_precise(b, chans[c], &chan_bits) : nir_format_unorm_to_float(b, chans[c], &chan_bits);
 
             /* Don't touch the alpha channel */
             if (c < 3 && dst_fmtl->colorspace == ISL_COLORSPACE_SRGB)
@@ -951,7 +958,7 @@ bit_cast_color(struct nir_builder *b, nir_def *color,
 
    /* Blorp likes to assume that colors are vec4s */
    nir_def *u = nir_undef(b, 1, 32);
-   nir_def *chans[4] = { u, u, u, u };
+   nir_def *chans[4] = {u, u, u, u};
    for (unsigned i = 0; i < color->num_components; i++)
       chans[i] = nir_channel(b, color, i);
    return nir_vec4(b, chans[0], chans[1], chans[2], chans[3]);
@@ -1170,8 +1177,8 @@ convert_color(struct nir_builder *b, nir_def *color,
  */
 static nir_shader *
 blorp_build_nir_shader(struct blorp_context *blorp,
-                           struct blorp_batch *batch, void *mem_ctx,
-                           const struct blorp_blit_prog_key *key)
+                       struct blorp_batch *batch, void *mem_ctx,
+                       const struct blorp_blit_prog_key *key)
 {
    const struct intel_device_info *devinfo = blorp->isl_dev->info;
    nir_def *src_pos, *dst_pos, *color;
@@ -1214,9 +1221,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    struct blorp_blit_vars v;
    blorp_blit_vars_init(&b, &v, key);
 
-   dst_pos = compute ?
-      blorp_blit_get_cs_dst_coords(&b, key, &v) :
-      blorp_blit_get_frag_coords(&b, key, &v);
+   dst_pos = compute ? blorp_blit_get_cs_dst_coords(&b, key, &v) : blorp_blit_get_frag_coords(&b, key, &v);
 
    /* Render target and texture hardware don't support W tiling until Gfx8. */
    const bool rt_tiled_w = false;
@@ -1257,7 +1262,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       nir_def *dst_x = nir_channel(&b, dst_pos, 0);
       comp = nir_umod_imm(&b, dst_x, 3);
       dst_pos = nir_vec2(&b, nir_idiv(&b, dst_x, nir_imm_int(&b, 3)),
-                             nir_channel(&b, dst_pos, 1));
+                         nir_channel(&b, dst_pos, 1));
    }
 
    /* Now (X, Y, S) = decode_msaa(dst_samples, detile(dst_tiling, offset)).
@@ -1272,7 +1277,7 @@ blorp_build_nir_shader(struct blorp_context *blorp,
    if (key->use_kill) {
       nir_def *bounds_rect = nir_load_var(&b, v.v_bounds_rect);
       nir_def *in_bounds = blorp_check_in_bounds(&b, bounds_rect,
-                                                     dst_pos);
+                                                 dst_pos);
       if (!compute)
          nir_discard_if(&b, nir_inot(&b, in_bounds));
       else
@@ -1286,8 +1291,8 @@ blorp_build_nir_shader(struct blorp_context *blorp,
        * three coordinates.  Grab the original sample index.
        */
       src_pos = nir_vec3(&b, nir_channel(&b, src_pos, 0),
-                             nir_channel(&b, src_pos, 1),
-                             nir_channel(&b, dst_pos, 2));
+                         nir_channel(&b, src_pos, 1),
+                         nir_channel(&b, dst_pos, 2));
    }
 
    /* If the source image is not multisampled, then we want to fetch sample
@@ -1310,8 +1315,8 @@ blorp_build_nir_shader(struct blorp_context *blorp,
       } else {
          assert(src_pos->num_components == 3);
          src_pos = nir_vec3(&b, nir_channel(&b, nir_f2i32(&b, src_pos), 0),
-                                nir_channel(&b, nir_f2i32(&b, src_pos), 1),
-                                nir_channel(&b, src_pos, 2));
+                            nir_channel(&b, nir_f2i32(&b, src_pos), 1),
+                            nir_channel(&b, src_pos, 2));
       }
 
       /* We aren't blending, which means we just want to fetch a single
@@ -1461,10 +1466,10 @@ blorp_build_nir_shader(struct blorp_context *blorp,
 
       nir_def *color_component =
          nir_bcsel(&b, nir_ieq_imm(&b, comp, 0),
-                       nir_channel(&b, color, 0),
-                       nir_bcsel(&b, nir_ieq_imm(&b, comp, 1),
-                                     nir_channel(&b, color, 1),
-                                     nir_channel(&b, color, 2)));
+                   nir_channel(&b, color, 0),
+                   nir_bcsel(&b, nir_ieq_imm(&b, comp, 1),
+                             nir_channel(&b, color, 1),
+                             nir_channel(&b, color, 2)));
 
       nir_def *u = nir_undef(&b, 1, 32);
       color = nir_vec4(&b, color_component, u, u, u);
@@ -1555,7 +1560,7 @@ blorp_get_blit_kernel_cs(struct blorp_batch *batch,
    void *mem_ctx = ralloc_context(NULL);
 
    nir_shader *nir = blorp_build_nir_shader(blorp, batch, mem_ctx,
-                                                prog_key);
+                                            prog_key);
    nir->info.name = ralloc_strdup(nir, "BLORP-gpgpu-blit");
    blorp_set_cs_dims(nir, prog_key->local_y);
 
@@ -1861,10 +1866,10 @@ surf_fake_rgb_with_red(const struct isl_device *isl_dev,
 
 enum blit_shrink_status {
    BLIT_NO_SHRINK = 0,
-   BLIT_SRC_WIDTH_SHRINK   = (1 << 0),
-   BLIT_DST_WIDTH_SHRINK   = (1 << 1),
-   BLIT_SRC_HEIGHT_SHRINK  = (1 << 2),
-   BLIT_DST_HEIGHT_SHRINK  = (1 << 3),
+   BLIT_SRC_WIDTH_SHRINK = (1 << 0),
+   BLIT_DST_WIDTH_SHRINK = (1 << 1),
+   BLIT_SRC_HEIGHT_SHRINK = (1 << 2),
+   BLIT_DST_HEIGHT_SHRINK = (1 << 3),
 };
 
 /* Try to blit. If the surface parameters exceed the size allowed by hardware,
@@ -1933,14 +1938,13 @@ try_blorp_blit(struct blorp_batch *batch,
    params->y1 = params->wm_inputs.bounds_rect.y1 = round(coords->y.dst1);
 
    blorp_setup_coord_transform(&params->wm_inputs.coord_transform[0],
-                                   coords->x.src0, coords->x.src1,
-                                   coords->x.dst0, coords->x.dst1,
-                                   coords->x.mirror);
+                               coords->x.src0, coords->x.src1,
+                               coords->x.dst0, coords->x.dst1,
+                               coords->x.mirror);
    blorp_setup_coord_transform(&params->wm_inputs.coord_transform[1],
-                                   coords->y.src0, coords->y.src1,
-                                   coords->y.dst0, coords->y.dst1,
-                                   coords->y.mirror);
-
+                               coords->y.src0, coords->y.src1,
+                               coords->y.dst0, coords->y.dst1,
+                               coords->y.mirror);
 
    if (devinfo->ver == 4) {
       /* The MinLOD and MinimumArrayElement don't work properly for cube maps.
@@ -2079,7 +2083,7 @@ try_blorp_blit(struct blorp_batch *batch,
     * SURFACE_STATE.
     */
    key->tex_samples = params->src.surf.samples;
-   key->rt_samples  = params->dst.surf.samples;
+   key->rt_samples = params->dst.surf.samples;
 
    /* tex_layout and rt_layout indicate the MSAA layout the GPU pipeline will
     * use to access the source and destination surfaces.
@@ -2136,8 +2140,7 @@ try_blorp_blit(struct blorp_batch *batch,
               key->dst_usage != ISL_SURF_USAGE_DEPTH_BIT) {
       key->dst_format = params->dst.view.format;
       params->dst.view.format = ISL_FORMAT_R32_UINT;
-   } else if (!isl_format_supports_rendering(devinfo, params->dst.view.format)
-              && params->dst.view.format == ISL_FORMAT_A4B4G4R4_UNORM) {
+   } else if (!isl_format_supports_rendering(devinfo, params->dst.view.format) && params->dst.view.format == ISL_FORMAT_A4B4G4R4_UNORM) {
       params->dst.view.swizzle =
          isl_swizzle_compose(params->dst.view.swizzle,
                              ISL_SWIZZLE(ALPHA, RED, GREEN, BLUE));
@@ -2268,7 +2271,7 @@ adjust_split_source_coords(const struct blt_axis *orig,
 static struct isl_extent2d
 get_px_size_sa(const struct isl_surf *surf)
 {
-   static const struct isl_extent2d one_to_one = { .w = 1, .h = 1 };
+   static const struct isl_extent2d one_to_one = {.w = 1, .h = 1};
 
    if (surf->msaa_layout != ISL_MSAA_LAYOUT_INTERLEAVED)
       return one_to_one;
@@ -2543,9 +2546,9 @@ blorp_blit(struct blorp_batch *batch,
    }
 
    blorp_surface_info_init(batch, &params.src, src_surf, src_level,
-                               src_layer, src_format, false);
+                           src_layer, src_format, false);
    blorp_surface_info_init(batch, &params.dst, dst_surf, dst_level,
-                               dst_layer, dst_format, true);
+                           dst_layer, dst_format, true);
 
    params.src.view.swizzle = src_swizzle;
    params.dst.view.swizzle = dst_swizzle;
@@ -2555,8 +2558,7 @@ blorp_blit(struct blorp_batch *batch,
 
    struct blorp_blit_prog_key key = {
       .base = BLORP_BASE_KEY_INIT(BLORP_SHADER_TYPE_BLIT),
-      .base.shader_pipeline = compute ? BLORP_SHADER_PIPELINE_COMPUTE :
-                                        BLORP_SHADER_PIPELINE_RENDER,
+      .base.shader_pipeline = compute ? BLORP_SHADER_PIPELINE_COMPUTE : BLORP_SHADER_PIPELINE_RENDER,
       .filter = filter,
       .sint32_to_uint = src_fmtl->channels.r.bits == 32 &&
                         isl_format_has_sint_channel(params.src.view.format) &&
@@ -2580,10 +2582,12 @@ blorp_blit(struct blorp_batch *batch,
 
    params.wm_inputs.rect_grid.x1 =
       u_minify(params.src.surf.logical_level0_px.width, src_level) *
-      key.x_scale - 1.0f;
+         key.x_scale -
+      1.0f;
    params.wm_inputs.rect_grid.y1 =
       u_minify(params.src.surf.logical_level0_px.height, src_level) *
-      key.y_scale - 1.0f;
+         key.y_scale -
+      1.0f;
 
    struct blt_coords coords = {
       .x = {
@@ -2599,8 +2603,7 @@ blorp_blit(struct blorp_batch *batch,
          .dst0 = dst_y0,
          .dst1 = dst_y1,
          .mirror = mirror_y,
-      }
-   };
+      }};
 
    do_blorp_blit(batch, &params, &key, &coords);
 }
@@ -2623,27 +2626,43 @@ get_copy_format_for_bpb(const struct isl_device *isl_dev, unsigned bpb)
     */
    if (ISL_GFX_VER(isl_dev) >= 9) {
       switch (bpb) {
-      case 8:  return ISL_FORMAT_R8_UINT;
-      case 16: return ISL_FORMAT_R8G8_UINT;
-      case 24: return ISL_FORMAT_R8G8B8_UINT;
-      case 32: return ISL_FORMAT_R8G8B8A8_UINT;
-      case 48: return ISL_FORMAT_R16G16B16_UINT;
-      case 64: return ISL_FORMAT_R16G16B16A16_UINT;
-      case 96: return ISL_FORMAT_R32G32B32_UINT;
-      case 128:return ISL_FORMAT_R32G32B32A32_UINT;
+      case 8:
+         return ISL_FORMAT_R8_UINT;
+      case 16:
+         return ISL_FORMAT_R8G8_UINT;
+      case 24:
+         return ISL_FORMAT_R8G8B8_UINT;
+      case 32:
+         return ISL_FORMAT_R8G8B8A8_UINT;
+      case 48:
+         return ISL_FORMAT_R16G16B16_UINT;
+      case 64:
+         return ISL_FORMAT_R16G16B16A16_UINT;
+      case 96:
+         return ISL_FORMAT_R32G32B32_UINT;
+      case 128:
+         return ISL_FORMAT_R32G32B32A32_UINT;
       default:
          unreachable("Unknown format bpb");
       }
    } else {
       switch (bpb) {
-      case 8:  return ISL_FORMAT_R8_UINT;
-      case 16: return ISL_FORMAT_R8G8_UINT;
-      case 24: return ISL_FORMAT_R8G8B8_UNORM;
-      case 32: return ISL_FORMAT_R8G8B8A8_UNORM;
-      case 48: return ISL_FORMAT_R16G16B16_UNORM;
-      case 64: return ISL_FORMAT_R16G16B16A16_UNORM;
-      case 96: return ISL_FORMAT_R32G32B32_UINT;
-      case 128:return ISL_FORMAT_R32G32B32A32_UINT;
+      case 8:
+         return ISL_FORMAT_R8_UINT;
+      case 16:
+         return ISL_FORMAT_R8G8_UINT;
+      case 24:
+         return ISL_FORMAT_R8G8B8_UNORM;
+      case 32:
+         return ISL_FORMAT_R8G8B8A8_UNORM;
+      case 48:
+         return ISL_FORMAT_R16G16B16_UNORM;
+      case 64:
+         return ISL_FORMAT_R16G16B16A16_UNORM;
+      case 96:
+         return ISL_FORMAT_R32G32B32_UINT;
+      case 128:
+         return ISL_FORMAT_R32G32B32A32_UINT;
       default:
          unreachable("Unknown format bpb");
       }
@@ -2847,8 +2866,8 @@ blorp_surf_convert_to_uncompressed(const struct isl_device *isl_dev,
     * tilings don't need intratile offsets because each subresource is aligned
     * to a bpb-based tile boundary or miptail slot offset.
     */
-  if (isl_tiling_is_64(info->surf.tiling) ||
-      isl_tiling_is_std_y(info->surf.tiling)) {
+   if (isl_tiling_is_64(info->surf.tiling) ||
+       isl_tiling_is_std_y(info->surf.tiling)) {
       assert(info->tile_x_sa == 0 && info->tile_y_sa == 0);
    } else {
       assert(info->surf.dim == ISL_SURF_DIM_2D);
@@ -2913,8 +2932,8 @@ blorp_copy_get_formats(const struct isl_device *isl_dev,
               isl_surf_usage_is_depth_or_stencil(dst_surf->usage)) {
       assert(src_fmtl->bpb == dst_fmtl->bpb);
       *src_view_format =
-      *dst_view_format =
-         get_copy_format_for_bpb(isl_dev, dst_fmtl->bpb);
+         *dst_view_format =
+            get_copy_format_for_bpb(isl_dev, dst_fmtl->bpb);
    } else {
       *src_view_format =
          blorp_copy_get_color_format(isl_dev, src_surf->format);
@@ -2922,7 +2941,6 @@ blorp_copy_get_formats(const struct isl_device *isl_dev,
          blorp_copy_get_color_format(isl_dev, dst_surf->format);
    }
 }
-
 
 void
 blorp_copy(struct blorp_batch *batch,
@@ -2957,14 +2975,13 @@ blorp_copy(struct blorp_batch *batch,
    }
 
    blorp_surface_info_init(batch, &params.src, src_surf, src_level,
-                               src_layer, ISL_FORMAT_UNSUPPORTED, false);
+                           src_layer, ISL_FORMAT_UNSUPPORTED, false);
    blorp_surface_info_init(batch, &params.dst, dst_surf, dst_level,
-                               dst_layer, ISL_FORMAT_UNSUPPORTED, true);
+                           dst_layer, ISL_FORMAT_UNSUPPORTED, true);
 
    struct blorp_blit_prog_key key = {
       .base = BLORP_BASE_KEY_INIT(BLORP_SHADER_TYPE_COPY),
-      .base.shader_pipeline = compute ? BLORP_SHADER_PIPELINE_COMPUTE :
-                                        BLORP_SHADER_PIPELINE_RENDER,
+      .base.shader_pipeline = compute ? BLORP_SHADER_PIPELINE_COMPUTE : BLORP_SHADER_PIPELINE_RENDER,
       .filter = BLORP_FILTER_NONE,
       .need_src_offset = src_surf->tile_x_sa || src_surf->tile_y_sa,
       .need_dst_offset = dst_surf->tile_x_sa || dst_surf->tile_y_sa,
@@ -3076,8 +3093,7 @@ blorp_copy(struct blorp_batch *batch,
          .dst0 = dst_y,
          .dst1 = dst_y + dst_height,
          .mirror = false,
-      }
-   };
+      }};
 
    do_blorp_blit(batch, &params, &key, &coords);
 }
@@ -3102,7 +3118,8 @@ blorp_buffer_copy(struct blorp_batch *batch,
    while (size != 0) {
       isl_surf_from_mem(batch->blorp->isl_dev, &surf,
                         src_blorp_surf.addr.offset |
-                        dst_blorp_surf.addr.offset, size, ISL_TILING_LINEAR);
+                           dst_blorp_surf.addr.offset,
+                        size, ISL_TILING_LINEAR);
 
       for (int i = 0; i < surf.logical_level0_px.a; i++) {
          blorp_copy(batch,

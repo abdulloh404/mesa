@@ -32,7 +32,7 @@ class register_coalesce_vec4_test : public ::testing::Test {
    virtual void SetUp();
    virtual void TearDown();
 
-public:
+ public:
    struct elk_compiler *compiler;
    struct elk_compile_params params;
    struct intel_device_info *devinfo;
@@ -42,21 +42,19 @@ public:
    vec4_visitor *v;
 };
 
-
-class register_coalesce_vec4_visitor : public vec4_visitor
-{
-public:
+class register_coalesce_vec4_visitor : public vec4_visitor {
+ public:
    register_coalesce_vec4_visitor(struct elk_compiler *compiler,
                                   struct elk_compile_params *params,
                                   nir_shader *shader,
                                   struct elk_vue_prog_data *prog_data)
-      : vec4_visitor(compiler, params, NULL, prog_data, shader,
-                     false /* no_spills */, false)
+       : vec4_visitor(compiler, params, NULL, prog_data, shader,
+                      false /* no_spills */, false)
    {
       prog_data->dispatch_mode = INTEL_DISPATCH_MODE_4X2_DUAL_OBJECT;
    }
 
-protected:
+ protected:
    virtual dst_reg *make_reg_for_system_value(int /* location */)
    {
       unreachable("Not reached");
@@ -88,8 +86,8 @@ protected:
    }
 };
 
-
-void register_coalesce_vec4_test::SetUp()
+void
+register_coalesce_vec4_test::SetUp()
 {
    ctx = ralloc_context(NULL);
    compiler = rzalloc(ctx, struct elk_compiler);
@@ -110,7 +108,8 @@ void register_coalesce_vec4_test::SetUp()
    devinfo->verx10 = devinfo->ver * 10;
 }
 
-void register_coalesce_vec4_test::TearDown()
+void
+register_coalesce_vec4_test::TearDown()
 {
    delete v;
    v = NULL;
@@ -155,7 +154,6 @@ TEST_F(register_coalesce_vec4_test, test_compute_to_mrf)
 
    EXPECT_EQ(mul->dst.file, MRF);
 }
-
 
 TEST_F(register_coalesce_vec4_test, test_multiple_use)
 {

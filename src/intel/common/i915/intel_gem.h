@@ -127,15 +127,15 @@ intel_i915_query_alloc(int fd, uint64_t query_id, int32_t *query_length)
 
 static inline void
 intel_i915_gem_add_ext(__u64 *ptr, uint32_t ext_name,
-                  struct i915_user_extension *ext)
+                       struct i915_user_extension *ext)
 {
    __u64 *iter = ptr;
 
    while (*iter != 0) {
-      iter = (__u64 *) &((struct i915_user_extension *)(uintptr_t)*iter)->next_extension;
+      iter = (__u64 *)&((struct i915_user_extension *)(uintptr_t)*iter)->next_extension;
    }
 
    ext->name = ext_name;
 
-   *iter = (uintptr_t) ext;
+   *iter = (uintptr_t)ext;
 }

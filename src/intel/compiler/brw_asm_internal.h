@@ -32,16 +32,16 @@ extern bool compaction_warning_given;
 extern const char *input_filename;
 
 struct condition {
-   unsigned cond_modifier:4;
-   unsigned flag_reg_nr:1;
-   unsigned flag_subreg_nr:1;
+   unsigned cond_modifier : 4;
+   unsigned flag_reg_nr : 1;
+   unsigned flag_subreg_nr : 1;
 };
 
 struct predicate {
-   unsigned pred_control:4;
-   unsigned pred_inv:1;
-   unsigned flag_reg_nr:1;
-   unsigned flag_subreg_nr:1;
+   unsigned pred_control : 4;
+   unsigned pred_inv : 1;
+   unsigned flag_reg_nr : 1;
+   unsigned flag_subreg_nr : 1;
 };
 
 enum instoption_type {
@@ -60,24 +60,24 @@ struct instoption {
 
 struct options {
    uint8_t chan_offset;
-   unsigned access_mode:1;
-   unsigned compression_control:2;
-   unsigned thread_control:2;
-   unsigned branch_control:1;
-   unsigned no_dd_check:1; // Dependency control
-   unsigned no_dd_clear:1; // Dependency control
-   unsigned mask_control:1;
-   unsigned debug_control:1;
-   unsigned acc_wr_control:1;
-   unsigned end_of_thread:1;
-   unsigned compaction:1;
-   unsigned is_compr:1;
+   unsigned access_mode : 1;
+   unsigned compression_control : 2;
+   unsigned thread_control : 2;
+   unsigned branch_control : 1;
+   unsigned no_dd_check : 1; // Dependency control
+   unsigned no_dd_clear : 1; // Dependency control
+   unsigned mask_control : 1;
+   unsigned debug_control : 1;
+   unsigned acc_wr_control : 1;
+   unsigned end_of_thread : 1;
+   unsigned compaction : 1;
+   unsigned is_compr : 1;
    struct tgl_swsb depinfo;
 };
 
 struct msgdesc {
-   unsigned ex_bso:1;
-   unsigned src1_len:5;
+   unsigned ex_bso : 1;
+   unsigned src1_len : 5;
 };
 
 void brw_asm_label_set(const char *name);

@@ -128,7 +128,7 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
    remapped_outputs &= fs_inputs;
 
    /* Figure out the mapping between per-primitive and new per-vertex outputs. */
-   nir_foreach_shader_out_variable(var, nir) {
+   nir_foreach_shader_out_variable (var, nir) {
       int location = var->data.location;
 
       if (!(BITFIELD64_BIT(location) & remapped_outputs))
@@ -181,7 +181,7 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
       provoking_vertex = 2;
 
    unsigned vertices_per_primitive =
-         mesa_vertices_per_prim(nir->info.mesh.primitive_type);
+      mesa_vertices_per_prim(nir->info.mesh.primitive_type);
 
    nir_variable *primitive_count_var = copy_primitive_count_writes(nir);
 
@@ -201,53 +201,53 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
       nir_variable *primitive_indices_var = NULL;
 
       unsigned num_other_variables = 0;
-      nir_foreach_shader_out_variable(var, b.shader) {
+      nir_foreach_shader_out_variable (var, b.shader) {
          if ((BITFIELD64_BIT(var->data.location) & other_outputs) == 0)
             continue;
          num_other_variables++;
       }
 
       nir_deref_instr **per_vertex_derefs =
-            ralloc_array(mem_ctx, nir_deref_instr *, num_other_variables);
+         ralloc_array(mem_ctx, nir_deref_instr *, num_other_variables);
 
       unsigned num_per_vertex_variables = 0;
 
       unsigned processed = 0;
-      nir_foreach_shader_out_variable(var, b.shader) {
+      nir_foreach_shader_out_variable (var, b.shader) {
          if ((BITFIELD64_BIT(var->data.location) & other_outputs) == 0)
             continue;
 
          switch (var->data.location) {
-            case VARYING_SLOT_PRIMITIVE_COUNT:
-               break;
-            case VARYING_SLOT_PRIMITIVE_INDICES:
-               primitive_indices_var = var;
-               break;
-            default: {
-               const struct glsl_type *type = var->type;
-               assert(glsl_type_is_array(type));
-               const struct glsl_type *array_element_type =
-                     glsl_get_array_element(type);
+         case VARYING_SLOT_PRIMITIVE_COUNT:
+            break;
+         case VARYING_SLOT_PRIMITIVE_INDICES:
+            primitive_indices_var = var;
+            break;
+         default: {
+            const struct glsl_type *type = var->type;
+            assert(glsl_type_is_array(type));
+            const struct glsl_type *array_element_type =
+               glsl_get_array_element(type);
 
-               if (dup_vertices) {
-                  /*
-                   * Resize type of array output to make space for one extra
-                   * vertex attribute for each primitive, so we ensure that
-                   * the provoking vertex is not shared between primitives.
-                   */
-                  const struct glsl_type *new_type =
-                        glsl_array_type(array_element_type,
-                                        glsl_get_length(type) +
-                                        nir->info.mesh.max_primitives_out,
-                                        0);
+            if (dup_vertices) {
+               /*
+                * Resize type of array output to make space for one extra
+                * vertex attribute for each primitive, so we ensure that
+                * the provoking vertex is not shared between primitives.
+                */
+               const struct glsl_type *new_type =
+                  glsl_array_type(array_element_type,
+                                  glsl_get_length(type) +
+                                     nir->info.mesh.max_primitives_out,
+                                  0);
 
-                  var->type = new_type;
-               }
-
-               per_vertex_derefs[num_per_vertex_variables++] =
-                     nir_build_deref_var(&b, var);
-               break;
+               var->type = new_type;
             }
+
+            per_vertex_derefs[num_per_vertex_variables++] =
+               nir_build_deref_var(&b, var);
+            break;
+         }
          }
 
          ++processed;
@@ -259,9 +259,9 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
 
       /* Update types of derefs to match type of variables they (de)reference. */
       if (dup_vertices) {
-         nir_foreach_function_impl(impl, b.shader) {
-            nir_foreach_block(block, impl) {
-               nir_foreach_instr(instr, block) {
+         nir_foreach_function_impl (impl, b.shader) {
+            nir_foreach_block (block, impl) {
+               nir_foreach_instr (instr, block) {
                   if (instr->type != nir_instr_type_deref)
                      continue;
 
@@ -280,12 +280,14 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
       struct {
          nir_deref_instr *per_prim_deref;
          nir_deref_instr *per_vert_deref;
-      } mapping[VARYING_SLOT_MAX] = {{NULL, NULL}, };
+      } mapping[VARYING_SLOT_MAX] = {
+         {NULL, NULL},
+      };
 
       /* Create new per-vertex output variables mirroring per-primitive variables
        * and create derefs for both old and new variables.
        */
-      nir_foreach_shader_out_variable(var, b.shader) {
+      nir_foreach_shader_out_variable (var, b.shader) {
          gl_varying_slot location = var->data.location;
 
          if ((BITFIELD64_BIT(location) & (outputs_written & per_primitive_outputs)) == 0)
@@ -298,13 +300,13 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
          const struct glsl_type *array_element_type = glsl_get_array_element(type);
 
          const struct glsl_type *new_type =
-               glsl_array_type(array_element_type,
-                               nir->info.mesh.max_vertices_out +
+            glsl_array_type(array_element_type,
+                            nir->info.mesh.max_vertices_out +
                                (dup_vertices ? nir->info.mesh.max_primitives_out : 0),
-                               0);
+                            0);
 
          nir_variable *new_var =
-               nir_variable_create(b.shader, nir_var_shader_out, new_type, var->name);
+            nir_variable_create(b.shader, nir_var_shader_out, new_type, var->name);
          assert(wa_mapping[location] >= VARYING_SLOT_VAR0);
          assert(wa_mapping[location] <= VARYING_SLOT_VAR31);
          new_var->data.location = wa_mapping[location];
@@ -335,29 +337,29 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
 
       /* primitive index */
       nir_variable *primitive_var =
-            nir_local_variable_create(impl, glsl_uint_type(), "Primitive");
+         nir_local_variable_create(impl, glsl_uint_type(), "Primitive");
       nir_deref_instr *primitive_deref = nir_build_deref_var(&b, primitive_var);
       nir_store_deref(&b, primitive_deref, zero, 1);
 
       /* vertex index */
       nir_variable *vertex_var =
-            nir_local_variable_create(impl, glsl_uint_type(), "Vertex");
+         nir_local_variable_create(impl, glsl_uint_type(), "Vertex");
       nir_deref_instr *vertex_deref = nir_build_deref_var(&b, vertex_var);
       nir_store_deref(&b, vertex_deref, nir_imm_int(&b, nir->info.mesh.max_vertices_out), 1);
 
       /* used vertices bitvector */
       const struct glsl_type *used_vertex_type =
-            glsl_array_type(glsl_bool_type(),
-                            nir->info.mesh.max_vertices_out,
-                            0);
+         glsl_array_type(glsl_bool_type(),
+                         nir->info.mesh.max_vertices_out,
+                         0);
       nir_variable *used_vertex_var =
-            nir_local_variable_create(impl, used_vertex_type, "VertexUsed");
+         nir_local_variable_create(impl, used_vertex_type, "VertexUsed");
       nir_deref_instr *used_vertex_deref =
-               nir_build_deref_var(&b, used_vertex_var);
+         nir_build_deref_var(&b, used_vertex_var);
       /* Initialize it as "not used" */
       for (unsigned i = 0; i < nir->info.mesh.max_vertices_out; ++i) {
          nir_deref_instr *indexed_used_vertex_deref =
-                        nir_build_deref_array(&b, used_vertex_deref, nir_imm_int(&b, i));
+            nir_build_deref_array(&b, used_vertex_deref, nir_imm_int(&b, i));
          nir_store_deref(&b, indexed_used_vertex_deref, nir_imm_false(&b), 1);
       }
 
@@ -371,7 +373,7 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
          nir_pop_if(&b, loop_check);
 
          nir_deref_instr *primitive_indices_deref =
-               nir_build_deref_var(&b, primitive_indices_var);
+            nir_build_deref_var(&b, primitive_indices_var);
          nir_deref_instr *indexed_primitive_indices_deref;
          nir_def *src_vertex;
          nir_def *prim_indices;
@@ -384,7 +386,7 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
          nir_def *dst_vertex = nir_load_deref(&b, vertex_deref);
 
          nir_deref_instr *indexed_used_vertex_deref =
-                        nir_build_deref_array(&b, used_vertex_deref, src_vertex);
+            nir_build_deref_array(&b, used_vertex_deref, src_vertex);
          nir_def *used_vertex = nir_load_deref(&b, indexed_used_vertex_deref);
          if (!dup_vertices)
             used_vertex = nir_imm_false(&b);
@@ -401,7 +403,7 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
 
             /* replace one component of primitive indices vector */
             nir_def *new_val =
-                  nir_vector_insert_imm(&b, prim_indices, dst_vertex, provoking_vertex);
+               nir_vector_insert_imm(&b, prim_indices, dst_vertex, provoking_vertex);
 
             /* and store complete vector */
             nir_store_deref(&b, indexed_primitive_indices_deref, new_val,
@@ -414,9 +416,9 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
                   continue;
 
                nir_deref_instr *src =
-                     nir_build_deref_array(&b, mapping[i].per_prim_deref, primitive);
+                  nir_build_deref_array(&b, mapping[i].per_prim_deref, primitive);
                nir_deref_instr *dst =
-                     nir_build_deref_array(&b, mapping[i].per_vert_deref, dst_vertex);
+                  nir_build_deref_array(&b, mapping[i].per_vert_deref, dst_vertex);
 
                nir_copy_deref(&b, dst, src);
             }
@@ -430,13 +432,12 @@ anv_mesh_convert_attrs_prim_to_vert(struct nir_shader *nir,
                   continue;
 
                nir_deref_instr *src =
-                     nir_build_deref_array(&b, mapping[i].per_prim_deref, primitive);
+                  nir_build_deref_array(&b, mapping[i].per_prim_deref, primitive);
                nir_deref_instr *dst =
-                     nir_build_deref_array(&b, mapping[i].per_vert_deref, src_vertex);
+                  nir_build_deref_array(&b, mapping[i].per_vert_deref, src_vertex);
 
                nir_copy_deref(&b, dst, src);
             }
-
          }
          nir_pop_if(&b, vertex_used_check);
 
@@ -501,12 +502,14 @@ anv_frag_convert_attrs_prim_to_vert(struct nir_shader *nir,
                                     gl_varying_slot *wa_mapping)
 {
    /* indexed by slot of per-prim attribute */
-   nir_deref_instr *new_derefs[VARYING_SLOT_MAX] = {NULL, };
+   nir_deref_instr *new_derefs[VARYING_SLOT_MAX] = {
+      NULL,
+   };
 
    nir_function_impl *impl = nir_shader_get_entrypoint(nir);
    nir_builder b = nir_builder_at(nir_before_impl(impl));
 
-   nir_foreach_shader_in_variable_safe(var, nir) {
+   nir_foreach_shader_in_variable_safe (var, nir) {
       gl_varying_slot location = var->data.location;
       gl_varying_slot new_location = wa_mapping[location];
       if (new_location == 0)
@@ -515,7 +518,7 @@ anv_frag_convert_attrs_prim_to_vert(struct nir_shader *nir,
       assert(wa_mapping[new_location] == 0);
 
       nir_variable *new_var =
-            nir_variable_create(b.shader, nir_var_shader_in, var->type, var->name);
+         nir_variable_create(b.shader, nir_var_shader_in, var->type, var->name);
       new_var->data.location = new_location;
       new_var->data.location_frac = var->data.location_frac;
       new_var->data.interpolation = INTERP_MODE_FLAT;
@@ -537,19 +540,21 @@ anv_apply_per_prim_attr_wa(struct nir_shader *ms_nir,
    const struct intel_device_info *devinfo = device->info;
 
    int mesh_conv_prim_attrs_to_vert_attrs =
-         device->physical->instance->mesh_conv_prim_attrs_to_vert_attrs;
+      device->physical->instance->mesh_conv_prim_attrs_to_vert_attrs;
    if (mesh_conv_prim_attrs_to_vert_attrs < 0 &&
-         !intel_needs_workaround(devinfo, 18019110168))
+       !intel_needs_workaround(devinfo, 18019110168))
       mesh_conv_prim_attrs_to_vert_attrs = 0;
 
    if (mesh_conv_prim_attrs_to_vert_attrs != 0) {
       uint64_t fs_inputs = 0;
-      nir_foreach_shader_in_variable(var, fs_nir)
+      nir_foreach_shader_in_variable (var, fs_nir)
          fs_inputs |= BITFIELD64_BIT(var->data.location);
 
       void *stage_ctx = ralloc_context(NULL);
 
-      gl_varying_slot wa_mapping[VARYING_SLOT_MAX] = { 0, };
+      gl_varying_slot wa_mapping[VARYING_SLOT_MAX] = {
+         0,
+      };
 
       const bool dup_vertices = abs(mesh_conv_prim_attrs_to_vert_attrs) >= 2;
       const bool force_conversion = mesh_conv_prim_attrs_to_vert_attrs > 0;

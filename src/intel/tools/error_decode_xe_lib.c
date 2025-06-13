@@ -132,7 +132,8 @@ error_decode_xe_read_vm_line(const char *line, uint64_t *address, const char **v
       return XE_VM_TOPIC_TYPE_UNKNOWN;
    }
 
-   for (; *line != ':'; line++);
+   for (; *line != ':'; line++)
+      ;
 
    *value_ptr = line + 2;
    return type;
@@ -188,14 +189,16 @@ error_decode_xe_binary_line(const char *line, char *name, int name_len, enum xe_
    return true;
 }
 
-void error_decode_xe_vm_init(struct xe_vm *xe_vm)
+void
+error_decode_xe_vm_init(struct xe_vm *xe_vm)
 {
    xe_vm->entries = NULL;
    xe_vm->entries_len = 0;
    memset(&xe_vm->hw_context, 0, sizeof(xe_vm->hw_context));
 }
 
-void error_decode_xe_vm_fini(struct xe_vm *xe_vm)
+void
+error_decode_xe_vm_fini(struct xe_vm *xe_vm)
 {
    uint32_t i;
 

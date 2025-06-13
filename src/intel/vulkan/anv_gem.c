@@ -130,7 +130,8 @@ anv_gem_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
    }
 }
 
-const struct anv_kmd_backend *anv_stub_kmd_backend_get(void)
+const struct anv_kmd_backend *
+anv_stub_kmd_backend_get(void)
 {
    return NULL;
 }

@@ -60,9 +60,9 @@ blorp_compile_fs_brw(struct blorp_context *blorp, void *mem_ctx,
 
    const unsigned *kernel = brw_compile_fs(compiler, &params);
    return (struct blorp_program){
-      .kernel         = kernel,
-      .kernel_size    = wm_prog_data->base.program_size,
-      .prog_data      = wm_prog_data,
+      .kernel = kernel,
+      .kernel_size = wm_prog_data->base.program_size,
+      .prog_data = wm_prog_data,
       .prog_data_size = sizeof(*wm_prog_data),
    };
 }
@@ -88,7 +88,9 @@ blorp_compile_vs_brw(struct blorp_context *blorp, void *mem_ctx,
                        nir->info.separate_shader,
                        1);
 
-   struct brw_vs_prog_key vs_key = { 0, };
+   struct brw_vs_prog_key vs_key = {
+      0,
+   };
 
    struct brw_compile_vs_params params = {
       .base = {
@@ -102,10 +104,10 @@ blorp_compile_vs_brw(struct blorp_context *blorp, void *mem_ctx,
    };
 
    const unsigned *kernel = brw_compile_vs(compiler, &params);
-   return (struct blorp_program) {
-      .kernel         = kernel,
-      .kernel_size    = vs_prog_data->base.base.program_size,
-      .prog_data      = vs_prog_data,
+   return (struct blorp_program){
+      .kernel = kernel,
+      .kernel_size = vs_prog_data->base.base.program_size,
+      .prog_data = vs_prog_data,
       .prog_data_size = sizeof(*vs_prog_data),
    };
 }
@@ -170,10 +172,10 @@ blorp_compile_cs_brw(struct blorp_context *blorp, void *mem_ctx,
    ralloc_free(cs_prog_data->base.param);
    cs_prog_data->base.param = NULL;
 
-   return (struct blorp_program) {
-      .kernel         = kernel,
-      .kernel_size    = cs_prog_data->base.program_size,
-      .prog_data      = cs_prog_data,
+   return (struct blorp_program){
+      .kernel = kernel,
+      .kernel_size = cs_prog_data->base.program_size,
+      .prog_data = cs_prog_data,
       .prog_data_size = sizeof(*cs_prog_data),
    };
 }

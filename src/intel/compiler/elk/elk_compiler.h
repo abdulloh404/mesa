@@ -129,15 +129,17 @@ struct elk_compiler {
    int spilling_rate;
 };
 
-#define elk_shader_debug_log(compiler, data, fmt, ... ) do {    \
-   static unsigned id = 0;                                      \
-   compiler->shader_debug_log(data, &id, fmt, ##__VA_ARGS__);   \
-} while (0)
+#define elk_shader_debug_log(compiler, data, fmt, ...)           \
+   do {                                                          \
+      static unsigned id = 0;                                    \
+      compiler->shader_debug_log(data, &id, fmt, ##__VA_ARGS__); \
+   } while (0)
 
-#define elk_shader_perf_log(compiler, data, fmt, ... ) do {     \
-   static unsigned id = 0;                                      \
-   compiler->shader_perf_log(data, &id, fmt, ##__VA_ARGS__);    \
-} while (0)
+#define elk_shader_perf_log(compiler, data, fmt, ...)           \
+   do {                                                         \
+      static unsigned id = 0;                                   \
+      compiler->shader_perf_log(data, &id, fmt, ##__VA_ARGS__); \
+   } while (0)
 
 /**
  * We use a constant subgroup size of 32.  It really only needs to be a
@@ -169,9 +171,9 @@ struct elk_compiler {
  */
 
 enum PACKED elk_gfx6_gather_sampler_wa {
-   ELK_WA_SIGN = 1,      /* whether we need to sign extend */
-   ELK_WA_8BIT = 2,      /* if we have an 8bit format needing wa */
-   ELK_WA_16BIT = 4,     /* if we have a 16bit format needing wa */
+   ELK_WA_SIGN = 1,  /* whether we need to sign extend */
+   ELK_WA_8BIT = 2,  /* if we have an 8bit format needing wa */
+   ELK_WA_16BIT = 4, /* if we have a 16bit format needing wa */
 };
 
 #define ELK_MAX_SAMPLERS 32
@@ -209,16 +211,16 @@ struct elk_sampler_prog_key_data {
 };
 
 enum elk_robustness_flags {
-   ELK_ROBUSTNESS_UBO  = BITFIELD_BIT(0),
+   ELK_ROBUSTNESS_UBO = BITFIELD_BIT(0),
    ELK_ROBUSTNESS_SSBO = BITFIELD_BIT(1),
 };
 
 struct elk_base_prog_key {
    unsigned program_string_id;
 
-   enum elk_robustness_flags robust_flags:2;
+   enum elk_robustness_flags robust_flags : 2;
 
-   unsigned padding:22;
+   unsigned padding : 22;
 
    /**
     * Apply workarounds for SIN and COS input range problems.
@@ -235,11 +237,11 @@ struct elk_base_prog_key {
  * or most 10_10_10_2 types.  These flags enable various VS workarounds to
  * "fix" attributes at the beginning of shaders.
  */
-#define ELK_ATTRIB_WA_COMPONENT_MASK    7  /* mask for GL_FIXED scale channel count */
-#define ELK_ATTRIB_WA_NORMALIZE     8   /* normalize in shader */
-#define ELK_ATTRIB_WA_BGRA          16  /* swap r/b channels in shader */
-#define ELK_ATTRIB_WA_SIGN          32  /* interpret as signed in shader */
-#define ELK_ATTRIB_WA_SCALE         64  /* interpret as scaled in shader */
+#define ELK_ATTRIB_WA_COMPONENT_MASK 7  /* mask for GL_FIXED scale channel count */
+#define ELK_ATTRIB_WA_NORMALIZE      8  /* normalize in shader */
+#define ELK_ATTRIB_WA_BGRA           16 /* swap r/b channels in shader */
+#define ELK_ATTRIB_WA_SIGN           32 /* interpret as signed in shader */
+#define ELK_ATTRIB_WA_SCALE          64 /* interpret as scaled in shader */
 
 /**
  * OpenGL attribute slots fall in [0, VERT_ATTRIB_MAX - 1] with the range
@@ -247,8 +249,8 @@ struct elk_base_prog_key {
  * input vertex attributes. In Vulkan, we expose up to 29 user vertex input
  * attributes that are mapped to slots also starting at VERT_ATTRIB_GENERIC0.
  */
-#define MAX_GL_VERT_ATTRIB     VERT_ATTRIB_MAX
-#define MAX_VK_VERT_ATTRIB     (VERT_ATTRIB_GENERIC0 + 29)
+#define MAX_GL_VERT_ATTRIB VERT_ATTRIB_MAX
+#define MAX_VK_VERT_ATTRIB (VERT_ATTRIB_GENERIC0 + 29)
 
 /**
  * Max number of binding table entries used for stream output.
@@ -302,11 +304,11 @@ struct elk_vs_prog_key {
     * the VUE, even if they aren't written by the vertex shader.
     */
    uint8_t point_coord_replace;
-   unsigned clamp_pointsize:1;
+   unsigned clamp_pointsize : 1;
 
-   bool copy_edgeflag:1;
+   bool copy_edgeflag : 1;
 
-   bool clamp_vertex_color:1;
+   bool clamp_vertex_color : 1;
 
    /**
     * How many user clipping planes are being uploaded to the vertex shader as
@@ -315,14 +317,13 @@ struct elk_vs_prog_key {
     * These are used for lowering legacy gl_ClipVertex/gl_Position clipping to
     * clip distances.
     */
-   unsigned nr_userclip_plane_consts:4;
+   unsigned nr_userclip_plane_consts : 4;
 
-   uint32_t padding: 17;
+   uint32_t padding : 17;
 };
 
 /** The program key for Tessellation Control Shaders. */
-struct elk_tcs_prog_key
-{
+struct elk_tcs_prog_key {
    struct elk_base_prog_key base;
 
    /** A bitfield of per-vertex outputs written. */
@@ -337,7 +338,7 @@ struct elk_tcs_prog_key
    uint32_t patch_outputs_written;
 
    bool quads_workaround;
-   uint32_t padding:24;
+   uint32_t padding : 24;
 };
 
 #define ELK_MAX_TCS_INPUT_VERTICES (32)
@@ -345,13 +346,11 @@ struct elk_tcs_prog_key
 static inline uint32_t
 elk_tcs_prog_key_input_vertices(const struct elk_tcs_prog_key *key)
 {
-   return key->input_vertices != 0 ?
-          key->input_vertices : ELK_MAX_TCS_INPUT_VERTICES;
+   return key->input_vertices != 0 ? key->input_vertices : ELK_MAX_TCS_INPUT_VERTICES;
 }
 
 /** The program key for Tessellation Evaluation Shaders. */
-struct elk_tes_prog_key
-{
+struct elk_tes_prog_key {
    struct elk_base_prog_key base;
 
    /** A bitfield of per-vertex inputs read. */
@@ -367,14 +366,13 @@ struct elk_tes_prog_key
     * These are used for lowering legacy gl_ClipVertex/gl_Position clipping to
     * clip distances.
     */
-   unsigned nr_userclip_plane_consts:4;
-   unsigned clamp_pointsize:1;
-   uint32_t padding:27;
+   unsigned nr_userclip_plane_consts : 4;
+   unsigned clamp_pointsize : 1;
+   uint32_t padding : 27;
 };
 
 /** The program key for Geometry Shaders. */
-struct elk_gs_prog_key
-{
+struct elk_gs_prog_key {
    struct elk_base_prog_key base;
 
    /**
@@ -384,9 +382,9 @@ struct elk_gs_prog_key
     * These are used for lowering legacy gl_ClipVertex/gl_Position clipping to
     * clip distances.
     */
-   unsigned nr_userclip_plane_consts:4;
-   unsigned clamp_pointsize:1;
-   unsigned padding:27;
+   unsigned nr_userclip_plane_consts : 4;
+   unsigned clamp_pointsize : 1;
+   unsigned padding : 27;
 };
 
 enum elk_sf_primitive {
@@ -401,23 +399,23 @@ struct elk_sf_prog_key {
    bool contains_flat_varying;
    unsigned char interp_mode[65]; /* ELK_VARYING_SLOT_COUNT */
    uint8_t point_sprite_coord_replace;
-   enum elk_sf_primitive primitive:2;
-   bool do_twoside_color:1;
-   bool frontface_ccw:1;
-   bool do_point_sprite:1;
-   bool do_point_coord:1;
-   bool sprite_origin_lower_left:1;
-   bool userclip_active:1;
-   unsigned padding: 32;
+   enum elk_sf_primitive primitive : 2;
+   bool do_twoside_color : 1;
+   bool frontface_ccw : 1;
+   bool do_point_sprite : 1;
+   bool do_point_coord : 1;
+   bool sprite_origin_lower_left : 1;
+   bool userclip_active : 1;
+   unsigned padding : 32;
 };
 
 enum elk_clip_mode {
-   ELK_CLIP_MODE_NORMAL             = 0,
-   ELK_CLIP_MODE_CLIP_ALL           = 1,
-   ELK_CLIP_MODE_CLIP_NON_REJECTED  = 2,
-   ELK_CLIP_MODE_REJECT_ALL         = 3,
-   ELK_CLIP_MODE_ACCEPT_ALL         = 4,
-   ELK_CLIP_MODE_KERNEL_CLIP        = 5,
+   ELK_CLIP_MODE_NORMAL = 0,
+   ELK_CLIP_MODE_CLIP_ALL = 1,
+   ELK_CLIP_MODE_CLIP_NON_REJECTED = 2,
+   ELK_CLIP_MODE_REJECT_ALL = 3,
+   ELK_CLIP_MODE_ACCEPT_ALL = 4,
+   ELK_CLIP_MODE_KERNEL_CLIP = 5,
 };
 
 enum elk_clip_fill_mode {
@@ -438,18 +436,18 @@ struct elk_clip_prog_key {
    bool contains_flat_varying;
    bool contains_noperspective_varying;
    unsigned char interp_mode[65]; /* ELK_VARYING_SLOT_COUNT */
-   unsigned primitive:4;
-   unsigned nr_userclip:4;
-   bool pv_first:1;
-   bool do_unfilled:1;
-   enum elk_clip_fill_mode fill_cw:2;  /* includes cull information */
-   enum elk_clip_fill_mode fill_ccw:2; /* includes cull information */
-   bool offset_cw:1;
-   bool offset_ccw:1;
-   bool copy_bfc_cw:1;
-   bool copy_bfc_ccw:1;
-   enum elk_clip_mode clip_mode:3;
-   uint64_t padding:51;
+   unsigned primitive : 4;
+   unsigned nr_userclip : 4;
+   bool pv_first : 1;
+   bool do_unfilled : 1;
+   enum elk_clip_fill_mode fill_cw : 2;  /* includes cull information */
+   enum elk_clip_fill_mode fill_ccw : 2; /* includes cull information */
+   bool offset_cw : 1;
+   bool offset_ccw : 1;
+   bool copy_bfc_cw : 1;
+   bool copy_bfc_ccw : 1;
+   enum elk_clip_mode clip_mode : 3;
+   uint64_t padding : 51;
 };
 
 /* A big lookup table is used to figure out which and how many
@@ -458,13 +456,13 @@ struct elk_clip_prog_key {
  * processing and the early-depth-test optimization.
  */
 enum elk_wm_iz_bits {
-   ELK_WM_IZ_PS_KILL_ALPHATEST_BIT     = 0x1,
-   ELK_WM_IZ_PS_COMPUTES_DEPTH_BIT     = 0x2,
-   ELK_WM_IZ_DEPTH_WRITE_ENABLE_BIT    = 0x4,
-   ELK_WM_IZ_DEPTH_TEST_ENABLE_BIT     = 0x8,
-   ELK_WM_IZ_STENCIL_WRITE_ENABLE_BIT  = 0x10,
-   ELK_WM_IZ_STENCIL_TEST_ENABLE_BIT   = 0x20,
-   ELK_WM_IZ_BIT_MAX                   = 0x40
+   ELK_WM_IZ_PS_KILL_ALPHATEST_BIT = 0x1,
+   ELK_WM_IZ_PS_COMPUTES_DEPTH_BIT = 0x2,
+   ELK_WM_IZ_DEPTH_WRITE_ENABLE_BIT = 0x4,
+   ELK_WM_IZ_DEPTH_TEST_ENABLE_BIT = 0x8,
+   ELK_WM_IZ_STENCIL_WRITE_ENABLE_BIT = 0x10,
+   ELK_WM_IZ_STENCIL_TEST_ENABLE_BIT = 0x20,
+   ELK_WM_IZ_BIT_MAX = 0x40
 };
 
 enum elk_sometimes {
@@ -489,16 +487,16 @@ struct elk_wm_prog_key {
 
    /* Some collection of ELK_WM_IZ_* */
    uint8_t iz_lookup;
-   bool stats_wm:1;
-   bool flat_shade:1;
-   unsigned nr_color_regions:5;
-   bool emit_alpha_test:1;
-   enum compare_func alpha_test_func:3; /* < For Gfx4/5 MRT alpha test */
-   bool alpha_test_replicate_alpha:1;
-   enum elk_sometimes alpha_to_coverage:2;
-   bool clamp_fragment_color:1;
+   bool stats_wm : 1;
+   bool flat_shade : 1;
+   unsigned nr_color_regions : 5;
+   bool emit_alpha_test : 1;
+   enum compare_func alpha_test_func : 3; /* < For Gfx4/5 MRT alpha test */
+   bool alpha_test_replicate_alpha : 1;
+   enum elk_sometimes alpha_to_coverage : 2;
+   bool clamp_fragment_color : 1;
 
-   bool force_dual_color_blend:1;
+   bool force_dual_color_blend : 1;
 
    /** Whether or inputs are interpolated at sample rate by default
     *
@@ -508,17 +506,17 @@ struct elk_wm_prog_key {
     * us to run per-sample.  Even when running per-sample due to gl_SampleID,
     * we may still interpolate unqualified inputs at the pixel center.
     */
-   enum elk_sometimes persample_interp:2;
+   enum elk_sometimes persample_interp : 2;
 
    /* Whether or not we are running on a multisampled framebuffer */
-   enum elk_sometimes multisample_fbo:2;
+   enum elk_sometimes multisample_fbo : 2;
 
-   enum elk_sometimes line_aa:2;
+   enum elk_sometimes line_aa : 2;
 
-   bool coherent_fb_fetch:1;
-   bool ignore_sample_mask_out:1;
+   bool coherent_fb_fetch : 1;
+   bool ignore_sample_mask_out : 1;
 
-   uint64_t padding:56;
+   uint64_t padding : 56;
 };
 
 struct elk_cs_prog_key {
@@ -545,16 +543,16 @@ struct elk_ff_gs_prog_key {
    /**
     * Hardware primitive type being drawn, e.g. _3DPRIM_TRILIST.
     */
-   unsigned primitive:8;
+   unsigned primitive : 8;
 
-   unsigned pv_first:1;
-   unsigned need_gs_prog:1;
+   unsigned pv_first : 1;
+   unsigned need_gs_prog : 1;
 
    /**
     * Number of varyings that are output to transform feedback.
     */
-   unsigned num_transform_feedback_bindings:7; /* 0-ELK_MAX_SOL_BINDINGS */
-   uint64_t padding:47;
+   unsigned num_transform_feedback_bindings : 7; /* 0-ELK_MAX_SOL_BINDINGS */
+   uint64_t padding : 47;
 };
 
 /* elk_any_prog_key is any of the keys that map to an API stage */
@@ -578,8 +576,7 @@ PRAGMA_DIAGNOSTIC_POP
  */
 #define ELK_GFX6_SOL_BINDING_START 0
 
-struct elk_ubo_range
-{
+struct elk_ubo_range {
    uint16_t block;
 
    /* In units of 32-byte registers */
@@ -648,7 +645,7 @@ enum elk_param_builtin {
 #define ELK_PARAM_BUILTIN_CLIP_PLANE(idx, comp) \
    (ELK_PARAM_BUILTIN_CLIP_PLANE_0_X + ((idx) << 2) + (comp))
 
-#define ELK_PARAM_BUILTIN_IS_CLIP_PLANE(param)  \
+#define ELK_PARAM_BUILTIN_IS_CLIP_PLANE(param)     \
    ((param) >= ELK_PARAM_BUILTIN_CLIP_PLANE_0_X && \
     (param) <= ELK_PARAM_BUILTIN_CLIP_PLANE_7_W)
 
@@ -707,7 +704,7 @@ struct elk_shader_reloc_value {
 struct elk_stage_prog_data {
    struct elk_ubo_range ubo_ranges[4];
 
-   unsigned nr_params;       /**< number of float params/constants */
+   unsigned nr_params; /**< number of float params/constants */
 
    gl_shader_stage stage;
 
@@ -772,26 +769,26 @@ elk_stage_prog_data_add_params(struct elk_stage_prog_data *prog_data,
 }
 
 enum elk_barycentric_mode {
-   ELK_BARYCENTRIC_PERSPECTIVE_PIXEL       = 0,
-   ELK_BARYCENTRIC_PERSPECTIVE_CENTROID    = 1,
-   ELK_BARYCENTRIC_PERSPECTIVE_SAMPLE      = 2,
-   ELK_BARYCENTRIC_NONPERSPECTIVE_PIXEL    = 3,
+   ELK_BARYCENTRIC_PERSPECTIVE_PIXEL = 0,
+   ELK_BARYCENTRIC_PERSPECTIVE_CENTROID = 1,
+   ELK_BARYCENTRIC_PERSPECTIVE_SAMPLE = 2,
+   ELK_BARYCENTRIC_NONPERSPECTIVE_PIXEL = 3,
    ELK_BARYCENTRIC_NONPERSPECTIVE_CENTROID = 4,
-   ELK_BARYCENTRIC_NONPERSPECTIVE_SAMPLE   = 5,
-   ELK_BARYCENTRIC_MODE_COUNT              = 6
+   ELK_BARYCENTRIC_NONPERSPECTIVE_SAMPLE = 5,
+   ELK_BARYCENTRIC_MODE_COUNT = 6
 };
-#define ELK_BARYCENTRIC_PERSPECTIVE_BITS \
-   ((1 << ELK_BARYCENTRIC_PERSPECTIVE_PIXEL) | \
+#define ELK_BARYCENTRIC_PERSPECTIVE_BITS          \
+   ((1 << ELK_BARYCENTRIC_PERSPECTIVE_PIXEL) |    \
     (1 << ELK_BARYCENTRIC_PERSPECTIVE_CENTROID) | \
     (1 << ELK_BARYCENTRIC_PERSPECTIVE_SAMPLE))
-#define ELK_BARYCENTRIC_NONPERSPECTIVE_BITS \
-   ((1 << ELK_BARYCENTRIC_NONPERSPECTIVE_PIXEL) | \
+#define ELK_BARYCENTRIC_NONPERSPECTIVE_BITS          \
+   ((1 << ELK_BARYCENTRIC_NONPERSPECTIVE_PIXEL) |    \
     (1 << ELK_BARYCENTRIC_NONPERSPECTIVE_CENTROID) | \
     (1 << ELK_BARYCENTRIC_NONPERSPECTIVE_SAMPLE))
 
 enum elk_pixel_shader_computed_depth_mode {
-   ELK_PSCDEPTH_OFF   = 0, /* PS does not compute depth */
-   ELK_PSCDEPTH_ON    = 1, /* PS computes depth; no guarantee about value */
+   ELK_PSCDEPTH_OFF = 0,   /* PS does not compute depth */
+   ELK_PSCDEPTH_ON = 1,    /* PS computes depth; no guarantee about value */
    ELK_PSCDEPTH_ON_GE = 2, /* PS guarantees output depth >= source depth */
    ELK_PSCDEPTH_ON_LE = 3, /* PS guarantees output depth <= source depth */
 };
@@ -932,9 +929,9 @@ elk_fs_simd_width_for_ksp(unsigned ksp_idx, bool simd8_enabled,
    /* This function strictly ignores contiguous dispatch */
    switch (ksp_idx) {
    case 0:
-      return simd8_enabled ? 8 :
-             (simd16_enabled && !simd32_enabled) ? 16 :
-             (simd32_enabled && !simd16_enabled) ? 32 : 0;
+      return simd8_enabled ? 8 : (simd16_enabled && !simd32_enabled) ? 16
+                              : (simd32_enabled && !simd16_enabled)  ? 32
+                                                                     : 0;
    case 1:
       return (simd32_enabled && (simd16_enabled || simd8_enabled)) ? 32 : 0;
    case 2:
@@ -944,9 +941,9 @@ elk_fs_simd_width_for_ksp(unsigned ksp_idx, bool simd8_enabled,
    }
 }
 
-#define elk_wm_state_simd_width_for_ksp(wm_state, ksp_idx)              \
+#define elk_wm_state_simd_width_for_ksp(wm_state, ksp_idx)                \
    elk_fs_simd_width_for_ksp((ksp_idx), (wm_state)._8PixelDispatchEnable, \
-                             (wm_state)._16PixelDispatchEnable, \
+                             (wm_state)._16PixelDispatchEnable,           \
                              (wm_state)._32PixelDispatchEnable)
 
 #endif
@@ -959,48 +956,60 @@ _elk_wm_prog_data_prog_offset(const struct elk_wm_prog_data *prog_data,
                               unsigned simd_width)
 {
    switch (simd_width) {
-   case 8: return 0;
-   case 16: return prog_data->prog_offset_16;
-   case 32: return prog_data->prog_offset_32;
-   default: return 0;
+   case 8:
+      return 0;
+   case 16:
+      return prog_data->prog_offset_16;
+   case 32:
+      return prog_data->prog_offset_32;
+   default:
+      return 0;
    }
 }
 
 #define elk_wm_prog_data_prog_offset(prog_data, wm_state, ksp_idx) \
-   _elk_wm_prog_data_prog_offset(prog_data, \
-      elk_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
+   _elk_wm_prog_data_prog_offset(prog_data,                        \
+                                 elk_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
 
 static inline uint8_t
 _elk_wm_prog_data_dispatch_grf_start_reg(const struct elk_wm_prog_data *prog_data,
                                          unsigned simd_width)
 {
    switch (simd_width) {
-   case 8: return prog_data->base.dispatch_grf_start_reg;
-   case 16: return prog_data->dispatch_grf_start_reg_16;
-   case 32: return prog_data->dispatch_grf_start_reg_32;
-   default: return 0;
+   case 8:
+      return prog_data->base.dispatch_grf_start_reg;
+   case 16:
+      return prog_data->dispatch_grf_start_reg_16;
+   case 32:
+      return prog_data->dispatch_grf_start_reg_32;
+   default:
+      return 0;
    }
 }
 
 #define elk_wm_prog_data_dispatch_grf_start_reg(prog_data, wm_state, ksp_idx) \
-   _elk_wm_prog_data_dispatch_grf_start_reg(prog_data, \
-      elk_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
+   _elk_wm_prog_data_dispatch_grf_start_reg(prog_data,                        \
+                                            elk_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
 
 static inline uint8_t
 _elk_wm_prog_data_reg_blocks(const struct elk_wm_prog_data *prog_data,
                              unsigned simd_width)
 {
    switch (simd_width) {
-   case 8: return prog_data->reg_blocks_8;
-   case 16: return prog_data->reg_blocks_16;
-   case 32: return prog_data->reg_blocks_32;
-   default: return 0;
+   case 8:
+      return prog_data->reg_blocks_8;
+   case 16:
+      return prog_data->reg_blocks_16;
+   case 32:
+      return prog_data->reg_blocks_32;
+   default:
+      return 0;
    }
 }
 
 #define elk_wm_prog_data_reg_blocks(prog_data, wm_state, ksp_idx) \
-   _elk_wm_prog_data_reg_blocks(prog_data, \
-      elk_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
+   _elk_wm_prog_data_reg_blocks(prog_data,                        \
+                                elk_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
 
 static inline bool
 elk_wm_prog_data_is_persample(const struct elk_wm_prog_data *prog_data,
@@ -1029,7 +1038,7 @@ elk_wm_prog_data_is_persample(const struct elk_wm_prog_data *prog_data,
 
 static inline uint32_t
 elk_wm_prog_data_barycentric_modes(const struct elk_wm_prog_data *prog_data,
-                               enum intel_msaa_flags pushed_msaa_flags)
+                                   enum intel_msaa_flags pushed_msaa_flags)
 {
    uint32_t modes = prog_data->barycentric_interp_modes;
 
@@ -1094,9 +1103,9 @@ elk_wm_prog_data_barycentric_modes(const struct elk_wm_prog_data *prog_data,
 }
 
 struct elk_push_const_block {
-   unsigned dwords;     /* Dword count, not reg aligned */
+   unsigned dwords; /* Dword count, not reg aligned */
    unsigned regs;
-   unsigned size;       /* Bytes, register aligned */
+   unsigned size; /* Bytes, register aligned */
 };
 
 struct elk_cs_prog_data {
@@ -1161,8 +1170,7 @@ struct elk_ff_gs_prog_data {
  * exactly to any element of gl_varying_slot.  The values of this enum are
  * assigned such that they don't conflict with gl_varying_slot.
  */
-typedef enum
-{
+typedef enum {
    ELK_VARYING_SLOT_NDC = VARYING_SLOT_MAX,
    ELK_VARYING_SLOT_PAD,
    /**
@@ -1187,7 +1195,7 @@ typedef enum
  * Bitmask indicating which fragment shader inputs represent varyings (and
  * hence have to be delivered to the fragment shader by the SF/SBE stage).
  */
-#define ELK_FS_VARYING_INPUT_MASK \
+#define ELK_FS_VARYING_INPUT_MASK           \
    (BITFIELD64_RANGE(0, VARYING_SLOT_MAX) & \
     ~VARYING_BIT_POS & ~VARYING_BIT_FACE)
 
@@ -1197,9 +1205,10 @@ void elk_print_vue_map(FILE *fp, const struct intel_vue_map *vue_map,
 /**
  * Convert a VUE slot number into a byte offset within the VUE.
  */
-static inline unsigned elk_vue_slot_to_offset(unsigned slot)
+static inline unsigned
+elk_vue_slot_to_offset(unsigned slot)
 {
-   return 16*slot;
+   return 16 * slot;
 }
 
 /**
@@ -1265,8 +1274,7 @@ struct elk_vs_prog_data {
    bool uses_drawid;
 };
 
-struct elk_tcs_prog_data
-{
+struct elk_tcs_prog_data {
    struct elk_vue_prog_data base;
 
    /** Should the non-SINGLE_PATCH payload provide primitive ID? */
@@ -1279,9 +1287,7 @@ struct elk_tcs_prog_data
    int patch_count_threshold;
 };
 
-
-struct elk_tes_prog_data
-{
+struct elk_tes_prog_data {
    struct elk_vue_prog_data base;
 
    enum intel_tess_partitioning partitioning;
@@ -1290,8 +1296,7 @@ struct elk_tes_prog_data
    bool include_primitive_id;
 };
 
-struct elk_gs_prog_data
-{
+struct elk_gs_prog_data {
    struct elk_vue_prog_data base;
 
    unsigned vertices_in;
@@ -1330,12 +1335,12 @@ struct elk_gs_prog_data
     * Gfx6: Provoking vertex convention for odd-numbered triangles
     * in tristrips.
     */
-   unsigned pv_first:1;
+   unsigned pv_first : 1;
 
    /**
     * Gfx6: Number of varyings that are output to transform feedback.
     */
-   unsigned num_transform_feedback_bindings:7; /* 0-ELK_MAX_SOL_BINDINGS */
+   unsigned num_transform_feedback_bindings : 7; /* 0-ELK_MAX_SOL_BINDINGS */
 
    /**
     * Gfx6: Map from the index of a transform feedback binding table entry to the
@@ -1366,7 +1371,7 @@ struct elk_sf_prog_data {
 };
 
 struct elk_clip_prog_data {
-   uint32_t curb_read_length;	/* user planes? */
+   uint32_t curb_read_length; /* user planes? */
    uint32_t clip_mode;
    uint32_t urb_read_length;
    uint32_t total_grf;
@@ -1384,38 +1389,38 @@ union elk_any_prog_data {
    struct elk_cs_prog_data cs;
 };
 
-#define DEFINE_PROG_DATA_DOWNCAST(STAGE, CHECK)                            \
-static inline struct elk_##STAGE##_prog_data *                             \
-elk_##STAGE##_prog_data(struct elk_stage_prog_data *prog_data)             \
-{                                                                          \
-   if (prog_data)                                                          \
-      assert(CHECK);                                                       \
-   return (struct elk_##STAGE##_prog_data *) prog_data;                    \
-}                                                                          \
-static inline const struct elk_##STAGE##_prog_data *                       \
-elk_##STAGE##_prog_data_const(const struct elk_stage_prog_data *prog_data) \
-{                                                                          \
-   if (prog_data)                                                          \
-      assert(CHECK);                                                       \
-   return (const struct elk_##STAGE##_prog_data *) prog_data;              \
-}
+#define DEFINE_PROG_DATA_DOWNCAST(STAGE, CHECK)                                  \
+   static inline struct elk_##STAGE##_prog_data *                                \
+      elk_##STAGE##_prog_data(struct elk_stage_prog_data *prog_data)             \
+   {                                                                             \
+      if (prog_data)                                                             \
+         assert(CHECK);                                                          \
+      return (struct elk_##STAGE##_prog_data *)prog_data;                        \
+   }                                                                             \
+   static inline const struct elk_##STAGE##_prog_data *                          \
+      elk_##STAGE##_prog_data_const(const struct elk_stage_prog_data *prog_data) \
+   {                                                                             \
+      if (prog_data)                                                             \
+         assert(CHECK);                                                          \
+      return (const struct elk_##STAGE##_prog_data *)prog_data;                  \
+   }
 
-DEFINE_PROG_DATA_DOWNCAST(vs,  prog_data->stage == MESA_SHADER_VERTEX)
+DEFINE_PROG_DATA_DOWNCAST(vs, prog_data->stage == MESA_SHADER_VERTEX)
 DEFINE_PROG_DATA_DOWNCAST(tcs, prog_data->stage == MESA_SHADER_TESS_CTRL)
 DEFINE_PROG_DATA_DOWNCAST(tes, prog_data->stage == MESA_SHADER_TESS_EVAL)
-DEFINE_PROG_DATA_DOWNCAST(gs,  prog_data->stage == MESA_SHADER_GEOMETRY)
-DEFINE_PROG_DATA_DOWNCAST(wm,  prog_data->stage == MESA_SHADER_FRAGMENT)
-DEFINE_PROG_DATA_DOWNCAST(cs,  gl_shader_stage_uses_workgroup(prog_data->stage))
+DEFINE_PROG_DATA_DOWNCAST(gs, prog_data->stage == MESA_SHADER_GEOMETRY)
+DEFINE_PROG_DATA_DOWNCAST(wm, prog_data->stage == MESA_SHADER_FRAGMENT)
+DEFINE_PROG_DATA_DOWNCAST(cs, gl_shader_stage_uses_workgroup(prog_data->stage))
 
 DEFINE_PROG_DATA_DOWNCAST(vue, prog_data->stage == MESA_SHADER_VERTEX ||
-                               prog_data->stage == MESA_SHADER_TESS_CTRL ||
-                               prog_data->stage == MESA_SHADER_TESS_EVAL ||
-                               prog_data->stage == MESA_SHADER_GEOMETRY)
+                                  prog_data->stage == MESA_SHADER_TESS_CTRL ||
+                                  prog_data->stage == MESA_SHADER_TESS_EVAL ||
+                                  prog_data->stage == MESA_SHADER_GEOMETRY)
 
 /* These are not really elk_stage_prog_data. */
 DEFINE_PROG_DATA_DOWNCAST(ff_gs, true)
-DEFINE_PROG_DATA_DOWNCAST(clip,  true)
-DEFINE_PROG_DATA_DOWNCAST(sf,    true)
+DEFINE_PROG_DATA_DOWNCAST(clip, true)
+DEFINE_PROG_DATA_DOWNCAST(sf, true)
 #undef DEFINE_PROG_DATA_DOWNCAST
 
 struct elk_compile_stats {
@@ -1645,11 +1650,11 @@ elk_compile_cs(const struct elk_compiler *compiler,
  */
 const unsigned *
 elk_compile_ff_gs_prog(struct elk_compiler *compiler,
-		       void *mem_ctx,
-		       const struct elk_ff_gs_prog_key *key,
-		       struct elk_ff_gs_prog_data *prog_data,
-		       struct intel_vue_map *vue_map,
-		       unsigned *final_assembly_size);
+                       void *mem_ctx,
+                       const struct elk_ff_gs_prog_key *key,
+                       struct elk_ff_gs_prog_data *prog_data,
+                       struct intel_vue_map *vue_map,
+                       unsigned *final_assembly_size);
 
 void elk_debug_key_recompile(const struct elk_compiler *c, void *log,
                              gl_shader_stage stage,

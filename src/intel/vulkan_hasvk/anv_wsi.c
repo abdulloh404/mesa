@@ -73,7 +73,8 @@ anv_finish_wsi(struct anv_physical_device *physical_device)
                      &physical_device->instance->vk.alloc);
 }
 
-VkResult anv_AcquireNextImage2KHR(
+VkResult
+anv_AcquireNextImage2KHR(
    VkDevice _device,
    const VkAcquireNextImageInfoKHR *pAcquireInfo,
    uint32_t *pImageIndex)
@@ -89,9 +90,10 @@ VkResult anv_AcquireNextImage2KHR(
    return result;
 }
 
-VkResult anv_QueuePresentKHR(
-    VkQueue                                  _queue,
-    const VkPresentInfoKHR*                  pPresentInfo)
+VkResult
+anv_QueuePresentKHR(
+   VkQueue _queue,
+   const VkPresentInfoKHR *pPresentInfo)
 {
    ANV_FROM_HANDLE(anv_queue, queue, _queue);
    struct anv_device *device = queue->device;

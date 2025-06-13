@@ -529,7 +529,7 @@ elk_saturate_immediate(enum elk_reg_type type, struct elk_reg *reg)
       int d;
       float f;
       double df;
-   } imm, sat_imm = { 0 };
+   } imm, sat_imm = {0};
 
    const unsigned size = type_sz(type);
 
@@ -675,19 +675,19 @@ elk_abs_immediate(enum elk_reg_type type, struct elk_reg *reg)
 }
 
 elk_backend_shader::elk_backend_shader(const struct elk_compiler *compiler,
-                               const struct elk_compile_params *params,
-                               const nir_shader *shader,
-                               struct elk_stage_prog_data *stage_prog_data,
-                               bool debug_enabled)
-   : compiler(compiler),
-     log_data(params->log_data),
-     devinfo(compiler->devinfo),
-     nir(shader),
-     stage_prog_data(stage_prog_data),
-     mem_ctx(params->mem_ctx),
-     cfg(NULL), idom_analysis(this),
-     stage(shader->info.stage),
-     debug_enabled(debug_enabled)
+                                       const struct elk_compile_params *params,
+                                       const nir_shader *shader,
+                                       struct elk_stage_prog_data *stage_prog_data,
+                                       bool debug_enabled)
+    : compiler(compiler),
+      log_data(params->log_data),
+      devinfo(compiler->devinfo),
+      nir(shader),
+      stage_prog_data(stage_prog_data),
+      mem_ctx(params->mem_ctx),
+      cfg(NULL), idom_analysis(this),
+      stage(shader->info.stage),
+      debug_enabled(debug_enabled)
 {
 }
 
@@ -802,7 +802,6 @@ elk_backend_reg::is_null() const
 {
    return file == ARF && nr == ELK_ARF_NULL;
 }
-
 
 bool
 elk_backend_reg::is_accumulator() const
@@ -1220,14 +1219,14 @@ elk_backend_shader::dump_instructions_to_file(FILE *file) const
 {
    if (cfg) {
       int ip = 0;
-      foreach_block_and_inst(block, elk_backend_instruction, inst, cfg) {
+      foreach_block_and_inst (block, elk_backend_instruction, inst, cfg) {
          if (!INTEL_DEBUG(DEBUG_OPTIMIZER))
             fprintf(file, "%4d: ", ip++);
          dump_instruction(inst, file);
       }
    } else {
       int ip = 0;
-      foreach_in_list(elk_backend_instruction, inst, &instructions) {
+      foreach_in_list (elk_backend_instruction, inst, &instructions) {
          if (!INTEL_DEBUG(DEBUG_OPTIMIZER))
             fprintf(file, "%4d: ", ip++);
          dump_instruction(inst, file);
@@ -1240,7 +1239,7 @@ elk_backend_shader::calculate_cfg()
 {
    if (this->cfg)
       return;
-   cfg = new(mem_ctx) elk_cfg_t(this, &this->instructions);
+   cfg = new (mem_ctx) elk_cfg_t(this, &this->instructions);
 }
 
 void
@@ -1276,9 +1275,7 @@ elk_compile_tes(const struct elk_compiler *compiler,
 
    elk_compute_vue_map(devinfo, &prog_data->base.vue_map,
                        nir->info.outputs_written,
-                       nir->info.separate_shader ?
-                       INTEL_VUE_LAYOUT_SEPARATE :
-                       INTEL_VUE_LAYOUT_FIXED, 1);
+                       nir->info.separate_shader ? INTEL_VUE_LAYOUT_SEPARATE : INTEL_VUE_LAYOUT_FIXED, 1);
 
    unsigned output_size_bytes = prog_data->base.vue_map.num_slots * 4 * 4;
 
@@ -1292,8 +1289,7 @@ elk_compile_tes(const struct elk_compiler *compiler,
    prog_data->base.clip_distance_mask =
       ((1 << nir->info.clip_distance_array_size) - 1);
    prog_data->base.cull_distance_mask =
-      ((1 << nir->info.cull_distance_array_size) - 1) <<
-      nir->info.clip_distance_array_size;
+      ((1 << nir->info.cull_distance_array_size) - 1) << nir->info.clip_distance_array_size;
 
    prog_data->include_primitive_id =
       BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID);
@@ -1310,7 +1306,7 @@ elk_compile_tes(const struct elk_compiler *compiler,
                  TESS_SPACING_FRACTIONAL_EVEN - 1);
 
    prog_data->partitioning =
-      (enum intel_tess_partitioning) (nir->info.tess.spacing - 1);
+      (enum intel_tess_partitioning)(nir->info.tess.spacing - 1);
 
    switch (nir->info.tess._primitive_mode) {
    case TESS_PRIMITIVE_QUADS:
@@ -1334,7 +1330,7 @@ elk_compile_tes(const struct elk_compiler *compiler,
       /* Hardware winding order is backwards from OpenGL */
       prog_data->output_topology =
          nir->info.tess.ccw ? INTEL_TESS_OUTPUT_TOPOLOGY_TRI_CW
-                             : INTEL_TESS_OUTPUT_TOPOLOGY_TRI_CCW;
+                            : INTEL_TESS_OUTPUT_TOPOLOGY_TRI_CCW;
    }
 
    if (unlikely(debug_enabled)) {
@@ -1348,8 +1344,8 @@ elk_compile_tes(const struct elk_compiler *compiler,
    if (is_scalar) {
       const unsigned dispatch_width = 8;
       elk_fs_visitor v(compiler, &params->base, &key->base,
-                   &prog_data->base.base, nir, dispatch_width,
-                   params->base.stats != NULL, debug_enabled);
+                       &prog_data->base.base, nir, dispatch_width,
+                       params->base.stats != NULL, debug_enabled);
       if (!v.run_tes()) {
          params->base.error_str =
             ralloc_strdup(params->base.mem_ctx, v.fail_msg);
@@ -1362,7 +1358,7 @@ elk_compile_tes(const struct elk_compiler *compiler,
       prog_data->base.dispatch_mode = INTEL_DISPATCH_MODE_SIMD8;
 
       elk_fs_generator g(compiler, &params->base,
-                     &prog_data->base.base, false, MESA_SHADER_TESS_EVAL);
+                         &prog_data->base.base, false, MESA_SHADER_TESS_EVAL);
       if (unlikely(debug_enabled)) {
          g.enable_debug(ralloc_asprintf(params->base.mem_ctx,
                                         "%s tessellation evaluation shader %s",
@@ -1383,11 +1379,11 @@ elk_compile_tes(const struct elk_compiler *compiler,
       if (!v.run()) {
          params->base.error_str =
             ralloc_strdup(params->base.mem_ctx, v.fail_msg);
-	 return NULL;
+         return NULL;
       }
 
       if (unlikely(debug_enabled))
-	 v.dump_instructions();
+         v.dump_instructions();
 
       assembly = elk_vec4_generate_assembly(compiler, &params->base, nir,
                                             &prog_data->base, v.cfg,

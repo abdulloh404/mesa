@@ -315,7 +315,7 @@ TEST_F(saturate_propagation_test, smaller_exec_size_consumer)
    brw_reg src0 = bld.LOAD_REG(bld.vgrf(BRW_TYPE_F));
    brw_reg src1 = bld.LOAD_REG(bld.vgrf(BRW_TYPE_F));
 
-   bld            .ADD(src0, src1);
+   bld.ADD(src0, src1);
    bld.group(8, 0).MOV(dst1, dst0)->saturate = true;
 
    EXPECT_NO_PROGRESS(brw_opt_saturate_propagation, bld);
@@ -331,7 +331,7 @@ TEST_F(saturate_propagation_test, larger_exec_size_consumer)
    brw_reg src1 = bld.LOAD_REG(bld.vgrf(BRW_TYPE_F));
 
    bld.group(8, 0).ADD(dst0, src0, src1);
-   bld            .MOV(dst1, dst0)->saturate = true;
+   bld.MOV(dst1, dst0)->saturate = true;
 
    EXPECT_NO_PROGRESS(brw_opt_saturate_propagation, bld);
 }
@@ -347,7 +347,7 @@ TEST_F(saturate_propagation_test, offset_source_barrier)
    brw_reg src1 = bld.LOAD_REG(bld.vgrf(BRW_TYPE_F));
 
    bld.group(16, 0).ADD(dst0, src0, src1);
-   bld.group(1, 0) .ADD(dst1, component(dst0, 8), brw_imm_f(1.0f));
+   bld.group(1, 0).ADD(dst1, component(dst0, 8), brw_imm_f(1.0f));
    bld.group(16, 0).MOV(dst2, dst0)->saturate = true;
 
    EXPECT_NO_PROGRESS(brw_opt_saturate_propagation, bld);

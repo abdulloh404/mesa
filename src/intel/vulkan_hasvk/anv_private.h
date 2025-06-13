@@ -161,20 +161,20 @@ struct intel_perf_query_result;
 #define CLIENT_VISIBLE_HEAP_MAX_ADDRESS    0x0002bfffffffULL
 #define HIGH_HEAP_MIN_ADDRESS              0x0002c0000000ULL /* 11 GiB */
 
-#define GENERAL_STATE_POOL_SIZE     \
+#define GENERAL_STATE_POOL_SIZE \
    (GENERAL_STATE_POOL_MAX_ADDRESS - GENERAL_STATE_POOL_MIN_ADDRESS + 1)
-#define LOW_HEAP_SIZE               \
+#define LOW_HEAP_SIZE \
    (LOW_HEAP_MAX_ADDRESS - LOW_HEAP_MIN_ADDRESS + 1)
-#define DYNAMIC_STATE_POOL_SIZE     \
+#define DYNAMIC_STATE_POOL_SIZE \
    (DYNAMIC_STATE_POOL_MAX_ADDRESS - DYNAMIC_STATE_POOL_MIN_ADDRESS + 1)
-#define BINDING_TABLE_POOL_SIZE     \
+#define BINDING_TABLE_POOL_SIZE \
    (BINDING_TABLE_POOL_MAX_ADDRESS - BINDING_TABLE_POOL_MIN_ADDRESS + 1)
 #define BINDING_TABLE_POOL_BLOCK_SIZE (65536)
-#define SURFACE_STATE_POOL_SIZE     \
+#define SURFACE_STATE_POOL_SIZE \
    (SURFACE_STATE_POOL_MAX_ADDRESS - SURFACE_STATE_POOL_MIN_ADDRESS + 1)
 #define INSTRUCTION_STATE_POOL_SIZE \
    (INSTRUCTION_STATE_POOL_MAX_ADDRESS - INSTRUCTION_STATE_POOL_MIN_ADDRESS + 1)
-#define CLIENT_VISIBLE_HEAP_SIZE               \
+#define CLIENT_VISIBLE_HEAP_SIZE \
    (CLIENT_VISIBLE_HEAP_MAX_ADDRESS - CLIENT_VISIBLE_HEAP_MIN_ADDRESS + 1)
 
 /* Allowing different clear colors requires us to perform a depth resolve at
@@ -193,37 +193,37 @@ struct intel_perf_query_result;
 #define ANV_HZ_FC_VAL 1.0f
 
 /* 3DSTATE_VERTEX_BUFFER supports 33 VBs, we use 2 for base & drawid SGVs */
-#define MAX_VBS         (33 - 2)
+#define MAX_VBS (33 - 2)
 
 /* 3DSTATE_VERTEX_ELEMENTS supports up to 34 VEs, but our backend compiler
  * only supports the push model of VS inputs, and we only have 128 GRFs,
  * minus the g0 and g1 payload, which gives us a maximum of 31 VEs.  Plus,
  * we use two of them for SGVs.
  */
-#define MAX_VES         (31 - 2)
+#define MAX_VES (31 - 2)
 
-#define MAX_XFB_BUFFERS  4
-#define MAX_XFB_STREAMS  4
-#define MAX_SETS        32
-#define MAX_RTS          8
-#define MAX_VIEWPORTS   16
-#define MAX_SCISSORS    16
-#define MAX_PUSH_CONSTANTS_SIZE 128
-#define MAX_DYNAMIC_BUFFERS 16
-#define MAX_IMAGES 64
-#define MAX_PUSH_DESCRIPTORS 32 /* Minimum requirement */
-#define MAX_INLINE_UNIFORM_BLOCK_SIZE 4096
+#define MAX_XFB_BUFFERS                      4
+#define MAX_XFB_STREAMS                      4
+#define MAX_SETS                             32
+#define MAX_RTS                              8
+#define MAX_VIEWPORTS                        16
+#define MAX_SCISSORS                         16
+#define MAX_PUSH_CONSTANTS_SIZE              128
+#define MAX_DYNAMIC_BUFFERS                  16
+#define MAX_IMAGES                           64
+#define MAX_PUSH_DESCRIPTORS                 32 /* Minimum requirement */
+#define MAX_INLINE_UNIFORM_BLOCK_SIZE        4096
 #define MAX_INLINE_UNIFORM_BLOCK_DESCRIPTORS 32
 /* We need 16 for UBO block reads to work and 32 for push UBOs. However, we
  * use 64 here to avoid cache issues. This could most likely bring it back to
  * 32 if we had different virtual addresses for the different views on a given
  * GEM object.
  */
-#define ANV_UBO_ALIGNMENT 64
-#define ANV_SSBO_ALIGNMENT 4
-#define ANV_SSBO_BOUNDS_CHECK_ALIGNMENT 4
+#define ANV_UBO_ALIGNMENT                   64
+#define ANV_SSBO_ALIGNMENT                  4
+#define ANV_SSBO_BOUNDS_CHECK_ALIGNMENT     4
 #define MAX_VIEWS_FOR_PRIMITIVE_REPLICATION 16
-#define MAX_SAMPLE_LOCATIONS 16
+#define MAX_SAMPLE_LOCATIONS                16
 
 /* From the Skylake PRM Vol. 7 "Binding Table Surface State Model":
  *
@@ -253,7 +253,7 @@ struct intel_perf_query_result;
  */
 #define MAX_MEMORY_ALLOCATION_SIZE (1ull << 31)
 
-#define ANV_SVGS_VB_INDEX    MAX_VBS
+#define ANV_SVGS_VB_INDEX   MAX_VBS
 #define ANV_DRAWID_VB_INDEX (MAX_VBS + 1)
 
 /* We reserve this MI ALU register for the purpose of handling predication.
@@ -278,7 +278,7 @@ struct intel_perf_query_result;
  * 3DSTATE_SO_BUFFER_INDEX_0.
  */
 #define SO_BUFFER_INDEX_0_CMD 0x60
-#define anv_printflike(a, b) __attribute__((__format__(__printf__, a, b)))
+#define anv_printflike(a, b)  __attribute__((__format__(__printf__, a, b)))
 
 static inline uint32_t
 align_down_npot_u32(uint32_t v, uint32_t a)
@@ -297,7 +297,7 @@ anv_is_aligned(uintmax_t n, uintmax_t a)
 static inline union isl_color_value
 vk_to_isl_color(VkClearColorValue color)
 {
-   return (union isl_color_value) {
+   return (union isl_color_value){
       .u32 = {
          color.uint32[0],
          color.uint32[1],
@@ -311,11 +311,13 @@ static inline union isl_color_value
 vk_to_isl_color_with_format(VkClearColorValue color, enum isl_format format)
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(format);
-   union isl_color_value isl_color = { .u32 = {0, } };
+   union isl_color_value isl_color = {.u32 = {
+                                         0,
+                                      }};
 
 #define COPY_COLOR_CHANNEL(c, i) \
-   if (fmtl->channels.c.bits) \
-      isl_color.u32[i] = color.uint32[i]
+   if (fmtl->channels.c.bits)    \
+   isl_color.u32[i] = color.uint32[i]
 
    COPY_COLOR_CHANNEL(r, 0);
    COPY_COLOR_CHANNEL(g, 1);
@@ -335,35 +337,35 @@ void __anv_perf_warn(struct anv_device *device,
 /**
  * Print a FINISHME message, including its source location.
  */
-#define anv_finishme(format, ...) \
-   do { \
-      static bool reported = false; \
-      if (!reported) { \
+#define anv_finishme(format, ...)                                  \
+   do {                                                            \
+      static bool reported = false;                                \
+      if (!reported) {                                             \
          mesa_logw("%s:%d: FINISHME: " format, __FILE__, __LINE__, \
-                    ##__VA_ARGS__); \
-         reported = true; \
-      } \
+                   ##__VA_ARGS__);                                 \
+         reported = true;                                          \
+      }                                                            \
    } while (0)
 
 /**
  * Print a perf warning message.  Set INTEL_DEBUG=perf to see these.
  */
-#define anv_perf_warn(objects_macro, format, ...)   \
-   do { \
-      static bool reported = false; \
-      if (!reported && INTEL_DEBUG(DEBUG_PERF)) { \
-         __vk_log(VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT,      \
-                  VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT,      \
-                  objects_macro, __FILE__, __LINE__,                    \
-                  format, ## __VA_ARGS__);                              \
-         reported = true; \
-      } \
+#define anv_perf_warn(objects_macro, format, ...)                  \
+   do {                                                            \
+      static bool reported = false;                                \
+      if (!reported && INTEL_DEBUG(DEBUG_PERF)) {                  \
+         __vk_log(VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT, \
+                  VK_DEBUG_UTILS_MESSAGE_TYPE_PERFORMANCE_BIT_EXT, \
+                  objects_macro, __FILE__, __LINE__,               \
+                  format, ##__VA_ARGS__);                          \
+         reported = true;                                          \
+      }                                                            \
    } while (0)
 
 /* A non-fatal assert.  Useful for debugging. */
 #if MESA_DEBUG
-#define anv_assert(x) ({ \
-   if (unlikely(!(x))) \
+#define anv_assert(x) ({                                     \
+   if (unlikely(!(x)))                                       \
       mesa_loge("%s:%d ASSERT: %s", __FILE__, __LINE__, #x); \
 })
 #else
@@ -406,7 +408,7 @@ struct anv_bo {
    uint32_t flags;
 
    /** True if this BO may be shared with other processes */
-   bool is_external:1;
+   bool is_external : 1;
 
    /** True if this BO is a wrapper
     *
@@ -415,16 +417,16 @@ struct anv_bo {
     * See also anv_bo_unwrap().  Wrapper BOs are not allowed when use_softpin
     * is set in the physical device.
     */
-   bool is_wrapper:1;
+   bool is_wrapper : 1;
 
    /** See also ANV_BO_ALLOC_FIXED_ADDRESS */
-   bool has_fixed_address:1;
+   bool has_fixed_address : 1;
 
    /** True if this BO wraps a host pointer */
-   bool from_host_ptr:1;
+   bool from_host_ptr : 1;
 
    /** See also ANV_BO_ALLOC_CLIENT_VISIBLE_ADDRESS */
-   bool has_client_visible_address:1;
+   bool has_client_visible_address : 1;
 };
 
 static inline struct anv_bo *
@@ -465,13 +467,13 @@ struct anv_address {
    int64_t offset;
 };
 
-#define ANV_NULL_ADDRESS ((struct anv_address) { NULL, 0 })
+#define ANV_NULL_ADDRESS ((struct anv_address){NULL, 0})
 
 static inline struct anv_address
 anv_address_from_u64(uint64_t addr_u64)
 {
    assert(addr_u64 == intel_canonical_address(addr_u64));
-   return (struct anv_address) {
+   return (struct anv_address){
       .bo = NULL,
       .offset = addr_u64,
    };
@@ -496,7 +498,7 @@ anv_address_physical(struct anv_address addr)
 static inline struct u_trace_address
 anv_address_utrace(struct anv_address addr)
 {
-   return (struct u_trace_address) {
+   return (struct u_trace_address){
       .bo = addr.bo,
       .offset = addr.offset,
    };
@@ -526,7 +528,7 @@ union anv_free_list {
    alignas(8) uint64_t u64;
 };
 
-#define ANV_FREE_LIST_EMPTY ((union anv_free_list) { { UINT32_MAX, 0 } })
+#define ANV_FREE_LIST_EMPTY ((union anv_free_list){{UINT32_MAX, 0}})
 
 struct anv_block_state {
    union {
@@ -541,8 +543,8 @@ struct anv_block_state {
    };
 };
 
-#define anv_block_pool_foreach_bo(bo, pool)  \
-   for (struct anv_bo **_pp_bo = (pool)->bos, *bo; \
+#define anv_block_pool_foreach_bo(bo, pool)                           \
+   for (struct anv_bo **_pp_bo = (pool)->bos, *bo;                    \
         _pp_bo != &(pool)->bos[(pool)->nbos] && (bo = *_pp_bo, true); \
         _pp_bo++)
 
@@ -626,7 +628,7 @@ struct anv_state {
    uint32_t idx;
 };
 
-#define ANV_STATE_NULL ((struct anv_state) { .alloc_size = 0 })
+#define ANV_STATE_NULL ((struct anv_state){.alloc_size = 0})
 
 struct anv_fixed_size_state_pool {
    union anv_free_list free_list;
@@ -706,8 +708,7 @@ int32_t anv_block_pool_alloc(struct anv_block_pool *pool,
                              uint32_t block_size, uint32_t *padding);
 int32_t anv_block_pool_alloc_back(struct anv_block_pool *pool,
                                   uint32_t block_size);
-void* anv_block_pool_map(struct anv_block_pool *pool, int32_t offset, uint32_t
-size);
+void *anv_block_pool_map(struct anv_block_pool *pool, int32_t offset, uint32_t size);
 
 VkResult anv_state_pool_init(struct anv_state_pool *pool,
                              struct anv_device *device,
@@ -728,26 +729,25 @@ struct anv_state anv_state_stream_alloc(struct anv_state_stream *stream,
                                         uint32_t size, uint32_t alignment);
 
 void anv_state_reserved_pool_init(struct anv_state_reserved_pool *pool,
-                                      struct anv_state_pool *parent,
-                                      uint32_t count, uint32_t size,
-                                      uint32_t alignment);
+                                  struct anv_state_pool *parent,
+                                  uint32_t count, uint32_t size,
+                                  uint32_t alignment);
 void anv_state_reserved_pool_finish(struct anv_state_reserved_pool *pool);
 struct anv_state anv_state_reserved_pool_alloc(struct anv_state_reserved_pool *pool);
 void anv_state_reserved_pool_free(struct anv_state_reserved_pool *pool,
                                   struct anv_state state);
 
 VkResult anv_state_table_init(struct anv_state_table *table,
-                             struct anv_device *device,
-                             uint32_t initial_entries);
+                              struct anv_device *device,
+                              uint32_t initial_entries);
 void anv_state_table_finish(struct anv_state_table *table);
 VkResult anv_state_table_add(struct anv_state_table *table, uint32_t *idx,
                              uint32_t count);
 void anv_free_list_push(union anv_free_list *list,
                         struct anv_state_table *table,
                         uint32_t idx, uint32_t count);
-struct anv_state* anv_free_list_pop(union anv_free_list *list,
+struct anv_state *anv_free_list_pop(union anv_free_list *list,
                                     struct anv_state_table *table);
-
 
 static inline struct anv_state *
 anv_state_table_get(struct anv_state_table *table, uint32_t idx)
@@ -799,8 +799,8 @@ void anv_bo_cache_finish(struct anv_bo_cache *cache);
 
 struct anv_queue_family {
    /* Standard bits passed on to the client */
-   VkQueueFlags   queueFlags;
-   uint32_t       queueCount;
+   VkQueueFlags queueFlags;
+   uint32_t queueCount;
 
    /* Driver internal information */
    enum intel_engine_class engine_class;
@@ -810,13 +810,13 @@ struct anv_queue_family {
 
 struct anv_memory_type {
    /* Standard bits passed on to the client */
-   VkMemoryPropertyFlags   propertyFlags;
-   uint32_t                heapIndex;
+   VkMemoryPropertyFlags propertyFlags;
+   uint32_t heapIndex;
 };
 
 struct anv_memory_heap {
    /* Standard bits passed on to the client */
-   VkDeviceSize      size;
+   VkDeviceSize size;
    VkMemoryHeapFlags flags;
 
    /** Driver-internal book-keeping.
@@ -832,135 +832,135 @@ struct anv_memregion {
 };
 
 enum anv_timestamp_capture_type {
-    ANV_TIMESTAMP_CAPTURE_TOP_OF_PIPE,
-    ANV_TIMESTAMP_CAPTURE_END_OF_PIPE,
-    ANV_TIMESTAMP_CAPTURE_AT_CS_STALL,
+   ANV_TIMESTAMP_CAPTURE_TOP_OF_PIPE,
+   ANV_TIMESTAMP_CAPTURE_END_OF_PIPE,
+   ANV_TIMESTAMP_CAPTURE_AT_CS_STALL,
 };
 
 struct anv_physical_device {
-    struct vk_physical_device                   vk;
+   struct vk_physical_device vk;
 
-    /* Link in anv_instance::physical_devices */
-    struct list_head                            link;
+   /* Link in anv_instance::physical_devices */
+   struct list_head link;
 
-    struct anv_instance *                       instance;
-    char                                        path[20];
-    struct intel_device_info                      info;
-    bool                                        supports_48bit_addresses;
-    struct elk_compiler *                       compiler;
-    struct isl_device                           isl_dev;
-    struct intel_perf_config *                    perf;
+   struct anv_instance *instance;
+   char path[20];
+   struct intel_device_info info;
+   bool supports_48bit_addresses;
+   struct elk_compiler *compiler;
+   struct isl_device isl_dev;
+   struct intel_perf_config *perf;
    /* True if hardware support is incomplete/alpha */
-    bool                                        is_alpha;
-    /*
-     * Number of commands required to implement a performance query begin +
-     * end.
-     */
-    uint32_t                                    n_perf_query_commands;
-    int                                         cmd_parser_version;
-    bool                                        has_exec_async;
-    bool                                        has_exec_capture;
-    int                                         max_context_priority;
-    uint64_t                                    gtt_size;
+   bool is_alpha;
+   /*
+    * Number of commands required to implement a performance query begin +
+    * end.
+    */
+   uint32_t n_perf_query_commands;
+   int cmd_parser_version;
+   bool has_exec_async;
+   bool has_exec_capture;
+   int max_context_priority;
+   uint64_t gtt_size;
 
-    bool                                        use_relocations;
-    bool                                        use_softpin;
-    bool                                        always_use_bindless;
-    bool                                        use_call_secondary;
+   bool use_relocations;
+   bool use_softpin;
+   bool always_use_bindless;
+   bool use_call_secondary;
 
-    /** True if we can access buffers using A64 messages */
-    bool                                        has_a64_buffer_access;
-    /** True if we can use bindless access for samplers */
-    bool                                        has_bindless_samplers;
-    /** True if we can use timeline semaphores through execbuf */
-    bool                                        has_exec_timeline;
+   /** True if we can access buffers using A64 messages */
+   bool has_a64_buffer_access;
+   /** True if we can use bindless access for samplers */
+   bool has_bindless_samplers;
+   /** True if we can use timeline semaphores through execbuf */
+   bool has_exec_timeline;
 
-    /** True if we can read the GPU timestamp register
-     *
-     * When running in a virtual context, the timestamp register is unreadable
-     * on Gfx12+.
-     */
-    bool                                        has_reg_timestamp;
+   /** True if we can read the GPU timestamp register
+    *
+    * When running in a virtual context, the timestamp register is unreadable
+    * on Gfx12+.
+    */
+   bool has_reg_timestamp;
 
-    bool                                        always_flush_cache;
+   bool always_flush_cache;
 
-    struct {
-      uint32_t                                  family_count;
-      struct anv_queue_family                   families[ANV_MAX_QUEUE_FAMILIES];
-    } queue;
+   struct {
+      uint32_t family_count;
+      struct anv_queue_family families[ANV_MAX_QUEUE_FAMILIES];
+   } queue;
 
-    struct {
-      uint32_t                                  type_count;
-      struct anv_memory_type                    types[VK_MAX_MEMORY_TYPES];
-      uint32_t                                  heap_count;
-      struct anv_memory_heap                    heaps[VK_MAX_MEMORY_HEAPS];
-      bool                                      need_flush;
-    } memory;
+   struct {
+      uint32_t type_count;
+      struct anv_memory_type types[VK_MAX_MEMORY_TYPES];
+      uint32_t heap_count;
+      struct anv_memory_heap heaps[VK_MAX_MEMORY_HEAPS];
+      bool need_flush;
+   } memory;
 
-    struct anv_memregion                        sys;
-    uint8_t                                     driver_build_sha1[20];
-    uint8_t                                     pipeline_cache_uuid[VK_UUID_SIZE];
-    uint8_t                                     driver_uuid[VK_UUID_SIZE];
-    uint8_t                                     device_uuid[VK_UUID_SIZE];
+   struct anv_memregion sys;
+   uint8_t driver_build_sha1[20];
+   uint8_t pipeline_cache_uuid[VK_UUID_SIZE];
+   uint8_t driver_uuid[VK_UUID_SIZE];
+   uint8_t device_uuid[VK_UUID_SIZE];
 
-    struct vk_sync_type                         sync_syncobj_type;
-    struct vk_sync_timeline_type                sync_timeline_type;
-    const struct vk_sync_type *                 sync_types[4];
+   struct vk_sync_type sync_syncobj_type;
+   struct vk_sync_timeline_type sync_timeline_type;
+   const struct vk_sync_type *sync_types[4];
 
-    struct wsi_device                       wsi_device;
-    int                                         local_fd;
-    bool                                        has_local;
-    int64_t                                     local_major;
-    int64_t                                     local_minor;
-    int                                         master_fd;
-    bool                                        has_master;
-    int64_t                                     master_major;
-    int64_t                                     master_minor;
-    struct intel_query_engine_info *            engine_info;
+   struct wsi_device wsi_device;
+   int local_fd;
+   bool has_local;
+   int64_t local_major;
+   int64_t local_minor;
+   int master_fd;
+   bool has_master;
+   int64_t master_major;
+   int64_t master_minor;
+   struct intel_query_engine_info *engine_info;
 
-    void (*cmd_emit_timestamp)(struct anv_batch *, struct anv_device *,
-                               struct anv_address, enum anv_timestamp_capture_type);
-    void (*cmd_capture_data)(struct anv_batch *, struct anv_device *,
-                             struct anv_address, struct anv_address,
-                             uint32_t);
-    struct intel_measure_device                 measure_device;
+   void (*cmd_emit_timestamp)(struct anv_batch *, struct anv_device *,
+                              struct anv_address, enum anv_timestamp_capture_type);
+   void (*cmd_capture_data)(struct anv_batch *, struct anv_device *,
+                            struct anv_address, struct anv_address,
+                            uint32_t);
+   struct intel_measure_device measure_device;
 };
 
 struct anv_instance {
-    struct vk_instance                          vk;
+   struct vk_instance vk;
 
-    struct driOptionCache                       dri_options;
-    struct driOptionCache                       available_dri_options;
+   struct driOptionCache dri_options;
+   struct driOptionCache available_dri_options;
 
-    /**
-     * Workarounds for game bugs.
-     */
-    uint8_t                                     assume_full_subgroups;
-    bool                                        limit_trig_input_range;
-    bool                                        sample_mask_out_opengl_behaviour;
-    float                                       lower_depth_range_rate;
-    bool                                        report_vk_1_3;
+   /**
+    * Workarounds for game bugs.
+    */
+   uint8_t assume_full_subgroups;
+   bool limit_trig_input_range;
+   bool sample_mask_out_opengl_behaviour;
+   float lower_depth_range_rate;
+   bool report_vk_1_3;
 
-    /* HW workarounds */
-    bool                                        no_16bit;
+   /* HW workarounds */
+   bool no_16bit;
 };
 
 VkResult anv_init_wsi(struct anv_physical_device *physical_device);
 void anv_finish_wsi(struct anv_physical_device *physical_device);
 
 struct anv_queue {
-   struct vk_queue                           vk;
+   struct vk_queue vk;
 
-   struct anv_device *                       device;
+   struct anv_device *device;
 
-   const struct anv_queue_family *           family;
+   const struct anv_queue_family *family;
 
-   uint32_t                                  exec_flags;
+   uint32_t exec_flags;
 
    /** Synchronization object for debug purposes (DEBUG_SYNC) */
-   struct vk_sync                           *sync;
+   struct vk_sync *sync;
 
-   struct intel_ds_queue                     ds;
+   struct intel_ds_queue ds;
 };
 
 struct nir_xfb_info;
@@ -1004,91 +1004,91 @@ anv_device_upload_nir(struct anv_device *device,
                       unsigned char sha1_key[20]);
 
 struct anv_device {
-    struct vk_device                            vk;
+   struct vk_device vk;
 
-    struct anv_physical_device *                physical;
-    const struct intel_device_info *            info;
-    struct isl_device                           isl_dev;
-    uint32_t                                    context_id;
-    int                                         fd;
-    bool                                        can_chain_batches;
+   struct anv_physical_device *physical;
+   const struct intel_device_info *info;
+   struct isl_device isl_dev;
+   uint32_t context_id;
+   int fd;
+   bool can_chain_batches;
 
-    pthread_mutex_t                             vma_mutex;
-    struct util_vma_heap                        vma_lo;
-    struct util_vma_heap                        vma_cva;
-    struct util_vma_heap                        vma_hi;
+   pthread_mutex_t vma_mutex;
+   struct util_vma_heap vma_lo;
+   struct util_vma_heap vma_cva;
+   struct util_vma_heap vma_hi;
 
-    /** List of all anv_device_memory objects */
-    struct list_head                            memory_objects;
+   /** List of all anv_device_memory objects */
+   struct list_head memory_objects;
 
-    struct anv_bo_pool                          batch_bo_pool;
-    struct anv_bo_pool                          utrace_bo_pool;
+   struct anv_bo_pool batch_bo_pool;
+   struct anv_bo_pool utrace_bo_pool;
 
-    struct anv_bo_cache                         bo_cache;
+   struct anv_bo_cache bo_cache;
 
-    struct anv_state_pool                       general_state_pool;
-    struct anv_state_pool                       dynamic_state_pool;
-    struct anv_state_pool                       instruction_state_pool;
-    struct anv_state_pool                       binding_table_pool;
-    struct anv_state_pool                       surface_state_pool;
+   struct anv_state_pool general_state_pool;
+   struct anv_state_pool dynamic_state_pool;
+   struct anv_state_pool instruction_state_pool;
+   struct anv_state_pool binding_table_pool;
+   struct anv_state_pool surface_state_pool;
 
-    struct anv_state_reserved_pool              custom_border_colors;
+   struct anv_state_reserved_pool custom_border_colors;
 
-    /** BO used for various workarounds
-     *
-     * There are a number of workarounds on our hardware which require writing
-     * data somewhere and it doesn't really matter where.  For that, we use
-     * this BO and just write to the first dword or so.
-     *
-     * We also need to be able to handle NULL buffers bound as pushed UBOs.
-     * For that, we use the high bytes (>= 1024) of the workaround BO.
-     */
-    struct anv_bo *                             workaround_bo;
-    struct anv_address                          workaround_address;
+   /** BO used for various workarounds
+    *
+    * There are a number of workarounds on our hardware which require writing
+    * data somewhere and it doesn't really matter where.  For that, we use
+    * this BO and just write to the first dword or so.
+    *
+    * We also need to be able to handle NULL buffers bound as pushed UBOs.
+    * For that, we use the high bytes (>= 1024) of the workaround BO.
+    */
+   struct anv_bo *workaround_bo;
+   struct anv_address workaround_address;
 
-    /**
-     * Workarounds for game bugs.
-     */
-    struct {
-       struct set *                             doom64_images;
-    } workarounds;
+   /**
+    * Workarounds for game bugs.
+    */
+   struct {
+      struct set *doom64_images;
+   } workarounds;
 
-    struct anv_bo *                             trivial_batch_bo;
-    struct anv_state                            null_surface_state;
+   struct anv_bo *trivial_batch_bo;
+   struct anv_state null_surface_state;
 
-    struct vk_pipeline_cache *                  default_pipeline_cache;
-    struct vk_pipeline_cache *                  internal_cache;
-    struct blorp_context                        blorp;
+   struct vk_pipeline_cache *default_pipeline_cache;
+   struct vk_pipeline_cache *internal_cache;
+   struct blorp_context blorp;
 
-    struct anv_state                            border_colors;
+   struct anv_state border_colors;
 
-    struct anv_state                            slice_hash;
+   struct anv_state slice_hash;
 
-    uint32_t                                    queue_count;
-    struct anv_queue  *                         queues;
+   uint32_t queue_count;
+   struct anv_queue *queues;
 
-    struct anv_scratch_pool                     scratch_pool;
+   struct anv_scratch_pool scratch_pool;
 
-    bool                                        robust_buffer_access;
+   bool robust_buffer_access;
 
-    pthread_mutex_t                             mutex;
-    pthread_cond_t                              queue_submit;
+   pthread_mutex_t mutex;
+   pthread_cond_t queue_submit;
 
-    struct intel_batch_decode_ctx               decoder_ctx;
-    /*
-     * When decoding a anv_cmd_buffer, we might need to search for BOs through
-     * the cmd_buffer's list.
-     */
-    struct anv_cmd_buffer                      *cmd_buffer_being_decoded;
+   struct intel_batch_decode_ctx decoder_ctx;
+   /*
+    * When decoding a anv_cmd_buffer, we might need to search for BOs through
+    * the cmd_buffer's list.
+    */
+   struct anv_cmd_buffer *cmd_buffer_being_decoded;
 
-    int                                         perf_fd; /* -1 if no opened */
-    uint64_t                                    perf_metric; /* 0 if unset */
+   int perf_fd;          /* -1 if no opened */
+   uint64_t perf_metric; /* 0 if unset */
 
-    const struct intel_l3_config                *l3_config;
+   const struct intel_l3_config *l3_config;
 
-    struct intel_debug_block_frame              *debug_frame_desc;
+   struct intel_debug_block_frame *debug_frame_desc;
 
-    struct intel_ds_device                       ds;
+   struct intel_ds_device ds;
 };
 
 static inline bool
@@ -1127,7 +1127,8 @@ anv_binding_table_pool_alloc(struct anv_device *device)
 }
 
 static inline void
-anv_binding_table_pool_free(struct anv_device *device, struct anv_state state) {
+anv_binding_table_pool_free(struct anv_device *device, struct anv_state state)
+{
    anv_state_pool_free(anv_binding_table_pool(device), state);
 }
 
@@ -1147,19 +1148,19 @@ enum anv_bo_alloc_flags {
     *
     * This is the opposite of EXEC_OBJECT_SUPPORTS_48B_ADDRESS.
     */
-   ANV_BO_ALLOC_32BIT_ADDRESS =  (1 << 0),
+   ANV_BO_ALLOC_32BIT_ADDRESS = (1 << 0),
 
    /** Specifies that the BO may be shared externally */
-   ANV_BO_ALLOC_EXTERNAL =       (1 << 1),
+   ANV_BO_ALLOC_EXTERNAL = (1 << 1),
 
    /** Specifies that the BO should be mapped */
-   ANV_BO_ALLOC_MAPPED =         (1 << 2),
+   ANV_BO_ALLOC_MAPPED = (1 << 2),
 
    /** Specifies that the BO should be snooped so we get coherency */
-   ANV_BO_ALLOC_SNOOPED =        (1 << 3),
+   ANV_BO_ALLOC_SNOOPED = (1 << 3),
 
    /** Specifies that the BO should be captured in error states */
-   ANV_BO_ALLOC_CAPTURE =        (1 << 4),
+   ANV_BO_ALLOC_CAPTURE = (1 << 4),
 
    /** Specifies that the BO will have an address assigned by the caller
     *
@@ -1171,7 +1172,7 @@ enum anv_bo_alloc_flags {
     *
     * This is the opposite of EXEC_OBJECT_ASYNC.
     */
-   ANV_BO_ALLOC_IMPLICIT_SYNC =  (1 << 6),
+   ANV_BO_ALLOC_IMPLICIT_SYNC = (1 << 6),
 
    /** Enables implicit synchronization on the BO
     *
@@ -1218,8 +1219,9 @@ VkResult anv_device_set_bo_tiling(struct anv_device *device,
 void anv_device_release_bo(struct anv_device *device,
                            struct anv_bo *bo);
 
-static inline void anv_device_set_physical(struct anv_device *device,
-                                           struct anv_physical_device *physical_device)
+static inline void
+anv_device_set_physical(struct anv_device *device,
+                        struct anv_physical_device *physical_device)
 {
    device->physical = physical_device;
    device->info = &physical_device->info;
@@ -1246,7 +1248,7 @@ VkResult anv_queue_submit(struct vk_queue *queue,
 VkResult anv_queue_submit_simple_batch(struct anv_queue *queue,
                                        struct anv_batch *batch);
 
-void* anv_gem_mmap(struct anv_device *device,
+void *anv_gem_mmap(struct anv_device *device,
                    uint32_t gem_handle, uint64_t offset, uint64_t size, uint32_t flags);
 void anv_gem_munmap(struct anv_device *device, void *p, uint64_t size);
 uint32_t anv_gem_create(struct anv_device *device, uint64_t size);
@@ -1275,12 +1277,12 @@ void anv_vma_free(struct anv_device *device,
                   uint64_t address, uint64_t size);
 
 struct anv_reloc_list {
-   uint32_t                                     num_relocs;
-   uint32_t                                     array_length;
-   struct drm_i915_gem_relocation_entry *       relocs;
-   struct anv_bo **                             reloc_bos;
-   uint32_t                                     dep_words;
-   BITSET_WORD *                                deps;
+   uint32_t num_relocs;
+   uint32_t array_length;
+   struct drm_i915_gem_relocation_entry *relocs;
+   struct anv_bo **reloc_bos;
+   uint32_t dep_words;
+   BITSET_WORD *deps;
 };
 
 VkResult anv_reloc_list_init(struct anv_reloc_list *list,
@@ -1299,12 +1301,12 @@ VkResult anv_reloc_list_add_bo(struct anv_reloc_list *list,
 
 struct anv_batch_bo {
    /* Link in the anv_cmd_buffer.owned_batch_bos list */
-   struct list_head                             link;
+   struct list_head link;
 
-   struct anv_bo *                              bo;
+   struct anv_bo *bo;
 
    /* Bytes actually consumed in this batch BO */
-   uint32_t                                     length;
+   uint32_t length;
 
    /* When this batch BO is used as part of a primary batch buffer, this
     * tracked whether it is chained to another primary batch buffer.
@@ -1312,27 +1314,27 @@ struct anv_batch_bo {
     * If this is the case, the relocation list's last entry points the
     * location of the MI_BATCH_BUFFER_START chaining to the next batch.
     */
-   bool                                         chained;
+   bool chained;
 
-   struct anv_reloc_list                        relocs;
+   struct anv_reloc_list relocs;
 };
 
 struct anv_batch {
-   const VkAllocationCallbacks *                alloc;
+   const VkAllocationCallbacks *alloc;
 
-   struct anv_address                           start_addr;
+   struct anv_address start_addr;
 
-   void *                                       start;
-   void *                                       end;
-   void *                                       next;
+   void *start;
+   void *end;
+   void *next;
 
-   struct anv_reloc_list *                      relocs;
+   struct anv_reloc_list *relocs;
 
    /* This callback is called (with the associated user data) in the event
     * that the batch runs out of space.
     */
    VkResult (*extend_cb)(struct anv_batch *, void *);
-   void *                                       user_data;
+   void *user_data;
 
    /**
     * Current error status of the command buffer. Used to track inconsistent
@@ -1341,7 +1343,7 @@ struct anv_batch {
     * batch because the command buffer object is not visible to some parts
     * of the driver.
     */
-   VkResult                                     status;
+   VkResult status;
 };
 
 void *anv_batch_emit_dwords(struct anv_batch *batch, int num_dwords);
@@ -1423,8 +1425,8 @@ _anv_combine_address(struct anv_batch *batch, void *location,
    }
 }
 
-#define __gen_address_type struct anv_address
-#define __gen_user_data struct anv_batch
+#define __gen_address_type    struct anv_address
+#define __gen_user_data       struct anv_batch
 #define __gen_combine_address _anv_combine_address
 
 /* Wrapper macros needed to work around preprocessor argument issues.  In
@@ -1433,68 +1435,69 @@ _anv_combine_address(struct anv_batch *batch, void *location,
  * GENX macro won't get evaluated if the emit macro contains "cmd ## foo".
  * We can work around this easily enough with these helpers.
  */
-#define __anv_cmd_length(cmd) cmd ## _length
-#define __anv_cmd_length_bias(cmd) cmd ## _length_bias
-#define __anv_cmd_header(cmd) cmd ## _header
-#define __anv_cmd_pack(cmd) cmd ## _pack
-#define __anv_reg_num(reg) reg ## _num
+#define __anv_cmd_length(cmd)      cmd##_length
+#define __anv_cmd_length_bias(cmd) cmd##_length_bias
+#define __anv_cmd_header(cmd)      cmd##_header
+#define __anv_cmd_pack(cmd)        cmd##_pack
+#define __anv_reg_num(reg)         reg##_num
 
-#define anv_pack_struct(dst, struc, ...) do {                              \
+#define anv_pack_struct(dst, struc, ...)                                   \
+   do {                                                                    \
       struct struc __template = {                                          \
-         __VA_ARGS__                                                       \
-      };                                                                   \
+         __VA_ARGS__};                                                     \
       __anv_cmd_pack(struc)(NULL, dst, &__template);                       \
       VG(VALGRIND_CHECK_MEM_IS_DEFINED(dst, __anv_cmd_length(struc) * 4)); \
    } while (0)
 
-#define anv_batch_emitn(batch, n, cmd, ...) ({             \
-      void *__dst = anv_batch_emit_dwords(batch, n);       \
-      if (__dst) {                                         \
-         struct cmd __template = {                         \
-            __anv_cmd_header(cmd),                         \
-           .DWordLength = n - __anv_cmd_length_bias(cmd),  \
-            __VA_ARGS__                                    \
-         };                                                \
-         __anv_cmd_pack(cmd)(batch, __dst, &__template);   \
-      }                                                    \
-      __dst;                                               \
-   })
+#define anv_batch_emitn(batch, n, cmd, ...) ({          \
+   void *__dst = anv_batch_emit_dwords(batch, n);       \
+   if (__dst) {                                         \
+      struct cmd __template = {                         \
+         __anv_cmd_header(cmd),                         \
+         .DWordLength = n - __anv_cmd_length_bias(cmd), \
+         __VA_ARGS__};                                  \
+      __anv_cmd_pack(cmd)(batch, __dst, &__template);   \
+   }                                                    \
+   __dst;                                               \
+})
 
-#define anv_batch_emit_merge(batch, dwords0, dwords1)                   \
-   do {                                                                 \
-      uint32_t *dw;                                                     \
-                                                                        \
-      STATIC_ASSERT(ARRAY_SIZE(dwords0) == ARRAY_SIZE(dwords1));        \
-      dw = anv_batch_emit_dwords((batch), ARRAY_SIZE(dwords0));         \
-      if (!dw)                                                          \
-         break;                                                         \
-      for (uint32_t i = 0; i < ARRAY_SIZE(dwords0); i++)                \
-         dw[i] = (dwords0)[i] | (dwords1)[i];                           \
-      VG(VALGRIND_CHECK_MEM_IS_DEFINED(dw, ARRAY_SIZE(dwords0) * 4));\
+#define anv_batch_emit_merge(batch, dwords0, dwords1)                 \
+   do {                                                               \
+      uint32_t *dw;                                                   \
+                                                                      \
+      STATIC_ASSERT(ARRAY_SIZE(dwords0) == ARRAY_SIZE(dwords1));      \
+      dw = anv_batch_emit_dwords((batch), ARRAY_SIZE(dwords0));       \
+      if (!dw)                                                        \
+         break;                                                       \
+      for (uint32_t i = 0; i < ARRAY_SIZE(dwords0); i++)              \
+         dw[i] = (dwords0)[i] | (dwords1)[i];                         \
+      VG(VALGRIND_CHECK_MEM_IS_DEFINED(dw, ARRAY_SIZE(dwords0) * 4)); \
    } while (0)
 
-#define anv_batch_emit(batch, cmd, name)                            \
-   for (struct cmd name = { __anv_cmd_header(cmd) },                    \
-        *_dst = anv_batch_emit_dwords(batch, __anv_cmd_length(cmd));    \
-        __builtin_expect(_dst != NULL, 1);                              \
-        ({ __anv_cmd_pack(cmd)(batch, _dst, &name);                     \
-           VG(VALGRIND_CHECK_MEM_IS_DEFINED(_dst, __anv_cmd_length(cmd) * 4)); \
-           _dst = NULL;                                                 \
-         }))
+#define anv_batch_emit(batch, cmd, name)                                        \
+   for (struct cmd name = {__anv_cmd_header(cmd)},                              \
+                   *_dst = anv_batch_emit_dwords(batch, __anv_cmd_length(cmd)); \
+        __builtin_expect(_dst != NULL, 1);                                      \
+        ({                                                                      \
+           __anv_cmd_pack(cmd)(batch, _dst, &name);                             \
+           VG(VALGRIND_CHECK_MEM_IS_DEFINED(_dst, __anv_cmd_length(cmd) * 4));  \
+           _dst = NULL;                                                         \
+        }))
 
-#define anv_batch_write_reg(batch, reg, name)                           \
-   for (struct reg name = {}, *_cont = (struct reg *)1; _cont != NULL;  \
-        ({                                                              \
-            uint32_t _dw[__anv_cmd_length(reg)];                        \
-            __anv_cmd_pack(reg)(NULL, _dw, &name);                      \
-            for (unsigned i = 0; i < __anv_cmd_length(reg); i++) {      \
-               anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri) { \
-                  lri.RegisterOffset   = __anv_reg_num(reg);            \
-                  lri.DataDWord        = _dw[i];                        \
-               }                                                        \
-            }                                                           \
-           _cont = NULL;                                                \
-         }))
+#define anv_batch_write_reg(batch, reg, name)                          \
+   for (struct reg name = {}, *_cont = (struct reg *)1; _cont != NULL; \
+        ({                                                             \
+           uint32_t _dw[__anv_cmd_length(reg)];                        \
+           __anv_cmd_pack(reg)(NULL, _dw, &name);                      \
+           for (unsigned i = 0; i < __anv_cmd_length(reg); i++) {      \
+              anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri)   \
+              {                                                        \
+                 lri.RegisterOffset = __anv_reg_num(reg);              \
+                 lri.DataDWord = _dw[i];                               \
+              }                                                        \
+           }                                                           \
+           _cont = NULL;                                               \
+        }))
 
 /* #define __gen_get_batch_dwords anv_batch_emit_dwords */
 /* #define __gen_get_batch_address anv_batch_address */
@@ -1502,26 +1505,26 @@ _anv_combine_address(struct anv_batch *batch, void *location,
 /* #define __gen_address_offset anv_address_add */
 
 struct anv_device_memory {
-   struct vk_object_base                        base;
+   struct vk_object_base base;
 
-   struct list_head                             link;
+   struct list_head link;
 
-   struct anv_bo *                              bo;
-   const struct anv_memory_type *               type;
+   struct anv_bo *bo;
+   const struct anv_memory_type *type;
 
-   void *                                       map;
-   size_t                                       map_size;
+   void *map;
+   size_t map_size;
 
    /* The map, from the user PoV is map + map_delta */
-   uint64_t                                     map_delta;
+   uint64_t map_delta;
 
    /* If set, we are holding reference to AHardwareBuffer
     * which we must release when memory is freed.
     */
-   struct AHardwareBuffer *                     ahw;
+   struct AHardwareBuffer *ahw;
 
    /* If set, this memory comes from a host pointer. */
-   void *                                       host_ptr;
+   void *host_ptr;
 };
 
 /**
@@ -1592,23 +1595,23 @@ struct anv_address_range_descriptor {
 
 enum anv_descriptor_data {
    /** The descriptor contains a BTI reference to a surface state */
-   ANV_DESCRIPTOR_SURFACE_STATE  = (1 << 0),
+   ANV_DESCRIPTOR_SURFACE_STATE = (1 << 0),
    /** The descriptor contains a BTI reference to a sampler state */
-   ANV_DESCRIPTOR_SAMPLER_STATE  = (1 << 1),
+   ANV_DESCRIPTOR_SAMPLER_STATE = (1 << 1),
    /** The descriptor contains an actual buffer view */
-   ANV_DESCRIPTOR_BUFFER_VIEW    = (1 << 2),
+   ANV_DESCRIPTOR_BUFFER_VIEW = (1 << 2),
    /** The descriptor contains auxiliary image layout data */
-   ANV_DESCRIPTOR_IMAGE_PARAM    = (1 << 3),
+   ANV_DESCRIPTOR_IMAGE_PARAM = (1 << 3),
    /** The descriptor contains auxiliary image layout data */
    ANV_DESCRIPTOR_INLINE_UNIFORM = (1 << 4),
    /** anv_address_range_descriptor with a buffer address and range */
-   ANV_DESCRIPTOR_ADDRESS_RANGE  = (1 << 5),
+   ANV_DESCRIPTOR_ADDRESS_RANGE = (1 << 5),
    /** Bindless surface handle */
-   ANV_DESCRIPTOR_SAMPLED_IMAGE  = (1 << 6),
+   ANV_DESCRIPTOR_SAMPLED_IMAGE = (1 << 6),
    /** Storage image handles */
-   ANV_DESCRIPTOR_STORAGE_IMAGE  = (1 << 7),
+   ANV_DESCRIPTOR_STORAGE_IMAGE = (1 << 7),
    /** Storage image handles */
-   ANV_DESCRIPTOR_TEXTURE_SWIZZLE  = (1 << 8),
+   ANV_DESCRIPTOR_TEXTURE_SWIZZLE = (1 << 8),
 };
 
 struct anv_descriptor_set_binding_layout {
@@ -1839,7 +1842,7 @@ anv_descriptor_set_layout_descriptor_buffer_size(const struct anv_descriptor_set
 void
 anv_descriptor_set_write_image_view(struct anv_device *device,
                                     struct anv_descriptor_set *set,
-                                    const VkDescriptorImageInfo * const info,
+                                    const VkDescriptorImageInfo *const info,
                                     VkDescriptorType type,
                                     uint32_t binding,
                                     uint32_t element);
@@ -1878,11 +1881,11 @@ anv_descriptor_set_write_template(struct anv_device *device,
                                   const struct vk_descriptor_update_template *template,
                                   const void *data);
 
-#define ANV_DESCRIPTOR_SET_NULL             (UINT8_MAX - 5)
-#define ANV_DESCRIPTOR_SET_PUSH_CONSTANTS   (UINT8_MAX - 4)
-#define ANV_DESCRIPTOR_SET_DESCRIPTORS      (UINT8_MAX - 3)
-#define ANV_DESCRIPTOR_SET_NUM_WORK_GROUPS  (UINT8_MAX - 2)
-#define ANV_DESCRIPTOR_SET_SHADER_CONSTANTS (UINT8_MAX - 1)
+#define ANV_DESCRIPTOR_SET_NULL              (UINT8_MAX - 5)
+#define ANV_DESCRIPTOR_SET_PUSH_CONSTANTS    (UINT8_MAX - 4)
+#define ANV_DESCRIPTOR_SET_DESCRIPTORS       (UINT8_MAX - 3)
+#define ANV_DESCRIPTOR_SET_NUM_WORK_GROUPS   (UINT8_MAX - 2)
+#define ANV_DESCRIPTOR_SET_SHADER_CONSTANTS  (UINT8_MAX - 1)
 #define ANV_DESCRIPTOR_SET_COLOR_ATTACHMENTS UINT8_MAX
 
 struct anv_pipeline_binding {
@@ -1955,47 +1958,47 @@ struct anv_buffer {
 };
 
 enum anv_cmd_dirty_bits {
-   ANV_CMD_DIRTY_PIPELINE                            = 1 << 0,
-   ANV_CMD_DIRTY_INDEX_BUFFER                        = 1 << 1,
-   ANV_CMD_DIRTY_RENDER_TARGETS                      = 1 << 2,
-   ANV_CMD_DIRTY_XFB_ENABLE                          = 1 << 3,
+   ANV_CMD_DIRTY_PIPELINE = 1 << 0,
+   ANV_CMD_DIRTY_INDEX_BUFFER = 1 << 1,
+   ANV_CMD_DIRTY_RENDER_TARGETS = 1 << 2,
+   ANV_CMD_DIRTY_XFB_ENABLE = 1 << 3,
 };
 typedef enum anv_cmd_dirty_bits anv_cmd_dirty_mask_t;
 
 enum anv_pipe_bits {
-   ANV_PIPE_DEPTH_CACHE_FLUSH_BIT            = (1 << 0),
-   ANV_PIPE_STALL_AT_SCOREBOARD_BIT          = (1 << 1),
-   ANV_PIPE_STATE_CACHE_INVALIDATE_BIT       = (1 << 2),
-   ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT    = (1 << 3),
-   ANV_PIPE_VF_CACHE_INVALIDATE_BIT          = (1 << 4),
-   ANV_PIPE_DATA_CACHE_FLUSH_BIT             = (1 << 5),
-   ANV_PIPE_TILE_CACHE_FLUSH_BIT             = (1 << 6),
-   ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT     = (1 << 10),
+   ANV_PIPE_DEPTH_CACHE_FLUSH_BIT = (1 << 0),
+   ANV_PIPE_STALL_AT_SCOREBOARD_BIT = (1 << 1),
+   ANV_PIPE_STATE_CACHE_INVALIDATE_BIT = (1 << 2),
+   ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT = (1 << 3),
+   ANV_PIPE_VF_CACHE_INVALIDATE_BIT = (1 << 4),
+   ANV_PIPE_DATA_CACHE_FLUSH_BIT = (1 << 5),
+   ANV_PIPE_TILE_CACHE_FLUSH_BIT = (1 << 6),
+   ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT = (1 << 10),
    ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT = (1 << 11),
-   ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT    = (1 << 12),
-   ANV_PIPE_DEPTH_STALL_BIT                  = (1 << 13),
+   ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT = (1 << 12),
+   ANV_PIPE_DEPTH_STALL_BIT = (1 << 13),
 
    /* ANV_PIPE_HDC_PIPELINE_FLUSH_BIT is a precise way to ensure prior data
     * cache work has completed.  Available on Gfx12+.  For earlier Gfx we
     * must reinterpret this flush as ANV_PIPE_DATA_CACHE_FLUSH_BIT.
     */
-   ANV_PIPE_HDC_PIPELINE_FLUSH_BIT           = (1 << 14),
-   ANV_PIPE_PSS_STALL_SYNC_BIT               = (1 << 15),
+   ANV_PIPE_HDC_PIPELINE_FLUSH_BIT = (1 << 14),
+   ANV_PIPE_PSS_STALL_SYNC_BIT = (1 << 15),
 
    /*
     * This bit flush data-port's Untyped L1 data cache (LSC L1).
     */
    ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT = (1 << 16),
 
-   ANV_PIPE_CS_STALL_BIT                     = (1 << 20),
-   ANV_PIPE_END_OF_PIPE_SYNC_BIT             = (1 << 21),
+   ANV_PIPE_CS_STALL_BIT = (1 << 20),
+   ANV_PIPE_END_OF_PIPE_SYNC_BIT = (1 << 21),
 
    /* This bit does not exist directly in PIPE_CONTROL.  Instead it means that
     * a flush has happened but not a CS stall.  The next time we do any sort
     * of invalidation we need to insert a CS stall at that time.  Otherwise,
     * we would have to CS stall on every flush which could be bad.
     */
-   ANV_PIPE_NEEDS_END_OF_PIPE_SYNC_BIT       = (1 << 22),
+   ANV_PIPE_NEEDS_END_OF_PIPE_SYNC_BIT = (1 << 22),
 
    /* This bit does not exist directly in PIPE_CONTROL. It means that render
     * target operations related to transfer commands with VkBuffer as
@@ -2003,40 +2006,40 @@ enum anv_pipe_bits {
     * streamer might need to be aware of this to trigger the appropriate stall
     * before they can proceed with the copy.
     */
-   ANV_PIPE_RENDER_TARGET_BUFFER_WRITES      = (1 << 23),
+   ANV_PIPE_RENDER_TARGET_BUFFER_WRITES = (1 << 23),
 
    /* This bit does not exist directly in PIPE_CONTROL. It means that Gfx12
     * AUX-TT data has changed and we need to invalidate AUX-TT data.  This is
     * done by writing the AUX-TT register.
     */
-   ANV_PIPE_AUX_TABLE_INVALIDATE_BIT         = (1 << 24),
+   ANV_PIPE_AUX_TABLE_INVALIDATE_BIT = (1 << 24),
 
    /* This bit does not exist directly in PIPE_CONTROL. It means that a
     * PIPE_CONTROL with a post-sync operation will follow. This is used to
     * implement a workaround for Gfx9.
     */
-   ANV_PIPE_POST_SYNC_BIT                    = (1 << 25),
+   ANV_PIPE_POST_SYNC_BIT = (1 << 25),
 };
 
-#define ANV_PIPE_FLUSH_BITS ( \
-   ANV_PIPE_DEPTH_CACHE_FLUSH_BIT | \
-   ANV_PIPE_DATA_CACHE_FLUSH_BIT | \
-   ANV_PIPE_HDC_PIPELINE_FLUSH_BIT | \
+#define ANV_PIPE_FLUSH_BITS (                  \
+   ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |            \
+   ANV_PIPE_DATA_CACHE_FLUSH_BIT |             \
+   ANV_PIPE_HDC_PIPELINE_FLUSH_BIT |           \
    ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT | \
-   ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT | \
+   ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT |    \
    ANV_PIPE_TILE_CACHE_FLUSH_BIT)
 
-#define ANV_PIPE_STALL_BITS ( \
+#define ANV_PIPE_STALL_BITS (         \
    ANV_PIPE_STALL_AT_SCOREBOARD_BIT | \
-   ANV_PIPE_DEPTH_STALL_BIT | \
+   ANV_PIPE_DEPTH_STALL_BIT |         \
    ANV_PIPE_CS_STALL_BIT)
 
-#define ANV_PIPE_INVALIDATE_BITS ( \
-   ANV_PIPE_STATE_CACHE_INVALIDATE_BIT | \
-   ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT | \
-   ANV_PIPE_VF_CACHE_INVALIDATE_BIT | \
-   ANV_PIPE_HDC_PIPELINE_FLUSH_BIT | \
-   ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT | \
+#define ANV_PIPE_INVALIDATE_BITS (             \
+   ANV_PIPE_STATE_CACHE_INVALIDATE_BIT |       \
+   ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT |    \
+   ANV_PIPE_VF_CACHE_INVALIDATE_BIT |          \
+   ANV_PIPE_HDC_PIPELINE_FLUSH_BIT |           \
+   ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT |     \
    ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT | \
    ANV_PIPE_AUX_TABLE_INVALIDATE_BIT)
 
@@ -2049,7 +2052,7 @@ anv_pipe_flush_bits_for_access_flags(struct anv_device *device,
 {
    enum anv_pipe_bits pipe_bits = 0;
 
-   u_foreach_bit64(b, flags) {
+   u_foreach_bit64 (b, flags) {
       switch ((VkAccessFlags2)BITFIELD64_BIT(b)) {
       case VK_ACCESS_2_SHADER_WRITE_BIT:
       case VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT:
@@ -2127,7 +2130,7 @@ anv_pipe_invalidate_bits_for_access_flags(struct anv_device *device,
 {
    enum anv_pipe_bits pipe_bits = 0;
 
-   u_foreach_bit64(b, flags) {
+   u_foreach_bit64 (b, flags) {
       switch ((VkAccessFlags2)BITFIELD64_BIT(b)) {
       case VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT:
          /* Indirect draw commands take a buffer as input that we're going to
@@ -2136,7 +2139,7 @@ anv_pipe_invalidate_bits_for_access_flags(struct anv_device *device,
           * command streamer stall so that all the cache flushes have
           * completed before the command streamer loads from memory.
           */
-         pipe_bits |=  ANV_PIPE_CS_STALL_BIT;
+         pipe_bits |= ANV_PIPE_CS_STALL_BIT;
          /* Indirect draw commands also set gl_BaseVertex & gl_BaseIndex
           * through a vertex buffer, so invalidate that cache.
           */
@@ -2239,26 +2242,26 @@ anv_pipe_invalidate_bits_for_access_flags(struct anv_device *device,
    return pipe_bits;
 }
 
-#define VK_IMAGE_ASPECT_ANY_COLOR_BIT_ANV (         \
-   VK_IMAGE_ASPECT_COLOR_BIT | \
-   VK_IMAGE_ASPECT_PLANE_0_BIT | \
-   VK_IMAGE_ASPECT_PLANE_1_BIT | \
+#define VK_IMAGE_ASPECT_ANY_COLOR_BIT_ANV ( \
+   VK_IMAGE_ASPECT_COLOR_BIT |              \
+   VK_IMAGE_ASPECT_PLANE_0_BIT |            \
+   VK_IMAGE_ASPECT_PLANE_1_BIT |            \
    VK_IMAGE_ASPECT_PLANE_2_BIT)
 #define VK_IMAGE_ASPECT_PLANES_BITS_ANV ( \
-   VK_IMAGE_ASPECT_PLANE_0_BIT | \
-   VK_IMAGE_ASPECT_PLANE_1_BIT | \
+   VK_IMAGE_ASPECT_PLANE_0_BIT |          \
+   VK_IMAGE_ASPECT_PLANE_1_BIT |          \
    VK_IMAGE_ASPECT_PLANE_2_BIT)
 
 struct anv_vertex_binding {
-   struct anv_buffer *                          buffer;
-   VkDeviceSize                                 offset;
-   VkDeviceSize                                 size;
+   struct anv_buffer *buffer;
+   VkDeviceSize offset;
+   VkDeviceSize size;
 };
 
 struct anv_xfb_binding {
-   struct anv_buffer *                          buffer;
-   VkDeviceSize                                 offset;
-   VkDeviceSize                                 size;
+   struct anv_buffer *buffer;
+   VkDeviceSize offset;
+   VkDeviceSize size;
 };
 
 struct anv_push_constants {
@@ -2398,7 +2401,7 @@ struct anv_cmd_pipeline_state {
    struct anv_push_constants push_constants;
 
    /* Push constant state allocated when flushing push constants. */
-   struct anv_state          push_constants_state;
+   struct anv_state push_constants_state;
 };
 
 /** State tracking for graphics pipeline
@@ -2477,54 +2480,54 @@ struct anv_cmd_compute_state {
 /** State required while building cmd buffer */
 struct anv_cmd_state {
    /* PIPELINE_SELECT.PipelineSelection */
-   uint32_t                                     current_pipeline;
-   const struct intel_l3_config *               current_l3_config;
+   uint32_t current_pipeline;
+   const struct intel_l3_config *current_l3_config;
 
-   struct anv_cmd_graphics_state                gfx;
-   struct anv_cmd_compute_state                 compute;
+   struct anv_cmd_graphics_state gfx;
+   struct anv_cmd_compute_state compute;
 
-   enum anv_pipe_bits                           pending_pipe_bits;
-   VkShaderStageFlags                           descriptors_dirty;
-   VkShaderStageFlags                           push_constants_dirty;
+   enum anv_pipe_bits pending_pipe_bits;
+   VkShaderStageFlags descriptors_dirty;
+   VkShaderStageFlags push_constants_dirty;
 
-   struct anv_vertex_binding                    vertex_bindings[MAX_VBS];
-   bool                                         xfb_enabled;
-   struct anv_xfb_binding                       xfb_bindings[MAX_XFB_BUFFERS];
-   struct anv_state                             binding_tables[MESA_VULKAN_SHADER_STAGES];
-   struct anv_state                             samplers[MESA_VULKAN_SHADER_STAGES];
+   struct anv_vertex_binding vertex_bindings[MAX_VBS];
+   bool xfb_enabled;
+   struct anv_xfb_binding xfb_bindings[MAX_XFB_BUFFERS];
+   struct anv_state binding_tables[MESA_VULKAN_SHADER_STAGES];
+   struct anv_state samplers[MESA_VULKAN_SHADER_STAGES];
 
-   unsigned char                                sampler_sha1s[MESA_VULKAN_SHADER_STAGES][20];
-   unsigned char                                surface_sha1s[MESA_VULKAN_SHADER_STAGES][20];
-   unsigned char                                push_sha1s[MESA_VULKAN_SHADER_STAGES][20];
+   unsigned char sampler_sha1s[MESA_VULKAN_SHADER_STAGES][20];
+   unsigned char surface_sha1s[MESA_VULKAN_SHADER_STAGES][20];
+   unsigned char push_sha1s[MESA_VULKAN_SHADER_STAGES][20];
 
    /**
     * Whether or not the gfx8 PMA fix is enabled.  We ensure that, at the top
     * of any command buffer it is disabled by disabling it in EndCommandBuffer
     * and before invoking the secondary in ExecuteCommands.
     */
-   bool                                         pma_fix_enabled;
+   bool pma_fix_enabled;
 
    /**
     * Whether or not we know for certain that HiZ is enabled for the current
     * subpass.  If, for whatever reason, we are unsure as to whether HiZ is
     * enabled or not, this will be false.
     */
-   bool                                         hiz_enabled;
+   bool hiz_enabled;
 
    /* We ensure the registers for the gfx12 D16 fix are initialized at the
     * first non-NULL depth stencil packet emission of every command buffer.
     * For secondary command buffer execution, we transfer the state from the
     * last command buffer to the primary (if known).
     */
-   enum anv_depth_reg_mode                      depth_reg_mode;
+   enum anv_depth_reg_mode depth_reg_mode;
 
-   bool                                         conditional_render_enabled;
+   bool conditional_render_enabled;
 
    /**
     * Last rendering scale argument provided to
     * genX(cmd_buffer_emit_hashing_mode)().
     */
-   unsigned                                     current_hash_scale;
+   unsigned current_hash_scale;
 };
 
 #define ANV_MIN_CMD_BUFFER_BATCH_SIZE 8192
@@ -2542,62 +2545,62 @@ enum anv_cmd_buffer_exec_mode {
 struct anv_measure_batch;
 
 struct anv_cmd_buffer {
-   struct vk_command_buffer                     vk;
+   struct vk_command_buffer vk;
 
-   struct anv_device *                          device;
-   struct anv_queue_family *                    queue_family;
+   struct anv_device *device;
+   struct anv_queue_family *queue_family;
 
-   struct anv_batch                             batch;
+   struct anv_batch batch;
 
    /* Pointer to the location in the batch where MI_BATCH_BUFFER_END was
     * recorded upon calling vkEndCommandBuffer(). This is useful if we need to
     * rewrite the end to chain multiple batch together at vkQueueSubmit().
     */
-   void *                                       batch_end;
+   void *batch_end;
 
    /* Fields required for the actual chain of anv_batch_bo's.
     *
     * These fields are initialized by anv_cmd_buffer_init_batch_bo_chain().
     */
-   struct list_head                             batch_bos;
-   enum anv_cmd_buffer_exec_mode                exec_mode;
+   struct list_head batch_bos;
+   enum anv_cmd_buffer_exec_mode exec_mode;
 
    /* A vector of anv_batch_bo pointers for every batch or surface buffer
     * referenced by this command buffer
     *
     * initialized by anv_cmd_buffer_init_batch_bo_chain()
     */
-   struct u_vector                            seen_bbos;
+   struct u_vector seen_bbos;
 
    /* A vector of int32_t's for every block of binding tables.
     *
     * initialized by anv_cmd_buffer_init_batch_bo_chain()
     */
-   struct u_vector                              bt_block_states;
-   struct anv_state                             bt_next;
+   struct u_vector bt_block_states;
+   struct anv_state bt_next;
 
-   struct anv_reloc_list                        surface_relocs;
+   struct anv_reloc_list surface_relocs;
    /** Last seen surface state block pool center bo offset */
-   uint32_t                                     last_ss_pool_center;
+   uint32_t last_ss_pool_center;
 
    /* Serial for tracking buffer completion */
-   uint32_t                                     serial;
+   uint32_t serial;
 
    /* Stream objects for storing temporary data */
-   struct anv_state_stream                      surface_state_stream;
-   struct anv_state_stream                      dynamic_state_stream;
-   struct anv_state_stream                      general_state_stream;
+   struct anv_state_stream surface_state_stream;
+   struct anv_state_stream dynamic_state_stream;
+   struct anv_state_stream general_state_stream;
 
-   VkCommandBufferUsageFlags                    usage_flags;
+   VkCommandBufferUsageFlags usage_flags;
 
-   struct anv_query_pool                       *perf_query_pool;
+   struct anv_query_pool *perf_query_pool;
 
-   struct anv_cmd_state                         state;
+   struct anv_cmd_state state;
 
-   struct anv_address                           return_addr;
+   struct anv_address return_addr;
 
    /* Set by SetPerformanceMarkerINTEL, written into queries by CmdBeginQuery */
-   uint64_t                                     intel_perf_marker;
+   uint64_t intel_perf_marker;
 
    struct anv_measure_batch *measure;
 
@@ -2607,24 +2610,24 @@ struct anv_cmd_buffer {
     * instructions storing performance counters. The array length is
     * anv_physical_device::n_perf_query_commands.
     */
-   struct mi_address_token                  *self_mod_locations;
+   struct mi_address_token *self_mod_locations;
 
    /**
     * Index tracking which of the self_mod_locations items have already been
     * used.
     */
-   uint32_t                                      perf_reloc_idx;
+   uint32_t perf_reloc_idx;
 
    /**
     * Sum of all the anv_batch_bo sizes allocated for this command buffer.
     * Used to increase allocation size for long command buffers.
     */
-   uint32_t                                     total_batch_size;
+   uint32_t total_batch_size;
 
    /**
     *
     */
-   struct u_trace                               trace;
+   struct u_trace trace;
 };
 
 extern const struct vk_command_buffer_ops anv_cmd_buffer_ops;
@@ -2638,7 +2641,7 @@ static inline bool
 anv_cmd_buffer_is_chainable(struct anv_cmd_buffer *cmd_buffer)
 {
    return !anv_use_relocations(cmd_buffer->device->physical) &&
-      !(cmd_buffer->usage_flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT);
+          !(cmd_buffer->usage_flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT);
 }
 
 VkResult anv_cmd_buffer_init_batch_bo_chain(struct anv_cmd_buffer *cmd_buffer);
@@ -2732,31 +2735,31 @@ VkResult anv_create_sync_for_memory(struct vk_device *device,
                                     struct vk_sync **sync_out);
 
 struct anv_event {
-   struct vk_object_base                        base;
-   uint64_t                                     semaphore;
-   struct anv_state                             state;
+   struct vk_object_base base;
+   uint64_t semaphore;
+   struct anv_state state;
 };
 
 #define ANV_STAGE_MASK ((1 << MESA_VULKAN_SHADER_STAGES) - 1)
 
-#define anv_foreach_stage(stage, stage_bits)                         \
-   for (gl_shader_stage stage,                                       \
-        __tmp = (gl_shader_stage)((stage_bits) & ANV_STAGE_MASK);    \
-        stage = __builtin_ffs(__tmp) - 1, __tmp;                     \
+#define anv_foreach_stage(stage, stage_bits)                      \
+   for (gl_shader_stage stage,                                    \
+        __tmp = (gl_shader_stage)((stage_bits) & ANV_STAGE_MASK); \
+        stage = __builtin_ffs(__tmp) - 1, __tmp;                  \
         __tmp &= ~(1 << (stage)))
 
 struct anv_pipeline_bind_map {
-   unsigned char                                surface_sha1[20];
-   unsigned char                                sampler_sha1[20];
-   unsigned char                                push_sha1[20];
+   unsigned char surface_sha1[20];
+   unsigned char sampler_sha1[20];
+   unsigned char push_sha1[20];
 
    uint32_t surface_count;
    uint32_t sampler_count;
 
-   struct anv_pipeline_binding *                surface_to_descriptor;
-   struct anv_pipeline_binding *                sampler_to_descriptor;
+   struct anv_pipeline_binding *surface_to_descriptor;
+   struct anv_pipeline_binding *sampler_to_descriptor;
 
-   struct anv_push_range                        push_ranges[4];
+   struct anv_push_range push_ranges[4];
 };
 
 struct anv_shader_bin {
@@ -2816,101 +2819,101 @@ enum anv_pipeline_type {
 };
 
 struct anv_pipeline {
-   struct vk_object_base                        base;
+   struct vk_object_base base;
 
-   struct anv_device *                          device;
+   struct anv_device *device;
 
-   struct anv_batch                             batch;
-   struct anv_reloc_list                        batch_relocs;
+   struct anv_batch batch;
+   struct anv_reloc_list batch_relocs;
 
-   void *                                       mem_ctx;
+   void *mem_ctx;
 
-   enum anv_pipeline_type                       type;
-   VkPipelineCreateFlags                        flags;
+   enum anv_pipeline_type type;
+   VkPipelineCreateFlags flags;
 
-   struct util_dynarray                         executables;
+   struct util_dynarray executables;
 
-   const struct intel_l3_config *               l3_config;
+   const struct intel_l3_config *l3_config;
 };
 
 struct anv_graphics_pipeline {
-   struct anv_pipeline                          base;
+   struct anv_pipeline base;
 
    /* Shaders */
-   struct anv_shader_bin *                      shaders[ANV_GRAPHICS_SHADER_STAGE_COUNT];
+   struct anv_shader_bin *shaders[ANV_GRAPHICS_SHADER_STAGE_COUNT];
 
-   VkPipelineCreateFlags2KHR                    active_stages;
+   VkPipelineCreateFlags2KHR active_stages;
 
-   struct vk_sample_locations_state             sample_locations;
-   struct vk_dynamic_graphics_state             dynamic_state;
+   struct vk_sample_locations_state sample_locations;
+   struct vk_dynamic_graphics_state dynamic_state;
 
    /* These fields are required with dynamic primitive topology,
     * rasterization_samples used only with gen < 8.
     */
-   VkLineRasterizationModeEXT                   line_mode;
-   VkPolygonMode                                polygon_mode;
-   uint32_t                                     patch_control_points;
-   uint32_t                                     rasterization_samples;
+   VkLineRasterizationModeEXT line_mode;
+   VkPolygonMode polygon_mode;
+   uint32_t patch_control_points;
+   uint32_t rasterization_samples;
 
-   VkColorComponentFlags                        color_comp_writes[MAX_RTS];
+   VkColorComponentFlags color_comp_writes[MAX_RTS];
 
-   uint32_t                                     view_mask;
-   uint32_t                                     instance_multiplier;
+   uint32_t view_mask;
+   uint32_t instance_multiplier;
 
-   bool                                         depth_clamp_enable;
-   bool                                         depth_clip_enable;
-   bool                                         kill_pixel;
-   bool                                         force_fragment_thread_dispatch;
-   bool                                         negative_one_to_one;
+   bool depth_clamp_enable;
+   bool depth_clip_enable;
+   bool kill_pixel;
+   bool force_fragment_thread_dispatch;
+   bool negative_one_to_one;
 
-   uint32_t                                     vb_used;
+   uint32_t vb_used;
    struct anv_pipeline_vertex_binding {
-      uint32_t                                  stride;
-      bool                                      instanced;
-      uint32_t                                  instance_divisor;
+      uint32_t stride;
+      bool instanced;
+      uint32_t instance_divisor;
    } vb[MAX_VBS];
 
    /* Pre computed CS instructions that can directly be copied into
     * anv_cmd_buffer.
     */
-   uint32_t                                     batch_data[512];
+   uint32_t batch_data[512];
 
    /* Pre packed CS instructions & structures that need to be merged later
     * with dynamic state.
     */
    struct {
-      uint32_t                                  sf[7];
-      uint32_t                                  clip[4];
-      uint32_t                                  xfb_bo_pitch[4];
-      uint32_t                                  wm[3];
-      uint32_t                                  blend_state[MAX_RTS * 2];
-      uint32_t                                  streamout_state[3];
+      uint32_t sf[7];
+      uint32_t clip[4];
+      uint32_t xfb_bo_pitch[4];
+      uint32_t wm[3];
+      uint32_t blend_state[MAX_RTS * 2];
+      uint32_t streamout_state[3];
    } gfx7;
 
    struct {
-      uint32_t                                  sf[4];
-      uint32_t                                  raster[5];
-      uint32_t                                  wm[2];
-      uint32_t                                  ps_blend[2];
-      uint32_t                                  blend_state[1 + MAX_RTS * 2];
-      uint32_t                                  streamout_state[5];
+      uint32_t sf[4];
+      uint32_t raster[5];
+      uint32_t wm[2];
+      uint32_t ps_blend[2];
+      uint32_t blend_state[1 + MAX_RTS * 2];
+      uint32_t streamout_state[5];
    } gfx8;
 };
 
 struct anv_compute_pipeline {
-   struct anv_pipeline                          base;
+   struct anv_pipeline base;
 
-   struct anv_shader_bin *                      cs;
-   uint32_t                                     batch_data[9];
-   uint32_t                                     interface_descriptor_data[8];
+   struct anv_shader_bin *cs;
+   uint32_t batch_data[9];
+   uint32_t interface_descriptor_data[8];
 };
 
-#define ANV_DECL_PIPELINE_DOWNCAST(pipe_type, pipe_enum)             \
-   static inline struct anv_##pipe_type##_pipeline *                 \
-   anv_pipeline_to_##pipe_type(struct anv_pipeline *pipeline)      \
-   {                                                                 \
-      assert(pipeline->type == pipe_enum);                           \
-      return (struct anv_##pipe_type##_pipeline *) pipeline;         \
+#define ANV_DECL_PIPELINE_DOWNCAST(pipe_type, pipe_enum)         \
+   static inline struct anv_##pipe_type##_pipeline *             \
+      anv_pipeline_to_##pipe_type(struct anv_pipeline *pipeline) \
+   {                                                             \
+      assert(pipeline->type == pipe_enum);                       \
+      return (struct anv_##pipe_type##_pipeline *)pipeline;      \
    }
 
 ANV_DECL_PIPELINE_DOWNCAST(graphics, ANV_PIPELINE_GRAPHICS)
@@ -2962,17 +2965,18 @@ anv_cmd_graphic_state_update_has_uint_rt(struct anv_cmd_graphics_state *state)
    }
 }
 
-#define ANV_DECL_GET_GRAPHICS_PROG_DATA_FUNC(prefix, stage)             \
-static inline const struct elk_##prefix##_prog_data *                   \
-get_##prefix##_prog_data(const struct anv_graphics_pipeline *pipeline)  \
-{                                                                       \
-   if (anv_pipeline_has_stage(pipeline, stage)) {                       \
-      return (const struct elk_##prefix##_prog_data *)                  \
-             pipeline->shaders[stage]->prog_data;                       \
-   } else {                                                             \
-      return NULL;                                                      \
-   }                                                                    \
-}
+#define ANV_DECL_GET_GRAPHICS_PROG_DATA_FUNC(prefix, stage)                  \
+   static inline const struct elk_##prefix##_prog_data *                     \
+      get_##prefix##_prog_data(const struct anv_graphics_pipeline *pipeline) \
+   {                                                                         \
+      if (anv_pipeline_has_stage(pipeline, stage)) {                         \
+         return (const struct elk_##prefix##_prog_data *)                    \
+            pipeline->shaders[stage]                                         \
+               ->prog_data;                                                  \
+      } else {                                                               \
+         return NULL;                                                        \
+      }                                                                      \
+   }
 
 ANV_DECL_GET_GRAPHICS_PROG_DATA_FUNC(vs, MESA_SHADER_VERTEX)
 ANV_DECL_GET_GRAPHICS_PROG_DATA_FUNC(tcs, MESA_SHADER_TESS_CTRL)
@@ -2984,7 +2988,7 @@ static inline const struct elk_cs_prog_data *
 get_cs_prog_data(const struct anv_compute_pipeline *pipeline)
 {
    assert(pipeline->cs);
-   return (const struct elk_cs_prog_data *) pipeline->cs->prog_data;
+   return (const struct elk_cs_prog_data *)pipeline->cs->prog_data;
 }
 
 static inline const struct elk_vue_prog_data *
@@ -2999,7 +3003,7 @@ anv_pipeline_get_last_vue_prog_data(const struct anv_graphics_pipeline *pipeline
 }
 
 struct anv_format_plane {
-   enum isl_format isl_format:16;
+   enum isl_format isl_format : 16;
    struct isl_swizzle swizzle;
 
    /* Whether this plane contains chroma channels */
@@ -3014,7 +3018,6 @@ struct anv_format_plane {
    /* What aspect is associated to this plane */
    VkImageAspectFlags aspect;
 };
-
 
 struct anv_format {
    struct anv_format_plane planes[3];
@@ -3067,7 +3070,7 @@ anv_aspect_to_plane(VkImageAspectFlags all_aspects,
 }
 
 #define anv_foreach_image_aspect_bit(b, image, aspects) \
-   u_foreach_bit(b, vk_image_expand_aspect_mask(&(image)->vk, aspects))
+   u_foreach_bit (b, vk_image_expand_aspect_mask(&(image)->vk, aspects))
 
 const struct anv_format *
 anv_get_format(VkFormat format);
@@ -3322,7 +3325,7 @@ anv_image_aspect_to_plane(const struct anv_image *image,
 
 /* Returns the number of auxiliary buffer levels attached to an image. */
 static inline uint8_t
-anv_image_aux_levels(const struct anv_image * const image,
+anv_image_aux_levels(const struct anv_image *const image,
                      VkImageAspectFlagBits aspect)
 {
    uint32_t plane = anv_image_aspect_to_plane(image, aspect);
@@ -3334,7 +3337,7 @@ anv_image_aux_levels(const struct anv_image * const image,
 
 /* Returns the number of auxiliary buffer layers attached to an image. */
 static inline uint32_t
-anv_image_aux_layers(const struct anv_image * const image,
+anv_image_aux_layers(const struct anv_image *const image,
                      VkImageAspectFlagBits aspect,
                      const uint8_t miplevel)
 {
@@ -3389,15 +3392,13 @@ anv_image_get_fast_clear_type_addr(const struct anv_device *device,
    struct anv_address addr =
       anv_image_get_clear_color_addr(device, image, aspect);
 
-   const unsigned clear_color_state_size = device->info->ver >= 10 ?
-      device->isl_dev.ss.clear_color_state_size :
-      device->isl_dev.ss.clear_value_size;
+   const unsigned clear_color_state_size = device->info->ver >= 10 ? device->isl_dev.ss.clear_color_state_size : device->isl_dev.ss.clear_value_size;
    return anv_address_add(addr, clear_color_state_size);
 }
 
 /* Returns true if a HiZ-enabled depth buffer can be sampled from. */
 static inline bool
-anv_can_sample_with_hiz(const struct intel_device_info * const devinfo,
+anv_can_sample_with_hiz(const struct intel_device_info *const devinfo,
                         const struct anv_image *image)
 {
    if (!(image->vk.aspects & VK_IMAGE_ASPECT_DEPTH_BIT))
@@ -3494,21 +3495,21 @@ anv_image_copy_to_shadow(struct anv_cmd_buffer *cmd_buffer,
                          uint32_t base_layer, uint32_t layer_count);
 
 enum isl_aux_state ATTRIBUTE_PURE
-anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
+anv_layout_to_aux_state(const struct intel_device_info *const devinfo,
                         const struct anv_image *image,
                         const VkImageAspectFlagBits aspect,
                         const VkImageLayout layout);
 
 enum isl_aux_usage ATTRIBUTE_PURE
-anv_layout_to_aux_usage(const struct intel_device_info * const devinfo,
+anv_layout_to_aux_usage(const struct intel_device_info *const devinfo,
                         const struct anv_image *image,
                         const VkImageAspectFlagBits aspect,
                         const VkImageUsageFlagBits usage,
                         const VkImageLayout layout);
 
 enum anv_fast_clear_type ATTRIBUTE_PURE
-anv_layout_to_fast_clear_type(const struct intel_device_info * const devinfo,
-                              const struct anv_image * const image,
+anv_layout_to_fast_clear_type(const struct intel_device_info *const devinfo,
+                              const struct anv_image *const image,
                               const VkImageAspectFlagBits aspect,
                               const VkImageLayout layout);
 
@@ -3567,8 +3568,8 @@ struct anv_image_view {
 };
 
 enum anv_image_view_state_flags {
-   ANV_IMAGE_VIEW_STATE_STORAGE_LOWERED      = (1 << 0),
-   ANV_IMAGE_VIEW_STATE_TEXTURE_OPTIMAL      = (1 << 1),
+   ANV_IMAGE_VIEW_STATE_STORAGE_LOWERED = (1 << 0),
+   ANV_IMAGE_VIEW_STATE_TEXTURE_OPTIMAL = (1 << 1),
 };
 
 void anv_image_fill_surface_state(struct anv_device *device,
@@ -3631,7 +3632,6 @@ void anv_fill_buffer_surface_state(struct anv_device *device,
                                    struct anv_address address,
                                    uint32_t range, uint32_t stride);
 
-
 /* Haswell border color is a bit of a disaster.  Float and unorm formats use a
  * straightforward 32-bit float color in the first 64 bytes.  Instead of using
  * a nice float/integer union like Gfx8+, Haswell specifies the integer border
@@ -3661,45 +3661,46 @@ struct gfx8_border_color {
 };
 
 struct anv_sampler {
-   struct vk_object_base        base;
+   struct vk_object_base base;
 
-   uint32_t                     state[3][4];
-   uint32_t                     n_planes;
-   struct vk_ycbcr_conversion  *conversion;
+   uint32_t state[3][4];
+   uint32_t n_planes;
+   struct vk_ycbcr_conversion *conversion;
 
    /* Blob of sampler state data which is guaranteed to be 32-byte aligned
     * and with a 32-byte stride for use as bindless samplers.
     */
-   struct anv_state             bindless_state;
+   struct anv_state bindless_state;
 
-   struct anv_state             custom_border_color;
+   struct anv_state custom_border_color;
 };
 
 #define ANV_PIPELINE_STATISTICS_MASK 0x000007ff
 
 struct anv_query_pool {
-   struct vk_object_base                        base;
+   struct vk_object_base base;
 
-   VkQueryType                                  type;
-   VkQueryPipelineStatisticFlags                pipeline_statistics;
+   VkQueryType type;
+   VkQueryPipelineStatisticFlags pipeline_statistics;
    /** Stride between slots, in bytes */
-   uint32_t                                     stride;
+   uint32_t stride;
    /** Number of slots in this query pool */
-   uint32_t                                     slots;
-   struct anv_bo *                              bo;
+   uint32_t slots;
+   struct anv_bo *bo;
 
    /* KHR perf queries : */
-   uint32_t                                     pass_size;
-   uint32_t                                     data_offset;
-   uint32_t                                     snapshot_size;
-   uint32_t                                     n_counters;
-   struct intel_perf_counter_pass                *counter_pass;
-   uint32_t                                     n_passes;
-   struct intel_perf_query_info                 **pass_query;
+   uint32_t pass_size;
+   uint32_t data_offset;
+   uint32_t snapshot_size;
+   uint32_t n_counters;
+   struct intel_perf_counter_pass *counter_pass;
+   uint32_t n_passes;
+   struct intel_perf_query_info **pass_query;
 };
 
-static inline uint32_t khr_perf_query_preamble_offset(const struct anv_query_pool *pool,
-                                                      uint32_t pass)
+static inline uint32_t
+khr_perf_query_preamble_offset(const struct anv_query_pool *pool,
+                               uint32_t pass)
 {
    return pool->pass_size * pass + 8;
 }
@@ -3708,13 +3709,12 @@ void
 anv_dump_pipe_bits(enum anv_pipe_bits bits);
 
 static inline void
-anv_add_pending_pipe_bits(struct anv_cmd_buffer* cmd_buffer,
+anv_add_pending_pipe_bits(struct anv_cmd_buffer *cmd_buffer,
                           enum anv_pipe_bits bits,
-                          const char* reason)
+                          const char *reason)
 {
    cmd_buffer->state.pending_pipe_bits |= bits;
-   if (INTEL_DEBUG(DEBUG_PIPE_CONTROL) && bits)
-   {
+   if (INTEL_DEBUG(DEBUG_PIPE_CONTROL) && bits) {
       fputs("pc: add ", stderr);
       anv_dump_pipe_bits(bits);
       fprintf(stderr, "reason: %s\n", reason);
@@ -3722,11 +3722,11 @@ anv_add_pending_pipe_bits(struct anv_cmd_buffer* cmd_buffer,
 }
 
 struct anv_performance_configuration_intel {
-   struct vk_object_base      base;
+   struct vk_object_base base;
 
    struct intel_perf_registers *register_config;
 
-   uint64_t                   config_id;
+   uint64_t config_id;
 };
 
 void anv_physical_device_init_perf(struct anv_physical_device *device, int fd);
@@ -3782,19 +3782,22 @@ uint64_t anv_perfetto_begin_submit(struct anv_queue *queue);
 void anv_perfetto_end_submit(struct anv_queue *queue, uint32_t submission_id,
                              uint64_t start_ts);
 #else
-static inline void anv_perfetto_init(void)
+static inline void
+anv_perfetto_init(void)
 {
 }
-static inline uint64_t anv_perfetto_begin_submit(struct anv_queue *queue)
+static inline uint64_t
+anv_perfetto_begin_submit(struct anv_queue *queue)
 {
    return 0;
 }
-static inline void anv_perfetto_end_submit(struct anv_queue *queue,
-                                           uint32_t submission_id,
-                                           uint64_t start_ts)
-{}
+static inline void
+anv_perfetto_end_submit(struct anv_queue *queue,
+                        uint32_t submission_id,
+                        uint64_t start_ts)
+{
+}
 #endif
-
 
 #define ANV_FROM_HANDLE(__anv_type, __name, __handle) \
    VK_FROM_HANDLE(__anv_type, __name, __handle)
@@ -3836,37 +3839,37 @@ VK_DEFINE_NONDISP_HANDLE_CASTS(anv_performance_configuration_intel, base,
                                VkPerformanceConfigurationINTEL,
                                VK_OBJECT_TYPE_PERFORMANCE_CONFIGURATION_INTEL)
 
-#define anv_genX(devinfo, thing) ({             \
-   __typeof(&gfx7_##thing) genX_thing;          \
-   switch ((devinfo)->verx10) {                 \
-   case 70:                                     \
-      genX_thing = &gfx7_##thing;               \
-      break;                                    \
-   case 75:                                     \
-      genX_thing = &gfx75_##thing;              \
-      break;                                    \
-   case 80:                                     \
-      genX_thing = &gfx8_##thing;               \
-      break;                                    \
-   default:                                     \
+#define anv_genX(devinfo, thing) ({               \
+   __typeof(&gfx7_##thing) genX_thing;            \
+   switch ((devinfo)->verx10) {                   \
+   case 70:                                       \
+      genX_thing = &gfx7_##thing;                 \
+      break;                                      \
+   case 75:                                       \
+      genX_thing = &gfx75_##thing;                \
+      break;                                      \
+   case 80:                                       \
+      genX_thing = &gfx8_##thing;                 \
+      break;                                      \
+   default:                                       \
       unreachable("Unknown hardware generation"); \
-   }                                            \
-   genX_thing;                                  \
+   }                                              \
+   genX_thing;                                    \
 })
 
 /* Gen-specific function declarations */
 #ifdef genX
-#  include "anv_genX.h"
+#include "anv_genX.h"
 #else
-#  define genX(x) gfx7_##x
-#  include "anv_genX.h"
-#  undef genX
-#  define genX(x) gfx75_##x
-#  include "anv_genX.h"
-#  undef genX
-#  define genX(x) gfx8_##x
-#  include "anv_genX.h"
-#  undef genX
+#define genX(x) gfx7_##x
+#include "anv_genX.h"
+#undef genX
+#define genX(x) gfx75_##x
+#include "anv_genX.h"
+#undef genX
+#define genX(x) gfx8_##x
+#include "anv_genX.h"
+#undef genX
 #endif
 
 #endif /* ANV_PRIVATE_H */

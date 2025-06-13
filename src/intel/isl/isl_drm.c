@@ -79,120 +79,121 @@ isl_tiling_from_i915_tiling(uint32_t tiling)
 
 /** Sentinel is DRM_FORMAT_MOD_INVALID. */
 const struct isl_drm_modifier_info
-isl_drm_modifier_info_list[] = {
-   {
-      .modifier = DRM_FORMAT_MOD_NONE,
-      .name = "DRM_FORMAT_MOD_NONE",
-      .tiling = ISL_TILING_LINEAR,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_X_TILED,
-      .name = "I915_FORMAT_MOD_X_TILED",
-      .tiling = ISL_TILING_X,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_Y_TILED,
-      .name = "I915_FORMAT_MOD_Y_TILED",
-      .tiling = ISL_TILING_Y0,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_Y_TILED_CCS,
-      .name = "I915_FORMAT_MOD_Y_TILED_CCS",
-      .tiling = ISL_TILING_Y0,
-      .supports_render_compression = true,
-      .supports_clear_color = false,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS,
-      .name = "I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS",
-      .tiling = ISL_TILING_Y0,
-      .supports_render_compression = true,
-      .supports_clear_color = false,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS,
-      .name = "I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS",
-      .tiling = ISL_TILING_Y0,
-      .supports_media_compression = true,
-      .supports_clear_color = false,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC,
-      .name = "I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC",
-      .tiling = ISL_TILING_Y0,
-      .supports_render_compression = true,
-      .supports_clear_color = true,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_4_TILED,
-      .name = "I915_FORMAT_MOD_4_TILED",
-      .tiling = ISL_TILING_4,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_4_TILED_DG2_RC_CCS,
-      .name = "I915_FORMAT_MOD_4_TILED_DG2_RC_CCS",
-      .tiling = ISL_TILING_4,
-      .supports_render_compression = true,
-      .supports_clear_color = false,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_4_TILED_DG2_MC_CCS,
-      .name = "I915_FORMAT_MOD_4_TILED_DG2_MC_CCS",
-      .tiling = ISL_TILING_4,
-      .supports_media_compression = true,
-      .supports_clear_color = false,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC,
-      .name = "I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC",
-      .tiling = ISL_TILING_4,
-      .supports_render_compression = true,
-      .supports_clear_color = true,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_4_TILED_MTL_RC_CCS,
-      .name = "I915_FORMAT_MOD_4_TILED_MTL_RC_CCS",
-      .tiling = ISL_TILING_4,
-      .supports_render_compression = true,
-      .supports_clear_color = false,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC,
-      .name = "I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC",
-      .tiling = ISL_TILING_4,
-      .supports_render_compression = true,
-      .supports_clear_color = true,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_4_TILED_MTL_MC_CCS,
-      .name = "I915_FORMAT_MOD_4_TILED_MTL_MC_CCS",
-      .tiling = ISL_TILING_4,
-      .supports_media_compression = true,
-      .supports_clear_color = false,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_4_TILED_LNL_CCS,
-      .name = "I915_FORMAT_MOD_4_TILED_LNL_CCS",
-      .tiling = ISL_TILING_4,
-      .supports_render_compression = true,
-      .supports_clear_color = false,
-   },
-   {
-      .modifier = I915_FORMAT_MOD_4_TILED_BMG_CCS,
-      .name = "I915_FORMAT_MOD_4_TILED_BMG_CCS",
-      .tiling = ISL_TILING_4,
-      .supports_render_compression = true,
-      .supports_clear_color = false,
-   },
-   {
-      .modifier = DRM_FORMAT_MOD_INVALID,
-   },
+   isl_drm_modifier_info_list[] = {
+      {
+         .modifier = DRM_FORMAT_MOD_NONE,
+         .name = "DRM_FORMAT_MOD_NONE",
+         .tiling = ISL_TILING_LINEAR,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_X_TILED,
+         .name = "I915_FORMAT_MOD_X_TILED",
+         .tiling = ISL_TILING_X,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_Y_TILED,
+         .name = "I915_FORMAT_MOD_Y_TILED",
+         .tiling = ISL_TILING_Y0,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_Y_TILED_CCS,
+         .name = "I915_FORMAT_MOD_Y_TILED_CCS",
+         .tiling = ISL_TILING_Y0,
+         .supports_render_compression = true,
+         .supports_clear_color = false,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS,
+         .name = "I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS",
+         .tiling = ISL_TILING_Y0,
+         .supports_render_compression = true,
+         .supports_clear_color = false,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS,
+         .name = "I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS",
+         .tiling = ISL_TILING_Y0,
+         .supports_media_compression = true,
+         .supports_clear_color = false,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC,
+         .name = "I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC",
+         .tiling = ISL_TILING_Y0,
+         .supports_render_compression = true,
+         .supports_clear_color = true,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_4_TILED,
+         .name = "I915_FORMAT_MOD_4_TILED",
+         .tiling = ISL_TILING_4,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_4_TILED_DG2_RC_CCS,
+         .name = "I915_FORMAT_MOD_4_TILED_DG2_RC_CCS",
+         .tiling = ISL_TILING_4,
+         .supports_render_compression = true,
+         .supports_clear_color = false,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_4_TILED_DG2_MC_CCS,
+         .name = "I915_FORMAT_MOD_4_TILED_DG2_MC_CCS",
+         .tiling = ISL_TILING_4,
+         .supports_media_compression = true,
+         .supports_clear_color = false,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC,
+         .name = "I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC",
+         .tiling = ISL_TILING_4,
+         .supports_render_compression = true,
+         .supports_clear_color = true,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_4_TILED_MTL_RC_CCS,
+         .name = "I915_FORMAT_MOD_4_TILED_MTL_RC_CCS",
+         .tiling = ISL_TILING_4,
+         .supports_render_compression = true,
+         .supports_clear_color = false,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC,
+         .name = "I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC",
+         .tiling = ISL_TILING_4,
+         .supports_render_compression = true,
+         .supports_clear_color = true,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_4_TILED_MTL_MC_CCS,
+         .name = "I915_FORMAT_MOD_4_TILED_MTL_MC_CCS",
+         .tiling = ISL_TILING_4,
+         .supports_media_compression = true,
+         .supports_clear_color = false,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_4_TILED_LNL_CCS,
+         .name = "I915_FORMAT_MOD_4_TILED_LNL_CCS",
+         .tiling = ISL_TILING_4,
+         .supports_render_compression = true,
+         .supports_clear_color = false,
+      },
+      {
+         .modifier = I915_FORMAT_MOD_4_TILED_BMG_CCS,
+         .name = "I915_FORMAT_MOD_4_TILED_BMG_CCS",
+         .tiling = ISL_TILING_4,
+         .supports_render_compression = true,
+         .supports_clear_color = false,
+      },
+      {
+         .modifier = DRM_FORMAT_MOD_INVALID,
+      },
 };
 
 const struct isl_drm_modifier_info *
 isl_drm_modifier_get_info(uint64_t modifier)
 {
-   isl_drm_modifier_info_for_each(info) {
+   isl_drm_modifier_info_for_each(info)
+   {
       if (info->modifier == modifier)
          return info;
    }

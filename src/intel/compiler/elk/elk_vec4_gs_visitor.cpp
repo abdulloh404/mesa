@@ -46,14 +46,13 @@ vec4_gs_visitor::vec4_gs_visitor(const struct elk_compiler *compiler,
                                  const nir_shader *shader,
                                  bool no_spills,
                                  bool debug_enabled)
-   : vec4_visitor(compiler, params, &c->key.base.tex,
-                  &prog_data->base, shader,
-                  no_spills, debug_enabled),
-     c(c),
-     gs_prog_data(prog_data)
+    : vec4_visitor(compiler, params, &c->key.base.tex,
+                   &prog_data->base, shader,
+                   no_spills, debug_enabled),
+      c(c),
+      gs_prog_data(prog_data)
 {
 }
-
 
 static inline struct elk_reg
 attribute_to_hw_reg(int attr, elk_reg_type type, bool interleaved)
@@ -99,7 +98,7 @@ vec4_gs_visitor::setup_varying_inputs(int payload_reg,
    assert(num_input_vertices <= MAX_GS_INPUT_VERTICES);
    unsigned input_array_stride = prog_data->urb_read_length * 2;
 
-   foreach_block_and_inst(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst (block, vec4_instruction, inst, cfg) {
       for (int i = 0; i < 3; i++) {
          if (inst->src[i].file != ATTR)
             continue;
@@ -121,7 +120,8 @@ vec4_gs_visitor::setup_varying_inputs(int payload_reg,
    }
 
    int regs_used = ALIGN(input_array_stride * num_input_vertices,
-                         attributes_per_reg) / attributes_per_reg;
+                         attributes_per_reg) /
+                   attributes_per_reg;
    return payload_reg + regs_used;
 }
 
@@ -152,7 +152,6 @@ vec4_gs_visitor::setup_payload()
 
    this->first_non_payload_grf = reg;
 }
-
 
 void
 vec4_gs_visitor::emit_prolog()
@@ -227,7 +226,6 @@ vec4_gs_visitor::emit_thread_end()
    inst->mlen = 1;
 }
 
-
 void
 vec4_gs_visitor::emit_urb_write_header(int mrf)
 {
@@ -248,7 +246,6 @@ vec4_gs_visitor::emit_urb_write_header(int mrf)
         elk_imm_ud(gs_prog_data->output_vertex_size_hwords));
 }
 
-
 vec4_instruction *
 vec4_gs_visitor::emit_urb_write_opcode(bool complete)
 {
@@ -256,7 +253,7 @@ vec4_gs_visitor::emit_urb_write_opcode(bool complete)
     * geometry shaders output multiple vertices, and we don't terminate the
     * thread until all vertices are complete.
     */
-   (void) complete;
+   (void)complete;
 
    vec4_instruction *inst = emit(ELK_VEC4_GS_OPCODE_URB_WRITE);
    inst->offset = gs_prog_data->control_data_header_size_hwords;
@@ -264,7 +261,6 @@ vec4_gs_visitor::emit_urb_write_opcode(bool complete)
    inst->urb_write_flags = ELK_URB_WRITE_PER_SLOT_OFFSET;
    return inst;
 }
-
 
 /**
  * Write out a batch of 32 control data bits from the control_data_bits
@@ -364,7 +360,7 @@ vec4_gs_visitor::emit_control_data_bits()
       inst = emit(SHL(dst_reg(channel_mask), one, channel));
       inst->force_writemask_all = true;
       emit(ELK_GS_OPCODE_PREPARE_CHANNEL_MASKS, dst_reg(channel_mask),
-                                            channel_mask);
+           channel_mask);
       emit(ELK_GS_OPCODE_SET_CHANNEL_MASKS, mrf_reg, channel_mask);
    }
 
@@ -501,8 +497,8 @@ vec4_gs_visitor::gs_emit_vertex(int stream_id)
    if (c->control_data_header_size_bits > 0 &&
        gs_prog_data->control_data_format ==
           GFX7_GS_CONTROL_DATA_FORMAT_GSCTL_SID) {
-       this->current_annotation = "emit vertex: Stream control data bits";
-       set_stream_control_data_bits(stream_id);
+      this->current_annotation = "emit vertex: Stream control data bits";
+      set_stream_control_data_bits(stream_id);
    }
 
    this->current_annotation = NULL;
@@ -562,8 +558,8 @@ vec4_gs_visitor::gs_end_primitive()
    emit(OR(dst_reg(this->control_data_bits), this->control_data_bits, mask));
 }
 
-static const GLuint gl_prim_to_hw_prim[MESA_PRIM_TRIANGLE_STRIP_ADJACENCY+1] = {
-   [MESA_PRIM_POINTS] =_3DPRIM_POINTLIST,
+static const GLuint gl_prim_to_hw_prim[MESA_PRIM_TRIANGLE_STRIP_ADJACENCY + 1] = {
+   [MESA_PRIM_POINTS] = _3DPRIM_POINTLIST,
    [MESA_PRIM_LINES] = _3DPRIM_LINELIST,
    [MESA_PRIM_LINE_LOOP] = _3DPRIM_LINELOOP,
    [MESA_PRIM_LINE_STRIP] = _3DPRIM_LINESTRIP,
@@ -610,9 +606,7 @@ elk_compile_gs(const struct elk_compiler *compiler,
    GLbitfield64 inputs_read = nir->info.inputs_read;
    elk_compute_vue_map(compiler->devinfo,
                        &c.input_vue_map, inputs_read,
-                       nir->info.separate_shader ?
-                       INTEL_VUE_LAYOUT_SEPARATE :
-                       INTEL_VUE_LAYOUT_FIXED, 1);
+                       nir->info.separate_shader ? INTEL_VUE_LAYOUT_SEPARATE : INTEL_VUE_LAYOUT_FIXED, 1);
 
    elk_nir_apply_key(nir, compiler, &key->base, 8);
    elk_nir_lower_vue_inputs(nir, &c.input_vue_map);
@@ -623,8 +617,7 @@ elk_compile_gs(const struct elk_compiler *compiler,
    prog_data->base.clip_distance_mask =
       ((1 << nir->info.clip_distance_array_size) - 1);
    prog_data->base.cull_distance_mask =
-      ((1 << nir->info.cull_distance_array_size) - 1) <<
-      nir->info.clip_distance_array_size;
+      ((1 << nir->info.cull_distance_array_size) - 1) << nir->info.clip_distance_array_size;
 
    prog_data->include_primitive_id =
       BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID);
@@ -788,7 +781,6 @@ elk_compile_gs(const struct elk_compiler *compiler,
    if (output_size_bytes > max_output_size_bytes)
       return NULL;
 
-
    /* URB entry sizes are stored as a multiple of 64 bytes in gfx7+ and
     * a multiple of 128 bytes in gfx6.
     */
@@ -821,7 +813,7 @@ elk_compile_gs(const struct elk_compiler *compiler,
 
    if (is_scalar) {
       elk_fs_visitor v(compiler, &params->base, &c, prog_data, nir,
-                   params->base.stats != NULL, debug_enabled);
+                       params->base.stats != NULL, debug_enabled);
       if (v.run_gs()) {
          prog_data->base.dispatch_mode = INTEL_DISPATCH_MODE_SIMD8;
 
@@ -830,7 +822,7 @@ elk_compile_gs(const struct elk_compiler *compiler,
             v.payload().num_regs / reg_unit(compiler->devinfo);
 
          elk_fs_generator g(compiler, &params->base,
-                        &prog_data->base.base, false, MESA_SHADER_GEOMETRY);
+                            &prog_data->base.base, false, MESA_SHADER_GEOMETRY);
          if (unlikely(debug_enabled)) {
             const char *label =
                nir->info.label ? nir->info.label : "unnamed";

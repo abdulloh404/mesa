@@ -57,8 +57,7 @@ vec4_instruction::vec4_instruction(enum elk_opcode opcode, const dst_reg &dst,
    this->offset = 0;
    this->exec_size = 8;
    this->group = 0;
-   this->size_written = (dst.file == BAD_FILE ?
-                         0 : this->exec_size * type_sz(dst.type));
+   this->size_written = (dst.file == BAD_FILE ? 0 : this->exec_size * type_sz(dst.type));
    this->annotation = NULL;
 }
 
@@ -89,70 +88,69 @@ vec4_instruction *
 vec4_visitor::emit(enum elk_opcode opcode, const dst_reg &dst, const src_reg &src0,
                    const src_reg &src1, const src_reg &src2)
 {
-   return emit(new(mem_ctx) vec4_instruction(opcode, dst, src0, src1, src2));
+   return emit(new (mem_ctx) vec4_instruction(opcode, dst, src0, src1, src2));
 }
-
 
 vec4_instruction *
 vec4_visitor::emit(enum elk_opcode opcode, const dst_reg &dst, const src_reg &src0,
                    const src_reg &src1)
 {
-   return emit(new(mem_ctx) vec4_instruction(opcode, dst, src0, src1));
+   return emit(new (mem_ctx) vec4_instruction(opcode, dst, src0, src1));
 }
 
 vec4_instruction *
 vec4_visitor::emit(enum elk_opcode opcode, const dst_reg &dst, const src_reg &src0)
 {
-   return emit(new(mem_ctx) vec4_instruction(opcode, dst, src0));
+   return emit(new (mem_ctx) vec4_instruction(opcode, dst, src0));
 }
 
 vec4_instruction *
 vec4_visitor::emit(enum elk_opcode opcode, const dst_reg &dst)
 {
-   return emit(new(mem_ctx) vec4_instruction(opcode, dst));
+   return emit(new (mem_ctx) vec4_instruction(opcode, dst));
 }
 
 vec4_instruction *
 vec4_visitor::emit(enum elk_opcode opcode)
 {
-   return emit(new(mem_ctx) vec4_instruction(opcode, dst_reg()));
+   return emit(new (mem_ctx) vec4_instruction(opcode, dst_reg()));
 }
 
-#define ALU1(op)							\
-   vec4_instruction *							\
-   vec4_visitor::op(const dst_reg &dst, const src_reg &src0)		\
-   {									\
-      return new(mem_ctx) vec4_instruction(ELK_OPCODE_##op, dst, src0); \
+#define ALU1(op)                                                         \
+   vec4_instruction *                                                    \
+   vec4_visitor::op(const dst_reg &dst, const src_reg &src0)             \
+   {                                                                     \
+      return new (mem_ctx) vec4_instruction(ELK_OPCODE_##op, dst, src0); \
    }
 
-#define ALU2(op)							\
-   vec4_instruction *							\
-   vec4_visitor::op(const dst_reg &dst, const src_reg &src0,		\
-                    const src_reg &src1)				\
-   {									\
-      return new(mem_ctx) vec4_instruction(ELK_OPCODE_##op, dst,        \
-                                           src0, src1);                 \
+#define ALU2(op)                                                  \
+   vec4_instruction *                                             \
+   vec4_visitor::op(const dst_reg &dst, const src_reg &src0,      \
+                    const src_reg &src1)                          \
+   {                                                              \
+      return new (mem_ctx) vec4_instruction(ELK_OPCODE_##op, dst, \
+                                            src0, src1);          \
    }
 
-#define ALU2_ACC(op)							\
-   vec4_instruction *							\
-   vec4_visitor::op(const dst_reg &dst, const src_reg &src0,		\
-                    const src_reg &src1)				\
-   {									\
-      vec4_instruction *inst = new(mem_ctx) vec4_instruction(           \
-                       ELK_OPCODE_##op, dst, src0, src1);		\
-      inst->writes_accumulator = true;                                  \
-      return inst;                                                      \
+#define ALU2_ACC(op)                                           \
+   vec4_instruction *                                          \
+   vec4_visitor::op(const dst_reg &dst, const src_reg &src0,   \
+                    const src_reg &src1)                       \
+   {                                                           \
+      vec4_instruction *inst = new (mem_ctx) vec4_instruction( \
+         ELK_OPCODE_##op, dst, src0, src1);                    \
+      inst->writes_accumulator = true;                         \
+      return inst;                                             \
    }
 
-#define ALU3(op)							\
-   vec4_instruction *							\
-   vec4_visitor::op(const dst_reg &dst, const src_reg &src0,		\
-                    const src_reg &src1, const src_reg &src2)		\
-   {									\
-      assert(devinfo->ver >= 6);						\
-      return new(mem_ctx) vec4_instruction(ELK_OPCODE_##op, dst,	\
-					   src0, src1, src2);		\
+#define ALU3(op)                                                  \
+   vec4_instruction *                                             \
+   vec4_visitor::op(const dst_reg &dst, const src_reg &src0,      \
+                    const src_reg &src1, const src_reg &src2)     \
+   {                                                              \
+      assert(devinfo->ver >= 6);                                  \
+      return new (mem_ctx) vec4_instruction(ELK_OPCODE_##op, dst, \
+                                            src0, src1, src2);    \
    }
 
 ALU1(NOT)
@@ -196,7 +194,7 @@ vec4_visitor::IF(enum elk_predicate predicate)
 {
    vec4_instruction *inst;
 
-   inst = new(mem_ctx) vec4_instruction(ELK_OPCODE_IF);
+   inst = new (mem_ctx) vec4_instruction(ELK_OPCODE_IF);
    inst->predicate = predicate;
 
    return inst;
@@ -214,8 +212,8 @@ vec4_visitor::IF(src_reg src0, src_reg src1,
    resolve_ud_negate(&src0);
    resolve_ud_negate(&src1);
 
-   inst = new(mem_ctx) vec4_instruction(ELK_OPCODE_IF, dst_null_d(),
-					src0, src1);
+   inst = new (mem_ctx) vec4_instruction(ELK_OPCODE_IF, dst_null_d(),
+                                         src0, src1);
    inst->conditional_mod = condition;
 
    return inst;
@@ -247,7 +245,7 @@ vec4_visitor::CMP(dst_reg dst, src_reg src0, src_reg src1,
    resolve_ud_negate(&src0);
    resolve_ud_negate(&src1);
 
-   inst = new(mem_ctx) vec4_instruction(ELK_OPCODE_CMP, dst, src0, src1);
+   inst = new (mem_ctx) vec4_instruction(ELK_OPCODE_CMP, dst, src0, src1);
    inst->conditional_mod = condition;
 
    return inst;
@@ -258,8 +256,8 @@ vec4_visitor::SCRATCH_READ(const dst_reg &dst, const src_reg &index)
 {
    vec4_instruction *inst;
 
-   inst = new(mem_ctx) vec4_instruction(ELK_SHADER_OPCODE_GFX4_SCRATCH_READ,
-					dst, index);
+   inst = new (mem_ctx) vec4_instruction(ELK_SHADER_OPCODE_GFX4_SCRATCH_READ,
+                                         dst, index);
    inst->base_mrf = FIRST_SPILL_MRF(devinfo->ver) + 1;
    inst->mlen = 2;
 
@@ -272,8 +270,8 @@ vec4_visitor::SCRATCH_WRITE(const dst_reg &dst, const src_reg &src,
 {
    vec4_instruction *inst;
 
-   inst = new(mem_ctx) vec4_instruction(ELK_SHADER_OPCODE_GFX4_SCRATCH_WRITE,
-					dst, src, index);
+   inst = new (mem_ctx) vec4_instruction(ELK_SHADER_OPCODE_GFX4_SCRATCH_WRITE,
+                                         dst, src, index);
    inst->base_mrf = FIRST_SPILL_MRF(devinfo->ver);
    inst->mlen = 3;
 
@@ -604,8 +602,8 @@ elk_type_size_xvec4(const struct glsl_type *type, bool as_vec4, bool bindless)
    case GLSL_TYPE_INTERFACE:
       size = 0;
       for (i = 0; i < type->length; i++) {
-	 size += elk_type_size_xvec4(type->fields.structure[i].type, as_vec4,
-                                 bindless);
+         size += elk_type_size_xvec4(type->fields.structure[i].type, as_vec4,
+                                     bindless);
       }
       return size;
    case GLSL_TYPE_SUBROUTINE:
@@ -755,16 +753,16 @@ vec4_visitor::emit_pull_constant_load_reg(dst_reg dst,
       else
          emit(pull);
 
-      pull = new(mem_ctx) vec4_instruction(ELK_VS_OPCODE_PULL_CONSTANT_LOAD_GFX7,
-                                           dst,
-                                           surf_index,
-                                           src_reg(grf_offset));
+      pull = new (mem_ctx) vec4_instruction(ELK_VS_OPCODE_PULL_CONSTANT_LOAD_GFX7,
+                                            dst,
+                                            surf_index,
+                                            src_reg(grf_offset));
       pull->mlen = 1;
    } else {
-      pull = new(mem_ctx) vec4_instruction(ELK_VS_OPCODE_PULL_CONSTANT_LOAD,
-                                           dst,
-                                           surf_index,
-                                           offset_reg);
+      pull = new (mem_ctx) vec4_instruction(ELK_VS_OPCODE_PULL_CONSTANT_LOAD,
+                                            dst,
+                                            surf_index,
+                                            offset_reg);
       pull->base_mrf = FIRST_PULL_LOAD_MRF(devinfo->ver) + 1;
       pull->mlen = 1;
    }
@@ -843,11 +841,11 @@ vec4_visitor::emit_psiz_and_flags(dst_reg reg)
       emit(MOV(header1, elk_imm_ud(0u)));
 
       if (prog_data->vue_map.slots_valid & VARYING_BIT_PSIZ) {
-	 src_reg psiz = src_reg(output_reg[VARYING_SLOT_PSIZ][0]);
+         src_reg psiz = src_reg(output_reg[VARYING_SLOT_PSIZ][0]);
 
-	 current_annotation = "Point size";
-	 emit(MUL(header1_w, psiz, elk_imm_f((float)(1 << 11))));
-	 emit(AND(header1_w, src_reg(header1_w), elk_imm_d(0x7ff << 8)));
+         current_annotation = "Point size";
+         emit(MUL(header1_w, psiz, elk_imm_f((float)(1 << 11))));
+         emit(AND(header1_w, src_reg(header1_w), elk_imm_d(0x7ff << 8)));
       }
 
       if (output_reg[VARYING_SLOT_CLIP_DIST0][0].file != BAD_FILE) {
@@ -947,8 +945,7 @@ vec4_visitor::emit_urb_slot(dst_reg reg, int varying)
    output_reg[varying][0].type = reg.type;
 
    switch (varying) {
-   case VARYING_SLOT_PSIZ:
-   {
+   case VARYING_SLOT_PSIZ: {
       /* PSIZ is always in slot 0, and is coupled with other flags. */
       current_annotation = "indices, point width, clip flags";
       emit_psiz_and_flags(reg);
@@ -989,12 +986,11 @@ align_interleaved_urb_mlen(const struct intel_device_info *devinfo,
        * no problem.
        */
       if ((mlen % 2) != 1)
-	 mlen++;
+         mlen++;
    }
 
    return mlen;
 }
-
 
 /**
  * Generates the VUE payload plus the necessary URB write instructions to
@@ -1020,7 +1016,7 @@ vec4_visitor::emit_vertex()
     * even-numbered amount of URB write data, which will meet gfx6's
     * requirements for length alignment.
     */
-   assert ((max_usable_mrf - base_mrf) % 2 == 0);
+   assert((max_usable_mrf - base_mrf) % 2 == 0);
 
    /* First mrf is the g0-based message header containing URB handles and
     * such.
@@ -1063,13 +1059,12 @@ vec4_visitor::emit_vertex()
       inst->base_mrf = base_mrf;
       inst->mlen = align_interleaved_urb_mlen(devinfo, mrf - base_mrf);
       inst->offset += offset;
-   } while(!complete);
+   } while (!complete);
 }
-
 
 src_reg
 vec4_visitor::get_scratch_offset(elk_bblock_t *block, vec4_instruction *inst,
-				 src_reg *reladdr, int reg_offset)
+                                 src_reg *reladdr, int reg_offset)
 {
    /* Because we store the values to scratch interleaved like our
     * vertex data, we need to scale the vec4 index by 2.
@@ -1090,15 +1085,11 @@ vec4_visitor::get_scratch_offset(elk_bblock_t *block, vec4_instruction *inst,
        */
       src_reg index = src_reg(this, glsl_int_type());
       if (type_sz(inst->dst.type) < 8) {
-         emit_before(block, inst, ADD(dst_reg(index), *reladdr,
-                                      elk_imm_d(reg_offset)));
-         emit_before(block, inst, MUL(dst_reg(index), index,
-                                      elk_imm_d(message_header_scale)));
+         emit_before(block, inst, ADD(dst_reg(index), *reladdr, elk_imm_d(reg_offset)));
+         emit_before(block, inst, MUL(dst_reg(index), index, elk_imm_d(message_header_scale)));
       } else {
-         emit_before(block, inst, MUL(dst_reg(index), *reladdr,
-                                      elk_imm_d(message_header_scale * 2)));
-         emit_before(block, inst, ADD(dst_reg(index), index,
-                                      elk_imm_d(reg_offset * message_header_scale)));
+         emit_before(block, inst, MUL(dst_reg(index), *reladdr, elk_imm_d(message_header_scale * 2)));
+         emit_before(block, inst, ADD(dst_reg(index), index, elk_imm_d(reg_offset * message_header_scale)));
       }
       return index;
    } else {
@@ -1114,8 +1105,8 @@ vec4_visitor::get_scratch_offset(elk_bblock_t *block, vec4_instruction *inst,
  */
 void
 vec4_visitor::emit_scratch_read(elk_bblock_t *block, vec4_instruction *inst,
-				dst_reg temp, src_reg orig_src,
-				int base_offset)
+                                dst_reg temp, src_reg orig_src,
+                                int base_offset)
 {
    assert(orig_src.offset % REG_SIZE == 0);
    int reg_offset = base_offset + orig_src.offset / REG_SIZE;
@@ -1167,7 +1158,7 @@ vec4_visitor::emit_scratch_write(elk_bblock_t *block, vec4_instruction *inst,
 
    if (!is_64bit) {
       dst_reg dst = dst_reg(elk_writemask(elk_vec8_grf(0, 0),
-				          inst->dst.writemask));
+                                          inst->dst.writemask));
       vec4_instruction *write = SCRATCH_WRITE(dst, temp, index);
       if (inst->opcode != ELK_OPCODE_SEL)
          write->predicate = inst->predicate;
@@ -1245,8 +1236,7 @@ vec4_visitor::emit_resolve_reladdr(int scratch_loc[], elk_bblock_t *block,
 
    /* Now handle scratch access on src */
    if (src.file == VGRF && scratch_loc[src.nr] != -1) {
-      dst_reg temp = dst_reg(this, type_sz(src.type) == 8 ?
-         glsl_dvec4_type() : glsl_vec4_type());
+      dst_reg temp = dst_reg(this, type_sz(src.type) == 8 ? glsl_dvec4_type() : glsl_vec4_type());
       emit_scratch_read(block, inst, temp, src, scratch_loc[src.nr]);
       src.nr = temp.nr;
       src.offset %= REG_SIZE;
@@ -1272,7 +1262,7 @@ vec4_visitor::move_grf_array_access_to_scratch()
     * to scratch due to having any array access on them, and where in
     * scratch.
     */
-   foreach_block_and_inst(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst (block, vec4_instruction, inst, cfg) {
       if (inst->dst.file == VGRF && inst->dst.reladdr) {
          if (scratch_loc[inst->dst.nr] == -1) {
             scratch_loc[inst->dst.nr] = last_scratch;
@@ -1289,7 +1279,7 @@ vec4_visitor::move_grf_array_access_to_scratch()
          }
       }
 
-      for (int i = 0 ; i < 3; i++) {
+      for (int i = 0; i < 3; i++) {
          for (src_reg *iter = &inst->src[i];
               iter->reladdr;
               iter = iter->reladdr) {
@@ -1306,7 +1296,7 @@ vec4_visitor::move_grf_array_access_to_scratch()
     * we may generate a new scratch_write instruction after the one
     * we're processing.
     */
-   foreach_block_and_inst_safe(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst_safe (block, vec4_instruction, inst, cfg) {
       /* Set up the annotation tracking for new generated instructions. */
       base_ir = inst->ir;
       current_annotation = inst->annotation;
@@ -1329,7 +1319,7 @@ vec4_visitor::move_grf_array_access_to_scratch()
        * inst->src[i] and it will take care of handling scratch loads for
        * both src and src.reladdr (recursively).
        */
-      for (int i = 0 ; i < 3; i++) {
+      for (int i = 0; i < 3; i++) {
          inst->src[i] = emit_resolve_reladdr(scratch_loc, block, inst,
                                              inst->src[i]);
       }
@@ -1378,16 +1368,16 @@ vec4_visitor::vec4_visitor(const struct elk_compiler *compiler,
                            const nir_shader *shader,
                            bool no_spills,
                            bool debug_enabled)
-   : elk_backend_shader(compiler, params, shader, &prog_data->base, debug_enabled),
-     key_tex(key_tex),
-     prog_data(prog_data),
-     fail_msg(NULL),
-     first_non_payload_grf(0),
-     ubo_push_start(),
-     push_length(0),
-     live_analysis(this), performance_analysis(this),
-     no_spills(no_spills),
-     last_scratch(0)
+    : elk_backend_shader(compiler, params, shader, &prog_data->base, debug_enabled),
+      key_tex(key_tex),
+      prog_data(prog_data),
+      fail_msg(NULL),
+      first_non_payload_grf(0),
+      ubo_push_start(),
+      push_length(0),
+      live_analysis(this), performance_analysis(this),
+      no_spills(no_spills),
+      last_scratch(0)
 {
    this->failed = false;
 
@@ -1403,7 +1393,6 @@ vec4_visitor::vec4_visitor(const struct elk_compiler *compiler,
 
    this->nir_ssa_values = NULL;
 }
-
 
 void
 vec4_visitor::fail(const char *format, ...)
@@ -1425,7 +1414,7 @@ vec4_visitor::fail(const char *format, ...)
    this->fail_msg = msg;
 
    if (unlikely(debug_enabled)) {
-      fprintf(stderr, "%s",  msg);
+      fprintf(stderr, "%s", msg);
    }
 }
 

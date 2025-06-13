@@ -37,10 +37,14 @@
 #define MAX_VGRF_SIZE(devinfo) ((devinfo)->ver >= 20 ? 40 : 20)
 
 #ifdef __cplusplus
-struct elk_backend_reg : private elk_reg
-{
-   elk_backend_reg() {}
-   elk_backend_reg(const struct elk_reg &reg) : elk_reg(reg), offset(0) {}
+struct elk_backend_reg : private elk_reg {
+   elk_backend_reg()
+   {
+   }
+   elk_backend_reg(const struct elk_reg &reg)
+       : elk_reg(reg), offset(0)
+   {
+   }
 
    const elk_reg &as_elk_reg() const
    {
@@ -68,27 +72,27 @@ struct elk_backend_reg : private elk_reg
    /** Offset from the start of the (virtual) register in bytes. */
    uint16_t offset;
 
-   using elk_reg::type;
-   using elk_reg::file;
-   using elk_reg::negate;
    using elk_reg::abs;
    using elk_reg::address_mode;
-   using elk_reg::subnr;
+   using elk_reg::file;
+   using elk_reg::negate;
    using elk_reg::nr;
+   using elk_reg::subnr;
+   using elk_reg::type;
 
-   using elk_reg::swizzle;
-   using elk_reg::writemask;
+   using elk_reg::hstride;
    using elk_reg::indirect_offset;
+   using elk_reg::swizzle;
    using elk_reg::vstride;
    using elk_reg::width;
-   using elk_reg::hstride;
+   using elk_reg::writemask;
 
+   using elk_reg::d;
+   using elk_reg::d64;
    using elk_reg::df;
    using elk_reg::f;
-   using elk_reg::d;
-   using elk_reg::ud;
-   using elk_reg::d64;
    using elk_reg::u64;
+   using elk_reg::ud;
 };
 
 struct elk_bblock_t;
@@ -155,39 +159,39 @@ struct elk_backend_instruction {
     */
    uint8_t group;
 
-   uint32_t offset; /**< spill/unspill offset or texture offset bitfield */
-   uint8_t mlen; /**< SEND message length */
-   int8_t base_mrf; /**< First MRF in the SEND message, if mlen is nonzero. */
-   uint8_t target; /**< MRT target. */
-   uint8_t sfid; /**< SFID for SEND instructions */
-   uint32_t desc; /**< SEND[S] message descriptor immediate */
+   uint32_t offset;       /**< spill/unspill offset or texture offset bitfield */
+   uint8_t mlen;          /**< SEND message length */
+   int8_t base_mrf;       /**< First MRF in the SEND message, if mlen is nonzero. */
+   uint8_t target;        /**< MRT target. */
+   uint8_t sfid;          /**< SFID for SEND instructions */
+   uint32_t desc;         /**< SEND[S] message descriptor immediate */
    unsigned size_written; /**< Data written to the destination register in bytes. */
 
-   enum elk_opcode opcode; /* ELK_OPCODE_* or ELK_FS_OPCODE_* */
+   enum elk_opcode opcode;                   /* ELK_OPCODE_* or ELK_FS_OPCODE_* */
    enum elk_conditional_mod conditional_mod; /**< ELK_CONDITIONAL_* */
    enum elk_predicate predicate;
-   bool predicate_inverse:1;
-   bool writes_accumulator:1; /**< instruction implicitly writes accumulator */
-   bool force_writemask_all:1;
-   bool no_dd_clear:1;
-   bool no_dd_check:1;
-   bool saturate:1;
-   bool shadow_compare:1;
-   bool check_tdr:1; /**< Only valid for SEND; turns it into a SENDC */
-   bool send_has_side_effects:1; /**< Only valid for ELK_SHADER_OPCODE_SEND */
-   bool send_is_volatile:1; /**< Only valid for ELK_SHADER_OPCODE_SEND */
-   bool predicate_trivial:1; /**< The predication mask applied to this
-                              *   instruction is guaranteed to be uniform and
-                              *   a superset of the execution mask of the
-                              *   present block, no currently enabled channels
-                              *   will be disabled by the predicate.
-                              */
-   bool eot:1;
+   bool predicate_inverse : 1;
+   bool writes_accumulator : 1; /**< instruction implicitly writes accumulator */
+   bool force_writemask_all : 1;
+   bool no_dd_clear : 1;
+   bool no_dd_check : 1;
+   bool saturate : 1;
+   bool shadow_compare : 1;
+   bool check_tdr : 1;             /**< Only valid for SEND; turns it into a SENDC */
+   bool send_has_side_effects : 1; /**< Only valid for ELK_SHADER_OPCODE_SEND */
+   bool send_is_volatile : 1;      /**< Only valid for ELK_SHADER_OPCODE_SEND */
+   bool predicate_trivial : 1;     /**< The predication mask applied to this
+                                    *   instruction is guaranteed to be uniform and
+                                    *   a superset of the execution mask of the
+                                    *   present block, no currently enabled channels
+                                    *   will be disabled by the predicate.
+                                    */
+   bool eot : 1;
 
    /* Chooses which flag subregister (f0.0 to f3.1) is used for conditional
     * mod and predication.
     */
-   unsigned flag_subreg:3;
+   unsigned flag_subreg : 3;
 
    /** The number of hardware registers used for a message header. */
    uint8_t header_size;

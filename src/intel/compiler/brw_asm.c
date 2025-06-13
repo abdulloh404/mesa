@@ -79,7 +79,7 @@ brw_postprocess_labels()
    unsigned unknown = 0;
    void *store = p->store;
 
-   hash_table_foreach(brw_asm_labels, entry) {
+   hash_table_foreach (brw_asm_labels, entry) {
       brw_asm_label *label = entry->data;
 
       if (label->offset == -1) {
@@ -88,12 +88,12 @@ brw_postprocess_labels()
          continue;
       }
 
-      util_dynarray_foreach(&label->jip_uses, int, use_offset) {
+      util_dynarray_foreach (&label->jip_uses, int, use_offset) {
          brw_eu_inst *inst = store + *use_offset;
          brw_eu_inst_set_jip(p->devinfo, inst, label->offset - *use_offset);
       }
 
-      util_dynarray_foreach(&label->uip_uses, int, use_offset) {
+      util_dynarray_foreach (&label->uip_uses, int, use_offset) {
          brw_eu_inst *inst = store + *use_offset;
          brw_eu_inst_set_uip(p->devinfo, inst, label->offset - *use_offset);
       }
@@ -171,4 +171,3 @@ end:
 
    return result;
 }
-

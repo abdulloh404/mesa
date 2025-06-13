@@ -57,7 +57,7 @@ struct elk_bblock_link {
    DECLARE_RALLOC_CXX_OPERATORS(elk_bblock_link)
 
    elk_bblock_link(elk_bblock_t *block, enum bblock_link_kind kind)
-      : block(block), kind(kind)
+       : block(block), kind(kind)
    {
    }
 #endif
@@ -107,13 +107,13 @@ struct elk_bblock_t {
    elk_backend_instruction *first_non_control_flow_inst();
    elk_backend_instruction *last_non_control_flow_inst();
 
-private:
+ private:
    /**
     * \sa unlink_parents, unlink_children
     */
    void unlink_list(exec_list *);
 
-public:
+ public:
    void unlink_parents()
    {
       unlink_list(&parents);
@@ -328,7 +328,7 @@ struct elk_cfg_t {
    elk_cfg_t(const elk_cfg_t &) = delete;
    ~elk_cfg_t();
 
-   elk_cfg_t & operator=(const elk_cfg_t &) = delete;
+   elk_cfg_t &operator=(const elk_cfg_t &) = delete;
 
    void remove_block(elk_bblock_t *block);
 
@@ -345,7 +345,9 @@ struct elk_cfg_t {
    void dump_cfg();
 
 #ifdef NDEBUG
-   void validate(UNUSED const char *stage_abbrev) { }
+   void validate(UNUSED const char *stage_abbrev)
+   {
+   }
 #else
    void validate(const char *stage_abbrev);
 #endif
@@ -426,45 +428,45 @@ elk_cfg_t::last_block() const
  * break from the inner loop only!
  */
 #define foreach_block_and_inst_safe(__block, __type, __inst, __cfg) \
-   foreach_block_safe (__block, __cfg)                              \
+   foreach_block_safe(__block, __cfg)                               \
       foreach_inst_in_block_safe (__type, __inst, __block)
 
-#define foreach_block(__block, __cfg)                          \
+#define foreach_block(__block, __cfg) \
    foreach_list_typed (elk_bblock_t, __block, link, &(__cfg)->block_list)
 
-#define foreach_block_reverse(__block, __cfg)                  \
+#define foreach_block_reverse(__block, __cfg) \
    foreach_list_typed_reverse (elk_bblock_t, __block, link, &(__cfg)->block_list)
 
-#define foreach_block_safe(__block, __cfg)                     \
+#define foreach_block_safe(__block, __cfg) \
    foreach_list_typed_safe (elk_bblock_t, __block, link, &(__cfg)->block_list)
 
-#define foreach_block_reverse_safe(__block, __cfg)             \
+#define foreach_block_reverse_safe(__block, __cfg) \
    foreach_list_typed_reverse_safe (elk_bblock_t, __block, link, &(__cfg)->block_list)
 
-#define foreach_inst_in_block(__type, __inst, __block)         \
-   foreach_in_list(__type, __inst, &(__block)->instructions)
+#define foreach_inst_in_block(__type, __inst, __block) \
+   foreach_in_list (__type, __inst, &(__block)->instructions)
 
-#define foreach_inst_in_block_safe(__type, __inst, __block)    \
+#define foreach_inst_in_block_safe(__type, __inst, __block)                  \
    for (__type *__inst = (__type *)__block->instructions.head_sentinel.next, \
-               *__next = (__type *)__inst->next;               \
-        __next != NULL;                                        \
-        __inst = __next,                                       \
-        __next = (__type *)__next->next)
+               *__next = (__type *)__inst->next;                             \
+        __next != NULL;                                                      \
+        __inst = __next,                                                     \
+               __next = (__type *)__next->next)
 
 #define foreach_inst_in_block_reverse(__type, __inst, __block) \
-   foreach_in_list_reverse(__type, __inst, &(__block)->instructions)
+   foreach_in_list_reverse (__type, __inst, &(__block)->instructions)
 
 #define foreach_inst_in_block_reverse_safe(__type, __inst, __block) \
-   foreach_in_list_reverse_safe(__type, __inst, &(__block)->instructions)
+   foreach_in_list_reverse_safe (__type, __inst, &(__block)->instructions)
 
 #define foreach_inst_in_block_starting_from(__type, __scan_inst, __inst) \
-   for (__type *__scan_inst = (__type *)__inst->next;          \
-        !__scan_inst->is_tail_sentinel();                      \
+   for (__type *__scan_inst = (__type *)__inst->next;                    \
+        !__scan_inst->is_tail_sentinel();                                \
         __scan_inst = (__type *)__scan_inst->next)
 
 #define foreach_inst_in_block_reverse_starting_from(__type, __scan_inst, __inst) \
-   for (__type *__scan_inst = (__type *)__inst->prev;          \
-        !__scan_inst->is_head_sentinel();                      \
+   for (__type *__scan_inst = (__type *)__inst->prev;                            \
+        !__scan_inst->is_head_sentinel();                                        \
         __scan_inst = (__type *)__scan_inst->prev)
 
 #ifdef __cplusplus
@@ -473,7 +475,7 @@ elk_cfg_t::adjust_block_ips()
 {
    int delta = 0;
 
-   foreach_block(block, this) {
+   foreach_block (block, this) {
       block->start_ip += delta;
       block->end_ip += delta;
 
@@ -484,51 +486,51 @@ elk_cfg_t::adjust_block_ips()
 }
 
 namespace elk {
-   /**
-    * Immediate dominator tree analysis of a shader.
-    */
-   struct idom_tree {
-      idom_tree(const elk_backend_shader *s);
-      idom_tree(const idom_tree &) = delete;
-      ~idom_tree();
-      idom_tree & operator=(const idom_tree &) = delete;
+/**
+ * Immediate dominator tree analysis of a shader.
+ */
+struct idom_tree {
+   idom_tree(const elk_backend_shader *s);
+   idom_tree(const idom_tree &) = delete;
+   ~idom_tree();
+   idom_tree &operator=(const idom_tree &) = delete;
 
-      bool
-      validate(const elk_backend_shader *) const
-      {
-         /* FINISHME */
-         return true;
-      }
+   bool
+   validate(const elk_backend_shader *) const
+   {
+      /* FINISHME */
+      return true;
+   }
 
-      analysis_dependency_class
-      dependency_class() const
-      {
-         return DEPENDENCY_BLOCKS;
-      }
+   analysis_dependency_class
+   dependency_class() const
+   {
+      return DEPENDENCY_BLOCKS;
+   }
 
-      const elk_bblock_t *
-      parent(const elk_bblock_t *b) const
-      {
-         assert(unsigned(b->num) < num_parents);
-         return parents[b->num];
-      }
+   const elk_bblock_t *
+   parent(const elk_bblock_t *b) const
+   {
+      assert(unsigned(b->num) < num_parents);
+      return parents[b->num];
+   }
 
-      elk_bblock_t *
-      parent(elk_bblock_t *b) const
-      {
-         assert(unsigned(b->num) < num_parents);
-         return parents[b->num];
-      }
+   elk_bblock_t *
+   parent(elk_bblock_t *b) const
+   {
+      assert(unsigned(b->num) < num_parents);
+      return parents[b->num];
+   }
 
-      elk_bblock_t *
-      intersect(elk_bblock_t *b1, elk_bblock_t *b2) const;
+   elk_bblock_t *
+   intersect(elk_bblock_t *b1, elk_bblock_t *b2) const;
 
-      void
-      dump() const;
+   void
+   dump() const;
 
-   private:
-      unsigned num_parents;
-      elk_bblock_t **parents;
-   };
-}
+ private:
+   unsigned num_parents;
+   elk_bblock_t **parents;
+};
+} // namespace elk
 #endif

@@ -11,7 +11,7 @@ struct eustall_config {
    struct intel_perf_query_eustall_result result;
    struct intel_device_info *devinfo;
    int drm_fd;
-   uint8_t* buf;
+   uint8_t *buf;
    size_t buf_len;
    int record_size;
 
@@ -21,8 +21,8 @@ struct eustall_config {
    uint32_t min_event_count;
 };
 
-struct eustall_config* eustall_setup(int drm_fd,
-                                     struct intel_device_info* devinfo);
+struct eustall_config *eustall_setup(int drm_fd,
+                                     struct intel_device_info *devinfo);
 bool eustall_sample(void *cfg);
-void eustall_dump_results(void *cfg, FILE* file);
+void eustall_dump_results(void *cfg, FILE *file);
 void eustall_close(void *cfg);

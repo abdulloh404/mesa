@@ -361,7 +361,7 @@ isl_gfx6_filter_tiling(const struct isl_device *dev,
        info->usage & ISL_SURF_USAGE_RENDER_TARGET_BIT &&
        (ISL_GFX_VER(dev) == 8 ||
         (dev->info->platform == INTEL_PLATFORM_SKL && dev->info->gt != 4))) {
-          *flags &= ISL_TILING_LINEAR_BIT;
+      *flags &= ISL_TILING_LINEAR_BIT;
    }
 }
 
@@ -398,8 +398,7 @@ isl_gfx7_choose_image_alignment_el(const struct isl_device *dev,
     *    -------------------------------------------------------------------
     */
    if (isl_surf_usage_is_depth(info->usage)) {
-      *image_align_el = info->format == ISL_FORMAT_R16_UNORM ?
-                        isl_extent3d(8, 4, 1) : isl_extent3d(4, 4, 1);
+      *image_align_el = info->format == ISL_FORMAT_R16_UNORM ? isl_extent3d(8, 4, 1) : isl_extent3d(4, 4, 1);
       return;
    } else if (isl_surf_usage_is_stencil(info->usage)) {
       *image_align_el = isl_extent3d(8, 8, 1);

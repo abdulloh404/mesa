@@ -39,7 +39,7 @@ brw_reindex_vgrfs(brw_shader *s)
    /* Build map and update references to VGRFs instructions as
     * they are seen.  First destination then sources.
     */
-   foreach_block_and_inst(block, brw_inst, inst, s->cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s->cfg) {
       if (inst->dst.file == VGRF) {
          Entry &entry = map[inst->dst.nr];
          if (!entry.valid) {
@@ -143,8 +143,8 @@ TEST_F(TestHelpers, ReindexVGRFsSources)
    brw_reg b = bld.vgrf(BRW_TYPE_UD);
    brw_reg a = bld.vgrf(BRW_TYPE_UD);
 
-   brw_inst *mov_a = bld.MOV(brw_vec8_grf(0,  0), a);
-   brw_inst *mov_b = bld.MOV(brw_vec8_grf(7,  0), b);
+   brw_inst *mov_a = bld.MOV(brw_vec8_grf(0, 0), a);
+   brw_inst *mov_b = bld.MOV(brw_vec8_grf(7, 0), b);
    brw_inst *add_cd = bld.ADD(brw_vec8_grf(14, 0), c, d);
 
    EXPECT_EQ(mov_a->src[0].nr, 3);
@@ -233,7 +233,7 @@ TEST_F(TestHelpers, MatchShadersSameStructureDifferentNumbers)
 
       brw_reg src0 = a.MOV(brw_ud8_grf(1, 0));
       brw_reg src1 = a.MOV(brw_ud8_grf(7, 0));
-                     a.ADD(src0, src1, &add);
+      a.ADD(src0, src1, &add);
 
       EXPECT_EQ(add->dst.file, VGRF);
       nr_from_a = add->dst.nr;
@@ -241,7 +241,7 @@ TEST_F(TestHelpers, MatchShadersSameStructureDifferentNumbers)
 
    /* Build using explicitly created VGRFs. */
    {
-      brw_reg dst  = b.vgrf(BRW_TYPE_UD);
+      brw_reg dst = b.vgrf(BRW_TYPE_UD);
       brw_reg src0 = b.vgrf(BRW_TYPE_UD);
       brw_reg src1 = b.vgrf(BRW_TYPE_UD);
 

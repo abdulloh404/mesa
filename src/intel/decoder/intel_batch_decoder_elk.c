@@ -48,4 +48,3 @@ intel_batch_decode_ctx_init_elk(struct intel_batch_decode_ctx *ctx,
    ctx->elk = isa;
    ctx->disassemble_program = ctx_disassemble_program_elk;
 }
-

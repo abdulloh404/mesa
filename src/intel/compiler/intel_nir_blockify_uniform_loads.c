@@ -144,7 +144,7 @@ brw_nir_rebase_const_offset_ubo_loads(nir_shader *shader)
    return nir_shader_instructions_pass(shader,
                                        rebase_const_offset_ubo_loads_instr,
                                        nir_metadata_control_flow |
-                                       nir_metadata_live_defs,
+                                          nir_metadata_live_defs,
                                        NULL);
 }
 
@@ -185,9 +185,7 @@ intel_nir_blockify_uniform_loads_instr(nir_builder *b,
          return false;
 
       intrin->intrinsic =
-         intrin->intrinsic == nir_intrinsic_load_ubo ?
-         nir_intrinsic_load_ubo_uniform_block_intel :
-         nir_intrinsic_load_ssbo_uniform_block_intel;
+         intrin->intrinsic == nir_intrinsic_load_ubo ? nir_intrinsic_load_ubo_uniform_block_intel : nir_intrinsic_load_ssbo_uniform_block_intel;
       return true;
 
    case nir_intrinsic_load_shared:
@@ -242,7 +240,7 @@ intel_nir_blockify_uniform_loads(nir_shader *shader,
    return nir_shader_instructions_pass(shader,
                                        intel_nir_blockify_uniform_loads_instr,
                                        nir_metadata_control_flow |
-                                       nir_metadata_live_defs |
-                                       nir_metadata_divergence,
-                                       (void *) devinfo);
+                                          nir_metadata_live_defs |
+                                          nir_metadata_divergence,
+                                       (void *)devinfo);
 }

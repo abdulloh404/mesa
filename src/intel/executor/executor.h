@@ -72,26 +72,26 @@ void failf(const char *fmt, ...) PRINTFLIKE(1, 2);
 const char *executor_apply_macros(executor_context *ec, const char *original_src);
 
 #ifdef genX
-#  include "executor_genx.h"
+#include "executor_genx.h"
 #else
-#  define genX(x) gfx9_##x
-#  include "executor_genx.h"
-#  undef genX
-#  define genX(x) gfx11_##x
-#  include "executor_genx.h"
-#  undef genX
-#  define genX(x) gfx12_##x
-#  include "executor_genx.h"
-#  undef genX
-#  define genX(x) gfx125_##x
-#  include "executor_genx.h"
-#  undef genX
-#  define genX(x) gfx20_##x
-#  include "executor_genx.h"
-#  undef genX
-#  define genX(x) gfx30_##x
-#  include "executor_genx.h"
-#  undef genX
+#define genX(x) gfx9_##x
+#include "executor_genx.h"
+#undef genX
+#define genX(x) gfx11_##x
+#include "executor_genx.h"
+#undef genX
+#define genX(x) gfx12_##x
+#include "executor_genx.h"
+#undef genX
+#define genX(x) gfx125_##x
+#include "executor_genx.h"
+#undef genX
+#define genX(x) gfx20_##x
+#include "executor_genx.h"
+#undef genX
+#define genX(x) gfx30_##x
+#include "executor_genx.h"
+#undef genX
 #endif
 
 #endif /* EXECUTOR_H */

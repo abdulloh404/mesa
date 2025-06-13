@@ -53,7 +53,7 @@ bool intel_perf_oa_stream_ready(struct intel_perf_context *perf_ctx);
 
 ssize_t
 intel_perf_read_oa_stream(struct intel_perf_context *perf_ctx,
-                          void* buf,
+                          void *buf,
                           size_t nbytes);
 
 struct intel_perf_context *intel_perf_new_context(void *parent);
@@ -62,23 +62,22 @@ void intel_perf_free_context(struct intel_perf_context *perf_ctx);
 
 void intel_perf_init_context(struct intel_perf_context *perf_ctx,
                              struct intel_perf_config *perf_cfg,
-                             void * mem_ctx, /* ralloc context */
-                             void * ctx,  /* driver context (eg, brw_context) */
-                             void * bufmgr,  /* eg brw_bufmgr */
+                             void *mem_ctx, /* ralloc context */
+                             void *ctx,     /* driver context (eg, brw_context) */
+                             void *bufmgr,  /* eg brw_bufmgr */
                              const struct intel_device_info *devinfo,
                              uint32_t hw_ctx,
                              int drm_fd);
 
-const struct intel_perf_query_info* intel_perf_query_info(const struct intel_perf_query_object *);
+const struct intel_perf_query_info *intel_perf_query_info(const struct intel_perf_query_object *);
 
 struct intel_perf_config *intel_perf_config(struct intel_perf_context *ctx);
 
 int intel_perf_active_queries(struct intel_perf_context *perf_ctx,
-                            const struct intel_perf_query_info *query);
+                              const struct intel_perf_query_info *query);
 
 struct intel_perf_query_object *
 intel_perf_new_query(struct intel_perf_context *, unsigned query_index);
-
 
 bool intel_perf_begin_query(struct intel_perf_context *perf_ctx,
                             struct intel_perf_query_object *query);

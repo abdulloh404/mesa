@@ -24,10 +24,10 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 /** @file elk_reg.h
  *
@@ -84,30 +84,30 @@ struct intel_device_info;
 #define ELK_MAX_MRF(gen) (gen == 6 ? 24 : 16)
 #define ELK_MAX_MRF_ALL  24
 
-#define ELK_SWIZZLE4(a,b,c,d) (((a)<<0) | ((b)<<2) | ((c)<<4) | ((d)<<6))
-#define ELK_GET_SWZ(swz, idx) (((swz) >> ((idx)*2)) & 0x3)
+#define ELK_SWIZZLE4(a, b, c, d) (((a) << 0) | ((b) << 2) | ((c) << 4) | ((d) << 6))
+#define ELK_GET_SWZ(swz, idx)    (((swz) >> ((idx) * 2)) & 0x3)
 
-#define ELK_SWIZZLE_NOOP      ELK_SWIZZLE4(0,1,2,3)
-#define ELK_SWIZZLE_XYZW      ELK_SWIZZLE4(0,1,2,3)
-#define ELK_SWIZZLE_XXXX      ELK_SWIZZLE4(0,0,0,0)
-#define ELK_SWIZZLE_YYYY      ELK_SWIZZLE4(1,1,1,1)
-#define ELK_SWIZZLE_ZZZZ      ELK_SWIZZLE4(2,2,2,2)
-#define ELK_SWIZZLE_WWWW      ELK_SWIZZLE4(3,3,3,3)
-#define ELK_SWIZZLE_XYXY      ELK_SWIZZLE4(0,1,0,1)
-#define ELK_SWIZZLE_YXYX      ELK_SWIZZLE4(1,0,1,0)
-#define ELK_SWIZZLE_XZXZ      ELK_SWIZZLE4(0,2,0,2)
-#define ELK_SWIZZLE_YZXW      ELK_SWIZZLE4(1,2,0,3)
-#define ELK_SWIZZLE_YWYW      ELK_SWIZZLE4(1,3,1,3)
-#define ELK_SWIZZLE_ZXYW      ELK_SWIZZLE4(2,0,1,3)
-#define ELK_SWIZZLE_ZWZW      ELK_SWIZZLE4(2,3,2,3)
-#define ELK_SWIZZLE_WZWZ      ELK_SWIZZLE4(3,2,3,2)
-#define ELK_SWIZZLE_WZYX      ELK_SWIZZLE4(3,2,1,0)
-#define ELK_SWIZZLE_XXZZ      ELK_SWIZZLE4(0,0,2,2)
-#define ELK_SWIZZLE_YYWW      ELK_SWIZZLE4(1,1,3,3)
-#define ELK_SWIZZLE_YXWZ      ELK_SWIZZLE4(1,0,3,2)
+#define ELK_SWIZZLE_NOOP ELK_SWIZZLE4(0, 1, 2, 3)
+#define ELK_SWIZZLE_XYZW ELK_SWIZZLE4(0, 1, 2, 3)
+#define ELK_SWIZZLE_XXXX ELK_SWIZZLE4(0, 0, 0, 0)
+#define ELK_SWIZZLE_YYYY ELK_SWIZZLE4(1, 1, 1, 1)
+#define ELK_SWIZZLE_ZZZZ ELK_SWIZZLE4(2, 2, 2, 2)
+#define ELK_SWIZZLE_WWWW ELK_SWIZZLE4(3, 3, 3, 3)
+#define ELK_SWIZZLE_XYXY ELK_SWIZZLE4(0, 1, 0, 1)
+#define ELK_SWIZZLE_YXYX ELK_SWIZZLE4(1, 0, 1, 0)
+#define ELK_SWIZZLE_XZXZ ELK_SWIZZLE4(0, 2, 0, 2)
+#define ELK_SWIZZLE_YZXW ELK_SWIZZLE4(1, 2, 0, 3)
+#define ELK_SWIZZLE_YWYW ELK_SWIZZLE4(1, 3, 1, 3)
+#define ELK_SWIZZLE_ZXYW ELK_SWIZZLE4(2, 0, 1, 3)
+#define ELK_SWIZZLE_ZWZW ELK_SWIZZLE4(2, 3, 2, 3)
+#define ELK_SWIZZLE_WZWZ ELK_SWIZZLE4(3, 2, 3, 2)
+#define ELK_SWIZZLE_WZYX ELK_SWIZZLE4(3, 2, 1, 0)
+#define ELK_SWIZZLE_XXZZ ELK_SWIZZLE4(0, 0, 2, 2)
+#define ELK_SWIZZLE_YYWW ELK_SWIZZLE4(1, 1, 3, 3)
+#define ELK_SWIZZLE_YXWZ ELK_SWIZZLE4(1, 0, 3, 2)
 
-#define ELK_SWZ_COMP_INPUT(comp) (ELK_SWIZZLE_XYZW >> ((comp)*2))
-#define ELK_SWZ_COMP_OUTPUT(comp) (ELK_SWIZZLE_XYZW << ((comp)*2))
+#define ELK_SWZ_COMP_INPUT(comp)  (ELK_SWIZZLE_XYZW >> ((comp) * 2))
+#define ELK_SWZ_COMP_OUTPUT(comp) (ELK_SWIZZLE_XYZW << ((comp) * 2))
 
 static inline bool
 elk_is_single_value_swizzle(unsigned swiz)
@@ -217,7 +217,7 @@ elk_mask_for_swizzle(unsigned swz)
 
 uint32_t elk_swizzle_immediate(enum elk_reg_type type, uint32_t x, unsigned swz);
 
-#define REG_SIZE (8*4)
+#define REG_SIZE (8 * 4)
 
 /* These aren't hardware structs, just something useful for us to pass around:
  *
@@ -228,13 +228,13 @@ uint32_t elk_swizzle_immediate(enum elk_reg_type type, uint32_t x, unsigned swz)
 struct elk_reg {
    union {
       struct {
-         enum elk_reg_type type:4;
-         enum elk_reg_file file:3;      /* :2 hardware format */
-         unsigned negate:1;             /* source only */
-         unsigned abs:1;                /* source only */
-         unsigned address_mode:1;       /* relative addressing, hopefully! */
-         unsigned pad0:17;
-         unsigned subnr:5;              /* :1 in align16 */
+         enum elk_reg_type type : 4;
+         enum elk_reg_file file : 3; /* :2 hardware format */
+         unsigned negate : 1;        /* source only */
+         unsigned abs : 1;           /* source only */
+         unsigned address_mode : 1;  /* relative addressing, hopefully! */
+         unsigned pad0 : 17;
+         unsigned subnr : 5; /* :1 in align16 */
       };
       uint32_t bits;
    };
@@ -242,20 +242,20 @@ struct elk_reg {
    union {
       struct {
          unsigned nr;
-         unsigned swizzle:8;      /* src only, align16 only */
-         unsigned writemask:4;    /* dest only, align16 only */
-         int  indirect_offset:10; /* relative addressing offset */
-         unsigned vstride:4;      /* source only */
-         unsigned width:3;        /* src only, align1 only */
-         unsigned hstride:2;      /* align1 only */
-         unsigned pad1:1;
+         unsigned swizzle : 8;     /* src only, align16 only */
+         unsigned writemask : 4;   /* dest only, align16 only */
+         int indirect_offset : 10; /* relative addressing offset */
+         unsigned vstride : 4;     /* source only */
+         unsigned width : 3;       /* src only, align1 only */
+         unsigned hstride : 2;     /* align1 only */
+         unsigned pad1 : 1;
       };
 
       double df;
       uint64_t u64;
       int64_t d64;
       float f;
-      int   d;
+      int d;
       unsigned ud;
    };
 };
@@ -285,7 +285,7 @@ elk_regs_negative_equal(const struct elk_reg *a, const struct elk_reg *b)
       if (a->bits != b->bits)
          return false;
 
-      switch ((enum elk_reg_type) a->type) {
+      switch ((enum elk_reg_type)a->type) {
       case ELK_REGISTER_TYPE_UQ:
       case ELK_REGISTER_TYPE_Q:
          return a->d64 == -b->d64;
@@ -329,16 +329,15 @@ elk_regs_negative_equal(const struct elk_reg *a, const struct elk_reg *b)
 }
 
 struct elk_indirect {
-   unsigned addr_subnr:4;
-   int addr_offset:10;
-   unsigned pad:18;
+   unsigned addr_subnr : 4;
+   int addr_offset : 10;
+   unsigned pad : 18;
 };
-
 
 static inline unsigned
 type_sz(unsigned type)
 {
-   switch(type) {
+   switch (type) {
    case ELK_REGISTER_TYPE_UQ:
    case ELK_REGISTER_TYPE_Q:
    case ELK_REGISTER_TYPE_DF:
@@ -596,7 +595,6 @@ offset(struct elk_reg reg, unsigned delta)
    return reg;
 }
 
-
 static inline struct elk_reg
 byte_offset(struct elk_reg reg, unsigned bytes)
 {
@@ -782,7 +780,6 @@ elk_imm_vf4(unsigned v0, unsigned v1, unsigned v2, unsigned v3)
    return imm;
 }
 
-
 static inline struct elk_reg
 elk_address(struct elk_reg reg)
 {
@@ -896,7 +893,6 @@ elk_ud1_grf(unsigned nr, unsigned subnr)
    return elk_ud1_reg(ELK_GENERAL_REGISTER_FILE, nr, subnr);
 }
 
-
 /** Construct null register (usually used for setting condition codes) */
 static inline struct elk_reg
 elk_null_reg(void)
@@ -939,7 +935,7 @@ elk_ip_reg(void)
                   ELK_WIDTH_1,
                   ELK_HORIZONTAL_STRIDE_0,
                   ELK_SWIZZLE_XYZW, /* NOTE! */
-                  WRITEMASK_XYZW); /* NOTE! */
+                  WRITEMASK_XYZW);  /* NOTE! */
 }
 
 static inline struct elk_reg
@@ -1019,7 +1015,8 @@ elk_mask_stack_reg(unsigned subnr)
 {
    return suboffset(retype(elk_vec16_reg(ELK_ARCHITECTURE_REGISTER_FILE,
                                          ELK_ARF_MASK_STACK, 0),
-                           ELK_REGISTER_TYPE_UB), subnr);
+                           ELK_REGISTER_TYPE_UB),
+                    subnr);
 }
 
 static inline struct elk_reg
@@ -1045,16 +1042,24 @@ elk_uvec_mrf(unsigned width, unsigned nr, unsigned subnr)
 /* This is almost always called with a numeric constant argument, so
  * make things easy to evaluate at compile time:
  */
-static inline unsigned cvt(unsigned val)
+static inline unsigned
+cvt(unsigned val)
 {
    switch (val) {
-   case 0: return 0;
-   case 1: return 1;
-   case 2: return 2;
-   case 4: return 3;
-   case 8: return 4;
-   case 16: return 5;
-   case 32: return 6;
+   case 0:
+      return 0;
+   case 1:
+      return 1;
+   case 2:
+      return 2;
+   case 4:
+      return 3;
+   case 8:
+      return 4;
+   case 16:
+      return 5;
+   case 32:
+      return 6;
    }
    return 0;
 }
@@ -1115,33 +1120,32 @@ subscript(struct elk_reg reg, enum elk_reg_type type, unsigned i)
 static inline struct elk_reg
 vec16(struct elk_reg reg)
 {
-   return stride(reg, 16,16,1);
+   return stride(reg, 16, 16, 1);
 }
 
 static inline struct elk_reg
 vec8(struct elk_reg reg)
 {
-   return stride(reg, 8,8,1);
+   return stride(reg, 8, 8, 1);
 }
 
 static inline struct elk_reg
 vec4(struct elk_reg reg)
 {
-   return stride(reg, 4,4,1);
+   return stride(reg, 4, 4, 1);
 }
 
 static inline struct elk_reg
 vec2(struct elk_reg reg)
 {
-   return stride(reg, 2,2,1);
+   return stride(reg, 2, 2, 1);
 }
 
 static inline struct elk_reg
 vec1(struct elk_reg reg)
 {
-   return stride(reg, 0,1,0);
+   return stride(reg, 0, 1, 0);
 }
-
 
 static inline struct elk_reg
 get_element(struct elk_reg reg, unsigned elt)
@@ -1221,7 +1225,7 @@ elk_abs(struct elk_reg reg)
 static inline struct elk_reg
 elk_vec4_indirect(unsigned subnr, int offset)
 {
-   struct elk_reg reg =  elk_vec4_grf(0, 0);
+   struct elk_reg reg = elk_vec4_grf(0, 0);
    reg.subnr = subnr;
    reg.address_mode = ELK_ADDRESS_REGISTER_INDIRECT_REGISTER;
    reg.indirect_offset = offset;
@@ -1231,7 +1235,7 @@ elk_vec4_indirect(unsigned subnr, int offset)
 static inline struct elk_reg
 elk_vec1_indirect(unsigned subnr, int offset)
 {
-   struct elk_reg reg =  elk_vec1_grf(0, 0);
+   struct elk_reg reg = elk_vec1_grf(0, 0);
    reg.subnr = subnr;
    reg.address_mode = ELK_ADDRESS_REGISTER_INDIRECT_REGISTER;
    reg.indirect_offset = offset;
@@ -1317,7 +1321,7 @@ region_matches(struct elk_reg reg, enum elk_vertical_stride v,
           reg.hstride == h;
 }
 
-#define has_scalar_region(reg) \
+#define has_scalar_region(reg)                             \
    region_matches(reg, ELK_VERTICAL_STRIDE_0, ELK_WIDTH_1, \
                   ELK_HORIZONTAL_STRIDE_0)
 
@@ -1351,10 +1355,10 @@ static inline bool
 elk_type_is_float(enum elk_reg_type type)
 {
    return type == ELK_REGISTER_TYPE_DF ||
-      type == ELK_REGISTER_TYPE_NF ||
-      type == ELK_REGISTER_TYPE_F ||
-      type == ELK_REGISTER_TYPE_VF ||
-      type == ELK_REGISTER_TYPE_HF;
+          type == ELK_REGISTER_TYPE_NF ||
+          type == ELK_REGISTER_TYPE_F ||
+          type == ELK_REGISTER_TYPE_VF ||
+          type == ELK_REGISTER_TYPE_HF;
 }
 
 #ifdef __cplusplus

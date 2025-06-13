@@ -4,10 +4,11 @@
 
 #include "anv_private.h"
 
-VkResult anv_GetSamplerOpaqueCaptureDescriptorDataEXT(
-    VkDevice                                    _device,
-    const VkSamplerCaptureDescriptorDataInfoEXT* pInfo,
-    void*                                       pData)
+VkResult
+anv_GetSamplerOpaqueCaptureDescriptorDataEXT(
+   VkDevice _device,
+   const VkSamplerCaptureDescriptorDataInfoEXT *pInfo,
+   void *pData)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_sampler, sampler, pInfo->sampler);
@@ -24,10 +25,11 @@ VkResult anv_GetSamplerOpaqueCaptureDescriptorDataEXT(
    return VK_SUCCESS;
 }
 
-void anv_DestroySampler(
-    VkDevice                                    _device,
-    VkSampler                                   _sampler,
-    const VkAllocationCallbacks*                pAllocator)
+void
+anv_DestroySampler(
+   VkDevice _device,
+   VkSampler _sampler,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_sampler, sampler, _sampler);

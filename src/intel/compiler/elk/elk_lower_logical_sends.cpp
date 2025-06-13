@@ -48,7 +48,7 @@ lower_urb_read_logical_send(const fs_builder &bld, elk_fs_inst *inst)
       payload_sources[header_size++] = inst->src[URB_LOGICAL_SRC_PER_SLOT_OFFSETS];
 
    elk_fs_reg payload = elk_fs_reg(VGRF, bld.shader->alloc.allocate(header_size),
-                           ELK_REGISTER_TYPE_F);
+                                   ELK_REGISTER_TYPE_F);
    bld.LOAD_PAYLOAD(payload, payload_sources, header_size, header_size);
 
    inst->opcode = ELK_SHADER_OPCODE_SEND;
@@ -86,7 +86,7 @@ lower_urb_write_logical_send(const fs_builder &bld, elk_fs_inst *inst)
 
    elk_fs_reg *payload_sources = new elk_fs_reg[length];
    elk_fs_reg payload = elk_fs_reg(VGRF, bld.shader->alloc.allocate(length),
-                           ELK_REGISTER_TYPE_F);
+                                   ELK_REGISTER_TYPE_F);
 
    unsigned header_size = 0;
    payload_sources[header_size++] = inst->src[URB_LOGICAL_SRC_HANDLE];
@@ -101,7 +101,7 @@ lower_urb_write_logical_send(const fs_builder &bld, elk_fs_inst *inst)
 
    bld.LOAD_PAYLOAD(payload, payload_sources, length, header_size);
 
-   delete [] payload_sources;
+   delete[] payload_sources;
 
    inst->opcode = ELK_SHADER_OPCODE_SEND;
    inst->header_size = header_size;
@@ -185,9 +185,8 @@ lower_fb_write_logical_send(const fs_builder &bld, elk_fs_inst *inst,
        * implied write.
        */
       if (prog_data->uses_kill) {
-         bld.exec_all().group(1, 0)
-            .MOV(retype(elk_vec1_grf(0, 0), ELK_REGISTER_TYPE_UW),
-                 elk_sample_mask_reg(bld));
+         bld.exec_all().group(1, 0).MOV(retype(elk_vec1_grf(0, 0), ELK_REGISTER_TYPE_UW),
+                                        elk_sample_mask_reg(bld));
       }
 
       assert(length == 0);
@@ -261,16 +260,13 @@ lower_fb_write_logical_send(const fs_builder &bld, elk_fs_inst *inst,
    if (payload.aa_dest_stencil_reg[0]) {
       assert(inst->group < 16);
       sources[length] = elk_fs_reg(VGRF, bld.shader->alloc.allocate(1));
-      bld.group(8, 0).exec_all().annotate("FB write stencil/AA alpha")
-         .MOV(sources[length],
-              elk_fs_reg(elk_vec8_grf(payload.aa_dest_stencil_reg[0], 0)));
+      bld.group(8, 0).exec_all().annotate("FB write stencil/AA alpha").MOV(sources[length], elk_fs_reg(elk_vec8_grf(payload.aa_dest_stencil_reg[0], 0)));
       length++;
    }
 
    if (src0_alpha.file != BAD_FILE) {
       for (unsigned i = 0; i < bld.dispatch_width() / 8; i++) {
-         const fs_builder &ubld = bld.exec_all().group(8, i)
-                                    .annotate("FB write src0 alpha");
+         const fs_builder &ubld = bld.exec_all().group(8, i).annotate("FB write src0 alpha");
          const elk_fs_reg tmp = ubld.vgrf(ELK_REGISTER_TYPE_F);
          ubld.MOV(tmp, horiz_offset(src0_alpha, i * 8));
          setup_color_payload(ubld, key, &sources[length], tmp, 1);
@@ -280,7 +276,7 @@ lower_fb_write_logical_send(const fs_builder &bld, elk_fs_inst *inst,
 
    if (sample_mask.file != BAD_FILE) {
       const elk_fs_reg tmp(VGRF, bld.shader->alloc.allocate(reg_unit(devinfo)),
-                       ELK_REGISTER_TYPE_UD);
+                           ELK_REGISTER_TYPE_UD);
 
       /* Hand over gl_SampleMask.  Only the lower 16 bits of each channel are
        * relevant.  Since it's unsigned single words one vgrf is always
@@ -292,10 +288,7 @@ lower_fb_write_logical_send(const fs_builder &bld, elk_fs_inst *inst,
       sample_mask.type = ELK_REGISTER_TYPE_UW;
       sample_mask.stride *= 2;
 
-      bld.exec_all().annotate("FB write oMask")
-         .MOV(horiz_offset(retype(tmp, ELK_REGISTER_TYPE_UW),
-                           inst->group % (16 * reg_unit(devinfo))),
-              sample_mask);
+      bld.exec_all().annotate("FB write oMask").MOV(horiz_offset(retype(tmp, ELK_REGISTER_TYPE_UW), inst->group % (16 * reg_unit(devinfo))), sample_mask);
 
       for (unsigned i = 0; i < reg_unit(devinfo); i++)
          sources[length++] = byte_offset(tmp, REG_SIZE * i);
@@ -444,12 +437,10 @@ lower_sampler_logical_send_gfx4(const fs_builder &bld, elk_fs_inst *inst, elk_op
       /* Bias/LOD with shadow comparator is unsupported in SIMD16 -- *Without*
        * shadow comparator (including RESINFO) it's unsupported in SIMD8 mode.
        */
-      assert(shadow_c.file != BAD_FILE ? bld.dispatch_width() == 8 :
-             bld.dispatch_width() == 16);
+      assert(shadow_c.file != BAD_FILE ? bld.dispatch_width() == 8 : bld.dispatch_width() == 16);
 
       const elk_reg_type type =
-         (op == ELK_SHADER_OPCODE_TXF || op == ELK_SHADER_OPCODE_TXS ?
-          ELK_REGISTER_TYPE_UD : ELK_REGISTER_TYPE_F);
+         (op == ELK_SHADER_OPCODE_TXF || op == ELK_SHADER_OPCODE_TXS ? ELK_REGISTER_TYPE_UD : ELK_REGISTER_TYPE_F);
       bld.MOV(retype(msg_end, type), lod);
       msg_end = offset(msg_end, bld, 1);
    }
@@ -590,30 +581,25 @@ sampler_msg_type(const intel_device_info *devinfo,
    assert(devinfo->ver >= 5);
    switch (opcode) {
    case ELK_SHADER_OPCODE_TEX:
-      return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE :
-                              GFX5_SAMPLER_MESSAGE_SAMPLE;
+      return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE : GFX5_SAMPLER_MESSAGE_SAMPLE;
    case ELK_FS_OPCODE_TXB:
-      return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE :
-                              GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS;
+      return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE : GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS;
    case ELK_SHADER_OPCODE_TXL:
       assert(!has_min_lod);
-      return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE :
-                              GFX5_SAMPLER_MESSAGE_SAMPLE_LOD;
+      return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE : GFX5_SAMPLER_MESSAGE_SAMPLE_LOD;
    case ELK_SHADER_OPCODE_TXS:
    case ELK_SHADER_OPCODE_IMAGE_SIZE_LOGICAL:
       assert(!has_min_lod);
       return GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO;
    case ELK_SHADER_OPCODE_TXD:
       assert(!shadow_compare || devinfo->verx10 >= 75);
-      return shadow_compare ? HSW_SAMPLER_MESSAGE_SAMPLE_DERIV_COMPARE :
-                              GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS;
+      return shadow_compare ? HSW_SAMPLER_MESSAGE_SAMPLE_DERIV_COMPARE : GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS;
    case ELK_SHADER_OPCODE_TXF:
       assert(!has_min_lod);
       return GFX5_SAMPLER_MESSAGE_SAMPLE_LD;
    case ELK_SHADER_OPCODE_TXF_CMS:
       assert(!has_min_lod);
-      return devinfo->ver >= 7 ? GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS :
-                                 GFX5_SAMPLER_MESSAGE_SAMPLE_LD;
+      return devinfo->ver >= 7 ? GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS : GFX5_SAMPLER_MESSAGE_SAMPLE_LD;
    case ELK_SHADER_OPCODE_TXF_UMS:
       assert(!has_min_lod);
       assert(devinfo->ver >= 7);
@@ -628,14 +614,12 @@ sampler_msg_type(const intel_device_info *devinfo,
    case ELK_SHADER_OPCODE_TG4:
       assert(!has_min_lod);
       assert(devinfo->ver >= 7);
-      return shadow_compare ? GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C :
-                              GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4;
+      return shadow_compare ? GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C : GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4;
       break;
    case ELK_SHADER_OPCODE_TG4_OFFSET:
       assert(!has_min_lod);
       assert(devinfo->ver >= 7);
-      return shadow_compare ? GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C :
-                              GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO;
+      return shadow_compare ? GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C : GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO;
    case ELK_SHADER_OPCODE_SAMPLEINFO:
       assert(!has_min_lod);
       return GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO;
@@ -958,7 +942,7 @@ lower_sampler_logical_send_gfx7(const fs_builder &bld, elk_fs_inst *inst, elk_op
 
    const elk_fs_reg src_payload =
       elk_fs_reg(VGRF, bld.shader->alloc.allocate(length * reg_width),
-                                              ELK_REGISTER_TYPE_F);
+                 ELK_REGISTER_TYPE_F);
    /* In case of 16-bit payload each component takes one full register in
     * both SIMD8H and SIMD16H modes. In both cases one reg can hold 16
     * elements. In SIMD8H case hardware simply expects the components to be
@@ -969,8 +953,7 @@ lower_sampler_logical_send_gfx7(const fs_builder &bld, elk_fs_inst *inst, elk_op
                                      header_size, REG_SIZE * reg_unit(devinfo));
    unsigned mlen = load_payload_inst->size_written / REG_SIZE;
    assert(payload_type_bit_size != 16);
-   unsigned simd_mode = inst->exec_size <= 8 ? ELK_SAMPLER_SIMD_MODE_SIMD8 :
-                                               ELK_SAMPLER_SIMD_MODE_SIMD16;
+   unsigned simd_mode = inst->exec_size <= 8 ? ELK_SAMPLER_SIMD_MODE_SIMD8 : ELK_SAMPLER_SIMD_MODE_SIMD16;
 
    /* Generate the SEND. */
    inst->opcode = ELK_SHADER_OPCODE_SEND;
@@ -1202,9 +1185,9 @@ lower_surface_logical_send(const fs_builder &bld, elk_fs_inst *inst)
       inst->opcode == ELK_SHADER_OPCODE_TYPED_ATOMIC_LOGICAL;
 
    const bool is_surface_access = is_typed_access ||
-      inst->opcode == ELK_SHADER_OPCODE_UNTYPED_SURFACE_READ_LOGICAL ||
-      inst->opcode == ELK_SHADER_OPCODE_UNTYPED_SURFACE_WRITE_LOGICAL ||
-      inst->opcode == ELK_SHADER_OPCODE_UNTYPED_ATOMIC_LOGICAL;
+                                  inst->opcode == ELK_SHADER_OPCODE_UNTYPED_SURFACE_READ_LOGICAL ||
+                                  inst->opcode == ELK_SHADER_OPCODE_UNTYPED_SURFACE_WRITE_LOGICAL ||
+                                  inst->opcode == ELK_SHADER_OPCODE_UNTYPED_ATOMIC_LOGICAL;
 
    const bool is_stateless =
       surface.file == IMM && (surface.ud == ELK_BTI_STATELESS ||
@@ -1212,8 +1195,7 @@ lower_surface_logical_send(const fs_builder &bld, elk_fs_inst *inst)
 
    const bool has_side_effects = inst->has_side_effects();
 
-   elk_fs_reg sample_mask = allow_sample_mask.ud ? elk_sample_mask_reg(bld) :
-                                               elk_fs_reg(elk_imm_ud(0xffffffff));
+   elk_fs_reg sample_mask = allow_sample_mask.ud ? elk_sample_mask_reg(bld) : elk_fs_reg(elk_imm_ud(0xffffffff));
 
    /* From the BDW PRM Volume 7, page 147:
     *
@@ -1283,9 +1265,8 @@ lower_surface_logical_send(const fs_builder &bld, elk_fs_inst *inst)
 
    case ELK_SHADER_OPCODE_DWORD_SCATTERED_READ_LOGICAL:
    case ELK_SHADER_OPCODE_DWORD_SCATTERED_WRITE_LOGICAL:
-      sfid =  devinfo->ver >= 7 ? GFX7_SFID_DATAPORT_DATA_CACHE :
-              devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE :
-                                  ELK_DATAPORT_READ_TARGET_RENDER_CACHE;
+      sfid = devinfo->ver >= 7 ? GFX7_SFID_DATAPORT_DATA_CACHE : devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE
+                                                                                   : ELK_DATAPORT_READ_TARGET_RENDER_CACHE;
       break;
 
    case ELK_SHADER_OPCODE_UNTYPED_SURFACE_READ_LOGICAL:
@@ -1294,9 +1275,7 @@ lower_surface_logical_send(const fs_builder &bld, elk_fs_inst *inst)
       /* Untyped Surface messages go through the data cache but the SFID value
        * changed on Haswell.
        */
-      sfid = (devinfo->verx10 >= 75 ?
-              HSW_SFID_DATAPORT_DATA_CACHE_1 :
-              GFX7_SFID_DATAPORT_DATA_CACHE);
+      sfid = (devinfo->verx10 >= 75 ? HSW_SFID_DATAPORT_DATA_CACHE_1 : GFX7_SFID_DATAPORT_DATA_CACHE);
       break;
 
    case ELK_SHADER_OPCODE_TYPED_SURFACE_READ_LOGICAL:
@@ -1305,9 +1284,7 @@ lower_surface_logical_send(const fs_builder &bld, elk_fs_inst *inst)
       /* Typed surface messages go through the render cache on IVB and the
        * data cache on HSW+.
        */
-      sfid = (devinfo->verx10 >= 75 ?
-              HSW_SFID_DATAPORT_DATA_CACHE_1 :
-              GFX6_SFID_DATAPORT_RENDER_CACHE);
+      sfid = (devinfo->verx10 >= 75 ? HSW_SFID_DATAPORT_DATA_CACHE_1 : GFX6_SFID_DATAPORT_RENDER_CACHE);
       break;
 
    default:
@@ -1319,41 +1296,41 @@ lower_surface_logical_send(const fs_builder &bld, elk_fs_inst *inst)
    case ELK_SHADER_OPCODE_UNTYPED_SURFACE_READ_LOGICAL:
       desc = elk_dp_untyped_surface_rw_desc(devinfo, inst->exec_size,
                                             arg.ud, /* num_channels */
-                                            false   /* write */);
+                                            false /* write */);
       break;
 
    case ELK_SHADER_OPCODE_UNTYPED_SURFACE_WRITE_LOGICAL:
       desc = elk_dp_untyped_surface_rw_desc(devinfo, inst->exec_size,
                                             arg.ud, /* num_channels */
-                                            true    /* write */);
+                                            true /* write */);
       break;
 
    case ELK_SHADER_OPCODE_BYTE_SCATTERED_READ_LOGICAL:
       desc = elk_dp_byte_scattered_rw_desc(devinfo, inst->exec_size,
                                            arg.ud, /* bit_size */
-                                           false   /* write */);
+                                           false /* write */);
       break;
 
    case ELK_SHADER_OPCODE_BYTE_SCATTERED_WRITE_LOGICAL:
       desc = elk_dp_byte_scattered_rw_desc(devinfo, inst->exec_size,
                                            arg.ud, /* bit_size */
-                                           true    /* write */);
+                                           true /* write */);
       break;
 
    case ELK_SHADER_OPCODE_DWORD_SCATTERED_READ_LOGICAL:
       assert(arg.ud == 32); /* bit_size */
       desc = elk_dp_dword_scattered_rw_desc(devinfo, inst->exec_size,
-                                            false  /* write */);
+                                            false /* write */);
       break;
 
    case ELK_SHADER_OPCODE_DWORD_SCATTERED_WRITE_LOGICAL:
       assert(arg.ud == 32); /* bit_size */
       desc = elk_dp_dword_scattered_rw_desc(devinfo, inst->exec_size,
-                                            true   /* write */);
+                                            true /* write */);
       break;
 
    case ELK_SHADER_OPCODE_UNTYPED_ATOMIC_LOGICAL:
-      assert(!elk_lsc_opcode_is_atomic_float((enum elk_lsc_opcode) arg.ud));
+      assert(!elk_lsc_opcode_is_atomic_float((enum elk_lsc_opcode)arg.ud));
       desc = elk_dp_untyped_atomic_desc(devinfo, inst->exec_size,
                                         lsc_op_to_legacy_atomic(arg.ud),
                                         !inst->dst.is_null());
@@ -1362,13 +1339,13 @@ lower_surface_logical_send(const fs_builder &bld, elk_fs_inst *inst)
    case ELK_SHADER_OPCODE_TYPED_SURFACE_READ_LOGICAL:
       desc = elk_dp_typed_surface_rw_desc(devinfo, inst->exec_size, inst->group,
                                           arg.ud, /* num_channels */
-                                          false   /* write */);
+                                          false /* write */);
       break;
 
    case ELK_SHADER_OPCODE_TYPED_SURFACE_WRITE_LOGICAL:
       desc = elk_dp_typed_surface_rw_desc(devinfo, inst->exec_size, inst->group,
                                           arg.ud, /* num_channels */
-                                          true    /* write */);
+                                          true /* write */);
       break;
 
    case ELK_SHADER_OPCODE_TYPED_ATOMIC_LOGICAL:
@@ -1451,51 +1428,51 @@ lower_a64_logical_send(const fs_builder &bld, elk_fs_inst *inst)
    switch (inst->opcode) {
    case ELK_SHADER_OPCODE_A64_UNTYPED_READ_LOGICAL:
       desc = elk_dp_a64_untyped_surface_rw_desc(devinfo, inst->exec_size,
-                                                arg,   /* num_channels */
-                                                false  /* write */);
+                                                arg, /* num_channels */
+                                                false /* write */);
       break;
 
    case ELK_SHADER_OPCODE_A64_UNTYPED_WRITE_LOGICAL:
       desc = elk_dp_a64_untyped_surface_rw_desc(devinfo, inst->exec_size,
-                                                arg,   /* num_channels */
-                                                true   /* write */);
+                                                arg, /* num_channels */
+                                                true /* write */);
       break;
 
    case ELK_SHADER_OPCODE_A64_OWORD_BLOCK_READ_LOGICAL:
       desc = elk_dp_a64_oword_block_rw_desc(devinfo,
-                                            true,    /* align_16B */
-                                            arg,     /* num_dwords */
-                                            false    /* write */);
+                                            true, /* align_16B */
+                                            arg,  /* num_dwords */
+                                            false /* write */);
       break;
 
    case ELK_SHADER_OPCODE_A64_UNALIGNED_OWORD_BLOCK_READ_LOGICAL:
       desc = elk_dp_a64_oword_block_rw_desc(devinfo,
-                                            false,   /* align_16B */
-                                            arg,     /* num_dwords */
-                                            false    /* write */);
+                                            false, /* align_16B */
+                                            arg,   /* num_dwords */
+                                            false /* write */);
       break;
 
    case ELK_SHADER_OPCODE_A64_OWORD_BLOCK_WRITE_LOGICAL:
       desc = elk_dp_a64_oword_block_rw_desc(devinfo,
-                                            true,    /* align_16B */
-                                            arg,     /* num_dwords */
-                                            true     /* write */);
+                                            true, /* align_16B */
+                                            arg,  /* num_dwords */
+                                            true /* write */);
       break;
 
    case ELK_SHADER_OPCODE_A64_BYTE_SCATTERED_READ_LOGICAL:
       desc = elk_dp_a64_byte_scattered_rw_desc(devinfo, inst->exec_size,
-                                               arg,   /* bit_size */
-                                               false  /* write */);
+                                               arg, /* bit_size */
+                                               false /* write */);
       break;
 
    case ELK_SHADER_OPCODE_A64_BYTE_SCATTERED_WRITE_LOGICAL:
       desc = elk_dp_a64_byte_scattered_rw_desc(devinfo, inst->exec_size,
-                                               arg,   /* bit_size */
-                                               true   /* write */);
+                                               arg, /* bit_size */
+                                               true /* write */);
       break;
 
    case ELK_SHADER_OPCODE_A64_UNTYPED_ATOMIC_LOGICAL:
-      assert(!elk_lsc_opcode_is_atomic_float((enum elk_lsc_opcode) arg));
+      assert(!elk_lsc_opcode_is_atomic_float((enum elk_lsc_opcode)arg));
       desc = elk_dp_a64_untyped_atomic_desc(devinfo, inst->exec_size,
                                             type_sz(inst->dst.type) * 8,
                                             lsc_op_to_legacy_atomic(arg),
@@ -1554,8 +1531,7 @@ lower_varying_pull_constant_logical_send(const fs_builder &bld, elk_fs_inst *ins
 
       if (compiler->indirect_ubos_use_sampler) {
          const unsigned simd_mode =
-            inst->exec_size <= 8 ? ELK_SAMPLER_SIMD_MODE_SIMD8 :
-                                   ELK_SAMPLER_SIMD_MODE_SIMD16;
+            inst->exec_size <= 8 ? ELK_SAMPLER_SIMD_MODE_SIMD8 : ELK_SAMPLER_SIMD_MODE_SIMD16;
          const uint32_t desc = elk_sampler_desc(devinfo, 0, 0,
                                                 GFX5_SAMPLER_MESSAGE_SAMPLE_LD,
                                                 simd_mode, 0);
@@ -1566,17 +1542,15 @@ lower_varying_pull_constant_logical_send(const fs_builder &bld, elk_fs_inst *ins
          const uint32_t desc =
             elk_dp_untyped_surface_rw_desc(devinfo, inst->exec_size,
                                            4, /* num_channels */
-                                           false   /* write */);
+                                           false /* write */);
 
-         inst->sfid = (devinfo->verx10 >= 75 ?
-                       HSW_SFID_DATAPORT_DATA_CACHE_1 :
-                       GFX7_SFID_DATAPORT_DATA_CACHE);
+         inst->sfid = (devinfo->verx10 >= 75 ? HSW_SFID_DATAPORT_DATA_CACHE_1 : GFX7_SFID_DATAPORT_DATA_CACHE);
          setup_surface_descriptors(bld, inst, desc, surface, surface_handle);
       } else {
          const uint32_t desc =
             elk_dp_byte_scattered_rw_desc(devinfo, inst->exec_size,
-                                          32,     /* bit_size */
-                                          false   /* write */);
+                                          32, /* bit_size */
+                                          false /* write */);
 
          inst->sfid = GFX7_SFID_DATAPORT_DATA_CACHE;
          setup_surface_descriptors(bld, inst, desc, surface, surface_handle);
@@ -1609,7 +1583,7 @@ lower_varying_pull_constant_logical_send(const fs_builder &bld, elk_fs_inst *ins
       assert(inst->src[PULL_VARYING_CONSTANT_SRC_SURFACE_HANDLE].file == BAD_FILE);
 
       const elk_fs_reg payload(MRF, FIRST_PULL_LOAD_MRF(devinfo->ver),
-                           ELK_REGISTER_TYPE_UD);
+                               ELK_REGISTER_TYPE_UD);
 
       bld.MOV(byte_offset(payload, REG_SIZE), offset);
 
@@ -1778,8 +1752,7 @@ lower_get_buffer_size(const fs_builder &bld, elk_fs_inst *inst)
    /* src[0] is filled by setup_surface_descriptors() */
    inst->src[1] = lod;
 
-   const uint32_t return_format = devinfo->ver >= 8 ?
-      GFX8_SAMPLER_RETURN_FORMAT_32BITS : ELK_SAMPLER_RETURN_FORMAT_SINT32;
+   const uint32_t return_format = devinfo->ver >= 8 ? GFX8_SAMPLER_RETURN_FORMAT_32BITS : ELK_SAMPLER_RETURN_FORMAT_SINT32;
 
    const uint32_t desc = elk_sampler_desc(devinfo, 0, 0,
                                           GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO,
@@ -1796,7 +1769,7 @@ elk_fs_visitor::lower_logical_sends()
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       const fs_builder ibld(this, block, inst);
 
       switch (inst->opcode) {

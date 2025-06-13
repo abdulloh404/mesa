@@ -115,8 +115,7 @@ anv_device_perf_get_queue_context_or_exec_queue_id(struct anv_queue *queue)
 
    switch (device->physical->info.kmd_type) {
    case INTEL_KMD_TYPE_I915:
-      context_or_exec_queue_id = device->physical->has_vm_control ?
-                                 queue->context_id : device->context_id;
+      context_or_exec_queue_id = device->physical->has_vm_control ? queue->context_id : device->context_id;
       break;
    case INTEL_KMD_TYPE_XE:
       context_or_exec_queue_id = queue->exec_queue_id;
@@ -153,9 +152,10 @@ anv_device_perf_open(struct anv_device *device, struct anv_queue *queue, uint64_
 }
 
 /* VK_INTEL_performance_query */
-VkResult anv_InitializePerformanceApiINTEL(
-    VkDevice                                    _device,
-    const VkInitializePerformanceApiInfoINTEL*  pInitializeInfo)
+VkResult
+anv_InitializePerformanceApiINTEL(
+   VkDevice _device,
+   const VkInitializePerformanceApiInfoINTEL *pInitializeInfo)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -166,39 +166,41 @@ VkResult anv_InitializePerformanceApiINTEL(
    return VK_SUCCESS;
 }
 
-VkResult anv_GetPerformanceParameterINTEL(
-    VkDevice                                    _device,
-    VkPerformanceParameterTypeINTEL             parameter,
-    VkPerformanceValueINTEL*                    pValue)
+VkResult
+anv_GetPerformanceParameterINTEL(
+   VkDevice _device,
+   VkPerformanceParameterTypeINTEL parameter,
+   VkPerformanceValueINTEL *pValue)
 {
-      ANV_FROM_HANDLE(anv_device, device, _device);
+   ANV_FROM_HANDLE(anv_device, device, _device);
 
-      if (!device->physical->perf)
-         return VK_ERROR_EXTENSION_NOT_PRESENT;
+   if (!device->physical->perf)
+      return VK_ERROR_EXTENSION_NOT_PRESENT;
 
-      VkResult result = VK_SUCCESS;
-      switch (parameter) {
-      case VK_PERFORMANCE_PARAMETER_TYPE_HW_COUNTERS_SUPPORTED_INTEL:
-         pValue->type = VK_PERFORMANCE_VALUE_TYPE_BOOL_INTEL;
-         pValue->data.valueBool = VK_TRUE;
-         break;
+   VkResult result = VK_SUCCESS;
+   switch (parameter) {
+   case VK_PERFORMANCE_PARAMETER_TYPE_HW_COUNTERS_SUPPORTED_INTEL:
+      pValue->type = VK_PERFORMANCE_VALUE_TYPE_BOOL_INTEL;
+      pValue->data.valueBool = VK_TRUE;
+      break;
 
-      case VK_PERFORMANCE_PARAMETER_TYPE_STREAM_MARKER_VALID_BITS_INTEL:
-         pValue->type = VK_PERFORMANCE_VALUE_TYPE_UINT32_INTEL;
-         pValue->data.value32 = 25;
-         break;
+   case VK_PERFORMANCE_PARAMETER_TYPE_STREAM_MARKER_VALID_BITS_INTEL:
+      pValue->type = VK_PERFORMANCE_VALUE_TYPE_UINT32_INTEL;
+      pValue->data.value32 = 25;
+      break;
 
-      default:
-         result = VK_ERROR_FEATURE_NOT_PRESENT;
-         break;
-      }
+   default:
+      result = VK_ERROR_FEATURE_NOT_PRESENT;
+      break;
+   }
 
-      return result;
+   return result;
 }
 
-VkResult anv_CmdSetPerformanceMarkerINTEL(
-    VkCommandBuffer                             commandBuffer,
-    const VkPerformanceMarkerInfoINTEL*         pMarkerInfo)
+VkResult
+anv_CmdSetPerformanceMarkerINTEL(
+   VkCommandBuffer commandBuffer,
+   const VkPerformanceMarkerInfoINTEL *pMarkerInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -207,10 +209,11 @@ VkResult anv_CmdSetPerformanceMarkerINTEL(
    return VK_SUCCESS;
 }
 
-VkResult anv_AcquirePerformanceConfigurationINTEL(
-    VkDevice                                    _device,
-    const VkPerformanceConfigurationAcquireInfoINTEL* pAcquireInfo,
-    VkPerformanceConfigurationINTEL*            pConfiguration)
+VkResult
+anv_AcquirePerformanceConfigurationINTEL(
+   VkDevice _device,
+   const VkPerformanceConfigurationAcquireInfoINTEL *pAcquireInfo,
+   VkPerformanceConfigurationINTEL *pConfiguration)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    struct anv_performance_configuration_intel *config;
@@ -223,7 +226,7 @@ VkResult anv_AcquirePerformanceConfigurationINTEL(
    if (!INTEL_DEBUG(DEBUG_NO_OACONFIG)) {
       config->register_config =
          intel_perf_load_configuration(device->physical->perf, device->fd,
-                                     INTEL_PERF_QUERY_GUID_MDAPI);
+                                       INTEL_PERF_QUERY_GUID_MDAPI);
       if (!config->register_config) {
          vk_object_free(&device->vk, NULL, config);
          return VK_INCOMPLETE;
@@ -231,7 +234,7 @@ VkResult anv_AcquirePerformanceConfigurationINTEL(
 
       uint64_t ret =
          intel_perf_store_configuration(device->physical->perf, device->fd,
-                                      config->register_config, NULL /* guid */);
+                                        config->register_config, NULL /* guid */);
       if (ret == 0) {
          ralloc_free(config->register_config);
          vk_object_free(&device->vk, NULL, config);
@@ -246,9 +249,10 @@ VkResult anv_AcquirePerformanceConfigurationINTEL(
    return VK_SUCCESS;
 }
 
-VkResult anv_ReleasePerformanceConfigurationINTEL(
-    VkDevice                                    _device,
-    VkPerformanceConfigurationINTEL             _configuration)
+VkResult
+anv_ReleasePerformanceConfigurationINTEL(
+   VkDevice _device,
+   VkPerformanceConfigurationINTEL _configuration)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_performance_configuration_intel, config, _configuration);
@@ -277,9 +281,10 @@ anv_device_get_perf_queue(struct anv_device *device)
    return NULL;
 }
 
-VkResult anv_QueueSetPerformanceConfigurationINTEL(
-    VkQueue                                     _queue,
-    VkPerformanceConfigurationINTEL             _configuration)
+VkResult
+anv_QueueSetPerformanceConfigurationINTEL(
+   VkQueue _queue,
+   VkPerformanceConfigurationINTEL _configuration)
 {
    ANV_FROM_HANDLE(anv_queue, queue, _queue);
    ANV_FROM_HANDLE(anv_performance_configuration_intel, config, _configuration);
@@ -309,8 +314,9 @@ VkResult anv_QueueSetPerformanceConfigurationINTEL(
    return VK_SUCCESS;
 }
 
-void anv_UninitializePerformanceApiINTEL(
-    VkDevice                                    _device)
+void
+anv_UninitializePerformanceApiINTEL(
+   VkDevice _device)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -319,41 +325,42 @@ void anv_UninitializePerformanceApiINTEL(
 
 /* VK_KHR_performance_query */
 static const VkPerformanceCounterUnitKHR
-intel_perf_counter_unit_to_vk_unit[] = {
-   [INTEL_PERF_COUNTER_UNITS_BYTES]                                = VK_PERFORMANCE_COUNTER_UNIT_BYTES_KHR,
-   [INTEL_PERF_COUNTER_UNITS_HZ]                                   = VK_PERFORMANCE_COUNTER_UNIT_HERTZ_KHR,
-   [INTEL_PERF_COUNTER_UNITS_NS]                                   = VK_PERFORMANCE_COUNTER_UNIT_NANOSECONDS_KHR,
-   [INTEL_PERF_COUNTER_UNITS_US]                                   = VK_PERFORMANCE_COUNTER_UNIT_NANOSECONDS_KHR, /* todo */
-   [INTEL_PERF_COUNTER_UNITS_PIXELS]                               = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_TEXELS]                               = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_THREADS]                              = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_PERCENT]                              = VK_PERFORMANCE_COUNTER_UNIT_PERCENTAGE_KHR,
-   [INTEL_PERF_COUNTER_UNITS_MESSAGES]                             = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_NUMBER]                               = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_CYCLES]                               = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_EVENTS]                               = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_UTILIZATION]                          = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_EU_SENDS_TO_L3_CACHE_LINES]           = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_EU_ATOMIC_REQUESTS_TO_L3_CACHE_LINES] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_EU_REQUESTS_TO_L3_CACHE_LINES]        = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
-   [INTEL_PERF_COUNTER_UNITS_EU_BYTES_PER_L3_CACHE_LINE]           = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+   intel_perf_counter_unit_to_vk_unit[] = {
+      [INTEL_PERF_COUNTER_UNITS_BYTES] = VK_PERFORMANCE_COUNTER_UNIT_BYTES_KHR,
+      [INTEL_PERF_COUNTER_UNITS_HZ] = VK_PERFORMANCE_COUNTER_UNIT_HERTZ_KHR,
+      [INTEL_PERF_COUNTER_UNITS_NS] = VK_PERFORMANCE_COUNTER_UNIT_NANOSECONDS_KHR,
+      [INTEL_PERF_COUNTER_UNITS_US] = VK_PERFORMANCE_COUNTER_UNIT_NANOSECONDS_KHR, /* todo */
+      [INTEL_PERF_COUNTER_UNITS_PIXELS] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_TEXELS] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_THREADS] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_PERCENT] = VK_PERFORMANCE_COUNTER_UNIT_PERCENTAGE_KHR,
+      [INTEL_PERF_COUNTER_UNITS_MESSAGES] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_NUMBER] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_CYCLES] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_EVENTS] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_UTILIZATION] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_EU_SENDS_TO_L3_CACHE_LINES] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_EU_ATOMIC_REQUESTS_TO_L3_CACHE_LINES] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_EU_REQUESTS_TO_L3_CACHE_LINES] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
+      [INTEL_PERF_COUNTER_UNITS_EU_BYTES_PER_L3_CACHE_LINE] = VK_PERFORMANCE_COUNTER_UNIT_GENERIC_KHR,
 };
 
 static const VkPerformanceCounterStorageKHR
-intel_perf_counter_data_type_to_vk_storage[] = {
-   [INTEL_PERF_COUNTER_DATA_TYPE_BOOL32] = VK_PERFORMANCE_COUNTER_STORAGE_UINT32_KHR,
-   [INTEL_PERF_COUNTER_DATA_TYPE_UINT32] = VK_PERFORMANCE_COUNTER_STORAGE_UINT32_KHR,
-   [INTEL_PERF_COUNTER_DATA_TYPE_UINT64] = VK_PERFORMANCE_COUNTER_STORAGE_UINT64_KHR,
-   [INTEL_PERF_COUNTER_DATA_TYPE_FLOAT]  = VK_PERFORMANCE_COUNTER_STORAGE_FLOAT32_KHR,
-   [INTEL_PERF_COUNTER_DATA_TYPE_DOUBLE] = VK_PERFORMANCE_COUNTER_STORAGE_FLOAT64_KHR,
+   intel_perf_counter_data_type_to_vk_storage[] = {
+      [INTEL_PERF_COUNTER_DATA_TYPE_BOOL32] = VK_PERFORMANCE_COUNTER_STORAGE_UINT32_KHR,
+      [INTEL_PERF_COUNTER_DATA_TYPE_UINT32] = VK_PERFORMANCE_COUNTER_STORAGE_UINT32_KHR,
+      [INTEL_PERF_COUNTER_DATA_TYPE_UINT64] = VK_PERFORMANCE_COUNTER_STORAGE_UINT64_KHR,
+      [INTEL_PERF_COUNTER_DATA_TYPE_FLOAT] = VK_PERFORMANCE_COUNTER_STORAGE_FLOAT32_KHR,
+      [INTEL_PERF_COUNTER_DATA_TYPE_DOUBLE] = VK_PERFORMANCE_COUNTER_STORAGE_FLOAT64_KHR,
 };
 
-VkResult anv_EnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR(
-    VkPhysicalDevice                            physicalDevice,
-    uint32_t                                    queueFamilyIndex,
-    uint32_t*                                   pCounterCount,
-    VkPerformanceCounterKHR*                    pCounters,
-    VkPerformanceCounterDescriptionKHR*         pCounterDescriptions)
+VkResult
+anv_EnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR(
+   VkPhysicalDevice physicalDevice,
+   uint32_t queueFamilyIndex,
+   uint32_t *pCounterCount,
+   VkPerformanceCounterKHR *pCounters,
+   VkPerformanceCounterDescriptionKHR *pCounterDescriptions)
 {
    ANV_FROM_HANDLE(anv_physical_device, pdevice, physicalDevice);
    struct intel_perf_config *perf = pdevice->perf;
@@ -376,7 +383,8 @@ VkResult anv_EnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR(
    for (int c = 0; c < (perf ? perf->n_counters : 0); c++) {
       const struct intel_perf_query_counter *intel_counter = perf->counter_infos[c].counter;
 
-      vk_outarray_append_typed(VkPerformanceCounterKHR, &out, counter) {
+      vk_outarray_append_typed(VkPerformanceCounterKHR, &out, counter)
+      {
          counter->unit = intel_perf_counter_unit_to_vk_unit[intel_counter->units];
          counter->scope = VK_PERFORMANCE_COUNTER_SCOPE_COMMAND_KHR;
          counter->storage = intel_perf_counter_data_type_to_vk_storage[intel_counter->data_type];
@@ -388,12 +396,11 @@ VkResult anv_EnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR(
          memcpy(counter->uuid, sha1_result, sizeof(counter->uuid));
       }
 
-      vk_outarray_append_typed(VkPerformanceCounterDescriptionKHR, &out_desc, desc) {
+      vk_outarray_append_typed(VkPerformanceCounterDescriptionKHR, &out_desc, desc)
+      {
          desc->flags = 0; /* None so far. */
          snprintf(desc->name, sizeof(desc->name), "%s",
-                  INTEL_DEBUG(DEBUG_PERF_SYMBOL_NAMES) ?
-                  intel_counter->symbol_name :
-                  intel_counter->name);
+                  INTEL_DEBUG(DEBUG_PERF_SYMBOL_NAMES) ? intel_counter->symbol_name : intel_counter->name);
          snprintf(desc->category, sizeof(desc->category), "%s", intel_counter->category);
          snprintf(desc->description, sizeof(desc->description), "%s", intel_counter->desc);
       }
@@ -402,10 +409,11 @@ VkResult anv_EnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR(
    return vk_outarray_status(&out);
 }
 
-void anv_GetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR(
-    VkPhysicalDevice                            physicalDevice,
-    const VkQueryPoolPerformanceCreateInfoKHR*  pPerformanceQueryCreateInfo,
-    uint32_t*                                   pNumPasses)
+void
+anv_GetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR(
+   VkPhysicalDevice physicalDevice,
+   const VkQueryPoolPerformanceCreateInfoKHR *pPerformanceQueryCreateInfo,
+   uint32_t *pNumPasses)
 {
    ANV_FROM_HANDLE(anv_physical_device, pdevice, physicalDevice);
    struct intel_perf_config *perf = pdevice->perf;
@@ -416,14 +424,15 @@ void anv_GetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR(
    }
 
    *pNumPasses = intel_perf_get_n_passes(perf,
-                                       pPerformanceQueryCreateInfo->pCounterIndices,
-                                       pPerformanceQueryCreateInfo->counterIndexCount,
-                                       NULL);
+                                         pPerformanceQueryCreateInfo->pCounterIndices,
+                                         pPerformanceQueryCreateInfo->counterIndexCount,
+                                         NULL);
 }
 
-VkResult anv_AcquireProfilingLockKHR(
-    VkDevice                                    _device,
-    const VkAcquireProfilingLockInfoKHR*        pInfo)
+VkResult
+anv_AcquireProfilingLockKHR(
+   VkDevice _device,
+   const VkAcquireProfilingLockInfoKHR *pInfo)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    struct intel_perf_config *perf = device->physical->perf;
@@ -446,8 +455,9 @@ VkResult anv_AcquireProfilingLockKHR(
    return VK_SUCCESS;
 }
 
-void anv_ReleaseProfilingLockKHR(
-    VkDevice                                    _device)
+void
+anv_ReleaseProfilingLockKHR(
+   VkDevice _device)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 

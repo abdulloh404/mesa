@@ -24,10 +24,10 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #pragma once
 
@@ -38,9 +38,9 @@
  * with fixed planes, plus at most 8 additional verts from intersections
  * with user clip planes
  */
-#define MAX_VERTS (3+6+8)
+#define MAX_VERTS (3 + 6 + 8)
 
-#define PRIM_MASK  (0x1f)
+#define PRIM_MASK (0x1f)
 
 struct elk_clip_compile {
    struct elk_codegen func;
@@ -102,8 +102,9 @@ struct elk_clip_compile {
 /**
  * True if the given varying is one of the outputs of the vertex shader.
  */
-static inline bool elk_clip_have_varying(struct elk_clip_compile *c,
-                                         GLuint varying)
+static inline bool
+elk_clip_have_varying(struct elk_clip_compile *c,
+                      GLuint varying)
 {
    return (c->key.attrs & BITFIELD64_BIT(varying)) ? 1 : 0;
 }
@@ -111,51 +112,50 @@ static inline bool elk_clip_have_varying(struct elk_clip_compile *c,
 /* Points are only culled, so no need for a clip routine, however it
  * works out easier to have a dummy one.
  */
-void elk_emit_unfilled_clip( struct elk_clip_compile *c );
-void elk_emit_tri_clip( struct elk_clip_compile *c );
-void elk_emit_line_clip( struct elk_clip_compile *c );
-void elk_emit_point_clip( struct elk_clip_compile *c );
+void elk_emit_unfilled_clip(struct elk_clip_compile *c);
+void elk_emit_tri_clip(struct elk_clip_compile *c);
+void elk_emit_line_clip(struct elk_clip_compile *c);
+void elk_emit_point_clip(struct elk_clip_compile *c);
 
 /* elk_clip_tri.c, for use by the unfilled clip routine:
  */
-void elk_clip_tri_init_vertices( struct elk_clip_compile *c );
-void elk_clip_tri_flat_shade( struct elk_clip_compile *c );
-void elk_clip_tri( struct elk_clip_compile *c );
-void elk_clip_tri_emit_polygon( struct elk_clip_compile *c );
-void elk_clip_tri_alloc_regs( struct elk_clip_compile *c,
-			      GLuint nr_verts );
-
+void elk_clip_tri_init_vertices(struct elk_clip_compile *c);
+void elk_clip_tri_flat_shade(struct elk_clip_compile *c);
+void elk_clip_tri(struct elk_clip_compile *c);
+void elk_clip_tri_emit_polygon(struct elk_clip_compile *c);
+void elk_clip_tri_alloc_regs(struct elk_clip_compile *c,
+                             GLuint nr_verts);
 
 /* Utils:
  */
 
-void elk_clip_interp_vertex( struct elk_clip_compile *c,
-			     struct elk_indirect dest_ptr,
-			     struct elk_indirect v0_ptr, /* from */
-			     struct elk_indirect v1_ptr, /* to */
-			     struct elk_reg t0,
-			     bool force_edgeflag );
+void elk_clip_interp_vertex(struct elk_clip_compile *c,
+                            struct elk_indirect dest_ptr,
+                            struct elk_indirect v0_ptr, /* from */
+                            struct elk_indirect v1_ptr, /* to */
+                            struct elk_reg t0,
+                            bool force_edgeflag);
 
-void elk_clip_init_planes( struct elk_clip_compile *c );
+void elk_clip_init_planes(struct elk_clip_compile *c);
 
 void elk_clip_emit_vue(struct elk_clip_compile *c,
-		       struct elk_indirect vert,
+                       struct elk_indirect vert,
                        enum elk_urb_write_flags flags,
-		       GLuint header);
+                       GLuint header);
 
 void elk_clip_kill_thread(struct elk_clip_compile *c);
 
-struct elk_reg elk_clip_plane_stride( struct elk_clip_compile *c );
-struct elk_reg elk_clip_plane0_address( struct elk_clip_compile *c );
+struct elk_reg elk_clip_plane_stride(struct elk_clip_compile *c);
+struct elk_reg elk_clip_plane0_address(struct elk_clip_compile *c);
 
-void elk_clip_copy_flatshaded_attributes( struct elk_clip_compile *c,
-                                          GLuint to, GLuint from );
+void elk_clip_copy_flatshaded_attributes(struct elk_clip_compile *c,
+                                         GLuint to, GLuint from);
 
-void elk_clip_init_clipmask( struct elk_clip_compile *c );
+void elk_clip_init_clipmask(struct elk_clip_compile *c);
 
-struct elk_reg get_tmp( struct elk_clip_compile *c );
+struct elk_reg get_tmp(struct elk_clip_compile *c);
 
 void elk_clip_project_position(struct elk_clip_compile *c,
-             struct elk_reg pos );
+                               struct elk_reg pos);
 void elk_clip_ff_sync(struct elk_clip_compile *c);
 void elk_clip_init_ff_sync(struct elk_clip_compile *c);

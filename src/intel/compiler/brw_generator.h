@@ -8,13 +8,12 @@
 #include "brw_shader.h"
 
 /* Translates BRW IR to actual EU assembly code. */
-class brw_generator
-{
-public:
+class brw_generator {
+ public:
    brw_generator(const struct brw_compiler *compiler,
-                const struct brw_compile_params *params,
-                struct brw_stage_prog_data *prog_data,
-                gl_shader_stage stage);
+                 const struct brw_compile_params *params,
+                 struct brw_stage_prog_data *prog_data,
+                 gl_shader_stage stage);
    ~brw_generator();
 
    void enable_debug(const char *shader_name);
@@ -27,7 +26,7 @@ public:
    void add_resume_sbt(unsigned num_resume_shaders, uint64_t *sbt);
    const unsigned *get_assembly();
 
-private:
+ private:
    void generate_send(brw_inst *inst,
                       struct brw_reg dst,
                       struct brw_reg desc,
@@ -66,7 +65,7 @@ private:
    const struct intel_device_info *devinfo;
 
    struct brw_codegen *p;
-   struct brw_stage_prog_data * const prog_data;
+   struct brw_stage_prog_data *const prog_data;
 
    unsigned dispatch_width; /**< 8, 16 or 32 */
 

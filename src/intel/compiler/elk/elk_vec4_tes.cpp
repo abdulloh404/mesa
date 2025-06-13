@@ -35,12 +35,12 @@ namespace elk {
 
 vec4_tes_visitor::vec4_tes_visitor(const struct elk_compiler *compiler,
                                    const struct elk_compile_params *params,
-                                  const struct elk_tes_prog_key *key,
-                                  struct elk_tes_prog_data *prog_data,
-                                  const nir_shader *shader,
-                                  bool debug_enabled)
-   : vec4_visitor(compiler, params, &key->base.tex, &prog_data->base,
-                  shader, false, debug_enabled)
+                                   const struct elk_tes_prog_key *key,
+                                   struct elk_tes_prog_data *prog_data,
+                                   const nir_shader *shader,
+                                   bool debug_enabled)
+    : vec4_visitor(compiler, params, &key->base.tex, &prog_data->base,
+                   shader, false, debug_enabled)
 {
 }
 
@@ -57,7 +57,7 @@ vec4_tes_visitor::setup_payload()
 
    reg = setup_uniforms(reg);
 
-   foreach_block_and_inst(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst (block, vec4_instruction, inst, cfg) {
       for (int i = 0; i < 3; i++) {
          if (inst->src[i].file != ATTR)
             continue;
@@ -78,7 +78,6 @@ vec4_tes_visitor::setup_payload()
    this->first_non_payload_grf = reg;
 }
 
-
 void
 vec4_tes_visitor::emit_prolog()
 {
@@ -88,23 +87,20 @@ vec4_tes_visitor::emit_prolog()
    this->current_annotation = NULL;
 }
 
-
 void
 vec4_tes_visitor::emit_urb_write_header(int mrf)
 {
    /* No need to do anything for DS; an implied write to this MRF will be
     * performed by ELK_VEC4_VS_OPCODE_URB_WRITE.
     */
-   (void) mrf;
+   (void)mrf;
 }
-
 
 vec4_instruction *
 vec4_tes_visitor::emit_urb_write_opcode(bool complete)
 {
    vec4_instruction *inst = emit(ELK_VEC4_VS_OPCODE_URB_WRITE);
-   inst->urb_write_flags = complete ?
-      ELK_URB_WRITE_EOT_COMPLETE : ELK_URB_WRITE_NO_FLAGS;
+   inst->urb_write_flags = complete ? ELK_URB_WRITE_EOT_COMPLETE : ELK_URB_WRITE_NO_FLAGS;
 
    return inst;
 }
@@ -113,7 +109,7 @@ void
 vec4_tes_visitor::nir_emit_intrinsic(nir_intrinsic_instr *instr)
 {
    const struct elk_tes_prog_data *tes_prog_data =
-      (const struct elk_tes_prog_data *) prog_data;
+      (const struct elk_tes_prog_data *)prog_data;
 
    switch (instr->intrinsic) {
    case nir_intrinsic_load_tess_coord:
@@ -208,7 +204,6 @@ vec4_tes_visitor::nir_emit_intrinsic(nir_intrinsic_instr *instr)
       vec4_visitor::nir_emit_intrinsic(instr);
    }
 }
-
 
 void
 vec4_tes_visitor::emit_thread_end()

@@ -54,7 +54,7 @@ i915_gem_create(struct anv_device *device,
              device->physical->sys.region == regions[0]);
 
       struct drm_i915_gem_create gem_create = {
-            .size = size,
+         .size = size,
       };
       if (intel_ioctl(device->fd, DRM_IOCTL_I915_GEM_CREATE, &gem_create))
          return 0;
@@ -107,7 +107,7 @@ i915_gem_create(struct anv_device *device,
                           I915_GEM_CREATE_EXT_MEMORY_REGIONS,
                           &ext_regions.base);
 
-   struct drm_i915_gem_create_ext_set_pat set_pat_param = { 0 };
+   struct drm_i915_gem_create_ext_set_pat set_pat_param = {0};
    if (device->info->has_set_pat_uapi) {
       /* Set PAT param */
       set_pat_param.pat_index = anv_device_get_pat_entry(device, alloc_flags)->index;
@@ -116,7 +116,7 @@ i915_gem_create(struct anv_device *device,
                              &set_pat_param.base);
    }
 
-   struct drm_i915_gem_create_ext_protected_content protected_param = { 0 };
+   struct drm_i915_gem_create_ext_protected_content protected_param = {0};
    if (alloc_flags & ANV_BO_ALLOC_PROTECTED) {
       intel_i915_gem_add_ext(&gem_create.extensions,
                              I915_GEM_CREATE_EXT_PROTECTED_CONTENT,
@@ -200,7 +200,7 @@ i915_gem_mmap_offset(struct anv_device *device, struct anv_bo *bo,
 
 static void *
 i915_gem_mmap_legacy(struct anv_device *device, struct anv_bo *bo, uint64_t offset,
-                      uint64_t size, uint32_t flags)
+                     uint64_t size, uint32_t flags)
 {
    struct drm_i915_gem_mmap gem_mmap = {
       .handle = bo->gem_handle,
@@ -211,7 +211,7 @@ i915_gem_mmap_legacy(struct anv_device *device, struct anv_bo *bo, uint64_t offs
    if (intel_ioctl(device->fd, DRM_IOCTL_I915_GEM_MMAP, &gem_mmap))
       return MAP_FAILED;
 
-   return (void *)(uintptr_t) gem_mmap.addr_ptr;
+   return (void *)(uintptr_t)gem_mmap.addr_ptr;
 }
 
 static uint32_t
@@ -266,7 +266,7 @@ static uint32_t
 i915_gem_create_userptr(struct anv_device *device, void *mem, uint64_t size)
 {
    struct drm_i915_gem_userptr userptr = {
-      .user_ptr = (__u64)((unsigned long) mem),
+      .user_ptr = (__u64)((unsigned long)mem),
       .user_size = size,
       .flags = 0,
    };

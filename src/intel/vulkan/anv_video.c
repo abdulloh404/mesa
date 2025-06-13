@@ -29,9 +29,9 @@
 
 VkResult
 anv_CreateVideoSessionKHR(VkDevice _device,
-                           const VkVideoSessionCreateInfoKHR *pCreateInfo,
-                           const VkAllocationCallbacks *pAllocator,
-                           VkVideoSessionKHR *pVideoSession)
+                          const VkVideoSessionCreateInfoKHR *pCreateInfo,
+                          const VkAllocationCallbacks *pAllocator,
+                          VkVideoSessionKHR *pVideoSession)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -70,9 +70,9 @@ anv_DestroyVideoSessionKHR(VkDevice _device,
 
 VkResult
 anv_CreateVideoSessionParametersKHR(VkDevice _device,
-                                     const VkVideoSessionParametersCreateInfoKHR *pCreateInfo,
-                                     const VkAllocationCallbacks *pAllocator,
-                                     VkVideoSessionParametersKHR *pVideoSessionParameters)
+                                    const VkVideoSessionParametersCreateInfoKHR *pCreateInfo,
+                                    const VkAllocationCallbacks *pAllocator,
+                                    VkVideoSessionParametersKHR *pVideoSessionParameters)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_video_session, vid, pCreateInfo->videoSession);
@@ -98,8 +98,8 @@ anv_CreateVideoSessionParametersKHR(VkDevice _device,
 
 void
 anv_DestroyVideoSessionParametersKHR(VkDevice _device,
-                                      VkVideoSessionParametersKHR _params,
-                                      const VkAllocationCallbacks *pAllocator)
+                                     VkVideoSessionParametersKHR _params,
+                                     const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_video_session_params, params, _params);
@@ -111,8 +111,8 @@ anv_DestroyVideoSessionParametersKHR(VkDevice _device,
 
 VkResult
 anv_GetPhysicalDeviceVideoCapabilitiesKHR(VkPhysicalDevice physicalDevice,
-                                           const VkVideoProfileInfoKHR *pVideoProfile,
-                                           VkVideoCapabilitiesKHR *pCapabilities)
+                                          const VkVideoProfileInfoKHR *pVideoProfile,
+                                          VkVideoCapabilitiesKHR *pCapabilities)
 {
    ANV_FROM_HANDLE(anv_physical_device, pdevice, physicalDevice);
 
@@ -302,7 +302,6 @@ anv_GetPhysicalDeviceVideoCapabilitiesKHR(VkPhysicalDevice physicalDevice,
                                VK_VIDEO_ENCODE_H264_STD_SECOND_CHROMA_QP_INDEX_OFFSET_BIT_KHR;
       }
 
-
       pCapabilities->minBitstreamBufferOffsetAlignment = 32;
       pCapabilities->minBitstreamBufferSizeAlignment = 4096;
 
@@ -370,9 +369,9 @@ anv_GetPhysicalDeviceVideoCapabilitiesKHR(VkPhysicalDevice physicalDevice,
 
 VkResult
 anv_GetPhysicalDeviceVideoFormatPropertiesKHR(VkPhysicalDevice physicalDevice,
-                                               const VkPhysicalDeviceVideoFormatInfoKHR *pVideoFormatInfo,
-                                               uint32_t *pVideoFormatPropertyCount,
-                                               VkVideoFormatPropertiesKHR *pVideoFormatProperties)
+                                              const VkPhysicalDeviceVideoFormatInfoKHR *pVideoFormatInfo,
+                                              uint32_t *pVideoFormatPropertyCount,
+                                              VkVideoFormatPropertiesKHR *pVideoFormatProperties)
 {
    VK_OUTARRAY_MAKE_TYPED(VkVideoFormatPropertiesKHR, out,
                           pVideoFormatProperties,
@@ -395,7 +394,8 @@ anv_GetPhysicalDeviceVideoFormatPropertiesKHR(VkPhysicalDevice physicalDevice,
 
          if (profile->lumaBitDepth & VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR ||
              profile->chromaBitDepth & VK_VIDEO_COMPONENT_BIT_DEPTH_8_BIT_KHR) {
-            vk_outarray_append_typed(VkVideoFormatPropertiesKHR, &out, p) {
+            vk_outarray_append_typed(VkVideoFormatPropertiesKHR, &out, p)
+            {
                p->format = VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
                p->imageCreateFlags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
                p->imageType = VK_IMAGE_TYPE_2D;
@@ -404,7 +404,8 @@ anv_GetPhysicalDeviceVideoFormatPropertiesKHR(VkPhysicalDevice physicalDevice,
             }
 
             if (!decode_dst) {
-               vk_outarray_append_typed(VkVideoFormatPropertiesKHR, &out, p) {
+               vk_outarray_append_typed(VkVideoFormatPropertiesKHR, &out, p)
+               {
                   p->format = VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
                   p->imageCreateFlags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
                   p->imageType = VK_IMAGE_TYPE_2D;
@@ -416,7 +417,8 @@ anv_GetPhysicalDeviceVideoFormatPropertiesKHR(VkPhysicalDevice physicalDevice,
 
          if (profile->lumaBitDepth & VK_VIDEO_COMPONENT_BIT_DEPTH_10_BIT_KHR ||
              profile->chromaBitDepth & VK_VIDEO_COMPONENT_BIT_DEPTH_10_BIT_KHR) {
-            vk_outarray_append_typed(VkVideoFormatPropertiesKHR, &out, p) {
+            vk_outarray_append_typed(VkVideoFormatPropertiesKHR, &out, p)
+            {
                p->format = VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16;
                p->imageCreateFlags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
                p->imageType = VK_IMAGE_TYPE_2D;
@@ -424,7 +426,8 @@ anv_GetPhysicalDeviceVideoFormatPropertiesKHR(VkPhysicalDevice physicalDevice,
                p->imageUsageFlags = pVideoFormatInfo->imageUsage;
             }
             if (!decode_dst) {
-               vk_outarray_append_typed(VkVideoFormatPropertiesKHR, &out, p) {
+               vk_outarray_append_typed(VkVideoFormatPropertiesKHR, &out, p)
+               {
                   p->format = VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16;
                   p->imageCreateFlags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
                   p->imageType = VK_IMAGE_TYPE_2D;
@@ -503,7 +506,7 @@ get_h265_video_mem_size(struct anv_video_session *vid, uint32_t mem_idx)
       break;
    case ANV_VID_MEM_H265_SSE_SRC_PIX_ROW_STORE: {
       /* Take the formula from media-driver */
-#define CACHELINE_SIZE 64
+#define CACHELINE_SIZE     64
 #define HEVC_MIN_TILE_SIZE 128
       uint32_t max_tile_cols = DIV_ROUND_UP(vid->vk.max_coded.width, HEVC_MIN_TILE_SIZE);
       size = 2 * ((CACHELINE_SIZE * (4 + 4)) << 1) * (width_in_ctb + 3 * max_tile_cols);
@@ -582,7 +585,8 @@ get_h264_video_session_mem_reqs(struct anv_video_session *vid,
       uint32_t bind_index = ANV_VID_MEM_H264_INTRA_ROW_STORE + i;
       uint64_t size = get_h264_video_mem_size(vid, i);
 
-      vk_outarray_append_typed(VkVideoSessionMemoryRequirementsKHR, &out, p) {
+      vk_outarray_append_typed(VkVideoSessionMemoryRequirementsKHR, &out, p)
+      {
          p->memoryBindIndex = bind_index;
          p->memoryRequirements.size = size;
          p->memoryRequirements.alignment = 4096;
@@ -602,15 +606,15 @@ get_h265_video_session_mem_reqs(struct anv_video_session *vid,
                           mem_reqs,
                           pVideoSessionMemoryRequirementsCount);
 
-   uint32_t mem_cnt = (vid->vk.op & VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR) ?
-                       ANV_VID_MEM_H265_DEC_MAX : ANV_VID_MEM_H265_ENC_MAX;
+   uint32_t mem_cnt = (vid->vk.op & VK_VIDEO_CODEC_OPERATION_DECODE_H265_BIT_KHR) ? ANV_VID_MEM_H265_DEC_MAX : ANV_VID_MEM_H265_ENC_MAX;
 
    for (unsigned i = 0; i < mem_cnt; i++) {
       uint32_t bind_index =
          ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_LINE + i;
       uint64_t size = get_h265_video_mem_size(vid, i);
 
-      vk_outarray_append_typed(VkVideoSessionMemoryRequirementsKHR, &out, p) {
+      vk_outarray_append_typed(VkVideoSessionMemoryRequirementsKHR, &out, p)
+      {
          p->memoryBindIndex = bind_index;
          p->memoryRequirements.size = size;
          p->memoryRequirements.alignment = 4096;
@@ -621,9 +625,9 @@ get_h265_video_session_mem_reqs(struct anv_video_session *vid,
 
 static void
 get_vp9_video_session_mem_reqs(struct anv_video_session *vid,
-                                VkVideoSessionMemoryRequirementsKHR *mem_reqs,
-                                uint32_t *pVideoSessionMemoryRequirementsCount,
-                                uint32_t memory_types)
+                               VkVideoSessionMemoryRequirementsKHR *mem_reqs,
+                               uint32_t *pVideoSessionMemoryRequirementsCount,
+                               uint32_t memory_types)
 {
    VK_OUTARRAY_MAKE_TYPED(VkVideoSessionMemoryRequirementsKHR,
                           out,
@@ -635,7 +639,8 @@ get_vp9_video_session_mem_reqs(struct anv_video_session *vid,
          ANV_VID_MEM_VP9_DEBLOCK_FILTER_ROW_STORE_LINE + i;
       uint64_t size = get_vp9_video_mem_size(vid, i);
 
-      vk_outarray_append_typed(VkVideoSessionMemoryRequirementsKHR, &out, p) {
+      vk_outarray_append_typed(VkVideoSessionMemoryRequirementsKHR, &out, p)
+      {
          p->memoryBindIndex = bind_index;
          p->memoryRequirements.size = size;
          p->memoryRequirements.alignment = 4096;
@@ -645,75 +650,75 @@ get_vp9_video_session_mem_reqs(struct anv_video_session *vid,
 }
 
 static const uint8_t av1_buffer_size[ANV_VID_MEM_AV1_MAX][4] = {
-   { 2 ,   4   ,   2   ,    4 },  /* bsdLineBuf, */
-   { 2 ,   4   ,   2   ,    4 },  /* bsdTileLineBuf, */
-   { 2 ,   4   ,   4   ,    8 },  /* intraPredLine, */
-   { 2 ,   4   ,   4   ,    8 },  /* intraPredTileLine, */
-   { 4 ,   8   ,   4   ,    8 },  /* spatialMvLineBuf, */
-   { 4 ,   8   ,   4   ,    8 },  /* spatialMvTileLineBuf, */
-   { 1 ,   1   ,   1   ,    1 },  /* lrMetaTileCol, */
-   { 7 ,   7   ,   7   ,    7 },  /* lrTileLineY, */
-   { 5 ,   5   ,   5   ,    5 },  /* lrTileLineU, */
-   { 5 ,   5   ,   5   ,    5 },  /* lrTileLineV, */
-   { 9 ,   17  ,   11  ,    21 }, /* deblockLineYBuf, */
-   { 3 ,   4   ,   3   ,    5 },  /* deblockLineUBuf, */
-   { 3 ,   4   ,   3   ,    5 },  /* deblockLineVBuf, */
-   { 9 ,   17  ,   11  ,    21 }, /* deblockTileLineYBuf, */
-   { 3 ,   4   ,   3   ,    5 },  /* deblockTileLineVBuf, */
-   { 3 ,   4   ,   3   ,    5 },  /* deblockTileLineUBuf, */
-   { 8 ,   16  ,   10  ,    20 }, /* deblockTileColYBuf, */
-   { 2 ,   4   ,   3   ,    5 },  /* deblockTileColUBuf, */
-   { 2 ,   4   ,   3   ,    5 },  /* deblockTileColVBuf, */
-   { 8 ,   16  ,   10  ,    20 }, /* cdefLineBuf, */
-   { 8 ,   16  ,   10  ,    20 }, /* cdefTileLineBuf, */
-   { 8 ,   16  ,   10  ,    20 }, /* cdefTileColBuf, */
-   { 1 ,   1   ,   1   ,    1 },  /* cdefMetaTileLine, */
-   { 1 ,   1   ,   1   ,    1 },  /* cdefMetaTileCol, */
-   { 1 ,   1   ,   1   ,    1 },  /* cdefTopLeftCornerBuf, */
-   { 22,   44  ,   29  ,    58 }, /* superResTileColYBuf, */
-   { 8 ,   16  ,   10  ,    20 }, /* superResTileColUBuf, */
-   { 8 ,   16  ,   10  ,    20 }, /* superResTileColVBuf, */
-   { 9 ,   17  ,   11  ,    22 }, /* lrTileColYBuf, */
-   { 5 ,   9   ,   6   ,    12 }, /* lrTileColUBuf, */
-   { 5 ,   9   ,   6   ,    12 }, /* lrTileColVBuf, */
+   {2, 4, 2, 4},     /* bsdLineBuf, */
+   {2, 4, 2, 4},     /* bsdTileLineBuf, */
+   {2, 4, 4, 8},     /* intraPredLine, */
+   {2, 4, 4, 8},     /* intraPredTileLine, */
+   {4, 8, 4, 8},     /* spatialMvLineBuf, */
+   {4, 8, 4, 8},     /* spatialMvTileLineBuf, */
+   {1, 1, 1, 1},     /* lrMetaTileCol, */
+   {7, 7, 7, 7},     /* lrTileLineY, */
+   {5, 5, 5, 5},     /* lrTileLineU, */
+   {5, 5, 5, 5},     /* lrTileLineV, */
+   {9, 17, 11, 21},  /* deblockLineYBuf, */
+   {3, 4, 3, 5},     /* deblockLineUBuf, */
+   {3, 4, 3, 5},     /* deblockLineVBuf, */
+   {9, 17, 11, 21},  /* deblockTileLineYBuf, */
+   {3, 4, 3, 5},     /* deblockTileLineVBuf, */
+   {3, 4, 3, 5},     /* deblockTileLineUBuf, */
+   {8, 16, 10, 20},  /* deblockTileColYBuf, */
+   {2, 4, 3, 5},     /* deblockTileColUBuf, */
+   {2, 4, 3, 5},     /* deblockTileColVBuf, */
+   {8, 16, 10, 20},  /* cdefLineBuf, */
+   {8, 16, 10, 20},  /* cdefTileLineBuf, */
+   {8, 16, 10, 20},  /* cdefTileColBuf, */
+   {1, 1, 1, 1},     /* cdefMetaTileLine, */
+   {1, 1, 1, 1},     /* cdefMetaTileCol, */
+   {1, 1, 1, 1},     /* cdefTopLeftCornerBuf, */
+   {22, 44, 29, 58}, /* superResTileColYBuf, */
+   {8, 16, 10, 20},  /* superResTileColUBuf, */
+   {8, 16, 10, 20},  /* superResTileColVBuf, */
+   {9, 17, 11, 22},  /* lrTileColYBuf, */
+   {5, 9, 6, 12},    /* lrTileColUBuf, */
+   {5, 9, 6, 12},    /* lrTileColVBuf, */
 };
 
 static const uint8_t av1_buffer_size_ext[ANV_VID_MEM_AV1_MAX][4] = {
-   { 0 ,    0    ,    0    ,    0 },  /* bsdLineBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* bsdTileLineBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* intraPredLine, */
-   { 0 ,    0    ,    0    ,    0 },  /* intraPredTileLine, */
-   { 0 ,    0    ,    0    ,    0 },  /* spatialMvLineBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* spatialMvTileLineBuf, */
-   { 1 ,    1    ,    1    ,    1 },  /* lrMetaTileCol, */
-   { 0 ,    0    ,    0    ,    0 },  /* lrTileLineY, */
-   { 0 ,    0    ,    0    ,    0 },  /* lrTileLineU, */
-   { 0 ,    0    ,    0    ,    0 },  /* lrTileLineV, */
-   { 0 ,    0    ,    0    ,    0 },  /* deblockLineYBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* deblockLineUBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* deblockLineVBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* deblockTileLineYBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* deblockTileLineVBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* deblockTileLineUBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* deblockTileColYBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* deblockTileColUBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* deblockTileColVBuf, */
-   { 1 ,    1    ,    2    ,    2 },  /* cdefLineBuf, */
-   { 1 ,    1    ,    2    ,    2 },  /* cdefTileLineBuf, */
-   { 1 ,    1    ,    2    ,    2 },  /* cdefTileColBuf, */
-   { 0 ,    0    ,    0    ,    0 },  /* cdefMetaTileLine, */
-   { 1 ,    1    ,    1    ,    1 },  /* cdefMetaTileCol, */
-   { 0 ,    0    ,    0    ,    0 },  /* cdefTopLeftCornerBuf, */
-   { 22,    44   ,    29   ,    58 }, /* superResTileColYBuf, */
-   { 8 ,    16   ,    10   ,    20 }, /* superResTileColUBuf, */
-   { 8 ,    16   ,    10   ,    20 }, /* superResTileColVBuf, */
-   { 2 ,    2    ,    2    ,    2 },  /* lrTileColYBuf, */
-   { 1 ,    1    ,    1    ,    1 },  /* lrTileColUBuf, */
-   { 1 ,    1    ,    1    ,    1 },  /* lrTileColVBuf, */
+   {0, 0, 0, 0},     /* bsdLineBuf, */
+   {0, 0, 0, 0},     /* bsdTileLineBuf, */
+   {0, 0, 0, 0},     /* intraPredLine, */
+   {0, 0, 0, 0},     /* intraPredTileLine, */
+   {0, 0, 0, 0},     /* spatialMvLineBuf, */
+   {0, 0, 0, 0},     /* spatialMvTileLineBuf, */
+   {1, 1, 1, 1},     /* lrMetaTileCol, */
+   {0, 0, 0, 0},     /* lrTileLineY, */
+   {0, 0, 0, 0},     /* lrTileLineU, */
+   {0, 0, 0, 0},     /* lrTileLineV, */
+   {0, 0, 0, 0},     /* deblockLineYBuf, */
+   {0, 0, 0, 0},     /* deblockLineUBuf, */
+   {0, 0, 0, 0},     /* deblockLineVBuf, */
+   {0, 0, 0, 0},     /* deblockTileLineYBuf, */
+   {0, 0, 0, 0},     /* deblockTileLineVBuf, */
+   {0, 0, 0, 0},     /* deblockTileLineUBuf, */
+   {0, 0, 0, 0},     /* deblockTileColYBuf, */
+   {0, 0, 0, 0},     /* deblockTileColUBuf, */
+   {0, 0, 0, 0},     /* deblockTileColVBuf, */
+   {1, 1, 2, 2},     /* cdefLineBuf, */
+   {1, 1, 2, 2},     /* cdefTileLineBuf, */
+   {1, 1, 2, 2},     /* cdefTileColBuf, */
+   {0, 0, 0, 0},     /* cdefMetaTileLine, */
+   {1, 1, 1, 1},     /* cdefMetaTileCol, */
+   {0, 0, 0, 0},     /* cdefTopLeftCornerBuf, */
+   {22, 44, 29, 58}, /* superResTileColYBuf, */
+   {8, 16, 10, 20},  /* superResTileColUBuf, */
+   {8, 16, 10, 20},  /* superResTileColVBuf, */
+   {2, 2, 2, 2},     /* lrTileColYBuf, */
+   {1, 1, 1, 1},     /* lrTileColUBuf, */
+   {1, 1, 1, 1},     /* lrTileColVBuf, */
 };
 
-const uint32_t av1_mi_size_log2         = 2;
-const uint32_t av1_max_mib_size_log2    = 5;
+const uint32_t av1_mi_size_log2 = 2;
+const uint32_t av1_max_mib_size_log2 = 5;
 
 static void
 get_av1_sb_size(uint32_t *w_in_sb, uint32_t *h_in_sb)
@@ -721,7 +726,7 @@ get_av1_sb_size(uint32_t *w_in_sb, uint32_t *h_in_sb)
    const uint32_t width = 4096;
    const uint32_t height = 4096;
 
-   uint32_t mi_cols = width  >> av1_mi_size_log2;
+   uint32_t mi_cols = width >> av1_mi_size_log2;
    uint32_t mi_rows = height >> av1_mi_size_log2;
 
    uint32_t width_in_sb = align(mi_cols, (1 << av1_mi_size_log2)) >> av1_mi_size_log2;
@@ -768,7 +773,7 @@ get_av1_video_session_mem_reqs(struct anv_video_session *vid,
          break;
       case ANV_VID_MEM_AV1_CDEF_FILTER_LINE:
          buffer_size = max_tile_width_sb * av1_buffer_size[mem][buf_size_idx] +
-            av1_buffer_size_ext[mem][buf_size_idx];
+                       av1_buffer_size_ext[mem][buf_size_idx];
          break;
       case ANV_VID_MEM_AV1_BITSTREAM_TILE_LINE_ROWSTORE:
       case ANV_VID_MEM_AV1_SPATIAL_MOTION_VECTOR_TILE_LINE:
@@ -794,7 +799,7 @@ get_av1_video_session_mem_reqs(struct anv_video_session *vid,
          break;
       case ANV_VID_MEM_AV1_CDEF_FILTER_TILE_LINE:
          buffer_size = width_in_sb * av1_buffer_size[mem][buf_size_idx] +
-            av1_buffer_size_ext[mem][buf_size_idx];
+                       av1_buffer_size_ext[mem][buf_size_idx];
          break;
       case ANV_VID_MEM_AV1_CDEF_FILTER_META_TILE_LINE:
          buffer_size = max_tile_cols;
@@ -812,7 +817,7 @@ get_av1_video_session_mem_reqs(struct anv_video_session *vid,
       case ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_V:
       case ANV_VID_MEM_AV1_LOOP_RESTORATION_META_TILE_COLUMN:
          buffer_size = height_in_sb * av1_buffer_size[mem][buf_size_idx] +
-            av1_buffer_size_ext[mem][buf_size_idx];
+                       av1_buffer_size_ext[mem][buf_size_idx];
          break;
       case ANV_VID_MEM_AV1_CDF_DEFAULTS_0:
       case ANV_VID_MEM_AV1_CDF_DEFAULTS_1:
@@ -838,7 +843,8 @@ get_av1_video_session_mem_reqs(struct anv_video_session *vid,
          buffer_size *= 64;
          break;
       }
-      vk_outarray_append_typed(VkVideoSessionMemoryRequirementsKHR, &out, p) {
+      vk_outarray_append_typed(VkVideoSessionMemoryRequirementsKHR, &out, p)
+      {
          p->memoryBindIndex = mem;
          p->memoryRequirements.size = buffer_size;
          p->memoryRequirements.alignment = 4096;
@@ -857,9 +863,7 @@ anv_GetVideoSessionMemoryRequirementsKHR(VkDevice _device,
    ANV_FROM_HANDLE(anv_video_session, vid, videoSession);
 
    uint32_t memory_types =
-      (vid->vk.flags & VK_VIDEO_SESSION_CREATE_PROTECTED_CONTENT_BIT_KHR) ?
-      device->physical->memory.protected_mem_types :
-      device->physical->memory.default_buffer_mem_types;
+      (vid->vk.flags & VK_VIDEO_SESSION_CREATE_PROTECTED_CONTENT_BIT_KHR) ? device->physical->memory.protected_mem_types : device->physical->memory.default_buffer_mem_types;
 
    switch (vid->vk.op) {
    case VK_VIDEO_CODEC_OPERATION_DECODE_H264_BIT_KHR:
@@ -897,8 +901,8 @@ anv_GetVideoSessionMemoryRequirementsKHR(VkDevice _device,
 
 VkResult
 anv_UpdateVideoSessionParametersKHR(VkDevice _device,
-                                     VkVideoSessionParametersKHR _params,
-                                     const VkVideoSessionParametersUpdateInfoKHR *pUpdateInfo)
+                                    VkVideoSessionParametersKHR _params,
+                                    const VkVideoSessionParametersUpdateInfoKHR *pUpdateInfo)
 {
    ANV_FROM_HANDLE(anv_video_session_params, params, _params);
    return vk_video_session_parameters_update(&params->vk, pUpdateInfo);
@@ -944,8 +948,8 @@ anv_BindVideoSessionMemoryKHR(VkDevice _device,
 
 VKAPI_ATTR VkResult VKAPI_CALL
 anv_GetEncodedVideoSessionParametersKHR(VkDevice device,
-                                        const VkVideoEncodeSessionParametersGetInfoKHR* pVideoSessionParametersInfo,
-                                        VkVideoEncodeSessionParametersFeedbackInfoKHR* pFeedbackInfo,
+                                        const VkVideoEncodeSessionParametersGetInfoKHR *pVideoSessionParametersInfo,
+                                        VkVideoEncodeSessionParametersFeedbackInfoKHR *pFeedbackInfo,
                                         size_t *pDataSize,
                                         void *pData)
 {
@@ -1021,8 +1025,8 @@ anv_GetEncodedVideoSessionParametersKHR(VkDevice device,
 
 VkResult
 anv_GetPhysicalDeviceVideoEncodeQualityLevelPropertiesKHR(VkPhysicalDevice physicalDevice,
-                                                          const VkPhysicalDeviceVideoEncodeQualityLevelInfoKHR* pQualityLevelInfo,
-                                                          VkVideoEncodeQualityLevelPropertiesKHR* pQualityLevelProperties)
+                                                          const VkPhysicalDeviceVideoEncodeQualityLevelInfoKHR *pQualityLevelInfo,
+                                                          VkVideoEncodeQualityLevelPropertiesKHR *pQualityLevelProperties)
 {
    /* TODO. */
    return VK_SUCCESS;
@@ -1051,9 +1055,10 @@ init_single_av1_entry(const struct syntax_element_cdf_table_layout *entry, uint1
       memcpy(dst, src, entry_count_left * sizeof(uint16_t));
 }
 
-#define INIT_TABLE(x) do {\
-   for (unsigned i = 0; i < ARRAY_SIZE((x)); i++) \
-      init_single_av1_entry(&(x)[i], dst_ptr); \
+#define INIT_TABLE(x)                                \
+   do {                                              \
+      for (unsigned i = 0; i < ARRAY_SIZE((x)); i++) \
+         init_single_av1_entry(&(x)[i], dst_ptr);    \
    } while (0)
 
 static void
@@ -1104,14 +1109,14 @@ anv_init_av1_cdf_tables(struct anv_cmd_buffer *cmd,
       init_all_av1_entry(ptr, i);
       anv_device_unmap_bo(cmd->device, vid->vid_mem[ANV_VID_MEM_AV1_CDF_DEFAULTS_0 + i].mem->bo, ptr,
                           vid->vid_mem[ANV_VID_MEM_AV1_CDF_DEFAULTS_0 + i].size, NULL);
-
    }
 }
 
-#define VP9_CTX_DEFAULT(field) {                                \
-   assert(sizeof(ctx.field) == sizeof(default_##field));        \
-   memcpy(ctx.field, default_##field, sizeof(default_##field)); \
-}
+#define VP9_CTX_DEFAULT(field)                                     \
+   {                                                               \
+      assert(sizeof(ctx.field) == sizeof(default_##field));        \
+      memcpy(ctx.field, default_##field, sizeof(default_##field)); \
+   }
 
 static void
 vp9_prob_buf_update(struct anv_video_session *vid,
@@ -1119,7 +1124,9 @@ vp9_prob_buf_update(struct anv_video_session *vid,
                     bool key_frame,
                     const StdVideoVP9Segmentation *seg)
 {
-   vp9_frame_context ctx = { 0, };
+   vp9_frame_context ctx = {
+      0,
+   };
 
    /* Reset all */
    if (BITSET_TEST(vid->prob_tbl_set, 0)) {
@@ -1254,7 +1261,9 @@ anv_calculate_qmul(const struct VkVideoDecodeVP9PictureInfoKHR *vp9_pic,
    uint32_t quvdc = (qyac + std_pic->delta_q_uv_dc) & 0xff;
    uint32_t quvac = (qyac + std_pic->delta_q_uv_ac) & 0xff;
 
-   int16_t qmul[2][2] = { 0, };
+   int16_t qmul[2][2] = {
+      0,
+   };
 
    qmul[0][0] = vp9_dc_qlookup[bpp_index][qydc];
    qmul[0][1] = vp9_ac_qlookup[bpp_index][qyac];

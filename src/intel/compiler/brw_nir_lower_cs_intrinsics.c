@@ -64,9 +64,9 @@ compute_local_index_id(struct lower_intrinsics_state *state, nir_intrinsic_instr
          assert(nir->info.derivative_group != DERIVATIVE_GROUP_QUADS);
 
          nir_def *local_id_vec = nir_load_local_invocation_id(b);
-         nir_def *local_id[3] = { nir_channel(b, local_id_vec, 0),
-                                  nir_channel(b, local_id_vec, 1),
-                                  nir_channel(b, local_id_vec, 2) };
+         nir_def *local_id[3] = {nir_channel(b, local_id_vec, 0),
+                                 nir_channel(b, local_id_vec, 1),
+                                 nir_channel(b, local_id_vec, 2)};
          nir_def *size_x = nir_imm_int(b, nir->info.workgroup_size[0]);
          nir_def *size_y = nir_imm_int(b, nir->info.workgroup_size[1]);
 
@@ -90,8 +90,7 @@ compute_local_index_id(struct lower_intrinsics_state *state, nir_intrinsic_instr
        * so it doesn't get removed.
        */
       state->hw_index =
-         current->intrinsic == nir_intrinsic_load_local_invocation_index ?
-         &current->def : nir_load_local_invocation_index(b);
+         current->intrinsic == nir_intrinsic_load_local_invocation_index ? &current->def : nir_load_local_invocation_index(b);
       linear = state->hw_index;
    } else {
       nir_def *subgroup_id = nir_load_subgroup_id(b);
@@ -174,9 +173,8 @@ compute_local_index_id(struct lower_intrinsics_state *state, nir_intrinsic_instr
       id_z = nir_udiv(b, linear, size_xy);
       state->local_id = nir_vec3(b, id_x, id_y, id_z);
       if (!state->local_index) {
-         state->local_index = nir_iadd(b, nir_iadd(b, id_x,
-                                                   nir_imul(b, id_y, size_x)),
-                                                   nir_imul(b, id_z, size_xy));
+         state->local_index = nir_iadd(b, nir_iadd(b, id_x, nir_imul(b, id_y, size_x)),
+                                       nir_imul(b, id_z, size_xy));
       }
       break;
    case DERIVATIVE_GROUP_LINEAR:
@@ -235,7 +233,7 @@ lower_cs_intrinsics_convert_block(struct lower_intrinsics_state *state,
    /* Reset per-block definitions. */
    state->computed = false;
 
-   nir_foreach_instr_safe(instr, block) {
+   nir_foreach_instr_safe (instr, block) {
       if (instr->type != nir_instr_type_intrinsic)
          continue;
 
@@ -282,15 +280,15 @@ lower_cs_intrinsics_convert_block(struct lower_intrinsics_state *state,
             size = nir_imul(b, nir_imul(b, size_x, size_y), size_z);
          } else {
             size = nir_imm_int(b, nir->info.workgroup_size[0] *
-                                  nir->info.workgroup_size[1] *
-                                  nir->info.workgroup_size[2]);
+                                     nir->info.workgroup_size[1] *
+                                     nir->info.workgroup_size[2]);
          }
 
          /* Calculate the equivalent of DIV_ROUND_UP. */
          nir_def *simd_width = nir_load_simd_width_intel(b);
          sysval =
             nir_udiv(b, nir_iadd_imm(b, nir_iadd(b, size, simd_width), -1),
-                        simd_width);
+                     simd_width);
          break;
       }
 
@@ -314,7 +312,7 @@ lower_cs_intrinsics_convert_impl(struct lower_intrinsics_state *state)
 {
    state->builder = nir_builder_create(state->impl);
 
-   nir_foreach_block(block, state->impl) {
+   nir_foreach_block (block, state->impl) {
       lower_cs_intrinsics_convert_block(state, block);
    }
 
@@ -375,12 +373,12 @@ brw_nir_lower_cs_intrinsics(nir_shader *nir,
        * X, XY, or XYZ - it can't skip earlier components.
        */
       prog_data->generate_local_id =
-         (nir->info.workgroup_size[0] > 1 ? WRITEMASK_X   : 0) |
-         (nir->info.workgroup_size[1] > 1 ? WRITEMASK_XY  : 0) |
+         (nir->info.workgroup_size[0] > 1 ? WRITEMASK_X : 0) |
+         (nir->info.workgroup_size[1] > 1 ? WRITEMASK_XY : 0) |
          (nir->info.workgroup_size[2] > 1 ? WRITEMASK_XYZ : 0);
    }
 
-   nir_foreach_function_impl(impl, nir) {
+   nir_foreach_function_impl (impl, nir) {
       state.impl = impl;
       lower_cs_intrinsics_convert_impl(&state);
    }

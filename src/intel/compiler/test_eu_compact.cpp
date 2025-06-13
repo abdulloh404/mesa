@@ -65,18 +65,18 @@ test_compact_instruction(struct brw_codegen *p, brw_eu_inst src)
 
       brw_uncompact_instruction(p->isa, &uncompacted, &dst);
       if (memcmp(&uncompacted, &src, sizeof(src))) {
-	 brw_debug_compact_uncompact(p->isa, &src, &uncompacted);
-	 return false;
+         brw_debug_compact_uncompact(p->isa, &src, &uncompacted);
+         return false;
       }
    } else {
       brw_eu_compact_inst unchanged;
       memset(&unchanged, 0xd0, sizeof(unchanged));
       /* It's not supposed to change dst unless it compacted. */
       if (memcmp(&unchanged, &dst, sizeof(dst))) {
-	 fprintf(stderr, "Failed to compact, but dst changed\n");
-	 fprintf(stderr, "  Instruction: ");
-	 brw_disassemble_inst(stderr, p->isa, &src, false, 0, NULL);
-	 return false;
+         fprintf(stderr, "Failed to compact, but dst changed\n");
+         fprintf(stderr, "  Instruction: ");
+         brw_disassemble_inst(stderr, p->isa, &src, false, 0, NULL);
+         return false;
       }
    }
 
@@ -147,27 +147,27 @@ test_fuzz_compact_instruction(struct brw_codegen *p, brw_eu_inst src)
 {
    for (int bit0 = 0; bit0 < 128; bit0++) {
       if (skip_bit(p->isa, &src, bit0))
-	 continue;
+         continue;
 
       for (int bit1 = 0; bit1 < 128; bit1++) {
          brw_eu_inst instr = src;
-	 uint64_t *bits = instr.data;
+         uint64_t *bits = instr.data;
 
          if (skip_bit(p->isa, &src, bit1))
-	    continue;
+            continue;
 
-	 bits[bit0 / 64] ^= (1ull << (bit0 & 63));
-	 bits[bit1 / 64] ^= (1ull << (bit1 & 63));
+         bits[bit0 / 64] ^= (1ull << (bit0 & 63));
+         bits[bit1 / 64] ^= (1ull << (bit1 & 63));
 
          clear_pad_bits(p->isa, &instr);
 
          if (!brw_validate_instruction(p->isa, &instr, 0, sizeof(brw_eu_inst), NULL))
             continue;
 
-	 if (!test_compact_instruction(p, instr)) {
-	    printf("  twiddled bits for fuzzing %d, %d\n", bit0, bit1);
-	    return false;
-	 }
+         if (!test_compact_instruction(p, instr)) {
+            printf("  twiddled bits for fuzzing %d, %d\n", bit0, bit1);
+            return false;
+         }
       }
    }
 
@@ -175,8 +175,9 @@ test_fuzz_compact_instruction(struct brw_codegen *p, brw_eu_inst src)
 }
 
 class CompactTestFixture : public testing::TestWithParam<CompactParams> {
-protected:
-   virtual void SetUp() {
+ protected:
+   virtual void SetUp()
+   {
       CompactParams params = GetParam();
       mem_ctx = ralloc_context(NULL);
       devinfo = rzalloc(mem_ctx, intel_device_info);
@@ -191,7 +192,8 @@ protected:
       brw_set_default_access_mode(p, params.align);
    };
 
-   virtual void TearDown() {
+   virtual void TearDown()
+   {
       EXPECT_EQ(p->nr_insn, 1);
       EXPECT_TRUE(test_compact_instruction(p, p->store[0]));
       EXPECT_TRUE(test_fuzz_compact_instruction(p, p->store[0]));
@@ -211,13 +213,12 @@ INSTANTIATE_TEST_SUITE_P(
    CompactTest,
    Instructions,
    testing::Values(
-      CompactParams{ 90,  BRW_ALIGN_1 }, CompactParams{ 90, BRW_ALIGN_16 },
-      CompactParams{ 110, BRW_ALIGN_1 },
-      CompactParams{ 120, BRW_ALIGN_1 },
-      CompactParams{ 125, BRW_ALIGN_1 },
-      CompactParams{ 200, BRW_ALIGN_1 },
-      CompactParams{ 300, BRW_ALIGN_1 }
-   ),
+      CompactParams{90, BRW_ALIGN_1}, CompactParams{90, BRW_ALIGN_16},
+      CompactParams{110, BRW_ALIGN_1},
+      CompactParams{120, BRW_ALIGN_1},
+      CompactParams{125, BRW_ALIGN_1},
+      CompactParams{200, BRW_ALIGN_1},
+      CompactParams{300, BRW_ALIGN_1}),
    get_compact_params_name);
 
 TEST_P(Instructions, ADD_GRF_GRF_GRF)

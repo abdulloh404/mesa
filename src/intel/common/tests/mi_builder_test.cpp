@@ -49,11 +49,11 @@ struct address {
 };
 
 #define __gen_address_type struct address
-#define __gen_user_data ::mi_builder_test
+#define __gen_user_data    ::mi_builder_test
 
 uint64_t __gen_combine_address(mi_builder_test *test, void *location,
                                struct address addr, uint32_t delta);
-void * __gen_get_batch_dwords(mi_builder_test *test, unsigned num_dwords);
+void *__gen_get_batch_dwords(mi_builder_test *test, unsigned num_dwords);
 struct address __gen_get_batch_address(mi_builder_test *test,
                                        void *location);
 bool *__gen_get_write_fencing_status(mi_builder_test *test);
@@ -71,29 +71,29 @@ __gen_address_offset(address addr, uint64_t offset)
 #define RSVD_TEMP_REG 0x2430 /* GFX7_3DPRIM_START_VERTEX */
 #endif
 #define MI_BUILDER_NUM_ALLOC_GPRS 15
-#define INPUT_DATA_OFFSET 0
-#define OUTPUT_DATA_OFFSET 2048
+#define INPUT_DATA_OFFSET         0
+#define OUTPUT_DATA_OFFSET        2048
 
 #define MI_BUILDER_CAN_WRITE_BATCH GFX_VER >= 8
 
-#define __genxml_cmd_length(cmd) cmd ## _length
-#define __genxml_cmd_length_bias(cmd) cmd ## _length_bias
-#define __genxml_cmd_header(cmd) cmd ## _header
-#define __genxml_cmd_pack(cmd) cmd ## _pack
+#define __genxml_cmd_length(cmd)      cmd##_length
+#define __genxml_cmd_length_bias(cmd) cmd##_length_bias
+#define __genxml_cmd_header(cmd)      cmd##_header
+#define __genxml_cmd_pack(cmd)        cmd##_pack
 
 #include "genxml/genX_pack.h"
 #include "mi_builder.h"
 
-#define emit_cmd(cmd, name)                                           \
-   for (struct cmd name = { __genxml_cmd_header(cmd) },               \
-        *_dst = (struct cmd *) emit_dwords(__genxml_cmd_length(cmd)); \
-        __builtin_expect(_dst != NULL, 1);                            \
+#define emit_cmd(cmd, name)                                                     \
+   for (struct cmd name = {__genxml_cmd_header(cmd)},                           \
+                   *_dst = (struct cmd *)emit_dwords(__genxml_cmd_length(cmd)); \
+        __builtin_expect(_dst != NULL, 1);                                      \
         __genxml_cmd_pack(cmd)(this, (void *)_dst, &name), _dst = NULL)
 
 #include <vector>
 
 class mi_builder_test : public ::testing::Test {
-public:
+ public:
    void SetUp() override;
    void TearDown() override;
 
@@ -171,7 +171,7 @@ public:
 
 // 1 MB of batch should be enough for anyone, right?
 #define BATCH_BO_SIZE (256 * 4096)
-#define DATA_BO_SIZE 4096
+#define DATA_BO_SIZE  4096
 
 void
 mi_builder_test::SetUp()
@@ -197,7 +197,7 @@ mi_builder_test::SetUp()
              */
             int device_id;
             ASSERT_TRUE(intel_gem_get_param(fd, I915_PARAM_CHIPSET_ID, &device_id))
-                  << strerror(errno);
+               << strerror(errno);
          }
 
          ASSERT_TRUE(intel_get_device_info_from_fd(fd, &devinfo, -1, -1));
@@ -224,7 +224,7 @@ mi_builder_test::SetUp()
          /* On gfx8+, we require softpin */
          int has_softpin;
          ASSERT_TRUE(intel_gem_get_param(fd, I915_PARAM_HAS_EXEC_SOFTPIN, &has_softpin))
-               << strerror(errno);
+            << strerror(errno);
          ASSERT_TRUE(has_softpin);
       }
 
@@ -232,7 +232,9 @@ mi_builder_test::SetUp()
       drm_i915_gem_create gem_create = drm_i915_gem_create();
       gem_create.size = BATCH_BO_SIZE;
       ASSERT_EQ(drmIoctl(fd, DRM_IOCTL_I915_GEM_CREATE,
-                         (void *)&gem_create), 0) << strerror(errno);
+                         (void *)&gem_create),
+                0)
+         << strerror(errno);
       batch_bo_handle = gem_create.handle;
 #if GFX_VER >= 8
       batch_bo_addr = 0xffffffffdff70000ULL;
@@ -243,17 +245,19 @@ mi_builder_test::SetUp()
          gem_caching.handle = batch_bo_handle;
          gem_caching.caching = I915_CACHING_CACHED;
          ASSERT_EQ(drmIoctl(fd, DRM_IOCTL_I915_GEM_SET_CACHING,
-                            (void *)&gem_caching), 0) << strerror(errno);
+                            (void *)&gem_caching),
+                   0)
+            << strerror(errno);
       }
 
       if (devinfo.has_mmap_offset) {
          drm_i915_gem_mmap_offset gem_mmap_offset = drm_i915_gem_mmap_offset();
          gem_mmap_offset.handle = batch_bo_handle;
-         gem_mmap_offset.flags = devinfo.has_local_mem ?
-                                 I915_MMAP_OFFSET_FIXED :
-                                 I915_MMAP_OFFSET_WC;
+         gem_mmap_offset.flags = devinfo.has_local_mem ? I915_MMAP_OFFSET_FIXED : I915_MMAP_OFFSET_WC;
          ASSERT_EQ(drmIoctl(fd, DRM_IOCTL_I915_GEM_MMAP_OFFSET,
-                            &gem_mmap_offset), 0) << strerror(errno);
+                            &gem_mmap_offset),
+                   0)
+            << strerror(errno);
 
          batch_map = mmap(NULL, BATCH_BO_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED,
                           fd, gem_mmap_offset.offset);
@@ -265,7 +269,9 @@ mi_builder_test::SetUp()
          gem_mmap.size = BATCH_BO_SIZE;
          gem_mmap.flags = 0;
          ASSERT_EQ(drmIoctl(fd, DRM_IOCTL_I915_GEM_MMAP,
-                         (void *)&gem_mmap), 0) << strerror(errno);
+                            (void *)&gem_mmap),
+                   0)
+            << strerror(errno);
          batch_map = (void *)(uintptr_t)gem_mmap.addr_ptr;
       }
 
@@ -273,7 +279,9 @@ mi_builder_test::SetUp()
       gem_create = drm_i915_gem_create();
       gem_create.size = DATA_BO_SIZE;
       ASSERT_EQ(drmIoctl(fd, DRM_IOCTL_I915_GEM_CREATE,
-                         (void *)&gem_create), 0) << strerror(errno);
+                         (void *)&gem_create),
+                0)
+         << strerror(errno);
       data_bo_handle = gem_create.handle;
 #if GFX_VER >= 8
       data_bo_addr = 0xffffffffefff0000ULL;
@@ -284,17 +292,19 @@ mi_builder_test::SetUp()
          gem_caching.handle = data_bo_handle;
          gem_caching.caching = I915_CACHING_CACHED;
          ASSERT_EQ(drmIoctl(fd, DRM_IOCTL_I915_GEM_SET_CACHING,
-                            (void *)&gem_caching), 0) << strerror(errno);
+                            (void *)&gem_caching),
+                   0)
+            << strerror(errno);
       }
 
       if (devinfo.has_mmap_offset) {
          drm_i915_gem_mmap_offset gem_mmap_offset = drm_i915_gem_mmap_offset();
          gem_mmap_offset.handle = data_bo_handle;
-         gem_mmap_offset.flags = devinfo.has_local_mem ?
-                                 I915_MMAP_OFFSET_FIXED :
-                                 I915_MMAP_OFFSET_WC;
+         gem_mmap_offset.flags = devinfo.has_local_mem ? I915_MMAP_OFFSET_FIXED : I915_MMAP_OFFSET_WC;
          ASSERT_EQ(drmIoctl(fd, DRM_IOCTL_I915_GEM_MMAP_OFFSET,
-                            &gem_mmap_offset), 0) << strerror(errno);
+                            &gem_mmap_offset),
+                   0)
+            << strerror(errno);
 
          data_map = mmap(NULL, DATA_BO_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED,
                          fd, gem_mmap_offset.offset);
@@ -306,7 +316,9 @@ mi_builder_test::SetUp()
          gem_mmap.size = DATA_BO_SIZE;
          gem_mmap.flags = 0;
          ASSERT_EQ(drmIoctl(fd, DRM_IOCTL_I915_GEM_MMAP,
-                            (void *)&gem_mmap), 0) << strerror(errno);
+                            (void *)&gem_mmap),
+                   0)
+            << strerror(errno);
          data_map = (void *)(uintptr_t)gem_mmap.addr_ptr;
       }
    } else {
@@ -341,10 +353,10 @@ mi_builder_test::SetUp()
       ASSERT_TRUE(found_engine);
 
       struct drm_xe_exec_queue_create queue_create = {
-         .width          = 1,
+         .width = 1,
          .num_placements = 1,
-         .vm_id          = xe.vm_id,
-         .instances      = (uintptr_t)&instance,
+         .vm_id = xe.vm_id,
+         .instances = (uintptr_t)&instance,
       };
       err = intel_ioctl(fd, DRM_IOCTL_XE_EXEC_QUEUE_CREATE, &queue_create);
       ASSERT_EQ(err, 0) << strerror(err);
@@ -353,8 +365,8 @@ mi_builder_test::SetUp()
       // Create the batch buffer.
       {
          struct drm_xe_gem_create gem_create = {
-            .size        = BATCH_BO_SIZE,
-            .placement   = 1u << devinfo.mem.sram.mem.instance,
+            .size = BATCH_BO_SIZE,
+            .placement = 1u << devinfo.mem.sram.mem.instance,
             .cpu_caching = DRM_XE_GEM_CPU_CACHING_WB,
          };
          err = intel_ioctl(fd, DRM_IOCTL_XE_GEM_CREATE, &gem_create);
@@ -375,8 +387,8 @@ mi_builder_test::SetUp()
       // Create the data buffer.
       {
          struct drm_xe_gem_create gem_create = {
-            .size        = DATA_BO_SIZE,
-            .placement   = 1u << devinfo.mem.sram.mem.instance,
+            .size = DATA_BO_SIZE,
+            .placement = 1u << devinfo.mem.sram.mem.instance,
             .cpu_caching = DRM_XE_GEM_CPU_CACHING_WB,
          };
          err = intel_ioctl(fd, DRM_IOCTL_XE_GEM_CREATE, &gem_create);
@@ -390,7 +402,7 @@ mi_builder_test::SetUp()
          err = intel_ioctl(fd, DRM_IOCTL_XE_GEM_MMAP_OFFSET, &mm);
          ASSERT_EQ(err, 0) << strerror(err);
          data_map = mmap(NULL, DATA_BO_SIZE, PROT_READ | PROT_WRITE,
-                          MAP_SHARED, fd, mm.offset);
+                         MAP_SHARED, fd, mm.offset);
          ASSERT_NE(data_map, MAP_FAILED) << strerror(errno);
       }
    }
@@ -425,7 +437,7 @@ mi_builder_test::TearDown()
    }
 
    if (data_bo_handle) {
-      struct drm_gem_close gem_close = { .handle = data_bo_handle };
+      struct drm_gem_close gem_close = {.handle = data_bo_handle};
       err = intel_ioctl(fd, DRM_IOCTL_GEM_CLOSE, &gem_close);
       EXPECT_EQ(err, 0) << "close data bo failed";
    }
@@ -436,7 +448,7 @@ mi_builder_test::TearDown()
    }
 
    if (batch_bo_handle) {
-      struct drm_gem_close gem_close = { .handle = batch_bo_handle };
+      struct drm_gem_close gem_close = {.handle = batch_bo_handle};
       err = intel_ioctl(fd, DRM_IOCTL_GEM_CLOSE, &gem_close);
       EXPECT_EQ(err, 0) << "close batch bo failed";
    }
@@ -531,13 +543,17 @@ mi_builder_test::submit_batch()
       execbuf.rsvd1 = i915.ctx_id;
 
       ASSERT_EQ(drmIoctl(fd, DRM_IOCTL_I915_GEM_EXECBUFFER2,
-                         (void *)&execbuf), 0) << strerror(errno);
+                         (void *)&execbuf),
+                0)
+         << strerror(errno);
 
       drm_i915_gem_wait gem_wait = drm_i915_gem_wait();
       gem_wait.bo_handle = batch_bo_handle;
       gem_wait.timeout_ns = INT64_MAX;
       ASSERT_EQ(drmIoctl(fd, DRM_IOCTL_I915_GEM_WAIT,
-                         (void *)&gem_wait), 0) << strerror(errno);
+                         (void *)&gem_wait),
+                0)
+         << strerror(errno);
    } else {
       assert(devinfo.kmd_type == INTEL_KMD_TYPE_XE);
 
@@ -553,37 +569,37 @@ mi_builder_test::submit_batch()
 
       struct drm_xe_vm_bind_op bind_ops[] = {
          {
-            .obj       = batch_bo_handle,
+            .obj = batch_bo_handle,
             .pat_index = devinfo.pat.cached_coherent.index,
-            .range     = BATCH_BO_SIZE,
-            .addr      = batch_bo_addr,
-            .op        = DRM_XE_VM_BIND_OP_MAP,
-            .flags     = DRM_XE_VM_BIND_FLAG_READONLY,
+            .range = BATCH_BO_SIZE,
+            .addr = batch_bo_addr,
+            .op = DRM_XE_VM_BIND_OP_MAP,
+            .flags = DRM_XE_VM_BIND_FLAG_READONLY,
          },
          {
-            .obj       = data_bo_handle,
+            .obj = data_bo_handle,
             .pat_index = devinfo.pat.cached_coherent.index,
-            .range     = DATA_BO_SIZE,
-            .addr      = data_bo_addr,
-            .op        = DRM_XE_VM_BIND_OP_MAP,
+            .range = DATA_BO_SIZE,
+            .addr = data_bo_addr,
+            .op = DRM_XE_VM_BIND_OP_MAP,
          },
       };
 
       struct drm_xe_sync bind_syncs[] = {
          {
-            .type   = DRM_XE_SYNC_TYPE_SYNCOBJ,
-            .flags  = DRM_XE_SYNC_FLAG_SIGNAL,
-            .addr   = 0,
+            .type = DRM_XE_SYNC_TYPE_SYNCOBJ,
+            .flags = DRM_XE_SYNC_FLAG_SIGNAL,
+            .addr = 0,
          },
       };
       bind_syncs[0].handle = sync_handles[0];
 
       struct drm_xe_vm_bind bind = {
-         .vm_id           = xe.vm_id,
-         .num_binds       = ARRAY_SIZE(bind_ops),
+         .vm_id = xe.vm_id,
+         .num_binds = ARRAY_SIZE(bind_ops),
          .vector_of_binds = (uintptr_t)bind_ops,
-         .num_syncs       = 1,
-         .syncs           = (uintptr_t)bind_syncs,
+         .num_syncs = 1,
+         .syncs = (uintptr_t)bind_syncs,
       };
 
       err = intel_ioctl(fd, DRM_IOCTL_XE_VM_BIND, &bind);
@@ -591,31 +607,30 @@ mi_builder_test::submit_batch()
 
       struct drm_xe_sync exec_syncs[] = {
          {
-            .type   = DRM_XE_SYNC_TYPE_SYNCOBJ,
-            .addr   = 0,
+            .type = DRM_XE_SYNC_TYPE_SYNCOBJ,
+            .addr = 0,
          },
          {
-            .type   = DRM_XE_SYNC_TYPE_SYNCOBJ,
-            .flags  = DRM_XE_SYNC_FLAG_SIGNAL,
-            .addr   = 0,
-         }
-      };
+            .type = DRM_XE_SYNC_TYPE_SYNCOBJ,
+            .flags = DRM_XE_SYNC_FLAG_SIGNAL,
+            .addr = 0,
+         }};
       exec_syncs[0].handle = sync_handles[0];
       exec_syncs[1].handle = sync_handles[1];
 
       struct drm_xe_exec exec = {
-         .exec_queue_id    = xe.queue_id,
-         .num_syncs        = 2,
-         .syncs            = (uintptr_t)exec_syncs,
-         .address          = batch_bo_addr,
+         .exec_queue_id = xe.queue_id,
+         .num_syncs = 2,
+         .syncs = (uintptr_t)exec_syncs,
+         .address = batch_bo_addr,
          .num_batch_buffer = 1,
       };
       err = intel_ioctl(fd, DRM_IOCTL_XE_EXEC, &exec);
       ASSERT_EQ(err, 0) << strerror(err);
 
       struct drm_syncobj_wait wait = {
-         .handles       = (uintptr_t)&sync_handles[1],
-         .timeout_nsec  = INT64_MAX,
+         .handles = (uintptr_t)&sync_handles[1],
+         .timeout_nsec = INT64_MAX,
          .count_handles = 1,
       };
       err = intel_ioctl(fd, DRM_IOCTL_SYNCOBJ_WAIT, &wait);
@@ -628,8 +643,7 @@ __gen_combine_address(mi_builder_test *test, void *location,
                       address addr, uint32_t delta)
 {
 #if GFX_VER >= 8
-   uint64_t addr_u64 = addr.gem_handle == test->data_bo_handle ?
-                       test->data_bo_addr : test->batch_bo_addr;
+   uint64_t addr_u64 = addr.gem_handle == test->data_bo_handle ? test->data_bo_addr : test->batch_bo_addr;
    return addr_u64 + addr.offset + delta;
 #else
    assert(test->devinfo.kmd_type == INTEL_KMD_TYPE_I915);
@@ -664,7 +678,7 @@ __gen_get_batch_address(mi_builder_test *test, void *location)
    assert(offset < BATCH_BO_SIZE);
    assert(offset <= UINT32_MAX);
 
-   return (struct address) {
+   return (struct address){
       .gem_handle = test->batch_bo_handle,
       .offset = (uint32_t)offset,
    };
@@ -683,10 +697,10 @@ TEST_F(mi_builder_test, imm_mem)
    submit_batch();
 
    // 64 -> 64
-   EXPECT_EQ(*(uint64_t *)(output + 0),  value);
+   EXPECT_EQ(*(uint64_t *)(output + 0), value);
 
    // 64 -> 32
-   EXPECT_EQ(*(uint32_t *)(output + 8),  (uint32_t)value);
+   EXPECT_EQ(*(uint32_t *)(output + 8), (uint32_t)value);
    EXPECT_EQ(*(uint32_t *)(output + 12), (uint32_t)canary);
 }
 
@@ -697,18 +711,18 @@ TEST_F(mi_builder_test, mem_mem)
    const uint64_t value = 0x0123456789abcdef;
    *(uint64_t *)input = value;
 
-   mi_store(&b, out_mem64(0),   in_mem64(0));
-   mi_store(&b, out_mem32(8),   in_mem64(0));
-   mi_store(&b, out_mem32(16),  in_mem32(0));
-   mi_store(&b, out_mem64(24),  in_mem32(0));
+   mi_store(&b, out_mem64(0), in_mem64(0));
+   mi_store(&b, out_mem32(8), in_mem64(0));
+   mi_store(&b, out_mem32(16), in_mem32(0));
+   mi_store(&b, out_mem64(24), in_mem32(0));
 
    submit_batch();
 
    // 64 -> 64
-   EXPECT_EQ(*(uint64_t *)(output + 0),  value);
+   EXPECT_EQ(*(uint64_t *)(output + 0), value);
 
    // 64 -> 32
-   EXPECT_EQ(*(uint32_t *)(output + 8),  (uint32_t)value);
+   EXPECT_EQ(*(uint32_t *)(output + 8), (uint32_t)value);
    EXPECT_EQ(*(uint32_t *)(output + 12), (uint32_t)canary);
 
    // 32 -> 32
@@ -735,10 +749,10 @@ TEST_F(mi_builder_test, imm_reg)
    submit_batch();
 
    // 64 -> 64
-   EXPECT_EQ(*(uint64_t *)(output + 0),  value);
+   EXPECT_EQ(*(uint64_t *)(output + 0), value);
 
    // 64 -> 32
-   EXPECT_EQ(*(uint32_t *)(output + 8),  (uint32_t)value);
+   EXPECT_EQ(*(uint32_t *)(output + 8), (uint32_t)value);
    EXPECT_EQ(*(uint32_t *)(output + 12), (uint32_t)canary);
 }
 
@@ -766,10 +780,10 @@ TEST_F(mi_builder_test, mem_reg)
    submit_batch();
 
    // 64 -> 64
-   EXPECT_EQ(*(uint64_t *)(output + 0),  value);
+   EXPECT_EQ(*(uint64_t *)(output + 0), value);
 
    // 64 -> 32
-   EXPECT_EQ(*(uint32_t *)(output + 8),  (uint32_t)value);
+   EXPECT_EQ(*(uint32_t *)(output + 8), (uint32_t)value);
    EXPECT_EQ(*(uint32_t *)(output + 12), (uint32_t)canary);
 
    // 32 -> 32
@@ -789,7 +803,7 @@ TEST_F(mi_builder_test, memset)
    submit_batch();
 
    uint32_t *out_u32 = (uint32_t *)output;
-   for (unsigned i = 0; i <  memset_size / sizeof(*out_u32); i++)
+   for (unsigned i = 0; i < memset_size / sizeof(*out_u32); i++)
       EXPECT_EQ(out_u32[i], 0xdeadbeef);
 }
 
@@ -822,8 +836,8 @@ TEST_F(mi_builder_test, inot)
    const uint32_t value_hi = (uint32_t)(value >> 32);
    memcpy(input, &value, sizeof(value));
 
-   mi_store(&b, out_mem64(0),  mi_inot(&b, in_mem64(0)));
-   mi_store(&b, out_mem64(8),  mi_inot(&b, mi_inot(&b, in_mem64(0))));
+   mi_store(&b, out_mem64(0), mi_inot(&b, in_mem64(0)));
+   mi_store(&b, out_mem64(8), mi_inot(&b, mi_inot(&b, in_mem64(0))));
    mi_store(&b, out_mem64(16), mi_inot(&b, in_mem32(0)));
    mi_store(&b, out_mem64(24), mi_inot(&b, in_mem32(4)));
    mi_store(&b, out_mem32(32), mi_inot(&b, in_mem64(0)));
@@ -833,8 +847,8 @@ TEST_F(mi_builder_test, inot)
 
    submit_batch();
 
-   EXPECT_EQ(*(uint64_t *)(output + 0),  ~value);
-   EXPECT_EQ(*(uint64_t *)(output + 8),  value);
+   EXPECT_EQ(*(uint64_t *)(output + 0), ~value);
+   EXPECT_EQ(*(uint64_t *)(output + 8), value);
    EXPECT_EQ(*(uint64_t *)(output + 16), ~(uint64_t)value_lo);
    EXPECT_EQ(*(uint64_t *)(output + 24), ~(uint64_t)value_hi);
    EXPECT_EQ(*(uint32_t *)(output + 32), (uint32_t)~value);
@@ -856,29 +870,29 @@ TEST_F(mi_builder_test, add_imm)
    memcpy(input, &value, sizeof(value));
 
    mi_store(&b, out_mem64(0),
-                mi_iadd(&b, in_mem64(0), mi_imm(0)));
+            mi_iadd(&b, in_mem64(0), mi_imm(0)));
    mi_store(&b, out_mem64(8),
-                mi_iadd(&b, in_mem64(0), mi_imm(-1)));
+            mi_iadd(&b, in_mem64(0), mi_imm(-1)));
    mi_store(&b, out_mem64(16),
-                mi_iadd(&b, in_mem64(0), mi_inot(&b, mi_imm(0))));
+            mi_iadd(&b, in_mem64(0), mi_inot(&b, mi_imm(0))));
    mi_store(&b, out_mem64(24),
-                mi_iadd(&b, in_mem64(0), mi_inot(&b, mi_imm(-1))));
+            mi_iadd(&b, in_mem64(0), mi_inot(&b, mi_imm(-1))));
    mi_store(&b, out_mem64(32),
-                mi_iadd(&b, in_mem64(0), mi_imm(add)));
+            mi_iadd(&b, in_mem64(0), mi_imm(add)));
    mi_store(&b, out_mem64(40),
-                mi_iadd(&b, in_mem64(0), mi_inot(&b, mi_imm(add))));
+            mi_iadd(&b, in_mem64(0), mi_inot(&b, mi_imm(add))));
    mi_store(&b, out_mem64(48),
-                mi_iadd(&b, mi_imm(0), in_mem64(0)));
+            mi_iadd(&b, mi_imm(0), in_mem64(0)));
    mi_store(&b, out_mem64(56),
-                mi_iadd(&b, mi_imm(-1), in_mem64(0)));
+            mi_iadd(&b, mi_imm(-1), in_mem64(0)));
    mi_store(&b, out_mem64(64),
-                mi_iadd(&b, mi_inot(&b, mi_imm(0)), in_mem64(0)));
+            mi_iadd(&b, mi_inot(&b, mi_imm(0)), in_mem64(0)));
    mi_store(&b, out_mem64(72),
-                mi_iadd(&b, mi_inot(&b, mi_imm(-1)), in_mem64(0)));
+            mi_iadd(&b, mi_inot(&b, mi_imm(-1)), in_mem64(0)));
    mi_store(&b, out_mem64(80),
-                mi_iadd(&b, mi_imm(add), in_mem64(0)));
+            mi_iadd(&b, mi_imm(add), in_mem64(0)));
    mi_store(&b, out_mem64(88),
-                mi_iadd(&b, mi_inot(&b, mi_imm(add)), in_mem64(0)));
+            mi_iadd(&b, mi_inot(&b, mi_imm(add)), in_mem64(0)));
 
    // And some add_imm just for good measure
    mi_store(&b, out_mem64(96), mi_iadd_imm(&b, in_mem64(0), 0));
@@ -886,19 +900,19 @@ TEST_F(mi_builder_test, add_imm)
 
    submit_batch();
 
-   EXPECT_EQ(*(uint64_t *)(output + 0),   value);
-   EXPECT_EQ(*(uint64_t *)(output + 8),   value - 1);
-   EXPECT_EQ(*(uint64_t *)(output + 16),  value - 1);
-   EXPECT_EQ(*(uint64_t *)(output + 24),  value);
-   EXPECT_EQ(*(uint64_t *)(output + 32),  value + add);
-   EXPECT_EQ(*(uint64_t *)(output + 40),  value + ~add);
-   EXPECT_EQ(*(uint64_t *)(output + 48),  value);
-   EXPECT_EQ(*(uint64_t *)(output + 56),  value - 1);
-   EXPECT_EQ(*(uint64_t *)(output + 64),  value - 1);
-   EXPECT_EQ(*(uint64_t *)(output + 72),  value);
-   EXPECT_EQ(*(uint64_t *)(output + 80),  value + add);
-   EXPECT_EQ(*(uint64_t *)(output + 88),  value + ~add);
-   EXPECT_EQ(*(uint64_t *)(output + 96),  value);
+   EXPECT_EQ(*(uint64_t *)(output + 0), value);
+   EXPECT_EQ(*(uint64_t *)(output + 8), value - 1);
+   EXPECT_EQ(*(uint64_t *)(output + 16), value - 1);
+   EXPECT_EQ(*(uint64_t *)(output + 24), value);
+   EXPECT_EQ(*(uint64_t *)(output + 32), value + add);
+   EXPECT_EQ(*(uint64_t *)(output + 40), value + ~add);
+   EXPECT_EQ(*(uint64_t *)(output + 48), value);
+   EXPECT_EQ(*(uint64_t *)(output + 56), value - 1);
+   EXPECT_EQ(*(uint64_t *)(output + 64), value - 1);
+   EXPECT_EQ(*(uint64_t *)(output + 72), value);
+   EXPECT_EQ(*(uint64_t *)(output + 80), value + add);
+   EXPECT_EQ(*(uint64_t *)(output + 88), value + ~add);
+   EXPECT_EQ(*(uint64_t *)(output + 96), value);
    EXPECT_EQ(*(uint64_t *)(output + 104), value + add);
 }
 
@@ -919,13 +933,13 @@ TEST_F(mi_builder_test, ult_uge_ieq_ine)
    for (unsigned i = 0; i < ARRAY_SIZE(values); i++) {
       for (unsigned j = 0; j < ARRAY_SIZE(values); j++) {
          mi_store(&b, out_mem64(i * 256 + j * 32 + 0),
-                      mi_ult(&b, in_mem64(i * 8), in_mem64(j * 8)));
+                  mi_ult(&b, in_mem64(i * 8), in_mem64(j * 8)));
          mi_store(&b, out_mem64(i * 256 + j * 32 + 8),
-                      mi_uge(&b, in_mem64(i * 8), in_mem64(j * 8)));
+                  mi_uge(&b, in_mem64(i * 8), in_mem64(j * 8)));
          mi_store(&b, out_mem64(i * 256 + j * 32 + 16),
-                      mi_ieq(&b, in_mem64(i * 8), in_mem64(j * 8)));
+                  mi_ieq(&b, in_mem64(i * 8), in_mem64(j * 8)));
          mi_store(&b, out_mem64(i * 256 + j * 32 + 24),
-                      mi_ine(&b, in_mem64(i * 8), in_mem64(j * 8)));
+                  mi_ine(&b, in_mem64(i * 8), in_mem64(j * 8)));
       }
    }
 
@@ -935,13 +949,13 @@ TEST_F(mi_builder_test, ult_uge_ieq_ine)
       for (unsigned j = 0; j < ARRAY_SIZE(values); j++) {
          uint64_t *out_u64 = (uint64_t *)(output + i * 256 + j * 32);
          EXPECT_EQ_IMM(out_u64[0], mi_ult(&b, mi_imm(values[i]),
-                                              mi_imm(values[j])));
+                                          mi_imm(values[j])));
          EXPECT_EQ_IMM(out_u64[1], mi_uge(&b, mi_imm(values[i]),
-                                              mi_imm(values[j])));
+                                          mi_imm(values[j])));
          EXPECT_EQ_IMM(out_u64[2], mi_ieq(&b, mi_imm(values[i]),
-                                              mi_imm(values[j])));
+                                          mi_imm(values[j])));
          EXPECT_EQ_IMM(out_u64[3], mi_ine(&b, mi_imm(values[i]),
-                                              mi_imm(values[j])));
+                                          mi_imm(values[j])));
       }
    }
 }
@@ -984,7 +998,7 @@ TEST_F(mi_builder_test, iand)
    submit_batch();
 
    EXPECT_EQ_IMM(*(uint64_t *)output, mi_iand(&b, mi_imm(values[0]),
-                                                  mi_imm(values[1])));
+                                              mi_imm(values[1])));
 }
 
 #if GFX_VER >= 8
@@ -1001,10 +1015,10 @@ TEST_F(mi_builder_test, imm_mem_relocated)
    submit_batch();
 
    // 64 -> 64
-   EXPECT_EQ(*(uint64_t *)(output + 0),  value);
+   EXPECT_EQ(*(uint64_t *)(output + 0), value);
 
    // 64 -> 32
-   EXPECT_EQ(*(uint32_t *)(output + 8),  (uint32_t)value);
+   EXPECT_EQ(*(uint32_t *)(output + 8), (uint32_t)value);
    EXPECT_EQ(*(uint32_t *)(output + 12), (uint32_t)canary);
 }
 
@@ -1031,10 +1045,10 @@ TEST_F(mi_builder_test, imm_reg_relocated)
    submit_batch();
 
    // 64 -> 64
-   EXPECT_EQ(*(uint64_t *)(output + 0),  value);
+   EXPECT_EQ(*(uint64_t *)(output + 0), value);
 
    // 64 -> 32
-   EXPECT_EQ(*(uint32_t *)(output + 8),  (uint32_t)value);
+   EXPECT_EQ(*(uint32_t *)(output + 8), (uint32_t)value);
    EXPECT_EQ(*(uint32_t *)(output + 12), (uint32_t)canary);
 }
 #endif // GFX_VER >= 8
@@ -1045,12 +1059,12 @@ TEST_F(mi_builder_test, ishl)
    const uint64_t value = 0x0123456789abcdef;
    memcpy(input, &value, sizeof(value));
 
-   uint32_t shifts[] = { 0, 1, 2, 4, 8, 16, 32 };
+   uint32_t shifts[] = {0, 1, 2, 4, 8, 16, 32};
    memcpy(input + 8, shifts, sizeof(shifts));
 
    for (unsigned i = 0; i < ARRAY_SIZE(shifts); i++) {
       mi_store(&b, out_mem64(i * 8),
-                   mi_ishl(&b, in_mem64(0), in_mem32(8 + i * 4)));
+               mi_ishl(&b, in_mem64(0), in_mem32(8 + i * 4)));
    }
 
    submit_batch();
@@ -1066,12 +1080,12 @@ TEST_F(mi_builder_test, ushr)
    const uint64_t value = 0x0123456789abcdef;
    memcpy(input, &value, sizeof(value));
 
-   uint32_t shifts[] = { 0, 1, 2, 4, 8, 16, 32 };
+   uint32_t shifts[] = {0, 1, 2, 4, 8, 16, 32};
    memcpy(input + 8, shifts, sizeof(shifts));
 
    for (unsigned i = 0; i < ARRAY_SIZE(shifts); i++) {
       mi_store(&b, out_mem64(i * 8),
-                   mi_ushr(&b, in_mem64(0), in_mem32(8 + i * 4)));
+               mi_ushr(&b, in_mem64(0), in_mem32(8 + i * 4)));
    }
 
    submit_batch();
@@ -1108,13 +1122,13 @@ TEST_F(mi_builder_test, ishr)
    };
    memcpy(input, values, sizeof(values));
 
-   uint32_t shifts[] = { 0, 1, 2, 4, 8, 16, 32 };
+   uint32_t shifts[] = {0, 1, 2, 4, 8, 16, 32};
    memcpy(input + 16, shifts, sizeof(shifts));
 
    for (unsigned i = 0; i < ARRAY_SIZE(values); i++) {
       for (unsigned j = 0; j < ARRAY_SIZE(shifts); j++) {
          mi_store(&b, out_mem64(i * 8 + j * 16),
-                      mi_ishr(&b, in_mem64(i * 8), in_mem32(16 + j * 4)));
+                  mi_ishr(&b, in_mem64(i * 8), in_mem32(16 + j * 4)));
       }
    }
 
@@ -1155,22 +1169,37 @@ TEST_F(mi_builder_test, imul_imm)
    };
    memcpy(input, lhs, sizeof(lhs));
 
-    /* Some random 32-bit unsigned integers.  The first four have been
-     * hand-chosen just to ensure some good low integers; the rest were
-     * generated with a python script.
-     */
+   /* Some random 32-bit unsigned integers.  The first four have been
+    * hand-chosen just to ensure some good low integers; the rest were
+    * generated with a python script.
+    */
    uint32_t rhs[20] = {
-      1,       2,       3,       5,
-      10800,   193,     64,      40,
-      3796,    256,     88,      473,
-      1421,    706,     175,     850,
-      39,      38985,   1941,    17,
+      1,
+      2,
+      3,
+      5,
+      10800,
+      193,
+      64,
+      40,
+      3796,
+      256,
+      88,
+      473,
+      1421,
+      706,
+      175,
+      850,
+      39,
+      38985,
+      1941,
+      17,
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(lhs); i++) {
       for (unsigned j = 0; j < ARRAY_SIZE(rhs); j++) {
          mi_store(&b, out_mem64(i * 160 + j * 8),
-                      mi_imul_imm(&b, in_mem64(i * 8), rhs[j]));
+                  mi_imul_imm(&b, in_mem64(i * 8), rhs[j]));
       }
    }
 
@@ -1222,23 +1251,38 @@ TEST_F(mi_builder_test, ushr32_imm)
 
 TEST_F(mi_builder_test, udiv32_imm)
 {
-    /* Some random 32-bit unsigned integers.  The first four have been
-     * hand-chosen just to ensure some good low integers; the rest were
-     * generated with a python script.
-     */
+   /* Some random 32-bit unsigned integers.  The first four have been
+    * hand-chosen just to ensure some good low integers; the rest were
+    * generated with a python script.
+    */
    uint32_t values[20] = {
-      1,       2,       3,       5,
-      10800,   193,     64,      40,
-      3796,    256,     88,      473,
-      1421,    706,     175,     850,
-      39,      38985,   1941,    17,
+      1,
+      2,
+      3,
+      5,
+      10800,
+      193,
+      64,
+      40,
+      3796,
+      256,
+      88,
+      473,
+      1421,
+      706,
+      175,
+      850,
+      39,
+      38985,
+      1941,
+      17,
    };
    memcpy(input, values, sizeof(values));
 
    for (unsigned i = 0; i < ARRAY_SIZE(values); i++) {
       for (unsigned j = 0; j < ARRAY_SIZE(values); j++) {
          mi_store(&b, out_mem32(i * 80 + j * 4),
-                      mi_udiv32_imm(&b, in_mem32(i * 4), values[j]));
+                  mi_udiv32_imm(&b, in_mem32(i * 4), values[j]));
       }
    }
 
@@ -1258,8 +1302,9 @@ TEST_F(mi_builder_test, store_if)
    uint32_t u32 = 0x1337d00d;
 
    /* Write values with the predicate enabled */
-   emit_cmd(GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOAD;
+   emit_cmd(GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOAD;
       mip.CombineOperation = COMBINE_SET;
       mip.CompareOperation = COMPARE_TRUE;
    }
@@ -1268,8 +1313,9 @@ TEST_F(mi_builder_test, store_if)
    mi_store_if(&b, out_mem32(8), mi_imm(u32));
 
    /* Set predicate to false, write garbage that shouldn't land */
-   emit_cmd(GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOAD;
+   emit_cmd(GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOAD;
       mip.CombineOperation = COMBINE_SET;
       mip.CompareOperation = COMPARE_FALSE;
    }
@@ -1306,7 +1352,7 @@ TEST_F(mi_builder_test, load_mem64_offset)
    };
    memcpy(input, values, sizeof(values));
 
-   uint32_t offsets[8] = { 0, 40, 24, 48, 56, 8, 32, 16 };
+   uint32_t offsets[8] = {0, 40, 24, 48, 56, 8, 32, 16};
    memcpy(input + 64, offsets, sizeof(offsets));
 
    for (unsigned i = 0; i < ARRAY_SIZE(offsets); i++) {
@@ -1334,12 +1380,12 @@ TEST_F(mi_builder_test, store_mem64_offset)
    };
    memcpy(input, values, sizeof(values));
 
-   uint32_t offsets[8] = { 0, 40, 24, 48, 56, 8, 32, 16 };
+   uint32_t offsets[8] = {0, 40, 24, 48, 56, 8, 32, 16};
    memcpy(input + 64, offsets, sizeof(offsets));
 
    for (unsigned i = 0; i < ARRAY_SIZE(offsets); i++) {
       mi_store_mem64_offset(&b, out_addr(0), in_mem32(i * 4 + 64),
-                                in_mem64(i * 8));
+                            in_mem64(i * 8));
    }
 
    submit_batch();
@@ -1375,7 +1421,7 @@ TEST_F(mi_builder_test, goto)
    EXPECT_EQ(*(uint64_t *)(output + 0), value);
 }
 
-#define MI_PREDICATE_RESULT  0x2418
+#define MI_PREDICATE_RESULT 0x2418
 
 TEST_F(mi_builder_test, goto_if)
 {
@@ -1387,8 +1433,9 @@ TEST_F(mi_builder_test, goto_if)
 
    mi_store(&b, out_mem64(0), mi_imm(values[0]));
 
-   emit_cmd(GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOAD;
+   emit_cmd(GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOAD;
       mip.CombineOperation = COMBINE_SET;
       mip.CompareOperation = COMPARE_FALSE;
    }
@@ -1398,8 +1445,9 @@ TEST_F(mi_builder_test, goto_if)
 
    mi_store(&b, out_mem64(0), mi_imm(values[1]));
 
-   emit_cmd(GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOAD;
+   emit_cmd(GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOAD;
       mip.CombineOperation = COMBINE_SET;
       mip.CompareOperation = COMPARE_TRUE;
    }
@@ -1422,7 +1470,8 @@ TEST_F(mi_builder_test, loop_simple)
 
    mi_store(&b, out_mem64(0), mi_imm(0));
 
-   mi_loop(&b) {
+   mi_loop(&b)
+   {
       mi_break_if(&b, mi_uge(&b, out_mem64(0), mi_imm(loop_count)));
 
       mi_store(&b, out_mem64(0), mi_iadd_imm(&b, out_mem64(0), 1));
@@ -1435,7 +1484,8 @@ TEST_F(mi_builder_test, loop_simple)
 
 TEST_F(mi_builder_test, loop_break)
 {
-   mi_loop(&b) {
+   mi_loop(&b)
+   {
       mi_store(&b, out_mem64(0), mi_imm(1));
 
       mi_break_if(&b, mi_imm(0));
@@ -1459,7 +1509,8 @@ TEST_F(mi_builder_test, loop_continue)
    mi_store(&b, out_mem64(0), mi_imm(0));
    mi_store(&b, out_mem64(8), mi_imm(0));
 
-   mi_loop(&b) {
+   mi_loop(&b)
+   {
       mi_break_if(&b, mi_uge(&b, out_mem64(0), mi_imm(loop_count)));
 
       mi_store(&b, out_mem64(0), mi_iadd_imm(&b, out_mem64(0), 1));
@@ -1483,14 +1534,16 @@ TEST_F(mi_builder_test, loop_continue_if)
    mi_store(&b, out_mem64(0), mi_imm(0));
    mi_store(&b, out_mem64(8), mi_imm(0));
 
-   mi_loop(&b) {
+   mi_loop(&b)
+   {
       mi_break_if(&b, mi_uge(&b, out_mem64(0), mi_imm(loop_count)));
 
       mi_store(&b, out_mem64(0), mi_iadd_imm(&b, out_mem64(0), 1));
       mi_store(&b, out_mem64(8), mi_imm(5));
 
-      emit_cmd(GENX(MI_PREDICATE), mip) {
-         mip.LoadOperation    = LOAD_LOAD;
+      emit_cmd(GENX(MI_PREDICATE), mip)
+      {
+         mip.LoadOperation = LOAD_LOAD;
          mip.CombineOperation = COMBINE_SET;
          mip.CompareOperation = COMPARE_FALSE;
       }
@@ -1499,8 +1552,9 @@ TEST_F(mi_builder_test, loop_continue_if)
 
       mi_store(&b, out_mem64(8), mi_imm(10));
 
-      emit_cmd(GENX(MI_PREDICATE), mip) {
-         mip.LoadOperation    = LOAD_LOAD;
+      emit_cmd(GENX(MI_PREDICATE), mip)
+      {
+         mip.LoadOperation = LOAD_LOAD;
          mip.CombineOperation = COMBINE_SET;
          mip.CompareOperation = COMPARE_TRUE;
       }

@@ -39,7 +39,8 @@ struct state_pool_test_context {
    struct job *jobs;
 };
 
-static void *alloc_states(void *void_job)
+static void *
+alloc_states(void *void_job)
 {
    struct job *job = void_job;
    struct state_pool_test_context *ctx = job->ctx;
@@ -66,8 +67,9 @@ static void *alloc_states(void *void_job)
    return NULL;
 }
 
-static void run_state_pool_test(struct anv_state_pool *state_pool, unsigned num_threads,
-                                unsigned states_per_thread)
+static void
+run_state_pool_test(struct anv_state_pool *state_pool, unsigned num_threads,
+                    unsigned states_per_thread)
 {
    struct state_pool_test_context ctx = {
       .pool = state_pool,

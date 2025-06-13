@@ -155,7 +155,8 @@ stub_vm_bind_bo(struct anv_device *device, struct anv_bo *bo)
    return VK_SUCCESS;
 }
 
-const struct anv_kmd_backend *anv_stub_kmd_backend_get(void)
+const struct anv_kmd_backend *
+anv_stub_kmd_backend_get(void)
 {
    static const struct anv_kmd_backend stub_backend = {
       .gem_create = stub_gem_create,

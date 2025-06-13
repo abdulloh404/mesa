@@ -39,7 +39,6 @@
  *   Eric Anholt <eric@anholt.net>
  */
 
-
 #include "brw_compiler.h"
 #include "dev/intel_debug.h"
 #include "brw_nir.h"
@@ -105,7 +104,7 @@ brw_compute_per_primitive_map(int *out_per_primitive_map,
    /* Lay out builtins first */
    const uint64_t builtins =
       per_primitive_outputs_written & BITFIELD64_MASK(VARYING_SLOT_VAR0);
-   u_foreach_bit64(location, builtins) {
+   u_foreach_bit64 (location, builtins) {
       assert(out_per_primitive_map[location] == -1);
 
       out_per_primitive_map[location] = *out_per_primitive_stride;
@@ -118,7 +117,7 @@ brw_compute_per_primitive_map(int *out_per_primitive_map,
    const uint64_t generics =
       per_primitive_outputs_written & ~BITFIELD64_MASK(VARYING_SLOT_VAR0);
    const int first_generic_output = ffsll(generics) - 1;
-   u_foreach_bit64(location, generics) {
+   u_foreach_bit64 (location, generics) {
       assert(out_per_primitive_map[location] == -1);
       if (!separate_shader) {
          /* Just append the location at the back */
@@ -127,7 +126,7 @@ brw_compute_per_primitive_map(int *out_per_primitive_map,
          assert(location >= VARYING_SLOT_VAR0);
          /* Each location has its fixed spot */
          out_per_primitive_map[location] = generics_offset +
-            16 * (location - first_generic_output);
+                                           16 * (location - first_generic_output);
       }
 
       *out_per_primitive_stride =
@@ -138,15 +137,14 @@ brw_compute_per_primitive_map(int *out_per_primitive_map,
                                *out_first_offset);
    }
 
-   *out_first_offset = *out_first_offset == UINT32_MAX ? 0 :
-      ROUND_DOWN_TO(*out_first_offset, 32);
+   *out_first_offset = *out_first_offset == UINT32_MAX ? 0 : ROUND_DOWN_TO(*out_first_offset, 32);
 }
 
 static inline void
 assign_vue_slot(struct intel_vue_map *vue_map, int varying, int slot)
 {
    /* Make sure this varying hasn't been assigned a slot already */
-   assert (vue_map->varying_to_slot[varying] == -1);
+   assert(vue_map->varying_to_slot[varying] == -1);
 
    vue_map->varying_to_slot[varying] = slot;
    vue_map->slot_to_varying[slot] = varying;
@@ -264,17 +262,17 @@ brw_compute_vue_map(const struct intel_device_info *devinfo,
     */
    if (layout != INTEL_VUE_LAYOUT_SEPARATE_MESH) {
       const uint64_t builtins = slots_valid & BITFIELD64_MASK(VARYING_SLOT_VAR0);
-      u_foreach_bit64(varying, builtins) {
+      u_foreach_bit64 (varying, builtins) {
          /* Already assigned above? */
          if (vue_map->varying_to_slot[varying] != -1)
-         continue;
+            continue;
          assign_vue_slot(vue_map, varying, slot++);
       }
    }
 
    const int first_generic_slot = slot;
    const uint64_t generics = slots_valid & ~BITFIELD64_MASK(VARYING_SLOT_VAR0);
-   u_foreach_bit64(varying, generics) {
+   u_foreach_bit64 (varying, generics) {
       if (layout != INTEL_VUE_LAYOUT_FIXED) {
          slot = first_generic_slot + varying - VARYING_SLOT_VAR0;
       }
@@ -283,10 +281,10 @@ brw_compute_vue_map(const struct intel_device_info *devinfo,
 
    if (layout == INTEL_VUE_LAYOUT_SEPARATE_MESH) {
       const uint64_t builtins = slots_valid & BITFIELD64_MASK(VARYING_SLOT_VAR0);
-      u_foreach_bit64(varying, builtins) {
+      u_foreach_bit64 (varying, builtins) {
          /* Already assigned above? */
          if (vue_map->varying_to_slot[varying] != -1)
-         continue;
+            continue;
          assign_vue_slot(vue_map, varying, slot++);
       }
    }
@@ -325,7 +323,7 @@ brw_compute_tess_vue_map(struct intel_vue_map *vue_map,
     */
    STATIC_ASSERT(VARYING_SLOT_TESS_MAX <= 127);
 
-   for (int i = 0; i < VARYING_SLOT_TESS_MAX ; ++i) {
+   for (int i = 0; i < VARYING_SLOT_TESS_MAX; ++i) {
       vue_map->varying_to_slot[i] = -1;
       vue_map->slot_to_varying[i] = BRW_VARYING_SLOT_PAD;
    }
@@ -388,9 +386,8 @@ brw_print_vue_map(FILE *fp, const struct intel_vue_map *vue_map,
                   gl_shader_stage stage)
 {
    const char *layout_name =
-      vue_map->layout == INTEL_VUE_LAYOUT_FIXED ? "fixed" :
-      vue_map->layout == INTEL_VUE_LAYOUT_SEPARATE ? "separate" :
-      "separate-mesh";
+      vue_map->layout == INTEL_VUE_LAYOUT_FIXED ? "fixed" : vue_map->layout == INTEL_VUE_LAYOUT_SEPARATE ? "separate"
+                                                                                                         : "separate-mesh";
 
    if (vue_map->num_per_vertex_slots > 0 || vue_map->num_per_patch_slots > 0) {
       fprintf(fp, "PUE map (%d slots, %d/patch, %d/vertex, %s)\n",

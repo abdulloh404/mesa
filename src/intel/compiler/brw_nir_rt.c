@@ -62,11 +62,11 @@ lower_rt_io_derefs(nir_shader *shader, const struct intel_device_info *devinfo)
    bool progress = false;
 
    unsigned num_shader_call_vars = 0;
-   nir_foreach_variable_with_modes(var, shader, nir_var_shader_call_data)
+   nir_foreach_variable_with_modes (var, shader, nir_var_shader_call_data)
       num_shader_call_vars++;
 
    unsigned num_ray_hit_attrib_vars = 0;
-   nir_foreach_variable_with_modes(var, shader, nir_var_ray_hit_attrib)
+   nir_foreach_variable_with_modes (var, shader, nir_var_ray_hit_attrib)
       num_ray_hit_attrib_vars++;
 
    /* At most one payload is allowed because it's an input.  Technically, this
@@ -104,7 +104,7 @@ lower_rt_io_derefs(nir_shader *shader, const struct intel_device_info *devinfo)
        */
       nir_push_if(&b, nir_inot(&b, nir_load_leaf_procedural_intel(&b)));
       {
-         nir_def* tri_bary =
+         nir_def *tri_bary =
             brw_nir_rt_load_tri_bary_from_addr(&b,
                                                brw_nir_rt_stack_addr(&b),
                                                stage == MESA_SHADER_CLOSEST_HIT,
@@ -115,8 +115,8 @@ lower_rt_io_derefs(nir_shader *shader, const struct intel_device_info *devinfo)
       progress = true;
    }
 
-   nir_foreach_block(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_deref)
             continue;
 
@@ -202,8 +202,8 @@ lower_rt_io_and_scratch(nir_shader *nir, const struct intel_device_info *devinfo
     */
    NIR_PASS_V(nir, nir_lower_vars_to_explicit_types,
               nir_var_function_temp |
-              nir_var_shader_call_data |
-              nir_var_ray_hit_attrib,
+                 nir_var_shader_call_data |
+                 nir_var_ray_hit_attrib,
               glsl_get_natural_size_align_bytes);
 
    /* Now patch any derefs to I/O vars */
@@ -214,8 +214,8 @@ lower_rt_io_and_scratch(nir_shader *nir, const struct intel_device_info *devinfo
     */
    NIR_PASS_V(nir, nir_lower_explicit_io,
               nir_var_function_temp |
-              nir_var_mem_constant |
-              nir_var_ray_hit_attrib,
+                 nir_var_mem_constant |
+                 nir_var_ray_hit_attrib,
               nir_address_format_64bit_global);
 }
 
@@ -223,7 +223,7 @@ static void
 build_terminate_ray(nir_builder *b)
 {
    nir_def *skip_closest_hit = nir_test_mask(b, nir_load_ray_flags(b),
-      BRW_RT_RAY_FLAG_SKIP_CLOSEST_HIT_SHADER);
+                                             BRW_RT_RAY_FLAG_SKIP_CLOSEST_HIT_SHADER);
    nir_push_if(b, skip_closest_hit);
    {
       /* The shader that calls traceRay() is unable to access any ray hit
@@ -245,7 +245,7 @@ build_terminate_ray(nir_builder *b)
        */
       nir_def *closest_hit =
          nir_iadd_imm(b, nir_load_shader_record_ptr(b),
-                        -BRW_RT_SBT_HANDLE_SIZE);
+                      -BRW_RT_SBT_HANDLE_SIZE);
 
       brw_nir_rt_commit_hit(b);
       brw_nir_btd_spawn(b, closest_hit);
@@ -272,8 +272,8 @@ lower_ray_walk_intrinsics(nir_shader *shader,
    nir_builder b = nir_builder_create(impl);
 
    bool progress = false;
-   nir_foreach_block_safe(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block_safe (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 
@@ -304,7 +304,7 @@ lower_ray_walk_intrinsics(nir_shader *shader,
             b.cursor = nir_instr_remove(&intrin->instr);
 
             nir_def *terminate = nir_test_mask(&b, nir_load_ray_flags(&b),
-               BRW_RT_RAY_FLAG_TERMINATE_ON_FIRST_HIT);
+                                               BRW_RT_RAY_FLAG_TERMINATE_ON_FIRST_HIT);
             nir_push_if(&b, terminate);
             {
                build_terminate_ray(&b);
@@ -402,7 +402,7 @@ build_load_uniform(nir_builder *b, unsigned offset,
                                      .base = offset);
 }
 
-#define load_trampoline_param(b, name, num_components, bit_size) \
+#define load_trampoline_param(b, name, num_components, bit_size)                   \
    build_load_uniform((b), offsetof(struct brw_rt_raygen_trampoline_params, name), \
                       (num_components), (bit_size))
 
@@ -453,27 +453,27 @@ brw_nir_create_raygen_trampoline(const struct brw_compiler *compiler,
    nir_def *simd_channel = nir_load_subgroup_invocation(&b);
    nir_def *local_x =
       nir_ubfe(&b, simd_channel, nir_imm_int(&b, 0),
-                  nir_channel(&b, local_shift, 0));
+               nir_channel(&b, local_shift, 0));
    nir_def *local_y =
       nir_ubfe(&b, simd_channel, nir_channel(&b, local_shift, 0),
-                  nir_channel(&b, local_shift, 1));
+               nir_channel(&b, local_shift, 1));
    nir_def *local_z =
       nir_ubfe(&b, simd_channel,
-                  nir_iadd(&b, nir_channel(&b, local_shift, 0),
-                              nir_channel(&b, local_shift, 1)),
-                  nir_channel(&b, local_shift, 2));
+               nir_iadd(&b, nir_channel(&b, local_shift, 0),
+                        nir_channel(&b, local_shift, 1)),
+               nir_channel(&b, local_shift, 2));
    nir_def *launch_id =
       nir_iadd(&b, nir_ishl(&b, global_id, local_shift),
-                  nir_vec3(&b, local_x, local_y, local_z));
+               nir_vec3(&b, local_x, local_y, local_z));
 
    nir_def *launch_size = nir_load_ray_launch_size(&b);
    nir_push_if(&b, nir_ball(&b, nir_ult(&b, launch_id, launch_size)));
    {
       nir_store_global(&b, brw_nir_rt_sw_hotzone_addr(&b, devinfo), 16,
                        nir_vec4(&b, nir_imm_int(&b, 0), /* Stack ptr */
-                                    nir_channel(&b, launch_id, 0),
-                                    nir_channel(&b, launch_id, 1),
-                                    nir_channel(&b, launch_id, 2)),
+                                nir_channel(&b, launch_id, 0),
+                                nir_channel(&b, launch_id, 1),
+                                nir_channel(&b, launch_id, 2)),
                        0xf /* write mask */);
 
       brw_nir_btd_spawn(&b, raygen_bsr_addr);
@@ -503,8 +503,8 @@ brw_nir_create_raygen_trampoline(const struct brw_compiler *compiler,
     * above when we generated the BTD spawn intrinsic.  Now we go through and
     * replace them with a uniform load.
     */
-   nir_foreach_block(block, b.impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block (block, b.impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 

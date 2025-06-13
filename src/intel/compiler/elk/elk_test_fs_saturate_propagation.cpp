@@ -29,7 +29,7 @@
 using namespace elk;
 
 class saturate_propagation_test : public ::testing::Test {
-protected:
+ protected:
    saturate_propagation_test();
    ~saturate_propagation_test() override;
 
@@ -43,20 +43,20 @@ protected:
    fs_builder bld;
 };
 
-class saturate_propagation_fs_visitor : public elk_fs_visitor
-{
-public:
+class saturate_propagation_fs_visitor : public elk_fs_visitor {
+ public:
    saturate_propagation_fs_visitor(struct elk_compiler *compiler,
                                    struct elk_compile_params *params,
                                    struct elk_wm_prog_data *prog_data,
                                    nir_shader *shader)
-      : elk_fs_visitor(compiler, params, NULL,
-                   &prog_data->base, shader, 16, false, false) {}
+       : elk_fs_visitor(compiler, params, NULL,
+                        &prog_data->base, shader, 16, false, false)
+   {
+   }
 };
 
-
 saturate_propagation_test::saturate_propagation_test()
-   : bld(NULL, 0)
+    : bld(NULL, 0)
 {
    ctx = ralloc_context(NULL);
    compiler = rzalloc(ctx, struct elk_compiler);
@@ -86,7 +86,6 @@ saturate_propagation_test::~saturate_propagation_test()
    ralloc_free(ctx);
    ctx = NULL;
 }
-
 
 static elk_fs_inst *
 instruction(elk_bblock_t *block, int num)
@@ -418,7 +417,7 @@ TEST_F(saturate_propagation_test, mad_imm_float_neg_mov_sat)
     * sources. We want to test specifically that case.
     */
    elk_fs_inst *mad = bld.MAD(dst0, src2, src2, src2);
-   mad->src[0]= src0;
+   mad->src[0] = src0;
    mad->src[1] = src1;
    dst0.negate = true;
    set_saturate(true, bld.MOV(dst1, dst0));

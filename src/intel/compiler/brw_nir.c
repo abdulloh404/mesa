@@ -72,7 +72,7 @@ type_size_xvec4(const struct glsl_type *type, bool as_vec4, bool bindless)
    case GLSL_TYPE_INTERFACE:
       size = 0;
       for (i = 0; i < type->length; i++) {
-	 size += type_size_xvec4(type->fields.structure[i].type, as_vec4,
+         size += type_size_xvec4(type->fields.structure[i].type, as_vec4,
                                  bindless);
       }
       return size;
@@ -181,7 +181,7 @@ remap_tess_levels(nir_builder *b, nir_intrinsic_instr *intr,
             intr->num_components = 4;
             intr->def.num_components = 4;
 
-            unsigned wz[2] = { 3, 2 };
+            unsigned wz[2] = {3, 2};
             dest = nir_swizzle(b, &intr->def, wz, 2);
          } else {
             nir_intrinsic_set_component(intr, 3 - component);
@@ -214,7 +214,7 @@ remap_tess_levels(nir_builder *b, nir_intrinsic_instr *intr,
          if (write) {
             assert(intr->src[0].ssa->num_components == 4);
 
-            unsigned wzyx[4] = { 3, 2, 1, 0 };
+            unsigned wzyx[4] = {3, 2, 1, 0};
             src = nir_swizzle(b, intr->src[0].ssa, wzyx, 4);
             mask = !!(mask & WRITEMASK_X) << 3 | !!(mask & WRITEMASK_Y) << 2 |
                    !!(mask & WRITEMASK_Z) << 1 | !!(mask & WRITEMASK_W) << 0;
@@ -225,7 +225,7 @@ remap_tess_levels(nir_builder *b, nir_intrinsic_instr *intr,
          } else if (intr->def.num_components > 1) {
             assert(intr->def.num_components == 4);
 
-            unsigned wzyx[4] = { 3, 2, 1, 0 };
+            unsigned wzyx[4] = {3, 2, 1, 0};
             dest = nir_swizzle(b, &intr->def, wzyx, 4);
          } else {
             nir_intrinsic_set_component(intr, 3 - component);
@@ -267,7 +267,7 @@ remap_tess_levels(nir_builder *b, nir_intrinsic_instr *intr,
       }
    } else if (dest) {
       nir_def_rewrite_uses_after(&intr->def, dest,
-                                     dest->parent_instr);
+                                 dest->parent_instr);
    }
 
    return true;
@@ -318,7 +318,7 @@ remap_patch_urb_offsets(nir_builder *b, nir_intrinsic_instr *intrin, void *data)
    if (vertex) {
       if (nir_src_is_const(*vertex)) {
          intrin->const_index[0] += nir_src_as_uint(*vertex) *
-            state->vue_map->num_per_vertex_slots;
+                                   state->vue_map->num_per_vertex_slots;
       } else {
          b->cursor = nir_before_instr(&intrin->instr);
 
@@ -396,7 +396,7 @@ void
 brw_nir_lower_vs_inputs(nir_shader *nir)
 {
    /* Start with the location of the variable's base. */
-   nir_foreach_shader_in_variable(var, nir)
+   nir_foreach_shader_in_variable (var, nir)
       var->data.driver_location = var->data.location;
 
    /* Now use nir_lower_io to walk dereference chains.  Attribute arrays are
@@ -426,7 +426,7 @@ brw_nir_lower_vs_inputs(nir_shader *nir)
       BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_INSTANCE_ID);
 
    const unsigned num_inputs = util_bitcount64(nir->info.inputs_read) +
-      util_bitcount64(nir->info.inputs_read & nir->info.dual_slot_inputs);
+                               util_bitcount64(nir->info.inputs_read & nir->info.dual_slot_inputs);
 
    /* In the following loop, the intrinsic base value is the offset in
     * register slots (2 slots can make up in single input for double/64bit
@@ -434,11 +434,11 @@ brw_nir_lower_vs_inputs(nir_shader *nir)
     * attributes.
     */
 
-   nir_foreach_function_impl(impl, nir) {
+   nir_foreach_function_impl (impl, nir) {
       nir_builder b = nir_builder_create(impl);
 
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr_safe(instr, block) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr_safe (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -540,7 +540,7 @@ void
 brw_nir_lower_vue_inputs(nir_shader *nir,
                          const struct intel_vue_map *vue_map)
 {
-   nir_foreach_shader_in_variable(var, nir)
+   nir_foreach_shader_in_variable (var, nir)
       var->data.driver_location = var->data.location;
 
    /* Inputs are stored in vec4 slots, so use type_size_vec4(). */
@@ -552,9 +552,9 @@ brw_nir_lower_vue_inputs(nir_shader *nir,
 
    NIR_PASS(_, nir, nir_io_add_const_offset_to_base, nir_var_shader_in);
 
-   nir_foreach_function_impl(impl, nir) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, nir) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -589,7 +589,7 @@ brw_nir_lower_vue_inputs(nir_shader *nir,
 void
 brw_nir_lower_tes_inputs(nir_shader *nir, const struct intel_vue_map *vue_map)
 {
-   nir_foreach_shader_in_variable(var, nir)
+   nir_foreach_shader_in_variable (var, nir)
       var->data.driver_location = var->data.location;
 
    NIR_PASS(_, nir, nir_lower_io, nir_var_shader_in, type_size_vec4,
@@ -602,7 +602,7 @@ brw_nir_lower_tes_inputs(nir_shader *nir, const struct intel_vue_map *vue_map)
 
    NIR_PASS(_, nir, nir_shader_intrinsics_pass, remap_patch_urb_offsets,
             nir_metadata_control_flow,
-            &(struct remap_patch_urb_offset_state) {
+            &(struct remap_patch_urb_offset_state){
                .vue_map = vue_map,
                .tes_primitive_mode = nir->info.tess._primitive_mode,
             });
@@ -687,7 +687,7 @@ brw_needs_vertex_attributes_bypass(const nir_shader *shader)
        BITSET_TEST(shader->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PERSP_COORD))
       return true;
 
-   nir_foreach_shader_in_variable(var, shader) {
+   nir_foreach_shader_in_variable (var, shader) {
       if (var->data.per_vertex)
          return true;
    }
@@ -723,17 +723,16 @@ brw_nir_lower_fs_inputs(nir_shader *nir,
        */
       nir_def *per_vertex_offset = nir_iadd_imm(
          b,
-         devinfo->ver >= 20 ?
-         nir_iadd(b,
-                  nir_imul(b, nir_udiv_imm(b, index, 5), nir_imul_imm(b, max_poly, 64)),
-                  nir_imul_imm(b, nir_umod_imm(b, index, 5), 12)) :
-         nir_iadd_imm(
-            b,
-            nir_iadd(
-               b,
-               nir_imul(b, nir_udiv_imm(b, index, 2), nir_imul_imm(b, max_poly, 32)),
-               nir_imul_imm(b, nir_umod_imm(b, index, 2), 16)),
-            12),
+         devinfo->ver >= 20 ? nir_iadd(b,
+                                       nir_imul(b, nir_udiv_imm(b, index, 5), nir_imul_imm(b, max_poly, 64)),
+                                       nir_imul_imm(b, nir_umod_imm(b, index, 5), 12))
+                            : nir_iadd_imm(
+                                 b,
+                                 nir_iadd(
+                                    b,
+                                    nir_imul(b, nir_udiv_imm(b, index, 2), nir_imul_imm(b, max_poly, 32)),
+                                    nir_imul_imm(b, nir_umod_imm(b, index, 2), 16)),
+                                 12),
          devinfo->grf_size);
       /* When the attribute index is INTEL_MSAA_FLAG_PRIMITIVE_ID_MESH_INDEX,
        * it means the value is coming from the per-primitive block. We always
@@ -747,7 +746,7 @@ brw_nir_lower_fs_inputs(nir_shader *nir,
          nir_read_attribute_payload_intel(b, attribute_offset);
    }
 
-   nir_foreach_shader_in_variable(var, nir) {
+   nir_foreach_shader_in_variable (var, nir) {
       var->data.driver_location = var->data.location;
 
       /* Apply default interpolation mode.
@@ -757,8 +756,8 @@ brw_nir_lower_fs_inputs(nir_shader *nir,
        */
       if (var->data.interpolation == INTERP_MODE_NONE) {
          const bool flat = key->flat_shade &&
-            (var->data.location == VARYING_SLOT_COL0 ||
-             var->data.location == VARYING_SLOT_COL1);
+                           (var->data.location == VARYING_SLOT_COL0 ||
+                            var->data.location == VARYING_SLOT_COL1);
 
          var->data.interpolation = flat ? INTERP_MODE_FLAT
                                         : INTERP_MODE_SMOOTH;
@@ -767,7 +766,7 @@ brw_nir_lower_fs_inputs(nir_shader *nir,
       /* Always pull the PrimitiveID from the per-primitive block if mesh can be involved.
        */
       if (var->data.location == VARYING_SLOT_PRIMITIVE_ID &&
-         key->mesh_input != INTEL_NEVER) {
+          key->mesh_input != INTEL_NEVER) {
          var->data.per_primitive = true;
          nir->info.per_primitive_inputs |= VARYING_BIT_PRIMITIVE_ID;
       }
@@ -776,7 +775,7 @@ brw_nir_lower_fs_inputs(nir_shader *nir,
    NIR_PASS(_, nir, nir_lower_io,
             nir_var_shader_in, type_size_vec4,
             nir_lower_io_lower_64bit_to_32 |
-            nir_lower_io_use_interpolated_input_intrinsics);
+               nir_lower_io_use_interpolated_input_intrinsics);
    if (devinfo->ver >= 11)
       NIR_PASS(_, nir, nir_lower_interpolation, ~0);
 
@@ -815,7 +814,7 @@ brw_nir_lower_fs_inputs(nir_shader *nir,
 void
 brw_nir_lower_vue_outputs(nir_shader *nir)
 {
-   nir_foreach_shader_out_variable(var, nir) {
+   nir_foreach_shader_out_variable (var, nir) {
       var->data.driver_location = var->data.location;
    }
 
@@ -828,7 +827,7 @@ void
 brw_nir_lower_tcs_outputs(nir_shader *nir, const struct intel_vue_map *vue_map,
                           enum tess_primitive_mode tes_primitive_mode)
 {
-   nir_foreach_shader_out_variable(var, nir) {
+   nir_foreach_shader_out_variable (var, nir) {
       var->data.driver_location = var->data.location;
    }
 
@@ -842,7 +841,7 @@ brw_nir_lower_tcs_outputs(nir_shader *nir, const struct intel_vue_map *vue_map,
 
    NIR_PASS(_, nir, nir_shader_intrinsics_pass, remap_patch_urb_offsets,
             nir_metadata_control_flow,
-            &(struct remap_patch_urb_offset_state) {
+            &(struct remap_patch_urb_offset_state){
                .vue_map = vue_map,
                .tes_primitive_mode = tes_primitive_mode,
             });
@@ -851,7 +850,7 @@ brw_nir_lower_tcs_outputs(nir_shader *nir, const struct intel_vue_map *vue_map,
 void
 brw_nir_lower_fs_outputs(nir_shader *nir)
 {
-   nir_foreach_shader_out_variable(var, nir) {
+   nir_foreach_shader_out_variable (var, nir) {
       var->data.driver_location =
          SET_FIELD(var->data.index, BRW_NIR_FRAG_OUTPUT_INDEX) |
          SET_FIELD(var->data.location, BRW_NIR_FRAG_OUTPUT_LOCATION);
@@ -868,7 +867,7 @@ tag_speculative_access(nir_builder *b,
    if (intrin->intrinsic == nir_intrinsic_load_ubo &&
        brw_nir_ubo_surface_index_is_pushable(intrin->src[0])) {
       nir_intrinsic_set_access(intrin, ACCESS_CAN_SPECULATE |
-                               nir_intrinsic_access(intrin));
+                                          nir_intrinsic_access(intrin));
       return true;
    }
 
@@ -882,35 +881,35 @@ brw_nir_tag_speculative_access(nir_shader *nir)
                                      nir_metadata_all, NULL);
 }
 
-#define OPT(pass, ...) ({                                  \
-   bool this_progress = false;                             \
-   NIR_PASS(this_progress, nir, pass, ##__VA_ARGS__);      \
-   if (this_progress)                                      \
-      progress = true;                                     \
-   this_progress;                                          \
+#define OPT(pass, ...) ({                             \
+   bool this_progress = false;                        \
+   NIR_PASS(this_progress, nir, pass, ##__VA_ARGS__); \
+   if (this_progress)                                 \
+      progress = true;                                \
+   this_progress;                                     \
 })
 
-#define LOOP_OPT(pass, ...) ({                             \
-   const unsigned long this_line = __LINE__;               \
-   bool this_progress = false;                             \
-   if (opt_line == this_line)                              \
-      break;                                               \
-   NIR_PASS(this_progress, nir, pass, ##__VA_ARGS__);      \
-   if (this_progress) {                                    \
-      progress = true;                                     \
-      opt_line = this_line;                                \
-   }                                                       \
-   this_progress;                                          \
+#define LOOP_OPT(pass, ...) ({                        \
+   const unsigned long this_line = __LINE__;          \
+   bool this_progress = false;                        \
+   if (opt_line == this_line)                         \
+      break;                                          \
+   NIR_PASS(this_progress, nir, pass, ##__VA_ARGS__); \
+   if (this_progress) {                               \
+      progress = true;                                \
+      opt_line = this_line;                           \
+   }                                                  \
+   this_progress;                                     \
 })
 
-#define LOOP_OPT_NOT_IDEMPOTENT(pass, ...) ({              \
-   bool this_progress = false;                             \
-   NIR_PASS(this_progress, nir, pass, ##__VA_ARGS__);      \
-   if (this_progress) {                                    \
-      progress = true;                                     \
-      opt_line = 0;                                        \
-   }                                                       \
-   this_progress;                                          \
+#define LOOP_OPT_NOT_IDEMPOTENT(pass, ...) ({         \
+   bool this_progress = false;                        \
+   NIR_PASS(this_progress, nir, pass, ##__VA_ARGS__); \
+   if (this_progress) {                               \
+      progress = true;                                \
+      opt_line = 0;                                   \
+   }                                                  \
+   this_progress;                                     \
 })
 
 void
@@ -1001,8 +1000,8 @@ brw_nir_optimize(nir_shader *nir,
 
       if (lower_flrp != 0) {
          if (LOOP_OPT(nir_lower_flrp,
-                 lower_flrp,
-                 false /* always_precise */)) {
+                      lower_flrp,
+                      false /* always_precise */)) {
             LOOP_OPT(nir_opt_constant_folding);
          }
 
@@ -1380,11 +1379,13 @@ brw_nir_zero_inputs(nir_shader *shader, uint64_t *zero_inputs)
 static void
 brw_mesh_compact_io(nir_shader *mesh, nir_shader *frag)
 {
-   gl_varying_slot mapping[VARYING_SLOT_MAX] = {0, };
+   gl_varying_slot mapping[VARYING_SLOT_MAX] = {
+      0,
+   };
    gl_varying_slot cur = VARYING_SLOT_VAR0;
    bool compact = false;
 
-   nir_foreach_shader_out_variable(var, mesh) {
+   nir_foreach_shader_out_variable (var, mesh) {
       gl_varying_slot location = var->data.location;
       if (location < VARYING_SLOT_VAR0)
          continue;
@@ -1412,7 +1413,7 @@ brw_mesh_compact_io(nir_shader *mesh, nir_shader *frag)
 
    /* The rest of this function should be hit only for Wa_18019110168. */
 
-   nir_foreach_shader_out_variable(var, mesh) {
+   nir_foreach_shader_out_variable (var, mesh) {
       gl_varying_slot location = var->data.location;
       if (location < VARYING_SLOT_VAR0)
          continue;
@@ -1422,7 +1423,7 @@ brw_mesh_compact_io(nir_shader *mesh, nir_shader *frag)
       var->data.location = location;
    }
 
-   nir_foreach_shader_in_variable(var, frag) {
+   nir_foreach_shader_in_variable (var, frag) {
       gl_varying_slot location = var->data.location;
       if (location < VARYING_SLOT_VAR0)
          continue;
@@ -1458,21 +1459,21 @@ brw_nir_link_shaders(const struct brw_compiler *compiler,
        * are per primitive, but fragment shader does not have them marked as
        * such. Add the annotation here.
        */
-      nir_foreach_shader_in_variable(var, consumer) {
+      nir_foreach_shader_in_variable (var, consumer) {
          fs_inputs |= BITFIELD64_BIT(var->data.location);
 
          switch (var->data.location) {
-            case VARYING_SLOT_LAYER:
-            case VARYING_SLOT_PRIMITIVE_ID:
-            case VARYING_SLOT_VIEWPORT:
-               var->data.per_primitive = 1;
-               break;
-            default:
-               continue;
+         case VARYING_SLOT_LAYER:
+         case VARYING_SLOT_PRIMITIVE_ID:
+         case VARYING_SLOT_VIEWPORT:
+            var->data.per_primitive = 1;
+            break;
+         default:
+            continue;
          }
       }
 
-      nir_foreach_shader_out_variable(var, producer)
+      nir_foreach_shader_out_variable (var, producer)
          ms_outputs |= BITFIELD64_BIT(var->data.location);
 
       uint64_t zero_inputs = ~ms_outputs & fs_inputs;
@@ -1515,7 +1516,7 @@ brw_nir_link_shaders(const struct brw_compiler *compiler,
       brw_nir_optimize(consumer, devinfo);
 
       if (producer->info.stage == MESA_SHADER_MESH &&
-            consumer->info.stage == MESA_SHADER_FRAGMENT) {
+          consumer->info.stage == MESA_SHADER_FRAGMENT) {
          brw_mesh_compact_io(producer, consumer);
       }
    }
@@ -1524,7 +1525,7 @@ brw_nir_link_shaders(const struct brw_compiler *compiler,
 
    if (producer->info.stage == MESA_SHADER_TESS_CTRL &&
        producer->options->vectorize_tess_levels)
-   NIR_PASS_V(producer, nir_vectorize_tess_levels);
+      NIR_PASS_V(producer, nir_vectorize_tess_levels);
 
    NIR_PASS(_, producer, nir_opt_combine_stores, nir_var_shader_out);
    NIR_PASS(_, consumer, nir_lower_io_to_vector, nir_var_shader_in);
@@ -1550,18 +1551,18 @@ brw_nir_link_shaders(const struct brw_compiler *compiler,
    }
 
    if (producer->info.stage == MESA_SHADER_TASK &&
-         consumer->info.stage == MESA_SHADER_MESH) {
+       consumer->info.stage == MESA_SHADER_MESH) {
 
       for (unsigned i = 0; i < 3; ++i)
          assert(producer->info.mesh.ts_mesh_dispatch_dimensions[i] <= UINT16_MAX);
 
       nir_lower_compute_system_values_options options = {
-            .lower_workgroup_id_to_index = true,
-            .num_workgroups[0] = producer->info.mesh.ts_mesh_dispatch_dimensions[0],
-            .num_workgroups[1] = producer->info.mesh.ts_mesh_dispatch_dimensions[1],
-            .num_workgroups[2] = producer->info.mesh.ts_mesh_dispatch_dimensions[2],
-            /* nir_lower_idiv generates expensive code */
-            .shortcut_1d_workgroup_id = compiler->devinfo->verx10 >= 125,
+         .lower_workgroup_id_to_index = true,
+         .num_workgroups[0] = producer->info.mesh.ts_mesh_dispatch_dimensions[0],
+         .num_workgroups[1] = producer->info.mesh.ts_mesh_dispatch_dimensions[1],
+         .num_workgroups[2] = producer->info.mesh.ts_mesh_dispatch_dimensions[2],
+         /* nir_lower_idiv generates expensive code */
+         .shortcut_1d_workgroup_id = compiler->devinfo->verx10 >= 125,
       };
 
       NIR_PASS(_, consumer, nir_lower_compute_system_values, &options);
@@ -1609,7 +1610,6 @@ brw_nir_should_vectorize_mem(unsigned align_mul, unsigned align_offset,
          return false;
    }
 
-
    const uint32_t align = nir_combined_align(align_mul, align_offset);
 
    if (align < bit_size / 8)
@@ -1618,10 +1618,10 @@ brw_nir_should_vectorize_mem(unsigned align_mul, unsigned align_offset,
    return true;
 }
 
-static
-bool combine_all_memory_barriers(nir_intrinsic_instr *a,
-                                 nir_intrinsic_instr *b,
-                                 void *data)
+static bool
+combine_all_memory_barriers(nir_intrinsic_instr *a,
+                            nir_intrinsic_instr *b,
+                            void *data)
 {
    /* Combine control barriers with identical memory semantics. This prevents
     * the second barrier generating a spurious, identical fence message as the
@@ -1647,9 +1647,9 @@ bool combine_all_memory_barriers(nir_intrinsic_instr *a,
     * scheduling so that it can take advantage of the different semantics.
     */
    nir_intrinsic_set_memory_modes(a, nir_intrinsic_memory_modes(a) |
-                                     nir_intrinsic_memory_modes(b));
+                                        nir_intrinsic_memory_modes(b));
    nir_intrinsic_set_memory_semantics(a, nir_intrinsic_memory_semantics(a) |
-                                         nir_intrinsic_memory_semantics(b));
+                                            nir_intrinsic_memory_semantics(b));
    nir_intrinsic_set_memory_scope(a, MAX2(nir_intrinsic_memory_scope(a),
                                           nir_intrinsic_memory_scope(b)));
    return true;
@@ -1677,7 +1677,7 @@ get_mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
          assert(util_is_power_of_two_nonzero(align_mul) && align_mul >= 4);
          const unsigned pad = align_offset % 4;
          const unsigned comps32 = MIN2(DIV_ROUND_UP(bytes + pad, 4), 4);
-         return (nir_mem_access_size_align) {
+         return (nir_mem_access_size_align){
             .bit_size = 32,
             .num_components = comps32,
             .align = 4,
@@ -1688,7 +1688,7 @@ get_mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
 
    case nir_intrinsic_load_task_payload:
       if (bytes < 4 || align < 4) {
-         return (nir_mem_access_size_align) {
+         return (nir_mem_access_size_align){
             .bit_size = 32,
             .num_components = 1,
             .align = 4,
@@ -1724,7 +1724,7 @@ get_mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
             bytes = 2;
       }
 
-      return (nir_mem_access_size_align) {
+      return (nir_mem_access_size_align){
          .bit_size = bytes * 8,
          .num_components = 1,
          .align = 1,
@@ -1738,17 +1738,17 @@ get_mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
        * operation.
        */
       if (devinfo->has_lsc && align == 8 && bit_size == 64) {
-         return (nir_mem_access_size_align) {
+         return (nir_mem_access_size_align){
             .bit_size = bit_size,
             .num_components = bytes / 8,
             .align = bit_size / 8,
             .shift = nir_mem_access_shift_method_scalar,
          };
       } else {
-         return (nir_mem_access_size_align) {
+         return (nir_mem_access_size_align){
             .bit_size = 32,
-            .num_components = is_scratch ? 1 :
-                              is_load ? DIV_ROUND_UP(bytes, 4) : bytes / 4,
+            .num_components = is_scratch ? 1 : is_load ? DIV_ROUND_UP(bytes, 4)
+                                                       : bytes / 4,
             .align = 4,
             .shift = nir_mem_access_shift_method_scalar,
          };
@@ -1808,7 +1808,6 @@ brw_vectorize_lower_mem_access(nir_shader *nir,
       }
    }
 
-
    struct brw_mem_access_cb_data cb_data = {
       .devinfo = compiler->devinfo,
    };
@@ -1841,7 +1840,7 @@ brw_vectorize_lower_mem_access(nir_shader *nir,
 static bool
 nir_shader_has_local_variables(const nir_shader *nir)
 {
-   nir_foreach_function_impl(impl, nir) {
+   nir_foreach_function_impl (impl, nir) {
       if (!exec_list_is_empty(&impl->locals))
          return true;
    }
@@ -1911,8 +1910,7 @@ brw_postprocess_nir(nir_shader *nir, const struct brw_compiler *compiler,
       /* Lower integer division by constants before nir_lower_idiv. */
       OPT(nir_opt_idiv_const, 32);
       const nir_lower_idiv_options options = {
-         .allow_fp16 = false
-      };
+         .allow_fp16 = false};
       OPT(nir_lower_idiv, &options);
    }
 
@@ -2001,7 +1999,6 @@ brw_postprocess_nir(nir_shader *nir, const struct brw_compiler *compiler,
       }
    } while (progress);
 
-
    if (OPT(nir_lower_fp16_casts, nir_lower_fp16_split_fp64)) {
       if (OPT(nir_lower_int64)) {
          brw_nir_optimize(nir, devinfo);
@@ -2087,7 +2084,7 @@ brw_postprocess_nir(nir_shader *nir, const struct brw_compiler *compiler,
 
    if (unlikely(debug_enabled)) {
       /* Re-index SSA defs so we print more sensible numbers. */
-      nir_foreach_function_impl(impl, nir) {
+      nir_foreach_function_impl (impl, nir) {
          nir_index_ssa_defs(impl);
       }
 
@@ -2292,15 +2289,11 @@ lsc_op_for_nir_intrinsic(const nir_intrinsic_instr *intrin)
 
    case nir_intrinsic_image_load:
    case nir_intrinsic_bindless_image_load:
-      return nir_intrinsic_image_dim(intrin) == GLSL_SAMPLER_DIM_MS ?
-             LSC_OP_LOAD_CMASK_MSRT :
-             LSC_OP_LOAD_CMASK;
+      return nir_intrinsic_image_dim(intrin) == GLSL_SAMPLER_DIM_MS ? LSC_OP_LOAD_CMASK_MSRT : LSC_OP_LOAD_CMASK;
 
    case nir_intrinsic_image_store:
    case nir_intrinsic_bindless_image_store:
-      return nir_intrinsic_image_dim(intrin) == GLSL_SAMPLER_DIM_MS ?
-             LSC_OP_STORE_CMASK_MSRT :
-             LSC_OP_STORE_CMASK;
+      return nir_intrinsic_image_dim(intrin) == GLSL_SAMPLER_DIM_MS ? LSC_OP_STORE_CMASK_MSRT : LSC_OP_STORE_CMASK;
 
    default:
       assert(nir_intrinsic_has_atomic_op(intrin));
@@ -2336,20 +2329,33 @@ lsc_op_for_nir_intrinsic(const nir_intrinsic_instr *intrin)
       return LSC_OP_ATOMIC_ADD;
    }
 
-   case nir_atomic_op_imin: return LSC_OP_ATOMIC_MIN;
-   case nir_atomic_op_umin: return LSC_OP_ATOMIC_UMIN;
-   case nir_atomic_op_imax: return LSC_OP_ATOMIC_MAX;
-   case nir_atomic_op_umax: return LSC_OP_ATOMIC_UMAX;
-   case nir_atomic_op_iand: return LSC_OP_ATOMIC_AND;
-   case nir_atomic_op_ior:  return LSC_OP_ATOMIC_OR;
-   case nir_atomic_op_ixor: return LSC_OP_ATOMIC_XOR;
-   case nir_atomic_op_xchg: return LSC_OP_ATOMIC_STORE;
-   case nir_atomic_op_cmpxchg: return LSC_OP_ATOMIC_CMPXCHG;
+   case nir_atomic_op_imin:
+      return LSC_OP_ATOMIC_MIN;
+   case nir_atomic_op_umin:
+      return LSC_OP_ATOMIC_UMIN;
+   case nir_atomic_op_imax:
+      return LSC_OP_ATOMIC_MAX;
+   case nir_atomic_op_umax:
+      return LSC_OP_ATOMIC_UMAX;
+   case nir_atomic_op_iand:
+      return LSC_OP_ATOMIC_AND;
+   case nir_atomic_op_ior:
+      return LSC_OP_ATOMIC_OR;
+   case nir_atomic_op_ixor:
+      return LSC_OP_ATOMIC_XOR;
+   case nir_atomic_op_xchg:
+      return LSC_OP_ATOMIC_STORE;
+   case nir_atomic_op_cmpxchg:
+      return LSC_OP_ATOMIC_CMPXCHG;
 
-   case nir_atomic_op_fmin: return LSC_OP_ATOMIC_FMIN;
-   case nir_atomic_op_fmax: return LSC_OP_ATOMIC_FMAX;
-   case nir_atomic_op_fcmpxchg: return LSC_OP_ATOMIC_FCMPXCHG;
-   case nir_atomic_op_fadd: return LSC_OP_ATOMIC_FADD;
+   case nir_atomic_op_fmin:
+      return LSC_OP_ATOMIC_FMIN;
+   case nir_atomic_op_fmax:
+      return LSC_OP_ATOMIC_FMAX;
+   case nir_atomic_op_fcmpxchg:
+      return LSC_OP_ATOMIC_FCMPXCHG;
+   case nir_atomic_op_fadd:
+      return LSC_OP_ATOMIC_FADD;
 
    default:
       unreachable("Unsupported NIR atomic intrinsic");
@@ -2360,18 +2366,30 @@ enum brw_reg_type
 brw_type_for_base_type(enum glsl_base_type base_type)
 {
    switch (base_type) {
-   case GLSL_TYPE_UINT:      return BRW_TYPE_UD;
-   case GLSL_TYPE_INT:       return BRW_TYPE_D;
-   case GLSL_TYPE_FLOAT:     return BRW_TYPE_F;
-   case GLSL_TYPE_FLOAT16:   return BRW_TYPE_HF;
-   case GLSL_TYPE_BFLOAT16:  return BRW_TYPE_BF;
-   case GLSL_TYPE_DOUBLE:    return BRW_TYPE_DF;
-   case GLSL_TYPE_UINT16:    return BRW_TYPE_UW;
-   case GLSL_TYPE_INT16:     return BRW_TYPE_W;
-   case GLSL_TYPE_UINT8:     return BRW_TYPE_UB;
-   case GLSL_TYPE_INT8:      return BRW_TYPE_B;
-   case GLSL_TYPE_UINT64:    return BRW_TYPE_UQ;
-   case GLSL_TYPE_INT64:     return BRW_TYPE_Q;
+   case GLSL_TYPE_UINT:
+      return BRW_TYPE_UD;
+   case GLSL_TYPE_INT:
+      return BRW_TYPE_D;
+   case GLSL_TYPE_FLOAT:
+      return BRW_TYPE_F;
+   case GLSL_TYPE_FLOAT16:
+      return BRW_TYPE_HF;
+   case GLSL_TYPE_BFLOAT16:
+      return BRW_TYPE_BF;
+   case GLSL_TYPE_DOUBLE:
+      return BRW_TYPE_DF;
+   case GLSL_TYPE_UINT16:
+      return BRW_TYPE_UW;
+   case GLSL_TYPE_INT16:
+      return BRW_TYPE_W;
+   case GLSL_TYPE_UINT8:
+      return BRW_TYPE_UB;
+   case GLSL_TYPE_INT8:
+      return BRW_TYPE_B;
+   case GLSL_TYPE_UINT64:
+      return BRW_TYPE_UQ;
+   case GLSL_TYPE_INT64:
+      return BRW_TYPE_Q;
 
    default:
       unreachable("invalid base type");
@@ -2427,12 +2445,12 @@ brw_nir_create_passthrough_tcs(void *mem_ctx, const struct brw_compiler *compile
       compiler->nir_options[MESA_SHADER_TESS_CTRL];
 
    uint64_t inputs_read = key->outputs_written &
-      ~(VARYING_BIT_TESS_LEVEL_INNER | VARYING_BIT_TESS_LEVEL_OUTER);
+                          ~(VARYING_BIT_TESS_LEVEL_INNER | VARYING_BIT_TESS_LEVEL_OUTER);
 
    unsigned locations[64];
    unsigned num_locations = 0;
 
-   u_foreach_bit64(varying, inputs_read)
+   u_foreach_bit64 (varying, inputs_read)
       locations[num_locations++] = varying;
 
    nir_shader *nir =
@@ -2453,7 +2471,7 @@ brw_nir_create_passthrough_tcs(void *mem_ctx, const struct brw_compiler *compile
 
 nir_def *
 brw_nir_load_global_const(nir_builder *b, nir_intrinsic_instr *load,
-      nir_def *base_addr, unsigned off)
+                          nir_def *base_addr, unsigned off)
 {
    assert(load->intrinsic == nir_intrinsic_load_push_constant ||
           load->intrinsic == nir_intrinsic_load_uniform);
@@ -2490,7 +2508,7 @@ brw_nir_load_global_const(nir_builder *b, nir_intrinsic_instr *load,
    } else {
       nir_def *offset32 =
          nir_iadd_imm(b, load->src[0].ssa,
-                         off + nir_intrinsic_base(load));
+                      off + nir_intrinsic_base(load));
       nir_def *addr = nir_iadd(b, base_addr, nir_u2u64(b, offset32));
       sysval = nir_load_global_constant(b, addr, byte_size,
                                         load->num_components, bit_size);
@@ -2517,13 +2535,13 @@ brw_nir_get_var_type(const struct nir_shader *nir, nir_variable *var)
 bool
 brw_nir_uses_inline_data(nir_shader *shader)
 {
-   nir_foreach_function_impl(impl, shader) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, shader) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
-            nir_intrinsic_instr *intrin  = nir_instr_as_intrinsic(instr);
+            nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
             if (intrin->intrinsic != nir_intrinsic_load_inline_data_intel)
                continue;
 
@@ -2555,7 +2573,7 @@ brw_nir_move_interpolation_to_top(nir_shader *nir)
 {
    bool progress = false;
 
-   nir_foreach_function_impl(impl, nir) {
+   nir_foreach_function_impl (impl, nir) {
       nir_block *top = nir_start_block(impl);
       nir_cursor cursor = nir_before_instr(nir_block_first_instr(top));
       bool impl_progress = false;
@@ -2564,7 +2582,7 @@ brw_nir_move_interpolation_to_top(nir_shader *nir)
            block != NULL;
            block = nir_block_cf_tree_next(block)) {
 
-         nir_foreach_instr_safe(instr, block) {
+         nir_foreach_instr_safe (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -2583,8 +2601,7 @@ brw_nir_move_interpolation_to_top(nir_shader *nir)
             nir_instr *move[3] = {
                &bary_intrinsic->instr,
                intrin->src[1].ssa->parent_instr,
-               instr
-            };
+               instr};
 
             for (unsigned i = 0; i < ARRAY_SIZE(move); i++)
                nir_instr_move(cursor, move[i]);
@@ -2647,7 +2664,7 @@ bool
 brw_nir_lower_simd(nir_shader *nir, unsigned dispatch_width)
 {
    return nir_shader_lower_instructions(nir, filter_simd, lower_simd,
-                                 (void *)(uintptr_t)dispatch_width);
+                                        (void *)(uintptr_t)dispatch_width);
 }
 
 nir_variable *
@@ -2658,7 +2675,7 @@ brw_nir_find_complete_variable_with_location(nir_shader *shader,
    nir_variable *best_var = NULL;
    unsigned last_size = 0;
 
-   nir_foreach_variable_with_modes(var, shader, mode) {
+   nir_foreach_variable_with_modes (var, shader, mode) {
       if (var->data.location != location)
          continue;
 

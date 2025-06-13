@@ -24,10 +24,10 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #include "elk_compiler.h"
 #include "elk_disasm.h"
@@ -80,15 +80,17 @@ struct elk_ff_gs_compile {
  *
  * - The thread will need to use the destination_indices register.
  */
-static void elk_ff_gs_alloc_regs(struct elk_ff_gs_compile *c,
-                                 GLuint nr_verts,
-                                 bool sol_program)
+static void
+elk_ff_gs_alloc_regs(struct elk_ff_gs_compile *c,
+                     GLuint nr_verts,
+                     bool sol_program)
 {
-   GLuint i = 0,j;
+   GLuint i = 0, j;
 
    /* Register usage is static, precompute here:
     */
-   c->reg.R0 = retype(elk_vec8_grf(i, 0), ELK_REGISTER_TYPE_UD); i++;
+   c->reg.R0 = retype(elk_vec8_grf(i, 0), ELK_REGISTER_TYPE_UD);
+   i++;
 
    /* Streamed vertex buffer indices */
    if (sol_program)
@@ -113,7 +115,6 @@ static void elk_ff_gs_alloc_regs(struct elk_ff_gs_compile *c,
    c->prog_data->total_grf = i;
 }
 
-
 /**
  * Set up the initial value of c->reg.header register based on c->reg.R0.
  *
@@ -128,7 +129,8 @@ static void elk_ff_gs_alloc_regs(struct elk_ff_gs_compile *c,
  * This function sets up the above data by copying by copying the contents of
  * R0 to the header register.
  */
-static void elk_ff_gs_initialize_header(struct elk_ff_gs_compile *c)
+static void
+elk_ff_gs_initialize_header(struct elk_ff_gs_compile *c)
 {
    struct elk_codegen *p = &c->func;
    elk_MOV(p, c->reg.header, c->reg.R0);
@@ -141,8 +143,9 @@ static void elk_ff_gs_initialize_header(struct elk_ff_gs_compile *c)
  * PrimEnd, Increment CL_INVOCATIONS, and SONumPrimsWritten, many of which we
  * need to be able to update on a per-vertex basis.
  */
-static void elk_ff_gs_overwrite_header_dw2(struct elk_ff_gs_compile *c,
-                                           unsigned dw2)
+static void
+elk_ff_gs_overwrite_header_dw2(struct elk_ff_gs_compile *c,
+                               unsigned dw2)
 {
    struct elk_codegen *p = &c->func;
    elk_MOV(p, get_element_ud(c->reg.header, 2), elk_imm_ud(dw2));
@@ -156,7 +159,8 @@ static void elk_ff_gs_overwrite_header_dw2(struct elk_ff_gs_compile *c,
  * DWORD 2.  So this function extracts the primitive type field, bitshifts it
  * appropriately, and stores it in c->reg.header.
  */
-static void elk_ff_gs_overwrite_header_dw2_from_r0(struct elk_ff_gs_compile *c)
+static void
+elk_ff_gs_overwrite_header_dw2_from_r0(struct elk_ff_gs_compile *c)
 {
    struct elk_codegen *p = &c->func;
    elk_AND(p, get_element_ud(c->reg.header, 2), get_element_ud(c->reg.R0, 2),
@@ -171,14 +175,14 @@ static void elk_ff_gs_overwrite_header_dw2_from_r0(struct elk_ff_gs_compile *c)
  * This is used to set/unset the "PrimStart" and "PrimEnd" flags appropriately
  * for each vertex.
  */
-static void elk_ff_gs_offset_header_dw2(struct elk_ff_gs_compile *c,
-                                        int offset)
+static void
+elk_ff_gs_offset_header_dw2(struct elk_ff_gs_compile *c,
+                            int offset)
 {
    struct elk_codegen *p = &c->func;
    elk_ADD(p, get_element_d(c->reg.header, 2), get_element_d(c->reg.header, 2),
            elk_imm_d(offset));
 }
-
 
 /**
  * Emit a vertex using the URB_WRITE message.  Use the contents of
@@ -192,9 +196,10 @@ static void elk_ff_gs_offset_header_dw2(struct elk_ff_gs_compile *c,
  * will be stored in DWORD 0 of c->reg.header for use in the next URB_WRITE
  * message.
  */
-static void elk_ff_gs_emit_vue(struct elk_ff_gs_compile *c,
-                               struct elk_reg vert,
-                               bool last)
+static void
+elk_ff_gs_emit_vue(struct elk_ff_gs_compile *c,
+                   struct elk_reg vert,
+                   bool last)
 {
    struct elk_codegen *p = &c->func;
    int write_offset = 0;
@@ -224,14 +229,14 @@ static void elk_ff_gs_emit_vue(struct elk_ff_gs_compile *c,
          flags = ELK_URB_WRITE_ALLOCATE_COMPLETE;
       elk_urb_WRITE(p,
                     (flags & ELK_URB_WRITE_ALLOCATE) ? c->reg.temp
-                    : retype(elk_null_reg(), ELK_REGISTER_TYPE_UD),
+                                                     : retype(elk_null_reg(), ELK_REGISTER_TYPE_UD),
                     0,
                     c->reg.header,
                     flags,
                     write_len + 1, /* msg length */
                     (flags & ELK_URB_WRITE_ALLOCATE) ? 1
-                    : 0, /* response length */
-                    write_offset,  /* urb offset */
+                                                     : 0, /* response length */
+                    write_offset,                         /* urb offset */
                     ELK_URB_SWIZZLE_NONE);
       write_offset += write_len;
    } while (!complete);
@@ -252,7 +257,8 @@ static void elk_ff_gs_emit_vue(struct elk_ff_gs_compile *c,
  * the allocated URB entry (which will be needed by the URB_WRITE meesage that
  * follows).
  */
-static void elk_ff_gs_ff_sync(struct elk_ff_gs_compile *c, int num_prim)
+static void
+elk_ff_gs_ff_sync(struct elk_ff_gs_compile *c, int num_prim)
 {
    struct elk_codegen *p = &c->func;
 
@@ -268,10 +274,9 @@ static void elk_ff_gs_ff_sync(struct elk_ff_gs_compile *c, int num_prim)
            get_element_ud(c->reg.temp, 0));
 }
 
-
 static void
 elk_ff_gs_quads(struct elk_ff_gs_compile *c,
-		const struct elk_ff_gs_prog_key *key)
+                const struct elk_ff_gs_prog_key *key)
 {
    elk_ff_gs_alloc_regs(c, 4, false);
    elk_ff_gs_initialize_header(c);
@@ -281,8 +286,7 @@ elk_ff_gs_quads(struct elk_ff_gs_compile *c,
    if (c->func.devinfo->ver == 5)
       elk_ff_gs_ff_sync(c, 1);
    elk_ff_gs_overwrite_header_dw2(
-      c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT)
-          | URB_WRITE_PRIM_START));
+      c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT) | URB_WRITE_PRIM_START));
    if (key->pv_first) {
       elk_ff_gs_emit_vue(c, c->reg.vertex[0], 0);
       elk_ff_gs_overwrite_header_dw2(
@@ -290,19 +294,16 @@ elk_ff_gs_quads(struct elk_ff_gs_compile *c,
       elk_ff_gs_emit_vue(c, c->reg.vertex[1], 0);
       elk_ff_gs_emit_vue(c, c->reg.vertex[2], 0);
       elk_ff_gs_overwrite_header_dw2(
-         c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT)
-             | URB_WRITE_PRIM_END));
+         c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT) | URB_WRITE_PRIM_END));
       elk_ff_gs_emit_vue(c, c->reg.vertex[3], 1);
-   }
-   else {
+   } else {
       elk_ff_gs_emit_vue(c, c->reg.vertex[3], 0);
       elk_ff_gs_overwrite_header_dw2(
          c, _3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT);
       elk_ff_gs_emit_vue(c, c->reg.vertex[0], 0);
       elk_ff_gs_emit_vue(c, c->reg.vertex[1], 0);
       elk_ff_gs_overwrite_header_dw2(
-         c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT)
-             | URB_WRITE_PRIM_END));
+         c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT) | URB_WRITE_PRIM_END));
       elk_ff_gs_emit_vue(c, c->reg.vertex[2], 1);
    }
 }
@@ -317,8 +318,7 @@ elk_ff_gs_quad_strip(struct elk_ff_gs_compile *c,
    if (c->func.devinfo->ver == 5)
       elk_ff_gs_ff_sync(c, 1);
    elk_ff_gs_overwrite_header_dw2(
-      c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT)
-          | URB_WRITE_PRIM_START));
+      c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT) | URB_WRITE_PRIM_START));
    if (key->pv_first) {
       elk_ff_gs_emit_vue(c, c->reg.vertex[0], 0);
       elk_ff_gs_overwrite_header_dw2(
@@ -326,24 +326,22 @@ elk_ff_gs_quad_strip(struct elk_ff_gs_compile *c,
       elk_ff_gs_emit_vue(c, c->reg.vertex[1], 0);
       elk_ff_gs_emit_vue(c, c->reg.vertex[2], 0);
       elk_ff_gs_overwrite_header_dw2(
-         c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT)
-             | URB_WRITE_PRIM_END));
+         c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT) | URB_WRITE_PRIM_END));
       elk_ff_gs_emit_vue(c, c->reg.vertex[3], 1);
-   }
-   else {
+   } else {
       elk_ff_gs_emit_vue(c, c->reg.vertex[2], 0);
       elk_ff_gs_overwrite_header_dw2(
          c, _3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT);
       elk_ff_gs_emit_vue(c, c->reg.vertex[3], 0);
       elk_ff_gs_emit_vue(c, c->reg.vertex[0], 0);
       elk_ff_gs_overwrite_header_dw2(
-         c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT)
-             | URB_WRITE_PRIM_END));
+         c, ((_3DPRIM_POLYGON << URB_WRITE_PRIM_TYPE_SHIFT) | URB_WRITE_PRIM_END));
       elk_ff_gs_emit_vue(c, c->reg.vertex[1], 1);
    }
 }
 
-static void elk_ff_gs_lines(struct elk_ff_gs_compile *c)
+static void
+elk_ff_gs_lines(struct elk_ff_gs_compile *c)
 {
    elk_ff_gs_alloc_regs(c, 2, false);
    elk_ff_gs_initialize_header(c);
@@ -351,12 +349,10 @@ static void elk_ff_gs_lines(struct elk_ff_gs_compile *c)
    if (c->func.devinfo->ver == 5)
       elk_ff_gs_ff_sync(c, 1);
    elk_ff_gs_overwrite_header_dw2(
-      c, ((_3DPRIM_LINESTRIP << URB_WRITE_PRIM_TYPE_SHIFT)
-          | URB_WRITE_PRIM_START));
+      c, ((_3DPRIM_LINESTRIP << URB_WRITE_PRIM_TYPE_SHIFT) | URB_WRITE_PRIM_START));
    elk_ff_gs_emit_vue(c, c->reg.vertex[0], 0);
    elk_ff_gs_overwrite_header_dw2(
-      c, ((_3DPRIM_LINESTRIP << URB_WRITE_PRIM_TYPE_SHIFT)
-          | URB_WRITE_PRIM_END));
+      c, ((_3DPRIM_LINESTRIP << URB_WRITE_PRIM_TYPE_SHIFT) | URB_WRITE_PRIM_END));
    elk_ff_gs_emit_vue(c, c->reg.vertex[1], 1);
 }
 
@@ -389,10 +385,10 @@ gfx6_sol_program(struct elk_ff_gs_compile *c, const struct elk_ff_gs_prog_key *k
        * Make sure that the buffers have enough room for all the vertices.
        */
       elk_ADD(p, get_element_ud(c->reg.temp, 0),
-                 get_element_ud(c->reg.SVBI, 0), elk_imm_ud(num_verts));
+              get_element_ud(c->reg.SVBI, 0), elk_imm_ud(num_verts));
       elk_CMP(p, vec1(elk_null_reg()), ELK_CONDITIONAL_LE,
-                 get_element_ud(c->reg.temp, 0),
-                 get_element_ud(c->reg.SVBI, 4));
+              get_element_ud(c->reg.temp, 0),
+              get_element_ud(c->reg.SVBI, 4));
       elk_IF(p, ELK_EXECUTE_1);
 
       /* Compute the destination indices to write to.  Usually we use SVBI[0]
@@ -470,7 +466,8 @@ gfx6_sol_program(struct elk_ff_gs_compile *c, const struct elk_ff_gs_prog_key *k
             vertex_slot.subnr = (slot % 2) * 16;
             /* gl_PointSize is stored in VARYING_SLOT_PSIZ.w. */
             vertex_slot.swizzle = varying == VARYING_SLOT_PSIZ
-               ? ELK_SWIZZLE_WWWW : key->transform_feedback_swizzles[binding];
+                                     ? ELK_SWIZZLE_WWWW
+                                     : key->transform_feedback_swizzles[binding];
             elk_set_default_access_mode(p, ELK_ALIGN_16);
             elk_push_insn_state(p);
             elk_set_default_exec_size(p, ELK_EXECUTE_4);
@@ -482,10 +479,10 @@ gfx6_sol_program(struct elk_ff_gs_compile *c, const struct elk_ff_gs_prog_key *k
             elk_set_default_access_mode(p, ELK_ALIGN_1);
             elk_svb_write(p,
                           final_write ? c->reg.temp : elk_null_reg(), /* dest */
-                          1, /* msg_reg_nr */
-                          c->reg.header, /* src0 */
-                          ELK_GFX6_SOL_BINDING_START + binding, /* binding_table_index */
-                          final_write); /* send_commit_msg */
+                          1,                                          /* msg_reg_nr */
+                          c->reg.header,                              /* src0 */
+                          ELK_GFX6_SOL_BINDING_START + binding,       /* binding_table_index */
+                          final_write);                               /* send_commit_msg */
          }
       }
       elk_ENDIF(p);
@@ -561,11 +558,11 @@ gfx6_sol_program(struct elk_ff_gs_compile *c, const struct elk_ff_gs_prog_key *k
 
 const unsigned *
 elk_compile_ff_gs_prog(struct elk_compiler *compiler,
-		       void *mem_ctx,
-		       const struct elk_ff_gs_prog_key *key,
-		       struct elk_ff_gs_prog_data *prog_data,
-		       struct intel_vue_map *vue_map,
-		       unsigned *final_assembly_size)
+                       void *mem_ctx,
+                       const struct elk_ff_gs_prog_key *key,
+                       struct elk_ff_gs_prog_data *prog_data,
+                       struct intel_vue_map *vue_map,
+                       unsigned *final_assembly_size)
 {
    struct elk_ff_gs_compile c;
    const GLuint *program;
@@ -574,7 +571,7 @@ elk_compile_ff_gs_prog(struct elk_compiler *compiler,
 
    c.key = *key;
    c.vue_map = *vue_map;
-   c.nr_regs = (c.vue_map.num_slots + 1)/2;
+   c.nr_regs = (c.vue_map.num_slots + 1) / 2;
    c.prog_data = prog_data;
 
    mem_ctx = ralloc_context(NULL);
@@ -631,13 +628,13 @@ elk_compile_ff_gs_prog(struct elk_compiler *compiler,
        */
       switch (key->primitive) {
       case _3DPRIM_QUADLIST:
-         elk_ff_gs_quads( &c, key );
+         elk_ff_gs_quads(&c, key);
          break;
       case _3DPRIM_QUADSTRIP:
-         elk_ff_gs_quad_strip( &c, key );
+         elk_ff_gs_quad_strip(&c, key);
          break;
       case _3DPRIM_LINELOOP:
-         elk_ff_gs_lines( &c );
+         elk_ff_gs_lines(&c);
          break;
       default:
          return NULL;
@@ -655,8 +652,7 @@ elk_compile_ff_gs_prog(struct elk_compiler *compiler,
       elk_disassemble_with_labels(&compiler->isa, c.func.store,
                                   0, *final_assembly_size, stderr);
       fprintf(stderr, "\n");
-    }
+   }
 
    return program;
 }
-

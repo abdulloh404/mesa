@@ -35,7 +35,7 @@ static inline brw_reg offset(const brw_reg &, const brw_builder &,
  * Toolbox to assemble an BRW IR program out of individual instructions.
  */
 class brw_builder {
-public:
+ public:
    /**
     * Construct an brw_builder that inserts instructions
     * at the end of \p shader. The \p dispatch_width gives
@@ -43,12 +43,12 @@ public:
     * dispatch_width.
     */
    brw_builder(brw_shader *shader,
-               unsigned dispatch_width) :
-      shader(shader), block(NULL), cursor(NULL),
-      _dispatch_width(dispatch_width),
-      _group(0),
-      force_writemask_all(false),
-      annotation()
+               unsigned dispatch_width)
+       : shader(shader), block(NULL), cursor(NULL),
+         _dispatch_width(dispatch_width),
+         _group(0),
+         force_writemask_all(false),
+         annotation()
    {
       if (shader)
          cursor = (exec_node *)&shader->instructions.tail_sentinel;
@@ -58,8 +58,8 @@ public:
     * Construct an brw_builder that inserts instructions into \p shader,
     * using its dispatch width.
     */
-   explicit brw_builder(brw_shader *s = NULL) :
-      brw_builder(s, s ? s->dispatch_width : 0)
+   explicit brw_builder(brw_shader *s = NULL)
+       : brw_builder(s, s ? s->dispatch_width : 0)
    {
    }
 
@@ -69,11 +69,11 @@ public:
     * execution controls and debug annotation are initialized from the
     * instruction passed as argument.
     */
-   explicit brw_builder(brw_inst *inst) :
-      shader(inst->block->cfg->s), block(inst->block), cursor(inst),
-      _dispatch_width(inst->exec_size),
-      _group(inst->group),
-      force_writemask_all(inst->force_writemask_all)
+   explicit brw_builder(brw_inst *inst)
+       : shader(inst->block->cfg->s), block(inst->block), cursor(inst),
+         _dispatch_width(inst->exec_size),
+         _group(inst->group),
+         force_writemask_all(inst->force_writemask_all)
    {
 #ifndef NDEBUG
       annotation.str = inst->annotation;
@@ -263,7 +263,7 @@ public:
    brw_inst *
    emit(const brw_inst &inst) const
    {
-      return emit(new(shader->mem_ctx) brw_inst(inst));
+      return emit(new (shader->mem_ctx) brw_inst(inst));
    }
 
    /**
@@ -301,7 +301,7 @@ public:
         const brw_reg &src1) const
    {
       return emit(brw_inst(opcode, dispatch_width(), dst,
-                              src0, src1));
+                           src0, src1));
    }
 
    /**
@@ -317,13 +317,13 @@ public:
       case BRW_OPCODE_MAD:
       case BRW_OPCODE_LRP:
          return emit(brw_inst(opcode, dispatch_width(), dst,
-                                 fix_3src_operand(src0),
-                                 fix_3src_operand(src1),
-                                 fix_3src_operand(src2)));
+                              fix_3src_operand(src0),
+                              fix_3src_operand(src1),
+                              fix_3src_operand(src2)));
 
       default:
          return emit(brw_inst(opcode, dispatch_width(), dst,
-                                 src0, src1, src2));
+                              src0, src1, src2));
       }
    }
 
@@ -411,8 +411,7 @@ public:
        * lowering. Munge size_written here to match the allocated size of
        * chan_index.
        */
-      exec_all().emit(SHADER_OPCODE_FIND_LIVE_CHANNEL, chan_index)
-         ->size_written = chan_index.component_size(xbld.dispatch_width());
+      exec_all().emit(SHADER_OPCODE_FIND_LIVE_CHANNEL, chan_index)->size_written = chan_index.component_size(xbld.dispatch_width());
 
       return BROADCAST(src, component(chan_index, 0));
    }
@@ -438,7 +437,7 @@ public:
    {
       assert(old_inst->dst.file == VGRF);
       brw_inst *inst = emit(SHADER_OPCODE_UNDEF,
-                               retype(old_inst->dst, BRW_TYPE_UD));
+                            retype(old_inst->dst, BRW_TYPE_UD));
       inst->size_written = old_inst->size_written;
 
       return inst;
@@ -459,25 +458,26 @@ public:
     * Assorted arithmetic ops.
     * @{
     */
-#define _ALU1(prefix, op)                                \
-   brw_inst *                                          \
+#define _ALU1(prefix, op)                               \
+   brw_inst *                                           \
    op(const brw_reg &dst, const brw_reg &src0) const    \
-   {                                                  \
-      assert(_dispatch_width == 1 ||                  \
-             (dst.file >= VGRF && dst.stride != 0) || \
-             (dst.file < VGRF && dst.hstride != 0));  \
-      return emit(prefix##op, dst, src0);             \
-   }                                                  \
-   brw_reg                                             \
+   {                                                    \
+      assert(_dispatch_width == 1 ||                    \
+             (dst.file >= VGRF && dst.stride != 0) ||   \
+             (dst.file < VGRF && dst.hstride != 0));    \
+      return emit(prefix##op, dst, src0);               \
+   }                                                    \
+   brw_reg                                              \
    op(const brw_reg &src0, brw_inst **out = NULL) const \
-   {                                                  \
-      brw_reg dst = vgrf(src0.type);                  \
-      emit_undef_for_partial_reg(dst);                \
-      brw_inst *inst = op(dst, src0);                 \
-      if (out) *out = inst;                           \
-      return inst->dst;                               \
+   {                                                    \
+      brw_reg dst = vgrf(src0.type);                    \
+      emit_undef_for_partial_reg(dst);                  \
+      brw_inst *inst = op(dst, src0);                   \
+      if (out)                                          \
+         *out = inst;                                   \
+      return inst->dst;                                 \
    }
-#define ALU1(op) _ALU1(BRW_OPCODE_, op)
+#define ALU1(op)  _ALU1(BRW_OPCODE_, op)
 #define VIRT1(op) _ALU1(SHADER_OPCODE_, op)
 
    brw_inst *
@@ -493,50 +493,52 @@ public:
       brw_reg dst = vgrf(inferred_dst_type);
       emit_undef_for_partial_reg(dst);
       brw_inst *inst = alu2(op, dst, src0, src1);
-      if (out) *out = inst;
+      if (out)
+         *out = inst;
       return inst->dst;
    }
 
 #define _ALU2(prefix, op)                                                    \
-   brw_inst *                                                              \
+   brw_inst *                                                                \
    op(const brw_reg &dst, const brw_reg &src0, const brw_reg &src1) const    \
-   {                                                                      \
-      return alu2(prefix##op, dst, src0, src1);                           \
-   }                                                                      \
-   brw_reg                                                                 \
+   {                                                                         \
+      return alu2(prefix##op, dst, src0, src1);                              \
+   }                                                                         \
+   brw_reg                                                                   \
    op(const brw_reg &src0, const brw_reg &src1, brw_inst **out = NULL) const \
-   {                                                                      \
-      return alu2(prefix##op, src0, src1, out);                           \
+   {                                                                         \
+      return alu2(prefix##op, src0, src1, out);                              \
    }
-#define ALU2(op) _ALU2(BRW_OPCODE_, op)
+#define ALU2(op)  _ALU2(BRW_OPCODE_, op)
 #define VIRT2(op) _ALU2(SHADER_OPCODE_, op)
 
-#define ALU2_ACC(op)                                                    \
-   brw_inst *                                                     \
+#define ALU2_ACC(op)                                                      \
+   brw_inst *                                                             \
    op(const brw_reg &dst, const brw_reg &src0, const brw_reg &src1) const \
-   {                                                                 \
-      brw_inst *inst = emit(BRW_OPCODE_##op, dst, src0, src1);    \
-      inst->writes_accumulator = true;                               \
-      return inst;                                                   \
+   {                                                                      \
+      brw_inst *inst = emit(BRW_OPCODE_##op, dst, src0, src1);            \
+      inst->writes_accumulator = true;                                    \
+      return inst;                                                        \
    }
 
-#define ALU3(op)                                                        \
-   brw_inst *                                                     \
-   op(const brw_reg &dst, const brw_reg &src0, const brw_reg &src1,  \
-      const brw_reg &src2) const                                     \
-   {                                                                 \
-      return emit(BRW_OPCODE_##op, dst, src0, src1, src2);           \
-   }                                                                 \
-   brw_reg                                                           \
-   op(const brw_reg &src0, const brw_reg &src1, const brw_reg &src2, \
+#define ALU3(op)                                                      \
+   brw_inst *                                                         \
+   op(const brw_reg &dst, const brw_reg &src0, const brw_reg &src1,   \
+      const brw_reg &src2) const                                      \
+   {                                                                  \
+      return emit(BRW_OPCODE_##op, dst, src0, src1, src2);            \
+   }                                                                  \
+   brw_reg                                                            \
+   op(const brw_reg &src0, const brw_reg &src1, const brw_reg &src2,  \
       brw_inst **out = NULL) const                                    \
-   {                                                                 \
-      enum brw_reg_type inferred_dst_type =                          \
-         brw_type_larger_of(brw_type_larger_of(src0.type, src1.type),\
-                            src2.type);                              \
+   {                                                                  \
+      enum brw_reg_type inferred_dst_type =                           \
+         brw_type_larger_of(brw_type_larger_of(src0.type, src1.type), \
+                            src2.type);                               \
       brw_inst *inst = op(vgrf(inferred_dst_type), src0, src1, src2); \
-      if (out) *out = inst;                                          \
-      return inst->dst;                                              \
+      if (out)                                                        \
+         *out = inst;                                                 \
+      return inst->dst;                                               \
    }
 
    ALU3(ADD3)
@@ -633,9 +635,7 @@ public:
        * point comparisons.
        */
       const enum brw_reg_type type =
-         dst.is_null() ?
-         src0.type :
-         brw_type_with_size(src0.type, brw_type_size_bits(dst.type));
+         dst.is_null() ? src0.type : brw_type_with_size(src0.type, brw_type_size_bits(dst.type));
 
       return set_condmod(condition,
                          emit(BRW_OPCODE_CMP, retype(dst, type),
@@ -659,9 +659,7 @@ public:
        * point comparisons.
        */
       const enum brw_reg_type type =
-         dst.is_null() ?
-         src0.type :
-         brw_type_with_size(src0.type, brw_type_size_bits(dst.type));
+         dst.is_null() ? src0.type : brw_type_with_size(src0.type, brw_type_size_bits(dst.type));
 
       return set_condmod(condition,
                          emit(BRW_OPCODE_CMPN, retype(dst, type),
@@ -747,7 +745,7 @@ public:
       assert(dst.file == VGRF);
       assert(dst.offset % REG_SIZE == 0);
       brw_inst *inst = emit(SHADER_OPCODE_UNDEF,
-                               retype(dst, BRW_TYPE_UD));
+                            retype(dst, BRW_TYPE_UD));
       inst->size_written = shader->alloc.sizes[dst.nr] * REG_SIZE - dst.offset;
 
       return inst;
@@ -800,13 +798,13 @@ public:
       brw_reg vec4_result = vgrf(BRW_TYPE_F, 4);
 
       brw_reg srcs[PULL_VARYING_CONSTANT_SRCS];
-      srcs[PULL_VARYING_CONSTANT_SRC_SURFACE]        = surface;
+      srcs[PULL_VARYING_CONSTANT_SRC_SURFACE] = surface;
       srcs[PULL_VARYING_CONSTANT_SRC_SURFACE_HANDLE] = surface_handle;
-      srcs[PULL_VARYING_CONSTANT_SRC_OFFSET]         = total_offset;
-      srcs[PULL_VARYING_CONSTANT_SRC_ALIGNMENT]      = brw_imm_ud(alignment);
+      srcs[PULL_VARYING_CONSTANT_SRC_OFFSET] = total_offset;
+      srcs[PULL_VARYING_CONSTANT_SRC_ALIGNMENT] = brw_imm_ud(alignment);
 
       brw_inst *inst = emit(FS_OPCODE_VARYING_PULL_CONSTANT_LOAD_LOGICAL,
-                           vec4_result, srcs, PULL_VARYING_CONSTANT_SRCS);
+                            vec4_result, srcs, PULL_VARYING_CONSTANT_SRCS);
       inst->size_written = 4 * vec4_result.component_size(inst->exec_size);
 
       shuffle_from_32bit_read(dst, vec4_result, 0, components);
@@ -853,8 +851,7 @@ public:
       /* BROADCAST will only write a single component after lowering. Munge
        * size_written here to match the allocated size of dst.
        */
-      exec_all().emit(SHADER_OPCODE_BROADCAST, dst, value, index)
-         ->size_written = dst.component_size(xbld.dispatch_width());
+      exec_all().emit(SHADER_OPCODE_BROADCAST, dst, value, index)->size_written = dst.component_size(xbld.dispatch_width());
 
       return component(dst, 0);
    }
@@ -884,17 +881,33 @@ public:
       assert(shader->alloc.sizes[inst->dst.nr] * REG_SIZE == inst->size_written);
       assert(!inst->is_partial_write());
 
-      if (out) *out = inst;
+      if (out)
+         *out = inst;
       return retype(inst->dst, src0.type);
    }
 
    brw_shader *shader;
 
-   brw_inst *BREAK()    const { return emit(BRW_OPCODE_BREAK); }
-   brw_inst *ELSE()     const { return emit(BRW_OPCODE_ELSE); }
-   brw_inst *ENDIF()    const { return emit(BRW_OPCODE_ENDIF); }
-   brw_inst *NOP()      const { return emit(BRW_OPCODE_NOP); }
-   brw_inst *CONTINUE() const { return emit(BRW_OPCODE_CONTINUE); }
+   brw_inst *BREAK() const
+   {
+      return emit(BRW_OPCODE_BREAK);
+   }
+   brw_inst *ELSE() const
+   {
+      return emit(BRW_OPCODE_ELSE);
+   }
+   brw_inst *ENDIF() const
+   {
+      return emit(BRW_OPCODE_ENDIF);
+   }
+   brw_inst *NOP() const
+   {
+      return emit(BRW_OPCODE_NOP);
+   }
+   brw_inst *CONTINUE() const
+   {
+      return emit(BRW_OPCODE_CONTINUE);
+   }
 
    brw_inst *
    IF(brw_predicate predicate = BRW_PREDICATE_NORMAL) const
@@ -921,11 +934,12 @@ public:
       emit(SHADER_OPCODE_FLOW);
    }
 
-   bool has_writemask_all() const {
+   bool has_writemask_all() const
+   {
       return force_writemask_all;
    }
 
-private:
+ private:
    /**
     * Workaround for negation of UD registers.  See comment in
     * brw_generator::generate_code() for more details.

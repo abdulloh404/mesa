@@ -64,13 +64,13 @@
 #include "nir_worklist.h"
 
 static nir_instr_worklist *
-nir_instr_worklist_create_or_clear(nir_instr_worklist * wl)
+nir_instr_worklist_create_or_clear(nir_instr_worklist *wl)
 {
    if (wl == NULL) {
       return nir_instr_worklist_create();
    } else {
       /* Clear any old cruft in the worklist. */
-      nir_foreach_instr_in_worklist(_, wl)
+      nir_foreach_instr_in_worklist (_, wl)
          ;
 
       return wl;
@@ -113,7 +113,7 @@ verify_users(nir_instr_worklist *sources, struct set *verified_phis,
    /* For each source in the set, check that each possible user is an fsat. If
     * the source itself is an fsat, the users don't matter.
     */
-   nir_foreach_instr_in_worklist(src, sources) {
+   nir_foreach_instr_in_worklist (src, sources) {
       if (src->type == nir_instr_type_phi) {
          /* The phi web graph may have cycles. Don't revisit phi nodes to
           * prevent infinite loops.
@@ -145,7 +145,7 @@ verify_users(nir_instr_worklist *sources, struct set *verified_phis,
       if (nir_def_used_by_if(src_def))
          return false;
 
-      nir_foreach_use(use, src_def) {
+      nir_foreach_use (use, src_def) {
          nir_instr *user_instr = nir_src_parent_instr(use);
 
          if (user_instr->type == nir_instr_type_phi) {
@@ -177,8 +177,8 @@ fixup_defs(struct set *fixup)
    /* For each instruction in the fixup set, add an fsat user of it, and
     * replace all of its old uses with the new fsat.
     */
-   set_foreach_remove(fixup, entry) {
-      nir_instr *src = (nir_instr *) entry->key;
+   set_foreach_remove (fixup, entry) {
+      nir_instr *src = (nir_instr *)entry->key;
       nir_def *src_def = nir_instr_def(src);
 
       /* It should not be possible for an instruction to get added to the
@@ -203,11 +203,11 @@ brw_nir_opt_fsat(nir_shader *shader)
    struct set *fixup = NULL;
    struct set *verified_phis = NULL;
 
-   nir_foreach_function_impl(impl, shader) {
+   nir_foreach_function_impl (impl, shader) {
       bool progress_impl = false;
 
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_alu)
                continue;
 
@@ -243,7 +243,7 @@ brw_nir_opt_fsat(nir_shader *shader)
       }
 
       progress |= nir_progress(progress_impl, impl,
-                                         nir_metadata_control_flow);
+                               nir_metadata_control_flow);
    }
 
    if (sources != NULL)

@@ -138,15 +138,17 @@ struct brw_compiler {
    uint32_t *lowered_storage_formats;
 };
 
-#define brw_shader_debug_log(compiler, data, fmt, ... ) do {    \
-   static unsigned id = 0;                                      \
-   compiler->shader_debug_log(data, &id, fmt, ##__VA_ARGS__);   \
-} while (0)
+#define brw_shader_debug_log(compiler, data, fmt, ...)           \
+   do {                                                          \
+      static unsigned id = 0;                                    \
+      compiler->shader_debug_log(data, &id, fmt, ##__VA_ARGS__); \
+   } while (0)
 
-#define brw_shader_perf_log(compiler, data, fmt, ... ) do {     \
-   static unsigned id = 0;                                      \
-   compiler->shader_perf_log(data, &id, fmt, ##__VA_ARGS__);    \
-} while (0)
+#define brw_shader_perf_log(compiler, data, fmt, ...)           \
+   do {                                                         \
+      static unsigned id = 0;                                   \
+      compiler->shader_perf_log(data, &id, fmt, ##__VA_ARGS__); \
+   } while (0)
 
 /**
  * We use a constant subgroup size of 32.  It really only needs to be a
@@ -208,27 +210,27 @@ PRAGMA_DIAGNOSTIC_PUSH
 PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
 
 enum brw_robustness_flags {
-   BRW_ROBUSTNESS_UBO  = BITFIELD_BIT(0),
+   BRW_ROBUSTNESS_UBO = BITFIELD_BIT(0),
    BRW_ROBUSTNESS_SSBO = BITFIELD_BIT(1),
 };
 
 struct brw_base_prog_key {
    unsigned program_string_id;
 
-   enum brw_robustness_flags robust_flags:2;
+   enum brw_robustness_flags robust_flags : 2;
 
-   bool uses_inline_push_addr:1;
+   bool uses_inline_push_addr : 1;
 
-   enum intel_vue_layout vue_layout:2;
+   enum intel_vue_layout vue_layout : 2;
 
    /**
     * Apply workarounds for SIN and COS input range problems.
     * This limits input range for SIN and COS to [-2p : 2p] to
     * avoid precision issues.
     */
-   bool limit_trig_input_range:1;
+   bool limit_trig_input_range : 1;
 
-   unsigned padding:26;
+   unsigned padding : 26;
 };
 
 /**
@@ -237,16 +239,16 @@ struct brw_base_prog_key {
  * input vertex attributes. In Vulkan, we expose up to 29 user vertex input
  * attributes that are mapped to slots also starting at VERT_ATTRIB_GENERIC0.
  */
-#define MAX_GL_VERT_ATTRIB     VERT_ATTRIB_MAX
-#define MAX_VK_VERT_ATTRIB     (VERT_ATTRIB_GENERIC0 + 29)
-#define MAX_HW_VERT_ATTRIB     (VERT_ATTRIB_GENERIC0 + 34)
+#define MAX_GL_VERT_ATTRIB VERT_ATTRIB_MAX
+#define MAX_VK_VERT_ATTRIB (VERT_ATTRIB_GENERIC0 + 29)
+#define MAX_HW_VERT_ATTRIB (VERT_ATTRIB_GENERIC0 + 34)
 
 /**
  * Use the last 2 slots :
  *   - slot 32: start vertex, vertex count, instance count, start instance
  *   - slot 33: base vertex, base instance, draw id
  */
-#define BRW_SVGS_VE_INDEX (32)
+#define BRW_SVGS_VE_INDEX   (32)
 #define BRW_DRAWID_VE_INDEX (33)
 
 /** The program key for Vertex Shaders.
@@ -294,8 +296,7 @@ struct brw_vs_prog_key {
 };
 
 /** The program key for Tessellation Control Shaders. */
-struct brw_tcs_prog_key
-{
+struct brw_tcs_prog_key {
    struct brw_base_prog_key base;
 
    /** A bitfield of per-vertex outputs written. */
@@ -317,13 +318,11 @@ struct brw_tcs_prog_key
 static inline uint32_t
 brw_tcs_prog_key_input_vertices(const struct brw_tcs_prog_key *key)
 {
-   return key->input_vertices != 0 ?
-          key->input_vertices : BRW_MAX_TCS_INPUT_VERTICES;
+   return key->input_vertices != 0 ? key->input_vertices : BRW_MAX_TCS_INPUT_VERTICES;
 }
 
 /** The program key for Tessellation Evaluation Shaders. */
-struct brw_tes_prog_key
-{
+struct brw_tes_prog_key {
    struct brw_base_prog_key base;
 
    /** A bitfield of per-vertex inputs read. */
@@ -336,18 +335,15 @@ struct brw_tes_prog_key
 };
 
 /** The program key for Geometry Shaders. */
-struct brw_gs_prog_key
-{
+struct brw_gs_prog_key {
    struct brw_base_prog_key base;
 };
 
-struct brw_task_prog_key
-{
+struct brw_task_prog_key {
    struct brw_base_prog_key base;
 };
 
-struct brw_mesh_prog_key
-{
+struct brw_mesh_prog_key {
    struct brw_base_prog_key base;
 };
 
@@ -359,13 +355,13 @@ struct brw_wm_prog_key {
    uint8_t color_outputs_valid;
 
    /* Some collection of BRW_WM_IZ_* */
-   bool flat_shade:1;
-   unsigned nr_color_regions:5;
-   bool alpha_test_replicate_alpha:1;
-   enum intel_sometimes alpha_to_coverage:2;
-   bool clamp_fragment_color:1;
+   bool flat_shade : 1;
+   unsigned nr_color_regions : 5;
+   bool alpha_test_replicate_alpha : 1;
+   enum intel_sometimes alpha_to_coverage : 2;
+   bool clamp_fragment_color : 1;
 
-   bool force_dual_color_blend:1;
+   bool force_dual_color_blend : 1;
 
    /** Whether or inputs are interpolated at sample rate by default
     *
@@ -375,35 +371,34 @@ struct brw_wm_prog_key {
     * us to run per-sample.  Even when running per-sample due to gl_SampleID,
     * we may still interpolate unqualified inputs at the pixel center.
     */
-   enum intel_sometimes persample_interp:2;
+   enum intel_sometimes persample_interp : 2;
 
    /* Whether or not we are running on a multisampled framebuffer */
-   enum intel_sometimes multisample_fbo:2;
+   enum intel_sometimes multisample_fbo : 2;
 
    /* Whether the shader is dispatch with a preceeding mesh shader */
-   enum intel_sometimes mesh_input:2;
+   enum intel_sometimes mesh_input : 2;
 
    /* Is provoking vertex last? */
-   enum intel_sometimes provoking_vertex_last:2;
+   enum intel_sometimes provoking_vertex_last : 2;
 
-   bool coherent_fb_fetch:1;
-   bool ignore_sample_mask_out:1;
-   bool coarse_pixel:1;
-   bool null_push_constant_tbimr_workaround:1;
+   bool coherent_fb_fetch : 1;
+   bool ignore_sample_mask_out : 1;
+   bool coarse_pixel : 1;
+   bool null_push_constant_tbimr_workaround : 1;
 
-   uint64_t padding:33;
+   uint64_t padding : 33;
 };
 
 static inline bool
 brw_wm_prog_key_is_dynamic(const struct brw_wm_prog_key *key)
 {
-   return
-      key->mesh_input == INTEL_SOMETIMES ||
-      key->provoking_vertex_last == INTEL_SOMETIMES ||
-      key->alpha_to_coverage == INTEL_SOMETIMES ||
-      key->persample_interp == INTEL_SOMETIMES ||
-      key->multisample_fbo == INTEL_SOMETIMES ||
-      key->base.vue_layout == INTEL_VUE_LAYOUT_SEPARATE_MESH;
+   return key->mesh_input == INTEL_SOMETIMES ||
+          key->provoking_vertex_last == INTEL_SOMETIMES ||
+          key->alpha_to_coverage == INTEL_SOMETIMES ||
+          key->persample_interp == INTEL_SOMETIMES ||
+          key->multisample_fbo == INTEL_SOMETIMES ||
+          key->base.vue_layout == INTEL_VUE_LAYOUT_SEPARATE_MESH;
 }
 
 struct brw_cs_prog_key {
@@ -439,8 +434,7 @@ PRAGMA_DIAGNOSTIC_POP
 /** Max number of render targets in a shader */
 #define BRW_MAX_DRAW_BUFFERS 8
 
-struct brw_ubo_range
-{
+struct brw_ubo_range {
    uint16_t block;
 
    /* In units of 32-byte registers */
@@ -509,7 +503,7 @@ enum brw_param_builtin {
 #define BRW_PARAM_BUILTIN_CLIP_PLANE(idx, comp) \
    (BRW_PARAM_BUILTIN_CLIP_PLANE_0_X + ((idx) << 2) + (comp))
 
-#define BRW_PARAM_BUILTIN_IS_CLIP_PLANE(param)  \
+#define BRW_PARAM_BUILTIN_IS_CLIP_PLANE(param)     \
    ((param) >= BRW_PARAM_BUILTIN_CLIP_PLANE_0_X && \
     (param) <= BRW_PARAM_BUILTIN_CLIP_PLANE_7_W)
 
@@ -531,7 +525,7 @@ enum brw_shader_reloc_id {
    BRW_SHADER_RELOC_DESCRIPTORS_BUFFER_ADDR_HIGH,
    BRW_SHADER_RELOC_EMBEDDED_SAMPLER_HANDLE,
    BRW_SHADER_RELOC_LAST_EMBEDDED_SAMPLER_HANDLE =
-   BRW_SHADER_RELOC_EMBEDDED_SAMPLER_HANDLE + BRW_MAX_EMBEDDED_SAMPLERS - 1,
+      BRW_SHADER_RELOC_EMBEDDED_SAMPLER_HANDLE + BRW_MAX_EMBEDDED_SAMPLERS - 1,
    BRW_SHADER_RELOC_PRINTF_BUFFER_ADDR_LOW,
    BRW_SHADER_RELOC_PRINTF_BUFFER_ADDR_HIGH,
    BRW_SHADER_RELOC_PRINTF_BUFFER_SIZE,
@@ -579,7 +573,7 @@ struct brw_shader_reloc_value {
 struct brw_stage_prog_data {
    struct brw_ubo_range ubo_ranges[4];
 
-   unsigned nr_params;       /**< number of float params/constants */
+   unsigned nr_params; /**< number of float params/constants */
 
    gl_shader_stage stage;
 
@@ -672,8 +666,8 @@ brw_stage_prog_data_add_printf(struct brw_stage_prog_data *prog_data,
                                const u_printf_info *print);
 
 enum brw_pixel_shader_computed_depth_mode {
-   BRW_PSCDEPTH_OFF   = 0, /* PS does not compute depth */
-   BRW_PSCDEPTH_ON    = 1, /* PS computes depth; no guarantee about value */
+   BRW_PSCDEPTH_OFF = 0,   /* PS does not compute depth */
+   BRW_PSCDEPTH_ON = 1,    /* PS computes depth; no guarantee about value */
    BRW_PSCDEPTH_ON_GE = 2, /* PS guarantees output depth >= source depth */
    BRW_PSCDEPTH_ON_LE = 3, /* PS guarantees output depth <= source depth */
 };
@@ -845,11 +839,11 @@ static inline bool
 brw_wm_prog_data_is_dynamic(const struct brw_wm_prog_data *prog_data)
 {
    return prog_data->mesh_input == INTEL_SOMETIMES ||
-      (prog_data->vertex_attributes_bypass &&
-       prog_data->provoking_vertex_last == INTEL_SOMETIMES) ||
-      prog_data->alpha_to_coverage == INTEL_SOMETIMES ||
-      prog_data->coarse_pixel_dispatch == INTEL_SOMETIMES ||
-      prog_data->persample_dispatch == INTEL_SOMETIMES;
+          (prog_data->vertex_attributes_bypass &&
+           prog_data->provoking_vertex_last == INTEL_SOMETIMES) ||
+          prog_data->alpha_to_coverage == INTEL_SOMETIMES ||
+          prog_data->coarse_pixel_dispatch == INTEL_SOMETIMES ||
+          prog_data->persample_dispatch == INTEL_SOMETIMES;
 }
 
 #ifdef GFX_VERx10
@@ -873,17 +867,13 @@ static inline unsigned
 brw_fs_simd_width_for_ksp(unsigned ksp_idx, bool enabled, unsigned width_sel)
 {
    assert(ksp_idx < 2);
-   return !enabled ? 0 :
-          width_sel ? 32 :
-          16;
+   return !enabled ? 0 : width_sel ? 32
+                                   : 16;
 }
 
-#define brw_wm_state_simd_width_for_ksp(wm_state, ksp_idx)              \
-        (ksp_idx == 0 && (wm_state).Kernel0MaximumPolysperThread ? 8 :  \
-         ksp_idx == 0 ? brw_fs_simd_width_for_ksp(ksp_idx, (wm_state).Kernel0Enable, \
-                                                  (wm_state).Kernel0SIMDWidth): \
-         brw_fs_simd_width_for_ksp(ksp_idx, (wm_state).Kernel1Enable,   \
-                                   (wm_state).Kernel1SIMDWidth))
+#define brw_wm_state_simd_width_for_ksp(wm_state, ksp_idx)                                                                                                                 \
+   (ksp_idx == 0 && (wm_state).Kernel0MaximumPolysperThread ? 8 : ksp_idx == 0 ? brw_fs_simd_width_for_ksp(ksp_idx, (wm_state).Kernel0Enable, (wm_state).Kernel0SIMDWidth) \
+                                                                               : brw_fs_simd_width_for_ksp(ksp_idx, (wm_state).Kernel1Enable, (wm_state).Kernel1SIMDWidth))
 
 #else
 
@@ -904,9 +894,9 @@ brw_fs_simd_width_for_ksp(unsigned ksp_idx, bool simd8_enabled,
    /* This function strictly ignores contiguous dispatch */
    switch (ksp_idx) {
    case 0:
-      return simd8_enabled ? 8 :
-             (simd16_enabled && !simd32_enabled) ? 16 :
-             (simd32_enabled && !simd16_enabled) ? 32 : 0;
+      return simd8_enabled ? 8 : (simd16_enabled && !simd32_enabled) ? 16
+                              : (simd32_enabled && !simd16_enabled)  ? 32
+                                                                     : 0;
    case 1:
       return (simd32_enabled && (simd16_enabled || simd8_enabled)) ? 32 : 0;
    case 2:
@@ -916,9 +906,9 @@ brw_fs_simd_width_for_ksp(unsigned ksp_idx, bool simd8_enabled,
    }
 }
 
-#define brw_wm_state_simd_width_for_ksp(wm_state, ksp_idx)              \
+#define brw_wm_state_simd_width_for_ksp(wm_state, ksp_idx)                \
    brw_fs_simd_width_for_ksp((ksp_idx), (wm_state)._8PixelDispatchEnable, \
-                             (wm_state)._16PixelDispatchEnable, \
+                             (wm_state)._16PixelDispatchEnable,           \
                              (wm_state)._32PixelDispatchEnable)
 
 #endif
@@ -933,32 +923,40 @@ _brw_wm_prog_data_prog_offset(const struct brw_wm_prog_data *prog_data,
                               unsigned simd_width)
 {
    switch (simd_width) {
-   case 8: return 0;
-   case 16: return prog_data->prog_offset_16;
-   case 32: return prog_data->prog_offset_32;
-   default: return 0;
+   case 8:
+      return 0;
+   case 16:
+      return prog_data->prog_offset_16;
+   case 32:
+      return prog_data->prog_offset_32;
+   default:
+      return 0;
    }
 }
 
 #define brw_wm_prog_data_prog_offset(prog_data, wm_state, ksp_idx) \
-   _brw_wm_prog_data_prog_offset(prog_data, \
-      brw_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
+   _brw_wm_prog_data_prog_offset(prog_data,                        \
+                                 brw_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
 
 static inline uint8_t
 _brw_wm_prog_data_dispatch_grf_start_reg(const struct brw_wm_prog_data *prog_data,
                                          unsigned simd_width)
 {
    switch (simd_width) {
-   case 8: return prog_data->base.dispatch_grf_start_reg;
-   case 16: return prog_data->dispatch_grf_start_reg_16;
-   case 32: return prog_data->dispatch_grf_start_reg_32;
-   default: return 0;
+   case 8:
+      return prog_data->base.dispatch_grf_start_reg;
+   case 16:
+      return prog_data->dispatch_grf_start_reg_16;
+   case 32:
+      return prog_data->dispatch_grf_start_reg_32;
+   default:
+      return 0;
    }
 }
 
 #define brw_wm_prog_data_dispatch_grf_start_reg(prog_data, wm_state, ksp_idx) \
-   _brw_wm_prog_data_dispatch_grf_start_reg(prog_data, \
-      brw_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
+   _brw_wm_prog_data_dispatch_grf_start_reg(prog_data,                        \
+                                            brw_wm_state_simd_width_for_ksp(wm_state, ksp_idx))
 
 static inline bool
 brw_wm_prog_data_is_persample(const struct brw_wm_prog_data *prog_data,
@@ -987,9 +985,9 @@ brw_wm_prog_data_is_coarse(const struct brw_wm_prog_data *prog_data,
 }
 
 struct brw_push_const_block {
-   unsigned dwords;     /* Dword count, not reg aligned */
+   unsigned dwords; /* Dword count, not reg aligned */
    unsigned regs;
-   unsigned size;       /* Bytes, register aligned */
+   unsigned size; /* Bytes, register aligned */
 };
 
 struct brw_cs_prog_data {
@@ -1068,16 +1066,14 @@ struct brw_bs_prog_data {
  * exactly to any element of gl_varying_slot.  The values of this enum are
  * assigned such that they don't conflict with gl_varying_slot.
  */
-typedef enum
-{
+typedef enum {
    BRW_VARYING_SLOT_PAD = VARYING_SLOT_MAX,
    BRW_VARYING_SLOT_COUNT
 } brw_varying_slot;
 
-
-#define BRW_VUE_HEADER_VARYING_MASK \
-   (VARYING_BIT_VIEWPORT | \
-    VARYING_BIT_LAYER | \
+#define BRW_VUE_HEADER_VARYING_MASK      \
+   (VARYING_BIT_VIEWPORT |               \
+    VARYING_BIT_LAYER |                  \
     VARYING_BIT_PRIMITIVE_SHADING_RATE | \
     VARYING_BIT_PSIZ)
 
@@ -1085,7 +1081,7 @@ typedef enum
  * Bitmask indicating which fragment shader inputs represent varyings (and
  * hence have to be delivered to the fragment shader by the SF/SBE stage).
  */
-#define BRW_FS_VARYING_INPUT_MASK \
+#define BRW_FS_VARYING_INPUT_MASK           \
    (BITFIELD64_RANGE(0, VARYING_SLOT_MAX) & \
     ~VARYING_BIT_POS & ~VARYING_BIT_FACE)
 
@@ -1095,9 +1091,10 @@ void brw_print_vue_map(FILE *fp, const struct intel_vue_map *vue_map,
 /**
  * Convert a VUE slot number into a byte offset within the VUE.
  */
-static inline unsigned brw_vue_slot_to_offset(unsigned slot)
+static inline unsigned
+brw_vue_slot_to_offset(unsigned slot)
 {
-   return 16*slot;
+   return 16 * slot;
 }
 
 /**
@@ -1169,8 +1166,7 @@ struct brw_vs_prog_data {
    uint32_t vf_component_packing[4];
 };
 
-struct brw_tcs_prog_data
-{
+struct brw_tcs_prog_data {
    struct brw_vue_prog_data base;
 
    /** Number of input vertices, 0 means dynamic */
@@ -1186,9 +1182,7 @@ struct brw_tcs_prog_data
    int patch_count_threshold;
 };
 
-
-struct brw_tes_prog_data
-{
+struct brw_tes_prog_data {
    struct brw_vue_prog_data base;
 
    enum intel_tess_partitioning partitioning;
@@ -1197,8 +1191,7 @@ struct brw_tes_prog_data
    bool include_primitive_id;
 };
 
-struct brw_gs_prog_data
-{
+struct brw_gs_prog_data {
    struct brw_vue_prog_data base;
 
    unsigned vertices_in;
@@ -1317,34 +1310,34 @@ union brw_any_prog_data {
    struct brw_mesh_prog_data mesh;
 };
 
-#define DEFINE_PROG_DATA_DOWNCAST(STAGE, CHECK)                            \
-static inline struct brw_##STAGE##_prog_data *                             \
-brw_##STAGE##_prog_data(struct brw_stage_prog_data *prog_data)             \
-{                                                                          \
-   if (prog_data)                                                          \
-      assert(CHECK);                                                       \
-   return (struct brw_##STAGE##_prog_data *) prog_data;                    \
-}                                                                          \
-static inline const struct brw_##STAGE##_prog_data *                       \
-brw_##STAGE##_prog_data_const(const struct brw_stage_prog_data *prog_data) \
-{                                                                          \
-   if (prog_data)                                                          \
-      assert(CHECK);                                                       \
-   return (const struct brw_##STAGE##_prog_data *) prog_data;              \
-}
+#define DEFINE_PROG_DATA_DOWNCAST(STAGE, CHECK)                                  \
+   static inline struct brw_##STAGE##_prog_data *                                \
+      brw_##STAGE##_prog_data(struct brw_stage_prog_data *prog_data)             \
+   {                                                                             \
+      if (prog_data)                                                             \
+         assert(CHECK);                                                          \
+      return (struct brw_##STAGE##_prog_data *)prog_data;                        \
+   }                                                                             \
+   static inline const struct brw_##STAGE##_prog_data *                          \
+      brw_##STAGE##_prog_data_const(const struct brw_stage_prog_data *prog_data) \
+   {                                                                             \
+      if (prog_data)                                                             \
+         assert(CHECK);                                                          \
+      return (const struct brw_##STAGE##_prog_data *)prog_data;                  \
+   }
 
-DEFINE_PROG_DATA_DOWNCAST(vs,  prog_data->stage == MESA_SHADER_VERTEX)
+DEFINE_PROG_DATA_DOWNCAST(vs, prog_data->stage == MESA_SHADER_VERTEX)
 DEFINE_PROG_DATA_DOWNCAST(tcs, prog_data->stage == MESA_SHADER_TESS_CTRL)
 DEFINE_PROG_DATA_DOWNCAST(tes, prog_data->stage == MESA_SHADER_TESS_EVAL)
-DEFINE_PROG_DATA_DOWNCAST(gs,  prog_data->stage == MESA_SHADER_GEOMETRY)
-DEFINE_PROG_DATA_DOWNCAST(wm,  prog_data->stage == MESA_SHADER_FRAGMENT)
-DEFINE_PROG_DATA_DOWNCAST(cs,  gl_shader_stage_uses_workgroup(prog_data->stage))
-DEFINE_PROG_DATA_DOWNCAST(bs,  brw_shader_stage_is_bindless(prog_data->stage))
+DEFINE_PROG_DATA_DOWNCAST(gs, prog_data->stage == MESA_SHADER_GEOMETRY)
+DEFINE_PROG_DATA_DOWNCAST(wm, prog_data->stage == MESA_SHADER_FRAGMENT)
+DEFINE_PROG_DATA_DOWNCAST(cs, gl_shader_stage_uses_workgroup(prog_data->stage))
+DEFINE_PROG_DATA_DOWNCAST(bs, brw_shader_stage_is_bindless(prog_data->stage))
 
 DEFINE_PROG_DATA_DOWNCAST(vue, prog_data->stage == MESA_SHADER_VERTEX ||
-                               prog_data->stage == MESA_SHADER_TESS_CTRL ||
-                               prog_data->stage == MESA_SHADER_TESS_EVAL ||
-                               prog_data->stage == MESA_SHADER_GEOMETRY)
+                                  prog_data->stage == MESA_SHADER_TESS_CTRL ||
+                                  prog_data->stage == MESA_SHADER_TESS_EVAL ||
+                                  prog_data->stage == MESA_SHADER_GEOMETRY)
 
 DEFINE_PROG_DATA_DOWNCAST(task, prog_data->stage == MESA_SHADER_TASK)
 DEFINE_PROG_DATA_DOWNCAST(mesh, prog_data->stage == MESA_SHADER_MESH)
@@ -1640,13 +1633,13 @@ brw_stage_has_packed_dispatch(ASSERTED const struct intel_device_info *devinfo,
                               gl_shader_stage stage, unsigned max_polygons,
                               const struct brw_stage_prog_data *prog_data)
 {
-   /* The code below makes assumptions about the hardware's thread dispatch
-    * behavior that could be proven wrong in future generations -- Make sure
-    * to do a full test run with brw_test_dispatch_packing() hooked up to
-    * the NIR front-end before changing this assertion. It can be temporarily
-    * enabled by setting the macro below to true.
-    */
-   #define ENABLE_TEST_DISPATCH_PACKING false
+/* The code below makes assumptions about the hardware's thread dispatch
+ * behavior that could be proven wrong in future generations -- Make sure
+ * to do a full test run with brw_test_dispatch_packing() hooked up to
+ * the NIR front-end before changing this assertion. It can be temporarily
+ * enabled by setting the macro below to true.
+ */
+#define ENABLE_TEST_DISPATCH_PACKING false
    assert(devinfo->ver <= 30);
 
    switch (stage) {
@@ -1731,8 +1724,7 @@ brw_compute_sbe_per_primitive_urb_read(uint64_t inputs_read,
  * intrinsic. This is used to return different values based on some aspect of
  * the topology of the device.
  */
-enum brw_topology_id
-{
+enum brw_topology_id {
    /* A value based of the DSS identifier the shader is currently running on.
     * Be mindful that the DSS ID can be higher than the total number of DSS on
     * the device. This is because of the fusing that can occur on different

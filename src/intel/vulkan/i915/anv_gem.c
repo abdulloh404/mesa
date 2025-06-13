@@ -93,7 +93,7 @@ anv_i915_gem_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
                                                uint32_t *out_bo_flags)
 {
    const uint32_t bo_flags =
-         device->kmd_backend->bo_alloc_flags_to_bo_flags(device, alloc_flags);
+      device->kmd_backend->bo_alloc_flags_to_bo_flags(device, alloc_flags);
    if (bo->refcount == 0) {
       *out_bo_flags = bo_flags;
       return VK_SUCCESS;
@@ -130,7 +130,7 @@ anv_i915_gem_import_bo_alloc_flags_to_bo_flags(struct anv_device *device,
     */
    if ((new_flags & EXEC_OBJECT_PINNED) &&
        (bo->flags & EXEC_OBJECT_SUPPORTS_48B_ADDRESS) !=
-       (bo_flags & EXEC_OBJECT_SUPPORTS_48B_ADDRESS))
+          (bo_flags & EXEC_OBJECT_SUPPORTS_48B_ADDRESS))
       return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
                        "The same BO was imported on two different heaps");
 

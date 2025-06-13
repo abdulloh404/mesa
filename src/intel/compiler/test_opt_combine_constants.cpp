@@ -24,7 +24,7 @@ TEST_F(CombineConstantsTest, Simple)
    brw_reg tmp = component(exp.vgrf(BRW_TYPE_D), 0);
 
    exp.uniform().MOV(tmp, imm_a);
-   exp          .SEL(r, tmp, imm_b);
+   exp.SEL(r, tmp, imm_b);
 
    EXPECT_SHADERS_MATCH(bld, exp);
 }

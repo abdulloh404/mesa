@@ -160,10 +160,11 @@ anv_pipeline_finish(struct anv_pipeline *pipeline,
    vk_object_base_finish(&pipeline->base);
 }
 
-void anv_DestroyPipeline(
-    VkDevice                                    _device,
-    VkPipeline                                  _pipeline,
-    const VkAllocationCallbacks*                pAllocator)
+void
+anv_DestroyPipeline(
+   VkDevice _device,
+   VkPipeline _pipeline,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_pipeline, pipeline, _pipeline);
@@ -301,8 +302,7 @@ populate_wm_prog_key(const struct anv_graphics_pipeline *pipeline,
     * code to workaround the issue that hardware disables alpha to coverage
     * when there is SampleMask output.
     */
-   key->alpha_to_coverage = ms != NULL && ms->alpha_to_coverage_enable ?
-      ELK_ALWAYS : ELK_NEVER;
+   key->alpha_to_coverage = ms != NULL && ms->alpha_to_coverage_enable ? ELK_ALWAYS : ELK_NEVER;
 
    /* Vulkan doesn't support fixed-function alpha test */
    key->alpha_test_replicate_alpha = false;
@@ -314,8 +314,9 @@ populate_wm_prog_key(const struct anv_graphics_pipeline *pipeline,
       if (ms->rasterization_samples > 1) {
          key->persample_interp =
             (ms->sample_shading_enable &&
-             (ms->min_sample_shading * ms->rasterization_samples) > 1) ?
-            ELK_ALWAYS : ELK_NEVER;
+             (ms->min_sample_shading * ms->rasterization_samples) > 1)
+               ? ELK_ALWAYS
+               : ELK_NEVER;
          key->multisample_fbo = ELK_ALWAYS;
       }
 
@@ -459,7 +460,8 @@ shared_type_info(const struct glsl_type *type, unsigned *size, unsigned *align)
    assert(glsl_type_is_vector_or_scalar(type));
 
    uint32_t comp_size = glsl_type_is_boolean(type)
-      ? 4 : glsl_get_bit_size(type) / 8;
+                           ? 4
+                           : glsl_get_bit_size(type) / 8;
    unsigned length = glsl_get_vector_elements(type);
    *size = comp_size * length,
    *align = comp_size * (length == 3 ? 4 : length);
@@ -480,9 +482,9 @@ anv_pipeline_lower_nir(struct anv_pipeline *pipeline,
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
       NIR_PASS(_, nir, nir_lower_wpos_center);
       NIR_PASS(_, nir, nir_lower_input_attachments,
-               &(nir_input_attachment_options) {
-                   .use_fragcoord_sysval = true,
-                   .use_layer_id_sysval = true,
+               &(nir_input_attachment_options){
+                  .use_fragcoord_sysval = true,
+                  .use_layer_id_sysval = true,
                });
    }
 
@@ -497,7 +499,7 @@ anv_pipeline_lower_nir(struct anv_pipeline *pipeline,
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
 
    NIR_PASS(_, nir, elk_nir_lower_storage_image,
-            &(struct elk_nir_lower_storage_image_opts) {
+            &(struct elk_nir_lower_storage_image_opts){
                .devinfo = compiler->devinfo,
                .lower_loads = true,
                .lower_stores = true,
@@ -541,10 +543,10 @@ anv_pipeline_lower_nir(struct anv_pipeline *pipeline,
       NIR_PASS(_, nir, nir_opt_non_uniform_access);
 
       /* We don't support non-uniform UBOs and non-uniform SSBO access is
-      * handled naturally by falling back to A64 messages.
-      */
+       * handled naturally by falling back to A64 messages.
+       */
       NIR_PASS(_, nir, nir_lower_non_uniform_access,
-               &(nir_lower_non_uniform_access_options) {
+               &(nir_lower_non_uniform_access_options){
                   .types = lower_non_uniform_access_types,
                   .callback = NULL,
                });
@@ -604,8 +606,7 @@ anv_pipeline_compile_vs(const struct elk_compiler *compiler,
     * position slot.
     */
    uint32_t pos_slots =
-      (vs_stage->nir->info.per_view_outputs & VARYING_BIT_POS) ?
-      MAX2(1, util_bitcount(pipeline->view_mask)) : 1;
+      (vs_stage->nir->info.per_view_outputs & VARYING_BIT_POS) ? MAX2(1, util_bitcount(pipeline->view_mask)) : 1;
 
    /* Only position is allowed to be per-view */
    assert(!(vs_stage->nir->info.per_view_outputs & ~VARYING_BIT_POS));
@@ -813,7 +814,7 @@ anv_pipeline_link_fs(const struct elk_compiler *compiler,
     * a correct number of render target outputs.
     */
    stage->key.wm.color_outputs_valid = 0;
-   nir_foreach_shader_out_variable_safe(var, stage->nir) {
+   nir_foreach_shader_out_variable_safe (var, stage->nir) {
       if (var->data.location < FRAG_RESULT_DATA0)
          continue;
 
@@ -835,13 +836,13 @@ anv_pipeline_link_fs(const struct elk_compiler *compiler,
       assert(stage->key.wm.nr_color_regions <= MAX_RTS);
       for (unsigned rt = 0; rt < stage->key.wm.nr_color_regions; rt++) {
          if (stage->key.wm.color_outputs_valid & BITFIELD_BIT(rt)) {
-            rt_bindings[rt] = (struct anv_pipeline_binding) {
+            rt_bindings[rt] = (struct anv_pipeline_binding){
                .set = ANV_DESCRIPTOR_SET_COLOR_ATTACHMENTS,
                .index = rt,
             };
          } else {
             /* Setup a null render target */
-            rt_bindings[rt] = (struct anv_pipeline_binding) {
+            rt_bindings[rt] = (struct anv_pipeline_binding){
                .set = ANV_DESCRIPTOR_SET_COLOR_ATTACHMENTS,
                .index = UINT32_MAX,
             };
@@ -850,7 +851,7 @@ anv_pipeline_link_fs(const struct elk_compiler *compiler,
       num_rt_bindings = stage->key.wm.nr_color_regions;
    } else {
       /* Setup a null render target */
-      rt_bindings[0] = (struct anv_pipeline_binding) {
+      rt_bindings[0] = (struct anv_pipeline_binding){
          .set = ANV_DESCRIPTOR_SET_COLOR_ATTACHMENTS,
          .index = UINT32_MAX,
       };
@@ -908,14 +909,14 @@ anv_pipeline_add_executable(struct anv_pipeline *pipeline,
    char *nir = NULL;
    if (stage->nir &&
        (pipeline->flags &
-         VK_PIPELINE_CREATE_2_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR)) {
+        VK_PIPELINE_CREATE_2_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR)) {
       nir = nir_shader_as_str(stage->nir, pipeline->mem_ctx);
    }
 
    char *disasm = NULL;
    if (stage->code &&
        (pipeline->flags &
-         VK_PIPELINE_CREATE_2_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR)) {
+        VK_PIPELINE_CREATE_2_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_KHR)) {
       char *stream_data = NULL;
       size_t stream_size = 0;
       FILE *stream = open_memstream(&stream_data, &stream_size);
@@ -1031,8 +1032,7 @@ anv_pipeline_add_executables(struct anv_pipeline *pipeline,
 static enum elk_robustness_flags
 anv_device_get_robust_flags(const struct anv_device *device)
 {
-   return device->robust_buffer_access ?
-          (ELK_ROBUSTNESS_UBO | ELK_ROBUSTNESS_SSBO) : 0;
+   return device->robust_buffer_access ? (ELK_ROBUSTNESS_UBO | ELK_ROBUSTNESS_SSBO) : 0;
 }
 
 static void
@@ -1144,8 +1144,7 @@ anv_graphics_pipeline_load_cached_shaders(struct anv_graphics_pipeline *pipeline
        */
       assert(found < __builtin_popcount(pipeline->active_stages));
 
-      vk_perf(VK_LOG_OBJS(cache ? &cache->base :
-                                  &pipeline->base.device->vk.base),
+      vk_perf(VK_LOG_OBJS(cache ? &cache->base : &pipeline->base.device->vk.base),
               "Found a partial pipeline in the cache.  This is "
               "most likely caused by an incomplete pipeline cache "
               "import or export");
@@ -1191,10 +1190,9 @@ anv_graphics_pipeline_load_nir(struct anv_graphics_pipeline *pipeline,
       assert(stages[s].stage == s);
       assert(pipeline->shaders[s] == NULL);
 
-      stages[s].bind_map = (struct anv_pipeline_bind_map) {
+      stages[s].bind_map = (struct anv_pipeline_bind_map){
          .surface_to_descriptor = stages[s].surface_to_descriptor,
-         .sampler_to_descriptor = stages[s].sampler_to_descriptor
-      };
+         .sampler_to_descriptor = stages[s].sampler_to_descriptor};
 
       stages[s].nir = anv_pipeline_stage_get_nir(&pipeline->base, cache,
                                                  pipeline_ctx,
@@ -1312,9 +1310,9 @@ anv_graphics_pipeline_compile(struct anv_graphics_pipeline *pipeline,
 
       if (prev_stage && compiler->nir_options[s]->unify_interfaces) {
          prev_stage->nir->info.outputs_written |= stages[s].nir->info.inputs_read &
-                  ~(VARYING_BIT_TESS_LEVEL_INNER | VARYING_BIT_TESS_LEVEL_OUTER);
+                                                  ~(VARYING_BIT_TESS_LEVEL_INNER | VARYING_BIT_TESS_LEVEL_OUTER);
          stages[s].nir->info.inputs_read |= prev_stage->nir->info.outputs_written &
-                  ~(VARYING_BIT_TESS_LEVEL_INNER | VARYING_BIT_TESS_LEVEL_OUTER);
+                                            ~(VARYING_BIT_TESS_LEVEL_INNER | VARYING_BIT_TESS_LEVEL_OUTER);
          prev_stage->nir->info.patch_outputs_written |= stages[s].nir->info.patch_inputs_read;
          stages[s].nir->info.patch_inputs_read |= prev_stage->nir->info.patch_outputs_written;
       }
@@ -1487,14 +1485,13 @@ anv_pipeline_compile_cs(struct anv_compute_pipeline *pipeline,
    if (bin == NULL) {
       int64_t stage_start = os_time_get_nano();
 
-      stage.bind_map = (struct anv_pipeline_bind_map) {
+      stage.bind_map = (struct anv_pipeline_bind_map){
          .surface_to_descriptor = stage.surface_to_descriptor,
-         .sampler_to_descriptor = stage.sampler_to_descriptor
-      };
+         .sampler_to_descriptor = stage.sampler_to_descriptor};
 
       /* Set up a binding for the gl_NumWorkGroups */
       stage.bind_map.surface_count = 1;
-      stage.bind_map.surface_to_descriptor[0] = (struct anv_pipeline_binding) {
+      stage.bind_map.surface_to_descriptor[0] = (struct anv_pipeline_binding){
          .set = ANV_DESCRIPTOR_SET_NUM_WORK_GROUPS,
       };
 
@@ -1529,8 +1526,7 @@ anv_pipeline_compile_cs(struct anv_compute_pipeline *pipeline,
        */
       if (stage.nir->info.subgroup_size == SUBGROUP_SIZE_FULL_SUBGROUPS)
          stage.nir->info.subgroup_size =
-            device->physical->instance->assume_full_subgroups != 0 ?
-            device->physical->instance->assume_full_subgroups : ELK_SUBGROUP_SIZE;
+            device->physical->instance->assume_full_subgroups != 0 ? device->physical->instance->assume_full_subgroups : ELK_SUBGROUP_SIZE;
 
       stage.num_stats = 1;
 
@@ -1659,13 +1655,14 @@ anv_compute_pipeline_create(struct anv_device *device,
    return pipeline->base.batch.status;
 }
 
-VkResult anv_CreateComputePipelines(
-    VkDevice                                    _device,
-    VkPipelineCache                             pipelineCache,
-    uint32_t                                    count,
-    const VkComputePipelineCreateInfo*          pCreateInfos,
-    const VkAllocationCallbacks*                pAllocator,
-    VkPipeline*                                 pPipelines)
+VkResult
+anv_CreateComputePipelines(
+   VkDevice _device,
+   VkPipelineCache pipelineCache,
+   uint32_t count,
+   const VkComputePipelineCreateInfo *pCreateInfos,
+   const VkAllocationCallbacks *pAllocator,
+   VkPipeline *pPipelines)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(vk_pipeline_cache, pipeline_cache, pipelineCache);
@@ -1765,15 +1762,15 @@ anv_graphics_pipeline_init(struct anv_graphics_pipeline *pipeline,
 
    const uint64_t inputs_read = get_vs_prog_data(pipeline)->inputs_read;
 
-   u_foreach_bit(a, state->vi->attributes_valid) {
+   u_foreach_bit (a, state->vi->attributes_valid) {
       if (inputs_read & BITFIELD64_BIT(VERT_ATTRIB_GENERIC0 + a))
          pipeline->vb_used |= BITFIELD64_BIT(state->vi->attributes[a].binding);
    }
 
-   u_foreach_bit(b, state->vi->bindings_valid) {
+   u_foreach_bit (b, state->vi->bindings_valid) {
       pipeline->vb[b].stride = state->vi->bindings[b].stride;
       pipeline->vb[b].instanced = state->vi->bindings[b].input_rate ==
-         VK_VERTEX_INPUT_RATE_INSTANCE;
+                                  VK_VERTEX_INPUT_RATE_INSTANCE;
       pipeline->vb[b].instance_divisor = state->vi->bindings[b].divisor;
    }
 
@@ -1830,7 +1827,7 @@ anv_graphics_pipeline_create(struct anv_device *device,
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
    struct vk_graphics_pipeline_all_state all;
-   struct vk_graphics_pipeline_state state = { };
+   struct vk_graphics_pipeline_state state = {};
    result = vk_graphics_pipeline_state_fill(&device->vk, &state, pCreateInfo,
                                             NULL /* driver_rp */,
                                             0 /* driver_rp_flags */,
@@ -1854,13 +1851,14 @@ anv_graphics_pipeline_create(struct anv_device *device,
    return pipeline->base.batch.status;
 }
 
-VkResult anv_CreateGraphicsPipelines(
-    VkDevice                                    _device,
-    VkPipelineCache                             pipelineCache,
-    uint32_t                                    count,
-    const VkGraphicsPipelineCreateInfo*         pCreateInfos,
-    const VkAllocationCallbacks*                pAllocator,
-    VkPipeline*                                 pPipelines)
+VkResult
+anv_CreateGraphicsPipelines(
+   VkDevice _device,
+   VkPipelineCache pipelineCache,
+   uint32_t count,
+   const VkGraphicsPipelineCreateInfo *pCreateInfos,
+   const VkAllocationCallbacks *pAllocator,
+   VkPipeline *pPipelines)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(vk_pipeline_cache, pipeline_cache, pipelineCache);
@@ -1899,34 +1897,36 @@ VkResult anv_CreateGraphicsPipelines(
    return result;
 }
 
-VkResult anv_GetPipelineExecutablePropertiesKHR(
-    VkDevice                                    device,
-    const VkPipelineInfoKHR*                    pPipelineInfo,
-    uint32_t*                                   pExecutableCount,
-    VkPipelineExecutablePropertiesKHR*          pProperties)
+VkResult
+anv_GetPipelineExecutablePropertiesKHR(
+   VkDevice device,
+   const VkPipelineInfoKHR *pPipelineInfo,
+   uint32_t *pExecutableCount,
+   VkPipelineExecutablePropertiesKHR *pProperties)
 {
    ANV_FROM_HANDLE(anv_pipeline, pipeline, pPipelineInfo->pipeline);
    VK_OUTARRAY_MAKE_TYPED(VkPipelineExecutablePropertiesKHR, out,
                           pProperties, pExecutableCount);
 
    util_dynarray_foreach (&pipeline->executables, struct anv_pipeline_executable, exe) {
-      vk_outarray_append_typed(VkPipelineExecutablePropertiesKHR, &out, props) {
+      vk_outarray_append_typed(VkPipelineExecutablePropertiesKHR, &out, props)
+      {
          gl_shader_stage stage = exe->stage;
          props->stages = mesa_to_vk_shader_stage(stage);
 
          unsigned simd_width = exe->stats.dispatch_width;
          if (stage == MESA_SHADER_FRAGMENT) {
             VK_PRINT_STR(props->name, "%s%d %s",
-                      simd_width ? "SIMD" : "vec",
-                      simd_width ? simd_width : 4,
-                      _mesa_shader_stage_to_string(stage));
+                         simd_width ? "SIMD" : "vec",
+                         simd_width ? simd_width : 4,
+                         _mesa_shader_stage_to_string(stage));
          } else {
             VK_COPY_STR(props->name, _mesa_shader_stage_to_string(stage));
          }
          VK_PRINT_STR(props->description, "%s%d %s shader",
-                   simd_width ? "SIMD" : "vec",
-                   simd_width ? simd_width : 4,
-                   _mesa_shader_stage_to_string(stage));
+                      simd_width ? "SIMD" : "vec",
+                      simd_width ? simd_width : 4,
+                      _mesa_shader_stage_to_string(stage));
 
          /* The compiler gives us a dispatch width of 0 for vec4 but Vulkan
           * wants a subgroup size of 1.
@@ -1947,11 +1947,12 @@ anv_pipeline_get_executable(struct anv_pipeline *pipeline, uint32_t index)
       &pipeline->executables, struct anv_pipeline_executable, index);
 }
 
-VkResult anv_GetPipelineExecutableStatisticsKHR(
-    VkDevice                                    device,
-    const VkPipelineExecutableInfoKHR*          pExecutableInfo,
-    uint32_t*                                   pStatisticCount,
-    VkPipelineExecutableStatisticKHR*           pStatistics)
+VkResult
+anv_GetPipelineExecutableStatisticsKHR(
+   VkDevice device,
+   const VkPipelineExecutableInfoKHR *pExecutableInfo,
+   uint32_t *pStatisticCount,
+   VkPipelineExecutableStatisticKHR *pStatistics)
 {
    ANV_FROM_HANDLE(anv_pipeline, pipeline, pExecutableInfo->pipeline);
    VK_OUTARRAY_MAKE_TYPED(VkPipelineExecutableStatisticKHR, out,
@@ -1974,83 +1975,91 @@ VkResult anv_GetPipelineExecutableStatisticsKHR(
       unreachable("invalid pipeline type");
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Instruction Count");
       VK_COPY_STR(stat->description,
-                "Number of GEN instructions in the final generated "
-                "shader executable.");
+                  "Number of GEN instructions in the final generated "
+                  "shader executable.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.instructions;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "SEND Count");
       VK_COPY_STR(stat->description,
-                "Number of instructions in the final generated shader "
-                "executable which access external units such as the "
-                "constant cache or the sampler.");
+                  "Number of instructions in the final generated shader "
+                  "executable which access external units such as the "
+                  "constant cache or the sampler.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.sends;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Loop Count");
       VK_COPY_STR(stat->description,
-                "Number of loops (not unrolled) in the final generated "
-                "shader executable.");
+                  "Number of loops (not unrolled) in the final generated "
+                  "shader executable.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.loops;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Cycle Count");
       VK_COPY_STR(stat->description,
-                "Estimate of the number of EU cycles required to execute "
-                "the final generated executable.  This is an estimate only "
-                "and may vary greatly from actual run-time performance.");
+                  "Estimate of the number of EU cycles required to execute "
+                  "the final generated executable.  This is an estimate only "
+                  "and may vary greatly from actual run-time performance.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.cycles;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Spill Count");
       VK_COPY_STR(stat->description,
-                "Number of scratch spill operations.  This gives a rough "
-                "estimate of the cost incurred due to spilling temporary "
-                "values to memory.  If this is non-zero, you may want to "
-                "adjust your shader to reduce register pressure.");
+                  "Number of scratch spill operations.  This gives a rough "
+                  "estimate of the cost incurred due to spilling temporary "
+                  "values to memory.  If this is non-zero, you may want to "
+                  "adjust your shader to reduce register pressure.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.spills;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Fill Count");
       VK_COPY_STR(stat->description,
-                "Number of scratch fill operations.  This gives a rough "
-                "estimate of the cost incurred due to spilling temporary "
-                "values to memory.  If this is non-zero, you may want to "
-                "adjust your shader to reduce register pressure.");
+                  "Number of scratch fill operations.  This gives a rough "
+                  "estimate of the cost incurred due to spilling temporary "
+                  "values to memory.  If this is non-zero, you may want to "
+                  "adjust your shader to reduce register pressure.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.fills;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Scratch Memory Size");
       VK_COPY_STR(stat->description,
-                "Number of bytes of scratch memory required by the "
-                "generated shader executable.  If this is non-zero, you "
-                "may want to adjust your shader to reduce register "
-                "pressure.");
+                  "Number of bytes of scratch memory required by the "
+                  "generated shader executable.  If this is non-zero, you "
+                  "may want to adjust your shader to reduce register "
+                  "pressure.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = prog_data->total_scratch;
    }
 
    if (gl_shader_stage_uses_workgroup(exe->stage)) {
-      vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+      vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+      {
          VK_COPY_STR(stat->name, "Workgroup Memory Size");
          VK_COPY_STR(stat->description,
-                   "Number of bytes of workgroup shared memory used by this "
-                   "shader including any padding.");
+                     "Number of bytes of workgroup shared memory used by this "
+                     "shader including any padding.");
          stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
          stat->value.u64 = prog_data->total_shared;
       }
@@ -2060,7 +2069,7 @@ VkResult anv_GetPipelineExecutableStatisticsKHR(
 }
 
 static bool
-write_ir_text(VkPipelineExecutableInternalRepresentationKHR* ir,
+write_ir_text(VkPipelineExecutableInternalRepresentationKHR *ir,
               const char *data)
 {
    ir->isText = VK_TRUE;
@@ -2080,11 +2089,12 @@ write_ir_text(VkPipelineExecutableInternalRepresentationKHR* ir,
    return true;
 }
 
-VkResult anv_GetPipelineExecutableInternalRepresentationsKHR(
-    VkDevice                                    device,
-    const VkPipelineExecutableInfoKHR*          pExecutableInfo,
-    uint32_t*                                   pInternalRepresentationCount,
-    VkPipelineExecutableInternalRepresentationKHR* pInternalRepresentations)
+VkResult
+anv_GetPipelineExecutableInternalRepresentationsKHR(
+   VkDevice device,
+   const VkPipelineExecutableInfoKHR *pExecutableInfo,
+   uint32_t *pInternalRepresentationCount,
+   VkPipelineExecutableInternalRepresentationKHR *pInternalRepresentations)
 {
    ANV_FROM_HANDLE(anv_pipeline, pipeline, pExecutableInfo->pipeline);
    VK_OUTARRAY_MAKE_TYPED(VkPipelineExecutableInternalRepresentationKHR, out,
@@ -2095,10 +2105,11 @@ VkResult anv_GetPipelineExecutableInternalRepresentationsKHR(
       anv_pipeline_get_executable(pipeline, pExecutableInfo->executableIndex);
 
    if (exe->nir) {
-      vk_outarray_append_typed(VkPipelineExecutableInternalRepresentationKHR, &out, ir) {
+      vk_outarray_append_typed(VkPipelineExecutableInternalRepresentationKHR, &out, ir)
+      {
          VK_COPY_STR(ir->name, "Final NIR");
          VK_COPY_STR(ir->description,
-                   "Final NIR before going into the back-end compiler");
+                     "Final NIR before going into the back-end compiler");
 
          if (!write_ir_text(ir, exe->nir))
             incomplete_text = true;
@@ -2106,10 +2117,11 @@ VkResult anv_GetPipelineExecutableInternalRepresentationsKHR(
    }
 
    if (exe->disasm) {
-      vk_outarray_append_typed(VkPipelineExecutableInternalRepresentationKHR, &out, ir) {
+      vk_outarray_append_typed(VkPipelineExecutableInternalRepresentationKHR, &out, ir)
+      {
          VK_COPY_STR(ir->name, "GEN Assembly");
          VK_COPY_STR(ir->description,
-                   "Final GEN assembly for the generated shader binary");
+                     "Final GEN assembly for the generated shader binary");
 
          if (!write_ir_text(ir, exe->disasm))
             incomplete_text = true;

@@ -22,9 +22,10 @@ int brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
                          const struct brw_eu_inst *inst, bool is_compacted,
                          int offset, const struct brw_label *root_label);
 const struct
-brw_label *brw_label_assembly(const struct brw_isa_info *isa,
-                              const void *assembly, int start, int end,
-                              void *mem_ctx);
+   brw_label *
+   brw_label_assembly(const struct brw_isa_info *isa,
+                      const void *assembly, int start, int end,
+                      void *mem_ctx);
 void brw_disassemble_with_labels(const struct brw_isa_info *isa,
                                  const void *assembly, int start, int end, FILE *out);
 void brw_disassemble(const struct brw_isa_info *isa,

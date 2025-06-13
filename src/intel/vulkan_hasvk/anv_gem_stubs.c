@@ -45,12 +45,12 @@ anv_gem_close(struct anv_device *device, uint32_t gem_handle)
    close(gem_handle);
 }
 
-void*
+void *
 anv_gem_mmap(struct anv_device *device, uint32_t gem_handle,
              uint64_t offset, uint64_t size, uint32_t flags)
 {
    /* Ignore flags, as they're specific to I915_GEM_MMAP. */
-   (void) flags;
+   (void)flags;
 
    return mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_SHARED,
                gem_handle, offset);

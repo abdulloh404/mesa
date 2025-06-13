@@ -49,7 +49,7 @@ replace_imul_instr(nir_builder *b, nir_alu_instr *imul, unsigned small_val,
                 imul->def.num_components, 32);
 
    nir_def_rewrite_uses(&imul->def,
-                            &imul_32x16->def);
+                        &imul_32x16->def);
 
    nir_builder_instr_insert(b, &imul_32x16->instr);
 
@@ -171,7 +171,7 @@ signed_integer_range_analysis(nir_shader *shader, struct hash_table *range_ht,
     * INT_MAX].
     */
    const int32_t bound = nir_unsigned_upper_bound(shader, range_ht,
-                                                     scalar, NULL);
+                                                  scalar, NULL);
    if (bound < 0) {
       *lo = INT32_MIN;
       *hi = INT32_MAX;
@@ -188,7 +188,7 @@ intel_nir_opt_peephole_imul32x16_instr(nir_builder *b,
                                        nir_instr *instr,
                                        void *cb_data)
 {
-   struct pass_data *d = (struct pass_data *) cb_data;
+   struct pass_data *d = (struct pass_data *)cb_data;
    struct hash_table *range_ht = d->range_ht;
 
    if (instr->type != nir_instr_type_alu)
@@ -238,7 +238,7 @@ intel_nir_opt_peephole_imul32x16_instr(nir_builder *b,
    if (imul->def.num_components > 1)
       return false;
 
-   const nir_scalar imul_scalar = { &imul->def, 0 };
+   const nir_scalar imul_scalar = {&imul->def, 0};
    int idx = -1;
    enum root_operation prev_root = invalid_root;
 
@@ -315,4 +315,3 @@ intel_nir_opt_peephole_imul32x16(nir_shader *shader)
 
    return progress;
 }
-

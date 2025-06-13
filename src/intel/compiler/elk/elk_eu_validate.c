@@ -76,15 +76,15 @@ contains(const struct string haystack, const struct string needle)
       if ((cond) && !CONTAINS(error_msg, error(msg))) { \
          CAT(error_msg, error(msg));                    \
       }                                                 \
-   } while(0)
+   } while (0)
 
-#define CHECK(func, args...)                             \
-   do {                                                  \
+#define CHECK(func, args...)                         \
+   do {                                              \
       struct string __msg = func(isa, inst, ##args); \
-      if (__msg.str) {                                   \
-         cat(&error_msg, __msg);                         \
-         free(__msg.str);                                \
-      }                                                  \
+      if (__msg.str) {                               \
+         cat(&error_msg, __msg);                     \
+         free(__msg.str);                            \
+      }                                              \
    } while (0)
 
 #define STRIDE(stride) (stride != 0 ? 1 << ((stride) - 1) : 0)
@@ -106,11 +106,16 @@ static unsigned
 signed_type(unsigned type)
 {
    switch (type) {
-   case ELK_REGISTER_TYPE_UD: return ELK_REGISTER_TYPE_D;
-   case ELK_REGISTER_TYPE_UW: return ELK_REGISTER_TYPE_W;
-   case ELK_REGISTER_TYPE_UB: return ELK_REGISTER_TYPE_B;
-   case ELK_REGISTER_TYPE_UQ: return ELK_REGISTER_TYPE_Q;
-   default:                   return type;
+   case ELK_REGISTER_TYPE_UD:
+      return ELK_REGISTER_TYPE_D;
+   case ELK_REGISTER_TYPE_UW:
+      return ELK_REGISTER_TYPE_W;
+   case ELK_REGISTER_TYPE_UB:
+      return ELK_REGISTER_TYPE_B;
+   case ELK_REGISTER_TYPE_UQ:
+      return ELK_REGISTER_TYPE_Q;
+   default:
+      return type;
    }
 }
 
@@ -199,9 +204,9 @@ invalid_values(const struct elk_isa_info *isa, const elk_inst *inst)
    const struct intel_device_info *devinfo = isa->devinfo;
 
    unsigned num_sources = elk_num_sources_from_inst(isa, inst);
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
-   switch ((enum elk_execution_size) elk_inst_exec_size(devinfo, inst)) {
+   switch ((enum elk_execution_size)elk_inst_exec_size(devinfo, inst)) {
    case ELK_EXECUTE_1:
    case ELK_EXECUTE_2:
    case ELK_EXECUTE_4:
@@ -229,10 +234,10 @@ invalid_values(const struct elk_isa_info *isa, const elk_inst *inst)
    } else {
       if (devinfo->ver > 6) {
          ERROR_IF(elk_inst_dst_reg_file(devinfo, inst) == MRF ||
-                  (num_sources > 0 &&
-                   elk_inst_src0_reg_file(devinfo, inst) == MRF) ||
-                  (num_sources > 1 &&
-                   elk_inst_src1_reg_file(devinfo, inst) == MRF),
+                     (num_sources > 0 &&
+                      elk_inst_src0_reg_file(devinfo, inst) == MRF) ||
+                     (num_sources > 1 &&
+                      elk_inst_src1_reg_file(devinfo, inst) == MRF),
                   "invalid register file encoding");
       }
    }
@@ -245,15 +250,15 @@ invalid_values(const struct elk_isa_info *isa, const elk_inst *inst)
          ERROR("Align1 mode not allowed on Gen < 10");
       } else {
          ERROR_IF(elk_inst_3src_a16_dst_type(devinfo, inst) == INVALID_REG_TYPE ||
-                  elk_inst_3src_a16_src_type(devinfo, inst) == INVALID_REG_TYPE,
+                     elk_inst_3src_a16_src_type(devinfo, inst) == INVALID_REG_TYPE,
                   "invalid register type encoding");
       }
    } else {
-      ERROR_IF(elk_inst_dst_type (devinfo, inst) == INVALID_REG_TYPE ||
-               (num_sources > 0 &&
-                elk_inst_src0_type(devinfo, inst) == INVALID_REG_TYPE) ||
-               (num_sources > 1 &&
-                elk_inst_src1_type(devinfo, inst) == INVALID_REG_TYPE),
+      ERROR_IF(elk_inst_dst_type(devinfo, inst) == INVALID_REG_TYPE ||
+                  (num_sources > 0 &&
+                   elk_inst_src0_type(devinfo, inst) == INVALID_REG_TYPE) ||
+                  (num_sources > 1 &&
+                   elk_inst_src1_type(devinfo, inst) == INVALID_REG_TYPE),
                "invalid register type encoding");
    }
 
@@ -266,7 +271,7 @@ sources_not_null(const struct elk_isa_info *isa,
 {
    const struct intel_device_info *devinfo = isa->devinfo;
    unsigned num_sources = elk_num_sources_from_inst(isa, inst);
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    /* Nothing to test. 3-src instructions can only have GRF sources, and
     * there's no bit to control the file.
@@ -312,7 +317,7 @@ send_restrictions(const struct elk_isa_info *isa,
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (inst_is_send(isa, inst)) {
       ERROR_IF(elk_inst_src0_address_mode(devinfo, inst) != ELK_ADDRESS_DIRECT,
@@ -322,17 +327,18 @@ send_restrictions(const struct elk_isa_info *isa,
          ERROR_IF(elk_inst_send_src0_reg_file(devinfo, inst) != ELK_GENERAL_REGISTER_FILE,
                   "send from non-GRF");
          ERROR_IF(elk_inst_eot(devinfo, inst) &&
-                  elk_inst_src0_da_reg_nr(devinfo, inst) < 112,
+                     elk_inst_src0_da_reg_nr(devinfo, inst) < 112,
                   "send with EOT must use g112-g127");
       }
 
       if (devinfo->ver >= 8) {
          ERROR_IF(!dst_is_null(devinfo, inst) &&
-                  (elk_inst_dst_da_reg_nr(devinfo, inst) +
-                   elk_inst_rlen(devinfo, inst) > 127) &&
-                  (elk_inst_src0_da_reg_nr(devinfo, inst) +
-                   elk_inst_mlen(devinfo, inst) >
-                   elk_inst_dst_da_reg_nr(devinfo, inst)),
+                     (elk_inst_dst_da_reg_nr(devinfo, inst) +
+                         elk_inst_rlen(devinfo, inst) >
+                      127) &&
+                     (elk_inst_src0_da_reg_nr(devinfo, inst) +
+                         elk_inst_mlen(devinfo, inst) >
+                      elk_inst_dst_da_reg_nr(devinfo, inst)),
                   "r127 must not be used for return address when there is "
                   "a src and dest overlap");
       }
@@ -509,8 +515,8 @@ is_half_float_conversion(const struct elk_isa_info *isa,
    } else if (num_sources > 1) {
       enum elk_reg_type src1_type = elk_inst_src1_type(devinfo, inst);
       return dst_type != src1_type &&
-            (dst_type == ELK_REGISTER_TYPE_HF ||
-             src1_type == ELK_REGISTER_TYPE_HF);
+             (dst_type == ELK_REGISTER_TYPE_HF ||
+              src1_type == ELK_REGISTER_TYPE_HF);
    }
 
    return false;
@@ -573,7 +579,7 @@ is_byte_conversion(const struct elk_isa_info *isa,
    } else if (num_sources > 1) {
       enum elk_reg_type src1_type = elk_inst_src1_type(devinfo, inst);
       return dst_type != src1_type &&
-            (type_sz(dst_type) == 1 || type_sz(src1_type) == 1);
+             (type_sz(dst_type) == 1 || type_sz(src1_type) == 1);
    }
 
    return false;
@@ -593,7 +599,7 @@ general_restrictions_based_on_operand_types(const struct elk_isa_info *isa,
       elk_opcode_desc(isa, elk_inst_opcode(isa, inst));
    unsigned num_sources = elk_num_sources_from_inst(isa, inst);
    unsigned exec_size = 1 << elk_inst_exec_size(devinfo, inst);
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (inst_is_send(isa, inst))
       return error_msg;
@@ -607,12 +613,12 @@ general_restrictions_based_on_operand_types(const struct elk_isa_info *isa,
    }
 
    ERROR_IF(dst_type == ELK_REGISTER_TYPE_DF &&
-            !devinfo->has_64bit_float,
+               !devinfo->has_64bit_float,
             "64-bit float destination, but platform does not support it");
 
    ERROR_IF((dst_type == ELK_REGISTER_TYPE_Q ||
              dst_type == ELK_REGISTER_TYPE_UQ) &&
-            !devinfo->has_64bit_int,
+               !devinfo->has_64bit_int,
             "64-bit int destination, but platform does not support it");
 
    for (unsigned s = 0; s < num_sources; s++) {
@@ -621,19 +627,24 @@ general_restrictions_based_on_operand_types(const struct elk_isa_info *isa,
          src_type = elk_inst_3src_a16_src_type(devinfo, inst);
       } else {
          switch (s) {
-         case 0: src_type = elk_inst_src0_type(devinfo, inst); break;
-         case 1: src_type = elk_inst_src1_type(devinfo, inst); break;
-         default: unreachable("invalid src");
+         case 0:
+            src_type = elk_inst_src0_type(devinfo, inst);
+            break;
+         case 1:
+            src_type = elk_inst_src1_type(devinfo, inst);
+            break;
+         default:
+            unreachable("invalid src");
          }
       }
 
       ERROR_IF(src_type == ELK_REGISTER_TYPE_DF &&
-               !devinfo->has_64bit_float,
+                  !devinfo->has_64bit_float,
                "64-bit float source, but platform does not support it");
 
       ERROR_IF((src_type == ELK_REGISTER_TYPE_Q ||
                 src_type == ELK_REGISTER_TYPE_UQ) &&
-               !devinfo->has_64bit_int,
+                  !devinfo->has_64bit_int,
                "64-bit int source, but platform does not support it");
    }
 
@@ -697,17 +708,16 @@ general_restrictions_based_on_operand_types(const struct elk_isa_info *isa,
        * of implicit conversions from other instructions.
        */
       enum elk_reg_type src0_type = elk_inst_src0_type(devinfo, inst);
-      enum elk_reg_type src1_type = num_sources > 1 ?
-                                    elk_inst_src1_type(devinfo, inst) : 0;
+      enum elk_reg_type src1_type = num_sources > 1 ? elk_inst_src1_type(devinfo, inst) : 0;
 
       ERROR_IF(type_sz(dst_type) == 1 &&
-               (type_sz(src0_type) == 8 ||
-                (num_sources > 1 && type_sz(src1_type) == 8)),
+                  (type_sz(src0_type) == 8 ||
+                   (num_sources > 1 && type_sz(src1_type) == 8)),
                "There are no direct conversions between 64-bit types and B/UB");
 
       ERROR_IF(type_sz(dst_type) == 8 &&
-               (type_sz(src0_type) == 1 ||
-                (num_sources > 1 && type_sz(src1_type) == 1)),
+                  (type_sz(src0_type) == 1 ||
+                   (num_sources > 1 && type_sz(src1_type) == 1)),
                "There are no direct conversions between 64-bit types and B/UB");
    }
 
@@ -725,16 +735,15 @@ general_restrictions_based_on_operand_types(const struct elk_isa_info *isa,
        * conversion from integer to HF with the ADD instruction in SKL+.
        */
       enum elk_reg_type src0_type = elk_inst_src0_type(devinfo, inst);
-      enum elk_reg_type src1_type = num_sources > 1 ?
-                                    elk_inst_src1_type(devinfo, inst) : 0;
+      enum elk_reg_type src1_type = num_sources > 1 ? elk_inst_src1_type(devinfo, inst) : 0;
       ERROR_IF(dst_type == ELK_REGISTER_TYPE_HF &&
-               (type_sz(src0_type) == 8 ||
-                (num_sources > 1 && type_sz(src1_type) == 8)),
+                  (type_sz(src0_type) == 8 ||
+                   (num_sources > 1 && type_sz(src1_type) == 8)),
                "There are no direct conversions between 64-bit types and HF");
 
       ERROR_IF(type_sz(dst_type) == 8 &&
-               (src0_type == ELK_REGISTER_TYPE_HF ||
-                (num_sources > 1 && src1_type == ELK_REGISTER_TYPE_HF)),
+                  (src0_type == ELK_REGISTER_TYPE_HF ||
+                   (num_sources > 1 && src1_type == ELK_REGISTER_TYPE_HF)),
                "There are no direct conversions between 64-bit types and HF");
 
       /* From the BDW+ PRM:
@@ -786,8 +795,8 @@ general_restrictions_based_on_operand_types(const struct elk_isa_info *isa,
                     dst_type == ELK_REGISTER_TYPE_HF) {
             unsigned subreg = elk_inst_dst_da1_subreg_nr(devinfo, inst);
             ERROR_IF(dst_stride != 2 &&
-                     !(is_mixed_float(isa, inst) &&
-                       dst_stride == 1 && subreg % 16 == 0),
+                        !(is_mixed_float(isa, inst) &&
+                          dst_stride == 1 && subreg % 16 == 0),
                      "Conversions to HF must have either all words in even "
                      "word locations or all words in odd word locations or "
                      "be mixed-float with Oword-aligned packed destination");
@@ -822,7 +831,7 @@ general_restrictions_based_on_operand_types(const struct elk_isa_info *isa,
           */
          if (devinfo->verx10 >= 45 && dst_type_is_byte) {
             ERROR_IF(subreg % exec_type_size != 0 &&
-                     subreg % exec_type_size != 1,
+                        subreg % exec_type_size != 1,
                      "Destination subreg must be aligned to the size of the "
                      "execution data type (or to the next lowest byte for byte "
                      "destinations)");
@@ -851,7 +860,7 @@ general_restrictions_on_region_parameters(const struct elk_isa_info *isa,
       elk_opcode_desc(isa, elk_inst_opcode(isa, inst));
    unsigned num_sources = elk_num_sources_from_inst(isa, inst);
    unsigned exec_size = 1 << elk_inst_exec_size(devinfo, inst);
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (num_sources == 3)
       return (struct string){};
@@ -864,14 +873,14 @@ general_restrictions_on_region_parameters(const struct elk_isa_info *isa,
       if (num_sources >= 1) {
          if (devinfo->verx10 >= 75) {
             ERROR_IF(elk_inst_src0_reg_file(devinfo, inst) != ELK_IMMEDIATE_VALUE &&
-                     elk_inst_src0_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_0 &&
-                     elk_inst_src0_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_2 &&
-                     elk_inst_src0_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_4,
+                        elk_inst_src0_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_0 &&
+                        elk_inst_src0_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_2 &&
+                        elk_inst_src0_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_4,
                      "In Align16 mode, only VertStride of 0, 2, or 4 is allowed");
          } else {
             ERROR_IF(elk_inst_src0_reg_file(devinfo, inst) != ELK_IMMEDIATE_VALUE &&
-                     elk_inst_src0_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_0 &&
-                     elk_inst_src0_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_4,
+                        elk_inst_src0_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_0 &&
+                        elk_inst_src0_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_4,
                      "In Align16 mode, only VertStride of 0 or 4 is allowed");
          }
       }
@@ -879,14 +888,14 @@ general_restrictions_on_region_parameters(const struct elk_isa_info *isa,
       if (num_sources == 2) {
          if (devinfo->verx10 >= 75) {
             ERROR_IF(elk_inst_src1_reg_file(devinfo, inst) != ELK_IMMEDIATE_VALUE &&
-                     elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_0 &&
-                     elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_2 &&
-                     elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_4,
+                        elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_0 &&
+                        elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_2 &&
+                        elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_4,
                      "In Align16 mode, only VertStride of 0, 2, or 4 is allowed");
          } else {
             ERROR_IF(elk_inst_src1_reg_file(devinfo, inst) != ELK_IMMEDIATE_VALUE &&
-                     elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_0 &&
-                     elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_4,
+                        elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_0 &&
+                        elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_4,
                      "In Align16 mode, only VertStride of 0 or 4 is allowed");
          }
       }
@@ -898,17 +907,17 @@ general_restrictions_on_region_parameters(const struct elk_isa_info *isa,
       unsigned vstride, width, hstride, element_size, subreg;
       enum elk_reg_type type;
 
-#define DO_SRC(n)                                                              \
-      if (elk_inst_src ## n ## _reg_file(devinfo, inst) ==                     \
-          ELK_IMMEDIATE_VALUE)                                                 \
-         continue;                                                             \
-                                                                               \
-      vstride = STRIDE(elk_inst_src ## n ## _vstride(devinfo, inst));          \
-      width = WIDTH(elk_inst_src ## n ## _width(devinfo, inst));               \
-      hstride = STRIDE(elk_inst_src ## n ## _hstride(devinfo, inst));          \
-      type = elk_inst_src ## n ## _type(devinfo, inst);                        \
-      element_size = elk_reg_type_to_size(type);                               \
-      subreg = elk_inst_src ## n ## _da1_subreg_nr(devinfo, inst)
+#define DO_SRC(n)                                              \
+   if (elk_inst_src##n##_reg_file(devinfo, inst) ==            \
+       ELK_IMMEDIATE_VALUE)                                    \
+      continue;                                                \
+                                                               \
+   vstride = STRIDE(elk_inst_src##n##_vstride(devinfo, inst)); \
+   width = WIDTH(elk_inst_src##n##_width(devinfo, inst));      \
+   hstride = STRIDE(elk_inst_src##n##_hstride(devinfo, inst)); \
+   type = elk_inst_src##n##_type(devinfo, inst);               \
+   element_size = elk_reg_type_to_size(type);                  \
+   subreg = elk_inst_src##n##_da1_subreg_nr(devinfo, inst)
 
       if (i == 0) {
          DO_SRC(0);
@@ -1002,7 +1011,7 @@ special_restrictions_for_mixed_float_mode(const struct elk_isa_info *isa,
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    const unsigned opcode = elk_inst_opcode(isa, inst);
    const unsigned num_sources = elk_num_sources_from_inst(isa, inst);
@@ -1016,8 +1025,7 @@ special_restrictions_for_mixed_float_mode(const struct elk_isa_info *isa,
    bool is_align16 = elk_inst_access_mode(devinfo, inst) == ELK_ALIGN_16;
 
    enum elk_reg_type src0_type = elk_inst_src0_type(devinfo, inst);
-   enum elk_reg_type src1_type = num_sources > 1 ?
-                                 elk_inst_src1_type(devinfo, inst) : 0;
+   enum elk_reg_type src1_type = num_sources > 1 ? elk_inst_src1_type(devinfo, inst) : 0;
    enum elk_reg_type dst_type = elk_inst_dst_type(devinfo, inst);
 
    unsigned dst_stride = STRIDE(elk_inst_dst_hstride(devinfo, inst));
@@ -1030,8 +1038,8 @@ special_restrictions_for_mixed_float_mode(const struct elk_isa_info *isa,
     *     destination data types are mixed float."
     */
    ERROR_IF(elk_inst_src0_address_mode(devinfo, inst) != ELK_ADDRESS_DIRECT ||
-            (num_sources > 1 &&
-             elk_inst_src1_address_mode(devinfo, inst) != ELK_ADDRESS_DIRECT),
+               (num_sources > 1 &&
+                elk_inst_src1_address_mode(devinfo, inst) != ELK_ADDRESS_DIRECT),
             "Indirect addressing on source is not supported when source and "
             "destination data types are mixed float");
 
@@ -1061,7 +1069,7 @@ special_restrictions_for_mixed_float_mode(const struct elk_isa_info *isa,
                "Align16 mixed float mode assumes packed data (vstride must be 4");
 
       ERROR_IF(num_sources >= 2 &&
-               elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_4,
+                  elk_inst_src1_vstride(devinfo, inst) != ELK_VERTICAL_STRIDE_4,
                "Align16 mixed float mode assumes packed data (vstride must be 4");
 
       /* From the SKL PRM, Special Restrictions for Handling Mixed Mode
@@ -1116,7 +1124,7 @@ special_restrictions_for_mixed_float_mode(const struct elk_isa_info *isa,
        *     Align1 and Align16."
        */
       ERROR_IF(exec_size > 8 && dst_is_packed &&
-               dst_type == ELK_REGISTER_TYPE_HF,
+                  dst_type == ELK_REGISTER_TYPE_HF,
                "Align1 mixed float mode is limited to SIMD8 when destination "
                "is packed half-float");
 
@@ -1178,7 +1186,6 @@ special_restrictions_for_mixed_float_mode(const struct elk_isa_info *isa,
             ERROR_IF(elk_inst_src0_da1_subreg_nr(devinfo, inst) != 0,
                      "Mixed float mode requires register-aligned accumulator "
                      "source reads when destination is packed half-float");
-
          }
 
          if (num_sources > 1 &&
@@ -1289,7 +1296,7 @@ region_alignment_rules(const struct elk_isa_info *isa,
    unsigned num_sources = elk_num_sources_from_inst(isa, inst);
    unsigned exec_size = 1 << elk_inst_exec_size(devinfo, inst);
    uint64_t dst_access_mask[32], src0_access_mask[32], src1_access_mask[32];
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (num_sources == 3)
       return (struct string){};
@@ -1312,24 +1319,24 @@ region_alignment_rules(const struct elk_isa_info *isa,
        * GRF registers.
        */
 
-#define DO_SRC(n)                                                              \
-      if (elk_inst_src ## n ## _address_mode(devinfo, inst) !=                 \
-          ELK_ADDRESS_DIRECT)                                                  \
-         continue;                                                             \
-                                                                               \
-      if (elk_inst_src ## n ## _reg_file(devinfo, inst) ==                     \
-          ELK_IMMEDIATE_VALUE)                                                 \
-         continue;                                                             \
-                                                                               \
-      vstride = STRIDE(elk_inst_src ## n ## _vstride(devinfo, inst));          \
-      width = WIDTH(elk_inst_src ## n ## _width(devinfo, inst));               \
-      hstride = STRIDE(elk_inst_src ## n ## _hstride(devinfo, inst));          \
-      type = elk_inst_src ## n ## _type(devinfo, inst);                        \
-      element_size = elk_reg_type_to_size(type);                               \
-      subreg = elk_inst_src ## n ## _da1_subreg_nr(devinfo, inst);             \
-      align1_access_mask(src ## n ## _access_mask,                             \
-                         exec_size, element_size, subreg,                      \
-                         vstride, width, hstride)
+#define DO_SRC(n)                                              \
+   if (elk_inst_src##n##_address_mode(devinfo, inst) !=        \
+       ELK_ADDRESS_DIRECT)                                     \
+      continue;                                                \
+                                                               \
+   if (elk_inst_src##n##_reg_file(devinfo, inst) ==            \
+       ELK_IMMEDIATE_VALUE)                                    \
+      continue;                                                \
+                                                               \
+   vstride = STRIDE(elk_inst_src##n##_vstride(devinfo, inst)); \
+   width = WIDTH(elk_inst_src##n##_width(devinfo, inst));      \
+   hstride = STRIDE(elk_inst_src##n##_hstride(devinfo, inst)); \
+   type = elk_inst_src##n##_type(devinfo, inst);               \
+   element_size = elk_reg_type_to_size(type);                  \
+   subreg = elk_inst_src##n##_da1_subreg_nr(devinfo, inst);    \
+   align1_access_mask(src##n##_access_mask,                    \
+                      exec_size, element_size, subreg,         \
+                      vstride, width, hstride)
 
       if (i == 0) {
          DO_SRC(0);
@@ -1407,8 +1414,8 @@ region_alignment_rules(const struct elk_isa_info *isa,
          }
 
          ERROR_IF(lower_oword_writes != 0 &&
-                  upper_oword_writes != 0 &&
-                  upper_oword_writes != lower_oword_writes,
+                     upper_oword_writes != 0 &&
+                     upper_oword_writes != lower_oword_writes,
                   "Writes must be to only one OWord or "
                   "evenly split between OWords");
       }
@@ -1495,33 +1502,33 @@ region_alignment_rules(const struct elk_isa_info *isa,
     */
    if (devinfo->ver <= 7 && dst_regs == 2) {
       for (unsigned i = 0; i < num_sources; i++) {
-#define DO_SRC(n)                                                             \
-         if (src ## n ## _regs <= 1)                                          \
-            continue;                                                         \
-                                                                              \
-         for (unsigned i = 0; i < exec_size; i++) {                           \
-            if ((dst_access_mask[i] > 0xFFFFFFFF) !=                          \
-                (src ## n ## _access_mask[i] > 0xFFFFFFFF)) {                 \
-               ERROR("Each destination register must be entirely derived "    \
-                     "from one source register");                             \
-               break;                                                         \
-            }                                                                 \
-         }                                                                    \
-                                                                              \
-         unsigned offset_0 =                                                  \
-            elk_inst_src ## n ## _da1_subreg_nr(devinfo, inst);               \
-         unsigned offset_1 = offset_0;                                        \
-                                                                              \
-         for (unsigned i = 0; i < exec_size; i++) {                           \
-            if (src ## n ## _access_mask[i] > 0xFFFFFFFF) {                   \
-               offset_1 = __builtin_ctzll(src ## n ## _access_mask[i]) - 32;  \
-               break;                                                         \
-            }                                                                 \
-         }                                                                    \
-                                                                              \
-         ERROR_IF(num_sources == 2 && offset_0 != offset_1,                   \
-                  "The offset from the two source registers "                 \
-                  "must be the same")
+#define DO_SRC(n)                                                    \
+   if (src##n##_regs <= 1)                                           \
+      continue;                                                      \
+                                                                     \
+   for (unsigned i = 0; i < exec_size; i++) {                        \
+      if ((dst_access_mask[i] > 0xFFFFFFFF) !=                       \
+          (src##n##_access_mask[i] > 0xFFFFFFFF)) {                  \
+         ERROR("Each destination register must be entirely derived " \
+               "from one source register");                          \
+         break;                                                      \
+      }                                                              \
+   }                                                                 \
+                                                                     \
+   unsigned offset_0 =                                               \
+      elk_inst_src##n##_da1_subreg_nr(devinfo, inst);                \
+   unsigned offset_1 = offset_0;                                     \
+                                                                     \
+   for (unsigned i = 0; i < exec_size; i++) {                        \
+      if (src##n##_access_mask[i] > 0xFFFFFFFF) {                    \
+         offset_1 = __builtin_ctzll(src##n##_access_mask[i]) - 32;   \
+         break;                                                      \
+      }                                                              \
+   }                                                                 \
+                                                                     \
+   ERROR_IF(num_sources == 2 && offset_0 != offset_1,                \
+            "The offset from the two source registers "              \
+            "must be the same")
 
          if (i == 0) {
             DO_SRC(0);
@@ -1575,22 +1582,22 @@ region_alignment_rules(const struct elk_isa_info *isa,
          elk_reg_type_to_size(dst_type) == 4;
 
       for (unsigned i = 0; i < num_sources; i++) {
-#define DO_SRC(n)                                                                  \
-         unsigned vstride, width, hstride;                                         \
-         vstride = STRIDE(elk_inst_src ## n ## _vstride(devinfo, inst));           \
-         width = WIDTH(elk_inst_src ## n ## _width(devinfo, inst));                \
-         hstride = STRIDE(elk_inst_src ## n ## _hstride(devinfo, inst));           \
-         bool src ## n ## _is_packed_word =                                        \
-            n != 1 && is_packed(vstride, width, hstride) &&                        \
-            (elk_inst_src ## n ## _type(devinfo, inst) == ELK_REGISTER_TYPE_W ||   \
-             elk_inst_src ## n ## _type(devinfo, inst) == ELK_REGISTER_TYPE_UW);   \
-                                                                                   \
-         ERROR_IF(src ## n ## _regs == 1 &&                                        \
-                  !src ## n ## _has_scalar_region(devinfo, inst) &&                \
-                  !(dst_is_packed_dword && src ## n ## _is_packed_word),           \
-                  "When the destination spans two registers, the source must "     \
-                  "span two registers\n" ERROR_INDENT "(exceptions for scalar "    \
-                  "sources, and packed-word to packed-dword expansion for src0)")
+#define DO_SRC(n)                                                         \
+   unsigned vstride, width, hstride;                                      \
+   vstride = STRIDE(elk_inst_src##n##_vstride(devinfo, inst));            \
+   width = WIDTH(elk_inst_src##n##_width(devinfo, inst));                 \
+   hstride = STRIDE(elk_inst_src##n##_hstride(devinfo, inst));            \
+   bool src##n##_is_packed_word =                                         \
+      n != 1 && is_packed(vstride, width, hstride) &&                     \
+      (elk_inst_src##n##_type(devinfo, inst) == ELK_REGISTER_TYPE_W ||    \
+       elk_inst_src##n##_type(devinfo, inst) == ELK_REGISTER_TYPE_UW);    \
+                                                                          \
+   ERROR_IF(src##n##_regs == 1 &&                                         \
+               !src##n##_has_scalar_region(devinfo, inst) &&              \
+               !(dst_is_packed_dword && src##n##_is_packed_word),         \
+            "When the destination spans two registers, the source must "  \
+            "span two registers\n" ERROR_INDENT "(exceptions for scalar " \
+            "sources, and packed-word to packed-dword expansion for src0)")
 
          if (i == 0) {
             DO_SRC(0);
@@ -1611,25 +1618,20 @@ vector_immediate_restrictions(const struct elk_isa_info *isa,
    const struct intel_device_info *devinfo = isa->devinfo;
 
    unsigned num_sources = elk_num_sources_from_inst(isa, inst);
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (num_sources == 3 || num_sources == 0)
       return (struct string){};
 
-   unsigned file = num_sources == 1 ?
-                   elk_inst_src0_reg_file(devinfo, inst) :
-                   elk_inst_src1_reg_file(devinfo, inst);
+   unsigned file = num_sources == 1 ? elk_inst_src0_reg_file(devinfo, inst) : elk_inst_src1_reg_file(devinfo, inst);
    if (file != ELK_IMMEDIATE_VALUE)
       return (struct string){};
 
    enum elk_reg_type dst_type = elk_inst_dst_type(devinfo, inst);
    unsigned dst_type_size = elk_reg_type_to_size(dst_type);
-   unsigned dst_subreg = elk_inst_access_mode(devinfo, inst) == ELK_ALIGN_1 ?
-                         elk_inst_dst_da1_subreg_nr(devinfo, inst) : 0;
+   unsigned dst_subreg = elk_inst_access_mode(devinfo, inst) == ELK_ALIGN_1 ? elk_inst_dst_da1_subreg_nr(devinfo, inst) : 0;
    unsigned dst_stride = STRIDE(elk_inst_dst_hstride(devinfo, inst));
-   enum elk_reg_type type = num_sources == 1 ?
-                            elk_inst_src0_type(devinfo, inst) :
-                            elk_inst_src1_type(devinfo, inst);
+   enum elk_reg_type type = num_sources == 1 ? elk_inst_src0_type(devinfo, inst) : elk_inst_src1_type(devinfo, inst);
 
    /* The PRMs say:
     *
@@ -1669,13 +1671,13 @@ vector_immediate_restrictions(const struct elk_isa_info *isa,
 
 static struct string
 special_requirements_for_handling_double_precision_data_types(
-                                       const struct elk_isa_info *isa,
-                                       const elk_inst *inst)
+   const struct elk_isa_info *isa,
+   const elk_inst *inst)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
    unsigned num_sources = elk_num_sources_from_inst(isa, inst);
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (num_sources == 3 || num_sources == 0)
       return (struct string){};
@@ -1708,21 +1710,21 @@ special_requirements_for_handling_double_precision_data_types(
       enum elk_reg_file file;
       enum elk_reg_type type;
 
-#define DO_SRC(n)                                                              \
-      if (elk_inst_src ## n ## _reg_file(devinfo, inst) ==                     \
-          ELK_IMMEDIATE_VALUE)                                                 \
-         continue;                                                             \
-                                                                               \
-      is_scalar_region = src ## n ## _has_scalar_region(devinfo, inst);        \
-      vstride = STRIDE(elk_inst_src ## n ## _vstride(devinfo, inst));          \
-      width = WIDTH(elk_inst_src ## n ## _width(devinfo, inst));               \
-      hstride = STRIDE(elk_inst_src ## n ## _hstride(devinfo, inst));          \
-      file = elk_inst_src ## n ## _reg_file(devinfo, inst);                    \
-      type = elk_inst_src ## n ## _type(devinfo, inst);                        \
-      type_size = elk_reg_type_to_size(type);                                  \
-      reg = elk_inst_src ## n ## _da_reg_nr(devinfo, inst);                    \
-      subreg = elk_inst_src ## n ## _da1_subreg_nr(devinfo, inst);             \
-      address_mode = elk_inst_src ## n ## _address_mode(devinfo, inst)
+#define DO_SRC(n)                                                \
+   if (elk_inst_src##n##_reg_file(devinfo, inst) ==              \
+       ELK_IMMEDIATE_VALUE)                                      \
+      continue;                                                  \
+                                                                 \
+   is_scalar_region = src##n##_has_scalar_region(devinfo, inst); \
+   vstride = STRIDE(elk_inst_src##n##_vstride(devinfo, inst));   \
+   width = WIDTH(elk_inst_src##n##_width(devinfo, inst));        \
+   hstride = STRIDE(elk_inst_src##n##_hstride(devinfo, inst));   \
+   file = elk_inst_src##n##_reg_file(devinfo, inst);             \
+   type = elk_inst_src##n##_type(devinfo, inst);                 \
+   type_size = elk_reg_type_to_size(type);                       \
+   reg = elk_inst_src##n##_da_reg_nr(devinfo, inst);             \
+   subreg = elk_inst_src##n##_da1_subreg_nr(devinfo, inst);      \
+   address_mode = elk_inst_src##n##_address_mode(devinfo, inst)
 
       if (i == 0) {
          DO_SRC(0);
@@ -1749,9 +1751,9 @@ special_requirements_for_handling_double_precision_data_types(
           elk_inst_access_mode(devinfo, inst) == ELK_ALIGN_1 &&
           devinfo->platform == INTEL_PLATFORM_CHV) {
          ERROR_IF(!is_scalar_region &&
-                  (src_stride % 8 != 0 ||
-                   dst_stride % 8 != 0 ||
-                   src_stride != dst_stride),
+                     (src_stride % 8 != 0 ||
+                      dst_stride % 8 != 0 ||
+                      src_stride != dst_stride),
                   "Source and destination horizontal stride must equal and a "
                   "multiple of a qword when the execution type is 64-bit");
 
@@ -1771,7 +1773,7 @@ special_requirements_for_handling_double_precision_data_types(
        */
       if (is_double_precision && devinfo->platform == INTEL_PLATFORM_CHV) {
          ERROR_IF(ELK_ADDRESS_REGISTER_INDIRECT_REGISTER == address_mode ||
-                  ELK_ADDRESS_REGISTER_INDIRECT_REGISTER == dst_address_mode,
+                     ELK_ADDRESS_REGISTER_INDIRECT_REGISTER == dst_address_mode,
                   "Indirect addressing is not allowed when the execution type "
                   "is 64-bit");
       }
@@ -1785,11 +1787,11 @@ special_requirements_for_handling_double_precision_data_types(
        */
       if (is_double_precision && devinfo->platform == INTEL_PLATFORM_CHV) {
          ERROR_IF(elk_inst_opcode(isa, inst) == ELK_OPCODE_MAC ||
-                  elk_inst_acc_wr_control(devinfo, inst) ||
-                  (ELK_ARCHITECTURE_REGISTER_FILE == file &&
-                   reg != ELK_ARF_NULL) ||
-                  (ELK_ARCHITECTURE_REGISTER_FILE == dst_file &&
-                   dst_reg != ELK_ARF_NULL),
+                     elk_inst_acc_wr_control(devinfo, inst) ||
+                     (ELK_ARCHITECTURE_REGISTER_FILE == file &&
+                      reg != ELK_ARF_NULL) ||
+                     (ELK_ARCHITECTURE_REGISTER_FILE == dst_file &&
+                      dst_reg != ELK_ARF_NULL),
                   "Architecture registers cannot be used when the execution "
                   "type is 64-bit");
       }
@@ -1810,9 +1812,9 @@ special_requirements_for_handling_double_precision_data_types(
       unsigned src1_type_size = elk_reg_type_to_size(src1_type);
 
       ERROR_IF(elk_inst_access_mode(devinfo, inst) == ELK_ALIGN_16 &&
-               dst_type_size == 8 &&
-               (src0_type_size != 8 || src1_type_size != 8) &&
-               elk_inst_exec_size(devinfo, inst) > ELK_EXECUTE_2,
+                  dst_type_size == 8 &&
+                  (src0_type_size != 8 || src1_type_size != 8) &&
+                  elk_inst_exec_size(devinfo, inst) > ELK_EXECUTE_2,
                "In Align16 exec size cannot exceed 2 with a QWord destination "
                "and a non-QWord source");
    }
@@ -1824,7 +1826,7 @@ special_requirements_for_handling_double_precision_data_types(
     */
    if (is_double_precision && devinfo->platform == INTEL_PLATFORM_CHV) {
       ERROR_IF(elk_inst_no_dd_check(devinfo, inst) ||
-               elk_inst_no_dd_clear(devinfo, inst),
+                  elk_inst_no_dd_clear(devinfo, inst),
                "DepCtrl is not allowed when the execution type is 64-bit");
    }
 
@@ -1836,7 +1838,7 @@ instruction_restrictions(const struct elk_isa_info *isa,
                          const elk_inst *inst)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (elk_inst_opcode(isa, inst) == ELK_OPCODE_CMP ||
        elk_inst_opcode(isa, inst) == ELK_OPCODE_CMPN) {
@@ -1856,7 +1858,7 @@ instruction_restrictions(const struct elk_isa_info *isa,
           *    restrictions.
           */
          ERROR_IF(elk_inst_dst_reg_file(devinfo, inst) == ELK_ARCHITECTURE_REGISTER_FILE &&
-                  elk_inst_dst_da_reg_nr(devinfo, inst) != ELK_ARF_NULL,
+                     elk_inst_dst_da_reg_nr(devinfo, inst) != ELK_ARF_NULL,
                   "Accumulator cannot be destination, implicit or explicit.");
       }
 
@@ -1870,7 +1872,7 @@ instruction_restrictions(const struct elk_isa_info *isa,
        */
       if (devinfo->ver == 7) {
          ERROR_IF(dst_is_null(devinfo, inst) &&
-                  elk_inst_thread_control(devinfo, inst) != ELK_THREAD_SWITCH,
+                     elk_inst_thread_control(devinfo, inst) != ELK_THREAD_SWITCH,
                   "If the destination is the null register, the {Switch} "
                   "instruction option must be used.");
       }
@@ -1887,7 +1889,7 @@ instruction_restrictions(const struct elk_isa_info *isa,
                   "SEL must be predicated");
       } else {
          ERROR_IF((elk_inst_cond_modifier(devinfo, inst) != ELK_CONDITIONAL_NONE) ==
-                  (elk_inst_pred_control(devinfo, inst) != ELK_PREDICATE_NONE),
+                     (elk_inst_pred_control(devinfo, inst) != ELK_PREDICATE_NONE),
                   "SEL must either be predicated or have a condition modifiers");
       }
    }
@@ -1906,7 +1908,7 @@ instruction_restrictions(const struct elk_isa_info *isa,
           * This text appears only in the Sandybridge PRMw.
           */
          ERROR_IF(elk_reg_type_is_integer(src0_type) &&
-                  type_sz(src0_type) == 4 && type_sz(src1_type) < 4,
+                     type_sz(src0_type) == 4 && type_sz(src1_type) < 4,
                   "When multiplying a DW and any lower precision integer, the "
                   "DW operand must be src1.");
       } else if (devinfo->ver >= 7) {
@@ -1919,7 +1921,7 @@ instruction_restrictions(const struct elk_isa_info *isa,
           * text.
           */
          ERROR_IF(elk_reg_type_is_integer(src1_type) &&
-                  type_sz(src0_type) < 4 && type_sz(src1_type) == 4,
+                     type_sz(src0_type) < 4 && type_sz(src1_type) == 4,
                   "When multiplying a DW and any lower precision integer, the "
                   "DW operand must be src0.");
       }
@@ -1946,8 +1948,8 @@ instruction_restrictions(const struct elk_isa_info *isa,
           */
          ERROR_IF((src0_is_acc(devinfo, inst) &&
                    elk_reg_type_is_integer(src0_type)) ||
-                  (src1_is_acc(devinfo, inst) &&
-                   elk_reg_type_is_integer(src1_type)),
+                     (src1_is_acc(devinfo, inst) &&
+                      elk_reg_type_is_integer(src1_type)),
                   "Integer source operands cannot be accumulators.");
       }
 
@@ -1964,10 +1966,10 @@ instruction_restrictions(const struct elk_isa_info *isa,
           * handled elsewhere.
           */
          ERROR_IF(execution_type(isa, inst) == ELK_REGISTER_TYPE_F &&
-                  (src0_type == ELK_REGISTER_TYPE_UD ||
-                   src0_type == ELK_REGISTER_TYPE_D ||
-                   src1_type == ELK_REGISTER_TYPE_UD ||
-                   src1_type == ELK_REGISTER_TYPE_D),
+                     (src0_type == ELK_REGISTER_TYPE_UD ||
+                      src0_type == ELK_REGISTER_TYPE_D ||
+                      src1_type == ELK_REGISTER_TYPE_UD ||
+                      src1_type == ELK_REGISTER_TYPE_D),
                   "Dword integer source is not allowed for this instruction in"
                   "float execution mode.");
       }
@@ -1985,10 +1987,10 @@ instruction_restrictions(const struct elk_isa_info *isa,
           * but that restriction should be handled elsewhere.
           */
          ERROR_IF(dst_type == ELK_REGISTER_TYPE_F &&
-                  (src0_type == ELK_REGISTER_TYPE_UD ||
-                   src0_type == ELK_REGISTER_TYPE_D ||
-                   src1_type == ELK_REGISTER_TYPE_UD ||
-                   src1_type == ELK_REGISTER_TYPE_D),
+                     (src0_type == ELK_REGISTER_TYPE_UD ||
+                      src0_type == ELK_REGISTER_TYPE_D ||
+                      src1_type == ELK_REGISTER_TYPE_UD ||
+                      src1_type == ELK_REGISTER_TYPE_D),
                   "Float destination type not allowed with DWord source type.");
       }
 
@@ -2003,10 +2005,10 @@ instruction_restrictions(const struct elk_isa_info *isa,
           */
          ERROR_IF((src0_type == ELK_REGISTER_TYPE_UD ||
                    src0_type == ELK_REGISTER_TYPE_D) &&
-                  (src1_type == ELK_REGISTER_TYPE_UD ||
-                   src1_type == ELK_REGISTER_TYPE_D) &&
-                  elk_inst_dst_reg_file(devinfo, inst) == ELK_ARCHITECTURE_REGISTER_FILE &&
-                  elk_inst_dst_da_reg_nr(devinfo, inst) != ELK_ARF_NULL,
+                     (src1_type == ELK_REGISTER_TYPE_UD ||
+                      src1_type == ELK_REGISTER_TYPE_D) &&
+                     elk_inst_dst_reg_file(devinfo, inst) == ELK_ARCHITECTURE_REGISTER_FILE &&
+                     elk_inst_dst_da_reg_nr(devinfo, inst) != ELK_ARF_NULL,
                   "When multiplying DW x DW, the dst cannot be accumulator.");
       }
 
@@ -2032,12 +2034,12 @@ instruction_restrictions(const struct elk_isa_info *isa,
                 src0_type == ELK_REGISTER_TYPE_D ||
                 src1_type == ELK_REGISTER_TYPE_UD ||
                 src1_type == ELK_REGISTER_TYPE_D) &&
-               (dst_type == ELK_REGISTER_TYPE_UD ||
-                dst_type == ELK_REGISTER_TYPE_D ||
-                dst_type == ELK_REGISTER_TYPE_UW ||
-                dst_type == ELK_REGISTER_TYPE_W) &&
-               (elk_inst_saturate(devinfo, inst) != 0 ||
-                elk_inst_cond_modifier(devinfo, inst) != ELK_CONDITIONAL_NONE),
+                  (dst_type == ELK_REGISTER_TYPE_UD ||
+                   dst_type == ELK_REGISTER_TYPE_D ||
+                   dst_type == ELK_REGISTER_TYPE_UW ||
+                   dst_type == ELK_REGISTER_TYPE_W) &&
+                  (elk_inst_saturate(devinfo, inst) != 0 ||
+                   elk_inst_cond_modifier(devinfo, inst) != ELK_CONDITIONAL_NONE),
                "Neither Saturate nor conditional modifier allowed with DW "
                "integer multiply.");
    }
@@ -2077,8 +2079,8 @@ instruction_restrictions(const struct elk_isa_info *isa,
          ERROR_IF(elk_inst_src0_abs(devinfo, inst),
                   "Behavior of abs source modifier in logic ops is undefined.");
          ERROR_IF(elk_inst_opcode(isa, inst) != ELK_OPCODE_NOT &&
-                  elk_inst_src1_reg_file(devinfo, inst) != ELK_IMMEDIATE_VALUE &&
-                  elk_inst_src1_abs(devinfo, inst),
+                     elk_inst_src1_reg_file(devinfo, inst) != ELK_IMMEDIATE_VALUE &&
+                     elk_inst_src1_abs(devinfo, inst),
                   "Behavior of abs source modifier in logic ops is undefined.");
 
          /* Page 479 (page 495 of the PDF) of the Broadwell PRM volume 2a says:
@@ -2089,12 +2091,12 @@ instruction_restrictions(const struct elk_isa_info *isa,
           */
          ERROR_IF((elk_inst_src0_abs(devinfo, inst) ||
                    elk_inst_src0_negate(devinfo, inst)) &&
-                  src0_is_acc(devinfo, inst),
+                     src0_is_acc(devinfo, inst),
                   "Source modifier is not allowed if source is an accumulator.");
          ERROR_IF(elk_num_sources_from_inst(isa, inst) > 1 &&
-                  (elk_inst_src1_abs(devinfo, inst) ||
-                   elk_inst_src1_negate(devinfo, inst)) &&
-                  src1_is_acc(devinfo, inst),
+                     (elk_inst_src1_abs(devinfo, inst) ||
+                      elk_inst_src1_negate(devinfo, inst)) &&
+                     src1_is_acc(devinfo, inst),
                   "Source modifier is not allowed if source is an accumulator.");
       }
 
@@ -2113,8 +2115,8 @@ instruction_restrictions(const struct elk_isa_info *isa,
       const enum elk_conditional_mod cmod =
          elk_inst_cond_modifier(devinfo, inst);
       ERROR_IF(cmod == ELK_CONDITIONAL_O ||
-               cmod == ELK_CONDITIONAL_R ||
-               cmod == ELK_CONDITIONAL_U,
+                  cmod == ELK_CONDITIONAL_R ||
+                  cmod == ELK_CONDITIONAL_U,
                "O, R, and U conditional modifiers should not be used.");
    }
 
@@ -2131,7 +2133,7 @@ instruction_restrictions(const struct elk_isa_info *isa,
       enum elk_reg_type dst_type = elk_inst_3src_a16_dst_type(devinfo, inst);
 
       ERROR_IF(dst_type != ELK_REGISTER_TYPE_D &&
-               dst_type != ELK_REGISTER_TYPE_UD,
+                  dst_type != ELK_REGISTER_TYPE_UD,
                "BFI2 destination type must be D or UD");
 
       for (unsigned s = 0; s < 3; s++) {
@@ -2160,9 +2162,9 @@ instruction_restrictions(const struct elk_isa_info *isa,
          ERROR_IF(devinfo->ver < 8, "CSEL not supported before Gfx8");
       } else {
          ERROR_IF(dst_type != ELK_REGISTER_TYPE_F &&
-                  dst_type != ELK_REGISTER_TYPE_HF &&
-                  dst_type != ELK_REGISTER_TYPE_D &&
-                  dst_type != ELK_REGISTER_TYPE_W,
+                     dst_type != ELK_REGISTER_TYPE_HF &&
+                     dst_type != ELK_REGISTER_TYPE_D &&
+                     dst_type != ELK_REGISTER_TYPE_W,
                   "CSEL destination type must be F, HF, D, or W");
       }
 
@@ -2182,7 +2184,7 @@ send_descriptor_restrictions(const struct elk_isa_info *isa,
                              const elk_inst *inst)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (inst_is_send(isa, inst)) {
       /* We can only validate immediate descriptors */
@@ -2273,7 +2275,7 @@ elk_validate_instruction(const struct elk_isa_info *isa,
                          unsigned inst_size,
                          struct elk_disasm_info *disasm)
 {
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (is_unsupported_inst(isa, inst)) {
       ERROR("Instruction not supported on this Gen");

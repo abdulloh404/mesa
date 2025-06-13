@@ -26,9 +26,9 @@
 #include "anv_private.h"
 #include "test_common.h"
 
-#define NUM_THREADS 8
+#define NUM_THREADS       8
 #define STATES_PER_THREAD 1024
-#define NUM_RUNS 1
+#define NUM_RUNS          1
 
 static struct job {
    pthread_t thread;
@@ -40,7 +40,8 @@ static struct job {
 
 static pthread_barrier_t barrier;
 
-static void *alloc_states(void *_job)
+static void *
+alloc_states(void *_job)
 {
    struct job *job = _job;
 
@@ -56,12 +57,13 @@ static void *alloc_states(void *_job)
    return NULL;
 }
 
-static void run_test(uint32_t state_size,
-                     uint32_t state_alignment,
-                     uint32_t block_size,
-                     uint32_t pool_max_size)
+static void
+run_test(uint32_t state_size,
+         uint32_t state_alignment,
+         uint32_t block_size,
+         uint32_t pool_max_size)
 {
-   struct anv_physical_device physical_device = { };
+   struct anv_physical_device physical_device = {};
    struct anv_device device = {};
    struct anv_state_pool state_pool;
 
@@ -71,12 +73,12 @@ static void run_test(uint32_t state_size,
    pthread_mutex_init(&device.mutex, NULL);
    anv_bo_cache_init(&device.bo_cache, &device);
    anv_state_pool_init(&state_pool, &device,
-                       &(struct anv_state_pool_params) {
-                          .name         = "test",
+                       &(struct anv_state_pool_params){
+                          .name = "test",
                           .base_address = 4096,
                           .start_offset = 0,
-                          .block_size   = block_size,
-                          .max_size     = pool_max_size,
+                          .block_size = block_size,
+                          .max_size = pool_max_size,
                        });
 
    pthread_barrier_init(&barrier, NULL, NUM_THREADS);
@@ -92,8 +94,7 @@ static void run_test(uint32_t state_size,
       pthread_join(jobs[i].thread, NULL);
 
    const uint32_t expected_allocation_fails =
-      (NUM_THREADS * STATES_PER_THREAD * block_size) > pool_max_size ?
-      ((NUM_THREADS * STATES_PER_THREAD) - (pool_max_size / block_size)) : 0;
+      (NUM_THREADS * STATES_PER_THREAD * block_size) > pool_max_size ? ((NUM_THREADS * STATES_PER_THREAD) - (pool_max_size / block_size)) : 0;
    uint32_t allocation_fails = 0;
    for (unsigned j = 0; j < ARRAY_SIZE(jobs); j++) {
       int64_t last_state_offset = -1;
@@ -116,7 +117,8 @@ static void run_test(uint32_t state_size,
 
 void state_pool_max_size_within_limit(void);
 
-void state_pool_max_size_within_limit(void)
+void
+state_pool_max_size_within_limit(void)
 {
    for (unsigned i = 0; i < NUM_RUNS; i++)
       run_test(16, 16, 64, 64 * NUM_THREADS * STATES_PER_THREAD);
@@ -124,7 +126,8 @@ void state_pool_max_size_within_limit(void)
 
 void state_pool_max_size_over_limit(void);
 
-void state_pool_max_size_over_limit(void)
+void
+state_pool_max_size_over_limit(void)
 {
    for (unsigned i = 0; i < NUM_RUNS; i++)
       run_test(16, 16, 64, 16 * NUM_THREADS * STATES_PER_THREAD);

@@ -187,9 +187,7 @@ isl_gfx125_choose_image_alignment_el(const struct isl_device *dev,
        *    rendered as a D16_UNORM depth buffer [...]
        */
       *image_align_el =
-         info->format != ISL_FORMAT_R16_UNORM ?
-         isl_extent3d(8, 4, 1) :
-         isl_extent3d(8, 8, 1);
+         info->format != ISL_FORMAT_R16_UNORM ? isl_extent3d(8, 4, 1) : isl_extent3d(8, 8, 1);
    } else if (isl_surf_usage_is_stencil(info->usage) ||
               isl_surf_usage_is_cpb(info->usage)) {
       /* From RENDER_SURFACE_STATE::SurfaceHorizontalAlignment,
@@ -212,9 +210,7 @@ isl_gfx125_choose_image_alignment_el(const struct isl_device *dev,
        *      is always Linear. For 24,48 and 96bpp this means 128texels.
        *    - Tiled 24bpp, 48bpp and 96bpp surfaces must use HALIGN=16
        */
-      *image_align_el = tiling == ISL_TILING_LINEAR ?
-         isl_extent3d(128, 4, 1) :
-         isl_extent3d(16, 4, 1);
+      *image_align_el = tiling == ISL_TILING_LINEAR ? isl_extent3d(128, 4, 1) : isl_extent3d(16, 4, 1);
    } else if (_isl_surf_info_supports_ccs(dev, info->format, info->usage) ||
               tiling == ISL_TILING_LINEAR) {
       /* From RENDER_SURFACE_STATE::SurfaceHorizontalAlignment,
@@ -297,10 +293,7 @@ isl_gfx12_choose_image_alignment_el(const struct isl_device *dev,
        */
       assert(isl_is_pow2(info->samples));
       *image_align_el =
-         info->format != ISL_FORMAT_R16_UNORM ?
-         isl_extent3d(8, 4, 1) :
-         (info->samples == 2 || info->samples == 8 ?
-          isl_extent3d(16, 4, 1) : isl_extent3d(8, 8, 1));
+         info->format != ISL_FORMAT_R16_UNORM ? isl_extent3d(8, 4, 1) : (info->samples == 2 || info->samples == 8 ? isl_extent3d(16, 4, 1) : isl_extent3d(8, 8, 1));
    } else if (isl_surf_usage_is_stencil(info->usage)) {
       *image_align_el = isl_extent3d(16, 8, 1);
    } else {

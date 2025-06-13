@@ -32,7 +32,7 @@
 static inline bool
 are_all_uses_fadd(nir_def *def)
 {
-   nir_foreach_use_including_if(use_src, def) {
+   nir_foreach_use_including_if (use_src, def) {
       if (nir_src_is_if(use_src))
          return false;
 
@@ -126,7 +126,7 @@ get_mul_for_src(nir_alu_src *src, unsigned num_components,
     *   Expected output swizzle = zyxx
     *   If we reuse swizzle in the loop, then output swizzle would be zyzz.
     */
-   memcpy(swizzle_tmp, swizzle, NIR_MAX_VEC_COMPONENTS*sizeof(uint8_t));
+   memcpy(swizzle_tmp, swizzle, NIR_MAX_VEC_COMPONENTS * sizeof(uint8_t));
    for (int i = 0; i < num_components; i++)
       swizzle[i] = swizzle_tmp[src->swizzle[i]];
 
@@ -143,7 +143,7 @@ any_alu_src_is_a_constant(nir_alu_src srcs[])
    for (unsigned i = 0; i < 2; i++) {
       if (srcs[i].src.ssa->parent_instr->type == nir_instr_type_load_const) {
          nir_load_const_instr *load_const =
-            nir_instr_as_load_const (srcs[i].src.ssa->parent_instr);
+            nir_instr_as_load_const(srcs[i].src.ssa->parent_instr);
 
          if (list_is_singular(&load_const->def.uses))
             return true;
@@ -167,7 +167,6 @@ intel_nir_opt_peephole_ffma_instr(nir_builder *b,
 
    if (add->exact)
       return false;
-
 
    /* This, is the case a + a.  We would rather handle this with an
     * algebraic reduction than fuse it.  Also, we want to only fuse

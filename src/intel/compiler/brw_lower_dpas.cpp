@@ -49,7 +49,7 @@ f16_using_mac(const brw_builder &bld, brw_inst *inst)
             if (s == 0 && subword == 0) {
                const unsigned acc_width = 8;
                brw_reg acc = suboffset(retype(brw_acc_reg(inst->exec_size), BRW_TYPE_UD),
-                                      inst->group % acc_width);
+                                       inst->group % acc_width);
 
                if (bld.shader->devinfo->verx10 >= 125) {
                   acc = subscript(acc, BRW_TYPE_HF, subword);
@@ -127,10 +127,12 @@ int8_using_dp4a(const brw_builder &bld, brw_inst *inst)
           inst->src[2].type == BRW_TYPE_UB);
 
    const brw_reg_type src1_type = inst->src[1].type == BRW_TYPE_UB
-      ? BRW_TYPE_UD : BRW_TYPE_D;
+                                     ? BRW_TYPE_UD
+                                     : BRW_TYPE_D;
 
    const brw_reg_type src2_type = inst->src[2].type == BRW_TYPE_UB
-      ? BRW_TYPE_UD : BRW_TYPE_D;
+                                     ? BRW_TYPE_UD
+                                     : BRW_TYPE_D;
 
    brw_reg dest = inst->dst;
    brw_reg src0 = inst->src[0];
@@ -176,10 +178,12 @@ int8_using_mul_add(const brw_builder &bld, brw_inst *inst)
    const brw_reg_type src0_type = inst->dst.type;
 
    const brw_reg_type src1_type = inst->src[1].type == BRW_TYPE_UB
-      ? BRW_TYPE_UD : BRW_TYPE_D;
+                                     ? BRW_TYPE_UD
+                                     : BRW_TYPE_D;
 
    const brw_reg_type src2_type = inst->src[2].type == BRW_TYPE_UB
-      ? BRW_TYPE_UD : BRW_TYPE_D;
+                                     ? BRW_TYPE_UD
+                                     : BRW_TYPE_D;
 
    brw_reg dest = inst->dst;
    brw_reg src0 = inst->src[0];
@@ -203,7 +207,8 @@ int8_using_mul_add(const brw_builder &bld, brw_inst *inst)
          const brw_reg_type temp_type =
             (inst->src[1].type == BRW_TYPE_B ||
              inst->src[2].type == BRW_TYPE_B)
-            ? BRW_TYPE_W : BRW_TYPE_UW;
+               ? BRW_TYPE_W
+               : BRW_TYPE_UW;
 
          /* Expand 8 dwords of packed bytes into 16 dwords of packed
           * words.
@@ -273,7 +278,7 @@ brw_lower_dpas(brw_shader &v)
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, v.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, v.cfg) {
       if (inst->opcode != BRW_OPCODE_DPAS)
          continue;
 

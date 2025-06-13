@@ -53,63 +53,65 @@ anv_gfx_pipeline_add(struct anv_graphics_pipeline *pipeline,
    return batch;
 }
 
-#define anv_pipeline_emit_tmp(pipeline, field, cmd, name)               \
-   for (struct cmd name = { __anv_cmd_header(cmd) },                    \
-           *_dst = (void *) field;                                      \
-        __builtin_expect(_dst != NULL, 1);                              \
-        ({ __anv_cmd_pack(cmd)(&(pipeline)->base.base.batch,            \
-                               _dst, &name);                            \
+#define anv_pipeline_emit_tmp(pipeline, field, cmd, name)                      \
+   for (struct cmd name = {__anv_cmd_header(cmd)},                             \
+                   *_dst = (void *)field;                                      \
+        __builtin_expect(_dst != NULL, 1);                                     \
+        ({                                                                     \
+           __anv_cmd_pack(cmd)(&(pipeline)->base.base.batch,                   \
+                               _dst, &name);                                   \
            VG(VALGRIND_CHECK_MEM_IS_DEFINED(_dst, __anv_cmd_length(cmd) * 4)); \
-           _dst = NULL;                                                 \
+           _dst = NULL;                                                        \
         }))
 
-#define anv_pipeline_emit(pipeline, state, cmd, name)                   \
-   for (struct cmd name = { __anv_cmd_header(cmd) },                    \
-           *_dst = anv_batch_emit_dwords(                               \
-              anv_gfx_pipeline_add(pipeline,                            \
-                                   &(pipeline)->state,                  \
-                                   __anv_cmd_length(cmd)),              \
-              __anv_cmd_length(cmd));                                   \
-        __builtin_expect(_dst != NULL, 1);                              \
-        ({ __anv_cmd_pack(cmd)(&(pipeline)->base.base.batch,            \
-                               _dst, &name);                            \
+#define anv_pipeline_emit(pipeline, state, cmd, name)                          \
+   for (struct cmd name = {__anv_cmd_header(cmd)},                             \
+                   *_dst = anv_batch_emit_dwords(                              \
+                      anv_gfx_pipeline_add(pipeline,                           \
+                                           &(pipeline)->state,                 \
+                                           __anv_cmd_length(cmd)),             \
+                      __anv_cmd_length(cmd));                                  \
+        __builtin_expect(_dst != NULL, 1);                                     \
+        ({                                                                     \
+           __anv_cmd_pack(cmd)(&(pipeline)->base.base.batch,                   \
+                               _dst, &name);                                   \
            VG(VALGRIND_CHECK_MEM_IS_DEFINED(_dst, __anv_cmd_length(cmd) * 4)); \
-           _dst = NULL;                                                 \
+           _dst = NULL;                                                        \
         }))
 
-#define anv_pipeline_emit_merge(pipeline, state, dwords, cmd, name) \
-   for (struct cmd name = { 0 },                                        \
-           *_dst = anv_batch_emit_dwords(                               \
-              anv_gfx_pipeline_add(pipeline,                            \
-                                   &(pipeline)->state,                  \
-                                   __anv_cmd_length(cmd)),              \
-              __anv_cmd_length(cmd));                                   \
-        __builtin_expect(_dst != NULL, 1);                              \
-        ({ uint32_t _partial[__anv_cmd_length(cmd)];                    \
-           assert((pipeline)->state.len == __anv_cmd_length(cmd));      \
-           __anv_cmd_pack(cmd)(&(pipeline)->base.base.batch,            \
-                               _partial, &name);                        \
-           for (uint32_t i = 0; i < __anv_cmd_length(cmd); i++) {       \
-              ((uint32_t *)_dst)[i] = _partial[i] | dwords[i];          \
-           }                                                            \
+#define anv_pipeline_emit_merge(pipeline, state, dwords, cmd, name)            \
+   for (struct cmd name = {0},                                                 \
+                   *_dst = anv_batch_emit_dwords(                              \
+                      anv_gfx_pipeline_add(pipeline,                           \
+                                           &(pipeline)->state,                 \
+                                           __anv_cmd_length(cmd)),             \
+                      __anv_cmd_length(cmd));                                  \
+        __builtin_expect(_dst != NULL, 1);                                     \
+        ({                                                                     \
+           uint32_t _partial[__anv_cmd_length(cmd)];                           \
+           assert((pipeline)->state.len == __anv_cmd_length(cmd));             \
+           __anv_cmd_pack(cmd)(&(pipeline)->base.base.batch,                   \
+                               _partial, &name);                               \
+           for (uint32_t i = 0; i < __anv_cmd_length(cmd); i++) {              \
+              ((uint32_t *)_dst)[i] = _partial[i] | dwords[i];                 \
+           }                                                                   \
            VG(VALGRIND_CHECK_MEM_IS_DEFINED(_dst, __anv_cmd_length(cmd) * 4)); \
-           _dst = NULL;                                                 \
-         }))
+           _dst = NULL;                                                        \
+        }))
 
-#define anv_pipeline_emitn(pipeline, state, n, cmd, ...) ({             \
-   void *__dst = anv_batch_emit_dwords(                                 \
-      anv_gfx_pipeline_add(pipeline, &(pipeline)->state, n), n);        \
-   if (__dst) {                                                         \
-      struct cmd __template = {                                         \
-         __anv_cmd_header(cmd),                                         \
-         .DWordLength = n - __anv_cmd_length_bias(cmd),                 \
-         __VA_ARGS__                                                    \
-      };                                                                \
-      __anv_cmd_pack(cmd)(&pipeline->base.base.batch,                   \
-                          __dst, &__template);                          \
-   }                                                                    \
-   __dst;                                                               \
-   })
+#define anv_pipeline_emitn(pipeline, state, n, cmd, ...) ({      \
+   void *__dst = anv_batch_emit_dwords(                          \
+      anv_gfx_pipeline_add(pipeline, &(pipeline)->state, n), n); \
+   if (__dst) {                                                  \
+      struct cmd __template = {                                  \
+         __anv_cmd_header(cmd),                                  \
+         .DWordLength = n - __anv_cmd_length_bias(cmd),          \
+         __VA_ARGS__};                                           \
+      __anv_cmd_pack(cmd)(&pipeline->base.base.batch,            \
+                          __dst, &__template);                   \
+   }                                                             \
+   __dst;                                                        \
+})
 
 #define pipeline_needs_protected(pipeline) \
    ((pipeline)->device->vk.enabled_features.protectedMemory)
@@ -119,11 +121,20 @@ vertex_element_comp_control(enum isl_format format, unsigned comp)
 {
    uint8_t bits;
    switch (comp) {
-   case 0: bits = isl_format_layouts[format].channels.r.bits; break;
-   case 1: bits = isl_format_layouts[format].channels.g.bits; break;
-   case 2: bits = isl_format_layouts[format].channels.b.bits; break;
-   case 3: bits = isl_format_layouts[format].channels.a.bits; break;
-   default: unreachable("Invalid component");
+   case 0:
+      bits = isl_format_layouts[format].channels.r.bits;
+      break;
+   case 1:
+      bits = isl_format_layouts[format].channels.g.bits;
+      break;
+   case 2:
+      bits = isl_format_layouts[format].channels.b.bits;
+      break;
+   case 3:
+      bits = isl_format_layouts[format].channels.a.bits;
+      break;
+   default:
+      unreachable("Invalid component");
    }
 
    /*
@@ -157,7 +168,7 @@ vertex_element_comp_control(enum isl_format format, unsigned comp)
        * (see comment above) */
       return VFCOMP_STORE_0;
    } else if (isl_format_layouts[format].channels.r.type == ISL_UINT ||
-            isl_format_layouts[format].channels.r.type == ISL_SINT) {
+              isl_format_layouts[format].channels.r.type == ISL_SINT) {
       assert(comp == 3);
       return VFCOMP_STORE_1_INT;
    } else {
@@ -207,12 +218,13 @@ emit_ves_vf_instancing(struct anv_batch *batch,
          .Component2Control = VFCOMP_STORE_0,
          .Component3Control = VFCOMP_STORE_0,
       };
-      GENX(VERTEX_ELEMENT_STATE_pack)(NULL,
-                                      &vertex_element_dws[i * 2],
-                                      &element);
+      GENX(VERTEX_ELEMENT_STATE_pack)
+      (NULL,
+       &vertex_element_dws[i * 2],
+       &element);
    }
 
-   u_foreach_bit(a, vi->attributes_valid) {
+   u_foreach_bit (a, vi->attributes_valid) {
       enum isl_format format = anv_get_vbo_format(device->physical,
                                                   vi->attributes[a].format,
                                                   VK_IMAGE_ASPECT_COLOR_BIT,
@@ -228,7 +240,8 @@ emit_ves_vf_instancing(struct anv_batch *batch,
       uint32_t slot =
          __builtin_popcount(elements & ((1 << a) - 1)) -
          DIV_ROUND_UP(__builtin_popcount(elements_double &
-                                        ((1 << a) -1)), 2);
+                                         ((1 << a) - 1)),
+                      2);
 
       struct GENX(VERTEX_ELEMENT_STATE) element = {
          .VertexBufferIndex = vi->attributes[a].binding,
@@ -241,31 +254,34 @@ emit_ves_vf_instancing(struct anv_batch *batch,
          .Component2Control = vertex_element_comp_control(format, 2),
          .Component3Control = vertex_element_comp_control(format, 3),
       };
-      GENX(VERTEX_ELEMENT_STATE_pack)(NULL,
-                                      &vertex_element_dws[slot * 2],
-                                      &element);
+      GENX(VERTEX_ELEMENT_STATE_pack)
+      (NULL,
+       &vertex_element_dws[slot * 2],
+       &element);
 
       /* On Broadwell and later, we have a separate VF_INSTANCING packet
        * that controls instancing.  On Haswell and prior, that's part of
        * VERTEX_BUFFER_STATE which we emit later.
        */
       if (emit_in_pipeline) {
-         anv_pipeline_emit(pipeline, final.vf_instancing, GENX(3DSTATE_VF_INSTANCING), vfi) {
+         anv_pipeline_emit(pipeline, final.vf_instancing, GENX(3DSTATE_VF_INSTANCING), vfi)
+         {
             bool per_instance = vi->bindings[binding].input_rate ==
-               VK_VERTEX_INPUT_RATE_INSTANCE;
+                                VK_VERTEX_INPUT_RATE_INSTANCE;
             uint32_t divisor = vi->bindings[binding].divisor *
-               pipeline->instance_multiplier;
+                               pipeline->instance_multiplier;
 
             vfi.InstancingEnable = per_instance;
             vfi.VertexElementIndex = slot;
             vfi.InstanceDataStepRate = per_instance ? divisor : 1;
          }
       } else {
-         anv_batch_emit(batch, GENX(3DSTATE_VF_INSTANCING), vfi) {
+         anv_batch_emit(batch, GENX(3DSTATE_VF_INSTANCING), vfi)
+         {
             bool per_instance = vi->bindings[binding].input_rate ==
-               VK_VERTEX_INPUT_RATE_INSTANCE;
+                                VK_VERTEX_INPUT_RATE_INSTANCE;
             uint32_t divisor = vi->bindings[binding].divisor *
-               pipeline->instance_multiplier;
+                               pipeline->instance_multiplier;
 
             vfi.InstancingEnable = per_instance;
             vfi.VertexElementIndex = slot;
@@ -346,8 +362,9 @@ emit_vertex_input(struct anv_graphics_pipeline *pipeline,
           * well.  Just do all or nothing.
           */
          uint32_t base_ctrl = (vs_prog_data->uses_firstvertex ||
-                               vs_prog_data->uses_baseinstance) ?
-                              VFCOMP_STORE_SRC : VFCOMP_STORE_0;
+                               vs_prog_data->uses_baseinstance)
+                                 ? VFCOMP_STORE_SRC
+                                 : VFCOMP_STORE_0;
 #endif
 
          struct GENX(VERTEX_ELEMENT_STATE) element = {
@@ -365,13 +382,15 @@ emit_vertex_input(struct anv_graphics_pipeline *pipeline,
             .Component2Control = VFCOMP_STORE_0,
             .Component3Control = VFCOMP_STORE_0,
          };
-         GENX(VERTEX_ELEMENT_STATE_pack)(NULL,
-                                         &pipeline->vertex_input_data[slot_offset * 2],
-                                         &element);
+         GENX(VERTEX_ELEMENT_STATE_pack)
+         (NULL,
+          &pipeline->vertex_input_data[slot_offset * 2],
+          &element);
          slot_offset++;
 
          anv_pipeline_emit(pipeline, final.vf_sgvs_instancing,
-                           GENX(3DSTATE_VF_INSTANCING), vfi) {
+                           GENX(3DSTATE_VF_INSTANCING), vfi)
+         {
             vfi.VertexElementIndex = id_slot;
          }
       }
@@ -391,51 +410,56 @@ emit_vertex_input(struct anv_graphics_pipeline *pipeline,
             .Component2Control = VFCOMP_STORE_0,
             .Component3Control = VFCOMP_STORE_0,
          };
-         GENX(VERTEX_ELEMENT_STATE_pack)(NULL,
-                                         &pipeline->vertex_input_data[slot_offset * 2],
-                                         &element);
+         GENX(VERTEX_ELEMENT_STATE_pack)
+         (NULL,
+          &pipeline->vertex_input_data[slot_offset * 2],
+          &element);
          slot_offset++;
 
          anv_pipeline_emit(pipeline, final.vf_sgvs_instancing,
-                           GENX(3DSTATE_VF_INSTANCING), vfi) {
+                           GENX(3DSTATE_VF_INSTANCING), vfi)
+         {
             vfi.VertexElementIndex = drawid_slot;
          }
       }
    }
 
-   anv_pipeline_emit(pipeline, final.vf_sgvs, GENX(3DSTATE_VF_SGVS), sgvs) {
-      sgvs.VertexIDEnable              = vs_prog_data->uses_vertexid;
-      sgvs.VertexIDComponentNumber     = 2;
-      sgvs.VertexIDElementOffset       = id_slot;
-      sgvs.InstanceIDEnable            = vs_prog_data->uses_instanceid;
-      sgvs.InstanceIDComponentNumber   = 3;
-      sgvs.InstanceIDElementOffset     = id_slot;
+   anv_pipeline_emit(pipeline, final.vf_sgvs, GENX(3DSTATE_VF_SGVS), sgvs)
+   {
+      sgvs.VertexIDEnable = vs_prog_data->uses_vertexid;
+      sgvs.VertexIDComponentNumber = 2;
+      sgvs.VertexIDElementOffset = id_slot;
+      sgvs.InstanceIDEnable = vs_prog_data->uses_instanceid;
+      sgvs.InstanceIDComponentNumber = 3;
+      sgvs.InstanceIDElementOffset = id_slot;
    }
 
 #if GFX_VER >= 11
-   anv_pipeline_emit(pipeline, final.vf_sgvs_2, GENX(3DSTATE_VF_SGVS_2), sgvs) {
+   anv_pipeline_emit(pipeline, final.vf_sgvs_2, GENX(3DSTATE_VF_SGVS_2), sgvs)
+   {
       /* gl_BaseVertex */
-      sgvs.XP0Enable                   = vs_prog_data->uses_firstvertex;
-      sgvs.XP0SourceSelect             = XP0_PARAMETER;
-      sgvs.XP0ComponentNumber          = 0;
-      sgvs.XP0ElementOffset            = id_slot;
+      sgvs.XP0Enable = vs_prog_data->uses_firstvertex;
+      sgvs.XP0SourceSelect = XP0_PARAMETER;
+      sgvs.XP0ComponentNumber = 0;
+      sgvs.XP0ElementOffset = id_slot;
 
       /* gl_BaseInstance */
-      sgvs.XP1Enable                   = vs_prog_data->uses_baseinstance;
-      sgvs.XP1SourceSelect             = StartingInstanceLocation;
-      sgvs.XP1ComponentNumber          = 1;
-      sgvs.XP1ElementOffset            = id_slot;
+      sgvs.XP1Enable = vs_prog_data->uses_baseinstance;
+      sgvs.XP1SourceSelect = StartingInstanceLocation;
+      sgvs.XP1ComponentNumber = 1;
+      sgvs.XP1ElementOffset = id_slot;
 
       /* gl_DrawID */
-      sgvs.XP2Enable                   = vs_prog_data->uses_drawid;
-      sgvs.XP2ComponentNumber          = 0;
-      sgvs.XP2ElementOffset            = drawid_slot;
+      sgvs.XP2Enable = vs_prog_data->uses_drawid;
+      sgvs.XP2ComponentNumber = 0;
+      sgvs.XP2ElementOffset = drawid_slot;
    }
 #endif
 
    if (pipeline->base.base.device->physical->instance->vf_component_packing) {
       anv_pipeline_emit(pipeline, final.vf_component_packing,
-                        GENX(3DSTATE_VF_COMPONENT_PACKING), vfc) {
+                        GENX(3DSTATE_VF_COMPONENT_PACKING), vfc)
+      {
          vfc.VertexElementEnablesDW[0] = vs_prog_data->vf_component_packing[0];
          vfc.VertexElementEnablesDW[1] = vs_prog_data->vf_component_packing[1];
          vfc.VertexElementEnablesDW[2] = vs_prog_data->vf_component_packing[2];
@@ -466,20 +490,22 @@ genX(emit_urb_setup)(struct anv_device *device, struct anv_batch *batch,
    if (genX(need_wa_16014912113)(urb_cfg_in, urb_cfg_out)) {
       for (int i = 0; i <= MESA_SHADER_GEOMETRY; i++) {
 #if GFX_VER >= 12
-         anv_batch_emit(batch, GENX(3DSTATE_URB_ALLOC_VS), urb) {
-            urb._3DCommandSubOpcode             += i;
-            urb.VSURBEntryAllocationSize        = urb_cfg_in->size[i] - 1;
-            urb.VSURBStartingAddressSlice0      = urb_cfg_in->start[i];
-            urb.VSURBStartingAddressSliceN      = urb_cfg_in->start[i];
-            urb.VSNumberofURBEntriesSlice0      = i == 0 ? 256 : 0;
-            urb.VSNumberofURBEntriesSliceN      = i == 0 ? 256 : 0;
+         anv_batch_emit(batch, GENX(3DSTATE_URB_ALLOC_VS), urb)
+         {
+            urb._3DCommandSubOpcode += i;
+            urb.VSURBEntryAllocationSize = urb_cfg_in->size[i] - 1;
+            urb.VSURBStartingAddressSlice0 = urb_cfg_in->start[i];
+            urb.VSURBStartingAddressSliceN = urb_cfg_in->start[i];
+            urb.VSNumberofURBEntriesSlice0 = i == 0 ? 256 : 0;
+            urb.VSNumberofURBEntriesSliceN = i == 0 ? 256 : 0;
          }
 #else
-         anv_batch_emit(batch, GENX(3DSTATE_URB_VS), urb) {
-            urb._3DCommandSubOpcode      += i;
-            urb.VSURBStartingAddress      = urb_cfg_in->start[i];
-            urb.VSURBEntryAllocationSize  = urb_cfg_in->size[i] - 1;
-            urb.VSNumberofURBEntries      = i == 0 ? 256 : 0;
+         anv_batch_emit(batch, GENX(3DSTATE_URB_VS), urb)
+         {
+            urb._3DCommandSubOpcode += i;
+            urb.VSURBStartingAddress = urb_cfg_in->start[i];
+            urb.VSURBEntryAllocationSize = urb_cfg_in->size[i] - 1;
+            urb.VSNumberofURBEntries = i == 0 ? 256 : 0;
          }
 #endif
       }
@@ -490,20 +516,22 @@ genX(emit_urb_setup)(struct anv_device *device, struct anv_batch *batch,
 
    for (int i = 0; i <= MESA_SHADER_GEOMETRY; i++) {
 #if GFX_VER >= 12
-      anv_batch_emit(batch, GENX(3DSTATE_URB_ALLOC_VS), urb) {
-         urb._3DCommandSubOpcode             += i;
-         urb.VSURBEntryAllocationSize        = urb_cfg_out->size[i] - 1;
-         urb.VSURBStartingAddressSlice0      = urb_cfg_out->start[i];
-         urb.VSURBStartingAddressSliceN      = urb_cfg_out->start[i];
-         urb.VSNumberofURBEntriesSlice0      = urb_cfg_out->entries[i];
-         urb.VSNumberofURBEntriesSliceN      = urb_cfg_out->entries[i];
+      anv_batch_emit(batch, GENX(3DSTATE_URB_ALLOC_VS), urb)
+      {
+         urb._3DCommandSubOpcode += i;
+         urb.VSURBEntryAllocationSize = urb_cfg_out->size[i] - 1;
+         urb.VSURBStartingAddressSlice0 = urb_cfg_out->start[i];
+         urb.VSURBStartingAddressSliceN = urb_cfg_out->start[i];
+         urb.VSNumberofURBEntriesSlice0 = urb_cfg_out->entries[i];
+         urb.VSNumberofURBEntriesSliceN = urb_cfg_out->entries[i];
       }
 #else
-      anv_batch_emit(batch, GENX(3DSTATE_URB_VS), urb) {
-         urb._3DCommandSubOpcode      += i;
-         urb.VSURBStartingAddress      = urb_cfg_out->start[i];
-         urb.VSURBEntryAllocationSize  = urb_cfg_out->size[i] - 1;
-         urb.VSNumberofURBEntries      = urb_cfg_out->entries[i];
+      anv_batch_emit(batch, GENX(3DSTATE_URB_VS), urb)
+      {
+         urb._3DCommandSubOpcode += i;
+         urb.VSURBStartingAddress = urb_cfg_out->start[i];
+         urb.VSURBEntryAllocationSize = urb_cfg_out->size[i] - 1;
+         urb.VSNumberofURBEntries = urb_cfg_out->entries[i];
       }
 #endif
    }
@@ -524,8 +552,7 @@ emit_urb_setup_mesh(struct anv_graphics_pipeline *pipeline,
    const struct intel_device_info *devinfo = pipeline->base.base.device->info;
 
    const struct brw_task_prog_data *task_prog_data =
-      anv_pipeline_has_stage(pipeline, MESA_SHADER_TASK) ?
-      get_task_prog_data(pipeline) : NULL;
+      anv_pipeline_has_stage(pipeline, MESA_SHADER_TASK) ? get_task_prog_data(pipeline) : NULL;
    const struct brw_mesh_prog_data *mesh_prog_data = get_mesh_prog_data(pipeline);
 
    const struct intel_mesh_urb_allocation alloc =
@@ -536,19 +563,22 @@ emit_urb_setup_mesh(struct anv_graphics_pipeline *pipeline,
    /* Zero out the primitive pipeline URB allocations. */
    for (int i = 0; i <= MESA_SHADER_GEOMETRY; i++) {
 #if GFX_VER >= 12
-      anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_ALLOC_VS), urb) {
+      anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_ALLOC_VS), urb)
+      {
          urb._3DCommandSubOpcode += i;
       }
 #else
-      anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_VS), urb) {
+      anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_VS), urb)
+      {
          urb._3DCommandSubOpcode += i;
       }
 #endif
    }
 
-   anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_ALLOC_TASK), urb) {
+   anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_ALLOC_TASK), urb)
+   {
       if (task_prog_data) {
-         urb.TASKURBEntryAllocationSize   = alloc.task_entry_size_64b - 1;
+         urb.TASKURBEntryAllocationSize = alloc.task_entry_size_64b - 1;
          urb.TASKNumberofURBEntriesSlice0 = alloc.task_entries;
          urb.TASKNumberofURBEntriesSliceN = alloc.task_entries;
          urb.TASKURBStartingAddressSlice0 = alloc.task_starting_address_8kb;
@@ -556,8 +586,9 @@ emit_urb_setup_mesh(struct anv_graphics_pipeline *pipeline,
       }
    }
 
-   anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_ALLOC_MESH), urb) {
-      urb.MESHURBEntryAllocationSize   = alloc.mesh_entry_size_64b - 1;
+   anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_ALLOC_MESH), urb)
+   {
+      urb.MESHURBEntryAllocationSize = alloc.mesh_entry_size_64b - 1;
       urb.MESHNumberofURBEntriesSlice0 = alloc.mesh_entries;
       urb.MESHNumberofURBEntriesSliceN = alloc.mesh_entries;
       urb.MESHURBStartingAddressSlice0 = alloc.mesh_starting_address_8kb;
@@ -580,15 +611,13 @@ emit_urb_setup(struct anv_graphics_pipeline *pipeline,
 #endif
    for (int i = MESA_SHADER_VERTEX; i <= MESA_SHADER_GEOMETRY; i++) {
       const struct brw_vue_prog_data *prog_data =
-         !anv_pipeline_has_stage(pipeline, i) ? NULL :
-         (const struct brw_vue_prog_data *) pipeline->base.shaders[i]->prog_data;
+         !anv_pipeline_has_stage(pipeline, i) ? NULL : (const struct brw_vue_prog_data *)pipeline->base.shaders[i]->prog_data;
 
       pipeline->urb_cfg.size[i] = prog_data ? prog_data->urb_entry_size : 1;
    }
 
    struct anv_device *device = pipeline->base.base.device;
    const struct intel_device_info *devinfo = device->info;
-
 
    bool constrained;
    intel_get_urb_config(devinfo,
@@ -602,20 +631,22 @@ emit_urb_setup(struct anv_graphics_pipeline *pipeline,
 
    for (int i = 0; i <= MESA_SHADER_GEOMETRY; i++) {
 #if GFX_VER >= 12
-      anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_ALLOC_VS), urb) {
-         urb._3DCommandSubOpcode          += i;
-         urb.VSURBEntryAllocationSize      = pipeline->urb_cfg.size[i] - 1;
-         urb.VSURBStartingAddressSlice0    = pipeline->urb_cfg.start[i];
-         urb.VSURBStartingAddressSliceN    = pipeline->urb_cfg.start[i];
-         urb.VSNumberofURBEntriesSlice0    = pipeline->urb_cfg.entries[i];
-         urb.VSNumberofURBEntriesSliceN    = pipeline->urb_cfg.entries[i];
+      anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_ALLOC_VS), urb)
+      {
+         urb._3DCommandSubOpcode += i;
+         urb.VSURBEntryAllocationSize = pipeline->urb_cfg.size[i] - 1;
+         urb.VSURBStartingAddressSlice0 = pipeline->urb_cfg.start[i];
+         urb.VSURBStartingAddressSliceN = pipeline->urb_cfg.start[i];
+         urb.VSNumberofURBEntriesSlice0 = pipeline->urb_cfg.entries[i];
+         urb.VSNumberofURBEntriesSliceN = pipeline->urb_cfg.entries[i];
       }
 #else
-      anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_VS), urb) {
-         urb._3DCommandSubOpcode      += i;
-         urb.VSURBStartingAddress      = pipeline->urb_cfg.start[i];
-         urb.VSURBEntryAllocationSize  = pipeline->urb_cfg.size[i] - 1;
-         urb.VSNumberofURBEntries      = pipeline->urb_cfg.entries[i];
+      anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_VS), urb)
+      {
+         urb._3DCommandSubOpcode += i;
+         urb.VSURBStartingAddress = pipeline->urb_cfg.start[i];
+         urb.VSURBEntryAllocationSize = pipeline->urb_cfg.size[i] - 1;
+         urb.VSNumberofURBEntries = pipeline->urb_cfg.entries[i];
       }
 #endif
    }
@@ -626,7 +657,6 @@ emit_urb_setup(struct anv_graphics_pipeline *pipeline,
       anv_pipeline_emit(pipeline, final.urb, GENX(3DSTATE_URB_ALLOC_MESH), zero);
    }
 #endif
-
 }
 
 static bool
@@ -641,7 +671,7 @@ sbe_primitive_id_override(struct anv_graphics_pipeline *pipeline)
          get_mesh_prog_data(pipeline);
       const struct brw_mue_map *mue = &mesh_prog_data->map;
       return (wm_prog_data->inputs & VARYING_BIT_PRIMITIVE_ID) &&
-              mue->per_primitive_offsets[VARYING_SLOT_PRIMITIVE_ID] == -1;
+             mue->per_primitive_offsets[VARYING_SLOT_PRIMITIVE_ID] == -1;
    }
 
    const struct intel_vue_map *fs_input_map =
@@ -668,126 +698,127 @@ emit_3dstate_sbe(struct anv_graphics_pipeline *pipeline)
    }
 
    const struct intel_vue_map *vue_map =
-      anv_pipeline_is_mesh(pipeline) ?
-      &get_mesh_prog_data(pipeline)->map.vue_map :
-      &anv_pipeline_get_last_vue_prog_data(pipeline)->vue_map;
+      anv_pipeline_is_mesh(pipeline) ? &get_mesh_prog_data(pipeline)->map.vue_map : &anv_pipeline_get_last_vue_prog_data(pipeline)->vue_map;
 
-   anv_pipeline_emit(pipeline, final.sbe, GENX(3DSTATE_SBE), sbe) {
-   anv_pipeline_emit(pipeline, final.sbe_swiz, GENX(3DSTATE_SBE_SWIZ), swiz) {
-      int max_source_attr = 0;
-      uint32_t vertex_read_offset, vertex_read_length, vertex_varyings;
-      brw_compute_sbe_per_vertex_urb_read(
-         vue_map, anv_pipeline_is_mesh(pipeline), wm_prog_data,
-         &vertex_read_offset, &vertex_read_length, &vertex_varyings,
-         &pipeline->primitive_id_index);
+   anv_pipeline_emit(pipeline, final.sbe, GENX(3DSTATE_SBE), sbe)
+   {
+      anv_pipeline_emit(pipeline, final.sbe_swiz, GENX(3DSTATE_SBE_SWIZ), swiz)
+      {
+         int max_source_attr = 0;
+         uint32_t vertex_read_offset, vertex_read_length, vertex_varyings;
+         brw_compute_sbe_per_vertex_urb_read(
+            vue_map, anv_pipeline_is_mesh(pipeline), wm_prog_data,
+            &vertex_read_offset, &vertex_read_length, &vertex_varyings,
+            &pipeline->primitive_id_index);
 
-      sbe.AttributeSwizzleEnable = anv_pipeline_is_primitive(pipeline);
-      sbe.PointSpriteTextureCoordinateOrigin = UPPERLEFT;
-      sbe.ConstantInterpolationEnable = wm_prog_data->flat_inputs &
-                                        ((1u << vertex_varyings) - 1);
-      sbe.NumberofSFOutputAttributes = vertex_varyings;
+         sbe.AttributeSwizzleEnable = anv_pipeline_is_primitive(pipeline);
+         sbe.PointSpriteTextureCoordinateOrigin = UPPERLEFT;
+         sbe.ConstantInterpolationEnable = wm_prog_data->flat_inputs &
+                                           ((1u << vertex_varyings) - 1);
+         sbe.NumberofSFOutputAttributes = vertex_varyings;
 #if GFX_VERx10 >= 200
-      sbe.VertexAttributesBypass = wm_prog_data->vertex_attributes_bypass;
+         sbe.VertexAttributesBypass = wm_prog_data->vertex_attributes_bypass;
 #endif
 
-      for (unsigned i = 0; i < 32; i++)
-         sbe.AttributeActiveComponentFormat[i] = ACF_XYZW;
+         for (unsigned i = 0; i < 32; i++)
+            sbe.AttributeActiveComponentFormat[i] = ACF_XYZW;
 
-      /* As far as we can test, some of the fields in 3DSTATE_SBE & all of
-       * 3DSTATE_SBE_SWIZ has no effect when the pipeline is using Mesh so
-       * don't bother filling those fields.
-       */
-      if (anv_pipeline_is_primitive(pipeline)) {
-         for (uint8_t idx = 0; idx < wm_prog_data->urb_setup_attribs_count; idx++) {
-            uint8_t attr = wm_prog_data->urb_setup_attribs[idx];
-            int input_index = wm_prog_data->urb_setup[attr];
+         /* As far as we can test, some of the fields in 3DSTATE_SBE & all of
+          * 3DSTATE_SBE_SWIZ has no effect when the pipeline is using Mesh so
+          * don't bother filling those fields.
+          */
+         if (anv_pipeline_is_primitive(pipeline)) {
+            for (uint8_t idx = 0; idx < wm_prog_data->urb_setup_attribs_count; idx++) {
+               uint8_t attr = wm_prog_data->urb_setup_attribs[idx];
+               int input_index = wm_prog_data->urb_setup[attr];
 
-            assert(0 <= input_index);
+               assert(0 <= input_index);
 
-            if (attr == VARYING_SLOT_PNTC) {
-               sbe.PointSpriteTextureCoordinateEnable = 1 << input_index;
-               continue;
-            }
+               if (attr == VARYING_SLOT_PNTC) {
+                  sbe.PointSpriteTextureCoordinateEnable = 1 << input_index;
+                  continue;
+               }
 
-            const int slot = vue_map->varying_to_slot[attr];
+               const int slot = vue_map->varying_to_slot[attr];
 
-            if (slot == -1) {
-               /* This attribute does not exist in the VUE--that means that
-                * the vertex shader did not write to it. It could be that it's
-                * a regular varying read by the fragment shader but not
-                * written by the vertex shader or it's gl_PrimitiveID. In the
-                * first case the value is undefined, in the second it needs to
-                * be gl_PrimitiveID.
+               if (slot == -1) {
+                  /* This attribute does not exist in the VUE--that means that
+                   * the vertex shader did not write to it. It could be that it's
+                   * a regular varying read by the fragment shader but not
+                   * written by the vertex shader or it's gl_PrimitiveID. In the
+                   * first case the value is undefined, in the second it needs to
+                   * be gl_PrimitiveID.
+                   */
+                  swiz.Attribute[input_index].ConstantSource = PRIM_ID;
+                  swiz.Attribute[input_index].ComponentOverrideX = true;
+                  swiz.Attribute[input_index].ComponentOverrideY = true;
+                  swiz.Attribute[input_index].ComponentOverrideZ = true;
+                  swiz.Attribute[input_index].ComponentOverrideW = true;
+                  continue;
+               }
+
+               /* We have to subtract two slots to account for the URB entry
+                * output read offset in the VS and GS stages.
                 */
-               swiz.Attribute[input_index].ConstantSource = PRIM_ID;
-               swiz.Attribute[input_index].ComponentOverrideX = true;
-               swiz.Attribute[input_index].ComponentOverrideY = true;
-               swiz.Attribute[input_index].ComponentOverrideZ = true;
-               swiz.Attribute[input_index].ComponentOverrideW = true;
-               continue;
+               const int source_attr = slot - 2 * vertex_read_offset;
+               assert(source_attr >= 0 && source_attr < 32);
+               max_source_attr = MAX2(max_source_attr, source_attr);
+               /* The hardware can only do overrides on 16 overrides at a time,
+                * and the other up to 16 have to be lined up so that the input
+                * index = the output index. We'll need to do some tweaking to
+                * make sure that's the case.
+                */
+               if (input_index < 16)
+                  swiz.Attribute[input_index].SourceAttribute = source_attr;
+               else
+                  assert(source_attr == input_index);
             }
 
-            /* We have to subtract two slots to account for the URB entry
-             * output read offset in the VS and GS stages.
-             */
-            const int source_attr = slot - 2 * vertex_read_offset;
-            assert(source_attr >= 0 && source_attr < 32);
-            max_source_attr = MAX2(max_source_attr, source_attr);
-            /* The hardware can only do overrides on 16 overrides at a time,
-             * and the other up to 16 have to be lined up so that the input
-             * index = the output index. We'll need to do some tweaking to
-             * make sure that's the case.
-             */
-            if (input_index < 16)
-               swiz.Attribute[input_index].SourceAttribute = source_attr;
-            else
-               assert(source_attr == input_index);
+            sbe.VertexURBEntryReadOffset = vertex_read_offset;
+            sbe.VertexURBEntryReadLength = vertex_read_length;
+            sbe.ForceVertexURBEntryReadOffset = true;
+            sbe.ForceVertexURBEntryReadLength = true;
          }
 
-         sbe.VertexURBEntryReadOffset = vertex_read_offset;
-         sbe.VertexURBEntryReadLength = vertex_read_length;
-         sbe.ForceVertexURBEntryReadOffset = true;
-         sbe.ForceVertexURBEntryReadLength = true;
-      }
-
-      /* Ask the hardware to supply PrimitiveID if the fragment shader reads
-       * it but a previous stage didn't write one.
-       */
-      if (sbe_primitive_id_override(pipeline)) {
-         sbe.PrimitiveIDOverrideAttributeSelect =
-            wm_prog_data->urb_setup[VARYING_SLOT_PRIMITIVE_ID];
-         sbe.PrimitiveIDOverrideComponentX = true;
-         sbe.PrimitiveIDOverrideComponentY = true;
-         sbe.PrimitiveIDOverrideComponentZ = true;
-         sbe.PrimitiveIDOverrideComponentW = true;
-      }
+         /* Ask the hardware to supply PrimitiveID if the fragment shader reads
+          * it but a previous stage didn't write one.
+          */
+         if (sbe_primitive_id_override(pipeline)) {
+            sbe.PrimitiveIDOverrideAttributeSelect =
+               wm_prog_data->urb_setup[VARYING_SLOT_PRIMITIVE_ID];
+            sbe.PrimitiveIDOverrideComponentX = true;
+            sbe.PrimitiveIDOverrideComponentY = true;
+            sbe.PrimitiveIDOverrideComponentZ = true;
+            sbe.PrimitiveIDOverrideComponentW = true;
+         }
 
 #if GFX_VERx10 >= 125
-      if (device->vk.enabled_extensions.EXT_mesh_shader) {
-         anv_pipeline_emit(pipeline, final.sbe_mesh,
-                           GENX(3DSTATE_SBE_MESH), sbe_mesh) {
-            if (!anv_pipeline_is_mesh(pipeline))
-               continue;
+         if (device->vk.enabled_extensions.EXT_mesh_shader) {
+            anv_pipeline_emit(pipeline, final.sbe_mesh,
+                              GENX(3DSTATE_SBE_MESH), sbe_mesh)
+            {
+               if (!anv_pipeline_is_mesh(pipeline))
+                  continue;
 
-            const struct brw_mesh_prog_data *mesh_prog_data =
-               get_mesh_prog_data(pipeline);
+               const struct brw_mesh_prog_data *mesh_prog_data =
+                  get_mesh_prog_data(pipeline);
 
-            sbe_mesh.PerVertexURBEntryOutputReadOffset = vertex_read_offset;
-            sbe_mesh.PerVertexURBEntryOutputReadLength = vertex_read_length;
+               sbe_mesh.PerVertexURBEntryOutputReadOffset = vertex_read_offset;
+               sbe_mesh.PerVertexURBEntryOutputReadLength = vertex_read_length;
 
-            uint32_t prim_read_offset, prim_read_length;
-            brw_compute_sbe_per_primitive_urb_read(wm_prog_data->per_primitive_inputs,
-                                                   wm_prog_data->num_per_primitive_inputs,
-                                                   &mesh_prog_data->map,
-                                                   &prim_read_offset,
-                                                   &prim_read_length);
+               uint32_t prim_read_offset, prim_read_length;
+               brw_compute_sbe_per_primitive_urb_read(wm_prog_data->per_primitive_inputs,
+                                                      wm_prog_data->num_per_primitive_inputs,
+                                                      &mesh_prog_data->map,
+                                                      &prim_read_offset,
+                                                      &prim_read_length);
 
-            sbe_mesh.PerPrimitiveURBEntryOutputReadOffset = prim_read_offset;
-            sbe_mesh.PerPrimitiveURBEntryOutputReadLength = prim_read_length;
+               sbe_mesh.PerPrimitiveURBEntryOutputReadOffset = prim_read_offset;
+               sbe_mesh.PerPrimitiveURBEntryOutputReadLength = prim_read_length;
+            }
          }
-      }
 #endif
-   }
+      }
    }
 }
 
@@ -799,7 +830,8 @@ emit_rs_state(struct anv_graphics_pipeline *pipeline,
               const struct vk_render_pass_state *rp,
               enum intel_urb_deref_block_size urb_deref_block_size)
 {
-   anv_pipeline_emit(pipeline, partial.sf, GENX(3DSTATE_SF), sf) {
+   anv_pipeline_emit(pipeline, partial.sf, GENX(3DSTATE_SF), sf)
+   {
       sf.ViewportTransformEnable = true;
       sf.StatisticsEnable = true;
       sf.VertexSubPixelPrecisionSelect = _8Bit;
@@ -836,13 +868,14 @@ emit_3dstate_clip(struct anv_graphics_pipeline *pipeline,
                   const struct vk_rasterization_state *rs)
 {
    const struct brw_wm_prog_data *wm_prog_data = get_wm_prog_data(pipeline);
-   (void) wm_prog_data;
+   (void)wm_prog_data;
 
-   anv_pipeline_emit(pipeline, partial.clip, GENX(3DSTATE_CLIP), clip) {
-      clip.ClipEnable               = true;
-      clip.StatisticsEnable         = true;
-      clip.EarlyCullEnable          = true;
-      clip.GuardbandClipTestEnable  = true;
+   anv_pipeline_emit(pipeline, partial.clip, GENX(3DSTATE_CLIP), clip)
+   {
+      clip.ClipEnable = true;
+      clip.StatisticsEnable = true;
+      clip.EarlyCullEnable = true;
+      clip.GuardbandClipTestEnable = true;
 
       clip.VertexSubPixelPrecisionSelect = _8Bit;
       clip.ClipMode = CLIPMODE_NORMAL;
@@ -871,15 +904,15 @@ emit_3dstate_clip(struct anv_graphics_pipeline *pipeline,
             mesh_prog_data->map.per_primitive_offsets[VARYING_SLOT_LAYER] < 0;
       }
 
-      clip.NonPerspectiveBarycentricEnable = wm_prog_data ?
-         wm_prog_data->uses_nonperspective_interp_modes : 0;
+      clip.NonPerspectiveBarycentricEnable = wm_prog_data ? wm_prog_data->uses_nonperspective_interp_modes : 0;
    }
 
 #if GFX_VERx10 >= 125
    const struct anv_device *device = pipeline->base.base.device;
    if (device->vk.enabled_extensions.EXT_mesh_shader) {
       anv_pipeline_emit(pipeline, final.clip_mesh,
-                        GENX(3DSTATE_CLIP_MESH), clip_mesh) {
+                        GENX(3DSTATE_CLIP_MESH), clip_mesh)
+      {
          if (!anv_pipeline_is_mesh(pipeline))
             continue;
 
@@ -928,7 +961,7 @@ emit_3dstate_streamout(struct anv_graphics_pipeline *pipeline,
           */
          int hole_dwords = (output->offset - next_offset[buffer]) / 4;
          while (hole_dwords > 0) {
-            so_decl[stream][decls[stream]++] = (struct GENX(SO_DECL)) {
+            so_decl[stream][decls[stream]++] = (struct GENX(SO_DECL)){
                .HoleFlag = 1,
                .OutputBufferSlot = buffer,
                .ComponentMask = (1 << MIN2(hole_dwords, 4)) - 1,
@@ -965,13 +998,13 @@ emit_3dstate_streamout(struct anv_graphics_pipeline *pipeline,
             /* This can happen if the shader never writes to the varying.
              * Insert a hole instead of actual varying data.
              */
-            so_decl[stream][decls[stream]++] = (struct GENX(SO_DECL)) {
+            so_decl[stream][decls[stream]++] = (struct GENX(SO_DECL)){
                .HoleFlag = true,
                .OutputBufferSlot = buffer,
                .ComponentMask = component_mask,
             };
          } else {
-            so_decl[stream][decls[stream]++] = (struct GENX(SO_DECL)) {
+            so_decl[stream][decls[stream]++] = (struct GENX(SO_DECL)){
                .OutputBufferSlot = buffer,
                .RegisterIndex = slot,
                .ComponentMask = component_mask,
@@ -983,7 +1016,7 @@ emit_3dstate_streamout(struct anv_graphics_pipeline *pipeline,
       for (unsigned s = 0; s < MAX_XFB_STREAMS; s++)
          max_decls = MAX2(max_decls, decls[s]);
 
-      uint8_t sbs[MAX_XFB_STREAMS] = { };
+      uint8_t sbs[MAX_XFB_STREAMS] = {};
       for (unsigned b = 0; b < MAX_XFB_BUFFERS; b++) {
          if (xfb_info->buffers_written & (1 << b))
             sbs[xfb_info->buffer_to_stream[b]] |= 1 << b;
@@ -1002,17 +1035,19 @@ emit_3dstate_streamout(struct anv_graphics_pipeline *pipeline,
                                         .NumEntries3 = decls[3]);
 
       for (int i = 0; i < max_decls; i++) {
-         GENX(SO_DECL_ENTRY_pack)(NULL, dw + 3 + i * 2,
-            &(struct GENX(SO_DECL_ENTRY)) {
-               .Stream0Decl = so_decl[0][i],
-               .Stream1Decl = so_decl[1][i],
-               .Stream2Decl = so_decl[2][i],
-               .Stream3Decl = so_decl[3][i],
-            });
+         GENX(SO_DECL_ENTRY_pack)
+         (NULL, dw + 3 + i * 2,
+          &(struct GENX(SO_DECL_ENTRY)){
+             .Stream0Decl = so_decl[0][i],
+             .Stream1Decl = so_decl[1][i],
+             .Stream2Decl = so_decl[2][i],
+             .Stream3Decl = so_decl[3][i],
+          });
       }
    }
 
-   anv_pipeline_emit(pipeline, partial.so, GENX(3DSTATE_STREAMOUT), so) {
+   anv_pipeline_emit(pipeline, partial.so, GENX(3DSTATE_STREAMOUT), so)
+   {
       if (xfb_info) {
          pipeline->uses_xfb = true;
 
@@ -1059,7 +1094,7 @@ get_scratch_address(struct anv_pipeline *pipeline,
                     gl_shader_stage stage,
                     const struct anv_shader_bin *bin)
 {
-   return (struct anv_address) {
+   return (struct anv_address){
       .bo = anv_scratch_pool_alloc(pipeline->device,
                                    &pipeline->device->scratch_pool,
                                    stage, bin->prog_data->total_scratch),
@@ -1082,15 +1117,14 @@ get_scratch_surf(struct anv_pipeline *pipeline,
    if (bin->prog_data->total_scratch == 0)
       return 0;
 
-   struct anv_scratch_pool *pool = protected ?
-      &pipeline->device->protected_scratch_pool :
-      &pipeline->device->scratch_pool;
+   struct anv_scratch_pool *pool = protected ? &pipeline->device->protected_scratch_pool : &pipeline->device->scratch_pool;
    struct anv_bo *bo =
       anv_scratch_pool_alloc(pipeline->device, pool,
                              stage, bin->prog_data->total_scratch);
    anv_reloc_list_add_bo(pipeline->batch.relocs, bo);
    return anv_scratch_pool_get_surf(pipeline->device, pool,
-                                    bin->prog_data->total_scratch) >> ANV_SCRATCH_SPACE_SHIFT(GFX_VER);
+                                    bin->prog_data->total_scratch) >>
+          ANV_SCRATCH_SPACE_SHIFT(GFX_VER);
 }
 
 static void
@@ -1104,31 +1138,32 @@ emit_3dstate_vs(struct anv_graphics_pipeline *pipeline)
    assert(anv_pipeline_has_stage(pipeline, MESA_SHADER_VERTEX));
 
    uint32_t vs_dwords[GENX(3DSTATE_VS_length)];
-   anv_pipeline_emit_tmp(pipeline, vs_dwords, GENX(3DSTATE_VS), vs) {
-      vs.Enable               = true;
-      vs.StatisticsEnable     = true;
-      vs.KernelStartPointer   = vs_bin->kernel.offset;
+   anv_pipeline_emit_tmp(pipeline, vs_dwords, GENX(3DSTATE_VS), vs)
+   {
+      vs.Enable = true;
+      vs.StatisticsEnable = true;
+      vs.KernelStartPointer = vs_bin->kernel.offset;
 #if GFX_VER < 20
-      vs.SIMD8DispatchEnable  =
+      vs.SIMD8DispatchEnable =
          vs_prog_data->base.dispatch_mode == DISPATCH_MODE_SIMD8;
 #endif
 
       assert(!vs_prog_data->base.base.use_alt_mode);
 #if GFX_VER < 11
-      vs.SingleVertexDispatch       = false;
+      vs.SingleVertexDispatch = false;
 #endif
-      vs.VectorMaskEnable           = false;
+      vs.VectorMaskEnable = false;
       /* Wa_1606682166:
        * Incorrect TDL's SSP address shift in SARB for 16:6 & 18:8 modes.
        * Disable the Sampler state prefetch functionality in the SARB by
        * programming 0xB000[30] to '1'.
        */
-      vs.SamplerCount               = GFX_VER == 11 ? 0 : get_sampler_count(vs_bin);
-      vs.BindingTableEntryCount     = vs_bin->bind_map.surface_count;
-      vs.FloatingPointMode          = IEEE754;
+      vs.SamplerCount = GFX_VER == 11 ? 0 : get_sampler_count(vs_bin);
+      vs.BindingTableEntryCount = vs_bin->bind_map.surface_count;
+      vs.FloatingPointMode = IEEE754;
       vs.IllegalOpcodeExceptionEnable = false;
-      vs.SoftwareExceptionEnable    = false;
-      vs.MaximumNumberofThreads     = devinfo->max_vs_threads - 1;
+      vs.SoftwareExceptionEnable = false;
+      vs.MaximumNumberofThreads = devinfo->max_vs_threads - 1;
 
       if (GFX_VER == 9 && devinfo->gt == 4 &&
           anv_pipeline_has_stage(pipeline, MESA_SHADER_TESS_EVAL)) {
@@ -1152,8 +1187,8 @@ emit_3dstate_vs(struct anv_graphics_pipeline *pipeline)
          vs.VertexCacheDisable = true;
       }
 
-      vs.VertexURBEntryReadLength      = vs_prog_data->base.urb_read_length;
-      vs.VertexURBEntryReadOffset      = 0;
+      vs.VertexURBEntryReadLength = vs_prog_data->base.urb_read_length;
+      vs.VertexURBEntryReadOffset = 0;
       vs.DispatchGRFStartRegisterForURBData =
          vs_prog_data->base.base.dispatch_grf_start_reg;
 
@@ -1163,7 +1198,7 @@ emit_3dstate_vs(struct anv_graphics_pipeline *pipeline)
          vs_prog_data->base.cull_distance_mask;
 
 #if GFX_VERx10 < 125
-      vs.PerThreadScratchSpace   = get_scratch_space(vs_bin);
+      vs.PerThreadScratchSpace = get_scratch_space(vs_bin);
       vs.ScratchSpaceBasePointer =
          get_scratch_address(&pipeline->base.base, MESA_SHADER_VERTEX, vs_bin);
 #endif
@@ -1173,7 +1208,8 @@ emit_3dstate_vs(struct anv_graphics_pipeline *pipeline)
 #endif
    }
 
-   anv_pipeline_emit_merge(pipeline, final.vs, vs_dwords, GENX(3DSTATE_VS), vs) {
+   anv_pipeline_emit_merge(pipeline, final.vs, vs_dwords, GENX(3DSTATE_VS), vs)
+   {
 #if GFX_VERx10 >= 125
       vs.ScratchSpaceBuffer = get_scratch_surf(&pipeline->base.base,
                                                MESA_SHADER_VERTEX,
@@ -1182,7 +1218,8 @@ emit_3dstate_vs(struct anv_graphics_pipeline *pipeline)
    }
    if (pipeline_needs_protected(&pipeline->base.base)) {
       anv_pipeline_emit_merge(pipeline, final.vs_protected,
-                              vs_dwords, GENX(3DSTATE_VS), vs) {
+                              vs_dwords, GENX(3DSTATE_VS), vs)
+      {
 #if GFX_VERx10 >= 125
          vs.ScratchSpaceBuffer = get_scratch_surf(&pipeline->base.base,
                                                   MESA_SHADER_VERTEX,
@@ -1214,7 +1251,8 @@ emit_3dstate_hs_ds(struct anv_graphics_pipeline *pipeline,
    const struct brw_tes_prog_data *tes_prog_data = get_tes_prog_data(pipeline);
 
    uint32_t hs_dwords[GENX(3DSTATE_HS_length)];
-   anv_pipeline_emit_tmp(pipeline, hs_dwords, GENX(3DSTATE_HS), hs) {
+   anv_pipeline_emit_tmp(pipeline, hs_dwords, GENX(3DSTATE_HS), hs)
+   {
       hs.Enable = true;
       hs.StatisticsEnable = true;
       hs.KernelStartPointer = tcs_bin->kernel.offset;
@@ -1269,7 +1307,8 @@ emit_3dstate_hs_ds(struct anv_graphics_pipeline *pipeline,
    };
 
    uint32_t ds_dwords[GENX(3DSTATE_DS_length)];
-   anv_pipeline_emit_tmp(pipeline, ds_dwords, GENX(3DSTATE_DS), ds) {
+   anv_pipeline_emit_tmp(pipeline, ds_dwords, GENX(3DSTATE_DS), ds)
+   {
       ds.Enable = true;
       ds.StatisticsEnable = true;
       ds.KernelStartPointer = tes_bin->kernel.offset;
@@ -1288,9 +1327,7 @@ emit_3dstate_hs_ds(struct anv_graphics_pipeline *pipeline,
 
 #if GFX_VER < 11
       ds.DispatchMode =
-         tes_prog_data->base.dispatch_mode == DISPATCH_MODE_SIMD8 ?
-         DISPATCH_MODE_SIMD8_SINGLE_PATCH :
-         DISPATCH_MODE_SIMD4X2;
+         tes_prog_data->base.dispatch_mode == DISPATCH_MODE_SIMD8 ? DISPATCH_MODE_SIMD8_SINGLE_PATCH : DISPATCH_MODE_SIMD4X2;
 #else
       assert(tes_prog_data->base.dispatch_mode == INTEL_DISPATCH_MODE_SIMD8);
       ds.DispatchMode = DISPATCH_MODE_SIMD8_SINGLE_PATCH;
@@ -1315,14 +1352,16 @@ emit_3dstate_hs_ds(struct anv_graphics_pipeline *pipeline,
 #endif
    }
 
-   anv_pipeline_emit_merge(pipeline, final.hs, hs_dwords, GENX(3DSTATE_HS), hs) {
+   anv_pipeline_emit_merge(pipeline, final.hs, hs_dwords, GENX(3DSTATE_HS), hs)
+   {
 #if GFX_VERx10 >= 125
       hs.ScratchSpaceBuffer = get_scratch_surf(&pipeline->base.base,
                                                MESA_SHADER_TESS_CTRL,
                                                tcs_bin, false);
 #endif
    }
-   anv_pipeline_emit_merge(pipeline, final.ds, ds_dwords, GENX(3DSTATE_DS), ds) {
+   anv_pipeline_emit_merge(pipeline, final.ds, ds_dwords, GENX(3DSTATE_DS), ds)
+   {
 #if GFX_VERx10 >= 125
       ds.ScratchSpaceBuffer = get_scratch_surf(&pipeline->base.base,
                                                MESA_SHADER_TESS_EVAL,
@@ -1331,7 +1370,8 @@ emit_3dstate_hs_ds(struct anv_graphics_pipeline *pipeline,
    }
    if (pipeline_needs_protected(&pipeline->base.base)) {
       anv_pipeline_emit_merge(pipeline, final.hs_protected,
-                              hs_dwords, GENX(3DSTATE_HS), hs) {
+                              hs_dwords, GENX(3DSTATE_HS), hs)
+      {
 #if GFX_VERx10 >= 125
          hs.ScratchSpaceBuffer = get_scratch_surf(&pipeline->base.base,
                                                   MESA_SHADER_TESS_CTRL,
@@ -1339,7 +1379,8 @@ emit_3dstate_hs_ds(struct anv_graphics_pipeline *pipeline,
 #endif
       }
       anv_pipeline_emit_merge(pipeline, final.ds_protected,
-                              ds_dwords, GENX(3DSTATE_DS), ds) {
+                              ds_dwords, GENX(3DSTATE_DS), ds)
+      {
 #if GFX_VERx10 >= 125
          ds.ScratchSpaceBuffer = get_scratch_surf(&pipeline->base.base,
                                                   MESA_SHADER_TESS_EVAL,
@@ -1353,14 +1394,11 @@ static UNUSED bool
 geom_or_tess_prim_id_used(struct anv_graphics_pipeline *pipeline)
 {
    const struct brw_tcs_prog_data *tcs_prog_data =
-      anv_pipeline_has_stage(pipeline, MESA_SHADER_TESS_CTRL) ?
-      get_tcs_prog_data(pipeline) : NULL;
+      anv_pipeline_has_stage(pipeline, MESA_SHADER_TESS_CTRL) ? get_tcs_prog_data(pipeline) : NULL;
    const struct brw_tes_prog_data *tes_prog_data =
-      anv_pipeline_has_stage(pipeline, MESA_SHADER_TESS_EVAL) ?
-      get_tes_prog_data(pipeline) : NULL;
+      anv_pipeline_has_stage(pipeline, MESA_SHADER_TESS_EVAL) ? get_tes_prog_data(pipeline) : NULL;
    const struct brw_gs_prog_data *gs_prog_data =
-      anv_pipeline_has_stage(pipeline, MESA_SHADER_GEOMETRY) ?
-      get_gs_prog_data(pipeline) : NULL;
+      anv_pipeline_has_stage(pipeline, MESA_SHADER_GEOMETRY) ? get_gs_prog_data(pipeline) : NULL;
 
    return (tcs_prog_data && tcs_prog_data->include_primitive_id) ||
           (tes_prog_data && tes_prog_data->include_primitive_id) ||
@@ -1370,7 +1408,8 @@ geom_or_tess_prim_id_used(struct anv_graphics_pipeline *pipeline)
 static void
 emit_3dstate_te(struct anv_graphics_pipeline *pipeline)
 {
-   anv_pipeline_emit(pipeline, partial.te, GENX(3DSTATE_TE), te) {
+   anv_pipeline_emit(pipeline, partial.te, GENX(3DSTATE_TE), te)
+   {
       if (anv_pipeline_has_stage(pipeline, MESA_SHADER_TESS_EVAL)) {
          const struct brw_tes_prog_data *tes_prog_data =
             get_tes_prog_data(pipeline);
@@ -1438,34 +1477,34 @@ emit_3dstate_gs(struct anv_graphics_pipeline *pipeline)
    const struct brw_gs_prog_data *gs_prog_data = get_gs_prog_data(pipeline);
 
    uint32_t gs_dwords[GENX(3DSTATE_GS_length)];
-   anv_pipeline_emit_tmp(pipeline, gs_dwords, GENX(3DSTATE_GS), gs) {
-      gs.Enable                  = true;
-      gs.StatisticsEnable        = true;
-      gs.KernelStartPointer      = gs_bin->kernel.offset;
+   anv_pipeline_emit_tmp(pipeline, gs_dwords, GENX(3DSTATE_GS), gs)
+   {
+      gs.Enable = true;
+      gs.StatisticsEnable = true;
+      gs.KernelStartPointer = gs_bin->kernel.offset;
 #if GFX_VER < 20
-      gs.DispatchMode            = gs_prog_data->base.dispatch_mode;
+      gs.DispatchMode = gs_prog_data->base.dispatch_mode;
 #endif
 
-      gs.SingleProgramFlow       = false;
-      gs.VectorMaskEnable        = false;
+      gs.SingleProgramFlow = false;
+      gs.VectorMaskEnable = false;
       /* Wa_1606682166 */
-      gs.SamplerCount            = GFX_VER == 11 ? 0 : get_sampler_count(gs_bin);
-      gs.BindingTableEntryCount  = gs_bin->bind_map.surface_count;
-      gs.IncludeVertexHandles    = gs_prog_data->base.include_vue_handles;
-      gs.IncludePrimitiveID      = gs_prog_data->include_primitive_id;
+      gs.SamplerCount = GFX_VER == 11 ? 0 : get_sampler_count(gs_bin);
+      gs.BindingTableEntryCount = gs_bin->bind_map.surface_count;
+      gs.IncludeVertexHandles = gs_prog_data->base.include_vue_handles;
+      gs.IncludePrimitiveID = gs_prog_data->include_primitive_id;
 
       gs.MaximumNumberofThreads = devinfo->max_gs_threads - 1;
 
-      gs.OutputVertexSize        = gs_prog_data->output_vertex_size_hwords * 2 - 1;
-      gs.OutputTopology          = gs_prog_data->output_topology;
-      gs.ControlDataFormat       = gs_prog_data->control_data_format;
-      gs.ControlDataHeaderSize   = gs_prog_data->control_data_header_size_hwords;
-      gs.InstanceControl         = MAX2(gs_prog_data->invocations, 1) - 1;
+      gs.OutputVertexSize = gs_prog_data->output_vertex_size_hwords * 2 - 1;
+      gs.OutputTopology = gs_prog_data->output_topology;
+      gs.ControlDataFormat = gs_prog_data->control_data_format;
+      gs.ControlDataHeaderSize = gs_prog_data->control_data_header_size_hwords;
+      gs.InstanceControl = MAX2(gs_prog_data->invocations, 1) - 1;
 
-      gs.ExpectedVertexCount     = gs_prog_data->vertices_in;
-      gs.StaticOutput            = gs_prog_data->static_vertex_count >= 0;
-      gs.StaticOutputVertexCount = gs_prog_data->static_vertex_count >= 0 ?
-         gs_prog_data->static_vertex_count : 0;
+      gs.ExpectedVertexCount = gs_prog_data->vertices_in;
+      gs.StaticOutput = gs_prog_data->static_vertex_count >= 0;
+      gs.StaticOutputVertexCount = gs_prog_data->static_vertex_count >= 0 ? gs_prog_data->static_vertex_count : 0;
 
       gs.VertexURBEntryReadOffset = 0;
       gs.VertexURBEntryReadLength = gs_prog_data->base.urb_read_length;
@@ -1478,7 +1517,7 @@ emit_3dstate_gs(struct anv_graphics_pipeline *pipeline)
          gs_prog_data->base.cull_distance_mask;
 
 #if GFX_VERx10 < 125
-      gs.PerThreadScratchSpace   = get_scratch_space(gs_bin);
+      gs.PerThreadScratchSpace = get_scratch_space(gs_bin);
       gs.ScratchSpaceBasePointer =
          get_scratch_address(&pipeline->base.base, MESA_SHADER_GEOMETRY, gs_bin);
 #endif
@@ -1488,7 +1527,8 @@ emit_3dstate_gs(struct anv_graphics_pipeline *pipeline)
 #endif
    }
 
-   anv_pipeline_emit_merge(pipeline, partial.gs, gs_dwords, GENX(3DSTATE_GS), gs) {
+   anv_pipeline_emit_merge(pipeline, partial.gs, gs_dwords, GENX(3DSTATE_GS), gs)
+   {
 #if GFX_VERx10 >= 125
       gs.ScratchSpaceBuffer =
          get_scratch_surf(&pipeline->base.base, MESA_SHADER_GEOMETRY, gs_bin, false);
@@ -1496,7 +1536,8 @@ emit_3dstate_gs(struct anv_graphics_pipeline *pipeline)
    }
    if (pipeline_needs_protected(&pipeline->base.base)) {
       anv_pipeline_emit_merge(pipeline, partial.gs_protected,
-                              gs_dwords, GENX(3DSTATE_GS), gs) {
+                              gs_dwords, GENX(3DSTATE_GS), gs)
+      {
 #if GFX_VERx10 >= 125
          gs.ScratchSpaceBuffer = get_scratch_surf(&pipeline->base.base,
                                                   MESA_SHADER_GEOMETRY,
@@ -1516,19 +1557,20 @@ emit_3dstate_wm(struct anv_graphics_pipeline *pipeline,
 {
    const struct brw_wm_prog_data *wm_prog_data = get_wm_prog_data(pipeline);
 
-   anv_pipeline_emit(pipeline, partial.wm, GENX(3DSTATE_WM), wm) {
-      wm.StatisticsEnable                    = true;
-      wm.LineEndCapAntialiasingRegionWidth   = _05pixels;
-      wm.LineAntialiasingRegionWidth         = _10pixels;
-      wm.PointRasterizationRule              = RASTRULE_UPPER_LEFT;
+   anv_pipeline_emit(pipeline, partial.wm, GENX(3DSTATE_WM), wm)
+   {
+      wm.StatisticsEnable = true;
+      wm.LineEndCapAntialiasingRegionWidth = _05pixels;
+      wm.LineAntialiasingRegionWidth = _10pixels;
+      wm.PointRasterizationRule = RASTRULE_UPPER_LEFT;
 
       if (anv_pipeline_has_stage(pipeline, MESA_SHADER_FRAGMENT)) {
          if (wm_prog_data->early_fragment_tests) {
-            wm.EarlyDepthStencilControl         = EDSC_PREPS;
+            wm.EarlyDepthStencilControl = EDSC_PREPS;
          } else if (wm_prog_data->has_side_effects) {
-            wm.EarlyDepthStencilControl         = EDSC_PSEXEC;
+            wm.EarlyDepthStencilControl = EDSC_PSEXEC;
          } else {
-            wm.EarlyDepthStencilControl         = EDSC_NORMAL;
+            wm.EarlyDepthStencilControl = EDSC_NORMAL;
          }
       }
    }
@@ -1553,7 +1595,8 @@ emit_3dstate_ps(struct anv_graphics_pipeline *pipeline,
    const struct brw_wm_prog_data *wm_prog_data = get_wm_prog_data(pipeline);
 
    uint32_t ps_dwords[GENX(3DSTATE_PS_length)];
-   anv_pipeline_emit_tmp(pipeline, ps_dwords, GENX(3DSTATE_PS), ps) {
+   anv_pipeline_emit_tmp(pipeline, ps_dwords, GENX(3DSTATE_PS), ps)
+   {
 #if GFX_VER == 12
       assert(wm_prog_data->dispatch_multi == 0 ||
              (wm_prog_data->dispatch_multi == 16 && wm_prog_data->max_polygons == 2));
@@ -1566,13 +1609,13 @@ emit_3dstate_ps(struct anv_graphics_pipeline *pipeline,
       ps.OverlappingSubspansEnable = false;
 #endif
 
-      ps.SingleProgramFlow          = false;
-      ps.VectorMaskEnable           = wm_prog_data->uses_vmask;
+      ps.SingleProgramFlow = false;
+      ps.VectorMaskEnable = wm_prog_data->uses_vmask;
       /* Wa_1606682166 */
-      ps.SamplerCount               = GFX_VER == 11 ? 0 : get_sampler_count(fs_bin);
-      ps.BindingTableEntryCount     = fs_bin->bind_map.surface_count;
+      ps.SamplerCount = GFX_VER == 11 ? 0 : get_sampler_count(fs_bin);
+      ps.BindingTableEntryCount = fs_bin->bind_map.surface_count;
 #if GFX_VER < 20
-      ps.PushConstantEnable         =
+      ps.PushConstantEnable =
          wm_prog_data->base.nr_params > 0 ||
          wm_prog_data->base.ubo_ranges[0].length;
 #endif
@@ -1580,7 +1623,7 @@ emit_3dstate_ps(struct anv_graphics_pipeline *pipeline,
       ps.MaximumNumberofThreadsPerPSD = devinfo->max_threads_per_psd - 1;
 
 #if GFX_VERx10 < 125
-      ps.PerThreadScratchSpace   = get_scratch_space(fs_bin);
+      ps.PerThreadScratchSpace = get_scratch_space(fs_bin);
       ps.ScratchSpaceBasePointer =
          get_scratch_address(&pipeline->base.base, MESA_SHADER_FRAGMENT, fs_bin);
 #endif
@@ -1589,7 +1632,8 @@ emit_3dstate_ps(struct anv_graphics_pipeline *pipeline,
       ps.RegistersPerThread = ptl_register_blocks(wm_prog_data->base.grf_used);
 #endif
    }
-   anv_pipeline_emit_merge(pipeline, partial.ps, ps_dwords, GENX(3DSTATE_PS), ps) {
+   anv_pipeline_emit_merge(pipeline, partial.ps, ps_dwords, GENX(3DSTATE_PS), ps)
+   {
 #if GFX_VERx10 >= 125
       ps.ScratchSpaceBuffer =
          get_scratch_surf(&pipeline->base.base, MESA_SHADER_FRAGMENT, fs_bin, false);
@@ -1597,7 +1641,8 @@ emit_3dstate_ps(struct anv_graphics_pipeline *pipeline,
    }
    if (pipeline_needs_protected(&pipeline->base.base)) {
       anv_pipeline_emit_merge(pipeline, partial.ps_protected,
-                              ps_dwords, GENX(3DSTATE_PS), ps) {
+                              ps_dwords, GENX(3DSTATE_PS), ps)
+      {
 #if GFX_VERx10 >= 125
          ps.ScratchSpaceBuffer =
             get_scratch_surf(&pipeline->base.base, MESA_SHADER_FRAGMENT, fs_bin, true);
@@ -1618,21 +1663,22 @@ emit_3dstate_ps_extra(struct anv_graphics_pipeline *pipeline,
       return;
    }
 
-   anv_pipeline_emit(pipeline, partial.ps_extra, GENX(3DSTATE_PS_EXTRA), ps) {
-      ps.PixelShaderValid              = true;
+   anv_pipeline_emit(pipeline, partial.ps_extra, GENX(3DSTATE_PS_EXTRA), ps)
+   {
+      ps.PixelShaderValid = true;
 #if GFX_VER < 20
-      ps.AttributeEnable               = wm_prog_data->num_varying_inputs > 0;
+      ps.AttributeEnable = wm_prog_data->num_varying_inputs > 0;
 #endif
-      ps.oMaskPresenttoRenderTarget    = wm_prog_data->uses_omask;
-      ps.PixelShaderComputedDepthMode  = wm_prog_data->computed_depth_mode;
-      ps.PixelShaderUsesSourceDepth    = wm_prog_data->uses_src_depth;
-      ps.PixelShaderUsesSourceW        = wm_prog_data->uses_src_w;
+      ps.oMaskPresenttoRenderTarget = wm_prog_data->uses_omask;
+      ps.PixelShaderComputedDepthMode = wm_prog_data->computed_depth_mode;
+      ps.PixelShaderUsesSourceDepth = wm_prog_data->uses_src_depth;
+      ps.PixelShaderUsesSourceW = wm_prog_data->uses_src_w;
 
       ps.PixelShaderComputesStencil = wm_prog_data->computed_stencil;
 #if GFX_VER >= 20
       assert(!wm_prog_data->pulls_bary);
 #else
-      ps.PixelShaderPullsBary    = wm_prog_data->pulls_bary;
+      ps.PixelShaderPullsBary = wm_prog_data->pulls_bary;
 #endif
 
       ps.InputCoverageMaskState = ICMS_NONE;
@@ -1640,7 +1686,7 @@ emit_3dstate_ps_extra(struct anv_graphics_pipeline *pipeline,
       if (!wm_prog_data->uses_sample_mask)
          ps.InputCoverageMaskState = ICMS_NONE;
       else if (brw_wm_prog_data_is_coarse(wm_prog_data, 0))
-         ps.InputCoverageMaskState  = ICMS_NORMAL;
+         ps.InputCoverageMaskState = ICMS_NORMAL;
       else if (wm_prog_data->post_depth_coverage)
          ps.InputCoverageMaskState = ICMS_DEPTH_COVERAGE;
       else
@@ -1716,12 +1762,13 @@ emit_3dstate_primitive_replication(struct anv_graphics_pipeline *pipeline,
    assert(replication_count <= MAX_VIEWS_FOR_PRIMITIVE_REPLICATION);
 
    anv_pipeline_emit(pipeline, final.primitive_replication,
-                     GENX(3DSTATE_PRIMITIVE_REPLICATION), pr) {
+                     GENX(3DSTATE_PRIMITIVE_REPLICATION), pr)
+   {
       pr.ReplicaMask = (1 << replication_count) - 1;
       pr.ReplicationCount = replication_count - 1;
 
       int i = 0;
-      u_foreach_bit(view_index, rp->view_mask) {
+      u_foreach_bit (view_index, rp->view_mask) {
          pr.RTAIOffset[i] = view_index;
          i++;
       }
@@ -1751,20 +1798,23 @@ emit_task_state(struct anv_graphics_pipeline *pipeline)
       pipeline->base.shaders[MESA_SHADER_TASK];
 
    uint32_t task_control_dwords[GENX(3DSTATE_TASK_CONTROL_length)];
-   anv_pipeline_emit_tmp(pipeline, task_control_dwords, GENX(3DSTATE_TASK_CONTROL), tc) {
+   anv_pipeline_emit_tmp(pipeline, task_control_dwords, GENX(3DSTATE_TASK_CONTROL), tc)
+   {
       tc.TaskShaderEnable = true;
       tc.StatisticsEnable = true;
       tc.MaximumNumberofThreadGroups = 511;
    }
 
    anv_pipeline_emit_merge(pipeline, final.task_control,
-                           task_control_dwords, GENX(3DSTATE_TASK_CONTROL), tc) {
+                           task_control_dwords, GENX(3DSTATE_TASK_CONTROL), tc)
+   {
       tc.ScratchSpaceBuffer =
          get_scratch_surf(&pipeline->base.base, MESA_SHADER_TASK, task_bin, false);
    }
    if (pipeline_needs_protected(&pipeline->base.base)) {
       anv_pipeline_emit_merge(pipeline, final.task_control_protected,
-                              task_control_dwords, GENX(3DSTATE_TASK_CONTROL), tc) {
+                              task_control_dwords, GENX(3DSTATE_TASK_CONTROL), tc)
+      {
          tc.ScratchSpaceBuffer =
             get_scratch_surf(&pipeline->base.base, MESA_SHADER_TASK, task_bin, true);
       }
@@ -1776,19 +1826,20 @@ emit_task_state(struct anv_graphics_pipeline *pipeline)
       brw_cs_get_dispatch_info(devinfo, &task_prog_data->base, NULL);
 
    anv_pipeline_emit(pipeline, final.task_shader,
-                     GENX(3DSTATE_TASK_SHADER), task) {
-      task.KernelStartPointer                = task_bin->kernel.offset;
-      task.SIMDSize                          = task_dispatch.simd_size / 16;
-      task.MessageSIMD                       = task.SIMDSize;
+                     GENX(3DSTATE_TASK_SHADER), task)
+   {
+      task.KernelStartPointer = task_bin->kernel.offset;
+      task.SIMDSize = task_dispatch.simd_size / 16;
+      task.MessageSIMD = task.SIMDSize;
       task.NumberofThreadsinGPGPUThreadGroup = task_dispatch.threads;
-      task.ExecutionMask                     = task_dispatch.right_mask;
-      task.LocalXMaximum                     = task_dispatch.group_size - 1;
-      task.EmitLocalIDX                      = true;
+      task.ExecutionMask = task_dispatch.right_mask;
+      task.LocalXMaximum = task_dispatch.group_size - 1;
+      task.EmitLocalIDX = true;
 
-      task.NumberofBarriers                  = task_prog_data->base.uses_barrier;
-      task.SharedLocalMemorySize             =
+      task.NumberofBarriers = task_prog_data->base.uses_barrier;
+      task.SharedLocalMemorySize =
          intel_compute_slm_encode_size(GFX_VER, task_prog_data->base.base.total_shared);
-      task.PreferredSLMAllocationSize        =
+      task.PreferredSLMAllocationSize =
          intel_compute_preferred_slm_calc_encode_size(devinfo,
                                                       task_prog_data->base.base.total_shared,
                                                       task_dispatch.group_size,
@@ -1806,9 +1857,10 @@ emit_task_state(struct anv_graphics_pipeline *pipeline)
 
    /* Recommended values from "Task and Mesh Distribution Programming". */
    anv_pipeline_emit(pipeline, final.task_redistrib,
-                     GENX(3DSTATE_TASK_REDISTRIB), redistrib) {
+                     GENX(3DSTATE_TASK_REDISTRIB), redistrib)
+   {
       redistrib.LocalBOTAccumulatorThreshold = MULTIPLIER_1;
-      redistrib.SmallTaskThreshold = 1; /* 2^N */
+      redistrib.SmallTaskThreshold = 1;                                /* 2^N */
       redistrib.TargetMeshBatchSize = devinfo->num_slices > 2 ? 3 : 5; /* 2^N */
       redistrib.TaskRedistributionLevel = TASKREDISTRIB_BOM;
       redistrib.TaskRedistributionMode = TASKREDISTRIB_RR_STRICT;
@@ -1824,7 +1876,8 @@ emit_mesh_state(struct anv_graphics_pipeline *pipeline)
    const struct brw_mesh_prog_data *mesh_prog_data = get_mesh_prog_data(pipeline);
 
    uint32_t mesh_control_dwords[GENX(3DSTATE_MESH_CONTROL_length)];
-   anv_pipeline_emit_tmp(pipeline, mesh_control_dwords, GENX(3DSTATE_MESH_CONTROL), mc) {
+   anv_pipeline_emit_tmp(pipeline, mesh_control_dwords, GENX(3DSTATE_MESH_CONTROL), mc)
+   {
       mc.MeshShaderEnable = true;
       mc.StatisticsEnable = true;
       mc.MaximumNumberofThreadGroups = 511;
@@ -1834,13 +1887,15 @@ emit_mesh_state(struct anv_graphics_pipeline *pipeline)
    }
 
    anv_pipeline_emit_merge(pipeline, final.mesh_control,
-                           mesh_control_dwords, GENX(3DSTATE_MESH_CONTROL), mc) {
+                           mesh_control_dwords, GENX(3DSTATE_MESH_CONTROL), mc)
+   {
       mc.ScratchSpaceBuffer =
          get_scratch_surf(&pipeline->base.base, MESA_SHADER_MESH, mesh_bin, false);
    }
    if (pipeline_needs_protected(&pipeline->base.base)) {
       anv_pipeline_emit_merge(pipeline, final.mesh_control_protected,
-                           mesh_control_dwords, GENX(3DSTATE_MESH_CONTROL), mc) {
+                              mesh_control_dwords, GENX(3DSTATE_MESH_CONTROL), mc)
+      {
          mc.ScratchSpaceBuffer =
             get_scratch_surf(&pipeline->base.base, MESA_SHADER_MESH, mesh_bin, true);
       }
@@ -1851,9 +1906,8 @@ emit_mesh_state(struct anv_graphics_pipeline *pipeline)
       brw_cs_get_dispatch_info(devinfo, &mesh_prog_data->base, NULL);
 
    const unsigned output_topology =
-      mesh_prog_data->primitive_type == MESA_PRIM_POINTS ? OUTPUT_POINT :
-      mesh_prog_data->primitive_type == MESA_PRIM_LINES  ? OUTPUT_LINE :
-                                                             OUTPUT_TRI;
+      mesh_prog_data->primitive_type == MESA_PRIM_POINTS ? OUTPUT_POINT : mesh_prog_data->primitive_type == MESA_PRIM_LINES ? OUTPUT_LINE
+                                                                                                                            : OUTPUT_TRI;
 
    uint32_t index_format;
    switch (mesh_prog_data->index_format) {
@@ -1868,26 +1922,27 @@ emit_mesh_state(struct anv_graphics_pipeline *pipeline)
    }
 
    anv_pipeline_emit(pipeline, final.mesh_shader,
-                     GENX(3DSTATE_MESH_SHADER), mesh) {
-      mesh.KernelStartPointer                = mesh_bin->kernel.offset;
-      mesh.SIMDSize                          = mesh_dispatch.simd_size / 16;
-      mesh.MessageSIMD                       = mesh.SIMDSize;
+                     GENX(3DSTATE_MESH_SHADER), mesh)
+   {
+      mesh.KernelStartPointer = mesh_bin->kernel.offset;
+      mesh.SIMDSize = mesh_dispatch.simd_size / 16;
+      mesh.MessageSIMD = mesh.SIMDSize;
       mesh.NumberofThreadsinGPGPUThreadGroup = mesh_dispatch.threads;
-      mesh.ExecutionMask                     = mesh_dispatch.right_mask;
-      mesh.LocalXMaximum                     = mesh_dispatch.group_size - 1;
-      mesh.EmitLocalIDX                      = true;
+      mesh.ExecutionMask = mesh_dispatch.right_mask;
+      mesh.LocalXMaximum = mesh_dispatch.group_size - 1;
+      mesh.EmitLocalIDX = true;
 
-      mesh.MaximumPrimitiveCount             = MAX2(mesh_prog_data->map.max_primitives, 1) - 1;
-      mesh.OutputTopology                    = output_topology;
-      mesh.PerVertexDataPitch                = mesh_prog_data->map.per_vertex_stride / 32;
-      mesh.PerPrimitiveDataPresent           = mesh_prog_data->map.per_primitive_stride > 0;
-      mesh.PerPrimitiveDataPitch             = mesh_prog_data->map.per_primitive_stride / 32;
-      mesh.IndexFormat                       = index_format;
+      mesh.MaximumPrimitiveCount = MAX2(mesh_prog_data->map.max_primitives, 1) - 1;
+      mesh.OutputTopology = output_topology;
+      mesh.PerVertexDataPitch = mesh_prog_data->map.per_vertex_stride / 32;
+      mesh.PerPrimitiveDataPresent = mesh_prog_data->map.per_primitive_stride > 0;
+      mesh.PerPrimitiveDataPitch = mesh_prog_data->map.per_primitive_stride / 32;
+      mesh.IndexFormat = index_format;
 
-      mesh.NumberofBarriers                  = mesh_prog_data->base.uses_barrier;
-      mesh.SharedLocalMemorySize             =
+      mesh.NumberofBarriers = mesh_prog_data->base.uses_barrier;
+      mesh.SharedLocalMemorySize =
          intel_compute_slm_encode_size(GFX_VER, mesh_prog_data->base.base.total_shared);
-      mesh.PreferredSLMAllocationSize        =
+      mesh.PreferredSLMAllocationSize =
          intel_compute_preferred_slm_calc_encode_size(devinfo,
                                                       mesh_prog_data->base.base.total_shared,
                                                       mesh_dispatch.group_size,
@@ -1905,7 +1960,8 @@ emit_mesh_state(struct anv_graphics_pipeline *pipeline)
 
    /* Recommended values from "Task and Mesh Distribution Programming". */
    anv_pipeline_emit(pipeline, final.mesh_distrib,
-                     GENX(3DSTATE_MESH_DISTRIB), distrib) {
+                     GENX(3DSTATE_MESH_DISTRIB), distrib)
+   {
       distrib.DistributionMode = MESH_RR_FREE;
       distrib.TaskDistributionBatchSize = devinfo->num_slices > 2 ? 4 : 9; /* 2^N thread groups */
       distrib.MeshDistributionBatchSize = devinfo->num_slices > 2 ? 3 : 3; /* 2^N thread groups */
@@ -1936,15 +1992,15 @@ genX(graphics_pipeline_emit)(struct anv_graphics_pipeline *pipeline,
       (sbe_primitive_id_override(pipeline) ||
        geom_or_tess_prim_id_used(pipeline));
 
-   anv_pipeline_emit(pipeline, partial.vfg, GENX(3DSTATE_VFG), vfg) {
+   anv_pipeline_emit(pipeline, partial.vfg, GENX(3DSTATE_VFG), vfg)
+   {
       /* Gfx12.5: If 3DSTATE_TE: TE Enable == 1 then RR_STRICT else RR_FREE */
       vfg.DistributionMode =
 #if GFX_VER < 20
          !anv_pipeline_has_stage(pipeline, MESA_SHADER_TESS_EVAL) ? RR_FREE :
 #endif
-         RR_STRICT;
-      vfg.DistributionGranularity = needs_instance_granularity ?
-         InstanceLevelGranularity : BatchLevelGranularity;
+                                                                  RR_STRICT;
+      vfg.DistributionGranularity = needs_instance_granularity ? InstanceLevelGranularity : BatchLevelGranularity;
 #if INTEL_WA_14014851047_GFX_VER
       vfg.GranularityThresholdDisable =
          intel_needs_workaround(pipeline->base.base.device->info, 14014851047);
@@ -2051,47 +2107,41 @@ genX(compute_pipeline_emit)(struct anv_compute_pipeline *pipeline)
       brw_cs_get_dispatch_info(devinfo, prog_data, NULL);
    const struct anv_shader_bin *shader = pipeline->cs;
 
-   struct GENX(COMPUTE_WALKER) walker =  {
+   struct GENX(COMPUTE_WALKER) walker = {
       GENX(COMPUTE_WALKER_header),
 #if GFX_VERx10 == 125
-      .SystolicModeEnable             = prog_data->uses_systolic,
+      .SystolicModeEnable = prog_data->uses_systolic,
 #endif
       .body = {
-         .SIMDSize                       = dispatch.simd_size / 16,
-         .MessageSIMD                    = dispatch.simd_size / 16,
-         .GenerateLocalID                = prog_data->generate_local_id != 0,
-         .EmitLocal                      = prog_data->generate_local_id,
-         .WalkOrder                      = prog_data->walk_order,
-         .TileLayout                     = prog_data->walk_order == INTEL_WALK_ORDER_YXZ ?
-                                           TileY32bpe : Linear,
-         .LocalXMaximum                  = prog_data->local_size[0] - 1,
-         .LocalYMaximum                  = prog_data->local_size[1] - 1,
-         .LocalZMaximum                  = prog_data->local_size[2] - 1,
-         .ExecutionMask                  = dispatch.right_mask,
-         .PostSync                       = {
-            .MOCS                        = anv_mocs(pipeline->base.device, NULL, 0),
+         .SIMDSize = dispatch.simd_size / 16,
+         .MessageSIMD = dispatch.simd_size / 16,
+         .GenerateLocalID = prog_data->generate_local_id != 0,
+         .EmitLocal = prog_data->generate_local_id,
+         .WalkOrder = prog_data->walk_order,
+         .TileLayout = prog_data->walk_order == INTEL_WALK_ORDER_YXZ ? TileY32bpe : Linear,
+         .LocalXMaximum = prog_data->local_size[0] - 1,
+         .LocalYMaximum = prog_data->local_size[1] - 1,
+         .LocalZMaximum = prog_data->local_size[2] - 1,
+         .ExecutionMask = dispatch.right_mask,
+         .PostSync = {
+            .MOCS = anv_mocs(pipeline->base.device, NULL, 0),
          },
-         .InterfaceDescriptor            = {
-            .KernelStartPointer                = shader->kernel.offset,
+         .InterfaceDescriptor = {
+            .KernelStartPointer = shader->kernel.offset,
             /* Typically set to 0 to avoid prefetching on every thread dispatch. */
-            .BindingTableEntryCount            = devinfo->verx10 == 125 ?
-            0 : 1 + MIN2(shader->bind_map.surface_count, 30),
+            .BindingTableEntryCount = devinfo->verx10 == 125 ? 0 : 1 + MIN2(shader->bind_map.surface_count, 30),
             .NumberofThreadsinGPGPUThreadGroup = dispatch.threads,
-            .SharedLocalMemorySize             =
-            intel_compute_slm_encode_size(GFX_VER, prog_data->base.total_shared),
-            .PreferredSLMAllocationSize        =
-            intel_compute_preferred_slm_calc_encode_size(devinfo,
-                                                         prog_data->base.total_shared,
-                                                         dispatch.group_size,
-                                                         dispatch.simd_size),
-            .NumberOfBarriers                  = prog_data->uses_barrier,
+            .SharedLocalMemorySize = intel_compute_slm_encode_size(GFX_VER, prog_data->base.total_shared),
+            .PreferredSLMAllocationSize = intel_compute_preferred_slm_calc_encode_size(devinfo, prog_data->base.total_shared, dispatch.group_size, dispatch.simd_size),
+            .NumberOfBarriers = prog_data->uses_barrier,
          },
-         .EmitInlineParameter            = prog_data->uses_inline_push_addr,
+         .EmitInlineParameter = prog_data->uses_inline_push_addr,
       },
    };
 
    assert(ARRAY_SIZE(pipeline->gfx125.compute_walker) >= GENX(COMPUTE_WALKER_length));
-   GENX(COMPUTE_WALKER_pack)(NULL, pipeline->gfx125.compute_walker, &walker);
+   GENX(COMPUTE_WALKER_pack)
+   (NULL, pipeline->gfx125.compute_walker, &walker);
 }
 
 #else /* #if GFX_VERx10 >= 125 */
@@ -2109,20 +2159,22 @@ genX(compute_pipeline_emit)(struct anv_compute_pipeline *pipeline)
       brw_cs_get_dispatch_info(devinfo, cs_prog_data, NULL);
    const uint32_t vfe_curbe_allocation =
       ALIGN(cs_prog_data->push.per_thread.regs * dispatch.threads +
-            cs_prog_data->push.cross_thread.regs, 2);
+               cs_prog_data->push.cross_thread.regs,
+            2);
 
    const struct anv_shader_bin *cs_bin = pipeline->cs;
 
-   anv_batch_emit(&pipeline->base.batch, GENX(MEDIA_VFE_STATE), vfe) {
-      vfe.StackSize              = 0;
+   anv_batch_emit(&pipeline->base.batch, GENX(MEDIA_VFE_STATE), vfe)
+   {
+      vfe.StackSize = 0;
       vfe.MaximumNumberofThreads =
          devinfo->max_cs_threads * devinfo->subslice_total - 1;
-      vfe.NumberofURBEntries     = 2;
+      vfe.NumberofURBEntries = 2;
 #if GFX_VER < 11
-      vfe.ResetGatewayTimer      = true;
+      vfe.ResetGatewayTimer = true;
 #endif
       vfe.URBEntryAllocationSize = 2;
-      vfe.CURBEAllocationSize    = vfe_curbe_allocation;
+      vfe.CURBEAllocationSize = vfe_curbe_allocation;
 
       if (cs_prog_data->base.total_scratch) {
          /* Broadwell's Per Thread Scratch Space is in the range [0, 11]
@@ -2135,21 +2187,20 @@ genX(compute_pipeline_emit)(struct anv_compute_pipeline *pipeline)
    }
 
    struct GENX(INTERFACE_DESCRIPTOR_DATA) desc = {
-      .KernelStartPointer     =
+      .KernelStartPointer =
          cs_bin->kernel.offset +
          brw_cs_prog_data_prog_offset(cs_prog_data, dispatch.simd_size),
 
       /* Wa_1606682166 */
-      .SamplerCount           = GFX_VER == 11 ? 0 : get_sampler_count(cs_bin),
+      .SamplerCount = GFX_VER == 11 ? 0 : get_sampler_count(cs_bin),
       /* We add 1 because the CS indirect parameters buffer isn't accounted
        * for in bind_map.surface_count.
        *
        * Typically set to 0 to avoid prefetching on every thread dispatch.
        */
-      .BindingTableEntryCount = devinfo->verx10 == 125 ?
-         0 : MIN2(pipeline->cs->bind_map.surface_count, 30),
-      .BarrierEnable          = cs_prog_data->uses_barrier,
-      .SharedLocalMemorySize  =
+      .BindingTableEntryCount = devinfo->verx10 == 125 ? 0 : MIN2(pipeline->cs->bind_map.surface_count, 30),
+      .BarrierEnable = cs_prog_data->uses_barrier,
+      .SharedLocalMemorySize =
          intel_compute_slm_encode_size(GFX_VER, cs_prog_data->base.total_shared),
 
       .ConstantURBEntryReadOffset = 0,
@@ -2171,20 +2222,22 @@ genX(compute_pipeline_emit)(struct anv_compute_pipeline *pipeline)
 
       .NumberofThreadsinGPGPUThreadGroup = dispatch.threads,
    };
-   GENX(INTERFACE_DESCRIPTOR_DATA_pack)(NULL,
-                                        pipeline->gfx9.interface_descriptor_data,
-                                        &desc);
+   GENX(INTERFACE_DESCRIPTOR_DATA_pack)
+   (NULL,
+    pipeline->gfx9.interface_descriptor_data,
+    &desc);
 
    struct GENX(GPGPU_WALKER) walker = {
       GENX(GPGPU_WALKER_header),
-      .SIMDSize                     = dispatch.simd_size / 16,
-      .ThreadDepthCounterMaximum    = 0,
-      .ThreadHeightCounterMaximum   = 0,
-      .ThreadWidthCounterMaximum    = dispatch.threads - 1,
-      .RightExecutionMask           = dispatch.right_mask,
-      .BottomExecutionMask          = 0xffffffff,
+      .SIMDSize = dispatch.simd_size / 16,
+      .ThreadDepthCounterMaximum = 0,
+      .ThreadHeightCounterMaximum = 0,
+      .ThreadWidthCounterMaximum = dispatch.threads - 1,
+      .RightExecutionMask = dispatch.right_mask,
+      .BottomExecutionMask = 0xffffffff,
    };
-   GENX(GPGPU_WALKER_pack)(NULL, pipeline->gfx9.gpgpu_walker, &walker);
+   GENX(GPGPU_WALKER_pack)
+   (NULL, pipeline->gfx9.gpgpu_walker, &walker);
 }
 
 #endif /* #if GFX_VERx10 >= 125 */
@@ -2201,7 +2254,8 @@ genX(ray_tracing_pipeline_emit)(struct anv_ray_tracing_pipeline *pipeline)
       case VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR: {
          struct GENX(RT_GENERAL_SBT_HANDLE) sh = {};
          sh.General = anv_shader_bin_get_bsr(group->general, 32);
-         GENX(RT_GENERAL_SBT_HANDLE_pack)(NULL, group->handle, &sh);
+         GENX(RT_GENERAL_SBT_HANDLE_pack)
+         (NULL, group->handle, &sh);
          break;
       }
 
@@ -2214,7 +2268,8 @@ genX(ray_tracing_pipeline_emit)(struct anv_ray_tracing_pipeline *pipeline)
             sh.AnyHit = anv_shader_bin_get_bsr(group->any_hit, 24);
          else
             sh.AnyHit = anv_shader_bin_get_bsr(device->rt_null_ahs, 24);
-         GENX(RT_TRIANGLES_SBT_HANDLE_pack)(NULL, group->handle, &sh);
+         GENX(RT_TRIANGLES_SBT_HANDLE_pack)
+         (NULL, group->handle, &sh);
          break;
       }
 
@@ -2223,7 +2278,8 @@ genX(ray_tracing_pipeline_emit)(struct anv_ray_tracing_pipeline *pipeline)
          if (group->closest_hit)
             sh.ClosestHit = anv_shader_bin_get_bsr(group->closest_hit, 32);
          sh.Intersection = anv_shader_bin_get_bsr(group->intersection, 24);
-         GENX(RT_PROCEDURAL_SBT_HANDLE_pack)(NULL, group->handle, &sh);
+         GENX(RT_PROCEDURAL_SBT_HANDLE_pack)
+         (NULL, group->handle, &sh);
          break;
       }
 

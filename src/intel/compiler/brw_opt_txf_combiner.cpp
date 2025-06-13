@@ -16,7 +16,8 @@ dest_comps_for_txf(const brw_shader &s, const brw_inst *txf)
    const unsigned grf_size = REG_SIZE * reg_unit(s.devinfo);
    const unsigned per_component_regs =
       DIV_ROUND_UP(brw_type_size_bytes(txf->dst.type) *
-                   txf->exec_size, grf_size);
+                      txf->exec_size,
+                   grf_size);
    const unsigned dest_regs = txf->size_written / grf_size;
    const unsigned dest_comps = dest_regs / per_component_regs;
    return dest_comps;
@@ -88,12 +89,12 @@ brw_opt_combine_convergent_txf(brw_shader &s)
 
    bool progress = false;
 
-   foreach_block(block, s.cfg) {
+   foreach_block (block, s.cfg) {
       /* Gather a list of convergent TXFs to the same surface in this block */
       brw_inst *txfs[32] = {};
       unsigned count = 0;
 
-      foreach_inst_in_block(brw_inst, inst, block) {
+      foreach_inst_in_block (brw_inst, inst, block) {
          if (inst->opcode != SHADER_OPCODE_TXF_LOGICAL)
             continue;
 
@@ -163,10 +164,10 @@ brw_opt_combine_convergent_txf(brw_shader &s)
             /* Our block size might be larger than the number of convergent
              * loads we're combining.  If so, repeat the last component.
              */
-            if (txfs[curr+i])
-               coord_comps[i] = txfs[curr+i]->src[TEX_LOGICAL_SRC_COORDINATE];
+            if (txfs[curr + i])
+               coord_comps[i] = txfs[curr + i]->src[TEX_LOGICAL_SRC_COORDINATE];
             else
-               coord_comps[i] = coord_comps[i-1];
+               coord_comps[i] = coord_comps[i - 1];
          }
          ubld1.VEC(coord, coord_comps, width);
 
@@ -188,7 +189,7 @@ brw_opt_combine_convergent_txf(brw_shader &s)
           */
          unsigned new_dest_comps = 0;
          for (unsigned i = 0; i < width; i++) {
-            const unsigned this_comps = dest_comps_for_txf(s, txfs[curr+i]);
+            const unsigned this_comps = dest_comps_for_txf(s, txfs[curr + i]);
             new_dest_comps = MAX2(new_dest_comps, this_comps);
          }
 
@@ -205,7 +206,7 @@ brw_opt_combine_convergent_txf(brw_shader &s)
          div_txf->size_written = new_dest_comps * per_component_regs * grf_size;
 
          for (unsigned i = 0; i < width; i++) {
-            brw_inst *txf = txfs[curr+i];
+            brw_inst *txf = txfs[curr + i];
             if (!txf)
                break;
 

@@ -125,15 +125,15 @@ is_send_gather(const struct brw_isa_info *isa,
 
 const char *const conditional_modifier[16] = {
    [BRW_CONDITIONAL_NONE] = "",
-   [BRW_CONDITIONAL_Z]    = ".z",
-   [BRW_CONDITIONAL_NZ]   = ".nz",
-   [BRW_CONDITIONAL_G]    = ".g",
-   [BRW_CONDITIONAL_GE]   = ".ge",
-   [BRW_CONDITIONAL_L]    = ".l",
-   [BRW_CONDITIONAL_LE]   = ".le",
-   [BRW_CONDITIONAL_R]    = ".r",
-   [BRW_CONDITIONAL_O]    = ".o",
-   [BRW_CONDITIONAL_U]    = ".u",
+   [BRW_CONDITIONAL_Z] = ".z",
+   [BRW_CONDITIONAL_NZ] = ".nz",
+   [BRW_CONDITIONAL_G] = ".g",
+   [BRW_CONDITIONAL_GE] = ".ge",
+   [BRW_CONDITIONAL_L] = ".l",
+   [BRW_CONDITIONAL_LE] = ".le",
+   [BRW_CONDITIONAL_R] = ".r",
+   [BRW_CONDITIONAL_O] = ".o",
+   [BRW_CONDITIONAL_U] = ".u",
 };
 
 static const char *const m_negate[2] = {
@@ -146,7 +146,7 @@ static const char *const _abs[2] = {
    [1] = "(abs)",
 };
 
-static const char *const m_bitnot[2] = { "", "~" };
+static const char *const m_bitnot[2] = {"", "~"};
 
 static const char *const vert_stride[16] = {
    [0] = "0",
@@ -171,8 +171,7 @@ static const char *const horiz_stride[4] = {
    [0] = "0",
    [1] = "1",
    [2] = "2",
-   [3] = "4"
-};
+   [3] = "4"};
 
 static const char *const chan_sel[4] = {
    [0] = "x",
@@ -183,33 +182,27 @@ static const char *const chan_sel[4] = {
 
 static const char *const debug_ctrl[2] = {
    [0] = "",
-   [1] = ".breakpoint"
-};
+   [1] = ".breakpoint"};
 
 static const char *const saturate[2] = {
    [0] = "",
-   [1] = ".sat"
-};
+   [1] = ".sat"};
 
 static const char *const cmpt_ctrl[2] = {
    [0] = "",
-   [1] = "compacted"
-};
+   [1] = "compacted"};
 
 static const char *const accwr[2] = {
    [0] = "",
-   [1] = "AccWrEnable"
-};
+   [1] = "AccWrEnable"};
 
 static const char *const branch_ctrl[2] = {
    [0] = "",
-   [1] = "BranchCtrl"
-};
+   [1] = "BranchCtrl"};
 
 static const char *const wectrl[2] = {
    [0] = "",
-   [1] = "WE_all"
-};
+   [1] = "WE_all"};
 
 static const char *const exec_size[8] = {
    [0] = "1",
@@ -217,13 +210,11 @@ static const char *const exec_size[8] = {
    [2] = "4",
    [3] = "8",
    [4] = "16",
-   [5] = "32"
-};
+   [5] = "32"};
 
 static const char *const pred_inv[2] = {
    [0] = "+",
-   [1] = "-"
-};
+   [1] = "-"};
 
 const char *const pred_ctrl_align16[16] = {
    [1] = "",
@@ -236,15 +227,15 @@ const char *const pred_ctrl_align16[16] = {
 };
 
 static const char *const pred_ctrl_align1[16] = {
-   [BRW_PREDICATE_NORMAL]        = "",
-   [BRW_PREDICATE_ALIGN1_ANYV]   = ".anyv",
-   [BRW_PREDICATE_ALIGN1_ALLV]   = ".allv",
-   [BRW_PREDICATE_ALIGN1_ANY2H]  = ".any2h",
-   [BRW_PREDICATE_ALIGN1_ALL2H]  = ".all2h",
-   [BRW_PREDICATE_ALIGN1_ANY4H]  = ".any4h",
-   [BRW_PREDICATE_ALIGN1_ALL4H]  = ".all4h",
-   [BRW_PREDICATE_ALIGN1_ANY8H]  = ".any8h",
-   [BRW_PREDICATE_ALIGN1_ALL8H]  = ".all8h",
+   [BRW_PREDICATE_NORMAL] = "",
+   [BRW_PREDICATE_ALIGN1_ANYV] = ".anyv",
+   [BRW_PREDICATE_ALIGN1_ALLV] = ".allv",
+   [BRW_PREDICATE_ALIGN1_ANY2H] = ".any2h",
+   [BRW_PREDICATE_ALIGN1_ALL2H] = ".all2h",
+   [BRW_PREDICATE_ALIGN1_ANY4H] = ".any4h",
+   [BRW_PREDICATE_ALIGN1_ALL4H] = ".all4h",
+   [BRW_PREDICATE_ALIGN1_ANY8H] = ".any8h",
+   [BRW_PREDICATE_ALIGN1_ALL8H] = ".all8h",
    [BRW_PREDICATE_ALIGN1_ANY16H] = ".any16h",
    [BRW_PREDICATE_ALIGN1_ALL16H] = ".all16h",
    [BRW_PREDICATE_ALIGN1_ANY32H] = ".any32h",
@@ -252,9 +243,9 @@ static const char *const pred_ctrl_align1[16] = {
 };
 
 static const char *const xe2_pred_ctrl[4] = {
-   [BRW_PREDICATE_NORMAL]        = "",
-   [XE2_PREDICATE_ANY]           = ".any",
-   [XE2_PREDICATE_ALL]           = ".all",
+   [BRW_PREDICATE_NORMAL] = "",
+   [XE2_PREDICATE_ANY] = ".any",
+   [XE2_PREDICATE_ALL] = ".all",
 };
 
 static const char *const thread_ctrl[4] = {
@@ -276,9 +267,9 @@ static const char *const access_mode[2] = {
 };
 
 static const char *const reg_file[4] = {
-   [ARF]       = "A",
+   [ARF] = "A",
    [FIXED_GRF] = "g",
-   [IMM]       = "imm",
+   [IMM] = "imm",
 };
 
 static const char *const writemask[16] = {
@@ -302,25 +293,24 @@ static const char *const writemask[16] = {
 
 static const char *const end_of_thread[2] = {
    [0] = "",
-   [1] = "EOT"
-};
+   [1] = "EOT"};
 
 static const char *const brw_sfid[16] = {
-   [BRW_SFID_NULL]                  = "null",
-   [BRW_SFID_SAMPLER]               = "sampler",
-   [BRW_SFID_MESSAGE_GATEWAY]       = "gateway",
-   [BRW_SFID_HDC2]                  = "hdc2",
-   [BRW_SFID_RENDER_CACHE]          = "render",
-   [BRW_SFID_URB]                   = "urb",
-   [BRW_SFID_THREAD_SPAWNER]        = "ts/btd",
+   [BRW_SFID_NULL] = "null",
+   [BRW_SFID_SAMPLER] = "sampler",
+   [BRW_SFID_MESSAGE_GATEWAY] = "gateway",
+   [BRW_SFID_HDC2] = "hdc2",
+   [BRW_SFID_RENDER_CACHE] = "render",
+   [BRW_SFID_URB] = "urb",
+   [BRW_SFID_THREAD_SPAWNER] = "ts/btd",
    [BRW_SFID_RAY_TRACE_ACCELERATOR] = "rt accel",
-   [BRW_SFID_HDC_READ_ONLY]         = "hdc:ro",
-   [BRW_SFID_HDC0]                  = "hdc0",
-   [BRW_SFID_PIXEL_INTERPOLATOR]    = "pi",
-   [BRW_SFID_HDC1]                  = "hdc1",
-   [BRW_SFID_SLM]                   = "slm",
-   [BRW_SFID_TGM]                   = "tgm",
-   [BRW_SFID_UGM]                   = "ugm",
+   [BRW_SFID_HDC_READ_ONLY] = "hdc:ro",
+   [BRW_SFID_HDC0] = "hdc0",
+   [BRW_SFID_PIXEL_INTERPOLATOR] = "pi",
+   [BRW_SFID_HDC1] = "hdc1",
+   [BRW_SFID_SLM] = "slm",
+   [BRW_SFID_TGM] = "tgm",
+   [BRW_SFID_UGM] = "ugm",
 };
 
 static const char *const gfx7_gateway_subfuncid[8] = {
@@ -335,8 +325,7 @@ static const char *const gfx7_gateway_subfuncid[8] = {
 
 static const char *const dp_rc_msg_type_gfx9[16] = {
    [GFX9_DATAPORT_RC_RENDER_TARGET_WRITE] = "RT write",
-   [GFX9_DATAPORT_RC_RENDER_TARGET_READ] = "RT read"
-};
+   [GFX9_DATAPORT_RC_RENDER_TARGET_READ] = "RT read"};
 
 static const char *const *
 dp_rc_msg_type(const struct intel_device_info *devinfo)
@@ -382,11 +371,11 @@ static const char *const dp_dc0_msg_type_gfx7[16] = {
 };
 
 static const char *const dp_oword_block_rw[8] = {
-      [BRW_DATAPORT_OWORD_BLOCK_1_OWORDLOW]  = "1-low",
-      [BRW_DATAPORT_OWORD_BLOCK_1_OWORDHIGH] = "1-high",
-      [BRW_DATAPORT_OWORD_BLOCK_2_OWORDS]    = "2",
-      [BRW_DATAPORT_OWORD_BLOCK_4_OWORDS]    = "4",
-      [BRW_DATAPORT_OWORD_BLOCK_8_OWORDS]    = "8",
+   [BRW_DATAPORT_OWORD_BLOCK_1_OWORDLOW] = "1-low",
+   [BRW_DATAPORT_OWORD_BLOCK_1_OWORDHIGH] = "1-high",
+   [BRW_DATAPORT_OWORD_BLOCK_2_OWORDS] = "2",
+   [BRW_DATAPORT_OWORD_BLOCK_4_OWORDS] = "4",
+   [BRW_DATAPORT_OWORD_BLOCK_8_OWORDS] = "8",
 };
 
 static const char *const dp_dc1_msg_type_hsw[32] = {
@@ -422,51 +411,51 @@ static const char *const dp_dc1_msg_type_hsw[32] = {
 };
 
 static const char *const aop[16] = {
-   [BRW_AOP_AND]    = "and",
-   [BRW_AOP_OR]     = "or",
-   [BRW_AOP_XOR]    = "xor",
-   [BRW_AOP_MOV]    = "mov",
-   [BRW_AOP_INC]    = "inc",
-   [BRW_AOP_DEC]    = "dec",
-   [BRW_AOP_ADD]    = "add",
-   [BRW_AOP_SUB]    = "sub",
+   [BRW_AOP_AND] = "and",
+   [BRW_AOP_OR] = "or",
+   [BRW_AOP_XOR] = "xor",
+   [BRW_AOP_MOV] = "mov",
+   [BRW_AOP_INC] = "inc",
+   [BRW_AOP_DEC] = "dec",
+   [BRW_AOP_ADD] = "add",
+   [BRW_AOP_SUB] = "sub",
    [BRW_AOP_REVSUB] = "revsub",
-   [BRW_AOP_IMAX]   = "imax",
-   [BRW_AOP_IMIN]   = "imin",
-   [BRW_AOP_UMAX]   = "umax",
-   [BRW_AOP_UMIN]   = "umin",
-   [BRW_AOP_CMPWR]  = "cmpwr",
+   [BRW_AOP_IMAX] = "imax",
+   [BRW_AOP_IMIN] = "imin",
+   [BRW_AOP_UMAX] = "umax",
+   [BRW_AOP_UMIN] = "umin",
+   [BRW_AOP_CMPWR] = "cmpwr",
    [BRW_AOP_PREDEC] = "predec",
 };
 
 static const char *const aop_float[5] = {
-   [BRW_AOP_FMAX]   = "fmax",
-   [BRW_AOP_FMIN]   = "fmin",
+   [BRW_AOP_FMAX] = "fmax",
+   [BRW_AOP_FMIN] = "fmin",
    [BRW_AOP_FCMPWR] = "fcmpwr",
-   [BRW_AOP_FADD]   = "fadd",
+   [BRW_AOP_FADD] = "fadd",
 };
 
-static const char * const pixel_interpolator_msg_types[4] = {
-    [GFX7_PIXEL_INTERPOLATOR_LOC_SHARED_OFFSET] = "per_message_offset",
-    [GFX7_PIXEL_INTERPOLATOR_LOC_SAMPLE] = "sample_position",
-    [GFX7_PIXEL_INTERPOLATOR_LOC_CENTROID] = "centroid",
-    [GFX7_PIXEL_INTERPOLATOR_LOC_PER_SLOT_OFFSET] = "per_slot_offset",
+static const char *const pixel_interpolator_msg_types[4] = {
+   [GFX7_PIXEL_INTERPOLATOR_LOC_SHARED_OFFSET] = "per_message_offset",
+   [GFX7_PIXEL_INTERPOLATOR_LOC_SAMPLE] = "sample_position",
+   [GFX7_PIXEL_INTERPOLATOR_LOC_CENTROID] = "centroid",
+   [GFX7_PIXEL_INTERPOLATOR_LOC_PER_SLOT_OFFSET] = "per_slot_offset",
 };
 
 static const char *const math_function[16] = {
-   [BRW_MATH_FUNCTION_INV]    = "inv",
-   [BRW_MATH_FUNCTION_LOG]    = "log",
-   [BRW_MATH_FUNCTION_EXP]    = "exp",
-   [BRW_MATH_FUNCTION_SQRT]   = "sqrt",
-   [BRW_MATH_FUNCTION_RSQ]    = "rsq",
-   [BRW_MATH_FUNCTION_SIN]    = "sin",
-   [BRW_MATH_FUNCTION_COS]    = "cos",
-   [BRW_MATH_FUNCTION_FDIV]   = "fdiv",
-   [BRW_MATH_FUNCTION_POW]    = "pow",
+   [BRW_MATH_FUNCTION_INV] = "inv",
+   [BRW_MATH_FUNCTION_LOG] = "log",
+   [BRW_MATH_FUNCTION_EXP] = "exp",
+   [BRW_MATH_FUNCTION_SQRT] = "sqrt",
+   [BRW_MATH_FUNCTION_RSQ] = "rsq",
+   [BRW_MATH_FUNCTION_SIN] = "sin",
+   [BRW_MATH_FUNCTION_COS] = "cos",
+   [BRW_MATH_FUNCTION_FDIV] = "fdiv",
+   [BRW_MATH_FUNCTION_POW] = "pow",
    [BRW_MATH_FUNCTION_INT_DIV_QUOTIENT_AND_REMAINDER] = "intdivmod",
-   [BRW_MATH_FUNCTION_INT_DIV_QUOTIENT]  = "intdiv",
+   [BRW_MATH_FUNCTION_INT_DIV_QUOTIENT] = "intdiv",
    [BRW_MATH_FUNCTION_INT_DIV_REMAINDER] = "intmod",
-   [GFX8_MATH_FUNCTION_INVM]  = "invm",
+   [GFX8_MATH_FUNCTION_INVM] = "invm",
    [GFX8_MATH_FUNCTION_RSQRTM] = "rsqrtm",
 };
 
@@ -480,123 +469,123 @@ static const char *const sync_function[16] = {
 };
 
 static const char *const gfx7_urb_opcode[] = {
-   [GFX7_URB_OPCODE_ATOMIC_MOV] = "atomic mov",  /* Gfx7+ */
-   [GFX7_URB_OPCODE_ATOMIC_INC] = "atomic inc",  /* Gfx7+ */
-   [GFX8_URB_OPCODE_ATOMIC_ADD] = "atomic add",  /* Gfx8+ */
+   [GFX7_URB_OPCODE_ATOMIC_MOV] = "atomic mov",   /* Gfx7+ */
+   [GFX7_URB_OPCODE_ATOMIC_INC] = "atomic inc",   /* Gfx7+ */
+   [GFX8_URB_OPCODE_ATOMIC_ADD] = "atomic add",   /* Gfx8+ */
    [GFX8_URB_OPCODE_SIMD8_WRITE] = "SIMD8 write", /* Gfx8+ */
-   [GFX8_URB_OPCODE_SIMD8_READ] = "SIMD8 read",  /* Gfx8+ */
-   [GFX125_URB_OPCODE_FENCE] = "fence",  /* Gfx12.5+ */
+   [GFX8_URB_OPCODE_SIMD8_READ] = "SIMD8 read",   /* Gfx8+ */
+   [GFX125_URB_OPCODE_FENCE] = "fence",           /* Gfx12.5+ */
    /* [10-15] - reserved */
 };
 
 static const char *const urb_swizzle[4] = {
-   [BRW_URB_SWIZZLE_NONE]       = "",
+   [BRW_URB_SWIZZLE_NONE] = "",
    [BRW_URB_SWIZZLE_INTERLEAVE] = "interleave",
-   [BRW_URB_SWIZZLE_TRANSPOSE]  = "transpose",
+   [BRW_URB_SWIZZLE_TRANSPOSE] = "transpose",
 };
 
 static const char *const gfx5_sampler_msg_type[] = {
-   [GFX5_SAMPLER_MESSAGE_SAMPLE]              = "sample",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS]         = "sample_b",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD]          = "sample_l",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE]      = "sample_c",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS]       = "sample_d",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE] = "sample",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS] = "sample_b",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD] = "sample_l",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE] = "sample_c",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS] = "sample_d",
    [GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE] = "sample_b_c",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE]  = "sample_l_c",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_LD]           = "ld",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4]      = "gather4",
-   [GFX5_SAMPLER_MESSAGE_LOD]                 = "lod",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO]      = "resinfo",
-   [GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO]   = "sampleinfo",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C]    = "gather4_c",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO]   = "gather4_po",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE] = "sample_l_c",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_LD] = "ld",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4] = "gather4",
+   [GFX5_SAMPLER_MESSAGE_LOD] = "lod",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO] = "resinfo",
+   [GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO] = "sampleinfo",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C] = "gather4_c",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO] = "gather4_po",
    [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C] = "gather4_po_c",
    [HSW_SAMPLER_MESSAGE_SAMPLE_DERIV_COMPARE] = "sample_d_c",
-   [GFX9_SAMPLER_MESSAGE_SAMPLE_LZ]           = "sample_lz",
-   [GFX9_SAMPLER_MESSAGE_SAMPLE_C_LZ]         = "sample_c_lz",
-   [GFX9_SAMPLER_MESSAGE_SAMPLE_LD_LZ]        = "ld_lz",
-   [GFX9_SAMPLER_MESSAGE_SAMPLE_LD2DMS_W]     = "ld2dms_w",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD_MCS]       = "ld_mcs",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS]       = "ld2dms",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DSS]       = "ld2dss",
+   [GFX9_SAMPLER_MESSAGE_SAMPLE_LZ] = "sample_lz",
+   [GFX9_SAMPLER_MESSAGE_SAMPLE_C_LZ] = "sample_c_lz",
+   [GFX9_SAMPLER_MESSAGE_SAMPLE_LD_LZ] = "ld_lz",
+   [GFX9_SAMPLER_MESSAGE_SAMPLE_LD2DMS_W] = "ld2dms_w",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD_MCS] = "ld_mcs",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS] = "ld2dms",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DSS] = "ld2dss",
 };
 
 static const char *const xe2_sampler_msg_type[] = {
-   [GFX5_SAMPLER_MESSAGE_SAMPLE]              = "sample",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS]         = "sample_b",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD]          = "sample_l",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE]      = "sample_c",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS]       = "sample_d",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE] = "sample",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS] = "sample_b",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD] = "sample_l",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE] = "sample_c",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS] = "sample_d",
    [GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE] = "sample_b_c",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE]  = "sample_l_c",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_LD]           = "ld",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4]      = "gather4",
-   [GFX5_SAMPLER_MESSAGE_LOD]                 = "lod",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO]      = "resinfo",
-   [GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO]   = "sampleinfo",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C]    = "gather4_c",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO]   = "gather4_po",
-   [XE2_SAMPLER_MESSAGE_SAMPLE_MLOD]          = "sample_mlod",
-   [XE2_SAMPLER_MESSAGE_SAMPLE_COMPARE_MLOD]  = "sample_c_mlod",
-   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I]    = "gather4_i",
-   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L]    = "gather4_l",
-   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_B]    = "gather4_b",
-   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I_C]  = "gather4_i_c",
-   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L_C]  = "gather4_l_c",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE] = "sample_l_c",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_LD] = "ld",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4] = "gather4",
+   [GFX5_SAMPLER_MESSAGE_LOD] = "lod",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO] = "resinfo",
+   [GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO] = "sampleinfo",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C] = "gather4_c",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO] = "gather4_po",
+   [XE2_SAMPLER_MESSAGE_SAMPLE_MLOD] = "sample_mlod",
+   [XE2_SAMPLER_MESSAGE_SAMPLE_COMPARE_MLOD] = "sample_c_mlod",
+   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I] = "gather4_i",
+   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L] = "gather4_l",
+   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_B] = "gather4_b",
+   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I_C] = "gather4_i_c",
+   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L_C] = "gather4_l_c",
    [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L] = "gather4_po_l",
    [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L_C] = "gather4_po_l_c",
-   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_B]  = "gather4_po_b",
+   [XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_B] = "gather4_po_b",
    [HSW_SAMPLER_MESSAGE_SAMPLE_DERIV_COMPARE] = "sample_d_c",
-   [GFX9_SAMPLER_MESSAGE_SAMPLE_LZ]           = "sample_lz",
-   [GFX9_SAMPLER_MESSAGE_SAMPLE_C_LZ]         = "sample_c_lz",
-   [GFX9_SAMPLER_MESSAGE_SAMPLE_LD_LZ]        = "ld_lz",
-   [GFX9_SAMPLER_MESSAGE_SAMPLE_LD2DMS_W]     = "ld2dms_w",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD_MCS]       = "ld_mcs",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS]       = "ld2dms",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DSS]       = "ld2dss",
+   [GFX9_SAMPLER_MESSAGE_SAMPLE_LZ] = "sample_lz",
+   [GFX9_SAMPLER_MESSAGE_SAMPLE_C_LZ] = "sample_c_lz",
+   [GFX9_SAMPLER_MESSAGE_SAMPLE_LD_LZ] = "ld_lz",
+   [GFX9_SAMPLER_MESSAGE_SAMPLE_LD2DMS_W] = "ld2dms_w",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD_MCS] = "ld_mcs",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS] = "ld2dms",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DSS] = "ld2dss",
 };
 
 static const char *const gfx5_sampler_simd_mode[7] = {
-   [BRW_SAMPLER_SIMD_MODE_SIMD4X2]   = "SIMD4x2",
-   [BRW_SAMPLER_SIMD_MODE_SIMD8]     = "SIMD8",
-   [BRW_SAMPLER_SIMD_MODE_SIMD16]    = "SIMD16",
+   [BRW_SAMPLER_SIMD_MODE_SIMD4X2] = "SIMD4x2",
+   [BRW_SAMPLER_SIMD_MODE_SIMD8] = "SIMD8",
+   [BRW_SAMPLER_SIMD_MODE_SIMD16] = "SIMD16",
    [BRW_SAMPLER_SIMD_MODE_SIMD32_64] = "SIMD32/64",
-   [GFX10_SAMPLER_SIMD_MODE_SIMD8H]  = "SIMD8H",
+   [GFX10_SAMPLER_SIMD_MODE_SIMD8H] = "SIMD8H",
    [GFX10_SAMPLER_SIMD_MODE_SIMD16H] = "SIMD16H",
 };
 
 static const char *const xe2_sampler_simd_mode[7] = {
-   [XE2_SAMPLER_SIMD_MODE_SIMD16]  = "SIMD16",
-   [XE2_SAMPLER_SIMD_MODE_SIMD32]  = "SIMD32",
+   [XE2_SAMPLER_SIMD_MODE_SIMD16] = "SIMD16",
+   [XE2_SAMPLER_SIMD_MODE_SIMD32] = "SIMD32",
    [XE2_SAMPLER_SIMD_MODE_SIMD16H] = "SIMD16H",
    [XE2_SAMPLER_SIMD_MODE_SIMD32H] = "SIMD32H",
 };
 
 static const char *const lsc_operation[] = {
-   [LSC_OP_LOAD]            = "load",
-   [LSC_OP_LOAD_CMASK]      = "load_cmask",
-   [LSC_OP_STORE]           = "store",
-   [LSC_OP_STORE_CMASK]     = "store_cmask",
-   [LSC_OP_FENCE]           = "fence",
-   [LSC_OP_ATOMIC_INC]      = "atomic_inc",
-   [LSC_OP_ATOMIC_DEC]      = "atomic_dec",
-   [LSC_OP_ATOMIC_LOAD]     = "atomic_load",
-   [LSC_OP_ATOMIC_STORE]    = "atomic_store",
-   [LSC_OP_ATOMIC_ADD]      = "atomic_add",
-   [LSC_OP_ATOMIC_SUB]      = "atomic_sub",
-   [LSC_OP_ATOMIC_MIN]      = "atomic_min",
-   [LSC_OP_ATOMIC_MAX]      = "atomic_max",
-   [LSC_OP_ATOMIC_UMIN]     = "atomic_umin",
-   [LSC_OP_ATOMIC_UMAX]     = "atomic_umax",
-   [LSC_OP_ATOMIC_CMPXCHG]  = "atomic_cmpxchg",
-   [LSC_OP_ATOMIC_FADD]     = "atomic_fadd",
-   [LSC_OP_ATOMIC_FSUB]     = "atomic_fsub",
-   [LSC_OP_ATOMIC_FMIN]     = "atomic_fmin",
-   [LSC_OP_ATOMIC_FMAX]     = "atomic_fmax",
+   [LSC_OP_LOAD] = "load",
+   [LSC_OP_LOAD_CMASK] = "load_cmask",
+   [LSC_OP_STORE] = "store",
+   [LSC_OP_STORE_CMASK] = "store_cmask",
+   [LSC_OP_FENCE] = "fence",
+   [LSC_OP_ATOMIC_INC] = "atomic_inc",
+   [LSC_OP_ATOMIC_DEC] = "atomic_dec",
+   [LSC_OP_ATOMIC_LOAD] = "atomic_load",
+   [LSC_OP_ATOMIC_STORE] = "atomic_store",
+   [LSC_OP_ATOMIC_ADD] = "atomic_add",
+   [LSC_OP_ATOMIC_SUB] = "atomic_sub",
+   [LSC_OP_ATOMIC_MIN] = "atomic_min",
+   [LSC_OP_ATOMIC_MAX] = "atomic_max",
+   [LSC_OP_ATOMIC_UMIN] = "atomic_umin",
+   [LSC_OP_ATOMIC_UMAX] = "atomic_umax",
+   [LSC_OP_ATOMIC_CMPXCHG] = "atomic_cmpxchg",
+   [LSC_OP_ATOMIC_FADD] = "atomic_fadd",
+   [LSC_OP_ATOMIC_FSUB] = "atomic_fsub",
+   [LSC_OP_ATOMIC_FMIN] = "atomic_fmin",
+   [LSC_OP_ATOMIC_FMAX] = "atomic_fmax",
    [LSC_OP_ATOMIC_FCMPXCHG] = "atomic_fcmpxchg",
-   [LSC_OP_ATOMIC_AND]      = "atomic_and",
-   [LSC_OP_ATOMIC_OR]       = "atomic_or",
-   [LSC_OP_ATOMIC_XOR]      = "atomic_xor",
+   [LSC_OP_ATOMIC_AND] = "atomic_and",
+   [LSC_OP_ATOMIC_OR] = "atomic_or",
+   [LSC_OP_ATOMIC_XOR] = "atomic_xor",
    [LSC_OP_LOAD_CMASK_MSRT] = "load_cmask_msrt",
    [LSC_OP_STORE_CMASK_MSRT] = "store_cmask_msrt",
 };
@@ -610,9 +599,9 @@ brw_lsc_op_to_string(unsigned op)
 
 static const char *const lsc_addr_surface_type[] = {
    [LSC_ADDR_SURFTYPE_FLAT] = "flat",
-   [LSC_ADDR_SURFTYPE_BSS]  = "bss",
-   [LSC_ADDR_SURFTYPE_SS]   = "ss",
-   [LSC_ADDR_SURFTYPE_BTI]  = "bti",
+   [LSC_ADDR_SURFTYPE_BSS] = "bss",
+   [LSC_ADDR_SURFTYPE_SS] = "ss",
+   [LSC_ADDR_SURFTYPE_BTI] = "bti",
 };
 
 const char *
@@ -622,44 +611,44 @@ brw_lsc_addr_surftype_to_string(unsigned t)
    return lsc_addr_surface_type[t];
 }
 
-static const char* const lsc_fence_scope[] = {
-   [LSC_FENCE_THREADGROUP]     = "threadgroup",
-   [LSC_FENCE_LOCAL]           = "local",
-   [LSC_FENCE_TILE]            = "tile",
-   [LSC_FENCE_GPU]             = "gpu",
-   [LSC_FENCE_ALL_GPU]         = "all_gpu",
-   [LSC_FENCE_SYSTEM_RELEASE]  = "system_release",
-   [LSC_FENCE_SYSTEM_ACQUIRE]  = "system_acquire",
+static const char *const lsc_fence_scope[] = {
+   [LSC_FENCE_THREADGROUP] = "threadgroup",
+   [LSC_FENCE_LOCAL] = "local",
+   [LSC_FENCE_TILE] = "tile",
+   [LSC_FENCE_GPU] = "gpu",
+   [LSC_FENCE_ALL_GPU] = "all_gpu",
+   [LSC_FENCE_SYSTEM_RELEASE] = "system_release",
+   [LSC_FENCE_SYSTEM_ACQUIRE] = "system_acquire",
 };
 
-static const char* const lsc_flush_type[] = {
-   [LSC_FLUSH_TYPE_NONE]       = "none",
-   [LSC_FLUSH_TYPE_EVICT]      = "evict",
+static const char *const lsc_flush_type[] = {
+   [LSC_FLUSH_TYPE_NONE] = "none",
+   [LSC_FLUSH_TYPE_EVICT] = "evict",
    [LSC_FLUSH_TYPE_INVALIDATE] = "invalidate",
-   [LSC_FLUSH_TYPE_DISCARD]    = "discard",
-   [LSC_FLUSH_TYPE_CLEAN]      = "clean",
-   [LSC_FLUSH_TYPE_L3ONLY]     = "l3only",
-   [LSC_FLUSH_TYPE_NONE_6]     = "none_6",
+   [LSC_FLUSH_TYPE_DISCARD] = "discard",
+   [LSC_FLUSH_TYPE_CLEAN] = "clean",
+   [LSC_FLUSH_TYPE_L3ONLY] = "l3only",
+   [LSC_FLUSH_TYPE_NONE_6] = "none_6",
 };
 
-static const char* const lsc_addr_size[] = {
+static const char *const lsc_addr_size[] = {
    [LSC_ADDR_SIZE_A16] = "a16",
    [LSC_ADDR_SIZE_A32] = "a32",
    [LSC_ADDR_SIZE_A64] = "a64",
 };
 
-static const char* const lsc_backup_fence_routing[] = {
-   [LSC_NORMAL_ROUTING]  = "normal_routing",
-   [LSC_ROUTE_TO_LSC]    = "route_to_lsc",
+static const char *const lsc_backup_fence_routing[] = {
+   [LSC_NORMAL_ROUTING] = "normal_routing",
+   [LSC_ROUTE_TO_LSC] = "route_to_lsc",
 };
 
-static const char* const lsc_data_size[] = {
-   [LSC_DATA_SIZE_D8]      = "d8",
-   [LSC_DATA_SIZE_D16]     = "d16",
-   [LSC_DATA_SIZE_D32]     = "d32",
-   [LSC_DATA_SIZE_D64]     = "d64",
-   [LSC_DATA_SIZE_D8U32]   = "d8u32",
-   [LSC_DATA_SIZE_D16U32]  = "d16u32",
+static const char *const lsc_data_size[] = {
+   [LSC_DATA_SIZE_D8] = "d8",
+   [LSC_DATA_SIZE_D16] = "d16",
+   [LSC_DATA_SIZE_D32] = "d32",
+   [LSC_DATA_SIZE_D64] = "d64",
+   [LSC_DATA_SIZE_D8U32] = "d8u32",
+   [LSC_DATA_SIZE_D16U32] = "d16u32",
    [LSC_DATA_SIZE_D16BF32] = "d16bf32",
 };
 
@@ -670,7 +659,7 @@ brw_lsc_data_size_to_string(unsigned s)
    return lsc_data_size[s];
 }
 
-static const char* const lsc_vect_size_str[] = {
+static const char *const lsc_vect_size_str[] = {
    [LSC_VECT_SIZE_V1] = "V1",
    [LSC_VECT_SIZE_V2] = "V2",
    [LSC_VECT_SIZE_V3] = "V3",
@@ -681,76 +670,75 @@ static const char* const lsc_vect_size_str[] = {
    [LSC_VECT_SIZE_V64] = "V64",
 };
 
-static const char* const lsc_cmask_str[] = {
-   [LSC_CMASK_X]      = "x",
-   [LSC_CMASK_Y]      = "y",
-   [LSC_CMASK_XY]     = "xy",
-   [LSC_CMASK_Z]      = "z",
-   [LSC_CMASK_XZ]     = "xz",
-   [LSC_CMASK_YZ]     = "yz",
-   [LSC_CMASK_XYZ]    = "xyz",
-   [LSC_CMASK_W]      = "w",
-   [LSC_CMASK_XW]     = "xw",
-   [LSC_CMASK_YW]     = "yw",
-   [LSC_CMASK_XYW]    = "xyw",
-   [LSC_CMASK_ZW]     = "zw",
-   [LSC_CMASK_XZW]    = "xzw",
-   [LSC_CMASK_YZW]    = "yzw",
-   [LSC_CMASK_XYZW]   = "xyzw",
+static const char *const lsc_cmask_str[] = {
+   [LSC_CMASK_X] = "x",
+   [LSC_CMASK_Y] = "y",
+   [LSC_CMASK_XY] = "xy",
+   [LSC_CMASK_Z] = "z",
+   [LSC_CMASK_XZ] = "xz",
+   [LSC_CMASK_YZ] = "yz",
+   [LSC_CMASK_XYZ] = "xyz",
+   [LSC_CMASK_W] = "w",
+   [LSC_CMASK_XW] = "xw",
+   [LSC_CMASK_YW] = "yw",
+   [LSC_CMASK_XYW] = "xyw",
+   [LSC_CMASK_ZW] = "zw",
+   [LSC_CMASK_XZW] = "xzw",
+   [LSC_CMASK_YZW] = "yzw",
+   [LSC_CMASK_XYZW] = "xyzw",
 };
 
-static const char* const lsc_cache_load[] = {
-   [LSC_CACHE_LOAD_L1STATE_L3MOCS]   = "L1STATE_L3MOCS",
-   [LSC_CACHE_LOAD_L1UC_L3UC]        = "L1UC_L3UC",
-   [LSC_CACHE_LOAD_L1UC_L3C]         = "L1UC_L3C",
-   [LSC_CACHE_LOAD_L1C_L3UC]         = "L1C_L3UC",
-   [LSC_CACHE_LOAD_L1C_L3C]          = "L1C_L3C",
-   [LSC_CACHE_LOAD_L1S_L3UC]         = "L1S_L3UC",
-   [LSC_CACHE_LOAD_L1S_L3C]          = "L1S_L3C",
-   [LSC_CACHE_LOAD_L1IAR_L3C]        = "L1IAR_L3C",
+static const char *const lsc_cache_load[] = {
+   [LSC_CACHE_LOAD_L1STATE_L3MOCS] = "L1STATE_L3MOCS",
+   [LSC_CACHE_LOAD_L1UC_L3UC] = "L1UC_L3UC",
+   [LSC_CACHE_LOAD_L1UC_L3C] = "L1UC_L3C",
+   [LSC_CACHE_LOAD_L1C_L3UC] = "L1C_L3UC",
+   [LSC_CACHE_LOAD_L1C_L3C] = "L1C_L3C",
+   [LSC_CACHE_LOAD_L1S_L3UC] = "L1S_L3UC",
+   [LSC_CACHE_LOAD_L1S_L3C] = "L1S_L3C",
+   [LSC_CACHE_LOAD_L1IAR_L3C] = "L1IAR_L3C",
 };
 
-static const char* const lsc_cache_store[] = {
-   [LSC_CACHE_STORE_L1STATE_L3MOCS]  = "L1STATE_L3MOCS",
-   [LSC_CACHE_STORE_L1UC_L3UC]       = "L1UC_L3UC",
-   [LSC_CACHE_STORE_L1UC_L3WB]       = "L1UC_L3WB",
-   [LSC_CACHE_STORE_L1WT_L3UC]       = "L1WT_L3UC",
-   [LSC_CACHE_STORE_L1WT_L3WB]       = "L1WT_L3WB",
-   [LSC_CACHE_STORE_L1S_L3UC]        = "L1S_L3UC",
-   [LSC_CACHE_STORE_L1S_L3WB]        = "L1S_L3WB",
-   [LSC_CACHE_STORE_L1WB_L3WB]       = "L1WB_L3WB",
+static const char *const lsc_cache_store[] = {
+   [LSC_CACHE_STORE_L1STATE_L3MOCS] = "L1STATE_L3MOCS",
+   [LSC_CACHE_STORE_L1UC_L3UC] = "L1UC_L3UC",
+   [LSC_CACHE_STORE_L1UC_L3WB] = "L1UC_L3WB",
+   [LSC_CACHE_STORE_L1WT_L3UC] = "L1WT_L3UC",
+   [LSC_CACHE_STORE_L1WT_L3WB] = "L1WT_L3WB",
+   [LSC_CACHE_STORE_L1S_L3UC] = "L1S_L3UC",
+   [LSC_CACHE_STORE_L1S_L3WB] = "L1S_L3WB",
+   [LSC_CACHE_STORE_L1WB_L3WB] = "L1WB_L3WB",
 };
 
-static const char* const xe2_lsc_cache_load[] = {
-   [XE2_LSC_CACHE_LOAD_L1STATE_L3MOCS]   = "L1STATE_L3MOCS",
-   [XE2_LSC_CACHE_LOAD_L1UC_L3UC]        = "L1UC_L3UC",
-   [XE2_LSC_CACHE_LOAD_L1UC_L3C]         = "L1UC_L3C",
-   [XE2_LSC_CACHE_LOAD_L1UC_L3CC]        = "L1UC_L3CC",
-   [XE2_LSC_CACHE_LOAD_L1C_L3UC]         = "L1C_L3UC",
-   [XE2_LSC_CACHE_LOAD_L1C_L3C]          = "L1C_L3C",
-   [XE2_LSC_CACHE_LOAD_L1C_L3CC]         = "L1C_L3CC",
-   [XE2_LSC_CACHE_LOAD_L1S_L3UC]         = "L1S_L3UC",
-   [XE2_LSC_CACHE_LOAD_L1S_L3C]          = "L1S_L3C",
-   [XE2_LSC_CACHE_LOAD_L1IAR_L3IAR]      = "L1IAR_L3IAR",
+static const char *const xe2_lsc_cache_load[] = {
+   [XE2_LSC_CACHE_LOAD_L1STATE_L3MOCS] = "L1STATE_L3MOCS",
+   [XE2_LSC_CACHE_LOAD_L1UC_L3UC] = "L1UC_L3UC",
+   [XE2_LSC_CACHE_LOAD_L1UC_L3C] = "L1UC_L3C",
+   [XE2_LSC_CACHE_LOAD_L1UC_L3CC] = "L1UC_L3CC",
+   [XE2_LSC_CACHE_LOAD_L1C_L3UC] = "L1C_L3UC",
+   [XE2_LSC_CACHE_LOAD_L1C_L3C] = "L1C_L3C",
+   [XE2_LSC_CACHE_LOAD_L1C_L3CC] = "L1C_L3CC",
+   [XE2_LSC_CACHE_LOAD_L1S_L3UC] = "L1S_L3UC",
+   [XE2_LSC_CACHE_LOAD_L1S_L3C] = "L1S_L3C",
+   [XE2_LSC_CACHE_LOAD_L1IAR_L3IAR] = "L1IAR_L3IAR",
 };
 
-static const char* const xe2_lsc_cache_store[] = {
-   [XE2_LSC_CACHE_STORE_L1STATE_L3MOCS]  = "L1STATE_L3MOCS",
-   [XE2_LSC_CACHE_STORE_L1UC_L3UC]       = "L1UC_L3UC",
-   [XE2_LSC_CACHE_STORE_L1UC_L3WB]       = "L1UC_L3WB",
-   [XE2_LSC_CACHE_STORE_L1WT_L3UC]       = "L1WT_L3UC",
-   [XE2_LSC_CACHE_STORE_L1WT_L3WB]       = "L1WT_L3WB",
-   [XE2_LSC_CACHE_STORE_L1S_L3UC]        = "L1S_L3UC",
-   [XE2_LSC_CACHE_STORE_L1S_L3WB]        = "L1S_L3WB",
-   [XE2_LSC_CACHE_STORE_L1WB_L3WB]       = "L1WB_L3WB",
+static const char *const xe2_lsc_cache_store[] = {
+   [XE2_LSC_CACHE_STORE_L1STATE_L3MOCS] = "L1STATE_L3MOCS",
+   [XE2_LSC_CACHE_STORE_L1UC_L3UC] = "L1UC_L3UC",
+   [XE2_LSC_CACHE_STORE_L1UC_L3WB] = "L1UC_L3WB",
+   [XE2_LSC_CACHE_STORE_L1WT_L3UC] = "L1WT_L3UC",
+   [XE2_LSC_CACHE_STORE_L1WT_L3WB] = "L1WT_L3WB",
+   [XE2_LSC_CACHE_STORE_L1S_L3UC] = "L1S_L3UC",
+   [XE2_LSC_CACHE_STORE_L1S_L3WB] = "L1S_L3WB",
+   [XE2_LSC_CACHE_STORE_L1WB_L3WB] = "L1WB_L3WB",
 };
 
-static const char* const dpas_systolic_depth[4] = {
+static const char *const dpas_systolic_depth[4] = {
    [0] = "16",
    [1] = "2",
    [2] = "4",
-   [3] = "8"
-};
+   [3] = "8"};
 
 static int column;
 
@@ -907,8 +895,7 @@ dest(FILE *file, const struct brw_isa_info *isa, const brw_eu_inst *inst)
       } else {
          string(file, "g[a0");
          if (brw_eu_inst_dst_ia_subreg_nr(devinfo, inst))
-            format(file, ".%"PRIu64, brw_eu_inst_dst_ia_subreg_nr(devinfo, inst) /
-                   elem_size);
+            format(file, ".%" PRIu64, brw_eu_inst_dst_ia_subreg_nr(devinfo, inst) / elem_size);
          if (brw_eu_inst_send_dst_ia16_addr_imm(devinfo, inst))
             format(file, " %d", brw_eu_inst_send_dst_ia16_addr_imm(devinfo, inst));
          string(file, "]<");
@@ -921,8 +908,7 @@ dest(FILE *file, const struct brw_isa_info *isa, const brw_eu_inst *inst)
          if (err == -1)
             return 0;
          if (brw_eu_inst_dst_da1_subreg_nr(devinfo, inst))
-            format(file, ".%"PRIu64, brw_eu_inst_dst_da1_subreg_nr(devinfo, inst) /
-                   elem_size);
+            format(file, ".%" PRIu64, brw_eu_inst_dst_da1_subreg_nr(devinfo, inst) / elem_size);
          string(file, "<");
          err |= control(file, "horiz stride", horiz_stride,
                         brw_eu_inst_dst_hstride(devinfo, inst), NULL);
@@ -931,8 +917,7 @@ dest(FILE *file, const struct brw_isa_info *isa, const brw_eu_inst *inst)
       } else {
          string(file, "g[a0");
          if (brw_eu_inst_dst_ia_subreg_nr(devinfo, inst))
-            format(file, ".%"PRIu64, brw_eu_inst_dst_ia_subreg_nr(devinfo, inst) /
-                   elem_size);
+            format(file, ".%" PRIu64, brw_eu_inst_dst_ia_subreg_nr(devinfo, inst) / elem_size);
          if (brw_eu_inst_dst_ia1_addr_imm(devinfo, inst))
             format(file, " %d", brw_eu_inst_dst_ia1_addr_imm(devinfo, inst));
          string(file, "]<");
@@ -966,8 +951,10 @@ static enum brw_horizontal_stride
 hstride_from_align1_3src_dst_hstride(enum brw_align1_3src_dst_horizontal_stride hstride)
 {
    switch (hstride) {
-   case BRW_ALIGN1_3SRC_DST_HORIZONTAL_STRIDE_1: return BRW_HORIZONTAL_STRIDE_1;
-   case BRW_ALIGN1_3SRC_DST_HORIZONTAL_STRIDE_2: return BRW_HORIZONTAL_STRIDE_2;
+   case BRW_ALIGN1_3SRC_DST_HORIZONTAL_STRIDE_1:
+      return BRW_HORIZONTAL_STRIDE_1;
+   case BRW_ALIGN1_3SRC_DST_HORIZONTAL_STRIDE_2:
+      return BRW_HORIZONTAL_STRIDE_2;
    default:
       unreachable("not reached");
    }
@@ -1009,8 +996,7 @@ dest_3src(FILE *file, const struct intel_device_info *devinfo,
    if (subreg_nr)
       format(file, ".%u", subreg_nr);
    string(file, "<");
-   unsigned _horiz_stride = devinfo->ver == 9 ? BRW_HORIZONTAL_STRIDE_1 :
-      hstride_from_align1_3src_dst_hstride(brw_eu_inst_3src_a1_dst_hstride(devinfo, inst));
+   unsigned _horiz_stride = devinfo->ver == 9 ? BRW_HORIZONTAL_STRIDE_1 : hstride_from_align1_3src_dst_hstride(brw_eu_inst_3src_a1_dst_hstride(devinfo, inst));
    err |= control(file, "horiz_stride", horiz_stride, _horiz_stride, NULL);
    string(file, ">");
 
@@ -1083,7 +1069,7 @@ src_da1(FILE *file,
       return 0;
    if (sub_reg_num) {
       unsigned elem_size = brw_type_size_bytes(type);
-      format(file, ".%d", sub_reg_num / elem_size);   /* use formal style like spec */
+      format(file, ".%d", sub_reg_num / elem_size); /* use formal style like spec */
    }
    src_align1_region(file, _vert_stride, _width, _horiz_stride);
    string(file, brw_reg_type_to_letters(type));
@@ -1188,14 +1174,17 @@ vstride_from_align1_3src_vstride(const struct intel_device_info *devinfo,
                                  enum brw_align1_3src_vertical_stride vstride)
 {
    switch (vstride) {
-   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_0: return BRW_VERTICAL_STRIDE_0;
+   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_0:
+      return BRW_VERTICAL_STRIDE_0;
    case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_2:
       if (devinfo->ver >= 12)
          return BRW_VERTICAL_STRIDE_1;
       else
          return BRW_VERTICAL_STRIDE_2;
-   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_4: return BRW_VERTICAL_STRIDE_4;
-   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_8: return BRW_VERTICAL_STRIDE_8;
+   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_4:
+      return BRW_VERTICAL_STRIDE_4;
+   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_8:
+      return BRW_VERTICAL_STRIDE_8;
    default:
       unreachable("not reached");
    }
@@ -1205,10 +1194,14 @@ static enum brw_horizontal_stride
 hstride_from_align1_3src_hstride(enum brw_align1_3src_src_horizontal_stride hstride)
 {
    switch (hstride) {
-   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_0: return BRW_HORIZONTAL_STRIDE_0;
-   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_1: return BRW_HORIZONTAL_STRIDE_1;
-   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_2: return BRW_HORIZONTAL_STRIDE_2;
-   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_4: return BRW_HORIZONTAL_STRIDE_4;
+   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_0:
+      return BRW_HORIZONTAL_STRIDE_0;
+   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_1:
+      return BRW_HORIZONTAL_STRIDE_1;
+   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_2:
+      return BRW_HORIZONTAL_STRIDE_2;
+   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_4:
+      return BRW_HORIZONTAL_STRIDE_4;
    default:
       unreachable("not reached");
    }
@@ -1218,10 +1211,14 @@ static enum brw_vertical_stride
 vstride_from_align1_3src_hstride(enum brw_align1_3src_src_horizontal_stride hstride)
 {
    switch (hstride) {
-   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_0: return BRW_VERTICAL_STRIDE_0;
-   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_1: return BRW_VERTICAL_STRIDE_1;
-   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_2: return BRW_VERTICAL_STRIDE_2;
-   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_4: return BRW_VERTICAL_STRIDE_4;
+   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_0:
+      return BRW_VERTICAL_STRIDE_0;
+   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_1:
+      return BRW_VERTICAL_STRIDE_1;
+   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_2:
+      return BRW_VERTICAL_STRIDE_2;
+   case BRW_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_4:
+      return BRW_VERTICAL_STRIDE_4;
    default:
       unreachable("not reached");
    }
@@ -1239,13 +1236,17 @@ implied_width(enum brw_vertical_stride _vert_stride,
        _horiz_stride == BRW_HORIZONTAL_STRIDE_0) {
       return BRW_WIDTH_1;
 
-   /* "2. Width is equal to vertical stride when Horizontal Stride is zero." */
+      /* "2. Width is equal to vertical stride when Horizontal Stride is zero." */
    } else if (_horiz_stride == BRW_HORIZONTAL_STRIDE_0) {
       switch (_vert_stride) {
-      case BRW_VERTICAL_STRIDE_1: return BRW_WIDTH_1;
-      case BRW_VERTICAL_STRIDE_2: return BRW_WIDTH_2;
-      case BRW_VERTICAL_STRIDE_4: return BRW_WIDTH_4;
-      case BRW_VERTICAL_STRIDE_8: return BRW_WIDTH_8;
+      case BRW_VERTICAL_STRIDE_1:
+         return BRW_WIDTH_1;
+      case BRW_VERTICAL_STRIDE_2:
+         return BRW_WIDTH_2;
+      case BRW_VERTICAL_STRIDE_4:
+         return BRW_WIDTH_4;
+      case BRW_VERTICAL_STRIDE_8:
+         return BRW_WIDTH_8;
       case BRW_VERTICAL_STRIDE_0:
       default:
          unreachable("not reached");
@@ -1308,7 +1309,7 @@ src0_3src(FILE *file, const struct intel_device_info *devinfo,
       _vert_stride = vstride_from_align1_3src_vstride(
          devinfo, brw_eu_inst_3src_a1_src0_vstride(devinfo, inst));
       _horiz_stride = hstride_from_align1_3src_hstride(
-                         brw_eu_inst_3src_a1_src0_hstride(devinfo, inst));
+         brw_eu_inst_3src_a1_src0_hstride(devinfo, inst));
       _width = implied_width(_vert_stride, _horiz_stride);
    } else {
       _file = FIXED_GRF;
@@ -1374,7 +1375,7 @@ src1_3src(FILE *file, const struct intel_device_info *devinfo,
       _vert_stride = vstride_from_align1_3src_vstride(
          devinfo, brw_eu_inst_3src_a1_src1_vstride(devinfo, inst));
       _horiz_stride = hstride_from_align1_3src_hstride(
-                         brw_eu_inst_3src_a1_src1_hstride(devinfo, inst));
+         brw_eu_inst_3src_a1_src1_hstride(devinfo, inst));
       _width = implied_width(_vert_stride, _horiz_stride);
    } else {
       _file = FIXED_GRF;
@@ -1455,9 +1456,9 @@ src2_3src(FILE *file, const struct intel_device_info *devinfo,
        *           no vstride=1.
        */
       _vert_stride = vstride_from_align1_3src_hstride(
-                        brw_eu_inst_3src_a1_src2_hstride(devinfo, inst));
+         brw_eu_inst_3src_a1_src2_hstride(devinfo, inst));
       _horiz_stride = hstride_from_align1_3src_hstride(
-                         brw_eu_inst_3src_a1_src2_hstride(devinfo, inst));
+         brw_eu_inst_3src_a1_src2_hstride(devinfo, inst));
       _width = implied_width(_vert_stride, _horiz_stride);
    } else {
       _file = FIXED_GRF;
@@ -1577,10 +1578,10 @@ imm(FILE *file, const struct brw_isa_info *isa, enum brw_reg_type type,
 
    switch (type) {
    case BRW_TYPE_UQ:
-      format(file, "0x%016"PRIx64"UQ", brw_eu_inst_imm_uq(devinfo, inst));
+      format(file, "0x%016" PRIx64 "UQ", brw_eu_inst_imm_uq(devinfo, inst));
       break;
    case BRW_TYPE_Q:
-      format(file, "0x%016"PRIx64"Q", brw_eu_inst_imm_uq(devinfo, inst));
+      format(file, "0x%016" PRIx64 "Q", brw_eu_inst_imm_uq(devinfo, inst));
       break;
    case BRW_TYPE_UD:
       format(file, "0x%08xUD", brw_eu_inst_imm_ud(devinfo, inst));
@@ -1589,16 +1590,16 @@ imm(FILE *file, const struct brw_isa_info *isa, enum brw_reg_type type,
       format(file, "%dD", brw_eu_inst_imm_d(devinfo, inst));
       break;
    case BRW_TYPE_UW:
-      format(file, "0x%04xUW", (uint16_t) brw_eu_inst_imm_ud(devinfo, inst));
+      format(file, "0x%04xUW", (uint16_t)brw_eu_inst_imm_ud(devinfo, inst));
       break;
    case BRW_TYPE_W:
-      format(file, "%dW", (int16_t) brw_eu_inst_imm_d(devinfo, inst));
+      format(file, "%dW", (int16_t)brw_eu_inst_imm_d(devinfo, inst));
       break;
    case BRW_TYPE_UV:
       format(file, "0x%08xUV", brw_eu_inst_imm_ud(devinfo, inst));
       break;
    case BRW_TYPE_VF:
-      format(file, "0x%"PRIx64"VF", brw_eu_inst_bits(inst, 127, 96));
+      format(file, "0x%" PRIx64 "VF", brw_eu_inst_bits(inst, 127, 96));
       pad(file, 48);
       format(file, "/* [%-gF, %-gF, %-gF, %-gF]VF */",
              brw_vf_to_float(brw_eu_inst_imm_ud(devinfo, inst)),
@@ -1613,21 +1614,21 @@ imm(FILE *file, const struct brw_isa_info *isa, enum brw_reg_type type,
       /* The DIM instruction's src0 uses an F type but contains a
        * 64-bit immediate
        */
-      format(file, "0x%"PRIx64"F", brw_eu_inst_bits(inst, 127, 96));
+      format(file, "0x%" PRIx64 "F", brw_eu_inst_bits(inst, 127, 96));
       pad(file, 48);
       format(file, " /* %-gF */", brw_eu_inst_imm_f(devinfo, inst));
       break;
    case BRW_TYPE_DF:
-      format(file, "0x%016"PRIx64"DF", brw_eu_inst_imm_uq(devinfo, inst));
+      format(file, "0x%016" PRIx64 "DF", brw_eu_inst_imm_uq(devinfo, inst));
       pad(file, 48);
       format(file, "/* %-gDF */", brw_eu_inst_imm_df(devinfo, inst));
       break;
    case BRW_TYPE_HF:
       format(file, "0x%04xHF",
-             (uint16_t) brw_eu_inst_imm_ud(devinfo, inst));
+             (uint16_t)brw_eu_inst_imm_ud(devinfo, inst));
       pad(file, 48);
       format(file, "/* %-gHF */",
-             _mesa_half_to_float((uint16_t) brw_eu_inst_imm_ud(devinfo, inst)));
+             _mesa_half_to_float((uint16_t)brw_eu_inst_imm_ud(devinfo, inst)));
       break;
    case BRW_TYPE_UB:
    case BRW_TYPE_B:
@@ -1695,7 +1696,7 @@ src0(FILE *file, const struct brw_isa_info *isa, const brw_eu_inst *inst)
 
    if (is_split_send(devinfo, brw_eu_inst_opcode(isa, inst))) {
       if (devinfo->ver >= 30 &&
-         brw_eu_inst_send_src0_reg_file(devinfo, inst) == ARF) {
+          brw_eu_inst_send_src0_reg_file(devinfo, inst) == ARF) {
          format(file, "r[");
          reg(file, ARF, brw_eu_inst_src0_da_reg_nr(devinfo, inst));
          format(file, ".%u]", (unsigned)brw_eu_inst_send_src0_subreg_nr(devinfo, inst) * 2);
@@ -1843,8 +1844,7 @@ qtr_ctrl(FILE *file, const struct intel_device_info *devinfo,
 {
    int qtr_ctl = brw_eu_inst_qtr_control(devinfo, inst);
    int exec_size = 1 << brw_eu_inst_exec_size(devinfo, inst);
-   const unsigned nib_ctl = devinfo->ver >= 20 ? 0 :
-                            brw_eu_inst_nib_control(devinfo, inst);
+   const unsigned nib_ctl = devinfo->ver >= 20 ? 0 : brw_eu_inst_nib_control(devinfo, inst);
 
    if (exec_size < 8 || nib_ctl) {
       format(file, " %dN", qtr_ctl * 2 + nib_ctl + 1);
@@ -1912,17 +1912,17 @@ swsb(FILE *file, const struct brw_isa_info *isa, const brw_eu_inst *inst)
    const struct tgl_swsb swsb = tgl_swsb_decode(devinfo, is_unordered, x, opcode);
    if (swsb.regdist)
       format(file, " %s@%d",
-             (swsb.pipe == TGL_PIPE_FLOAT ? "F" :
-              swsb.pipe == TGL_PIPE_INT ? "I" :
-              swsb.pipe == TGL_PIPE_LONG ? "L" :
-              swsb.pipe == TGL_PIPE_ALL ? "A"  :
-              swsb.pipe == TGL_PIPE_MATH ? "M" :
-              swsb.pipe == TGL_PIPE_SCALAR ? "S" : "" ),
+             (swsb.pipe == TGL_PIPE_FLOAT ? "F" : swsb.pipe == TGL_PIPE_INT   ? "I"
+                                               : swsb.pipe == TGL_PIPE_LONG   ? "L"
+                                               : swsb.pipe == TGL_PIPE_ALL    ? "A"
+                                               : swsb.pipe == TGL_PIPE_MATH   ? "M"
+                                               : swsb.pipe == TGL_PIPE_SCALAR ? "S"
+                                                                              : ""),
              swsb.regdist);
    if (swsb.mode)
       format(file, " $%d%s", swsb.sbid,
-             (swsb.mode & TGL_SBID_SET ? "" :
-              swsb.mode & TGL_SBID_DST ? ".dst" : ".src"));
+             (swsb.mode & TGL_SBID_SET ? "" : swsb.mode & TGL_SBID_DST ? ".dst"
+                                                                       : ".src"));
    return 0;
 }
 
@@ -1932,8 +1932,8 @@ brw_disassemble_imm(const struct brw_isa_info *isa,
                     uint32_t dw3, uint32_t dw2, uint32_t dw1, uint32_t dw0)
 {
    brw_eu_inst inst;
-   inst.data[0] = (((uint64_t) dw1) << 32) | ((uint64_t) dw0);
-   inst.data[1] = (((uint64_t) dw3) << 32) | ((uint64_t) dw2);
+   inst.data[0] = (((uint64_t)dw1) << 32) | ((uint64_t)dw0);
+   inst.data[1] = (((uint64_t)dw3) << 32) | ((uint64_t)dw2);
    return brw_disassemble_inst(stderr, isa, &inst, false, 0, NULL);
 }
 #endif
@@ -2014,7 +2014,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
       string(file, "(");
       err |= control(file, "predicate inverse", pred_inv,
                      brw_eu_inst_pred_inv(devinfo, inst), NULL);
-      format(file, "f%"PRIu64".%"PRIu64,
+      format(file, "f%" PRIu64 ".%" PRIu64,
              brw_eu_inst_flag_reg_nr(devinfo, inst),
              brw_eu_inst_flag_subreg_nr(devinfo, inst));
       if (devinfo->ver >= 20) {
@@ -2074,7 +2074,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
            opcode != BRW_OPCODE_CSEL &&
            opcode != BRW_OPCODE_IF &&
            opcode != BRW_OPCODE_WHILE)) {
-         format(file, ".f%"PRIu64".%"PRIu64,
+         format(file, ".f%" PRIu64 ".%" PRIu64,
                 brw_eu_inst_flag_reg_nr(devinfo, inst),
                 brw_eu_inst_flag_subreg_nr(devinfo, inst));
       }
@@ -2160,7 +2160,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
          } else {
             has_imm_desc = true;
             imm_desc = brw_eu_inst_send_desc(devinfo, inst);
-            fprintf(file, "0x%08"PRIx32, imm_desc);
+            fprintf(file, "0x%08" PRIx32, imm_desc);
          }
 
          pad(file, 80);
@@ -2172,7 +2172,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
             has_imm_ex_desc = true;
             imm_ex_desc = brw_eu_inst_sends_ex_desc(devinfo, inst,
                                                     is_send_gather(isa, inst));
-            fprintf(file, "0x%08"PRIx32, imm_ex_desc);
+            fprintf(file, "0x%08" PRIx32, imm_ex_desc);
          }
       } else {
          if (brw_eu_inst_src1_reg_file(devinfo, inst) != IMM) {
@@ -2187,7 +2187,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
          }
 
          /* Print message descriptor as immediate source */
-         fprintf(file, "0x%08"PRIx64, inst->data[1] >> 32);
+         fprintf(file, "0x%08" PRIx64, inst->data[1] >> 32);
       }
 
       newline(file);
@@ -2221,8 +2221,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
                               brw_sampler_desc_msg_type(devinfo, imm_desc),
                               &space);
                err |= control(file, "sampler simd mode",
-                              devinfo->ver >= 20 ? xe2_sampler_simd_mode :
-                                                   gfx5_sampler_simd_mode,
+                              devinfo->ver >= 20 ? xe2_sampler_simd_mode : gfx5_sampler_simd_mode,
                               brw_sampler_desc_simd_mode(devinfo, imm_desc),
                               &space);
                if (brw_sampler_desc_return_format(devinfo, imm_desc)) {
@@ -2248,7 +2247,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
                            dp_rc_msg_type(devinfo), msg_type, &space);
 
             bool is_rt_write = msg_type ==
-               GFX6_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE;
+                               GFX6_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE;
 
             if (is_rt_write) {
                err |= control(file, "RT message type",
@@ -2300,24 +2299,20 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
                   if (lsc_msg_desc_transpose(devinfo, imm_desc))
                      format(file, ", transpose");
                }
-               switch(op) {
+               switch (op) {
                case LSC_OP_LOAD_CMASK:
                case LSC_OP_LOAD:
                case LSC_OP_LOAD_CMASK_MSRT:
                   format(file, ",");
                   err |= control(file, "cache_load",
-                                 devinfo->ver >= 20 ?
-                                 xe2_lsc_cache_load :
-                                 lsc_cache_load,
+                                 devinfo->ver >= 20 ? xe2_lsc_cache_load : lsc_cache_load,
                                  lsc_msg_desc_cache_ctrl(devinfo, imm_desc),
                                  &space);
                   break;
                default:
                   format(file, ",");
                   err |= control(file, "cache_store",
-                                 devinfo->ver >= 20 ?
-                                 xe2_lsc_cache_store :
-                                 lsc_cache_store,
+                                 devinfo->ver >= 20 ? xe2_lsc_cache_store : lsc_cache_store,
                                  lsc_msg_desc_cache_ctrl(devinfo, imm_desc),
                                  &space);
                   break;
@@ -2336,7 +2331,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
             } else {
                unsigned urb_opcode = brw_eu_inst_urb_opcode(devinfo, inst);
 
-               format(file, " offset %"PRIu64, brw_eu_inst_urb_global_offset(devinfo, inst));
+               format(file, " offset %" PRIu64, brw_eu_inst_urb_global_offset(devinfo, inst));
 
                space = 1;
 
@@ -2413,23 +2408,19 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
                   if (lsc_msg_desc_transpose(devinfo, imm_desc))
                      format(file, ", transpose");
                }
-               switch(op) {
+               switch (op) {
                case LSC_OP_LOAD_CMASK:
                case LSC_OP_LOAD:
                   format(file, ",");
                   err |= control(file, "cache_load",
-                                 devinfo->ver >= 20 ?
-                                 xe2_lsc_cache_load :
-                                 lsc_cache_load,
+                                 devinfo->ver >= 20 ? xe2_lsc_cache_load : lsc_cache_load,
                                  lsc_msg_desc_cache_ctrl(devinfo, imm_desc),
                                  &space);
                   break;
                default:
                   format(file, ",");
                   err |= control(file, "cache_store",
-                                 devinfo->ver >= 20 ?
-                                 xe2_lsc_cache_store :
-                                 lsc_cache_store,
+                                 devinfo->ver >= 20 ? xe2_lsc_cache_store : lsc_cache_store,
                                  lsc_msg_desc_cache_ctrl(devinfo, imm_desc),
                                  &space);
                   break;
@@ -2473,7 +2464,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
                unsigned msg_ctrl = brw_dp_desc_msg_control(devinfo, imm_desc);
                assert(dp_oword_block_rw[msg_ctrl & 7]);
                format(file, "owords = %s, aligned = %d",
-                     dp_oword_block_rw[msg_ctrl & 7], (msg_ctrl >> 3) & 3);
+                      dp_oword_block_rw[msg_ctrl & 7], (msg_ctrl >> 3) & 3);
                break;
             }
             default:
@@ -2515,7 +2506,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
             case HSW_DATAPORT_DC_PORT1_TYPED_SURFACE_WRITE:
             case GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_WRITE:
             case GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_READ: {
-               static const char *simd_modes[] = { "4x2", "16", "8" };
+               static const char *simd_modes[] = {"4x2", "16", "8"};
                format(file, "SIMD%s, Mask = 0x%x",
                       simd_modes[msg_ctrl >> 4], msg_ctrl & 0xf);
                break;
@@ -2531,7 +2522,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
             case GFX9_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_READ:
                assert(dp_oword_block_rw[msg_ctrl & 7]);
                format(file, "owords = %s, aligned = %d",
-                     dp_oword_block_rw[msg_ctrl & 7], (msg_ctrl >> 3) & 3);
+                      dp_oword_block_rw[msg_ctrl & 7], (msg_ctrl >> 3) & 3);
                break;
             default:
                format(file, "0x%x", msg_ctrl);
@@ -2541,7 +2532,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
          }
 
          case BRW_SFID_PIXEL_INTERPOLATOR:
-            format(file, " (%s, %s, 0x%02"PRIx64")",
+            format(file, " (%s, %s, 0x%02" PRIx64 ")",
                    brw_eu_inst_pi_nopersp(devinfo, inst) ? "linear" : "persp",
                    pixel_interpolator_msg_types[brw_eu_inst_pi_message_type(devinfo, inst)],
                    brw_eu_inst_pi_message_data(devinfo, inst));
@@ -2571,13 +2562,13 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
           brw_eu_inst_send_sel_reg32_ex_desc(devinfo, inst) &&
           brw_eu_inst_send_ex_bso(devinfo, inst)) {
          format(file, " src1_len = %u",
-                (unsigned) brw_eu_inst_send_src1_len(devinfo, inst));
+                (unsigned)brw_eu_inst_send_src1_len(devinfo, inst));
 
          format(file, " ex_bso");
       }
       if (brw_sfid_is_lsc(sfid) ||
           (sfid == BRW_SFID_URB && devinfo->ver >= 20)) {
-            lsc_disassemble_ex_desc(devinfo, imm_desc, imm_ex_desc, file);
+         lsc_disassemble_ex_desc(devinfo, imm_desc, imm_ex_desc, file);
       } else {
          if (has_imm_desc)
             format(file, " mlen %u", brw_message_desc_mlen(devinfo, imm_desc) / reg_unit(devinfo));
@@ -2601,7 +2592,8 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
       if (devinfo->ver < 12) {
          err |= control(file, "dependency control", dep_ctrl,
                         ((brw_eu_inst_no_dd_check(devinfo, inst) << 1) |
-                         brw_eu_inst_no_dd_clear(devinfo, inst)), &space);
+                         brw_eu_inst_no_dd_clear(devinfo, inst)),
+                        &space);
       }
 
       err |= qtr_ctrl(file, devinfo, inst);
@@ -2611,8 +2603,7 @@ brw_disassemble_inst(FILE *file, const struct brw_isa_info *isa,
 
       err |= control(file, "compaction", cmpt_ctrl, is_compacted, &space);
       err |= control(file, "thread control", thread_ctrl,
-                     (devinfo->ver >= 12 ? brw_eu_inst_atomic_control(devinfo, inst) :
-                                           brw_eu_inst_thread_control(devinfo, inst)),
+                     (devinfo->ver >= 12 ? brw_eu_inst_atomic_control(devinfo, inst) : brw_eu_inst_thread_control(devinfo, inst)),
                      &space);
       if (brw_has_branch_ctrl(devinfo, opcode)) {
          err |= control(file, "branch ctrl", branch_ctrl,
@@ -2680,8 +2671,8 @@ brw_disassemble_with_errors(const struct brw_isa_info *isa,
    const struct brw_label *root_label =
       brw_label_assembly(isa, assembly, start, end, mem_ctx);
 
-   foreach_list_typed(struct inst_group, group, link,
-                      &disasm_info->group_list) {
+   foreach_list_typed (struct inst_group, group, link,
+                       &disasm_info->group_list) {
       struct exec_node *next_node = exec_node_get_next(&group->link);
       if (exec_node_is_tail_sentinel(next_node))
          break;

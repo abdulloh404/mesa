@@ -84,7 +84,7 @@ find_or_create(struct list_head *bo_list, uint64_t addr,
                enum intel_engine_class engine_class,
                int engine_instance)
 {
-   list_for_each_entry(struct bo, bo_entry, bo_list, link) {
+   list_for_each_entry (struct bo, bo_entry, bo_list, link) {
       if (bo_entry->addr == addr &&
           bo_entry->gtt == gtt &&
           bo_entry->engine_class == engine_class &&
@@ -112,17 +112,18 @@ engine_from_name(const char *engine_name,
       enum intel_engine_class engine_class;
       bool parse_instance;
    } rings[] = {
-      { "rcs", INTEL_ENGINE_CLASS_RENDER, true },
-      { "vcs", INTEL_ENGINE_CLASS_VIDEO, true },
-      { "vecs", INTEL_ENGINE_CLASS_VIDEO_ENHANCE, true },
-      { "bcs", INTEL_ENGINE_CLASS_COPY, true },
-      { "global", INTEL_ENGINE_CLASS_INVALID, false },
-      { "render command stream", INTEL_ENGINE_CLASS_RENDER, false },
-      { "blt command stream", INTEL_ENGINE_CLASS_COPY, false },
-      { "bsd command stream", INTEL_ENGINE_CLASS_VIDEO, false },
-      { "vebox command stream", INTEL_ENGINE_CLASS_VIDEO_ENHANCE, false },
-      { NULL, INTEL_ENGINE_CLASS_INVALID },
-   }, *r;
+      {"rcs", INTEL_ENGINE_CLASS_RENDER, true},
+      {"vcs", INTEL_ENGINE_CLASS_VIDEO, true},
+      {"vecs", INTEL_ENGINE_CLASS_VIDEO_ENHANCE, true},
+      {"bcs", INTEL_ENGINE_CLASS_COPY, true},
+      {"global", INTEL_ENGINE_CLASS_INVALID, false},
+      {"render command stream", INTEL_ENGINE_CLASS_RENDER, false},
+      {"blt command stream", INTEL_ENGINE_CLASS_COPY, false},
+      {"bsd command stream", INTEL_ENGINE_CLASS_VIDEO, false},
+      {"vebox command stream", INTEL_ENGINE_CLASS_VIDEO_ENHANCE, false},
+      {NULL, INTEL_ENGINE_CLASS_INVALID},
+   },
+     *r;
 
    for (r = rings; r->match; r++) {
       if (strncasecmp(engine_name, r->match, strlen(r->match)) == 0) {
@@ -145,11 +146,10 @@ main(int argc, char *argv[])
    bool help = false, verbose = false;
    char *out_filename = NULL, *in_filename = NULL;
    const struct option aubinator_opts[] = {
-      { "help",       no_argument,       NULL,     'h' },
-      { "output",     required_argument, NULL,     'o' },
-      { "verbose",    no_argument,       NULL,     'v' },
-      { NULL,         0,                 NULL,     0 }
-   };
+      {"help", no_argument, NULL, 'h'},
+      {"output", required_argument, NULL, 'o'},
+      {"verbose", no_argument, NULL, 'v'},
+      {NULL, 0, NULL, 0}};
 
    i = 0;
    while ((c = getopt_long(argc, argv, "ho:v", aubinator_opts, &i)) != -1) {
@@ -234,16 +234,12 @@ main(int argc, char *argv[])
       }
 
       if (sscanf(line, "  ring->head: 0x%x\n",
-                 &engines[
-                    active_engine_class].instances[
-                       active_engine_instance].ring_buffer_head) == 1) {
+                 &engines[active_engine_class].instances[active_engine_instance].ring_buffer_head) == 1) {
          continue;
       }
 
       if (sscanf(line, "  ring->tail: 0x%x\n",
-                 &engines[
-                    active_engine_class].instances[
-                       active_engine_instance].ring_buffer_tail) == 1) {
+                 &engines[active_engine_class].instances[active_engine_instance].ring_buffer_tail) == 1) {
          continue;
       }
 
@@ -287,7 +283,7 @@ main(int argc, char *argv[])
          if (!last_bo || last_bo->type == BO_TYPE_UNKNOWN)
             continue;
 
-         int count = ascii85_decode(line+1, (uint32_t **) &last_bo->data, line[0] == ':');
+         int count = ascii85_decode(line + 1, (uint32_t **)&last_bo->data, line[0] == ':');
          fail_if(count == 0, "ASCII85 decode failed.\n");
          last_bo->size = count * 4;
          continue;
@@ -309,22 +305,23 @@ main(int argc, char *argv[])
             enum bo_type type;
             enum address_space gtt;
          } bo_types[] = {
-            { "gtt_offset", BO_TYPE_BATCH,      default_gtt },
-            { "batch",      BO_TYPE_BATCH,      default_gtt },
-            { "user",       BO_TYPE_USER,       default_gtt },
-            { "HW context", BO_TYPE_CONTEXT,    GGTT },
-            { "ringbuffer", BO_TYPE_RINGBUFFER, GGTT },
-            { "HW Status",  BO_TYPE_STATUS,     GGTT },
-            { "WA context", BO_TYPE_CONTEXT_WA, GGTT },
-            { "unknown",    BO_TYPE_UNKNOWN,    GGTT },
-         }, *b;
+            {"gtt_offset", BO_TYPE_BATCH, default_gtt},
+            {"batch", BO_TYPE_BATCH, default_gtt},
+            {"user", BO_TYPE_USER, default_gtt},
+            {"HW context", BO_TYPE_CONTEXT, GGTT},
+            {"ringbuffer", BO_TYPE_RINGBUFFER, GGTT},
+            {"HW Status", BO_TYPE_STATUS, GGTT},
+            {"WA context", BO_TYPE_CONTEXT_WA, GGTT},
+            {"unknown", BO_TYPE_UNKNOWN, GGTT},
+         },
+           *b;
 
          for (b = bo_types; b->type != BO_TYPE_UNKNOWN; b++) {
             if (strncasecmp(dashes, b->match, strlen(b->match)) == 0)
                break;
          }
 
-         last_bo = find_or_create(&bo_list, ((uint64_t) hi) << 32 | lo,
+         last_bo = find_or_create(&bo_list, ((uint64_t)hi) << 32 | lo,
                                   b->gtt,
                                   active_engine_class, active_engine_instance);
 
@@ -342,7 +339,7 @@ main(int argc, char *argv[])
 
    if (verbose) {
       fprintf(stdout, "BOs found:\n");
-      list_for_each_entry(struct bo, bo_entry, &bo_list, link) {
+      list_for_each_entry (struct bo, bo_entry, &bo_list, link) {
          fprintf(stdout, "\t type=%i addr=0x%016" PRIx64 " size=%" PRIu64 "\n",
                  bo_entry->type, bo_entry->addr, bo_entry->size);
       }
@@ -350,7 +347,7 @@ main(int argc, char *argv[])
 
    /* Find the batch that trigger the hang */
    struct bo *batch_bo = NULL;
-   list_for_each_entry(struct bo, bo_entry, &bo_list, link) {
+   list_for_each_entry (struct bo, bo_entry, &bo_list, link) {
       if (bo_entry->type == BO_TYPE_BATCH) {
          batch_bo = bo_entry;
          break;
@@ -360,7 +357,7 @@ main(int argc, char *argv[])
 
    /* Add all the BOs to the aub file */
    struct bo *hwsp_bo = NULL;
-   list_for_each_entry(struct bo, bo_entry, &bo_list, link) {
+   list_for_each_entry (struct bo, bo_entry, &bo_list, link) {
       switch (bo_entry->type) {
       case BO_TYPE_BATCH:
          if (bo_entry->gtt == PPGTT) {
@@ -384,7 +381,7 @@ main(int argc, char *argv[])
              aub_use_execlists(&aub)) {
             hwsp_bo = bo_entry;
 
-            uint32_t *context = (uint32_t *) (bo_entry->data + 4096 /* GuC */ + 4096 /* HWSP */);
+            uint32_t *context = (uint32_t *)(bo_entry->data + 4096 /* GuC */ + 4096 /* HWSP */);
 
             if (context[1] == 0) {
                fprintf(stderr,
@@ -411,7 +408,6 @@ main(int argc, char *argv[])
                fprintf(stdout, "0x%08x ", context[i]);
             }
             fprintf(stdout, "\n");
-
          }
          aub_write_ggtt(&aub, bo_entry->addr, bo_entry->size, bo_entry->data);
          break;
@@ -451,7 +447,7 @@ main(int argc, char *argv[])
    }
 
    /* Cleanup */
-   list_for_each_entry_safe(struct bo, bo_entry, &bo_list, link) {
+   list_for_each_entry_safe (struct bo, bo_entry, &bo_list, link) {
       list_del(&bo_entry->link);
       free(bo_entry->data);
       free(bo_entry);
@@ -459,12 +455,12 @@ main(int argc, char *argv[])
 
    free(out_filename);
    free(line);
-   if(err_file) {
+   if (err_file) {
       fclose(err_file);
    }
-   if(aub.file) {
+   if (aub.file) {
       aub_file_finish(&aub);
-   } else if(aub_file) {
+   } else if (aub_file) {
       fclose(aub_file);
    }
    return EXIT_SUCCESS;

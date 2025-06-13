@@ -12,7 +12,7 @@ intel_nir_split_conversions_cb(const nir_instr *instr, void *data)
 
    unsigned src_bit_size = nir_src_bit_size(alu->src[0].src);
    nir_alu_type src_type = nir_op_infos[alu->op].input_types[0];
-   nir_alu_type src_full_type = (nir_alu_type) (src_type | src_bit_size);
+   nir_alu_type src_full_type = (nir_alu_type)(src_type | src_bit_size);
 
    unsigned dst_bit_size = alu->def.bit_size;
    nir_alu_type dst_full_type = nir_op_infos[alu->op].output_type;
@@ -58,9 +58,9 @@ intel_nir_split_conversions_cb(const nir_instr *instr, void *data)
 bool
 intel_nir_pulls_at_sample(nir_shader *shader)
 {
-   nir_foreach_function_impl(impl, shader) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, shader) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -74,5 +74,3 @@ intel_nir_pulls_at_sample(nir_shader *shader)
 
    return false;
 }
-
-

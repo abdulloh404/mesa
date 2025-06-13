@@ -25,37 +25,37 @@
 #define GENX_VIDEO_PACK_H
 
 #ifndef GFX_VERx10
-#  error "The GFX_VERx10 macro must be defined"
+#error "The GFX_VERx10 macro must be defined"
 #endif
 
 #if (GFX_VERx10 == 40)
-#  include "genxml/gen40_video_pack.h"
+#include "genxml/gen40_video_pack.h"
 #elif (GFX_VERx10 == 45)
-#  include "genxml/gen45_video_pack.h"
+#include "genxml/gen45_video_pack.h"
 #elif (GFX_VERx10 == 50)
-#  include "genxml/gen50_video_pack.h"
+#include "genxml/gen50_video_pack.h"
 #elif (GFX_VERx10 == 60)
-#  include "genxml/gen60_video_pack.h"
+#include "genxml/gen60_video_pack.h"
 #elif (GFX_VERx10 == 70)
-#  include "genxml/gen70_video_pack.h"
+#include "genxml/gen70_video_pack.h"
 #elif (GFX_VERx10 == 75)
-#  include "genxml/gen75_video_pack.h"
+#include "genxml/gen75_video_pack.h"
 #elif (GFX_VERx10 == 80)
-#  include "genxml/gen80_video_pack.h"
+#include "genxml/gen80_video_pack.h"
 #elif (GFX_VERx10 == 90)
-#  include "genxml/gen90_video_pack.h"
+#include "genxml/gen90_video_pack.h"
 #elif (GFX_VERx10 == 110)
-#  include "genxml/gen110_video_pack.h"
+#include "genxml/gen110_video_pack.h"
 #elif (GFX_VERx10 == 120)
-#  include "genxml/gen120_video_pack.h"
+#include "genxml/gen120_video_pack.h"
 #elif (GFX_VERx10 == 125)
-#  include "genxml/gen125_video_pack.h"
+#include "genxml/gen125_video_pack.h"
 #elif (GFX_VERx10 == 200)
-#  include "genxml/gen200_video_pack.h"
+#include "genxml/gen200_video_pack.h"
 #elif (GFX_VERx10 == 300)
-#  include "genxml/gen300_video_pack.h"
+#include "genxml/gen300_video_pack.h"
 #else
-#  error "Need to add a pack header include for this gen"
+#error "Need to add a pack header include for this gen"
 #endif
 
 #endif /* GENX_VIDEO_PACK_H */

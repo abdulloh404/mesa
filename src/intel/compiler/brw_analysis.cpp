@@ -15,9 +15,9 @@
  * (less than 1000 nodes) that this algorithm is significantly faster than
  * others like Lengauer-Tarjan.
  */
-brw_idom_tree::brw_idom_tree(const brw_shader *s) :
-   num_parents(s->cfg->num_blocks),
-   parents(new bblock_t *[num_parents]())
+brw_idom_tree::brw_idom_tree(const brw_shader *s)
+    : num_parents(s->cfg->num_blocks),
+      parents(new bblock_t *[num_parents]())
 {
    bool changed;
 
@@ -26,15 +26,14 @@ brw_idom_tree::brw_idom_tree(const brw_shader *s) :
    do {
       changed = false;
 
-      foreach_block(block, s->cfg) {
+      foreach_block (block, s->cfg) {
          if (block->num == 0)
             continue;
 
          bblock_t *new_idom = NULL;
-         foreach_list_typed(bblock_link, parent_link, link, &block->parents) {
+         foreach_list_typed (bblock_link, parent_link, link, &block->parents) {
             if (parent(parent_link->block)) {
-               new_idom = (new_idom ? intersect(new_idom, parent_link->block) :
-                           parent_link->block);
+               new_idom = (new_idom ? intersect(new_idom, parent_link->block) : parent_link->block);
             }
          }
 
@@ -80,7 +79,7 @@ brw_idom_tree::dump(FILE *file) const
 brw_ip_ranges::brw_ip_ranges(const brw_shader *shader)
 {
    num_blocks = shader->cfg->num_blocks;
-   start_ip   = new int[num_blocks];
+   start_ip = new int[num_blocks];
 
    unsigned next_ip = 0;
    for (int i = 0; i < num_blocks; i++) {

@@ -24,7 +24,7 @@
 #include <stdint.h>
 
 #define __gen_address_type uint64_t
-#define __gen_user_data void
+#define __gen_user_data    void
 
 static uint64_t
 __gen_combine_address(__attribute__((unused)) void *data,
@@ -62,15 +62,15 @@ static const uint32_t isl_encode_ds_surftype[] = {
 #if GFX_VER >= 9
 static const uint8_t isl_encode_tiling[] = {
 #if GFX_VERx10 >= 125
-   [ISL_TILING_4]          = TILE4,
-   [ISL_TILING_64]         = TILE64,
-   [ISL_TILING_64_XE2]     = TILE64,
+   [ISL_TILING_4] = TILE4,
+   [ISL_TILING_64] = TILE64,
+   [ISL_TILING_64_XE2] = TILE64,
 #else
-   [ISL_TILING_Y0]         = NONE,
-   [ISL_TILING_SKL_Yf]     = TILEYF,
-   [ISL_TILING_SKL_Ys]     = TILEYS,
-   [ISL_TILING_ICL_Yf]     = TILEYF,
-   [ISL_TILING_ICL_Ys]     = TILEYS,
+   [ISL_TILING_Y0] = NONE,
+   [ISL_TILING_SKL_Yf] = TILEYF,
+   [ISL_TILING_SKL_Ys] = TILEYS,
+   [ISL_TILING_ICL_Yf] = TILEYF,
+   [ISL_TILING_ICL_Ys] = TILEYS,
 #endif
 };
 #endif /* GFX_VER >= 9 */
@@ -147,8 +147,8 @@ isl_genX(emit_depth_stencil_hiz_s)(const struct isl_device *dev, void *batch,
    if (info->depth_surf || info->stencil_surf) {
       /* These are based entirely on the view */
       db.RenderTargetViewExtent = info->view->array_len - 1;
-      db.LOD                  = info->view->base_level;
-      db.MinimumArrayElement  = info->view->base_array_layer;
+      db.LOD = info->view->base_level;
+      db.MinimumArrayElement = info->view->base_array_layer;
 
       /* From the Haswell PRM docs for 3DSTATE_DEPTH_BUFFER::Depth
        *
@@ -235,7 +235,7 @@ isl_genX(emit_depth_stencil_hiz_s)(const struct isl_device *dev, void *batch,
       .MOCS = info->mocs,
    };
 #else
-#  define sb db
+#define sb db
 #endif
 
    if (info->stencil_surf) {
@@ -415,7 +415,10 @@ isl_genX(emit_depth_stencil_hiz_s)(const struct isl_device *dev, void *batch,
 #else
       switch (info->depth_surf->format) {
       case ISL_FORMAT_R32_FLOAT: {
-         union { float f; uint32_t u; } fu;
+         union {
+            float f;
+            uint32_t u;
+         } fu;
          fu.f = info->depth_clear_value;
          clear.DepthClearValue = fu.u;
          break;
@@ -436,18 +439,22 @@ isl_genX(emit_depth_stencil_hiz_s)(const struct isl_device *dev, void *batch,
 
    /* Pack everything into the batch */
    uint32_t *dw = batch;
-   GENX(3DSTATE_DEPTH_BUFFER_pack)(NULL, dw, &db);
+   GENX(3DSTATE_DEPTH_BUFFER_pack)
+   (NULL, dw, &db);
    dw += GENX(3DSTATE_DEPTH_BUFFER_length);
 
 #if GFX_VER >= 6
-   GENX(3DSTATE_STENCIL_BUFFER_pack)(NULL, dw, &sb);
+   GENX(3DSTATE_STENCIL_BUFFER_pack)
+   (NULL, dw, &sb);
    dw += GENX(3DSTATE_STENCIL_BUFFER_length);
 
-   GENX(3DSTATE_HIER_DEPTH_BUFFER_pack)(NULL, dw, &hiz);
+   GENX(3DSTATE_HIER_DEPTH_BUFFER_pack)
+   (NULL, dw, &hiz);
    dw += GENX(3DSTATE_HIER_DEPTH_BUFFER_length);
 
 #if GFX_VER < 20
-   GENX(3DSTATE_CLEAR_PARAMS_pack)(NULL, dw, &clear);
+   GENX(3DSTATE_CLEAR_PARAMS_pack)
+   (NULL, dw, &clear);
    dw += GENX(3DSTATE_CLEAR_PARAMS_length);
 #endif /* GFX_VER < 20 */
 #endif /* GFX_VER >= 6 */

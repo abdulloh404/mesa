@@ -77,7 +77,7 @@ cmp_entry_dst_nr(const struct rb_node *a_node, const void *b_key)
    const struct acp_entry *a_entry =
       rb_node_data(struct acp_entry, a_node, by_dst);
 
-   return a_entry->dst.nr - (uintptr_t) b_key;
+   return a_entry->dst.nr - (uintptr_t)b_key;
 }
 
 static int
@@ -103,13 +103,13 @@ cmp_entry_src_nr(const struct rb_node *a_node, const void *b_key)
    const struct acp_entry *a_entry =
       rb_node_data(struct acp_entry, a_node, by_src);
 
-   return a_entry->src.nr - (uintptr_t) b_key;
+   return a_entry->src.nr - (uintptr_t)b_key;
 }
 
 class acp_forward_iterator {
-public:
+ public:
    acp_forward_iterator(struct rb_node *n, unsigned offset)
-      : curr(n), next(nullptr), offset(offset)
+       : curr(n), next(nullptr), offset(offset)
    {
       next = rb_node_next_or_null(curr);
    }
@@ -134,7 +134,7 @@ public:
                           : NULL;
    }
 
-private:
+ private:
    struct rb_node *curr;
    struct rb_node *next;
    unsigned offset;
@@ -189,7 +189,7 @@ struct acp {
    acp_forward_iterator find_by_src(unsigned nr)
    {
       struct rb_node *rbn = rb_tree_search(&by_src,
-                                           (void *)(uintptr_t) nr,
+                                           (void *)(uintptr_t)nr,
                                            cmp_entry_src_nr);
 
       return acp_forward_iterator(rbn, rb_tree_offsetof(struct acp_entry,
@@ -199,7 +199,7 @@ struct acp {
    acp_forward_iterator find_by_dst(unsigned nr)
    {
       struct rb_node *rbn = rb_tree_search(&by_dst,
-                                           (void *)(uintptr_t) nr,
+                                           (void *)(uintptr_t)nr,
                                            cmp_entry_dst_nr);
 
       return acp_forward_iterator(rbn, rb_tree_offsetof(struct acp_entry,
@@ -262,9 +262,8 @@ struct block_data {
    BITSET_WORD *exec_mismatch;
 };
 
-class brw_copy_prop_dataflow
-{
-public:
+class brw_copy_prop_dataflow {
+ public:
    brw_copy_prop_dataflow(linear_ctx *lin_ctx, cfg_t *cfg,
                           const brw_live_variables &live,
                           const brw_ip_ranges &ips,
@@ -283,15 +282,15 @@ public:
    int num_acp;
    int bitset_words;
 
-  struct block_data *bd;
+   struct block_data *bd;
 };
 } /* anonymous namespace */
 
 brw_copy_prop_dataflow::brw_copy_prop_dataflow(linear_ctx *lin_ctx, cfg_t *cfg,
-                                              const brw_live_variables &live,
-                                              const brw_ip_ranges &ips,
-                                              struct acp *out_acp)
-   : cfg(cfg), live(live), ips(ips)
+                                               const brw_live_variables &live,
+                                               const brw_ip_ranges &ips,
+                                               struct acp *out_acp)
+    : cfg(cfg), live(live), ips(ips)
 {
    bd = linear_zalloc_array(lin_ctx, struct block_data, cfg->num_blocks);
 
@@ -377,14 +376,14 @@ brw_copy_prop_dataflow::setup_initial_values()
          acp_table.add(acp[i]);
 
       foreach_block (block, cfg) {
-         foreach_inst_in_block(brw_inst, inst, block) {
+         foreach_inst_in_block (brw_inst, inst, block) {
             if (inst->dst.file != VGRF &&
                 inst->dst.file != FIXED_GRF)
                continue;
 
             for (auto iter = acp_table.find_by_src(inst->dst.nr);
-              iter != acp_table.end() && (*iter)->src.nr == inst->dst.nr;
-              ++iter) {
+                 iter != acp_table.end() && (*iter)->src.nr == inst->dst.nr;
+                 ++iter) {
                if (grf_regions_overlap(inst->dst, inst->size_written,
                                        (*iter)->src, (*iter)->size_read)) {
                   BITSET_SET(bd[block->num].kill, (*iter)->global_idx);
@@ -397,8 +396,8 @@ brw_copy_prop_dataflow::setup_initial_values()
                continue;
 
             for (auto iter = acp_table.find_by_dst(inst->dst.nr);
-              iter != acp_table.end() && (*iter)->dst.nr == inst->dst.nr;
-              ++iter) {
+                 iter != acp_table.end() && (*iter)->dst.nr == inst->dst.nr;
+                 ++iter) {
                if (grf_regions_overlap(inst->dst, inst->size_written,
                                        (*iter)->dst, (*iter)->size_written)) {
                   BITSET_SET(bd[block->num].kill, (*iter)->global_idx);
@@ -466,7 +465,7 @@ brw_copy_prop_dataflow::run()
              * parent blocks, it's live coming in to this block.
              */
             bd[block->num].livein[i] = ~0u;
-            foreach_list_typed(bblock_link, parent_link, link, &block->parents) {
+            foreach_list_typed (bblock_link, parent_link, link, &block->parents) {
                bblock_t *parent = parent_link->block;
                /* Consider ACP entries with a known-undefined destination to
                 * be available from the parent.  This is valid because we're
@@ -524,7 +523,7 @@ brw_copy_prop_dataflow::run()
              * inconsistent execution masking, the start of this block
              * is reachable by such an overwrite as well.
              */
-            foreach_list_typed(bblock_link, parent_link, link, &block->parents) {
+            foreach_list_typed (bblock_link, parent_link, link, &block->parents) {
                bblock_t *parent = parent_link->block;
                bd[block->num].exec_mismatch[i] |= (bd[parent->num].exec_mismatch[i] &
                                                    bd[parent->num].reachin[i]);
@@ -550,7 +549,7 @@ brw_copy_prop_dataflow::dump_block_data() const
       brw_range range = ips.range(block);
       fprintf(stderr, "Block %d [%d, %d] (parents ", block->num,
               range.start, range.end);
-      foreach_list_typed(bblock_link, link, link, &block->parents) {
+      foreach_list_typed (bblock_link, link, link, &block->parents) {
          bblock_t *parent = link->block;
          fprintf(stderr, "%d ", parent->num);
       }
@@ -575,7 +574,7 @@ static bool
 is_logic_op(enum opcode opcode)
 {
    return (opcode == BRW_OPCODE_AND ||
-           opcode == BRW_OPCODE_OR  ||
+           opcode == BRW_OPCODE_OR ||
            opcode == BRW_OPCODE_XOR ||
            opcode == BRW_OPCODE_NOT);
 }
@@ -596,7 +595,7 @@ can_take_stride(brw_inst *inst, brw_reg_type dst_type,
     */
    if (has_dst_aligned_region_restriction(devinfo, inst, dst_type) &&
        !(brw_type_size_bytes(inst->src[arg].type) * stride ==
-           brw_type_size_bytes(dst_type) * inst->dst.stride ||
+            brw_type_size_bytes(dst_type) * inst->dst.stride ||
          stride == 0))
       return false;
 
@@ -720,9 +719,7 @@ try_copy_propagate(brw_shader &s, brw_inst *inst,
       if (inst->opcode == SHADER_OPCODE_SEND && inst->sources >= 4 &&
           entry->src.file == VGRF) {
          int other_src = arg == 2 ? 3 : 2;
-         unsigned other_size = inst->src[other_src].file == VGRF ?
-                               s.alloc.sizes[inst->src[other_src].nr] :
-                               inst->size_read(devinfo, other_src);
+         unsigned other_size = inst->src[other_src].file == VGRF ? s.alloc.sizes[inst->src[other_src].nr] : inst->size_read(devinfo, other_src);
          unsigned prop_src_size = s.alloc.sizes[entry->src.nr];
          if (other_size + prop_src_size > 15)
             return false;
@@ -754,14 +751,14 @@ try_copy_propagate(brw_shader &s, brw_inst *inst,
     * derivatives, assume that their operands are packed so we can't
     * generally propagate strided regions to them.
     */
-   const unsigned entry_stride = (entry->src.file == FIXED_GRF ? 1 :
-                                  entry->src.stride);
+   const unsigned entry_stride = (entry->src.file == FIXED_GRF ? 1 : entry->src.stride);
    if (instruction_requires_packed_data(inst) && entry_stride != 1)
       return false;
 
    const brw_reg_type dst_type = (has_source_modifiers &&
-                                  entry->dst.type != inst->src[arg].type) ?
-      entry->dst.type : inst->dst.type;
+                                  entry->dst.type != inst->src[arg].type)
+                                    ? entry->dst.type
+                                    : inst->dst.type;
 
    /* Bail if the result of composing both strides would exceed the
     * hardware limit.
@@ -814,9 +811,9 @@ try_copy_propagate(brw_shader &s, brw_inst *inst,
     */
    if (entry->src.file == ATTR && max_polygons > 1 &&
        (has_dst_aligned_region_restriction(devinfo, inst, dst_type) ||
-	instruction_requires_packed_data(inst) ||
-	(inst->is_3src(s.compiler) && arg == 2) ||
-	entry->dst.type != inst->src[arg].type))
+        instruction_requires_packed_data(inst) ||
+        (inst->is_3src(s.compiler) && arg == 2) ||
+        entry->dst.type != inst->src[arg].type))
       return false;
 
    /* Bail if the source FIXED_GRF region of the copy cannot be trivially
@@ -828,7 +825,7 @@ try_copy_propagate(brw_shader &s, brw_inst *inst,
    if (entry->src.file == FIXED_GRF &&
        (inst->src[arg].stride > 4 ||
         inst->dst.component_size(inst->exec_size) >
-        inst->src[arg].component_size(inst->exec_size)))
+           inst->src[arg].component_size(inst->exec_size)))
       return false;
 
    /* Bail if the instruction type is larger than the execution type of the
@@ -856,7 +853,9 @@ try_copy_propagate(brw_shader &s, brw_inst *inst,
     */
    if (entry_stride != 1 &&
        (inst->src[arg].stride *
-        brw_type_size_bytes(inst->src[arg].type)) % brw_type_size_bytes(entry->src.type) != 0)
+        brw_type_size_bytes(inst->src[arg].type)) %
+             brw_type_size_bytes(entry->src.type) !=
+          0)
       return false;
 
    if (has_source_modifiers) {
@@ -930,7 +929,7 @@ try_copy_propagate(brw_shader &s, brw_inst *inst,
     * component and suboffset.
     */
    inst->src[arg] = byte_offset(inst->src[arg],
-      component * entry_stride * brw_type_size_bytes(entry->src.type) + suboffset);
+                                component * entry_stride * brw_type_size_bytes(entry->src.type) + suboffset);
 
    if (has_source_modifiers && !is_logic_op(inst->opcode)) {
       if (entry->dst.type != inst->src[arg].type) {
@@ -1288,7 +1287,6 @@ try_constant_propagate_value(const intel_device_info *devinfo,
    return progress;
 }
 
-
 static bool
 try_constant_propagate(const struct intel_device_info *devinfo,
                        brw_inst *inst, acp_entry *entry, int arg)
@@ -1396,7 +1394,7 @@ opt_copy_propagation_local(brw_shader &s, linear_ctx *lin_ctx,
    const struct intel_device_info *devinfo = s.devinfo;
    bool progress = false;
 
-   foreach_inst_in_block(brw_inst, inst, block) {
+   foreach_inst_in_block (brw_inst, inst, block) {
       /* The non-defs copy propagation passes should not be called while
        * LOAD_REG instructions still exist.
        */
@@ -1477,8 +1475,7 @@ opt_copy_propagation_local(brw_shader &s, linear_ctx *lin_ctx,
             if (inst->src[i].file == VGRF ||
                 (inst->src[i].file == FIXED_GRF &&
                  inst->src[i].is_contiguous())) {
-               const brw_reg_type t = i < inst->header_size ?
-                  BRW_TYPE_UD : inst->src[i].type;
+               const brw_reg_type t = i < inst->header_size ? BRW_TYPE_UD : inst->src[i].type;
                brw_reg dst = byte_offset(retype(inst->dst, t), offset);
                if (!dst.equals(inst->src[i])) {
                   acp_entry *entry = linear_zalloc(lin_ctx, acp_entry);
@@ -1516,7 +1513,8 @@ brw_opt_copy_propagation(brw_shader &s)
    foreach_block (block, s.cfg) {
       progress = opt_copy_propagation_local(s, lin_ctx, block,
                                             out_acp[block->num],
-                                            s.max_polygons) || progress;
+                                            s.max_polygons) ||
+                 progress;
 
       /* If the destination of an ACP entry exists only within this block,
        * then there's no need to keep it for dataflow analysis.  We can delete
@@ -1533,7 +1531,7 @@ brw_opt_copy_propagation(brw_shader &s)
          assert((*iter)->dst.file == VGRF);
 
          brw_range block_range = ips.range(block);
-         brw_range vgrf_range  = live.vgrf_range[(*iter)->dst.nr];
+         brw_range vgrf_range = live.vgrf_range[(*iter)->dst.nr];
 
          if (block_range.contains(vgrf_range))
             out_acp[block->num].remove(*iter);
@@ -1644,9 +1642,7 @@ try_copy_propagate_def(brw_shader &s,
       if (inst->opcode == SHADER_OPCODE_SEND && inst->sources >= 4 &&
           val.file == VGRF) {
          int other_src = arg == 2 ? 3 : 2;
-         unsigned other_size = inst->src[other_src].file == VGRF ?
-                               s.alloc.sizes[inst->src[other_src].nr] :
-                               inst->size_read(devinfo, other_src);
+         unsigned other_size = inst->src[other_src].file == VGRF ? s.alloc.sizes[inst->src[other_src].nr] : inst->size_read(devinfo, other_src);
          unsigned prop_src_size = s.alloc.sizes[val.nr];
          if (other_size + prop_src_size > 15)
             return false;
@@ -1660,7 +1656,7 @@ try_copy_propagate_def(brw_shader &s,
 
       assert(inst->src[arg].stride == 0);
    } else if ((val.file == UNIFORM || !val.is_contiguous()) &&
-       (inst->is_send_from_grf() || inst->uses_indirect_addressing())) {
+              (inst->is_send_from_grf() || inst->uses_indirect_addressing())) {
       return false;
    }
 
@@ -1683,8 +1679,9 @@ try_copy_propagate_def(brw_shader &s,
    }
 
    const brw_reg_type dst_type = (has_source_modifiers &&
-                                  def->dst.type != inst->src[arg].type) ?
-      def->dst.type : inst->dst.type;
+                                  def->dst.type != inst->src[arg].type)
+                                    ? def->dst.type
+                                    : inst->dst.type;
 
    /* Bail if the result of composing both strides would exceed the
     * hardware limit.
@@ -1703,7 +1700,7 @@ try_copy_propagate_def(brw_shader &s,
    if (val.file == FIXED_GRF &&
        (inst->src[arg].stride > 4 ||
         inst->dst.component_size(inst->exec_size) >
-        inst->src[arg].component_size(inst->exec_size)))
+           inst->src[arg].component_size(inst->exec_size)))
       return false;
 
    /* Bail if the result of composing both strides cannot be expressed
@@ -1721,7 +1718,9 @@ try_copy_propagate_def(brw_shader &s,
     */
    if (entry_stride != 1 &&
        (inst->src[arg].stride *
-        brw_type_size_bytes(inst->src[arg].type)) % brw_type_size_bytes(val.type) != 0)
+        brw_type_size_bytes(inst->src[arg].type)) %
+             brw_type_size_bytes(val.type) !=
+          0)
       return false;
 
    /* From the Cherry Trail/Braswell PRMs, Volume 7: 3D Media GPGPU:
@@ -1924,7 +1923,7 @@ brw_opt_copy_propagation_defs(brw_shader &s)
    unsigned *uses_deleted = new unsigned[defs.count()]();
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       /* Try propagating into this instruction. */
       bool constant_progress = false;
 
@@ -1968,7 +1967,7 @@ brw_opt_copy_propagation_defs(brw_shader &s)
             find_value_for_offset(def, inst->src[i], inst->size_read(s.devinfo, i));
 
          if (val.file == IMM) {
-               if (try_constant_propagate_def(s.devinfo, def, val, inst, i)) {
+            if (try_constant_propagate_def(s.devinfo, def, val, inst, i)) {
                source_progress = true;
                constant_progress = true;
             }
@@ -2006,7 +2005,7 @@ brw_opt_copy_propagation_defs(brw_shader &s)
       s.invalidate_analysis(BRW_DEPENDENCY_INSTRUCTIONS);
    }
 
-   delete [] uses_deleted;
+   delete[] uses_deleted;
 
    return progress;
 }

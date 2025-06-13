@@ -30,12 +30,13 @@
 
 void state_pool_free_list_only_test(void);
 
-void state_pool_free_list_only_test(void)
+void
+state_pool_free_list_only_test(void)
 {
    const unsigned num_threads = 8;
    const unsigned states_per_thread = 1 << 12;
 
-   struct anv_physical_device physical_device = { };
+   struct anv_physical_device physical_device = {};
    struct anv_device device = {};
    struct anv_state_pool state_pool;
 

@@ -27,15 +27,15 @@
 extern "C" {
 #endif
 
-#define ASSERT(cond)                                                               \
-   do {                                                                            \
-      if (!(cond)) {                                                               \
-         FAIL_IN_GTEST(__FILE__, __LINE__, "Test assertion `" # cond               \
-                                           "` failed.");                           \
-      }                                                                            \
+#define ASSERT(cond)                                                              \
+   do {                                                                           \
+      if (!(cond)) {                                                              \
+         FAIL_IN_GTEST(__FILE__, __LINE__, "Test assertion `" #cond "` failed."); \
+      }                                                                           \
    } while (false)
 
-static inline void test_device_info_init(struct intel_device_info *info)
+static inline void
+test_device_info_init(struct intel_device_info *info)
 {
    info->mem_alignment = 4096;
 }

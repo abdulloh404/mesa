@@ -90,10 +90,10 @@ static void
 fold_multiplicands_of_MAD(brw_inst *inst)
 {
    assert(inst->opcode == BRW_OPCODE_MAD);
-   assert (inst->src[1].file == IMM &&
-           inst->src[2].file == IMM &&
-           !brw_type_is_vector_imm(inst->src[1].type) &&
-           !brw_type_is_vector_imm(inst->src[2].type));
+   assert(inst->src[1].file == IMM &&
+          inst->src[2].file == IMM &&
+          !brw_type_is_vector_imm(inst->src[1].type) &&
+          !brw_type_is_vector_imm(inst->src[2].type));
 
    if (brw_type_is_int(inst->src[1].type)) {
       const uint64_t imm1 = src_as_uint(inst->src[1]);
@@ -106,7 +106,7 @@ fold_multiplicands_of_MAD(brw_inst *inst)
                                                inst->src[2].type));
    } else {
       const double product = src_as_float(inst->src[1]) *
-         src_as_float(inst->src[2]);
+                             src_as_float(inst->src[2]);
 
       switch (brw_type_larger_of(inst->src[1].type,
                                  inst->src[2].type)) {
@@ -330,7 +330,7 @@ brw_opt_algebraic(brw_shader &s)
    const intel_device_info *devinfo = s.devinfo;
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (brw_opt_constant_fold_instruction(devinfo, inst)) {
          progress = true;
          continue;
@@ -339,7 +339,7 @@ brw_opt_algebraic(brw_shader &s)
       switch (inst->opcode) {
       case BRW_OPCODE_ADD:
          if (brw_type_is_int(inst->src[1].type) &&
-                    inst->src[1].is_zero()) {
+             inst->src[1].is_zero()) {
             inst->opcode = BRW_OPCODE_MOV;
             inst->resize_sources(1);
             progress = true;
@@ -436,7 +436,7 @@ brw_opt_algebraic(brw_shader &s)
          break;
 
       case BRW_OPCODE_MUL:
-         if (brw_type_is_int(inst->src[0].type)){
+         if (brw_type_is_int(inst->src[0].type)) {
             /* From the BDW PRM, Vol 2a, "mul - Multiply":
              *
              *    "When multiplying integer datatypes, if src0 is DW and src1
@@ -750,7 +750,7 @@ brw_opt_algebraic(brw_shader &s)
          break;
 
       default:
-	 break;
+         break;
       }
 
       /* Ensure that the correct source has the immediate value. 2-source

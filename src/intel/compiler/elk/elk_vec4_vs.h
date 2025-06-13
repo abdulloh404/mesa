@@ -27,9 +27,8 @@
 
 namespace elk {
 
-class vec4_vs_visitor : public vec4_visitor
-{
-public:
+class vec4_vs_visitor : public vec4_visitor {
+ public:
    vec4_vs_visitor(const struct elk_compiler *compiler,
                    const struct elk_compile_params *params,
                    const struct elk_vs_prog_key *key,
@@ -37,7 +36,7 @@ public:
                    const nir_shader *shader,
                    bool debug_enabled);
 
-protected:
+ protected:
    virtual void setup_payload();
    virtual void emit_prolog();
    virtual void emit_thread_end();
@@ -45,11 +44,11 @@ protected:
    virtual void emit_urb_slot(dst_reg reg, int varying);
    virtual vec4_instruction *emit_urb_write_opcode(bool complete);
 
-private:
+ private:
    int setup_attributes(int payload_reg);
 
    const struct elk_vs_prog_key *const key;
-   struct elk_vs_prog_data * const vs_prog_data;
+   struct elk_vs_prog_data *const vs_prog_data;
 };
 
 } /* namespace elk */

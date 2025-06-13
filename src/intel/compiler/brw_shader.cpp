@@ -88,9 +88,7 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
        * Owords (16-bytes) unit else keep per slot offset in oword unit for
        * previous platforms.
        */
-      const int output_vertex_size = devinfo->ver >= 20 ?
-                                     output_vertex_size_owords * 16 :
-                                     output_vertex_size_owords;
+      const int output_vertex_size = devinfo->ver >= 20 ? output_vertex_size_owords * 16 : output_vertex_size_owords;
       if (gs_vertex_count.file == IMM) {
          per_slot_offsets = brw_imm_ud(output_vertex_size *
                                        gs_vertex_count.ud);
@@ -244,7 +242,7 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
          abld.LOAD_PAYLOAD(srcs[URB_LOGICAL_SRC_DATA], sources, length, 0);
 
          brw_inst *inst = abld.emit(SHADER_OPCODE_URB_WRITE_LOGICAL, reg_undef,
-                                   srcs, ARRAY_SIZE(srcs));
+                                    srcs, ARRAY_SIZE(srcs));
 
          /* For Wa_1805992985 one needs additional write in the end. */
          if (intel_needs_workaround(devinfo, 1805992985) && stage == MESA_SHADER_TESS_EVAL)
@@ -291,7 +289,7 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
       srcs[URB_LOGICAL_SRC_COMPONENTS] = brw_imm_ud(1);
 
       brw_inst *inst = bld.emit(SHADER_OPCODE_URB_WRITE_LOGICAL, reg_undef,
-                               srcs, ARRAY_SIZE(srcs));
+                                srcs, ARRAY_SIZE(srcs));
       inst->eot = true;
       inst->offset = 1;
       return;
@@ -343,7 +341,7 @@ brw_shader::emit_urb_writes(const brw_reg &gs_vertex_count)
       srcs[URB_LOGICAL_SRC_COMPONENTS] = brw_imm_ud(4);
 
       brw_inst *inst = bld.exec_all().emit(SHADER_OPCODE_URB_WRITE_LOGICAL,
-                                          reg_undef, srcs, ARRAY_SIZE(srcs));
+                                           reg_undef, srcs, ARRAY_SIZE(srcs));
       inst->eot = true;
       inst->offset = 0;
    }
@@ -377,9 +375,9 @@ brw_shader::emit_cs_terminate()
 
    brw_reg srcs[4] = {
       brw_imm_ud(desc), /* desc */
-      brw_imm_ud(0), /* ex_desc */
-      payload,       /* payload */
-      brw_reg(),      /* payload2 */
+      brw_imm_ud(0),    /* ex_desc */
+      payload,          /* payload */
+      brw_reg(),        /* payload2 */
    };
 
    brw_inst *send = ubld.emit(SHADER_OPCODE_SEND, reg_undef, srcs, 4);
@@ -401,19 +399,19 @@ brw_shader::brw_shader(const struct brw_compiler *compiler,
                        unsigned dispatch_width,
                        bool needs_register_pressure,
                        bool debug_enabled)
-   : compiler(compiler), log_data(params->log_data),
-     devinfo(compiler->devinfo), nir(shader),
-     mem_ctx(params->mem_ctx),
-     cfg(NULL), stage(shader->info.stage),
-     debug_enabled(debug_enabled),
-     key(key), prog_data(prog_data),
-     live_analysis(this), regpressure_analysis(this),
-     performance_analysis(this), idom_analysis(this), def_analysis(this),
-     ip_ranges_analysis(this),
-     needs_register_pressure(needs_register_pressure),
-     dispatch_width(dispatch_width),
-     max_polygons(0),
-     api_subgroup_size(brw_nir_api_subgroup_size(shader, dispatch_width))
+    : compiler(compiler), log_data(params->log_data),
+      devinfo(compiler->devinfo), nir(shader),
+      mem_ctx(params->mem_ctx),
+      cfg(NULL), stage(shader->info.stage),
+      debug_enabled(debug_enabled),
+      key(key), prog_data(prog_data),
+      live_analysis(this), regpressure_analysis(this),
+      performance_analysis(this), idom_analysis(this), def_analysis(this),
+      ip_ranges_analysis(this),
+      needs_register_pressure(needs_register_pressure),
+      dispatch_width(dispatch_width),
+      max_polygons(0),
+      api_subgroup_size(brw_nir_api_subgroup_size(shader, dispatch_width))
 {
    init();
 }
@@ -426,19 +424,19 @@ brw_shader::brw_shader(const struct brw_compiler *compiler,
                        unsigned dispatch_width, unsigned max_polygons,
                        bool needs_register_pressure,
                        bool debug_enabled)
-   : compiler(compiler), log_data(params->log_data),
-     devinfo(compiler->devinfo), nir(shader),
-     mem_ctx(params->mem_ctx),
-     cfg(NULL), stage(shader->info.stage),
-     debug_enabled(debug_enabled),
-     key(&key->base), prog_data(&prog_data->base),
-     live_analysis(this), regpressure_analysis(this),
-     performance_analysis(this), idom_analysis(this), def_analysis(this),
-     ip_ranges_analysis(this),
-     needs_register_pressure(needs_register_pressure),
-     dispatch_width(dispatch_width),
-     max_polygons(max_polygons),
-     api_subgroup_size(brw_nir_api_subgroup_size(shader, dispatch_width))
+    : compiler(compiler), log_data(params->log_data),
+      devinfo(compiler->devinfo), nir(shader),
+      mem_ctx(params->mem_ctx),
+      cfg(NULL), stage(shader->info.stage),
+      debug_enabled(debug_enabled),
+      key(&key->base), prog_data(&prog_data->base),
+      live_analysis(this), regpressure_analysis(this),
+      performance_analysis(this), idom_analysis(this), def_analysis(this),
+      ip_ranges_analysis(this),
+      needs_register_pressure(needs_register_pressure),
+      dispatch_width(dispatch_width),
+      max_polygons(max_polygons),
+      api_subgroup_size(brw_nir_api_subgroup_size(shader, dispatch_width))
 {
    init();
    assert(api_subgroup_size == 0 ||
@@ -499,12 +497,12 @@ brw_shader::vfail(const char *format, va_list va)
 
    msg = ralloc_vasprintf(mem_ctx, format, va);
    msg = ralloc_asprintf(mem_ctx, "SIMD%d %s compile failed: %s\n",
-         dispatch_width, _mesa_shader_stage_to_abbrev(stage), msg);
+                         dispatch_width, _mesa_shader_stage_to_abbrev(stage), msg);
 
    this->fail_msg = msg;
 
    if (unlikely(debug_enabled)) {
-      fprintf(stderr, "%s",  msg);
+      fprintf(stderr, "%s", msg);
    }
 }
 
@@ -566,7 +564,7 @@ brw_barycentric_mode(const struct brw_wm_prog_key *key,
                      nir_intrinsic_instr *intr)
 {
    const glsl_interp_mode mode =
-      (enum glsl_interp_mode) nir_intrinsic_interp_mode(intr);
+      (enum glsl_interp_mode)nir_intrinsic_interp_mode(intr);
 
    /* Barycentric modes don't make sense for flat inputs. */
    assert(mode != INTERP_MODE_FLAT);
@@ -579,9 +577,7 @@ brw_barycentric_mode(const struct brw_wm_prog_key *key,
        * interpolation. We'll dynamically remap things so that the FS thread
        * payload is not affected.
        */
-      bary = key->persample_interp == INTEL_SOMETIMES ?
-             INTEL_BARYCENTRIC_PERSPECTIVE_SAMPLE :
-             INTEL_BARYCENTRIC_PERSPECTIVE_PIXEL;
+      bary = key->persample_interp == INTEL_SOMETIMES ? INTEL_BARYCENTRIC_PERSPECTIVE_SAMPLE : INTEL_BARYCENTRIC_PERSPECTIVE_PIXEL;
       break;
    case nir_intrinsic_load_barycentric_centroid:
       bary = INTEL_BARYCENTRIC_PERSPECTIVE_CENTROID;
@@ -597,7 +593,7 @@ brw_barycentric_mode(const struct brw_wm_prog_key *key,
    if (mode == INTERP_MODE_NOPERSPECTIVE)
       bary += 3;
 
-   return (enum intel_barycentric_mode) bary;
+   return (enum intel_barycentric_mode)bary;
 }
 
 /**
@@ -609,12 +605,12 @@ brw_barycentric_mode(const struct brw_wm_prog_key *key,
 bool
 brw_shader::mark_last_urb_write_with_eot()
 {
-   foreach_in_list_reverse(brw_inst, prev, &this->instructions) {
+   foreach_in_list_reverse (brw_inst, prev, &this->instructions) {
       if (prev->opcode == SHADER_OPCODE_URB_WRITE_LOGICAL) {
          prev->eot = true;
 
          /* Delete now dead instructions. */
-         foreach_in_list_reverse_safe(exec_node, dead, &this->instructions) {
+         foreach_in_list_reverse_safe (exec_node, dead, &this->instructions) {
             if (dead == prev)
                break;
             dead->remove();
@@ -680,9 +676,7 @@ brw_shader::assign_curb_setup()
           * parameter.
           */
          base_addr =
-            gl_shader_stage_is_rt(stage) ?
-            retype(bs_payload().inline_parameter, BRW_TYPE_UQ) :
-            retype(cs_payload().inline_parameter, BRW_TYPE_UQ);
+            gl_shader_stage_is_rt(stage) ? retype(bs_payload().inline_parameter, BRW_TYPE_UQ) : retype(cs_payload().inline_parameter, BRW_TYPE_UQ);
       } else {
          /* The base offset for our push data is passed in as R0.0[31:6]. We
           * have to mask off the bottom 6 bits.
@@ -730,26 +724,24 @@ brw_shader::assign_curb_setup()
             brw_imm_ud(0), /* desc */
             brw_imm_ud(0), /* ex_desc */
             addr,          /* payload */
-            brw_reg(),      /* payload2 */
+            brw_reg(),     /* payload2 */
          };
 
          brw_reg dest = retype(brw_vec8_grf(payload().num_regs + i, 0),
-                              BRW_TYPE_UD);
+                               BRW_TYPE_UD);
          brw_inst *send = ubld.emit(SHADER_OPCODE_SEND, dest, srcs, 4);
 
          send->sfid = BRW_SFID_UGM;
          uint32_t desc = lsc_msg_desc(devinfo, LSC_OP_LOAD,
                                       LSC_ADDR_SURFTYPE_FLAT,
-                                      pull_constants_a64 ?
-                                      LSC_ADDR_SIZE_A64 : LSC_ADDR_SIZE_A32,
+                                      pull_constants_a64 ? LSC_ADDR_SIZE_A64 : LSC_ADDR_SIZE_A32,
                                       LSC_DATA_SIZE_D32,
                                       num_regs * 8 /* num_channels */,
                                       true /* transpose */,
                                       LSC_CACHE(devinfo, LOAD, L1STATE_L3MOCS));
          send->header_size = 0;
          send->mlen = lsc_msg_addr_len(
-            devinfo, pull_constants_a64 ?
-            LSC_ADDR_SIZE_A64 : LSC_ADDR_SIZE_A32, 1);
+            devinfo, pull_constants_a64 ? LSC_ADDR_SIZE_A64 : LSC_ADDR_SIZE_A32, 1);
          send->size_written =
             lsc_msg_dest_len(devinfo, LSC_DATA_SIZE_D32, num_regs * 8) * REG_SIZE;
          assert((payload().num_regs + i + send->size_written / REG_SIZE) <=
@@ -769,16 +761,16 @@ brw_shader::assign_curb_setup()
    }
 
    /* Map the offsets in the UNIFORM file to fixed HW regs. */
-   foreach_block_and_inst(block, brw_inst, inst, cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, cfg) {
       for (unsigned int i = 0; i < inst->sources; i++) {
-	 if (inst->src[i].file == UNIFORM) {
+         if (inst->src[i].file == UNIFORM) {
             int uniform_nr = inst->src[i].nr + inst->src[i].offset / 4;
             int constant_nr;
             if (inst->src[i].nr >= UBO_START) {
                /* constant_nr is in 32-bit units, the rest are in bytes */
                constant_nr = ubo_push_start[inst->src[i].nr - UBO_START] +
                              inst->src[i].offset / 4;
-            } else if (uniform_nr >= 0 && uniform_nr < (int) uniforms) {
+            } else if (uniform_nr >= 0 && uniform_nr < (int)uniforms) {
                constant_nr = uniform_nr;
             } else {
                /* Section 5.11 of the OpenGL 4.1 spec says:
@@ -792,9 +784,9 @@ brw_shader::assign_curb_setup()
             assert(constant_nr / 8 < 64);
             used |= BITFIELD64_BIT(constant_nr / 8);
 
-	    struct brw_reg brw_reg = brw_vec1_grf(payload().num_regs +
-						  constant_nr / 8,
-						  constant_nr % 8);
+            struct brw_reg brw_reg = brw_vec1_grf(payload().num_regs +
+                                                     constant_nr / 8,
+                                                  constant_nr % 8);
             brw_reg.abs = inst->src[i].abs;
             brw_reg.negate = inst->src[i].negate;
 
@@ -806,7 +798,7 @@ brw_shader::assign_curb_setup()
             inst->src[i] = byte_offset(
                retype(brw_reg, inst->src[i].type),
                inst->src[i].offset % 4);
-	 }
+         }
       }
    }
 
@@ -818,7 +810,7 @@ brw_shader::assign_curb_setup()
       /* push_reg_mask_param is in 32-bit units */
       unsigned mask_param = prog_data->push_reg_mask_param;
       struct brw_reg mask = brw_vec1_grf(payload().num_regs + mask_param / 8,
-                                                              mask_param % 8);
+                                         mask_param % 8);
 
       brw_reg b32;
       for (unsigned i = 0; i < 64; i++) {
@@ -1012,7 +1004,7 @@ brw_compute_max_register_pressure(brw_shader &s)
 {
    const brw_register_pressure &rp = s.regpressure_analysis.require();
    uint32_t ip = 0, max_pressure = 0;
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       max_pressure = MAX2(max_pressure, rp.regs_live_at_ip[ip]);
       ip++;
    }
@@ -1027,10 +1019,10 @@ save_instruction_order(const struct cfg_t *cfg)
     * prevent dependencies between the different scheduling modes.
     */
    int num_insts = cfg->total_instructions;
-   brw_inst **inst_arr = new brw_inst * [num_insts];
+   brw_inst **inst_arr = new brw_inst *[num_insts];
 
    int ip = 0;
-   foreach_block_and_inst(block, brw_inst, inst, cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, cfg) {
       inst_arr[ip++] = inst;
    }
    assert(ip == num_insts);
@@ -1168,7 +1160,7 @@ brw_allocate_registers(brw_shader &s, bool allow_spilling)
 
    if (!allocated) {
       s.fail("Failure to register allocate.  Reduce number of "
-           "live scalar values to avoid this.");
+             "live scalar values to avoid this.");
    } else if (s.spilled_any_registers) {
       brw_shader_perf_log(s.compiler, s.log_data,
                           "%s shader triggered register spilling.  "
@@ -1260,8 +1252,7 @@ brw_cs_get_dispatch_info(const struct intel_device_info *devinfo,
    struct intel_cs_dispatch_info info = {};
 
    const unsigned *sizes =
-      override_local_size ? override_local_size :
-                            prog_data->local_size;
+      override_local_size ? override_local_size : prog_data->local_size;
 
    const int simd = brw_simd_select_for_workgroup_size(devinfo, prog_data, sizes);
    assert(simd >= 0 && simd < 3);
@@ -1287,7 +1278,8 @@ brw_shader_phase_update(brw_shader &s, enum brw_shader_phase phase)
    brw_validate(s);
 }
 
-bool brw_should_print_shader(const nir_shader *shader, uint64_t debug_flag, uint32_t source_hash)
+bool
+brw_should_print_shader(const nir_shader *shader, uint64_t debug_flag, uint32_t source_hash)
 {
    if (intel_shader_dump_filter && intel_shader_dump_filter != source_hash) {
       return false;
@@ -1318,7 +1310,8 @@ brw_allocate_vgrf(brw_shader &s, brw_reg_type type, unsigned count)
 {
    const unsigned unit = reg_unit(s.devinfo);
    const unsigned size = DIV_ROUND_UP(count * brw_type_size_bytes(type),
-                                      unit * REG_SIZE) * unit;
+                                      unit * REG_SIZE) *
+                         unit;
    return retype(brw_allocate_vgrf_units(s, size), type);
 }
 

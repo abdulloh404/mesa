@@ -130,8 +130,7 @@ isl_gfx8_choose_image_alignment_el(const struct isl_device *dev,
     *    -------------------------------------------------------------------
     */
    if (isl_surf_usage_is_depth(info->usage)) {
-      *image_align_el = info->format == ISL_FORMAT_R16_UNORM ?
-                        isl_extent3d(8, 4, 1) : isl_extent3d(4, 4, 1);
+      *image_align_el = info->format == ISL_FORMAT_R16_UNORM ? isl_extent3d(8, 4, 1) : isl_extent3d(4, 4, 1);
       return;
    } else if (isl_surf_usage_is_stencil(info->usage)) {
       *image_align_el = isl_extent3d(8, 8, 1);

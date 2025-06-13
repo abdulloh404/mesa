@@ -102,7 +102,10 @@ bool
 elk_opt_predicated_break(elk_backend_shader *s)
 {
    bool progress = false;
-   struct loop_continue_tracking state = { {0, }, 0 };
+   struct loop_continue_tracking state = {{
+                                             0,
+                                          },
+                                          0};
 
    foreach_block (block, s->cfg) {
       /* DO instructions, by definition, can only be found at the beginning of
@@ -180,12 +183,12 @@ elk_opt_predicated_break(elk_backend_shader *s)
        * one. Instead, promote the link to logical.
        */
       bool need_to_link = true;
-      foreach_list_typed(elk_bblock_link, link, link, &jump_block->children) {
+      foreach_list_typed (elk_bblock_link, link, link, &jump_block->children) {
          if (link->block == later_block) {
             assert(later_block->starts_with_control_flow());
 
             /* Update the link from later_block back to jump_block. */
-            foreach_list_typed(elk_bblock_link, parent_link, link, &later_block->parents) {
+            foreach_list_typed (elk_bblock_link, parent_link, link, &later_block->parents) {
                if (parent_link->block == jump_block) {
                   parent_link->kind = bblock_link_logical;
                }

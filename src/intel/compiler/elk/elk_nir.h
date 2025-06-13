@@ -48,7 +48,7 @@ elk_type_size_vec4_bytes(const struct glsl_type *type, bool bindless)
 
 /* Flags set in the instr->pass_flags field by i965 analysis passes */
 enum {
-   ELK_NIR_NON_BOOLEAN           = 0x0,
+   ELK_NIR_NON_BOOLEAN = 0x0,
 
    /* Indicates that the given instruction's destination is a boolean
     * value but that it needs to be resolved before it can be used.
@@ -74,7 +74,7 @@ enum {
     * until after the AND.  The result of the two CMP instructions is left
     * as ELK_NIR_BOOLEAN_UNRESOLVED.
     */
-   ELK_NIR_BOOLEAN_UNRESOLVED    = 0x2,
+   ELK_NIR_BOOLEAN_UNRESOLVED = 0x2,
 
    /* Indicates a that the given instruction's destination is a boolean
     * value that does not need a resolve.  For instance, if you AND two
@@ -82,10 +82,10 @@ enum {
     * values will be 0/~0 before we get them and the result of the AND is
     * also guaranteed to be 0/~0 and does not need a resolve.
     */
-   ELK_NIR_BOOLEAN_NO_RESOLVE    = 0x3,
+   ELK_NIR_BOOLEAN_NO_RESOLVE = 0x3,
 
    /* A mask to mask the boolean status values off of instr->pass_flags */
-   ELK_NIR_BOOLEAN_MASK          = 0x3,
+   ELK_NIR_BOOLEAN_MASK = 0x3,
 };
 
 void elk_nir_analyze_boolean_resolves(nir_shader *nir);
@@ -115,8 +115,7 @@ static inline bool
 elk_nir_ubo_surface_index_is_pushable(nir_src src)
 {
    nir_intrinsic_instr *intrin =
-      src.ssa->parent_instr->type == nir_instr_type_intrinsic ?
-      nir_instr_as_intrinsic(src.ssa->parent_instr) : NULL;
+      src.ssa->parent_instr->type == nir_instr_type_intrinsic ? nir_instr_as_intrinsic(src.ssa->parent_instr) : NULL;
 
    if (intrin && intrin->intrinsic == nir_intrinsic_resource_intel) {
       return (nir_intrinsic_resource_access_intel(intrin) &
@@ -258,16 +257,16 @@ nir_shader *elk_nir_create_passthrough_tcs(void *mem_ctx,
                                            const struct elk_compiler *compiler,
                                            const struct elk_tcs_prog_key *key);
 
-#define ELK_NIR_FRAG_OUTPUT_INDEX_SHIFT 0
-#define ELK_NIR_FRAG_OUTPUT_INDEX_MASK INTEL_MASK(0, 0)
+#define ELK_NIR_FRAG_OUTPUT_INDEX_SHIFT    0
+#define ELK_NIR_FRAG_OUTPUT_INDEX_MASK     INTEL_MASK(0, 0)
 #define ELK_NIR_FRAG_OUTPUT_LOCATION_SHIFT 1
-#define ELK_NIR_FRAG_OUTPUT_LOCATION_MASK INTEL_MASK(31, 1)
+#define ELK_NIR_FRAG_OUTPUT_LOCATION_MASK  INTEL_MASK(31, 1)
 
 bool elk_nir_move_interpolation_to_top(nir_shader *nir);
 nir_def *elk_nir_load_global_const(nir_builder *b,
-                                       nir_intrinsic_instr *load_uniform,
-                                       nir_def *base_addr,
-                                       unsigned off);
+                                   nir_intrinsic_instr *load_uniform,
+                                   nir_def *base_addr,
+                                   unsigned off);
 
 const struct glsl_type *elk_nir_get_var_type(const struct nir_shader *nir,
                                              nir_variable *var);

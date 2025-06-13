@@ -26,7 +26,8 @@
 
 void block_pool_grow_first_test(void);
 
-void block_pool_grow_first_test(void)
+void
+block_pool_grow_first_test(void)
 {
    struct anv_physical_device physical_device = {
       .use_softpin = true,

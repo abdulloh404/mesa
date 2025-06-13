@@ -176,8 +176,7 @@ struct oa_sample_buf {
  * applications may expect to allocate enough objects to be able to
  * query around all draw calls in a frame.
  */
-struct intel_perf_query_object
-{
+struct intel_perf_query_object {
    const struct intel_perf_query_info *queryinfo;
 
    /* See query->kind to know which state below is in use... */
@@ -239,9 +238,9 @@ struct intel_perf_query_object
 struct intel_perf_context {
    struct intel_perf_config *perf;
 
-   void * mem_ctx; /* ralloc context */
-   void * ctx;  /* driver context (eg, brw_context) */
-   void * bufmgr;
+   void *mem_ctx; /* ralloc context */
+   void *ctx;     /* driver context (eg, brw_context) */
+   void *bufmgr;
    const struct intel_device_info *devinfo;
 
    uint32_t hw_ctx;
@@ -308,8 +307,7 @@ static bool
 inc_n_users(struct intel_perf_context *perf_ctx)
 {
    if (perf_ctx->n_oa_users == 0 &&
-       intel_perf_stream_set_state(perf_ctx->perf, perf_ctx->oa_stream_fd, true) < 0)
-   {
+       intel_perf_stream_set_state(perf_ctx->perf, perf_ctx->oa_stream_fd, true) < 0) {
       return false;
    }
    ++perf_ctx->n_oa_users;
@@ -327,8 +325,7 @@ dec_n_users(struct intel_perf_context *perf_ctx)
     */
    --perf_ctx->n_oa_users;
    if (perf_ctx->n_oa_users == 0 &&
-       intel_perf_stream_set_state(perf_ctx->perf, perf_ctx->oa_stream_fd, false) < 0)
-   {
+       intel_perf_stream_set_state(perf_ctx->perf, perf_ctx->oa_stream_fd, false) < 0) {
       DBG("WARNING: Error disabling gen perf stream: %m\n");
    }
 }
@@ -343,7 +340,7 @@ intel_perf_close(struct intel_perf_context *perfquery,
    }
    if (query && query->kind == INTEL_PERF_QUERY_TYPE_RAW) {
       struct intel_perf_query_info *raw_query =
-         (struct intel_perf_query_info *) query;
+         (struct intel_perf_query_info *)query;
       raw_query->oa_metrics_set_id = 0;
    }
 }
@@ -394,18 +391,18 @@ get_metric_id(struct intel_perf_config *perf,
     * ID when it's already loaded.
     */
    if (query->oa_metrics_set_id != 0) {
-      DBG("Raw query '%s' guid=%s using cached ID: %"PRIu64"\n",
+      DBG("Raw query '%s' guid=%s using cached ID: %" PRIu64 "\n",
           query->name, query->guid, query->oa_metrics_set_id);
       return query->oa_metrics_set_id;
    }
 
    struct intel_perf_query_info *raw_query = (struct intel_perf_query_info *)query;
    if (!intel_perf_load_metric_id(perf, query->guid,
-                                &raw_query->oa_metrics_set_id)) {
+                                  &raw_query->oa_metrics_set_id)) {
       DBG("Unable to read query guid=%s ID, falling back to test config\n", query->guid);
       raw_query->oa_metrics_set_id = perf->fallback_raw_oa_metric;
    } else {
-      DBG("Raw query '%s'guid=%s loaded ID: %"PRIu64"\n",
+      DBG("Raw query '%s'guid=%s loaded ID: %" PRIu64 "\n",
           query->name, query->guid, query->oa_metrics_set_id);
    }
    return query->oa_metrics_set_id;
@@ -443,9 +440,8 @@ reap_old_sample_buffers(struct intel_perf_context *perf_ctx)
     * the list so we always have a node to reference when we Begin
     * a new query.
     */
-   foreach_list_typed_safe(struct oa_sample_buf, buf, link,
-                           &perf_ctx->sample_buffers)
-   {
+   foreach_list_typed_safe (struct oa_sample_buf, buf, link,
+                            &perf_ctx->sample_buffers) {
       if (buf->refcount == 0 && buf != tail_buf) {
          exec_node_remove(&buf->link);
          exec_list_push_head(&perf_ctx->free_sample_buffers, &buf->link);
@@ -457,13 +453,12 @@ reap_old_sample_buffers(struct intel_perf_context *perf_ctx)
 static void
 free_sample_bufs(struct intel_perf_context *perf_ctx)
 {
-   foreach_list_typed_safe(struct oa_sample_buf, buf, link,
-                           &perf_ctx->free_sample_buffers)
+   foreach_list_typed_safe (struct oa_sample_buf, buf, link,
+                            &perf_ctx->free_sample_buffers)
       ralloc_free(buf);
 
    exec_list_make_empty(&perf_ctx->free_sample_buffers);
 }
-
 
 struct intel_perf_query_object *
 intel_perf_new_query(struct intel_perf_context *perf_ctx, unsigned query_index)
@@ -515,7 +510,7 @@ intel_perf_active_queries(struct intel_perf_context *perf_ctx,
    }
 }
 
-const struct intel_perf_query_info*
+const struct intel_perf_query_info *
 intel_perf_query_info(const struct intel_perf_query_object *query)
 {
    return query->queryinfo;
@@ -525,7 +520,7 @@ struct intel_perf_context *
 intel_perf_new_context(void *parent)
 {
    struct intel_perf_context *ctx = rzalloc(parent, struct intel_perf_context);
-   if (! ctx)
+   if (!ctx)
       fprintf(stderr, "%s: failed to alloc context\n", __func__);
    return ctx;
 }
@@ -536,7 +531,8 @@ intel_perf_config(struct intel_perf_context *ctx)
    return ctx->perf;
 }
 
-void intel_perf_free_context(struct intel_perf_context *perf_ctx)
+void
+intel_perf_free_context(struct intel_perf_context *perf_ctx)
 {
    ralloc_free(perf_ctx);
 }
@@ -544,9 +540,9 @@ void intel_perf_free_context(struct intel_perf_context *perf_ctx)
 void
 intel_perf_init_context(struct intel_perf_context *perf_ctx,
                         struct intel_perf_config *perf_cfg,
-                        void * mem_ctx, /* ralloc context */
-                        void * ctx,  /* driver context (eg, brw_context) */
-                        void * bufmgr,  /* eg brw_bufmgr */
+                        void *mem_ctx, /* ralloc context */
+                        void *ctx,     /* driver context (eg, brw_context) */
+                        void *bufmgr,  /* eg brw_bufmgr */
                         const struct intel_device_info *devinfo,
                         uint32_t hw_ctx,
                         int drm_fd)
@@ -602,10 +598,10 @@ intel_perf_init_context(struct intel_perf_context *perf_ctx,
       a_counter_in_bits = 40;
 
    uint64_t overflow_period = pow(2, a_counter_in_bits) / (perf_cfg->sys_vars.n_eus *
-       /* drop 1GHz freq to have units in nanoseconds */
-       2);
+                                                           /* drop 1GHz freq to have units in nanoseconds */
+                                                           2);
 
-   DBG("A counter overflow period: %"PRIu64"ns, %"PRIu64"ms (n_eus=%"PRIu64")\n",
+   DBG("A counter overflow period: %" PRIu64 "ns, %" PRIu64 "ms (n_eus=%" PRIu64 ")\n",
        overflow_period, overflow_period / 1000000ul, perf_cfg->sys_vars.n_eus);
 
    int period_exponent = 0;
@@ -627,8 +623,8 @@ intel_perf_init_context(struct intel_perf_context *perf_ctx,
    if (period_exponent == 0) {
       DBG("WARNING: enable to find a sampling exponent\n");
    } else {
-      DBG("OA sampling exponent: %i ~= %"PRIu64"ms\n", period_exponent,
-            prev_sample_period / 1000000ul);
+      DBG("OA sampling exponent: %i ~= %" PRIu64 "ms\n", period_exponent,
+          prev_sample_period / 1000000ul);
    }
 }
 
@@ -644,8 +640,7 @@ add_to_unaccumulated_query_list(struct intel_perf_context *perf_ctx,
                                 struct intel_perf_query_object *obj)
 {
    if (perf_ctx->unaccumulated_elements >=
-       perf_ctx->unaccumulated_array_size)
-   {
+       perf_ctx->unaccumulated_array_size) {
       perf_ctx->unaccumulated_array_size *= 1.5;
       perf_ctx->unaccumulated =
          reralloc(perf_ctx->mem_ctx, perf_ctx->unaccumulated,
@@ -698,7 +693,7 @@ snapshot_query_layout(struct intel_perf_context *perf_ctx,
          perf_cfg->vtbl.emit_mi_report_perf_count(perf_ctx->ctx, query->oa.bo,
                                                   offset + field->location,
                                                   query->oa.begin_report_id +
-                                                  (end_snapshot ? 1 : 0));
+                                                     (end_snapshot ? 1 : 0));
          break;
       case INTEL_PERF_QUERY_FIELD_TYPE_SRM_PERFCNT:
       case INTEL_PERF_QUERY_FIELD_TYPE_SRM_RPSTAT:
@@ -779,7 +774,7 @@ intel_perf_begin_query(struct intel_perf_context *perf_ctx,
           perf_ctx->current_oa_metrics_set_id != metric_id) {
 
          if (perf_ctx->n_oa_users != 0) {
-            DBG("WARNING: Begin failed already using perf config=%i/%"PRIu64"\n",
+            DBG("WARNING: Begin failed already using perf config=%i/%" PRIu64 "\n",
                 perf_ctx->current_oa_metrics_set_id, metric_id);
             return false;
          } else
@@ -791,8 +786,8 @@ intel_perf_begin_query(struct intel_perf_context *perf_ctx,
          assert(perf_ctx->period_exponent != 0);
 
          if (!intel_perf_open(perf_ctx, metric_id, queryinfo->oa_format,
-                            perf_ctx->period_exponent, perf_ctx->drm_fd,
-                            perf_ctx->hw_ctx, false))
+                              perf_ctx->period_exponent, perf_ctx->drm_fd,
+                              perf_ctx->hw_ctx, false))
             return false;
       } else {
          assert(perf_ctx->current_oa_metrics_set_id == metric_id &&
@@ -921,7 +916,8 @@ intel_perf_end_query(struct intel_perf_context *perf_ctx,
    }
 }
 
-bool intel_perf_oa_stream_ready(struct intel_perf_context *perf_ctx)
+bool
+intel_perf_oa_stream_ready(struct intel_perf_context *perf_ctx)
 {
    struct pollfd pfd;
 
@@ -942,7 +938,7 @@ bool intel_perf_oa_stream_ready(struct intel_perf_context *perf_ctx)
 
 ssize_t
 intel_perf_read_oa_stream(struct intel_perf_context *perf_ctx,
-                          void* buf,
+                          void *buf,
                           size_t nbytes)
 {
    return intel_perf_stream_read_samples(perf_ctx->perf, perf_ctx->oa_stream_fd,
@@ -1001,7 +997,7 @@ read_oa_samples_until(struct intel_perf_context *perf_ctx,
             return OA_READ_STATUS_UNFINISHED;
 
          if ((last_timestamp - start_timestamp) <
-              (end_timestamp - start_timestamp))
+             (end_timestamp - start_timestamp))
             return OA_READ_STATUS_UNFINISHED;
 
          return OA_READ_STATUS_FINISHED;
@@ -1014,8 +1010,8 @@ read_oa_samples_until(struct intel_perf_context *perf_ctx,
       offset = 0;
       while (offset < buf->len) {
          const struct intel_perf_record_header *header =
-            (const struct intel_perf_record_header *) &buf->buf[offset];
-         uint32_t *report = (uint32_t *) (header + 1);
+            (const struct intel_perf_record_header *)&buf->buf[offset];
+         uint32_t *report = (uint32_t *)(header + 1);
 
          if (header->type == INTEL_PERF_RECORD_TYPE_SAMPLE)
             last_timestamp = report[1];
@@ -1059,11 +1055,11 @@ read_oa_samples_for_query(struct intel_perf_context *perf_ctx,
    end = query->oa.map + perf_ctx->perf->query_layout.size;
 
    if (start[0] != query->oa.begin_report_id) {
-      DBG("Spurious start report id=%"PRIu32"\n", start[0]);
+      DBG("Spurious start report id=%" PRIu32 "\n", start[0]);
       return true;
    }
    if (end[0] != (query->oa.begin_report_id + 1)) {
-      DBG("Spurious end report id=%"PRIu32"\n", end[0]);
+      DBG("Spurious end report id=%" PRIu32 "\n", end[0]);
       return true;
    }
 
@@ -1250,11 +1246,11 @@ accumulate_oa_reports(struct intel_perf_context *perf_ctx,
    end = query->oa.map + perf_ctx->perf->query_layout.size;
 
    if (start[0] != query->oa.begin_report_id) {
-      DBG("Spurious start report id=%"PRIu32"\n", start[0]);
+      DBG("Spurious start report id=%" PRIu32 "\n", start[0]);
       goto error;
    }
    if (end[0] != (query->oa.begin_report_id + 1)) {
-      DBG("Spurious end report id=%"PRIu32"\n", end[0]);
+      DBG("Spurious end report id=%" PRIu32 "\n", end[0]);
       goto error;
    }
 
@@ -1277,10 +1273,9 @@ accumulate_oa_reports(struct intel_perf_context *perf_ctx,
     */
    first_samples_node = query->oa.samples_head->next;
 
-   foreach_list_typed_from(struct oa_sample_buf, buf, link,
-                           &perf_ctx->sample_buffers,
-                           first_samples_node)
-   {
+   foreach_list_typed_from (struct oa_sample_buf, buf, link,
+                            &perf_ctx->sample_buffers,
+                            first_samples_node) {
       int offset = 0;
 
       while (offset < buf->len) {
@@ -1302,7 +1297,7 @@ accumulate_oa_reports(struct intel_perf_context *perf_ctx,
              * (Note: takes care to allow overflow of 32bit timestamps)
              */
             if (intel_device_info_timebase_scale(devinfo,
-                                               report[1] - start[1]) > 5000000000) {
+                                                 report[1] - start[1]) > 5000000000) {
                continue;
             }
 
@@ -1310,7 +1305,7 @@ accumulate_oa_reports(struct intel_perf_context *perf_ctx,
              * (Note: takes care to allow overflow of 32bit timestamps)
              */
             if (intel_device_info_timebase_scale(devinfo,
-                                               report[1] - end[1]) <= 5000000000) {
+                                                 report[1] - end[1]) <= 5000000000) {
                goto end;
             }
 
@@ -1328,7 +1323,7 @@ accumulate_oa_reports(struct intel_perf_context *perf_ctx,
                 * the report says the report ID is valid.
                 */
                report_ctx_match = oa_report_ctx_id_valid(devinfo, report) &&
-                  report[2] == start[2];
+                                  report[2] == start[2];
                if (report_ctx_match)
                   out_duration = 0;
                else
@@ -1352,8 +1347,8 @@ accumulate_oa_reports(struct intel_perf_context *perf_ctx,
 
             if (add) {
                intel_perf_query_result_accumulate(&query->oa.result,
-                                                query->queryinfo,
-                                                last, report);
+                                                  query->queryinfo,
+                                                  last, report);
             } else {
                /* We're not adding the delta because we've identified it's not
                 * for the context we filter for. We can consider that the
@@ -1369,11 +1364,11 @@ accumulate_oa_reports(struct intel_perf_context *perf_ctx,
          }
 
          case INTEL_PERF_RECORD_TYPE_OA_BUFFER_LOST:
-             DBG("perf: OA error: all reports lost\n");
-             goto error;
+            DBG("perf: OA error: all reports lost\n");
+            goto error;
          case INTEL_PERF_RECORD_TYPE_OA_REPORT_LOST:
-             DBG("perf: OA report lost\n");
-             break;
+            DBG("perf: OA report lost\n");
+            break;
          }
       }
    }
@@ -1381,7 +1376,7 @@ accumulate_oa_reports(struct intel_perf_context *perf_ctx,
 end:
 
    intel_perf_query_result_accumulate(&query->oa.result, query->queryinfo,
-                                    last, end);
+                                      last, end);
 
    query->oa.results_accumulated = true;
    drop_from_unaccumulated_query_list(perf_ctx, query);
@@ -1551,10 +1546,10 @@ intel_perf_get_query_data(struct intel_perf_context *perf_ctx,
          uint32_t *begin_report = query->oa.map;
          uint32_t *end_report = query->oa.map + perf_cfg->query_layout.size;
          intel_perf_query_result_accumulate_fields(&query->oa.result,
-                                                 query->queryinfo,
-                                                 begin_report,
-                                                 end_report,
-                                                 true /* no_oa_accumulate */);
+                                                   query->queryinfo,
+                                                   begin_report,
+                                                   end_report,
+                                                   true /* no_oa_accumulate */);
          accumulate_oa_reports(perf_ctx, query);
          assert(query->oa.results_accumulated);
 
@@ -1567,8 +1562,8 @@ intel_perf_get_query_data(struct intel_perf_context *perf_ctx,
          const struct intel_device_info *devinfo = perf_ctx->devinfo;
 
          written = intel_perf_query_result_write_mdapi((uint8_t *)data, data_size,
-                                                     devinfo, query->queryinfo,
-                                                     &query->oa.result);
+                                                       devinfo, query->queryinfo,
+                                                       &query->oa.result);
       }
       break;
 

@@ -73,9 +73,9 @@ intel_calculate_guardband_size(uint32_t x_min, uint32_t x_max,
     */
    if (GFX_VER == 6 && (x_min & 1 || x_max & 1 || y_min & 1 || y_max & 1)) {
       *xmin = -1.0f;
-      *xmax =  1.0f;
+      *xmax = 1.0f;
       *ymin = -1.0f;
-      *ymax =  1.0f;
+      *ymax = 1.0f;
       return;
    }
 

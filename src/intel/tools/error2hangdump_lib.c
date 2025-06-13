@@ -14,7 +14,7 @@ write_header(FILE *f)
       .base = {
          .type = INTEL_HANG_DUMP_BLOCK_TYPE_HEADER,
       },
-      .magic   = INTEL_HANG_DUMP_MAGIC,
+      .magic = INTEL_HANG_DUMP_MAGIC,
       .version = INTEL_HANG_DUMP_VERSION,
    };
 
@@ -32,8 +32,8 @@ write_buffer(FILE *f,
       .base = {
          .type = INTEL_HANG_DUMP_BLOCK_TYPE_BO,
       },
-      .offset  = offset,
-      .size    = size,
+      .offset = offset,
+      .size = size,
    };
    snprintf(header.name, sizeof(header.name), "%s", name);
 
@@ -48,7 +48,7 @@ write_hw_image_buffer(FILE *f, const void *data, uint64_t size)
       .base = {
          .type = INTEL_HANG_DUMP_BLOCK_TYPE_HW_IMAGE,
       },
-      .size    = size,
+      .size = size,
    };
 
    fwrite(&header, sizeof(header), 1, f);
@@ -62,7 +62,7 @@ write_exec(FILE *f, uint64_t offset)
       .base = {
          .type = INTEL_HANG_DUMP_BLOCK_TYPE_EXEC,
       },
-      .offset  = offset,
+      .offset = offset,
    };
 
    fwrite(&header, sizeof(header), 1, f);

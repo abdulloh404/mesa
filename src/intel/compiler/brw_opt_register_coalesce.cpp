@@ -53,9 +53,7 @@ is_nop_mov(const brw_inst *inst)
          if (!dst.equals(inst->src[i])) {
             return false;
          }
-         dst.offset += (i < inst->header_size ? REG_SIZE :
-                        inst->exec_size * dst.stride *
-                        brw_type_size_bytes(inst->src[i].type));
+         dst.offset += (i < inst->header_size ? REG_SIZE : inst->exec_size * dst.stride * brw_type_size_bytes(inst->src[i].type));
       }
       return true;
    } else if (inst->opcode == BRW_OPCODE_MOV) {
@@ -119,7 +117,7 @@ can_coalesce_vars(const intel_device_info *devinfo,
    brw_range intersection = intersect(dst_range, src_range);
    assert(!intersection.is_empty());
 
-   foreach_block(scan_block, cfg) {
+   foreach_block (scan_block, cfg) {
       if (ips.range(scan_block).last() < intersection.start)
          continue;
 
@@ -127,7 +125,7 @@ can_coalesce_vars(const intel_device_info *devinfo,
 
       bool seen_src_write = false;
       bool seen_copy = false;
-      foreach_inst_in_block(brw_inst, scan_inst, scan_block) {
+      foreach_inst_in_block (brw_inst, scan_inst, scan_block) {
          scan_ip++;
 
          /* Ignore anything before the intersection of the live ranges */
@@ -197,7 +195,7 @@ would_violate_eot_restriction(brw_shader &s,
                               unsigned dst_reg, unsigned src_reg)
 {
    if (s.alloc.sizes[dst_reg] > s.alloc.sizes[src_reg]) {
-      foreach_inst_in_block_reverse(brw_inst, send, cfg->last_block()) {
+      foreach_inst_in_block_reverse (brw_inst, send, cfg->last_block()) {
          if (send->opcode != SHADER_OPCODE_SEND || !send->eot)
             continue;
 
@@ -207,8 +205,9 @@ would_violate_eot_restriction(brw_shader &s,
             const unsigned s2 =
                send->src[2].file == VGRF ? s.alloc.sizes[send->src[2].nr] : 0;
             const unsigned s3 = send->sources >= 4 &&
-               send->src[3].file == VGRF ?
-               s.alloc.sizes[send->src[3].nr] : 0;
+                                      send->src[3].file == VGRF
+                                   ? s.alloc.sizes[send->src[3].nr]
+                                   : 0;
 
             const unsigned increase =
                s.alloc.sizes[dst_reg] - s.alloc.sizes[src_reg];
@@ -240,7 +239,7 @@ brw_opt_register_coalesce(brw_shader &s)
    int *src_var = new int[live.max_vgrf_size];
    const brw_def_analysis &defs = s.def_analysis.require();
 
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       if (!is_coalesce_candidate(&s, inst))
          continue;
 
@@ -268,7 +267,7 @@ brw_opt_register_coalesce(brw_shader &s)
          src_reg = inst->src[0].nr;
 
          src_size = s.alloc.sizes[inst->src[0].nr];
-         assert(src_size <= (int) live.max_vgrf_size);
+         assert(src_size <= (int)live.max_vgrf_size);
 
          channels_remaining = src_size;
          memset(mov, 0, sizeof(*mov) * live.max_vgrf_size);
@@ -356,12 +355,12 @@ brw_opt_register_coalesce(brw_shader &s)
          }
       }
 
-      foreach_block_and_inst(block, brw_inst, scan_inst, s.cfg) {
+      foreach_block_and_inst (block, brw_inst, scan_inst, s.cfg) {
          if (scan_inst->dst.file == VGRF &&
              scan_inst->dst.nr == src_reg) {
             scan_inst->dst.nr = dst_reg;
             scan_inst->dst.offset = scan_inst->dst.offset % REG_SIZE +
-               dst_reg_offset[scan_inst->dst.offset / REG_SIZE] * REG_SIZE;
+                                    dst_reg_offset[scan_inst->dst.offset / REG_SIZE] * REG_SIZE;
          }
 
          for (int j = 0; j < scan_inst->sources; j++) {
@@ -369,7 +368,7 @@ brw_opt_register_coalesce(brw_shader &s)
                 scan_inst->src[j].nr == src_reg) {
                scan_inst->src[j].nr = dst_reg;
                scan_inst->src[j].offset = scan_inst->src[j].offset % REG_SIZE +
-                  dst_reg_offset[scan_inst->src[j].offset / REG_SIZE] * REG_SIZE;
+                                          dst_reg_offset[scan_inst->src[j].offset / REG_SIZE] * REG_SIZE;
             }
          }
       }

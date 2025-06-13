@@ -65,22 +65,22 @@ struct elk_disasm_info {
 
 void
 elk_dump_assembly(void *assembly, int start_offset, int end_offset,
-              struct elk_disasm_info *disasm, const unsigned *block_latency);
+                  struct elk_disasm_info *disasm, const unsigned *block_latency);
 
 struct elk_disasm_info *
 elk_disasm_initialize(const struct elk_isa_info *isa,
-                  const struct elk_cfg_t *cfg);
+                      const struct elk_cfg_t *cfg);
 
 struct inst_group *
 elk_disasm_new_inst_group(struct elk_disasm_info *disasm, unsigned offset);
 
 void
 elk_disasm_annotate(struct elk_disasm_info *disasm,
-                struct elk_backend_instruction *inst, unsigned offset);
+                    struct elk_backend_instruction *inst, unsigned offset);
 
 void
 elk_disasm_insert_error(struct elk_disasm_info *disasm, unsigned offset,
-                    unsigned inst_size, const char *error);
+                        unsigned inst_size, const char *error);
 
 #ifdef __cplusplus
 } /* extern "C" */

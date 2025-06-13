@@ -57,7 +57,7 @@ aub_viewer_print_group(struct aub_viewer_decode_ctx *ctx,
 {
    struct intel_field_iterator iter;
    int last_dword = -1;
-   const uint32_t *p = (const uint32_t *) map;
+   const uint32_t *p = (const uint32_t *)map;
 
    intel_field_iterator_init(&iter, group, p, 0, false);
    while (intel_field_iterator_next(&iter)) {
@@ -75,7 +75,8 @@ aub_viewer_print_group(struct aub_viewer_decode_ctx *ctx,
       if (!intel_field_is_header(iter.field)) {
          if (ctx->decode_cfg->field_filter.PassFilter(iter.name)) {
             if (iter.field->type.kind == intel_type::INTEL_TYPE_BOOL && iter.raw_value) {
-               ImGui::Text("%s: ", iter.name); ImGui::SameLine();
+               ImGui::Text("%s: ", iter.name);
+               ImGui::SameLine();
                ImGui::TextColored(ctx->cfg->boolean_color, "true");
             } else {
                ImGui::Text("%s: %s", iter.name, iter.value);
@@ -94,7 +95,7 @@ aub_viewer_print_group(struct aub_viewer_decode_ctx *ctx,
 static struct intel_batch_decode_bo
 ctx_get_bo(struct aub_viewer_decode_ctx *ctx, bool ppgtt, uint64_t addr)
 {
-   if (intel_spec_get_gen(ctx->spec) >= intel_make_gen(8,0)) {
+   if (intel_spec_get_gen(ctx->spec) >= intel_make_gen(8, 0)) {
       /* On Broadwell and above, we have 48-bit addresses which consume two
        * dwords.  Some packets require that these get stored in a "canonical
        * form" which means that bit 47 is sign-extended through the upper
@@ -106,7 +107,7 @@ ctx_get_bo(struct aub_viewer_decode_ctx *ctx, bool ppgtt, uint64_t addr)
 
    struct intel_batch_decode_bo bo = ctx->get_bo(ctx->user_data, ppgtt, addr);
 
-   if (intel_spec_get_gen(ctx->spec) >= intel_make_gen(8,0))
+   if (intel_spec_get_gen(ctx->spec) >= intel_make_gen(8, 0))
       bo.addr &= (~0ull >> 16);
 
    /* We may actually have an offset into the bo */
@@ -222,7 +223,7 @@ dump_binding_table(struct aub_viewer_decode_ctx *ctx, uint32_t offset, int count
       return;
    }
 
-   const uint32_t *pointers = (const uint32_t *) bind_bo.map;
+   const uint32_t *pointers = (const uint32_t *)bind_bo.map;
    for (int i = 0; i < count; i++) {
       if (pointers[i] == 0)
          continue;
@@ -238,7 +239,7 @@ dump_binding_table(struct aub_viewer_decode_ctx *ctx, uint32_t offset, int count
          continue;
       }
 
-      const uint8_t *state = (const uint8_t *) bo.map + (addr - bo.addr);
+      const uint8_t *state = (const uint8_t *)bo.map + (addr - bo.addr);
       if (ImGui::TreeNodeEx(&pointers[i], ImGuiTreeNodeFlags_Framed,
                             "pointer %u: %012x", i, pointers[i])) {
          aub_viewer_print_group(ctx, strct, addr, state);
@@ -254,7 +255,7 @@ dump_samplers(struct aub_viewer_decode_ctx *ctx, uint32_t offset, int count)
 
    uint64_t state_addr = ctx->dynamic_base + offset;
    struct intel_batch_decode_bo bo = ctx_get_bo(ctx, true, state_addr);
-   const uint8_t *state_map = (const uint8_t *) bo.map;
+   const uint8_t *state_map = (const uint8_t *)bo.map;
 
    if (state_map == NULL) {
       ImGui::TextColored(ctx->cfg->missing_color,
@@ -308,7 +309,7 @@ handle_media_interface_descriptor_load(struct aub_viewer_decode_ctx *ctx,
 
    uint64_t desc_addr = ctx->dynamic_base + descriptor_offset;
    struct intel_batch_decode_bo bo = ctx_get_bo(ctx, true, desc_addr);
-   const uint32_t *desc_map = (const uint32_t *) bo.map;
+   const uint32_t *desc_map = (const uint32_t *)bo.map;
 
    if (desc_map == NULL) {
       ImGui::TextColored(ctx->cfg->missing_color,
@@ -444,7 +445,7 @@ handle_3dstate_index_buffer(struct aub_viewer_decode_ctx *ctx,
       return;
    }
 
-   const uint8_t *m = (const uint8_t *) ib.map;
+   const uint8_t *m = (const uint8_t *)ib.map;
    const uint8_t *ib_end = m + MIN2(ib.size, ib_size);
    for (int i = 0; m < ib_end && i < 10; i++) {
       switch (format) {
@@ -487,15 +488,14 @@ decode_single_ksp(struct aub_viewer_decode_ctx *ctx,
    }
 
    const char *type =
-      strcmp(inst->name,   "VS_STATE") == 0 ? "vertex shader" :
-      strcmp(inst->name,   "GS_STATE") == 0 ? "geometry shader" :
-      strcmp(inst->name,   "SF_STATE") == 0 ? "strips and fans shader" :
-      strcmp(inst->name, "CLIP_STATE") == 0 ? "clip shader" :
-      strcmp(inst->name, "3DSTATE_DS") == 0 ? "tessellation evaluation shader" :
-      strcmp(inst->name, "3DSTATE_HS") == 0 ? "tessellation control shader" :
-      strcmp(inst->name, "3DSTATE_VS") == 0 ? (is_simd8 ? "SIMD8 vertex shader" : "vec4 vertex shader") :
-      strcmp(inst->name, "3DSTATE_GS") == 0 ? (is_simd8 ? "SIMD8 geometry shader" : "vec4 geometry shader") :
-      NULL;
+      strcmp(inst->name, "VS_STATE") == 0 ? "vertex shader" : strcmp(inst->name, "GS_STATE") == 0  ? "geometry shader"
+                                                           : strcmp(inst->name, "SF_STATE") == 0   ? "strips and fans shader"
+                                                           : strcmp(inst->name, "CLIP_STATE") == 0 ? "clip shader"
+                                                           : strcmp(inst->name, "3DSTATE_DS") == 0 ? "tessellation evaluation shader"
+                                                           : strcmp(inst->name, "3DSTATE_HS") == 0 ? "tessellation control shader"
+                                                           : strcmp(inst->name, "3DSTATE_VS") == 0 ? (is_simd8 ? "SIMD8 vertex shader" : "vec4 vertex shader")
+                                                           : strcmp(inst->name, "3DSTATE_GS") == 0 ? (is_simd8 ? "SIMD8 geometry shader" : "vec4 geometry shader")
+                                                                                                   : NULL;
 
    if (is_enabled)
       ctx_disassemble_program(ctx, ksp, type);
@@ -640,7 +640,7 @@ str_ends_with(const char *str, const char *end)
 static void
 decode_dynamic_state_pointers(struct aub_viewer_decode_ctx *ctx,
                               struct intel_group *inst, const uint32_t *p,
-                              const char *struct_type,  int count)
+                              const char *struct_type, int count)
 {
    uint32_t state_offset = 0;
 
@@ -655,7 +655,7 @@ decode_dynamic_state_pointers(struct aub_viewer_decode_ctx *ctx,
 
    uint64_t state_addr = ctx->dynamic_base + state_offset;
    struct intel_batch_decode_bo bo = ctx_get_bo(ctx, true, state_addr);
-   const uint8_t *state_map = (const uint8_t *) bo.map;
+   const uint8_t *state_map = (const uint8_t *)bo.map;
 
    if (state_map == NULL) {
       ImGui::TextColored(ctx->cfg->missing_color,
@@ -774,8 +774,8 @@ handle_urb(struct aub_viewer_decode_ctx *ctx,
    }
 
    ctx->end_urb_offset = MAX2(ctx->urb_stages[ctx->stage].start +
-                              ctx->urb_stages[ctx->stage].n_entries *
-                              ctx->urb_stages[ctx->stage].size,
+                                 ctx->urb_stages[ctx->stage].n_entries *
+                                    ctx->urb_stages[ctx->stage].size,
                               ctx->end_urb_offset);
 }
 
@@ -838,59 +838,195 @@ struct custom_decoder {
                   const uint32_t *p);
    enum aub_decode_stage stage;
 } display_decoders[] = {
-   { "STATE_BASE_ADDRESS", handle_state_base_address },
-   { "MEDIA_INTERFACE_DESCRIPTOR_LOAD", handle_media_interface_descriptor_load },
-   { "3DSTATE_VERTEX_BUFFERS", handle_3dstate_vertex_buffers },
-   { "3DSTATE_INDEX_BUFFER", handle_3dstate_index_buffer },
-   { "3DSTATE_VS", decode_single_ksp, AUB_DECODE_STAGE_VS, },
-   { "3DSTATE_GS", decode_single_ksp, AUB_DECODE_STAGE_GS, },
-   { "3DSTATE_DS", decode_single_ksp, AUB_DECODE_STAGE_DS, },
-   { "3DSTATE_HS", decode_single_ksp, AUB_DECODE_STAGE_HS, },
-   { "3DSTATE_PS", decode_ps_kernels, AUB_DECODE_STAGE_PS, },
-   { "3DSTATE_CONSTANT_VS", decode_3dstate_constant, AUB_DECODE_STAGE_VS, },
-   { "3DSTATE_CONSTANT_GS", decode_3dstate_constant, AUB_DECODE_STAGE_GS, },
-   { "3DSTATE_CONSTANT_DS", decode_3dstate_constant, AUB_DECODE_STAGE_DS, },
-   { "3DSTATE_CONSTANT_HS", decode_3dstate_constant, AUB_DECODE_STAGE_HS, },
-   { "3DSTATE_CONSTANT_PS", decode_3dstate_constant, AUB_DECODE_STAGE_PS, },
+   {"STATE_BASE_ADDRESS", handle_state_base_address},
+   {"MEDIA_INTERFACE_DESCRIPTOR_LOAD", handle_media_interface_descriptor_load},
+   {"3DSTATE_VERTEX_BUFFERS", handle_3dstate_vertex_buffers},
+   {"3DSTATE_INDEX_BUFFER", handle_3dstate_index_buffer},
+   {
+      "3DSTATE_VS",
+      decode_single_ksp,
+      AUB_DECODE_STAGE_VS,
+   },
+   {
+      "3DSTATE_GS",
+      decode_single_ksp,
+      AUB_DECODE_STAGE_GS,
+   },
+   {
+      "3DSTATE_DS",
+      decode_single_ksp,
+      AUB_DECODE_STAGE_DS,
+   },
+   {
+      "3DSTATE_HS",
+      decode_single_ksp,
+      AUB_DECODE_STAGE_HS,
+   },
+   {
+      "3DSTATE_PS",
+      decode_ps_kernels,
+      AUB_DECODE_STAGE_PS,
+   },
+   {
+      "3DSTATE_CONSTANT_VS",
+      decode_3dstate_constant,
+      AUB_DECODE_STAGE_VS,
+   },
+   {
+      "3DSTATE_CONSTANT_GS",
+      decode_3dstate_constant,
+      AUB_DECODE_STAGE_GS,
+   },
+   {
+      "3DSTATE_CONSTANT_DS",
+      decode_3dstate_constant,
+      AUB_DECODE_STAGE_DS,
+   },
+   {
+      "3DSTATE_CONSTANT_HS",
+      decode_3dstate_constant,
+      AUB_DECODE_STAGE_HS,
+   },
+   {
+      "3DSTATE_CONSTANT_PS",
+      decode_3dstate_constant,
+      AUB_DECODE_STAGE_PS,
+   },
 
-   { "3DSTATE_BINDING_TABLE_POINTERS_VS", decode_3dstate_binding_table_pointers, AUB_DECODE_STAGE_VS, },
-   { "3DSTATE_BINDING_TABLE_POINTERS_GS", decode_3dstate_binding_table_pointers, AUB_DECODE_STAGE_GS, },
-   { "3DSTATE_BINDING_TABLE_POINTERS_HS", decode_3dstate_binding_table_pointers, AUB_DECODE_STAGE_HS, },
-   { "3DSTATE_BINDING_TABLE_POINTERS_DS", decode_3dstate_binding_table_pointers, AUB_DECODE_STAGE_DS, },
-   { "3DSTATE_BINDING_TABLE_POINTERS_PS", decode_3dstate_binding_table_pointers, AUB_DECODE_STAGE_PS, },
+   {
+      "3DSTATE_BINDING_TABLE_POINTERS_VS",
+      decode_3dstate_binding_table_pointers,
+      AUB_DECODE_STAGE_VS,
+   },
+   {
+      "3DSTATE_BINDING_TABLE_POINTERS_GS",
+      decode_3dstate_binding_table_pointers,
+      AUB_DECODE_STAGE_GS,
+   },
+   {
+      "3DSTATE_BINDING_TABLE_POINTERS_HS",
+      decode_3dstate_binding_table_pointers,
+      AUB_DECODE_STAGE_HS,
+   },
+   {
+      "3DSTATE_BINDING_TABLE_POINTERS_DS",
+      decode_3dstate_binding_table_pointers,
+      AUB_DECODE_STAGE_DS,
+   },
+   {
+      "3DSTATE_BINDING_TABLE_POINTERS_PS",
+      decode_3dstate_binding_table_pointers,
+      AUB_DECODE_STAGE_PS,
+   },
 
-   { "3DSTATE_SAMPLER_STATE_POINTERS_VS", decode_3dstate_sampler_state_pointers, AUB_DECODE_STAGE_VS, },
-   { "3DSTATE_SAMPLER_STATE_POINTERS_GS", decode_3dstate_sampler_state_pointers, AUB_DECODE_STAGE_GS, },
-   { "3DSTATE_SAMPLER_STATE_POINTERS_DS", decode_3dstate_sampler_state_pointers, AUB_DECODE_STAGE_DS, },
-   { "3DSTATE_SAMPLER_STATE_POINTERS_HS", decode_3dstate_sampler_state_pointers, AUB_DECODE_STAGE_HS, },
-   { "3DSTATE_SAMPLER_STATE_POINTERS_PS", decode_3dstate_sampler_state_pointers, AUB_DECODE_STAGE_PS, },
-   { "3DSTATE_SAMPLER_STATE_POINTERS", decode_3dstate_sampler_state_pointers_gfx6 },
+   {
+      "3DSTATE_SAMPLER_STATE_POINTERS_VS",
+      decode_3dstate_sampler_state_pointers,
+      AUB_DECODE_STAGE_VS,
+   },
+   {
+      "3DSTATE_SAMPLER_STATE_POINTERS_GS",
+      decode_3dstate_sampler_state_pointers,
+      AUB_DECODE_STAGE_GS,
+   },
+   {
+      "3DSTATE_SAMPLER_STATE_POINTERS_DS",
+      decode_3dstate_sampler_state_pointers,
+      AUB_DECODE_STAGE_DS,
+   },
+   {
+      "3DSTATE_SAMPLER_STATE_POINTERS_HS",
+      decode_3dstate_sampler_state_pointers,
+      AUB_DECODE_STAGE_HS,
+   },
+   {
+      "3DSTATE_SAMPLER_STATE_POINTERS_PS",
+      decode_3dstate_sampler_state_pointers,
+      AUB_DECODE_STAGE_PS,
+   },
+   {"3DSTATE_SAMPLER_STATE_POINTERS", decode_3dstate_sampler_state_pointers_gfx6},
 
-   { "3DSTATE_VIEWPORT_STATE_POINTERS_CC", decode_3dstate_viewport_state_pointers_cc },
-   { "3DSTATE_VIEWPORT_STATE_POINTERS_SF_CLIP", decode_3dstate_viewport_state_pointers_sf_clip },
-   { "3DSTATE_BLEND_STATE_POINTERS", decode_3dstate_blend_state_pointers },
-   { "3DSTATE_CC_STATE_POINTERS", decode_3dstate_cc_state_pointers },
-   { "3DSTATE_SCISSOR_STATE_POINTERS", decode_3dstate_scissor_state_pointers },
-   { "MI_LOAD_REGISTER_IMM", decode_load_register_imm },
-   { "3DPRIMITIVE", decode_3dprimitive },
+   {"3DSTATE_VIEWPORT_STATE_POINTERS_CC", decode_3dstate_viewport_state_pointers_cc},
+   {"3DSTATE_VIEWPORT_STATE_POINTERS_SF_CLIP", decode_3dstate_viewport_state_pointers_sf_clip},
+   {"3DSTATE_BLEND_STATE_POINTERS", decode_3dstate_blend_state_pointers},
+   {"3DSTATE_CC_STATE_POINTERS", decode_3dstate_cc_state_pointers},
+   {"3DSTATE_SCISSOR_STATE_POINTERS", decode_3dstate_scissor_state_pointers},
+   {"MI_LOAD_REGISTER_IMM", decode_load_register_imm},
+   {"3DPRIMITIVE", decode_3dprimitive},
 };
 
 struct custom_decoder info_decoders[] = {
-   { "STATE_BASE_ADDRESS", handle_state_base_address },
-   { "3DSTATE_URB_VS", handle_urb, AUB_DECODE_STAGE_VS, },
-   { "3DSTATE_URB_GS", handle_urb, AUB_DECODE_STAGE_GS, },
-   { "3DSTATE_URB_DS", handle_urb, AUB_DECODE_STAGE_DS, },
-   { "3DSTATE_URB_HS", handle_urb, AUB_DECODE_STAGE_HS, },
-   { "3DSTATE_VS", handle_urb_read, AUB_DECODE_STAGE_VS, },
-   { "3DSTATE_GS", handle_urb_read, AUB_DECODE_STAGE_GS, },
-   { "3DSTATE_DS", handle_urb_read, AUB_DECODE_STAGE_DS, },
-   { "3DSTATE_HS", handle_urb_read, AUB_DECODE_STAGE_HS, },
-   { "3DSTATE_PS", handle_urb_read, AUB_DECODE_STAGE_PS, },
-   { "3DSTATE_CONSTANT_VS", handle_urb_constant, AUB_DECODE_STAGE_VS, },
-   { "3DSTATE_CONSTANT_GS", handle_urb_constant, AUB_DECODE_STAGE_GS, },
-   { "3DSTATE_CONSTANT_DS", handle_urb_constant, AUB_DECODE_STAGE_DS, },
-   { "3DSTATE_CONSTANT_HS", handle_urb_constant, AUB_DECODE_STAGE_HS, },
-   { "3DSTATE_CONSTANT_PS", handle_urb_constant, AUB_DECODE_STAGE_PS, },
+   {"STATE_BASE_ADDRESS", handle_state_base_address},
+   {
+      "3DSTATE_URB_VS",
+      handle_urb,
+      AUB_DECODE_STAGE_VS,
+   },
+   {
+      "3DSTATE_URB_GS",
+      handle_urb,
+      AUB_DECODE_STAGE_GS,
+   },
+   {
+      "3DSTATE_URB_DS",
+      handle_urb,
+      AUB_DECODE_STAGE_DS,
+   },
+   {
+      "3DSTATE_URB_HS",
+      handle_urb,
+      AUB_DECODE_STAGE_HS,
+   },
+   {
+      "3DSTATE_VS",
+      handle_urb_read,
+      AUB_DECODE_STAGE_VS,
+   },
+   {
+      "3DSTATE_GS",
+      handle_urb_read,
+      AUB_DECODE_STAGE_GS,
+   },
+   {
+      "3DSTATE_DS",
+      handle_urb_read,
+      AUB_DECODE_STAGE_DS,
+   },
+   {
+      "3DSTATE_HS",
+      handle_urb_read,
+      AUB_DECODE_STAGE_HS,
+   },
+   {
+      "3DSTATE_PS",
+      handle_urb_read,
+      AUB_DECODE_STAGE_PS,
+   },
+   {
+      "3DSTATE_CONSTANT_VS",
+      handle_urb_constant,
+      AUB_DECODE_STAGE_VS,
+   },
+   {
+      "3DSTATE_CONSTANT_GS",
+      handle_urb_constant,
+      AUB_DECODE_STAGE_GS,
+   },
+   {
+      "3DSTATE_CONSTANT_DS",
+      handle_urb_constant,
+      AUB_DECODE_STAGE_DS,
+   },
+   {
+      "3DSTATE_CONSTANT_HS",
+      handle_urb_constant,
+      AUB_DECODE_STAGE_HS,
+   },
+   {
+      "3DSTATE_CONSTANT_PS",
+      handle_urb_constant,
+      AUB_DECODE_STAGE_PS,
+   },
 };
 
 void
@@ -899,7 +1035,7 @@ aub_viewer_render_batch(struct aub_viewer_decode_ctx *ctx,
                         uint64_t batch_addr, bool from_ring)
 {
    struct intel_group *inst;
-   const uint32_t *p, *batch = (const uint32_t *) _batch, *end = batch + batch_size / sizeof(uint32_t);
+   const uint32_t *p, *batch = (const uint32_t *)_batch, *end = batch + batch_size / sizeof(uint32_t);
    int length;
 
    if (ctx->n_batch_buffer_start >= 100) {

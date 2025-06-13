@@ -64,7 +64,7 @@ build_instance_id(struct lower_multiview_state *state)
        */
       state->instance_id =
          nir_idiv(b, state->instance_id_with_views,
-                     nir_imm_int(b, util_bitcount(state->view_mask)));
+                  nir_imm_int(b, util_bitcount(state->view_mask)));
    }
 
    return state->instance_id;
@@ -95,7 +95,7 @@ build_view_index(struct lower_multiview_state *state)
           */
          nir_def *compacted =
             nir_umod_imm(b, state->instance_id_with_views,
-                            util_bitcount(state->view_mask));
+                         util_bitcount(state->view_mask));
 
          if (util_is_power_of_two_or_zero(state->view_mask + 1)) {
             /* If we have a full view mask, then compacted is what we want */
@@ -107,7 +107,7 @@ build_view_index(struct lower_multiview_state *state)
              */
             uint64_t remap = 0;
             uint32_t i = 0;
-            u_foreach_bit(bit, state->view_mask) {
+            u_foreach_bit (bit, state->view_mask) {
                assert(bit < 16);
                remap |= (uint64_t)bit << (i++ * 4);
             }
@@ -125,9 +125,9 @@ build_view_index(struct lower_multiview_state *state)
                   nir_ushr(b, nir_imm_int(b, remap), shift);
                nir_def *shifted_high =
                   nir_ushr(b, nir_imm_int(b, remap >> 32),
-                              nir_iadd_imm(b, shift, -32));
+                           nir_iadd_imm(b, shift, -32));
                shifted = nir_bcsel(b, nir_ilt_imm(b, shift, 32),
-                                      shifted_low, shifted_high);
+                                   shifted_low, shifted_high);
             }
             state->view_index = nir_iand_imm(b, shifted, 0xf);
          }
@@ -206,8 +206,7 @@ anv_nir_lower_multiview(nir_shader *shader, uint32_t view_mask,
    if (use_primitive_replication) {
       nir_lower_multiview_options options = {
          .view_mask = view_mask,
-         .allowed_per_view_outputs = VARYING_BIT_POS
-      };
+         .allowed_per_view_outputs = VARYING_BIT_POS};
       bool progress = nir_lower_multiview(shader, options);
 
       if (progress) {
@@ -269,8 +268,8 @@ anv_nir_lower_multiview(nir_shader *shader, uint32_t view_mask,
       nir_store_var(b, layer_id_out, view_index, 0x1);
    }
 
-   nir_foreach_block(block, entrypoint) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block (block, entrypoint) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 
@@ -323,7 +322,7 @@ anv_check_for_primitive_replication(struct anv_device *device,
       primitive_replication_max_views =
          MIN2(MAX_VIEWS_FOR_PRIMITIVE_REPLICATION,
               debug_get_num_option("ANV_PRIMITIVE_REPLICATION_MAX_VIEWS",
-                                  default_max_views));
+                                   default_max_views));
    }
 
    /* TODO: We should be able to support replication at 'geometry' stages
@@ -343,7 +342,6 @@ anv_check_for_primitive_replication(struct anv_device *device,
 
    nir_lower_multiview_options options = {
       .view_mask = view_mask,
-      .allowed_per_view_outputs = VARYING_BIT_POS
-   };
+      .allowed_per_view_outputs = VARYING_BIT_POS};
    return nir_can_lower_multiview(shaders[MESA_SHADER_VERTEX], options);
 }

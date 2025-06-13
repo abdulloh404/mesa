@@ -59,9 +59,8 @@ enum brw_shader_phase {
    BRW_SHADER_PHASE_INVALID,
 };
 
-struct brw_shader
-{
-public:
+struct brw_shader {
+ public:
    brw_shader(const struct brw_compiler *compiler,
               const struct brw_compile_params *params,
               const brw_base_prog_key *key,
@@ -106,7 +105,7 @@ public:
    const struct brw_compiler *compiler;
    void *log_data; /* Passed to compiler->*_log functions */
 
-   const struct intel_device_info * const devinfo;
+   const struct intel_device_info *const devinfo;
    const nir_shader *nir;
 
    /** ralloc context for temporary data used during compile */
@@ -164,22 +163,24 @@ public:
    brw_thread_payload *payload_;
 
 #define DEFINE_PAYLOAD_ACCESSOR(TYPE, NAME, ASSERTION)   \
-   TYPE &NAME() {                                        \
+   TYPE &NAME()                                          \
+   {                                                     \
       assert(ASSERTION);                                 \
       return *static_cast<TYPE *>(this->payload_);       \
    }                                                     \
-   const TYPE &NAME() const {                            \
+   const TYPE &NAME() const                              \
+   {                                                     \
       assert(ASSERTION);                                 \
       return *static_cast<const TYPE *>(this->payload_); \
    }
 
-   DEFINE_PAYLOAD_ACCESSOR(brw_thread_payload,     payload,     true);
-   DEFINE_PAYLOAD_ACCESSOR(brw_vs_thread_payload,  vs_payload,  stage == MESA_SHADER_VERTEX);
+   DEFINE_PAYLOAD_ACCESSOR(brw_thread_payload, payload, true);
+   DEFINE_PAYLOAD_ACCESSOR(brw_vs_thread_payload, vs_payload, stage == MESA_SHADER_VERTEX);
    DEFINE_PAYLOAD_ACCESSOR(brw_tcs_thread_payload, tcs_payload, stage == MESA_SHADER_TESS_CTRL);
    DEFINE_PAYLOAD_ACCESSOR(brw_tes_thread_payload, tes_payload, stage == MESA_SHADER_TESS_EVAL);
-   DEFINE_PAYLOAD_ACCESSOR(brw_gs_thread_payload,  gs_payload,  stage == MESA_SHADER_GEOMETRY);
-   DEFINE_PAYLOAD_ACCESSOR(brw_fs_thread_payload,  fs_payload,  stage == MESA_SHADER_FRAGMENT);
-   DEFINE_PAYLOAD_ACCESSOR(brw_cs_thread_payload,  cs_payload,
+   DEFINE_PAYLOAD_ACCESSOR(brw_gs_thread_payload, gs_payload, stage == MESA_SHADER_GEOMETRY);
+   DEFINE_PAYLOAD_ACCESSOR(brw_fs_thread_payload, fs_payload, stage == MESA_SHADER_FRAGMENT);
+   DEFINE_PAYLOAD_ACCESSOR(brw_cs_thread_payload, cs_payload,
                            gl_shader_stage_uses_workgroup(stage));
    DEFINE_PAYLOAD_ACCESSOR(brw_task_mesh_thread_payload, task_mesh_payload,
                            stage == MESA_SHADER_TASK || stage == MESA_SHADER_MESH);
@@ -272,7 +273,10 @@ void brw_shader_phase_update(brw_shader &s, enum brw_shader_phase phase);
 #ifndef NDEBUG
 void brw_validate(const brw_shader &s);
 #else
-static inline void brw_validate(const brw_shader &s) {}
+static inline void
+brw_validate(const brw_shader &s)
+{
+}
 #endif
 
 void brw_calculate_cfg(brw_shader &s);

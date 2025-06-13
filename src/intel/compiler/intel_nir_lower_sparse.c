@@ -58,8 +58,8 @@ lower_is_sparse_texels_resident(nir_builder *b, nir_intrinsic_instr *intrin)
    nir_def_rewrite_uses(
       &intrin->def,
       nir_i2b(b, nir_iand(b, intrin->src[0].ssa,
-                              nir_ishl(b, nir_imm_int(b, 1),
-                                          nir_load_subgroup_invocation(b)))));
+                          nir_ishl(b, nir_imm_int(b, 1),
+                                   nir_load_subgroup_invocation(b)))));
 }
 
 static void
@@ -124,9 +124,7 @@ lower_sparse_image_load(nir_builder *b, nir_intrinsic_instr *intrin)
    tex->sampler_index = 0;
    tex->is_sparse = true;
 
-   tex->src[0].src_type = intrin->intrinsic == nir_intrinsic_image_sparse_load ?
-                          nir_tex_src_texture_offset :
-                          nir_tex_src_texture_handle;
+   tex->src[0].src_type = intrin->intrinsic == nir_intrinsic_image_sparse_load ? nir_tex_src_texture_offset : nir_tex_src_texture_handle;
    tex->src[0].src = nir_src_for_ssa(intrin->src[0].ssa);
 
    tex->coord_components = nir_image_intrinsic_coord_components(intrin);
@@ -143,8 +141,7 @@ lower_sparse_image_load(nir_builder *b, nir_intrinsic_instr *intrin)
          nir_channel(b, intrin->src[1].ssa, 0),
          nir_channel(b, intrin->src[1].ssa, 1),
          tex_face,
-         tex_slice
-      };
+         tex_slice};
       coord = nir_vec(b, comps, 4);
    } else {
       coord = nir_channels(b, intrin->src[1].ssa,

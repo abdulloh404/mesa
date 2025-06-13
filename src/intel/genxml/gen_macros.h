@@ -53,53 +53,53 @@
  * do anything.
  */
 #ifndef GFX_VERx10
-#  error "The GFX_VERx10 macro must be defined"
+#error "The GFX_VERx10 macro must be defined"
 #endif
 
 #define GFX_VER ((GFX_VERx10) / 10)
 
 /* Prefixing macros */
 #if (GFX_VERx10 == 40)
-#  define GENX(X) GFX4_##X
-#  define genX(x) gfx4_##x
+#define GENX(X) GFX4_##X
+#define genX(x) gfx4_##x
 #elif (GFX_VERx10 == 45)
-#  define GENX(X) GFX45_##X
-#  define genX(x) gfx45_##x
+#define GENX(X) GFX45_##X
+#define genX(x) gfx45_##x
 #elif (GFX_VERx10 == 50)
-#  define GENX(X) GFX5_##X
-#  define genX(x) gfx5_##x
+#define GENX(X) GFX5_##X
+#define genX(x) gfx5_##x
 #elif (GFX_VERx10 == 60)
-#  define GENX(X) GFX6_##X
-#  define genX(x) gfx6_##x
+#define GENX(X) GFX6_##X
+#define genX(x) gfx6_##x
 #elif (GFX_VERx10 == 70)
-#  define GENX(X) GFX7_##X
-#  define genX(x) gfx7_##x
+#define GENX(X) GFX7_##X
+#define genX(x) gfx7_##x
 #elif (GFX_VERx10 == 75)
-#  define GENX(X) GFX75_##X
-#  define genX(x) gfx75_##x
+#define GENX(X) GFX75_##X
+#define genX(x) gfx75_##x
 #elif (GFX_VERx10 == 80)
-#  define GENX(X) GFX8_##X
-#  define genX(x) gfx8_##x
+#define GENX(X) GFX8_##X
+#define genX(x) gfx8_##x
 #elif (GFX_VERx10 == 90)
-#  define GENX(X) GFX9_##X
-#  define genX(x) gfx9_##x
+#define GENX(X) GFX9_##X
+#define genX(x) gfx9_##x
 #elif (GFX_VERx10 == 110)
-#  define GENX(X) GFX11_##X
-#  define genX(x) gfx11_##x
+#define GENX(X) GFX11_##X
+#define genX(x) gfx11_##x
 #elif (GFX_VERx10 == 120)
-#  define GENX(X) GFX12_##X
-#  define genX(x) gfx12_##x
+#define GENX(X) GFX12_##X
+#define genX(x) gfx12_##x
 #elif (GFX_VERx10 == 125)
-#  define GENX(X) GFX125_##X
-#  define genX(x) gfx125_##x
+#define GENX(X) GFX125_##X
+#define genX(x) gfx125_##x
 #elif (GFX_VERx10 == 200)
-#  define GENX(X) GFX20_##X
-#  define genX(x) gfx20_##x
+#define GENX(X) GFX20_##X
+#define genX(x) gfx20_##x
 #elif (GFX_VERx10 == 300)
-#  define GENX(X) GFX30_##X
-#  define genX(x) gfx30_##x
+#define GENX(X) GFX30_##X
+#define genX(x) gfx30_##x
 #else
-#  error "Need to add prefixing macros for this gen"
+#error "Need to add prefixing macros for this gen"
 #endif
 
 #endif /* GEN_MACROS_H */

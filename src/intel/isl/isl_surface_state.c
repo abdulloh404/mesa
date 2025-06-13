@@ -25,7 +25,7 @@
 #include <inttypes.h>
 
 #define __gen_address_type uint64_t
-#define __gen_user_data void
+#define __gen_user_data    void
 
 static uint64_t
 __gen_combine_address(__attribute__((unused)) void *data,
@@ -44,40 +44,40 @@ __gen_combine_address(__attribute__((unused)) void *data,
 
 #if GFX_VER >= 8
 static const uint8_t isl_encode_tiling[] = {
-   [ISL_TILING_LINEAR]  = LINEAR,
-   [ISL_TILING_X]       = XMAJOR,
+   [ISL_TILING_LINEAR] = LINEAR,
+   [ISL_TILING_X] = XMAJOR,
 #if GFX_VERx10 >= 125
-   [ISL_TILING_4]       = TILE4,
-   [ISL_TILING_64]      = TILE64,
-   [ISL_TILING_64_XE2]  = TILE64,
+   [ISL_TILING_4] = TILE4,
+   [ISL_TILING_64] = TILE64,
+   [ISL_TILING_64_XE2] = TILE64,
 #else
-   [ISL_TILING_Y0]      = YMAJOR,
-   [ISL_TILING_ICL_Yf]  = YMAJOR,
-   [ISL_TILING_ICL_Ys]  = YMAJOR,
-   [ISL_TILING_SKL_Yf]  = YMAJOR,
-   [ISL_TILING_SKL_Ys]  = YMAJOR,
+   [ISL_TILING_Y0] = YMAJOR,
+   [ISL_TILING_ICL_Yf] = YMAJOR,
+   [ISL_TILING_ICL_Ys] = YMAJOR,
+   [ISL_TILING_SKL_Yf] = YMAJOR,
+   [ISL_TILING_SKL_Ys] = YMAJOR,
 #endif /* GFX_VERx10 < 125 */
 #if GFX_VER <= 11
-   [ISL_TILING_W]       = WMAJOR,
+   [ISL_TILING_W] = WMAJOR,
 #endif
 };
 #endif
 
 #if GFX_VER >= 9 && GFX_VERx10 <= 120
 static const uint8_t isl_tiling_encode_trmode[] = {
-   [ISL_TILING_Y0]         = NONE,
-   [ISL_TILING_SKL_Yf]     = TILEYF,
-   [ISL_TILING_SKL_Ys]     = TILEYS,
-   [ISL_TILING_ICL_Yf]     = TILEYF,
-   [ISL_TILING_ICL_Ys]     = TILEYS,
+   [ISL_TILING_Y0] = NONE,
+   [ISL_TILING_SKL_Yf] = TILEYF,
+   [ISL_TILING_SKL_Ys] = TILEYS,
+   [ISL_TILING_ICL_Yf] = TILEYF,
+   [ISL_TILING_ICL_Ys] = TILEYS,
 };
 #endif
 
 #if GFX_VER >= 7
 static const uint32_t isl_encode_multisample_layout[] = {
-   [ISL_MSAA_LAYOUT_NONE]           = MSFMT_MSS,
-   [ISL_MSAA_LAYOUT_INTERLEAVED]    = MSFMT_DEPTH_STENCIL,
-   [ISL_MSAA_LAYOUT_ARRAY]          = MSFMT_MSS,
+   [ISL_MSAA_LAYOUT_NONE] = MSFMT_MSS,
+   [ISL_MSAA_LAYOUT_INTERLEAVED] = MSFMT_DEPTH_STENCIL,
+   [ISL_MSAA_LAYOUT_ARRAY] = MSFMT_MSS,
 };
 #endif
 
@@ -183,21 +183,13 @@ format_swizzle(enum isl_format format)
 {
    struct isl_swizzle fmt_swz = {};
 
-   fmt_swz.r = isl_format_has_color_component(format, 0) ?
-               ISL_CHANNEL_SELECT_RED :
-               ISL_CHANNEL_SELECT_ZERO;
+   fmt_swz.r = isl_format_has_color_component(format, 0) ? ISL_CHANNEL_SELECT_RED : ISL_CHANNEL_SELECT_ZERO;
 
-   fmt_swz.g = isl_format_has_color_component(format, 1) ?
-               ISL_CHANNEL_SELECT_GREEN :
-               ISL_CHANNEL_SELECT_ZERO;
+   fmt_swz.g = isl_format_has_color_component(format, 1) ? ISL_CHANNEL_SELECT_GREEN : ISL_CHANNEL_SELECT_ZERO;
 
-   fmt_swz.b = isl_format_has_color_component(format, 2) ?
-               ISL_CHANNEL_SELECT_BLUE :
-               ISL_CHANNEL_SELECT_ZERO;
+   fmt_swz.b = isl_format_has_color_component(format, 2) ? ISL_CHANNEL_SELECT_BLUE : ISL_CHANNEL_SELECT_ZERO;
 
-   fmt_swz.a = isl_format_has_color_component(format, 3) ?
-               ISL_CHANNEL_SELECT_ALPHA :
-               ISL_CHANNEL_SELECT_ONE;
+   fmt_swz.a = isl_format_has_color_component(format, 3) ? ISL_CHANNEL_SELECT_ALPHA : ISL_CHANNEL_SELECT_ONE;
 
    return fmt_swz;
 }
@@ -257,7 +249,7 @@ isl_genX(surf_fill_state_s)(const struct isl_device *dev, void *state,
              info->surf->logical_level0_px.array_len);
    }
 
-   struct GENX(RENDER_SURFACE_STATE) s = { 0 };
+   struct GENX(RENDER_SURFACE_STATE) s = {0};
 
    s.SurfaceType = get_surftype(info->surf->dim, info->view->usage);
 
@@ -343,7 +335,7 @@ isl_genX(surf_fill_state_s)(const struct isl_device *dev, void *state,
 
 #if GFX_VERx10 == 75
    s.IntegerSurfaceFormat =
-      isl_format_has_int_channel((enum isl_format) s.SurfaceFormat);
+      isl_format_has_int_channel((enum isl_format)s.SurfaceFormat);
 #endif
 
    assert(info->surf->logical_level0_px.width > 0 &&
@@ -459,7 +451,7 @@ isl_genX(surf_fill_state_s)(const struct isl_device *dev, void *state,
        * specification compliant.
        */
       s.SurfaceArray = info->surf->dim != ISL_SURF_DIM_3D &&
-         (info->robust_image_access || info->view->array_len > 1);
+                       (info->robust_image_access || info->view->array_len > 1);
    } else {
       s.SurfaceArray = info->surf->dim != ISL_SURF_DIM_3D;
    }
@@ -490,8 +482,7 @@ isl_genX(surf_fill_state_s)(const struct isl_device *dev, void *state,
 #if GFX_VERx10 >= 125
    /* Setting L1 caching policy to Write-back or Write-through mode. */
    s.L1CacheControl =
-      (dev->l1_storage_wt && (info->view->usage & ISL_SURF_USAGE_STORAGE_BIT)) ?
-      L1CC_WT : L1CC_WB;
+      (dev->l1_storage_wt && (info->view->usage & ISL_SURF_USAGE_STORAGE_BIT)) ? L1CC_WT : L1CC_WB;
 #endif
 
 #if GFX_VER >= 6
@@ -536,8 +527,7 @@ isl_genX(surf_fill_state_s)(const struct isl_device *dev, void *state,
    s.TileMode = isl_encode_tiling[info->surf->tiling];
 #else
    s.TiledSurface = info->surf->tiling != ISL_TILING_LINEAR,
-   s.TileWalk = info->surf->tiling == ISL_TILING_Y0 ? TILEWALK_YMAJOR :
-                                                      TILEWALK_XMAJOR,
+   s.TileWalk = info->surf->tiling == ISL_TILING_Y0 ? TILEWALK_YMAJOR : TILEWALK_XMAJOR,
 #endif
 
 #if GFX_VER >= 8
@@ -615,10 +605,10 @@ isl_genX(surf_fill_state_s)(const struct isl_device *dev, void *state,
       swz = isl_get_shader_channel_select(info->view->format, swz);
    }
 
-   s.ShaderChannelSelectRed = (enum GENX(ShaderChannelSelect)) swz.r;
-   s.ShaderChannelSelectGreen = (enum GENX(ShaderChannelSelect)) swz.g;
-   s.ShaderChannelSelectBlue = (enum GENX(ShaderChannelSelect)) swz.b;
-   s.ShaderChannelSelectAlpha = (enum GENX(ShaderChannelSelect)) swz.a;
+   s.ShaderChannelSelectRed = (enum GENX(ShaderChannelSelect))swz.r;
+   s.ShaderChannelSelectGreen = (enum GENX(ShaderChannelSelect))swz.g;
+   s.ShaderChannelSelectBlue = (enum GENX(ShaderChannelSelect))swz.b;
+   s.ShaderChannelSelectAlpha = (enum GENX(ShaderChannelSelect))swz.a;
 #else
    assert(isl_swizzle_is_identity(info->view->swizzle));
 #endif
@@ -944,7 +934,8 @@ isl_genX(surf_fill_state_s)(const struct isl_device *dev, void *state,
 #endif
    }
 
-   GENX(RENDER_SURFACE_STATE_pack)(NULL, state, &s);
+   GENX(RENDER_SURFACE_STATE_pack)
+   (NULL, state, &s);
 }
 
 void
@@ -964,7 +955,7 @@ isl_genX(buffer_fill_state_s)(const struct isl_device *dev, void *state,
     *
     *  buffer_size = (surface_size & ~3) - (surface_size & 3)
     */
-   if ((info->format == ISL_FORMAT_RAW  ||
+   if ((info->format == ISL_FORMAT_RAW ||
         info->stride_B < isl_format_get_layout(info->format)->bpb / 8) &&
        !info->is_scratch) {
       assert(info->stride_B == 1);
@@ -1000,12 +991,14 @@ isl_genX(buffer_fill_state_s)(const struct isl_device *dev, void *state,
        * newer are enough to fit 32bit num_elements.
        */
       if (num_elements > (1 << 27)) {
-         mesa_logw("%s: num_elements is too big: %u (buffer size: %"PRIu64")\n",
+         mesa_logw("%s: num_elements is too big: %u (buffer size: %" PRIu64 ")\n",
                    __func__, num_elements, buffer_size);
       }
    }
 
-   struct GENX(RENDER_SURFACE_STATE) s = { 0, };
+   struct GENX(RENDER_SURFACE_STATE) s = {
+      0,
+   };
 
    s.SurfaceFormat = info->format;
 
@@ -1101,21 +1094,21 @@ isl_genX(buffer_fill_state_s)(const struct isl_device *dev, void *state,
 #if GFX_VERx10 >= 125
    /* Setting L1 caching policy to Write-back or Write-through mode. */
    s.L1CacheControl =
-      (dev->l1_storage_wt && (info->usage & ISL_SURF_USAGE_STORAGE_BIT)) ?
-      L1CC_WT : L1CC_WB;
+      (dev->l1_storage_wt && (info->usage & ISL_SURF_USAGE_STORAGE_BIT)) ? L1CC_WT : L1CC_WB;
 #endif
 
 #if (GFX_VERx10 >= 75)
    struct isl_swizzle swz = isl_get_shader_channel_select(info->format,
                                                           info->swizzle);
 
-   s.ShaderChannelSelectRed = (enum GENX(ShaderChannelSelect)) swz.r;
-   s.ShaderChannelSelectGreen = (enum GENX(ShaderChannelSelect)) swz.g;
-   s.ShaderChannelSelectBlue = (enum GENX(ShaderChannelSelect)) swz.b;
-   s.ShaderChannelSelectAlpha = (enum GENX(ShaderChannelSelect)) swz.a;
+   s.ShaderChannelSelectRed = (enum GENX(ShaderChannelSelect))swz.r;
+   s.ShaderChannelSelectGreen = (enum GENX(ShaderChannelSelect))swz.g;
+   s.ShaderChannelSelectBlue = (enum GENX(ShaderChannelSelect))swz.b;
+   s.ShaderChannelSelectAlpha = (enum GENX(ShaderChannelSelect))swz.a;
 #endif
 
-   GENX(RENDER_SURFACE_STATE_pack)(NULL, state, &s);
+   GENX(RENDER_SURFACE_STATE_pack)
+   (NULL, state, &s);
 }
 
 void
@@ -1167,5 +1160,6 @@ isl_genX(null_fill_state_s)(const struct isl_device *dev, void *state,
       .ColorBufferComponentWriteDisables = 0xf,
 #endif
    };
-   GENX(RENDER_SURFACE_STATE_pack)(NULL, state, &s);
+   GENX(RENDER_SURFACE_STATE_pack)
+   (NULL, state, &s);
 }

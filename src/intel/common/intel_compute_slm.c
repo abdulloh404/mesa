@@ -11,8 +11,8 @@
 #include "util/u_math.h"
 
 struct slm_encode {
-  uint32_t encode;
-  uint32_t size_in_kb;
+   uint32_t encode;
+   uint32_t size_in_kb;
 };
 
 static inline struct slm_encode *
@@ -31,7 +31,7 @@ slm_encode_lookup(struct slm_encode *table, unsigned int table_len, uint32_t byt
 }
 
 static struct slm_encode xe2_slm_allocation_size_table[] = {
-  /* clang-format off */
+   /* clang-format off */
   { .encode = 0x0, .size_in_kb = 0, },
   { .encode = 0x1, .size_in_kb = 1, },
   { .encode = 0x2, .size_in_kb = 2, },
@@ -47,7 +47,7 @@ static struct slm_encode xe2_slm_allocation_size_table[] = {
   { .encode = 0xC, .size_in_kb = 192, },
   { .encode = 0xD, .size_in_kb = 256, },
   { .encode = 0xE, .size_in_kb = 384, },
-  /* clang-format on */
+   /* clang-format on */
 };
 
 /* Shared Local Memory Size is specified as powers of two,
@@ -128,7 +128,7 @@ static struct slm_encode preferred_slm_allocation_size_table[] = {
 };
 
 static struct slm_encode xe2_preferred_slm_allocation_size_table[] = {
-  /* clang-format off */
+   /* clang-format off */
   { .encode = 0x0, .size_in_kb = 0, },
   { .encode = 0x1, .size_in_kb = 16, },
   { .encode = 0x2, .size_in_kb = 32, },
@@ -140,7 +140,7 @@ static struct slm_encode xe2_preferred_slm_allocation_size_table[] = {
   { .encode = 0x8, .size_in_kb = 224, },
   { .encode = 0x9, .size_in_kb = 256, },
   { .encode = 0xA, .size_in_kb = 384, },
-  /* clang-format on */
+   /* clang-format on */
 };
 
 static uint32_t

@@ -116,11 +116,11 @@ static inline enum elk_reg_type
 elk_reg_type_from_bit_size(unsigned bit_size,
                            enum elk_reg_type reference_type)
 {
-   switch(reference_type) {
+   switch (reference_type) {
    case ELK_REGISTER_TYPE_HF:
    case ELK_REGISTER_TYPE_F:
    case ELK_REGISTER_TYPE_DF:
-      switch(bit_size) {
+      switch (bit_size) {
       case 16:
          return ELK_REGISTER_TYPE_HF;
       case 32:
@@ -134,7 +134,7 @@ elk_reg_type_from_bit_size(unsigned bit_size,
    case ELK_REGISTER_TYPE_W:
    case ELK_REGISTER_TYPE_D:
    case ELK_REGISTER_TYPE_Q:
-      switch(bit_size) {
+      switch (bit_size) {
       case 8:
          return ELK_REGISTER_TYPE_B;
       case 16:
@@ -150,7 +150,7 @@ elk_reg_type_from_bit_size(unsigned bit_size,
    case ELK_REGISTER_TYPE_UW:
    case ELK_REGISTER_TYPE_UD:
    case ELK_REGISTER_TYPE_UQ:
-      switch(bit_size) {
+      switch (bit_size) {
       case 8:
          return ELK_REGISTER_TYPE_UB;
       case 16:
@@ -167,8 +167,7 @@ elk_reg_type_from_bit_size(unsigned bit_size,
    }
 }
 
-
-#define INVALID_REG_TYPE    ((enum elk_reg_type)-1)
+#define INVALID_REG_TYPE    ((enum elk_reg_type) - 1)
 #define INVALID_HW_REG_TYPE ((unsigned)-1)
 
 unsigned

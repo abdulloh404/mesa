@@ -50,15 +50,15 @@ anv_measure_device_init(struct anv_physical_device *device)
     * the buffered objects based on the run-time configurable buffer_size
     */
    const size_t rb_bytes = sizeof(struct intel_measure_ringbuffer) +
-      config->buffer_size * sizeof(struct intel_measure_buffered_result);
-   struct intel_measure_ringbuffer * rb =
+                           config->buffer_size * sizeof(struct intel_measure_buffered_result);
+   struct intel_measure_ringbuffer *rb =
       vk_zalloc(&device->instance->vk.alloc,
                 rb_bytes, 8,
                 VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
    measure_device->ringbuffer = rb;
 }
 
-static struct intel_measure_config*
+static struct intel_measure_config *
 config_from_command_buffer(struct anv_cmd_buffer *cmd_buffer)
 {
    return cmd_buffer->device->physical->measure_device.config;
@@ -80,8 +80,8 @@ anv_measure_init(struct anv_cmd_buffer *cmd_buffer)
     * snapshot objects based on the run-time configurable batch_size
     */
    const size_t batch_bytes = sizeof(struct anv_measure_batch) +
-      config->batch_size * sizeof(struct intel_measure_snapshot);
-   struct anv_measure_batch * measure =
+                              config->batch_size * sizeof(struct intel_measure_snapshot);
+   struct anv_measure_batch *measure =
       vk_alloc(&cmd_buffer->vk.pool->alloc,
                batch_bytes, 8,
                VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
@@ -92,7 +92,7 @@ anv_measure_init(struct anv_cmd_buffer *cmd_buffer)
                           config->batch_size * sizeof(uint64_t),
                           ANV_BO_ALLOC_MAPPED,
                           0,
-                          (struct anv_bo**)&measure->bo);
+                          (struct anv_bo **)&measure->bo);
    measure->base.timestamps = measure->bo->map;
    assert(result == VK_SUCCESS);
 
@@ -118,24 +118,24 @@ anv_measure_start_snapshot(struct anv_cmd_buffer *cmd_buffer,
    if (measure->base.frame == 0)
       measure->base.frame = device_frame;
 
-//   uintptr_t framebuffer = (uintptr_t)cmd_buffer->state.framebuffer;
-//
-//   if (!measure->base.framebuffer &&
-//       cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY)
-//      /* secondary command buffer inherited the framebuffer from the primary */
-//      measure->base.framebuffer = framebuffer;
-//
-//   /* verify framebuffer has been properly tracked */
-//   assert(type == INTEL_SNAPSHOT_END ||
-//          framebuffer == measure->base.framebuffer ||
-//          framebuffer == 0 ); /* compute has no framebuffer */
+   //   uintptr_t framebuffer = (uintptr_t)cmd_buffer->state.framebuffer;
+   //
+   //   if (!measure->base.framebuffer &&
+   //       cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY)
+   //      /* secondary command buffer inherited the framebuffer from the primary */
+   //      measure->base.framebuffer = framebuffer;
+   //
+   //   /* verify framebuffer has been properly tracked */
+   //   assert(type == INTEL_SNAPSHOT_END ||
+   //          framebuffer == measure->base.framebuffer ||
+   //          framebuffer == 0 ); /* compute has no framebuffer */
 
    unsigned index = measure->base.index++;
 
    (*device->cmd_emit_timestamp)(batch, cmd_buffer->device,
-                                 (struct anv_address) {
+                                 (struct anv_address){
                                     .bo = measure->bo,
-                                    .offset = index * sizeof(uint64_t) },
+                                    .offset = index * sizeof(uint64_t)},
                                  ANV_TIMESTAMP_CAPTURE_AT_CS_STALL);
 
    if (event_name == NULL)
@@ -144,21 +144,21 @@ anv_measure_start_snapshot(struct anv_cmd_buffer *cmd_buffer,
    struct intel_measure_snapshot *snapshot = &(measure->base.snapshots[index]);
    memset(snapshot, 0, sizeof(*snapshot));
    snapshot->type = type;
-   snapshot->count = (unsigned) count;
+   snapshot->count = (unsigned)count;
    snapshot->event_count = measure->base.event_count;
    snapshot->event_name = event_name;
-//   snapshot->framebuffer = framebuffer;
+   //   snapshot->framebuffer = framebuffer;
 
    if (type == INTEL_SNAPSHOT_COMPUTE && cmd_buffer->state.compute.pipeline) {
-      snapshot->cs = (uintptr_t) cmd_buffer->state.compute.pipeline->cs;
+      snapshot->cs = (uintptr_t)cmd_buffer->state.compute.pipeline->cs;
    } else if (cmd_buffer->state.gfx.pipeline) {
       const struct anv_graphics_pipeline *pipeline =
          cmd_buffer->state.gfx.pipeline;
-      snapshot->vs = (uintptr_t) pipeline->shaders[MESA_SHADER_VERTEX];
-      snapshot->tcs = (uintptr_t) pipeline->shaders[MESA_SHADER_TESS_CTRL];
-      snapshot->tes = (uintptr_t) pipeline->shaders[MESA_SHADER_TESS_EVAL];
-      snapshot->gs = (uintptr_t) pipeline->shaders[MESA_SHADER_GEOMETRY];
-      snapshot->fs = (uintptr_t) pipeline->shaders[MESA_SHADER_FRAGMENT];
+      snapshot->vs = (uintptr_t)pipeline->shaders[MESA_SHADER_VERTEX];
+      snapshot->tcs = (uintptr_t)pipeline->shaders[MESA_SHADER_TESS_CTRL];
+      snapshot->tes = (uintptr_t)pipeline->shaders[MESA_SHADER_TESS_EVAL];
+      snapshot->gs = (uintptr_t)pipeline->shaders[MESA_SHADER_GEOMETRY];
+      snapshot->fs = (uintptr_t)pipeline->shaders[MESA_SHADER_FRAGMENT];
    }
 }
 
@@ -174,9 +174,9 @@ anv_measure_end_snapshot(struct anv_cmd_buffer *cmd_buffer,
    assert(index % 2 == 1);
 
    (*device->cmd_emit_timestamp)(batch, cmd_buffer->device,
-                                 (struct anv_address) {
+                                 (struct anv_address){
                                     .bo = measure->bo,
-                                    .offset = index * sizeof(uint64_t) },
+                                    .offset = index * sizeof(uint64_t)},
                                  ANV_TIMESTAMP_CAPTURE_AT_CS_STALL);
 
    struct intel_measure_snapshot *snapshot = &(measure->base.snapshots[index]);
@@ -189,7 +189,7 @@ static bool
 state_changed(struct anv_cmd_buffer *cmd_buffer,
               enum intel_measure_snapshot_type type)
 {
-   uintptr_t vs=0, tcs=0, tes=0, gs=0, fs=0, cs=0;
+   uintptr_t vs = 0, tcs = 0, tes = 0, gs = 0, fs = 0, cs = 0;
 
    if (cmd_buffer->usage_flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT)
       /* can't record timestamps in this mode */
@@ -203,11 +203,11 @@ state_changed(struct anv_cmd_buffer *cmd_buffer,
    } else if (type == INTEL_SNAPSHOT_DRAW) {
       const struct anv_graphics_pipeline *gfx = cmd_buffer->state.gfx.pipeline;
       assert(gfx);
-      vs = (uintptr_t) gfx->shaders[MESA_SHADER_VERTEX];
-      tcs = (uintptr_t) gfx->shaders[MESA_SHADER_TESS_CTRL];
-      tes = (uintptr_t) gfx->shaders[MESA_SHADER_TESS_EVAL];
-      gs = (uintptr_t) gfx->shaders[MESA_SHADER_GEOMETRY];
-      fs = (uintptr_t) gfx->shaders[MESA_SHADER_FRAGMENT];
+      vs = (uintptr_t)gfx->shaders[MESA_SHADER_VERTEX];
+      tcs = (uintptr_t)gfx->shaders[MESA_SHADER_TESS_CTRL];
+      tes = (uintptr_t)gfx->shaders[MESA_SHADER_TESS_EVAL];
+      gs = (uintptr_t)gfx->shaders[MESA_SHADER_GEOMETRY];
+      fs = (uintptr_t)gfx->shaders[MESA_SHADER_FRAGMENT];
    }
    /* else blorp, all programs NULL */
 
@@ -217,9 +217,9 @@ state_changed(struct anv_cmd_buffer *cmd_buffer,
 
 void
 _anv_measure_snapshot(struct anv_cmd_buffer *cmd_buffer,
-                     enum intel_measure_snapshot_type type,
-                     const char *event_name,
-                     uint32_t count)
+                      enum intel_measure_snapshot_type type,
+                      const char *event_name,
+                      uint32_t count)
 {
    struct intel_measure_config *config = config_from_command_buffer(cmd_buffer);
    struct anv_measure_batch *measure = cmd_buffer->measure;
@@ -302,7 +302,7 @@ anv_measure_reset(struct anv_cmd_buffer *cmd_buffer)
    assert(cmd_buffer->device != NULL);
 
    measure->base.index = 0;
-//   measure->base.framebuffer = 0;
+   //   measure->base.framebuffer = 0;
    measure->base.frame = 0;
    measure->base.event_count = 0;
    list_inithead(&measure->base.link);
@@ -331,7 +331,7 @@ anv_measure_destroy(struct anv_cmd_buffer *cmd_buffer)
    cmd_buffer->measure = NULL;
 }
 
-static struct intel_measure_config*
+static struct intel_measure_config *
 config_from_device(struct anv_device *device)
 {
    return device->physical->measure_device.config;
@@ -376,7 +376,7 @@ _anv_measure_submit(struct anv_cmd_buffer *cmd_buffer)
    static unsigned cmd_buffer_count = 0;
    base->batch_count = p_atomic_inc_return(&cmd_buffer_count);
 
-   if (base->index %2 == 1) {
+   if (base->index % 2 == 1) {
       anv_measure_end_snapshot(cmd_buffer, base->event_count);
       base->event_count = 0;
    }
@@ -440,9 +440,9 @@ _anv_measure_beginrenderpass(struct anv_cmd_buffer *cmd_buffer)
    if (measure == NULL)
       return;
 
-//   if (measure->base.framebuffer == (uintptr_t) cmd_buffer->state.framebuffer)
-//      /* no change */
-//      return;
+   //   if (measure->base.framebuffer == (uintptr_t) cmd_buffer->state.framebuffer)
+   //      /* no change */
+   //      return;
 
    bool filtering = (config->flags & (INTEL_MEASURE_RENDERPASS |
                                       INTEL_MEASURE_SHADER));
@@ -453,7 +453,7 @@ _anv_measure_beginrenderpass(struct anv_cmd_buffer *cmd_buffer)
       measure->base.event_count = 0;
    }
 
-//   measure->base.framebuffer = (uintptr_t) cmd_buffer->state.framebuffer;
+   //   measure->base.framebuffer = (uintptr_t) cmd_buffer->state.framebuffer;
 }
 
 void
@@ -470,13 +470,13 @@ _anv_measure_add_secondary(struct anv_cmd_buffer *primary,
       /* secondary timing will be contained within the primary */
       return;
    if (secondary->usage_flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT) {
-         static bool warned = false;
-         if (unlikely(!warned)) {
-            fprintf(config->file,
-                    "WARNING: INTEL_MEASURE cannot capture timings of commands "
-                    "in secondary command buffers with "
-                    "VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT set.\n");
-         }
+      static bool warned = false;
+      if (unlikely(!warned)) {
+         fprintf(config->file,
+                 "WARNING: INTEL_MEASURE cannot capture timings of commands "
+                 "in secondary command buffers with "
+                 "VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT set.\n");
+      }
       return;
    }
 

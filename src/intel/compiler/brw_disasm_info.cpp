@@ -39,7 +39,7 @@ dump_assembly(void *assembly, int start_offset, int end_offset,
    const struct brw_label *root_label =
       brw_label_assembly(isa, assembly, start_offset, end_offset, mem_ctx);
 
-   foreach_list_typed(struct inst_group, group, link, &disasm->group_list) {
+   foreach_list_typed (struct inst_group, group, link, &disasm->group_list) {
       struct exec_node *next_node = exec_node_get_next(&group->link);
       if (exec_node_is_tail_sentinel(next_node))
          break;
@@ -52,8 +52,8 @@ dump_assembly(void *assembly, int start_offset, int end_offset,
 
       if (group->block_start) {
          fprintf(stderr, "   START B%d", group->block_start->num);
-         foreach_list_typed(struct bblock_link, predecessor_link, link,
-                            &group->block_start->parents) {
+         foreach_list_typed (struct bblock_link, predecessor_link, link,
+                             &group->block_start->parents) {
             struct bblock_t *predecessor_block = predecessor_link->block;
             fprintf(stderr, " <-B%d", predecessor_block->num);
          }
@@ -78,8 +78,8 @@ dump_assembly(void *assembly, int start_offset, int end_offset,
 
       if (group->block_end) {
          fprintf(stderr, "   END B%d", group->block_end->num);
-         foreach_list_typed(struct bblock_link, successor_link, link,
-                            &group->block_end->children) {
+         foreach_list_typed (struct bblock_link, successor_link, link,
+                             &group->block_end->children) {
             struct bblock_t *successor_block = successor_link->block;
             fprintf(stderr, " ->B%d", successor_block->num);
          }
@@ -161,7 +161,7 @@ void
 disasm_insert_error(struct disasm_info *disasm, int offset,
                     int inst_size, const char *error)
 {
-   foreach_list_typed(struct inst_group, cur, link, &disasm->group_list) {
+   foreach_list_typed (struct inst_group, cur, link, &disasm->group_list) {
       struct exec_node *next_node = exec_node_get_next(&cur->link);
       if (exec_node_is_tail_sentinel(next_node))
          break;

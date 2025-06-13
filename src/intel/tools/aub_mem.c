@@ -65,7 +65,7 @@ add_gtt_bo_map(struct aub_mem *mem, struct intel_batch_decode_bo bo, bool ppgtt,
 void
 aub_mem_clear_bo_maps(struct aub_mem *mem)
 {
-   list_for_each_entry_safe(struct bo_map, i, &mem->maps, link) {
+   list_for_each_entry_safe (struct bo_map, i, &mem->maps, link) {
       if (i->unmap_after_use)
          munmap((void *)i->bo.map, i->bo.size);
       list_del(&i->link);
@@ -145,8 +145,8 @@ check_mmap_result(const void *res)
 
    if (errno == ENOMEM) {
       fprintf(stderr,
-            "Not enough memory available or maximum number of mappings reached. "
-            "Consider increasing sysctl vm.max_map_count.\n");
+              "Not enough memory available or maximum number of mappings reached. "
+              "Consider increasing sysctl vm.max_map_count.\n");
    } else {
       perror("mmap");
    }
@@ -263,7 +263,7 @@ aub_mem_get_ggtt_bo(void *_mem, uint64_t address)
    struct aub_mem *mem = _mem;
    struct intel_batch_decode_bo bo = {0};
 
-   list_for_each_entry(struct bo_map, i, &mem->maps, link)
+   list_for_each_entry (struct bo_map, i, &mem->maps, link)
       if (!i->ppgtt && i->bo.addr <= address && i->bo.addr + i->bo.size > address)
          return i->bo;
 
@@ -299,7 +299,7 @@ aub_mem_get_ggtt_bo(void *_mem, uint64_t address)
 
       uint32_t map_offset = i->virt_addr - address;
       void *res = mmap((uint8_t *)bo.map + map_offset, 4096, PROT_READ,
-                  MAP_SHARED | MAP_FIXED, mem->mem_fd, phys_mem->fd_offset);
+                       MAP_SHARED | MAP_FIXED, mem->mem_fd, phys_mem->fd_offset);
       check_mmap_result(res);
    }
 
@@ -339,7 +339,7 @@ aub_mem_get_ppgtt_bo(void *_mem, uint64_t address)
    struct aub_mem *mem = _mem;
    struct intel_batch_decode_bo bo = {0};
 
-   list_for_each_entry(struct bo_map, i, &mem->maps, link)
+   list_for_each_entry (struct bo_map, i, &mem->maps, link)
       if (i->ppgtt && i->bo.addr <= address && i->bo.addr + i->bo.size > address)
          return i->bo;
 
@@ -364,7 +364,7 @@ aub_mem_get_ppgtt_bo(void *_mem, uint64_t address)
       struct phys_mem *phys_mem = ppgtt_walk(mem, mem->pml4, page);
 
       void *res = mmap((uint8_t *)bo.map + (page - bo.addr), 4096, PROT_READ,
-                  MAP_SHARED | MAP_FIXED, mem->mem_fd, phys_mem->fd_offset);
+                       MAP_SHARED | MAP_FIXED, mem->mem_fd, phys_mem->fd_offset);
       check_mmap_result(res);
    }
 
@@ -393,12 +393,11 @@ aub_mem_fini(struct aub_mem *mem)
 
    aub_mem_clear_bo_maps(mem);
 
-
-   rb_tree_foreach_safe(struct ggtt_entry, entry, &mem->ggtt, node) {
+   rb_tree_foreach_safe (struct ggtt_entry, entry, &mem->ggtt, node) {
       rb_tree_remove(&mem->ggtt, &entry->node);
       free(entry);
    }
-   rb_tree_foreach_safe(struct phys_mem, entry, &mem->mem, node) {
+   rb_tree_foreach_safe (struct phys_mem, entry, &mem->mem, node) {
       rb_tree_remove(&mem->mem, &entry->node);
       free(entry);
    }
@@ -411,25 +410,19 @@ struct intel_batch_decode_bo
 aub_mem_get_phys_addr_data(struct aub_mem *mem, uint64_t phys_addr)
 {
    struct phys_mem *page = search_phys_mem(mem, phys_addr);
-   return page ?
-      (struct intel_batch_decode_bo) { .map = page->data, .addr = page->phys_addr, .size = 4096 } :
-      (struct intel_batch_decode_bo) {};
+   return page ? (struct intel_batch_decode_bo){.map = page->data, .addr = page->phys_addr, .size = 4096} : (struct intel_batch_decode_bo){};
 }
 
 struct intel_batch_decode_bo
 aub_mem_get_ppgtt_addr_data(struct aub_mem *mem, uint64_t virt_addr)
 {
    struct phys_mem *page = ppgtt_walk(mem, mem->pml4, virt_addr);
-   return page ?
-      (struct intel_batch_decode_bo) { .map = page->data, .addr = virt_addr & ~((1ULL << 12) - 1), .size = 4096 } :
-      (struct intel_batch_decode_bo) {};
+   return page ? (struct intel_batch_decode_bo){.map = page->data, .addr = virt_addr & ~((1ULL << 12) - 1), .size = 4096} : (struct intel_batch_decode_bo){};
 }
 
 struct intel_batch_decode_bo
 aub_mem_get_ppgtt_addr_aub_data(struct aub_mem *mem, uint64_t virt_addr)
 {
    struct phys_mem *page = ppgtt_walk(mem, mem->pml4, virt_addr);
-   return page ?
-      (struct intel_batch_decode_bo) { .map = page->aub_data, .addr = virt_addr & ~((1ULL << 12) - 1), .size = 4096 } :
-      (struct intel_batch_decode_bo) {};
+   return page ? (struct intel_batch_decode_bo){.map = page->aub_data, .addr = virt_addr & ~((1ULL << 12) - 1), .size = 4096} : (struct intel_batch_decode_bo){};
 }

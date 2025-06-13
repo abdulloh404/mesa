@@ -133,7 +133,7 @@ is_expression(const brw_shader *v, const brw_inst *const inst)
       return !is_coalescing_payload(*v, inst);
    default:
       return inst->is_send_from_grf() && !inst->has_side_effects() &&
-         !inst->is_volatile();
+             !inst->is_volatile();
    }
 }
 
@@ -267,8 +267,10 @@ hash_reg(uint32_t hash, const brw_reg &r)
       uint16_t u16a;
       uint16_t u16b;
    } data = {
-      .u64 = r.u64, .u32 = r.bits, .u16a = r.offset, .u16b = r.stride
-   };
+      .u64 = r.u64,
+      .u32 = r.bits,
+      .u16a = r.offset,
+      .u16b = r.stride};
    STATIC_ASSERT(sizeof(data) == 16); /* ensure there's no padding */
    hash = HASH(hash, data);
    return hash;
@@ -321,7 +323,7 @@ hash_inst(const void *v)
       /* Canonicalize negations on either source (or both) and commutatively
        * combine the hashes for both sources.
        */
-      brw_reg src[2] = { inst->src[0], inst->src[1] };
+      brw_reg src[2] = {inst->src[0], inst->src[1]};
       uint32_t src_hash[2];
 
       for (int i = 0; i < 2; i++) {
@@ -354,7 +356,7 @@ static bool
 cmp_func(const void *data1, const void *data2)
 {
    bool negate;
-   return instructions_match((brw_inst *) data1, (brw_inst *) data2, &negate);
+   return instructions_match((brw_inst *)data1, (brw_inst *)data2, &negate);
 }
 
 static bool
@@ -403,11 +405,11 @@ brw_opt_cse_defs(brw_shader &s)
    memset(remap_table, 0, defs.count() * sizeof(struct remap_entry));
    struct set *set = _mesa_set_create(NULL, NULL, cmp_func);
 
-   foreach_block(block, s.cfg) {
+   foreach_block (block, s.cfg) {
       brw_inst *last_flag_write = NULL;
       brw_inst *last = NULL;
 
-      foreach_inst_in_block_safe(brw_inst, inst, block) {
+      foreach_inst_in_block_safe (brw_inst, inst, block) {
          if (need_remaps)
             progress |= remap_sources(s, defs, inst, remap_table);
 
@@ -429,8 +431,8 @@ brw_opt_cse_defs(brw_shader &s)
             /* Treat each side of the HALT separately for local_only
              * expressions as it's altering the channel enables.
              */
-            set_foreach(set, e) {
-               brw_inst *match = (brw_inst *) e->key;
+            set_foreach (set, e) {
+               brw_inst *match = (brw_inst *)e->key;
                if (match->block == block && local_only(match))
                   _mesa_set_remove(set, e);
             }
@@ -460,8 +462,9 @@ brw_opt_cse_defs(brw_shader &s)
 
             struct set_entry *e =
                _mesa_set_search_or_add_pre_hashed(set, hash, inst, NULL);
-            if (!e) goto out; /* out of memory error */
-            brw_inst *match = (brw_inst *) e->key;
+            if (!e)
+               goto out; /* out of memory error */
+            brw_inst *match = (brw_inst *)e->key;
 
             /* If there was no match, move on */
             if (match == inst)
@@ -469,7 +472,7 @@ brw_opt_cse_defs(brw_shader &s)
 
             bblock_t *def_block = match->block;
             if (block != def_block && (local_only(inst) ||
-                !idom.dominates(def_block, block))) {
+                                       !idom.dominates(def_block, block))) {
                /* If `match` doesn't dominate `inst` then remove it from
                 * the set and add `inst` instead so future lookups see that.
                 */
@@ -521,7 +524,7 @@ brw_opt_cse_defs(brw_shader &s)
    }
 
 out:
-   delete [] remap_table;
+   delete[] remap_table;
    _mesa_set_destroy(set, NULL);
 
    if (progress) {

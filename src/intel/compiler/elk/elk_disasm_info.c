@@ -30,7 +30,7 @@
 
 void
 elk_dump_assembly(void *assembly, int start_offset, int end_offset,
-              struct elk_disasm_info *disasm, const unsigned *block_latency)
+                  struct elk_disasm_info *disasm, const unsigned *block_latency)
 {
    const struct elk_isa_info *isa = disasm->isa;
    const char *last_annotation_string = NULL;
@@ -40,7 +40,7 @@ elk_dump_assembly(void *assembly, int start_offset, int end_offset,
    const struct elk_label *root_label =
       elk_label_assembly(isa, assembly, start_offset, end_offset, mem_ctx);
 
-   foreach_list_typed(struct inst_group, group, link, &disasm->group_list) {
+   foreach_list_typed (struct inst_group, group, link, &disasm->group_list) {
       struct exec_node *next_node = exec_node_get_next(&group->link);
       if (exec_node_is_tail_sentinel(next_node))
          break;
@@ -53,8 +53,8 @@ elk_dump_assembly(void *assembly, int start_offset, int end_offset,
 
       if (group->block_start) {
          fprintf(stderr, "   START B%d", group->block_start->num);
-         foreach_list_typed(struct elk_bblock_link, predecessor_link, link,
-                            &group->block_start->parents) {
+         foreach_list_typed (struct elk_bblock_link, predecessor_link, link,
+                             &group->block_start->parents) {
             struct elk_bblock_t *predecessor_block = predecessor_link->block;
             fprintf(stderr, " <-B%d", predecessor_block->num);
          }
@@ -88,8 +88,8 @@ elk_dump_assembly(void *assembly, int start_offset, int end_offset,
 
       if (group->block_end) {
          fprintf(stderr, "   END B%d", group->block_end->num);
-         foreach_list_typed(struct elk_bblock_link, successor_link, link,
-                            &group->block_end->children) {
+         foreach_list_typed (struct elk_bblock_link, successor_link, link,
+                             &group->block_end->children) {
             struct elk_bblock_t *successor_block = successor_link->block;
             fprintf(stderr, " ->B%d", successor_block->num);
          }
@@ -103,7 +103,7 @@ elk_dump_assembly(void *assembly, int start_offset, int end_offset,
 
 struct elk_disasm_info *
 elk_disasm_initialize(const struct elk_isa_info *isa,
-                  const struct elk_cfg_t *cfg)
+                      const struct elk_cfg_t *cfg)
 {
    struct elk_disasm_info *disasm = ralloc(NULL, struct elk_disasm_info);
    exec_list_make_empty(&disasm->group_list);
@@ -125,7 +125,7 @@ elk_disasm_new_inst_group(struct elk_disasm_info *disasm, unsigned next_inst_off
 
 void
 elk_disasm_annotate(struct elk_disasm_info *disasm,
-                struct elk_backend_instruction *inst, unsigned offset)
+                    struct elk_backend_instruction *inst, unsigned offset)
 {
    const struct intel_device_info *devinfo = disasm->isa->devinfo;
    const struct elk_cfg_t *cfg = disasm->cfg;
@@ -168,9 +168,9 @@ elk_disasm_annotate(struct elk_disasm_info *disasm,
 
 void
 elk_disasm_insert_error(struct elk_disasm_info *disasm, unsigned offset,
-                    unsigned inst_size, const char *error)
+                        unsigned inst_size, const char *error)
 {
-   foreach_list_typed(struct inst_group, cur, link, &disasm->group_list) {
+   foreach_list_typed (struct inst_group, cur, link, &disasm->group_list) {
       struct exec_node *next_node = exec_node_get_next(&cur->link);
       if (exec_node_is_tail_sentinel(next_node))
          break;

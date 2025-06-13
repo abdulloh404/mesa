@@ -57,31 +57,34 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
     * without a vertex shader in blorp_emit_vertex_elements() in
     * blorp_genX_exec_brw.h.
     */
-   GENX(VERTEX_ELEMENT_STATE_pack)(
-      batch, dw + 1, &(struct GENX(VERTEX_ELEMENT_STATE)) {
-         .VertexBufferIndex = 1,
-         .Valid = true,
-         .SourceElementFormat = ISL_FORMAT_R32G32B32A32_FLOAT,
-         .SourceElementOffset = 0,
-         .Component0Control = VFCOMP_STORE_SRC,
-         .Component1Control = VFCOMP_STORE_0,
-         .Component2Control = VFCOMP_STORE_0,
-         .Component3Control = VFCOMP_STORE_0,
-      });
-   GENX(VERTEX_ELEMENT_STATE_pack)(
-      batch, dw + 3, &(struct GENX(VERTEX_ELEMENT_STATE)) {
-         .VertexBufferIndex   = 0,
-         .Valid               = true,
-         .SourceElementFormat = ISL_FORMAT_R32G32B32_FLOAT,
-         .SourceElementOffset = 0,
-         .Component0Control   = VFCOMP_STORE_SRC,
-         .Component1Control   = VFCOMP_STORE_SRC,
-         .Component2Control   = VFCOMP_STORE_SRC,
-         .Component3Control   = VFCOMP_STORE_1_FP,
-      });
+   GENX(VERTEX_ELEMENT_STATE_pack)
+   (
+      batch, dw + 1, &(struct GENX(VERTEX_ELEMENT_STATE)){
+                        .VertexBufferIndex = 1,
+                        .Valid = true,
+                        .SourceElementFormat = ISL_FORMAT_R32G32B32A32_FLOAT,
+                        .SourceElementOffset = 0,
+                        .Component0Control = VFCOMP_STORE_SRC,
+                        .Component1Control = VFCOMP_STORE_0,
+                        .Component2Control = VFCOMP_STORE_0,
+                        .Component3Control = VFCOMP_STORE_0,
+                     });
+   GENX(VERTEX_ELEMENT_STATE_pack)
+   (
+      batch, dw + 3, &(struct GENX(VERTEX_ELEMENT_STATE)){
+                        .VertexBufferIndex = 0,
+                        .Valid = true,
+                        .SourceElementFormat = ISL_FORMAT_R32G32B32_FLOAT,
+                        .SourceElementOffset = 0,
+                        .Component0Control = VFCOMP_STORE_SRC,
+                        .Component1Control = VFCOMP_STORE_SRC,
+                        .Component2Control = VFCOMP_STORE_SRC,
+                        .Component3Control = VFCOMP_STORE_1_FP,
+                     });
 
    anv_batch_emit(batch, GENX(3DSTATE_VF_STATISTICS), vfs);
-   anv_batch_emit(batch, GENX(3DSTATE_VF), vf) {
+   anv_batch_emit(batch, GENX(3DSTATE_VF), vf)
+   {
 #if GFX_VERx10 >= 125
       /* Simple shaders have no requirement that we need to disable geometry
        * distribution.
@@ -90,7 +93,8 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
          device->physical->instance->enable_vf_distribution;
 #endif
    }
-   anv_batch_emit(batch, GENX(3DSTATE_VF_SGVS), sgvs) {
+   anv_batch_emit(batch, GENX(3DSTATE_VF_SGVS), sgvs)
+   {
       sgvs.InstanceIDEnable = true;
       sgvs.InstanceIDComponentNumber = COMP_1;
       sgvs.InstanceIDElementOffset = 0;
@@ -98,16 +102,19 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
 #if GFX_VER >= 11
    anv_batch_emit(batch, GENX(3DSTATE_VF_SGVS_2), sgvs);
 #endif
-   anv_batch_emit(batch, GENX(3DSTATE_VF_INSTANCING), vfi) {
-      vfi.InstancingEnable   = false;
+   anv_batch_emit(batch, GENX(3DSTATE_VF_INSTANCING), vfi)
+   {
+      vfi.InstancingEnable = false;
       vfi.VertexElementIndex = 0;
    }
-   anv_batch_emit(batch, GENX(3DSTATE_VF_INSTANCING), vfi) {
-      vfi.InstancingEnable   = false;
+   anv_batch_emit(batch, GENX(3DSTATE_VF_INSTANCING), vfi)
+   {
+      vfi.InstancingEnable = false;
       vfi.VertexElementIndex = 1;
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_VF_TOPOLOGY), topo) {
+   anv_batch_emit(batch, GENX(3DSTATE_VF_TOPOLOGY), topo)
+   {
       topo.PrimitiveTopologyType = _3DPRIM_RECTLIST;
    }
 
@@ -116,7 +123,7 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
     * store the data that VF is going to pass to SOL.
     */
    struct intel_urb_config urb_cfg_out = {
-      .size = { DIV_ROUND_UP(32, 64), 1, 1, 1 },
+      .size = {DIV_ROUND_UP(32, 64), 1, 1, 1},
    };
 
    genX(emit_l3_config)(batch, device, state->l3_config);
@@ -127,14 +134,16 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
                         VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                         state->urb_cfg, &urb_cfg_out, &deref_block_size);
 
-   anv_batch_emit(batch, GENX(3DSTATE_PS_BLEND), ps_blend) {
+   anv_batch_emit(batch, GENX(3DSTATE_PS_BLEND), ps_blend)
+   {
       ps_blend.HasWriteableRT = true;
    }
 
    anv_batch_emit(batch, GENX(3DSTATE_WM_DEPTH_STENCIL), wm);
 
 #if GFX_VER >= 12
-   anv_batch_emit(batch, GENX(3DSTATE_DEPTH_BOUNDS), db) {
+   anv_batch_emit(batch, GENX(3DSTATE_DEPTH_BOUNDS), db)
+   {
       db.DepthBoundsTestEnable = false;
       db.DepthBoundsTestMinValue = 0.0;
       db.DepthBoundsTestMaxValue = 1.0;
@@ -142,7 +151,8 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
 #endif
 
    anv_batch_emit(batch, GENX(3DSTATE_MULTISAMPLE), ms);
-   anv_batch_emit(batch, GENX(3DSTATE_SAMPLE_MASK), sm) {
+   anv_batch_emit(batch, GENX(3DSTATE_SAMPLE_MASK), sm)
+   {
       sm.SampleMask = 0x1;
    }
 
@@ -162,21 +172,25 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
 
    anv_batch_emit(batch, GENX(3DSTATE_GS), gs);
 
-   anv_batch_emit(batch, GENX(3DSTATE_CLIP), clip) {
+   anv_batch_emit(batch, GENX(3DSTATE_CLIP), clip)
+   {
       clip.PerspectiveDivideDisable = true;
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_SF), sf) {
+   anv_batch_emit(batch, GENX(3DSTATE_SF), sf)
+   {
 #if GFX_VER >= 12
       sf.DerefBlockSize = deref_block_size;
 #endif
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_RASTER), raster) {
+   anv_batch_emit(batch, GENX(3DSTATE_RASTER), raster)
+   {
       raster.CullMode = CULLMODE_NONE;
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_SBE), sbe) {
+   anv_batch_emit(batch, GENX(3DSTATE_SBE), sbe)
+   {
       sbe.VertexURBEntryReadOffset = 1;
       sbe.NumberofSFOutputAttributes = prog_data->num_varying_inputs;
       sbe.VertexURBEntryReadLength = MAX2((prog_data->num_varying_inputs + 1) / 2, 1);
@@ -189,17 +203,18 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
 
    anv_batch_emit(batch, GENX(3DSTATE_WM), wm);
 
-   anv_batch_emit(batch, GENX(3DSTATE_PS), ps) {
+   anv_batch_emit(batch, GENX(3DSTATE_PS), ps)
+   {
       intel_set_ps_dispatch_state(&ps, device->info, prog_data,
                                   1 /* rasterization_samples */,
                                   0 /* msaa_flags */);
 
-      ps.VectorMaskEnable       = prog_data->uses_vmask;
+      ps.VectorMaskEnable = prog_data->uses_vmask;
 
       ps.BindingTableEntryCount = GFX_VER == 9 ? 1 : 0;
 #if GFX_VER < 20
-      ps.PushConstantEnable     = prog_data->base.nr_params > 0 ||
-                                  prog_data->base.ubo_ranges[0].length;
+      ps.PushConstantEnable = prog_data->base.nr_params > 0 ||
+                              prog_data->base.ubo_ranges[0].length;
 #endif
 
       ps.DispatchGRFStartRegisterForConstantSetupData0 =
@@ -212,12 +227,12 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
 #endif
 
       ps.KernelStartPointer0 = state->kernel->kernel.offset +
-         brw_wm_prog_data_prog_offset(prog_data, ps, 0);
+                               brw_wm_prog_data_prog_offset(prog_data, ps, 0);
       ps.KernelStartPointer1 = state->kernel->kernel.offset +
-         brw_wm_prog_data_prog_offset(prog_data, ps, 1);
+                               brw_wm_prog_data_prog_offset(prog_data, ps, 1);
 #if GFX_VER < 20
       ps.KernelStartPointer2 = state->kernel->kernel.offset +
-         brw_wm_prog_data_prog_offset(prog_data, ps, 2);
+                               brw_wm_prog_data_prog_offset(prog_data, ps, 2);
 #endif
 
 #if GFX_VER >= 30
@@ -229,11 +244,11 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
 
 #if INTEL_WA_18038825448_GFX_VER
    const bool needs_ps_dependency =
-      genX(cmd_buffer_set_coarse_pixel_active)
-         (state->cmd_buffer, ANV_COARSE_PIXEL_STATE_DISABLED);
+      genX(cmd_buffer_set_coarse_pixel_active)(state->cmd_buffer, ANV_COARSE_PIXEL_STATE_DISABLED);
 #endif
 
-   anv_batch_emit(batch, GENX(3DSTATE_PS_EXTRA), psx) {
+   anv_batch_emit(batch, GENX(3DSTATE_PS_EXTRA), psx)
+   {
       psx.PixelShaderValid = true;
 #if GFX_VER < 20
       psx.AttributeEnable = prog_data->num_varying_inputs > 0;
@@ -247,7 +262,8 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
 #endif
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_VIEWPORT_STATE_POINTERS_CC), cc) {
+   anv_batch_emit(batch, GENX(3DSTATE_VIEWPORT_STATE_POINTERS_CC), cc)
+   {
       struct anv_state cc_state =
          anv_state_stream_alloc(state->dynamic_state_stream,
                                 4 * GENX(CC_VIEWPORT_length), 32);
@@ -258,7 +274,8 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
          .MinimumDepth = 0.0f,
          .MaximumDepth = 1.0f,
       };
-      GENX(CC_VIEWPORT_pack)(NULL, cc_state.map, &cc_viewport);
+      GENX(CC_VIEWPORT_pack)
+      (NULL, cc_state.map, &cc_viewport);
       cc.CCViewportPointer = cc_state.offset;
    }
 
@@ -271,9 +288,10 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
    anv_batch_emit(batch, GENX(3DSTATE_PUSH_CONSTANT_ALLOC_HS), alloc);
    anv_batch_emit(batch, GENX(3DSTATE_PUSH_CONSTANT_ALLOC_DS), alloc);
    anv_batch_emit(batch, GENX(3DSTATE_PUSH_CONSTANT_ALLOC_GS), alloc);
-   anv_batch_emit(batch, GENX(3DSTATE_PUSH_CONSTANT_ALLOC_PS), alloc) {
+   anv_batch_emit(batch, GENX(3DSTATE_PUSH_CONSTANT_ALLOC_PS), alloc)
+   {
       alloc.ConstantBufferOffset = 0;
-      alloc.ConstantBufferSize   = device->info->max_constant_urb_size_kb;
+      alloc.ConstantBufferSize = device->info->max_constant_urb_size_kb;
    }
 
 #if GFX_VERx10 == 125
@@ -286,7 +304,8 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
     *
     * Note that Wa_16011448509 isn't needed here as all address bits are zero.
     */
-   anv_batch_emit(batch, GENX(3DSTATE_CONSTANT_ALL), c) {
+   anv_batch_emit(batch, GENX(3DSTATE_CONSTANT_ALL), c)
+   {
       /* Update empty push constants for all stages (bitmask = 11111b) */
       c.ShaderUpdateEnable = 0x1f;
       c.MOCS = anv_mocs(device, NULL, 0);
@@ -325,8 +344,10 @@ genX(emit_simpler_shader_init_fragment)(struct anv_simple_shader *state)
 
    uint32_t *bt_map = state->bt_state.map;
    bt_map[0] = anv_bindless_state_for_binding_table(
-      device,
-      device->null_surface_state).offset + bt_offset;
+                  device,
+                  device->null_surface_state)
+                  .offset +
+               bt_offset;
 
    state->cmd_buffer->state.descriptors_dirty |= VK_SHADER_STAGE_FRAGMENT_BIT;
 #endif
@@ -397,13 +418,14 @@ genX(emit_simpler_shader_init_compute)(struct anv_simple_shader *state)
 #if GFX_VERx10 >= 125
    struct anv_shader_bin *cs_bin = state->kernel;
    const struct brw_cs_prog_data *prog_data =
-      (const struct brw_cs_prog_data *) cs_bin->prog_data;
+      (const struct brw_cs_prog_data *)cs_bin->prog_data;
    /* Currently our simple shaders are simple enough that they never spill. */
    assert(prog_data->base.total_scratch == 0);
    if (state->cmd_buffer != NULL) {
       genX(cmd_buffer_ensure_cfe_state)(state->cmd_buffer, 0);
    } else {
-      anv_batch_emit(state->batch, GENX(CFE_STATE), cfe) {
+      anv_batch_emit(state->batch, GENX(CFE_STATE), cfe)
+      {
          cfe.MaximumNumberofThreads =
             state->device->info->max_cs_threads *
             state->device->info->subslice_total;
@@ -502,42 +524,50 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
       float z = 0.0f;
 
       float *vertices = vs_data_state.map;
-      vertices[0] = x1; vertices[1] = y1; vertices[2] = z; /* v0 */
-      vertices[3] = x0; vertices[4] = y1; vertices[5] = z; /* v1 */
-      vertices[6] = x0; vertices[7] = y0; vertices[8] = z; /* v2 */
+      vertices[0] = x1;
+      vertices[1] = y1;
+      vertices[2] = z; /* v0 */
+      vertices[3] = x0;
+      vertices[4] = y1;
+      vertices[5] = z; /* v1 */
+      vertices[6] = x0;
+      vertices[7] = y0;
+      vertices[8] = z; /* v2 */
 
       uint32_t *dw = anv_batch_emitn(batch,
                                      1 + GENX(VERTEX_BUFFER_STATE_length),
                                      GENX(3DSTATE_VERTEX_BUFFERS));
-      GENX(VERTEX_BUFFER_STATE_pack)(batch, dw + 1,
-                                     &(struct GENX(VERTEX_BUFFER_STATE)) {
-                                        .VertexBufferIndex     = 0,
-                                        .AddressModifyEnable   = true,
-                                        .BufferStartingAddress = (struct anv_address) {
-                                           .bo = device->dynamic_state_pool.block_pool.bo,
-                                           .offset = vs_data_state.offset,
-                                        },
-                                        .BufferPitch           = 3 * sizeof(float),
-                                        .BufferSize            = 9 * sizeof(float),
-                                        .MOCS                  = anv_mocs(device, NULL, 0),
+      GENX(VERTEX_BUFFER_STATE_pack)
+      (batch, dw + 1,
+       &(struct GENX(VERTEX_BUFFER_STATE)){
+          .VertexBufferIndex = 0,
+          .AddressModifyEnable = true,
+          .BufferStartingAddress = (struct anv_address){
+             .bo = device->dynamic_state_pool.block_pool.bo,
+             .offset = vs_data_state.offset,
+          },
+          .BufferPitch = 3 * sizeof(float),
+          .BufferSize = 9 * sizeof(float),
+          .MOCS = anv_mocs(device, NULL, 0),
 #if GFX_VER >= 12
-                                        .L3BypassDisable       = true,
+          .L3BypassDisable = true,
 #endif
-                                     });
+       });
 
 #if GFX_VERx10 > 120
       dw =
          anv_batch_emitn(batch,
                          GENX(3DSTATE_CONSTANT_ALL_length) +
-                         GENX(3DSTATE_CONSTANT_ALL_DATA_length),
+                            GENX(3DSTATE_CONSTANT_ALL_DATA_length),
                          GENX(3DSTATE_CONSTANT_ALL),
                          .ShaderUpdateEnable = BITFIELD_BIT(MESA_SHADER_FRAGMENT),
                          .PointerBufferMask = 0x1,
                          .MOCS = anv_mocs(device, NULL, 0));
 
-      GENX(3DSTATE_CONSTANT_ALL_DATA_pack)(
+      GENX(3DSTATE_CONSTANT_ALL_DATA_pack)
+      (
          batch, dw + GENX(3DSTATE_CONSTANT_ALL_length),
-         &(struct GENX(3DSTATE_CONSTANT_ALL_DATA)) {
+         &(struct GENX(3DSTATE_CONSTANT_ALL_DATA)){
             .PointerToConstantBuffer = push_addr,
             .ConstantBufferReadLength = DIV_ROUND_UP(push_state.alloc_size, 32),
          });
@@ -552,7 +582,8 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
        *
        * To avoid this, we program the highest slot.
        */
-      anv_batch_emit(batch, GENX(3DSTATE_CONSTANT_PS), c) {
+      anv_batch_emit(batch, GENX(3DSTATE_CONSTANT_PS), c)
+      {
          c.MOCS = anv_mocs(device, NULL, 0);
          c.ConstantBody.ReadLength[3] = DIV_ROUND_UP(push_state.alloc_size, 32);
          c.ConstantBody.Buffer[3] = push_addr;
@@ -563,72 +594,75 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
       /* Why are the push constants not flushed without a binding table
        * update??
        */
-      anv_batch_emit(batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_PS), btp) {
+      anv_batch_emit(batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_PS), btp)
+      {
          btp.PointertoPSBindingTable = state->bt_state.offset;
       }
 #endif
 
       genX(emit_breakpoint)(batch, device, true);
-      anv_batch_emit(batch, GENX(3DPRIMITIVE), prim) {
-         prim.VertexAccessType         = SEQUENTIAL;
-         prim.PrimitiveTopologyType    = _3DPRIM_RECTLIST;
-         prim.VertexCountPerInstance   = 3;
-         prim.InstanceCount            = 1;
+      anv_batch_emit(batch, GENX(3DPRIMITIVE), prim)
+      {
+         prim.VertexAccessType = SEQUENTIAL;
+         prim.PrimitiveTopologyType = _3DPRIM_RECTLIST;
+         prim.VertexCountPerInstance = 3;
+         prim.InstanceCount = 1;
       }
       genX(batch_emit_post_3dprimitive_was)(batch, device, _3DPRIM_RECTLIST, 3);
       genX(emit_breakpoint)(batch, device, false);
    } else {
       const struct intel_device_info *devinfo = device->info;
       const struct brw_cs_prog_data *prog_data =
-         (const struct brw_cs_prog_data *) state->kernel->prog_data;
+         (const struct brw_cs_prog_data *)state->kernel->prog_data;
       const struct intel_cs_dispatch_info dispatch =
          brw_cs_get_dispatch_info(devinfo, prog_data, NULL);
 
 #if GFX_VERx10 >= 125
       struct GENX(COMPUTE_WALKER_BODY) body = {
-         .SIMDSize                       = dispatch.simd_size / 16,
-         .MessageSIMD                    = dispatch.simd_size / 16,
-         .IndirectDataStartAddress       = push_state.offset,
-         .IndirectDataLength             = push_state.alloc_size,
-         .LocalXMaximum                  = prog_data->local_size[0] - 1,
-         .LocalYMaximum                  = prog_data->local_size[1] - 1,
-         .LocalZMaximum                  = prog_data->local_size[2] - 1,
-         .ThreadGroupIDXDimension        = DIV_ROUND_UP(num_threads,
-                                                        dispatch.simd_size),
-         .ThreadGroupIDYDimension        = 1,
-         .ThreadGroupIDZDimension        = 1,
-         .ExecutionMask                  = dispatch.right_mask,
-         .PostSync.MOCS                  = anv_mocs(device, NULL, 0),
-         .GenerateLocalID                = prog_data->generate_local_id != 0,
-         .EmitLocal                      = prog_data->generate_local_id,
-         .WalkOrder                      = prog_data->walk_order,
-         .TileLayout = prog_data->walk_order == INTEL_WALK_ORDER_YXZ ?
-                       TileY32bpe : Linear,
+         .SIMDSize = dispatch.simd_size / 16,
+         .MessageSIMD = dispatch.simd_size / 16,
+         .IndirectDataStartAddress = push_state.offset,
+         .IndirectDataLength = push_state.alloc_size,
+         .LocalXMaximum = prog_data->local_size[0] - 1,
+         .LocalYMaximum = prog_data->local_size[1] - 1,
+         .LocalZMaximum = prog_data->local_size[2] - 1,
+         .ThreadGroupIDXDimension = DIV_ROUND_UP(num_threads,
+                                                 dispatch.simd_size),
+         .ThreadGroupIDYDimension = 1,
+         .ThreadGroupIDZDimension = 1,
+         .ExecutionMask = dispatch.right_mask,
+         .PostSync.MOCS = anv_mocs(device, NULL, 0),
+         .GenerateLocalID = prog_data->generate_local_id != 0,
+         .EmitLocal = prog_data->generate_local_id,
+         .WalkOrder = prog_data->walk_order,
+         .TileLayout = prog_data->walk_order == INTEL_WALK_ORDER_YXZ ? TileY32bpe : Linear,
 
-         .InterfaceDescriptor = (struct GENX(INTERFACE_DESCRIPTOR_DATA)) {
-            .KernelStartPointer                = state->kernel->kernel.offset +
-                                                 brw_cs_prog_data_prog_offset(prog_data,
-                                                                              dispatch.simd_size),
-            .SamplerStatePointer               = 0,
-            .BindingTablePointer               = 0,
-            .BindingTableEntryCount            = 0,
+         .InterfaceDescriptor = (struct GENX(INTERFACE_DESCRIPTOR_DATA)){
+            .KernelStartPointer = state->kernel->kernel.offset +
+                                  brw_cs_prog_data_prog_offset(prog_data,
+                                                               dispatch.simd_size),
+            .SamplerStatePointer = 0,
+            .BindingTablePointer = 0,
+            .BindingTableEntryCount = 0,
             .NumberofThreadsinGPGPUThreadGroup = dispatch.threads,
-            .SharedLocalMemorySize             = intel_compute_slm_encode_size(GFX_VER,
-                                                                               prog_data->base.total_shared),
-            .NumberOfBarriers                  = prog_data->uses_barrier,
+            .SharedLocalMemorySize = intel_compute_slm_encode_size(GFX_VER,
+                                                                   prog_data->base.total_shared),
+            .NumberOfBarriers = prog_data->uses_barrier,
 #if GFX_VER >= 30
             .RegistersPerThread = ptl_register_blocks(prog_data->base.grf_used),
 #endif
          },
       };
 
-      anv_batch_emit(batch, GENX(COMPUTE_WALKER), cw) {
+      anv_batch_emit(batch, GENX(COMPUTE_WALKER), cw)
+      {
          cw.body = body;
       }
 #else /* GFX_VERx10 < 125 */
       const uint32_t vfe_curbe_allocation =
          ALIGN(prog_data->push.per_thread.regs * dispatch.threads +
-               prog_data->push.cross_thread.regs, 2);
+                  prog_data->push.cross_thread.regs,
+               2);
 
       /* From the Sky Lake PRM Vol 2a, MEDIA_VFE_STATE:
        *
@@ -648,16 +682,17 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
       if (state->cmd_buffer)
          anv_cmd_buffer_update_pending_query_bits(state->cmd_buffer, emitted_bits);
 
-      anv_batch_emit(batch, GENX(MEDIA_VFE_STATE), vfe) {
-         vfe.StackSize              = 0;
+      anv_batch_emit(batch, GENX(MEDIA_VFE_STATE), vfe)
+      {
+         vfe.StackSize = 0;
          vfe.MaximumNumberofThreads =
             devinfo->max_cs_threads * devinfo->subslice_total - 1;
-         vfe.NumberofURBEntries     = 2;
+         vfe.NumberofURBEntries = 2;
 #if GFX_VER < 11
-         vfe.ResetGatewayTimer      = true;
+         vfe.ResetGatewayTimer = true;
 #endif
          vfe.URBEntryAllocationSize = 2;
-         vfe.CURBEAllocationSize    = vfe_curbe_allocation;
+         vfe.CURBEAllocationSize = vfe_curbe_allocation;
 
          if (prog_data->base.total_scratch) {
             /* Broadwell's Per Thread Scratch Space is in the range [0, 11]
@@ -666,13 +701,13 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
             vfe.PerThreadScratchSpace =
                ffs(prog_data->base.total_scratch) - 11;
             vfe.ScratchSpaceBasePointer =
-               (struct anv_address) {
-               .bo = anv_scratch_pool_alloc(device,
-                                            &device->scratch_pool,
-                                            MESA_SHADER_COMPUTE,
-                                            prog_data->base.total_scratch),
-               .offset = 0,
-            };
+               (struct anv_address){
+                  .bo = anv_scratch_pool_alloc(device,
+                                               &device->scratch_pool,
+                                               MESA_SHADER_COMPUTE,
+                                               prog_data->base.total_scratch),
+                  .offset = 0,
+               };
          }
       }
       struct anv_state iface_desc_state =
@@ -682,19 +717,19 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
          return;
 
       struct GENX(INTERFACE_DESCRIPTOR_DATA) iface_desc = {
-         .KernelStartPointer                    = state->kernel->kernel.offset +
-                                                  brw_cs_prog_data_prog_offset(prog_data,
-                                                                               dispatch.simd_size),
+         .KernelStartPointer = state->kernel->kernel.offset +
+                               brw_cs_prog_data_prog_offset(prog_data,
+                                                            dispatch.simd_size),
 
-         .SamplerCount                          = 0,
-         .BindingTableEntryCount                = 0,
-         .BarrierEnable                         = prog_data->uses_barrier,
-         .SharedLocalMemorySize                 = intel_compute_slm_encode_size(GFX_VER,
-                                                                                prog_data->base.total_shared),
+         .SamplerCount = 0,
+         .BindingTableEntryCount = 0,
+         .BarrierEnable = prog_data->uses_barrier,
+         .SharedLocalMemorySize = intel_compute_slm_encode_size(GFX_VER,
+                                                                prog_data->base.total_shared),
 
-         .ConstantURBEntryReadOffset            = 0,
-         .ConstantURBEntryReadLength            = prog_data->push.per_thread.regs,
-         .CrossThreadConstantDataReadLength     = prog_data->push.cross_thread.regs,
+         .ConstantURBEntryReadOffset = 0,
+         .ConstantURBEntryReadLength = prog_data->push.per_thread.regs,
+         .CrossThreadConstantDataReadLength = prog_data->push.cross_thread.regs,
 #if GFX_VER >= 12
          /* TODO: Check if we are missing workarounds and enable mid-thread
           * preemption.
@@ -705,30 +740,34 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
           * enable it later, but for now let's disable it to fix a GPU in
           * compute in Car Chase (and possibly more).
           */
-         .ThreadPreemptionDisable               = true,
+         .ThreadPreemptionDisable = true,
 #endif
-         .NumberofThreadsinGPGPUThreadGroup     = dispatch.threads,
+         .NumberofThreadsinGPGPUThreadGroup = dispatch.threads,
       };
-      GENX(INTERFACE_DESCRIPTOR_DATA_pack)(batch, iface_desc_state.map, &iface_desc);
-      anv_batch_emit(batch, GENX(MEDIA_INTERFACE_DESCRIPTOR_LOAD), mid) {
-         mid.InterfaceDescriptorTotalLength        = iface_desc_state.alloc_size;
-         mid.InterfaceDescriptorDataStartAddress   = iface_desc_state.offset;
+      GENX(INTERFACE_DESCRIPTOR_DATA_pack)
+      (batch, iface_desc_state.map, &iface_desc);
+      anv_batch_emit(batch, GENX(MEDIA_INTERFACE_DESCRIPTOR_LOAD), mid)
+      {
+         mid.InterfaceDescriptorTotalLength = iface_desc_state.alloc_size;
+         mid.InterfaceDescriptorDataStartAddress = iface_desc_state.offset;
       }
-      anv_batch_emit(batch, GENX(MEDIA_CURBE_LOAD), curbe) {
+      anv_batch_emit(batch, GENX(MEDIA_CURBE_LOAD), curbe)
+      {
          curbe.CURBEDataStartAddress = push_state.offset;
-         curbe.CURBETotalDataLength  = push_state.alloc_size;
+         curbe.CURBETotalDataLength = push_state.alloc_size;
       }
-      anv_batch_emit(batch, GENX(GPGPU_WALKER), ggw) {
-         ggw.SIMDSize                     = dispatch.simd_size / 16;
-         ggw.ThreadDepthCounterMaximum    = 0;
-         ggw.ThreadHeightCounterMaximum   = 0;
-         ggw.ThreadWidthCounterMaximum    = dispatch.threads - 1;
-         ggw.ThreadGroupIDXDimension      = DIV_ROUND_UP(num_threads,
-                                                         dispatch.simd_size);
-         ggw.ThreadGroupIDYDimension      = 1;
-         ggw.ThreadGroupIDZDimension      = 1;
-         ggw.RightExecutionMask           = dispatch.right_mask;
-         ggw.BottomExecutionMask          = 0xffffffff;
+      anv_batch_emit(batch, GENX(GPGPU_WALKER), ggw)
+      {
+         ggw.SIMDSize = dispatch.simd_size / 16;
+         ggw.ThreadDepthCounterMaximum = 0;
+         ggw.ThreadHeightCounterMaximum = 0;
+         ggw.ThreadWidthCounterMaximum = dispatch.threads - 1;
+         ggw.ThreadGroupIDXDimension = DIV_ROUND_UP(num_threads,
+                                                    dispatch.simd_size);
+         ggw.ThreadGroupIDYDimension = 1;
+         ggw.ThreadGroupIDZDimension = 1;
+         ggw.RightExecutionMask = dispatch.right_mask;
+         ggw.BottomExecutionMask = 0xffffffff;
       }
       anv_batch_emit(batch, GENX(MEDIA_STATE_FLUSH), msf);
 #endif

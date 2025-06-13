@@ -23,7 +23,7 @@ class IntelPerf
    IntelPerf(int drm_fd);
    ~IntelPerf();
 
-   std::vector<struct intel_perf_query_info*> get_queries() const;
+   std::vector<struct intel_perf_query_info *> get_queries() const;
 
    bool open(uint64_t sampling_period_ns, struct intel_perf_query_info *query);
    void close();

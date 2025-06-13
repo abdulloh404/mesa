@@ -14,7 +14,7 @@ class PredicatedBreakTest : public ::testing::Test {
    virtual void SetUp();
    virtual void TearDown();
 
-public:
+ public:
    bool debug;
    void *mem_ctx;
    elk_compiler compiler;
@@ -52,10 +52,10 @@ PredicatedBreakTest::SetUp()
       nir_shader_create(mem_ctx, MESA_SHADER_FRAGMENT, NULL, NULL);
 
    shader_a = new elk_fs_visitor(&compiler, &params, NULL,
-                             &prog_data.base, nir, 8, false, false);
+                                 &prog_data.base, nir, 8, false, false);
 
    shader_b = new elk_fs_visitor(&compiler, &params, NULL,
-                             &prog_data.base, nir, 8, false, false);
+                                 &prog_data.base, nir, 8, false, false);
 }
 
 void
@@ -118,9 +118,11 @@ shaders_match(const char *a_expr, const char *b_expr,
       std::stringstream result;
 
       result << "Shaders don't match.\n\n"
-             << a_expr << " is:\n\n" << a_str
+             << a_expr << " is:\n\n"
+             << a_str
              << "\n---\n"
-             << b_expr << " is:\n\n" << b_str
+             << b_expr << " is:\n\n"
+             << b_str
              << "\n";
 
       free(a_str);
@@ -133,7 +135,7 @@ shaders_match(const char *a_expr, const char *b_expr,
    return testing::AssertionSuccess();
 }
 
-#define ASSERT_SHADERS_MATCH(a, b)  ASSERT_PRED_FORMAT2(shaders_match, a, b)
+#define ASSERT_SHADERS_MATCH(a, b) ASSERT_PRED_FORMAT2(shaders_match, a, b)
 
 TEST_F(PredicatedBreakTest, TopBreakWithoutContinue)
 {
@@ -151,7 +153,7 @@ TEST_F(PredicatedBreakTest, TopBreakWithoutContinue)
    a.ENDIF();
    a.ADD(r1, r2, r3);
    a.WHILE();
-   a.NOP();  /* There's always going to be something after a WHILE. */
+   a.NOP(); /* There's always going to be something after a WHILE. */
    shader_a->calculate_cfg();
 
    /* The IF/ENDIF around the BREAK is expected to be removed. */
@@ -190,7 +192,7 @@ TEST_F(PredicatedBreakTest, TopBreakWithContinue)
    a.ENDIF();
    a.MUL(r1, r2, r3);
    a.WHILE();
-   a.NOP();  /* There's always going to be something after a WHILE. */
+   a.NOP(); /* There's always going to be something after a WHILE. */
    shader_a->calculate_cfg();
 
    /* The IF/ENDIF around the BREAK and the CONTINUE are expected to be
@@ -229,7 +231,7 @@ TEST_F(PredicatedBreakTest, DISABLED_BottomBreakWithoutContinue)
    a.BREAK();
    a.ENDIF();
    a.WHILE();
-   a.NOP();  /* There's always going to be something after a WHILE. */
+   a.NOP(); /* There's always going to be something after a WHILE. */
    shader_a->calculate_cfg();
 
    /* BREAK is the only way to exit the loop, so expect to remove the
@@ -249,7 +251,6 @@ TEST_F(PredicatedBreakTest, DISABLED_BottomBreakWithoutContinue)
 
    ASSERT_SHADERS_MATCH(shader_a, shader_b);
 }
-
 
 TEST_F(PredicatedBreakTest, BottomBreakWithContinue)
 {
@@ -272,7 +273,7 @@ TEST_F(PredicatedBreakTest, BottomBreakWithContinue)
    a.BREAK();
    a.ENDIF();
    a.WHILE();
-   a.NOP();  /* There's always going to be something after a WHILE. */
+   a.NOP(); /* There's always going to be something after a WHILE. */
    shader_a->calculate_cfg();
 
    /* With a CONTINUE, the BREAK can't be removed, but still remove the
@@ -317,7 +318,7 @@ TEST_F(PredicatedBreakTest, TwoBreaks)
    a.ENDIF();
    a.AND(r1, r2, r3);
    a.WHILE();
-   a.NOP();  /* There's always going to be something after a WHILE. */
+   a.NOP(); /* There's always going to be something after a WHILE. */
    shader_a->calculate_cfg();
 
    /* The IF/ENDIF around the breaks are expected to be removed. */
@@ -333,7 +334,7 @@ TEST_F(PredicatedBreakTest, TwoBreaks)
    b.BREAK()->predicate = ELK_PREDICATE_NORMAL;
    b.AND(r1, r2, r3);
    b.WHILE();
-   b.NOP();  /* There's always going to be something after a WHILE. */
+   b.NOP(); /* There's always going to be something after a WHILE. */
    shader_b->calculate_cfg();
 
    ASSERT_SHADERS_MATCH(shader_a, shader_b);

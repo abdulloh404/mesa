@@ -98,7 +98,7 @@ isl_gfx9_choose_image_alignment_el(const struct isl_device *dev,
 
    if (isl_tiling_is_std_y(tiling)) {
       /* Ys and Yf tiled images are aligned to the tile size */
-      *image_align_el = (struct isl_extent3d) {
+      *image_align_el = (struct isl_extent3d){
          .w = tile_info->logical_extent_el.w,
          .h = tile_info->logical_extent_el.h,
          .d = tile_info->logical_extent_el.d,

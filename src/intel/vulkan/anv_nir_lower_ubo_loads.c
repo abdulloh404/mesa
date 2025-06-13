@@ -115,6 +115,6 @@ bool
 anv_nir_lower_ubo_loads(nir_shader *shader)
 {
    return nir_shader_intrinsics_pass(shader, lower_ubo_load_instr,
-                                       nir_metadata_none,
-                                       NULL);
+                                     nir_metadata_none,
+                                     NULL);
 }

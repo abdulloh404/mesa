@@ -51,11 +51,10 @@ int
 main(int argc, char *argv[])
 {
    const struct option perf_opts[] = {
-      { "help",          no_argument,       NULL, 'h' },
-      { "platform",      required_argument, NULL, 'p' },
-      { "print-metric",  required_argument, NULL, 'P' },
-      { NULL,            0,                 NULL,  0  }
-   };
+      {"help", no_argument, NULL, 'h'},
+      {"platform", required_argument, NULL, 'p'},
+      {"print-metric", required_argument, NULL, 'P'},
+      {NULL, 0, NULL, 0}};
    const char *platform_name = NULL, *print_metric = NULL;
 
    int o = 0;

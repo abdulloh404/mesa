@@ -21,9 +21,10 @@ int elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
                          const struct elk_inst *inst, bool is_compacted,
                          int offset, const struct elk_label *root_label);
 const struct
-elk_label *elk_label_assembly(const struct elk_isa_info *isa,
-                              const void *assembly, int start, int end,
-                              void *mem_ctx);
+   elk_label *
+   elk_label_assembly(const struct elk_isa_info *isa,
+                      const void *assembly, int start, int end,
+                      void *mem_ctx);
 void elk_disassemble_with_labels(const struct elk_isa_info *isa,
                                  const void *assembly, int start, int end, FILE *out);
 void elk_disassemble(const struct elk_isa_info *isa,

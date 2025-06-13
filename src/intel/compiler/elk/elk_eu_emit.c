@@ -24,11 +24,10 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
-
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #include "elk_eu_defines.h"
 #include "elk_eu.h"
@@ -44,8 +43,8 @@
  */
 void
 elk_gfx6_resolve_implied_move(struct elk_codegen *p,
-			  struct elk_reg *src,
-			  unsigned msg_reg_nr)
+                              struct elk_reg *src,
+                              unsigned msg_reg_nr)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    if (devinfo->ver < 6)
@@ -60,7 +59,7 @@ elk_gfx6_resolve_implied_move(struct elk_codegen *p,
       elk_set_default_mask_control(p, ELK_MASK_DISABLE);
       elk_set_default_compression_control(p, ELK_COMPRESSION_NONE);
       elk_MOV(p, retype(elk_message_reg(msg_reg_nr), ELK_REGISTER_TYPE_UD),
-	      retype(*src, ELK_REGISTER_TYPE_UD));
+              retype(*src, ELK_REGISTER_TYPE_UD));
       elk_pop_insn_state(p);
    }
    *src = elk_message_reg(msg_reg_nr);
@@ -251,13 +250,13 @@ elk_set_src0(struct elk_codegen *p, elk_inst *inst, struct elk_reg reg)
          }
       } else {
          elk_inst_set_src0_da16_swiz_x(devinfo, inst,
-            ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_X));
+                                       ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_X));
          elk_inst_set_src0_da16_swiz_y(devinfo, inst,
-            ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_Y));
+                                       ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_Y));
          elk_inst_set_src0_da16_swiz_z(devinfo, inst,
-            ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_Z));
+                                       ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_Z));
          elk_inst_set_src0_da16_swiz_w(devinfo, inst,
-            ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_W));
+                                       ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_W));
 
          if (reg.vstride == ELK_VERTICAL_STRIDE_8) {
             /* This is an oddity of the fact we're using the same
@@ -281,7 +280,6 @@ elk_set_src0(struct elk_codegen *p, elk_inst *inst, struct elk_reg reg)
       }
    }
 }
-
 
 void
 elk_set_src1(struct elk_codegen *p, elk_inst *inst, struct elk_reg reg)
@@ -319,7 +317,7 @@ elk_set_src1(struct elk_codegen *p, elk_inst *inst, struct elk_reg reg)
          /* This is a hardware restriction, which may or may not be lifted
           * in the future:
           */
-         assert (reg.address_mode == ELK_ADDRESS_DIRECT);
+         assert(reg.address_mode == ELK_ADDRESS_DIRECT);
          /* assert (reg.file == ELK_GENERAL_REGISTER_FILE); */
 
          elk_inst_set_src1_da_reg_nr(devinfo, inst, phys_nr(devinfo, reg));
@@ -342,13 +340,13 @@ elk_set_src1(struct elk_codegen *p, elk_inst *inst, struct elk_reg reg)
             }
          } else {
             elk_inst_set_src1_da16_swiz_x(devinfo, inst,
-               ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_X));
+                                          ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_X));
             elk_inst_set_src1_da16_swiz_y(devinfo, inst,
-               ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_Y));
+                                          ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_Y));
             elk_inst_set_src1_da16_swiz_z(devinfo, inst,
-               ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_Z));
+                                          ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_Z));
             elk_inst_set_src1_da16_swiz_w(devinfo, inst,
-               ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_W));
+                                          ELK_GET_SWZ(reg.swizzle, ELK_CHANNEL_W));
 
             if (reg.vstride == ELK_VERTICAL_STRIDE_8) {
                /* This is an oddity of the fact we're using the same
@@ -390,12 +388,13 @@ elk_set_desc_ex(struct elk_codegen *p, elk_inst *inst,
    elk_inst_set_send_desc(devinfo, inst, desc);
 }
 
-static void elk_set_math_message( struct elk_codegen *p,
-				  elk_inst *inst,
-				  unsigned function,
-				  unsigned integer_type,
-				  bool low_precision,
-				  unsigned dataType )
+static void
+elk_set_math_message(struct elk_codegen *p,
+                     elk_inst *inst,
+                     unsigned function,
+                     unsigned integer_type,
+                     bool low_precision,
+                     unsigned dataType)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    unsigned msg_length;
@@ -425,8 +424,7 @@ static void elk_set_math_message( struct elk_codegen *p,
       break;
    }
 
-   elk_set_desc(p, inst, elk_message_desc(
-                   devinfo, msg_length, response_length, false));
+   elk_set_desc(p, inst, elk_message_desc(devinfo, msg_length, response_length, false));
 
    elk_inst_set_sfid(devinfo, inst, ELK_SFID_MATH);
    elk_inst_set_math_msg_function(devinfo, inst, function);
@@ -437,17 +435,16 @@ static void elk_set_math_message( struct elk_codegen *p,
    elk_inst_set_saturate(devinfo, inst, 0);
 }
 
-
-static void elk_set_ff_sync_message(struct elk_codegen *p,
-				    elk_inst *insn,
-				    bool allocate,
-				    unsigned response_length,
-				    bool end_of_thread)
+static void
+elk_set_ff_sync_message(struct elk_codegen *p,
+                        elk_inst *insn,
+                        bool allocate,
+                        unsigned response_length,
+                        bool end_of_thread)
 {
    const struct intel_device_info *devinfo = p->devinfo;
 
-   elk_set_desc(p, insn, elk_message_desc(
-                   devinfo, 1, response_length, true));
+   elk_set_desc(p, insn, elk_message_desc(devinfo, 1, response_length, true));
 
    elk_inst_set_sfid(devinfo, insn, ELK_SFID_URB);
    elk_inst_set_eot(devinfo, insn, end_of_thread);
@@ -460,13 +457,14 @@ static void elk_set_ff_sync_message(struct elk_codegen *p,
    elk_inst_set_urb_complete(devinfo, insn, 0);
 }
 
-static void elk_set_urb_message( struct elk_codegen *p,
-				 elk_inst *insn,
-                                 enum elk_urb_write_flags flags,
-				 unsigned msg_length,
-				 unsigned response_length,
-				 unsigned offset,
-				 unsigned swizzle_control )
+static void
+elk_set_urb_message(struct elk_codegen *p,
+                    elk_inst *insn,
+                    enum elk_urb_write_flags flags,
+                    unsigned msg_length,
+                    unsigned response_length,
+                    unsigned offset,
+                    unsigned swizzle_control)
 {
    const struct intel_device_info *devinfo = p->devinfo;
 
@@ -474,8 +472,7 @@ static void elk_set_urb_message( struct elk_codegen *p,
    assert(devinfo->ver < 7 || !(flags & ELK_URB_WRITE_ALLOCATE));
    assert(devinfo->ver >= 7 || !(flags & ELK_URB_WRITE_PER_SLOT_OFFSET));
 
-   elk_set_desc(p, insn, elk_message_desc(
-                   devinfo, msg_length, response_length, true));
+   elk_set_desc(p, insn, elk_message_desc(devinfo, msg_length, response_length, true));
 
    elk_inst_set_sfid(devinfo, insn, ELK_SFID_URB);
    elk_inst_set_eot(devinfo, insn, !!(flags & ELK_URB_WRITE_EOT));
@@ -499,7 +496,7 @@ static void elk_set_urb_message( struct elk_codegen *p,
       elk_inst_set_urb_used(devinfo, insn, !(flags & ELK_URB_WRITE_UNUSED));
    } else {
       elk_inst_set_urb_per_slot_offset(devinfo, insn,
-         !!(flags & ELK_URB_WRITE_PER_SLOT_OFFSET));
+                                       !!(flags & ELK_URB_WRITE_PER_SLOT_OFFSET));
    }
 }
 
@@ -518,11 +515,9 @@ gfx7_set_dp_scratch_message(struct elk_codegen *p,
    const struct intel_device_info *devinfo = p->devinfo;
    assert(num_regs == 1 || num_regs == 2 || num_regs == 4 ||
           (devinfo->ver >= 8 && num_regs == 8));
-   const unsigned block_size = (devinfo->ver >= 8 ? util_logbase2(num_regs) :
-                                num_regs - 1);
+   const unsigned block_size = (devinfo->ver >= 8 ? util_logbase2(num_regs) : num_regs - 1);
 
-   elk_set_desc(p, inst, elk_message_desc(
-                   devinfo, mlen, rlen, header_present));
+   elk_set_desc(p, inst, elk_message_desc(devinfo, mlen, rlen, header_present));
 
    elk_inst_set_sfid(devinfo, inst, GFX7_SFID_DATAPORT_DATA_CACHE);
    elk_inst_set_dp_category(devinfo, inst, 1); /* Scratch Block Read/Write msgs */
@@ -640,7 +635,7 @@ elk_add_reloc(struct elk_codegen *p, uint32_t id,
                            struct elk_shader_reloc, p->reloc_array_size);
    }
 
-   p->relocs[p->num_relocs++] = (struct elk_shader_reloc) {
+   p->relocs[p->num_relocs++] = (struct elk_shader_reloc){
       .id = id,
       .type = type,
       .offset = offset,
@@ -702,7 +697,6 @@ to_3src_align1_vstride(const struct intel_device_info *devinfo,
    }
 }
 
-
 static enum gfx10_align1_3src_src_horizontal_stride
 to_3src_align1_hstride(enum elk_horizontal_stride hstride)
 {
@@ -741,9 +735,9 @@ elk_alu3(struct elk_codegen *p, unsigned opcode, struct elk_reg dest,
 
    assert(dest.file == ELK_GENERAL_REGISTER_FILE ||
           dest.file == ELK_MESSAGE_REGISTER_FILE);
-   assert(dest.type == ELK_REGISTER_TYPE_F  ||
+   assert(dest.type == ELK_REGISTER_TYPE_F ||
           dest.type == ELK_REGISTER_TYPE_DF ||
-          dest.type == ELK_REGISTER_TYPE_D  ||
+          dest.type == ELK_REGISTER_TYPE_D ||
           dest.type == ELK_REGISTER_TYPE_UD ||
           (dest.type == ELK_REGISTER_TYPE_HF && devinfo->ver >= 8));
    if (devinfo->ver == 6) {
@@ -814,70 +808,70 @@ elk_alu3(struct elk_codegen *p, unsigned opcode, struct elk_reg dest,
 /***********************************************************************
  * Convenience routines.
  */
-#define ALU1(OP)					\
-elk_inst *elk_##OP(struct elk_codegen *p,		\
-	      struct elk_reg dest,			\
-	      struct elk_reg src0)   			\
-{							\
-   return elk_alu1(p, ELK_OPCODE_##OP, dest, src0);    	\
-}
+#define ALU1(OP)                                       \
+   elk_inst *elk_##OP(struct elk_codegen *p,           \
+                      struct elk_reg dest,             \
+                      struct elk_reg src0)             \
+   {                                                   \
+      return elk_alu1(p, ELK_OPCODE_##OP, dest, src0); \
+   }
 
-#define ALU2(OP)					\
-elk_inst *elk_##OP(struct elk_codegen *p,		\
-	      struct elk_reg dest,			\
-	      struct elk_reg src0,			\
-	      struct elk_reg src1)   			\
-{							\
-   return elk_alu2(p, ELK_OPCODE_##OP, dest, src0, src1);	\
-}
+#define ALU2(OP)                                             \
+   elk_inst *elk_##OP(struct elk_codegen *p,                 \
+                      struct elk_reg dest,                   \
+                      struct elk_reg src0,                   \
+                      struct elk_reg src1)                   \
+   {                                                         \
+      return elk_alu2(p, ELK_OPCODE_##OP, dest, src0, src1); \
+   }
 
-#define ALU3(OP)					\
-elk_inst *elk_##OP(struct elk_codegen *p,		\
-	      struct elk_reg dest,			\
-	      struct elk_reg src0,			\
-	      struct elk_reg src1,			\
-	      struct elk_reg src2)   			\
-{                                                       \
-   if (p->current->access_mode == ELK_ALIGN_16) {       \
-      if (src0.vstride == ELK_VERTICAL_STRIDE_0)        \
-         src0.swizzle = ELK_SWIZZLE_XXXX;               \
-      if (src1.vstride == ELK_VERTICAL_STRIDE_0)        \
-         src1.swizzle = ELK_SWIZZLE_XXXX;               \
-      if (src2.vstride == ELK_VERTICAL_STRIDE_0)        \
-         src2.swizzle = ELK_SWIZZLE_XXXX;               \
-   }                                                    \
-   return elk_alu3(p, ELK_OPCODE_##OP, dest, src0, src1, src2);	\
-}
+#define ALU3(OP)                                                   \
+   elk_inst *elk_##OP(struct elk_codegen *p,                       \
+                      struct elk_reg dest,                         \
+                      struct elk_reg src0,                         \
+                      struct elk_reg src1,                         \
+                      struct elk_reg src2)                         \
+   {                                                               \
+      if (p->current->access_mode == ELK_ALIGN_16) {               \
+         if (src0.vstride == ELK_VERTICAL_STRIDE_0)                \
+            src0.swizzle = ELK_SWIZZLE_XXXX;                       \
+         if (src1.vstride == ELK_VERTICAL_STRIDE_0)                \
+            src1.swizzle = ELK_SWIZZLE_XXXX;                       \
+         if (src2.vstride == ELK_VERTICAL_STRIDE_0)                \
+            src2.swizzle = ELK_SWIZZLE_XXXX;                       \
+      }                                                            \
+      return elk_alu3(p, ELK_OPCODE_##OP, dest, src0, src1, src2); \
+   }
 
-#define ALU3F(OP)                                               \
-elk_inst *elk_##OP(struct elk_codegen *p,         \
-                                 struct elk_reg dest,           \
-                                 struct elk_reg src0,           \
-                                 struct elk_reg src1,           \
-                                 struct elk_reg src2)           \
-{                                                               \
-   assert(dest.type == ELK_REGISTER_TYPE_F ||                   \
-          dest.type == ELK_REGISTER_TYPE_DF);                   \
-   if (dest.type == ELK_REGISTER_TYPE_F) {                      \
-      assert(src0.type == ELK_REGISTER_TYPE_F);                 \
-      assert(src1.type == ELK_REGISTER_TYPE_F);                 \
-      assert(src2.type == ELK_REGISTER_TYPE_F);                 \
-   } else if (dest.type == ELK_REGISTER_TYPE_DF) {              \
-      assert(src0.type == ELK_REGISTER_TYPE_DF);                \
-      assert(src1.type == ELK_REGISTER_TYPE_DF);                \
-      assert(src2.type == ELK_REGISTER_TYPE_DF);                \
-   }                                                            \
-                                                                \
-   if (p->current->access_mode == ELK_ALIGN_16) {               \
-      if (src0.vstride == ELK_VERTICAL_STRIDE_0)                \
-         src0.swizzle = ELK_SWIZZLE_XXXX;                       \
-      if (src1.vstride == ELK_VERTICAL_STRIDE_0)                \
-         src1.swizzle = ELK_SWIZZLE_XXXX;                       \
-      if (src2.vstride == ELK_VERTICAL_STRIDE_0)                \
-         src2.swizzle = ELK_SWIZZLE_XXXX;                       \
-   }                                                            \
-   return elk_alu3(p, ELK_OPCODE_##OP, dest, src0, src1, src2); \
-}
+#define ALU3F(OP)                                                  \
+   elk_inst *elk_##OP(struct elk_codegen *p,                       \
+                      struct elk_reg dest,                         \
+                      struct elk_reg src0,                         \
+                      struct elk_reg src1,                         \
+                      struct elk_reg src2)                         \
+   {                                                               \
+      assert(dest.type == ELK_REGISTER_TYPE_F ||                   \
+             dest.type == ELK_REGISTER_TYPE_DF);                   \
+      if (dest.type == ELK_REGISTER_TYPE_F) {                      \
+         assert(src0.type == ELK_REGISTER_TYPE_F);                 \
+         assert(src1.type == ELK_REGISTER_TYPE_F);                 \
+         assert(src2.type == ELK_REGISTER_TYPE_F);                 \
+      } else if (dest.type == ELK_REGISTER_TYPE_DF) {              \
+         assert(src0.type == ELK_REGISTER_TYPE_DF);                \
+         assert(src1.type == ELK_REGISTER_TYPE_DF);                \
+         assert(src2.type == ELK_REGISTER_TYPE_DF);                \
+      }                                                            \
+                                                                   \
+      if (p->current->access_mode == ELK_ALIGN_16) {               \
+         if (src0.vstride == ELK_VERTICAL_STRIDE_0)                \
+            src0.swizzle = ELK_SWIZZLE_XXXX;                       \
+         if (src1.vstride == ELK_VERTICAL_STRIDE_0)                \
+            src1.swizzle = ELK_SWIZZLE_XXXX;                       \
+         if (src2.vstride == ELK_VERTICAL_STRIDE_0)                \
+            src2.swizzle = ELK_SWIZZLE_XXXX;                       \
+      }                                                            \
+      return elk_alu3(p, ELK_OPCODE_##OP, dest, src0, src1, src2); \
+   }
 
 ALU2(SEL)
 ALU1(NOT)
@@ -945,14 +939,14 @@ elk_ADD(struct elk_codegen *p, struct elk_reg dest,
    /* 6.2.2: add */
    if (src0.type == ELK_REGISTER_TYPE_F ||
        (src0.file == ELK_IMMEDIATE_VALUE &&
-	src0.type == ELK_REGISTER_TYPE_VF)) {
+        src0.type == ELK_REGISTER_TYPE_VF)) {
       assert(src1.type != ELK_REGISTER_TYPE_UD);
       assert(src1.type != ELK_REGISTER_TYPE_D);
    }
 
    if (src1.type == ELK_REGISTER_TYPE_F ||
        (src1.file == ELK_IMMEDIATE_VALUE &&
-	src1.type == ELK_REGISTER_TYPE_VF)) {
+        src1.type == ELK_REGISTER_TYPE_VF)) {
       assert(src0.type != ELK_REGISTER_TYPE_UD);
       assert(src0.type != ELK_REGISTER_TYPE_D);
    }
@@ -995,22 +989,22 @@ elk_MUL(struct elk_codegen *p, struct elk_reg dest,
 
    if (src0.type == ELK_REGISTER_TYPE_F ||
        (src0.file == ELK_IMMEDIATE_VALUE &&
-	src0.type == ELK_REGISTER_TYPE_VF)) {
+        src0.type == ELK_REGISTER_TYPE_VF)) {
       assert(src1.type != ELK_REGISTER_TYPE_UD);
       assert(src1.type != ELK_REGISTER_TYPE_D);
    }
 
    if (src1.type == ELK_REGISTER_TYPE_F ||
        (src1.file == ELK_IMMEDIATE_VALUE &&
-	src1.type == ELK_REGISTER_TYPE_VF)) {
+        src1.type == ELK_REGISTER_TYPE_VF)) {
       assert(src0.type != ELK_REGISTER_TYPE_UD);
       assert(src0.type != ELK_REGISTER_TYPE_D);
    }
 
    assert(src0.file != ELK_ARCHITECTURE_REGISTER_FILE ||
-	  src0.nr != ELK_ARF_ACCUMULATOR);
+          src0.nr != ELK_ARF_ACCUMULATOR);
    assert(src1.file != ELK_ARCHITECTURE_REGISTER_FILE ||
-	  src1.nr != ELK_ARF_ACCUMULATOR);
+          src1.nr != ELK_ARF_ACCUMULATOR);
 
    return elk_alu2(p, ELK_OPCODE_MUL, dest, src0, src1);
 }
@@ -1078,8 +1072,8 @@ elk_F16TO32(struct elk_codegen *p, struct elk_reg dst, struct elk_reg src)
    return elk_alu1(p, ELK_OPCODE_F16TO32, dst, src);
 }
 
-
-void elk_NOP(struct elk_codegen *p)
+void
+elk_NOP(struct elk_codegen *p)
 {
    elk_inst *insn = next_insn(p, ELK_OPCODE_NOP);
    memset(insn, 0, sizeof(*insn));
@@ -1115,7 +1109,7 @@ push_if_stack(struct elk_codegen *p, elk_inst *inst)
    if (p->if_stack_array_size <= p->if_stack_depth) {
       p->if_stack_array_size *= 2;
       p->if_stack = reralloc(p->mem_ctx, p->if_stack, int,
-			     p->if_stack_array_size);
+                             p->if_stack_array_size);
    }
 }
 
@@ -1132,9 +1126,9 @@ push_loop_stack(struct elk_codegen *p, elk_inst *inst)
    if (p->loop_stack_array_size <= (p->loop_stack_depth + 1)) {
       p->loop_stack_array_size *= 2;
       p->loop_stack = reralloc(p->mem_ctx, p->loop_stack, int,
-			       p->loop_stack_array_size);
+                               p->loop_stack_array_size);
       p->if_depth_in_loop = reralloc(p->mem_ctx, p->if_depth_in_loop, int,
-				     p->loop_stack_array_size);
+                                     p->loop_stack_array_size);
    }
 
    p->loop_stack[p->loop_stack_depth] = inst - p->store;
@@ -1210,7 +1204,7 @@ elk_IF(struct elk_codegen *p, unsigned execute_size)
  */
 elk_inst *
 elk_gfx6_IF(struct elk_codegen *p, enum elk_conditional_mod conditional,
-	struct elk_reg src0, struct elk_reg src1)
+            struct elk_reg src0, struct elk_reg src1)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    elk_inst *insn;
@@ -1308,16 +1302,16 @@ patch_IF_ELSE(struct elk_codegen *p,
    if (else_inst == NULL) {
       /* Patch IF -> ENDIF */
       if (devinfo->ver < 6) {
-	 /* Turn it into an IFF, which means no mask stack operations for
-	  * all-false and jumping past the ENDIF.
-	  */
+         /* Turn it into an IFF, which means no mask stack operations for
+          * all-false and jumping past the ENDIF.
+          */
          elk_inst_set_opcode(p->isa, if_inst, ELK_OPCODE_IFF);
          elk_inst_set_gfx4_jump_count(devinfo, if_inst,
                                       br * (endif_inst - if_inst + 1));
          elk_inst_set_gfx4_pop_count(devinfo, if_inst, 0);
       } else if (devinfo->ver == 6) {
-	 /* As of gfx6, there is no IFF and IF must point to the ENDIF. */
-         elk_inst_set_gfx6_jump_count(devinfo, if_inst, br*(endif_inst - if_inst));
+         /* As of gfx6, there is no IFF and IF must point to the ENDIF. */
+         elk_inst_set_gfx6_jump_count(devinfo, if_inst, br * (endif_inst - if_inst));
       } else {
          elk_inst_set_uip(devinfo, if_inst, br * (endif_inst - if_inst));
          elk_inst_set_jip(devinfo, if_inst, br * (endif_inst - if_inst));
@@ -1337,20 +1331,20 @@ patch_IF_ELSE(struct elk_codegen *p,
 
       /* Patch ELSE -> ENDIF */
       if (devinfo->ver < 6) {
-	 /* ELK_OPCODE_ELSE pre-gfx6 should point just past the
-	  * matching ENDIF.
-	  */
+         /* ELK_OPCODE_ELSE pre-gfx6 should point just past the
+          * matching ENDIF.
+          */
          elk_inst_set_gfx4_jump_count(devinfo, else_inst,
                                       br * (endif_inst - else_inst + 1));
          elk_inst_set_gfx4_pop_count(devinfo, else_inst, 1);
       } else if (devinfo->ver == 6) {
-	 /* ELK_OPCODE_ELSE on gfx6 should point to the matching ENDIF. */
+         /* ELK_OPCODE_ELSE on gfx6 should point to the matching ENDIF. */
          elk_inst_set_gfx6_jump_count(devinfo, else_inst,
                                       br * (endif_inst - else_inst));
       } else {
-	 /* The IF instruction's JIP should point just past the ELSE */
+         /* The IF instruction's JIP should point just past the ELSE */
          elk_inst_set_jip(devinfo, if_inst, br * (else_inst - if_inst + 1));
-	 /* The IF instruction's UIP and ELSE's JIP should point to ENDIF */
+         /* The IF instruction's UIP and ELSE's JIP should point to ENDIF */
          elk_inst_set_uip(devinfo, if_inst, br * (endif_inst - if_inst));
 
          if (devinfo->ver >= 8) {
@@ -1431,8 +1425,7 @@ elk_ENDIF(struct elk_codegen *p)
    assert(p->if_stack_depth > 0);
 
    if (devinfo->ver >= 8 &&
-       elk_inst_opcode(p->isa, &p->store[p->if_stack[
-                             p->if_stack_depth - 1]]) == ELK_OPCODE_ELSE) {
+       elk_inst_opcode(p->isa, &p->store[p->if_stack[p->if_stack_depth - 1]]) == ELK_OPCODE_ELSE) {
       /* Insert a NOP to be specified as join instruction within the
        * ELSE block, which is valid for an ELSE instruction with
        * branch_ctrl on.  The ELSE instruction will be set to jump
@@ -1663,7 +1656,7 @@ elk_patch_break_cont(struct elk_codegen *p, elk_inst *while_inst)
        */
       if (elk_inst_opcode(p->isa, inst) == ELK_OPCODE_BREAK &&
           elk_inst_gfx4_jump_count(devinfo, inst) == 0) {
-         elk_inst_set_gfx4_jump_count(devinfo, inst, br*((while_inst - inst) + 1));
+         elk_inst_set_gfx4_jump_count(devinfo, inst, br * ((while_inst - inst) + 1));
       } else if (elk_inst_opcode(p->isa, inst) == ELK_OPCODE_CONTINUE &&
                  elk_inst_gfx4_jump_count(devinfo, inst) == 0) {
          elk_inst_set_gfx4_jump_count(devinfo, inst, br * (while_inst - inst));
@@ -1702,28 +1695,28 @@ elk_WHILE(struct elk_codegen *p)
 
    } else {
       if (p->single_program_flow) {
-	 insn = next_insn(p, ELK_OPCODE_ADD);
+         insn = next_insn(p, ELK_OPCODE_ADD);
          do_insn = get_inner_do_insn(p);
 
-	 elk_set_dest(p, insn, elk_ip_reg());
-	 elk_set_src0(p, insn, elk_ip_reg());
-	 elk_set_src1(p, insn, elk_imm_d((do_insn - insn) * 16));
+         elk_set_dest(p, insn, elk_ip_reg());
+         elk_set_src0(p, insn, elk_ip_reg());
+         elk_set_src1(p, insn, elk_imm_d((do_insn - insn) * 16));
          elk_inst_set_exec_size(devinfo, insn, ELK_EXECUTE_1);
       } else {
-	 insn = next_insn(p, ELK_OPCODE_WHILE);
+         insn = next_insn(p, ELK_OPCODE_WHILE);
          do_insn = get_inner_do_insn(p);
 
          assert(elk_inst_opcode(p->isa, do_insn) == ELK_OPCODE_DO);
 
-	 elk_set_dest(p, insn, elk_ip_reg());
-	 elk_set_src0(p, insn, elk_ip_reg());
-	 elk_set_src1(p, insn, elk_imm_d(0));
+         elk_set_dest(p, insn, elk_ip_reg());
+         elk_set_src0(p, insn, elk_ip_reg());
+         elk_set_src1(p, insn, elk_imm_d(0));
 
          elk_inst_set_exec_size(devinfo, insn, elk_inst_exec_size(devinfo, do_insn));
          elk_inst_set_gfx4_jump_count(devinfo, insn, br * (do_insn - insn + 1));
          elk_inst_set_gfx4_pop_count(devinfo, insn, 0);
 
-	 elk_patch_break_cont(p, insn);
+         elk_patch_break_cont(p, insn);
       }
    }
    elk_inst_set_qtr_control(devinfo, insn, ELK_COMPRESSION_NONE);
@@ -1735,7 +1728,8 @@ elk_WHILE(struct elk_codegen *p)
 
 /* FORWARD JUMPS:
  */
-void elk_land_fwd_jump(struct elk_codegen *p, int jmp_insn_idx)
+void
+elk_land_fwd_jump(struct elk_codegen *p, int jmp_insn_idx)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    elk_inst *jmp_insn = &p->store[jmp_insn_idx];
@@ -1755,11 +1749,12 @@ void elk_land_fwd_jump(struct elk_codegen *p, int jmp_insn_idx)
  * instruction should populate the flag register.  It might be simpler
  * just to use the flag reg for most WM tasks?
  */
-void elk_CMP(struct elk_codegen *p,
-	     struct elk_reg dest,
-	     unsigned conditional,
-	     struct elk_reg src0,
-	     struct elk_reg src1)
+void
+elk_CMP(struct elk_codegen *p,
+        struct elk_reg dest,
+        unsigned conditional,
+        struct elk_reg src0,
+        struct elk_reg src1)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    elk_inst *insn = next_insn(p, ELK_OPCODE_CMP);
@@ -1784,11 +1779,12 @@ void elk_CMP(struct elk_codegen *p,
    }
 }
 
-void elk_CMPN(struct elk_codegen *p,
-              struct elk_reg dest,
-              unsigned conditional,
-              struct elk_reg src0,
-              struct elk_reg src1)
+void
+elk_CMPN(struct elk_codegen *p,
+         struct elk_reg dest,
+         unsigned conditional,
+         struct elk_reg src0,
+         struct elk_reg src1)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    elk_inst *insn = next_insn(p, ELK_OPCODE_CMPN);
@@ -1820,12 +1816,13 @@ void elk_CMPN(struct elk_codegen *p,
 
 /** Extended math function, float[8].
  */
-void elk_gfx4_math(struct elk_codegen *p,
-	       struct elk_reg dest,
-	       unsigned function,
-	       unsigned msg_reg_nr,
-	       struct elk_reg src,
-	       unsigned precision )
+void
+elk_gfx4_math(struct elk_codegen *p,
+              struct elk_reg dest,
+              unsigned function,
+              unsigned msg_reg_nr,
+              struct elk_reg src,
+              unsigned precision)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    elk_inst *insn = next_insn(p, ELK_OPCODE_SEND);
@@ -1854,11 +1851,12 @@ void elk_gfx4_math(struct elk_codegen *p,
                         data_type);
 }
 
-void elk_gfx6_math(struct elk_codegen *p,
-	       struct elk_reg dest,
-	       unsigned function,
-	       struct elk_reg src0,
-	       struct elk_reg src1)
+void
+elk_gfx6_math(struct elk_codegen *p,
+              struct elk_reg dest,
+              unsigned function,
+              struct elk_reg src0,
+              struct elk_reg src1)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    elk_inst *insn = next_insn(p, ELK_OPCODE_MATH);
@@ -1929,16 +1927,16 @@ elk_scratch_surface_idx(const struct elk_codegen *p)
  * The offset must be aligned to oword size (16 bytes).  Used for
  * register spilling.
  */
-void elk_oword_block_write_scratch(struct elk_codegen *p,
-				   struct elk_reg mrf,
-				   int num_regs,
-				   unsigned offset)
+void
+elk_oword_block_write_scratch(struct elk_codegen *p,
+                              struct elk_reg mrf,
+                              int num_regs,
+                              unsigned offset)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    const unsigned target_cache =
-      (devinfo->ver >= 7 ? GFX7_SFID_DATAPORT_DATA_CACHE :
-       devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE :
-       ELK_SFID_DATAPORT_WRITE);
+      (devinfo->ver >= 7 ? GFX7_SFID_DATAPORT_DATA_CACHE : devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE
+                                                                             : ELK_SFID_DATAPORT_WRITE);
    uint32_t msg_type;
 
    if (devinfo->ver >= 6)
@@ -1964,10 +1962,11 @@ void elk_oword_block_write_scratch(struct elk_codegen *p,
       /* set message header global offset field (reg 0, element 2) */
       elk_set_default_exec_size(p, ELK_EXECUTE_1);
       elk_MOV(p,
-	      retype(elk_vec1_reg(ELK_MESSAGE_REGISTER_FILE,
-				  mrf.nr,
-				  2), ELK_REGISTER_TYPE_UD),
-	      elk_imm_ud(offset));
+              retype(elk_vec1_reg(ELK_MESSAGE_REGISTER_FILE,
+                                  mrf.nr,
+                                  2),
+                     ELK_REGISTER_TYPE_UD),
+              elk_imm_ud(offset));
 
       elk_pop_insn_state(p);
    }
@@ -1977,13 +1976,13 @@ void elk_oword_block_write_scratch(struct elk_codegen *p,
       elk_inst *insn = next_insn(p, ELK_OPCODE_SEND);
       int send_commit_msg;
       struct elk_reg src_header = retype(elk_vec8_grf(0, 0),
-					 ELK_REGISTER_TYPE_UW);
+                                         ELK_REGISTER_TYPE_UW);
 
       elk_inst_set_sfid(devinfo, insn, target_cache);
       elk_inst_set_compression(devinfo, insn, false);
 
       if (elk_inst_exec_size(devinfo, insn) >= 16)
-	 src_header = vec16(src_header);
+         src_header = vec16(src_header);
 
       assert(elk_inst_pred_control(devinfo, insn) == ELK_PREDICATE_NONE);
       if (devinfo->ver < 6)
@@ -2000,33 +1999,32 @@ void elk_oword_block_write_scratch(struct elk_codegen *p,
        * spilling within a thread.
        */
       if (devinfo->ver >= 6) {
-	 dest = retype(vec16(elk_null_reg()), ELK_REGISTER_TYPE_UW);
-	 send_commit_msg = 0;
+         dest = retype(vec16(elk_null_reg()), ELK_REGISTER_TYPE_UW);
+         send_commit_msg = 0;
       } else {
-	 dest = src_header;
-	 send_commit_msg = 1;
+         dest = src_header;
+         send_commit_msg = 1;
       }
 
       elk_set_dest(p, insn, dest);
       if (devinfo->ver >= 6) {
-	 elk_set_src0(p, insn, mrf);
+         elk_set_src0(p, insn, mrf);
       } else {
-	 elk_set_src0(p, insn, elk_null_reg());
+         elk_set_src0(p, insn, elk_null_reg());
       }
 
       if (devinfo->ver >= 6)
-	 msg_type = GFX6_DATAPORT_WRITE_MESSAGE_OWORD_BLOCK_WRITE;
+         msg_type = GFX6_DATAPORT_WRITE_MESSAGE_OWORD_BLOCK_WRITE;
       else
-	 msg_type = ELK_DATAPORT_WRITE_MESSAGE_OWORD_BLOCK_WRITE;
+         msg_type = ELK_DATAPORT_WRITE_MESSAGE_OWORD_BLOCK_WRITE;
 
       elk_set_desc(p, insn,
                    elk_message_desc(devinfo, mlen, send_commit_msg, true) |
-                   elk_dp_write_desc(devinfo, elk_scratch_surface_idx(p),
-                                     ELK_DATAPORT_OWORD_BLOCK_DWORDS(num_regs * 8),
-                                     msg_type, send_commit_msg));
+                      elk_dp_write_desc(devinfo, elk_scratch_surface_idx(p),
+                                        ELK_DATAPORT_OWORD_BLOCK_DWORDS(num_regs * 8),
+                                        msg_type, send_commit_msg));
    }
 }
-
 
 /**
  * Read a block of owords (half a GRF each) from the scratch buffer
@@ -2037,10 +2035,10 @@ void elk_oword_block_write_scratch(struct elk_codegen *p,
  */
 void
 elk_oword_block_read_scratch(struct elk_codegen *p,
-			     struct elk_reg dest,
-			     struct elk_reg mrf,
-			     int num_regs,
-			     unsigned offset)
+                             struct elk_reg dest,
+                             struct elk_reg mrf,
+                             int num_regs,
+                             unsigned offset)
 {
    const struct intel_device_info *devinfo = p->devinfo;
 
@@ -2063,9 +2061,8 @@ elk_oword_block_read_scratch(struct elk_codegen *p,
 
    const unsigned rlen = num_regs;
    const unsigned target_cache =
-      (devinfo->ver >= 7 ? GFX7_SFID_DATAPORT_DATA_CACHE :
-       devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE :
-       ELK_SFID_DATAPORT_READ);
+      (devinfo->ver >= 7 ? GFX7_SFID_DATAPORT_DATA_CACHE : devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE
+                                                                             : ELK_SFID_DATAPORT_READ);
 
    {
       elk_push_insn_state(p);
@@ -2089,28 +2086,28 @@ elk_oword_block_read_scratch(struct elk_codegen *p,
       assert(elk_inst_pred_control(devinfo, insn) == 0);
       elk_inst_set_compression(devinfo, insn, false);
 
-      elk_set_dest(p, insn, dest);	/* UW? */
+      elk_set_dest(p, insn, dest); /* UW? */
       if (devinfo->ver >= 6) {
-	 elk_set_src0(p, insn, mrf);
+         elk_set_src0(p, insn, mrf);
       } else {
-	 elk_set_src0(p, insn, elk_null_reg());
+         elk_set_src0(p, insn, elk_null_reg());
          elk_inst_set_base_mrf(devinfo, insn, mrf.nr);
       }
 
       elk_set_desc(p, insn,
                    elk_message_desc(devinfo, 1, rlen, true) |
-                   elk_dp_read_desc(devinfo, elk_scratch_surface_idx(p),
-                                    ELK_DATAPORT_OWORD_BLOCK_DWORDS(num_regs * 8),
-                                    ELK_DATAPORT_READ_MESSAGE_OWORD_BLOCK_READ,
-                                    ELK_DATAPORT_READ_TARGET_RENDER_CACHE));
+                      elk_dp_read_desc(devinfo, elk_scratch_surface_idx(p),
+                                       ELK_DATAPORT_OWORD_BLOCK_DWORDS(num_regs * 8),
+                                       ELK_DATAPORT_READ_MESSAGE_OWORD_BLOCK_READ,
+                                       ELK_DATAPORT_READ_TARGET_RENDER_CACHE));
    }
 }
 
 void
 elk_gfx7_block_read_scratch(struct elk_codegen *p,
-                        struct elk_reg dest,
-                        int num_regs,
-                        unsigned offset)
+                            struct elk_reg dest,
+                            int num_regs,
+                            unsigned offset)
 {
    elk_inst *insn = next_insn(p, ELK_OPCODE_SEND);
    assert(elk_inst_pred_control(p->devinfo, insn) == ELK_PREDICATE_NONE);
@@ -2145,16 +2142,16 @@ elk_gfx7_block_read_scratch(struct elk_codegen *p,
  * Location (in buffer) should be a multiple of 16.
  * Used for fetching shader constants.
  */
-void elk_oword_block_read(struct elk_codegen *p,
-			  struct elk_reg dest,
-			  struct elk_reg mrf,
-			  uint32_t offset,
-			  uint32_t bind_table_index)
+void
+elk_oword_block_read(struct elk_codegen *p,
+                     struct elk_reg dest,
+                     struct elk_reg mrf,
+                     uint32_t offset,
+                     uint32_t bind_table_index)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    const unsigned target_cache =
-      (devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_CONSTANT_CACHE :
-       ELK_SFID_DATAPORT_READ);
+      (devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_CONSTANT_CACHE : ELK_SFID_DATAPORT_READ);
    const unsigned exec_size = 1 << elk_get_default_exec_size(p);
 
    /* On newer hardware, offset is in units of owords. */
@@ -2176,10 +2173,11 @@ void elk_oword_block_read(struct elk_codegen *p,
    /* set message header global offset field (reg 0, element 2) */
    elk_set_default_exec_size(p, ELK_EXECUTE_1);
    elk_MOV(p,
-	   retype(elk_vec1_reg(ELK_MESSAGE_REGISTER_FILE,
-			       mrf.nr,
-			       2), ELK_REGISTER_TYPE_UD),
-	   elk_imm_ud(offset));
+           retype(elk_vec1_reg(ELK_MESSAGE_REGISTER_FILE,
+                               mrf.nr,
+                               2),
+                  ELK_REGISTER_TYPE_UD),
+           elk_imm_ud(offset));
    elk_pop_insn_state(p);
 
    elk_inst *insn = next_insn(p, ELK_OPCODE_SEND);
@@ -2199,10 +2197,10 @@ void elk_oword_block_read(struct elk_codegen *p,
 
    elk_set_desc(p, insn,
                 elk_message_desc(devinfo, 1, DIV_ROUND_UP(exec_size, 8), true) |
-                elk_dp_read_desc(devinfo, bind_table_index,
-                                 ELK_DATAPORT_OWORD_BLOCK_DWORDS(exec_size),
-                                 ELK_DATAPORT_READ_MESSAGE_OWORD_BLOCK_READ,
-                                 ELK_DATAPORT_READ_TARGET_DATA_CACHE));
+                   elk_dp_read_desc(devinfo, bind_table_index,
+                                    ELK_DATAPORT_OWORD_BLOCK_DWORDS(exec_size),
+                                    ELK_DATAPORT_READ_MESSAGE_OWORD_BLOCK_READ,
+                                    ELK_DATAPORT_READ_TARGET_DATA_CACHE));
 
    elk_pop_insn_state(p);
 }
@@ -2221,8 +2219,7 @@ elk_fb_WRITE(struct elk_codegen *p,
 {
    const struct intel_device_info *devinfo = p->devinfo;
    const unsigned target_cache =
-      (devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE :
-       ELK_SFID_DATAPORT_WRITE);
+      (devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE : ELK_SFID_DATAPORT_WRITE);
    elk_inst *insn;
    struct elk_reg dest, src0;
 
@@ -2253,9 +2250,9 @@ elk_fb_WRITE(struct elk_codegen *p,
    elk_set_desc(p, insn,
                 elk_message_desc(devinfo, msg_length, response_length,
                                  header_present) |
-                elk_fb_write_desc(devinfo, binding_table_index, msg_control,
-                                  last_render_target,
-                                  false /* coarse_write */));
+                   elk_fb_write_desc(devinfo, binding_table_index, msg_control,
+                                     last_render_target,
+                                     false /* coarse_write */));
    elk_inst_set_eot(devinfo, insn, eot);
 
    return insn;
@@ -2266,18 +2263,19 @@ elk_fb_WRITE(struct elk_codegen *p,
  * Note: the msg_type plus msg_length values determine exactly what kind
  * of sampling operation is performed.  See volume 4, page 161 of docs.
  */
-void elk_SAMPLE(struct elk_codegen *p,
-		struct elk_reg dest,
-		unsigned msg_reg_nr,
-		struct elk_reg src0,
-		unsigned binding_table_index,
-		unsigned sampler,
-		unsigned msg_type,
-		unsigned response_length,
-		unsigned msg_length,
-		unsigned header_present,
-		unsigned simd_mode,
-		unsigned return_format)
+void
+elk_SAMPLE(struct elk_codegen *p,
+           struct elk_reg dest,
+           unsigned msg_reg_nr,
+           struct elk_reg src0,
+           unsigned binding_table_index,
+           unsigned sampler,
+           unsigned msg_type,
+           unsigned response_length,
+           unsigned msg_length,
+           unsigned header_present,
+           unsigned simd_mode,
+           unsigned return_format)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    elk_inst *insn;
@@ -2311,16 +2309,17 @@ void elk_SAMPLE(struct elk_codegen *p,
    elk_set_desc(p, insn,
                 elk_message_desc(devinfo, msg_length, response_length,
                                  header_present) |
-                elk_sampler_desc(devinfo, binding_table_index, sampler,
-                                 msg_type, simd_mode, return_format));
+                   elk_sampler_desc(devinfo, binding_table_index, sampler,
+                                    msg_type, simd_mode, return_format));
 }
 
 /* Adjust the message header's sampler state pointer to
  * select the correct group of 16 samplers.
  */
-void elk_adjust_sampler_state_pointer(struct elk_codegen *p,
-                                      struct elk_reg header,
-                                      struct elk_reg sampler_index)
+void
+elk_adjust_sampler_state_pointer(struct elk_codegen *p,
+                                 struct elk_reg header,
+                                 struct elk_reg sampler_index)
 {
    /* The "Sampler Index" field can only store values between 0 and 15.
     * However, we can add an offset to the "Sampler State Pointer"
@@ -2367,15 +2366,16 @@ void elk_adjust_sampler_state_pointer(struct elk_codegen *p,
  * using bitmasks and macros for this, in the old style.  Or perhaps
  * just having the caller instantiate the fields in dword3 itself.
  */
-void elk_urb_WRITE(struct elk_codegen *p,
-		   struct elk_reg dest,
-		   unsigned msg_reg_nr,
-		   struct elk_reg src0,
-                   enum elk_urb_write_flags flags,
-		   unsigned msg_length,
-		   unsigned response_length,
-		   unsigned offset,
-		   unsigned swizzle)
+void
+elk_urb_WRITE(struct elk_codegen *p,
+              struct elk_reg dest,
+              unsigned msg_reg_nr,
+              struct elk_reg src0,
+              enum elk_urb_write_flags flags,
+              unsigned msg_length,
+              unsigned response_length,
+              unsigned offset,
+              unsigned swizzle)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    elk_inst *insn;
@@ -2388,10 +2388,9 @@ void elk_urb_WRITE(struct elk_codegen *p,
       elk_set_default_access_mode(p, ELK_ALIGN_1);
       elk_set_default_mask_control(p, ELK_MASK_DISABLE);
       elk_set_default_exec_size(p, ELK_EXECUTE_1);
-      elk_OR(p, retype(elk_vec1_reg(ELK_MESSAGE_REGISTER_FILE, msg_reg_nr, 5),
-		       ELK_REGISTER_TYPE_UD),
-	        retype(elk_vec1_grf(0, 5), ELK_REGISTER_TYPE_UD),
-		elk_imm_ud(0xff00));
+      elk_OR(p, retype(elk_vec1_reg(ELK_MESSAGE_REGISTER_FILE, msg_reg_nr, 5), ELK_REGISTER_TYPE_UD),
+             retype(elk_vec1_grf(0, 5), ELK_REGISTER_TYPE_UD),
+             elk_imm_ud(0xff00));
       elk_pop_insn_state(p);
    }
 
@@ -2407,12 +2406,12 @@ void elk_urb_WRITE(struct elk_codegen *p,
       elk_inst_set_base_mrf(devinfo, insn, msg_reg_nr);
 
    elk_set_urb_message(p,
-		       insn,
-		       flags,
-		       msg_length,
-		       response_length,
-		       offset,
-		       swizzle);
+                       insn,
+                       flags,
+                       msg_length,
+                       response_length,
+                       offset,
+                       swizzle);
 }
 
 void
@@ -2508,7 +2507,6 @@ while_jumps_before_offset(const struct intel_device_info *devinfo,
    return while_offset + jip * scale <= start_offset;
 }
 
-
 static int
 elk_find_next_block_end(struct elk_codegen *p, int start_offset)
 {
@@ -2574,8 +2572,8 @@ elk_find_loop_end(struct elk_codegen *p, int start_offset)
       elk_inst *insn = store + offset;
 
       if (elk_inst_opcode(p->isa, insn) == ELK_OPCODE_WHILE) {
-	 if (while_jumps_before_offset(devinfo, insn, offset, start_offset))
-	    return offset;
+         if (while_jumps_before_offset(devinfo, insn, offset, start_offset))
+            return offset;
       }
    }
    unreachable("not reached");
@@ -2605,11 +2603,12 @@ elk_set_uip_jip(struct elk_codegen *p, int start_offset)
          int block_end_offset = elk_find_next_block_end(p, offset);
          assert(block_end_offset != 0);
          elk_inst_set_jip(devinfo, insn, (block_end_offset - offset) / scale);
-	 /* Gfx7 UIP points to WHILE; Gfx6 points just after it */
+         /* Gfx7 UIP points to WHILE; Gfx6 points just after it */
          elk_inst_set_uip(devinfo, insn,
-	    (elk_find_loop_end(p, offset) - offset +
-             (devinfo->ver == 6 ? 16 : 0)) / scale);
-	 break;
+                          (elk_find_loop_end(p, offset) - offset +
+                           (devinfo->ver == 6 ? 16 : 0)) /
+                             scale);
+         break;
       }
 
       case ELK_OPCODE_CONTINUE: {
@@ -2617,45 +2616,44 @@ elk_set_uip_jip(struct elk_codegen *p, int start_offset)
          assert(block_end_offset != 0);
          elk_inst_set_jip(devinfo, insn, (block_end_offset - offset) / scale);
          elk_inst_set_uip(devinfo, insn,
-            (elk_find_loop_end(p, offset) - offset) / scale);
+                          (elk_find_loop_end(p, offset) - offset) / scale);
 
          assert(elk_inst_uip(devinfo, insn) != 0);
          assert(elk_inst_jip(devinfo, insn) != 0);
-	 break;
+         break;
       }
 
       case ELK_OPCODE_ENDIF: {
          int block_end_offset = elk_find_next_block_end(p, offset);
-         int32_t jump = (block_end_offset == 0) ?
-                        1 * br : (block_end_offset - offset) / scale;
+         int32_t jump = (block_end_offset == 0) ? 1 * br : (block_end_offset - offset) / scale;
          if (devinfo->ver >= 7)
             elk_inst_set_jip(devinfo, insn, jump);
          else
             elk_inst_set_gfx6_jump_count(devinfo, insn, jump);
-	 break;
+         break;
       }
 
       case ELK_OPCODE_HALT: {
-	 /* From the Sandy Bridge PRM (volume 4, part 2, section 8.3.19):
-	  *
-	  *    "In case of the halt instruction not inside any conditional
-	  *     code block, the value of <JIP> and <UIP> should be the
-	  *     same. In case of the halt instruction inside conditional code
-	  *     block, the <UIP> should be the end of the program, and the
-	  *     <JIP> should be end of the most inner conditional code block."
-	  *
-	  * The uip will have already been set by whoever set up the
-	  * instruction.
-	  */
+         /* From the Sandy Bridge PRM (volume 4, part 2, section 8.3.19):
+          *
+          *    "In case of the halt instruction not inside any conditional
+          *     code block, the value of <JIP> and <UIP> should be the
+          *     same. In case of the halt instruction inside conditional code
+          *     block, the <UIP> should be the end of the program, and the
+          *     <JIP> should be end of the most inner conditional code block."
+          *
+          * The uip will have already been set by whoever set up the
+          * instruction.
+          */
          int block_end_offset = elk_find_next_block_end(p, offset);
-	 if (block_end_offset == 0) {
+         if (block_end_offset == 0) {
             elk_inst_set_jip(devinfo, insn, elk_inst_uip(devinfo, insn));
-	 } else {
+         } else {
             elk_inst_set_jip(devinfo, insn, (block_end_offset - offset) / scale);
-	 }
+         }
          assert(elk_inst_uip(devinfo, insn) != 0);
          assert(elk_inst_jip(devinfo, insn) != 0);
-	 break;
+         break;
       }
 
       default:
@@ -2664,13 +2662,14 @@ elk_set_uip_jip(struct elk_codegen *p, int start_offset)
    }
 }
 
-void elk_ff_sync(struct elk_codegen *p,
-		   struct elk_reg dest,
-		   unsigned msg_reg_nr,
-		   struct elk_reg src0,
-		   bool allocate,
-		   unsigned response_length,
-		   bool eot)
+void
+elk_ff_sync(struct elk_codegen *p,
+            struct elk_reg dest,
+            unsigned msg_reg_nr,
+            struct elk_reg src0,
+            bool allocate,
+            unsigned response_length,
+            bool eot)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    elk_inst *insn;
@@ -2686,10 +2685,10 @@ void elk_ff_sync(struct elk_codegen *p,
       elk_inst_set_base_mrf(devinfo, insn, msg_reg_nr);
 
    elk_set_ff_sync_message(p,
-			   insn,
-			   allocate,
-			   response_length,
-			   eot);
+                           insn,
+                           allocate,
+                           response_length,
+                           eot);
 }
 
 /**
@@ -2709,7 +2708,7 @@ elk_svb_write(struct elk_codegen *p,
               unsigned msg_reg_nr,
               struct elk_reg src0,
               unsigned binding_table_index,
-              bool   send_commit_msg)
+              bool send_commit_msg)
 {
    const struct intel_device_info *devinfo = p->devinfo;
    assert(devinfo->ver == 6);
@@ -2724,10 +2723,10 @@ elk_svb_write(struct elk_codegen *p,
    elk_set_src0(p, insn, src0);
    elk_set_desc(p, insn,
                 elk_message_desc(devinfo, 1, send_commit_msg, true) |
-                elk_dp_write_desc(devinfo, binding_table_index,
-                                  0, /* msg_control: ignored */
-                                  GFX6_DATAPORT_WRITE_MESSAGE_STREAMED_VB_WRITE,
-                                  send_commit_msg)); /* send_commit_msg */
+                   elk_dp_write_desc(devinfo, binding_table_index,
+                                     0, /* msg_control: ignored */
+                                     GFX6_DATAPORT_WRITE_MESSAGE_STREAMED_VB_WRITE,
+                                     send_commit_msg)); /* send_commit_msg */
 }
 
 static unsigned
@@ -2753,14 +2752,12 @@ elk_untyped_atomic(struct elk_codegen *p,
                    bool header_present)
 {
    const struct intel_device_info *devinfo = p->devinfo;
-   const unsigned sfid = (devinfo->verx10 >= 75 ?
-                          HSW_SFID_DATAPORT_DATA_CACHE_1 :
-                          GFX7_SFID_DATAPORT_DATA_CACHE);
+   const unsigned sfid = (devinfo->verx10 >= 75 ? HSW_SFID_DATAPORT_DATA_CACHE_1 : GFX7_SFID_DATAPORT_DATA_CACHE);
    const bool align1 = elk_get_default_access_mode(p) == ELK_ALIGN_1;
    /* SIMD4x2 untyped atomic instructions only exist on HSW+ */
    const bool has_simd4x2 = devinfo->verx10 >= 75;
-   const unsigned exec_size = align1 ? 1 << elk_get_default_exec_size(p) :
-                              has_simd4x2 ? 0 : 8;
+   const unsigned exec_size = align1 ? 1 << elk_get_default_exec_size(p) : has_simd4x2 ? 0
+                                                                                       : 8;
    const unsigned response_length =
       elk_surface_payload_size(response_expected, exec_size);
    const unsigned desc =
@@ -2788,9 +2785,7 @@ elk_untyped_surface_read(struct elk_codegen *p,
                          unsigned num_channels)
 {
    const struct intel_device_info *devinfo = p->devinfo;
-   const unsigned sfid = (devinfo->verx10 >= 75 ?
-                          HSW_SFID_DATAPORT_DATA_CACHE_1 :
-                          GFX7_SFID_DATAPORT_DATA_CACHE);
+   const unsigned sfid = (devinfo->verx10 >= 75 ? HSW_SFID_DATAPORT_DATA_CACHE_1 : GFX7_SFID_DATAPORT_DATA_CACHE);
    const bool align1 = elk_get_default_access_mode(p) == ELK_ALIGN_1;
    const unsigned exec_size = align1 ? 1 << elk_get_default_exec_size(p) : 0;
    const unsigned response_length =
@@ -2811,14 +2806,12 @@ elk_untyped_surface_write(struct elk_codegen *p,
                           bool header_present)
 {
    const struct intel_device_info *devinfo = p->devinfo;
-   const unsigned sfid = (devinfo->verx10 >= 75 ?
-                          HSW_SFID_DATAPORT_DATA_CACHE_1 :
-                          GFX7_SFID_DATAPORT_DATA_CACHE);
+   const unsigned sfid = (devinfo->verx10 >= 75 ? HSW_SFID_DATAPORT_DATA_CACHE_1 : GFX7_SFID_DATAPORT_DATA_CACHE);
    const bool align1 = elk_get_default_access_mode(p) == ELK_ALIGN_1;
    /* SIMD4x2 untyped surface write instructions only exist on HSW+ */
    const bool has_simd4x2 = devinfo->verx10 >= 75;
-   const unsigned exec_size = align1 ? 1 << elk_get_default_exec_size(p) :
-                              has_simd4x2 ? 0 : 8;
+   const unsigned exec_size = align1 ? 1 << elk_get_default_exec_size(p) : has_simd4x2 ? 0
+                                                                                       : 8;
    const unsigned desc =
       elk_message_desc(devinfo, msg_length, 0, header_present) |
       elk_dp_untyped_surface_rw_desc(devinfo, exec_size, num_channels, true);
@@ -2838,8 +2831,7 @@ elk_set_memory_fence_message(struct elk_codegen *p,
 {
    const struct intel_device_info *devinfo = p->devinfo;
 
-   elk_set_desc(p, insn, elk_message_desc(
-                   devinfo, 1, (commit_enable ? 1 : 0), true));
+   elk_set_desc(p, insn, elk_message_desc(devinfo, 1, (commit_enable ? 1 : 0), true));
 
    elk_inst_set_sfid(devinfo, insn, sfid);
 
@@ -3006,14 +2998,13 @@ elk_broadcast(struct elk_codegen *p,
        * asserting would be mean.
        */
       const unsigned i = idx.file == ELK_IMMEDIATE_VALUE ? idx.ud : 0;
-      src = align1 ? stride(suboffset(src, i), 0, 1, 0) :
-                     stride(suboffset(src, 4 * i), 0, 4, 1);
+      src = align1 ? stride(suboffset(src, i), 0, 1, 0) : stride(suboffset(src, 4 * i), 0, 4, 1);
 
       if (type_sz(src.type) > 4 && !devinfo->has_64bit_int) {
          elk_MOV(p, subscript(dst, ELK_REGISTER_TYPE_D, 0),
-                    subscript(src, ELK_REGISTER_TYPE_D, 0));
+                 subscript(src, ELK_REGISTER_TYPE_D, 0));
          elk_MOV(p, subscript(dst, ELK_REGISTER_TYPE_D, 1),
-                    subscript(src, ELK_REGISTER_TYPE_D, 1));
+                 subscript(src, ELK_REGISTER_TYPE_D, 1));
       } else {
          elk_MOV(p, dst, src);
       }
@@ -3077,11 +3068,11 @@ elk_broadcast(struct elk_codegen *p,
              * offset and avoid the extra ADD to the register file.
              */
             elk_MOV(p, subscript(dst, ELK_REGISTER_TYPE_D, 0),
-                       retype(elk_vec1_indirect(addr.subnr, offset),
-                              ELK_REGISTER_TYPE_D));
+                    retype(elk_vec1_indirect(addr.subnr, offset),
+                           ELK_REGISTER_TYPE_D));
             elk_MOV(p, subscript(dst, ELK_REGISTER_TYPE_D, 1),
-                       retype(elk_vec1_indirect(addr.subnr, offset + 4),
-                              ELK_REGISTER_TYPE_D));
+                    retype(elk_vec1_indirect(addr.subnr, offset + 4),
+                           ELK_REGISTER_TYPE_D));
          } else {
             elk_MOV(p, dst,
                     retype(elk_vec1_indirect(addr.subnr, offset), src.type));
@@ -3109,7 +3100,6 @@ elk_broadcast(struct elk_codegen *p,
    elk_pop_insn_state(p);
 }
 
-
 /**
  * Emit the SEND message for a barrier
  */
@@ -3127,8 +3117,7 @@ elk_barrier(struct elk_codegen *p, struct elk_reg src)
    elk_set_dest(p, inst, retype(elk_null_reg(), ELK_REGISTER_TYPE_UW));
    elk_set_src0(p, inst, src);
    elk_set_src1(p, inst, elk_null_reg());
-   elk_set_desc(p, inst, elk_message_desc(devinfo,
-                                          1 * reg_unit(devinfo), 0, false));
+   elk_set_desc(p, inst, elk_message_desc(devinfo, 1 * reg_unit(devinfo), 0, false));
 
    elk_inst_set_sfid(devinfo, inst, ELK_SFID_MESSAGE_GATEWAY);
    elk_inst_set_gateway_subfuncid(devinfo, inst,
@@ -3137,7 +3126,6 @@ elk_barrier(struct elk_codegen *p, struct elk_reg src)
    elk_inst_set_mask_control(devinfo, inst, ELK_MASK_DISABLE);
    elk_pop_insn_state(p);
 }
-
 
 /**
  * Emit the wait instruction for a barrier

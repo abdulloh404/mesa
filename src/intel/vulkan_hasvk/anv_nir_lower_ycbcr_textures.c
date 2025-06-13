@@ -85,7 +85,9 @@ implicit_downsampled_coords(struct ycbcr_state *state,
    nir_builder *b = state->builder;
    const struct vk_ycbcr_conversion *conversion = state->conversion;
    nir_def *image_size = get_texture_size(state, state->tex_deref);
-   nir_def *comp[4] = { NULL, };
+   nir_def *comp[4] = {
+      NULL,
+   };
    int c;
 
    for (c = 0; c < ARRAY_SIZE(conversion->state.chroma_offsets); c++) {
@@ -263,7 +265,7 @@ anv_nir_lower_ycbcr_textures_instr(nir_builder *builder,
    nir_def *zero = nir_imm_float(builder, 0.0f);
    nir_def *one = nir_imm_float(builder, 1.0f);
    /* Use extra 2 channels for following swizzle */
-   nir_def *ycbcr_comp[5] = { zero, zero, zero, one, zero };
+   nir_def *ycbcr_comp[5] = {zero, zero, zero, one, zero};
 
    uint8_t ycbcr_bpcs[5];
    memset(ycbcr_bpcs, y_bpc, sizeof(ycbcr_bpcs));
@@ -294,18 +296,22 @@ anv_nir_lower_ycbcr_textures_instr(nir_builder *builder,
    }
 
    /* Now remaps components to the order specified by the conversion. */
-   nir_def *swizzled_comp[4] = { NULL, };
-   uint32_t swizzled_bpcs[4] = { 0, };
+   nir_def *swizzled_comp[4] = {
+      NULL,
+   };
+   uint32_t swizzled_bpcs[4] = {
+      0,
+   };
 
    for (uint32_t i = 0; i < ARRAY_SIZE(state.conversion->state.mapping); i++) {
       /* Maps to components in |ycbcr_comp| */
       static const uint32_t swizzle_mapping[] = {
          [VK_COMPONENT_SWIZZLE_ZERO] = 4,
-         [VK_COMPONENT_SWIZZLE_ONE]  = 3,
-         [VK_COMPONENT_SWIZZLE_R]    = 0,
-         [VK_COMPONENT_SWIZZLE_G]    = 1,
-         [VK_COMPONENT_SWIZZLE_B]    = 2,
-         [VK_COMPONENT_SWIZZLE_A]    = 3,
+         [VK_COMPONENT_SWIZZLE_ONE] = 3,
+         [VK_COMPONENT_SWIZZLE_R] = 0,
+         [VK_COMPONENT_SWIZZLE_G] = 1,
+         [VK_COMPONENT_SWIZZLE_B] = 2,
+         [VK_COMPONENT_SWIZZLE_A] = 3,
       };
       const VkComponentSwizzle m = state.conversion->state.mapping[i];
 

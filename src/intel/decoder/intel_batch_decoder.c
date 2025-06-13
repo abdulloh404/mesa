@@ -32,15 +32,14 @@
 #include <string.h>
 
 static const struct debug_control debug_control[] = {
-   { "color",      INTEL_BATCH_DECODE_IN_COLOR },
-   { "full",       INTEL_BATCH_DECODE_FULL },
-   { "offsets",    INTEL_BATCH_DECODE_OFFSETS },
-   { "floats",     INTEL_BATCH_DECODE_FLOATS },
-   { "surfaces",   INTEL_BATCH_DECODE_SURFACES },
-   { "accumulate", INTEL_BATCH_DECODE_ACCUMULATE },
-   { "vb-data",    INTEL_BATCH_DECODE_VB_DATA },
-   { NULL,    0 }
-};
+   {"color", INTEL_BATCH_DECODE_IN_COLOR},
+   {"full", INTEL_BATCH_DECODE_FULL},
+   {"offsets", INTEL_BATCH_DECODE_OFFSETS},
+   {"floats", INTEL_BATCH_DECODE_FLOATS},
+   {"surfaces", INTEL_BATCH_DECODE_SURFACES},
+   {"accumulate", INTEL_BATCH_DECODE_ACCUMULATE},
+   {"vb-data", INTEL_BATCH_DECODE_VB_DATA},
+   {NULL, 0}};
 
 void
 intel_batch_decode_ctx_init(struct intel_batch_decode_ctx *ctx,
@@ -87,8 +86,7 @@ intel_batch_decode_ctx_init(struct intel_batch_decode_ctx *ctx,
          filters = strstr(term, ",");
 
          char *str = ralloc_strndup(ctx->filters, term,
-                                    filters != NULL ?
-                                    (filters - term) : strlen(term));
+                                    filters != NULL ? (filters - term) : strlen(term));
          _mesa_hash_table_insert(ctx->filters, str, str);
 
          if (filters == NULL)
@@ -109,7 +107,7 @@ intel_batch_decode_ctx_finish(struct intel_batch_decode_ctx *ctx)
    intel_spec_destroy(ctx->spec);
 }
 
-#define CSI "\e["
+#define CSI          "\e["
 #define RED_COLOR    CSI "31m"
 #define BLUE_HEADER  CSI "0;44m" CSI "1;37m"
 #define GREEN_HEADER CSI "1;42m"
@@ -121,13 +119,13 @@ ctx_print_group(struct intel_batch_decode_ctx *ctx,
                 uint64_t address, const void *map)
 {
    intel_print_group(ctx->fp, group, address, map, 0,
-                   (ctx->flags & INTEL_BATCH_DECODE_IN_COLOR) != 0);
+                     (ctx->flags & INTEL_BATCH_DECODE_IN_COLOR) != 0);
 }
 
 struct intel_batch_decode_bo
 ctx_get_bo(struct intel_batch_decode_ctx *ctx, bool ppgtt, uint64_t addr)
 {
-   if (intel_spec_get_gen(ctx->spec) >= intel_make_gen(8,0)) {
+   if (intel_spec_get_gen(ctx->spec) >= intel_make_gen(8, 0)) {
       /* On Broadwell and above, we have 48-bit addresses which consume two
        * dwords.  Some packets require that these get stored in a "canonical
        * form" which means that bit 47 is sign-extended through the upper
@@ -139,7 +137,7 @@ ctx_get_bo(struct intel_batch_decode_ctx *ctx, bool ppgtt, uint64_t addr)
 
    struct intel_batch_decode_bo bo = ctx->get_bo(ctx->user_data, ppgtt, addr);
 
-   if (intel_spec_get_gen(ctx->spec) >= intel_make_gen(8,0))
+   if (intel_spec_get_gen(ctx->spec) >= intel_make_gen(8, 0))
       bo.addr &= (~0ull >> 16);
 
    /* We may actually have an offset into the bo */
@@ -215,7 +213,7 @@ ctx_print_buffer(struct intel_batch_decode_ctx *ctx,
                  int max_lines)
 {
    const uint32_t *dw_end =
-         bo.map + ROUND_DOWN_TO(MIN2(bo.size, read_length), 4);
+      bo.map + ROUND_DOWN_TO(MIN2(bo.size, read_length), 4);
 
    int column_count = 0, pitch_col_count = 0, line_count = -1;
    for (const uint32_t *dw = bo.map; dw < dw_end; dw++) {
@@ -232,7 +230,7 @@ ctx_print_buffer(struct intel_batch_decode_ctx *ctx,
       fprintf(ctx->fp, column_count == 0 ? "  " : " ");
 
       if ((ctx->flags & INTEL_BATCH_DECODE_FLOATS) && probably_float(*dw))
-         fprintf(ctx->fp, "  %8.2f", *(float *) dw);
+         fprintf(ctx->fp, "  %8.2f", *(float *)dw);
       else
          fprintf(ctx->fp, "  0x%08x", *dw);
 
@@ -340,8 +338,7 @@ dump_binding_table(struct intel_batch_decode_ctx *ctx,
       btp_alignment = 256;
    }
 
-   const uint64_t bt_pool_base = ctx->bt_pool_base ? ctx->bt_pool_base :
-                                                     ctx->surface_base;
+   const uint64_t bt_pool_base = ctx->bt_pool_base ? ctx->bt_pool_base : ctx->surface_base;
 
    if (count < 0) {
       count = update_count(ctx, bt_pool_base + offset,
@@ -684,25 +681,23 @@ decode_single_ksp(struct intel_batch_decode_ctx *ctx, const uint32_t *p)
    }
 
    const char *type =
-      strcmp(inst->name,   "VS_STATE") == 0 ? "vertex shader" :
-      strcmp(inst->name,   "GS_STATE") == 0 ? "geometry shader" :
-      strcmp(inst->name,   "SF_STATE") == 0 ? "strips and fans shader" :
-      strcmp(inst->name, "CLIP_STATE") == 0 ? "clip shader" :
-      strcmp(inst->name, "3DSTATE_DS") == 0 ? "tessellation evaluation shader" :
-      strcmp(inst->name, "3DSTATE_HS") == 0 ? "tessellation control shader" :
-      strcmp(inst->name, "3DSTATE_VS") == 0 ? (is_simd8 ? "SIMD8 vertex shader" : "vec4 vertex shader") :
-      strcmp(inst->name, "3DSTATE_GS") == 0 ? (is_simd8 ? "SIMD8 geometry shader" : "vec4 geometry shader") :
-      NULL;
+      strcmp(inst->name, "VS_STATE") == 0 ? "vertex shader" : strcmp(inst->name, "GS_STATE") == 0  ? "geometry shader"
+                                                           : strcmp(inst->name, "SF_STATE") == 0   ? "strips and fans shader"
+                                                           : strcmp(inst->name, "CLIP_STATE") == 0 ? "clip shader"
+                                                           : strcmp(inst->name, "3DSTATE_DS") == 0 ? "tessellation evaluation shader"
+                                                           : strcmp(inst->name, "3DSTATE_HS") == 0 ? "tessellation control shader"
+                                                           : strcmp(inst->name, "3DSTATE_VS") == 0 ? (is_simd8 ? "SIMD8 vertex shader" : "vec4 vertex shader")
+                                                           : strcmp(inst->name, "3DSTATE_GS") == 0 ? (is_simd8 ? "SIMD8 geometry shader" : "vec4 geometry shader")
+                                                                                                   : NULL;
    const char *short_name =
-      strcmp(inst->name,   "VS_STATE") == 0 ? "VS" :
-      strcmp(inst->name,   "GS_STATE") == 0 ? "GS" :
-      strcmp(inst->name,   "SF_STATE") == 0 ? "SF" :
-      strcmp(inst->name, "CLIP_STATE") == 0 ? "CL" :
-      strcmp(inst->name, "3DSTATE_DS") == 0 ? "DS" :
-      strcmp(inst->name, "3DSTATE_HS") == 0 ? "HS" :
-      strcmp(inst->name, "3DSTATE_VS") == 0 ? "VS" :
-      strcmp(inst->name, "3DSTATE_GS") == 0 ? "GS" :
-      NULL;
+      strcmp(inst->name, "VS_STATE") == 0 ? "VS" : strcmp(inst->name, "GS_STATE") == 0  ? "GS"
+                                                : strcmp(inst->name, "SF_STATE") == 0   ? "SF"
+                                                : strcmp(inst->name, "CLIP_STATE") == 0 ? "CL"
+                                                : strcmp(inst->name, "3DSTATE_DS") == 0 ? "DS"
+                                                : strcmp(inst->name, "3DSTATE_HS") == 0 ? "HS"
+                                                : strcmp(inst->name, "3DSTATE_VS") == 0 ? "VS"
+                                                : strcmp(inst->name, "3DSTATE_GS") == 0 ? "GS"
+                                                                                        : NULL;
 
    if (is_enabled) {
       ctx_disassemble_program(ctx, ksp, short_name, type);
@@ -732,13 +727,11 @@ decode_mesh_task_ksp(struct intel_batch_decode_ctx *ctx, const uint32_t *p)
    }
 
    const char *type =
-      strcmp(inst->name,   "3DSTATE_MESH_SHADER") == 0 ? "mesh shader" :
-      strcmp(inst->name,   "3DSTATE_TASK_SHADER") == 0 ? "task shader" :
-      NULL;
+      strcmp(inst->name, "3DSTATE_MESH_SHADER") == 0 ? "mesh shader" : strcmp(inst->name, "3DSTATE_TASK_SHADER") == 0 ? "task shader"
+                                                                                                                      : NULL;
    const char *short_name =
-      strcmp(inst->name,   "3DSTATE_MESH_SHADER") == 0 ? "MS" :
-      strcmp(inst->name,   "3DSTATE_TASK_SHADER") == 0 ? "TS" :
-      NULL;
+      strcmp(inst->name, "3DSTATE_MESH_SHADER") == 0 ? "MS" : strcmp(inst->name, "3DSTATE_TASK_SHADER") == 0 ? "TS"
+                                                                                                             : NULL;
 
    if (threads && local_x_maximum) {
       ctx_disassemble_program(ctx, ksp, short_name, type);
@@ -801,7 +794,7 @@ decode_ps_kern(struct intel_batch_decode_ctx *ctx,
 
 static void
 decode_ps_kern_xe2(struct intel_batch_decode_ctx *ctx,
-                     struct intel_group *inst, const uint32_t *p)
+                   struct intel_group *inst, const uint32_t *p)
 {
    uint64_t ksp[2] = {0, 0};
    bool enabled[2] = {false, false};
@@ -828,9 +821,7 @@ decode_ps_kern_xe2(struct intel_batch_decode_ctx *ctx,
    for (int i = 0; i < 2; i++) {
       if (enabled[i])
          ctx_disassemble_program(ctx, ksp[i], "FS",
-                                 width[i] == 16 ?
-                                 "SIMD16 fragment shader" :
-                                 "SIMD32 fragment shader");
+                                 width[i] == 16 ? "SIMD16 fragment shader" : "SIMD32 fragment shader");
    }
 
    if (enabled[0] || enabled[1])
@@ -869,7 +860,7 @@ decode_3dstate_constant_all(struct intel_batch_decode_ctx *ctx, const uint32_t *
 
       struct intel_field_iterator iter;
       intel_field_iterator_init(&iter, body, &outer.p[outer.start_bit / 32],
-                              0, false);
+                                0, false);
       while (intel_field_iterator_next(&iter)) {
          if (!strcmp(iter.name, "Pointer To Constant Buffer")) {
             buffer[idx] = ctx_get_bo(ctx, true, iter.raw_value);
@@ -909,7 +900,7 @@ decode_3dstate_constant(struct intel_batch_decode_ctx *ctx, const uint32_t *p)
 
       struct intel_field_iterator iter;
       intel_field_iterator_init(&iter, body, &outer.p[outer.start_bit / 32],
-                              0, false);
+                                0, false);
 
       while (intel_field_iterator_next(&iter)) {
          int idx;
@@ -970,7 +961,6 @@ decode_gfx4_constant_buffer(struct intel_batch_decode_ctx *ctx, const uint32_t *
    ctx_print_buffer(ctx, buffer, size, 0, -1);
 }
 
-
 static void
 decode_gfx4_3dstate_binding_table_pointers(struct intel_batch_decode_ctx *ctx,
                                            const uint32_t *p)
@@ -1029,8 +1019,8 @@ str_ends_with(const char *str, const char *end)
 
 static void
 decode_dynamic_state(struct intel_batch_decode_ctx *ctx,
-                       const char *struct_type, uint32_t state_offset,
-                       int count)
+                     const char *struct_type, uint32_t state_offset,
+                     int count)
 {
    uint64_t state_addr = ctx->dynamic_base + state_offset;
    struct intel_batch_decode_bo bo = ctx_get_bo(ctx, true, state_addr);
@@ -1108,12 +1098,10 @@ decode_3dstate_viewport_state_pointers(struct intel_batch_decode_ctx *ctx,
       else if (!strcmp(iter.name, "Pointer to CLIP_VIEWPORT") && clip) {
          state_offset = iter.raw_value;
          decode_dynamic_state(ctx, "CLIP_VIEWPORT", state_offset, 1);
-      }
-      else if (!strcmp(iter.name, "Pointer to SF_VIEWPORT") && sf) {
+      } else if (!strcmp(iter.name, "Pointer to SF_VIEWPORT") && sf) {
          state_offset = iter.raw_value;
          decode_dynamic_state(ctx, "SF_VIEWPORT", state_offset, 1);
-      }
-      else if (!strcmp(iter.name, "Pointer to CC_VIEWPORT") && cc) {
+      } else if (!strcmp(iter.name, "Pointer to CC_VIEWPORT") && cc) {
          state_offset = iter.raw_value;
          decode_dynamic_state(ctx, "CC_VIEWPORT", state_offset, 1);
       }
@@ -1166,12 +1154,10 @@ decode_3dstate_cc_state_pointers(struct intel_batch_decode_ctx *ctx,
       else if (!strcmp(iter.name, "Pointer to DEPTH_STENCIL_STATE") && ds_change) {
          state_offset = iter.raw_value;
          decode_dynamic_state(ctx, "DEPTH_STENCIL_STATE", state_offset, 1);
-      }
-      else if (!strcmp(iter.name, "Pointer to BLEND_STATE") && blend_change) {
+      } else if (!strcmp(iter.name, "Pointer to BLEND_STATE") && blend_change) {
          state_offset = iter.raw_value;
          decode_dynamic_state(ctx, "BLEND_STATE", state_offset, 1);
-      }
-      else if (!strcmp(iter.name, "Color Calc State Pointer") && cc_change) {
+      } else if (!strcmp(iter.name, "Color Calc State Pointer") && cc_change) {
          state_offset = iter.raw_value;
          decode_dynamic_state(ctx, "COLOR_CALC_STATE", state_offset, 1);
       }
@@ -1230,8 +1216,7 @@ struct reg_handler {
    void (*handler)(struct intel_batch_decode_ctx *ctx,
                    uint32_t reg_addr, uint32_t val);
 } reg_handlers[] = {
-   { "GT_MODE", handle_gt_mode }
-};
+   {"GT_MODE", handle_gt_mode}};
 
 static void
 decode_load_register_imm(struct intel_batch_decode_ctx *ctx, const uint32_t *p)
@@ -1490,59 +1475,59 @@ struct custom_decoder {
 
 /* Special handling to be able to decode other instructions */
 struct custom_decoder state_handlers[] = {
-   { "STATE_BASE_ADDRESS", handle_state_base_address },
-   { "3DSTATE_BINDING_TABLE_POOL_ALLOC", handle_binding_table_pool_alloc },
-   { "MEDIA_INTERFACE_DESCRIPTOR_LOAD", handle_media_interface_descriptor_load },
+   {"STATE_BASE_ADDRESS", handle_state_base_address},
+   {"3DSTATE_BINDING_TABLE_POOL_ALLOC", handle_binding_table_pool_alloc},
+   {"MEDIA_INTERFACE_DESCRIPTOR_LOAD", handle_media_interface_descriptor_load},
 };
 
 /* Special printing of instructions */
 struct custom_decoder custom_decoders[] = {
-   { "COMPUTE_WALKER", handle_compute_walker },
-   { "EXECUTE_INDIRECT_DISPATCH", handle_compute_walker },
-   { "MEDIA_CURBE_LOAD", handle_media_curbe_load },
-   { "3DSTATE_VERTEX_BUFFERS", handle_3dstate_vertex_buffers },
-   { "3DSTATE_INDEX_BUFFER", handle_3dstate_index_buffer },
-   { "3DSTATE_VS", decode_single_ksp },
-   { "3DSTATE_GS", decode_single_ksp },
-   { "3DSTATE_DS", decode_single_ksp },
-   { "3DSTATE_HS", decode_single_ksp },
-   { "3DSTATE_PS", decode_ps_kernels },
-   { "3DSTATE_WM", decode_ps_kernels },
-   { "3DSTATE_MESH_SHADER", decode_mesh_task_ksp },
-   { "3DSTATE_TASK_SHADER", decode_mesh_task_ksp },
-   { "3DSTATE_CONSTANT_VS", decode_3dstate_constant },
-   { "3DSTATE_CONSTANT_GS", decode_3dstate_constant },
-   { "3DSTATE_CONSTANT_PS", decode_3dstate_constant },
-   { "3DSTATE_CONSTANT_HS", decode_3dstate_constant },
-   { "3DSTATE_CONSTANT_DS", decode_3dstate_constant },
-   { "3DSTATE_CONSTANT_ALL", decode_3dstate_constant_all },
+   {"COMPUTE_WALKER", handle_compute_walker},
+   {"EXECUTE_INDIRECT_DISPATCH", handle_compute_walker},
+   {"MEDIA_CURBE_LOAD", handle_media_curbe_load},
+   {"3DSTATE_VERTEX_BUFFERS", handle_3dstate_vertex_buffers},
+   {"3DSTATE_INDEX_BUFFER", handle_3dstate_index_buffer},
+   {"3DSTATE_VS", decode_single_ksp},
+   {"3DSTATE_GS", decode_single_ksp},
+   {"3DSTATE_DS", decode_single_ksp},
+   {"3DSTATE_HS", decode_single_ksp},
+   {"3DSTATE_PS", decode_ps_kernels},
+   {"3DSTATE_WM", decode_ps_kernels},
+   {"3DSTATE_MESH_SHADER", decode_mesh_task_ksp},
+   {"3DSTATE_TASK_SHADER", decode_mesh_task_ksp},
+   {"3DSTATE_CONSTANT_VS", decode_3dstate_constant},
+   {"3DSTATE_CONSTANT_GS", decode_3dstate_constant},
+   {"3DSTATE_CONSTANT_PS", decode_3dstate_constant},
+   {"3DSTATE_CONSTANT_HS", decode_3dstate_constant},
+   {"3DSTATE_CONSTANT_DS", decode_3dstate_constant},
+   {"3DSTATE_CONSTANT_ALL", decode_3dstate_constant_all},
 
-   { "3DSTATE_BINDING_TABLE_POINTERS", decode_gfx4_3dstate_binding_table_pointers },
-   { "3DSTATE_BINDING_TABLE_POINTERS_VS", decode_3dstate_binding_table_pointers },
-   { "3DSTATE_BINDING_TABLE_POINTERS_HS", decode_3dstate_binding_table_pointers },
-   { "3DSTATE_BINDING_TABLE_POINTERS_DS", decode_3dstate_binding_table_pointers },
-   { "3DSTATE_BINDING_TABLE_POINTERS_GS", decode_3dstate_binding_table_pointers },
-   { "3DSTATE_BINDING_TABLE_POINTERS_PS", decode_3dstate_binding_table_pointers },
+   {"3DSTATE_BINDING_TABLE_POINTERS", decode_gfx4_3dstate_binding_table_pointers},
+   {"3DSTATE_BINDING_TABLE_POINTERS_VS", decode_3dstate_binding_table_pointers},
+   {"3DSTATE_BINDING_TABLE_POINTERS_HS", decode_3dstate_binding_table_pointers},
+   {"3DSTATE_BINDING_TABLE_POINTERS_DS", decode_3dstate_binding_table_pointers},
+   {"3DSTATE_BINDING_TABLE_POINTERS_GS", decode_3dstate_binding_table_pointers},
+   {"3DSTATE_BINDING_TABLE_POINTERS_PS", decode_3dstate_binding_table_pointers},
 
-   { "3DSTATE_SAMPLER_STATE_POINTERS_VS", decode_3dstate_sampler_state_pointers },
-   { "3DSTATE_SAMPLER_STATE_POINTERS_HS", decode_3dstate_sampler_state_pointers },
-   { "3DSTATE_SAMPLER_STATE_POINTERS_DS", decode_3dstate_sampler_state_pointers },
-   { "3DSTATE_SAMPLER_STATE_POINTERS_GS", decode_3dstate_sampler_state_pointers },
-   { "3DSTATE_SAMPLER_STATE_POINTERS_PS", decode_3dstate_sampler_state_pointers },
-   { "3DSTATE_SAMPLER_STATE_POINTERS", decode_3dstate_sampler_state_pointers_gfx6 },
+   {"3DSTATE_SAMPLER_STATE_POINTERS_VS", decode_3dstate_sampler_state_pointers},
+   {"3DSTATE_SAMPLER_STATE_POINTERS_HS", decode_3dstate_sampler_state_pointers},
+   {"3DSTATE_SAMPLER_STATE_POINTERS_DS", decode_3dstate_sampler_state_pointers},
+   {"3DSTATE_SAMPLER_STATE_POINTERS_GS", decode_3dstate_sampler_state_pointers},
+   {"3DSTATE_SAMPLER_STATE_POINTERS_PS", decode_3dstate_sampler_state_pointers},
+   {"3DSTATE_SAMPLER_STATE_POINTERS", decode_3dstate_sampler_state_pointers_gfx6},
 
-   { "3DSTATE_VIEWPORT_STATE_POINTERS", decode_3dstate_viewport_state_pointers },
-   { "3DSTATE_VIEWPORT_STATE_POINTERS_CC", decode_3dstate_viewport_state_pointers_cc },
-   { "3DSTATE_VIEWPORT_STATE_POINTERS_SF_CLIP", decode_3dstate_viewport_state_pointers_sf_clip },
-   { "3DSTATE_BLEND_STATE_POINTERS", decode_3dstate_blend_state_pointers },
-   { "3DSTATE_CC_STATE_POINTERS", decode_3dstate_cc_state_pointers },
-   { "3DSTATE_DEPTH_STENCIL_STATE_POINTERS", decode_3dstate_ds_state_pointers },
-   { "3DSTATE_SCISSOR_STATE_POINTERS", decode_3dstate_scissor_state_pointers },
-   { "3DSTATE_SLICE_TABLE_STATE_POINTERS", decode_3dstate_slice_table_state_pointers },
-   { "MI_LOAD_REGISTER_IMM", decode_load_register_imm },
-   { "3DSTATE_PIPELINED_POINTERS", decode_pipelined_pointers },
-   { "3DSTATE_CPS_POINTERS", decode_cps_pointers },
-   { "CONSTANT_BUFFER", decode_gfx4_constant_buffer },
+   {"3DSTATE_VIEWPORT_STATE_POINTERS", decode_3dstate_viewport_state_pointers},
+   {"3DSTATE_VIEWPORT_STATE_POINTERS_CC", decode_3dstate_viewport_state_pointers_cc},
+   {"3DSTATE_VIEWPORT_STATE_POINTERS_SF_CLIP", decode_3dstate_viewport_state_pointers_sf_clip},
+   {"3DSTATE_BLEND_STATE_POINTERS", decode_3dstate_blend_state_pointers},
+   {"3DSTATE_CC_STATE_POINTERS", decode_3dstate_cc_state_pointers},
+   {"3DSTATE_DEPTH_STENCIL_STATE_POINTERS", decode_3dstate_ds_state_pointers},
+   {"3DSTATE_SCISSOR_STATE_POINTERS", decode_3dstate_scissor_state_pointers},
+   {"3DSTATE_SLICE_TABLE_STATE_POINTERS", decode_3dstate_slice_table_state_pointers},
+   {"MI_LOAD_REGISTER_IMM", decode_load_register_imm},
+   {"3DSTATE_PIPELINED_POINTERS", decode_pipelined_pointers},
+   {"3DSTATE_CPS_POINTERS", decode_cps_pointers},
+   {"CONSTANT_BUFFER", decode_gfx4_constant_buffer},
 };
 
 static void
@@ -1571,7 +1556,7 @@ get_inst_color(const struct intel_batch_decode_ctx *ctx,
 
 struct inst_ptr {
    struct intel_group *inst;
-   uint32_t           *ptr;
+   uint32_t *ptr;
 };
 
 static int
@@ -1587,10 +1572,10 @@ intel_print_accumulated_instrs(struct intel_batch_decode_ctx *ctx)
    struct util_dynarray arr;
    util_dynarray_init(&arr, NULL);
 
-   hash_table_foreach(ctx->commands, entry) {
+   hash_table_foreach (ctx->commands, entry) {
       struct inst_ptr inst = {
          .inst = (struct intel_group *)entry->key,
-         .ptr  = entry->data,
+         .ptr = entry->data,
       };
       util_dynarray_append(&arr, struct inst_ptr, inst);
    }
@@ -1600,13 +1585,13 @@ intel_print_accumulated_instrs(struct intel_batch_decode_ctx *ctx)
          compare_inst_ptr);
 
    fprintf(ctx->fp, "----\n");
-   util_dynarray_foreach(&arr, struct inst_ptr, i) {
+   util_dynarray_foreach (&arr, struct inst_ptr, i) {
       char *begin_color;
       char *end_color;
       get_inst_color(ctx, i->inst, &begin_color, &end_color);
 
       uint64_t offset = 0;
-      fprintf(ctx->fp, "%s0x%08"PRIx64":  0x%08x:  %-80s%s\n",
+      fprintf(ctx->fp, "%s0x%08" PRIx64 ":  0x%08x:  %-80s%s\n",
               begin_color, offset, i->ptr[0], i->inst->name, end_color);
       if (ctx->flags & INTEL_BATCH_DECODE_FULL) {
          ctx_print_group(ctx, i->inst, 0, i->ptr);
@@ -1631,7 +1616,7 @@ print_instr(struct intel_batch_decode_ctx *ctx,
    char *end_color;
    get_inst_color(ctx, inst, &begin_color, &end_color);
 
-   fprintf(ctx->fp, "%s0x%08"PRIx64"%s:  0x%08x:  %-80s%s\n",
+   fprintf(ctx->fp, "%s0x%08" PRIx64 "%s:  0x%08x:  %-80s%s\n",
            begin_color, offset,
            ctx->acthd && offset == ctx->acthd ? " (ACTHD)" : "", p[0],
            inst->name, end_color);
@@ -1641,8 +1626,8 @@ print_instr(struct intel_batch_decode_ctx *ctx,
 
       for (int i = 0; i < ARRAY_SIZE(custom_decoders); i++) {
          if (strcmp(inst->name, custom_decoders[i].cmd_name) == 0) {
-                  custom_decoders[i].decode(ctx, p);
-                  break;
+            custom_decoders[i].decode(ctx, p);
+            break;
          }
       }
    }
@@ -1659,7 +1644,7 @@ intel_print_batch(struct intel_batch_decode_ctx *ctx,
    const char *reset_color = ctx->flags & INTEL_BATCH_DECODE_IN_COLOR ? NORMAL : "";
 
    if (ctx->n_batch_buffer_start >= 100) {
-      fprintf(ctx->fp, "%s0x%08"PRIx64": Max batch buffer jumps exceeded%s\n",
+      fprintf(ctx->fp, "%s0x%08" PRIx64 ": Max batch buffer jumps exceeded%s\n",
               (ctx->flags & INTEL_BATCH_DECODE_IN_COLOR) ? RED_COLOR : "",
               (ctx->flags & INTEL_BATCH_DECODE_OFFSETS) ? batch_addr : 0,
               reset_color);
@@ -1681,14 +1666,14 @@ intel_print_batch(struct intel_batch_decode_ctx *ctx,
          offset = 0;
 
       if (inst == NULL) {
-         fprintf(ctx->fp, "%s0x%08"PRIx64": unknown instruction %08x%s\n",
+         fprintf(ctx->fp, "%s0x%08" PRIx64 ": unknown instruction %08x%s\n",
                  (ctx->flags & INTEL_BATCH_DECODE_IN_COLOR) ? RED_COLOR : "",
                  offset, p[0], reset_color);
 
-         for (int i=1; i < length; i++) {
-            fprintf(ctx->fp, "%s0x%08"PRIx64": -- %08x%s\n",
-                 (ctx->flags & INTEL_BATCH_DECODE_IN_COLOR) ? RED_COLOR : "",
-                 offset + i * 4, p[i], reset_color);
+         for (int i = 1; i < length; i++) {
+            fprintf(ctx->fp, "%s0x%08" PRIx64 ": -- %08x%s\n",
+                    (ctx->flags & INTEL_BATCH_DECODE_IN_COLOR) ? RED_COLOR : "",
+                    offset + i * 4, p[i], reset_color);
          }
 
          continue;
@@ -1746,7 +1731,7 @@ intel_print_batch(struct intel_batch_decode_ctx *ctx,
             struct intel_batch_decode_bo next_batch = ctx_get_bo(ctx, ppgtt, next_batch_addr);
 
             if (next_batch.map == NULL) {
-               fprintf(ctx->fp, "Secondary batch at 0x%08"PRIx64" unavailable\n",
+               fprintf(ctx->fp, "Secondary batch at 0x%08" PRIx64 " unavailable\n",
                        next_batch_addr);
             } else {
                intel_print_batch(ctx, next_batch.map, next_batch.size,
@@ -1841,7 +1826,7 @@ intel_batch_stats(struct intel_batch_decode_ctx *ctx,
                ctx_get_bo(ctx, ppgtt, next_batch_addr);
 
             if (next_batch.map == NULL) {
-               fprintf(stderr, "Secondary batch at 0x%08"PRIx64" unavailable\n",
+               fprintf(stderr, "Secondary batch at 0x%08" PRIx64 " unavailable\n",
                        next_batch_addr);
             } else {
                intel_batch_stats(ctx, next_batch.map, next_batch.size,
@@ -1873,7 +1858,7 @@ intel_batch_stats(struct intel_batch_decode_ctx *ctx,
 
 struct inst_stat {
    const char *name;
-   uint32_t    count;
+   uint32_t count;
 };
 
 static int
@@ -1889,7 +1874,7 @@ intel_batch_print_stats(struct intel_batch_decode_ctx *ctx)
    struct util_dynarray arr;
    util_dynarray_init(&arr, NULL);
 
-   hash_table_foreach(ctx->stats, entry) {
+   hash_table_foreach (ctx->stats, entry) {
       struct inst_stat inst = {
          .name = (const char *)entry->key,
          .count = (uintptr_t)entry->data,
@@ -1900,7 +1885,7 @@ intel_batch_print_stats(struct intel_batch_decode_ctx *ctx)
          util_dynarray_num_elements(&arr, struct inst_stat),
          sizeof(struct inst_stat),
          compare_inst_stat);
-   util_dynarray_foreach(&arr, struct inst_stat, i)
+   util_dynarray_foreach (&arr, struct inst_stat, i)
       fprintf(ctx->fp, "%-40s: %u\n", i->name, i->count);
 
    util_dynarray_fini(&arr);

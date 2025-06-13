@@ -41,14 +41,15 @@ _test_combine_address(void *data, void *location,
    return address.offset + delta;
 }
 
-#define __gen_user_data void
+#define __gen_user_data       void
 #define __gen_combine_address _test_combine_address
-#define __gen_address_type struct test_address
+#define __gen_address_type    struct test_address
 
 #include "gentest_pack.h"
 
 static void
-test_struct(struct intel_spec *spec) {
+test_struct(struct intel_spec *spec)
+{
    /* Fill struct fields and <group> tag */
    struct GFX9_TEST_STRUCT test1 = {
       .number1 = 5,
@@ -93,7 +94,8 @@ test_struct(struct intel_spec *spec) {
 }
 
 static void
-test_two_levels(struct intel_spec *spec) {
+test_two_levels(struct intel_spec *spec)
+{
    struct GFX9_STRUCT_TWO_LEVELS test;
 
    for (int i = 0; i < 4; i++) {
@@ -127,7 +129,8 @@ test_two_levels(struct intel_spec *spec) {
    }
 }
 
-int main(int argc, char **argv)
+int
+main(int argc, char **argv)
 {
    struct intel_spec *spec = intel_spec_load_filename(GENXML_DIR, GENXML_FILE);
 

@@ -142,7 +142,7 @@ brw_workaround_memory_fence_before_eot(brw_shader &s)
 static const brw_inst *
 find_halt_control_flow_region_start(const brw_shader *v)
 {
-   foreach_block_and_inst(block, brw_inst, inst, v->cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, v->cfg) {
       if (inst->opcode == BRW_OPCODE_HALT ||
           inst->opcode == SHADER_OPCODE_HALT_TARGET)
          return inst;
@@ -169,9 +169,8 @@ brw_workaround_nomask_control_flow(brw_shader &s)
    if (s.devinfo->ver != 12)
       return false;
 
-   const brw_predicate pred = s.dispatch_width > 16 ? BRW_PREDICATE_ALIGN1_ANY32H :
-                              s.dispatch_width > 8 ? BRW_PREDICATE_ALIGN1_ANY16H :
-                              BRW_PREDICATE_ALIGN1_ANY8H;
+   const brw_predicate pred = s.dispatch_width > 16 ? BRW_PREDICATE_ALIGN1_ANY32H : s.dispatch_width > 8 ? BRW_PREDICATE_ALIGN1_ANY16H
+                                                                                                         : BRW_PREDICATE_ALIGN1_ANY8H;
    const brw_inst *halt_start = find_halt_control_flow_region_start(&s);
    unsigned depth = 0;
    bool progress = false;
@@ -181,12 +180,13 @@ brw_workaround_nomask_control_flow(brw_shader &s)
    /* Scan the program backwards in order to be able to easily determine
     * whether the flag register is live at any point.
     */
-   foreach_block_reverse_safe(block, s.cfg) {
+   foreach_block_reverse_safe(block, s.cfg)
+   {
       BITSET_WORD flag_liveout = live_vars.block_data[block->num]
-                                               .flag_liveout[0];
+                                    .flag_liveout[0];
       STATIC_ASSERT(ARRAY_SIZE(live_vars.block_data[0].flag_liveout) == 1);
 
-      foreach_inst_in_block_reverse_safe(brw_inst, inst, block) {
+      foreach_inst_in_block_reverse_safe (brw_inst, inst, block) {
          if (!inst->predicate && inst->exec_size >= 8)
             flag_liveout &= ~inst->flags_written(s.devinfo);
 
@@ -237,9 +237,10 @@ brw_workaround_nomask_control_flow(brw_shader &s)
                 * value.
                 */
                const brw_builder ubld = brw_builder(inst)
-                                       .exec_all().group(s.dispatch_width, 0);
+                                           .exec_all()
+                                           .group(s.dispatch_width, 0);
                const brw_reg flag = retype(brw_flag_reg(0, 0),
-                                          BRW_TYPE_UD);
+                                           BRW_TYPE_UD);
 
                /* Due to the lack of flag register allocation we need to save
                 * and restore the flag register if it's live.
@@ -317,10 +318,10 @@ brw_workaround_source_arf_before_eot(brw_shader &s)
 
    unsigned flags_unread = 0;
 
-   foreach_block(block, s.cfg) {
+   foreach_block (block, s.cfg) {
       unsigned flags_unread_in_block = 0;
 
-      foreach_inst_in_block(brw_inst, inst, block) {
+      foreach_inst_in_block (brw_inst, inst, block) {
          /* Instruction can read and write to the same flag, so the order is important */
          flags_unread_in_block &= ~bytes_bitmask_to_words(inst->flags_read(s.devinfo));
          flags_unread_in_block |= bytes_bitmask_to_words(inst->flags_written(s.devinfo));
@@ -342,8 +343,7 @@ brw_workaround_source_arf_before_eot(brw_shader &s)
    if (flags_unread) {
       int eot_count = 0;
 
-      foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg)
-      {
+      foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
          if (!inst->eot)
             continue;
 

@@ -34,7 +34,7 @@ class cmod_propagation_vec4_test : public ::testing::Test {
    virtual void SetUp();
    virtual void TearDown();
 
-public:
+ public:
    struct elk_compiler *compiler;
    struct elk_compile_params params;
    struct intel_device_info *devinfo;
@@ -44,20 +44,19 @@ public:
    vec4_visitor *v;
 };
 
-class cmod_propagation_vec4_visitor : public vec4_visitor
-{
-public:
+class cmod_propagation_vec4_visitor : public vec4_visitor {
+ public:
    cmod_propagation_vec4_visitor(struct elk_compiler *compiler,
                                  struct elk_compile_params *params,
                                  nir_shader *shader,
                                  struct elk_vue_prog_data *prog_data)
-      : vec4_visitor(compiler, params, NULL, prog_data, shader,
-                     false, false)
-      {
-         prog_data->dispatch_mode = INTEL_DISPATCH_MODE_4X2_DUAL_OBJECT;
-      }
+       : vec4_visitor(compiler, params, NULL, prog_data, shader,
+                      false, false)
+   {
+      prog_data->dispatch_mode = INTEL_DISPATCH_MODE_4X2_DUAL_OBJECT;
+   }
 
-protected:
+ protected:
    /* Dummy implementation for pure virtual methods */
    virtual dst_reg *make_reg_for_system_value(int /* location */)
    {
@@ -95,8 +94,8 @@ protected:
    }
 };
 
-
-void cmod_propagation_vec4_test::SetUp()
+void
+cmod_propagation_vec4_test::SetUp()
 {
    ctx = ralloc_context(NULL);
    compiler = rzalloc(ctx, struct elk_compiler);
@@ -116,7 +115,8 @@ void cmod_propagation_vec4_test::SetUp()
    devinfo->verx10 = devinfo->ver * 10;
 }
 
-void cmod_propagation_vec4_test::TearDown()
+void
+cmod_propagation_vec4_test::TearDown()
 {
    delete v;
    v = NULL;
@@ -808,7 +808,7 @@ TEST_F(cmod_propagation_vec4_test, mul_cmp_different_channels_vec4)
    src_reg src1 = src_reg(v, glsl_vec4_type());
    src_reg zero(elk_imm_f(0.0f));
    src_reg cmp_src = src_reg(dest);
-   cmp_src.swizzle = ELK_SWIZZLE4(0,1,3,2);
+   cmp_src.swizzle = ELK_SWIZZLE4(0, 1, 3, 2);
 
    bld.MUL(dest, src0, src1);
    bld.CMP(bld.null_reg_f(), cmp_src, zero, ELK_CONDITIONAL_NZ);

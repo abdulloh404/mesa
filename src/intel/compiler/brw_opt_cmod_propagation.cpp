@@ -116,7 +116,7 @@ cmod_propagate_cmp_to_add(const intel_device_info *devinfo, brw_inst *inst)
          return false;
    }
 
-   foreach_inst_in_block_reverse_starting_from(brw_inst, scan_inst, inst) {
+   foreach_inst_in_block_reverse_starting_from (brw_inst, scan_inst, inst) {
       if (scan_inst->opcode == BRW_OPCODE_ADD &&
           !scan_inst->predicate &&
           scan_inst->dst.is_contiguous() &&
@@ -187,7 +187,7 @@ cmod_propagate_cmp_to_add(const intel_device_info *devinfo, brw_inst *inst)
           */
          const enum brw_conditional_mod cond =
             negate ? brw_swap_cmod(inst->conditional_mod)
-            : inst->conditional_mod;
+                   : inst->conditional_mod;
 
          if (scan_inst->saturate) {
             /* Note: Integer types can only have NZ or Z, so this path does
@@ -237,7 +237,7 @@ opt_cmod_propagation_local(const intel_device_info *devinfo, bblock_t *block)
 {
    bool progress = false;
 
-   foreach_inst_in_block_reverse_safe(brw_inst, inst, block) {
+   foreach_inst_in_block_reverse_safe (brw_inst, inst, block) {
       if ((inst->opcode != BRW_OPCODE_AND &&
            inst->opcode != BRW_OPCODE_CMP &&
            inst->opcode != BRW_OPCODE_MOV) ||
@@ -278,7 +278,7 @@ opt_cmod_propagation_local(const intel_device_info *devinfo, bblock_t *block)
 
       bool read_flag = false;
       const unsigned flags_written = inst->flags_written(devinfo);
-      foreach_inst_in_block_reverse_starting_from(brw_inst, scan_inst, inst) {
+      foreach_inst_in_block_reverse_starting_from (brw_inst, scan_inst, inst) {
          if (regions_overlap(scan_inst->dst, scan_inst->size_written,
                              inst->src[0], inst->size_read(devinfo, 0))) {
             /* If the scan instruction writes a different flag register than
@@ -366,7 +366,7 @@ opt_cmod_propagation_local(const intel_device_info *devinfo, bblock_t *block)
                   if (inst->conditional_mod != BRW_CONDITIONAL_Z &&
                       inst->conditional_mod != BRW_CONDITIONAL_NZ &&
                       brw_type_is_uint(inst->src[0].type) !=
-                      brw_type_is_uint(scan_inst->dst.type))
+                         brw_type_is_uint(scan_inst->dst.type))
                      break;
 
                   if (brw_type_is_int(inst->dst.type)) {
@@ -377,7 +377,7 @@ opt_cmod_propagation_local(const intel_device_info *devinfo, bblock_t *block)
                      if (inst->conditional_mod != BRW_CONDITIONAL_Z &&
                          inst->conditional_mod != BRW_CONDITIONAL_NZ &&
                          brw_type_is_uint(inst->dst.type) !=
-                         brw_type_is_uint(scan_inst->dst.type))
+                            brw_type_is_uint(scan_inst->dst.type))
                         break;
                   }
                }
@@ -551,7 +551,7 @@ brw_opt_cmod_propagation(brw_shader &s)
 {
    bool progress = false;
 
-   foreach_block_reverse(block, s.cfg) {
+   foreach_block_reverse (block, s.cfg) {
       progress = opt_cmod_propagation_local(s.devinfo, block) || progress;
    }
 

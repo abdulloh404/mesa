@@ -36,7 +36,8 @@ struct elk_simd_selection_state {
    const struct intel_device_info *devinfo;
 
    std::variant<struct elk_cs_prog_data *,
-                struct elk_bs_prog_data *> prog_data;
+                struct elk_bs_prog_data *>
+      prog_data;
 
    unsigned required_width;
 
@@ -46,7 +47,8 @@ struct elk_simd_selection_state {
    bool spilled[SIMD_COUNT];
 };
 
-inline int elk_simd_first_compiled(const elk_simd_selection_state &state)
+inline int
+elk_simd_first_compiled(const elk_simd_selection_state &state)
 {
    for (int i = 0; i < SIMD_COUNT; i++) {
       if (state.compiled[i])
@@ -55,7 +57,8 @@ inline int elk_simd_first_compiled(const elk_simd_selection_state &state)
    return -1;
 }
 
-inline bool elk_simd_any_compiled(const elk_simd_selection_state &state)
+inline bool
+elk_simd_any_compiled(const elk_simd_selection_state &state)
 {
    return elk_simd_first_compiled(state) >= 0;
 }

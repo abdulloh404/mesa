@@ -63,14 +63,14 @@ brw_nir_lower_rt_intrinsics_pre_trace(nir_shader *nir)
    bool progress = false;
 
    if (intrinsics->entries > 0) {
-      nir_foreach_function_with_impl(func, impl, nir) {
+      nir_foreach_function_with_impl (func, impl, nir) {
          nir_metadata_require(impl, nir_metadata_dominance);
 
          /* Going in reverse order of blocks, move the intrinsics gather above
           * in the LCA block to trace calls.
           */
-         nir_foreach_block_reverse(block, impl) {
-            nir_foreach_instr_reverse_safe(instr, block) {
+         nir_foreach_block_reverse (block, impl) {
+            nir_foreach_instr_reverse_safe (instr, block) {
                if (instr->type != nir_instr_type_intrinsic)
                   continue;
 
@@ -78,7 +78,7 @@ brw_nir_lower_rt_intrinsics_pre_trace(nir_shader *nir)
                if (trace->intrinsic != nir_intrinsic_trace_ray)
                   continue;
 
-               set_foreach(intrinsics, entry) {
+               set_foreach (intrinsics, entry) {
                   nir_intrinsic_instr *intrin = (void *)entry->key;
 
                   /* Coming from a different function, ignore */

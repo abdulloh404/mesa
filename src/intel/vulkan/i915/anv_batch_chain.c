@@ -31,25 +31,25 @@
 #include "drm-uapi/i915_drm.h"
 
 struct anv_execbuf {
-   struct drm_i915_gem_execbuffer2           execbuf;
+   struct drm_i915_gem_execbuffer2 execbuf;
 
    struct drm_i915_gem_execbuffer_ext_timeline_fences timeline_fences;
 
-   struct drm_i915_gem_exec_object2 *        objects;
-   uint32_t                                  bo_count;
-   uint32_t                                  bo_array_length;
-   struct anv_bo **                          bos;
+   struct drm_i915_gem_exec_object2 *objects;
+   uint32_t bo_count;
+   uint32_t bo_array_length;
+   struct anv_bo **bos;
 
-   uint32_t                                  syncobj_count;
-   uint32_t                                  syncobj_array_length;
-   struct drm_i915_gem_exec_fence *          syncobjs;
-   uint64_t *                                syncobj_values;
+   uint32_t syncobj_count;
+   uint32_t syncobj_array_length;
+   struct drm_i915_gem_exec_fence *syncobjs;
+   uint64_t *syncobj_values;
 
-   uint32_t                                  cmd_buffer_count;
-   struct anv_query_pool                     *perf_query_pool;
+   uint32_t cmd_buffer_count;
+   struct anv_query_pool *perf_query_pool;
 
-   const VkAllocationCallbacks *             alloc;
-   VkSystemAllocationScope                   alloc_scope;
+   const VkAllocationCallbacks *alloc;
+   VkSystemAllocationScope alloc_scope;
 };
 
 static void
@@ -71,12 +71,12 @@ anv_execbuf_add_ext(struct anv_execbuf *exec,
    exec->execbuf.flags |= I915_EXEC_USE_EXTENSIONS;
 
    while (*iter != 0) {
-      iter = (__u64 *) &((struct i915_user_extension *)(uintptr_t)*iter)->next_extension;
+      iter = (__u64 *)&((struct i915_user_extension *)(uintptr_t)*iter)->next_extension;
    }
 
    ext->name = ext_name;
 
-   *iter = (uintptr_t) ext;
+   *iter = (uintptr_t)ext;
 }
 
 static VkResult
@@ -213,14 +213,13 @@ anv_execbuf_add_syncobj(struct anv_device *device,
 
    if (timeline_value && !exec->syncobj_values) {
       exec->syncobj_values =
-         vk_zalloc(exec->alloc, exec->syncobj_array_length *
-                                sizeof(*exec->syncobj_values),
+         vk_zalloc(exec->alloc, exec->syncobj_array_length * sizeof(*exec->syncobj_values),
                    8, exec->alloc_scope);
       if (!exec->syncobj_values)
          return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
    }
 
-   exec->syncobjs[exec->syncobj_count] = (struct drm_i915_gem_exec_fence) {
+   exec->syncobjs[exec->syncobj_count] = (struct drm_i915_gem_exec_fence){
       .handle = syncobj,
       .flags = flags,
    };
@@ -261,8 +260,7 @@ anv_execbuf_add_sync(struct anv_device *device,
          value = 0;
 
       return anv_execbuf_add_syncobj(device, execbuf, syncobj->syncobj,
-                                     is_signal ? I915_EXEC_FENCE_SIGNAL :
-                                                 I915_EXEC_FENCE_WAIT,
+                                     is_signal ? I915_EXEC_FENCE_SIGNAL : I915_EXEC_FENCE_WAIT,
                                      value);
    }
 
@@ -285,7 +283,8 @@ setup_execbuf_for_cmd_buffer(struct anv_execbuf *execbuf,
     * relocations to the validate list.
     */
    struct anv_batch_bo **bbo;
-   u_vector_foreach(bbo, &cmd_buffer->seen_bbos) {
+   u_vector_foreach(bbo, &cmd_buffer->seen_bbos)
+   {
       result = anv_execbuf_add_bo(cmd_buffer->device, execbuf,
                                   (*bbo)->bo, &(*bbo)->relocs, 0);
       if (result != VK_SUCCESS)
@@ -293,7 +292,8 @@ setup_execbuf_for_cmd_buffer(struct anv_execbuf *execbuf,
    }
 
    struct anv_bo **bo_entry;
-   u_vector_foreach(bo_entry, &cmd_buffer->dynamic_bos) {
+   u_vector_foreach(bo_entry, &cmd_buffer->dynamic_bos)
+   {
       result = anv_execbuf_add_bo(cmd_buffer->device, execbuf,
                                   *bo_entry, NULL, 0);
       if (result != VK_SUCCESS)
@@ -308,7 +308,8 @@ pin_state_pool(struct anv_device *device,
                struct anv_execbuf *execbuf,
                struct anv_state_pool *pool)
 {
-   anv_block_pool_foreach_bo(bo, &pool->block_pool) {
+   anv_block_pool_foreach_bo(bo, &pool->block_pool)
+   {
       VkResult result = anv_execbuf_add_bo(device, execbuf, bo, NULL, 0);
       if (result != VK_SUCCESS)
          return result;
@@ -330,11 +331,7 @@ get_context_and_exec_flags(struct anv_queue *queue,
    /** Submit batch to index 0 which is the main virtual engine */
    *exec_flags = device->physical->has_vm_control ? 0 : queue->exec_flags;
 
-   *context_id = device->physical->has_vm_control ?
-                 is_companion_rcs_batch ?
-                 queue->companion_rcs_id :
-                 queue->context_id :
-                 device->context_id;
+   *context_id = device->physical->has_vm_control ? is_companion_rcs_batch ? queue->companion_rcs_id : queue->context_id : device->context_id;
 }
 
 static VkResult
@@ -448,8 +445,8 @@ setup_execbuf_for_cmd_buffers(struct anv_execbuf *execbuf,
     * track after binding updates of VK_EXT_descriptor_indexing and due to how
     * sparse resources work.
     */
-   list_for_each_entry(struct anv_device_memory, mem,
-                       &device->memory_objects, link) {
+   list_for_each_entry (struct anv_device_memory, mem,
+                        &device->memory_objects, link) {
       result = anv_execbuf_add_bo(device, execbuf, mem->bo, NULL, 0);
       if (result != VK_SUCCESS)
          return result;
@@ -462,8 +459,8 @@ setup_execbuf_for_cmd_buffers(struct anv_execbuf *execbuf,
    /* Add all the private BOs from images because we can't track after binding
     * updates of VK_EXT_descriptor_indexing.
     */
-   list_for_each_entry(struct anv_image, image,
-                       &device->image_private_objects, link) {
+   list_for_each_entry (struct anv_image, image,
+                        &device->image_private_objects, link) {
       struct anv_bo *private_bo =
          image->bindings[ANV_IMAGE_MEMORY_BINDING_PRIVATE].address.bo;
       result = anv_execbuf_add_bo(device, execbuf, private_bo, NULL, 0);
@@ -509,8 +506,8 @@ setup_execbuf_for_cmd_buffers(struct anv_execbuf *execbuf,
    get_context_and_exec_flags(queue, cmd_buffers[0]->is_companion_rcs_cmd_buffer,
                               &exec_flags, &context_id);
 
-   execbuf->execbuf = (struct drm_i915_gem_execbuffer2) {
-      .buffers_ptr = (uintptr_t) execbuf->objects,
+   execbuf->execbuf = (struct drm_i915_gem_execbuffer2){
+      .buffers_ptr = (uintptr_t)execbuf->objects,
       .buffer_count = execbuf->bo_count,
       .batch_start_offset = calc_batch_start_offset(first_batch_bo),
       .batch_len = 0,
@@ -542,8 +539,8 @@ setup_empty_execbuf(struct anv_execbuf *execbuf, struct anv_queue *queue)
    uint32_t context_id;
    get_context_and_exec_flags(queue, false, &exec_flags, &context_id);
 
-   execbuf->execbuf = (struct drm_i915_gem_execbuffer2) {
-      .buffers_ptr = (uintptr_t) execbuf->objects,
+   execbuf->execbuf = (struct drm_i915_gem_execbuffer2){
+      .buffers_ptr = (uintptr_t)execbuf->objects,
       .buffer_count = execbuf->bo_count,
       .batch_start_offset = calc_batch_start_offset(device->trivial_batch_bo),
       .batch_len = 8, /* GFX7_MI_BATCH_BUFFER_END and NOOP */
@@ -592,7 +589,7 @@ setup_async_execbuf(struct anv_execbuf *execbuf,
    if (result != VK_SUCCESS)
       return result;
 
-   util_dynarray_foreach(&submit->batch_bos, struct anv_bo *, _bo) {
+   util_dynarray_foreach (&submit->batch_bos, struct anv_bo *, _bo) {
       struct anv_bo *bo = *_bo;
 
       result = anv_execbuf_add_bo(device, execbuf, bo,
@@ -664,8 +661,8 @@ setup_async_execbuf(struct anv_execbuf *execbuf,
    get_context_and_exec_flags(queue, submit->use_companion_rcs,
                               &exec_flags, &context_id);
 
-   execbuf->execbuf = (struct drm_i915_gem_execbuffer2) {
-      .buffers_ptr = (uintptr_t) execbuf->objects,
+   execbuf->execbuf = (struct drm_i915_gem_execbuffer2){
+      .buffers_ptr = (uintptr_t)execbuf->objects,
       .buffer_count = execbuf->bo_count,
       .batch_start_offset = calc_batch_start_offset(batch_bo),
       .flags = I915_EXEC_NO_RELOC |
@@ -685,9 +682,7 @@ anv_gem_execbuffer(struct anv_device *device,
                    struct drm_i915_gem_execbuffer2 *execbuf)
 {
    int ret;
-   const unsigned long request = (execbuf->flags & I915_EXEC_FENCE_OUT) ?
-      DRM_IOCTL_I915_GEM_EXECBUFFER2_WR :
-      DRM_IOCTL_I915_GEM_EXECBUFFER2;
+   const unsigned long request = (execbuf->flags & I915_EXEC_FENCE_OUT) ? DRM_IOCTL_I915_GEM_EXECBUFFER2_WR : DRM_IOCTL_I915_GEM_EXECBUFFER2;
 
    do {
       ret = intel_ioctl(device->fd, request, execbuf);
@@ -714,8 +709,7 @@ anv_i915_debug_submit(const struct anv_execbuf *execbuf)
    for (uint32_t i = 0; i < execbuf->bo_count; i++) {
       const struct anv_bo *bo = execbuf->bos[i];
 
-      fprintf(stderr, "   BO: addr=0x%016"PRIx64"-0x%016"PRIx64" size=%7"PRIu64
-              "KB handle=%05u capture=%u vram_only=%u name=%s\n",
+      fprintf(stderr, "   BO: addr=0x%016" PRIx64 "-0x%016" PRIx64 " size=%7" PRIu64 "KB handle=%05u capture=%u vram_only=%u name=%s\n",
               bo->offset, bo->offset + bo->size - 1, bo->size / 1024,
               bo->gem_handle, (bo->flags & EXEC_OBJECT_CAPTURE) != 0,
               anv_bo_is_vram_only(bo), bo->name);
@@ -750,14 +744,13 @@ i915_queue_exec_async(struct anv_async_submit *submit,
 
    ANV_RMV(bos_gtt_map, device, execbuf.bos, execbuf.bo_count);
 
-   int ret = queue->device->info->no_hw ? 0 :
-      anv_gem_execbuffer(queue->device, &execbuf.execbuf);
+   int ret = queue->device->info->no_hw ? 0 : anv_gem_execbuffer(queue->device, &execbuf.execbuf);
    if (ret)
       result = vk_queue_set_lost(&queue->vk, "execbuf2 failed: %m");
 
    result = anv_queue_post_submit(queue, result);
 
- error:
+error:
    anv_execbuf_finish(&execbuf);
 
    return result;
@@ -814,14 +807,13 @@ i915_companion_rcs_queue_exec_locked(struct anv_queue *queue,
 
    ANV_RMV(bos_gtt_map, device, execbuf.bos, execbuf.bo_count);
 
-   int ret = queue->device->info->no_hw ? 0 :
-      anv_gem_execbuffer(queue->device, &execbuf.execbuf);
+   int ret = queue->device->info->no_hw ? 0 : anv_gem_execbuffer(queue->device, &execbuf.execbuf);
    if (ret) {
       anv_i915_debug_submit(&execbuf);
       result = vk_queue_set_lost(&queue->vk, "execbuf2 failed: %m");
    }
 
- error:
+error:
    anv_execbuf_finish(&execbuf);
    return result;
 }
@@ -941,7 +933,7 @@ i915_queue_exec_locked(struct anv_queue *queue,
          int ret = intel_perf_stream_set_metrics_id(device->physical->perf,
                                                     device->fd,
                                                     device->perf_fd,
-                                                    -1,/* this parameter, exec_queue is not used in i915 */
+                                                    -1, /* this parameter, exec_queue is not used in i915 */
                                                     query_info->oa_metrics_set_id,
                                                     NULL);
          if (ret < 0) {
@@ -956,7 +948,7 @@ i915_queue_exec_locked(struct anv_queue *queue,
       struct drm_i915_gem_exec_object2 query_pass_object = {
          .handle = pass_batch_bo->gem_handle,
          .offset = pass_batch_bo->offset,
-         .flags  = pass_batch_bo->flags,
+         .flags = pass_batch_bo->flags,
       };
 
       uint64_t exec_flags = 0;
@@ -964,7 +956,7 @@ i915_queue_exec_locked(struct anv_queue *queue,
       get_context_and_exec_flags(queue, false, &exec_flags, &context_id);
 
       struct drm_i915_gem_execbuffer2 query_pass_execbuf = {
-         .buffers_ptr = (uintptr_t) &query_pass_object,
+         .buffers_ptr = (uintptr_t)&query_pass_object,
          .buffer_count = 1,
          .batch_start_offset = khr_perf_query_preamble_offset(perf_query_pool,
                                                               perf_query_pass),
@@ -973,8 +965,7 @@ i915_queue_exec_locked(struct anv_queue *queue,
       };
       query_pass_execbuf.batch_start_offset += calc_batch_start_offset(pass_batch_bo);
 
-      int ret = queue->device->info->no_hw ? 0 :
-         anv_gem_execbuffer(queue->device, &query_pass_execbuf);
+      int ret = queue->device->info->no_hw ? 0 : anv_gem_execbuffer(queue->device, &query_pass_execbuf);
       if (ret)
          result = vk_queue_set_lost(&queue->vk, "execbuf2 failed: %m");
    }
@@ -1001,7 +992,7 @@ i915_queue_exec_locked(struct anv_queue *queue,
 
    result = anv_queue_post_submit(queue, result);
 
- error:
+error:
    anv_execbuf_finish(&execbuf);
 
    if (result == VK_SUCCESS && utrace_submit) {

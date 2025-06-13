@@ -96,7 +96,7 @@ compile_shader(struct anv_device *device,
 
    if (stage == MESA_SHADER_FRAGMENT) {
       NIR_PASS_V(nir, nir_lower_input_attachments,
-                 &(nir_input_attachment_options) {
+                 &(nir_input_attachment_options){
                     .use_fragcoord_sysval = true,
                     .use_layer_id_sysval = true,
                  });
@@ -185,7 +185,7 @@ compile_shader(struct anv_device *device,
             assert(stats[stat_idx].fills == 0);
             assert(stats[stat_idx].sends ==
                    sends_count_expectation *
-                   (device->info->ver < 20 ? 2 : 1));
+                      (device->info->ver < 20 ? 2 : 1));
             stat_idx++;
          }
       }
@@ -220,15 +220,15 @@ compile_shader(struct anv_device *device,
    struct anv_pipeline_bind_map empty_bind_map = {};
    struct anv_push_descriptor_info empty_push_desc_info = {};
    struct anv_shader_upload_params upload_params = {
-      .stage               = nir->info.stage,
-      .key_data            = hash_key,
-      .key_size            = hash_key_size,
-      .kernel_data         = program,
-      .kernel_size         = prog_data.base.program_size,
-      .prog_data           = &prog_data.base,
-      .prog_data_size      = sizeof(prog_data),
-      .bind_map            = &empty_bind_map,
-      .push_desc_info      = &empty_push_desc_info,
+      .stage = nir->info.stage,
+      .key_data = hash_key,
+      .key_size = hash_key_size,
+      .kernel_data = program,
+      .kernel_size = prog_data.base.program_size,
+      .prog_data = &prog_data.base,
+      .prog_data_size = sizeof(prog_data),
+      .bind_map = &empty_bind_map,
+      .push_desc_info = &empty_push_desc_info,
    };
 
    kernel = anv_device_upload_kernel(device, device->internal_cache, &upload_params);
@@ -252,54 +252,51 @@ anv_device_get_internal_shader(struct anv_device *device,
 
       gl_shader_stage stage;
 
-      uint32_t        send_count;
+      uint32_t send_count;
    } internal_kernels[] = {
       [ANV_INTERNAL_KERNEL_GENERATED_DRAWS] = {
-         .key        = {
-            .name    = "anv-generated-indirect-draws",
+         .key = {
+            .name = "anv-generated-indirect-draws",
          },
-         .stage      = MESA_SHADER_FRAGMENT,
-         .send_count =  (device->info->ver == 9 ?
-                         /* 1 load +
-                          * 4 stores +
-                          * 2 * (2 loads + 2 stores) +
-                          * 3 stores
-                          */
-                         16 :
-                         /* 1 load +
-                          * 2 * (2 loads + 3 stores) +
-                          * 3 stores
-                          */
-                         14) +
-         /* 3 loads + 3 stores */
-         (intel_needs_workaround(device->info, 16011107343) ? 6 : 0) +
-         /* 3 loads + 3 stores */
-         (intel_needs_workaround(device->info, 22018402687) ? 6 : 0),
+         .stage = MESA_SHADER_FRAGMENT,
+         .send_count = (device->info->ver == 9 ?
+                                               /* 1 load +
+                                                * 4 stores +
+                                                * 2 * (2 loads + 2 stores) +
+                                                * 3 stores
+                                                */
+                           16
+                                               :
+                                               /* 1 load +
+                                                * 2 * (2 loads + 3 stores) +
+                                                * 3 stores
+                                                */
+                           14) +
+                       /* 3 loads + 3 stores */
+                       (intel_needs_workaround(device->info, 16011107343) ? 6 : 0) +
+                       /* 3 loads + 3 stores */
+                       (intel_needs_workaround(device->info, 22018402687) ? 6 : 0),
       },
       [ANV_INTERNAL_KERNEL_COPY_QUERY_RESULTS_COMPUTE] = {
-         .key        = {
-            .name    = "anv-copy-query-compute",
+         .key = {
+            .name = "anv-copy-query-compute",
          },
-         .stage      = MESA_SHADER_COMPUTE,
-         .send_count = device->info->verx10 >= 125 ?
-                       9 /* 4 loads + 4 stores + 1 EOT */ :
-                       8 /* 3 loads + 4 stores + 1 EOT */,
+         .stage = MESA_SHADER_COMPUTE,
+         .send_count = device->info->verx10 >= 125 ? 9 /* 4 loads + 4 stores + 1 EOT */ : 8 /* 3 loads + 4 stores + 1 EOT */,
       },
       [ANV_INTERNAL_KERNEL_COPY_QUERY_RESULTS_FRAGMENT] = {
-         .key        = {
-            .name    = "anv-copy-query-fragment",
+         .key = {
+            .name = "anv-copy-query-fragment",
          },
-         .stage      = MESA_SHADER_FRAGMENT,
+         .stage = MESA_SHADER_FRAGMENT,
          .send_count = 8 /* 3 loads + 4 stores + 1 EOT */,
       },
       [ANV_INTERNAL_KERNEL_MEMCPY_COMPUTE] = {
-         .key        = {
-            .name    = "anv-memcpy-compute",
+         .key = {
+            .name = "anv-memcpy-compute",
          },
-         .stage      = MESA_SHADER_COMPUTE,
-         .send_count = device->info->verx10 >= 125 ?
-                       10 /* 5 loads (1 pull constants) + 4 stores + 1 EOT */ :
-                       9 /* 4 loads + 4 stores + 1 EOT */,
+         .stage = MESA_SHADER_COMPUTE,
+         .send_count = device->info->verx10 >= 125 ? 10 /* 5 loads (1 pull constants) + 4 stores + 1 EOT */ : 9 /* 4 loads + 4 stores + 1 EOT */,
       },
    };
 

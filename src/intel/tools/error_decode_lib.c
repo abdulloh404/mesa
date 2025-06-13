@@ -17,10 +17,14 @@ ascii85_decode_char(const char *in, uint32_t *v)
    if (*in == 'z') {
       in++;
    } else {
-      *v += in[0] - 33; *v *= 85;
-      *v += in[1] - 33; *v *= 85;
-      *v += in[2] - 33; *v *= 85;
-      *v += in[3] - 33; *v *= 85;
+      *v += in[0] - 33;
+      *v *= 85;
+      *v += in[1] - 33;
+      *v *= 85;
+      *v += in[2] - 33;
+      *v *= 85;
+      *v += in[3] - 33;
+      *v *= 85;
       *v += in[4] - 33;
       in += 5;
    }
@@ -28,16 +32,17 @@ ascii85_decode_char(const char *in, uint32_t *v)
    return in;
 }
 
-int zlib_inflate(uint32_t **ptr, int len)
+int
+zlib_inflate(uint32_t **ptr, int len)
 {
    struct z_stream_s zstream;
    void *out;
-   const uint32_t out_size = 128*4096;  /* approximate obj size */
+   const uint32_t out_size = 128 * 4096; /* approximate obj size */
 
    memset(&zstream, 0, sizeof(zstream));
 
    zstream.next_in = (unsigned char *)*ptr;
-   zstream.avail_in = 4*len;
+   zstream.avail_in = 4 * len;
 
    if (inflateInit(&zstream) != Z_OK)
       return 0;
@@ -61,7 +66,7 @@ int zlib_inflate(uint32_t **ptr, int len)
       if (zstream.avail_out)
          break;
 
-      out = realloc(out, 2*zstream.total_out);
+      out = realloc(out, 2 * zstream.total_out);
       if (out == NULL) {
          inflateEnd(&zstream);
          return 0;
@@ -70,18 +75,19 @@ int zlib_inflate(uint32_t **ptr, int len)
       zstream.next_out = (unsigned char *)out + zstream.total_out;
       zstream.avail_out = zstream.total_out;
    } while (1);
- end:
+end:
    inflateEnd(&zstream);
    free(*ptr);
    *ptr = out;
    return zstream.total_out / 4;
 }
 
-int ascii85_decode(const char *in, uint32_t **out, bool inflate)
+int
+ascii85_decode(const char *in, uint32_t **out, bool inflate)
 {
    int len = 0, size = 1024;
 
-   *out = realloc(*out, sizeof(uint32_t)*size);
+   *out = realloc(*out, sizeof(uint32_t) * size);
    if (*out == NULL)
       return 0;
 
@@ -90,7 +96,7 @@ int ascii85_decode(const char *in, uint32_t **out, bool inflate)
 
       if (len == size) {
          size *= 2;
-         *out = realloc(*out, sizeof(uint32_t)*size);
+         *out = realloc(*out, sizeof(uint32_t) * size);
          if (*out == NULL)
             return 0;
       }

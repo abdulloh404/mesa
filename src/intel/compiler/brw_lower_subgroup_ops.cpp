@@ -10,8 +10,8 @@
 #include "brw_builder.h"
 
 struct brw_reduction_info {
-   brw_reg             identity;
-   enum opcode         op;
+   brw_reg identity;
+   enum opcode op;
    brw_conditional_mod cond_mod;
 };
 
@@ -24,13 +24,27 @@ brw_get_reduction_info(brw_reduce_op red_op, brw_reg_type type)
    info.cond_mod = BRW_CONDITIONAL_NONE;
 
    switch (red_op) {
-   case BRW_REDUCE_OP_ADD: info.op = BRW_OPCODE_ADD;           break;
-   case BRW_REDUCE_OP_MUL: info.op = BRW_OPCODE_MUL;           break;
-   case BRW_REDUCE_OP_AND: info.op = BRW_OPCODE_AND;           break;
-   case BRW_REDUCE_OP_OR:  info.op = BRW_OPCODE_OR;            break;
-   case BRW_REDUCE_OP_XOR: info.op = BRW_OPCODE_XOR;           break;
-   case BRW_REDUCE_OP_MIN: info.cond_mod = BRW_CONDITIONAL_L;  break;
-   case BRW_REDUCE_OP_MAX: info.cond_mod = BRW_CONDITIONAL_GE; break;
+   case BRW_REDUCE_OP_ADD:
+      info.op = BRW_OPCODE_ADD;
+      break;
+   case BRW_REDUCE_OP_MUL:
+      info.op = BRW_OPCODE_MUL;
+      break;
+   case BRW_REDUCE_OP_AND:
+      info.op = BRW_OPCODE_AND;
+      break;
+   case BRW_REDUCE_OP_OR:
+      info.op = BRW_OPCODE_OR;
+      break;
+   case BRW_REDUCE_OP_XOR:
+      info.op = BRW_OPCODE_XOR;
+      break;
+   case BRW_REDUCE_OP_MIN:
+      info.cond_mod = BRW_CONDITIONAL_L;
+      break;
+   case BRW_REDUCE_OP_MAX:
+      info.cond_mod = BRW_CONDITIONAL_GE;
+      break;
    default:
       unreachable("invalid reduce op");
    }
@@ -55,14 +69,12 @@ brw_get_reduction_info(brw_reduce_op red_op, brw_reg_type type)
    switch (red_op) {
    case BRW_REDUCE_OP_MUL: {
       if (brw_type_is_int(type)) {
-         id = size < 4  ? brw_imm_uw(1) :
-              size == 4 ? brw_imm_ud(1) :
-                          brw_imm_u64(1);
+         id = size < 4 ? brw_imm_uw(1) : size == 4 ? brw_imm_ud(1)
+                                                   : brw_imm_u64(1);
       } else {
          assert(brw_type_is_float(type));
-         id = size == 2 ? brw_imm_uw(_mesa_float_to_half(1.0)) :
-              size == 4 ? brw_imm_f(1.0) :
-                          brw_imm_df(1.0);
+         id = size == 2 ? brw_imm_uw(_mesa_float_to_half(1.0)) : size == 4 ? brw_imm_f(1.0)
+                                                                           : brw_imm_df(1.0);
       }
       break;
    }
@@ -71,15 +83,13 @@ brw_get_reduction_info(brw_reduce_op red_op, brw_reg_type type)
       if (brw_type_is_uint(type)) {
          id = brw_imm_u64(~0ull);
       } else if (brw_type_is_sint(type)) {
-         id = size == 1 ? brw_imm_w(INT8_MAX) :
-              size == 2 ? brw_imm_w(INT16_MAX) :
-              size == 4 ? brw_imm_d(INT32_MAX) :
-                          brw_imm_q(INT64_MAX);
+         id = size == 1 ? brw_imm_w(INT8_MAX) : size == 2 ? brw_imm_w(INT16_MAX)
+                                             : size == 4  ? brw_imm_d(INT32_MAX)
+                                                          : brw_imm_q(INT64_MAX);
       } else {
          assert(brw_type_is_float(type));
-         id = size == 2 ? brw_imm_uw(_mesa_float_to_half(INFINITY)) :
-              size == 4 ? brw_imm_f(INFINITY) :
-                          brw_imm_df(INFINITY);
+         id = size == 2 ? brw_imm_uw(_mesa_float_to_half(INFINITY)) : size == 4 ? brw_imm_f(INFINITY)
+                                                                                : brw_imm_df(INFINITY);
       }
       break;
    }
@@ -88,15 +98,13 @@ brw_get_reduction_info(brw_reduce_op red_op, brw_reg_type type)
       if (brw_type_is_uint(type)) {
          id = brw_imm_u64(0);
       } else if (brw_type_is_sint(type)) {
-         id = size == 1 ? brw_imm_w(INT8_MIN) :
-              size == 2 ? brw_imm_w(INT16_MIN) :
-              size == 4 ? brw_imm_d(INT32_MIN) :
-                          brw_imm_q(INT64_MIN);
+         id = size == 1 ? brw_imm_w(INT8_MIN) : size == 2 ? brw_imm_w(INT16_MIN)
+                                             : size == 4  ? brw_imm_d(INT32_MIN)
+                                                          : brw_imm_q(INT64_MIN);
       } else {
          assert(brw_type_is_float(type));
-         id = size == 2 ? brw_imm_uw(_mesa_float_to_half(-INFINITY)) :
-              size == 4 ? brw_imm_f(-INFINITY) :
-                          brw_imm_df(-INFINITY);
+         id = size == 2 ? brw_imm_uw(_mesa_float_to_half(-INFINITY)) : size == 4 ? brw_imm_f(-INFINITY)
+                                                                                 : brw_imm_df(-INFINITY);
       }
       break;
    }
@@ -111,8 +119,10 @@ brw_get_reduction_info(brw_reduce_op red_op, brw_reg_type type)
     *
     * B/UB types can't have immediates, so used W/UW above and here.
     */
-   if      (type == BRW_TYPE_UB) type = BRW_TYPE_UW;
-   else if (type == BRW_TYPE_B)  type = BRW_TYPE_W;
+   if (type == BRW_TYPE_UB)
+      type = BRW_TYPE_UW;
+   else if (type == BRW_TYPE_B)
+      type = BRW_TYPE_W;
 
    info.identity = retype(id, type);
 
@@ -160,10 +170,10 @@ brw_emit_scan_step(const brw_builder &bld, enum opcode opcode, brw_conditional_m
           *   l_hi < r_hi || (l_hi == r_hi && l_low < r_low)
           */
          bld.CMP(bld.null_reg_ud(), retype(left_low, BRW_TYPE_UD),
-                            retype(right_low, BRW_TYPE_UD), mod);
+                 retype(right_low, BRW_TYPE_UD), mod);
          set_predicate(BRW_PREDICATE_NORMAL,
                        bld.CMP(bld.null_reg_ud(), left_high, right_high,
-                           BRW_CONDITIONAL_EQ));
+                               BRW_CONDITIONAL_EQ));
          set_predicate_inv(BRW_PREDICATE_NORMAL, true,
                            bld.CMP(bld.null_reg_ud(), left_high, right_high, mod));
 
@@ -289,8 +299,7 @@ brw_lower_reduce(brw_shader &s, brw_inst *inst)
       for (unsigned i = 0; i < groups; i++) {
          const unsigned cluster = (i * group_size) / cluster_size;
          const unsigned comp = cluster * cluster_size + (cluster_size - 1);
-         bld.group(group_size, i).MOV(horiz_offset(dst, i * group_size),
-                                      component(scan, comp));
+         bld.group(group_size, i).MOV(horiz_offset(dst, i * group_size), component(scan, comp));
       }
    } else {
       bld.emit(SHADER_OPCODE_CLUSTER_BROADCAST, dst, scan,
@@ -376,7 +385,7 @@ brw_lower_dispatch_width_vote(const brw_builder &bld, enum opcode opcode, brw_re
           opcode == SHADER_OPCODE_VOTE_ALL ||
           opcode == SHADER_OPCODE_VOTE_EQUAL);
 
-   const bool any   = opcode == SHADER_OPCODE_VOTE_ANY;
+   const bool any = opcode == SHADER_OPCODE_VOTE_ANY;
    const bool equal = opcode == SHADER_OPCODE_VOTE_EQUAL;
 
    const brw_reg ref = equal ? bld.emit_uniformize(src) : brw_imm_d(0);
@@ -386,8 +395,7 @@ brw_lower_dispatch_width_vote(const brw_builder &bld, enum opcode opcode, brw_re
     * with the identity value for the logical operation.
     */
    brw_fill_flag(bld, any ? 0 : 0xFFFFFFFF);
-   bld.CMP(bld.null_reg_d(), src, ref, equal ? BRW_CONDITIONAL_Z
-                                             : BRW_CONDITIONAL_NZ);
+   bld.CMP(bld.null_reg_d(), src, ref, equal ? BRW_CONDITIONAL_Z : BRW_CONDITIONAL_NZ);
 
    /* For some reason, the any/all predicates don't work properly with
     * SIMD32.  In particular, it appears that a SEL with a QtrCtrl of 2H
@@ -403,15 +411,13 @@ brw_lower_dispatch_width_vote(const brw_builder &bld, enum opcode opcode, brw_re
 
    enum brw_predicate pred;
    if (any) {
-      pred = devinfo->ver >= 20   ? XE2_PREDICATE_ANY :
-             dispatch_width == 8  ? BRW_PREDICATE_ALIGN1_ANY8H :
-             dispatch_width == 16 ? BRW_PREDICATE_ALIGN1_ANY16H :
-                                    BRW_PREDICATE_ALIGN1_ANY32H;
+      pred = devinfo->ver >= 20 ? XE2_PREDICATE_ANY : dispatch_width == 8 ? BRW_PREDICATE_ALIGN1_ANY8H
+                                                   : dispatch_width == 16 ? BRW_PREDICATE_ALIGN1_ANY16H
+                                                                          : BRW_PREDICATE_ALIGN1_ANY32H;
    } else {
-      pred = devinfo->ver >= 20   ? XE2_PREDICATE_ALL :
-             dispatch_width == 8  ? BRW_PREDICATE_ALIGN1_ALL8H :
-             dispatch_width == 16 ? BRW_PREDICATE_ALIGN1_ALL16H :
-                                    BRW_PREDICATE_ALIGN1_ALL32H;
+      pred = devinfo->ver >= 20 ? XE2_PREDICATE_ALL : dispatch_width == 8 ? BRW_PREDICATE_ALIGN1_ALL8H
+                                                   : dispatch_width == 16 ? BRW_PREDICATE_ALIGN1_ALL16H
+                                                                          : BRW_PREDICATE_ALIGN1_ALL32H;
    }
    set_predicate(pred, ubld.MOV(res1, brw_imm_d(-1)));
 
@@ -578,8 +584,8 @@ brw_lower_quad_swap(brw_shader &s, brw_inst *inst)
    case BRW_SWAP_DIAGONAL: {
       if (brw_type_size_bits(value.type) == 32) {
          /* For 32-bit, we can use a SIMD4x2 instruction to do this easily */
-         const unsigned swizzle = dir == BRW_SWAP_VERTICAL ? BRW_SWIZZLE4(2,3,0,1)
-                                                           : BRW_SWIZZLE4(3,2,1,0);
+         const unsigned swizzle = dir == BRW_SWAP_VERTICAL ? BRW_SWIZZLE4(2, 3, 0, 1)
+                                                           : BRW_SWIZZLE4(3, 2, 1, 0);
          const brw_reg tmp = bld.vgrf(value.type);
          const brw_builder ubld = bld.exec_all();
          ubld.emit(SHADER_OPCODE_QUAD_SWIZZLE, tmp, value, brw_imm_ud(swizzle));
@@ -655,7 +661,7 @@ brw_lower_subgroup_ops(brw_shader &s)
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       switch (inst->opcode) {
       case SHADER_OPCODE_REDUCE:
          progress |= brw_lower_reduce(s, inst);

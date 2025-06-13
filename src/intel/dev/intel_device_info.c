@@ -45,39 +45,39 @@ static const struct {
    const char *name;
    int pci_id;
 } name_map[] = {
-   { "lpt", 0x27a2 },
-   { "brw", 0x2a02 },
-   { "g4x", 0x2a42 },
-   { "ilk", 0x0042 },
-   { "snb", 0x0126 },
-   { "ivb", 0x016a },
-   { "hsw", 0x0d2e },
-   { "byt", 0x0f33 },
-   { "bdw", 0x162e },
-   { "chv", 0x22B3 },
-   { "skl", 0x1912 },
-   { "bxt", 0x5A85 },
-   { "kbl", 0x5912 },
-   { "aml", 0x591C },
-   { "glk", 0x3185 },
-   { "cfl", 0x3E9B },
-   { "whl", 0x3EA1 },
-   { "cml", 0x9b41 },
-   { "icl", 0x8a52 },
-   { "ehl", 0x4571 },
-   { "jsl", 0x4E71 },
-   { "tgl", 0x9a49 },
-   { "rkl", 0x4c8a },
-   { "dg1", 0x4905 },
-   { "adl", 0x4680 },
-   { "sg1", 0x4907 },
-   { "rpl", 0xa780 },
-   { "dg2", 0x5690 },
-   { "mtl", 0x7d60 },
-   { "arl", 0x7d67 },
-   { "lnl", 0x64a0 },
-   { "bmg", 0xe202 },
-   { "ptl", 0xb080 },
+   {"lpt", 0x27a2},
+   {"brw", 0x2a02},
+   {"g4x", 0x2a42},
+   {"ilk", 0x0042},
+   {"snb", 0x0126},
+   {"ivb", 0x016a},
+   {"hsw", 0x0d2e},
+   {"byt", 0x0f33},
+   {"bdw", 0x162e},
+   {"chv", 0x22B3},
+   {"skl", 0x1912},
+   {"bxt", 0x5A85},
+   {"kbl", 0x5912},
+   {"aml", 0x591C},
+   {"glk", 0x3185},
+   {"cfl", 0x3E9B},
+   {"whl", 0x3EA1},
+   {"cml", 0x9b41},
+   {"icl", 0x8a52},
+   {"ehl", 0x4571},
+   {"jsl", 0x4E71},
+   {"tgl", 0x9a49},
+   {"rkl", 0x4c8a},
+   {"dg1", 0x4905},
+   {"adl", 0x4680},
+   {"sg1", 0x4907},
+   {"rpl", 0xa780},
+   {"dg2", 0x5690},
+   {"mtl", 0x7d60},
+   {"arl", 0x7d67},
+   {"lnl", 0x64a0},
+   {"bmg", 0xe202},
+   {"ptl", 0xb080},
 };
 
 /**
@@ -101,7 +101,9 @@ static const struct intel_device_info intel_device_info_gfx3 = {
    .platform = INTEL_PLATFORM_GFX3,
    .simulator_id = -1,
    .num_slices = 1,
-   .num_subslices = { 1, },
+   .num_subslices = {
+      1,
+   },
    .max_eus_per_subslice = 8,
    .num_thread_per_eu = 4,
    .grf_size = 32,
@@ -112,7 +114,9 @@ static const struct intel_device_info intel_device_info_i965 = {
    .ver = 4,
    .platform = INTEL_PLATFORM_I965,
    .num_slices = 1,
-   .num_subslices = { 1, },
+   .num_subslices = {
+      1,
+   },
    .max_eus_per_subslice = 8,
    .num_thread_per_eu = 4,
    .grf_size = 32,
@@ -132,7 +136,9 @@ static const struct intel_device_info intel_device_info_g4x = {
    .has_pln = true,
    .platform = INTEL_PLATFORM_G4X,
    .num_slices = 1,
-   .num_subslices = { 1, },
+   .num_subslices = {
+      1,
+   },
    .max_eus_per_subslice = 10,
    .num_thread_per_eu = 5,
    .grf_size = 32,
@@ -151,7 +157,9 @@ static const struct intel_device_info intel_device_info_ilk = {
    .platform = INTEL_PLATFORM_ILK,
    .has_pln = true,
    .num_slices = 1,
-   .num_subslices = { 1, },
+   .num_subslices = {
+      1,
+   },
    .max_eus_per_subslice = 12,
    .num_thread_per_eu = 6,
    .grf_size = 32,
@@ -173,7 +181,9 @@ static const struct intel_device_info intel_device_info_snb_gt1 = {
    .has_llc = true,
    .has_pln = true,
    .num_slices = 1,
-   .num_subslices = { 1, },
+   .num_subslices = {
+      1,
+   },
    .max_eus_per_subslice = 6,
    .num_thread_per_eu = 6, /* Not confirmed */
    .grf_size = 32,
@@ -183,10 +193,10 @@ static const struct intel_device_info intel_device_info_snb_gt1 = {
    .urb = {
       .size = 32,
       .min_entries = {
-         [MESA_SHADER_VERTEX]   = 24,
+         [MESA_SHADER_VERTEX] = 24,
       },
       .max_entries = {
-         [MESA_SHADER_VERTEX]   = 256,
+         [MESA_SHADER_VERTEX] = 256,
          [MESA_SHADER_GEOMETRY] = 256,
       },
    },
@@ -202,7 +212,9 @@ static const struct intel_device_info intel_device_info_snb_gt2 = {
    .has_llc = true,
    .has_pln = true,
    .num_slices = 1,
-   .num_subslices = { 1, },
+   .num_subslices = {
+      1,
+   },
    .max_eus_per_subslice = 12,
    .num_thread_per_eu = 6, /* Not confirmed */
    .grf_size = 32,
@@ -212,10 +224,10 @@ static const struct intel_device_info intel_device_info_snb_gt2 = {
    .urb = {
       .size = 64,
       .min_entries = {
-         [MESA_SHADER_VERTEX]   = 24,
+         [MESA_SHADER_VERTEX] = 24,
       },
       .max_entries = {
-         [MESA_SHADER_VERTEX]   = 256,
+         [MESA_SHADER_VERTEX] = 256,
          [MESA_SHADER_GEOMETRY] = 256,
       },
    },
@@ -223,20 +235,24 @@ static const struct intel_device_info intel_device_info_snb_gt2 = {
    .simulator_id = -1,
 };
 
-#define GFX7_FEATURES                               \
-   .ver = 7,                                        \
-   .has_hiz_and_separate_stencil = true,            \
-   .has_llc = true,                                 \
-   .has_pln = true,                                 \
-   .has_64bit_float = true,                         \
-   .grf_size = 32,                                  \
-   .timestamp_frequency = 12500000,                 \
+#define GFX7_FEATURES                    \
+   .ver = 7,                             \
+   .has_hiz_and_separate_stencil = true, \
+   .has_llc = true,                      \
+   .has_pln = true,                      \
+   .has_64bit_float = true,              \
+   .grf_size = 32,                       \
+   .timestamp_frequency = 12500000,      \
    .max_constant_urb_size_kb = 16
 
 static const struct intel_device_info intel_device_info_ivb_gt1 = {
-   GFX7_FEATURES, .platform = INTEL_PLATFORM_IVB, .gt = 1,
+   GFX7_FEATURES,
+   .platform = INTEL_PLATFORM_IVB,
+   .gt = 1,
    .num_slices = 1,
-   .num_subslices = { 1, },
+   .num_subslices = {
+      1,
+   },
    .max_eus_per_subslice = 6,
    .num_thread_per_eu = 6,
    .l3_banks = 2,
@@ -248,23 +264,27 @@ static const struct intel_device_info intel_device_info_ivb_gt1 = {
    .max_cs_threads = 36,
    .urb = {
       .min_entries = {
-         [MESA_SHADER_VERTEX]    = 32,
+         [MESA_SHADER_VERTEX] = 32,
          [MESA_SHADER_TESS_EVAL] = 10,
       },
       .max_entries = {
-         [MESA_SHADER_VERTEX]    = 512,
+         [MESA_SHADER_VERTEX] = 512,
          [MESA_SHADER_TESS_CTRL] = 32,
          [MESA_SHADER_TESS_EVAL] = 288,
-         [MESA_SHADER_GEOMETRY]  = 192,
+         [MESA_SHADER_GEOMETRY] = 192,
       },
    },
    .simulator_id = 7,
 };
 
 static const struct intel_device_info intel_device_info_ivb_gt2 = {
-   GFX7_FEATURES, .platform = INTEL_PLATFORM_IVB, .gt = 2,
+   GFX7_FEATURES,
+   .platform = INTEL_PLATFORM_IVB,
+   .gt = 2,
    .num_slices = 1,
-   .num_subslices = { 1, },
+   .num_subslices = {
+      1,
+   },
    .max_eus_per_subslice = 12,
    .num_thread_per_eu = 8, /* Not sure why this isn't a multiple of
                             * @max_wm_threads ... */
@@ -277,23 +297,27 @@ static const struct intel_device_info intel_device_info_ivb_gt2 = {
    .max_cs_threads = 64,
    .urb = {
       .min_entries = {
-         [MESA_SHADER_VERTEX]    = 32,
+         [MESA_SHADER_VERTEX] = 32,
          [MESA_SHADER_TESS_EVAL] = 10,
       },
       .max_entries = {
-         [MESA_SHADER_VERTEX]    = 704,
+         [MESA_SHADER_VERTEX] = 704,
          [MESA_SHADER_TESS_CTRL] = 64,
          [MESA_SHADER_TESS_EVAL] = 448,
-         [MESA_SHADER_GEOMETRY]  = 320,
+         [MESA_SHADER_GEOMETRY] = 320,
       },
    },
    .simulator_id = 7,
 };
 
 static const struct intel_device_info intel_device_info_byt = {
-   GFX7_FEATURES, .platform = INTEL_PLATFORM_BYT, .gt = 1,
+   GFX7_FEATURES,
+   .platform = INTEL_PLATFORM_BYT,
+   .gt = 1,
    .num_slices = 1,
-   .num_subslices = { 1, },
+   .num_subslices = {
+      1,
+   },
    .max_eus_per_subslice = 4,
    .num_thread_per_eu = 8,
    .l3_banks = 1,
@@ -306,29 +330,32 @@ static const struct intel_device_info intel_device_info_byt = {
    .max_cs_threads = 32,
    .urb = {
       .min_entries = {
-         [MESA_SHADER_VERTEX]    = 32,
+         [MESA_SHADER_VERTEX] = 32,
          [MESA_SHADER_TESS_EVAL] = 10,
       },
       .max_entries = {
-         [MESA_SHADER_VERTEX]    = 512,
+         [MESA_SHADER_VERTEX] = 512,
          [MESA_SHADER_TESS_CTRL] = 32,
          [MESA_SHADER_TESS_EVAL] = 288,
-         [MESA_SHADER_GEOMETRY]  = 192,
+         [MESA_SHADER_GEOMETRY] = 192,
       },
    },
    .simulator_id = 10,
 };
 
-#define HSW_FEATURES \
-   GFX7_FEATURES, \
-   .platform = INTEL_PLATFORM_HSW, \
-   .verx10 = 75, \
-   .supports_simd16_3src = true
+#define HSW_FEATURES                  \
+   GFX7_FEATURES,                     \
+      .platform = INTEL_PLATFORM_HSW, \
+      .verx10 = 75,                   \
+      .supports_simd16_3src = true
 
 static const struct intel_device_info intel_device_info_hsw_gt1 = {
-   HSW_FEATURES, .gt = 1,
+   HSW_FEATURES,
+   .gt = 1,
    .num_slices = 1,
-   .num_subslices = { 1, },
+   .num_subslices = {
+      1,
+   },
    .max_eus_per_subslice = 10,
    .num_thread_per_eu = 7,
    .l3_banks = 2,
@@ -340,23 +367,26 @@ static const struct intel_device_info intel_device_info_hsw_gt1 = {
    .max_cs_threads = 70,
    .urb = {
       .min_entries = {
-         [MESA_SHADER_VERTEX]    = 32,
+         [MESA_SHADER_VERTEX] = 32,
          [MESA_SHADER_TESS_EVAL] = 10,
       },
       .max_entries = {
-         [MESA_SHADER_VERTEX]    = 640,
+         [MESA_SHADER_VERTEX] = 640,
          [MESA_SHADER_TESS_CTRL] = 64,
          [MESA_SHADER_TESS_EVAL] = 384,
-         [MESA_SHADER_GEOMETRY]  = 256,
+         [MESA_SHADER_GEOMETRY] = 256,
       },
    },
    .simulator_id = 9,
 };
 
 static const struct intel_device_info intel_device_info_hsw_gt2 = {
-   HSW_FEATURES, .gt = 2,
+   HSW_FEATURES,
+   .gt = 2,
    .num_slices = 1,
-   .num_subslices = { 2, },
+   .num_subslices = {
+      2,
+   },
    .max_eus_per_subslice = 10,
    .num_thread_per_eu = 7,
    .l3_banks = 4,
@@ -368,23 +398,27 @@ static const struct intel_device_info intel_device_info_hsw_gt2 = {
    .max_cs_threads = 70,
    .urb = {
       .min_entries = {
-         [MESA_SHADER_VERTEX]    = 64,
+         [MESA_SHADER_VERTEX] = 64,
          [MESA_SHADER_TESS_EVAL] = 10,
       },
       .max_entries = {
-         [MESA_SHADER_VERTEX]    = 1664,
+         [MESA_SHADER_VERTEX] = 1664,
          [MESA_SHADER_TESS_CTRL] = 128,
          [MESA_SHADER_TESS_EVAL] = 960,
-         [MESA_SHADER_GEOMETRY]  = 640,
+         [MESA_SHADER_GEOMETRY] = 640,
       },
    },
    .simulator_id = 9,
 };
 
 static const struct intel_device_info intel_device_info_hsw_gt3 = {
-   HSW_FEATURES, .gt = 3,
+   HSW_FEATURES,
+   .gt = 3,
    .num_slices = 2,
-   .num_subslices = { 2, 2, },
+   .num_subslices = {
+      2,
+      2,
+   },
    .max_eus_per_subslice = 10,
    .num_thread_per_eu = 7,
    .l3_banks = 8,
@@ -396,14 +430,14 @@ static const struct intel_device_info intel_device_info_hsw_gt3 = {
    .max_cs_threads = 70,
    .urb = {
       .min_entries = {
-         [MESA_SHADER_VERTEX]    = 64,
+         [MESA_SHADER_VERTEX] = 64,
          [MESA_SHADER_TESS_EVAL] = 10,
       },
       .max_entries = {
-         [MESA_SHADER_VERTEX]    = 1664,
+         [MESA_SHADER_VERTEX] = 1664,
          [MESA_SHADER_TESS_CTRL] = 128,
          [MESA_SHADER_TESS_EVAL] = 960,
-         [MESA_SHADER_GEOMETRY]  = 640,
+         [MESA_SHADER_GEOMETRY] = 640,
       },
    },
    .max_constant_urb_size_kb = 32,
@@ -413,27 +447,27 @@ static const struct intel_device_info intel_device_info_hsw_gt3 = {
 /* It's unclear how well supported sampling from the hiz buffer is on GFX8,
  * so keep things conservative for now and set has_sample_with_hiz = false.
  */
-#define GFX8_FEATURES                               \
-   .ver = 8,                                        \
-   .has_hiz_and_separate_stencil = true,            \
-   .has_llc = true,                                 \
-   .has_sample_with_hiz = false,                    \
-   .has_pln = true,                                 \
-   .has_integer_dword_mul = true,                   \
-   .has_64bit_float = true,                         \
-   .has_64bit_int = true,                           \
-   .supports_simd16_3src = true,                    \
-   .num_thread_per_eu = 7,                          \
-   .grf_size = 32,                                  \
-   .timestamp_frequency = 12500000,                 \
+#define GFX8_FEATURES                    \
+   .ver = 8,                             \
+   .has_hiz_and_separate_stencil = true, \
+   .has_llc = true,                      \
+   .has_sample_with_hiz = false,         \
+   .has_pln = true,                      \
+   .has_integer_dword_mul = true,        \
+   .has_64bit_float = true,              \
+   .has_64bit_int = true,                \
+   .supports_simd16_3src = true,         \
+   .num_thread_per_eu = 7,               \
+   .grf_size = 32,                       \
+   .timestamp_frequency = 12500000,      \
    .max_constant_urb_size_kb = 32
 
-#define GFX8_MAX_THREADS                            \
-   .max_vs_threads = 504,                           \
-   .max_tcs_threads = 504,                          \
-   .max_tes_threads = 504,                          \
-   .max_gs_threads = 504,                           \
-   .max_wm_threads = 384,                           \
+#define GFX8_MAX_THREADS   \
+   .max_vs_threads = 504,  \
+   .max_tcs_threads = 504, \
+   .max_tes_threads = 504, \
+   .max_gs_threads = 504,  \
+   .max_wm_threads = 384,  \
    .max_threads_per_psd = 64
 
 /* We always use SIMD8 geometry shaders on GFX8+.  The Broadwell
@@ -442,30 +476,33 @@ static const struct intel_device_info intel_device_info_hsw_gt3 = {
  *   "At least 8 URB entries must be allocated in order to use
  *    SIMD8 DispatchMode."
  */
-#define GFX8_URB_MIN_MAX_ENTRIES                      \
-   .urb = {                                           \
-      .min_entries = {                                \
-         [MESA_SHADER_VERTEX]    = 64,                \
-         [MESA_SHADER_TESS_EVAL] = 34,                \
-         [MESA_SHADER_GEOMETRY]  = 8,                 \
-      },                                              \
-      .max_entries = {                                \
-         [MESA_SHADER_VERTEX]    = 2560,              \
-         [MESA_SHADER_TESS_CTRL] = 504,               \
-         [MESA_SHADER_TESS_EVAL] = 1536,              \
-         [MESA_SHADER_GEOMETRY]  = 960,               \
-      },                                              \
+#define GFX8_URB_MIN_MAX_ENTRIES         \
+   .urb = {                              \
+      .min_entries = {                   \
+         [MESA_SHADER_VERTEX] = 64,      \
+         [MESA_SHADER_TESS_EVAL] = 34,   \
+         [MESA_SHADER_GEOMETRY] = 8,     \
+      },                                 \
+      .max_entries = {                   \
+         [MESA_SHADER_VERTEX] = 2560,    \
+         [MESA_SHADER_TESS_CTRL] = 504,  \
+         [MESA_SHADER_TESS_EVAL] = 1536, \
+         [MESA_SHADER_GEOMETRY] = 960,   \
+      },                                 \
    }
 
 #define BDW_CONFIG                                            \
    GFX8_FEATURES, GFX8_MAX_THREADS, GFX8_URB_MIN_MAX_ENTRIES, \
-   .platform = INTEL_PLATFORM_BDW,                            \
-   .simulator_id = 11
+      .platform = INTEL_PLATFORM_BDW,                         \
+      .simulator_id = 11
 
 static const struct intel_device_info intel_device_info_bdw_gt1 = {
-   BDW_CONFIG, .gt = 1,
+   BDW_CONFIG,
+   .gt = 1,
    .num_slices = 1,
-   .num_subslices = { 2, },
+   .num_subslices = {
+      2,
+   },
    .max_eus_per_subslice = 6,
    .l3_banks = 2,
    .max_cs_threads = 42,
@@ -474,29 +511,40 @@ static const struct intel_device_info intel_device_info_bdw_gt1 = {
 };
 
 static const struct intel_device_info intel_device_info_bdw_gt2 = {
-   BDW_CONFIG, .gt = 2,
+   BDW_CONFIG,
+   .gt = 2,
    .num_slices = 1,
-   .num_subslices = { 3, },
+   .num_subslices = {
+      3,
+   },
    .max_eus_per_subslice = 8,
    .l3_banks = 4,
    .max_cs_threads = 56,
 };
 
 static const struct intel_device_info intel_device_info_bdw_gt3 = {
-   BDW_CONFIG, .gt = 3,
+   BDW_CONFIG,
+   .gt = 3,
    .num_slices = 2,
-   .num_subslices = { 3, 3, },
+   .num_subslices = {
+      3,
+      3,
+   },
    .max_eus_per_subslice = 8,
    .l3_banks = 8,
    .max_cs_threads = 56,
 };
 
 static const struct intel_device_info intel_device_info_chv = {
-   GFX8_FEATURES, .platform = INTEL_PLATFORM_CHV, .gt = 1,
+   GFX8_FEATURES,
+   .platform = INTEL_PLATFORM_CHV,
+   .gt = 1,
    .has_llc = false,
    .has_integer_dword_mul = false,
    .num_slices = 1,
-   .num_subslices = { 2, },
+   .num_subslices = {
+      2,
+   },
    .max_eus_per_subslice = 8,
    .l3_banks = 2,
    .max_vs_threads = 80,
@@ -508,58 +556,58 @@ static const struct intel_device_info intel_device_info_chv = {
    .max_threads_per_psd = 64,
    .urb = {
       .min_entries = {
-         [MESA_SHADER_VERTEX]    = 34,
+         [MESA_SHADER_VERTEX] = 34,
          [MESA_SHADER_TESS_EVAL] = 34,
       },
       .max_entries = {
-         [MESA_SHADER_VERTEX]    = 640,
+         [MESA_SHADER_VERTEX] = 640,
          [MESA_SHADER_TESS_CTRL] = 80,
          [MESA_SHADER_TESS_EVAL] = 384,
-         [MESA_SHADER_GEOMETRY]  = 256,
+         [MESA_SHADER_GEOMETRY] = 256,
       },
    },
    .simulator_id = 13,
 };
 
-#define CMAT_PRE_XEHP_CONFIGURATIONS                                                                                            \
-   .cooperative_matrix_configurations = {                                                                                       \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT32, INTEL_CMAT_FLOAT32 },    \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 32, INTEL_CMAT_SINT8, INTEL_CMAT_SINT8, INTEL_CMAT_SINT32, INTEL_CMAT_SINT32 },          \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 32, INTEL_CMAT_UINT8, INTEL_CMAT_UINT8, INTEL_CMAT_UINT32, INTEL_CMAT_UINT32 },          \
+#define CMAT_PRE_XEHP_CONFIGURATIONS                                                                                         \
+   .cooperative_matrix_configurations = {                                                                                    \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT32, INTEL_CMAT_FLOAT32}, \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 32, INTEL_CMAT_SINT8, INTEL_CMAT_SINT8, INTEL_CMAT_SINT32, INTEL_CMAT_SINT32},       \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 32, INTEL_CMAT_UINT8, INTEL_CMAT_UINT8, INTEL_CMAT_UINT32, INTEL_CMAT_UINT32},       \
    }
 
-#define CMAT_XEHP_CONFIGURATIONS                                                                                                \
-   .cooperative_matrix_configurations = {                                                                                       \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT32, INTEL_CMAT_FLOAT32 },    \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 16, INTEL_CMAT_BFLOAT16, INTEL_CMAT_BFLOAT16, INTEL_CMAT_FLOAT32, INTEL_CMAT_FLOAT32 },  \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 32, INTEL_CMAT_SINT8, INTEL_CMAT_SINT8, INTEL_CMAT_SINT32, INTEL_CMAT_SINT32 },          \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 32, INTEL_CMAT_UINT8, INTEL_CMAT_UINT8, INTEL_CMAT_UINT32, INTEL_CMAT_UINT32 },          \
+#define CMAT_XEHP_CONFIGURATIONS                                                                                               \
+   .cooperative_matrix_configurations = {                                                                                      \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT32, INTEL_CMAT_FLOAT32},   \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 16, INTEL_CMAT_BFLOAT16, INTEL_CMAT_BFLOAT16, INTEL_CMAT_FLOAT32, INTEL_CMAT_FLOAT32}, \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 32, INTEL_CMAT_SINT8, INTEL_CMAT_SINT8, INTEL_CMAT_SINT32, INTEL_CMAT_SINT32},         \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 8, 32, INTEL_CMAT_UINT8, INTEL_CMAT_UINT8, INTEL_CMAT_UINT32, INTEL_CMAT_UINT32},         \
    }
 
 #define CMAT_XE2_CONFIGURATIONS                                                                                                 \
    .cooperative_matrix_configurations = {                                                                                       \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 16, 16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT32, INTEL_CMAT_FLOAT32 },   \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 16, 16, INTEL_CMAT_BFLOAT16, INTEL_CMAT_BFLOAT16, INTEL_CMAT_FLOAT32, INTEL_CMAT_FLOAT32 }, \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 16, 32, INTEL_CMAT_SINT8, INTEL_CMAT_SINT8, INTEL_CMAT_SINT32, INTEL_CMAT_SINT32 },         \
-    { INTEL_CMAT_SCOPE_SUBGROUP, 8, 16, 32, INTEL_CMAT_UINT8, INTEL_CMAT_UINT8, INTEL_CMAT_UINT32, INTEL_CMAT_UINT32 },         \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 16, 16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT16, INTEL_CMAT_FLOAT32, INTEL_CMAT_FLOAT32},   \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 16, 16, INTEL_CMAT_BFLOAT16, INTEL_CMAT_BFLOAT16, INTEL_CMAT_FLOAT32, INTEL_CMAT_FLOAT32}, \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 16, 32, INTEL_CMAT_SINT8, INTEL_CMAT_SINT8, INTEL_CMAT_SINT32, INTEL_CMAT_SINT32},         \
+      {INTEL_CMAT_SCOPE_SUBGROUP, 8, 16, 32, INTEL_CMAT_UINT8, INTEL_CMAT_UINT8, INTEL_CMAT_UINT32, INTEL_CMAT_UINT32},         \
    }
 
-#define GFX9_FEATURES                               \
-   GFX8_FEATURES,                                   \
-   CMAT_PRE_XEHP_CONFIGURATIONS,                    \
-   .ver = 9,                                        \
-   .has_sample_with_hiz = true,                     \
-   .has_illegal_ccs_values = true,                  \
-   .timestamp_frequency = 12000000
+#define GFX9_FEATURES                 \
+   GFX8_FEATURES,                     \
+      CMAT_PRE_XEHP_CONFIGURATIONS,   \
+      .ver = 9,                       \
+      .has_sample_with_hiz = true,    \
+      .has_illegal_ccs_values = true, \
+      .timestamp_frequency = 12000000
 
-#define GFX9_MAX_THREADS                            \
-   .max_vs_threads = 336,                           \
-   .max_gs_threads = 336,                           \
-   .max_tcs_threads = 336,                          \
-   .max_tes_threads = 336,                          \
-   .max_wm_threads = 0,                             \
-   .max_threads_per_psd = 64,                       \
-   .max_cs_threads = 56                             \
+#define GFX9_MAX_THREADS      \
+   .max_vs_threads = 336,     \
+   .max_gs_threads = 336,     \
+   .max_tcs_threads = 336,    \
+   .max_tes_threads = 336,    \
+   .max_wm_threads = 0,       \
+   .max_threads_per_psd = 64, \
+   .max_cs_threads = 56
 
 /* On Skylake through Xe, the 3DSTATE_GS_BODY docs include a note:
  *
@@ -570,86 +618,83 @@ static const struct intel_device_info intel_device_info_chv = {
  * We don't implement this PIPE_CONTROL, so instead we always allocate
  * at least 16 URB handles for GS when it's enabled.
  */
-#define GFX9_URB_MIN_MAX_ENTRIES                    \
-   .urb = {                                         \
-      .min_entries = {                              \
-         [MESA_SHADER_VERTEX]    = 64,              \
-         [MESA_SHADER_TESS_EVAL] = 34,              \
-         [MESA_SHADER_GEOMETRY]  = 16,              \
-      },                                            \
-      .max_entries = {                              \
-         [MESA_SHADER_VERTEX]    = 1856,            \
-         [MESA_SHADER_TESS_CTRL] = 672,             \
-         [MESA_SHADER_TESS_EVAL] = 1120,            \
-         [MESA_SHADER_GEOMETRY]  = 640,             \
-      },                                            \
+#define GFX9_URB_MIN_MAX_ENTRIES         \
+   .urb = {                              \
+      .min_entries = {                   \
+         [MESA_SHADER_VERTEX] = 64,      \
+         [MESA_SHADER_TESS_EVAL] = 34,   \
+         [MESA_SHADER_GEOMETRY] = 16,    \
+      },                                 \
+      .max_entries = {                   \
+         [MESA_SHADER_VERTEX] = 1856,    \
+         [MESA_SHADER_TESS_CTRL] = 672,  \
+         [MESA_SHADER_TESS_EVAL] = 1120, \
+         [MESA_SHADER_GEOMETRY] = 640,   \
+      },                                 \
    }
 
-#define GFX9_LP_CONFIG_BASE                        \
-   GFX8_FEATURES,                                  \
-   .ver = 9,                                       \
-   .gt = 1,                                        \
-   .has_integer_dword_mul = false,                 \
-   .has_llc = false,                               \
-   .has_sample_with_hiz = true,                    \
-   .has_illegal_ccs_values = true,                 \
-   .num_slices = 1,                                \
-   .num_thread_per_eu = 6,                         \
-   .max_eus_per_subslice = 6,                      \
-   .max_threads_per_psd = 64,                      \
-   .timestamp_frequency = 19200000
+#define GFX9_LP_CONFIG_BASE           \
+   GFX8_FEATURES,                     \
+      .ver = 9,                       \
+      .gt = 1,                        \
+      .has_integer_dword_mul = false, \
+      .has_llc = false,               \
+      .has_sample_with_hiz = true,    \
+      .has_illegal_ccs_values = true, \
+      .num_slices = 1,                \
+      .num_thread_per_eu = 6,         \
+      .max_eus_per_subslice = 6,      \
+      .max_threads_per_psd = 64,      \
+      .timestamp_frequency = 19200000
 
-#define GFX9_LP_CONFIG_3X6                         \
-   GFX9_LP_CONFIG_BASE,                            \
-   .num_subslices = { 3, },                        \
-   .max_vs_threads = 112,                          \
-   .max_tcs_threads = 112,                         \
-   .max_tes_threads = 112,                         \
-   .max_gs_threads = 112,                          \
-   .max_cs_threads = 6 * 6,                        \
-   .urb = {                                        \
-      .min_entries = {                             \
-         [MESA_SHADER_VERTEX]    = 34,             \
-         [MESA_SHADER_TESS_EVAL] = 34,             \
-      },                                           \
-      .max_entries = {                             \
-         [MESA_SHADER_VERTEX]    = 704,            \
-         [MESA_SHADER_TESS_CTRL] = 256,            \
-         [MESA_SHADER_TESS_EVAL] = 416,            \
-         [MESA_SHADER_GEOMETRY]  = 256,            \
-      },                                           \
+#define GFX9_LP_CONFIG_3X6                                                                                                                                        \
+   GFX9_LP_CONFIG_BASE,                                                                                                                                           \
+      .num_subslices = {                                                                                                                                          \
+         3,                                                                                                                                                       \
+   },                                                                                                                                                             \
+      .max_vs_threads = 112, .max_tcs_threads = 112, .max_tes_threads = 112, .max_gs_threads = 112, .max_cs_threads = 6 * 6, .urb = {                             \
+                                                                                                                                .min_entries = {                  \
+                                                                                                                                   [MESA_SHADER_VERTEX] = 34,     \
+                                                                                                                                   [MESA_SHADER_TESS_EVAL] = 34,  \
+                                                                                                                                },                                \
+                                                                                                                                .max_entries = {                  \
+                                                                                                                                   [MESA_SHADER_VERTEX] = 704,    \
+                                                                                                                                   [MESA_SHADER_TESS_CTRL] = 256, \
+                                                                                                                                   [MESA_SHADER_TESS_EVAL] = 416, \
+                                                                                                                                   [MESA_SHADER_GEOMETRY] = 256,  \
+                                                                                                                                },                                \
    }
 
-#define GFX9_LP_CONFIG_2X6                         \
-   GFX9_LP_CONFIG_BASE,                            \
-   .num_subslices = { 2, },                        \
-   .max_vs_threads = 56,                           \
-   .max_tcs_threads = 56,                          \
-   .max_tes_threads = 56,                          \
-   .max_gs_threads = 56,                           \
-   .max_cs_threads = 6 * 6,                        \
-   .urb = {                                        \
-      .min_entries = {                             \
-         [MESA_SHADER_VERTEX]    = 34,             \
-         [MESA_SHADER_TESS_EVAL] = 34,             \
-      },                                           \
-      .max_entries = {                             \
-         [MESA_SHADER_VERTEX]    = 352,            \
-         [MESA_SHADER_TESS_CTRL] = 128,            \
-         [MESA_SHADER_TESS_EVAL] = 208,            \
-         [MESA_SHADER_GEOMETRY]  = 128,            \
-      },                                           \
+#define GFX9_LP_CONFIG_2X6                                                                                                                                    \
+   GFX9_LP_CONFIG_BASE,                                                                                                                                       \
+      .num_subslices = {                                                                                                                                      \
+         2,                                                                                                                                                   \
+   },                                                                                                                                                         \
+      .max_vs_threads = 56, .max_tcs_threads = 56, .max_tes_threads = 56, .max_gs_threads = 56, .max_cs_threads = 6 * 6, .urb = {                             \
+                                                                                                                            .min_entries = {                  \
+                                                                                                                               [MESA_SHADER_VERTEX] = 34,     \
+                                                                                                                               [MESA_SHADER_TESS_EVAL] = 34,  \
+                                                                                                                            },                                \
+                                                                                                                            .max_entries = {                  \
+                                                                                                                               [MESA_SHADER_VERTEX] = 352,    \
+                                                                                                                               [MESA_SHADER_TESS_CTRL] = 128, \
+                                                                                                                               [MESA_SHADER_TESS_EVAL] = 208, \
+                                                                                                                               [MESA_SHADER_GEOMETRY] = 128,  \
+                                                                                                                            },                                \
    }
 
 #define SKL_CONFIG                                            \
    GFX9_FEATURES, GFX9_MAX_THREADS, GFX9_URB_MIN_MAX_ENTRIES, \
-   .platform = INTEL_PLATFORM_SKL,                            \
-   .simulator_id = 12
+      .platform = INTEL_PLATFORM_SKL,                         \
+      .simulator_id = 12
 
 static const struct intel_device_info intel_device_info_skl_gt1 = {
-   SKL_CONFIG, .gt = 1,
+   SKL_CONFIG,
+   .gt = 1,
    .num_slices = 1,
-   .num_subslices = { 2, },
+   .num_subslices = {
+      2,
+   },
    .max_eus_per_subslice = 6,
    .l3_banks = 2,
    /* GT1 seems to have a bug in the top of the pipe (VF/VS?) fixed functions
@@ -660,17 +705,24 @@ static const struct intel_device_info intel_device_info_skl_gt1 = {
 };
 
 static const struct intel_device_info intel_device_info_skl_gt2 = {
-   SKL_CONFIG, .gt = 2,
+   SKL_CONFIG,
+   .gt = 2,
    .num_slices = 1,
-   .num_subslices = { 3, },
+   .num_subslices = {
+      3,
+   },
    .max_eus_per_subslice = 8,
    .l3_banks = 4,
 };
 
 static const struct intel_device_info intel_device_info_skl_gt3 = {
-   SKL_CONFIG, .gt = 3,
+   SKL_CONFIG,
+   .gt = 3,
    .num_slices = 2,
-   .num_subslices = { 3, 3, },
+   .num_subslices = {
+      3,
+      3,
+   },
    .max_eus_per_subslice = 8,
    .l3_banks = 8,
 };
@@ -678,9 +730,12 @@ static const struct intel_device_info intel_device_info_skl_gt3 = {
 static const struct intel_device_info intel_device_info_skl_gt4 = {
    SKL_CONFIG, .gt = 4,
    .num_slices = 3,
-   .num_subslices = { 3, 3, 3, },
-   .max_eus_per_subslice = 8,
-   .l3_banks = 12,
+   .num_subslices = {
+      3,
+      3,
+      3,
+   },
+   .max_eus_per_subslice = 8, .l3_banks = 12,
    /* From the "L3 Allocation and Programming" documentation:
     *
     * "URB is limited to 1008KB due to programming restrictions.  This is not a
@@ -707,14 +762,17 @@ static const struct intel_device_info intel_device_info_bxt_2x6 = {
 
 #define KBL_CONFIG                                            \
    GFX9_FEATURES, GFX9_MAX_THREADS, GFX9_URB_MIN_MAX_ENTRIES, \
-   .platform = INTEL_PLATFORM_KBL,                            \
-   .simulator_id = 16
+      .platform = INTEL_PLATFORM_KBL,                         \
+      .simulator_id = 16
 
 static const struct intel_device_info intel_device_info_kbl_gt1 = {
-   KBL_CONFIG, .gt = 1,
+   KBL_CONFIG,
+   .gt = 1,
    .max_cs_threads = 7 * 6,
    .num_slices = 1,
-   .num_subslices = { 2, },
+   .num_subslices = {
+      2,
+   },
    .max_eus_per_subslice = 6,
    .l3_banks = 2,
    /* GT1 seems to have a bug in the top of the pipe (VF/VS?) fixed functions
@@ -725,32 +783,43 @@ static const struct intel_device_info intel_device_info_kbl_gt1 = {
 };
 
 static const struct intel_device_info intel_device_info_kbl_gt1_5 = {
-   KBL_CONFIG, .gt = 1,
+   KBL_CONFIG,
+   .gt = 1,
    .max_cs_threads = 7 * 6,
    .num_slices = 1,
-   .num_subslices = { 3, },
+   .num_subslices = {
+      3,
+   },
    .max_eus_per_subslice = 6,
    .l3_banks = 4,
 };
 
 static const struct intel_device_info intel_device_info_kbl_gt2 = {
-   KBL_CONFIG, .gt = 2,
+   KBL_CONFIG,
+   .gt = 2,
    .num_slices = 1,
-   .num_subslices = { 3, },
+   .num_subslices = {
+      3,
+   },
    .max_eus_per_subslice = 8,
    .l3_banks = 4,
 };
 
 static const struct intel_device_info intel_device_info_kbl_gt3 = {
-   KBL_CONFIG, .gt = 3,
+   KBL_CONFIG,
+   .gt = 3,
    .num_slices = 2,
-   .num_subslices = { 3, 3, },
+   .num_subslices = {
+      3,
+      3,
+   },
    .max_eus_per_subslice = 8,
    .l3_banks = 8,
 };
 
 static const struct intel_device_info intel_device_info_kbl_gt4 = {
-   KBL_CONFIG, .gt = 4,
+   KBL_CONFIG,
+   .gt = 4,
 
    /*
     * From the "L3 Allocation and Programming" documentation:
@@ -763,7 +832,11 @@ static const struct intel_device_info intel_device_info_kbl_gt4 = {
     *  will be used."
     */
    .num_slices = 3,
-   .num_subslices = { 3, 3, 3, },
+   .num_subslices = {
+      3,
+      3,
+      3,
+   },
    .max_eus_per_subslice = 8,
    .l3_banks = 12,
 };
@@ -784,14 +857,17 @@ static const struct intel_device_info intel_device_info_glk_2x6 = {
 
 #define CFL_CONFIG                                            \
    GFX9_FEATURES, GFX9_MAX_THREADS, GFX9_URB_MIN_MAX_ENTRIES, \
-   .platform = INTEL_PLATFORM_CFL,                            \
-   .simulator_id = 24
+      .platform = INTEL_PLATFORM_CFL,                         \
+      .simulator_id = 24
 
 static const struct intel_device_info intel_device_info_cfl_gt1 = {
-   CFL_CONFIG, .gt = 1,
+   CFL_CONFIG,
+   .gt = 1,
 
    .num_slices = 1,
-   .num_subslices = { 2, },
+   .num_subslices = {
+      2,
+   },
    .max_eus_per_subslice = 6,
    .l3_banks = 2,
    /* GT1 seems to have a bug in the top of the pipe (VF/VS?) fixed functions
@@ -802,67 +878,77 @@ static const struct intel_device_info intel_device_info_cfl_gt1 = {
 };
 
 static const struct intel_device_info intel_device_info_cfl_gt2 = {
-   CFL_CONFIG, .gt = 2,
+   CFL_CONFIG,
+   .gt = 2,
 
    .num_slices = 1,
-   .num_subslices = { 3, },
+   .num_subslices = {
+      3,
+   },
    .max_eus_per_subslice = 8,
    .l3_banks = 4,
 };
 
 static const struct intel_device_info intel_device_info_cfl_gt3 = {
-   CFL_CONFIG, .gt = 3,
+   CFL_CONFIG,
+   .gt = 3,
 
    .num_slices = 2,
-   .num_subslices = { 3, 3, },
+   .num_subslices = {
+      3,
+      3,
+   },
    .max_eus_per_subslice = 8,
    .l3_banks = 8,
 };
 
-#define subslices(args...) { args, }
+#define subslices(args...) \
+   {                       \
+      args,                \
+   }
 
-#define GFX11_FEATURES                              \
-   GFX9_FEATURES,                                   \
-   .ver = 11,                                       \
-   .has_pln = false,                                \
-   .has_64bit_float = false,                        \
-   .has_64bit_int = false,                          \
-   .has_integer_dword_mul = false,                  \
-   .has_sample_with_hiz = false,                    \
-   .timestamp_frequency = 12500000
+#define GFX11_FEATURES                \
+   GFX9_FEATURES,                     \
+      .ver = 11,                      \
+      .has_pln = false,               \
+      .has_64bit_float = false,       \
+      .has_64bit_int = false,         \
+      .has_integer_dword_mul = false, \
+      .has_sample_with_hiz = false,   \
+      .timestamp_frequency = 12500000
 
-#define GFX11_MAX_THREADS                           \
-   .max_vs_threads = 364,                           \
-   .max_gs_threads = 224,                           \
-   .max_tcs_threads = 224,                          \
-   .max_tes_threads = 364,                          \
-   .max_wm_threads = 0,                             \
-   .max_threads_per_psd = 64,                       \
+#define GFX11_MAX_THREADS     \
+   .max_vs_threads = 364,     \
+   .max_gs_threads = 224,     \
+   .max_tcs_threads = 224,    \
+   .max_tes_threads = 364,    \
+   .max_wm_threads = 0,       \
+   .max_threads_per_psd = 64, \
    .max_cs_threads = 56
 
 /* See GFX9_URB_MIN_MAX_ENTRIES comment */
-#define GFX11_URB_MIN_MAX_ENTRIES                   \
-   .urb = {                                         \
-      .min_entries = {                              \
-         [MESA_SHADER_VERTEX]    = 64,              \
-         [MESA_SHADER_TESS_EVAL] = 34,              \
-         [MESA_SHADER_GEOMETRY]  = 16,              \
-      },                                            \
-      .max_entries = {                              \
-         [MESA_SHADER_VERTEX]    = 2384,            \
-         [MESA_SHADER_TESS_CTRL] = 1032,            \
-         [MESA_SHADER_TESS_EVAL] = 2384,            \
-         [MESA_SHADER_GEOMETRY]  = 1032,            \
-      },                                            \
+#define GFX11_URB_MIN_MAX_ENTRIES        \
+   .urb = {                              \
+      .min_entries = {                   \
+         [MESA_SHADER_VERTEX] = 64,      \
+         [MESA_SHADER_TESS_EVAL] = 34,   \
+         [MESA_SHADER_GEOMETRY] = 16,    \
+      },                                 \
+      .max_entries = {                   \
+         [MESA_SHADER_VERTEX] = 2384,    \
+         [MESA_SHADER_TESS_CTRL] = 1032, \
+         [MESA_SHADER_TESS_EVAL] = 2384, \
+         [MESA_SHADER_GEOMETRY] = 1032,  \
+      },                                 \
    }
 
 #define ICL_CONFIG(_gt, _slices, _subslices, _l3)                \
    GFX11_FEATURES, GFX11_MAX_THREADS, GFX11_URB_MIN_MAX_ENTRIES, \
-   .platform = INTEL_PLATFORM_ICL,                               \
-   .gt = _gt, .num_slices = _slices, .l3_banks = _l3,            \
-   .num_subslices = _subslices,                                  \
-   .max_eus_per_subslice = 8,                                    \
-   .simulator_id = 19
+      .platform = INTEL_PLATFORM_ICL,                            \
+      .gt = _gt, .num_slices = _slices, .l3_banks = _l3,         \
+      .num_subslices = _subslices,                               \
+      .max_eus_per_subslice = 8,                                 \
+      .simulator_id = 19
 
 static const struct intel_device_info intel_device_info_icl_gt2 = {
    ICL_CONFIG(2, 1, subslices(8), 8),
@@ -880,12 +966,12 @@ static const struct intel_device_info intel_device_info_icl_gt0_5 = {
    ICL_CONFIG(1, 1, subslices(1), 6),
 };
 
-#define EHL_CONFIG(nr_subslices, max_eus_per_sub)   \
-   ICL_CONFIG(1, 1, subslices(nr_subslices), 4),    \
-   .platform = INTEL_PLATFORM_EHL,                  \
-   .max_eus_per_subslice = max_eus_per_sub,         \
-   .disable_ccs_repack = true,                      \
-   .simulator_id = 28
+#define EHL_CONFIG(nr_subslices, max_eus_per_sub) \
+   ICL_CONFIG(1, 1, subslices(nr_subslices), 4),  \
+      .platform = INTEL_PLATFORM_EHL,             \
+      .max_eus_per_subslice = max_eus_per_sub,    \
+      .disable_ccs_repack = true,                 \
+      .simulator_id = 28
 
 static const struct intel_device_info intel_device_info_ehl_4x8 = {
    EHL_CONFIG(4, 8),
@@ -911,67 +997,67 @@ static const struct intel_device_info intel_device_info_ehl_2x4 = {
    EHL_CONFIG(2, 4),
 };
 
-#define GFX12_FEATURES                              \
-   GFX11_FEATURES,                                  \
-   .ver = 12,                                       \
-   .has_illegal_ccs_values = false,                 \
-   .has_aux_map = true
+#define GFX12_FEATURES                 \
+   GFX11_FEATURES,                     \
+      .ver = 12,                       \
+      .has_illegal_ccs_values = false, \
+      .has_aux_map = true
 
-#define GFX12_MAX_THREADS                           \
-   .max_vs_threads = 546,                           \
-   .max_gs_threads = 336,                           \
-   .max_tcs_threads = 336,                          \
-   .max_tes_threads = 546,                          \
-   .max_wm_threads = 0,                             \
-   .max_threads_per_psd = 64,                       \
+#define GFX12_MAX_THREADS     \
+   .max_vs_threads = 546,     \
+   .max_gs_threads = 336,     \
+   .max_tcs_threads = 336,    \
+   .max_tes_threads = 546,    \
+   .max_wm_threads = 0,       \
+   .max_threads_per_psd = 64, \
    .max_cs_threads = 112 /* threads per DSS */
 
 /* See GFX9_URB_MIN_MAX_ENTRIES comment */
-#define GFX12_URB_MIN_MAX_ENTRIES                   \
-   .urb = {                                         \
-      .size = 512, /* For intel_stub_gpu */         \
-      .min_entries = {                              \
-         [MESA_SHADER_VERTEX]    = 64,              \
-         [MESA_SHADER_TESS_EVAL] = 34,              \
-         [MESA_SHADER_GEOMETRY]  = 16,              \
-      },                                            \
-      .max_entries = {                              \
-         [MESA_SHADER_VERTEX]    = 3576,            \
-         [MESA_SHADER_TESS_CTRL] = 1548,            \
-         [MESA_SHADER_TESS_EVAL] = 3576,            \
-         [MESA_SHADER_GEOMETRY]  = 1548,            \
-      },                                            \
+#define GFX12_URB_MIN_MAX_ENTRIES           \
+   .urb = {                                 \
+      .size = 512, /* For intel_stub_gpu */ \
+      .min_entries = {                      \
+         [MESA_SHADER_VERTEX] = 64,         \
+         [MESA_SHADER_TESS_EVAL] = 34,      \
+         [MESA_SHADER_GEOMETRY] = 16,       \
+      },                                    \
+      .max_entries = {                      \
+         [MESA_SHADER_VERTEX] = 3576,       \
+         [MESA_SHADER_TESS_CTRL] = 1548,    \
+         [MESA_SHADER_TESS_EVAL] = 3576,    \
+         [MESA_SHADER_GEOMETRY] = 1548,     \
+      },                                    \
    }
 
-#define GFX12_PAT_ENTRIES                                       \
-   /* BSpec 45101 (r51017) */                                   \
-   .pat = {                                                     \
-         /* CPU: WB, GPU: PAT 0 => WB, 2WAY */                  \
-         .cached_coherent = PAT_ENTRY(0, WB),                   \
-         /* CPU: WC, GPU: PAT 1 => WC */                        \
-         .scanout = PAT_ENTRY(1, WC),                           \
-         /* CPU: WB, GPU: PAT 0 => WB, 2WAY */                  \
-         .writeback_incoherent = PAT_ENTRY(0, WB),              \
-         /* CPU: WC, GPU: PAT 1 => WC */                        \
-         .writecombining = PAT_ENTRY(1, WC),                    \
+#define GFX12_PAT_ENTRIES                                                             \
+   /* BSpec 45101 (r51017) */                                                         \
+   .pat = {                                                                           \
+      /* CPU: WB, GPU: PAT 0 => WB, 2WAY */                                           \
+      .cached_coherent = PAT_ENTRY(0, WB),      /* CPU: WC, GPU: PAT 1 => WC */       \
+      .scanout = PAT_ENTRY(1, WC),              /* CPU: WB, GPU: PAT 0 => WB, 2WAY */ \
+      .writeback_incoherent = PAT_ENTRY(0, WB), /* CPU: WC, GPU: PAT 1 => WC */       \
+      .writecombining = PAT_ENTRY(1, WC),                                             \
    }
 
-#define GFX12_CONFIG(_gt, _slices, _l3)                         \
-   GFX12_FEATURES, GFX12_MAX_THREADS,                           \
-   GFX12_URB_MIN_MAX_ENTRIES, GFX12_PAT_ENTRIES,                \
-   .gt = _gt, .num_slices = _slices, .l3_banks = _l3,           \
-   .max_eus_per_subslice = 16,                                  \
-   .simulator_id = 22
+#define GFX12_CONFIG(_gt, _slices, _l3)                  \
+   GFX12_FEATURES, GFX12_MAX_THREADS,                    \
+      GFX12_URB_MIN_MAX_ENTRIES, GFX12_PAT_ENTRIES,      \
+      .gt = _gt, .num_slices = _slices, .l3_banks = _l3, \
+      .max_eus_per_subslice = 16,                        \
+      .simulator_id = 22
 
-#define dual_subslices(args...) { args, }
+#define dual_subslices(args...) \
+   {                            \
+      args,                     \
+   }
 
-#define GFX12_GT05_CONFIG                                     \
-   GFX12_CONFIG(1, 1, 4),                                     \
-   .num_subslices = dual_subslices(1)
+#define GFX12_GT05_CONFIG \
+   GFX12_CONFIG(1, 1, 4), \
+      .num_subslices = dual_subslices(1)
 
-#define GFX12_GT_CONFIG(_gt)                                  \
-   GFX12_CONFIG(_gt, 1, _gt == 1 ? 4 : 8),                    \
-   .num_subslices = dual_subslices(_gt == 1 ? 2 : 6)
+#define GFX12_GT_CONFIG(_gt)               \
+   GFX12_CONFIG(_gt, 1, _gt == 1 ? 4 : 8), \
+      .num_subslices = dual_subslices(_gt == 1 ? 2 : 6)
 
 static const struct intel_device_info intel_device_info_tgl_gt1 = {
    GFX12_GT_CONFIG(1),
@@ -1019,13 +1105,13 @@ static const struct intel_device_info intel_device_info_rpl_p = {
    .platform = INTEL_PLATFORM_RPL,
 };
 
-#define DG1_SG1_CONFIG                                   \
-   GFX12_GT_CONFIG(2),                                   \
-   .platform = INTEL_PLATFORM_DG1,                       \
-   .has_llc = false,                                     \
-   .has_local_mem = true,                                \
-   .urb.size = 768,                                      \
-   .simulator_id = 30
+#define DG1_SG1_CONFIG                \
+   GFX12_GT_CONFIG(2),                \
+      .platform = INTEL_PLATFORM_DG1, \
+      .has_llc = false,               \
+      .has_local_mem = true,          \
+      .urb.size = 768,                \
+      .simulator_id = 30
 
 static const struct intel_device_info intel_device_info_dg1 = {
    DG1_SG1_CONFIG,
@@ -1039,65 +1125,59 @@ static const struct intel_device_info intel_device_info_sg1 = {
    .urb = {                                                \
       .size = 768, /* For intel_stub_gpu */                \
       .min_entries = {                                     \
-         [MESA_SHADER_VERTEX]    = 64,                     \
+         [MESA_SHADER_VERTEX] = 64,                        \
          [MESA_SHADER_TESS_EVAL] = 34,                     \
-         [MESA_SHADER_GEOMETRY]  = 2,                      \
+         [MESA_SHADER_GEOMETRY] = 2,                       \
       },                                                   \
       .max_entries = {                                     \
-         [MESA_SHADER_VERTEX]    = 3832, /* BSpec 47138 */ \
+         [MESA_SHADER_VERTEX] = 3832,    /* BSpec 47138 */ \
          [MESA_SHADER_TESS_CTRL] = 1548, /* BSpec 47137 */ \
          [MESA_SHADER_TESS_EVAL] = 3576, /* BSpec 47135 */ \
-         [MESA_SHADER_GEOMETRY]  = 1548, /* BSpec 47136 */ \
-      }                                                    \
-   }
+         [MESA_SHADER_GEOMETRY] = 1548,  /* BSpec 47136 */ \
+      }}
 
-#define XEHP_FEATURES                                           \
-   GFX12_FEATURES,                                              \
-   CMAT_XEHP_CONFIGURATIONS,                                    \
-   .verx10 = 125,                                               \
-   .has_lsc = true,                                             \
-   .has_llc = false,                                            \
-   .has_ray_tracing = true,                                     \
-   .has_mesh_shading = true,                                    \
-   .has_bfloat16 = true,                                        \
-   .has_systolic = true,                                        \
-   .has_coarse_pixel_primitive_and_cb = true,                   \
-   .needs_null_push_constant_tbimr_workaround = true,           \
-   .simulator_id = 29
+#define XEHP_FEATURES                                    \
+   GFX12_FEATURES,                                       \
+      CMAT_XEHP_CONFIGURATIONS,                          \
+      .verx10 = 125,                                     \
+      .has_lsc = true,                                   \
+      .has_llc = false,                                  \
+      .has_ray_tracing = true,                           \
+      .has_mesh_shading = true,                          \
+      .has_bfloat16 = true,                              \
+      .has_systolic = true,                              \
+      .has_coarse_pixel_primitive_and_cb = true,         \
+      .needs_null_push_constant_tbimr_workaround = true, \
+      .simulator_id = 29
 
 /* (Sub)slice info, thread counts, and URB come from hwconfig tables */
-#define XEHP_PLACEHOLDER_THREADS_AND_URB                        \
-   .gt = 0, .num_slices = 1, .l3_banks = 0,                     \
-   .num_subslices = dual_subslices(1),                          \
-   .max_vs_threads = 546,  /* BSpec 46312 */                    \
-   .max_gs_threads = 336,  /* BSpec 46299 */                    \
-   .max_tcs_threads = 336, /* BSpec 46300 */                    \
-   .max_tes_threads = 546, /* BSpec 46298 */                    \
-   .max_wm_threads = 0,                                         \
-   .max_threads_per_psd = 64,                                   \
-   .max_cs_threads = 112, /* threads per DSS */                 \
-   .num_thread_per_eu = 8 /* BSpec 44472 */,                    \
-   .max_eus_per_subslice = 16,                                  \
+#define XEHP_PLACEHOLDER_THREADS_AND_URB        \
+   .gt = 0, .num_slices = 1, .l3_banks = 0,     \
+   .num_subslices = dual_subslices(1),          \
+   .max_vs_threads = 546,     /* BSpec 46312 */ \
+      .max_gs_threads = 336,  /* BSpec 46299 */ \
+      .max_tcs_threads = 336, /* BSpec 46300 */ \
+      .max_tes_threads = 546, /* BSpec 46298 */ \
+      .max_wm_threads = 0,                      \
+   .max_threads_per_psd = 64,                   \
+   .max_cs_threads = 112, /* threads per DSS */ \
+      .num_thread_per_eu = 8 /* BSpec 44472 */, \
+   .max_eus_per_subslice = 16,                  \
    XEHP_URB_MIN_MAX_ENTRIES
 
-#define DG2_CONFIG(platform_suffix)                             \
-   XEHP_FEATURES, XEHP_PLACEHOLDER_THREADS_AND_URB,             \
-   .platform = INTEL_PLATFORM_ ## platform_suffix,              \
-   .revision = 4, /* For offline compiler */                    \
-   .has_flat_ccs = true,                                        \
-   .has_aux_map = false,                                        \
-   .has_local_mem = true,                                       \
-   /* There is no PAT table for DG2, using TGL ones */          \
-   /* BSpec 45101 (r51017) */                                   \
-   .pat = {                                                     \
-         /* CPU: WB, GPU: PAT 0 => WB, 2WAY */                  \
-         .cached_coherent = PAT_ENTRY(0, WB),                   \
-         /* CPU: WC, GPU: PAT 1 => WC */                        \
-         .scanout = PAT_ENTRY(1, WC),                           \
-         /* CPU: WB, GPU: PAT 0 => WB, 2WAY */                  \
-         .writeback_incoherent = PAT_ENTRY(0, WB),              \
-         /* CPU: WC, GPU: PAT 1 => WC */                        \
-         .writecombining = PAT_ENTRY(1, WC),                    \
+#define DG2_CONFIG(platform_suffix)                                                                         \
+   XEHP_FEATURES, XEHP_PLACEHOLDER_THREADS_AND_URB,                                                         \
+      .platform = INTEL_PLATFORM_##platform_suffix,                                                         \
+      .revision = 4, /* For offline compiler */                                                             \
+      .has_flat_ccs = true,                                                                                 \
+      .has_aux_map = false,                                                                                 \
+      .has_local_mem = true, /* There is no PAT table for DG2, using TGL ones */ /* BSpec 45101 (r51017) */ \
+      .pat = {                                                                                              \
+         /* CPU: WB, GPU: PAT 0 => WB, 2WAY */                                                              \
+         .cached_coherent = PAT_ENTRY(0, WB),      /* CPU: WC, GPU: PAT 1 => WC */                          \
+         .scanout = PAT_ENTRY(1, WC),              /* CPU: WB, GPU: PAT 0 => WB, 2WAY */                    \
+         .writeback_incoherent = PAT_ENTRY(0, WB), /* CPU: WC, GPU: PAT 1 => WC */                          \
+         .writecombining = PAT_ENTRY(1, WC),                                                                \
    }
 
 static const struct intel_device_info intel_device_info_dg2_g10 = {
@@ -1120,25 +1200,20 @@ static const struct intel_device_info intel_device_info_atsm_g11 = {
    DG2_CONFIG(ATSM_G11),
 };
 
-#define MTL_CONFIG(platform_suffix)                             \
-   XEHP_FEATURES, XEHP_PLACEHOLDER_THREADS_AND_URB,             \
-   CMAT_PRE_XEHP_CONFIGURATIONS,                                \
-   .platform = INTEL_PLATFORM_ ## platform_suffix,              \
-   .has_64bit_float = true,                                     \
-   .has_64bit_float_via_math_pipe = true,                       \
-   .has_bfloat16 = false,                                       \
-   /* BSpec 55414 (r53716). */                                  \
-   .has_systolic = false,                                       \
-   /* BSpec 45101 (r51017) */                                   \
-   .pat = {                                                     \
-         /* CPU: WB, GPU: PAT 3 => WB, 1WAY */                  \
-         .cached_coherent = PAT_ENTRY(3, WB),                   \
-         /* CPU: WC, GPU: PAT 1 => WC */                        \
-         .scanout = PAT_ENTRY(1, WC),                           \
-         /* CPU: WB, GPU: PAT 0 => WB, 0WAY */                  \
-         .writeback_incoherent = PAT_ENTRY(0, WB),              \
-         /* CPU: WC, GPU: PAT 1 => WC */                        \
-         .writecombining = PAT_ENTRY(1, WC),                    \
+#define MTL_CONFIG(platform_suffix)                                                      \
+   XEHP_FEATURES, XEHP_PLACEHOLDER_THREADS_AND_URB,                                      \
+      CMAT_PRE_XEHP_CONFIGURATIONS,                                                      \
+      .platform = INTEL_PLATFORM_##platform_suffix,                                      \
+      .has_64bit_float = true,                                                           \
+      .has_64bit_float_via_math_pipe = true,                                             \
+      .has_bfloat16 = false, /* BSpec 55414 (r53716). */                                 \
+      .has_systolic = false, /* BSpec 45101 (r51017) */                                  \
+      .pat = {                                                                           \
+         /* CPU: WB, GPU: PAT 3 => WB, 1WAY */                                           \
+         .cached_coherent = PAT_ENTRY(3, WB),      /* CPU: WC, GPU: PAT 1 => WC */       \
+         .scanout = PAT_ENTRY(1, WC),              /* CPU: WB, GPU: PAT 0 => WB, 0WAY */ \
+         .writeback_incoherent = PAT_ENTRY(0, WB), /* CPU: WC, GPU: PAT 1 => WC */       \
+         .writecombining = PAT_ENTRY(1, WC),                                             \
    }
 
 static const struct intel_device_info intel_device_info_mtl_u = {
@@ -1161,18 +1236,18 @@ static const struct intel_device_info intel_device_info_arl_h = {
    CMAT_XEHP_CONFIGURATIONS,
 };
 
-#define XE2_FEATURES                                            \
-   XEHP_FEATURES,                                               \
-   CMAT_XE2_CONFIGURATIONS,                                     \
-   .ver = 20,                                                   \
-   .verx10 = 200,                                               \
-   .grf_size = 64,                                              \
-   .needs_null_push_constant_tbimr_workaround = false,          \
-   .has_64bit_float = true,                                     \
-   .has_64bit_int = true,                                       \
-   .has_indirect_unroll = true,                                 \
-   .has_aux_map = false,                                        \
-   .has_flat_ccs = true
+#define XE2_FEATURES                                      \
+   XEHP_FEATURES,                                         \
+      CMAT_XE2_CONFIGURATIONS,                            \
+      .ver = 20,                                          \
+      .verx10 = 200,                                      \
+      .grf_size = 64,                                     \
+      .needs_null_push_constant_tbimr_workaround = false, \
+      .has_64bit_float = true,                            \
+      .has_64bit_int = true,                              \
+      .has_indirect_unroll = true,                        \
+      .has_aux_map = false,                               \
+      .has_flat_ccs = true
 
 /* Note, do not enable PAT 10 or 12 on BMG, according to
  * Wa_18038669374 we should not not use any MOCS/PAT settings
@@ -1180,25 +1255,19 @@ static const struct intel_device_info intel_device_info_arl_h = {
  *
  * (both 10 and 12 map to different compressed L3UC entries)
  */
-#define XE2_PAT_ENTRIES                                         \
-   /* BSpec 71582 (r59285) */                                   \
-   .pat = {                                                     \
-      /* CPU: WB, GPU: PAT 1 => WB, 1WAY */                     \
-      .cached_coherent = PAT_ENTRY(1, WB),                      \
-      /* CPU: WC, GPU: PAT 6 => XD */                           \
-      .scanout = PAT_ENTRY(6, WC),                              \
-      /* CPU: WC, GPU: PAT 0 => WB */                           \
-      .writecombining = PAT_ENTRY(0, WC),                       \
-      /* CPU: WC, GPU: PAT 11 => XD, compressed */              \
-      .compressed_scanout = PAT_ENTRY(11, WC),                  \
-      /* CPU: WC, GPU: PAT 9 => WB, compressed */               \
-      .compressed = PAT_ENTRY(9, WC)                            \
-   }
+#define XE2_PAT_ENTRIES                                                                          \
+   /* BSpec 71582 (r59285) */                                                                    \
+   .pat = {                                         /* CPU: WB, GPU: PAT 1 => WB, 1WAY */        \
+           .cached_coherent = PAT_ENTRY(1, WB),     /* CPU: WC, GPU: PAT 6 => XD */              \
+           .scanout = PAT_ENTRY(6, WC),             /* CPU: WC, GPU: PAT 0 => WB */              \
+           .writecombining = PAT_ENTRY(0, WC),      /* CPU: WC, GPU: PAT 11 => XD, compressed */ \
+           .compressed_scanout = PAT_ENTRY(11, WC), /* CPU: WC, GPU: PAT 9 => WB, compressed */  \
+           .compressed = PAT_ENTRY(9, WC)}
 
-#define XE2_CONFIG(platform_suffix)                             \
-   XE2_FEATURES, XE2_PAT_ENTRIES,                               \
-   XEHP_PLACEHOLDER_THREADS_AND_URB,                            \
-   .platform = INTEL_PLATFORM_ ## platform_suffix
+#define XE2_CONFIG(platform_suffix)     \
+   XE2_FEATURES, XE2_PAT_ENTRIES,       \
+      XEHP_PLACEHOLDER_THREADS_AND_URB, \
+      .platform = INTEL_PLATFORM_##platform_suffix
 
 static const struct intel_device_info intel_device_info_bmg = {
    XE2_CONFIG(BMG),
@@ -1210,16 +1279,15 @@ static const struct intel_device_info intel_device_info_lnl = {
    .has_local_mem = false,
 };
 
-#define XE3_FEATURES                                            \
-   XE2_FEATURES,                                                \
-   .ver = 30,                                                   \
-   .verx10 = 300
+#define XE3_FEATURES \
+   XE2_FEATURES,     \
+      .ver = 30,     \
+      .verx10 = 300
 
-#define XE3_CONFIG(platform_suffix)                             \
-   XE3_FEATURES, XE2_PAT_ENTRIES,                               \
-   XEHP_PLACEHOLDER_THREADS_AND_URB,                            \
-   .platform = INTEL_PLATFORM_ ## platform_suffix
-
+#define XE3_CONFIG(platform_suffix)     \
+   XE3_FEATURES, XE2_PAT_ENTRIES,       \
+      XEHP_PLACEHOLDER_THREADS_AND_URB, \
+      .platform = INTEL_PLATFORM_##platform_suffix
 
 static const struct intel_device_info intel_device_info_ptl = {
    XE3_CONFIG(PTL),
@@ -1285,7 +1353,7 @@ intel_device_info_update_pixel_pipes(struct intel_device_info *devinfo, uint8_t 
    for (unsigned p = 0; p < INTEL_DEVICE_MAX_PIXEL_PIPES; p++) {
       const unsigned offset = p * ppipe_bits;
       const unsigned subslice_idx = offset /
-         devinfo->max_subslices_per_slice * devinfo->subslice_slice_stride;
+                                    devinfo->max_subslices_per_slice * devinfo->subslice_slice_stride;
       const unsigned ppipe_mask =
          BITFIELD_RANGE(offset % devinfo->max_subslices_per_slice, ppipe_bits);
 
@@ -1367,10 +1435,10 @@ fill_masks(struct intel_device_info *devinfo)
       assert(devinfo->num_subslices[0] == devinfo->num_subslices[s]);
 
    intel_device_info_i915_update_from_masks(devinfo,
-                          (1U << devinfo->num_slices) - 1,
-                          (1U << devinfo->num_subslices[0]) - 1,
-                          devinfo->num_slices * devinfo->num_subslices[0] *
-                          devinfo->max_eus_per_subslice);
+                                            (1U << devinfo->num_slices) - 1,
+                                            (1U << devinfo->num_subslices[0]) - 1,
+                                            devinfo->num_slices * devinfo->num_subslices[0] *
+                                               devinfo->max_eus_per_subslice);
 }
 
 void
@@ -1384,8 +1452,7 @@ intel_device_info_update_cs_workgroup_threads(struct intel_device_info *devinfo)
     * is 10 bits so we have no such restrictions.
     */
    devinfo->max_cs_workgroup_threads =
-      devinfo->verx10 >= 125 ? devinfo->max_cs_threads :
-                               MIN2(devinfo->max_cs_threads, 64);
+      devinfo->verx10 >= 125 ? devinfo->max_cs_threads : MIN2(devinfo->max_cs_threads, 64);
 }
 
 static bool
@@ -1465,20 +1532,22 @@ static bool
 intel_device_info_init_common(int pci_id, bool building,
                               struct intel_device_info *devinfo)
 {
-   struct device_init_config device_config = { 0 };
+   struct device_init_config device_config = {0};
    switch (pci_id) {
 #undef CHIPSET
-#define CHIPSET(id, family, fam_str, name, ...)                         \
-      case id:                                                          \
-         *devinfo = intel_device_info_##family;                         \
-         device_config = *&(struct device_init_config) { __VA_ARGS__ }; \
-         break;
+#define CHIPSET(id, family, fam_str, name, ...)                   \
+   case id:                                                       \
+      *devinfo = intel_device_info_##family;                      \
+      device_config = *&(struct device_init_config){__VA_ARGS__}; \
+      break;
 #include "pci_ids/crocus_pci_ids.h"
 #include "pci_ids/iris_pci_ids.h"
 
 #undef CHIPSET
-#define CHIPSET(id, fam_str, name) \
-      case id: *devinfo = intel_device_info_gfx3; break;
+#define CHIPSET(id, fam_str, name)       \
+   case id:                              \
+      *devinfo = intel_device_info_gfx3; \
+      break;
 #include "pci_ids/i915_pci_ids.h"
 
    default:
@@ -1488,11 +1557,11 @@ intel_device_info_init_common(int pci_id, bool building,
 
    switch (pci_id) {
 #undef CHIPSET
-#define CHIPSET(_id, _family, _fam_str, _name, ...) \
-   case _id: \
-      /* sizeof(str_literal) includes the null */ \
-      STATIC_ASSERT(sizeof(_name) + sizeof(_fam_str) + 2 <= \
-                    sizeof(devinfo->name)); \
+#define CHIPSET(_id, _family, _fam_str, _name, ...)                           \
+   case _id:                                                                  \
+      /* sizeof(str_literal) includes the null */                             \
+      STATIC_ASSERT(sizeof(_name) + sizeof(_fam_str) + 2 <=                   \
+                    sizeof(devinfo->name));                                   \
       strncpy(devinfo->name, _name " (" _fam_str ")", sizeof(devinfo->name)); \
       break;
 #include "pci_ids/crocus_pci_ids.h"
@@ -1542,19 +1611,17 @@ intel_device_info_init_common(int pci_id, bool building,
     * calculated for a particular shader stage.
     */
 
-   switch(devinfo->ver) {
+   switch (devinfo->ver) {
    case 9:
-      devinfo->max_wm_threads = 64 /* threads-per-PSD */
-                              * devinfo->num_slices
-                              * 4; /* effective subslices per slice */
+      devinfo->max_wm_threads = 64                         /* threads-per-PSD */
+                                * devinfo->num_slices * 4; /* effective subslices per slice */
       break;
    case 11:
    case 12:
    case 20:
    case 30:
-      devinfo->max_wm_threads = 128 /* threads-per-PSD */
-                              * devinfo->num_slices
-                              * 8; /* subslices per slice */
+      devinfo->max_wm_threads = 128                        /* threads-per-PSD */
+                                * devinfo->num_slices * 8; /* subslices per slice */
       break;
    default:
       assert(devinfo->ver < 9);
@@ -1580,7 +1647,7 @@ intel_device_info_init_common(int pci_id, bool building,
        * primitive pipeline (VS + FS). Tweaking this affects performance.
        */
       devinfo->mesh_max_constant_urb_size_kb =
-            devinfo->max_constant_urb_size_kb / 2;
+         devinfo->max_constant_urb_size_kb / 2;
    }
 
    /*
@@ -1595,8 +1662,7 @@ intel_device_info_init_common(int pci_id, bool building,
     * The pitch of the surface is the scratch size per thread and the surface
     * should be large enough to accommodate every physical thread.
     */
-   devinfo->max_scratch_size_per_thread = devinfo->verx10 >= 125 ?
-                                          (256 * 1024) : (2 * 1024 * 1024);
+   devinfo->max_scratch_size_per_thread = devinfo->verx10 >= 125 ? (256 * 1024) : (2 * 1024 * 1024);
    intel_device_info_update_cs_workgroup_threads(devinfo);
 
    return true;
@@ -1768,12 +1834,12 @@ init_max_scratch_ids(struct intel_device_info *devinfo)
          devinfo->max_scratch_ids[i] = max_thread_ids;
    } else {
       unsigned max_scratch_ids[] = {
-         [MESA_SHADER_VERTEX]    = devinfo->max_vs_threads,
+         [MESA_SHADER_VERTEX] = devinfo->max_vs_threads,
          [MESA_SHADER_TESS_CTRL] = devinfo->max_tcs_threads,
          [MESA_SHADER_TESS_EVAL] = devinfo->max_tes_threads,
-         [MESA_SHADER_GEOMETRY]  = devinfo->max_gs_threads,
-         [MESA_SHADER_FRAGMENT]  = devinfo->max_wm_threads,
-         [MESA_SHADER_COMPUTE]   = max_thread_ids,
+         [MESA_SHADER_GEOMETRY] = devinfo->max_gs_threads,
+         [MESA_SHADER_FRAGMENT] = devinfo->max_wm_threads,
+         [MESA_SHADER_COMPUTE] = max_thread_ids,
       };
       STATIC_ASSERT(sizeof(devinfo->max_scratch_ids) == sizeof(max_scratch_ids));
       memcpy(devinfo->max_scratch_ids, max_scratch_ids,
@@ -1955,7 +2021,7 @@ intel_get_device_info_from_fd(int fd, struct intel_device_info *devinfo, int min
    for (enum intel_engine_class engine = INTEL_ENGINE_CLASS_RENDER;
         engine < ARRAY_SIZE(devinfo->engine_class_prefetch); engine++)
       devinfo->engine_class_prefetch[engine] =
-            intel_device_info_calc_engine_prefetch(devinfo, engine);
+         intel_device_info_calc_engine_prefetch(devinfo, engine);
 
    intel_device_info_init_was(devinfo);
    intel_device_info_apply_workarounds(devinfo);
@@ -1963,7 +2029,8 @@ intel_get_device_info_from_fd(int fd, struct intel_device_info *devinfo, int min
    return true;
 }
 
-bool intel_device_info_update_memory_info(struct intel_device_info *devinfo, int fd)
+bool
+intel_device_info_update_memory_info(struct intel_device_info *devinfo, int fd)
 {
    bool ret;
 

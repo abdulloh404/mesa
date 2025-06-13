@@ -161,7 +161,7 @@ lower_urb_write_logical_send(const brw_builder &bld, brw_inst *inst)
 
    bld.LOAD_PAYLOAD(payload, payload_sources, length, header_size);
 
-   delete [] payload_sources;
+   delete[] payload_sources;
 
    inst->opcode = SHADER_OPCODE_SEND;
    inst->header_size = header_size;
@@ -195,8 +195,7 @@ lower_urb_write_logical_send_xe2(const brw_builder &bld, brw_inst *inst)
 
    /* Get the logical send arguments. */
    const brw_reg handle = inst->src[URB_LOGICAL_SRC_HANDLE];
-   const brw_reg src = inst->components_read(URB_LOGICAL_SRC_DATA) ?
-      inst->src[URB_LOGICAL_SRC_DATA] : brw_reg(brw_imm_ud(0));
+   const brw_reg src = inst->components_read(URB_LOGICAL_SRC_DATA) ? inst->src[URB_LOGICAL_SRC_DATA] : brw_reg(brw_imm_ud(0));
    assert(brw_type_size_bytes(src.type) == 4);
 
    /* Calculate the total number of components of the payload. */
@@ -241,7 +240,6 @@ lower_urb_write_logical_send_xe2(const brw_builder &bld, brw_inst *inst)
                              mask ? mask : src_comps /* num_channels */,
                              false /* transpose */,
                              LSC_CACHE(devinfo, STORE, L1UC_L3UC));
-
 
    /* Update the original instruction. */
    inst->opcode = SHADER_OPCODE_SEND;
@@ -310,7 +308,7 @@ lower_fb_write_logical_send(const brw_builder &bld, brw_inst *inst,
    unsigned length = 0;
 
    if (devinfo->ver < 11 &&
-      (color1.file != BAD_FILE || key->nr_color_regions > 1)) {
+       (color1.file != BAD_FILE || key->nr_color_regions > 1)) {
 
       /* From the Sandy Bridge PRM, volume 4, page 198:
        *
@@ -379,16 +377,13 @@ lower_fb_write_logical_send(const brw_builder &bld, brw_inst *inst,
    if (fs_payload.aa_dest_stencil_reg[0]) {
       assert(inst->group < 16);
       sources[length] = retype(brw_allocate_vgrf_units(*bld.shader, 1), BRW_TYPE_F);
-      bld.group(8, 0).exec_all().annotate("FB write stencil/AA alpha")
-         .MOV(sources[length],
-              brw_reg(brw_vec8_grf(fs_payload.aa_dest_stencil_reg[0], 0)));
+      bld.group(8, 0).exec_all().annotate("FB write stencil/AA alpha").MOV(sources[length], brw_reg(brw_vec8_grf(fs_payload.aa_dest_stencil_reg[0], 0)));
       length++;
    }
 
    if (src0_alpha.file != BAD_FILE) {
       for (unsigned i = 0; i < bld.dispatch_width() / 8; i++) {
-         const brw_builder &ubld = bld.exec_all().group(8, i)
-                                      .annotate("FB write src0 alpha");
+         const brw_builder &ubld = bld.exec_all().group(8, i).annotate("FB write src0 alpha");
          const brw_reg tmp = ubld.vgrf(BRW_TYPE_F);
          ubld.MOV(tmp, horiz_offset(src0_alpha, i * 8));
          setup_color_payload(ubld, key, &sources[length], tmp, 1);
@@ -411,10 +406,7 @@ lower_fb_write_logical_send(const brw_builder &bld, brw_inst *inst,
       sample_mask.type = BRW_TYPE_UW;
       sample_mask.stride *= 2;
 
-      bld.exec_all().annotate("FB write oMask")
-         .MOV(horiz_offset(retype(tmp, BRW_TYPE_UW),
-                           inst->group % (16 * reg_unit(devinfo))),
-              sample_mask);
+      bld.exec_all().annotate("FB write oMask").MOV(horiz_offset(retype(tmp, BRW_TYPE_UW), inst->group % (16 * reg_unit(devinfo))), sample_mask);
 
       for (unsigned i = 0; i < reg_unit(devinfo); i++)
          sources[length++] = byte_offset(tmp, REG_SIZE * i);
@@ -439,9 +431,7 @@ lower_fb_write_logical_send(const brw_builder &bld, brw_inst *inst,
       assert(bld.dispatch_width() == 8 * reg_unit(devinfo));
 
       sources[length] = bld.vgrf(BRW_TYPE_UD);
-      bld.exec_all().annotate("FB write OS")
-         .MOV(retype(sources[length], BRW_TYPE_UB),
-              subscript(src_stencil, BRW_TYPE_UB, 0));
+      bld.exec_all().annotate("FB write OS").MOV(retype(sources[length], BRW_TYPE_UB), subscript(src_stencil, BRW_TYPE_UB, 0));
       length++;
    }
 
@@ -522,8 +512,7 @@ lower_fb_read_logical_send(const brw_builder &bld, brw_inst *inst,
       assert(bld.group() < 32);
       const brw_reg header_sources[] = {
          retype(brw_vec8_grf(0, 0), BRW_TYPE_UD),
-         retype(brw_vec8_grf(2, 0), BRW_TYPE_UD)
-      };
+         retype(brw_vec8_grf(2, 0), BRW_TYPE_UD)};
       ubld.LOAD_PAYLOAD(header, header_sources, ARRAY_SIZE(header_sources), 0);
 
       if (devinfo->ver >= 12) {
@@ -585,34 +574,27 @@ sampler_msg_type(const intel_device_info *devinfo,
    switch (opcode) {
    case SHADER_OPCODE_TEX_LOGICAL:
       if (devinfo->ver >= 20 && has_min_lod) {
-         return shadow_compare ? XE2_SAMPLER_MESSAGE_SAMPLE_COMPARE_MLOD :
-                                 XE2_SAMPLER_MESSAGE_SAMPLE_MLOD;
+         return shadow_compare ? XE2_SAMPLER_MESSAGE_SAMPLE_COMPARE_MLOD : XE2_SAMPLER_MESSAGE_SAMPLE_MLOD;
       } else {
-         return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE :
-                                 GFX5_SAMPLER_MESSAGE_SAMPLE;
+         return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE : GFX5_SAMPLER_MESSAGE_SAMPLE;
       }
    case FS_OPCODE_TXB_LOGICAL:
-      return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE :
-                              GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS;
+      return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE : GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS;
    case SHADER_OPCODE_TXL_LOGICAL:
       assert(!has_min_lod);
       if (lod_is_zero) {
-         return shadow_compare ? GFX9_SAMPLER_MESSAGE_SAMPLE_C_LZ :
-                                 GFX9_SAMPLER_MESSAGE_SAMPLE_LZ;
+         return shadow_compare ? GFX9_SAMPLER_MESSAGE_SAMPLE_C_LZ : GFX9_SAMPLER_MESSAGE_SAMPLE_LZ;
       }
-      return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE :
-                              GFX5_SAMPLER_MESSAGE_SAMPLE_LOD;
+      return shadow_compare ? GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE : GFX5_SAMPLER_MESSAGE_SAMPLE_LOD;
    case SHADER_OPCODE_TXS_LOGICAL:
    case SHADER_OPCODE_IMAGE_SIZE_LOGICAL:
       assert(!has_min_lod);
       return GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO;
    case SHADER_OPCODE_TXD_LOGICAL:
-      return shadow_compare ? HSW_SAMPLER_MESSAGE_SAMPLE_DERIV_COMPARE :
-                              GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS;
+      return shadow_compare ? HSW_SAMPLER_MESSAGE_SAMPLE_DERIV_COMPARE : GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS;
    case SHADER_OPCODE_TXF_LOGICAL:
       assert(!has_min_lod);
-      return lod_is_zero ? GFX9_SAMPLER_MESSAGE_SAMPLE_LD_LZ :
-                           GFX5_SAMPLER_MESSAGE_SAMPLE_LD;
+      return lod_is_zero ? GFX9_SAMPLER_MESSAGE_SAMPLE_LD_LZ : GFX5_SAMPLER_MESSAGE_SAMPLE_LD;
    case SHADER_OPCODE_TXF_CMS_W_LOGICAL:
    case SHADER_OPCODE_TXF_CMS_W_GFX12_LOGICAL:
       assert(!has_min_lod);
@@ -625,18 +607,15 @@ sampler_msg_type(const intel_device_info *devinfo,
       return GFX5_SAMPLER_MESSAGE_LOD;
    case SHADER_OPCODE_TG4_LOGICAL:
       assert(!has_min_lod);
-      return shadow_compare ? GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C :
-                              GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4;
+      return shadow_compare ? GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C : GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4;
       break;
    case SHADER_OPCODE_TG4_OFFSET_LOGICAL:
       assert(!has_min_lod);
-      return shadow_compare ? GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C :
-                              GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO;
+      return shadow_compare ? GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C : GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO;
    case SHADER_OPCODE_TG4_OFFSET_LOD_LOGICAL:
       assert(!has_min_lod);
       assert(devinfo->ver >= 20);
-      return shadow_compare ? XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L_C:
-                              XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L;
+      return shadow_compare ? XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L_C : XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L;
    case SHADER_OPCODE_TG4_OFFSET_BIAS_LOGICAL:
       assert(!has_min_lod);
       assert(devinfo->ver >= 20);
@@ -648,14 +627,12 @@ sampler_msg_type(const intel_device_info *devinfo,
    case SHADER_OPCODE_TG4_EXPLICIT_LOD_LOGICAL:
       assert(!has_min_lod);
       assert(devinfo->ver >= 20);
-      return shadow_compare ? XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L_C :
-                              XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L;
+      return shadow_compare ? XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L_C : XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L;
    case SHADER_OPCODE_TG4_IMPLICIT_LOD_LOGICAL:
       assert(!has_min_lod);
       assert(devinfo->ver >= 20);
-      return shadow_compare ? XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I_C :
-                              XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I;
-  case SHADER_OPCODE_SAMPLEINFO_LOGICAL:
+      return shadow_compare ? XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I_C : XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I;
+   case SHADER_OPCODE_SAMPLEINFO_LOGICAL:
       assert(!has_min_lod);
       return GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO;
    default:
@@ -915,8 +892,8 @@ lower_sampler_logical_send(const brw_builder &bld, brw_inst *inst,
                        min_lod.file != BAD_FILE);
 
    const bool min_lod_is_first = devinfo->ver >= 20 &&
-      (msg_type == XE2_SAMPLER_MESSAGE_SAMPLE_MLOD ||
-       msg_type == XE2_SAMPLER_MESSAGE_SAMPLE_COMPARE_MLOD);
+                                 (msg_type == XE2_SAMPLER_MESSAGE_SAMPLE_MLOD ||
+                                  msg_type == XE2_SAMPLER_MESSAGE_SAMPLE_COMPARE_MLOD);
 
    if (min_lod_is_first) {
       assert(min_lod.file != BAD_FILE);
@@ -977,7 +954,7 @@ lower_sampler_logical_send(const brw_builder &bld, brw_inst *inst,
       bld.MOV(sources[length++], brw_imm_ud(0));
       break;
    case SHADER_OPCODE_TXF_LOGICAL:
-       /* On Gfx9 the parameters are intermixed they are u, v, lod, r. */
+      /* On Gfx9 the parameters are intermixed they are u, v, lod, r. */
       sources[length] = retype(sources[length], payload_signed_type);
       bld.MOV(sources[length++], offset(coordinate, bld, 0));
 
@@ -1023,13 +1000,11 @@ lower_sampler_logical_send(const brw_builder &bld, brw_inst *inst,
             brw_reg tmp = offset(mcs, bld, i);
             sources[length] = retype(sources[length], payload_unsigned_type);
             bld.MOV(sources[length++],
-                    mcs.file == IMM ? mcs :
-                    brw_reg(subscript(tmp, payload_unsigned_type, 0)));
+                    mcs.file == IMM ? mcs : brw_reg(subscript(tmp, payload_unsigned_type, 0)));
 
             sources[length] = retype(sources[length], payload_unsigned_type);
             bld.MOV(sources[length++],
-                    mcs.file == IMM ? mcs :
-                    brw_reg(subscript(tmp, payload_unsigned_type, 1)));
+                    mcs.file == IMM ? mcs : brw_reg(subscript(tmp, payload_unsigned_type, 1)));
          } else {
             sources[length] = retype(sources[length], payload_unsigned_type);
             bld.MOV(sources[length++],
@@ -1111,8 +1086,8 @@ lower_sampler_logical_send(const brw_builder &bld, brw_inst *inst,
       bld.MOV(sources[length++], min_lod);
 
       /* Wa_14014595444: Populate MLOD as parameter 5 (twice). */
-       if (devinfo->verx10 == 125 && op == FS_OPCODE_TXB_LOGICAL &&
-           shadow_c.file == BAD_FILE)
+      if (devinfo->verx10 == 125 && op == FS_OPCODE_TXB_LOGICAL &&
+          shadow_c.file == BAD_FILE)
          bld.MOV(sources[length++], min_lod);
    }
 
@@ -1132,19 +1107,15 @@ lower_sampler_logical_send(const brw_builder &bld, brw_inst *inst,
    if (devinfo->ver < 20) {
       if (payload_type_bit_size == 16) {
          assert(devinfo->ver >= 11);
-         simd_mode = inst->exec_size <= 8 ? GFX10_SAMPLER_SIMD_MODE_SIMD8H :
-            GFX10_SAMPLER_SIMD_MODE_SIMD16H;
+         simd_mode = inst->exec_size <= 8 ? GFX10_SAMPLER_SIMD_MODE_SIMD8H : GFX10_SAMPLER_SIMD_MODE_SIMD16H;
       } else {
-         simd_mode = inst->exec_size <= 8 ? BRW_SAMPLER_SIMD_MODE_SIMD8 :
-            BRW_SAMPLER_SIMD_MODE_SIMD16;
+         simd_mode = inst->exec_size <= 8 ? BRW_SAMPLER_SIMD_MODE_SIMD8 : BRW_SAMPLER_SIMD_MODE_SIMD16;
       }
    } else {
       if (payload_type_bit_size == 16) {
-         simd_mode = inst->exec_size <= 16 ? XE2_SAMPLER_SIMD_MODE_SIMD16H :
-            XE2_SAMPLER_SIMD_MODE_SIMD32H;
+         simd_mode = inst->exec_size <= 16 ? XE2_SAMPLER_SIMD_MODE_SIMD16H : XE2_SAMPLER_SIMD_MODE_SIMD32H;
       } else {
-         simd_mode = inst->exec_size <= 16 ? XE2_SAMPLER_SIMD_MODE_SIMD16 :
-            XE2_SAMPLER_SIMD_MODE_SIMD32;
+         simd_mode = inst->exec_size <= 16 ? XE2_SAMPLER_SIMD_MODE_SIMD16 : XE2_SAMPLER_SIMD_MODE_SIMD32;
       }
    }
 
@@ -1154,8 +1125,8 @@ lower_sampler_logical_send(const brw_builder &bld, brw_inst *inst,
    inst->header_size = header_size;
    inst->sfid = BRW_SFID_SAMPLER;
    uint sampler_ret_type = brw_type_size_bits(inst->dst.type) == 16
-      ? GFX8_SAMPLER_RETURN_FORMAT_16BITS
-      : GFX8_SAMPLER_RETURN_FORMAT_32BITS;
+                              ? GFX8_SAMPLER_RETURN_FORMAT_16BITS
+                              : GFX8_SAMPLER_RETURN_FORMAT_32BITS;
    if (surface.file == IMM &&
        (sampler.file == IMM || sampler_handle.file != BAD_FILE)) {
       inst->desc = brw_sampler_desc(devinfo, surface.ud,
@@ -1339,8 +1310,7 @@ emit_predicate_on_vector_mask(const brw_builder &bld, brw_inst *inst)
    const brw_shader &s = *bld.shader;
    const brw_reg vector_mask = ubld.vgrf(BRW_TYPE_UW);
    ubld.UNDEF(vector_mask);
-   ubld.emit(SHADER_OPCODE_READ_ARCH_REG, vector_mask, retype(brw_sr0_reg(3),
-                                                              BRW_TYPE_UD));
+   ubld.emit(SHADER_OPCODE_READ_ARCH_REG, vector_mask, retype(brw_sr0_reg(3), BRW_TYPE_UD));
    const unsigned subreg = sample_mask_flag_subreg(s);
 
    ubld.MOV(brw_flag_subreg(subreg + inst->group / 16), vector_mask);
@@ -1444,10 +1414,14 @@ static enum lsc_addr_size
 lsc_addr_size_for_type(enum brw_reg_type type)
 {
    switch (brw_type_size_bytes(type)) {
-   case 2: return LSC_ADDR_SIZE_A16;
-   case 4: return LSC_ADDR_SIZE_A32;
-   case 8: return LSC_ADDR_SIZE_A64;
-   default: unreachable("invalid type size");
+   case 2:
+      return LSC_ADDR_SIZE_A16;
+   case 4:
+      return LSC_ADDR_SIZE_A32;
+   case 8:
+      return LSC_ADDR_SIZE_A64;
+   default:
+      unreachable("invalid type size");
    }
 }
 
@@ -1465,20 +1439,20 @@ lower_lsc_memory_logical_send(const brw_builder &bld, brw_inst *inst)
    assert(inst->src[MEMORY_LOGICAL_FLAGS].file == IMM);
 
    /* Get the logical send arguments. */
-   const enum lsc_opcode op = (lsc_opcode) inst->src[MEMORY_LOGICAL_OPCODE].ud;
+   const enum lsc_opcode op = (lsc_opcode)inst->src[MEMORY_LOGICAL_OPCODE].ud;
    const enum memory_logical_mode mode =
-      (enum memory_logical_mode) inst->src[MEMORY_LOGICAL_MODE].ud;
+      (enum memory_logical_mode)inst->src[MEMORY_LOGICAL_MODE].ud;
    const enum lsc_addr_surface_type binding_type =
-      (enum lsc_addr_surface_type) inst->src[MEMORY_LOGICAL_BINDING_TYPE].ud;
+      (enum lsc_addr_surface_type)inst->src[MEMORY_LOGICAL_BINDING_TYPE].ud;
    const brw_reg binding = inst->src[MEMORY_LOGICAL_BINDING];
    const brw_reg addr = inst->src[MEMORY_LOGICAL_ADDRESS];
    const unsigned coord_components =
       inst->src[MEMORY_LOGICAL_COORD_COMPONENTS].ud;
    enum lsc_data_size data_size =
-      (enum lsc_data_size) inst->src[MEMORY_LOGICAL_DATA_SIZE].ud;
+      (enum lsc_data_size)inst->src[MEMORY_LOGICAL_DATA_SIZE].ud;
    const unsigned components = inst->src[MEMORY_LOGICAL_COMPONENTS].ud;
    const enum memory_flags flags =
-      (enum memory_flags) inst->src[MEMORY_LOGICAL_FLAGS].ud;
+      (enum memory_flags)inst->src[MEMORY_LOGICAL_FLAGS].ud;
    const bool transpose = flags & MEMORY_FLAG_TRANSPOSE;
    const bool include_helpers = flags & MEMORY_FLAG_INCLUDE_HELPERS;
    const brw_reg data0 = inst->src[MEMORY_LOGICAL_DATA0];
@@ -1536,9 +1510,8 @@ lower_lsc_memory_logical_send(const brw_builder &bld, brw_inst *inst)
     *    cache.
     */
    unsigned cache_mode =
-      lsc_opcode_is_atomic(op) ? (unsigned) LSC_CACHE(devinfo, STORE, L1UC_L3WB) :
-      lsc_opcode_is_store(op)  ? (unsigned) LSC_CACHE(devinfo, STORE, L1STATE_L3MOCS) :
-      (unsigned) LSC_CACHE(devinfo, LOAD, L1STATE_L3MOCS);
+      lsc_opcode_is_atomic(op) ? (unsigned)LSC_CACHE(devinfo, STORE, L1UC_L3WB) : lsc_opcode_is_store(op) ? (unsigned)LSC_CACHE(devinfo, STORE, L1STATE_L3MOCS)
+                                                                                                          : (unsigned)LSC_CACHE(devinfo, LOAD, L1STATE_L3MOCS);
 
    /* If we're a fragment shader, we have to predicate with the sample mask to
     * avoid helper invocations in instructions with side effects, unless they
@@ -1579,15 +1552,14 @@ lower_lsc_memory_logical_send(const brw_builder &bld, brw_inst *inst)
        inst->sfid == BRW_SFID_TGM &&
        !lsc_opcode_is_atomic(op)) {
       if (lsc_opcode_is_store(op)) {
-         cache_mode = (unsigned) LSC_CACHE(devinfo, STORE, L1UC_L3WB);
+         cache_mode = (unsigned)LSC_CACHE(devinfo, STORE, L1UC_L3WB);
       } else {
-         cache_mode = (unsigned) LSC_CACHE(devinfo, LOAD, L1UC_L3C);
+         cache_mode = (unsigned)LSC_CACHE(devinfo, LOAD, L1UC_L3C);
       }
    }
 
    inst->desc = lsc_msg_desc(devinfo, op, binding_type, addr_size, data_size,
-                             lsc_opcode_has_cmask(op) ?
-                             (1 << components) - 1 : components,
+                             lsc_opcode_has_cmask(op) ? (1 << components) - 1 : components,
                              transpose, cache_mode);
 
    /* Set up extended descriptors, fills src[0] and src[1]. */
@@ -1655,9 +1627,9 @@ lower_hdc_memory_logical_send(const brw_builder &bld, brw_inst *inst)
    /* Get the logical send arguments. */
    const enum lsc_opcode op = (lsc_opcode)inst->src[MEMORY_LOGICAL_OPCODE].ud;
    const enum memory_logical_mode mode =
-      (enum memory_logical_mode) inst->src[MEMORY_LOGICAL_MODE].ud;
+      (enum memory_logical_mode)inst->src[MEMORY_LOGICAL_MODE].ud;
    enum lsc_addr_surface_type binding_type =
-      (enum lsc_addr_surface_type) inst->src[MEMORY_LOGICAL_BINDING_TYPE].ud;
+      (enum lsc_addr_surface_type)inst->src[MEMORY_LOGICAL_BINDING_TYPE].ud;
    brw_reg binding = inst->src[MEMORY_LOGICAL_BINDING];
    const brw_reg addr = inst->src[MEMORY_LOGICAL_ADDRESS];
    const unsigned coord_components =
@@ -1665,7 +1637,7 @@ lower_hdc_memory_logical_send(const brw_builder &bld, brw_inst *inst)
    const unsigned alignment = inst->src[MEMORY_LOGICAL_ALIGNMENT].ud;
    const unsigned components = inst->src[MEMORY_LOGICAL_COMPONENTS].ud;
    const enum memory_flags flags =
-      (enum memory_flags) inst->src[MEMORY_LOGICAL_FLAGS].ud;
+      (enum memory_flags)inst->src[MEMORY_LOGICAL_FLAGS].ud;
    const bool block = flags & MEMORY_FLAG_TRANSPOSE;
    const bool include_helpers = flags & MEMORY_FLAG_INCLUDE_HELPERS;
    const brw_reg data0 = inst->src[MEMORY_LOGICAL_DATA0];
@@ -1682,13 +1654,12 @@ lower_hdc_memory_logical_send(const brw_builder &bld, brw_inst *inst)
    bool allow_sample_mask = has_side_effects && mode != MEMORY_MODE_SCRATCH;
 
    const enum lsc_data_size data_size =
-      (enum lsc_data_size) inst->src[MEMORY_LOGICAL_DATA_SIZE].ud;
+      (enum lsc_data_size)inst->src[MEMORY_LOGICAL_DATA_SIZE].ud;
 
    /* unpadded data size */
    const uint32_t data_bit_size =
-      data_size == LSC_DATA_SIZE_D8U32 ? 8 :
-      data_size == LSC_DATA_SIZE_D16U32 ? 16 :
-      8 * lsc_data_size_bytes(data_size);
+      data_size == LSC_DATA_SIZE_D8U32 ? 8 : data_size == LSC_DATA_SIZE_D16U32 ? 16
+                                                                               : 8 * lsc_data_size_bytes(data_size);
 
    const bool byte_scattered =
       data_bit_size < 32 || (alignment != 0 && alignment < 4);
@@ -1784,7 +1755,6 @@ lower_hdc_memory_logical_send(const brw_builder &bld, brw_inst *inst)
          ex_mlen = components * sizeof(uint32_t) / REG_SIZE;
       }
    }
-
 
    if (mode == MEMORY_MODE_SHARED_LOCAL) {
       binding_type = LSC_ADDR_SURFTYPE_BTI;
@@ -1936,10 +1906,10 @@ lower_lsc_varying_pull_constant_logical_send(const brw_builder &bld,
    const intel_device_info *devinfo = bld.shader->devinfo;
    ASSERTED const brw_compiler *compiler = bld.shader->compiler;
 
-   brw_reg surface        = inst->src[PULL_VARYING_CONSTANT_SRC_SURFACE];
+   brw_reg surface = inst->src[PULL_VARYING_CONSTANT_SRC_SURFACE];
    brw_reg surface_handle = inst->src[PULL_VARYING_CONSTANT_SRC_SURFACE_HANDLE];
-   brw_reg offset_B       = inst->src[PULL_VARYING_CONSTANT_SRC_OFFSET];
-   brw_reg alignment_B    = inst->src[PULL_VARYING_CONSTANT_SRC_ALIGNMENT];
+   brw_reg offset_B = inst->src[PULL_VARYING_CONSTANT_SRC_OFFSET];
+   brw_reg alignment_B = inst->src[PULL_VARYING_CONSTANT_SRC_ALIGNMENT];
 
    /* We are switching the instruction from an ALU-like instruction to a
     * send-from-grf instruction.  Since sends can't handle strides or
@@ -1948,8 +1918,7 @@ lower_lsc_varying_pull_constant_logical_send(const brw_builder &bld,
    brw_reg ubo_offset = bld.move_to_vgrf(offset_B, 1);
 
    enum lsc_addr_surface_type surf_type =
-      surface_handle.file == BAD_FILE ?
-      LSC_ADDR_SURFTYPE_BTI : LSC_ADDR_SURFTYPE_BSS;
+      surface_handle.file == BAD_FILE ? LSC_ADDR_SURFTYPE_BTI : LSC_ADDR_SURFTYPE_BSS;
 
    assert(alignment_B.file == IMM);
    unsigned alignment = alignment_B.ud;
@@ -1976,8 +1945,7 @@ lower_lsc_varying_pull_constant_logical_send(const brw_builder &bld,
       inst->mlen = lsc_msg_addr_len(devinfo, LSC_ADDR_SIZE_A32, inst->exec_size);
 
       setup_lsc_surface_descriptors(bld, inst, inst->desc,
-                                    surface.file != BAD_FILE ?
-                                    surface : surface_handle);
+                                    surface.file != BAD_FILE ? surface : surface_handle);
    } else {
       inst->desc =
          lsc_msg_desc(devinfo, LSC_OP_LOAD,
@@ -1989,8 +1957,7 @@ lower_lsc_varying_pull_constant_logical_send(const brw_builder &bld,
       inst->mlen = lsc_msg_addr_len(devinfo, LSC_ADDR_SIZE_A32, inst->exec_size);
 
       setup_lsc_surface_descriptors(bld, inst, inst->desc,
-                                    surface.file != BAD_FILE ?
-                                    surface : surface_handle);
+                                    surface.file != BAD_FILE ? surface : surface_handle);
 
       /* The byte scattered messages can only read one dword at a time so
        * we have to duplicate the message 4 times to read the full vec4.
@@ -2045,8 +2012,7 @@ lower_varying_pull_constant_logical_send(const brw_builder &bld, brw_inst *inst)
 
    if (compiler->indirect_ubos_use_sampler) {
       const unsigned simd_mode =
-         inst->exec_size <= 8 ? BRW_SAMPLER_SIMD_MODE_SIMD8 :
-                                BRW_SAMPLER_SIMD_MODE_SIMD16;
+         inst->exec_size <= 8 ? BRW_SAMPLER_SIMD_MODE_SIMD8 : BRW_SAMPLER_SIMD_MODE_SIMD16;
       const uint32_t desc = brw_sampler_desc(devinfo, 0, 0,
                                              GFX5_SAMPLER_MESSAGE_SAMPLE_LD,
                                              simd_mode, 0);
@@ -2057,15 +2023,15 @@ lower_varying_pull_constant_logical_send(const brw_builder &bld, brw_inst *inst)
       const uint32_t desc =
          brw_dp_untyped_surface_rw_desc(devinfo, inst->exec_size,
                                         4, /* num_channels */
-                                        false   /* write */);
+                                        false /* write */);
 
       inst->sfid = BRW_SFID_HDC1;
       setup_surface_descriptors(bld, inst, desc, surface, surface_handle);
    } else {
       const uint32_t desc =
          brw_dp_byte_scattered_rw_desc(devinfo, inst->exec_size,
-                                       32,     /* bit_size */
-                                       false   /* write */);
+                                       32, /* bit_size */
+                                       false /* write */);
 
       inst->sfid = BRW_SFID_HDC0;
       setup_surface_descriptors(bld, inst, desc, surface, surface_handle);
@@ -2311,15 +2277,9 @@ lower_trace_ray_logical_send(const brw_builder &bld, brw_inst *inst)
     * component.
     */
    const brw_reg bvh_level =
-      inst->src[RT_LOGICAL_SRC_BVH_LEVEL].file == IMM ?
-      inst->src[RT_LOGICAL_SRC_BVH_LEVEL] :
-      bld.move_to_vgrf(inst->src[RT_LOGICAL_SRC_BVH_LEVEL],
-                       inst->components_read(RT_LOGICAL_SRC_BVH_LEVEL));
+      inst->src[RT_LOGICAL_SRC_BVH_LEVEL].file == IMM ? inst->src[RT_LOGICAL_SRC_BVH_LEVEL] : bld.move_to_vgrf(inst->src[RT_LOGICAL_SRC_BVH_LEVEL], inst->components_read(RT_LOGICAL_SRC_BVH_LEVEL));
    const brw_reg trace_ray_control =
-      inst->src[RT_LOGICAL_SRC_TRACE_RAY_CONTROL].file == IMM ?
-      inst->src[RT_LOGICAL_SRC_TRACE_RAY_CONTROL] :
-      bld.move_to_vgrf(inst->src[RT_LOGICAL_SRC_TRACE_RAY_CONTROL],
-                       inst->components_read(RT_LOGICAL_SRC_TRACE_RAY_CONTROL));
+      inst->src[RT_LOGICAL_SRC_TRACE_RAY_CONTROL].file == IMM ? inst->src[RT_LOGICAL_SRC_TRACE_RAY_CONTROL] : bld.move_to_vgrf(inst->src[RT_LOGICAL_SRC_TRACE_RAY_CONTROL], inst->components_read(RT_LOGICAL_SRC_TRACE_RAY_CONTROL));
    const brw_reg synchronous_src = inst->src[RT_LOGICAL_SRC_SYNCHRONOUS];
    assert(synchronous_src.file == IMM);
    const bool synchronous = synchronous_src.ud;
@@ -2379,9 +2339,7 @@ lower_trace_ray_logical_send(const brw_builder &bld, brw_inst *inst)
        *
        * For platforms < Xe2, The maximum number of StackIDs can be 2^11 - 1.
        */
-      brw_reg stack_id_mask = devinfo->ver >= 20 ?
-                              brw_imm_uw(0xfff) :
-                              brw_imm_uw(0x7ff);
+      brw_reg stack_id_mask = devinfo->ver >= 20 ? brw_imm_uw(0xfff) : brw_imm_uw(0x7ff);
       bld.AND(subscript(payload, BRW_TYPE_UW, 1),
               retype(brw_vec8_grf(1 * unit, 0), BRW_TYPE_UW),
               stack_id_mask);
@@ -2543,8 +2501,7 @@ lower_hdc_memory_fence_and_interlock(const brw_builder &bld, brw_inst *inst)
    inst->header_size = 1;
 
    const unsigned msg_type =
-      inst->sfid == BRW_SFID_RENDER_CACHE ? GFX7_DATAPORT_RC_MEMORY_FENCE :
-                                            GFX7_DATAPORT_DC_MEMORY_FENCE;
+      inst->sfid == BRW_SFID_RENDER_CACHE ? GFX7_DATAPORT_RC_MEMORY_FENCE : GFX7_DATAPORT_DC_MEMORY_FENCE;
 
    inst->desc = brw_dp_desc(devinfo, slm ? GFX7_BTI_SLM : 0, msg_type,
                             commit_enable ? 1 << 5 : 0);
@@ -2556,7 +2513,7 @@ brw_lower_logical_sends(brw_shader &s)
    const intel_device_info *devinfo = s.devinfo;
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       const brw_builder ibld(inst);
 
       switch (inst->opcode) {
@@ -2712,9 +2669,7 @@ brw_lower_uniform_pull_constant_loads(brw_shader &s)
 
          inst->sfid = BRW_SFID_UGM;
          inst->desc = lsc_msg_desc(devinfo, LSC_OP_LOAD,
-                                   surface_handle.file == BAD_FILE ?
-                                   LSC_ADDR_SURFTYPE_BTI :
-                                   LSC_ADDR_SURFTYPE_BSS,
+                                   surface_handle.file == BAD_FILE ? LSC_ADDR_SURFTYPE_BTI : LSC_ADDR_SURFTYPE_BSS,
                                    LSC_ADDR_SIZE_A32,
                                    LSC_DATA_SIZE_D32,
                                    inst->size_written / 4,
@@ -2736,8 +2691,7 @@ brw_lower_uniform_pull_constant_loads(brw_shader &s)
 
          inst->resize_sources(3);
          setup_lsc_surface_descriptors(ubld, inst, inst->desc,
-                                       surface.file != BAD_FILE ?
-                                       surface : surface_handle);
+                                       surface.file != BAD_FILE ? surface : surface_handle);
          inst->src[2] = payload;
 
          s.invalidate_analysis(BRW_DEPENDENCY_INSTRUCTIONS |
@@ -2799,7 +2753,7 @@ brw_lower_send_descriptors(brw_shader &s)
       }
 
       uint32_t desc_imm = inst->desc |
-         brw_message_desc(devinfo, mlen, rlen, inst->header_size);
+                          brw_message_desc(devinfo, mlen, rlen, inst->header_size);
 
       assert(inst->src[0].file != BAD_FILE);
       assert(inst->src[1].file != BAD_FILE);
@@ -2817,7 +2771,7 @@ brw_lower_send_descriptors(brw_shader &s)
       /* Extended descriptor */
       brw_reg ex_desc = inst->src[1];
       uint32_t ex_desc_imm = inst->ex_desc |
-         brw_message_ex_desc(devinfo, inst->ex_mlen);
+                             brw_message_ex_desc(devinfo, inst->ex_mlen);
 
       if (ex_desc.file == IMM)
          ex_desc_imm |= ex_desc.ud;
@@ -2837,7 +2791,7 @@ brw_lower_send_descriptors(brw_shader &s)
          ex_desc_imm = 0;
       } else {
          if (needs_addr_reg)
-            ex_desc_imm |=  inst->sfid | inst->eot << 5;
+            ex_desc_imm |= inst->sfid | inst->eot << 5;
       }
 
       if (needs_addr_reg) {

@@ -47,19 +47,19 @@ intel_uuid_compute_device_id(uint8_t *uuid,
       uint16_t device_id;
       uint16_t revision_id;
       uint16_t pci_domain;
-      uint8_t  pci_bus;
-      uint8_t  pci_dev;
-      uint8_t  pci_func;
-      uint8_t  padding[4];
-      uint8_t  sub_device_id; /* Tile number */
+      uint8_t pci_bus;
+      uint8_t pci_dev;
+      uint8_t pci_func;
+      uint8_t padding[4];
+      uint8_t sub_device_id; /* Tile number */
    } shared_uuid = {
-      .vendor_id   = 0x8086,
-      .device_id   = devinfo->pci_device_id,
+      .vendor_id = 0x8086,
+      .device_id = devinfo->pci_device_id,
       .revision_id = devinfo->pci_revision_id,
-      .pci_domain  = devinfo->pci_domain,
-      .pci_bus     = devinfo->pci_bus,
-      .pci_dev     = devinfo->pci_dev,
-      .pci_func    = devinfo->pci_func,
+      .pci_domain = devinfo->pci_domain,
+      .pci_bus = devinfo->pci_bus,
+      .pci_dev = devinfo->pci_dev,
+      .pci_func = devinfo->pci_func,
    };
 
    /* All the users have a 16byte UUID */
@@ -74,7 +74,7 @@ intel_uuid_compute_driver_id(uint8_t *uuid,
                              const struct intel_device_info *devinfo,
                              size_t size)
 {
-   const char* intelDriver = PACKAGE_VERSION MESA_GIT_SHA1;
+   const char *intelDriver = PACKAGE_VERSION MESA_GIT_SHA1;
    struct mesa_sha1 sha1_ctx;
    uint8_t sha1[20];
 

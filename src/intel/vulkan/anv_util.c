@@ -36,11 +36,22 @@
 #ifdef NO_REGEX
 typedef int regex_t;
 #define REG_EXTENDED 0
-#define REG_NOSUB 0
-#define REG_NOMATCH 1
-static inline int regcomp(regex_t *r, const char *s, int f) { return 0; }
-static inline int regexec(regex_t *r, const char *s, int n, void *p, int f) { return REG_NOMATCH; }
-static inline void regfree(regex_t* r) {}
+#define REG_NOSUB    0
+#define REG_NOMATCH  1
+static inline int
+regcomp(regex_t *r, const char *s, int f)
+{
+   return 0;
+}
+static inline int
+regexec(regex_t *r, const char *s, int n, void *p, int f)
+{
+   return REG_NOMATCH;
+}
+static inline void
+regfree(regex_t *r)
+{
+}
 #else
 #include <regex.h>
 #endif
@@ -74,7 +85,7 @@ __anv_perf_warn(struct anv_device *device,
 void
 anv_cmd_buffer_pending_pipe_debug(struct anv_cmd_buffer *cmd_buffer,
                                   enum anv_pipe_bits bits,
-                                  const char* reason)
+                                  const char *reason)
 {
    if (bits == 0)
       return;
@@ -133,7 +144,9 @@ anv_dump_pipe_bits(enum anv_pipe_bits bits, FILE *f)
 const char *
 anv_gfx_state_bit_to_str(enum anv_gfx_state_bits state)
 {
-#define NAME(name) case ANV_GFX_STATE_##name: return #name;
+#define NAME(name)            \
+   case ANV_GFX_STATE_##name: \
+      return #name;
    switch (state) {
       NAME(URB);
       NAME(VF_STATISTICS);
@@ -187,7 +200,8 @@ anv_gfx_state_bit_to_str(enum anv_gfx_state_bits state)
       NAME(PMA_FIX);
       NAME(WA_18019816803);
       NAME(TBIMR_TILE_PASS_INFO);
-   default: unreachable("invalid state");
+   default:
+      unreachable("invalid state");
    }
 }
 
@@ -199,15 +213,15 @@ anv_device_print_init(struct anv_device *device)
       anv_device_alloc_bo(device, "printf",
                           anv_printf_buffer_size(),
                           ANV_BO_ALLOC_CAPTURE |
-                          ANV_BO_ALLOC_MAPPED |
-                          ANV_BO_ALLOC_HOST_COHERENT |
-                          ANV_BO_ALLOC_NO_LOCAL_MEM,
+                             ANV_BO_ALLOC_MAPPED |
+                             ANV_BO_ALLOC_HOST_COHERENT |
+                             ANV_BO_ALLOC_NO_LOCAL_MEM,
                           0 /* explicit_address */,
                           &bo);
    if (result != VK_SUCCESS)
       return result;
 
-   u_printf_init(&device->printf, bo, (uint32_t*)bo->map);
+   u_printf_init(&device->printf, bo, (uint32_t *)bo->map);
    return VK_SUCCESS;
 }
 
@@ -290,11 +304,12 @@ create_bvh_dump_file(struct anv_bvh_dump *bvh)
    fclose(file);
 }
 
-void anv_dump_bvh_to_files(struct anv_device *device)
+void
+anv_dump_bvh_to_files(struct anv_device *device)
 {
    /* device->mutex is acquired in anv_queue_submit, so no need to lock here. */
-   list_for_each_entry_safe(struct anv_bvh_dump, bvh_dump, &device->bvh_dumps,
-                            link) {
+   list_for_each_entry_safe (struct anv_bvh_dump, bvh_dump, &device->bvh_dumps,
+                             link) {
       create_bvh_dump_file(bvh_dump);
 
       anv_device_release_bo(device, bvh_dump->bo);
@@ -305,14 +320,16 @@ void anv_dump_bvh_to_files(struct anv_device *device)
 
 DEBUG_GET_ONCE_OPTION(anv_debug_wait_for_attach, "ANV_DEBUG_WAIT_FOR_ATTACH", NULL);
 
-void anv_wait_for_attach() {
+void
+anv_wait_for_attach()
+{
    const char *attach_regex =
       debug_get_option_anv_debug_wait_for_attach();
    if (unlikely(attach_regex != NULL)) {
       bool wait_for_attach = false;
       const char *exec_name = util_get_process_name();
       regex_t re;
-      int compile_res = regcomp(&re, attach_regex, REG_EXTENDED|REG_NOSUB);
+      int compile_res = regcomp(&re, attach_regex, REG_EXTENDED | REG_NOSUB);
       if (compile_res != 0) {
          char compile_err[256];
          regerror(compile_res, &re, compile_err, 256);

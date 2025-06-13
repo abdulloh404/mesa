@@ -58,7 +58,7 @@ build_leaf_is_procedural(nir_builder *b, struct brw_nir_rt_mem_hit_defs *hit)
 
    default:
       return nir_ieq_imm(b, hit->leaf_type,
-                            BRW_RT_BVH_NODE_TYPE_PROCEDURAL);
+                         BRW_RT_BVH_NODE_TYPE_PROCEDURAL);
    }
 }
 
@@ -108,8 +108,8 @@ lower_rt_intrinsics_impl(nir_function_impl *impl,
    ASSERTED bool seen_scratch_base_ptr_load = false;
    ASSERTED bool found_resume = false;
 
-   nir_foreach_block(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 
@@ -166,8 +166,8 @@ lower_rt_intrinsics_impl(nir_function_impl *impl,
                break;
 
             sysval = brw_nir_load_global_const(b, intrin,
-                        nir_load_btd_global_arg_addr_intel(b),
-                        BRW_RT_PUSH_CONST_OFFSET);
+                                               nir_load_btd_global_arg_addr_intel(b),
+                                               BRW_RT_PUSH_CONST_OFFSET);
 
             break;
 
@@ -255,10 +255,10 @@ lower_rt_intrinsics_impl(nir_function_impl *impl,
          case nir_intrinsic_load_ray_hit_kind: {
             nir_def *tri_hit_kind =
                nir_bcsel(b, hit_in.front_face,
-                            nir_imm_int(b, BRW_RT_HIT_KIND_FRONT_FACE),
-                            nir_imm_int(b, BRW_RT_HIT_KIND_BACK_FACE));
+                         nir_imm_int(b, BRW_RT_HIT_KIND_FRONT_FACE),
+                         nir_imm_int(b, BRW_RT_HIT_KIND_BACK_FACE));
             sysval = nir_bcsel(b, build_leaf_is_procedural(b, &hit_in),
-                                  hit_in.aabb_hit_kind, tri_hit_kind);
+                               hit_in.aabb_hit_kind, tri_hit_kind);
             break;
          }
 
@@ -346,8 +346,8 @@ lower_rt_intrinsics_impl(nir_function_impl *impl,
 
          case nir_intrinsic_load_btd_resume_sbt_addr_intel:
             sysval = nir_pack_64_2x32_split(b,
-               nir_load_reloc_const_intel(b, BRW_SHADER_RELOC_RESUME_SBT_ADDR_LOW),
-               nir_load_reloc_const_intel(b, BRW_SHADER_RELOC_RESUME_SBT_ADDR_HIGH));
+                                            nir_load_reloc_const_intel(b, BRW_SHADER_RELOC_RESUME_SBT_ADDR_LOW),
+                                            nir_load_reloc_const_intel(b, BRW_SHADER_RELOC_RESUME_SBT_ADDR_HIGH));
             break;
 
          case nir_intrinsic_load_leaf_procedural_intel:
@@ -419,7 +419,7 @@ brw_nir_lower_rt_intrinsics(nir_shader *nir,
                             const struct brw_base_prog_key *key,
                             const struct intel_device_info *devinfo)
 {
-   nir_foreach_function_impl(impl, nir) {
+   nir_foreach_function_impl (impl, nir) {
       lower_rt_intrinsics_impl(impl, key, devinfo);
    }
 }

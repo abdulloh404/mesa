@@ -49,23 +49,24 @@
  * so it preserves all compressed information, and this WA is not needed.
  */
 
-void anv_doom64_CmdPipelineBarrier(
-    VkCommandBuffer                             commandBuffer,
-    VkPipelineStageFlags                        srcStageMask,
-    VkPipelineStageFlags                        dstStageMask,
-    VkDependencyFlags                           dependencyFlags,
-    uint32_t                                    memoryBarrierCount,
-    const VkMemoryBarrier*                      pMemoryBarriers,
-    uint32_t                                    bufferMemoryBarrierCount,
-    const VkBufferMemoryBarrier*                pBufferMemoryBarriers,
-    uint32_t                                    imageMemoryBarrierCount,
-    const VkImageMemoryBarrier*                 pImageMemoryBarriers)
+void
+anv_doom64_CmdPipelineBarrier(
+   VkCommandBuffer commandBuffer,
+   VkPipelineStageFlags srcStageMask,
+   VkPipelineStageFlags dstStageMask,
+   VkDependencyFlags dependencyFlags,
+   uint32_t memoryBarrierCount,
+   const VkMemoryBarrier *pMemoryBarriers,
+   uint32_t bufferMemoryBarrierCount,
+   const VkBufferMemoryBarrier *pBufferMemoryBarriers,
+   uint32_t imageMemoryBarrierCount,
+   const VkImageMemoryBarrier *pImageMemoryBarriers)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, command_buffer, commandBuffer);
    assert(command_buffer && command_buffer->device);
 
    VkImageMemoryBarrier fixed_barrier;
-   struct set * defined_images =
+   struct set *defined_images =
       command_buffer->device->workarounds.doom64_images;
 
    if (defined_images &&
@@ -81,7 +82,7 @@ void anv_doom64_CmdPipelineBarrier(
 
          fixed_barrier.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
-         pImageMemoryBarriers = (const VkImageMemoryBarrier*) &fixed_barrier;
+         pImageMemoryBarriers = (const VkImageMemoryBarrier *)&fixed_barrier;
       }
    }
 
@@ -93,11 +94,12 @@ void anv_doom64_CmdPipelineBarrier(
                                 pImageMemoryBarriers);
 }
 
-VkResult anv_doom64_CreateImage(
-    VkDevice                                    _device,
-    const VkImageCreateInfo*                    pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkImage*                                    pImage)
+VkResult
+anv_doom64_CreateImage(
+   VkDevice _device,
+   const VkImageCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkImage *pImage)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    assert(device);
@@ -113,16 +115,17 @@ VkResult anv_doom64_CreateImage(
    return anv_CreateImage(_device, pCreateInfo, pAllocator, pImage);
 }
 
-void anv_doom64_DestroyImage(
-    VkDevice                                    _device,
-    VkImage                                     _image,
-    const VkAllocationCallbacks*                pAllocator)
+void
+anv_doom64_DestroyImage(
+   VkDevice _device,
+   VkImage _image,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_image, image, _image);
    assert(device);
 
-   struct set * defined_images = device->workarounds.doom64_images;
+   struct set *defined_images = device->workarounds.doom64_images;
 
    if (image && defined_images) {
       _mesa_set_remove_key(defined_images, image);

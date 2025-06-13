@@ -53,7 +53,8 @@ struct brw_simd_selection_state {
    const struct intel_device_info *devinfo;
 
    std::variant<struct brw_cs_prog_data *,
-                struct brw_bs_prog_data *> prog_data;
+                struct brw_bs_prog_data *>
+      prog_data;
 
    unsigned required_width;
 
@@ -63,7 +64,8 @@ struct brw_simd_selection_state {
    bool spilled[SIMD_COUNT];
 };
 
-inline int brw_simd_first_compiled(const brw_simd_selection_state &state)
+inline int
+brw_simd_first_compiled(const brw_simd_selection_state &state)
 {
    for (int i = 0; i < SIMD_COUNT; i++) {
       if (state.compiled[i])
@@ -72,7 +74,8 @@ inline int brw_simd_first_compiled(const brw_simd_selection_state &state)
    return -1;
 }
 
-inline bool brw_simd_any_compiled(const brw_simd_selection_state &state)
+inline bool
+brw_simd_any_compiled(const brw_simd_selection_state &state)
 {
    return brw_simd_first_compiled(state) >= 0;
 }

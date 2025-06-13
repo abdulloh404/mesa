@@ -1,26 +1,26 @@
- /*
-  * Copyright © 2013 Intel Corporation
-  *
-  * Permission is hereby granted, free of charge, to any person obtaining a
-  * copy of this software and associated documentation files (the "Software"),
-  * to deal in the Software without restriction, including without limitation
-  * the rights to use, copy, modify, merge, publish, distribute, sublicense,
-  * and/or sell copies of the Software, and to permit persons to whom the
-  * Software is furnished to do so, subject to the following conditions:
-  *
-  * The above copyright notice and this permission notice (including the next
-  * paragraph) shall be included in all copies or substantial portions of the
-  * Software.
-  *
-  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-  * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-  * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
-  * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-  * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-  * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
-  * IN THE SOFTWARE.
-  *
-  */
+/*
+ * Copyright © 2013 Intel Corporation
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a
+ * copy of this software and associated documentation files (the "Software"),
+ * to deal in the Software without restriction, including without limitation
+ * the rights to use, copy, modify, merge, publish, distribute, sublicense,
+ * and/or sell copies of the Software, and to permit persons to whom the
+ * Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice (including the next
+ * paragraph) shall be included in all copies or substantial portions of the
+ * Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+ * THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+ * FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+ * IN THE SOFTWARE.
+ *
+ */
 
 #ifndef INTEL_DEVICE_INFO_H
 #define INTEL_DEVICE_INFO_H
@@ -41,14 +41,14 @@
 extern "C" {
 #endif
 
-#define intel_platform_in_range(platform, platform_range) \
-   (((platform) >= INTEL_PLATFORM_ ## platform_range ## _START) && \
-    ((platform) <= INTEL_PLATFORM_ ## platform_range ## _END))
+#define intel_platform_in_range(platform, platform_range)      \
+   (((platform) >= INTEL_PLATFORM_##platform_range##_START) && \
+    ((platform) <= INTEL_PLATFORM_##platform_range##_END))
 
 #define intel_device_info_is_atsm(devinfo) \
    intel_platform_in_range((devinfo)->platform, ATSM)
 
-#define intel_device_info_is_dg2(devinfo) \
+#define intel_device_info_is_dg2(devinfo)                \
    (intel_platform_in_range((devinfo)->platform, DG2) || \
     intel_platform_in_range((devinfo)->platform, ATSM))
 
@@ -61,21 +61,21 @@ extern "C" {
 #define intel_device_info_is_mtl_or_arl(devinfo) \
    (intel_device_info_is_mtl(devinfo) || intel_device_info_is_arl(devinfo))
 
-#define PAT_ENTRY(index_, mmap_)                            \
-{                                                           \
-   .index = index_,                                         \
-   .mmap = INTEL_DEVICE_INFO_MMAP_MODE_##mmap_              \
-}
+#define PAT_ENTRY(index_, mmap_)                  \
+   {                                              \
+      .index = index_,                            \
+      .mmap = INTEL_DEVICE_INFO_MMAP_MODE_##mmap_ \
+   }
 
 #ifdef GFX_VER
 
-#define intel_device_info_is_9lp(devinfo) \
+#define intel_device_info_is_9lp(devinfo)                         \
    (GFX_VER == 9 && ((devinfo)->platform == INTEL_PLATFORM_BXT || \
                      (devinfo)->platform == INTEL_PLATFORM_GLK))
 
 #else
 
-#define intel_device_info_is_9lp(devinfo) \
+#define intel_device_info_is_9lp(devinfo)        \
    ((devinfo)->platform == INTEL_PLATFORM_BXT || \
     (devinfo)->platform == INTEL_PLATFORM_GLK)
 
@@ -96,7 +96,8 @@ intel_device_info_subslice_available(const struct intel_device_info *devinfo,
                                      int slice, int subslice)
 {
    return (devinfo->subslice_masks[slice * devinfo->subslice_slice_stride +
-                                   subslice / 8] & (1U << (subslice % 8))) != 0;
+                                   subslice / 8] &
+           (1U << (subslice % 8))) != 0;
 }
 
 static inline bool
@@ -104,7 +105,7 @@ intel_device_info_eu_available(const struct intel_device_info *devinfo,
                                int slice, int subslice, int eu)
 {
    unsigned subslice_offset = slice * devinfo->eu_slice_stride +
-      subslice * devinfo->eu_subslice_stride;
+                              subslice * devinfo->eu_subslice_stride;
 
    return (devinfo->eu_masks[subslice_offset + eu / 8] & (1U << eu % 8)) != 0;
 }
@@ -198,8 +199,8 @@ void intel_device_info_update_cs_workgroup_threads(struct intel_device_info *dev
 bool intel_device_info_compute_system_memory(struct intel_device_info *devinfo, bool update);
 
 #ifdef GFX_VERx10
-#define intel_needs_workaround(devinfo, id)         \
-   (INTEL_WA_ ## id ## _GFX_VER &&                              \
+#define intel_needs_workaround(devinfo, id) \
+   (INTEL_WA_##id##_GFX_VER &&              \
     BITSET_TEST(devinfo->workarounds, INTEL_WA_##id))
 #else
 #define intel_needs_workaround(devinfo, id) \

@@ -122,10 +122,10 @@ log_resource_bind_locked(struct anv_device *device, uint64_t resource_id,
                          uint64_t size)
 {
    struct vk_rmv_resource_bind_token token = {
-      .resource_id      = resource_id,
+      .resource_id = resource_id,
       .is_system_memory = bo ? (bo->alloc_flags & ANV_BO_ALLOC_NO_LOCAL_MEM) : 0,
-      .address          = (bo ? bo->offset : 0) + offset,
-      .size             = size,
+      .address = (bo ? bo->offset : 0) + offset,
+      .size = size,
    };
 
    vk_rmv_emit_token(&device->vk.memory_trace_data, VK_RMV_TOKEN_TYPE_RESOURCE_BIND, &token);
@@ -136,12 +136,12 @@ log_state_pool_bind_locked(struct anv_device *device, uint64_t resource_id,
                            struct anv_state_pool *pool, struct anv_state *state)
 {
    struct vk_rmv_resource_bind_token token = {
-      .resource_id      = resource_id,
+      .resource_id = resource_id,
       .is_system_memory = (pool->block_pool.bo_alloc_flags &
                            ANV_BO_ALLOC_NO_LOCAL_MEM) != 0,
-      .address          = anv_address_physical(
+      .address = anv_address_physical(
          anv_state_pool_state_address(pool, *state)),
-      .size             = state->alloc_size,
+      .size = state->alloc_size,
    };
 
    vk_rmv_emit_token(&device->vk.memory_trace_data, VK_RMV_TOKEN_TYPE_RESOURCE_BIND, &token);
@@ -152,9 +152,7 @@ anv_heap_index_to_memory_location(struct anv_device *device,
                                   unsigned heap_index)
 {
    if (heap_index == 0)
-      return device->physical->vram_non_mappable.size != 0 ?
-             VK_RMV_MEMORY_LOCATION_DEVICE_INVISIBLE :
-             VK_RMV_MEMORY_LOCATION_DEVICE;
+      return device->physical->vram_non_mappable.size != 0 ? VK_RMV_MEMORY_LOCATION_DEVICE_INVISIBLE : VK_RMV_MEMORY_LOCATION_DEVICE;
    else if (heap_index == 1)
       return VK_RMV_MEMORY_LOCATION_HOST;
    else
@@ -169,18 +167,18 @@ anv_rmv_log_bo_gtt_unmap_locked(struct anv_device *device,
       return;
 
    struct vk_rmv_token token = {
-      .type      = VK_RMV_TOKEN_TYPE_PAGE_TABLE_UPDATE,
+      .type = VK_RMV_TOKEN_TYPE_PAGE_TABLE_UPDATE,
       .timestamp = (uint64_t)os_time_get_nano(),
-      .data      = {
+      .data = {
          .page_table_update = {
-            .type             = VK_RMV_PAGE_TABLE_UPDATE_TYPE_UPDATE,
-            .page_size        = device->info->mem_alignment,
-            .page_count       = DIV_ROUND_UP(bo->size,
-                                             device->info->mem_alignment),
-            .pid              = getpid(),
-            .virtual_address  = bo->offset,
+            .type = VK_RMV_PAGE_TABLE_UPDATE_TYPE_UPDATE,
+            .page_size = device->info->mem_alignment,
+            .page_count = DIV_ROUND_UP(bo->size,
+                                       device->info->mem_alignment),
+            .pid = getpid(),
+            .virtual_address = bo->offset,
             .physical_address = bo->offset,
-            .is_unmap         = true,
+            .is_unmap = true,
          },
       },
    };
@@ -205,19 +203,19 @@ anv_rmv_log_bo_gtt_map(struct anv_device *device,
 {
    simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
    struct vk_rmv_token token = {
-      .type      = VK_RMV_TOKEN_TYPE_PAGE_TABLE_UPDATE,
+      .type = VK_RMV_TOKEN_TYPE_PAGE_TABLE_UPDATE,
       .timestamp = (uint64_t)os_time_get_nano(),
-      .data      = {
+      .data = {
          .page_table_update = {
-            .type             = VK_RMV_PAGE_TABLE_UPDATE_TYPE_UPDATE,
-            .page_size        = device->info->mem_alignment,
-            .page_count       = DIV_ROUND_UP(bo->size,
-                                                device->info->mem_alignment),
-            .pid              = getpid(),
-            .virtual_address  = bo->offset,
+            .type = VK_RMV_PAGE_TABLE_UPDATE_TYPE_UPDATE,
+            .page_size = device->info->mem_alignment,
+            .page_count = DIV_ROUND_UP(bo->size,
+                                       device->info->mem_alignment),
+            .pid = getpid(),
+            .virtual_address = bo->offset,
             .physical_address = bo->offset,
-            .is_unmap         = false,
-            },
+            .is_unmap = false,
+         },
       },
    };
    util_dynarray_append(&device->vk.memory_trace_data.tokens,
@@ -241,18 +239,18 @@ anv_rmv_log_bos_gtt_map(struct anv_device *device,
          continue;
 
       struct vk_rmv_token token = {
-         .type      = VK_RMV_TOKEN_TYPE_PAGE_TABLE_UPDATE,
+         .type = VK_RMV_TOKEN_TYPE_PAGE_TABLE_UPDATE,
          .timestamp = (uint64_t)os_time_get_nano(),
-         .data      = {
+         .data = {
             .page_table_update = {
-               .type             = VK_RMV_PAGE_TABLE_UPDATE_TYPE_UPDATE,
-               .page_size        = device->info->mem_alignment,
-               .page_count       = DIV_ROUND_UP(bo->size,
-                                                device->info->mem_alignment),
-               .pid              = getpid(),
-               .virtual_address  = bo->offset,
+               .type = VK_RMV_PAGE_TABLE_UPDATE_TYPE_UPDATE,
+               .page_size = device->info->mem_alignment,
+               .page_count = DIV_ROUND_UP(bo->size,
+                                          device->info->mem_alignment),
+               .pid = getpid(),
+               .virtual_address = bo->offset,
                .physical_address = bo->offset,
-               .is_unmap         = false,
+               .is_unmap = false,
             },
          },
       };
@@ -273,18 +271,18 @@ anv_rmv_log_vm_binds(struct anv_device *device,
    for (uint32_t i = 0; i < bind_count; i++) {
 
       struct vk_rmv_token token = {
-         .type      = VK_RMV_TOKEN_TYPE_PAGE_TABLE_UPDATE,
+         .type = VK_RMV_TOKEN_TYPE_PAGE_TABLE_UPDATE,
          .timestamp = (uint64_t)os_time_get_nano(),
-         .data      = {
+         .data = {
             .page_table_update = {
-               .type             = VK_RMV_PAGE_TABLE_UPDATE_TYPE_UPDATE,
-               .page_size        = device->info->mem_alignment,
-               .page_count       = DIV_ROUND_UP(binds[i].size,
-                                                device->info->mem_alignment),
-               .pid              = getpid(),
-               .virtual_address  = binds[i].address,
+               .type = VK_RMV_PAGE_TABLE_UPDATE_TYPE_UPDATE,
+               .page_size = device->info->mem_alignment,
+               .page_count = DIV_ROUND_UP(binds[i].size,
+                                          device->info->mem_alignment),
+               .pid = getpid(),
+               .virtual_address = binds[i].address,
                .physical_address = binds[i].bo_offset,
-               .is_unmap         = binds[i].op == ANV_VM_UNBIND,
+               .is_unmap = binds[i].op == ANV_VM_UNBIND,
             },
          },
       };
@@ -307,14 +305,14 @@ anv_rmv_log_heap_create(struct anv_device *device,
    simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
 
    struct vk_rmv_resource_create_token token = {
-      .type               = VK_RMV_RESOURCE_TYPE_HEAP,
-      .resource_id        = resource_id_locked(device, memory),
+      .type = VK_RMV_RESOURCE_TYPE_HEAP,
+      .resource_id = resource_id_locked(device, memory),
       .is_driver_internal = is_internal,
       .heap = {
-         .alignment   = device->info->mem_alignment,
-         .size        = memory->vk.size,
-         .heap_index  = anv_heap_index_to_memory_location(device,
-                                                          memory->type->heapIndex),
+         .alignment = device->info->mem_alignment,
+         .size = memory->vk.size,
+         .heap_index = anv_heap_index_to_memory_location(device,
+                                                         memory->type->heapIndex),
          .alloc_flags = alloc_flags,
       },
    };
@@ -329,16 +327,13 @@ anv_rmv_log_vma_locked(struct anv_device *device, uint64_t address, uint64_t siz
                        bool internal, bool vram, bool in_invisible_vram)
 {
    struct vk_rmv_virtual_allocate_token token = {
-      .address              = address,
+      .address = address,
       /* If all VRAM is visible, no bo will be in invisible memory. */
       .is_in_invisible_vram = in_invisible_vram,
-      .preferred_domains    = (vram ?
-                               VK_RMV_KERNEL_MEMORY_DOMAIN_VRAM :
-                               VK_RMV_KERNEL_MEMORY_DOMAIN_GTT),
-      .is_driver_internal   = internal,
-      .page_count           = DIV_ROUND_UP(size, 4096),
+      .preferred_domains = (vram ? VK_RMV_KERNEL_MEMORY_DOMAIN_VRAM : VK_RMV_KERNEL_MEMORY_DOMAIN_GTT),
+      .is_driver_internal = internal,
+      .page_count = DIV_ROUND_UP(size, 4096),
    };
-
 
    vk_rmv_emit_token(&device->vk.memory_trace_data, VK_RMV_TOKEN_TYPE_VIRTUAL_ALLOCATE, &token);
 }
@@ -352,10 +347,10 @@ anv_rmv_log_bo_allocate(struct anv_device *device,
                           bo->alloc_flags & ANV_BO_ALLOC_INTERNAL,
                           (bo->alloc_flags & ANV_BO_ALLOC_NO_LOCAL_MEM) == 0,
                           device->physical->vram_non_mappable.size != 0 &&
-                          (bo->alloc_flags & (ANV_BO_ALLOC_MAPPED |
-                                              ANV_BO_ALLOC_HOST_CACHED_COHERENT |
-                                              ANV_BO_ALLOC_LOCAL_MEM_CPU_VISIBLE |
-                                              ANV_BO_ALLOC_NO_LOCAL_MEM)) == 0);
+                             (bo->alloc_flags & (ANV_BO_ALLOC_MAPPED |
+                                                 ANV_BO_ALLOC_HOST_CACHED_COHERENT |
+                                                 ANV_BO_ALLOC_LOCAL_MEM_CPU_VISIBLE |
+                                                 ANV_BO_ALLOC_NO_LOCAL_MEM)) == 0);
    simple_mtx_unlock(&device->vk.memory_trace_data.token_mtx);
 
    if (bo->alloc_flags & ANV_BO_ALLOC_MAPPED)
@@ -384,13 +379,13 @@ anv_rmv_log_buffer_create(struct anv_device *device,
 {
    simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
    struct vk_rmv_resource_create_token token = {
-      .type               = VK_RMV_RESOURCE_TYPE_BUFFER,
+      .type = VK_RMV_RESOURCE_TYPE_BUFFER,
       .is_driver_internal = is_internal,
-      .resource_id        = resource_id_locked(device, buffer),
-      .buffer             = {
+      .resource_id = resource_id_locked(device, buffer),
+      .buffer = {
          .create_flags = buffer->vk.create_flags,
-         .size         = buffer->vk.size,
-         .usage_flags  = buffer->vk.usage,
+         .size = buffer->vk.size,
+         .usage_flags = buffer->vk.usage,
       },
    };
 
@@ -409,7 +404,6 @@ anv_rmv_log_buffer_create(struct anv_device *device,
                                buffer->sparse_data.size);
    }
    simple_mtx_unlock(&device->vk.memory_trace_data.token_mtx);
-
 }
 
 void
@@ -425,7 +419,6 @@ anv_rmv_log_buffer_destroy(struct anv_device *device,
    }
    resource_destroy_locked(device, buffer);
    simple_mtx_unlock(&device->vk.memory_trace_data.token_mtx);
-
 }
 
 void
@@ -446,32 +439,32 @@ anv_rmv_log_image_create(struct anv_device *device,
 {
    simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
    struct vk_rmv_resource_create_token token = {
-      .type               = VK_RMV_RESOURCE_TYPE_IMAGE,
-      .resource_id        = resource_id_locked(device, image),
+      .type = VK_RMV_RESOURCE_TYPE_IMAGE,
+      .resource_id = resource_id_locked(device, image),
       .is_driver_internal = is_internal,
-      .image              = {
-         .create_flags            = image->vk.create_flags,
-         .usage_flags             = image->vk.usage,
-         .type                    = image->vk.image_type,
-         .extent                  = image->vk.extent,
-         .format                  = image->vk.format,
-         .num_mips                = image->vk.mip_levels,
-         .num_slices              = image->vk.array_layers,
-         .tiling                  = image->vk.tiling,
-         .alignment_log2          = util_logbase2(
+      .image = {
+         .create_flags = image->vk.create_flags,
+         .usage_flags = image->vk.usage,
+         .type = image->vk.image_type,
+         .extent = image->vk.extent,
+         .format = image->vk.format,
+         .num_mips = image->vk.mip_levels,
+         .num_slices = image->vk.array_layers,
+         .tiling = image->vk.tiling,
+         .alignment_log2 = util_logbase2(
             image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN].memory_range.alignment),
-         .log2_samples            = util_logbase2(image->vk.samples),
+         .log2_samples = util_logbase2(image->vk.samples),
          .metadata_alignment_log2 = util_logbase2(
             image->planes[0].aux_surface.isl.alignment_B),
-         .image_alignment_log2    = util_logbase2(
+         .image_alignment_log2 = util_logbase2(
             image->planes[0].primary_surface.isl.alignment_B),
-         .size                    = image->planes[0].primary_surface.memory_range.size,
-         .metadata_size           = image->planes[0].aux_surface.memory_range.size,
-         .metadata_header_size    = 0,
-         .metadata_offset         = image->planes[0].aux_surface.memory_range.offset,
-         .metadata_header_offset  = image->planes[0].aux_surface.memory_range.offset,
-         .presentable             = (image->planes[0].primary_surface.isl.usage &
-                                     ISL_SURF_USAGE_DISPLAY_BIT) != 0,
+         .size = image->planes[0].primary_surface.memory_range.size,
+         .metadata_size = image->planes[0].aux_surface.memory_range.size,
+         .metadata_header_size = 0,
+         .metadata_offset = image->planes[0].aux_surface.memory_range.offset,
+         .metadata_header_offset = image->planes[0].aux_surface.memory_range.offset,
+         .presentable = (image->planes[0].primary_surface.isl.usage &
+                         ISL_SURF_USAGE_DISPLAY_BIT) != 0,
       },
    };
 
@@ -541,11 +534,11 @@ anv_rmv_log_query_pool_create(struct anv_device *device,
 
    simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
    struct vk_rmv_resource_create_token create_token = {
-      .type               = VK_RMV_RESOURCE_TYPE_QUERY_HEAP,
-      .resource_id        = resource_id_locked(device, pool),
+      .type = VK_RMV_RESOURCE_TYPE_QUERY_HEAP,
+      .resource_id = resource_id_locked(device, pool),
       .is_driver_internal = is_internal,
       .query_pool = {
-         .type           = pool->vk.query_type,
+         .type = pool->vk.query_type,
          .has_cpu_access = true,
       },
    };
@@ -562,7 +555,7 @@ bind_cmd_buffer_state_stream_locked(struct anv_device *device,
                                     uint64_t resource_id,
                                     struct anv_state_stream *stream)
 {
-   util_dynarray_foreach(&stream->all_blocks, struct anv_state, block)
+   util_dynarray_foreach (&stream->all_blocks, struct anv_state, block)
       log_state_pool_bind_locked(device, resource_id, stream->state_pool, block);
 }
 
@@ -577,29 +570,29 @@ anv_rmv_log_cmd_buffer_create(struct anv_device *device,
       cmd_buffer->indirect_push_descriptor_stream.total_size;
 
    uint64_t executable_size = 0;
-   list_for_each_entry(struct anv_batch_bo, bbo, &cmd_buffer->batch_bos, link)
+   list_for_each_entry (struct anv_batch_bo, bbo, &cmd_buffer->batch_bos, link)
       executable_size += bbo->length;
 
    simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
    struct vk_rmv_resource_create_token create_token = {
-      .type               = VK_RMV_RESOURCE_TYPE_COMMAND_ALLOCATOR,
-      .resource_id        = resource_id_locked(device, cmd_buffer),
+      .type = VK_RMV_RESOURCE_TYPE_COMMAND_ALLOCATOR,
+      .resource_id = resource_id_locked(device, cmd_buffer),
       .is_driver_internal = true,
-      .command_buffer     = {
-         .preferred_domain                 = VK_RMV_KERNEL_MEMORY_DOMAIN_GTT /* TODO */,
-         .executable_size                  = executable_size,
-         .app_available_executable_size    = executable_size,
-         .embedded_data_size               = data_size,
+      .command_buffer = {
+         .preferred_domain = VK_RMV_KERNEL_MEMORY_DOMAIN_GTT /* TODO */,
+         .executable_size = executable_size,
+         .app_available_executable_size = executable_size,
+         .embedded_data_size = data_size,
          .app_available_embedded_data_size = data_size,
-         .scratch_size                     = 0,
-         .app_available_scratch_size       = 0,
+         .scratch_size = 0,
+         .app_available_scratch_size = 0,
       },
    };
 
    vk_rmv_emit_token(&device->vk.memory_trace_data,
                      VK_RMV_TOKEN_TYPE_RESOURCE_CREATE,
                      &create_token);
-   list_for_each_entry(struct anv_batch_bo, bbo, &cmd_buffer->batch_bos, link) {
+   list_for_each_entry (struct anv_batch_bo, bbo, &cmd_buffer->batch_bos, link) {
       log_resource_bind_locked(device, create_token.resource_id,
                                bbo->bo, 0, bbo->length);
    }
@@ -635,7 +628,7 @@ anv_rmv_log_sparse_add_residency(struct anv_device *device,
                                  uint64_t offset)
 {
    struct vk_rmv_resource_reference_token token = {
-      .virtual_address   = src_bo->offset + offset,
+      .virtual_address = src_bo->offset + offset,
       .residency_removed = false,
    };
 
@@ -651,7 +644,7 @@ anv_rmv_log_sparse_remove_residency(struct anv_device *device,
                                     uint64_t offset)
 {
    struct vk_rmv_resource_reference_token token = {
-      .virtual_address   = src_bo->offset + offset,
+      .virtual_address = src_bo->offset + offset,
       .residency_removed = true,
    };
 
@@ -669,16 +662,16 @@ anv_rmv_log_descriptor_pool_create(struct anv_device *device,
 {
    simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
    struct vk_rmv_resource_create_token create_token = {
-      .type               = VK_RMV_RESOURCE_TYPE_DESCRIPTOR_POOL,
-      .resource_id        = resource_id_locked(device, pool),
+      .type = VK_RMV_RESOURCE_TYPE_DESCRIPTOR_POOL,
+      .resource_id = resource_id_locked(device, pool),
       .is_driver_internal = false,
-      .descriptor_pool    = {
-         .max_sets        = create_info->maxSets,
+      .descriptor_pool = {
+         .max_sets = create_info->maxSets,
          .pool_size_count = create_info->poolSizeCount,
          /* Using vk_rmv_token_pool_alloc frees the allocation automatically
           * when the trace is done. */
-         .pool_sizes      = malloc(create_info->poolSizeCount *
-                                   sizeof(VkDescriptorPoolSize)),
+         .pool_sizes = malloc(create_info->poolSizeCount *
+                              sizeof(VkDescriptorPoolSize)),
       },
    };
 
@@ -696,10 +689,10 @@ anv_rmv_log_descriptor_pool_create(struct anv_device *device,
 
    if (pool->surfaces.bo) {
       struct vk_rmv_resource_bind_token bind_token = {
-         .resource_id      = create_token.resource_id,
+         .resource_id = create_token.resource_id,
          .is_system_memory = false,
-         .address          = pool->surfaces.bo->offset,
-         .size             = pool->surfaces.bo->size,
+         .address = pool->surfaces.bo->offset,
+         .size = pool->surfaces.bo->size,
       };
 
       simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
@@ -708,10 +701,10 @@ anv_rmv_log_descriptor_pool_create(struct anv_device *device,
    }
    if (pool->samplers.bo) {
       struct vk_rmv_resource_bind_token bind_token = {
-         .resource_id      = create_token.resource_id,
+         .resource_id = create_token.resource_id,
          .is_system_memory = false,
-         .address          = pool->samplers.bo->offset,
-         .size             = pool->samplers.bo->size,
+         .address = pool->samplers.bo->offset,
+         .size = pool->samplers.bo->size,
       };
 
       simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
@@ -726,12 +719,12 @@ anv_rmv_log_graphics_pipeline_create(struct anv_device *device,
                                      bool is_internal)
 {
    struct vk_rmv_resource_create_token create_token = {
-      .type               = VK_RMV_RESOURCE_TYPE_PIPELINE,
-      .resource_id        = resource_id_locked(device, pipeline),
+      .type = VK_RMV_RESOURCE_TYPE_PIPELINE,
+      .resource_id = resource_id_locked(device, pipeline),
       .is_driver_internal = is_internal,
-      .pipeline           = {
-         .is_internal   = is_internal,
-         .hash_lo       = 0,/* TODO pipeline->pipeline_hash; */
+      .pipeline = {
+         .is_internal = is_internal,
+         .hash_lo = 0, /* TODO pipeline->pipeline_hash; */
          .shader_stages = pipeline->base.base.active_stages,
       },
    };
@@ -757,17 +750,16 @@ anv_rmv_log_compute_pipeline_create(struct anv_device *device,
                                     bool is_internal)
 {
    VkShaderStageFlagBits active_stages =
-      pipeline->base.type == ANV_PIPELINE_COMPUTE ?
-      VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_RAYGEN_BIT_KHR;
+      pipeline->base.type == ANV_PIPELINE_COMPUTE ? VK_SHADER_STAGE_COMPUTE_BIT : VK_SHADER_STAGE_RAYGEN_BIT_KHR;
 
    simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
    struct vk_rmv_resource_create_token create_token = {
-      .type               = VK_RMV_RESOURCE_TYPE_PIPELINE,
-      .resource_id        = resource_id_locked(device, pipeline),
+      .type = VK_RMV_RESOURCE_TYPE_PIPELINE,
+      .resource_id = resource_id_locked(device, pipeline),
       .is_driver_internal = is_internal,
-      .pipeline           = {
-         .is_internal   = is_internal,
-         .hash_lo       = 0,/* TODO pipeline->pipeline_hash; */
+      .pipeline = {
+         .is_internal = is_internal,
+         .hash_lo = 0, /* TODO pipeline->pipeline_hash; */
          .shader_stages = active_stages,
       },
    };
@@ -788,12 +780,12 @@ anv_rmv_log_rt_pipeline_create(struct anv_device *device,
    simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
 
    struct vk_rmv_resource_create_token create_token = {
-      .resource_id        = resource_id_locked(device, pipeline),
-      .type               = VK_RMV_RESOURCE_TYPE_PIPELINE,
+      .resource_id = resource_id_locked(device, pipeline),
+      .type = VK_RMV_RESOURCE_TYPE_PIPELINE,
       .is_driver_internal = is_internal,
-      .pipeline           = {
-         .is_internal   = is_internal,
-         .hash_lo       = 0, /* TODO */
+      .pipeline = {
+         .is_internal = is_internal,
+         .hash_lo = 0, /* TODO */
          .shader_stages = pipeline->base.active_stages,
       },
    };
@@ -835,10 +827,10 @@ anv_rmv_log_event_create(struct anv_device *device,
 {
    simple_mtx_lock(&device->vk.memory_trace_data.token_mtx);
    struct vk_rmv_resource_create_token create_token = {
-      .type               = VK_RMV_RESOURCE_TYPE_GPU_EVENT,
-      .resource_id        = resource_id_locked(device, event),
+      .type = VK_RMV_RESOURCE_TYPE_GPU_EVENT,
+      .resource_id = resource_id_locked(device, event),
       .is_driver_internal = is_internal,
-      .event              = {
+      .event = {
          .flags = flags,
       },
    };

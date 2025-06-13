@@ -67,19 +67,19 @@ xe_gem_create(struct anv_device *device,
       flags |= DRM_XE_GEM_CREATE_FLAG_NEEDS_VISIBLE_VRAM;
 
    struct drm_xe_gem_create gem_create = {
-     /* From xe_drm.h: If a VM is specified, this BO must:
-      * 1. Only ever be bound to that VM.
-      * 2. Cannot be exported as a PRIME fd.
-      */
-     .vm_id = alloc_flags & ANV_BO_ALLOC_EXTERNAL ? 0 : device->vm_id,
-     .size = align64(size, device->info->mem_alignment),
-     .flags = flags,
+      /* From xe_drm.h: If a VM is specified, this BO must:
+       * 1. Only ever be bound to that VM.
+       * 2. Cannot be exported as a PRIME fd.
+       */
+      .vm_id = alloc_flags & ANV_BO_ALLOC_EXTERNAL ? 0 : device->vm_id,
+      .size = align64(size, device->info->mem_alignment),
+      .flags = flags,
    };
    for (uint16_t i = 0; i < regions_count; i++)
       gem_create.placement |= BITFIELD_BIT(regions[i]->instance);
 
    const struct intel_device_info_pat_entry *pat_entry =
-         anv_device_get_pat_entry(device, alloc_flags);
+      anv_device_get_pat_entry(device, alloc_flags);
    switch (pat_entry->mmap) {
    case INTEL_DEVICE_INFO_MMAP_MODE_WC:
       gem_create.cpu_caching = DRM_XE_GEM_CPU_CACHING_WC;
@@ -166,20 +166,19 @@ anv_vm_bind_to_drm_xe_vm_bind(struct anv_device *device,
                               struct anv_vm_bind *anv_bind)
 {
    struct anv_bo *bo = anv_bind->bo;
-   uint16_t pat_index = bo ?
-      anv_device_get_pat_entry(device, bo->alloc_flags)->index : 0;
+   uint16_t pat_index = bo ? anv_device_get_pat_entry(device, bo->alloc_flags)->index : 0;
    /* offset from real bo is needed for sparse bindings */
    uint64_t obj_offset = (bo ? bo->offset - anv_bo_get_real(bo)->offset : 0) + anv_bind->bo_offset;
 
    struct drm_xe_vm_bind_op xe_bind = {
-         .obj = 0,
-         .obj_offset = obj_offset,
-         .range = anv_bind->size,
-         .addr = intel_48b_address(anv_bind->address),
-         .op = DRM_XE_VM_BIND_OP_UNMAP,
-         .flags = capture_vm_in_error_dump(device, bo),
-         .prefetch_mem_region_instance = 0,
-         .pat_index = pat_index,
+      .obj = 0,
+      .obj_offset = obj_offset,
+      .range = anv_bind->size,
+      .addr = intel_48b_address(anv_bind->address),
+      .op = DRM_XE_VM_BIND_OP_UNMAP,
+      .flags = capture_vm_in_error_dump(device, bo),
+      .prefetch_mem_region_instance = 0,
+      .pat_index = pat_index,
    };
 
    if (anv_bind->op == ANV_VM_BIND) {
@@ -241,7 +240,7 @@ xe_vm_bind_op(struct anv_device *device,
                                 true);
    }
    if (signal_bind_timeline) {
-      xe_syncs[sync_idx] = (struct drm_xe_sync) {
+      xe_syncs[sync_idx] = (struct drm_xe_sync){
          .type = DRM_XE_SYNC_TYPE_TIMELINE_SYNCOBJ,
          .flags = DRM_XE_SYNC_FLAG_SIGNAL,
          .addr = 0, /* init union to 0 before setting .handle */

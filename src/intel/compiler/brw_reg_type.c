@@ -74,9 +74,9 @@ brw_type_encode(const struct intel_device_info *devinfo,
              (brw_type_is_sint(type) ? 1 : 0);
    } else {
       if (brw_type_is_vector_imm(type)) {
-         return type == BRW_TYPE_UV ? 4 :
-                type == BRW_TYPE_VF ? 5 :
-                     /* BRW_TYPE_V */ 6;
+         return type == BRW_TYPE_UV ? 4 : type == BRW_TYPE_VF ? 5
+                                                              :
+                                                              /* BRW_TYPE_V */ 6;
       } else if (brw_type_is_float(type)) {
          static const unsigned imm_tbl[] = {
             [0b00] = 5,  /* VF */
@@ -117,7 +117,7 @@ brw_type_decode(const struct intel_device_info *devinfo,
       return BRW_TYPE_INVALID;
 
    if (devinfo->ver >= 12) {
-      enum brw_reg_type t = (enum brw_reg_type) hw_type;
+      enum brw_reg_type t = (enum brw_reg_type)hw_type;
       if (brw_type_size_bits(t) == 8) {
          if (brw_type_is_float(t))
             return file == IMM ? BRW_TYPE_VF : BRW_TYPE_INVALID;
@@ -248,16 +248,16 @@ brw_type_decode_for_3src(const struct intel_device_info *devinfo,
          if (base_field == BRW_TYPE_BASE_BFLOAT && !devinfo->has_bfloat16)
             return BRW_TYPE_INVALID;
       }
-      return (enum brw_reg_type) (base_field | size_field);
+      return (enum brw_reg_type)(base_field | size_field);
    } else if (devinfo->ver >= 11) {
       if (exec_type == BRW_ALIGN1_3SRC_EXEC_TYPE_FLOAT) {
-         return hw_type > 1 ? BRW_TYPE_INVALID :
-                hw_type ? BRW_TYPE_F : BRW_TYPE_HF;
+         return hw_type > 1 ? BRW_TYPE_INVALID : hw_type ? BRW_TYPE_F
+                                                         : BRW_TYPE_HF;
       }
 
       unsigned size_field = 2 >> (hw_type >> 1);
       unsigned base_field = (hw_type & 1) << 2;
-      return (enum brw_reg_type) (base_field | size_field);
+      return (enum brw_reg_type)(base_field | size_field);
    } else {
       /* align16 encodings */
       static const enum brw_reg_type tbl[] = {
@@ -286,19 +286,19 @@ brw_reg_type_to_letters(enum brw_reg_type type)
       [BRW_TYPE_UD] = "UD",
       [BRW_TYPE_UQ] = "UQ",
 
-      [BRW_TYPE_B]  = "B",
-      [BRW_TYPE_W]  = "W",
-      [BRW_TYPE_D]  = "D",
-      [BRW_TYPE_Q]  = "Q",
+      [BRW_TYPE_B] = "B",
+      [BRW_TYPE_W] = "W",
+      [BRW_TYPE_D] = "D",
+      [BRW_TYPE_Q] = "Q",
 
       [BRW_TYPE_HF] = "HF",
-      [BRW_TYPE_F]  = "F",
+      [BRW_TYPE_F] = "F",
       [BRW_TYPE_DF] = "DF",
 
       [BRW_TYPE_BF] = "BF",
 
       [BRW_TYPE_UV] = "UV",
-      [BRW_TYPE_V]  = "V",
+      [BRW_TYPE_V] = "V",
       [BRW_TYPE_VF] = "VF",
    };
 

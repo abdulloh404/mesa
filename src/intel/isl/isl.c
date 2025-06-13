@@ -42,19 +42,18 @@
 #include "isl_priv.h"
 
 isl_genX_declare_get_func(surf_fill_state_s)
-isl_genX_declare_get_func(buffer_fill_state_s)
-isl_genX_declare_get_func(emit_depth_stencil_hiz_s)
-isl_genX_declare_get_func(null_fill_state_s)
-isl_genX_declare_get_func(emit_cpb_control_s)
+   isl_genX_declare_get_func(buffer_fill_state_s)
+      isl_genX_declare_get_func(emit_depth_stencil_hiz_s)
+         isl_genX_declare_get_func(null_fill_state_s)
+            isl_genX_declare_get_func(emit_cpb_control_s)
 
-void
-isl_memcpy_linear_to_tiled(uint32_t xt1, uint32_t xt2,
-                           uint32_t yt1, uint32_t yt2,
-                           char *dst, const char *src,
-                           uint32_t dst_pitch, int32_t src_pitch,
-                           bool has_swizzling,
-                           enum isl_tiling tiling,
-                           isl_memcpy_type copy_type)
+               void isl_memcpy_linear_to_tiled(uint32_t xt1, uint32_t xt2,
+                                               uint32_t yt1, uint32_t yt2,
+                                               char *dst, const char *src,
+                                               uint32_t dst_pitch, int32_t src_pitch,
+                                               bool has_swizzling,
+                                               enum isl_tiling tiling,
+                                               isl_memcpy_type copy_type)
 {
 #ifdef USE_SSE41
    if (copy_type == ISL_MEMCPY_STREAMING_LOAD) {
@@ -94,7 +93,7 @@ isl_memcpy_tiled_to_linear(uint32_t xt1, uint32_t xt2,
 }
 
 void PRINTFLIKE(3, 4) UNUSED
-__isl_finishme(const char *file, int line, const char *fmt, ...)
+   __isl_finishme(const char *file, int line, const char *fmt, ...)
 {
    va_list ap;
    char buf[512];
@@ -272,8 +271,7 @@ uint32_t
 isl_mocs(const struct isl_device *dev, isl_surf_usage_flags_t usage,
          bool external)
 {
-   uint32_t mask = (usage & ISL_SURF_USAGE_PROTECTED_BIT) ?
-      dev->mocs.protected_mask : 0;
+   uint32_t mask = (usage & ISL_SURF_USAGE_PROTECTED_BIT) ? dev->mocs.protected_mask : 0;
 
    if (usage & ISL_SURF_USAGE_BLITTER_SRC_BIT)
       return dev->mocs.blitter_src | mask;
@@ -345,9 +343,11 @@ isl_device_init(struct isl_device *dev,
 
    dev->ss.clear_value_size =
       isl_align(RENDER_SURFACE_STATE_RedClearColor_bits(info) +
-                RENDER_SURFACE_STATE_GreenClearColor_bits(info) +
-                RENDER_SURFACE_STATE_BlueClearColor_bits(info) +
-                RENDER_SURFACE_STATE_AlphaClearColor_bits(info), 32) / 8;
+                   RENDER_SURFACE_STATE_GreenClearColor_bits(info) +
+                   RENDER_SURFACE_STATE_BlueClearColor_bits(info) +
+                   RENDER_SURFACE_STATE_AlphaClearColor_bits(info),
+                32) /
+      8;
 
    dev->ss.clear_value_offset =
       RENDER_SURFACE_STATE_RedClearColor_start(info) / 32 * 4;
@@ -426,10 +426,10 @@ isl_device_init(struct isl_device *dev,
    dev->emit_cpb_control_s = isl_emit_cpb_control_s_get_func(dev);
 
    isl_tiling_flags_t supported_tilings = isl_device_get_supported_tilings(dev);
-#define CHOOSE(__tiling)                          \
-   if ((1u << __tiling) & supported_tilings) {    \
-      dev->shader_tiling = __tiling;              \
-      break;                                      \
+#define CHOOSE(__tiling)                       \
+   if ((1u << __tiling) & supported_tilings) { \
+      dev->shader_tiling = __tiling;           \
+      break;                                   \
    }
    do {
       CHOOSE(ISL_TILING_4);
@@ -593,99 +593,189 @@ isl_get_miptail_base_row(enum isl_tiling tiling)
 }
 
 static const uint8_t skl_std_y_2d_miptail_offset_el[][5][2] = {
-/*   128 bpb    64 bpb    32 bpb    16 bpb      8 bpb     */
-   { {32,  0}, {64,  0}, {64,  0}, {128,  0}, {128,  0} },
-   { { 0, 32}, { 0, 32}, { 0, 64}, {  0, 64}, {  0,128} },
-   { {16,  0}, {32,  0}, {32,  0}, { 64,  0}, { 64,  0} },
-   { { 0, 16}, { 0, 16}, { 0, 32}, {  0, 32}, {  0, 64} },
-   { { 8,  0}, {16,  0}, {16,  0}, { 32,  0}, { 32,  0} },
-   { { 4,  8}, { 8,  8}, { 8, 16}, { 16, 16}, { 16, 32} },
-   { { 0, 12}, { 0, 12}, { 0, 24}, {  0, 24}, {  0, 48} },
-   { { 0,  8}, { 0,  8}, { 0, 16}, {  0, 16}, {  0, 32} },
-   { { 4,  4}, { 8,  4}, { 8,  8}, { 16,  8}, { 16, 16} },
-   { { 4,  0}, { 8,  0}, { 8,  0}, { 16,  0}, { 16,  0} },
-   { { 0,  4}, { 0,  4}, { 0,  8}, {  0,  8}, {  0, 16} },
-   { { 3,  0}, { 6,  0}, { 4,  4}, {  8,  4}, {  0, 12} },
-   { { 2,  0}, { 4,  0}, { 4,  0}, {  8,  0}, {  0,  8} },
-   { { 1,  0}, { 2,  0}, { 0,  4}, {  0,  4}, {  0,  4} },
-   { { 0,  0}, { 0,  0}, { 0,  0}, {  0,  0}, {  0,  0} },
+   /*   128 bpb    64 bpb    32 bpb    16 bpb      8 bpb     */
+   {{32, 0}, {64, 0}, {64, 0}, {128, 0}, {128, 0}},
+   {{0, 32}, {0, 32}, {0, 64}, {0, 64}, {0, 128}},
+   {{16, 0}, {32, 0}, {32, 0}, {64, 0}, {64, 0}},
+   {{0, 16}, {0, 16}, {0, 32}, {0, 32}, {0, 64}},
+   {{8, 0}, {16, 0}, {16, 0}, {32, 0}, {32, 0}},
+   {{4, 8}, {8, 8}, {8, 16}, {16, 16}, {16, 32}},
+   {{0, 12}, {0, 12}, {0, 24}, {0, 24}, {0, 48}},
+   {{0, 8}, {0, 8}, {0, 16}, {0, 16}, {0, 32}},
+   {{4, 4}, {8, 4}, {8, 8}, {16, 8}, {16, 16}},
+   {{4, 0}, {8, 0}, {8, 0}, {16, 0}, {16, 0}},
+   {{0, 4}, {0, 4}, {0, 8}, {0, 8}, {0, 16}},
+   {{3, 0}, {6, 0}, {4, 4}, {8, 4}, {0, 12}},
+   {{2, 0}, {4, 0}, {4, 0}, {8, 0}, {0, 8}},
+   {{1, 0}, {2, 0}, {0, 4}, {0, 4}, {0, 4}},
+   {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}},
 };
 
 static const uint8_t icl_std_y_2d_miptail_offset_el[][5][2] = {
-/*   128 bpb    64 bpb    32 bpb    16 bpb      8 bpb     */
-   { {32,  0}, {64,  0}, {64,  0}, {128,  0}, {128,   0} },
-   { { 0, 32}, { 0, 32}, { 0, 64}, {  0, 64}, {  0, 128} },
-   { {16,  0}, {32,  0}, {32,  0}, { 64,  0}, { 64,   0} },
-   { { 0, 16}, { 0, 16}, { 0, 32}, {  0, 32}, {  0,  64} },
-   { { 8,  0}, {16,  0}, {16,  0}, { 32,  0}, { 32,   0} },
-   { { 4,  8}, { 8,  8}, { 8, 16}, { 16, 16}, { 16,  32} },
-   { { 0, 12}, { 0, 12}, { 0, 24}, {  0, 24}, {  0,  48} },
-   { { 0,  8}, { 0,  8}, { 0, 16}, {  0, 16}, {  0,  32} },
-   { { 4,  4}, { 8,  4}, { 8,  8}, { 16,  8}, { 16,  16} },
-   { { 4,  0}, { 8,  0}, { 8,  0}, { 16,  0}, { 16,   0} },
-   { { 0,  4}, { 0,  4}, { 0,  8}, {  0,  8}, {  0,  16} },
-   { { 0,  0}, { 0,  0}, { 0,  0}, {  0,  0}, {  0,   0} },
-   { { 1,  0}, { 2,  0}, { 0,  4}, {  0,  4}, {  0,   4} },
-   { { 2,  0}, { 4,  0}, { 4,  0}, {  8,  0}, {  0,   8} },
-   { { 3,  0}, { 6,  0}, { 4,  4}, {  8,  4}, {  0,  12} },
+   /*   128 bpb    64 bpb    32 bpb    16 bpb      8 bpb     */
+   {{32, 0}, {64, 0}, {64, 0}, {128, 0}, {128, 0}},
+   {{0, 32}, {0, 32}, {0, 64}, {0, 64}, {0, 128}},
+   {{16, 0}, {32, 0}, {32, 0}, {64, 0}, {64, 0}},
+   {{0, 16}, {0, 16}, {0, 32}, {0, 32}, {0, 64}},
+   {{8, 0}, {16, 0}, {16, 0}, {32, 0}, {32, 0}},
+   {{4, 8}, {8, 8}, {8, 16}, {16, 16}, {16, 32}},
+   {{0, 12}, {0, 12}, {0, 24}, {0, 24}, {0, 48}},
+   {{0, 8}, {0, 8}, {0, 16}, {0, 16}, {0, 32}},
+   {{4, 4}, {8, 4}, {8, 8}, {16, 8}, {16, 16}},
+   {{4, 0}, {8, 0}, {8, 0}, {16, 0}, {16, 0}},
+   {{0, 4}, {0, 4}, {0, 8}, {0, 8}, {0, 16}},
+   {{0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}},
+   {{1, 0}, {2, 0}, {0, 4}, {0, 4}, {0, 4}},
+   {{2, 0}, {4, 0}, {4, 0}, {8, 0}, {0, 8}},
+   {{3, 0}, {6, 0}, {4, 4}, {8, 4}, {0, 12}},
 };
 
 static const uint8_t skl_std_y_3d_miptail_offset_el[][5][3] = {
-/*    128 bpb     64 bpb      32 bpb        16 bpb        8 bpb      */
-   { {8, 0, 0}, {16, 0, 0}, {16,  0, 0}, {16,  0,  0}, {32,  0,  0} },
-   { {0, 8, 0}, { 0, 8, 0}, { 0, 16, 0}, { 0, 16,  0}, { 0, 16,  0} },
-   { {0, 0, 8}, { 0, 0, 8}, { 0,  0, 8}, { 0,  0, 16}, { 0,  0, 16} },
-   { {4, 0, 0}, { 8, 0, 0}, { 8,  0, 0}, { 8,  0,  0}, {16,  0,  0} },
-   { {0, 4, 0}, { 0, 4, 0}, { 0,  8, 0}, { 0,  8,  0}, { 0,  8,  0} },
-   { {0, 0, 4}, { 0, 0, 4}, { 0,  0, 4}, { 0,  0,  8}, { 0,  0,  8} },
-   { {3, 0, 0}, { 6, 0, 0}, { 4,  4, 0}, { 0,  4,  4}, { 0,  4,  4} },
-   { {2, 0, 0}, { 4, 0, 0}, { 0,  4, 0}, { 0,  4,  0}, { 0,  4,  0} },
-   { {1, 0, 3}, { 2, 0, 3}, { 4,  0, 3}, { 0,  0,  7}, { 0,  0,  7} },
-   { {1, 0, 2}, { 2, 0, 2}, { 4,  0, 2}, { 0,  0,  6}, { 0,  0,  6} },
-   { {1, 0, 1}, { 2, 0, 1}, { 4,  0, 1}, { 0,  0,  5}, { 0,  0,  5} },
-   { {1, 0, 0}, { 2, 0, 0}, { 4,  0, 0}, { 0,  0,  4}, { 0,  0,  4} },
-   { {0, 0, 3}, { 0, 0, 3}, { 0,  0, 3}, { 0,  0,  3}, { 0,  0,  3} },
-   { {0, 0, 2}, { 0, 0, 2}, { 0,  0, 2}, { 0,  0,  2}, { 0,  0,  2} },
-   { {0, 0, 1}, { 0, 0, 1}, { 0,  0, 1}, { 0,  0,  1}, { 0,  0,  1} },
-   { {0, 0, 0}, { 0, 0, 0}, { 0,  0, 0}, { 0,  0,  0}, { 0,  0,  0} },
+   /*    128 bpb     64 bpb      32 bpb        16 bpb        8 bpb      */
+   {{8, 0, 0}, {16, 0, 0}, {16, 0, 0}, {16, 0, 0}, {32, 0, 0}},
+   {{0, 8, 0}, {0, 8, 0}, {0, 16, 0}, {0, 16, 0}, {0, 16, 0}},
+   {{0, 0, 8}, {0, 0, 8}, {0, 0, 8}, {0, 0, 16}, {0, 0, 16}},
+   {{4, 0, 0}, {8, 0, 0}, {8, 0, 0}, {8, 0, 0}, {16, 0, 0}},
+   {{0, 4, 0}, {0, 4, 0}, {0, 8, 0}, {0, 8, 0}, {0, 8, 0}},
+   {{0, 0, 4}, {0, 0, 4}, {0, 0, 4}, {0, 0, 8}, {0, 0, 8}},
+   {{3, 0, 0}, {6, 0, 0}, {4, 4, 0}, {0, 4, 4}, {0, 4, 4}},
+   {{2, 0, 0}, {4, 0, 0}, {0, 4, 0}, {0, 4, 0}, {0, 4, 0}},
+   {{1, 0, 3}, {2, 0, 3}, {4, 0, 3}, {0, 0, 7}, {0, 0, 7}},
+   {{1, 0, 2}, {2, 0, 2}, {4, 0, 2}, {0, 0, 6}, {0, 0, 6}},
+   {{1, 0, 1}, {2, 0, 1}, {4, 0, 1}, {0, 0, 5}, {0, 0, 5}},
+   {{1, 0, 0}, {2, 0, 0}, {4, 0, 0}, {0, 0, 4}, {0, 0, 4}},
+   {{0, 0, 3}, {0, 0, 3}, {0, 0, 3}, {0, 0, 3}, {0, 0, 3}},
+   {{0, 0, 2}, {0, 0, 2}, {0, 0, 2}, {0, 0, 2}, {0, 0, 2}},
+   {{0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}, {0, 0, 1}},
+   {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}},
 };
 
 static const uint8_t icl_std_y_3d_miptail_offset_el[][5][3] = {
-/*    128 bpb     64 bpb      32 bpb        16 bpb        8 bpb      */
-   { {8, 0, 0}, {16, 0, 0}, {16,  0, 0}, {16,  0,  0}, {32,  0,  0} },
-   { {0, 8, 0}, { 0, 8, 0}, { 0, 16, 0}, { 0, 16,  0}, { 0, 16,  0} },
-   { {0, 0, 8}, { 0, 0, 8}, { 0,  0, 8}, { 0,  0, 16}, { 0,  0, 16} },
-   { {4, 0, 0}, { 8, 0, 0}, { 8,  0, 0}, { 8,  0,  0}, {16,  0,  0} },
-   { {0, 4, 0}, { 0, 4, 0}, { 0,  8, 0}, { 0,  8,  0}, { 0,  8,  0} },
-   { {2, 0, 4}, { 4, 0, 4}, { 4,  0, 4}, { 4,  0,  8}, { 8,  0,  8} },
-   { {0, 2, 4}, { 0, 2, 4}, { 0,  4, 4}, { 0,  4,  8}, { 0,  4,  8} },
-   { {0, 0, 4}, { 0, 0, 4}, { 0,  0, 4}, { 0,  0,  8}, { 0,  0,  8} },
-   { {2, 2, 0}, { 4, 2, 0}, { 4,  4, 0}, { 4,  4,  0}, { 8,  4,  0} },
-   { {2, 0, 0}, { 4, 0, 0}, { 4,  0, 0}, { 4,  0,  0}, { 8,  0,  0} },
-   { {0, 2, 0}, { 0, 2, 0}, { 0,  4, 0}, { 0,  4,  0}, { 0,  4,  0} },
-   { {1, 0, 2}, { 2, 0, 2}, { 2,  0, 2}, { 2,  0,  4}, { 4,  0,  4} },
-   { {0, 0, 2}, { 0, 0, 2}, { 0,  0, 2}, { 0,  0,  4}, { 0,  0,  4} },
-   { {1, 0, 0}, { 2, 0, 0}, { 2,  0, 0}, { 2,  0,  0}, { 4,  0,  0} },
-   { {0, 0, 0}, { 0, 0, 0}, { 0,  0, 0}, { 0,  0,  0}, { 0,  0,  0} },
+   /*    128 bpb     64 bpb      32 bpb        16 bpb        8 bpb      */
+   {{8, 0, 0}, {16, 0, 0}, {16, 0, 0}, {16, 0, 0}, {32, 0, 0}},
+   {{0, 8, 0}, {0, 8, 0}, {0, 16, 0}, {0, 16, 0}, {0, 16, 0}},
+   {{0, 0, 8}, {0, 0, 8}, {0, 0, 8}, {0, 0, 16}, {0, 0, 16}},
+   {{4, 0, 0}, {8, 0, 0}, {8, 0, 0}, {8, 0, 0}, {16, 0, 0}},
+   {{0, 4, 0}, {0, 4, 0}, {0, 8, 0}, {0, 8, 0}, {0, 8, 0}},
+   {{2, 0, 4}, {4, 0, 4}, {4, 0, 4}, {4, 0, 8}, {8, 0, 8}},
+   {{0, 2, 4}, {0, 2, 4}, {0, 4, 4}, {0, 4, 8}, {0, 4, 8}},
+   {{0, 0, 4}, {0, 0, 4}, {0, 0, 4}, {0, 0, 8}, {0, 0, 8}},
+   {{2, 2, 0}, {4, 2, 0}, {4, 4, 0}, {4, 4, 0}, {8, 4, 0}},
+   {{2, 0, 0}, {4, 0, 0}, {4, 0, 0}, {4, 0, 0}, {8, 0, 0}},
+   {{0, 2, 0}, {0, 2, 0}, {0, 4, 0}, {0, 4, 0}, {0, 4, 0}},
+   {{1, 0, 2}, {2, 0, 2}, {2, 0, 2}, {2, 0, 4}, {4, 0, 4}},
+   {{0, 0, 2}, {0, 0, 2}, {0, 0, 2}, {0, 0, 4}, {0, 0, 4}},
+   {{1, 0, 0}, {2, 0, 0}, {2, 0, 0}, {2, 0, 0}, {4, 0, 0}},
+   {{0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}, {0, 0, 0}},
 };
 
 static const uint8_t acm_tile64_3d_miptail_offset_el[][5][3] = {
-/*    128 bpb     64 bpb      32 bpb        16 bpb        8 bpb      */
-   { {8, 0, 0}, {16, 0, 0}, {16,  0, 0}, {16,  0,  0}, {32,  0,  0}, },
-   { {0, 8, 0}, { 0, 8, 0}, { 0, 16, 0}, { 0, 16,  0}, { 0, 16,  0}, },
-   { {0, 0, 8}, { 0, 0, 8}, { 0,  0, 8}, { 0,  0, 16}, { 0,  0, 16}, },
-   { {4, 0, 0}, { 8, 0, 0}, { 8,  0, 0}, { 8,  0,  0}, {16,  0,  0}, },
-   { {0, 4, 0}, { 0, 4, 0}, { 0,  8, 0}, { 0,  8,  0}, { 0,  8,  0}, },
-   { {2, 0, 4}, { 4, 0, 4}, { 4,  0, 4}, { 0,  4,  8}, { 0,  4,  8}, },
-   { {1, 0, 4}, { 2, 0, 4}, { 0,  4, 4}, { 0,  0, 12}, { 0,  0, 12}, },
-   { {0, 0, 4}, { 0, 0, 4}, { 0,  0, 4}, { 0,  0,  8}, { 0,  0,  8}, },
-   { {3, 0, 0}, { 6, 0, 0}, { 4,  4, 0}, { 0,  4,  4}, { 0,  4,  4}, },
-   { {2, 0, 0}, { 4, 0, 0}, { 4,  0, 0}, { 0,  4,  0}, { 0,  4,  0}, },
-   { {1, 0, 0}, { 2, 0, 0}, { 0,  4, 0}, { 0,  0,  4}, { 0,  0,  4}, },
-   { {0, 0, 0}, { 0, 0, 0}, { 0,  0, 0}, { 0,  0,  0}, { 0,  0,  0}, },
-   { {0, 0, 1}, { 0, 0, 1}, { 0,  0, 1}, { 0,  0,  1}, { 0,  0,  1}, },
-   { {0, 0, 2}, { 0, 0, 2}, { 0,  0, 2}, { 0,  0,  2}, { 0,  0,  2}, },
-   { {0, 0, 3}, { 0, 0, 3}, { 0,  0, 3}, { 0,  0,  3}, { 0,  0,  3}, },
+   /*    128 bpb     64 bpb      32 bpb        16 bpb        8 bpb      */
+   {
+      {8, 0, 0},
+      {16, 0, 0},
+      {16, 0, 0},
+      {16, 0, 0},
+      {32, 0, 0},
+   },
+   {
+      {0, 8, 0},
+      {0, 8, 0},
+      {0, 16, 0},
+      {0, 16, 0},
+      {0, 16, 0},
+   },
+   {
+      {0, 0, 8},
+      {0, 0, 8},
+      {0, 0, 8},
+      {0, 0, 16},
+      {0, 0, 16},
+   },
+   {
+      {4, 0, 0},
+      {8, 0, 0},
+      {8, 0, 0},
+      {8, 0, 0},
+      {16, 0, 0},
+   },
+   {
+      {0, 4, 0},
+      {0, 4, 0},
+      {0, 8, 0},
+      {0, 8, 0},
+      {0, 8, 0},
+   },
+   {
+      {2, 0, 4},
+      {4, 0, 4},
+      {4, 0, 4},
+      {0, 4, 8},
+      {0, 4, 8},
+   },
+   {
+      {1, 0, 4},
+      {2, 0, 4},
+      {0, 4, 4},
+      {0, 0, 12},
+      {0, 0, 12},
+   },
+   {
+      {0, 0, 4},
+      {0, 0, 4},
+      {0, 0, 4},
+      {0, 0, 8},
+      {0, 0, 8},
+   },
+   {
+      {3, 0, 0},
+      {6, 0, 0},
+      {4, 4, 0},
+      {0, 4, 4},
+      {0, 4, 4},
+   },
+   {
+      {2, 0, 0},
+      {4, 0, 0},
+      {4, 0, 0},
+      {0, 4, 0},
+      {0, 4, 0},
+   },
+   {
+      {1, 0, 0},
+      {2, 0, 0},
+      {0, 4, 0},
+      {0, 0, 4},
+      {0, 0, 4},
+   },
+   {
+      {0, 0, 0},
+      {0, 0, 0},
+      {0, 0, 0},
+      {0, 0, 0},
+      {0, 0, 0},
+   },
+   {
+      {0, 0, 1},
+      {0, 0, 1},
+      {0, 0, 1},
+      {0, 0, 1},
+      {0, 0, 1},
+   },
+   {
+      {0, 0, 2},
+      {0, 0, 2},
+      {0, 0, 2},
+      {0, 0, 2},
+      {0, 0, 2},
+   },
+   {
+      {0, 0, 3},
+      {0, 0, 3},
+      {0, 0, 3},
+      {0, 0, 3},
+      {0, 0, 3},
+   },
 };
 
 #define U(val) ISL_ADDR_SWIZ_U(val)
@@ -693,9 +783,13 @@ static const uint8_t acm_tile64_3d_miptail_offset_el[][5][3] = {
 #define R(val) ISL_ADDR_SWIZ_R(val)
 #define S(val) ISL_ADDR_SWIZ_S(val)
 #define REV12(_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11) \
-   { _11, _10, _9, _8, _7, _6, _5, _4, _3, _2, _1, _0 }
+   {                                                            \
+      _11, _10, _9, _8, _7, _6, _5, _4, _3, _2, _1, _0          \
+   }
 #define REV16(_0, _1, _2, _3, _4, _5, _6, _7, _8, _9, _10, _11, _12, _13, _14, _15) \
-   { _15, _14, _13, _12, _11, _10, _9, _8, _7, _6, _5, _4, _3, _2, _1, _0 }
+   {                                                                                \
+      _15, _14, _13, _12, _11, _10, _9, _8, _7, _6, _5, _4, _3, _2, _1, _0          \
+   }
 
 /* The following swizzles are described in :
  *
@@ -704,78 +798,60 @@ static const uint8_t acm_tile64_3d_miptail_offset_el[][5][3] = {
  * BSpec 770
  */
 static const uint8_t tilex_swiz[12] = REV12(
-   V(2), V(1), V(0), U(8), U(7), U(6), U(5), U(4), U(3), U(2), U(1), U(0)
-);
+   V(2), V(1), V(0), U(8), U(7), U(6), U(5), U(4), U(3), U(2), U(1), U(0));
 
 static const uint8_t tiley_swiz[12] = REV12(
-   U(6), U(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   U(6), U(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tilew_swiz[12] = REV12(
-   U(5), U(4), U(3), V(5), V(4), V(3), V(2), U(2), V(1), U(1), V(0), U(0)
-);
+   U(5), U(4), U(3), V(5), V(4), V(3), V(2), U(2), V(1), U(1), V(0), U(0));
 
 static const uint8_t tile_ysyf_2d_128_64bpp_swiz[16] = REV16(
-   U(9), V(5), U(8), V(4), U(7), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   U(9), V(5), U(8), V(4), U(7), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ysyf_2d_32_16bpp_swiz[16] = REV16(
-   U(8), V(6), U(7), V(5), U(6), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   U(8), V(6), U(7), V(5), U(6), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ysyf_2d_8bpp_swiz[16] = REV16(
-   U(7), V(7), U(6), V(6), U(5), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   U(7), V(7), U(6), V(6), U(5), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 /* BSpec 770 */
 
 static const uint8_t tile_yf_2d_128_64bpp_2msaa_swiz[12] = REV12(
-   S(0), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(0), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_32_16bpp_2msaa_swiz[12] = REV12(
-   S(0), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(0), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_8bpp_2msaa_swiz[12] = REV12(
-   S(0), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(0), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_128_64bpp_4msaa_swiz[12] = REV12(
-   S(1), S(0), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(1), S(0), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_32_16bpp_4msaa_swiz[12] = REV12(
-   S(1), S(0), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(1), S(0), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_8bpp_4msaa_swiz[12] = REV12(
-   S(1), S(0), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(1), S(0), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_128_64bpp_8msaa_swiz[12] = REV12(
-   S(2), S(1), S(0), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(2), S(1), S(0), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_32_16bpp_8msaa_swiz[12] = REV12(
-   S(2), S(1), S(0), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(2), S(1), S(0), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_8bpp_8msaa_swiz[12] = REV12(
-   S(2), S(1), S(0), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(2), S(1), S(0), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_128_64bpp_16msaa_swiz[12] = REV12(
-   S(3), S(2), S(1), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(3), S(2), S(1), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_32_16bpp_16msaa_swiz[12] = REV12(
-   S(3), S(2), S(1), S(0), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(3), S(2), S(1), S(0), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_yf_2d_8bpp_16msaa_swiz[12] = REV12(
-   S(3), S(2), S(1), S(0), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(3), S(2), S(1), S(0), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 /* The following swizzles are described in :
  *
@@ -784,52 +860,40 @@ static const uint8_t tile_yf_2d_8bpp_16msaa_swiz[12] = REV12(
  * BSpec 768
  */
 static const uint8_t tile_ys_2d_128_64bpp_2msaa_swiz[16] = REV16(
-   S(0), V(5), U(8), V(4), U(7), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(0), V(5), U(8), V(4), U(7), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_32_16bpp_2msaa_swiz[16] = REV16(
-   S(0), V(6), U(7), V(5), U(6), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(0), V(6), U(7), V(5), U(6), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_8bpp_2msaa_swiz[16] = REV16(
-   S(0), V(7), U(6), V(6), U(5), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(0), V(7), U(6), V(6), U(5), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_128_64bpp_4msaa_swiz[16] = REV16(
-   S(1), S(0), U(8), V(4), U(7), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(1), S(0), U(8), V(4), U(7), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_32_16bpp_4msaa_swiz[16] = REV16(
-   S(1), S(0), U(7), V(5), U(6), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(1), S(0), U(7), V(5), U(6), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_8bpp_4msaa_swiz[16] = REV16(
-   S(1), S(0), U(6), V(6), U(5), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(1), S(0), U(6), V(6), U(5), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_128_64bpp_8msaa_swiz[16] = REV16(
-   S(2), S(1), S(0), V(4), U(7), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(2), S(1), S(0), V(4), U(7), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_32_16bpp_8msaa_swiz[16] = REV16(
-   S(2), S(1), S(0), V(5), U(6), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(2), S(1), S(0), V(5), U(6), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_8bpp_8msaa_swiz[16] = REV16(
-   S(2), S(1), S(0), V(6), U(5), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(2), S(1), S(0), V(6), U(5), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_128_64bpp_16msaa_swiz[16] = REV16(
-   S(3), S(2), S(1), S(0), U(7), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(3), S(2), S(1), S(0), U(7), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_32_16bpp_16msaa_swiz[16] = REV16(
-   S(3), S(2), S(1), S(0), U(6), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(3), S(2), S(1), S(0), U(6), V(4), U(5), V(3), U(4), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t tile_ys_2d_8bpp_16msaa_swiz[16] = REV16(
-   S(3), S(2), S(1), S(0), U(5), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   S(3), S(2), S(1), S(0), U(5), V(5), U(4), V(4), V(3), V(2), V(1), V(0), U(3), U(2), U(1), U(0));
 
 /* The following swizzles are described in :
  *
@@ -842,28 +906,22 @@ static const uint8_t tile_ys_2d_8bpp_16msaa_swiz[16] = REV16(
  */
 
 static const uint8_t skl_tile_ysyf_3d_128_64bpp_swiz[16] = REV16(
-   U(7), V(3), R(3), U(6), V(2), R(2), U(5), U(4), R(1), R(0), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   U(7), V(3), R(3), U(6), V(2), R(2), U(5), U(4), R(1), R(0), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t skl_tile_ysyf_3d_32bpp_swiz[16] = REV16(
-   U(6), V(4), R(3), U(5), V(3), R(2), U(4), V(2), R(1), R(0), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   U(6), V(4), R(3), U(5), V(3), R(2), U(4), V(2), R(1), R(0), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t skl_tile_ysyf_3d_16_8bpp_swiz[16] = REV16(
-   U(5), V(4), R(4), U(4), V(3), R(3), V(2), R(2), R(1), R(0), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   U(5), V(4), R(4), U(4), V(3), R(3), V(2), R(2), R(1), R(0), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t icl_tile_ysyf_3d_128_64bpp_swiz[16] = REV16(
-   U(7), V(3), R(3), U(6), V(2), R(2), U(5), V(1), R(1), U(4), R(0), V(0), U(3), U(2), U(1), U(0)
-);
+   U(7), V(3), R(3), U(6), V(2), R(2), U(5), V(1), R(1), U(4), R(0), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t icl_tile_ysyf_3d_32bpp_swiz[16] = REV16(
-   U(6), V(4), R(3), U(5), V(3), R(2), U(4), V(2), R(1), U(3), V(1), V(0), R(0), U(2), U(1), U(0)
-);
+   U(6), V(4), R(3), U(5), V(3), R(2), U(4), V(2), R(1), U(3), V(1), V(0), R(0), U(2), U(1), U(0));
 
 static const uint8_t icl_tile_ysyf_3d_16_8bpp_swiz[16] = REV16(
-   U(5), V(4), R(4), U(4), V(3), R(3), U(3), V(2), R(2), U(2), V(1), V(0), R(1), R(0), U(1), U(0)
-);
+   U(5), V(4), R(4), U(4), V(3), R(3), U(3), V(2), R(2), U(2), V(1), V(0), R(1), R(0), U(1), U(0));
 
 /* The following swizzles are described in :
  *
@@ -872,60 +930,46 @@ static const uint8_t icl_tile_ysyf_3d_16_8bpp_swiz[16] = REV16(
  * BSpec 44635
  */
 static const uint8_t tile4_swiz[12] = REV12(
-   V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_2d_128_64bpp_swiz[16] = REV16(
-   V(5), U(9), U(8), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(5), U(9), U(8), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_2d_32_16bpp_swiz[16] = REV16(
-   V(6), V(5), U(8), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(6), V(5), U(8), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_2d_8bpp_swiz[16] = REV16(
-   V(7), V(6), V(5), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(7), V(6), V(5), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_2d_128_64bpp_2msaa_swiz[16] = REV16(
-   V(5), U(8), U(7), U(6), V(4), V(3), U(5), V(2), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(5), U(8), U(7), U(6), V(4), V(3), U(5), V(2), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_2d_32_16bpp_2msaa_swiz[16] = REV16(
-   V(6), V(5), U(7), U(6), V(4), V(3), U(5), V(2), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(6), V(5), U(7), U(6), V(4), V(3), U(5), V(2), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_2d_8bpp_2msaa_swiz[16] = REV16(
-   V(7), V(6), V(5), U(6), V(4), V(3), U(5), V(2), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(7), V(6), V(5), U(6), V(4), V(3), U(5), V(2), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_2d_128_64bpp_16_8_4msaa_swiz[16] = REV16(
-   V(4), U(8), U(7), U(6), V(3), V(2), U(5), S(1), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(4), U(8), U(7), U(6), V(3), V(2), U(5), S(1), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_2d_32_16bpp_16_8_4msaa_swiz[16] = REV16(
-   V(5), V(4), U(7), U(6), V(3), V(2), U(5), S(1), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(5), V(4), U(7), U(6), V(3), V(2), U(5), S(1), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_2d_8bpp_16_8_4msaa_swiz[16] = REV16(
-   V(6), V(5), V(4), U(6), V(3), V(2), U(5), S(1), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(6), V(5), V(4), U(6), V(3), V(2), U(5), S(1), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_3d_128_64bpp_swiz[16] = REV16(
-   R(3), R(2), V(3), U(7), U(6), U(5), R(1), V(2), R(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   R(3), R(2), V(3), U(7), U(6), U(5), R(1), V(2), R(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_3d_32bpp_swiz[16] = REV16(
-   R(3), R(2), V(4), U(6), V(3), U(5), R(1), V(2), R(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   R(3), R(2), V(4), U(6), V(3), U(5), R(1), V(2), R(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_3d_16bpp_swiz[16] = REV16(
-   R(4), R(3), R(2), V(4), V(3), U(5), R(1), V(2), R(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   R(4), R(3), R(2), V(4), V(3), U(5), R(1), V(2), R(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t acm_tile64_3d_8bpp_swiz[16] = REV16(
-   R(4), R(3), R(2), U(5), V(4), V(3), R(1), V(2), R(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   R(4), R(3), R(2), U(5), V(4), V(3), R(1), V(2), R(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 /* The following swizzles are described in :
  *
@@ -933,76 +977,58 @@ static const uint8_t acm_tile64_3d_8bpp_swiz[16] = REV16(
  */
 
 static const uint8_t xe2_tile64_2d_128_64bpp_swiz[16] = REV16(
-   V(5), U(9), U(8), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(5), U(9), U(8), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_32_16bpp_swiz[16] = REV16(
-   V(6), V(5), U(8), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(6), V(5), U(8), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_8bpp_swiz[16] = REV16(
-   V(7), V(6), V(5), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(7), V(6), V(5), U(7), V(4), V(3), U(6), V(2), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_128bpp_2msaa_swiz[16] = REV16(
-   V(4), U(9), U(8), U(7), V(3), V(2), U(6), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(4), U(9), U(8), U(7), V(3), V(2), U(6), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_64bpp_2msaa_swiz[16] = REV16(
-   V(5), U(8), U(7), U(6), V(4), V(3), U(5), V(2), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(5), U(8), U(7), U(6), V(4), V(3), U(5), V(2), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_32_16bpp_2msaa_swiz[16] = REV16(
-   V(6), V(5), V(4), U(7), V(3), V(2), U(6), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(6), V(5), V(4), U(7), V(3), V(2), U(6), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_8bpp_2msaa_swiz[16] = REV16(
-   V(7), V(6), V(5), V(4), V(3), V(2), U(6), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(7), V(6), V(5), V(4), V(3), V(2), U(6), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_128_64bpp_4msaa_swiz[16] = REV16(
-   V(4), U(8), U(7), U(6), V(3), V(2), S(1), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(4), U(8), U(7), U(6), V(3), V(2), S(1), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_32_16bpp_4msaa_swiz[16] = REV16(
-   V(5), V(4), U(7), U(6), V(3), V(2), S(1), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(5), V(4), U(7), U(6), V(3), V(2), S(1), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_8bpp_4msaa_swiz[16] = REV16(
-   V(6), V(5), V(4), U(6), V(3), V(2), S(1), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(6), V(5), V(4), U(6), V(3), V(2), S(1), S(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_128_64_32bpp_8msaa_swiz[16] = REV16(
-   V(4), V(3), U(7), U(6), V(2), U(5), S(2), S(1), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(4), V(3), U(7), U(6), V(2), U(5), S(2), S(1), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_16_8bpp_8msaa_swiz[16] = REV16(
-   V(5), V(4), V(3), U(6), V(2), U(5), S(2), S(1), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(5), V(4), V(3), U(6), V(2), U(5), S(2), S(1), S(0), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_128bpp_16msaa_swiz[16] = REV16(
-   V(3), U(7), U(6), U(5), V(2), U(4), S(3), S(2), S(1), S(0), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(3), U(7), U(6), U(5), V(2), U(4), S(3), S(2), S(1), S(0), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_64_32_16bpp_16msaa_swiz[16] = REV16(
-   V(4), V(3), U(6), U(5), V(2), U(4), S(3), S(2), S(1), S(0), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(4), V(3), U(6), U(5), V(2), U(4), S(3), S(2), S(1), S(0), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_2d_8bpp_16msaa_swiz[16] = REV16(
-   V(5), V(4), V(3), U(5), V(2), U(4), S(3), S(2), S(1), S(0), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   V(5), V(4), V(3), U(5), V(2), U(4), S(3), S(2), S(1), S(0), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_3d_128_64bpp_swiz[16] = REV16(
-   R(3), R(2), V(3), U(7), U(6), V(2), R(1), R(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   R(3), R(2), V(3), U(7), U(6), V(2), R(1), R(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_3d_32bpp_swiz[16] = REV16(
-   R(3), R(2), V(4), U(6), V(3), V(2), R(1), R(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   R(3), R(2), V(4), U(6), V(3), V(2), R(1), R(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 static const uint8_t xe2_tile64_3d_16_8bpp_swiz[16] = REV16(
-   R(4), R(3), R(2), V(4), V(3), V(2), R(1), R(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0)
-);
+   R(4), R(3), R(2), V(4), V(3), V(2), R(1), R(0), U(5), U(4), V(1), V(0), U(3), U(2), U(1), U(0));
 
 #undef U
 #undef V
@@ -1085,8 +1111,7 @@ tiling_max_mip_tail(enum isl_tiling tiling,
    }
 
    assert(dim != ISL_SURF_DIM_1D);
-   const int num_rows = dim == ISL_SURF_DIM_2D ? num_2d_table_rows :
-                                                 num_3d_table_rows;
+   const int num_rows = dim == ISL_SURF_DIM_2D ? num_2d_table_rows : num_3d_table_rows;
    return num_rows - isl_get_miptail_base_row(tiling);
 }
 
@@ -1169,20 +1194,20 @@ isl_tiling_get_info(enum isl_tiling tiling,
       return;
    }
 
-#define SET_SWIZ(swizzle, bit_count)                                    \
-      do {                                                              \
-         assert(bs > 0);                                                \
-         isl_tile_extent _tile_extent =                                 \
-            isl_swizzle_get_tile_coefficients(swizzle, bit_count, bs);  \
-         logical_el = (struct isl_extent4d) {                           \
-            .w = (1 << _tile_extent.w) / bs,                            \
-            .h = (1 << _tile_extent.h),                                 \
-            .d = (1 << _tile_extent.d),                                 \
-            .a = (1 << _tile_extent.a),                                 \
-         };                                                             \
-         swiz = swizzle;                                                \
-         swiz_count = bit_count;                                        \
-      } while (0)
+#define SET_SWIZ(swizzle, bit_count)                                \
+   do {                                                             \
+      assert(bs > 0);                                               \
+      isl_tile_extent _tile_extent =                                \
+         isl_swizzle_get_tile_coefficients(swizzle, bit_count, bs); \
+      logical_el = (struct isl_extent4d){                           \
+         .w = (1 << _tile_extent.w) / bs,                           \
+         .h = (1 << _tile_extent.h),                                \
+         .d = (1 << _tile_extent.d),                                \
+         .a = (1 << _tile_extent.a),                                \
+      };                                                            \
+      swiz = swizzle;                                               \
+      swiz_count = bit_count;                                       \
+   } while (0)
 
    switch (tiling) {
    case ISL_TILING_LINEAR:
@@ -1274,7 +1299,7 @@ isl_tiling_get_info(enum isl_tiling tiling,
       const uint32_t tiling_bits = is_Ys ? 16 : 12;
 
 #define YS_OR_YF(_name) \
-      is_Ys ? tile_ys_##_name : tile_yf_##_name
+   is_Ys ? tile_ys_##_name : tile_yf_##_name
 
       switch (dim) {
       case ISL_SURF_DIM_2D: {
@@ -1321,10 +1346,11 @@ isl_tiling_get_info(enum isl_tiling tiling,
       }
 
       case ISL_SURF_DIM_3D:
-#define ICL_OR_SKL(_name) \
-         ((tiling == ISL_TILING_SKL_Ys || \
-           tiling == ISL_TILING_SKL_Yf) ? \
-          skl_##_name : icl_##_name)
+#define ICL_OR_SKL(_name)           \
+   ((tiling == ISL_TILING_SKL_Ys || \
+     tiling == ISL_TILING_SKL_Yf)   \
+       ? skl_##_name                \
+       : icl_##_name)
          switch (format_bpb) {
          case 128:
          case 64:
@@ -1357,16 +1383,16 @@ isl_tiling_get_info(enum isl_tiling tiling,
       if (dim == ISL_SURF_DIM_3D) {
          switch (format_bpb) {
          case 128:
-         case  64:
+         case 64:
             SET_SWIZ(acm_tile64_3d_128_64bpp_swiz, 16);
             break;
-         case  32:
+         case 32:
             SET_SWIZ(acm_tile64_3d_32bpp_swiz, 16);
             break;
-         case  16:
+         case 16:
             SET_SWIZ(acm_tile64_3d_16bpp_swiz, 16);
             break;
-         case   8:
+         case 8:
             SET_SWIZ(acm_tile64_3d_8bpp_swiz, 16);
             break;
          default:
@@ -1407,19 +1433,18 @@ isl_tiling_get_info(enum isl_tiling tiling,
           * Surfaces using the IMS layout will use the mapping for 1x MSAA.
           */
          const uint32_t sample_idx =
-            (msaa_layout == ISL_MSAA_LAYOUT_INTERLEAVED) ? 0 :
-            (ffs(samples) - 1);
+            (msaa_layout == ISL_MSAA_LAYOUT_INTERLEAVED) ? 0 : (ffs(samples) - 1);
 
          switch (format_bpb) {
          case 128:
-         case  64:
+         case 64:
             SET_SWIZ(_128_64bpp_swiz[sample_idx], 16);
             break;
-         case  32:
-         case  16:
+         case 32:
+         case 16:
             SET_SWIZ(_32_16bpp_swiz[sample_idx], 16);
             break;
-         case   8:
+         case 8:
             SET_SWIZ(_8bpp_swiz[sample_idx], 16);
             break;
          default:
@@ -1436,14 +1461,14 @@ isl_tiling_get_info(enum isl_tiling tiling,
       if (dim == ISL_SURF_DIM_3D) {
          switch (format_bpb) {
          case 128:
-         case  64:
+         case 64:
             SET_SWIZ(xe2_tile64_3d_128_64bpp_swiz, 16);
             break;
-         case  32:
+         case 32:
             SET_SWIZ(xe2_tile64_3d_32bpp_swiz, 16);
             break;
-         case  16:
-         case   8:
+         case 16:
+         case 8:
             SET_SWIZ(xe2_tile64_3d_16_8bpp_swiz, 16);
             break;
          default:
@@ -1453,14 +1478,14 @@ isl_tiling_get_info(enum isl_tiling tiling,
          if (samples == 1 || msaa_layout == ISL_MSAA_LAYOUT_INTERLEAVED) {
             switch (format_bpb) {
             case 128:
-            case  64:
+            case 64:
                SET_SWIZ(xe2_tile64_2d_128_64bpp_swiz, 16);
                break;
-            case  32:
-            case  16:
+            case 32:
+            case 16:
                SET_SWIZ(xe2_tile64_2d_32_16bpp_swiz, 16);
                break;
-            case   8:
+            case 8:
                SET_SWIZ(xe2_tile64_2d_8bpp_swiz, 16);
                break;
             default:
@@ -1471,14 +1496,14 @@ isl_tiling_get_info(enum isl_tiling tiling,
             case 128:
                SET_SWIZ(xe2_tile64_2d_128bpp_2msaa_swiz, 16);
                break;
-            case  64:
+            case 64:
                SET_SWIZ(xe2_tile64_2d_64bpp_2msaa_swiz, 16);
                break;
-            case  32:
-            case  16:
+            case 32:
+            case 16:
                SET_SWIZ(xe2_tile64_2d_32_16bpp_2msaa_swiz, 16);
                break;
-            case   8:
+            case 8:
                SET_SWIZ(xe2_tile64_2d_8bpp_2msaa_swiz, 16);
                break;
             default:
@@ -1487,45 +1512,48 @@ isl_tiling_get_info(enum isl_tiling tiling,
          } else if (samples == 4) {
             switch (format_bpb) {
             case 128:
-            case  64:
+            case 64:
                SET_SWIZ(xe2_tile64_2d_128_64bpp_4msaa_swiz, 16);
                break;
-            case  32:
-            case  16:
+            case 32:
+            case 16:
                SET_SWIZ(xe2_tile64_2d_32_16bpp_4msaa_swiz, 16);
                break;
-            case   8:
+            case 8:
                SET_SWIZ(xe2_tile64_2d_8bpp_4msaa_swiz, 16);
                break;
-            default: unreachable("Unsupported format size.");
+            default:
+               unreachable("Unsupported format size.");
             }
          } else if (samples == 8) {
             switch (format_bpb) {
             case 128:
-            case  64:
-            case  32:
+            case 64:
+            case 32:
                SET_SWIZ(xe2_tile64_2d_128_64_32bpp_8msaa_swiz, 16);
                break;
-            case  16:
-            case   8:
+            case 16:
+            case 8:
                SET_SWIZ(xe2_tile64_2d_16_8bpp_8msaa_swiz, 16);
                break;
-            default: unreachable("Unsupported format size.");
+            default:
+               unreachable("Unsupported format size.");
             }
          } else if (samples == 16) {
             switch (format_bpb) {
             case 128:
                SET_SWIZ(xe2_tile64_2d_128bpp_16msaa_swiz, 16);
                break;
-            case  64:
-            case  32:
-            case  16:
+            case 64:
+            case 32:
+            case 16:
                SET_SWIZ(xe2_tile64_2d_64_32_16bpp_16msaa_swiz, 16);
                break;
-            case   8:
+            case 8:
                SET_SWIZ(xe2_tile64_2d_8bpp_16msaa_swiz, 16);
                break;
-            default: unreachable("Unsupported format size.");
+            default:
+               unreachable("Unsupported format size.");
             }
          }
       }
@@ -1573,7 +1601,7 @@ isl_tiling_get_info(enum isl_tiling tiling,
 
 #undef SET_SWIZ
 
-   *tile_info = (struct isl_tile_info) {
+   *tile_info = (struct isl_tile_info){
       .tiling = tiling,
       .format_bpb = format_bpb,
       .logical_extent_el = logical_el,
@@ -1590,9 +1618,9 @@ isl_color_value_is_zero(union isl_color_value value,
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(format);
 
-#define RETURN_FALSE_IF_NOT_0(c, i) \
+#define RETURN_FALSE_IF_NOT_0(c, i)                \
    if (fmtl->channels.c.bits && value.u32[i] != 0) \
-      return false
+   return false
 
    RETURN_FALSE_IF_NOT_0(r, 0);
    RETURN_FALSE_IF_NOT_0(g, 1);
@@ -1610,9 +1638,9 @@ isl_color_value_is_zero_one(union isl_color_value value,
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(format);
 
-#define RETURN_FALSE_IF_NOT_0_1(c, i, field) \
+#define RETURN_FALSE_IF_NOT_0_1(c, i, field)                                \
    if (fmtl->channels.c.bits && value.field[i] != 0 && value.field[i] != 1) \
-      return false
+   return false
 
    if (isl_format_has_int_channel(format)) {
       RETURN_FALSE_IF_NOT_0_1(r, 0, u32);
@@ -1667,13 +1695,13 @@ isl_surf_choose_tiling(const struct isl_device *dev,
       isl_gfx4_filter_tiling(dev, info, &tiling_flags);
    }
 
-   #define CHOOSE(__tiling) \
-      do { \
-         if (tiling_flags & (1u << (__tiling))) { \
-            *tiling = (__tiling); \
-            return true; \
-          } \
-      } while (0)
+#define CHOOSE(__tiling)                       \
+   do {                                        \
+      if (tiling_flags & (1u << (__tiling))) { \
+         *tiling = (__tiling);                 \
+         return true;                          \
+      }                                        \
+   } while (0)
 
    /* Of the tiling modes remaining, choose the one that offers the best
     * performance.
@@ -1741,7 +1769,7 @@ isl_surf_choose_tiling(const struct isl_device *dev,
    CHOOSE(ISL_TILING_W);
    CHOOSE(ISL_TILING_LINEAR);
 
-   #undef CHOOSE
+#undef CHOOSE
 
    /* No tiling mode accommodates the inputs. */
    assert(tiling_flags == 0);
@@ -1750,9 +1778,9 @@ isl_surf_choose_tiling(const struct isl_device *dev,
 
 static bool
 isl_choose_msaa_layout(const struct isl_device *dev,
-                 const struct isl_surf_init_info *info,
-                 enum isl_tiling tiling,
-                 enum isl_msaa_layout *msaa_layout)
+                       const struct isl_surf_init_info *info,
+                       enum isl_tiling tiling,
+                       enum isl_msaa_layout *msaa_layout)
 {
    if (ISL_GFX_VER(dev) >= 8) {
       return isl_gfx8_choose_msaa_layout(dev, info, tiling, msaa_layout);
@@ -1778,7 +1806,7 @@ isl_get_interleaved_msaa_px_size_sa(uint32_t samples)
     *    MSFMT_DEPTH_STENCIL, W_L and H_L must be adjusted as follows before
     *    proceeding: [...]
     */
-   return (struct isl_extent2d) {
+   return (struct isl_extent2d){
       .width = 1 << ((ffs(samples) - 0) / 2),
       .height = 1 << ((ffs(samples) - 1) / 2),
    };
@@ -1980,7 +2008,7 @@ isl_choose_image_alignment_el(const struct isl_device *dev,
 
    if (ISL_GFX_VERX10(dev) >= 200) {
       isl_gfx20_choose_image_alignment_el(dev, info, tile_info, dim_layout,
-                                           msaa_layout, image_align_el);
+                                          msaa_layout, image_align_el);
    } else if (ISL_GFX_VERX10(dev) >= 125) {
       isl_gfx125_choose_image_alignment_el(dev, info, tile_info, dim_layout,
                                            msaa_layout, image_align_el);
@@ -1995,7 +2023,7 @@ isl_choose_image_alignment_el(const struct isl_device *dev,
                                          msaa_layout, image_align_el);
    } else if (ISL_GFX_VER(dev) >= 7) {
       isl_gfx7_choose_image_alignment_el(dev, info, tiling, dim_layout,
-                                          msaa_layout, image_align_el);
+                                         msaa_layout, image_align_el);
    } else if (ISL_GFX_VER(dev) >= 6) {
       isl_gfx6_choose_image_alignment_el(dev, info, tiling, dim_layout,
                                          msaa_layout, image_align_el);
@@ -2095,7 +2123,7 @@ isl_calc_phys_level0_extent_sa(const struct isl_device *dev,
       case ISL_DIM_LAYOUT_GFX9_1D:
       case ISL_DIM_LAYOUT_GFX4_2D:
       case ISL_DIM_LAYOUT_GFX6_STENCIL_HIZ:
-         *phys_level0_sa = (struct isl_extent4d) {
+         *phys_level0_sa = (struct isl_extent4d){
             .w = info->width,
             .h = 1,
             .d = 1,
@@ -2117,7 +2145,7 @@ isl_calc_phys_level0_extent_sa(const struct isl_device *dev,
          assert(info->depth == 1);
          assert(info->samples == 1);
 
-         *phys_level0_sa = (struct isl_extent4d) {
+         *phys_level0_sa = (struct isl_extent4d){
             .w = info->width,
             .h = info->height,
             .d = 1,
@@ -2131,7 +2159,7 @@ isl_calc_phys_level0_extent_sa(const struct isl_device *dev,
          assert(isl_format_supports_multisampling(dev->info, info->format));
          assert(fmtl->bw == 1 && fmtl->bh == 1);
 
-         *phys_level0_sa = (struct isl_extent4d) {
+         *phys_level0_sa = (struct isl_extent4d){
             .w = info->width,
             .h = info->height,
             .d = 1,
@@ -2144,7 +2172,7 @@ isl_calc_phys_level0_extent_sa(const struct isl_device *dev,
          assert(info->levels == 1);
          assert(isl_format_supports_multisampling(dev->info, info->format));
 
-         *phys_level0_sa = (struct isl_extent4d) {
+         *phys_level0_sa = (struct isl_extent4d){
             .w = info->width,
             .h = info->height,
             .d = 1,
@@ -2174,7 +2202,7 @@ isl_calc_phys_level0_extent_sa(const struct isl_device *dev,
 
       case ISL_DIM_LAYOUT_GFX4_2D:
       case ISL_DIM_LAYOUT_GFX4_3D:
-         *phys_level0_sa = (struct isl_extent4d) {
+         *phys_level0_sa = (struct isl_extent4d){
             .w = info->width,
             .h = info->height,
             .d = info->depth,
@@ -2389,13 +2417,13 @@ isl_choose_miptail_start_level(const struct isl_device *dev,
  */
 static uint32_t
 isl_calc_array_pitch_el_rows_gfx4_2d(
-      const struct isl_device *dev,
-      const struct isl_surf_init_info *restrict info,
-      const struct isl_tile_info *tile_info,
-      const struct isl_extent3d *image_align_sa,
-      const struct isl_extent4d *phys_level0_sa,
-      enum isl_array_pitch_span array_pitch_span,
-      const struct isl_extent2d *phys_slice0_sa)
+   const struct isl_device *dev,
+   const struct isl_surf_init_info *restrict info,
+   const struct isl_tile_info *tile_info,
+   const struct isl_extent3d *image_align_sa,
+   const struct isl_extent4d *phys_level0_sa,
+   enum isl_array_pitch_span array_pitch_span,
+   const struct isl_extent2d *phys_slice0_sa)
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(info->format);
    uint32_t pitch_sa_rows = 0;
@@ -2441,8 +2469,8 @@ isl_calc_array_pitch_el_rows_gfx4_2d(
       }
 
       pitch_sa_rows = isl_align_npot(pitch_sa_rows, fmtl->bh);
-      } /* end case */
-      break;
+   } /* end case */
+   break;
    }
 
    assert(pitch_sa_rows % fmtl->bh == 0);
@@ -2506,14 +2534,14 @@ isl_calc_array_pitch_el_rows_gfx4_2d(
  */
 static void
 isl_calc_phys_slice0_extent_sa_gfx4_2d(
-      const struct isl_device *dev,
-      const struct isl_surf_init_info *restrict info,
-      const struct isl_tile_info *tile_info,
-      enum isl_msaa_layout msaa_layout,
-      const struct isl_extent3d *image_align_sa,
-      const struct isl_extent4d *phys_level0_sa,
-      uint32_t miptail_start_level,
-      struct isl_extent2d *phys_slice0_sa)
+   const struct isl_device *dev,
+   const struct isl_surf_init_info *restrict info,
+   const struct isl_tile_info *tile_info,
+   enum isl_msaa_layout msaa_layout,
+   const struct isl_extent3d *image_align_sa,
+   const struct isl_extent4d *phys_level0_sa,
+   uint32_t miptail_start_level,
+   struct isl_extent2d *phys_slice0_sa)
 {
    ASSERTED const struct isl_format_layout *fmtl =
       isl_format_get_layout(info->format);
@@ -2533,7 +2561,7 @@ isl_calc_phys_slice0_extent_sa_gfx4_2d(
        * a VkBuffer, then an arbitrary pitch may be needed to accommodate
        * VkBufferImageCopy::bufferRowLength.
        */
-      *phys_slice0_sa = (struct isl_extent2d) {
+      *phys_slice0_sa = (struct isl_extent2d){
          .w = phys_level0_sa->w,
          .h = phys_level0_sa->h,
       };
@@ -2582,7 +2610,7 @@ isl_calc_phys_slice0_extent_sa_gfx4_2d(
       }
    }
 
-   *phys_slice0_sa = (struct isl_extent2d) {
+   *phys_slice0_sa = (struct isl_extent2d){
       .w = MAX(slice_top_w, slice_bottom_w),
       .h = MAX(slice_left_h, slice_right_h),
    };
@@ -2590,16 +2618,16 @@ isl_calc_phys_slice0_extent_sa_gfx4_2d(
 
 static void
 isl_calc_phys_total_extent_el_gfx4_2d(
-      const struct isl_device *dev,
-      const struct isl_surf_init_info *restrict info,
-      const struct isl_tile_info *tile_info,
-      enum isl_msaa_layout msaa_layout,
-      const struct isl_extent3d *image_align_sa,
-      const struct isl_extent4d *phys_level0_sa,
-      enum isl_array_pitch_span array_pitch_span,
-      uint32_t miptail_start_level,
-      uint32_t *array_pitch_el_rows,
-      struct isl_extent4d *phys_total_el)
+   const struct isl_device *dev,
+   const struct isl_surf_init_info *restrict info,
+   const struct isl_tile_info *tile_info,
+   enum isl_msaa_layout msaa_layout,
+   const struct isl_extent3d *image_align_sa,
+   const struct isl_extent4d *phys_level0_sa,
+   enum isl_array_pitch_span array_pitch_span,
+   uint32_t miptail_start_level,
+   uint32_t *array_pitch_el_rows,
+   struct isl_extent4d *phys_total_el)
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(info->format);
 
@@ -2616,7 +2644,7 @@ isl_calc_phys_total_extent_el_gfx4_2d(
 
    if (isl_tiling_is_64(tile_info->tiling) ||
        isl_tiling_is_std_y(tile_info->tiling)) {
-      *phys_total_el = (struct isl_extent4d) {
+      *phys_total_el = (struct isl_extent4d){
          .w = isl_align_div_npot(phys_slice0_sa.w, fmtl->bw),
          .h = isl_align_div_npot(phys_slice0_sa.h, fmtl->bh),
          .d = isl_align_div_npot(phys_level0_sa->d, fmtl->bd),
@@ -2624,7 +2652,7 @@ isl_calc_phys_total_extent_el_gfx4_2d(
       };
    } else {
       uint32_t array_len = MAX(phys_level0_sa->d, phys_level0_sa->a);
-      *phys_total_el = (struct isl_extent4d) {
+      *phys_total_el = (struct isl_extent4d){
          .w = isl_align_div_npot(phys_slice0_sa.w, fmtl->bw),
          .h = *array_pitch_el_rows * (array_len - 1) +
               isl_align_div_npot(phys_slice0_sa.h, fmtl->bh),
@@ -2640,12 +2668,12 @@ isl_calc_phys_total_extent_el_gfx4_2d(
  */
 static void
 isl_calc_phys_total_extent_el_gfx4_3d(
-      const struct isl_device *dev,
-      const struct isl_surf_init_info *restrict info,
-      const struct isl_extent3d *image_align_sa,
-      const struct isl_extent4d *phys_level0_sa,
-      uint32_t *array_pitch_el_rows,
-      struct isl_extent4d *phys_total_el)
+   const struct isl_device *dev,
+   const struct isl_surf_init_info *restrict info,
+   const struct isl_extent3d *image_align_sa,
+   const struct isl_extent4d *phys_level0_sa,
+   uint32_t *array_pitch_el_rows,
+   struct isl_extent4d *phys_total_el)
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(info->format);
 
@@ -2692,7 +2720,7 @@ isl_calc_phys_total_extent_el_gfx4_3d(
     */
    *array_pitch_el_rows =
       isl_align_npot(phys_level0_sa->h, image_align_sa->h) / fmtl->bw;
-   *phys_total_el = (struct isl_extent4d) {
+   *phys_total_el = (struct isl_extent4d){
       .w = isl_assert_div(total_w, fmtl->bw),
       .h = isl_assert_div(total_h, fmtl->bh),
       .d = 1,
@@ -2706,13 +2734,13 @@ isl_calc_phys_total_extent_el_gfx4_3d(
  */
 static void
 isl_calc_phys_total_extent_el_gfx6_stencil_hiz(
-      const struct isl_device *dev,
-      const struct isl_surf_init_info *restrict info,
-      const struct isl_tile_info *tile_info,
-      const struct isl_extent3d *image_align_sa,
-      const struct isl_extent4d *phys_level0_sa,
-      uint32_t *array_pitch_el_rows,
-      struct isl_extent4d *phys_total_el)
+   const struct isl_device *dev,
+   const struct isl_surf_init_info *restrict info,
+   const struct isl_tile_info *tile_info,
+   const struct isl_extent3d *image_align_sa,
+   const struct isl_extent4d *phys_level0_sa,
+   uint32_t *array_pitch_el_rows,
+   struct isl_extent4d *phys_total_el)
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(info->format);
 
@@ -2755,7 +2783,7 @@ isl_calc_phys_total_extent_el_gfx6_stencil_hiz(
 
    *array_pitch_el_rows =
       isl_assert_div(isl_align(H0, image_align_sa->h), fmtl->bh);
-   *phys_total_el = (struct isl_extent4d) {
+   *phys_total_el = (struct isl_extent4d){
       .w = isl_assert_div(MAX(total_top_w, total_bottom_w), fmtl->bw),
       .h = isl_assert_div(total_h, fmtl->bh),
       .d = 1,
@@ -2769,12 +2797,12 @@ isl_calc_phys_total_extent_el_gfx6_stencil_hiz(
  */
 static void
 isl_calc_phys_total_extent_el_gfx9_1d(
-      const struct isl_device *dev,
-      const struct isl_surf_init_info *restrict info,
-      const struct isl_extent3d *image_align_sa,
-      const struct isl_extent4d *phys_level0_sa,
-      uint32_t *array_pitch_el_rows,
-      struct isl_extent4d *phys_total_el)
+   const struct isl_device *dev,
+   const struct isl_surf_init_info *restrict info,
+   const struct isl_extent3d *image_align_sa,
+   const struct isl_extent4d *phys_level0_sa,
+   uint32_t *array_pitch_el_rows,
+   struct isl_extent4d *phys_total_el)
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(info->format);
 
@@ -2794,7 +2822,7 @@ isl_calc_phys_total_extent_el_gfx9_1d(
    }
 
    *array_pitch_el_rows = 1;
-   *phys_total_el = (struct isl_extent4d) {
+   *phys_total_el = (struct isl_extent4d){
       .w = isl_assert_div(slice_w, fmtl->bw),
       .h = phys_level0_sa->array_len,
       .d = 1,
@@ -2928,7 +2956,7 @@ isl_calc_row_pitch_alignment(const struct isl_device *dev,
    if (surf_info->usage & ISL_SURF_USAGE_RENDER_TARGET_BIT) {
       if (isl_format_is_yuv(surf_info->format)) {
          alignment = 2 * bs;
-      } else  {
+      } else {
          alignment = bs;
       }
    } else {
@@ -3028,8 +3056,8 @@ pitch_in_range(uint32_t n, uint32_t bits)
 }
 
 void PRINTFLIKE(4, 5)
-_isl_notify_failure(const struct isl_surf_init_info *surf_info,
-                    const char *file, int line, const char *fmt, ...)
+   _isl_notify_failure(const struct isl_surf_init_info *surf_info,
+                       const char *file, int line, const char *fmt, ...)
 {
    if (!INTEL_DEBUG(DEBUG_ISL))
       return;
@@ -3042,52 +3070,51 @@ _isl_notify_failure(const struct isl_surf_init_info *surf_info,
    va_end(ap);
 
 #define PRINT_USAGE(bit, str) \
-            (surf_info->usage & ISL_SURF_USAGE_##bit##_BIT) ? ("+"str) : ""
+   (surf_info->usage & ISL_SURF_USAGE_##bit##_BIT) ? ("+" str) : ""
 #define PRINT_TILING(bit, str) \
-            (surf_info->tiling_flags & ISL_TILING_##bit##_BIT) ? ("+"str) : ""
+   (surf_info->tiling_flags & ISL_TILING_##bit##_BIT) ? ("+" str) : ""
 
    snprintf(msg + ret, sizeof(msg) - ret,
             " extent=%ux%ux%u dim=%s msaa=%ux levels=%u rpitch=%u fmt=%s "
             "usages=%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s "
             "tiling_flags=%s%s%s%s%s%s%s%s%s%s%s%s",
             surf_info->width, surf_info->height,
-            surf_info->dim == ISL_SURF_DIM_3D ?
-            surf_info->depth : surf_info->array_len,
-            surf_info->dim == ISL_SURF_DIM_1D ? "1d" :
-            surf_info->dim == ISL_SURF_DIM_2D ? "2d" : "3d",
+            surf_info->dim == ISL_SURF_DIM_3D ? surf_info->depth : surf_info->array_len,
+            surf_info->dim == ISL_SURF_DIM_1D ? "1d" : surf_info->dim == ISL_SURF_DIM_2D ? "2d"
+                                                                                         : "3d",
             surf_info->samples, surf_info->levels,
             surf_info->row_pitch_B,
             isl_format_get_name(surf_info->format) + strlen("ISL_FORMAT_"),
 
-            PRINT_USAGE(RENDER_TARGET,       "rt"),
-            PRINT_USAGE(DEPTH,               "depth"),
-            PRINT_USAGE(STENCIL,             "stenc"),
-            PRINT_USAGE(TEXTURE,             "tex"),
-            PRINT_USAGE(CUBE,                "cube"),
-            PRINT_USAGE(DISABLE_AUX,         "noaux"),
-            PRINT_USAGE(DISPLAY,             "disp"),
-            PRINT_USAGE(HIZ,                 "hiz"),
-            PRINT_USAGE(MCS,                 "mcs"),
-            PRINT_USAGE(CCS,                 "ccs"),
-            PRINT_USAGE(VERTEX_BUFFER,       "vb"),
-            PRINT_USAGE(INDEX_BUFFER,        "ib"),
-            PRINT_USAGE(CONSTANT_BUFFER,     "const"),
-            PRINT_USAGE(STAGING,             "stage"),
-            PRINT_USAGE(SPARSE,              "sparse"),
+            PRINT_USAGE(RENDER_TARGET, "rt"),
+            PRINT_USAGE(DEPTH, "depth"),
+            PRINT_USAGE(STENCIL, "stenc"),
+            PRINT_USAGE(TEXTURE, "tex"),
+            PRINT_USAGE(CUBE, "cube"),
+            PRINT_USAGE(DISABLE_AUX, "noaux"),
+            PRINT_USAGE(DISPLAY, "disp"),
+            PRINT_USAGE(HIZ, "hiz"),
+            PRINT_USAGE(MCS, "mcs"),
+            PRINT_USAGE(CCS, "ccs"),
+            PRINT_USAGE(VERTEX_BUFFER, "vb"),
+            PRINT_USAGE(INDEX_BUFFER, "ib"),
+            PRINT_USAGE(CONSTANT_BUFFER, "const"),
+            PRINT_USAGE(STAGING, "stage"),
+            PRINT_USAGE(SPARSE, "sparse"),
             PRINT_USAGE(NO_AUX_TT_ALIGNMENT, "no-aux-align"),
 
-            PRINT_TILING(LINEAR,         "linear"),
-            PRINT_TILING(W,              "W"),
-            PRINT_TILING(X,              "X"),
-            PRINT_TILING(Y0,             "Y0"),
-            PRINT_TILING(SKL_Yf,         "skl-Yf"),
-            PRINT_TILING(SKL_Ys,         "skl-Ys"),
-            PRINT_TILING(ICL_Yf,         "icl-Yf"),
-            PRINT_TILING(ICL_Ys,         "icl-Ys"),
-            PRINT_TILING(4,              "4"),
-            PRINT_TILING(64,             "64"),
-            PRINT_TILING(HIZ,            "hiz"),
-            PRINT_TILING(CCS,            "ccs"));
+            PRINT_TILING(LINEAR, "linear"),
+            PRINT_TILING(W, "W"),
+            PRINT_TILING(X, "X"),
+            PRINT_TILING(Y0, "Y0"),
+            PRINT_TILING(SKL_Yf, "skl-Yf"),
+            PRINT_TILING(SKL_Ys, "skl-Ys"),
+            PRINT_TILING(ICL_Yf, "icl-Yf"),
+            PRINT_TILING(ICL_Ys, "icl-Ys"),
+            PRINT_TILING(4, "4"),
+            PRINT_TILING(64, "64"),
+            PRINT_TILING(HIZ, "hiz"),
+            PRINT_TILING(CCS, "ccs"));
 
 #undef PRINT_USAGE
 #undef PRINT_TILING
@@ -3174,9 +3201,7 @@ isl_calc_row_pitch(const struct isl_device *dev,
                             row_pitch_B);
    }
 
-   const uint32_t stencil_pitch_bits = dev->use_separate_stencil ?
-      _3DSTATE_STENCIL_BUFFER_SurfacePitch_bits(dev->info) :
-      _3DSTATE_DEPTH_BUFFER_SurfacePitch_bits(dev->info);
+   const uint32_t stencil_pitch_bits = dev->use_separate_stencil ? _3DSTATE_STENCIL_BUFFER_SurfacePitch_bits(dev->info) : _3DSTATE_DEPTH_BUFFER_SurfacePitch_bits(dev->info);
 
    if ((surf_info->usage & ISL_SURF_USAGE_STENCIL_BIT) &&
        !pitch_in_range(row_pitch_B, stencil_pitch_bits)) {
@@ -3190,7 +3215,7 @@ isl_calc_row_pitch(const struct isl_device *dev,
        !pitch_in_range(row_pitch_B, _3DSTATE_CPSIZE_CONTROL_BUFFER_SurfacePitch_bits(dev->info)))
       return false;
 
- done:
+done:
    *out_row_pitch_B = row_pitch_B;
    return true;
 }
@@ -3209,7 +3234,7 @@ isl_calc_size(const struct isl_device *dev,
       /* LINEAR tiling has no concept of intra-tile arrays */
       assert(phys_total_el->d == 1 && phys_total_el->a == 1);
 
-      size_B = (uint64_t) row_pitch_B * phys_total_el->h;
+      size_B = (uint64_t)row_pitch_B * phys_total_el->h;
 
    } else {
       /* Pitches must make sense with the tiling */
@@ -3238,7 +3263,7 @@ isl_calc_size(const struct isl_device *dev,
          (array_slices - 1) * array_pitch_tl_rows +
          isl_align_div(phys_total_el->h, tile_info->logical_extent_el.height);
 
-      size_B = (uint64_t) total_h_tl * tile_info->phys_extent_B.height *
+      size_B = (uint64_t)total_h_tl * tile_info->phys_extent_B.height *
                row_pitch_B;
 
       /* Bspec 57340 (r59562):
@@ -3277,12 +3302,12 @@ isl_calc_size(const struct isl_device *dev,
     *
     * gfx11+ platforms raised this limit to 2^44 bytes.
     */
-   uint64_t max_surface_B = 1ull << (ISL_GFX_VER(dev) >= 11 ? 44 :
-                                     ISL_GFX_VER(dev) >= 9 ? 38 : 31);
+   uint64_t max_surface_B = 1ull << (ISL_GFX_VER(dev) >= 11 ? 44 : ISL_GFX_VER(dev) >= 9 ? 38
+                                                                                         : 31);
    if (size_B > max_surface_B) {
       return notify_failure(
          info,
-         "calculated size (%"PRIu64"B) exceeds platform limit of %"PRIu64"B",
+         "calculated size (%" PRIu64 "B) exceeds platform limit of %" PRIu64 "B",
          size_B, max_surface_B);
    }
 
@@ -3369,8 +3394,7 @@ isl_calc_base_alignment(const struct isl_device *dev,
           */
          if (dev->info->has_aux_map &&
              !(info->usage & ISL_SURF_USAGE_NO_AUX_TT_ALIGNMENT_BIT)) {
-            base_alignment_B = MAX(base_alignment_B, dev->info->verx10 >= 125 ?
-                                   1024 * 1024 : 64 * 1024);
+            base_alignment_B = MAX(base_alignment_B, dev->info->verx10 >= 125 ? 1024 * 1024 : 64 * 1024);
          }
       }
    }
@@ -3413,7 +3437,7 @@ isl_surf_init_s(const struct isl_device *dev,
 
    enum isl_msaa_layout msaa_layout;
    if (!isl_choose_msaa_layout(dev, info, tiling, &msaa_layout))
-       return false;
+      return false;
 
    struct isl_tile_info tile_info;
    isl_tiling_get_info(tiling, info->dim, msaa_layout, fmtl->bpb,
@@ -3458,7 +3482,7 @@ isl_surf_init_s(const struct isl_device *dev,
    const uint32_t base_alignment_B =
       isl_calc_base_alignment(dev, info, &tile_info);
 
-   *surf = (struct isl_surf) {
+   *surf = (struct isl_surf){
       .dim = info->dim,
       .dim_layout = dim_layout,
       .msaa_layout = msaa_layout,
@@ -3492,7 +3516,8 @@ find_next_divisor(int64_t divisor, int64_t num)
    if (divisor >= num) {
       return divisor + 1;
    } else {
-      while (num % ++divisor != 0);
+      while (num % ++divisor != 0)
+         ;
       return divisor;
    }
 }
@@ -3509,10 +3534,10 @@ get_2d_array_extent(const struct isl_device *isl_dev,
 
    for (int64_t tiles = max_tiles; tiles > 0; tiles--) {
       for (int array_len = 1; array_len <= MIN2(tiles, max_array_len);
-            array_len = find_next_divisor(array_len, tiles)) {
+           array_len = find_next_divisor(array_len, tiles)) {
          int64_t layer_tiles = tiles / array_len;
          for (int64_t h_tl = 1; h_tl <= layer_tiles;
-               h_tl = find_next_divisor(h_tl, layer_tiles))  {
+              h_tl = find_next_divisor(h_tl, layer_tiles)) {
             int64_t w_tl = layer_tiles / h_tl;
             int64_t w_el = w_tl * tile_info->logical_extent_el.w;
             int64_t h_el = h_tl * tile_info->logical_extent_el.h;
@@ -3545,11 +3570,21 @@ isl_surf_from_mem(const struct isl_device *isl_dev,
    /* Get the surface format. */
    const struct isl_format_layout *fmtl;
    switch (ffs(offset | mem_size_B)) {
-   default: fmtl = isl_format_get_layout(ISL_FORMAT_R32G32B32A32_UINT); break;
-   case  4: fmtl = isl_format_get_layout(ISL_FORMAT_R32G32_UINT); break;
-   case  3: fmtl = isl_format_get_layout(ISL_FORMAT_R32_UINT); break;
-   case  2: fmtl = isl_format_get_layout(ISL_FORMAT_R16_UINT); break;
-   case  1: fmtl = isl_format_get_layout(ISL_FORMAT_R8_UINT); break;
+   default:
+      fmtl = isl_format_get_layout(ISL_FORMAT_R32G32B32A32_UINT);
+      break;
+   case 4:
+      fmtl = isl_format_get_layout(ISL_FORMAT_R32G32_UINT);
+      break;
+   case 3:
+      fmtl = isl_format_get_layout(ISL_FORMAT_R32_UINT);
+      break;
+   case 2:
+      fmtl = isl_format_get_layout(ISL_FORMAT_R16_UINT);
+      break;
+   case 1:
+      fmtl = isl_format_get_layout(ISL_FORMAT_R8_UINT);
+      break;
    }
 
    /* Get the surface extent. */
@@ -3699,10 +3734,18 @@ isl_surf_get_mcs_surf(const struct isl_device *dev,
 
    enum isl_format mcs_format;
    switch (surf->samples) {
-   case 2:  mcs_format = ISL_FORMAT_MCS_2X;  break;
-   case 4:  mcs_format = ISL_FORMAT_MCS_4X;  break;
-   case 8:  mcs_format = ISL_FORMAT_MCS_8X;  break;
-   case 16: mcs_format = ISL_FORMAT_MCS_16X; break;
+   case 2:
+      mcs_format = ISL_FORMAT_MCS_2X;
+      break;
+   case 4:
+      mcs_format = ISL_FORMAT_MCS_4X;
+      break;
+   case 8:
+      mcs_format = ISL_FORMAT_MCS_8X;
+      break;
+   case 16:
+      mcs_format = ISL_FORMAT_MCS_16X;
+      break;
    default:
       unreachable("Invalid sample count");
    }
@@ -3916,24 +3959,45 @@ isl_surf_get_ccs_surf(const struct isl_device *dev,
    enum isl_format ccs_format;
    if (ISL_GFX_VER(dev) >= 9 && ISL_GFX_VER(dev) <= 11) {
       switch (isl_format_get_layout(surf->format)->bpb) {
-      case 32:    ccs_format = ISL_FORMAT_GFX9_CCS_32BPP;   break;
-      case 64:    ccs_format = ISL_FORMAT_GFX9_CCS_64BPP;   break;
-      case 128:   ccs_format = ISL_FORMAT_GFX9_CCS_128BPP;  break;
-      default:    unreachable("Unsupported CCS format");
+      case 32:
+         ccs_format = ISL_FORMAT_GFX9_CCS_32BPP;
+         break;
+      case 64:
+         ccs_format = ISL_FORMAT_GFX9_CCS_64BPP;
+         break;
+      case 128:
+         ccs_format = ISL_FORMAT_GFX9_CCS_128BPP;
+         break;
+      default:
+         unreachable("Unsupported CCS format");
       }
    } else if (surf->tiling == ISL_TILING_Y0) {
       switch (isl_format_get_layout(surf->format)->bpb) {
-      case 32:    ccs_format = ISL_FORMAT_GFX7_CCS_32BPP_Y;    break;
-      case 64:    ccs_format = ISL_FORMAT_GFX7_CCS_64BPP_Y;    break;
-      case 128:   ccs_format = ISL_FORMAT_GFX7_CCS_128BPP_Y;   break;
-      default:    unreachable("Unsupported CCS format");
+      case 32:
+         ccs_format = ISL_FORMAT_GFX7_CCS_32BPP_Y;
+         break;
+      case 64:
+         ccs_format = ISL_FORMAT_GFX7_CCS_64BPP_Y;
+         break;
+      case 128:
+         ccs_format = ISL_FORMAT_GFX7_CCS_128BPP_Y;
+         break;
+      default:
+         unreachable("Unsupported CCS format");
       }
    } else if (surf->tiling == ISL_TILING_X) {
       switch (isl_format_get_layout(surf->format)->bpb) {
-      case 32:    ccs_format = ISL_FORMAT_GFX7_CCS_32BPP_X;    break;
-      case 64:    ccs_format = ISL_FORMAT_GFX7_CCS_64BPP_X;    break;
-      case 128:   ccs_format = ISL_FORMAT_GFX7_CCS_128BPP_X;   break;
-      default:    unreachable("Unsupported CCS format");
+      case 32:
+         ccs_format = ISL_FORMAT_GFX7_CCS_32BPP_X;
+         break;
+      case 64:
+         ccs_format = ISL_FORMAT_GFX7_CCS_64BPP_X;
+         break;
+      case 128:
+         ccs_format = ISL_FORMAT_GFX7_CCS_128BPP_X;
+         break;
+      default:
+         unreachable("Unsupported CCS format");
       }
    } else {
       unreachable("Invalid tiling format");
@@ -3953,48 +4017,48 @@ isl_surf_get_ccs_surf(const struct isl_device *dev,
                         .tiling_flags = ISL_TILING_CCS_BIT);
 }
 
-#define isl_genX_call(dev, func, ...)              \
-   switch (ISL_GFX_VERX10(dev)) {                  \
-   case 40:                                        \
-      isl_gfx4_##func(__VA_ARGS__);                \
-      break;                                       \
-   case 45:                                        \
-      /* G45 surface state is the same as gfx5 */  \
-   case 50:                                        \
-      isl_gfx5_##func(__VA_ARGS__);                \
-      break;                                       \
-   case 60:                                        \
-      isl_gfx6_##func(__VA_ARGS__);                \
-      break;                                       \
-   case 70:                                        \
-      isl_gfx7_##func(__VA_ARGS__);                \
-      break;                                       \
-   case 75:                                        \
-      isl_gfx75_##func(__VA_ARGS__);               \
-      break;                                       \
-   case 80:                                        \
-      isl_gfx8_##func(__VA_ARGS__);                \
-      break;                                       \
-   case 90:                                        \
-      isl_gfx9_##func(__VA_ARGS__);                \
-      break;                                       \
-   case 110:                                       \
-      isl_gfx11_##func(__VA_ARGS__);               \
-      break;                                       \
-   case 120:                                       \
-      isl_gfx12_##func(__VA_ARGS__);               \
-      break;                                       \
-   case 125:                                       \
-      isl_gfx125_##func(__VA_ARGS__);              \
-      break;                                       \
-   case 200:                                       \
-      isl_gfx20_##func(__VA_ARGS__);               \
-      break;                                       \
-   case 300:                                       \
-      isl_gfx30_##func(__VA_ARGS__);               \
-      break;                                       \
-   default:                                        \
-      unreachable("Unknown hardware generation");  \
+#define isl_genX_call(dev, func, ...)             \
+   switch (ISL_GFX_VERX10(dev)) {                 \
+   case 40:                                       \
+      isl_gfx4_##func(__VA_ARGS__);               \
+      break;                                      \
+   case 45:                                       \
+      /* G45 surface state is the same as gfx5 */ \
+   case 50:                                       \
+      isl_gfx5_##func(__VA_ARGS__);               \
+      break;                                      \
+   case 60:                                       \
+      isl_gfx6_##func(__VA_ARGS__);               \
+      break;                                      \
+   case 70:                                       \
+      isl_gfx7_##func(__VA_ARGS__);               \
+      break;                                      \
+   case 75:                                       \
+      isl_gfx75_##func(__VA_ARGS__);              \
+      break;                                      \
+   case 80:                                       \
+      isl_gfx8_##func(__VA_ARGS__);               \
+      break;                                      \
+   case 90:                                       \
+      isl_gfx9_##func(__VA_ARGS__);               \
+      break;                                      \
+   case 110:                                      \
+      isl_gfx11_##func(__VA_ARGS__);              \
+      break;                                      \
+   case 120:                                      \
+      isl_gfx12_##func(__VA_ARGS__);              \
+      break;                                      \
+   case 125:                                      \
+      isl_gfx125_##func(__VA_ARGS__);             \
+      break;                                      \
+   case 200:                                      \
+      isl_gfx20_##func(__VA_ARGS__);              \
+      break;                                      \
+   case 300:                                      \
+      isl_gfx30_##func(__VA_ARGS__);              \
+      break;                                      \
+   default:                                       \
+      unreachable("Unknown hardware generation"); \
    }
 
 /**
@@ -4022,7 +4086,7 @@ get_image_offset_sa_gfx4_2d(const struct isl_surf *surf,
    const uint32_t H0 = surf->phys_level0_sa.height;
 
    const uint32_t phys_layer = logical_array_layer *
-      (surf->msaa_layout == ISL_MSAA_LAYOUT_ARRAY ? surf->samples : 1);
+                               (surf->msaa_layout == ISL_MSAA_LAYOUT_ARRAY ? surf->samples : 1);
 
    uint32_t x = 0, y;
    if (isl_tiling_is_std_y(surf->tiling) ||
@@ -4240,8 +4304,7 @@ isl_surf_get_image_offset_sa(const struct isl_surf *surf,
 {
    assert(level < surf->levels);
    assert(logical_array_layer < surf->logical_level0_px.array_len);
-   assert(logical_z_offset_px
-          < isl_minify(surf->logical_level0_px.depth, level));
+   assert(logical_z_offset_px < isl_minify(surf->logical_level0_px.depth, level));
 
    switch (surf->dim_layout) {
    case ISL_DIM_LAYOUT_GFX9_1D:
@@ -4251,21 +4314,18 @@ isl_surf_get_image_offset_sa(const struct isl_surf *surf,
       *array_offset = 0;
       break;
    case ISL_DIM_LAYOUT_GFX4_2D:
-      get_image_offset_sa_gfx4_2d(surf, level, logical_array_layer
-                                  + logical_z_offset_px,
+      get_image_offset_sa_gfx4_2d(surf, level, logical_array_layer + logical_z_offset_px,
                                   x_offset_sa, y_offset_sa,
                                   z_offset_sa, array_offset);
       break;
    case ISL_DIM_LAYOUT_GFX4_3D:
-      get_image_offset_sa_gfx4_3d(surf, level, logical_array_layer +
-                                  logical_z_offset_px,
+      get_image_offset_sa_gfx4_3d(surf, level, logical_array_layer + logical_z_offset_px,
                                   x_offset_sa, y_offset_sa);
       *z_offset_sa = 0;
       *array_offset = 0;
       break;
    case ISL_DIM_LAYOUT_GFX6_STENCIL_HIZ:
-      get_image_offset_sa_gfx6_stencil_hiz(surf, level, logical_array_layer +
-                                           logical_z_offset_px,
+      get_image_offset_sa_gfx6_stencil_hiz(surf, level, logical_array_layer + logical_z_offset_px,
                                            x_offset_sa, y_offset_sa);
       *z_offset_sa = 0;
       *array_offset = 0;
@@ -4290,8 +4350,7 @@ isl_surf_get_image_offset_el(const struct isl_surf *surf,
 
    assert(level < surf->levels);
    assert(logical_array_layer < surf->logical_level0_px.array_len);
-   assert(logical_z_offset_px
-          < isl_minify(surf->logical_level0_px.depth, level));
+   assert(logical_z_offset_px < isl_minify(surf->logical_level0_px.depth, level));
 
    uint32_t x_offset_sa, y_offset_sa, z_offset_sa;
    isl_surf_get_image_offset_sa(surf, level,
@@ -4419,8 +4478,7 @@ isl_surf_image_has_unique_tiles(const struct isl_surf *surf,
 
    /* Check if the memory range of other subresource ranges overlap. */
    for (int lod = 0; lod < surf->levels; lod++) {
-      int surf_layers = dim_is_3d ? u_minify(surf->logical_level0_px.d, lod) :
-                        surf->logical_level0_px.a;
+      int surf_layers = dim_is_3d ? u_minify(surf->logical_level0_px.d, lod) : surf->logical_level0_px.a;
       for (int layer = 0; layer < surf_layers; layer++) {
 
          /* Skip the subresource range of interest. */
@@ -4435,19 +4493,19 @@ isl_surf_image_has_unique_tiles(const struct isl_surf *surf,
 
          /* Check if the specified range is in this subresource. */
          if (*start_tile_B >= start_tile_B_i &&
-             *start_tile_B <  end_tile_B_i)
+             *start_tile_B < end_tile_B_i)
             return false;
 
-         if (*end_tile_B >  start_tile_B_i &&
+         if (*end_tile_B > start_tile_B_i &&
              *end_tile_B <= end_tile_B_i)
             return false;
 
          /* Check if this subresource is in the specified range. */
          if (start_tile_B_i >= *start_tile_B &&
-             start_tile_B_i <  *end_tile_B)
+             start_tile_B_i < *end_tile_B)
             return false;
 
-         if (end_tile_B_i >  *start_tile_B &&
+         if (end_tile_B_i > *start_tile_B &&
              end_tile_B_i <= *end_tile_B)
             return false;
       }
@@ -4527,7 +4585,7 @@ isl_surf_get_image_range_B_tile(const struct isl_surf *surf,
     * to the tile size.
     */
    *end_tile_B = ALIGN_NPOT(*end_tile_B + 1, tile_info.phys_extent_B.w *
-                                             tile_info.phys_extent_B.h);
+                                                tile_info.phys_extent_B.h);
 
    assert(*end_tile_B <= surf->size_B);
 }
@@ -4655,9 +4713,9 @@ isl_surf_get_uncompressed_surf(const struct isl_device *dev,
        * at 1 in the higher mip levels.
        */
       struct isl_extent3d ucompr_surf_extent_el = {
-         .w = view_width_el  > 1 ? view_width_el  << ucompr_level : 1,
+         .w = view_width_el > 1 ? view_width_el << ucompr_level : 1,
          .h = view_height_el > 1 ? view_height_el << ucompr_level : 1,
-         .d = view_depth_el  > 1 ? view_depth_el  << ucompr_level : 1,
+         .d = view_depth_el > 1 ? view_depth_el << ucompr_level : 1,
       };
 
       isl_surf_usage_flags_t usage = surf->usage;
@@ -4682,7 +4740,7 @@ isl_surf_get_uncompressed_surf(const struct isl_device *dev,
                          .array_len = surf->logical_level0_px.array_len,
                          .samples = surf->samples,
                          .min_miptail_start_level =
-                            (int) (view->base_level < surf->miptail_start_level),
+                            (int)(view->base_level < surf->miptail_start_level),
                          .row_pitch_B = surf->row_pitch_B,
                          .usage = usage,
                          .tiling_flags = (1u << surf->tiling));
@@ -4760,10 +4818,8 @@ isl_surf_get_uncompressed_surf(const struct isl_device *dev,
           */
          isl_surf_get_image_offset_B_tile_el(surf,
                                              view->base_level,
-                                             surf->dim == ISL_SURF_DIM_3D ?
-                                             0 : view->base_array_layer,
-                                             surf->dim == ISL_SURF_DIM_3D ?
-                                             view->base_array_layer : 0,
+                                             surf->dim == ISL_SURF_DIM_3D ? 0 : view->base_array_layer,
+                                             surf->dim == ISL_SURF_DIM_3D ? view->base_array_layer : 0,
                                              offset_B,
                                              x_offset_el,
                                              y_offset_el);
@@ -5019,7 +5075,7 @@ swizzle_select(enum isl_channel_select chan, struct isl_swizzle swizzle)
 struct isl_swizzle
 isl_swizzle_compose(struct isl_swizzle first, struct isl_swizzle second)
 {
-   return (struct isl_swizzle) {
+   return (struct isl_swizzle){
       .r = swizzle_select(first.r, second),
       .g = swizzle_select(first.g, second),
       .b = swizzle_select(first.b, second),
@@ -5054,7 +5110,7 @@ isl_swizzle_invert(struct isl_swizzle swizzle)
    if ((unsigned)(swizzle.r - ISL_CHANNEL_SELECT_RED) < 4)
       chans[swizzle.r - ISL_CHANNEL_SELECT_RED] = ISL_CHANNEL_SELECT_RED;
 
-   return (struct isl_swizzle) { chans[0], chans[1], chans[2], chans[3] };
+   return (struct isl_swizzle){chans[0], chans[1], chans[2], chans[3]};
 }
 
 static uint32_t
@@ -5081,12 +5137,12 @@ isl_color_value_swizzle(union isl_color_value src,
 {
    uint32_t one = is_float ? 0x3f800000 : 1;
 
-   return (union isl_color_value) { .u32 = {
-      isl_color_value_channel(src, swizzle.r, one),
-      isl_color_value_channel(src, swizzle.g, one),
-      isl_color_value_channel(src, swizzle.b, one),
-      isl_color_value_channel(src, swizzle.a, one),
-   } };
+   return (union isl_color_value){.u32 = {
+                                     isl_color_value_channel(src, swizzle.r, one),
+                                     isl_color_value_channel(src, swizzle.g, one),
+                                     isl_color_value_channel(src, swizzle.b, one),
+                                     isl_color_value_channel(src, swizzle.a, one),
+                                  }};
 }
 
 /** Applies an inverse swizzle to a color value */
@@ -5094,7 +5150,9 @@ union isl_color_value
 isl_color_value_swizzle_inv(union isl_color_value src,
                             struct isl_swizzle swizzle)
 {
-   union isl_color_value dst = { .u32 = { 0, } };
+   union isl_color_value dst = {.u32 = {
+                                   0,
+                                }};
 
    /* We assign colors in ABGR order so that the first one will be taken in
     * RGBA precedence order.  According to the PRM docs for shader channel
@@ -5115,75 +5173,143 @@ isl_color_value_swizzle_inv(union isl_color_value src,
 uint8_t
 isl_format_get_aux_map_encoding(enum isl_format format)
 {
-   switch(format) {
-   case ISL_FORMAT_R32G32B32A32_FLOAT: return 0x11;
-   case ISL_FORMAT_R32G32B32X32_FLOAT: return 0x11;
-   case ISL_FORMAT_R32G32B32A32_SINT: return 0x12;
-   case ISL_FORMAT_R32G32B32A32_UINT: return 0x13;
-   case ISL_FORMAT_R16G16B16A16_UNORM: return 0x14;
-   case ISL_FORMAT_R16G16B16A16_SNORM: return 0x15;
-   case ISL_FORMAT_R16G16B16A16_SINT: return 0x16;
-   case ISL_FORMAT_R16G16B16A16_UINT: return 0x17;
-   case ISL_FORMAT_R16G16B16A16_FLOAT: return 0x10;
-   case ISL_FORMAT_R16G16B16X16_FLOAT: return 0x10;
-   case ISL_FORMAT_R32G32_FLOAT: return 0x11;
-   case ISL_FORMAT_R32G32_SINT: return 0x12;
-   case ISL_FORMAT_R32G32_UINT: return 0x13;
-   case ISL_FORMAT_B8G8R8A8_UNORM: return 0xA;
-   case ISL_FORMAT_B8G8R8X8_UNORM: return 0xA;
-   case ISL_FORMAT_B8G8R8A8_UNORM_SRGB: return 0xA;
-   case ISL_FORMAT_B8G8R8X8_UNORM_SRGB: return 0xA;
-   case ISL_FORMAT_R10G10B10A2_UNORM: return 0x18;
-   case ISL_FORMAT_R10G10B10A2_UNORM_SRGB: return 0x18;
-   case ISL_FORMAT_R10G10B10_FLOAT_A2_UNORM: return 0x19;
-   case ISL_FORMAT_R10G10B10A2_UINT: return 0x1A;
-   case ISL_FORMAT_R8G8B8A8_UNORM: return 0xA;
-   case ISL_FORMAT_R8G8B8A8_UNORM_SRGB: return 0xA;
-   case ISL_FORMAT_R8G8B8A8_SNORM: return 0x1B;
-   case ISL_FORMAT_R8G8B8A8_SINT: return 0x1C;
-   case ISL_FORMAT_R8G8B8A8_UINT: return 0x1D;
-   case ISL_FORMAT_R16G16_UNORM: return 0x14;
-   case ISL_FORMAT_R16G16_SNORM: return 0x15;
-   case ISL_FORMAT_R16G16_SINT: return 0x16;
-   case ISL_FORMAT_R16G16_UINT: return 0x17;
-   case ISL_FORMAT_R16G16_FLOAT: return 0x10;
-   case ISL_FORMAT_B10G10R10A2_UNORM: return 0x18;
-   case ISL_FORMAT_B10G10R10A2_UNORM_SRGB: return 0x18;
-   case ISL_FORMAT_R11G11B10_FLOAT: return 0x1E;
-   case ISL_FORMAT_R32_SINT: return 0x12;
-   case ISL_FORMAT_R32_UINT: return 0x13;
-   case ISL_FORMAT_R32_FLOAT: return 0x11;
-   case ISL_FORMAT_R24_UNORM_X8_TYPELESS: return 0x13;
-   case ISL_FORMAT_B5G6R5_UNORM: return 0xA;
-   case ISL_FORMAT_B5G6R5_UNORM_SRGB: return 0xA;
-   case ISL_FORMAT_B5G5R5A1_UNORM: return 0xA;
-   case ISL_FORMAT_B5G5R5A1_UNORM_SRGB: return 0xA;
-   case ISL_FORMAT_B4G4R4A4_UNORM: return 0xA;
-   case ISL_FORMAT_B4G4R4A4_UNORM_SRGB: return 0xA;
-   case ISL_FORMAT_R8G8_UNORM: return 0xA;
-   case ISL_FORMAT_R8G8_SNORM: return 0x1B;
-   case ISL_FORMAT_R8G8_SINT: return 0x1C;
-   case ISL_FORMAT_R8G8_UINT: return 0x1D;
-   case ISL_FORMAT_R16_UNORM: return 0x14;
-   case ISL_FORMAT_R16_SNORM: return 0x15;
-   case ISL_FORMAT_R16_SINT: return 0x16;
-   case ISL_FORMAT_R16_UINT: return 0x17;
-   case ISL_FORMAT_R16_FLOAT: return 0x10;
-   case ISL_FORMAT_B5G5R5X1_UNORM: return 0xA;
-   case ISL_FORMAT_B5G5R5X1_UNORM_SRGB: return 0xA;
-   case ISL_FORMAT_A1B5G5R5_UNORM: return 0xA;
-   case ISL_FORMAT_A4B4G4R4_UNORM: return 0xA;
-   case ISL_FORMAT_R8_UNORM: return 0xA;
-   case ISL_FORMAT_R8_SNORM: return 0x1B;
-   case ISL_FORMAT_R8_SINT: return 0x1C;
-   case ISL_FORMAT_R8_UINT: return 0x1D;
-   case ISL_FORMAT_A8_UNORM: return 0xA;
-   case ISL_FORMAT_PLANAR_420_8: return 0xF;
-   case ISL_FORMAT_PLANAR_420_10: return 0x7;
-   case ISL_FORMAT_PLANAR_420_12: return 0x8;
-   case ISL_FORMAT_PLANAR_420_16: return 0x8;
-   case ISL_FORMAT_YCRCB_NORMAL: return 0x3;
-   case ISL_FORMAT_YCRCB_SWAPY: return 0xB;
+   switch (format) {
+   case ISL_FORMAT_R32G32B32A32_FLOAT:
+      return 0x11;
+   case ISL_FORMAT_R32G32B32X32_FLOAT:
+      return 0x11;
+   case ISL_FORMAT_R32G32B32A32_SINT:
+      return 0x12;
+   case ISL_FORMAT_R32G32B32A32_UINT:
+      return 0x13;
+   case ISL_FORMAT_R16G16B16A16_UNORM:
+      return 0x14;
+   case ISL_FORMAT_R16G16B16A16_SNORM:
+      return 0x15;
+   case ISL_FORMAT_R16G16B16A16_SINT:
+      return 0x16;
+   case ISL_FORMAT_R16G16B16A16_UINT:
+      return 0x17;
+   case ISL_FORMAT_R16G16B16A16_FLOAT:
+      return 0x10;
+   case ISL_FORMAT_R16G16B16X16_FLOAT:
+      return 0x10;
+   case ISL_FORMAT_R32G32_FLOAT:
+      return 0x11;
+   case ISL_FORMAT_R32G32_SINT:
+      return 0x12;
+   case ISL_FORMAT_R32G32_UINT:
+      return 0x13;
+   case ISL_FORMAT_B8G8R8A8_UNORM:
+      return 0xA;
+   case ISL_FORMAT_B8G8R8X8_UNORM:
+      return 0xA;
+   case ISL_FORMAT_B8G8R8A8_UNORM_SRGB:
+      return 0xA;
+   case ISL_FORMAT_B8G8R8X8_UNORM_SRGB:
+      return 0xA;
+   case ISL_FORMAT_R10G10B10A2_UNORM:
+      return 0x18;
+   case ISL_FORMAT_R10G10B10A2_UNORM_SRGB:
+      return 0x18;
+   case ISL_FORMAT_R10G10B10_FLOAT_A2_UNORM:
+      return 0x19;
+   case ISL_FORMAT_R10G10B10A2_UINT:
+      return 0x1A;
+   case ISL_FORMAT_R8G8B8A8_UNORM:
+      return 0xA;
+   case ISL_FORMAT_R8G8B8A8_UNORM_SRGB:
+      return 0xA;
+   case ISL_FORMAT_R8G8B8A8_SNORM:
+      return 0x1B;
+   case ISL_FORMAT_R8G8B8A8_SINT:
+      return 0x1C;
+   case ISL_FORMAT_R8G8B8A8_UINT:
+      return 0x1D;
+   case ISL_FORMAT_R16G16_UNORM:
+      return 0x14;
+   case ISL_FORMAT_R16G16_SNORM:
+      return 0x15;
+   case ISL_FORMAT_R16G16_SINT:
+      return 0x16;
+   case ISL_FORMAT_R16G16_UINT:
+      return 0x17;
+   case ISL_FORMAT_R16G16_FLOAT:
+      return 0x10;
+   case ISL_FORMAT_B10G10R10A2_UNORM:
+      return 0x18;
+   case ISL_FORMAT_B10G10R10A2_UNORM_SRGB:
+      return 0x18;
+   case ISL_FORMAT_R11G11B10_FLOAT:
+      return 0x1E;
+   case ISL_FORMAT_R32_SINT:
+      return 0x12;
+   case ISL_FORMAT_R32_UINT:
+      return 0x13;
+   case ISL_FORMAT_R32_FLOAT:
+      return 0x11;
+   case ISL_FORMAT_R24_UNORM_X8_TYPELESS:
+      return 0x13;
+   case ISL_FORMAT_B5G6R5_UNORM:
+      return 0xA;
+   case ISL_FORMAT_B5G6R5_UNORM_SRGB:
+      return 0xA;
+   case ISL_FORMAT_B5G5R5A1_UNORM:
+      return 0xA;
+   case ISL_FORMAT_B5G5R5A1_UNORM_SRGB:
+      return 0xA;
+   case ISL_FORMAT_B4G4R4A4_UNORM:
+      return 0xA;
+   case ISL_FORMAT_B4G4R4A4_UNORM_SRGB:
+      return 0xA;
+   case ISL_FORMAT_R8G8_UNORM:
+      return 0xA;
+   case ISL_FORMAT_R8G8_SNORM:
+      return 0x1B;
+   case ISL_FORMAT_R8G8_SINT:
+      return 0x1C;
+   case ISL_FORMAT_R8G8_UINT:
+      return 0x1D;
+   case ISL_FORMAT_R16_UNORM:
+      return 0x14;
+   case ISL_FORMAT_R16_SNORM:
+      return 0x15;
+   case ISL_FORMAT_R16_SINT:
+      return 0x16;
+   case ISL_FORMAT_R16_UINT:
+      return 0x17;
+   case ISL_FORMAT_R16_FLOAT:
+      return 0x10;
+   case ISL_FORMAT_B5G5R5X1_UNORM:
+      return 0xA;
+   case ISL_FORMAT_B5G5R5X1_UNORM_SRGB:
+      return 0xA;
+   case ISL_FORMAT_A1B5G5R5_UNORM:
+      return 0xA;
+   case ISL_FORMAT_A4B4G4R4_UNORM:
+      return 0xA;
+   case ISL_FORMAT_R8_UNORM:
+      return 0xA;
+   case ISL_FORMAT_R8_SNORM:
+      return 0x1B;
+   case ISL_FORMAT_R8_SINT:
+      return 0x1C;
+   case ISL_FORMAT_R8_UINT:
+      return 0x1D;
+   case ISL_FORMAT_A8_UNORM:
+      return 0xA;
+   case ISL_FORMAT_PLANAR_420_8:
+      return 0xF;
+   case ISL_FORMAT_PLANAR_420_10:
+      return 0x7;
+   case ISL_FORMAT_PLANAR_420_12:
+      return 0x8;
+   case ISL_FORMAT_PLANAR_420_16:
+      return 0x8;
+   case ISL_FORMAT_YCRCB_NORMAL:
+      return 0x3;
+   case ISL_FORMAT_YCRCB_SWAPY:
+      return 0xB;
    default:
       unreachable("Unsupported aux-map format!");
       return 0;
@@ -5194,11 +5320,11 @@ const char *
 isl_aux_op_to_name(enum isl_aux_op op)
 {
    static const char *names[] = {
-      [ISL_AUX_OP_NONE]            = "none",
-      [ISL_AUX_OP_FAST_CLEAR]      = "fast-clear",
-      [ISL_AUX_OP_FULL_RESOLVE]    = "full-resolve",
+      [ISL_AUX_OP_NONE] = "none",
+      [ISL_AUX_OP_FAST_CLEAR] = "fast-clear",
+      [ISL_AUX_OP_FULL_RESOLVE] = "full-resolve",
       [ISL_AUX_OP_PARTIAL_RESOLVE] = "partial-resolve",
-      [ISL_AUX_OP_AMBIGUATE]       = "ambiguate",
+      [ISL_AUX_OP_AMBIGUATE] = "ambiguate",
    };
    assert(op < ARRAY_SIZE(names));
    return names[op];
@@ -5208,19 +5334,19 @@ const char *
 isl_tiling_to_name(enum isl_tiling tiling)
 {
    static const char *names[] = {
-      [ISL_TILING_LINEAR]    = "linear",
-      [ISL_TILING_W]         = "W",
-      [ISL_TILING_X]         = "X",
-      [ISL_TILING_Y0]        = "Y0",
-      [ISL_TILING_SKL_Yf]    = "SKL-Yf",
-      [ISL_TILING_SKL_Ys]    = "SKL-Ys",
-      [ISL_TILING_ICL_Yf]    = "ICL-Yf",
-      [ISL_TILING_ICL_Ys]    = "ICL-Ys",
-      [ISL_TILING_4]         = "4",
-      [ISL_TILING_64]        = "64",
-      [ISL_TILING_64_XE2]    = "64-Xe2",
-      [ISL_TILING_HIZ]       = "hiz",
-      [ISL_TILING_CCS]       = "ccs",
+      [ISL_TILING_LINEAR] = "linear",
+      [ISL_TILING_W] = "W",
+      [ISL_TILING_X] = "X",
+      [ISL_TILING_Y0] = "Y0",
+      [ISL_TILING_SKL_Yf] = "SKL-Yf",
+      [ISL_TILING_SKL_Ys] = "SKL-Ys",
+      [ISL_TILING_ICL_Yf] = "ICL-Yf",
+      [ISL_TILING_ICL_Ys] = "ICL-Ys",
+      [ISL_TILING_4] = "4",
+      [ISL_TILING_64] = "64",
+      [ISL_TILING_64_XE2] = "64-Xe2",
+      [ISL_TILING_HIZ] = "hiz",
+      [ISL_TILING_CCS] = "ccs",
    };
    assert(tiling < ARRAY_SIZE(names));
    return names[tiling];
@@ -5230,17 +5356,17 @@ const char *
 isl_aux_usage_to_name(enum isl_aux_usage usage)
 {
    static const char *names[] = {
-      [ISL_AUX_USAGE_NONE]       = "none",
-      [ISL_AUX_USAGE_HIZ]        = "hiz",
-      [ISL_AUX_USAGE_MCS]        = "mcs",
-      [ISL_AUX_USAGE_CCS_D]      = "ccs-d",
-      [ISL_AUX_USAGE_CCS_E]      = "ccs-e",
-      [ISL_AUX_USAGE_FCV_CCS_E]  = "fcv-ccs-e",
-      [ISL_AUX_USAGE_MC]         = "mc",
+      [ISL_AUX_USAGE_NONE] = "none",
+      [ISL_AUX_USAGE_HIZ] = "hiz",
+      [ISL_AUX_USAGE_MCS] = "mcs",
+      [ISL_AUX_USAGE_CCS_D] = "ccs-d",
+      [ISL_AUX_USAGE_CCS_E] = "ccs-e",
+      [ISL_AUX_USAGE_FCV_CCS_E] = "fcv-ccs-e",
+      [ISL_AUX_USAGE_MC] = "mc",
       [ISL_AUX_USAGE_HIZ_CCS_WT] = "hiz-ccs-wt",
-      [ISL_AUX_USAGE_HIZ_CCS]    = "hiz-ccs",
-      [ISL_AUX_USAGE_MCS_CCS]    = "mcs-ccs",
-      [ISL_AUX_USAGE_STC_CCS]    = "stc-ccs",
+      [ISL_AUX_USAGE_HIZ_CCS] = "hiz-ccs",
+      [ISL_AUX_USAGE_MCS_CCS] = "mcs-ccs",
+      [ISL_AUX_USAGE_STC_CCS] = "stc-ccs",
    };
    assert(usage < ARRAY_SIZE(names));
    return names[usage];
@@ -5250,13 +5376,13 @@ const char *
 isl_aux_state_to_name(enum isl_aux_state state)
 {
    static const char *names[] = {
-      [ISL_AUX_STATE_CLEAR]               = "clear",
-      [ISL_AUX_STATE_PARTIAL_CLEAR]       = "partial_clear",
-      [ISL_AUX_STATE_COMPRESSED_CLEAR]    = "compressed_clear",
+      [ISL_AUX_STATE_CLEAR] = "clear",
+      [ISL_AUX_STATE_PARTIAL_CLEAR] = "partial_clear",
+      [ISL_AUX_STATE_COMPRESSED_CLEAR] = "compressed_clear",
       [ISL_AUX_STATE_COMPRESSED_NO_CLEAR] = "compressed_no_clear",
-      [ISL_AUX_STATE_RESOLVED]            = "resolved",
-      [ISL_AUX_STATE_PASS_THROUGH]        = "pass-through",
-      [ISL_AUX_STATE_AUX_INVALID]         = "invalid",
+      [ISL_AUX_STATE_RESOLVED] = "resolved",
+      [ISL_AUX_STATE_PASS_THROUGH] = "pass-through",
+      [ISL_AUX_STATE_AUX_INVALID] = "invalid",
    };
    assert(state < ARRAY_SIZE(names));
    return names[state];

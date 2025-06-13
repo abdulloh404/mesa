@@ -112,7 +112,7 @@ fs_live_variables::setup_def_use()
 
       struct block_data *bd = &block_data[block->num];
 
-      foreach_inst_in_block(elk_fs_inst, inst, block) {
+      foreach_inst_in_block (elk_fs_inst, inst, block) {
          /* Set use[] for this instruction */
          for (unsigned int i = 0; i < inst->sources; i++) {
             elk_fs_reg reg = inst->src[i];
@@ -165,7 +165,7 @@ fs_live_variables::compute_live_variables()
       foreach_block (block, cfg) {
          const struct block_data *bd = &block_data[block->num];
 
-         foreach_list_typed(elk_bblock_link, child_link, link, &block->children) {
+         foreach_list_typed (elk_bblock_link, child_link, link, &block->children) {
             struct block_data *child_bd = &block_data[child_link->block->num];
 
             for (int i = 0; i < bitset_words; i++) {
@@ -185,7 +185,7 @@ fs_live_variables::compute_live_variables()
          struct block_data *bd = &block_data[block->num];
 
          /* Update liveout */
-         foreach_list_typed(elk_bblock_link, child_link, link, &block->children) {
+         foreach_list_typed (elk_bblock_link, child_link, link, &block->children) {
             struct block_data *child_bd = &block_data[child_link->block->num];
 
             for (int i = 0; i < bitset_words; i++) {
@@ -234,12 +234,12 @@ fs_live_variables::compute_start_end()
       struct block_data *bd = &block_data[block->num];
       unsigned i;
 
-      BITSET_FOREACH_SET(i, bd->livein, (unsigned)num_vars) {
+      BITSET_FOREACH_SET (i, bd->livein, (unsigned)num_vars) {
          start[i] = MIN2(start[i], block->start_ip);
          end[i] = MAX2(end[i], block->start_ip);
       }
 
-      BITSET_FOREACH_SET(i, bd->liveout, (unsigned)num_vars) {
+      BITSET_FOREACH_SET (i, bd->liveout, (unsigned)num_vars) {
          start[i] = MIN2(start[i], block->end_ip);
          end[i] = MAX2(end[i], block->end_ip);
       }
@@ -247,7 +247,7 @@ fs_live_variables::compute_start_end()
 }
 
 fs_live_variables::fs_live_variables(const elk_backend_shader *s)
-   : devinfo(s->devinfo), cfg(s->cfg)
+    : devinfo(s->devinfo), cfg(s->cfg)
 {
    mem_ctx = ralloc_context(NULL);
    linear_ctx *lin_ctx = linear_context(mem_ctx);
@@ -338,7 +338,7 @@ fs_live_variables::validate(const elk_backend_shader *s) const
 {
    int ip = 0;
 
-   foreach_block_and_inst(block, elk_fs_inst, inst, s->cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, s->cfg) {
       for (unsigned i = 0; i < inst->sources; i++) {
          if (inst->src[i].file == VGRF &&
              !check_register_live_range(this, ip,

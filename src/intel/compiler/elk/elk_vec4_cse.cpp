@@ -43,7 +43,7 @@ struct aeb_entry : public exec_node {
    /** The temporary where the value is stored. */
    src_reg tmp;
 };
-}
+} // namespace
 
 static bool
 is_expression(const vec4_instruction *const inst)
@@ -175,11 +175,10 @@ vec4_visitor::opt_cse_local(elk_bblock_t *block, const vec4_live_variables &live
       /* Skip some cases. */
       if (is_expression(inst) && !inst->predicate && inst->mlen == 0 &&
           ((inst->dst.file != ARF && inst->dst.file != FIXED_GRF) ||
-           inst->dst.is_null()))
-      {
+           inst->dst.is_null())) {
          bool found = false;
 
-         foreach_in_list_use_after(aeb_entry, entry, &aeb) {
+         foreach_in_list_use_after (aeb_entry, entry, &aeb) {
             /* Match current instruction's expression against those in AEB. */
             if (!(entry->generator->dst.is_null() && !inst->dst.is_null()) &&
                 instructions_match(inst, entry->generator)) {
@@ -206,9 +205,9 @@ vec4_visitor::opt_cse_local(elk_bblock_t *block, const vec4_live_variables &live
              */
             bool no_existing_temp = entry->tmp.file == BAD_FILE;
             if (no_existing_temp && !entry->generator->dst.is_null()) {
-               entry->tmp = retype(src_reg(VGRF, alloc.allocate(
-                                              regs_written(entry->generator)),
-                                           NULL), inst->dst.type);
+               entry->tmp = retype(src_reg(VGRF, alloc.allocate(regs_written(entry->generator)),
+                                           NULL),
+                                   inst->dst.type);
 
                const unsigned width = entry->generator->exec_size;
                unsigned component_size = width * type_sz(entry->tmp.type);
@@ -257,7 +256,7 @@ vec4_visitor::opt_cse_local(elk_bblock_t *block, const vec4_live_variables &live
          }
       }
 
-      foreach_in_list_safe(aeb_entry, entry, &aeb) {
+      foreach_in_list_safe (aeb_entry, entry, &aeb) {
          /* Kill all AEB entries that write a different value to or read from
           * the flag register if we just wrote it.
           */

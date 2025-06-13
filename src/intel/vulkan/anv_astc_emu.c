@@ -196,7 +196,7 @@ astc_emu_init_flush_denorm_pipeline_locked(struct anv_device *device)
       const struct nir_shader_compiler_options *options =
          device->physical->compiler->nir_options[MESA_SHADER_COMPUTE];
       nir_builder b = nir_builder_init_simple_shader(
-            MESA_SHADER_COMPUTE, options, "astc_emu_flush_denorm");
+         MESA_SHADER_COMPUTE, options, "astc_emu_flush_denorm");
       astc_emu_init_flush_denorm_shader(&b);
 
       const VkComputePipelineCreateInfo pipeline_create_info = {
@@ -436,16 +436,14 @@ anv_astc_emu_process(struct anv_cmd_buffer *cmd_buffer,
     * requires an uncompressed view of a compressed image to be single layer
     */
    const bool is_3d = image->vk.image_type == VK_IMAGE_TYPE_3D;
-   const uint32_t slice_base = is_3d ?
-      block_offset.z : subresource->baseArrayLayer;
-   const uint32_t slice_count = is_3d ?
-      block_extent.depth : subresource->layerCount;
+   const uint32_t slice_base = is_3d ? block_offset.z : subresource->baseArrayLayer;
+   const uint32_t slice_count = is_3d ? block_extent.depth : subresource->layerCount;
 
    struct anv_cmd_saved_state saved;
    anv_cmd_buffer_save_state(cmd_buffer,
                              ANV_CMD_SAVED_STATE_COMPUTE_PIPELINE |
-                             ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_0 |
-                             ANV_CMD_SAVED_STATE_PUSH_CONSTANTS,
+                                ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_0 |
+                                ANV_CMD_SAVED_STATE_PUSH_CONSTANTS,
                              &saved);
 
    for (uint32_t i = 0; i < slice_count; i++) {

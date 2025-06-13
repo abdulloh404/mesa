@@ -68,7 +68,7 @@ void
 vec4_visitor::nir_emit_cf_list(exec_list *list)
 {
    exec_list_validate(list);
-   foreach_list_typed(nir_cf_node, node, node, list) {
+   foreach_list_typed (nir_cf_node, node, node, list) {
       switch (node->type) {
       case nir_cf_node_if:
          nir_emit_if(nir_cf_node_as_if(node));
@@ -124,7 +124,7 @@ vec4_visitor::nir_emit_loop(nir_loop *loop)
 void
 vec4_visitor::nir_emit_block(nir_block *block)
 {
-   nir_foreach_instr(instr, block) {
+   nir_foreach_instr (instr, block) {
       nir_emit_instr(instr);
    }
 }
@@ -176,9 +176,9 @@ dst_reg_for_nir_reg(vec4_visitor *v, nir_def *handle,
    reg = offset(reg, 8, base_offset);
    if (indirect) {
       reg.reladdr =
-         new(v->mem_ctx) src_reg(v->get_nir_src(*indirect,
-                                                ELK_REGISTER_TYPE_D,
-                                                1));
+         new (v->mem_ctx) src_reg(v->get_nir_src(*indirect,
+                                                 ELK_REGISTER_TYPE_D,
+                                                 1));
    }
    return reg;
 }
@@ -196,8 +196,7 @@ vec4_visitor::get_nir_def(const nir_def &def)
       return dst;
    } else {
       nir_src *indirect =
-         (store_reg->intrinsic == nir_intrinsic_store_reg_indirect) ?
-         &store_reg->src[2] : NULL;
+         (store_reg->intrinsic == nir_intrinsic_store_reg_indirect) ? &store_reg->src[2] : NULL;
 
       dst_reg dst = dst_reg_for_nir_reg(this, store_reg->src[1].ssa,
                                         nir_intrinsic_base(store_reg),
@@ -228,12 +227,11 @@ vec4_visitor::get_nir_src(const nir_src &src, enum elk_reg_type type,
    dst_reg reg;
    if (load_reg) {
       nir_src *indirect =
-         (load_reg->intrinsic == nir_intrinsic_load_reg_indirect) ?
-         &load_reg->src[1] : NULL;
+         (load_reg->intrinsic == nir_intrinsic_load_reg_indirect) ? &load_reg->src[1] : NULL;
 
       reg = dst_reg_for_nir_reg(this, load_reg->src[0].ssa,
-                                      nir_intrinsic_base(load_reg),
-                                      indirect);
+                                nir_intrinsic_base(load_reg),
+                                indirect);
    } else {
       reg = nir_ssa_values[src.ssa->index];
    }
@@ -265,8 +263,7 @@ vec4_visitor::get_nir_src_imm(const nir_src &src)
 {
    assert(nir_src_num_components(src) == 1);
    assert(nir_src_bit_size(src) == 32);
-   return nir_src_is_const(src) ? src_reg(elk_imm_d(nir_src_as_int(src))) :
-                                  get_nir_src(src, 1);
+   return nir_src_is_const(src) ? src_reg(elk_imm_d(nir_src_as_int(src))) : get_nir_src(src, 1);
 }
 
 src_reg
@@ -456,11 +453,10 @@ vec4_visitor::nir_emit_intrinsic(nir_intrinsic_instr *instr)
 
    case nir_intrinsic_get_ssbo_size: {
       assert(nir_src_num_components(instr->src[0]) == 1);
-      unsigned ssbo_index = nir_src_is_const(instr->src[0]) ?
-                            nir_src_as_uint(instr->src[0]) : 0;
+      unsigned ssbo_index = nir_src_is_const(instr->src[0]) ? nir_src_as_uint(instr->src[0]) : 0;
 
       dst_reg result_dst = get_nir_def(instr->def);
-      vec4_instruction *inst = new(mem_ctx)
+      vec4_instruction *inst = new (mem_ctx)
          vec4_instruction(ELK_SHADER_OPCODE_GET_BUFFER_SIZE, result_dst);
 
       inst->base_mrf = 2;
@@ -530,8 +526,7 @@ vec4_visitor::nir_emit_intrinsic(nir_intrinsic_instr *instr)
        *    write. It would require to modify the current messages to receive
        *    and honor the writemask provided.
        */
-      const vec4_builder bld = vec4_builder(this).at_end()
-                               .annotate(current_annotation, base_ir);
+      const vec4_builder bld = vec4_builder(this).at_end().annotate(current_annotation, base_ir);
 
       emit_untyped_write(bld, surf_index, offset_reg, val_reg,
                          1 /* dims */, instr->num_components /* size */,
@@ -550,8 +545,7 @@ vec4_visitor::nir_emit_intrinsic(nir_intrinsic_instr *instr)
                                   ELK_REGISTER_TYPE_UD);
 
       /* Read the vector */
-      const vec4_builder bld = vec4_builder(this).at_end()
-         .annotate(current_annotation, base_ir);
+      const vec4_builder bld = vec4_builder(this).at_end().annotate(current_annotation, base_ir);
 
       src_reg read_result = emit_untyped_read(bld, surf_index, offset_reg,
                                               1 /* dims */, 4 /* size*/,
@@ -829,7 +823,7 @@ vec4_visitor::optimize_predicate(nir_alu_instr *instr,
    for (unsigned i = 0; i < 2; i++) {
       nir_alu_type type = nir_op_infos[cmp_instr->op].input_types[i];
       unsigned bit_size = nir_src_bit_size(cmp_instr->src[i].src);
-      type = (nir_alu_type) (((unsigned) type) | bit_size);
+      type = (nir_alu_type)(((unsigned)type) | bit_size);
       op[i] = get_nir_src(cmp_instr->src[i].src, type, 4);
       unsigned base_swizzle =
          elk_swizzle_for_nir_swizzle(cmp_instr->src[i].swizzle);
@@ -916,8 +910,8 @@ try_immediate_source(const nir_alu_instr *instr, src_reg *op,
        nir_src_is_const(instr->src[1].src)) {
       idx = 1;
    } else if (try_src0_also &&
-         nir_src_bit_size(instr->src[0].src) == 32 &&
-         nir_src_is_const(instr->src[0].src)) {
+              nir_src_bit_size(instr->src[0].src) == 32 &&
+              nir_src_is_const(instr->src[0].src)) {
       idx = 0;
    } else {
       return -1;
@@ -958,7 +952,7 @@ try_immediate_source(const nir_alu_instr *instr, src_reg *op,
 
    case ELK_REGISTER_TYPE_F: {
       int first_comp = -1;
-      float f[NIR_MAX_VEC_COMPONENTS] = { 0.0f };
+      float f[NIR_MAX_VEC_COMPONENTS] = {0.0f};
       bool is_scalar = true;
 
       for (unsigned i = 0; i < NIR_MAX_VEC_COMPONENTS; i++) {
@@ -983,7 +977,7 @@ try_immediate_source(const nir_alu_instr *instr, src_reg *op,
          op[idx] = src_reg(elk_imm_f(f[first_comp]));
          assert(op[idx].type == old_type);
       } else {
-         uint8_t vf_values[4] = { 0, 0, 0, 0 };
+         uint8_t vf_values[4] = {0, 0, 0, 0};
 
          for (unsigned i = 0; i < ARRAY_SIZE(vf_values); i++) {
 
@@ -1026,7 +1020,7 @@ try_immediate_source(const nir_alu_instr *instr, src_reg *op,
 void
 vec4_visitor::fix_float_operands(src_reg op[3], nir_alu_instr *instr)
 {
-   bool fixed[3] = { false, false, false };
+   bool fixed[3] = {false, false, false};
 
    for (unsigned i = 0; i < 2; i++) {
       if (!nir_src_is_const(instr->src[i].src))
@@ -1083,16 +1077,15 @@ vec4_visitor::nir_emit_alu(nir_alu_instr *instr)
 {
    vec4_instruction *inst;
 
-   nir_alu_type dst_type = (nir_alu_type) (nir_op_infos[instr->op].output_type |
-                                           instr->def.bit_size);
+   nir_alu_type dst_type = (nir_alu_type)(nir_op_infos[instr->op].output_type |
+                                          instr->def.bit_size);
    dst_reg dst = get_nir_def(instr->def, dst_type);
    dst.writemask &= nir_component_mask(instr->def.num_components);
 
    src_reg op[4];
    for (unsigned i = 0; i < nir_op_infos[instr->op].num_inputs; i++) {
-      nir_alu_type src_type = (nir_alu_type)
-         (nir_op_infos[instr->op].input_types[i] |
-          nir_src_bit_size(instr->src[i].src));
+      nir_alu_type src_type = (nir_alu_type)(nir_op_infos[instr->op].input_types[i] |
+                                             nir_src_bit_size(instr->src[i].src));
       op[i] = get_nir_src(instr->src[i].src, src_type, 4);
       op[i].swizzle = elk_swizzle_for_nir_swizzle(instr->src[i].swizzle);
    }
@@ -1550,8 +1543,7 @@ vec4_visitor::nir_emit_alu(nir_alu_instr *instr)
 
    case nir_op_unpack_64_2x32_split_x:
    case nir_op_unpack_64_2x32_split_y: {
-      enum elk_opcode oper = (instr->op == nir_op_unpack_64_2x32_split_x) ?
-         ELK_VEC4_OPCODE_PICK_LOW_32BIT : ELK_VEC4_OPCODE_PICK_HIGH_32BIT;
+      enum elk_opcode oper = (instr->op == nir_op_unpack_64_2x32_split_x) ? ELK_VEC4_OPCODE_PICK_LOW_32BIT : ELK_VEC4_OPCODE_PICK_HIGH_32BIT;
       dst_reg tmp = dst_reg(this, glsl_dvec4_type());
       emit(MOV(tmp, op[0]));
       dst_reg tmp2 = dst_reg(this, glsl_uvec4_type());
@@ -1676,7 +1668,7 @@ vec4_visitor::nir_emit_alu(nir_alu_instr *instr)
       unreachable("not reached: should have been lowered");
 
    case nir_op_fsign:
-       if (type_sz(op[0].type) < 8) {
+      if (type_sz(op[0].type) < 8) {
          /* AND(val, 0x80000000) gives the sign bit.
           *
           * Predicated OR ORs 1.0 (0x3f800000) with the sign bit if val is not
@@ -1692,7 +1684,7 @@ vec4_visitor::nir_emit_alu(nir_alu_instr *instr)
          inst->predicate = ELK_PREDICATE_NORMAL;
          dst.type = ELK_REGISTER_TYPE_F;
       } else {
-          unreachable("Should have been lowered by nir_opt_algebraic.");
+         unreachable("Should have been lowered by nir_opt_algebraic.");
       }
       break;
 
@@ -1795,7 +1787,7 @@ vec4_visitor::nir_emit_alu(nir_alu_instr *instr)
     */
    if (devinfo->ver <= 5 &&
        (instr->instr.pass_flags & ELK_NIR_BOOLEAN_MASK) ==
-       ELK_NIR_BOOLEAN_NEEDS_RESOLVE) {
+          ELK_NIR_BOOLEAN_NEEDS_RESOLVE) {
       dst_reg masked = dst_reg(this, glsl_int_type());
       masked.writemask = dst.writemask;
       emit(AND(masked, src_reg(dst), elk_imm_d(1)));
@@ -1891,7 +1883,7 @@ vec4_visitor::nir_emit_texture(nir_tex_instr *instr)
 
       case nir_tex_src_ddy:
          lod2 = get_nir_src(instr->src[i].src, ELK_REGISTER_TYPE_F,
-                           nir_tex_instr_src_size(instr, i));
+                            nir_tex_instr_src_size(instr, i));
          break;
 
       case nir_tex_src_lod:
@@ -1969,14 +1961,30 @@ vec4_visitor::nir_emit_texture(nir_tex_instr *instr)
 
    enum elk_opcode opcode;
    switch (instr->op) {
-   case nir_texop_tex:             opcode = ELK_SHADER_OPCODE_TXL;        break;
-   case nir_texop_txl:             opcode = ELK_SHADER_OPCODE_TXL;        break;
-   case nir_texop_txd:             opcode = ELK_SHADER_OPCODE_TXD;        break;
-   case nir_texop_txf:             opcode = ELK_SHADER_OPCODE_TXF;        break;
-   case nir_texop_txf_ms:          opcode = ELK_SHADER_OPCODE_TXF_CMS;    break;
-   case nir_texop_txs:             opcode = ELK_SHADER_OPCODE_TXS;        break;
-   case nir_texop_query_levels:    opcode = ELK_SHADER_OPCODE_TXS;        break;
-   case nir_texop_texture_samples: opcode = ELK_SHADER_OPCODE_SAMPLEINFO; break;
+   case nir_texop_tex:
+      opcode = ELK_SHADER_OPCODE_TXL;
+      break;
+   case nir_texop_txl:
+      opcode = ELK_SHADER_OPCODE_TXL;
+      break;
+   case nir_texop_txd:
+      opcode = ELK_SHADER_OPCODE_TXD;
+      break;
+   case nir_texop_txf:
+      opcode = ELK_SHADER_OPCODE_TXF;
+      break;
+   case nir_texop_txf_ms:
+      opcode = ELK_SHADER_OPCODE_TXF_CMS;
+      break;
+   case nir_texop_txs:
+      opcode = ELK_SHADER_OPCODE_TXS;
+      break;
+   case nir_texop_query_levels:
+      opcode = ELK_SHADER_OPCODE_TXS;
+      break;
+   case nir_texop_texture_samples:
+      opcode = ELK_SHADER_OPCODE_SAMPLEINFO;
+      break;
    case nir_texop_tg4:
       opcode = offset_value.file != BAD_FILE ? ELK_SHADER_OPCODE_TG4_OFFSET
                                              : ELK_SHADER_OPCODE_TG4;
@@ -1995,7 +2003,7 @@ vec4_visitor::nir_emit_texture(nir_tex_instr *instr)
       unreachable("Unrecognized tex op");
    }
 
-   vec4_instruction *inst = new(mem_ctx) vec4_instruction(opcode, dest);
+   vec4_instruction *inst = new (mem_ctx) vec4_instruction(opcode, dest);
 
    inst->offset = constant_offset;
 
@@ -2012,7 +2020,9 @@ vec4_visitor::nir_emit_texture(nir_tex_instr *instr)
        opcode == ELK_SHADER_OPCODE_TG4 ||
        opcode == ELK_SHADER_OPCODE_TG4_OFFSET ||
        opcode == ELK_SHADER_OPCODE_SAMPLEINFO ||
-       is_high_sampler(devinfo, sampler_reg)) ? 1 : 0;
+       is_high_sampler(devinfo, sampler_reg))
+         ? 1
+         : 0;
    inst->base_mrf = 2;
    inst->mlen = inst->header_size;
    inst->dst.writemask = WRITEMASK_XYZW;
@@ -2048,30 +2058,30 @@ vec4_visitor::nir_emit_texture(nir_tex_instr *instr)
       if (shadow_comparator.file != BAD_FILE &&
           opcode != ELK_SHADER_OPCODE_TXD &&
           opcode != ELK_SHADER_OPCODE_TG4_OFFSET) {
-	 emit(MOV(dst_reg(MRF, param_base + 1, shadow_comparator.type,
-			  WRITEMASK_X),
-		  shadow_comparator));
-	 inst->mlen++;
+         emit(MOV(dst_reg(MRF, param_base + 1, shadow_comparator.type,
+                          WRITEMASK_X),
+                  shadow_comparator));
+         inst->mlen++;
       }
 
       /* Load the LOD info */
       switch (opcode) {
       case ELK_SHADER_OPCODE_TXL: {
-	 int mrf, writemask;
-	 if (devinfo->ver >= 5) {
-	    mrf = param_base + 1;
-	    if (shadow_comparator.file != BAD_FILE) {
-	       writemask = WRITEMASK_Y;
-	       /* mlen already incremented */
-	    } else {
-	       writemask = WRITEMASK_X;
-	       inst->mlen++;
-	    }
-	 } else /* devinfo->ver == 4 */ {
-	    mrf = param_base;
-	    writemask = WRITEMASK_W;
-	 }
-	 emit(MOV(dst_reg(MRF, mrf, lod.type, writemask), lod));
+         int mrf, writemask;
+         if (devinfo->ver >= 5) {
+            mrf = param_base + 1;
+            if (shadow_comparator.file != BAD_FILE) {
+               writemask = WRITEMASK_Y;
+               /* mlen already incremented */
+            } else {
+               writemask = WRITEMASK_X;
+               inst->mlen++;
+            }
+         } else /* devinfo->ver == 4 */ {
+            mrf = param_base;
+            writemask = WRITEMASK_W;
+         }
+         emit(MOV(dst_reg(MRF, mrf, lod.type, writemask), lod));
          break;
       }
 
@@ -2097,32 +2107,32 @@ vec4_visitor::nir_emit_texture(nir_tex_instr *instr)
       case ELK_SHADER_OPCODE_TXD: {
          const elk_reg_type type = lod.type;
 
-	 if (devinfo->ver >= 5) {
-	    lod.swizzle = ELK_SWIZZLE4(ELK_SWIZZLE_X,ELK_SWIZZLE_X,ELK_SWIZZLE_Y,ELK_SWIZZLE_Y);
-	    lod2.swizzle = ELK_SWIZZLE4(ELK_SWIZZLE_X,ELK_SWIZZLE_X,ELK_SWIZZLE_Y,ELK_SWIZZLE_Y);
-	    emit(MOV(dst_reg(MRF, param_base + 1, type, WRITEMASK_XZ), lod));
-	    emit(MOV(dst_reg(MRF, param_base + 1, type, WRITEMASK_YW), lod2));
-	    inst->mlen++;
+         if (devinfo->ver >= 5) {
+            lod.swizzle = ELK_SWIZZLE4(ELK_SWIZZLE_X, ELK_SWIZZLE_X, ELK_SWIZZLE_Y, ELK_SWIZZLE_Y);
+            lod2.swizzle = ELK_SWIZZLE4(ELK_SWIZZLE_X, ELK_SWIZZLE_X, ELK_SWIZZLE_Y, ELK_SWIZZLE_Y);
+            emit(MOV(dst_reg(MRF, param_base + 1, type, WRITEMASK_XZ), lod));
+            emit(MOV(dst_reg(MRF, param_base + 1, type, WRITEMASK_YW), lod2));
+            inst->mlen++;
 
-	    if (nir_tex_instr_dest_size(instr) == 3 ||
+            if (nir_tex_instr_dest_size(instr) == 3 ||
                 shadow_comparator.file != BAD_FILE) {
-	       lod.swizzle = ELK_SWIZZLE_ZZZZ;
-	       lod2.swizzle = ELK_SWIZZLE_ZZZZ;
-	       emit(MOV(dst_reg(MRF, param_base + 2, type, WRITEMASK_X), lod));
-	       emit(MOV(dst_reg(MRF, param_base + 2, type, WRITEMASK_Y), lod2));
-	       inst->mlen++;
+               lod.swizzle = ELK_SWIZZLE_ZZZZ;
+               lod2.swizzle = ELK_SWIZZLE_ZZZZ;
+               emit(MOV(dst_reg(MRF, param_base + 2, type, WRITEMASK_X), lod));
+               emit(MOV(dst_reg(MRF, param_base + 2, type, WRITEMASK_Y), lod2));
+               inst->mlen++;
 
                if (shadow_comparator.file != BAD_FILE) {
                   emit(MOV(dst_reg(MRF, param_base + 2,
                                    shadow_comparator.type, WRITEMASK_Z),
                            shadow_comparator));
                }
-	    }
-	 } else /* devinfo->ver == 4 */ {
-	    emit(MOV(dst_reg(MRF, param_base + 1, type, WRITEMASK_XYZ), lod));
-	    emit(MOV(dst_reg(MRF, param_base + 2, type, WRITEMASK_XYZ), lod2));
-	    inst->mlen += 2;
-	 }
+            }
+         } else /* devinfo->ver == 4 */ {
+            emit(MOV(dst_reg(MRF, param_base + 1, type, WRITEMASK_XYZ), lod));
+            emit(MOV(dst_reg(MRF, param_base + 2, type, WRITEMASK_XYZ), lod2));
+            inst->mlen += 2;
+         }
          break;
       }
 
@@ -2167,8 +2177,8 @@ vec4_visitor::emit_mcs_fetch(const glsl_type *coordinate_type,
                              src_reg coordinate, src_reg surface)
 {
    vec4_instruction *inst =
-      new(mem_ctx) vec4_instruction(ELK_SHADER_OPCODE_TXF_MCS,
-                                    dst_reg(this, glsl_uvec4_type()));
+      new (mem_ctx) vec4_instruction(ELK_SHADER_OPCODE_TXF_MCS,
+                                     dst_reg(this, glsl_uvec4_type()));
    inst->base_mrf = 2;
    inst->src[1] = surface;
    inst->src[2] = elk_imm_ud(0); /* sampler */
@@ -2239,8 +2249,7 @@ vec4_visitor::shuffle_64bit_data(dst_reg dst, src_reg src, bool for_write,
 
    elk_opcode mov_op = for_scratch ? ELK_VEC4_OPCODE_MOV_FOR_SCRATCH : ELK_OPCODE_MOV;
 
-   const vec4_builder bld = !ref ? vec4_builder(this).at_end() :
-                                   vec4_builder(this).at(block, ref->next);
+   const vec4_builder bld = !ref ? vec4_builder(this).at_end() : vec4_builder(this).at(block, ref->next);
 
    /* Resolve swizzle in src */
    if (src.swizzle != ELK_SWIZZLE_XYZW) {
@@ -2254,18 +2263,18 @@ vec4_visitor::shuffle_64bit_data(dst_reg dst, src_reg src, bool for_write,
 
    /* dst+0.ZW = src+1.XY */
    bld.group(4, for_write ? 1 : 0)
-            .emit(mov_op, writemask(dst, WRITEMASK_ZW),
-                  swizzle(byte_offset(src, REG_SIZE), ELK_SWIZZLE_XYXY));
+      .emit(mov_op, writemask(dst, WRITEMASK_ZW),
+            swizzle(byte_offset(src, REG_SIZE), ELK_SWIZZLE_XYXY));
 
    /* dst+1.XY = src+0.ZW */
    bld.group(4, for_write ? 0 : 1)
-            .emit(mov_op, writemask(byte_offset(dst, REG_SIZE), WRITEMASK_XY),
-                  swizzle(src, ELK_SWIZZLE_ZWZW));
+      .emit(mov_op, writemask(byte_offset(dst, REG_SIZE), WRITEMASK_XY),
+            swizzle(src, ELK_SWIZZLE_ZWZW));
 
    /* dst+1.ZW = src+1.ZW */
    return bld.group(4, 1)
-            .emit(mov_op, writemask(byte_offset(dst, REG_SIZE), WRITEMASK_ZW),
-                  byte_offset(src, REG_SIZE));
+      .emit(mov_op, writemask(byte_offset(dst, REG_SIZE), WRITEMASK_ZW),
+            byte_offset(src, REG_SIZE));
 }
 
-}
+} // namespace elk

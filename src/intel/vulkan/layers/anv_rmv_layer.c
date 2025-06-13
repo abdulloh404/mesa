@@ -26,9 +26,10 @@
 #include "anv_private.h"
 #include "vk_common_entrypoints.h"
 
-VkResult anv_rmv_QueuePresentKHR(
-    VkQueue                                  _queue,
-    const VkPresentInfoKHR*                  pPresentInfo)
+VkResult
+anv_rmv_QueuePresentKHR(
+   VkQueue _queue,
+   const VkPresentInfoKHR *pPresentInfo)
 {
    ANV_FROM_HANDLE(anv_queue, queue, _queue);
    struct anv_device *device = queue->device;
@@ -43,10 +44,11 @@ VkResult anv_rmv_QueuePresentKHR(
    return VK_SUCCESS;
 }
 
-VkResult anv_rmv_FlushMappedMemoryRanges(
-    VkDevice                                    _device,
-    uint32_t                                    memoryRangeCount,
-    const VkMappedMemoryRange*                  pMemoryRanges)
+VkResult
+anv_rmv_FlushMappedMemoryRanges(
+   VkDevice _device,
+   uint32_t memoryRangeCount,
+   const VkMappedMemoryRange *pMemoryRanges)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -59,10 +61,11 @@ VkResult anv_rmv_FlushMappedMemoryRanges(
    return VK_SUCCESS;
 }
 
-VkResult anv_rmv_InvalidateMappedMemoryRanges(
-    VkDevice                                    _device,
-    uint32_t                                    memoryRangeCount,
-    const VkMappedMemoryRange*                  pMemoryRanges)
+VkResult
+anv_rmv_InvalidateMappedMemoryRanges(
+   VkDevice _device,
+   uint32_t memoryRangeCount,
+   const VkMappedMemoryRange *pMemoryRanges)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -75,9 +78,10 @@ VkResult anv_rmv_InvalidateMappedMemoryRanges(
    return VK_SUCCESS;
 }
 
-VkResult anv_rmv_SetDebugUtilsObjectNameEXT(
-    VkDevice                                    _device,
-    const VkDebugUtilsObjectNameInfoEXT*        pNameInfo)
+VkResult
+anv_rmv_SetDebugUtilsObjectNameEXT(
+   VkDevice _device,
+   const VkDebugUtilsObjectNameInfoEXT *pNameInfo)
 {
    assert(pNameInfo->sType == VK_STRUCTURE_TYPE_DEBUG_UTILS_OBJECT_NAME_INFO_EXT);
    ANV_FROM_HANDLE(anv_device, device, _device);

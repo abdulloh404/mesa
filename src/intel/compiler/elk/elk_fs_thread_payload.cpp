@@ -44,7 +44,7 @@ elk_tcs_thread_payload::elk_tcs_thread_payload(const elk_fs_visitor &v)
 {
    struct elk_vue_prog_data *vue_prog_data = elk_vue_prog_data(v.prog_data);
    struct elk_tcs_prog_data *tcs_prog_data = elk_tcs_prog_data(v.prog_data);
-   struct elk_tcs_prog_key *tcs_key = (struct elk_tcs_prog_key *) v.key;
+   struct elk_tcs_prog_key *tcs_key = (struct elk_tcs_prog_key *)v.key;
 
    if (vue_prog_data->dispatch_mode == INTEL_DISPATCH_MODE_TCS_SINGLE_PATCH) {
       patch_urb_output = elk_ud1_grf(0, 0);
@@ -221,87 +221,86 @@ setup_fs_payload_gfx6(elk_fs_thread_payload &payload,
    }
 }
 
-#undef P                        /* prompted depth */
-#undef C                        /* computed */
-#undef N                        /* non-promoted? */
+#undef P /* prompted depth */
+#undef C /* computed */
+#undef N /* non-promoted? */
 
 #define P 0
 #define C 1
 #define N 2
 
 static const struct {
-   GLuint mode:2;
-   GLuint sd_present:1;
-   GLuint sd_to_rt:1;
-   GLuint dd_present:1;
-   GLuint ds_present:1;
+   GLuint mode : 2;
+   GLuint sd_present : 1;
+   GLuint sd_to_rt : 1;
+   GLuint dd_present : 1;
+   GLuint ds_present : 1;
 } wm_iz_table[ELK_WM_IZ_BIT_MAX] =
-{
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { N, 1, 1, 0, 0 },
- { N, 0, 1, 0, 0 },
- { N, 0, 1, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { C, 0, 1, 1, 0 },
- { C, 0, 1, 1, 0 },
- { P, 0, 0, 0, 0 },
- { N, 1, 1, 0, 0 },
- { C, 0, 1, 1, 0 },
- { C, 0, 1, 1, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { N, 1, 1, 0, 0 },
- { N, 0, 1, 0, 0 },
- { N, 0, 1, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { C, 0, 1, 1, 0 },
- { C, 0, 1, 1, 0 },
- { P, 0, 0, 0, 0 },
- { N, 1, 1, 0, 0 },
- { C, 0, 1, 1, 0 },
- { C, 0, 1, 1, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { N, 1, 1, 0, 1 },
- { N, 0, 1, 0, 1 },
- { N, 0, 1, 0, 1 },
- { P, 0, 0, 0, 0 },
- { P, 0, 0, 0, 0 },
- { C, 0, 1, 1, 1 },
- { C, 0, 1, 1, 1 },
- { P, 0, 0, 0, 0 },
- { N, 1, 1, 0, 1 },
- { C, 0, 1, 1, 1 },
- { C, 0, 1, 1, 1 },
- { P, 0, 0, 0, 0 },
- { C, 0, 0, 0, 1 },
- { P, 0, 0, 0, 0 },
- { C, 0, 1, 0, 1 },
- { P, 0, 0, 0, 0 },
- { C, 1, 1, 0, 1 },
- { C, 0, 1, 0, 1 },
- { C, 0, 1, 0, 1 },
- { P, 0, 0, 0, 0 },
- { C, 1, 1, 1, 1 },
- { C, 0, 1, 1, 1 },
- { C, 0, 1, 1, 1 },
- { P, 0, 0, 0, 0 },
- { C, 1, 1, 1, 1 },
- { C, 0, 1, 1, 1 },
- { C, 0, 1, 1, 1 }
-};
+   {
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {N, 1, 1, 0, 0},
+      {N, 0, 1, 0, 0},
+      {N, 0, 1, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {C, 0, 1, 1, 0},
+      {C, 0, 1, 1, 0},
+      {P, 0, 0, 0, 0},
+      {N, 1, 1, 0, 0},
+      {C, 0, 1, 1, 0},
+      {C, 0, 1, 1, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {N, 1, 1, 0, 0},
+      {N, 0, 1, 0, 0},
+      {N, 0, 1, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {C, 0, 1, 1, 0},
+      {C, 0, 1, 1, 0},
+      {P, 0, 0, 0, 0},
+      {N, 1, 1, 0, 0},
+      {C, 0, 1, 1, 0},
+      {C, 0, 1, 1, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {N, 1, 1, 0, 1},
+      {N, 0, 1, 0, 1},
+      {N, 0, 1, 0, 1},
+      {P, 0, 0, 0, 0},
+      {P, 0, 0, 0, 0},
+      {C, 0, 1, 1, 1},
+      {C, 0, 1, 1, 1},
+      {P, 0, 0, 0, 0},
+      {N, 1, 1, 0, 1},
+      {C, 0, 1, 1, 1},
+      {C, 0, 1, 1, 1},
+      {P, 0, 0, 0, 0},
+      {C, 0, 0, 0, 1},
+      {P, 0, 0, 0, 0},
+      {C, 0, 1, 0, 1},
+      {P, 0, 0, 0, 0},
+      {C, 1, 1, 0, 1},
+      {C, 0, 1, 0, 1},
+      {C, 0, 1, 0, 1},
+      {P, 0, 0, 0, 0},
+      {C, 1, 1, 1, 1},
+      {C, 0, 1, 1, 1},
+      {C, 0, 1, 1, 1},
+      {P, 0, 0, 0, 0},
+      {C, 1, 1, 1, 1},
+      {C, 0, 1, 1, 1},
+      {C, 0, 1, 1, 1}};
 
 /**
  * \param line_aa  ELK_NEVER, ELK_ALWAYS or ELK_SOMETIMES
@@ -316,7 +315,7 @@ setup_fs_payload_gfx4(elk_fs_thread_payload &payload,
    assert(v.dispatch_width <= 16);
 
    struct elk_wm_prog_data *prog_data = elk_wm_prog_data(v.prog_data);
-   elk_wm_prog_key *key = (elk_wm_prog_key *) v.key;
+   elk_wm_prog_key *key = (elk_wm_prog_key *)v.key;
 
    GLuint reg = 1;
    bool kill_stats_promoted_workaround = false;
@@ -355,28 +354,28 @@ setup_fs_payload_gfx4(elk_fs_thread_payload &payload,
 
    if (wm_iz_table[lookup].dd_present) {
       payload.dest_depth_reg[0] = reg;
-      reg+=2;
+      reg += 2;
    }
 
    payload.num_regs = reg;
 }
 
-#undef P                        /* prompted depth */
-#undef C                        /* computed */
-#undef N                        /* non-promoted? */
+#undef P /* prompted depth */
+#undef C /* computed */
+#undef N /* non-promoted? */
 
 elk_fs_thread_payload::elk_fs_thread_payload(const elk_fs_visitor &v,
-                                     bool &source_depth_to_render_target,
-                                     bool &runtime_check_aads_emit)
-  : subspan_coord_reg(),
-    source_depth_reg(),
-    source_w_reg(),
-    aa_dest_stencil_reg(),
-    dest_depth_reg(),
-    sample_pos_reg(),
-    sample_mask_in_reg(),
-    depth_w_coef_reg(),
-    barycentric_coord_reg()
+                                             bool &source_depth_to_render_target,
+                                             bool &runtime_check_aads_emit)
+    : subspan_coord_reg(),
+      source_depth_reg(),
+      source_w_reg(),
+      aa_dest_stencil_reg(),
+      dest_depth_reg(),
+      sample_pos_reg(),
+      sample_mask_in_reg(),
+      depth_w_coef_reg(),
+      barycentric_coord_reg()
 {
    if (v.devinfo->ver >= 6)
       setup_fs_payload_gfx6(*this, v, source_depth_to_render_target);
@@ -392,7 +391,7 @@ elk_cs_thread_payload::elk_cs_thread_payload(const elk_fs_visitor &v)
 
 void
 elk_cs_thread_payload::load_subgroup_id(const fs_builder &bld,
-                                    elk_fs_reg &dest) const
+                                        elk_fs_reg &dest) const
 {
    auto devinfo = bld.shader->devinfo;
    dest = retype(dest, ELK_REGISTER_TYPE_UD);
@@ -402,4 +401,3 @@ elk_cs_thread_payload::load_subgroup_id(const fs_builder &bld,
                                                bld.shader->stage_prog_data);
    bld.MOV(dest, elk_fs_reg(UNIFORM, index, ELK_REGISTER_TYPE_UD));
 }
-

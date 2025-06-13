@@ -23,18 +23,18 @@ brw_optimize(brw_shader &s)
    int iteration = 0;
    int pass_num = 0;
 
-#define OPT(pass, ...) ({                                               \
-      pass_num++;                                                       \
-      bool this_progress = pass(s, ##__VA_ARGS__);                      \
-                                                                        \
-      if (this_progress)                                                \
-         s.debug_optimizer(nir, #pass, iteration, pass_num);            \
-                                                                        \
-      brw_validate(s);                                                  \
-                                                                        \
-      progress = progress || this_progress;                             \
-      this_progress;                                                    \
-   })
+#define OPT(pass, ...) ({                                 \
+   pass_num++;                                            \
+   bool this_progress = pass(s, ##__VA_ARGS__);           \
+                                                          \
+   if (this_progress)                                     \
+      s.debug_optimizer(nir, #pass, iteration, pass_num); \
+                                                          \
+   brw_validate(s);                                       \
+                                                          \
+   progress = progress || this_progress;                  \
+   this_progress;                                         \
+})
 
    if (s.compiler->lower_dpas)
       OPT(brw_lower_dpas);
@@ -250,7 +250,7 @@ brw_opt_zero_samples(brw_shader &s)
 {
    bool progress = false;
 
-   foreach_block_and_inst(block, brw_inst, send, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, send, s.cfg) {
       if (send->opcode != SHADER_OPCODE_SEND ||
           send->sfid != BRW_SFID_SAMPLER)
          continue;
@@ -267,7 +267,7 @@ brw_opt_zero_samples(brw_shader &s)
       if (send->ex_mlen > 0)
          continue;
 
-      brw_inst *lp = (brw_inst *) send->prev;
+      brw_inst *lp = (brw_inst *)send->prev;
 
       if (lp->is_head_sentinel() || lp->opcode != SHADER_OPCODE_LOAD_PAYLOAD)
          continue;
@@ -327,14 +327,14 @@ brw_opt_split_sends(brw_shader &s)
 {
    bool progress = false;
 
-   foreach_block_and_inst(block, brw_inst, send, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, send, s.cfg) {
       if (send->opcode != SHADER_OPCODE_SEND ||
           send->mlen <= reg_unit(s.devinfo) || send->ex_mlen > 0 ||
           send->src[2].file != VGRF)
          continue;
 
       /* Currently don't split sends that reuse a previously used payload. */
-      brw_inst *lp = (brw_inst *) send->prev;
+      brw_inst *lp = (brw_inst *)send->prev;
 
       if (lp->is_head_sentinel() || lp->opcode != SHADER_OPCODE_LOAD_PAYLOAD)
          continue;
@@ -410,7 +410,7 @@ brw_opt_remove_redundant_halts(brw_shader &s)
 
    unsigned halt_count = 0;
    brw_inst *halt_target = NULL;
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       if (inst->opcode == BRW_OPCODE_HALT)
          halt_count++;
 
@@ -426,9 +426,9 @@ brw_opt_remove_redundant_halts(brw_shader &s)
    }
 
    /* Delete any HALTs immediately before the halt target. */
-   for (brw_inst *prev = (brw_inst *) halt_target->prev;
+   for (brw_inst *prev = (brw_inst *)halt_target->prev;
         !prev->is_head_sentinel() && prev->opcode == BRW_OPCODE_HALT;
-        prev = (brw_inst *) halt_target->prev) {
+        prev = (brw_inst *)halt_target->prev) {
       prev->remove();
       halt_count--;
       progress = true;
@@ -465,7 +465,7 @@ brw_opt_eliminate_find_live_channel(brw_shader &s)
       return false;
    }
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       switch (inst->opcode) {
       case BRW_OPCODE_IF:
       case BRW_OPCODE_DO:
@@ -504,7 +504,7 @@ brw_opt_eliminate_find_live_channel(brw_shader &s)
              * and opt_algebraic by trivially cleaning up both together.
              */
             assert(!inst->next->is_tail_sentinel());
-            brw_inst *bcast = (brw_inst *) inst->next;
+            brw_inst *bcast = (brw_inst *)inst->next;
 
             /* Ignore stride when comparing */
             if (bcast->opcode == SHADER_OPCODE_BROADCAST &&
@@ -569,7 +569,7 @@ brw_opt_remove_extra_rounding_modes(brw_shader &s)
       foreach_inst_in_block_safe (brw_inst, inst, block) {
          if (inst->opcode == SHADER_OPCODE_RND_MODE) {
             assert(inst->src[0].file == IMM);
-            const brw_rnd_mode mode = (brw_rnd_mode) inst->src[0].d;
+            const brw_rnd_mode mode = (brw_rnd_mode)inst->src[0].d;
             if (mode == prev_mode) {
                inst->remove();
                progress = true;
@@ -599,7 +599,7 @@ brw_opt_send_to_send_gather(brw_shader &s)
 
    unsigned count = 0;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (inst->opcode != SHADER_OPCODE_SEND)
          continue;
 
@@ -614,8 +614,8 @@ brw_opt_send_to_send_gather(brw_shader &s)
          brw_reg src;
          unsigned phys_len;
       } payload[2] = {
-         { inst->src[2], inst->mlen / unit },
-         { inst->src[3], inst->ex_mlen / unit },
+         {inst->src[2], inst->mlen / unit},
+         {inst->src[3], inst->ex_mlen / unit},
       };
 
       const unsigned num_payload_sources = payload[0].phys_len + payload[1].phys_len;
@@ -678,7 +678,7 @@ brw_opt_send_gather_to_send(brw_shader &s)
    const unsigned unit = reg_unit(devinfo);
    assert(unit == 2);
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (inst->opcode != SHADER_OPCODE_SEND_GATHER)
          continue;
 
@@ -697,10 +697,10 @@ brw_opt_send_gather_to_send(brw_shader &s)
        * adding an extra instruction).
        */
       const brw_reg *payload = &inst->src[3];
-      brw_reg payload1       = payload[0];
-      brw_reg payload2       = {};
-      int payload1_len       = 0;
-      int payload2_len       = 0;
+      brw_reg payload1 = payload[0];
+      brw_reg payload2 = {};
+      int payload1_len = 0;
+      int payload2_len = 0;
 
       for (int i = 0; i < num_payload_sources; i++) {
          if (payload[i].file == VGRF &&
@@ -748,10 +748,10 @@ brw_opt_send_gather_to_send(brw_shader &s)
       }
 
       inst->resize_sources(4);
-      inst->opcode  = SHADER_OPCODE_SEND;
-      inst->src[2]  = payload1;
-      inst->src[3]  = payload2;
-      inst->mlen    = payload1_len * unit;
+      inst->opcode = SHADER_OPCODE_SEND;
+      inst->src[2] = payload1;
+      inst->src[3] = payload2;
+      inst->mlen = payload1_len * unit;
       inst->ex_mlen = payload2_len * unit;
 
       progress = true;

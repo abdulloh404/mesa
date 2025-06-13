@@ -40,7 +40,7 @@ extern "C" {
 #if GFX_VER >= 7
 
 static inline void
-intel_set_ps_dispatch_state(struct GENX(3DSTATE_PS) *ps,
+intel_set_ps_dispatch_state(struct GENX(3DSTATE_PS) * ps,
                             const struct intel_device_info *devinfo,
                             const struct brw_wm_prog_data *prog_data,
                             unsigned rasterization_samples,
@@ -48,7 +48,7 @@ intel_set_ps_dispatch_state(struct GENX(3DSTATE_PS) *ps,
 {
    assert(rasterization_samples != 0);
 
-   bool enable_8  = prog_data->dispatch_8;
+   bool enable_8 = prog_data->dispatch_8;
    bool enable_16 = prog_data->dispatch_16;
    bool enable_32 = prog_data->dispatch_32;
    uint8_t dispatch_multi = prog_data->dispatch_multi;

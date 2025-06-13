@@ -11,7 +11,8 @@
 using namespace elk;
 
 struct FSCombineConstantsTest : public ::testing::Test {
-   FSCombineConstantsTest() {
+   FSCombineConstantsTest()
+   {
       mem_ctx = ralloc_context(NULL);
 
       devinfo = {};
@@ -30,10 +31,11 @@ struct FSCombineConstantsTest : public ::testing::Test {
          nir_shader_create(mem_ctx, MESA_SHADER_COMPUTE, NULL, NULL);
 
       shader = new elk_fs_visitor(&compiler, &params, NULL,
-                              &prog_data.base, nir, 8, false, false);
+                                  &prog_data.base, nir, 8, false, false);
    }
 
-   ~FSCombineConstantsTest() override {
+   ~FSCombineConstantsTest() override
+   {
       delete shader;
       ralloc_free(mem_ctx);
       mem_ctx = NULL;
@@ -48,7 +50,8 @@ struct FSCombineConstantsTest : public ::testing::Test {
 
    elk_fs_visitor *shader;
 
-   bool opt_combine_constants(elk_fs_visitor *s) {
+   bool opt_combine_constants(elk_fs_visitor *s)
+   {
       const bool print = getenv("TEST_DEBUG");
 
       if (print) {
@@ -127,4 +130,3 @@ TEST_F(FSCombineConstantsTest, DoContainingDo)
    ASSERT_GE(shader->cfg->num_blocks, original_num_blocks);
    shader->validate();
 }
-

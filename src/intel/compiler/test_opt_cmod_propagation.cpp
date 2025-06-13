@@ -7,7 +7,7 @@
 #include "brw_builder.h"
 
 class cmod_propagation_test : public brw_shader_pass_test {
-protected:
+ protected:
    void test_mov_prop(enum brw_conditional_mod cmod,
                       enum brw_reg_type add_type,
                       enum brw_reg_type mov_dst_type,
@@ -180,10 +180,10 @@ TEST_F(cmod_propagation_test, intervening_mismatch_flag_read)
 
    brw_reg dest0 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src1  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src2  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg zero  = brw_imm_f(0.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src1 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src2 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg zero = brw_imm_f(0.0f);
 
    bld.ADD(dest0, src0, src1);
    set_predicate(BRW_PREDICATE_NORMAL, bld.SEL(dest1, src2, zero))
@@ -231,18 +231,18 @@ TEST_F(cmod_propagation_test, intervening_flag_read_same_value)
 
    brw_reg dest0 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src1  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src2  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg zero  = brw_imm_f(0.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src1 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src2 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg zero = brw_imm_f(0.0f);
 
-   set_condmod(BRW_CONDITIONAL_GE,     bld.ADD(dest0, src0, src1));
+   set_condmod(BRW_CONDITIONAL_GE, bld.ADD(dest0, src0, src1));
    set_predicate(BRW_PREDICATE_NORMAL, bld.SEL(dest1, src2, zero));
    bld.CMP(bld.null_reg_f(), dest0, zero, BRW_CONDITIONAL_GE);
 
    EXPECT_PROGRESS(brw_opt_cmod_propagation, bld);
 
-   set_condmod(BRW_CONDITIONAL_GE,     exp.ADD(dest0, src0, src1));
+   set_condmod(BRW_CONDITIONAL_GE, exp.ADD(dest0, src0, src1));
    set_predicate(BRW_PREDICATE_NORMAL, exp.SEL(dest1, src2, zero));
 
    EXPECT_SHADERS_MATCH(bld, exp);
@@ -311,7 +311,7 @@ TEST_F(cmod_propagation_test, andnz_one)
    brw_reg dest = vgrf(bld, exp, BRW_TYPE_D);
    brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg zero = brw_imm_f(0.0f);
-   brw_reg one  = brw_imm_d(1);
+   brw_reg one = brw_imm_d(1);
 
    bld.CMP(retype(dest, BRW_TYPE_F), src0, zero, BRW_CONDITIONAL_L);
    bld.AND(bld.null_reg_d(), dest, one)->conditional_mod = BRW_CONDITIONAL_NZ;
@@ -439,8 +439,6 @@ TEST_F(cmod_propagation_test, cmp_cmpg_D)
 
    EXPECT_NO_PROGRESS(brw_opt_cmod_propagation, bld);
 }
-
-
 
 TEST_F(cmod_propagation_test, cmp_cmpg_UD)
 {
@@ -584,9 +582,9 @@ TEST_F(cmod_propagation_test, subtract_immediate_merge_with_compare)
    brw_builder bld = make_shader();
    brw_builder exp = make_shader();
 
-   brw_reg dest         = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0         = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg one          = brw_imm_f(1.0f);
+   brw_reg dest = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg one = brw_imm_f(1.0f);
    brw_reg negative_one = brw_imm_f(-1.0f);
 
    bld.ADD(dest, src0, negative_one);
@@ -613,8 +611,8 @@ TEST_F(cmod_propagation_test, subtract_merge_with_compare_intervening_add)
 
    brw_reg dest0 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg one          = brw_imm_f(1.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg one = brw_imm_f(1.0f);
    brw_reg negative_one = brw_imm_f(-1.0f);
 
    bld.ADD(dest0, src0, negative_one);
@@ -635,8 +633,8 @@ TEST_F(cmod_propagation_test, subtract_not_merge_with_compare_intervening_partia
 
    brw_reg dest0 = bld.vgrf(BRW_TYPE_F);
    brw_reg dest1 = bld.vgrf(BRW_TYPE_F);
-   brw_reg src0  = bld.vgrf(BRW_TYPE_F);
-   brw_reg one          = brw_imm_f(1.0f);
+   brw_reg src0 = bld.vgrf(BRW_TYPE_F);
+   brw_reg one = brw_imm_f(1.0f);
    brw_reg negative_one = brw_imm_f(-1.0f);
 
    bld.ADD(dest0, src0, negative_one);
@@ -653,7 +651,7 @@ TEST_F(cmod_propagation_test, subtract_not_merge_with_compare_intervening_add)
    brw_reg dest0 = bld.vgrf(BRW_TYPE_F);
    brw_reg dest1 = bld.vgrf(BRW_TYPE_F);
    brw_reg src0 = bld.vgrf(BRW_TYPE_F);
-   brw_reg one          = brw_imm_f(1.0f);
+   brw_reg one = brw_imm_f(1.0f);
    brw_reg negative_one = brw_imm_f(-1.0f);
 
    bld.ADD(dest0, src0, negative_one);
@@ -670,7 +668,7 @@ TEST_F(cmod_propagation_test, negative_subtract_merge_with_compare)
 
    brw_reg dest = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg one  = brw_imm_f(1.0f);
+   brw_reg one = brw_imm_f(1.0f);
 
    bld.ADD(dest, negate(src0), one);
    bld.CMP(bld.null_reg_f(), src0, one, BRW_CONDITIONAL_L);
@@ -690,11 +688,11 @@ TEST_F(cmod_propagation_test, subtract_delete_compare)
    brw_builder bld = make_shader();
    brw_builder exp = make_shader();
 
-   brw_reg dest  = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg dest = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src2  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg one          = brw_imm_f(1.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src2 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg one = brw_imm_f(1.0f);
    brw_reg negative_one = brw_imm_f(-1.0f);
 
    set_condmod(BRW_CONDITIONAL_L, bld.ADD(dest, src0, negative_one));
@@ -726,11 +724,11 @@ TEST_F(cmod_propagation_test, subtract_delete_compare_other_flag)
    brw_builder bld = make_shader();
    brw_builder exp = make_shader();
 
-   brw_reg dest  = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg dest = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src2  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg one          = brw_imm_f(1.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src2 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg one = brw_imm_f(1.0f);
    brw_reg negative_one = brw_imm_f(-1.0f);
 
    set_condmod(BRW_CONDITIONAL_L, bld.ADD(dest, src0, negative_one))
@@ -763,7 +761,7 @@ TEST_F(cmod_propagation_test, subtract_to_mismatch_flag)
 
    brw_reg dest = bld.vgrf(BRW_TYPE_F);
    brw_reg src0 = bld.vgrf(BRW_TYPE_F);
-   brw_reg one          = brw_imm_f(1.0f);
+   brw_reg one = brw_imm_f(1.0f);
    brw_reg negative_one = brw_imm_f(-1.0f);
 
    set_condmod(BRW_CONDITIONAL_L, bld.ADD(dest, src0, negative_one));
@@ -780,13 +778,13 @@ TEST_F(cmod_propagation_test,
    brw_builder exp = make_shader();
 
    brw_reg dest0 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg one          = brw_imm_f(1.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg one = brw_imm_f(1.0f);
    brw_reg negative_one = brw_imm_f(-1.0f);
 
    bld.ADD(dest0, src0, negative_one);
    bld.CMP(bld.null_reg_f(), src0, one, BRW_CONDITIONAL_L)
-            ->flag_subreg = 1;
+      ->flag_subreg = 1;
    bld.CMP(bld.null_reg_f(), src0, one, BRW_CONDITIONAL_L);
 
    /* = Before =
@@ -811,7 +809,7 @@ TEST_F(cmod_propagation_test,
 
    exp.ADD(dest0, src0, negative_one)->conditional_mod = BRW_CONDITIONAL_L;
    exp.CMP(bld.null_reg_f(), src0, one, BRW_CONDITIONAL_L)
-            ->flag_subreg = 1;
+      ->flag_subreg = 1;
 
    EXPECT_SHADERS_MATCH(bld, exp);
 }
@@ -824,10 +822,10 @@ TEST_F(cmod_propagation_test,
 
    brw_reg dest0 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src2  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg zero  = brw_imm_f(0.0f);
-   brw_reg one          = brw_imm_f(1.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src2 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg zero = brw_imm_f(0.0f);
+   brw_reg one = brw_imm_f(1.0f);
    brw_reg negative_one = brw_imm_f(-1.0f);
 
    bld.ADD(dest0, src0, negative_one);
@@ -860,8 +858,8 @@ TEST_F(cmod_propagation_test, subtract_delete_compare_derp)
 
    brw_reg dest0 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg one          = brw_imm_f(1.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg one = brw_imm_f(1.0f);
    brw_reg negative_one = brw_imm_f(-1.0f);
 
    set_condmod(BRW_CONDITIONAL_L, bld.ADD(dest0, src0, negative_one));
@@ -936,7 +934,7 @@ TEST_F(cmod_propagation_test, uand_b2f_g)
 
    bld.AND(dest, src0, src1);
    bld.MOV(bld.null_reg_f(), negate(retype(dest, BRW_TYPE_D)))
-   ->conditional_mod = BRW_CONDITIONAL_G;
+      ->conditional_mod = BRW_CONDITIONAL_G;
 
    /* = Before =
     * 0: and(8)           dest:UD  src0:UD  src1:UD
@@ -2119,20 +2117,20 @@ TEST_F(cmod_propagation_test, not_to_or_intervening_flag_read_compatible_value)
 
    brw_reg dest0 = vgrf(bld, exp, BRW_TYPE_UD);
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_UD);
-   brw_reg src1  = vgrf(bld, exp, BRW_TYPE_UD);
-   brw_reg src2  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg zero  = brw_imm_f(0.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_UD);
+   brw_reg src1 = vgrf(bld, exp, BRW_TYPE_UD);
+   brw_reg src2 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg zero = brw_imm_f(0.0f);
 
-   set_condmod(BRW_CONDITIONAL_Z,      bld.OR(dest0, src0, src1));
+   set_condmod(BRW_CONDITIONAL_Z, bld.OR(dest0, src0, src1));
    set_predicate(BRW_PREDICATE_NORMAL, bld.SEL(dest1, src2, zero));
-   set_condmod(BRW_CONDITIONAL_NZ,     bld.NOT(bld.null_reg_ud(), dest0));
+   set_condmod(BRW_CONDITIONAL_NZ, bld.NOT(bld.null_reg_ud(), dest0));
 
    EXPECT_NO_PROGRESS(brw_opt_cmod_propagation, bld);
    EXPECT_PROGRESS(brw_opt_algebraic, bld);
    EXPECT_PROGRESS(brw_opt_cmod_propagation, bld);
 
-   set_condmod(BRW_CONDITIONAL_Z,      exp.OR(dest0, src0, src1));
+   set_condmod(BRW_CONDITIONAL_Z, exp.OR(dest0, src0, src1));
    set_predicate(BRW_PREDICATE_NORMAL, exp.SEL(dest1, src2, zero));
 
    EXPECT_SHADERS_MATCH(bld, exp);
@@ -2195,8 +2193,8 @@ TEST_F(cmod_propagation_test, not_to_or_intervening_mismatch_flag_write)
 
    brw_reg dest0 = vgrf(bld, exp, BRW_TYPE_UD);
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_UD);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_UD);
-   brw_reg src1  = vgrf(bld, exp, BRW_TYPE_UD);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_UD);
+   brw_reg src1 = vgrf(bld, exp, BRW_TYPE_UD);
 
    bld.OR(dest0, src0, src1);
    set_condmod(BRW_CONDITIONAL_Z, bld.OR(dest1, src0, src1))
@@ -2225,10 +2223,10 @@ TEST_F(cmod_propagation_test, not_to_or_intervening_mismatch_flag_read)
 
    brw_reg dest0 = vgrf(bld, exp, BRW_TYPE_UD);
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_UD);
-   brw_reg src1  = vgrf(bld, exp, BRW_TYPE_UD);
-   brw_reg src2  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg zero  = brw_imm_f(0.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_UD);
+   brw_reg src1 = vgrf(bld, exp, BRW_TYPE_UD);
+   brw_reg src2 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg zero = brw_imm_f(0.0f);
 
    bld.OR(dest0, src0, src1);
    set_predicate(BRW_PREDICATE_NORMAL, bld.SEL(dest1, src2, zero))
@@ -2255,8 +2253,8 @@ cmod_propagation_test::test_cmp_to_add_sat(enum brw_conditional_mod before,
    brw_builder bld = make_shader();
    brw_builder exp = make_shader();
 
-   brw_reg dest  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg dest = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg neg = brw_imm_f(-0.5f);
    brw_reg pos = brw_imm_f(0.5f);
 
@@ -2430,11 +2428,11 @@ TEST_F(cmod_propagation_test, prop_across_sel)
 
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg dest2 = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src1  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src2  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src3  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg zero  = brw_imm_f(0.0f);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src1 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src2 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src3 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg zero = brw_imm_f(0.0f);
 
    bld.ADD(dest1, src0, src1);
    bld.emit_minmax(dest2, src2, src3, BRW_CONDITIONAL_GE);
@@ -2454,8 +2452,8 @@ TEST_F(cmod_propagation_test, Boolean_size_conversion)
    brw_builder exp = make_shader();
 
    brw_reg dest1 = vgrf(bld, exp, BRW_TYPE_W);
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_W);
-   brw_reg zero  = brw_imm_w(0);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_W);
+   brw_reg zero = brw_imm_w(0);
 
    bld.CMP(dest1, src0, zero, BRW_CONDITIONAL_NZ);
    bld.MOV(bld.null_reg_d(), dest1)->conditional_mod = BRW_CONDITIONAL_NZ;

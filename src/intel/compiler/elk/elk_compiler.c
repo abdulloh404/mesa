@@ -55,7 +55,7 @@ elk_compiler_create(void *mem_ctx, const struct intel_device_info *devinfo)
    /* There is no vec4 mode on Gfx10+, and we don't use it at all on Gfx8+. */
    for (int i = MESA_SHADER_VERTEX; i < MESA_ALL_SHADER_STAGES; i++) {
       compiler->scalar_stage[i] = devinfo->ver >= 8 ||
-         i == MESA_SHADER_FRAGMENT || i == MESA_SHADER_COMPUTE;
+                                  i == MESA_SHADER_FRAGMENT || i == MESA_SHADER_COMPUTE;
    }
 
    nir_lower_int64_options int64_options =
@@ -172,7 +172,7 @@ elk_get_compiler_config_value(const struct elk_compiler *compiler)
    uint64_t mask = SIMD_DISK_CACHE_MASK;
    bits += util_bitcount64(mask);
 
-   u_foreach_bit64(bit, mask)
+   u_foreach_bit64 (bit, mask)
       insert_u64_bit(&config, (intel_simd & (1ULL << bit)) != 0);
 
    mask = 3;
@@ -187,12 +187,12 @@ unsigned
 elk_prog_data_size(gl_shader_stage stage)
 {
    static const size_t stage_sizes[] = {
-      [MESA_SHADER_VERTEX]       = sizeof(struct elk_vs_prog_data),
-      [MESA_SHADER_TESS_CTRL]    = sizeof(struct elk_tcs_prog_data),
-      [MESA_SHADER_TESS_EVAL]    = sizeof(struct elk_tes_prog_data),
-      [MESA_SHADER_GEOMETRY]     = sizeof(struct elk_gs_prog_data),
-      [MESA_SHADER_FRAGMENT]     = sizeof(struct elk_wm_prog_data),
-      [MESA_SHADER_COMPUTE]      = sizeof(struct elk_cs_prog_data),
+      [MESA_SHADER_VERTEX] = sizeof(struct elk_vs_prog_data),
+      [MESA_SHADER_TESS_CTRL] = sizeof(struct elk_tcs_prog_data),
+      [MESA_SHADER_TESS_EVAL] = sizeof(struct elk_tes_prog_data),
+      [MESA_SHADER_GEOMETRY] = sizeof(struct elk_gs_prog_data),
+      [MESA_SHADER_FRAGMENT] = sizeof(struct elk_wm_prog_data),
+      [MESA_SHADER_COMPUTE] = sizeof(struct elk_cs_prog_data),
    };
    assert((int)stage >= 0 && stage < ARRAY_SIZE(stage_sizes));
    return stage_sizes[stage];
@@ -202,12 +202,12 @@ unsigned
 elk_prog_key_size(gl_shader_stage stage)
 {
    static const size_t stage_sizes[] = {
-      [MESA_SHADER_VERTEX]       = sizeof(struct elk_vs_prog_key),
-      [MESA_SHADER_TESS_CTRL]    = sizeof(struct elk_tcs_prog_key),
-      [MESA_SHADER_TESS_EVAL]    = sizeof(struct elk_tes_prog_key),
-      [MESA_SHADER_GEOMETRY]     = sizeof(struct elk_gs_prog_key),
-      [MESA_SHADER_FRAGMENT]     = sizeof(struct elk_wm_prog_key),
-      [MESA_SHADER_COMPUTE]      = sizeof(struct elk_cs_prog_key),
+      [MESA_SHADER_VERTEX] = sizeof(struct elk_vs_prog_key),
+      [MESA_SHADER_TESS_CTRL] = sizeof(struct elk_tcs_prog_key),
+      [MESA_SHADER_TESS_EVAL] = sizeof(struct elk_tes_prog_key),
+      [MESA_SHADER_GEOMETRY] = sizeof(struct elk_gs_prog_key),
+      [MESA_SHADER_FRAGMENT] = sizeof(struct elk_wm_prog_key),
+      [MESA_SHADER_COMPUTE] = sizeof(struct elk_cs_prog_key),
    };
    assert((int)stage >= 0 && stage < ARRAY_SIZE(stage_sizes));
    return stage_sizes[stage];

@@ -33,19 +33,19 @@
 #include "util/futex.h"
 
 #ifdef HAVE_VALGRIND
-#define VG_NOACCESS_READ(__ptr) ({                       \
-   VALGRIND_MAKE_MEM_DEFINED((__ptr), sizeof(*(__ptr))); \
-   __typeof(*(__ptr)) __val = *(__ptr);                  \
-   VALGRIND_MAKE_MEM_NOACCESS((__ptr), sizeof(*(__ptr)));\
-   __val;                                                \
+#define VG_NOACCESS_READ(__ptr) ({                        \
+   VALGRIND_MAKE_MEM_DEFINED((__ptr), sizeof(*(__ptr)));  \
+   __typeof(*(__ptr)) __val = *(__ptr);                   \
+   VALGRIND_MAKE_MEM_NOACCESS((__ptr), sizeof(*(__ptr))); \
+   __val;                                                 \
 })
-#define VG_NOACCESS_WRITE(__ptr, __val) ({                  \
-   VALGRIND_MAKE_MEM_UNDEFINED((__ptr), sizeof(*(__ptr)));  \
-   *(__ptr) = (__val);                                      \
-   VALGRIND_MAKE_MEM_NOACCESS((__ptr), sizeof(*(__ptr)));   \
+#define VG_NOACCESS_WRITE(__ptr, __val) ({                 \
+   VALGRIND_MAKE_MEM_UNDEFINED((__ptr), sizeof(*(__ptr))); \
+   *(__ptr) = (__val);                                     \
+   VALGRIND_MAKE_MEM_NOACCESS((__ptr), sizeof(*(__ptr)));  \
 })
 #else
-#define VG_NOACCESS_READ(__ptr) (*(__ptr))
+#define VG_NOACCESS_READ(__ptr)         (*(__ptr))
 #define VG_NOACCESS_WRITE(__ptr, __val) (*(__ptr) = (__val))
 #endif
 
@@ -136,15 +136,15 @@ struct anv_state_table_cleanup {
 };
 
 #define ANV_STATE_TABLE_CLEANUP_INIT ((struct anv_state_table_cleanup){0})
-#define ANV_STATE_ENTRY_SIZE (sizeof(struct anv_free_entry))
+#define ANV_STATE_ENTRY_SIZE         (sizeof(struct anv_free_entry))
 
 static VkResult
 anv_state_table_expand_range(struct anv_state_table *table, uint32_t size);
 
 VkResult
 anv_state_table_init(struct anv_state_table *table,
-                    struct anv_device *device,
-                    uint32_t initial_entries)
+                     struct anv_device *device,
+                     uint32_t initial_entries)
 {
    VkResult result;
 
@@ -175,9 +175,9 @@ anv_state_table_init(struct anv_state_table *table,
 
    return VK_SUCCESS;
 
- fail_cleanups:
+fail_cleanups:
    u_vector_finish(&table->cleanups);
- fail_fd:
+fail_fd:
    close(table->fd);
 
    return result;
@@ -254,7 +254,7 @@ anv_state_table_grow(struct anv_state_table *table)
 
    result = anv_state_table_expand_range(table, size);
 
- done:
+done:
    return result;
 }
 
@@ -263,7 +263,8 @@ anv_state_table_finish(struct anv_state_table *table)
 {
    struct anv_state_table_cleanup *cleanup;
 
-   u_vector_foreach(cleanup, &table->cleanups) {
+   u_vector_foreach(cleanup, &table->cleanups)
+   {
       if (cleanup->map)
          munmap(cleanup->map, cleanup->size);
    }
@@ -282,7 +283,7 @@ anv_state_table_add(struct anv_state_table *table, uint32_t *idx,
 
    assert(idx);
 
-   while(1) {
+   while (1) {
       state.u64 = __sync_fetch_and_add(&table->state.u64, count);
       if (state.next + count <= state.end) {
          assert(table->map);
@@ -393,7 +394,7 @@ anv_block_pool_init(struct anv_block_pool *pool,
       if (pool->fd == -1)
          return vk_error(device, VK_ERROR_INITIALIZATION_FAILED);
 
-      pool->wrapper_bo = (struct anv_bo) {
+      pool->wrapper_bo = (struct anv_bo){
          .refcount = 1,
          .offset = -1,
          .is_wrapper = true,
@@ -423,9 +424,9 @@ anv_block_pool_init(struct anv_block_pool *pool,
 
    return VK_SUCCESS;
 
- fail_mmap_cleanups:
+fail_mmap_cleanups:
    u_vector_finish(&pool->mmap_cleanups);
- fail_fd:
+fail_fd:
    if (pool->fd >= 0)
       close(pool->fd);
 
@@ -435,7 +436,8 @@ anv_block_pool_init(struct anv_block_pool *pool,
 void
 anv_block_pool_finish(struct anv_block_pool *pool)
 {
-   anv_block_pool_foreach_bo(bo, pool) {
+   anv_block_pool_foreach_bo(bo, pool)
+   {
       assert(bo->refcount == 1);
       anv_device_release_bo(pool->device, bo);
    }
@@ -461,7 +463,7 @@ anv_block_pool_expand_range(struct anv_block_pool *pool,
    assert(center_bo_offset <= BLOCK_POOL_MEMFD_CENTER);
    assert(!pool->use_relocations ||
           size - center_bo_offset <=
-          BLOCK_POOL_MEMFD_SIZE - BLOCK_POOL_MEMFD_CENTER);
+             BLOCK_POOL_MEMFD_SIZE - BLOCK_POOL_MEMFD_CENTER);
 
    /* For state pool BOs we have to be a bit careful about where we place them
     * in the GTT.  There are two documented workarounds for state base address
@@ -501,9 +503,9 @@ anv_block_pool_expand_range(struct anv_block_pool *pool,
                                             pool->name,
                                             new_bo_size,
                                             bo_alloc_flags |
-                                            ANV_BO_ALLOC_FIXED_ADDRESS |
-                                            ANV_BO_ALLOC_MAPPED |
-                                            ANV_BO_ALLOC_SNOOPED,
+                                               ANV_BO_ALLOC_FIXED_ADDRESS |
+                                               ANV_BO_ALLOC_MAPPED |
+                                               ANV_BO_ALLOC_SNOOPED,
                                             pool->start_address + pool->size,
                                             &new_bo);
       if (result != VK_SUCCESS)
@@ -568,13 +570,14 @@ anv_block_pool_expand_range(struct anv_block_pool *pool,
  * offset. The offset parameter is relative to the "center" of the block pool
  * rather than the start of the block pool BO map.
  */
-void*
+void *
 anv_block_pool_map(struct anv_block_pool *pool, int32_t offset, uint32_t size)
 {
    if (!pool->use_relocations) {
       struct anv_bo *bo = NULL;
       int32_t bo_offset = 0;
-      anv_block_pool_foreach_bo(iter_bo, pool) {
+      anv_block_pool_foreach_bo(iter_bo, pool)
+      {
          if (offset < bo_offset + iter_bo->size) {
             bo = iter_bo;
             break;
@@ -895,7 +898,7 @@ anv_fixed_size_state_pool_alloc_new(struct anv_fixed_size_state_pool *pool,
    if (state_size >= block_size)
       return anv_block_pool_alloc(block_pool, state_size, padding);
 
- restart:
+restart:
    block.u64 = __sync_fetch_and_add(&pool->block.u64, state_size);
 
    if (block.next < block.end) {
@@ -1219,7 +1222,7 @@ anv_state_stream_init(struct anv_state_stream *stream,
 void
 anv_state_stream_finish(struct anv_state_stream *stream)
 {
-   util_dynarray_foreach(&stream->all_blocks, struct anv_state, block) {
+   util_dynarray_foreach (&stream->all_blocks, struct anv_state, block) {
       VG(VALGRIND_MEMPOOL_FREE(stream, block->map));
       VG(VALGRIND_MAKE_MEM_NOACCESS(block->map, block->alloc_size));
       anv_state_pool_free_no_vg(stream->state_pool, *block);
@@ -1373,8 +1376,8 @@ anv_bo_pool_alloc(struct anv_bo_pool *pool, uint32_t size,
                                          pool->name,
                                          pow2_size,
                                          ANV_BO_ALLOC_MAPPED |
-                                         ANV_BO_ALLOC_SNOOPED |
-                                         ANV_BO_ALLOC_CAPTURE,
+                                            ANV_BO_ALLOC_SNOOPED |
+                                            ANV_BO_ALLOC_CAPTURE,
                                          0 /* explicit_address */,
                                          &bo);
    if (result != VK_SUCCESS)
@@ -1501,11 +1504,11 @@ anv_bo_cache_finish(struct anv_bo_cache *cache)
    pthread_mutex_destroy(&cache->mutex);
 }
 
-#define ANV_BO_CACHE_SUPPORTED_FLAGS \
-   (EXEC_OBJECT_WRITE | \
-    EXEC_OBJECT_ASYNC | \
+#define ANV_BO_CACHE_SUPPORTED_FLAGS   \
+   (EXEC_OBJECT_WRITE |                \
+    EXEC_OBJECT_ASYNC |                \
     EXEC_OBJECT_SUPPORTS_48B_ADDRESS | \
-    EXEC_OBJECT_PINNED | \
+    EXEC_OBJECT_PINNED |               \
     EXEC_OBJECT_CAPTURE)
 
 static uint32_t
@@ -1838,7 +1841,7 @@ anv_device_import_bo(struct anv_device *device,
        */
       if ((new_flags & EXEC_OBJECT_PINNED) &&
           (bo->flags & EXEC_OBJECT_SUPPORTS_48B_ADDRESS) !=
-          (bo_flags & EXEC_OBJECT_SUPPORTS_48B_ADDRESS)) {
+             (bo_flags & EXEC_OBJECT_SUPPORTS_48B_ADDRESS)) {
          pthread_mutex_unlock(&cache->mutex);
          return vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
                           "The same BO was imported on two different heaps");

@@ -26,7 +26,7 @@ skip_prefix(char *prefix, char *start)
 
 typedef struct {
    char **args;
-   int    count;
+   int count;
 } parse_args_result;
 
 static parse_args_result
@@ -62,7 +62,7 @@ executor_macro_mov(executor_context *ec, char **src, char *line)
       failf("@mov needs 2 arguments, found %d\n", r.count);
 
    const char *reg = r.args[0];
-   char *value     = r.args[1];
+   char *value = r.args[1];
 
    if (strchr(value, '.')) {
       union {
@@ -147,34 +147,34 @@ executor_macro_eot(executor_context *ec, char **src, char *line)
    case 90:
    case 110: {
       ralloc_strcat(src,
-         "mov(8)          g127<1>UD  g0<8;8,1>UD    { align1 WE_all 1Q };\n"
-         "send(8)         null<1>UW  g127<0,1,0>UD  0x82000010\n"
-         "    thread_spawner MsgDesc: mlen 1 rlen 0 { align1 WE_all 1Q EOT };\n");
+                    "mov(8)          g127<1>UD  g0<8;8,1>UD    { align1 WE_all 1Q };\n"
+                    "send(8)         null<1>UW  g127<0,1,0>UD  0x82000010\n"
+                    "    thread_spawner MsgDesc: mlen 1 rlen 0 { align1 WE_all 1Q EOT };\n");
       break;
    }
    case 120: {
       ralloc_strcat(src,
-         "mov(8)          g127<1>UD  g0<8;8,1>UD  { align1 WE_all 1Q };\n"
-         "send(8)         nullUD     g127UD       nullUD  0x02000000  0x00000000\n"
-         "    thread_spawner MsgDesc:  mlen 1 ex_mlen 0 rlen 0 { align1 WE_all 1Q @1 EOT };\n");
+                    "mov(8)          g127<1>UD  g0<8;8,1>UD  { align1 WE_all 1Q };\n"
+                    "send(8)         nullUD     g127UD       nullUD  0x02000000  0x00000000\n"
+                    "    thread_spawner MsgDesc:  mlen 1 ex_mlen 0 rlen 0 { align1 WE_all 1Q @1 EOT };\n");
       break;
    }
 
    case 125: {
       ralloc_strcat(src,
-         "mov(8)         g127<1>UD  g0<8;8,1>UD  { align1 WE_all 1Q };\n"
-         "send(8)        nullUD     g127UD       nullUD  0x02000000  0x00000000\n"
-         "    gateway MsgDesc: (open)  mlen 1 ex_mlen 0 rlen 0 { align1 WE_all 1Q A@1 EOT };\n");
-         break;
+                    "mov(8)         g127<1>UD  g0<8;8,1>UD  { align1 WE_all 1Q };\n"
+                    "send(8)        nullUD     g127UD       nullUD  0x02000000  0x00000000\n"
+                    "    gateway MsgDesc: (open)  mlen 1 ex_mlen 0 rlen 0 { align1 WE_all 1Q A@1 EOT };\n");
+      break;
    }
 
    case 200:
    case 300: {
       ralloc_strcat(src,
-         "mov(16)         g127<1>UD  g0<1,1,0>UD  { align1 WE_all 1H };\n"
-         "send(16)        nullUD     g127UD       nullUD  0x02000000  0x00000000\n"
-         "    gateway MsgDesc: (open)  mlen 1 ex_mlen 0 rlen 0 { align1 WE_all 1H I@1 EOT };\n");
-         break;
+                    "mov(16)         g127<1>UD  g0<1,1,0>UD  { align1 WE_all 1H };\n"
+                    "send(16)        nullUD     g127UD       nullUD  0x02000000  0x00000000\n"
+                    "    gateway MsgDesc: (open)  mlen 1 ex_mlen 0 rlen 0 { align1 WE_all 1H I@1 EOT };\n");
+      break;
    }
    default:
       unreachable("invalid gfx version");
@@ -198,17 +198,19 @@ executor_macro_id(executor_context *ec, char **src, char *line)
    case 120:
    case 125: {
       ralloc_asprintf_append(src,
-         "mov(8)  g127<1>UW  0x76543210V    { align1 WE_all 1Q };\n"
-         "mov(8)  %s<1>UD    g127<8,8,1>UW  { align1 WE_all 1Q @1 };\n", reg);
+                             "mov(8)  g127<1>UW  0x76543210V    { align1 WE_all 1Q };\n"
+                             "mov(8)  %s<1>UD    g127<8,8,1>UW  { align1 WE_all 1Q @1 };\n",
+                             reg);
       break;
    }
 
    case 200:
    case 300: {
       ralloc_asprintf_append(src,
-         "mov(8)  g127<1>UW    0x76543210V         { align1 WE_all 1Q };\n"
-         "add(8)  g127.8<1>UW  g127<1,1,0>UW  8UW  { align1 WE_all 1Q @1 };\n"
-         "mov(16) %s<1>UD      g127<8,8,1>UW       { align1 WE_all 1Q @1 };\n", reg);
+                             "mov(8)  g127<1>UW    0x76543210V         { align1 WE_all 1Q };\n"
+                             "add(8)  g127.8<1>UW  g127<1,1,0>UW  8UW  { align1 WE_all 1Q @1 };\n"
+                             "mov(16) %s<1>UD      g127<8,8,1>UW       { align1 WE_all 1Q @1 };\n",
+                             reg);
       break;
    }
 
@@ -227,7 +229,7 @@ executor_macro_write(executor_context *ec, char **src, char *line)
       failf("@write needs 2 arguments, found %d\n", r.count);
 
    const char *offset_reg = r.args[0];
-   const char *data_reg   = r.args[1];
+   const char *data_reg = r.args[1];
 
    assert(ec->bo.data.addr <= 0xFFFFFFFF);
    uint32_t base_addr = ec->bo.data.addr;
@@ -238,26 +240,26 @@ executor_macro_write(executor_context *ec, char **src, char *line)
    case 120: {
       const char *send_suffix = ec->devinfo->verx10 < 120 ? "s" : "";
       ralloc_asprintf_append(src,
-         "mul(8)          g127<1>UD  %s<8;8,1>UD    0x4UW     { align1 @1 1Q };\n"
-         "add(8)          g127<1>UD  g127<8;8,1>UD  0x%08xUD  { align1 @1 1Q };\n"
-         "send%s(8)       nullUD     g127UD         %sUD      0x2026efd   0x00000040\n"
-         "    dp data 1 MsgDesc: (DC untyped surface write, Surface = 253, "
-         "                        SIMD8, Mask = 0xe) mlen 1 ex_mlen 1 rlen 0 "
-         "    { align1 1Q @1 $1 };\n",
-         offset_reg, base_addr, send_suffix, data_reg);
+                             "mul(8)          g127<1>UD  %s<8;8,1>UD    0x4UW     { align1 @1 1Q };\n"
+                             "add(8)          g127<1>UD  g127<8;8,1>UD  0x%08xUD  { align1 @1 1Q };\n"
+                             "send%s(8)       nullUD     g127UD         %sUD      0x2026efd   0x00000040\n"
+                             "    dp data 1 MsgDesc: (DC untyped surface write, Surface = 253, "
+                             "                        SIMD8, Mask = 0xe) mlen 1 ex_mlen 1 rlen 0 "
+                             "    { align1 1Q @1 $1 };\n",
+                             offset_reg, base_addr, send_suffix, data_reg);
       executor_macro_syncnop(ec, src, "@syncnop");
       break;
    }
 
    case 125: {
       ralloc_asprintf_append(src,
-         "mul(8)          g127<1>UD  %s<1;1,0>UD    0x4UW     { align1 @1 1Q };\n"
-         "add(8)          g127<1>UD  g127<1;1,0>UD  0x%08xUD  { align1 @1 1Q };\n"
-         "send(8)         nullUD     g127UD         %sUD      0x02000504 0x00000040\n"
-         "    ugm MsgDesc: ( store, a32, d32, x, L1STATE_L3MOCS dst_len = 0, "
-         "                   src0_len = 1, src1_len = 1, flat )  base_offset 0 "
-         "    { align1 1Q A@1 $1 };\n",
-         offset_reg, base_addr, data_reg);
+                             "mul(8)          g127<1>UD  %s<1;1,0>UD    0x4UW     { align1 @1 1Q };\n"
+                             "add(8)          g127<1>UD  g127<1;1,0>UD  0x%08xUD  { align1 @1 1Q };\n"
+                             "send(8)         nullUD     g127UD         %sUD      0x02000504 0x00000040\n"
+                             "    ugm MsgDesc: ( store, a32, d32, x, L1STATE_L3MOCS dst_len = 0, "
+                             "                   src0_len = 1, src1_len = 1, flat )  base_offset 0 "
+                             "    { align1 1Q A@1 $1 };\n",
+                             offset_reg, base_addr, data_reg);
       executor_macro_syncnop(ec, src, "@syncnop");
       break;
    }
@@ -265,13 +267,13 @@ executor_macro_write(executor_context *ec, char **src, char *line)
    case 200:
    case 300: {
       ralloc_asprintf_append(src,
-         "mul(16)          g127<1>UD  %s<1;1,0>UD    0x4UW     { align1 @1 1Q };\n"
-         "add(16)          g127<1>UD  g127<1;1,0>UD  0x%08xUD  { align1 @1 1Q };\n"
-         "send(16)         nullUD     g127UD         %sUD      0x02000504 0x00000040\n"
-         "    ugm MsgDesc: ( store, a32, d32, x, L1STATE_L3MOCS dst_len = 0, "
-         "                   src0_len = 1, src1_len = 1, flat ) base_offset 0  "
-         "    { align1 1Q A@1 $1 };\n",
-         offset_reg, base_addr, data_reg);
+                             "mul(16)          g127<1>UD  %s<1;1,0>UD    0x4UW     { align1 @1 1Q };\n"
+                             "add(16)          g127<1>UD  g127<1;1,0>UD  0x%08xUD  { align1 @1 1Q };\n"
+                             "send(16)         nullUD     g127UD         %sUD      0x02000504 0x00000040\n"
+                             "    ugm MsgDesc: ( store, a32, d32, x, L1STATE_L3MOCS dst_len = 0, "
+                             "                   src0_len = 1, src1_len = 1, flat ) base_offset 0  "
+                             "    { align1 1Q A@1 $1 };\n",
+                             offset_reg, base_addr, data_reg);
       executor_macro_syncnop(ec, src, "@syncnop");
       break;
    }
@@ -291,7 +293,7 @@ executor_macro_read(executor_context *ec, char **src, char *line)
       failf("@read needs 2 arguments, found %d\n", r.count);
 
    /* Order follows underlying SEND, destination first. */
-   const char *data_reg   = r.args[0];
+   const char *data_reg = r.args[0];
    const char *offset_reg = r.args[1];
 
    assert(ec->bo.data.addr <= 0xFFFFFFFF);
@@ -303,26 +305,26 @@ executor_macro_read(executor_context *ec, char **src, char *line)
    case 120: {
       const char *send_suffix = ec->devinfo->verx10 < 120 ? "s" : "";
       ralloc_asprintf_append(src,
-         "mul(8)          g127<1>UD  %s<8;8,1>UD    0x4UW     { align1 @1 1Q };\n"
-         "add(8)          g127<1>UD  g127<8;8,1>UD  0x%08xUD  { align1 @1 1Q };\n"
-         "send%s(8)       %sUD       g127UD         nullUD    0x2106efd   0x00000000\n"
-         "    dp data 1 MsgDesc: (DC untyped surface read, Surface = 253, "
-         "                        SIMD8, Mask = 0xe) mlen 1 ex_mlen 0 rlen 1 "
-         "    { align1 1Q @1 $1 };\n",
-         offset_reg, base_addr, send_suffix, data_reg);
+                             "mul(8)          g127<1>UD  %s<8;8,1>UD    0x4UW     { align1 @1 1Q };\n"
+                             "add(8)          g127<1>UD  g127<8;8,1>UD  0x%08xUD  { align1 @1 1Q };\n"
+                             "send%s(8)       %sUD       g127UD         nullUD    0x2106efd   0x00000000\n"
+                             "    dp data 1 MsgDesc: (DC untyped surface read, Surface = 253, "
+                             "                        SIMD8, Mask = 0xe) mlen 1 ex_mlen 0 rlen 1 "
+                             "    { align1 1Q @1 $1 };\n",
+                             offset_reg, base_addr, send_suffix, data_reg);
       executor_macro_syncnop(ec, src, "@syncnop");
       break;
    }
 
    case 125: {
       ralloc_asprintf_append(src,
-         "mul(8)          g127<1>UD  %s<1;1,0>UD    0x4UW     { align1 @1 1Q };\n"
-         "add(8)          g127<1>UD  g127<1;1,0>UD  0x%08xUD  { align1 @1 1Q };\n"
-         "send(8)         %sUD       g127UD         nullUD    0x02100500 0x00000000\n"
-         "    ugm MsgDesc: ( load, a32, d32, x, L1STATE_L3MOCS dst_len = 1, "
-         "                   src0_len = 1, flat ) src1_len = 0  base_offset 0 "
-         "    { align1 1Q A@1 $1 };\n",
-         offset_reg, base_addr, data_reg);
+                             "mul(8)          g127<1>UD  %s<1;1,0>UD    0x4UW     { align1 @1 1Q };\n"
+                             "add(8)          g127<1>UD  g127<1;1,0>UD  0x%08xUD  { align1 @1 1Q };\n"
+                             "send(8)         %sUD       g127UD         nullUD    0x02100500 0x00000000\n"
+                             "    ugm MsgDesc: ( load, a32, d32, x, L1STATE_L3MOCS dst_len = 1, "
+                             "                   src0_len = 1, flat ) src1_len = 0  base_offset 0 "
+                             "    { align1 1Q A@1 $1 };\n",
+                             offset_reg, base_addr, data_reg);
       executor_macro_syncnop(ec, src, "@syncnop");
       break;
    }
@@ -330,13 +332,13 @@ executor_macro_read(executor_context *ec, char **src, char *line)
    case 200:
    case 300: {
       ralloc_asprintf_append(src,
-         "mul(16)         g127<1>UD  %s<1;1,0>UD    0x4UW     { align1 @1 1Q };\n"
-         "add(16)         g127<1>UD  g127<1;1,0>UD  0x%08xUD  { align1 @1 1Q };\n"
-         "send(16)        %sUD       g127UD         nullUD    0x02100500 0x00000000\n"
-         "    ugm MsgDesc: ( load, a32, d32, x, L1STATE_L3MOCS dst_len = 1, "
-         "                   src0_len = 1, flat ) src1_len = 0  base_offset 0 "
-         "    { align1 1Q A@1 $1 };\n",
-         offset_reg, base_addr, data_reg);
+                             "mul(16)         g127<1>UD  %s<1;1,0>UD    0x4UW     { align1 @1 1Q };\n"
+                             "add(16)         g127<1>UD  g127<1;1,0>UD  0x%08xUD  { align1 @1 1Q };\n"
+                             "send(16)        %sUD       g127UD         nullUD    0x02100500 0x00000000\n"
+                             "    ugm MsgDesc: ( load, a32, d32, x, L1STATE_L3MOCS dst_len = 1, "
+                             "                   src0_len = 1, flat ) src1_len = 0  base_offset 0 "
+                             "    { align1 1Q A@1 $1 };\n",
+                             offset_reg, base_addr, data_reg);
       executor_macro_syncnop(ec, src, "@syncnop");
       break;
    }
@@ -350,7 +352,8 @@ static char *
 find_macro_symbol(char *line)
 {
    char *c = line;
-   while (isspace(*c)) c++;
+   while (isspace(*c))
+      c++;
    return *c == '@' ? c : NULL;
 }
 
@@ -376,12 +379,12 @@ executor_apply_macros(executor_context *ec, const char *original_src)
       const char *name;
       void (*func)(executor_context *ec, char **output, char *line);
    } macros[] = {
-      { "@eot",      executor_macro_eot },
-      { "@mov",      executor_macro_mov },
-      { "@write",    executor_macro_write },
-      { "@read",     executor_macro_read },
-      { "@id",       executor_macro_id },
-      { "@syncnop",  executor_macro_syncnop },
+      {"@eot", executor_macro_eot},
+      {"@mov", executor_macro_mov},
+      {"@write", executor_macro_write},
+      {"@read", executor_macro_read},
+      {"@id", executor_macro_id},
+      {"@syncnop", executor_macro_syncnop},
    };
 
    char *next = scratch;
@@ -389,7 +392,8 @@ executor_apply_macros(executor_context *ec, const char *original_src)
       char *line = next;
       char *end = line;
 
-      while (*end && *end != '\n') end++;
+      while (*end && *end != '\n')
+         end++;
       next = *end ? end + 1 : NULL;
       *end = '\0';
 

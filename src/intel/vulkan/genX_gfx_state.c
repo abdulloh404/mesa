@@ -39,108 +39,107 @@
 #include "genX_mi_builder.h"
 
 static const uint32_t vk_to_intel_blend[] = {
-   [VK_BLEND_FACTOR_ZERO]                    = BLENDFACTOR_ZERO,
-   [VK_BLEND_FACTOR_ONE]                     = BLENDFACTOR_ONE,
-   [VK_BLEND_FACTOR_SRC_COLOR]               = BLENDFACTOR_SRC_COLOR,
-   [VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR]     = BLENDFACTOR_INV_SRC_COLOR,
-   [VK_BLEND_FACTOR_DST_COLOR]               = BLENDFACTOR_DST_COLOR,
-   [VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR]     = BLENDFACTOR_INV_DST_COLOR,
-   [VK_BLEND_FACTOR_SRC_ALPHA]               = BLENDFACTOR_SRC_ALPHA,
-   [VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA]     = BLENDFACTOR_INV_SRC_ALPHA,
-   [VK_BLEND_FACTOR_DST_ALPHA]               = BLENDFACTOR_DST_ALPHA,
-   [VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA]     = BLENDFACTOR_INV_DST_ALPHA,
-   [VK_BLEND_FACTOR_CONSTANT_COLOR]          = BLENDFACTOR_CONST_COLOR,
-   [VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR]= BLENDFACTOR_INV_CONST_COLOR,
-   [VK_BLEND_FACTOR_CONSTANT_ALPHA]          = BLENDFACTOR_CONST_ALPHA,
-   [VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA]= BLENDFACTOR_INV_CONST_ALPHA,
-   [VK_BLEND_FACTOR_SRC_ALPHA_SATURATE]      = BLENDFACTOR_SRC_ALPHA_SATURATE,
-   [VK_BLEND_FACTOR_SRC1_COLOR]              = BLENDFACTOR_SRC1_COLOR,
-   [VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR]    = BLENDFACTOR_INV_SRC1_COLOR,
-   [VK_BLEND_FACTOR_SRC1_ALPHA]              = BLENDFACTOR_SRC1_ALPHA,
-   [VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA]    = BLENDFACTOR_INV_SRC1_ALPHA,
+   [VK_BLEND_FACTOR_ZERO] = BLENDFACTOR_ZERO,
+   [VK_BLEND_FACTOR_ONE] = BLENDFACTOR_ONE,
+   [VK_BLEND_FACTOR_SRC_COLOR] = BLENDFACTOR_SRC_COLOR,
+   [VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR] = BLENDFACTOR_INV_SRC_COLOR,
+   [VK_BLEND_FACTOR_DST_COLOR] = BLENDFACTOR_DST_COLOR,
+   [VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR] = BLENDFACTOR_INV_DST_COLOR,
+   [VK_BLEND_FACTOR_SRC_ALPHA] = BLENDFACTOR_SRC_ALPHA,
+   [VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA] = BLENDFACTOR_INV_SRC_ALPHA,
+   [VK_BLEND_FACTOR_DST_ALPHA] = BLENDFACTOR_DST_ALPHA,
+   [VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA] = BLENDFACTOR_INV_DST_ALPHA,
+   [VK_BLEND_FACTOR_CONSTANT_COLOR] = BLENDFACTOR_CONST_COLOR,
+   [VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR] = BLENDFACTOR_INV_CONST_COLOR,
+   [VK_BLEND_FACTOR_CONSTANT_ALPHA] = BLENDFACTOR_CONST_ALPHA,
+   [VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA] = BLENDFACTOR_INV_CONST_ALPHA,
+   [VK_BLEND_FACTOR_SRC_ALPHA_SATURATE] = BLENDFACTOR_SRC_ALPHA_SATURATE,
+   [VK_BLEND_FACTOR_SRC1_COLOR] = BLENDFACTOR_SRC1_COLOR,
+   [VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR] = BLENDFACTOR_INV_SRC1_COLOR,
+   [VK_BLEND_FACTOR_SRC1_ALPHA] = BLENDFACTOR_SRC1_ALPHA,
+   [VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA] = BLENDFACTOR_INV_SRC1_ALPHA,
 };
 
 static const uint32_t vk_to_intel_blend_op[] = {
-   [VK_BLEND_OP_ADD]                         = BLENDFUNCTION_ADD,
-   [VK_BLEND_OP_SUBTRACT]                    = BLENDFUNCTION_SUBTRACT,
-   [VK_BLEND_OP_REVERSE_SUBTRACT]            = BLENDFUNCTION_REVERSE_SUBTRACT,
-   [VK_BLEND_OP_MIN]                         = BLENDFUNCTION_MIN,
-   [VK_BLEND_OP_MAX]                         = BLENDFUNCTION_MAX,
+   [VK_BLEND_OP_ADD] = BLENDFUNCTION_ADD,
+   [VK_BLEND_OP_SUBTRACT] = BLENDFUNCTION_SUBTRACT,
+   [VK_BLEND_OP_REVERSE_SUBTRACT] = BLENDFUNCTION_REVERSE_SUBTRACT,
+   [VK_BLEND_OP_MIN] = BLENDFUNCTION_MIN,
+   [VK_BLEND_OP_MAX] = BLENDFUNCTION_MAX,
 };
 
 static const uint32_t vk_to_intel_cullmode[] = {
-   [VK_CULL_MODE_NONE]                       = CULLMODE_NONE,
-   [VK_CULL_MODE_FRONT_BIT]                  = CULLMODE_FRONT,
-   [VK_CULL_MODE_BACK_BIT]                   = CULLMODE_BACK,
-   [VK_CULL_MODE_FRONT_AND_BACK]             = CULLMODE_BOTH
-};
+   [VK_CULL_MODE_NONE] = CULLMODE_NONE,
+   [VK_CULL_MODE_FRONT_BIT] = CULLMODE_FRONT,
+   [VK_CULL_MODE_BACK_BIT] = CULLMODE_BACK,
+   [VK_CULL_MODE_FRONT_AND_BACK] = CULLMODE_BOTH};
 
 static const uint32_t vk_to_intel_fillmode[] = {
-   [VK_POLYGON_MODE_FILL]                    = FILL_MODE_SOLID,
-   [VK_POLYGON_MODE_LINE]                    = FILL_MODE_WIREFRAME,
-   [VK_POLYGON_MODE_POINT]                   = FILL_MODE_POINT,
+   [VK_POLYGON_MODE_FILL] = FILL_MODE_SOLID,
+   [VK_POLYGON_MODE_LINE] = FILL_MODE_WIREFRAME,
+   [VK_POLYGON_MODE_POINT] = FILL_MODE_POINT,
 };
 
 static const uint32_t vk_to_intel_front_face[] = {
-   [VK_FRONT_FACE_COUNTER_CLOCKWISE]         = 1,
-   [VK_FRONT_FACE_CLOCKWISE]                 = 0
-};
+   [VK_FRONT_FACE_COUNTER_CLOCKWISE] = 1,
+   [VK_FRONT_FACE_CLOCKWISE] = 0};
 
 static const uint32_t vk_to_intel_logic_op[] = {
-   [VK_LOGIC_OP_COPY]                        = LOGICOP_COPY,
-   [VK_LOGIC_OP_CLEAR]                       = LOGICOP_CLEAR,
-   [VK_LOGIC_OP_AND]                         = LOGICOP_AND,
-   [VK_LOGIC_OP_AND_REVERSE]                 = LOGICOP_AND_REVERSE,
-   [VK_LOGIC_OP_AND_INVERTED]                = LOGICOP_AND_INVERTED,
-   [VK_LOGIC_OP_NO_OP]                       = LOGICOP_NOOP,
-   [VK_LOGIC_OP_XOR]                         = LOGICOP_XOR,
-   [VK_LOGIC_OP_OR]                          = LOGICOP_OR,
-   [VK_LOGIC_OP_NOR]                         = LOGICOP_NOR,
-   [VK_LOGIC_OP_EQUIVALENT]                  = LOGICOP_EQUIV,
-   [VK_LOGIC_OP_INVERT]                      = LOGICOP_INVERT,
-   [VK_LOGIC_OP_OR_REVERSE]                  = LOGICOP_OR_REVERSE,
-   [VK_LOGIC_OP_COPY_INVERTED]               = LOGICOP_COPY_INVERTED,
-   [VK_LOGIC_OP_OR_INVERTED]                 = LOGICOP_OR_INVERTED,
-   [VK_LOGIC_OP_NAND]                        = LOGICOP_NAND,
-   [VK_LOGIC_OP_SET]                         = LOGICOP_SET,
+   [VK_LOGIC_OP_COPY] = LOGICOP_COPY,
+   [VK_LOGIC_OP_CLEAR] = LOGICOP_CLEAR,
+   [VK_LOGIC_OP_AND] = LOGICOP_AND,
+   [VK_LOGIC_OP_AND_REVERSE] = LOGICOP_AND_REVERSE,
+   [VK_LOGIC_OP_AND_INVERTED] = LOGICOP_AND_INVERTED,
+   [VK_LOGIC_OP_NO_OP] = LOGICOP_NOOP,
+   [VK_LOGIC_OP_XOR] = LOGICOP_XOR,
+   [VK_LOGIC_OP_OR] = LOGICOP_OR,
+   [VK_LOGIC_OP_NOR] = LOGICOP_NOR,
+   [VK_LOGIC_OP_EQUIVALENT] = LOGICOP_EQUIV,
+   [VK_LOGIC_OP_INVERT] = LOGICOP_INVERT,
+   [VK_LOGIC_OP_OR_REVERSE] = LOGICOP_OR_REVERSE,
+   [VK_LOGIC_OP_COPY_INVERTED] = LOGICOP_COPY_INVERTED,
+   [VK_LOGIC_OP_OR_INVERTED] = LOGICOP_OR_INVERTED,
+   [VK_LOGIC_OP_NAND] = LOGICOP_NAND,
+   [VK_LOGIC_OP_SET] = LOGICOP_SET,
 };
 
 static const uint32_t vk_to_intel_compare_op[] = {
-   [VK_COMPARE_OP_NEVER]                        = PREFILTEROP_NEVER,
-   [VK_COMPARE_OP_LESS]                         = PREFILTEROP_LESS,
-   [VK_COMPARE_OP_EQUAL]                        = PREFILTEROP_EQUAL,
-   [VK_COMPARE_OP_LESS_OR_EQUAL]                = PREFILTEROP_LEQUAL,
-   [VK_COMPARE_OP_GREATER]                      = PREFILTEROP_GREATER,
-   [VK_COMPARE_OP_NOT_EQUAL]                    = PREFILTEROP_NOTEQUAL,
-   [VK_COMPARE_OP_GREATER_OR_EQUAL]             = PREFILTEROP_GEQUAL,
-   [VK_COMPARE_OP_ALWAYS]                       = PREFILTEROP_ALWAYS,
+   [VK_COMPARE_OP_NEVER] = PREFILTEROP_NEVER,
+   [VK_COMPARE_OP_LESS] = PREFILTEROP_LESS,
+   [VK_COMPARE_OP_EQUAL] = PREFILTEROP_EQUAL,
+   [VK_COMPARE_OP_LESS_OR_EQUAL] = PREFILTEROP_LEQUAL,
+   [VK_COMPARE_OP_GREATER] = PREFILTEROP_GREATER,
+   [VK_COMPARE_OP_NOT_EQUAL] = PREFILTEROP_NOTEQUAL,
+   [VK_COMPARE_OP_GREATER_OR_EQUAL] = PREFILTEROP_GEQUAL,
+   [VK_COMPARE_OP_ALWAYS] = PREFILTEROP_ALWAYS,
 };
 
 static const uint32_t vk_to_intel_stencil_op[] = {
-   [VK_STENCIL_OP_KEEP]                         = STENCILOP_KEEP,
-   [VK_STENCIL_OP_ZERO]                         = STENCILOP_ZERO,
-   [VK_STENCIL_OP_REPLACE]                      = STENCILOP_REPLACE,
-   [VK_STENCIL_OP_INCREMENT_AND_CLAMP]          = STENCILOP_INCRSAT,
-   [VK_STENCIL_OP_DECREMENT_AND_CLAMP]          = STENCILOP_DECRSAT,
-   [VK_STENCIL_OP_INVERT]                       = STENCILOP_INVERT,
-   [VK_STENCIL_OP_INCREMENT_AND_WRAP]           = STENCILOP_INCR,
-   [VK_STENCIL_OP_DECREMENT_AND_WRAP]           = STENCILOP_DECR,
+   [VK_STENCIL_OP_KEEP] = STENCILOP_KEEP,
+   [VK_STENCIL_OP_ZERO] = STENCILOP_ZERO,
+   [VK_STENCIL_OP_REPLACE] = STENCILOP_REPLACE,
+   [VK_STENCIL_OP_INCREMENT_AND_CLAMP] = STENCILOP_INCRSAT,
+   [VK_STENCIL_OP_DECREMENT_AND_CLAMP] = STENCILOP_DECRSAT,
+   [VK_STENCIL_OP_INVERT] = STENCILOP_INVERT,
+   [VK_STENCIL_OP_INCREMENT_AND_WRAP] = STENCILOP_INCR,
+   [VK_STENCIL_OP_DECREMENT_AND_WRAP] = STENCILOP_DECR,
 };
 
 static const uint32_t vk_to_intel_primitive_type[] = {
-   [VK_PRIMITIVE_TOPOLOGY_POINT_LIST]                    = _3DPRIM_POINTLIST,
-   [VK_PRIMITIVE_TOPOLOGY_LINE_LIST]                     = _3DPRIM_LINELIST,
-   [VK_PRIMITIVE_TOPOLOGY_LINE_STRIP]                    = _3DPRIM_LINESTRIP,
-   [VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST]                 = _3DPRIM_TRILIST,
-   [VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP]                = _3DPRIM_TRISTRIP,
-   [VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN]                  = _3DPRIM_TRIFAN,
-   [VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY]      = _3DPRIM_LINELIST_ADJ,
-   [VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY]     = _3DPRIM_LINESTRIP_ADJ,
-   [VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY]  = _3DPRIM_TRILIST_ADJ,
+   [VK_PRIMITIVE_TOPOLOGY_POINT_LIST] = _3DPRIM_POINTLIST,
+   [VK_PRIMITIVE_TOPOLOGY_LINE_LIST] = _3DPRIM_LINELIST,
+   [VK_PRIMITIVE_TOPOLOGY_LINE_STRIP] = _3DPRIM_LINESTRIP,
+   [VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST] = _3DPRIM_TRILIST,
+   [VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP] = _3DPRIM_TRISTRIP,
+   [VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN] = _3DPRIM_TRIFAN,
+   [VK_PRIMITIVE_TOPOLOGY_LINE_LIST_WITH_ADJACENCY] = _3DPRIM_LINELIST_ADJ,
+   [VK_PRIMITIVE_TOPOLOGY_LINE_STRIP_WITH_ADJACENCY] = _3DPRIM_LINESTRIP_ADJ,
+   [VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST_WITH_ADJACENCY] = _3DPRIM_TRILIST_ADJ,
    [VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP_WITH_ADJACENCY] = _3DPRIM_TRISTRIP_ADJ,
 };
 
-static uint32_t vk_to_intel_index_type(VkIndexType type)
+static uint32_t
+vk_to_intel_index_type(VkIndexType type)
 {
    switch (type) {
    case VK_INDEX_TYPE_UINT8_KHR:
@@ -164,24 +163,27 @@ genX(batch_emit_wa_16014912113)(struct anv_batch *batch,
 
    for (int i = 0; i <= MESA_SHADER_GEOMETRY; i++) {
 #if GFX_VER >= 12
-      anv_batch_emit(batch, GENX(3DSTATE_URB_ALLOC_VS), urb) {
-         urb._3DCommandSubOpcode             += i;
-         urb.VSURBEntryAllocationSize        = urb_cfg->size[i] - 1;
-         urb.VSURBStartingAddressSlice0      = urb_cfg->start[i];
-         urb.VSURBStartingAddressSliceN      = urb_cfg->start[i];
-         urb.VSNumberofURBEntriesSlice0      = i == 0 ? 256 : 0;
-         urb.VSNumberofURBEntriesSliceN      = i == 0 ? 256 : 0;
+      anv_batch_emit(batch, GENX(3DSTATE_URB_ALLOC_VS), urb)
+      {
+         urb._3DCommandSubOpcode += i;
+         urb.VSURBEntryAllocationSize = urb_cfg->size[i] - 1;
+         urb.VSURBStartingAddressSlice0 = urb_cfg->start[i];
+         urb.VSURBStartingAddressSliceN = urb_cfg->start[i];
+         urb.VSNumberofURBEntriesSlice0 = i == 0 ? 256 : 0;
+         urb.VSNumberofURBEntriesSliceN = i == 0 ? 256 : 0;
       }
 #else
-      anv_batch_emit(batch, GENX(3DSTATE_URB_VS), urb) {
-         urb._3DCommandSubOpcode      += i;
-         urb.VSURBStartingAddress      = urb_cfg->start[i];
-         urb.VSURBEntryAllocationSize  = urb_cfg->size[i] - 1;
-         urb.VSNumberofURBEntries      = i == 0 ? 256 : 0;
+      anv_batch_emit(batch, GENX(3DSTATE_URB_VS), urb)
+      {
+         urb._3DCommandSubOpcode += i;
+         urb.VSURBStartingAddress = urb_cfg->start[i];
+         urb.VSURBEntryAllocationSize = urb_cfg->size[i] - 1;
+         urb.VSNumberofURBEntries = i == 0 ? 256 : 0;
       }
 #endif
    }
-   anv_batch_emit(batch, GENX(PIPE_CONTROL), pc) {
+   anv_batch_emit(batch, GENX(PIPE_CONTROL), pc)
+   {
       pc.HDCPipelineFlushEnable = true;
    }
 #endif
@@ -273,18 +275,15 @@ has_ds_feedback_loop(const struct anv_pipeline_bind_map *bind_map,
    if (BITSET_IS_EMPTY(bind_map->input_attachments))
       return false;
 
-   const unsigned depth_att = dyn->ial.depth_att == MESA_VK_ATTACHMENT_NO_INDEX ?
-      MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS : dyn->ial.depth_att;
-   const unsigned stencil_att = dyn->ial.stencil_att == MESA_VK_ATTACHMENT_NO_INDEX ?
-      MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS : dyn->ial.stencil_att;
+   const unsigned depth_att = dyn->ial.depth_att == MESA_VK_ATTACHMENT_NO_INDEX ? MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS : dyn->ial.depth_att;
+   const unsigned stencil_att = dyn->ial.stencil_att == MESA_VK_ATTACHMENT_NO_INDEX ? MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS : dyn->ial.stencil_att;
 
-   return
-      (dyn->feedback_loops & (VK_IMAGE_ASPECT_DEPTH_BIT |
-                              VK_IMAGE_ASPECT_STENCIL_BIT)) != 0 ||
-      (dyn->ial.depth_att != MESA_VK_ATTACHMENT_UNUSED &&
-       BITSET_TEST(bind_map->input_attachments, depth_att)) ||
-      (dyn->ial.stencil_att != MESA_VK_ATTACHMENT_UNUSED &&
-       BITSET_TEST(bind_map->input_attachments, stencil_att));
+   return (dyn->feedback_loops & (VK_IMAGE_ASPECT_DEPTH_BIT |
+                                  VK_IMAGE_ASPECT_STENCIL_BIT)) != 0 ||
+          (dyn->ial.depth_att != MESA_VK_ATTACHMENT_UNUSED &&
+           BITSET_TEST(bind_map->input_attachments, depth_att)) ||
+          (dyn->ial.stencil_att != MESA_VK_ATTACHMENT_UNUSED &&
+           BITSET_TEST(bind_map->input_attachments, stencil_att));
 }
 
 UNUSED static bool
@@ -368,7 +367,7 @@ want_stencil_pma_fix(const struct vk_dynamic_graphics_state *dyn,
       return false;
 
    /* We never use anv_pipeline for HiZ ops so this is trivially true:
-   *    !(3DSTATE_WM_HZ_OP::DepthBufferClear ||
+    *    !(3DSTATE_WM_HZ_OP::DepthBufferClear ||
     *      3DSTATE_WM_HZ_OP::DepthBufferResolve ||
     *      3DSTATE_WM_HZ_OP::Hierarchical Depth Buffer Resolve Enable ||
     *      3DSTATE_WM_HZ_OP::StencilBufferClear)
@@ -577,7 +576,7 @@ anv_rasterization_mode(VkPolygonMode raster_mode,
 }
 
 static bool
-is_src1_blend_factor(enum GENX(3D_Color_Buffer_Blend_Factor) factor)
+   is_src1_blend_factor(enum GENX(3D_Color_Buffer_Blend_Factor) factor)
 {
    return factor == BLENDFACTOR_SRC1_COLOR ||
           factor == BLENDFACTOR_SRC1_ALPHA ||
@@ -715,60 +714,60 @@ calculate_tile_dimensions(const struct anv_device *device,
 #endif
 
 #define GET(field) hw_state->field
-#define SET(bit, field, value)                               \
-   do {                                                      \
-      __typeof(hw_state->field) __v = value;                 \
-      if (hw_state->field != __v) {                          \
-         hw_state->field = __v;                              \
-         BITSET_SET(hw_state->dirty, ANV_GFX_STATE_##bit);   \
-      }                                                      \
+#define SET(bit, field, value)                             \
+   do {                                                    \
+      __typeof(hw_state->field) __v = value;               \
+      if (hw_state->field != __v) {                        \
+         hw_state->field = __v;                            \
+         BITSET_SET(hw_state->dirty, ANV_GFX_STATE_##bit); \
+      }                                                    \
    } while (0)
-#define SET_STAGE(bit, field, value, stage)                  \
-   do {                                                      \
-      __typeof(hw_state->field) __v = value;                 \
-      if (!anv_pipeline_has_stage(pipeline,                  \
-                                  MESA_SHADER_##stage)) {    \
-         hw_state->field = __v;                              \
-         break;                                              \
-      }                                                      \
-      if (hw_state->field != __v) {                          \
-         hw_state->field = __v;                              \
-         BITSET_SET(hw_state->dirty, ANV_GFX_STATE_##bit);   \
-      }                                                      \
+#define SET_STAGE(bit, field, value, stage)                \
+   do {                                                    \
+      __typeof(hw_state->field) __v = value;               \
+      if (!anv_pipeline_has_stage(pipeline,                \
+                                  MESA_SHADER_##stage)) {  \
+         hw_state->field = __v;                            \
+         break;                                            \
+      }                                                    \
+      if (hw_state->field != __v) {                        \
+         hw_state->field = __v;                            \
+         BITSET_SET(hw_state->dirty, ANV_GFX_STATE_##bit); \
+      }                                                    \
    } while (0)
-#define SETUP_PROVOKING_VERTEX(bit, cmd, mode)                         \
-   switch (mode) {                                                     \
-   case VK_PROVOKING_VERTEX_MODE_FIRST_VERTEX_EXT:                     \
-      SET(bit, cmd.TriangleStripListProvokingVertexSelect, 0);         \
-      SET(bit, cmd.LineStripListProvokingVertexSelect,     0);         \
-      SET(bit, cmd.TriangleFanProvokingVertexSelect,       1);         \
-      break;                                                           \
-   case VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT:                      \
-      SET(bit, cmd.TriangleStripListProvokingVertexSelect, 2);         \
-      SET(bit, cmd.LineStripListProvokingVertexSelect,     1);         \
-      SET(bit, cmd.TriangleFanProvokingVertexSelect,       2);         \
-      break;                                                           \
-   default:                                                            \
-      unreachable("Invalid provoking vertex mode");                    \
-   }                                                                   \
+#define SETUP_PROVOKING_VERTEX(bit, cmd, mode)                 \
+   switch (mode) {                                             \
+   case VK_PROVOKING_VERTEX_MODE_FIRST_VERTEX_EXT:             \
+      SET(bit, cmd.TriangleStripListProvokingVertexSelect, 0); \
+      SET(bit, cmd.LineStripListProvokingVertexSelect, 0);     \
+      SET(bit, cmd.TriangleFanProvokingVertexSelect, 1);       \
+      break;                                                   \
+   case VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT:              \
+      SET(bit, cmd.TriangleStripListProvokingVertexSelect, 2); \
+      SET(bit, cmd.LineStripListProvokingVertexSelect, 1);     \
+      SET(bit, cmd.TriangleFanProvokingVertexSelect, 2);       \
+      break;                                                   \
+   default:                                                    \
+      unreachable("Invalid provoking vertex mode");            \
+   }
 
-#define SETUP_PROVOKING_VERTEX_FSB(bit, cmd, mode)                  \
-   switch (mode) {                                                  \
-   case VK_PROVOKING_VERTEX_MODE_FIRST_VERTEX_EXT:                  \
-      SET(bit, cmd.TriangleStripListProvokingVertexSelect, 0);      \
-      SET(bit, cmd.LineStripListProvokingVertexSelect,     0);      \
-      SET(bit, cmd.TriangleFanProvokingVertexSelect,       1);      \
-      SET(bit, cmd.TriangleStripOddProvokingVertexSelect,  0);      \
-      break;                                                        \
-   case VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT:                   \
-      SET(bit, cmd.TriangleStripListProvokingVertexSelect, 0);      \
-      SET(bit, cmd.LineStripListProvokingVertexSelect,     0);      \
-      SET(bit, cmd.TriangleFanProvokingVertexSelect,       0);      \
-      SET(bit, cmd.TriangleStripOddProvokingVertexSelect,  1);      \
-      break;                                                        \
-   default:                                                         \
-      unreachable("Invalid provoking vertex mode");                 \
-   }                                                                \
+#define SETUP_PROVOKING_VERTEX_FSB(bit, cmd, mode)             \
+   switch (mode) {                                             \
+   case VK_PROVOKING_VERTEX_MODE_FIRST_VERTEX_EXT:             \
+      SET(bit, cmd.TriangleStripListProvokingVertexSelect, 0); \
+      SET(bit, cmd.LineStripListProvokingVertexSelect, 0);     \
+      SET(bit, cmd.TriangleFanProvokingVertexSelect, 1);       \
+      SET(bit, cmd.TriangleStripOddProvokingVertexSelect, 0);  \
+      break;                                                   \
+   case VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT:              \
+      SET(bit, cmd.TriangleStripListProvokingVertexSelect, 0); \
+      SET(bit, cmd.LineStripListProvokingVertexSelect, 0);     \
+      SET(bit, cmd.TriangleFanProvokingVertexSelect, 0);       \
+      SET(bit, cmd.TriangleStripOddProvokingVertexSelect, 1);  \
+      break;                                                   \
+   default:                                                    \
+      unreachable("Invalid provoking vertex mode");            \
+   }
 
 ALWAYS_INLINE static void
 update_fs_msaa_flags(struct anv_gfx_dynamic_state *hw_state,
@@ -787,16 +786,16 @@ update_fs_msaa_flags(struct anv_gfx_dynamic_state *hw_state,
       return;
 
    enum intel_msaa_flags fs_msaa_flags =
-      intel_fs_msaa_flags((struct intel_fs_params) {
-            .shader_sample_shading     = wm_prog_data->sample_shading,
-            .shader_min_sample_shading = pipeline->min_sample_shading,
-            .state_sample_shading      = pipeline->sample_shading_enable,
-            .rasterization_samples     = dyn->ms.rasterization_samples,
-            .coarse_pixel              = !vk_fragment_shading_rate_is_disabled(&dyn->fsr),
-            .alpha_to_coverage         = dyn->ms.alpha_to_coverage_enable,
-            .provoking_vertex_last     = dyn->rs.provoking_vertex == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT,
-            .primitive_id_index        = pipeline->primitive_id_index,
-         });
+      intel_fs_msaa_flags((struct intel_fs_params){
+         .shader_sample_shading = wm_prog_data->sample_shading,
+         .shader_min_sample_shading = pipeline->min_sample_shading,
+         .state_sample_shading = pipeline->sample_shading_enable,
+         .rasterization_samples = dyn->ms.rasterization_samples,
+         .coarse_pixel = !vk_fragment_shading_rate_is_disabled(&dyn->fsr),
+         .alpha_to_coverage = dyn->ms.alpha_to_coverage_enable,
+         .provoking_vertex_last = dyn->rs.provoking_vertex == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT,
+         .primitive_id_index = pipeline->primitive_id_index,
+      });
 
    SET(FS_MSAA_FLAGS, fs_msaa_flags, fs_msaa_flags);
 }
@@ -811,7 +810,7 @@ update_ps(struct anv_gfx_dynamic_state *hw_state,
 
    if (!wm_prog_data) {
 #if GFX_VER < 20
-      SET(PS, ps._8PixelDispatchEnable,  false);
+      SET(PS, ps._8PixelDispatchEnable, false);
       SET(PS, ps._16PixelDispatchEnable, false);
       SET(PS, ps._32PixelDispatchEnable, false);
 #else
@@ -829,44 +828,42 @@ update_ps(struct anv_gfx_dynamic_state *hw_state,
                                hw_state->fs_msaa_flags);
 
    SET(PS, ps.KernelStartPointer0,
-           fs_bin->kernel.offset +
-           brw_wm_prog_data_prog_offset(wm_prog_data, ps, 0));
+       fs_bin->kernel.offset +
+          brw_wm_prog_data_prog_offset(wm_prog_data, ps, 0));
    SET(PS, ps.KernelStartPointer1,
-           fs_bin->kernel.offset +
-           brw_wm_prog_data_prog_offset(wm_prog_data, ps, 1));
+       fs_bin->kernel.offset +
+          brw_wm_prog_data_prog_offset(wm_prog_data, ps, 1));
 #if GFX_VER < 20
    SET(PS, ps.KernelStartPointer2,
-           fs_bin->kernel.offset +
-           brw_wm_prog_data_prog_offset(wm_prog_data, ps, 2));
+       fs_bin->kernel.offset +
+          brw_wm_prog_data_prog_offset(wm_prog_data, ps, 2));
 #endif
 
    SET(PS, ps.DispatchGRFStartRegisterForConstantSetupData0,
-           brw_wm_prog_data_dispatch_grf_start_reg(wm_prog_data, ps, 0));
+       brw_wm_prog_data_dispatch_grf_start_reg(wm_prog_data, ps, 0));
    SET(PS, ps.DispatchGRFStartRegisterForConstantSetupData1,
-           brw_wm_prog_data_dispatch_grf_start_reg(wm_prog_data, ps, 1));
+       brw_wm_prog_data_dispatch_grf_start_reg(wm_prog_data, ps, 1));
 #if GFX_VER < 20
    SET(PS, ps.DispatchGRFStartRegisterForConstantSetupData2,
-           brw_wm_prog_data_dispatch_grf_start_reg(wm_prog_data, ps, 2));
+       brw_wm_prog_data_dispatch_grf_start_reg(wm_prog_data, ps, 2));
 #endif
 
 #if GFX_VER < 20
-   SET(PS, ps._8PixelDispatchEnable,  ps._8PixelDispatchEnable);
+   SET(PS, ps._8PixelDispatchEnable, ps._8PixelDispatchEnable);
    SET(PS, ps._16PixelDispatchEnable, ps._16PixelDispatchEnable);
    SET(PS, ps._32PixelDispatchEnable, ps._32PixelDispatchEnable);
 #else
-   SET(PS, ps.Kernel0Enable,            ps.Kernel0Enable);
-   SET(PS, ps.Kernel1Enable,            ps.Kernel1Enable);
-   SET(PS, ps.Kernel0SIMDWidth,         ps.Kernel0SIMDWidth);
-   SET(PS, ps.Kernel1SIMDWidth,         ps.Kernel1SIMDWidth);
+   SET(PS, ps.Kernel0Enable, ps.Kernel0Enable);
+   SET(PS, ps.Kernel1Enable, ps.Kernel1Enable);
+   SET(PS, ps.Kernel0SIMDWidth, ps.Kernel0SIMDWidth);
+   SET(PS, ps.Kernel1SIMDWidth, ps.Kernel1SIMDWidth);
    SET(PS, ps.Kernel0PolyPackingPolicy, ps.Kernel0PolyPackingPolicy);
    SET(PS, ps.Kernel0MaximumPolysperThread, ps.Kernel0MaximumPolysperThread);
 #endif
 
    SET(PS, ps.PositionXYOffsetSelect,
-           !wm_prog_data->uses_pos_offset ? POSOFFSET_NONE :
-           brw_wm_prog_data_is_persample(wm_prog_data,
-                                         hw_state->fs_msaa_flags) ?
-           POSOFFSET_SAMPLE : POSOFFSET_CENTROID);
+       !wm_prog_data->uses_pos_offset ? POSOFFSET_NONE : brw_wm_prog_data_is_persample(wm_prog_data, hw_state->fs_msaa_flags) ? POSOFFSET_SAMPLE
+                                                                                                                              : POSOFFSET_CENTROID);
 }
 
 ALWAYS_INLINE static void
@@ -879,8 +876,8 @@ update_ps_extra_wm(struct anv_gfx_dynamic_state *hw_state,
       return;
 
    SET(PS_EXTRA, ps_extra.PixelShaderIsPerSample,
-                 brw_wm_prog_data_is_persample(wm_prog_data,
-                                               hw_state->fs_msaa_flags));
+       brw_wm_prog_data_is_persample(wm_prog_data,
+                                     hw_state->fs_msaa_flags));
 #if GFX_VER >= 11
    const bool uses_coarse_pixel =
       brw_wm_prog_data_is_coarse(wm_prog_data, hw_state->fs_msaa_flags);
@@ -894,7 +891,7 @@ update_ps_extra_wm(struct anv_gfx_dynamic_state *hw_state,
 #endif
 
    SET(WM, wm.BarycentricInterpolationMode,
-           wm_prog_data_barycentric_modes(wm_prog_data, hw_state->fs_msaa_flags));
+       wm_prog_data_barycentric_modes(wm_prog_data, hw_state->fs_msaa_flags));
 }
 
 ALWAYS_INLINE static void
@@ -911,9 +908,9 @@ update_ps_extra_has_uav(struct anv_gfx_dynamic_state *hw_state,
     * established that depth-test is passing.
     */
    SET_STAGE(PS_EXTRA, ps_extra.PixelShaderHasUAV,
-                       wm_prog_data && (wm_prog_data->has_side_effects ||
-                                        gfx->n_occlusion_queries > 0),
-                       FRAGMENT);
+             wm_prog_data && (wm_prog_data->has_side_effects ||
+                              gfx->n_occlusion_queries > 0),
+             FRAGMENT);
 }
 
 ALWAYS_INLINE static void
@@ -926,10 +923,10 @@ update_ps_extra_kills_pixel(struct anv_gfx_dynamic_state *hw_state,
    const struct brw_wm_prog_data *wm_prog_data = get_wm_prog_data(pipeline);
 
    SET_STAGE(PS_EXTRA, ps_extra.PixelShaderKillsPixel,
-                       wm_prog_data &&
-                       (has_ds_feedback_loop(&fs_bin->bind_map, dyn) ||
-                        wm_prog_data->uses_kill),
-                       FRAGMENT);
+             wm_prog_data &&
+                (has_ds_feedback_loop(&fs_bin->bind_map, dyn) ||
+                 wm_prog_data->uses_kill),
+             FRAGMENT);
 }
 
 #if GFX_VERx10 >= 125
@@ -980,8 +977,7 @@ update_streamout(struct anv_gfx_dynamic_state *hw_state,
     * queries are active.
     */
    SET(STREAMOUT, so.ForceRendering,
-       (!GET(so.RenderingDisable) && gfx->n_occlusion_queries > 0) ?
-       Force_on : 0);
+       (!GET(so.RenderingDisable) && gfx->n_occlusion_queries > 0) ? Force_on : 0);
 #endif
 }
 
@@ -1039,9 +1035,7 @@ update_topology(struct anv_gfx_dynamic_state *hw_state,
                 const struct anv_graphics_pipeline *pipeline)
 {
    uint32_t topology =
-      anv_pipeline_has_stage(pipeline, MESA_SHADER_TESS_EVAL) ?
-      _3DPRIM_PATCHLIST(dyn->ts.patch_control_points) :
-      vk_to_intel_primitive_type[dyn->ia.primitive_topology];
+      anv_pipeline_has_stage(pipeline, MESA_SHADER_TESS_EVAL) ? _3DPRIM_PATCHLIST(dyn->ts.patch_control_points) : vk_to_intel_primitive_type[dyn->ia.primitive_topology];
 
    SET(VF_TOPOLOGY, vft.PrimitiveTopologyType, topology);
 }
@@ -1085,14 +1079,14 @@ update_te(struct anv_gfx_dynamic_state *hw_state,
       if (dyn->ts.domain_origin == VK_TESSELLATION_DOMAIN_ORIGIN_LOWER_LEFT) {
          SET(TE, te.OutputTopology, tes_prog_data->output_topology);
       } else {
-            /* When the origin is upper-left, we have to flip the winding order */
+         /* When the origin is upper-left, we have to flip the winding order */
          if (tes_prog_data->output_topology == OUTPUT_TRI_CCW) {
             SET(TE, te.OutputTopology, OUTPUT_TRI_CW);
          } else if (tes_prog_data->output_topology == OUTPUT_TRI_CW) {
             SET(TE, te.OutputTopology, OUTPUT_TRI_CCW);
          } else {
             SET(TE, te.OutputTopology, tes_prog_data->output_topology);
-            }
+         }
       }
    } else {
       SET(TE, te.OutputTopology, OUTPUT_POINT);
@@ -1130,8 +1124,8 @@ update_sf_global_depth_bias(struct anv_gfx_dynamic_state *hw_state,
     * LegacyGlobalDepthBiasEnable.
     */
    SET(SF, sf.LegacyGlobalDepthBiasEnable,
-           dyn->rs.depth_bias.representation ==
-           VK_DEPTH_BIAS_REPRESENTATION_FLOAT_EXT);
+       dyn->rs.depth_bias.representation ==
+          VK_DEPTH_BIAS_REPRESENTATION_FLOAT_EXT);
 }
 
 ALWAYS_INLINE static void
@@ -1139,8 +1133,7 @@ update_clip_api_mode(struct anv_gfx_dynamic_state *hw_state,
                      const struct vk_dynamic_graphics_state *dyn)
 {
    SET(CLIP, clip.APIMode,
-             dyn->vp.depth_clip_negative_one_to_one ?
-             APIMODE_OGL : APIMODE_D3D);
+       dyn->vp.depth_clip_negative_one_to_one ? APIMODE_OGL : APIMODE_D3D);
 }
 
 ALWAYS_INLINE static void
@@ -1163,8 +1156,7 @@ update_clip_max_viewport(struct anv_gfx_dynamic_state *hw_state,
     * of 3DSTATE_CLIP which appear to impact performance on Assassin's Creed
     * Valhalla..
     */
-   SET(CLIP, clip.MaximumVPIndex, dyn->vp.viewport_count > 0 ?
-                                  dyn->vp.viewport_count - 1 : 0);
+   SET(CLIP, clip.MaximumVPIndex, dyn->vp.viewport_count > 0 ? dyn->vp.viewport_count - 1 : 0);
 }
 
 ALWAYS_INLINE static void
@@ -1234,8 +1226,8 @@ update_clip_raster(struct anv_gfx_dynamic_state *hw_state,
    SET(RASTER, raster.ViewportZFarClipTestEnable, depth_clip_enable);
    SET(RASTER, raster.ViewportZNearClipTestEnable, depth_clip_enable);
    SET(RASTER, raster.ConservativeRasterizationEnable,
-               dyn->rs.conservative_mode !=
-               VK_CONSERVATIVE_RASTERIZATION_MODE_DISABLED_EXT);
+       dyn->rs.conservative_mode !=
+          VK_CONSERVATIVE_RASTERIZATION_MODE_DISABLED_EXT);
 
 #if GFX_VERx10 >= 200
    const struct brw_wm_prog_data *wm_prog_data = get_wm_prog_data(pipeline);
@@ -1249,7 +1241,7 @@ update_multisample(struct anv_gfx_dynamic_state *hw_state,
                    const struct vk_dynamic_graphics_state *dyn)
 {
    SET(MULTISAMPLE, ms.NumberofMultisamples,
-                    __builtin_ffs(MAX2(dyn->ms.rasterization_samples, 1)) - 1);
+       __builtin_ffs(MAX2(dyn->ms.rasterization_samples, 1)) - 1);
 }
 
 ALWAYS_INLINE static void
@@ -1298,32 +1290,26 @@ update_wm_depth_stencil(struct anv_gfx_dynamic_state *hw_state,
    SET(WM_DEPTH_STENCIL, ds.DepthTestEnable, opt_ds.depth.test_enable);
    SET(WM_DEPTH_STENCIL, ds.DepthBufferWriteEnable, opt_ds.depth.write_enable);
    SET(WM_DEPTH_STENCIL, ds.DepthTestFunction,
-                         vk_to_intel_compare_op[opt_ds.depth.compare_op]);
+       vk_to_intel_compare_op[opt_ds.depth.compare_op]);
    SET(WM_DEPTH_STENCIL, ds.StencilTestEnable, opt_ds.stencil.test_enable);
    SET(WM_DEPTH_STENCIL, ds.StencilBufferWriteEnable,
-                         opt_ds.stencil.write_enable);
+       opt_ds.stencil.write_enable);
    SET(WM_DEPTH_STENCIL, ds.StencilFailOp,
-                         vk_to_intel_stencil_op[opt_ds.stencil.front.op.fail]);
+       vk_to_intel_stencil_op[opt_ds.stencil.front.op.fail]);
    SET(WM_DEPTH_STENCIL, ds.StencilPassDepthPassOp,
-                         vk_to_intel_stencil_op[opt_ds.stencil.front.op.pass]);
+       vk_to_intel_stencil_op[opt_ds.stencil.front.op.pass]);
    SET(WM_DEPTH_STENCIL, ds.StencilPassDepthFailOp,
-                         vk_to_intel_stencil_op[
-                            opt_ds.stencil.front.op.depth_fail]);
+       vk_to_intel_stencil_op[opt_ds.stencil.front.op.depth_fail]);
    SET(WM_DEPTH_STENCIL, ds.StencilTestFunction,
-                         vk_to_intel_compare_op[
-                            opt_ds.stencil.front.op.compare]);
+       vk_to_intel_compare_op[opt_ds.stencil.front.op.compare]);
    SET(WM_DEPTH_STENCIL, ds.BackfaceStencilFailOp,
-                         vk_to_intel_stencil_op[
-                            opt_ds.stencil.back.op.fail]);
+       vk_to_intel_stencil_op[opt_ds.stencil.back.op.fail]);
    SET(WM_DEPTH_STENCIL, ds.BackfaceStencilPassDepthPassOp,
-                         vk_to_intel_stencil_op[
-                            opt_ds.stencil.back.op.pass]);
+       vk_to_intel_stencil_op[opt_ds.stencil.back.op.pass]);
    SET(WM_DEPTH_STENCIL, ds.BackfaceStencilPassDepthFailOp,
-                         vk_to_intel_stencil_op[
-                            opt_ds.stencil.back.op.depth_fail]);
+       vk_to_intel_stencil_op[opt_ds.stencil.back.op.depth_fail]);
    SET(WM_DEPTH_STENCIL, ds.BackfaceStencilTestFunction,
-                         vk_to_intel_compare_op[
-                            opt_ds.stencil.back.op.compare]);
+       vk_to_intel_compare_op[opt_ds.stencil.back.op.compare]);
 
 #if GFX_VER == 9
    const bool pma = want_stencil_pma_fix(dyn, gfx, &opt_ds);
@@ -1356,10 +1342,10 @@ update_line_stipple(struct anv_gfx_dynamic_state *hw_state,
 {
    SET(LINE_STIPPLE, ls.LineStipplePattern, dyn->rs.line.stipple.pattern);
    SET(LINE_STIPPLE, ls.LineStippleInverseRepeatCount,
-                     1.0f / MAX2(1, dyn->rs.line.stipple.factor));
+       1.0f / MAX2(1, dyn->rs.line.stipple.factor));
    SET(LINE_STIPPLE, ls.LineStippleRepeatCount, dyn->rs.line.stipple.factor);
 
-   SET(WM,           wm.LineStippleEnable, dyn->rs.line.stipple.enable);
+   SET(WM, wm.LineStippleEnable, dyn->rs.line.stipple.enable);
 }
 
 ALWAYS_INLINE static void
@@ -1386,12 +1372,12 @@ update_blend_state(struct anv_gfx_dynamic_state *hw_state,
       !anv_gfx_all_color_write_masked(gfx, dyn);
 
    SET(BLEND_STATE, blend.AlphaToCoverageEnable,
-                    dyn->ms.alpha_to_coverage_enable);
+       dyn->ms.alpha_to_coverage_enable);
    SET(BLEND_STATE, blend.AlphaToOneEnable,
-                    dyn->ms.alpha_to_one_enable);
+       dyn->ms.alpha_to_one_enable);
    SET(BLEND_STATE, blend.ColorDitherEnable,
-                    gfx->rendering_flags &
-                    VK_RENDERING_ENABLE_LEGACY_DITHERING_BIT_EXT);
+       gfx->rendering_flags &
+          VK_RENDERING_ENABLE_LEGACY_DITHERING_BIT_EXT);
 
    bool independent_alpha_blend = false;
    /* Wa_14018912822, check if we set these during RT setup. */
@@ -1410,21 +1396,21 @@ update_blend_state(struct anv_gfx_dynamic_state *hw_state,
       bool write_disabled = (color_writes & BITFIELD_BIT(att)) == 0;
 
       SET(BLEND_STATE, blend.rts[rt].WriteDisableAlpha,
-                       write_disabled ||
-                       (dyn->cb.attachments[att].write_mask &
-                        VK_COLOR_COMPONENT_A_BIT) == 0);
+          write_disabled ||
+             (dyn->cb.attachments[att].write_mask &
+              VK_COLOR_COMPONENT_A_BIT) == 0);
       SET(BLEND_STATE, blend.rts[rt].WriteDisableRed,
-                       write_disabled ||
-                       (dyn->cb.attachments[att].write_mask &
-                        VK_COLOR_COMPONENT_R_BIT) == 0);
+          write_disabled ||
+             (dyn->cb.attachments[att].write_mask &
+              VK_COLOR_COMPONENT_R_BIT) == 0);
       SET(BLEND_STATE, blend.rts[rt].WriteDisableGreen,
-                       write_disabled ||
-                       (dyn->cb.attachments[att].write_mask &
-                        VK_COLOR_COMPONENT_G_BIT) == 0);
+          write_disabled ||
+             (dyn->cb.attachments[att].write_mask &
+              VK_COLOR_COMPONENT_G_BIT) == 0);
       SET(BLEND_STATE, blend.rts[rt].WriteDisableBlue,
-                       write_disabled ||
-                       (dyn->cb.attachments[att].write_mask &
-                        VK_COLOR_COMPONENT_B_BIT) == 0);
+          write_disabled ||
+             (dyn->cb.attachments[att].write_mask &
+              VK_COLOR_COMPONENT_B_BIT) == 0);
       /* Vulkan specification 1.2.168, VkLogicOp:
        *
        *   "Logical operations are controlled by the logicOpEnable and logicOp
@@ -1451,9 +1437,9 @@ update_blend_state(struct anv_gfx_dynamic_state *hw_state,
          vk_format_is_float(gfx->color_att[att].vk_format) ||
          vk_format_is_srgb(gfx->color_att[att].vk_format);
       SET(BLEND_STATE, blend.rts[rt].LogicOpFunction,
-                       vk_to_intel_logic_op[dyn->cb.logic_op]);
+          vk_to_intel_logic_op[dyn->cb.logic_op]);
       SET(BLEND_STATE, blend.rts[rt].LogicOpEnable,
-                       dyn->cb.logic_op_enable && !ignores_logic_op);
+          dyn->cb.logic_op_enable && !ignores_logic_op);
 
       SET(BLEND_STATE, blend.rts[rt].ColorClampRange, COLORCLAMP_RTFORMAT);
       SET(BLEND_STATE, blend.rts[rt].PreBlendColorClampEnable, true);
@@ -1465,18 +1451,16 @@ update_blend_state(struct anv_gfx_dynamic_state *hw_state,
 
       /* Setup blend equation. */
       SET(BLEND_STATE, blend.rts[rt].ColorBlendFunction,
-                       vk_to_intel_blend_op[
-                          dyn->cb.attachments[att].color_blend_op]);
+          vk_to_intel_blend_op[dyn->cb.attachments[att].color_blend_op]);
       SET(BLEND_STATE, blend.rts[rt].AlphaBlendFunction,
-                       vk_to_intel_blend_op[
-                          dyn->cb.attachments[att].alpha_blend_op]);
+          vk_to_intel_blend_op[dyn->cb.attachments[att].alpha_blend_op]);
 
       if (dyn->cb.attachments[att].src_color_blend_factor !=
-          dyn->cb.attachments[att].src_alpha_blend_factor ||
+             dyn->cb.attachments[att].src_alpha_blend_factor ||
           dyn->cb.attachments[att].dst_color_blend_factor !=
-          dyn->cb.attachments[att].dst_alpha_blend_factor ||
+             dyn->cb.attachments[att].dst_alpha_blend_factor ||
           dyn->cb.attachments[att].color_blend_op !=
-          dyn->cb.attachments[att].alpha_blend_op)
+             dyn->cb.attachments[att].alpha_blend_op)
          independent_alpha_blend = true;
 
       /* The Dual Source Blending documentation says:
@@ -1494,8 +1478,8 @@ update_blend_state(struct anv_gfx_dynamic_state *hw_state,
          SET(BLEND_STATE, blend.rts[rt].ColorBufferBlendEnable, false);
       } else {
          SET(BLEND_STATE, blend.rts[rt].ColorBufferBlendEnable,
-                          !dyn->cb.logic_op_enable &&
-                          dyn->cb.attachments[att].blend_enable);
+             !dyn->cb.logic_op_enable &&
+                dyn->cb.attachments[att].blend_enable);
       }
 
       /* Our hardware applies the blend factor prior to the blend function
@@ -1513,10 +1497,8 @@ update_blend_state(struct anv_gfx_dynamic_state *hw_state,
          SourceBlendFactor = BLENDFACTOR_ONE;
          DestinationBlendFactor = BLENDFACTOR_ONE;
       } else {
-         SourceBlendFactor = vk_to_intel_blend[
-            dyn->cb.attachments[att].src_color_blend_factor];
-         DestinationBlendFactor = vk_to_intel_blend[
-            dyn->cb.attachments[att].dst_color_blend_factor];
+         SourceBlendFactor = vk_to_intel_blend[dyn->cb.attachments[att].src_color_blend_factor];
+         DestinationBlendFactor = vk_to_intel_blend[dyn->cb.attachments[att].dst_color_blend_factor];
       }
 
       if (dyn->cb.attachments[att].alpha_blend_op == VK_BLEND_OP_MIN ||
@@ -1524,10 +1506,8 @@ update_blend_state(struct anv_gfx_dynamic_state *hw_state,
          SourceAlphaBlendFactor = BLENDFACTOR_ONE;
          DestinationAlphaBlendFactor = BLENDFACTOR_ONE;
       } else {
-         SourceAlphaBlendFactor = vk_to_intel_blend[
-            dyn->cb.attachments[att].src_alpha_blend_factor];
-         DestinationAlphaBlendFactor = vk_to_intel_blend[
-            dyn->cb.attachments[att].dst_alpha_blend_factor];
+         SourceAlphaBlendFactor = vk_to_intel_blend[dyn->cb.attachments[att].src_alpha_blend_factor];
+         DestinationAlphaBlendFactor = vk_to_intel_blend[dyn->cb.attachments[att].dst_alpha_blend_factor];
       }
 
       /* Replace and Src1 value by 1.0 if dual source blending is not
@@ -1571,24 +1551,20 @@ update_blend_state(struct anv_gfx_dynamic_state *hw_state,
     */
    SET(PS_BLEND, ps_blend.HasWriteableRT, has_writeable_rt);
    SET(PS_BLEND, ps_blend.ColorBufferBlendEnable,
-                 GET(blend.rts[rt_0].ColorBufferBlendEnable));
+       GET(blend.rts[rt_0].ColorBufferBlendEnable));
    SET(PS_BLEND, ps_blend.SourceAlphaBlendFactor,
-                 GET(blend.rts[rt_0].SourceAlphaBlendFactor));
+       GET(blend.rts[rt_0].SourceAlphaBlendFactor));
    SET(PS_BLEND, ps_blend.DestinationAlphaBlendFactor,
-                 gfx->alpha_blend_zero ?
-                 BLENDFACTOR_CONST_ALPHA :
-                 GET(blend.rts[rt_0].DestinationAlphaBlendFactor));
+       gfx->alpha_blend_zero ? BLENDFACTOR_CONST_ALPHA : GET(blend.rts[rt_0].DestinationAlphaBlendFactor));
    SET(PS_BLEND, ps_blend.SourceBlendFactor,
-                 GET(blend.rts[rt_0].SourceBlendFactor));
+       GET(blend.rts[rt_0].SourceBlendFactor));
    SET(PS_BLEND, ps_blend.DestinationBlendFactor,
-                 gfx->color_blend_zero ?
-                 BLENDFACTOR_CONST_COLOR :
-                 GET(blend.rts[rt_0].DestinationBlendFactor));
+       gfx->color_blend_zero ? BLENDFACTOR_CONST_COLOR : GET(blend.rts[rt_0].DestinationBlendFactor));
    SET(PS_BLEND, ps_blend.AlphaTestEnable, false);
    SET(PS_BLEND, ps_blend.IndependentAlphaBlendEnable,
-                 GET(blend.IndependentAlphaBlendEnable));
+       GET(blend.IndependentAlphaBlendEnable));
    SET(PS_BLEND, ps_blend.AlphaToCoverageEnable,
-                 dyn->ms.alpha_to_coverage_enable);
+       dyn->ms.alpha_to_coverage_enable);
 }
 
 ALWAYS_INLINE static void
@@ -1597,13 +1573,13 @@ update_blend_constants(struct anv_gfx_dynamic_state *hw_state,
                        const struct anv_cmd_graphics_state *gfx)
 {
    SET(CC_STATE, cc.BlendConstantColorRed,
-                 gfx->color_blend_zero ? 0.0f : dyn->cb.blend_constants[0]);
+       gfx->color_blend_zero ? 0.0f : dyn->cb.blend_constants[0]);
    SET(CC_STATE, cc.BlendConstantColorGreen,
-                 gfx->color_blend_zero ? 0.0f : dyn->cb.blend_constants[1]);
+       gfx->color_blend_zero ? 0.0f : dyn->cb.blend_constants[1]);
    SET(CC_STATE, cc.BlendConstantColorBlue,
-                 gfx->color_blend_zero ? 0.0f : dyn->cb.blend_constants[2]);
+       gfx->color_blend_zero ? 0.0f : dyn->cb.blend_constants[2]);
    SET(CC_STATE, cc.BlendConstantColorAlpha,
-                 gfx->alpha_blend_zero ? 0.0f : dyn->cb.blend_constants[3]);
+       gfx->alpha_blend_zero ? 0.0f : dyn->cb.blend_constants[3]);
 }
 
 ALWAYS_INLINE static void
@@ -1617,148 +1593,145 @@ update_viewports(struct anv_gfx_dynamic_state *hw_state,
 
    const float scale = dyn->vp.depth_clip_negative_one_to_one ? 0.5f : 1.0f;
 
-      for (uint32_t i = 0; i < dyn->vp.viewport_count; i++) {
-         const VkViewport *vp = &viewports[i];
+   for (uint32_t i = 0; i < dyn->vp.viewport_count; i++) {
+      const VkViewport *vp = &viewports[i];
 
-         /* The gfx7 state struct has just the matrix and guardband fields, the
-          * gfx8 struct adds the min/max viewport fields. */
-         struct GENX(SF_CLIP_VIEWPORT) sfv = {
-            .ViewportMatrixElementm00 = vp->width / 2,
-            .ViewportMatrixElementm11 = vp->height / 2,
-            .ViewportMatrixElementm22 = (vp->maxDepth - vp->minDepth) * scale,
-            .ViewportMatrixElementm30 = vp->x + vp->width / 2,
-            .ViewportMatrixElementm31 = vp->y + vp->height / 2,
-            .ViewportMatrixElementm32 = dyn->vp.depth_clip_negative_one_to_one ?
-               (vp->minDepth + vp->maxDepth) * scale : vp->minDepth,
-            .XMinClipGuardband = -1.0f,
-            .XMaxClipGuardband = 1.0f,
-            .YMinClipGuardband = -1.0f,
-            .YMaxClipGuardband = 1.0f,
-            .XMinViewPort = vp->x,
-            .XMaxViewPort = vp->x + vp->width - 1,
-            .YMinViewPort = MIN2(vp->y, vp->y + vp->height),
-            .YMaxViewPort = MAX2(vp->y, vp->y + vp->height) - 1,
-         };
+      /* The gfx7 state struct has just the matrix and guardband fields, the
+       * gfx8 struct adds the min/max viewport fields. */
+      struct GENX(SF_CLIP_VIEWPORT) sfv = {
+         .ViewportMatrixElementm00 = vp->width / 2,
+         .ViewportMatrixElementm11 = vp->height / 2,
+         .ViewportMatrixElementm22 = (vp->maxDepth - vp->minDepth) * scale,
+         .ViewportMatrixElementm30 = vp->x + vp->width / 2,
+         .ViewportMatrixElementm31 = vp->y + vp->height / 2,
+         .ViewportMatrixElementm32 = dyn->vp.depth_clip_negative_one_to_one ? (vp->minDepth + vp->maxDepth) * scale : vp->minDepth,
+         .XMinClipGuardband = -1.0f,
+         .XMaxClipGuardband = 1.0f,
+         .YMinClipGuardband = -1.0f,
+         .YMaxClipGuardband = 1.0f,
+         .XMinViewPort = vp->x,
+         .XMaxViewPort = vp->x + vp->width - 1,
+         .YMinViewPort = MIN2(vp->y, vp->y + vp->height),
+         .YMaxViewPort = MAX2(vp->y, vp->y + vp->height) - 1,
+      };
 
-         /* Fix depth test misrenderings by lowering translated depth range */
-         if (instance->lower_depth_range_rate != 1.0f)
-            sfv.ViewportMatrixElementm32 *= instance->lower_depth_range_rate;
+      /* Fix depth test misrenderings by lowering translated depth range */
+      if (instance->lower_depth_range_rate != 1.0f)
+         sfv.ViewportMatrixElementm32 *= instance->lower_depth_range_rate;
 
-         const uint32_t fb_size_max = 1 << 14;
-         uint32_t x_min = 0, x_max = fb_size_max;
-         uint32_t y_min = 0, y_max = fb_size_max;
+      const uint32_t fb_size_max = 1 << 14;
+      uint32_t x_min = 0, x_max = fb_size_max;
+      uint32_t y_min = 0, y_max = fb_size_max;
 
-         /* If we have a valid renderArea, include that */
-         if (gfx->render_area.extent.width > 0 &&
-             gfx->render_area.extent.height > 0) {
-            x_min = MAX2(x_min, gfx->render_area.offset.x);
-            x_max = MIN2(x_max, gfx->render_area.offset.x +
+      /* If we have a valid renderArea, include that */
+      if (gfx->render_area.extent.width > 0 &&
+          gfx->render_area.extent.height > 0) {
+         x_min = MAX2(x_min, gfx->render_area.offset.x);
+         x_max = MIN2(x_max, gfx->render_area.offset.x +
                                 gfx->render_area.extent.width);
-            y_min = MAX2(y_min, gfx->render_area.offset.y);
-            y_max = MIN2(y_max, gfx->render_area.offset.y +
+         y_min = MAX2(y_min, gfx->render_area.offset.y);
+         y_max = MIN2(y_max, gfx->render_area.offset.y +
                                 gfx->render_area.extent.height);
-         }
+      }
 
-         /* The client is required to have enough scissors for whatever it
-          * sets as ViewportIndex but it's possible that they've got more
-          * viewports set from a previous command. Also, from the Vulkan
-          * 1.3.207:
-          *
-          *    "The application must ensure (using scissor if necessary) that
-          *    all rendering is contained within the render area."
-          *
-          * If the client doesn't set a scissor, that basically means it
-          * guarantees everything is in-bounds already. If we end up using a
-          * guardband of [-1, 1] in that case, there shouldn't be much loss.
-          * It's theoretically possible that they could do all their clipping
-          * with clip planes but that'd be a bit odd.
-          */
-         if (i < dyn->vp.scissor_count) {
-            const VkRect2D *scissor = &dyn->vp.scissors[i];
-            x_min = MAX2(x_min, scissor->offset.x);
-            x_max = MIN2(x_max, scissor->offset.x + scissor->extent.width);
-            y_min = MAX2(y_min, scissor->offset.y);
-            y_max = MIN2(y_max, scissor->offset.y + scissor->extent.height);
-         }
+      /* The client is required to have enough scissors for whatever it
+       * sets as ViewportIndex but it's possible that they've got more
+       * viewports set from a previous command. Also, from the Vulkan
+       * 1.3.207:
+       *
+       *    "The application must ensure (using scissor if necessary) that
+       *    all rendering is contained within the render area."
+       *
+       * If the client doesn't set a scissor, that basically means it
+       * guarantees everything is in-bounds already. If we end up using a
+       * guardband of [-1, 1] in that case, there shouldn't be much loss.
+       * It's theoretically possible that they could do all their clipping
+       * with clip planes but that'd be a bit odd.
+       */
+      if (i < dyn->vp.scissor_count) {
+         const VkRect2D *scissor = &dyn->vp.scissors[i];
+         x_min = MAX2(x_min, scissor->offset.x);
+         x_max = MIN2(x_max, scissor->offset.x + scissor->extent.width);
+         y_min = MAX2(y_min, scissor->offset.y);
+         y_max = MIN2(y_max, scissor->offset.y + scissor->extent.height);
+      }
 
-         /* Only bother calculating the guardband if our known render area is
-          * less than the maximum size. Otherwise, it will calculate [-1, 1]
-          * anyway but possibly with precision loss.
-          */
-         if (x_min > 0 || x_max < fb_size_max ||
-             y_min > 0 || y_max < fb_size_max) {
-            intel_calculate_guardband_size(x_min, x_max, y_min, y_max,
-                                           sfv.ViewportMatrixElementm00,
-                                           sfv.ViewportMatrixElementm11,
-                                           sfv.ViewportMatrixElementm30,
-                                           sfv.ViewportMatrixElementm31,
-                                           &sfv.XMinClipGuardband,
-                                           &sfv.XMaxClipGuardband,
-                                           &sfv.YMinClipGuardband,
-                                           &sfv.YMaxClipGuardband);
-         }
+      /* Only bother calculating the guardband if our known render area is
+       * less than the maximum size. Otherwise, it will calculate [-1, 1]
+       * anyway but possibly with precision loss.
+       */
+      if (x_min > 0 || x_max < fb_size_max ||
+          y_min > 0 || y_max < fb_size_max) {
+         intel_calculate_guardband_size(x_min, x_max, y_min, y_max,
+                                        sfv.ViewportMatrixElementm00,
+                                        sfv.ViewportMatrixElementm11,
+                                        sfv.ViewportMatrixElementm30,
+                                        sfv.ViewportMatrixElementm31,
+                                        &sfv.XMinClipGuardband,
+                                        &sfv.XMaxClipGuardband,
+                                        &sfv.YMinClipGuardband,
+                                        &sfv.YMaxClipGuardband);
+      }
 
-#define SET_VP(bit, state, field)                                        \
-         do {                                                           \
-            if (hw_state->state.field != sfv.field) {                   \
-               hw_state->state.field = sfv.field;                       \
-               BITSET_SET(hw_state->dirty,                              \
-                          ANV_GFX_STATE_##bit);                         \
-            }                                                           \
-         } while (0)
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm00);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm11);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm22);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm30);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm31);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm32);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], XMinClipGuardband);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], XMaxClipGuardband);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], YMinClipGuardband);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], YMaxClipGuardband);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], XMinViewPort);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], XMaxViewPort);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], YMinViewPort);
-         SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], YMaxViewPort);
+#define SET_VP(bit, state, field)               \
+   do {                                         \
+      if (hw_state->state.field != sfv.field) { \
+         hw_state->state.field = sfv.field;     \
+         BITSET_SET(hw_state->dirty,            \
+                    ANV_GFX_STATE_##bit);       \
+      }                                         \
+   } while (0)
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm00);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm11);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm22);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm30);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm31);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], ViewportMatrixElementm32);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], XMinClipGuardband);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], XMaxClipGuardband);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], YMinClipGuardband);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], YMaxClipGuardband);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], XMinViewPort);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], XMaxViewPort);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], YMinViewPort);
+      SET_VP(VIEWPORT_SF_CLIP, vp_sf_clip.elem[i], YMaxViewPort);
 #undef SET_VP
 
-         const bool depth_range_unrestricted =
-            device->vk.enabled_extensions.EXT_depth_range_unrestricted;
+      const bool depth_range_unrestricted =
+         device->vk.enabled_extensions.EXT_depth_range_unrestricted;
 
-         float min_depth_limit = depth_range_unrestricted ? -FLT_MAX : 0.0f;
-         float max_depth_limit = depth_range_unrestricted ? FLT_MAX : 1.0f;
+      float min_depth_limit = depth_range_unrestricted ? -FLT_MAX : 0.0f;
+      float max_depth_limit = depth_range_unrestricted ? FLT_MAX : 1.0f;
 
-         float min_depth = dyn->rs.depth_clamp_enable ?
-                           MIN2(vp->minDepth, vp->maxDepth) : min_depth_limit;
-         float max_depth = dyn->rs.depth_clamp_enable ?
-                           MAX2(vp->minDepth, vp->maxDepth) : max_depth_limit;
+      float min_depth = dyn->rs.depth_clamp_enable ? MIN2(vp->minDepth, vp->maxDepth) : min_depth_limit;
+      float max_depth = dyn->rs.depth_clamp_enable ? MAX2(vp->minDepth, vp->maxDepth) : max_depth_limit;
 
-         if (dyn->rs.depth_clamp_enable &&
-            dyn->vp.depth_clamp_mode == VK_DEPTH_CLAMP_MODE_USER_DEFINED_RANGE_EXT) {
-            min_depth = dyn->vp.depth_clamp_range.minDepthClamp;
-            max_depth = dyn->vp.depth_clamp_range.maxDepthClamp;
-         }
-
-         SET(VIEWPORT_CC, vp_cc.elem[i].MinimumDepth, min_depth);
-         SET(VIEWPORT_CC, vp_cc.elem[i].MaximumDepth, max_depth);
+      if (dyn->rs.depth_clamp_enable &&
+          dyn->vp.depth_clamp_mode == VK_DEPTH_CLAMP_MODE_USER_DEFINED_RANGE_EXT) {
+         min_depth = dyn->vp.depth_clamp_range.minDepthClamp;
+         max_depth = dyn->vp.depth_clamp_range.maxDepthClamp;
       }
 
-      /* If the HW state is already considered dirty or the previous
-       * programmed viewport count is smaller than what we need, update the
-       * viewport count and ensure the HW state is dirty. Otherwise if the
-       * number of viewport programmed previously was larger than what we need
-       * now, no need to reemit we can just keep the old programmed values.
-       */
-      if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_VIEWPORT_SF_CLIP) ||
-          hw_state->vp_sf_clip.count < dyn->vp.viewport_count) {
-         hw_state->vp_sf_clip.count = dyn->vp.viewport_count;
-         BITSET_SET(hw_state->dirty, ANV_GFX_STATE_VIEWPORT_SF_CLIP);
-      }
-      if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_VIEWPORT_CC) ||
-          hw_state->vp_cc.count < dyn->vp.viewport_count) {
-         hw_state->vp_cc.count = dyn->vp.viewport_count;
-         BITSET_SET(hw_state->dirty, ANV_GFX_STATE_VIEWPORT_CC);
-      }
+      SET(VIEWPORT_CC, vp_cc.elem[i].MinimumDepth, min_depth);
+      SET(VIEWPORT_CC, vp_cc.elem[i].MaximumDepth, max_depth);
+   }
+
+   /* If the HW state is already considered dirty or the previous
+    * programmed viewport count is smaller than what we need, update the
+    * viewport count and ensure the HW state is dirty. Otherwise if the
+    * number of viewport programmed previously was larger than what we need
+    * now, no need to reemit we can just keep the old programmed values.
+    */
+   if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_VIEWPORT_SF_CLIP) ||
+       hw_state->vp_sf_clip.count < dyn->vp.viewport_count) {
+      hw_state->vp_sf_clip.count = dyn->vp.viewport_count;
+      BITSET_SET(hw_state->dirty, ANV_GFX_STATE_VIEWPORT_SF_CLIP);
+   }
+   if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_VIEWPORT_CC) ||
+       hw_state->vp_cc.count < dyn->vp.viewport_count) {
+      hw_state->vp_cc.count = dyn->vp.viewport_count;
+      BITSET_SET(hw_state->dirty, ANV_GFX_STATE_VIEWPORT_CC);
+   }
 }
 
 ALWAYS_INLINE static void
@@ -1788,14 +1761,14 @@ update_scissors(struct anv_gfx_dynamic_state *hw_state,
 
       /* Do this math using int64_t so overflow gets clamped correctly. */
       if (cmd_buffer_level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
-         y_min = CLAMP((uint64_t) y_min, gfx->render_area.offset.y, max);
-         x_min = CLAMP((uint64_t) x_min, gfx->render_area.offset.x, max);
-         y_max = CLAMP((uint64_t) y_max, 0,
+         y_min = CLAMP((uint64_t)y_min, gfx->render_area.offset.y, max);
+         x_min = CLAMP((uint64_t)x_min, gfx->render_area.offset.x, max);
+         y_max = CLAMP((uint64_t)y_max, 0,
                        gfx->render_area.offset.y +
-                       gfx->render_area.extent.height - 1);
-         x_max = CLAMP((uint64_t) x_max, 0,
+                          gfx->render_area.extent.height - 1);
+         x_max = CLAMP((uint64_t)x_max, 0,
                        gfx->render_area.offset.x +
-                       gfx->render_area.extent.width - 1);
+                          gfx->render_area.extent.width - 1);
       }
 
       if (s->extent.width <= 0 || s->extent.height <= 0) {
@@ -1900,7 +1873,7 @@ cmd_buffer_flush_gfx_runtime_state(struct anv_gfx_dynamic_state *hw_state,
 #else
        (ANV_CMD_DIRTY_PIPELINE | ANV_CMD_DIRTY_OCCLUSION_QUERY_ACTIVE)
 #endif
-      )
+   )
       update_ps_extra_has_uav(hw_state, gfx, pipeline);
 
    if ((gfx->dirty & ANV_CMD_DIRTY_PIPELINE) ||
@@ -1917,7 +1890,7 @@ cmd_buffer_flush_gfx_runtime_state(struct anv_gfx_dynamic_state *hw_state,
       /* Xe2+ might need to update this if the FS changed */
       (gfx->dirty & ANV_CMD_DIRTY_PIPELINE) ||
 #endif
-       BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_PROVOKING_VERTEX))
+      BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_PROVOKING_VERTEX))
       update_provoking_vertex(hw_state, dyn, pipeline);
 
    if ((gfx->dirty & ANV_CMD_DIRTY_PIPELINE) ||
@@ -2029,8 +2002,7 @@ cmd_buffer_flush_gfx_runtime_state(struct anv_gfx_dynamic_state *hw_state,
       const struct brw_wm_prog_data *wm_prog_data = get_wm_prog_data(pipeline);
       update_blend_state(hw_state, dyn, gfx, device,
                          wm_prog_data != NULL,
-                         wm_prog_data != NULL ?
-                         wm_prog_data->dual_src_blend : false);
+                         wm_prog_data != NULL ? wm_prog_data->dual_src_blend : false);
    }
 
    if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_CB_BLEND_CONSTANTS))
@@ -2061,8 +2033,8 @@ cmd_buffer_flush_gfx_runtime_state(struct anv_gfx_dynamic_state *hw_state,
       const struct brw_wm_prog_data *wm_prog_data = get_wm_prog_data(pipeline);
       SET(WA_14018283232, wa_14018283232_toggle,
           dyn->ds.depth.bounds_test.enable &&
-          wm_prog_data &&
-          wm_prog_data->uses_kill);
+             wm_prog_data &&
+             wm_prog_data->uses_kill);
    }
 #endif
 
@@ -2110,22 +2082,26 @@ emit_wa_18020335297_dummy_draw(struct anv_cmd_buffer *cmd_buffer)
     */
    anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF_STATISTICS), zero);
 #if GFX_VERx10 >= 125
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VFG), vfg) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VFG), vfg)
+   {
       vfg.DistributionMode = RR_STRICT;
    }
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF), vf) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF), vf)
+   {
       vf.GeometryDistributionEnable =
          cmd_buffer->device->physical->instance->enable_vf_distribution;
    }
 #endif
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_PRIMITIVE_REPLICATION), pr) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_PRIMITIVE_REPLICATION), pr)
+   {
       pr.ReplicaMask = 1;
    }
 #endif
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_RASTER), rr) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_RASTER), rr)
+   {
       rr.CullMode = CULLMODE_NONE;
       rr.FrontFaceFillMode = FILL_MODE_SOLID;
       rr.BackFaceFillMode = FILL_MODE_SOLID;
@@ -2137,7 +2113,8 @@ emit_wa_18020335297_dummy_draw(struct anv_cmd_buffer *cmd_buffer)
    anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF_SGVS_2), zero);
 #endif
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CLIP), clip) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CLIP), clip)
+   {
       clip.ClipEnable = true;
       clip.ClipMode = CLIPMODE_REJECT_ALL;
    }
@@ -2162,17 +2139,20 @@ emit_wa_18020335297_dummy_draw(struct anv_cmd_buffer *cmd_buffer)
          .Component2Control = i == 0 ? VFCOMP_STORE_0 : VFCOMP_STORE_1_FP,
          .Component3Control = i == 0 ? VFCOMP_STORE_0 : VFCOMP_STORE_1_FP,
       };
-      GENX(VERTEX_ELEMENT_STATE_pack)(NULL, ve_pack_dest, &element);
+      GENX(VERTEX_ELEMENT_STATE_pack)
+      (NULL, ve_pack_dest, &element);
       ve_pack_dest += GENX(VERTEX_ELEMENT_STATE_length);
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF_TOPOLOGY), topo) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF_TOPOLOGY), topo)
+   {
       topo.PrimitiveTopologyType = _3DPRIM_TRILIST;
    }
 
    /* Emit dummy draw per slice. */
    for (unsigned i = 0; i < cmd_buffer->device->info->num_slices; i++) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+      {
          prim.VertexCountPerInstance = 3;
          prim.PrimitiveTopologyType = _3DPRIM_TRILIST;
          prim.InstanceCount = 1;
@@ -2185,11 +2165,12 @@ emit_wa_18020335297_dummy_draw(struct anv_cmd_buffer *cmd_buffer)
 void
 genX(batch_emit_wa_14018283232)(struct anv_batch *batch)
 {
-   anv_batch_emit(batch, GENX(RESOURCE_BARRIER), barrier) {
-      barrier.ResourceBarrierBody = (struct GENX(RESOURCE_BARRIER_BODY)) {
+   anv_batch_emit(batch, GENX(RESOURCE_BARRIER), barrier)
+   {
+      barrier.ResourceBarrierBody = (struct GENX(RESOURCE_BARRIER_BODY)){
          .BarrierType = RESOURCE_BARRIER_TYPE_IMMEDIATE,
          .SignalStage = RESOURCE_BARRIER_STAGE_COLOR,
-            .WaitStage = RESOURCE_BARRIER_STAGE_PIXEL,
+         .WaitStage = RESOURCE_BARRIER_STAGE_PIXEL,
       };
    }
 }
@@ -2214,15 +2195,15 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    const bool protected = cmd_buffer->vk.pool->flags &
                           VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
 
-#define DEBUG_SHADER_HASH(stage) do {                                   \
-      if (unlikely(                                                     \
-             (instance->debug & ANV_DEBUG_SHADER_HASH) &&               \
-             anv_pipeline_has_stage(pipeline, stage))) {                \
-         mi_store(&b,                                                   \
-                  mi_mem32(device->workaround_address),                 \
-                  mi_imm(pipeline->base.shaders[stage]->                \
-                         prog_data->source_hash));                      \
-      }                                                                 \
+#define DEBUG_SHADER_HASH(stage)                                                  \
+   do {                                                                           \
+      if (unlikely(                                                               \
+             (instance->debug & ANV_DEBUG_SHADER_HASH) &&                         \
+             anv_pipeline_has_stage(pipeline, stage))) {                          \
+         mi_store(&b,                                                             \
+                  mi_mem32(device->workaround_address),                           \
+                  mi_imm(pipeline->base.shaders[stage]->prog_data->source_hash)); \
+      }                                                                           \
    } while (0)
 
    struct mi_builder b;
@@ -2311,7 +2292,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_VF_STATISTICS)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF_STATISTICS), vfs) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF_STATISTICS), vfs)
+      {
          vfs.StatisticsEnable = true;
       }
    }
@@ -2400,7 +2382,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_PS)) {
       DEBUG_SHADER_HASH(MESA_SHADER_FRAGMENT);
       anv_batch_emit_merge_protected(&cmd_buffer->batch, GENX(3DSTATE_PS),
-                                     pipeline, partial.ps, ps, protected) {
+                                     pipeline, partial.ps, ps, protected)
+      {
          SET(ps, ps, KernelStartPointer0);
          SET(ps, ps, KernelStartPointer1);
          SET(ps, ps, DispatchGRFStartRegisterForConstantSetupData0);
@@ -2428,7 +2411,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_PS_EXTRA) ||
        BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_COARSE_STATE)) {
       anv_batch_emit_merge(&cmd_buffer->batch, GENX(3DSTATE_PS_EXTRA),
-                           pipeline, partial.ps_extra, pse) {
+                           pipeline, partial.ps_extra, pse)
+      {
          SET(pse, ps_extra, PixelShaderHasUAV);
          SET(pse, ps_extra, PixelShaderIsPerSample);
 #if GFX_VER >= 11
@@ -2451,7 +2435,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_CLIP)) {
       anv_batch_emit_merge(&cmd_buffer->batch, GENX(3DSTATE_CLIP),
-                           pipeline, partial.clip, clip) {
+                           pipeline, partial.clip, clip)
+      {
          SET(clip, clip, APIMode);
          SET(clip, clip, ViewportXYClipTestEnable);
          SET(clip, clip, TriangleStripListProvokingVertexSelect);
@@ -2468,7 +2453,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
       genX(streamout_prologue)(cmd_buffer);
 
       anv_batch_emit_merge(&cmd_buffer->batch, GENX(3DSTATE_STREAMOUT),
-                           pipeline, partial.so, so) {
+                           pipeline, partial.so, so)
+      {
          SET(so, so, RenderingDisable);
          SET(so, so, RenderStreamSelect);
          SET(so, so, ReorderMode);
@@ -2498,11 +2484,13 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
             INIT(vp_sf_clip.elem[i], YMinViewPort),
             INIT(vp_sf_clip.elem[i], YMaxViewPort),
          };
-         GENX(SF_CLIP_VIEWPORT_pack)(NULL, sf_clip_state.map + i * 64, &sfv);
+         GENX(SF_CLIP_VIEWPORT_pack)
+         (NULL, sf_clip_state.map + i * 64, &sfv);
       }
 
       anv_batch_emit(&cmd_buffer->batch,
-                     GENX(3DSTATE_VIEWPORT_STATE_POINTERS_SF_CLIP), clip) {
+                     GENX(3DSTATE_VIEWPORT_STATE_POINTERS_SF_CLIP), clip)
+      {
          clip.SFClipViewportPointer = sf_clip_state.offset;
       }
    }
@@ -2523,8 +2511,9 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
             INIT(vp_cc.elem[i], MinimumDepth),
             INIT(vp_cc.elem[i], MaximumDepth),
          };
-         GENX(CC_VIEWPORT_pack)(NULL, hw_state->vp_cc.state.map + i * 8,
-                                &cc_viewport);
+         GENX(CC_VIEWPORT_pack)
+         (NULL, hw_state->vp_cc.state.map + i * 8,
+          &cc_viewport);
       }
 
       /* Dirty the pointers to reemit 3DSTATE_VIEWPORT_STATE_POINTERS_CC below
@@ -2534,7 +2523,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_VIEWPORT_CC_PTR)) {
       anv_batch_emit(&cmd_buffer->batch,
-                     GENX(3DSTATE_VIEWPORT_STATE_POINTERS_CC), cc) {
+                     GENX(3DSTATE_VIEWPORT_STATE_POINTERS_CC), cc)
+      {
          cc.CCViewportPointer = hw_state->vp_cc.state.offset;
       }
       cmd_buffer->state.gfx.viewport_set = true;
@@ -2559,17 +2549,20 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
             INIT(scissor.elem[i], ScissorRectangleYMax),
             INIT(scissor.elem[i], ScissorRectangleXMax),
          };
-         GENX(SCISSOR_RECT_pack)(NULL, scissor_state.map + i * 8, &scissor);
+         GENX(SCISSOR_RECT_pack)
+         (NULL, scissor_state.map + i * 8, &scissor);
       }
 
       anv_batch_emit(&cmd_buffer->batch,
-                     GENX(3DSTATE_SCISSOR_STATE_POINTERS), ssp) {
+                     GENX(3DSTATE_SCISSOR_STATE_POINTERS), ssp)
+      {
          ssp.ScissorRectPointer = scissor_state.offset;
       }
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_VF_TOPOLOGY)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF_TOPOLOGY), vft) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF_TOPOLOGY), vft)
+      {
          SET(vft, vft, PrimitiveTopologyType);
       }
    }
@@ -2581,7 +2574,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_TE)) {
       anv_batch_emit_merge(&cmd_buffer->batch, GENX(3DSTATE_TE),
-                           pipeline, partial.te, te) {
+                           pipeline, partial.te, te)
+      {
          SET(te, te, OutputTopology);
       }
    }
@@ -2589,14 +2583,16 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_GS)) {
       DEBUG_SHADER_HASH(MESA_SHADER_GEOMETRY);
       anv_batch_emit_merge_protected(&cmd_buffer->batch, GENX(3DSTATE_GS),
-                                     pipeline, partial.gs, gs, protected) {
+                                     pipeline, partial.gs, gs, protected)
+      {
          SET(gs, gs, ReorderMode);
       }
    }
 
 #if GFX_VER >= 30
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_COARSE_PIXEL)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_COARSE_PIXEL), coarse_pixel) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_COARSE_PIXEL), coarse_pixel)
+      {
          coarse_pixel.DisableCPSPointers = true;
          SET(coarse_pixel, coarse_pixel, CPSizeX);
          SET(coarse_pixel, coarse_pixel, CPSizeY);
@@ -2607,7 +2603,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
 #else
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_CPS)) {
 #if GFX_VER == 11
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CPS), cps) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CPS), cps)
+      {
          SET(cps, cps, CoarsePixelShadingMode);
          SET(cps, cps, MinCPSizeX);
          SET(cps, cps, MinCPSizeY);
@@ -2623,7 +2620,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
        *    If we know that the previous pipeline and the current one are
        *    using the same fragment shading rate.
        */
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
 #if GFX_VERx10 >= 125
          pc.PSSStallSyncEnable = true;
 #else
@@ -2631,7 +2629,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
 #endif
       }
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CPS_POINTERS), cps) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CPS_POINTERS), cps)
+      {
          SET(cps, cps, CoarsePixelShadingStateArrayPointer);
       }
 #endif
@@ -2640,7 +2639,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_SF)) {
       anv_batch_emit_merge(&cmd_buffer->batch, GENX(3DSTATE_SF),
-                           pipeline, partial.sf, sf) {
+                           pipeline, partial.sf, sf)
+      {
          SET(sf, sf, LineWidth);
          SET(sf, sf, TriangleStripListProvokingVertexSelect);
          SET(sf, sf, LineStripListProvokingVertexSelect);
@@ -2653,7 +2653,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_RASTER)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_RASTER), raster) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_RASTER), raster)
+      {
          /* For details on 3DSTATE_RASTER multisample state, see the BSpec
           * table "Multisample Modes State".
           *
@@ -2688,15 +2689,16 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_MULTISAMPLE)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_MULTISAMPLE), ms) {
-         ms.PixelLocation              = CENTER;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_MULTISAMPLE), ms)
+      {
+         ms.PixelLocation = CENTER;
 
          /* The PRM says that this bit is valid only for DX9:
           *
           *    SW can choose to set this bit only for DX9 API. DX10/OGL API's
           *    should not have any effect by setting or not setting this bit.
           */
-         ms.PixelPositionOffsetEnable  = false;
+         ms.PixelPositionOffsetEnable = false;
 
          SET(ms, ms, NumberofMultisamples);
       }
@@ -2713,7 +2715,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
          INIT(cc, BlendConstantColorBlue),
          INIT(cc, BlendConstantColorAlpha),
       };
-      GENX(COLOR_CALC_STATE_pack)(NULL, hw_state->cc.state.map, &cc);
+      GENX(COLOR_CALC_STATE_pack)
+      (NULL, hw_state->cc.state.map, &cc);
 
       /* Dirty the pointers to reemit 3DSTATE_CC_STATE_POINTERS below
        */
@@ -2721,20 +2724,23 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_CC_STATE_PTR)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CC_STATE_POINTERS), ccp) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CC_STATE_POINTERS), ccp)
+      {
          ccp.ColorCalcStatePointer = hw_state->cc.state.offset;
          ccp.ColorCalcStatePointerValid = true;
       }
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_SAMPLE_MASK)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_SAMPLE_MASK), sm) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_SAMPLE_MASK), sm)
+      {
          SET(sm, sm, SampleMask);
       }
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_WM_DEPTH_STENCIL)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_WM_DEPTH_STENCIL), ds) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_WM_DEPTH_STENCIL), ds)
+      {
          SET(ds, ds, DoubleSidedStencilEnable);
          SET(ds, ds, StencilTestMask);
          SET(ds, ds, StencilWriteMask);
@@ -2760,7 +2766,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
 
 #if GFX_VER >= 12
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_DEPTH_BOUNDS)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_DEPTH_BOUNDS), db) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_DEPTH_BOUNDS), db)
+      {
          SET(db, db, DepthBoundsTestEnable);
          SET(db, db, DepthBoundsTestMinValue);
          SET(db, db, DepthBoundsTestMaxValue);
@@ -2769,7 +2776,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
 #endif
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_LINE_STIPPLE)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_LINE_STIPPLE), ls) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_LINE_STIPPLE), ls)
+      {
          SET(ls, ls, LineStipplePattern);
          SET(ls, ls, LineStippleInverseRepeatCount);
          SET(ls, ls, LineStippleRepeatCount);
@@ -2788,7 +2796,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_VF)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF), vf) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF), vf)
+      {
 #if GFX_VERx10 >= 125
          vf.GeometryDistributionEnable =
             device->physical->instance->enable_vf_distribution;
@@ -2801,23 +2810,23 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_INDEX_BUFFER)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_INDEX_BUFFER), ib) {
-         ib.IndexFormat           = vk_to_intel_index_type(gfx->index_type);
-         ib.MOCS                  = gfx->index_addr == 0 ?
-            anv_mocs(cmd_buffer->device, NULL, ISL_SURF_USAGE_INDEX_BUFFER_BIT) :
-            gfx->index_mocs;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_INDEX_BUFFER), ib)
+      {
+         ib.IndexFormat = vk_to_intel_index_type(gfx->index_type);
+         ib.MOCS = gfx->index_addr == 0 ? anv_mocs(cmd_buffer->device, NULL, ISL_SURF_USAGE_INDEX_BUFFER_BIT) : gfx->index_mocs;
 #if GFX_VER >= 12
-         ib.L3BypassDisable       = true;
+         ib.L3BypassDisable = true;
 #endif
          ib.BufferStartingAddress = anv_address_from_u64(gfx->index_addr);
-         ib.BufferSize            = gfx->index_size;
+         ib.BufferSize = gfx->index_size;
       }
    }
 
 #if GFX_VERx10 >= 125
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_VFG)) {
       anv_batch_emit_merge(&cmd_buffer->batch, GENX(3DSTATE_VFG),
-                           pipeline, partial.vfg, vfg) {
+                           pipeline, partial.vfg, vfg)
+      {
          SET(vfg, vfg, ListCutIndexEnable);
       }
    }
@@ -2825,20 +2834,21 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_SAMPLE_PATTERN)) {
       genX(emit_sample_pattern)(&cmd_buffer->batch,
-                                dyn->ms.sample_locations_enable ?
-                                dyn->ms.sample_locations : NULL);
+                                dyn->ms.sample_locations_enable ? dyn->ms.sample_locations : NULL);
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_WM)) {
       anv_batch_emit_merge(&cmd_buffer->batch, GENX(3DSTATE_WM),
-                           pipeline, partial.wm, wm) {
+                           pipeline, partial.wm, wm)
+      {
          SET(wm, wm, LineStippleEnable);
          SET(wm, wm, BarycentricInterpolationMode);
       }
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_PS_BLEND)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_PS_BLEND), blend) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_PS_BLEND), blend)
+      {
          SET(blend, ps_blend, HasWriteableRT);
          SET(blend, ps_blend, ColorBufferBlendEnable);
          SET(blend, ps_blend, SourceAlphaBlendFactor);
@@ -2853,7 +2863,7 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_BLEND_STATE)) {
       const uint32_t num_dwords = GENX(BLEND_STATE_length) +
-         GENX(BLEND_STATE_ENTRY_length) * MAX_RTS;
+                                  GENX(BLEND_STATE_ENTRY_length) * MAX_RTS;
       hw_state->blend.state =
          anv_cmd_buffer_alloc_dynamic_state(cmd_buffer,
                                             num_dwords * 4,
@@ -2867,7 +2877,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
          INIT(blend, IndependentAlphaBlendEnable),
          INIT(blend, ColorDitherEnable),
       };
-      GENX(BLEND_STATE_pack)(NULL, dws, &blend_state);
+      GENX(BLEND_STATE_pack)
+      (NULL, dws, &blend_state);
 
       /* Jump to blend entries. */
       dws += GENX(BLEND_STATE_length);
@@ -2894,7 +2905,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
             INIT(blend.rts[i], AlphaBlendFunction),
          };
 
-         GENX(BLEND_STATE_ENTRY_pack)(NULL, dws, &entry);
+         GENX(BLEND_STATE_ENTRY_pack)
+         (NULL, dws, &entry);
          dws += GENX(BLEND_STATE_ENTRY_length);
       }
 
@@ -2903,8 +2915,9 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    }
 
    if (BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_BLEND_STATE_PTR)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_BLEND_STATE_POINTERS), bsp) {
-         bsp.BlendStatePointer      = hw_state->blend.state.offset;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_BLEND_STATE_POINTERS), bsp)
+      {
+         bsp.BlendStatePointer = hw_state->blend.state.offset;
          bsp.BlendStatePointerValid = true;
       }
    }
@@ -2931,7 +2944,8 @@ cmd_buffer_gfx_state_emission(struct anv_cmd_buffer *cmd_buffer)
    if (hw_state->use_tbimr &&
        BITSET_TEST(hw_state->dirty, ANV_GFX_STATE_TBIMR_TILE_PASS_INFO)) {
       anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_TBIMR_TILE_PASS_INFO),
-                     tbimr) {
+                     tbimr)
+      {
          SET(tbimr, tbimr, TileRectangleHeight);
          SET(tbimr, tbimr, TileRectangleWidth);
          SET(tbimr, tbimr, VerticalTileCount);
@@ -3100,24 +3114,24 @@ genX(cmd_buffer_enable_pma_fix)(struct anv_cmd_buffer *cmd_buffer, bool enable)
     * streamer stall.  However, the hardware seems to violently disagree.
     * A full command streamer stall seems to be needed in both cases.
     */
-   genx_batch_emit_pipe_control
-      (&cmd_buffer->batch, cmd_buffer->device->info,
-       cmd_buffer->state.current_pipeline,
-       ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |
-       ANV_PIPE_CS_STALL_BIT |
+   genx_batch_emit_pipe_control(&cmd_buffer->batch, cmd_buffer->device->info,
+                                cmd_buffer->state.current_pipeline,
+                                ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |
+                                   ANV_PIPE_CS_STALL_BIT |
 #if GFX_VER >= 12
-       ANV_PIPE_TILE_CACHE_FLUSH_BIT |
+                                   ANV_PIPE_TILE_CACHE_FLUSH_BIT |
 #endif
-       ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT);
+                                   ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT);
 
 #if GFX_VER == 9
    uint32_t cache_mode;
    anv_pack_struct(&cache_mode, GENX(CACHE_MODE_0),
                    .STCPMAOptimizationEnable = enable,
                    .STCPMAOptimizationEnableMask = true);
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_LOAD_REGISTER_IMM), lri) {
-      lri.RegisterOffset   = GENX(CACHE_MODE_0_num);
-      lri.DataDWord        = cache_mode;
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_LOAD_REGISTER_IMM), lri)
+   {
+      lri.RegisterOffset = GENX(CACHE_MODE_0_num);
+      lri.DataDWord = cache_mode;
    }
 
 #endif /* GFX_VER == 9 */
@@ -3129,13 +3143,12 @@ genX(cmd_buffer_enable_pma_fix)(struct anv_cmd_buffer *cmd_buffer, bool enable)
     * Again, the Skylake docs give a different set of flushes but the BDW
     * flushes seem to work just as well.
     */
-   genx_batch_emit_pipe_control
-      (&cmd_buffer->batch, cmd_buffer->device->info,
-       cmd_buffer->state.current_pipeline,
-       ANV_PIPE_DEPTH_STALL_BIT |
-       ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |
+   genx_batch_emit_pipe_control(&cmd_buffer->batch, cmd_buffer->device->info,
+                                cmd_buffer->state.current_pipeline,
+                                ANV_PIPE_DEPTH_STALL_BIT |
+                                   ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |
 #if GFX_VER >= 12
-       ANV_PIPE_TILE_CACHE_FLUSH_BIT |
+                                   ANV_PIPE_TILE_CACHE_FLUSH_BIT |
 #endif
-       ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT);
+                                   ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT);
 }

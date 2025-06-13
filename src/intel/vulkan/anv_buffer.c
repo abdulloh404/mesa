@@ -20,7 +20,7 @@ anv_bind_buffer_memory(struct anv_device *device,
    if (mem) {
       assert(pBindInfo->memoryOffset < mem->vk.size);
       assert(mem->vk.size - pBindInfo->memoryOffset >= buffer->vk.size);
-      buffer->address = (struct anv_address) {
+      buffer->address = (struct anv_address){
          .bo = mem->bo,
          .offset = pBindInfo->memoryOffset,
          .protected = anv_buffer_is_protected(buffer),
@@ -37,10 +37,11 @@ anv_bind_buffer_memory(struct anv_device *device,
       *bind_status->pResult = VK_SUCCESS;
 }
 
-VkResult anv_BindBufferMemory2(
-    VkDevice                                    _device,
-    uint32_t                                    bindInfoCount,
-    const VkBindBufferMemoryInfo*               pBindInfos)
+VkResult
+anv_BindBufferMemory2(
+   VkDevice _device,
+   uint32_t bindInfoCount,
+   const VkBindBufferMemoryInfo *pBindInfos)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -58,7 +59,7 @@ anv_get_buffer_memory_requirements(struct anv_device *device,
                                    VkDeviceSize size,
                                    VkBufferUsageFlags2KHR usage,
                                    bool is_sparse,
-                                   VkMemoryRequirements2* pMemoryRequirements)
+                                   VkMemoryRequirements2 *pMemoryRequirements)
 {
    /* The Vulkan spec (git aaed022) says:
     *
@@ -114,7 +115,7 @@ anv_get_buffer_memory_requirements(struct anv_device *device,
 
    pMemoryRequirements->memoryRequirements.memoryTypeBits = memory_types;
 
-   vk_foreach_struct(ext, pMemoryRequirements->pNext) {
+   vk_foreach_struct (ext, pMemoryRequirements->pNext) {
       switch (ext->sType) {
       case VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS: {
          VkMemoryDedicatedRequirements *requirements = (void *)ext;
@@ -139,10 +140,11 @@ get_buffer_usages(const VkBufferCreateInfo *create_info)
    return usage2_info != NULL ? usage2_info->usage : create_info->usage;
 }
 
-void anv_GetDeviceBufferMemoryRequirements(
-    VkDevice                                    _device,
-    const VkDeviceBufferMemoryRequirements*     pInfo,
-    VkMemoryRequirements2*                      pMemoryRequirements)
+void
+anv_GetDeviceBufferMemoryRequirements(
+   VkDevice _device,
+   const VkDeviceBufferMemoryRequirements *pInfo,
+   VkMemoryRequirements2 *pMemoryRequirements)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    const bool is_sparse =
@@ -165,11 +167,12 @@ void anv_GetDeviceBufferMemoryRequirements(
                                       pMemoryRequirements);
 }
 
-VkResult anv_CreateBuffer(
-    VkDevice                                    _device,
-    const VkBufferCreateInfo*                   pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkBuffer*                                   pBuffer)
+VkResult
+anv_CreateBuffer(
+   VkDevice _device,
+   const VkBufferCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkBuffer *pBuffer)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    struct anv_buffer *buffer;
@@ -256,10 +259,11 @@ VkResult anv_CreateBuffer(
    return VK_SUCCESS;
 }
 
-void anv_DestroyBuffer(
-    VkDevice                                    _device,
-    VkBuffer                                    _buffer,
-    const VkAllocationCallbacks*                pAllocator)
+void
+anv_DestroyBuffer(
+   VkDevice _device,
+   VkBuffer _buffer,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_buffer, buffer, _buffer);
@@ -277,9 +281,10 @@ void anv_DestroyBuffer(
    vk_buffer_destroy(&device->vk, pAllocator, &buffer->vk);
 }
 
-VkDeviceAddress anv_GetBufferDeviceAddress(
-    VkDevice                                    device,
-    const VkBufferDeviceAddressInfo*            pInfo)
+VkDeviceAddress
+anv_GetBufferDeviceAddress(
+   VkDevice device,
+   const VkBufferDeviceAddressInfo *pInfo)
 {
    ANV_FROM_HANDLE(anv_buffer, buffer, pInfo->buffer);
 
@@ -288,19 +293,21 @@ VkDeviceAddress anv_GetBufferDeviceAddress(
    return anv_address_physical(buffer->address);
 }
 
-uint64_t anv_GetBufferOpaqueCaptureAddress(
-    VkDevice                                    device,
-    const VkBufferDeviceAddressInfo*            pInfo)
+uint64_t
+anv_GetBufferOpaqueCaptureAddress(
+   VkDevice device,
+   const VkBufferDeviceAddressInfo *pInfo)
 {
    ANV_FROM_HANDLE(anv_buffer, buffer, pInfo->buffer);
 
    return anv_address_physical(buffer->address);
 }
 
-VkResult anv_GetBufferOpaqueCaptureDescriptorDataEXT(
-    VkDevice                                    device,
-    const VkBufferCaptureDescriptorDataInfoEXT* pInfo,
-    void*                                       pData)
+VkResult
+anv_GetBufferOpaqueCaptureDescriptorDataEXT(
+   VkDevice device,
+   const VkBufferCaptureDescriptorDataInfoEXT *pInfo,
+   void *pData)
 {
    ANV_FROM_HANDLE(anv_buffer, buffer, pInfo->buffer);
 
@@ -309,9 +316,10 @@ VkResult anv_GetBufferOpaqueCaptureDescriptorDataEXT(
    return VK_SUCCESS;
 }
 
-uint64_t anv_GetDeviceMemoryOpaqueCaptureAddress(
-    VkDevice                                    device,
-    const VkDeviceMemoryOpaqueCaptureAddressInfo* pInfo)
+uint64_t
+anv_GetDeviceMemoryOpaqueCaptureAddress(
+   VkDevice device,
+   const VkDeviceMemoryOpaqueCaptureAddressInfo *pInfo)
 {
    ANV_FROM_HANDLE(anv_device_memory, memory, pInfo->memory);
 

@@ -66,8 +66,8 @@ lower_any_hit_for_intersection(nir_shader *any_hit)
       nir_build_deref_cast(b, commit_ptr, nir_var_function_temp,
                            glsl_bool_type(), 0);
 
-   nir_foreach_block_safe(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block_safe (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          switch (instr->type) {
          case nir_instr_type_intrinsic: {
             nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
@@ -140,7 +140,8 @@ build_accept_ray(nir_builder *b)
    nir_def *flags_dw_addr = nir_iadd_imm(b, ray_addr, 12);
    nir_store_global(b, flags_dw_addr, 4,
                     nir_ior(b, nir_load_global(b, flags_dw_addr, 4, 1, 32),
-                            nir_imm_int(b, 1 << 16)), 0x1 /* write_mask */);
+                            nir_imm_int(b, 1 << 16)),
+                    0x1 /* write_mask */);
 
    nir_accept_ray_intersection(b);
 }
@@ -172,7 +173,7 @@ brw_nir_lower_intersection_shader(nir_shader *intersection,
    nir_store_var(b, commit, nir_imm_false(b), 0x1);
 
    assert(impl->end_block->predecessors->entries == 1);
-   set_foreach(impl->end_block->predecessors, block_entry) {
+   set_foreach (impl->end_block->predecessors, block_entry) {
       struct nir_block *block = (void *)block_entry->key;
       b->cursor = nir_after_block_before_jump(block);
       nir_push_if(b, nir_load_var(b, commit));
@@ -187,8 +188,8 @@ brw_nir_lower_intersection_shader(nir_shader *intersection,
       break;
    }
 
-   nir_foreach_block_safe(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block_safe (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          switch (instr->type) {
          case nir_instr_type_intrinsic: {
             nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
@@ -215,7 +216,7 @@ brw_nir_lower_intersection_shader(nir_shader *intersection,
                nir_store_var(b, commit_tmp, nir_imm_false(b), 0x1);
 
                nir_push_if(b, nir_iand(b, nir_fge(b, hit_t, min_t),
-                                          nir_fge(b, max_t, hit_t)));
+                                       nir_fge(b, max_t, hit_t)));
                {
                   /* Any-hit defaults to commit */
                   nir_store_var(b, commit_tmp, nir_imm_true(b), 0x1);
@@ -241,7 +242,7 @@ brw_nir_lower_intersection_shader(nir_shader *intersection,
                      nir_def *ray_addr =
                         brw_nir_rt_mem_ray_addr(b, brw_nir_rt_stack_addr(b), BRW_RT_BVH_LEVEL_WORLD);
 
-                     nir_store_global(b, nir_iadd_imm(b, ray_addr, 16 + 12), 4,  hit_t, 0x1);
+                     nir_store_global(b, nir_iadd_imm(b, ray_addr, 16 + 12), 4, hit_t, 0x1);
                      if (devinfo->ver >= 30) {
                         /* For Xe3+, the most significant 8 bits of the second
                          * DW in the potential hit are used to store
@@ -293,7 +294,7 @@ brw_nir_lower_intersection_shader(nir_shader *intersection,
 
                nir_def *accepted = nir_load_var(b, commit_tmp);
                nir_def_rewrite_uses(&intrin->def,
-                                        accepted);
+                                    accepted);
                break;
             }
 

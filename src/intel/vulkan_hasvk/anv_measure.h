@@ -55,28 +55,28 @@ void
 _anv_measure_add_secondary(struct anv_cmd_buffer *primary,
                            struct anv_cmd_buffer *secondary);
 
-#define anv_measure_acquire(device) \
+#define anv_measure_acquire(device)                       \
    if (unlikely(device->physical->measure_device.config)) \
-      _anv_measure_acquire(device)
+   _anv_measure_acquire(device)
 
 #define anv_measure_snapshot(cmd_buffer, type, event_name, count) \
-   if (unlikely(cmd_buffer->measure)) \
-      _anv_measure_snapshot(cmd_buffer, type, event_name, count)
+   if (unlikely(cmd_buffer->measure))                             \
+   _anv_measure_snapshot(cmd_buffer, type, event_name, count)
 
 #define anv_measure_endcommandbuffer(cmd_buffer) \
-   if (unlikely(cmd_buffer->measure)) \
-      _anv_measure_endcommandbuffer(cmd_buffer)
+   if (unlikely(cmd_buffer->measure))            \
+   _anv_measure_endcommandbuffer(cmd_buffer)
 
 #define anv_measure_beginrenderpass(cmd_buffer) \
-   if (unlikely(cmd_buffer->measure)) \
-      _anv_measure_beginrenderpass(cmd_buffer)
+   if (unlikely(cmd_buffer->measure))           \
+   _anv_measure_beginrenderpass(cmd_buffer)
 
 #define anv_measure_submit(cmd_buffer) \
-   if (unlikely(cmd_buffer->measure)) \
-      _anv_measure_submit(cmd_buffer)
+   if (unlikely(cmd_buffer->measure))  \
+   _anv_measure_submit(cmd_buffer)
 
 #define anv_measure_add_secondary(primary, secondary) \
-   if (unlikely(primary->measure)) \
-      _anv_measure_add_secondary(primary, secondary)
+   if (unlikely(primary->measure))                    \
+   _anv_measure_add_secondary(primary, secondary)
 
-#endif   /* ANV_MEASURE_H */
+#endif /* ANV_MEASURE_H */

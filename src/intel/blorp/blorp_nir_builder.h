@@ -54,8 +54,8 @@ blorp_nir_txf_ms_mcs(nir_builder *b, nir_def *xy_pos, nir_def *layer)
       tex->is_array = true;
       tex->coord_components = 3;
       coord = nir_vec3(b, nir_channel(b, xy_pos, 0),
-                          nir_channel(b, xy_pos, 1),
-                          layer);
+                       nir_channel(b, xy_pos, 1),
+                       layer);
    } else {
       tex->is_array = false;
       tex->coord_components = 2;
@@ -83,9 +83,8 @@ blorp_nir_mcs_is_clear_color(nir_builder *b,
       /* Empirical evidence suggests that the value returned from the
        * sampler is not always 0x3 for clear color so we need to mask it.
        */
-      return nir_ieq_imm(b, nir_iand(b, nir_channel(b, mcs, 0),
-                                        nir_imm_int(b, 0x3)),
-                            0x3);
+      return nir_ieq_imm(b, nir_iand(b, nir_channel(b, mcs, 0), nir_imm_int(b, 0x3)),
+                         0x3);
 
    case 4:
       return nir_ieq_imm(b, nir_channel(b, mcs, 0), 0xff);
@@ -96,7 +95,7 @@ blorp_nir_mcs_is_clear_color(nir_builder *b,
    case 16:
       /* For 16x MSAA, the MCS is actually an ivec2 */
       return nir_iand(b, nir_ieq_imm(b, nir_channel(b, mcs, 0), ~0),
-                         nir_ieq_imm(b, nir_channel(b, mcs, 1), ~0));
+                      nir_ieq_imm(b, nir_channel(b, mcs, 1), ~0));
 
    default:
       unreachable("Invalid sample count");

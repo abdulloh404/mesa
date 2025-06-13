@@ -47,7 +47,8 @@ shared_type_info(const struct glsl_type *type, unsigned *size, unsigned *align)
    assert(glsl_type_is_vector_or_scalar(type));
 
    uint32_t comp_size = glsl_type_is_boolean(type)
-      ? 4 : glsl_get_bit_size(type) / 8;
+                           ? 4
+                           : glsl_get_bit_size(type) / 8;
    unsigned length = glsl_get_vector_elements(type);
    *size = comp_size * length,
    *align = comp_size * (length == 3 ? 4 : length);
@@ -96,9 +97,9 @@ static bool
 brw_nir_lower_launch_mesh_workgroups(nir_shader *nir)
 {
    return nir_shader_intrinsics_pass(nir,
-                                       brw_nir_lower_launch_mesh_workgroups_instr,
-                                       nir_metadata_none,
-                                       NULL);
+                                     brw_nir_lower_launch_mesh_workgroups_instr,
+                                     nir_metadata_none,
+                                     NULL);
 }
 
 static void
@@ -174,9 +175,9 @@ static bool
 brw_nir_adjust_task_payload_offsets(nir_shader *nir)
 {
    return nir_shader_intrinsics_pass(nir,
-                                       brw_nir_adjust_task_payload_offsets_instr,
-                                       nir_metadata_control_flow,
-                                       NULL);
+                                     brw_nir_adjust_task_payload_offsets_instr,
+                                     nir_metadata_control_flow,
+                                     NULL);
 }
 
 void
@@ -213,9 +214,9 @@ static bool
 brw_nir_align_launch_mesh_workgroups(nir_shader *nir)
 {
    return nir_shader_intrinsics_pass(nir,
-                                       brw_nir_align_launch_mesh_workgroups_instr,
-                                       nir_metadata_control_flow,
-                                       NULL);
+                                     brw_nir_align_launch_mesh_workgroups_instr,
+                                     nir_metadata_control_flow,
+                                     NULL);
 }
 
 static bool
@@ -292,8 +293,8 @@ brw_emit_urb_fence(brw_shader &s)
    const brw_builder bld1 = brw_builder(&s).uniform();
    brw_reg dst = bld1.vgrf(BRW_TYPE_UD);
    brw_inst *fence = bld1.emit(SHADER_OPCODE_MEMORY_FENCE, dst,
-                              brw_vec8_grf(0, 0),
-                              brw_imm_ud(true));
+                               brw_vec8_grf(0, 0),
+                               brw_imm_ud(true));
    fence->size_written = REG_SIZE * reg_unit(s.devinfo);
    fence->sfid = BRW_SFID_URB;
    /* The logical thing here would likely be a THREADGROUP fence but that's
@@ -421,7 +422,7 @@ brw_compile_task(const struct brw_compiler *compiler,
       }
 
       const bool allow_spilling = simd == 0 ||
-         (!simd_state.compiled[simd - 1] && !brw_simd_should_compile(simd_state, simd - 1));
+                                  (!simd_state.compiled[simd - 1] && !brw_simd_should_compile(simd_state, simd - 1));
       if (run_task_mesh(*v[simd], allow_spilling)) {
          brw_simd_mark_compiled(simd_state, simd, v[simd]->spilled_any_registers);
 
@@ -454,7 +455,7 @@ brw_compile_task(const struct brw_compiler *compiler,
    }
 
    brw_generator g(compiler, &params->base, &prog_data->base.base,
-                  MESA_SHADER_TASK);
+                   MESA_SHADER_TASK);
    if (unlikely(debug_enabled)) {
       g.enable_debug(ralloc_asprintf(params->base.mem_ctx,
                                      "%s task shader %s",
@@ -504,8 +505,8 @@ brw_nir_lower_tue_inputs(nir_shader *nir, const brw_tue_map *map)
  * (see 3DSTATE_SBE.ConstantInterpolationEnable).
  */
 enum {
-   PRIM, /* per primitive */
-   VERT, /* per vertex interpolated */
+   PRIM,      /* per primitive */
+   VERT,      /* per vertex interpolated */
    VERT_FLAT, /* per vertex flat */
 };
 
@@ -573,7 +574,7 @@ brw_compute_mue_map(const struct brw_compiler *compiler,
                                  map->has_per_primitive_header ? 32 : 0,
                                  nir, nir_var_shader_out,
                                  nir->info.outputs_written &
-                                 nir->info.per_primitive_outputs,
+                                    nir->info.per_primitive_outputs,
                                  vue_layout != INTEL_VUE_LAYOUT_FIXED);
 
    map->per_primitive_offsets[VARYING_SLOT_PRIMITIVE_COUNT] = 0;
@@ -681,7 +682,7 @@ remap_io_to_dwords(nir_builder *b, nir_intrinsic_instr *intrin, void *data)
 static void
 brw_nir_lower_mue_outputs(nir_shader *nir, const struct brw_mue_map *map)
 {
-   nir_foreach_shader_out_variable(var, nir) {
+   nir_foreach_shader_out_variable (var, nir) {
       int location = var->data.location;
       assert(location >= 0);
 
@@ -723,11 +724,12 @@ brw_nir_lower_mue_outputs(nir_shader *nir, const struct brw_mue_map *map)
          break;
 
       default:
-         if (nir->info.per_primitive_outputs & BITFIELD64_BIT(location))  {
+         if (nir->info.per_primitive_outputs & BITFIELD64_BIT(location)) {
             assert(map->per_primitive_offsets[location] != -1);
             var->data.driver_location =
                (map->per_primitive_offset +
-                map->per_primitive_offsets[location]) / 16;
+                map->per_primitive_offsets[location]) /
+               16;
          } else {
             /* Each per vertex location has its own slot/vec4 (16B) of data, use
              * map->vue_map.varying_to_slot[] to get the 16B offset and add the
@@ -788,7 +790,7 @@ brw_nir_initialize_mue(nir_shader *nir,
     */
    for (unsigned prim_in_inv = 0; prim_in_inv < prims_per_inv; ++prim_in_inv) {
       nir_def *prim = nir_iadd_imm(&b, local_invocation_index,
-                                           prim_in_inv * workgroup_size);
+                                   prim_in_inv * workgroup_size);
 
       nir_store_per_primitive_output(&b, zerovec, prim, dw_off,
                                      .base = (int)map->per_primitive_offset / 4,
@@ -808,7 +810,7 @@ brw_nir_initialize_mue(nir_shader *nir,
       nir_if *if_stmt = nir_push_if(&b, cmp);
       {
          nir_def *prim = nir_iadd_imm(&b, local_invocation_index,
-                                               prims_per_inv * workgroup_size);
+                                      prims_per_inv * workgroup_size);
 
          nir_store_per_primitive_output(&b, zerovec, prim, dw_off,
                                         .base = (int)map->per_primitive_offset / 4,
@@ -825,7 +827,7 @@ brw_nir_initialize_mue(nir_shader *nir,
     */
    if (workgroup_size > dispatch_width) {
       nir_barrier(&b, SCOPE_WORKGROUP, SCOPE_WORKGROUP,
-                         NIR_MEMORY_ACQ_REL, nir_var_shader_out);
+                  NIR_MEMORY_ACQ_REL, nir_var_shader_out);
    }
 
    if (remaining) {
@@ -854,7 +856,7 @@ brw_nir_adjust_offset_for_arrayed_indices_instr(nir_builder *b,
                                                 nir_intrinsic_instr *intrin,
                                                 void *data)
 {
-   const struct brw_mue_map *map = (const struct brw_mue_map *) data;
+   const struct brw_mue_map *map = (const struct brw_mue_map *)data;
 
    /* Remap per_vertex and per_primitive offsets using the extra source and
     * the pitch.
@@ -887,9 +889,9 @@ static bool
 brw_nir_adjust_offset_for_arrayed_indices(nir_shader *nir, const struct brw_mue_map *map)
 {
    return nir_shader_intrinsics_pass(nir,
-                                       brw_nir_adjust_offset_for_arrayed_indices_instr,
-                                       nir_metadata_control_flow,
-                                       (void *)map);
+                                     brw_nir_adjust_offset_for_arrayed_indices_instr,
+                                     nir_metadata_control_flow,
+                                     (void *)map);
 }
 
 struct index_packing_state {
@@ -906,7 +908,7 @@ brw_can_pack_primitive_indices(nir_shader *nir, struct index_packing_state *stat
       return false;
 
    state->vertices_per_primitive =
-         mesa_vertices_per_prim(nir->info.mesh.primitive_type);
+      mesa_vertices_per_prim(nir->info.mesh.primitive_type);
    /* packing point indices doesn't help */
    if (state->vertices_per_primitive == 1)
       return false;
@@ -926,9 +928,9 @@ brw_can_pack_primitive_indices(nir_shader *nir, struct index_packing_state *stat
    assert(glsl_type_is_vector(glsl_without_array(type)));
    assert(glsl_without_array(type)->vector_elements == state->vertices_per_primitive);
 
-   nir_foreach_function_impl(impl, nir) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, nir) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -965,7 +967,7 @@ brw_can_pack_primitive_indices(nir_shader *nir, struct index_packing_state *stat
             if (!var_deref || var_deref->deref_type != nir_deref_type_var)
                return false; /* unknown chain of derefs */
 
-            assert (var_deref->var == state->original_prim_indices);
+            assert(var_deref->var == state->original_prim_indices);
 
             unsigned write_mask = nir_intrinsic_write_mask(intrin);
 
@@ -1000,7 +1002,7 @@ brw_pack_primitive_indices_instr(nir_builder *b, nir_intrinsic_instr *intrin,
       return false;
 
    struct index_packing_state *state =
-         (struct index_packing_state *)data;
+      (struct index_packing_state *)data;
 
    nir_variable *var = var_deref->var;
 
@@ -1012,22 +1014,22 @@ brw_pack_primitive_indices_instr(nir_builder *b, nir_intrinsic_instr *intrin,
    b->cursor = nir_before_instr(&intrin->instr);
 
    nir_deref_instr *new_var_deref =
-         nir_build_deref_var(b, state->packed_prim_indices);
+      nir_build_deref_var(b, state->packed_prim_indices);
    nir_deref_instr *new_array_deref =
-         nir_build_deref_array(b, new_var_deref, array_deref->arr.index.ssa);
+      nir_build_deref_array(b, new_var_deref, array_deref->arr.index.ssa);
 
    nir_src *data_src = &intrin->src[1];
    nir_def *data_def =
-         data_src->ssa;
+      data_src->ssa;
 
    nir_def *new_data =
-         nir_ior(b, nir_ishl_imm(b, nir_channel(b, data_def, 0), 0),
-                    nir_ishl_imm(b, nir_channel(b, data_def, 1), 8));
+      nir_ior(b, nir_ishl_imm(b, nir_channel(b, data_def, 0), 0),
+              nir_ishl_imm(b, nir_channel(b, data_def, 1), 8));
 
    if (vertices_per_primitive >= 3) {
       new_data =
-            nir_ior(b, new_data,
-                       nir_ishl_imm(b, nir_channel(b, data_def, 2), 16));
+         nir_ior(b, new_data,
+                 nir_ishl_imm(b, nir_channel(b, data_def, 2), 16));
    }
 
    nir_build_store_deref(b, &new_array_deref->def, new_data);
@@ -1043,20 +1045,20 @@ brw_pack_primitive_indices(nir_shader *nir, void *data)
    struct index_packing_state *state = (struct index_packing_state *)data;
 
    const struct glsl_type *new_type =
-         glsl_array_type(glsl_uint_type(),
-                         nir->info.mesh.max_primitives_out,
-                         0);
+      glsl_array_type(glsl_uint_type(),
+                      nir->info.mesh.max_primitives_out,
+                      0);
 
    state->packed_prim_indices =
-         nir_variable_create(nir, nir_var_shader_out,
-                             new_type, "gl_PrimitiveIndicesPacked");
+      nir_variable_create(nir, nir_var_shader_out,
+                          new_type, "gl_PrimitiveIndicesPacked");
    state->packed_prim_indices->data.location = VARYING_SLOT_PRIMITIVE_INDICES;
    state->packed_prim_indices->data.interpolation = INTERP_MODE_NONE;
    state->packed_prim_indices->data.per_primitive = 1;
 
    return nir_shader_intrinsics_pass(nir, brw_pack_primitive_indices_instr,
-                                       nir_metadata_control_flow,
-                                       data);
+                                     nir_metadata_control_flow,
+                                     data);
 }
 
 static bool
@@ -1084,7 +1086,7 @@ brw_mesh_autostrip_enable(const struct brw_compiler *compiler, struct nir_shader
     */
    if (intel_needs_workaround(compiler->devinfo, 16020916187) &&
        (VARYING_BIT_PRIMITIVE_SHADING_RATE & outputs_written))
-       return false;
+      return false;
 
    /* Values not written */
    if ((outputs_written & (VARYING_BIT_VIEWPORT |
@@ -1094,12 +1096,12 @@ brw_mesh_autostrip_enable(const struct brw_compiler *compiler, struct nir_shader
    nir_def *vp = NULL;
    nir_def *layer = NULL;
 
-   nir_foreach_function(function, nir) {
+   nir_foreach_function (function, nir) {
       if (!function->impl)
          continue;
 
-      nir_foreach_block(block, function->impl) {
-         nir_foreach_instr(instr, block) {
+      nir_foreach_block (block, function->impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -1153,8 +1155,7 @@ brw_compile_mesh(const struct brw_compiler *compiler,
 
    prog_data->clip_distance_mask = (1 << nir->info.clip_distance_array_size) - 1;
    prog_data->cull_distance_mask =
-         ((1 << nir->info.cull_distance_array_size) - 1) <<
-          nir->info.clip_distance_array_size;
+      ((1 << nir->info.cull_distance_array_size) - 1) << nir->info.clip_distance_array_size;
    prog_data->primitive_type = nir->info.mesh.primitive_type;
 
    struct index_packing_state index_packing_state = {};
@@ -1234,7 +1235,7 @@ brw_compile_mesh(const struct brw_compiler *compiler,
       }
 
       const bool allow_spilling = simd == 0 ||
-         (!simd_state.compiled[simd - 1] && !brw_simd_should_compile(simd_state, simd - 1));
+                                  (!simd_state.compiled[simd - 1] && !brw_simd_should_compile(simd_state, simd - 1));
       if (run_task_mesh(*v[simd], allow_spilling)) {
          brw_simd_mark_compiled(simd_state, simd, v[simd]->spilled_any_registers);
 
@@ -1271,7 +1272,7 @@ brw_compile_mesh(const struct brw_compiler *compiler,
    }
 
    brw_generator g(compiler, &params->base, &prog_data->base.base,
-                  MESA_SHADER_MESH);
+                   MESA_SHADER_MESH);
    if (unlikely(debug_enabled)) {
       g.enable_debug(ralloc_asprintf(params->base.mem_ctx,
                                      "%s mesh shader %s",

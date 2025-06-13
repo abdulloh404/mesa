@@ -55,9 +55,7 @@ is_nop_mov(const elk_fs_inst *inst)
          if (!dst.equals(inst->src[i])) {
             return false;
          }
-         dst.offset += (i < inst->header_size ? REG_SIZE :
-                        inst->exec_size * dst.stride *
-                        type_sz(inst->src[i].type));
+         dst.offset += (i < inst->header_size ? REG_SIZE : inst->exec_size * dst.stride * type_sz(inst->src[i].type));
       }
       return true;
    } else if (inst->opcode == ELK_OPCODE_MOV) {
@@ -120,7 +118,7 @@ can_coalesce_vars(const fs_live_variables &live, const elk_cfg_t *cfg,
    int start_ip = MAX2(dst_start, src_start);
    int end_ip = MIN2(dst_end, src_end);
 
-   foreach_block(scan_block, cfg) {
+   foreach_block (scan_block, cfg) {
       if (scan_block->end_ip < start_ip)
          continue;
 
@@ -128,7 +126,7 @@ can_coalesce_vars(const fs_live_variables &live, const elk_cfg_t *cfg,
 
       bool seen_src_write = false;
       bool seen_copy = false;
-      foreach_inst_in_block(elk_fs_inst, scan_inst, scan_block) {
+      foreach_inst_in_block (elk_fs_inst, scan_inst, scan_block) {
          scan_ip++;
 
          /* Ignore anything before the intersection of the live ranges */
@@ -201,7 +199,7 @@ elk_fs_visitor::register_coalesce()
    int *dst_var = new int[MAX_VGRF_SIZE(devinfo)];
    int *src_var = new int[MAX_VGRF_SIZE(devinfo)];
 
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       if (!is_coalesce_candidate(this, inst))
          continue;
 
@@ -301,12 +299,12 @@ elk_fs_visitor::register_coalesce()
          }
       }
 
-      foreach_block_and_inst(block, elk_fs_inst, scan_inst, cfg) {
+      foreach_block_and_inst (block, elk_fs_inst, scan_inst, cfg) {
          if (scan_inst->dst.file == VGRF &&
              scan_inst->dst.nr == src_reg) {
             scan_inst->dst.nr = dst_reg;
             scan_inst->dst.offset = scan_inst->dst.offset % REG_SIZE +
-               dst_reg_offset[scan_inst->dst.offset / REG_SIZE] * REG_SIZE;
+                                    dst_reg_offset[scan_inst->dst.offset / REG_SIZE] * REG_SIZE;
          }
 
          for (int j = 0; j < scan_inst->sources; j++) {
@@ -314,7 +312,7 @@ elk_fs_visitor::register_coalesce()
                 scan_inst->src[j].nr == src_reg) {
                scan_inst->src[j].nr = dst_reg;
                scan_inst->src[j].offset = scan_inst->src[j].offset % REG_SIZE +
-                  dst_reg_offset[scan_inst->src[j].offset / REG_SIZE] * REG_SIZE;
+                                          dst_reg_offset[scan_inst->src[j].offset / REG_SIZE] * REG_SIZE;
             }
          }
       }

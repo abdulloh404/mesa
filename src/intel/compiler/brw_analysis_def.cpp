@@ -34,7 +34,7 @@
  * Def analysis requires the dominator tree, but not liveness information.
  */
 
-static brw_inst *const UNSEEN = (brw_inst *) (uintptr_t) 1;
+static brw_inst *const UNSEEN = (brw_inst *)(uintptr_t)1;
 
 void
 brw_def_analysis::mark_invalid(int nr)
@@ -126,13 +126,13 @@ brw_def_analysis::brw_def_analysis(const brw_shader *v)
 
    def_count = v->alloc.count;
 
-   def_insts      = new brw_inst*[def_count]();
+   def_insts = new brw_inst *[def_count]();
    def_use_counts = new uint32_t[def_count]();
 
    for (unsigned i = 0; i < def_count; i++)
       def_insts[i] = UNSEEN;
 
-   foreach_block_and_inst(block, brw_inst, inst, v->cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, v->cfg) {
       if (inst->opcode != SHADER_OPCODE_UNDEF) {
          update_for_reads(idom, inst);
          update_for_write(v, inst);

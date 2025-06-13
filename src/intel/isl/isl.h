@@ -60,11 +60,11 @@ struct intel_device_info;
  * You can define this as a compile-time constant in the CFLAGS. For example,
  * ``gcc -DISL_GFX_VER(dev)=9 ...``.
  */
-#define ISL_GFX_VER(__dev) ((__dev)->info->ver)
+#define ISL_GFX_VER(__dev)    ((__dev)->info->ver)
 #define ISL_GFX_VERX10(__dev) ((__dev)->info->verx10)
 #define ISL_GFX_VER_SANITIZE(__dev)
 #else
-#define ISL_GFX_VER_SANITIZE(__dev) \
+#define ISL_GFX_VER_SANITIZE(__dev)                     \
    (assert(ISL_GFX_VER(__dev) == (__dev)->info->ver) && \
            ISL_GFX_VERX10(__dev) == (__dev)->info->verx10))
 #endif
@@ -94,272 +94,272 @@ struct intel_device_info;
  * Enumerations: SURFACE_FORMAT.
  */
 enum isl_format {
-   ISL_FORMAT_R32G32B32A32_FLOAT =                               0,
-   ISL_FORMAT_R32G32B32A32_SINT =                                1,
-   ISL_FORMAT_R32G32B32A32_UINT =                                2,
-   ISL_FORMAT_R32G32B32A32_UNORM =                               3,
-   ISL_FORMAT_R32G32B32A32_SNORM =                               4,
-   ISL_FORMAT_R64G64_FLOAT =                                     5,
-   ISL_FORMAT_R32G32B32X32_FLOAT =                               6,
-   ISL_FORMAT_R32G32B32A32_SSCALED =                             7,
-   ISL_FORMAT_R32G32B32A32_USCALED =                             8,
-   ISL_FORMAT_R32G32B32A32_SFIXED =                             32,
-   ISL_FORMAT_R64G64_PASSTHRU =                                 33,
-   ISL_FORMAT_R32G32B32_FLOAT =                                 64,
-   ISL_FORMAT_R32G32B32_SINT =                                  65,
-   ISL_FORMAT_R32G32B32_UINT =                                  66,
-   ISL_FORMAT_R32G32B32_UNORM =                                 67,
-   ISL_FORMAT_R32G32B32_SNORM =                                 68,
-   ISL_FORMAT_R32G32B32_SSCALED =                               69,
-   ISL_FORMAT_R32G32B32_USCALED =                               70,
-   ISL_FORMAT_R32G32B32_SFIXED =                                80,
-   ISL_FORMAT_R16G16B16A16_UNORM =                             128,
-   ISL_FORMAT_R16G16B16A16_SNORM =                             129,
-   ISL_FORMAT_R16G16B16A16_SINT =                              130,
-   ISL_FORMAT_R16G16B16A16_UINT =                              131,
-   ISL_FORMAT_R16G16B16A16_FLOAT =                             132,
-   ISL_FORMAT_R32G32_FLOAT =                                   133,
-   ISL_FORMAT_R32G32_SINT =                                    134,
-   ISL_FORMAT_R32G32_UINT =                                    135,
-   ISL_FORMAT_R32_FLOAT_X8X24_TYPELESS =                       136,
-   ISL_FORMAT_X32_TYPELESS_G8X24_UINT =                        137,
-   ISL_FORMAT_L32A32_FLOAT =                                   138,
-   ISL_FORMAT_R32G32_UNORM =                                   139,
-   ISL_FORMAT_R32G32_SNORM =                                   140,
-   ISL_FORMAT_R64_FLOAT =                                      141,
-   ISL_FORMAT_R16G16B16X16_UNORM =                             142,
-   ISL_FORMAT_R16G16B16X16_FLOAT =                             143,
-   ISL_FORMAT_A32X32_FLOAT =                                   144,
-   ISL_FORMAT_L32X32_FLOAT =                                   145,
-   ISL_FORMAT_I32X32_FLOAT =                                   146,
-   ISL_FORMAT_R16G16B16A16_SSCALED =                           147,
-   ISL_FORMAT_R16G16B16A16_USCALED =                           148,
-   ISL_FORMAT_R32G32_SSCALED =                                 149,
-   ISL_FORMAT_R32G32_USCALED =                                 150,
-   ISL_FORMAT_R32G32_FLOAT_LD =                                151,
-   ISL_FORMAT_R32G32_SFIXED =                                  160,
-   ISL_FORMAT_R64_PASSTHRU =                                   161,
-   ISL_FORMAT_B8G8R8A8_UNORM =                                 192,
-   ISL_FORMAT_B8G8R8A8_UNORM_SRGB =                            193,
-   ISL_FORMAT_R10G10B10A2_UNORM =                              194,
-   ISL_FORMAT_R10G10B10A2_UNORM_SRGB =                         195,
-   ISL_FORMAT_R10G10B10A2_UINT =                               196,
-   ISL_FORMAT_R10G10B10_SNORM_A2_UNORM =                       197,
-   ISL_FORMAT_R8G8B8A8_UNORM =                                 199,
-   ISL_FORMAT_R8G8B8A8_UNORM_SRGB =                            200,
-   ISL_FORMAT_R8G8B8A8_SNORM =                                 201,
-   ISL_FORMAT_R8G8B8A8_SINT =                                  202,
-   ISL_FORMAT_R8G8B8A8_UINT =                                  203,
-   ISL_FORMAT_R16G16_UNORM =                                   204,
-   ISL_FORMAT_R16G16_SNORM =                                   205,
-   ISL_FORMAT_R16G16_SINT =                                    206,
-   ISL_FORMAT_R16G16_UINT =                                    207,
-   ISL_FORMAT_R16G16_FLOAT =                                   208,
-   ISL_FORMAT_B10G10R10A2_UNORM =                              209,
-   ISL_FORMAT_B10G10R10A2_UNORM_SRGB =                         210,
-   ISL_FORMAT_R11G11B10_FLOAT =                                211,
-   ISL_FORMAT_R10G10B10_FLOAT_A2_UNORM =                       213,
-   ISL_FORMAT_R32_SINT =                                       214,
-   ISL_FORMAT_R32_UINT =                                       215,
-   ISL_FORMAT_R32_FLOAT =                                      216,
-   ISL_FORMAT_R24_UNORM_X8_TYPELESS =                          217,
-   ISL_FORMAT_X24_TYPELESS_G8_UINT =                           218,
-   ISL_FORMAT_L32_UNORM =                                      221,
-   ISL_FORMAT_A32_UNORM =                                      222,
-   ISL_FORMAT_L16A16_UNORM =                                   223,
-   ISL_FORMAT_I24X8_UNORM =                                    224,
-   ISL_FORMAT_L24X8_UNORM =                                    225,
-   ISL_FORMAT_A24X8_UNORM =                                    226,
-   ISL_FORMAT_I32_FLOAT =                                      227,
-   ISL_FORMAT_L32_FLOAT =                                      228,
-   ISL_FORMAT_A32_FLOAT =                                      229,
-   ISL_FORMAT_X8B8_UNORM_G8R8_SNORM =                          230,
-   ISL_FORMAT_A8X8_UNORM_G8R8_SNORM =                          231,
-   ISL_FORMAT_B8X8_UNORM_G8R8_SNORM =                          232,
-   ISL_FORMAT_B8G8R8X8_UNORM =                                 233,
-   ISL_FORMAT_B8G8R8X8_UNORM_SRGB =                            234,
-   ISL_FORMAT_R8G8B8X8_UNORM =                                 235,
-   ISL_FORMAT_R8G8B8X8_UNORM_SRGB =                            236,
-   ISL_FORMAT_R9G9B9E5_SHAREDEXP =                             237,
-   ISL_FORMAT_B10G10R10X2_UNORM =                              238,
-   ISL_FORMAT_L16A16_FLOAT =                                   240,
-   ISL_FORMAT_R32_UNORM =                                      241,
-   ISL_FORMAT_R32_SNORM =                                      242,
-   ISL_FORMAT_R10G10B10X2_USCALED =                            243,
-   ISL_FORMAT_R8G8B8A8_SSCALED =                               244,
-   ISL_FORMAT_R8G8B8A8_USCALED =                               245,
-   ISL_FORMAT_R16G16_SSCALED =                                 246,
-   ISL_FORMAT_R16G16_USCALED =                                 247,
-   ISL_FORMAT_R32_SSCALED =                                    248,
-   ISL_FORMAT_R32_USCALED =                                    249,
-   ISL_FORMAT_B5G6R5_UNORM =                                   256,
-   ISL_FORMAT_B5G6R5_UNORM_SRGB =                              257,
-   ISL_FORMAT_B5G5R5A1_UNORM =                                 258,
-   ISL_FORMAT_B5G5R5A1_UNORM_SRGB =                            259,
-   ISL_FORMAT_B4G4R4A4_UNORM =                                 260,
-   ISL_FORMAT_B4G4R4A4_UNORM_SRGB =                            261,
-   ISL_FORMAT_R8G8_UNORM =                                     262,
-   ISL_FORMAT_R8G8_SNORM =                                     263,
-   ISL_FORMAT_R8G8_SINT =                                      264,
-   ISL_FORMAT_R8G8_UINT =                                      265,
-   ISL_FORMAT_R16_UNORM =                                      266,
-   ISL_FORMAT_R16_SNORM =                                      267,
-   ISL_FORMAT_R16_SINT =                                       268,
-   ISL_FORMAT_R16_UINT =                                       269,
-   ISL_FORMAT_R16_FLOAT =                                      270,
-   ISL_FORMAT_A8P8_UNORM_PALETTE0 =                            271,
-   ISL_FORMAT_A8P8_UNORM_PALETTE1 =                            272,
-   ISL_FORMAT_I16_UNORM =                                      273,
-   ISL_FORMAT_L16_UNORM =                                      274,
-   ISL_FORMAT_A16_UNORM =                                      275,
-   ISL_FORMAT_L8A8_UNORM =                                     276,
-   ISL_FORMAT_I16_FLOAT =                                      277,
-   ISL_FORMAT_L16_FLOAT =                                      278,
-   ISL_FORMAT_A16_FLOAT =                                      279,
-   ISL_FORMAT_L8A8_UNORM_SRGB =                                280,
-   ISL_FORMAT_R5G5_SNORM_B6_UNORM =                            281,
-   ISL_FORMAT_B5G5R5X1_UNORM =                                 282,
-   ISL_FORMAT_B5G5R5X1_UNORM_SRGB =                            283,
-   ISL_FORMAT_R8G8_SSCALED =                                   284,
-   ISL_FORMAT_R8G8_USCALED =                                   285,
-   ISL_FORMAT_R16_SSCALED =                                    286,
-   ISL_FORMAT_R16_USCALED =                                    287,
-   ISL_FORMAT_P8A8_UNORM_PALETTE0 =                            290,
-   ISL_FORMAT_P8A8_UNORM_PALETTE1 =                            291,
-   ISL_FORMAT_A1B5G5R5_UNORM =                                 292,
-   ISL_FORMAT_A4B4G4R4_UNORM =                                 293,
-   ISL_FORMAT_L8A8_UINT =                                      294,
-   ISL_FORMAT_L8A8_SINT =                                      295,
-   ISL_FORMAT_R8_UNORM =                                       320,
-   ISL_FORMAT_R8_SNORM =                                       321,
-   ISL_FORMAT_R8_SINT =                                        322,
-   ISL_FORMAT_R8_UINT =                                        323,
-   ISL_FORMAT_A8_UNORM =                                       324,
-   ISL_FORMAT_I8_UNORM =                                       325,
-   ISL_FORMAT_L8_UNORM =                                       326,
-   ISL_FORMAT_P4A4_UNORM_PALETTE0 =                            327,
-   ISL_FORMAT_A4P4_UNORM_PALETTE0 =                            328,
-   ISL_FORMAT_R8_SSCALED =                                     329,
-   ISL_FORMAT_R8_USCALED =                                     330,
-   ISL_FORMAT_P8_UNORM_PALETTE0 =                              331,
-   ISL_FORMAT_L8_UNORM_SRGB =                                  332,
-   ISL_FORMAT_P8_UNORM_PALETTE1 =                              333,
-   ISL_FORMAT_P4A4_UNORM_PALETTE1 =                            334,
-   ISL_FORMAT_A4P4_UNORM_PALETTE1 =                            335,
-   ISL_FORMAT_Y8_UNORM =                                       336,
-   ISL_FORMAT_L8_UINT =                                        338,
-   ISL_FORMAT_L8_SINT =                                        339,
-   ISL_FORMAT_I8_UINT =                                        340,
-   ISL_FORMAT_I8_SINT =                                        341,
-   ISL_FORMAT_DXT1_RGB_SRGB =                                  384,
-   ISL_FORMAT_R1_UNORM =                                       385,
-   ISL_FORMAT_YCRCB_NORMAL =                                   386,
-   ISL_FORMAT_YCRCB_SWAPUVY =                                  387,
-   ISL_FORMAT_P2_UNORM_PALETTE0 =                              388,
-   ISL_FORMAT_P2_UNORM_PALETTE1 =                              389,
-   ISL_FORMAT_BC1_UNORM =                                      390,
-   ISL_FORMAT_BC2_UNORM =                                      391,
-   ISL_FORMAT_BC3_UNORM =                                      392,
-   ISL_FORMAT_BC4_UNORM =                                      393,
-   ISL_FORMAT_BC5_UNORM =                                      394,
-   ISL_FORMAT_BC1_UNORM_SRGB =                                 395,
-   ISL_FORMAT_BC2_UNORM_SRGB =                                 396,
-   ISL_FORMAT_BC3_UNORM_SRGB =                                 397,
-   ISL_FORMAT_MONO8 =                                          398,
-   ISL_FORMAT_YCRCB_SWAPUV =                                   399,
-   ISL_FORMAT_YCRCB_SWAPY =                                    400,
-   ISL_FORMAT_DXT1_RGB =                                       401,
-   ISL_FORMAT_FXT1 =                                           402,
-   ISL_FORMAT_R8G8B8_UNORM =                                   403,
-   ISL_FORMAT_R8G8B8_SNORM =                                   404,
-   ISL_FORMAT_R8G8B8_SSCALED =                                 405,
-   ISL_FORMAT_R8G8B8_USCALED =                                 406,
-   ISL_FORMAT_R64G64B64A64_FLOAT =                             407,
-   ISL_FORMAT_R64G64B64_FLOAT =                                408,
-   ISL_FORMAT_BC4_SNORM =                                      409,
-   ISL_FORMAT_BC5_SNORM =                                      410,
-   ISL_FORMAT_R16G16B16_FLOAT =                                411,
-   ISL_FORMAT_R16G16B16_UNORM =                                412,
-   ISL_FORMAT_R16G16B16_SNORM =                                413,
-   ISL_FORMAT_R16G16B16_SSCALED =                              414,
-   ISL_FORMAT_R16G16B16_USCALED =                              415,
-   ISL_FORMAT_BC6H_SF16 =                                      417,
-   ISL_FORMAT_BC7_UNORM =                                      418,
-   ISL_FORMAT_BC7_UNORM_SRGB =                                 419,
-   ISL_FORMAT_BC6H_UF16 =                                      420,
-   ISL_FORMAT_PLANAR_420_8 =                                   421,
-   ISL_FORMAT_PLANAR_420_16 =                                  422,
-   ISL_FORMAT_R8G8B8_UNORM_SRGB =                              424,
-   ISL_FORMAT_ETC1_RGB8 =                                      425,
-   ISL_FORMAT_ETC2_RGB8 =                                      426,
-   ISL_FORMAT_EAC_R11 =                                        427,
-   ISL_FORMAT_EAC_RG11 =                                       428,
-   ISL_FORMAT_EAC_SIGNED_R11 =                                 429,
-   ISL_FORMAT_EAC_SIGNED_RG11 =                                430,
-   ISL_FORMAT_ETC2_SRGB8 =                                     431,
-   ISL_FORMAT_R16G16B16_UINT =                                 432,
-   ISL_FORMAT_R16G16B16_SINT =                                 433,
-   ISL_FORMAT_R32_SFIXED =                                     434,
-   ISL_FORMAT_R10G10B10A2_SNORM =                              435,
-   ISL_FORMAT_R10G10B10A2_USCALED =                            436,
-   ISL_FORMAT_R10G10B10A2_SSCALED =                            437,
-   ISL_FORMAT_R10G10B10A2_SINT =                               438,
-   ISL_FORMAT_B10G10R10A2_SNORM =                              439,
-   ISL_FORMAT_B10G10R10A2_USCALED =                            440,
-   ISL_FORMAT_B10G10R10A2_SSCALED =                            441,
-   ISL_FORMAT_B10G10R10A2_UINT =                               442,
-   ISL_FORMAT_B10G10R10A2_SINT =                               443,
-   ISL_FORMAT_R64G64B64A64_PASSTHRU =                          444,
-   ISL_FORMAT_R64G64B64_PASSTHRU =                             445,
-   ISL_FORMAT_ETC2_RGB8_PTA =                                  448,
-   ISL_FORMAT_ETC2_SRGB8_PTA =                                 449,
-   ISL_FORMAT_ETC2_EAC_RGBA8 =                                 450,
-   ISL_FORMAT_ETC2_EAC_SRGB8_A8 =                              451,
-   ISL_FORMAT_R8G8B8_UINT =                                    456,
-   ISL_FORMAT_R8G8B8_SINT =                                    457,
-   ISL_FORMAT_RAW =                                            511,
-   ISL_FORMAT_ASTC_LDR_2D_4X4_U8SRGB =                         512,
-   ISL_FORMAT_ASTC_LDR_2D_5X4_U8SRGB =                         520,
-   ISL_FORMAT_ASTC_LDR_2D_5X5_U8SRGB =                         521,
-   ISL_FORMAT_ASTC_LDR_2D_6X5_U8SRGB =                         529,
-   ISL_FORMAT_ASTC_LDR_2D_6X6_U8SRGB =                         530,
-   ISL_FORMAT_ASTC_LDR_2D_8X5_U8SRGB =                         545,
-   ISL_FORMAT_ASTC_LDR_2D_8X6_U8SRGB =                         546,
-   ISL_FORMAT_ASTC_LDR_2D_8X8_U8SRGB =                         548,
-   ISL_FORMAT_ASTC_LDR_2D_10X5_U8SRGB =                        561,
-   ISL_FORMAT_ASTC_LDR_2D_10X6_U8SRGB =                        562,
-   ISL_FORMAT_ASTC_LDR_2D_10X8_U8SRGB =                        564,
-   ISL_FORMAT_ASTC_LDR_2D_10X10_U8SRGB =                       566,
-   ISL_FORMAT_ASTC_LDR_2D_12X10_U8SRGB =                       574,
-   ISL_FORMAT_ASTC_LDR_2D_12X12_U8SRGB =                       575,
-   ISL_FORMAT_ASTC_LDR_2D_4X4_FLT16 =                          576,
-   ISL_FORMAT_ASTC_LDR_2D_5X4_FLT16 =                          584,
-   ISL_FORMAT_ASTC_LDR_2D_5X5_FLT16 =                          585,
-   ISL_FORMAT_ASTC_LDR_2D_6X5_FLT16 =                          593,
-   ISL_FORMAT_ASTC_LDR_2D_6X6_FLT16 =                          594,
-   ISL_FORMAT_ASTC_LDR_2D_8X5_FLT16 =                          609,
-   ISL_FORMAT_ASTC_LDR_2D_8X6_FLT16 =                          610,
-   ISL_FORMAT_ASTC_LDR_2D_8X8_FLT16 =                          612,
-   ISL_FORMAT_ASTC_LDR_2D_10X5_FLT16 =                         625,
-   ISL_FORMAT_ASTC_LDR_2D_10X6_FLT16 =                         626,
-   ISL_FORMAT_ASTC_LDR_2D_10X8_FLT16 =                         628,
-   ISL_FORMAT_ASTC_LDR_2D_10X10_FLT16 =                        630,
-   ISL_FORMAT_ASTC_LDR_2D_12X10_FLT16 =                        638,
-   ISL_FORMAT_ASTC_LDR_2D_12X12_FLT16 =                        639,
-   ISL_FORMAT_ASTC_HDR_2D_4X4_FLT16 =                          832,
-   ISL_FORMAT_ASTC_HDR_2D_5X4_FLT16 =                          840,
-   ISL_FORMAT_ASTC_HDR_2D_5X5_FLT16 =                          841,
-   ISL_FORMAT_ASTC_HDR_2D_6X5_FLT16 =                          849,
-   ISL_FORMAT_ASTC_HDR_2D_6X6_FLT16 =                          850,
-   ISL_FORMAT_ASTC_HDR_2D_8X5_FLT16 =                          865,
-   ISL_FORMAT_ASTC_HDR_2D_8X6_FLT16 =                          866,
-   ISL_FORMAT_ASTC_HDR_2D_8X8_FLT16 =                          868,
-   ISL_FORMAT_ASTC_HDR_2D_10X5_FLT16 =                         881,
-   ISL_FORMAT_ASTC_HDR_2D_10X6_FLT16 =                         882,
-   ISL_FORMAT_ASTC_HDR_2D_10X8_FLT16 =                         884,
-   ISL_FORMAT_ASTC_HDR_2D_10X10_FLT16 =                        886,
-   ISL_FORMAT_ASTC_HDR_2D_12X10_FLT16 =                        894,
-   ISL_FORMAT_ASTC_HDR_2D_12X12_FLT16 =                        895,
+   ISL_FORMAT_R32G32B32A32_FLOAT = 0,
+   ISL_FORMAT_R32G32B32A32_SINT = 1,
+   ISL_FORMAT_R32G32B32A32_UINT = 2,
+   ISL_FORMAT_R32G32B32A32_UNORM = 3,
+   ISL_FORMAT_R32G32B32A32_SNORM = 4,
+   ISL_FORMAT_R64G64_FLOAT = 5,
+   ISL_FORMAT_R32G32B32X32_FLOAT = 6,
+   ISL_FORMAT_R32G32B32A32_SSCALED = 7,
+   ISL_FORMAT_R32G32B32A32_USCALED = 8,
+   ISL_FORMAT_R32G32B32A32_SFIXED = 32,
+   ISL_FORMAT_R64G64_PASSTHRU = 33,
+   ISL_FORMAT_R32G32B32_FLOAT = 64,
+   ISL_FORMAT_R32G32B32_SINT = 65,
+   ISL_FORMAT_R32G32B32_UINT = 66,
+   ISL_FORMAT_R32G32B32_UNORM = 67,
+   ISL_FORMAT_R32G32B32_SNORM = 68,
+   ISL_FORMAT_R32G32B32_SSCALED = 69,
+   ISL_FORMAT_R32G32B32_USCALED = 70,
+   ISL_FORMAT_R32G32B32_SFIXED = 80,
+   ISL_FORMAT_R16G16B16A16_UNORM = 128,
+   ISL_FORMAT_R16G16B16A16_SNORM = 129,
+   ISL_FORMAT_R16G16B16A16_SINT = 130,
+   ISL_FORMAT_R16G16B16A16_UINT = 131,
+   ISL_FORMAT_R16G16B16A16_FLOAT = 132,
+   ISL_FORMAT_R32G32_FLOAT = 133,
+   ISL_FORMAT_R32G32_SINT = 134,
+   ISL_FORMAT_R32G32_UINT = 135,
+   ISL_FORMAT_R32_FLOAT_X8X24_TYPELESS = 136,
+   ISL_FORMAT_X32_TYPELESS_G8X24_UINT = 137,
+   ISL_FORMAT_L32A32_FLOAT = 138,
+   ISL_FORMAT_R32G32_UNORM = 139,
+   ISL_FORMAT_R32G32_SNORM = 140,
+   ISL_FORMAT_R64_FLOAT = 141,
+   ISL_FORMAT_R16G16B16X16_UNORM = 142,
+   ISL_FORMAT_R16G16B16X16_FLOAT = 143,
+   ISL_FORMAT_A32X32_FLOAT = 144,
+   ISL_FORMAT_L32X32_FLOAT = 145,
+   ISL_FORMAT_I32X32_FLOAT = 146,
+   ISL_FORMAT_R16G16B16A16_SSCALED = 147,
+   ISL_FORMAT_R16G16B16A16_USCALED = 148,
+   ISL_FORMAT_R32G32_SSCALED = 149,
+   ISL_FORMAT_R32G32_USCALED = 150,
+   ISL_FORMAT_R32G32_FLOAT_LD = 151,
+   ISL_FORMAT_R32G32_SFIXED = 160,
+   ISL_FORMAT_R64_PASSTHRU = 161,
+   ISL_FORMAT_B8G8R8A8_UNORM = 192,
+   ISL_FORMAT_B8G8R8A8_UNORM_SRGB = 193,
+   ISL_FORMAT_R10G10B10A2_UNORM = 194,
+   ISL_FORMAT_R10G10B10A2_UNORM_SRGB = 195,
+   ISL_FORMAT_R10G10B10A2_UINT = 196,
+   ISL_FORMAT_R10G10B10_SNORM_A2_UNORM = 197,
+   ISL_FORMAT_R8G8B8A8_UNORM = 199,
+   ISL_FORMAT_R8G8B8A8_UNORM_SRGB = 200,
+   ISL_FORMAT_R8G8B8A8_SNORM = 201,
+   ISL_FORMAT_R8G8B8A8_SINT = 202,
+   ISL_FORMAT_R8G8B8A8_UINT = 203,
+   ISL_FORMAT_R16G16_UNORM = 204,
+   ISL_FORMAT_R16G16_SNORM = 205,
+   ISL_FORMAT_R16G16_SINT = 206,
+   ISL_FORMAT_R16G16_UINT = 207,
+   ISL_FORMAT_R16G16_FLOAT = 208,
+   ISL_FORMAT_B10G10R10A2_UNORM = 209,
+   ISL_FORMAT_B10G10R10A2_UNORM_SRGB = 210,
+   ISL_FORMAT_R11G11B10_FLOAT = 211,
+   ISL_FORMAT_R10G10B10_FLOAT_A2_UNORM = 213,
+   ISL_FORMAT_R32_SINT = 214,
+   ISL_FORMAT_R32_UINT = 215,
+   ISL_FORMAT_R32_FLOAT = 216,
+   ISL_FORMAT_R24_UNORM_X8_TYPELESS = 217,
+   ISL_FORMAT_X24_TYPELESS_G8_UINT = 218,
+   ISL_FORMAT_L32_UNORM = 221,
+   ISL_FORMAT_A32_UNORM = 222,
+   ISL_FORMAT_L16A16_UNORM = 223,
+   ISL_FORMAT_I24X8_UNORM = 224,
+   ISL_FORMAT_L24X8_UNORM = 225,
+   ISL_FORMAT_A24X8_UNORM = 226,
+   ISL_FORMAT_I32_FLOAT = 227,
+   ISL_FORMAT_L32_FLOAT = 228,
+   ISL_FORMAT_A32_FLOAT = 229,
+   ISL_FORMAT_X8B8_UNORM_G8R8_SNORM = 230,
+   ISL_FORMAT_A8X8_UNORM_G8R8_SNORM = 231,
+   ISL_FORMAT_B8X8_UNORM_G8R8_SNORM = 232,
+   ISL_FORMAT_B8G8R8X8_UNORM = 233,
+   ISL_FORMAT_B8G8R8X8_UNORM_SRGB = 234,
+   ISL_FORMAT_R8G8B8X8_UNORM = 235,
+   ISL_FORMAT_R8G8B8X8_UNORM_SRGB = 236,
+   ISL_FORMAT_R9G9B9E5_SHAREDEXP = 237,
+   ISL_FORMAT_B10G10R10X2_UNORM = 238,
+   ISL_FORMAT_L16A16_FLOAT = 240,
+   ISL_FORMAT_R32_UNORM = 241,
+   ISL_FORMAT_R32_SNORM = 242,
+   ISL_FORMAT_R10G10B10X2_USCALED = 243,
+   ISL_FORMAT_R8G8B8A8_SSCALED = 244,
+   ISL_FORMAT_R8G8B8A8_USCALED = 245,
+   ISL_FORMAT_R16G16_SSCALED = 246,
+   ISL_FORMAT_R16G16_USCALED = 247,
+   ISL_FORMAT_R32_SSCALED = 248,
+   ISL_FORMAT_R32_USCALED = 249,
+   ISL_FORMAT_B5G6R5_UNORM = 256,
+   ISL_FORMAT_B5G6R5_UNORM_SRGB = 257,
+   ISL_FORMAT_B5G5R5A1_UNORM = 258,
+   ISL_FORMAT_B5G5R5A1_UNORM_SRGB = 259,
+   ISL_FORMAT_B4G4R4A4_UNORM = 260,
+   ISL_FORMAT_B4G4R4A4_UNORM_SRGB = 261,
+   ISL_FORMAT_R8G8_UNORM = 262,
+   ISL_FORMAT_R8G8_SNORM = 263,
+   ISL_FORMAT_R8G8_SINT = 264,
+   ISL_FORMAT_R8G8_UINT = 265,
+   ISL_FORMAT_R16_UNORM = 266,
+   ISL_FORMAT_R16_SNORM = 267,
+   ISL_FORMAT_R16_SINT = 268,
+   ISL_FORMAT_R16_UINT = 269,
+   ISL_FORMAT_R16_FLOAT = 270,
+   ISL_FORMAT_A8P8_UNORM_PALETTE0 = 271,
+   ISL_FORMAT_A8P8_UNORM_PALETTE1 = 272,
+   ISL_FORMAT_I16_UNORM = 273,
+   ISL_FORMAT_L16_UNORM = 274,
+   ISL_FORMAT_A16_UNORM = 275,
+   ISL_FORMAT_L8A8_UNORM = 276,
+   ISL_FORMAT_I16_FLOAT = 277,
+   ISL_FORMAT_L16_FLOAT = 278,
+   ISL_FORMAT_A16_FLOAT = 279,
+   ISL_FORMAT_L8A8_UNORM_SRGB = 280,
+   ISL_FORMAT_R5G5_SNORM_B6_UNORM = 281,
+   ISL_FORMAT_B5G5R5X1_UNORM = 282,
+   ISL_FORMAT_B5G5R5X1_UNORM_SRGB = 283,
+   ISL_FORMAT_R8G8_SSCALED = 284,
+   ISL_FORMAT_R8G8_USCALED = 285,
+   ISL_FORMAT_R16_SSCALED = 286,
+   ISL_FORMAT_R16_USCALED = 287,
+   ISL_FORMAT_P8A8_UNORM_PALETTE0 = 290,
+   ISL_FORMAT_P8A8_UNORM_PALETTE1 = 291,
+   ISL_FORMAT_A1B5G5R5_UNORM = 292,
+   ISL_FORMAT_A4B4G4R4_UNORM = 293,
+   ISL_FORMAT_L8A8_UINT = 294,
+   ISL_FORMAT_L8A8_SINT = 295,
+   ISL_FORMAT_R8_UNORM = 320,
+   ISL_FORMAT_R8_SNORM = 321,
+   ISL_FORMAT_R8_SINT = 322,
+   ISL_FORMAT_R8_UINT = 323,
+   ISL_FORMAT_A8_UNORM = 324,
+   ISL_FORMAT_I8_UNORM = 325,
+   ISL_FORMAT_L8_UNORM = 326,
+   ISL_FORMAT_P4A4_UNORM_PALETTE0 = 327,
+   ISL_FORMAT_A4P4_UNORM_PALETTE0 = 328,
+   ISL_FORMAT_R8_SSCALED = 329,
+   ISL_FORMAT_R8_USCALED = 330,
+   ISL_FORMAT_P8_UNORM_PALETTE0 = 331,
+   ISL_FORMAT_L8_UNORM_SRGB = 332,
+   ISL_FORMAT_P8_UNORM_PALETTE1 = 333,
+   ISL_FORMAT_P4A4_UNORM_PALETTE1 = 334,
+   ISL_FORMAT_A4P4_UNORM_PALETTE1 = 335,
+   ISL_FORMAT_Y8_UNORM = 336,
+   ISL_FORMAT_L8_UINT = 338,
+   ISL_FORMAT_L8_SINT = 339,
+   ISL_FORMAT_I8_UINT = 340,
+   ISL_FORMAT_I8_SINT = 341,
+   ISL_FORMAT_DXT1_RGB_SRGB = 384,
+   ISL_FORMAT_R1_UNORM = 385,
+   ISL_FORMAT_YCRCB_NORMAL = 386,
+   ISL_FORMAT_YCRCB_SWAPUVY = 387,
+   ISL_FORMAT_P2_UNORM_PALETTE0 = 388,
+   ISL_FORMAT_P2_UNORM_PALETTE1 = 389,
+   ISL_FORMAT_BC1_UNORM = 390,
+   ISL_FORMAT_BC2_UNORM = 391,
+   ISL_FORMAT_BC3_UNORM = 392,
+   ISL_FORMAT_BC4_UNORM = 393,
+   ISL_FORMAT_BC5_UNORM = 394,
+   ISL_FORMAT_BC1_UNORM_SRGB = 395,
+   ISL_FORMAT_BC2_UNORM_SRGB = 396,
+   ISL_FORMAT_BC3_UNORM_SRGB = 397,
+   ISL_FORMAT_MONO8 = 398,
+   ISL_FORMAT_YCRCB_SWAPUV = 399,
+   ISL_FORMAT_YCRCB_SWAPY = 400,
+   ISL_FORMAT_DXT1_RGB = 401,
+   ISL_FORMAT_FXT1 = 402,
+   ISL_FORMAT_R8G8B8_UNORM = 403,
+   ISL_FORMAT_R8G8B8_SNORM = 404,
+   ISL_FORMAT_R8G8B8_SSCALED = 405,
+   ISL_FORMAT_R8G8B8_USCALED = 406,
+   ISL_FORMAT_R64G64B64A64_FLOAT = 407,
+   ISL_FORMAT_R64G64B64_FLOAT = 408,
+   ISL_FORMAT_BC4_SNORM = 409,
+   ISL_FORMAT_BC5_SNORM = 410,
+   ISL_FORMAT_R16G16B16_FLOAT = 411,
+   ISL_FORMAT_R16G16B16_UNORM = 412,
+   ISL_FORMAT_R16G16B16_SNORM = 413,
+   ISL_FORMAT_R16G16B16_SSCALED = 414,
+   ISL_FORMAT_R16G16B16_USCALED = 415,
+   ISL_FORMAT_BC6H_SF16 = 417,
+   ISL_FORMAT_BC7_UNORM = 418,
+   ISL_FORMAT_BC7_UNORM_SRGB = 419,
+   ISL_FORMAT_BC6H_UF16 = 420,
+   ISL_FORMAT_PLANAR_420_8 = 421,
+   ISL_FORMAT_PLANAR_420_16 = 422,
+   ISL_FORMAT_R8G8B8_UNORM_SRGB = 424,
+   ISL_FORMAT_ETC1_RGB8 = 425,
+   ISL_FORMAT_ETC2_RGB8 = 426,
+   ISL_FORMAT_EAC_R11 = 427,
+   ISL_FORMAT_EAC_RG11 = 428,
+   ISL_FORMAT_EAC_SIGNED_R11 = 429,
+   ISL_FORMAT_EAC_SIGNED_RG11 = 430,
+   ISL_FORMAT_ETC2_SRGB8 = 431,
+   ISL_FORMAT_R16G16B16_UINT = 432,
+   ISL_FORMAT_R16G16B16_SINT = 433,
+   ISL_FORMAT_R32_SFIXED = 434,
+   ISL_FORMAT_R10G10B10A2_SNORM = 435,
+   ISL_FORMAT_R10G10B10A2_USCALED = 436,
+   ISL_FORMAT_R10G10B10A2_SSCALED = 437,
+   ISL_FORMAT_R10G10B10A2_SINT = 438,
+   ISL_FORMAT_B10G10R10A2_SNORM = 439,
+   ISL_FORMAT_B10G10R10A2_USCALED = 440,
+   ISL_FORMAT_B10G10R10A2_SSCALED = 441,
+   ISL_FORMAT_B10G10R10A2_UINT = 442,
+   ISL_FORMAT_B10G10R10A2_SINT = 443,
+   ISL_FORMAT_R64G64B64A64_PASSTHRU = 444,
+   ISL_FORMAT_R64G64B64_PASSTHRU = 445,
+   ISL_FORMAT_ETC2_RGB8_PTA = 448,
+   ISL_FORMAT_ETC2_SRGB8_PTA = 449,
+   ISL_FORMAT_ETC2_EAC_RGBA8 = 450,
+   ISL_FORMAT_ETC2_EAC_SRGB8_A8 = 451,
+   ISL_FORMAT_R8G8B8_UINT = 456,
+   ISL_FORMAT_R8G8B8_SINT = 457,
+   ISL_FORMAT_RAW = 511,
+   ISL_FORMAT_ASTC_LDR_2D_4X4_U8SRGB = 512,
+   ISL_FORMAT_ASTC_LDR_2D_5X4_U8SRGB = 520,
+   ISL_FORMAT_ASTC_LDR_2D_5X5_U8SRGB = 521,
+   ISL_FORMAT_ASTC_LDR_2D_6X5_U8SRGB = 529,
+   ISL_FORMAT_ASTC_LDR_2D_6X6_U8SRGB = 530,
+   ISL_FORMAT_ASTC_LDR_2D_8X5_U8SRGB = 545,
+   ISL_FORMAT_ASTC_LDR_2D_8X6_U8SRGB = 546,
+   ISL_FORMAT_ASTC_LDR_2D_8X8_U8SRGB = 548,
+   ISL_FORMAT_ASTC_LDR_2D_10X5_U8SRGB = 561,
+   ISL_FORMAT_ASTC_LDR_2D_10X6_U8SRGB = 562,
+   ISL_FORMAT_ASTC_LDR_2D_10X8_U8SRGB = 564,
+   ISL_FORMAT_ASTC_LDR_2D_10X10_U8SRGB = 566,
+   ISL_FORMAT_ASTC_LDR_2D_12X10_U8SRGB = 574,
+   ISL_FORMAT_ASTC_LDR_2D_12X12_U8SRGB = 575,
+   ISL_FORMAT_ASTC_LDR_2D_4X4_FLT16 = 576,
+   ISL_FORMAT_ASTC_LDR_2D_5X4_FLT16 = 584,
+   ISL_FORMAT_ASTC_LDR_2D_5X5_FLT16 = 585,
+   ISL_FORMAT_ASTC_LDR_2D_6X5_FLT16 = 593,
+   ISL_FORMAT_ASTC_LDR_2D_6X6_FLT16 = 594,
+   ISL_FORMAT_ASTC_LDR_2D_8X5_FLT16 = 609,
+   ISL_FORMAT_ASTC_LDR_2D_8X6_FLT16 = 610,
+   ISL_FORMAT_ASTC_LDR_2D_8X8_FLT16 = 612,
+   ISL_FORMAT_ASTC_LDR_2D_10X5_FLT16 = 625,
+   ISL_FORMAT_ASTC_LDR_2D_10X6_FLT16 = 626,
+   ISL_FORMAT_ASTC_LDR_2D_10X8_FLT16 = 628,
+   ISL_FORMAT_ASTC_LDR_2D_10X10_FLT16 = 630,
+   ISL_FORMAT_ASTC_LDR_2D_12X10_FLT16 = 638,
+   ISL_FORMAT_ASTC_LDR_2D_12X12_FLT16 = 639,
+   ISL_FORMAT_ASTC_HDR_2D_4X4_FLT16 = 832,
+   ISL_FORMAT_ASTC_HDR_2D_5X4_FLT16 = 840,
+   ISL_FORMAT_ASTC_HDR_2D_5X5_FLT16 = 841,
+   ISL_FORMAT_ASTC_HDR_2D_6X5_FLT16 = 849,
+   ISL_FORMAT_ASTC_HDR_2D_6X6_FLT16 = 850,
+   ISL_FORMAT_ASTC_HDR_2D_8X5_FLT16 = 865,
+   ISL_FORMAT_ASTC_HDR_2D_8X6_FLT16 = 866,
+   ISL_FORMAT_ASTC_HDR_2D_8X8_FLT16 = 868,
+   ISL_FORMAT_ASTC_HDR_2D_10X5_FLT16 = 881,
+   ISL_FORMAT_ASTC_HDR_2D_10X6_FLT16 = 882,
+   ISL_FORMAT_ASTC_HDR_2D_10X8_FLT16 = 884,
+   ISL_FORMAT_ASTC_HDR_2D_10X10_FLT16 = 886,
+   ISL_FORMAT_ASTC_HDR_2D_12X10_FLT16 = 894,
+   ISL_FORMAT_ASTC_HDR_2D_12X12_FLT16 = 895,
 
    /* The formats that follow are internal to ISL and as such don't have an
     * explicit number.  We'll just let the C compiler assign it for us.  Any
@@ -396,7 +396,7 @@ enum isl_format {
    ISL_NUM_FORMATS,
 
    /* Hardware doesn't understand this out-of-band value */
-   ISL_FORMAT_UNSUPPORTED =                             UINT16_MAX,
+   ISL_FORMAT_UNSUPPORTED = UINT16_MAX,
 };
 
 /**
@@ -588,38 +588,38 @@ enum isl_tiling {
  * @{
  */
 typedef uint32_t isl_tiling_flags_t;
-#define ISL_TILING_LINEAR_BIT             (1u << ISL_TILING_LINEAR)
-#define ISL_TILING_W_BIT                  (1u << ISL_TILING_W)
-#define ISL_TILING_X_BIT                  (1u << ISL_TILING_X)
-#define ISL_TILING_Y0_BIT                 (1u << ISL_TILING_Y0)
-#define ISL_TILING_SKL_Yf_BIT             (1u << ISL_TILING_SKL_Yf)
-#define ISL_TILING_SKL_Ys_BIT             (1u << ISL_TILING_SKL_Ys)
-#define ISL_TILING_ICL_Yf_BIT             (1u << ISL_TILING_ICL_Yf)
-#define ISL_TILING_ICL_Ys_BIT             (1u << ISL_TILING_ICL_Ys)
-#define ISL_TILING_4_BIT                  (1u << ISL_TILING_4)
-#define ISL_TILING_64_BIT                 (1u << ISL_TILING_64)
-#define ISL_TILING_64_XE2_BIT             (1u << ISL_TILING_64_XE2)
-#define ISL_TILING_HIZ_BIT                (1u << ISL_TILING_HIZ)
-#define ISL_TILING_CCS_BIT                (1u << ISL_TILING_CCS)
-#define ISL_TILING_ANY_MASK               (~0u)
-#define ISL_TILING_NON_LINEAR_MASK        (~ISL_TILING_LINEAR_BIT)
+#define ISL_TILING_LINEAR_BIT      (1u << ISL_TILING_LINEAR)
+#define ISL_TILING_W_BIT           (1u << ISL_TILING_W)
+#define ISL_TILING_X_BIT           (1u << ISL_TILING_X)
+#define ISL_TILING_Y0_BIT          (1u << ISL_TILING_Y0)
+#define ISL_TILING_SKL_Yf_BIT      (1u << ISL_TILING_SKL_Yf)
+#define ISL_TILING_SKL_Ys_BIT      (1u << ISL_TILING_SKL_Ys)
+#define ISL_TILING_ICL_Yf_BIT      (1u << ISL_TILING_ICL_Yf)
+#define ISL_TILING_ICL_Ys_BIT      (1u << ISL_TILING_ICL_Ys)
+#define ISL_TILING_4_BIT           (1u << ISL_TILING_4)
+#define ISL_TILING_64_BIT          (1u << ISL_TILING_64)
+#define ISL_TILING_64_XE2_BIT      (1u << ISL_TILING_64_XE2)
+#define ISL_TILING_HIZ_BIT         (1u << ISL_TILING_HIZ)
+#define ISL_TILING_CCS_BIT         (1u << ISL_TILING_CCS)
+#define ISL_TILING_ANY_MASK        (~0u)
+#define ISL_TILING_NON_LINEAR_MASK (~ISL_TILING_LINEAR_BIT)
 
 /** Any Y tiling, including legacy Y tiling. */
-#define ISL_TILING_ANY_Y_MASK             (ISL_TILING_Y0_BIT | \
-                                           ISL_TILING_SKL_Yf_BIT | \
-                                           ISL_TILING_SKL_Ys_BIT | \
-                                           ISL_TILING_ICL_Yf_BIT | \
-                                           ISL_TILING_ICL_Ys_BIT)
+#define ISL_TILING_ANY_Y_MASK (ISL_TILING_Y0_BIT |     \
+                               ISL_TILING_SKL_Yf_BIT | \
+                               ISL_TILING_SKL_Ys_BIT | \
+                               ISL_TILING_ICL_Yf_BIT | \
+                               ISL_TILING_ICL_Ys_BIT)
 
 /** The Skylake BSpec refers to Yf and Ys as "standard tiling formats". */
-#define ISL_TILING_STD_Y_MASK             (ISL_TILING_SKL_Yf_BIT | \
-                                           ISL_TILING_SKL_Ys_BIT | \
-                                           ISL_TILING_ICL_Yf_BIT | \
-                                           ISL_TILING_ICL_Ys_BIT)
+#define ISL_TILING_STD_Y_MASK (ISL_TILING_SKL_Yf_BIT | \
+                               ISL_TILING_SKL_Ys_BIT | \
+                               ISL_TILING_ICL_Yf_BIT | \
+                               ISL_TILING_ICL_Ys_BIT)
 
 /** Any Tiling 64 */
-#define ISL_TILING_STD_64_MASK            (ISL_TILING_64_BIT | \
-                                           ISL_TILING_64_XE2_BIT)
+#define ISL_TILING_STD_64_MASK (ISL_TILING_64_BIT | \
+                                ISL_TILING_64_XE2_BIT)
 
 /** @} */
 
@@ -1186,11 +1186,11 @@ enum ENUM_PACKED isl_channel_select {
  * Identical to VkSampleCountFlagBits.
  */
 enum isl_sample_count {
-   ISL_SAMPLE_COUNT_1_BIT     = 1u,
-   ISL_SAMPLE_COUNT_2_BIT     = 2u,
-   ISL_SAMPLE_COUNT_4_BIT     = 4u,
-   ISL_SAMPLE_COUNT_8_BIT     = 8u,
-   ISL_SAMPLE_COUNT_16_BIT    = 16u,
+   ISL_SAMPLE_COUNT_1_BIT = 1u,
+   ISL_SAMPLE_COUNT_2_BIT = 2u,
+   ISL_SAMPLE_COUNT_4_BIT = 4u,
+   ISL_SAMPLE_COUNT_8_BIT = 8u,
+   ISL_SAMPLE_COUNT_16_BIT = 16u,
 };
 typedef uint32_t isl_sample_count_mask_t;
 
@@ -1262,10 +1262,10 @@ enum isl_msaa_layout {
 };
 
 typedef enum {
-  ISL_MEMCPY = 0,
-  ISL_MEMCPY_BGRA8,
-  ISL_MEMCPY_STREAMING_LOAD,
-  ISL_MEMCPY_INVALID,
+   ISL_MEMCPY = 0,
+   ISL_MEMCPY_BGRA8,
+   ISL_MEMCPY_STREAMING_LOAD,
+   ISL_MEMCPY_INVALID,
 } isl_memcpy_type;
 
 struct isl_surf_fill_state_info;
@@ -1373,21 +1373,39 @@ struct isl_device {
 };
 
 struct isl_extent2d {
-   union { uint32_t w, width; };
-   union { uint32_t h, height; };
+   union {
+      uint32_t w, width;
+   };
+   union {
+      uint32_t h, height;
+   };
 };
 
 struct isl_extent3d {
-   union { uint32_t w, width; };
-   union { uint32_t h, height; };
-   union { uint32_t d, depth; };
+   union {
+      uint32_t w, width;
+   };
+   union {
+      uint32_t h, height;
+   };
+   union {
+      uint32_t d, depth;
+   };
 };
 
 struct isl_extent4d {
-   union { uint32_t w, width; };
-   union { uint32_t h, height; };
-   union { uint32_t d, depth; };
-   union { uint32_t a, array_len; };
+   union {
+      uint32_t w, width;
+   };
+   union {
+      uint32_t h, height;
+   };
+   union {
+      uint32_t d, depth;
+   };
+   union {
+      uint32_t a, array_len;
+   };
 };
 
 /**
@@ -1719,18 +1737,18 @@ struct isl_surf {
 };
 
 struct isl_swizzle {
-   enum isl_channel_select r:4;
-   enum isl_channel_select g:4;
-   enum isl_channel_select b:4;
-   enum isl_channel_select a:4;
+   enum isl_channel_select r : 4;
+   enum isl_channel_select g : 4;
+   enum isl_channel_select b : 4;
+   enum isl_channel_select a : 4;
 };
 
-#define ISL_SWIZZLE(R, G, B, A) ((struct isl_swizzle) { \
-      .r = ISL_CHANNEL_SELECT_##R, \
-      .g = ISL_CHANNEL_SELECT_##G, \
-      .b = ISL_CHANNEL_SELECT_##B, \
-      .a = ISL_CHANNEL_SELECT_##A, \
-   })
+#define ISL_SWIZZLE(R, G, B, A) ((struct isl_swizzle){ \
+   .r = ISL_CHANNEL_SELECT_##R,                        \
+   .g = ISL_CHANNEL_SELECT_##G,                        \
+   .b = ISL_CHANNEL_SELECT_##B,                        \
+   .a = ISL_CHANNEL_SELECT_##A,                        \
+})
 
 #define ISL_SWIZZLE_IDENTITY ISL_SWIZZLE(RED, GREEN, BLUE, ALPHA)
 
@@ -2008,12 +2026,12 @@ enum isl_surf_param {
  * entries [most of them except when we're doing untyped surface
  * access] will be removed by the uniform packing pass.
  */
-#define ISL_IMAGE_PARAM_OFFSET_OFFSET           0
-#define ISL_IMAGE_PARAM_SIZE_OFFSET             4
-#define ISL_IMAGE_PARAM_STRIDE_OFFSET           8
-#define ISL_IMAGE_PARAM_TILING_OFFSET           12
-#define ISL_IMAGE_PARAM_SWIZZLING_OFFSET        16
-#define ISL_IMAGE_PARAM_SIZE                    20
+#define ISL_IMAGE_PARAM_OFFSET_OFFSET    0
+#define ISL_IMAGE_PARAM_SIZE_OFFSET      4
+#define ISL_IMAGE_PARAM_STRIDE_OFFSET    8
+#define ISL_IMAGE_PARAM_TILING_OFFSET    12
+#define ISL_IMAGE_PARAM_SWIZZLING_OFFSET 16
+#define ISL_IMAGE_PARAM_SIZE             20
 
 struct isl_image_param {
    /** Offset applied to the X and Y surface coordinates. */
@@ -2068,7 +2086,7 @@ isl_get_sampler_clear_field_offset(const struct intel_device_info *devinfo,
 /**
  * :returns: The isl_format_layout for the given isl_format
  */
-static inline const struct isl_format_layout * ATTRIBUTE_CONST
+static inline const struct isl_format_layout *ATTRIBUTE_CONST
 isl_format_get_layout(enum isl_format fmt)
 {
    assert(fmt != ISL_FORMAT_UNSUPPORTED);
@@ -2078,7 +2096,7 @@ isl_format_get_layout(enum isl_format fmt)
 
 bool isl_format_is_valid(enum isl_format);
 
-static inline const char * ATTRIBUTE_CONST
+static inline const char *ATTRIBUTE_CONST
 isl_format_get_name(enum isl_format fmt)
 {
    assert(fmt != ISL_FORMAT_UNSUPPORTED);
@@ -2086,7 +2104,7 @@ isl_format_get_name(enum isl_format fmt)
    return isl_format_names + isl_format_name_offsets[fmt];
 }
 
-static inline const char * ATTRIBUTE_CONST
+static inline const char *ATTRIBUTE_CONST
 isl_format_get_short_name(enum isl_format fmt)
 {
    return isl_format_get_name(fmt) + 11 /* ISL_FORMAT_ */;
@@ -2332,7 +2350,7 @@ static inline enum isl_tiling
 isl_tiling_flag_to_enum(isl_tiling_flags_t flag)
 {
    assert(__builtin_popcount(flag) == 1);
-   return (enum isl_tiling) (__builtin_ffs(flag) - 1);
+   return (enum isl_tiling)(__builtin_ffs(flag) - 1);
 }
 
 static inline bool
@@ -2358,7 +2376,6 @@ isl_tiling_to_i915_tiling(enum isl_tiling tiling);
 
 enum isl_tiling
 isl_tiling_from_i915_tiling(uint32_t tiling);
-
 
 /**
  * Return an isl_aux_state to describe an auxiliary surface that is either
@@ -2484,9 +2501,9 @@ isl_aux_state_has_valid_aux(enum isl_aux_state state)
 
 extern const struct isl_drm_modifier_info isl_drm_modifier_info_list[];
 
-#define isl_drm_modifier_info_for_each(__info) \
+#define isl_drm_modifier_info_for_each(__info)                                   \
    for (const struct isl_drm_modifier_info *__info = isl_drm_modifier_info_list; \
-        __info->modifier != DRM_FORMAT_MOD_INVALID; \
+        __info->modifier != DRM_FORMAT_MOD_INVALID;                              \
         ++__info)
 
 /* According to drm_fourcc.h, the clear color pitch is ignored on MTL but it
@@ -2494,7 +2511,7 @@ extern const struct isl_drm_modifier_info isl_drm_modifier_info_list[];
  */
 #define ISL_DRM_CC_PLANE_PITCH_B 64
 
-const struct isl_drm_modifier_info * ATTRIBUTE_CONST
+const struct isl_drm_modifier_info *ATTRIBUTE_CONST
 isl_drm_modifier_get_info(uint64_t modifier);
 
 static inline bool
@@ -2573,8 +2590,7 @@ isl_drm_modifier_get_default_aux_state(uint64_t modifier)
 
    assert(mod_info->supports_render_compression !=
           mod_info->supports_media_compression);
-   return mod_info->supports_clear_color ? ISL_AUX_STATE_COMPRESSED_CLEAR :
-                                           ISL_AUX_STATE_COMPRESSED_NO_CLEAR;
+   return mod_info->supports_clear_color ? ISL_AUX_STATE_COMPRESSED_CLEAR : ISL_AUX_STATE_COMPRESSED_NO_CLEAR;
 }
 
 /**
@@ -2652,7 +2668,7 @@ isl_surf_info_is_z32_float(const struct isl_surf_init_info *info)
 static inline struct isl_extent2d
 isl_extent2d(uint32_t width, uint32_t height)
 {
-   struct isl_extent2d e = { { 0 } };
+   struct isl_extent2d e = {{0}};
 
    e.width = width;
    e.height = height;
@@ -2663,7 +2679,7 @@ isl_extent2d(uint32_t width, uint32_t height)
 static inline struct isl_extent3d
 isl_extent3d(uint32_t width, uint32_t height, uint32_t depth)
 {
-   struct isl_extent3d e = { { 0 } };
+   struct isl_extent3d e = {{0}};
 
    e.width = width;
    e.height = height;
@@ -2676,7 +2692,7 @@ static inline struct isl_extent4d
 isl_extent4d(uint32_t width, uint32_t height, uint32_t depth,
              uint32_t array_len)
 {
-   struct isl_extent4d e = { { 0 } };
+   struct isl_extent4d e = {{0}};
 
    e.width = width;
    e.height = height;
@@ -2707,8 +2723,8 @@ isl_swizzle_is_identity_for_format(enum isl_format format,
 {
    const struct isl_format_layout *layout = isl_format_get_layout(format);
 
-#define channel_id_or_zero(name, ID)                 \
-   (swizzle.name == ISL_CHANNEL_SELECT_##ID ||       \
+#define channel_id_or_zero(name, ID)           \
+   (swizzle.name == ISL_CHANNEL_SELECT_##ID || \
     layout->channels.name.bits == 0)
    return channel_id_or_zero(r, RED) &&
           channel_id_or_zero(g, GREEN) &&
@@ -2726,15 +2742,15 @@ isl_swizzle_compose(struct isl_swizzle first, struct isl_swizzle second);
 struct isl_swizzle
 isl_swizzle_invert(struct isl_swizzle swizzle);
 
-#define MOCS_GET_INDEX(mocs) ((mocs) >> 1)
+#define MOCS_GET_INDEX(mocs)      ((mocs) >> 1)
 #define MOCS_GET_ENCRYPT_EN(mocs) ((mocs) & (1 << 0))
 
 uint32_t isl_mocs(const struct isl_device *dev, isl_surf_usage_flags_t usage,
                   bool external);
 
 #define isl_surf_init(dev, surf, ...) \
-   isl_surf_init_s((dev), (surf), \
-                   &(struct isl_surf_init_info) {  __VA_ARGS__ });
+   isl_surf_init_s((dev), (surf),     \
+                   &(struct isl_surf_init_info){__VA_ARGS__});
 
 bool
 isl_surf_init_s(const struct isl_device *dev,
@@ -2820,29 +2836,29 @@ isl_surf_get_ccs_surf(const struct isl_device *dev,
 #define ISL_MAIN_TO_CCS_SIZE_RATIO_XE 256
 
 #define isl_surf_fill_state(dev, state, ...) \
-   (dev)->surf_fill_state_s(dev, state, \
-                         &(struct isl_surf_fill_state_info) {  __VA_ARGS__ });
+   (dev)->surf_fill_state_s(dev, state,      \
+                            &(struct isl_surf_fill_state_info){__VA_ARGS__});
 
 #define isl_surf_fill_state_s(dev, state, info) \
    (dev)->surf_fill_state_s(dev, state, info)
 
 #define isl_buffer_fill_state(dev, state, ...) \
-   (dev)->buffer_fill_state_s(dev, state, \
-                              &(struct isl_buffer_fill_state_info) {  __VA_ARGS__ });
+   (dev)->buffer_fill_state_s(dev, state,      \
+                              &(struct isl_buffer_fill_state_info){__VA_ARGS__});
 
 #define isl_buffer_fill_state_s(dev, state, info) \
    (dev)->buffer_fill_state_s(dev, state, info);
 
 #define isl_null_fill_state(dev, state, ...) \
-   (dev)->null_fill_state_s(dev, state, \
-                            &(struct isl_null_fill_state_info) {  __VA_ARGS__ });
+   (dev)->null_fill_state_s(dev, state,      \
+                            &(struct isl_null_fill_state_info){__VA_ARGS__});
 
 #define isl_null_fill_state_s(dev, state, info) \
    (dev)->null_fill_state_s(dev, state, info);
 
 #define isl_emit_depth_stencil_hiz(dev, batch, ...) \
-   (dev)->emit_depth_stencil_hiz_s(dev, batch, \
-                                   &(struct isl_depth_stencil_hiz_emit_info) {  __VA_ARGS__ })
+   (dev)->emit_depth_stencil_hiz_s(dev, batch,      \
+                                   &(struct isl_depth_stencil_hiz_emit_info){__VA_ARGS__})
 
 #define isl_emit_depth_stencil_hiz_s(dev, batch, info) \
    (dev)->emit_depth_stencil_hiz_s(dev, batch, info)

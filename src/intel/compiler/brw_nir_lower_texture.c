@@ -191,17 +191,32 @@ pack_offset(nir_builder *b, nir_tex_instr *tex, bool pack_6bits_offsets)
    const unsigned num_components =
       nir_tex_instr_src_size(tex, offset_index);
 
-   static const unsigned bits4_bits[] = { 4, 4, 4, };
-   static const unsigned bits6_bits[] = { 6, 6, 0, };
+   static const unsigned bits4_bits[] = {
+      4,
+      4,
+      4,
+   };
+   static const unsigned bits6_bits[] = {
+      6,
+      6,
+      0,
+   };
 
    offset = nir_pad_vector_imm_int(b, offset, 0, num_components);
    offset = nir_format_clamp_sint(
       b, offset, pack_6bits_offsets ? bits6_bits : bits4_bits);
 
-   static const unsigned bits4_offsets[] = { 8, 4, 0, };
-   static const unsigned bits6_offsets[] = { 0, 6, 0, };
-   const unsigned *comp_bits_offsets = pack_6bits_offsets ?
-      bits6_offsets : bits4_offsets;
+   static const unsigned bits4_offsets[] = {
+      8,
+      4,
+      0,
+   };
+   static const unsigned bits6_offsets[] = {
+      0,
+      6,
+      0,
+   };
+   const unsigned *comp_bits_offsets = pack_6bits_offsets ? bits6_offsets : bits4_offsets;
    const unsigned value_mask = pack_6bits_offsets ? 0x3f : 0xf;
 
    nir_def *packed_offset = NULL;

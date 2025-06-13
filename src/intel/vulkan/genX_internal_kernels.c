@@ -9,26 +9,26 @@
 #include "compiler/nir/nir_serialize.h"
 
 #if GFX_VERx10 == 90
-# include "intel_gfx90_shaders_binding.h"
+#include "intel_gfx90_shaders_binding.h"
 #elif GFX_VERx10 == 110
-# include "intel_gfx110_shaders_binding.h"
+#include "intel_gfx110_shaders_binding.h"
 #elif GFX_VERx10 == 120
-# include "intel_gfx120_shaders_binding.h"
+#include "intel_gfx120_shaders_binding.h"
 #elif GFX_VERx10 == 125
-# include "intel_gfx125_shaders_binding.h"
+#include "intel_gfx125_shaders_binding.h"
 #elif GFX_VERx10 == 200
-# include "intel_gfx200_shaders_binding.h"
+#include "intel_gfx200_shaders_binding.h"
 #elif GFX_VERx10 == 300
-# include "intel_gfx300_shaders_binding.h"
+#include "intel_gfx300_shaders_binding.h"
 #else
-# error "Unsupported generation"
+#error "Unsupported generation"
 #endif
 
 #include "genxml/gen_macros.h"
 
-#define load_param(b, bit_size, struct_name, field_name)          \
-   nir_load_uniform(b, 1, bit_size, nir_imm_int(b, 0),            \
-                    .base = offsetof(struct_name, field_name),   \
+#define load_param(b, bit_size, struct_name, field_name)       \
+   nir_load_uniform(b, 1, bit_size, nir_imm_int(b, 0),         \
+                    .base = offsetof(struct_name, field_name), \
                     .range = bit_size / 8)
 
 static nir_def *
@@ -84,8 +84,7 @@ genX(call_internal_shader)(nir_builder *b, enum anv_internal_kernel_name shader_
          load_param(b, 32, struct anv_query_copy_params, query_stride),
          load_param(b, 32, struct anv_query_copy_params, num_items),
          load_param(b, 32, struct anv_query_copy_params, flags),
-         shader_name == ANV_INTERNAL_KERNEL_COPY_QUERY_RESULTS_COMPUTE ?
-         load_compute_index(b) : load_fragment_index(b));
+         shader_name == ANV_INTERNAL_KERNEL_COPY_QUERY_RESULTS_COMPUTE ? load_compute_index(b) : load_fragment_index(b));
       return sizeof(struct anv_query_copy_params);
 
    case ANV_INTERNAL_KERNEL_MEMCPY_COMPUTE:

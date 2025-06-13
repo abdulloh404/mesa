@@ -37,21 +37,66 @@
 #include "isl/isl.h"
 
 const struct debug_control usages_control[] = {
-   { "rt",          ISL_SURF_USAGE_RENDER_TARGET_BIT, },
-   { "depth",       ISL_SURF_USAGE_DEPTH_BIT, },
-   { "stencil",     ISL_SURF_USAGE_STENCIL_BIT, },
-   { "texture",     ISL_SURF_USAGE_TEXTURE_BIT, },
-   { "cube",        ISL_SURF_USAGE_CUBE_BIT, },
-   { "disable-aux", ISL_SURF_USAGE_DISABLE_AUX_BIT, },
-   { "display",     ISL_SURF_USAGE_DISPLAY_BIT, },
-   { "storage",     ISL_SURF_USAGE_STORAGE_BIT, },
-   { "hiz",         ISL_SURF_USAGE_HIZ_BIT, },
-   { "mcs",         ISL_SURF_USAGE_MCS_BIT, },
-   { "ccs",         ISL_SURF_USAGE_CCS_BIT, },
-   { "vertex",      ISL_SURF_USAGE_VERTEX_BUFFER_BIT, },
-   { "index",       ISL_SURF_USAGE_INDEX_BUFFER_BIT, },
-   { "constant",    ISL_SURF_USAGE_CONSTANT_BUFFER_BIT, },
-   { "cpb",         ISL_SURF_USAGE_CPB_BIT, },
+   {
+      "rt",
+      ISL_SURF_USAGE_RENDER_TARGET_BIT,
+   },
+   {
+      "depth",
+      ISL_SURF_USAGE_DEPTH_BIT,
+   },
+   {
+      "stencil",
+      ISL_SURF_USAGE_STENCIL_BIT,
+   },
+   {
+      "texture",
+      ISL_SURF_USAGE_TEXTURE_BIT,
+   },
+   {
+      "cube",
+      ISL_SURF_USAGE_CUBE_BIT,
+   },
+   {
+      "disable-aux",
+      ISL_SURF_USAGE_DISABLE_AUX_BIT,
+   },
+   {
+      "display",
+      ISL_SURF_USAGE_DISPLAY_BIT,
+   },
+   {
+      "storage",
+      ISL_SURF_USAGE_STORAGE_BIT,
+   },
+   {
+      "hiz",
+      ISL_SURF_USAGE_HIZ_BIT,
+   },
+   {
+      "mcs",
+      ISL_SURF_USAGE_MCS_BIT,
+   },
+   {
+      "ccs",
+      ISL_SURF_USAGE_CCS_BIT,
+   },
+   {
+      "vertex",
+      ISL_SURF_USAGE_VERTEX_BUFFER_BIT,
+   },
+   {
+      "index",
+      ISL_SURF_USAGE_INDEX_BUFFER_BIT,
+   },
+   {
+      "constant",
+      ISL_SURF_USAGE_CONSTANT_BUFFER_BIT,
+   },
+   {
+      "cpb",
+      ISL_SURF_USAGE_CPB_BIT,
+   },
 };
 
 static void
@@ -85,32 +130,31 @@ main(int argc, char *argv[])
    int c, i;
    bool help = false;
    const struct option isl_opts[] = {
-      { "help",         no_argument,       (int *) &help,               true },
-      { "platform",     required_argument, NULL,                        'p' },
-      { "dimension",    required_argument, NULL,                        'D' },
-      { "format",       required_argument, NULL,                        'f' },
-      { "width",        required_argument, NULL,                        'w' },
-      { "height",       required_argument, NULL,                        'h' },
-      { "depth",        required_argument, NULL,                        'd' },
-      { "array",        required_argument, NULL,                        'a' },
-      { "samples",      required_argument, NULL,                        's' },
-      { "levels",       required_argument, NULL,                        'l' },
-      { "pitch",        required_argument, NULL,                        'P' },
-      { "usages",       required_argument, NULL,                        'u' },
-      { "list-formats",       no_argument, NULL,                        'F' },
-      { NULL,         0,                 NULL,                          0 }
-   };
+      {"help", no_argument, (int *)&help, true},
+      {"platform", required_argument, NULL, 'p'},
+      {"dimension", required_argument, NULL, 'D'},
+      {"format", required_argument, NULL, 'f'},
+      {"width", required_argument, NULL, 'w'},
+      {"height", required_argument, NULL, 'h'},
+      {"depth", required_argument, NULL, 'd'},
+      {"array", required_argument, NULL, 'a'},
+      {"samples", required_argument, NULL, 's'},
+      {"levels", required_argument, NULL, 'l'},
+      {"pitch", required_argument, NULL, 'P'},
+      {"usages", required_argument, NULL, 'u'},
+      {"list-formats", no_argument, NULL, 'F'},
+      {NULL, 0, NULL, 0}};
 
-   const char *platform          = "tgl";
-   enum isl_surf_dim dimension   = ISL_SURF_DIM_2D;
-   enum isl_format format        = ISL_FORMAT_R8G8B8A8_UNORM;
-   uint32_t width                = 1;
-   uint32_t height               = 1;
-   uint32_t depth                = 1;
-   uint32_t array                = 1;
-   uint32_t samples              = 1;
-   uint32_t levels               = 1;
-   uint32_t row_pitch            = 0;
+   const char *platform = "tgl";
+   enum isl_surf_dim dimension = ISL_SURF_DIM_2D;
+   enum isl_format format = ISL_FORMAT_R8G8B8A8_UNORM;
+   uint32_t width = 1;
+   uint32_t height = 1;
+   uint32_t depth = 1;
+   uint32_t array = 1;
+   uint32_t samples = 1;
+   uint32_t levels = 1;
+   uint32_t row_pitch = 0;
    isl_surf_usage_flags_t usages = ISL_SURF_USAGE_RENDER_TARGET_BIT | ISL_SURF_USAGE_TEXTURE_BIT;
 
    i = 0;
@@ -225,7 +269,7 @@ main(int argc, char *argv[])
    printf("  phys_level0_sa:      %ux%ux%ux%u\n", _4d_vals(surf.phys_level0_sa));
    printf("  levels:              %u\n", surf.levels);
    printf("  samples:             %ux\n", surf.samples);
-   printf("  size_B:              %"PRIu64"\n", surf.size_B);
+   printf("  size_B:              %" PRIu64 "\n", surf.size_B);
    printf("  alignment_B:         %u\n", surf.alignment_B);
    printf("  row_pitch_B:         %u\n", surf.row_pitch_B);
    printf("  array_pitch_el_rows: %u\n", surf.array_pitch_el_rows);

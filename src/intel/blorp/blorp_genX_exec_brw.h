@@ -164,62 +164,61 @@ _blorp_combine_address(struct blorp_batch *batch, void *location,
    }
 }
 
-#define __gen_address_type struct blorp_address
-#define __gen_user_data struct blorp_batch
+#define __gen_address_type    struct blorp_address
+#define __gen_user_data       struct blorp_batch
 #define __gen_combine_address _blorp_combine_address
 
 #include "genxml/genX_pack.h"
 #include "common/intel_genX_state_brw.h"
 
-#define _blorp_cmd_length(cmd) cmd ## _length
-#define _blorp_cmd_length_bias(cmd) cmd ## _length_bias
-#define _blorp_cmd_header(cmd) cmd ## _header
-#define _blorp_cmd_pack(cmd) cmd ## _pack
+#define _blorp_cmd_length(cmd)      cmd##_length
+#define _blorp_cmd_length_bias(cmd) cmd##_length_bias
+#define _blorp_cmd_header(cmd)      cmd##_header
+#define _blorp_cmd_pack(cmd)        cmd##_pack
 
-#define blorp_emit(batch, cmd, name)                              \
-   for (struct cmd name = { _blorp_cmd_header(cmd) },             \
-        *_dst = blorp_emit_dwords(batch, _blorp_cmd_length(cmd)); \
-        __builtin_expect(_dst != NULL, 1);                        \
-        _blorp_cmd_pack(cmd)(batch, (void *)_dst, &name),         \
-        _dst = NULL)
+#define blorp_emit(batch, cmd, name)                                         \
+   for (struct cmd name = {_blorp_cmd_header(cmd)},                          \
+                   *_dst = blorp_emit_dwords(batch, _blorp_cmd_length(cmd)); \
+        __builtin_expect(_dst != NULL, 1);                                   \
+        _blorp_cmd_pack(cmd)(batch, (void *)_dst, &name),                    \
+                   _dst = NULL)
 
-#define blorp_emitn(batch, cmd, n, ...) ({                  \
-      uint32_t *_dw = blorp_emit_dwords(batch, n);          \
-      if (_dw) {                                            \
-         struct cmd template = {                            \
-            _blorp_cmd_header(cmd),                         \
-            .DWordLength = n - _blorp_cmd_length_bias(cmd), \
-            __VA_ARGS__                                     \
-         };                                                 \
-         _blorp_cmd_pack(cmd)(batch, _dw, &template);       \
-      }                                                     \
-      _dw ? _dw + 1 : NULL; /* Array starts at dw[1] */     \
-   })
+#define blorp_emitn(batch, cmd, n, ...) ({               \
+   uint32_t *_dw = blorp_emit_dwords(batch, n);          \
+   if (_dw) {                                            \
+      struct cmd template = {                            \
+         _blorp_cmd_header(cmd),                         \
+         .DWordLength = n - _blorp_cmd_length_bias(cmd), \
+         __VA_ARGS__};                                   \
+      _blorp_cmd_pack(cmd)(batch, _dw, &template);       \
+   }                                                     \
+   _dw ? _dw + 1 : NULL; /* Array starts at dw[1] */     \
+})
 
 #define STRUCT_ZERO(S) ({ struct S t; memset(&t, 0, sizeof(t)); t; })
 
-#define blorp_context_upload_dynamic(context, state, name,              \
-                                     align, dynamic_name)               \
-   for (struct state name = STRUCT_ZERO(state), *_dst = &name;          \
-        _dst != NULL;                                                   \
-        ({                                                              \
-           uint32_t _dw[_blorp_cmd_length(state)];                      \
-           _blorp_cmd_pack(state)(NULL, (void *)_dw, &name);            \
-           context->upload_dynamic_state(context, _dw,                  \
-                                         _blorp_cmd_length(state) * 4,  \
-                                         align, dynamic_name);          \
-           _dst = NULL;                                                 \
+#define blorp_context_upload_dynamic(context, state, name,             \
+                                     align, dynamic_name)              \
+   for (struct state name = STRUCT_ZERO(state), *_dst = &name;         \
+        _dst != NULL;                                                  \
+        ({                                                             \
+           uint32_t _dw[_blorp_cmd_length(state)];                     \
+           _blorp_cmd_pack(state)(NULL, (void *)_dw, &name);           \
+           context->upload_dynamic_state(context, _dw,                 \
+                                         _blorp_cmd_length(state) * 4, \
+                                         align, dynamic_name);         \
+           _dst = NULL;                                                \
         }))
 
-#define blorp_emit_dynamic(batch, state, name, align, offset)           \
-   for (struct state name = STRUCT_ZERO(state),                         \
-        *_dst = blorp_alloc_dynamic_state(batch,                   \
-                                          _blorp_cmd_length(state) * 4, \
-                                          align, offset);               \
-        __builtin_expect(_dst != NULL, 1);                              \
-        _blorp_cmd_pack(state)(batch, (void *)_dst, &name),             \
-        blorp_flush_range(batch, _dst, _blorp_cmd_length(state) * 4),   \
-        _dst = NULL)
+#define blorp_emit_dynamic(batch, state, name, align, offset)                        \
+   for (struct state name = STRUCT_ZERO(state),                                      \
+                     *_dst = blorp_alloc_dynamic_state(batch,                        \
+                                                       _blorp_cmd_length(state) * 4, \
+                                                       align, offset);               \
+        __builtin_expect(_dst != NULL, 1);                                           \
+        _blorp_cmd_pack(state)(batch, (void *)_dst, &name),                          \
+                     blorp_flush_range(batch, _dst, _blorp_cmd_length(state) * 4),   \
+                     _dst = NULL)
 
 /* 3DSTATE_URB
  * 3DSTATE_URB_VS
@@ -272,7 +271,7 @@ emit_urb_config(struct blorp_batch *batch,
    const unsigned vs_entry_size = DIV_ROUND_UP(total_needed, 64);
 
    struct intel_urb_config urb_cfg = {
-      .size = { vs_entry_size, 1, 1, 1 },
+      .size = {vs_entry_size, 1, 1, 1},
    };
 
    bool constrained;
@@ -286,28 +285,30 @@ emit_urb_config(struct blorp_batch *batch,
 
    for (int i = 0; i <= MESA_SHADER_GEOMETRY; i++) {
 #if GFX_VER >= 12
-      blorp_emit(batch, GENX(3DSTATE_URB_ALLOC_VS), urb) {
-         urb._3DCommandSubOpcode            += i;
-         urb.VSURBEntryAllocationSize        = urb_cfg.size[i] - 1;
-         urb.VSURBStartingAddressSlice0      = urb_cfg.start[i];
-         urb.VSURBStartingAddressSliceN      = urb_cfg.start[i];
-         urb.VSNumberofURBEntriesSlice0      = urb_cfg.entries[i];
-         urb.VSNumberofURBEntriesSliceN      = urb_cfg.entries[i];
+      blorp_emit (batch, GENX(3DSTATE_URB_ALLOC_VS), urb) {
+         urb._3DCommandSubOpcode += i;
+         urb.VSURBEntryAllocationSize = urb_cfg.size[i] - 1;
+         urb.VSURBStartingAddressSlice0 = urb_cfg.start[i];
+         urb.VSURBStartingAddressSliceN = urb_cfg.start[i];
+         urb.VSNumberofURBEntriesSlice0 = urb_cfg.entries[i];
+         urb.VSNumberofURBEntriesSliceN = urb_cfg.entries[i];
       }
 #else
-      blorp_emit(batch, GENX(3DSTATE_URB_VS), urb) {
-         urb._3DCommandSubOpcode      += i;
-         urb.VSURBStartingAddress      = urb_cfg.start[i];
-         urb.VSURBEntryAllocationSize  = urb_cfg.size[i] - 1;
-         urb.VSNumberofURBEntries      = urb_cfg.entries[i];
+      blorp_emit (batch, GENX(3DSTATE_URB_VS), urb) {
+         urb._3DCommandSubOpcode += i;
+         urb.VSURBStartingAddress = urb_cfg.start[i];
+         urb.VSURBEntryAllocationSize = urb_cfg.size[i] - 1;
+         urb.VSNumberofURBEntries = urb_cfg.entries[i];
       }
 #endif
    }
 
    if (batch->blorp->config.use_mesh_shading) {
 #if GFX_VERx10 >= 125
-      blorp_emit(batch, GENX(3DSTATE_URB_ALLOC_MESH), zero);
-      blorp_emit(batch, GENX(3DSTATE_URB_ALLOC_TASK), zero);
+      blorp_emit (batch, GENX(3DSTATE_URB_ALLOC_MESH), zero)
+         ;
+      blorp_emit (batch, GENX(3DSTATE_URB_ALLOC_TASK), zero)
+         ;
 #endif
    }
 }
@@ -325,9 +326,15 @@ blorp_emit_vertex_data(struct blorp_batch *batch,
                        uint32_t *size)
 {
    const float vertices[] = {
-      /* v0 */ (float)params->x1, (float)params->y1, params->z,
-      /* v1 */ (float)params->x0, (float)params->y1, params->z,
-      /* v2 */ (float)params->x0, (float)params->y0, params->z,
+      /* v0 */ (float)params->x1,
+      (float)params->y1,
+      params->z,
+      /* v1 */ (float)params->x0,
+      (float)params->y1,
+      params->z,
+      /* v2 */ (float)params->x0,
+      (float)params->y0,
+      params->z,
    };
 
    void *data = blorp_alloc_vertex_buffer(batch, sizeof(vertices), addr);
@@ -407,7 +414,7 @@ blorp_emit_input_varying_data(struct blorp_batch *batch,
 }
 
 static void
-blorp_fill_vertex_buffer_state(struct GENX(VERTEX_BUFFER_STATE) *vb,
+blorp_fill_vertex_buffer_state(struct GENX(VERTEX_BUFFER_STATE) * vb,
                                unsigned idx,
                                struct blorp_address addr, uint32_t size,
                                uint32_t stride)
@@ -450,7 +457,8 @@ blorp_emit_vertex_buffers(struct blorp_batch *batch,
       return;
 
    for (unsigned i = 0; i < num_vbs; i++) {
-      GENX(VERTEX_BUFFER_STATE_pack)(batch, dw, &vb[i]);
+      GENX(VERTEX_BUFFER_STATE_pack)
+      (batch, dw, &vb[i]);
       dw += GENX(VERTEX_BUFFER_STATE_length);
    }
 }
@@ -515,7 +523,7 @@ blorp_emit_vertex_elements(struct blorp_batch *batch,
     */
    unsigned slot = 0;
 
-   ve[slot] = (struct GENX(VERTEX_ELEMENT_STATE)) {
+   ve[slot] = (struct GENX(VERTEX_ELEMENT_STATE)){
       .VertexBufferIndex = 1,
       .Valid = true,
       .SourceElementFormat = ISL_FORMAT_R32G32B32A32_FLOAT,
@@ -532,7 +540,7 @@ blorp_emit_vertex_elements(struct blorp_batch *batch,
    };
    slot++;
 
-   ve[slot] = (struct GENX(VERTEX_ELEMENT_STATE)) {
+   ve[slot] = (struct GENX(VERTEX_ELEMENT_STATE)){
       .VertexBufferIndex = 0,
       .Valid = true,
       .SourceElementFormat = ISL_FORMAT_R32G32B32_FLOAT,
@@ -545,7 +553,7 @@ blorp_emit_vertex_elements(struct blorp_batch *batch,
    slot++;
 
    for (unsigned i = 0; i < num_varyings; ++i) {
-      ve[slot] = (struct GENX(VERTEX_ELEMENT_STATE)) {
+      ve[slot] = (struct GENX(VERTEX_ELEMENT_STATE)){
          .VertexBufferIndex = 1,
          .Valid = true,
          .SourceElementFormat = ISL_FORMAT_R32G32B32A32_FLOAT,
@@ -565,36 +573,38 @@ blorp_emit_vertex_elements(struct blorp_batch *batch,
       return;
 
    for (unsigned i = 0; i < num_elements; i++) {
-      GENX(VERTEX_ELEMENT_STATE_pack)(batch, dw, &ve[i]);
+      GENX(VERTEX_ELEMENT_STATE_pack)
+      (batch, dw, &ve[i]);
       dw += GENX(VERTEX_ELEMENT_STATE_length);
    }
 
-   blorp_emit(batch, GENX(3DSTATE_VF_STATISTICS), vf) {
+   blorp_emit (batch, GENX(3DSTATE_VF_STATISTICS), vf) {
       vf.StatisticsEnable = false;
    }
 
    /* Overwrite Render Target Array Index (2nd dword) in the VUE header with
     * primitive instance identifier. This is used for layered clears.
     */
-   blorp_emit(batch, GENX(3DSTATE_VF_SGVS), sgvs) {
+   blorp_emit (batch, GENX(3DSTATE_VF_SGVS), sgvs) {
       sgvs.InstanceIDEnable = true;
       sgvs.InstanceIDComponentNumber = COMP_1;
       sgvs.InstanceIDElementOffset = 0;
    }
 
 #if GFX_VER >= 11
-   blorp_emit(batch, GENX(3DSTATE_VF_SGVS_2), sgvs);
+   blorp_emit (batch, GENX(3DSTATE_VF_SGVS_2), sgvs)
+      ;
 #endif
 
    for (unsigned i = 0; i < num_elements; i++) {
-      blorp_emit(batch, GENX(3DSTATE_VF_INSTANCING), vf) {
+      blorp_emit (batch, GENX(3DSTATE_VF_INSTANCING), vf) {
          vf.VertexElementIndex = i;
          vf.InstancingEnable = false;
       }
    }
 
    if (batch->flags & BLORP_BATCH_EMIT_3DSTATE_VF) {
-      blorp_emit(batch, GENX(3DSTATE_VF), vf) {
+      blorp_emit (batch, GENX(3DSTATE_VF), vf) {
 #if GFX_VERx10 >= 125
          /* Blorp shaders have no requirements that we need to disable geometry
           * distribution.
@@ -605,7 +615,7 @@ blorp_emit_vertex_elements(struct blorp_batch *batch,
       }
    }
 
-   blorp_emit(batch, GENX(3DSTATE_VF_TOPOLOGY), topo) {
+   blorp_emit (batch, GENX(3DSTATE_VF_TOPOLOGY), topo) {
       topo.PrimitiveTopologyType = _3DPRIM_RECTLIST;
    }
 }
@@ -622,15 +632,14 @@ blorp_emit_cc_viewport(struct blorp_batch *batch)
    if (GFX_VER != 9 && batch->blorp->config.use_cached_dynamic_states) {
       cc_vp_offset = blorp_get_dynamic_state(batch, BLORP_DYNAMIC_STATE_CC_VIEWPORT);
    } else {
-      blorp_emit_dynamic(batch, GENX(CC_VIEWPORT), vp, 32, &cc_vp_offset) {
-         vp.MinimumDepth = batch->blorp->config.use_unrestricted_depth_range ?
-                           -FLT_MAX : 0.0f;
-         vp.MaximumDepth = batch->blorp->config.use_unrestricted_depth_range ?
-                           FLT_MAX : 1.0f;
+      blorp_emit_dynamic(batch, GENX(CC_VIEWPORT), vp, 32, &cc_vp_offset)
+      {
+         vp.MinimumDepth = batch->blorp->config.use_unrestricted_depth_range ? -FLT_MAX : 0.0f;
+         vp.MaximumDepth = batch->blorp->config.use_unrestricted_depth_range ? FLT_MAX : 1.0f;
       }
    }
 
-   blorp_emit(batch, GENX(3DSTATE_VIEWPORT_STATE_POINTERS_CC), vsp) {
+   blorp_emit (batch, GENX(3DSTATE_VIEWPORT_STATE_POINTERS_CC), vsp) {
       vsp.CCViewportPointer = cc_vp_offset;
    }
 
@@ -641,7 +650,8 @@ static uint32_t
 blorp_emit_sampler_state(struct blorp_batch *batch)
 {
    uint32_t offset;
-   blorp_emit_dynamic(batch, GENX(SAMPLER_STATE), sampler, 32, &offset) {
+   blorp_emit_dynamic(batch, GENX(SAMPLER_STATE), sampler, 32, &offset)
+   {
       sampler.MipModeFilter = MIPFILTER_NONE;
       sampler.MagModeFilter = MAPFILTER_LINEAR;
       sampler.MinModeFilter = MAPFILTER_LINEAR;
@@ -666,11 +676,9 @@ blorp_emit_sampler_state(struct blorp_batch *batch)
 UNUSED static uint32_t
 blorp_emit_sampler_state_ps(struct blorp_batch *batch)
 {
-   uint32_t offset = batch->blorp->config.use_cached_dynamic_states ?
-      blorp_get_dynamic_state(batch, BLORP_DYNAMIC_STATE_SAMPLER) :
-      blorp_emit_sampler_state(batch);
+   uint32_t offset = batch->blorp->config.use_cached_dynamic_states ? blorp_get_dynamic_state(batch, BLORP_DYNAMIC_STATE_SAMPLER) : blorp_emit_sampler_state(batch);
 
-   blorp_emit(batch, GENX(3DSTATE_SAMPLER_STATE_POINTERS_PS), ssp) {
+   blorp_emit (batch, GENX(3DSTATE_SAMPLER_STATE_POINTERS_PS), ssp) {
       ssp.PointertoPSSamplerState = offset;
    }
 
@@ -687,7 +695,7 @@ blorp_emit_vs_config(struct blorp_batch *batch,
    assert(!vs_prog_data || GFX_VER < 11 ||
           vs_prog_data->base.dispatch_mode == INTEL_DISPATCH_MODE_SIMD8);
 
-   blorp_emit(batch, GENX(3DSTATE_VS), vs) {
+   blorp_emit (batch, GENX(3DSTATE_VS), vs) {
       if (vs_prog_data) {
          assert(vs_prog_data->base.base.total_scratch == 0);
 
@@ -742,17 +750,17 @@ blorp_emit_sf_config(struct blorp_batch *batch,
     *     (rendering rectangle (RECTLIST) objects.
     */
 
-   blorp_emit(batch, GENX(3DSTATE_SF), sf) {
+   blorp_emit (batch, GENX(3DSTATE_SF), sf) {
 #if GFX_VER >= 12
       sf.DerefBlockSize = urb_deref_block_size;
 #endif
    }
 
-   blorp_emit(batch, GENX(3DSTATE_RASTER), raster) {
+   blorp_emit (batch, GENX(3DSTATE_RASTER), raster) {
       raster.CullMode = CULLMODE_NONE;
    }
 
-   blorp_emit(batch, GENX(3DSTATE_SBE), sbe) {
+   blorp_emit (batch, GENX(3DSTATE_SBE), sbe) {
       sbe.VertexURBEntryReadOffset = 1;
       if (prog_data) {
          sbe.NumberofSFOutputAttributes = prog_data->num_varying_inputs;
@@ -787,9 +795,10 @@ blorp_emit_ps_config(struct blorp_batch *batch,
 
    const struct intel_device_info *devinfo = batch->blorp->compiler->brw->devinfo;
 
-   blorp_emit(batch, GENX(3DSTATE_WM), wm);
+   blorp_emit (batch, GENX(3DSTATE_WM), wm)
+      ;
 
-   blorp_emit(batch, GENX(3DSTATE_PS), ps) {
+   blorp_emit (batch, GENX(3DSTATE_PS), ps) {
       if (params->src.enabled) {
          ps.SamplerCount = 1; /* Up to 4 samplers */
          ps.BindingTableEntryCount = 2;
@@ -917,7 +926,7 @@ blorp_emit_ps_config(struct blorp_batch *batch,
       }
    }
 
-   blorp_emit(batch, GENX(3DSTATE_PS_EXTRA), psx) {
+   blorp_emit (batch, GENX(3DSTATE_PS_EXTRA), psx) {
       if (params->src.enabled)
          psx.PixelShaderKillsPixel = true;
 
@@ -970,7 +979,7 @@ blorp_emit_blend_state(struct blorp_batch *batch,
 {
    uint32_t offset;
    if (!batch->blorp->config.use_cached_dynamic_states) {
-      struct GENX(BLEND_STATE) blend = { };
+      struct GENX(BLEND_STATE) blend = {};
 
       const unsigned size = 96;
       uint32_t *state = blorp_alloc_dynamic_state(batch, size, 64, &offset);
@@ -978,7 +987,8 @@ blorp_emit_blend_state(struct blorp_batch *batch,
          return;
       uint32_t *pos = state;
 
-      GENX(BLEND_STATE_pack)(NULL, pos, &blend);
+      GENX(BLEND_STATE_pack)
+      (NULL, pos, &blend);
       pos += GENX(BLEND_STATE_length);
 
       for (unsigned i = 0; i < params->num_draw_buffers; ++i) {
@@ -995,7 +1005,8 @@ blorp_emit_blend_state(struct blorp_batch *batch,
             .SimpleFloatBlendEnable = true,
 #endif
          };
-         GENX(BLEND_STATE_ENTRY_pack)(NULL, pos, &entry);
+         GENX(BLEND_STATE_ENTRY_pack)
+         (NULL, pos, &entry);
          pos += GENX(BLEND_STATE_ENTRY_length);
       }
 
@@ -1006,12 +1017,12 @@ blorp_emit_blend_state(struct blorp_batch *batch,
       offset = blorp_get_dynamic_state(batch, BLORP_DYNAMIC_STATE_BLEND);
    }
 
-   blorp_emit(batch, GENX(3DSTATE_BLEND_STATE_POINTERS), sp) {
+   blorp_emit (batch, GENX(3DSTATE_BLEND_STATE_POINTERS), sp) {
       sp.BlendStatePointer = offset;
       sp.BlendStatePointerValid = true;
    }
 
-   blorp_emit(batch, GENX(3DSTATE_PS_BLEND), ps_blend) {
+   blorp_emit (batch, GENX(3DSTATE_PS_BLEND), ps_blend) {
       ps_blend.HasWriteableRT = true;
    }
 }
@@ -1025,9 +1036,11 @@ blorp_emit_color_calc_state(struct blorp_batch *batch,
    if (batch->blorp->config.use_cached_dynamic_states)
       offset = blorp_get_dynamic_state(batch, BLORP_DYNAMIC_STATE_COLOR_CALC);
    else
-      blorp_emit_dynamic(batch, GENX(COLOR_CALC_STATE), cc, 64, &offset) {}
+      blorp_emit_dynamic(batch, GENX(COLOR_CALC_STATE), cc, 64, &offset)
+      {
+      }
 
-   blorp_emit(batch, GENX(3DSTATE_CC_STATE_POINTERS), sp) {
+   blorp_emit (batch, GENX(3DSTATE_CC_STATE_POINTERS), sp) {
       sp.ColorCalcStatePointer = offset;
       sp.ColorCalcStatePointerValid = true;
    }
@@ -1037,7 +1050,7 @@ static void
 blorp_emit_depth_stencil_state(struct blorp_batch *batch,
                                const struct blorp_params *params)
 {
-   blorp_emit(batch, GENX(3DSTATE_WM_DEPTH_STENCIL), ds) {
+   blorp_emit (batch, GENX(3DSTATE_WM_DEPTH_STENCIL), ds) {
       if (params->depth.enabled) {
          ds.DepthBufferWriteEnable = true;
 
@@ -1076,7 +1089,7 @@ blorp_emit_depth_stencil_state(struct blorp_batch *batch,
    }
 
 #if GFX_VER >= 12
-   blorp_emit(batch, GENX(3DSTATE_DEPTH_BOUNDS), db) {
+   blorp_emit (batch, GENX(3DSTATE_DEPTH_BOUNDS), db) {
       db.DepthBoundsTestEnable = false;
       db.DepthBoundsTestMinValue = 0.0;
       db.DepthBoundsTestMaxValue = 1.0;
@@ -1088,9 +1101,9 @@ static void
 blorp_emit_3dstate_multisample(struct blorp_batch *batch,
                                const struct blorp_params *params)
 {
-   blorp_emit(batch, GENX(3DSTATE_MULTISAMPLE), ms) {
-      ms.NumberofMultisamples       = __builtin_ffs(params->num_samples) - 1;
-      ms.PixelLocation              = CENTER;
+   blorp_emit (batch, GENX(3DSTATE_MULTISAMPLE), ms) {
+      ms.NumberofMultisamples = __builtin_ffs(params->num_samples) - 1;
+      ms.PixelLocation = CENTER;
    }
 }
 
@@ -1110,17 +1123,27 @@ blorp_emit_pipeline(struct blorp_batch *batch,
    UNUSED uint32_t mocs = isl_mocs(batch->blorp->isl_dev, 0, false);
 
 #if GFX_VER >= 12
-   blorp_emit(batch, GENX(3DSTATE_CONSTANT_ALL), pc) {
+   blorp_emit (batch, GENX(3DSTATE_CONSTANT_ALL), pc) {
       /* Update empty push constants for all stages (bitmask = 11111b) */
       pc.ShaderUpdateEnable = 0x1f;
       pc.MOCS = mocs;
    }
 #else
-   blorp_emit(batch, GENX(3DSTATE_CONSTANT_VS), xs) { xs.MOCS = mocs; }
-   blorp_emit(batch, GENX(3DSTATE_CONSTANT_HS), xs) { xs.MOCS = mocs; }
-   blorp_emit(batch, GENX(3DSTATE_CONSTANT_DS), xs) { xs.MOCS = mocs; }
-   blorp_emit(batch, GENX(3DSTATE_CONSTANT_GS), xs) { xs.MOCS = mocs; }
-   blorp_emit(batch, GENX(3DSTATE_CONSTANT_PS), xs) { xs.MOCS = mocs; }
+   blorp_emit (batch, GENX(3DSTATE_CONSTANT_VS), xs) {
+      xs.MOCS = mocs;
+   }
+   blorp_emit (batch, GENX(3DSTATE_CONSTANT_HS), xs) {
+      xs.MOCS = mocs;
+   }
+   blorp_emit (batch, GENX(3DSTATE_CONSTANT_DS), xs) {
+      xs.MOCS = mocs;
+   }
+   blorp_emit (batch, GENX(3DSTATE_CONSTANT_GS), xs) {
+      xs.MOCS = mocs;
+   }
+   blorp_emit (batch, GENX(3DSTATE_CONSTANT_PS), xs) {
+      xs.MOCS = mocs;
+   }
 #endif
 
    if (params->src.enabled)
@@ -1128,7 +1151,7 @@ blorp_emit_pipeline(struct blorp_batch *batch,
 
    blorp_emit_3dstate_multisample(batch, params);
 
-   blorp_emit(batch, GENX(3DSTATE_SAMPLE_MASK), mask) {
+   blorp_emit (batch, GENX(3DSTATE_SAMPLE_MASK), mask) {
       mask.SampleMask = (1 << params->num_samples) - 1;
    }
 
@@ -1143,13 +1166,18 @@ blorp_emit_pipeline(struct blorp_batch *batch,
     * We've already done one at the start of the BLORP operation.
     */
    blorp_emit_vs_config(batch, params);
-   blorp_emit(batch, GENX(3DSTATE_HS), hs);
-   blorp_emit(batch, GENX(3DSTATE_TE), te);
-   blorp_emit(batch, GENX(3DSTATE_DS), DS);
-   blorp_emit(batch, GENX(3DSTATE_STREAMOUT), so);
-   blorp_emit(batch, GENX(3DSTATE_GS), gs);
+   blorp_emit (batch, GENX(3DSTATE_HS), hs)
+      ;
+   blorp_emit (batch, GENX(3DSTATE_TE), te)
+      ;
+   blorp_emit (batch, GENX(3DSTATE_DS), DS)
+      ;
+   blorp_emit (batch, GENX(3DSTATE_STREAMOUT), so)
+      ;
+   blorp_emit (batch, GENX(3DSTATE_GS), gs)
+      ;
 
-   blorp_emit(batch, GENX(3DSTATE_CLIP), clip) {
+   blorp_emit (batch, GENX(3DSTATE_CLIP), clip) {
       clip.PerspectiveDivideDisable = true;
    }
 
@@ -1160,13 +1188,16 @@ blorp_emit_pipeline(struct blorp_batch *batch,
 
 #if GFX_VER >= 12
    /* Disable Primitive Replication. */
-   blorp_emit(batch, GENX(3DSTATE_PRIMITIVE_REPLICATION), pr);
+   blorp_emit (batch, GENX(3DSTATE_PRIMITIVE_REPLICATION), pr)
+      ;
 #endif
 
    if (batch->blorp->config.use_mesh_shading) {
 #if GFX_VERx10 >= 125
-      blorp_emit(batch, GENX(3DSTATE_MESH_CONTROL), zero);
-      blorp_emit(batch, GENX(3DSTATE_TASK_CONTROL), zero);
+      blorp_emit (batch, GENX(3DSTATE_MESH_CONTROL), zero)
+         ;
+      blorp_emit (batch, GENX(3DSTATE_TASK_CONTROL), zero)
+         ;
 #endif
    }
 }
@@ -1182,7 +1213,7 @@ blorp_emit_memcpy(struct blorp_batch *batch,
    assert(size % 4 == 0);
 
    for (unsigned dw = 0; dw < size; dw += 4) {
-      blorp_emit(batch, GENX(MI_COPY_MEM_MEM), cp) {
+      blorp_emit (batch, GENX(MI_COPY_MEM_MEM), cp) {
          cp.DestinationMemoryAddress = dst;
          cp.SourceMemoryAddress = src;
       }
@@ -1233,18 +1264,15 @@ blorp_emit_surface_state(struct blorp_batch *batch,
     * color BOs are not used during fast-clears.
     */
    const struct blorp_address op_clear_addr =
-      aux_op == ISL_AUX_OP_FAST_CLEAR ? blorp_get_workaround_address(batch) :
-                                        surface->clear_color_addr;
+      aux_op == ISL_AUX_OP_FAST_CLEAR ? blorp_get_workaround_address(batch) : surface->clear_color_addr;
 
    isl_surf_fill_state(batch->blorp->isl_dev, state,
                        .surf = &surf, .view = &surface->view,
                        .aux_surf = &surface->aux_surf, .aux_usage = aux_usage,
                        .address =
                           blorp_get_surface_address(batch, surface->addr),
-                       .aux_address = !use_aux_address ? 0 :
-                          blorp_get_surface_address(batch, surface->aux_addr),
-                       .clear_address = !use_clear_address ? 0 :
-                          blorp_get_surface_address(batch, op_clear_addr),
+                       .aux_address = !use_aux_address ? 0 : blorp_get_surface_address(batch, surface->aux_addr),
+                       .clear_address = !use_clear_address ? 0 : blorp_get_surface_address(batch, op_clear_addr),
                        .mocs = surface->addr.mocs,
                        .clear_color = surface->clear_color,
                        .use_clear_address = use_clear_address);
@@ -1267,8 +1295,7 @@ blorp_emit_surface_state(struct blorp_batch *batch,
 #if GFX_VER >= 10
       assert((surface->clear_color_addr.offset & 0x3f) == 0);
       uint32_t *clear_addr = state + isl_dev->ss.clear_color_state_offset;
-      blorp_surface_reloc(batch, state_offset +
-                          isl_dev->ss.clear_color_state_offset,
+      blorp_surface_reloc(batch, state_offset + isl_dev->ss.clear_color_state_offset,
                           op_clear_addr, *clear_addr);
 #else
       /* Fast clears just whack the AUX surface and don't actually use the
@@ -1312,14 +1339,15 @@ blorp_emit_null_surface_state(struct blorp_batch *batch,
 #endif
    };
 
-   GENX(RENDER_SURFACE_STATE_pack)(NULL, state, &ss);
+   GENX(RENDER_SURFACE_STATE_pack)
+   (NULL, state, &ss);
 
    blorp_flush_range(batch, state, GENX(RENDER_SURFACE_STATE_length) * 4);
 }
 
 static uint32_t
 blorp_setup_binding_table(struct blorp_batch *batch,
-                           const struct blorp_params *params)
+                          const struct blorp_params *params)
 {
    const struct isl_device *isl_dev = batch->blorp->isl_dev;
    uint32_t surface_offsets[2], bind_offset = 0;
@@ -1363,12 +1391,16 @@ blorp_setup_binding_table(struct blorp_batch *batch,
 static void
 blorp_emit_btp(struct blorp_batch *batch, uint32_t bind_offset)
 {
-   blorp_emit(batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_VS), bt);
-   blorp_emit(batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_HS), bt);
-   blorp_emit(batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_DS), bt);
-   blorp_emit(batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_GS), bt);
+   blorp_emit (batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_VS), bt)
+      ;
+   blorp_emit (batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_HS), bt)
+      ;
+   blorp_emit (batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_DS), bt)
+      ;
+   blorp_emit (batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_GS), bt)
+      ;
 
-   blorp_emit(batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_PS), bt) {
+   blorp_emit (batch, GENX(3DSTATE_BINDING_TABLE_POINTERS_PS), bt) {
       bt.PointertoPSBindingTable =
          blorp_binding_table_offset_to_pointer(batch, bind_offset);
    }
@@ -1386,7 +1418,7 @@ blorp_emit_depth_stencil_config(struct blorp_batch *batch,
    if (dw == NULL)
       return;
 
-   struct isl_depth_stencil_hiz_emit_info info = { };
+   struct isl_depth_stencil_hiz_emit_info info = {};
 
    if (params->depth.enabled) {
       info.view = &params->depth.view;
@@ -1445,7 +1477,7 @@ blorp_emit_depth_stencil_config(struct blorp_batch *batch,
        * This also seems sufficient to handle Wa_14014097488 and
        * Wa_14016712196.
        */
-      blorp_emit(batch, GENX(PIPE_CONTROL), pc) {
+      blorp_emit (batch, GENX(PIPE_CONTROL), pc) {
          pc.PostSyncOperation = WriteImmediateData;
          pc.Address = blorp_get_workaround_address(batch);
       }
@@ -1503,8 +1535,10 @@ blorp_emit_gfx8_hiz_op(struct blorp_batch *batch,
     * 16x.ds_resolve_sample_zero.sub_framebuffer
     * exercises this case.
     */
-   blorp_emit(batch, GENX(3DSTATE_PS), ps);
-   blorp_emit(batch, GENX(3DSTATE_PS_EXTRA), psx);
+   blorp_emit (batch, GENX(3DSTATE_PS), ps)
+      ;
+   blorp_emit (batch, GENX(3DSTATE_PS_EXTRA), psx)
+      ;
 
    /* According to the SKL PRM formula for WM_INT::ThreadDispatchEnable, the
     * 3DSTATE_WM::ForceThreadDispatchEnable field can force WM thread dispatch
@@ -1513,7 +1547,8 @@ blorp_emit_gfx8_hiz_op(struct blorp_batch *batch,
     * GPU hangs on at least Skylake.  Since we don't know the current state of
     * the 3DSTATE_WM packet, just emit a dummy one prior to 3DSTATE_WM_HZ_OP.
     */
-   blorp_emit(batch, GENX(3DSTATE_WM), wm);
+   blorp_emit (batch, GENX(3DSTATE_WM), wm)
+      ;
 
    /* If we can't alter the depth stencil config and multiple layers are
     * involved, the HiZ op will fail. This is because the op requires that a
@@ -1528,7 +1563,7 @@ blorp_emit_gfx8_hiz_op(struct blorp_batch *batch,
    /* TODO - If we ever start using 3DSTATE_WM_HZ_OP::StencilBufferResolveEnable
     * we need to implement required steps, flushes documented in Wa_1605967699.
     */
-   blorp_emit(batch, GENX(3DSTATE_WM_HZ_OP), hzp) {
+   blorp_emit (batch, GENX(3DSTATE_WM_HZ_OP), hzp) {
       switch (params->hiz_op) {
       case ISL_AUX_OP_FAST_CLEAR:
          hzp.StencilBufferClearEnable = params->stencil.enabled;
@@ -1580,12 +1615,13 @@ blorp_emit_gfx8_hiz_op(struct blorp_batch *batch,
    /* PIPE_CONTROL w/ all bits clear except for “Post-Sync Operation” must set
     * to “Write Immediate Data” enabled.
     */
-   blorp_emit(batch, GENX(PIPE_CONTROL), pc) {
+   blorp_emit (batch, GENX(PIPE_CONTROL), pc) {
       pc.PostSyncOperation = WriteImmediateData;
       pc.Address = blorp_get_workaround_address(batch);
    }
 
-   blorp_emit(batch, GENX(3DSTATE_WM_HZ_OP), hzp);
+   blorp_emit (batch, GENX(3DSTATE_WM_HZ_OP), hzp)
+      ;
 
    blorp_measure_end(batch, params);
 }
@@ -1620,7 +1656,7 @@ blorp_exec_3d(struct blorp_batch *batch, const struct blorp_params *params)
 
    const UNUSED bool use_tbimr = false;
    blorp_emit_pre_draw(batch, params);
-   blorp_emit(batch, GENX(3DPRIMITIVE), prim) {
+   blorp_emit (batch, GENX(3DPRIMITIVE), prim) {
       prim.VertexAccessType = SEQUENTIAL;
       prim.PrimitiveTopologyType = _3DPRIM_RECTLIST;
       prim.PredicateEnable = batch->flags & BLORP_BATCH_PREDICATE_ENABLE;
@@ -1644,7 +1680,8 @@ blorp_get_compute_push_const(struct blorp_batch *batch,
    const unsigned push_const_size =
       ALIGN(brw_cs_push_const_total_size(cs_prog_data, threads), 64);
    assert(cs_prog_data->push.cross_thread.size +
-          cs_prog_data->push.per_thread.size == sizeof(params->wm_inputs));
+             cs_prog_data->push.per_thread.size ==
+          sizeof(params->wm_inputs));
 
    if (push_const_size == 0) {
       *state_offset = 0;
@@ -1654,11 +1691,10 @@ blorp_get_compute_push_const(struct blorp_batch *batch,
 
    uint32_t push_const_offset;
    uint32_t *push_const =
-      GFX_VERx10 >= 125 ?
-      blorp_alloc_general_state(batch, push_const_size, 64,
-                                &push_const_offset) :
-      blorp_alloc_dynamic_state(batch, push_const_size, 64,
-                                &push_const_offset);
+      GFX_VERx10 >= 125 ? blorp_alloc_general_state(batch, push_const_size, 64,
+                                                    &push_const_offset)
+                        : blorp_alloc_dynamic_state(batch, push_const_size, 64,
+                                                    &push_const_offset);
    if (push_const == NULL) {
       *state_offset = 0;
       *state_size = 0;
@@ -1727,32 +1763,31 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
    blorp_get_compute_push_const(batch, params, dispatch.threads,
                                 &push_const_offset, &push_const_size);
    struct GENX(COMPUTE_WALKER_BODY) body = {
-      .SIMDSize                       = dispatch.simd_size / 16,
-      .MessageSIMD                    = dispatch.simd_size / 16,
-      .LocalXMaximum                  = cs_prog_data->local_size[0] - 1,
-      .LocalYMaximum                  = cs_prog_data->local_size[1] - 1,
-      .LocalZMaximum                  = cs_prog_data->local_size[2] - 1,
-      .ThreadGroupIDStartingX         = group_x0,
-      .ThreadGroupIDStartingY         = group_y0,
-      .ThreadGroupIDStartingZ         = group_z0,
-      .ThreadGroupIDXDimension        = group_x1,
-      .ThreadGroupIDYDimension        = group_y1,
-      .ThreadGroupIDZDimension        = group_z1,
-      .ExecutionMask                  = dispatch.right_mask,
-      .PostSync.MOCS                  = isl_mocs(batch->blorp->isl_dev, 0, false),
+      .SIMDSize = dispatch.simd_size / 16,
+      .MessageSIMD = dispatch.simd_size / 16,
+      .LocalXMaximum = cs_prog_data->local_size[0] - 1,
+      .LocalYMaximum = cs_prog_data->local_size[1] - 1,
+      .LocalZMaximum = cs_prog_data->local_size[2] - 1,
+      .ThreadGroupIDStartingX = group_x0,
+      .ThreadGroupIDStartingY = group_y0,
+      .ThreadGroupIDStartingZ = group_z0,
+      .ThreadGroupIDXDimension = group_x1,
+      .ThreadGroupIDYDimension = group_y1,
+      .ThreadGroupIDZDimension = group_z1,
+      .ExecutionMask = dispatch.right_mask,
+      .PostSync.MOCS = isl_mocs(batch->blorp->isl_dev, 0, false),
 
-      .IndirectDataStartAddress       = push_const_offset,
-      .IndirectDataLength             = push_const_size,
+      .IndirectDataStartAddress = push_const_offset,
+      .IndirectDataLength = push_const_size,
 
 #if GFX_VERx10 >= 125
-      .GenerateLocalID                = cs_prog_data->generate_local_id != 0,
-      .EmitLocal                      = cs_prog_data->generate_local_id,
-      .WalkOrder                      = cs_prog_data->walk_order,
-      .TileLayout = cs_prog_data->walk_order == INTEL_WALK_ORDER_YXZ ?
-                    TileY32bpe : Linear,
+      .GenerateLocalID = cs_prog_data->generate_local_id != 0,
+      .EmitLocal = cs_prog_data->generate_local_id,
+      .WalkOrder = cs_prog_data->walk_order,
+      .TileLayout = cs_prog_data->walk_order == INTEL_WALK_ORDER_YXZ ? TileY32bpe : Linear,
 #endif
 
-      .InterfaceDescriptor = (struct GENX(INTERFACE_DESCRIPTOR_DATA)) {
+      .InterfaceDescriptor = (struct GENX(INTERFACE_DESCRIPTOR_DATA)){
          .KernelStartPointer = params->cs_prog_kernel,
          .SamplerStatePointer = samplers_offset,
          .SamplerCount = params->src.enabled ? 1 : 0,
@@ -1774,7 +1809,7 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
    };
 
    assert(cs_prog_data->push.per_thread.regs == 0);
-   blorp_emit(batch, GENX(COMPUTE_WALKER), cw) {
+   blorp_emit (batch, GENX(COMPUTE_WALKER), cw) {
       cw.body = body;
    }
 
@@ -1790,12 +1825,12 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
     * Earlier generations say "MI_FLUSH" instead of "stalling PIPE_CONTROL",
     * but MI_FLUSH isn't really a thing, so we assume they meant PIPE_CONTROL.
     */
-   blorp_emit(batch, GENX(PIPE_CONTROL), pc) {
+   blorp_emit (batch, GENX(PIPE_CONTROL), pc) {
       pc.CommandStreamerStallEnable = true;
       pc.StallAtPixelScoreboard = true;
    }
 
-   blorp_emit(batch, GENX(MEDIA_VFE_STATE), vfe) {
+   blorp_emit (batch, GENX(MEDIA_VFE_STATE), vfe) {
       assert(prog_data->total_scratch == 0);
       vfe.MaximumNumberofThreads =
          devinfo->max_cs_threads * devinfo->subslice_total - 1;
@@ -1808,7 +1843,8 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
 
       const uint32_t vfe_curbe_allocation =
          ALIGN(cs_prog_data->push.per_thread.regs * dispatch.threads +
-               cs_prog_data->push.cross_thread.regs, 2);
+                  cs_prog_data->push.cross_thread.regs,
+               2);
       vfe.CURBEAllocationSize = vfe_curbe_allocation;
    }
 
@@ -1817,7 +1853,7 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
    blorp_get_compute_push_const(batch, params, dispatch.threads,
                                 &push_const_offset, &push_const_size);
 
-   blorp_emit(batch, GENX(MEDIA_CURBE_LOAD), curbe) {
+   blorp_emit (batch, GENX(MEDIA_CURBE_LOAD), curbe) {
       curbe.CURBETotalDataLength = push_const_size;
       curbe.CURBEDataStartAddress = push_const_offset;
    }
@@ -1847,26 +1883,27 @@ blorp_exec_compute(struct blorp_batch *batch, const struct blorp_params *params)
    void *state = blorp_alloc_dynamic_state(batch, size, 64, &idd_offset);
    if (state == NULL)
       return;
-   GENX(INTERFACE_DESCRIPTOR_DATA_pack)(NULL, state, &idd);
+   GENX(INTERFACE_DESCRIPTOR_DATA_pack)
+   (NULL, state, &idd);
 
-   blorp_emit(batch, GENX(MEDIA_INTERFACE_DESCRIPTOR_LOAD), mid) {
-      mid.InterfaceDescriptorTotalLength        = size;
-      mid.InterfaceDescriptorDataStartAddress   = idd_offset;
+   blorp_emit (batch, GENX(MEDIA_INTERFACE_DESCRIPTOR_LOAD), mid) {
+      mid.InterfaceDescriptorTotalLength = size;
+      mid.InterfaceDescriptorDataStartAddress = idd_offset;
    }
 
-   blorp_emit(batch, GENX(GPGPU_WALKER), ggw) {
-      ggw.SIMDSize                     = dispatch.simd_size / 16;
-      ggw.ThreadDepthCounterMaximum    = 0;
-      ggw.ThreadHeightCounterMaximum   = 0;
-      ggw.ThreadWidthCounterMaximum    = dispatch.threads - 1;
-      ggw.ThreadGroupIDStartingX       = group_x0;
-      ggw.ThreadGroupIDStartingY       = group_y0;
+   blorp_emit (batch, GENX(GPGPU_WALKER), ggw) {
+      ggw.SIMDSize = dispatch.simd_size / 16;
+      ggw.ThreadDepthCounterMaximum = 0;
+      ggw.ThreadHeightCounterMaximum = 0;
+      ggw.ThreadWidthCounterMaximum = dispatch.threads - 1;
+      ggw.ThreadGroupIDStartingX = group_x0;
+      ggw.ThreadGroupIDStartingY = group_y0;
       ggw.ThreadGroupIDStartingResumeZ = group_z0;
-      ggw.ThreadGroupIDXDimension      = group_x1;
-      ggw.ThreadGroupIDYDimension      = group_y1;
-      ggw.ThreadGroupIDZDimension      = group_z1;
-      ggw.RightExecutionMask           = dispatch.right_mask;
-      ggw.BottomExecutionMask          = 0xffffffff;
+      ggw.ThreadGroupIDXDimension = group_x1;
+      ggw.ThreadGroupIDYDimension = group_y1;
+      ggw.ThreadGroupIDZDimension = group_z1;
+      ggw.RightExecutionMask = dispatch.right_mask;
+      ggw.BottomExecutionMask = 0xffffffff;
    }
 
 #endif
@@ -1909,12 +1946,18 @@ static uint32_t
 xy_color_depth(const struct isl_format_layout *fmtl)
 {
    switch (fmtl->bpb) {
-   case 128: return XY_BPP_128_BIT;
-   case  96: return XY_BPP_96_BIT;
-   case  64: return XY_BPP_64_BIT;
-   case  32: return XY_BPP_32_BIT;
-   case  16: return XY_BPP_16_BIT;
-   case   8: return XY_BPP_8_BIT;
+   case 128:
+      return XY_BPP_128_BIT;
+   case 96:
+      return XY_BPP_96_BIT;
+   case 64:
+      return XY_BPP_64_BIT;
+   case 32:
+      return XY_BPP_32_BIT;
+   case 16:
+      return XY_BPP_16_BIT;
+   case 8:
+      return XY_BPP_8_BIT;
    default:
       unreachable("Invalid bpp");
    }
@@ -1931,7 +1974,7 @@ xy_bcb_surf_dim(const struct isl_surf *surf)
        * LINEAR tiling. But that doesn't work, so instead consider 1D tiled
        * surfaces as 2D with a Height=1.
        */
-      return surf->tiling != ISL_TILING_LINEAR ? XY_SURFTYPE_2D: XY_SURFTYPE_1D;
+      return surf->tiling != ISL_TILING_LINEAR ? XY_SURFTYPE_2D : XY_SURFTYPE_1D;
    case ISL_SURF_DIM_2D:
       return XY_SURFTYPE_2D;
    case ISL_SURF_DIM_3D:
@@ -2026,7 +2069,7 @@ blorp_xy_block_copy_blt(struct blorp_batch *batch,
    struct isl_extent3d dst_align = isl_get_image_alignment(dst_surf);
 #endif
 
-   blorp_emit(batch, GENX(XY_BLOCK_COPY_BLT), blt) {
+   blorp_emit (batch, GENX(XY_BLOCK_COPY_BLT), blt) {
       blt.ColorDepth = xy_color_depth(fmtl);
 
       blt.DestinationPitch = (dst_surf->row_pitch_B / dst_pitch_unit) - 1;
@@ -2162,7 +2205,7 @@ blorp_xy_fast_color_blit(struct blorp_batch *batch,
    assert(fmtl->bpb != 96);
 #endif
 
-   blorp_emit(batch, GENX(XY_FAST_COLOR_BLT), blt) {
+   blorp_emit (batch, GENX(XY_FAST_COLOR_BLT), blt) {
       blt.ColorDepth = xy_color_depth(fmtl);
 
       blt.DestinationPitch = (dst_surf->row_pitch_B / dst_pitch_unit) - 1;
@@ -2182,7 +2225,7 @@ blorp_xy_fast_color_blit(struct blorp_batch *batch,
       blt.DestinationYOffset = params->dst.tile_y_sa;
 
       isl_color_value_pack((union isl_color_value *)
-                           params->wm_inputs.clear_color,
+                              params->wm_inputs.clear_color,
                            params->dst.view.format, blt.FillColor);
 
 #if GFX_VERx10 >= 125
@@ -2257,13 +2300,14 @@ static void
 blorp_init_dynamic_states(struct blorp_context *context)
 {
    {
-      struct GENX(BLEND_STATE) blend = { };
+      struct GENX(BLEND_STATE) blend = {};
 
       uint32_t dws[GENX(BLEND_STATE_length) * 4 +
                    GENX(BLEND_STATE_ENTRY_length) * 4 * 8 /* MAX_RTS */];
       uint32_t *pos = dws;
 
-      GENX(BLEND_STATE_pack)(NULL, pos, &blend);
+      GENX(BLEND_STATE_pack)
+      (NULL, pos, &blend);
       pos += GENX(BLEND_STATE_length);
 
       for (unsigned i = 0; i < 8; ++i) {
@@ -2272,7 +2316,8 @@ blorp_init_dynamic_states(struct blorp_context *context)
             .PostBlendColorClampEnable = true,
             .ColorClampRange = COLORCLAMP_RTFORMAT,
          };
-         GENX(BLEND_STATE_ENTRY_pack)(NULL, pos, &entry);
+         GENX(BLEND_STATE_ENTRY_pack)
+         (NULL, pos, &entry);
          pos += GENX(BLEND_STATE_ENTRY_length);
       }
 
@@ -2281,20 +2326,21 @@ blorp_init_dynamic_states(struct blorp_context *context)
    }
 
    blorp_context_upload_dynamic(context, GENX(CC_VIEWPORT), vp, 32,
-                                BLORP_DYNAMIC_STATE_CC_VIEWPORT) {
-      vp.MinimumDepth = context->config.use_unrestricted_depth_range ?
-                        -FLT_MAX : 0.0f;
-      vp.MaximumDepth = context->config.use_unrestricted_depth_range ?
-                        FLT_MAX : 1.0f;
+                                BLORP_DYNAMIC_STATE_CC_VIEWPORT)
+   {
+      vp.MinimumDepth = context->config.use_unrestricted_depth_range ? -FLT_MAX : 0.0f;
+      vp.MaximumDepth = context->config.use_unrestricted_depth_range ? FLT_MAX : 1.0f;
    }
 
    blorp_context_upload_dynamic(context, GENX(COLOR_CALC_STATE), cc, 64,
-                                BLORP_DYNAMIC_STATE_COLOR_CALC) {
+                                BLORP_DYNAMIC_STATE_COLOR_CALC)
+   {
       /* Nothing */
    }
 
    blorp_context_upload_dynamic(context, GENX(SAMPLER_STATE), sampler, 32,
-                                BLORP_DYNAMIC_STATE_SAMPLER) {
+                                BLORP_DYNAMIC_STATE_SAMPLER)
+   {
       sampler.MipModeFilter = MIPFILTER_NONE;
       sampler.MagModeFilter = MAPFILTER_LINEAR;
       sampler.MinModeFilter = MAPFILTER_LINEAR;

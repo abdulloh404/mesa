@@ -38,10 +38,10 @@
 #define BINDLESS_OFFSET        255
 
 enum binding_property {
-   BINDING_PROPERTY_NORMAL            = BITFIELD_BIT(0),
-   BINDING_PROPERTY_PUSHABLE          = BITFIELD_BIT(1),
-   BINDING_PROPERTY_EMBEDDED_SAMPLER  = BITFIELD_BIT(2),
-   BINDING_PROPERTY_NO_BINDING_TABLE  = BITFIELD_BIT(3),
+   BINDING_PROPERTY_NORMAL = BITFIELD_BIT(0),
+   BINDING_PROPERTY_PUSHABLE = BITFIELD_BIT(1),
+   BINDING_PROPERTY_EMBEDDED_SAMPLER = BITFIELD_BIT(2),
+   BINDING_PROPERTY_NO_BINDING_TABLE = BITFIELD_BIT(3),
 };
 
 struct apply_pipeline_layout_state {
@@ -222,8 +222,7 @@ add_tex_src_binding(struct apply_pipeline_layout_state *state,
    if (var->data.fb_fetch_output) {
       assert(var->data.index == NIR_VARIABLE_NO_INDEX ||
              var->data.index < MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS);
-      const uint32_t index = var->data.index == NIR_VARIABLE_NO_INDEX ?
-         MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS : var->data.index;
+      const uint32_t index = var->data.index == NIR_VARIABLE_NO_INDEX ? MAX_DESCRIPTOR_SET_INPUT_ATTACHMENTS : var->data.index;
       BITSET_SET(state->bind_map->input_attachments, index);
    }
 
@@ -459,7 +458,9 @@ build_non_optimized_load_render_surface_state_address(nir_builder *b,
 
    assert(((RENDER_SURFACE_STATE_SurfaceBaseAddress_start(devinfo) +
             RENDER_SURFACE_STATE_SurfaceBaseAddress_bits(devinfo) - 1) -
-           RENDER_SURFACE_STATE_Width_start(devinfo)) / 8 <= 32);
+           RENDER_SURFACE_STATE_Width_start(devinfo)) /
+             8 <=
+          32);
 
    nir_def *surface_addr =
       build_load_descriptor_mem(b, desc_addr,
@@ -474,7 +475,8 @@ build_non_optimized_load_render_surface_state_address(nir_builder *b,
     */
    const uint32_t type_sizes_dwords =
       DIV_ROUND_UP(RENDER_SURFACE_STATE_Depth_start(devinfo) +
-                   RENDER_SURFACE_STATE_Depth_bits(devinfo), 32);
+                      RENDER_SURFACE_STATE_Depth_bits(devinfo),
+                   32);
    nir_def *type_sizes =
       build_load_descriptor_mem(b, desc_addr, 0, type_sizes_dwords, 32, state);
 
@@ -605,9 +607,7 @@ static nir_def *
 build_load_desc_address(nir_builder *b, nir_def *set_idx, unsigned set_idx_imm,
                         const struct apply_pipeline_layout_state *state)
 {
-   nir_def *desc_offset = set_idx != NULL ?
-      anv_load_driver_uniform_indexed(b, 1, desc_surface_offsets, set_idx) :
-      anv_load_driver_uniform(b, 1, desc_surface_offsets[set_idx_imm]);
+   nir_def *desc_offset = set_idx != NULL ? anv_load_driver_uniform_indexed(b, 1, desc_surface_offsets, set_idx) : anv_load_driver_uniform(b, 1, desc_surface_offsets[set_idx_imm]);
    desc_offset = nir_iand_imm(b, desc_offset, ANV_DESCRIPTOR_SET_OFFSET_MASK);
    if (state->layout->type == ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_BUFFER &&
        !state->pdevice->uses_ex_bso) {
@@ -619,9 +619,7 @@ build_load_desc_address(nir_builder *b, nir_def *set_idx, unsigned set_idx_imm,
       b, desc_offset,
       nir_load_reloc_const_intel(
          b,
-         state->layout->type == ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_BUFFER ?
-         BRW_SHADER_RELOC_DESCRIPTORS_BUFFER_ADDR_HIGH :
-         BRW_SHADER_RELOC_DESCRIPTORS_ADDR_HIGH));
+         state->layout->type == ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_BUFFER ? BRW_SHADER_RELOC_DESCRIPTORS_BUFFER_ADDR_HIGH : BRW_SHADER_RELOC_DESCRIPTORS_ADDR_HIGH));
 }
 
 /** Build a Vulkan resource index
@@ -679,23 +677,23 @@ build_res_index(nir_builder *b,
    }
 
    assert(bind_layout->dynamic_offset_index < MAX_DYNAMIC_BUFFERS);
-      nir_def *dynamic_offset_index;
-      if (bind_layout->dynamic_offset_index >= 0) {
-         if (state->has_independent_sets) {
-            nir_def *dynamic_offset_start =
-               build_load_desc_set_dynamic_index(b, set);
-            dynamic_offset_index =
-               nir_iadd_imm(b, dynamic_offset_start,
-                            bind_layout->dynamic_offset_index);
-         } else {
-            dynamic_offset_index =
-               nir_imm_int(b,
-                           state->layout->set[set].dynamic_offset_start +
-                           bind_layout->dynamic_offset_index);
-         }
+   nir_def *dynamic_offset_index;
+   if (bind_layout->dynamic_offset_index >= 0) {
+      if (state->has_independent_sets) {
+         nir_def *dynamic_offset_start =
+            build_load_desc_set_dynamic_index(b, set);
+         dynamic_offset_index =
+            nir_iadd_imm(b, dynamic_offset_start,
+                         bind_layout->dynamic_offset_index);
       } else {
-         dynamic_offset_index = nir_imm_int(b, 0xff); /* No dynamic offset */
+         dynamic_offset_index =
+            nir_imm_int(b,
+                        state->layout->set[set].dynamic_offset_start +
+                           bind_layout->dynamic_offset_index);
       }
+   } else {
+      dynamic_offset_index = nir_imm_int(b, 0xff); /* No dynamic offset */
+   }
 
    const uint32_t desc_bti = state->set[set].binding[binding].surface_offset;
    /* We don't care about the stride field for inline uniforms (see
@@ -706,21 +704,19 @@ build_res_index(nir_builder *b,
    assert(bind_layout->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK ||
           bind_layout->descriptor_surface_stride % 8 == 0);
    const uint32_t desc_stride =
-      bind_layout->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK ? 0 :
-      bind_layout->descriptor_surface_stride / 8;
+      bind_layout->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK ? 0 : bind_layout->descriptor_surface_stride / 8;
 
-      nir_def *packed =
-         nir_ior_imm(b,
-                     dynamic_offset_index,
-                     (desc_stride << 24) |
-                     (desc_bti << 16)    |
+   nir_def *packed =
+      nir_ior_imm(b,
+                  dynamic_offset_index,
+                  (desc_stride << 24) |
+                     (desc_bti << 16) |
                      (set_idx << 8));
 
-
    return nir_vec4(b, packed,
-                      nir_imm_int(b, bind_layout->descriptor_surface_offset),
-                      nir_imm_int(b, array_size - 1),
-                      array_index);
+                   nir_imm_int(b, bind_layout->descriptor_surface_offset),
+                   nir_imm_int(b, array_size - 1),
+                   array_index);
 }
 
 struct res_index_defs {
@@ -778,9 +774,9 @@ static nir_def *
 build_res_reindex(nir_builder *b, nir_def *orig, nir_def *delta)
 {
    return nir_vec4(b, nir_channel(b, orig, 0),
-                      nir_channel(b, orig, 1),
-                      nir_channel(b, orig, 2),
-                      nir_iadd(b, nir_channel(b, orig, 3), delta));
+                   nir_channel(b, orig, 1),
+                   nir_channel(b, orig, 2),
+                   nir_iadd(b, nir_channel(b, orig, 3), delta));
 }
 
 /** Get the address for a descriptor given its resource index
@@ -820,9 +816,9 @@ build_desc_addr_for_res_index(nir_builder *b,
          nir_def *base_addr =
             build_load_desc_address(b, res.set_idx, 0, state);
          return nir_vec4(b, nir_unpack_64_2x32_split_x(b, base_addr),
-                            nir_unpack_64_2x32_split_y(b, base_addr),
-                            nir_imm_int(b, UINT32_MAX),
-                            desc_offset);
+                         nir_unpack_64_2x32_split_y(b, base_addr),
+                         nir_imm_int(b, UINT32_MAX),
+                         desc_offset);
       }
 
       case nir_address_format_32bit_index_offset:
@@ -868,9 +864,9 @@ build_desc_addr_for_binding(nir_builder *b,
       }
 
       return nir_vec4(b, nir_unpack_64_2x32_split_x(b, set_addr),
-                         nir_unpack_64_2x32_split_y(b, set_addr),
-                         nir_imm_int(b, UINT32_MAX),
-                         desc_offset);
+                      nir_unpack_64_2x32_split_y(b, set_addr),
+                      nir_imm_int(b, UINT32_MAX),
+                      desc_offset);
    }
 
    case nir_address_format_32bit_index_offset: {
@@ -977,7 +973,7 @@ build_surface_index_for_binding(nir_builder *b,
       /* With the binding table, it's an index in the table */
       surface_index =
          nir_iadd_imm(b, nir_imul_imm(b, array_index, bti_stride),
-                         state->set[set].binding[binding].surface_offset + element_index);
+                      state->set[set].binding[binding].surface_offset + element_index);
       assert(state->set[set].binding[binding].surface_offset < MAX_BINDING_TABLE_SIZE);
    }
 
@@ -993,7 +989,9 @@ build_surface_index_for_binding(nir_builder *b,
                                 (is_bindless ? nir_resource_intel_bindless : 0) |
                                 (non_uniform ? nir_resource_intel_non_uniform : 0) |
                                 ((state->set[set].binding[binding].properties &
-                                  BINDING_PROPERTY_PUSHABLE) ? nir_resource_intel_pushable : 0));
+                                  BINDING_PROPERTY_PUSHABLE)
+                                    ? nir_resource_intel_pushable
+                                    : 0));
 }
 
 static nir_def *
@@ -1020,7 +1018,7 @@ build_sampler_handle_for_binding(nir_builder *b,
       set_offset = nir_imm_int(b, 0xdeaddead);
       sampler_index = nir_load_reloc_const_intel(
          b, BRW_SHADER_RELOC_EMBEDDED_SAMPLER_HANDLE +
-         state->set[set].binding[binding].embedded_sampler_index);
+               state->set[set].binding[binding].embedded_sampler_index);
    } else if (is_bindless) {
       if (state->layout->type == ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_INDIRECT) {
          set_offset = nir_imm_int(b, 0xdeaddead);
@@ -1098,7 +1096,7 @@ build_buffer_dynamic_offset_for_res_index(nir_builder *b,
       anv_load_driver_uniform_indexed(b, 1, dynamic_offsets, dyn_offset_idx);
 
    return nir_bcsel(b, nir_ieq_imm(b, dyn_offset_base, 0xff),
-                       nir_imm_int(b, 0), dyn_load);
+                    nir_imm_int(b, 0), dyn_load);
 }
 
 /** Convert a Vulkan resource index into a buffer address
@@ -1123,7 +1121,7 @@ build_indirect_buffer_addr_for_res_index(nir_builder *b,
                                            addr_format, state);
    } else if (addr_format == nir_address_format_32bit_index_offset) {
       return nir_vec2(b, nir_iadd(b, res.bti_idx, res.array_index),
-                         nir_imm_int(b, 0));
+                      nir_imm_int(b, 0));
    }
 
    nir_def *desc_addr =
@@ -1145,7 +1143,7 @@ build_indirect_buffer_addr_for_res_index(nir_builder *b,
 
       nir_def *dynamic_offset =
          nir_bcsel(b, nir_ieq_imm(b, res.dyn_offset_base, 0xff),
-                      nir_imm_int(b, 0), dyn_load);
+                   nir_imm_int(b, 0), dyn_load);
 
       /* The dynamic offset gets added to the base pointer so that we
        * have a sliding window range.
@@ -1154,9 +1152,9 @@ build_indirect_buffer_addr_for_res_index(nir_builder *b,
          nir_pack_64_2x32(b, nir_trim_vector(b, desc, 2));
       base_ptr = nir_iadd(b, base_ptr, nir_u2u64(b, dynamic_offset));
       desc = nir_vec4(b, nir_unpack_64_2x32_split_x(b, base_ptr),
-                         nir_unpack_64_2x32_split_y(b, base_ptr),
-                         nir_channel(b, desc, 2),
-                         nir_channel(b, desc, 3));
+                      nir_unpack_64_2x32_split_y(b, base_ptr),
+                      nir_channel(b, desc, 2),
+                      nir_channel(b, desc, 3));
    }
 
    /* The last element of the vec4 is always zero.
@@ -1164,9 +1162,9 @@ build_indirect_buffer_addr_for_res_index(nir_builder *b,
     * See also struct anv_address_range_descriptor
     */
    return nir_vec4(b, nir_channel(b, desc, 0),
-                      nir_channel(b, desc, 1),
-                      nir_channel(b, desc, 2),
-                      nir_imm_int(b, 0));
+                   nir_channel(b, desc, 1),
+                   nir_channel(b, desc, 2),
+                   nir_imm_int(b, 0));
 }
 
 static nir_def *
@@ -1183,8 +1181,7 @@ build_direct_buffer_addr_for_res_index(nir_builder *b,
    } else if (addr_format == nir_address_format_32bit_index_offset) {
       struct res_index_defs res = unpack_res_index(b, res_index);
 
-      return nir_vec2(b, nir_iadd(b, res.desc_offset_base,
-                                  nir_imul(b, res.array_index, res.desc_stride)),
+      return nir_vec2(b, nir_iadd(b, res.desc_offset_base, nir_imul(b, res.array_index, res.desc_stride)),
                       nir_imm_int(b, 0));
    }
 
@@ -1213,9 +1210,9 @@ build_direct_buffer_addr_for_res_index(nir_builder *b,
          nir_pack_64_2x32(b, nir_trim_vector(b, addr, 2));
       base_ptr = nir_iadd(b, base_ptr, nir_u2u64(b, dynamic_offset));
       addr = nir_vec4(b, nir_unpack_64_2x32_split_x(b, base_ptr),
-                         nir_unpack_64_2x32_split_y(b, base_ptr),
-                         nir_channel(b, addr, 2),
-                         nir_channel(b, addr, 3));
+                      nir_unpack_64_2x32_split_y(b, base_ptr),
+                      nir_channel(b, addr, 2),
+                      nir_channel(b, addr, 3));
    }
 
    /* The last element of the vec4 is always zero.
@@ -1223,9 +1220,9 @@ build_direct_buffer_addr_for_res_index(nir_builder *b,
     * See also struct anv_address_range_descriptor
     */
    return nir_vec4(b, nir_channel(b, addr, 0),
-                      nir_channel(b, addr, 1),
-                      nir_channel(b, addr, 2),
-                      nir_imm_int(b, 0));
+                   nir_channel(b, addr, 1),
+                   nir_channel(b, addr, 2),
+                   nir_imm_int(b, 0));
 }
 
 static nir_def *
@@ -1586,9 +1583,9 @@ lower_res_index_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
 
    nir_def *index =
       build_res_index(b, nir_intrinsic_desc_set(intrin),
-                         nir_intrinsic_binding(intrin),
-                         intrin->src[0].ssa,
-                         state);
+                      nir_intrinsic_binding(intrin),
+                      intrin->src[0].ssa,
+                      state);
 
    assert(intrin->def.bit_size == index->bit_size);
    assert(intrin->def.num_components == index->num_components);
@@ -1605,7 +1602,7 @@ lower_res_reindex_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
 
    nir_def *index =
       build_res_reindex(b, intrin->src[0].ssa,
-                           intrin->src[1].ssa);
+                        intrin->src[1].ssa);
 
    assert(intrin->def.bit_size == index->bit_size);
    assert(intrin->def.num_components == index->num_components);
@@ -1889,7 +1886,7 @@ lower_load_constant(nir_builder *b, nir_intrinsic_instr *intrin,
     */
    assert(!nir_src_is_const(intrin->src[0]));
    nir_def *offset = nir_iadd_imm(b, intrin->src[0].ssa,
-                                      nir_intrinsic_base(intrin));
+                                  nir_intrinsic_base(intrin));
 
    unsigned load_size = intrin->def.num_components *
                         intrin->def.bit_size / 8;
@@ -1900,10 +1897,10 @@ lower_load_constant(nir_builder *b, nir_intrinsic_instr *intrin,
    offset = nir_umin(b, offset, nir_imm_int(b, max_offset));
 
    nir_def *const_data_addr = nir_pack_64_2x32_split(b,
-      nir_iadd(b,
-         nir_load_reloc_const_intel(b, BRW_SHADER_RELOC_CONST_DATA_ADDR_LOW),
-         offset),
-      nir_load_reloc_const_intel(b, BRW_SHADER_RELOC_CONST_DATA_ADDR_HIGH));
+                                                     nir_iadd(b,
+                                                              nir_load_reloc_const_intel(b, BRW_SHADER_RELOC_CONST_DATA_ADDR_LOW),
+                                                              offset),
+                                                     nir_load_reloc_const_intel(b, BRW_SHADER_RELOC_CONST_DATA_ADDR_HIGH));
 
    nir_def *data =
       nir_load_global_constant(b, const_data_addr,
@@ -1963,9 +1960,7 @@ lower_tex_deref(nir_builder *b, nir_tex_instr *tex,
                                               plane,
                                               tex->texture_non_uniform,
                                               state);
-      offset_src_type = bindless ?
-                        nir_tex_src_texture_handle :
-                        nir_tex_src_texture_offset;
+      offset_src_type = bindless ? nir_tex_src_texture_handle : nir_tex_src_texture_offset;
    } else {
       assert(deref_src_type == nir_tex_src_sampler_deref);
 
@@ -1973,9 +1968,7 @@ lower_tex_deref(nir_builder *b, nir_tex_instr *tex,
                                                plane,
                                                tex->sampler_non_uniform,
                                                state);
-      offset_src_type = bindless ?
-                        nir_tex_src_sampler_handle :
-                        nir_tex_src_sampler_offset;
+      offset_src_type = bindless ? nir_tex_src_sampler_handle : nir_tex_src_sampler_offset;
    }
 
    nir_src_rewrite(&tex->src[deref_src_idx].src, index);
@@ -2155,9 +2148,9 @@ static void
 anv_validate_pipeline_layout(const struct anv_pipeline_sets_layout *layout,
                              nir_shader *shader)
 {
-   nir_foreach_function_impl(impl, shader) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, shader) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -2191,9 +2184,9 @@ static void
 add_null_bti_entry(struct anv_pipeline_bind_map *map)
 {
    map->surface_to_descriptor[map->surface_count++] =
-      (struct anv_pipeline_binding) {
+      (struct anv_pipeline_binding){
          .set = ANV_DESCRIPTOR_SET_NULL,
-   };
+      };
    assert(map->surface_count <= MAX_BINDING_TABLE_SIZE);
 }
 
@@ -2206,7 +2199,7 @@ add_bti_entry(struct anv_pipeline_bind_map *map,
               const struct anv_descriptor_set_binding_layout *bind_layout)
 {
    map->surface_to_descriptor[map->surface_count++] =
-      (struct anv_pipeline_binding) {
+      (struct anv_pipeline_binding){
          .set = set,
          .binding = binding,
          .index = bind_layout->descriptor_index + element,
@@ -2214,7 +2207,7 @@ add_bti_entry(struct anv_pipeline_bind_map *map,
                        element * bind_layout->descriptor_surface_stride +
                        plane * bind_layout->descriptor_data_surface_size,
          .plane = plane,
-   };
+      };
    assert(map->surface_count <= MAX_BINDING_TABLE_SIZE);
 }
 
@@ -2227,14 +2220,14 @@ add_dynamic_bti_entry(struct anv_pipeline_bind_map *map,
                       const struct anv_descriptor_set_binding_layout *bind_layout)
 {
    map->surface_to_descriptor[map->surface_count++] =
-      (struct anv_pipeline_binding) {
+      (struct anv_pipeline_binding){
          .set = set,
          .binding = binding,
          .index = bind_layout->descriptor_index + element,
          .set_offset = bind_layout->descriptor_surface_offset +
                        element * bind_layout->descriptor_surface_stride,
          .dynamic_offset_index = bind_layout->dynamic_offset_index + element,
-   };
+      };
    assert(map->surface_count <= MAX_BINDING_TABLE_SIZE);
 }
 
@@ -2249,12 +2242,12 @@ add_sampler_entry(struct anv_pipeline_bind_map *map,
 {
    assert((bind_layout->descriptor_index + element) < layout->set[set].layout->descriptor_count);
    map->sampler_to_descriptor[map->sampler_count++] =
-      (struct anv_pipeline_binding) {
+      (struct anv_pipeline_binding){
          .set = set,
          .binding = binding,
          .index = bind_layout->descriptor_index + element,
          .plane = plane,
-   };
+      };
 }
 
 static void
@@ -2266,12 +2259,12 @@ add_push_entry(struct anv_pipeline_push_map *push_map,
                const struct anv_descriptor_set_binding_layout *bind_layout)
 {
    push_map->block_to_descriptor[push_map->block_count++] =
-      (struct anv_pipeline_binding) {
+      (struct anv_pipeline_binding){
          .set = set,
          .binding = binding,
          .index = bind_layout->descriptor_index + element,
          .dynamic_offset_index = bind_layout->dynamic_offset_index + element,
-   };
+      };
 }
 
 static void
@@ -2288,7 +2281,7 @@ add_embedded_sampler_entry(struct apply_pipeline_layout_state *state,
    const struct anv_descriptor_set_binding_layout *bind_layout =
       &set_layout->binding[binding];
 
-   *sampler = (struct anv_pipeline_embedded_sampler_binding) {
+   *sampler = (struct anv_pipeline_embedded_sampler_binding){
       .set = set,
       .binding = binding,
    };
@@ -2366,11 +2359,11 @@ build_packed_binding_table(struct apply_pipeline_layout_state *state,
          state->set[s].desc_offset = BINDLESS_OFFSET;
       } else if (state->set[s].desc_buffer_used) {
          map->surface_to_descriptor[map->surface_count] =
-            (struct anv_pipeline_binding) {
+            (struct anv_pipeline_binding){
                .set = (state->layout->type ==
-                       ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_BUFFER) ?
-                      ANV_DESCRIPTOR_SET_DESCRIPTORS_BUFFER :
-                      ANV_DESCRIPTOR_SET_DESCRIPTORS,
+                       ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_BUFFER)
+                         ? ANV_DESCRIPTOR_SET_DESCRIPTORS_BUFFER
+                         : ANV_DESCRIPTOR_SET_DESCRIPTORS,
                .binding = UINT32_MAX,
                .index = s,
             };
@@ -2436,7 +2429,7 @@ build_packed_binding_table(struct apply_pipeline_layout_state *state,
             continue;
 
          const struct anv_descriptor_set_binding_layout *binding =
-               &state->layout->set[set].layout->binding[b];
+            &state->layout->set[set].layout->binding[b];
 
          /* Do a fixed-point calculation to generate a score based on the
           * number of uses and the binding array size.  We shift by 7 instead
@@ -2453,7 +2446,7 @@ build_packed_binding_table(struct apply_pipeline_layout_state *state,
          if (!anv_descriptor_supports_bindless(state->pdevice, set_layout, binding))
             score |= 1 << 15;
 
-         infos[used_binding_count++] = (struct binding_info) {
+         infos[used_binding_count++] = (struct binding_info){
             .set = set,
             .binding = b,
             .score = score,
@@ -2473,7 +2466,7 @@ build_packed_binding_table(struct apply_pipeline_layout_state *state,
       const struct anv_descriptor_set_layout *set_layout =
          state->layout->set[set].layout;
       const struct anv_descriptor_set_binding_layout *binding =
-            &set_layout->binding[b];
+         &set_layout->binding[b];
 
       const uint32_t array_size = binding->array_size;
 
@@ -2580,9 +2573,7 @@ anv_nir_apply_pipeline_layout(nir_shader *shader,
       .pdevice = pdevice,
       .bind_map = map,
       .layout = layout,
-      .desc_addr_format = bindless_stage ?
-                          nir_address_format_64bit_global_32bit_offset :
-                          nir_address_format_32bit_index_offset,
+      .desc_addr_format = bindless_stage ? nir_address_format_64bit_global_32bit_offset : nir_address_format_32bit_index_offset,
       .ssbo_addr_format = anv_nir_ssbo_addr_format(pdevice, robust_flags),
       .ubo_addr_format = anv_nir_ubo_addr_format(pdevice, robust_flags),
       .has_independent_sets = independent_sets,

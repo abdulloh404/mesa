@@ -70,7 +70,6 @@ struct intel_batch_decode_bo aub_mem_get_ppgtt_addr_data(struct aub_mem *mem, ui
 
 struct intel_batch_decode_bo aub_mem_get_ppgtt_addr_aub_data(struct aub_mem *mem, uint64_t virt_addr);
 
-
 #ifdef __cplusplus
 }
 #endif

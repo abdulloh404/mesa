@@ -103,7 +103,7 @@ intel_spec_find_register(struct intel_spec *spec, uint32_t offset)
 {
    struct hash_entry *entry =
       _mesa_hash_table_search(spec->registers_by_offset,
-                              (void *) (uintptr_t) offset);
+                              (void *)(uintptr_t)offset);
    return entry ? entry->data : NULL;
 }
 
@@ -301,29 +301,29 @@ string_to_type(struct parser_context *ctx, const char *s)
    struct intel_enum *e;
 
    if (strcmp(s, "int") == 0)
-      return (struct intel_type) { .kind = INTEL_TYPE_INT };
+      return (struct intel_type){.kind = INTEL_TYPE_INT};
    else if (strcmp(s, "uint") == 0)
-      return (struct intel_type) { .kind = INTEL_TYPE_UINT };
+      return (struct intel_type){.kind = INTEL_TYPE_UINT};
    else if (strcmp(s, "bool") == 0)
-      return (struct intel_type) { .kind = INTEL_TYPE_BOOL };
+      return (struct intel_type){.kind = INTEL_TYPE_BOOL};
    else if (strcmp(s, "float") == 0)
-      return (struct intel_type) { .kind = INTEL_TYPE_FLOAT };
+      return (struct intel_type){.kind = INTEL_TYPE_FLOAT};
    else if (strcmp(s, "address") == 0)
-      return (struct intel_type) { .kind = INTEL_TYPE_ADDRESS };
+      return (struct intel_type){.kind = INTEL_TYPE_ADDRESS};
    else if (strcmp(s, "offset") == 0)
-      return (struct intel_type) { .kind = INTEL_TYPE_OFFSET };
+      return (struct intel_type){.kind = INTEL_TYPE_OFFSET};
    else if (sscanf(s, "u%d.%d", &i, &f) == 2)
-      return (struct intel_type) { .kind = INTEL_TYPE_UFIXED, .i = i, .f = f };
+      return (struct intel_type){.kind = INTEL_TYPE_UFIXED, .i = i, .f = f};
    else if (sscanf(s, "s%d.%d", &i, &f) == 2)
-      return (struct intel_type) { .kind = INTEL_TYPE_SFIXED, .i = i, .f = f };
+      return (struct intel_type){.kind = INTEL_TYPE_SFIXED, .i = i, .f = f};
    else if (g = intel_spec_find_struct(ctx->spec, s), g != NULL)
-      return (struct intel_type) { .kind = INTEL_TYPE_STRUCT, .intel_struct = g };
+      return (struct intel_type){.kind = INTEL_TYPE_STRUCT, .intel_struct = g};
    else if (e = intel_spec_find_enum(ctx->spec, s), e != NULL)
-      return (struct intel_type) { .kind = INTEL_TYPE_ENUM, .intel_enum = e };
+      return (struct intel_type){.kind = INTEL_TYPE_ENUM, .intel_enum = e};
    else if (strcmp(s, "mbo") == 0)
-      return (struct intel_type) { .kind = INTEL_TYPE_MBO };
+      return (struct intel_type){.kind = INTEL_TYPE_MBO};
    else if (strcmp(s, "mbz") == 0)
-      return (struct intel_type) { .kind = INTEL_TYPE_MBZ };
+      return (struct intel_type){.kind = INTEL_TYPE_MBZ};
    else
       fail(&ctx->loc, "invalid type: %s", s);
 }
@@ -351,7 +351,7 @@ create_field(struct parser_context *ctx, const char **atts)
       } else if (strcmp(atts[i], "type") == 0) {
          field->type = string_to_type(ctx, atts[i + 1]);
       } else if (strcmp(atts[i], "default") == 0 &&
-               field->start >= 16 && field->end <= 31) {
+                 field->start >= 16 && field->end <= 31) {
          field->has_default = true;
          field->default_value = strtoul(atts[i + 1], &p, 0);
       }
@@ -394,8 +394,7 @@ create_and_append_field(struct parser_context *ctx,
                         const char **atts,
                         struct intel_group *array)
 {
-   struct intel_field *field = array ?
-      create_array_field(ctx, array) : create_field(ctx, atts);
+   struct intel_field *field = array ? create_array_field(ctx, array) : create_field(ctx, atts);
    struct intel_field *prev = NULL, *list = ctx->group->fields;
 
    while (list && field->start > list->start) {
@@ -516,8 +515,8 @@ finish_genxml_import(struct parser_context *ctx)
 
    assert(_mesa_hash_table_num_entries(imported_spec->access_cache) == 0);
 
-   list_for_each_entry(struct genxml_import_exclusion, exclusion,
-                       &import->exclusions, link) {
+   list_for_each_entry (struct genxml_import_exclusion, exclusion,
+                        &import->exclusions, link) {
       struct hash_entry *entry;
       entry = _mesa_hash_table_search(imported_spec->commands,
                                       exclusion->name);
@@ -535,7 +534,7 @@ finish_genxml_import(struct parser_context *ctx)
          struct intel_group *group = entry->data;
          _mesa_hash_table_remove(imported_spec->registers_by_name, entry);
          entry = _mesa_hash_table_search(imported_spec->registers_by_offset,
-                                         (void *) (uintptr_t) group->register_offset);
+                                         (void *)(uintptr_t)group->register_offset);
          if (entry != NULL)
             _mesa_hash_table_remove(imported_spec->registers_by_offset, entry);
       }
@@ -546,25 +545,25 @@ finish_genxml_import(struct parser_context *ctx)
       }
    }
 
-   hash_table_foreach(imported_spec->commands, entry) {
+   hash_table_foreach (imported_spec->commands, entry) {
       struct intel_group *group = entry->data;
       move_group_to_spec(spec, imported_spec, group);
       _mesa_hash_table_insert(spec->commands, group->name, group);
    }
-   hash_table_foreach(imported_spec->structs, entry) {
+   hash_table_foreach (imported_spec->structs, entry) {
       struct intel_group *group = entry->data;
       move_group_to_spec(spec, imported_spec, group);
       _mesa_hash_table_insert(spec->structs, group->name, group);
    }
-   hash_table_foreach(imported_spec->registers_by_name, entry) {
+   hash_table_foreach (imported_spec->registers_by_name, entry) {
       struct intel_group *group = entry->data;
       move_group_to_spec(spec, imported_spec, group);
       _mesa_hash_table_insert(spec->registers_by_name, group->name, group);
       _mesa_hash_table_insert(spec->registers_by_offset,
-                              (void *) (uintptr_t) group->register_offset,
+                              (void *)(uintptr_t)group->register_offset,
                               group);
    }
-   hash_table_foreach(imported_spec->enums, entry) {
+   hash_table_foreach (imported_spec->enums, entry) {
       struct intel_enum *enoom = entry->data;
       ralloc_steal(spec, enoom);
       _mesa_hash_table_insert(spec->enums, enoom->name, enoom);
@@ -637,7 +636,6 @@ start_element(void *data, const char *element_name, const char **atts)
    } else if (strcmp(element_name, "exclude") == 0) {
       add_genxml_import_exclusion(ctx, atts);
    }
-
 }
 
 static void
@@ -672,7 +670,7 @@ end_element(void *data, const char *name)
       else if (strcmp(name, "register") == 0) {
          _mesa_hash_table_insert(spec->registers_by_name, group->name, group);
          _mesa_hash_table_insert(spec->registers_by_offset,
-                                 (void *) (uintptr_t) group->register_offset,
+                                 (void *)(uintptr_t)group->register_offset,
                                  group);
       }
    } else if (strcmp(name, "group") == 0) {
@@ -683,14 +681,14 @@ end_element(void *data, const char *name)
       field->inline_enum.values = ctx->values;
       ralloc_steal(field, ctx->values);
       field->inline_enum.nvalues = ctx->n_values;
-      ctx->values = ralloc_array(ctx->spec, struct intel_value*, ctx->n_allocated_values = 2);
+      ctx->values = ralloc_array(ctx->spec, struct intel_value *, ctx->n_allocated_values = 2);
       ctx->n_values = 0;
    } else if (strcmp(name, "enum") == 0) {
       struct intel_enum *e = ctx->enoom;
       e->values = ctx->values;
       ralloc_steal(e, ctx->values);
       e->nvalues = ctx->n_values;
-      ctx->values = ralloc_array(ctx->spec, struct intel_value*, ctx->n_allocated_values = 2);
+      ctx->values = ralloc_array(ctx->spec, struct intel_value *, ctx->n_allocated_values = 2);
       ctx->n_values = 0;
       ctx->enoom = NULL;
       _mesa_hash_table_insert(spec->enums, e->name, e);
@@ -704,9 +702,10 @@ character_data(void *data, const XML_Char *s, int len)
 {
 }
 
-static uint32_t zlib_inflate(const void *compressed_data,
-                             uint32_t compressed_len,
-                             void **out_ptr)
+static uint32_t
+zlib_inflate(const void *compressed_data,
+             uint32_t compressed_len,
+             void **out_ptr)
 {
    struct z_stream_s zstream;
    void *out;
@@ -738,7 +737,7 @@ static uint32_t zlib_inflate(const void *compressed_data,
       if (zstream.avail_out)
          break;
 
-      out = realloc(out, 2*zstream.total_out);
+      out = realloc(out, 2 * zstream.total_out);
       if (out == NULL) {
          inflateEnd(&zstream);
          return 0;
@@ -747,15 +746,16 @@ static uint32_t zlib_inflate(const void *compressed_data,
       zstream.next_out = (unsigned char *)out + zstream.total_out;
       zstream.avail_out = zstream.total_out;
    } while (1);
- end:
+end:
    inflateEnd(&zstream);
    *out_ptr = out;
    return zstream.total_out;
 }
 
-static uint32_t _hash_uint32(const void *key)
+static uint32_t
+_hash_uint32(const void *key)
 {
-   return (uint32_t) (uintptr_t) key;
+   return (uint32_t)(uintptr_t)key;
 }
 
 static struct intel_spec *
@@ -796,7 +796,7 @@ get_xml_data_dir(const char *dirname, const char *filename,
                                   dirname, filename);
    assert(len < fullname_len);
 
-   *data = (void*)os_read_file(fullname, data_len);
+   *data = (void *)os_read_file(fullname, data_len);
    free(fullname);
    return *data != NULL;
 }
@@ -823,7 +823,7 @@ get_embedded_xml_data(int verx10, void **data, size_t *data_len)
 
    total_length = zlib_inflate(compress_genxmls,
                                sizeof(compress_genxmls),
-                               (void **) &text_data);
+                               (void **)&text_data);
    assert(text_offset + text_length <= total_length);
 
    *data = malloc(text_length);
@@ -955,7 +955,8 @@ intel_spec_load_from_path(const struct intel_device_info *devinfo,
    return intel_spec_load_common(devinfo->verx10, path, filename);
 }
 
-void intel_spec_destroy(struct intel_spec *spec)
+void
+intel_spec_destroy(struct intel_spec *spec)
 {
    ralloc_free(spec);
 }
@@ -965,11 +966,11 @@ intel_spec_find_instruction(struct intel_spec *spec,
                             enum intel_engine_class engine,
                             const uint32_t *p)
 {
-   hash_table_foreach(spec->commands, entry) {
+   hash_table_foreach (spec->commands, entry) {
       struct intel_group *command = entry->data;
       uint32_t opcode = *p & command->opcode_mask;
       if ((command->engine_mask & INTEL_ENGINE_CLASS_TO_MASK(engine)) &&
-           opcode == command->opcode)
+          opcode == command->opcode)
          return command;
    }
 
@@ -1180,7 +1181,7 @@ iter_more_array_elems(const struct intel_field_iterator *iter)
       int length = intel_group_get_length(iter->group, iter->p);
       assert(length >= 0 && "error the length is unknown!");
       return iter_array_offset_bits(iter) + iter->group->array_item_size <
-         (length * 32);
+             (length * 32);
    } else {
       return (iter->array_iter[lvl] + 1) < iter->group->array_count;
    }
@@ -1229,7 +1230,7 @@ iter_decode_field_raw(struct intel_field_iterator *iter, uint64_t *qw)
 
    if ((field_end - field_start) > 32) {
       if (!iter->p_end || (p + 1) < iter->p_end)
-         *qw = ((uint64_t) p[1]) << 32;
+         *qw = ((uint64_t)p[1]) << 32;
       *qw |= p[0];
    } else
       *qw = p[0];
@@ -1270,13 +1271,13 @@ iter_decode_field(struct intel_field_iterator *iter)
    switch (iter->field->type.kind) {
    case INTEL_TYPE_UNKNOWN:
    case INTEL_TYPE_INT: {
-      snprintf(iter->value, sizeof(iter->value), "%"PRId64, v.qw);
+      snprintf(iter->value, sizeof(iter->value), "%" PRId64, v.qw);
       enum_name = intel_get_enum_name(&iter->field->inline_enum, v.qw);
       break;
    }
    case INTEL_TYPE_MBZ:
    case INTEL_TYPE_UINT: {
-      snprintf(iter->value, sizeof(iter->value), "%"PRIu64, v.qw);
+      snprintf(iter->value, sizeof(iter->value), "%" PRIu64, v.qw);
       enum_name = intel_get_enum_name(&iter->field->inline_enum, v.qw);
       break;
    }
@@ -1292,7 +1293,7 @@ iter_decode_field(struct intel_field_iterator *iter)
       break;
    case INTEL_TYPE_ADDRESS:
    case INTEL_TYPE_OFFSET:
-      snprintf(iter->value, sizeof(iter->value), "0x%08"PRIx64, v.qw);
+      snprintf(iter->value, sizeof(iter->value), "0x%08" PRIx64, v.qw);
       break;
    case INTEL_TYPE_STRUCT:
       snprintf(iter->value, sizeof(iter->value), "<struct %s>",
@@ -1303,20 +1304,20 @@ iter_decode_field(struct intel_field_iterator *iter)
       break;
    case INTEL_TYPE_UFIXED:
       snprintf(iter->value, sizeof(iter->value), "%f",
-               (float) v.qw / (1 << iter->field->type.f));
+               (float)v.qw / (1 << iter->field->type.f));
       break;
    case INTEL_TYPE_SFIXED: {
       /* Sign extend before converting */
       int bits = iter->field->type.i + iter->field->type.f + 1;
       int64_t v_sign_extend = util_mask_sign_extend(v.qw, bits);
       snprintf(iter->value, sizeof(iter->value), "%f",
-               (float) v_sign_extend / (1 << iter->field->type.f));
+               (float)v_sign_extend / (1 << iter->field->type.f));
       break;
    }
    case INTEL_TYPE_MBO:
-       break;
+      break;
    case INTEL_TYPE_ENUM: {
-      snprintf(iter->value, sizeof(iter->value), "%"PRId64, v.qw);
+      snprintf(iter->value, sizeof(iter->value), "%" PRId64, v.qw);
       enum_name = intel_get_enum_name(iter->field->type.intel_enum, v.qw);
       break;
    }
@@ -1407,7 +1408,7 @@ print_dword_header(FILE *outfile,
                    uint64_t offset, uint32_t dword,
                    const char *spacing)
 {
-   fprintf(outfile, "%s0x%08"PRIx64":  0x%08x : Dword %d\n",
+   fprintf(outfile, "%s0x%08" PRIx64 ":  0x%08x : Dword %d\n",
            spacing, offset + 4 * dword, iter->p[dword], dword);
 }
 

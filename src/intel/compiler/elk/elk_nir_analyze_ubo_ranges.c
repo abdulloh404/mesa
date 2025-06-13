@@ -44,8 +44,7 @@
  * ranges (most benefit for the least cost).
  */
 
-struct ubo_range_entry
-{
+struct ubo_range_entry {
    struct elk_ubo_range range;
    int benefit;
 };
@@ -81,8 +80,7 @@ cmp_ubo_range_entry(const void *va, const void *vb)
    return delta;
 }
 
-struct ubo_block_info
-{
+struct ubo_block_info {
    /* Each bit in the offsets bitfield represents a 32-byte section of data.
     * If it's set to one, there is interesting UBO data at that offset.  If
     * not, there's a "hole" - padding between data - or just nothing at all.
@@ -91,8 +89,7 @@ struct ubo_block_info
    uint8_t uses[64];
 };
 
-struct ubo_analysis_state
-{
+struct ubo_analysis_state {
    struct hash_table *blocks;
    bool uses_regular_uniforms;
 };
@@ -101,13 +98,13 @@ static struct ubo_block_info *
 get_block_info(struct ubo_analysis_state *state, int block)
 {
    uint32_t hash = block + 1;
-   void *key = (void *) (uintptr_t) hash;
+   void *key = (void *)(uintptr_t)hash;
 
    struct hash_entry *entry =
       _mesa_hash_table_search_pre_hashed(state->blocks, hash, key);
 
    if (entry)
-      return (struct ubo_block_info *) entry->data;
+      return (struct ubo_block_info *)entry->data;
 
    struct ubo_block_info *info =
       rzalloc(state->blocks, struct ubo_block_info);
@@ -119,7 +116,7 @@ get_block_info(struct ubo_analysis_state *state, int block)
 static void
 analyze_ubos_block(struct ubo_analysis_state *state, nir_block *block)
 {
-   nir_foreach_instr(instr, block) {
+   nir_foreach_instr (instr, block) {
       if (instr->type != nir_instr_type_intrinsic)
          continue;
 
@@ -180,7 +177,7 @@ print_ubo_entry(FILE *file,
    struct ubo_block_info *info = get_block_info(state, entry->range.block);
 
    fprintf(file,
-           "block %2d, start %2d, length %2d, bits = %"PRIx64", "
+           "block %2d, start %2d, length %2d, bits = %" PRIx64 ", "
            "benefit %2d, cost %2d, score = %2d\n",
            entry->range.block, entry->range.start, entry->range.length,
            info->offsets, entry->benefit, entry->range.length, score(entry));
@@ -206,8 +203,8 @@ elk_nir_analyze_ubo_ranges(const struct elk_compiler *compiler,
       state.uses_regular_uniforms = true;
 
    /* Walk the IR, recording how many times each UBO block/offset is used. */
-   nir_foreach_function_impl(impl, nir) {
-      nir_foreach_block(block, impl) {
+   nir_foreach_function_impl (impl, nir) {
+      nir_foreach_block (block, impl) {
          analyze_ubos_block(&state, block);
       }
    }
@@ -216,7 +213,7 @@ elk_nir_analyze_ubo_ranges(const struct elk_compiler *compiler,
    struct util_dynarray ranges;
    util_dynarray_init(&ranges, mem_ctx);
 
-   hash_table_foreach(state.blocks, entry) {
+   hash_table_foreach (state.blocks, entry) {
       const int b = entry->hash - 1;
       const struct ubo_block_info *info = entry->data;
       uint64_t offsets = info->offsets;
@@ -269,7 +266,7 @@ elk_nir_analyze_ubo_ranges(const struct elk_compiler *compiler,
    int nr_entries = ranges.size / sizeof(struct ubo_range_entry);
 
    if (0) {
-      util_dynarray_foreach(&ranges, struct ubo_range_entry, entry) {
+      util_dynarray_foreach (&ranges, struct ubo_range_entry, entry) {
          print_ubo_entry(stderr, entry, &state);
       }
    }

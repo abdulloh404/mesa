@@ -96,7 +96,7 @@ EXPECT_NO_PROGRESS(PASS pass, brw_builder &bld)
 }
 
 class brw_shader_pass_test : public ::testing::Test {
-protected:
+ protected:
    void *mem_ctx;
    struct brw_compiler *compiler;
    struct intel_device_info *devinfo;
@@ -123,7 +123,7 @@ protected:
    set_gfx_verx10(unsigned verx10)
    {
       devinfo->verx10 = verx10;
-      devinfo->ver    = verx10 / 10;
+      devinfo->ver = verx10 / 10;
       assert(devinfo->ver > 0);
       brw_init_isa_info(&compiler->isa, devinfo);
    }

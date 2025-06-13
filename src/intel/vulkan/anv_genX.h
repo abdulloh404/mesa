@@ -56,16 +56,16 @@ uint32_t genX(call_internal_shader)(nir_builder *b,
                                     enum anv_internal_kernel_name shader_name);
 
 void
-genX(set_fast_clear_state)(struct anv_cmd_buffer *cmd_buffer,
-                           const struct anv_image *image,
-                           const enum isl_format format,
-                           const struct isl_swizzle swizzle,
-                           union isl_color_value clear_color);
+   genX(set_fast_clear_state)(struct anv_cmd_buffer *cmd_buffer,
+                              const struct anv_image *image,
+                              const enum isl_format format,
+                              const struct isl_swizzle swizzle,
+                              union isl_color_value clear_color);
 
 void
-genX(cmd_buffer_load_clear_color)(struct anv_cmd_buffer *cmd_buffer,
-                                  struct anv_state surface_state,
-                                  const struct anv_image_view *iview);
+   genX(cmd_buffer_load_clear_color)(struct anv_cmd_buffer *cmd_buffer,
+                                     struct anv_state surface_state,
+                                     const struct anv_image_view *iview);
 
 void genX(cmd_buffer_emit_bt_pool_base_address)(struct anv_cmd_buffer *cmd_buffer);
 
@@ -74,8 +74,8 @@ void genX(cmd_buffer_emit_state_base_address)(struct anv_cmd_buffer *cmd_buffer)
 void genX(cmd_buffer_apply_pipe_flushes)(struct anv_cmd_buffer *cmd_buffer);
 
 void
-genX(cmd_buffer_update_color_aux_op)(struct anv_cmd_buffer *cmd_buffer,
-                                     enum isl_aux_op aux_op);
+   genX(cmd_buffer_update_color_aux_op)(struct anv_cmd_buffer *cmd_buffer,
+                                        enum isl_aux_op aux_op);
 
 void genX(cmd_buffer_emit_gfx12_depth_wa)(struct anv_cmd_buffer *cmd_buffer,
                                           const struct isl_surf *surf);
@@ -108,16 +108,16 @@ void genX(batch_emit_vertex_input)(struct anv_batch *batch,
                                    const struct vk_vertex_input_state *vi);
 
 enum anv_pipe_bits
-genX(emit_apply_pipe_flushes)(struct anv_batch *batch,
-                              struct anv_device *device,
-                              uint32_t current_pipeline,
-                              enum anv_pipe_bits bits,
-                              enum anv_pipe_bits *emitted_flush_bits);
+   genX(emit_apply_pipe_flushes)(struct anv_batch *batch,
+                                 struct anv_device *device,
+                                 uint32_t current_pipeline,
+                                 enum anv_pipe_bits bits,
+                                 enum anv_pipe_bits *emitted_flush_bits);
 void
-genX(invalidate_aux_map)(struct anv_batch *batch,
-                         struct anv_device *device,
-                         enum intel_engine_class engine_class,
-                         enum anv_pipe_bits bits);
+   genX(invalidate_aux_map)(struct anv_batch *batch,
+                            struct anv_device *device,
+                            enum intel_engine_class engine_class,
+                            enum anv_pipe_bits bits);
 
 #if INTEL_WA_14018283232_GFX_VER
 void genX(batch_emit_wa_14018283232)(struct anv_batch *batch);
@@ -197,11 +197,11 @@ void genX(flush_descriptor_buffers)(struct anv_cmd_buffer *cmd_buffer,
                                     struct anv_cmd_pipeline_state *pipe_state);
 
 uint32_t
-genX(cmd_buffer_flush_descriptor_sets)(struct anv_cmd_buffer *cmd_buffer,
-                                       struct anv_cmd_pipeline_state *pipe_state,
-                                       const VkShaderStageFlags dirty,
-                                       struct anv_shader_bin **shaders,
-                                       uint32_t num_shaders);
+   genX(cmd_buffer_flush_descriptor_sets)(struct anv_cmd_buffer *cmd_buffer,
+                                          struct anv_cmd_pipeline_state *pipe_state,
+                                          const VkShaderStageFlags dirty,
+                                          struct anv_shader_bin **shaders,
+                                          uint32_t num_shaders);
 
 void genX(cmd_buffer_flush_gfx_hw_state)(struct anv_cmd_buffer *cmd_buffer);
 
@@ -232,12 +232,12 @@ void genX(cmd_buffer_ensure_cfe_state)(struct anv_cmd_buffer *cmd_buffer,
                                        uint32_t total_scratch);
 
 void
-genX(emit_urb_setup)(struct anv_device *device, struct anv_batch *batch,
-                     const struct intel_l3_config *l3_config,
-                     VkShaderStageFlags active_stages,
-                     const struct intel_urb_config *urb_cfg_in,
-                     struct intel_urb_config *urb_cfg_out,
-                     enum intel_urb_deref_block_size *deref_block_size);
+   genX(emit_urb_setup)(struct anv_device *device, struct anv_batch *batch,
+                        const struct intel_l3_config *l3_config,
+                        VkShaderStageFlags active_stages,
+                        const struct intel_urb_config *urb_cfg_in,
+                        struct intel_urb_config *urb_cfg_out,
+                        enum intel_urb_deref_block_size *deref_block_size);
 
 void genX(emit_sample_pattern)(struct anv_batch *batch,
                                const struct vk_sample_locations_state *sl);
@@ -277,101 +277,101 @@ void genX(cmd_capture_data)(struct anv_batch *batch,
                             uint32_t size_B);
 
 void
-genX(batch_emit_post_3dprimitive_was)(struct anv_batch *batch,
-                                      const struct anv_device *device,
-                                      uint32_t primitive_topology,
-                                      uint32_t vertex_count);
+   genX(batch_emit_post_3dprimitive_was)(struct anv_batch *batch,
+                                         const struct anv_device *device,
+                                         uint32_t primitive_topology,
+                                         uint32_t vertex_count);
 
 void genX(batch_emit_fast_color_dummy_blit)(struct anv_batch *batch,
                                             struct anv_device *device);
 
 void
-genX(graphics_pipeline_emit)(struct anv_graphics_pipeline *pipeline,
-                             const struct vk_graphics_pipeline_state *state);
+   genX(graphics_pipeline_emit)(struct anv_graphics_pipeline *pipeline,
+                                const struct vk_graphics_pipeline_state *state);
 
 void
-genX(compute_pipeline_emit)(struct anv_compute_pipeline *pipeline);
+   genX(compute_pipeline_emit)(struct anv_compute_pipeline *pipeline);
 
 void
-genX(ray_tracing_pipeline_emit)(struct anv_ray_tracing_pipeline *pipeline);
+   genX(ray_tracing_pipeline_emit)(struct anv_ray_tracing_pipeline *pipeline);
 
 #if GFX_VERx10 >= 300
-#define anv_shader_bin_get_handler(bin, local_arg_offset) ({         \
-   assert((local_arg_offset) % 8 == 0);                              \
-   const struct brw_bs_prog_data *prog_data =                        \
-      brw_bs_prog_data_const(bin->prog_data);                        \
-   assert(prog_data->simd_size == 16);                               \
-                                                                     \
-   (struct GENX(CALL_STACK_HANDLER)) {                               \
-      .OffsetToLocalArguments = (local_arg_offset) / 8,              \
-      .BindlessShaderDispatchMode = RT_SIMD16,                       \
-      .KernelStartPointer = bin->kernel.offset,                      \
+#define anv_shader_bin_get_handler(bin, local_arg_offset) ({               \
+   assert((local_arg_offset) % 8 == 0);                                    \
+   const struct brw_bs_prog_data *prog_data =                              \
+      brw_bs_prog_data_const(bin->prog_data);                              \
+   assert(prog_data->simd_size == 16);                                     \
+                                                                           \
+   (struct GENX(CALL_STACK_HANDLER)){                                      \
+      .OffsetToLocalArguments = (local_arg_offset) / 8,                    \
+      .BindlessShaderDispatchMode = RT_SIMD16,                             \
+      .KernelStartPointer = bin->kernel.offset,                            \
       .RegistersPerThread = ptl_register_blocks(prog_data->base.grf_used), \
-   };                                                                \
+   };                                                                      \
 })
 #endif
 
 #if GFX_VERx10 >= 300
-#define anv_shader_bin_get_bsr(bin, local_arg_offset) ({             \
-   assert((local_arg_offset) % 8 == 0);                              \
-   const struct brw_bs_prog_data *prog_data =                        \
-      brw_bs_prog_data_const(bin->prog_data);                        \
-   assert(prog_data->simd_size == 16);                               \
-                                                                     \
-   (struct GENX(BINDLESS_SHADER_RECORD)) {                           \
-      .OffsetToLocalArguments = (local_arg_offset) / 8,              \
-      .BindlessShaderDispatchMode = RT_SIMD16,                       \
-      .KernelStartPointer = bin->kernel.offset,                      \
+#define anv_shader_bin_get_bsr(bin, local_arg_offset) ({                   \
+   assert((local_arg_offset) % 8 == 0);                                    \
+   const struct brw_bs_prog_data *prog_data =                              \
+      brw_bs_prog_data_const(bin->prog_data);                              \
+   assert(prog_data->simd_size == 16);                                     \
+                                                                           \
+   (struct GENX(BINDLESS_SHADER_RECORD)){                                  \
+      .OffsetToLocalArguments = (local_arg_offset) / 8,                    \
+      .BindlessShaderDispatchMode = RT_SIMD16,                             \
+      .KernelStartPointer = bin->kernel.offset,                            \
       .RegistersPerThread = ptl_register_blocks(prog_data->base.grf_used), \
-   };                                                                \
+   };                                                                      \
 })
 #else
-#define anv_shader_bin_get_bsr(bin, local_arg_offset) ({             \
-   assert((local_arg_offset) % 8 == 0);                              \
-   const struct brw_bs_prog_data *prog_data =                        \
-      brw_bs_prog_data_const(bin->prog_data);                        \
-   assert(prog_data->simd_size == 8 || prog_data->simd_size == 16);  \
-                                                                     \
-   (struct GENX(BINDLESS_SHADER_RECORD)) {                           \
-      .OffsetToLocalArguments = (local_arg_offset) / 8,              \
-      .BindlessShaderDispatchMode =                                  \
-         prog_data->simd_size == 16 ? RT_SIMD16 : RT_SIMD8,          \
-      .KernelStartPointer = bin->kernel.offset,                      \
-   };                                                                \
+#define anv_shader_bin_get_bsr(bin, local_arg_offset) ({            \
+   assert((local_arg_offset) % 8 == 0);                             \
+   const struct brw_bs_prog_data *prog_data =                       \
+      brw_bs_prog_data_const(bin->prog_data);                       \
+   assert(prog_data->simd_size == 8 || prog_data->simd_size == 16); \
+                                                                    \
+   (struct GENX(BINDLESS_SHADER_RECORD)){                           \
+      .OffsetToLocalArguments = (local_arg_offset) / 8,             \
+      .BindlessShaderDispatchMode =                                 \
+         prog_data->simd_size == 16 ? RT_SIMD16 : RT_SIMD8,         \
+      .KernelStartPointer = bin->kernel.offset,                     \
+   };                                                               \
 })
 #endif
 
 void
-genX(batch_set_preemption)(struct anv_batch *batch,
-                           struct anv_device *device,
-                           uint32_t current_pipeline,
-                           bool value);
-
-void
-genX(cmd_buffer_set_preemption)(struct anv_cmd_buffer *cmd_buffer, bool value);
-
-void
-genX(batch_emit_pipe_control)(struct anv_batch *batch,
-                              const struct intel_device_info *devinfo,
+   genX(batch_set_preemption)(struct anv_batch *batch,
+                              struct anv_device *device,
                               uint32_t current_pipeline,
-                              enum anv_pipe_bits bits,
-                              const char *reason);
+                              bool value);
 
 void
-genX(batch_emit_pipe_control_write)(struct anv_batch *batch,
-                                    const struct intel_device_info *devinfo,
-                                    uint32_t current_pipeline,
-                                    uint32_t post_sync_op,
-                                    struct anv_address address,
-                                    uint32_t imm_data,
-                                    enum anv_pipe_bits bits,
-                                    const char *reason);
+   genX(cmd_buffer_set_preemption)(struct anv_cmd_buffer *cmd_buffer, bool value);
+
+void
+   genX(batch_emit_pipe_control)(struct anv_batch *batch,
+                                 const struct intel_device_info *devinfo,
+                                 uint32_t current_pipeline,
+                                 enum anv_pipe_bits bits,
+                                 const char *reason);
+
+void
+   genX(batch_emit_pipe_control_write)(struct anv_batch *batch,
+                                       const struct intel_device_info *devinfo,
+                                       uint32_t current_pipeline,
+                                       uint32_t post_sync_op,
+                                       struct anv_address address,
+                                       uint32_t imm_data,
+                                       enum anv_pipe_bits bits,
+                                       const char *reason);
 
 #define genx_batch_emit_pipe_control(a, b, c, d) \
-genX(batch_emit_pipe_control) (a, b, c, d, __func__)
+   genX(batch_emit_pipe_control)(a, b, c, d, __func__)
 
 #define genx_batch_emit_pipe_control_write(a, b, c, d, e, f, g) \
-genX(batch_emit_pipe_control_write) (a, b, c, d, e, f, g, __func__)
+   genX(batch_emit_pipe_control_write)(a, b, c, d, e, f, g, __func__)
 
 void genX(batch_emit_breakpoint)(struct anv_batch *batch,
                                  struct anv_device *device,
@@ -387,37 +387,37 @@ genX(emit_breakpoint)(struct anv_batch *batch,
 }
 
 void
-genX(cmd_buffer_begin_companion)(struct anv_cmd_buffer *buffer,
-                                 VkCommandBufferLevel level);
+   genX(cmd_buffer_begin_companion)(struct anv_cmd_buffer *buffer,
+                                    VkCommandBufferLevel level);
 
 struct anv_state
-genX(cmd_buffer_begin_companion_rcs_syncpoint)(struct anv_cmd_buffer *cmd_buffer);
+   genX(cmd_buffer_begin_companion_rcs_syncpoint)(struct anv_cmd_buffer *cmd_buffer);
 
 void
-genX(cmd_buffer_end_companion_rcs_syncpoint)(struct anv_cmd_buffer *cmd_buffer,
-                                             struct anv_state syncpoint);
+   genX(cmd_buffer_end_companion_rcs_syncpoint)(struct anv_cmd_buffer *cmd_buffer,
+                                                struct anv_state syncpoint);
 void
-genX(cmd_write_buffer_cp)(struct anv_cmd_buffer *cmd_buffer,
-                          VkDeviceAddress dstAddr,
-                          void *data, uint32_t size);
+   genX(cmd_write_buffer_cp)(struct anv_cmd_buffer *cmd_buffer,
+                             VkDeviceAddress dstAddr,
+                             void *data, uint32_t size);
 
 void
-genX(emit_simple_shader_init)(struct anv_simple_shader *state);
+   genX(emit_simple_shader_init)(struct anv_simple_shader *state);
 
 void
-genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
-                                  uint32_t num_threads,
-                                  struct anv_state push_state);
+   genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
+                                     uint32_t num_threads,
+                                     struct anv_state push_state);
 
 struct anv_state
-genX(simple_shader_alloc_push)(struct anv_simple_shader *state, uint32_t size);
+   genX(simple_shader_alloc_push)(struct anv_simple_shader *state, uint32_t size);
 
 struct anv_address
-genX(simple_shader_push_state_address)(struct anv_simple_shader *state,
-                                       struct anv_state push_state);
+   genX(simple_shader_push_state_address)(struct anv_simple_shader *state,
+                                          struct anv_state push_state);
 
 void
-genX(emit_simple_shader_end)(struct anv_simple_shader *state);
+   genX(emit_simple_shader_end)(struct anv_simple_shader *state);
 
 VkResult genX(init_trtt_context_state)(struct anv_async_submit *submit);
 
@@ -430,12 +430,12 @@ void genX(write_trtt_entries)(struct anv_async_submit *submit,
 void genX(async_submit_end)(struct anv_async_submit *submit);
 
 void
-genX(cmd_buffer_emit_push_descriptor_buffer_surface)(struct anv_cmd_buffer *cmd_buffer,
-                                                     struct anv_descriptor_set *set);
+   genX(cmd_buffer_emit_push_descriptor_buffer_surface)(struct anv_cmd_buffer *cmd_buffer,
+                                                        struct anv_descriptor_set *set);
 
 void
-genX(cmd_buffer_emit_push_descriptor_surfaces)(struct anv_cmd_buffer *cmd_buffer,
-                                               struct anv_descriptor_set *set);
+   genX(cmd_buffer_emit_push_descriptor_surfaces)(struct anv_cmd_buffer *cmd_buffer,
+                                                  struct anv_descriptor_set *set);
 
 static inline VkShaderStageFlags
 genX(cmd_buffer_flush_push_descriptors)(struct anv_cmd_buffer *cmd_buffer,
@@ -485,13 +485,13 @@ void genX(emit_embedded_sampler)(struct anv_device *device,
                                  struct anv_pipeline_embedded_sampler_binding *binding);
 
 void
-genX(cmd_buffer_dispatch_indirect)(struct anv_cmd_buffer *cmd_buffer,
-                                   struct anv_address indirect_addr,
-                                   bool is_unaligned_size_x);
+   genX(cmd_buffer_dispatch_indirect)(struct anv_cmd_buffer *cmd_buffer,
+                                      struct anv_address indirect_addr,
+                                      bool is_unaligned_size_x);
 
 void
-genX(cmd_dispatch_unaligned)(
-   VkCommandBuffer                             commandBuffer,
-   uint32_t                                    invocations_x,
-   uint32_t                                    invocations_y,
-   uint32_t                                    invocations_z);
+   genX(cmd_dispatch_unaligned)(
+      VkCommandBuffer commandBuffer,
+      uint32_t invocations_x,
+      uint32_t invocations_y,
+      uint32_t invocations_z);

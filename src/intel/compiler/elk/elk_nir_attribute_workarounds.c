@@ -73,7 +73,7 @@ apply_attr_wa_instr(nir_builder *b, nir_instr *instr, void *cb_data)
 
    /* Apply BGRA swizzle if required. */
    if (wa_flags & ELK_ATTRIB_WA_BGRA) {
-      val = nir_swizzle(b, val, (unsigned[4]){2,1,0,3}, 4);
+      val = nir_swizzle(b, val, (unsigned[4]){2, 1, 0, 3}, 4);
    }
 
    if (wa_flags & ELK_ATTRIB_WA_NORMALIZE) {
@@ -92,7 +92,7 @@ apply_attr_wa_instr(nir_builder *b, nir_instr *instr, void *cb_data)
           */
          nir_def *es3_normalize_factor =
             nir_imm_vec4(b, 1.0f / ((1 << 9) - 1), 1.0f / ((1 << 9) - 1),
-                            1.0f / ((1 << 9) - 1), 1.0f / ((1 << 1) - 1));
+                         1.0f / ((1 << 9) - 1), 1.0f / ((1 << 1) - 1));
          val = nir_fmax(b,
                         nir_fmul(b, nir_i2f32(b, val), es3_normalize_factor),
                         nir_imm_float(b, -1.0f));
@@ -104,7 +104,7 @@ apply_attr_wa_instr(nir_builder *b, nir_instr *instr, void *cb_data)
           */
          nir_def *normalize_factor =
             nir_imm_vec4(b, 1.0f / ((1 << 10) - 1), 1.0f / ((1 << 10) - 1),
-                            1.0f / ((1 << 10) - 1), 1.0f / ((1 << 2)  - 1));
+                         1.0f / ((1 << 10) - 1), 1.0f / ((1 << 2) - 1));
 
          val = nir_fmul(b, nir_u2f32(b, val), normalize_factor);
       }
@@ -116,7 +116,7 @@ apply_attr_wa_instr(nir_builder *b, nir_instr *instr, void *cb_data)
    }
 
    nir_def_rewrite_uses_after(&intrin->def, val,
-                                  val->parent_instr);
+                              val->parent_instr);
 
    return true;
 }

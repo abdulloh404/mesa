@@ -57,9 +57,8 @@ static bool debug = false;
 
 struct schedule_node_child;
 
-class schedule_node : public exec_node
-{
-public:
+class schedule_node : public exec_node {
+ public:
    void set_latency(const struct brw_isa_info *isa);
 
    brw_inst *inst;
@@ -584,9 +583,9 @@ schedule_node::set_latency(const struct brw_isa_info *isa)
 }
 
 class brw_instruction_scheduler {
-public:
+ public:
    brw_instruction_scheduler(void *mem_ctx, const brw_shader *s, int grf_count, int hw_reg_count,
-                         int block_count, bool post_reg_alloc);
+                             int block_count, bool post_reg_alloc);
 
    void add_barrier_deps(schedule_node *n);
    void add_cross_lane_deps(schedule_node *n);
@@ -705,9 +704,9 @@ public:
 };
 
 brw_instruction_scheduler::brw_instruction_scheduler(void *mem_ctx, const brw_shader *s,
-                                             int grf_count, int hw_reg_count,
-                                             int block_count, bool post_reg_alloc)
-   : s(s)
+                                                     int grf_count, int hw_reg_count,
+                                                     int block_count, bool post_reg_alloc)
+    : s(s)
 {
    this->mem_ctx = mem_ctx;
    this->lin_ctx = linear_context(this->mem_ctx);
@@ -720,7 +719,7 @@ brw_instruction_scheduler::brw_instruction_scheduler(void *mem_ctx, const brw_sh
    const struct brw_isa_info *isa = &s->compiler->isa;
 
    schedule_node *n = nodes;
-   foreach_block_and_inst(block, brw_inst, inst, s->cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s->cfg) {
       n->inst = inst;
 
       if (!post_reg_alloc)
@@ -750,17 +749,17 @@ brw_instruction_scheduler::brw_instruction_scheduler(void *mem_ctx, const brw_sh
       this->livein = linear_alloc_array(lin_ctx, BITSET_WORD *, block_count);
       for (int i = 0; i < block_count; i++)
          this->livein[i] = linear_zalloc_array(lin_ctx, BITSET_WORD,
-                                         BITSET_WORDS(grf_count));
+                                               BITSET_WORDS(grf_count));
 
       this->liveout = linear_alloc_array(lin_ctx, BITSET_WORD *, block_count);
       for (int i = 0; i < block_count; i++)
          this->liveout[i] = linear_zalloc_array(lin_ctx, BITSET_WORD,
-                                          BITSET_WORDS(grf_count));
+                                                BITSET_WORDS(grf_count));
 
       this->hw_liveout = linear_alloc_array(lin_ctx, BITSET_WORD *, block_count);
       for (int i = 0; i < block_count; i++)
          this->hw_liveout[i] = linear_zalloc_array(lin_ctx, BITSET_WORD,
-                                             BITSET_WORDS(hw_reg_count));
+                                                   BITSET_WORDS(hw_reg_count));
 
       setup_liveness(s->cfg);
 
@@ -784,7 +783,7 @@ brw_instruction_scheduler::brw_instruction_scheduler(void *mem_ctx, const brw_sh
 
    const brw_ip_ranges &ips = s->ip_ranges_analysis.require();
 
-   foreach_block(block, s->cfg) {
+   foreach_block (block, s->cfg) {
       set_current_block(block, ips);
 
       for (schedule_node *n = current.start; n < current.end; n++)
@@ -800,10 +799,10 @@ static bool
 is_src_duplicate(const brw_inst *inst, int src)
 {
    for (int i = 0; i < src; i++)
-     if (inst->src[i].equals(inst->src[src]))
-       return true;
+      if (inst->src[i].equals(inst->src[src]))
+         return true;
 
-  return false;
+   return false;
 }
 
 void
@@ -863,8 +862,8 @@ brw_instruction_scheduler::setup_liveness(cfg_t *cfg)
          if (vgrf_range.contains(block_end) &&
              vgrf_range.contains(block_end + 1)) {
             if (!BITSET_TEST(livein[block + 1], i)) {
-                reg_pressure_in[block + 1] += s->alloc.sizes[i];
-                BITSET_SET(livein[block + 1], i);
+               reg_pressure_in[block + 1] += s->alloc.sizes[i];
+               BITSET_SET(livein[block + 1], i);
             }
 
             BITSET_SET(liveout[block], i);
@@ -906,7 +905,7 @@ brw_instruction_scheduler::update_register_pressure(const brw_inst *inst)
 
    for (int i = 0; i < inst->sources; i++) {
       if (is_src_duplicate(inst, i))
-          continue;
+         continue;
 
       if (inst->src[i].file == VGRF) {
          reads_remaining[inst->src[i].nr]--;
@@ -1032,7 +1031,7 @@ brw_instruction_scheduler::compute_exits()
  */
 void
 brw_instruction_scheduler::add_dep(schedule_node *before, schedule_node *after,
-                               int latency)
+                                   int latency)
 {
    if (!before || !after)
       return;
@@ -1194,7 +1193,7 @@ void
 brw_instruction_scheduler::add_cross_lane_deps(schedule_node *n)
 {
    for (schedule_node *prev = n - 1; prev >= current.start; prev--) {
-      if (has_cross_lane_access((brw_inst*)prev->inst))
+      if (has_cross_lane_access((brw_inst *)prev->inst))
          add_dep(prev, n, 0);
    }
 }
@@ -1339,7 +1338,7 @@ brw_instruction_scheduler::calculate_deps()
 
       if (inst->opcode == BRW_OPCODE_HALT ||
           inst->opcode == SHADER_OPCODE_HALT_TARGET)
-          add_cross_lane_deps(n);
+         add_cross_lane_deps(n);
 
       /* read-after-write deps. */
       for (int i = 0; i < inst->sources; i++) {
@@ -1574,7 +1573,7 @@ brw_instruction_scheduler::choose_instruction_to_schedule()
        * choose the one most likely to unblock an early program exit, or
        * otherwise the oldest one.
        */
-      foreach_in_list(schedule_node, n, &current.available) {
+      foreach_in_list (schedule_node, n, &current.available) {
          if (!post_reg_alloc && address_register_interfere(n))
             continue;
 
@@ -1595,14 +1594,14 @@ brw_instruction_scheduler::choose_instruction_to_schedule()
        * shaders which naturally do a better job of hiding instruction
        * latency.
        */
-      foreach_in_list(schedule_node, n, &current.available) {
+      foreach_in_list (schedule_node, n, &current.available) {
          if (!post_reg_alloc && address_register_interfere(n))
             continue;
 
          if (!chosen) {
             chosen = n;
             chosen_register_pressure_benefit =
-                  get_register_pressure_benefit(chosen->inst);
+               get_register_pressure_benefit(chosen->inst);
             continue;
          }
 
@@ -1676,8 +1675,7 @@ int
 brw_instruction_scheduler::calculate_issue_time(const brw_inst *inst)
 {
    const struct brw_isa_info *isa = &s->compiler->isa;
-   const unsigned overhead = s->grf_used && has_bank_conflict(isa, inst) ?
-      DIV_ROUND_UP(inst->dst.component_size(inst->exec_size), REG_SIZE) : 0;
+   const unsigned overhead = s->grf_used && has_bank_conflict(isa, inst) ? DIV_ROUND_UP(inst->dst.component_size(inst->exec_size), REG_SIZE) : 0;
    if (is_compressed(inst))
       return 4 + overhead;
    else
@@ -1732,8 +1730,7 @@ brw_instruction_scheduler::update_children(schedule_node *chosen)
       for (unsigned byte = 0; byte < chosen->inst->size_written; byte += 2) {
          assert(chosen->inst->dst.address_slot(byte) <
                 ARRAY_SIZE(current.address_register));
-         current.address_register[
-            chosen->inst->dst.address_slot(byte)] = chosen->inst->dst.nr;
+         current.address_register[chosen->inst->dst.address_slot(byte)] = chosen->inst->dst.nr;
       }
    } else if (chosen->inst->uses_address_register_implicitly()) {
       memset(current.address_register, 0, sizeof(current.address_register));
@@ -1809,7 +1806,7 @@ brw_instruction_scheduler::run(brw_instruction_scheduler_mode mode)
    if (debug && !post_reg_alloc) {
       fprintf(stderr, "\nInstructions before scheduling (reg_alloc %d)\n",
               post_reg_alloc);
-         brw_print_instructions(*s);
+      brw_print_instructions(*s);
    }
 
    if (!post_reg_alloc) {
@@ -1820,7 +1817,7 @@ brw_instruction_scheduler::run(brw_instruction_scheduler_mode mode)
 
    const brw_ip_ranges &ips = s->ip_ranges_analysis.require();
 
-   foreach_block(block, s->cfg) {
+   foreach_block (block, s->cfg) {
       set_current_block(block, ips);
 
       if (!post_reg_alloc) {

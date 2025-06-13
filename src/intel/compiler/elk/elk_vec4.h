@@ -35,7 +35,6 @@
 #include "compiler/glsl/ir.h"
 #include "compiler/nir/nir.h"
 
-
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -59,9 +58,8 @@ namespace elk {
  * Translates either GLSL IR or Mesa IR (for ARB_vertex_program and
  * fixed-function) into VS IR.
  */
-class vec4_visitor : public elk_backend_shader
-{
-public:
+class vec4_visitor : public elk_backend_shader {
+ public:
    vec4_visitor(const struct elk_compiler *compiler,
                 const struct elk_compile_params *params,
                 const struct elk_sampler_prog_key_data *key,
@@ -90,8 +88,8 @@ public:
       return dst_reg(retype(elk_null_reg(), ELK_REGISTER_TYPE_UD));
    }
 
-   const struct elk_sampler_prog_key_data * const key_tex;
-   struct elk_vue_prog_data * const prog_data;
+   const struct elk_sampler_prog_key_data *const key_tex;
+   struct elk_vue_prog_data *const prog_data;
    char *fail_msg;
    bool failed;
 
@@ -169,7 +167,7 @@ public:
 
    vec4_instruction *emit_before(elk_bblock_t *block,
                                  vec4_instruction *inst,
-				 vec4_instruction *new_inst);
+                                 vec4_instruction *new_inst);
 
 #define EMIT1(op) vec4_instruction *op(const dst_reg &, const src_reg &);
 #define EMIT2(op) vec4_instruction *op(const dst_reg &, const src_reg &, const src_reg &);
@@ -196,7 +194,7 @@ public:
    EMIT2(SHR)
    EMIT2(ASR)
    vec4_instruction *CMP(dst_reg dst, src_reg src0, src_reg src1,
-			 enum elk_conditional_mod condition);
+                         enum elk_conditional_mod condition);
    vec4_instruction *IF(src_reg src0, src_reg src1,
                         enum elk_conditional_mod condition);
    vec4_instruction *IF(enum elk_predicate predicate);
@@ -255,13 +253,13 @@ public:
    virtual void emit_urb_slot(dst_reg reg, int varying);
 
    src_reg get_scratch_offset(elk_bblock_t *block, vec4_instruction *inst,
-			      src_reg *reladdr, int reg_offset);
+                              src_reg *reladdr, int reg_offset);
    void emit_scratch_read(elk_bblock_t *block, vec4_instruction *inst,
-			  dst_reg dst,
-			  src_reg orig_src,
-			  int base_offset);
+                          dst_reg dst,
+                          src_reg orig_src,
+                          int base_offset);
    void emit_scratch_write(elk_bblock_t *block, vec4_instruction *inst,
-			   int base_offset);
+                           int base_offset);
    void emit_pull_constant_load_reg(dst_reg dst,
                                     src_reg surf_index,
                                     src_reg offset,
@@ -322,7 +320,7 @@ public:
 
    dst_reg *nir_ssa_values;
 
-protected:
+ protected:
    void emit_vertex();
    void setup_payload_interference(struct ra_graph *g, int first_payload_node,
                                    int reg_node_count);
@@ -334,7 +332,7 @@ protected:
    virtual void gs_emit_vertex(int stream_id);
    virtual void gs_end_primitive();
 
-private:
+ private:
    /**
     * If true, then register allocation should fail instead of spilling.
     */

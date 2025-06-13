@@ -47,16 +47,18 @@ init_render_queue_state(struct anv_queue *queue)
    struct anv_batch batch = {
       .start = cmds,
       .next = cmds,
-      .end = (void *) cmds + sizeof(cmds),
+      .end = (void *)cmds + sizeof(cmds),
    };
 
-   anv_batch_emit(&batch, GENX(PIPELINE_SELECT), ps) {
+   anv_batch_emit(&batch, GENX(PIPELINE_SELECT), ps)
+   {
       ps.PipelineSelection = _3D;
    }
 
    anv_batch_emit(&batch, GENX(3DSTATE_AA_LINE_PARAMETERS), aa);
 
-   anv_batch_emit(&batch, GENX(3DSTATE_DRAWING_RECTANGLE), rect) {
+   anv_batch_emit(&batch, GENX(3DSTATE_DRAWING_RECTANGLE), rect)
+   {
       rect.ClippedDrawingRectangleYMin = 0;
       rect.ClippedDrawingRectangleXMin = 0;
       rect.ClippedDrawingRectangleYMax = UINT16_MAX;
@@ -88,7 +90,8 @@ init_render_queue_state(struct anv_queue *queue)
     */
    if (GFX_VER >= 8 && device->physical->info.has_context_isolation) {
 #if GFX_VER == 8
-      anv_batch_write_reg(&batch, GENX(INSTPM), instpm) {
+      anv_batch_write_reg(&batch, GENX(INSTPM), instpm)
+      {
          instpm.CONSTANT_BUFFERAddressOffsetDisable = true;
          instpm.CONSTANT_BUFFERAddressOffsetDisableMask = true;
       }
@@ -116,7 +119,7 @@ genX(init_device_state)(struct anv_device *device)
 {
    VkResult res;
 
-   device->slice_hash = (struct anv_state) { 0 };
+   device->slice_hash = (struct anv_state){0};
    for (uint32_t i = 0; i < device->queue_count; i++) {
       struct anv_queue *queue = &device->queues[i];
       switch (queue->family->engine_class) {
@@ -143,10 +146,11 @@ genX(emit_l3_config)(struct anv_batch *batch,
 
 #if GFX_VER >= 8
 
-#define L3_ALLOCATION_REG GENX(L3CNTLREG)
+#define L3_ALLOCATION_REG     GENX(L3CNTLREG)
 #define L3_ALLOCATION_REG_num GENX(L3CNTLREG_num)
 
-   anv_batch_write_reg(batch, L3_ALLOCATION_REG, l3cr) {
+   anv_batch_write_reg(batch, L3_ALLOCATION_REG, l3cr)
+   {
       if (cfg == NULL) {
          unreachable("Invalid L3$ config");
       } else {
@@ -185,7 +189,8 @@ genX(emit_l3_config)(struct anv_batch *batch,
    const unsigned n0_urb = devinfo->platform == INTEL_PLATFORM_BYT ? 32 : 0;
    assert(cfg->n[INTEL_L3P_URB] >= n0_urb);
 
-   anv_batch_write_reg(batch, GENX(L3SQCREG1), l3sqc) {
+   anv_batch_write_reg(batch, GENX(L3SQCREG1), l3sqc)
+   {
       l3sqc.ConvertDC_UC = !has_dc;
       l3sqc.ConvertIS_UC = !has_is;
       l3sqc.ConvertC_UC = !has_c;
@@ -199,7 +204,8 @@ genX(emit_l3_config)(struct anv_batch *batch,
       l3sqc.L3SQHighPriorityCreditInitialization = SQHPCI_DEFAULT;
    }
 
-   anv_batch_write_reg(batch, GENX(L3CNTLREG2), l3cr2) {
+   anv_batch_write_reg(batch, GENX(L3CNTLREG2), l3cr2)
+   {
       l3cr2.SLMEnable = cfg->n[INTEL_L3P_SLM];
       l3cr2.URBLowBandwidth = urb_low_bw;
       l3cr2.URBAllocation = cfg->n[INTEL_L3P_URB] - n0_urb;
@@ -210,7 +216,8 @@ genX(emit_l3_config)(struct anv_batch *batch,
       l3cr2.DCAllocation = cfg->n[INTEL_L3P_DC];
    }
 
-   anv_batch_write_reg(batch, GENX(L3CNTLREG3), l3cr3) {
+   anv_batch_write_reg(batch, GENX(L3CNTLREG3), l3cr3)
+   {
       l3cr3.ISAllocation = cfg->n[INTEL_L3P_IS];
       l3cr3.ISLowBandwidth = 0;
       l3cr3.CAllocation = cfg->n[INTEL_L3P_C];
@@ -224,10 +231,12 @@ genX(emit_l3_config)(struct anv_batch *batch,
       /* Enable L3 atomics on HSW if we have a DC partition, otherwise keep
        * them disabled to avoid crashing the system hard.
        */
-      anv_batch_write_reg(batch, GENX(SCRATCH1), s1) {
+      anv_batch_write_reg(batch, GENX(SCRATCH1), s1)
+      {
          s1.L3AtomicDisable = !has_dc;
       }
-      anv_batch_write_reg(batch, GENX(CHICKEN3), c3) {
+      anv_batch_write_reg(batch, GENX(CHICKEN3), c3)
+      {
          c3.L3AtomicDisableMask = true;
          c3.L3AtomicDisable = !has_dc;
       }
@@ -249,10 +258,11 @@ genX(emit_multisample)(struct anv_batch *batch, uint32_t samples,
       sl = vk_standard_sample_locations_state(samples);
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_MULTISAMPLE), ms) {
-      ms.NumberofMultisamples       = __builtin_ffs(samples) - 1;
+   anv_batch_emit(batch, GENX(3DSTATE_MULTISAMPLE), ms)
+   {
+      ms.NumberofMultisamples = __builtin_ffs(samples) - 1;
 
-      ms.PixelLocation              = CENTER;
+      ms.PixelLocation = CENTER;
 #if GFX_VER < 8
       switch (samples) {
       case 1:
@@ -268,7 +278,7 @@ genX(emit_multisample)(struct anv_batch *batch, uint32_t samples,
          INTEL_SAMPLE_POS_8X_ARRAY(ms.Sample, sl->locations);
          break;
       default:
-            break;
+         break;
       }
 #endif
    }
@@ -285,7 +295,8 @@ genX(emit_sample_pattern)(struct anv_batch *batch,
    /* See the Vulkan 1.0 spec Table 24.1 "Standard sample locations" and
     * VkPhysicalDeviceFeatures::standardSampleLocations.
     */
-   anv_batch_emit(batch, GENX(3DSTATE_SAMPLE_PATTERN), sp) {
+   anv_batch_emit(batch, GENX(3DSTATE_SAMPLE_PATTERN), sp)
+   {
       /* The Skylake PRM Vol. 2a "3DSTATE_SAMPLE_PATTERN" says:
        *
        *    "When programming the sample offsets (for NUMSAMPLES_4 or _8
@@ -361,14 +372,13 @@ vk_to_intel_max_anisotropy(float ratio)
 }
 
 static const uint32_t vk_to_intel_mipmap_mode[] = {
-   [VK_SAMPLER_MIPMAP_MODE_NEAREST]          = MIPFILTER_NEAREST,
-   [VK_SAMPLER_MIPMAP_MODE_LINEAR]           = MIPFILTER_LINEAR
-};
+   [VK_SAMPLER_MIPMAP_MODE_NEAREST] = MIPFILTER_NEAREST,
+   [VK_SAMPLER_MIPMAP_MODE_LINEAR] = MIPFILTER_LINEAR};
 
 static const uint32_t vk_to_intel_tex_address[] = {
-   [VK_SAMPLER_ADDRESS_MODE_REPEAT]          = TCM_WRAP,
+   [VK_SAMPLER_ADDRESS_MODE_REPEAT] = TCM_WRAP,
    [VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT] = TCM_MIRROR,
-   [VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE]   = TCM_CLAMP,
+   [VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE] = TCM_CLAMP,
    [VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE] = TCM_MIRROR_ONCE,
    [VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER] = TCM_CLAMP_BORDER,
 };
@@ -385,21 +395,22 @@ static const uint32_t vk_to_intel_tex_address[] = {
  * and swapping of the arguments involved.
  */
 static const uint32_t vk_to_intel_shadow_compare_op[] = {
-   [VK_COMPARE_OP_NEVER]                        = PREFILTEROP_ALWAYS,
-   [VK_COMPARE_OP_LESS]                         = PREFILTEROP_LEQUAL,
-   [VK_COMPARE_OP_EQUAL]                        = PREFILTEROP_NOTEQUAL,
-   [VK_COMPARE_OP_LESS_OR_EQUAL]                = PREFILTEROP_LESS,
-   [VK_COMPARE_OP_GREATER]                      = PREFILTEROP_GEQUAL,
-   [VK_COMPARE_OP_NOT_EQUAL]                    = PREFILTEROP_EQUAL,
-   [VK_COMPARE_OP_GREATER_OR_EQUAL]             = PREFILTEROP_GREATER,
-   [VK_COMPARE_OP_ALWAYS]                       = PREFILTEROP_NEVER,
+   [VK_COMPARE_OP_NEVER] = PREFILTEROP_ALWAYS,
+   [VK_COMPARE_OP_LESS] = PREFILTEROP_LEQUAL,
+   [VK_COMPARE_OP_EQUAL] = PREFILTEROP_NOTEQUAL,
+   [VK_COMPARE_OP_LESS_OR_EQUAL] = PREFILTEROP_LESS,
+   [VK_COMPARE_OP_GREATER] = PREFILTEROP_GEQUAL,
+   [VK_COMPARE_OP_NOT_EQUAL] = PREFILTEROP_EQUAL,
+   [VK_COMPARE_OP_GREATER_OR_EQUAL] = PREFILTEROP_GREATER,
+   [VK_COMPARE_OP_ALWAYS] = PREFILTEROP_NEVER,
 };
 
-VkResult genX(CreateSampler)(
-    VkDevice                                    _device,
-    const VkSamplerCreateInfo*                  pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkSampler*                                  pSampler)
+VkResult
+genX(CreateSampler)(
+   VkDevice _device,
+   const VkSamplerCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkSampler *pSampler)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    struct anv_sampler *sampler;
@@ -419,7 +430,7 @@ VkResult genX(CreateSampler)(
    if (pCreateInfo->borderColor <= VK_BORDER_COLOR_INT_OPAQUE_WHITE) {
       border_color_offset = device->border_colors.offset +
                             pCreateInfo->borderColor *
-                            border_color_stride;
+                               border_color_stride;
    } else {
       assert(GFX_VER >= 8);
       sampler->custom_border_color =
@@ -428,11 +439,11 @@ VkResult genX(CreateSampler)(
    }
 
    const struct vk_format_ycbcr_info *ycbcr_info = NULL;
-   vk_foreach_struct_const(ext, pCreateInfo->pNext) {
+   vk_foreach_struct_const (ext, pCreateInfo->pNext) {
       switch (ext->sType) {
       case VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO: {
          VkSamplerYcbcrConversionInfo *pSamplerConversion =
-            (VkSamplerYcbcrConversionInfo *) ext;
+            (VkSamplerYcbcrConversionInfo *)ext;
          VK_FROM_HANDLE(vk_ycbcr_conversion, conversion,
                         pSamplerConversion->conversion);
 
@@ -454,20 +465,19 @@ VkResult genX(CreateSampler)(
       }
       case VK_STRUCTURE_TYPE_SAMPLER_CUSTOM_BORDER_COLOR_CREATE_INFO_EXT: {
          VkSamplerCustomBorderColorCreateInfoEXT *custom_border_color =
-            (VkSamplerCustomBorderColorCreateInfoEXT *) ext;
+            (VkSamplerCustomBorderColorCreateInfoEXT *)ext;
          if (sampler->custom_border_color.map == NULL)
             break;
 
-         union isl_color_value color = { .u32 = {
-            custom_border_color->customBorderColor.uint32[0],
-            custom_border_color->customBorderColor.uint32[1],
-            custom_border_color->customBorderColor.uint32[2],
-            custom_border_color->customBorderColor.uint32[3],
-         } };
+         union isl_color_value color = {.u32 = {
+                                           custom_border_color->customBorderColor.uint32[0],
+                                           custom_border_color->customBorderColor.uint32[1],
+                                           custom_border_color->customBorderColor.uint32[2],
+                                           custom_border_color->customBorderColor.uint32[3],
+                                        }};
 
          const struct anv_format *format_desc =
-            custom_border_color->format != VK_FORMAT_UNDEFINED ?
-            anv_get_format(custom_border_color->format) : NULL;
+            custom_border_color->format != VK_FORMAT_UNDEFINED ? anv_get_format(custom_border_color->format) : NULL;
 
          /* For formats with a swizzle, it does not carry over to the sampler
           * for border colors, so we need to do the swizzle ourselves here.
@@ -520,17 +530,14 @@ VkResult genX(CreateSampler)(
       /* From Broadwell PRM, SAMPLER_STATE:
        *   "Mip Mode Filter must be set to MIPFILTER_NONE for Planar YUV surfaces."
        */
-      enum isl_format plane0_isl_format = sampler->conversion ?
-         anv_get_format(sampler->conversion->state.format)->planes[0].isl_format :
-         ISL_FORMAT_UNSUPPORTED;
+      enum isl_format plane0_isl_format = sampler->conversion ? anv_get_format(sampler->conversion->state.format)->planes[0].isl_format : ISL_FORMAT_UNSUPPORTED;
       const bool isl_format_is_planar_yuv =
          plane0_isl_format != ISL_FORMAT_UNSUPPORTED &&
          isl_format_is_yuv(plane0_isl_format) &&
          isl_format_is_planar(plane0_isl_format);
 
       const uint32_t mip_filter_mode =
-         isl_format_is_planar_yuv ?
-         MIPFILTER_NONE : vk_to_intel_mipmap_mode[pCreateInfo->mipmapMode];
+         isl_format_is_planar_yuv ? MIPFILTER_NONE : vk_to_intel_mipmap_mode[pCreateInfo->mipmapMode];
 
       struct GENX(SAMPLER_STATE) sampler_state = {
          .SamplerDisable = false,
@@ -557,8 +564,7 @@ VkResult genX(CreateSampler)(
          .ChromaKeyIndex = 0,
          .ChromaKeyMode = 0,
          .ShadowFunction =
-            vk_to_intel_shadow_compare_op[pCreateInfo->compareEnable ?
-                                        pCreateInfo->compareOp : VK_COMPARE_OP_NEVER],
+            vk_to_intel_shadow_compare_op[pCreateInfo->compareEnable ? pCreateInfo->compareOp : VK_COMPARE_OP_NEVER],
          .CubeSurfaceControlMode = seamless_cube ? OVERRIDE : PROGRAMMED,
 
          .BorderColorPointer = border_color_offset,
@@ -581,7 +587,8 @@ VkResult genX(CreateSampler)(
          .TCZAddressControlMode = vk_to_intel_tex_address[pCreateInfo->addressModeW],
       };
 
-      GENX(SAMPLER_STATE_pack)(NULL, sampler->state[p], &sampler_state);
+      GENX(SAMPLER_STATE_pack)
+      (NULL, sampler->state[p], &sampler_state);
 
       if (sampler->bindless_state.map) {
          memcpy(sampler->bindless_state.map + p * 32,

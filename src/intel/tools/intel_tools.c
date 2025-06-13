@@ -25,19 +25,19 @@ void
 intel_disassemble(const struct intel_device_info *devinfo,
                   const void *assembly, int start, FILE *out)
 {
-      if (devinfo->ver >= 9) {
-         struct brw_isa_info isa;
-         brw_init_isa_info(&isa, devinfo);
-         brw_disassemble_with_errors(&isa, assembly, start, NULL, out);
-      } else {
+   if (devinfo->ver >= 9) {
+      struct brw_isa_info isa;
+      brw_init_isa_info(&isa, devinfo);
+      brw_disassemble_with_errors(&isa, assembly, start, NULL, out);
+   } else {
 #ifdef INTEL_USE_ELK
-         struct elk_isa_info isa;
-         elk_init_isa_info(&isa, devinfo);
-         elk_disassemble_with_errors(&isa, assembly, start, out);
+      struct elk_isa_info isa;
+      elk_init_isa_info(&isa, devinfo);
+      elk_disassemble_with_errors(&isa, assembly, start, out);
 #else
-         not_supported(devinfo);
+      not_supported(devinfo);
 #endif
-      }
+   }
 }
 
 void

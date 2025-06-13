@@ -33,7 +33,7 @@ elk_fs_visitor::lower_pack()
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       if (inst->opcode != ELK_FS_OPCODE_PACK &&
           inst->opcode != ELK_FS_OPCODE_PACK_HALF_2x16_SPLIT)
          continue;

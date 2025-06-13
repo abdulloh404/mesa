@@ -52,12 +52,12 @@ update_resource_intel_block(nir_builder *b, nir_intrinsic_instr *intrin,
       nir_intrinsic_set_resource_access_intel(
          intrin,
          nir_intrinsic_resource_access_intel(intrin) &
-         ~nir_resource_intel_pushable);
+            ~nir_resource_intel_pushable);
    } else {
       nir_intrinsic_set_resource_block_intel(
          intrin,
          nir_intrinsic_resource_block_intel(intrin) +
-         nir_src_as_uint(intrin->src[2]));
+            nir_src_as_uint(intrin->src[2]));
    }
 
    return true;
@@ -67,8 +67,8 @@ bool
 anv_nir_update_resource_intel_block(nir_shader *shader)
 {
    return nir_shader_intrinsics_pass(shader, update_resource_intel_block,
-                                       nir_metadata_all,
-                                       NULL);
+                                     nir_metadata_all,
+                                     NULL);
 }
 
 struct lower_resource_state {
@@ -164,6 +164,6 @@ anv_nir_lower_resource_intel(nir_shader *shader,
       .device = device,
    };
    return nir_shader_intrinsics_pass(shader, lower_resource_intel,
-                                       nir_metadata_control_flow,
-                                       &state);
+                                     nir_metadata_control_flow,
+                                     &state);
 }
