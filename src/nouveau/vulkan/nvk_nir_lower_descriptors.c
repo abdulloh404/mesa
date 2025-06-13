@@ -58,6 +58,8 @@ struct lower_descriptors_ctx {
    bool use_bindless_cbuf;
    bool use_bindless_cbuf_2;
    bool use_edb_buffer_views;
+   bool use_heap;
+   bool robust_heap;
    bool clamp_desc_array_bounds;
    bool indirect_bind;
    bool has_task_shader;
@@ -415,7 +417,7 @@ build_cbuf_map(nir_shader *nir, struct lower_descriptors_ctx *ctx)
       };
    }
 
-   if (ctx->indirect_bind)
+   if (ctx->indirect_bind || ctx->use_heap)
       return;
 
    ctx->cbufs = nvk_cbuf_table_create(NULL);
@@ -1044,8 +1046,8 @@ lower_edb_buffer_image_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
 }
 
 static bool
-lower_image_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
-                   const struct lower_descriptors_ctx *ctx)
+lower_descriptor_set_image_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
+                                  const struct lower_descriptors_ctx *ctx)
 {
    nir_deref_instr *deref = nir_src_as_deref(intrin->src[0]);
 
@@ -1095,6 +1097,36 @@ lower_load_image_info(nir_builder *b, nir_intrinsic_instr *load,
 }
 
 static bool
+lower_descriptor_heap_image_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
+                                   const struct lower_descriptors_ctx *ctx)
+{
+   b->cursor = nir_before_instr(&intrin->instr);
+
+   nir_def *handle = nir_udiv_imm(b, intrin->src[0].ssa,
+                                  NVK_TEXTURE_HEADER_SIZE);
+   nir_src_rewrite(&intrin->src[0], handle);
+
+   switch (intrin->intrinsic) {
+#define CASE(op)                                               \
+   case nir_intrinsic_image_heap_##op:                         \
+      intrin->intrinsic = nir_intrinsic_bindless_image_##op;   \
+      break;
+      CASE(load)
+      CASE(sparse_load)
+      CASE(store)
+      CASE(atomic)
+      CASE(atomic_swap)
+      CASE(size)
+      CASE(samples)
+#undef CASE
+   default:
+      UNREACHABLE("Unhanded image intrinsic");
+   }
+
+   return true;
+}
+
+static bool
 lower_interp_at_sample(nir_builder *b, nir_intrinsic_instr *interp,
                        const struct lower_descriptors_ctx *ctx)
 {
@@ -1115,6 +1147,89 @@ lower_interp_at_sample(nir_builder *b, nir_intrinsic_instr *interp,
    assert(interp->intrinsic == nir_intrinsic_interp_deref_at_sample);
    interp->intrinsic = nir_intrinsic_interp_deref_at_offset;
    nir_src_rewrite(&interp->src[1], offset);
+
+   return true;
+}
+
+static nir_def *
+load_resource_heap_data(nir_builder *b, unsigned num_components,
+                        unsigned bit_size, nir_def *offset, uint32_t align_mul,
+                        uint32_t align_offset,
+                        const struct lower_descriptors_ctx *ctx,
+                        bool load_descriptor_data)
+{
+   nir_def *heap_addr = load_root_table(b, 1, 64, resource_heap_addr, ctx);
+
+   /* The offset should never be more than 32-bit considering our limits */
+   offset = nir_u2u32(b, offset);
+
+   /* In case of robustness we need to bound check it properly against the heap
+    * size. */
+   if (!load_descriptor_data && ctx->robust_heap) {
+      /* XXX: Make this 64-bit and offset 64-bit the day we support allocation
+       * bigger than 4GiB if that ever make sense for heaps */
+      nir_def *heap_size = load_root_table(b, 1, 32, resource_heap_size, ctx);
+
+      return nir_load_global_constant_bounded(
+         b, num_components, bit_size, heap_addr, offset, heap_size,
+         .align_mul = align_mul, .align_offset = align_offset,
+         .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
+   }
+
+   return nir_load_global_constant_offset(
+      b, num_components, bit_size, heap_addr, offset, .align_mul = align_mul,
+      .align_offset = align_offset,
+      .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER);
+}
+
+static bool
+lower_load_heap_descriptor(nir_builder *b, nir_intrinsic_instr *intrin,
+                           const struct lower_descriptors_ctx *ctx)
+{
+   const nir_resource_type res_type =
+      nir_intrinsic_resource_type(intrin);
+   assert(res_type != nir_resource_type_sampler);
+
+   b->cursor = nir_instr_remove(&intrin->instr);
+
+   nir_def *desc;
+   if (ctx->use_bindless_cbuf &&
+       res_type == nir_resource_type_uniform_buffer) {
+      desc =
+         load_resource_heap_data(b, 1, 64, intrin->src[0].ssa, 8, 0, ctx, true);
+
+      /* The descriptor is just the handle.  NIR also needs an offset. */
+      desc = nir_vec3(b, nir_unpack_64_2x32_split_x(b, desc),
+                         nir_unpack_64_2x32_split_y(b, desc),
+                         nir_imm_int(b, 0));
+   } else {
+      desc = load_resource_heap_data(b, 4, 32, intrin->src[0].ssa, 16, 0, ctx,
+                                     true);
+
+      /* We know a priori that the the .w compnent (offset) is zero */
+      desc = nir_vec4(b, nir_channel(b, desc, 0),
+                         nir_channel(b, desc, 1),
+                         nir_channel(b, desc, 2),
+                         nir_imm_int(b, 0));
+   }
+
+   nir_def_rewrite_uses(&intrin->def, desc);
+
+   return true;
+}
+
+static bool
+lower_load_resource_heap_data(nir_builder *b, nir_intrinsic_instr *intrin,
+                              const struct lower_descriptors_ctx *ctx)
+{
+   b->cursor = nir_instr_remove(&intrin->instr);
+
+   nir_def *data = load_resource_heap_data(
+      b, intrin->def.num_components, intrin->def.bit_size, intrin->src[0].ssa,
+      nir_intrinsic_align_mul(intrin), nir_intrinsic_align_offset(intrin), ctx,
+      false);
+
+   nir_def_rewrite_uses(&intrin->def, data);
 
    return true;
 }
@@ -1179,13 +1294,28 @@ try_lower_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
    case nir_intrinsic_image_deref_atomic_swap:
    case nir_intrinsic_image_deref_size:
    case nir_intrinsic_image_deref_samples:
-      return lower_image_intrin(b, intrin, ctx);
+      return lower_descriptor_set_image_intrin(b, intrin, ctx);
 
    case nir_intrinsic_image_deref_load_info_nv:
       return lower_load_image_info(b, intrin, ctx);
 
+   case nir_intrinsic_image_heap_load:
+   case nir_intrinsic_image_heap_sparse_load:
+   case nir_intrinsic_image_heap_store:
+   case nir_intrinsic_image_heap_atomic:
+   case nir_intrinsic_image_heap_atomic_swap:
+   case nir_intrinsic_image_heap_size:
+   case nir_intrinsic_image_heap_samples:
+      return lower_descriptor_heap_image_intrin(b, intrin, ctx);
+
    case nir_intrinsic_interp_deref_at_sample:
       return lower_interp_at_sample(b, intrin, ctx);
+
+   case nir_intrinsic_load_heap_descriptor:
+      return lower_load_heap_descriptor(b, intrin, ctx);
+
+   case nir_intrinsic_load_resource_heap_data:
+      return lower_load_resource_heap_data(b, intrin, ctx);
 
    default:
       return false;
@@ -1257,8 +1387,8 @@ lower_edb_buffer_tex_instr(nir_builder *b, nir_tex_instr *tex,
 }
 
 static bool
-lower_tex(nir_builder *b, nir_tex_instr *tex,
-          const struct lower_descriptors_ctx *ctx)
+lower_descriptor_set_tex(nir_builder *b, nir_tex_instr *tex,
+                         const struct lower_descriptors_ctx *ctx)
 {
    nir_deref_instr *texture =
       nir_steal_tex_deref(tex, nir_tex_src_texture_deref);
@@ -1324,6 +1454,52 @@ lower_tex(nir_builder *b, nir_tex_instr *tex,
 }
 
 static bool
+lower_descriptor_heap_tex(nir_builder *b, nir_tex_instr *tex,
+                          const struct lower_descriptors_ctx *ctx)
+{
+   nir_def *texture = nir_steal_tex_src(tex, nir_tex_src_texture_heap_offset);
+   nir_def *sampler = nir_steal_tex_src(tex, nir_tex_src_sampler_heap_offset);
+   if (texture == NULL) {
+      assert(sampler == NULL);
+      return false;
+   }
+
+   /* Throw away unneeded samplers */
+   if (!nir_tex_instr_need_sampler(tex)) {
+      tex->embedded_sampler = false;
+      sampler = NULL;
+   }
+
+   nir_def *plane_ssa = nir_steal_tex_src(tex, nir_tex_src_plane);
+   const uint32_t plane =
+      plane_ssa ? nir_src_as_uint(nir_src_for_ssa(plane_ssa)) : 0;
+
+   b->cursor = nir_before_instr(&tex->instr);
+
+   /* Divide by the header size to get an index */
+   nir_def *texture_idx = nir_udiv_imm(b, texture, NVK_TEXTURE_HEADER_SIZE);
+
+   /* Add in the plane, if any */
+   texture_idx = nir_iadd_imm(b, texture_idx, plane);
+
+   nir_def *handle = texture_idx;
+   if (tex->embedded_sampler) {
+      UNREACHABLE("TODO: Implement embedded samplers");
+   } else if (sampler != NULL) {
+      nir_def *sampler_idx = nir_udiv_imm(b, sampler, NVK_SAMPLER_HEADER_SIZE);
+
+      /* YCbCr must use embedded samplers */
+      assert(plane == 0);
+
+      handle = nir_iadd(b, handle, nir_ishl_imm(b, sampler_idx, 20));
+   }
+
+   nir_tex_instr_add_src(tex, nir_tex_src_texture_handle, handle);
+
+   return true;
+}
+
+static bool
 try_lower_descriptors_instr(nir_builder *b, nir_instr *instr,
                             void *_data)
 {
@@ -1331,7 +1507,9 @@ try_lower_descriptors_instr(nir_builder *b, nir_instr *instr,
 
    switch (instr->type) {
    case nir_instr_type_tex:
-      return lower_tex(b, nir_instr_as_tex(instr), ctx);
+      return ctx->use_heap
+                ? lower_descriptor_heap_tex(b, nir_instr_as_tex(instr), ctx)
+                : lower_descriptor_set_tex(b, nir_instr_as_tex(instr), ctx);
    case nir_instr_type_intrinsic:
       return try_lower_intrin(b, nir_instr_as_intrinsic(instr), ctx);
    default:
@@ -1554,17 +1732,22 @@ nvk_nir_lower_descriptors(nir_shader *nir,
 {
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
 
+   const bool use_heap = (shader_flags & VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT) != 0;
+
    struct lower_descriptors_ctx ctx = {
       .dev_info = &pdev->info,
       .use_bindless_cbuf = nvk_use_bindless_cbuf(&pdev->info),
       .use_bindless_cbuf_2 = nvk_use_bindless_cbuf_2(&pdev->info),
       .use_edb_buffer_views = nvk_use_edb_buffer_views(pdev),
+      .use_heap = use_heap,
+      .robust_heap =
+         use_heap && rs->uniform_buffers !=
+                        VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT,
       .clamp_desc_array_bounds =
          rs->storage_buffers != VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT ||
          rs->uniform_buffers != VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT ||
          rs->images != VK_PIPELINE_ROBUSTNESS_IMAGE_BEHAVIOR_DISABLED_EXT,
-      .indirect_bind =
-         shader_flags & VK_SHADER_CREATE_INDIRECT_BINDABLE_BIT_EXT,
+      .indirect_bind = shader_flags & VK_SHADER_CREATE_INDIRECT_BINDABLE_BIT_EXT,
       .has_task_shader = (shader_flags & VK_SHADER_CREATE_NO_TASK_SHADER_BIT_EXT) == 0,
       .ssbo_addr_format = nvk_ssbo_addr_format(pdev, rs),
       .ubo_addr_format = nvk_ubo_addr_format(pdev, rs),
@@ -1607,9 +1790,12 @@ nvk_nir_lower_descriptors(nir_shader *nir,
       nir_shader_instructions_pass(nir, try_lower_descriptors_instr,
                                    nir_metadata_control_flow,
                                    (void *)&ctx);
-   bool pass_lower_ssbo =
-      nir_shader_instructions_pass(nir, lower_ssbo_descriptor_instr,
-                                   nir_metadata_none,
-                                   (void *)&ctx);
+
+   bool pass_lower_ssbo = false;
+   if (!use_heap) {
+      pass_lower_ssbo = nir_shader_instructions_pass(
+         nir, lower_ssbo_descriptor_instr, nir_metadata_none, (void *)&ctx);
+   }
+
    return pass_lower_ubo || pass_lower_descriptors || pass_lower_ssbo;
 }

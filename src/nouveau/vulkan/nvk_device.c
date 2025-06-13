@@ -559,9 +559,10 @@ nvk_WriteResourceDescriptorsEXT(VkDevice device,
          VkDeviceAddressRangeEXT addr_range = {};
          if (pResources[i].data.pAddressRange != NULL)
             addr_range = *pResources[i].data.pAddressRange;
+         const uint64_t desc_size = nvk_ubo_descriptor_size(pdev);
          union nvk_buffer_descriptor desc = nvk_ubo_descriptor(pdev, addr_range);
-         assert(pDescriptors[i].size >= sizeof(desc));
-         memcpy(pDescriptors[i].address, &desc, sizeof(desc));
+         assert(pDescriptors[i].size >= desc_size);
+         memcpy(pDescriptors[i].address, &desc, desc_size);
          break;
       }
 
