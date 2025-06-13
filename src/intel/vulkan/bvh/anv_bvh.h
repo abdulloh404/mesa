@@ -84,22 +84,22 @@ struct anv_accel_struct_header {
 };
 
 /* Mixed internal node with type per child */
-#define ANV_NODE_TYPE_MIXED 0x0
+#define ANV_NODE_TYPE_MIXED      0x0
 /* Internal node with 6 children (64 bytes) */
-#define ANV_NODE_TYPE_INTERNAL 0x0
+#define ANV_NODE_TYPE_INTERNAL   0x0
 /* Instance leaf (64 bytes) */
-#define ANV_NODE_TYPE_INSTANCE 0x1
+#define ANV_NODE_TYPE_INSTANCE   0x1
 /* Procedural leaf (64 bytes) */
 #define ANV_NODE_TYPE_PROCEDURAL 0x3
 /* Quad leaf (64 bytes) */
-#define ANV_NODE_TYPE_QUAD 0x4
+#define ANV_NODE_TYPE_QUAD       0x4
 /* Indicates invalid node */
-#define ANV_NODE_TYPE_INVALID 0x7
+#define ANV_NODE_TYPE_INVALID    0x7
 
 /* Sub-type for NODE_TYPE_INTERNAL */
-#define ANV_SUB_TYPE_INTERNAL6 0x0
+#define ANV_SUB_TYPE_INTERNAL6  0x0
 /* Sub-type for NODE_TYPE_QUAD */
-#define ANV_SUB_TYPE_QUAD 0x0
+#define ANV_SUB_TYPE_QUAD       0x0
 /* Sub-type for NODE_TYPE_PROCEDURAL */
 #define ANV_SUB_TYPE_PROCEDURAL 0x0
 

@@ -1572,16 +1572,16 @@ static const int16_t vp9_ac_qlookup[3][256] = {
 #define BLOCK_SIZE_GROUPS          4
 #define INTRA_MODES                10
 /* number of probability models per block size */
-#define PARTITION_PLOFFSET 4
-#define PARTITION_CONTEXTS (4 * PARTITION_PLOFFSET)
-#define PARTITION_TYPES    4
-#define MV_CLASSES         11
+#define PARTITION_PLOFFSET         4
+#define PARTITION_CONTEXTS         (4 * PARTITION_PLOFFSET)
+#define PARTITION_TYPES            4
+#define MV_CLASSES                 11
 /* bits at integer precision for class 0 */
-#define CLASS0_BITS    1
-#define CLASS0_SIZE    (1 << CLASS0_BITS)
-#define MV_OFFSET_BITS (MV_CLASSES + CLASS0_BITS - 2)
-#define MV_MAX_BITS    (MV_CLASSES + CLASS0_BITS + 2)
-#define MV_FP_SIZE     4
+#define CLASS0_BITS                1
+#define CLASS0_SIZE                (1 << CLASS0_BITS)
+#define MV_OFFSET_BITS             (MV_CLASSES + CLASS0_BITS - 2)
+#define MV_MAX_BITS                (MV_CLASSES + CLASS0_BITS + 2)
+#define MV_FP_SIZE                 4
 
 #define COEFF_PROB_SIZE 132
 #define COEFF_PROB_NUM  3

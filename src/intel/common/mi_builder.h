@@ -255,7 +255,7 @@ mi_builder_write_checked(UNUSED struct mi_builder *b)
 #endif
 }
 
-#define _MI_BUILDER_GPR_BASE 0x2600
+#define _MI_BUILDER_GPR_BASE    0x2600
 /* The actual hardware limit on GPRs */
 #define _MI_BUILDER_NUM_HW_GPRS 16
 

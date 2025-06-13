@@ -151,7 +151,7 @@ enum ENUM_PACKED brw_align1_3src_dst_horizontal_stride {
  * their write enable set.  Note that predication still contributes to
  * whether the channel actually gets written.
  */
-#define BRW_WE_ALL 1
+#define BRW_WE_ALL    1
 /** @} */
 
 enum opcode {
@@ -1280,7 +1280,7 @@ enum brw_sfid {
 #define BRW_DATAPORT_DWORD_SCATTERED_BLOCK_16DWORDS 3
 
 /* This one stays the same across generations. */
-#define BRW_DATAPORT_READ_MESSAGE_OWORD_BLOCK_READ 0
+#define BRW_DATAPORT_READ_MESSAGE_OWORD_BLOCK_READ          0
 /* GFX6 */
 #define GFX6_DATAPORT_READ_MESSAGE_RENDER_UNORM_READ        1
 #define GFX6_DATAPORT_READ_MESSAGE_OWORD_DUAL_BLOCK_READ    2

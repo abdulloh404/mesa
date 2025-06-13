@@ -1165,19 +1165,19 @@ static const struct intel_device_info intel_device_info_sg1 = {
    .max_eus_per_subslice = 16,                  \
    XEHP_URB_MIN_MAX_ENTRIES
 
-#define DG2_CONFIG(platform_suffix)                                                                         \
-   XEHP_FEATURES, XEHP_PLACEHOLDER_THREADS_AND_URB,                                                         \
-      .platform = INTEL_PLATFORM_##platform_suffix,                                                         \
-      .revision = 4, /* For offline compiler */                                                             \
-      .has_flat_ccs = true,                                                                                 \
-      .has_aux_map = false,                                                                                 \
-      .has_local_mem = true, /* There is no PAT table for DG2, using TGL ones */ /* BSpec 45101 (r51017) */ \
-      .pat = {                                                                                              \
-         /* CPU: WB, GPU: PAT 0 => WB, 2WAY */                                                              \
-         .cached_coherent = PAT_ENTRY(0, WB),      /* CPU: WC, GPU: PAT 1 => WC */                          \
-         .scanout = PAT_ENTRY(1, WC),              /* CPU: WB, GPU: PAT 0 => WB, 2WAY */                    \
-         .writeback_incoherent = PAT_ENTRY(0, WB), /* CPU: WC, GPU: PAT 1 => WC */                          \
-         .writecombining = PAT_ENTRY(1, WC),                                                                \
+#define DG2_CONFIG(platform_suffix)                                                                             \
+   XEHP_FEATURES, XEHP_PLACEHOLDER_THREADS_AND_URB,                                                             \
+      .platform = INTEL_PLATFORM_##platform_suffix,                                                             \
+      .revision = 4, /* For offline compiler */                                                                 \
+      .has_flat_ccs = true,                                                                                     \
+      .has_aux_map = false,                                                                                     \
+      .has_local_mem = true, /* There is no PAT table for DG2, using TGL ones */ /* BSpec 45101 (r51017) */     \
+                             .pat = {                                                                           \
+                                /* CPU: WB, GPU: PAT 0 => WB, 2WAY */                                           \
+                                .cached_coherent = PAT_ENTRY(0, WB),      /* CPU: WC, GPU: PAT 1 => WC */       \
+                                .scanout = PAT_ENTRY(1, WC),              /* CPU: WB, GPU: PAT 0 => WB, 2WAY */ \
+                                .writeback_incoherent = PAT_ENTRY(0, WB), /* CPU: WC, GPU: PAT 1 => WC */       \
+                                .writecombining = PAT_ENTRY(1, WC),                                             \
    }
 
 static const struct intel_device_info intel_device_info_dg2_g10 = {

@@ -195,11 +195,11 @@ get_max_vbs(const struct intel_device_info *devinfo)
  * 32 if we had different virtual addresses for the different views on a given
  * GEM object.
  */
-#define ANV_UBO_ALIGNMENT                   64
-#define ANV_SSBO_ALIGNMENT                  4
-#define ANV_SSBO_BOUNDS_CHECK_ALIGNMENT     4
-#define MAX_VIEWS_FOR_PRIMITIVE_REPLICATION 16
-#define MAX_SAMPLE_LOCATIONS                16
+#define ANV_UBO_ALIGNMENT                    64
+#define ANV_SSBO_ALIGNMENT                   4
+#define ANV_SSBO_BOUNDS_CHECK_ALIGNMENT      4
+#define MAX_VIEWS_FOR_PRIMITIVE_REPLICATION  16
+#define MAX_SAMPLE_LOCATIONS                 16
 
 /* RENDER_SURFACE_STATE is a bit smaller (48b) but since it is aligned to 64
  * and we can't put anything else there we use 64b.
@@ -289,7 +289,7 @@ get_max_vbs(const struct intel_device_info *devinfo)
  * driver can leave whatever surface state was used before. Transitioning
  * to/from this entry does not require render target cache flush.
  */
-#define ANV_COLOR_OUTPUT_UNUSED (0xfe)
+#define ANV_COLOR_OUTPUT_UNUSED   (0xfe)
 
 static inline uint32_t
 align_down_npot_u32(uint32_t v, uint32_t a)
