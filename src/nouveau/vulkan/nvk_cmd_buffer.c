@@ -1436,6 +1436,25 @@ nvk_CmdPushConstants2KHR(VkCommandBuffer commandBuffer,
       nvk_push_constants(cmd, &cmd->state.cs.descriptors, pPushConstantsInfo);
 }
 
+VKAPI_ATTR void VKAPI_CALL
+nvk_CmdPushDataEXT(VkCommandBuffer commandBuffer,
+                   const VkPushDataInfoEXT *pPushDataInfo)
+{
+   VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+
+   memcpy(cmd->state.push_data + pPushDataInfo->offset,
+          pPushDataInfo->data.address, pPushDataInfo->data.size);
+
+   nvk_descriptor_state_set_root_array(cmd, &cmd->state.gfx.descriptors, push,
+                                       pPushDataInfo->offset,
+                                       pPushDataInfo->data.size,
+                                       (char *)pPushDataInfo->data.address);
+   nvk_descriptor_state_set_root_array(cmd, &cmd->state.cs.descriptors, push,
+                                       pPushDataInfo->offset,
+                                       pPushDataInfo->data.size,
+                                       (char *)pPushDataInfo->data.address);
+}
+
 static struct nvk_push_descriptor_set *
 nvk_cmd_push_descriptors(struct nvk_cmd_buffer *cmd,
                          struct nvk_descriptor_state *desc,

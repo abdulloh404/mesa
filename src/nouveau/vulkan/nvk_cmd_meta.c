@@ -76,7 +76,8 @@ struct nvk_meta_save_gfx {
    struct nvk_buffer_address desc0_set_addr;
    struct nvk_push_descriptor_set push_desc0;
    uint8_t set_dynamic_buffer_start[NVK_MAX_SETS];
-   uint8_t push[NVK_MAX_PUSH_SIZE];
+   uint8_t gfx_push[NVK_MAX_PUSH_SIZE];
+   uint8_t cs_push[NVK_MAX_PUSH_SIZE];
 };
 
 struct nvk_meta_save_compute {
@@ -135,7 +136,13 @@ nvk_meta_begin_gfx(struct nvk_cmd_buffer *cmd,
                                        0, NVK_MAX_SETS,
                                        save->set_dynamic_buffer_start);
    nvk_descriptor_state_get_root_array(desc, push, 0, NVK_MAX_PUSH_SIZE,
-                                       save->push);
+                                       save->gfx_push);
+
+   /* We also need to save CS push constants because vkCmdPushData() will
+    * stomp both of them.
+    */
+   nvk_descriptor_state_get_root_array(&cmd->state.cs.descriptors, push,
+                                       0, NVK_MAX_PUSH_SIZE, save->cs_push);
 }
 
 static void
@@ -201,8 +208,10 @@ nvk_meta_end_gfx(struct nvk_cmd_buffer *cmd,
 
    nvk_cmd_bind_vertex_buffer(cmd, 0, save->vb0);
 
-   nvk_descriptor_state_set_root_array(cmd, desc, push, 0, sizeof(save->push),
-                                       save->push);
+   nvk_descriptor_state_set_root_array(cmd, desc, push, 0, NVK_MAX_PUSH_SIZE,
+                                       save->gfx_push);
+   nvk_descriptor_state_set_root_array(cmd, &cmd->state.cs.descriptors, push,
+                                       0, NVK_MAX_PUSH_SIZE, save->cs_push);
 
    /* Replay the previous state from shadow RAM */
    struct nv_push *p = nvk_cmd_buffer_push(cmd, 10);

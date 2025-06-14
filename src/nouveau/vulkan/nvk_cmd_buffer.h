@@ -300,6 +300,7 @@ struct nvk_cmd_buffer {
       enum nvk_cmd_bound_heap bound_sampler_heap;
       struct nvk_cmd_heap_state resource_heap;
       struct nvk_cmd_heap_state sampler_heap;
+      uint8_t push_data[NVK_MAX_PUSH_SIZE];
 
       uint64_t descriptor_buffers[NVK_MAX_SETS];
       struct nvk_graphics_state gfx;
