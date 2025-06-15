@@ -56,16 +56,18 @@ struct device_data {
 static struct hash_table_u64 *vk_object_to_data = NULL;
 static simple_mtx_t vk_object_to_data_mutex = SIMPLE_MTX_INITIALIZER;
 
-static inline void ensure_vk_object_map(void)
+static inline void
+ensure_vk_object_map(void)
 {
    if (!vk_object_to_data)
       vk_object_to_data = _mesa_hash_table_u64_create(NULL);
 }
 
-#define HKEY(obj) ((uintptr_t)(obj))
+#define HKEY(obj)       ((uintptr_t)(obj))
 #define FIND(type, obj) ((type *)find_object_data(HKEY(obj)))
 
-static void *find_object_data(uint64_t obj)
+static void *
+find_object_data(uint64_t obj)
 {
    simple_mtx_lock(&vk_object_to_data_mutex);
    ensure_vk_object_map();
@@ -74,7 +76,8 @@ static void *find_object_data(uint64_t obj)
    return data;
 }
 
-static void map_object(uint64_t obj, void *data)
+static void
+map_object(uint64_t obj, void *data)
 {
    simple_mtx_lock(&vk_object_to_data_mutex);
    ensure_vk_object_map();
@@ -82,7 +85,8 @@ static void map_object(uint64_t obj, void *data)
    simple_mtx_unlock(&vk_object_to_data_mutex);
 }
 
-static void unmap_object(uint64_t obj)
+static void
+unmap_object(uint64_t obj)
 {
    simple_mtx_lock(&vk_object_to_data_mutex);
    _mesa_hash_table_u64_remove(vk_object_to_data, obj);
@@ -91,21 +95,22 @@ static void unmap_object(uint64_t obj)
 
 /**/
 
-#define VK_CHECK(expr) \
-   do { \
-      VkResult __result = (expr); \
-      if (__result != VK_SUCCESS) { \
-         fprintf(stderr, "'%s' line %i failed with %s\n", \
+#define VK_CHECK(expr)                                         \
+   do {                                                        \
+      VkResult __result = (expr);                              \
+      if (__result != VK_SUCCESS) {                            \
+         fprintf(stderr, "'%s' line %i failed with %s\n",      \
                  #expr, __LINE__, vk_Result_to_str(__result)); \
-      } \
+      }                                                        \
    } while (0)
 
 /**/
 
-static void override_queue(struct device_data *device_data,
-                           VkDevice device,
-                           uint32_t queue_family_index,
-                           VkQueue queue)
+static void
+override_queue(struct device_data *device_data,
+               VkDevice device,
+               uint32_t queue_family_index,
+               VkQueue queue)
 {
    VkCommandPoolCreateInfo cmd_buffer_pool_info = {
       .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
@@ -115,7 +120,6 @@ static void override_queue(struct device_data *device_data,
    VK_CHECK(device_data->vtable.CreateCommandPool(device,
                                                   &cmd_buffer_pool_info,
                                                   NULL, &cmd_pool));
-
 
    VkCommandBufferAllocateInfo cmd_buffer_info = {
       .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO,
@@ -155,8 +159,9 @@ static void override_queue(struct device_data *device_data,
    device_data->vtable.DestroyCommandPool(device, cmd_pool, NULL);
 }
 
-static void device_override_queues(struct device_data *device_data,
-                                   const VkDeviceCreateInfo *pCreateInfo)
+static void
+device_override_queues(struct device_data *device_data,
+                       const VkDeviceCreateInfo *pCreateInfo)
 {
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {
       for (uint32_t j = 0; j < pCreateInfo->pQueueCreateInfos[i].queueCount; j++) {
@@ -173,19 +178,21 @@ static void device_override_queues(struct device_data *device_data,
    }
 }
 
-static VkLayerDeviceCreateInfo *get_device_chain_info(const VkDeviceCreateInfo *pCreateInfo,
-                                                      VkLayerFunction func)
+static VkLayerDeviceCreateInfo *
+get_device_chain_info(const VkDeviceCreateInfo *pCreateInfo,
+                      VkLayerFunction func)
 {
-   vk_foreach_struct_const(item, pCreateInfo->pNext) {
+   vk_foreach_struct_const (item, pCreateInfo->pNext) {
       if (item->sType == VK_STRUCTURE_TYPE_LOADER_DEVICE_CREATE_INFO &&
-          ((VkLayerDeviceCreateInfo *) item)->function == func)
+          ((VkLayerDeviceCreateInfo *)item)->function == func)
          return (VkLayerDeviceCreateInfo *)item;
    }
    unreachable("device chain info not found");
    return NULL;
 }
 
-static struct device_data *new_device_data(VkDevice device, struct instance_data *instance)
+static struct device_data *
+new_device_data(VkDevice device, struct instance_data *instance)
 {
    struct device_data *data = calloc(1, sizeof(*data));
    data->instance = instance;
@@ -194,17 +201,19 @@ static struct device_data *new_device_data(VkDevice device, struct instance_data
    return data;
 }
 
-static void destroy_device_data(struct device_data *data)
+static void
+destroy_device_data(struct device_data *data)
 {
    unmap_object(HKEY(data->device));
    free(data);
 }
 
-static VkResult nullhw_CreateDevice(
-    VkPhysicalDevice                            physicalDevice,
-    const VkDeviceCreateInfo*                   pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkDevice*                                   pDevice)
+static VkResult
+nullhw_CreateDevice(
+   VkPhysicalDevice physicalDevice,
+   const VkDeviceCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkDevice *pDevice)
 {
    VkLayerDeviceCreateInfo *chain_info =
       get_device_chain_info(pCreateInfo, VK_LAYER_LINK_INFO);
@@ -238,7 +247,8 @@ static VkResult nullhw_CreateDevice(
 
    VkResult result = fpCreateDevice(physicalDevice, &device_info, pAllocator, pDevice);
    free(extensions);
-   if (result != VK_SUCCESS) return result;
+   if (result != VK_SUCCESS)
+      return result;
 
    struct instance_data *instance_data = FIND(struct instance_data, physicalDevice);
    struct device_data *device_data = new_device_data(*pDevice, instance_data);
@@ -254,16 +264,18 @@ static VkResult nullhw_CreateDevice(
    return result;
 }
 
-static void nullhw_DestroyDevice(
-    VkDevice                                    device,
-    const VkAllocationCallbacks*                pAllocator)
+static void
+nullhw_DestroyDevice(
+   VkDevice device,
+   const VkAllocationCallbacks *pAllocator)
 {
    struct device_data *device_data = FIND(struct device_data, device);
    device_data->vtable.DestroyDevice(device, pAllocator);
    destroy_device_data(device_data);
 }
 
-static struct instance_data *new_instance_data(VkInstance instance)
+static struct instance_data *
+new_instance_data(VkInstance instance)
 {
    struct instance_data *data = calloc(1, sizeof(*data));
    data->instance = instance;
@@ -271,28 +283,31 @@ static struct instance_data *new_instance_data(VkInstance instance)
    return data;
 }
 
-static void destroy_instance_data(struct instance_data *data)
+static void
+destroy_instance_data(struct instance_data *data)
 {
    unmap_object(HKEY(data->instance));
    free(data);
 }
 
-static VkLayerInstanceCreateInfo *get_instance_chain_info(const VkInstanceCreateInfo *pCreateInfo,
-                                                          VkLayerFunction func)
+static VkLayerInstanceCreateInfo *
+get_instance_chain_info(const VkInstanceCreateInfo *pCreateInfo,
+                        VkLayerFunction func)
 {
-   vk_foreach_struct_const(item, pCreateInfo->pNext) {
+   vk_foreach_struct_const (item, pCreateInfo->pNext) {
       if (item->sType == VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO &&
-          ((VkLayerInstanceCreateInfo *) item)->function == func)
-         return (VkLayerInstanceCreateInfo *) item;
+          ((VkLayerInstanceCreateInfo *)item)->function == func)
+         return (VkLayerInstanceCreateInfo *)item;
    }
    unreachable("instance chain info not found");
    return NULL;
 }
 
-static VkResult nullhw_CreateInstance(
-    const VkInstanceCreateInfo*                 pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkInstance*                                 pInstance)
+static VkResult
+nullhw_CreateInstance(
+   const VkInstanceCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkInstance *pInstance)
 {
    VkLayerInstanceCreateInfo *chain_info =
       get_instance_chain_info(pCreateInfo, VK_LAYER_LINK_INFO);
@@ -310,7 +325,8 @@ static VkResult nullhw_CreateInstance(
    chain_info->u.pLayerInfo = chain_info->u.pLayerInfo->pNext;
 
    VkResult result = fpCreateInstance(pCreateInfo, pAllocator, pInstance);
-   if (result != VK_SUCCESS) return result;
+   if (result != VK_SUCCESS)
+      return result;
 
    struct instance_data *instance_data = new_instance_data(*pInstance);
    vk_instance_dispatch_table_load(&instance_data->vtable,
@@ -320,9 +336,10 @@ static VkResult nullhw_CreateInstance(
    return result;
 }
 
-static void nullhw_DestroyInstance(
-    VkInstance                                  instance,
-    const VkAllocationCallbacks*                pAllocator)
+static void
+nullhw_DestroyInstance(
+   VkInstance instance,
+   const VkAllocationCallbacks *pAllocator)
 {
    struct instance_data *instance_data = FIND(struct instance_data, instance);
    instance_data->vtable.DestroyInstance(instance, pAllocator);
@@ -333,15 +350,19 @@ static const struct {
    const char *name;
    void *ptr;
 } name_to_funcptr_map[] = {
-   { "vkGetDeviceProcAddr", (void *) vkGetDeviceProcAddr },
-#define ADD_HOOK(fn) { "vk" # fn, (void *) nullhw_ ## fn }
+   {"vkGetDeviceProcAddr", (void *)vkGetDeviceProcAddr},
+#define ADD_HOOK(fn)                \
+   {                                \
+      "vk" #fn, (void *)nullhw_##fn \
+   }
    ADD_HOOK(CreateInstance),
    ADD_HOOK(DestroyInstance),
    ADD_HOOK(CreateDevice),
    ADD_HOOK(DestroyDevice),
 };
 
-static void *find_ptr(const char *name)
+static void *
+find_ptr(const char *name)
 {
    for (uint32_t i = 0; i < ARRAY_SIZE(name_to_funcptr_map); i++) {
       if (strcmp(name, name_to_funcptr_map[i].name) == 0)
@@ -351,26 +372,33 @@ static void *find_ptr(const char *name)
    return NULL;
 }
 
-PUBLIC VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice dev,
-                                                                    const char *funcName)
+PUBLIC VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+vkGetDeviceProcAddr(VkDevice dev,
+                    const char *funcName)
 {
    void *ptr = find_ptr(funcName);
-   if (ptr) return (PFN_vkVoidFunction)(ptr);
+   if (ptr)
+      return (PFN_vkVoidFunction)(ptr);
 
-   if (dev == NULL) return NULL;
+   if (dev == NULL)
+      return NULL;
 
    struct device_data *device_data = FIND(struct device_data, dev);
-   if (device_data->vtable.GetDeviceProcAddr == NULL) return NULL;
+   if (device_data->vtable.GetDeviceProcAddr == NULL)
+      return NULL;
    return device_data->vtable.GetDeviceProcAddr(dev, funcName);
 }
 
-PUBLIC VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance,
-                                                                      const char *funcName)
+PUBLIC VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL
+vkGetInstanceProcAddr(VkInstance instance,
+                      const char *funcName)
 {
    void *ptr = find_ptr(funcName);
-   if (ptr) return (PFN_vkVoidFunction) ptr;
+   if (ptr)
+      return (PFN_vkVoidFunction)ptr;
 
    struct instance_data *instance_data = FIND(struct instance_data, instance);
-   if (instance_data->vtable.GetInstanceProcAddr == NULL) return NULL;
+   if (instance_data->vtable.GetInstanceProcAddr == NULL)
+      return NULL;
    return instance_data->vtable.GetInstanceProcAddr(instance, funcName);
 }

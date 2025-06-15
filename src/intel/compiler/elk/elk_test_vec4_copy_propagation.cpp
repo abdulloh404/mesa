@@ -30,7 +30,7 @@ class copy_propagation_vec4_test : public ::testing::Test {
    virtual void SetUp();
    virtual void TearDown();
 
-public:
+ public:
    struct elk_compiler *compiler;
    struct elk_compile_params params;
    struct intel_device_info *devinfo;
@@ -40,20 +40,19 @@ public:
    vec4_visitor *v;
 };
 
-class copy_propagation_vec4_visitor : public vec4_visitor
-{
-public:
+class copy_propagation_vec4_visitor : public vec4_visitor {
+ public:
    copy_propagation_vec4_visitor(struct elk_compiler *compiler,
                                  struct elk_compile_params *params,
                                  nir_shader *shader,
                                  struct elk_vue_prog_data *prog_data)
-      : vec4_visitor(compiler, params, NULL, prog_data, shader,
-                     false /* no_spills */, false)
+       : vec4_visitor(compiler, params, NULL, prog_data, shader,
+                      false /* no_spills */, false)
    {
       prog_data->dispatch_mode = INTEL_DISPATCH_MODE_4X2_DUAL_OBJECT;
    }
 
-protected:
+ protected:
    virtual dst_reg *make_reg_for_system_value(int /* location */)
    {
       unreachable("Not reached");
@@ -85,8 +84,8 @@ protected:
    }
 };
 
-
-void copy_propagation_vec4_test::SetUp()
+void
+copy_propagation_vec4_test::SetUp()
 {
    ctx = ralloc_context(NULL);
    compiler = rzalloc(ctx, struct elk_compiler);
@@ -106,7 +105,8 @@ void copy_propagation_vec4_test::SetUp()
    devinfo->verx10 = devinfo->ver * 10;
 }
 
-void copy_propagation_vec4_test::TearDown()
+void
+copy_propagation_vec4_test::TearDown()
 {
    delete v;
    v = NULL;
@@ -114,7 +114,6 @@ void copy_propagation_vec4_test::TearDown()
    ralloc_free(ctx);
    ctx = NULL;
 }
-
 
 static void
 copy_propagation(vec4_visitor *v)

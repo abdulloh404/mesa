@@ -43,7 +43,7 @@ extern "C" {
 struct intel_aux_map_context;
 struct intel_device_info;
 
-#define INTEL_AUX_MAP_ENTRY_VALID_BIT    0x1ull
+#define INTEL_AUX_MAP_ENTRY_VALID_BIT 0x1ull
 
 /**
  * The ratio between the granularity of main surface pitch and AUX data pitch

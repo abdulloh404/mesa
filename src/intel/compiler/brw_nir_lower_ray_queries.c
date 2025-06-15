@@ -96,8 +96,6 @@ create_internal_var(struct brw_ray_query *rq, struct lowering_state *state)
                                                 NULL);
 }
 
-
-
 static nir_def *
 get_ray_query_shadow_addr(nir_builder *b,
                           nir_deref_instr *deref,
@@ -138,7 +136,7 @@ get_ray_query_shadow_addr(nir_builder *b,
 
          /**/
          uint64_t size = MAX2(1, glsl_get_aoa_size((*p)->type)) *
-            brw_rt_ray_queries_shadow_stack_size(state->devinfo);
+                         brw_rt_ray_queries_shadow_stack_size(state->devinfo);
 
          nir_def *mul = nir_amul_imm(b, nir_i2i64(b, index), size);
 
@@ -217,7 +215,6 @@ spill_query(nir_builder *b,
    brw_nir_memcpy_global(b, shadow_stack_addr, 64, hw_stack_addr, 64,
                          BRW_RT_SIZEOF_RAY_QUERY);
 }
-
 
 static void
 lower_ray_query_intrinsic(nir_builder *b,
@@ -522,8 +519,8 @@ lower_ray_query_impl(nir_function_impl *impl, struct lowering_state *state)
    brw_nir_rt_load_globals_addr(b, &state->globals, state->rq_globals,
                                 state->devinfo);
 
-   nir_foreach_block_safe(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block_safe (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 
@@ -556,12 +553,12 @@ brw_nir_lower_ray_queries(nir_shader *shader,
    };
 
    /* Map all query variable to internal type variables */
-   nir_foreach_function_temp_variable(var, state.impl) {
+   nir_foreach_function_temp_variable (var, state.impl) {
       if (!var->data.ray_query)
          continue;
       register_opaque_var(var, &state);
    }
-   hash_table_foreach(state.queries, entry)
+   hash_table_foreach (state.queries, entry)
       create_internal_var(entry->data, &state);
 
    bool progress = state.n_queries > 0;

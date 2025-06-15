@@ -74,16 +74,16 @@ enum brw_rt_hit_kind {
  * This enum must match the SPIR-V RayFlags enum.
  */
 enum brw_rt_ray_flags {
-   BRW_RT_RAY_FLAG_FORCE_OPAQUE                    = 0x01,
-   BRW_RT_RAY_FLAG_FORCE_NON_OPAQUE                = 0x02,
-   BRW_RT_RAY_FLAG_TERMINATE_ON_FIRST_HIT          = 0x04,
-   BRW_RT_RAY_FLAG_SKIP_CLOSEST_HIT_SHADER         = 0x08,
-   BRW_RT_RAY_FLAG_CULL_BACK_FACING_TRIANGLES      = 0x10,
-   BRW_RT_RAY_FLAG_CULL_FRONT_FACING_TRIANGLES     = 0x20,
-   BRW_RT_RAY_FLAG_CULL_OPAQUE                     = 0x40,
-   BRW_RT_RAY_FLAG_CULL_NON_OPAQUE                 = 0x80,
-   BRW_RT_RAY_FLAG_SKIP_TRIANGLES                  = 0x100,
-   BRW_RT_RAY_FLAG_SKIP_AABBS                      = 0x200,
+   BRW_RT_RAY_FLAG_FORCE_OPAQUE = 0x01,
+   BRW_RT_RAY_FLAG_FORCE_NON_OPAQUE = 0x02,
+   BRW_RT_RAY_FLAG_TERMINATE_ON_FIRST_HIT = 0x04,
+   BRW_RT_RAY_FLAG_SKIP_CLOSEST_HIT_SHADER = 0x08,
+   BRW_RT_RAY_FLAG_CULL_BACK_FACING_TRIANGLES = 0x10,
+   BRW_RT_RAY_FLAG_CULL_FRONT_FACING_TRIANGLES = 0x20,
+   BRW_RT_RAY_FLAG_CULL_OPAQUE = 0x40,
+   BRW_RT_RAY_FLAG_CULL_NON_OPAQUE = 0x80,
+   BRW_RT_RAY_FLAG_SKIP_TRIANGLES = 0x100,
+   BRW_RT_RAY_FLAG_SKIP_AABBS = 0x200,
 };
 
 struct brw_rt_scratch_layout {
@@ -165,8 +165,8 @@ struct brw_rt_raygen_trampoline_params {
  *
  *    sizeof(Ray) = 64B, sizeof(HitInfo) = 32B, sizeof(TravStack) = 32B.
  */
-#define BRW_RT_SIZEOF_RAY 64
-#define BRW_RT_SIZEOF_HIT_INFO 32
+#define BRW_RT_SIZEOF_RAY        64
+#define BRW_RT_SIZEOF_HIT_INFO   32
 #define BRW_RT_SIZEOF_TRAV_STACK 32
 
 /* From the BSpec:
@@ -179,27 +179,28 @@ struct brw_rt_raygen_trampoline_params {
  *
  * The select is just to align to 64B.
  */
-#define BRW_RT_SIZEOF_RAY_QUERY \
-   (BRW_RT_SIZEOF_HIT_INFO * 2 + \
+#define BRW_RT_SIZEOF_RAY_QUERY                                              \
+   (BRW_RT_SIZEOF_HIT_INFO * 2 +                                             \
     (BRW_RT_SIZEOF_RAY + BRW_RT_SIZEOF_TRAV_STACK) * BRW_RT_MAX_BVH_LEVELS + \
     (BRW_RT_MAX_BVH_LEVELS % 2 ? 32 : 0))
 
-#define BRW_RT_SIZEOF_SHADOW_RAY_QUERY  \
-   (BRW_RT_SIZEOF_HIT_INFO * 2 + \
+#define BRW_RT_SIZEOF_SHADOW_RAY_QUERY \
+   (BRW_RT_SIZEOF_HIT_INFO * 2 +       \
     (BRW_RT_SIZEOF_RAY + BRW_RT_SIZEOF_TRAV_STACK) * BRW_RT_MAX_BVH_LEVELS)
 
-#define BRW_RT_SIZEOF_HW_STACK \
-   (BRW_RT_SIZEOF_HIT_INFO * 2 + \
+#define BRW_RT_SIZEOF_HW_STACK                  \
+   (BRW_RT_SIZEOF_HIT_INFO * 2 +                \
     BRW_RT_SIZEOF_RAY * BRW_RT_MAX_BVH_LEVELS + \
     BRW_RT_SIZEOF_TRAV_STACK * BRW_RT_MAX_BVH_LEVELS)
 
 /* This is a mesa-defined region for hit attribute data */
-#define BRW_RT_SIZEOF_HIT_ATTRIB_DATA 64
+#define BRW_RT_SIZEOF_HIT_ATTRIB_DATA   64
 #define BRW_RT_OFFSETOF_HIT_ATTRIB_DATA BRW_RT_SIZEOF_HW_STACK
 
-#define BRW_RT_ASYNC_STACK_STRIDE \
+#define BRW_RT_ASYNC_STACK_STRIDE              \
    ALIGN_POT(BRW_RT_OFFSETOF_HIT_ATTRIB_DATA + \
-             BRW_RT_SIZEOF_HIT_ATTRIB_DATA, 64)
+                BRW_RT_SIZEOF_HIT_ATTRIB_DATA, \
+             64)
 
 static inline void
 brw_rt_compute_scratch_layout(struct brw_rt_scratch_layout *layout,

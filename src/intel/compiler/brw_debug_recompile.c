@@ -55,7 +55,6 @@ key_debug_float(const struct brw_compiler *c, void *log,
 #define check_float(name, field) \
    key_debug_float(c, log, name, old_key->field, key->field)
 
-
 static bool
 debug_base_recompile(const struct brw_compiler *c, void *log,
                      const struct brw_base_prog_key *old_key,
@@ -179,27 +178,27 @@ brw_debug_key_recompile(const struct brw_compiler *c, void *log,
    switch (stage) {
    case MESA_SHADER_VERTEX:
       debug_vs_recompile(c, log, (const struct brw_vs_prog_key *)old_key,
-                                 (const struct brw_vs_prog_key *)key);
+                         (const struct brw_vs_prog_key *)key);
       break;
    case MESA_SHADER_TESS_CTRL:
       debug_tcs_recompile(c, log, (const struct brw_tcs_prog_key *)old_key,
-                                  (const struct brw_tcs_prog_key *)key);
+                          (const struct brw_tcs_prog_key *)key);
       break;
    case MESA_SHADER_TESS_EVAL:
       debug_tes_recompile(c, log, (const struct brw_tes_prog_key *)old_key,
-                                  (const struct brw_tes_prog_key *)key);
+                          (const struct brw_tes_prog_key *)key);
       break;
    case MESA_SHADER_GEOMETRY:
       debug_gs_recompile(c, log, (const struct brw_gs_prog_key *)old_key,
-                                 (const struct brw_gs_prog_key *)key);
+                         (const struct brw_gs_prog_key *)key);
       break;
    case MESA_SHADER_FRAGMENT:
       debug_fs_recompile(c, log, (const struct brw_wm_prog_key *)old_key,
-                                 (const struct brw_wm_prog_key *)key);
+                         (const struct brw_wm_prog_key *)key);
       break;
    case MESA_SHADER_COMPUTE:
       debug_cs_recompile(c, log, (const struct brw_cs_prog_key *)old_key,
-                                 (const struct brw_cs_prog_key *)key);
+                         (const struct brw_cs_prog_key *)key);
       break;
    default:
       break;

@@ -42,15 +42,13 @@
 #include "util/u_debug.h"
 #include "util/macros.h"
 
-
 static const struct debug_control debug_control[] = {
-   { "draw",            INTEL_MEASURE_DRAW       },
-   { "rt",              INTEL_MEASURE_RENDERPASS },
-   { "shader",          INTEL_MEASURE_SHADER     },
-   { "batch",           INTEL_MEASURE_BATCH      },
-   { "frame",           INTEL_MEASURE_FRAME      },
-   { NULL, 0 }
-};
+   {"draw", INTEL_MEASURE_DRAW},
+   {"rt", INTEL_MEASURE_RENDERPASS},
+   {"shader", INTEL_MEASURE_SHADER},
+   {"batch", INTEL_MEASURE_BATCH},
+   {"frame", INTEL_MEASURE_FRAME},
+   {NULL, 0}};
 static struct intel_measure_config config;
 
 void
@@ -124,7 +122,8 @@ intel_measure_init(struct intel_measure_device *device)
          const int start_frame = atoi(start_frame_s);
          if (start_frame < 0) {
             fprintf(stderr, "INTEL_MEASURE start frame may "
-                    "not be negative: %d\n", start_frame);
+                            "not be negative: %d\n",
+                    start_frame);
             abort();
          }
 
@@ -149,7 +148,8 @@ intel_measure_init(struct intel_measure_device *device)
          if (mkfifoat(AT_FDCWD, control_path, O_CREAT | S_IRUSR | S_IWUSR)) {
             if (errno != EEXIST) {
                fprintf(stderr, "INTEL_MEASURE failed to create control "
-                       "fifo %s: %s\n", control_path, strerror (errno));
+                               "fifo %s: %s\n",
+                       control_path, strerror(errno));
                abort();
             }
          }
@@ -158,7 +158,8 @@ intel_measure_init(struct intel_measure_device *device)
                                     O_RDONLY | O_NONBLOCK);
          if (config.control_fh == -1) {
             fprintf(stderr, "INTEL_MEASURE failed to open control fifo "
-                    "%s: %s\n", control_path, strerror (errno));
+                            "%s: %s\n",
+                    control_path, strerror(errno));
             abort();
          }
 
@@ -173,7 +174,8 @@ intel_measure_init(struct intel_measure_device *device)
          const int event_interval = atoi(interval_s);
          if (event_interval < 1) {
             fprintf(stderr, "INTEL_MEASURE event_interval must be positive: "
-                    "%d\n", event_interval);
+                            "%d\n",
+                    event_interval);
             abort();
          }
          config.event_interval = event_interval;
@@ -182,14 +184,16 @@ intel_measure_init(struct intel_measure_device *device)
       if (batch_size_s) {
          batch_size_s += 11;
          const int batch_size = atoi(batch_size_s);
-         if (batch_size < MINIMUM_BATCH_SIZE ) {
+         if (batch_size < MINIMUM_BATCH_SIZE) {
             fprintf(stderr, "INTEL_MEASURE minimum batch_size is 1k: "
-                    "%d\n", batch_size);
+                            "%d\n",
+                    batch_size);
             abort();
          }
          if (batch_size > MINIMUM_BATCH_SIZE * 4 * 1024) {
             fprintf(stderr, "INTEL_MEASURE batch_size limited to 4M: "
-                    "%d\n", batch_size);
+                            "%d\n",
+                    batch_size);
             abort();
          }
 
@@ -201,11 +205,13 @@ intel_measure_init(struct intel_measure_device *device)
          const int buffer_size = atoi(buffer_size_s);
          if (buffer_size < MINIMUM_BUFFER_SIZE) {
             fprintf(stderr, "INTEL_MEASURE minimum buffer_size is 1k: "
-                    "%d\n", DEFAULT_BUFFER_SIZE);
+                            "%d\n",
+                    DEFAULT_BUFFER_SIZE);
          }
          if (buffer_size > MINIMUM_BUFFER_SIZE * 1024) {
             fprintf(stderr, "INTEL_MEASURE buffer_size limited to 1M: "
-                    "%d\n", buffer_size);
+                            "%d\n",
+                    buffer_size);
          }
 
          config.buffer_size = buffer_size;
@@ -231,25 +237,25 @@ const char *
 intel_measure_snapshot_string(enum intel_measure_snapshot_type type)
 {
    const char *names[] = {
-      [INTEL_SNAPSHOT_UNDEFINED]           = "undefined",
-      [INTEL_SNAPSHOT_BLIT]                = "blit",
-      [INTEL_SNAPSHOT_CCS_AMBIGUATE]       = "ccs ambiguate",
-      [INTEL_SNAPSHOT_CCS_COLOR_CLEAR]     = "ccs color clear",
+      [INTEL_SNAPSHOT_UNDEFINED] = "undefined",
+      [INTEL_SNAPSHOT_BLIT] = "blit",
+      [INTEL_SNAPSHOT_CCS_AMBIGUATE] = "ccs ambiguate",
+      [INTEL_SNAPSHOT_CCS_COLOR_CLEAR] = "ccs color clear",
       [INTEL_SNAPSHOT_CCS_PARTIAL_RESOLVE] = "ccs partial resolve",
-      [INTEL_SNAPSHOT_CCS_RESOLVE]         = "ccs resolve",
-      [INTEL_SNAPSHOT_COMPUTE]             = "compute",
-      [INTEL_SNAPSHOT_COPY]                = "copy",
-      [INTEL_SNAPSHOT_DRAW]                = "draw",
-      [INTEL_SNAPSHOT_HIZ_AMBIGUATE]       = "hiz ambiguate",
-      [INTEL_SNAPSHOT_HIZ_CLEAR]           = "hiz clear",
-      [INTEL_SNAPSHOT_HIZ_RESOLVE]         = "hiz resolve",
-      [INTEL_SNAPSHOT_MCS_AMBIGUATE]       = "mcs ambiguate",
-      [INTEL_SNAPSHOT_MCS_COLOR_CLEAR]     = "mcs color clear",
+      [INTEL_SNAPSHOT_CCS_RESOLVE] = "ccs resolve",
+      [INTEL_SNAPSHOT_COMPUTE] = "compute",
+      [INTEL_SNAPSHOT_COPY] = "copy",
+      [INTEL_SNAPSHOT_DRAW] = "draw",
+      [INTEL_SNAPSHOT_HIZ_AMBIGUATE] = "hiz ambiguate",
+      [INTEL_SNAPSHOT_HIZ_CLEAR] = "hiz clear",
+      [INTEL_SNAPSHOT_HIZ_RESOLVE] = "hiz resolve",
+      [INTEL_SNAPSHOT_MCS_AMBIGUATE] = "mcs ambiguate",
+      [INTEL_SNAPSHOT_MCS_COLOR_CLEAR] = "mcs color clear",
       [INTEL_SNAPSHOT_MCS_PARTIAL_RESOLVE] = "mcs partial resolve",
-      [INTEL_SNAPSHOT_SLOW_COLOR_CLEAR]    = "slow color clear",
-      [INTEL_SNAPSHOT_SLOW_DEPTH_CLEAR]    = "slow depth clear",
-      [INTEL_SNAPSHOT_SECONDARY_BATCH]     = "secondary command buffer",
-      [INTEL_SNAPSHOT_END]                 = "end",
+      [INTEL_SNAPSHOT_SLOW_COLOR_CLEAR] = "slow color clear",
+      [INTEL_SNAPSHOT_SLOW_DEPTH_CLEAR] = "slow depth clear",
+      [INTEL_SNAPSHOT_SECONDARY_BATCH] = "secondary command buffer",
+      [INTEL_SNAPSHOT_END] = "end",
    };
    assert(type < ARRAY_SIZE(names));
    assert(names[type] != NULL);
@@ -313,14 +319,14 @@ intel_measure_state_changed(const struct intel_measure_batch *batch,
       return true;
    }
 
-   return (last_snap->vs  != vs ||
+   return (last_snap->vs != vs ||
            last_snap->tcs != tcs ||
            last_snap->tes != tes ||
-           last_snap->gs  != gs ||
-           last_snap->fs  != fs ||
-           last_snap->cs  != cs ||
-           last_snap->ms  != ms ||
-           last_snap->ts  != ts);
+           last_snap->gs != gs ||
+           last_snap->fs != fs ||
+           last_snap->cs != cs ||
+           last_snap->ms != ms ||
+           last_snap->ts != ts);
 }
 
 /**
@@ -360,7 +366,7 @@ intel_measure_frame_transition(unsigned frame)
             if (nptr == endptr) {
                config.enabled = false;
                fprintf(stderr, "INTEL_MEASURE invalid frame count on "
-                       "control fifo.\n");
+                               "control fifo.\n");
                lseek(config.control_fh, 0, SEEK_END);
                break;
             } else if (fcount == 0) {
@@ -391,7 +397,7 @@ raw_timestamp_delta(uint64_t time0, uint64_t time1)
  * Verify that rendering has completed for the batch
  *
  * Rendering is complete when the last timestamp has been written.
-*/
+ */
 bool
 intel_measure_ready(struct intel_measure_batch *batch)
 {
@@ -419,9 +425,9 @@ intel_measure_push_result(struct intel_measure_device *device,
 
    for (int i = 0; i < batch->index; i += 2) {
       const struct intel_measure_snapshot *begin = &batch->snapshots[i];
-      const struct intel_measure_snapshot *end = &batch->snapshots[i+1];
+      const struct intel_measure_snapshot *end = &batch->snapshots[i + 1];
 
-      assert (end->type == INTEL_SNAPSHOT_END);
+      assert(end->type == INTEL_SNAPSHOT_END);
 
       if (begin->type == INTEL_SNAPSHOT_SECONDARY_BATCH) {
          assert(begin->secondary != NULL);
@@ -457,7 +463,7 @@ intel_measure_push_result(struct intel_measure_device *device,
       memcpy(&buffered_result->snapshot, begin,
              sizeof(struct intel_measure_snapshot));
       buffered_result->start_ts = timestamps[i];
-      buffered_result->end_ts = timestamps[i+1];
+      buffered_result->end_ts = timestamps[i + 1];
       buffered_result->idle_duration =
          raw_timestamp_delta(prev_end_ts, buffered_result->start_ts);
       buffered_result->frame = batch->frame;
@@ -499,7 +505,6 @@ ringbuffer_peek(const struct intel_measure_ringbuffer *rb, unsigned index)
       result_offset -= config.buffer_size;
    return &rb->results[result_offset];
 }
-
 
 /**
  * Determine the number of buffered events that must be combined for the next
@@ -587,9 +592,9 @@ print_combined_results(struct intel_measure_device *measure_device,
 
    struct intel_measure_ringbuffer *result_rb = measure_device->ringbuffer;
    assert(ringbuffer_size(result_rb) >= result_count);
-   const struct intel_measure_buffered_result* start_result =
+   const struct intel_measure_buffered_result *start_result =
       ringbuffer_pop(result_rb);
-   const struct intel_measure_buffered_result* current_result = start_result;
+   const struct intel_measure_buffered_result *current_result = start_result;
 
    if (start_result == NULL)
       return;
@@ -614,9 +619,10 @@ print_combined_results(struct intel_measure_device *measure_device,
       intel_device_info_timebase_scale(info, duration_ts);
    const struct intel_measure_snapshot *begin = &start_result->snapshot;
    uint32_t renderpass = (start_result->primary_renderpass)
-      ? start_result->primary_renderpass : begin->renderpass;
-   fprintf(config.file, "%"PRIu64",%"PRIu64",%u,%u,%"PRIu64",%u,%u,%u,%s,%u,"
-           "0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,%.3lf,%.3lf\n",
+                            ? start_result->primary_renderpass
+                            : begin->renderpass;
+   fprintf(config.file, "%" PRIu64 ",%" PRIu64 ",%u,%u,%" PRIu64 ",%u,%u,%u,%s,%u,"
+                        "0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,0x%x,%.3lf,%.3lf\n",
            start_result->start_ts, current_result->end_ts,
            start_result->frame,
            start_result->batch_count, start_result->batch_size,
@@ -638,12 +644,12 @@ intel_measure_print_cpu_result(unsigned int frame,
                                unsigned int event_index,
                                unsigned int event_count,
                                unsigned int count,
-                               const char* event_name)
+                               const char *event_name)
 {
    assert(config.cpu_measure);
    uint64_t start_ns = os_time_get_nano();
 
-   fprintf(config.file, "%"PRIu64",%u,%3u,%"PRIu64",%3u,%u,%s,%u\n",
+   fprintf(config.file, "%" PRIu64 ",%u,%3u,%" PRIu64 ",%3u,%u,%s,%u\n",
            start_ns, frame, batch_count, batch_size,
            event_index, event_count, event_name, count);
 }
@@ -659,7 +665,7 @@ intel_measure_print(struct intel_measure_device *device,
       config.file = fopen(config.deferred_create_filename, "w");
       if (!config.file) {
          fprintf(stderr, "INTEL_MEASURE failed to open output file %s: %s\n",
-                  config.deferred_create_filename, strerror(errno));
+                 config.deferred_create_filename, strerror(errno));
          abort();
       }
       free(config.deferred_create_filename);

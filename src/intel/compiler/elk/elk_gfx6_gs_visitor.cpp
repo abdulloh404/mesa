@@ -65,7 +65,7 @@ gfx6_gs_visitor::emit_prolog()
    this->vertex_output = src_reg(this,
                                  glsl_uint_type(),
                                  (prog_data->vue_map.num_slots + 1) *
-                                 nir->info.gs.vertices_out);
+                                    nir->info.gs.vertices_out);
    this->vertex_output_offset = src_reg(this, glsl_uint_type());
    emit(MOV(dst_reg(this->vertex_output_offset), elk_imm_ud(0u)));
 
@@ -191,8 +191,7 @@ gfx6_gs_visitor::gs_emit_vertex(int stream_id)
        * vertex.
        */
       emit(OR(dst, this->first_vertex,
-              elk_imm_ud(gs_prog_data->output_topology <<
-                         URB_WRITE_PRIM_TYPE_SHIFT)));
+              elk_imm_ud(gs_prog_data->output_topology << URB_WRITE_PRIM_TYPE_SHIFT)));
       emit(MOV(dst_reg(this->first_vertex), elk_imm_ud(0u)));
    }
    emit(ADD(dst_reg(this->vertex_output_offset),
@@ -636,7 +635,7 @@ gfx6_gs_visitor::xfb_program(unsigned vertex, unsigned num_verts)
           *   ensure that all writes are complete by sending the final
           *   write as a committed write."
           */
-         bool final_write = binding == (unsigned) num_bindings - 1 &&
+         bool final_write = binding == (unsigned)num_bindings - 1 &&
                             inst->sol_vertex == num_verts - 1;
 
          /* Compute offset of this varying for the current vertex
@@ -666,7 +665,6 @@ gfx6_gs_visitor::xfb_program(unsigned vertex, unsigned num_verts)
             emit(ADD(dst_reg(this->sol_prim_written),
                      this->sol_prim_written, elk_imm_ud(1u)));
          }
-
       }
       this->current_annotation = NULL;
    }

@@ -69,7 +69,7 @@ count_movs_from_if(const intel_device_info *devinfo,
                    elk_bblock_t *then_block, elk_bblock_t *else_block)
 {
    int then_movs = 0;
-   foreach_inst_in_block(elk_fs_inst, inst, then_block) {
+   foreach_inst_in_block (elk_fs_inst, inst, then_block) {
       if (then_movs == MAX_MOVS || inst->opcode != ELK_OPCODE_MOV ||
           inst->flags_written(devinfo))
          break;
@@ -79,7 +79,7 @@ count_movs_from_if(const intel_device_info *devinfo,
    }
 
    int else_movs = 0;
-   foreach_inst_in_block(elk_fs_inst, inst, else_block) {
+   foreach_inst_in_block (elk_fs_inst, inst, else_block) {
       if (else_movs == MAX_MOVS || inst->opcode != ELK_OPCODE_MOV ||
           inst->flags_written(devinfo))
          break;
@@ -138,12 +138,12 @@ elk_fs_visitor::opt_peephole_sel()
       if (if_inst->opcode != ELK_OPCODE_IF)
          continue;
 
-      elk_fs_inst *else_mov[MAX_MOVS] = { NULL };
-      elk_fs_inst *then_mov[MAX_MOVS] = { NULL };
+      elk_fs_inst *else_mov[MAX_MOVS] = {NULL};
+      elk_fs_inst *then_mov[MAX_MOVS] = {NULL};
 
       elk_bblock_t *then_block = block->next();
       elk_bblock_t *else_block = NULL;
-      foreach_list_typed(elk_bblock_link, child, link, &block->children) {
+      foreach_list_typed (elk_bblock_link, child, link, &block->children) {
          if (child->block != then_block) {
             if (child->block->prev()->end()->opcode == ELK_OPCODE_ELSE) {
                else_block = child->block;
@@ -189,7 +189,7 @@ elk_fs_visitor::opt_peephole_sel()
 
       for (int i = 0; i < movs; i++) {
          const fs_builder ibld = fs_builder(this, then_block, then_mov[i])
-                                 .at(block, if_inst);
+                                    .at(block, if_inst);
 
          if (then_mov[i]->src[0].equals(else_mov[i]->src[0])) {
             ibld.MOV(then_mov[i]->dst, then_mov[i]->src[0]);

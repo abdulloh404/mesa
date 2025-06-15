@@ -25,23 +25,25 @@
 #include "isl/isl.h"
 
 void
-PrintTo(const enum isl_aux_op &op, ::std::ostream* os) {
-   *os << (const char *[]) {
-    [ISL_AUX_OP_ASSERT         ] = "ISL_AUX_OP_ASSERT",
-    [ISL_AUX_OP_NONE           ] = "ISL_AUX_OP_NONE",
-    [ISL_AUX_OP_FAST_CLEAR     ] = "ISL_AUX_OP_FAST_CLEAR",
-    [ISL_AUX_OP_FULL_RESOLVE   ] = "ISL_AUX_OP_FULL_RESOLVE",
-    [ISL_AUX_OP_PARTIAL_RESOLVE] = "ISL_AUX_OP_PARTIAL_RESOLVE",
-    [ISL_AUX_OP_AMBIGUATE      ] = "ISL_AUX_OP_AMBIGUATE",
+PrintTo(const enum isl_aux_op &op, ::std::ostream *os)
+{
+   *os << (const char *[]){
+      [ISL_AUX_OP_ASSERT] = "ISL_AUX_OP_ASSERT",
+      [ISL_AUX_OP_NONE] = "ISL_AUX_OP_NONE",
+      [ISL_AUX_OP_FAST_CLEAR] = "ISL_AUX_OP_FAST_CLEAR",
+      [ISL_AUX_OP_FULL_RESOLVE] = "ISL_AUX_OP_FULL_RESOLVE",
+      [ISL_AUX_OP_PARTIAL_RESOLVE] = "ISL_AUX_OP_PARTIAL_RESOLVE",
+      [ISL_AUX_OP_AMBIGUATE] = "ISL_AUX_OP_AMBIGUATE",
    }[op];
 }
 
-#define E(state, usage, fc, op) \
-   EXPECT_EQ(ISL_AUX_OP_ ## op, \
-             isl_aux_prepare_access(ISL_AUX_STATE_ ## state, \
-                                    ISL_AUX_USAGE_ ## usage, fc))
+#define E(state, usage, fc, op)                            \
+   EXPECT_EQ(ISL_AUX_OP_##op,                              \
+             isl_aux_prepare_access(ISL_AUX_STATE_##state, \
+                                    ISL_AUX_USAGE_##usage, fc))
 
-TEST(PrepareAccess, CompressedFalseFastClearFalsePartialResolveFalse) {
+TEST(PrepareAccess, CompressedFalseFastClearFalsePartialResolveFalse)
+{
    E(CLEAR, NONE, false, FULL_RESOLVE);
    E(CLEAR, NONE, true, ASSERT);
    E(PARTIAL_CLEAR, NONE, false, FULL_RESOLVE);
@@ -58,7 +60,8 @@ TEST(PrepareAccess, CompressedFalseFastClearFalsePartialResolveFalse) {
    E(AUX_INVALID, NONE, true, ASSERT);
 }
 
-TEST(PrepareAccess, CompressedFalseFastClearTruePartialResolveFalse) {
+TEST(PrepareAccess, CompressedFalseFastClearTruePartialResolveFalse)
+{
    E(CLEAR, CCS_D, false, FULL_RESOLVE);
    E(CLEAR, CCS_D, true, NONE);
    E(PARTIAL_CLEAR, CCS_D, false, FULL_RESOLVE);
@@ -75,7 +78,8 @@ TEST(PrepareAccess, CompressedFalseFastClearTruePartialResolveFalse) {
    E(AUX_INVALID, CCS_D, true, AMBIGUATE);
 }
 
-TEST(PrepareAccess, CompressedTrueFastClearFalsePartialResolveFalse) {
+TEST(PrepareAccess, CompressedTrueFastClearFalsePartialResolveFalse)
+{
    E(CLEAR, MC, false, ASSERT);
    E(CLEAR, MC, true, ASSERT);
    E(PARTIAL_CLEAR, MC, false, ASSERT);
@@ -92,7 +96,8 @@ TEST(PrepareAccess, CompressedTrueFastClearFalsePartialResolveFalse) {
    E(AUX_INVALID, MC, true, ASSERT);
 }
 
-TEST(PrepareAccess, CompressedTrueFastClearTruePartialResolveFalse) {
+TEST(PrepareAccess, CompressedTrueFastClearTruePartialResolveFalse)
+{
    E(CLEAR, HIZ, false, FULL_RESOLVE);
    E(CLEAR, HIZ, true, NONE);
    E(PARTIAL_CLEAR, HIZ, false, FULL_RESOLVE);
@@ -109,7 +114,8 @@ TEST(PrepareAccess, CompressedTrueFastClearTruePartialResolveFalse) {
    E(AUX_INVALID, HIZ, true, AMBIGUATE);
 }
 
-TEST(PrepareAccess, CompressedTrueFastClearTruePartialResolveTrue) {
+TEST(PrepareAccess, CompressedTrueFastClearTruePartialResolveTrue)
+{
    E(CLEAR, MCS, false, PARTIAL_RESOLVE);
    E(CLEAR, MCS, true, NONE);
    E(PARTIAL_CLEAR, MCS, false, PARTIAL_RESOLVE);
@@ -127,30 +133,31 @@ TEST(PrepareAccess, CompressedTrueFastClearTruePartialResolveTrue) {
 }
 
 void
-PrintTo(const enum isl_aux_state &state, ::std::ostream* os) {
-   *os << (const char *[]) {
-    [ISL_AUX_STATE_ASSERT             ] = "ISL_AUX_STATE_ASSERT",
-    [ISL_AUX_STATE_CLEAR              ] = "ISL_AUX_STATE_CLEAR",
-    [ISL_AUX_STATE_PARTIAL_CLEAR      ] = "ISL_AUX_STATE_PARTIAL_CLEAR",
-    [ISL_AUX_STATE_COMPRESSED_CLEAR   ] = "ISL_AUX_STATE_COMPRESSED_CLEAR",
-    [ISL_AUX_STATE_COMPRESSED_NO_CLEAR] = "ISL_AUX_STATE_COMPRESSED_NO_CLEAR",
-    [ISL_AUX_STATE_RESOLVED           ] = "ISL_AUX_STATE_RESOLVED",
-    [ISL_AUX_STATE_PASS_THROUGH       ] = "ISL_AUX_STATE_PASS_THROUGH",
-    [ISL_AUX_STATE_AUX_INVALID        ] = "ISL_AUX_STATE_AUX_INVALID"
-   }[state];
+PrintTo(const enum isl_aux_state &state, ::std::ostream *os)
+{
+   *os << (const char *[]){
+      [ISL_AUX_STATE_ASSERT] = "ISL_AUX_STATE_ASSERT",
+      [ISL_AUX_STATE_CLEAR] = "ISL_AUX_STATE_CLEAR",
+      [ISL_AUX_STATE_PARTIAL_CLEAR] = "ISL_AUX_STATE_PARTIAL_CLEAR",
+      [ISL_AUX_STATE_COMPRESSED_CLEAR] = "ISL_AUX_STATE_COMPRESSED_CLEAR",
+      [ISL_AUX_STATE_COMPRESSED_NO_CLEAR] = "ISL_AUX_STATE_COMPRESSED_NO_CLEAR",
+      [ISL_AUX_STATE_RESOLVED] = "ISL_AUX_STATE_RESOLVED",
+      [ISL_AUX_STATE_PASS_THROUGH] = "ISL_AUX_STATE_PASS_THROUGH",
+      [ISL_AUX_STATE_AUX_INVALID] = "ISL_AUX_STATE_AUX_INVALID"}[state];
 }
 
 #undef E
-#define E(state1, usage, op, state2) \
-   EXPECT_EQ(ISL_AUX_STATE_ ## state2, \
-             isl_aux_state_transition_aux_op(ISL_AUX_STATE_ ## state1, \
-                                             ISL_AUX_USAGE_ ## usage, \
-                                             ISL_AUX_OP_ ## op))
+#define E(state1, usage, op, state2)                                 \
+   EXPECT_EQ(ISL_AUX_STATE_##state2,                                 \
+             isl_aux_state_transition_aux_op(ISL_AUX_STATE_##state1, \
+                                             ISL_AUX_USAGE_##usage,  \
+                                             ISL_AUX_OP_##op))
 
 /* The usages used in each test of this suite represent all combinations of
  * ::fast_clear and ::full_resolves_ambiguate.
  */
-TEST(StateTransitionAuxOp, None) {
+TEST(StateTransitionAuxOp, None)
+{
    E(CLEAR, NONE, NONE, ASSERT);
    E(PARTIAL_CLEAR, NONE, NONE, ASSERT);
    E(COMPRESSED_CLEAR, NONE, NONE, ASSERT);
@@ -184,7 +191,8 @@ TEST(StateTransitionAuxOp, None) {
    E(AUX_INVALID, CCS_E, NONE, AUX_INVALID);
 }
 
-TEST(StateTransitionAuxOp, FastClear) {
+TEST(StateTransitionAuxOp, FastClear)
+{
    E(CLEAR, NONE, FAST_CLEAR, ASSERT);
    E(PARTIAL_CLEAR, NONE, FAST_CLEAR, ASSERT);
    E(COMPRESSED_CLEAR, NONE, FAST_CLEAR, ASSERT);
@@ -218,7 +226,8 @@ TEST(StateTransitionAuxOp, FastClear) {
    E(AUX_INVALID, CCS_E, FAST_CLEAR, CLEAR);
 }
 
-TEST(StateTransitionAuxOp, PartialResolve) {
+TEST(StateTransitionAuxOp, PartialResolve)
+{
    E(CLEAR, NONE, PARTIAL_RESOLVE, ASSERT);
    E(PARTIAL_CLEAR, NONE, PARTIAL_RESOLVE, ASSERT);
    E(COMPRESSED_CLEAR, NONE, PARTIAL_RESOLVE, ASSERT);
@@ -252,7 +261,8 @@ TEST(StateTransitionAuxOp, PartialResolve) {
    E(AUX_INVALID, CCS_E, PARTIAL_RESOLVE, ASSERT);
 }
 
-TEST(StateTransitionAuxOp, FullResolve) {
+TEST(StateTransitionAuxOp, FullResolve)
+{
    E(CLEAR, NONE, FULL_RESOLVE, ASSERT);
    E(PARTIAL_CLEAR, NONE, FULL_RESOLVE, ASSERT);
    E(COMPRESSED_CLEAR, NONE, FULL_RESOLVE, ASSERT);
@@ -286,7 +296,8 @@ TEST(StateTransitionAuxOp, FullResolve) {
    E(AUX_INVALID, CCS_E, FULL_RESOLVE, ASSERT);
 }
 
-TEST(StateTransitionAuxOp, Ambiguate) {
+TEST(StateTransitionAuxOp, Ambiguate)
+{
    E(CLEAR, NONE, AMBIGUATE, ASSERT);
    E(PARTIAL_CLEAR, NONE, AMBIGUATE, ASSERT);
    E(COMPRESSED_CLEAR, NONE, AMBIGUATE, ASSERT);
@@ -321,13 +332,14 @@ TEST(StateTransitionAuxOp, Ambiguate) {
 }
 
 #undef E
-#define E(state1, usage, full_surface, state2) \
-   EXPECT_EQ(ISL_AUX_STATE_ ## state2, \
-             isl_aux_state_transition_write(ISL_AUX_STATE_ ## state1, \
-                                            ISL_AUX_USAGE_ ## usage, \
+#define E(state1, usage, full_surface, state2)                      \
+   EXPECT_EQ(ISL_AUX_STATE_##state2,                                \
+             isl_aux_state_transition_write(ISL_AUX_STATE_##state1, \
+                                            ISL_AUX_USAGE_##usage,  \
                                             full_surface))
 
-TEST(StateTransitionWrite, WritesOnlyTouchMain) {
+TEST(StateTransitionWrite, WritesOnlyTouchMain)
+{
    E(CLEAR, NONE, false, ASSERT);
    E(CLEAR, NONE, true, AUX_INVALID);
    E(PARTIAL_CLEAR, NONE, false, ASSERT);
@@ -344,7 +356,8 @@ TEST(StateTransitionWrite, WritesOnlyTouchMain) {
    E(AUX_INVALID, NONE, true, AUX_INVALID);
 }
 
-TEST(StateTransitionWrite, WritesCompress) {
+TEST(StateTransitionWrite, WritesCompress)
+{
    E(CLEAR, MCS, false, COMPRESSED_CLEAR);
    E(CLEAR, MCS, true, COMPRESSED_NO_CLEAR);
    E(PARTIAL_CLEAR, MCS, false, COMPRESSED_CLEAR);
@@ -376,7 +389,8 @@ TEST(StateTransitionWrite, WritesCompress) {
    E(AUX_INVALID, STC_CCS, true, ASSERT);
 }
 
-TEST(StateTransitionWrite, WritesCompressClear) {
+TEST(StateTransitionWrite, WritesCompressClear)
+{
    E(CLEAR, FCV_CCS_E, false, COMPRESSED_CLEAR);
    E(CLEAR, FCV_CCS_E, true, COMPRESSED_CLEAR);
    E(PARTIAL_CLEAR, FCV_CCS_E, false, COMPRESSED_CLEAR);
@@ -393,7 +407,8 @@ TEST(StateTransitionWrite, WritesCompressClear) {
    E(AUX_INVALID, FCV_CCS_E, true, ASSERT);
 }
 
-TEST(StateTransitionWrite, WritesResolveAmbiguate) {
+TEST(StateTransitionWrite, WritesResolveAmbiguate)
+{
    E(CLEAR, CCS_D, false, PARTIAL_CLEAR);
    E(CLEAR, CCS_D, true, PASS_THROUGH);
    E(PARTIAL_CLEAR, CCS_D, false, PARTIAL_CLEAR);

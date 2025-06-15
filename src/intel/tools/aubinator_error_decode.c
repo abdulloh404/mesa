@@ -63,8 +63,8 @@ static char *xml_path = NULL;
 static uint32_t
 print_head(unsigned int reg)
 {
-   printf("    head = 0x%08x, wraps = %d\n", reg & (0x7ffff<<2), reg >> 21);
-   return reg & (0x7ffff<<2);
+   printf("    head = 0x%08x, wraps = %d\n", reg & (0x7ffff << 2), reg >> 21);
+   return reg & (0x7ffff << 2);
 }
 
 static void
@@ -86,26 +86,26 @@ struct ring_register_mapping {
 };
 
 static const struct ring_register_mapping acthd_registers[] = {
-   { INTEL_ENGINE_CLASS_COPY, 0, "BCS_ACTHD_UDW" },
-   { INTEL_ENGINE_CLASS_VIDEO, 0, "VCS_ACTHD_UDW" },
-   { INTEL_ENGINE_CLASS_VIDEO, 1, "VCS2_ACTHD_UDW" },
-   { INTEL_ENGINE_CLASS_RENDER, 0, "ACTHD_UDW" },
-   { INTEL_ENGINE_CLASS_VIDEO_ENHANCE, 0, "VECS_ACTHD_UDW" },
+   {INTEL_ENGINE_CLASS_COPY, 0, "BCS_ACTHD_UDW"},
+   {INTEL_ENGINE_CLASS_VIDEO, 0, "VCS_ACTHD_UDW"},
+   {INTEL_ENGINE_CLASS_VIDEO, 1, "VCS2_ACTHD_UDW"},
+   {INTEL_ENGINE_CLASS_RENDER, 0, "ACTHD_UDW"},
+   {INTEL_ENGINE_CLASS_VIDEO_ENHANCE, 0, "VECS_ACTHD_UDW"},
 };
 
 static const struct ring_register_mapping ctl_registers[] = {
-   { INTEL_ENGINE_CLASS_COPY, 0, "BCS_RING_BUFFER_CTL" },
-   { INTEL_ENGINE_CLASS_VIDEO, 0, "VCS_RING_BUFFER_CTL" },
-   { INTEL_ENGINE_CLASS_VIDEO, 1, "VCS2_RING_BUFFER_CTL" },
-   { INTEL_ENGINE_CLASS_RENDER, 0, "RCS_RING_BUFFER_CTL" },
-   { INTEL_ENGINE_CLASS_VIDEO_ENHANCE, 0,  "VECS_RING_BUFFER_CTL" },
+   {INTEL_ENGINE_CLASS_COPY, 0, "BCS_RING_BUFFER_CTL"},
+   {INTEL_ENGINE_CLASS_VIDEO, 0, "VCS_RING_BUFFER_CTL"},
+   {INTEL_ENGINE_CLASS_VIDEO, 1, "VCS2_RING_BUFFER_CTL"},
+   {INTEL_ENGINE_CLASS_RENDER, 0, "RCS_RING_BUFFER_CTL"},
+   {INTEL_ENGINE_CLASS_VIDEO_ENHANCE, 0, "VECS_RING_BUFFER_CTL"},
 };
 
 static const struct ring_register_mapping fault_registers[] = {
-   { INTEL_ENGINE_CLASS_COPY, 0, "BCS_FAULT_REG" },
-   { INTEL_ENGINE_CLASS_VIDEO, 0, "VCS_FAULT_REG" },
-   { INTEL_ENGINE_CLASS_RENDER, 0, "RCS_FAULT_REG" },
-   { INTEL_ENGINE_CLASS_VIDEO_ENHANCE, 0, "VECS_FAULT_REG" },
+   {INTEL_ENGINE_CLASS_COPY, 0, "BCS_FAULT_REG"},
+   {INTEL_ENGINE_CLASS_VIDEO, 0, "VCS_FAULT_REG"},
+   {INTEL_ENGINE_CLASS_RENDER, 0, "RCS_FAULT_REG"},
+   {INTEL_ENGINE_CLASS_VIDEO_ENHANCE, 0, "VECS_FAULT_REG"},
 };
 
 static const char *
@@ -205,10 +205,10 @@ print_snb_fence(struct intel_device_info *devinfo, uint64_t fence)
 {
    printf("    %svalid, %c-tiled, pitch: %i, start: 0x%08x, size: %u\n",
           fence & 1 ? "" : "in",
-          fence & (1<<1) ? 'y' : 'x',
-          (int)(((fence>>32)&0xfff)+1)*128,
+          fence & (1 << 1) ? 'y' : 'x',
+          (int)(((fence >> 32) & 0xfff) + 1) * 128,
           (uint32_t)fence & 0xfffff000,
-          (uint32_t)(((fence>>32)&0xfffff000) - (fence&0xfffff000) + 4096));
+          (uint32_t)(((fence >> 32) & 0xfffff000) - (fence & 0xfffff000) + 4096));
 }
 
 static void
@@ -216,10 +216,10 @@ print_i965_fence(struct intel_device_info *devinfo, uint64_t fence)
 {
    printf("    %svalid, %c-tiled, pitch: %i, start: 0x%08x, size: %u\n",
           fence & 1 ? "" : "in",
-          fence & (1<<1) ? 'y' : 'x',
-          (int)(((fence>>2)&0x1ff)+1)*128,
+          fence & (1 << 1) ? 'y' : 'x',
+          (int)(((fence >> 2) & 0x1ff) + 1) * 128,
           (uint32_t)fence & 0xfffff000,
-          (uint32_t)(((fence>>32)&0xfffff000) - (fence&0xfffff000) + 4096));
+          (uint32_t)(((fence >> 32) & 0xfffff000) - (fence & 0xfffff000) + 4096));
 }
 
 static void
@@ -245,8 +245,8 @@ print_fault_data(struct intel_device_info *devinfo, uint32_t data1, uint32_t dat
           data1 & (1 << 4) ? "GGTT" : "PPGTT");
 }
 
-#define CSI "\e["
-#define NORMAL       CSI "0m"
+#define CSI    "\e["
+#define NORMAL CSI "0m"
 
 struct section {
    uint64_t gtt_offset;
@@ -261,7 +261,8 @@ struct section {
 static unsigned num_sections;
 static struct section sections[MAX_SECTIONS];
 
-static int qsort_hw_context_first(const void *a, const void *b)
+static int
+qsort_hw_context_first(const void *a, const void *b)
 {
    const struct section *sa = a, *sb = b;
    if (strcmp(sa->buffer_name, "HW Context") == 0)
@@ -278,7 +279,7 @@ get_intel_batch_bo(void *user_data, bool ppgtt, uint64_t address)
    for (int s = 0; s < num_sections; s++) {
       if (sections[s].gtt_offset <= address &&
           address < sections[s].gtt_offset + sections[s].dword_count * 4) {
-         return (struct intel_batch_decode_bo) {
+         return (struct intel_batch_decode_bo){
             .addr = sections[s].gtt_offset,
             .map = sections[s].data,
             .size = sections[s].dword_count * 4,
@@ -286,7 +287,7 @@ get_intel_batch_bo(void *user_data, bool ppgtt, uint64_t address)
       }
    }
 
-   return (struct intel_batch_decode_bo) { .map = NULL };
+   return (struct intel_batch_decode_bo){.map = NULL};
 }
 
 static void
@@ -315,7 +316,7 @@ read_i915_data_file(FILE *file, enum intel_batch_decode_flags batch_flags)
 
       if (line[0] == ':' || line[0] == '~') {
          uint32_t *data = NULL;
-         int dword_count = ascii85_decode(line+1, &data, line[0] == ':');
+         int dword_count = ascii85_decode(line + 1, &data, line[0] == ':');
          if (dword_count == 0) {
             fprintf(stderr, "ASCII85 decode failed.\n");
             exit(EXIT_FAILURE);
@@ -333,20 +334,27 @@ read_i915_data_file(FILE *file, enum intel_batch_decode_flags batch_flags)
             const char *match;
             const char *name;
          } buffers[] = {
-            { "ringbuffer", "ring buffer" },
-            { "ring", "ring buffer" },
-            { "gtt_offset", "batch buffer" },
-            { "batch", "batch buffer" },
-            { "hw context", "HW Context" },
-            { "hw status", "HW status" },
-            { "wa context", "WA context" },
-            { "wa batchbuffer", "WA batch" },
-            { "NULL context", "Kernel context" },
-            { "user", "user" },
-            { "semaphores", "semaphores", },
-            { "guc log buffer", "GuC log", },
-            { NULL, "unknown" },
-         }, *b;
+            {"ringbuffer", "ring buffer"},
+            {"ring", "ring buffer"},
+            {"gtt_offset", "batch buffer"},
+            {"batch", "batch buffer"},
+            {"hw context", "HW Context"},
+            {"hw status", "HW status"},
+            {"wa context", "WA context"},
+            {"wa batchbuffer", "WA batch"},
+            {"NULL context", "Kernel context"},
+            {"user", "user"},
+            {
+               "semaphores",
+               "semaphores",
+            },
+            {
+               "guc log buffer",
+               "GuC log",
+            },
+            {NULL, "unknown"},
+         },
+           *b;
 
          free(ring_name);
          ring_name = malloc(dashes - line);
@@ -366,7 +374,7 @@ read_i915_data_file(FILE *file, enum intel_batch_decode_flags batch_flags)
          uint32_t hi, lo;
          dashes = strchr(dashes, '=');
          if (dashes && sscanf(dashes, "= 0x%08x %08x\n", &hi, &lo))
-            sections[num_sections].gtt_offset = ((uint64_t) hi) << 32 | lo;
+            sections[num_sections].gtt_offset = ((uint64_t)hi) << 32 | lo;
 
          continue;
       }
@@ -405,7 +413,8 @@ read_i915_data_file(FILE *file, enum intel_batch_decode_flags batch_flags)
             print_register(spec,
                            register_name_from_ring(ctl_registers,
                                                    ARRAY_SIZE(ctl_registers),
-                                                   ring_name), reg);
+                                                   ring_name),
+                           reg);
          }
 
          matched = sscanf(line, "  HEAD: 0x%08x\n", &reg);
@@ -420,7 +429,8 @@ read_i915_data_file(FILE *file, enum intel_batch_decode_flags batch_flags)
             print_register(spec,
                            register_name_from_ring(acthd_registers,
                                                    ARRAY_SIZE(acthd_registers),
-                                                   ring_name), reg);
+                                                   ring_name),
+                           reg);
          }
 
          matched = sscanf(line, "  ACTHD: 0x%08x %08x\n", &reg, &reg2);
@@ -550,10 +560,10 @@ read_i915_data_file(FILE *file, enum intel_batch_decode_flags batch_flags)
       }
       if (ring_tail == UINT32_MAX)
          ring_tail = (ring_head - sizeof(uint32_t)) %
-            (sections[s].dword_count * sizeof(uint32_t));
+                     (sections[s].dword_count * sizeof(uint32_t));
       if (ring_head > ring_tail) {
          size_t total_size = sections[s].dword_count * sizeof(uint32_t) -
-            ring_head + ring_tail;
+                             ring_head + ring_tail;
          size_t size1 = total_size - ring_tail;
          uint32_t *new_data = calloc(total_size, 1);
          memcpy(new_data, (uint8_t *)sections[s].data + ring_head, size1);
@@ -578,7 +588,7 @@ read_i915_data_file(FILE *file, enum intel_batch_decode_flags batch_flags)
                                              INTEL_DEBUG_BLOCK_TYPE_DRIVER);
          if (driver_desc) {
             printf("Driver identifier: %s\n",
-                   (const char *) driver_desc->description);
+                   (const char *)driver_desc->description);
          }
          break;
       }
@@ -600,8 +610,8 @@ read_i915_data_file(FILE *file, enum intel_batch_decode_flags batch_flags)
 
       printf("--- %s (%s) at 0x%08x %08x\n",
              sections[s].buffer_name, sections[s].ring_name,
-             (unsigned) (sections[s].gtt_offset >> 32),
-             (unsigned) sections[s].gtt_offset);
+             (unsigned)(sections[s].gtt_offset >> 32),
+             (unsigned)sections[s].gtt_offset);
 
       bool is_ring_buffer = strcmp(sections[s].buffer_name, "ring buffer") == 0;
       if (option_print_all_bb || is_ring_buffer ||
@@ -758,16 +768,15 @@ main(int argc, char *argv[])
    size_t line_size;
 
    const struct option aubinator_opts[] = {
-      { "help",       no_argument,       (int *) &help,                 true },
-      { "no-pager",   no_argument,       (int *) &pager,                false },
-      { "no-offsets", no_argument,       (int *) &option_print_offsets, false },
-      { "headers",    no_argument,       (int *) &option_full_decode,   false },
-      { "color",      optional_argument, NULL,                          'c' },
-      { "xml",        required_argument, NULL,                          'x' },
-      { "all-bb",     no_argument,       (int *) &option_print_all_bb,  true },
-      { "kernels",    no_argument,       (int *) &option_dump_kernels,  true },
-      { NULL,         0,                 NULL,                          0 }
-   };
+      {"help", no_argument, (int *)&help, true},
+      {"no-pager", no_argument, (int *)&pager, false},
+      {"no-offsets", no_argument, (int *)&option_print_offsets, false},
+      {"headers", no_argument, (int *)&option_full_decode, false},
+      {"color", optional_argument, NULL, 'c'},
+      {"xml", required_argument, NULL, 'x'},
+      {"all-bb", no_argument, (int *)&option_print_all_bb, true},
+      {"kernels", no_argument, (int *)&option_dump_kernels, true},
+      {NULL, 0, NULL, 0}};
 
    i = 0;
    while ((c = getopt_long(argc, argv, "", aubinator_opts, &i)) != -1) {

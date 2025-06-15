@@ -48,7 +48,7 @@ pop_stack(exec_list *list)
 static exec_node *
 link(void *mem_ctx, bblock_t *block, enum bblock_link_kind kind)
 {
-   bblock_link *l = new(mem_ctx) bblock_link(block, kind);
+   bblock_link *l = new (mem_ctx) bblock_link(block, kind);
    return &l->link;
 }
 
@@ -61,8 +61,8 @@ push_stack(exec_list *list, void *mem_ctx, bblock_t *block)
    list->push_tail(link(mem_ctx, block, bblock_link_logical));
 }
 
-bblock_t::bblock_t(cfg_t *cfg) :
-   cfg(cfg), num_instructions(0), num(0)
+bblock_t::bblock_t(cfg_t *cfg)
+    : cfg(cfg), num_instructions(0), num(0)
 {
    instructions.make_empty();
    parents.make_empty();
@@ -87,8 +87,8 @@ append_inst(bblock_t *block, brw_inst *inst)
    block->cfg->total_instructions++;
 }
 
-cfg_t::cfg_t(brw_shader *s, exec_list *instructions) :
-   s(s), total_instructions(0)
+cfg_t::cfg_t(brw_shader *s, exec_list *instructions)
+    : s(s), total_instructions(0)
 {
    mem_ctx = ralloc_context(NULL);
    block_list.make_empty();
@@ -108,7 +108,7 @@ cfg_t::cfg_t(brw_shader *s, exec_list *instructions) :
 
    set_next_block(&cur, entry, ip);
 
-   foreach_in_list_safe(brw_inst, inst, instructions) {
+   foreach_in_list_safe (brw_inst, inst, instructions) {
       /* set_next_block wants the post-incremented ip */
       ip++;
 
@@ -125,36 +125,36 @@ cfg_t::cfg_t(brw_shader *s, exec_list *instructions) :
       case BRW_OPCODE_IF:
          append_inst(cur, inst);
 
-	 /* Push our information onto a stack so we can recover from
-	  * nested ifs.
-	  */
+         /* Push our information onto a stack so we can recover from
+          * nested ifs.
+          */
          push_stack(&if_stack, mem_ctx, cur_if);
          push_stack(&else_stack, mem_ctx, cur_else);
 
-	 cur_if = cur;
-	 cur_else = NULL;
+         cur_if = cur;
+         cur_else = NULL;
 
-	 /* Set up our immediately following block, full of "then"
-	  * instructions.
-	  */
-	 next = new_block();
+         /* Set up our immediately following block, full of "then"
+          * instructions.
+          */
+         next = new_block();
          cur_if->add_successor(mem_ctx, next, bblock_link_logical);
 
-	 set_next_block(&cur, next, ip);
-	 break;
+         set_next_block(&cur, next, ip);
+         break;
 
       case BRW_OPCODE_ELSE:
          append_inst(cur, inst);
 
          cur_else = cur;
 
-	 next = new_block();
+         next = new_block();
          assert(cur_if != NULL);
          cur_if->add_successor(mem_ctx, next, bblock_link_logical);
          cur_else->add_successor(mem_ctx, next, bblock_link_physical);
 
-	 set_next_block(&cur, next, ip);
-	 break;
+         set_next_block(&cur, next, ip);
+         break;
 
       case BRW_OPCODE_ENDIF: {
          bblock_t *cur_endif;
@@ -182,22 +182,22 @@ cfg_t::cfg_t(brw_shader *s, exec_list *instructions) :
          assert(cur_if->end()->opcode == BRW_OPCODE_IF);
          assert(!cur_else || cur_else->end()->opcode == BRW_OPCODE_ELSE);
 
-	 /* Pop the stack so we're in the previous if/else/endif */
-	 cur_if = pop_stack(&if_stack);
-	 cur_else = pop_stack(&else_stack);
-	 break;
+         /* Pop the stack so we're in the previous if/else/endif */
+         cur_if = pop_stack(&if_stack);
+         cur_else = pop_stack(&else_stack);
+         break;
       }
       case BRW_OPCODE_DO:
-	 /* Push our information onto a stack so we can recover from
-	  * nested loops.
-	  */
+         /* Push our information onto a stack so we can recover from
+          * nested loops.
+          */
          push_stack(&do_stack, mem_ctx, cur_do);
          push_stack(&while_stack, mem_ctx, cur_while);
 
-	 /* Set up the block just after the while.  Don't know when exactly
-	  * it will start, yet.
-	  */
-	 cur_while = new_block();
+         /* Set up the block just after the while.  Don't know when exactly
+          * it will start, yet.
+          */
+         cur_while = new_block();
 
          if (cur->instructions.is_empty()) {
             /* New block was just created; use it. */
@@ -242,7 +242,7 @@ cfg_t::cfg_t(brw_shader *s, exec_list *instructions) :
          cur->add_successor(mem_ctx, next, bblock_link_logical);
          cur->add_successor(mem_ctx, cur_while, bblock_link_physical);
          set_next_block(&cur, next, ip);
-	 break;
+         break;
 
       case BRW_OPCODE_CONTINUE:
          append_inst(cur, inst);
@@ -263,14 +263,14 @@ cfg_t::cfg_t(brw_shader *s, exec_list *instructions) :
          assert(cur_do != NULL);
          cur->add_successor(mem_ctx, cur_do->next(), bblock_link_logical);
 
-	 next = new_block();
-	 if (inst->predicate)
+         next = new_block();
+         if (inst->predicate)
             cur->add_successor(mem_ctx, next, bblock_link_logical);
          else
             cur->add_successor(mem_ctx, next, bblock_link_physical);
 
-	 set_next_block(&cur, next, ip);
-	 break;
+         set_next_block(&cur, next, ip);
+         break;
 
       case BRW_OPCODE_BREAK:
          append_inst(cur, inst);
@@ -289,14 +289,14 @@ cfg_t::cfg_t(brw_shader *s, exec_list *instructions) :
          cur->add_successor(mem_ctx, cur_do, bblock_link_physical);
          cur->add_successor(mem_ctx, cur_while, bblock_link_logical);
 
-	 next = new_block();
-	 if (inst->predicate)
+         next = new_block();
+         if (inst->predicate)
             cur->add_successor(mem_ctx, next, bblock_link_logical);
          else
             cur->add_successor(mem_ctx, next, bblock_link_physical);
 
-	 set_next_block(&cur, next, ip);
-	 break;
+         set_next_block(&cur, next, ip);
+         break;
 
       case BRW_OPCODE_WHILE:
          append_inst(cur, inst);
@@ -318,16 +318,16 @@ cfg_t::cfg_t(brw_shader *s, exec_list *instructions) :
             cur->add_successor(mem_ctx, cur_do->next(), bblock_link_logical);
          }
 
-	 set_next_block(&cur, cur_while, ip);
+         set_next_block(&cur, cur_while, ip);
 
-	 /* Pop the stack so we're in the previous loop */
-	 cur_do = pop_stack(&do_stack);
-	 cur_while = pop_stack(&while_stack);
-	 break;
+         /* Pop the stack so we're in the previous loop */
+         cur_do = pop_stack(&do_stack);
+         cur_while = pop_stack(&while_stack);
+         break;
 
       default:
          append_inst(cur, inst);
-	 break;
+         break;
       }
    }
 
@@ -451,7 +451,7 @@ cfg_t::remove_block(bblock_t *block)
 bblock_t *
 cfg_t::new_block()
 {
-   bblock_t *block = new(mem_ctx) bblock_t(this);
+   bblock_t *block = new (mem_ctx) bblock_t(this);
 
    return block;
 }
@@ -495,16 +495,16 @@ brw_calculate_cfg(brw_shader &s)
 {
    if (s.cfg)
       return;
-   s.cfg = new(s.mem_ctx) cfg_t(&s, &s.instructions);
+   s.cfg = new (s.mem_ctx) cfg_t(&s, &s.instructions);
 }
 
-#define cfgv_assert(assertion)                                          \
-   {                                                                    \
-      if (!(assertion)) {                                               \
+#define cfgv_assert(assertion)                                                    \
+   {                                                                              \
+      if (!(assertion)) {                                                         \
          fprintf(stderr, "ASSERT: CFG validation in %s failed!\n", stage_abbrev); \
-         fprintf(stderr, "%s:%d: '%s' failed\n", __FILE__, __LINE__, #assertion);  \
-         abort();                                                       \
-      }                                                                 \
+         fprintf(stderr, "%s:%d: '%s' failed\n", __FILE__, __LINE__, #assertion); \
+         abort();                                                                 \
+      }                                                                           \
    }
 
 #ifndef NDEBUG
@@ -513,15 +513,15 @@ cfg_t::validate(const char *stage_abbrev)
 {
    unsigned counted_total_instructions = 0;
 
-   foreach_block(block, this) {
-      foreach_list_typed(bblock_link, successor, link, &block->children) {
+   foreach_block (block, this) {
+      foreach_list_typed (bblock_link, successor, link, &block->children) {
          /* Each successor of a block must have one predecessor link back to
           * the block.
           */
          bool successor_links_back_to_predecessor = false;
          bblock_t *succ_block = successor->block;
 
-         foreach_list_typed(bblock_link, predecessor, link, &succ_block->parents) {
+         foreach_list_typed (bblock_link, predecessor, link, &succ_block->parents) {
             if (predecessor->block == block) {
                cfgv_assert(!successor_links_back_to_predecessor);
                cfgv_assert(successor->kind == predecessor->kind);
@@ -534,20 +534,20 @@ cfg_t::validate(const char *stage_abbrev)
          /* Each successor block must appear only once in the list of
           * successors.
           */
-         foreach_list_typed_from(bblock_link, later_successor, link,
-                                 &block->children, successor->link.next) {
+         foreach_list_typed_from (bblock_link, later_successor, link,
+                                  &block->children, successor->link.next) {
             cfgv_assert(successor->block != later_successor->block);
          }
       }
 
-      foreach_list_typed(bblock_link, predecessor, link, &block->parents) {
+      foreach_list_typed (bblock_link, predecessor, link, &block->parents) {
          /* Each predecessor of a block must have one successor link back to
           * the block.
           */
          bool predecessor_links_back_to_successor = false;
          bblock_t *pred_block = predecessor->block;
 
-         foreach_list_typed(bblock_link, successor, link, &pred_block->children) {
+         foreach_list_typed (bblock_link, successor, link, &pred_block->children) {
             if (successor->block == block) {
                cfgv_assert(!predecessor_links_back_to_successor);
                cfgv_assert(successor->kind == predecessor->kind);
@@ -560,8 +560,8 @@ cfg_t::validate(const char *stage_abbrev)
          /* Each precessor block must appear only once in the list of
           * precessors.
           */
-         foreach_list_typed_from(bblock_link, later_precessor, link,
-                                 &block->parents, predecessor->link.next) {
+         foreach_list_typed_from (bblock_link, later_precessor, link,
+                                  &block->parents, predecessor->link.next) {
             cfgv_assert(predecessor->block != later_precessor->block);
          }
       }
@@ -569,7 +569,7 @@ cfg_t::validate(const char *stage_abbrev)
       cfgv_assert(!block->instructions.is_empty());
 
       unsigned num_instructions = 0;
-      foreach_inst_in_block(brw_inst, inst, block) {
+      foreach_inst_in_block (brw_inst, inst, block) {
          cfgv_assert(block == inst->block);
          num_instructions++;
       }
@@ -592,7 +592,7 @@ cfg_t::validate(const char *stage_abbrev)
          bblock_t *physical_block = nullptr;
          bblock_t *logical_block = nullptr;
 
-         foreach_list_typed(bblock_link, child, link, &block->children) {
+         foreach_list_typed (bblock_link, child, link, &block->children) {
             if (child->kind == bblock_link_physical) {
                cfgv_assert(physical_block == nullptr);
                physical_block = child->block;

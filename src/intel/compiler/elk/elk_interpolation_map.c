@@ -24,14 +24,20 @@
 #include "elk_compiler.h"
 #include "compiler/nir/nir.h"
 
-static char const *get_qual_name(int mode)
+static char const *
+get_qual_name(int mode)
 {
    switch (mode) {
-      case INTERP_MODE_NONE:          return "none";
-      case INTERP_MODE_FLAT:          return "flat";
-      case INTERP_MODE_SMOOTH:        return "smooth";
-      case INTERP_MODE_NOPERSPECTIVE: return "nopersp";
-      default:                             return "???";
+   case INTERP_MODE_NONE:
+      return "none";
+   case INTERP_MODE_FLAT:
+      return "flat";
+   case INTERP_MODE_SMOOTH:
+      return "smooth";
+   case INTERP_MODE_NOPERSPECTIVE:
+      return "nopersp";
+   default:
+      return "???";
    }
 }
 
@@ -70,12 +76,13 @@ elk_setup_vue_interpolation(const struct intel_vue_map *vue_map, nir_shader *nir
     * us to not need special handling in the SF program.
     */
    unsigned pos_slot = vue_map->varying_to_slot[VARYING_SLOT_POS];
-   if (pos_slot != -1) {;
+   if (pos_slot != -1) {
+      ;
       prog_data->interp_mode[pos_slot] = INTERP_MODE_NOPERSPECTIVE;
       prog_data->contains_noperspective_varying = true;
    }
 
-   nir_foreach_shader_in_variable(var, nir) {
+   nir_foreach_shader_in_variable (var, nir) {
       unsigned location = var->data.location;
       unsigned slot_count = glsl_count_attribute_slots(var->type, false);
 

@@ -45,8 +45,7 @@ vec4_gs_visitor::nir_emit_intrinsic(nir_intrinsic_instr *instr)
       /* Make up a type...we have no way of knowing... */
       const glsl_type *const type = glsl_ivec_type(instr->num_components);
 
-      src = src_reg(ATTR, input_array_stride * vertex +
-                    nir_intrinsic_base(instr) + offset_reg,
+      src = src_reg(ATTR, input_array_stride * vertex + nir_intrinsic_base(instr) + offset_reg,
                     type);
       src.swizzle = ELK_SWZ_COMP_INPUT(nir_intrinsic_component(instr));
 
@@ -95,4 +94,4 @@ vec4_gs_visitor::nir_emit_intrinsic(nir_intrinsic_instr *instr)
       vec4_visitor::nir_emit_intrinsic(instr);
    }
 }
-}
+} // namespace elk

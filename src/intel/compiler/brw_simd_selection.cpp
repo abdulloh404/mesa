@@ -49,7 +49,8 @@ brw_geometry_stage_dispatch_width(const struct intel_device_info *devinfo)
 }
 
 static inline bool
-test_bit(unsigned mask, unsigned bit) {
+test_bit(unsigned mask, unsigned bit)
+{
    return mask & (1u << bit);
 }
 
@@ -75,7 +76,7 @@ get_prog_data(brw_simd_selection_state &state)
       return nullptr;
 }
 
-}
+} // namespace
 
 bool
 brw_simd_should_compile(brw_simd_selection_state &state, unsigned simd)

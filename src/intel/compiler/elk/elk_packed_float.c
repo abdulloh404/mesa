@@ -26,16 +26,16 @@ union fu {
    float f;
    unsigned u;
    struct {
-      unsigned mantissa:23;
-      unsigned exponent:8;
-      unsigned sign:1;
+      unsigned mantissa : 23;
+      unsigned exponent : 8;
+      unsigned sign : 1;
    } s;
 };
 
 int
 elk_float_to_vf(float f)
 {
-   union fu fu = { .f = f };
+   union fu fu = {.f = f};
 
    /* ±0.0f is special cased. */
    if (f == 0.0f)

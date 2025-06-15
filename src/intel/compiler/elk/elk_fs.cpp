@@ -54,9 +54,9 @@ static unsigned get_lowered_simd_width(const elk_fs_visitor *shader,
 
 void
 elk_fs_inst::init(enum elk_opcode opcode, uint8_t exec_size, const elk_fs_reg &dst,
-              const elk_fs_reg *src, unsigned sources)
+                  const elk_fs_reg *src, unsigned sources)
 {
-   memset((void*)this, 0, sizeof(*this));
+   memset((void *)this, 0, sizeof(*this));
 
    this->src = new elk_fs_reg[MAX2(sources, 3)];
    for (unsigned i = 0; i < sources; i++)
@@ -110,35 +110,35 @@ elk_fs_inst::elk_fs_inst(enum elk_opcode opcode, uint8_t exec_size, const elk_fs
 }
 
 elk_fs_inst::elk_fs_inst(enum elk_opcode opcode, uint8_t exec_size, const elk_fs_reg &dst,
-                 const elk_fs_reg &src0)
+                         const elk_fs_reg &src0)
 {
-   const elk_fs_reg src[1] = { src0 };
+   const elk_fs_reg src[1] = {src0};
    init(opcode, exec_size, dst, src, 1);
 }
 
 elk_fs_inst::elk_fs_inst(enum elk_opcode opcode, uint8_t exec_size, const elk_fs_reg &dst,
-                 const elk_fs_reg &src0, const elk_fs_reg &src1)
+                         const elk_fs_reg &src0, const elk_fs_reg &src1)
 {
-   const elk_fs_reg src[2] = { src0, src1 };
+   const elk_fs_reg src[2] = {src0, src1};
    init(opcode, exec_size, dst, src, 2);
 }
 
 elk_fs_inst::elk_fs_inst(enum elk_opcode opcode, uint8_t exec_size, const elk_fs_reg &dst,
-                 const elk_fs_reg &src0, const elk_fs_reg &src1, const elk_fs_reg &src2)
+                         const elk_fs_reg &src0, const elk_fs_reg &src1, const elk_fs_reg &src2)
 {
-   const elk_fs_reg src[3] = { src0, src1, src2 };
+   const elk_fs_reg src[3] = {src0, src1, src2};
    init(opcode, exec_size, dst, src, 3);
 }
 
 elk_fs_inst::elk_fs_inst(enum elk_opcode opcode, uint8_t exec_width, const elk_fs_reg &dst,
-                 const elk_fs_reg src[], unsigned sources)
+                         const elk_fs_reg src[], unsigned sources)
 {
    init(opcode, exec_width, dst, src, sources);
 }
 
 elk_fs_inst::elk_fs_inst(const elk_fs_inst &that)
 {
-   memcpy((void*)this, &that, sizeof(that));
+   memcpy((void *)this, &that, sizeof(that));
 
    this->src = new elk_fs_reg[MAX2(that.sources, 3)];
 
@@ -168,13 +168,13 @@ elk_fs_inst::resize_sources(uint8_t num_sources)
 
 void
 elk_fs_visitor::VARYING_PULL_CONSTANT_LOAD(const fs_builder &bld,
-                                       const elk_fs_reg &dst,
-                                       const elk_fs_reg &surface,
-                                       const elk_fs_reg &surface_handle,
-                                       const elk_fs_reg &varying_offset,
-                                       uint32_t const_offset,
-                                       uint8_t alignment,
-                                       unsigned components)
+                                           const elk_fs_reg &dst,
+                                           const elk_fs_reg &surface,
+                                           const elk_fs_reg &surface_handle,
+                                           const elk_fs_reg &varying_offset,
+                                           uint32_t const_offset,
+                                           uint8_t alignment,
+                                           unsigned components)
 {
    assert(components <= 4);
 
@@ -194,13 +194,13 @@ elk_fs_visitor::VARYING_PULL_CONSTANT_LOAD(const fs_builder &bld,
    elk_fs_reg vec4_result = bld.vgrf(ELK_REGISTER_TYPE_F, 4);
 
    elk_fs_reg srcs[PULL_VARYING_CONSTANT_SRCS];
-   srcs[PULL_VARYING_CONSTANT_SRC_SURFACE]        = surface;
+   srcs[PULL_VARYING_CONSTANT_SRC_SURFACE] = surface;
    srcs[PULL_VARYING_CONSTANT_SRC_SURFACE_HANDLE] = surface_handle;
-   srcs[PULL_VARYING_CONSTANT_SRC_OFFSET]         = total_offset;
-   srcs[PULL_VARYING_CONSTANT_SRC_ALIGNMENT]      = elk_imm_ud(alignment);
+   srcs[PULL_VARYING_CONSTANT_SRC_OFFSET] = total_offset;
+   srcs[PULL_VARYING_CONSTANT_SRC_ALIGNMENT] = elk_imm_ud(alignment);
 
    elk_fs_inst *inst = bld.emit(ELK_FS_OPCODE_VARYING_PULL_CONSTANT_LOAD_LOGICAL,
-                            vec4_result, srcs, PULL_VARYING_CONSTANT_SRCS);
+                                vec4_result, srcs, PULL_VARYING_CONSTANT_SRCS);
    inst->size_written = 4 * vec4_result.component_size(inst->exec_size);
 
    elk_shuffle_from_32bit_read(bld, dst, vec4_result, 0, components);
@@ -472,7 +472,7 @@ elk_fs_inst::can_change_types() const
 void
 elk_fs_reg::init()
 {
-   memset((void*)this, 0, sizeof(*this));
+   memset((void *)this, 0, sizeof(*this));
    type = ELK_REGISTER_TYPE_UD;
    stride = 1;
 }
@@ -484,8 +484,8 @@ elk_fs_reg::elk_fs_reg()
    this->file = BAD_FILE;
 }
 
-elk_fs_reg::elk_fs_reg(struct ::elk_reg reg) :
-   elk_backend_reg(reg)
+elk_fs_reg::elk_fs_reg(struct ::elk_reg reg)
+    : elk_backend_reg(reg)
 {
    this->offset = 0;
    this->stride = 1;
@@ -559,12 +559,12 @@ elk_fs_visitor::vfail(const char *format, va_list va)
 
    msg = ralloc_vasprintf(mem_ctx, format, va);
    msg = ralloc_asprintf(mem_ctx, "SIMD%d %s compile failed: %s\n",
-         dispatch_width, _mesa_shader_stage_to_abbrev(stage), msg);
+                         dispatch_width, _mesa_shader_stage_to_abbrev(stage), msg);
 
    this->fail_msg = msg;
 
    if (unlikely(debug_enabled)) {
-      fprintf(stderr, "%s",  msg);
+      fprintf(stderr, "%s", msg);
    }
 }
 
@@ -770,8 +770,7 @@ elk_fs_inst::components_read(unsigned i) const
 
    case ELK_SHADER_OPCODE_A64_UNTYPED_ATOMIC_LOGICAL:
       assert(src[A64_LOGICAL_ARG].file == IMM);
-      return i == A64_LOGICAL_SRC ?
-             lsc_op_num_data_values(src[A64_LOGICAL_ARG].ud) : 1;
+      return i == A64_LOGICAL_SRC ? lsc_op_num_data_values(src[A64_LOGICAL_ARG].ud) : 1;
 
    case ELK_SHADER_OPCODE_BYTE_SCATTERED_READ_LOGICAL:
    case ELK_SHADER_OPCODE_DWORD_SCATTERED_READ_LOGICAL:
@@ -915,58 +914,71 @@ elk_fs_inst::size_read(int arg) const
 }
 
 namespace {
-   unsigned
-   predicate_width(const intel_device_info *devinfo, elk_predicate predicate)
-   {
-      switch (predicate) {
-      case ELK_PREDICATE_NONE:            return 1;
-      case ELK_PREDICATE_NORMAL:          return 1;
-      case ELK_PREDICATE_ALIGN1_ANY2H:    return 2;
-      case ELK_PREDICATE_ALIGN1_ALL2H:    return 2;
-      case ELK_PREDICATE_ALIGN1_ANY4H:    return 4;
-      case ELK_PREDICATE_ALIGN1_ALL4H:    return 4;
-      case ELK_PREDICATE_ALIGN1_ANY8H:    return 8;
-      case ELK_PREDICATE_ALIGN1_ALL8H:    return 8;
-      case ELK_PREDICATE_ALIGN1_ANY16H:   return 16;
-      case ELK_PREDICATE_ALIGN1_ALL16H:   return 16;
-      case ELK_PREDICATE_ALIGN1_ANY32H:   return 32;
-      case ELK_PREDICATE_ALIGN1_ALL32H:   return 32;
-      default: unreachable("Unsupported predicate");
-      }
-   }
-
-   /* Return the subset of flag registers that an instruction could
-    * potentially read or write based on the execution controls and flag
-    * subregister number of the instruction.
-    */
-   unsigned
-   flag_mask(const elk_fs_inst *inst, unsigned width)
-   {
-      assert(util_is_power_of_two_nonzero(width));
-      const unsigned start = (inst->flag_subreg * 16 + inst->group) &
-                             ~(width - 1);
-      const unsigned end = start + ALIGN(inst->exec_size, width);
-      return ((1 << DIV_ROUND_UP(end, 8)) - 1) & ~((1 << (start / 8)) - 1);
-   }
-
-   unsigned
-   bit_mask(unsigned n)
-   {
-      return (n >= CHAR_BIT * sizeof(bit_mask(n)) ? ~0u : (1u << n) - 1);
-   }
-
-   unsigned
-   flag_mask(const elk_fs_reg &r, unsigned sz)
-   {
-      if (r.file == ARF) {
-         const unsigned start = (r.nr - ELK_ARF_FLAG) * 4 + r.subnr;
-         const unsigned end = start + sz;
-         return bit_mask(end) & ~bit_mask(start);
-      } else {
-         return 0;
-      }
+unsigned
+predicate_width(const intel_device_info *devinfo, elk_predicate predicate)
+{
+   switch (predicate) {
+   case ELK_PREDICATE_NONE:
+      return 1;
+   case ELK_PREDICATE_NORMAL:
+      return 1;
+   case ELK_PREDICATE_ALIGN1_ANY2H:
+      return 2;
+   case ELK_PREDICATE_ALIGN1_ALL2H:
+      return 2;
+   case ELK_PREDICATE_ALIGN1_ANY4H:
+      return 4;
+   case ELK_PREDICATE_ALIGN1_ALL4H:
+      return 4;
+   case ELK_PREDICATE_ALIGN1_ANY8H:
+      return 8;
+   case ELK_PREDICATE_ALIGN1_ALL8H:
+      return 8;
+   case ELK_PREDICATE_ALIGN1_ANY16H:
+      return 16;
+   case ELK_PREDICATE_ALIGN1_ALL16H:
+      return 16;
+   case ELK_PREDICATE_ALIGN1_ANY32H:
+      return 32;
+   case ELK_PREDICATE_ALIGN1_ALL32H:
+      return 32;
+   default:
+      unreachable("Unsupported predicate");
    }
 }
+
+/* Return the subset of flag registers that an instruction could
+ * potentially read or write based on the execution controls and flag
+ * subregister number of the instruction.
+ */
+unsigned
+flag_mask(const elk_fs_inst *inst, unsigned width)
+{
+   assert(util_is_power_of_two_nonzero(width));
+   const unsigned start = (inst->flag_subreg * 16 + inst->group) &
+                          ~(width - 1);
+   const unsigned end = start + ALIGN(inst->exec_size, width);
+   return ((1 << DIV_ROUND_UP(end, 8)) - 1) & ~((1 << (start / 8)) - 1);
+}
+
+unsigned
+bit_mask(unsigned n)
+{
+   return (n >= CHAR_BIT * sizeof(bit_mask(n)) ? ~0u : (1u << n) - 1);
+}
+
+unsigned
+flag_mask(const elk_fs_reg &r, unsigned sz)
+{
+   if (r.file == ARF) {
+      const unsigned start = (r.nr - ELK_ARF_FLAG) * 4 + r.subnr;
+      const unsigned end = start + sz;
+      return bit_mask(end) & ~bit_mask(start);
+   } else {
+      return 0;
+   }
+}
+} // namespace
 
 unsigned
 elk_fs_inst::flags_read(const intel_device_info *devinfo) const
@@ -1094,8 +1106,8 @@ elk_fs_visitor::vgrf(const glsl_type *const type)
 {
    int reg_width = dispatch_width / 8;
    return elk_fs_reg(VGRF,
-                 alloc.allocate(glsl_count_dword_slots(type, false) * reg_width),
-                 elk_type_for_base_type(type));
+                     alloc.allocate(glsl_count_dword_slots(type, false) * reg_width),
+                     elk_type_for_base_type(type));
 }
 
 elk_fs_reg::elk_fs_reg(enum elk_reg_file file, unsigned nr)
@@ -1130,7 +1142,7 @@ enum elk_barycentric_mode
 elk_barycentric_mode(nir_intrinsic_instr *intr)
 {
    const glsl_interp_mode mode =
-      (enum glsl_interp_mode) nir_intrinsic_interp_mode(intr);
+      (enum glsl_interp_mode)nir_intrinsic_interp_mode(intr);
 
    /* Barycentric modes don't make sense for flat inputs. */
    assert(mode != INTERP_MODE_FLAT);
@@ -1155,7 +1167,7 @@ elk_barycentric_mode(nir_intrinsic_instr *intr)
    if (mode == INTERP_MODE_NOPERSPECTIVE)
       bary += 3;
 
-   return (enum elk_barycentric_mode) bary;
+   return (enum elk_barycentric_mode)bary;
 }
 
 /**
@@ -1166,7 +1178,7 @@ centroid_to_pixel(enum elk_barycentric_mode bary)
 {
    assert(bary == ELK_BARYCENTRIC_PERSPECTIVE_CENTROID ||
           bary == ELK_BARYCENTRIC_NONPERSPECTIVE_CENTROID);
-   return (enum elk_barycentric_mode) ((unsigned) bary - 1);
+   return (enum elk_barycentric_mode)((unsigned)bary - 1);
 }
 
 /**
@@ -1178,12 +1190,12 @@ centroid_to_pixel(enum elk_barycentric_mode bary)
 bool
 elk_fs_visitor::mark_last_urb_write_with_eot()
 {
-   foreach_in_list_reverse(elk_fs_inst, prev, &this->instructions) {
+   foreach_in_list_reverse (elk_fs_inst, prev, &this->instructions) {
       if (prev->opcode == ELK_SHADER_OPCODE_URB_WRITE_LOGICAL) {
          prev->eot = true;
 
          /* Delete now dead instructions. */
-         foreach_in_list_reverse_safe(exec_node, dead, &this->instructions) {
+         foreach_in_list_reverse_safe (exec_node, dead, &this->instructions) {
             if (dead == prev)
                break;
             dead->remove();
@@ -1252,16 +1264,16 @@ elk_fs_visitor::assign_curb_setup()
    uint64_t used = 0;
 
    /* Map the offsets in the UNIFORM file to fixed HW regs. */
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       for (unsigned int i = 0; i < inst->sources; i++) {
-	 if (inst->src[i].file == UNIFORM) {
+         if (inst->src[i].file == UNIFORM) {
             int uniform_nr = inst->src[i].nr + inst->src[i].offset / 4;
             int constant_nr;
             if (inst->src[i].nr >= UBO_START) {
                /* constant_nr is in 32-bit units, the rest are in bytes */
                constant_nr = ubo_push_start[inst->src[i].nr - UBO_START] +
                              inst->src[i].offset / 4;
-            } else if (uniform_nr >= 0 && uniform_nr < (int) uniforms) {
+            } else if (uniform_nr >= 0 && uniform_nr < (int)uniforms) {
                constant_nr = push_constant_loc[uniform_nr];
             } else {
                /* Section 5.11 of the OpenGL 4.1 spec says:
@@ -1275,9 +1287,9 @@ elk_fs_visitor::assign_curb_setup()
             assert(constant_nr / 8 < 64);
             used |= BITFIELD64_BIT(constant_nr / 8);
 
-	    struct elk_reg elk_reg = elk_vec1_grf(payload().num_regs +
-						  constant_nr / 8,
-						  constant_nr % 8);
+            struct elk_reg elk_reg = elk_vec1_grf(payload().num_regs +
+                                                     constant_nr / 8,
+                                                  constant_nr % 8);
             elk_reg.abs = inst->src[i].abs;
             elk_reg.negate = inst->src[i].negate;
 
@@ -1285,7 +1297,7 @@ elk_fs_visitor::assign_curb_setup()
             inst->src[i] = byte_offset(
                retype(elk_reg, inst->src[i].type),
                inst->src[i].offset % 4);
-	 }
+         }
       }
    }
 
@@ -1297,7 +1309,7 @@ elk_fs_visitor::assign_curb_setup()
       /* push_reg_mask_param is in 32-bit units */
       unsigned mask_param = stage_prog_data->push_reg_mask_param;
       struct elk_reg mask = elk_vec1_grf(payload().num_regs + mask_param / 8,
-                                                              mask_param % 8);
+                                         mask_param % 8);
 
       elk_fs_reg b32;
       for (unsigned i = 0; i < 64; i++) {
@@ -1424,9 +1436,7 @@ calculate_urb_setup(const struct intel_device_info *devinfo,
          struct intel_vue_map prev_stage_vue_map;
          elk_compute_vue_map(devinfo, &prev_stage_vue_map,
                              key->input_slots_valid,
-                             nir->info.separate_shader ?
-                             INTEL_VUE_LAYOUT_SEPARATE :
-                             INTEL_VUE_LAYOUT_FIXED, 1);
+                             nir->info.separate_shader ? INTEL_VUE_LAYOUT_SEPARATE : INTEL_VUE_LAYOUT_FIXED, 1);
 
          int first_slot =
             elk_compute_first_urb_slot_required(inputs_read,
@@ -1451,17 +1461,17 @@ calculate_urb_setup(const struct intel_device_info *devinfo,
          if (i == VARYING_SLOT_PSIZ)
             continue;
 
-	 if (key->input_slots_valid & BITFIELD64_BIT(i)) {
-	    /* The back color slot is skipped when the front color is
-	     * also written to.  In addition, some slots can be
-	     * written in the vertex shader and not read in the
-	     * fragment shader.  So the register number must always be
-	     * incremented, mapped or not.
-	     */
-	    if (_mesa_varying_slot_in_fs((gl_varying_slot) i))
-	       prog_data->urb_setup[i] = urb_next;
+         if (key->input_slots_valid & BITFIELD64_BIT(i)) {
+            /* The back color slot is skipped when the front color is
+             * also written to.  In addition, some slots can be
+             * written in the vertex shader and not read in the
+             * fragment shader.  So the register number must always be
+             * incremented, mapped or not.
+             */
+            if (_mesa_varying_slot_in_fs((gl_varying_slot)i))
+               prog_data->urb_setup[i] = urb_next;
             urb_next++;
-	 }
+         }
       }
 
       /*
@@ -1491,7 +1501,7 @@ elk_fs_visitor::assign_urb_setup()
    /* Offset all the urb_setup[] index by the actual position of the
     * setup regs, now that the location of the constants has been chosen.
     */
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       for (int i = 0; i < inst->sources; i++) {
          if (inst->src[i].file == ATTR) {
             /* ATTR elk_fs_reg::nr in the FS is in units of logical scalar
@@ -1524,11 +1534,8 @@ elk_fs_visitor::assign_urb_setup()
              */
             const bool per_prim = inst->src[i].nr < prog_data->num_per_primitive_inputs;
             const unsigned base = urb_start +
-               (per_prim ? 0 :
-                ALIGN(prog_data->num_per_primitive_inputs / 2,
-                      reg_unit(devinfo)));
-            const unsigned idx = per_prim ? inst->src[i].nr :
-               inst->src[i].nr - prog_data->num_per_primitive_inputs;
+                                  (per_prim ? 0 : ALIGN(prog_data->num_per_primitive_inputs / 2, reg_unit(devinfo)));
+            const unsigned idx = per_prim ? inst->src[i].nr : inst->src[i].nr - prog_data->num_per_primitive_inputs;
 
             /* Translate the offset within the param_width-wide
              * representation described above into an offset and a
@@ -1541,13 +1548,12 @@ elk_fs_visitor::assign_urb_setup()
             const unsigned grf = base + idx / 2;
             assert(inst->src[i].offset / param_width < REG_SIZE / 2);
             const unsigned delta = (idx % 2) * (REG_SIZE / 2) +
-               inst->src[i].offset / (param_width * chan_sz) * chan_sz +
-               inst->src[i].offset % chan_sz;
+                                   inst->src[i].offset / (param_width * chan_sz) * chan_sz +
+                                   inst->src[i].offset % chan_sz;
             reg = byte_offset(retype(elk_vec8_grf(grf, 0), inst->src[i].type),
                               delta);
 
-            const unsigned width = inst->src[i].stride == 0 ?
-               1 : MIN2(inst->exec_size, 8);
+            const unsigned width = inst->src[i].stride == 0 ? 1 : MIN2(inst->exec_size, 8);
             reg = stride(reg, width * inst->src[i].stride,
                          width, inst->src[i].stride);
 
@@ -1625,7 +1631,7 @@ elk_fs_visitor::assign_vs_urb_setup()
    assert(vs_prog_data->base.urb_read_length <= 15);
 
    /* Rewrite all ATTR file references to the hw grf that they land in. */
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       convert_attr_sources_to_hw_regs(inst);
    }
 }
@@ -1636,7 +1642,7 @@ elk_fs_visitor::assign_tcs_urb_setup()
    assert(stage == MESA_SHADER_TESS_CTRL);
 
    /* Rewrite all ATTR file references to HW_REGs. */
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       convert_attr_sources_to_hw_regs(inst);
    }
 }
@@ -1651,7 +1657,7 @@ elk_fs_visitor::assign_tes_urb_setup()
    first_non_payload_grf += 8 * vue_prog_data->urb_read_length;
 
    /* Rewrite all ATTR file references to HW_REGs. */
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       convert_attr_sources_to_hw_regs(inst);
    }
 }
@@ -1666,12 +1672,11 @@ elk_fs_visitor::assign_gs_urb_setup()
    first_non_payload_grf +=
       8 * vue_prog_data->urb_read_length * nir->info.gs.vertices_in;
 
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       /* Rewrite all ATTR file references to GRFs. */
       convert_attr_sources_to_hw_regs(inst);
    }
 }
-
 
 /**
  * Split large virtual GRFs into separate components if we can.
@@ -1715,7 +1720,7 @@ elk_fs_visitor::split_virtual_grfs()
    memset(split_points, 0, reg_count * sizeof(*split_points));
 
    /* Mark all used registers as fully splittable */
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       if (inst->dst.file == VGRF) {
          unsigned reg = vgrf_to_reg[inst->dst.nr];
          for (unsigned j = 1; j < this->alloc.sizes[inst->dst.nr]; j++)
@@ -1731,7 +1736,7 @@ elk_fs_visitor::split_virtual_grfs()
       }
    }
 
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       /* We fix up undef instructions later */
       if (inst->opcode == ELK_SHADER_OPCODE_UNDEF) {
          assert(inst->dst.file == VGRF);
@@ -1803,7 +1808,7 @@ elk_fs_visitor::split_virtual_grfs()
       goto cleanup;
    }
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       if (inst->opcode == ELK_SHADER_OPCODE_UNDEF) {
          assert(inst->dst.file == VGRF);
          if (vgrf_has_split[inst->dst.nr]) {
@@ -1844,7 +1849,7 @@ elk_fs_visitor::split_virtual_grfs()
          }
       }
       for (unsigned i = 0; i < inst->sources; i++) {
-	 if (inst->src[i].file != VGRF)
+         if (inst->src[i].file != VGRF)
             continue;
 
          reg = vgrf_to_reg[inst->src[i].nr] + inst->src[i].offset / REG_SIZE;
@@ -1890,7 +1895,7 @@ elk_fs_visitor::compact_virtual_grfs()
    memset(remap_table, -1, this->alloc.count * sizeof(int));
 
    /* Mark which virtual GRFs are used. */
-   foreach_block_and_inst(block, const elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, const elk_fs_inst, inst, cfg) {
       if (inst->dst.file == VGRF)
          remap_table[inst->dst.nr] = 0;
 
@@ -1919,7 +1924,7 @@ elk_fs_visitor::compact_virtual_grfs()
    this->alloc.count = new_index;
 
    /* Patch all the instructions to use the newly renumbered registers */
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       if (inst->dst.file == VGRF)
          inst->dst.nr = remap_table[inst->dst.nr];
 
@@ -2007,8 +2012,8 @@ elk_fs_visitor::assign_constant_locations()
 
 bool
 elk_fs_visitor::get_pull_locs(const elk_fs_reg &src,
-                          unsigned *out_surf_index,
-                          unsigned *out_pull_index)
+                              unsigned *out_surf_index,
+                              unsigned *out_pull_index)
 {
    assert(src.file == UNIFORM);
 
@@ -2045,15 +2050,15 @@ elk_fs_visitor::lower_constant_loads()
       const fs_builder ibld(this, block, inst);
 
       for (int i = 0; i < inst->sources; i++) {
-	 if (inst->src[i].file != UNIFORM)
-	    continue;
+         if (inst->src[i].file != UNIFORM)
+            continue;
 
          /* We'll handle this case later */
          if (inst->opcode == ELK_SHADER_OPCODE_MOV_INDIRECT && i == 0)
             continue;
 
          if (!get_pull_locs(inst->src[i], &index, &pull_index))
-	    continue;
+            continue;
 
          assert(inst->src[i].stride == 0);
 
@@ -2064,9 +2069,8 @@ elk_fs_visitor::lower_constant_loads()
 
          elk_fs_reg srcs[PULL_UNIFORM_CONSTANT_SRCS];
          srcs[PULL_UNIFORM_CONSTANT_SRC_SURFACE] = elk_imm_ud(index);
-         srcs[PULL_UNIFORM_CONSTANT_SRC_OFFSET]  = elk_imm_ud(base & ~(block_sz - 1));
-         srcs[PULL_UNIFORM_CONSTANT_SRC_SIZE]    = elk_imm_ud(block_sz);
-
+         srcs[PULL_UNIFORM_CONSTANT_SRC_OFFSET] = elk_imm_ud(base & ~(block_sz - 1));
+         srcs[PULL_UNIFORM_CONSTANT_SRC_SIZE] = elk_imm_ud(block_sz);
 
          ubld.emit(ELK_FS_OPCODE_UNIFORM_PULL_CONSTANT_LOAD, dst,
                    srcs, PULL_UNIFORM_CONSTANT_SRCS);
@@ -2162,7 +2166,7 @@ elk_fs_visitor::opt_algebraic()
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       switch (inst->opcode) {
       case ELK_OPCODE_MOV:
          if (!devinfo->has_64bit_float &&
@@ -2539,7 +2543,7 @@ elk_fs_visitor::opt_algebraic()
          break;
 
       default:
-	 break;
+         break;
       }
 
       /* Ensure that the correct source has the immediate value. 2-source
@@ -2596,7 +2600,7 @@ elk_fs_visitor::opt_zero_samples()
 
    bool progress = false;
 
-   foreach_block_and_inst(block, elk_fs_inst, send, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, send, cfg) {
       if (send->opcode != ELK_SHADER_OPCODE_SEND ||
           send->sfid != ELK_SFID_SAMPLER)
          continue;
@@ -2609,7 +2613,7 @@ elk_fs_visitor::opt_zero_samples()
       if (send->keep_payload_trailing_zeros)
          continue;
 
-      elk_fs_inst *lp = (elk_fs_inst *) send->prev;
+      elk_fs_inst *lp = (elk_fs_inst *)send->prev;
 
       if (lp->is_head_sentinel() || lp->opcode != ELK_SHADER_OPCODE_LOAD_PAYLOAD)
          continue;
@@ -2663,7 +2667,7 @@ elk_fs_visitor::opt_redundant_halt()
    unsigned halt_count = 0;
    elk_fs_inst *halt_target = NULL;
    elk_bblock_t *halt_target_block = NULL;
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       if (inst->opcode == ELK_OPCODE_HALT)
          halt_count++;
 
@@ -2680,9 +2684,9 @@ elk_fs_visitor::opt_redundant_halt()
    }
 
    /* Delete any HALTs immediately before the halt target. */
-   for (elk_fs_inst *prev = (elk_fs_inst *) halt_target->prev;
+   for (elk_fs_inst *prev = (elk_fs_inst *)halt_target->prev;
         !prev->is_head_sentinel() && prev->opcode == ELK_OPCODE_HALT;
-        prev = (elk_fs_inst *) halt_target->prev) {
+        prev = (elk_fs_inst *)halt_target->prev) {
       prev->remove(halt_target_block);
       halt_count--;
       progress = true;
@@ -2727,24 +2731,24 @@ elk_fs_visitor::compute_to_mrf()
 
    const fs_live_variables &live = live_analysis.require();
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       int ip = next_ip;
       next_ip++;
 
       if (inst->opcode != ELK_OPCODE_MOV ||
-	  inst->is_partial_write() ||
-	  inst->dst.file != MRF || inst->src[0].file != VGRF ||
-	  inst->dst.type != inst->src[0].type ||
-	  inst->src[0].abs || inst->src[0].negate ||
+          inst->is_partial_write() ||
+          inst->dst.file != MRF || inst->src[0].file != VGRF ||
+          inst->dst.type != inst->src[0].type ||
+          inst->src[0].abs || inst->src[0].negate ||
           !inst->src[0].is_contiguous() ||
           inst->src[0].offset % REG_SIZE != 0)
-	 continue;
+         continue;
 
       /* Can't compute-to-MRF this GRF if someone else was going to
        * read it later.
        */
       if (live.vgrf_end[inst->src[0].nr] > ip)
-	 continue;
+         continue;
 
       /* Found a move of a GRF to a MRF.  Let's see if we can go rewrite the
        * things that computed the value of all GRFs of the source region.  The
@@ -2753,20 +2757,20 @@ elk_fs_visitor::compute_to_mrf()
        */
       unsigned regs_left = (1 << regs_read(inst, 0)) - 1;
 
-      foreach_inst_in_block_reverse_starting_from(elk_fs_inst, scan_inst, inst) {
+      foreach_inst_in_block_reverse_starting_from (elk_fs_inst, scan_inst, inst) {
          if (regions_overlap(scan_inst->dst, scan_inst->size_written,
                              inst->src[0], inst->size_read(0))) {
-	    /* Found the last thing to write our reg we want to turn
-	     * into a compute-to-MRF.
-	     */
+            /* Found the last thing to write our reg we want to turn
+             * into a compute-to-MRF.
+             */
 
-	    /* If this one instruction didn't populate all the
-	     * channels, bail.  We might be able to rewrite everything
-	     * that writes that reg, but it would require smarter
-	     * tracking.
-	     */
-	    if (scan_inst->is_partial_write())
-	       break;
+            /* If this one instruction didn't populate all the
+             * channels, bail.  We might be able to rewrite everything
+             * that writes that reg, but it would require smarter
+             * tracking.
+             */
+            if (scan_inst->is_partial_write())
+               break;
 
             /* Handling things not fully contained in the source of the copy
              * would need us to understand coalescing out more than one MOV at
@@ -2776,62 +2780,62 @@ elk_fs_visitor::compute_to_mrf()
                                      inst->src[0], inst->size_read(0)))
                break;
 
-	    /* SEND instructions can't have MRF as a destination. */
-	    if (scan_inst->mlen)
-	       break;
+            /* SEND instructions can't have MRF as a destination. */
+            if (scan_inst->mlen)
+               break;
 
-	    if (devinfo->ver == 6) {
-	       /* gfx6 math instructions must have the destination be
-		* GRF, so no compute-to-MRF for them.
-		*/
-	       if (scan_inst->is_math()) {
-		  break;
-	       }
-	    }
+            if (devinfo->ver == 6) {
+               /* gfx6 math instructions must have the destination be
+                * GRF, so no compute-to-MRF for them.
+                */
+               if (scan_inst->is_math()) {
+                  break;
+               }
+            }
 
             /* Clear the bits for any registers this instruction overwrites. */
             regs_left &= ~mask_relative_to(
                inst->src[0], scan_inst->dst, scan_inst->size_written);
             if (!regs_left)
                break;
-	 }
+         }
 
-	 /* We don't handle control flow here.  Most computation of
-	  * values that end up in MRFs are shortly before the MRF
-	  * write anyway.
-	  */
-	 if (block->start() == scan_inst)
-	    break;
+         /* We don't handle control flow here.  Most computation of
+          * values that end up in MRFs are shortly before the MRF
+          * write anyway.
+          */
+         if (block->start() == scan_inst)
+            break;
 
-	 /* You can't read from an MRF, so if someone else reads our
-	  * MRF's source GRF that we wanted to rewrite, that stops us.
-	  */
-	 bool interfered = false;
-	 for (int i = 0; i < scan_inst->sources; i++) {
+         /* You can't read from an MRF, so if someone else reads our
+          * MRF's source GRF that we wanted to rewrite, that stops us.
+          */
+         bool interfered = false;
+         for (int i = 0; i < scan_inst->sources; i++) {
             if (regions_overlap(scan_inst->src[i], scan_inst->size_read(i),
                                 inst->src[0], inst->size_read(0))) {
-	       interfered = true;
-	    }
-	 }
-	 if (interfered)
-	    break;
+               interfered = true;
+            }
+         }
+         if (interfered)
+            break;
 
          if (regions_overlap(scan_inst->dst, scan_inst->size_written,
                              inst->dst, inst->size_written)) {
-	    /* If somebody else writes our MRF here, we can't
-	     * compute-to-MRF before that.
-	     */
+            /* If somebody else writes our MRF here, we can't
+             * compute-to-MRF before that.
+             */
             break;
          }
 
          if (scan_inst->mlen > 0 && scan_inst->base_mrf != -1 &&
              regions_overlap(elk_fs_reg(MRF, scan_inst->base_mrf), scan_inst->mlen * REG_SIZE,
                              inst->dst, inst->size_written)) {
-	    /* Found a SEND instruction, which means that there are
-	     * live values in MRFs from base_mrf to base_mrf +
-	     * scan_inst->mlen - 1.  Don't go pushing our MRF write up
-	     * above it.
-	     */
+            /* Found a SEND instruction, which means that there are
+             * live values in MRFs from base_mrf to base_mrf +
+             * scan_inst->mlen - 1.  Don't go pushing our MRF write up
+             * above it.
+             */
             break;
          }
       }
@@ -2844,7 +2848,7 @@ elk_fs_visitor::compute_to_mrf()
        */
       regs_left = (1 << regs_read(inst, 0)) - 1;
 
-      foreach_inst_in_block_reverse_starting_from(elk_fs_inst, scan_inst, inst) {
+      foreach_inst_in_block_reverse_starting_from (elk_fs_inst, scan_inst, inst) {
          if (regions_overlap(scan_inst->dst, scan_inst->size_written,
                              inst->src[0], inst->size_read(0))) {
             /* Clear the bits for any registers this instruction overwrites. */
@@ -2912,7 +2916,7 @@ elk_fs_visitor::eliminate_find_live_channel()
       return false;
    }
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       switch (inst->opcode) {
       case ELK_OPCODE_IF:
       case ELK_OPCODE_DO:
@@ -2959,7 +2963,7 @@ out:
 void
 elk_fs_visitor::emit_repclear_shader()
 {
-   elk_wm_prog_key *key = (elk_wm_prog_key*) this->key;
+   elk_wm_prog_key *key = (elk_wm_prog_key *)this->key;
    elk_fs_inst *write = NULL;
 
    assert(uniforms == 0);
@@ -2985,8 +2989,7 @@ elk_fs_visitor::emit_repclear_shader()
 
    if (key->nr_color_regions > 1) {
       /* Copy g0..g1 as the message header */
-      bld.exec_all().group(16, 0)
-         .MOV(header, retype(elk_vec8_grf(0, 0), ELK_REGISTER_TYPE_UD));
+      bld.exec_all().group(16, 0).MOV(header, retype(elk_vec8_grf(0, 0), ELK_REGISTER_TYPE_UD));
    }
 
    for (int i = 0; i < key->nr_color_regions; ++i) {
@@ -3002,8 +3005,8 @@ elk_fs_visitor::emit_repclear_shader()
          write->check_tdr = true;
          write->send_has_side_effects = true;
          write->desc = elk_fb_write_desc(devinfo, i,
-            ELK_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE_REPLICATED,
-            i == key->nr_color_regions - 1, false);
+                                         ELK_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE_REPLICATED,
+                                         i == key->nr_color_regions - 1, false);
       } else {
          write = bld.emit(ELK_FS_OPCODE_REP_FB_WRITE);
          write->target = i;
@@ -3040,23 +3043,23 @@ elk_fs_visitor::remove_duplicate_mrf_writes()
 
    foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       if (inst->is_control_flow()) {
-	 memset(last_mrf_move, 0, sizeof(last_mrf_move));
+         memset(last_mrf_move, 0, sizeof(last_mrf_move));
       }
 
       if (inst->opcode == ELK_OPCODE_MOV &&
-	  inst->dst.file == MRF) {
+          inst->dst.file == MRF) {
          elk_fs_inst *prev_inst = last_mrf_move[inst->dst.nr];
-	 if (prev_inst && prev_inst->opcode == ELK_OPCODE_MOV &&
+         if (prev_inst && prev_inst->opcode == ELK_OPCODE_MOV &&
              inst->dst.equals(prev_inst->dst) &&
              inst->src[0].equals(prev_inst->src[0]) &&
              inst->saturate == prev_inst->saturate &&
              inst->predicate == prev_inst->predicate &&
              inst->conditional_mod == prev_inst->conditional_mod &&
              inst->exec_size == prev_inst->exec_size) {
-	    inst->remove(block);
-	    progress = true;
-	    continue;
-	 }
+            inst->remove(block);
+            progress = true;
+            continue;
+         }
       }
 
       /* Clear out the last-write records for MRFs that were overwritten. */
@@ -3065,12 +3068,12 @@ elk_fs_visitor::remove_duplicate_mrf_writes()
       }
 
       if (inst->mlen > 0 && inst->base_mrf != -1) {
-	 /* Found a SEND instruction, which will include two or fewer
-	  * implied MRF writes.  We could do better here.
-	  */
-	 for (unsigned i = 0; i < inst->implied_mrf_writes(); i++) {
-	    last_mrf_move[inst->base_mrf + i] = NULL;
-	 }
+         /* Found a SEND instruction, which will include two or fewer
+          * implied MRF writes.  We could do better here.
+          */
+         for (unsigned i = 0; i < inst->implied_mrf_writes(); i++) {
+            last_mrf_move[inst->base_mrf + i] = NULL;
+         }
       }
 
       /* Clear out any MRF move records whose sources got overwritten. */
@@ -3084,9 +3087,9 @@ elk_fs_visitor::remove_duplicate_mrf_writes()
       }
 
       if (inst->opcode == ELK_OPCODE_MOV &&
-	  inst->dst.file == MRF &&
-	  inst->src[0].file != ARF &&
-	  !inst->is_partial_write()) {
+          inst->dst.file == MRF &&
+          inst->src[0].file != ARF &&
+          !inst->is_partial_write()) {
          last_mrf_move[inst->dst.nr] = inst;
       }
    }
@@ -3129,7 +3132,7 @@ elk_fs_visitor::remove_extra_rounding_modes()
       foreach_inst_in_block_safe (elk_fs_inst, inst, block) {
          if (inst->opcode == ELK_SHADER_OPCODE_RND_MODE) {
             assert(inst->src[0].file == ELK_IMMEDIATE_VALUE);
-            const elk_rnd_mode mode = (elk_rnd_mode) inst->src[0].d;
+            const elk_rnd_mode mode = (elk_rnd_mode)inst->src[0].d;
             if (mode == prev_mode) {
                inst->remove(block);
                progress = true;
@@ -3185,7 +3188,7 @@ clear_deps_for_inst_src(elk_fs_inst *inst, bool *deps, int first_grf, int grf_le
  */
 void
 elk_fs_visitor::insert_gfx4_pre_send_dependency_workarounds(elk_bblock_t *block,
-                                                        elk_fs_inst *inst)
+                                                            elk_fs_inst *inst)
 {
    int write_len = regs_written(inst);
    int first_write_grf = inst->dst.nr;
@@ -3202,7 +3205,7 @@ elk_fs_visitor::insert_gfx4_pre_send_dependency_workarounds(elk_bblock_t *block,
     * we assume that there are no outstanding dependencies on entry to the
     * program.
     */
-   foreach_inst_in_block_reverse_starting_from(elk_fs_inst, scan_inst, inst) {
+   foreach_inst_in_block_reverse_starting_from (elk_fs_inst, scan_inst, inst) {
       /* If we hit control flow, assume that there *are* outstanding
        * dependencies, and force their cleanup before our instruction.
        */
@@ -3268,7 +3271,7 @@ elk_fs_visitor::insert_gfx4_post_send_dependency_workarounds(elk_bblock_t *block
    /* Walk forwards looking for writes to registers we're writing which aren't
     * read before being written.
     */
-   foreach_inst_in_block_starting_from(elk_fs_inst, scan_inst, inst) {
+   foreach_inst_in_block_starting_from (elk_fs_inst, scan_inst, inst) {
       /* If we hit control flow, force resolve all remaining dependencies. */
       if (block->end() == scan_inst && block->num != cfg->num_blocks - 1) {
          for (int i = 0; i < write_len; i++) {
@@ -3313,7 +3316,7 @@ elk_fs_visitor::insert_gfx4_send_dependency_workarounds()
 
    bool progress = false;
 
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       if (inst->mlen != 0 && inst->dst.file == VGRF) {
          insert_gfx4_pre_send_dependency_workarounds(block, inst);
          insert_gfx4_post_send_dependency_workarounds(block, inst);
@@ -3361,10 +3364,10 @@ elk_fs_visitor::workaround_source_arf_before_eot()
 
    unsigned flags_unread = 0;
 
-   foreach_block(block, cfg) {
+   foreach_block (block, cfg) {
       unsigned flags_unread_in_block = 0;
 
-      foreach_inst_in_block(elk_fs_inst, inst, block) {
+      foreach_inst_in_block (elk_fs_inst, inst, block) {
          /* Instruction can read and write to the same flag, so the order is important */
          flags_unread_in_block &= ~bytes_bitmask_to_words(inst->flags_read(devinfo));
          flags_unread_in_block |= bytes_bitmask_to_words(inst->flags_written(devinfo));
@@ -3386,8 +3389,7 @@ elk_fs_visitor::workaround_source_arf_before_eot()
    if (flags_unread) {
       int eot_count = 0;
 
-      foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg)
-      {
+      foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
          if (!inst->eot)
             continue;
 
@@ -3446,8 +3448,9 @@ elk_fs_visitor::lower_load_payload()
           */
          const unsigned n =
             (i + 1 < inst->header_size && inst->src[i].stride == 1 &&
-             inst->src[i + 1].equals(byte_offset(inst->src[i], REG_SIZE))) ?
-            2 : 1;
+             inst->src[i + 1].equals(byte_offset(inst->src[i], REG_SIZE)))
+               ? 2
+               : 1;
 
          if (inst->src[i].file != BAD_FILE)
             ubld.group(8 * n, 0).MOV(retype(dst, ELK_REGISTER_TYPE_UD),
@@ -3568,38 +3571,38 @@ factor_uint32(uint32_t x, unsigned *result_a, unsigned *result_b)
     * function.
     */
    static const uint16_t primes[256] = {
-         2,    3,    5,    7,   11,   13,   17,   19,
-        23,   29,   31,   37,   41,   43,   47,   53,
-        59,   61,   67,   71,   73,   79,   83,   89,
-        97,  101,  103,  107,  109,  113,  127,  131,  /*  32 */
-       137,  139,  149,  151,  157,  163,  167,  173,
-       179,  181,  191,  193,  197,  199,  211,  223,
-       227,  229,  233,  239,  241,  251,  257,  263,
-       269,  271,  277,  281,  283,  293,  307,  311,  /*  64 */
-       313,  317,  331,  337,  347,  349,  353,  359,
-       367,  373,  379,  383,  389,  397,  401,  409,
-       419,  421,  431,  433,  439,  443,  449,  457,
-       461,  463,  467,  479,  487,  491,  499,  503,  /*  96 */
-       509,  521,  523,  541,  547,  557,  563,  569,
-       571,  577,  587,  593,  599,  601,  607,  613,
-       617,  619,  631,  641,  643,  647,  653,  659,
-       661,  673,  677,  683,  691,  701,  709,  719,   /* 128 */
-       727,  733,  739,  743,  751,  757,  761,  769,
-       773,  787,  797,  809,  811,  821,  823,  827,
-       829,  839,  853,  857,  859,  863,  877,  881,
-       883,  887,  907,  911,  919,  929,  937,  941,  /* 160 */
-       947,  953,  967,  971,  977,  983,  991,  997,
+      2, 3, 5, 7, 11, 13, 17, 19,
+      23, 29, 31, 37, 41, 43, 47, 53,
+      59, 61, 67, 71, 73, 79, 83, 89,
+      97, 101, 103, 107, 109, 113, 127, 131, /*  32 */
+      137, 139, 149, 151, 157, 163, 167, 173,
+      179, 181, 191, 193, 197, 199, 211, 223,
+      227, 229, 233, 239, 241, 251, 257, 263,
+      269, 271, 277, 281, 283, 293, 307, 311, /*  64 */
+      313, 317, 331, 337, 347, 349, 353, 359,
+      367, 373, 379, 383, 389, 397, 401, 409,
+      419, 421, 431, 433, 439, 443, 449, 457,
+      461, 463, 467, 479, 487, 491, 499, 503, /*  96 */
+      509, 521, 523, 541, 547, 557, 563, 569,
+      571, 577, 587, 593, 599, 601, 607, 613,
+      617, 619, 631, 641, 643, 647, 653, 659,
+      661, 673, 677, 683, 691, 701, 709, 719, /* 128 */
+      727, 733, 739, 743, 751, 757, 761, 769,
+      773, 787, 797, 809, 811, 821, 823, 827,
+      829, 839, 853, 857, 859, 863, 877, 881,
+      883, 887, 907, 911, 919, 929, 937, 941, /* 160 */
+      947, 953, 967, 971, 977, 983, 991, 997,
       1009, 1013, 1019, 1021, 1031, 1033, 1039, 1049,
       1051, 1061, 1063, 1069, 1087, 1091, 1093, 1097,
-      1103, 1109, 1117, 1123, 1129, 1151, 1153, 1163,  /* 192 */
+      1103, 1109, 1117, 1123, 1129, 1151, 1153, 1163, /* 192 */
       1171, 1181, 1187, 1193, 1201, 1213, 1217, 1223,
       1229, 1231, 1237, 1249, 1259, 1277, 1279, 1283,
       1289, 1291, 1297, 1301, 1303, 1307, 1319, 1321,
-      1327, 1361, 1367, 1373, 1381, 1399, 1409, 1423,  /* 224 */
+      1327, 1361, 1367, 1373, 1381, 1399, 1409, 1423, /* 224 */
       1427, 1429, 1433, 1439, 1447, 1451, 1453, 1459,
       1471, 1481, 1483, 1487, 1489, 1493, 1499, 1511,
       1523, 1531, 1543, 1549, 1553, 1559, 1567, 1571,
-      1579, 1583, 1597, 1601, 1607, 1609, 1613, 1619,  /* 256 */
+      1579, 1583, 1597, 1601, 1607, 1609, 1613, 1619, /* 256 */
    };
 
    unsigned p;
@@ -3749,7 +3752,7 @@ elk_fs_visitor::lower_mul_dword_inst(elk_fs_inst *inst, elk_bblock_t *block)
           inst->dst.stride >= 4) {
          needs_mov = true;
          low = elk_fs_reg(VGRF, alloc.allocate(regs_written(inst)),
-                      inst->dst.type);
+                          inst->dst.type);
       }
 
       /* Get a new VGRF but keep the same stride as inst->dst */
@@ -3852,11 +3855,11 @@ elk_fs_visitor::lower_mul_qword_inst(elk_fs_inst *inst, elk_bblock_t *block)
       elk_fs_reg bd_low(VGRF, alloc.allocate(d_regs), ELK_REGISTER_TYPE_UD);
       const unsigned acc_width = reg_unit(devinfo) * 8;
       elk_fs_reg acc = suboffset(retype(elk_acc_reg(inst->exec_size), ELK_REGISTER_TYPE_UD),
-                             inst->group % acc_width);
+                                 inst->group % acc_width);
 
       elk_fs_inst *mul = ibld.MUL(acc,
-                            subscript(inst->src[0], ELK_REGISTER_TYPE_UD, 0),
-                            subscript(inst->src[1], ELK_REGISTER_TYPE_UW, 0));
+                                  subscript(inst->src[0], ELK_REGISTER_TYPE_UD, 0),
+                                  subscript(inst->src[1], ELK_REGISTER_TYPE_UW, 0));
       mul->writes_accumulator = true;
 
       ibld.MACH(bd_high, subscript(inst->src[0], ELK_REGISTER_TYPE_UD, 0),
@@ -3910,7 +3913,7 @@ elk_fs_visitor::lower_mulh_inst(elk_fs_inst *inst, elk_bblock_t *block)
    assert(inst->exec_size <= get_lowered_simd_width(this, inst));
    const unsigned acc_width = reg_unit(devinfo) * 8;
    const elk_fs_reg acc = suboffset(retype(elk_acc_reg(inst->exec_size), inst->dst.type),
-                                inst->group % acc_width);
+                                    inst->group % acc_width);
    elk_fs_inst *mul = ibld.MUL(acc, inst->src[0], inst->src[1]);
    elk_fs_inst *mach = ibld.MACH(inst->dst, inst->src[0], inst->src[1]);
 
@@ -3961,7 +3964,7 @@ elk_fs_visitor::lower_integer_multiplication()
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       if (inst->opcode == ELK_OPCODE_MUL) {
          /* If the instruction is already in a form that does not need lowering,
           * return early.
@@ -3996,7 +3999,6 @@ elk_fs_visitor::lower_integer_multiplication()
          inst->remove(block);
          progress = true;
       }
-
    }
 
    if (progress)
@@ -4012,7 +4014,7 @@ elk_fs_visitor::lower_minmax()
 
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       const fs_builder ibld(this, block, inst);
 
       if (inst->opcode == ELK_OPCODE_SEL &&
@@ -4048,7 +4050,7 @@ elk_fs_visitor::lower_sub_sat()
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       const fs_builder ibld(this, block, inst);
 
       if (inst->opcode == ELK_SHADER_OPCODE_USUB_SAT ||
@@ -4187,7 +4189,7 @@ elk_fb_write_msg_control(const elk_fs_inst *inst,
    return mctl;
 }
 
- /**
+/**
  * Predicate the specified instruction on the sample mask.
  */
 void
@@ -4205,10 +4207,10 @@ elk_emit_predicate_on_sample_mask(const fs_builder &bld, elk_fs_inst *inst)
       assert(sample_mask.file == ARF &&
              sample_mask.nr == elk_flag_subreg(subreg).nr &&
              sample_mask.subnr == elk_flag_subreg(
-                subreg + inst->group / 16).subnr);
+                                     subreg + inst->group / 16)
+                                     .subnr);
    } else {
-      bld.group(1, 0).exec_all()
-         .MOV(elk_flag_subreg(subreg + inst->group / 16), sample_mask);
+      bld.group(1, 0).exec_all().MOV(elk_flag_subreg(subreg + inst->group / 16), sample_mask);
    }
 
    if (inst->predicate) {
@@ -4342,10 +4344,10 @@ get_fpu_lowered_simd_width(const elk_fs_visitor *shader,
       for (unsigned i = 0; i < inst->sources; i++) {
          /* IVB implements DF scalars as <0;2,1> regions. */
          const bool is_scalar_exception = is_uniform(inst->src[i]) &&
-            (devinfo->platform == INTEL_PLATFORM_HSW || type_sz(inst->src[i].type) != 8);
+                                          (devinfo->platform == INTEL_PLATFORM_HSW || type_sz(inst->src[i].type) != 8);
          const bool is_packed_word_exception = i != 1 &&
-            type_sz(inst->dst.type) == 4 && inst->dst.stride == 1 &&
-            type_sz(inst->src[i].type) == 2 && inst->src[i].stride == 1;
+                                               type_sz(inst->dst.type) == 4 && inst->dst.stride == 1 &&
+                                               type_sz(inst->src[i].type) == 2 && inst->src[i].stride == 1;
 
          /* We check size_read(i) against size_written instead of REG_SIZE
           * because we want to properly handle SIMD32.  In SIMD32, you can end
@@ -4426,7 +4428,7 @@ get_fpu_lowered_simd_width(const elk_fs_visitor *shader,
    if (devinfo->ver < 8 && inst->size_written > REG_SIZE &&
        !inst->force_writemask_all) {
       const unsigned channels_per_grf = inst->exec_size /
-         DIV_ROUND_UP(inst->size_written, REG_SIZE);
+                                        DIV_ROUND_UP(inst->size_written, REG_SIZE);
       const unsigned exec_type_size = get_exec_type_size(inst);
       assert(exec_type_size);
 
@@ -4518,10 +4520,12 @@ get_sampler_lowered_simd_width(const struct intel_device_info *devinfo,
     */
    const unsigned req_coord_components =
       (devinfo->ver >= 7 ||
-       !inst->components_read(TEX_LOGICAL_SRC_COORDINATE)) ? 0 :
-      (devinfo->ver >= 5 && inst->opcode != ELK_SHADER_OPCODE_TXF_LOGICAL &&
-                            inst->opcode != ELK_SHADER_OPCODE_TXF_CMS_LOGICAL) ? 4 :
-      3;
+       !inst->components_read(TEX_LOGICAL_SRC_COORDINATE))
+         ? 0
+      : (devinfo->ver >= 5 && inst->opcode != ELK_SHADER_OPCODE_TXF_LOGICAL &&
+         inst->opcode != ELK_SHADER_OPCODE_TXF_CMS_LOGICAL)
+         ? 4
+         : 3;
 
    /* Calculate the total number of argument components that need to be passed
     * to the sampler unit.
@@ -4533,12 +4537,11 @@ get_sampler_lowered_simd_width(const struct intel_device_info *devinfo,
       inst->components_read(TEX_LOGICAL_SRC_LOD) +
       inst->components_read(TEX_LOGICAL_SRC_LOD2) +
       inst->components_read(TEX_LOGICAL_SRC_SAMPLE_INDEX) +
-      (inst->opcode == ELK_SHADER_OPCODE_TG4_OFFSET_LOGICAL ?
-       inst->components_read(TEX_LOGICAL_SRC_TG4_OFFSET) : 0) +
+      (inst->opcode == ELK_SHADER_OPCODE_TG4_OFFSET_LOGICAL ? inst->components_read(TEX_LOGICAL_SRC_TG4_OFFSET) : 0) +
       inst->components_read(TEX_LOGICAL_SRC_MCS);
 
    const unsigned simd_limit = reg_unit(devinfo) *
-      (num_payload_components > MAX_SAMPLER_MESSAGE_SIZE / 2 ? 8 : 16);
+                               (num_payload_components > MAX_SAMPLER_MESSAGE_SIZE / 2 ? 8 : 16);
 
    /* SIMD16 (SIMD32 on Xe2) messages with more than five arguments exceed the
     * maximum message size supported by the sampler, regardless of whether a
@@ -4609,7 +4612,9 @@ get_lowered_simd_width(const elk_fs_visitor *shader, const elk_fs_inst *inst)
        * the errata.
        */
       const unsigned max_width = (devinfo->verx10 == 70 &&
-                                  !inst->dst.is_null() ? 8 : ~0);
+                                        !inst->dst.is_null()
+                                     ? 8
+                                     : ~0);
       return MIN2(max_width, get_fpu_lowered_simd_width(shader, inst));
    }
    case ELK_OPCODE_BFI1:
@@ -4708,15 +4713,15 @@ get_lowered_simd_width(const elk_fs_visitor *shader, const elk_fs_inst *inst)
        * numbers don't appear to work on Sandybridge either.
        */
       return (devinfo->ver == 4 || devinfo->ver == 6 ||
-              (devinfo->verx10 == 70) ?
-              MIN2(8, inst->exec_size) : MIN2(16, inst->exec_size));
+                    (devinfo->verx10 == 70)
+                 ? MIN2(8, inst->exec_size)
+                 : MIN2(16, inst->exec_size));
 
    case ELK_SHADER_OPCODE_MULH:
       /* MULH is lowered to the MUL/MACH sequence using the accumulator, which
        * is 8-wide on Gfx7+.
        */
-      return (devinfo->ver >= 7 ? 8 :
-              get_fpu_lowered_simd_width(shader, inst));
+      return (devinfo->ver >= 7 ? 8 : get_fpu_lowered_simd_width(shader, inst));
 
    case ELK_FS_OPCODE_FB_WRITE_LOGICAL:
       /* Gfx6 doesn't support SIMD16 depth writes but we cannot handle them
@@ -4726,8 +4731,7 @@ get_lowered_simd_width(const elk_fs_visitor *shader, const elk_fs_inst *inst)
              inst->src[FB_WRITE_LOGICAL_SRC_SRC_DEPTH].file == BAD_FILE ||
              inst->exec_size == 8);
       /* Dual-source FB writes are unsupported in SIMD16 mode. */
-      return (inst->src[FB_WRITE_LOGICAL_SRC_COLOR1].file != BAD_FILE ?
-              8 : MIN2(16, inst->exec_size));
+      return (inst->src[FB_WRITE_LOGICAL_SRC_COLOR1].file != BAD_FILE ? 8 : MIN2(16, inst->exec_size));
 
    case ELK_SHADER_OPCODE_TEX_LOGICAL:
    case ELK_SHADER_OPCODE_TXF_CMS_LOGICAL:
@@ -4807,11 +4811,9 @@ get_lowered_simd_width(const elk_fs_visitor *shader, const elk_fs_inst *inst)
 
    case ELK_SHADER_OPCODE_QUAD_SWIZZLE: {
       const unsigned swiz = inst->src[1].ud;
-      return (is_uniform(inst->src[0]) ?
-                 get_fpu_lowered_simd_width(shader, inst) :
-              type_sz(inst->src[0].type) == 4 ? 8 :
-              swiz == ELK_SWIZZLE_XYXY || swiz == ELK_SWIZZLE_ZWZW ? 4 :
-              get_fpu_lowered_simd_width(shader, inst));
+      return (is_uniform(inst->src[0]) ? get_fpu_lowered_simd_width(shader, inst) : type_sz(inst->src[0].type) == 4                     ? 8
+                                                                                 : swiz == ELK_SWIZZLE_XYXY || swiz == ELK_SWIZZLE_ZWZW ? 4
+                                                                                                                                        : get_fpu_lowered_simd_width(shader, inst));
    }
    case ELK_SHADER_OPCODE_MOV_INDIRECT: {
       /* From IVB and HSW PRMs:
@@ -4888,7 +4890,8 @@ emit_unzip(const fs_builder &lbld, elk_fs_inst *inst, unsigned i)
        * execution size of the instruction.
        */
       const fs_builder cbld = lbld.group(MIN2(lbld.dispatch_width(),
-                                              inst->exec_size), 0);
+                                              inst->exec_size),
+                                         0);
       const elk_fs_reg tmp = lbld.vgrf(inst->src[i].type, inst->components_read(i));
 
       for (unsigned k = 0; k < inst->components_read(i); ++k)
@@ -4952,7 +4955,7 @@ needs_dst_copy(const fs_builder &lbld, const elk_fs_inst *inst)
       if (regions_overlap(inst->dst, inst->size_written,
                           inst->src[i], inst->size_read(i)) &&
           !inst->dst.equals(inst->src[i]))
-        return true;
+         return true;
    }
 
    return false;
@@ -4987,13 +4990,12 @@ emit_zip(const fs_builder &lbld_before, const fs_builder &lbld_after,
    }
 
    /* Deal with the residency data part later */
-   const unsigned residency_size = inst->has_sampler_residency() ?
-      (reg_unit(devinfo) * REG_SIZE) : 0;
+   const unsigned residency_size = inst->has_sampler_residency() ? (reg_unit(devinfo) * REG_SIZE) : 0;
    const unsigned dst_size = (inst->size_written - residency_size) /
-      inst->dst.component_size(inst->exec_size);
+                             inst->dst.component_size(inst->exec_size);
 
    const elk_fs_reg tmp = lbld_after.vgrf(inst->dst.type,
-                                      dst_size + inst->has_sampler_residency());
+                                          dst_size + inst->has_sampler_residency());
 
    if (inst->predicate) {
       /* Handle predication by copying the original contents of the
@@ -5002,7 +5004,8 @@ emit_zip(const fs_builder &lbld_before, const fs_builder &lbld_after,
        */
       const fs_builder gbld_before =
          lbld_before.group(MIN2(lbld_before.dispatch_width(),
-                                inst->exec_size), 0);
+                                inst->exec_size),
+                           0);
       for (unsigned k = 0; k < dst_size; ++k) {
          gbld_before.MOV(offset(tmp, lbld_before, k),
                          offset(dst, inst->exec_size, k));
@@ -5011,7 +5014,8 @@ emit_zip(const fs_builder &lbld_before, const fs_builder &lbld_after,
 
    const fs_builder gbld_after =
       lbld_after.group(MIN2(lbld_after.dispatch_width(),
-                            inst->exec_size), 0);
+                            inst->exec_size),
+                       0);
    for (unsigned k = 0; k < dst_size; ++k) {
       /* Use a builder of the right width to perform the copy avoiding
        * uninitialized data if the lowered execution size is greater than the
@@ -5031,11 +5035,12 @@ emit_zip(const fs_builder &lbld_before, const fs_builder &lbld_after,
       const fs_builder rbld = gbld_after.exec_all().group(1, 0);
       elk_fs_reg local_res_reg = component(
          retype(offset(tmp, lbld_before, dst_size),
-                ELK_REGISTER_TYPE_UW), 0);
+                ELK_REGISTER_TYPE_UW),
+         0);
       elk_fs_reg final_res_reg =
          retype(byte_offset(inst->dst,
                             inst->size_written - residency_size +
-                            gbld_after.group() / 8),
+                               gbld_after.group() / 8),
                 ELK_REGISTER_TYPE_UW);
       rbld.MOV(final_res_reg, local_res_reg);
    }
@@ -5048,7 +5053,7 @@ elk_fs_visitor::lower_simd_width()
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       const unsigned lower_width = get_lowered_simd_width(this, inst);
 
       if (lower_width != inst->exec_size) {
@@ -5069,8 +5074,7 @@ elk_fs_visitor::lower_simd_width()
           * original or the lowered instruction, whichever is lower.
           */
          const unsigned n = DIV_ROUND_UP(inst->exec_size, lower_width);
-         const unsigned residency_size = inst->has_sampler_residency() ?
-            (reg_unit(devinfo) * REG_SIZE) : 0;
+         const unsigned residency_size = inst->has_sampler_residency() ? (reg_unit(devinfo) * REG_SIZE) : 0;
          const unsigned dst_size =
             (inst->size_written - residency_size) /
             inst->dst.component_size(inst->exec_size);
@@ -5188,7 +5192,7 @@ elk_fs_visitor::lower_barycentrics()
    if (stage != MESA_SHADER_FRAGMENT || !has_interleaved_layout)
       return false;
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       if (inst->exec_size < 16)
          continue;
 
@@ -5196,7 +5200,7 @@ elk_fs_visitor::lower_barycentrics()
       const fs_builder ubld = ibld.exec_all().group(8, 0);
 
       switch (inst->opcode) {
-      case ELK_FS_OPCODE_LINTERP : {
+      case ELK_FS_OPCODE_LINTERP: {
          assert(inst->exec_size == 16);
          const elk_fs_reg tmp = ibld.vgrf(inst->src[0].type, 2);
          elk_fs_reg srcs[4];
@@ -5219,10 +5223,7 @@ elk_fs_visitor::lower_barycentrics()
 
          for (unsigned i = 0; i < 2; i++) {
             for (unsigned g = 0; g < inst->exec_size / 8; g++) {
-               elk_fs_inst *mov = ibld.at(block, inst->next).group(8, g)
-                                  .MOV(horiz_offset(offset(inst->dst, ibld, i),
-                                                    8 * g),
-                                       offset(tmp, ubld, 2 * g + i));
+               elk_fs_inst *mov = ibld.at(block, inst->next).group(8, g).MOV(horiz_offset(offset(inst->dst, ibld, i), 8 * g), offset(tmp, ubld, 2 * g + i));
                mov->predicate = inst->predicate;
                mov->predicate_inverse = inst->predicate_inverse;
                mov->flag_subreg = inst->flag_subreg;
@@ -5258,7 +5259,7 @@ elk_fs_visitor::lower_find_live_channel()
       stage == MESA_SHADER_FRAGMENT &&
       elk_wm_prog_data(stage_prog_data)->uses_vmask;
 
-   foreach_block_and_inst_safe(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       if (inst->opcode != ELK_SHADER_OPCODE_FIND_LIVE_CHANNEL &&
           inst->opcode != ELK_SHADER_OPCODE_FIND_LAST_LIVE_CHANNEL)
          continue;
@@ -5328,7 +5329,7 @@ elk_fs_visitor::dump_instructions_to_file(FILE *file) const
       const register_pressure &rp = regpressure_analysis.require();
       unsigned ip = 0, max_pressure = 0;
       unsigned cf_count = 0;
-      foreach_block_and_inst(block, elk_backend_instruction, inst, cfg) {
+      foreach_block_and_inst (block, elk_backend_instruction, inst, cfg) {
          if (inst->is_control_flow_end())
             cf_count -= 1;
 
@@ -5345,7 +5346,7 @@ elk_fs_visitor::dump_instructions_to_file(FILE *file) const
       fprintf(file, "Maximum %3d registers live at once.\n", max_pressure);
    } else {
       int ip = 0;
-      foreach_in_list(elk_backend_instruction, inst, &instructions) {
+      foreach_in_list (elk_backend_instruction, inst, &instructions) {
          fprintf(file, "%4d: ", ip++);
          dump_instruction(inst, file);
       }
@@ -5493,8 +5494,8 @@ elk_fs_visitor::dump_instruction_to_file(const elk_backend_instruction *be_inst,
             break;
          case ELK_REGISTER_TYPE_VF:
             fprintf(file, "[%-gF, %-gF, %-gF, %-gF]",
-                    elk_vf_to_float((inst->src[i].ud >>  0) & 0xff),
-                    elk_vf_to_float((inst->src[i].ud >>  8) & 0xff),
+                    elk_vf_to_float((inst->src[i].ud >> 0) & 0xff),
+                    elk_vf_to_float((inst->src[i].ud >> 8) & 0xff),
                     elk_vf_to_float((inst->src[i].ud >> 16) & 0xff),
                     elk_vf_to_float((inst->src[i].ud >> 24) & 0xff));
             break;
@@ -5572,8 +5573,7 @@ elk_fs_visitor::dump_instruction_to_file(const elk_backend_instruction *be_inst,
 elk::register_pressure::register_pressure(const elk_fs_visitor *v)
 {
    const fs_live_variables &live = v->live_analysis.require();
-   const unsigned num_instructions = v->cfg->num_blocks ?
-      v->cfg->blocks[v->cfg->num_blocks - 1]->end_ip + 1 : 0;
+   const unsigned num_instructions = v->cfg->num_blocks ? v->cfg->blocks[v->cfg->num_blocks - 1]->end_ip + 1 : 0;
 
    regs_live_at_ip = new unsigned[num_instructions]();
 
@@ -5610,8 +5610,8 @@ elk_fs_visitor::invalidate_analysis(elk::analysis_dependency_class c)
 
 void
 elk_fs_visitor::debug_optimizer(const nir_shader *nir,
-                            const char *pass_name,
-                            int iteration, int pass_num) const
+                                const char *pass_name,
+                                int iteration, int pass_num) const
 {
    if (!elk_should_print_shader(nir, DEBUG_OPTIMIZER))
       return;
@@ -5639,18 +5639,18 @@ elk_fs_visitor::optimize()
    int iteration = 0;
    int pass_num = 0;
 
-#define OPT(pass, args...) ({                                           \
-      pass_num++;                                                       \
-      bool this_progress = pass(args);                                  \
-                                                                        \
-      if (this_progress)                                                \
-         debug_optimizer(nir, #pass, iteration, pass_num);              \
-                                                                        \
-      validate();                                                       \
-                                                                        \
-      progress = progress || this_progress;                             \
-      this_progress;                                                    \
-   })
+#define OPT(pass, args...) ({                           \
+   pass_num++;                                          \
+   bool this_progress = pass(args);                     \
+                                                        \
+   if (this_progress)                                   \
+      debug_optimizer(nir, #pass, iteration, pass_num); \
+                                                        \
+   validate();                                          \
+                                                        \
+   progress = progress || this_progress;                \
+   this_progress;                                       \
+})
 
    assign_constant_locations();
    OPT(lower_constant_loads);
@@ -5795,7 +5795,7 @@ elk_fs_visitor::fixup_3src_null_dest()
    foreach_block_and_inst_safe (block, elk_fs_inst, inst, cfg) {
       if (inst->elk_is_3src(compiler) && inst->dst.is_null()) {
          inst->dst = elk_fs_reg(VGRF, alloc.allocate(dispatch_width / 8),
-                            inst->dst.type);
+                                inst->dst.type);
          progress = true;
       }
    }
@@ -5810,7 +5810,7 @@ elk_fs_visitor::compute_max_register_pressure()
 {
    const register_pressure &rp = regpressure_analysis.require();
    uint32_t ip = 0, max_pressure = 0;
-   foreach_block_and_inst(block, elk_backend_instruction, inst, cfg) {
+   foreach_block_and_inst (block, elk_backend_instruction, inst, cfg) {
       max_pressure = MAX2(max_pressure, rp.regs_live_at_ip[ip]);
       ip++;
    }
@@ -5825,10 +5825,10 @@ save_instruction_order(const struct elk_cfg_t *cfg)
     * prevent dependencies between the different scheduling modes.
     */
    int num_insts = cfg->last_block()->end_ip + 1;
-   elk_fs_inst **inst_arr = new elk_fs_inst * [num_insts];
+   elk_fs_inst **inst_arr = new elk_fs_inst *[num_insts];
 
    int ip = 0;
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       assert(ip >= block->start_ip && ip <= block->end_ip);
       inst_arr[ip++] = inst;
    }
@@ -6113,7 +6113,7 @@ elk_fs_visitor::emit_tcs_thread_end()
    srcs[URB_LOGICAL_SRC_DATA] = elk_imm_ud(0);
    srcs[URB_LOGICAL_SRC_COMPONENTS] = elk_imm_ud(1);
    elk_fs_inst *inst = bld.emit(ELK_SHADER_OPCODE_URB_WRITE_LOGICAL,
-                            reg_undef, srcs, ARRAY_SIZE(srcs));
+                                reg_undef, srcs, ARRAY_SIZE(srcs));
    inst->eot = true;
 }
 
@@ -6252,13 +6252,13 @@ bool
 elk_fs_visitor::run_fs(bool allow_spilling, bool do_rep_send)
 {
    struct elk_wm_prog_data *wm_prog_data = elk_wm_prog_data(this->prog_data);
-   elk_wm_prog_key *wm_key = (elk_wm_prog_key *) this->key;
+   elk_wm_prog_key *wm_key = (elk_wm_prog_key *)this->key;
    const fs_builder bld = fs_builder(this).at_end();
 
    assert(stage == MESA_SHADER_FRAGMENT);
 
    payload_ = new elk_fs_thread_payload(*this, source_depth_to_render_target,
-                                    runtime_check_aads_emit);
+                                        runtime_check_aads_emit);
 
    if (do_rep_send) {
       assert(dispatch_width == 16);
@@ -6284,11 +6284,9 @@ elk_fs_visitor::run_fs(bool allow_spilling, bool do_rep_send)
              * stored in R1.7/R2.7 on gfx6+.
              */
             const elk_fs_reg dispatch_mask =
-               devinfo->ver >= 6 ? elk_vec1_grf(i + 1, 7) :
-               elk_vec1_grf(0, 0);
-            bld.exec_all().group(1, 0)
-               .MOV(elk_sample_mask_reg(bld.group(lower_width, i)),
-                    retype(dispatch_mask, ELK_REGISTER_TYPE_UW));
+               devinfo->ver >= 6 ? elk_vec1_grf(i + 1, 7) : elk_vec1_grf(0, 0);
+            bld.exec_all().group(1, 0).MOV(elk_sample_mask_reg(bld.group(lower_width, i)),
+                                           retype(dispatch_mask, ELK_REGISTER_TYPE_UW));
          }
       }
 
@@ -6298,7 +6296,7 @@ elk_fs_visitor::run_fs(bool allow_spilling, bool do_rep_send)
       nir_to_elk(this);
 
       if (failed)
-	 return false;
+         return false;
 
       if (wm_key->emit_alpha_test)
          emit_alpha_test();
@@ -6364,7 +6362,7 @@ elk_fs_visitor::run_cs(bool allow_spilling)
 static bool
 is_used_in_not_interp_frag_coord(nir_def *def)
 {
-   nir_foreach_use_including_if(src, def) {
+   nir_foreach_use_including_if (src, def) {
       if (nir_src_is_if(src))
          return true;
 
@@ -6393,9 +6391,9 @@ elk_compute_barycentric_interp_modes(const struct intel_device_info *devinfo,
 {
    unsigned barycentric_interp_modes = 0;
 
-   nir_foreach_function_impl(impl, shader) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, shader) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -6437,7 +6435,7 @@ elk_compute_flat_inputs(struct elk_wm_prog_data *prog_data,
 {
    prog_data->flat_inputs = 0;
 
-   nir_foreach_shader_in_variable(var, shader) {
+   nir_foreach_shader_in_variable (var, shader) {
       /* flat shading */
       if (var->data.interpolation != INTERP_MODE_FLAT)
          continue;
@@ -6504,7 +6502,7 @@ elk_nir_move_interpolation_to_top(nir_shader *nir)
 {
    bool progress = false;
 
-   nir_foreach_function_impl(impl, nir) {
+   nir_foreach_function_impl (impl, nir) {
       nir_block *top = nir_start_block(impl);
       nir_cursor cursor = nir_before_instr(nir_block_first_instr(top));
       bool impl_progress = false;
@@ -6513,7 +6511,7 @@ elk_nir_move_interpolation_to_top(nir_shader *nir)
            block != NULL;
            block = nir_block_cf_tree_next(block)) {
 
-         nir_foreach_instr_safe(instr, block) {
+         nir_foreach_instr_safe (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -6532,8 +6530,7 @@ elk_nir_move_interpolation_to_top(nir_shader *nir)
             nir_instr *move[3] = {
                &bary_intrinsic->instr,
                intrin->src[1].ssa->parent_instr,
-               instr
-            };
+               instr};
 
             for (unsigned i = 0; i < ARRAY_SIZE(move); i++) {
                if (move[i]->block != top) {
@@ -6562,7 +6559,7 @@ elk_nir_populate_wm_prog_data(nir_shader *shader,
    prog_data->uses_kill = shader->info.fs.uses_discard ||
                           key->emit_alpha_test;
    prog_data->uses_omask = !key->ignore_sample_mask_out &&
-      (shader->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_SAMPLE_MASK));
+                           (shader->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_SAMPLE_MASK));
    prog_data->color_outputs_written = key->color_outputs_valid;
    prog_data->computed_depth_mode = computed_depth_mode(shader);
    prog_data->computed_stencil =
@@ -6634,7 +6631,7 @@ elk_nir_populate_wm_prog_data(nir_shader *shader,
 
    prog_data->uses_nonperspective_interp_modes |=
       (prog_data->barycentric_interp_modes &
-      ELK_BARYCENTRIC_NONPERSPECTIVE_BITS) != 0;
+       ELK_BARYCENTRIC_NONPERSPECTIVE_BITS) != 0;
 
    /* ICL PRMs, Volume 9: Render Engine, Shared Functions Pixel Interpolater,
     * Message Descriptor :
@@ -6698,8 +6695,7 @@ elk_compile_fs(const struct elk_compiler *compiler,
    struct elk_wm_prog_data *prog_data = params->prog_data;
    bool allow_spilling = params->allow_spilling;
    const bool debug_enabled =
-      elk_should_print_shader(nir, params->base.debug_flag ?
-                                   params->base.debug_flag : DEBUG_WM);
+      elk_should_print_shader(nir, params->base.debug_flag ? params->base.debug_flag : DEBUG_WM);
 
    prog_data->base.stage = MESA_SHADER_FRAGMENT;
    prog_data->base.total_scratch = 0;
@@ -6739,9 +6735,9 @@ elk_compile_fs(const struct elk_compiler *compiler,
    bool has_spilled = false;
 
    v8 = std::make_unique<elk_fs_visitor>(compiler, &params->base, key,
-                                     prog_data, nir, 8,
-                                     params->base.stats != NULL,
-                                     debug_enabled);
+                                         prog_data, nir, 8,
+                                         params->base.stats != NULL,
+                                         debug_enabled);
    if (!v8->run_fs(allow_spilling, false /* do_rep_send */)) {
       params->base.error_str = ralloc_strdup(params->base.mem_ctx,
                                              v8->fail_msg);
@@ -6766,7 +6762,7 @@ elk_compile_fs(const struct elk_compiler *compiler,
        INTEL_SIMD(FS, 8)) {
       assert(!params->use_rep_send);
       v8->limit_dispatch_width(8, "gfx8 workaround: "
-                               "using SIMD8 when dual src blending.\n");
+                                  "using SIMD8 when dual src blending.\n");
    }
 
    if (!has_spilled &&
@@ -6774,9 +6770,9 @@ elk_compile_fs(const struct elk_compiler *compiler,
        (INTEL_SIMD(FS, 16) || params->use_rep_send)) {
       /* Try a SIMD16 compile */
       v16 = std::make_unique<elk_fs_visitor>(compiler, &params->base, key,
-                                         prog_data, nir, 16,
-                                         params->base.stats != NULL,
-                                         debug_enabled);
+                                             prog_data, nir, 16,
+                                             params->base.stats != NULL,
+                                             debug_enabled);
       if (v8)
          v16->import_uniforms(v8.get());
       if (!v16->run_fs(allow_spilling, params->use_rep_send)) {
@@ -6807,9 +6803,9 @@ elk_compile_fs(const struct elk_compiler *compiler,
        INTEL_SIMD(FS, 32)) {
       /* Try a SIMD32 compile */
       v32 = std::make_unique<elk_fs_visitor>(compiler, &params->base, key,
-                                         prog_data, nir, 32,
-                                         params->base.stats != NULL,
-                                         debug_enabled);
+                                             prog_data, nir, 32,
+                                             params->base.stats != NULL,
+                                             debug_enabled);
       if (v8)
          v32->import_uniforms(v8.get());
       else if (v16)
@@ -6872,13 +6868,12 @@ elk_compile_fs(const struct elk_compiler *compiler,
    }
 
    elk_fs_generator g(compiler, &params->base, &prog_data->base,
-                  v8 && v8->runtime_check_aads_emit, MESA_SHADER_FRAGMENT);
+                      v8 && v8->runtime_check_aads_emit, MESA_SHADER_FRAGMENT);
 
    if (unlikely(debug_enabled)) {
       g.enable_debug(ralloc_asprintf(params->base.mem_ctx,
                                      "%s fragment shader %s",
-                                     nir->info.label ?
-                                        nir->info.label : "unnamed",
+                                     nir->info.label ? nir->info.label : "unnamed",
                                      nir->info.name));
    }
 
@@ -6969,8 +6964,8 @@ cs_fill_push_const_info(const struct intel_device_info *devinfo,
    assert(cs_prog_data->push.cross_thread.dwords % 8 == 0 ||
           cs_prog_data->push.per_thread.size == 0);
    assert(cs_prog_data->push.cross_thread.dwords +
-          cs_prog_data->push.per_thread.dwords ==
-             prog_data->nr_params);
+             cs_prog_data->push.per_thread.dwords ==
+          prog_data->nr_params);
 }
 
 static bool
@@ -7020,7 +7015,7 @@ bool
 elk_nir_lower_simd(nir_shader *nir, unsigned dispatch_width)
 {
    return nir_shader_lower_instructions(nir, filter_simd, lower_simd,
-                                 (void *)(uintptr_t)dispatch_width);
+                                        (void *)(uintptr_t)dispatch_width);
 }
 
 const unsigned *
@@ -7032,8 +7027,7 @@ elk_compile_cs(const struct elk_compiler *compiler,
    struct elk_cs_prog_data *prog_data = params->prog_data;
 
    const bool debug_enabled =
-      elk_should_print_shader(nir, params->base.debug_flag ?
-                                   params->base.debug_flag : DEBUG_CS);
+      elk_should_print_shader(nir, params->base.debug_flag ? params->base.debug_flag : DEBUG_CS);
 
    prog_data->base.stage = MESA_SHADER_COMPUTE;
    prog_data->base.total_shared = nir->info.shared_size;
@@ -7073,11 +7067,11 @@ elk_compile_cs(const struct elk_compiler *compiler,
                           key->base.robust_flags);
 
       v[simd] = std::make_unique<elk_fs_visitor>(compiler, &params->base,
-                                             &key->base,
-                                             &prog_data->base,
-                                             shader, dispatch_width,
-                                             params->base.stats != NULL,
-                                             debug_enabled);
+                                                 &key->base,
+                                                 &prog_data->base,
+                                                 shader, dispatch_width,
+                                                 params->base.stats != NULL,
+                                                 debug_enabled);
 
       const int first = elk_simd_first_compiled(simd_state);
       if (first >= 0)
@@ -7117,12 +7111,11 @@ elk_compile_cs(const struct elk_compiler *compiler,
       prog_data->prog_mask = 1 << selected_simd;
 
    elk_fs_generator g(compiler, &params->base, &prog_data->base,
-                  selected->runtime_check_aads_emit, MESA_SHADER_COMPUTE);
+                      selected->runtime_check_aads_emit, MESA_SHADER_COMPUTE);
    if (unlikely(debug_enabled)) {
       char *name = ralloc_asprintf(params->base.mem_ctx,
                                    "%s compute shader %s",
-                                   nir->info.label ?
-                                   nir->info.label : "unnamed",
+                                   nir->info.label ? nir->info.label : "unnamed",
                                    nir->info.name);
       g.enable_debug(name);
    }
@@ -7156,8 +7149,7 @@ elk_cs_get_dispatch_info(const struct intel_device_info *devinfo,
    struct intel_cs_dispatch_info info = {};
 
    const unsigned *sizes =
-      override_local_size ? override_local_size :
-                            prog_data->local_size;
+      override_local_size ? override_local_size : prog_data->local_size;
 
    const int simd = elk_simd_select_for_workgroup_size(devinfo, prog_data, sizes);
    assert(simd >= 0 && simd < 3);
@@ -7229,72 +7221,73 @@ elk_fs_visitor::workgroup_size() const
    return cs->local_size[0] * cs->local_size[1] * cs->local_size[2];
 }
 
-bool elk_should_print_shader(const nir_shader *shader, uint64_t debug_flag)
+bool
+elk_should_print_shader(const nir_shader *shader, uint64_t debug_flag)
 {
    return INTEL_DEBUG(debug_flag) && (!shader->info.internal || NIR_DEBUG(PRINT_INTERNAL));
 }
 
 namespace elk {
-   elk_fs_reg
-   fetch_payload_reg(const elk::fs_builder &bld, uint8_t regs[2],
-                     elk_reg_type type, unsigned n)
-   {
-      if (!regs[0])
-         return elk_fs_reg();
+elk_fs_reg
+fetch_payload_reg(const elk::fs_builder &bld, uint8_t regs[2],
+                  elk_reg_type type, unsigned n)
+{
+   if (!regs[0])
+      return elk_fs_reg();
 
-      if (bld.dispatch_width() > 16) {
-         const elk_fs_reg tmp = bld.vgrf(type, n);
-         const elk::fs_builder hbld = bld.exec_all().group(16, 0);
-         const unsigned m = bld.dispatch_width() / hbld.dispatch_width();
-         elk_fs_reg *const components = new elk_fs_reg[m * n];
-
-         for (unsigned c = 0; c < n; c++) {
-            for (unsigned g = 0; g < m; g++)
-               components[c * m + g] =
-                  offset(retype(elk_vec8_grf(regs[g], 0), type), hbld, c);
-         }
-
-         hbld.LOAD_PAYLOAD(tmp, components, m * n, 0);
-
-         delete[] components;
-         return tmp;
-
-      } else {
-         return elk_fs_reg(retype(elk_vec8_grf(regs[0], 0), type));
-      }
-   }
-
-   elk_fs_reg
-   fetch_barycentric_reg(const elk::fs_builder &bld, uint8_t regs[2])
-   {
-      if (!regs[0])
-         return elk_fs_reg();
-
-      const elk_fs_reg tmp = bld.vgrf(ELK_REGISTER_TYPE_F, 2);
-      const elk::fs_builder hbld = bld.exec_all().group(8, 0);
+   if (bld.dispatch_width() > 16) {
+      const elk_fs_reg tmp = bld.vgrf(type, n);
+      const elk::fs_builder hbld = bld.exec_all().group(16, 0);
       const unsigned m = bld.dispatch_width() / hbld.dispatch_width();
-      elk_fs_reg *const components = new elk_fs_reg[2 * m];
+      elk_fs_reg *const components = new elk_fs_reg[m * n];
 
-      for (unsigned c = 0; c < 2; c++) {
+      for (unsigned c = 0; c < n; c++) {
          for (unsigned g = 0; g < m; g++)
-            components[c * m + g] = offset(elk_vec8_grf(regs[g / 2], 0),
-                                           hbld, c + 2 * (g % 2));
+            components[c * m + g] =
+               offset(retype(elk_vec8_grf(regs[g], 0), type), hbld, c);
       }
 
-      hbld.LOAD_PAYLOAD(tmp, components, 2 * m, 0);
+      hbld.LOAD_PAYLOAD(tmp, components, m * n, 0);
 
       delete[] components;
       return tmp;
-   }
 
-   void
-   check_dynamic_msaa_flag(const fs_builder &bld,
-                           const struct elk_wm_prog_data *wm_prog_data,
-                           enum intel_msaa_flags flag)
-   {
-      elk_fs_inst *inst = bld.AND(bld.null_reg_ud(),
-                              dynamic_msaa_flags(wm_prog_data),
-                              elk_imm_ud(flag));
-      inst->conditional_mod = ELK_CONDITIONAL_NZ;
+   } else {
+      return elk_fs_reg(retype(elk_vec8_grf(regs[0], 0), type));
    }
 }
+
+elk_fs_reg
+fetch_barycentric_reg(const elk::fs_builder &bld, uint8_t regs[2])
+{
+   if (!regs[0])
+      return elk_fs_reg();
+
+   const elk_fs_reg tmp = bld.vgrf(ELK_REGISTER_TYPE_F, 2);
+   const elk::fs_builder hbld = bld.exec_all().group(8, 0);
+   const unsigned m = bld.dispatch_width() / hbld.dispatch_width();
+   elk_fs_reg *const components = new elk_fs_reg[2 * m];
+
+   for (unsigned c = 0; c < 2; c++) {
+      for (unsigned g = 0; g < m; g++)
+         components[c * m + g] = offset(elk_vec8_grf(regs[g / 2], 0),
+                                        hbld, c + 2 * (g % 2));
+   }
+
+   hbld.LOAD_PAYLOAD(tmp, components, 2 * m, 0);
+
+   delete[] components;
+   return tmp;
+}
+
+void
+check_dynamic_msaa_flag(const fs_builder &bld,
+                        const struct elk_wm_prog_data *wm_prog_data,
+                        enum intel_msaa_flags flag)
+{
+   elk_fs_inst *inst = bld.AND(bld.null_reg_ud(),
+                               dynamic_msaa_flags(wm_prog_data),
+                               elk_imm_ud(flag));
+   inst->conditional_mod = ELK_CONDITIONAL_NZ;
+}
+} // namespace elk

@@ -116,7 +116,6 @@ enum intel_debug_flag {
 
 extern BITSET_WORD intel_debug[BITSET_WORDS(INTEL_DEBUG_MAX)];
 
-
 /* Check if a debug flag is enabled by testing its bit position */
 #define INTEL_DEBUG(flag) unlikely(BITSET_TEST(intel_debug, (flag)))
 
@@ -124,11 +123,11 @@ extern BITSET_WORD intel_debug[BITSET_WORDS(INTEL_DEBUG_MAX)];
 #define DEBUG_DISK_CACHE_DISABLE_MASK 0
 
 /* Flags to determine what bvh to dump out */
-#define INTEL_DEBUG_BVH_ANY (unlikely(INTEL_DEBUG(DEBUG_BVH_BLAS) ||    \
-                                      INTEL_DEBUG(DEBUG_BVH_TLAS) ||    \
+#define INTEL_DEBUG_BVH_ANY (unlikely(INTEL_DEBUG(DEBUG_BVH_BLAS) ||        \
+                                      INTEL_DEBUG(DEBUG_BVH_TLAS) ||        \
                                       INTEL_DEBUG(DEBUG_BVH_BLAS_IR_HDR) || \
                                       INTEL_DEBUG(DEBUG_BVH_TLAS_IR_HDR) || \
-                                      INTEL_DEBUG(DEBUG_BVH_BLAS_IR_AS) || \
+                                      INTEL_DEBUG(DEBUG_BVH_BLAS_IR_AS) ||  \
                                       INTEL_DEBUG(DEBUG_BVH_TLAS_IR_AS)))
 
 extern uint64_t intel_simd;
@@ -138,7 +137,7 @@ extern uint64_t intel_debug_batch_frame_start;
 extern uint64_t intel_debug_batch_frame_stop;
 extern uint32_t intel_shader_dump_filter;
 
-#define INTEL_SIMD(type, size)        (!!(intel_simd & (DEBUG_ ## type ## _SIMD ## size)))
+#define INTEL_SIMD(type, size) (!!(intel_simd & (DEBUG_##type##_SIMD##size)))
 
 /* VS, TCS, TES and GS stages are dispatched in one size */
 #define DEBUG_FS_SIMD8    (1ull << 0)
@@ -148,21 +147,21 @@ extern uint32_t intel_shader_dump_filter;
 #define DEBUG_FS_SIMD4X8  (1ull << 4)
 #define DEBUG_FS_SIMD2X16 (1ull << 5)
 
-#define DEBUG_CS_SIMD8    (1ull << 6)
-#define DEBUG_CS_SIMD16   (1ull << 7)
-#define DEBUG_CS_SIMD32   (1ull << 8)
+#define DEBUG_CS_SIMD8  (1ull << 6)
+#define DEBUG_CS_SIMD16 (1ull << 7)
+#define DEBUG_CS_SIMD32 (1ull << 8)
 
-#define DEBUG_TS_SIMD8    (1ull << 9)
-#define DEBUG_TS_SIMD16   (1ull << 10)
-#define DEBUG_TS_SIMD32   (1ull << 11)
+#define DEBUG_TS_SIMD8  (1ull << 9)
+#define DEBUG_TS_SIMD16 (1ull << 10)
+#define DEBUG_TS_SIMD32 (1ull << 11)
 
-#define DEBUG_MS_SIMD8    (1ull << 12)
-#define DEBUG_MS_SIMD16   (1ull << 13)
-#define DEBUG_MS_SIMD32   (1ull << 14)
+#define DEBUG_MS_SIMD8  (1ull << 12)
+#define DEBUG_MS_SIMD16 (1ull << 13)
+#define DEBUG_MS_SIMD32 (1ull << 14)
 
-#define DEBUG_RT_SIMD8    (1ull << 15)
-#define DEBUG_RT_SIMD16   (1ull << 16)
-#define DEBUG_RT_SIMD32   (1ull << 17)
+#define DEBUG_RT_SIMD8  (1ull << 15)
+#define DEBUG_RT_SIMD16 (1ull << 16)
+#define DEBUG_RT_SIMD32 (1ull << 17)
 
 #define SIMD_DISK_CACHE_MASK ((1ull << 18) - 1)
 
@@ -176,15 +175,16 @@ extern uint32_t intel_shader_dump_filter;
 #ifndef ALOGW
 #define ALOGW LOGW
 #endif
-#define dbg_printf(...)	ALOGW(__VA_ARGS__)
+#define dbg_printf(...) ALOGW(__VA_ARGS__)
 #else
-#define dbg_printf(...)	fprintf(stderr, __VA_ARGS__)
+#define dbg_printf(...) fprintf(stderr, __VA_ARGS__)
 #endif /* HAVE_ANDROID_PLATFORM */
 
-#define DBG(...) do {                  \
-   if (INTEL_DEBUG(FILE_DEBUG_FLAG))   \
-      dbg_printf(__VA_ARGS__);         \
-} while(0)
+#define DBG(...)                        \
+   do {                                 \
+      if (INTEL_DEBUG(FILE_DEBUG_FLAG)) \
+         dbg_printf(__VA_ARGS__);       \
+   } while (0)
 
 extern uint64_t intel_debug_flag_for_shader_stage(gl_shader_stage stage);
 

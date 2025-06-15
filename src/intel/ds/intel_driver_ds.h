@@ -45,24 +45,24 @@ enum intel_ds_api {
 };
 
 enum intel_ds_stall_flag {
-   INTEL_DS_DEPTH_CACHE_FLUSH_BIT            = BITFIELD_BIT(0),
-   INTEL_DS_DATA_CACHE_FLUSH_BIT             = BITFIELD_BIT(1),
-   INTEL_DS_HDC_PIPELINE_FLUSH_BIT           = BITFIELD_BIT(2),
-   INTEL_DS_RENDER_TARGET_CACHE_FLUSH_BIT    = BITFIELD_BIT(3),
-   INTEL_DS_TILE_CACHE_FLUSH_BIT             = BITFIELD_BIT(4),
-   INTEL_DS_STATE_CACHE_INVALIDATE_BIT       = BITFIELD_BIT(5),
-   INTEL_DS_CONST_CACHE_INVALIDATE_BIT       = BITFIELD_BIT(6),
-   INTEL_DS_VF_CACHE_INVALIDATE_BIT          = BITFIELD_BIT(7),
-   INTEL_DS_TEXTURE_CACHE_INVALIDATE_BIT     = BITFIELD_BIT(8),
-   INTEL_DS_INST_CACHE_INVALIDATE_BIT        = BITFIELD_BIT(9),
-   INTEL_DS_STALL_AT_SCOREBOARD_BIT          = BITFIELD_BIT(10),
-   INTEL_DS_DEPTH_STALL_BIT                  = BITFIELD_BIT(11),
-   INTEL_DS_CS_STALL_BIT                     = BITFIELD_BIT(12),
+   INTEL_DS_DEPTH_CACHE_FLUSH_BIT = BITFIELD_BIT(0),
+   INTEL_DS_DATA_CACHE_FLUSH_BIT = BITFIELD_BIT(1),
+   INTEL_DS_HDC_PIPELINE_FLUSH_BIT = BITFIELD_BIT(2),
+   INTEL_DS_RENDER_TARGET_CACHE_FLUSH_BIT = BITFIELD_BIT(3),
+   INTEL_DS_TILE_CACHE_FLUSH_BIT = BITFIELD_BIT(4),
+   INTEL_DS_STATE_CACHE_INVALIDATE_BIT = BITFIELD_BIT(5),
+   INTEL_DS_CONST_CACHE_INVALIDATE_BIT = BITFIELD_BIT(6),
+   INTEL_DS_VF_CACHE_INVALIDATE_BIT = BITFIELD_BIT(7),
+   INTEL_DS_TEXTURE_CACHE_INVALIDATE_BIT = BITFIELD_BIT(8),
+   INTEL_DS_INST_CACHE_INVALIDATE_BIT = BITFIELD_BIT(9),
+   INTEL_DS_STALL_AT_SCOREBOARD_BIT = BITFIELD_BIT(10),
+   INTEL_DS_DEPTH_STALL_BIT = BITFIELD_BIT(11),
+   INTEL_DS_CS_STALL_BIT = BITFIELD_BIT(12),
    INTEL_DS_UNTYPED_DATAPORT_CACHE_FLUSH_BIT = BITFIELD_BIT(13),
-   INTEL_DS_PSS_STALL_SYNC_BIT               = BITFIELD_BIT(14),
-   INTEL_DS_END_OF_PIPE_BIT                  = BITFIELD_BIT(15),
-   INTEL_DS_CCS_CACHE_FLUSH_BIT              = BITFIELD_BIT(16),
-   INTEL_DS_L3_FABRIC_FLUSH_BIT              = BITFIELD_BIT(17),
+   INTEL_DS_PSS_STALL_SYNC_BIT = BITFIELD_BIT(14),
+   INTEL_DS_END_OF_PIPE_BIT = BITFIELD_BIT(15),
+   INTEL_DS_CCS_CACHE_FLUSH_BIT = BITFIELD_BIT(16),
+   INTEL_DS_L3_FABRIC_FLUSH_BIT = BITFIELD_BIT(17),
 };
 
 enum intel_ds_tracepoint_flags {
@@ -70,16 +70,16 @@ enum intel_ds_tracepoint_flags {
     * Whether the tracepoint's timestamp must be recorded with as an
     * end-of-pipe timestamp.
     */
-   INTEL_DS_TRACEPOINT_FLAG_END_OF_PIPE    = BITFIELD_BIT(0),
+   INTEL_DS_TRACEPOINT_FLAG_END_OF_PIPE = BITFIELD_BIT(0),
    /**
     * Whether this tracepoint's timestamp is recorded on the compute pipeline.
     */
-   INTEL_DS_TRACEPOINT_FLAG_END_CS         = BITFIELD_BIT(1),
+   INTEL_DS_TRACEPOINT_FLAG_END_CS = BITFIELD_BIT(1),
    /**
     * Whether this tracepoint doesn't generate a timestamp but instead repeats
     * the last one.
     */
-   INTEL_DS_TRACEPOINT_FLAG_REPEAST_LAST   = BITFIELD_BIT(2),
+   INTEL_DS_TRACEPOINT_FLAG_REPEAST_LAST = BITFIELD_BIT(2),
 };
 
 /* Convert internal driver PIPE_CONTROL stall bits to intel_ds_stall_flag. */
@@ -194,37 +194,35 @@ struct intel_ds_flush_data {
 void intel_driver_ds_init(void);
 
 void intel_ds_device_init(struct intel_ds_device *device,
-                          const struct intel_device_info *devinfo,
-                          int drm_fd,
-                          uint32_t gpu_id,
-                          enum intel_ds_api api);
+   const struct intel_device_info *devinfo,
+   int drm_fd,
+   uint32_t gpu_id,
+   enum intel_ds_api api);
 void intel_ds_device_fini(struct intel_ds_device *device);
 
-struct intel_ds_queue *
-intel_ds_device_init_queue(struct intel_ds_device *device,
-                           struct intel_ds_queue *queue,
-                           const char *fmt_name,
-                           ...);
+struct intel_ds_queue *intel_ds_device_init_queue(struct intel_ds_device *device,
+   struct intel_ds_queue *queue,
+   const char *fmt_name,
+   ...);
 
 void intel_ds_flush_data_init(struct intel_ds_flush_data *data,
-                              struct intel_ds_queue *queue,
-                              uint64_t submission_id);
+   struct intel_ds_queue *queue,
+   uint64_t submission_id);
 
 void intel_ds_flush_data_fini(struct intel_ds_flush_data *data);
 
 void intel_ds_queue_flush_data(struct intel_ds_queue *queue,
-                               struct u_trace *ut,
-                               struct intel_ds_flush_data *data,
-                               uint32_t frame_nr,
-                               bool free_data);
+   struct u_trace *ut,
+   struct intel_ds_flush_data *data,
+   uint32_t frame_nr,
+   bool free_data);
 
 void intel_ds_device_process(struct intel_ds_device *device, bool eof);
 
 #ifdef HAVE_PERFETTO
 
 uint64_t intel_ds_begin_submit(struct intel_ds_queue *queue);
-void intel_ds_end_submit(struct intel_ds_queue *queue,
-                         uint64_t start_ts);
+void intel_ds_end_submit(struct intel_ds_queue *queue, uint64_t start_ts);
 
 void intel_ds_perfetto_set_debug_utils_object_name(struct intel_ds_device *device,
    const struct VkDebugUtilsObjectNameInfoEXT *pNameInfo);
@@ -239,8 +237,7 @@ static inline uint64_t intel_ds_begin_submit(struct intel_ds_queue *queue)
    return 0;
 }
 
-static inline void intel_ds_end_submit(struct intel_ds_queue *queue,
-                                       uint64_t start_ts)
+static inline void intel_ds_end_submit(struct intel_ds_queue *queue, uint64_t start_ts)
 {
 }
 

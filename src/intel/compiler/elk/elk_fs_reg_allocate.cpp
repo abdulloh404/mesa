@@ -60,7 +60,7 @@ elk_fs_visitor::assign_regs_trivial()
    }
    this->grf_used = hw_reg_mapping[this->alloc.count];
 
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       assign_reg(devinfo, hw_reg_mapping, &inst->dst);
       for (i = 0; i < inst->sources; i++) {
          assign_reg(devinfo, hw_reg_mapping, &inst->src[i]);
@@ -69,7 +69,7 @@ elk_fs_visitor::assign_regs_trivial()
 
    if (this->grf_used >= max_grf) {
       fail("Ran out of regs on trivial allocator (%d/%d)\n",
-	   this->grf_used, max_grf);
+           this->grf_used, max_grf);
    } else {
       this->alloc.count = this->grf_used;
    }
@@ -208,8 +208,9 @@ count_to_loop_end(const elk_bblock_t *block)
    unreachable("not reached");
 }
 
-void elk_fs_visitor::calculate_payload_ranges(unsigned payload_node_count,
-                                          int *payload_last_use_ip) const
+void
+elk_fs_visitor::calculate_payload_ranges(unsigned payload_node_count,
+                                         int *payload_last_use_ip) const
 {
    int loop_depth = 0;
    int loop_end_ip = 0;
@@ -218,7 +219,7 @@ void elk_fs_visitor::calculate_payload_ranges(unsigned payload_node_count,
       payload_last_use_ip[i] = -1;
 
    int ip = 0;
-   foreach_block_and_inst(block, elk_fs_inst, inst, cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, cfg) {
       switch (inst->opcode) {
       case ELK_OPCODE_DO:
          loop_depth++;
@@ -302,11 +303,11 @@ void elk_fs_visitor::calculate_payload_ranges(unsigned payload_node_count,
 }
 
 class elk_fs_reg_alloc {
-public:
-   elk_fs_reg_alloc(elk_fs_visitor *fs):
-      fs(fs), devinfo(fs->devinfo), compiler(fs->compiler),
-      live(fs->live_analysis.require()), g(NULL),
-      have_spill_costs(false)
+ public:
+   elk_fs_reg_alloc(elk_fs_visitor *fs)
+       : fs(fs), devinfo(fs->devinfo), compiler(fs->compiler),
+         live(fs->live_analysis.require()), g(NULL),
+         have_spill_costs(false)
    {
       mem_ctx = ralloc_context(NULL);
 
@@ -344,7 +345,7 @@ public:
    }
 
    elk_fs_reg_alloc(const elk_fs_reg_alloc &) = delete;
-   elk_fs_reg_alloc & operator=(const elk_fs_reg_alloc &) = delete;
+   elk_fs_reg_alloc &operator=(const elk_fs_reg_alloc &) = delete;
 
    ~elk_fs_reg_alloc()
    {
@@ -353,7 +354,7 @@ public:
 
    bool assign_regs(bool allow_spilling, bool spill_all);
 
-private:
+ private:
    void setup_live_interference(unsigned node,
                                 int node_start_ip, int node_end_ip);
    void setup_inst_interference(const elk_fs_inst *inst);
@@ -362,9 +363,9 @@ private:
    void discard_interference_graph();
 
    elk_fs_reg build_lane_offsets(const fs_builder &bld,
-                             uint32_t spill_offset, int ip);
+                                 uint32_t spill_offset, int ip);
    elk_fs_reg build_single_offset(const fs_builder &bld,
-                              uint32_t spill_offset, int ip);
+                                  uint32_t spill_offset, int ip);
 
    void emit_unspill(const fs_builder &bld, struct elk_shader_stats *stats,
                      elk_fs_reg dst, uint32_t spill_offset, unsigned count, int ip);
@@ -424,7 +425,7 @@ get_used_mrfs(const elk_fs_visitor *v, bool *mrf_used)
 
    memset(mrf_used, 0, ELK_MAX_MRF(v->devinfo->ver) * sizeof(bool));
 
-   foreach_block_and_inst(block, elk_fs_inst, inst, v->cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, v->cfg) {
       if (inst->dst.file == MRF) {
          int reg = inst->dst.nr & ~ELK_MRF_COMPR4;
          mrf_used[reg] = true;
@@ -438,7 +439,7 @@ get_used_mrfs(const elk_fs_visitor *v, bool *mrf_used)
       }
 
       if (inst->mlen > 0) {
-	 for (unsigned i = 0; i < inst->implied_mrf_writes(); i++) {
+         for (unsigned i = 0; i < inst->implied_mrf_writes(); i++) {
             mrf_used[inst->base_mrf + i] = true;
          }
       }
@@ -446,52 +447,52 @@ get_used_mrfs(const elk_fs_visitor *v, bool *mrf_used)
 }
 
 namespace {
-   /**
-    * Maximum spill block size we expect to encounter in 32B units.
-    *
-    * This is somewhat arbitrary and doesn't necessarily limit the maximum
-    * variable size that can be spilled -- A higher value will allow a
-    * variable of a given size to be spilled more efficiently with a smaller
-    * number of scratch messages, but will increase the likelihood of a
-    * collision between the MRFs reserved for spilling and other MRFs used by
-    * the program (and possibly increase GRF register pressure on platforms
-    * without hardware MRFs), what could cause register allocation to fail.
-    *
-    * For the moment reserve just enough space so a register of 32 bit
-    * component type and natural region width can be spilled without splitting
-    * into multiple (force_writemask_all) scratch messages.
-    */
-   unsigned
-   spill_max_size(const elk_backend_shader *s)
-   {
-      /* LSC is limited to SIMD16 sends */
-      assert(!s->devinfo->has_lsc);
+/**
+ * Maximum spill block size we expect to encounter in 32B units.
+ *
+ * This is somewhat arbitrary and doesn't necessarily limit the maximum
+ * variable size that can be spilled -- A higher value will allow a
+ * variable of a given size to be spilled more efficiently with a smaller
+ * number of scratch messages, but will increase the likelihood of a
+ * collision between the MRFs reserved for spilling and other MRFs used by
+ * the program (and possibly increase GRF register pressure on platforms
+ * without hardware MRFs), what could cause register allocation to fail.
+ *
+ * For the moment reserve just enough space so a register of 32 bit
+ * component type and natural region width can be spilled without splitting
+ * into multiple (force_writemask_all) scratch messages.
+ */
+unsigned
+spill_max_size(const elk_backend_shader *s)
+{
+   /* LSC is limited to SIMD16 sends */
+   assert(!s->devinfo->has_lsc);
 
-      /* FINISHME - On Gfx7+ it should be possible to avoid this limit
-       *            altogether by spilling directly from the temporary GRF
-       *            allocated to hold the result of the instruction (and the
-       *            scratch write header).
-       */
-      /* FINISHME - The shader's dispatch width probably belongs in
-       *            elk_backend_shader (or some nonexistent fs_shader class?)
-       *            rather than in the visitor class.
-       */
-      return static_cast<const elk_fs_visitor *>(s)->dispatch_width / 8;
-   }
-
-   /**
-    * First MRF register available for spilling.
+   /* FINISHME - On Gfx7+ it should be possible to avoid this limit
+    *            altogether by spilling directly from the temporary GRF
+    *            allocated to hold the result of the instruction (and the
+    *            scratch write header).
     */
-   unsigned
-   spill_base_mrf(const elk_backend_shader *s)
-   {
-      return ELK_MAX_MRF(s->devinfo->ver) - spill_max_size(s) - 1;
-   }
+   /* FINISHME - The shader's dispatch width probably belongs in
+    *            elk_backend_shader (or some nonexistent fs_shader class?)
+    *            rather than in the visitor class.
+    */
+   return static_cast<const elk_fs_visitor *>(s)->dispatch_width / 8;
 }
+
+/**
+ * First MRF register available for spilling.
+ */
+unsigned
+spill_base_mrf(const elk_backend_shader *s)
+{
+   return ELK_MAX_MRF(s->devinfo->ver) - spill_max_size(s) - 1;
+}
+} // namespace
 
 void
 elk_fs_reg_alloc::setup_live_interference(unsigned node,
-                                      int node_start_ip, int node_end_ip)
+                                          int node_start_ip, int node_end_ip)
 {
    /* Mark any virtual grf that is live between the start of the program and
     * the last use of a payload node interfering with that payload node.
@@ -539,7 +540,7 @@ elk_fs_reg_alloc::setup_inst_interference(const elk_fs_inst *inst)
       for (unsigned i = 0; i < inst->sources; i++) {
          if (inst->src[i].file == VGRF) {
             ra_add_node_interference(g, first_vgrf_node + inst->dst.nr,
-                                        first_vgrf_node + inst->src[i].nr);
+                                     first_vgrf_node + inst->src[i].nr);
          }
       }
    }
@@ -559,7 +560,7 @@ elk_fs_reg_alloc::setup_inst_interference(const elk_fs_inst *inst)
       for (int i = 0; i < inst->sources; ++i) {
          if (inst->src[i].file == VGRF) {
             ra_add_node_interference(g, first_vgrf_node + inst->dst.nr,
-                                        first_vgrf_node + inst->src[i].nr);
+                                     first_vgrf_node + inst->src[i].nr);
          }
       }
    }
@@ -581,7 +582,7 @@ elk_fs_reg_alloc::setup_inst_interference(const elk_fs_inst *inst)
       if (inst->exec_size < 16 && inst->is_send_from_grf() &&
           inst->dst.file == VGRF)
          ra_add_node_interference(g, first_vgrf_node + inst->dst.nr,
-                                     grf127_send_hack_node);
+                                  grf127_send_hack_node);
 
       /* Spilling instruction are generated as SEND messages from MRF but as
        * Gfx7+ supports sending from GRF the driver will maps assingn these
@@ -593,7 +594,7 @@ elk_fs_reg_alloc::setup_inst_interference(const elk_fs_inst *inst)
            inst->opcode == ELK_SHADER_OPCODE_GFX4_SCRATCH_READ) &&
           inst->dst.file == VGRF)
          ra_add_node_interference(g, first_vgrf_node + inst->dst.nr,
-                                     grf127_send_hack_node);
+                                  grf127_send_hack_node);
    }
 
    /* When we do send-from-GRF for FB writes, we need to ensure that the last
@@ -606,8 +607,7 @@ elk_fs_reg_alloc::setup_inst_interference(const elk_fs_inst *inst)
     * register that works.
     */
    if (inst->eot) {
-      const int vgrf = inst->opcode == ELK_SHADER_OPCODE_SEND ?
-                       inst->src[1].nr : inst->src[0].nr;
+      const int vgrf = inst->opcode == ELK_SHADER_OPCODE_SEND ? inst->src[1].nr : inst->src[0].nr;
       const int size = DIV_ROUND_UP(fs->alloc.sizes[vgrf], reg_unit(devinfo));
       int reg = ELK_MAX_GRF - size;
 
@@ -643,7 +643,7 @@ elk_fs_reg_alloc::build_interference_graph(bool allow_spilling)
    }
    if (devinfo->ver >= 8) {
       grf127_send_hack_node = node_count;
-      node_count ++;
+      node_count++;
    } else {
       grf127_send_hack_node = -1;
    }
@@ -672,7 +672,7 @@ elk_fs_reg_alloc::build_interference_graph(bool allow_spilling)
        */
       for (int i = 0; i < ELK_MAX_MRF(devinfo->ver); i++) {
          ra_set_node_reg(g, first_mrf_hack_node + i,
-                            GFX7_MRF_HACK_START + i);
+                         GFX7_MRF_HACK_START + i);
       }
    }
 
@@ -695,10 +695,10 @@ elk_fs_reg_alloc::build_interference_graph(bool allow_spilling)
     * special register class aligned_bary_class to handle this case.
     */
    if (compiler->fs_reg_sets[rsi].aligned_bary_class) {
-      foreach_block_and_inst(block, elk_fs_inst, inst, fs->cfg) {
+      foreach_block_and_inst (block, elk_fs_inst, inst, fs->cfg) {
          if (inst->opcode == ELK_FS_OPCODE_LINTERP && inst->src[0].file == VGRF &&
              fs->alloc.sizes[inst->src[0].nr] ==
-               aligned_bary_size(fs->dispatch_width)) {
+                aligned_bary_size(fs->dispatch_width)) {
             ra_set_node_class(g, first_vgrf_node + inst->src[0].nr,
                               compiler->fs_reg_sets[rsi].aligned_bary_class);
          }
@@ -714,7 +714,7 @@ elk_fs_reg_alloc::build_interference_graph(bool allow_spilling)
 
    /* Add interference based on the instructions in which a register is used.
     */
-   foreach_block_and_inst(block, elk_fs_inst, inst, fs->cfg)
+   foreach_block_and_inst (block, elk_fs_inst, inst, fs->cfg)
       setup_inst_interference(inst);
 }
 
@@ -776,9 +776,9 @@ elk_fs_reg_alloc::build_lane_offsets(const fs_builder &bld, uint32_t spill_offse
 
 void
 elk_fs_reg_alloc::emit_unspill(const fs_builder &bld,
-                           struct elk_shader_stats *stats,
-                           elk_fs_reg dst,
-                           uint32_t spill_offset, unsigned count, int ip)
+                               struct elk_shader_stats *stats,
+                               elk_fs_reg dst,
+                               uint32_t spill_offset, unsigned count, int ip)
 {
    const intel_device_info *devinfo = bld.shader->devinfo;
    const unsigned reg_size = dst.component_size(bld.dispatch_width()) /
@@ -814,9 +814,9 @@ elk_fs_reg_alloc::emit_unspill(const fs_builder &bld,
 
 void
 elk_fs_reg_alloc::emit_spill(const fs_builder &bld,
-                         struct elk_shader_stats *stats,
-                         elk_fs_reg src,
-                         uint32_t spill_offset, unsigned count, int ip)
+                             struct elk_shader_stats *stats,
+                             elk_fs_reg src,
+                             uint32_t spill_offset, unsigned count, int ip)
 {
    const unsigned reg_size = src.component_size(bld.dispatch_width()) /
                              REG_SIZE;
@@ -847,9 +847,9 @@ elk_fs_reg_alloc::set_spill_costs()
     * spill/unspill we'll have to do, and guess that the insides of
     * loops run 10 times.
     */
-   foreach_block_and_inst(block, elk_fs_inst, inst, fs->cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, fs->cfg) {
       for (unsigned int i = 0; i < inst->sources; i++) {
-	 if (inst->src[i].file == VGRF)
+         if (inst->src[i].file == VGRF)
             spill_costs[inst->src[i].nr] += regs_read(inst, i) * block_scale;
       }
 
@@ -859,22 +859,22 @@ elk_fs_reg_alloc::set_spill_costs()
       /* Don't spill anything we generated while spilling */
       if (_mesa_set_search(spill_insts, inst)) {
          for (unsigned int i = 0; i < inst->sources; i++) {
-	    if (inst->src[i].file == VGRF)
+            if (inst->src[i].file == VGRF)
                spill_costs[inst->src[i].nr] = INFINITY;
          }
-	 if (inst->dst.file == VGRF)
+         if (inst->dst.file == VGRF)
             spill_costs[inst->dst.nr] = INFINITY;
       }
 
       switch (inst->opcode) {
 
       case ELK_OPCODE_DO:
-	 block_scale *= 10;
-	 break;
+         block_scale *= 10;
+         break;
 
       case ELK_OPCODE_WHILE:
-	 block_scale /= 10;
-	 break;
+         block_scale /= 10;
+         break;
 
       case ELK_OPCODE_IF:
       case ELK_OPCODE_IFF:
@@ -886,7 +886,7 @@ elk_fs_reg_alloc::set_spill_costs()
          break;
 
       default:
-	 break;
+         break;
       }
    }
 
@@ -989,7 +989,7 @@ elk_fs_reg_alloc::spill_reg(unsigned spill_reg)
       for (int i = spill_base_mrf(fs); i < ELK_MAX_MRF(devinfo->ver); i++) {
          if (mrf_used[i]) {
             fs->fail("Register spilling not supported with m%d used", i);
-          return;
+            return;
          }
       }
 
@@ -1016,11 +1016,11 @@ elk_fs_reg_alloc::spill_reg(unsigned spill_reg)
       exec_node *after = inst->next;
 
       for (unsigned int i = 0; i < inst->sources; i++) {
-	 if (inst->src[i].file == VGRF &&
+         if (inst->src[i].file == VGRF &&
              inst->src[i].nr == spill_reg) {
             int count = regs_read(inst, i);
             int subset_spill_offset = spill_offset +
-               ROUND_DOWN_TO(inst->src[i].offset, REG_SIZE);
+                                      ROUND_DOWN_TO(inst->src[i].offset, REG_SIZE);
             elk_fs_reg unspill_dst = alloc_spill_reg(count, ip);
 
             inst->src[i].nr = unspill_dst.nr;
@@ -1042,14 +1042,14 @@ elk_fs_reg_alloc::spill_reg(unsigned spill_reg)
              */
             emit_unspill(ibld.exec_all().group(width, 0), &fs->shader_stats,
                          unspill_dst, subset_spill_offset, count, ip);
-	 }
+         }
       }
 
       if (inst->dst.file == VGRF &&
           inst->dst.nr == spill_reg &&
           inst->opcode != ELK_SHADER_OPCODE_UNDEF) {
          int subset_spill_offset = spill_offset +
-            ROUND_DOWN_TO(inst->dst.offset, REG_SIZE);
+                                   ROUND_DOWN_TO(inst->dst.offset, REG_SIZE);
          elk_fs_reg spill_src = alloc_spill_reg(regs_written(inst), ip);
 
          inst->dst.nr = spill_src.nr;
@@ -1071,9 +1071,9 @@ elk_fs_reg_alloc::spill_reg(unsigned spill_reg)
           * spills.
           */
          const unsigned width = 8 * reg_unit(devinfo) *
-            DIV_ROUND_UP(MIN2(inst->dst.component_size(inst->exec_size),
-                              spill_max_size(fs) * REG_SIZE),
-                         reg_unit(devinfo) * REG_SIZE);
+                                DIV_ROUND_UP(MIN2(inst->dst.component_size(inst->exec_size),
+                                                  spill_max_size(fs) * REG_SIZE),
+                                             reg_unit(devinfo) * REG_SIZE);
 
          /* Spills should only write data initialized by the instruction for
           * whichever channels are enabled in the execution mask.  If that's
@@ -1087,13 +1087,13 @@ elk_fs_reg_alloc::spill_reg(unsigned spill_reg)
          /* Builder used to emit the scratch messages. */
          const fs_builder ubld = ibld.exec_all(!per_channel).group(width, 0);
 
-	 /* If our write is going to affect just part of the
+         /* If our write is going to affect just part of the
           * regs_written(inst), then we need to unspill the destination since
           * we write back out all of the regs_written().  If the original
           * instruction had force_writemask_all set and is not a partial
           * write, there should be no need for the unspill since the
           * instruction will be overwriting the whole destination in any case.
-	  */
+          */
          if (inst->is_partial_write() ||
              (!inst->force_writemask_all && !per_channel))
             emit_unspill(ubld, &fs->shader_stats, spill_src,
@@ -1185,11 +1185,11 @@ elk_fs_reg_alloc::assign_regs(bool allow_spilling, bool spill_all)
 
       hw_reg_mapping[i] = reg;
       fs->grf_used = MAX2(fs->grf_used,
-			  hw_reg_mapping[i] + DIV_ROUND_UP(fs->alloc.sizes[i],
+                          hw_reg_mapping[i] + DIV_ROUND_UP(fs->alloc.sizes[i],
                                                            reg_unit(devinfo)));
    }
 
-   foreach_block_and_inst(block, elk_fs_inst, inst, fs->cfg) {
+   foreach_block_and_inst (block, elk_fs_inst, inst, fs->cfg) {
       assign_reg(devinfo, hw_reg_mapping, &inst->dst);
       for (int i = 0; i < inst->sources; i++) {
          assign_reg(devinfo, hw_reg_mapping, &inst->src[i]);

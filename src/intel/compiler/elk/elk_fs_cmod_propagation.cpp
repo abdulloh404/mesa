@@ -57,7 +57,7 @@ cmod_propagate_cmp_to_add(const intel_device_info *devinfo, elk_bblock_t *block,
    bool read_flag = false;
    const unsigned flags_written = inst->flags_written(devinfo);
 
-   foreach_inst_in_block_reverse_starting_from(elk_fs_inst, scan_inst, inst) {
+   foreach_inst_in_block_reverse_starting_from (elk_fs_inst, scan_inst, inst) {
       if (scan_inst->opcode == ELK_OPCODE_ADD &&
           !scan_inst->is_partial_write() &&
           scan_inst->exec_size == inst->exec_size) {
@@ -121,7 +121,7 @@ cmod_propagate_cmp_to_add(const intel_device_info *devinfo, elk_bblock_t *block,
           */
          const enum elk_conditional_mod cond =
             negate ? elk_swap_cmod(inst->conditional_mod)
-            : inst->conditional_mod;
+                   : inst->conditional_mod;
 
          if (scan_inst->saturate &&
              (elk_reg_type_is_floating_point(scan_inst->dst.type) ||
@@ -177,7 +177,7 @@ cmod_propagate_not(const intel_device_info *devinfo, elk_bblock_t *block,
    if (cond != ELK_CONDITIONAL_Z && cond != ELK_CONDITIONAL_NZ)
       return false;
 
-   foreach_inst_in_block_reverse_starting_from(elk_fs_inst, scan_inst, inst) {
+   foreach_inst_in_block_reverse_starting_from (elk_fs_inst, scan_inst, inst) {
       if (regions_overlap(scan_inst->dst, scan_inst->size_written,
                           inst->src[0], inst->size_read(0))) {
          if (scan_inst->opcode != ELK_OPCODE_OR &&
@@ -227,7 +227,7 @@ opt_cmod_propagation_local(const intel_device_info *devinfo, elk_bblock_t *block
    bool progress = false;
    UNUSED int ip = block->end_ip + 1;
 
-   foreach_inst_in_block_reverse_safe(elk_fs_inst, inst, block) {
+   foreach_inst_in_block_reverse_safe (elk_fs_inst, inst, block) {
       ip--;
 
       if ((inst->opcode != ELK_OPCODE_AND &&
@@ -284,7 +284,7 @@ opt_cmod_propagation_local(const intel_device_info *devinfo, elk_bblock_t *block
 
       bool read_flag = false;
       const unsigned flags_written = inst->flags_written(devinfo);
-      foreach_inst_in_block_reverse_starting_from(elk_fs_inst, scan_inst, inst) {
+      foreach_inst_in_block_reverse_starting_from (elk_fs_inst, scan_inst, inst) {
          if (regions_overlap(scan_inst->dst, scan_inst->size_written,
                              inst->src[0], inst->size_read(0))) {
             /* If the scan instruction writes a different flag register than
@@ -370,7 +370,7 @@ opt_cmod_propagation_local(const intel_device_info *devinfo, elk_bblock_t *block
                      if (inst->conditional_mod != ELK_CONDITIONAL_Z &&
                          inst->conditional_mod != ELK_CONDITIONAL_NZ &&
                          elk_reg_type_is_unsigned_integer(inst->dst.type) !=
-                         elk_reg_type_is_unsigned_integer(scan_inst->dst.type))
+                            elk_reg_type_is_unsigned_integer(scan_inst->dst.type))
                         break;
                   }
                }
@@ -554,7 +554,7 @@ elk_fs_visitor::opt_cmod_propagation()
 {
    bool progress = false;
 
-   foreach_block_reverse(block, cfg) {
+   foreach_block_reverse (block, cfg) {
       progress = opt_cmod_propagation_local(devinfo, block) || progress;
    }
 

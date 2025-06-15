@@ -121,8 +121,7 @@ i915_gem_create_context_engines(int fd,
          .param = I915_CONTEXT_PARAM_ENGINES,
          .value = (uintptr_t)&engines_param,
          .size = size,
-      }
-   };
+      }};
    struct drm_i915_gem_context_create_ext_setparam protected_param = {
       .param = {
          .param = I915_CONTEXT_PARAM_PROTECTED_CONTENT,
@@ -139,8 +138,7 @@ i915_gem_create_context_engines(int fd,
       .param = {
          .param = I915_CONTEXT_PARAM_LOW_LATENCY,
          .value = flags & INTEL_GEM_CREATE_CONTEXT_EXT_LOW_LATENCY_FLAG,
-      }
-   };
+      }};
    struct drm_i915_gem_context_create_ext create = {
       .flags = I915_CONTEXT_CREATE_FLAGS_USE_EXTENSIONS,
    };

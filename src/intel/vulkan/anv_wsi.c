@@ -43,7 +43,7 @@ anv_wsi_get_prime_blit_queue(VkDevice _device)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
-   vk_foreach_queue(_queue, &device->vk) {
+   vk_foreach_queue (_queue, &device->vk) {
       struct anv_queue *queue = (struct anv_queue *)_queue;
       if (queue->family->queueFlags & (VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT))
          return vk_queue_to_handle(_queue);
@@ -95,7 +95,8 @@ anv_finish_wsi(struct anv_physical_device *physical_device)
                      &physical_device->instance->vk.alloc);
 }
 
-VkResult anv_AcquireNextImage2KHR(
+VkResult
+anv_AcquireNextImage2KHR(
    VkDevice _device,
    const VkAcquireNextImageInfoKHR *pAcquireInfo,
    uint32_t *pImageIndex)
@@ -111,9 +112,10 @@ VkResult anv_AcquireNextImage2KHR(
    return result;
 }
 
-VkResult anv_QueuePresentKHR(
-    VkQueue                                  _queue,
-    const VkPresentInfoKHR*                  pPresentInfo)
+VkResult
+anv_QueuePresentKHR(
+   VkQueue _queue,
+   const VkPresentInfoKHR *pPresentInfo)
 {
    ANV_FROM_HANDLE(anv_queue, queue, _queue);
    struct anv_device *device = queue->device;

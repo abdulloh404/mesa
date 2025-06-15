@@ -54,8 +54,8 @@ cs_fill_push_const_info(const struct intel_device_info *devinfo,
    assert(cs_prog_data->push.cross_thread.dwords % 8 == 0 ||
           cs_prog_data->push.per_thread.size == 0);
    assert(cs_prog_data->push.cross_thread.dwords +
-          cs_prog_data->push.per_thread.dwords ==
-             prog_data->nr_params);
+             cs_prog_data->push.per_thread.dwords ==
+          prog_data->nr_params);
 }
 
 static bool
@@ -130,9 +130,8 @@ brw_compile_cs(const struct brw_compiler *compiler,
    struct brw_cs_prog_data *prog_data = params->prog_data;
 
    const bool debug_enabled =
-      brw_should_print_shader(nir, params->base.debug_flag ?
-                                   params->base.debug_flag : DEBUG_CS,
-                                   params->base.source_hash);
+      brw_should_print_shader(nir, params->base.debug_flag ? params->base.debug_flag : DEBUG_CS,
+                              params->base.source_hash);
 
    brw_prog_data_init(&prog_data->base, &params->base);
    prog_data->uses_inline_data = brw_nir_uses_inline_data(nir) ||
@@ -184,8 +183,8 @@ brw_compile_cs(const struct brw_compiler *compiler,
                                              debug_enabled);
 
       const bool allow_spilling = simd == 0 ||
-         (!simd_state.compiled[simd - 1] && !brw_simd_should_compile(simd_state, simd - 1)) ||
-         nir->info.workgroup_size_variable;
+                                  (!simd_state.compiled[simd - 1] && !brw_simd_should_compile(simd_state, simd - 1)) ||
+                                  nir->info.workgroup_size_variable;
 
       if (devinfo->ver < 30 || nir->info.workgroup_size_variable) {
          const int first = brw_simd_first_compiled(simd_state);
@@ -229,12 +228,11 @@ brw_compile_cs(const struct brw_compiler *compiler,
       prog_data->prog_mask = 1 << selected_simd;
 
    brw_generator g(compiler, &params->base, &prog_data->base,
-                  MESA_SHADER_COMPUTE);
+                   MESA_SHADER_COMPUTE);
    if (unlikely(debug_enabled)) {
       char *name = ralloc_asprintf(params->base.mem_ctx,
                                    "%s compute shader %s",
-                                   nir->info.label ?
-                                   nir->info.label : "unnamed",
+                                   nir->info.label ? nir->info.label : "unnamed",
                                    nir->info.name);
       g.enable_debug(name);
    }

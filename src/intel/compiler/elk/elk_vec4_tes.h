@@ -34,17 +34,16 @@
 #ifdef __cplusplus
 namespace elk {
 
-class vec4_tes_visitor : public vec4_visitor
-{
-public:
+class vec4_tes_visitor : public vec4_visitor {
+ public:
    vec4_tes_visitor(const struct elk_compiler *compiler,
                     const struct elk_compile_params *params,
-                   const struct elk_tes_prog_key *key,
-                   struct elk_tes_prog_data *prog_data,
-                   const nir_shader *nir,
-                   bool debug_enabled);
+                    const struct elk_tes_prog_key *key,
+                    struct elk_tes_prog_data *prog_data,
+                    const nir_shader *nir,
+                    bool debug_enabled);
 
-protected:
+ protected:
    virtual void nir_emit_intrinsic(nir_intrinsic_instr *instr);
 
    virtual void setup_payload();
@@ -54,7 +53,7 @@ protected:
    virtual void emit_urb_write_header(int mrf);
    virtual vec4_instruction *emit_urb_write_opcode(bool complete);
 
-private:
+ private:
    src_reg input_read_header;
 };
 

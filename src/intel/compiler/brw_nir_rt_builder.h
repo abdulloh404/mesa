@@ -36,8 +36,7 @@
 #include "nir_format_convert.h"
 
 #define is_access_for_builder(b) \
-   ((b)->shader->info.stage == MESA_SHADER_FRAGMENT ? \
-    ACCESS_INCLUDE_HELPERS : 0)
+   ((b)->shader->info.stage == MESA_SHADER_FRAGMENT ? ACCESS_INCLUDE_HELPERS : 0)
 
 static inline nir_def *
 brw_nir_rt_load(nir_builder *b, nir_def *addr, unsigned align,
@@ -54,8 +53,7 @@ brw_nir_rt_store(nir_builder *b, nir_def *addr, unsigned align,
 {
    nir_build_store_global(b, value, addr,
                           .align_mul = align,
-                          .write_mask = (write_mask) &
-                                        BITFIELD_MASK(value->num_components),
+                          .write_mask = (write_mask)&BITFIELD_MASK(value->num_components),
                           .access = is_access_for_builder(b));
 }
 
@@ -83,9 +81,8 @@ brw_load_eu_thread_simd(nir_builder *b)
 static inline nir_def *
 brw_nir_rt_async_stack_id(nir_builder *b)
 {
-   return nir_iadd(b, nir_umul_32x16(b, nir_load_ray_num_dss_rt_stacks_intel(b),
-                                        brw_load_btd_dss_id(b)),
-                      nir_load_btd_stack_id_intel(b));
+   return nir_iadd(b, nir_umul_32x16(b, nir_load_ray_num_dss_rt_stacks_intel(b), brw_load_btd_dss_id(b)),
+                   nir_load_btd_stack_id_intel(b));
 }
 
 static inline nir_def *
@@ -105,7 +102,7 @@ brw_nir_rt_load_scratch(nir_builder *b, uint32_t offset, unsigned align,
    nir_def *addr =
       nir_iadd_imm(b, nir_load_scratch_base_ptr(b, 1, 64, 1), offset);
    return brw_nir_rt_load(b, addr, MIN2(align, BRW_BTD_STACK_ALIGN),
-                             num_components, bit_size);
+                          num_components, bit_size);
 }
 
 static inline void
@@ -156,7 +153,7 @@ brw_nir_num_rt_stacks(nir_builder *b,
                       const struct intel_device_info *devinfo)
 {
    return nir_imul_imm(b, nir_load_ray_num_dss_rt_stacks_intel(b),
-                          intel_device_info_dual_subslice_id_bound(devinfo));
+                       intel_device_info_dual_subslice_id_bound(devinfo));
 }
 
 static inline nir_def *
@@ -165,14 +162,12 @@ brw_nir_rt_sw_hotzone_addr(nir_builder *b,
 {
    nir_def *offset32 =
       nir_imul_imm(b, brw_nir_rt_async_stack_id(b),
-                      BRW_RT_SIZEOF_HOTZONE);
+                   BRW_RT_SIZEOF_HOTZONE);
 
-   offset32 = nir_iadd(b, offset32, nir_ineg(b,
-      nir_imul_imm(b, brw_nir_num_rt_stacks(b, devinfo),
-                      BRW_RT_SIZEOF_HOTZONE)));
+   offset32 = nir_iadd(b, offset32, nir_ineg(b, nir_imul_imm(b, brw_nir_num_rt_stacks(b, devinfo), BRW_RT_SIZEOF_HOTZONE)));
 
    return nir_iadd(b, nir_load_ray_base_mem_addr_intel(b),
-                      nir_i2i64(b, offset32));
+                   nir_i2i64(b, offset32));
 }
 
 static inline nir_def *
@@ -198,7 +193,7 @@ brw_nir_rt_sync_stack_addr(nir_builder *b,
       nir_imul(b,
                nir_iadd(b,
                         nir_imul(b, brw_load_btd_dss_id(b),
-                                    num_dss_rt_stacks),
+                                 num_dss_rt_stacks),
                         nir_iadd_imm(b, brw_nir_rt_sync_stack_id(b), 1)),
                nir_imm_int(b, BRW_RT_SIZEOF_RAY_QUERY));
    return nir_isub(b, base_mem_addr, nir_u2u64(b, offset32));
@@ -219,15 +214,15 @@ brw_nir_rt_stack_addr(nir_builder *b)
     */
    nir_def *offset32 =
       nir_imul(b, brw_nir_rt_async_stack_id(b),
-                  nir_load_ray_hw_stack_size_intel(b));
+               nir_load_ray_hw_stack_size_intel(b));
    return nir_iadd(b, nir_load_ray_base_mem_addr_intel(b),
-                      nir_u2u64(b, offset32));
+                   nir_u2u64(b, offset32));
 }
 
 static inline nir_def *
 brw_nir_rt_mem_hit_addr_from_addr(nir_builder *b,
-                        nir_def *stack_addr,
-                        bool committed)
+                                  nir_def *stack_addr,
+                                  bool committed)
 {
    return nir_iadd_imm(b, stack_addr, committed ? 0 : BRW_RT_SIZEOF_HIT_INFO);
 }
@@ -236,14 +231,14 @@ static inline nir_def *
 brw_nir_rt_mem_hit_addr(nir_builder *b, bool committed)
 {
    return nir_iadd_imm(b, brw_nir_rt_stack_addr(b),
-                          committed ? 0 : BRW_RT_SIZEOF_HIT_INFO);
+                       committed ? 0 : BRW_RT_SIZEOF_HIT_INFO);
 }
 
 static inline nir_def *
 brw_nir_rt_hit_attrib_data_addr(nir_builder *b)
 {
    return nir_iadd_imm(b, brw_nir_rt_stack_addr(b),
-                          BRW_RT_OFFSETOF_HIT_ATTRIB_DATA);
+                       BRW_RT_OFFSETOF_HIT_ATTRIB_DATA);
 }
 
 static inline nir_def *
@@ -271,12 +266,12 @@ brw_nir_rt_sw_stack_addr(nir_builder *b,
    nir_def *addr = nir_load_ray_base_mem_addr_intel(b);
 
    nir_def *offset32 = nir_imul(b, brw_nir_num_rt_stacks(b, devinfo),
-                                       nir_load_ray_hw_stack_size_intel(b));
+                                nir_load_ray_hw_stack_size_intel(b));
    addr = nir_iadd(b, addr, nir_u2u64(b, offset32));
 
    nir_def *offset_in_stack =
       nir_imul(b, nir_u2u64(b, brw_nir_rt_async_stack_id(b)),
-                  nir_u2u64(b, nir_load_ray_sw_stack_size_intel(b)));
+               nir_u2u64(b, nir_load_ray_sw_stack_size_intel(b)));
 
    return nir_iadd(b, addr, offset_in_stack);
 }
@@ -345,14 +340,14 @@ brw_nir_rt_load_globals_addr(nir_builder *b,
    } else {
       defs->hit_sbt_addr =
          nir_pack_64_2x32_split(b, nir_channel(b, data, 8),
-                                   nir_extract_i16(b, nir_channel(b, data, 9),
-                                                      nir_imm_int(b, 0)));
+                                nir_extract_i16(b, nir_channel(b, data, 9),
+                                                nir_imm_int(b, 0)));
       defs->hit_sbt_stride =
          nir_unpack_32_2x16_split_y(b, nir_channel(b, data, 9));
       defs->miss_sbt_addr =
          nir_pack_64_2x32_split(b, nir_channel(b, data, 10),
-                                   nir_extract_i16(b, nir_channel(b, data, 11),
-                                                      nir_imm_int(b, 0)));
+                                nir_extract_i16(b, nir_channel(b, data, 11),
+                                                nir_imm_int(b, 0)));
       defs->miss_sbt_stride =
          nir_unpack_32_2x16_split_y(b, nir_channel(b, data, 11));
    }
@@ -373,8 +368,8 @@ brw_nir_rt_load_globals_addr(nir_builder *b,
    } else {
       defs->call_sbt_addr =
          nir_pack_64_2x32_split(b, nir_channel(b, data, 0),
-                                   nir_extract_i16(b, nir_channel(b, data, 1),
-                                                      nir_imm_int(b, 0)));
+                                nir_extract_i16(b, nir_channel(b, data, 1),
+                                                nir_imm_int(b, 0)));
       defs->call_sbt_stride =
          nir_unpack_32_2x16_split_y(b, nir_channel(b, data, 1));
 
@@ -731,8 +726,8 @@ brw_nir_rt_generate_hit_addr(nir_builder *b, nir_def *stack_addr, nir_def *t_val
                nir_imm_float(b, 0.0f),
                nir_ior_imm(b,
                            nir_ior_imm(b, nir_channel(b, potential_hit_dwords_0_3, 3), 0x000e0000),
-                           (0x1 << 16)                     /* valid */ |
-                           (BRW_RT_BVH_LEVEL_OBJECT << 24) /* leaf_type */));
+                           (0x1 << 16) /* valid */ |
+                              (BRW_RT_BVH_LEVEL_OBJECT << 24) /* leaf_type */));
    brw_nir_rt_store(b, committed_addr, 16, committed_hit_dwords_0_3, 0xf /* write_mask */);
 
    /* Set:
@@ -774,20 +769,20 @@ brw_nir_rt_store_mem_ray_query_at_addr(nir_builder *b,
    assert_def_size(defs->orig, 3, 32);
    assert_def_size(defs->dir, 3, 32);
    brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 0), 16,
-      nir_vec4(b, nir_channel(b, defs->orig, 0),
-                  nir_channel(b, defs->orig, 1),
-                  nir_channel(b, defs->orig, 2),
-                  nir_channel(b, defs->dir, 0)),
-      ~0 /* write mask */);
+                    nir_vec4(b, nir_channel(b, defs->orig, 0),
+                             nir_channel(b, defs->orig, 1),
+                             nir_channel(b, defs->orig, 2),
+                             nir_channel(b, defs->dir, 0)),
+                    ~0 /* write mask */);
 
    assert_def_size(defs->t_near, 1, 32);
    assert_def_size(defs->t_far, 1, 32);
    brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 16), 16,
-      nir_vec4(b, nir_channel(b, defs->dir, 1),
-                  nir_channel(b, defs->dir, 2),
-                  defs->t_near,
-                  defs->t_far),
-      ~0 /* write mask */);
+                    nir_vec4(b, nir_channel(b, defs->dir, 1),
+                             nir_channel(b, defs->dir, 2),
+                             defs->t_near,
+                             defs->t_far),
+                    ~0 /* write mask */);
 
    /* leaf_ptr is optional */
    nir_def *inst_leaf_ptr;
@@ -803,33 +798,33 @@ brw_nir_rt_store_mem_ray_query_at_addr(nir_builder *b,
 
    if (devinfo->ver >= 30) {
       brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 32), 16,
-         nir_vec4(b, nir_unpack_64_2x32_split_x(b, defs->root_node_ptr),
-                     nir_unpack_64_2x32_split_y(b, defs->root_node_ptr),
-                     nir_unpack_64_2x32_split_x(b, inst_leaf_ptr),
-                     nir_unpack_64_2x32_split_y(b, inst_leaf_ptr)),
-         ~0 /* write mask */);
+                       nir_vec4(b, nir_unpack_64_2x32_split_x(b, defs->root_node_ptr),
+                                nir_unpack_64_2x32_split_y(b, defs->root_node_ptr),
+                                nir_unpack_64_2x32_split_x(b, inst_leaf_ptr),
+                                nir_unpack_64_2x32_split_y(b, inst_leaf_ptr)),
+                       ~0 /* write mask */);
 
       assert_def_size(defs->ray_mask, 1, 32);
       brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 48), 8,
-         nir_pack_32_2x16_split(b,
-            defs->ray_flags,
-            nir_unpack_32_2x16_split_x(b, defs->ray_mask)),
-         0x1 /* write mask */);
+                       nir_pack_32_2x16_split(b,
+                                              defs->ray_flags,
+                                              nir_unpack_32_2x16_split_x(b, defs->ray_mask)),
+                       0x1 /* write mask */);
    } else {
       brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 32), 16,
-         nir_vec2(b, nir_unpack_64_2x32_split_x(b, defs->root_node_ptr),
-                     nir_pack_32_2x16_split(b,
-                        nir_unpack_64_4x16_split_z(b, defs->root_node_ptr),
-                        defs->ray_flags)),
-         0x3 /* write mask */);
+                       nir_vec2(b, nir_unpack_64_2x32_split_x(b, defs->root_node_ptr),
+                                nir_pack_32_2x16_split(b,
+                                                       nir_unpack_64_4x16_split_z(b, defs->root_node_ptr),
+                                                       defs->ray_flags)),
+                       0x3 /* write mask */);
 
       assert_def_size(defs->ray_mask, 1, 32);
       brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 56), 8,
-         nir_vec2(b, nir_unpack_64_2x32_split_x(b, inst_leaf_ptr),
-                     nir_pack_32_2x16_split(b,
-                        nir_unpack_64_4x16_split_z(b, inst_leaf_ptr),
-                        nir_unpack_32_2x16_split_x(b, defs->ray_mask))),
-         ~0 /* write mask */);
+                       nir_vec2(b, nir_unpack_64_2x32_split_x(b, inst_leaf_ptr),
+                                nir_pack_32_2x16_split(b,
+                                                       nir_unpack_64_4x16_split_z(b, inst_leaf_ptr),
+                                                       nir_unpack_32_2x16_split_x(b, defs->ray_mask))),
+                       ~0 /* write mask */);
    }
 }
 
@@ -845,20 +840,20 @@ brw_nir_rt_store_mem_ray(nir_builder *b,
    assert_def_size(defs->orig, 3, 32);
    assert_def_size(defs->dir, 3, 32);
    brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 0), 16,
-      nir_vec4(b, nir_channel(b, defs->orig, 0),
-                  nir_channel(b, defs->orig, 1),
-                  nir_channel(b, defs->orig, 2),
-                  nir_channel(b, defs->dir, 0)),
-      ~0 /* write mask */);
+                    nir_vec4(b, nir_channel(b, defs->orig, 0),
+                             nir_channel(b, defs->orig, 1),
+                             nir_channel(b, defs->orig, 2),
+                             nir_channel(b, defs->dir, 0)),
+                    ~0 /* write mask */);
 
    assert_def_size(defs->t_near, 1, 32);
    assert_def_size(defs->t_far, 1, 32);
    brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 16), 16,
-      nir_vec4(b, nir_channel(b, defs->dir, 1),
-                  nir_channel(b, defs->dir, 2),
-                  defs->t_near,
-                  defs->t_far),
-      ~0 /* write mask */);
+                    nir_vec4(b, nir_channel(b, defs->dir, 1),
+                             nir_channel(b, defs->dir, 2),
+                             defs->t_near,
+                             defs->t_far),
+                    ~0 /* write mask */);
 
    /* leaf_ptr is optional */
    nir_def *inst_leaf_ptr;
@@ -874,55 +869,55 @@ brw_nir_rt_store_mem_ray(nir_builder *b,
 
    if (devinfo->ver >= 30) {
       brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 32), 16,
-         nir_vec4(b, nir_unpack_64_2x32_split_x(b, defs->root_node_ptr),
-                     nir_unpack_64_2x32_split_y(b, defs->root_node_ptr),
-                     nir_unpack_64_2x32_split_x(b, inst_leaf_ptr),
-                     nir_unpack_64_2x32_split_y(b, inst_leaf_ptr)),
-         ~0 /* write mask */);
+                       nir_vec4(b, nir_unpack_64_2x32_split_x(b, defs->root_node_ptr),
+                                nir_unpack_64_2x32_split_y(b, defs->root_node_ptr),
+                                nir_unpack_64_2x32_split_x(b, inst_leaf_ptr),
+                                nir_unpack_64_2x32_split_y(b, inst_leaf_ptr)),
+                       ~0 /* write mask */);
 
       assert_def_size(defs->ray_mask, 1, 32);
       assert_def_size(defs->miss_shader_index, 1, 16);
       assert_def_size(defs->shader_index_multiplier, 1, 32);
 
       nir_def *packed0 = nir_pack_32_2x16_split(b,
-                            defs->ray_flags,
-                            nir_unpack_32_2x16_split_x(b, defs->ray_mask));
+                                                defs->ray_flags,
+                                                nir_unpack_32_2x16_split_x(b, defs->ray_mask));
       /* internalRayFlags are not used at the moment */
       nir_def *packed1 = nir_pack_32_2x16_split(b,
-                            defs->miss_shader_index,
-                            nir_unpack_32_2x16_split_x(b, defs->shader_index_multiplier));
+                                                defs->miss_shader_index,
+                                                nir_unpack_32_2x16_split_x(b, defs->shader_index_multiplier));
       brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 48), 16,
-         nir_vec3(b, packed0, defs->hit_group_index, packed1),
-         0x7 /* write mask */);
+                       nir_vec3(b, packed0, defs->hit_group_index, packed1),
+                       0x7 /* write mask */);
    } else {
       assert_def_size(defs->hit_group_sr_base_ptr, 1, 64);
       assert_def_size(defs->hit_group_sr_stride, 1, 16);
       brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 32), 16,
-         nir_vec4(b, nir_unpack_64_2x32_split_x(b, defs->root_node_ptr),
-                     nir_pack_32_2x16_split(b,
-                        nir_unpack_64_4x16_split_z(b, defs->root_node_ptr),
-                        defs->ray_flags),
-                     nir_unpack_64_2x32_split_x(b, defs->hit_group_sr_base_ptr),
-                     nir_pack_32_2x16_split(b,
-                        nir_unpack_64_4x16_split_z(b, defs->hit_group_sr_base_ptr),
-                        defs->hit_group_sr_stride)),
-         ~0 /* write mask */);
+                       nir_vec4(b, nir_unpack_64_2x32_split_x(b, defs->root_node_ptr),
+                                nir_pack_32_2x16_split(b,
+                                                       nir_unpack_64_4x16_split_z(b, defs->root_node_ptr),
+                                                       defs->ray_flags),
+                                nir_unpack_64_2x32_split_x(b, defs->hit_group_sr_base_ptr),
+                                nir_pack_32_2x16_split(b,
+                                                       nir_unpack_64_4x16_split_z(b, defs->hit_group_sr_base_ptr),
+                                                       defs->hit_group_sr_stride)),
+                       ~0 /* write mask */);
 
       assert_def_size(defs->miss_sr_ptr, 1, 64);
       assert_def_size(defs->shader_index_multiplier, 1, 32);
       assert_def_size(defs->ray_mask, 1, 32);
       brw_nir_rt_store(b, nir_iadd_imm(b, ray_addr, 48), 16,
-         nir_vec4(b, nir_unpack_64_2x32_split_x(b, defs->miss_sr_ptr),
-                     nir_pack_32_2x16_split(b,
-                        nir_unpack_64_4x16_split_z(b, defs->miss_sr_ptr),
-                        nir_unpack_32_2x16_split_x(b,
-                           nir_ishl(b, defs->shader_index_multiplier,
-                                       nir_imm_int(b, 8)))),
-                     nir_unpack_64_2x32_split_x(b, inst_leaf_ptr),
-                     nir_pack_32_2x16_split(b,
-                        nir_unpack_64_4x16_split_z(b, inst_leaf_ptr),
-                        nir_unpack_32_2x16_split_x(b, defs->ray_mask))),
-         ~0 /* write mask */);
+                       nir_vec4(b, nir_unpack_64_2x32_split_x(b, defs->miss_sr_ptr),
+                                nir_pack_32_2x16_split(b,
+                                                       nir_unpack_64_4x16_split_z(b, defs->miss_sr_ptr),
+                                                       nir_unpack_32_2x16_split_x(b,
+                                                                                  nir_ishl(b, defs->shader_index_multiplier,
+                                                                                           nir_imm_int(b, 8)))),
+                                nir_unpack_64_2x32_split_x(b, inst_leaf_ptr),
+                                nir_pack_32_2x16_split(b,
+                                                       nir_unpack_64_4x16_split_z(b, inst_leaf_ptr),
+                                                       nir_unpack_32_2x16_split_x(b, defs->ray_mask))),
+                       ~0 /* write mask */);
    }
 }
 
@@ -986,7 +981,7 @@ brw_nir_rt_load_mem_ray_from_addr(nir_builder *b,
    nir_def *ray_addr = brw_nir_rt_mem_ray_addr(b, ray_base_addr, bvh_level);
 
    nir_def *data[4] = {
-      brw_nir_rt_load(b, nir_iadd_imm(b, ray_addr,  0), 16, 4, 32),
+      brw_nir_rt_load(b, nir_iadd_imm(b, ray_addr, 0), 16, 4, 32),
       brw_nir_rt_load(b, nir_iadd_imm(b, ray_addr, 16), 16, 4, 32),
       brw_nir_rt_load(b, nir_iadd_imm(b, ray_addr, 32), 16, 4, 32),
       brw_nir_rt_load(b, nir_iadd_imm(b, ray_addr, 48), 16, 4, 32),
@@ -994,18 +989,18 @@ brw_nir_rt_load_mem_ray_from_addr(nir_builder *b,
 
    defs->orig = nir_trim_vector(b, data[0], 3);
    defs->dir = nir_vec3(b, nir_channel(b, data[0], 3),
-                           nir_channel(b, data[1], 0),
-                           nir_channel(b, data[1], 1));
+                        nir_channel(b, data[1], 0),
+                        nir_channel(b, data[1], 1));
    defs->t_near = nir_channel(b, data[1], 2);
    defs->t_far = nir_channel(b, data[1], 3);
 
    if (devinfo->ver >= 30) {
       defs->root_node_ptr =
          nir_pack_64_2x32_split(b, nir_channel(b, data[2], 0),
-                                   nir_channel(b, data[2], 1));
+                                nir_channel(b, data[2], 1));
       defs->inst_leaf_ptr =
          nir_pack_64_2x32_split(b, nir_channel(b, data[2], 2),
-                                   nir_channel(b, data[2], 3));
+                                nir_channel(b, data[2], 3));
       defs->ray_flags =
          nir_unpack_32_2x16_split_x(b, nir_channel(b, data[3], 0));
       defs->ray_mask =
@@ -1021,26 +1016,26 @@ brw_nir_rt_load_mem_ray_from_addr(nir_builder *b,
       defs->root_node_ptr =
          nir_pack_64_2x32_split(b, nir_channel(b, data[2], 0),
                                 nir_extract_i16(b, nir_channel(b, data[2], 1),
-                                                   nir_imm_int(b, 0)));
+                                                nir_imm_int(b, 0)));
       defs->ray_flags =
          nir_unpack_32_2x16_split_y(b, nir_channel(b, data[2], 1));
       defs->hit_group_sr_base_ptr =
          nir_pack_64_2x32_split(b, nir_channel(b, data[2], 2),
                                 nir_extract_i16(b, nir_channel(b, data[2], 3),
-                                                   nir_imm_int(b, 0)));
+                                                nir_imm_int(b, 0)));
       defs->hit_group_sr_stride =
          nir_unpack_32_2x16_split_y(b, nir_channel(b, data[2], 3));
       defs->miss_sr_ptr =
          nir_pack_64_2x32_split(b, nir_channel(b, data[3], 0),
                                 nir_extract_i16(b, nir_channel(b, data[3], 1),
-                                                   nir_imm_int(b, 0)));
+                                                nir_imm_int(b, 0)));
       defs->shader_index_multiplier =
          nir_ushr(b, nir_unpack_32_2x16_split_y(b, nir_channel(b, data[3], 1)),
-                     nir_imm_int(b, 8));
+                  nir_imm_int(b, 8));
       defs->inst_leaf_ptr =
          nir_pack_64_2x32_split(b, nir_channel(b, data[3], 2),
                                 nir_extract_i16(b, nir_channel(b, data[3], 3),
-                                                   nir_imm_int(b, 0)));
+                                                nir_imm_int(b, 0)));
       defs->ray_mask =
          nir_unpack_32_2x16_split_y(b, nir_channel(b, data[3], 3));
    }
@@ -1135,7 +1130,7 @@ brw_nir_rt_load_primitive_id_from_hit(nir_builder *b,
    if (!is_procedural) {
       is_procedural =
          nir_ieq_imm(b, defs->leaf_type,
-                        BRW_RT_BVH_NODE_TYPE_PROCEDURAL);
+                     BRW_RT_BVH_NODE_TYPE_PROCEDURAL);
    }
 
    nir_def *prim_id_proc, *prim_id_quad;
@@ -1144,8 +1139,7 @@ brw_nir_rt_load_primitive_id_from_hit(nir_builder *b,
       /* For procedural leafs, the index is in dw[3]. */
       nir_def *offset =
          nir_iadd_imm(b, nir_ishl_imm(b, defs->prim_leaf_index, 2), 12);
-      prim_id_proc = nir_load_global(b, nir_iadd(b, defs->prim_leaf_ptr,
-                                                 nir_u2u64(b, offset)),
+      prim_id_proc = nir_load_global(b, nir_iadd(b, defs->prim_leaf_ptr, nir_u2u64(b, offset)),
                                      4, /* align */ 1, 32);
    }
    nir_push_else(b, NULL);

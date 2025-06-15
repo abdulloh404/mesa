@@ -31,21 +31,39 @@
 static const struct intel_gfx_info {
    const char *name;
 } gfx_names[] = {
-   { "brw", },
-   { "g4x", },
-   { "ilk", },
-   { "snb", },
-   { "ivb", },
-   { "hsw", },
-   { "byt", },
-   { "bdw", },
-   { "chv", },
+   {
+      "brw",
+   },
+   {
+      "g4x",
+   },
+   {
+      "ilk",
+   },
+   {
+      "snb",
+   },
+   {
+      "ivb",
+   },
+   {
+      "hsw",
+   },
+   {
+      "byt",
+   },
+   {
+      "bdw",
+   },
+   {
+      "chv",
+   },
 };
 
-class validation_test: public ::testing::TestWithParam<struct intel_gfx_info> {
+class validation_test : public ::testing::TestWithParam<struct intel_gfx_info> {
    virtual void SetUp();
 
-public:
+ public:
    validation_test();
    virtual ~validation_test();
 
@@ -65,7 +83,8 @@ validation_test::~validation_test()
    ralloc_free(p);
 }
 
-void validation_test::SetUp()
+void
+validation_test::SetUp()
 {
    struct intel_gfx_info info = GetParam();
    int devid = intel_device_name_to_pci_device_id(info.name);
@@ -80,7 +99,8 @@ void validation_test::SetUp()
 struct gfx_name {
    template <class ParamType>
    std::string
-   operator()(const ::testing::TestParamInfo<ParamType>& info) const {
+   operator()(const ::testing::TestParamInfo<ParamType> &info) const
+   {
       return info.param.name;
    }
 };
@@ -88,8 +108,7 @@ struct gfx_name {
 INSTANTIATE_TEST_SUITE_P(
    eu_assembly, validation_test,
    ::testing::ValuesIn(gfx_names),
-   gfx_name()
-);
+   gfx_name());
 
 static bool
 validate(struct elk_codegen *p)
@@ -113,11 +132,11 @@ validate(struct elk_codegen *p)
    return ret;
 }
 
-#define last_inst    (&p->store[p->nr_insn - 1])
-#define g0           elk_vec8_grf(0, 0)
-#define acc0         elk_acc_reg(8)
-#define null         elk_null_reg()
-#define zero         elk_imm_f(0.0f)
+#define last_inst (&p->store[p->nr_insn - 1])
+#define g0        elk_vec8_grf(0, 0)
+#define acc0      elk_acc_reg(8)
+#define null      elk_null_reg()
+#define zero      elk_imm_f(0.0f)
 
 static void
 clear_instructions(struct elk_codegen *p)
@@ -192,15 +211,15 @@ TEST_P(validation_test, invalid_exec_size_encoding)
       enum elk_execution_size exec_size;
       bool expected_result;
    } test_case[] = {
-      { ELK_EXECUTE_1,      true  },
-      { ELK_EXECUTE_2,      true  },
-      { ELK_EXECUTE_4,      true  },
-      { ELK_EXECUTE_8,      true  },
-      { ELK_EXECUTE_16,     true  },
-      { ELK_EXECUTE_32,     true  },
+      {ELK_EXECUTE_1, true},
+      {ELK_EXECUTE_2, true},
+      {ELK_EXECUTE_4, true},
+      {ELK_EXECUTE_8, true},
+      {ELK_EXECUTE_16, true},
+      {ELK_EXECUTE_32, true},
 
-      { (enum elk_execution_size)((int)ELK_EXECUTE_32 + 1), false },
-      { (enum elk_execution_size)((int)ELK_EXECUTE_32 + 2), false },
+      {(enum elk_execution_size)((int)ELK_EXECUTE_32 + 1), false},
+      {(enum elk_execution_size)((int)ELK_EXECUTE_32 + 2), false},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(test_case); i++) {
@@ -277,21 +296,21 @@ TEST_P(validation_test, invalid_type_encoding)
          enum elk_reg_type type;
          bool expected_result;
       } test_case[] = {
-         { ELK_REGISTER_TYPE_NF, devinfo.ver == 11 && file != IMM },
-         { ELK_REGISTER_TYPE_DF, devinfo.has_64bit_float && (devinfo.ver >= 8 || file != IMM) },
-         { ELK_REGISTER_TYPE_F,  true },
-         { ELK_REGISTER_TYPE_HF, devinfo.ver >= 8 },
-         { ELK_REGISTER_TYPE_VF, file == IMM },
-         { ELK_REGISTER_TYPE_Q,  devinfo.has_64bit_int },
-         { ELK_REGISTER_TYPE_UQ, devinfo.has_64bit_int },
-         { ELK_REGISTER_TYPE_D,  true },
-         { ELK_REGISTER_TYPE_UD, true },
-         { ELK_REGISTER_TYPE_W,  true },
-         { ELK_REGISTER_TYPE_UW, true },
-         { ELK_REGISTER_TYPE_B,  file == FIXED_GRF },
-         { ELK_REGISTER_TYPE_UB, file == FIXED_GRF },
-         { ELK_REGISTER_TYPE_V,  file == IMM },
-         { ELK_REGISTER_TYPE_UV, devinfo.ver >= 6 && file == IMM },
+         {ELK_REGISTER_TYPE_NF, devinfo.ver == 11 && file != IMM},
+         {ELK_REGISTER_TYPE_DF, devinfo.has_64bit_float && (devinfo.ver >= 8 || file != IMM)},
+         {ELK_REGISTER_TYPE_F, true},
+         {ELK_REGISTER_TYPE_HF, devinfo.ver >= 8},
+         {ELK_REGISTER_TYPE_VF, file == IMM},
+         {ELK_REGISTER_TYPE_Q, devinfo.has_64bit_int},
+         {ELK_REGISTER_TYPE_UQ, devinfo.has_64bit_int},
+         {ELK_REGISTER_TYPE_D, true},
+         {ELK_REGISTER_TYPE_UD, true},
+         {ELK_REGISTER_TYPE_W, true},
+         {ELK_REGISTER_TYPE_UW, true},
+         {ELK_REGISTER_TYPE_B, file == FIXED_GRF},
+         {ELK_REGISTER_TYPE_UB, file == FIXED_GRF},
+         {ELK_REGISTER_TYPE_V, file == IMM},
+         {ELK_REGISTER_TYPE_UV, devinfo.ver >= 6 && file == IMM},
       };
 
       /* Initially assume all hardware encodings are invalid */
@@ -347,7 +366,7 @@ TEST_P(validation_test, invalid_type_encoding)
        * encodings are rejected by the validator.
        */
       int e;
-      BITSET_FOREACH_SET(e, invalid_encodings, num_encodings) {
+      BITSET_FOREACH_SET (e, invalid_encodings, num_encodings) {
          if (file == FIXED_GRF) {
             elk_MOV(p, g0, g0);
             elk_inst_set_src0_vstride(&devinfo, last_inst, ELK_VERTICAL_STRIDE_4);
@@ -387,11 +406,11 @@ TEST_P(validation_test, invalid_type_encoding_3src_a16)
       enum elk_reg_type type;
       bool expected_result;
    } test_case[] = {
-      { ELK_REGISTER_TYPE_DF, devinfo.ver >= 7  },
-      { ELK_REGISTER_TYPE_F,  true },
-      { ELK_REGISTER_TYPE_HF, devinfo.ver >= 8  },
-      { ELK_REGISTER_TYPE_D,  devinfo.ver >= 7  },
-      { ELK_REGISTER_TYPE_UD, devinfo.ver >= 7  },
+      {ELK_REGISTER_TYPE_DF, devinfo.ver >= 7},
+      {ELK_REGISTER_TYPE_F, true},
+      {ELK_REGISTER_TYPE_HF, devinfo.ver >= 8},
+      {ELK_REGISTER_TYPE_D, devinfo.ver >= 7},
+      {ELK_REGISTER_TYPE_UD, devinfo.ver >= 7},
    };
 
    /* Initially assume all hardware encodings are invalid */
@@ -427,7 +446,7 @@ TEST_P(validation_test, invalid_type_encoding_3src_a16)
     * encodings are rejected by the validator.
     */
    int e;
-   BITSET_FOREACH_SET(e, invalid_encodings, num_encodings) {
+   BITSET_FOREACH_SET (e, invalid_encodings, num_encodings) {
       for (unsigned i = 0; i < 2; i++) {
          if (i == 0) {
             elk_MAD(p, g0, g0, g0, g0);
@@ -458,8 +477,8 @@ TEST_P(validation_test, 3src_inst_access_mode)
       unsigned mode;
       bool expected_result;
    } test_case[] = {
-      { ELK_ALIGN_1,  false},
-      { ELK_ALIGN_16, true },
+      {ELK_ALIGN_1, false},
+      {ELK_ALIGN_16, true},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(test_case); i++) {
@@ -713,14 +732,14 @@ TEST_P(validation_test, vstride_on_align16_must_be_0_or_4)
       enum elk_vertical_stride vstride;
       bool expected_result;
    } vstride[] = {
-      { ELK_VERTICAL_STRIDE_0, true },
-      { ELK_VERTICAL_STRIDE_1, false },
-      { ELK_VERTICAL_STRIDE_2, devinfo.verx10 >= 75 },
-      { ELK_VERTICAL_STRIDE_4, true },
-      { ELK_VERTICAL_STRIDE_8, false },
-      { ELK_VERTICAL_STRIDE_16, false },
-      { ELK_VERTICAL_STRIDE_32, false },
-      { ELK_VERTICAL_STRIDE_ONE_DIMENSIONAL, false },
+      {ELK_VERTICAL_STRIDE_0, true},
+      {ELK_VERTICAL_STRIDE_1, false},
+      {ELK_VERTICAL_STRIDE_2, devinfo.verx10 >= 75},
+      {ELK_VERTICAL_STRIDE_4, true},
+      {ELK_VERTICAL_STRIDE_8, false},
+      {ELK_VERTICAL_STRIDE_16, false},
+      {ELK_VERTICAL_STRIDE_32, false},
+      {ELK_VERTICAL_STRIDE_ONE_DIMENSIONAL, false},
    };
 
    elk_set_default_access_mode(p, ELK_ALIGN_16);
@@ -916,7 +935,7 @@ TEST_P(validation_test, two_src_two_dst_source_offsets_must_be_same)
    elk_inst_set_src1_width(&devinfo, last_inst, ELK_WIDTH_4);
    elk_inst_set_src1_hstride(&devinfo, last_inst, ELK_HORIZONTAL_STRIDE_1);
 
-  if (devinfo.ver <= 7) {
+   if (devinfo.ver <= 7) {
       EXPECT_FALSE(validate(p));
    } else {
       EXPECT_TRUE(validate(p));
@@ -1063,30 +1082,30 @@ TEST_P(validation_test, packed_byte_destination)
       bool neg, abs, sat;
       bool expected_result;
    } move[] = {
-      { ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UB, 0, 0, 0, true },
-      { ELK_REGISTER_TYPE_B , ELK_REGISTER_TYPE_B , 0, 0, 0, true },
-      { ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_B , 0, 0, 0, true },
-      { ELK_REGISTER_TYPE_B , ELK_REGISTER_TYPE_UB, 0, 0, 0, true },
+      {ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UB, 0, 0, 0, true},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_B, 0, 0, 0, true},
+      {ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_B, 0, 0, 0, true},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_UB, 0, 0, 0, true},
 
-      { ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UB, 1, 0, 0, false },
-      { ELK_REGISTER_TYPE_B , ELK_REGISTER_TYPE_B , 1, 0, 0, false },
-      { ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_B , 1, 0, 0, false },
-      { ELK_REGISTER_TYPE_B , ELK_REGISTER_TYPE_UB, 1, 0, 0, false },
+      {ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UB, 1, 0, 0, false},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_B, 1, 0, 0, false},
+      {ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_B, 1, 0, 0, false},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_UB, 1, 0, 0, false},
 
-      { ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UB, 0, 1, 0, false },
-      { ELK_REGISTER_TYPE_B , ELK_REGISTER_TYPE_B , 0, 1, 0, false },
-      { ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_B , 0, 1, 0, false },
-      { ELK_REGISTER_TYPE_B , ELK_REGISTER_TYPE_UB, 0, 1, 0, false },
+      {ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UB, 0, 1, 0, false},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_B, 0, 1, 0, false},
+      {ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_B, 0, 1, 0, false},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_UB, 0, 1, 0, false},
 
-      { ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UB, 0, 0, 1, false },
-      { ELK_REGISTER_TYPE_B , ELK_REGISTER_TYPE_B , 0, 0, 1, false },
-      { ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_B , 0, 0, 1, false },
-      { ELK_REGISTER_TYPE_B , ELK_REGISTER_TYPE_UB, 0, 0, 1, false },
+      {ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UB, 0, 0, 1, false},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_B, 0, 0, 1, false},
+      {ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_B, 0, 0, 1, false},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_UB, 0, 0, 1, false},
 
-      { ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UW, 0, 0, 0, false },
-      { ELK_REGISTER_TYPE_B , ELK_REGISTER_TYPE_W , 0, 0, 0, false },
-      { ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UD, 0, 0, 0, false },
-      { ELK_REGISTER_TYPE_B , ELK_REGISTER_TYPE_D , 0, 0, 0, false },
+      {ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UW, 0, 0, 0, false},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_W, 0, 0, 0, false},
+      {ELK_REGISTER_TYPE_UB, ELK_REGISTER_TYPE_UD, 0, 0, 0, false},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_D, 0, 0, 0, false},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(move); i++) {
@@ -1101,8 +1120,8 @@ TEST_P(validation_test, packed_byte_destination)
    }
 
    elk_SEL(p, retype(g0, ELK_REGISTER_TYPE_UB),
-              retype(g0, ELK_REGISTER_TYPE_UB),
-              retype(g0, ELK_REGISTER_TYPE_UB));
+           retype(g0, ELK_REGISTER_TYPE_UB),
+           retype(g0, ELK_REGISTER_TYPE_UB));
    elk_inst_set_pred_control(&devinfo, last_inst, ELK_PREDICATE_NORMAL);
 
    EXPECT_FALSE(validate(p));
@@ -1110,8 +1129,8 @@ TEST_P(validation_test, packed_byte_destination)
    clear_instructions(p);
 
    elk_SEL(p, retype(g0, ELK_REGISTER_TYPE_B),
-              retype(g0, ELK_REGISTER_TYPE_B),
-              retype(g0, ELK_REGISTER_TYPE_B));
+           retype(g0, ELK_REGISTER_TYPE_B),
+           retype(g0, ELK_REGISTER_TYPE_B));
    elk_inst_set_pred_control(&devinfo, last_inst, ELK_PREDICATE_NORMAL);
 
    EXPECT_FALSE(validate(p));
@@ -1120,8 +1139,8 @@ TEST_P(validation_test, packed_byte_destination)
 TEST_P(validation_test, byte_destination_relaxed_alignment)
 {
    elk_SEL(p, retype(g0, ELK_REGISTER_TYPE_B),
-              retype(g0, ELK_REGISTER_TYPE_W),
-              retype(g0, ELK_REGISTER_TYPE_W));
+           retype(g0, ELK_REGISTER_TYPE_W),
+           retype(g0, ELK_REGISTER_TYPE_W));
    elk_inst_set_pred_control(&devinfo, last_inst, ELK_PREDICATE_NORMAL);
    elk_inst_set_dst_hstride(&devinfo, last_inst, ELK_HORIZONTAL_STRIDE_2);
 
@@ -1130,8 +1149,8 @@ TEST_P(validation_test, byte_destination_relaxed_alignment)
    clear_instructions(p);
 
    elk_SEL(p, retype(g0, ELK_REGISTER_TYPE_B),
-              retype(g0, ELK_REGISTER_TYPE_W),
-              retype(g0, ELK_REGISTER_TYPE_W));
+           retype(g0, ELK_REGISTER_TYPE_W),
+           retype(g0, ELK_REGISTER_TYPE_W));
    elk_inst_set_pred_control(&devinfo, last_inst, ELK_PREDICATE_NORMAL);
    elk_inst_set_dst_hstride(&devinfo, last_inst, ELK_HORIZONTAL_STRIDE_2);
    elk_inst_set_dst_da1_subreg_nr(&devinfo, last_inst, 1);
@@ -1151,32 +1170,32 @@ TEST_P(validation_test, byte_64bit_conversion)
       unsigned dst_stride;
       bool expected_result;
    } inst[] = {
-#define INST(dst_type, src_type, dst_stride, expected_result)             \
-      {                                                                   \
-         ELK_REGISTER_TYPE_##dst_type,                                    \
-         ELK_REGISTER_TYPE_##src_type,                                    \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                              \
-         expected_result,                                                 \
-      }
+#define INST(dst_type, src_type, dst_stride, expected_result) \
+   {                                                          \
+      ELK_REGISTER_TYPE_##dst_type,                           \
+      ELK_REGISTER_TYPE_##src_type,                           \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                     \
+      expected_result,                                        \
+   }
 
-      INST(B,   Q, 1, false),
-      INST(B,  UQ, 1, false),
-      INST(B,  DF, 1, false),
-      INST(UB,  Q, 1, false),
+      INST(B, Q, 1, false),
+      INST(B, UQ, 1, false),
+      INST(B, DF, 1, false),
+      INST(UB, Q, 1, false),
       INST(UB, UQ, 1, false),
       INST(UB, DF, 1, false),
 
-      INST(B,   Q, 2, false),
-      INST(B,  UQ, 2, false),
-      INST(B , DF, 2, false),
-      INST(UB,  Q, 2, false),
+      INST(B, Q, 2, false),
+      INST(B, UQ, 2, false),
+      INST(B, DF, 2, false),
+      INST(UB, Q, 2, false),
       INST(UB, UQ, 2, false),
       INST(UB, DF, 2, false),
 
-      INST(B,   Q, 4, false),
-      INST(B,  UQ, 4, false),
-      INST(B,  DF, 4, false),
-      INST(UB,  Q, 4, false),
+      INST(B, Q, 4, false),
+      INST(B, UQ, 4, false),
+      INST(B, DF, 4, false),
+      INST(UB, Q, 4, false),
       INST(UB, UQ, 4, false),
       INST(UB, DF, 4, false),
 
@@ -1214,63 +1233,63 @@ TEST_P(validation_test, half_float_conversion)
       bool expected_result_bdw;
       bool expected_result_chv;
    } inst[] = {
-#define INST(dst_type, src_type, dst_stride, dst_subnr,                     \
-             expected_result_bdw, expected_result_chv)                      \
-      {                                                                     \
-         ELK_REGISTER_TYPE_##dst_type,                                      \
-         ELK_REGISTER_TYPE_##src_type,                                      \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                                \
-         dst_subnr,                                                         \
-         expected_result_bdw,                                               \
-         expected_result_chv,                                               \
-      }
+#define INST(dst_type, src_type, dst_stride, dst_subnr, \
+             expected_result_bdw, expected_result_chv)  \
+   {                                                    \
+      ELK_REGISTER_TYPE_##dst_type,                     \
+      ELK_REGISTER_TYPE_##src_type,                     \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,               \
+      dst_subnr,                                        \
+      expected_result_bdw,                              \
+      expected_result_chv,                              \
+   }
 
       /* MOV to half-float destination */
-      INST(HF,  B, 1, 0, false, false), /* 0 */
-      INST(HF,  W, 1, 0, false, false),
-      INST(HF, HF, 1, 0, true,  true),
-      INST(HF, HF, 1, 2, true,  true),
-      INST(HF,  D, 1, 0, false, false),
-      INST(HF,  F, 1, 0, false, true),
-      INST(HF,  Q, 1, 0, false, false),
-      INST(HF,  B, 2, 0, true,  true),
-      INST(HF,  B, 2, 2, false, false),
-      INST(HF,  W, 2, 0, true,  true),
-      INST(HF,  W, 2, 2, false, false), /* 10 */
-      INST(HF, HF, 2, 0, true,  true),
-      INST(HF, HF, 2, 2, true,  true),
-      INST(HF,  D, 2, 0, true,  true),
-      INST(HF,  D, 2, 2, false, false),
-      INST(HF,  F, 2, 0, true,  true),
-      INST(HF,  F, 2, 2, false, true),
-      INST(HF,  Q, 2, 0, false, false),
+      INST(HF, B, 1, 0, false, false), /* 0 */
+      INST(HF, W, 1, 0, false, false),
+      INST(HF, HF, 1, 0, true, true),
+      INST(HF, HF, 1, 2, true, true),
+      INST(HF, D, 1, 0, false, false),
+      INST(HF, F, 1, 0, false, true),
+      INST(HF, Q, 1, 0, false, false),
+      INST(HF, B, 2, 0, true, true),
+      INST(HF, B, 2, 2, false, false),
+      INST(HF, W, 2, 0, true, true),
+      INST(HF, W, 2, 2, false, false), /* 10 */
+      INST(HF, HF, 2, 0, true, true),
+      INST(HF, HF, 2, 2, true, true),
+      INST(HF, D, 2, 0, true, true),
+      INST(HF, D, 2, 2, false, false),
+      INST(HF, F, 2, 0, true, true),
+      INST(HF, F, 2, 2, false, true),
+      INST(HF, Q, 2, 0, false, false),
       INST(HF, DF, 2, 0, false, false),
-      INST(HF,  B, 4, 0, false, false),
-      INST(HF,  W, 4, 0, false, false), /* 20 */
-      INST(HF, HF, 4, 0, true,  true),
-      INST(HF, HF, 4, 2, true,  true),
-      INST(HF,  D, 4, 0, false, false),
-      INST(HF,  F, 4, 0, false, false),
-      INST(HF,  Q, 4, 0, false, false),
+      INST(HF, B, 4, 0, false, false),
+      INST(HF, W, 4, 0, false, false), /* 20 */
+      INST(HF, HF, 4, 0, true, true),
+      INST(HF, HF, 4, 2, true, true),
+      INST(HF, D, 4, 0, false, false),
+      INST(HF, F, 4, 0, false, false),
+      INST(HF, Q, 4, 0, false, false),
       INST(HF, DF, 4, 0, false, false),
 
       /* MOV from half-float source */
-      INST( B, HF, 1, 0, false, false),
-      INST( W, HF, 1, 0, false, false),
-      INST( D, HF, 1, 0, true,  true),
-      INST( D, HF, 1, 4, true,  true),  /* 30 */
-      INST( F, HF, 1, 0, true,  true),
-      INST( F, HF, 1, 4, true,  true),
-      INST( Q, HF, 1, 0, false, false),
+      INST(B, HF, 1, 0, false, false),
+      INST(W, HF, 1, 0, false, false),
+      INST(D, HF, 1, 0, true, true),
+      INST(D, HF, 1, 4, true, true), /* 30 */
+      INST(F, HF, 1, 0, true, true),
+      INST(F, HF, 1, 4, true, true),
+      INST(Q, HF, 1, 0, false, false),
       INST(DF, HF, 1, 0, false, false),
-      INST( B, HF, 2, 0, false, false),
-      INST( W, HF, 2, 0, true,  true),
-      INST( W, HF, 2, 2, false, false),
-      INST( D, HF, 2, 0, false, false),
-      INST( F, HF, 2, 0, true,  true),
-      INST( B, HF, 4, 0, true,  true),  /* 40 */
-      INST( B, HF, 4, 1, false, false),
-      INST( W, HF, 4, 0, false, false),
+      INST(B, HF, 2, 0, false, false),
+      INST(W, HF, 2, 0, true, true),
+      INST(W, HF, 2, 2, false, false),
+      INST(D, HF, 2, 0, false, false),
+      INST(F, HF, 2, 0, true, true),
+      INST(B, HF, 4, 0, true, true), /* 40 */
+      INST(B, HF, 4, 1, false, false),
+      INST(W, HF, 4, 0, false, false),
 
 #undef INST
    };
@@ -1309,11 +1328,9 @@ TEST_P(validation_test, half_float_conversion)
       }
 
       if (devinfo.platform == INTEL_PLATFORM_CHV) {
-         EXPECT_EQ(inst[i].expected_result_chv, validate(p)) <<
-            "Failing test is: " << i;
+         EXPECT_EQ(inst[i].expected_result_chv, validate(p)) << "Failing test is: " << i;
       } else {
-         EXPECT_EQ(inst[i].expected_result_bdw, validate(p)) <<
-            "Failing test is: " << i;
+         EXPECT_EQ(inst[i].expected_result_bdw, validate(p)) << "Failing test is: " << i;
       }
 
       clear_instructions(p);
@@ -1332,38 +1349,38 @@ TEST_P(validation_test, mixed_float_source_indirect_addressing)
       bool expected_result;
       bool gfx125_expected_result;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type,                              \
-             dst_stride, dst_indirect, src0_indirect, expected_result,    \
-             gfx125_expected_result)                                      \
-      {                                                                   \
-         ELK_REGISTER_TYPE_##dst_type,                                    \
-         ELK_REGISTER_TYPE_##src0_type,                                   \
-         ELK_REGISTER_TYPE_##src1_type,                                   \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                              \
-         dst_indirect,                                                    \
-         src0_indirect,                                                   \
-         expected_result,                                                 \
-         gfx125_expected_result,                                          \
-      }
+#define INST(dst_type, src0_type, src1_type,                           \
+             dst_stride, dst_indirect, src0_indirect, expected_result, \
+             gfx125_expected_result)                                   \
+   {                                                                   \
+      ELK_REGISTER_TYPE_##dst_type,                                    \
+      ELK_REGISTER_TYPE_##src0_type,                                   \
+      ELK_REGISTER_TYPE_##src1_type,                                   \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                              \
+      dst_indirect,                                                    \
+      src0_indirect,                                                   \
+      expected_result,                                                 \
+      gfx125_expected_result,                                          \
+   }
 
       /* Source and dest are mixed float: indirect src addressing not allowed */
-      INST(HF,  F,  F, 2, false, false, true,  true),
-      INST(HF,  F,  F, 2, true,  false, true,  true),
-      INST(HF,  F,  F, 2, false, true,  false, false),
-      INST(HF,  F,  F, 2, true,  true,  false, false),
-      INST( F, HF,  F, 1, false, false, true,  false),
-      INST( F, HF,  F, 1, true,  false, true,  false),
-      INST( F, HF,  F, 1, false, true,  false, false),
-      INST( F, HF,  F, 1, true,  true,  false, false),
+      INST(HF, F, F, 2, false, false, true, true),
+      INST(HF, F, F, 2, true, false, true, true),
+      INST(HF, F, F, 2, false, true, false, false),
+      INST(HF, F, F, 2, true, true, false, false),
+      INST(F, HF, F, 1, false, false, true, false),
+      INST(F, HF, F, 1, true, false, true, false),
+      INST(F, HF, F, 1, false, true, false, false),
+      INST(F, HF, F, 1, true, true, false, false),
 
-      INST(HF, HF,  F, 2, false, false, true,  false),
-      INST(HF, HF,  F, 2, true,  false, true,  false),
-      INST(HF, HF,  F, 2, false, true,  false, false),
-      INST(HF, HF,  F, 2, true,  true,  false, false),
-      INST( F,  F, HF, 1, false, false, true,  false),
-      INST( F,  F, HF, 1, true,  false, true,  false),
-      INST( F,  F, HF, 1, false, true,  false, false),
-      INST( F,  F, HF, 1, true,  true,  false, false),
+      INST(HF, HF, F, 2, false, false, true, false),
+      INST(HF, HF, F, 2, true, false, true, false),
+      INST(HF, HF, F, 2, false, true, false, false),
+      INST(HF, HF, F, 2, true, true, false, false),
+      INST(F, F, HF, 1, false, false, true, false),
+      INST(F, F, HF, 1, true, false, true, false),
+      INST(F, F, HF, 1, false, true, false, false),
+      INST(F, F, HF, 1, true, true, false, false),
 
 #undef INST
    };
@@ -1373,8 +1390,8 @@ TEST_P(validation_test, mixed_float_source_indirect_addressing)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       elk_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       elk_inst_set_dst_address_mode(&devinfo, last_inst, inst[i].dst_indirect);
       elk_inst_set_dst_hstride(&devinfo, last_inst, inst[i].dst_stride);
@@ -1397,29 +1414,29 @@ TEST_P(validation_test, mixed_float_align1_simd16)
       bool expected_result;
       bool gfx125_expected_result;
    } inst[] = {
-#define INST(exec_size, dst_type, src0_type, src1_type,                   \
-             dst_stride, expected_result, gfx125_expected_result)         \
-      {                                                                   \
-         ELK_EXECUTE_##exec_size,                                         \
-         ELK_REGISTER_TYPE_##dst_type,                                    \
-         ELK_REGISTER_TYPE_##src0_type,                                   \
-         ELK_REGISTER_TYPE_##src1_type,                                   \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                              \
-         expected_result,                                                 \
-         gfx125_expected_result,                                          \
-      }
+#define INST(exec_size, dst_type, src0_type, src1_type,           \
+             dst_stride, expected_result, gfx125_expected_result) \
+   {                                                              \
+      ELK_EXECUTE_##exec_size,                                    \
+      ELK_REGISTER_TYPE_##dst_type,                               \
+      ELK_REGISTER_TYPE_##src0_type,                              \
+      ELK_REGISTER_TYPE_##src1_type,                              \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                         \
+      expected_result,                                            \
+      gfx125_expected_result,                                     \
+   }
 
       /* No SIMD16 in mixed mode when destination is packed f16 */
-      INST( 8, HF,  F, HF, 2, true,  false),
-      INST(16, HF, HF,  F, 2, true,  false),
-      INST(16, HF, HF,  F, 1, false, false),
-      INST(16, HF,  F, HF, 1, false, false),
+      INST(8, HF, F, HF, 2, true, false),
+      INST(16, HF, HF, F, 2, true, false),
+      INST(16, HF, HF, F, 1, false, false),
+      INST(16, HF, F, HF, 1, false, false),
 
       /* No SIMD16 in mixed mode when destination is f32 */
-      INST( 8,  F, HF,  F, 1, true,  false),
-      INST( 8,  F,  F, HF, 1, true,  false),
-      INST(16,  F, HF,  F, 1, false, false),
-      INST(16,  F,  F, HF, 1, false, false),
+      INST(8, F, HF, F, 1, true, false),
+      INST(8, F, F, HF, 1, true, false),
+      INST(16, F, HF, F, 1, false, false),
+      INST(16, F, F, HF, 1, false, false),
 
 #undef INST
    };
@@ -1429,8 +1446,8 @@ TEST_P(validation_test, mixed_float_align1_simd16)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       elk_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       elk_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -1455,41 +1472,41 @@ TEST_P(validation_test, mixed_float_align1_packed_fp16_dst_acc_read_offset_0)
       bool expected_result_chv_skl;
       bool expected_result_gfx125;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type, dst_stride, read_acc, subnr,   \
-             expected_result_bdw, expected_result_chv_skl,                  \
-             expected_result_gfx125)                                        \
-      {                                                                     \
-         ELK_REGISTER_TYPE_##dst_type,                                      \
-         ELK_REGISTER_TYPE_##src0_type,                                     \
-         ELK_REGISTER_TYPE_##src1_type,                                     \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                                \
-         read_acc,                                                          \
-         subnr,                                                             \
-         expected_result_bdw,                                               \
-         expected_result_chv_skl,                                           \
-         expected_result_gfx125,                                            \
-      }
+#define INST(dst_type, src0_type, src1_type, dst_stride, read_acc, subnr, \
+             expected_result_bdw, expected_result_chv_skl,                \
+             expected_result_gfx125)                                      \
+   {                                                                      \
+      ELK_REGISTER_TYPE_##dst_type,                                       \
+      ELK_REGISTER_TYPE_##src0_type,                                      \
+      ELK_REGISTER_TYPE_##src1_type,                                      \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                                 \
+      read_acc,                                                           \
+      subnr,                                                              \
+      expected_result_bdw,                                                \
+      expected_result_chv_skl,                                            \
+      expected_result_gfx125,                                             \
+   }
 
       /* Destination is not packed */
-      INST(HF, HF,  F, 2, true,  0, true, true, false),
-      INST(HF, HF,  F, 2, true,  2, true, true, false),
-      INST(HF, HF,  F, 2, true,  4, true, true, false),
-      INST(HF, HF,  F, 2, true,  8, true, true, false),
-      INST(HF, HF,  F, 2, true, 16, true, true, false),
+      INST(HF, HF, F, 2, true, 0, true, true, false),
+      INST(HF, HF, F, 2, true, 2, true, true, false),
+      INST(HF, HF, F, 2, true, 4, true, true, false),
+      INST(HF, HF, F, 2, true, 8, true, true, false),
+      INST(HF, HF, F, 2, true, 16, true, true, false),
 
       /* Destination is packed, we don't read acc */
-      INST(HF, HF,  F, 1, false,  0, false, true, false),
-      INST(HF, HF,  F, 1, false,  2, false, true, false),
-      INST(HF, HF,  F, 1, false,  4, false, true, false),
-      INST(HF, HF,  F, 1, false,  8, false, true, false),
-      INST(HF, HF,  F, 1, false, 16, false, true, false),
+      INST(HF, HF, F, 1, false, 0, false, true, false),
+      INST(HF, HF, F, 1, false, 2, false, true, false),
+      INST(HF, HF, F, 1, false, 4, false, true, false),
+      INST(HF, HF, F, 1, false, 8, false, true, false),
+      INST(HF, HF, F, 1, false, 16, false, true, false),
 
       /* Destination is packed, we read acc */
-      INST(HF, HF,  F, 1, true,  0, false, false, false),
-      INST(HF, HF,  F, 1, true,  2, false, false, false),
-      INST(HF, HF,  F, 1, true,  4, false, false, false),
-      INST(HF, HF,  F, 1, true,  8, false, false, false),
-      INST(HF, HF,  F, 1, true, 16, false, false, false),
+      INST(HF, HF, F, 1, true, 0, false, false, false),
+      INST(HF, HF, F, 1, true, 2, false, false, false),
+      INST(HF, HF, F, 1, true, 4, false, false, false),
+      INST(HF, HF, F, 1, true, 8, false, false, false),
+      INST(HF, HF, F, 1, true, 16, false, false, false),
 
 #undef INST
    };
@@ -1499,8 +1516,8 @@ TEST_P(validation_test, mixed_float_align1_packed_fp16_dst_acc_read_offset_0)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       elk_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(inst[i].read_acc ? acc0 : g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(inst[i].read_acc ? acc0 : g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       elk_inst_set_dst_hstride(&devinfo, last_inst, inst[i].dst_stride);
 
@@ -1531,45 +1548,45 @@ TEST_P(validation_test, mixed_float_fp16_dest_with_acc)
       bool expected_result_chv_skl;
       bool expected_result_gfx125;
    } inst[] = {
-#define INST(exec_size, opcode, dst_type, src0_type, src1_type,           \
-             dst_stride, read_acc,expected_result_bdw,                    \
-             expected_result_chv_skl, expected_result_gfx125)             \
-      {                                                                   \
-         ELK_EXECUTE_##exec_size,                                         \
-         ELK_OPCODE_##opcode,                                             \
-         ELK_REGISTER_TYPE_##dst_type,                                    \
-         ELK_REGISTER_TYPE_##src0_type,                                   \
-         ELK_REGISTER_TYPE_##src1_type,                                   \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                              \
-         read_acc,                                                        \
-         expected_result_bdw,                                             \
-         expected_result_chv_skl,                                         \
-         expected_result_gfx125,                                          \
-      }
+#define INST(exec_size, opcode, dst_type, src0_type, src1_type, \
+             dst_stride, read_acc, expected_result_bdw,         \
+             expected_result_chv_skl, expected_result_gfx125)   \
+   {                                                            \
+      ELK_EXECUTE_##exec_size,                                  \
+      ELK_OPCODE_##opcode,                                      \
+      ELK_REGISTER_TYPE_##dst_type,                             \
+      ELK_REGISTER_TYPE_##src0_type,                            \
+      ELK_REGISTER_TYPE_##src1_type,                            \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                       \
+      read_acc,                                                 \
+      expected_result_bdw,                                      \
+      expected_result_chv_skl,                                  \
+      expected_result_gfx125,                                   \
+   }
 
       /* Packed fp16 dest with implicit acc needs hstride=2 */
-      INST(8, MAC, HF, HF,  F, 1, false, false, false, false),
-      INST(8, MAC, HF, HF,  F, 2, false, true,  true,  false),
-      INST(8, MAC, HF,  F, HF, 1, false, false, false, false),
-      INST(8, MAC, HF,  F, HF, 2, false, true,  true,  false),
+      INST(8, MAC, HF, HF, F, 1, false, false, false, false),
+      INST(8, MAC, HF, HF, F, 2, false, true, true, false),
+      INST(8, MAC, HF, F, HF, 1, false, false, false, false),
+      INST(8, MAC, HF, F, HF, 2, false, true, true, false),
 
       /* Packed fp16 dest with explicit acc needs hstride=2 */
-      INST(8, ADD, HF, HF,  F, 1, true,  false, false, false),
-      INST(8, ADD, HF, HF,  F, 2, true,  true,  true,  false),
-      INST(8, ADD, HF,  F, HF, 1, true,  false, false, false),
-      INST(8, ADD, HF,  F, HF, 2, true,  true,  true,  false),
+      INST(8, ADD, HF, HF, F, 1, true, false, false, false),
+      INST(8, ADD, HF, HF, F, 2, true, true, true, false),
+      INST(8, ADD, HF, F, HF, 1, true, false, false, false),
+      INST(8, ADD, HF, F, HF, 2, true, true, true, false),
 
       /* If destination is not fp16, restriction doesn't apply */
-      INST(8, MAC,  F, HF,  F, 1, false, true, true, false),
-      INST(8, MAC,  F, HF,  F, 2, false, true, true, false),
+      INST(8, MAC, F, HF, F, 1, false, true, true, false),
+      INST(8, MAC, F, HF, F, 2, false, true, true, false),
 
       /* If there is no implicit/explicit acc, restriction doesn't apply */
-      INST(8, ADD, HF, HF,  F, 1, false, false, true, false),
-      INST(8, ADD, HF, HF,  F, 2, false, true,  true, false),
-      INST(8, ADD, HF,  F, HF, 1, false, false, true, false),
-      INST(8, ADD, HF,  F, HF, 2, false, true,  true, false),
-      INST(8, ADD,  F, HF,  F, 1, false, true,  true, false),
-      INST(8, ADD,  F, HF,  F, 2, false, true,  true, false),
+      INST(8, ADD, HF, HF, F, 1, false, false, true, false),
+      INST(8, ADD, HF, HF, F, 2, false, true, true, false),
+      INST(8, ADD, HF, F, HF, 1, false, false, true, false),
+      INST(8, ADD, HF, F, HF, 2, false, true, true, false),
+      INST(8, ADD, F, HF, F, 1, false, true, true, false),
+      INST(8, ADD, F, HF, F, 2, false, true, true, false),
 
 #undef INST
    };
@@ -1580,13 +1597,13 @@ TEST_P(validation_test, mixed_float_fp16_dest_with_acc)
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       if (inst[i].opcode == ELK_OPCODE_MAC) {
          elk_MAC(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src0_type),
-                    retype(g0, inst[i].src1_type));
+                 retype(g0, inst[i].src0_type),
+                 retype(g0, inst[i].src1_type));
       } else {
          assert(inst[i].opcode == ELK_OPCODE_ADD);
          elk_ADD(p, retype(g0, inst[i].dst_type),
-                    retype(inst[i].read_acc ? acc0: g0, inst[i].src0_type),
-                    retype(g0, inst[i].src1_type));
+                 retype(inst[i].read_acc ? acc0 : g0, inst[i].src0_type),
+                 retype(g0, inst[i].src1_type));
       }
 
       elk_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
@@ -1616,31 +1633,31 @@ TEST_P(validation_test, mixed_float_align1_math_strided_fp16_inputs)
       bool expected_result;
       bool expected_result_gfx125;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type,                              \
-             dst_stride, src0_stride, src1_stride, expected_result,       \
-             expected_result_125)                                         \
-      {                                                                   \
-         ELK_REGISTER_TYPE_##dst_type,                                    \
-         ELK_REGISTER_TYPE_##src0_type,                                   \
-         ELK_REGISTER_TYPE_##src1_type,                                   \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                              \
-         ELK_HORIZONTAL_STRIDE_##src0_stride,                             \
-         ELK_HORIZONTAL_STRIDE_##src1_stride,                             \
-         expected_result,                                                 \
-         expected_result_125,                                             \
-      }
+#define INST(dst_type, src0_type, src1_type,                        \
+             dst_stride, src0_stride, src1_stride, expected_result, \
+             expected_result_125)                                   \
+   {                                                                \
+      ELK_REGISTER_TYPE_##dst_type,                                 \
+      ELK_REGISTER_TYPE_##src0_type,                                \
+      ELK_REGISTER_TYPE_##src1_type,                                \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                           \
+      ELK_HORIZONTAL_STRIDE_##src0_stride,                          \
+      ELK_HORIZONTAL_STRIDE_##src1_stride,                          \
+      expected_result,                                              \
+      expected_result_125,                                          \
+   }
 
-      INST(HF, HF,  F, 2, 2, 1, true,  false),
-      INST(HF,  F, HF, 2, 1, 2, true,  false),
-      INST(HF,  F, HF, 1, 1, 2, true,  false),
-      INST(HF,  F, HF, 2, 1, 1, false, false),
-      INST(HF, HF,  F, 2, 1, 1, false, false),
-      INST(HF, HF,  F, 1, 1, 1, false, false),
-      INST(HF, HF,  F, 2, 1, 1, false, false),
-      INST( F, HF,  F, 1, 1, 1, false, false),
-      INST( F,  F, HF, 1, 1, 2, true,  false),
-      INST( F, HF, HF, 1, 2, 1, false, false),
-      INST( F, HF, HF, 1, 2, 2, true,  false),
+      INST(HF, HF, F, 2, 2, 1, true, false),
+      INST(HF, F, HF, 2, 1, 2, true, false),
+      INST(HF, F, HF, 1, 1, 2, true, false),
+      INST(HF, F, HF, 2, 1, 1, false, false),
+      INST(HF, HF, F, 2, 1, 1, false, false),
+      INST(HF, HF, F, 1, 1, 1, false, false),
+      INST(HF, HF, F, 2, 1, 1, false, false),
+      INST(F, HF, F, 1, 1, 1, false, false),
+      INST(F, F, HF, 1, 1, 2, true, false),
+      INST(F, HF, HF, 1, 2, 1, false, false),
+      INST(F, HF, HF, 1, 2, 2, true, false),
 
 #undef INST
    };
@@ -1651,9 +1668,9 @@ TEST_P(validation_test, mixed_float_align1_math_strided_fp16_inputs)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       elk_gfx6_math(p, retype(g0, inst[i].dst_type),
-                   ELK_MATH_FUNCTION_POW,
-                   retype(g0, inst[i].src0_type),
-                   retype(g0, inst[i].src1_type));
+                    ELK_MATH_FUNCTION_POW,
+                    retype(g0, inst[i].src0_type),
+                    retype(g0, inst[i].src1_type));
 
       elk_inst_set_dst_hstride(&devinfo, last_inst, inst[i].dst_stride);
 
@@ -1690,39 +1707,38 @@ TEST_P(validation_test, mixed_float_align1_packed_fp16_dst)
 #define INST(exec_size, dst_type, src0_type, src1_type, dst_stride, dst_subnr, \
              expected_result_bdw, expected_result_chv_skl,                     \
              expected_result_gfx125)                                           \
-      {                                                                        \
-         ELK_EXECUTE_##exec_size,                                              \
-         ELK_REGISTER_TYPE_##dst_type,                                         \
-         ELK_REGISTER_TYPE_##src0_type,                                        \
-         ELK_REGISTER_TYPE_##src1_type,                                        \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                                   \
-         dst_subnr,                                                            \
-         expected_result_bdw,                                                  \
-         expected_result_chv_skl,                                              \
-         expected_result_gfx125                                                \
-      }
+   {                                                                           \
+      ELK_EXECUTE_##exec_size,                                                 \
+      ELK_REGISTER_TYPE_##dst_type,                                            \
+      ELK_REGISTER_TYPE_##src0_type,                                           \
+      ELK_REGISTER_TYPE_##src1_type,                                           \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                                      \
+      dst_subnr,                                                               \
+      expected_result_bdw,                                                     \
+      expected_result_chv_skl,                                                 \
+      expected_result_gfx125}
 
       /* SIMD8 packed fp16 dst won't cross oword boundaries if region is
        * oword-aligned
        */
-      INST( 8, HF, HF,  F, 1,  0, false, true,  false),
-      INST( 8, HF, HF,  F, 1,  2, false, false, false),
-      INST( 8, HF, HF,  F, 1,  4, false, false, false),
-      INST( 8, HF, HF,  F, 1,  8, false, false, false),
-      INST( 8, HF, HF,  F, 1, 16, false, true,  false),
+      INST(8, HF, HF, F, 1, 0, false, true, false),
+      INST(8, HF, HF, F, 1, 2, false, false, false),
+      INST(8, HF, HF, F, 1, 4, false, false, false),
+      INST(8, HF, HF, F, 1, 8, false, false, false),
+      INST(8, HF, HF, F, 1, 16, false, true, false),
 
       /* SIMD16 packed fp16 always crosses oword boundaries */
-      INST(16, HF, HF,  F, 1,  0, false, false, false),
-      INST(16, HF, HF,  F, 1,  2, false, false, false),
-      INST(16, HF, HF,  F, 1,  4, false, false, false),
-      INST(16, HF, HF,  F, 1,  8, false, false, false),
-      INST(16, HF, HF,  F, 1, 16, false, false, false),
+      INST(16, HF, HF, F, 1, 0, false, false, false),
+      INST(16, HF, HF, F, 1, 2, false, false, false),
+      INST(16, HF, HF, F, 1, 4, false, false, false),
+      INST(16, HF, HF, F, 1, 8, false, false, false),
+      INST(16, HF, HF, F, 1, 16, false, false, false),
 
       /* If destination is not packed (or not fp16) we can cross oword
        * boundaries
        */
-      INST( 8, HF, HF,  F, 2,  0, true, true, false),
-      INST( 8,  F, HF,  F, 1,  0, true, true, false),
+      INST(8, HF, HF, F, 2, 0, true, true, false),
+      INST(8, F, HF, F, 1, 0, true, true, false),
 
 #undef INST
    };
@@ -1732,8 +1748,8 @@ TEST_P(validation_test, mixed_float_align1_packed_fp16_dst)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       elk_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       elk_inst_set_dst_hstride(&devinfo, last_inst, inst[i].dst_stride);
       elk_inst_set_dst_da1_subreg_nr(&devinfo, last_inst, inst[i].dst_subnr);
@@ -1769,31 +1785,31 @@ TEST_P(validation_test, mixed_float_align16_packed_data)
       unsigned src1_vstride;
       bool expected_result;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type,                              \
-             src0_vstride, src1_vstride, expected_result)                 \
-      {                                                                   \
-         ELK_REGISTER_TYPE_##dst_type,                                    \
-         ELK_REGISTER_TYPE_##src0_type,                                   \
-         ELK_REGISTER_TYPE_##src1_type,                                   \
-         ELK_VERTICAL_STRIDE_##src0_vstride,                              \
-         ELK_VERTICAL_STRIDE_##src1_vstride,                              \
-         expected_result,                                                 \
-      }
+#define INST(dst_type, src0_type, src1_type,              \
+             src0_vstride, src1_vstride, expected_result) \
+   {                                                      \
+      ELK_REGISTER_TYPE_##dst_type,                       \
+      ELK_REGISTER_TYPE_##src0_type,                      \
+      ELK_REGISTER_TYPE_##src1_type,                      \
+      ELK_VERTICAL_STRIDE_##src0_vstride,                 \
+      ELK_VERTICAL_STRIDE_##src1_vstride,                 \
+      expected_result,                                    \
+   }
 
       /* We only test with F destination because there is a restriction
        * by which F->HF conversions need to be DWord aligned but Align16 also
        * requires that destination horizontal stride is 1.
        */
-      INST(F,  F, HF, 4, 4, true),
-      INST(F,  F, HF, 2, 4, false),
-      INST(F,  F, HF, 4, 2, false),
-      INST(F,  F, HF, 0, 4, false),
-      INST(F,  F, HF, 4, 0, false),
-      INST(F, HF,  F, 4, 4, true),
-      INST(F, HF,  F, 4, 2, false),
-      INST(F, HF,  F, 2, 4, false),
-      INST(F, HF,  F, 0, 4, false),
-      INST(F, HF,  F, 4, 0, false),
+      INST(F, F, HF, 4, 4, true),
+      INST(F, F, HF, 2, 4, false),
+      INST(F, F, HF, 4, 2, false),
+      INST(F, F, HF, 0, 4, false),
+      INST(F, F, HF, 4, 0, false),
+      INST(F, HF, F, 4, 4, true),
+      INST(F, HF, F, 4, 2, false),
+      INST(F, HF, F, 2, 4, false),
+      INST(F, HF, F, 0, 4, false),
+      INST(F, HF, F, 4, 0, false),
 
 #undef INST
    };
@@ -1805,8 +1821,8 @@ TEST_P(validation_test, mixed_float_align16_packed_data)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       elk_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       elk_inst_set_src0_vstride(&devinfo, last_inst, inst[i].src0_vstride);
       elk_inst_set_src1_vstride(&devinfo, last_inst, inst[i].src1_vstride);
@@ -1826,25 +1842,25 @@ TEST_P(validation_test, mixed_float_align16_no_simd16)
       enum elk_reg_type src1_type;
       bool expected_result;
    } inst[] = {
-#define INST(exec_size, dst_type, src0_type, src1_type, expected_result)  \
-      {                                                                   \
-         ELK_EXECUTE_##exec_size,                                         \
-         ELK_REGISTER_TYPE_##dst_type,                                    \
-         ELK_REGISTER_TYPE_##src0_type,                                   \
-         ELK_REGISTER_TYPE_##src1_type,                                   \
-         expected_result,                                                 \
-      }
+#define INST(exec_size, dst_type, src0_type, src1_type, expected_result) \
+   {                                                                     \
+      ELK_EXECUTE_##exec_size,                                           \
+      ELK_REGISTER_TYPE_##dst_type,                                      \
+      ELK_REGISTER_TYPE_##src0_type,                                     \
+      ELK_REGISTER_TYPE_##src1_type,                                     \
+      expected_result,                                                   \
+   }
 
       /* We only test with F destination because there is a restriction
        * by which F->HF conversions need to be DWord aligned but Align16 also
        * requires that destination horizontal stride is 1.
        */
-      INST( 8,  F,  F, HF, true),
-      INST( 8,  F, HF,  F, true),
-      INST( 8,  F,  F, HF, true),
-      INST(16,  F,  F, HF, false),
-      INST(16,  F, HF,  F, false),
-      INST(16,  F,  F, HF, false),
+      INST(8, F, F, HF, true),
+      INST(8, F, HF, F, true),
+      INST(8, F, F, HF, true),
+      INST(16, F, F, HF, false),
+      INST(16, F, HF, F, false),
+      INST(16, F, F, HF, false),
 
 #undef INST
    };
@@ -1856,8 +1872,8 @@ TEST_P(validation_test, mixed_float_align16_no_simd16)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       elk_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       elk_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -1879,23 +1895,23 @@ TEST_P(validation_test, mixed_float_align16_no_acc_read)
       bool read_acc;
       bool expected_result;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type, read_acc, expected_result)   \
-      {                                                                   \
-         ELK_REGISTER_TYPE_##dst_type,                                    \
-         ELK_REGISTER_TYPE_##src0_type,                                   \
-         ELK_REGISTER_TYPE_##src1_type,                                   \
-         read_acc,                                                        \
-         expected_result,                                                 \
-      }
+#define INST(dst_type, src0_type, src1_type, read_acc, expected_result) \
+   {                                                                    \
+      ELK_REGISTER_TYPE_##dst_type,                                     \
+      ELK_REGISTER_TYPE_##src0_type,                                    \
+      ELK_REGISTER_TYPE_##src1_type,                                    \
+      read_acc,                                                         \
+      expected_result,                                                  \
+   }
 
       /* We only test with F destination because there is a restriction
        * by which F->HF conversions need to be DWord aligned but Align16 also
        * requires that destination horizontal stride is 1.
        */
-      INST( F,  F, HF, false, true),
-      INST( F,  F, HF, true,  false),
-      INST( F, HF,  F, false, true),
-      INST( F, HF,  F, true,  false),
+      INST(F, F, HF, false, true),
+      INST(F, F, HF, true, false),
+      INST(F, HF, F, false, true),
+      INST(F, HF, F, true, false),
 
 #undef INST
    };
@@ -1907,8 +1923,8 @@ TEST_P(validation_test, mixed_float_align16_no_acc_read)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       elk_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(inst[i].read_acc ? acc0 : g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(inst[i].read_acc ? acc0 : g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       elk_inst_set_src0_vstride(&devinfo, last_inst, ELK_VERTICAL_STRIDE_4);
       elk_inst_set_src1_vstride(&devinfo, last_inst, ELK_VERTICAL_STRIDE_4);
@@ -1929,27 +1945,27 @@ TEST_P(validation_test, mixed_float_align16_math_packed_format)
       unsigned src1_vstride;
       bool expected_result;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type,                              \
-             src0_vstride, src1_vstride, expected_result)                 \
-      {                                                                   \
-         ELK_REGISTER_TYPE_##dst_type,                                    \
-         ELK_REGISTER_TYPE_##src0_type,                                   \
-         ELK_REGISTER_TYPE_##src1_type,                                   \
-         ELK_VERTICAL_STRIDE_##src0_vstride,                              \
-         ELK_VERTICAL_STRIDE_##src1_vstride,                              \
-         expected_result,                                                 \
-      }
+#define INST(dst_type, src0_type, src1_type,              \
+             src0_vstride, src1_vstride, expected_result) \
+   {                                                      \
+      ELK_REGISTER_TYPE_##dst_type,                       \
+      ELK_REGISTER_TYPE_##src0_type,                      \
+      ELK_REGISTER_TYPE_##src1_type,                      \
+      ELK_VERTICAL_STRIDE_##src0_vstride,                 \
+      ELK_VERTICAL_STRIDE_##src1_vstride,                 \
+      expected_result,                                    \
+   }
 
       /* We only test with F destination because there is a restriction
        * by which F->HF conversions need to be DWord aligned but Align16 also
        * requires that destination horizontal stride is 1.
        */
-      INST( F, HF,  F, 4, 0, false),
-      INST( F, HF, HF, 4, 4, true),
-      INST( F,  F, HF, 4, 0, false),
-      INST( F,  F, HF, 2, 4, false),
-      INST( F,  F, HF, 4, 2, false),
-      INST( F, HF, HF, 0, 4, false),
+      INST(F, HF, F, 4, 0, false),
+      INST(F, HF, HF, 4, 4, true),
+      INST(F, F, HF, 4, 0, false),
+      INST(F, F, HF, 2, 4, false),
+      INST(F, F, HF, 4, 2, false),
+      INST(F, HF, HF, 0, 4, false),
 
 #undef INST
    };
@@ -1962,9 +1978,9 @@ TEST_P(validation_test, mixed_float_align16_math_packed_format)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       elk_gfx6_math(p, retype(g0, inst[i].dst_type),
-                   ELK_MATH_FUNCTION_POW,
-                   retype(g0, inst[i].src0_type),
-                   retype(g0, inst[i].src1_type));
+                    ELK_MATH_FUNCTION_POW,
+                    retype(g0, inst[i].src0_type),
+                    retype(g0, inst[i].src1_type));
 
       elk_inst_set_src0_vstride(&devinfo, last_inst, inst[i].src0_vstride);
       elk_inst_set_src1_vstride(&devinfo, last_inst, inst[i].src1_vstride);
@@ -1984,17 +2000,17 @@ TEST_P(validation_test, vector_immediate_destination_alignment)
       unsigned exec_size;
       bool expected_result;
    } move[] = {
-      { ELK_REGISTER_TYPE_F, ELK_REGISTER_TYPE_VF,  0, ELK_EXECUTE_4, true  },
-      { ELK_REGISTER_TYPE_F, ELK_REGISTER_TYPE_VF, 16, ELK_EXECUTE_4, true  },
-      { ELK_REGISTER_TYPE_F, ELK_REGISTER_TYPE_VF,  1, ELK_EXECUTE_4, false },
+      {ELK_REGISTER_TYPE_F, ELK_REGISTER_TYPE_VF, 0, ELK_EXECUTE_4, true},
+      {ELK_REGISTER_TYPE_F, ELK_REGISTER_TYPE_VF, 16, ELK_EXECUTE_4, true},
+      {ELK_REGISTER_TYPE_F, ELK_REGISTER_TYPE_VF, 1, ELK_EXECUTE_4, false},
 
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V,   0, ELK_EXECUTE_8, true  },
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V,  16, ELK_EXECUTE_8, true  },
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V,   1, ELK_EXECUTE_8, false },
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V, 0, ELK_EXECUTE_8, true},
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V, 16, ELK_EXECUTE_8, true},
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V, 1, ELK_EXECUTE_8, false},
 
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV,  0, ELK_EXECUTE_8, true  },
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV, 16, ELK_EXECUTE_8, true  },
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV,  1, ELK_EXECUTE_8, false },
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV, 0, ELK_EXECUTE_8, true},
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV, 16, ELK_EXECUTE_8, true},
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV, 1, ELK_EXECUTE_8, false},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(move); i++) {
@@ -2021,22 +2037,22 @@ TEST_P(validation_test, vector_immediate_destination_stride)
       unsigned stride;
       bool expected_result;
    } move[] = {
-      { ELK_REGISTER_TYPE_F, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_1, true  },
-      { ELK_REGISTER_TYPE_F, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_2, false },
-      { ELK_REGISTER_TYPE_D, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_1, true  },
-      { ELK_REGISTER_TYPE_D, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_2, false },
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_2, true  },
-      { ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_4, true  },
+      {ELK_REGISTER_TYPE_F, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_1, true},
+      {ELK_REGISTER_TYPE_F, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_2, false},
+      {ELK_REGISTER_TYPE_D, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_1, true},
+      {ELK_REGISTER_TYPE_D, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_2, false},
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_2, true},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_VF, ELK_HORIZONTAL_STRIDE_4, true},
 
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V,  ELK_HORIZONTAL_STRIDE_1, true  },
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V,  ELK_HORIZONTAL_STRIDE_2, false },
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V,  ELK_HORIZONTAL_STRIDE_4, false },
-      { ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_V,  ELK_HORIZONTAL_STRIDE_2, true  },
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V, ELK_HORIZONTAL_STRIDE_1, true},
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V, ELK_HORIZONTAL_STRIDE_2, false},
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_V, ELK_HORIZONTAL_STRIDE_4, false},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_V, ELK_HORIZONTAL_STRIDE_2, true},
 
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV, ELK_HORIZONTAL_STRIDE_1, true  },
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV, ELK_HORIZONTAL_STRIDE_2, false },
-      { ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV, ELK_HORIZONTAL_STRIDE_4, false },
-      { ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_UV, ELK_HORIZONTAL_STRIDE_2, true  },
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV, ELK_HORIZONTAL_STRIDE_1, true},
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV, ELK_HORIZONTAL_STRIDE_2, false},
+      {ELK_REGISTER_TYPE_W, ELK_REGISTER_TYPE_UV, ELK_HORIZONTAL_STRIDE_4, false},
+      {ELK_REGISTER_TYPE_B, ELK_REGISTER_TYPE_UV, ELK_HORIZONTAL_STRIDE_2, true},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(move); i++) {
@@ -2074,43 +2090,43 @@ TEST_P(validation_test, qword_low_power_align1_regioning_restrictions)
    } inst[] = {
 #define INST(opcode, exec_size, dst_type, dst_subreg, dst_stride, src_type,    \
              src_subreg, src_vstride, src_width, src_hstride, expected_result) \
-      {                                                                        \
-         ELK_OPCODE_##opcode,                                                  \
-         ELK_EXECUTE_##exec_size,                                              \
-         ELK_REGISTER_TYPE_##dst_type,                                         \
-         dst_subreg,                                                           \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                                   \
-         ELK_REGISTER_TYPE_##src_type,                                         \
-         src_subreg,                                                           \
-         ELK_VERTICAL_STRIDE_##src_vstride,                                    \
-         ELK_WIDTH_##src_width,                                                \
-         ELK_HORIZONTAL_STRIDE_##src_hstride,                                  \
-         expected_result,                                                      \
-      }
+   {                                                                           \
+      ELK_OPCODE_##opcode,                                                     \
+      ELK_EXECUTE_##exec_size,                                                 \
+      ELK_REGISTER_TYPE_##dst_type,                                            \
+      dst_subreg,                                                              \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                                      \
+      ELK_REGISTER_TYPE_##src_type,                                            \
+      src_subreg,                                                              \
+      ELK_VERTICAL_STRIDE_##src_vstride,                                       \
+      ELK_WIDTH_##src_width,                                                   \
+      ELK_HORIZONTAL_STRIDE_##src_hstride,                                     \
+      expected_result,                                                         \
+   }
 
       /* Some instruction that violate no restrictions, as a control */
-      INST(MOV, 4, DF, 0, 1, DF, 0, 4, 4, 1, true ),
-      INST(MOV, 4, Q,  0, 1, Q,  0, 4, 4, 1, true ),
-      INST(MOV, 4, UQ, 0, 1, UQ, 0, 4, 4, 1, true ),
+      INST(MOV, 4, DF, 0, 1, DF, 0, 4, 4, 1, true),
+      INST(MOV, 4, Q, 0, 1, Q, 0, 4, 4, 1, true),
+      INST(MOV, 4, UQ, 0, 1, UQ, 0, 4, 4, 1, true),
 
-      INST(MOV, 4, DF, 0, 1, F,  0, 8, 4, 2, true ),
-      INST(MOV, 4, Q,  0, 1, D,  0, 8, 4, 2, true ),
-      INST(MOV, 4, UQ, 0, 1, UD, 0, 8, 4, 2, true ),
+      INST(MOV, 4, DF, 0, 1, F, 0, 8, 4, 2, true),
+      INST(MOV, 4, Q, 0, 1, D, 0, 8, 4, 2, true),
+      INST(MOV, 4, UQ, 0, 1, UD, 0, 8, 4, 2, true),
 
-      INST(MOV, 4, F,  0, 2, DF, 0, 4, 4, 1, true ),
-      INST(MOV, 4, D,  0, 2, Q,  0, 4, 4, 1, true ),
-      INST(MOV, 4, UD, 0, 2, UQ, 0, 4, 4, 1, true ),
+      INST(MOV, 4, F, 0, 2, DF, 0, 4, 4, 1, true),
+      INST(MOV, 4, D, 0, 2, Q, 0, 4, 4, 1, true),
+      INST(MOV, 4, UD, 0, 2, UQ, 0, 4, 4, 1, true),
 
-      INST(MUL, 8, D,  0, 2, D,  0, 8, 4, 2, true ),
-      INST(MUL, 8, UD, 0, 2, UD, 0, 8, 4, 2, true ),
+      INST(MUL, 8, D, 0, 2, D, 0, 8, 4, 2, true),
+      INST(MUL, 8, UD, 0, 2, UD, 0, 8, 4, 2, true),
 
       /* Something with subreg nrs */
-      INST(MOV, 2, DF, 8, 1, DF, 8, 2, 2, 1, true ),
-      INST(MOV, 2, Q,  8, 1, Q,  8, 2, 2, 1, true ),
-      INST(MOV, 2, UQ, 8, 1, UQ, 8, 2, 2, 1, true ),
+      INST(MOV, 2, DF, 8, 1, DF, 8, 2, 2, 1, true),
+      INST(MOV, 2, Q, 8, 1, Q, 8, 2, 2, 1, true),
+      INST(MOV, 2, UQ, 8, 1, UQ, 8, 2, 2, 1, true),
 
-      INST(MUL, 2, D,  4, 2, D,  4, 4, 2, 2, true ),
-      INST(MUL, 2, UD, 4, 2, UD, 4, 4, 2, 2, true ),
+      INST(MUL, 2, D, 4, 2, D, 4, 4, 2, 2, true),
+      INST(MUL, 2, UD, 4, 2, UD, 4, 4, 2, 2, true),
 
       /* The PRMs say that for CHV, BXT:
        *
@@ -2121,72 +2137,72 @@ TEST_P(validation_test, qword_low_power_align1_regioning_restrictions)
        *       same qword.
        */
       INST(MOV, 4, DF, 0, 2, DF, 0, 4, 4, 1, false),
-      INST(MOV, 4, Q,  0, 2, Q,  0, 4, 4, 1, false),
+      INST(MOV, 4, Q, 0, 2, Q, 0, 4, 4, 1, false),
       INST(MOV, 4, UQ, 0, 2, UQ, 0, 4, 4, 1, false),
 
-      INST(MOV, 4, DF, 0, 2, F,  0, 8, 4, 2, false),
-      INST(MOV, 4, Q,  0, 2, D,  0, 8, 4, 2, false),
+      INST(MOV, 4, DF, 0, 2, F, 0, 8, 4, 2, false),
+      INST(MOV, 4, Q, 0, 2, D, 0, 8, 4, 2, false),
       INST(MOV, 4, UQ, 0, 2, UD, 0, 8, 4, 2, false),
 
-      INST(MOV, 4, DF, 0, 2, F,  0, 4, 4, 1, false),
-      INST(MOV, 4, Q,  0, 2, D,  0, 4, 4, 1, false),
+      INST(MOV, 4, DF, 0, 2, F, 0, 4, 4, 1, false),
+      INST(MOV, 4, Q, 0, 2, D, 0, 4, 4, 1, false),
       INST(MOV, 4, UQ, 0, 2, UD, 0, 4, 4, 1, false),
 
-      INST(MUL, 4, D,  0, 2, D,  0, 4, 4, 1, false),
+      INST(MUL, 4, D, 0, 2, D, 0, 4, 4, 1, false),
       INST(MUL, 4, UD, 0, 2, UD, 0, 4, 4, 1, false),
 
-      INST(MUL, 4, D,  0, 1, D,  0, 8, 4, 2, false),
+      INST(MUL, 4, D, 0, 1, D, 0, 8, 4, 2, false),
       INST(MUL, 4, UD, 0, 1, UD, 0, 8, 4, 2, false),
 
       /*    2. Regioning must ensure Src.Vstride = Src.Width * Src.Hstride. */
       INST(MOV, 4, DF, 0, 1, DF, 0, 0, 2, 1, false),
-      INST(MOV, 4, Q,  0, 1, Q,  0, 0, 2, 1, false),
+      INST(MOV, 4, Q, 0, 1, Q, 0, 0, 2, 1, false),
       INST(MOV, 4, UQ, 0, 1, UQ, 0, 0, 2, 1, false),
 
-      INST(MOV, 4, DF, 0, 1, F,  0, 0, 2, 2, false),
-      INST(MOV, 4, Q,  0, 1, D,  0, 0, 2, 2, false),
+      INST(MOV, 4, DF, 0, 1, F, 0, 0, 2, 2, false),
+      INST(MOV, 4, Q, 0, 1, D, 0, 0, 2, 2, false),
       INST(MOV, 4, UQ, 0, 1, UD, 0, 0, 2, 2, false),
 
-      INST(MOV, 8, F,  0, 2, DF, 0, 0, 2, 1, false),
-      INST(MOV, 8, D,  0, 2, Q,  0, 0, 2, 1, false),
+      INST(MOV, 8, F, 0, 2, DF, 0, 0, 2, 1, false),
+      INST(MOV, 8, D, 0, 2, Q, 0, 0, 2, 1, false),
       INST(MOV, 8, UD, 0, 2, UQ, 0, 0, 2, 1, false),
 
-      INST(MUL, 8, D,  0, 2, D,  0, 0, 4, 2, false),
+      INST(MUL, 8, D, 0, 2, D, 0, 0, 4, 2, false),
       INST(MUL, 8, UD, 0, 2, UD, 0, 0, 4, 2, false),
 
-      INST(MUL, 8, D,  0, 2, D,  0, 0, 4, 2, false),
+      INST(MUL, 8, D, 0, 2, D, 0, 0, 4, 2, false),
       INST(MUL, 8, UD, 0, 2, UD, 0, 0, 4, 2, false),
 
       /*    3. Source and Destination offset must be the same, except the case
        *       of scalar source.
        */
       INST(MOV, 2, DF, 8, 1, DF, 0, 2, 2, 1, false),
-      INST(MOV, 2, Q,  8, 1, Q,  0, 2, 2, 1, false),
+      INST(MOV, 2, Q, 8, 1, Q, 0, 2, 2, 1, false),
       INST(MOV, 2, UQ, 8, 1, UQ, 0, 2, 2, 1, false),
 
       INST(MOV, 2, DF, 0, 1, DF, 8, 2, 2, 1, false),
-      INST(MOV, 2, Q,  0, 1, Q,  8, 2, 2, 1, false),
+      INST(MOV, 2, Q, 0, 1, Q, 8, 2, 2, 1, false),
       INST(MOV, 2, UQ, 0, 1, UQ, 8, 2, 2, 1, false),
 
-      INST(MUL, 4, D,  4, 2, D,  0, 4, 2, 2, false),
+      INST(MUL, 4, D, 4, 2, D, 0, 4, 2, 2, false),
       INST(MUL, 4, UD, 4, 2, UD, 0, 4, 2, 2, false),
 
-      INST(MUL, 4, D,  0, 2, D,  4, 4, 2, 2, false),
+      INST(MUL, 4, D, 0, 2, D, 4, 4, 2, 2, false),
       INST(MUL, 4, UD, 0, 2, UD, 4, 4, 2, 2, false),
 
-      INST(MOV, 2, DF, 8, 1, DF, 0, 0, 1, 0, true ),
-      INST(MOV, 2, Q,  8, 1, Q,  0, 0, 1, 0, true ),
-      INST(MOV, 2, UQ, 8, 1, UQ, 0, 0, 1, 0, true ),
+      INST(MOV, 2, DF, 8, 1, DF, 0, 0, 1, 0, true),
+      INST(MOV, 2, Q, 8, 1, Q, 0, 0, 1, 0, true),
+      INST(MOV, 2, UQ, 8, 1, UQ, 0, 0, 1, 0, true),
 
-      INST(MOV, 2, DF, 8, 1, F,  4, 0, 1, 0, true ),
-      INST(MOV, 2, Q,  8, 1, D,  4, 0, 1, 0, true ),
-      INST(MOV, 2, UQ, 8, 1, UD, 4, 0, 1, 0, true ),
+      INST(MOV, 2, DF, 8, 1, F, 4, 0, 1, 0, true),
+      INST(MOV, 2, Q, 8, 1, D, 4, 0, 1, 0, true),
+      INST(MOV, 2, UQ, 8, 1, UD, 4, 0, 1, 0, true),
 
-      INST(MUL, 4, D,  4, 1, D,  0, 0, 1, 0, true ),
-      INST(MUL, 4, UD, 4, 1, UD, 0, 0, 1, 0, true ),
+      INST(MUL, 4, D, 4, 1, D, 0, 0, 1, 0, true),
+      INST(MUL, 4, UD, 4, 1, UD, 0, 0, 1, 0, true),
 
-      INST(MUL, 4, D,  0, 1, D,  4, 0, 1, 0, true ),
-      INST(MUL, 4, UD, 0, 1, UD, 4, 0, 1, 0, true ),
+      INST(MUL, 4, D, 0, 1, D, 4, 0, 1, 0, true),
+      INST(MUL, 4, UD, 0, 1, UD, 4, 0, 1, 0, true),
 
 #undef INST
    };
@@ -2214,12 +2230,12 @@ TEST_P(validation_test, qword_low_power_align1_regioning_restrictions)
 
       if (inst[i].opcode == ELK_OPCODE_MOV) {
          elk_MOV(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type));
+                 retype(g0, inst[i].src_type));
       } else {
          assert(inst[i].opcode == ELK_OPCODE_MUL);
          elk_MUL(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type),
-                    retype(zero, inst[i].src_type));
+                 retype(g0, inst[i].src_type),
+                 retype(zero, inst[i].src_type));
       }
       elk_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -2260,34 +2276,34 @@ TEST_P(validation_test, qword_low_power_no_indirect_addressing)
 
       bool expected_result;
    } inst[] = {
-#define INST(opcode, exec_size, dst_type, dst_is_indirect, dst_stride,         \
-             src_type, src_is_indirect, src_vstride, src_width, src_hstride,   \
-             expected_result)                                                  \
-      {                                                                        \
-         ELK_OPCODE_##opcode,                                                  \
-         ELK_EXECUTE_##exec_size,                                              \
-         ELK_REGISTER_TYPE_##dst_type,                                         \
-         dst_is_indirect,                                                      \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                                   \
-         ELK_REGISTER_TYPE_##src_type,                                         \
-         src_is_indirect,                                                      \
-         ELK_VERTICAL_STRIDE_##src_vstride,                                    \
-         ELK_WIDTH_##src_width,                                                \
-         ELK_HORIZONTAL_STRIDE_##src_hstride,                                  \
-         expected_result,                                                      \
-      }
+#define INST(opcode, exec_size, dst_type, dst_is_indirect, dst_stride,       \
+             src_type, src_is_indirect, src_vstride, src_width, src_hstride, \
+             expected_result)                                                \
+   {                                                                         \
+      ELK_OPCODE_##opcode,                                                   \
+      ELK_EXECUTE_##exec_size,                                               \
+      ELK_REGISTER_TYPE_##dst_type,                                          \
+      dst_is_indirect,                                                       \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                                    \
+      ELK_REGISTER_TYPE_##src_type,                                          \
+      src_is_indirect,                                                       \
+      ELK_VERTICAL_STRIDE_##src_vstride,                                     \
+      ELK_WIDTH_##src_width,                                                 \
+      ELK_HORIZONTAL_STRIDE_##src_hstride,                                   \
+      expected_result,                                                       \
+   }
 
       /* Some instruction that violate no restrictions, as a control */
-      INST(MOV, 4, DF, 0, 1, DF, 0, 4, 4, 1, true ),
-      INST(MOV, 4, Q,  0, 1, Q,  0, 4, 4, 1, true ),
-      INST(MOV, 4, UQ, 0, 1, UQ, 0, 4, 4, 1, true ),
+      INST(MOV, 4, DF, 0, 1, DF, 0, 4, 4, 1, true),
+      INST(MOV, 4, Q, 0, 1, Q, 0, 4, 4, 1, true),
+      INST(MOV, 4, UQ, 0, 1, UQ, 0, 4, 4, 1, true),
 
-      INST(MUL, 8, D,  0, 2, D,  0, 8, 4, 2, true ),
-      INST(MUL, 8, UD, 0, 2, UD, 0, 8, 4, 2, true ),
+      INST(MUL, 8, D, 0, 2, D, 0, 8, 4, 2, true),
+      INST(MUL, 8, UD, 0, 2, UD, 0, 8, 4, 2, true),
 
-      INST(MOV, 4, F,  1, 1, F,  0, 4, 4, 1, true ),
-      INST(MOV, 4, F,  0, 1, F,  1, 4, 4, 1, true ),
-      INST(MOV, 4, F,  1, 1, F,  1, 4, 4, 1, true ),
+      INST(MOV, 4, F, 1, 1, F, 0, 4, 4, 1, true),
+      INST(MOV, 4, F, 0, 1, F, 1, 4, 4, 1, true),
+      INST(MOV, 4, F, 1, 1, F, 1, 4, 4, 1, true),
 
       /* The PRMs say that for CHV, BXT:
        *
@@ -2295,33 +2311,33 @@ TEST_P(validation_test, qword_low_power_no_indirect_addressing)
        *    DWord multiply, indirect addressing must not be used.
        */
       INST(MOV, 4, DF, 1, 1, DF, 0, 4, 4, 1, false),
-      INST(MOV, 4, Q,  1, 1, Q,  0, 4, 4, 1, false),
+      INST(MOV, 4, Q, 1, 1, Q, 0, 4, 4, 1, false),
       INST(MOV, 4, UQ, 1, 1, UQ, 0, 4, 4, 1, false),
 
       INST(MOV, 4, DF, 0, 1, DF, 1, 4, 4, 1, false),
-      INST(MOV, 4, Q,  0, 1, Q,  1, 4, 4, 1, false),
+      INST(MOV, 4, Q, 0, 1, Q, 1, 4, 4, 1, false),
       INST(MOV, 4, UQ, 0, 1, UQ, 1, 4, 4, 1, false),
 
-      INST(MOV, 4, DF, 1, 1, F,  0, 8, 4, 2, false),
-      INST(MOV, 4, Q,  1, 1, D,  0, 8, 4, 2, false),
+      INST(MOV, 4, DF, 1, 1, F, 0, 8, 4, 2, false),
+      INST(MOV, 4, Q, 1, 1, D, 0, 8, 4, 2, false),
       INST(MOV, 4, UQ, 1, 1, UD, 0, 8, 4, 2, false),
 
-      INST(MOV, 4, DF, 0, 1, F,  1, 8, 4, 2, false),
-      INST(MOV, 4, Q,  0, 1, D,  1, 8, 4, 2, false),
+      INST(MOV, 4, DF, 0, 1, F, 1, 8, 4, 2, false),
+      INST(MOV, 4, Q, 0, 1, D, 1, 8, 4, 2, false),
       INST(MOV, 4, UQ, 0, 1, UD, 1, 8, 4, 2, false),
 
-      INST(MOV, 4, F,  1, 2, DF, 0, 4, 4, 1, false),
-      INST(MOV, 4, D,  1, 2, Q,  0, 4, 4, 1, false),
+      INST(MOV, 4, F, 1, 2, DF, 0, 4, 4, 1, false),
+      INST(MOV, 4, D, 1, 2, Q, 0, 4, 4, 1, false),
       INST(MOV, 4, UD, 1, 2, UQ, 0, 4, 4, 1, false),
 
-      INST(MOV, 4, F,  0, 2, DF, 1, 4, 4, 1, false),
-      INST(MOV, 4, D,  0, 2, Q,  1, 4, 4, 1, false),
+      INST(MOV, 4, F, 0, 2, DF, 1, 4, 4, 1, false),
+      INST(MOV, 4, D, 0, 2, Q, 1, 4, 4, 1, false),
       INST(MOV, 4, UD, 0, 2, UQ, 1, 4, 4, 1, false),
 
-      INST(MUL, 8, D,  1, 2, D,  0, 8, 4, 2, false),
+      INST(MUL, 8, D, 1, 2, D, 0, 8, 4, 2, false),
       INST(MUL, 8, UD, 1, 2, UD, 0, 8, 4, 2, false),
 
-      INST(MUL, 8, D,  0, 2, D,  1, 8, 4, 2, false),
+      INST(MUL, 8, D, 0, 2, D, 1, 8, 4, 2, false),
       INST(MUL, 8, UD, 0, 2, UD, 1, 8, 4, 2, false),
 
 #undef INST
@@ -2346,12 +2362,12 @@ TEST_P(validation_test, qword_low_power_no_indirect_addressing)
 
       if (inst[i].opcode == ELK_OPCODE_MOV) {
          elk_MOV(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type));
+                 retype(g0, inst[i].src_type));
       } else {
          assert(inst[i].opcode == ELK_OPCODE_MUL);
          elk_MUL(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type),
-                    retype(zero, inst[i].src_type));
+                 retype(g0, inst[i].src_type),
+                 retype(zero, inst[i].src_type));
       }
       elk_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -2393,84 +2409,84 @@ TEST_P(validation_test, qword_low_power_no_64bit_arf)
       bool acc_wr;
       bool expected_result;
    } inst[] = {
-#define INST(opcode, exec_size, dst, dst_type, dst_stride,                     \
-             src, src_type, src_vstride, src_width, src_hstride,               \
-             acc_wr, expected_result)                                          \
-      {                                                                        \
-         ELK_OPCODE_##opcode,                                                  \
-         ELK_EXECUTE_##exec_size,                                              \
-         dst,                                                                  \
-         ELK_REGISTER_TYPE_##dst_type,                                         \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                                   \
-         src,                                                                  \
-         ELK_REGISTER_TYPE_##src_type,                                         \
-         ELK_VERTICAL_STRIDE_##src_vstride,                                    \
-         ELK_WIDTH_##src_width,                                                \
-         ELK_HORIZONTAL_STRIDE_##src_hstride,                                  \
-         acc_wr,                                                               \
-         expected_result,                                                      \
-      }
+#define INST(opcode, exec_size, dst, dst_type, dst_stride,       \
+             src, src_type, src_vstride, src_width, src_hstride, \
+             acc_wr, expected_result)                            \
+   {                                                             \
+      ELK_OPCODE_##opcode,                                       \
+      ELK_EXECUTE_##exec_size,                                   \
+      dst,                                                       \
+      ELK_REGISTER_TYPE_##dst_type,                              \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                        \
+      src,                                                       \
+      ELK_REGISTER_TYPE_##src_type,                              \
+      ELK_VERTICAL_STRIDE_##src_vstride,                         \
+      ELK_WIDTH_##src_width,                                     \
+      ELK_HORIZONTAL_STRIDE_##src_hstride,                       \
+      acc_wr,                                                    \
+      expected_result,                                           \
+   }
 
       /* Some instruction that violate no restrictions, as a control */
-      INST(MOV, 4, g0,   DF, 1, g0,   F,  4, 2, 2, 0, true ),
-      INST(MOV, 4, g0,   F,  2, g0,   DF, 4, 4, 1, 0, true ),
+      INST(MOV, 4, g0, DF, 1, g0, F, 4, 2, 2, 0, true),
+      INST(MOV, 4, g0, F, 2, g0, DF, 4, 4, 1, 0, true),
 
-      INST(MOV, 4, g0,   Q,  1, g0,   D,  4, 2, 2, 0, true ),
-      INST(MOV, 4, g0,   D,  2, g0,   Q,  4, 4, 1, 0, true ),
+      INST(MOV, 4, g0, Q, 1, g0, D, 4, 2, 2, 0, true),
+      INST(MOV, 4, g0, D, 2, g0, Q, 4, 4, 1, 0, true),
 
-      INST(MOV, 4, g0,   UQ, 1, g0,   UD, 4, 2, 2, 0, true ),
-      INST(MOV, 4, g0,   UD, 2, g0,   UQ, 4, 4, 1, 0, true ),
+      INST(MOV, 4, g0, UQ, 1, g0, UD, 4, 2, 2, 0, true),
+      INST(MOV, 4, g0, UD, 2, g0, UQ, 4, 4, 1, 0, true),
 
-      INST(MOV, 4, null, F,  1, g0,   F,  4, 4, 1, 0, true ),
-      INST(MOV, 4, acc0, F,  1, g0,   F,  4, 4, 1, 0, true ),
-      INST(MOV, 4, g0,   F,  1, acc0, F,  4, 4, 1, 0, true ),
+      INST(MOV, 4, null, F, 1, g0, F, 4, 4, 1, 0, true),
+      INST(MOV, 4, acc0, F, 1, g0, F, 4, 4, 1, 0, true),
+      INST(MOV, 4, g0, F, 1, acc0, F, 4, 4, 1, 0, true),
 
-      INST(MOV, 4, null, D,  1, g0,   D,  4, 4, 1, 0, true ),
-      INST(MOV, 4, acc0, D,  1, g0,   D,  4, 4, 1, 0, true ),
-      INST(MOV, 4, g0,   D,  1, acc0, D,  4, 4, 1, 0, true ),
+      INST(MOV, 4, null, D, 1, g0, D, 4, 4, 1, 0, true),
+      INST(MOV, 4, acc0, D, 1, g0, D, 4, 4, 1, 0, true),
+      INST(MOV, 4, g0, D, 1, acc0, D, 4, 4, 1, 0, true),
 
-      INST(MOV, 4, null, UD, 1, g0,   UD, 4, 4, 1, 0, true ),
-      INST(MOV, 4, acc0, UD, 1, g0,   UD, 4, 4, 1, 0, true ),
-      INST(MOV, 4, g0,   UD, 1, acc0, UD, 4, 4, 1, 0, true ),
+      INST(MOV, 4, null, UD, 1, g0, UD, 4, 4, 1, 0, true),
+      INST(MOV, 4, acc0, UD, 1, g0, UD, 4, 4, 1, 0, true),
+      INST(MOV, 4, g0, UD, 1, acc0, UD, 4, 4, 1, 0, true),
 
-      INST(MUL, 4, g0,   D,  2, g0,   D,  4, 2, 2, 0, true ),
-      INST(MUL, 4, g0,   UD, 2, g0,   UD, 4, 2, 2, 0, true ),
+      INST(MUL, 4, g0, D, 2, g0, D, 4, 2, 2, 0, true),
+      INST(MUL, 4, g0, UD, 2, g0, UD, 4, 2, 2, 0, true),
 
       /* The PRMs say that for CHV, BXT:
        *
        *    ARF registers must never be used with 64b datatype or when
        *    operation is integer DWord multiply.
        */
-      INST(MOV, 4, acc0, DF, 1, g0,   F,  4, 2, 2, 0, false),
-      INST(MOV, 4, g0,   DF, 1, acc0, F,  4, 2, 2, 0, false),
+      INST(MOV, 4, acc0, DF, 1, g0, F, 4, 2, 2, 0, false),
+      INST(MOV, 4, g0, DF, 1, acc0, F, 4, 2, 2, 0, false),
 
-      INST(MOV, 4, acc0, Q,  1, g0,   D,  4, 2, 2, 0, false),
-      INST(MOV, 4, g0,   Q,  1, acc0, D,  4, 2, 2, 0, false),
+      INST(MOV, 4, acc0, Q, 1, g0, D, 4, 2, 2, 0, false),
+      INST(MOV, 4, g0, Q, 1, acc0, D, 4, 2, 2, 0, false),
 
-      INST(MOV, 4, acc0, UQ, 1, g0,   UD, 4, 2, 2, 0, false),
-      INST(MOV, 4, g0,   UQ, 1, acc0, UD, 4, 2, 2, 0, false),
+      INST(MOV, 4, acc0, UQ, 1, g0, UD, 4, 2, 2, 0, false),
+      INST(MOV, 4, g0, UQ, 1, acc0, UD, 4, 2, 2, 0, false),
 
-      INST(MOV, 4, acc0, F,  2, g0,   DF, 4, 4, 1, 0, false),
-      INST(MOV, 4, g0,   F,  2, acc0, DF, 4, 4, 1, 0, false),
+      INST(MOV, 4, acc0, F, 2, g0, DF, 4, 4, 1, 0, false),
+      INST(MOV, 4, g0, F, 2, acc0, DF, 4, 4, 1, 0, false),
 
-      INST(MOV, 4, acc0, D,  2, g0,   Q,  4, 4, 1, 0, false),
-      INST(MOV, 4, g0,   D,  2, acc0, Q,  4, 4, 1, 0, false),
+      INST(MOV, 4, acc0, D, 2, g0, Q, 4, 4, 1, 0, false),
+      INST(MOV, 4, g0, D, 2, acc0, Q, 4, 4, 1, 0, false),
 
-      INST(MOV, 4, acc0, UD, 2, g0,   UQ, 4, 4, 1, 0, false),
-      INST(MOV, 4, g0,   UD, 2, acc0, UQ, 4, 4, 1, 0, false),
+      INST(MOV, 4, acc0, UD, 2, g0, UQ, 4, 4, 1, 0, false),
+      INST(MOV, 4, g0, UD, 2, acc0, UQ, 4, 4, 1, 0, false),
 
-      INST(MUL, 4, acc0, D,  2, g0,   D,  4, 2, 2, 0, false),
-      INST(MUL, 4, acc0, UD, 2, g0,   UD, 4, 2, 2, 0, false),
+      INST(MUL, 4, acc0, D, 2, g0, D, 4, 2, 2, 0, false),
+      INST(MUL, 4, acc0, UD, 2, g0, UD, 4, 2, 2, 0, false),
       /* MUL cannot have integer accumulator sources, so don't test that */
 
       /* We assume that the restriction does not apply to the null register */
-      INST(MOV, 4, null, DF, 1, g0,   F,  4, 2, 2, 0, true ),
-      INST(MOV, 4, null, Q,  1, g0,   D,  4, 2, 2, 0, true ),
-      INST(MOV, 4, null, UQ, 1, g0,   UD, 4, 2, 2, 0, true ),
+      INST(MOV, 4, null, DF, 1, g0, F, 4, 2, 2, 0, true),
+      INST(MOV, 4, null, Q, 1, g0, D, 4, 2, 2, 0, true),
+      INST(MOV, 4, null, UQ, 1, g0, UD, 4, 2, 2, 0, true),
 
       /* Check implicit accumulator write control */
-      INST(MOV, 4, null, DF, 1, g0,   F,  4, 2, 2, 1, false),
-      INST(MUL, 4, null, DF, 1, g0,   F,  4, 2, 2, 1, false),
+      INST(MOV, 4, null, DF, 1, g0, F, 4, 2, 2, 1, false),
+      INST(MUL, 4, null, DF, 1, g0, F, 4, 2, 2, 1, false),
 
 #undef INST
    };
@@ -2494,12 +2510,12 @@ TEST_P(validation_test, qword_low_power_no_64bit_arf)
 
       if (inst[i].opcode == ELK_OPCODE_MOV) {
          elk_MOV(p, retype(inst[i].dst, inst[i].dst_type),
-                    retype(inst[i].src, inst[i].src_type));
+                 retype(inst[i].src, inst[i].src_type));
       } else {
          assert(inst[i].opcode == ELK_OPCODE_MUL);
          elk_MUL(p, retype(inst[i].dst, inst[i].dst_type),
-                    retype(inst[i].src, inst[i].src_type),
-                    retype(zero, inst[i].src_type));
+                 retype(inst[i].src, inst[i].src_type),
+                 retype(zero, inst[i].src_type));
          elk_inst_set_opcode(&isa, last_inst, inst[i].opcode);
       }
       elk_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
@@ -2532,8 +2548,8 @@ TEST_P(validation_test, qword_low_power_no_64bit_arf)
 
    /* MAC implicitly reads the accumulator */
    elk_MAC(p, retype(g0, ELK_REGISTER_TYPE_DF),
-              retype(stride(g0, 4, 4, 1), ELK_REGISTER_TYPE_DF),
-              retype(stride(g0, 4, 4, 1), ELK_REGISTER_TYPE_DF));
+           retype(stride(g0, 4, 4, 1), ELK_REGISTER_TYPE_DF),
+           retype(stride(g0, 4, 4, 1), ELK_REGISTER_TYPE_DF));
    if (devinfo.platform == INTEL_PLATFORM_CHV) {
       EXPECT_FALSE(validate(p));
    } else {
@@ -2552,23 +2568,23 @@ TEST_P(validation_test, align16_64_bit_integer)
 
       bool expected_result;
    } inst[] = {
-#define INST(opcode, exec_size, dst_type, src_type, expected_result)           \
-      {                                                                        \
-         ELK_OPCODE_##opcode,                                                  \
-         ELK_EXECUTE_##exec_size,                                              \
-         ELK_REGISTER_TYPE_##dst_type,                                         \
-         ELK_REGISTER_TYPE_##src_type,                                         \
-         expected_result,                                                      \
-      }
+#define INST(opcode, exec_size, dst_type, src_type, expected_result) \
+   {                                                                 \
+      ELK_OPCODE_##opcode,                                           \
+      ELK_EXECUTE_##exec_size,                                       \
+      ELK_REGISTER_TYPE_##dst_type,                                  \
+      ELK_REGISTER_TYPE_##src_type,                                  \
+      expected_result,                                               \
+   }
 
       /* Some instruction that violate no restrictions, as a control */
-      INST(MOV, 2, Q,  D,  true ),
-      INST(MOV, 2, UQ, UD, true ),
-      INST(MOV, 2, DF, F,  true ),
+      INST(MOV, 2, Q, D, true),
+      INST(MOV, 2, UQ, UD, true),
+      INST(MOV, 2, DF, F, true),
 
-      INST(ADD, 2, Q,  D,  true ),
-      INST(ADD, 2, UQ, UD, true ),
-      INST(ADD, 2, DF, F,  true ),
+      INST(ADD, 2, Q, D, true),
+      INST(ADD, 2, UQ, UD, true),
+      INST(ADD, 2, DF, F, true),
 
       /* The PRMs say that for BDW, SKL:
        *
@@ -2576,13 +2592,13 @@ TEST_P(validation_test, align16_64_bit_integer)
        *    source datatypes, the execution size cannot exceed 2.
        */
 
-      INST(MOV, 4, Q,  D,  false),
+      INST(MOV, 4, Q, D, false),
       INST(MOV, 4, UQ, UD, false),
-      INST(MOV, 4, DF, F,  false),
+      INST(MOV, 4, DF, F, false),
 
-      INST(ADD, 4, Q,  D,  false),
+      INST(ADD, 4, Q, D, false),
       INST(ADD, 4, UQ, UD, false),
-      INST(ADD, 4, DF, F,  false),
+      INST(ADD, 4, DF, F, false),
 
 #undef INST
    };
@@ -2600,12 +2616,12 @@ TEST_P(validation_test, align16_64_bit_integer)
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       if (inst[i].opcode == ELK_OPCODE_MOV) {
          elk_MOV(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type));
+                 retype(g0, inst[i].src_type));
       } else {
          assert(inst[i].opcode == ELK_OPCODE_ADD);
          elk_ADD(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type),
-                    retype(g0, inst[i].src_type));
+                 retype(g0, inst[i].src_type),
+                 retype(g0, inst[i].src_type));
       }
       elk_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -2634,62 +2650,62 @@ TEST_P(validation_test, qword_low_power_no_depctrl)
 
       bool expected_result;
    } inst[] = {
-#define INST(opcode, exec_size, dst_type, dst_stride,                          \
-             src_type, src_vstride, src_width, src_hstride,                    \
-             no_dd_check, no_dd_clear, expected_result)                        \
-      {                                                                        \
-         ELK_OPCODE_##opcode,                                                  \
-         ELK_EXECUTE_##exec_size,                                              \
-         ELK_REGISTER_TYPE_##dst_type,                                         \
-         ELK_HORIZONTAL_STRIDE_##dst_stride,                                   \
-         ELK_REGISTER_TYPE_##src_type,                                         \
-         ELK_VERTICAL_STRIDE_##src_vstride,                                    \
-         ELK_WIDTH_##src_width,                                                \
-         ELK_HORIZONTAL_STRIDE_##src_hstride,                                  \
-         no_dd_check,                                                          \
-         no_dd_clear,                                                          \
-         expected_result,                                                      \
-      }
+#define INST(opcode, exec_size, dst_type, dst_stride,       \
+             src_type, src_vstride, src_width, src_hstride, \
+             no_dd_check, no_dd_clear, expected_result)     \
+   {                                                        \
+      ELK_OPCODE_##opcode,                                  \
+      ELK_EXECUTE_##exec_size,                              \
+      ELK_REGISTER_TYPE_##dst_type,                         \
+      ELK_HORIZONTAL_STRIDE_##dst_stride,                   \
+      ELK_REGISTER_TYPE_##src_type,                         \
+      ELK_VERTICAL_STRIDE_##src_vstride,                    \
+      ELK_WIDTH_##src_width,                                \
+      ELK_HORIZONTAL_STRIDE_##src_hstride,                  \
+      no_dd_check,                                          \
+      no_dd_clear,                                          \
+      expected_result,                                      \
+   }
 
       /* Some instruction that violate no restrictions, as a control */
-      INST(MOV, 4, DF, 1, F,  8, 4, 2, 0, 0, true ),
-      INST(MOV, 4, Q,  1, D,  8, 4, 2, 0, 0, true ),
-      INST(MOV, 4, UQ, 1, UD, 8, 4, 2, 0, 0, true ),
+      INST(MOV, 4, DF, 1, F, 8, 4, 2, 0, 0, true),
+      INST(MOV, 4, Q, 1, D, 8, 4, 2, 0, 0, true),
+      INST(MOV, 4, UQ, 1, UD, 8, 4, 2, 0, 0, true),
 
-      INST(MOV, 4, F,  2, DF, 4, 4, 1, 0, 0, true ),
-      INST(MOV, 4, D,  2, Q,  4, 4, 1, 0, 0, true ),
-      INST(MOV, 4, UD, 2, UQ, 4, 4, 1, 0, 0, true ),
+      INST(MOV, 4, F, 2, DF, 4, 4, 1, 0, 0, true),
+      INST(MOV, 4, D, 2, Q, 4, 4, 1, 0, 0, true),
+      INST(MOV, 4, UD, 2, UQ, 4, 4, 1, 0, 0, true),
 
-      INST(MUL, 8, D,  2, D,  8, 4, 2, 0, 0, true ),
-      INST(MUL, 8, UD, 2, UD, 8, 4, 2, 0, 0, true ),
+      INST(MUL, 8, D, 2, D, 8, 4, 2, 0, 0, true),
+      INST(MUL, 8, UD, 2, UD, 8, 4, 2, 0, 0, true),
 
-      INST(MOV, 4, F,  1, F,  4, 4, 1, 1, 1, true ),
+      INST(MOV, 4, F, 1, F, 4, 4, 1, 1, 1, true),
 
       /* The PRMs say that for CHV, BXT:
        *
        *    When source or destination datatype is 64b or operation is integer
        *    DWord multiply, DepCtrl must not be used.
        */
-      INST(MOV, 4, DF, 1, F,  8, 4, 2, 1, 0, false),
-      INST(MOV, 4, Q,  1, D,  8, 4, 2, 1, 0, false),
+      INST(MOV, 4, DF, 1, F, 8, 4, 2, 1, 0, false),
+      INST(MOV, 4, Q, 1, D, 8, 4, 2, 1, 0, false),
       INST(MOV, 4, UQ, 1, UD, 8, 4, 2, 1, 0, false),
 
-      INST(MOV, 4, F,  2, DF, 4, 4, 1, 1, 0, false),
-      INST(MOV, 4, D,  2, Q,  4, 4, 1, 1, 0, false),
+      INST(MOV, 4, F, 2, DF, 4, 4, 1, 1, 0, false),
+      INST(MOV, 4, D, 2, Q, 4, 4, 1, 1, 0, false),
       INST(MOV, 4, UD, 2, UQ, 4, 4, 1, 1, 0, false),
 
-      INST(MOV, 4, DF, 1, F,  8, 4, 2, 0, 1, false),
-      INST(MOV, 4, Q,  1, D,  8, 4, 2, 0, 1, false),
+      INST(MOV, 4, DF, 1, F, 8, 4, 2, 0, 1, false),
+      INST(MOV, 4, Q, 1, D, 8, 4, 2, 0, 1, false),
       INST(MOV, 4, UQ, 1, UD, 8, 4, 2, 0, 1, false),
 
-      INST(MOV, 4, F,  2, DF, 4, 4, 1, 0, 1, false),
-      INST(MOV, 4, D,  2, Q,  4, 4, 1, 0, 1, false),
+      INST(MOV, 4, F, 2, DF, 4, 4, 1, 0, 1, false),
+      INST(MOV, 4, D, 2, Q, 4, 4, 1, 0, 1, false),
       INST(MOV, 4, UD, 2, UQ, 4, 4, 1, 0, 1, false),
 
-      INST(MUL, 8, D,  2, D,  8, 4, 2, 1, 0, false),
+      INST(MUL, 8, D, 2, D, 8, 4, 2, 1, 0, false),
       INST(MUL, 8, UD, 2, UD, 8, 4, 2, 1, 0, false),
 
-      INST(MUL, 8, D,  2, D,  8, 4, 2, 0, 1, false),
+      INST(MUL, 8, D, 2, D, 8, 4, 2, 0, 1, false),
       INST(MUL, 8, UD, 2, UD, 8, 4, 2, 0, 1, false),
 
 #undef INST
@@ -2718,12 +2734,12 @@ TEST_P(validation_test, qword_low_power_no_depctrl)
 
       if (inst[i].opcode == ELK_OPCODE_MOV) {
          elk_MOV(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type));
+                 retype(g0, inst[i].src_type));
       } else {
          assert(inst[i].opcode == ELK_OPCODE_MUL);
          elk_MUL(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type),
-                    retype(zero, inst[i].src_type));
+                 retype(g0, inst[i].src_type),
+                 retype(zero, inst[i].src_type));
       }
       elk_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 

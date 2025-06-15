@@ -9,12 +9,18 @@ remap_swizzle(VkComponentSwizzle swizzle,
               struct isl_swizzle format_swizzle)
 {
    switch (swizzle) {
-   case VK_COMPONENT_SWIZZLE_ZERO:  return ISL_CHANNEL_SELECT_ZERO;
-   case VK_COMPONENT_SWIZZLE_ONE:   return ISL_CHANNEL_SELECT_ONE;
-   case VK_COMPONENT_SWIZZLE_R:     return format_swizzle.r;
-   case VK_COMPONENT_SWIZZLE_G:     return format_swizzle.g;
-   case VK_COMPONENT_SWIZZLE_B:     return format_swizzle.b;
-   case VK_COMPONENT_SWIZZLE_A:     return format_swizzle.a;
+   case VK_COMPONENT_SWIZZLE_ZERO:
+      return ISL_CHANNEL_SELECT_ZERO;
+   case VK_COMPONENT_SWIZZLE_ONE:
+      return ISL_CHANNEL_SELECT_ONE;
+   case VK_COMPONENT_SWIZZLE_R:
+      return format_swizzle.r;
+   case VK_COMPONENT_SWIZZLE_G:
+      return format_swizzle.g;
+   case VK_COMPONENT_SWIZZLE_B:
+      return format_swizzle.b;
+   case VK_COMPONENT_SWIZZLE_A:
+      return format_swizzle.a;
    default:
       unreachable("Invalid swizzle");
    }
@@ -35,7 +41,8 @@ anv_image_fill_surface_state(struct anv_device *device,
    if (image->emu_plane_format != VK_FORMAT_UNDEFINED) {
       const uint16_t view_bpb = isl_format_get_layout(view_in->format)->bpb;
       const uint16_t plane_bpb = isl_format_get_layout(
-            image->planes[plane].primary_surface.isl.format)->bpb;
+                                    image->planes[plane].primary_surface.isl.format)
+                                    ->bpb;
 
       /* We should redirect to the hidden plane when the original view format
        * is compressed or when the view usage is storage.  But we don't always
@@ -47,13 +54,14 @@ anv_image_fill_surface_state(struct anv_device *device,
           view_bpb != plane_bpb) {
          plane = image->n_planes;
          assert(isl_format_get_layout(
-                  image->planes[plane].primary_surface.isl.format)->bpb ==
+                   image->planes[plane].primary_surface.isl.format)
+                   ->bpb ==
                 view_bpb);
       }
    }
 
    const struct anv_surface *surface = &image->planes[plane].primary_surface,
-      *aux_surface = &image->planes[plane].aux_surface;
+                            *aux_surface = &image->planes[plane].aux_surface;
 
    struct isl_view view = *view_in;
    view.usage |= view_usage;
@@ -67,7 +75,9 @@ anv_image_fill_surface_state(struct anv_device *device,
    /* If this is a HiZ buffer we can sample from with a programmable clear
     * value (SKL+), define the clear value to the optimal constant.
     */
-   union isl_color_value default_clear_color = { .u32 = { 0, } };
+   union isl_color_value default_clear_color = {.u32 = {
+                                                   0,
+                                                }};
    if (aspect == VK_IMAGE_ASPECT_DEPTH_BIT)
       default_clear_color = anv_image_hiz_clear_value(image);
 
@@ -145,14 +155,14 @@ anv_image_fill_surface_state(struct anv_device *device,
     */
    if (!anv_address_is_null(aux_address)) {
       uint32_t *aux_addr_dw = surface_state_map +
-         device->isl_dev.ss.aux_addr_offset;
+                              device->isl_dev.ss.aux_addr_offset;
       assert((aux_address.offset & 0xfff) == 0);
       state_inout->aux_address.offset |= *aux_addr_dw & 0xfff;
    }
 
    if (device->info->ver >= 10 && clear_address.bo) {
       uint32_t *clear_addr_dw = surface_state_map +
-         device->isl_dev.ss.clear_color_state_offset;
+                                device->isl_dev.ss.clear_color_state_offset;
       assert((clear_address.offset & 0x3f) == 0);
       state_inout->clear_address.offset |= *clear_addr_dw & 0x3f;
    }
@@ -184,7 +194,8 @@ anv_image_view_init(struct anv_device *device,
    /* Now go through the underlying image selected planes and map them to
     * planes in the image view.
     */
-   anv_foreach_image_aspect_bit(iaspect_bit, image, iview->vk.aspects) {
+   anv_foreach_image_aspect_bit(iaspect_bit, image, iview->vk.aspects)
+   {
       const uint32_t vplane =
          anv_aspect_to_plane(iview->vk.aspects, 1UL << iaspect_bit);
 
@@ -195,9 +206,9 @@ anv_image_view_init(struct anv_device *device,
             anv_get_compressed_format_emulation(device->physical, view_format);
       }
       const struct anv_format_plane format = anv_get_format_plane(
-            device->physical, view_format, vplane, image->vk.tiling);
+         device->physical, view_format, vplane, image->vk.tiling);
 
-      iview->planes[vplane].isl = (struct isl_view) {
+      iview->planes[vplane].isl = (struct isl_view){
          .format = format.isl_format,
          .base_level = iview->vk.base_mip_level,
          .levels = iview->vk.level_count,
@@ -236,15 +247,15 @@ anv_image_view_init(struct anv_device *device,
                                     VK_IMAGE_USAGE_SAMPLED_BIT,
                                     VK_IMAGE_LAYOUT_GENERAL,
                                     VK_QUEUE_GRAPHICS_BIT |
-                                    VK_QUEUE_COMPUTE_BIT |
-                                    VK_QUEUE_TRANSFER_BIT);
+                                       VK_QUEUE_COMPUTE_BIT |
+                                       VK_QUEUE_TRANSFER_BIT);
          enum isl_aux_usage optimal_aux_usage =
             anv_layout_to_aux_usage(device->info, image, 1UL << iaspect_bit,
                                     VK_IMAGE_USAGE_SAMPLED_BIT,
                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                                     VK_QUEUE_GRAPHICS_BIT |
-                                    VK_QUEUE_COMPUTE_BIT |
-                                    VK_QUEUE_TRANSFER_BIT);
+                                       VK_QUEUE_COMPUTE_BIT |
+                                       VK_QUEUE_TRANSFER_BIT);
 
          anv_image_fill_surface_state(device, image, 1ULL << iaspect_bit,
                                       &iview->planes[vplane].isl,
@@ -274,8 +285,8 @@ anv_image_view_init(struct anv_device *device,
                                     VK_IMAGE_USAGE_STORAGE_BIT,
                                     VK_IMAGE_LAYOUT_GENERAL,
                                     VK_QUEUE_GRAPHICS_BIT |
-                                    VK_QUEUE_COMPUTE_BIT |
-                                    VK_QUEUE_TRANSFER_BIT);
+                                       VK_QUEUE_COMPUTE_BIT |
+                                       VK_QUEUE_TRANSFER_BIT);
          iview->planes[vplane].storage.state =
             anv_device_maybe_alloc_surface_state(device, surface_state_stream);
 
@@ -299,17 +310,17 @@ anv_image_view_finish(struct anv_image_view *iview)
       for (uint32_t plane = 0; plane < iview->n_planes; plane++) {
          if (iview->planes[plane].optimal_sampler.state.alloc_size) {
             anv_state_pool_free(&device->bindless_surface_state_pool,
-                  iview->planes[plane].optimal_sampler.state);
+                                iview->planes[plane].optimal_sampler.state);
          }
 
          if (iview->planes[plane].general_sampler.state.alloc_size) {
             anv_state_pool_free(&device->bindless_surface_state_pool,
-                  iview->planes[plane].general_sampler.state);
+                                iview->planes[plane].general_sampler.state);
          }
 
          if (iview->planes[plane].storage.state.alloc_size) {
             anv_state_pool_free(&device->bindless_surface_state_pool,
-                  iview->planes[plane].storage.state);
+                                iview->planes[plane].storage.state);
          }
       }
    }

@@ -118,9 +118,8 @@ compute_local_index_id(nir_builder *b,
       id_z = nir_udiv(b, linear, size_xy);
       *local_id = nir_vec3(b, id_x, id_y, id_z);
       if (!*local_index) {
-         *local_index = nir_iadd(b, nir_iadd(b, id_x,
-                                                nir_imul(b, id_y, size_x)),
-                                                nir_imul(b, id_z, size_xy));
+         *local_index = nir_iadd(b, nir_iadd(b, id_x, nir_imul(b, id_y, size_x)),
+                                 nir_imul(b, id_z, size_xy));
       }
       break;
    case DERIVATIVE_GROUP_LINEAR:
@@ -180,7 +179,7 @@ lower_cs_intrinsics_convert_block(struct lower_intrinsics_state *state,
    nir_def *local_index = NULL;
    nir_def *local_id = NULL;
 
-   nir_foreach_instr_safe(instr, block) {
+   nir_foreach_instr_safe (instr, block) {
       if (instr->type != nir_instr_type_intrinsic)
          continue;
 
@@ -216,9 +215,9 @@ lower_cs_intrinsics_convert_block(struct lower_intrinsics_state *state,
 
             if (state->hw_generated_local_id) {
                nir_def *local_id_vec = nir_load_local_invocation_id(b);
-               nir_def *local_id[3] = { nir_channel(b, local_id_vec, 0),
-                                        nir_channel(b, local_id_vec, 1),
-                                        nir_channel(b, local_id_vec, 2) };
+               nir_def *local_id[3] = {nir_channel(b, local_id_vec, 0),
+                                       nir_channel(b, local_id_vec, 1),
+                                       nir_channel(b, local_id_vec, 2)};
                nir_def *size_x = nir_imm_int(b, nir->info.workgroup_size[0]);
                nir_def *size_y = nir_imm_int(b, nir->info.workgroup_size[1]);
 
@@ -253,15 +252,15 @@ lower_cs_intrinsics_convert_block(struct lower_intrinsics_state *state,
             size = nir_imul(b, nir_imul(b, size_x, size_y), size_z);
          } else {
             size = nir_imm_int(b, nir->info.workgroup_size[0] *
-                                  nir->info.workgroup_size[1] *
-                                  nir->info.workgroup_size[2]);
+                                     nir->info.workgroup_size[1] *
+                                     nir->info.workgroup_size[2]);
          }
 
          /* Calculate the equivalent of DIV_ROUND_UP. */
          nir_def *simd_width = nir_load_simd_width_intel(b);
          sysval =
             nir_udiv(b, nir_iadd_imm(b, nir_iadd(b, size, simd_width), -1),
-                        simd_width);
+                     simd_width);
          break;
       }
 
@@ -285,7 +284,7 @@ lower_cs_intrinsics_convert_impl(struct lower_intrinsics_state *state)
 {
    state->builder = nir_builder_create(state->impl);
 
-   nir_foreach_block(block, state->impl) {
+   nir_foreach_block (block, state->impl) {
       lower_cs_intrinsics_convert_block(state, block);
    }
 
@@ -319,7 +318,7 @@ elk_nir_lower_cs_intrinsics(nir_shader *nir,
       }
    }
 
-   nir_foreach_function_impl(impl, nir) {
+   nir_foreach_function_impl (impl, nir) {
       state.impl = impl;
       lower_cs_intrinsics_convert_impl(&state);
    }

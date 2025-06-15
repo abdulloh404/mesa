@@ -83,7 +83,7 @@ find_or_create(struct list_head *bo_list, uint64_t addr,
                enum intel_engine_class engine_class,
                int engine_instance)
 {
-   list_for_each_entry(struct bo, bo_entry, bo_list, link) {
+   list_for_each_entry (struct bo, bo_entry, bo_list, link) {
       if (bo_entry->addr == addr &&
           bo_entry->gtt == gtt &&
           bo_entry->engine_class == engine_class &&
@@ -111,17 +111,18 @@ engine_from_name(const char *engine_name,
       enum intel_engine_class engine_class;
       bool parse_instance;
    } rings[] = {
-      { "rcs", INTEL_ENGINE_CLASS_RENDER, true },
-      { "vcs", INTEL_ENGINE_CLASS_VIDEO, true },
-      { "vecs", INTEL_ENGINE_CLASS_VIDEO_ENHANCE, true },
-      { "bcs", INTEL_ENGINE_CLASS_COPY, true },
-      { "global", INTEL_ENGINE_CLASS_INVALID, false },
-      { "render command stream", INTEL_ENGINE_CLASS_RENDER, false },
-      { "blt command stream", INTEL_ENGINE_CLASS_COPY, false },
-      { "bsd command stream", INTEL_ENGINE_CLASS_VIDEO, false },
-      { "vebox command stream", INTEL_ENGINE_CLASS_VIDEO_ENHANCE, false },
-      { NULL, INTEL_ENGINE_CLASS_INVALID },
-   }, *r;
+      {"rcs", INTEL_ENGINE_CLASS_RENDER, true},
+      {"vcs", INTEL_ENGINE_CLASS_VIDEO, true},
+      {"vecs", INTEL_ENGINE_CLASS_VIDEO_ENHANCE, true},
+      {"bcs", INTEL_ENGINE_CLASS_COPY, true},
+      {"global", INTEL_ENGINE_CLASS_INVALID, false},
+      {"render command stream", INTEL_ENGINE_CLASS_RENDER, false},
+      {"blt command stream", INTEL_ENGINE_CLASS_COPY, false},
+      {"bsd command stream", INTEL_ENGINE_CLASS_VIDEO, false},
+      {"vebox command stream", INTEL_ENGINE_CLASS_VIDEO_ENHANCE, false},
+      {NULL, INTEL_ENGINE_CLASS_INVALID},
+   },
+     *r;
 
    for (r = rings; r->match; r++) {
       if (strncasecmp(engine_name, r->match, strlen(r->match)) == 0) {
@@ -180,7 +181,7 @@ read_i915_data_file(FILE *err_file, FILE *hang_file, bool verbose, enum intel_en
          if (!last_bo || last_bo->type == BO_TYPE_UNKNOWN)
             continue;
 
-         int count = ascii85_decode(line+1, (uint32_t **) &last_bo->data, line[0] == ':');
+         int count = ascii85_decode(line + 1, (uint32_t **)&last_bo->data, line[0] == ':');
          fail_if(count == 0, "ASCII85 decode failed.\n");
          last_bo->size = count * 4;
          continue;
@@ -202,22 +203,23 @@ read_i915_data_file(FILE *err_file, FILE *hang_file, bool verbose, enum intel_en
             enum bo_type type;
             enum address_space gtt;
          } bo_types[] = {
-            { "gtt_offset", BO_TYPE_BATCH,      default_gtt },
-            { "batch",      BO_TYPE_BATCH,      default_gtt },
-            { "user",       BO_TYPE_USER,       default_gtt },
-            { "HW context", BO_TYPE_CONTEXT,    GGTT },
-            { "ringbuffer", BO_TYPE_RINGBUFFER, GGTT },
-            { "HW Status",  BO_TYPE_STATUS,     GGTT },
-            { "WA context", BO_TYPE_CONTEXT_WA, GGTT },
-            { "unknown",    BO_TYPE_UNKNOWN,    GGTT },
-         }, *b;
+            {"gtt_offset", BO_TYPE_BATCH, default_gtt},
+            {"batch", BO_TYPE_BATCH, default_gtt},
+            {"user", BO_TYPE_USER, default_gtt},
+            {"HW context", BO_TYPE_CONTEXT, GGTT},
+            {"ringbuffer", BO_TYPE_RINGBUFFER, GGTT},
+            {"HW Status", BO_TYPE_STATUS, GGTT},
+            {"WA context", BO_TYPE_CONTEXT_WA, GGTT},
+            {"unknown", BO_TYPE_UNKNOWN, GGTT},
+         },
+           *b;
 
          for (b = bo_types; b->type != BO_TYPE_UNKNOWN; b++) {
             if (strncasecmp(dashes, b->match, strlen(b->match)) == 0)
                break;
          }
 
-         last_bo = find_or_create(&bo_list, ((uint64_t) hi) << 32 | lo,
+         last_bo = find_or_create(&bo_list, ((uint64_t)hi) << 32 | lo,
                                   b->gtt,
                                   active_engine_class, active_engine_instance);
 
@@ -235,7 +237,7 @@ read_i915_data_file(FILE *err_file, FILE *hang_file, bool verbose, enum intel_en
 
    if (verbose) {
       fprintf(stdout, "BOs found:\n");
-      list_for_each_entry(struct bo, bo_entry, &bo_list, link) {
+      list_for_each_entry (struct bo, bo_entry, &bo_list, link) {
          fprintf(stdout, "\t type=%i addr=0x%016" PRIx64 " size=%" PRIu64 "\n",
                  bo_entry->type, bo_entry->addr, bo_entry->size);
       }
@@ -243,7 +245,7 @@ read_i915_data_file(FILE *err_file, FILE *hang_file, bool verbose, enum intel_en
 
    /* Find the batch that trigger the hang */
    struct bo *batch_bo = NULL, *hw_image_bo = NULL;
-   list_for_each_entry(struct bo, bo_entry, &bo_list, link) {
+   list_for_each_entry (struct bo, bo_entry, &bo_list, link) {
       if (batch_bo != NULL && hw_image_bo != NULL)
          break;
 
@@ -265,19 +267,19 @@ read_i915_data_file(FILE *err_file, FILE *hang_file, bool verbose, enum intel_en
    fail_if(!hw_image_bo, "Failed to find HW image buffer.\n");
 
    /* Add all the user BOs to the aub file */
-   list_for_each_entry(struct bo, bo_entry, &bo_list, link) {
+   list_for_each_entry (struct bo, bo_entry, &bo_list, link) {
       if (bo_entry->type == BO_TYPE_USER && bo_entry->gtt == PPGTT)
          write_buffer(hang_file, bo_entry->addr, bo_entry->data, bo_entry->size, "user");
    }
 
    write_buffer(hang_file, batch_bo->addr, batch_bo->data, batch_bo->size, "batch");
-   fprintf(stderr, "writing image buffer 0x%016"PRIx64" size=0x%016"PRIx64"\n",
+   fprintf(stderr, "writing image buffer 0x%016" PRIx64 " size=0x%016" PRIx64 "\n",
            hw_image_bo->addr, hw_image_bo->size);
    write_hw_image_buffer(hang_file, hw_image_bo->data, hw_image_bo->size);
    write_exec(hang_file, batch_bo->addr);
 
    /* Cleanup */
-   list_for_each_entry_safe(struct bo, bo_entry, &bo_list, link) {
+   list_for_each_entry_safe (struct bo, bo_entry, &bo_list, link) {
       list_del(&bo_entry->link);
       free(bo_entry->data);
       free(bo_entry);
@@ -293,12 +295,11 @@ main(int argc, char *argv[])
    bool help = false, verbose = false;
    char *out_filename = NULL, *in_filename = NULL, *capture_engine_name = "rcs";
    const struct option aubinator_opts[] = {
-      { "help",       no_argument,       NULL,     'h' },
-      { "output",     required_argument, NULL,     'o' },
-      { "verbose",    no_argument,       NULL,     'v' },
-      { "engine",     required_argument, NULL,     'e' },
-      { NULL,         0,                 NULL,     0 }
-   };
+      {"help", no_argument, NULL, 'h'},
+      {"output", required_argument, NULL, 'o'},
+      {"verbose", no_argument, NULL, 'v'},
+      {"engine", required_argument, NULL, 'e'},
+      {NULL, 0, NULL, 0}};
    char *line = NULL;
    size_t line_size;
 

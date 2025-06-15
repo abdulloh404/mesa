@@ -52,12 +52,13 @@ genX(cmd_buffer_flush_generated_draws)(struct anv_cmd_buffer *cmd_buffer)
 #if GFX_VER == 9
                                  ANV_PIPE_VF_CACHE_INVALIDATE_BIT |
 #endif
-                                 ANV_PIPE_DATA_CACHE_FLUSH_BIT |
-                                 ANV_PIPE_CS_STALL_BIT,
+                                    ANV_PIPE_DATA_CACHE_FLUSH_BIT |
+                                    ANV_PIPE_CS_STALL_BIT,
                                  NULL /* emitted_bits */);
 
 #if GFX_VER >= 12
-   anv_batch_emit(batch, GENX(MI_ARB_CHECK), arb) {
+   anv_batch_emit(batch, GENX(MI_ARB_CHECK), arb)
+   {
       arb.PreParserDisableMask = true;
       arb.PreParserDisable = true;
    }
@@ -68,7 +69,8 @@ genX(cmd_buffer_flush_generated_draws)(struct anv_cmd_buffer *cmd_buffer)
 #endif
 
    /* Return to the main batch. */
-   anv_batch_emit(batch, GENX(MI_BATCH_BUFFER_START), bbs) {
+   anv_batch_emit(batch, GENX(MI_BATCH_BUFFER_START), bbs)
+   {
       bbs.AddressSpaceIndicator = ASI_PPGTT;
       bbs.BatchBufferStartAddress = cmd_buffer->generation.return_addr;
    }

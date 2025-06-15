@@ -22,7 +22,8 @@
 
 #define FILE_DEBUG_FLAG DEBUG_PERFMON
 
-uint64_t i915_perf_get_oa_format(struct intel_perf_config *perf)
+uint64_t
+i915_perf_get_oa_format(struct intel_perf_config *perf)
 {
    if (perf->devinfo->verx10 <= 75)
       return I915_OA_FORMAT_A45_B8_C8;
@@ -76,7 +77,7 @@ i915_perf_stream_open(struct intel_perf_config *perf_config, int drm_fd,
    if (intel_perf_has_global_sseu(perf_config) &&
        perf_config->devinfo->verx10 < 125) {
       properties[p++] = DRM_I915_PERF_PROP_GLOBAL_SSEU;
-      properties[p++] = (uintptr_t) perf_config->sseu;
+      properties[p++] = (uintptr_t)perf_config->sseu;
    }
 
    assert(p <= ARRAY_SIZE(properties));
@@ -86,7 +87,7 @@ i915_perf_stream_open(struct intel_perf_config *perf_config, int drm_fd,
                I915_PERF_FLAG_FD_NONBLOCK |
                (enable ? 0 : I915_PERF_FLAG_DISABLED),
       .num_properties = p / 2,
-      .properties_ptr = (uintptr_t) properties,
+      .properties_ptr = (uintptr_t)properties,
    };
    int fd = intel_ioctl(drm_fd, DRM_IOCTL_I915_PERF_OPEN, &param);
    return fd > -1 ? fd : 0;
@@ -128,7 +129,9 @@ i915_query_perf_config_data(struct intel_perf_config *perf,
 struct intel_perf_registers *
 i915_perf_load_configurations(struct intel_perf_config *perf_cfg, int fd, const char *guid)
 {
-   struct drm_i915_perf_oa_config i915_config = { 0, };
+   struct drm_i915_perf_oa_config i915_config = {
+      0,
+   };
    if (!i915_query_perf_config_data(perf_cfg, fd, guid, &i915_config))
       return NULL;
 
@@ -169,8 +172,7 @@ i915_get_sseu(int drm_fd, struct drm_i915_gem_context_param_sseu *sseu)
    struct drm_i915_gem_context_param arg = {
       .param = I915_CONTEXT_PARAM_SSEU,
       .size = sizeof(*sseu),
-      .value = (uintptr_t) sseu
-   };
+      .value = (uintptr_t)sseu};
 
    intel_ioctl(drm_fd, DRM_IOCTL_I915_GEM_CONTEXT_GETPARAM, &arg);
 }
@@ -250,7 +252,9 @@ i915_add_config(struct intel_perf_config *perf, int fd,
                 const struct intel_perf_registers *config,
                 const char *guid)
 {
-   struct drm_i915_perf_oa_config i915_config = { 0, };
+   struct drm_i915_perf_oa_config i915_config = {
+      0,
+   };
 
    memcpy(i915_config.uuid, guid, sizeof(i915_config.uuid));
 

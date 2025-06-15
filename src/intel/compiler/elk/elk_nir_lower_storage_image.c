@@ -95,8 +95,8 @@ image_address(nir_builder *b, const struct intel_device_info *devinfo,
        glsl_sampler_type_is_array(deref->type)) {
       /* It's easier if 1D arrays are treated like 2D arrays */
       coord = nir_vec3(b, nir_channel(b, coord, 0),
-                          nir_imm_int(b, 0),
-                          nir_channel(b, coord, 1));
+                       nir_imm_int(b, 0),
+                       nir_channel(b, coord, 1));
    } else {
       unsigned dims = glsl_get_sampler_coordinate_components(deref->type);
       coord = nir_trim_vector(b, coord, dims);
@@ -114,9 +114,7 @@ image_address(nir_builder *b, const struct intel_device_info *devinfo,
     * the surface base address wouldn't give a well-formed tiled surface in
     * the general case.
     */
-   nir_def *xypos = (coord->num_components == 1) ?
-                        nir_vec2(b, coord, nir_imm_int(b, 0)) :
-                        nir_trim_vector(b, coord, 2);
+   nir_def *xypos = (coord->num_components == 1) ? nir_vec2(b, coord, nir_imm_int(b, 0)) : nir_trim_vector(b, coord, 2);
    xypos = nir_iadd(b, xypos, offset);
 
    /* The layout of 3-D textures in memory is sort-of like a tiling
@@ -146,14 +144,13 @@ image_address(nir_builder *b, const struct intel_device_info *devinfo,
        */
       nir_def *z = nir_channel(b, coord, 2);
       nir_def *z_x = nir_ubfe(b, z, nir_imm_int(b, 0),
-                                  nir_channel(b, tiling, 2));
+                              nir_channel(b, tiling, 2));
       nir_def *z_y = nir_ushr(b, z, nir_channel(b, tiling, 2));
 
       /* Take into account the horizontal (tmp.x) and vertical (tmp.y)
        * slice offset.
        */
-      xypos = nir_iadd(b, xypos, nir_imul(b, nir_vec2(b, z_x, z_y),
-                                             nir_channels(b, stride, 0xc)));
+      xypos = nir_iadd(b, xypos, nir_imul(b, nir_vec2(b, z_x, z_y), nir_channels(b, stride, 0xc)));
    }
 
    nir_def *addr;
@@ -174,7 +171,7 @@ image_address(nir_builder *b, const struct intel_device_info *devinfo,
 
       /* Calculate the minor x and y indices. */
       nir_def *minor = nir_ubfe(b, xypos, nir_imm_int(b, 0),
-                                       nir_trim_vector(b, tiling, 2));
+                                nir_trim_vector(b, tiling, 2));
       nir_def *major = nir_ushr(b, xypos, nir_trim_vector(b, tiling, 2));
 
       /* Calculate the texel index from the start of the tile row and the
@@ -216,7 +213,7 @@ image_address(nir_builder *b, const struct intel_device_info *devinfo,
 
          /* XOR tmp.x and tmp.y with bit 6 of the memory address. */
          nir_def *bit = nir_iand(b, nir_ixor(b, shift0, shift1),
-                                        nir_imm_int(b, 1 << 6));
+                                 nir_imm_int(b, 1 << 6));
          addr = nir_ixor(b, addr, bit);
       }
    } else {
@@ -245,15 +242,14 @@ get_format_info(enum isl_format fmt)
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(fmt);
 
-   return (struct format_info) {
+   return (struct format_info){
       .fmtl = fmtl,
       .chans = isl_format_get_num_channels(fmt),
       .bits = {
          fmtl->channels.r.bits,
          fmtl->channels.g.bits,
          fmtl->channels.b.bits,
-         fmtl->channels.a.bits
-      },
+         fmtl->channels.a.bits},
    };
 }
 
@@ -392,9 +388,9 @@ lower_image_load_instr(nir_builder *b,
       b->cursor = nir_after_instr(&intrin->instr);
 
       nir_def *color = convert_color_for_load(b, devinfo,
-                                                  &intrin->def,
-                                                  image_fmt, lower_fmt,
-                                                  dest_components);
+                                              &intrin->def,
+                                              image_fmt, lower_fmt,
+                                              dest_components);
 
       if (sparse) {
          /* Put the sparse component back on the original instruction */
@@ -424,9 +420,7 @@ lower_image_load_instr(nir_builder *b,
          isl_format_get_layout(image_fmt);
       /* We have a matching typed format for everything 32b and below */
       assert(image_fmtl->bpb == 64 || image_fmtl->bpb == 128);
-      enum isl_format raw_fmt = (image_fmtl->bpb == 64) ?
-                                ISL_FORMAT_R32G32_UINT :
-                                ISL_FORMAT_R32G32B32A32_UINT;
+      enum isl_format raw_fmt = (image_fmtl->bpb == 64) ? ISL_FORMAT_R32G32_UINT : ISL_FORMAT_R32G32B32A32_UINT;
       const unsigned dest_components = intrin->num_components;
 
       b->cursor = nir_instr_remove(&intrin->instr);
@@ -462,8 +456,8 @@ lower_image_load_instr(nir_builder *b,
       nir_def *value = nir_if_phi(b, load, zero);
 
       nir_def *color = convert_color_for_load(b, devinfo, value,
-                                                  image_fmt, raw_fmt,
-                                                  dest_components);
+                                              image_fmt, raw_fmt,
+                                              dest_components);
 
       nir_def_rewrite_uses(&intrin->def, color);
    }
@@ -566,8 +560,8 @@ lower_image_store_instr(nir_builder *b,
       b->cursor = nir_before_instr(&intrin->instr);
 
       nir_def *color = convert_color_for_store(b, devinfo,
-                                                   intrin->src[3].ssa,
-                                                   image_fmt, lower_fmt);
+                                               intrin->src[3].ssa,
+                                               image_fmt, lower_fmt);
       intrin->num_components = isl_format_get_num_channels(lower_fmt);
       nir_src_rewrite(&intrin->src[3], color);
    } else {
@@ -575,9 +569,7 @@ lower_image_store_instr(nir_builder *b,
          isl_format_get_layout(image_fmt);
       /* We have a matching typed format for everything 32b and below */
       assert(image_fmtl->bpb == 64 || image_fmtl->bpb == 128);
-      enum isl_format raw_fmt = (image_fmtl->bpb == 64) ?
-                                ISL_FORMAT_R32G32_UINT :
-                                ISL_FORMAT_R32G32B32A32_UINT;
+      enum isl_format raw_fmt = (image_fmtl->bpb == 64) ? ISL_FORMAT_R32G32_UINT : ISL_FORMAT_R32G32B32A32_UINT;
 
       b->cursor = nir_instr_remove(&intrin->instr);
 
@@ -600,8 +592,8 @@ lower_image_store_instr(nir_builder *b,
 
       nir_def *addr = image_address(b, devinfo, deref, coord);
       nir_def *color = convert_color_for_store(b, devinfo,
-                                                   intrin->src[3].ssa,
-                                                   image_fmt, raw_fmt);
+                                               intrin->src[3].ssa,
+                                               image_fmt, raw_fmt);
 
       nir_intrinsic_instr *store =
          nir_intrinsic_instr_create(b->shader,
@@ -684,7 +676,7 @@ lower_image_size_instr(nir_builder *b,
 
    nir_def *size = load_image_param(b, deref, SIZE);
 
-   nir_def *comps[4] = { NULL, NULL, NULL, NULL };
+   nir_def *comps[4] = {NULL, NULL, NULL, NULL};
 
    assert(nir_intrinsic_image_dim(intrin) != GLSL_SAMPLER_DIM_CUBE);
    unsigned coord_comps = glsl_get_sampler_coordinate_components(deref->type);

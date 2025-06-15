@@ -47,7 +47,7 @@ using namespace elk;
  */
 elk_fs_reg
 elk_fs_visitor::interp_reg(const fs_builder &bld, unsigned location,
-                       unsigned channel, unsigned comp)
+                           unsigned channel, unsigned comp)
 {
    assert(stage == MESA_SHADER_FRAGMENT);
    assert(BITFIELD64_BIT(location) & ~nir->info.per_primitive_inputs);
@@ -161,11 +161,11 @@ elk_fs_visitor::emit_interpolation_setup_gfx6()
    this->pixel_x = vgrf(glsl_float_type());
    this->pixel_y = vgrf(glsl_float_type());
 
-   const struct elk_wm_prog_key *wm_key = (elk_wm_prog_key*) this->key;
+   const struct elk_wm_prog_key *wm_key = (elk_wm_prog_key *)this->key;
    struct elk_wm_prog_data *wm_prog_data = elk_wm_prog_data(prog_data);
 
    elk_fs_reg int_sample_offset_x, int_sample_offset_y; /* Used on Gen12HP+ */
-   elk_fs_reg int_sample_offset_xy; /* Used on Gen8+ */
+   elk_fs_reg int_sample_offset_xy;                     /* Used on Gen8+ */
    elk_fs_reg half_int_sample_offset_x, half_int_sample_offset_y;
 
    /* The thread payload only delivers subspan locations (ss0, ss1,
@@ -247,9 +247,9 @@ elk_fs_visitor::emit_interpolation_setup_gfx6()
                   int_pixel_offset_xy);
 
          hbld.emit(ELK_FS_OPCODE_PIXEL_X, offset(pixel_x, hbld, i), int_pixel_xy,
-                                      horiz_stride(half_int_pixel_offset_x, 0));
+                   horiz_stride(half_int_pixel_offset_x, 0));
          hbld.emit(ELK_FS_OPCODE_PIXEL_Y, offset(pixel_y, hbld, i), int_pixel_xy,
-                                      horiz_stride(half_int_pixel_offset_y, 0));
+                   horiz_stride(half_int_pixel_offset_y, 0));
       } else {
          /* The "Register Region Restrictions" page says for SNB, IVB, HSW:
           *
@@ -308,10 +308,12 @@ elk_fs_visitor::emit_interpolation_setup_gfx6()
          int sample_mode;
          if (BITFIELD_BIT(i) & ELK_BARYCENTRIC_NONPERSPECTIVE_BITS) {
             sample_mode = util_last_bit(wm_prog_data->barycentric_interp_modes &
-                                        ELK_BARYCENTRIC_NONPERSPECTIVE_BITS) - 1;
+                                        ELK_BARYCENTRIC_NONPERSPECTIVE_BITS) -
+                          1;
          } else {
             sample_mode = util_last_bit(wm_prog_data->barycentric_interp_modes &
-                                        ELK_BARYCENTRIC_PERSPECTIVE_BITS) - 1;
+                                        ELK_BARYCENTRIC_PERSPECTIVE_BITS) -
+                          1;
          }
          assert(wm_prog_data->barycentric_interp_modes &
                 BITFIELD_BIT(sample_mode));
@@ -344,8 +346,8 @@ elk_fs_visitor::emit_interpolation_setup_gfx6()
    }
 
    uint32_t centroid_modes = wm_prog_data->barycentric_interp_modes &
-      (1 << ELK_BARYCENTRIC_PERSPECTIVE_CENTROID |
-       1 << ELK_BARYCENTRIC_NONPERSPECTIVE_CENTROID);
+                             (1 << ELK_BARYCENTRIC_PERSPECTIVE_CENTROID |
+                              1 << ELK_BARYCENTRIC_NONPERSPECTIVE_CENTROID);
 
    if (elk_needs_unlit_centroid_workaround(devinfo) && centroid_modes) {
       /* Get the pixel/sample mask into f0 so that we know which
@@ -353,9 +355,8 @@ elk_fs_visitor::emit_interpolation_setup_gfx6()
        * replace the centroid data with non-centroid data.
        */
       for (unsigned i = 0; i < DIV_ROUND_UP(dispatch_width, 16); i++) {
-         bld.exec_all().group(1, 0)
-            .MOV(retype(elk_flag_reg(0, i), ELK_REGISTER_TYPE_UW),
-                 retype(elk_vec1_grf(1 + i, 7), ELK_REGISTER_TYPE_UW));
+         bld.exec_all().group(1, 0).MOV(retype(elk_flag_reg(0, i), ELK_REGISTER_TYPE_UW),
+                                        retype(elk_vec1_grf(1 + i, 7), ELK_REGISTER_TYPE_UW));
       }
 
       for (int i = 0; i < ELK_BARYCENTRIC_MODE_COUNT; ++i) {
@@ -370,10 +371,10 @@ elk_fs_visitor::emit_interpolation_setup_gfx6()
          for (unsigned c = 0; c < 2; c++) {
             for (unsigned q = 0; q < dispatch_width / 8; q++) {
                set_predicate(ELK_PREDICATE_NORMAL,
-                  bld.quarter(q).SEL(
-                     quarter(offset(delta_xy[i], bld, c), q),
-                     quarter(offset(centroid_delta_xy, bld, c), q),
-                     quarter(offset(pixel_delta_xy, bld, c), q)));
+                             bld.quarter(q).SEL(
+                                quarter(offset(delta_xy[i], bld, c), q),
+                                quarter(offset(centroid_delta_xy, bld, c), q),
+                                quarter(offset(pixel_delta_xy, bld, c), q)));
             }
          }
       }
@@ -383,7 +384,7 @@ elk_fs_visitor::emit_interpolation_setup_gfx6()
 static enum elk_conditional_mod
 cond_for_alpha_func(enum compare_func func)
 {
-   switch(func) {
+   switch (func) {
    case COMPARE_FUNC_GREATER:
       return ELK_CONDITIONAL_G;
    case COMPARE_FUNC_GEQUAL:
@@ -409,7 +410,7 @@ void
 elk_fs_visitor::emit_alpha_test()
 {
    assert(stage == MESA_SHADER_FRAGMENT);
-   elk_wm_prog_key *key = (elk_wm_prog_key*) this->key;
+   elk_wm_prog_key *key = (elk_wm_prog_key *)this->key;
    const fs_builder bld = fs_builder(this).at_end();
    const fs_builder abld = bld.annotate("Alpha test");
 
@@ -420,7 +421,7 @@ elk_fs_visitor::emit_alpha_test()
    if (key->alpha_test_func == COMPARE_FUNC_NEVER) {
       /* f0.1 = 0 */
       elk_fs_reg some_reg = elk_fs_reg(retype(elk_vec8_grf(0, 0),
-                                      ELK_REGISTER_TYPE_UW));
+                                              ELK_REGISTER_TYPE_UW));
       cmp = abld.CMP(bld.null_reg_f(), some_reg, some_reg,
                      ELK_CONDITIONAL_NEQ);
    } else {
@@ -437,8 +438,8 @@ elk_fs_visitor::emit_alpha_test()
 
 elk_fs_inst *
 elk_fs_visitor::emit_single_fb_write(const fs_builder &bld,
-                                 elk_fs_reg color0, elk_fs_reg color1,
-                                 elk_fs_reg src0_alpha, unsigned components)
+                                     elk_fs_reg color0, elk_fs_reg color1,
+                                     elk_fs_reg src0_alpha, unsigned components)
 {
    assert(stage == MESA_SHADER_FRAGMENT);
    struct elk_wm_prog_data *prog_data = elk_wm_prog_data(this->prog_data);
@@ -464,11 +465,10 @@ elk_fs_visitor::emit_single_fb_write(const fs_builder &bld,
    const elk_fs_reg sources[] = {
       color0, color1, src0_alpha, src_depth, dst_depth,
       (prog_data->uses_omask ? sample_mask : elk_fs_reg()),
-      elk_imm_ud(components)
-   };
+      elk_imm_ud(components)};
    assert(ARRAY_SIZE(sources) - 1 == FB_WRITE_LOGICAL_SRC_COMPONENTS);
    elk_fs_inst *write = bld.emit(ELK_FS_OPCODE_FB_WRITE_LOGICAL, elk_fs_reg(),
-                             sources, ARRAY_SIZE(sources));
+                                 sources, ARRAY_SIZE(sources));
 
    if (prog_data->uses_kill) {
       write->predicate = ELK_PREDICATE_NORMAL;
@@ -509,8 +509,8 @@ elk_fs_visitor::do_emit_fb_writes(int nr_color_regions, bool replicate_alpha)
       /* FINISHME: Factor out this frequently recurring pattern into a
        * helper function.
        */
-      const elk_fs_reg srcs[] = { reg_undef, reg_undef,
-                              reg_undef, offset(this->outputs[0], bld, 3) };
+      const elk_fs_reg srcs[] = {reg_undef, reg_undef,
+                                 reg_undef, offset(this->outputs[0], bld, 3)};
       const elk_fs_reg tmp = bld.vgrf(ELK_REGISTER_TYPE_UD, 4);
       bld.LOAD_PAYLOAD(tmp, srcs, 4, 0);
 
@@ -527,7 +527,7 @@ elk_fs_visitor::emit_fb_writes()
 {
    assert(stage == MESA_SHADER_FRAGMENT);
    struct elk_wm_prog_data *prog_data = elk_wm_prog_data(this->prog_data);
-   elk_wm_prog_key *key = (elk_wm_prog_key*) this->key;
+   elk_wm_prog_key *key = (elk_wm_prog_key *)this->key;
 
    if (source_depth_to_render_target && devinfo->ver == 6) {
       /* For outputting oDepth on gfx6, SIMD8 writes have to be used.  This
@@ -544,8 +544,8 @@ elk_fs_visitor::emit_fb_writes()
     * workaround here.
     */
    const bool replicate_alpha = key->alpha_test_replicate_alpha ||
-      (key->nr_color_regions > 1 && key->alpha_to_coverage &&
-       (sample_mask.file == BAD_FILE || devinfo->ver == 6));
+                                (key->nr_color_regions > 1 && key->alpha_to_coverage &&
+                                 (sample_mask.file == BAD_FILE || devinfo->ver == 6));
 
    prog_data->dual_src_blend = (this->dual_src_output.file != BAD_FILE &&
                                 this->outputs[0].file != BAD_FILE);
@@ -562,7 +562,7 @@ elk_fs_visitor::emit_urb_writes(const elk_fs_reg &gs_vertex_count)
    const struct elk_vue_prog_data *vue_prog_data =
       elk_vue_prog_data(this->prog_data);
    const struct elk_vs_prog_key *vs_key =
-      (const struct elk_vs_prog_key *) this->key;
+      (const struct elk_vs_prog_key *)this->key;
    const struct intel_vue_map *vue_map = &vue_prog_data->vue_map;
    bool flush;
    elk_fs_reg sources[8];
@@ -668,7 +668,7 @@ elk_fs_visitor::emit_urb_writes(const elk_fs_reg &gs_vertex_count)
           */
 
          elk_fs_reg zero(VGRF, alloc.allocate(dispatch_width / 8),
-                     ELK_REGISTER_TYPE_UD);
+                         ELK_REGISTER_TYPE_UD);
          bld.MOV(zero, elk_imm_ud(0u));
 
          if (vue_map->slots_valid & VARYING_BIT_PRIMITIVE_SHADING_RATE &&
@@ -677,7 +677,7 @@ elk_fs_visitor::emit_urb_writes(const elk_fs_reg &gs_vertex_count)
          } else if (devinfo->has_coarse_pixel_primitive_and_cb) {
             uint32_t one_fp16 = 0x3C00;
             elk_fs_reg one_by_one_fp16(VGRF, alloc.allocate(dispatch_width / 8),
-                                   ELK_REGISTER_TYPE_UD);
+                                       ELK_REGISTER_TYPE_UD);
             bld.MOV(one_by_one_fp16, elk_imm_ud((one_fp16 << 16) | one_fp16));
             sources[length++] = one_by_one_fp16;
          } else {
@@ -733,7 +733,7 @@ elk_fs_visitor::emit_urb_writes(const elk_fs_reg &gs_vertex_count)
              */
             for (int i = 0; i < 4; i++) {
                elk_fs_reg reg = elk_fs_reg(VGRF, alloc.allocate(dispatch_width / 8),
-                                   outputs[varying].type);
+                                           outputs[varying].type);
                elk_fs_reg src = offset(this->outputs[varying], bld, i);
                set_saturate(true, bld.MOV(reg, src));
                sources[length++] = reg;
@@ -769,13 +769,13 @@ elk_fs_visitor::emit_urb_writes(const elk_fs_reg &gs_vertex_count)
          srcs[URB_LOGICAL_SRC_HANDLE] = urb_handle;
          srcs[URB_LOGICAL_SRC_PER_SLOT_OFFSETS] = per_slot_offsets;
          srcs[URB_LOGICAL_SRC_DATA] = elk_fs_reg(VGRF,
-                                             alloc.allocate((dispatch_width / 8) * length),
-                                             ELK_REGISTER_TYPE_F);
+                                                 alloc.allocate((dispatch_width / 8) * length),
+                                                 ELK_REGISTER_TYPE_F);
          srcs[URB_LOGICAL_SRC_COMPONENTS] = elk_imm_ud(length);
          abld.LOAD_PAYLOAD(srcs[URB_LOGICAL_SRC_DATA], sources, length, 0);
 
          elk_fs_inst *inst = abld.emit(ELK_SHADER_OPCODE_URB_WRITE_LOGICAL, reg_undef,
-                                   srcs, ARRAY_SIZE(srcs));
+                                       srcs, ARRAY_SIZE(srcs));
 
          inst->eot = slot == last_slot && stage != MESA_SHADER_GEOMETRY;
 
@@ -806,9 +806,9 @@ elk_fs_visitor::emit_urb_writes(const elk_fs_reg &gs_vertex_count)
          return;
 
       elk_fs_reg uniform_urb_handle = elk_fs_reg(VGRF, alloc.allocate(dispatch_width / 8),
-                                         ELK_REGISTER_TYPE_UD);
+                                                 ELK_REGISTER_TYPE_UD);
       elk_fs_reg payload = elk_fs_reg(VGRF, alloc.allocate(dispatch_width / 8),
-                              ELK_REGISTER_TYPE_UD);
+                                      ELK_REGISTER_TYPE_UD);
 
       bld.exec_all().MOV(uniform_urb_handle, urb_handle);
 
@@ -818,7 +818,7 @@ elk_fs_visitor::emit_urb_writes(const elk_fs_reg &gs_vertex_count)
       srcs[URB_LOGICAL_SRC_COMPONENTS] = elk_imm_ud(1);
 
       elk_fs_inst *inst = bld.emit(ELK_SHADER_OPCODE_URB_WRITE_LOGICAL, reg_undef,
-                               srcs, ARRAY_SIZE(srcs));
+                                   srcs, ARRAY_SIZE(srcs));
       inst->eot = true;
       inst->offset = 1;
       return;
@@ -831,9 +831,9 @@ elk_fs_visitor::emit_urb_fence()
    const fs_builder bld = fs_builder(this).at_end();
    elk_fs_reg dst = bld.vgrf(ELK_REGISTER_TYPE_UD);
    elk_fs_inst *fence = bld.emit(ELK_SHADER_OPCODE_MEMORY_FENCE, dst,
-                             elk_vec8_grf(0, 0),
-                             elk_imm_ud(true),
-                             elk_imm_ud(0));
+                                 elk_vec8_grf(0, 0),
+                                 elk_imm_ud(true),
+                                 elk_imm_ud(0));
    fence->sfid = ELK_SFID_URB;
    fence->desc = lsc_fence_msg_desc(devinfo, LSC_FENCE_LOCAL,
                                     LSC_FLUSH_TYPE_NONE, true);
@@ -860,45 +860,45 @@ elk_fs_visitor::emit_cs_terminate()
 
    /* Send a message to the thread spawner to terminate the thread. */
    elk_fs_inst *inst = bld.exec_all()
-                      .emit(ELK_CS_OPCODE_CS_TERMINATE, reg_undef, payload);
+                          .emit(ELK_CS_OPCODE_CS_TERMINATE, reg_undef, payload);
    inst->eot = true;
 }
 
 elk_fs_visitor::elk_fs_visitor(const struct elk_compiler *compiler,
-                       const struct elk_compile_params *params,
-                       const elk_base_prog_key *key,
-                       struct elk_stage_prog_data *prog_data,
-                       const nir_shader *shader,
-                       unsigned dispatch_width,
-                       bool needs_register_pressure,
-                       bool debug_enabled)
-   : elk_backend_shader(compiler, params, shader, prog_data, debug_enabled),
-     key(key), gs_compile(NULL), prog_data(prog_data),
-     live_analysis(this), regpressure_analysis(this),
-     performance_analysis(this),
-     needs_register_pressure(needs_register_pressure),
-     dispatch_width(dispatch_width),
-     api_subgroup_size(elk_nir_api_subgroup_size(shader, dispatch_width))
+                               const struct elk_compile_params *params,
+                               const elk_base_prog_key *key,
+                               struct elk_stage_prog_data *prog_data,
+                               const nir_shader *shader,
+                               unsigned dispatch_width,
+                               bool needs_register_pressure,
+                               bool debug_enabled)
+    : elk_backend_shader(compiler, params, shader, prog_data, debug_enabled),
+      key(key), gs_compile(NULL), prog_data(prog_data),
+      live_analysis(this), regpressure_analysis(this),
+      performance_analysis(this),
+      needs_register_pressure(needs_register_pressure),
+      dispatch_width(dispatch_width),
+      api_subgroup_size(elk_nir_api_subgroup_size(shader, dispatch_width))
 {
    init();
 }
 
 elk_fs_visitor::elk_fs_visitor(const struct elk_compiler *compiler,
-                       const struct elk_compile_params *params,
-                       const elk_wm_prog_key *key,
-                       struct elk_wm_prog_data *prog_data,
-                       const nir_shader *shader,
-                       unsigned dispatch_width,
-                       bool needs_register_pressure,
-                       bool debug_enabled)
-   : elk_backend_shader(compiler, params, shader, &prog_data->base,
-                    debug_enabled),
-     key(&key->base), gs_compile(NULL), prog_data(&prog_data->base),
-     live_analysis(this), regpressure_analysis(this),
-     performance_analysis(this),
-     needs_register_pressure(needs_register_pressure),
-     dispatch_width(dispatch_width),
-     api_subgroup_size(elk_nir_api_subgroup_size(shader, dispatch_width))
+                               const struct elk_compile_params *params,
+                               const elk_wm_prog_key *key,
+                               struct elk_wm_prog_data *prog_data,
+                               const nir_shader *shader,
+                               unsigned dispatch_width,
+                               bool needs_register_pressure,
+                               bool debug_enabled)
+    : elk_backend_shader(compiler, params, shader, &prog_data->base,
+                         debug_enabled),
+      key(&key->base), gs_compile(NULL), prog_data(&prog_data->base),
+      live_analysis(this), regpressure_analysis(this),
+      performance_analysis(this),
+      needs_register_pressure(needs_register_pressure),
+      dispatch_width(dispatch_width),
+      api_subgroup_size(elk_nir_api_subgroup_size(shader, dispatch_width))
 {
    init();
    assert(api_subgroup_size == 0 ||
@@ -908,21 +908,21 @@ elk_fs_visitor::elk_fs_visitor(const struct elk_compiler *compiler,
 }
 
 elk_fs_visitor::elk_fs_visitor(const struct elk_compiler *compiler,
-                       const struct elk_compile_params *params,
-                       struct elk_gs_compile *c,
-                       struct elk_gs_prog_data *prog_data,
-                       const nir_shader *shader,
-                       bool needs_register_pressure,
-                       bool debug_enabled)
-   : elk_backend_shader(compiler, params, shader, &prog_data->base.base,
-                    debug_enabled),
-     key(&c->key.base), gs_compile(c),
-     prog_data(&prog_data->base.base),
-     live_analysis(this), regpressure_analysis(this),
-     performance_analysis(this),
-     needs_register_pressure(needs_register_pressure),
-     dispatch_width(8),
-     api_subgroup_size(elk_nir_api_subgroup_size(shader, dispatch_width))
+                               const struct elk_compile_params *params,
+                               struct elk_gs_compile *c,
+                               struct elk_gs_prog_data *prog_data,
+                               const nir_shader *shader,
+                               bool needs_register_pressure,
+                               bool debug_enabled)
+    : elk_backend_shader(compiler, params, shader, &prog_data->base.base,
+                         debug_enabled),
+      key(&c->key.base), gs_compile(c),
+      prog_data(&prog_data->base.base),
+      live_analysis(this), regpressure_analysis(this),
+      performance_analysis(this),
+      needs_register_pressure(needs_register_pressure),
+      dispatch_width(8),
+      api_subgroup_size(elk_nir_api_subgroup_size(shader, dispatch_width))
 {
    init();
    assert(api_subgroup_size == 0 ||

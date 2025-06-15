@@ -95,7 +95,7 @@
 #include <stdio.h>
 #include <pthread.h>
 
-#define INTEL_AUX_MAP_FORMAT_BITS_MASK   0xfff0000000000000ull
+#define INTEL_AUX_MAP_FORMAT_BITS_MASK 0xfff0000000000000ull
 
 /* Mask with the firt 48bits set */
 #define VALID_ADDRESS_MASK ((1ull << 48) - 1)
@@ -103,7 +103,7 @@
 #define L3_ENTRY_L2_ADDR_MASK 0xffffffff8000ull
 
 #define L3_L2_BITS_PER_LEVEL 12
-#define L3_L2_SUB_TABLE_LEN (sizeof(uint64_t) * (1ull << L3_L2_BITS_PER_LEVEL))
+#define L3_L2_SUB_TABLE_LEN  (sizeof(uint64_t) * (1ull << L3_L2_BITS_PER_LEVEL))
 
 static const bool aux_map_debug = false;
 
@@ -224,7 +224,7 @@ get_meta_page_size(const struct aux_format_info *info)
 
 static inline uint64_t
 get_index(const uint64_t main_address,
-      const uint64_t index_mask, const uint64_t index_offset)
+          const uint64_t index_mask, const uint64_t index_offset)
 {
    return (main_address >> index_offset) & index_mask;
 }
@@ -324,7 +324,7 @@ get_current_pos(struct intel_aux_map_context *ctx, uint64_t *gpu, uint64_t **map
    if (gpu)
       *gpu = tail->buffer->gpu + ctx->tail_offset;
    if (map)
-      *map = (uint64_t*)((uint8_t*)tail->buffer->map + ctx->tail_offset);
+      *map = (uint64_t *)((uint8_t *)tail->buffer->map + ctx->tail_offset);
 }
 
 static struct intel_aux_level *
@@ -391,7 +391,7 @@ intel_aux_map_init(void *driver_ctx,
                                  L3_L2_SUB_TABLE_LEN, L3_L2_SUB_TABLE_LEN);
    if (ctx->l3_level != NULL) {
       if (aux_map_debug)
-         fprintf(stderr, "AUX-MAP L3: 0x%"PRIx64", map=%p\n",
+         fprintf(stderr, "AUX-MAP L3: 0x%" PRIx64 ", map=%p\n",
                  ctx->l3_level->address, ctx->l3_level->entries);
       p_atomic_inc(&ctx->state_num);
       return ctx;
@@ -408,7 +408,7 @@ intel_aux_map_finish(struct intel_aux_map_context *ctx)
       return;
 
    pthread_mutex_destroy(&ctx->mutex);
-   list_for_each_entry_safe(struct aux_map_buffer, buf, &ctx->buffers, link) {
+   list_for_each_entry_safe (struct aux_map_buffer, buf, &ctx->buffers, link) {
       ctx->buffer_alloc->free(ctx->driver_ctx, buf->buffer);
       list_del(&buf->link);
       p_atomic_dec(&ctx->num_buffers);
@@ -441,21 +441,30 @@ get_bpp_encoding(enum isl_format format)
       switch (format) {
       case ISL_FORMAT_YCRCB_NORMAL:
       case ISL_FORMAT_YCRCB_SWAPY:
-      case ISL_FORMAT_PLANAR_420_8: return 3;
-      case ISL_FORMAT_PLANAR_420_12: return 2;
-      case ISL_FORMAT_PLANAR_420_10: return 1;
-      case ISL_FORMAT_PLANAR_420_16: return 0;
+      case ISL_FORMAT_PLANAR_420_8:
+         return 3;
+      case ISL_FORMAT_PLANAR_420_12:
+         return 2;
+      case ISL_FORMAT_PLANAR_420_10:
+         return 1;
+      case ISL_FORMAT_PLANAR_420_16:
+         return 0;
       default:
          unreachable("Unsupported format!");
          return 0;
       }
    } else {
       switch (isl_format_get_layout(format)->bpb) {
-      case 16:  return 0;
-      case 8:   return 4;
-      case 32:  return 5;
-      case 64:  return 6;
-      case 128: return 7;
+      case 16:
+         return 0;
+      case 8:
+         return 4;
+      case 32:
+         return 5;
+      case 64:
+         return 6;
+      case 128:
+         return 7;
       default:
          unreachable("Unsupported bpp!");
          return 0;
@@ -463,8 +472,8 @@ get_bpp_encoding(enum isl_format format)
    }
 }
 
-#define INTEL_AUX_MAP_ENTRY_Ys_TILED_BIT  (0x0ull << 52)
-#define INTEL_AUX_MAP_ENTRY_Y_TILED_BIT   (0x1ull << 52)
+#define INTEL_AUX_MAP_ENTRY_Ys_TILED_BIT (0x0ull << 52)
+#define INTEL_AUX_MAP_ENTRY_Y_TILED_BIT  (0x1ull << 52)
 
 uint64_t
 intel_aux_map_format_bits(enum isl_tiling tiling, enum isl_format format,
@@ -493,8 +502,7 @@ intel_aux_map_format_bits(enum isl_tiling tiling, enum isl_format format,
       /* TODO: We assume that Yf is not Tiled-Ys, but waiting on
        *       clarification
        */
-      (tiling == ISL_TILING_ICL_Ys ? INTEL_AUX_MAP_ENTRY_Ys_TILED_BIT :
-                                     INTEL_AUX_MAP_ENTRY_Y_TILED_BIT);
+      (tiling == ISL_TILING_ICL_Ys ? INTEL_AUX_MAP_ENTRY_Ys_TILED_BIT : INTEL_AUX_MAP_ENTRY_Y_TILED_BIT);
 
    assert((format_bits & INTEL_AUX_MAP_FORMAT_BITS_MASK) == format_bits);
 
@@ -536,7 +544,7 @@ get_aux_entry(struct intel_aux_map_context *ctx, uint64_t main_address,
                        L3_L2_SUB_TABLE_LEN, L3_L2_SUB_TABLE_LEN);
       if (l2_level != NULL) {
          if (aux_map_debug)
-            fprintf(stderr, "AUX-MAP L3[0x%x]: 0x%"PRIx64", map=%p\n",
+            fprintf(stderr, "AUX-MAP L3[0x%x]: 0x%" PRIx64 ", map=%p\n",
                     l3_index, l2_level->address, l2_level->entries);
       } else {
          unreachable("Failed to add L2 Aux-Map Page Table!");
@@ -554,7 +562,7 @@ get_aux_entry(struct intel_aux_map_context *ctx, uint64_t main_address,
       l1_level = add_sub_table(ctx, l2_level, l2_index, l1_page_size, l1_page_size);
       if (l1_level != NULL) {
          if (aux_map_debug)
-            fprintf(stderr, "AUX-MAP L2[0x%x]: 0x%"PRIx64", map=%p\n",
+            fprintf(stderr, "AUX-MAP L2[0x%x]: 0x%" PRIx64 ", map=%p\n",
                     l2_index, l1_level->address, l1_level->entries);
       } else {
          unreachable("Failed to add L1 Aux-Map Page Table!");
@@ -583,7 +591,7 @@ add_mapping(struct intel_aux_map_context *ctx, uint64_t main_address,
             bool *state_changed)
 {
    if (aux_map_debug)
-      fprintf(stderr, "AUX-MAP 0x%"PRIx64" => 0x%"PRIx64"\n", main_address,
+      fprintf(stderr, "AUX-MAP 0x%" PRIx64 " => 0x%" PRIx64 "\n", main_address,
               aux_address);
 
    uint32_t l1_index;
@@ -602,7 +610,7 @@ add_mapping(struct intel_aux_map_context *ctx, uint64_t main_address,
       assert(l1_aux_level->ref_counts[l1_index] == 0);
       assert((aux_address & 0xffULL) == 0);
       if (aux_map_debug)
-         fprintf(stderr, "AUX-MAP L1[0x%x] 0x%"PRIx64" -> 0x%"PRIx64"\n",
+         fprintf(stderr, "AUX-MAP L1[0x%x] 0x%" PRIx64 " -> 0x%" PRIx64 "\n",
                  l1_index, current_l1_data, l1_data);
       /**
        * We use non-zero bits in 63:1 to indicate the entry had been filled
@@ -610,7 +618,7 @@ add_mapping(struct intel_aux_map_context *ctx, uint64_t main_address,
        * what we want to program into the entry, then we must force the
        * aux-map tables to be flushed.
        */
-      if (current_l1_data != 0 && \
+      if (current_l1_data != 0 &&
           (current_l1_data | INTEL_AUX_MAP_ENTRY_VALID_BIT) != l1_data)
          *state_changed = true;
       *l1_entry = l1_data;
@@ -622,7 +630,7 @@ add_mapping(struct intel_aux_map_context *ctx, uint64_t main_address,
       if (*l1_entry != l1_data) {
          if (aux_map_debug)
             fprintf(stderr,
-                    "AUX-MAP L1[0x%x] overwrite 0x%"PRIx64" != 0x%"PRIx64"\n",
+                    "AUX-MAP L1[0x%x] overwrite 0x%" PRIx64 " != 0x%" PRIx64 "\n",
                     l1_index, current_l1_data, l1_data);
 
          return false;
@@ -662,7 +670,7 @@ remove_l1_mapping_locked(struct intel_aux_map_context *ctx, uint64_t main_addres
    uint64_t *l1_entry;
    struct intel_aux_level *l1_aux_level;
    if (!get_aux_entry(ctx, main_address, &l1_index, NULL, &l1_entry,
-                 &l1_aux_level, false))
+                      &l1_aux_level, false))
       return;
 
    const uint64_t current_l1_data = *l1_entry;
@@ -696,7 +704,7 @@ remove_mapping_locked(struct intel_aux_map_context *ctx, uint64_t main_address,
                       uint64_t size, bool reset_refcount, bool *state_changed)
 {
    if (aux_map_debug)
-      fprintf(stderr, "AUX-MAP remove 0x%"PRIx64"-0x%"PRIx64"\n", main_address,
+      fprintf(stderr, "AUX-MAP remove 0x%" PRIx64 "-0x%" PRIx64 "\n", main_address,
               main_address + size);
 
    uint64_t main_inc_addr = main_address;
@@ -741,7 +749,6 @@ intel_aux_map_add_mapping(struct intel_aux_map_context *ctx, uint64_t main_addre
    if (state_changed)
       p_atomic_inc(&ctx->state_num);
 
-
    return success;
 }
 
@@ -783,7 +790,7 @@ intel_aux_map_fill_bos(struct intel_aux_map_context *ctx, void **driver_bos,
 {
    assert(p_atomic_read(&ctx->num_buffers) >= max_bos);
    uint32_t i = 0;
-   list_for_each_entry(struct aux_map_buffer, buf, &ctx->buffers, link) {
+   list_for_each_entry (struct aux_map_buffer, buf, &ctx->buffers, link) {
       if (i >= max_bos)
          return;
       driver_bos[i++] = buf->buffer->driver_bo;

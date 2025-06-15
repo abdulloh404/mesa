@@ -28,34 +28,34 @@
 
 #include "util/macros.h"
 
-#define RING_SIZE         (1 * 4096)
-#define PPHWSP_SIZE         (1 * 4096)
+#define RING_SIZE   (1 * 4096)
+#define PPHWSP_SIZE (1 * 4096)
 
-#define GFX11_LR_CONTEXT_RENDER_SIZE    (14 * 4096)
-#define GFX10_LR_CONTEXT_RENDER_SIZE    (19 * 4096)
-#define GFX9_LR_CONTEXT_RENDER_SIZE     (22 * 4096)
-#define GFX8_LR_CONTEXT_RENDER_SIZE     (20 * 4096)
-#define GFX8_LR_CONTEXT_OTHER_SIZE      (2 * 4096)
+#define GFX11_LR_CONTEXT_RENDER_SIZE (14 * 4096)
+#define GFX10_LR_CONTEXT_RENDER_SIZE (19 * 4096)
+#define GFX9_LR_CONTEXT_RENDER_SIZE  (22 * 4096)
+#define GFX8_LR_CONTEXT_RENDER_SIZE  (20 * 4096)
+#define GFX8_LR_CONTEXT_OTHER_SIZE   (2 * 4096)
 
 #define CONTEXT_RENDER_SIZE GFX9_LR_CONTEXT_RENDER_SIZE /* largest size */
-#define CONTEXT_OTHER_SIZE GFX8_LR_CONTEXT_OTHER_SIZE
+#define CONTEXT_OTHER_SIZE  GFX8_LR_CONTEXT_OTHER_SIZE
 
 #define MI_LOAD_REGISTER_IMM_n(n) ((0x22 << 23) | (2 * (n) - 1))
-#define MI_LRI_FORCE_POSTED       (1<<12)
+#define MI_LRI_FORCE_POSTED       (1 << 12)
 
 #define MI_BATCH_BUFFER_END (0xA << 23)
 
-#define RCSUNIT_START        0x2000
-#define RCSUNIT_END          0x3fff
+#define RCSUNIT_START 0x2000
+#define RCSUNIT_END   0x3fff
 
-#define VCSUNIT0_START       0x12000
-#define VCSUNIT0_END         0x13fff
+#define VCSUNIT0_START 0x12000
+#define VCSUNIT0_END   0x13fff
 
 #define GFX12_VCSUNIT0_START 0x1c0000
 #define GFX12_VCSUNIT0_END   0x1c07ff
 
-#define BCSUNIT0_START       0x22000
-#define BCSUNIT0_END         0x23fff
+#define BCSUNIT0_START 0x22000
+#define BCSUNIT0_END   0x23fff
 
 #define HWS_PGA              0x080
 #define EXECLIST_SUBMITPORT  0x230
@@ -64,33 +64,33 @@
 #define EXECLIST_SQ_CONTENTS 0x510
 #define EXECLIST_CONTROL     0x550
 
-#define RCSUNIT(reg)                  (RCSUNIT_START  + reg)
-#define VCSUNIT0(reg)                 (VCSUNIT0_START + reg)
-#define GFX12_VCSUNIT0(reg)     (GFX12_VCSUNIT0_START + reg)
-#define BCSUNIT0(reg)                 (BCSUNIT0_START + reg)
+#define RCSUNIT(reg)        (RCSUNIT_START + reg)
+#define VCSUNIT0(reg)       (VCSUNIT0_START + reg)
+#define GFX12_VCSUNIT0(reg) (GFX12_VCSUNIT0_START + reg)
+#define BCSUNIT0(reg)       (BCSUNIT0_START + reg)
 
 #define MEMORY_MAP_SIZE (64 /* MiB */ * 1024 * 1024)
 
-#define PTE_SIZE 4
+#define PTE_SIZE      4
 #define GFX8_PTE_SIZE 8
 
 #define NUM_PT_ENTRIES (ALIGN_POT(MEMORY_MAP_SIZE, 4096) / 4096)
-#define PT_SIZE ALIGN_POT(NUM_PT_ENTRIES * GFX8_PTE_SIZE, 4096)
+#define PT_SIZE        ALIGN_POT(NUM_PT_ENTRIES *GFX8_PTE_SIZE, 4096)
 
-#define CONTEXT_FLAGS (0x339)   /* Normal Priority | L3-LLC Coherency |
-                                 * PPGTT Enabled |
-                                 * Legacy Context with 64 bit VA support |
-                                 * Valid
-                                 */
+#define CONTEXT_FLAGS (0x339) /* Normal Priority | L3-LLC Coherency |    \
+                               * PPGTT Enabled |                         \
+                               * Legacy Context with 64 bit VA support | \
+                               * Valid                                   \
+                               */
 
-#define MI_LOAD_REGISTER_IMM_vals(data, flags, ...) do {                \
-      uint32_t __regs[] = { __VA_ARGS__ };                              \
-      assert((ARRAY_SIZE(__regs) % 2) == 0);                            \
+#define MI_LOAD_REGISTER_IMM_vals(data, flags, ...)                         \
+   do {                                                                     \
+      uint32_t __regs[] = {__VA_ARGS__};                                    \
+      assert((ARRAY_SIZE(__regs) % 2) == 0);                                \
       *(data)++ = MI_LOAD_REGISTER_IMM_n(ARRAY_SIZE(__regs) / 2) | (flags); \
-      for (unsigned __e = 0; __e < ARRAY_SIZE(__regs); __e++)           \
-         *(data)++ = __regs[__e];                                       \
+      for (unsigned __e = 0; __e < ARRAY_SIZE(__regs); __e++)               \
+         *(data)++ = __regs[__e];                                           \
    } while (0)
-
 
 struct intel_context_parameters {
    uint64_t pml4_addr;

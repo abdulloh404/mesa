@@ -23,7 +23,7 @@ brw_insert_load_reg(brw_shader &s)
 
    const brw_def_analysis &defs = s.def_analysis.require();
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       /* These should not exist yet. */
       assert(inst->opcode != SHADER_OPCODE_LOAD_REG);
 
@@ -123,7 +123,7 @@ brw_insert_load_reg(brw_shader &s)
           * block to find a LOAD_REG of the same value to avoid emitting
           * too many redundant instructions.
           */
-         foreach_inst_in_block_reverse_starting_from(brw_inst, scan_inst, inst) {
+         foreach_inst_in_block_reverse_starting_from (brw_inst, scan_inst, inst) {
             if (scan_inst->dst.file == old_src.file &&
                 scan_inst->dst.nr == old_src.nr) {
                break;
@@ -158,7 +158,7 @@ brw_lower_load_reg(brw_shader &s)
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (inst->opcode == SHADER_OPCODE_LOAD_REG) {
          const brw_builder ibld = brw_builder(inst);
 

@@ -110,15 +110,15 @@ is_send(unsigned opcode)
 
 const char *const elk_conditional_modifier[16] = {
    [ELK_CONDITIONAL_NONE] = "",
-   [ELK_CONDITIONAL_Z]    = ".z",
-   [ELK_CONDITIONAL_NZ]   = ".nz",
-   [ELK_CONDITIONAL_G]    = ".g",
-   [ELK_CONDITIONAL_GE]   = ".ge",
-   [ELK_CONDITIONAL_L]    = ".l",
-   [ELK_CONDITIONAL_LE]   = ".le",
-   [ELK_CONDITIONAL_R]    = ".r",
-   [ELK_CONDITIONAL_O]    = ".o",
-   [ELK_CONDITIONAL_U]    = ".u",
+   [ELK_CONDITIONAL_Z] = ".z",
+   [ELK_CONDITIONAL_NZ] = ".nz",
+   [ELK_CONDITIONAL_G] = ".g",
+   [ELK_CONDITIONAL_GE] = ".ge",
+   [ELK_CONDITIONAL_L] = ".l",
+   [ELK_CONDITIONAL_LE] = ".le",
+   [ELK_CONDITIONAL_R] = ".r",
+   [ELK_CONDITIONAL_O] = ".o",
+   [ELK_CONDITIONAL_U] = ".u",
 };
 
 static const char *const m_negate[2] = {
@@ -131,7 +131,7 @@ static const char *const _abs[2] = {
    [1] = "(abs)",
 };
 
-static const char *const m_bitnot[2] = { "", "~" };
+static const char *const m_bitnot[2] = {"", "~"};
 
 static const char *const vert_stride[16] = {
    [0] = "0",
@@ -156,8 +156,7 @@ static const char *const horiz_stride[4] = {
    [0] = "0",
    [1] = "1",
    [2] = "2",
-   [3] = "4"
-};
+   [3] = "4"};
 
 static const char *const chan_sel[4] = {
    [0] = "x",
@@ -168,33 +167,27 @@ static const char *const chan_sel[4] = {
 
 static const char *const debug_ctrl[2] = {
    [0] = "",
-   [1] = ".breakpoint"
-};
+   [1] = ".breakpoint"};
 
 static const char *const saturate[2] = {
    [0] = "",
-   [1] = ".sat"
-};
+   [1] = ".sat"};
 
 static const char *const cmpt_ctrl[2] = {
    [0] = "",
-   [1] = "compacted"
-};
+   [1] = "compacted"};
 
 static const char *const accwr[2] = {
    [0] = "",
-   [1] = "AccWrEnable"
-};
+   [1] = "AccWrEnable"};
 
 static const char *const branch_ctrl[2] = {
    [0] = "",
-   [1] = "BranchCtrl"
-};
+   [1] = "BranchCtrl"};
 
 static const char *const wectrl[2] = {
    [0] = "",
-   [1] = "WE_all"
-};
+   [1] = "WE_all"};
 
 static const char *const exec_size[8] = {
    [0] = "1",
@@ -202,13 +195,11 @@ static const char *const exec_size[8] = {
    [2] = "4",
    [3] = "8",
    [4] = "16",
-   [5] = "32"
-};
+   [5] = "32"};
 
 static const char *const pred_inv[2] = {
    [0] = "+",
-   [1] = "-"
-};
+   [1] = "-"};
 
 const char *const elk_pred_ctrl_align16[16] = {
    [1] = "",
@@ -221,15 +212,15 @@ const char *const elk_pred_ctrl_align16[16] = {
 };
 
 static const char *const pred_ctrl_align1[16] = {
-   [ELK_PREDICATE_NORMAL]        = "",
-   [ELK_PREDICATE_ALIGN1_ANYV]   = ".anyv",
-   [ELK_PREDICATE_ALIGN1_ALLV]   = ".allv",
-   [ELK_PREDICATE_ALIGN1_ANY2H]  = ".any2h",
-   [ELK_PREDICATE_ALIGN1_ALL2H]  = ".all2h",
-   [ELK_PREDICATE_ALIGN1_ANY4H]  = ".any4h",
-   [ELK_PREDICATE_ALIGN1_ALL4H]  = ".all4h",
-   [ELK_PREDICATE_ALIGN1_ANY8H]  = ".any8h",
-   [ELK_PREDICATE_ALIGN1_ALL8H]  = ".all8h",
+   [ELK_PREDICATE_NORMAL] = "",
+   [ELK_PREDICATE_ALIGN1_ANYV] = ".anyv",
+   [ELK_PREDICATE_ALIGN1_ALLV] = ".allv",
+   [ELK_PREDICATE_ALIGN1_ANY2H] = ".any2h",
+   [ELK_PREDICATE_ALIGN1_ALL2H] = ".all2h",
+   [ELK_PREDICATE_ALIGN1_ANY4H] = ".any4h",
+   [ELK_PREDICATE_ALIGN1_ALL4H] = ".all4h",
+   [ELK_PREDICATE_ALIGN1_ANY8H] = ".any8h",
+   [ELK_PREDICATE_ALIGN1_ALL8H] = ".all8h",
    [ELK_PREDICATE_ALIGN1_ANY16H] = ".any16h",
    [ELK_PREDICATE_ALIGN1_ALL16H] = ".all16h",
    [ELK_PREDICATE_ALIGN1_ANY32H] = ".any32h",
@@ -294,36 +285,35 @@ static const char *const writemask[16] = {
 
 static const char *const end_of_thread[2] = {
    [0] = "",
-   [1] = "EOT"
-};
+   [1] = "EOT"};
 
 /* SFIDs on Gfx4-5 */
 static const char *const gfx4_sfid[16] = {
-   [ELK_SFID_NULL]            = "null",
-   [ELK_SFID_MATH]            = "math",
-   [ELK_SFID_SAMPLER]         = "sampler",
+   [ELK_SFID_NULL] = "null",
+   [ELK_SFID_MATH] = "math",
+   [ELK_SFID_SAMPLER] = "sampler",
    [ELK_SFID_MESSAGE_GATEWAY] = "gateway",
-   [ELK_SFID_DATAPORT_READ]   = "read",
-   [ELK_SFID_DATAPORT_WRITE]  = "write",
-   [ELK_SFID_URB]             = "urb",
-   [ELK_SFID_THREAD_SPAWNER]  = "thread_spawner",
-   [ELK_SFID_VME]             = "vme",
+   [ELK_SFID_DATAPORT_READ] = "read",
+   [ELK_SFID_DATAPORT_WRITE] = "write",
+   [ELK_SFID_URB] = "urb",
+   [ELK_SFID_THREAD_SPAWNER] = "thread_spawner",
+   [ELK_SFID_VME] = "vme",
 };
 
 static const char *const gfx6_sfid[16] = {
-   [ELK_SFID_NULL]                     = "null",
-   [ELK_SFID_MATH]                     = "math",
-   [ELK_SFID_SAMPLER]                  = "sampler",
-   [ELK_SFID_MESSAGE_GATEWAY]          = "gateway",
-   [ELK_SFID_URB]                      = "urb",
-   [ELK_SFID_THREAD_SPAWNER]           = "thread_spawner",
-   [GFX6_SFID_DATAPORT_SAMPLER_CACHE]  = "dp_sampler",
-   [GFX6_SFID_DATAPORT_RENDER_CACHE]   = "render",
+   [ELK_SFID_NULL] = "null",
+   [ELK_SFID_MATH] = "math",
+   [ELK_SFID_SAMPLER] = "sampler",
+   [ELK_SFID_MESSAGE_GATEWAY] = "gateway",
+   [ELK_SFID_URB] = "urb",
+   [ELK_SFID_THREAD_SPAWNER] = "thread_spawner",
+   [GFX6_SFID_DATAPORT_SAMPLER_CACHE] = "dp_sampler",
+   [GFX6_SFID_DATAPORT_RENDER_CACHE] = "render",
    [GFX6_SFID_DATAPORT_CONSTANT_CACHE] = "const",
-   [GFX7_SFID_DATAPORT_DATA_CACHE]     = "data",
-   [GFX7_SFID_PIXEL_INTERPOLATOR]      = "pixel interp",
-   [HSW_SFID_DATAPORT_DATA_CACHE_1]    = "dp data 1",
-   [HSW_SFID_CRE]                      = "cre",
+   [GFX7_SFID_DATAPORT_DATA_CACHE] = "data",
+   [GFX7_SFID_PIXEL_INTERPOLATOR] = "pixel interp",
+   [HSW_SFID_DATAPORT_DATA_CACHE_1] = "dp data 1",
+   [HSW_SFID_CRE] = "cre",
 };
 
 static const char *const gfx7_gateway_subfuncid[8] = {
@@ -390,15 +380,13 @@ static const char *const dp_rc_msg_type_gfx7[16] = {
    [GFX7_DATAPORT_RC_MEMORY_FENCE] = "memory fence",
    [GFX7_DATAPORT_RC_MEDIA_BLOCK_WRITE] = "media block write",
    [GFX7_DATAPORT_RC_RENDER_TARGET_WRITE] = "RT write",
-   [GFX7_DATAPORT_RC_TYPED_SURFACE_WRITE] = "typed surface write"
-};
+   [GFX7_DATAPORT_RC_TYPED_SURFACE_WRITE] = "typed surface write"};
 
 static const char *const *
 dp_rc_msg_type(const struct intel_device_info *devinfo)
 {
-   return (devinfo->ver >= 7 ? dp_rc_msg_type_gfx7 :
-           devinfo->ver >= 6 ? dp_rc_msg_type_gfx6 :
-           dp_write_port_msg_type);
+   return (devinfo->ver >= 7 ? dp_rc_msg_type_gfx7 : devinfo->ver >= 6 ? dp_rc_msg_type_gfx6
+                                                                       : dp_write_port_msg_type);
 }
 
 static const char *const m_rt_write_subtype[] = {
@@ -429,11 +417,11 @@ static const char *const dp_dc0_msg_type_gfx7[16] = {
 };
 
 static const char *const dp_oword_block_rw[8] = {
-      [ELK_DATAPORT_OWORD_BLOCK_1_OWORDLOW]  = "1-low",
-      [ELK_DATAPORT_OWORD_BLOCK_1_OWORDHIGH] = "1-high",
-      [ELK_DATAPORT_OWORD_BLOCK_2_OWORDS]    = "2",
-      [ELK_DATAPORT_OWORD_BLOCK_4_OWORDS]    = "4",
-      [ELK_DATAPORT_OWORD_BLOCK_8_OWORDS]    = "8",
+   [ELK_DATAPORT_OWORD_BLOCK_1_OWORDLOW] = "1-low",
+   [ELK_DATAPORT_OWORD_BLOCK_1_OWORDHIGH] = "1-high",
+   [ELK_DATAPORT_OWORD_BLOCK_2_OWORDS] = "2",
+   [ELK_DATAPORT_OWORD_BLOCK_4_OWORDS] = "4",
+   [ELK_DATAPORT_OWORD_BLOCK_8_OWORDS] = "8",
 };
 
 static const char *const dp_dc1_msg_type_hsw[32] = {
@@ -460,67 +448,63 @@ static const char *const dp_dc1_msg_type_hsw[32] = {
 };
 
 static const char *const aop[16] = {
-   [ELK_AOP_AND]    = "and",
-   [ELK_AOP_OR]     = "or",
-   [ELK_AOP_XOR]    = "xor",
-   [ELK_AOP_MOV]    = "mov",
-   [ELK_AOP_INC]    = "inc",
-   [ELK_AOP_DEC]    = "dec",
-   [ELK_AOP_ADD]    = "add",
-   [ELK_AOP_SUB]    = "sub",
+   [ELK_AOP_AND] = "and",
+   [ELK_AOP_OR] = "or",
+   [ELK_AOP_XOR] = "xor",
+   [ELK_AOP_MOV] = "mov",
+   [ELK_AOP_INC] = "inc",
+   [ELK_AOP_DEC] = "dec",
+   [ELK_AOP_ADD] = "add",
+   [ELK_AOP_SUB] = "sub",
    [ELK_AOP_REVSUB] = "revsub",
-   [ELK_AOP_IMAX]   = "imax",
-   [ELK_AOP_IMIN]   = "imin",
-   [ELK_AOP_UMAX]   = "umax",
-   [ELK_AOP_UMIN]   = "umin",
-   [ELK_AOP_CMPWR]  = "cmpwr",
+   [ELK_AOP_IMAX] = "imax",
+   [ELK_AOP_IMIN] = "imin",
+   [ELK_AOP_UMAX] = "umax",
+   [ELK_AOP_UMIN] = "umin",
+   [ELK_AOP_CMPWR] = "cmpwr",
    [ELK_AOP_PREDEC] = "predec",
 };
 
-static const char * const pixel_interpolator_msg_types[4] = {
-    [GFX7_PIXEL_INTERPOLATOR_LOC_SHARED_OFFSET] = "per_message_offset",
-    [GFX7_PIXEL_INTERPOLATOR_LOC_SAMPLE] = "sample_position",
-    [GFX7_PIXEL_INTERPOLATOR_LOC_CENTROID] = "centroid",
-    [GFX7_PIXEL_INTERPOLATOR_LOC_PER_SLOT_OFFSET] = "per_slot_offset",
+static const char *const pixel_interpolator_msg_types[4] = {
+   [GFX7_PIXEL_INTERPOLATOR_LOC_SHARED_OFFSET] = "per_message_offset",
+   [GFX7_PIXEL_INTERPOLATOR_LOC_SAMPLE] = "sample_position",
+   [GFX7_PIXEL_INTERPOLATOR_LOC_CENTROID] = "centroid",
+   [GFX7_PIXEL_INTERPOLATOR_LOC_PER_SLOT_OFFSET] = "per_slot_offset",
 };
 
 static const char *const math_function[16] = {
-   [ELK_MATH_FUNCTION_INV]    = "inv",
-   [ELK_MATH_FUNCTION_LOG]    = "log",
-   [ELK_MATH_FUNCTION_EXP]    = "exp",
-   [ELK_MATH_FUNCTION_SQRT]   = "sqrt",
-   [ELK_MATH_FUNCTION_RSQ]    = "rsq",
-   [ELK_MATH_FUNCTION_SIN]    = "sin",
-   [ELK_MATH_FUNCTION_COS]    = "cos",
+   [ELK_MATH_FUNCTION_INV] = "inv",
+   [ELK_MATH_FUNCTION_LOG] = "log",
+   [ELK_MATH_FUNCTION_EXP] = "exp",
+   [ELK_MATH_FUNCTION_SQRT] = "sqrt",
+   [ELK_MATH_FUNCTION_RSQ] = "rsq",
+   [ELK_MATH_FUNCTION_SIN] = "sin",
+   [ELK_MATH_FUNCTION_COS] = "cos",
    [ELK_MATH_FUNCTION_SINCOS] = "sincos",
-   [ELK_MATH_FUNCTION_FDIV]   = "fdiv",
-   [ELK_MATH_FUNCTION_POW]    = "pow",
+   [ELK_MATH_FUNCTION_FDIV] = "fdiv",
+   [ELK_MATH_FUNCTION_POW] = "pow",
    [ELK_MATH_FUNCTION_INT_DIV_QUOTIENT_AND_REMAINDER] = "intdivmod",
-   [ELK_MATH_FUNCTION_INT_DIV_QUOTIENT]  = "intdiv",
+   [ELK_MATH_FUNCTION_INT_DIV_QUOTIENT] = "intdiv",
    [ELK_MATH_FUNCTION_INT_DIV_REMAINDER] = "intmod",
-   [GFX8_MATH_FUNCTION_INVM]  = "invm",
+   [GFX8_MATH_FUNCTION_INVM] = "invm",
    [GFX8_MATH_FUNCTION_RSQRTM] = "rsqrtm",
 };
 
 static const char *const math_saturate[2] = {
    [0] = "",
-   [1] = "sat"
-};
+   [1] = "sat"};
 
 static const char *const math_signed[2] = {
    [0] = "",
-   [1] = "signed"
-};
+   [1] = "signed"};
 
 static const char *const math_scalar[2] = {
    [0] = "",
-   [1] = "scalar"
-};
+   [1] = "scalar"};
 
 static const char *const math_precision[2] = {
    [0] = "",
-   [1] = "partial_precision"
-};
+   [1] = "partial_precision"};
 
 static const char *const gfx5_urb_opcode[] = {
    [0] = "urb_write",
@@ -532,69 +516,65 @@ static const char *const gfx7_urb_opcode[] = {
    [ELK_URB_OPCODE_WRITE_OWORD] = "write OWord",
    [ELK_URB_OPCODE_READ_HWORD] = "read HWord",
    [ELK_URB_OPCODE_READ_OWORD] = "read OWord",
-   [GFX7_URB_OPCODE_ATOMIC_MOV] = "atomic mov",  /* Gfx7+ */
-   [GFX7_URB_OPCODE_ATOMIC_INC] = "atomic inc",  /* Gfx7+ */
-   [GFX8_URB_OPCODE_ATOMIC_ADD] = "atomic add",  /* Gfx8+ */
+   [GFX7_URB_OPCODE_ATOMIC_MOV] = "atomic mov",   /* Gfx7+ */
+   [GFX7_URB_OPCODE_ATOMIC_INC] = "atomic inc",   /* Gfx7+ */
+   [GFX8_URB_OPCODE_ATOMIC_ADD] = "atomic add",   /* Gfx8+ */
    [GFX8_URB_OPCODE_SIMD8_WRITE] = "SIMD8 write", /* Gfx8+ */
-   [GFX8_URB_OPCODE_SIMD8_READ] = "SIMD8 read",  /* Gfx8+ */
+   [GFX8_URB_OPCODE_SIMD8_READ] = "SIMD8 read",   /* Gfx8+ */
    /* [9-15] - reserved */
 };
 
 static const char *const urb_swizzle[4] = {
-   [ELK_URB_SWIZZLE_NONE]       = "",
+   [ELK_URB_SWIZZLE_NONE] = "",
    [ELK_URB_SWIZZLE_INTERLEAVE] = "interleave",
-   [ELK_URB_SWIZZLE_TRANSPOSE]  = "transpose",
+   [ELK_URB_SWIZZLE_TRANSPOSE] = "transpose",
 };
 
 static const char *const urb_allocate[2] = {
    [0] = "",
-   [1] = "allocate"
-};
+   [1] = "allocate"};
 
 static const char *const urb_used[2] = {
    [0] = "",
-   [1] = "used"
-};
+   [1] = "used"};
 
 static const char *const urb_complete[2] = {
    [0] = "",
-   [1] = "complete"
-};
+   [1] = "complete"};
 
 static const char *const gfx5_sampler_msg_type[] = {
-   [GFX5_SAMPLER_MESSAGE_SAMPLE]              = "sample",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS]         = "sample_b",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD]          = "sample_l",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE]      = "sample_c",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS]       = "sample_d",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE] = "sample",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS] = "sample_b",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD] = "sample_l",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE] = "sample_c",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS] = "sample_d",
    [GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE] = "sample_b_c",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE]  = "sample_l_c",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_LD]           = "ld",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4]      = "gather4",
-   [GFX5_SAMPLER_MESSAGE_LOD]                 = "lod",
-   [GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO]      = "resinfo",
-   [GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO]   = "sampleinfo",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C]    = "gather4_c",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO]   = "gather4_po",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE] = "sample_l_c",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_LD] = "ld",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4] = "gather4",
+   [GFX5_SAMPLER_MESSAGE_LOD] = "lod",
+   [GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO] = "resinfo",
+   [GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO] = "sampleinfo",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C] = "gather4_c",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO] = "gather4_po",
    [GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C] = "gather4_po_c",
    [HSW_SAMPLER_MESSAGE_SAMPLE_DERIV_COMPARE] = "sample_d_c",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD_MCS]       = "ld_mcs",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS]       = "ld2dms",
-   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DSS]       = "ld2dss",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD_MCS] = "ld_mcs",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS] = "ld2dms",
+   [GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DSS] = "ld2dss",
 };
 
 static const char *const gfx5_sampler_simd_mode[7] = {
-   [ELK_SAMPLER_SIMD_MODE_SIMD4X2]   = "SIMD4x2",
-   [ELK_SAMPLER_SIMD_MODE_SIMD8]     = "SIMD8",
-   [ELK_SAMPLER_SIMD_MODE_SIMD16]    = "SIMD16",
+   [ELK_SAMPLER_SIMD_MODE_SIMD4X2] = "SIMD4x2",
+   [ELK_SAMPLER_SIMD_MODE_SIMD8] = "SIMD8",
+   [ELK_SAMPLER_SIMD_MODE_SIMD16] = "SIMD16",
    [ELK_SAMPLER_SIMD_MODE_SIMD32_64] = "SIMD32/64",
 };
 
 static const char *const sampler_target_format[4] = {
    [0] = "F",
    [2] = "UD",
-   [3] = "D"
-};
+   [3] = "D"};
 
 static int column;
 
@@ -747,8 +727,7 @@ dest(FILE *file, const struct elk_isa_info *isa, const elk_inst *inst)
          if (err == -1)
             return 0;
          if (elk_inst_dst_da1_subreg_nr(devinfo, inst))
-            format(file, ".%"PRIu64, elk_inst_dst_da1_subreg_nr(devinfo, inst) /
-                   elem_size);
+            format(file, ".%" PRIu64, elk_inst_dst_da1_subreg_nr(devinfo, inst) / elem_size);
          string(file, "<");
          err |= control(file, "horiz stride", horiz_stride,
                         elk_inst_dst_hstride(devinfo, inst), NULL);
@@ -757,8 +736,7 @@ dest(FILE *file, const struct elk_isa_info *isa, const elk_inst *inst)
       } else {
          string(file, "g[a0");
          if (elk_inst_dst_ia_subreg_nr(devinfo, inst))
-            format(file, ".%"PRIu64, elk_inst_dst_ia_subreg_nr(devinfo, inst) /
-                   elem_size);
+            format(file, ".%" PRIu64, elk_inst_dst_ia_subreg_nr(devinfo, inst) / elem_size);
          if (elk_inst_dst_ia1_addr_imm(devinfo, inst))
             format(file, " %d", elk_inst_dst_ia1_addr_imm(devinfo, inst));
          string(file, "]<");
@@ -866,7 +844,7 @@ src_da1(FILE *file,
       return 0;
    if (sub_reg_num) {
       unsigned elem_size = elk_reg_type_to_size(type);
-      format(file, ".%d", sub_reg_num / elem_size);   /* use formal style like spec */
+      format(file, ".%d", sub_reg_num / elem_size); /* use formal style like spec */
    }
    src_align1_region(file, _vert_stride, _width, _horiz_stride);
    string(file, elk_reg_type_to_letters(type));
@@ -971,10 +949,14 @@ vstride_from_align1_3src_vstride(const struct intel_device_info *devinfo,
                                  enum gfx10_align1_3src_vertical_stride vstride)
 {
    switch (vstride) {
-   case ELK_ALIGN1_3SRC_VERTICAL_STRIDE_0: return ELK_VERTICAL_STRIDE_0;
-   case ELK_ALIGN1_3SRC_VERTICAL_STRIDE_2: return ELK_VERTICAL_STRIDE_2;
-   case ELK_ALIGN1_3SRC_VERTICAL_STRIDE_4: return ELK_VERTICAL_STRIDE_4;
-   case ELK_ALIGN1_3SRC_VERTICAL_STRIDE_8: return ELK_VERTICAL_STRIDE_8;
+   case ELK_ALIGN1_3SRC_VERTICAL_STRIDE_0:
+      return ELK_VERTICAL_STRIDE_0;
+   case ELK_ALIGN1_3SRC_VERTICAL_STRIDE_2:
+      return ELK_VERTICAL_STRIDE_2;
+   case ELK_ALIGN1_3SRC_VERTICAL_STRIDE_4:
+      return ELK_VERTICAL_STRIDE_4;
+   case ELK_ALIGN1_3SRC_VERTICAL_STRIDE_8:
+      return ELK_VERTICAL_STRIDE_8;
    default:
       unreachable("not reached");
    }
@@ -984,10 +966,14 @@ static enum elk_horizontal_stride
 hstride_from_align1_3src_hstride(enum gfx10_align1_3src_src_horizontal_stride hstride)
 {
    switch (hstride) {
-   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_0: return ELK_HORIZONTAL_STRIDE_0;
-   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_1: return ELK_HORIZONTAL_STRIDE_1;
-   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_2: return ELK_HORIZONTAL_STRIDE_2;
-   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_4: return ELK_HORIZONTAL_STRIDE_4;
+   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_0:
+      return ELK_HORIZONTAL_STRIDE_0;
+   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_1:
+      return ELK_HORIZONTAL_STRIDE_1;
+   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_2:
+      return ELK_HORIZONTAL_STRIDE_2;
+   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_4:
+      return ELK_HORIZONTAL_STRIDE_4;
    default:
       unreachable("not reached");
    }
@@ -997,10 +983,14 @@ static enum elk_vertical_stride
 vstride_from_align1_3src_hstride(enum gfx10_align1_3src_src_horizontal_stride hstride)
 {
    switch (hstride) {
-   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_0: return ELK_VERTICAL_STRIDE_0;
-   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_1: return ELK_VERTICAL_STRIDE_1;
-   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_2: return ELK_VERTICAL_STRIDE_2;
-   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_4: return ELK_VERTICAL_STRIDE_4;
+   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_0:
+      return ELK_VERTICAL_STRIDE_0;
+   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_1:
+      return ELK_VERTICAL_STRIDE_1;
+   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_2:
+      return ELK_VERTICAL_STRIDE_2;
+   case ELK_ALIGN1_3SRC_SRC_HORIZONTAL_STRIDE_4:
+      return ELK_VERTICAL_STRIDE_4;
    default:
       unreachable("not reached");
    }
@@ -1018,13 +1008,17 @@ implied_width(enum elk_vertical_stride _vert_stride,
        _horiz_stride == ELK_HORIZONTAL_STRIDE_0) {
       return ELK_WIDTH_1;
 
-   /* "2. Width is equal to vertical stride when Horizontal Stride is zero." */
+      /* "2. Width is equal to vertical stride when Horizontal Stride is zero." */
    } else if (_horiz_stride == ELK_HORIZONTAL_STRIDE_0) {
       switch (_vert_stride) {
-      case ELK_VERTICAL_STRIDE_1: return ELK_WIDTH_1;
-      case ELK_VERTICAL_STRIDE_2: return ELK_WIDTH_2;
-      case ELK_VERTICAL_STRIDE_4: return ELK_WIDTH_4;
-      case ELK_VERTICAL_STRIDE_8: return ELK_WIDTH_8;
+      case ELK_VERTICAL_STRIDE_1:
+         return ELK_WIDTH_1;
+      case ELK_VERTICAL_STRIDE_2:
+         return ELK_WIDTH_2;
+      case ELK_VERTICAL_STRIDE_4:
+         return ELK_WIDTH_4;
+      case ELK_VERTICAL_STRIDE_8:
+         return ELK_WIDTH_8;
       case ELK_VERTICAL_STRIDE_0:
       default:
          unreachable("not reached");
@@ -1218,10 +1212,10 @@ imm(FILE *file, const struct elk_isa_info *isa, enum elk_reg_type type,
 
    switch (type) {
    case ELK_REGISTER_TYPE_UQ:
-      format(file, "0x%016"PRIx64"UQ", elk_inst_imm_uq(devinfo, inst));
+      format(file, "0x%016" PRIx64 "UQ", elk_inst_imm_uq(devinfo, inst));
       break;
    case ELK_REGISTER_TYPE_Q:
-      format(file, "0x%016"PRIx64"Q", elk_inst_imm_uq(devinfo, inst));
+      format(file, "0x%016" PRIx64 "Q", elk_inst_imm_uq(devinfo, inst));
       break;
    case ELK_REGISTER_TYPE_UD:
       format(file, "0x%08xUD", elk_inst_imm_ud(devinfo, inst));
@@ -1230,16 +1224,16 @@ imm(FILE *file, const struct elk_isa_info *isa, enum elk_reg_type type,
       format(file, "%dD", elk_inst_imm_d(devinfo, inst));
       break;
    case ELK_REGISTER_TYPE_UW:
-      format(file, "0x%04xUW", (uint16_t) elk_inst_imm_ud(devinfo, inst));
+      format(file, "0x%04xUW", (uint16_t)elk_inst_imm_ud(devinfo, inst));
       break;
    case ELK_REGISTER_TYPE_W:
-      format(file, "%dW", (int16_t) elk_inst_imm_d(devinfo, inst));
+      format(file, "%dW", (int16_t)elk_inst_imm_d(devinfo, inst));
       break;
    case ELK_REGISTER_TYPE_UV:
       format(file, "0x%08xUV", elk_inst_imm_ud(devinfo, inst));
       break;
    case ELK_REGISTER_TYPE_VF:
-      format(file, "0x%"PRIx64"VF", elk_inst_bits(inst, 127, 96));
+      format(file, "0x%" PRIx64 "VF", elk_inst_bits(inst, 127, 96));
       pad(file, 48);
       format(file, "/* [%-gF, %-gF, %-gF, %-gF]VF */",
              elk_vf_to_float(elk_inst_imm_ud(devinfo, inst)),
@@ -1255,26 +1249,26 @@ imm(FILE *file, const struct elk_isa_info *isa, enum elk_reg_type type,
        * 64-bit immediate
        */
       if (elk_inst_opcode(isa, inst) == ELK_OPCODE_DIM) {
-         format(file, "0x%"PRIx64"F", elk_inst_bits(inst, 127, 64));
+         format(file, "0x%" PRIx64 "F", elk_inst_bits(inst, 127, 64));
          pad(file, 48);
          format(file, "/* %-gF */", elk_inst_imm_df(devinfo, inst));
       } else {
-         format(file, "0x%"PRIx64"F", elk_inst_bits(inst, 127, 96));
+         format(file, "0x%" PRIx64 "F", elk_inst_bits(inst, 127, 96));
          pad(file, 48);
          format(file, " /* %-gF */", elk_inst_imm_f(devinfo, inst));
       }
       break;
    case ELK_REGISTER_TYPE_DF:
-      format(file, "0x%016"PRIx64"DF", elk_inst_imm_uq(devinfo, inst));
+      format(file, "0x%016" PRIx64 "DF", elk_inst_imm_uq(devinfo, inst));
       pad(file, 48);
       format(file, "/* %-gDF */", elk_inst_imm_df(devinfo, inst));
       break;
    case ELK_REGISTER_TYPE_HF:
       format(file, "0x%04xHF",
-             (uint16_t) elk_inst_imm_ud(devinfo, inst));
+             (uint16_t)elk_inst_imm_ud(devinfo, inst));
       pad(file, 48);
       format(file, "/* %-gHF */",
-             _mesa_half_to_float((uint16_t) elk_inst_imm_ud(devinfo, inst)));
+             _mesa_half_to_float((uint16_t)elk_inst_imm_ud(devinfo, inst)));
       break;
    case ELK_REGISTER_TYPE_NF:
    case ELK_REGISTER_TYPE_UB:
@@ -1473,8 +1467,8 @@ elk_disassemble_imm(const struct elk_isa_info *isa,
                     uint32_t dw3, uint32_t dw2, uint32_t dw1, uint32_t dw0)
 {
    elk_inst inst;
-   inst.data[0] = (((uint64_t) dw1) << 32) | ((uint64_t) dw0);
-   inst.data[1] = (((uint64_t) dw3) << 32) | ((uint64_t) dw2);
+   inst.data[0] = (((uint64_t)dw1) << 32) | ((uint64_t)dw0);
+   inst.data[1] = (((uint64_t)dw3) << 32) | ((uint64_t)dw2);
    return elk_disassemble_inst(stderr, isa, &inst, false, 0, NULL);
 }
 #endif
@@ -1540,7 +1534,7 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
       string(file, "(");
       err |= control(file, "predicate inverse", pred_inv,
                      elk_inst_pred_inv(devinfo, inst), NULL);
-      format(file, "f%"PRIu64".%"PRIu64,
+      format(file, "f%" PRIu64 ".%" PRIu64,
              devinfo->ver >= 7 ? elk_inst_flag_reg_nr(devinfo, inst) : 0,
              elk_inst_flag_subreg_nr(devinfo, inst));
       if (elk_inst_access_mode(devinfo, inst) == ELK_ALIGN_1) {
@@ -1580,7 +1574,7 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
                                 opcode != ELK_OPCODE_CSEL &&
                                 opcode != ELK_OPCODE_IF &&
                                 opcode != ELK_OPCODE_WHILE))) {
-         format(file, ".f%"PRIu64".%"PRIu64,
+         format(file, ".f%" PRIu64 ".%" PRIu64,
                 devinfo->ver >= 7 ? elk_inst_flag_reg_nr(devinfo, inst) : 0,
                 elk_inst_flag_subreg_nr(devinfo, inst));
       }
@@ -1594,7 +1588,7 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
    }
 
    if (opcode == ELK_OPCODE_SEND && devinfo->ver < 6)
-      format(file, " %"PRIu64, elk_inst_base_mrf(devinfo, inst));
+      format(file, " %" PRIu64, elk_inst_base_mrf(devinfo, inst));
 
    if (elk_has_uip(devinfo, opcode)) {
       /* Instructions that have UIP also have JIP. */
@@ -1622,7 +1616,7 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
       pad(file, 16);
       format(file, "Jump: %d", elk_inst_gfx4_jump_count(devinfo, inst));
       pad(file, 32);
-      format(file, "Pop: %"PRIu64, elk_inst_gfx4_pop_count(devinfo, inst));
+      format(file, "Pop: %" PRIu64, elk_inst_gfx4_pop_count(devinfo, inst));
    } else if (devinfo->ver < 6 && (opcode == ELK_OPCODE_IF ||
                                    opcode == ELK_OPCODE_IFF ||
                                    opcode == ELK_OPCODE_HALT ||
@@ -1631,7 +1625,7 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
       format(file, "Jump: %d", elk_inst_gfx4_jump_count(devinfo, inst));
    } else if (devinfo->ver < 6 && opcode == ELK_OPCODE_ENDIF) {
       pad(file, 16);
-      format(file, "Pop: %"PRIu64, elk_inst_gfx4_pop_count(devinfo, inst));
+      format(file, "Pop: %" PRIu64, elk_inst_gfx4_pop_count(devinfo, inst));
    } else if (opcode == ELK_OPCODE_JMPI) {
       pad(file, 16);
       err |= src1(file, isa, inst);
@@ -1682,7 +1676,7 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
          }
 
          /* Print message descriptor as immediate source */
-         fprintf(file, "0x%08"PRIx64, inst->data[1] >> 32);
+         fprintf(file, "0x%08" PRIx64, inst->data[1] >> 32);
       }
 
       newline(file);
@@ -1747,13 +1741,11 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
                       elk_dp_desc_binding_table_index(devinfo, imm_desc),
                       elk_dp_desc_msg_control(devinfo, imm_desc),
                       elk_dp_desc_msg_type(devinfo, imm_desc),
-                      devinfo->ver >= 7 ? 0u :
-                      elk_dp_write_desc_write_commit(devinfo, imm_desc));
+                      devinfo->ver >= 7 ? 0u : elk_dp_write_desc_write_commit(devinfo, imm_desc));
             } else {
                bool is_965 = devinfo->verx10 == 40;
                err |= control(file, "DP read message type",
-                              is_965 ? gfx4_dp_read_port_msg_type :
-                                       g45_dp_read_port_msg_type,
+                              is_965 ? gfx4_dp_read_port_msg_type : g45_dp_read_port_msg_type,
                               elk_dp_read_desc_msg_type(devinfo, imm_desc),
                               &space);
 
@@ -1773,8 +1765,8 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
                            dp_rc_msg_type(devinfo), msg_type, &space);
 
             bool is_rt_write = msg_type ==
-               (devinfo->ver >= 6 ? GFX6_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE
-                                  : ELK_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE);
+                               (devinfo->ver >= 6 ? GFX6_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE
+                                                  : ELK_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE);
 
             if (is_rt_write) {
                err |= control(file, "RT message type", m_rt_write_subtype,
@@ -1799,13 +1791,13 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
          case ELK_SFID_URB: {
             unsigned urb_opcode = elk_inst_urb_opcode(devinfo, inst);
 
-            format(file, " offset %"PRIu64, elk_inst_urb_global_offset(devinfo, inst));
+            format(file, " offset %" PRIu64, elk_inst_urb_global_offset(devinfo, inst));
 
             space = 1;
 
             err |= control(file, "urb opcode",
                            devinfo->ver >= 7 ? gfx7_urb_opcode
-                           : gfx5_urb_opcode,
+                                             : gfx5_urb_opcode,
                            urb_opcode, &space);
 
             if (devinfo->ver >= 7 &&
@@ -1866,7 +1858,7 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
                   unsigned msg_ctrl = elk_dp_desc_msg_control(devinfo, imm_desc);
                   assert(dp_oword_block_rw[msg_ctrl & 7]);
                   format(file, "owords = %s, aligned = %d",
-                        dp_oword_block_rw[msg_ctrl & 7], (msg_ctrl >> 3) & 3);
+                         dp_oword_block_rw[msg_ctrl & 7], (msg_ctrl >> 3) & 3);
                   break;
                }
                default:
@@ -1911,7 +1903,7 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
                case HSW_DATAPORT_DC_PORT1_TYPED_SURFACE_WRITE:
                case GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_WRITE:
                case GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_READ: {
-                  static const char *simd_modes[] = { "4x2", "16", "8" };
+                  static const char *simd_modes[] = {"4x2", "16", "8"};
                   format(file, "SIMD%s, Mask = 0x%x",
                          simd_modes[msg_ctrl >> 4], msg_ctrl & 0xf);
                   break;
@@ -1920,7 +1912,7 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
                case GFX8_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_READ:
                   assert(dp_oword_block_rw[msg_ctrl & 7]);
                   format(file, "owords = %s, aligned = %d",
-                        dp_oword_block_rw[msg_ctrl & 7], (msg_ctrl >> 3) & 3);
+                         dp_oword_block_rw[msg_ctrl & 7], (msg_ctrl >> 3) & 3);
                   break;
                default:
                   format(file, "0x%x", msg_ctrl);
@@ -1934,7 +1926,7 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
 
          case GFX7_SFID_PIXEL_INTERPOLATOR:
             if (devinfo->ver >= 7) {
-               format(file, " (%s, %s, 0x%02"PRIx64")",
+               format(file, " (%s, %s, 0x%02" PRIx64 ")",
                       elk_inst_pi_nopersp(devinfo, inst) ? "linear" : "persp",
                       pixel_interpolator_msg_types[elk_inst_pi_message_type(devinfo, inst)],
                       elk_inst_pi_message_data(devinfo, inst));
@@ -1979,7 +1971,8 @@ elk_disassemble_inst(FILE *file, const struct elk_isa_info *isa,
 
       err |= control(file, "dependency control", dep_ctrl,
                      ((elk_inst_no_dd_check(devinfo, inst) << 1) |
-                      elk_inst_no_dd_clear(devinfo, inst)), &space);
+                      elk_inst_no_dd_clear(devinfo, inst)),
+                     &space);
 
       if (devinfo->ver >= 6)
          err |= qtr_ctrl(file, devinfo, inst);
@@ -2064,8 +2057,8 @@ elk_disassemble_with_errors(const struct elk_isa_info *isa,
    const struct elk_label *root_label =
       elk_label_assembly(isa, assembly, start, end, mem_ctx);
 
-   foreach_list_typed(struct inst_group, group, link,
-                      &elk_disasm_info->group_list) {
+   foreach_list_typed (struct inst_group, group, link,
+                       &elk_disasm_info->group_list) {
       struct exec_node *next_node = exec_node_get_next(&group->link);
       if (exec_node_is_tail_sentinel(next_node))
          break;

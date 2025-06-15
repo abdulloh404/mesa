@@ -62,38 +62,38 @@ enum PACKED brw_reg_type {
    /** @} */
 
    /* Signed integer types: 8, 16, 32, and 64-bit @{ */
-   BRW_TYPE_B  = 0b00100,
-   BRW_TYPE_W  = 0b00101,
-   BRW_TYPE_D  = 0b00110,
-   BRW_TYPE_Q  = 0b00111,
+   BRW_TYPE_B = 0b00100,
+   BRW_TYPE_W = 0b00101,
+   BRW_TYPE_D = 0b00110,
+   BRW_TYPE_Q = 0b00111,
    /** @} */
 
    /** Floating point types: 16 (half), 32, and 64-bit (double) @{ */
    BRW_TYPE_HF = 0b01001,
-   BRW_TYPE_F  = 0b01010,
+   BRW_TYPE_F = 0b01010,
    BRW_TYPE_DF = 0b01011,
    /** @} */
 
    /** Floating point types (bfloat variants): 16-bit @{ */
-   BRW_TYPE_BF  = 0b01101,
+   BRW_TYPE_BF = 0b01101,
    /** @} */
 
    /** Vector immediate types */
    BRW_TYPE_UV = 0b10001,
-   BRW_TYPE_V  = 0b10101,
+   BRW_TYPE_V = 0b10101,
    BRW_TYPE_VF = 0b11010,
    /** @} */
 
-   BRW_TYPE_SIZE_MASK   = 0b00011, /* type is (8 << x) bits */
-   BRW_TYPE_BASE_MASK   = 0b01100, /* base types expressed in these bits */
-   BRW_TYPE_BASE_UINT   = 0b00000, /* unsigned types have no base bits set */
-   BRW_TYPE_BASE_SINT   = 0b00100, /* type has a signed integer base type */
-   BRW_TYPE_BASE_FLOAT  = 0b01000, /* type has a floating point base type */
+   BRW_TYPE_SIZE_MASK = 0b00011,   /* type is (8 << x) bits */
+   BRW_TYPE_BASE_MASK = 0b01100,   /* base types expressed in these bits */
+   BRW_TYPE_BASE_UINT = 0b00000,   /* unsigned types have no base bits set */
+   BRW_TYPE_BASE_SINT = 0b00100,   /* type has a signed integer base type */
+   BRW_TYPE_BASE_FLOAT = 0b01000,  /* type has a floating point base type */
    BRW_TYPE_BASE_BFLOAT = 0b01100, /* type has a floating point (bfloat variant) base type */
-   BRW_TYPE_VECTOR      = 0b10000, /* type is a vector immediate */
+   BRW_TYPE_VECTOR = 0b10000,      /* type is a vector immediate */
 
-   BRW_TYPE_INVALID    = 0b11111,
-   BRW_TYPE_LAST       = BRW_TYPE_INVALID,
+   BRW_TYPE_INVALID = 0b11111,
+   BRW_TYPE_LAST = BRW_TYPE_INVALID,
 };
 
 static inline bool
@@ -159,7 +159,7 @@ brw_type_size_bytes(enum brw_reg_type t)
 static inline enum brw_reg_type
 brw_type_with_size(enum brw_reg_type ref_type, unsigned bit_size)
 {
-   assert(bit_size == 8  || bit_size == 16 ||
+   assert(bit_size == 8 || bit_size == 16 ||
           bit_size == 32 || bit_size == 64);
    assert(brw_type_is_int(ref_type) || bit_size >= 16);
    unsigned base_field = ref_type & BRW_TYPE_BASE_MASK;
@@ -180,8 +180,8 @@ brw_type_larger_of(enum brw_reg_type a, enum brw_reg_type b)
 
    assert((a & ~BRW_TYPE_SIZE_MASK) == (b & ~BRW_TYPE_SIZE_MASK));
    assert(!brw_type_is_vector_imm(a) && !brw_type_is_vector_imm(b));
-   return (enum brw_reg_type) ((a & BRW_TYPE_BASE_MASK) |
-          MAX2((a & BRW_TYPE_SIZE_MASK), (b & BRW_TYPE_SIZE_MASK)));
+   return (enum brw_reg_type)((a & BRW_TYPE_BASE_MASK) |
+                              MAX2((a & BRW_TYPE_SIZE_MASK), (b & BRW_TYPE_SIZE_MASK)));
 }
 
 /* -------------------------------------------------------------- */

@@ -56,7 +56,8 @@ emit_common_so_memcpy(struct anv_batch *batch, struct anv_device *device,
                       const struct intel_l3_config *l3_config)
 {
 #if GFX_VER >= 8
-   anv_batch_emit(batch, GENX(3DSTATE_VF_INSTANCING), vfi) {
+   anv_batch_emit(batch, GENX(3DSTATE_VF_INSTANCING), vfi)
+   {
       vfi.InstancingEnable = false;
       vfi.VertexElementIndex = 0;
    }
@@ -71,7 +72,8 @@ emit_common_so_memcpy(struct anv_batch *batch, struct anv_device *device,
    anv_batch_emit(batch, GENX(3DSTATE_GS), gs);
    anv_batch_emit(batch, GENX(3DSTATE_PS), gs);
 
-   anv_batch_emit(batch, GENX(3DSTATE_SBE), sbe) {
+   anv_batch_emit(batch, GENX(3DSTATE_SBE), sbe)
+   {
       sbe.VertexURBEntryReadOffset = 1;
       sbe.NumberofSFOutputAttributes = 1;
       sbe.VertexURBEntryReadLength = 1;
@@ -85,18 +87,20 @@ emit_common_so_memcpy(struct anv_batch *batch, struct anv_device *device,
     * allocate space for the VS.  Even though one isn't run, we need VUEs to
     * store the data that VF is going to pass to SOL.
     */
-   const unsigned entry_size[4] = { DIV_ROUND_UP(32, 64), 1, 1, 1 };
+   const unsigned entry_size[4] = {DIV_ROUND_UP(32, 64), 1, 1, 1};
 
    genX(emit_urb_setup)(device, batch, l3_config,
                         VK_SHADER_STAGE_VERTEX_BIT, entry_size, NULL);
 
 #if GFX_VER >= 8
-   anv_batch_emit(batch, GENX(3DSTATE_VF_TOPOLOGY), topo) {
+   anv_batch_emit(batch, GENX(3DSTATE_VF_TOPOLOGY), topo)
+   {
       topo.PrimitiveTopologyType = _3DPRIM_POINTLIST;
    }
 #endif
 
-   anv_batch_emit(batch, GENX(3DSTATE_VF_STATISTICS), vf) {
+   anv_batch_emit(batch, GENX(3DSTATE_VF_STATISTICS), vf)
+   {
       vf.StatisticsEnable = false;
    }
 }
@@ -112,44 +116,52 @@ emit_so_memcpy(struct anv_batch *batch, struct anv_device *device,
 
    enum isl_format format;
    switch (bs) {
-   case 4:  format = ISL_FORMAT_R32_UINT;          break;
-   case 8:  format = ISL_FORMAT_R32G32_UINT;       break;
-   case 16: format = ISL_FORMAT_R32G32B32A32_UINT; break;
+   case 4:
+      format = ISL_FORMAT_R32_UINT;
+      break;
+   case 8:
+      format = ISL_FORMAT_R32G32_UINT;
+      break;
+   case 16:
+      format = ISL_FORMAT_R32G32B32A32_UINT;
+      break;
    default:
       unreachable("Invalid size");
    }
 
    uint32_t *dw;
    dw = anv_batch_emitn(batch, 5, GENX(3DSTATE_VERTEX_BUFFERS));
-   GENX(VERTEX_BUFFER_STATE_pack)(batch, dw + 1,
-      &(struct GENX(VERTEX_BUFFER_STATE)) {
-         .VertexBufferIndex = 32, /* Reserved for this */
-         .AddressModifyEnable = true,
-         .BufferStartingAddress = src,
-         .BufferPitch = bs,
-         .MOCS = anv_mocs(device, src.bo, 0),
+   GENX(VERTEX_BUFFER_STATE_pack)
+   (batch, dw + 1,
+    &(struct GENX(VERTEX_BUFFER_STATE)){
+       .VertexBufferIndex = 32, /* Reserved for this */
+       .AddressModifyEnable = true,
+       .BufferStartingAddress = src,
+       .BufferPitch = bs,
+       .MOCS = anv_mocs(device, src.bo, 0),
 #if (GFX_VER >= 8)
-         .BufferSize = size,
+       .BufferSize = size,
 #else
-         .EndAddress = anv_address_add(src, size - 1),
+       .EndAddress = anv_address_add(src, size - 1),
 #endif
-      });
+    });
 
    dw = anv_batch_emitn(batch, 3, GENX(3DSTATE_VERTEX_ELEMENTS));
-   GENX(VERTEX_ELEMENT_STATE_pack)(batch, dw + 1,
-      &(struct GENX(VERTEX_ELEMENT_STATE)) {
-         .VertexBufferIndex = 32,
-         .Valid = true,
-         .SourceElementFormat = format,
-         .SourceElementOffset = 0,
-         .Component0Control = (bs >= 4) ? VFCOMP_STORE_SRC : VFCOMP_STORE_0,
-         .Component1Control = (bs >= 8) ? VFCOMP_STORE_SRC : VFCOMP_STORE_0,
-         .Component2Control = (bs >= 12) ? VFCOMP_STORE_SRC : VFCOMP_STORE_0,
-         .Component3Control = (bs >= 16) ? VFCOMP_STORE_SRC : VFCOMP_STORE_0,
-      });
+   GENX(VERTEX_ELEMENT_STATE_pack)
+   (batch, dw + 1,
+    &(struct GENX(VERTEX_ELEMENT_STATE)){
+       .VertexBufferIndex = 32,
+       .Valid = true,
+       .SourceElementFormat = format,
+       .SourceElementOffset = 0,
+       .Component0Control = (bs >= 4) ? VFCOMP_STORE_SRC : VFCOMP_STORE_0,
+       .Component1Control = (bs >= 8) ? VFCOMP_STORE_SRC : VFCOMP_STORE_0,
+       .Component2Control = (bs >= 12) ? VFCOMP_STORE_SRC : VFCOMP_STORE_0,
+       .Component3Control = (bs >= 16) ? VFCOMP_STORE_SRC : VFCOMP_STORE_0,
+    });
 
-
-   anv_batch_emit(batch, GENX(3DSTATE_SO_BUFFER), sob) {
+   anv_batch_emit(batch, GENX(3DSTATE_SO_BUFFER), sob)
+   {
       sob.SOBufferIndex = 0;
       sob.MOCS = anv_mocs(device, dst.bo, ISL_SURF_USAGE_STREAM_OUT_BIT),
       sob.SurfaceBaseAddress = dst;
@@ -175,7 +187,8 @@ emit_so_memcpy(struct anv_batch *batch, struct anv_device *device,
 
 #if GFX_VER <= 7
    /* The hardware can do this for us on BDW+ (see above) */
-   anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), load) {
+   anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), load)
+   {
       load.RegisterOffset = GENX(SO_WRITE_OFFSET0_num);
       load.DataDWord = 0;
    }
@@ -184,16 +197,18 @@ emit_so_memcpy(struct anv_batch *batch, struct anv_device *device,
    dw = anv_batch_emitn(batch, 5, GENX(3DSTATE_SO_DECL_LIST),
                         .StreamtoBufferSelects0 = (1 << 0),
                         .NumEntries0 = 1);
-   GENX(SO_DECL_ENTRY_pack)(batch, dw + 3,
-      &(struct GENX(SO_DECL_ENTRY)) {
-         .Stream0Decl = {
-            .OutputBufferSlot = 0,
-            .RegisterIndex = 0,
-            .ComponentMask = (1 << (bs / 4)) - 1,
-         },
-      });
+   GENX(SO_DECL_ENTRY_pack)
+   (batch, dw + 3,
+    &(struct GENX(SO_DECL_ENTRY)){
+       .Stream0Decl = {
+          .OutputBufferSlot = 0,
+          .RegisterIndex = 0,
+          .ComponentMask = (1 << (bs / 4)) - 1,
+       },
+    });
 
-   anv_batch_emit(batch, GENX(3DSTATE_STREAMOUT), so) {
+   anv_batch_emit(batch, GENX(3DSTATE_STREAMOUT), so)
+   {
       so.SOFunctionEnable = true;
       so.RenderingDisable = true;
       so.Stream0VertexReadOffset = 0;
@@ -205,14 +220,15 @@ emit_so_memcpy(struct anv_batch *batch, struct anv_device *device,
 #endif
    }
 
-   anv_batch_emit(batch, GENX(3DPRIMITIVE), prim) {
-      prim.VertexAccessType         = SEQUENTIAL;
-      prim.PrimitiveTopologyType    = _3DPRIM_POINTLIST;
-      prim.VertexCountPerInstance   = size / bs;
-      prim.StartVertexLocation      = 0;
-      prim.InstanceCount            = 1;
-      prim.StartInstanceLocation    = 0;
-      prim.BaseVertexLocation       = 0;
+   anv_batch_emit(batch, GENX(3DPRIMITIVE), prim)
+   {
+      prim.VertexAccessType = SEQUENTIAL;
+      prim.PrimitiveTopologyType = _3DPRIM_POINTLIST;
+      prim.VertexCountPerInstance = size / bs;
+      prim.StartVertexLocation = 0;
+      prim.InstanceCount = 1;
+      prim.StartInstanceLocation = 0;
+      prim.BaseVertexLocation = 0;
    }
 }
 
@@ -229,7 +245,8 @@ genX(emit_so_memcpy_init)(struct anv_memcpy_state *state,
    const struct intel_l3_config *cfg = intel_get_default_l3_config(device->info);
    genX(emit_l3_config)(batch, device, cfg);
 
-   anv_batch_emit(batch, GENX(PIPELINE_SELECT), ps) {
+   anv_batch_emit(batch, GENX(PIPELINE_SELECT), ps)
+   {
       ps.PipelineSelection = _3D;
    }
 
@@ -259,7 +276,7 @@ genX(emit_so_memcpy)(struct anv_memcpy_state *state,
                                                   src, size)) {
       genX(emit_apply_pipe_flushes)(state->batch, state->device, _3D,
                                     ANV_PIPE_CS_STALL_BIT |
-                                    ANV_PIPE_VF_CACHE_INVALIDATE_BIT);
+                                       ANV_PIPE_VF_CACHE_INVALIDATE_BIT);
       memset(&state->vb_dirty, 0, sizeof(state->vb_dirty));
    }
 

@@ -36,7 +36,7 @@ struct elk_backend_shader;
 namespace elk {
 
 class vec4_live_variables {
-public:
+ public:
    struct block_data {
       /**
        * Which variables are defined before being used in the block.
@@ -66,7 +66,7 @@ public:
    vec4_live_variables(const elk_backend_shader *s);
    vec4_live_variables(const vec4_live_variables &) = delete;
    ~vec4_live_variables();
-   vec4_live_variables & operator=(const vec4_live_variables &) = delete;
+   vec4_live_variables &operator=(const vec4_live_variables &) = delete;
 
    bool
    validate(const elk_backend_shader *s) const;
@@ -98,7 +98,7 @@ public:
    int var_range_end(unsigned v, unsigned n) const;
    bool vgrfs_interfere(int a, int b) const;
 
-protected:
+ protected:
    void setup_def_use();
    void compute_live_variables();
    void compute_start_end();

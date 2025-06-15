@@ -85,8 +85,7 @@ elk_reg_from_fs_reg(const struct intel_device_info *devinfo, elk_fs_inst *inst,
           * the value obtained above to the physical execution size of a
           * single decompressed chunk of the instruction:
           */
-         const unsigned phys_width = compressed ? inst->exec_size / 2 :
-                                     inst->exec_size;
+         const unsigned phys_width = compressed ? inst->exec_size / 2 : inst->exec_size;
 
          const unsigned max_hw_width = 16;
 
@@ -187,16 +186,16 @@ elk_reg_from_fs_reg(const struct intel_device_info *devinfo, elk_fs_inst *inst,
 }
 
 elk_fs_generator::elk_fs_generator(const struct elk_compiler *compiler,
-                           const struct elk_compile_params *params,
-                           struct elk_stage_prog_data *prog_data,
-                           bool runtime_check_aads_emit,
-                           gl_shader_stage stage)
+                                   const struct elk_compile_params *params,
+                                   struct elk_stage_prog_data *prog_data,
+                                   bool runtime_check_aads_emit,
+                                   gl_shader_stage stage)
 
-   : compiler(compiler), params(params),
-     devinfo(compiler->devinfo),
-     prog_data(prog_data), dispatch_width(0),
-     runtime_check_aads_emit(runtime_check_aads_emit), debug_flag(false),
-     shader_name(NULL), stage(stage), mem_ctx(params->mem_ctx)
+    : compiler(compiler), params(params),
+      devinfo(compiler->devinfo),
+      prog_data(prog_data), dispatch_width(0),
+      runtime_check_aads_emit(runtime_check_aads_emit), debug_flag(false),
+      shader_name(NULL), stage(stage), mem_ctx(params->mem_ctx)
 {
    p = rzalloc(mem_ctx, struct elk_codegen);
    elk_init_codegen(&compiler->isa, p, mem_ctx);
@@ -213,7 +212,7 @@ elk_fs_generator::~elk_fs_generator()
 }
 
 class ip_record : public exec_node {
-public:
+ public:
    DECLARE_RALLOC_CXX_OPERATORS(ip_record)
 
    ip_record(int ip)
@@ -251,7 +250,7 @@ elk_fs_generator::patch_halt_jumps()
 
    int ip = p->nr_insn;
 
-   foreach_in_list(ip_record, patch_ip, &discard_halt_patches) {
+   foreach_in_list (ip_record, patch_ip, &discard_halt_patches) {
       elk_inst *patch = &p->store[patch_ip->ip];
 
       assert(elk_inst_opcode(p->isa, patch) == ELK_OPCODE_HALT);
@@ -275,7 +274,7 @@ elk_fs_generator::patch_halt_jumps()
        * DMask lives in the bottom 16 bits of sr0.1.
        */
       elk_inst *reset = elk_MOV(p, elk_mask_reg(ELK_AMASK),
-                                   retype(elk_sr0_reg(1), ELK_REGISTER_TYPE_UW));
+                                retype(elk_sr0_reg(1), ELK_REGISTER_TYPE_UW));
       elk_inst_set_exec_size(devinfo, reset, ELK_EXECUTE_1);
       elk_inst_set_mask_control(devinfo, reset, ELK_MASK_DISABLE);
       elk_inst_set_qtr_control(devinfo, reset, ELK_COMPRESSION_NONE);
@@ -330,7 +329,7 @@ elk_fs_generator::generate_send(elk_fs_inst *inst,
    const unsigned rlen = dst_is_null ? 0 : inst->size_written / REG_SIZE;
 
    uint32_t desc_imm = inst->desc |
-      elk_message_desc(devinfo, inst->mlen, rlen, inst->header_size);
+                       elk_message_desc(devinfo, inst->mlen, rlen, inst->header_size);
 
    elk_send_indirect_message(p, inst->sfid, dst, payload, desc, desc_imm,
                              inst->eot);
@@ -340,9 +339,9 @@ elk_fs_generator::generate_send(elk_fs_inst *inst,
 
 void
 elk_fs_generator::fire_fb_write(elk_fs_inst *inst,
-                            struct elk_reg payload,
-                            struct elk_reg implied_header,
-                            GLuint nr)
+                                struct elk_reg payload,
+                                struct elk_reg implied_header,
+                                GLuint nr)
 {
    struct elk_wm_prog_data *prog_data = elk_wm_prog_data(this->prog_data);
 
@@ -410,14 +409,14 @@ elk_fs_generator::generate_fb_write(elk_fs_inst *inst, struct elk_reg payload)
       elk_AND(p,
               v1_null_ud,
               retype(elk_vec1_grf(1, 6), ELK_REGISTER_TYPE_UD),
-              elk_imm_ud(1<<26));
+              elk_imm_ud(1 << 26));
       elk_inst_set_cond_modifier(p->devinfo, elk_last_inst, ELK_CONDITIONAL_NZ);
 
       int jmp = elk_JMPI(p, elk_imm_ud(0), ELK_PREDICATE_NORMAL) - p->store;
       elk_pop_insn_state(p);
       {
          /* Don't send AA data */
-         fire_fb_write(inst, offset(payload, 1), implied_header, inst->mlen-1);
+         fire_fb_write(inst, offset(payload, 1), implied_header, inst->mlen - 1);
       }
       elk_land_fwd_jump(p, jmp);
       fire_fb_write(inst, payload, implied_header, inst->mlen);
@@ -426,9 +425,9 @@ elk_fs_generator::generate_fb_write(elk_fs_inst *inst, struct elk_reg payload)
 
 void
 elk_fs_generator::generate_mov_indirect(elk_fs_inst *inst,
-                                    struct elk_reg dst,
-                                    struct elk_reg reg,
-                                    struct elk_reg indirect_byte_offset)
+                                        struct elk_reg dst,
+                                        struct elk_reg reg,
+                                        struct elk_reg indirect_byte_offset)
 {
    assert(indirect_byte_offset.type == ELK_REGISTER_TYPE_UD);
    assert(indirect_byte_offset.file == ELK_GENERAL_REGISTER_FILE);
@@ -455,9 +454,9 @@ elk_fs_generator::generate_mov_indirect(elk_fs_inst *inst,
       reg.subnr = imm_byte_offset % REG_SIZE;
       if (type_sz(reg.type) > 4 && !devinfo->has_64bit_float) {
          elk_MOV(p, subscript(dst, ELK_REGISTER_TYPE_D, 0),
-                    subscript(reg, ELK_REGISTER_TYPE_D, 0));
+                 subscript(reg, ELK_REGISTER_TYPE_D, 0));
          elk_MOV(p, subscript(dst, ELK_REGISTER_TYPE_D, 1),
-                    subscript(reg, ELK_REGISTER_TYPE_D, 1));
+                 subscript(reg, ELK_REGISTER_TYPE_D, 1));
       } else {
          elk_MOV(p, dst, reg);
       }
@@ -545,9 +544,9 @@ elk_fs_generator::generate_mov_indirect(elk_fs_inst *inst,
           * ADD to the register file.
           */
          elk_MOV(p, subscript(dst, ELK_REGISTER_TYPE_D, 0),
-                    retype(elk_VxH_indirect(0, 0), ELK_REGISTER_TYPE_D));
+                 retype(elk_VxH_indirect(0, 0), ELK_REGISTER_TYPE_D));
          elk_MOV(p, subscript(dst, ELK_REGISTER_TYPE_D, 1),
-                    retype(elk_VxH_indirect(0, 4), ELK_REGISTER_TYPE_D));
+                 retype(elk_VxH_indirect(0, 4), ELK_REGISTER_TYPE_D));
       } else {
          struct elk_reg ind_src = elk_VxH_indirect(0, 0);
 
@@ -572,9 +571,9 @@ elk_fs_generator::generate_mov_indirect(elk_fs_inst *inst,
 
 void
 elk_fs_generator::generate_shuffle(elk_fs_inst *inst,
-                               struct elk_reg dst,
-                               struct elk_reg src,
-                               struct elk_reg idx)
+                                   struct elk_reg dst,
+                                   struct elk_reg src,
+                                   struct elk_reg idx)
 {
    assert(src.file == ELK_GENERAL_REGISTER_FILE);
    assert(!src.abs && !src.negate);
@@ -605,8 +604,7 @@ elk_fs_generator::generate_shuffle(elk_fs_inst *inst,
     * easier just to split it here.
     */
    const unsigned lower_width =
-      devinfo->ver <= 7 || element_sz(src) > 4 || element_sz(dst) > 4 ? 8 :
-      MIN2(16, inst->exec_size);
+      devinfo->ver <= 7 || element_sz(src) > 4 || element_sz(dst) > 4 ? 8 : MIN2(16, inst->exec_size);
 
    elk_set_default_exec_size(p, cvt(lower_width) - 1);
    for (unsigned group = 0; group < inst->exec_size; group += lower_width) {
@@ -695,8 +693,8 @@ elk_fs_generator::generate_shuffle(elk_fs_inst *inst,
 
 void
 elk_fs_generator::generate_quad_swizzle(const elk_fs_inst *inst,
-                                    struct elk_reg dst, struct elk_reg src,
-                                    unsigned swiz)
+                                        struct elk_reg dst, struct elk_reg src,
+                                        unsigned swiz)
 {
    /* Requires a quad. */
    assert(inst->exec_size >= 4);
@@ -746,8 +744,7 @@ elk_fs_generator::generate_quad_swizzle(const elk_fs_inst *inst,
 
          for (unsigned c = 0; c < 4; c++) {
             elk_inst *insn = elk_MOV(
-               p, stride(suboffset(dst, c),
-                         4 * inst->dst.stride, 1, 4 * inst->dst.stride),
+               p, stride(suboffset(dst, c), 4 * inst->dst.stride, 1, 4 * inst->dst.stride),
                stride(suboffset(src, ELK_GET_SWZ(swiz, c)), 4, 1, 0));
 
             elk_inst_set_no_dd_clear(devinfo, insn, c < 3);
@@ -798,7 +795,7 @@ elk_fs_generator::generate_barrier(elk_fs_inst *, struct elk_reg src)
 
 bool
 elk_fs_generator::generate_linterp(elk_fs_inst *inst,
-                               struct elk_reg dst, struct elk_reg *src)
+                                   struct elk_reg dst, struct elk_reg *src)
 {
    /* PLN reads:
     *                      /   in SIMD16   \
@@ -899,8 +896,8 @@ elk_fs_generator::generate_linterp(elk_fs_inst *inst,
 
 void
 elk_fs_generator::generate_tex(elk_fs_inst *inst, struct elk_reg dst,
-                           struct elk_reg surface_index,
-                           struct elk_reg sampler_index)
+                               struct elk_reg surface_index,
+                               struct elk_reg sampler_index)
 {
    assert(devinfo->ver < 7);
    assert(inst->size_written % REG_SIZE == 0);
@@ -950,36 +947,36 @@ elk_fs_generator::generate_tex(elk_fs_inst *inst, struct elk_reg dst,
    if (devinfo->ver >= 5) {
       switch (inst->opcode) {
       case ELK_SHADER_OPCODE_TEX:
-	 if (inst->shadow_compare) {
-	    msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE;
-	 } else {
-	    msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE;
-	 }
-	 break;
+         if (inst->shadow_compare) {
+            msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE;
+         } else {
+            msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE;
+         }
+         break;
       case ELK_FS_OPCODE_TXB:
-	 if (inst->shadow_compare) {
-	    msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE;
-	 } else {
-	    msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS;
-	 }
-	 break;
+         if (inst->shadow_compare) {
+            msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE;
+         } else {
+            msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS;
+         }
+         break;
       case ELK_SHADER_OPCODE_TXL:
-	 if (inst->shadow_compare) {
-	    msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE;
-	 } else {
-	    msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LOD;
-	 }
-	 break;
+         if (inst->shadow_compare) {
+            msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE;
+         } else {
+            msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LOD;
+         }
+         break;
       case ELK_SHADER_OPCODE_TXS:
-	 msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO;
-	 break;
+         msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO;
+         break;
       case ELK_SHADER_OPCODE_TXD:
          assert(!inst->shadow_compare);
          msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS;
-	 break;
+         break;
       case ELK_SHADER_OPCODE_TXF:
-	 msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LD;
-	 break;
+         msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LD;
+         break;
       case ELK_SHADER_OPCODE_TXF_CMS:
          msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LD;
          break;
@@ -995,14 +992,14 @@ elk_fs_generator::generate_tex(elk_fs_inst *inst, struct elk_reg dst,
          msg_type = GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO;
          break;
       default:
-	 unreachable("not reached");
+         unreachable("not reached");
       }
    } else {
       switch (inst->opcode) {
       case ELK_SHADER_OPCODE_TEX:
-	 /* Note that G45 and older determines shadow compare and dispatch width
-	  * from message length for most messages.
-	  */
+         /* Note that G45 and older determines shadow compare and dispatch width
+          * from message length for most messages.
+          */
          if (inst->exec_size == 8) {
             msg_type = ELK_SAMPLER_MESSAGE_SIMD8_SAMPLE;
             if (inst->shadow_compare) {
@@ -1019,47 +1016,47 @@ elk_fs_generator::generate_tex(elk_fs_inst *inst, struct elk_reg dst,
                assert(inst->mlen <= 7 && inst->mlen % 2 == 1);
             }
          }
-	 break;
+         break;
       case ELK_FS_OPCODE_TXB:
-	 if (inst->shadow_compare) {
+         if (inst->shadow_compare) {
             assert(inst->exec_size == 8);
-	    assert(inst->mlen == 6);
-	    msg_type = ELK_SAMPLER_MESSAGE_SIMD8_SAMPLE_BIAS_COMPARE;
-	 } else {
-	    assert(inst->mlen == 9);
-	    msg_type = ELK_SAMPLER_MESSAGE_SIMD16_SAMPLE_BIAS;
-	    simd_mode = ELK_SAMPLER_SIMD_MODE_SIMD16;
-	 }
-	 break;
+            assert(inst->mlen == 6);
+            msg_type = ELK_SAMPLER_MESSAGE_SIMD8_SAMPLE_BIAS_COMPARE;
+         } else {
+            assert(inst->mlen == 9);
+            msg_type = ELK_SAMPLER_MESSAGE_SIMD16_SAMPLE_BIAS;
+            simd_mode = ELK_SAMPLER_SIMD_MODE_SIMD16;
+         }
+         break;
       case ELK_SHADER_OPCODE_TXL:
-	 if (inst->shadow_compare) {
+         if (inst->shadow_compare) {
             assert(inst->exec_size == 8);
-	    assert(inst->mlen == 6);
-	    msg_type = ELK_SAMPLER_MESSAGE_SIMD8_SAMPLE_LOD_COMPARE;
-	 } else {
-	    assert(inst->mlen == 9);
-	    msg_type = ELK_SAMPLER_MESSAGE_SIMD16_SAMPLE_LOD;
-	    simd_mode = ELK_SAMPLER_SIMD_MODE_SIMD16;
-	 }
-	 break;
+            assert(inst->mlen == 6);
+            msg_type = ELK_SAMPLER_MESSAGE_SIMD8_SAMPLE_LOD_COMPARE;
+         } else {
+            assert(inst->mlen == 9);
+            msg_type = ELK_SAMPLER_MESSAGE_SIMD16_SAMPLE_LOD;
+            simd_mode = ELK_SAMPLER_SIMD_MODE_SIMD16;
+         }
+         break;
       case ELK_SHADER_OPCODE_TXD:
-	 /* There is no sample_d_c message; comparisons are done manually */
+         /* There is no sample_d_c message; comparisons are done manually */
          assert(inst->exec_size == 8);
-	 assert(inst->mlen == 7 || inst->mlen == 10);
-	 msg_type = ELK_SAMPLER_MESSAGE_SIMD8_SAMPLE_GRADIENTS;
-	 break;
+         assert(inst->mlen == 7 || inst->mlen == 10);
+         msg_type = ELK_SAMPLER_MESSAGE_SIMD8_SAMPLE_GRADIENTS;
+         break;
       case ELK_SHADER_OPCODE_TXF:
          assert(inst->mlen <= 9 && inst->mlen % 2 == 1);
-	 msg_type = ELK_SAMPLER_MESSAGE_SIMD16_LD;
-	 simd_mode = ELK_SAMPLER_SIMD_MODE_SIMD16;
-	 break;
+         msg_type = ELK_SAMPLER_MESSAGE_SIMD16_LD;
+         simd_mode = ELK_SAMPLER_SIMD_MODE_SIMD16;
+         break;
       case ELK_SHADER_OPCODE_TXS:
-	 assert(inst->mlen == 3);
-	 msg_type = ELK_SAMPLER_MESSAGE_SIMD16_RESINFO;
-	 simd_mode = ELK_SAMPLER_SIMD_MODE_SIMD16;
-	 break;
+         assert(inst->mlen == 3);
+         msg_type = ELK_SAMPLER_MESSAGE_SIMD16_RESINFO;
+         simd_mode = ELK_SAMPLER_SIMD_MODE_SIMD16;
+         break;
       default:
-	 unreachable("not reached");
+         unreachable("not reached");
       }
    }
    assert(msg_type != -1);
@@ -1094,7 +1091,7 @@ elk_fs_generator::generate_tex(elk_fs_inst *inst, struct elk_reg dst,
          if (inst->offset) {
             /* Set the offset bits in DWord 2. */
             elk_MOV(p, get_element_ud(header_reg, 2),
-                       elk_imm_ud(inst->offset));
+                    elk_imm_ud(inst->offset));
          }
 
          elk_pop_insn_state(p);
@@ -1117,7 +1114,6 @@ elk_fs_generator::generate_tex(elk_fs_inst *inst, struct elk_reg dst,
               simd_mode,
               return_format);
 }
-
 
 /* For OPCODE_DDX and OPCODE_DDY, per channel of output we've got input
  * looking like:
@@ -1149,7 +1145,7 @@ elk_fs_generator::generate_tex(elk_fs_inst *inst, struct elk_reg dst,
  */
 void
 elk_fs_generator::generate_ddx(const elk_fs_inst *inst,
-                           struct elk_reg dst, struct elk_reg src)
+                               struct elk_reg dst, struct elk_reg src)
 {
    unsigned vstride, width;
 
@@ -1164,14 +1160,15 @@ elk_fs_generator::generate_ddx(const elk_fs_inst *inst,
          width = ELK_WIDTH_4;
       }
 
-      struct elk_reg src0 = byte_offset(src, type_sz(src.type));;
+      struct elk_reg src0 = byte_offset(src, type_sz(src.type));
+      ;
       struct elk_reg src1 = src;
 
       src0.vstride = vstride;
-      src0.width   = width;
+      src0.width = width;
       src0.hstride = ELK_HORIZONTAL_STRIDE_0;
       src1.vstride = vstride;
-      src1.width   = width;
+      src1.width = width;
       src1.hstride = ELK_HORIZONTAL_STRIDE_0;
 
       elk_ADD(p, dst, src0, negate(src1));
@@ -1205,7 +1202,7 @@ elk_fs_generator::generate_ddx(const elk_fs_inst *inst,
  */
 void
 elk_fs_generator::generate_ddy(const elk_fs_inst *inst,
-                           struct elk_reg dst, struct elk_reg src)
+                               struct elk_reg dst, struct elk_reg src)
 {
    const uint32_t type_size = type_sz(src.type);
 
@@ -1231,8 +1228,8 @@ elk_fs_generator::generate_ddy(const elk_fs_inst *inst,
          for (uint32_t g = 0; g < inst->exec_size; g += 4) {
             elk_set_default_group(p, inst->group + g);
             elk_ADD(p, byte_offset(dst, g * type_size),
-                       negate(byte_offset(src,  g * type_size)),
-                       byte_offset(src, (g + 2) * type_size));
+                    negate(byte_offset(src, g * type_size)),
+                    byte_offset(src, (g + 2) * type_size));
          }
          elk_pop_insn_state(p);
       } else {
@@ -1280,7 +1277,7 @@ elk_fs_generator::generate_halt(elk_fs_inst *)
     * the program, and at elk_uip_jip() JIP will be set to the end of the
     * current block (or the program).
     */
-   this->discard_halt_patches.push_tail(new(mem_ctx) ip_record(p->nr_insn));
+   this->discard_halt_patches.push_tail(new (mem_ctx) ip_record(p->nr_insn));
    elk_HALT(p);
 }
 
@@ -1292,8 +1289,7 @@ elk_fs_generator::generate_scratch_write(elk_fs_inst *inst, struct elk_reg src)
     * 16 channels, so we cannot use them unless the write is marked
     * force_writemask_all.
     */
-   const unsigned lower_size = inst->force_writemask_all ? inst->exec_size :
-                               MIN2(16, inst->exec_size);
+   const unsigned lower_size = inst->force_writemask_all ? inst->exec_size : MIN2(16, inst->exec_size);
    const unsigned block_size = 4 * lower_size / REG_SIZE;
    assert(inst->mlen != 0);
 
@@ -1385,50 +1381,50 @@ elk_fs_generator::generate_scratch_header(elk_fs_inst *inst, struct elk_reg dst)
    /* Copy the per-thread scratch space size from g0.3[3:0] */
    elk_set_default_exec_size(p, ELK_EXECUTE_1);
    insn = elk_AND(p, suboffset(dst, 3),
-                     retype(elk_vec1_grf(0, 3), ELK_REGISTER_TYPE_UD),
-                     elk_imm_ud(INTEL_MASK(3, 0)));
+                  retype(elk_vec1_grf(0, 3), ELK_REGISTER_TYPE_UD),
+                  elk_imm_ud(INTEL_MASK(3, 0)));
    elk_inst_set_no_dd_clear(p->devinfo, insn, true);
    elk_inst_set_no_dd_check(p->devinfo, insn, true);
 
    /* Copy the scratch base address from g0.5[31:10] */
    insn = elk_AND(p, suboffset(dst, 5),
-                     retype(elk_vec1_grf(0, 5), ELK_REGISTER_TYPE_UD),
-                     elk_imm_ud(INTEL_MASK(31, 10)));
+                  retype(elk_vec1_grf(0, 5), ELK_REGISTER_TYPE_UD),
+                  elk_imm_ud(INTEL_MASK(31, 10)));
    elk_inst_set_no_dd_check(p->devinfo, insn, true);
 }
 
 void
 elk_fs_generator::generate_uniform_pull_constant_load(elk_fs_inst *inst,
-                                                  struct elk_reg dst,
-                                                  struct elk_reg index,
-                                                  struct elk_reg offset)
+                                                      struct elk_reg dst,
+                                                      struct elk_reg index,
+                                                      struct elk_reg offset)
 {
    assert(type_sz(dst.type) == 4);
    assert(inst->mlen != 0);
 
    assert(index.file == ELK_IMMEDIATE_VALUE &&
-	  index.type == ELK_REGISTER_TYPE_UD);
+          index.type == ELK_REGISTER_TYPE_UD);
    uint32_t surf_index = index.ud;
 
    assert(offset.file == ELK_IMMEDIATE_VALUE &&
-	  offset.type == ELK_REGISTER_TYPE_UD);
+          offset.type == ELK_REGISTER_TYPE_UD);
    uint32_t read_offset = offset.ud;
 
    elk_oword_block_read(p, dst, elk_message_reg(inst->base_mrf),
-			read_offset, surf_index);
+                        read_offset, surf_index);
 }
 
 void
 elk_fs_generator::generate_varying_pull_constant_load_gfx4(elk_fs_inst *inst,
-                                                       struct elk_reg dst,
-                                                       struct elk_reg index)
+                                                           struct elk_reg dst,
+                                                           struct elk_reg index)
 {
    assert(devinfo->ver < 7); /* Should use the gfx7 variant. */
    assert(inst->header_size != 0);
    assert(inst->mlen);
 
    assert(index.file == ELK_IMMEDIATE_VALUE &&
-	  index.type == ELK_REGISTER_TYPE_UD);
+          index.type == ELK_REGISTER_TYPE_UD);
    uint32_t surf_index = index.ud;
 
    uint32_t simd_mode, rlen, msg_type;
@@ -1471,9 +1467,9 @@ elk_fs_generator::generate_varying_pull_constant_load_gfx4(elk_fs_inst *inst,
    uint32_t return_format = ELK_SAMPLER_RETURN_FORMAT_FLOAT32;
    elk_set_desc(p, send,
                 elk_message_desc(devinfo, inst->mlen, rlen, inst->header_size) |
-                elk_sampler_desc(devinfo, surf_index,
-                                 0, /* sampler (unused) */
-                                 msg_type, simd_mode, return_format));
+                   elk_sampler_desc(devinfo, surf_index,
+                                    0, /* sampler (unused) */
+                                    msg_type, simd_mode, return_format));
 }
 
 /* Sets vstride=1, width=4, hstride=0 of register src1 during
@@ -1481,9 +1477,9 @@ elk_fs_generator::generate_varying_pull_constant_load_gfx4(elk_fs_inst *inst,
  */
 void
 elk_fs_generator::generate_set_sample_id(elk_fs_inst *inst,
-                                     struct elk_reg dst,
-                                     struct elk_reg src0,
-                                     struct elk_reg src1)
+                                         struct elk_reg dst,
+                                         struct elk_reg src0,
+                                         struct elk_reg src1)
 {
    assert(dst.type == ELK_REGISTER_TYPE_D ||
           dst.type == ELK_REGISTER_TYPE_UD);
@@ -1496,9 +1492,8 @@ elk_fs_generator::generate_set_sample_id(elk_fs_inst *inst,
 
    for (unsigned i = 0; i < inst->exec_size / lower_size; i++) {
       elk_inst *insn = elk_ADD(p, offset(dst, i * lower_size / 8),
-                               offset(src0, (src0.vstride == 0 ? 0 : (1 << (src0.vstride - 1)) *
-                                             (i * lower_size / (1 << src0.width))) *
-                                            type_sz(src0.type) / REG_SIZE),
+                               offset(src0, (src0.vstride == 0 ? 0 : (1 << (src0.vstride - 1)) * (i * lower_size / (1 << src0.width))) *
+                                               type_sz(src0.type) / REG_SIZE),
                                suboffset(reg, i * lower_size / 4));
       elk_inst_set_exec_size(devinfo, insn, cvt(lower_size) - 1);
       elk_inst_set_group(devinfo, insn, inst->group + lower_size * i);
@@ -1515,9 +1510,9 @@ elk_fs_generator::enable_debug(const char *shader_name)
 
 int
 elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
-                            struct elk_shader_stats shader_stats,
-                            const elk::performance &perf,
-                            struct elk_compile_stats *stats)
+                                struct elk_shader_stats shader_stats,
+                                const elk::performance &perf,
+                                struct elk_compile_stats *stats)
 {
    /* align to 64 byte boundary. */
    elk_realign(p, 64);
@@ -1600,7 +1595,7 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
        *       or not accordingly.
        */
       const bool compressed =
-           inst->dst.component_size(inst->exec_size) > REG_SIZE;
+         inst->dst.component_size(inst->exec_size) > REG_SIZE;
       elk_set_default_compression(p, compressed);
 
       if (devinfo->ver < 7 && inst->group % 8 != 0) {
@@ -1617,15 +1612,15 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
       for (unsigned int i = 0; i < inst->sources; i++) {
          src[i] = elk_reg_from_fs_reg(devinfo, inst,
                                       &inst->src[i], compressed);
-	 /* The accumulator result appears to get used for the
-	  * conditional modifier generation.  When negating a UD
-	  * value, there is a 33rd bit generated for the sign in the
-	  * accumulator value, so now you can't check, for example,
-	  * equality with a 32-bit value.  See piglit fs-op-neg-uvec4.
-	  */
-	 assert(!inst->conditional_mod ||
-		inst->src[i].type != ELK_REGISTER_TYPE_UD ||
-		!inst->src[i].negate);
+         /* The accumulator result appears to get used for the
+          * conditional modifier generation.  When negating a UD
+          * value, there is a 33rd bit generated for the sign in the
+          * accumulator value, so now you can't check, for example,
+          * equality with a 32-bit value.  See piglit fs-op-neg-uvec4.
+          */
+         assert(!inst->conditional_mod ||
+                inst->src[i].type != ELK_REGISTER_TYPE_UD ||
+                !inst->src[i].negate);
       }
       dst = elk_reg_from_fs_reg(devinfo, inst,
                                 &inst->dst, compressed);
@@ -1638,7 +1633,7 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
        * ourselves.
        */
       const unsigned flag_subreg = inst->flag_subreg +
-         (devinfo->ver >= 7 ? 0 : inst->group / 16);
+                                   (devinfo->ver >= 7 ? 0 : inst->group / 16);
       elk_set_default_flag_reg(p, flag_subreg / 2, flag_subreg % 2);
       elk_set_default_saturate(p, inst->saturate);
       elk_set_default_mask_control(p, inst->force_writemask_all);
@@ -1659,20 +1654,20 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
 
       switch (inst->opcode) {
       case ELK_OPCODE_MOV:
-	 elk_MOV(p, dst, src[0]);
-	 break;
+         elk_MOV(p, dst, src[0]);
+         break;
       case ELK_OPCODE_ADD:
-	 elk_ADD(p, dst, src[0], src[1]);
-	 break;
+         elk_ADD(p, dst, src[0], src[1]);
+         break;
       case ELK_OPCODE_MUL:
-	 elk_MUL(p, dst, src[0], src[1]);
-	 break;
+         elk_MUL(p, dst, src[0], src[1]);
+         break;
       case ELK_OPCODE_AVG:
-	 elk_AVG(p, dst, src[0], src[1]);
-	 break;
+         elk_AVG(p, dst, src[0], src[1]);
+         break;
       case ELK_OPCODE_MACH:
-	 elk_MACH(p, dst, src[0], src[1]);
-	 break;
+         elk_MACH(p, dst, src[0], src[1]);
+         break;
 
       case ELK_OPCODE_LINE:
          elk_LINE(p, dst, src[0], src[1]);
@@ -1682,48 +1677,48 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
          assert(devinfo->ver >= 6);
          elk_set_default_access_mode(p, ELK_ALIGN_16);
          elk_MAD(p, dst, src[0], src[1], src[2]);
-	 break;
+         break;
 
       case ELK_OPCODE_LRP:
          assert(devinfo->ver >= 6);
          elk_set_default_access_mode(p, ELK_ALIGN_16);
          elk_LRP(p, dst, src[0], src[1], src[2]);
-	 break;
+         break;
 
       case ELK_OPCODE_FRC:
-	 elk_FRC(p, dst, src[0]);
-	 break;
+         elk_FRC(p, dst, src[0]);
+         break;
       case ELK_OPCODE_RNDD:
-	 elk_RNDD(p, dst, src[0]);
-	 break;
+         elk_RNDD(p, dst, src[0]);
+         break;
       case ELK_OPCODE_RNDE:
-	 elk_RNDE(p, dst, src[0]);
-	 break;
+         elk_RNDE(p, dst, src[0]);
+         break;
       case ELK_OPCODE_RNDZ:
-	 elk_RNDZ(p, dst, src[0]);
-	 break;
+         elk_RNDZ(p, dst, src[0]);
+         break;
 
       case ELK_OPCODE_AND:
-	 elk_AND(p, dst, src[0], src[1]);
-	 break;
+         elk_AND(p, dst, src[0], src[1]);
+         break;
       case ELK_OPCODE_OR:
-	 elk_OR(p, dst, src[0], src[1]);
-	 break;
+         elk_OR(p, dst, src[0], src[1]);
+         break;
       case ELK_OPCODE_XOR:
-	 elk_XOR(p, dst, src[0], src[1]);
-	 break;
+         elk_XOR(p, dst, src[0], src[1]);
+         break;
       case ELK_OPCODE_NOT:
-	 elk_NOT(p, dst, src[0]);
-	 break;
+         elk_NOT(p, dst, src[0]);
+         break;
       case ELK_OPCODE_ASR:
-	 elk_ASR(p, dst, src[0], src[1]);
-	 break;
+         elk_ASR(p, dst, src[0], src[1]);
+         break;
       case ELK_OPCODE_SHR:
-	 elk_SHR(p, dst, src[0], src[1]);
-	 break;
+         elk_SHR(p, dst, src[0], src[1]);
+         break;
       case ELK_OPCODE_SHL:
-	 elk_SHL(p, dst, src[0], src[1]);
-	 break;
+         elk_SHL(p, dst, src[0], src[1]);
+         break;
       case ELK_OPCODE_F32TO16:
          elk_F32TO16(p, dst, src[0]);
          break;
@@ -1741,7 +1736,7 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
             dst.type = ELK_REGISTER_TYPE_D;
          }
          elk_CMP(p, dst, inst->conditional_mod, src[0], src[1]);
-	 break;
+         break;
       case ELK_OPCODE_CMPN:
          if (inst->exec_size >= 16 && devinfo->verx10 == 70 &&
              dst.file == ELK_ARCHITECTURE_REGISTER_FILE) {
@@ -1755,8 +1750,8 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
          elk_CMPN(p, dst, inst->conditional_mod, src[0], src[1]);
          break;
       case ELK_OPCODE_SEL:
-	 elk_SEL(p, dst, src[0], src[1]);
-	 break;
+         elk_SEL(p, dst, src[0], src[1]);
+         break;
       case ELK_OPCODE_CSEL:
          assert(devinfo->ver >= 8);
          elk_set_default_access_mode(p, ELK_ALIGN_16);
@@ -1813,37 +1808,37 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
          break;
 
       case ELK_OPCODE_IF:
-	 if (inst->src[0].file != BAD_FILE) {
-	    /* The instruction has an embedded compare (only allowed on gfx6) */
-	    assert(devinfo->ver == 6);
-	    elk_gfx6_IF(p, inst->conditional_mod, src[0], src[1]);
-	 } else {
-	    elk_IF(p, elk_get_default_exec_size(p));
-	 }
-	 break;
+         if (inst->src[0].file != BAD_FILE) {
+            /* The instruction has an embedded compare (only allowed on gfx6) */
+            assert(devinfo->ver == 6);
+            elk_gfx6_IF(p, inst->conditional_mod, src[0], src[1]);
+         } else {
+            elk_IF(p, elk_get_default_exec_size(p));
+         }
+         break;
 
       case ELK_OPCODE_ELSE:
-	 elk_ELSE(p);
-	 break;
+         elk_ELSE(p);
+         break;
       case ELK_OPCODE_ENDIF:
-	 elk_ENDIF(p);
-	 break;
+         elk_ENDIF(p);
+         break;
 
       case ELK_OPCODE_DO:
-	 elk_DO(p, elk_get_default_exec_size(p));
-	 break;
+         elk_DO(p, elk_get_default_exec_size(p));
+         break;
 
       case ELK_OPCODE_BREAK:
-	 elk_BREAK(p);
-	 break;
+         elk_BREAK(p);
+         break;
       case ELK_OPCODE_CONTINUE:
          elk_CONT(p);
-	 break;
+         break;
 
       case ELK_OPCODE_WHILE:
-	 elk_WHILE(p);
+         elk_WHILE(p);
          loop_count++;
-	 break;
+         break;
 
       case ELK_SHADER_OPCODE_RCP:
       case ELK_SHADER_OPCODE_RSQ:
@@ -1853,21 +1848,21 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
       case ELK_SHADER_OPCODE_SIN:
       case ELK_SHADER_OPCODE_COS:
          assert(inst->conditional_mod == ELK_CONDITIONAL_NONE);
-	 if (devinfo->ver >= 6) {
+         if (devinfo->ver >= 6) {
             assert(inst->mlen == 0);
             assert(devinfo->ver >= 7 || inst->exec_size == 8);
             elk_gfx6_math(p, dst, elk_math_function(inst->opcode),
-                      src[0], elk_null_reg());
-	 } else {
+                          src[0], elk_null_reg());
+         } else {
             assert(inst->mlen >= 1);
             assert(devinfo->ver == 5 || devinfo->platform == INTEL_PLATFORM_G4X || inst->exec_size == 8);
             elk_gfx4_math(p, dst,
-                      elk_math_function(inst->opcode),
-                      inst->base_mrf, src[0],
-                      ELK_MATH_PRECISION_FULL);
+                          elk_math_function(inst->opcode),
+                          inst->base_mrf, src[0],
+                          ELK_MATH_PRECISION_FULL);
             send_count++;
-	 }
-	 break;
+         }
+         break;
       case ELK_SHADER_OPCODE_INT_QUOTIENT:
       case ELK_SHADER_OPCODE_INT_REMAINDER:
       case ELK_SHADER_OPCODE_POW:
@@ -1881,14 +1876,14 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
             assert(inst->mlen >= 1);
             assert(inst->exec_size == 8);
             elk_gfx4_math(p, dst, elk_math_function(inst->opcode),
-                      inst->base_mrf, src[0],
-                      ELK_MATH_PRECISION_FULL);
+                          inst->base_mrf, src[0],
+                          ELK_MATH_PRECISION_FULL);
             send_count++;
-	 }
-	 break;
+         }
+         break;
       case ELK_FS_OPCODE_LINTERP:
-	 multiple_instructions_emitted = generate_linterp(inst, dst, src);
-	 break;
+         multiple_instructions_emitted = generate_linterp(inst, dst, src);
+         break;
       case ELK_FS_OPCODE_PIXEL_X:
          assert(src[0].type == ELK_REGISTER_TYPE_UW);
          assert(src[1].type == ELK_REGISTER_TYPE_UW);
@@ -1941,22 +1936,22 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
       case ELK_FS_OPCODE_DDY_COARSE:
       case ELK_FS_OPCODE_DDY_FINE:
          generate_ddy(inst, dst, src[0]);
-	 break;
+         break;
 
       case ELK_SHADER_OPCODE_GFX4_SCRATCH_WRITE:
-	 generate_scratch_write(inst, src[0]);
+         generate_scratch_write(inst, src[0]);
          send_count++;
-	 break;
+         break;
 
       case ELK_SHADER_OPCODE_GFX4_SCRATCH_READ:
-	 generate_scratch_read(inst, dst);
+         generate_scratch_read(inst, dst);
          send_count++;
-	 break;
+         break;
 
       case ELK_SHADER_OPCODE_GFX7_SCRATCH_READ:
-	 generate_scratch_read_gfx7(inst, dst);
+         generate_scratch_read_gfx7(inst, dst);
          send_count++;
-	 break;
+         break;
 
       case ELK_SHADER_OPCODE_SCRATCH_HEADER:
          generate_scratch_header(inst, dst);
@@ -1973,22 +1968,22 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
 
       case ELK_FS_OPCODE_UNIFORM_PULL_CONSTANT_LOAD:
          assert(inst->force_writemask_all);
-	 generate_uniform_pull_constant_load(inst, dst,
+         generate_uniform_pull_constant_load(inst, dst,
                                              src[PULL_UNIFORM_CONSTANT_SRC_SURFACE],
                                              src[PULL_UNIFORM_CONSTANT_SRC_OFFSET]);
          send_count++;
-	 break;
+         break;
 
       case ELK_FS_OPCODE_VARYING_PULL_CONSTANT_LOAD_GFX4:
-	 generate_varying_pull_constant_load_gfx4(inst, dst, src[0]);
+         generate_varying_pull_constant_load_gfx4(inst, dst, src[0]);
          send_count++;
-	 break;
+         break;
 
       case ELK_FS_OPCODE_REP_FB_WRITE:
       case ELK_FS_OPCODE_FB_WRITE:
-	 generate_fb_write(inst, src[0]);
+         generate_fb_write(inst, src[0]);
          send_count++;
-	 break;
+         break;
 
       case ELK_OPCODE_HALT:
          generate_halt(inst);
@@ -1999,8 +1994,7 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
          assert(src[1].file == ELK_IMMEDIATE_VALUE);
          assert(src[2].file == ELK_IMMEDIATE_VALUE);
 
-         const enum elk_opcode send_op = inst->opcode == ELK_SHADER_OPCODE_INTERLOCK ?
-            ELK_OPCODE_SENDC : ELK_OPCODE_SEND;
+         const enum elk_opcode send_op = inst->opcode == ELK_SHADER_OPCODE_INTERLOCK ? ELK_OPCODE_SENDC : ELK_OPCODE_SEND;
 
          elk_memory_fence(p, dst, src[0], send_op,
                           elk_message_target(inst->sfid),
@@ -2043,8 +2037,7 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
          assert(inst->force_writemask_all && inst->group == 0);
          assert(inst->dst.file == BAD_FILE);
          elk_set_default_exec_size(p, ELK_EXECUTE_1);
-         elk_MOV(p, retype(elk_flag_subreg(inst->flag_subreg),
-                           ELK_REGISTER_TYPE_UD),
+         elk_MOV(p, retype(elk_flag_subreg(inst->flag_subreg), ELK_REGISTER_TYPE_UD),
                  retype(elk_mask_reg(0), ELK_REGISTER_TYPE_UD));
          break;
       }
@@ -2074,7 +2067,8 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
 
       case ELK_SHADER_OPCODE_CLUSTER_BROADCAST: {
          assert((devinfo->platform != INTEL_PLATFORM_CHV &&
-                 devinfo->has_64bit_float) || type_sz(src[0].type) <= 4);
+                 devinfo->has_64bit_float) ||
+                type_sz(src[0].type) <= 4);
          assert(!src[0].negate && !src[0].abs);
          assert(src[1].file == ELK_IMMEDIATE_VALUE);
          assert(src[1].type == ELK_REGISTER_TYPE_UD);
@@ -2120,9 +2114,9 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
          break;
 
       case ELK_SHADER_OPCODE_BARRIER:
-	 generate_barrier(inst, src[0]);
+         generate_barrier(inst, src[0]);
          send_count++;
-	 break;
+         break;
 
       case ELK_OPCODE_DIM:
          assert(devinfo->platform == INTEL_PLATFORM_HSW);
@@ -2138,10 +2132,9 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
           * register field defined at cr0.0[5-6] bits.
           */
          enum elk_rnd_mode mode =
-            (enum elk_rnd_mode) (src[0].d << ELK_CR0_RND_MODE_SHIFT);
+            (enum elk_rnd_mode)(src[0].d << ELK_CR0_RND_MODE_SHIFT);
          elk_float_controls_mode(p, mode, ELK_CR0_RND_MODE_MASK);
-      }
-         break;
+      } break;
 
       case ELK_SHADER_OPCODE_FLOAT_CONTROL_MODE:
          assert(src[0].file == ELK_IMMEDIATE_VALUE);
@@ -2221,11 +2214,11 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
 
    if (unlikely(debug_flag)) {
       fprintf(stderr, "Native code for %s (src_hash 0x%08x) (sha1 %s)\n"
-              "SIMD%d shader: %d instructions. %d loops. %u cycles. "
-              "%d:%d spills:fills, %u sends, "
-              "scheduled with mode %s. "
-              "Promoted %u constants. "
-              "Compacted %d to %d bytes (%.0f%%)\n",
+                      "SIMD%d shader: %d instructions. %d loops. %u cycles. "
+                      "%d:%d spills:fills, %u sends, "
+                      "scheduled with mode %s. "
+                      "Promoted %u constants. "
+                      "Compacted %d to %d bytes (%.0f%%)\n",
               shader_name, params->source_hash, sha1buf,
               dispatch_width, before_size / 16,
               loop_count, perf.latency,
@@ -2240,7 +2233,7 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
       /* overriding the shader makes elk_disasm_info invalid */
       if (!elk_try_override_assembly(p, start_offset, sha1buf)) {
          elk_dump_assembly(p->store, start_offset, p->next_insn_offset,
-                       elk_disasm_info, perf.block_latency);
+                           elk_disasm_info, perf.block_latency);
       } else {
          fprintf(stderr, "Successfully overrode shader with sha1 %s\n\n", sha1buf);
       }
@@ -2249,7 +2242,7 @@ elk_fs_generator::generate_code(const elk_cfg_t *cfg, int dispatch_width,
 #ifndef NDEBUG
    if (!validated && !debug_flag) {
       fprintf(stderr,
-            "Validation failed. Rerun with INTEL_DEBUG=shaders to get more information.\n");
+              "Validation failed. Rerun with INTEL_DEBUG=shaders to get more information.\n");
    }
 #endif
    assert(validated);

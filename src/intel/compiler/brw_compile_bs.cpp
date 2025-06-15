@@ -174,12 +174,11 @@ brw_compile_bs(const struct brw_compiler *compiler,
    prog_data->num_resume_shaders = num_resume_shaders;
 
    brw_generator g(compiler, &params->base, &prog_data->base,
-                  shader->info.stage);
+                   shader->info.stage);
    if (unlikely(debug_enabled)) {
       char *name = ralloc_asprintf(params->base.mem_ctx,
                                    "%s %s shader %s",
-                                   shader->info.label ?
-                                      shader->info.label : "unnamed",
+                                   shader->info.label ? shader->info.label : "unnamed",
                                    gl_shader_stage_name(shader->info.stage),
                                    shader->info.name);
       g.enable_debug(name);
@@ -197,8 +196,7 @@ brw_compile_bs(const struct brw_compiler *compiler,
       if (INTEL_DEBUG(DEBUG_RT)) {
          char *name = ralloc_asprintf(params->base.mem_ctx,
                                       "%s %s resume(%u) shader %s",
-                                      shader->info.label ?
-                                         shader->info.label : "unnamed",
+                                      shader->info.label ? shader->info.label : "unnamed",
                                       gl_shader_stage_name(shader->info.stage),
                                       i, shader->info.name);
          g.enable_debug(name);

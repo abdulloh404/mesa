@@ -122,9 +122,9 @@ struct intel_pipeline_stat {
  * When currently allocate only one page for pipeline statistics queries. Here
  * we derived the maximum number of counters for that amount.
  */
-#define STATS_BO_SIZE               4096
-#define STATS_BO_END_OFFSET_BYTES   (STATS_BO_SIZE / 2)
-#define MAX_STAT_COUNTERS           (STATS_BO_END_OFFSET_BYTES / 8)
+#define STATS_BO_SIZE             4096
+#define STATS_BO_END_OFFSET_BYTES (STATS_BO_SIZE / 2)
+#define MAX_STAT_COUNTERS         (STATS_BO_END_OFFSET_BYTES / 8)
 
 struct intel_perf_query_result {
    /**
@@ -304,12 +304,12 @@ struct intel_perf_query_counter {
 
    union {
       intel_counter_read_uint64_t oa_counter_max_uint64;
-      intel_counter_read_float_t  oa_counter_max_float;
+      intel_counter_read_float_t oa_counter_max_float;
    };
 
    union {
       intel_counter_read_uint64_t oa_counter_read_uint64;
-      intel_counter_read_float_t  oa_counter_read_float;
+      intel_counter_read_float_t oa_counter_read_float;
       struct intel_pipeline_stat pipeline_stat;
    };
 };
@@ -349,7 +349,7 @@ struct intel_perf_query_info {
 
    /* OA specific */
    uint64_t oa_metrics_set_id;
-   uint64_t oa_format;/* KMD value */
+   uint64_t oa_format; /* KMD value */
 
    /* For indexing into the accumulator[] ... */
    int gpu_time_offset;
@@ -421,7 +421,7 @@ struct intel_perf_query_counter_info {
     * This struct stores one of those locations.
     */
    struct {
-      int group_idx; /* query/group number */
+      int group_idx;   /* query/group number */
       int counter_idx; /* index inside of query/group */
    } location;
 };
@@ -472,18 +472,18 @@ struct intel_perf_config {
     * All uint64_t for consistent operand types in generated code
     */
    struct {
-      uint64_t n_eus;               /** $EuCoresTotalCount */
-      uint64_t n_eu_slices;         /** $EuSlicesTotalCount */
-      uint64_t n_eu_sub_slices;     /** $EuSubslicesTotalCount */
-      uint64_t n_eu_slice0123;      /** $EuDualSubslicesSlice0123Count */
-      uint64_t n_l3_banks;          /** $L3BankTotalCount */
-      uint64_t n_l3_nodes;          /** $L3NodeTotalCount */
-      uint64_t n_sq_idis;           /** $SqidiTotalCount */
-      uint64_t slice_mask;          /** $SliceMask */
-      uint64_t subslice_mask;       /** $SubsliceMask */
-      uint64_t gt_min_freq;         /** $GpuMinFrequency */
-      uint64_t gt_max_freq;         /** $GpuMaxFrequency */
-      bool     query_mode;          /** $QueryMode */
+      uint64_t n_eus;           /** $EuCoresTotalCount */
+      uint64_t n_eu_slices;     /** $EuSlicesTotalCount */
+      uint64_t n_eu_sub_slices; /** $EuSubslicesTotalCount */
+      uint64_t n_eu_slice0123;  /** $EuDualSubslicesSlice0123Count */
+      uint64_t n_l3_banks;      /** $L3BankTotalCount */
+      uint64_t n_l3_nodes;      /** $L3NodeTotalCount */
+      uint64_t n_sq_idis;       /** $SqidiTotalCount */
+      uint64_t slice_mask;      /** $SliceMask */
+      uint64_t subslice_mask;   /** $SubsliceMask */
+      uint64_t gt_min_freq;     /** $GpuMinFrequency */
+      uint64_t gt_max_freq;     /** $GpuMaxFrequency */
+      bool query_mode;          /** $QueryMode */
    } sys_vars;
 
    const struct intel_device_info *devinfo;

@@ -209,27 +209,27 @@ elk_debug_key_recompile(const struct elk_compiler *c, void *log,
    switch (stage) {
    case MESA_SHADER_VERTEX:
       debug_vs_recompile(c, log, (const struct elk_vs_prog_key *)old_key,
-                                 (const struct elk_vs_prog_key *)key);
+                         (const struct elk_vs_prog_key *)key);
       break;
    case MESA_SHADER_TESS_CTRL:
       debug_tcs_recompile(c, log, (const struct elk_tcs_prog_key *)old_key,
-                                  (const struct elk_tcs_prog_key *)key);
+                          (const struct elk_tcs_prog_key *)key);
       break;
    case MESA_SHADER_TESS_EVAL:
       debug_tes_recompile(c, log, (const struct elk_tes_prog_key *)old_key,
-                                  (const struct elk_tes_prog_key *)key);
+                          (const struct elk_tes_prog_key *)key);
       break;
    case MESA_SHADER_GEOMETRY:
       debug_gs_recompile(c, log, (const struct elk_gs_prog_key *)old_key,
-                                 (const struct elk_gs_prog_key *)key);
+                         (const struct elk_gs_prog_key *)key);
       break;
    case MESA_SHADER_FRAGMENT:
       debug_fs_recompile(c, log, (const struct elk_wm_prog_key *)old_key,
-                                 (const struct elk_wm_prog_key *)key);
+                         (const struct elk_wm_prog_key *)key);
       break;
    case MESA_SHADER_COMPUTE:
       debug_cs_recompile(c, log, (const struct elk_cs_prog_key *)old_key,
-                                 (const struct elk_cs_prog_key *)key);
+                         (const struct elk_cs_prog_key *)key);
       break;
    default:
       break;

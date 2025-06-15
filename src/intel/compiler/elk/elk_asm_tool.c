@@ -135,8 +135,8 @@ i965_postprocess_labels()
 
    const unsigned to_bytes_scale = elk_jump_scale(p->devinfo);
 
-   LIST_FOR_EACH_ENTRY(tlabel, &target_labels, link) {
-      LIST_FOR_EACH_ENTRY_SAFE(ilabel, s, &instr_labels, link) {
+   LIST_FOR_EACH_ENTRY (tlabel, &target_labels, link) {
+      LIST_FOR_EACH_ENTRY_SAFE (ilabel, s, &instr_labels, link) {
          if (!strcmp(tlabel->name, ilabel->name)) {
             elk_inst *inst = store + ilabel->offset;
 
@@ -198,14 +198,15 @@ i965_postprocess_labels()
       }
    }
 
-   LIST_FOR_EACH_ENTRY(ilabel, &instr_labels, link) {
+   LIST_FOR_EACH_ENTRY (ilabel, &instr_labels, link) {
       fprintf(stderr, "Unknown label '%s'\n", ilabel->name);
    }
 
    return list_is_empty(&instr_labels);
 }
 
-int main(int argc, char **argv)
+int
+main(int argc, char **argv)
 {
    char *output_file = NULL;
    char c;
@@ -222,13 +223,12 @@ int main(int argc, char **argv)
    list_inithead(&target_labels);
 
    const struct option elk_asm_opts[] = {
-      { "help",          no_argument,       (int *) &help,      true },
-      { "type",          required_argument, NULL,               't' },
-      { "gen",           required_argument, NULL,               'g' },
-      { "output",        required_argument, NULL,               'o' },
-      { "compact",       no_argument,       (int *) &compact,   true },
-      { NULL,            0,                 NULL,               0 }
-   };
+      {"help", no_argument, (int *)&help, true},
+      {"type", required_argument, NULL, 't'},
+      {"gen", required_argument, NULL, 'g'},
+      {"output", required_argument, NULL, 'o'},
+      {"compact", no_argument, (int *)&compact, true},
+      {NULL, 0, NULL, 0}};
 
    while ((c = getopt_long(argc, argv, ":t:g:o:h", elk_asm_opts, NULL)) != -1) {
       switch (c) {
@@ -236,7 +236,8 @@ int main(int argc, char **argv)
          const int id = intel_device_name_to_pci_device_id(optarg);
          if (id < 0) {
             fprintf(stderr, "can't parse gen: '%s', expected 3 letter "
-                            "platform name\n", optarg);
+                            "platform name\n",
+                    optarg);
             goto end;
          } else {
             pci_id = id;
@@ -348,10 +349,10 @@ int main(int argc, char **argv)
       bool compacted = false;
 
       if (compact && elk_inst_cmpt_control(p->devinfo, insn)) {
-            offset += 8;
-            compacted = true;
+         offset += 8;
+         compacted = true;
       } else {
-            offset += 16;
+         offset += 16;
       }
 
       print_instruction(output, compacted, insn);

@@ -8,9 +8,10 @@
 #include "drm-uapi/drm.h"
 #include "intel_gem.h"
 
-bool intel_bind_timeline_init(struct intel_bind_timeline *bind_timeline, int fd)
+bool
+intel_bind_timeline_init(struct intel_bind_timeline *bind_timeline, int fd)
 {
-   struct drm_syncobj_create syncobj_create = { .flags = DRM_SYNCOBJ_CREATE_SIGNALED };
+   struct drm_syncobj_create syncobj_create = {.flags = DRM_SYNCOBJ_CREATE_SIGNALED};
 
    if (intel_ioctl(fd, DRM_IOCTL_SYNCOBJ_CREATE, &syncobj_create))
       return false;
@@ -22,7 +23,8 @@ bool intel_bind_timeline_init(struct intel_bind_timeline *bind_timeline, int fd)
    return true;
 }
 
-void intel_bind_timeline_finish(struct intel_bind_timeline *bind_timeline, int fd)
+void
+intel_bind_timeline_finish(struct intel_bind_timeline *bind_timeline, int fd)
 {
    if (bind_timeline->syncobj == 0)
       return;
@@ -47,18 +49,21 @@ void intel_bind_timeline_finish(struct intel_bind_timeline *bind_timeline, int f
    simple_mtx_destroy(&bind_timeline->mutex);
 }
 
-uint32_t intel_bind_timeline_get_syncobj(struct intel_bind_timeline *bind_timeline)
+uint32_t
+intel_bind_timeline_get_syncobj(struct intel_bind_timeline *bind_timeline)
 {
    return bind_timeline->syncobj;
 }
 
-uint64_t intel_bind_timeline_bind_begin(struct intel_bind_timeline *bind_timeline)
+uint64_t
+intel_bind_timeline_bind_begin(struct intel_bind_timeline *bind_timeline)
 {
    simple_mtx_lock(&bind_timeline->mutex);
    return ++bind_timeline->point;
 }
 
-void intel_bind_timeline_bind_end(struct intel_bind_timeline *bind_timeline)
+void
+intel_bind_timeline_bind_end(struct intel_bind_timeline *bind_timeline)
 {
    simple_mtx_unlock(&bind_timeline->mutex);
 }
@@ -67,7 +72,8 @@ void intel_bind_timeline_bind_end(struct intel_bind_timeline *bind_timeline)
  * Returns the timeline point that should be waited on before execute any
  * batch buffers.
  */
-uint64_t intel_bind_timeline_get_last_point(struct intel_bind_timeline *bind_timeline)
+uint64_t
+intel_bind_timeline_get_last_point(struct intel_bind_timeline *bind_timeline)
 {
    uint64_t ret;
 

@@ -114,7 +114,7 @@ intel_debug_get_identifier_block(void *_buffer,
                                  enum intel_debug_block_type type)
 {
    void *buffer = _buffer + intel_debug_identifier_size(),
-      *end_buffer = _buffer + buffer_size;
+        *end_buffer = _buffer + buffer_size;
 
    while (buffer < end_buffer) {
       struct intel_debug_block_base item;

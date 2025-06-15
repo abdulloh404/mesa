@@ -55,7 +55,7 @@ update_from_single_slice_topology(struct intel_device_info *devinfo,
     * may differ from the set of enabled subslices on XeHP+ platforms
     * with compute-only subslices.
     */
-   uint8_t geom_subslice_masks[ARRAY_SIZE(devinfo->subslice_masks)] = { 0 };
+   uint8_t geom_subslice_masks[ARRAY_SIZE(devinfo->subslice_masks)] = {0};
 
    assert(devinfo->verx10 >= 125);
 
@@ -84,10 +84,12 @@ update_from_single_slice_topology(struct intel_device_info *devinfo,
        */
       const bool ss_idx_available =
          (topology->data[topology->subslice_offset + ss_idx / 8] >>
-          (ss_idx % 8)) & 1;
+          (ss_idx % 8)) &
+         1;
       const bool geom_ss_idx_available =
          (geom_topology->data[geom_topology->subslice_offset + ss_idx / 8] >>
-          (ss_idx % 8)) & 1;
+          (ss_idx % 8)) &
+         1;
 
       if (geom_ss_idx_available) {
          assert(ss_idx_available);
@@ -108,7 +110,9 @@ update_from_single_slice_topology(struct intel_device_info *devinfo,
          const bool eu_available =
             (topology->data[topology->eu_offset +
                             ss_idx * topology->eu_stride +
-                            eu / 8] >> (eu % 8)) & 1;
+                            eu / 8] >>
+             (eu % 8)) &
+            1;
 
          if (!eu_available)
             continue;
@@ -167,7 +171,7 @@ update_from_topology(struct intel_device_info *devinfo,
  */
 bool
 intel_device_info_i915_update_from_masks(struct intel_device_info *devinfo, uint32_t slice_mask,
-                       uint32_t subslice_mask, uint32_t n_eus)
+                                         uint32_t subslice_mask, uint32_t n_eus)
 {
    struct drm_i915_query_topology_info *topology;
 
@@ -186,13 +190,13 @@ intel_device_info_i915_update_from_masks(struct intel_device_info *devinfo, uint
    topology->subslice_stride = DIV_ROUND_UP(topology->max_subslices, 8);
 
    uint32_t n_subslices = __builtin_popcount(slice_mask) *
-      __builtin_popcount(subslice_mask);
+                          __builtin_popcount(subslice_mask);
    uint32_t max_eus_per_subslice = DIV_ROUND_UP(n_eus, n_subslices);
    uint32_t eu_mask = (1U << max_eus_per_subslice) - 1;
 
    topology->max_eus_per_subslice = max_eus_per_subslice;
    topology->eu_offset = topology->subslice_offset +
-      topology->max_slices * DIV_ROUND_UP(topology->max_subslices, 8);
+                         topology->max_slices * DIV_ROUND_UP(topology->max_subslices, 8);
    topology->eu_stride = DIV_ROUND_UP(max_eus_per_subslice, 8);
 
    /* Set slice mask in topology */
@@ -204,7 +208,7 @@ intel_device_info_i915_update_from_masks(struct intel_device_info *devinfo, uint
       /* Set subslice mask in topology */
       for (int b = 0; b < topology->subslice_stride; b++) {
          int subslice_offset = topology->subslice_offset +
-            s * topology->subslice_stride + b;
+                               s * topology->subslice_stride + b;
 
          topology->data[subslice_offset] = (subslice_mask >> (b * 8)) & 0xff;
       }
@@ -213,7 +217,7 @@ intel_device_info_i915_update_from_masks(struct intel_device_info *devinfo, uint
       for (int ss = 0; ss < topology->max_subslices; ss++) {
          for (int b = 0; b < topology->eu_stride; b++) {
             int eu_offset = topology->eu_offset +
-               (s * topology->max_subslices + ss) * topology->eu_stride + b;
+                            (s * topology->max_subslices + ss) * topology->eu_stride + b;
 
             topology->data[eu_offset] = (eu_mask >> (b * 8)) & 0xff;
          }
@@ -281,7 +285,7 @@ getparam_topology(struct intel_device_info *devinfo, int fd)
 
    return intel_device_info_i915_update_from_masks(devinfo, slice_mask, subslice_mask, n_eus);
 
- maybe_warn:
+maybe_warn:
    /* Only with Gfx8+ are we starting to see devices with fusing that can only
     * be detected at runtime.
     */
@@ -319,7 +323,6 @@ query_topology(struct intel_device_info *devinfo, int fd)
    free(topo_info);
 
    return true;
-
 }
 
 /**
@@ -410,7 +413,7 @@ intel_device_info_i915_query_regions(struct intel_device_info *devinfo, int fd, 
 static int
 intel_get_aperture_size(int fd, uint64_t *size)
 {
-   struct drm_i915_gem_get_aperture aperture = { 0 };
+   struct drm_i915_gem_get_aperture aperture = {0};
 
    int ret = intel_ioctl(fd, DRM_IOCTL_I915_GEM_GET_APERTURE, &aperture);
    if (ret == 0 && size)
@@ -527,9 +530,15 @@ fixup_chv_device_info(struct intel_device_info *devinfo)
 
    char *bsw_model;
    switch (eu_total) {
-   case 16: bsw_model = "405"; break;
-   case 12: bsw_model = "400"; break;
-   default: bsw_model = "   "; break;
+   case 16:
+      bsw_model = "405";
+      break;
+   case 12:
+      bsw_model = "400";
+      break;
+   default:
+      bsw_model = "   ";
+      break;
    }
 
    char *needle = strstr(devinfo->name, "XXX");
@@ -544,7 +553,8 @@ intel_device_info_i915_query_hwconfig(int fd, int32_t *len)
    return intel_i915_query_alloc(fd, DRM_I915_QUERY_HWCONFIG_BLOB, len);
 }
 
-bool intel_device_info_i915_get_info_from_fd(int fd, struct intel_device_info *devinfo)
+bool
+intel_device_info_i915_get_info_from_fd(int fd, struct intel_device_info *devinfo)
 {
    void *hwconfig_blob;
    int32_t len;

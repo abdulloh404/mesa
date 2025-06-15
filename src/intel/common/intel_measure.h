@@ -54,61 +54,62 @@ enum intel_measure_snapshot_type {
 };
 
 enum intel_measure_events {
-   INTEL_MEASURE_DRAW       = (1 << 0),
+   INTEL_MEASURE_DRAW = (1 << 0),
    INTEL_MEASURE_RENDERPASS = (1 << 1),
-   INTEL_MEASURE_SHADER     = (1 << 2),
-   INTEL_MEASURE_BATCH      = (1 << 3),
-   INTEL_MEASURE_FRAME      = (1 << 4),
+   INTEL_MEASURE_SHADER = (1 << 2),
+   INTEL_MEASURE_BATCH = (1 << 3),
+   INTEL_MEASURE_FRAME = (1 << 4),
 };
 
-enum intel_measure_device_type { INTEL_MEASURE_DEVICE_VK=0, INTEL_MEASURE_DEVICE_OGL };
+enum intel_measure_device_type { INTEL_MEASURE_DEVICE_VK = 0,
+                                 INTEL_MEASURE_DEVICE_OGL };
 
 struct intel_measure_config {
 
    /* Stderr, or optionally set with INTEL_MEASURE=file={path{ */
-   FILE                      *file;
+   FILE *file;
 
    /* Defer log file create until first write */
-   char                      *deferred_create_filename;
+   char *deferred_create_filename;
 
    /* Events that will be measured.  Set only one flag, with
     * INTEL_MEASURE=[draw,rt,shader,batch,frame] */
-   enum intel_measure_events  flags;
+   enum intel_measure_events flags;
 
    /* Optionally set with INTEL_MEASURE=start={num} */
-   unsigned                   start_frame;
+   unsigned start_frame;
 
    /* Optionally calculated with INTEL_MEASURE=count={num} based on
     * start_frame
     */
-   unsigned                   end_frame;
+   unsigned end_frame;
 
    /* Number of events to combine per line of output. Optionally set with
     * INTEL_MEASURE=interval={num}
     */
-   unsigned                   event_interval;
+   unsigned event_interval;
 
    /* Max snapshots per batch.  Set with
     * INTEL_MEASURE=batch_size={num}. Additional snapshots will be dropped.
     */
-   unsigned                   batch_size;
+   unsigned batch_size;
 
    /* Max number of batch measurements that can be buffered, for combining
     * snapshots into frame or interval data.
     */
-   unsigned                   buffer_size;
+   unsigned buffer_size;
 
    /* Fifo which will be read to enable measurements at run-time.  Set with
     * INTEL_MEASURE=control={path}.  `echo {num} > {path}` will collect num
     * frames of measurements, beginning with the next frame boundary.
     */
-   int                        control_fh;
+   int control_fh;
 
    /* true when snapshots are currently being collected */
-   bool                       enabled;
+   bool enabled;
 
    /* Measure CPU timing, not GPU timing */
-   bool                       cpu_measure;
+   bool cpu_measure;
 };
 
 struct intel_measure_batch;
@@ -116,7 +117,7 @@ struct intel_measure_batch;
 struct intel_measure_snapshot {
    enum intel_measure_snapshot_type type;
    unsigned count, event_count;
-   const char* event_name;
+   const char *event_name;
    uint32_t renderpass;
    uint32_t vs, tcs, tes, gs, fs, cs, ms, ts;
    /* for vulkan secondary command buffers */
@@ -127,7 +128,7 @@ struct intel_measure_buffered_result {
    struct intel_measure_snapshot snapshot;
    uint64_t start_ts, end_ts, idle_duration, batch_size;
    unsigned frame, batch_count, event_index, primary_renderpass;
-;
+   ;
 };
 
 struct intel_measure_ringbuffer {
@@ -168,7 +169,7 @@ struct intel_measure_batch {
 };
 
 void intel_measure_init(struct intel_measure_device *device);
-const char * intel_measure_snapshot_string(enum intel_measure_snapshot_type type);
+const char *intel_measure_snapshot_string(enum intel_measure_snapshot_type type);
 bool intel_measure_state_changed(const struct intel_measure_batch *batch,
                                  uint32_t vs, uint32_t tcs, uint32_t tes,
                                  uint32_t gs, uint32_t fs, uint32_t cs,
@@ -184,7 +185,7 @@ void intel_measure_print_cpu_result(unsigned int frame,
                                     unsigned int event_index,
                                     unsigned int event_count,
                                     unsigned int count,
-                                    const char* event_name);
+                                    const char *event_name);
 void intel_measure_gather(struct intel_measure_device *device,
                           const struct intel_device_info *info);
 

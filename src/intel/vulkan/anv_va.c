@@ -45,10 +45,10 @@ static void
 anv_device_print_vas(struct anv_physical_device *device)
 {
    fprintf(stderr, "Driver heaps:\n");
-#define PRINT_HEAP(name) \
-   fprintf(stderr, "   0x%016"PRIx64"-0x%016"PRIx64": %s\n", \
-           device->va.name.addr, \
-           device->va.name.addr + device->va.name.size, \
+#define PRINT_HEAP(name)                                         \
+   fprintf(stderr, "   0x%016" PRIx64 "-0x%016" PRIx64 ": %s\n", \
+           device->va.name.addr,                                 \
+           device->va.name.addr + device->va.name.size,          \
            #name);
    PRINT_HEAP(general_state_pool);
    PRINT_HEAP(low_heap);

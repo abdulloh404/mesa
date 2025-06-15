@@ -114,15 +114,18 @@ operator|(brw_analysis_dependency_class x, brw_analysis_dependency_class y)
  *    whether the analysis result \p x is consistent with the input IR.  This
  *    is currently only used for validation in debug builds.
  */
-template<class T, class C>
+template <class T, class C>
 class brw_analysis {
-public:
+ public:
    /**
     * Construct a program analysis.  \p c is an arbitrary object
     * passed as argument to the constructor of the analysis result
     * object of type \p T.
     */
-   brw_analysis(const C *c) : c(c), p(NULL) {}
+   brw_analysis(const C *c)
+       : c(c), p(NULL)
+   {
+   }
 
    /**
     * Destroy a program analysis.
@@ -168,7 +171,7 @@ public:
       }
    }
 
-private:
+ private:
    const C *c;
    T *p;
 };
@@ -227,7 +230,7 @@ struct brw_idom_tree {
 
    void dump(FILE *file = stderr) const;
 
-private:
+ private:
    unsigned num_parents;
    bblock_t **parents;
 };
@@ -270,15 +273,15 @@ merge(brw_range a, brw_range b)
       return b;
    if (b.is_empty())
       return a;
-   return { MIN2(a.start, b.start), MAX2(a.end, b.end) };
+   return {MIN2(a.start, b.start), MAX2(a.end, b.end)};
 }
 
 inline brw_range
 merge(brw_range r, int x)
 {
    if (r.is_empty())
-      return { x, x + 1 };
-   return { MIN2(r.start, x), MAX2(r.end, x + 1) };
+      return {x, x + 1};
+   return {MIN2(r.start, x), MAX2(r.end, x + 1)};
 }
 
 inline bool
@@ -292,17 +295,17 @@ inline brw_range
 intersect(brw_range a, brw_range b)
 {
    if (overlaps(a, b))
-      return { MAX2(a.start, b.start),
-               MIN2(a.end, b.end) };
+      return {MAX2(a.start, b.start),
+              MIN2(a.end, b.end)};
    else
-      return { 0, 0 };
+      return {0, 0};
 }
 
 inline brw_range
 clip_end(brw_range r, int n)
 {
    assert(n >= 0);
-   return { r.start, r.end - n };
+   return {r.start, r.end - n};
 }
 
 struct brw_ip_ranges {
@@ -318,12 +321,13 @@ struct brw_ip_ranges {
              BRW_DEPENDENCY_BLOCKS;
    }
 
-   brw_range range(const bblock_t *block) const {
+   brw_range range(const bblock_t *block) const
+   {
       int start = start_ip[block->num];
-      return { start, start + (int)block->num_instructions };
+      return {start, start + (int)block->num_instructions};
    }
 
-private:
+ private:
    int num_blocks;
    int *start_ip;
 };
@@ -355,25 +359,26 @@ struct brw_register_pressure {
 };
 
 class brw_def_analysis {
-public:
+ public:
    brw_def_analysis(const brw_shader *v);
    ~brw_def_analysis();
 
    brw_inst *
    get(const brw_reg &reg) const
    {
-      return reg.file == VGRF && reg.nr < def_count ?
-             def_insts[reg.nr] : NULL;
+      return reg.file == VGRF && reg.nr < def_count ? def_insts[reg.nr] : NULL;
    }
 
    uint32_t
    get_use_count(const brw_reg &reg) const
    {
-      return reg.file == VGRF && reg.nr < def_count ?
-             def_use_counts[reg.nr] : 0;
+      return reg.file == VGRF && reg.nr < def_count ? def_use_counts[reg.nr] : 0;
    }
 
-   unsigned count() const { return def_count; }
+   unsigned count() const
+   {
+      return def_count;
+   }
    unsigned ssa_count() const;
 
    void print_stats(const brw_shader *) const;
@@ -389,7 +394,7 @@ public:
 
    bool validate(const brw_shader *) const;
 
-private:
+ private:
    void mark_invalid(int);
    bool fully_defines(const brw_shader *v, brw_inst *);
    void update_for_reads(const brw_idom_tree &idom, brw_inst *);
@@ -401,7 +406,7 @@ private:
 };
 
 class brw_live_variables {
-public:
+ public:
    struct block_data {
       /**
        * Which variables are defined before being used in the block.
@@ -495,7 +500,7 @@ public:
    /** Per-basic-block information on live variables */
    struct block_data *block_data;
 
-protected:
+ protected:
    void setup_def_use();
    void setup_one_read(struct block_data *bd, int ip, const brw_reg &reg);
    void setup_one_write(struct block_data *bd, brw_inst *inst, int ip,
@@ -553,7 +558,7 @@ struct brw_performance {
     */
    float throughput;
 
-private:
+ private:
    brw_performance(const brw_performance &perf);
    brw_performance &
    operator=(brw_performance u);

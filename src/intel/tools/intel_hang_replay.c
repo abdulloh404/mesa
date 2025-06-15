@@ -77,14 +77,13 @@ gem_context_create(int drm_fd)
     * intel_hang_dump_block_hw_image structures to specify the engine and use
     * the correct engine here.
     */
-   I915_DEFINE_CONTEXT_PARAM_ENGINES(engines_param, 1) = { };
+   I915_DEFINE_CONTEXT_PARAM_ENGINES(engines_param, 1) = {};
    struct drm_i915_gem_context_create_ext_setparam set_engines = {
       .param = {
          .param = I915_CONTEXT_PARAM_ENGINES,
          .value = (uintptr_t)&engines_param,
          .size = sizeof(engines_param),
-      }
-   };
+      }};
    struct drm_i915_gem_context_create_ext_setparam recoverable_param = {
       .param = {
          .param = I915_CONTEXT_PARAM_RECOVERABLE,
@@ -151,7 +150,7 @@ gem_context_set_hw_image(int drm_fd, uint32_t ctx_id,
    return intel_ioctl(drm_fd, DRM_IOCTL_I915_GEM_CONTEXT_SETPARAM, &param) == 0;
 }
 
-static void*
+static void *
 gem_mmap_offset(int drm_fd,
                 uint32_t gem_handle,
                 uint64_t offset,
@@ -252,11 +251,11 @@ get_drm_device(struct intel_device_info *devinfo)
 }
 
 struct gem_bo {
-   off_t    file_offset;
+   off_t file_offset;
    uint32_t gem_handle;
    uint64_t offset;
    uint64_t size;
-   bool     hw_img;
+   bool hw_img;
 };
 
 static int
@@ -285,19 +284,19 @@ execbuffer(int drm_fd,
            struct gem_bo *exec_bo, uint64_t exec_offset)
 {
    struct drm_i915_gem_execbuffer2 execbuf = {
-      .buffers_ptr        = (uintptr_t)(void *)util_dynarray_begin(execbuffer_bos),
-      .buffer_count       = util_dynarray_num_elements(execbuffer_bos,
-                                                       struct drm_i915_gem_exec_object2),
+      .buffers_ptr = (uintptr_t)(void *)util_dynarray_begin(execbuffer_bos),
+      .buffer_count = util_dynarray_num_elements(execbuffer_bos,
+                                                 struct drm_i915_gem_exec_object2),
       .batch_start_offset = exec_offset - exec_bo->offset,
-      .batch_len          = exec_bo->size,
-      .flags              = I915_EXEC_HANDLE_LUT,
-      .rsvd1              = context_id,
+      .batch_len = exec_bo->size,
+      .flags = I915_EXEC_HANDLE_LUT,
+      .rsvd1 = context_id,
    };
 
    int ret = intel_ioctl(drm_fd, DRM_IOCTL_I915_GEM_EXECBUFFER2_WR, &execbuf);
    if (ret == 0) {
       struct drm_i915_gem_wait gem_wait = {
-         .bo_handle  = exec_bo->gem_handle,
+         .bo_handle = exec_bo->gem_handle,
          .timeout_ns = INT64_MAX,
       };
       ret = intel_ioctl(drm_fd, DRM_IOCTL_I915_GEM_WAIT, &gem_wait);
@@ -315,12 +314,12 @@ main(int argc, char *argv[])
 {
    bool help = false, list = false;
    const struct option aubinator_opts[] = {
-      { "address",    required_argument, NULL, 'a' },
-      { "dump",       required_argument, NULL, 'd' },
-      { "shader",     required_argument, NULL, 's' },
-      { "list",       no_argument,       NULL, 'l' },
-      { "help",       no_argument,       NULL, 'h' },
-      { NULL,         0,                 NULL,   0 },
+      {"address", required_argument, NULL, 'a'},
+      {"dump", required_argument, NULL, 'd'},
+      {"shader", required_argument, NULL, 's'},
+      {"list", no_argument, NULL, 'l'},
+      {"help", no_argument, NULL, 'h'},
+      {NULL, 0, NULL, 0},
    };
 
    void *mem_ctx = ralloc_context(NULL);
@@ -343,7 +342,7 @@ main(int argc, char *argv[])
       case 's': {
          uint64_t *addr = util_dynarray_grow(&shader_addresses, uint64_t, 1);
          *addr = strtol(optarg, NULL, 0);
-         fprintf(stderr, "shader addr=0x%016"PRIx64"\n", *addr);
+         fprintf(stderr, "shader addr=0x%016" PRIx64 "\n", *addr);
          break;
       }
       case 'h':
@@ -382,19 +381,20 @@ main(int argc, char *argv[])
 
    union intel_hang_dump_block_all block_header;
    struct intel_hang_dump_block_exec init = {
-      .offset = -1,
-   }, exec = {
-      .offset = -1,
-   };
+                                        .offset = -1,
+                                     },
+                                     exec = {
+                                        .offset = -1,
+                                     };
 
    while (read(file_fd, &block_header.base, sizeof(block_header.base)) ==
           sizeof(block_header.base)) {
 
       static const size_t block_size[] = {
-         [INTEL_HANG_DUMP_BLOCK_TYPE_HEADER]   = sizeof(struct intel_hang_dump_block_header),
-         [INTEL_HANG_DUMP_BLOCK_TYPE_BO]       = sizeof(struct intel_hang_dump_block_bo),
-         [INTEL_HANG_DUMP_BLOCK_TYPE_MAP]      = sizeof(struct intel_hang_dump_block_map),
-         [INTEL_HANG_DUMP_BLOCK_TYPE_EXEC]     = sizeof(struct intel_hang_dump_block_exec),
+         [INTEL_HANG_DUMP_BLOCK_TYPE_HEADER] = sizeof(struct intel_hang_dump_block_header),
+         [INTEL_HANG_DUMP_BLOCK_TYPE_BO] = sizeof(struct intel_hang_dump_block_bo),
+         [INTEL_HANG_DUMP_BLOCK_TYPE_MAP] = sizeof(struct intel_hang_dump_block_map),
+         [INTEL_HANG_DUMP_BLOCK_TYPE_EXEC] = sizeof(struct intel_hang_dump_block_exec),
          [INTEL_HANG_DUMP_BLOCK_TYPE_HW_IMAGE] = sizeof(struct intel_hang_dump_block_hw_image),
       };
 
@@ -413,7 +413,7 @@ main(int argc, char *argv[])
 
       case INTEL_HANG_DUMP_BLOCK_TYPE_BO: {
          struct gem_bo *bo = util_dynarray_grow(&buffers, struct gem_bo, 1);
-         *bo = (struct gem_bo) {
+         *bo = (struct gem_bo){
             .file_offset = lseek(file_fd, 0, SEEK_CUR),
             .offset = block_header.bo.offset,
             .size = block_header.bo.size,
@@ -421,7 +421,7 @@ main(int argc, char *argv[])
          total_vma += bo->size;
          skip_data(file_fd, bo->size);
          if (list) {
-            fprintf(stderr, "buffer: offset=0x%016"PRIx64" size=0x%016"PRIx64" name=%s\n",
+            fprintf(stderr, "buffer: offset=0x%016" PRIx64 " size=0x%016" PRIx64 " name=%s\n",
                     bo->offset, bo->size, block_header.bo.name);
          }
          break;
@@ -429,7 +429,7 @@ main(int argc, char *argv[])
 
       case INTEL_HANG_DUMP_BLOCK_TYPE_HW_IMAGE: {
          struct gem_bo *bo = util_dynarray_grow(&buffers, struct gem_bo, 1);
-         *bo = (struct gem_bo) {
+         *bo = (struct gem_bo){
             .file_offset = lseek(file_fd, 0, SEEK_CUR),
             .offset = 0,
             .size = block_header.hw_img.size,
@@ -438,7 +438,7 @@ main(int argc, char *argv[])
          total_vma += bo->size;
          skip_data(file_fd, bo->size);
          if (list) {
-            fprintf(stderr, "buffer: offset=0x%016"PRIx64" size=0x%016"PRIx64" name=hw_img\n",
+            fprintf(stderr, "buffer: offset=0x%016" PRIx64 " size=0x%016" PRIx64 " name=hw_img\n",
                     bo->offset, bo->size);
          }
          has_hw_image = true;
@@ -447,14 +447,14 @@ main(int argc, char *argv[])
 
       case INTEL_HANG_DUMP_BLOCK_TYPE_MAP: {
          struct gem_bo *bo = util_dynarray_grow(&buffers, struct gem_bo, 1);
-         *bo = (struct gem_bo) {
+         *bo = (struct gem_bo){
             .file_offset = 0,
             .offset = block_header.map.offset,
             .size = block_header.map.size,
          };
          total_vma += bo->size;
          if (list) {
-            fprintf(stderr, "map   : offset=0x%016"PRIx64" size=0x%016"PRIx64" name=%s\n",
+            fprintf(stderr, "map   : offset=0x%016" PRIx64 " size=0x%016" PRIx64 " name=%s\n",
                     bo->offset, bo->size, block_header.map.name);
          }
          break;
@@ -463,11 +463,11 @@ main(int argc, char *argv[])
       case INTEL_HANG_DUMP_BLOCK_TYPE_EXEC: {
          if (init.offset == 0 && !has_hw_image) {
             if (list)
-               fprintf(stderr, "init  : offset=0x%016"PRIx64"\n", block_header.exec.offset);
+               fprintf(stderr, "init  : offset=0x%016" PRIx64 "\n", block_header.exec.offset);
             init = block_header.exec;
          } else {
             if (list)
-               fprintf(stderr, "exec  : offset=0x%016"PRIx64"\n", block_header.exec.offset);
+               fprintf(stderr, "exec  : offset=0x%016" PRIx64 "\n", block_header.exec.offset);
             exec = block_header.exec;
          }
          break;
@@ -478,11 +478,11 @@ main(int argc, char *argv[])
       }
    }
 
-   fprintf(stderr, "total_vma: 0x%016"PRIx64"\n", total_vma);
+   fprintf(stderr, "total_vma: 0x%016" PRIx64 "\n", total_vma);
 
    if (check_addr != -1) {
       struct gem_bo *check_bo = NULL;
-      util_dynarray_foreach(&buffers, struct gem_bo, bo) {
+      util_dynarray_foreach (&buffers, struct gem_bo, bo) {
          if (check_addr >= bo->offset && check_addr < (bo->offset + bo->size)) {
             check_bo = bo;
             break;
@@ -490,16 +490,16 @@ main(int argc, char *argv[])
       }
 
       if (check_bo) {
-         fprintf(stderr, "address=0x%016"PRIx64" found in buffer 0x%016"PRIx64" size=0x%016"PRIx64"\n",
+         fprintf(stderr, "address=0x%016" PRIx64 " found in buffer 0x%016" PRIx64 " size=0x%016" PRIx64 "\n",
                  check_addr, check_bo->offset, check_bo->size);
       } else {
-         fprintf(stderr, "address=0x%016"PRIx64" not found in buffer list\n", check_addr);
+         fprintf(stderr, "address=0x%016" PRIx64 " not found in buffer list\n", check_addr);
       }
    }
 
-   util_dynarray_foreach(&shader_addresses, uint64_t, addr) {
+   util_dynarray_foreach (&shader_addresses, uint64_t, addr) {
       bool found = false;
-      util_dynarray_foreach(&buffers, struct gem_bo, bo) {
+      util_dynarray_foreach (&buffers, struct gem_bo, bo) {
          if (*addr < bo->offset || *addr >= (bo->offset + bo->size))
             continue;
          if (!bo->file_offset)
@@ -513,7 +513,7 @@ main(int argc, char *argv[])
             break;
 
          found = true;
-         fprintf(stderr, "shader at 0x%016"PRIx64" file_offset=0%016"PRIx64" addr_offset=%016"PRIx64":\n", *addr,
+         fprintf(stderr, "shader at 0x%016" PRIx64 " file_offset=0%016" PRIx64 " addr_offset=%016" PRIx64 ":\n", *addr,
                  (bo->file_offset - aligned_offset), (*addr - bo->offset));
          intel_disassemble(&devinfo, map + (bo->file_offset - aligned_offset) + (*addr - bo->offset),
                            0, stderr);
@@ -521,7 +521,7 @@ main(int argc, char *argv[])
       }
 
       if (!found)
-         fprintf(stderr, "shader at 0x%016"PRIx64" not found\n", *addr);
+         fprintf(stderr, "shader at 0x%016" PRIx64 " not found\n", *addr);
    }
 
    if (!list && util_dynarray_num_elements(&shader_addresses, uint64_t) == 0) {
@@ -536,7 +536,7 @@ main(int argc, char *argv[])
 
       /* Allocate BOs populate them */
       uint64_t gem_allocated = 0;
-      util_dynarray_foreach(&buffers, struct gem_bo, bo) {
+      util_dynarray_foreach (&buffers, struct gem_bo, bo) {
          lseek(file_fd, bo->file_offset, SEEK_SET);
          if (bo->hw_img) {
             hw_img = malloc(bo->size);
@@ -567,17 +567,17 @@ main(int argc, char *argv[])
       util_dynarray_init(&execbuffer_bos, mem_ctx);
 
       struct gem_bo *init_bo = NULL, *batch_bo = NULL;
-      util_dynarray_foreach(&buffers, struct gem_bo, bo) {
+      util_dynarray_foreach (&buffers, struct gem_bo, bo) {
          if (bo->offset <= init.offset &&
              (bo->offset + bo->size) > init.offset) {
-               init_bo = bo;
-               continue;
+            init_bo = bo;
+            continue;
          }
 
          if (bo->offset <= exec.offset &&
              (bo->offset + bo->size) > exec.offset) {
-               batch_bo = bo;
-               continue;
+            batch_bo = bo;
+            continue;
          }
 
          if (bo->hw_img)
@@ -585,14 +585,14 @@ main(int argc, char *argv[])
 
          struct drm_i915_gem_exec_object2 *execbuf_bo =
             util_dynarray_grow(&execbuffer_bos, struct drm_i915_gem_exec_object2, 1);
-         *execbuf_bo = (struct drm_i915_gem_exec_object2) {
-            .handle           = bo->gem_handle,
+         *execbuf_bo = (struct drm_i915_gem_exec_object2){
+            .handle = bo->gem_handle,
             .relocation_count = 0,
-            .relocs_ptr       = 0,
-            .flags            = EXEC_OBJECT_SUPPORTS_48B_ADDRESS |
-                                EXEC_OBJECT_PINNED |
-                                EXEC_OBJECT_CAPTURE,
-            .offset           = intel_canonical_address(bo->offset),
+            .relocs_ptr = 0,
+            .flags = EXEC_OBJECT_SUPPORTS_48B_ADDRESS |
+                     EXEC_OBJECT_PINNED |
+                     EXEC_OBJECT_CAPTURE,
+            .offset = intel_canonical_address(bo->offset),
          };
       }
 
@@ -604,15 +604,15 @@ main(int argc, char *argv[])
       int ret;
 
       if (init_bo) {
-         fprintf(stderr, "init: 0x%016"PRIx64"\n", init_bo->offset);
-         *execbuf_bo = (struct drm_i915_gem_exec_object2) {
-            .handle           = init_bo->gem_handle,
+         fprintf(stderr, "init: 0x%016" PRIx64 "\n", init_bo->offset);
+         *execbuf_bo = (struct drm_i915_gem_exec_object2){
+            .handle = init_bo->gem_handle,
             .relocation_count = 0,
-            .relocs_ptr       = 0,
-            .flags            = EXEC_OBJECT_SUPPORTS_48B_ADDRESS |
-                                EXEC_OBJECT_PINNED |
-                                EXEC_OBJECT_CAPTURE,
-            .offset           = intel_canonical_address(init_bo->offset),
+            .relocs_ptr = 0,
+            .flags = EXEC_OBJECT_SUPPORTS_48B_ADDRESS |
+                     EXEC_OBJECT_PINNED |
+                     EXEC_OBJECT_CAPTURE,
+            .offset = intel_canonical_address(init_bo->offset),
          };
          ret = execbuffer(drm_fd, ctx_id, &execbuffer_bos, init_bo, init.offset);
          if (ret != 0) {
@@ -624,16 +624,16 @@ main(int argc, char *argv[])
       }
 
       if (batch_bo) {
-         fprintf(stderr, "exec: 0x%016"PRIx64" aperture=%.2fMb\n", batch_bo->offset,
+         fprintf(stderr, "exec: 0x%016" PRIx64 " aperture=%.2fMb\n", batch_bo->offset,
                  gem_allocated / 1024.0 / 1024.0);
-         *execbuf_bo = (struct drm_i915_gem_exec_object2) {
-            .handle           = batch_bo->gem_handle,
+         *execbuf_bo = (struct drm_i915_gem_exec_object2){
+            .handle = batch_bo->gem_handle,
             .relocation_count = 0,
-            .relocs_ptr       = 0,
-            .flags            = EXEC_OBJECT_SUPPORTS_48B_ADDRESS |
-                                EXEC_OBJECT_PINNED |
-                                EXEC_OBJECT_CAPTURE,
-            .offset           = intel_canonical_address(batch_bo->offset),
+            .relocs_ptr = 0,
+            .flags = EXEC_OBJECT_SUPPORTS_48B_ADDRESS |
+                     EXEC_OBJECT_PINNED |
+                     EXEC_OBJECT_CAPTURE,
+            .offset = intel_canonical_address(batch_bo->offset),
          };
          ret = execbuffer(drm_fd, ctx_id, &execbuffer_bos, batch_bo, exec.offset);
          if (ret != 0) {

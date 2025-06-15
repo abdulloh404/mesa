@@ -130,7 +130,7 @@ anv_slab_bo_alloc(struct anv_device *device, const char *name, uint64_t requeste
    if ((alloc_flags & ANV_BO_ALLOC_AUX_TT_ALIGNED) &&
        (intel_aux_map_get_alignment(device->aux_map_ctx) >= 1024 * 1024) &&
        (requested_size < (1024 * 1024 / 2)))
-       return NULL;
+      return NULL;
 
    const unsigned num_slab_allocator = ARRAY_SIZE(device->bo_slabs);
    struct pb_slabs *last_slab = &device->bo_slabs[num_slab_allocator - 1];
@@ -143,7 +143,7 @@ anv_slab_bo_alloc(struct anv_device *device, const char *name, uint64_t requeste
    alloc_size = get_slab_pot_entry_size(device, alloc_size);
 
    if (alloc_size > max_slab_entry_size)
-         return NULL;
+      return NULL;
 
    struct pb_slabs *slabs = get_slabs(device, alloc_size);
    struct pb_slab_entry *entry = pb_slab_alloc(slabs, alloc_size, slab_heap);
@@ -190,15 +190,15 @@ anv_slab_bo_free(struct anv_device *device, struct anv_bo *bo)
    pb_slab_free(get_slabs(device, bo->size), &bo->slab_entry);
 }
 
-static unsigned heap_max_get(struct anv_device *device)
+static unsigned
+heap_max_get(struct anv_device *device)
 {
    unsigned ret;
 
    if (anv_physical_device_has_vram(device->physical))
       ret = ANV_BO_SLAB_HEAP_LMEM_ONLY;
    else
-      ret = device->info->verx10 >= 200 ? ANV_BO_SLAB_HEAP_COMPRESSED :
-                                          ANV_BO_SLAB_HEAP_SMEM_COHERENT;
+      ret = device->info->verx10 >= 200 ? ANV_BO_SLAB_HEAP_COMPRESSED : ANV_BO_SLAB_HEAP_SMEM_COHERENT;
 
    return (ret + 1);
 }
@@ -335,8 +335,8 @@ bool
 anv_slab_bo_init(struct anv_device *device)
 {
    const unsigned num_slab_allocator = ARRAY_SIZE(device->bo_slabs);
-   unsigned min_slab_order = 8;/* 256 bytes */
-   const unsigned max_slab_order = 20;/* 1 MB (slab size = 2 MB) */
+   unsigned min_slab_order = 8;        /* 256 bytes */
+   const unsigned max_slab_order = 20; /* 1 MB (slab size = 2 MB) */
    unsigned num_slab_orders_per_allocator = (max_slab_order - min_slab_order) /
                                             num_slab_allocator;
 

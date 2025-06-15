@@ -43,10 +43,10 @@ static bool
 can_eliminate(const intel_device_info *devinfo, const elk_fs_inst *inst,
               BITSET_WORD *flag_live)
 {
-    return !inst->is_control_flow() &&
-           !inst->has_side_effects() &&
-           !(flag_live[0] & inst->flags_written(devinfo)) &&
-           !inst->writes_accumulator;
+   return !inst->is_control_flow() &&
+          !inst->has_side_effects() &&
+          !(flag_live[0] & inst->flags_written(devinfo)) &&
+          !inst->writes_accumulator;
 }
 
 /**
@@ -82,13 +82,14 @@ elk_fs_visitor::dead_code_eliminate()
    BITSET_WORD *live = rzalloc_array(NULL, BITSET_WORD, BITSET_WORDS(num_vars));
    BITSET_WORD *flag_live = rzalloc_array(NULL, BITSET_WORD, 1);
 
-   foreach_block_reverse_safe(block, cfg) {
+   foreach_block_reverse_safe(block, cfg)
+   {
       memcpy(live, live_vars.block_data[block->num].liveout,
              sizeof(BITSET_WORD) * BITSET_WORDS(num_vars));
       memcpy(flag_live, live_vars.block_data[block->num].flag_liveout,
              sizeof(BITSET_WORD));
 
-      foreach_inst_in_block_reverse_safe(elk_fs_inst, inst, block) {
+      foreach_inst_in_block_reverse_safe (elk_fs_inst, inst, block) {
          if (inst->dst.file == VGRF) {
             const unsigned var = live_vars.var_from_reg(inst->dst);
             bool result_live = false;
@@ -99,7 +100,7 @@ elk_fs_visitor::dead_code_eliminate()
             if (!result_live &&
                 (can_omit_write(inst) || can_eliminate(devinfo, inst, flag_live))) {
                inst->dst = elk_fs_reg(spread(retype(elk_null_reg(), inst->dst.type),
-                                         inst->dst.stride));
+                                             inst->dst.stride));
                progress = true;
             }
          }

@@ -33,12 +33,12 @@
 #define BDW_GT2_DEVID 0x161a
 
 // An assert that works regardless of NDEBUG.
-#define t_assert(cond) \
-   do { \
-      if (!(cond)) { \
+#define t_assert(cond)                                                     \
+   do {                                                                    \
+      if (!(cond)) {                                                       \
          fprintf(stderr, "%s:%d: assertion failed\n", __FILE__, __LINE__); \
-         abort(); \
-      } \
+         abort();                                                          \
+      }                                                                    \
    } while (0)
 
 static void
@@ -61,7 +61,6 @@ t_assert_image_alignment_el(const struct isl_surf *surf,
    t_assert(align_el.w == w);
    t_assert(align_el.h == h);
    t_assert(align_el.d == d);
-
 }
 
 static void
@@ -74,7 +73,6 @@ t_assert_image_alignment_sa(const struct isl_surf *surf,
    t_assert(align_sa.w == w);
    t_assert(align_sa.h == h);
    t_assert(align_sa.d == d);
-
 }
 
 static void
@@ -112,8 +110,8 @@ t_assert_gfx4_3d_layer(const struct isl_surf *surf,
 {
    for (uint32_t z = 0; z < depth; ++z) {
       t_assert_offset_el(surf, level, 0, z,
-                        aligned_width * (z % horiz_layers),
-                        *base_y + aligned_height * (z / horiz_layers));
+                         aligned_width * (z % horiz_layers),
+                         *base_y + aligned_height * (z / horiz_layers));
    }
 
    *base_y += aligned_height * vert_layers;
@@ -155,8 +153,8 @@ test_bdw_2d_r8g8b8a8_unorm_512x512_array01_samples01_noaux_tiley0(void)
    /* Row pitch should be minimal possible */
    t_assert(surf.row_pitch_B == 2048);
 
-   t_assert_offset_el(&surf, 0, 0, 0, 0, 0); // +0, +0
-   t_assert_offset_el(&surf, 1, 0, 0, 0, 512); // +0, +512
+   t_assert_offset_el(&surf, 0, 0, 0, 0, 0);     // +0, +0
+   t_assert_offset_el(&surf, 1, 0, 0, 0, 512);   // +0, +512
    t_assert_offset_el(&surf, 2, 0, 0, 256, 512); // +256, +0
    t_assert_offset_el(&surf, 3, 0, 0, 256, 640); // +0, +128
    t_assert_offset_el(&surf, 4, 0, 0, 256, 704); // +0, +64
@@ -206,18 +204,17 @@ test_bdw_2d_r8g8b8a8_unorm_1024x1024_array06_samples01_noaux_tiley0(void)
    for (uint32_t a = 0; a < 6; ++a) {
       uint32_t b = a * isl_surf_get_array_pitch_sa_rows(&surf);
 
-      t_assert_offset_el(&surf, 0, a, 0, 0, b + 0); // +0, +0
-      t_assert_offset_el(&surf, 1, a, 0, 0, b + 1024); // +0, +1024
-      t_assert_offset_el(&surf, 2, a, 0, 512, b + 1024); // +512, +0
-      t_assert_offset_el(&surf, 3, a, 0, 512, b + 1280); // +0, +256
-      t_assert_offset_el(&surf, 4, a, 0, 512, b + 1408); // +0, +128
-      t_assert_offset_el(&surf, 5, a, 0, 512, b + 1472); // +0, +64
-      t_assert_offset_el(&surf, 6, a, 0, 512, b + 1504); // +0, +32
-      t_assert_offset_el(&surf, 7, a, 0, 512, b + 1520); // +0, +16
-      t_assert_offset_el(&surf, 8, a, 0, 512, b + 1528); // +0, +8
-      t_assert_offset_el(&surf, 9, a, 0, 512, b + 1532); // +0, +4
+      t_assert_offset_el(&surf, 0, a, 0, 0, b + 0);       // +0, +0
+      t_assert_offset_el(&surf, 1, a, 0, 0, b + 1024);    // +0, +1024
+      t_assert_offset_el(&surf, 2, a, 0, 512, b + 1024);  // +512, +0
+      t_assert_offset_el(&surf, 3, a, 0, 512, b + 1280);  // +0, +256
+      t_assert_offset_el(&surf, 4, a, 0, 512, b + 1408);  // +0, +128
+      t_assert_offset_el(&surf, 5, a, 0, 512, b + 1472);  // +0, +64
+      t_assert_offset_el(&surf, 6, a, 0, 512, b + 1504);  // +0, +32
+      t_assert_offset_el(&surf, 7, a, 0, 512, b + 1520);  // +0, +16
+      t_assert_offset_el(&surf, 8, a, 0, 512, b + 1528);  // +0, +8
+      t_assert_offset_el(&surf, 9, a, 0, 512, b + 1532);  // +0, +4
       t_assert_offset_el(&surf, 10, a, 0, 512, b + 1536); // +0, +4
-
    }
 
    /* The layout below assumes a specific array pitch. It will need updating
@@ -261,18 +258,19 @@ test_bdw_3d_r8g8b8a8_unorm_256x256x256_levels09_tiley0(void)
 
    uint32_t base_y = 0;
 
-   t_assert_gfx4_3d_layer(&surf, 0, 256, 256, 256,   1, 256, &base_y);
-   t_assert_gfx4_3d_layer(&surf, 1, 128, 128, 128,   2,  64, &base_y);
-   t_assert_gfx4_3d_layer(&surf, 2,  64,  64,  64,   4,  16, &base_y);
-   t_assert_gfx4_3d_layer(&surf, 3,  32,  32,  32,   8,   4, &base_y);
-   t_assert_gfx4_3d_layer(&surf, 4,  16,  16,  16,  16,   1, &base_y);
-   t_assert_gfx4_3d_layer(&surf, 5,   8,   8,   8,  32,   1, &base_y);
-   t_assert_gfx4_3d_layer(&surf, 6,   4,   4,   4,  64,   1, &base_y);
-   t_assert_gfx4_3d_layer(&surf, 7,   4,   4,   2, 128,   1, &base_y);
-   t_assert_gfx4_3d_layer(&surf, 8,   4,   4,   1, 256,   1, &base_y);
+   t_assert_gfx4_3d_layer(&surf, 0, 256, 256, 256, 1, 256, &base_y);
+   t_assert_gfx4_3d_layer(&surf, 1, 128, 128, 128, 2, 64, &base_y);
+   t_assert_gfx4_3d_layer(&surf, 2, 64, 64, 64, 4, 16, &base_y);
+   t_assert_gfx4_3d_layer(&surf, 3, 32, 32, 32, 8, 4, &base_y);
+   t_assert_gfx4_3d_layer(&surf, 4, 16, 16, 16, 16, 1, &base_y);
+   t_assert_gfx4_3d_layer(&surf, 5, 8, 8, 8, 32, 1, &base_y);
+   t_assert_gfx4_3d_layer(&surf, 6, 4, 4, 4, 64, 1, &base_y);
+   t_assert_gfx4_3d_layer(&surf, 7, 4, 4, 2, 128, 1, &base_y);
+   t_assert_gfx4_3d_layer(&surf, 8, 4, 4, 1, 256, 1, &base_y);
 }
 
-int main(void)
+int
+main(void)
 {
    /* FINISHME: Add tests for npot sizes */
    /* FINISHME: Add tests for 1D surfaces */

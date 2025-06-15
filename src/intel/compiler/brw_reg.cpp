@@ -16,7 +16,7 @@ brw_reg_saturate_immediate(brw_reg *reg)
       int d;
       float f;
       double df;
-   } imm, sat_imm = { 0 };
+   } imm, sat_imm = {0};
 
    const unsigned size = brw_type_size_bytes(reg->type);
 

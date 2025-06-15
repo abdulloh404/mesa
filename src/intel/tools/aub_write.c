@@ -36,17 +36,17 @@
 
 #define MI_BATCH_NON_SECURE_I965 (1 << 8)
 
-#define min(a, b) ({                            \
-         __typeof(a) _a = (a);                  \
-         __typeof(b) _b = (b);                  \
-         _a < _b ? _a : _b;                     \
-      })
+#define min(a, b) ({     \
+   __typeof(a) _a = (a); \
+   __typeof(b) _b = (b); \
+   _a < _b ? _a : _b;    \
+})
 
-#define max(a, b) ({                            \
-         __typeof(a) _a = (a);                  \
-         __typeof(b) _b = (b);                  \
-         _a > _b ? _a : _b;                     \
-      })
+#define max(a, b) ({     \
+   __typeof(a) _a = (a); \
+   __typeof(b) _b = (b); \
+   _a > _b ? _a : _b;    \
+})
 
 static struct aub_context *aub_context_new(struct aub_file *aub, uint32_t new_id);
 static void mem_trace_memory_write_header_out(struct aub_file *aub, uint64_t addr,
@@ -100,8 +100,8 @@ write_execlists_header(struct aub_file *aub, const char *name)
    dword_out(aub, CMD_MEM_TRACE_VERSION | (dwords - 1));
    dword_out(aub, AUB_MEM_TRACE_VERSION_FILE_VERSION);
    dword_out(aub, aub->devinfo.simulator_id << AUB_MEM_TRACE_VERSION_DEVICE_SHIFT);
-   dword_out(aub, 0);      /* version */
-   dword_out(aub, 0);      /* version */
+   dword_out(aub, 0); /* version */
+   dword_out(aub, 0); /* version */
    data_out(aub, app_name, app_name_len);
 }
 
@@ -119,7 +119,7 @@ write_legacy_header(struct aub_file *aub, const char *name)
    dwords = 13 + comment_dwords;
    dword_out(aub, CMD_AUB_HEADER | (dwords - 2));
    dword_out(aub, (4 << AUB_HEADER_MAJOR_SHIFT) |
-                  (0 << AUB_HEADER_MINOR_SHIFT));
+                     (0 << AUB_HEADER_MINOR_SHIFT));
 
    /* Next comes a 32-byte application name. */
    strncpy(app_name, name, sizeof(app_name));
@@ -131,7 +131,6 @@ write_legacy_header(struct aub_file *aub, const char *name)
    dword_out(aub, comment_len);
    data_out(aub, comment, comment_dwords * 4);
 }
-
 
 static void
 aub_write_header(struct aub_file *aub, const char *app_name)
@@ -198,9 +197,9 @@ mem_trace_memory_write_header_out(struct aub_file *aub, uint64_t addr,
    }
 
    dword_out(aub, CMD_MEM_TRACE_MEMORY_WRITE | (5 + dwords - 1));
-   dword_out(aub, addr & 0xFFFFFFFF);   /* addr lo */
-   dword_out(aub, addr >> 32);   /* addr hi */
-   dword_out(aub, addr_space);   /* gtt */
+   dword_out(aub, addr & 0xFFFFFFFF); /* addr lo */
+   dword_out(aub, addr >> 32);        /* addr hi */
+   dword_out(aub, addr_space);        /* gtt */
    dword_out(aub, len);
 }
 
@@ -217,9 +216,9 @@ register_write_out(struct aub_file *aub, uint32_t addr, uint32_t value)
    dword_out(aub, CMD_MEM_TRACE_REGISTER_WRITE | (5 + dwords - 1));
    dword_out(aub, addr);
    dword_out(aub, AUB_MEM_TRACE_REGISTER_SIZE_DWORD |
-                  AUB_MEM_TRACE_REGISTER_SPACE_MMIO);
-   dword_out(aub, 0xFFFFFFFF);   /* mask lo */
-   dword_out(aub, 0x00000000);   /* mask hi */
+                     AUB_MEM_TRACE_REGISTER_SPACE_MMIO);
+   dword_out(aub, 0xFFFFFFFF); /* mask lo */
+   dword_out(aub, 0x00000000); /* mask hi */
    dword_out(aub, value);
 }
 
@@ -261,15 +260,14 @@ populate_ppgtt_table(struct aub_file *aub, struct aub_ppgtt_table *table,
          }
       }
       entries[i] = 3 /* read/write | present */ |
-         (level == 1 ? (uint64_t)(uintptr_t)table->subtables[i] :
-          table->subtables[i]->phys_addr);
+                   (level == 1 ? (uint64_t)(uintptr_t)table->subtables[i] : table->subtables[i]->phys_addr);
    }
 
    if (dirty_start <= dirty_end) {
       uint64_t write_addr = table->phys_addr + dirty_start *
-         sizeof(uint64_t);
+                                                  sizeof(uint64_t);
       uint64_t write_size = (dirty_end - dirty_start + 1) *
-         sizeof(uint64_t);
+                            sizeof(uint64_t);
       mem_trace_memory_write_header_out(aub, write_addr, write_size,
                                         AUB_MEM_TRACE_MEMORY_ADDRESS_SPACE_PHYSICAL,
                                         "PPGTT update");
@@ -294,7 +292,7 @@ aub_map_ppgtt(struct aub_file *aub, uint64_t start, uint64_t size)
 
    if (aub->verbose_log_file) {
       fprintf(aub->verbose_log_file,
-              " Mapping PPGTT address: 0x%" PRIx64 ", size: %" PRIu64"\n",
+              " Mapping PPGTT address: 0x%" PRIx64 ", size: %" PRIu64 "\n",
               start, size);
    }
 
@@ -391,7 +389,7 @@ aub_map_ggtt(struct aub_file *aub, uint64_t virt_addr, uint64_t size)
 
    if (aub->verbose_log_file) {
       fprintf(aub->verbose_log_file,
-              " Mapping GGTT address: 0x%" PRIx64 ", size: %" PRIu64" phys_addr=0x%" PRIx64 " entries=%u\n",
+              " Mapping GGTT address: 0x%" PRIx64 ", size: %" PRIu64 " phys_addr=0x%" PRIx64 " entries=%u\n",
               virt_addr, size, phys_addr, ggtt_ptes);
    }
 
@@ -431,7 +429,7 @@ aub_write_ggtt(struct aub_file *aub, uint64_t virt_addr, uint64_t size, const vo
       mem_trace_memory_write_header_out(aub, virt_addr + offset, block_size,
                                         AUB_MEM_TRACE_MEMORY_ADDRESS_SPACE_GGTT,
                                         "GGTT buffer");
-      data_out(aub, (char *) data + offset, block_size);
+      data_out(aub, (char *)data + offset, block_size);
 
       /* Pad to a multiple of 4 bytes. */
       data_out(aub, null_block, -block_size & 3);
@@ -495,9 +493,15 @@ write_hwsp(struct aub_file *aub,
 {
    uint32_t reg = 0;
    switch (engine_class) {
-   case INTEL_ENGINE_CLASS_RENDER:  reg = RCSUNIT (HWS_PGA); break;
-   case INTEL_ENGINE_CLASS_COPY:    reg = BCSUNIT0(HWS_PGA); break;
-   case INTEL_ENGINE_CLASS_VIDEO:   reg = VCSUNIT0(HWS_PGA); break;
+   case INTEL_ENGINE_CLASS_RENDER:
+      reg = RCSUNIT(HWS_PGA);
+      break;
+   case INTEL_ENGINE_CLASS_COPY:
+      reg = BCSUNIT0(HWS_PGA);
+      break;
+   case INTEL_ENGINE_CLASS_VIDEO:
+      reg = VCSUNIT0(HWS_PGA);
+      break;
    default:
       unreachable("unknown ring");
    }
@@ -567,17 +571,18 @@ write_execlists_default_setup(struct aub_file *aub)
    register_write_out(aub, BCSUNIT0(GFX_MODE), 0x80008000 /* execlist enable */);
 }
 
-static void write_legacy_default_setup(struct aub_file *aub)
+static void
+write_legacy_default_setup(struct aub_file *aub)
 {
    uint32_t entry = 0x200003;
 
    /* Set up the GTT. The max we can handle is 64M */
    dword_out(aub, CMD_AUB_TRACE_HEADER_BLOCK |
-                  ((aub->addr_bits > 32 ? 6 : 5) - 2));
+                     ((aub->addr_bits > 32 ? 6 : 5) - 2));
    dword_out(aub, AUB_TRACE_MEMTYPE_GTT_ENTRY |
-                  AUB_TRACE_TYPE_NOTYPE | AUB_TRACE_OP_DATA_WRITE);
-   dword_out(aub, 0); /* subtype */
-   dword_out(aub, 0); /* offset */
+                     AUB_TRACE_TYPE_NOTYPE | AUB_TRACE_OP_DATA_WRITE);
+   dword_out(aub, 0);                 /* subtype */
+   dword_out(aub, 0);                 /* offset */
    dword_out(aub, aub_gtt_size(aub)); /* size */
    if (aub->addr_bits > 32)
       dword_out(aub, 0);
@@ -687,9 +692,9 @@ aub_write_trace_block(struct aub_file *aub,
                                            "Trace Block");
       } else {
          dword_out(aub, CMD_AUB_TRACE_HEADER_BLOCK |
-                        ((aub->addr_bits > 32 ? 6 : 5) - 2));
+                           ((aub->addr_bits > 32 ? 6 : 5) - 2));
          dword_out(aub, AUB_TRACE_MEMTYPE_GTT |
-                        type | AUB_TRACE_OP_DATA_WRITE);
+                           type | AUB_TRACE_OP_DATA_WRITE);
          dword_out(aub, subtype);
          dword_out(aub, gtt_offset + offset);
          dword_out(aub, align(block_size, 4));
@@ -698,7 +703,7 @@ aub_write_trace_block(struct aub_file *aub,
       }
 
       if (virtual)
-         data_out(aub, ((char *) virtual) + offset, block_size);
+         data_out(aub, ((char *)virtual) + offset, block_size);
       else
          data_out(aub, null_block, block_size);
 
@@ -748,14 +753,14 @@ aub_dump_execlist(struct aub_file *aub, const struct engine *cs, uint64_t descri
    dword_out(aub, CMD_MEM_TRACE_REGISTER_POLL | (5 + 1 - 1));
    dword_out(aub, cs->status_reg);
    dword_out(aub, AUB_MEM_TRACE_REGISTER_SIZE_DWORD |
-                  AUB_MEM_TRACE_REGISTER_SPACE_MMIO);
+                     AUB_MEM_TRACE_REGISTER_SPACE_MMIO);
    if (aub->devinfo.ver >= 11) {
-      dword_out(aub, 0x00000001);   /* mask lo */
-      dword_out(aub, 0x00000000);   /* mask hi */
+      dword_out(aub, 0x00000001); /* mask lo */
+      dword_out(aub, 0x00000000); /* mask hi */
       dword_out(aub, 0x00000001);
    } else {
-      dword_out(aub, 0x00000010);   /* mask lo */
-      dword_out(aub, 0x00000000);   /* mask hi */
+      dword_out(aub, 0x00000010); /* mask lo */
+      dword_out(aub, 0x00000000); /* mask hi */
       dword_out(aub, 0x00000000);
    }
 }
@@ -771,8 +776,8 @@ aub_dump_ring_buffer_legacy(struct aub_file *aub,
    int ring_count = 0;
    static const int engine_class_to_ring[] = {
       [INTEL_ENGINE_CLASS_RENDER] = AUB_TRACE_TYPE_RING_PRB0,
-      [INTEL_ENGINE_CLASS_VIDEO]  = AUB_TRACE_TYPE_RING_PRB1,
-      [INTEL_ENGINE_CLASS_COPY]   = AUB_TRACE_TYPE_RING_PRB2,
+      [INTEL_ENGINE_CLASS_VIDEO] = AUB_TRACE_TYPE_RING_PRB1,
+      [INTEL_ENGINE_CLASS_COPY] = AUB_TRACE_TYPE_RING_PRB2,
    };
    int ring = engine_class_to_ring[engine_class];
 
@@ -788,7 +793,7 @@ aub_dump_ring_buffer_legacy(struct aub_file *aub,
     * the ring in the simulator.
     */
    dword_out(aub, CMD_AUB_TRACE_HEADER_BLOCK |
-                  ((aub->addr_bits > 32 ? 6 : 5) - 2));
+                     ((aub->addr_bits > 32 ? 6 : 5) - 2));
    dword_out(aub, AUB_TRACE_MEMTYPE_GTT | ring | AUB_TRACE_OP_COMMAND_WRITE);
    dword_out(aub, 0); /* general/surface subtype */
    dword_out(aub, offset);
@@ -837,6 +842,6 @@ aub_write_context_execlists(struct aub_file *aub, uint64_t context_addr,
                             enum intel_engine_class engine_class)
 {
    const struct engine *cs = engine_from_engine_class(engine_class);
-   uint64_t descriptor = ((uint64_t)1 << 62 | context_addr  | CONTEXT_FLAGS);
+   uint64_t descriptor = ((uint64_t)1 << 62 | context_addr | CONTEXT_FLAGS);
    aub_dump_execlist(aub, cs, descriptor);
 }

@@ -48,18 +48,18 @@
 /* Data */
 
 struct hang_bo {
-   void     *map    = NULL;
-   uint64_t  offset = 0;
-   uint64_t  size   = 0;
+   void *map = NULL;
+   uint64_t offset = 0;
+   uint64_t size = 0;
 };
 
 struct hang_map {
-   uint64_t  offset = 0;
-   uint64_t  size   = 0;
+   uint64_t offset = 0;
+   uint64_t size = 0;
 };
 
 struct hang_exec {
-   uint64_t  offset = 0;
+   uint64_t offset = 0;
 };
 
 /* UI */
@@ -92,21 +92,28 @@ window_has_ctrl_key(int key)
 }
 
 class window {
-public:
+ public:
    virtual void display() = 0;
    virtual void destroy() = 0;
 
-   virtual ~window() {}
+   virtual ~window()
+   {
+   }
 
-   const char *name() const { return m_name; }
+   const char *name() const
+   {
+      return m_name;
+   }
 
    bool m_opened = true;
 
    ImVec2 m_position = ImVec2(-1, -1);
-   ImVec2 m_size     = ImVec2(700, 300);
+   ImVec2 m_size = ImVec2(700, 300);
 
-protected:
-   window() {}
+ protected:
+   window()
+   {
+   }
 
    char m_name[128];
 };
@@ -126,8 +133,8 @@ static struct Context {
    struct intel_spec *spec = NULL;
 
    /* Result of parsing the hang file */
-   std::vector<hang_bo>   bos;
-   std::vector<hang_map>  maps;
+   std::vector<hang_bo> bos;
+   std::vector<hang_map> maps;
    std::vector<hang_exec> execs;
 
    hang_bo hw_image;
@@ -143,9 +150,10 @@ static struct Context {
    std::vector<std::shared_ptr<window>> windows;
 } context;
 
-thread_local ImGuiContext* __MesaImGui;
+thread_local ImGuiContext *__MesaImGui;
 
-hang_bo *find_bo(uint64_t addr)
+hang_bo *
+find_bo(uint64_t addr)
 {
    for (auto &bo : context.bos) {
       if (addr >= bo.offset && addr < (bo.offset + bo.size))
@@ -169,7 +177,7 @@ write_edit_window(uint8_t *data, size_t off, uint8_t d)
 }
 
 class edit_window : public window {
-public:
+ public:
    struct hang_bo m_bo;
 
    struct intel_batch_decode_bo m_aub_bo;
@@ -181,7 +189,8 @@ public:
    struct MemoryEditor m_editor;
 
    edit_window(const struct hang_bo &bo)
-      : m_bo(bo) {
+       : m_bo(bo)
+   {
       m_editor.OptShowDataPreview = true;
       m_editor.OptShowAscii = false;
       m_editor.ReadFn = read_edit_window;
@@ -191,28 +200,31 @@ public:
                bo.offset, this);
    }
 
-   void display() {
+   void display()
+   {
       if (m_bo.map) {
          ImGui::BeginChild(ImGui::GetID("##block"));
-         m_editor.DrawContents((uint8_t *) m_bo.map, m_bo.size, m_bo.offset);
+         m_editor.DrawContents((uint8_t *)m_bo.map, m_bo.size, m_bo.offset);
          ImGui::EndChild();
       } else {
          ImGui::Text("Memory view at 0x%" PRIx64 " not available", m_bo.offset);
       }
    }
 
-   void destroy() {}
+   void destroy()
+   {
+   }
 };
 
 class shader_window : public window {
-public:
+ public:
    std::string m_description;
    uint64_t m_address;
    std::string m_shader;
 
    shader_window(const char *description, uint64_t address)
-      : m_description(description)
-      , m_address(address) {
+       : m_description(description), m_address(address)
+   {
       snprintf(m_name, sizeof(m_name),
                "%s (0x%" PRIx64 ")##%p", m_description.c_str(), m_address, this);
 
@@ -223,8 +235,9 @@ public:
          FILE *f = open_memstream(&shader_txt, &shader_txt_size);
          if (f) {
             intel_disassemble(&context.devinfo,
-                              (const uint8_t *) bo->map +
-                              (address - bo->offset), 0, f);
+                              (const uint8_t *)bo->map +
+                                 (address - bo->offset),
+                              0, f);
             fclose(f);
          }
 
@@ -232,25 +245,29 @@ public:
       }
    }
 
-   void display() {
+   void display()
+   {
       ImGui::InputTextMultiline("Assembly",
-                                (char *) m_shader.c_str(), m_shader.size(),
+                                (char *)m_shader.c_str(), m_shader.size(),
                                 ImGui::GetContentRegionAvail(),
                                 ImGuiInputTextFlags_ReadOnly);
    }
 
-   void destroy() {}
+   void destroy()
+   {
+   }
 };
 
 class aux_tt_window : public window {
-public:
+ public:
    aux_tt_window(uint64_t l3_addr)
-      : m_l3_addr(l3_addr)
-      , m_bo(find_bo(l3_addr)) {
+       : m_l3_addr(l3_addr), m_bo(find_bo(l3_addr))
+   {
       snprintf(m_name, sizeof(m_name), "AUX TT##%p", this);
    }
 
-   void display() {
+   void display()
+   {
       ImGui::BeginChild(ImGui::GetID("##toplevel"));
       if (m_bo != NULL)
          display_level(3, m_l3_addr, 0);
@@ -260,10 +277,13 @@ public:
       ImGui::EndChild();
    }
 
-   void destroy() {}
+   void destroy()
+   {
+   }
 
-private:
-   void display_level(int level, uint64_t table_addr, uint64_t base_addr) {
+ private:
+   void display_level(int level, uint64_t table_addr, uint64_t base_addr)
+   {
       assert(level >= 1 && level <= 3);
 
       const hang_bo *bo =
@@ -278,10 +298,22 @@ private:
          uint32_t top;
          uint32_t bottom;
       } levels[4] = {
-         {  0,  0, },
-         { 23, 16, },
-         { 35, 24, },
-         { 47, 36, },
+         {
+            0,
+            0,
+         },
+         {
+            23,
+            16,
+         },
+         {
+            35,
+            24,
+         },
+         {
+            47,
+            36,
+         },
       };
 
       const uint64_t *entries =
@@ -351,10 +383,10 @@ batch_display_shader(void *user_data, const char *shader_desc, uint64_t address)
 }
 
 class batch_window : public window {
-public:
+ public:
    batch_window(const struct hang_bo &bo)
-      : m_bo(bo)
-      , m_collapsed(true) {
+       : m_bo(bo), m_collapsed(true)
+   {
       aub_viewer_decode_ctx_init(&m_decode_ctx,
                                  &context.cfg,
                                  &m_decode_cfg,
@@ -370,37 +402,45 @@ public:
       snprintf(m_name, sizeof(m_name), "Batch view 0x%016" PRIx64 "##%p",
                bo.offset, this);
    }
-   ~batch_window() {}
-
-   void display() {
-         ImGui::PushItemWidth(ImGui::GetContentRegionAvailWidth() / (2 * 2));
-         decode_options();
-         if (ImGui::Button("Edit commands"))
-            context.windows.push_back(std::shared_ptr<window>(new edit_window(m_bo)));
-         ImGui::PopItemWidth();
-
-         ImGui::BeginChild(ImGui::GetID("##block"));
-
-         aub_viewer_render_batch(&m_decode_ctx,
-                                 m_bo.map,
-                                 m_bo.size,
-                                 m_bo.offset,
-                                 false /* from_ring */);
-
-         ImGui::EndChild();
+   ~batch_window()
+   {
    }
 
-   void destroy() {}
+   void display()
+   {
+      ImGui::PushItemWidth(ImGui::GetContentRegionAvailWidth() / (2 * 2));
+      decode_options();
+      if (ImGui::Button("Edit commands"))
+         context.windows.push_back(std::shared_ptr<window>(new edit_window(m_bo)));
+      ImGui::PopItemWidth();
 
-private:
+      ImGui::BeginChild(ImGui::GetID("##block"));
 
-   void decode_options() {
+      aub_viewer_render_batch(&m_decode_ctx,
+                              m_bo.map,
+                              m_bo.size,
+                              m_bo.offset,
+                              false /* from_ring */);
+
+      ImGui::EndChild();
+   }
+
+   void destroy()
+   {
+   }
+
+ private:
+   void decode_options()
+   {
       char name[40];
       snprintf(name, sizeof(name), "command filter##%p", &m_decode_cfg.command_filter);
-      m_decode_cfg.command_filter.Draw(name); ImGui::SameLine();
+      m_decode_cfg.command_filter.Draw(name);
+      ImGui::SameLine();
       snprintf(name, sizeof(name), "field filter##%p", &m_decode_cfg.field_filter);
-      m_decode_cfg.field_filter.Draw(name); ImGui::SameLine();
-      if (ImGui::Button("Dwords")) m_decode_cfg.show_dwords ^= 1;
+      m_decode_cfg.field_filter.Draw(name);
+      ImGui::SameLine();
+      if (ImGui::Button("Dwords"))
+         m_decode_cfg.show_dwords ^= 1;
    }
 
    struct hang_bo m_bo;
@@ -426,7 +466,7 @@ human_size(size_t size)
       divisions++;
    }
 
-   static const char *units[] = { "Bytes", "Kilobytes", "Megabytes", "Gigabytes" };
+   static const char *units[] = {"Bytes", "Kilobytes", "Megabytes", "Gigabytes"};
    static char result[20];
    snprintf(result, sizeof(result), "%.2f %s",
             v, divisions >= ARRAY_SIZE(units) ? "Too much!" : units[divisions]);
@@ -443,14 +483,22 @@ display_hang_stats()
                                  ImGuiColorEditFlags_NoInputs);
    struct aub_viewer_cfg *cfg = &context.cfg;
 
-   ImGui::ColorEdit3("background", (float *)&cfg->clear_color, cflags); ImGui::SameLine();
-   ImGui::ColorEdit3("missing", (float *)&cfg->missing_color, cflags); ImGui::SameLine();
-   ImGui::ColorEdit3("error", (float *)&cfg->error_color, cflags); ImGui::SameLine();
-   ImGui::ColorEdit3("highlight", (float *)&cfg->highlight_color, cflags); ImGui::SameLine();
-   ImGui::ColorEdit3("dwords", (float *)&cfg->dwords_color, cflags); ImGui::SameLine();
-   ImGui::ColorEdit3("booleans", (float *)&cfg->boolean_color, cflags); ImGui::SameLine();
+   ImGui::ColorEdit3("background", (float *)&cfg->clear_color, cflags);
+   ImGui::SameLine();
+   ImGui::ColorEdit3("missing", (float *)&cfg->missing_color, cflags);
+   ImGui::SameLine();
+   ImGui::ColorEdit3("error", (float *)&cfg->error_color, cflags);
+   ImGui::SameLine();
+   ImGui::ColorEdit3("highlight", (float *)&cfg->highlight_color, cflags);
+   ImGui::SameLine();
+   ImGui::ColorEdit3("dwords", (float *)&cfg->dwords_color, cflags);
+   ImGui::SameLine();
+   ImGui::ColorEdit3("booleans", (float *)&cfg->boolean_color, cflags);
+   ImGui::SameLine();
 
-   if (ImGui::Button("Help") || has_ctrl_key('h')) { ImGui::OpenPopup("Help"); }
+   if (ImGui::Button("Help") || has_ctrl_key('h')) {
+      ImGui::OpenPopup("Help");
+   }
 
    ImGui::Text("BOs:        %zu", context.bos.size());
    ImGui::Text("Execs       %zu", context.execs.size());
@@ -463,13 +511,20 @@ display_hang_stats()
       ImGui::Separator();
 
       static const char *texts[] = {
-         "Ctrl-h",          "show this screen",
-         "Ctrl-c",          "show commands list",
-         "Ctrl-r",          "show registers list",
-         "Ctrl-b",          "new batch window",
-         "Ctrl-p/n",        "switch to previous/next batch buffer",
-         "Ctrl-Tab",        "switch focus between window",
-         "Ctrl-left/right", "align window to the side of the screen",
+         "Ctrl-h",
+         "show this screen",
+         "Ctrl-c",
+         "show commands list",
+         "Ctrl-r",
+         "show registers list",
+         "Ctrl-b",
+         "new batch window",
+         "Ctrl-p/n",
+         "switch to previous/next batch buffer",
+         "Ctrl-Tab",
+         "switch focus between window",
+         "Ctrl-left/right",
+         "align window to the side of the screen",
       };
       float align = 0.0f;
       for (uint32_t i = 0; i < ARRAY_SIZE(texts); i += 2)
@@ -477,7 +532,9 @@ display_hang_stats()
       align += ImGui::GetStyle().WindowPadding.x + 10;
 
       for (uint32_t i = 0; i < ARRAY_SIZE(texts); i += 2) {
-         ImGui::Text("%s", texts[i]); ImGui::SameLine(align); ImGui::Text("%s", texts[i + 1]);
+         ImGui::Text("%s", texts[i]);
+         ImGui::SameLine(align);
+         ImGui::Text("%s", texts[i + 1]);
       }
 
       if (ImGui::Button("Done") || ImGui::IsKeyPressed(ImGuiKey_Escape))
@@ -574,7 +631,7 @@ realize_area(GtkGLArea *area)
    ImGui::StyleColorsDark();
    context.cfg = aub_viewer_cfg();
 
-   ImGuiIO& io = ImGui::GetIO();
+   ImGuiIO &io = ImGui::GetIO();
    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 }
 
@@ -598,7 +655,7 @@ size_allocate_area(GtkGLArea *area,
 
    /* We want to catch only initial size allocate. */
    g_signal_handlers_disconnect_by_func(area,
-                                        (gpointer) size_allocate_area,
+                                        (gpointer)size_allocate_area,
                                         user_data);
    // TODO
 }
@@ -611,17 +668,17 @@ print_help(const char *progname, FILE *file)
            "\n"
            "    -p, --platform platform    platform to use for decoding\n"
            "    -e, --edit                 map the hang file read/write for edition\n"
-           "    -x, --aux-tt                 map the hang file read/write for edition\n"
-           , progname);
+           "    -x, --aux-tt                 map the hang file read/write for edition\n",
+           progname);
 }
 
 static void
 add_bo(void *map, uint64_t addr, uint64_t size)
 {
    hang_bo bo;
-   bo.map    = map;
+   bo.map = map;
    bo.offset = addr;
-   bo.size   = size;
+   bo.size = size;
    context.bos.push_back(bo);
 }
 
@@ -630,7 +687,7 @@ add_map(uint64_t addr, uint64_t size)
 {
    hang_map map;
    map.offset = addr;
-   map.size   = size;
+   map.size = size;
    context.maps.push_back(map);
 }
 
@@ -646,12 +703,18 @@ static size_t
 get_block_size(uint32_t type)
 {
    switch (type) {
-   case INTEL_HANG_DUMP_BLOCK_TYPE_HEADER:   return sizeof(struct intel_hang_dump_block_header);
-   case INTEL_HANG_DUMP_BLOCK_TYPE_BO:       return sizeof(struct intel_hang_dump_block_bo);
-   case INTEL_HANG_DUMP_BLOCK_TYPE_MAP:      return sizeof(struct intel_hang_dump_block_map);
-   case INTEL_HANG_DUMP_BLOCK_TYPE_EXEC:     return sizeof(struct intel_hang_dump_block_exec);
-   case INTEL_HANG_DUMP_BLOCK_TYPE_HW_IMAGE: return sizeof(struct intel_hang_dump_block_hw_image);
-   default:                                  unreachable("invalid block");
+   case INTEL_HANG_DUMP_BLOCK_TYPE_HEADER:
+      return sizeof(struct intel_hang_dump_block_header);
+   case INTEL_HANG_DUMP_BLOCK_TYPE_BO:
+      return sizeof(struct intel_hang_dump_block_bo);
+   case INTEL_HANG_DUMP_BLOCK_TYPE_MAP:
+      return sizeof(struct intel_hang_dump_block_map);
+   case INTEL_HANG_DUMP_BLOCK_TYPE_EXEC:
+      return sizeof(struct intel_hang_dump_block_exec);
+   case INTEL_HANG_DUMP_BLOCK_TYPE_HW_IMAGE:
+      return sizeof(struct intel_hang_dump_block_hw_image);
+   default:
+      unreachable("invalid block");
    }
 }
 
@@ -673,7 +736,7 @@ parse_hang_file(const char *filename)
    if (context.file_map == MAP_FAILED)
       exit(EXIT_FAILURE);
 
-   uint8_t *current_file_ptr = (uint8_t *) context.file_map;
+   uint8_t *current_file_ptr = (uint8_t *)context.file_map;
    uint8_t *last_file_ptr = current_file_ptr + file_stats.st_size;
 
    while (current_file_ptr < last_file_ptr) {
@@ -688,31 +751,31 @@ parse_hang_file(const char *filename)
          break;
 
       case INTEL_HANG_DUMP_BLOCK_TYPE_BO: {
-         add_bo((uint8_t *) current_file_ptr + block_size,
+         add_bo((uint8_t *)current_file_ptr + block_size,
                 block_header->bo.offset,
                 block_header->bo.size);
-         current_file_ptr = (uint8_t *) current_file_ptr + block_size + block_header->bo.size;
+         current_file_ptr = (uint8_t *)current_file_ptr + block_size + block_header->bo.size;
          break;
       }
 
       case INTEL_HANG_DUMP_BLOCK_TYPE_HW_IMAGE: {
          context.hw_image.offset = block_header->bo.offset;
          context.hw_image.size = block_header->hw_img.size;
-         context.hw_image.map = (uint8_t *) current_file_ptr + block_size;
-         current_file_ptr = (uint8_t *) current_file_ptr + block_size + block_header->hw_img.size;
+         context.hw_image.map = (uint8_t *)current_file_ptr + block_size;
+         current_file_ptr = (uint8_t *)current_file_ptr + block_size + block_header->hw_img.size;
          break;
       }
 
       case INTEL_HANG_DUMP_BLOCK_TYPE_MAP: {
          add_map(block_header->map.offset,
                  block_header->map.size);
-         current_file_ptr = (uint8_t *) current_file_ptr + block_size;
+         current_file_ptr = (uint8_t *)current_file_ptr + block_size;
          break;
       }
 
       case INTEL_HANG_DUMP_BLOCK_TYPE_EXEC: {
          add_exec(block_header->exec.offset);
-         current_file_ptr = (uint8_t *) current_file_ptr + block_size;
+         current_file_ptr = (uint8_t *)current_file_ptr + block_size;
          break;
       }
 
@@ -729,11 +792,11 @@ main(int argc, char *argv[])
    bool help = false;
    const char *platform = NULL;
    const struct option aubinator_opts[] = {
-      { "platform",      required_argument, NULL,                          'p'  },
-      { "aux-tt",        required_argument, NULL,                          'x'  },
-      { "edit",          no_argument,       NULL,                          'e'  },
-      { "help",          no_argument,       (int *) &help,                 true },
-      { NULL,            0,                 NULL,                          0    },
+      {"platform", required_argument, NULL, 'p'},
+      {"aux-tt", required_argument, NULL, 'x'},
+      {"edit", no_argument, NULL, 'e'},
+      {"help", no_argument, (int *)&help, true},
+      {NULL, 0, NULL, 0},
    };
 
    context = {};
@@ -779,7 +842,7 @@ main(int argc, char *argv[])
    g_signal_connect(context.gtk_window, "delete-event", G_CALLBACK(gtk_main_quit), NULL);
    gtk_window_resize(GTK_WINDOW(context.gtk_window), 1280, 720);
 
-   GtkWidget* gl_area = gtk_gl_area_new();
+   GtkWidget *gl_area = gtk_gl_area_new();
    g_signal_connect(gl_area, "render", G_CALLBACK(repaint_area), NULL);
    g_signal_connect(gl_area, "realize", G_CALLBACK(realize_area), NULL);
    g_signal_connect(gl_area, "unrealize", G_CALLBACK(unrealize_area), NULL);

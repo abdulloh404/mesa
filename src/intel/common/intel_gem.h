@@ -77,12 +77,12 @@ intel_48b_address(uint64_t v)
 static inline int
 intel_ioctl(int fd, unsigned long request, void *arg)
 {
-    int ret;
+   int ret;
 
-    do {
-        ret = ioctl(fd, request, arg);
-    } while (ret == -1 && (errno == EINTR || errno == EAGAIN));
-    return ret;
+   do {
+      ret = ioctl(fd, request, arg);
+   } while (ret == -1 && (errno == EINTR || errno == EAGAIN));
+   return ret;
 }
 
 bool intel_gem_supports_syncobj_wait(int fd);
@@ -104,7 +104,7 @@ bool intel_gem_can_render_on_fd(int fd, enum intel_kmd_type kmd_type);
 /* Functions only used by i915 */
 enum intel_gem_create_context_flags {
    INTEL_GEM_CREATE_CONTEXT_EXT_RECOVERABLE_FLAG = BITFIELD_BIT(0),
-   INTEL_GEM_CREATE_CONTEXT_EXT_PROTECTED_FLAG   = BITFIELD_BIT(1),
+   INTEL_GEM_CREATE_CONTEXT_EXT_PROTECTED_FLAG = BITFIELD_BIT(1),
    INTEL_GEM_CREATE_CONTEXT_EXT_LOW_LATENCY_FLAG = BITFIELD_BIT(2),
 };
 
@@ -132,14 +132,14 @@ bool intel_gem_create_context_ext(int fd, enum intel_gem_create_context_flags fl
 bool intel_gem_supports_protected_context(int fd,
                                           enum intel_kmd_type kmd_type);
 
-#define DRM_IOCTL_I915_LAST             DRM_IO(DRM_COMMAND_END - 1)
+#define DRM_IOCTL_I915_LAST DRM_IO(DRM_COMMAND_END - 1)
 
 struct drm_intel_stub_devinfo {
    uint64_t addr;
    uint32_t size;
 };
 
-#define DRM_IOCTL_INTEL_STUB_DEVINFO    DRM_IOR(DRM_IOCTL_I915_LAST, struct drm_intel_stub_devinfo)
+#define DRM_IOCTL_INTEL_STUB_DEVINFO DRM_IOR(DRM_IOCTL_I915_LAST, struct drm_intel_stub_devinfo)
 
 #ifdef __cplusplus
 }

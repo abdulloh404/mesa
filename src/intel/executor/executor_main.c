@@ -33,7 +33,7 @@ enum {
    /* Predictable base addresses here make it easier to spot errors. */
    EXECUTOR_BO_BATCH_ADDR = 0x10000000,
    EXECUTOR_BO_EXTRA_ADDR = 0x20000000,
-   EXECUTOR_BO_DATA_ADDR  = 0x30000000,
+   EXECUTOR_BO_DATA_ADDR = 0x30000000,
 
    /* Apply to all BOs. */
    EXECUTOR_BO_SIZE = 10 * 1024 * 1024,
@@ -228,15 +228,28 @@ static struct {
    int fd;
 } E;
 
-#define genX_call(func, ...)                                \
-   switch (E.devinfo.verx10) {                              \
-   case 90:  gfx9_  ##func(__VA_ARGS__); break;             \
-   case 110: gfx11_ ##func(__VA_ARGS__); break;             \
-   case 120: gfx12_ ##func(__VA_ARGS__); break;             \
-   case 125: gfx125_##func(__VA_ARGS__); break;             \
-   case 200: gfx20_ ##func(__VA_ARGS__); break;             \
-   case 300: gfx30_ ##func(__VA_ARGS__); break;             \
-   default: unreachable("Unsupported hardware generation"); \
+#define genX_call(func, ...)                          \
+   switch (E.devinfo.verx10) {                        \
+   case 90:                                           \
+      gfx9_##func(__VA_ARGS__);                       \
+      break;                                          \
+   case 110:                                          \
+      gfx11_##func(__VA_ARGS__);                      \
+      break;                                          \
+   case 120:                                          \
+      gfx12_##func(__VA_ARGS__);                      \
+      break;                                          \
+   case 125:                                          \
+      gfx125_##func(__VA_ARGS__);                     \
+      break;                                          \
+   case 200:                                          \
+      gfx20_##func(__VA_ARGS__);                      \
+      break;                                          \
+   case 300:                                          \
+      gfx30_##func(__VA_ARGS__);                      \
+      break;                                          \
+   default:                                           \
+      unreachable("Unsupported hardware generation"); \
    }
 
 static void
@@ -253,8 +266,8 @@ executor_create_bo(executor_context *ec, executor_bo *bo, uint64_t addr, uint32_
 
       struct drm_i915_gem_mmap_offset mm = {
          .handle = gem_create.handle,
-         .flags  = ec->devinfo->has_local_mem ? I915_MMAP_OFFSET_FIXED
-                                              : I915_MMAP_OFFSET_WC,
+         .flags = ec->devinfo->has_local_mem ? I915_MMAP_OFFSET_FIXED
+                                             : I915_MMAP_OFFSET_WC,
       };
 
       err = intel_ioctl(ec->fd, DRM_IOCTL_I915_GEM_MMAP_OFFSET, &mm);
@@ -262,17 +275,17 @@ executor_create_bo(executor_context *ec, executor_bo *bo, uint64_t addr, uint32_
          failf("i915_gem_mmap_offset");
 
       bo->handle = gem_create.handle;
-      bo->map    = mmap(NULL, size_in_bytes, PROT_READ | PROT_WRITE,
-                        MAP_SHARED, ec->fd, mm.offset);
+      bo->map = mmap(NULL, size_in_bytes, PROT_READ | PROT_WRITE,
+                     MAP_SHARED, ec->fd, mm.offset);
       if (!bo->map)
          failf("mmap");
    } else {
       assert(ec->devinfo->kmd_type == INTEL_KMD_TYPE_XE);
 
       struct drm_xe_gem_create gem_create = {
-         .size        = size_in_bytes,
+         .size = size_in_bytes,
          .cpu_caching = DRM_XE_GEM_CPU_CACHING_WB,
-         .placement   = 1u << ec->devinfo->mem.sram.mem.instance,
+         .placement = 1u << ec->devinfo->mem.sram.mem.instance,
       };
 
       int err = intel_ioctl(ec->fd, DRM_IOCTL_XE_GEM_CREATE, &gem_create);
@@ -288,14 +301,14 @@ executor_create_bo(executor_context *ec, executor_bo *bo, uint64_t addr, uint32_
          failf("xe_gem_mmap_offset");
 
       bo->handle = gem_create.handle;
-      bo->map    = mmap(NULL, size_in_bytes, PROT_READ | PROT_WRITE,
-                        MAP_SHARED, ec->fd, mm.offset);
+      bo->map = mmap(NULL, size_in_bytes, PROT_READ | PROT_WRITE,
+                     MAP_SHARED, ec->fd, mm.offset);
       if (!bo->map)
          failf("mmap");
    }
 
-   bo->size   = size_in_bytes;
-   bo->addr   = addr;
+   bo->size = size_in_bytes;
+   bo->addr = addr;
    bo->cursor = bo->map;
 }
 
@@ -324,12 +337,14 @@ executor_print_bo(executor_bo *bo, const char *name)
    uint32_t *dw = bo->map;
    uint32_t len = (uint32_t *)bo->cursor - dw;
 
-   printf("=== %s (0x%08"PRIx64", %td bytes) ===\n", name, bo->addr, bo->cursor - bo->map);
+   printf("=== %s (0x%08" PRIx64 ", %td bytes) ===\n", name, bo->addr, bo->cursor - bo->map);
 
    for (int i = 0; i < len; i++) {
-      if ((i % 8) == 0) printf("[0x%08x] ", (i*4) + (uint32_t)bo->addr);
+      if ((i % 8) == 0)
+         printf("[0x%08x] ", (i * 4) + (uint32_t)bo->addr);
       printf("0x%08x ", dw[i]);
-      if ((i % 8) == 7) printf("\n");
+      if ((i % 8) == 7)
+         printf("\n");
    }
    printf("\n");
 }
@@ -345,7 +360,7 @@ executor_alloc_bytes_aligned(executor_bo *bo, uint32_t size, uint32_t alignment)
 {
    void *r = bo->cursor;
    if (alignment) {
-      r = (void *)(((uintptr_t)r + alignment-1) & ~((uintptr_t)alignment-1));
+      r = (void *)(((uintptr_t)r + alignment - 1) & ~((uintptr_t)alignment - 1));
    }
    bo->cursor = r + size;
    return r;
@@ -454,15 +469,15 @@ decode_get_bo(void *_ec, bool ppgtt, uint64_t address)
    if (address >= ec->bo.batch.addr && address < ec->bo.batch.addr + ec->bo.batch.size) {
       bo.addr = ec->bo.batch.addr;
       bo.size = ec->bo.batch.size;
-      bo.map  = ec->bo.batch.map;
+      bo.map = ec->bo.batch.map;
    } else if (address >= ec->bo.extra.addr && address < ec->bo.extra.addr + ec->bo.extra.size) {
       bo.addr = ec->bo.extra.addr;
       bo.size = ec->bo.extra.size;
-      bo.map  = ec->bo.extra.map;
+      bo.map = ec->bo.extra.map;
    } else if (address >= ec->bo.data.addr && address < ec->bo.data.addr + ec->bo.data.size) {
       bo.addr = ec->bo.data.addr;
       bo.size = ec->bo.data.size;
-      bo.map  = ec->bo.data.map;
+      bo.map = ec->bo.data.map;
    }
 
    return bo;
@@ -570,10 +585,10 @@ executor_context_setup(executor_context *ec)
       free(engines_info);
 
       struct drm_xe_exec_queue_create queue_create = {
-         .vm_id          = ec->xe.vm_id,
-         .width          = 1,
+         .vm_id = ec->xe.vm_id,
+         .width = 1,
          .num_placements = 1,
-         .instances      = (uintptr_t)&instance,
+         .instances = (uintptr_t)&instance,
       };
       err = intel_ioctl(ec->fd, DRM_IOCTL_XE_EXEC_QUEUE_CREATE, &queue_create);
       if (err)
@@ -583,7 +598,7 @@ executor_context_setup(executor_context *ec)
 
    executor_create_bo(ec, &ec->bo.batch, EXECUTOR_BO_BATCH_ADDR, EXECUTOR_BO_SIZE);
    executor_create_bo(ec, &ec->bo.extra, EXECUTOR_BO_EXTRA_ADDR, EXECUTOR_BO_SIZE);
-   executor_create_bo(ec, &ec->bo.data,  EXECUTOR_BO_DATA_ADDR, EXECUTOR_BO_SIZE);
+   executor_create_bo(ec, &ec->bo.data, EXECUTOR_BO_DATA_ADDR, EXECUTOR_BO_SIZE);
 
    uint32_t *data = ec->bo.data.map;
    for (int i = 0; i < EXECUTOR_BO_SIZE / 4; i++)
@@ -598,17 +613,17 @@ executor_context_dispatch(executor_context *ec)
          {
             .handle = ec->bo.batch.handle,
             .offset = ec->bo.batch.addr,
-            .flags  = EXEC_OBJECT_PINNED,
+            .flags = EXEC_OBJECT_PINNED,
          },
          {
             .handle = ec->bo.extra.handle,
             .offset = ec->bo.extra.addr,
-            .flags  = EXEC_OBJECT_PINNED,
+            .flags = EXEC_OBJECT_PINNED,
          },
          {
             .handle = ec->bo.data.handle,
             .offset = ec->bo.data.addr,
-            .flags  = EXEC_OBJECT_PINNED | EXEC_OBJECT_WRITE,
+            .flags = EXEC_OBJECT_PINNED | EXEC_OBJECT_WRITE,
          },
       };
 
@@ -621,7 +636,7 @@ executor_context_dispatch(executor_context *ec)
 
       int err = intel_ioctl(ec->fd, DRM_IOCTL_I915_GEM_EXECBUFFER2, &exec);
       if (err)
-          failf("i915_gem_execbuffer2");
+         failf("i915_gem_execbuffer2");
 
       struct drm_i915_gem_wait wait = {0};
       wait.bo_handle = ec->bo.batch.handle;
@@ -650,43 +665,43 @@ executor_context_dispatch(executor_context *ec)
 
       struct drm_xe_vm_bind_op bind_ops[] = {
          {
-            .op        = DRM_XE_VM_BIND_OP_MAP,
-            .obj       = ec->bo.batch.handle,
-            .addr      = ec->bo.batch.addr,
-            .range     = EXECUTOR_BO_SIZE,
+            .op = DRM_XE_VM_BIND_OP_MAP,
+            .obj = ec->bo.batch.handle,
+            .addr = ec->bo.batch.addr,
+            .range = EXECUTOR_BO_SIZE,
             .pat_index = ec->devinfo->pat.cached_coherent.index,
          },
          {
-            .op        = DRM_XE_VM_BIND_OP_MAP,
-            .obj       = ec->bo.extra.handle,
-            .addr      = ec->bo.extra.addr,
-            .range     = EXECUTOR_BO_SIZE,
+            .op = DRM_XE_VM_BIND_OP_MAP,
+            .obj = ec->bo.extra.handle,
+            .addr = ec->bo.extra.addr,
+            .range = EXECUTOR_BO_SIZE,
             .pat_index = ec->devinfo->pat.cached_coherent.index,
          },
          {
-            .op        = DRM_XE_VM_BIND_OP_MAP,
-            .obj       = ec->bo.data.handle,
-            .addr      = ec->bo.data.addr,
-            .range     = EXECUTOR_BO_SIZE,
+            .op = DRM_XE_VM_BIND_OP_MAP,
+            .obj = ec->bo.data.handle,
+            .addr = ec->bo.data.addr,
+            .range = EXECUTOR_BO_SIZE,
             .pat_index = ec->devinfo->pat.cached_coherent.index,
          },
       };
 
       struct drm_xe_sync bind_syncs[] = {
          {
-            .type   = DRM_XE_SYNC_TYPE_SYNCOBJ,
-            .addr   = 0,
-            .flags  = DRM_XE_SYNC_FLAG_SIGNAL,
+            .type = DRM_XE_SYNC_TYPE_SYNCOBJ,
+            .addr = 0,
+            .flags = DRM_XE_SYNC_FLAG_SIGNAL,
          },
       };
       bind_syncs[0].handle = sync_handles[0];
 
       struct drm_xe_vm_bind bind = {
-         .vm_id           = ec->xe.vm_id,
-         .num_binds       = ARRAY_SIZE(bind_ops),
+         .vm_id = ec->xe.vm_id,
+         .num_binds = ARRAY_SIZE(bind_ops),
          .vector_of_binds = (uintptr_t)bind_ops,
-         .num_syncs       = 1,
-         .syncs           = (uintptr_t)bind_syncs,
+         .num_syncs = 1,
+         .syncs = (uintptr_t)bind_syncs,
       };
 
       int err = intel_ioctl(ec->fd, DRM_IOCTL_XE_VM_BIND, &bind);
@@ -695,24 +710,23 @@ executor_context_dispatch(executor_context *ec)
 
       struct drm_xe_sync exec_syncs[] = {
          {
-            .type   = DRM_XE_SYNC_TYPE_SYNCOBJ,
-            .addr   = 0,
+            .type = DRM_XE_SYNC_TYPE_SYNCOBJ,
+            .addr = 0,
          },
          {
-            .type   = DRM_XE_SYNC_TYPE_SYNCOBJ,
-            .addr   = 0,
-            .flags  = DRM_XE_SYNC_FLAG_SIGNAL,
-         }
-      };
+            .type = DRM_XE_SYNC_TYPE_SYNCOBJ,
+            .addr = 0,
+            .flags = DRM_XE_SYNC_FLAG_SIGNAL,
+         }};
       exec_syncs[0].handle = sync_handles[0];
       exec_syncs[1].handle = sync_handles[1];
 
       struct drm_xe_exec exec = {
-         .exec_queue_id    = ec->xe.queue_id,
+         .exec_queue_id = ec->xe.queue_id,
          .num_batch_buffer = 1,
-         .address          = ec->batch_start,
-         .num_syncs        = 2,
-         .syncs            = (uintptr_t)exec_syncs,
+         .address = ec->batch_start,
+         .num_syncs = 2,
+         .syncs = (uintptr_t)exec_syncs,
       };
       err = intel_ioctl(ec->fd, DRM_IOCTL_XE_EXEC, &exec);
       if (err)
@@ -720,8 +734,8 @@ executor_context_dispatch(executor_context *ec)
 
       struct drm_syncobj_wait wait = {
          .count_handles = 1,
-         .handles       = (uintptr_t)&sync_handles[1],
-         .timeout_nsec  = INT64_MAX,
+         .handles = (uintptr_t)&sync_handles[1],
+         .timeout_nsec = INT64_MAX,
       };
       err = intel_ioctl(ec->fd, DRM_IOCTL_SYNCOBJ_WAIT, &wait);
       if (err)
@@ -754,7 +768,7 @@ executor_context_teardown(executor_context *ec)
          failf("xe_exec_queue_destroy");
 
       struct drm_xe_vm_destroy destroy = {
-         .vm_id =  ec->xe.vm_id,
+         .vm_id = ec->xe.vm_id,
       };
       err = intel_ioctl(ec->fd, DRM_IOCTL_XE_VM_DESTROY, &destroy);
       if (err)
@@ -769,7 +783,7 @@ l_execute(lua_State *L)
       .mem_ctx = ralloc_context(NULL),
       .devinfo = &E.devinfo,
       .isl_dev = &E.isl_dev,
-      .fd      = E.fd,
+      .fd = E.fd,
    };
 
    executor_context_setup(&ec);
@@ -791,7 +805,8 @@ l_execute(lua_State *L)
       if (INTEL_DEBUG(DEBUG_CS)) {
          printf("=== Processed assembly source ===\n"
                 "%s"
-                "=================================\n\n", src);
+                "=================================\n\n",
+                src);
          flags = BRW_ASSEMBLE_DUMP;
       }
 
@@ -864,14 +879,17 @@ l_dump(lua_State *L)
 
    int i;
    for (i = 0; i < len; i++) {
-      if (i%8 == 0) printf("[0x%08x]", i * 4);
+      if (i % 8 == 0)
+         printf("[0x%08x]", i * 4);
       lua_rawgeti(L, 1, i);
       lua_Integer val = lua_tointeger(L, -1);
       printf(" 0x%08x", (uint32_t)val);
       lua_pop(L, 1);
-      if (i%8 == 7) printf("\n");
+      if (i % 8 == 7)
+         printf("\n");
    }
-   if (i%8 != 0) printf("\n");
+   if (i % 8 != 0)
+      printf("\n");
    return 0;
 }
 
@@ -916,9 +934,9 @@ main(int argc, char *argv[])
    const char *device_pattern = NULL;
 
    static const struct option long_options[] = {
-       {"help",   no_argument,       0, 'H'},
-       {"device", required_argument, 0, 'd'},
-       {},
+      {"help", no_argument, 0, 'H'},
+      {"device", required_argument, 0, 'd'},
+      {},
    };
 
    while ((opt = getopt_long(argc, argv, "d:h", long_options, NULL)) != -1) {

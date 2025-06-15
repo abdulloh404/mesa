@@ -52,9 +52,9 @@ struct gfx7_mdapi_metrics {
    uint32_t ReportsCount;
 };
 
-#define GTDI_QUERY_BDW_METRICS_OA_COUNT         36
-#define GTDI_QUERY_BDW_METRICS_OA_40b_COUNT     32
-#define GTDI_QUERY_BDW_METRICS_NOA_COUNT        16
+#define GTDI_QUERY_BDW_METRICS_OA_COUNT     36
+#define GTDI_QUERY_BDW_METRICS_OA_40b_COUNT 32
+#define GTDI_QUERY_BDW_METRICS_NOA_COUNT    16
 struct gfx8_mdapi_metrics {
    uint64_t TotalTime;
    uint64_t GPUTicks;
@@ -132,9 +132,10 @@ int intel_perf_query_result_write_mdapi(void *data, uint32_t data_size,
                                         const struct intel_perf_query_info *query,
                                         const struct intel_perf_query_result *result);
 
-static inline void intel_perf_query_mdapi_write_marker(void *data, uint32_t data_size,
-                                                       const struct intel_device_info *devinfo,
-                                                       uint64_t value)
+static inline void
+intel_perf_query_mdapi_write_marker(void *data, uint32_t data_size,
+                                    const struct intel_device_info *devinfo,
+                                    uint64_t value)
 {
    switch (devinfo->ver) {
    case 8: {

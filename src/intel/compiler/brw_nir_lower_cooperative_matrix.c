@@ -101,7 +101,7 @@ static void
 print_coop_types(struct lower_cmat_state *state)
 {
    fprintf(stderr, "--- Slices to Cooperative Matrix type table\n");
-   hash_table_foreach(state->slice_var_to_slice_info, e) {
+   hash_table_foreach (state->slice_var_to_slice_info, e) {
       nir_variable *var = (void *)e->key;
       const slice_info *info = e->data;
       fprintf(stderr, "%p: %s -> %s\n", var, var->name,
@@ -475,16 +475,16 @@ lower_cmat_convert(nir_builder *b, nir_intrinsic_instr *intrin,
 
    bool needs_intermediate =
       (src_element_type == GLSL_TYPE_BFLOAT16 && dst_element_type != GLSL_TYPE_FLOAT) ||
-      (src_element_type != GLSL_TYPE_FLOAT    && dst_element_type == GLSL_TYPE_BFLOAT16);
+      (src_element_type != GLSL_TYPE_FLOAT && dst_element_type == GLSL_TYPE_BFLOAT16);
 
    nir_def *result;
    nir_def *src = nir_load_deref(b, src_slice);
 
    if (needs_intermediate) {
       /* Cooperative matrices must have the same "shape" to be converted. */
-      assert(src_info->desc.rows  == dst_info->desc.rows);
-      assert(src_info->desc.cols  == dst_info->desc.cols);
-      assert(src_info->desc.use   == dst_info->desc.use);
+      assert(src_info->desc.rows == dst_info->desc.rows);
+      assert(src_info->desc.cols == dst_info->desc.cols);
+      assert(src_info->desc.use == dst_info->desc.use);
       assert(src_info->desc.scope == dst_info->desc.scope);
 
       struct glsl_cmat_description float_desc = src_info->desc;
@@ -494,7 +494,7 @@ lower_cmat_convert(nir_builder *b, nir_intrinsic_instr *intrin,
       init_slice_info(state, float_desc, &float_info);
 
       nir_op op1 = get_cmat_conversion_op(src_element_type, GLSL_TYPE_FLOAT);
-      nir_op op2 = get_cmat_conversion_op(GLSL_TYPE_FLOAT,  dst_element_type);
+      nir_op op2 = get_cmat_conversion_op(GLSL_TYPE_FLOAT, dst_element_type);
 
       nir_def *tmp = emit_packed_alu1(b, state, src_info, &float_info, op1, src);
       result = emit_packed_alu1(b, state, &float_info, dst_info, op2, tmp);
@@ -552,9 +552,7 @@ lower_cmat_binary_op(nir_builder *b, nir_intrinsic_instr *intrin,
       nir_def *val_b = nir_channel(b, src_b, i);
 
       results[i] =
-         nir_pack_bits(b, nir_build_alu2(b, nir_intrinsic_alu_op(intrin),
-                                         nir_unpack_bits(b, val_a, bits),
-                                         nir_unpack_bits(b, val_b, bits)),
+         nir_pack_bits(b, nir_build_alu2(b, nir_intrinsic_alu_op(intrin), nir_unpack_bits(b, val_a, bits), nir_unpack_bits(b, val_b, bits)),
                        info->packing_factor * bits);
    }
 
@@ -584,9 +582,7 @@ lower_cmat_scalar_op(nir_builder *b, nir_intrinsic_instr *intrin,
       nir_def *val = nir_channel(b, src, i);
 
       results[i] =
-         nir_pack_bits(b, nir_build_alu2(b, nir_intrinsic_alu_op(intrin),
-                                         nir_unpack_bits(b, val, bits),
-                                         scalar),
+         nir_pack_bits(b, nir_build_alu2(b, nir_intrinsic_alu_op(intrin), nir_unpack_bits(b, val, bits), scalar),
                        info->packing_factor * bits);
    }
 
@@ -669,8 +665,7 @@ lower_cmat_instr(nir_builder *b, nir_instr *instr, void *_state)
    case nir_intrinsic_cmat_length: {
       slice_info info = {};
       init_slice_info(state, nir_intrinsic_cmat_desc(intrin), &info);
-      return nir_imm_intN_t(b, info.packing_factor *
-                               glsl_get_vector_elements(info.type), 32);
+      return nir_imm_intN_t(b, info.packing_factor * glsl_get_vector_elements(info.type), 32);
    }
 
    case nir_intrinsic_cmat_muladd: {
@@ -766,8 +761,8 @@ lower_cmat_instr(nir_builder *b, nir_instr *instr, void *_state)
       nir_def *results[NIR_MAX_VEC_COMPONENTS];
 
       const int slice_constant_index = nir_src_is_const(dst_index)
-         ? nir_src_as_uint(dst_index) / info->packing_factor
-         : -1;
+                                          ? nir_src_as_uint(dst_index) / info->packing_factor
+                                          : -1;
 
       for (unsigned i = 0; i < num_components; i++) {
          nir_def *val = nir_channel(b, nir_load_deref(b, src_slice), i);
@@ -787,8 +782,8 @@ lower_cmat_instr(nir_builder *b, nir_instr *instr, void *_state)
          }
 
          results[i] = slice_constant_index < 0
-            ? nir_bcsel(b, nir_ieq_imm(b, slice_index, i), insert, val)
-            : insert;
+                         ? nir_bcsel(b, nir_ieq_imm(b, slice_index, i), insert, val)
+                         : insert;
       }
 
       nir_store_deref(b, dst_slice, nir_vec(b, results, num_components),
@@ -844,7 +839,7 @@ create_slice_var(struct lower_cmat_state *state, nir_variable *var,
 
    assert(glsl_type_is_cmat(mat_type));
    assert((!impl && var->data.mode == nir_var_shader_temp) ||
-          ( impl && var->data.mode == nir_var_function_temp));
+          (impl && var->data.mode == nir_var_function_temp));
 
    slice_info *info = rzalloc(state->temp_ctx, slice_info);
    init_slice_info(state, *glsl_get_cmat_description(mat_type), info);
@@ -852,9 +847,7 @@ create_slice_var(struct lower_cmat_state *state, nir_variable *var,
    const glsl_type *aoa_slice_type = make_aoa_slice_type(var->type, info->type);
 
    const char *slice_name = ralloc_asprintf(state->shader, "%s_slice", var->name);
-   info->var = impl ?
-      nir_local_variable_create(impl, aoa_slice_type, slice_name) :
-      nir_variable_create(state->shader, var->data.mode, aoa_slice_type, slice_name);
+   info->var = impl ? nir_local_variable_create(impl, aoa_slice_type, slice_name) : nir_variable_create(state->shader, var->data.mode, aoa_slice_type, slice_name);
 
    _mesa_hash_table_insert(state->mat_var_to_slice_info, var, info);
    _mesa_hash_table_insert(state->slice_var_to_slice_info, info->var, info);
@@ -878,12 +871,12 @@ brw_nir_lower_cmat(nir_shader *shader, unsigned subgroup_size)
     *
     * TODO: Cooperative matrix inside struct?
     */
-   nir_foreach_variable_in_shader(var, shader) {
+   nir_foreach_variable_in_shader (var, shader) {
       if (glsl_type_is_cmat(glsl_without_array(var->type)))
          create_slice_var(&state, var, NULL);
    }
-   nir_foreach_function(func, shader) {
-      nir_foreach_function_temp_variable(var, func->impl) {
+   nir_foreach_function (func, shader) {
+      nir_foreach_function_temp_variable (var, func->impl) {
          if (glsl_type_is_cmat(glsl_without_array(var->type)))
             create_slice_var(&state, var, func->impl);
       }

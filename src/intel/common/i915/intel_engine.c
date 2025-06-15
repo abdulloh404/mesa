@@ -75,8 +75,8 @@ i915_engine_get_info(int fd)
 
    struct intel_query_engine_info *intel_engines_info;
    intel_engines_info = calloc(1, sizeof(*intel_engines_info) +
-                               sizeof(*intel_engines_info->engines) *
-                               i915_engines_info->num_engines);
+                                     sizeof(*intel_engines_info->engines) *
+                                        i915_engines_info->num_engines);
    if (!intel_engines_info) {
       free(i915_engines_info);
       return NULL;

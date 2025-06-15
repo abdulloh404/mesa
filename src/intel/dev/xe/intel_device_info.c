@@ -183,7 +183,7 @@ xe_query_process_hwconfig(int fd, struct intel_device_info *devinfo)
 }
 
 static void
-xe_compute_topology(struct intel_device_info * devinfo,
+xe_compute_topology(struct intel_device_info *devinfo,
                     const uint8_t *geo_dss_mask,
                     const uint32_t geo_dss_num_bytes,
                     const uint64_t eu_per_dss_mask,
@@ -269,7 +269,6 @@ xe_compute_topology(struct intel_device_info * devinfo,
                               eu / 8] |= (1u << (eu % 8));
          }
       }
-
    }
 
    intel_device_info_topology_update_counts(devinfo);
@@ -352,7 +351,7 @@ intel_device_info_xe_get_info_from_fd(int fd, struct intel_device_info *devinfo)
 
    /* xe_compute_topology() depends on information provided by hwconfig */
    if (!xe_query_topology(fd, devinfo))
-         return false;
+      return false;
 
    devinfo->has_context_isolation = true;
    devinfo->has_mmap_offset = true;

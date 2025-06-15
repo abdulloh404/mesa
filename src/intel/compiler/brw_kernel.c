@@ -43,9 +43,9 @@ load_clc_shader(struct brw_compiler *compiler, struct disk_cache *disk_cache,
    if (compiler->clc_shader)
       return compiler->clc_shader;
 
-   nir_shader *nir =  nir_load_libclc_shader(64, disk_cache,
-                                             spirv_options, nir_options,
-                                             disk_cache != NULL);
+   nir_shader *nir = nir_load_libclc_shader(64, disk_cache,
+                                            spirv_options, nir_options,
+                                            disk_cache != NULL);
    if (nir == NULL)
       return NULL;
 
@@ -127,7 +127,7 @@ implement_intel_builtins(nir_shader *nir)
 {
    bool progress = false;
 
-   nir_foreach_function(func, nir) {
+   nir_foreach_function (func, nir) {
       if (strcmp(func->name, "_Z10atomic_minPU3AS1Vff") == 0) {
          /* float atom_min(__global float volatile *p, float val) */
          implement_atomic_builtin(func, nir_atomic_op_fmin,
@@ -172,8 +172,8 @@ lower_kernel_intrinsics(nir_shader *nir)
 
    nir_builder b = nir_builder_create(impl);
 
-   nir_foreach_block(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 
@@ -201,8 +201,8 @@ lower_kernel_intrinsics(nir_shader *nir)
          case nir_intrinsic_load_constant_base_ptr: {
             b.cursor = nir_instr_remove(&intrin->instr);
             nir_def *const_data_base_addr = nir_pack_64_2x32_split(&b,
-               nir_load_reloc_const_intel(&b, BRW_SHADER_RELOC_CONST_DATA_ADDR_LOW),
-               nir_load_reloc_const_intel(&b, BRW_SHADER_RELOC_CONST_DATA_ADDR_HIGH));
+                                                                   nir_load_reloc_const_intel(&b, BRW_SHADER_RELOC_CONST_DATA_ADDR_LOW),
+                                                                   nir_load_reloc_const_intel(&b, BRW_SHADER_RELOC_CONST_DATA_ADDR_HIGH));
             nir_def_rewrite_uses(&intrin->def, const_data_base_addr);
             progress = true;
             break;
@@ -216,7 +216,7 @@ lower_kernel_intrinsics(nir_shader *nir)
             load->num_components = 3;
             load->src[0] = nir_src_for_ssa(nir_imm_int(&b, 0));
             nir_intrinsic_set_base(load, kernel_sysvals_start +
-               offsetof(struct brw_kernel_sysvals, num_work_groups));
+                                            offsetof(struct brw_kernel_sysvals, num_work_groups));
             nir_intrinsic_set_range(load, 3 * 4);
             nir_def_init(&load->instr, &load->def, 3, 32);
             nir_builder_instr_insert(&b, &load->instr);
@@ -292,7 +292,7 @@ brw_kernel_from_spirv(struct brw_compiler *compiler,
                                               nir_options, &spirv_options);
    if (spirv_options.clc_shader == NULL) {
       fprintf(stderr, "ERROR: libclc shader missing."
-              " Consider installing the libclc package\n");
+                      " Consider installing the libclc package\n");
       abort();
    }
 
@@ -306,7 +306,7 @@ brw_kernel_from_spirv(struct brw_compiler *compiler,
 
    if (INTEL_DEBUG(DEBUG_CS)) {
       /* Re-index SSA defs so we print more sensible numbers. */
-      nir_foreach_function_impl(impl, nir) {
+      nir_foreach_function_impl (impl, nir) {
          nir_index_ssa_defs(impl);
       }
 
@@ -344,23 +344,23 @@ brw_kernel_from_spirv(struct brw_compiler *compiler,
     */
    NIR_PASS_V(nir, nir_lower_vec3_to_vec4,
               nir_var_shader_temp | nir_var_function_temp |
-              nir_var_mem_shared | nir_var_mem_global|
-              nir_var_mem_constant);
+                 nir_var_mem_shared | nir_var_mem_global |
+                 nir_var_mem_constant);
 
    /* We assign explicit types early so that the optimizer can take advantage
     * of that information and hopefully get rid of some of our memcpys.
     */
    NIR_PASS_V(nir, nir_lower_vars_to_explicit_types,
               nir_var_uniform |
-              nir_var_shader_temp | nir_var_function_temp |
-              nir_var_mem_shared | nir_var_mem_global,
+                 nir_var_shader_temp | nir_var_function_temp |
+                 nir_var_mem_shared | nir_var_mem_global,
               glsl_get_cl_type_size_align);
 
    struct brw_nir_compiler_opts opts = {};
    brw_preprocess_nir(compiler, nir, &opts);
 
    int max_arg_idx = -1;
-   nir_foreach_uniform_variable(var, nir) {
+   nir_foreach_uniform_variable (var, nir) {
       assert(var->data.location < 256);
       max_arg_idx = MAX2(max_arg_idx, var->data.location);
    }
@@ -373,7 +373,7 @@ brw_kernel_from_spirv(struct brw_compiler *compiler,
       rzalloc_array(mem_ctx, struct brw_kernel_arg_desc, kernel->arg_count);
    kernel->args = args;
 
-   nir_foreach_uniform_variable(var, nir) {
+   nir_foreach_uniform_variable (var, nir) {
       struct brw_kernel_arg_desc arg_desc = {
          .offset = var->data.driver_location,
          .size = glsl_get_explicit_size(var->type, false),
@@ -394,7 +394,7 @@ brw_kernel_from_spirv(struct brw_compiler *compiler,
    nir->info.shared_size = 0;
    NIR_PASS_V(nir, nir_lower_vars_to_explicit_types,
               nir_var_shader_temp | nir_var_function_temp |
-              nir_var_mem_shared | nir_var_mem_global | nir_var_mem_constant,
+                 nir_var_mem_shared | nir_var_mem_global | nir_var_mem_constant,
               glsl_get_cl_type_size_align);
    if (nir->constant_data_size > 0) {
       assert(nir->constant_data == NULL);
@@ -406,7 +406,7 @@ brw_kernel_from_spirv(struct brw_compiler *compiler,
 
    if (INTEL_DEBUG(DEBUG_CS)) {
       /* Re-index SSA defs so we print more sensible numbers. */
-      nir_foreach_function_impl(impl, nir) {
+      nir_foreach_function_impl (impl, nir) {
          nir_index_ssa_defs(impl);
       }
 
@@ -424,7 +424,7 @@ brw_kernel_from_spirv(struct brw_compiler *compiler,
 
    NIR_PASS_V(nir, nir_lower_explicit_io,
               nir_var_shader_temp | nir_var_function_temp |
-              nir_var_mem_shared | nir_var_mem_global,
+                 nir_var_mem_shared | nir_var_mem_global,
               nir_address_format_62bit_generic);
 
    NIR_PASS_V(nir, nir_lower_convert_alu_types, NULL);
@@ -432,7 +432,7 @@ brw_kernel_from_spirv(struct brw_compiler *compiler,
    NIR_PASS_V(nir, brw_nir_lower_cs_intrinsics, devinfo, NULL);
    NIR_PASS_V(nir, lower_kernel_intrinsics);
 
-   struct brw_cs_prog_key key = { };
+   struct brw_cs_prog_key key = {};
 
    memset(&kernel->prog_data, 0, sizeof(kernel->prog_data));
    kernel->prog_data.base.nr_params = DIV_ROUND_UP(nir->num_uniforms, 4);

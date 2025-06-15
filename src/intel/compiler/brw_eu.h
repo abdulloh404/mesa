@@ -24,10 +24,10 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #pragma once
 
@@ -52,33 +52,32 @@ struct disasm_info;
 
 struct brw_insn_state {
    /* One of BRW_EXECUTE_* */
-   unsigned exec_size:3;
+   unsigned exec_size : 3;
 
    /* Group in units of channels */
-   unsigned group:5;
+   unsigned group : 5;
 
    /* One of BRW_MASK_* */
-   unsigned mask_control:1;
+   unsigned mask_control : 1;
 
    /* Scheduling info for Gfx12+ */
    struct tgl_swsb swsb;
 
-   bool saturate:1;
+   bool saturate : 1;
 
    /* One of BRW_ALIGN_* */
-   unsigned access_mode:1;
+   unsigned access_mode : 1;
 
    /* One of BRW_PREDICATE_* */
-   enum brw_predicate predicate:4;
+   enum brw_predicate predicate : 4;
 
-   bool pred_inv:1;
+   bool pred_inv : 1;
 
    /* Flag subreg.  Bottom bit is subreg, top bit is reg */
-   unsigned flag_subreg:2;
+   unsigned flag_subreg : 2;
 
-   bool acc_wr_control:1;
+   bool acc_wr_control : 1;
 };
-
 
 /* A helper for accessing the last instruction emitted.  This makes it easy
  * to set various bits on an instruction without having to create temporary
@@ -132,18 +131,18 @@ struct brw_label {
    struct brw_label *next;
 };
 
-void brw_pop_insn_state( struct brw_codegen *p );
-void brw_push_insn_state( struct brw_codegen *p );
+void brw_pop_insn_state(struct brw_codegen *p);
+void brw_push_insn_state(struct brw_codegen *p);
 unsigned brw_get_default_exec_size(struct brw_codegen *p);
 unsigned brw_get_default_group(struct brw_codegen *p);
 unsigned brw_get_default_access_mode(struct brw_codegen *p);
 struct tgl_swsb brw_get_default_swsb(struct brw_codegen *p);
 void brw_set_default_exec_size(struct brw_codegen *p, unsigned value);
-void brw_set_default_mask_control( struct brw_codegen *p, unsigned value );
-void brw_set_default_saturate( struct brw_codegen *p, bool enable );
-void brw_set_default_access_mode( struct brw_codegen *p, unsigned access_mode );
+void brw_set_default_mask_control(struct brw_codegen *p, unsigned value);
+void brw_set_default_saturate(struct brw_codegen *p, bool enable);
+void brw_set_default_access_mode(struct brw_codegen *p, unsigned access_mode);
 void brw_eu_inst_set_group(const struct intel_device_info *devinfo,
-                        brw_eu_inst *inst, unsigned group);
+                           brw_eu_inst *inst, unsigned group);
 void brw_set_default_group(struct brw_codegen *p, unsigned group);
 void brw_set_default_predicate_control(struct brw_codegen *p, enum brw_predicate pc);
 void brw_set_default_predicate_inverse(struct brw_codegen *p, bool predicate_inverse);
@@ -158,7 +157,7 @@ bool brw_has_uip(const struct intel_device_info *devinfo, enum opcode opcode);
 bool brw_has_branch_ctrl(const struct intel_device_info *devinfo, enum opcode opcode);
 const struct brw_shader_reloc *brw_get_shader_relocs(struct brw_codegen *p,
                                                      unsigned *num_relocs);
-const unsigned *brw_get_program( struct brw_codegen *p, unsigned *sz );
+const unsigned *brw_get_program(struct brw_codegen *p, unsigned *sz);
 
 bool brw_should_dump_shader_bin(void);
 void brw_dump_shader_bin(void *assembly, int start_offset, int end_offset,
@@ -179,23 +178,23 @@ void brw_set_src0(struct brw_codegen *p, brw_eu_inst *insn, struct brw_reg reg);
 
 /* Helpers for regular instructions:
  */
-#define ALU1(OP)				\
-brw_eu_inst *brw_##OP(struct brw_codegen *p,	\
-	      struct brw_reg dest,		\
-	      struct brw_reg src0);
+#define ALU1(OP)                                \
+   brw_eu_inst *brw_##OP(struct brw_codegen *p, \
+                         struct brw_reg dest,   \
+                         struct brw_reg src0);
 
-#define ALU2(OP)				\
-brw_eu_inst *brw_##OP(struct brw_codegen *p,	\
-	      struct brw_reg dest,		\
-	      struct brw_reg src0,		\
-	      struct brw_reg src1);
+#define ALU2(OP)                                \
+   brw_eu_inst *brw_##OP(struct brw_codegen *p, \
+                         struct brw_reg dest,   \
+                         struct brw_reg src0,   \
+                         struct brw_reg src1);
 
-#define ALU3(OP)				\
-brw_eu_inst *brw_##OP(struct brw_codegen *p,	\
-	      struct brw_reg dest,		\
-	      struct brw_reg src0,		\
-	      struct brw_reg src1,		\
-	      struct brw_reg src2);
+#define ALU3(OP)                                \
+   brw_eu_inst *brw_##OP(struct brw_codegen *p, \
+                         struct brw_reg dest,   \
+                         struct brw_reg src0,   \
+                         struct brw_reg src1,   \
+                         struct brw_reg src2);
 
 ALU1(MOV)
 ALU2(SEL)
@@ -253,7 +252,6 @@ reg_unit(const struct intel_device_info *devinfo)
    return devinfo->ver >= 20 ? 2 : 1;
 }
 
-
 /* Helpers for SEND instruction:
  */
 
@@ -287,8 +285,7 @@ brw_message_desc_rlen(const struct intel_device_info *devinfo, uint32_t desc)
 }
 
 static inline bool
-brw_message_desc_header_present(ASSERTED
-                                const struct intel_device_info *devinfo,
+brw_message_desc_header_present(ASSERTED const struct intel_device_info *devinfo,
                                 uint32_t desc)
 {
    return GET_BITS(desc, 19, 19);
@@ -299,18 +296,14 @@ brw_message_ex_desc(const struct intel_device_info *devinfo,
                     unsigned ex_msg_length)
 {
    assert(ex_msg_length % reg_unit(devinfo) == 0);
-   return devinfo->ver >= 20 ?
-      SET_BITS(ex_msg_length / reg_unit(devinfo), 10, 6) :
-      SET_BITS(ex_msg_length / reg_unit(devinfo), 9, 6);
+   return devinfo->ver >= 20 ? SET_BITS(ex_msg_length / reg_unit(devinfo), 10, 6) : SET_BITS(ex_msg_length / reg_unit(devinfo), 9, 6);
 }
 
 static inline unsigned
 brw_message_ex_desc_ex_mlen(const struct intel_device_info *devinfo,
                             uint32_t ex_desc)
 {
-   return devinfo->ver >= 20 ?
-      GET_BITS(ex_desc, 10, 6) * reg_unit(devinfo) :
-      GET_BITS(ex_desc, 9, 6) * reg_unit(devinfo);
+   return devinfo->ver >= 20 ? GET_BITS(ex_desc, 10, 6) * reg_unit(devinfo) : GET_BITS(ex_desc, 9, 6) * reg_unit(devinfo);
 }
 
 static inline uint32_t
@@ -382,8 +375,7 @@ brw_sampler_desc(const struct intel_device_info *devinfo,
 }
 
 static inline unsigned
-brw_sampler_desc_binding_table_index(UNUSED
-                                     const struct intel_device_info *devinfo,
+brw_sampler_desc_binding_table_index(UNUSED const struct intel_device_info *devinfo,
                                      uint32_t desc)
 {
    return GET_BITS(desc, 7, 0);
@@ -581,12 +573,12 @@ brw_dp_untyped_surface_rw_desc(const struct intel_device_info *devinfo,
    assert(exec_size <= 8 || exec_size == 16);
 
    const unsigned msg_type =
-      write ? HSW_DATAPORT_DC_PORT1_UNTYPED_SURFACE_WRITE :
-              HSW_DATAPORT_DC_PORT1_UNTYPED_SURFACE_READ;
+      write ? HSW_DATAPORT_DC_PORT1_UNTYPED_SURFACE_WRITE : HSW_DATAPORT_DC_PORT1_UNTYPED_SURFACE_READ;
 
    /* See also MDC_SM3 in the SKL PRM Vol 2d. */
    const unsigned simd_mode = exec_size == 0 ? 0 : /* SIMD4x2 */
-                              exec_size <= 8 ? 2 : 1;
+                                 exec_size <= 8 ? 2
+                                                : 1;
 
    const unsigned msg_control =
       SET_BITS(brw_mdc_cmask(num_channels), 3, 0) |
@@ -619,8 +611,7 @@ brw_dp_byte_scattered_rw_desc(const struct intel_device_info *devinfo,
    assert(exec_size <= 8 || exec_size == 16);
 
    const unsigned msg_type =
-      write ? HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_WRITE :
-              HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_READ;
+      write ? HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_WRITE : HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_READ;
 
    assert(exec_size > 0);
    const unsigned msg_control =
@@ -638,8 +629,7 @@ brw_dp_dword_scattered_rw_desc(const struct intel_device_info *devinfo,
    assert(exec_size == 8 || exec_size == 16);
 
    const unsigned msg_type =
-      write ? GFX6_DATAPORT_WRITE_MESSAGE_DWORD_SCATTERED_WRITE :
-              GFX7_DATAPORT_DC_DWORD_SCATTERED_READ;
+      write ? GFX6_DATAPORT_WRITE_MESSAGE_DWORD_SCATTERED_WRITE : GFX7_DATAPORT_DC_DWORD_SCATTERED_READ;
 
    const unsigned msg_control =
       SET_BITS(1, 1, 1) | /* Legacy SIMD Mode */
@@ -658,9 +648,8 @@ brw_dp_oword_block_rw_desc(const struct intel_device_info *devinfo,
    assert(!write || align_16B);
 
    const unsigned msg_type =
-      write ?     GFX7_DATAPORT_DC_OWORD_BLOCK_WRITE :
-      align_16B ? GFX7_DATAPORT_DC_OWORD_BLOCK_READ :
-                  GFX7_DATAPORT_DC_UNALIGNED_OWORD_BLOCK_READ;
+      write ? GFX7_DATAPORT_DC_OWORD_BLOCK_WRITE : align_16B ? GFX7_DATAPORT_DC_OWORD_BLOCK_READ
+                                                             : GFX7_DATAPORT_DC_UNALIGNED_OWORD_BLOCK_READ;
 
    const unsigned msg_control =
       SET_BITS(BRW_DATAPORT_OWORD_BLOCK_DWORDS(num_dwords), 2, 0);
@@ -677,12 +666,12 @@ brw_dp_a64_untyped_surface_rw_desc(const struct intel_device_info *devinfo,
    assert(exec_size <= 8 || exec_size == 16);
 
    unsigned msg_type =
-      write ? GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_WRITE :
-              GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_READ;
+      write ? GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_WRITE : GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_READ;
 
    /* See also MDC_SM3 in the SKL PRM Vol 2d. */
    const unsigned simd_mode = exec_size == 0 ? 0 : /* SIMD4x2 */
-                              exec_size <= 8 ? 2 : 1;
+                                 exec_size <= 8 ? 2
+                                                : 1;
 
    const unsigned msg_control =
       SET_BITS(brw_mdc_cmask(num_channels), 3, 0) |
@@ -702,8 +691,7 @@ brw_dp_a64_oword_block_rw_desc(const struct intel_device_info *devinfo,
    assert(!write || align_16B);
 
    unsigned msg_type =
-      write ? GFX9_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_WRITE :
-              GFX9_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_READ;
+      write ? GFX9_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_WRITE : GFX9_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_READ;
 
    unsigned msg_control =
       SET_BITS(!align_16B, 4, 3) |
@@ -721,10 +709,14 @@ static inline uint32_t
 brw_mdc_a64_ds(unsigned elems)
 {
    switch (elems) {
-   case 1:  return 0;
-   case 2:  return 1;
-   case 4:  return 2;
-   case 8:  return 3;
+   case 1:
+      return 0;
+   case 2:
+      return 1;
+   case 4:
+      return 2;
+   case 8:
+      return 3;
    default:
       unreachable("Unsupported elmeent count for A64 scattered message");
    }
@@ -739,8 +731,7 @@ brw_dp_a64_byte_scattered_rw_desc(const struct intel_device_info *devinfo,
    assert(exec_size <= 8 || exec_size == 16);
 
    unsigned msg_type =
-      write ? GFX8_DATAPORT_DC_PORT1_A64_SCATTERED_WRITE :
-              GFX9_DATAPORT_DC_PORT1_A64_SCATTERED_READ;
+      write ? GFX8_DATAPORT_DC_PORT1_A64_SCATTERED_WRITE : GFX9_DATAPORT_DC_PORT1_A64_SCATTERED_READ;
 
    const unsigned msg_control =
       SET_BITS(GFX8_A64_SCATTERED_SUBTYPE_BYTE, 1, 0) |
@@ -762,9 +753,7 @@ brw_dp_a64_untyped_atomic_desc(const struct intel_device_info *devinfo,
    assert(bit_size == 16 || bit_size == 32 || bit_size == 64);
    assert(devinfo->ver >= 12 || bit_size >= 32);
 
-   const unsigned msg_type = bit_size == 16 ?
-      GFX12_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_HALF_INT_OP :
-      GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_OP;
+   const unsigned msg_type = bit_size == 16 ? GFX12_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_HALF_INT_OP : GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_OP;
 
    const unsigned msg_control =
       SET_BITS(atomic_op, 3, 0) |
@@ -787,9 +776,7 @@ brw_dp_a64_untyped_atomic_float_desc(const struct intel_device_info *devinfo,
    assert(devinfo->ver >= 12 || bit_size == 32);
 
    assert(exec_size > 0);
-   const unsigned msg_type = bit_size == 32 ?
-      GFX9_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_FLOAT_OP :
-      GFX12_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_HALF_FLOAT_OP;
+   const unsigned msg_type = bit_size == 32 ? GFX9_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_FLOAT_OP : GFX12_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_HALF_FLOAT_OP;
 
    const unsigned msg_control =
       SET_BITS(atomic_op, 1, 0) |
@@ -810,8 +797,7 @@ brw_dp_typed_atomic_desc(const struct intel_device_info *devinfo,
    assert(exec_group % 8 == 0);
 
    const unsigned msg_type =
-      exec_size == 0 ? HSW_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP_SIMD4X2 :
-                       HSW_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP;
+      exec_size == 0 ? HSW_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP_SIMD4X2 : HSW_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP;
 
    const bool high_sample_mask = (exec_group / 8) % 2 == 1;
 
@@ -837,12 +823,11 @@ brw_dp_typed_surface_rw_desc(const struct intel_device_info *devinfo,
    assert(exec_size <= 8);
 
    const unsigned msg_type =
-      write ? HSW_DATAPORT_DC_PORT1_TYPED_SURFACE_WRITE :
-              HSW_DATAPORT_DC_PORT1_TYPED_SURFACE_READ;
+      write ? HSW_DATAPORT_DC_PORT1_TYPED_SURFACE_WRITE : HSW_DATAPORT_DC_PORT1_TYPED_SURFACE_READ;
 
    /* See also MDC_SG3 in the SKL PRM Vol 2d. */
    const unsigned slot_group = exec_size == 0 ? 0 : /* SIMD4x2 */
-                               1 + ((exec_group / 8) % 2);
+                                  1 + ((exec_group / 8) % 2);
 
    const unsigned msg_control =
       SET_BITS(brw_mdc_cmask(num_channels), 3, 0) |
@@ -998,7 +983,7 @@ lsc_opcode_is_atomic_float(enum lsc_opcode opcode)
 static inline unsigned
 lsc_op_num_data_values(unsigned _op)
 {
-   enum lsc_opcode op = (enum lsc_opcode) _op;
+   enum lsc_opcode op = (enum lsc_opcode)_op;
 
    switch (op) {
    case LSC_OP_ATOMIC_CMPXCHG:
@@ -1020,7 +1005,7 @@ lsc_op_num_data_values(unsigned _op)
 static inline unsigned
 lsc_op_to_legacy_atomic(unsigned _op)
 {
-   enum lsc_opcode op = (enum lsc_opcode) _op;
+   enum lsc_opcode op = (enum lsc_opcode)_op;
 
    switch (op) {
    case LSC_OP_ATOMIC_INC:
@@ -1098,9 +1083,12 @@ static inline uint32_t
 lsc_addr_size_bytes(enum lsc_addr_size addr_size)
 {
    switch (addr_size) {
-   case LSC_ADDR_SIZE_A16: return 2;
-   case LSC_ADDR_SIZE_A32: return 4;
-   case LSC_ADDR_SIZE_A64: return 8;
+   case LSC_ADDR_SIZE_A16:
+      return 2;
+   case LSC_ADDR_SIZE_A32:
+      return 4;
+   case LSC_ADDR_SIZE_A64:
+      return 8;
    default:
       unreachable("Unsupported address size.");
    }
@@ -1110,14 +1098,22 @@ static inline uint32_t
 lsc_vector_length(enum lsc_vect_size vect_size)
 {
    switch (vect_size) {
-   case LSC_VECT_SIZE_V1: return 1;
-   case LSC_VECT_SIZE_V2: return 2;
-   case LSC_VECT_SIZE_V3: return 3;
-   case LSC_VECT_SIZE_V4: return 4;
-   case LSC_VECT_SIZE_V8: return 8;
-   case LSC_VECT_SIZE_V16: return 16;
-   case LSC_VECT_SIZE_V32: return 32;
-   case LSC_VECT_SIZE_V64: return 64;
+   case LSC_VECT_SIZE_V1:
+      return 1;
+   case LSC_VECT_SIZE_V2:
+      return 2;
+   case LSC_VECT_SIZE_V3:
+      return 3;
+   case LSC_VECT_SIZE_V4:
+      return 4;
+   case LSC_VECT_SIZE_V8:
+      return 8;
+   case LSC_VECT_SIZE_V16:
+      return 16;
+   case LSC_VECT_SIZE_V32:
+      return 32;
+   case LSC_VECT_SIZE_V64:
+      return 64;
    default:
       unreachable("Unsupported size of vector");
    }
@@ -1126,15 +1122,23 @@ lsc_vector_length(enum lsc_vect_size vect_size)
 static inline enum lsc_vect_size
 lsc_vect_size(unsigned vect_size)
 {
-   switch(vect_size) {
-   case 1:  return LSC_VECT_SIZE_V1;
-   case 2:  return LSC_VECT_SIZE_V2;
-   case 3:  return LSC_VECT_SIZE_V3;
-   case 4:  return LSC_VECT_SIZE_V4;
-   case 8:  return LSC_VECT_SIZE_V8;
-   case 16: return LSC_VECT_SIZE_V16;
-   case 32: return LSC_VECT_SIZE_V32;
-   case 64: return LSC_VECT_SIZE_V64;
+   switch (vect_size) {
+   case 1:
+      return LSC_VECT_SIZE_V1;
+   case 2:
+      return LSC_VECT_SIZE_V2;
+   case 3:
+      return LSC_VECT_SIZE_V3;
+   case 4:
+      return LSC_VECT_SIZE_V4;
+   case 8:
+      return LSC_VECT_SIZE_V8;
+   case 16:
+      return LSC_VECT_SIZE_V16;
+   case 32:
+      return LSC_VECT_SIZE_V32;
+   case 64:
+      return LSC_VECT_SIZE_V64;
    default:
       unreachable("Unsupported vector size for dataport");
    }
@@ -1156,8 +1160,7 @@ lsc_msg_desc(const struct intel_device_info *devinfo,
       SET_BITS(addr_sz, 8, 7) |
       SET_BITS(data_sz, 11, 9) |
       SET_BITS(transpose, 15, 15) |
-      (devinfo->ver >= 20 ? SET_BITS(cache_ctrl, 19, 16) :
-                            SET_BITS(cache_ctrl, 19, 17)) |
+      (devinfo->ver >= 20 ? SET_BITS(cache_ctrl, 19, 16) : SET_BITS(cache_ctrl, 19, 17)) |
       SET_BITS(addr_type, 30, 29);
 
    if (lsc_opcode_has_cmask(opcode))
@@ -1173,7 +1176,7 @@ lsc_msg_desc_opcode(UNUSED const struct intel_device_info *devinfo,
                     uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_opcode) GET_BITS(desc, 5, 0);
+   return (enum lsc_opcode)GET_BITS(desc, 5, 0);
 }
 
 static inline enum lsc_addr_size
@@ -1181,7 +1184,7 @@ lsc_msg_desc_addr_size(UNUSED const struct intel_device_info *devinfo,
                        uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_addr_size) GET_BITS(desc, 8, 7);
+   return (enum lsc_addr_size)GET_BITS(desc, 8, 7);
 }
 
 static inline enum lsc_data_size
@@ -1189,7 +1192,7 @@ lsc_msg_desc_data_size(UNUSED const struct intel_device_info *devinfo,
                        uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_data_size) GET_BITS(desc, 11, 9);
+   return (enum lsc_data_size)GET_BITS(desc, 11, 9);
 }
 
 static inline enum lsc_vect_size
@@ -1198,7 +1201,7 @@ lsc_msg_desc_vect_size(UNUSED const struct intel_device_info *devinfo,
 {
    assert(devinfo->has_lsc);
    assert(!lsc_opcode_has_cmask(lsc_msg_desc_opcode(devinfo, desc)));
-   return (enum lsc_vect_size) GET_BITS(desc, 14, 12);
+   return (enum lsc_vect_size)GET_BITS(desc, 14, 12);
 }
 
 static inline enum lsc_cmask
@@ -1207,7 +1210,7 @@ lsc_msg_desc_cmask(UNUSED const struct intel_device_info *devinfo,
 {
    assert(devinfo->has_lsc);
    assert(lsc_opcode_has_cmask(lsc_msg_desc_opcode(devinfo, desc)));
-   return (enum lsc_cmask) GET_BITS(desc, 15, 12);
+   return (enum lsc_cmask)GET_BITS(desc, 15, 12);
 }
 
 static inline bool
@@ -1231,7 +1234,8 @@ lsc_msg_dest_len(const struct intel_device_info *devinfo,
                  enum lsc_data_size data_sz, unsigned n)
 {
    return DIV_ROUND_UP(lsc_data_size_bytes(data_sz) * n,
-                       reg_unit(devinfo) * REG_SIZE) * reg_unit(devinfo);
+                       reg_unit(devinfo) * REG_SIZE) *
+          reg_unit(devinfo);
 }
 
 static inline unsigned
@@ -1239,7 +1243,8 @@ lsc_msg_addr_len(const struct intel_device_info *devinfo,
                  enum lsc_addr_size addr_sz, unsigned n)
 {
    return DIV_ROUND_UP(lsc_addr_size_bytes(addr_sz) * n,
-                       reg_unit(devinfo) * REG_SIZE) * reg_unit(devinfo);
+                       reg_unit(devinfo) * REG_SIZE) *
+          reg_unit(devinfo);
 }
 
 static inline enum lsc_addr_surface_type
@@ -1247,7 +1252,7 @@ lsc_msg_desc_addr_type(UNUSED const struct intel_device_info *devinfo,
                        uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_addr_surface_type) GET_BITS(desc, 30, 29);
+   return (enum lsc_addr_surface_type)GET_BITS(desc, 30, 29);
 }
 
 static inline uint32_t
@@ -1275,7 +1280,7 @@ lsc_fence_msg_desc_scope(UNUSED const struct intel_device_info *devinfo,
                          uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_fence_scope) GET_BITS(desc, 11, 9);
+   return (enum lsc_fence_scope)GET_BITS(desc, 11, 9);
 }
 
 static inline enum lsc_flush_type
@@ -1283,7 +1288,7 @@ lsc_fence_msg_desc_flush_type(UNUSED const struct intel_device_info *devinfo,
                               uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_flush_type) GET_BITS(desc, 14, 12);
+   return (enum lsc_flush_type)GET_BITS(desc, 14, 12);
 }
 
 static inline enum lsc_backup_fence_routing
@@ -1291,7 +1296,7 @@ lsc_fence_msg_desc_backup_routing(UNUSED const struct intel_device_info *devinfo
                                   uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_backup_fence_routing) GET_BITS(desc, 18, 18);
+   return (enum lsc_backup_fence_routing)GET_BITS(desc, 18, 18);
 }
 
 static inline uint32_t
@@ -1299,7 +1304,7 @@ lsc_bti_ex_desc(const struct intel_device_info *devinfo, unsigned bti)
 {
    assert(devinfo->has_lsc);
    return SET_BITS(bti, 31, 24) |
-          SET_BITS(0, 23, 12);  /* base offset */
+          SET_BITS(0, 23, 12); /* base offset */
 }
 
 static inline unsigned
@@ -1430,11 +1435,16 @@ translate_systolic_depth(unsigned d)
 {
    /* Could also return (ffs(d) - 1) & 3. */
    switch (d) {
-   case 2:  return BRW_SYSTOLIC_DEPTH_2;
-   case 4:  return BRW_SYSTOLIC_DEPTH_4;
-   case 8:  return BRW_SYSTOLIC_DEPTH_8;
-   case 16: return BRW_SYSTOLIC_DEPTH_16;
-   default: unreachable("Invalid systolic depth.");
+   case 2:
+      return BRW_SYSTOLIC_DEPTH_2;
+   case 4:
+      return BRW_SYSTOLIC_DEPTH_4;
+   case 8:
+      return BRW_SYSTOLIC_DEPTH_8;
+   case 16:
+      return BRW_SYSTOLIC_DEPTH_16;
+   default:
+      unreachable("Invalid systolic depth.");
    }
 }
 
@@ -1466,10 +1476,10 @@ brw_send_indirect_split_message(struct brw_codegen *p,
                                 bool gather);
 
 void gfx6_math(struct brw_codegen *p,
-	       struct brw_reg dest,
-	       unsigned function,
-	       struct brw_reg src0,
-	       struct brw_reg src1);
+               struct brw_reg dest,
+               unsigned function,
+               struct brw_reg src0,
+               struct brw_reg src1);
 
 /**
  * Return the generation-specific jump distance scaling factor.
@@ -1508,7 +1518,7 @@ brw_eu_inst *brw_HALT(struct brw_codegen *p);
 /* Forward jumps:
  */
 brw_eu_inst *brw_JMPI(struct brw_codegen *p, struct brw_reg index,
-                   unsigned predicate_control);
+                      unsigned predicate_control);
 
 void brw_NOP(struct brw_codegen *p);
 
@@ -1520,10 +1530,10 @@ void brw_SYNC(struct brw_codegen *p, enum tgl_sync_function func);
  * taken from src0:
  */
 void brw_CMP(struct brw_codegen *p,
-	     struct brw_reg dest,
-	     unsigned conditional,
-	     struct brw_reg src0,
-	     struct brw_reg src1);
+             struct brw_reg dest,
+             unsigned conditional,
+             struct brw_reg src0,
+             struct brw_reg src1);
 
 void brw_CMPN(struct brw_codegen *p,
               struct brw_reg dest,
@@ -1532,8 +1542,8 @@ void brw_CMPN(struct brw_codegen *p,
               struct brw_reg src1);
 
 brw_eu_inst *brw_DPAS(struct brw_codegen *p, enum gfx12_systolic_depth sdepth,
-                   unsigned rcount, struct brw_reg dest, struct brw_reg src0,
-                   struct brw_reg src1, struct brw_reg src2);
+                      unsigned rcount, struct brw_reg dest, struct brw_reg src0,
+                      struct brw_reg src1, struct brw_reg src2);
 
 void
 brw_broadcast(struct brw_codegen *p,

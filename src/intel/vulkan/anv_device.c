@@ -58,12 +58,12 @@ static void
 anv_device_init_border_colors(struct anv_device *device)
 {
    static const struct gfx8_border_color border_colors[] = {
-      [VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK] =  { .float32 = { 0.0, 0.0, 0.0, 0.0 } },
-      [VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK] =       { .float32 = { 0.0, 0.0, 0.0, 1.0 } },
-      [VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE] =       { .float32 = { 1.0, 1.0, 1.0, 1.0 } },
-      [VK_BORDER_COLOR_INT_TRANSPARENT_BLACK] =    { .uint32 = { 0, 0, 0, 0 } },
-      [VK_BORDER_COLOR_INT_OPAQUE_BLACK] =         { .uint32 = { 0, 0, 0, 1 } },
-      [VK_BORDER_COLOR_INT_OPAQUE_WHITE] =         { .uint32 = { 1, 1, 1, 1 } },
+      [VK_BORDER_COLOR_FLOAT_TRANSPARENT_BLACK] = {.float32 = {0.0, 0.0, 0.0, 0.0}},
+      [VK_BORDER_COLOR_FLOAT_OPAQUE_BLACK] = {.float32 = {0.0, 0.0, 0.0, 1.0}},
+      [VK_BORDER_COLOR_FLOAT_OPAQUE_WHITE] = {.float32 = {1.0, 1.0, 1.0, 1.0}},
+      [VK_BORDER_COLOR_INT_TRANSPARENT_BLACK] = {.uint32 = {0, 0, 0, 0}},
+      [VK_BORDER_COLOR_INT_OPAQUE_BLACK] = {.uint32 = {0, 0, 0, 1}},
+      [VK_BORDER_COLOR_INT_OPAQUE_WHITE] = {.uint32 = {1, 1, 1, 1}},
    };
 
    device->border_colors =
@@ -99,10 +99,11 @@ get_bo_from_pool(struct intel_batch_decode_bo *ret,
                  struct anv_block_pool *pool,
                  uint64_t address)
 {
-   anv_block_pool_foreach_bo(bo, pool) {
+   anv_block_pool_foreach_bo(bo, pool)
+   {
       uint64_t bo_address = intel_48b_address(bo->offset);
       if (address >= bo_address && address < (bo_address + bo->size)) {
-         *ret = (struct intel_batch_decode_bo) {
+         *ret = (struct intel_batch_decode_bo){
             .addr = bo_address,
             .size = bo->size,
             .map = bo->map,
@@ -143,15 +144,16 @@ decode_get_bo(void *v_batch, bool ppgtt, uint64_t address)
       return ret_bo;
 
    if (!device->cmd_buffer_being_decoded)
-      return (struct intel_batch_decode_bo) { };
+      return (struct intel_batch_decode_bo){};
 
    struct anv_batch_bo **bbo;
-   u_vector_foreach(bbo, &device->cmd_buffer_being_decoded->seen_bbos) {
+   u_vector_foreach(bbo, &device->cmd_buffer_being_decoded->seen_bbos)
+   {
       /* The decoder zeroes out the top 16 bits, so we need to as well */
       uint64_t bo_address = (*bbo)->bo->offset & (~0ull >> 16);
 
       if (address >= bo_address && address < bo_address + (*bbo)->bo->size) {
-         return (struct intel_batch_decode_bo) {
+         return (struct intel_batch_decode_bo){
             .addr = bo_address,
             .size = (*bbo)->bo->size,
             .map = (*bbo)->bo->map,
@@ -169,7 +171,7 @@ decode_get_bo(void *v_batch, bool ppgtt, uint64_t address)
             assert(bo->refcount > 0);
             bo_address = bo->offset & (~0ull >> 16);
             if (address >= bo_address && address < bo_address + bo->size) {
-               return (struct intel_batch_decode_bo) {
+               return (struct intel_batch_decode_bo){
                   .addr = bo_address,
                   .size = bo->size,
                   .map = bo->map,
@@ -179,7 +181,7 @@ decode_get_bo(void *v_batch, bool ppgtt, uint64_t address)
       }
    }
 
-   return (struct intel_batch_decode_bo) { };
+   return (struct intel_batch_decode_bo){};
 }
 
 struct intel_aux_map_buffer {
@@ -194,7 +196,7 @@ intel_aux_map_buffer_alloc(void *driver_ctx, uint32_t size)
    if (!buf)
       return NULL;
 
-   struct anv_device *device = (struct anv_device*)driver_ctx;
+   struct anv_device *device = (struct anv_device *)driver_ctx;
 
    struct anv_state_pool *pool = &device->aux_tt_pool;
    buf->state = anv_state_pool_alloc(pool, size, size);
@@ -209,8 +211,8 @@ intel_aux_map_buffer_alloc(void *driver_ctx, uint32_t size)
 static void
 intel_aux_map_buffer_free(void *driver_ctx, struct intel_buffer *buffer)
 {
-   struct intel_aux_map_buffer *buf = (struct intel_aux_map_buffer*)buffer;
-   struct anv_device *device = (struct anv_device*)driver_ctx;
+   struct intel_aux_map_buffer *buf = (struct intel_aux_map_buffer *)buffer;
+   struct anv_device *device = (struct anv_device *)driver_ctx;
    struct anv_state_pool *pool = &device->aux_tt_pool;
    anv_state_pool_free(pool, buf->state);
    free(buf);
@@ -306,11 +308,12 @@ anv_device_finish_trtt(struct anv_device *device)
    vk_free(&device->vk.alloc, trtt->page_table_bos);
 }
 
-VkResult anv_CreateDevice(
-    VkPhysicalDevice                            physicalDevice,
-    const VkDeviceCreateInfo*                   pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkDevice*                                   pDevice)
+VkResult
+anv_CreateDevice(
+   VkPhysicalDevice physicalDevice,
+   const VkDeviceCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkDevice *pDevice)
 {
    anv_wait_for_attach();
    ANV_FROM_HANDLE(anv_physical_device, physical_device, physicalDevice);
@@ -369,13 +372,12 @@ VkResult anv_CreateDevice(
       override_initial_entrypoints = false;
    }
    vk_device_dispatch_table_from_entrypoints(&dispatch_table,
-      anv_genX(&physical_device->info, device_entrypoints),
-      override_initial_entrypoints);
+                                             anv_genX(&physical_device->info, device_entrypoints),
+                                             override_initial_entrypoints);
    vk_device_dispatch_table_from_entrypoints(&dispatch_table,
-      &anv_device_entrypoints, false);
+                                             &anv_device_entrypoints, false);
    vk_device_dispatch_table_from_entrypoints(&dispatch_table,
-      &wsi_device_entrypoints, false);
-
+                                             &wsi_device_entrypoints, false);
 
    result = vk_device_init(&device->vk, &physical_device->vk,
                            &dispatch_table, pCreateInfo, pAllocator);
@@ -527,22 +529,21 @@ VkResult anv_CreateDevice(
     * get the correct offsets in the anv_states that get allocated from it.
     */
    result = anv_state_pool_init(&device->general_state_pool, device,
-                                &(struct anv_state_pool_params) {
-                                   .name         = "general pool",
+                                &(struct anv_state_pool_params){
+                                   .name = "general pool",
                                    .base_address = 0,
                                    .start_offset = device->physical->va.general_state_pool.addr,
-                                   .block_size   = 16384,
-                                   .max_size     = device->physical->va.general_state_pool.size
-                                });
+                                   .block_size = 16384,
+                                   .max_size = device->physical->va.general_state_pool.size});
    if (result != VK_SUCCESS)
       goto fail_batch_bo_pool;
 
    result = anv_state_pool_init(&device->dynamic_state_pool, device,
-                                &(struct anv_state_pool_params) {
-                                   .name         = "dynamic pool",
+                                &(struct anv_state_pool_params){
+                                   .name = "dynamic pool",
                                    .base_address = device->physical->va.dynamic_state_pool.addr,
-                                   .block_size   = 16384,
-                                   .max_size     = device->physical->va.dynamic_state_pool.size,
+                                   .block_size = 16384,
+                                   .max_size = device->physical->va.dynamic_state_pool.size,
                                 });
    if (result != VK_SUCCESS)
       goto fail_general_state_pool;
@@ -561,11 +562,11 @@ VkResult anv_CreateDevice(
       goto fail_dynamic_state_pool;
 
    result = anv_state_pool_init(&device->instruction_state_pool, device,
-                                &(struct anv_state_pool_params) {
-                                   .name         = "instruction pool",
+                                &(struct anv_state_pool_params){
+                                   .name = "instruction pool",
                                    .base_address = device->physical->va.instruction_state_pool.addr,
-                                   .block_size   = 16384,
-                                   .max_size     = device->physical->va.instruction_state_pool.size,
+                                   .block_size = 16384,
+                                   .max_size = device->physical->va.instruction_state_pool.size,
                                 });
    if (result != VK_SUCCESS)
       goto fail_custom_border_color_pool;
@@ -575,30 +576,30 @@ VkResult anv_CreateDevice(
        * surface state pool.
        */
       result = anv_state_pool_init(&device->scratch_surface_state_pool, device,
-                                   &(struct anv_state_pool_params) {
-                                      .name         = "scratch surface state pool",
+                                   &(struct anv_state_pool_params){
+                                      .name = "scratch surface state pool",
                                       .base_address = device->physical->va.scratch_surface_state_pool.addr,
-                                      .block_size   = 4096,
-                                      .max_size     = device->physical->va.scratch_surface_state_pool.size,
+                                      .block_size = 4096,
+                                      .max_size = device->physical->va.scratch_surface_state_pool.size,
                                    });
       if (result != VK_SUCCESS)
          goto fail_instruction_state_pool;
 
       result = anv_state_pool_init(&device->internal_surface_state_pool, device,
-                                   &(struct anv_state_pool_params) {
-                                      .name         = "internal surface state pool",
+                                   &(struct anv_state_pool_params){
+                                      .name = "internal surface state pool",
                                       .base_address = device->physical->va.internal_surface_state_pool.addr,
                                       .start_offset = device->physical->va.scratch_surface_state_pool.size,
-                                      .block_size   = 4096,
-                                      .max_size     = device->physical->va.internal_surface_state_pool.size,
+                                      .block_size = 4096,
+                                      .max_size = device->physical->va.internal_surface_state_pool.size,
                                    });
    } else {
       result = anv_state_pool_init(&device->internal_surface_state_pool, device,
-                                   &(struct anv_state_pool_params) {
-                                      .name         = "internal surface state pool",
+                                   &(struct anv_state_pool_params){
+                                      .name = "internal surface state pool",
                                       .base_address = device->physical->va.internal_surface_state_pool.addr,
-                                      .block_size   = 4096,
-                                      .max_size     = device->physical->va.internal_surface_state_pool.size,
+                                      .block_size = 4096,
+                                      .max_size = device->physical->va.internal_surface_state_pool.size,
                                    });
    }
    if (result != VK_SUCCESS)
@@ -606,11 +607,11 @@ VkResult anv_CreateDevice(
 
    if (device->physical->indirect_descriptors) {
       result = anv_state_pool_init(&device->bindless_surface_state_pool, device,
-                                   &(struct anv_state_pool_params) {
-                                      .name         = "bindless surface state pool",
+                                   &(struct anv_state_pool_params){
+                                      .name = "bindless surface state pool",
                                       .base_address = device->physical->va.bindless_surface_state_pool.addr,
-                                      .block_size   = 4096,
-                                      .max_size     = device->physical->va.bindless_surface_state_pool.size,
+                                      .block_size = 4096,
+                                      .max_size = device->physical->va.bindless_surface_state_pool.size,
                                    });
       if (result != VK_SUCCESS)
          goto fail_internal_surface_state_pool;
@@ -621,11 +622,11 @@ VkResult anv_CreateDevice(
        * table its own base address separately from surface state base.
        */
       result = anv_state_pool_init(&device->binding_table_pool, device,
-                                   &(struct anv_state_pool_params) {
-                                      .name         = "binding table pool",
+                                   &(struct anv_state_pool_params){
+                                      .name = "binding table pool",
                                       .base_address = device->physical->va.binding_table_pool.addr,
-                                      .block_size   = BINDING_TABLE_POOL_BLOCK_SIZE,
-                                      .max_size     = device->physical->va.binding_table_pool.size,
+                                      .block_size = BINDING_TABLE_POOL_BLOCK_SIZE,
+                                      .max_size = device->physical->va.binding_table_pool.size,
                                    });
    } else {
       /* The binding table should be in front of the surface states in virtual
@@ -638,12 +639,12 @@ VkResult anv_CreateDevice(
                                (int64_t)device->physical->va.internal_surface_state_pool.addr;
       assert(INT32_MIN < bt_pool_offset && bt_pool_offset < 0);
       result = anv_state_pool_init(&device->binding_table_pool, device,
-                                   &(struct anv_state_pool_params) {
-                                      .name         = "binding table pool",
+                                   &(struct anv_state_pool_params){
+                                      .name = "binding table pool",
                                       .base_address = device->physical->va.internal_surface_state_pool.addr,
                                       .start_offset = bt_pool_offset,
-                                      .block_size   = BINDING_TABLE_POOL_BLOCK_SIZE,
-                                      .max_size     = device->physical->va.internal_surface_state_pool.size,
+                                      .block_size = BINDING_TABLE_POOL_BLOCK_SIZE,
+                                      .max_size = device->physical->va.internal_surface_state_pool.size,
                                    });
    }
    if (result != VK_SUCCESS)
@@ -651,11 +652,11 @@ VkResult anv_CreateDevice(
 
    if (device->physical->indirect_descriptors) {
       result = anv_state_pool_init(&device->indirect_push_descriptor_pool, device,
-                                   &(struct anv_state_pool_params) {
-                                      .name         = "indirect push descriptor pool",
+                                   &(struct anv_state_pool_params){
+                                      .name = "indirect push descriptor pool",
                                       .base_address = device->physical->va.indirect_push_descriptor_pool.addr,
-                                      .block_size   = 4096,
-                                      .max_size     = device->physical->va.indirect_push_descriptor_pool.size,
+                                      .block_size = 4096,
+                                      .max_size = device->physical->va.indirect_push_descriptor_pool.size,
                                    });
       if (result != VK_SUCCESS)
          goto fail_binding_table_pool;
@@ -668,11 +669,11 @@ VkResult anv_CreateDevice(
        * state pool is a 1Gb carve out of the 4Gb HW heap.
        */
       result = anv_state_pool_init(&device->push_descriptor_buffer_pool, device,
-                                   &(struct anv_state_pool_params) {
-                                      .name         = "push descriptor buffer state pool",
+                                   &(struct anv_state_pool_params){
+                                      .name = "push descriptor buffer state pool",
                                       .base_address = device->physical->va.push_descriptor_buffer_pool.addr,
-                                      .block_size   = 4096,
-                                      .max_size     = device->physical->va.push_descriptor_buffer_pool.size,
+                                      .block_size = 4096,
+                                      .max_size = device->physical->va.push_descriptor_buffer_pool.size,
                                    });
       if (result != VK_SUCCESS)
          goto fail_indirect_push_descriptor_pool;
@@ -680,11 +681,11 @@ VkResult anv_CreateDevice(
 
    if (device->info->has_aux_map) {
       result = anv_state_pool_init(&device->aux_tt_pool, device,
-                                   &(struct anv_state_pool_params) {
-                                      .name         = "aux-tt pool",
+                                   &(struct anv_state_pool_params){
+                                      .name = "aux-tt pool",
                                       .base_address = device->physical->va.aux_tt_pool.addr,
-                                      .block_size   = 16384,
-                                      .max_size     = device->physical->va.aux_tt_pool.size,
+                                      .block_size = 16384,
+                                      .max_size = device->physical->va.aux_tt_pool.size,
                                    });
       if (result != VK_SUCCESS)
          goto fail_push_descriptor_buffer_pool;
@@ -697,9 +698,9 @@ VkResult anv_CreateDevice(
 
    result = anv_device_alloc_bo(device, "workaround", 8192,
                                 ANV_BO_ALLOC_CAPTURE |
-                                ANV_BO_ALLOC_HOST_COHERENT |
-                                ANV_BO_ALLOC_MAPPED |
-                                ANV_BO_ALLOC_INTERNAL,
+                                   ANV_BO_ALLOC_HOST_COHERENT |
+                                   ANV_BO_ALLOC_MAPPED |
+                                   ANV_BO_ALLOC_INTERNAL,
                                 0 /* explicit_address */,
                                 &device->workaround_bo);
    ANV_DMR_BO_ALLOC(&device->vk.base, device->workaround_bo, result);
@@ -734,7 +735,7 @@ VkResult anv_CreateDevice(
          goto fail_alloc_device_bo;
    }
 
-   struct anv_address wa_addr = (struct anv_address) {
+   struct anv_address wa_addr = (struct anv_address){
       .bo = device->workaround_bo,
    };
 
@@ -742,7 +743,8 @@ VkResult anv_CreateDevice(
                                      intel_debug_write_identifiers(
                                         device->workaround_bo->map,
                                         device->workaround_bo->size,
-                                        "Anv"), 32);
+                                        "Anv"),
+                                     32);
 
    device->rt_uuid_addr = wa_addr;
    memcpy(device->rt_uuid_addr.bo->map + device->rt_uuid_addr.offset,
@@ -766,7 +768,6 @@ VkResult anv_CreateDevice(
            device->workaround_address.offset) >= 64);
 
    device->workarounds.doom64_images = NULL;
-
 
    device->debug_frame_desc =
       intel_debug_get_identifier_block(device->workaround_bo->map,
@@ -815,7 +816,7 @@ VkResult anv_CreateDevice(
 
       n_cps_states += 1; /* Disable CPS */
 
-       /* Each of the combinaison must be replicated on all viewports */
+      /* Each of the combinaison must be replicated on all viewports */
       n_cps_states *= MAX_VIEWPORTS;
 
       device->cps_states =
@@ -878,7 +879,9 @@ VkResult anv_CreateDevice(
          goto fail_trivial_batch_bo_and_scratch_pool;
    }
 
-   struct vk_pipeline_cache_create_info pcc_info = { .weak_ref = true, };
+   struct vk_pipeline_cache_create_info pcc_info = {
+      .weak_ref = true,
+   };
    device->vk.mem_cache =
       vk_pipeline_cache_create(&device->vk, &pcc_info, NULL);
    if (!device->vk.mem_cache) {
@@ -929,7 +932,7 @@ VkResult anv_CreateDevice(
       VkCommandPoolCreateInfo pool_info = {
          .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
          .queueFamilyIndex =
-             anv_get_first_render_queue_index(device->physical),
+            anv_get_first_render_queue_index(device->physical),
       };
 
       result = vk_common_CreateCommandPool(anv_device_to_handle(device),
@@ -1028,11 +1031,11 @@ VkResult anv_CreateDevice(
 
    return VK_SUCCESS;
 
- fail_meta_device:
+fail_meta_device:
    vk_meta_device_finish(&device->vk, &device->meta_device);
- fail_utrace:
+fail_utrace:
    anv_device_utrace_finish(device);
- fail_queues:
+fail_queues:
    for (uint32_t i = 0; i < device->queue_count; i++)
       anv_queue_finish(&device->queues[i]);
    anv_device_finish_embedded_samplers(device);
@@ -1040,39 +1043,39 @@ VkResult anv_CreateDevice(
    anv_device_finish_astc_emu(device);
    anv_device_finish_internal_kernels(device);
    anv_device_finish_rt_shaders(device);
- fail_trtt:
+fail_trtt:
    anv_device_finish_trtt(device);
- fail_companion_cmd_pool:
+fail_companion_cmd_pool:
    if (device->info->verx10 >= 125) {
       vk_common_DestroyCommandPool(anv_device_to_handle(device),
                                    device->companion_rcs_cmd_pool, NULL);
    }
- fail_print:
+fail_print:
    if (INTEL_DEBUG(DEBUG_SHADER_PRINT))
       anv_device_print_fini(device);
- fail_internal_cache:
+fail_internal_cache:
    vk_pipeline_cache_destroy(device->internal_cache, NULL);
- fail_default_pipeline_cache:
+fail_default_pipeline_cache:
    vk_pipeline_cache_destroy(device->vk.mem_cache, NULL);
- fail_btd_fifo_bo:
+fail_btd_fifo_bo:
    if (ANV_SUPPORT_RT && device->info->has_ray_tracing) {
       ANV_DMR_BO_FREE(&device->vk.base, device->btd_fifo_bo);
       anv_device_release_bo(device, device->btd_fifo_bo);
    }
- fail_trivial_batch_bo_and_scratch_pool:
+fail_trivial_batch_bo_and_scratch_pool:
    anv_scratch_pool_finish(device, &device->scratch_pool);
    anv_scratch_pool_finish(device, &device->protected_scratch_pool);
- fail_trivial_batch:
+fail_trivial_batch:
    ANV_DMR_BO_FREE(&device->vk.base, device->trivial_batch_bo);
    anv_device_release_bo(device, device->trivial_batch_bo);
- fail_ray_query_bo:
+fail_ray_query_bo:
    for (unsigned i = 0; i < ARRAY_SIZE(device->ray_query_bo); i++) {
       if (device->ray_query_bo[i]) {
          ANV_DMR_BO_FREE(&device->vk.base, device->ray_query_bo[i]);
          anv_device_release_bo(device, device->ray_query_bo[i]);
       }
    }
- fail_alloc_device_bo:
+fail_alloc_device_bo:
    if (device->mem_fence_bo) {
       ANV_DMR_BO_FREE(&device->vk.base, device->mem_fence_bo);
       anv_device_release_bo(device, device->mem_fence_bo);
@@ -1083,74 +1086,75 @@ VkResult anv_CreateDevice(
    }
    ANV_DMR_BO_FREE(&device->vk.base, device->workaround_bo);
    anv_device_release_bo(device, device->workaround_bo);
- fail_surface_aux_map_pool:
+fail_surface_aux_map_pool:
    if (device->info->has_aux_map) {
       intel_aux_map_finish(device->aux_map_ctx);
       device->aux_map_ctx = NULL;
    }
- fail_aux_tt_pool:
+fail_aux_tt_pool:
    if (device->info->has_aux_map)
       anv_state_pool_finish(&device->aux_tt_pool);
- fail_push_descriptor_buffer_pool:
+fail_push_descriptor_buffer_pool:
    if (device->vk.enabled_extensions.EXT_descriptor_buffer &&
        device->info->verx10 >= 125)
       anv_state_pool_finish(&device->push_descriptor_buffer_pool);
- fail_indirect_push_descriptor_pool:
+fail_indirect_push_descriptor_pool:
    if (device->physical->indirect_descriptors)
       anv_state_pool_finish(&device->indirect_push_descriptor_pool);
- fail_binding_table_pool:
+fail_binding_table_pool:
    anv_state_pool_finish(&device->binding_table_pool);
- fail_bindless_surface_state_pool:
+fail_bindless_surface_state_pool:
    if (device->physical->indirect_descriptors)
       anv_state_pool_finish(&device->bindless_surface_state_pool);
- fail_internal_surface_state_pool:
+fail_internal_surface_state_pool:
    anv_state_pool_finish(&device->internal_surface_state_pool);
- fail_scratch_surface_state_pool:
+fail_scratch_surface_state_pool:
    if (device->info->verx10 >= 125)
       anv_state_pool_finish(&device->scratch_surface_state_pool);
- fail_instruction_state_pool:
+fail_instruction_state_pool:
    anv_state_pool_finish(&device->instruction_state_pool);
- fail_custom_border_color_pool:
+fail_custom_border_color_pool:
    anv_state_reserved_array_pool_finish(&device->custom_border_colors);
- fail_dynamic_state_pool:
+fail_dynamic_state_pool:
    anv_state_pool_finish(&device->dynamic_state_pool);
- fail_general_state_pool:
+fail_general_state_pool:
    anv_state_pool_finish(&device->general_state_pool);
- fail_batch_bo_pool:
+fail_batch_bo_pool:
    if (device->vk.enabled_extensions.KHR_acceleration_structure)
       anv_bo_pool_finish(&device->bvh_bo_pool);
    anv_bo_pool_finish(&device->batch_bo_pool);
    anv_bo_cache_finish(&device->bo_cache);
- fail_queue_cond:
+fail_queue_cond:
    pthread_cond_destroy(&device->queue_submit);
- fail_mutex:
+fail_mutex:
    pthread_mutex_destroy(&device->mutex);
 fail_slab:
    anv_slab_bo_deinit(device);
- fail_vmas:
+fail_vmas:
    util_vma_heap_finish(&device->vma_trtt);
    util_vma_heap_finish(&device->vma_dynamic_visible);
    util_vma_heap_finish(&device->vma_desc);
    util_vma_heap_finish(&device->vma_hi);
    util_vma_heap_finish(&device->vma_lo);
    pthread_mutex_destroy(&device->vma_mutex);
- fail_queues_alloc:
+fail_queues_alloc:
    vk_free(&device->vk.alloc, device->queues);
- fail_context_id:
+fail_context_id:
    anv_device_destroy_context_or_vm(device);
- fail_fd:
+fail_fd:
    close(device->fd);
- fail_device:
+fail_device:
    vk_device_finish(&device->vk);
- fail_alloc:
+fail_alloc:
    vk_free(&device->vk.alloc, device);
 
    return result;
 }
 
-void anv_DestroyDevice(
-    VkDevice                                    _device,
-    const VkAllocationCallbacks*                pAllocator)
+void
+anv_DestroyDevice(
+   VkDevice _device,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -1312,9 +1316,10 @@ void anv_DestroyDevice(
    vk_free(&device->vk.alloc, device);
 }
 
-VkResult anv_EnumerateInstanceLayerProperties(
-    uint32_t*                                   pPropertyCount,
-    VkLayerProperties*                          pProperties)
+VkResult
+anv_EnumerateInstanceLayerProperties(
+   uint32_t *pPropertyCount,
+   VkLayerProperties *pProperties)
 {
    if (pProperties == NULL) {
       *pPropertyCount = 0;
@@ -1421,11 +1426,12 @@ anv_vma_free(struct anv_device *device,
    pthread_mutex_unlock(&device->vma_mutex);
 }
 
-VkResult anv_AllocateMemory(
-    VkDevice                                    _device,
-    const VkMemoryAllocateInfo*                 pAllocateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkDeviceMemory*                             pMem)
+VkResult
+anv_AllocateMemory(
+   VkDevice _device,
+   const VkMemoryAllocateInfo *pAllocateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkDeviceMemory *pMem)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    struct anv_physical_device *pdevice = device->physical;
@@ -1468,7 +1474,7 @@ VkResult anv_AllocateMemory(
    const struct wsi_memory_allocate_info *wsi_info = NULL;
    uint64_t client_address = 0;
 
-   vk_foreach_struct_const(ext, pAllocateInfo->pNext) {
+   vk_foreach_struct_const (ext, pAllocateInfo->pNext) {
       /* VK_STRUCTURE_TYPE_WSI_MEMORY_ALLOCATE_INFO_MESA isn't a real enum
        * value, so use cast to avoid compiler warn
        */
@@ -1559,9 +1565,7 @@ VkResult anv_AllocateMemory(
    if (wsi_info)
       alloc_flags |= ANV_BO_ALLOC_SCANOUT;
 
-   struct anv_image *image = dedicated_info ?
-                             anv_image_from_handle(dedicated_info->image) :
-                             NULL;
+   struct anv_image *image = dedicated_info ? anv_image_from_handle(dedicated_info->image) : NULL;
 
    if (device->info->ver >= 20 && image &&
        image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
@@ -1618,9 +1622,9 @@ VkResult anv_AllocateMemory(
    if (fd_info && fd_info->handleType) {
       /* At the moment, we support only the below handle types. */
       assert(fd_info->handleType ==
-               VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
+                VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT ||
              fd_info->handleType ==
-               VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
+                VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT);
       if (alloc_flags & ANV_BO_ALLOC_COMPRESSED) {
          /* First, when importing a compressed buffer on Xe2+, we are sure
           * about that the buffer is from a resource created with modifiers
@@ -1659,7 +1663,7 @@ VkResult anv_AllocateMemory(
          result = vk_errorf(device, VK_ERROR_INVALID_EXTERNAL_HANDLE,
                             "aligned allocationSize too large for "
                             "VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT: "
-                            "%"PRIu64"B > %"PRIu64"B",
+                            "%" PRIu64 "B > %" PRIu64 "B",
                             aligned_alloc_size, mem->bo->size);
          anv_device_release_bo(device, mem->bo);
          goto fail;
@@ -1733,7 +1737,7 @@ VkResult anv_AllocateMemory(
       }
    }
 
- success:
+success:
    mem_heap_used = p_atomic_add_return(&mem_heap->used, mem->bo->size);
    if (mem_heap_used > mem_heap->size) {
       p_atomic_add(&mem_heap->used, -mem->bo->size);
@@ -1755,7 +1759,7 @@ VkResult anv_AllocateMemory(
 
    return VK_SUCCESS;
 
- fail:
+fail:
    ANV_DMR_BO_ALLOC_IMPORT(&mem->vk.base, mem->bo, result,
                            mem->vk.import_handle_type);
    vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
@@ -1763,10 +1767,11 @@ VkResult anv_AllocateMemory(
    return result;
 }
 
-VkResult anv_GetMemoryFdKHR(
-    VkDevice                                    device_h,
-    const VkMemoryGetFdInfoKHR*                 pGetFdInfo,
-    int*                                        pFd)
+VkResult
+anv_GetMemoryFdKHR(
+   VkDevice device_h,
+   const VkMemoryGetFdInfoKHR *pGetFdInfo,
+   int *pFd)
 {
    ANV_FROM_HANDLE(anv_device, dev, device_h);
    ANV_FROM_HANDLE(anv_device_memory, mem, pGetFdInfo->memory);
@@ -1779,11 +1784,12 @@ VkResult anv_GetMemoryFdKHR(
    return anv_device_export_bo(dev, mem->bo, pFd);
 }
 
-VkResult anv_GetMemoryFdPropertiesKHR(
-    VkDevice                                    _device,
-    VkExternalMemoryHandleTypeFlagBits          handleType,
-    int                                         fd,
-    VkMemoryFdPropertiesKHR*                    pMemoryFdProperties)
+VkResult
+anv_GetMemoryFdPropertiesKHR(
+   VkDevice _device,
+   VkExternalMemoryHandleTypeFlagBits handleType,
+   int fd,
+   VkMemoryFdPropertiesKHR *pMemoryFdProperties)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -1806,11 +1812,12 @@ VkResult anv_GetMemoryFdPropertiesKHR(
    }
 }
 
-VkResult anv_GetMemoryHostPointerPropertiesEXT(
-   VkDevice                                    _device,
-   VkExternalMemoryHandleTypeFlagBits          handleType,
-   const void*                                 pHostPointer,
-   VkMemoryHostPointerPropertiesEXT*           pMemoryHostPointerProperties)
+VkResult
+anv_GetMemoryHostPointerPropertiesEXT(
+   VkDevice _device,
+   VkExternalMemoryHandleTypeFlagBits handleType,
+   const void *pHostPointer,
+   VkMemoryHostPointerPropertiesEXT *pMemoryHostPointerProperties)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -1830,10 +1837,11 @@ VkResult anv_GetMemoryHostPointerPropertiesEXT(
    }
 }
 
-void anv_FreeMemory(
-    VkDevice                                    _device,
-    VkDeviceMemory                              _mem,
-    const VkAllocationCallbacks*                pAllocator)
+void
+anv_FreeMemory(
+   VkDevice _device,
+   VkDeviceMemory _mem,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_device_memory, mem, _mem);
@@ -1866,10 +1874,11 @@ void anv_FreeMemory(
    vk_device_memory_destroy(&device->vk, pAllocator, &mem->vk);
 }
 
-VkResult anv_MapMemory2KHR(
-    VkDevice                                    _device,
-    const VkMemoryMapInfoKHR*                   pMemoryMapInfo,
-    void**                                      ppData)
+VkResult
+anv_MapMemory2KHR(
+   VkDevice _device,
+   const VkMemoryMapInfoKHR *pMemoryMapInfo,
+   void **ppData)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_device_memory, mem, pMemoryMapInfo->memory);
@@ -1898,11 +1907,11 @@ VkResult anv_MapMemory2KHR(
    const VkDeviceSize offset = pMemoryMapInfo->offset;
    const VkDeviceSize size =
       vk_device_memory_range(&mem->vk, pMemoryMapInfo->offset,
-                                       pMemoryMapInfo->size);
+                             pMemoryMapInfo->size);
 
    if (size != (size_t)size) {
       return vk_errorf(device, VK_ERROR_MEMORY_MAP_FAILED,
-                       "requested size 0x%"PRIx64" does not fit in %u bits",
+                       "requested size 0x%" PRIx64 " does not fit in %u bits",
                        size, (unsigned)(sizeof(size_t) * 8));
    }
 
@@ -1940,9 +1949,10 @@ VkResult anv_MapMemory2KHR(
    return VK_SUCCESS;
 }
 
-VkResult anv_UnmapMemory2KHR(
-    VkDevice                                    _device,
-    const VkMemoryUnmapInfoKHR*                 pMemoryUnmapInfo)
+VkResult
+anv_UnmapMemory2KHR(
+   VkDevice _device,
+   const VkMemoryUnmapInfoKHR *pMemoryUnmapInfo)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_device_memory, mem, pMemoryUnmapInfo->memory);
@@ -1963,10 +1973,11 @@ VkResult anv_UnmapMemory2KHR(
    return VK_SUCCESS;
 }
 
-VkResult anv_FlushMappedMemoryRanges(
-    VkDevice                                    _device,
-    uint32_t                                    memoryRangeCount,
-    const VkMappedMemoryRange*                  pMemoryRanges)
+VkResult
+anv_FlushMappedMemoryRanges(
+   VkDevice _device,
+   uint32_t memoryRangeCount,
+   const VkMappedMemoryRange *pMemoryRanges)
 {
 #ifdef SUPPORT_INTEL_INTEGRATED_GPUS
    ANV_FROM_HANDLE(anv_device, device, _device);
@@ -1994,10 +2005,11 @@ VkResult anv_FlushMappedMemoryRanges(
    return VK_SUCCESS;
 }
 
-VkResult anv_InvalidateMappedMemoryRanges(
-    VkDevice                                    _device,
-    uint32_t                                    memoryRangeCount,
-    const VkMappedMemoryRange*                  pMemoryRanges)
+VkResult
+anv_InvalidateMappedMemoryRanges(
+   VkDevice _device,
+   uint32_t memoryRangeCount,
+   const VkMappedMemoryRange *pMemoryRanges)
 {
 #ifdef SUPPORT_INTEL_INTEGRATED_GPUS
    ANV_FROM_HANDLE(anv_device, device, _device);
@@ -2025,10 +2037,11 @@ VkResult anv_InvalidateMappedMemoryRanges(
    return VK_SUCCESS;
 }
 
-void anv_GetDeviceMemoryCommitment(
-    VkDevice                                    device,
-    VkDeviceMemory                              memory,
-    VkDeviceSize*                               pCommittedMemoryInBytes)
+void
+anv_GetDeviceMemoryCommitment(
+   VkDevice device,
+   VkDeviceMemory memory,
+   VkDeviceSize *pCommittedMemoryInBytes)
 {
    *pCommittedMemoryInBytes = 0;
 }
@@ -2072,12 +2085,13 @@ is_gpu_time_domain(VkTimeDomainKHR domain)
    return domain == VK_TIME_DOMAIN_DEVICE_KHR;
 }
 
-VkResult anv_GetCalibratedTimestampsKHR(
-   VkDevice                                     _device,
-   uint32_t                                     timestampCount,
-   const VkCalibratedTimestampInfoKHR           *pTimestampInfos,
-   uint64_t                                     *pTimestamps,
-   uint64_t                                     *pMaxDeviation)
+VkResult
+anv_GetCalibratedTimestampsKHR(
+   VkDevice _device,
+   uint32_t timestampCount,
+   const VkCalibratedTimestampInfoKHR *pTimestampInfos,
+   uint64_t *pTimestamps,
+   uint64_t *pMaxDeviation)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    const uint64_t timestamp_frequency = device->info->timestamp_frequency;
@@ -2162,7 +2176,7 @@ VkResult anv_GetCalibratedTimestampsKHR(
                                               device->info->kmd_type,
                                               &pTimestamps[d])) {
             return vk_device_set_lost(&device->vk, "Failed to read the "
-                                      "TIMESTAMP register: %m");
+                                                   "TIMESTAMP register: %m");
          }
          max_clock_period = MAX2(max_clock_period, device_period);
          break;
@@ -2203,9 +2217,7 @@ anv_device_get_pat_entry(struct anv_device *device,
    if (alloc_flags & ANV_BO_ALLOC_COMPRESSED) {
       /* Compressed PAT entries are available on Xe2+. */
       assert(device->info->ver >= 20);
-      return alloc_flags & ANV_BO_ALLOC_SCANOUT ?
-             &device->info->pat.compressed_scanout :
-             &device->info->pat.compressed;
+      return alloc_flags & ANV_BO_ALLOC_SCANOUT ? &device->info->pat.compressed_scanout : &device->info->pat.compressed;
    }
 
    if (alloc_flags & (ANV_BO_ALLOC_EXTERNAL | ANV_BO_ALLOC_SCANOUT))

@@ -100,8 +100,7 @@ bool IntelDriver::init_perfcnt()
       selected_query = default_query;
    }
 
-   PPS_LOG("Using metric set '%s': %s",
-           selected_query->symbol_name, selected_query->name);
+   PPS_LOG("Using metric set '%s': %s", selected_query->symbol_name, selected_query->name);
 
    // Create group
    CounterGroup group = {};
@@ -116,21 +115,17 @@ bool IntelDriver::init_perfcnt()
       counter_desc.id = counters.size();
       counter_desc.name = counter.symbol_name;
       counter_desc.group = group.id;
-      counter_desc.getter = [counter, this](
-         const Counter &c, const Driver &dri) -> Counter::Value {
+      counter_desc.getter = [counter, this](const Counter &c, const Driver &dri) -> Counter::Value {
          switch (counter.data_type) {
          case INTEL_PERF_COUNTER_DATA_TYPE_UINT64:
          case INTEL_PERF_COUNTER_DATA_TYPE_UINT32:
          case INTEL_PERF_COUNTER_DATA_TYPE_BOOL32:
-            return (int64_t)counter.oa_counter_read_uint64(perf->cfg,
-                                                           selected_query,
-                                                           &perf->result);
+            return (int64_t)counter.oa_counter_read_uint64(
+               perf->cfg, selected_query, &perf->result);
             break;
          case INTEL_PERF_COUNTER_DATA_TYPE_DOUBLE:
          case INTEL_PERF_COUNTER_DATA_TYPE_FLOAT:
-            return counter.oa_counter_read_float(perf->cfg,
-                                                 selected_query,
-                                                 &perf->result);
+            return counter.oa_counter_read_float(perf->cfg, selected_query, &perf->result);
             break;
          }
 
@@ -159,8 +154,7 @@ void IntelDriver::enable_perfcnt(uint64_t sampling_period_ns)
 {
    this->sampling_period_ns = sampling_period_ns;
 
-   intel_gem_read_render_timestamp(drm_device.fd, perf->devinfo.kmd_type,
-                                   &gpu_timestamp_udw);
+   intel_gem_read_render_timestamp(drm_device.fd, perf->devinfo.kmd_type, &gpu_timestamp_udw);
    gpu_timestamp_udw &= ~perf->cfg->oa_timestamp_mask;
    if (!perf->open(sampling_period_ns, selected_query)) {
       PPS_LOG_FATAL("Failed to open intel perf");
@@ -214,17 +208,16 @@ std::vector<PerfRecord> IntelDriver::parse_perf_records(const std::vector<uint8_
           * again.
           */
          if (gpu_timestamp_udw == 0 ||
-             (gpu_timestamp_udw | gpu_timestamp_ldw) < last_gpu_timestamp) {
-            intel_gem_read_render_timestamp(drm_device.fd,
-                                            perf->devinfo.kmd_type,
-                                            &gpu_timestamp_udw);
+            (gpu_timestamp_udw | gpu_timestamp_ldw) < last_gpu_timestamp) {
+            intel_gem_read_render_timestamp(
+               drm_device.fd, perf->devinfo.kmd_type, &gpu_timestamp_udw);
             gpu_timestamp_udw &= ~perf->cfg->oa_timestamp_mask;
          }
 
          uint64_t gpu_timestamp = gpu_timestamp_udw | gpu_timestamp_ldw;
 
-         auto duration = intel_device_info_timebase_scale(&perf->devinfo,
-                                                          gpu_timestamp - prev_gpu_timestamp);
+         auto duration =
+            intel_device_info_timebase_scale(&perf->devinfo, gpu_timestamp - prev_gpu_timestamp);
 
          // Skip perf-records that are too short by checking
          // the distance between last report and this one
@@ -252,8 +245,8 @@ void IntelDriver::read_data_from_metric_set()
    assert(metric_buffer.size() >= 1024 && "Metric buffer should have space for reading");
 
    do {
-      ssize_t bytes_read = perf->read_oa_stream(metric_buffer.data() + total_bytes_read,
-                                                metric_buffer.size() - total_bytes_read);
+      ssize_t bytes_read = perf->read_oa_stream(
+         metric_buffer.data() + total_bytes_read, metric_buffer.size() - total_bytes_read);
       if (bytes_read <= 0)
          break;
 
@@ -307,11 +300,8 @@ uint64_t IntelDriver::gpu_next()
    auto record_a = reinterpret_cast<const intel_perf_record_header *>(records[0].data.data());
    auto record_b = reinterpret_cast<const intel_perf_record_header *>(records[1].data.data());
 
-   intel_perf_query_result_accumulate_fields(&perf->result,
-                                             selected_query,
-                                             record_a + 1,
-                                             record_b + 1,
-                                             false /* no_oa_accumulate */);
+   intel_perf_query_result_accumulate_fields(
+      &perf->result, selected_query, record_a + 1, record_b + 1, false /* no_oa_accumulate */);
 
    // Get last timestamp
    auto gpu_timestamp = records[1].timestamp;
@@ -337,25 +327,23 @@ uint32_t IntelDriver::gpu_clock_id() const
 uint64_t IntelDriver::gpu_timestamp() const
 {
    uint64_t timestamp;
-   intel_gem_read_render_timestamp(drm_device.fd, perf->devinfo.kmd_type,
-                                   &timestamp);
+   intel_gem_read_render_timestamp(drm_device.fd, perf->devinfo.kmd_type, &timestamp);
    return intel_device_info_timebase_scale(&perf->devinfo, timestamp);
 }
 
-bool IntelDriver::cpu_gpu_timestamp(uint64_t &cpu_timestamp,
-                                    uint64_t &gpu_timestamp) const
+bool IntelDriver::cpu_gpu_timestamp(uint64_t &cpu_timestamp, uint64_t &gpu_timestamp) const
 {
    if (!intel_gem_read_correlate_cpu_gpu_timestamp(drm_device.fd,
-                                                   perf->devinfo.kmd_type,
-                                                   INTEL_ENGINE_CLASS_RENDER, 0,
-                                                   CLOCK_BOOTTIME,
-                                                   &cpu_timestamp,
-                                                   &gpu_timestamp,
-                                                   NULL))
+          perf->devinfo.kmd_type,
+          INTEL_ENGINE_CLASS_RENDER,
+          0,
+          CLOCK_BOOTTIME,
+          &cpu_timestamp,
+          &gpu_timestamp,
+          NULL))
       return false;
 
-   gpu_timestamp =
-      intel_device_info_timebase_scale(&perf->devinfo, gpu_timestamp);
+   gpu_timestamp = intel_device_info_timebase_scale(&perf->devinfo, gpu_timestamp);
    return true;
 }
 

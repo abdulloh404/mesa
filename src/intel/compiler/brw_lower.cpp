@@ -31,7 +31,7 @@ brw_lower_scalar_fp64_MAD(brw_shader &s)
    if (devinfo->ver != 9)
       return false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (inst->opcode == BRW_OPCODE_MAD &&
           inst->dst.type == BRW_TYPE_DF) {
          for (unsigned i = 0; i < 3; i++) {
@@ -71,8 +71,9 @@ brw_lower_load_payload(brw_shader &s)
             (i + 1 < inst->header_size &&
              (inst->src[i].file == IMM ||
               (inst->src[i].is_contiguous() &&
-               inst->src[i + 1].equals(byte_offset(inst->src[i], REG_SIZE))))) ?
-            2 : 1;
+               inst->src[i + 1].equals(byte_offset(inst->src[i], REG_SIZE)))))
+               ? 2
+               : 1;
 
          if (inst->src[i].file != BAD_FILE)
             ubld.group(8 * n, 0).MOV(retype(dst, BRW_TYPE_UD),
@@ -111,7 +112,7 @@ brw_lower_csel(brw_shader &s)
    const intel_device_info *devinfo = s.devinfo;
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (inst->opcode != BRW_OPCODE_CSEL)
          continue;
 
@@ -146,8 +147,7 @@ brw_lower_csel(brw_shader &s)
           * integer types.
           */
          if (devinfo->verx10 < 125) {
-            new_type = inst->src[2].type == BRW_TYPE_UD ?
-                       BRW_TYPE_D : BRW_TYPE_W;
+            new_type = inst->src[2].type == BRW_TYPE_UD ? BRW_TYPE_D : BRW_TYPE_W;
          }
          break;
       default:
@@ -186,7 +186,7 @@ brw_lower_sub_sat(brw_shader &s)
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       const brw_builder ibld(inst);
 
       if (inst->opcode == SHADER_OPCODE_USUB_SAT ||
@@ -221,7 +221,7 @@ brw_lower_sub_sat(brw_shader &s)
          if (inst->exec_size == 8 && inst->src[0].type != BRW_TYPE_Q &&
              inst->src[0].type != BRW_TYPE_UQ) {
             brw_reg acc = retype(brw_acc_reg(inst->exec_size),
-                                inst->src[1].type);
+                                 inst->src[1].type);
 
             ibld.MOV(acc, inst->src[1]);
             brw_inst *add = ibld.ADD(inst->dst, acc, inst->src[0]);
@@ -292,7 +292,7 @@ brw_lower_barycentrics(brw_shader &s)
 
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (inst->exec_size < 16)
          continue;
 
@@ -323,10 +323,7 @@ brw_lower_barycentrics(brw_shader &s)
 
          for (unsigned i = 0; i < 2; i++) {
             for (unsigned g = 0; g < inst->exec_size / 8; g++) {
-               brw_inst *mov = ibld.at(block, inst->next).group(8, g)
-                                  .MOV(horiz_offset(offset(inst->dst, ibld, i),
-                                                    8 * g),
-                                       offset(tmp, ubld, 2 * g + i));
+               brw_inst *mov = ibld.at(block, inst->next).group(8, g).MOV(horiz_offset(offset(inst->dst, ibld, i), 8 * g), offset(tmp, ubld, 2 * g + i));
                mov->predicate = inst->predicate;
                mov->predicate_inverse = inst->predicate_inverse;
                mov->flag_subreg = inst->flag_subreg;
@@ -384,7 +381,7 @@ brw_lower_derivatives(brw_shader &s)
    if (s.devinfo->verx10 < 125)
       return false;
 
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       if (inst->opcode == FS_OPCODE_DDX_COARSE)
          progress |= lower_derivative(s, inst,
                                       BRW_SWIZZLE_XXXX, BRW_SWIZZLE_YYYY);
@@ -421,7 +418,7 @@ brw_lower_find_live_channel(brw_shader &s)
       s.stage == MESA_SHADER_FRAGMENT &&
       brw_wm_prog_data(s.prog_data)->uses_vmask;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (inst->opcode != SHADER_OPCODE_FIND_LIVE_CHANNEL &&
           inst->opcode != SHADER_OPCODE_FIND_LAST_LIVE_CHANNEL &&
           inst->opcode != SHADER_OPCODE_LOAD_LIVE_CHANNELS)
@@ -445,8 +442,8 @@ brw_lower_find_live_channel(brw_shader &s)
       brw_reg exec_mask = ubld.vgrf(BRW_TYPE_UD);
       ubld.UNDEF(exec_mask);
       ubld.emit(SHADER_OPCODE_READ_ARCH_REG, exec_mask,
-                                             retype(brw_mask_reg(0),
-                                                    BRW_TYPE_UD));
+                retype(brw_mask_reg(0),
+                       BRW_TYPE_UD));
 
       /* ce0 doesn't consider the thread dispatch mask (DMask or VMask),
        * so combine the execution and dispatch masks to obtain the true mask.
@@ -459,8 +456,8 @@ brw_lower_find_live_channel(brw_shader &s)
          brw_reg mask = ubld.vgrf(BRW_TYPE_UD);
          ubld.UNDEF(mask);
          ubld.emit(SHADER_OPCODE_READ_ARCH_REG, mask,
-                                                retype(brw_sr0_reg(vmask ? 3 : 2),
-                                                       BRW_TYPE_UD));
+                   retype(brw_sr0_reg(vmask ? 3 : 2),
+                          BRW_TYPE_UD));
 
          /* Quarter control has the effect of magically shifting the value of
           * ce0 so you'll get the first/last active channel relative to the
@@ -601,7 +598,7 @@ brw_lower_bfloat_conversion(brw_shader &s, brw_inst *inst)
       /* Except for DPAS, instructions with only bfloat operands are
        * not supported, so just move the bits using UW.
        */
-      inst->dst    = retype(inst->dst, BRW_TYPE_UW);
+      inst->dst = retype(inst->dst, BRW_TYPE_UW);
       inst->src[0] = retype(inst->src[0], BRW_TYPE_UW);
       return true;
 
@@ -643,7 +640,7 @@ brw_lower_alu_restrictions(brw_shader &s)
    const intel_device_info *devinfo = s.devinfo;
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       switch (inst->opcode) {
       case BRW_OPCODE_MOV:
          if (unsupported_64bit_type(devinfo, inst->dst.type)) {
@@ -740,7 +737,7 @@ brw_lower_alu_restrictions(brw_shader &s)
           */
          assert(inst->src[0].type == inst->dst.type);
          inst->src[0].type = inst->dst.type = brw_type_with_size(BRW_TYPE_UD,
-            brw_type_size_bits(inst->src[0].type));
+                                                                 brw_type_size_bits(inst->src[0].type));
          break;
 
       default:
@@ -790,8 +787,7 @@ brw_lower_vgrf_to_fixed_grf(const struct intel_device_info *devinfo, brw_inst *i
        * single decompressed chunk of the instruction:
        */
       const bool compressed = inst->dst.component_size(inst->exec_size) > REG_SIZE;
-      const unsigned phys_width = compressed ? inst->exec_size / 2 :
-                                  inst->exec_size;
+      const unsigned phys_width = compressed ? inst->exec_size / 2 : inst->exec_size;
 
       /* XXX - The equation above is strictly speaking not correct on
        *       hardware that supports unbalanced GRF writes -- On Gfx9+
@@ -821,7 +817,7 @@ brw_lower_vgrfs_to_fixed_grfs(brw_shader &s)
 {
    assert(s.grf_used || !"Must be called after register allocation");
 
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       /* If the instruction writes to more than one register, it needs to be
        * explicitly marked as compressed on Gen <= 5.  On Gen >= 6 the
        * hardware figures out by itself what the right compression mode is,
@@ -837,7 +833,7 @@ brw_lower_vgrfs_to_fixed_grfs(brw_shader &s)
        */
 
       const bool compressed =
-           inst->dst.component_size(inst->exec_size) > REG_SIZE;
+         inst->dst.component_size(inst->exec_size) > REG_SIZE;
 
       brw_lower_vgrf_to_fixed_grf(s.devinfo, inst, &inst->dst, compressed);
       for (int i = 0; i < inst->sources; i++) {
@@ -924,7 +920,7 @@ brw_lower_send_gather(brw_shader &s)
 
    bool progress = false;
 
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       if (inst->opcode == SHADER_OPCODE_SEND_GATHER)
          progress |= brw_lower_send_gather_inst(s, inst);
    }
@@ -941,7 +937,7 @@ brw_lower_load_subgroup_invocation(brw_shader &s)
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (inst->opcode != SHADER_OPCODE_LOAD_SUBGROUP_INVOCATION)
          continue;
 
@@ -984,7 +980,7 @@ brw_lower_indirect_mov(brw_shader &s)
    if (s.devinfo->ver < 20)
       return progress;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (inst->opcode == SHADER_OPCODE_MOV_INDIRECT) {
          if (brw_type_size_bytes(inst->src[0].type) > 1 &&
              brw_type_size_bytes(inst->dst.type) > 1) {
@@ -1045,4 +1041,3 @@ brw_lower_indirect_mov(brw_shader &s)
 
    return progress;
 }
-

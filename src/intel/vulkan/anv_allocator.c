@@ -35,19 +35,19 @@
 #include "util/futex.h"
 
 #ifdef HAVE_VALGRIND
-#define VG_NOACCESS_READ(__ptr) ({                       \
-   VALGRIND_MAKE_MEM_DEFINED((__ptr), sizeof(*(__ptr))); \
-   __typeof(*(__ptr)) __val = *(__ptr);                  \
-   VALGRIND_MAKE_MEM_NOACCESS((__ptr), sizeof(*(__ptr)));\
-   __val;                                                \
+#define VG_NOACCESS_READ(__ptr) ({                        \
+   VALGRIND_MAKE_MEM_DEFINED((__ptr), sizeof(*(__ptr)));  \
+   __typeof(*(__ptr)) __val = *(__ptr);                   \
+   VALGRIND_MAKE_MEM_NOACCESS((__ptr), sizeof(*(__ptr))); \
+   __val;                                                 \
 })
-#define VG_NOACCESS_WRITE(__ptr, __val) ({                  \
-   VALGRIND_MAKE_MEM_UNDEFINED((__ptr), sizeof(*(__ptr)));  \
-   *(__ptr) = (__val);                                      \
-   VALGRIND_MAKE_MEM_NOACCESS((__ptr), sizeof(*(__ptr)));   \
+#define VG_NOACCESS_WRITE(__ptr, __val) ({                 \
+   VALGRIND_MAKE_MEM_UNDEFINED((__ptr), sizeof(*(__ptr))); \
+   *(__ptr) = (__val);                                     \
+   VALGRIND_MAKE_MEM_NOACCESS((__ptr), sizeof(*(__ptr)));  \
 })
 #else
-#define VG_NOACCESS_READ(__ptr) (*(__ptr))
+#define VG_NOACCESS_READ(__ptr)         (*(__ptr))
 #define VG_NOACCESS_WRITE(__ptr, __val) (*(__ptr) = (__val))
 #endif
 
@@ -120,15 +120,15 @@ struct anv_state_table_cleanup {
 };
 
 #define ANV_STATE_TABLE_CLEANUP_INIT ((struct anv_state_table_cleanup){0})
-#define ANV_STATE_ENTRY_SIZE (sizeof(struct anv_free_entry))
+#define ANV_STATE_ENTRY_SIZE         (sizeof(struct anv_free_entry))
 
 static VkResult
 anv_state_table_expand_range(struct anv_state_table *table, uint32_t size);
 
 VkResult
 anv_state_table_init(struct anv_state_table *table,
-                    struct anv_device *device,
-                    uint32_t initial_entries)
+                     struct anv_device *device,
+                     uint32_t initial_entries)
 {
    VkResult result;
 
@@ -159,9 +159,9 @@ anv_state_table_init(struct anv_state_table *table,
 
    return VK_SUCCESS;
 
- fail_cleanups:
+fail_cleanups:
    u_vector_finish(&table->cleanups);
- fail_fd:
+fail_fd:
    close(table->fd);
 
    return result;
@@ -239,7 +239,7 @@ anv_state_table_grow(struct anv_state_table *table)
 
    result = anv_state_table_expand_range(table, size);
 
- done:
+done:
    return result;
 }
 
@@ -248,7 +248,8 @@ anv_state_table_finish(struct anv_state_table *table)
 {
    struct anv_state_table_cleanup *cleanup;
 
-   u_vector_foreach(cleanup, &table->cleanups) {
+   u_vector_foreach(cleanup, &table->cleanups)
+   {
       if (cleanup->map)
          munmap(cleanup->map, cleanup->size);
    }
@@ -267,7 +268,7 @@ anv_state_table_add(struct anv_state_table *table, uint32_t *idx,
 
    assert(idx);
 
-   while(1) {
+   while (1) {
       state.u64 = __sync_fetch_and_add(&table->state.u64, count);
       if (state.next + count <= state.end) {
          assert(table->map);
@@ -397,7 +398,8 @@ anv_block_pool_init(struct anv_block_pool *pool,
 void
 anv_block_pool_finish(struct anv_block_pool *pool)
 {
-   anv_block_pool_foreach_bo(bo, pool) {
+   anv_block_pool_foreach_bo(bo, pool)
+   {
       assert(bo->refcount == 1);
       anv_device_release_bo(pool->device, bo);
    }
@@ -464,12 +466,13 @@ anv_block_pool_expand_range(struct anv_block_pool *pool, uint32_t size)
  * offset. The offset parameter is relative to the "center" of the block pool
  * rather than the start of the block pool BO map.
  */
-void*
+void *
 anv_block_pool_map(struct anv_block_pool *pool, int32_t offset, uint32_t size)
 {
    struct anv_bo *bo = NULL;
    int32_t bo_offset = 0;
-   anv_block_pool_foreach_bo(iter_bo, pool) {
+   anv_block_pool_foreach_bo(iter_bo, pool)
+   {
       if (offset < bo_offset + iter_bo->size) {
          bo = iter_bo;
          break;
@@ -611,7 +614,7 @@ anv_block_pool_alloc_new(struct anv_block_pool *pool,
       if (state.next + block_size > pool->max_size) {
          return VK_ERROR_OUT_OF_DEVICE_MEMORY;
       } else if (state.next + block_size <= state.end) {
-         *offset =  state.next;
+         *offset = state.next;
          return VK_SUCCESS;
       } else if (state.next <= state.end) {
          if (state.next < state.end) {
@@ -733,7 +736,7 @@ anv_fixed_size_state_pool_alloc_new(struct anv_fixed_size_state_pool *pool,
    if (state_size >= block_size)
       return anv_block_pool_alloc(block_pool, state_size, offset, padding);
 
- restart:
+restart:
    block.u64 = __sync_fetch_and_add(&pool->block.u64, state_size);
 
    if (block.next < block.end) {
@@ -1041,7 +1044,7 @@ anv_state_stream_init(struct anv_state_stream *stream,
 void
 anv_state_stream_finish(struct anv_state_stream *stream)
 {
-   util_dynarray_foreach(&stream->all_blocks, struct anv_state, block) {
+   util_dynarray_foreach (&stream->all_blocks, struct anv_state, block) {
       VG(VALGRIND_MEMPOOL_FREE(stream, block->map));
       VG(VALGRIND_MAKE_MEM_NOACCESS(block->map, block->alloc_size));
       anv_state_pool_free_no_vg(stream->state_pool, *block);
@@ -1186,9 +1189,7 @@ anv_state_reserved_array_pool_alloc(struct anv_state_reserved_array_pool *pool,
                                     bool alloc_back)
 {
    simple_mtx_lock(&pool->mutex);
-   int idx = alloc_back ?
-      __bitset_last_bit(pool->states, BITSET_WORDS(pool->count)) :
-      __bitset_ffs(pool->states, BITSET_WORDS(pool->count));
+   int idx = alloc_back ? __bitset_last_bit(pool->states, BITSET_WORDS(pool->count)) : __bitset_ffs(pool->states, BITSET_WORDS(pool->count));
    if (idx != 0)
       BITSET_CLEAR(pool->states, idx - 1);
    simple_mtx_unlock(&pool->mutex);
@@ -1236,13 +1237,13 @@ anv_state_reserved_array_pool_state_index(struct anv_state_reserved_array_pool *
 
 void
 anv_state_reserved_array_pool_free(struct anv_state_reserved_array_pool *pool,
-                                  struct anv_state state)
+                                   struct anv_state state)
 {
    unsigned idx = (state.offset - pool->state.offset) / pool->stride;
    simple_mtx_lock(&pool->mutex);
    BITSET_SET(pool->states, idx);
    simple_mtx_unlock(&pool->mutex);
- }
+}
 
 void
 anv_bo_pool_init(struct anv_bo_pool *pool, struct anv_device *device,
@@ -1352,8 +1353,8 @@ anv_scratch_pool_init(struct anv_device *device, struct anv_scratch_pool *pool,
 {
    memset(pool, 0, sizeof(*pool));
    pool->alloc_flags = ANV_BO_ALLOC_INTERNAL |
-      (protected ? ANV_BO_ALLOC_PROTECTED : 0) |
-      (device->info->verx10 < 125 ? ANV_BO_ALLOC_32BIT_ADDRESS : 0);
+                       (protected ? ANV_BO_ALLOC_PROTECTED : 0) |
+                       (device->info->verx10 < 125 ? ANV_BO_ALLOC_32BIT_ADDRESS : 0);
 }
 
 void
@@ -1458,15 +1459,14 @@ anv_scratch_pool_get_surf(struct anv_device *device,
    struct anv_bo *bo =
       anv_scratch_pool_alloc(device, pool, MESA_SHADER_COMPUTE,
                              per_thread_scratch);
-   struct anv_address addr = { .bo = bo };
+   struct anv_address addr = {.bo = bo};
 
    struct anv_state state =
       anv_state_pool_alloc(&device->scratch_surface_state_pool,
                            device->isl_dev.ss.size, 64);
 
    isl_surf_usage_flags_t usage =
-      (pool->alloc_flags & ANV_BO_ALLOC_PROTECTED) ?
-      ISL_SURF_USAGE_PROTECTED_BIT : 0;
+      (pool->alloc_flags & ANV_BO_ALLOC_PROTECTED) ? ISL_SURF_USAGE_PROTECTED_BIT : 0;
 
    isl_buffer_fill_state(&device->isl_dev, state.map,
                          .address = anv_address_physical(addr),
@@ -1891,7 +1891,7 @@ anv_device_import_bo_from_host_ptr(struct anv_device *device,
 
    struct anv_bo_cache *cache = &device->bo_cache;
    const uint32_t bo_flags =
-         device->kmd_backend->bo_alloc_flags_to_bo_flags(device, alloc_flags);
+      device->kmd_backend->bo_alloc_flags_to_bo_flags(device, alloc_flags);
 
    uint32_t gem_handle = device->kmd_backend->gem_create_userptr(device, host_ptr, size);
    if (!gem_handle)

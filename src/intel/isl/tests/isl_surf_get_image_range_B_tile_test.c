@@ -12,12 +12,12 @@
 #include "isl/isl_priv.h"
 
 /* An assert that works regardless of NDEBUG. */
-#define t_assert(cond) \
-   do { \
-      if (!(cond)) { \
+#define t_assert(cond)                                                     \
+   do {                                                                    \
+      if (!(cond)) {                                                       \
          fprintf(stderr, "%s:%d: assertion failed\n", __FILE__, __LINE__); \
-         abort(); \
-      } \
+         abort();                                                          \
+      }                                                                    \
    } while (0)
 
 /* The bare minimum amount of data that should be in the surface */
@@ -25,8 +25,8 @@ static uint64_t
 surf_data_size(const struct isl_surf *surf, int level)
 {
    return (isl_format_get_layout(surf->format)->bpb / 8) *
-      isl_minify(surf->logical_level0_px.w, level) *
-      isl_minify(surf->logical_level0_px.h, level);
+          isl_minify(surf->logical_level0_px.w, level) *
+          isl_minify(surf->logical_level0_px.h, level);
 }
 
 static void
@@ -35,7 +35,7 @@ test_2d_r8g8b8a8_unorm_16x16x1_levels01_array01_samples01_noaux(const char *plat
 {
    struct intel_device_info devinfo;
    t_assert(intel_get_device_info_from_pci_id(
-               intel_device_name_to_pci_device_id(platform), &devinfo));
+      intel_device_name_to_pci_device_id(platform), &devinfo));
 
    struct isl_device dev;
    isl_device_init(&dev, &devinfo);
@@ -69,7 +69,7 @@ test_2d_r8g8b8a8_unorm_256x256x1_levels05_array01_samples01_noaux(const char *pl
 {
    struct intel_device_info devinfo;
    t_assert(intel_get_device_info_from_pci_id(
-               intel_device_name_to_pci_device_id(platform), &devinfo));
+      intel_device_name_to_pci_device_id(platform), &devinfo));
 
    struct isl_device dev;
    isl_device_init(&dev, &devinfo);
@@ -113,7 +113,7 @@ test_2d_astc_ldr_4x4_u8srgb_unorm_256x256x1_levels05_array01_samples01_noaux(con
 {
    struct intel_device_info devinfo;
    t_assert(intel_get_device_info_from_pci_id(
-               intel_device_name_to_pci_device_id(platform), &devinfo));
+      intel_device_name_to_pci_device_id(platform), &devinfo));
 
    struct isl_device dev;
    isl_device_init(&dev, &devinfo);
@@ -151,7 +151,8 @@ test_2d_astc_ldr_4x4_u8srgb_unorm_256x256x1_levels05_array01_samples01_noaux(con
    t_assert(end_tile_B - start_tile_B >= surf_data_size(&surf, 4));
 }
 
-int main(void)
+int
+main(void)
 {
    test_2d_r8g8b8a8_unorm_16x16x1_levels01_array01_samples01_noaux("dg2", ISL_TILING_4_BIT);
    test_2d_r8g8b8a8_unorm_256x256x1_levels05_array01_samples01_noaux("dg2", ISL_TILING_4_BIT);

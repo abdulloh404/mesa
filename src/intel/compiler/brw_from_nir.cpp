@@ -78,9 +78,9 @@ static void brw_from_nir_emit_block(nir_to_brw_state &ntb, nir_block *block);
 static void brw_from_nir_emit_instr(nir_to_brw_state &ntb, nir_instr *instr);
 
 static void brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
-                                      const brw_builder &bld,
-                                      const brw_builder &xbld,
-                                      nir_intrinsic_instr *instr);
+                                            const brw_builder &bld,
+                                            const brw_builder &xbld,
+                                            nir_intrinsic_instr *instr);
 
 static void brw_combine_with_vec(const brw_builder &bld, const brw_reg &dst,
                                  const brw_reg &src, unsigned n);
@@ -105,13 +105,15 @@ brw_from_nir_setup_outputs(nir_to_brw_state &ntb)
        s.stage == MESA_SHADER_COMPUTE)
       return;
 
-   unsigned vec4s[VARYING_SLOT_TESS_MAX] = { 0, };
+   unsigned vec4s[VARYING_SLOT_TESS_MAX] = {
+      0,
+   };
 
    /* Calculate the size of output registers in a separate pass, before
     * allocating them.  With ARB_enhanced_layouts, multiple output variables
     * may occupy the same slot, but have different type sizes.
     */
-   nir_foreach_shader_out_variable(var, s.nir) {
+   nir_foreach_shader_out_variable (var, s.nir) {
       const int loc = var->data.driver_location;
       const unsigned var_vec4s = nir_variable_count_slots(var, var->type);
       vec4s[loc] = MAX2(vec4s[loc], var_vec4s);
@@ -197,7 +199,7 @@ emit_system_values_block(nir_to_brw_state &ntb, nir_block *block)
    brw_shader &s = ntb.s;
    brw_reg *reg;
 
-   nir_foreach_instr(instr, block) {
+   nir_foreach_instr (instr, block) {
       if (instr->type != nir_instr_type_intrinsic)
          continue;
 
@@ -291,8 +293,7 @@ emit_system_values_block(nir_to_brw_state &ntb, nir_block *block)
                 * stored in R0.15/R1.15 on gfx20+ and in R1.7/R2.7 on
                 * gfx6+.
                 */
-               const struct brw_reg reg = s.devinfo->ver >= 20 ?
-                  xe2_vec1_grf(i, 15) : brw_vec1_grf(i + 1, 7);
+               const struct brw_reg reg = s.devinfo->ver >= 20 ? xe2_vec1_grf(i, 15) : brw_vec1_grf(i + 1, 7);
                hbld.SHR(offset(shifted, hbld, i),
                         stride(retype(reg, BRW_TYPE_UB), 1, 8, 0),
                         brw_imm_v(0x76543210));
@@ -343,7 +344,7 @@ brw_from_nir_emit_system_values(nir_to_brw_state &ntb)
    }
 
    nir_function_impl *impl = nir_shader_get_entrypoint((nir_shader *)s.nir);
-   nir_foreach_block(block, impl)
+   nir_foreach_block (block, impl)
       emit_system_values_block(ntb, block);
 }
 
@@ -360,7 +361,7 @@ static void
 brw_from_nir_emit_cf_list(nir_to_brw_state &ntb, exec_list *list)
 {
    exec_list_validate(list);
-   foreach_list_typed(nir_cf_node, node, node, list) {
+   foreach_list_typed (nir_cf_node, node, node, list) {
       switch (node->type) {
       case nir_cf_node_if:
          brw_from_nir_emit_if(ntb, nir_cf_node_as_if(node));
@@ -402,7 +403,7 @@ brw_from_nir_emit_if(nir_to_brw_state &ntb, nir_if *if_stmt)
 
    /* first, put the condition into f0 */
    brw_inst *inst = bld.MOV(bld.null_reg_d(),
-                           retype(cond_reg, BRW_TYPE_D));
+                            retype(cond_reg, BRW_TYPE_D));
    inst->conditional_mod = BRW_CONDITIONAL_NZ;
 
    brw_inst *iff = bld.IF(BRW_PREDICATE_NORMAL);
@@ -419,7 +420,7 @@ brw_from_nir_emit_if(nir_to_brw_state &ntb, nir_if *if_stmt)
 
    /* Peephole: replace IF-JUMP-ENDIF with predicated jump */
    if (endif->prev->prev == iff) {
-      brw_inst *jump = (brw_inst *) endif->prev;
+      brw_inst *jump = (brw_inst *)endif->prev;
       if (jump->predicate == BRW_PREDICATE_NONE &&
           (jump->opcode == BRW_OPCODE_BREAK ||
            jump->opcode == BRW_OPCODE_CONTINUE)) {
@@ -444,7 +445,7 @@ brw_from_nir_emit_loop(nir_to_brw_state &ntb, nir_loop *loop)
    brw_inst *peep_while = bld.emit(BRW_OPCODE_WHILE);
 
    /* Peephole: replace (+f0) break; while with (-f0) while */
-   brw_inst *peep_break = (brw_inst *) peep_while->prev;
+   brw_inst *peep_break = (brw_inst *)peep_while->prev;
 
    if (peep_break->opcode == BRW_OPCODE_BREAK &&
        peep_break->predicate != BRW_PREDICATE_NONE) {
@@ -459,7 +460,7 @@ brw_from_nir_emit_block(nir_to_brw_state &ntb, nir_block *block)
 {
    brw_builder bld = ntb.bld;
 
-   nir_foreach_instr(instr, block) {
+   nir_foreach_instr (instr, block) {
       brw_from_nir_emit_instr(ntb, instr);
    }
 
@@ -531,8 +532,8 @@ optimize_extract_to_float(nir_to_brw_state &ntb, const brw_builder &bld,
 
    brw_reg op0 = get_nir_src(ntb, src0->src[0].src, -1);
    op0.type = brw_type_for_nir_type(devinfo,
-      (nir_alu_type)(nir_op_infos[src0->op].input_types[0] |
-                     nir_src_bit_size(src0->src[0].src)));
+                                    (nir_alu_type)(nir_op_infos[src0->op].input_types[0] |
+                                                   nir_src_bit_size(src0->src[0].src)));
 
    /* It is not documented in the Bspec, but DG2 and newer platforms cannot do
     * direct byte-to-float conversions from scalars. MR !30140 has more
@@ -639,7 +640,7 @@ optimize_frontfacing_ternary(nir_to_brw_state &ntb,
          ff.negate = true;
 
       ntb.bld.OR(subscript(tmp, BRW_TYPE_UW, 1), ff,
-                  brw_imm_uw(0x3f80));
+                 brw_imm_uw(0x3f80));
 
    } else if (devinfo->ver >= 12 && s.max_polygons == 2) {
       /* According to the BSpec "PS Thread Payload for Normal
@@ -677,7 +678,7 @@ optimize_frontfacing_ternary(nir_to_brw_state &ntb,
          g1.negate = true;
 
       ntb.bld.OR(subscript(tmp, BRW_TYPE_W, 1),
-                  g1, brw_imm_uw(0x3f80));
+                 g1, brw_imm_uw(0x3f80));
    } else {
       /* Bit 15 of g0.0 is 0 if the polygon is front facing. */
       brw_reg g0 = brw_reg(retype(brw_vec1_grf(0, 0), BRW_TYPE_W));
@@ -698,7 +699,7 @@ optimize_frontfacing_ternary(nir_to_brw_state &ntb,
       }
 
       ntb.bld.OR(subscript(tmp, BRW_TYPE_W, 1),
-                  g0, brw_imm_uw(0x3f80));
+                 g0, brw_imm_uw(0x3f80));
    }
    ntb.bld.AND(retype(result, BRW_TYPE_D), tmp, brw_imm_d(0xbf800000));
 
@@ -706,7 +707,8 @@ optimize_frontfacing_ternary(nir_to_brw_state &ntb,
 }
 
 static brw_rnd_mode
-brw_rnd_mode_from_nir_op (const nir_op op) {
+brw_rnd_mode_from_nir_op(const nir_op op)
+{
    switch (op) {
    case nir_op_f2f16_rtz:
       return BRW_RND_MODE_RTZ;
@@ -740,8 +742,8 @@ prepare_alu_destination_and_sources(nir_to_brw_state &ntb,
    for (unsigned i = 0; i < nir_op_infos[instr->op].num_inputs; i++) {
       op[i] = get_nir_src(ntb, instr->src[i].src, -1);
       op[i].type = brw_type_for_nir_type(devinfo,
-         (nir_alu_type)(nir_op_infos[instr->op].input_types[i] |
-                        nir_src_bit_size(instr->src[i].src)));
+                                         (nir_alu_type)(nir_op_infos[instr->op].input_types[i] |
+                                                        nir_src_bit_size(instr->src[i].src)));
 
       /* is_scalar sources won't be is_uniform because get_nir_src was passed
        * -1 as the channel.
@@ -754,8 +756,8 @@ prepare_alu_destination_and_sources(nir_to_brw_state &ntb,
       need_dest ? get_nir_def(ntb, instr->def, all_sources_uniform) : bld.null_reg_ud();
 
    result.type = brw_type_for_nir_type(devinfo,
-      (nir_alu_type)(nir_op_infos[instr->op].output_type |
-                     instr->def.bit_size));
+                                       (nir_alu_type)(nir_op_infos[instr->op].output_type |
+                                                      instr->def.bit_size));
 
    /* Move and vecN instrutions may still be vectored.  Return the raw,
     * vectored source and destination so that brw_shader::nir_emit_alu can
@@ -884,7 +886,7 @@ is_const_zero(const nir_src &src)
 
 static void
 brw_from_nir_emit_alu(nir_to_brw_state &ntb, nir_alu_instr *instr,
-                bool need_dest)
+                      bool need_dest)
 {
    const intel_device_info *devinfo = ntb.devinfo;
 
@@ -1325,7 +1327,7 @@ brw_from_nir_emit_alu(nir_to_brw_state &ntb, nir_alu_instr *instr,
    case nir_op_fneu32: {
       brw_reg dest = result;
 
-      const uint32_t bit_size =  nir_src_bit_size(instr->src[0].src);
+      const uint32_t bit_size = nir_src_bit_size(instr->src[0].src);
       if (bit_size != 32) {
          dest = bld.vgrf(op[0].type);
          bld.emit_undef_for_partial_reg(dest);
@@ -1341,7 +1343,7 @@ brw_from_nir_emit_alu(nir_to_brw_state &ntb, nir_alu_instr *instr,
 
       if (bit_size > 32) {
          bld.MOV(result, subscript(dest, BRW_TYPE_UD, 0));
-      } else if(bit_size < 32) {
+      } else if (bit_size < 32) {
          /* When we convert the result to 32-bit we need to be careful and do
           * it as a signed conversion to get sign extension (for 32-bit true)
           */
@@ -1522,7 +1524,8 @@ brw_from_nir_emit_alu(nir_to_brw_state &ntb, nir_alu_instr *instr,
               BRW_CONDITIONAL_L);
       /* Get the appropriately signed zero */
       brw_reg zero = retype(bld.AND(retype(op[0], BRW_TYPE_UD),
-                                   brw_imm_ud(0x80000000)), BRW_TYPE_F);
+                                    brw_imm_ud(0x80000000)),
+                            BRW_TYPE_F);
       /* Do the actual F32 -> F16 -> F32 conversion */
       bld.MOV(tmp16, op[0]);
       bld.MOV(tmp32, tmp16);
@@ -1842,9 +1845,9 @@ brw_from_nir_emit_alu(nir_to_brw_state &ntb, nir_alu_instr *instr,
       break;
    }
 
-   /* BFloat16 values in NIR are represented by uint16_t,
-    * but BRW can handle them natively.
-    */
+      /* BFloat16 values in NIR are represented by uint16_t,
+       * but BRW can handle them natively.
+       */
 
    case nir_op_bf2f:
       bld.MOV(result, retype(op[0], BRW_TYPE_BF));
@@ -1874,7 +1877,7 @@ brw_from_nir_emit_alu(nir_to_brw_state &ntb, nir_alu_instr *instr,
 
 static void
 brw_from_nir_emit_load_const(nir_to_brw_state &ntb,
-                       nir_load_const_instr *instr)
+                             nir_load_const_instr *instr)
 {
    const intel_device_info *devinfo = ntb.devinfo;
    const brw_builder &bld = ntb.bld.scalar_group();
@@ -1979,8 +1982,7 @@ get_nir_src(nir_to_brw_state &ntb, const nir_src &src, int channel)
 static brw_reg
 get_nir_src_imm(nir_to_brw_state &ntb, const nir_src &src)
 {
-   return nir_src_is_const(src) && nir_src_bit_size(src) == 32 ?
-          brw_reg(brw_imm_d(nir_src_as_int(src))) : get_nir_src(ntb, src, 0);
+   return nir_src_is_const(src) && nir_src_bit_size(src) == 32 ? brw_reg(brw_imm_d(nir_src_as_int(src))) : get_nir_src(ntb, src, 0);
 }
 
 static brw_reg
@@ -2088,7 +2090,7 @@ emit_pixel_interpolater_send(const brw_builder &bld,
       srcs[INTERP_SRC_OFFSET] = src;
    }
 
-   srcs[INTERP_SRC_MSG_DESC]     = desc;
+   srcs[INTERP_SRC_MSG_DESC] = desc;
    srcs[INTERP_SRC_DYNAMIC_MODE] = flag_reg;
    srcs[INTERP_SRC_NOPERSPECTIVE] = brw_imm_ud(false);
 
@@ -2199,36 +2201,25 @@ emit_pixel_interpolater_alu_at_offset(const brw_builder &bld,
       const brw_builder ibld = bld.group(MIN2(bld.dispatch_width(), 2 * poly_width), i);
 
       /* Fetch needed parameters from the thread payload. */
-      const unsigned bary_coef_reg = interpolation == INTERP_MODE_NOPERSPECTIVE ?
-         payload.npc_bary_coef_reg : payload.pc_bary_coef_reg;
-      const brw_reg start_x = devinfo->ver < 12 ? fetch_polygon_reg(ibld, 1, 1) :
-         fetch_polygon_reg(ibld, bary_coef_reg,
-                           devinfo->ver >= 20 ? 6 : 2);
-      const brw_reg start_y = devinfo->ver < 12 ? fetch_polygon_reg(ibld, 1, 6) :
-         fetch_polygon_reg(ibld, bary_coef_reg,
-                           devinfo->ver >= 20 ? 7 : 6);
+      const unsigned bary_coef_reg = interpolation == INTERP_MODE_NOPERSPECTIVE ? payload.npc_bary_coef_reg : payload.pc_bary_coef_reg;
+      const brw_reg start_x = devinfo->ver < 12 ? fetch_polygon_reg(ibld, 1, 1) : fetch_polygon_reg(ibld, bary_coef_reg, devinfo->ver >= 20 ? 6 : 2);
+      const brw_reg start_y = devinfo->ver < 12 ? fetch_polygon_reg(ibld, 1, 6) : fetch_polygon_reg(ibld, bary_coef_reg, devinfo->ver >= 20 ? 7 : 6);
 
       const brw_reg bary1_c0 = fetch_polygon_reg(ibld, bary_coef_reg,
-                                                devinfo->ver >= 20 ? 2 : 3);
+                                                 devinfo->ver >= 20 ? 2 : 3);
       const brw_reg bary1_cx = fetch_polygon_reg(ibld, bary_coef_reg, 1);
       const brw_reg bary1_cy = fetch_polygon_reg(ibld, bary_coef_reg, 0);
 
       const brw_reg bary2_c0 = fetch_polygon_reg(ibld, bary_coef_reg,
-                                                devinfo->ver >= 20 ? 5 : 7);
+                                                 devinfo->ver >= 20 ? 5 : 7);
       const brw_reg bary2_cx = fetch_polygon_reg(ibld, bary_coef_reg,
-                                                devinfo->ver >= 20 ? 4 : 5);
+                                                 devinfo->ver >= 20 ? 4 : 5);
       const brw_reg bary2_cy = fetch_polygon_reg(ibld, bary_coef_reg,
-                                                devinfo->ver >= 20 ? 3 : 4);
+                                                 devinfo->ver >= 20 ? 3 : 4);
 
-      const brw_reg rhw_c0 = devinfo->ver >= 20 ?
-         fetch_polygon_reg(ibld, payload.depth_w_coef_reg + 1, 5) :
-         fetch_polygon_reg(ibld, payload.depth_w_coef_reg, 7);
-      const brw_reg rhw_cx = devinfo->ver >= 20 ?
-         fetch_polygon_reg(ibld, payload.depth_w_coef_reg + 1, 4) :
-         fetch_polygon_reg(ibld, payload.depth_w_coef_reg, 5);
-      const brw_reg rhw_cy = devinfo->ver >= 20 ?
-         fetch_polygon_reg(ibld, payload.depth_w_coef_reg + 1, 3) :
-         fetch_polygon_reg(ibld, payload.depth_w_coef_reg, 4);
+      const brw_reg rhw_c0 = devinfo->ver >= 20 ? fetch_polygon_reg(ibld, payload.depth_w_coef_reg + 1, 5) : fetch_polygon_reg(ibld, payload.depth_w_coef_reg, 7);
+      const brw_reg rhw_cx = devinfo->ver >= 20 ? fetch_polygon_reg(ibld, payload.depth_w_coef_reg + 1, 4) : fetch_polygon_reg(ibld, payload.depth_w_coef_reg, 5);
+      const brw_reg rhw_cy = devinfo->ver >= 20 ? fetch_polygon_reg(ibld, payload.depth_w_coef_reg + 1, 3) : fetch_polygon_reg(ibld, payload.depth_w_coef_reg, 4);
 
       /* Compute X/Y coordinate deltas relative to the origin of the polygon. */
       const brw_reg delta_x = ibld.vgrf(BRW_TYPE_F);
@@ -2313,7 +2304,7 @@ emit_pixel_interpolater_alu_at_sample(const brw_builder &bld,
     */
    for (unsigned i = 0; i < 2; i++) {
       const brw_reg reg = retype(brw_vec16_grf(payload.sample_offsets_reg, 4 * i),
-                                BRW_TYPE_UB);
+                                 BRW_TYPE_UB);
       ubld.MOV(subscript(sample_offs_xy, BRW_TYPE_UW, i), reg);
    }
 
@@ -2548,7 +2539,7 @@ brw_shader::emit_gs_control_data_bits(const brw_reg &vertex_count)
    abld.LOAD_PAYLOAD(srcs[URB_LOGICAL_SRC_DATA], sources, length, 0);
 
    brw_inst *inst = abld.emit(SHADER_OPCODE_URB_WRITE_LOGICAL, reg_undef,
-                             srcs, ARRAY_SIZE(srcs));
+                              srcs, ARRAY_SIZE(srcs));
 
    /* We need to increment Global Offset by 256-bits to make room for
     * Broadwell's extra "Vertex Count" payload at the beginning of the
@@ -2889,7 +2880,7 @@ get_indirect_offset(nir_to_brw_state &ntb, nir_intrinsic_instr *instr)
 
 static void
 brw_from_nir_emit_vs_intrinsic(nir_to_brw_state &ntb,
-                         nir_intrinsic_instr *instr)
+                               nir_intrinsic_instr *instr)
 {
    const brw_builder &bld = ntb.bld;
    brw_shader &s = ntb.s;
@@ -2907,9 +2898,9 @@ brw_from_nir_emit_vs_intrinsic(nir_to_brw_state &ntb,
    case nir_intrinsic_load_input: {
       assert(instr->def.bit_size == 32);
       const brw_reg src = offset(brw_attr_reg(0, dest.type), bld,
-                                nir_intrinsic_base(instr) * 4 +
-                                nir_intrinsic_component(instr) +
-                                nir_src_as_uint(instr->src[0]));
+                                 nir_intrinsic_base(instr) * 4 +
+                                    nir_intrinsic_component(instr) +
+                                    nir_src_as_uint(instr->src[0]));
       brw_combine_with_vec(bld, dest, src, instr->num_components);
       break;
    }
@@ -2980,7 +2971,7 @@ get_tcs_multi_patch_icp_handle(nir_to_brw_state &ntb, const brw_builder &bld,
    brw_shader &s = ntb.s;
    const intel_device_info *devinfo = s.devinfo;
 
-   struct brw_tcs_prog_key *tcs_key = (struct brw_tcs_prog_key *) s.key;
+   struct brw_tcs_prog_key *tcs_key = (struct brw_tcs_prog_key *)s.key;
    const nir_src &vertex_src = instr->src[0];
    const unsigned grf_size_bytes = REG_SIZE * reg_unit(devinfo);
 
@@ -3126,7 +3117,7 @@ emit_tcs_barrier(nir_to_brw_state &ntb)
 
 static void
 brw_from_nir_emit_tcs_intrinsic(nir_to_brw_state &ntb,
-                          nir_intrinsic_instr *instr)
+                                nir_intrinsic_instr *instr)
 {
    const intel_device_info *devinfo = ntb.devinfo;
    const brw_builder &bld = ntb.bld;
@@ -3170,9 +3161,7 @@ brw_from_nir_emit_tcs_intrinsic(nir_to_brw_state &ntb,
       const bool multi_patch =
          vue_prog_data->dispatch_mode == INTEL_DISPATCH_MODE_TCS_MULTI_PATCH;
 
-      brw_reg icp_handle = multi_patch ?
-         get_tcs_multi_patch_icp_handle(ntb, bld, instr) :
-         get_tcs_single_patch_icp_handle(ntb, bld, instr);
+      brw_reg icp_handle = multi_patch ? get_tcs_multi_patch_icp_handle(ntb, bld, instr) : get_tcs_single_patch_icp_handle(ntb, bld, instr);
 
       /* We can only read two double components with each URB read, so
        * we send two read messages in that case, each one loading up to
@@ -3336,7 +3325,7 @@ brw_from_nir_emit_tcs_intrinsic(nir_to_brw_state &ntb,
       bld.LOAD_PAYLOAD(srcs[URB_LOGICAL_SRC_DATA], sources, m, 0);
 
       brw_inst *inst = bld.emit(SHADER_OPCODE_URB_WRITE_LOGICAL, reg_undef,
-                               srcs, ARRAY_SIZE(srcs));
+                                srcs, ARRAY_SIZE(srcs));
       inst->offset = imm_offset;
       break;
    }
@@ -3349,7 +3338,7 @@ brw_from_nir_emit_tcs_intrinsic(nir_to_brw_state &ntb,
 
 static void
 brw_from_nir_emit_tes_intrinsic(nir_to_brw_state &ntb,
-                          nir_intrinsic_instr *instr)
+                                nir_intrinsic_instr *instr)
 {
    const intel_device_info *devinfo = ntb.devinfo;
    const brw_builder &bld = ntb.bld;
@@ -3387,7 +3376,7 @@ brw_from_nir_emit_tes_intrinsic(nir_to_brw_state &ntb,
          const unsigned max_push_slots = 32;
          if (imm_offset < max_push_slots) {
             const brw_reg src = horiz_offset(brw_attr_reg(0, dest.type),
-                                            4 * imm_offset + first_component);
+                                             4 * imm_offset + first_component);
             brw_reg comps[NIR_MAX_VEC_COMPONENTS];
             for (unsigned i = 0; i < instr->num_components; i++) {
                comps[i] = component(src, i);
@@ -3433,7 +3422,7 @@ brw_from_nir_emit_tes_intrinsic(nir_to_brw_state &ntb,
 
          if (first_component != 0) {
             unsigned read_components =
-                num_components + first_component;
+               num_components + first_component;
             brw_reg tmp = bld.vgrf(dest.type, read_components);
             inst = bld.emit(SHADER_OPCODE_URB_READ_LOGICAL, tmp,
                             srcs, ARRAY_SIZE(srcs));
@@ -3457,7 +3446,7 @@ brw_from_nir_emit_tes_intrinsic(nir_to_brw_state &ntb,
 
 static void
 brw_from_nir_emit_gs_intrinsic(nir_to_brw_state &ntb,
-                         nir_intrinsic_instr *instr)
+                               nir_intrinsic_instr *instr)
 {
    const brw_builder &bld = ntb.bld;
    brw_shader &s = ntb.s;
@@ -3664,7 +3653,7 @@ emit_mcs_fetch(nir_to_brw_state &ntb, const brw_reg &coordinate, unsigned compon
    srcs[TEX_LOGICAL_SRC_RESIDENCY] = brw_imm_d(0);
 
    brw_inst *inst = bld.emit(SHADER_OPCODE_TXF_MCS_LOGICAL, dest, srcs,
-                            ARRAY_SIZE(srcs));
+                             ARRAY_SIZE(srcs));
 
    /* We only care about one or two regs of response, but the sampler always
     * writes 4/8.
@@ -3708,8 +3697,7 @@ emit_non_coherent_fb_read(nir_to_brw_state &ntb, const brw_builder &bld, const b
       ntb.system_values[SYSTEM_VALUE_SAMPLE_ID] = emit_sampleid_setup(ntb);
 
    const brw_reg sample = ntb.system_values[SYSTEM_VALUE_SAMPLE_ID];
-   const brw_reg mcs = wm_key->multisample_fbo ?
-      emit_mcs_fetch(ntb, coords, 3, brw_imm_ud(target), brw_reg()) : brw_reg();
+   const brw_reg mcs = wm_key->multisample_fbo ? emit_mcs_fetch(ntb, coords, 3, brw_imm_ud(target), brw_reg()) : brw_reg();
 
    /* Use either a normal or a CMS texel fetch message depending on whether
     * the framebuffer is single or multisample.  On SKL+ use the wide CMS
@@ -3734,15 +3722,15 @@ emit_non_coherent_fb_read(nir_to_brw_state &ntb, const brw_builder &bld, const b
 
    /* Emit the instruction. */
    brw_reg srcs[TEX_LOGICAL_NUM_SRCS];
-   srcs[TEX_LOGICAL_SRC_COORDINATE]       = coords;
-   srcs[TEX_LOGICAL_SRC_LOD]              = brw_imm_ud(0);
-   srcs[TEX_LOGICAL_SRC_SAMPLE_INDEX]     = sample;
-   srcs[TEX_LOGICAL_SRC_MCS]              = mcs;
-   srcs[TEX_LOGICAL_SRC_SURFACE]          = brw_imm_ud(target);
-   srcs[TEX_LOGICAL_SRC_SAMPLER]          = brw_imm_ud(0);
+   srcs[TEX_LOGICAL_SRC_COORDINATE] = coords;
+   srcs[TEX_LOGICAL_SRC_LOD] = brw_imm_ud(0);
+   srcs[TEX_LOGICAL_SRC_SAMPLE_INDEX] = sample;
+   srcs[TEX_LOGICAL_SRC_MCS] = mcs;
+   srcs[TEX_LOGICAL_SRC_SURFACE] = brw_imm_ud(target);
+   srcs[TEX_LOGICAL_SRC_SAMPLER] = brw_imm_ud(0);
    srcs[TEX_LOGICAL_SRC_COORD_COMPONENTS] = brw_imm_ud(3);
-   srcs[TEX_LOGICAL_SRC_GRAD_COMPONENTS]  = brw_imm_ud(0);
-   srcs[TEX_LOGICAL_SRC_RESIDENCY]        = brw_imm_ud(0);
+   srcs[TEX_LOGICAL_SRC_GRAD_COMPONENTS] = brw_imm_ud(0);
+   srcs[TEX_LOGICAL_SRC_RESIDENCY] = brw_imm_ud(0);
 
    brw_inst *inst = bld.emit(op, dst, srcs, ARRAY_SIZE(srcs));
    inst->size_written = 4 * inst->dst.component_size(inst->exec_size);
@@ -3984,7 +3972,7 @@ emit_sampleid_setup(nir_to_brw_state &ntb)
    brw_shader &s = ntb.s;
 
    assert(s.stage == MESA_SHADER_FRAGMENT);
-   ASSERTED brw_wm_prog_key *key = (brw_wm_prog_key*) s.key;
+   ASSERTED brw_wm_prog_key *key = (brw_wm_prog_key *)s.key;
    struct brw_wm_prog_data *wm_prog_data = brw_wm_prog_data(s.prog_data);
 
    const brw_builder abld = bld.annotate("compute sample id");
@@ -4028,8 +4016,7 @@ emit_sampleid_setup(nir_to_brw_state &ntb)
        * pages on the BSpec, the sample ids are stored in R0.8/R1.8
        * on gfx20+ and in R1.0/R2.0 on gfx8+.
        */
-      const struct brw_reg id_reg = devinfo->ver >= 20 ? xe2_vec1_grf(i, 8) :
-                                    brw_vec1_grf(i + 1, 0);
+      const struct brw_reg id_reg = devinfo->ver >= 20 ? xe2_vec1_grf(i, 8) : brw_vec1_grf(i + 1, 0);
       hbld.SHR(offset(tmp, hbld, i),
                stride(retype(id_reg, BRW_TYPE_UB), 1, 8, 0),
                brw_imm_v(0x44440000));
@@ -4220,7 +4207,7 @@ brw_per_primitive_reg(const brw_builder &bld, int location, unsigned comp)
 
 static void
 brw_from_nir_emit_fs_intrinsic(nir_to_brw_state &ntb,
-                         nir_intrinsic_instr *instr)
+                               nir_intrinsic_instr *instr)
 {
    const intel_device_info *devinfo = ntb.devinfo;
    const brw_builder &bld = ntb.bld;
@@ -4272,7 +4259,7 @@ brw_from_nir_emit_fs_intrinsic(nir_to_brw_state &ntb,
       const brw_reg src = get_nir_src(ntb, instr->src[0], -1);
       const unsigned store_offset = nir_src_as_uint(instr->src[1]);
       const unsigned location = nir_intrinsic_base(instr) +
-         SET_FIELD(store_offset, BRW_NIR_FRAG_OUTPUT_LOCATION);
+                                SET_FIELD(store_offset, BRW_NIR_FRAG_OUTPUT_LOCATION);
       const brw_reg new_dest =
          offset(retype(alloc_frag_output(ntb, location), src.type),
                 bld, nir_intrinsic_component(instr));
@@ -4332,7 +4319,7 @@ brw_from_nir_emit_fs_intrinsic(nir_to_brw_state &ntb,
              */
             brw_from_nir_emit_alu(ntb, alu, false);
 
-            cmp = (brw_inst *) s.instructions.get_tail();
+            cmp = (brw_inst *)s.instructions.get_tail();
             if (cmp->conditional_mod == BRW_CONDITIONAL_NONE) {
                if (cmp->can_do_cmod())
                   cmp->conditional_mod = BRW_CONDITIONAL_Z;
@@ -4390,8 +4377,7 @@ brw_from_nir_emit_fs_intrinsic(nir_to_brw_state &ntb,
          /* Only jump when the whole quad is demoted.  For historical
           * reasons this is also used for discard.
           */
-         jump->predicate = (devinfo->ver >= 20 ? XE2_PREDICATE_ANY :
-                            BRW_PREDICATE_ALIGN1_ANY4H);
+         jump->predicate = (devinfo->ver >= 20 ? XE2_PREDICATE_ANY : BRW_PREDICATE_ALIGN1_ANY4H);
       }
       break;
    }
@@ -4481,20 +4467,19 @@ brw_from_nir_emit_fs_intrinsic(nir_to_brw_state &ntb,
       /* Use the delta_xy values computed from the payload */
       enum intel_barycentric_mode bary = brw_barycentric_mode(
          reinterpret_cast<const brw_wm_prog_key *>(s.key), instr);
-      const brw_reg srcs[] = { offset(s.delta_xy[bary], bld, 0),
-                              offset(s.delta_xy[bary], bld, 1) };
+      const brw_reg srcs[] = {offset(s.delta_xy[bary], bld, 0),
+                              offset(s.delta_xy[bary], bld, 1)};
       bld.LOAD_PAYLOAD(dest, srcs, ARRAY_SIZE(srcs), 0);
       break;
    }
 
    case nir_intrinsic_load_barycentric_at_sample: {
       const glsl_interp_mode interpolation =
-         (enum glsl_interp_mode) nir_intrinsic_interp_mode(instr);
+         (enum glsl_interp_mode)nir_intrinsic_interp_mode(instr);
 
       if (devinfo->ver >= 20) {
          emit_pixel_interpolater_alu_at_sample(
-            bld, dest, retype(get_nir_src(ntb, instr->src[0], 0),
-                              BRW_TYPE_UD),
+            bld, dest, retype(get_nir_src(ntb, instr->src[0], 0), BRW_TYPE_UD),
             interpolation);
 
       } else {
@@ -4506,7 +4491,7 @@ brw_from_nir_emit_fs_intrinsic(nir_to_brw_state &ntb,
          bld.uniform().SHL(msg_data, sample_id, brw_imm_ud(4u));
 
          brw_reg flag_reg;
-         struct brw_wm_prog_key *wm_prog_key = (struct brw_wm_prog_key *) s.key;
+         struct brw_wm_prog_key *wm_prog_key = (struct brw_wm_prog_key *)s.key;
          if (wm_prog_key->multisample_fbo == INTEL_SOMETIMES) {
             struct brw_wm_prog_data *wm_prog_data = brw_wm_prog_data(s.prog_data);
 
@@ -4529,7 +4514,7 @@ brw_from_nir_emit_fs_intrinsic(nir_to_brw_state &ntb,
 
    case nir_intrinsic_load_barycentric_at_offset: {
       const glsl_interp_mode interpolation =
-         (enum glsl_interp_mode) nir_intrinsic_interp_mode(instr);
+         (enum glsl_interp_mode)nir_intrinsic_interp_mode(instr);
 
       if (devinfo->ver >= 20) {
          emit_pixel_interpolater_alu_at_offset(
@@ -4564,7 +4549,7 @@ brw_from_nir_emit_fs_intrinsic(nir_to_brw_state &ntb,
    }
 
    case nir_intrinsic_load_frag_coord: {
-      brw_reg comps[4] = { s.pixel_x, s.pixel_y, s.pixel_z, s.wpos_w };
+      brw_reg comps[4] = {s.pixel_x, s.pixel_y, s.pixel_z, s.wpos_w};
       bld.VEC(dest, comps, 4);
       break;
    }
@@ -4633,7 +4618,7 @@ brw_workgroup_size(brw_shader &s)
 
 static void
 brw_from_nir_emit_cs_intrinsic(nir_to_brw_state &ntb,
-                         nir_intrinsic_instr *instr)
+                               nir_intrinsic_instr *instr)
 {
    const intel_device_info *devinfo = ntb.devinfo;
    const brw_builder &bld = ntb.bld;
@@ -4676,7 +4661,7 @@ brw_from_nir_emit_cs_intrinsic(nir_to_brw_state &ntb,
                   retype(
                      byte_offset(payload.inline_parameter,
                                  nir_intrinsic_base(instr) +
-                                 c * inline_stride),
+                                    c * inline_stride),
                      dest.type));
       }
       break;
@@ -4799,7 +4784,7 @@ brw_from_nir_emit_cs_intrinsic(nir_to_brw_state &ntb,
       brw_builder bldn = bld.exec_all().group(dpas_exec_size, 0);
 
       /* DPAS uses a different source order: Accumulator, B, A. */
-      bldn.DPAS(retype(dest,   dest_type),
+      bldn.DPAS(retype(dest, dest_type),
                 retype(src[0], dest_type),
                 retype(src[2], src_type),
                 retype(src[1], src_type),
@@ -4827,9 +4812,9 @@ emit_rt_lsc_fence(const brw_builder &bld,
    const brw_builder ubld = bld.exec_all().group(8, 0);
    brw_reg tmp = ubld.vgrf(BRW_TYPE_UD);
    brw_inst *send = ubld.emit(SHADER_OPCODE_SEND, tmp,
-                             brw_imm_ud(0) /* desc */,
-                             brw_imm_ud(0) /* ex_desc */,
-                             brw_vec8_grf(0, 0) /* payload */);
+                              brw_imm_ud(0) /* desc */,
+                              brw_imm_ud(0) /* ex_desc */,
+                              brw_vec8_grf(0, 0) /* payload */);
    send->sfid = BRW_SFID_UGM;
    send->desc = lsc_fence_msg_desc(devinfo, scope, flush_type, true);
    send->mlen = reg_unit(devinfo); /* g0 header */
@@ -4841,10 +4826,9 @@ emit_rt_lsc_fence(const brw_builder &bld,
    ubld.emit(FS_OPCODE_SCHEDULING_FENCE, ubld.null_reg_ud(), tmp);
 }
 
-
 static void
 brw_from_nir_emit_bs_intrinsic(nir_to_brw_state &ntb,
-                         nir_intrinsic_instr *instr)
+                               nir_intrinsic_instr *instr)
 {
    const brw_builder &bld = ntb.bld;
    brw_shader &s = ntb.s;
@@ -4881,19 +4865,32 @@ static brw_reduce_op
 brw_reduce_op_for_nir_reduction_op(nir_op op)
 {
    switch (op) {
-   case nir_op_iadd: return BRW_REDUCE_OP_ADD;
-   case nir_op_fadd: return BRW_REDUCE_OP_ADD;
-   case nir_op_imul: return BRW_REDUCE_OP_MUL;
-   case nir_op_fmul: return BRW_REDUCE_OP_MUL;
-   case nir_op_imin: return BRW_REDUCE_OP_MIN;
-   case nir_op_umin: return BRW_REDUCE_OP_MIN;
-   case nir_op_fmin: return BRW_REDUCE_OP_MIN;
-   case nir_op_imax: return BRW_REDUCE_OP_MAX;
-   case nir_op_umax: return BRW_REDUCE_OP_MAX;
-   case nir_op_fmax: return BRW_REDUCE_OP_MAX;
-   case nir_op_iand: return BRW_REDUCE_OP_AND;
-   case nir_op_ior:  return BRW_REDUCE_OP_OR;
-   case nir_op_ixor: return BRW_REDUCE_OP_XOR;
+   case nir_op_iadd:
+      return BRW_REDUCE_OP_ADD;
+   case nir_op_fadd:
+      return BRW_REDUCE_OP_ADD;
+   case nir_op_imul:
+      return BRW_REDUCE_OP_MUL;
+   case nir_op_fmul:
+      return BRW_REDUCE_OP_MUL;
+   case nir_op_imin:
+      return BRW_REDUCE_OP_MIN;
+   case nir_op_umin:
+      return BRW_REDUCE_OP_MIN;
+   case nir_op_fmin:
+      return BRW_REDUCE_OP_MIN;
+   case nir_op_imax:
+      return BRW_REDUCE_OP_MAX;
+   case nir_op_umax:
+      return BRW_REDUCE_OP_MAX;
+   case nir_op_fmax:
+      return BRW_REDUCE_OP_MAX;
+   case nir_op_iand:
+      return BRW_REDUCE_OP_AND;
+   case nir_op_ior:
+      return BRW_REDUCE_OP_OR;
+   case nir_op_ixor:
+      return BRW_REDUCE_OP_XOR;
    default:
       unreachable("Invalid reduction operation");
    }
@@ -4978,7 +4975,7 @@ swizzle_nir_scratch_addr(nir_to_brw_state &ntb,
           * attention to those pesky two bottom bits.
           */
          unsigned addr_hi = (nir_addr & ~0x3u) << chan_index_bits;
-         unsigned addr_lo = (nir_addr &  0x3u);
+         unsigned addr_lo = (nir_addr & 0x3u);
 
          return bld.OR(bld.SHL(chan_index, brw_imm_ud(2)),
                        brw_imm_ud(addr_lo | addr_hi));
@@ -5103,7 +5100,8 @@ get_timestamp(const brw_builder &bld)
    brw_shader &s = *bld.shader;
 
    brw_reg ts = brw_reg(retype(brw_vec4_reg(ARF,
-                                          BRW_ARF_TIMESTAMP, 0), BRW_TYPE_UD));
+                                            BRW_ARF_TIMESTAMP, 0),
+                               BRW_TYPE_UD));
 
    brw_reg dst = retype(brw_allocate_vgrf_units(s, 1), BRW_TYPE_UD);
 
@@ -5172,7 +5170,7 @@ emit_urb_direct_vec4_write(const brw_builder &bld,
       bld8.LOAD_PAYLOAD(srcs[URB_LOGICAL_SRC_DATA], payload_srcs, length, 0);
 
       brw_inst *inst = bld8.emit(SHADER_OPCODE_URB_WRITE_LOGICAL,
-                                reg_undef, srcs, ARRAY_SIZE(srcs));
+                                 reg_undef, srcs, ARRAY_SIZE(srcs));
       inst->offset = urb_global_offset;
       assert(inst->offset < 2048);
    }
@@ -5265,7 +5263,7 @@ emit_urb_direct_writes_xe2(const brw_builder &bld, nir_intrinsic_instr *instr,
    const unsigned mask = nir_intrinsic_write_mask(instr);
 
    emit_urb_direct_vec4_write_xe2(bld, offset_in_dwords * 4, src,
-                                    urb_handle, comps, mask);
+                                  urb_handle, comps, mask);
 }
 
 static void
@@ -5305,7 +5303,7 @@ emit_urb_indirect_vec4_write(const brw_builder &bld,
       bld8.LOAD_PAYLOAD(srcs[URB_LOGICAL_SRC_DATA], payload_srcs, length, 0);
 
       brw_inst *inst = bld8.emit(SHADER_OPCODE_URB_WRITE_LOGICAL,
-                                reg_undef, srcs, ARRAY_SIZE(srcs));
+                                 reg_undef, srcs, ARRAY_SIZE(srcs));
       inst->offset = 0;
    }
 }
@@ -5365,7 +5363,8 @@ emit_urb_indirect_writes_xe2(const brw_builder &bld, nir_intrinsic_instr *instr,
       brw_reg addr =
          wbld.ADD(wbld.SHL(retype(horiz_offset(offset_src, write_size * q),
                                   BRW_TYPE_UD),
-                           brw_imm_ud(2)), urb_handle);
+                           brw_imm_ud(2)),
+                  urb_handle);
 
       brw_reg srcs[URB_LOGICAL_NUM_SRCS];
       srcs[URB_LOGICAL_SRC_HANDLE] = addr;
@@ -5436,7 +5435,7 @@ emit_urb_indirect_writes(const brw_builder &bld, nir_intrinsic_instr *instr,
          bld8.LOAD_PAYLOAD(srcs[URB_LOGICAL_SRC_DATA], payload_srcs, length, 0);
 
          brw_inst *inst = bld8.emit(SHADER_OPCODE_URB_WRITE_LOGICAL,
-                                   reg_undef, srcs, ARRAY_SIZE(srcs));
+                                    reg_undef, srcs, ARRAY_SIZE(srcs));
          inst->offset = 0;
       }
    }
@@ -5471,7 +5470,7 @@ emit_urb_direct_reads(const brw_builder &bld, nir_intrinsic_instr *instr,
    srcs[URB_LOGICAL_SRC_HANDLE] = urb_handle;
 
    brw_inst *inst = ubld8.emit(SHADER_OPCODE_URB_READ_LOGICAL, data,
-                              srcs, ARRAY_SIZE(srcs));
+                               srcs, ARRAY_SIZE(srcs));
    inst->offset = urb_global_offset;
    assert(inst->offset < 2048);
    inst->size_written = num_regs * REG_SIZE;
@@ -5510,7 +5509,7 @@ emit_urb_direct_reads_xe2(const brw_builder &bld, nir_intrinsic_instr *instr,
    srcs[URB_LOGICAL_SRC_HANDLE] = urb_handle;
 
    brw_inst *inst = ubld16.emit(SHADER_OPCODE_URB_READ_LOGICAL,
-                               data, srcs, ARRAY_SIZE(srcs));
+                                data, srcs, ARRAY_SIZE(srcs));
    inst->size_written = 2 * comps * REG_SIZE;
 
    for (unsigned c = 0; c < comps; c++) {
@@ -5570,7 +5569,7 @@ emit_urb_indirect_reads(const brw_builder &bld, nir_intrinsic_instr *instr,
          brw_reg data = bld8.vgrf(BRW_TYPE_UD, 4);
 
          brw_inst *inst = bld8.emit(SHADER_OPCODE_URB_READ_LOGICAL,
-                                   data, srcs, ARRAY_SIZE(srcs));
+                                    data, srcs, ARRAY_SIZE(srcs));
          inst->offset = 0;
          inst->size_written = 4 * REG_SIZE;
 
@@ -5703,7 +5702,7 @@ emit_task_mesh_load(nir_to_brw_state &ntb,
 
 static void
 brw_from_nir_emit_task_mesh_intrinsic(nir_to_brw_state &ntb, const brw_builder &bld,
-                                nir_intrinsic_instr *instr)
+                                      nir_intrinsic_instr *instr)
 {
    brw_shader &s = ntb.s;
 
@@ -5749,7 +5748,7 @@ brw_from_nir_emit_task_mesh_intrinsic(nir_to_brw_state &ntb, const brw_builder &
 
 static void
 brw_from_nir_emit_task_intrinsic(nir_to_brw_state &ntb,
-                           nir_intrinsic_instr *instr)
+                                 nir_intrinsic_instr *instr)
 {
    const brw_builder &bld = ntb.bld;
    brw_shader &s = ntb.s;
@@ -5776,7 +5775,7 @@ brw_from_nir_emit_task_intrinsic(nir_to_brw_state &ntb,
 
 static void
 brw_from_nir_emit_mesh_intrinsic(nir_to_brw_state &ntb,
-                           nir_intrinsic_instr *instr)
+                                 nir_intrinsic_instr *instr)
 {
    const brw_builder &bld = ntb.bld;
    brw_shader &s = ntb.s;
@@ -5809,7 +5808,7 @@ brw_from_nir_emit_mesh_intrinsic(nir_to_brw_state &ntb,
 
 static void
 brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
-                      const brw_builder &bld, nir_intrinsic_instr *instr)
+                            const brw_builder &bld, nir_intrinsic_instr *instr)
 {
    const intel_device_info *devinfo = ntb.devinfo;
    brw_shader &s = ntb.s;
@@ -5928,7 +5927,7 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
 
       brw_reg tmp = ubld.vgrf(BRW_TYPE_UD, 4);
       brw_inst *inst = ubld.emit(SHADER_OPCODE_IMAGE_SIZE_LOGICAL,
-                                tmp, srcs, ARRAY_SIZE(srcs));
+                                 tmp, srcs, ARRAY_SIZE(srcs));
       inst->size_written = 4 * REG_SIZE * reg_unit(devinfo);
 
       for (unsigned c = 0; c < instr->def.num_components; ++c) {
@@ -6023,13 +6022,13 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
          slm_fence = false;
 
       switch (s.stage) {
-         case MESA_SHADER_TESS_CTRL:
-         case MESA_SHADER_TASK:
-         case MESA_SHADER_MESH:
-            break;
-         default:
-            urb_fence = false;
-            break;
+      case MESA_SHADER_TESS_CTRL:
+      case MESA_SHADER_TASK:
+      case MESA_SHADER_MESH:
+         break;
+      default:
+         urb_fence = false;
+         break;
       }
 
       unsigned fence_regs_count = 0;
@@ -6190,8 +6189,8 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
    case nir_intrinsic_shader_clock: {
       /* We cannot do anything if there is an event, so ignore it for now */
       const brw_reg shader_clock = get_timestamp(bld);
-      const brw_reg srcs[] = { component(shader_clock, 0),
-                              component(shader_clock, 1) };
+      const brw_reg srcs[] = {component(shader_clock, 0),
+                              component(shader_clock, 1)};
       bld.LOAD_PAYLOAD(dest, srcs, ARRAY_SIZE(srcs), 0);
       break;
    }
@@ -6231,7 +6230,7 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
          }
       } else {
          brw_reg indirect = retype(get_nir_src(ntb, instr->src[0], 0),
-                                  BRW_TYPE_UD);
+                                   BRW_TYPE_UD);
 
          /* We need to pass a size to the MOV_INDIRECT but we don't want it to
           * go past the end of the uniform.  In order to keep the n'th
@@ -6241,7 +6240,7 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
          assert(nir_intrinsic_range(instr) >=
                 instr->num_components * brw_type_size_bytes(dest.type));
          unsigned read_size = nir_intrinsic_range(instr) -
-            (instr->num_components - 1) * brw_type_size_bytes(dest.type);
+                              (instr->num_components - 1) * brw_type_size_bytes(dest.type);
 
          bool supports_64bit_indirects = !intel_device_info_is_9lp(devinfo);
 
@@ -6258,7 +6257,7 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
              * 32-bits ones instead of 64-bit. Fix read_size then.
              */
             const unsigned read_size_32bit = read_size -
-                (num_mov_indirects - 1) * brw_type_size_bytes(BRW_TYPE_UD);
+                                             (num_mov_indirects - 1) * brw_type_size_bytes(BRW_TYPE_UD);
             for (unsigned j = 0; j < instr->num_components; j++) {
                for (unsigned i = 0; i < num_mov_indirects; i++) {
                   xbld.emit(SHADER_OPCODE_MOV_INDIRECT,
@@ -6297,7 +6296,7 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
              * components.
              */
             brw_reg base_offset = retype(get_nir_src(ntb, instr->src[1], 0),
-                                        BRW_TYPE_UD);
+                                         BRW_TYPE_UD);
 
             const unsigned comps_per_load = brw_type_size_bytes(dest.type) == 8 ? 2 : 4;
 
@@ -6375,10 +6374,10 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
 
             const brw_reg packed_consts = ubld.vgrf(BRW_TYPE_UD);
             brw_reg srcs[PULL_UNIFORM_CONSTANT_SRCS];
-            srcs[PULL_UNIFORM_CONSTANT_SRC_SURFACE]        = surface;
+            srcs[PULL_UNIFORM_CONSTANT_SRC_SURFACE] = surface;
             srcs[PULL_UNIFORM_CONSTANT_SRC_SURFACE_HANDLE] = surface_handle;
-            srcs[PULL_UNIFORM_CONSTANT_SRC_OFFSET]         = brw_imm_ud(base & ~(block_sz - 1));
-            srcs[PULL_UNIFORM_CONSTANT_SRC_SIZE]           = brw_imm_ud(block_sz);
+            srcs[PULL_UNIFORM_CONSTANT_SRC_OFFSET] = brw_imm_ud(base & ~(block_sz - 1));
+            srcs[PULL_UNIFORM_CONSTANT_SRC_SIZE] = brw_imm_ud(block_sz);
 
             ubld.emit(FS_OPCODE_UNIFORM_PULL_CONSTANT_LOAD, packed_consts,
                       srcs, PULL_UNIFORM_CONSTANT_SRCS);
@@ -6407,7 +6406,8 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
       unsigned first_component = nir_intrinsic_component(instr);
 
       brw_reg new_dest = retype(offset(s.outputs[instr->const_index[0]], bld,
-                                      4 * store_offset), src.type);
+                                       4 * store_offset),
+                                src.type);
 
       brw_combine_with_vec(bld, offset(new_dest, bld, first_component),
                            src, num_components);
@@ -6432,13 +6432,11 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
       brw_reg src_payload = ubld.MOV(brw_imm_ud(0));
 
       brw_reg srcs[GET_BUFFER_SIZE_SRCS];
-      srcs[get_nir_src_bindless(ntb, instr->src[0]) ?
-           GET_BUFFER_SIZE_SRC_SURFACE_HANDLE :
-           GET_BUFFER_SIZE_SRC_SURFACE] =
+      srcs[get_nir_src_bindless(ntb, instr->src[0]) ? GET_BUFFER_SIZE_SRC_SURFACE_HANDLE : GET_BUFFER_SIZE_SRC_SURFACE] =
          get_nir_buffer_intrinsic_index(ntb, bld, instr);
       srcs[GET_BUFFER_SIZE_SRC_LOD] = src_payload;
       brw_inst *inst = ubld.emit(SHADER_OPCODE_GET_BUFFER_SIZE, ret_payload,
-                                srcs, GET_BUFFER_SIZE_SRCS);
+                                 srcs, GET_BUFFER_SIZE_SRCS);
       inst->size_written = 4 * REG_SIZE * reg_unit(devinfo);
 
       /* SKL PRM, vol07, 3D Media GPGPU Engine, Bounds Checking and Faulting:
@@ -6460,9 +6458,9 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
        *
        * buffer_size = surface_size & ~3 - surface_size & 3
        */
-      brw_reg size_padding  = ubld.AND(ret_payload, brw_imm_ud(3));
+      brw_reg size_padding = ubld.AND(ret_payload, brw_imm_ud(3));
       brw_reg size_aligned4 = ubld.AND(ret_payload, brw_imm_ud(~3));
-      brw_reg buffer_size   = ubld.ADD(size_aligned4, negate(size_padding));
+      brw_reg buffer_size = ubld.ADD(size_aligned4, negate(size_padding));
 
       bld.MOV(retype(dest, ret_payload.type), component(buffer_size, 0));
       break;
@@ -6529,8 +6527,7 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
       brw_reg value = get_nir_src(ntb, instr->src[0], 0);
       if (instr->intrinsic == nir_intrinsic_vote_feq) {
          const unsigned bit_size = nir_src_bit_size(instr->src[0]);
-         value.type = bit_size == 8 ? BRW_TYPE_B :
-            brw_type_with_size(BRW_TYPE_F, bit_size);
+         value.type = bit_size == 8 ? BRW_TYPE_B : brw_type_with_size(BRW_TYPE_F, bit_size);
       }
       bld.emit(SHADER_OPCODE_VOTE_EQUAL, retype(dest, BRW_TYPE_D), value);
       break;
@@ -6639,10 +6636,17 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
 
       enum brw_swap_direction dir;
       switch (instr->intrinsic) {
-      case nir_intrinsic_quad_swap_horizontal: dir = BRW_SWAP_HORIZONTAL; break;
-      case nir_intrinsic_quad_swap_vertical:   dir = BRW_SWAP_VERTICAL;   break;
-      case nir_intrinsic_quad_swap_diagonal:   dir = BRW_SWAP_DIAGONAL;   break;
-      default: unreachable("invalid quad swap");
+      case nir_intrinsic_quad_swap_horizontal:
+         dir = BRW_SWAP_HORIZONTAL;
+         break;
+      case nir_intrinsic_quad_swap_vertical:
+         dir = BRW_SWAP_VERTICAL;
+         break;
+      case nir_intrinsic_quad_swap_diagonal:
+         dir = BRW_SWAP_DIAGONAL;
+         break;
+      default:
+         unreachable("invalid quad swap");
       }
 
       bld.emit(SHADER_OPCODE_QUAD_SWAP, retype(dest, value.type),
@@ -6660,8 +6664,8 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
 
       /* Figure out the source type */
       src.type = brw_type_for_nir_type(devinfo,
-         (nir_alu_type)(nir_op_infos[op].input_types[0] |
-                        nir_src_bit_size(instr->src[0])));
+                                       (nir_alu_type)(nir_op_infos[op].input_types[0] |
+                                                      nir_src_bit_size(instr->src[0])));
 
       bld.emit(SHADER_OPCODE_REDUCE, retype(dest, src.type), src,
                brw_imm_ud(brw_op), brw_imm_ud(cluster_size));
@@ -6676,11 +6680,10 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
 
       /* Figure out the source type */
       src.type = brw_type_for_nir_type(devinfo,
-         (nir_alu_type)(nir_op_infos[op].input_types[0] |
-                        nir_src_bit_size(instr->src[0])));
+                                       (nir_alu_type)(nir_op_infos[op].input_types[0] |
+                                                      nir_src_bit_size(instr->src[0])));
 
-      enum opcode opcode = instr->intrinsic == nir_intrinsic_exclusive_scan ?
-            SHADER_OPCODE_EXCLUSIVE_SCAN : SHADER_OPCODE_INCLUSIVE_SCAN;
+      enum opcode opcode = instr->intrinsic == nir_intrinsic_exclusive_scan ? SHADER_OPCODE_EXCLUSIVE_SCAN : SHADER_OPCODE_INCLUSIVE_SCAN;
 
       bld.emit(opcode, retype(dest, src.type), src, brw_imm_ud(brw_op));
       break;
@@ -6722,8 +6725,7 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
        */
       brw_reg raw_id = bld.vgrf(BRW_TYPE_UD);
       bld.UNDEF(raw_id);
-      bld.emit(SHADER_OPCODE_READ_ARCH_REG, raw_id, retype(brw_sr0_reg(0),
-                                                           BRW_TYPE_UD));
+      bld.emit(SHADER_OPCODE_READ_ARCH_REG, raw_id, retype(brw_sr0_reg(0), BRW_TYPE_UD));
       switch (nir_intrinsic_base(instr)) {
       case BRW_TOPOLOGY_ID_DSS:
          if (devinfo->ver >= 20) {
@@ -6744,14 +6746,10 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
              *
              * We are using the state register to calculate the DSSID.
              */
-            const uint32_t slice_id_mask = devinfo->ver >= 30 ?
-                                           INTEL_MASK(17, 14) :
-                                           INTEL_MASK(15, 11);
+            const uint32_t slice_id_mask = devinfo->ver >= 30 ? INTEL_MASK(17, 14) : INTEL_MASK(15, 11);
             const uint32_t slice_id_shift = devinfo->ver >= 30 ? 14 : 11;
 
-            const uint32_t subslice_id_mask = devinfo->ver >= 30 ?
-                                              INTEL_MASK(11, 8) :
-                                              INTEL_MASK(9, 8);
+            const uint32_t subslice_id_mask = devinfo->ver >= 30 ? INTEL_MASK(11, 8) : INTEL_MASK(9, 8);
             brw_reg slice_id =
                bld.SHR(bld.AND(raw_id, brw_imm_ud(slice_id_mask)),
                        brw_imm_ud(slice_id_shift));
@@ -6774,7 +6772,7 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
          break;
       case BRW_TOPOLOGY_ID_EU_THREAD_SIMD: {
          s.limit_dispatch_width(16, "Topology helper for Ray queries, "
-                              "not supported in SIMD32 mode.");
+                                    "not supported in SIMD32 mode.");
          brw_reg dst = retype(dest, BRW_TYPE_UD);
          brw_reg eu;
 
@@ -6806,8 +6804,8 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
              *   EU[3]   = raw_id[7]   (identified as EUID[2] or Row ID)
              */
             brw_reg raw5_4 = bld.AND(raw_id, brw_imm_ud(INTEL_MASK(5, 4)));
-            brw_reg raw7   = bld.AND(raw_id, brw_imm_ud(INTEL_MASK(7, 7)));
-            brw_reg raw8   = bld.AND(raw_id, brw_imm_ud(INTEL_MASK(8, 8)));
+            brw_reg raw7 = bld.AND(raw_id, brw_imm_ud(INTEL_MASK(7, 7)));
+            brw_reg raw8 = bld.AND(raw_id, brw_imm_ud(INTEL_MASK(8, 8)));
             eu = bld.OR(bld.SHL(raw5_4, brw_imm_ud(3)),
                         bld.OR(bld.SHL(raw7, brw_imm_ud(3)),
                                bld.SHL(raw8, brw_imm_ud(1))));
@@ -6825,9 +6823,7 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
           * On older platforms (< Xe3):
           * ThreadID[2:0] << 4 (ThreadID comes from raw_id[2:0])
           */
-         const uint32_t raw_id_mask = devinfo->ver >= 30 ?
-                                      INTEL_MASK(3, 0) :
-                                      INTEL_MASK(2, 0);
+         const uint32_t raw_id_mask = devinfo->ver >= 30 ? INTEL_MASK(3, 0) : INTEL_MASK(2, 0);
          tid = bld.SHL(bld.AND(raw_id, brw_imm_ud(raw_id_mask)),
                        brw_imm_ud(4));
 
@@ -6908,9 +6904,7 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
        *    a Ray Query. This message requires a write-back message indicating
        *    RayQuery for all valid Rays (SIMD lanes) have completed."
        */
-      brw_reg dst = (devinfo->ver >= 20 && synchronous) ?
-                    bld.vgrf(BRW_TYPE_UD) :
-                    bld.null_reg_ud();
+      brw_reg dst = (devinfo->ver >= 20 && synchronous) ? bld.vgrf(BRW_TYPE_UD) : bld.null_reg_ud();
 
       bld.emit(RT_OPCODE_TRACE_RAY_LOGICAL, dst, srcs, RT_LOGICAL_NUM_SRCS);
 
@@ -6940,10 +6934,14 @@ static enum lsc_data_size
 lsc_bits_to_data_size(unsigned bit_size)
 {
    switch (bit_size / 8) {
-   case 1:  return LSC_DATA_SIZE_D8U32;
-   case 2:  return LSC_DATA_SIZE_D16U32;
-   case 4:  return LSC_DATA_SIZE_D32;
-   case 8:  return LSC_DATA_SIZE_D64;
+   case 1:
+      return LSC_DATA_SIZE_D8U32;
+   case 2:
+      return LSC_DATA_SIZE_D16U32;
+   case 4:
+      return LSC_DATA_SIZE_D32;
+   case 8:
+      return LSC_DATA_SIZE_D64;
    default:
       unreachable("Unsupported data size.");
    }
@@ -6964,9 +6962,9 @@ lsc_bits_to_data_size(unsigned bit_size)
  */
 static void
 brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
-                          const brw_builder &bld,
-                          const brw_builder &xbld,
-                          nir_intrinsic_instr *instr)
+                                const brw_builder &bld,
+                                const brw_builder &xbld,
+                                nir_intrinsic_instr *instr)
 {
    const intel_device_info *devinfo = ntb.devinfo;
    brw_shader &s = ntb.s;
@@ -6980,7 +6978,7 @@ brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
    const bool is_atomic = lsc_opcode_is_atomic(op);
    const bool is_load = !is_store && !is_atomic;
    const bool include_helpers = nir_intrinsic_has_access(instr) &&
-      (nir_intrinsic_access(instr) & ACCESS_INCLUDE_HELPERS);
+                                (nir_intrinsic_access(instr) & ACCESS_INCLUDE_HELPERS);
    const unsigned align =
       nir_intrinsic_has_align(instr) ? nir_intrinsic_align(instr) : 0;
    bool no_mask_handle = false;
@@ -7016,12 +7014,13 @@ brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
        */
       srcs[MEMORY_LOGICAL_COORD_COMPONENTS] = brw_imm_ud(
          (devinfo->ver >= 30 &&
-          nir_intrinsic_image_dim(instr) == GLSL_SAMPLER_DIM_MS) ? 4 :
-         nir_image_intrinsic_coord_components(instr));
+          nir_intrinsic_image_dim(instr) == GLSL_SAMPLER_DIM_MS)
+            ? 4
+            : nir_image_intrinsic_coord_components(instr));
 
       /* MSAA image atomic accesses not supported, must be lowered to UGM */
       assert((instr->intrinsic != nir_intrinsic_bindless_image_atomic &&
-             instr->intrinsic != nir_intrinsic_bindless_image_atomic_swap) ||
+              instr->intrinsic != nir_intrinsic_bindless_image_atomic_swap) ||
              nir_intrinsic_image_dim(instr) != GLSL_SAMPLER_DIM_MS);
 
       srcs[MEMORY_LOGICAL_MODE] = brw_imm_ud(MEMORY_MODE_TYPED);
@@ -7049,8 +7048,7 @@ brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
       if (srcs[MEMORY_LOGICAL_MODE].file == BAD_FILE)
          srcs[MEMORY_LOGICAL_MODE] = brw_imm_ud(MEMORY_MODE_UNTYPED);
       srcs[MEMORY_LOGICAL_BINDING_TYPE] =
-         brw_imm_ud(get_nir_src_bindless(ntb, instr->src[is_store ? 1 : 0]) ?
-                    LSC_ADDR_SURFTYPE_BSS : LSC_ADDR_SURFTYPE_BTI);
+         brw_imm_ud(get_nir_src_bindless(ntb, instr->src[is_store ? 1 : 0]) ? LSC_ADDR_SURFTYPE_BSS : LSC_ADDR_SURFTYPE_BTI);
       srcs[MEMORY_LOGICAL_BINDING] =
          get_nir_buffer_intrinsic_index(ntb, bld, instr, &no_mask_handle);
       srcs[MEMORY_LOGICAL_ADDRESS] =
@@ -7201,9 +7199,8 @@ brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
                                           : nir_dest;
    }
 
-   enum opcode opcode = is_load ? SHADER_OPCODE_MEMORY_LOAD_LOGICAL :
-                        is_store ? SHADER_OPCODE_MEMORY_STORE_LOGICAL :
-                        SHADER_OPCODE_MEMORY_ATOMIC_LOGICAL;
+   enum opcode opcode = is_load ? SHADER_OPCODE_MEMORY_LOAD_LOGICAL : is_store ? SHADER_OPCODE_MEMORY_STORE_LOGICAL
+                                                                               : SHADER_OPCODE_MEMORY_ATOMIC_LOGICAL;
 
    const bool convergent_block_load =
       instr->intrinsic == nir_intrinsic_load_ubo_uniform_block_intel ||
@@ -7211,12 +7208,12 @@ brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
       instr->intrinsic == nir_intrinsic_load_shared_uniform_block_intel ||
       instr->intrinsic == nir_intrinsic_load_global_constant_uniform_block_intel;
    const bool block = convergent_block_load ||
-      instr->intrinsic == nir_intrinsic_load_global_block_intel ||
-      instr->intrinsic == nir_intrinsic_load_shared_block_intel ||
-      instr->intrinsic == nir_intrinsic_load_ssbo_block_intel ||
-      instr->intrinsic == nir_intrinsic_store_global_block_intel ||
-      instr->intrinsic == nir_intrinsic_store_shared_block_intel ||
-      instr->intrinsic == nir_intrinsic_store_ssbo_block_intel;
+                      instr->intrinsic == nir_intrinsic_load_global_block_intel ||
+                      instr->intrinsic == nir_intrinsic_load_shared_block_intel ||
+                      instr->intrinsic == nir_intrinsic_load_ssbo_block_intel ||
+                      instr->intrinsic == nir_intrinsic_store_global_block_intel ||
+                      instr->intrinsic == nir_intrinsic_store_shared_block_intel ||
+                      instr->intrinsic == nir_intrinsic_store_ssbo_block_intel;
 
    brw_inst *inst;
 
@@ -7278,8 +7275,7 @@ brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
 
          srcs[MEMORY_LOGICAL_COMPONENTS] = brw_imm_ud(block_comps);
 
-         brw_reg dst_offset = is_store ? brw_reg() :
-            retype(byte_offset(dest, done * 4), BRW_TYPE_UD);
+         brw_reg dst_offset = is_store ? brw_reg() : retype(byte_offset(dest, done * 4), BRW_TYPE_UD);
          if (is_store) {
             srcs[MEMORY_LOGICAL_DATA0] =
                retype(byte_offset(src, done * 4), BRW_TYPE_UD);
@@ -7313,7 +7309,7 @@ brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
 
 static void
 brw_from_nir_emit_texture(nir_to_brw_state &ntb,
-                    nir_tex_instr *instr)
+                          nir_tex_instr *instr)
 {
    const intel_device_info *devinfo = ntb.devinfo;
    const brw_builder &bld = ntb.bld;
@@ -7935,11 +7931,11 @@ void
 brw_from_nir(brw_shader *s)
 {
    nir_to_brw_state ntb = {
-      .s       = *s,
-      .nir     = s->nir,
+      .s = *s,
+      .nir = s->nir,
       .devinfo = s->devinfo,
       .mem_ctx = ralloc_context(NULL),
-      .bld     = brw_builder(s),
+      .bld = brw_builder(s),
    };
 
    if (INTEL_DEBUG(DEBUG_ANNOTATION))

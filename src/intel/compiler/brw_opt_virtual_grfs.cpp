@@ -51,7 +51,7 @@ brw_opt_split_virtual_grfs(brw_shader &s)
     * register size.
     */
    const unsigned reg_inc = reg_unit(s.devinfo);
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       if (inst->dst.file == VGRF) {
          unsigned reg = vgrf_to_reg[inst->dst.nr];
          for (unsigned j = reg_inc; j < s.alloc.sizes[inst->dst.nr]; j += reg_inc)
@@ -67,7 +67,7 @@ brw_opt_split_virtual_grfs(brw_shader &s)
       }
    }
 
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       /* We fix up undef instructions later */
       if (inst->opcode == SHADER_OPCODE_UNDEF) {
          assert(inst->dst.file == VGRF);
@@ -137,7 +137,7 @@ brw_opt_split_virtual_grfs(brw_shader &s)
       goto cleanup;
    }
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       if (inst->opcode == SHADER_OPCODE_UNDEF) {
          assert(inst->dst.file == VGRF);
          if (vgrf_has_split[inst->dst.nr]) {
@@ -178,7 +178,7 @@ brw_opt_split_virtual_grfs(brw_shader &s)
          }
       }
       for (unsigned i = 0; i < inst->sources; i++) {
-	 if (inst->src[i].file != VGRF)
+         if (inst->src[i].file != VGRF)
             continue;
 
          reg = vgrf_to_reg[inst->src[i].nr] + inst->src[i].offset / REG_SIZE;
@@ -225,7 +225,7 @@ brw_opt_compact_virtual_grfs(brw_shader &s)
    memset(remap_table, -1, s.alloc.count * sizeof(int));
 
    /* Mark which virtual GRFs are used. */
-   foreach_block_and_inst(block, const brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, const brw_inst, inst, s.cfg) {
       if (inst->dst.file == VGRF)
          remap_table[inst->dst.nr] = 0;
 
@@ -255,7 +255,7 @@ brw_opt_compact_virtual_grfs(brw_shader &s)
    s.alloc.count = new_index;
 
    /* Patch all the instructions to use the newly renumbered registers */
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       if (inst->dst.file == VGRF)
          inst->dst.nr = remap_table[inst->dst.nr];
 
@@ -283,5 +283,3 @@ brw_opt_compact_virtual_grfs(brw_shader &s)
 
    return progress;
 }
-
-

@@ -12,8 +12,8 @@
 #include "brw_private.h"
 #include "dev/intel_debug.h"
 
-static const GLuint gl_prim_to_hw_prim[MESA_PRIM_TRIANGLE_STRIP_ADJACENCY+1] = {
-   [MESA_PRIM_POINTS] =_3DPRIM_POINTLIST,
+static const GLuint gl_prim_to_hw_prim[MESA_PRIM_TRIANGLE_STRIP_ADJACENCY + 1] = {
+   [MESA_PRIM_POINTS] = _3DPRIM_POINTLIST,
    [MESA_PRIM_LINES] = _3DPRIM_LINELIST,
    [MESA_PRIM_LINE_LOOP] = _3DPRIM_LINELOOP,
    [MESA_PRIM_LINE_STRIP] = _3DPRIM_LINESTRIP,
@@ -77,7 +77,7 @@ brw_assign_gs_urb_setup(brw_shader &s)
    s.first_non_payload_grf +=
       8 * vue_prog_data->urb_read_length * s.nir->info.gs.vertices_in;
 
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       /* Rewrite all ATTR file references to GRFs. */
       s.convert_attr_sources_to_hw_regs(inst);
    }
@@ -172,8 +172,7 @@ brw_compile_gs(const struct brw_compiler *compiler,
    prog_data->base.clip_distance_mask =
       ((1 << nir->info.clip_distance_array_size) - 1);
    prog_data->base.cull_distance_mask =
-      ((1 << nir->info.cull_distance_array_size) - 1) <<
-      nir->info.clip_distance_array_size;
+      ((1 << nir->info.cull_distance_array_size) - 1) << nir->info.clip_distance_array_size;
 
    prog_data->include_primitive_id =
       BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID);
@@ -321,7 +320,6 @@ brw_compile_gs(const struct brw_compiler *compiler,
    if (output_size_bytes > max_output_size_bytes)
       return NULL;
 
-
    /* URB entry sizes are stored as a multiple of 64 bytes in gfx7+. */
    prog_data->base.urb_entry_size = ALIGN(output_size_bytes, 64) / 64;
 
@@ -360,7 +358,7 @@ brw_compile_gs(const struct brw_compiler *compiler,
       prog_data->base.base.grf_used = v.grf_used;
 
       brw_generator g(compiler, &params->base,
-                     &prog_data->base.base, MESA_SHADER_GEOMETRY);
+                      &prog_data->base.base, MESA_SHADER_GEOMETRY);
       if (unlikely(debug_enabled)) {
          const char *label =
             nir->info.label ? nir->info.label : "unnamed";

@@ -1,2 +1,3 @@
 # Vendored code
 src/amd/vulkan/radix_sort/*
+src/intel/vulkan/grl/*

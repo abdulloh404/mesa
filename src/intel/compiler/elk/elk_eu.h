@@ -24,10 +24,10 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #pragma once
 
@@ -51,33 +51,32 @@ struct elk_disasm_info;
 
 struct elk_insn_state {
    /* One of ELK_EXECUTE_* */
-   unsigned exec_size:3;
+   unsigned exec_size : 3;
 
    /* Group in units of channels */
-   unsigned group:5;
+   unsigned group : 5;
 
    /* Compression control on gfx4-5 */
-   bool compressed:1;
+   bool compressed : 1;
 
    /* One of ELK_MASK_* */
-   unsigned mask_control:1;
+   unsigned mask_control : 1;
 
-   bool saturate:1;
+   bool saturate : 1;
 
    /* One of ELK_ALIGN_* */
-   unsigned access_mode:1;
+   unsigned access_mode : 1;
 
    /* One of ELK_PREDICATE_* */
-   enum elk_predicate predicate:4;
+   enum elk_predicate predicate : 4;
 
-   bool pred_inv:1;
+   bool pred_inv : 1;
 
    /* Flag subreg.  Bottom bit is subreg, top bit is reg */
-   unsigned flag_subreg:2;
+   unsigned flag_subreg : 2;
 
-   bool acc_wr_control:1;
+   bool acc_wr_control : 1;
 };
-
 
 /* A helper for accessing the last instruction emitted.  This makes it easy
  * to set various bits on an instruction without having to create temporary
@@ -148,15 +147,15 @@ struct elk_label {
    struct elk_label *next;
 };
 
-void elk_pop_insn_state( struct elk_codegen *p );
-void elk_push_insn_state( struct elk_codegen *p );
+void elk_pop_insn_state(struct elk_codegen *p);
+void elk_push_insn_state(struct elk_codegen *p);
 unsigned elk_get_default_exec_size(struct elk_codegen *p);
 unsigned elk_get_default_group(struct elk_codegen *p);
 unsigned elk_get_default_access_mode(struct elk_codegen *p);
 void elk_set_default_exec_size(struct elk_codegen *p, unsigned value);
-void elk_set_default_mask_control( struct elk_codegen *p, unsigned value );
-void elk_set_default_saturate( struct elk_codegen *p, bool enable );
-void elk_set_default_access_mode( struct elk_codegen *p, unsigned access_mode );
+void elk_set_default_mask_control(struct elk_codegen *p, unsigned value);
+void elk_set_default_saturate(struct elk_codegen *p, bool enable);
+void elk_set_default_access_mode(struct elk_codegen *p, unsigned access_mode);
 void elk_inst_set_compression(const struct intel_device_info *devinfo,
                               elk_inst *inst, bool on);
 void elk_set_default_compression(struct elk_codegen *p, bool on);
@@ -176,7 +175,7 @@ bool elk_has_uip(const struct intel_device_info *devinfo, enum elk_opcode opcode
 bool elk_has_branch_ctrl(const struct intel_device_info *devinfo, enum elk_opcode opcode);
 const struct elk_shader_reloc *elk_get_shader_relocs(struct elk_codegen *p,
                                                      unsigned *num_relocs);
-const unsigned *elk_get_program( struct elk_codegen *p, unsigned *sz );
+const unsigned *elk_get_program(struct elk_codegen *p, unsigned *sz);
 
 bool elk_should_dump_shader_bin(void);
 void elk_dump_shader_bin(void *assembly, int start_offset, int end_offset,
@@ -196,28 +195,28 @@ void elk_set_dest(struct elk_codegen *p, elk_inst *insn, struct elk_reg dest);
 void elk_set_src0(struct elk_codegen *p, elk_inst *insn, struct elk_reg reg);
 
 void elk_gfx6_resolve_implied_move(struct elk_codegen *p,
-			       struct elk_reg *src,
-			       unsigned msg_reg_nr);
+                                   struct elk_reg *src,
+                                   unsigned msg_reg_nr);
 
 /* Helpers for regular instructions:
  */
-#define ALU1(OP)				\
-elk_inst *elk_##OP(struct elk_codegen *p,	\
-	      struct elk_reg dest,		\
-	      struct elk_reg src0);
+#define ALU1(OP)                             \
+   elk_inst *elk_##OP(struct elk_codegen *p, \
+                      struct elk_reg dest,   \
+                      struct elk_reg src0);
 
-#define ALU2(OP)				\
-elk_inst *elk_##OP(struct elk_codegen *p,	\
-	      struct elk_reg dest,		\
-	      struct elk_reg src0,		\
-	      struct elk_reg src1);
+#define ALU2(OP)                             \
+   elk_inst *elk_##OP(struct elk_codegen *p, \
+                      struct elk_reg dest,   \
+                      struct elk_reg src0,   \
+                      struct elk_reg src1);
 
-#define ALU3(OP)				\
-elk_inst *elk_##OP(struct elk_codegen *p,	\
-	      struct elk_reg dest,		\
-	      struct elk_reg src0,		\
-	      struct elk_reg src1,		\
-	      struct elk_reg src2);
+#define ALU3(OP)                             \
+   elk_inst *elk_##OP(struct elk_codegen *p, \
+                      struct elk_reg dest,   \
+                      struct elk_reg src0,   \
+                      struct elk_reg src1,   \
+                      struct elk_reg src2);
 
 ALU1(MOV)
 ALU2(SEL)
@@ -273,7 +272,6 @@ reg_unit(const struct intel_device_info *devinfo)
    return 1;
 }
 
-
 /* Helpers for SEND instruction:
  */
 
@@ -318,8 +316,7 @@ elk_message_desc_rlen(const struct intel_device_info *devinfo, uint32_t desc)
 }
 
 static inline bool
-elk_message_desc_header_present(ASSERTED
-                                const struct intel_device_info *devinfo,
+elk_message_desc_header_present(ASSERTED const struct intel_device_info *devinfo,
                                 uint32_t desc)
 {
    assert(devinfo->ver >= 5);
@@ -411,8 +408,7 @@ elk_sampler_desc(const struct intel_device_info *devinfo,
 }
 
 static inline unsigned
-elk_sampler_desc_binding_table_index(UNUSED
-                                     const struct intel_device_info *devinfo,
+elk_sampler_desc_binding_table_index(UNUSED const struct intel_device_info *devinfo,
                                      uint32_t desc)
 {
    return GET_BITS(desc, 7, 0);
@@ -449,7 +445,7 @@ elk_sampler_desc_simd_mode(const struct intel_device_info *devinfo,
       return GET_BITS(desc, 17, 16);
 }
 
-static  inline unsigned
+static inline unsigned
 elk_sampler_desc_return_format(ASSERTED const struct intel_device_info *devinfo,
                                uint32_t desc)
 {
@@ -703,7 +699,8 @@ elk_dp_untyped_surface_rw_desc(const struct intel_device_info *devinfo,
 
    /* See also MDC_SM3 in the SKL PRM Vol 2d. */
    const unsigned simd_mode = exec_size == 0 ? 0 : /* SIMD4x2 */
-                              exec_size <= 8 ? 2 : 1;
+                                 exec_size <= 8 ? 2
+                                                : 1;
 
    const unsigned msg_control =
       SET_BITS(elk_mdc_cmask(num_channels), 3, 0) |
@@ -737,8 +734,7 @@ elk_dp_byte_scattered_rw_desc(const struct intel_device_info *devinfo,
 
    assert(devinfo->verx10 >= 75);
    const unsigned msg_type =
-      write ? HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_WRITE :
-              HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_READ;
+      write ? HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_WRITE : HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_READ;
 
    assert(exec_size > 0);
    const unsigned msg_control =
@@ -789,9 +785,8 @@ elk_dp_oword_block_rw_desc(const struct intel_device_info *devinfo,
    assert(!write || align_16B);
 
    const unsigned msg_type =
-      write ?     GFX7_DATAPORT_DC_OWORD_BLOCK_WRITE :
-      align_16B ? GFX7_DATAPORT_DC_OWORD_BLOCK_READ :
-                  GFX7_DATAPORT_DC_UNALIGNED_OWORD_BLOCK_READ;
+      write ? GFX7_DATAPORT_DC_OWORD_BLOCK_WRITE : align_16B ? GFX7_DATAPORT_DC_OWORD_BLOCK_READ
+                                                             : GFX7_DATAPORT_DC_UNALIGNED_OWORD_BLOCK_READ;
 
    const unsigned msg_control =
       SET_BITS(ELK_DATAPORT_OWORD_BLOCK_DWORDS(num_dwords), 2, 0);
@@ -809,12 +804,12 @@ elk_dp_a64_untyped_surface_rw_desc(const struct intel_device_info *devinfo,
    assert(devinfo->ver >= 8);
 
    unsigned msg_type =
-      write ? GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_WRITE :
-              GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_READ;
+      write ? GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_WRITE : GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_READ;
 
    /* See also MDC_SM3 in the SKL PRM Vol 2d. */
    const unsigned simd_mode = exec_size == 0 ? 0 : /* SIMD4x2 */
-                              exec_size <= 8 ? 2 : 1;
+                                 exec_size <= 8 ? 2
+                                                : 1;
 
    const unsigned msg_control =
       SET_BITS(elk_mdc_cmask(num_channels), 3, 0) |
@@ -834,8 +829,7 @@ elk_dp_a64_oword_block_rw_desc(const struct intel_device_info *devinfo,
    assert(!write || align_16B);
 
    unsigned msg_type =
-      write ? GFX8_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_WRITE :
-              GFX8_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_READ;
+      write ? GFX8_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_WRITE : GFX8_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_READ;
 
    unsigned msg_control =
       SET_BITS(!align_16B, 4, 3) |
@@ -853,10 +847,14 @@ static inline uint32_t
 elk_mdc_a64_ds(unsigned elems)
 {
    switch (elems) {
-   case 1:  return 0;
-   case 2:  return 1;
-   case 4:  return 2;
-   case 8:  return 3;
+   case 1:
+      return 0;
+   case 2:
+      return 1;
+   case 4:
+      return 2;
+   case 8:
+      return 3;
    default:
       unreachable("Unsupported elmeent count for A64 scattered message");
    }
@@ -872,8 +870,7 @@ elk_dp_a64_byte_scattered_rw_desc(const struct intel_device_info *devinfo,
    assert(devinfo->ver >= 8);
 
    unsigned msg_type =
-      write ? GFX8_DATAPORT_DC_PORT1_A64_SCATTERED_WRITE :
-              GFX9_DATAPORT_DC_PORT1_A64_SCATTERED_READ;
+      write ? GFX8_DATAPORT_DC_PORT1_A64_SCATTERED_WRITE : GFX9_DATAPORT_DC_PORT1_A64_SCATTERED_READ;
 
    const unsigned msg_control =
       SET_BITS(GFX8_A64_SCATTERED_SUBTYPE_BYTE, 1, 0) |
@@ -972,7 +969,7 @@ elk_dp_typed_surface_rw_desc(const struct intel_device_info *devinfo,
    if (devinfo->verx10 >= 75) {
       /* See also MDC_SG3 in the SKL PRM Vol 2d. */
       const unsigned slot_group = exec_size == 0 ? 0 : /* SIMD4x2 */
-                                  1 + ((exec_group / 8) % 2);
+                                     1 + ((exec_group / 8) % 2);
 
       msg_control =
          SET_BITS(elk_mdc_cmask(num_channels), 3, 0) |
@@ -1045,9 +1042,7 @@ elk_fb_write_desc(const struct intel_device_info *devinfo,
                   bool coarse_write)
 {
    const unsigned msg_type =
-      devinfo->ver >= 6 ?
-      GFX6_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE :
-      ELK_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE;
+      devinfo->ver >= 6 ? GFX6_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE : ELK_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE;
 
    assert(!coarse_write);
 
@@ -1172,7 +1167,7 @@ elk_lsc_opcode_is_atomic_float(enum elk_lsc_opcode opcode)
 static inline unsigned
 lsc_op_num_data_values(unsigned _op)
 {
-   enum elk_lsc_opcode op = (enum elk_lsc_opcode) _op;
+   enum elk_lsc_opcode op = (enum elk_lsc_opcode)_op;
 
    switch (op) {
    case LSC_OP_ATOMIC_CMPXCHG:
@@ -1193,7 +1188,7 @@ lsc_op_num_data_values(unsigned _op)
 static inline unsigned
 lsc_op_to_legacy_atomic(unsigned _op)
 {
-   enum elk_lsc_opcode op = (enum elk_lsc_opcode) _op;
+   enum elk_lsc_opcode op = (enum elk_lsc_opcode)_op;
 
    switch (op) {
    case LSC_OP_ATOMIC_INC:
@@ -1269,9 +1264,12 @@ static inline uint32_t
 lsc_addr_size_bytes(enum lsc_addr_size addr_size)
 {
    switch (addr_size) {
-   case LSC_ADDR_SIZE_A16: return 2;
-   case LSC_ADDR_SIZE_A32: return 4;
-   case LSC_ADDR_SIZE_A64: return 8;
+   case LSC_ADDR_SIZE_A16:
+      return 2;
+   case LSC_ADDR_SIZE_A32:
+      return 4;
+   case LSC_ADDR_SIZE_A64:
+      return 8;
    default:
       unreachable("Unsupported address size.");
    }
@@ -1281,14 +1279,22 @@ static inline uint32_t
 lsc_vector_length(enum lsc_vect_size vect_size)
 {
    switch (vect_size) {
-   case LSC_VECT_SIZE_V1: return 1;
-   case LSC_VECT_SIZE_V2: return 2;
-   case LSC_VECT_SIZE_V3: return 3;
-   case LSC_VECT_SIZE_V4: return 4;
-   case LSC_VECT_SIZE_V8: return 8;
-   case LSC_VECT_SIZE_V16: return 16;
-   case LSC_VECT_SIZE_V32: return 32;
-   case LSC_VECT_SIZE_V64: return 64;
+   case LSC_VECT_SIZE_V1:
+      return 1;
+   case LSC_VECT_SIZE_V2:
+      return 2;
+   case LSC_VECT_SIZE_V3:
+      return 3;
+   case LSC_VECT_SIZE_V4:
+      return 4;
+   case LSC_VECT_SIZE_V8:
+      return 8;
+   case LSC_VECT_SIZE_V16:
+      return 16;
+   case LSC_VECT_SIZE_V32:
+      return 32;
+   case LSC_VECT_SIZE_V64:
+      return 64;
    default:
       unreachable("Unsupported size of vector");
    }
@@ -1297,15 +1303,23 @@ lsc_vector_length(enum lsc_vect_size vect_size)
 static inline enum lsc_vect_size
 lsc_vect_size(unsigned vect_size)
 {
-   switch(vect_size) {
-   case 1:  return LSC_VECT_SIZE_V1;
-   case 2:  return LSC_VECT_SIZE_V2;
-   case 3:  return LSC_VECT_SIZE_V3;
-   case 4:  return LSC_VECT_SIZE_V4;
-   case 8:  return LSC_VECT_SIZE_V8;
-   case 16: return LSC_VECT_SIZE_V16;
-   case 32: return LSC_VECT_SIZE_V32;
-   case 64: return LSC_VECT_SIZE_V64;
+   switch (vect_size) {
+   case 1:
+      return LSC_VECT_SIZE_V1;
+   case 2:
+      return LSC_VECT_SIZE_V2;
+   case 3:
+      return LSC_VECT_SIZE_V3;
+   case 4:
+      return LSC_VECT_SIZE_V4;
+   case 8:
+      return LSC_VECT_SIZE_V8;
+   case 16:
+      return LSC_VECT_SIZE_V16;
+   case 32:
+      return LSC_VECT_SIZE_V32;
+   case 64:
+      return LSC_VECT_SIZE_V64;
    default:
       unreachable("Unsupported vector size for dataport");
    }
@@ -1313,17 +1327,15 @@ lsc_vect_size(unsigned vect_size)
 
 static inline uint32_t
 lsc_msg_desc_wcmask(UNUSED const struct intel_device_info *devinfo,
-             enum elk_lsc_opcode opcode, unsigned simd_size,
-             enum lsc_addr_surface_type addr_type,
-             enum lsc_addr_size addr_sz, unsigned num_coordinates,
-             enum lsc_data_size data_sz, unsigned num_channels,
-             bool transpose, unsigned cache_ctrl, bool has_dest, unsigned cmask)
+                    enum elk_lsc_opcode opcode, unsigned simd_size,
+                    enum lsc_addr_surface_type addr_type,
+                    enum lsc_addr_size addr_sz, unsigned num_coordinates,
+                    enum lsc_data_size data_sz, unsigned num_channels,
+                    bool transpose, unsigned cache_ctrl, bool has_dest, unsigned cmask)
 {
    assert(devinfo->has_lsc);
 
-   unsigned dest_length = !has_dest ? 0 :
-      DIV_ROUND_UP(lsc_data_size_bytes(data_sz) * num_channels * simd_size,
-                   reg_unit(devinfo) * REG_SIZE);
+   unsigned dest_length = !has_dest ? 0 : DIV_ROUND_UP(lsc_data_size_bytes(data_sz) * num_channels * simd_size, reg_unit(devinfo) * REG_SIZE);
 
    unsigned src0_length =
       DIV_ROUND_UP(lsc_addr_size_bytes(addr_sz) * num_coordinates * simd_size,
@@ -1358,8 +1370,8 @@ lsc_msg_desc(UNUSED const struct intel_device_info *devinfo,
              bool transpose, unsigned cache_ctrl, bool has_dest)
 {
    return lsc_msg_desc_wcmask(devinfo, opcode, simd_size, addr_type, addr_sz,
-         num_coordinates, data_sz, num_channels, transpose, cache_ctrl,
-         has_dest, 0);
+                              num_coordinates, data_sz, num_channels, transpose, cache_ctrl,
+                              has_dest, 0);
 }
 
 static inline enum elk_lsc_opcode
@@ -1367,7 +1379,7 @@ lsc_msg_desc_opcode(UNUSED const struct intel_device_info *devinfo,
                     uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum elk_lsc_opcode) GET_BITS(desc, 5, 0);
+   return (enum elk_lsc_opcode)GET_BITS(desc, 5, 0);
 }
 
 static inline enum lsc_addr_size
@@ -1375,7 +1387,7 @@ lsc_msg_desc_addr_size(UNUSED const struct intel_device_info *devinfo,
                        uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_addr_size) GET_BITS(desc, 8, 7);
+   return (enum lsc_addr_size)GET_BITS(desc, 8, 7);
 }
 
 static inline enum lsc_data_size
@@ -1383,7 +1395,7 @@ lsc_msg_desc_data_size(UNUSED const struct intel_device_info *devinfo,
                        uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_data_size) GET_BITS(desc, 11, 9);
+   return (enum lsc_data_size)GET_BITS(desc, 11, 9);
 }
 
 static inline enum lsc_vect_size
@@ -1392,7 +1404,7 @@ lsc_msg_desc_vect_size(UNUSED const struct intel_device_info *devinfo,
 {
    assert(devinfo->has_lsc);
    assert(!elk_lsc_opcode_has_cmask(lsc_msg_desc_opcode(devinfo, desc)));
-   return (enum lsc_vect_size) GET_BITS(desc, 14, 12);
+   return (enum lsc_vect_size)GET_BITS(desc, 14, 12);
 }
 
 static inline enum lsc_cmask
@@ -1401,7 +1413,7 @@ lsc_msg_desc_cmask(UNUSED const struct intel_device_info *devinfo,
 {
    assert(devinfo->has_lsc);
    assert(elk_lsc_opcode_has_cmask(lsc_msg_desc_opcode(devinfo, desc)));
-   return (enum lsc_cmask) GET_BITS(desc, 15, 12);
+   return (enum lsc_cmask)GET_BITS(desc, 15, 12);
 }
 
 static inline bool
@@ -1441,7 +1453,7 @@ lsc_msg_desc_addr_type(UNUSED const struct intel_device_info *devinfo,
                        uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_addr_surface_type) GET_BITS(desc, 30, 29);
+   return (enum lsc_addr_surface_type)GET_BITS(desc, 30, 29);
 }
 
 static inline uint32_t
@@ -1464,7 +1476,7 @@ lsc_fence_msg_desc_scope(UNUSED const struct intel_device_info *devinfo,
                          uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_fence_scope) GET_BITS(desc, 11, 9);
+   return (enum lsc_fence_scope)GET_BITS(desc, 11, 9);
 }
 
 static inline enum lsc_flush_type
@@ -1472,7 +1484,7 @@ lsc_fence_msg_desc_flush_type(UNUSED const struct intel_device_info *devinfo,
                               uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_flush_type) GET_BITS(desc, 14, 12);
+   return (enum lsc_flush_type)GET_BITS(desc, 14, 12);
 }
 
 static inline enum lsc_backup_fence_routing
@@ -1480,7 +1492,7 @@ lsc_fence_msg_desc_backup_routing(UNUSED const struct intel_device_info *devinfo
                                   uint32_t desc)
 {
    assert(devinfo->has_lsc);
-   return (enum lsc_backup_fence_routing) GET_BITS(desc, 18, 18);
+   return (enum lsc_backup_fence_routing)GET_BITS(desc, 18, 18);
 }
 
 static inline uint32_t
@@ -1488,7 +1500,7 @@ lsc_bti_ex_desc(const struct intel_device_info *devinfo, unsigned bti)
 {
    assert(devinfo->has_lsc);
    return SET_BITS(bti, 31, 24) |
-          SET_BITS(0, 23, 12);  /* base offset */
+          SET_BITS(0, 23, 12); /* base offset */
 }
 
 static inline unsigned
@@ -1584,14 +1596,14 @@ elk_pixel_interp_desc(UNUSED const struct intel_device_info *devinfo,
 }
 
 void elk_urb_WRITE(struct elk_codegen *p,
-		   struct elk_reg dest,
-		   unsigned msg_reg_nr,
-		   struct elk_reg src0,
+                   struct elk_reg dest,
+                   unsigned msg_reg_nr,
+                   struct elk_reg src0,
                    enum elk_urb_write_flags flags,
-		   unsigned msg_length,
-		   unsigned response_length,
-		   unsigned offset,
-		   unsigned swizzle);
+                   unsigned msg_length,
+                   unsigned response_length,
+                   unsigned offset,
+                   unsigned swizzle);
 
 /**
  * Send message to shared unit \p sfid with a possibly indirect descriptor \p
@@ -1622,19 +1634,19 @@ elk_send_indirect_split_message(struct elk_codegen *p,
                                 bool eot);
 
 void elk_ff_sync(struct elk_codegen *p,
-		   struct elk_reg dest,
-		   unsigned msg_reg_nr,
-		   struct elk_reg src0,
-		   bool allocate,
-		   unsigned response_length,
-		   bool eot);
+                 struct elk_reg dest,
+                 unsigned msg_reg_nr,
+                 struct elk_reg src0,
+                 bool allocate,
+                 unsigned response_length,
+                 bool eot);
 
 void elk_svb_write(struct elk_codegen *p,
                    struct elk_reg dest,
                    unsigned msg_reg_nr,
                    struct elk_reg src0,
                    unsigned binding_table_index,
-                   bool   send_commit_msg);
+                   bool send_commit_msg);
 
 elk_inst *elk_fb_WRITE(struct elk_codegen *p,
                        struct elk_reg payload,
@@ -1648,58 +1660,58 @@ elk_inst *elk_fb_WRITE(struct elk_codegen *p,
                        bool header_present);
 
 void elk_SAMPLE(struct elk_codegen *p,
-		struct elk_reg dest,
-		unsigned msg_reg_nr,
-		struct elk_reg src0,
-		unsigned binding_table_index,
-		unsigned sampler,
-		unsigned msg_type,
-		unsigned response_length,
-		unsigned msg_length,
-		unsigned header_present,
-		unsigned simd_mode,
-		unsigned return_format);
+                struct elk_reg dest,
+                unsigned msg_reg_nr,
+                struct elk_reg src0,
+                unsigned binding_table_index,
+                unsigned sampler,
+                unsigned msg_type,
+                unsigned response_length,
+                unsigned msg_length,
+                unsigned header_present,
+                unsigned simd_mode,
+                unsigned return_format);
 
 void elk_adjust_sampler_state_pointer(struct elk_codegen *p,
                                       struct elk_reg header,
                                       struct elk_reg sampler_index);
 
 void elk_gfx4_math(struct elk_codegen *p,
-	       struct elk_reg dest,
-	       unsigned function,
-	       unsigned msg_reg_nr,
-	       struct elk_reg src,
-	       unsigned precision );
+                   struct elk_reg dest,
+                   unsigned function,
+                   unsigned msg_reg_nr,
+                   struct elk_reg src,
+                   unsigned precision);
 
 void elk_gfx6_math(struct elk_codegen *p,
-	       struct elk_reg dest,
-	       unsigned function,
-	       struct elk_reg src0,
-	       struct elk_reg src1);
+                   struct elk_reg dest,
+                   unsigned function,
+                   struct elk_reg src0,
+                   struct elk_reg src1);
 
 void elk_oword_block_read(struct elk_codegen *p,
-			  struct elk_reg dest,
-			  struct elk_reg mrf,
-			  uint32_t offset,
-			  uint32_t bind_table_index);
+                          struct elk_reg dest,
+                          struct elk_reg mrf,
+                          uint32_t offset,
+                          uint32_t bind_table_index);
 
 unsigned elk_scratch_surface_idx(const struct elk_codegen *p);
 
 void elk_oword_block_read_scratch(struct elk_codegen *p,
-				  struct elk_reg dest,
-				  struct elk_reg mrf,
-				  int num_regs,
-				  unsigned offset);
+                                  struct elk_reg dest,
+                                  struct elk_reg mrf,
+                                  int num_regs,
+                                  unsigned offset);
 
 void elk_oword_block_write_scratch(struct elk_codegen *p,
-				   struct elk_reg mrf,
-				   int num_regs,
-				   unsigned offset);
+                                   struct elk_reg mrf,
+                                   int num_regs,
+                                   unsigned offset);
 
 void elk_gfx7_block_read_scratch(struct elk_codegen *p,
-                             struct elk_reg dest,
-                             int num_regs,
-                             unsigned offset);
+                                 struct elk_reg dest,
+                                 int num_regs,
+                                 unsigned offset);
 
 /**
  * Return the generation-specific jump distance scaling factor.
@@ -1732,7 +1744,7 @@ void elk_barrier(struct elk_codegen *p, struct elk_reg src);
  */
 elk_inst *elk_IF(struct elk_codegen *p, unsigned execute_size);
 elk_inst *elk_gfx6_IF(struct elk_codegen *p, enum elk_conditional_mod conditional,
-                  struct elk_reg src0, struct elk_reg src1);
+                      struct elk_reg src0, struct elk_reg src1);
 
 void elk_ELSE(struct elk_codegen *p);
 void elk_ENDIF(struct elk_codegen *p);
@@ -1762,10 +1774,10 @@ void elk_WAIT(struct elk_codegen *p);
  * taken from src0:
  */
 void elk_CMP(struct elk_codegen *p,
-	     struct elk_reg dest,
-	     unsigned conditional,
-	     struct elk_reg src0,
-	     struct elk_reg src1);
+             struct elk_reg dest,
+             unsigned conditional,
+             struct elk_reg src0,
+             struct elk_reg src1);
 
 void elk_CMPN(struct elk_codegen *p,
               struct elk_reg dest,
@@ -1855,28 +1867,28 @@ elk_num_sources_from_inst(const struct elk_isa_info *isa,
  */
 
 void elk_copy_indirect_to_indirect(struct elk_codegen *p,
-				   struct elk_indirect dst_ptr,
-				   struct elk_indirect src_ptr,
-				   unsigned count);
+                                   struct elk_indirect dst_ptr,
+                                   struct elk_indirect src_ptr,
+                                   unsigned count);
 
 void elk_copy_from_indirect(struct elk_codegen *p,
-			    struct elk_reg dst,
-			    struct elk_indirect ptr,
-			    unsigned count);
+                            struct elk_reg dst,
+                            struct elk_indirect ptr,
+                            unsigned count);
 
 void elk_copy4(struct elk_codegen *p,
-	       struct elk_reg dst,
-	       struct elk_reg src,
-	       unsigned count);
+               struct elk_reg dst,
+               struct elk_reg src,
+               unsigned count);
 
 void elk_copy8(struct elk_codegen *p,
-	       struct elk_reg dst,
-	       struct elk_reg src,
-	       unsigned count);
+               struct elk_reg dst,
+               struct elk_reg src,
+               unsigned count);
 
-void elk_math_invert( struct elk_codegen *p,
-		      struct elk_reg dst,
-		      struct elk_reg src);
+void elk_math_invert(struct elk_codegen *p,
+                     struct elk_reg dst,
+                     struct elk_reg src);
 
 void elk_set_src1(struct elk_codegen *p, elk_inst *insn, struct elk_reg reg);
 

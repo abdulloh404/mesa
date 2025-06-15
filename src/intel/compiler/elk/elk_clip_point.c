@@ -24,17 +24,17 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #include "elk_clip.h"
 
-
 /* Point clipping, nothing to do?
  */
-void elk_emit_point_clip( struct elk_clip_compile *c )
+void
+elk_emit_point_clip(struct elk_clip_compile *c)
 {
    /* Send an empty message to kill the thread:
     */

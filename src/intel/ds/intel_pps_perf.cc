@@ -65,11 +65,12 @@ std::vector<struct intel_perf_query_info *> IntelPerf::get_queries() const
 // where timestamp_period is 80ns for Haswell+
 static uint32_t get_oa_exponent(const intel_device_info *devinfo, const uint64_t sampling_period_ns)
 {
-   return static_cast<uint32_t>(log2(sampling_period_ns * devinfo->timestamp_frequency / 1000000000ull)) - 1;
+   return static_cast<uint32_t>(
+             log2(sampling_period_ns * devinfo->timestamp_frequency / 1000000000ull)) -
+      1;
 }
 
-bool IntelPerf::open(const uint64_t sampling_period_ns,
-                     struct intel_perf_query_info *query)
+bool IntelPerf::open(const uint64_t sampling_period_ns, struct intel_perf_query_info *query)
 {
    assert(!ctx && "Perf context should not be initialized at this point");
 

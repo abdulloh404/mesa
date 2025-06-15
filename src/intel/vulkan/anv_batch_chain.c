@@ -274,10 +274,10 @@ anv_batch_bo_create(struct anv_cmd_buffer *cmd_buffer,
 
    return VK_SUCCESS;
 
- fail_bo_alloc:
+fail_bo_alloc:
    ANV_DMR_BO_FREE(&cmd_buffer->vk.base, bbo->bo);
    anv_bo_pool_free(&cmd_buffer->device->batch_bo_pool, bbo->bo);
- fail_alloc:
+fail_alloc:
    vk_free(&cmd_buffer->vk.pool->alloc, bbo);
 
    return result;
@@ -291,7 +291,7 @@ anv_batch_bo_clone(struct anv_cmd_buffer *cmd_buffer,
    VkResult result;
 
    struct anv_batch_bo *bbo = vk_alloc(&cmd_buffer->vk.pool->alloc, sizeof(*bbo),
-                                        8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+                                       8, VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
    if (bbo == NULL)
       return vk_error(cmd_buffer, VK_ERROR_OUT_OF_HOST_MEMORY);
 
@@ -311,11 +311,11 @@ anv_batch_bo_clone(struct anv_cmd_buffer *cmd_buffer,
 
    return VK_SUCCESS;
 
- fail_bo_alloc:
+fail_bo_alloc:
    ANV_DMR_BO_FREE(&cmd_buffer->vk.base, bbo->bo);
    anv_bo_pool_free(&cmd_buffer->device->batch_bo_pool, bbo->bo);
 
- fail_alloc:
+fail_alloc:
    vk_free(&cmd_buffer->vk.pool->alloc, bbo);
 
    return result;
@@ -325,7 +325,9 @@ static void
 anv_batch_bo_start(struct anv_batch_bo *bbo, struct anv_batch *batch,
                    size_t batch_padding)
 {
-   anv_batch_set_storage(batch, (struct anv_address) { .bo = bbo->bo, },
+   anv_batch_set_storage(batch, (struct anv_address){
+                                   .bo = bbo->bo,
+                                },
                          bbo->bo->map, bbo->bo->size - batch_padding);
    batch->relocs = &bbo->relocs;
    anv_reloc_list_clear(&bbo->relocs);
@@ -335,7 +337,9 @@ static void
 anv_batch_bo_continue(struct anv_batch_bo *bbo, struct anv_batch *batch,
                       size_t batch_padding)
 {
-   batch->start_addr = (struct anv_address) { .bo = bbo->bo, };
+   batch->start_addr = (struct anv_address){
+      .bo = bbo->bo,
+   };
    batch->start = bbo->bo->map;
    batch->next = bbo->bo->map + bbo->length;
    batch->end = bbo->bo->map + bbo->bo->size - batch_padding;
@@ -394,7 +398,7 @@ anv_batch_bo_list_clone(const struct list_head *list,
    list_inithead(new_list);
 
    struct anv_batch_bo *prev_bbo = NULL;
-   list_for_each_entry(struct anv_batch_bo, bbo, list, link) {
+   list_for_each_entry (struct anv_batch_bo, bbo, list, link) {
       struct anv_batch_bo *new_bbo = NULL;
       result = anv_batch_bo_clone(cmd_buffer, bbo, &new_bbo);
       if (result != VK_SUCCESS)
@@ -408,7 +412,7 @@ anv_batch_bo_list_clone(const struct list_head *list,
    }
 
    if (result != VK_SUCCESS) {
-      list_for_each_entry_safe(struct anv_batch_bo, bbo, new_list, link) {
+      list_for_each_entry_safe (struct anv_batch_bo, bbo, new_list, link) {
          list_del(&bbo->link);
          anv_batch_bo_destroy(bbo, cmd_buffer);
       }
@@ -455,7 +459,7 @@ anv_cmd_buffer_surface_base_address(struct anv_cmd_buffer *cmd_buffer)
 
    struct anv_state_pool *pool = &cmd_buffer->device->binding_table_pool;
    struct anv_state *bt_block = u_vector_head(&cmd_buffer->bt_block_states);
-   return (struct anv_address) {
+   return (struct anv_address){
       .bo = pool->block_pool.bo,
       .offset = bt_block->offset - pool->start_offset,
    };
@@ -465,12 +469,13 @@ static void
 emit_batch_buffer_start(struct anv_batch *batch,
                         struct anv_bo *bo, uint32_t offset)
 {
-   anv_batch_emit(batch, GFX9_MI_BATCH_BUFFER_START, bbs) {
-      bbs.DWordLength               = GFX9_MI_BATCH_BUFFER_START_length -
-                                      GFX9_MI_BATCH_BUFFER_START_length_bias;
-      bbs.SecondLevelBatchBuffer    = Firstlevelbatch;
-      bbs.AddressSpaceIndicator     = ASI_PPGTT;
-      bbs.BatchBufferStartAddress   = (struct anv_address) { bo, offset };
+   anv_batch_emit(batch, GFX9_MI_BATCH_BUFFER_START, bbs)
+   {
+      bbs.DWordLength = GFX9_MI_BATCH_BUFFER_START_length -
+                        GFX9_MI_BATCH_BUFFER_START_length_bias;
+      bbs.SecondLevelBatchBuffer = Firstlevelbatch;
+      bbs.AddressSpaceIndicator = ASI_PPGTT;
+      bbs.BatchBufferStartAddress = (struct anv_address){bo, offset};
    }
 }
 
@@ -485,12 +490,9 @@ cmd_buffer_chain_to_batch_bo(struct anv_cmd_buffer *cmd_buffer,
                              enum anv_cmd_buffer_batch batch_type)
 {
    struct anv_batch *batch =
-      batch_type == ANV_CMD_BUFFER_BATCH_GENERATION ?
-      &cmd_buffer->generation.batch : &cmd_buffer->batch;
+      batch_type == ANV_CMD_BUFFER_BATCH_GENERATION ? &cmd_buffer->generation.batch : &cmd_buffer->batch;
    struct anv_batch_bo *current_bbo =
-      batch_type == ANV_CMD_BUFFER_BATCH_GENERATION ?
-      anv_cmd_buffer_current_generation_batch_bo(cmd_buffer) :
-      anv_cmd_buffer_current_batch_bo(cmd_buffer);
+      batch_type == ANV_CMD_BUFFER_BATCH_GENERATION ? anv_cmd_buffer_current_generation_batch_bo(cmd_buffer) : anv_cmd_buffer_current_batch_bo(cmd_buffer);
 
    /* We set the end of the batch a little short so we would be sure we
     * have room for the chaining command.  Since we're about to emit the
@@ -522,15 +524,15 @@ anv_cmd_buffer_record_chain_submit(struct anv_cmd_buffer *cmd_buffer_from,
 
    struct GFX9_MI_BATCH_BUFFER_START gen_bb_start = {
       __anv_cmd_header(GFX9_MI_BATCH_BUFFER_START),
-      .SecondLevelBatchBuffer    = Firstlevelbatch,
-      .AddressSpaceIndicator     = ASI_PPGTT,
-      .BatchBufferStartAddress   = (struct anv_address) { first_bbo->bo, 0 },
+      .SecondLevelBatchBuffer = Firstlevelbatch,
+      .AddressSpaceIndicator = ASI_PPGTT,
+      .BatchBufferStartAddress = (struct anv_address){first_bbo->bo, 0},
    };
    struct anv_batch local_batch = {
-      .start  = last_bbo->bo->map,
-      .end    = last_bbo->bo->map + last_bbo->bo->size,
+      .start = last_bbo->bo->map,
+      .end = last_bbo->bo->map + last_bbo->bo->size,
       .relocs = &last_bbo->relocs,
-      .alloc  = &cmd_buffer_from->vk.pool->alloc,
+      .alloc = &cmd_buffer_from->vk.pool->alloc,
    };
 
    __anv_cmd_pack(GFX9_MI_BATCH_BUFFER_START)(&local_batch, bb_start, &gen_bb_start);
@@ -704,7 +706,7 @@ anv_cmd_buffer_alloc_binding_table(struct anv_cmd_buffer *cmd_buffer,
                                    uint32_t entries, uint32_t *state_offset)
 {
    if (u_vector_length(&cmd_buffer->bt_block_states) == 0)
-      return (struct anv_state) { 0 };
+      return (struct anv_state){0};
 
    struct anv_state *bt_block = u_vector_head(&cmd_buffer->bt_block_states);
 
@@ -712,7 +714,7 @@ anv_cmd_buffer_alloc_binding_table(struct anv_cmd_buffer *cmd_buffer,
 
    struct anv_state state = cmd_buffer->bt_next;
    if (bt_size > state.alloc_size)
-      return (struct anv_state) { 0 };
+      return (struct anv_state){0};
 
    state.alloc_size = bt_size;
    cmd_buffer->bt_next.offset += bt_size;
@@ -796,12 +798,12 @@ anv_cmd_buffer_alloc_space(struct anv_cmd_buffer *cmd_buffer,
                                 size, alignment);
       if (state.map == NULL) {
          anv_batch_set_error(&cmd_buffer->batch, VK_ERROR_OUT_OF_DEVICE_MEMORY);
-         return (struct anv_cmd_alloc) {
+         return (struct anv_cmd_alloc){
             .address = ANV_NULL_ADDRESS,
          };
       }
 
-      return (struct anv_cmd_alloc) {
+      return (struct anv_cmd_alloc){
          .address = anv_state_pool_state_address(
             &cmd_buffer->device->dynamic_state_pool,
             state),
@@ -814,9 +816,7 @@ anv_cmd_buffer_alloc_space(struct anv_cmd_buffer *cmd_buffer,
 
    struct anv_bo *bo = NULL;
    VkResult result =
-      anv_bo_pool_alloc(mapped ?
-                        &cmd_buffer->device->batch_bo_pool :
-                        &cmd_buffer->device->bvh_bo_pool,
+      anv_bo_pool_alloc(mapped ? &cmd_buffer->device->batch_bo_pool : &cmd_buffer->device->bvh_bo_pool,
                         align(size, 4096), &bo);
    ANV_DMR_BO_ALLOC(&cmd_buffer->vk.base, bo, result);
    if (result != VK_SUCCESS) {
@@ -829,16 +829,14 @@ anv_cmd_buffer_alloc_space(struct anv_cmd_buffer *cmd_buffer,
    if (bo_entry == NULL) {
       anv_batch_set_error(&cmd_buffer->batch, VK_ERROR_OUT_OF_HOST_MEMORY);
       ANV_DMR_BO_FREE(&cmd_buffer->vk.base, bo);
-      anv_bo_pool_free(bo->map != NULL ?
-                       &cmd_buffer->device->batch_bo_pool :
-                       &cmd_buffer->device->bvh_bo_pool, bo);
+      anv_bo_pool_free(bo->map != NULL ? &cmd_buffer->device->batch_bo_pool : &cmd_buffer->device->bvh_bo_pool, bo);
 
       return ANV_EMPTY_ALLOC;
    }
    *bo_entry = bo;
 
-   return (struct anv_cmd_alloc) {
-      .address = (struct anv_address) { .bo = bo },
+   return (struct anv_cmd_alloc){
+      .address = (struct anv_address){.bo = bo},
       .map = bo->map,
       .size = size,
    };
@@ -925,11 +923,11 @@ anv_cmd_buffer_init_batch_bo_chain(struct anv_cmd_buffer *cmd_buffer)
 
    return VK_SUCCESS;
 
- fail_bt_blocks:
+fail_bt_blocks:
    u_vector_finish(&cmd_buffer->bt_block_states);
- fail_seen_bbos:
+fail_seen_bbos:
    u_vector_finish(&cmd_buffer->seen_bbos);
- fail_batch_bo:
+fail_batch_bo:
    anv_batch_bo_destroy(batch_bo, cmd_buffer);
 
    return result;
@@ -948,14 +946,14 @@ anv_cmd_buffer_fini_batch_bo_chain(struct anv_cmd_buffer *cmd_buffer)
    u_vector_finish(&cmd_buffer->seen_bbos);
 
    /* Destroy all of the batch buffers */
-   list_for_each_entry_safe(struct anv_batch_bo, bbo,
-                            &cmd_buffer->batch_bos, link) {
+   list_for_each_entry_safe (struct anv_batch_bo, bbo,
+                             &cmd_buffer->batch_bos, link) {
       list_del(&bbo->link);
       anv_batch_bo_destroy(bbo, cmd_buffer);
    }
    /* Also destroy all generation batch buffers */
-   list_for_each_entry_safe(struct anv_batch_bo, bbo,
-                            &cmd_buffer->generation.batch_bos, link) {
+   list_for_each_entry_safe (struct anv_batch_bo, bbo,
+                             &cmd_buffer->generation.batch_bos, link) {
       list_del(&bbo->link);
       anv_batch_bo_destroy(bbo, cmd_buffer);
    }
@@ -1003,8 +1001,8 @@ anv_cmd_buffer_reset_batch_bo_chain(struct anv_cmd_buffer *cmd_buffer)
    cmd_buffer->batch.allocated_batch_size = first_bbo->bo->size;
 
    /* Delete all generation batch bos */
-   list_for_each_entry_safe(struct anv_batch_bo, bbo,
-                            &cmd_buffer->generation.batch_bos, link) {
+   list_for_each_entry_safe (struct anv_batch_bo, bbo,
+                             &cmd_buffer->generation.batch_bos, link) {
       list_del(&bbo->link);
       anv_batch_bo_destroy(bbo, cmd_buffer);
    }
@@ -1012,8 +1010,8 @@ anv_cmd_buffer_reset_batch_bo_chain(struct anv_cmd_buffer *cmd_buffer)
    /* And reset generation batch */
    cmd_buffer->generation.batch.allocated_batch_size = 0;
    cmd_buffer->generation.batch.start = NULL;
-   cmd_buffer->generation.batch.end   = NULL;
-   cmd_buffer->generation.batch.next  = NULL;
+   cmd_buffer->generation.batch.end = NULL;
+   cmd_buffer->generation.batch.next = NULL;
 
    if (cmd_buffer->generation.ring_bo) {
       ANV_DMR_BO_FREE(&cmd_buffer->vk.base, cmd_buffer->generation.ring_bo);
@@ -1123,7 +1121,7 @@ static VkResult
 anv_cmd_buffer_add_seen_bbos(struct anv_cmd_buffer *cmd_buffer,
                              struct list_head *list)
 {
-   list_for_each_entry(struct anv_batch_bo, bbo, list, link) {
+   list_for_each_entry (struct anv_batch_bo, bbo, list, link) {
       struct anv_batch_bo **bbo_ptr = u_vector_add(&cmd_buffer->seen_bbos);
       if (bbo_ptr == NULL)
          return vk_error(cmd_buffer, VK_ERROR_OUT_OF_HOST_MEMORY);
@@ -1193,7 +1191,7 @@ anv_cmd_buffer_add_secondary(struct anv_cmd_buffer *primary,
 
       anv_genX(primary->device->info, batch_emit_secondary_call)(
          &primary->batch, primary->device,
-         (struct anv_address) { .bo = first_bbo->bo },
+         (struct anv_address){.bo = first_bbo->bo},
          secondary->return_addr);
 
       anv_cmd_buffer_add_seen_bbos(primary, &secondary->batch_bos);
@@ -1273,8 +1271,8 @@ anv_cmd_buffer_exec_batch_debug(struct anv_queue *queue,
 
    if (!intel_debug_batch_in_range(device->debug_frame_desc->frame_id))
       return;
-   fprintf(stderr, "Batch for frame %"PRIu64" on queue %d\n",
-      frame_id, (int)(queue - device->queues));
+   fprintf(stderr, "Batch for frame %" PRIu64 " on queue %d\n",
+           frame_id, (int)(queue - device->queues));
 
    if (cmd_buffer_count) {
       if (has_perf_query) {
@@ -1400,9 +1398,9 @@ anv_queue_submit_sparse_bind_locked(struct anv_queue *queue,
    if (device->physical->sparse_type == ANV_SPARSE_TYPE_NOT_SUPPORTED) {
       if (INTEL_DEBUG(DEBUG_SPARSE))
          fprintf(stderr, "=== application submitting sparse operations: "
-               "buffer_bind:%d image_opaque_bind:%d image_bind:%d\n",
-               submit->buffer_bind_count, submit->image_opaque_bind_count,
-               submit->image_bind_count);
+                         "buffer_bind:%d image_opaque_bind:%d image_bind:%d\n",
+                 submit->buffer_bind_count, submit->image_opaque_bind_count,
+                 submit->image_bind_count);
       return vk_queue_set_lost(&queue->vk, "Sparse binding not supported");
    }
 
@@ -1410,7 +1408,7 @@ anv_queue_submit_sparse_bind_locked(struct anv_queue *queue,
 
    if (INTEL_DEBUG(DEBUG_SPARSE)) {
       fprintf(stderr, "[sparse submission, buffers:%u opaque_images:%u "
-              "images:%u waits:%u signals:%u]\n",
+                      "images:%u waits:%u signals:%u]\n",
               submit->buffer_bind_count,
               submit->image_opaque_bind_count,
               submit->image_bind_count,
@@ -1533,12 +1531,10 @@ anv_queue_submit_cmd_buffers_locked(struct anv_queue *queue,
          if (next < end &&
              anv_cmd_buffer_is_chainable(cmd_buffers[n]) &&
              anv_cmd_buffer_is_chainable(cmd_buffers[next]) &&
-             can_chain_query_pools
-             (cmd_buffers[next]->perf_query_pool, perf_query_pool)) {
+             can_chain_query_pools(cmd_buffers[next]->perf_query_pool, perf_query_pool)) {
             can_chain = true;
             perf_query_pool =
-               perf_query_pool ? perf_query_pool :
-               cmd_buffers[next]->perf_query_pool;
+               perf_query_pool ? perf_query_pool : cmd_buffers[next]->perf_query_pool;
          }
          if (!can_chain) {
             /* The next buffer cannot be chained, or we have reached the
@@ -1582,7 +1578,7 @@ anv_queue_submit_cmd_buffers_locked(struct anv_queue *queue,
 
    pthread_cond_broadcast(&queue->device->queue_submit);
 
- fail:
+fail:
    STACK_ARRAY_FINISH(bo_signals);
    return result;
 }
@@ -1678,7 +1674,8 @@ anv_cmd_buffer_clflush(struct anv_cmd_buffer **cmd_buffers,
    __builtin_ia32_mfence();
 
    for (uint32_t i = 0; i < num_cmd_buffers; i++) {
-      u_vector_foreach(bbo, &cmd_buffers[i]->seen_bbos) {
+      u_vector_foreach(bbo, &cmd_buffers[i]->seen_bbos)
+      {
          intel_flush_range_no_fence((*bbo)->bo->map, (*bbo)->length);
       }
    }
@@ -1695,7 +1692,7 @@ anv_async_submit_extend_batch(struct anv_batch *batch, uint32_t size,
    struct anv_queue *queue = submit->queue;
 
    uint32_t alloc_size = 0;
-   util_dynarray_foreach(&submit->batch_bos, struct anv_bo *, bo)
+   util_dynarray_foreach (&submit->batch_bos, struct anv_bo *, bo)
       alloc_size += (*bo)->size;
    alloc_size = MAX2(alloc_size * 2, 8192);
 
@@ -1711,16 +1708,19 @@ anv_async_submit_extend_batch(struct anv_batch *batch, uint32_t size,
 
    batch->end += 4 * GFX9_MI_BATCH_BUFFER_START_length;
 
-   anv_batch_emit(batch, GFX9_MI_BATCH_BUFFER_START, bbs) {
-      bbs.DWordLength               = GFX9_MI_BATCH_BUFFER_START_length -
-                                      GFX9_MI_BATCH_BUFFER_START_length_bias;
-      bbs.SecondLevelBatchBuffer    = Firstlevelbatch;
-      bbs.AddressSpaceIndicator     = ASI_PPGTT;
-      bbs.BatchBufferStartAddress   = (struct anv_address) { bo, 0 };
+   anv_batch_emit(batch, GFX9_MI_BATCH_BUFFER_START, bbs)
+   {
+      bbs.DWordLength = GFX9_MI_BATCH_BUFFER_START_length -
+                        GFX9_MI_BATCH_BUFFER_START_length_bias;
+      bbs.SecondLevelBatchBuffer = Firstlevelbatch;
+      bbs.AddressSpaceIndicator = ASI_PPGTT;
+      bbs.BatchBufferStartAddress = (struct anv_address){bo, 0};
    }
 
    anv_batch_set_storage(batch,
-                         (struct anv_address) { .bo = bo, },
+                         (struct anv_address){
+                            .bo = bo,
+                         },
                          bo->map,
                          bo->size - 4 * GFX9_MI_BATCH_BUFFER_START_length);
 
@@ -1748,7 +1748,7 @@ anv_async_submit_init(struct anv_async_submit *submit,
    if (result != VK_SUCCESS)
       return result;
 
-   submit->batch = (struct anv_batch) {
+   submit->batch = (struct anv_batch){
       .alloc = &device->vk.alloc,
       .relocs = &submit->relocs,
       .user_data = submit,
@@ -1781,7 +1781,7 @@ anv_async_submit_fini(struct anv_async_submit *submit)
    if (submit->owns_sync)
       vk_sync_destroy(&device->vk, submit->signal.sync);
 
-   util_dynarray_foreach(&submit->batch_bos, struct anv_bo *, bo) {
+   util_dynarray_foreach (&submit->batch_bos, struct anv_bo *, bo) {
       ANV_DMR_BO_FREE(&queue->vk.base, *bo);
       anv_bo_pool_free(submit->bo_pool, *bo);
    }

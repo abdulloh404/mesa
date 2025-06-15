@@ -38,10 +38,10 @@
  *    - GPR 14 for perf queries
  *    - GPR 15 for conditional rendering
  */
-#define MI_BUILDER_NUM_ALLOC_GPRS 14
-#define MI_BUILDER_CAN_WRITE_BATCH GFX_VER >= 8
-#define __gen_get_batch_dwords anv_batch_emit_dwords
-#define __gen_address_offset anv_address_add
+#define MI_BUILDER_NUM_ALLOC_GPRS     14
+#define MI_BUILDER_CAN_WRITE_BATCH    GFX_VER >= 8
+#define __gen_get_batch_dwords        anv_batch_emit_dwords
+#define __gen_address_offset          anv_address_add
 #define __gen_get_batch_address(b, a) anv_batch_address(b, a)
 #include "common/mi_builder.h"
 #include "perf/intel_perf.h"
@@ -53,17 +53,18 @@
 static struct anv_address
 anv_query_address(struct anv_query_pool *pool, uint32_t query)
 {
-   return (struct anv_address) {
+   return (struct anv_address){
       .bo = pool->bo,
       .offset = query * pool->stride,
    };
 }
 
-VkResult genX(CreateQueryPool)(
-    VkDevice                                    _device,
-    const VkQueryPoolCreateInfo*                pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkQueryPool*                                pQueryPool)
+VkResult
+genX(CreateQueryPool)(
+   VkDevice _device,
+   const VkQueryPoolCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkQueryPool *pQueryPool)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    const struct anv_physical_device *pdevice = device->physical;
@@ -144,9 +145,9 @@ VkResult genX(CreateQueryPool)(
                                          perf_query_info->counterIndexCount,
                                          NULL);
       vk_multialloc_add(&ma, &counter_pass, struct intel_perf_counter_pass,
-                             perf_query_info->counterIndexCount);
+                        perf_query_info->counterIndexCount);
       vk_multialloc_add(&ma, &pass_query, struct intel_perf_query_info *,
-                             n_passes);
+                        n_passes);
       uint64s_per_slot = 4 /* availability + small batch */;
       /* Align to the requirement of the layout */
       uint64s_per_slot = align(uint64s_per_slot,
@@ -203,7 +204,7 @@ VkResult genX(CreateQueryPool)(
    uint64_t size = pool->slots * (uint64_t)pool->stride;
    result = anv_device_alloc_bo(device, "query-pool", size,
                                 ANV_BO_ALLOC_MAPPED |
-                                ANV_BO_ALLOC_SNOOPED,
+                                   ANV_BO_ALLOC_SNOOPED,
                                 0 /* explicit_address */,
                                 &pool->bo);
    if (result != VK_SUCCESS)
@@ -221,7 +222,7 @@ VkResult genX(CreateQueryPool)(
 
          mi_builder_init(&b, device->info, &batch);
          mi_store(&b, mi_reg64(ANV_PERF_QUERY_OFFSET_REG),
-                      mi_imm(p * (uint64_t)pool->pass_size));
+                  mi_imm(p * (uint64_t)pool->pass_size));
          anv_batch_emit(&batch, GENX(MI_BATCH_BUFFER_END), bbe);
       }
    }
@@ -231,16 +232,17 @@ VkResult genX(CreateQueryPool)(
 
    return VK_SUCCESS;
 
- fail:
+fail:
    vk_free2(&device->vk.alloc, pAllocator, pool);
 
    return result;
 }
 
-void genX(DestroyQueryPool)(
-    VkDevice                                    _device,
-    VkQueryPool                                 _pool,
-    const VkAllocationCallbacks*                pAllocator)
+void
+genX(DestroyQueryPool)(
+   VkDevice _device,
+   VkQueryPool _pool,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_query_pool, pool, _pool);
@@ -307,14 +309,16 @@ static uint64_t
 khr_perf_query_data_offset(struct anv_query_pool *pool, uint32_t query, uint32_t pass, bool end)
 {
    return query * (uint64_t)pool->stride + pass * (uint64_t)pool->pass_size +
-      pool->data_offset + (end ? pool->snapshot_size : 0);
+          pool->data_offset + (end ? pool->snapshot_size : 0);
 }
 
 static struct anv_address
 khr_perf_query_availability_address(struct anv_query_pool *pool, uint32_t query, uint32_t pass)
 {
    return anv_address_add(
-      (struct anv_address) { .bo = pool->bo, },
+      (struct anv_address){
+         .bo = pool->bo,
+      },
       khr_perf_query_availability_offset(pool, query, pass));
 }
 
@@ -322,7 +326,9 @@ static struct anv_address
 khr_perf_query_data_address(struct anv_query_pool *pool, uint32_t query, uint32_t pass, bool end)
 {
    return anv_address_add(
-      (struct anv_address) { .bo = pool->bo, },
+      (struct anv_address){
+         .bo = pool->bo,
+      },
       khr_perf_query_data_offset(pool, query, pass, end));
 }
 
@@ -434,15 +440,16 @@ wait_for_available(struct anv_device *device,
    return vk_device_set_lost(&device->vk, "query timeout");
 }
 
-VkResult genX(GetQueryPoolResults)(
-    VkDevice                                    _device,
-    VkQueryPool                                 queryPool,
-    uint32_t                                    firstQuery,
-    uint32_t                                    queryCount,
-    size_t                                      dataSize,
-    void*                                       pData,
-    VkDeviceSize                                stride,
-    VkQueryResultFlags                          flags)
+VkResult
+genX(GetQueryPoolResults)(
+   VkDevice _device,
+   VkQueryPool queryPool,
+   uint32_t firstQuery,
+   uint32_t queryCount,
+   size_t dataSize,
+   void *pData,
+   VkDeviceSize stride,
+   VkQueryResultFlags flags)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_query_pool, pool, queryPool);
@@ -616,11 +623,12 @@ emit_ps_depth_count(struct anv_cmd_buffer *cmd_buffer,
    cmd_buffer->state.pending_pipe_bits |= ANV_PIPE_POST_SYNC_BIT;
    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
-      pc.DestinationAddressType  = DAT_PPGTT;
-      pc.PostSyncOperation       = WritePSDepthCount;
-      pc.DepthStallEnable        = true;
-      pc.Address                 = addr;
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
+      pc.DestinationAddressType = DAT_PPGTT;
+      pc.PostSyncOperation = WritePSDepthCount;
+      pc.DepthStallEnable = true;
+      pc.Address = addr;
    }
 }
 
@@ -640,11 +648,12 @@ emit_query_pc_availability(struct anv_cmd_buffer *cmd_buffer,
    cmd_buffer->state.pending_pipe_bits |= ANV_PIPE_POST_SYNC_BIT;
    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
-      pc.DestinationAddressType  = DAT_PPGTT;
-      pc.PostSyncOperation       = WriteImmediateData;
-      pc.Address                 = addr;
-      pc.ImmediateData           = available;
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
+      pc.DestinationAddressType = DAT_PPGTT;
+      pc.PostSyncOperation = WriteImmediateData;
+      pc.Address = addr;
+      pc.ImmediateData = available;
    }
 }
 
@@ -694,7 +703,7 @@ emit_zero_queries(struct anv_cmd_buffer *cmd_buffer,
       for (uint32_t i = 0; i < num_queries; i++) {
          for (uint32_t p = 0; p < pool->n_passes; p++) {
             mi_memset(b, khr_perf_query_data_address(pool, first_index + i, p, false),
-                         0, 2 * pool->snapshot_size);
+                      0, 2 * pool->snapshot_size);
             emit_query_mi_availability(b,
                                        khr_perf_query_availability_address(pool, first_index + i, p),
                                        true);
@@ -718,11 +727,12 @@ emit_zero_queries(struct anv_cmd_buffer *cmd_buffer,
    }
 }
 
-void genX(CmdResetQueryPool)(
-    VkCommandBuffer                             commandBuffer,
-    VkQueryPool                                 queryPool,
-    uint32_t                                    firstQuery,
-    uint32_t                                    queryCount)
+void
+genX(CmdResetQueryPool)(
+   VkCommandBuffer commandBuffer,
+   VkQueryPool queryPool,
+   uint32_t firstQuery,
+   uint32_t queryCount)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_query_pool, pool, queryPool);
@@ -795,11 +805,12 @@ void genX(CmdResetQueryPool)(
    }
 }
 
-void genX(ResetQueryPool)(
-    VkDevice                                    _device,
-    VkQueryPool                                 queryPool,
-    uint32_t                                    firstQuery,
-    uint32_t                                    queryCount)
+void
+genX(ResetQueryPool)(
+   VkDevice _device,
+   VkQueryPool queryPool,
+   uint32_t firstQuery,
+   uint32_t queryCount)
 {
    ANV_FROM_HANDLE(anv_query_pool, pool, queryPool);
 
@@ -808,7 +819,7 @@ void genX(ResetQueryPool)(
 #if GFX_VER >= 8
          for (uint32_t p = 0; p < pool->n_passes; p++) {
             uint64_t *pass_slot = pool->bo->map +
-               khr_perf_query_availability_offset(pool, firstQuery + i, p);
+                                  khr_perf_query_availability_offset(pool, firstQuery + i, p);
             *pass_slot = 0;
          }
 #endif
@@ -851,9 +862,9 @@ emit_xfb_query(struct mi_builder *b, uint32_t stream,
    assert(stream < MAX_XFB_STREAMS);
 
    mi_store(b, mi_mem64(anv_address_add(addr, 0)),
-               mi_reg64(GENX(SO_NUM_PRIMS_WRITTEN0_num) + stream * 8));
+            mi_reg64(GENX(SO_NUM_PRIMS_WRITTEN0_num) + stream * 8));
    mi_store(b, mi_mem64(anv_address_add(addr, 16)),
-               mi_reg64(GENX(SO_PRIM_STORAGE_NEEDED0_num) + stream * 8));
+            mi_reg64(GENX(SO_PRIM_STORAGE_NEEDED0_num) + stream * 8));
 }
 
 static void
@@ -874,7 +885,8 @@ emit_perf_intel_query(struct anv_cmd_buffer *cmd_buffer,
 
       switch (field->type) {
       case INTEL_PERF_QUERY_FIELD_TYPE_MI_RPC:
-         anv_batch_emit(&cmd_buffer->batch, GENX(MI_REPORT_PERF_COUNT), rpc) {
+         anv_batch_emit(&cmd_buffer->batch, GENX(MI_REPORT_PERF_COUNT), rpc)
+         {
             rpc.MemoryAddress = anv_address_add(data_addr, field->location);
          }
          break;
@@ -885,11 +897,8 @@ emit_perf_intel_query(struct anv_cmd_buffer *cmd_buffer,
       case INTEL_PERF_QUERY_FIELD_TYPE_SRM_OA_B:
       case INTEL_PERF_QUERY_FIELD_TYPE_SRM_OA_C: {
          struct anv_address addr = anv_address_add(data_addr, field->location);
-         struct mi_value src = field->size == 8 ?
-            mi_reg64(field->mmio_offset) :
-            mi_reg32(field->mmio_offset);
-         struct mi_value dst = field->size == 8 ?
-            mi_mem64(addr) : mi_mem32(addr);
+         struct mi_value src = field->size == 8 ? mi_reg64(field->mmio_offset) : mi_reg32(field->mmio_offset);
+         struct mi_value dst = field->size == 8 ? mi_mem64(addr) : mi_mem32(addr);
          mi_store(b, dst, src);
          break;
       }
@@ -901,21 +910,23 @@ emit_perf_intel_query(struct anv_cmd_buffer *cmd_buffer,
    }
 }
 
-void genX(CmdBeginQuery)(
-    VkCommandBuffer                             commandBuffer,
-    VkQueryPool                                 queryPool,
-    uint32_t                                    query,
-    VkQueryControlFlags                         flags)
+void
+genX(CmdBeginQuery)(
+   VkCommandBuffer commandBuffer,
+   VkQueryPool queryPool,
+   uint32_t query,
+   VkQueryControlFlags flags)
 {
    genX(CmdBeginQueryIndexedEXT)(commandBuffer, queryPool, query, flags, 0);
 }
 
-void genX(CmdBeginQueryIndexedEXT)(
-    VkCommandBuffer                             commandBuffer,
-    VkQueryPool                                 queryPool,
-    uint32_t                                    query,
-    VkQueryControlFlags                         flags,
-    uint32_t                                    index)
+void
+genX(CmdBeginQueryIndexedEXT)(
+   VkCommandBuffer commandBuffer,
+   VkQueryPool queryPool,
+   uint32_t query,
+   VkQueryControlFlags flags,
+   uint32_t index)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_query_pool, pool, queryPool);
@@ -930,17 +941,19 @@ void genX(CmdBeginQueryIndexedEXT)(
       break;
 
    case VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT:
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
          pc.StallAtPixelScoreboard = true;
       }
       mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)),
-                   mi_reg64(GENX(CL_INVOCATION_COUNT_num)));
+               mi_reg64(GENX(CL_INVOCATION_COUNT_num)));
       break;
 
    case VK_QUERY_TYPE_PIPELINE_STATISTICS: {
       /* TODO: This might only be necessary for certain stats */
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
          pc.StallAtPixelScoreboard = true;
       }
@@ -956,7 +969,8 @@ void genX(CmdBeginQueryIndexedEXT)(
    }
 
    case VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT:
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
          pc.StallAtPixelScoreboard = true;
       }
@@ -1018,7 +1032,8 @@ void genX(CmdBeginQueryIndexedEXT)(
       const enum intel_engine_class engine_class = cmd_buffer->queue_family->engine_class;
       mi_self_mod_barrier(&b, devinfo->engine_class_prefetch[engine_class]);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
          pc.StallAtPixelScoreboard = true;
       }
@@ -1052,7 +1067,7 @@ void genX(CmdBeginQueryIndexedEXT)(
                                GENX(MI_STORE_REGISTER_MEM_length),
                                GENX(MI_STORE_REGISTER_MEM),
                                .RegisterAddress = field->mmio_offset,
-                               .MemoryAddress = query_addr /* Will be overwritten */ );
+                               .MemoryAddress = query_addr /* Will be overwritten */);
             mi_resolve_relocated_address_token(
                &b,
                cmd_buffer->self_mod_locations[cmd_buffer->perf_reloc_idx++],
@@ -1063,7 +1078,7 @@ void genX(CmdBeginQueryIndexedEXT)(
                                   GENX(MI_STORE_REGISTER_MEM_length),
                                   GENX(MI_STORE_REGISTER_MEM),
                                   .RegisterAddress = field->mmio_offset + 4,
-                                  .MemoryAddress = query_addr /* Will be overwritten */ );
+                                  .MemoryAddress = query_addr /* Will be overwritten */);
                mi_resolve_relocated_address_token(
                   &b,
                   cmd_buffer->self_mod_locations[cmd_buffer->perf_reloc_idx++],
@@ -1081,7 +1096,8 @@ void genX(CmdBeginQueryIndexedEXT)(
 #endif
 
    case VK_QUERY_TYPE_PERFORMANCE_QUERY_INTEL: {
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
          pc.StallAtPixelScoreboard = true;
       }
@@ -1094,19 +1110,21 @@ void genX(CmdBeginQueryIndexedEXT)(
    }
 }
 
-void genX(CmdEndQuery)(
-    VkCommandBuffer                             commandBuffer,
-    VkQueryPool                                 queryPool,
-    uint32_t                                    query)
+void
+genX(CmdEndQuery)(
+   VkCommandBuffer commandBuffer,
+   VkQueryPool queryPool,
+   uint32_t query)
 {
    genX(CmdEndQueryIndexedEXT)(commandBuffer, queryPool, query, 0);
 }
 
-void genX(CmdEndQueryIndexedEXT)(
-    VkCommandBuffer                             commandBuffer,
-    VkQueryPool                                 queryPool,
-    uint32_t                                    query,
-    uint32_t                                    index)
+void
+genX(CmdEndQueryIndexedEXT)(
+   VkCommandBuffer commandBuffer,
+   VkQueryPool queryPool,
+   uint32_t query,
+   uint32_t index)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_query_pool, pool, queryPool);
@@ -1125,19 +1143,21 @@ void genX(CmdEndQueryIndexedEXT)(
       /* Ensure previous commands have completed before capturing the register
        * value.
        */
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
          pc.StallAtPixelScoreboard = true;
       }
 
       mi_store(&b, mi_mem64(anv_address_add(query_addr, 16)),
-                   mi_reg64(GENX(CL_INVOCATION_COUNT_num)));
+               mi_reg64(GENX(CL_INVOCATION_COUNT_num)));
       emit_query_mi_availability(&b, query_addr, true);
       break;
 
    case VK_QUERY_TYPE_PIPELINE_STATISTICS: {
       /* TODO: This might only be necessary for certain stats */
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
          pc.StallAtPixelScoreboard = true;
       }
@@ -1155,7 +1175,8 @@ void genX(CmdEndQueryIndexedEXT)(
    }
 
    case VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT:
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
          pc.StallAtPixelScoreboard = true;
       }
@@ -1166,7 +1187,8 @@ void genX(CmdEndQueryIndexedEXT)(
 
 #if GFX_VER >= 8
    case VK_QUERY_TYPE_PERFORMANCE_QUERY_KHR: {
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
          pc.StallAtPixelScoreboard = true;
       }
@@ -1204,7 +1226,7 @@ void genX(CmdEndQueryIndexedEXT)(
                                GENX(MI_STORE_REGISTER_MEM_length),
                                GENX(MI_STORE_REGISTER_MEM),
                                .RegisterAddress = field->mmio_offset,
-                               .MemoryAddress = query_addr /* Will be overwritten */ );
+                               .MemoryAddress = query_addr /* Will be overwritten */);
             mi_resolve_relocated_address_token(
                &b,
                cmd_buffer->self_mod_locations[cmd_buffer->perf_reloc_idx++],
@@ -1215,7 +1237,7 @@ void genX(CmdEndQueryIndexedEXT)(
                                   GENX(MI_STORE_REGISTER_MEM_length),
                                   GENX(MI_STORE_REGISTER_MEM),
                                   .RegisterAddress = field->mmio_offset + 4,
-                                  .MemoryAddress = query_addr /* Will be overwritten */ );
+                                  .MemoryAddress = query_addr /* Will be overwritten */);
                mi_resolve_relocated_address_token(
                   &b,
                   cmd_buffer->self_mod_locations[cmd_buffer->perf_reloc_idx++],
@@ -1245,13 +1267,14 @@ void genX(CmdEndQueryIndexedEXT)(
 #endif
 
    case VK_QUERY_TYPE_PERFORMANCE_QUERY_INTEL: {
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
          pc.StallAtPixelScoreboard = true;
       }
       uint32_t marker_offset = intel_perf_marker_offset();
       mi_store(&b, mi_mem64(anv_address_add(query_addr, marker_offset)),
-                   mi_imm(cmd_buffer->intel_perf_marker));
+               mi_imm(cmd_buffer->intel_perf_marker));
       emit_perf_intel_query(cmd_buffer, pool, &b, query_addr, true);
       emit_query_mi_availability(&b, query_addr, true);
       break;
@@ -1279,11 +1302,12 @@ void genX(CmdEndQueryIndexedEXT)(
 
 #define TIMESTAMP 0x2358
 
-void genX(CmdWriteTimestamp2)(
-    VkCommandBuffer                             commandBuffer,
-    VkPipelineStageFlags2                       stage,
-    VkQueryPool                                 queryPool,
-    uint32_t                                    query)
+void
+genX(CmdWriteTimestamp2)(
+   VkCommandBuffer commandBuffer,
+   VkPipelineStageFlags2 stage,
+   VkQueryPool queryPool,
+   uint32_t query)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_query_pool, pool, queryPool);
@@ -1296,24 +1320,24 @@ void genX(CmdWriteTimestamp2)(
 
    if (stage == VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT) {
       mi_store(&b, mi_mem64(anv_address_add(query_addr, 8)),
-                   mi_reg64(TIMESTAMP));
+               mi_reg64(TIMESTAMP));
       emit_query_mi_availability(&b, query_addr, true);
    } else {
       /* Everything else is bottom-of-pipe */
       cmd_buffer->state.pending_pipe_bits |= ANV_PIPE_POST_SYNC_BIT;
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
-         pc.DestinationAddressType  = DAT_PPGTT;
-         pc.PostSyncOperation       = WriteTimestamp;
-         pc.Address                 = anv_address_add(query_addr, 8);
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
+         pc.DestinationAddressType = DAT_PPGTT;
+         pc.PostSyncOperation = WriteTimestamp;
+         pc.Address = anv_address_add(query_addr, 8);
 
          if (GFX_VER == 9 && cmd_buffer->device->info->gt == 4)
             pc.CommandStreamerStallEnable = true;
       }
       emit_query_pc_availability(cmd_buffer, query_addr, true);
    }
-
 
    /* When multiview is active the spec requires that N consecutive query
     * indices are used, where N is the number of active views in the subpass.
@@ -1333,9 +1357,9 @@ void genX(CmdWriteTimestamp2)(
 
 #if GFX_VERx10 >= 75
 
-#define MI_PREDICATE_SRC0    0x2400
-#define MI_PREDICATE_SRC1    0x2408
-#define MI_PREDICATE_RESULT  0x2418
+#define MI_PREDICATE_SRC0   0x2400
+#define MI_PREDICATE_SRC1   0x2408
+#define MI_PREDICATE_RESULT 0x2418
 
 /**
  * Writes the results of a query to dst_addr is the value at poll_addr is equal
@@ -1353,8 +1377,9 @@ gpu_write_query_result_cond(struct anv_cmd_buffer *cmd_buffer,
 {
    mi_store(b, mi_reg64(MI_PREDICATE_SRC0), mi_mem64(poll_addr));
    mi_store(b, mi_reg64(MI_PREDICATE_SRC1), mi_imm(ref_value));
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOAD;
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOAD;
       mip.CombineOperation = COMBINE_SET;
       mip.CompareOperation = COMPARE_SRCS_EQUAL;
    }
@@ -1388,18 +1413,19 @@ static struct mi_value
 compute_query_result(struct mi_builder *b, struct anv_address addr)
 {
    return mi_isub(b, mi_mem64(anv_address_add(addr, 8)),
-                     mi_mem64(anv_address_add(addr, 0)));
+                  mi_mem64(anv_address_add(addr, 0)));
 }
 
-void genX(CmdCopyQueryPoolResults)(
-    VkCommandBuffer                             commandBuffer,
-    VkQueryPool                                 queryPool,
-    uint32_t                                    firstQuery,
-    uint32_t                                    queryCount,
-    VkBuffer                                    destBuffer,
-    VkDeviceSize                                destOffset,
-    VkDeviceSize                                destStride,
-    VkQueryResultFlags                          flags)
+void
+genX(CmdCopyQueryPoolResults)(
+   VkCommandBuffer commandBuffer,
+   VkQueryPool queryPool,
+   uint32_t firstQuery,
+   uint32_t queryCount,
+   VkBuffer destBuffer,
+   VkDeviceSize destOffset,
+   VkDeviceSize destStride,
+   VkQueryResultFlags flags)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_query_pool, pool, queryPool);
@@ -1416,7 +1442,7 @@ void genX(CmdCopyQueryPoolResults)(
    if (cmd_buffer->state.pending_pipe_bits & ANV_PIPE_RENDER_TARGET_BUFFER_WRITES) {
       anv_add_pending_pipe_bits(cmd_buffer,
                                 ANV_PIPE_TILE_CACHE_FLUSH_BIT |
-                                ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT,
+                                   ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT,
                                 "CopyQueryPoolResults");
    }
 
@@ -1455,10 +1481,10 @@ void genX(CmdCopyQueryPoolResults)(
           * VK_QUERY_RESULT_PARTIAL_BIT isn't set, don't write any value.
           */
          gpu_write_query_result_cond(cmd_buffer, &b, query_addr, dest_addr,
-               1 /* available */, flags, idx, result);
+                                     1 /* available */, flags, idx, result);
          if (flags & VK_QUERY_RESULT_PARTIAL_BIT) {
             gpu_write_query_result_cond(cmd_buffer, &b, query_addr, dest_addr,
-                  0 /* unavailable */, flags, idx, mi_imm(0));
+                                        0 /* unavailable */, flags, idx, mi_imm(0));
          }
          idx++;
          break;
@@ -1516,15 +1542,16 @@ void genX(CmdCopyQueryPoolResults)(
 }
 
 #else
-void genX(CmdCopyQueryPoolResults)(
-    VkCommandBuffer                             commandBuffer,
-    VkQueryPool                                 queryPool,
-    uint32_t                                    firstQuery,
-    uint32_t                                    queryCount,
-    VkBuffer                                    destBuffer,
-    VkDeviceSize                                destOffset,
-    VkDeviceSize                                destStride,
-    VkQueryResultFlags                          flags)
+void
+genX(CmdCopyQueryPoolResults)(
+   VkCommandBuffer commandBuffer,
+   VkQueryPool queryPool,
+   uint32_t firstQuery,
+   uint32_t queryCount,
+   VkBuffer destBuffer,
+   VkDeviceSize destOffset,
+   VkDeviceSize destStride,
+   VkQueryResultFlags flags)
 {
    anv_finishme("Queries not yet supported on Ivy Bridge");
 }

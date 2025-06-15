@@ -238,7 +238,7 @@ anv_descriptor_data_for_mutable_type(const struct anv_physical_device *device,
    enum anv_descriptor_data desc_data = 0;
 
    if (!mutable_info || mutable_info->mutableDescriptorTypeListCount <= binding) {
-      for(VkDescriptorType i = 0; i <= VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT; i++) {
+      for (VkDescriptorType i = 0; i <= VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT; i++) {
          if (i == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC ||
              i == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC ||
              i == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK)
@@ -358,7 +358,7 @@ anv_descriptor_size_for_mutable_type(const struct anv_physical_device *device,
    if (!mutable_info ||
        mutable_info->mutableDescriptorTypeListCount <= binding ||
        binding >= mutable_info->mutableDescriptorTypeListCount) {
-      for(VkDescriptorType i = 0; i <= VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT; i++) {
+      for (VkDescriptorType i = 0; i <= VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT; i++) {
 
          if (i == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC ||
              i == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC ||
@@ -495,15 +495,18 @@ mutable_list_includes_type(const VkMutableDescriptorTypeCreateInfoEXT *mutable_i
    return false;
 }
 
-void anv_GetDescriptorSetLayoutSupport(
-    VkDevice                                    _device,
-    const VkDescriptorSetLayoutCreateInfo*      pCreateInfo,
-    VkDescriptorSetLayoutSupport*               pSupport)
+void
+anv_GetDescriptorSetLayoutSupport(
+   VkDevice _device,
+   const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
+   VkDescriptorSetLayoutSupport *pSupport)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    const struct anv_physical_device *pdevice = device->physical;
 
-   uint32_t surface_count[MESA_VULKAN_SHADER_STAGES] = { 0, };
+   uint32_t surface_count[MESA_VULKAN_SHADER_STAGES] = {
+      0,
+   };
    VkDescriptorType varying_desc_type = VK_DESCRIPTOR_TYPE_MAX_ENUM;
    bool needs_descriptor_buffer = false;
 
@@ -542,13 +545,12 @@ void anv_GetDescriptorSetLayoutSupport(
       }
 
       enum anv_descriptor_data desc_data =
-         binding->descriptorType == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ?
-         anv_descriptor_data_for_mutable_type(pdevice, layout_type,
-                                              pCreateInfo->flags,
-                                              mutable_info, b) :
-         anv_descriptor_data_for_type(pdevice, layout_type,
-                                      pCreateInfo->flags,
-                                      binding->descriptorType);
+         binding->descriptorType == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ? anv_descriptor_data_for_mutable_type(pdevice, layout_type,
+                                                                                                          pCreateInfo->flags,
+                                                                                                          mutable_info, b)
+                                                                   : anv_descriptor_data_for_type(pdevice, layout_type,
+                                                                                                  pCreateInfo->flags,
+                                                                                                  binding->descriptorType);
 
       if (anv_needs_descriptor_buffer(binding->descriptorType,
                                       layout_type, desc_data))
@@ -627,11 +629,12 @@ void anv_GetDescriptorSetLayoutSupport(
    pSupport->supported = supported;
 }
 
-VkResult anv_CreateDescriptorSetLayout(
-    VkDevice                                    _device,
-    const VkDescriptorSetLayoutCreateInfo*      pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkDescriptorSetLayout*                      pSetLayout)
+VkResult
+anv_CreateDescriptorSetLayout(
+   VkDevice _device,
+   const VkDescriptorSetLayoutCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkDescriptorSetLayout *pSetLayout)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -667,9 +670,9 @@ VkResult anv_CreateDescriptorSetLayout(
    VK_MULTIALLOC(ma);
    VK_MULTIALLOC_DECL(&ma, struct anv_descriptor_set_layout, set_layout, 1);
    VK_MULTIALLOC_DECL(&ma, struct anv_descriptor_set_binding_layout,
-                           bindings, num_bindings);
+                      bindings, num_bindings);
    VK_MULTIALLOC_DECL(&ma, struct anv_sampler *, samplers,
-                           immutable_sampler_count);
+                      immutable_sampler_count);
 
    if (!vk_object_multizalloc(&device->vk, &ma, NULL,
                               VK_OBJECT_TYPE_DESCRIPTOR_SET_LAYOUT))
@@ -758,22 +761,21 @@ VkResult anv_CreateDescriptorSetLayout(
          if (pCreateInfo->flags &
              VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT_KHR) {
             assert(!(set_layout->binding[b].flags &
-               (VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
-                VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT |
-                VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT)));
+                     (VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT |
+                      VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT |
+                      VK_DESCRIPTOR_BINDING_VARIABLE_DESCRIPTOR_COUNT_BIT)));
          }
       }
 
       set_layout->binding[b].data =
-         binding->descriptorType == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ?
-         anv_descriptor_data_for_mutable_type(device->physical,
-                                              set_layout->type,
-                                              pCreateInfo->flags,
-                                              mutable_info, b) :
-         anv_descriptor_data_for_type(device->physical,
-                                      set_layout->type,
-                                      pCreateInfo->flags,
-                                      binding->descriptorType);
+         binding->descriptorType == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ? anv_descriptor_data_for_mutable_type(device->physical,
+                                                                                                          set_layout->type,
+                                                                                                          pCreateInfo->flags,
+                                                                                                          mutable_info, b)
+                                                                   : anv_descriptor_data_for_type(device->physical,
+                                                                                                  set_layout->type,
+                                                                                                  pCreateInfo->flags,
+                                                                                                  binding->descriptorType);
 
       set_layout->binding[b].array_size = binding->descriptorCount;
       set_layout->binding[b].descriptor_index = set_layout->descriptor_count;
@@ -929,7 +931,6 @@ set_layout_descriptor_count(const struct anv_descriptor_set_layout *set_layout,
    if (dynamic_binding == NULL)
       return set_layout->descriptor_count;
 
-
    if (dynamic_binding->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK)
       return set_layout->descriptor_count;
 
@@ -980,27 +981,29 @@ anv_descriptor_set_layout_descriptor_buffer_size(const struct anv_descriptor_set
        * size as the size in bytes of the block.
        */
       set_surface_size = (set_layout->descriptor_buffer_surface_size -
-                          dynamic_binding->array_size) + var_desc_count;
+                          dynamic_binding->array_size) +
+                         var_desc_count;
       set_sampler_size = 0;
    } else {
       set_surface_size =
          (set_layout->descriptor_buffer_surface_size -
           dynamic_binding->array_size * dynamic_binding->descriptor_surface_stride) +
-          var_desc_count * dynamic_binding->descriptor_surface_stride;
+         var_desc_count * dynamic_binding->descriptor_surface_stride;
       set_sampler_size =
          (set_layout->descriptor_buffer_sampler_size -
           dynamic_binding->array_size * dynamic_binding->descriptor_sampler_stride) +
-          var_desc_count * dynamic_binding->descriptor_sampler_stride;
+         var_desc_count * dynamic_binding->descriptor_sampler_stride;
    }
 
    *out_surface_size = ALIGN(set_surface_size, ANV_UBO_ALIGNMENT);
    *out_sampler_size = set_sampler_size;
 }
 
-void anv_DestroyDescriptorSetLayout(
-    VkDevice                                    _device,
-    VkDescriptorSetLayout                       _set_layout,
-    const VkAllocationCallbacks*                pAllocator)
+void
+anv_DestroyDescriptorSetLayout(
+   VkDevice _device,
+   VkDescriptorSetLayout _set_layout,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_descriptor_set_layout, set_layout, _set_layout);
@@ -1204,11 +1207,12 @@ anv_pipeline_sets_layout_print(const struct anv_pipeline_sets_layout *layout)
    }
 }
 
-VkResult anv_CreatePipelineLayout(
-    VkDevice                                    _device,
-    const VkPipelineLayoutCreateInfo*           pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkPipelineLayout*                           pPipelineLayout)
+VkResult
+anv_CreatePipelineLayout(
+   VkDevice _device,
+   const VkPipelineLayoutCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkPipelineLayout *pPipelineLayout)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    struct anv_pipeline_layout *layout;
@@ -1248,10 +1252,11 @@ VkResult anv_CreatePipelineLayout(
    return VK_SUCCESS;
 }
 
-void anv_DestroyPipelineLayout(
-    VkDevice                                    _device,
-    VkPipelineLayout                            _pipelineLayout,
-    const VkAllocationCallbacks*                pAllocator)
+void
+anv_DestroyPipelineLayout(
+   VkDevice _device,
+   VkPipelineLayout _pipelineLayout,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_pipeline_layout, layout, _pipelineLayout);
@@ -1302,14 +1307,13 @@ anv_descriptor_pool_heap_init(struct anv_device *device,
          return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
    } else {
       const char *bo_name =
-         device->physical->indirect_descriptors ? "indirect descriptors" :
-         samplers ? "direct sampler" : "direct surfaces";
+         device->physical->indirect_descriptors ? "indirect descriptors" : samplers ? "direct sampler"
+                                                                                    : "direct surfaces";
 
       heap->size = align(size, 4096);
 
       enum anv_bo_alloc_flags alloc_flags;
-      alloc_flags = samplers ? ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL_FLAGS :
-                               ANV_BO_ALLOC_DESCRIPTOR_POOL_FLAGS;
+      alloc_flags = samplers ? ANV_BO_ALLOC_DYNAMIC_VISIBLE_POOL_FLAGS : ANV_BO_ALLOC_DESCRIPTOR_POOL_FLAGS;
       VkResult result = anv_device_alloc_bo(device,
                                             bo_name, heap->size,
                                             alloc_flags,
@@ -1399,11 +1403,12 @@ anv_descriptor_pool_heap_free(struct anv_device *device,
                       state.alloc_size);
 }
 
-VkResult anv_CreateDescriptorPool(
-    VkDevice                                    _device,
-    const VkDescriptorPoolCreateInfo*           pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkDescriptorPool*                           pDescriptorPool)
+VkResult
+anv_CreateDescriptorPool(
+   VkDevice _device,
+   const VkDescriptorPoolCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkDescriptorPool *pDescriptorPool)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    struct anv_descriptor_pool *pool;
@@ -1421,9 +1426,7 @@ VkResult anv_CreateDescriptorPool(
    uint32_t descriptor_bo_sampler_size = 0;
 
    const enum anv_descriptor_set_layout_type layout_type =
-      device->physical->indirect_descriptors ?
-      ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_INDIRECT :
-      ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_DIRECT;
+      device->physical->indirect_descriptors ? ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_INDIRECT : ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_DIRECT;
 
    /* Workaround application bugs when we're allocating surfaces & samplers in
     * separate heaps (!indirect_descriptors). Some applications will specify a
@@ -1444,13 +1447,12 @@ VkResult anv_CreateDescriptorPool(
 
    for (uint32_t i = 0; i < pCreateInfo->poolSizeCount; i++) {
       enum anv_descriptor_data desc_data =
-         pCreateInfo->pPoolSizes[i].type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ?
-         anv_descriptor_data_for_mutable_type(device->physical, layout_type,
-                                              pCreateInfo->flags,
-                                              mutable_info, i) :
-         anv_descriptor_data_for_type(device->physical, layout_type,
-                                      pCreateInfo->flags,
-                                      pCreateInfo->pPoolSizes[i].type);
+         pCreateInfo->pPoolSizes[i].type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ? anv_descriptor_data_for_mutable_type(device->physical, layout_type,
+                                                                                                                  pCreateInfo->flags,
+                                                                                                                  mutable_info, i)
+                                                                           : anv_descriptor_data_for_type(device->physical, layout_type,
+                                                                                                          pCreateInfo->flags,
+                                                                                                          pCreateInfo->pPoolSizes[i].type);
 
       if (desc_data & ANV_DESCRIPTOR_BUFFER_VIEW)
          buffer_view_count += pCreateInfo->pPoolSizes[i].descriptorCount;
@@ -1571,10 +1573,11 @@ VkResult anv_CreateDescriptorPool(
    return VK_SUCCESS;
 }
 
-void anv_DestroyDescriptorPool(
-    VkDevice                                    _device,
-    VkDescriptorPool                            _pool,
-    const VkAllocationCallbacks*                pAllocator)
+void
+anv_DestroyDescriptorPool(
+   VkDevice _device,
+   VkDescriptorPool _pool,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_descriptor_pool, pool, _pool);
@@ -1584,8 +1587,8 @@ void anv_DestroyDescriptorPool(
 
    ANV_RMV(resource_destroy, device, pool);
 
-   list_for_each_entry_safe(struct anv_descriptor_set, set,
-                            &pool->desc_sets, pool_link) {
+   list_for_each_entry_safe (struct anv_descriptor_set, set,
+                             &pool->desc_sets, pool_link) {
       anv_descriptor_set_layout_unref(device, set->layout);
    }
 
@@ -1599,16 +1602,17 @@ void anv_DestroyDescriptorPool(
    vk_object_free(&device->vk, pAllocator, pool);
 }
 
-VkResult anv_ResetDescriptorPool(
-    VkDevice                                    _device,
-    VkDescriptorPool                            descriptorPool,
-    VkDescriptorPoolResetFlags                  flags)
+VkResult
+anv_ResetDescriptorPool(
+   VkDevice _device,
+   VkDescriptorPool descriptorPool,
+   VkDescriptorPoolResetFlags flags)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_descriptor_pool, pool, descriptorPool);
 
-   list_for_each_entry_safe(struct anv_descriptor_set, set,
-                            &pool->desc_sets, pool_link) {
+   list_for_each_entry_safe (struct anv_descriptor_set, set,
+                             &pool->desc_sets, pool_link) {
       anv_descriptor_set_layout_unref(device, set->layout);
    }
    list_inithead(&pool->desc_sets);
@@ -1645,7 +1649,7 @@ anv_descriptor_pool_alloc_set(struct anv_descriptor_pool *pool,
    assert(vma_offset >= POOL_HEAP_OFFSET);
    uint64_t host_mem_offset = vma_offset - POOL_HEAP_OFFSET;
 
-   *set = (struct anv_descriptor_set *) (pool->host_mem + host_mem_offset);
+   *set = (struct anv_descriptor_set *)(pool->host_mem + host_mem_offset);
    (*set)->size = size;
 
    return VK_SUCCESS;
@@ -1656,7 +1660,7 @@ anv_descriptor_pool_free_set(struct anv_descriptor_pool *pool,
                              struct anv_descriptor_set *set)
 {
    util_vma_heap_free(&pool->host_heap,
-                      ((char *) set - pool->host_mem) + POOL_HEAP_OFFSET,
+                      ((char *)set - pool->host_mem) + POOL_HEAP_OFFSET,
                       set->size);
 }
 
@@ -1750,7 +1754,7 @@ anv_descriptor_set_create(struct anv_device *device,
          return result;
       }
 
-      set->desc_surface_addr = (struct anv_address) {
+      set->desc_surface_addr = (struct anv_address){
          .bo = pool->surfaces.bo,
          .offset = set->desc_surface_mem.offset,
       };
@@ -1790,7 +1794,7 @@ anv_descriptor_set_create(struct anv_device *device,
          return result;
       }
 
-      set->desc_sampler_addr = (struct anv_address) {
+      set->desc_sampler_addr = (struct anv_address){
          .bo = pool->samplers.bo,
          .offset = set->desc_sampler_mem.offset,
       };
@@ -1809,7 +1813,7 @@ anv_descriptor_set_create(struct anv_device *device,
       set_layout_descriptor_count(layout, var_desc_count);
 
    set->buffer_views =
-      (struct anv_buffer_view *) &set->descriptors[set->descriptor_count];
+      (struct anv_buffer_view *)&set->descriptors[set->descriptor_count];
 
    /* By defining the descriptors to be zero now, we can later verify that
     * a descriptor has not been populated with user data.
@@ -1830,7 +1834,7 @@ anv_descriptor_set_create(struct anv_device *device,
              * will always write in the immutable sampler regardless of what
              * is in the sampler parameter.
              */
-            VkDescriptorImageInfo info = { };
+            VkDescriptorImageInfo info = {};
             anv_descriptor_set_write_image_view(device, set, &info,
                                                 VK_DESCRIPTOR_TYPE_SAMPLER,
                                                 b, i);
@@ -1854,7 +1858,7 @@ anv_descriptor_set_create(struct anv_device *device,
          memset(host_surface_states, 0,
                 set->buffer_view_count * ANV_SURFACE_STATE_SIZE);
          for (uint32_t b = 0; b < set->buffer_view_count; b++) {
-            set->buffer_views[b].general.state = (struct anv_state) {
+            set->buffer_views[b].general.state = (struct anv_state){
                .alloc_size = ANV_SURFACE_STATE_SIZE,
                .map = host_surface_states + b * ANV_SURFACE_STATE_SIZE,
             };
@@ -1903,10 +1907,11 @@ anv_descriptor_set_destroy(struct anv_device *device,
    anv_descriptor_pool_free_set(pool, set);
 }
 
-VkResult anv_AllocateDescriptorSets(
-    VkDevice                                    _device,
-    const VkDescriptorSetAllocateInfo*          pAllocateInfo,
-    VkDescriptorSet*                            pDescriptorSets)
+VkResult
+anv_AllocateDescriptorSets(
+   VkDevice _device,
+   const VkDescriptorSetAllocateInfo *pAllocateInfo,
+   VkDescriptorSet *pDescriptorSets)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_descriptor_pool, pool, pAllocateInfo->descriptorPool);
@@ -1949,17 +1954,17 @@ VkResult anv_AllocateDescriptorSets(
        */
       for (i = 0; i < pAllocateInfo->descriptorSetCount; i++)
          pDescriptorSets[i] = VK_NULL_HANDLE;
-
    }
 
    return result;
 }
 
-VkResult anv_FreeDescriptorSets(
-    VkDevice                                    _device,
-    VkDescriptorPool                            descriptorPool,
-    uint32_t                                    count,
-    const VkDescriptorSet*                      pDescriptorSets)
+VkResult
+anv_FreeDescriptorSets(
+   VkDevice _device,
+   VkDescriptorPool descriptorPool,
+   uint32_t count,
+   const VkDescriptorSet *pDescriptorSets)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_descriptor_pool, pool, descriptorPool);
@@ -2025,19 +2030,11 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
       uint64_t push_base_address;
 
       if (layout->flags & VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) {
-         push_stream = pdevice->uses_ex_bso ?
-            &cmd_buffer->push_descriptor_buffer_stream :
-            &cmd_buffer->surface_state_stream;
-         push_base_address = pdevice->uses_ex_bso ?
-            pdevice->va.push_descriptor_buffer_pool.addr :
-            pdevice->va.internal_surface_state_pool.addr;
+         push_stream = pdevice->uses_ex_bso ? &cmd_buffer->push_descriptor_buffer_stream : &cmd_buffer->surface_state_stream;
+         push_base_address = pdevice->uses_ex_bso ? pdevice->va.push_descriptor_buffer_pool.addr : pdevice->va.internal_surface_state_pool.addr;
       } else {
-         push_stream = pdevice->indirect_descriptors ?
-            &cmd_buffer->indirect_push_descriptor_stream :
-            &cmd_buffer->surface_state_stream;
-         push_base_address = pdevice->indirect_descriptors ?
-            pdevice->va.indirect_push_descriptor_pool.addr :
-            pdevice->va.internal_surface_state_pool.addr;
+         push_stream = pdevice->indirect_descriptors ? &cmd_buffer->indirect_push_descriptor_stream : &cmd_buffer->surface_state_stream;
+         push_base_address = pdevice->indirect_descriptors ? pdevice->va.indirect_push_descriptor_pool.addr : pdevice->va.internal_surface_state_pool.addr;
       }
 
       uint32_t surface_size, sampler_size;
@@ -2146,9 +2143,9 @@ anv_image_view_surface_data_for_plane_layout(struct anv_image_view *image_view,
        desc_type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
        desc_type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT) {
       return (layout == VK_IMAGE_LAYOUT_GENERAL ||
-              layout == VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR) ?
-         &image_view->planes[plane].general_sampler.state_data :
-         &image_view->planes[plane].optimal_sampler.state_data;
+              layout == VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ_KHR)
+                ? &image_view->planes[plane].general_sampler.state_data
+                : &image_view->planes[plane].optimal_sampler.state_data;
    }
 
    if (desc_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE)
@@ -2168,7 +2165,7 @@ anv_sampler_state_for_descriptor_set(const struct anv_sampler *sampler,
 void
 anv_descriptor_set_write_image_view(struct anv_device *device,
                                     struct anv_descriptor_set *set,
-                                    const VkDescriptorImageInfo * const info,
+                                    const VkDescriptorImageInfo *const info,
                                     VkDescriptorType type,
                                     uint32_t binding,
                                     uint32_t element)
@@ -2189,16 +2186,12 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
 
    switch (type) {
    case VK_DESCRIPTOR_TYPE_SAMPLER:
-      sampler = bind_layout->immutable_samplers ?
-                bind_layout->immutable_samplers[element] :
-                anv_sampler_from_handle(info->sampler);
+      sampler = bind_layout->immutable_samplers ? bind_layout->immutable_samplers[element] : anv_sampler_from_handle(info->sampler);
       break;
 
    case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
       image_view = anv_image_view_from_handle(info->imageView);
-      sampler = bind_layout->immutable_samplers ?
-                bind_layout->immutable_samplers[element] :
-                anv_sampler_from_handle(info->sampler);
+      sampler = bind_layout->immutable_samplers ? bind_layout->immutable_samplers[element] : anv_sampler_from_handle(info->sampler);
       break;
 
    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
@@ -2211,7 +2204,7 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
       unreachable("invalid descriptor type");
    }
 
-   *desc = (struct anv_descriptor) {
+   *desc = (struct anv_descriptor){
       .type = type,
       .layout = info->imageLayout,
       .image_view = image_view,
@@ -2219,14 +2212,13 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
    };
 
    void *desc_surface_map = set->desc_surface_mem.map +
-      bind_layout->descriptor_surface_offset +
-      element * bind_layout->descriptor_surface_stride;
+                            bind_layout->descriptor_surface_offset +
+                            element * bind_layout->descriptor_surface_stride;
 
    enum anv_descriptor_data data =
-      bind_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ?
-      anv_descriptor_data_for_type(device->physical, set->layout->type,
-                                   set->layout->flags, type) :
-      bind_layout->data;
+      bind_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ? anv_descriptor_data_for_type(device->physical, set->layout->type,
+                                                                                         set->layout->flags, type)
+                                                          : bind_layout->data;
 
    if (data & ANV_DESCRIPTOR_INDIRECT_SAMPLED_IMAGE) {
       struct anv_sampled_image_descriptor desc_data[3];
@@ -2263,12 +2255,7 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
                device->physical,
                anv_image_view_storage_surface_state(image_view)->state),
             .image_depth = image_view->vk.storage.z_slice_count,
-            .image_address = (anv_image_is_sparse(image_view->image) ?
-                              image_view->image->bindings[
-                                 ANV_IMAGE_MEMORY_BINDING_MAIN].sparse_data.address :
-                              anv_address_physical(
-                                 image_view->image->bindings[
-                                    ANV_IMAGE_MEMORY_BINDING_MAIN].address)),
+            .image_address = (anv_image_is_sparse(image_view->image) ? image_view->image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN].sparse_data.address : anv_address_physical(image_view->image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN].address)),
             .tile_mode = image_view->image->planes[0].primary_surface.isl.tiling == ISL_TILING_LINEAR ? 0 : 0xffffffff,
             .row_pitch_B = image_view->image->planes[0].primary_surface.isl.row_pitch_B,
             .qpitch = image_view->image->planes[0].primary_surface.isl.array_pitch_el_rows,
@@ -2282,10 +2269,10 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
 
    if (data & ANV_DESCRIPTOR_SAMPLER) {
       void *sampler_map =
-         set->layout->type == ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_DIRECT ?
-         (set->desc_sampler_mem.map +
-          bind_layout->descriptor_sampler_offset +
-          element * bind_layout->descriptor_sampler_stride) : desc_surface_map;
+         set->layout->type == ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_DIRECT ? (set->desc_sampler_mem.map +
+                                                                                bind_layout->descriptor_sampler_offset +
+                                                                                element * bind_layout->descriptor_sampler_stride)
+                                                                             : desc_surface_map;
       if (sampler) {
          for (unsigned p = 0; p < sampler->n_planes; p++) {
             memcpy(sampler_map + p * ANV_SAMPLER_STATE_SIZE,
@@ -2372,16 +2359,15 @@ anv_descriptor_set_write_buffer_view(struct anv_device *device,
    assert(type == bind_layout->type ||
           bind_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT);
 
-   *desc = (struct anv_descriptor) {
+   *desc = (struct anv_descriptor){
       .type = type,
       .buffer_view = buffer_view,
    };
 
    enum anv_descriptor_data data =
-      bind_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ?
-      anv_descriptor_data_for_type(device->physical, set->layout->type,
-                                   set->layout->flags, type) :
-      bind_layout->data;
+      bind_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ? anv_descriptor_data_for_type(device->physical, set->layout->type,
+                                                                                         set->layout->flags, type)
+                                                          : bind_layout->data;
 
    void *desc_map = set->desc_surface_mem.map +
                     bind_layout->descriptor_surface_offset +
@@ -2460,7 +2446,7 @@ anv_descriptor_set_write_buffer(struct anv_device *device,
    assert(type == bind_layout->type ||
           bind_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT);
 
-   *desc = (struct anv_descriptor) {
+   *desc = (struct anv_descriptor){
       .type = type,
       .offset = offset,
       .range = range,
@@ -2468,10 +2454,9 @@ anv_descriptor_set_write_buffer(struct anv_device *device,
    };
 
    enum anv_descriptor_data data =
-      bind_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ?
-      anv_descriptor_data_for_type(device->physical, set->layout->type,
-                                   set->layout->flags, type) :
-      bind_layout->data;
+      bind_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ? anv_descriptor_data_for_type(device->physical, set->layout->type,
+                                                                                         set->layout->flags, type)
+                                                          : bind_layout->data;
 
    void *desc_map = set->desc_surface_mem.map +
                     bind_layout->descriptor_surface_offset +
@@ -2581,12 +2566,12 @@ anv_descriptor_set_write_acceleration_structure(struct anv_device *device,
       &set->descriptors[bind_layout->descriptor_index + element];
 
    assert(bind_layout->data & ANV_DESCRIPTOR_INDIRECT_ADDRESS_RANGE);
-   *desc = (struct anv_descriptor) {
+   *desc = (struct anv_descriptor){
       .type = VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR,
       .accel_struct = accel,
    };
 
-   struct anv_address_range_descriptor desc_data = { };
+   struct anv_address_range_descriptor desc_data = {};
    if (accel != NULL) {
       desc_data.address = vk_acceleration_structure_get_va(accel);
       desc_data.range = accel->size;
@@ -2607,9 +2592,7 @@ anv_descriptor_set_write(struct anv_device *device,
 {
    for (uint32_t i = 0; i < write_count; i++) {
       const VkWriteDescriptorSet *write = &writes[i];
-      struct anv_descriptor_set *set = unlikely(set_override) ?
-         set_override :
-         anv_descriptor_set_from_handle(write->dstSet);
+      struct anv_descriptor_set *set = unlikely(set_override) ? set_override : anv_descriptor_set_from_handle(write->dstSet);
 
       switch (write->descriptorType) {
       case VK_DESCRIPTOR_TYPE_SAMPLER:
@@ -2691,12 +2674,13 @@ anv_descriptor_set_write(struct anv_device *device,
    }
 }
 
-void anv_UpdateDescriptorSets(
-    VkDevice                                    _device,
-    uint32_t                                    descriptorWriteCount,
-    const VkWriteDescriptorSet*                 pDescriptorWrites,
-    uint32_t                                    descriptorCopyCount,
-    const VkCopyDescriptorSet*                  pDescriptorCopies)
+void
+anv_UpdateDescriptorSets(
+   VkDevice _device,
+   uint32_t descriptorWriteCount,
+   const VkWriteDescriptorSet *pDescriptorWrites,
+   uint32_t descriptorCopyCount,
+   const VkCopyDescriptorSet *pDescriptorCopies)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
 
@@ -2717,7 +2701,7 @@ void anv_UpdateDescriptorSets(
          anv_descriptor_set_write_inline_uniform_data(device, dst,
                                                       copy->dstBinding,
                                                       src->desc_surface_mem.map +
-                                                      src_layout->descriptor_surface_offset + copy->srcArrayElement,
+                                                         src_layout->descriptor_surface_offset + copy->srcArrayElement,
                                                       copy->dstArrayElement,
                                                       copy->descriptorCount);
          continue;
@@ -2749,11 +2733,11 @@ void anv_UpdateDescriptorSets(
             assert(dst->desc_surface_mem.map != NULL);
             assert(src->desc_surface_mem.map != NULL);
             memcpy(dst->desc_surface_mem.map +
-                   dst_layout->descriptor_surface_offset +
-                   (copy->dstArrayElement + j) * dst_layout->descriptor_surface_stride,
+                      dst_layout->descriptor_surface_offset +
+                      (copy->dstArrayElement + j) * dst_layout->descriptor_surface_stride,
                    src->desc_surface_mem.map +
-                   src_layout->descriptor_surface_offset +
-                   (copy->srcArrayElement + j) * src_layout->descriptor_surface_stride,
+                      src_layout->descriptor_surface_offset +
+                      (copy->srcArrayElement + j) * src_layout->descriptor_surface_stride,
                    copy_surface_element_size);
          }
 
@@ -2761,11 +2745,11 @@ void anv_UpdateDescriptorSets(
             assert(dst->desc_sampler_mem.map != NULL);
             assert(src->desc_sampler_mem.map != NULL);
             memcpy(dst->desc_sampler_mem.map +
-                   dst_layout->descriptor_sampler_offset +
-                   (copy->dstArrayElement + j) * dst_layout->descriptor_sampler_stride,
+                      dst_layout->descriptor_sampler_offset +
+                      (copy->dstArrayElement + j) * dst_layout->descriptor_sampler_stride,
                    src->desc_sampler_mem.map +
-                   src_layout->descriptor_sampler_offset +
-                   (copy->srcArrayElement + j) * src_layout->descriptor_sampler_stride,
+                      src_layout->descriptor_sampler_offset +
+                      (copy->srcArrayElement + j) * src_layout->descriptor_sampler_stride,
                    copy_sampler_element_size);
          }
 
@@ -2776,12 +2760,11 @@ void anv_UpdateDescriptorSets(
           * well
           */
          const enum anv_descriptor_data data =
-            src_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ?
-            anv_descriptor_data_for_type(device->physical,
-                                         src->layout->type,
-                                         src->layout->flags,
-                                         src_desc->type) :
-            src_layout->data;
+            src_layout->type == VK_DESCRIPTOR_TYPE_MUTABLE_EXT ? anv_descriptor_data_for_type(device->physical,
+                                                                                              src->layout->type,
+                                                                                              src->layout->flags,
+                                                                                              src_desc->type)
+                                                               : src_layout->data;
          if (data & ANV_DESCRIPTOR_BUFFER_VIEW) {
             struct anv_buffer_view *src_bview =
                &src->buffer_views[src_layout->buffer_view_index +
@@ -2893,11 +2876,12 @@ anv_descriptor_set_write_template(struct anv_device *device,
    }
 }
 
-void anv_UpdateDescriptorSetWithTemplate(
-    VkDevice                                    _device,
-    VkDescriptorSet                             descriptorSet,
-    VkDescriptorUpdateTemplate                  descriptorUpdateTemplate,
-    const void*                                 pData)
+void
+anv_UpdateDescriptorSetWithTemplate(
+   VkDevice _device,
+   VkDescriptorSet descriptorSet,
+   VkDescriptorUpdateTemplate descriptorUpdateTemplate,
+   const void *pData)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_descriptor_set, set, descriptorSet);
@@ -2907,21 +2891,23 @@ void anv_UpdateDescriptorSetWithTemplate(
    anv_descriptor_set_write_template(device, set, template, pData);
 }
 
-void anv_GetDescriptorSetLayoutSizeEXT(
-    VkDevice                                    device,
-    VkDescriptorSetLayout                       layout,
-    VkDeviceSize*                               pLayoutSizeInBytes)
+void
+anv_GetDescriptorSetLayoutSizeEXT(
+   VkDevice device,
+   VkDescriptorSetLayout layout,
+   VkDeviceSize *pLayoutSizeInBytes)
 {
    ANV_FROM_HANDLE(anv_descriptor_set_layout, set_layout, layout);
 
    *pLayoutSizeInBytes = set_layout->descriptor_buffer_surface_size;
 }
 
-void anv_GetDescriptorSetLayoutBindingOffsetEXT(
-    VkDevice                                    device,
-    VkDescriptorSetLayout                       layout,
-    uint32_t                                    binding,
-    VkDeviceSize*                               pOffset)
+void
+anv_GetDescriptorSetLayoutBindingOffsetEXT(
+   VkDevice device,
+   VkDescriptorSetLayout layout,
+   uint32_t binding,
+   VkDeviceSize *pOffset)
 {
    ANV_FROM_HANDLE(anv_descriptor_set_layout, set_layout, layout);
    assert(binding < set_layout->binding_count);
@@ -2937,11 +2923,12 @@ address_info_is_null(const VkDescriptorAddressInfoEXT *addr_info)
    return addr_info == NULL || addr_info->address == 0 || addr_info->range == 0;
 }
 
-void anv_GetDescriptorEXT(
-    VkDevice                                    _device,
-    const VkDescriptorGetInfoEXT*               pDescriptorInfo,
-    size_t                                      dataSize,
-    void*                                       pDescriptor)
+void
+anv_GetDescriptorEXT(
+   VkDevice _device,
+   const VkDescriptorGetInfoEXT *pDescriptorInfo,
+   size_t dataSize,
+   void *pDescriptor)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    struct anv_sampler *sampler;
@@ -2963,7 +2950,7 @@ void anv_GetDescriptorEXT(
 
          if (pDescriptorInfo->data.pCombinedImageSampler &&
              (image_view = anv_image_view_from_handle(
-                pDescriptorInfo->data.pCombinedImageSampler->imageView))) {
+                 pDescriptorInfo->data.pCombinedImageSampler->imageView))) {
             const VkImageLayout layout =
                pDescriptorInfo->data.pCombinedImageSampler->imageLayout;
             memcpy(pDescriptor + desc_offset,
@@ -2980,7 +2967,7 @@ void anv_GetDescriptorEXT(
 
          if (pDescriptorInfo->data.pCombinedImageSampler &&
              (sampler = anv_sampler_from_handle(
-                pDescriptorInfo->data.pCombinedImageSampler->sampler))) {
+                 pDescriptorInfo->data.pCombinedImageSampler->sampler))) {
             memcpy(pDescriptor + desc_offset + ANV_SURFACE_STATE_SIZE,
                    sampler->state[i], ANV_SAMPLER_STATE_SIZE);
          } else {
@@ -2995,7 +2982,7 @@ void anv_GetDescriptorEXT(
    case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
       if (pDescriptorInfo->data.pSampledImage &&
           (image_view = anv_image_view_from_handle(
-             pDescriptorInfo->data.pSampledImage->imageView))) {
+              pDescriptorInfo->data.pSampledImage->imageView))) {
          const VkImageLayout layout =
             pDescriptorInfo->data.pSampledImage->imageLayout;
 
@@ -3076,9 +3063,7 @@ void anv_GetDescriptorEXT(
             range = align64(range, ANV_UBO_ALIGNMENT);
 
          isl_surf_usage_flags_t usage =
-            pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ?
-            ISL_SURF_USAGE_CONSTANT_BUFFER_BIT :
-            ISL_SURF_USAGE_STORAGE_BIT;
+            pDescriptorInfo->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER ? ISL_SURF_USAGE_CONSTANT_BUFFER_BIT : ISL_SURF_USAGE_STORAGE_BIT;
 
          enum isl_format format =
             anv_isl_format_for_descriptor_type(device, pDescriptorInfo->type);

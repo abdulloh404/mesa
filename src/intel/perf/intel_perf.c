@@ -123,8 +123,7 @@ get_sysfs_dev_dir(struct intel_perf_config *perf, int fd)
 
    while ((drm_entry = readdir(drmdir))) {
       if (is_dir_or_link(drm_entry, perf->sysfs_dev_dir) &&
-          strncmp(drm_entry->d_name, "card", 4) == 0)
-      {
+          strncmp(drm_entry->d_name, "card", 4) == 0) {
          len = snprintf(perf->sysfs_dev_dir,
                         sizeof(perf->sysfs_dev_dir),
                         "/sys/dev/char/%d:%d/device/drm/%s",
@@ -164,7 +163,8 @@ read_sysfs_drm_device_file_uint64(struct intel_perf_config *perf,
 
 static bool
 oa_config_enabled(struct intel_perf_config *perf,
-                  const struct intel_perf_query_info *query) {
+                  const struct intel_perf_query_info *query)
+{
    // Hide extended metrics unless enabled with env param
    bool is_extended_metric = strncmp(query->name, "Ext", 3) == 0;
 
@@ -185,7 +185,7 @@ register_oa_config(struct intel_perf_config *perf,
 
    *registered_query = *query;
    registered_query->oa_metrics_set_id = config_id;
-   DBG("metric set registered: id = %" PRIu64", guid = %s\n",
+   DBG("metric set registered: id = %" PRIu64 ", guid = %s\n",
        registered_query->oa_metrics_set_id, query->guid);
 }
 
@@ -239,7 +239,7 @@ static void
 add_all_metrics(struct intel_perf_config *perf,
                 const struct intel_device_info *devinfo)
 {
-   hash_table_foreach(perf->oa_metrics_table, entry) {
+   hash_table_foreach (perf->oa_metrics_table, entry) {
       const struct intel_perf_query_info *query = entry->data;
       register_oa_config(perf, devinfo, query, 0);
    }
@@ -293,7 +293,7 @@ static void
 init_oa_configs(struct intel_perf_config *perf, int fd,
                 const struct intel_device_info *devinfo)
 {
-   hash_table_foreach(perf->oa_metrics_table, entry) {
+   hash_table_foreach (perf->oa_metrics_table, entry) {
       const struct intel_perf_query_info *query = entry->data;
       uint64_t config_id;
 
@@ -324,7 +324,7 @@ compute_topology_builtins(struct intel_perf_config *perf)
    perf->sys_vars.n_eu_slices = devinfo->num_slices;
    perf->sys_vars.n_l3_banks = devinfo->l3_banks;
    perf->sys_vars.n_l3_nodes = devinfo->l3_banks / 4;
-   perf->sys_vars.n_sq_idis =  devinfo->num_slices;
+   perf->sys_vars.n_sq_idis = devinfo->num_slices;
 
    perf->sys_vars.n_eu_slice0123 = 0;
    for (int s = 0; s < MIN2(4, devinfo->max_slices); s++) {
@@ -633,7 +633,7 @@ build_unique_counter_list(struct intel_perf_config *perf)
     * below contains pointers to this array.
     */
    struct intel_perf_query_counter_info *counter_infos =
-         rzalloc_array_size(perf, sizeof(counter_infos[0]), max_counters);
+      rzalloc_array_size(perf, sizeof(counter_infos[0]), max_counters);
 
    perf->n_counters = 0;
 
@@ -642,7 +642,7 @@ build_unique_counter_list(struct intel_perf_config *perf)
                               _mesa_hash_string,
                               _mesa_key_string_equal);
    struct hash_entry *entry;
-   for (int q = 0; q < perf->n_queries ; q++) {
+   for (int q = 0; q < perf->n_queries; q++) {
       struct intel_perf_query_info *query = &perf->queries[q];
 
       for (int c = 0; c < query->n_counters; c++) {
@@ -797,17 +797,17 @@ intel_perf_store_configuration(struct intel_perf_config *perf_cfg, int fd,
    if (config->flex_regs) {
       _mesa_sha1_update(&sha1_ctx, config->flex_regs,
                         sizeof(config->flex_regs[0]) *
-                        config->n_flex_regs);
+                           config->n_flex_regs);
    }
    if (config->mux_regs) {
       _mesa_sha1_update(&sha1_ctx, config->mux_regs,
                         sizeof(config->mux_regs[0]) *
-                        config->n_mux_regs);
+                           config->n_mux_regs);
    }
    if (config->b_counter_regs) {
       _mesa_sha1_update(&sha1_ctx, config->b_counter_regs,
                         sizeof(config->b_counter_regs[0]) *
-                        config->n_b_counter_regs);
+                           config->n_b_counter_regs);
    }
 
    uint8_t hash[20];
@@ -945,7 +945,7 @@ intel_perf_get_counters_passes(struct intel_perf_config *perf,
       for (uint32_t w = 0; w < BITSET_WORDS(INTEL_PERF_MAX_METRIC_SETS); w++) {
          if (counter_info->query_mask[w] & queries_mask[w]) {
             query_idx = w * BITSET_WORDBITS +
-               ffsll(counter_info->query_mask[w] & queries_mask[w]) - 1;
+                        ffsll(counter_info->query_mask[w] & queries_mask[w]) - 1;
             break;
          }
       }
@@ -1214,7 +1214,7 @@ intel_perf_query_result_accumulate(struct intel_perf_query_result *result,
    }
 }
 
-#define GET_FIELD(word, field) (((word)  & field ## _MASK) >> field ## _SHIFT)
+#define GET_FIELD(word, field) (((word) & field##_MASK) >> field##_SHIFT)
 
 void
 intel_perf_query_result_read_gt_frequency(struct intel_perf_query_result *result,
@@ -1254,9 +1254,7 @@ intel_perf_query_result_read_perfcnts(struct intel_perf_query_result *result,
       uint64_t v0 = start[i] & PERF_CNT_VALUE_MASK;
       uint64_t v1 = end[i] & PERF_CNT_VALUE_MASK;
 
-      result->accumulator[query->perfcnt_offset + i] = v0 > v1 ?
-         (PERF_CNT_VALUE_MASK + 1 + v1 - v0) :
-         (v1 - v0);
+      result->accumulator[query->perfcnt_offset + i] = v0 > v1 ? (PERF_CNT_VALUE_MASK + 1 + v1 - v0) : (v1 - v0);
    }
 }
 
@@ -1297,8 +1295,8 @@ intel_perf_query_result_accumulate_fields(struct intel_perf_query_result *result
 
       if (field->type == INTEL_PERF_QUERY_FIELD_TYPE_MI_RPC) {
          intel_perf_query_result_read_frequencies(result, devinfo,
-                                                start + field->location,
-                                                end + field->location);
+                                                  start + field->location,
+                                                  end + field->location);
          /* no_oa_accumulate=true is used when doing GL perf queries, we
           * manually parse the OA reports from the OA buffer and subtract
           * unrelated deltas, so don't accumulate the begin/end reports here.
@@ -1409,7 +1407,7 @@ add_query_register(struct intel_perf_config *perf_cfg,
       layout->size = align(layout->size, 8);
 
    assert(layout->n_fields < MAX_QUERY_FIELDS(perf_cfg->devinfo));
-   layout->fields[layout->n_fields++] = (struct intel_perf_query_field) {
+   layout->fields[layout->n_fields++] = (struct intel_perf_query_field){
       .mmio_offset = offset,
       .location = layout->size,
       .type = type,
@@ -1588,8 +1586,8 @@ intel_perf_stream_open(struct intel_perf_config *perf_config, int drm_fd,
                                  report_format, period_exponent,
                                  hold_preemption, enable, timeline);
    default:
-         unreachable("missing");
-         return 0;
+      unreachable("missing");
+      return 0;
    }
 }
 
@@ -1612,8 +1610,8 @@ intel_perf_stream_read_samples(struct intel_perf_config *perf_config,
    case INTEL_KMD_TYPE_XE:
       return xe_perf_stream_read_samples(perf_config, perf_stream_fd, buffer, buffer_len);
    default:
-         unreachable("missing");
-         return -1;
+      unreachable("missing");
+      return -1;
    }
 }
 
@@ -1627,8 +1625,8 @@ intel_perf_stream_set_state(struct intel_perf_config *perf_config,
    case INTEL_KMD_TYPE_XE:
       return xe_perf_stream_set_state(perf_stream_fd, enable);
    default:
-         unreachable("missing");
-         return -1;
+      unreachable("missing");
+      return -1;
    }
 }
 
@@ -1647,8 +1645,8 @@ intel_perf_stream_set_metrics_id(struct intel_perf_config *perf_config,
                                            exec_queue, metrics_set_id,
                                            timeline);
    default:
-         unreachable("missing");
-         return -1;
+      unreachable("missing");
+      return -1;
    }
 }
 

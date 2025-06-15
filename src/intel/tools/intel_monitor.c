@@ -54,85 +54,84 @@ get_drm_device(struct intel_device_info *devinfo)
 static bool
 kbhit()
 {
-    int ch, oldf;
-    struct termios oldt, newt;
+   int ch, oldf;
+   struct termios oldt, newt;
 
-    tcgetattr(STDIN_FILENO, &oldt);
-    newt = oldt;
-    newt.c_lflag &= ~(ICANON | ECHO);
-    tcsetattr(STDIN_FILENO, TCSANOW, &newt);
-    oldf = fcntl(STDIN_FILENO, F_GETFL, 0);
-    fcntl(STDIN_FILENO, F_SETFL, oldf | O_NONBLOCK);
+   tcgetattr(STDIN_FILENO, &oldt);
+   newt = oldt;
+   newt.c_lflag &= ~(ICANON | ECHO);
+   tcsetattr(STDIN_FILENO, TCSANOW, &newt);
+   oldf = fcntl(STDIN_FILENO, F_GETFL, 0);
+   fcntl(STDIN_FILENO, F_SETFL, oldf | O_NONBLOCK);
 
-    ch = getchar();
+   ch = getchar();
 
-    tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
-    fcntl(STDIN_FILENO, F_SETFL, oldf);
+   tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
+   fcntl(STDIN_FILENO, F_SETFL, oldf);
 
-    if (ch != EOF) {
-        ungetc(ch, stdin);
-        return true;
-    }
+   if (ch != EOF) {
+      ungetc(ch, stdin);
+      return true;
+   }
 
-    return false;
+   return false;
 }
 
 static void
 print_help(const char *progname, FILE *file)
 {
    fprintf(file,
-      "\n"
-      "Usage: %s [OPTION]...\n"
-      "Sample and collate GPU metrics across system. Studies workloads run in parallel.\n"
-      "      -h, --help            display this help\n"
-      "      -e, --eustall         sample eu stalls. Supported Xe2+.\n"
-      "      -f, --file            name of output file. DEFAULT=stdout\n"
-      "      -t, --sample_time     period of sampling, in microseconds. DEFAULT=1000\n"
-      "\n"
-      "Eu stall sample usage:\n"
-      "   0. Run `sudo sysctl dev.xe.observation_paranoid=0`\n"
-      "   1. Launch gfx app with INTEL_DEBUG=shaders-lineno. Redirect stderr to asm.txt.\n"
-      "   2. When gfx app ready to monitor, begin capturing eustall data by launching\n"
-      "      `intel_monitor -e -f eustall.csv` in separate console.\n"
-      "   3. When enough data has been collected, close intel_monitor by pressing any key.\n"
-      "   4. Correlate eustall data in eustall.csv with shader instructions in asm.txt by\n"
-      "      matching instruction offsets. Use data to determine which instructions are\n"
-      "      stalling and why.\n"
-      "\n"
-      "Eu stall defintions:\n"
-      "tdr_count        - Number of cycles EU stalled, with at least one thread waiting\n"
-      "                   on Pixel Shader dependency. Multiple stall reasons can\n"
-      "                   qualify during the same cycle.\n"
-      "other_count      - Number of cycles EU stalled, with at least one thread waiting\n"
-      "                   on any other dependency (Flag/EoT etc). Multiple stall reasons\n"
-      "                   can qualify during the same cycle.\n"
-      "control_count    - Number of cycles EU stalled, with at least one thread waiting\n"
-      "                   for JEU to complete branch instruction. Multiple stall reasons\n"
-      "                   can qualify during the same cycle.\n"
-      "pipestall_count  - Number of cycles EU stalled, with at least one thread ready to\n"
-      "                   be scheduled (Grf conf/send holds etc). Multiple stall reasons\n"
-      "                   can qualify during the same cycle.\n"
-      "send_count       - Number of cycles EU stalled, with at least one thread waiting\n"
-      "                   for SEND message to be dispatched from EU. Multiple stall\n"
-      "                   reasons can qualify during the same cycle.\n"
-      "dist_acc_count   - Number of cycles EU stalled, with at least one thread waiting\n"
-      "                   for ALU to write GRF/ACC register. Multiple stall reasons can\n"
-      "                   qualify during the same cycle.\n"
-      "sbid_count       - Number of cycles EU stalled, with at least one thread waiting\n"
-      "                   for Scoreboard token to be available. Multiple stall reasons\n"
-      "                   can qualify during the same cycle.\n"
-      "sync_count       - Number of cycles EU stalled, with at least one thread waiting\n"
-      "                   for Gateway to write Notify register. Multiple stall reasons\n"
-      "                   can qualify during the same cycle.\n"
-      "inst_fetch_count - Number of cycles EU stalled, with at least one thread waiting\n"
-      "                   for Instruction Fetch. Multiple stall reasons can qualify\n"
-      "                   during the same cycle.\n"
-      "active_count     - Number of cycles no EU stalled.\n\n",
-      progname);
+           "\n"
+           "Usage: %s [OPTION]...\n"
+           "Sample and collate GPU metrics across system. Studies workloads run in parallel.\n"
+           "      -h, --help            display this help\n"
+           "      -e, --eustall         sample eu stalls. Supported Xe2+.\n"
+           "      -f, --file            name of output file. DEFAULT=stdout\n"
+           "      -t, --sample_time     period of sampling, in microseconds. DEFAULT=1000\n"
+           "\n"
+           "Eu stall sample usage:\n"
+           "   0. Run `sudo sysctl dev.xe.observation_paranoid=0`\n"
+           "   1. Launch gfx app with INTEL_DEBUG=shaders-lineno. Redirect stderr to asm.txt.\n"
+           "   2. When gfx app ready to monitor, begin capturing eustall data by launching\n"
+           "      `intel_monitor -e -f eustall.csv` in separate console.\n"
+           "   3. When enough data has been collected, close intel_monitor by pressing any key.\n"
+           "   4. Correlate eustall data in eustall.csv with shader instructions in asm.txt by\n"
+           "      matching instruction offsets. Use data to determine which instructions are\n"
+           "      stalling and why.\n"
+           "\n"
+           "Eu stall defintions:\n"
+           "tdr_count        - Number of cycles EU stalled, with at least one thread waiting\n"
+           "                   on Pixel Shader dependency. Multiple stall reasons can\n"
+           "                   qualify during the same cycle.\n"
+           "other_count      - Number of cycles EU stalled, with at least one thread waiting\n"
+           "                   on any other dependency (Flag/EoT etc). Multiple stall reasons\n"
+           "                   can qualify during the same cycle.\n"
+           "control_count    - Number of cycles EU stalled, with at least one thread waiting\n"
+           "                   for JEU to complete branch instruction. Multiple stall reasons\n"
+           "                   can qualify during the same cycle.\n"
+           "pipestall_count  - Number of cycles EU stalled, with at least one thread ready to\n"
+           "                   be scheduled (Grf conf/send holds etc). Multiple stall reasons\n"
+           "                   can qualify during the same cycle.\n"
+           "send_count       - Number of cycles EU stalled, with at least one thread waiting\n"
+           "                   for SEND message to be dispatched from EU. Multiple stall\n"
+           "                   reasons can qualify during the same cycle.\n"
+           "dist_acc_count   - Number of cycles EU stalled, with at least one thread waiting\n"
+           "                   for ALU to write GRF/ACC register. Multiple stall reasons can\n"
+           "                   qualify during the same cycle.\n"
+           "sbid_count       - Number of cycles EU stalled, with at least one thread waiting\n"
+           "                   for Scoreboard token to be available. Multiple stall reasons\n"
+           "                   can qualify during the same cycle.\n"
+           "sync_count       - Number of cycles EU stalled, with at least one thread waiting\n"
+           "                   for Gateway to write Notify register. Multiple stall reasons\n"
+           "                   can qualify during the same cycle.\n"
+           "inst_fetch_count - Number of cycles EU stalled, with at least one thread waiting\n"
+           "                   for Instruction Fetch. Multiple stall reasons can qualify\n"
+           "                   during the same cycle.\n"
+           "active_count     - Number of cycles no EU stalled.\n\n",
+           progname);
 }
 
-enum intel_monitor_sampling_mode
-{
+enum intel_monitor_sampling_mode {
    /* No sampling requested */
    INTEL_MONITOR_MODE_NONE = 0,
 
@@ -149,18 +148,17 @@ main(int argc, char *argv[])
    bool success = true;
 
    void *cfg = NULL;
-   bool (*do_sample)(void*) = NULL;
-   void (*do_dump_results)(void*, FILE*) = NULL;
-   void (*do_close)(void*) = NULL;
+   bool (*do_sample)(void *) = NULL;
+   void (*do_dump_results)(void *, FILE *) = NULL;
+   void (*do_close)(void *) = NULL;
 
    enum intel_monitor_sampling_mode sample_mode = INTEL_MONITOR_MODE_NONE;
    const struct option intel_monitor_opts[] = {
-      { "help",         no_argument,       NULL, 'h' },
-      { "eustall",      no_argument,       NULL, 'e' },
-      { "file",         required_argument, NULL, 'f' },
-      { "sample_time",  required_argument, NULL, 't' },
-      { NULL,           0,                 NULL, 0 }
-   };
+      {"help", no_argument, NULL, 'h'},
+      {"eustall", no_argument, NULL, 'e'},
+      {"file", required_argument, NULL, 'f'},
+      {"sample_time", required_argument, NULL, 't'},
+      {NULL, 0, NULL, 0}};
 
    struct intel_device_info devinfo;
    int drm_fd = get_drm_device(&devinfo);

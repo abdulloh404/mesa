@@ -29,13 +29,13 @@ brw_emit_single_fb_write(brw_shader &s, const brw_builder &bld,
    struct brw_wm_prog_data *prog_data = brw_wm_prog_data(s.prog_data);
 
    brw_reg sources[FB_WRITE_LOGICAL_NUM_SRCS];
-   sources[FB_WRITE_LOGICAL_SRC_COLOR0]     = color0;
-   sources[FB_WRITE_LOGICAL_SRC_COLOR1]     = color1;
+   sources[FB_WRITE_LOGICAL_SRC_COLOR0] = color0;
+   sources[FB_WRITE_LOGICAL_SRC_COLOR1] = color1;
    sources[FB_WRITE_LOGICAL_SRC_SRC0_ALPHA] = src0_alpha;
-   sources[FB_WRITE_LOGICAL_SRC_TARGET]     = brw_imm_ud(target);
+   sources[FB_WRITE_LOGICAL_SRC_TARGET] = brw_imm_ud(target);
    sources[FB_WRITE_LOGICAL_SRC_COMPONENTS] = brw_imm_ud(components);
-   sources[FB_WRITE_LOGICAL_SRC_NULL_RT]    = brw_imm_ud(null_rt);
-   sources[FB_WRITE_LOGICAL_SRC_LAST_RT]    = brw_imm_ud(false);
+   sources[FB_WRITE_LOGICAL_SRC_NULL_RT] = brw_imm_ud(null_rt);
+   sources[FB_WRITE_LOGICAL_SRC_LAST_RT] = brw_imm_ud(false);
 
    if (prog_data->uses_omask)
       sources[FB_WRITE_LOGICAL_SRC_OMASK] = s.sample_mask;
@@ -45,7 +45,7 @@ brw_emit_single_fb_write(brw_shader &s, const brw_builder &bld,
       sources[FB_WRITE_LOGICAL_SRC_SRC_STENCIL] = s.frag_stencil;
 
    brw_inst *write = bld.emit(FS_OPCODE_FB_WRITE_LOGICAL, brw_reg(),
-                             sources, ARRAY_SIZE(sources));
+                              sources, ARRAY_SIZE(sources));
 
    if (prog_data->uses_kill) {
       write->predicate = BRW_PREDICATE_NORMAL;
@@ -79,7 +79,7 @@ brw_do_emit_fb_writes(brw_shader &s, int nr_color_regions, bool replicate_alpha)
    }
 
    if (inst == NULL) {
-      struct brw_wm_prog_key *key = (brw_wm_prog_key*) s.key;
+      struct brw_wm_prog_key *key = (brw_wm_prog_key *)s.key;
       struct brw_wm_prog_data *prog_data = brw_wm_prog_data(s.prog_data);
       /* Disable null_rt if any non color output is written or if
        * alpha_to_coverage can be enabled. Since the alpha_to_coverage bit is
@@ -97,8 +97,8 @@ brw_do_emit_fb_writes(brw_shader &s, int nr_color_regions, bool replicate_alpha)
       /* FINISHME: Factor out this frequently recurring pattern into a
        * helper function.
        */
-      const brw_reg srcs[] = { reg_undef, reg_undef,
-                              reg_undef, offset(s.outputs[0], bld, 3) };
+      const brw_reg srcs[] = {reg_undef, reg_undef,
+                              reg_undef, offset(s.outputs[0], bld, 3)};
       const brw_reg tmp = bld.vgrf(BRW_TYPE_UD, 4);
       bld.LOAD_PAYLOAD(tmp, srcs, 4, 0);
 
@@ -116,7 +116,7 @@ brw_emit_fb_writes(brw_shader &s)
    const struct intel_device_info *devinfo = s.devinfo;
    assert(s.stage == MESA_SHADER_FRAGMENT);
    struct brw_wm_prog_data *prog_data = brw_wm_prog_data(s.prog_data);
-   brw_wm_prog_key *key = (brw_wm_prog_key*) s.key;
+   brw_wm_prog_key *key = (brw_wm_prog_key *)s.key;
 
    if (s.nir->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_STENCIL)) {
       /* From the 'Render Target Write message' section of the docs:
@@ -125,10 +125,10 @@ brw_emit_fb_writes(brw_shader &s)
        */
       if (devinfo->ver >= 20)
          s.limit_dispatch_width(16, "gl_FragStencilRefARB unsupported "
-                                "in SIMD32+ mode.\n");
+                                    "in SIMD32+ mode.\n");
       else
          s.limit_dispatch_width(8, "gl_FragStencilRefARB unsupported "
-                                "in SIMD16+ mode.\n");
+                                   "in SIMD16+ mode.\n");
    }
 
    /* ANV doesn't know about sample mask output during the wm key creation
@@ -136,8 +136,8 @@ brw_emit_fb_writes(brw_shader &s)
     * workaround here.
     */
    const bool replicate_alpha = key->alpha_test_replicate_alpha ||
-      (key->nr_color_regions > 1 && key->alpha_to_coverage &&
-       s.sample_mask.file == BAD_FILE);
+                                (key->nr_color_regions > 1 && key->alpha_to_coverage &&
+                                 s.sample_mask.file == BAD_FILE);
 
    prog_data->dual_src_blend = (s.dual_src_output.file != BAD_FILE &&
                                 s.outputs[0].file != BAD_FILE);
@@ -164,15 +164,14 @@ brw_emit_fb_writes(brw_shader &s)
        */
       if (devinfo->ver >= 20)
          s.limit_dispatch_width(16, "Dual source blending unsupported "
-                                "in SIMD32 mode.\n");
+                                    "in SIMD32 mode.\n");
       else
          s.limit_dispatch_width(8, "Dual source blending unsupported "
-                                "in SIMD16 and SIMD32 modes.\n");
+                                   "in SIMD16 and SIMD32 modes.\n");
    }
 
    brw_do_emit_fb_writes(s, key->nr_color_regions, replicate_alpha);
 }
-
 
 /** Emits the interpolation for the varying inputs. */
 static void
@@ -185,12 +184,12 @@ brw_emit_interpolation_setup(brw_shader &s)
    s.pixel_x = bld.vgrf(BRW_TYPE_F);
    s.pixel_y = bld.vgrf(BRW_TYPE_F);
 
-   const struct brw_wm_prog_key *wm_key = (brw_wm_prog_key*) s.key;
+   const struct brw_wm_prog_key *wm_key = (brw_wm_prog_key *)s.key;
    struct brw_wm_prog_data *wm_prog_data = brw_wm_prog_data(s.prog_data);
    brw_fs_thread_payload &payload = s.fs_payload();
 
    brw_reg int_sample_offset_x, int_sample_offset_y; /* Used on Gen12HP+ */
-   brw_reg int_sample_offset_xy; /* Used on Gen8+ */
+   brw_reg int_sample_offset_xy;                     /* Used on Gen8+ */
    brw_reg half_int_sample_offset_x, half_int_sample_offset_y;
    if (wm_prog_data->coarse_pixel_dispatch != INTEL_ALWAYS) {
       /* The thread payload only delivers subspan locations (ss0, ss1,
@@ -239,7 +238,7 @@ brw_emit_interpolation_setup(brw_shader &s)
    }
 
    brw_reg int_coarse_offset_x, int_coarse_offset_y; /* Used on Gen12HP+ */
-   brw_reg int_coarse_offset_xy; /* Used on Gen8+ */
+   brw_reg int_coarse_offset_xy;                     /* Used on Gen8+ */
    brw_reg half_int_coarse_offset_x, half_int_coarse_offset_y;
    if (wm_prog_data->coarse_pixel_dispatch != INTEL_NEVER) {
       /* In coarse pixel dispatch we have to do the same ADD instruction that
@@ -288,7 +287,7 @@ brw_emit_interpolation_setup(brw_shader &s)
    }
 
    brw_reg int_pixel_offset_x, int_pixel_offset_y; /* Used on Gen12HP+ */
-   brw_reg int_pixel_offset_xy; /* Used on Gen8+ */
+   brw_reg int_pixel_offset_xy;                    /* Used on Gen8+ */
    brw_reg half_int_pixel_offset_x, half_int_pixel_offset_y;
    switch (wm_prog_data->coarse_pixel_dispatch) {
    case INTEL_NEVER:
@@ -355,8 +354,7 @@ brw_emit_interpolation_setup(brw_shader &s)
        * on gfx20+.  gi_reg is the 32B section of the GRF that
        * contains the subspan coordinates.
        */
-      const struct brw_reg gi_reg = devinfo->ver >= 20 ? xe2_vec1_grf(i, 8) :
-                                    brw_vec1_grf(i + 1, 0);
+      const struct brw_reg gi_reg = devinfo->ver >= 20 ? xe2_vec1_grf(i, 8) : brw_vec1_grf(i + 1, 0);
       const struct brw_reg gi_uw = retype(gi_reg, BRW_TYPE_UW);
 
       if (devinfo->verx10 >= 125) {
@@ -374,9 +372,9 @@ brw_emit_interpolation_setup(brw_shader &s)
 
          if (wm_prog_data->coarse_pixel_dispatch != INTEL_NEVER) {
             brw_inst *addx = dbld.ADD(int_pixel_x, int_pixel_x,
-                                     horiz_stride(half_int_pixel_offset_x, 0));
+                                      horiz_stride(half_int_pixel_offset_x, 0));
             brw_inst *addy = dbld.ADD(int_pixel_y, int_pixel_y,
-                                     horiz_stride(half_int_pixel_offset_y, 0));
+                                      horiz_stride(half_int_pixel_offset_y, 0));
             if (wm_prog_data->coarse_pixel_dispatch != INTEL_ALWAYS) {
                addx->predicate = BRW_PREDICATE_NORMAL;
                addy->predicate = BRW_PREDICATE_NORMAL;
@@ -406,9 +404,9 @@ brw_emit_interpolation_setup(brw_shader &s)
                   int_pixel_offset_xy);
 
          hbld.emit(FS_OPCODE_PIXEL_X, offset(s.pixel_x, hbld, i), int_pixel_xy,
-                                      horiz_stride(half_int_pixel_offset_x, 0));
+                   horiz_stride(half_int_pixel_offset_x, 0));
          hbld.emit(FS_OPCODE_PIXEL_Y, offset(s.pixel_y, hbld, i), int_pixel_xy,
-                                      horiz_stride(half_int_pixel_offset_y, 0));
+                   horiz_stride(half_int_pixel_offset_y, 0));
       }
    }
 
@@ -422,21 +420,11 @@ brw_emit_interpolation_setup(brw_shader &s)
        * in X & Y axis.
        */
       brw_reg coef_payload = brw_vec8_grf(payload.depth_w_coef_reg, 0);
-      const brw_reg x_start = devinfo->ver >= 20 ?
-         brw_vec1_grf(coef_payload.nr, 6) :
-         brw_vec1_grf(coef_payload.nr, 2);
-      const brw_reg y_start = devinfo->ver >= 20 ?
-         brw_vec1_grf(coef_payload.nr, 7) :
-         brw_vec1_grf(coef_payload.nr, 6);
-      const brw_reg z_cx    = devinfo->ver >= 20 ?
-         brw_vec1_grf(coef_payload.nr + 1, 1) :
-         brw_vec1_grf(coef_payload.nr, 1);
-      const brw_reg z_cy    = devinfo->ver >= 20 ?
-         brw_vec1_grf(coef_payload.nr + 1, 0) :
-         brw_vec1_grf(coef_payload.nr, 0);
-      const brw_reg z_c0    = devinfo->ver >= 20 ?
-         brw_vec1_grf(coef_payload.nr + 1, 2) :
-         brw_vec1_grf(coef_payload.nr, 3);
+      const brw_reg x_start = devinfo->ver >= 20 ? brw_vec1_grf(coef_payload.nr, 6) : brw_vec1_grf(coef_payload.nr, 2);
+      const brw_reg y_start = devinfo->ver >= 20 ? brw_vec1_grf(coef_payload.nr, 7) : brw_vec1_grf(coef_payload.nr, 6);
+      const brw_reg z_cx = devinfo->ver >= 20 ? brw_vec1_grf(coef_payload.nr + 1, 1) : brw_vec1_grf(coef_payload.nr, 1);
+      const brw_reg z_cy = devinfo->ver >= 20 ? brw_vec1_grf(coef_payload.nr + 1, 0) : brw_vec1_grf(coef_payload.nr, 0);
+      const brw_reg z_c0 = devinfo->ver >= 20 ? brw_vec1_grf(coef_payload.nr + 1, 2) : brw_vec1_grf(coef_payload.nr, 3);
 
       const brw_reg float_pixel_x = abld.vgrf(BRW_TYPE_F);
       const brw_reg float_pixel_y = abld.vgrf(BRW_TYPE_F);
@@ -520,10 +508,12 @@ brw_emit_interpolation_setup(brw_shader &s)
          int sample_mode;
          if (BITFIELD_BIT(i) & INTEL_BARYCENTRIC_NONPERSPECTIVE_BITS) {
             sample_mode = util_last_bit(wm_prog_data->barycentric_interp_modes &
-                                        INTEL_BARYCENTRIC_NONPERSPECTIVE_BITS) - 1;
+                                        INTEL_BARYCENTRIC_NONPERSPECTIVE_BITS) -
+                          1;
          } else {
             sample_mode = util_last_bit(wm_prog_data->barycentric_interp_modes &
-                                        INTEL_BARYCENTRIC_PERSPECTIVE_BITS) - 1;
+                                        INTEL_BARYCENTRIC_PERSPECTIVE_BITS) -
+                          1;
          }
          assert(wm_prog_data->barycentric_interp_modes &
                 BITFIELD_BIT(sample_mode));
@@ -556,7 +546,6 @@ brw_emit_interpolation_setup(brw_shader &s)
    }
 }
 
-
 /**
  * Once we've generated code, try to convert normal FS_OPCODE_FB_WRITE
  * instructions to FS_OPCODE_REP_FB_WRITE.
@@ -564,7 +553,7 @@ brw_emit_interpolation_setup(brw_shader &s)
 static void
 brw_emit_repclear_shader(brw_shader &s)
 {
-   brw_wm_prog_key *key = (brw_wm_prog_key*) s.key;
+   brw_wm_prog_key *key = (brw_wm_prog_key *)s.key;
    brw_inst *write = NULL;
 
    assert(s.devinfo->ver < 20);
@@ -577,16 +566,15 @@ brw_emit_repclear_shader(brw_shader &s)
    /* We pass the clear color as a flat input.  Copy it to the output. */
    brw_reg color_input =
       brw_make_reg(FIXED_GRF, 2, 3, 0, 0, BRW_TYPE_UD,
-              BRW_VERTICAL_STRIDE_8, BRW_WIDTH_2, BRW_HORIZONTAL_STRIDE_4,
-              BRW_SWIZZLE_XYZW, WRITEMASK_XYZW);
+                   BRW_VERTICAL_STRIDE_8, BRW_WIDTH_2, BRW_HORIZONTAL_STRIDE_4,
+                   BRW_SWIZZLE_XYZW, WRITEMASK_XYZW);
 
    const brw_builder bld = brw_builder(&s);
    bld.exec_all().group(4, 0).MOV(color_output, color_input);
 
    if (key->nr_color_regions > 1) {
       /* Copy g0..g1 as the message header */
-      bld.exec_all().group(16, 0)
-         .MOV(header, retype(brw_vec8_grf(0, 0), BRW_TYPE_UD));
+      bld.exec_all().group(16, 0).MOV(header, retype(brw_vec8_grf(0, 0), BRW_TYPE_UD));
    }
 
    for (int i = 0; i < key->nr_color_regions; ++i) {
@@ -670,7 +658,7 @@ calculate_urb_setup(const struct intel_device_info *devinfo,
              mue_map->per_primitive_offsets,
              sizeof(mue_map->per_primitive_offsets));
 
-      u_foreach_bit64(location, per_primitive_inputs) {
+      u_foreach_bit64 (location, per_primitive_inputs) {
          assert(per_primitive_offsets[location] != -1);
 
          first_read_offset = MIN2(first_read_offset,
@@ -768,7 +756,7 @@ calculate_urb_setup(const struct intel_device_info *devinfo,
 static bool
 is_used_in_not_interp_frag_coord(nir_def *def)
 {
-   nir_foreach_use_including_if(src, def) {
+   nir_foreach_use_including_if (src, def) {
       if (nir_src_is_if(src))
          return true;
 
@@ -798,9 +786,9 @@ brw_compute_barycentric_interp_modes(const struct intel_device_info *devinfo,
 {
    unsigned barycentric_interp_modes = 0;
 
-   nir_foreach_function_impl(impl, shader) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, shader) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -843,9 +831,9 @@ brw_compute_offset_barycentric_interp_modes(const struct brw_wm_prog_key *key,
 {
    unsigned barycentric_interp_modes = 0;
 
-   nir_foreach_function_impl(impl, shader) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, shader) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -866,7 +854,7 @@ brw_compute_flat_inputs(struct brw_wm_prog_data *prog_data,
 {
    prog_data->flat_inputs = 0;
 
-   nir_foreach_shader_in_variable(var, shader) {
+   nir_foreach_shader_in_variable (var, shader) {
       /* flat shading */
       if (var->data.interpolation != INTERP_MODE_FLAT)
          continue;
@@ -923,7 +911,7 @@ brw_nir_populate_wm_prog_data(nir_shader *shader,
 {
    prog_data->uses_kill = shader->info.fs.uses_discard;
    prog_data->uses_omask = !key->ignore_sample_mask_out &&
-      (shader->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_SAMPLE_MASK));
+                           (shader->info.outputs_written & BITFIELD64_BIT(FRAG_RESULT_SAMPLE_MASK));
    prog_data->max_polygons = 1;
    prog_data->computed_depth_mode = computed_depth_mode(shader);
    prog_data->computed_stencil =
@@ -1077,8 +1065,8 @@ brw_nir_populate_wm_prog_data(nir_shader *shader,
       BITSET_TEST(shader->info.system_values_read, SYSTEM_VALUE_FRAG_COORD) &&
       prog_data->coarse_pixel_dispatch != INTEL_ALWAYS;
    prog_data->uses_depth_w_coefficients = prog_data->uses_pc_bary_coefficients ||
-      (BITSET_TEST(shader->info.system_values_read, SYSTEM_VALUE_FRAG_COORD) &&
-       prog_data->coarse_pixel_dispatch != INTEL_NEVER);
+                                          (BITSET_TEST(shader->info.system_values_read, SYSTEM_VALUE_FRAG_COORD) &&
+                                           prog_data->coarse_pixel_dispatch != INTEL_NEVER);
 
    calculate_urb_setup(devinfo, key, prog_data, shader, mue_map, per_primitive_offsets);
    brw_compute_flat_inputs(prog_data, shader);
@@ -1125,7 +1113,7 @@ brw_assign_urb_setup(brw_shader &s)
    /* Offset all the urb_setup[] index by the actual position of the
     * setup regs, now that the location of the constants has been chosen.
     */
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       if (inst->opcode == FS_OPCODE_READ_ATTRIBUTE_PAYLOAD) {
          brw_reg offset = inst->src[0];
          inst->resize_sources(3);
@@ -1209,11 +1197,8 @@ brw_assign_urb_setup(brw_shader &s)
              */
             const bool per_prim = inst->src[i].nr < prog_data->num_per_primitive_inputs;
             const unsigned base = urb_start +
-               (per_prim ? 0 :
-                ALIGN(prog_data->num_per_primitive_inputs / 2,
-                      reg_unit(devinfo)) * s.max_polygons);
-            const unsigned idx = per_prim ? inst->src[i].nr :
-               inst->src[i].nr - prog_data->num_per_primitive_inputs;
+                                  (per_prim ? 0 : ALIGN(prog_data->num_per_primitive_inputs / 2, reg_unit(devinfo)) * s.max_polygons);
+            const unsigned idx = per_prim ? inst->src[i].nr : inst->src[i].nr - prog_data->num_per_primitive_inputs;
 
             /* Translate the offset within the param_width-wide
              * representation described above into an offset and a
@@ -1227,8 +1212,8 @@ brw_assign_urb_setup(brw_shader &s)
                const unsigned grf = base + idx / 5 * 2 * s.max_polygons;
                assert(inst->src[i].offset / param_width < 12);
                const unsigned delta = idx % 5 * 12 +
-                  inst->src[i].offset / (param_width * chan_sz) * chan_sz +
-                  inst->src[i].offset % chan_sz;
+                                      inst->src[i].offset / (param_width * chan_sz) * chan_sz +
+                                      inst->src[i].offset % chan_sz;
                reg = byte_offset(retype(brw_vec8_grf(grf, 0), inst->src[i].type),
                                  delta);
             } else {
@@ -1238,8 +1223,8 @@ brw_assign_urb_setup(brw_shader &s)
                const unsigned grf = base + idx / 2 * s.max_polygons;
                assert(inst->src[i].offset / param_width < REG_SIZE / 2);
                const unsigned delta = (idx % 2) * (REG_SIZE / 2) +
-                  inst->src[i].offset / (param_width * chan_sz) * chan_sz +
-                  inst->src[i].offset % chan_sz;
+                                      inst->src[i].offset / (param_width * chan_sz) * chan_sz +
+                                      inst->src[i].offset % chan_sz;
                reg = byte_offset(retype(brw_vec8_grf(grf, 0), inst->src[i].type),
                                  delta);
             }
@@ -1261,7 +1246,7 @@ brw_assign_urb_setup(brw_shader &s)
                 * SIMD-lowered instructions though.
                 */
                const unsigned chan = inst->src[i].offset %
-                  (param_width * chan_sz) / chan_sz;
+                                     (param_width * chan_sz) / chan_sz;
                assert(chan < s.dispatch_width);
                assert(chan % poly_width == 0);
                const unsigned reg_size = reg_unit(devinfo) * REG_SIZE;
@@ -1286,8 +1271,7 @@ brw_assign_urb_setup(brw_shader &s)
                }
 
             } else {
-               const unsigned width = inst->src[i].stride == 0 ?
-                  1 : MIN2(inst->exec_size, 8);
+               const unsigned width = inst->src[i].stride == 0 ? 1 : MIN2(inst->exec_size, 8);
                reg = stride(reg, width * inst->src[i].stride,
                             width, inst->src[i].stride);
             }
@@ -1324,7 +1308,7 @@ run_fs(brw_shader &s, bool allow_spilling, bool do_rep_send)
 {
    const struct intel_device_info *devinfo = s.devinfo;
    struct brw_wm_prog_data *wm_prog_data = brw_wm_prog_data(s.prog_data);
-   brw_wm_prog_key *wm_key = (brw_wm_prog_key *) s.key;
+   brw_wm_prog_key *wm_key = (brw_wm_prog_key *)s.key;
    const brw_builder bld = brw_builder(&s);
    const nir_shader *nir = s.nir;
 
@@ -1357,8 +1341,7 @@ run_fs(brw_shader &s, bool allow_spilling, bool do_rep_send)
              * gfx6+.
              */
             const brw_reg dispatch_mask =
-               devinfo->ver >= 20 ? xe2_vec1_grf(i, 15) :
-                                    brw_vec1_grf(i + 1, 7);
+               devinfo->ver >= 20 ? xe2_vec1_grf(i, 15) : brw_vec1_grf(i + 1, 7);
             bld.uniform().MOV(brw_sample_mask_reg(bld.group(lower_width, i)),
                               retype(dispatch_mask, BRW_TYPE_UW));
          }
@@ -1370,11 +1353,11 @@ run_fs(brw_shader &s, bool allow_spilling, bool do_rep_send)
       brw_from_nir(&s);
 
       if (s.failed)
-	 return false;
+         return false;
 
       brw_emit_fb_writes(s);
       if (s.failed)
-	 return false;
+         return false;
 
       brw_calculate_cfg(s);
 
@@ -1388,7 +1371,6 @@ run_fs(brw_shader &s, bool allow_spilling, bool do_rep_send)
       brw_assign_urb_setup(s);
 
       s.debug_optimizer(nir, "urb_setup", 89, 0);
-
 
       brw_lower_3src_null_dest(s);
       brw_workaround_emit_dummy_mov_instruction(s);
@@ -1448,9 +1430,8 @@ brw_compile_fs(const struct brw_compiler *compiler,
    struct brw_wm_prog_data *prog_data = params->prog_data;
    bool allow_spilling = params->allow_spilling;
    const bool debug_enabled =
-      brw_should_print_shader(nir, params->base.debug_flag ?
-                                   params->base.debug_flag : DEBUG_WM,
-                                   params->base.source_hash);
+      brw_should_print_shader(nir, params->base.debug_flag ? params->base.debug_flag : DEBUG_WM,
+                              params->base.source_hash);
 
    brw_prog_data_init(&prog_data->base, &params->base);
 
@@ -1499,7 +1480,7 @@ brw_compile_fs(const struct brw_compiler *compiler,
 
    std::unique_ptr<brw_shader> v8, v16, v32, vmulti;
    cfg_t *simd8_cfg = NULL, *simd16_cfg = NULL, *simd32_cfg = NULL,
-      *multi_cfg = NULL;
+         *multi_cfg = NULL;
    float throughput = 0;
    bool has_spilled = false;
 
@@ -1530,10 +1511,10 @@ brw_compile_fs(const struct brw_compiler *compiler,
       if (key->coarse_pixel) {
          if (prog_data->dual_src_blend) {
             v8->limit_dispatch_width(8, "SIMD16 coarse pixel shading cannot"
-                                     " use SIMD8 messages.\n");
+                                        " use SIMD8 messages.\n");
          }
          v8->limit_dispatch_width(16, "SIMD32 not supported with coarse"
-                                  " pixel shading.\n");
+                                      " pixel shading.\n");
       }
    }
 
@@ -1732,7 +1713,8 @@ brw_compile_fs(const struct brw_compiler *compiler,
       if (devinfo->ver >= 12 && !has_spilled &&
           params->max_polygons >= 2 && !key->coarse_pixel &&
           reqd_dispatch_width == SUBGROUP_SIZE_VARYING) {
-         brw_shader *vbase = v8 ? v8.get() : v16 ? v16.get() : v32.get();
+         brw_shader *vbase = v8 ? v8.get() : v16 ? v16.get()
+                                                 : v32.get();
          assert(vbase);
 
          if (devinfo->ver >= 20 &&
@@ -1813,13 +1795,12 @@ brw_compile_fs(const struct brw_compiler *compiler,
       simd8_cfg = NULL;
 
    brw_generator g(compiler, &params->base, &prog_data->base,
-                  MESA_SHADER_FRAGMENT);
+                   MESA_SHADER_FRAGMENT);
 
    if (unlikely(debug_enabled)) {
       g.enable_debug(ralloc_asprintf(params->base.mem_ctx,
                                      "%s fragment shader %s",
-                                     nir->info.label ?
-                                        nir->info.label : "unnamed",
+                                     nir->info.label ? nir->info.label : "unnamed",
                                      nir->info.name));
    }
 
@@ -1987,7 +1968,7 @@ brw_compute_sbe_per_primitive_urb_read(uint64_t inputs_read,
    inputs_read &= ~(BRW_VUE_HEADER_VARYING_MASK | VARYING_BIT_FACE);
 
    uint32_t first_read = UINT32_MAX;
-   u_foreach_bit64(varying, inputs_read) {
+   u_foreach_bit64 (varying, inputs_read) {
       if (mue_map->per_primitive_offsets[varying] < 0)
          continue;
 

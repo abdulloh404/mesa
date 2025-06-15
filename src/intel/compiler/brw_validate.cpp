@@ -31,15 +31,15 @@
 #include "brw_cfg.h"
 #include "brw_eu.h"
 
-#define fsv_assert(assertion)                                           \
-   {                                                                    \
-      if (!(assertion)) {                                               \
-         fprintf(stderr, "ASSERT: Scalar %s validation failed!\n",      \
-                 _mesa_shader_stage_to_abbrev(s.stage));                \
-         brw_print_instruction(s, inst, stderr);                        \
-         fprintf(stderr, "%s:%d: '%s' failed\n", __FILE__, __LINE__, #assertion);  \
-         abort();                                                       \
-      }                                                                 \
+#define fsv_assert(assertion)                                                     \
+   {                                                                              \
+      if (!(assertion)) {                                                         \
+         fprintf(stderr, "ASSERT: Scalar %s validation failed!\n",                \
+                 _mesa_shader_stage_to_abbrev(s.stage));                          \
+         brw_print_instruction(s, inst, stderr);                                  \
+         fprintf(stderr, "%s:%d: '%s' failed\n", __FILE__, __LINE__, #assertion); \
+         abort();                                                                 \
+      }                                                                           \
    }
 
 #define fsv_assert_eq(A, B)                                             \
@@ -108,7 +108,7 @@ validate_memory_logical(const brw_shader &s, const brw_inst *inst)
    fsv_assert(is_ud_imm(inst->src[MEMORY_LOGICAL_COMPONENTS]));
    fsv_assert(is_ud_imm(inst->src[MEMORY_LOGICAL_FLAGS]));
 
-   enum lsc_opcode op = (enum lsc_opcode) inst->src[MEMORY_LOGICAL_OPCODE].ud;
+   enum lsc_opcode op = (enum lsc_opcode)inst->src[MEMORY_LOGICAL_OPCODE].ud;
    enum memory_flags flags = (memory_flags)inst->src[MEMORY_LOGICAL_FLAGS].ud;
    bool transpose = flags & MEMORY_FLAG_TRANSPOSE;
    bool include_helpers = flags & MEMORY_FLAG_INCLUDE_HELPERS;
@@ -116,7 +116,7 @@ validate_memory_logical(const brw_shader &s, const brw_inst *inst)
       (memory_logical_mode)inst->src[MEMORY_LOGICAL_MODE].ud;
 
    enum lsc_data_size data_size =
-      (enum lsc_data_size) inst->src[MEMORY_LOGICAL_DATA_SIZE].ud;
+      (enum lsc_data_size)inst->src[MEMORY_LOGICAL_DATA_SIZE].ud;
    unsigned data_size_B = lsc_data_size_bytes(data_size);
 
    if (!devinfo->has_lsc) {
@@ -171,10 +171,8 @@ validate_memory_logical(const brw_shader &s, const brw_inst *inst)
       break;
    case SHADER_OPCODE_MEMORY_ATOMIC_LOGICAL:
       fsv_assert(lsc_opcode_is_atomic(op));
-      fsv_assert((inst->src[MEMORY_LOGICAL_DATA0].file == BAD_FILE)
-                  == (lsc_op_num_data_values(op) < 1));
-      fsv_assert((inst->src[MEMORY_LOGICAL_DATA1].file == BAD_FILE)
-                  == (lsc_op_num_data_values(op) < 2));
+      fsv_assert((inst->src[MEMORY_LOGICAL_DATA0].file == BAD_FILE) == (lsc_op_num_data_values(op) < 1));
+      fsv_assert((inst->src[MEMORY_LOGICAL_DATA1].file == BAD_FILE) == (lsc_op_num_data_values(op) < 2));
       fsv_assert(inst->src[MEMORY_LOGICAL_COMPONENTS].ud == 1);
       fsv_assert(!include_helpers);
       break;
@@ -187,14 +185,22 @@ static const char *
 brw_shader_phase_to_string(enum brw_shader_phase phase)
 {
    switch (phase) {
-   case BRW_SHADER_PHASE_INITIAL:               return "INITIAL";
-   case BRW_SHADER_PHASE_AFTER_NIR:             return "AFTER_NIR";
-   case BRW_SHADER_PHASE_AFTER_OPT_LOOP:        return "AFTER_OPT_LOOP";
-   case BRW_SHADER_PHASE_AFTER_EARLY_LOWERING:  return "AFTER_EARLY_LOWERING";
-   case BRW_SHADER_PHASE_AFTER_MIDDLE_LOWERING: return "AFTER_MIDDLE_LOWERING";
-   case BRW_SHADER_PHASE_AFTER_LATE_LOWERING:   return "AFTER_LATE_LOWERING";
-   case BRW_SHADER_PHASE_AFTER_REGALLOC:        return "AFTER_REGALLOC";
-   case BRW_SHADER_PHASE_INVALID:               break;
+   case BRW_SHADER_PHASE_INITIAL:
+      return "INITIAL";
+   case BRW_SHADER_PHASE_AFTER_NIR:
+      return "AFTER_NIR";
+   case BRW_SHADER_PHASE_AFTER_OPT_LOOP:
+      return "AFTER_OPT_LOOP";
+   case BRW_SHADER_PHASE_AFTER_EARLY_LOWERING:
+      return "AFTER_EARLY_LOWERING";
+   case BRW_SHADER_PHASE_AFTER_MIDDLE_LOWERING:
+      return "AFTER_MIDDLE_LOWERING";
+   case BRW_SHADER_PHASE_AFTER_LATE_LOWERING:
+      return "AFTER_LATE_LOWERING";
+   case BRW_SHADER_PHASE_AFTER_REGALLOC:
+      return "AFTER_REGALLOC";
+   case BRW_SHADER_PHASE_INVALID:
+      break;
    }
    unreachable("invalid_phase");
    return NULL;
@@ -283,7 +289,7 @@ brw_validate(const brw_shader &s)
    if (s.phase <= BRW_SHADER_PHASE_AFTER_NIR)
       return;
 
-   foreach_block(block, s.cfg) {
+   foreach_block (block, s.cfg) {
       /* Track the last used address register. Usage of the address register
        * in the IR should be limited to within a block, otherwise we would
        * unable to schedule some instructions without spilling the address
@@ -387,9 +393,9 @@ brw_validate(const brw_shader &s)
                      fsv_assert_lte(12, devinfo->ver);
                      break;
 
-               case BRW_VERTICAL_STRIDE_2:
-                  fsv_assert_lte(devinfo->ver, 11);
-                  break;
+                  case BRW_VERTICAL_STRIDE_2:
+                     fsv_assert_lte(devinfo->ver, 11);
+                     break;
 
                   default:
                      fsv_assert(!"invalid vstride");

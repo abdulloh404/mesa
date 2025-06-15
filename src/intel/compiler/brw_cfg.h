@@ -55,7 +55,7 @@ struct bblock_link {
    DECLARE_RALLOC_CXX_OPERATORS(bblock_link)
 
    bblock_link(bblock_t *block, enum bblock_link_kind kind)
-      : block(block), kind(kind)
+       : block(block), kind(kind)
    {
    }
 
@@ -206,7 +206,9 @@ struct cfg_t {
    void dump_cfg();
 
 #ifdef NDEBUG
-   void validate(UNUSED const char *stage_abbrev) { }
+   void validate(UNUSED const char *stage_abbrev)
+   {
+   }
 #else
    void validate(const char *stage_abbrev);
 #endif
@@ -257,45 +259,45 @@ cfg_t::last_block() const
  * break from the inner loop only!
  */
 #define foreach_block_and_inst_safe(__block, __type, __inst, __cfg) \
-   foreach_block_safe (__block, __cfg)                              \
+   foreach_block_safe(__block, __cfg)                               \
       foreach_inst_in_block_safe (__type, __inst, __block)
 
-#define foreach_block(__block, __cfg)                          \
+#define foreach_block(__block, __cfg) \
    foreach_list_typed (bblock_t, __block, link, &(__cfg)->block_list)
 
-#define foreach_block_reverse(__block, __cfg)                  \
+#define foreach_block_reverse(__block, __cfg) \
    foreach_list_typed_reverse (bblock_t, __block, link, &(__cfg)->block_list)
 
-#define foreach_block_safe(__block, __cfg)                     \
+#define foreach_block_safe(__block, __cfg) \
    foreach_list_typed_safe (bblock_t, __block, link, &(__cfg)->block_list)
 
-#define foreach_block_reverse_safe(__block, __cfg)             \
+#define foreach_block_reverse_safe(__block, __cfg) \
    foreach_list_typed_reverse_safe (bblock_t, __block, link, &(__cfg)->block_list)
 
-#define foreach_inst_in_block(__type, __inst, __block)         \
-   foreach_in_list(__type, __inst, &(__block)->instructions)
+#define foreach_inst_in_block(__type, __inst, __block) \
+   foreach_in_list (__type, __inst, &(__block)->instructions)
 
-#define foreach_inst_in_block_safe(__type, __inst, __block)    \
+#define foreach_inst_in_block_safe(__type, __inst, __block)                  \
    for (__type *__inst = (__type *)__block->instructions.head_sentinel.next, \
-               *__next = (__type *)__inst->next;               \
-        __next != NULL;                                        \
-        __inst = __next,                                       \
-        __next = (__type *)__next->next)
+               *__next = (__type *)__inst->next;                             \
+        __next != NULL;                                                      \
+        __inst = __next,                                                     \
+               __next = (__type *)__next->next)
 
 #define foreach_inst_in_block_reverse(__type, __inst, __block) \
-   foreach_in_list_reverse(__type, __inst, &(__block)->instructions)
+   foreach_in_list_reverse (__type, __inst, &(__block)->instructions)
 
 #define foreach_inst_in_block_reverse_safe(__type, __inst, __block) \
-   foreach_in_list_reverse_safe(__type, __inst, &(__block)->instructions)
+   foreach_in_list_reverse_safe (__type, __inst, &(__block)->instructions)
 
 #define foreach_inst_in_block_starting_from(__type, __scan_inst, __inst) \
-   for (__type *__scan_inst = (__type *)__inst->next;          \
-        !__scan_inst->is_tail_sentinel();                      \
+   for (__type *__scan_inst = (__type *)__inst->next;                    \
+        !__scan_inst->is_tail_sentinel();                                \
         __scan_inst = (__type *)__scan_inst->next)
 
 #define foreach_inst_in_block_reverse_starting_from(__type, __scan_inst, __inst) \
-   for (__type *__scan_inst = (__type *)__inst->prev;          \
-        !__scan_inst->is_head_sentinel();                      \
+   for (__type *__scan_inst = (__type *)__inst->prev;                            \
+        !__scan_inst->is_head_sentinel();                                        \
         __scan_inst = (__type *)__scan_inst->prev)
 
 #endif

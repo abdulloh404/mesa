@@ -26,14 +26,16 @@
 
 #include "intel_perf.h"
 
-static inline uint64_t to_user_pointer(void *ptr)
+static inline uint64_t
+to_user_pointer(void *ptr)
 {
-   return (uintptr_t) ptr;
+   return (uintptr_t)ptr;
 }
 
-static inline uint64_t to_const_user_pointer(const void *ptr)
+static inline uint64_t
+to_const_user_pointer(const void *ptr)
 {
-   return (uintptr_t) ptr;
+   return (uintptr_t)ptr;
 }
 
 static inline void
@@ -91,6 +93,5 @@ void intel_perf_register_mdapi_statistic_query(struct intel_perf_config *perf_cf
                                                const struct intel_device_info *devinfo);
 void intel_perf_register_mdapi_oa_query(struct intel_perf_config *perf,
                                         const struct intel_device_info *devinfo);
-
 
 #endif /* INTEL_PERF_PRIVATE_H */

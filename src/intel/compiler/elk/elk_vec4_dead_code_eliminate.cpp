@@ -46,16 +46,17 @@ vec4_visitor::dead_code_eliminate()
    BITSET_WORD *live = rzalloc_array(NULL, BITSET_WORD, BITSET_WORDS(num_vars));
    BITSET_WORD *flag_live = rzalloc_array(NULL, BITSET_WORD, 1);
 
-   foreach_block_reverse_safe(block, cfg) {
+   foreach_block_reverse_safe(block, cfg)
+   {
       memcpy(live, live_vars.block_data[block->num].liveout,
              sizeof(BITSET_WORD) * BITSET_WORDS(num_vars));
       memcpy(flag_live, live_vars.block_data[block->num].flag_liveout,
              sizeof(BITSET_WORD));
 
-      foreach_inst_in_block_reverse_safe(vec4_instruction, inst, block) {
+      foreach_inst_in_block_reverse_safe (vec4_instruction, inst, block) {
          if ((inst->dst.file == VGRF && !inst->has_side_effects()) ||
-             (inst->dst.is_null() && inst->writes_flag(devinfo))){
-            bool result_live[4] = { false };
+             (inst->dst.is_null() && inst->writes_flag(devinfo))) {
+            bool result_live[4] = {false};
             if (inst->dst.file == VGRF) {
                for (unsigned i = 0; i < DIV_ROUND_UP(inst->size_written, 16); i++) {
                   for (int c = 0; c < 4; c++) {

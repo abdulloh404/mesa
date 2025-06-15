@@ -93,7 +93,8 @@ print_base_devinfo(const struct intel_device_info *devinfo)
    fprintf(stdout, "   %s: %u\n", subslice_name, n_ss);
 
    fprintf(stdout, "   EUs: %u (SIMD%u native)\n", n_eus,
-           devinfo->ver >= 20 ? 16 : devinfo->ver >= 12 ? 8 : 4);
+           devinfo->ver >= 20 ? 16 : devinfo->ver >= 12 ? 8
+                                                        : 4);
 
    fprintf(stdout, "   EU threads: %u\n", n_eus * devinfo->num_thread_per_eu);
 
@@ -111,7 +112,10 @@ print_base_devinfo(const struct intel_device_info *devinfo)
 
    fprintf(stdout, "   URB size: %u\n", devinfo->urb.size);
    static const char *stage_names[4] = {
-      "VS", "HS", "DS", "GS",
+      "VS",
+      "HS",
+      "DS",
+      "GS",
    };
    for (unsigned s = 0; s < ARRAY_SIZE(devinfo->urb.min_entries); s++) {
       fprintf(stdout, "      URB.entries[%s] = [%4u, %4u]\n",
@@ -163,11 +167,11 @@ print_regions_info(const struct intel_device_info *devinfo)
    }
 }
 
-#define INTEL_WA( X ) "WA_"#X
+#define INTEL_WA(X) "WA_" #X
 static void
 print_wa_info(const struct intel_device_info *devinfo)
 {
-   static const char* all_wa[] = { INTEL_ALL_WA };
+   static const char *all_wa[] = {INTEL_ALL_WA};
    fprintf(stdout, "   required workarounds:\n");
    for (enum intel_workaround_id id = 0; id < INTEL_WA_NUM; ++id) {
       if (BITSET_TEST(devinfo->workarounds, id)) {
@@ -187,12 +191,12 @@ main(int argc, char *argv[])
    bool help = false, print_hwconfig = false, all = false, print_workarounds = false, print_json = false;
    const char *platform = NULL;
    const struct option opts[] = {
-      { "help",              no_argument,  (int *) &help,              true },
-      { "platform",    required_argument,  NULL,                       false },
-      { "hwconfig",          no_argument,  (int *) &print_hwconfig,    true },
-      { "json",              no_argument,  (int *) &print_json,        true },
-      { "workarounds",       no_argument,  (int *) &print_workarounds, true },
-      { "all",               no_argument,  (int *) &all,               true },
+      {"help", no_argument, (int *)&help, true},
+      {"platform", required_argument, NULL, false},
+      {"hwconfig", no_argument, (int *)&print_hwconfig, true},
+      {"json", no_argument, (int *)&print_json, true},
+      {"workarounds", no_argument, (int *)&print_workarounds, true},
+      {"all", no_argument, (int *)&all, true},
    };
    while ((c = getopt_long(argc, argv, "hap:", opts, &i)) != -1) {
       switch (c) {

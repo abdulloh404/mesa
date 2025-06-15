@@ -78,8 +78,7 @@ static inline bool
 brw_nir_ubo_surface_index_is_pushable(nir_src src)
 {
    nir_intrinsic_instr *intrin =
-      src.ssa->parent_instr->type == nir_instr_type_intrinsic ?
-      nir_instr_as_intrinsic(src.ssa->parent_instr) : NULL;
+      src.ssa->parent_instr->type == nir_instr_type_intrinsic ? nir_instr_as_intrinsic(src.ssa->parent_instr) : NULL;
 
    if (intrin && intrin->intrinsic == nir_intrinsic_resource_intel) {
       return (nir_intrinsic_resource_access_intel(intrin) &
@@ -270,16 +269,16 @@ nir_shader *brw_nir_create_passthrough_tcs(void *mem_ctx,
                                            const struct brw_compiler *compiler,
                                            const struct brw_tcs_prog_key *key);
 
-#define BRW_NIR_FRAG_OUTPUT_INDEX_SHIFT 0
-#define BRW_NIR_FRAG_OUTPUT_INDEX_MASK INTEL_MASK(0, 0)
+#define BRW_NIR_FRAG_OUTPUT_INDEX_SHIFT    0
+#define BRW_NIR_FRAG_OUTPUT_INDEX_MASK     INTEL_MASK(0, 0)
 #define BRW_NIR_FRAG_OUTPUT_LOCATION_SHIFT 1
-#define BRW_NIR_FRAG_OUTPUT_LOCATION_MASK INTEL_MASK(31, 1)
+#define BRW_NIR_FRAG_OUTPUT_LOCATION_MASK  INTEL_MASK(31, 1)
 
 bool brw_nir_move_interpolation_to_top(nir_shader *nir);
 nir_def *brw_nir_load_global_const(nir_builder *b,
-                                       nir_intrinsic_instr *load_uniform,
-                                       nir_def *base_addr,
-                                       unsigned off);
+                                   nir_intrinsic_instr *load_uniform,
+                                   nir_def *base_addr,
+                                   unsigned off);
 
 const struct glsl_type *brw_nir_get_var_type(const struct nir_shader *nir,
                                              nir_variable *var);
@@ -290,7 +289,7 @@ static inline nir_variable_mode
 brw_nir_no_indirect_mask(const struct brw_compiler *compiler,
                          gl_shader_stage stage)
 {
-   nir_variable_mode indirect_mask = (nir_variable_mode) 0;
+   nir_variable_mode indirect_mask = (nir_variable_mode)0;
 
    switch (stage) {
    case MESA_SHADER_VERTEX:

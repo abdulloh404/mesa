@@ -87,23 +87,19 @@ genX(cmd_buffer_emit_generate_draws)(struct anv_cmd_buffer *cmd_buffer,
 
    const uint32_t wa_insts_size =
       ((wa_16011107343 ? GENX(3DSTATE_HS_length) : 0) +
-       (wa_22018402687 ? GENX(3DSTATE_HS_length) : 0)) * 4;
+       (wa_22018402687 ? GENX(3DSTATE_HS_length) : 0)) *
+      4;
    UNUSED const bool protected = cmd_buffer->vk.pool->flags &
                                  VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
 
    struct anv_state wa_insts_state =
-      wa_insts_size ?
-      anv_cmd_buffer_alloc_temporary_state(cmd_buffer, wa_insts_size, 4) :
-      ANV_STATE_NULL;
+      wa_insts_size ? anv_cmd_buffer_alloc_temporary_state(cmd_buffer, wa_insts_size, 4) : ANV_STATE_NULL;
    UNUSED uint32_t wa_insts_offset = 0;
 
 #if INTEL_WA_16011107343_GFX_VER
    if (wa_16011107343) {
       memcpy(wa_insts_state.map + wa_insts_offset,
-             &pipeline->batch_data[
-                protected ?
-                pipeline->final.hs_protected.offset :
-                pipeline->final.hs.offset],
+             &pipeline->batch_data[protected ? pipeline->final.hs_protected.offset : pipeline->final.hs.offset],
              GENX(3DSTATE_HS_length) * 4);
       wa_insts_offset += GENX(3DSTATE_HS_length) * 4;
    }
@@ -112,43 +108,39 @@ genX(cmd_buffer_emit_generate_draws)(struct anv_cmd_buffer *cmd_buffer,
 #if INTEL_WA_22018402687_GFX_VER
    if (wa_22018402687) {
       memcpy(wa_insts_state.map + wa_insts_offset,
-             &pipeline->batch_data[
-                protected ?
-                pipeline->final.ds_protected.offset :
-                pipeline->final.ds.offset],
+             &pipeline->batch_data[protected ? pipeline->final.ds_protected.offset : pipeline->final.ds.offset],
              GENX(3DSTATE_DS_length) * 4);
       wa_insts_offset += GENX(3DSTATE_DS_length) * 4;
    }
 #endif
 
    struct anv_gen_indirect_params *push_data = push_data_state.map;
-   *push_data = (struct anv_gen_indirect_params) {
-      .wa_insts_addr          = anv_address_physical(
+   *push_data = (struct anv_gen_indirect_params){
+      .wa_insts_addr = anv_address_physical(
          anv_cmd_buffer_temporary_state_address(cmd_buffer, wa_insts_state)),
-      .draw_id_addr           = anv_address_physical(draw_id_addr),
-      .indirect_data_addr     = anv_address_physical(indirect_data_addr),
-      .indirect_data_stride   = indirect_data_stride,
-      .flags                  = (use_tbimr ? ANV_GENERATED_FLAG_TBIMR : 0) |
-                                (indexed ? ANV_GENERATED_FLAG_INDEXED : 0) |
-                                (cmd_buffer->state.conditional_render_enabled ?
-                                 ANV_GENERATED_FLAG_PREDICATED : 0) |
-                                ((vs_prog_data->uses_firstvertex ||
-                                  vs_prog_data->uses_baseinstance) ?
-                                 ANV_GENERATED_FLAG_BASE : 0) |
-                                (vs_prog_data->uses_drawid ? ANV_GENERATED_FLAG_DRAWID : 0) |
-                                (!anv_address_is_null(count_addr) ?
-                                 ANV_GENERATED_FLAG_COUNT : 0) |
-                                (ring_count != 0 ? ANV_GENERATED_FLAG_RING_MODE : 0),
-      .mocs                   = anv_mocs(device, indirect_data_addr.bo,
-                                         ISL_SURF_USAGE_VERTEX_BUFFER_BIT),
-      .cmd_primitive_size     = wa_insts_size + generated_cmd_stride,
-      .draw_base              = item_base,
-      .max_draw_count         = max_count,
-      .ring_count             = ring_count,
-      .instance_multiplier    = pipeline->instance_multiplier,
-      .draw_count             = anv_address_is_null(count_addr) ? max_count : 0,
-      .generated_cmds_addr    = anv_address_physical(generated_cmds_addr),
-      .draw_count_addr        = anv_address_physical(draw_count_addr),
+      .draw_id_addr = anv_address_physical(draw_id_addr),
+      .indirect_data_addr = anv_address_physical(indirect_data_addr),
+      .indirect_data_stride = indirect_data_stride,
+      .flags = (use_tbimr ? ANV_GENERATED_FLAG_TBIMR : 0) |
+               (indexed ? ANV_GENERATED_FLAG_INDEXED : 0) |
+               (cmd_buffer->state.conditional_render_enabled ? ANV_GENERATED_FLAG_PREDICATED : 0) |
+               ((vs_prog_data->uses_firstvertex ||
+                 vs_prog_data->uses_baseinstance)
+                   ? ANV_GENERATED_FLAG_BASE
+                   : 0) |
+               (vs_prog_data->uses_drawid ? ANV_GENERATED_FLAG_DRAWID : 0) |
+               (!anv_address_is_null(count_addr) ? ANV_GENERATED_FLAG_COUNT : 0) |
+               (ring_count != 0 ? ANV_GENERATED_FLAG_RING_MODE : 0),
+      .mocs = anv_mocs(device, indirect_data_addr.bo,
+                       ISL_SURF_USAGE_VERTEX_BUFFER_BIT),
+      .cmd_primitive_size = wa_insts_size + generated_cmd_stride,
+      .draw_base = item_base,
+      .max_draw_count = max_count,
+      .ring_count = ring_count,
+      .instance_multiplier = pipeline->instance_multiplier,
+      .draw_count = anv_address_is_null(count_addr) ? max_count : 0,
+      .generated_cmds_addr = anv_address_physical(generated_cmds_addr),
+      .draw_count_addr = anv_address_physical(draw_count_addr),
    };
 
    genX(emit_simple_shader_dispatch)(simple_state, item_count, push_data_state);
@@ -163,7 +155,8 @@ genX(cmd_buffer_emit_indirect_generated_draws_init)(struct anv_cmd_buffer *cmd_b
 
    trace_intel_begin_generate_draws(&cmd_buffer->trace);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_BATCH_BUFFER_START), bbs) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_BATCH_BUFFER_START), bbs)
+   {
       bbs.AddressSpaceIndicator = ASI_PPGTT;
       bbs.BatchBufferStartAddress =
          anv_batch_current_address(&cmd_buffer->generation.batch);
@@ -172,7 +165,8 @@ genX(cmd_buffer_emit_indirect_generated_draws_init)(struct anv_cmd_buffer *cmd_b
    cmd_buffer->generation.return_addr = anv_batch_current_address(&cmd_buffer->batch);
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_ARB_CHECK), arb) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_ARB_CHECK), arb)
+   {
       arb.PreParserDisableMask = true;
       arb.PreParserDisable = false;
    }
@@ -193,15 +187,15 @@ genX(cmd_buffer_emit_indirect_generated_draws_init)(struct anv_cmd_buffer *cmd_b
 
    struct anv_device *device = cmd_buffer->device;
    struct anv_simple_shader *state = &cmd_buffer->generation.shader_state;
-   *state = (struct anv_simple_shader) {
-      .device               = device,
-      .cmd_buffer           = cmd_buffer,
+   *state = (struct anv_simple_shader){
+      .device = device,
+      .cmd_buffer = cmd_buffer,
       .dynamic_state_stream = &cmd_buffer->dynamic_state_stream,
       .general_state_stream = &cmd_buffer->general_state_stream,
-      .batch                = &cmd_buffer->generation.batch,
-      .kernel               = gen_kernel,
-      .l3_config            = device->internal_kernels_l3_config,
-      .urb_cfg              = &cmd_buffer->state.gfx.urb_cfg,
+      .batch = &cmd_buffer->generation.batch,
+      .kernel = gen_kernel,
+      .l3_config = device->internal_kernels_l3_config,
+      .urb_cfg = &cmd_buffer->state.gfx.urb_cfg,
    };
 
    genX(emit_simple_shader_init)(state);
@@ -299,7 +293,7 @@ genX(cmd_buffer_emit_indirect_generated_draws_inplace)(struct anv_cmd_buffer *cm
       struct anv_device *device = cmd_buffer->device;
       genX(cmd_buffer_set_binding_for_gfx8_vb_flush)(
          cmd_buffer, 0,
-         (struct anv_address) {
+         (struct anv_address){
             .offset = device->physical->va.dynamic_state_pool.addr,
          },
          device->physical->va.dynamic_state_pool.size);
@@ -417,11 +411,11 @@ genX(cmd_buffer_emit_indirect_generated_draws_inring)(struct anv_cmd_buffer *cmd
 #if GFX_VER >= 12
          GENX(MI_ARB_CHECK_length) * 4 +
 #endif
-         draw_cmd_stride * MAX_RING_BO_ITEMS +
+            draw_cmd_stride * MAX_RING_BO_ITEMS +
 #if GFX_VER == 9
-         4 * MAX_RING_BO_ITEMS +
+            4 * MAX_RING_BO_ITEMS +
 #endif
-         GENX(MI_BATCH_BUFFER_START_length) * 4,
+            GENX(MI_BATCH_BUFFER_START_length) * 4,
          4096);
       VkResult result = anv_bo_pool_alloc(&device->batch_bo_pool, bo_size,
                                           &cmd_buffer->generation.ring_bo);
@@ -453,13 +447,13 @@ genX(cmd_buffer_emit_indirect_generated_draws_inring)(struct anv_cmd_buffer *cmd
     *   --------------------------------------------------
     */
 
-   struct anv_address draw_id_addr = (struct anv_address) {
-      .bo     = cmd_buffer->generation.ring_bo,
+   struct anv_address draw_id_addr = (struct anv_address){
+      .bo = cmd_buffer->generation.ring_bo,
       .offset = ring_count * draw_cmd_stride +
                 GENX(MI_BATCH_BUFFER_START_length) * 4,
    };
 
-   struct anv_address draw_cmds_addr = (struct anv_address) {
+   struct anv_address draw_cmds_addr = (struct anv_address){
       .bo = cmd_buffer->generation.ring_bo,
 #if GFX_VER >= 12
       .offset = GENX(MI_ARB_CHECK_length) * 4,
@@ -471,8 +465,9 @@ genX(cmd_buffer_emit_indirect_generated_draws_inring)(struct anv_cmd_buffer *cmd
       .PreParserDisableMask = true,
       .PreParserDisable = false,
    };
-   GENX(MI_ARB_CHECK_pack)(NULL, cmd_buffer->generation.ring_bo->map,
-                           &resume_prefetch);
+   GENX(MI_ARB_CHECK_pack)
+   (NULL, cmd_buffer->generation.ring_bo->map,
+    &resume_prefetch);
 #endif
 
 #if GFX_VER == 9
@@ -482,7 +477,7 @@ genX(cmd_buffer_emit_indirect_generated_draws_inring)(struct anv_cmd_buffer *cmd
     */
    genX(cmd_buffer_set_binding_for_gfx8_vb_flush)(
       cmd_buffer, 0,
-      (struct anv_address) {
+      (struct anv_address){
          .bo = cmd_buffer->generation.ring_bo,
       },
       cmd_buffer->generation.ring_bo->size);
@@ -533,15 +528,15 @@ genX(cmd_buffer_emit_indirect_generated_draws_inring)(struct anv_cmd_buffer *cmd
       return;
    }
 
-   struct anv_simple_shader simple_state = (struct anv_simple_shader) {
-      .device               = device,
-      .cmd_buffer           = cmd_buffer,
+   struct anv_simple_shader simple_state = (struct anv_simple_shader){
+      .device = device,
+      .cmd_buffer = cmd_buffer,
       .dynamic_state_stream = &cmd_buffer->dynamic_state_stream,
       .general_state_stream = &cmd_buffer->general_state_stream,
-      .batch                = &cmd_buffer->batch,
-      .kernel               = gen_kernel,
-      .l3_config            = device->internal_kernels_l3_config,
-      .urb_cfg              = &cmd_buffer->state.gfx.urb_cfg,
+      .batch = &cmd_buffer->batch,
+      .kernel = gen_kernel,
+      .l3_config = device->internal_kernels_l3_config,
+      .urb_cfg = &cmd_buffer->state.gfx.urb_cfg,
    };
    genX(emit_simple_shader_init)(&simple_state);
 
@@ -566,8 +561,8 @@ genX(cmd_buffer_emit_indirect_generated_draws_inring)(struct anv_cmd_buffer *cmd
 #if GFX_VER == 9
                              ANV_PIPE_VF_CACHE_INVALIDATE_BIT |
 #endif
-                             ANV_PIPE_DATA_CACHE_FLUSH_BIT |
-                             ANV_PIPE_CS_STALL_BIT,
+                                ANV_PIPE_DATA_CACHE_FLUSH_BIT |
+                                ANV_PIPE_CS_STALL_BIT,
                              "after generation flush");
 
    trace_intel_end_generate_draws(&cmd_buffer->trace);
@@ -583,16 +578,18 @@ genX(cmd_buffer_emit_indirect_generated_draws_inring)(struct anv_cmd_buffer *cmd
       /* Prior to Gfx12 we cannot disable the CS prefetch but it doesn't matter
        * as the prefetch shouldn't follow the MI_BATCH_BUFFER_START.
        */
-      anv_batch_emit(&cmd_buffer->batch, GENX(MI_ARB_CHECK), arb) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(MI_ARB_CHECK), arb)
+      {
          arb.PreParserDisableMask = true;
          arb.PreParserDisable = true;
       }
 #endif
 
       /* Jump into the ring buffer. */
-      anv_batch_emit(&cmd_buffer->batch, GENX(MI_BATCH_BUFFER_START), bbs) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(MI_BATCH_BUFFER_START), bbs)
+      {
          bbs.AddressSpaceIndicator = ASI_PPGTT;
-         bbs.BatchBufferStartAddress = (struct anv_address) {
+         bbs.BatchBufferStartAddress = (struct anv_address){
             .bo = cmd_buffer->generation.ring_bo,
          };
       }
@@ -613,7 +610,7 @@ genX(cmd_buffer_emit_indirect_generated_draws_inring)(struct anv_cmd_buffer *cmd
 
       anv_add_pending_pipe_bits(cmd_buffer,
                                 ANV_PIPE_STALL_AT_SCOREBOARD_BIT |
-                                ANV_PIPE_CS_STALL_BIT,
+                                   ANV_PIPE_CS_STALL_BIT,
                                 "after generated draws batch");
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
@@ -631,8 +628,8 @@ genX(cmd_buffer_emit_indirect_generated_draws_inring)(struct anv_cmd_buffer *cmd
       mi_builder_set_write_check(&b, true);
 
       mi_store(&b, mi_mem32(draw_base_addr),
-                   mi_iadd(&b, mi_mem32(draw_base_addr),
-                               mi_imm(ring_count)));
+               mi_iadd(&b, mi_mem32(draw_base_addr),
+                       mi_imm(ring_count)));
 
       /* Make sure the MI writes are globally observable */
       mi_ensure_write_fence(&b);
@@ -642,7 +639,8 @@ genX(cmd_buffer_emit_indirect_generated_draws_inring)(struct anv_cmd_buffer *cmd
                                 "after generated draws batch increment");
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(MI_BATCH_BUFFER_START), bbs) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(MI_BATCH_BUFFER_START), bbs)
+      {
          bbs.AddressSpaceIndicator = ASI_PPGTT;
          bbs.BatchBufferStartAddress = gen_addr;
       }
@@ -689,7 +687,7 @@ genX(cmd_buffer_emit_indirect_generated_draws)(struct anv_cmd_buffer *cmd_buffer
    assert(indirect_data_stride > 0);
 
    const bool use_ring_buffer = max_draw_count >=
-      cmd_buffer->device->physical->instance->generated_indirect_ring_threshold;
+                                cmd_buffer->device->physical->instance->generated_indirect_ring_threshold;
    if (use_ring_buffer) {
       genX(cmd_buffer_emit_indirect_generated_draws_inring)(cmd_buffer,
                                                             indirect_data_addr,

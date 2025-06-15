@@ -64,15 +64,15 @@ upload_blorp_shader(struct blorp_batch *batch, uint32_t stage,
    struct anv_pipeline_bind_map empty_bind_map = {};
    struct anv_push_descriptor_info empty_push_desc_info = {};
    struct anv_shader_upload_params upload_params = {
-      .stage               = stage,
-      .key_data            = key,
-      .key_size            = key_size,
-      .kernel_data         = kernel,
-      .kernel_size         = kernel_size,
-      .prog_data           = prog_data,
-      .prog_data_size      = prog_data_size,
-      .bind_map            = &empty_bind_map,
-      .push_desc_info      = &empty_push_desc_info,
+      .stage = stage,
+      .key_data = key,
+      .key_size = key_size,
+      .kernel_data = kernel,
+      .kernel_size = kernel_size,
+      .prog_data = prog_data,
+      .prog_data_size = prog_data_size,
+      .bind_map = &empty_bind_map,
+      .push_desc_info = &empty_push_desc_info,
    };
 
    struct anv_shader_bin *bin =
@@ -215,12 +215,10 @@ get_usage_flag_for_cmd_buffer(const struct anv_cmd_buffer *cmd_buffer,
       }
       break;
    case INTEL_ENGINE_CLASS_COMPUTE:
-      usage = is_dest ? ISL_SURF_USAGE_STORAGE_BIT :
-                        ISL_SURF_USAGE_TEXTURE_BIT;
+      usage = is_dest ? ISL_SURF_USAGE_STORAGE_BIT : ISL_SURF_USAGE_TEXTURE_BIT;
       break;
    case INTEL_ENGINE_CLASS_COPY:
-      usage = is_dest ? ISL_SURF_USAGE_BLITTER_DST_BIT :
-                        ISL_SURF_USAGE_BLITTER_SRC_BIT;
+      usage = is_dest ? ISL_SURF_USAGE_BLITTER_DST_BIT : ISL_SURF_USAGE_BLITTER_SRC_BIT;
       break;
    default:
       unreachable("Unhandled engine class");
@@ -246,7 +244,7 @@ get_blorp_surf_for_anv_address(struct anv_cmd_buffer *cmd_buffer,
       get_usage_flag_for_cmd_buffer(cmd_buffer, is_dest, false,
                                     address.protected);
 
-   *blorp_surf = (struct blorp_surf) {
+   *blorp_surf = (struct blorp_surf){
       .surf = isl_surf,
       .addr = {
          .buffer = address.bo,
@@ -256,17 +254,17 @@ get_blorp_surf_for_anv_address(struct anv_cmd_buffer *cmd_buffer,
    };
 
    ok = isl_surf_init(&cmd_buffer->device->isl_dev, isl_surf,
-                     .dim = ISL_SURF_DIM_2D,
-                     .format = format,
-                     .width = width,
-                     .height = height,
-                     .depth = 1,
-                     .levels = 1,
-                     .array_len = 1,
-                     .samples = 1,
-                     .row_pitch_B = row_pitch,
-                     .usage = usage,
-                     .tiling_flags = ISL_TILING_LINEAR_BIT);
+                      .dim = ISL_SURF_DIM_2D,
+                      .format = format,
+                      .width = width,
+                      .height = height,
+                      .depth = 1,
+                      .levels = 1,
+                      .array_len = 1,
+                      .samples = 1,
+                      .row_pitch_B = row_pitch,
+                      .usage = usage,
+                      .tiling_flags = ISL_TILING_LINEAR_BIT);
    assert(ok);
 }
 
@@ -293,7 +291,7 @@ get_blorp_surf_for_anv_buffer(struct anv_cmd_buffer *cmd_buffer,
 static struct blorp_address
 anv_to_blorp_address(struct anv_address addr)
 {
-   return (struct blorp_address) {
+   return (struct blorp_address){
       .buffer = addr.bo,
       .offset = addr.offset,
    };
@@ -329,7 +327,7 @@ get_blorp_surf_for_anv_image(const struct anv_cmd_buffer *cmd_buffer,
    const struct anv_address address =
       anv_image_address(image, &surface->memory_range);
 
-   *blorp_surf = (struct blorp_surf) {
+   *blorp_surf = (struct blorp_surf){
       .surf = &surface->isl,
       .addr = {
          .buffer = address.bo,
@@ -347,7 +345,7 @@ get_blorp_surf_for_anv_image(const struct anv_cmd_buffer *cmd_buffer,
       blorp_surf->aux_surf = &aux_surface->isl;
 
       if (!anv_address_is_null(aux_address)) {
-         blorp_surf->aux_addr = (struct blorp_address) {
+         blorp_surf->aux_addr = (struct blorp_address){
             .buffer = aux_address.bo,
             .offset = aux_address.offset,
             .mocs = anv_mocs(device, aux_address.bo, isl_usage),
@@ -404,12 +402,13 @@ copy_image(struct anv_cmd_buffer *cmd_buffer,
    }
 
    VkImageAspectFlags src_mask = region->srcSubresource.aspectMask,
-      dst_mask = region->dstSubresource.aspectMask;
+                      dst_mask = region->dstSubresource.aspectMask;
 
    const bool cross_aspect = !anv_image_aspects_compatible(src_mask, dst_mask);
 
    if (util_bitcount(src_mask) > 1) {
-      anv_foreach_image_aspect_bit(aspect_bit, src_image, src_mask) {
+      anv_foreach_image_aspect_bit(aspect_bit, src_image, src_mask)
+      {
          enum isl_format src_format, dst_format;
          int plane = anv_image_aspect_to_plane(src_image, 1UL << aspect_bit);
          blorp_copy_get_formats(&cmd_buffer->device->isl_dev,
@@ -495,8 +494,8 @@ record_main_rcs_cmd_buffer_done(struct anv_cmd_buffer *cmd_buffer)
     */
    if (cmd_buffer->device->info->has_aux_map) {
       anv_add_pending_pipe_bits(cmd_buffer->companion_rcs_cmd_buffer,
-                                 ANV_PIPE_AUX_TABLE_INVALIDATE_BIT,
-                                 "new cmd buffer with aux-tt");
+                                ANV_PIPE_AUX_TABLE_INVALIDATE_BIT,
+                                "new cmd buffer with aux-tt");
    }
 
    return anv_genX(info, cmd_buffer_begin_companion_rcs_syncpoint)(cmd_buffer);
@@ -515,7 +514,7 @@ static bool
 anv_blorp_blitter_execute_on_companion(struct anv_cmd_buffer *cmd_buffer,
                                        struct anv_image *image,
                                        uint32_t region_count,
-                                       const VkBufferImageCopy2* regions)
+                                       const VkBufferImageCopy2 *regions)
 {
    if (!anv_cmd_buffer_is_blitter_queue(cmd_buffer))
       return false;
@@ -603,8 +602,8 @@ is_image_stc_ccs_compressed(struct anv_image *image)
    const uint32_t plane =
       anv_image_aspect_to_plane(image,
                                 image->vk.aspects &
-                                (VK_IMAGE_ASPECT_COLOR_BIT |
-                                 VK_IMAGE_ASPECT_STENCIL_BIT));
+                                   (VK_IMAGE_ASPECT_COLOR_BIT |
+                                    VK_IMAGE_ASPECT_STENCIL_BIT));
    return image->planes[plane].aux_usage == ISL_AUX_USAGE_STC_CCS;
 }
 
@@ -672,9 +671,10 @@ anv_blorp_execute_on_companion(struct anv_cmd_buffer *cmd_buffer,
    return false;
 }
 
-void anv_CmdCopyImage2(
-    VkCommandBuffer                             commandBuffer,
-    const VkCopyImageInfo2*                     pCopyImageInfo)
+void
+anv_CmdCopyImage2(
+   VkCommandBuffer commandBuffer,
+   const VkCopyImageInfo2 *pCopyImageInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_image, src_image, pCopyImageInfo->srcImage);
@@ -703,18 +703,16 @@ void anv_CmdCopyImage2(
    if (dst_image->emu_plane_format != VK_FORMAT_UNDEFINED) {
       assert(!anv_cmd_buffer_is_blitter_queue(cmd_buffer));
       const enum anv_pipe_bits pipe_bits =
-         anv_cmd_buffer_is_compute_queue(cmd_buffer) ?
-         ANV_PIPE_HDC_PIPELINE_FLUSH_BIT :
-         ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT;
+         anv_cmd_buffer_is_compute_queue(cmd_buffer) ? ANV_PIPE_HDC_PIPELINE_FLUSH_BIT : ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT;
       anv_add_pending_pipe_bits(cmd_buffer, pipe_bits,
                                 "Copy flush before astc emu");
 
       for (unsigned r = 0; r < pCopyImageInfo->regionCount; r++) {
          const VkImageCopy2 *region = &pCopyImageInfo->pRegions[r];
          const VkOffset3D block_offset = vk_image_offset_to_elements(
-               &dst_image->vk, region->dstOffset);
+            &dst_image->vk, region->dstOffset);
          const VkExtent3D block_extent = vk_image_extent_to_elements(
-               &src_image->vk, region->extent);
+            &src_image->vk, region->extent);
          anv_astc_emu_process(cmd_buffer, dst_image,
                               pCopyImageInfo->dstImageLayout,
                               &region->dstSubresource,
@@ -749,7 +747,7 @@ copy_buffer_to_image(struct anv_cmd_buffer *cmd_buffer,
    struct isl_surf memory_isl_surf;
    memory.isl_surf = &memory_isl_surf;
    memory.level = 0;
-   memory.offset = (VkOffset3D) { 0, 0, 0 };
+   memory.offset = (VkOffset3D){0, 0, 0};
 
    if (memory_to_image) {
       src = &memory;
@@ -788,9 +786,7 @@ copy_buffer_to_image(struct anv_cmd_buffer *cmd_buffer,
                           &src->copy_format, &dst->copy_format);
 
    get_blorp_surf_for_anv_image(cmd_buffer, anv_image, sub_resource.aspectMask,
-                                memory_to_image ?
-                                VK_IMAGE_USAGE_TRANSFER_DST_BIT :
-                                VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                memory_to_image ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                                 image_layout, ISL_AUX_USAGE_NONE,
                                 image.copy_format, false, &image.surf);
 
@@ -813,9 +809,10 @@ copy_buffer_to_image(struct anv_cmd_buffer *cmd_buffer,
    }
 }
 
-void anv_CmdCopyBufferToImage2(
-    VkCommandBuffer                             commandBuffer,
-    const VkCopyBufferToImageInfo2*             pCopyBufferToImageInfo)
+void
+anv_CmdCopyBufferToImage2(
+   VkCommandBuffer commandBuffer,
+   const VkCopyBufferToImageInfo2 *pCopyBufferToImageInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, src_buffer, pCopyBufferToImageInfo->srcBuffer);
@@ -864,9 +861,7 @@ void anv_CmdCopyBufferToImage2(
    if (dst_image->emu_plane_format != VK_FORMAT_UNDEFINED) {
       assert(!anv_cmd_buffer_is_blitter_queue(cmd_buffer));
       const enum anv_pipe_bits pipe_bits =
-         anv_cmd_buffer_is_compute_queue(cmd_buffer) ?
-         ANV_PIPE_HDC_PIPELINE_FLUSH_BIT :
-         ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT;
+         anv_cmd_buffer_is_compute_queue(cmd_buffer) ? ANV_PIPE_HDC_PIPELINE_FLUSH_BIT : ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT;
       anv_add_pending_pipe_bits(cmd_buffer, pipe_bits,
                                 "Copy flush before astc emu");
 
@@ -874,9 +869,9 @@ void anv_CmdCopyBufferToImage2(
          const VkBufferImageCopy2 *region =
             &pCopyBufferToImageInfo->pRegions[r];
          const VkOffset3D block_offset = vk_image_offset_to_elements(
-               &dst_image->vk, region->imageOffset);
+            &dst_image->vk, region->imageOffset);
          const VkExtent3D block_extent = vk_image_extent_to_elements(
-               &dst_image->vk, region->imageExtent);
+            &dst_image->vk, region->imageExtent);
          anv_astc_emu_process(cmd_buffer, dst_image,
                               pCopyBufferToImageInfo->dstImageLayout,
                               &region->imageSubresource,
@@ -899,14 +894,15 @@ anv_add_buffer_write_pending_bits(struct anv_cmd_buffer *cmd_buffer,
 
    cmd_buffer->state.queries.buffer_write_bits |=
       (cmd_buffer->state.current_pipeline ==
-       cmd_buffer->device->physical->gpgpu_pipeline_value) ?
-      ANV_QUERY_COMPUTE_WRITES_PENDING_BITS :
-      ANV_QUERY_RENDER_TARGET_WRITES_PENDING_BITS(devinfo);
+       cmd_buffer->device->physical->gpgpu_pipeline_value)
+         ? ANV_QUERY_COMPUTE_WRITES_PENDING_BITS
+         : ANV_QUERY_RENDER_TARGET_WRITES_PENDING_BITS(devinfo);
 }
 
-void anv_CmdCopyImageToBuffer2(
-    VkCommandBuffer                             commandBuffer,
-    const VkCopyImageToBufferInfo2*             pCopyImageToBufferInfo)
+void
+anv_CmdCopyImageToBuffer2(
+   VkCommandBuffer commandBuffer,
+   const VkCopyImageToBufferInfo2 *pCopyImageToBufferInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_image, src_image, pCopyImageToBufferInfo->srcImage);
@@ -1009,10 +1005,10 @@ blit_image(struct anv_cmd_buffer *cmd_buffer,
    assert(anv_image_aspects_compatible(src_res->aspectMask,
                                        dst_res->aspectMask));
 
-   anv_foreach_image_aspect_bit(aspect_bit, src_image, src_res->aspectMask) {
+   anv_foreach_image_aspect_bit(aspect_bit, src_image, src_res->aspectMask)
+   {
       VkFormat src_vk_format =
-         src_image->emu_plane_format != VK_FORMAT_UNDEFINED ?
-         src_image->emu_plane_format : src_image->vk.format;
+         src_image->emu_plane_format != VK_FORMAT_UNDEFINED ? src_image->emu_plane_format : src_image->vk.format;
 
       struct anv_format_plane src_format =
          anv_get_format_aspect(cmd_buffer->device->physical, src_vk_format,
@@ -1051,7 +1047,7 @@ blit_image(struct anv_cmd_buffer *cmd_buffer,
       } else {
          dst_start = dst_res->baseArrayLayer;
          dst_end = dst_start +
-            vk_image_subresource_layer_count(&dst_image->vk, dst_res);
+                   vk_image_subresource_layer_count(&dst_image->vk, dst_res);
       }
 
       unsigned src_start, src_end;
@@ -1062,7 +1058,7 @@ blit_image(struct anv_cmd_buffer *cmd_buffer,
       } else {
          src_start = src_res->baseArrayLayer;
          src_end = src_start +
-            vk_image_subresource_layer_count(&src_image->vk, src_res);
+                   vk_image_subresource_layer_count(&src_image->vk, src_res);
       }
 
       bool flip_z = flip_coords(&src_start, &src_end, &dst_start, &dst_end);
@@ -1114,9 +1110,10 @@ blit_image(struct anv_cmd_buffer *cmd_buffer,
    }
 }
 
-void anv_CmdBlitImage2(
-    VkCommandBuffer                             commandBuffer,
-    const VkBlitImageInfo2*                     pBlitImageInfo)
+void
+anv_CmdBlitImage2(
+   VkCommandBuffer commandBuffer,
+   const VkBlitImageInfo2 *pBlitImageInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_image, src_image, pBlitImageInfo->srcImage);
@@ -1174,8 +1171,9 @@ anv_cmd_copy_addr(struct anv_cmd_buffer *cmd_buffer,
    struct blorp_batch batch;
    anv_blorp_batch_init(cmd_buffer, &batch,
                         cmd_buffer->state.current_pipeline ==
-                        cmd_buffer->device->physical->gpgpu_pipeline_value ?
-                        BLORP_BATCH_USE_COMPUTE : 0);
+                              cmd_buffer->device->physical->gpgpu_pipeline_value
+                           ? BLORP_BATCH_USE_COMPUTE
+                           : 0);
 
    copy_memory(device, &batch, src_addr, dst_addr, size);
 
@@ -1183,9 +1181,10 @@ anv_cmd_copy_addr(struct anv_cmd_buffer *cmd_buffer,
    anv_blorp_batch_finish(&batch);
 }
 
-void anv_CmdCopyBuffer2(
-    VkCommandBuffer                             commandBuffer,
-    const VkCopyBufferInfo2*                    pCopyBufferInfo)
+void
+anv_CmdCopyBuffer2(
+   VkCommandBuffer commandBuffer,
+   const VkCopyBufferInfo2 *pCopyBufferInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, src_buffer, pCopyBufferInfo->srcBuffer);
@@ -1194,8 +1193,9 @@ void anv_CmdCopyBuffer2(
    struct blorp_batch batch;
    anv_blorp_batch_init(cmd_buffer, &batch,
                         cmd_buffer->state.current_pipeline ==
-                        cmd_buffer->device->physical->gpgpu_pipeline_value ?
-                        BLORP_BATCH_USE_COMPUTE : 0);
+                              cmd_buffer->device->physical->gpgpu_pipeline_value
+                           ? BLORP_BATCH_USE_COMPUTE
+                           : 0);
 
    for (unsigned r = 0; r < pCopyBufferInfo->regionCount; r++) {
       const VkBufferCopy2 *region = &pCopyBufferInfo->pRegions[r];
@@ -1213,16 +1213,17 @@ void anv_CmdCopyBuffer2(
 
 void
 anv_cmd_buffer_update_addr(
-    struct anv_cmd_buffer*                      cmd_buffer,
-    struct anv_address                          address,
-    VkDeviceSize                                dataSize,
-    const void*                                 pData)
+   struct anv_cmd_buffer *cmd_buffer,
+   struct anv_address address,
+   VkDeviceSize dataSize,
+   const void *pData)
 {
    struct blorp_batch batch;
    anv_blorp_batch_init(cmd_buffer, &batch,
                         cmd_buffer->state.current_pipeline ==
-                        cmd_buffer->device->physical->gpgpu_pipeline_value ?
-                        BLORP_BATCH_USE_COMPUTE : 0);
+                              cmd_buffer->device->physical->gpgpu_pipeline_value
+                           ? BLORP_BATCH_USE_COMPUTE
+                           : 0);
 
    /* We can't quite grab a full block because the state stream needs a
     * little data at the top to build its linked list.
@@ -1281,12 +1282,13 @@ anv_cmd_buffer_update_addr(
    anv_blorp_batch_finish(&batch);
 }
 
-void anv_CmdUpdateBuffer(
-    VkCommandBuffer                             commandBuffer,
-    VkBuffer                                    dstBuffer,
-    VkDeviceSize                                dstOffset,
-    VkDeviceSize                                dataSize,
-    const void*                                 pData)
+void
+anv_CmdUpdateBuffer(
+   VkCommandBuffer commandBuffer,
+   VkBuffer dstBuffer,
+   VkDeviceSize dstOffset,
+   VkDeviceSize dataSize,
+   const void *pData)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, dst_buffer, dstBuffer);
@@ -1305,11 +1307,12 @@ anv_cmd_buffer_fill_area(struct anv_cmd_buffer *cmd_buffer,
    struct blorp_batch batch;
    anv_blorp_batch_init(cmd_buffer, &batch,
                         cmd_buffer->state.current_pipeline ==
-                        cmd_buffer->device->physical->gpgpu_pipeline_value ?
-                        BLORP_BATCH_USE_COMPUTE : 0);
+                              cmd_buffer->device->physical->gpgpu_pipeline_value
+                           ? BLORP_BATCH_USE_COMPUTE
+                           : 0);
 
    union isl_color_value color = {
-      .u32 = { data, data, data, data },
+      .u32 = {data, data, data, data},
    };
 
    isl_surf_usage_flags_t usage =
@@ -1346,8 +1349,8 @@ anv_cmd_buffer_fill_area(struct anv_cmd_buffer *cmd_buffer,
 void
 anv_cmd_fill_buffer_addr(VkCommandBuffer commandBuffer,
                          VkDeviceAddress dstAddr,
-                         VkDeviceSize    fillSize,
-                         uint32_t        data)
+                         VkDeviceSize fillSize,
+                         uint32_t data)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -1357,12 +1360,13 @@ anv_cmd_fill_buffer_addr(VkCommandBuffer commandBuffer,
    anv_add_buffer_write_pending_bits(cmd_buffer, "after fill buffer");
 }
 
-void anv_CmdFillBuffer(
-    VkCommandBuffer                             commandBuffer,
-    VkBuffer                                    dstBuffer,
-    VkDeviceSize                                dstOffset,
-    VkDeviceSize                                fillSize,
-    uint32_t                                    data)
+void
+anv_CmdFillBuffer(
+   VkCommandBuffer commandBuffer,
+   VkBuffer dstBuffer,
+   VkDeviceSize dstOffset,
+   VkDeviceSize fillSize,
+   uint32_t data)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, dst_buffer, dstBuffer);
@@ -1504,13 +1508,14 @@ exec_mcs_op(struct anv_cmd_buffer *cmd_buffer,
    }
 }
 
-void anv_CmdClearColorImage(
-    VkCommandBuffer                             commandBuffer,
-    VkImage                                     _image,
-    VkImageLayout                               imageLayout,
-    const VkClearColorValue*                    pColor,
-    uint32_t                                    rangeCount,
-    const VkImageSubresourceRange*              pRanges)
+void
+anv_CmdClearColorImage(
+   VkCommandBuffer commandBuffer,
+   VkImage _image,
+   VkImageLayout imageLayout,
+   const VkClearColorValue *pColor,
+   uint32_t rangeCount,
+   const VkImageSubresourceRange *pRanges)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_image, image, _image);
@@ -1537,7 +1542,6 @@ void anv_CmdClearColorImage(
                                 src_format.isl_format, false, &surf);
 
    union isl_color_value clear_color = vk_to_isl_color(*pColor);
-
 
    for (unsigned r = 0; r < rangeCount; r++) {
       assert(pRanges[r].aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
@@ -1624,13 +1628,14 @@ void anv_CmdClearColorImage(
       end_main_rcs_cmd_buffer_done(main_cmd_buffer, rcs_done);
 }
 
-void anv_CmdClearDepthStencilImage(
-    VkCommandBuffer                             commandBuffer,
-    VkImage                                     image_h,
-    VkImageLayout                               imageLayout,
-    const VkClearDepthStencilValue*             pDepthStencil,
-    uint32_t                                    rangeCount,
-    const VkImageSubresourceRange*              pRanges)
+void
+anv_CmdClearDepthStencilImage(
+   VkCommandBuffer commandBuffer,
+   VkImage image_h,
+   VkImageLayout imageLayout,
+   const VkClearDepthStencilValue *pDepthStencil,
+   uint32_t rangeCount,
+   const VkImageSubresourceRange *pRanges)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_image, image, image_h);
@@ -1856,7 +1861,7 @@ clear_color_attachment(struct anv_cmd_buffer *cmd_buffer,
 
    /* If multiview is enabled we ignore baseArrayLayer and layerCount */
    if (gfx->view_mask) {
-      u_foreach_bit(view_idx, gfx->view_mask) {
+      u_foreach_bit (view_idx, gfx->view_mask) {
          for (uint32_t r = 0; r < rectCount; ++r) {
             const VkOffset2D offset = pRects[r].rect.offset;
             const VkExtent2D extent = pRects[r].rect.extent;
@@ -1942,7 +1947,7 @@ anv_fast_clear_depth_stencil(struct anv_cmd_buffer *cmd_buffer,
     */
    anv_add_pending_pipe_bits(cmd_buffer,
                              ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |
-                             ANV_PIPE_DEPTH_STALL_BIT,
+                                ANV_PIPE_DEPTH_STALL_BIT,
                              "before clear hiz");
 
    if ((aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
@@ -1965,13 +1970,12 @@ anv_fast_clear_depth_stencil(struct anv_cmd_buffer *cmd_buffer,
        * experiment shows that flusing the data cache helps to resolve the
        * corruption.
        */
-      unsigned wa_flush = cmd_buffer->device->info->verx10 >= 125 ?
-                          ANV_PIPE_DATA_CACHE_FLUSH_BIT : 0;
+      unsigned wa_flush = cmd_buffer->device->info->verx10 >= 125 ? ANV_PIPE_DATA_CACHE_FLUSH_BIT : 0;
       anv_add_pending_pipe_bits(cmd_buffer,
                                 ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |
-                                ANV_PIPE_CS_STALL_BIT |
-                                ANV_PIPE_TILE_CACHE_FLUSH_BIT |
-                                wa_flush,
+                                   ANV_PIPE_CS_STALL_BIT |
+                                   ANV_PIPE_TILE_CACHE_FLUSH_BIT |
+                                   wa_flush,
                                 "before clear hiz_ccs_wt");
    }
 
@@ -2011,7 +2015,7 @@ anv_fast_clear_depth_stencil(struct anv_cmd_buffer *cmd_buffer,
    if (cmd_buffer->device->info->verx10 < 120) {
       anv_add_pending_pipe_bits(cmd_buffer,
                                 ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |
-                                ANV_PIPE_DEPTH_STALL_BIT,
+                                   ANV_PIPE_DEPTH_STALL_BIT,
                                 "after clear hiz");
    }
 }
@@ -2072,7 +2076,9 @@ clear_depth_stencil_attachment(struct anv_cmd_buffer *cmd_buffer,
                                const VkClearAttachment *attachment,
                                uint32_t rectCount, const VkClearRect *pRects)
 {
-   static const union isl_color_value color_value = { .u32 = { 0, } };
+   static const union isl_color_value color_value = {.u32 = {
+                                                        0,
+                                                     }};
    struct anv_cmd_graphics_state *gfx = &cmd_buffer->state.gfx;
    const struct anv_attachment *d_att = &gfx->depth_att;
    const struct anv_attachment *s_att = &gfx->stencil_att;
@@ -2113,7 +2119,7 @@ clear_depth_stencil_attachment(struct anv_cmd_buffer *cmd_buffer,
 
    /* If multiview is enabled we ignore baseArrayLayer and layerCount */
    if (gfx->view_mask) {
-      u_foreach_bit(view_idx, gfx->view_mask) {
+      u_foreach_bit (view_idx, gfx->view_mask) {
          for (uint32_t r = 0; r < rectCount; ++r) {
             const VkOffset2D offset = pRects[r].rect.offset;
             const VkExtent2D extent = pRects[r].rect.extent;
@@ -2151,12 +2157,13 @@ clear_depth_stencil_attachment(struct anv_cmd_buffer *cmd_buffer,
    }
 }
 
-void anv_CmdClearAttachments(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    attachmentCount,
-    const VkClearAttachment*                    pAttachments,
-    uint32_t                                    rectCount,
-    const VkClearRect*                          pRects)
+void
+anv_CmdClearAttachments(
+   VkCommandBuffer commandBuffer,
+   uint32_t attachmentCount,
+   const VkClearAttachment *pAttachments,
+   uint32_t rectCount,
+   const VkClearRect *pRects)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -2361,7 +2368,8 @@ resolve_image(struct anv_cmd_buffer *cmd_buffer,
       vk_image_subresource_layer_count(&dst_image->vk, &region->dstSubresource);
 
    anv_foreach_image_aspect_bit(aspect_bit, src_image,
-                                region->srcSubresource.aspectMask) {
+                                region->srcSubresource.aspectMask)
+   {
       enum isl_aux_usage src_aux_usage =
          anv_layout_to_aux_usage(cmd_buffer->device->info, src_image,
                                  (1 << aspect_bit),
@@ -2393,9 +2401,10 @@ resolve_image(struct anv_cmd_buffer *cmd_buffer,
    }
 }
 
-void anv_CmdResolveImage2(
-    VkCommandBuffer                             commandBuffer,
-    const VkResolveImageInfo2*                  pResolveImageInfo)
+void
+anv_CmdResolveImage2(
+   VkCommandBuffer commandBuffer,
+   const VkResolveImageInfo2 *pResolveImageInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_image, src_image, pResolveImageInfo->srcImage);
@@ -2488,7 +2497,7 @@ anv_image_clear_depth_stencil(struct anv_cmd_buffer *cmd_buffer,
     */
    anv_add_pending_pipe_bits(cmd_buffer,
                              ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |
-                             ANV_PIPE_END_OF_PIPE_SYNC_BIT,
+                                ANV_PIPE_END_OF_PIPE_SYNC_BIT,
                              "before clear DS");
 
    blorp_clear_depth_stencil(&batch, &depth, &stencil,
@@ -2507,7 +2516,7 @@ anv_image_clear_depth_stencil(struct anv_cmd_buffer *cmd_buffer,
     */
    anv_add_pending_pipe_bits(cmd_buffer,
                              ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT |
-                             ANV_PIPE_END_OF_PIPE_SYNC_BIT,
+                                ANV_PIPE_END_OF_PIPE_SYNC_BIT,
                              "after clear DS");
 
    anv_blorp_batch_finish(&batch);

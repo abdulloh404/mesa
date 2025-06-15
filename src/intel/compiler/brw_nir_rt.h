@@ -46,8 +46,8 @@ void brw_nir_lower_combined_intersection_any_hit(nir_shader *intersection,
 
 /* We reserve the first 16B of the stack for callee data pointers */
 #define BRW_BTD_STACK_RESUME_BSR_ADDR_OFFSET 0
-#define BRW_BTD_STACK_CALL_DATA_PTR_OFFSET 8
-#define BRW_BTD_STACK_CALLEE_DATA_SIZE 16
+#define BRW_BTD_STACK_CALL_DATA_PTR_OFFSET   8
+#define BRW_BTD_STACK_CALLEE_DATA_SIZE       16
 
 /* We require the stack to be 8B aligned at the start of a shader */
 #define BRW_BTD_STACK_ALIGN 8

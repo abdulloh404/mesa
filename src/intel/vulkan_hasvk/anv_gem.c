@@ -67,14 +67,14 @@ anv_gem_close(struct anv_device *device, uint32_t gem_handle)
 /**
  * Wrapper around DRM_IOCTL_I915_GEM_MMAP. Returns MAP_FAILED on error.
  */
-static void*
+static void *
 anv_gem_mmap_offset(struct anv_device *device, uint32_t gem_handle,
                     uint64_t offset, uint64_t size, uint32_t flags)
 {
    struct drm_i915_gem_mmap_offset gem_mmap = {
       .handle = gem_handle,
-      .flags = device->info->has_local_mem ? I915_MMAP_OFFSET_FIXED :
-         (flags & I915_MMAP_WC) ? I915_MMAP_OFFSET_WC : I915_MMAP_OFFSET_WB,
+      .flags = device->info->has_local_mem ? I915_MMAP_OFFSET_FIXED : (flags & I915_MMAP_WC) ? I915_MMAP_OFFSET_WC
+                                                                                             : I915_MMAP_OFFSET_WB,
    };
    assert(offset == 0);
 
@@ -89,7 +89,7 @@ anv_gem_mmap_offset(struct anv_device *device, uint32_t gem_handle,
    return map;
 }
 
-static void*
+static void *
 anv_gem_mmap_legacy(struct anv_device *device, uint32_t gem_handle,
                     uint64_t offset, uint64_t size, uint32_t flags)
 {
@@ -106,13 +106,13 @@ anv_gem_mmap_legacy(struct anv_device *device, uint32_t gem_handle,
    if (ret != 0)
       return MAP_FAILED;
 
-   return (void *)(uintptr_t) gem_mmap.addr_ptr;
+   return (void *)(uintptr_t)gem_mmap.addr_ptr;
 }
 
 /**
  * Wrapper around DRM_IOCTL_I915_GEM_MMAP. Returns MAP_FAILED on error.
  */
-void*
+void *
 anv_gem_mmap(struct anv_device *device, uint32_t gem_handle,
              uint64_t offset, uint64_t size, uint32_t flags)
 {
@@ -142,7 +142,7 @@ uint32_t
 anv_gem_userptr(struct anv_device *device, void *mem, size_t size)
 {
    struct drm_i915_gem_userptr userptr = {
-      .user_ptr = (__u64)((unsigned long) mem),
+      .user_ptr = (__u64)((unsigned long)mem),
       .user_size = size,
       .flags = 0,
    };

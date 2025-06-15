@@ -73,8 +73,8 @@ intel_nir_clamp_per_vertex_loads(nir_shader *shader)
    void *mem_ctx = ralloc_context(NULL);
 
    bool ret = nir_shader_intrinsics_pass(shader, clamp_per_vertex_loads_instr,
-                                           nir_metadata_control_flow,
-                                           mem_ctx);
+                                         nir_metadata_control_flow,
+                                         mem_ctx);
 
    ralloc_free(mem_ctx);
 
@@ -99,9 +99,7 @@ lower_patch_vertices_instr(nir_builder *b, nir_intrinsic_instr *intrin,
    b->cursor = nir_before_instr(&intrin->instr);
 
    nir_def *val =
-      state->input_vertices ?
-      nir_imm_int(b, state->input_vertices) :
-      state->cb(b, &intrin->instr, state->data);
+      state->input_vertices ? nir_imm_int(b, state->input_vertices) : state->cb(b, &intrin->instr, state->data);
    nir_def_rewrite_uses(&intrin->def, val);
 
    return true;

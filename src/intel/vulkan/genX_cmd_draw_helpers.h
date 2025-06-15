@@ -38,17 +38,17 @@ emit_vertex_bo(struct anv_cmd_buffer *cmd_buffer,
    uint32_t *p = anv_batch_emitn(&cmd_buffer->batch, 5,
                                  GENX(3DSTATE_VERTEX_BUFFERS));
 
-   GENX(VERTEX_BUFFER_STATE_pack)(&cmd_buffer->batch, p + 1,
-      &(struct GENX(VERTEX_BUFFER_STATE)) {
-         .VertexBufferIndex = index,
-         .AddressModifyEnable = true,
-         .BufferPitch = 0,
-         .MOCS = anv_mocs(cmd_buffer->device, addr.bo,
-                          ISL_SURF_USAGE_VERTEX_BUFFER_BIT),
-         .NullVertexBuffer = size == 0,
-         .BufferStartingAddress = addr,
-         .BufferSize = size
-      });
+   GENX(VERTEX_BUFFER_STATE_pack)
+   (&cmd_buffer->batch, p + 1,
+    &(struct GENX(VERTEX_BUFFER_STATE)){
+       .VertexBufferIndex = index,
+       .AddressModifyEnable = true,
+       .BufferPitch = 0,
+       .MOCS = anv_mocs(cmd_buffer->device, addr.bo,
+                        ISL_SURF_USAGE_VERTEX_BUFFER_BIT),
+       .NullVertexBuffer = size == 0,
+       .BufferStartingAddress = addr,
+       .BufferSize = size});
 
 #if GFX_VER == 9
    genX(cmd_buffer_set_binding_for_gfx8_vb_flush)(cmd_buffer,

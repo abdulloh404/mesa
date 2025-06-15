@@ -26,20 +26,23 @@
 
 #ifdef IN_UNIT_TEST
 /* STATIC_ASSERT is a do { ... } while(0) statement */
-UNUSED static void static_assert_func(void) {
-   STATIC_ASSERT(ISL_AUX_OP_ASSERT == ((enum isl_aux_op) 0));
-   STATIC_ASSERT(ISL_AUX_STATE_ASSERT == ((enum isl_aux_state) 0));
+UNUSED static void
+static_assert_func(void)
+{
+   STATIC_ASSERT(ISL_AUX_OP_ASSERT == ((enum isl_aux_op)0));
+   STATIC_ASSERT(ISL_AUX_STATE_ASSERT == ((enum isl_aux_state)0));
 }
 
 #undef unreachable
 #define unreachable(str) return 0
 
 #undef assert
-#define assert(cond) do { \
-   if (!(cond)) { \
-      return 0; \
-   } \
-} while (0)
+#define assert(cond) \
+   do {              \
+      if (!(cond)) { \
+         return 0;   \
+      }              \
+   } while (0)
 #endif
 
 /* How writes with an isl_aux_usage behave. */
@@ -81,23 +84,22 @@ struct aux_usage_info {
    bool full_resolves_ambiguate;
 };
 
-#define AUX(wb, c, fc, pr, fra, type)                   \
-   [ISL_AUX_USAGE_ ## type] = { WRITES_ ## wb, c, fc, pr, fra},
+#define AUX(wb, c, fc, pr, fra, type) \
+   [ISL_AUX_USAGE_##type] = {WRITES_##wb, c, fc, pr, fra},
 #define Y true
 #define x false
 static const struct aux_usage_info info[] = {
-/*         write_behavior c fc pr fra */
-   AUX(         COMPRESS, Y, Y, x, x, HIZ)
-   AUX(         COMPRESS, Y, Y, x, x, HIZ_CCS)
-   AUX(         COMPRESS, Y, Y, x, x, HIZ_CCS_WT)
-   AUX(         COMPRESS, Y, Y, Y, x, MCS)
-   AUX(         COMPRESS, Y, Y, Y, x, MCS_CCS)
-   AUX(         COMPRESS, Y, Y, Y, Y, CCS_E)
-   AUX(   COMPRESS_CLEAR, Y, Y, Y, Y, FCV_CCS_E)
-   AUX(RESOLVE_AMBIGUATE, x, Y, x, Y, CCS_D)
-   AUX(RESOLVE_AMBIGUATE, Y, x, x, Y, MC)
-   AUX(         COMPRESS, Y, x, x, Y, STC_CCS)
-};
+   /*         write_behavior c fc pr fra */
+   AUX(COMPRESS, Y, Y, x, x, HIZ)
+      AUX(COMPRESS, Y, Y, x, x, HIZ_CCS)
+         AUX(COMPRESS, Y, Y, x, x, HIZ_CCS_WT)
+            AUX(COMPRESS, Y, Y, Y, x, MCS)
+               AUX(COMPRESS, Y, Y, Y, x, MCS_CCS)
+                  AUX(COMPRESS, Y, Y, Y, Y, CCS_E)
+                     AUX(COMPRESS_CLEAR, Y, Y, Y, Y, FCV_CCS_E)
+                        AUX(RESOLVE_AMBIGUATE, x, Y, x, Y, CCS_D)
+                           AUX(RESOLVE_AMBIGUATE, Y, x, x, Y, MC)
+                              AUX(COMPRESS, Y, x, x, Y, STC_CCS)};
 #undef x
 #undef Y
 #undef AUX
@@ -227,19 +229,15 @@ isl_aux_prepare_access(enum isl_aux_state initial_state,
       FALLTHROUGH;
    case ISL_AUX_STATE_CLEAR:
    case ISL_AUX_STATE_PARTIAL_CLEAR:
-      return fast_clear_supported ?
-                ISL_AUX_OP_NONE :
-             info[usage].partial_resolve ?
-                ISL_AUX_OP_PARTIAL_RESOLVE : ISL_AUX_OP_FULL_RESOLVE;
+      return fast_clear_supported ? ISL_AUX_OP_NONE : info[usage].partial_resolve ? ISL_AUX_OP_PARTIAL_RESOLVE
+                                                                                  : ISL_AUX_OP_FULL_RESOLVE;
    case ISL_AUX_STATE_COMPRESSED_NO_CLEAR:
-      return info[usage].compressed ?
-             ISL_AUX_OP_NONE : ISL_AUX_OP_FULL_RESOLVE;
+      return info[usage].compressed ? ISL_AUX_OP_NONE : ISL_AUX_OP_FULL_RESOLVE;
    case ISL_AUX_STATE_RESOLVED:
    case ISL_AUX_STATE_PASS_THROUGH:
       return ISL_AUX_OP_NONE;
    case ISL_AUX_STATE_AUX_INVALID:
-      return info[usage].write_behavior == WRITES_ONLY_TOUCH_MAIN ?
-             ISL_AUX_OP_NONE : ISL_AUX_OP_AMBIGUATE;
+      return info[usage].write_behavior == WRITES_ONLY_TOUCH_MAIN ? ISL_AUX_OP_NONE : ISL_AUX_OP_AMBIGUATE;
 #ifdef IN_UNIT_TEST
    case ISL_AUX_STATE_ASSERT:
       break;
@@ -267,14 +265,16 @@ isl_aux_state_transition_aux_op(enum isl_aux_state initial_state,
       assert(isl_aux_state_has_valid_aux(initial_state));
       assert(info[usage].partial_resolve);
       return initial_state == ISL_AUX_STATE_CLEAR ||
-             initial_state == ISL_AUX_STATE_PARTIAL_CLEAR ||
-             initial_state == ISL_AUX_STATE_COMPRESSED_CLEAR ?
-             ISL_AUX_STATE_COMPRESSED_NO_CLEAR : initial_state;
+                   initial_state == ISL_AUX_STATE_PARTIAL_CLEAR ||
+                   initial_state == ISL_AUX_STATE_COMPRESSED_CLEAR
+                ? ISL_AUX_STATE_COMPRESSED_NO_CLEAR
+                : initial_state;
    case ISL_AUX_OP_FULL_RESOLVE:
       assert(isl_aux_state_has_valid_aux(initial_state));
       return info[usage].full_resolves_ambiguate ||
-             initial_state == ISL_AUX_STATE_PASS_THROUGH ?
-             ISL_AUX_STATE_PASS_THROUGH : ISL_AUX_STATE_RESOLVED;
+                   initial_state == ISL_AUX_STATE_PASS_THROUGH
+                ? ISL_AUX_STATE_PASS_THROUGH
+                : ISL_AUX_STATE_RESOLVED;
    case ISL_AUX_OP_AMBIGUATE:
       return ISL_AUX_STATE_PASS_THROUGH;
 #if IN_UNIT_TEST
@@ -294,8 +294,7 @@ isl_aux_state_transition_write(enum isl_aux_state initial_state,
    if (info[usage].write_behavior == WRITES_ONLY_TOUCH_MAIN) {
       assert(full_surface || isl_aux_state_has_valid_primary(initial_state));
 
-      return initial_state == ISL_AUX_STATE_PASS_THROUGH ?
-             ISL_AUX_STATE_PASS_THROUGH : ISL_AUX_STATE_AUX_INVALID;
+      return initial_state == ISL_AUX_STATE_PASS_THROUGH ? ISL_AUX_STATE_PASS_THROUGH : ISL_AUX_STATE_AUX_INVALID;
    }
 
    assert(isl_aux_state_has_valid_aux(initial_state));
@@ -305,24 +304,19 @@ isl_aux_state_transition_write(enum isl_aux_state initial_state,
           info[usage].write_behavior == WRITES_RESOLVE_AMBIGUATE);
 
    if (full_surface) {
-      return info[usage].write_behavior == WRITES_COMPRESS ?
-                ISL_AUX_STATE_COMPRESSED_NO_CLEAR :
-             info[usage].write_behavior == WRITES_COMPRESS_CLEAR ?
-                ISL_AUX_STATE_COMPRESSED_CLEAR : ISL_AUX_STATE_PASS_THROUGH;
+      return info[usage].write_behavior == WRITES_COMPRESS ? ISL_AUX_STATE_COMPRESSED_NO_CLEAR : info[usage].write_behavior == WRITES_COMPRESS_CLEAR ? ISL_AUX_STATE_COMPRESSED_CLEAR
+                                                                                                                                                     : ISL_AUX_STATE_PASS_THROUGH;
    }
 
    switch (initial_state) {
    case ISL_AUX_STATE_CLEAR:
    case ISL_AUX_STATE_PARTIAL_CLEAR:
-      return info[usage].write_behavior == WRITES_RESOLVE_AMBIGUATE ?
-             ISL_AUX_STATE_PARTIAL_CLEAR : ISL_AUX_STATE_COMPRESSED_CLEAR;
+      return info[usage].write_behavior == WRITES_RESOLVE_AMBIGUATE ? ISL_AUX_STATE_PARTIAL_CLEAR : ISL_AUX_STATE_COMPRESSED_CLEAR;
    case ISL_AUX_STATE_RESOLVED:
    case ISL_AUX_STATE_PASS_THROUGH:
    case ISL_AUX_STATE_COMPRESSED_NO_CLEAR:
-      return info[usage].write_behavior == WRITES_COMPRESS ?
-                ISL_AUX_STATE_COMPRESSED_NO_CLEAR :
-             info[usage].write_behavior == WRITES_COMPRESS_CLEAR ?
-                ISL_AUX_STATE_COMPRESSED_CLEAR : initial_state;
+      return info[usage].write_behavior == WRITES_COMPRESS ? ISL_AUX_STATE_COMPRESSED_NO_CLEAR : info[usage].write_behavior == WRITES_COMPRESS_CLEAR ? ISL_AUX_STATE_COMPRESSED_CLEAR
+                                                                                                                                                     : initial_state;
    case ISL_AUX_STATE_COMPRESSED_CLEAR:
    case ISL_AUX_STATE_AUX_INVALID:
       return initial_state;

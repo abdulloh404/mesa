@@ -17,12 +17,12 @@ typedef struct instance_leaf_part1 instance_leaf_part1;
 
 #include "vk_bvh.h"
 
-#define ANV_RT_BLOCK_SIZE             64
-#define ANV_RT_BVH_HEADER_SIZE        256
-#define ANV_RT_INSTANCE_LEAF_SIZE     (2 * ANV_RT_BLOCK_SIZE)
-#define ANV_RT_QUAD_LEAF_SIZE         ANV_RT_BLOCK_SIZE
-#define ANV_RT_PROCEDURAL_LEAF_SIZE   ANV_RT_BLOCK_SIZE
-#define ANV_RT_INTERNAL_NODE_SIZE     ANV_RT_BLOCK_SIZE
+#define ANV_RT_BLOCK_SIZE           64
+#define ANV_RT_BVH_HEADER_SIZE      256
+#define ANV_RT_INSTANCE_LEAF_SIZE   (2 * ANV_RT_BLOCK_SIZE)
+#define ANV_RT_QUAD_LEAF_SIZE       ANV_RT_BLOCK_SIZE
+#define ANV_RT_PROCEDURAL_LEAF_SIZE ANV_RT_BLOCK_SIZE
+#define ANV_RT_INTERNAL_NODE_SIZE   ANV_RT_BLOCK_SIZE
 
 /* This header is stored at the beginning of ANV BVH, i.e. the return value of
  * vk_acceleration_structure_get_va(). The compiler will look for a specific location
@@ -84,27 +84,26 @@ struct anv_accel_struct_header {
 };
 
 /* Mixed internal node with type per child */
-#define ANV_NODE_TYPE_MIXED            0x0
+#define ANV_NODE_TYPE_MIXED      0x0
 /* Internal node with 6 children (64 bytes) */
-#define ANV_NODE_TYPE_INTERNAL         0x0
+#define ANV_NODE_TYPE_INTERNAL   0x0
 /* Instance leaf (64 bytes) */
-#define ANV_NODE_TYPE_INSTANCE         0x1
+#define ANV_NODE_TYPE_INSTANCE   0x1
 /* Procedural leaf (64 bytes) */
-#define ANV_NODE_TYPE_PROCEDURAL       0x3
+#define ANV_NODE_TYPE_PROCEDURAL 0x3
 /* Quad leaf (64 bytes) */
-#define ANV_NODE_TYPE_QUAD             0x4
+#define ANV_NODE_TYPE_QUAD       0x4
 /* Indicates invalid node */
-#define ANV_NODE_TYPE_INVALID          0x7
-
+#define ANV_NODE_TYPE_INVALID    0x7
 
 /* Sub-type for NODE_TYPE_INTERNAL */
-#define ANV_SUB_TYPE_INTERNAL6         0x0
+#define ANV_SUB_TYPE_INTERNAL6  0x0
 /* Sub-type for NODE_TYPE_QUAD */
-#define ANV_SUB_TYPE_QUAD              0x0
+#define ANV_SUB_TYPE_QUAD       0x0
 /* Sub-type for NODE_TYPE_PROCEDURAL */
-#define ANV_SUB_TYPE_PROCEDURAL        0x0
+#define ANV_SUB_TYPE_PROCEDURAL 0x0
 
-#define ANV_GEOMETRY_FLAG_OPAQUE       0x1
+#define ANV_GEOMETRY_FLAG_OPAQUE 0x1
 
 struct anv_prim_leaf_desc {
    /* Shader index (24-bits) used for shader record calculations
@@ -209,12 +208,12 @@ struct anv_internal_node {
    uint8_t upper_z[6];
 };
 
-#define ANV_INSTNACE_FLAG_NONE                              0x0
-#define ANV_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE             0x1
-#define ANV_INSTANCE_FLAG_TRIANGLE_FRONT_COUNTERCLOCKWISE   0x2
-#define ANV_INSTANCE_FLAG_FORCE_OPAQUE                      0x4
-#define ANV_INSTANCE_FLAG_FORCE_NON_OPAQUE                  0x8
-#define ANV_INSTANCE_ALL_AABB                               0x40
+#define ANV_INSTNACE_FLAG_NONE                            0x0
+#define ANV_INSTANCE_FLAG_TRIANGLE_CULL_DISABLE           0x1
+#define ANV_INSTANCE_FLAG_TRIANGLE_FRONT_COUNTERCLOCKWISE 0x2
+#define ANV_INSTANCE_FLAG_FORCE_OPAQUE                    0x4
+#define ANV_INSTANCE_FLAG_FORCE_NON_OPAQUE                0x8
+#define ANV_INSTANCE_ALL_AABB                             0x40
 
 struct instance_leaf_part0 {
    /* Xe1/2:
@@ -226,7 +225,6 @@ struct instance_leaf_part0 {
     * geometry mask (8-bits): 8
     */
    uint32_t DW0;
-
 
    /* Xe1/2:
     * instance contribution to hit group index (24-bits)
@@ -259,24 +257,24 @@ struct instance_leaf_part0 {
    uint64_t QW_startNodePtr;
 
    /* 1st row of Worl2Obj transform */
-   float    world2obj_vx_x;
-   float    world2obj_vx_y;
-   float    world2obj_vx_z;
+   float world2obj_vx_x;
+   float world2obj_vx_y;
+   float world2obj_vx_z;
 
    /* 2nd row of Worl2Obj transform */
-   float    world2obj_vy_x;
-   float    world2obj_vy_y;
-   float    world2obj_vy_z;
+   float world2obj_vy_x;
+   float world2obj_vy_y;
+   float world2obj_vy_z;
 
    /* 3rd row of Worl2Obj transform */
-   float    world2obj_vz_x;
-   float    world2obj_vz_y;
-   float    world2obj_vz_z;
+   float world2obj_vz_x;
+   float world2obj_vz_y;
+   float world2obj_vz_z;
 
    /* translation of Obj2World transform (on purpose in fist 64 bytes) */
-   float    obj2world_p_x;
-   float    obj2world_p_y;
-   float    obj2world_p_z;
+   float obj2world_p_x;
+   float obj2world_p_y;
+   float obj2world_p_z;
 };
 
 struct instance_leaf_part1 {
@@ -295,24 +293,24 @@ struct instance_leaf_part1 {
    uint32_t instance_index;
 
    /* 1st row of Obj2World transform */
-   float    obj2world_vx_x;
-   float    obj2world_vx_y;
-   float    obj2world_vx_z;
+   float obj2world_vx_x;
+   float obj2world_vx_y;
+   float obj2world_vx_z;
 
    /* 2nd row of Obj2World transform */
-   float    obj2world_vy_x;
-   float    obj2world_vy_y;
-   float    obj2world_vy_z;
+   float obj2world_vy_x;
+   float obj2world_vy_y;
+   float obj2world_vy_z;
 
    /* 3rd row of Obj2World transform */
-   float    obj2world_vz_x;
-   float    obj2world_vz_y;
-   float    obj2world_vz_z;
+   float obj2world_vz_x;
+   float obj2world_vz_y;
+   float obj2world_vz_z;
 
    /* translation of World2Obj transform (on purpose in fist 64 bytes) */
-   float    world2obj_p_x;
-   float    world2obj_p_y;
-   float    world2obj_p_z;
+   float world2obj_p_x;
+   float world2obj_p_y;
+   float world2obj_p_z;
 };
 
 struct anv_instance_leaf {

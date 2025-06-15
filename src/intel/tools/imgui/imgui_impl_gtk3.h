@@ -8,8 +8,8 @@
 
 #include <gtk/gtk.h>
 
-IMGUI_API bool          ImGui_ImplGtk3_Init(GtkWidget* gl_area, bool install_callbacks);
-IMGUI_API void          ImGui_ImplGtk3_HandleEvent(GdkEvent *event);
+IMGUI_API bool ImGui_ImplGtk3_Init(GtkWidget *gl_area, bool install_callbacks);
+IMGUI_API void ImGui_ImplGtk3_HandleEvent(GdkEvent *event);
 
-IMGUI_API void          ImGui_ImplGtk3_Shutdown();
-IMGUI_API void          ImGui_ImplGtk3_NewFrame();
+IMGUI_API void ImGui_ImplGtk3_Shutdown();
+IMGUI_API void ImGui_ImplGtk3_NewFrame();

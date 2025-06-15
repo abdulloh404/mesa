@@ -67,9 +67,11 @@ get_fpu_lowered_simd_width(const brw_shader *shader,
     * data for each polygon is stored in different contiguous GRFs.
     */
    const unsigned attr_reg_count = (shader->stage != MESA_SHADER_FRAGMENT ||
-                                    shader->max_polygons < 2 ? 0 :
-                                    DIV_ROUND_UP(inst->exec_size,
-                                                 poly_width) * reg_unit(devinfo));
+                                          shader->max_polygons < 2
+                                       ? 0
+                                       : DIV_ROUND_UP(inst->exec_size,
+                                                      poly_width) *
+                                            reg_unit(devinfo));
 
    /* According to the PRMs:
     *  "A. In Direct Addressing mode, a source cannot span more than 2
@@ -193,16 +195,14 @@ get_sampler_lowered_simd_width(const struct intel_device_info *devinfo,
       (implicit_lod ? 0 : inst->components_read(TEX_LOGICAL_SRC_LOD)) +
       inst->components_read(TEX_LOGICAL_SRC_LOD2) +
       inst->components_read(TEX_LOGICAL_SRC_SAMPLE_INDEX) +
-      (inst->opcode == SHADER_OPCODE_TG4_OFFSET_LOGICAL ?
-       inst->components_read(TEX_LOGICAL_SRC_TG4_OFFSET) : 0) +
+      (inst->opcode == SHADER_OPCODE_TG4_OFFSET_LOGICAL ? inst->components_read(TEX_LOGICAL_SRC_TG4_OFFSET) : 0) +
       inst->components_read(TEX_LOGICAL_SRC_MCS) +
       inst->components_read(TEX_LOGICAL_SRC_MIN_LOD);
-
 
    if (inst->opcode == FS_OPCODE_TXB_LOGICAL && devinfo->ver >= 20) {
       num_payload_components += 3 - coord_components;
    } else if (inst->opcode == SHADER_OPCODE_TXD_LOGICAL &&
-            devinfo->verx10 >= 125 && devinfo->ver < 20) {
+              devinfo->verx10 >= 125 && devinfo->ver < 20) {
       num_payload_components +=
          3 - coord_components + (2 - grad_components) * 2;
    } else {
@@ -211,9 +211,8 @@ get_sampler_lowered_simd_width(const struct intel_device_info *devinfo,
          num_payload_components += (3 - grad_components) * 2;
    }
 
-
    const unsigned simd_limit = reg_unit(devinfo) *
-      (num_payload_components > MAX_SAMPLER_MESSAGE_SIZE / 2 ? 8 : 16);
+                               (num_payload_components > MAX_SAMPLER_MESSAGE_SIZE / 2 ? 8 : 16);
 
    /* SIMD16 (SIMD32 on Xe2) messages with more than five arguments exceed the
     * maximum message size supported by the sampler, regardless of whether a
@@ -304,8 +303,7 @@ brw_get_lowered_simd_width(const brw_shader *shader, const brw_inst *inst)
        * The execution size must be 16.
        */
       if (is_half_float_src_dst(inst))
-         return devinfo->ver < 20 ? MIN2(8,  inst->exec_size) :
-                                    MIN2(16, inst->exec_size);
+         return devinfo->ver < 20 ? MIN2(8, inst->exec_size) : MIN2(16, inst->exec_size);
       if (devinfo->ver < 20)
          return MIN2(16, inst->exec_size);
 
@@ -317,7 +315,7 @@ brw_get_lowered_simd_width(const brw_shader *shader, const brw_inst *inst)
        * to SIMD8 with half-float
        */
       if (is_half_float_src_dst(inst))
-        return MIN2(8,  inst->exec_size);
+         return MIN2(8, inst->exec_size);
       return MIN2(16, inst->exec_size);
    }
 
@@ -352,12 +350,10 @@ brw_get_lowered_simd_width(const brw_shader *shader, const brw_inst *inst)
    case FS_OPCODE_FB_WRITE_LOGICAL:
       if (devinfo->ver >= 20) {
          /* Dual-source FB writes are unsupported in SIMD32 mode. */
-         return (inst->src[FB_WRITE_LOGICAL_SRC_COLOR1].file != BAD_FILE ?
-                 16 : MIN2(32, inst->exec_size));
+         return (inst->src[FB_WRITE_LOGICAL_SRC_COLOR1].file != BAD_FILE ? 16 : MIN2(32, inst->exec_size));
       } else {
          /* Dual-source FB writes are unsupported in SIMD16 mode. */
-         return (inst->src[FB_WRITE_LOGICAL_SRC_COLOR1].file != BAD_FILE ?
-                 8 : MIN2(16, inst->exec_size));
+         return (inst->src[FB_WRITE_LOGICAL_SRC_COLOR1].file != BAD_FILE ? 8 : MIN2(16, inst->exec_size));
       }
 
    case FS_OPCODE_FB_READ_LOGICAL:
@@ -392,9 +388,7 @@ brw_get_lowered_simd_width(const brw_shader *shader, const brw_inst *inst)
 
       /* HDC A64 atomics are limited to SIMD8 */
       if (!devinfo->has_lsc &&
-          inst->src[MEMORY_LOGICAL_BINDING_TYPE].ud == LSC_ADDR_SURFTYPE_FLAT
-          && lsc_opcode_is_atomic((enum lsc_opcode)
-                                  inst->src[MEMORY_LOGICAL_OPCODE].ud))
+          inst->src[MEMORY_LOGICAL_BINDING_TYPE].ud == LSC_ADDR_SURFTYPE_FLAT && lsc_opcode_is_atomic((enum lsc_opcode)inst->src[MEMORY_LOGICAL_OPCODE].ud))
          return 8;
 
       return MIN2(16, inst->exec_size);
@@ -417,11 +411,9 @@ brw_get_lowered_simd_width(const brw_shader *shader, const brw_inst *inst)
 
    case SHADER_OPCODE_QUAD_SWIZZLE: {
       const unsigned swiz = inst->src[1].ud;
-      return (is_uniform(inst->src[0]) ?
-                 get_fpu_lowered_simd_width(shader, inst) :
-              devinfo->ver < 11 && brw_type_size_bytes(inst->src[0].type) == 4 ? 8 :
-              swiz == BRW_SWIZZLE_XYXY || swiz == BRW_SWIZZLE_ZWZW ? 4 :
-              get_fpu_lowered_simd_width(shader, inst));
+      return (is_uniform(inst->src[0]) ? get_fpu_lowered_simd_width(shader, inst) : devinfo->ver < 11 && brw_type_size_bytes(inst->src[0].type) == 4 ? 8
+                                                                                 : swiz == BRW_SWIZZLE_XYXY || swiz == BRW_SWIZZLE_ZWZW              ? 4
+                                                                                                                                                     : get_fpu_lowered_simd_width(shader, inst));
    }
    case SHADER_OPCODE_MOV_INDIRECT:
    case FS_OPCODE_READ_ATTRIBUTE_PAYLOAD: {
@@ -567,7 +559,7 @@ needs_dst_copy(const brw_builder &lbld, const brw_inst *inst)
       if (regions_overlap(inst->dst, inst->size_written,
                           inst->src[i], inst->size_read(lbld.shader->devinfo, i)) &&
           !inst->dst.equals(inst->src[i]))
-        return true;
+         return true;
    }
 
    return false;
@@ -602,13 +594,12 @@ emit_zip(const brw_builder &lbld_before, const brw_builder &lbld_after,
    }
 
    /* Deal with the residency data part later */
-   const unsigned residency_size = inst->has_sampler_residency() ?
-      (reg_unit(devinfo) * REG_SIZE) : 0;
+   const unsigned residency_size = inst->has_sampler_residency() ? (reg_unit(devinfo) * REG_SIZE) : 0;
    const unsigned dst_size = (inst->size_written - residency_size) /
-      inst->dst.component_size(inst->exec_size);
+                             inst->dst.component_size(inst->exec_size);
 
    const brw_reg tmp = lbld_after.vgrf(inst->dst.type,
-                                      dst_size + inst->has_sampler_residency());
+                                       dst_size + inst->has_sampler_residency());
 
    if (inst->predicate) {
       /* Handle predication by copying the original contents of the
@@ -640,7 +631,8 @@ emit_zip(const brw_builder &lbld_before, const brw_builder &lbld_after,
       brw_reg final_res_reg =
          retype(byte_offset(inst->dst,
                             inst->size_written - residency_size +
-                            lbld_after.group() / 8), BRW_TYPE_UW);
+                               lbld_after.group() / 8),
+                BRW_TYPE_UW);
       rbld.MOV(final_res_reg, local_res_reg);
    }
 
@@ -652,7 +644,7 @@ brw_lower_simd_width(brw_shader &s)
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst_safe (block, brw_inst, inst, s.cfg) {
       const unsigned lower_width = brw_get_lowered_simd_width(&s, inst);
 
       /* No splitting required */
@@ -664,15 +656,13 @@ brw_lower_simd_width(brw_shader &s)
       /* Builder matching the original instruction. */
       const brw_builder bld = brw_builder(&s);
       const brw_builder ibld =
-         bld.at(block, inst).exec_all(inst->force_writemask_all)
-            .group(inst->exec_size, inst->group / inst->exec_size);
+         bld.at(block, inst).exec_all(inst->force_writemask_all).group(inst->exec_size, inst->group / inst->exec_size);
 
       /* Split the copies in chunks of the execution width of either the
        * original or the lowered instruction, whichever is lower.
        */
       const unsigned n = DIV_ROUND_UP(inst->exec_size, lower_width);
-      const unsigned residency_size = inst->has_sampler_residency() ?
-         (reg_unit(s.devinfo) * REG_SIZE) : 0;
+      const unsigned residency_size = inst->has_sampler_residency() ? (reg_unit(s.devinfo) * REG_SIZE) : 0;
       const unsigned dst_size =
          (inst->size_written - residency_size) /
          inst->dst.component_size(inst->exec_size);

@@ -29,7 +29,7 @@
 using namespace elk;
 
 class copy_propagation_test : public ::testing::Test {
-protected:
+ protected:
    copy_propagation_test();
    ~copy_propagation_test() override;
 
@@ -43,20 +43,20 @@ protected:
    fs_builder bld;
 };
 
-class copy_propagation_fs_visitor : public elk_fs_visitor
-{
-public:
+class copy_propagation_fs_visitor : public elk_fs_visitor {
+ public:
    copy_propagation_fs_visitor(struct elk_compiler *compiler,
                                struct elk_compile_params *params,
                                struct elk_wm_prog_data *prog_data,
                                nir_shader *shader)
-      : elk_fs_visitor(compiler, params, NULL,
-                   &prog_data->base, shader, 8, false, false) {}
+       : elk_fs_visitor(compiler, params, NULL,
+                        &prog_data->base, shader, 8, false, false)
+   {
+   }
 };
 
-
 copy_propagation_test::copy_propagation_test()
-   : bld(NULL, 0)
+    : bld(NULL, 0)
 {
    ctx = ralloc_context(NULL);
    compiler = rzalloc(ctx, struct elk_compiler);
@@ -170,32 +170,32 @@ TEST_F(copy_propagation_test, maxmax_sat_imm)
       bool expected_result;
    } test[] = {
       /*   conditional mod,     imm, expected_result */
-      { ELK_CONDITIONAL_GE  ,  0.1f, false },
-      { ELK_CONDITIONAL_L   ,  0.1f, false },
-      { ELK_CONDITIONAL_GE  ,  0.5f, false },
-      { ELK_CONDITIONAL_L   ,  0.5f, false },
-      { ELK_CONDITIONAL_GE  ,  0.9f, false },
-      { ELK_CONDITIONAL_L   ,  0.9f, false },
-      { ELK_CONDITIONAL_GE  , -1.5f, false },
-      { ELK_CONDITIONAL_L   , -1.5f, false },
-      { ELK_CONDITIONAL_GE  ,  1.5f, false },
-      { ELK_CONDITIONAL_L   ,  1.5f, false },
+      {ELK_CONDITIONAL_GE, 0.1f, false},
+      {ELK_CONDITIONAL_L, 0.1f, false},
+      {ELK_CONDITIONAL_GE, 0.5f, false},
+      {ELK_CONDITIONAL_L, 0.5f, false},
+      {ELK_CONDITIONAL_GE, 0.9f, false},
+      {ELK_CONDITIONAL_L, 0.9f, false},
+      {ELK_CONDITIONAL_GE, -1.5f, false},
+      {ELK_CONDITIONAL_L, -1.5f, false},
+      {ELK_CONDITIONAL_GE, 1.5f, false},
+      {ELK_CONDITIONAL_L, 1.5f, false},
 
-      { ELK_CONDITIONAL_NONE, 0.5f, false },
-      { ELK_CONDITIONAL_Z   , 0.5f, false },
-      { ELK_CONDITIONAL_NZ  , 0.5f, false },
-      { ELK_CONDITIONAL_G   , 0.5f, false },
-      { ELK_CONDITIONAL_LE  , 0.5f, false },
-      { ELK_CONDITIONAL_R   , 0.5f, false },
-      { ELK_CONDITIONAL_O   , 0.5f, false },
-      { ELK_CONDITIONAL_U   , 0.5f, false },
+      {ELK_CONDITIONAL_NONE, 0.5f, false},
+      {ELK_CONDITIONAL_Z, 0.5f, false},
+      {ELK_CONDITIONAL_NZ, 0.5f, false},
+      {ELK_CONDITIONAL_G, 0.5f, false},
+      {ELK_CONDITIONAL_LE, 0.5f, false},
+      {ELK_CONDITIONAL_R, 0.5f, false},
+      {ELK_CONDITIONAL_O, 0.5f, false},
+      {ELK_CONDITIONAL_U, 0.5f, false},
    };
 
    for (unsigned i = 0; i < sizeof(test) / sizeof(test[0]); i++) {
       elk_fs_inst *mov = set_saturate(true, bld.MOV(vgrf0, vgrf1));
       elk_fs_inst *sel = set_condmod(test[i].conditional_mod,
-                                 bld.SEL(vgrf2, vgrf0,
-                                         elk_imm_f(test[i].immediate)));
+                                     bld.SEL(vgrf2, vgrf0,
+                                             elk_imm_f(test[i].immediate)));
 
       v->calculate_cfg();
 

@@ -29,7 +29,7 @@
 class elk_fs_inst;
 
 class elk_fs_reg : public elk_backend_reg {
-public:
+ public:
    DECLARE_RALLOC_CXX_OPERATORS(elk_fs_reg)
 
    void init();
@@ -193,7 +193,8 @@ static inline unsigned
 reg_offset(const elk_fs_reg &r)
 {
    return (r.file == VGRF || r.file == IMM || r.file == ATTR ? 0 : r.nr) *
-          (r.file == UNIFORM ? 4 : REG_SIZE) + r.offset +
+             (r.file == UNIFORM ? 4 : REG_SIZE) +
+          r.offset +
           (r.file == ARF || r.file == FIXED_GRF ? r.subnr : 0);
 }
 
@@ -205,9 +206,8 @@ reg_offset(const elk_fs_reg &r)
 static inline unsigned
 reg_padding(const elk_fs_reg &r)
 {
-   const unsigned stride = ((r.file != ARF && r.file != FIXED_GRF) ? r.stride :
-                            r.hstride == 0 ? 0 :
-                            1 << (r.hstride - 1));
+   const unsigned stride = ((r.file != ARF && r.file != FIXED_GRF) ? r.stride : r.hstride == 0 ? 0
+                                                                                               : 1 << (r.hstride - 1));
    return (MAX2(1, stride) - 1) * type_sz(r.type);
 }
 
@@ -284,15 +284,15 @@ is_periodic(const elk_fs_reg &reg, unsigned n)
 
    } else if (reg.file == IMM) {
       const unsigned period = (reg.type == ELK_REGISTER_TYPE_UV ||
-                               reg.type == ELK_REGISTER_TYPE_V ? 8 :
-                               reg.type == ELK_REGISTER_TYPE_VF ? 4 :
-                               1);
+                                     reg.type == ELK_REGISTER_TYPE_V
+                                  ? 8
+                               : reg.type == ELK_REGISTER_TYPE_VF ? 4
+                                                                  : 1);
       return n % period == 0;
 
    } else if (reg.file == ARF || reg.file == FIXED_GRF) {
-      const unsigned period = (reg.hstride == 0 && reg.vstride == 0 ? 1 :
-                               reg.vstride == 0 ? 1 << reg.width :
-                               ~0);
+      const unsigned period = (reg.hstride == 0 && reg.vstride == 0 ? 1 : reg.vstride == 0 ? 1 << reg.width
+                                                                                           : ~0);
       return n % period == 0;
 
    } else {
@@ -363,20 +363,20 @@ class elk_fs_inst : public elk_backend_instruction {
    void init(enum elk_opcode opcode, uint8_t exec_width, const elk_fs_reg &dst,
              const elk_fs_reg *src, unsigned sources);
 
-public:
+ public:
    DECLARE_RALLOC_CXX_OPERATORS(elk_fs_inst)
 
    elk_fs_inst();
    elk_fs_inst(enum elk_opcode opcode, uint8_t exec_size);
    elk_fs_inst(enum elk_opcode opcode, uint8_t exec_size, const elk_fs_reg &dst);
    elk_fs_inst(enum elk_opcode opcode, uint8_t exec_size, const elk_fs_reg &dst,
-           const elk_fs_reg &src0);
+               const elk_fs_reg &src0);
    elk_fs_inst(enum elk_opcode opcode, uint8_t exec_size, const elk_fs_reg &dst,
-           const elk_fs_reg &src0, const elk_fs_reg &src1);
+               const elk_fs_reg &src0, const elk_fs_reg &src1);
    elk_fs_inst(enum elk_opcode opcode, uint8_t exec_size, const elk_fs_reg &dst,
-           const elk_fs_reg &src0, const elk_fs_reg &src1, const elk_fs_reg &src2);
+               const elk_fs_reg &src0, const elk_fs_reg &src1, const elk_fs_reg &src2);
    elk_fs_inst(enum elk_opcode opcode, uint8_t exec_size, const elk_fs_reg &dst,
-           const elk_fs_reg src[], unsigned sources);
+               const elk_fs_reg src[], unsigned sources);
    elk_fs_inst(const elk_fs_inst &that);
    ~elk_fs_inst();
 
@@ -423,8 +423,8 @@ public:
 
    uint8_t sources; /**< Number of elk_fs_reg sources. */
 
-   bool last_rt:1;
-   bool pi_noperspective:1;   /**< Pixel interpolator noperspective flag */
+   bool last_rt : 1;
+   bool pi_noperspective : 1; /**< Pixel interpolator noperspective flag */
    bool keep_payload_trailing_zeros;
 };
 
@@ -483,8 +483,8 @@ regs_written(const elk_fs_inst *inst)
 {
    assert(inst->dst.file != UNIFORM && inst->dst.file != IMM);
    return DIV_ROUND_UP(reg_offset(inst->dst) % REG_SIZE +
-                       inst->size_written -
-                       MIN2(inst->size_written, reg_padding(inst->dst)),
+                          inst->size_written -
+                          MIN2(inst->size_written, reg_padding(inst->dst)),
                        REG_SIZE);
 }
 
@@ -502,8 +502,8 @@ regs_read(const elk_fs_inst *inst, unsigned i)
 
    const unsigned reg_size = inst->src[i].file == UNIFORM ? 4 : REG_SIZE;
    return DIV_ROUND_UP(reg_offset(inst->src[i]) % reg_size +
-                       inst->size_read(i) -
-                       MIN2(inst->size_read(i), reg_padding(inst->src[i])),
+                          inst->size_read(i) -
+                          MIN2(inst->size_read(i), reg_padding(inst->src[i])),
                        reg_size);
 }
 
@@ -603,10 +603,10 @@ has_dst_aligned_region_restriction(const intel_device_info *devinfo,
     * restricted.
     */
    const bool is_dword_multiply = !elk_reg_type_is_floating_point(exec_type) &&
-      ((inst->opcode == ELK_OPCODE_MUL &&
-        MIN2(type_sz(inst->src[0].type), type_sz(inst->src[1].type)) >= 4) ||
-       (inst->opcode == ELK_OPCODE_MAD &&
-        MIN2(type_sz(inst->src[1].type), type_sz(inst->src[2].type)) >= 4));
+                                  ((inst->opcode == ELK_OPCODE_MUL &&
+                                    MIN2(type_sz(inst->src[0].type), type_sz(inst->src[1].type)) >= 4) ||
+                                   (inst->opcode == ELK_OPCODE_MAD &&
+                                    MIN2(type_sz(inst->src[1].type), type_sz(inst->src[2].type)) >= 4));
 
    if (type_sz(dst_type) > 4 || type_sz(exec_type) > 4 ||
        (type_sz(exec_type) == 4 && is_dword_multiply))
@@ -662,7 +662,8 @@ is_copy_payload(elk_reg_file file, const elk_fs_inst *inst)
  * destination without any reordering.
  */
 inline bool
-is_identity_payload(elk_reg_file file, const elk_fs_inst *inst) {
+is_identity_payload(elk_reg_file file, const elk_fs_inst *inst)
+{
    if (is_copy_payload(file, inst)) {
       elk_fs_reg reg = inst->src[0];
 
@@ -691,11 +692,12 @@ is_identity_payload(elk_reg_file file, const elk_fs_inst *inst) {
  * instructions.
  */
 inline bool
-is_multi_copy_payload(const elk_fs_inst *inst) {
+is_multi_copy_payload(const elk_fs_inst *inst)
+{
    if (is_copy_payload(VGRF, inst)) {
       for (unsigned i = 0; i < inst->sources; i++) {
-            if (inst->src[i].nr != inst->src[0].nr)
-               return true;
+         if (inst->src[i].nr != inst->src[0].nr)
+            return true;
       }
    }
 

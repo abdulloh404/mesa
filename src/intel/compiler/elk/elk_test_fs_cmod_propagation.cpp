@@ -29,7 +29,7 @@
 using namespace elk;
 
 class cmod_propagation_test : public ::testing::Test {
-protected:
+ protected:
    cmod_propagation_test();
    ~cmod_propagation_test() override;
 
@@ -54,20 +54,20 @@ protected:
                            bool expected_cmod_prop_progress);
 };
 
-class cmod_propagation_fs_visitor : public elk_fs_visitor
-{
-public:
+class cmod_propagation_fs_visitor : public elk_fs_visitor {
+ public:
    cmod_propagation_fs_visitor(struct elk_compiler *compiler,
                                struct elk_compile_params *params,
                                struct elk_wm_prog_data *prog_data,
                                nir_shader *shader)
-      : elk_fs_visitor(compiler, params, NULL,
-                   &prog_data->base, shader, 8, false, false) {}
+       : elk_fs_visitor(compiler, params, NULL,
+                        &prog_data->base, shader, 8, false, false)
+   {
+   }
 };
 
-
 cmod_propagation_test::cmod_propagation_test()
-   : bld(NULL, 0)
+    : bld(NULL, 0)
 {
    ctx = ralloc_context(NULL);
    compiler = rzalloc(ctx, struct elk_compiler);
@@ -646,7 +646,7 @@ TEST_F(cmod_propagation_test, andnz_one)
    EXPECT_EQ(ELK_OPCODE_CMP, instruction(block0, 0)->opcode);
    EXPECT_EQ(ELK_CONDITIONAL_L, instruction(block0, 0)->conditional_mod);
    EXPECT_TRUE(retype(dest, ELK_REGISTER_TYPE_F)
-               .equals(instruction(block0, 0)->dst));
+                  .equals(instruction(block0, 0)->dst));
 }
 
 TEST_F(cmod_propagation_test, andnz_non_one)
@@ -1349,7 +1349,7 @@ TEST_F(cmod_propagation_test,
 
    bld.ADD(dest0, src0, negate(src1));
    bld.CMP(bld.null_reg_f(), src0, src1, ELK_CONDITIONAL_L)
-            ->flag_subreg = 1;
+      ->flag_subreg = 1;
    bld.CMP(bld.null_reg_f(), src0, src1, ELK_CONDITIONAL_L);
 
    /* = Before =
@@ -1534,7 +1534,6 @@ TEST_F(cmod_propagation_test, ior_f2i_nz)
    EXPECT_EQ(ELK_OPCODE_MOV, instruction(block0, 1)->opcode);
    EXPECT_EQ(ELK_CONDITIONAL_NZ, instruction(block0, 1)->conditional_mod);
 }
-
 
 void
 cmod_propagation_test::test_mov_prop(enum elk_conditional_mod cmod,

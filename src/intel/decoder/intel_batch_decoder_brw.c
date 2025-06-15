@@ -48,4 +48,3 @@ intel_batch_decode_ctx_init_brw(struct intel_batch_decode_ctx *ctx,
    ctx->brw = isa;
    ctx->disassemble_program = ctx_disassemble_program_brw;
 }
-

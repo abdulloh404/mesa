@@ -38,7 +38,7 @@ void intel_clflushopt_range(void *start, size_t size);
 static void
 intel_clflush_range(void *start, size_t size)
 {
-   void *p = (void *) (((uintptr_t) start) & ~CACHELINE_MASK);
+   void *p = (void *)(((uintptr_t)start) & ~CACHELINE_MASK);
    void *end = start + size;
 
    while (p < end) {

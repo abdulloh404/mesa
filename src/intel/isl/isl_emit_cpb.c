@@ -24,7 +24,7 @@
 #include <stdint.h>
 
 #define __gen_address_type uint64_t
-#define __gen_user_data void
+#define __gen_user_data    void
 
 static uint64_t
 __gen_combine_address(__attribute__((unused)) void *data,
@@ -42,7 +42,7 @@ __gen_combine_address(__attribute__((unused)) void *data,
 
 #if GFX_VERx10 >= 125
 static const uint8_t isl_encode_tiling[] = {
-   [ISL_TILING_4]  = TILE4,
+   [ISL_TILING_4] = TILE4,
    [ISL_TILING_64] = TILE64,
    [ISL_TILING_64_XE2] = TILE64,
 };
@@ -88,38 +88,39 @@ isl_genX(emit_cpb_control_s)(const struct isl_device *dev, void *batch,
        * rendered area. So here we use the CPB surface values, even if they
        * don't strictly match the various BSpec restrictions.
        */
-      cpb.Width                  = (info->surf->logical_level0_px.width * 8) - 1;
-      cpb.Height                 = (info->surf->logical_level0_px.height * 8) - 1;
-      cpb.Depth                  = info->view->array_len - 1;
+      cpb.Width = (info->surf->logical_level0_px.width * 8) - 1;
+      cpb.Height = (info->surf->logical_level0_px.height * 8) - 1;
+      cpb.Depth = info->view->array_len - 1;
       cpb.RenderTargetViewExtent = cpb.Depth;
 
-      cpb.SurfLOD                = info->view->base_level;
-      cpb.MinimumArrayElement    = info->view->base_array_layer;
-      cpb.SurfaceType            = SURFTYPE_2D;
-      cpb.SurfacePitch           = info->surf->row_pitch_B - 1;
-      cpb.MOCS                   = info->mocs;
-      cpb.SurfaceQPitch          = isl_surf_get_array_pitch_sa_rows(info->surf) >> 2;
-      cpb.TiledMode              = isl_encode_tiling[info->surf->tiling];
+      cpb.SurfLOD = info->view->base_level;
+      cpb.MinimumArrayElement = info->view->base_array_layer;
+      cpb.SurfaceType = SURFTYPE_2D;
+      cpb.SurfacePitch = info->surf->row_pitch_B - 1;
+      cpb.MOCS = info->mocs;
+      cpb.SurfaceQPitch = isl_surf_get_array_pitch_sa_rows(info->surf) >> 2;
+      cpb.TiledMode = isl_encode_tiling[info->surf->tiling];
 
       assert(info->address % info->surf->alignment_B == 0);
-      cpb.SurfaceBaseAddress     = info->address;
+      cpb.SurfaceBaseAddress = info->address;
 
-      cpb.MipTailStartLOD        = info->surf->miptail_start_level;
+      cpb.MipTailStartLOD = info->surf->miptail_start_level;
 #if GFX_VER >= 20
-      cpb.CompressionFormat  =
+      cpb.CompressionFormat =
          isl_get_render_compression_format(info->surf->format);
 #else
       cpb.LosslessCompressionEnable =
          isl_aux_usage_has_compression(info->aux_usage);
 #endif
    } else {
-      cpb.SurfaceType  = SURFTYPE_NULL;
-      cpb.TiledMode    = TILE64;
+      cpb.SurfaceType = SURFTYPE_NULL;
+      cpb.TiledMode = TILE64;
    }
 
    /* Pack everything into the batch */
    uint32_t *dw = batch;
-   GENX(3DSTATE_CPSIZE_CONTROL_BUFFER_pack)(NULL, dw, &cpb);
+   GENX(3DSTATE_CPSIZE_CONTROL_BUFFER_pack)
+   (NULL, dw, &cpb);
 #else
    unreachable("Coarse pixel shading not supported");
 #endif

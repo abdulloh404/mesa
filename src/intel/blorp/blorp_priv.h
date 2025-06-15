@@ -74,8 +74,7 @@ enum {
 
 #define BLORP_SAMPLER_INDEX 0
 
-struct blorp_surface_info
-{
+struct blorp_surface_info {
    bool enabled;
 
    struct isl_surf surf;
@@ -98,10 +97,10 @@ struct blorp_surface_info
 
 void
 blorp_surface_info_init(struct blorp_batch *batch,
-                            struct blorp_surface_info *info,
-                            const struct blorp_surf *surf,
-                            unsigned int level, float layer,
-                            enum isl_format format, bool is_dest);
+                        struct blorp_surface_info *info,
+                        const struct blorp_surf *surf,
+                        unsigned int level, float layer,
+                        enum isl_format format, bool is_dest);
 void
 blorp_surf_convert_to_single_slice(const struct isl_device *isl_dev,
                                    struct blorp_surface_info *info);
@@ -120,9 +119,7 @@ void
 blorp_surf_retile_w_to_y(const struct isl_device *isl_dev,
                          struct blorp_surface_info *info);
 
-
-struct blorp_coord_transform
-{
+struct blorp_coord_transform {
    float multiplier;
    float offset;
 };
@@ -137,8 +134,7 @@ struct blorp_coord_transform
  *
  * See blorp_check_in_bounds().
  */
-struct blorp_bounds_rect
-{
+struct blorp_bounds_rect {
    uint32_t x0;
    uint32_t x1;
    uint32_t y0;
@@ -149,8 +145,7 @@ struct blorp_bounds_rect
  * Grid needed for blended and scaled blits of integer formats, see
  * blorp_nir_manual_blend_bilinear().
  */
-struct blorp_rect_grid
-{
+struct blorp_rect_grid {
    float x1;
    float y1;
    float pad[2];
@@ -161,8 +156,7 @@ struct blorp_surf_offset {
    uint32_t y;
 };
 
-struct blorp_wm_inputs
-{
+struct blorp_wm_inputs {
    uint32_t clear_color[4];
 
    struct blorp_bounds_rect bounds_rect;
@@ -232,8 +226,7 @@ enum blorp_shader_pipeline {
    BLORP_SHADER_PIPELINE_COMPUTE,
 };
 
-struct blorp_params
-{
+struct blorp_params {
    enum blorp_op op;
    uint32_t x0;
    uint32_t y0;
@@ -279,22 +272,21 @@ const char *blorp_op_to_name(enum blorp_op op);
 
 void blorp_params_init(struct blorp_params *params);
 
-struct blorp_base_key
-{
+struct blorp_base_key {
    char name[8];
    enum blorp_shader_type shader_type;
    enum blorp_shader_pipeline shader_pipeline;
 };
 
-#define BLORP_BASE_KEY_INIT(_type)                      \
-   (struct blorp_base_key) {                            \
-      .name = "blorp",                                  \
-      .shader_type = _type,                             \
-      .shader_pipeline = BLORP_SHADER_PIPELINE_RENDER,  \
+#define BLORP_BASE_KEY_INIT(_type)                     \
+   (struct blorp_base_key)                             \
+   {                                                   \
+      .name = "blorp",                                 \
+      .shader_type = _type,                            \
+      .shader_pipeline = BLORP_SHADER_PIPELINE_RENDER, \
    }
 
-struct blorp_blit_prog_key
-{
+struct blorp_blit_prog_key {
    struct blorp_base_key base;
 
    /* Number of samples per pixel that have been configured in the surface
@@ -434,10 +426,10 @@ const char *blorp_shader_pipeline_to_name(enum blorp_shader_pipeline pipe);
 
 struct blorp_program {
    const void *kernel;
-   uint32_t    kernel_size;
+   uint32_t kernel_size;
 
    const void *prog_data;
-   uint32_t    prog_data_size;
+   uint32_t prog_data_size;
 };
 
 static inline struct blorp_program

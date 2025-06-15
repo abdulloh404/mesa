@@ -46,7 +46,7 @@ genX(emit_slice_hashing_state)(struct anv_device *device,
       assert(device->info->ppipe_subslices[i] == 0);
 
    if (device->info->ppipe_subslices[0] == device->info->ppipe_subslices[1])
-     return;
+      return;
 
    if (!device->slice_hash.alloc_size) {
       unsigned size = GENX(SLICE_HASH_TABLE_length) * 4;
@@ -54,19 +54,22 @@ genX(emit_slice_hashing_state)(struct anv_device *device,
          anv_state_pool_alloc(&device->dynamic_state_pool, size, 64);
 
       const bool flip = device->info->ppipe_subslices[0] <
-                     device->info->ppipe_subslices[1];
+                        device->info->ppipe_subslices[1];
       struct GENX(SLICE_HASH_TABLE) table;
       intel_compute_pixel_hash_table_3way(16, 16, 3, 3, flip, table.Entry[0]);
 
-      GENX(SLICE_HASH_TABLE_pack)(NULL, device->slice_hash.map, &table);
+      GENX(SLICE_HASH_TABLE_pack)
+      (NULL, device->slice_hash.map, &table);
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_SLICE_TABLE_STATE_POINTERS), ptr) {
+   anv_batch_emit(batch, GENX(3DSTATE_SLICE_TABLE_STATE_POINTERS), ptr)
+   {
       ptr.SliceHashStatePointerValid = true;
       ptr.SliceHashTableStatePointer = device->slice_hash.offset;
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_3D_MODE), mode) {
+   anv_batch_emit(batch, GENX(3DSTATE_3D_MODE), mode)
+   {
       mode.SliceHashingTableEnable = true;
    }
 #elif GFX_VERx10 == 120
@@ -91,7 +94,8 @@ genX(emit_slice_hashing_state)(struct anv_device *device,
       return;
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_SUBSLICE_HASH_TABLE), p) {
+   anv_batch_emit(batch, GENX(3DSTATE_SUBSLICE_HASH_TABLE), p)
+   {
       p.SliceHashControl[0] = TABLE_0;
 
       if (ppipes_of[2] == 2 && ppipes_of[0] == 1)
@@ -109,7 +113,8 @@ genX(emit_slice_hashing_state)(struct anv_device *device,
          unreachable("Illegal fusing.");
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_3D_MODE), p) {
+   anv_batch_emit(batch, GENX(3DSTATE_3D_MODE), p)
+   {
       p.SubsliceHashingTableEnable = true;
       p.SubsliceHashingTableEnableMask = true;
    }
@@ -147,10 +152,12 @@ genX(emit_slice_hashing_state)(struct anv_device *device,
          intel_compute_pixel_hash_table_nway(16, 16, ppipe_mask1, ppipe_mask2,
                                              table.Entry[i][0]);
 
-      GENX(SLICE_HASH_TABLE_pack)(NULL, device->slice_hash.map, &table);
+      GENX(SLICE_HASH_TABLE_pack)
+      (NULL, device->slice_hash.map, &table);
    }
 
-   anv_batch_emit(batch, GENX(3DSTATE_SLICE_TABLE_STATE_POINTERS), ptr) {
+   anv_batch_emit(batch, GENX(3DSTATE_SLICE_TABLE_STATE_POINTERS), ptr)
+   {
       ptr.SliceHashStatePointerValid = true;
       ptr.SliceHashTableStatePointer = device->slice_hash.offset;
    }
@@ -166,11 +173,11 @@ genX(emit_slice_hashing_state)(struct anv_device *device,
     * Ref: https://gitlab.freedesktop.org/mesa/mesa/-/issues/10795
     * Ref: Internal issue 1480 about Unreal Engine 5.1
     */
-   anv_batch_emit(batch, GENX(3DSTATE_3D_MODE), mode) {
+   anv_batch_emit(batch, GENX(3DSTATE_3D_MODE), mode)
+   {
       mode.SliceHashingTableEnable = true;
       mode.SliceHashingTableEnableMask = true;
-      mode.CrossSliceHashingMode = (util_bitcount(ppipe_mask1) > 1 ?
-				    hashing32x32 : NormalMode);
+      mode.CrossSliceHashingMode = (util_bitcount(ppipe_mask1) > 1 ? hashing32x32 : NormalMode);
       mode.CrossSliceHashingModeMask = -1;
       mode.FastClearOptimizationEnable = !device->physical->disable_fcv;
       mode.FastClearOptimizationEnableMask = !device->physical->disable_fcv;
@@ -182,8 +189,9 @@ static void
 state_system_mem_fence_address_emit(struct anv_device *device, struct anv_batch *batch)
 {
 #if GFX_VERx10 >= 200
-   struct anv_address addr = { .bo = device->mem_fence_bo };
-   anv_batch_emit(batch, GENX(STATE_SYSTEM_MEM_FENCE_ADDRESS), mem_fence_addr) {
+   struct anv_address addr = {.bo = device->mem_fence_bo};
+   anv_batch_emit(batch, GENX(STATE_SYSTEM_MEM_FENCE_ADDRESS), mem_fence_addr)
+   {
       mem_fence_addr.SystemMemoryFenceAddress = addr;
    }
 #endif
@@ -210,7 +218,8 @@ init_common_queue_state(struct anv_queue *queue, struct anv_batch *batch)
     * initialization, so make sure to enable them here since partial
     * write merging has a large impact on rendering performance.
     */
-   anv_batch_write_reg(batch, GENX(L3SQCREG5), reg) {
+   anv_batch_write_reg(batch, GENX(L3SQCREG5), reg)
+   {
       reg.L3CachePartialWriteMergeTimerInitialValue = 0x7f;
       reg.CompressiblePartialWriteMergeEnable = true;
       reg.CoherentPartialWriteMergeEnable = true;
@@ -233,7 +242,7 @@ init_common_queue_state(struct anv_queue *queue, struct anv_batch *batch)
    genx_batch_emit_pipe_control(batch, device->info,
                                 0,
                                 ANV_PIPE_CS_STALL_BIT |
-                                ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT);
+                                   ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT);
 #endif
 
    /* GEN:BUG:1607854226:
@@ -242,12 +251,14 @@ init_common_queue_state(struct anv_queue *queue, struct anv_batch *batch)
     *  Fortunately, we always start the context off in 3D mode.
     */
    uint32_t mocs = device->isl_dev.mocs.internal;
-   anv_batch_emit(batch, GENX(STATE_BASE_ADDRESS), sba) {
-      sba.GeneralStateBaseAddress = (struct anv_address) { NULL, 0 };
-      sba.GeneralStateBufferSize  = DIV_ROUND_UP(
+   anv_batch_emit(batch, GENX(STATE_BASE_ADDRESS), sba)
+   {
+      sba.GeneralStateBaseAddress = (struct anv_address){NULL, 0};
+      sba.GeneralStateBufferSize = DIV_ROUND_UP(
          device->physical->va.first_2mb.size +
-         device->physical->va.general_state_pool.size +
-         device->physical->va.low_heap.size, 4096);
+            device->physical->va.general_state_pool.size +
+            device->physical->va.low_heap.size,
+         4096);
       sba.GeneralStateMOCS = mocs;
       sba.GeneralStateBaseAddressModifyEnable = true;
       sba.GeneralStateBufferSizeModifyEnable = true;
@@ -255,32 +266,36 @@ init_common_queue_state(struct anv_queue *queue, struct anv_batch *batch)
       sba.StatelessDataPortAccessMOCS = mocs;
 
       sba.SurfaceStateBaseAddress =
-         (struct anv_address) { .offset =
-         device->physical->va.internal_surface_state_pool.addr,
-      };
+         (struct anv_address){
+            .offset =
+               device->physical->va.internal_surface_state_pool.addr,
+         };
       sba.SurfaceStateMOCS = mocs;
       sba.SurfaceStateBaseAddressModifyEnable = true;
 
       sba.DynamicStateBaseAddress =
-         (struct anv_address) { .offset =
-         device->physical->va.dynamic_state_pool.addr,
-      };
+         (struct anv_address){
+            .offset =
+               device->physical->va.dynamic_state_pool.addr,
+         };
       sba.DynamicStateBufferSize = (device->physical->va.dynamic_state_pool.size +
-                                    device->physical->va.dynamic_visible_pool.size) / 4096;
+                                    device->physical->va.dynamic_visible_pool.size) /
+                                   4096;
       sba.DynamicStateMOCS = mocs;
       sba.DynamicStateBaseAddressModifyEnable = true;
       sba.DynamicStateBufferSizeModifyEnable = true;
 
-      sba.IndirectObjectBaseAddress = (struct anv_address) { NULL, 0 };
+      sba.IndirectObjectBaseAddress = (struct anv_address){NULL, 0};
       sba.IndirectObjectBufferSize = 0xfffff;
       sba.IndirectObjectMOCS = mocs;
       sba.IndirectObjectBaseAddressModifyEnable = true;
       sba.IndirectObjectBufferSizeModifyEnable = true;
 
       sba.InstructionBaseAddress =
-         (struct anv_address) { .offset =
-         device->physical->va.instruction_state_pool.addr,
-      };
+         (struct anv_address){
+            .offset =
+               device->physical->va.instruction_state_pool.addr,
+         };
       sba.InstructionBufferSize = device->physical->va.instruction_state_pool.size / 4096;
       sba.InstructionMOCS = mocs;
       sba.InstructionBaseAddressModifyEnable = true;
@@ -295,24 +310,27 @@ init_common_queue_state(struct anv_queue *queue, struct anv_batch *batch)
 
       if (device->physical->indirect_descriptors) {
          sba.BindlessSurfaceStateBaseAddress =
-            (struct anv_address) { .offset =
-            device->physical->va.bindless_surface_state_pool.addr,
-         };
+            (struct anv_address){
+               .offset =
+                  device->physical->va.bindless_surface_state_pool.addr,
+            };
          sba.BindlessSurfaceStateSize =
             anv_physical_device_bindless_heap_size(device->physical, false) /
-            ANV_SURFACE_STATE_SIZE - 1;
+               ANV_SURFACE_STATE_SIZE -
+            1;
          sba.BindlessSurfaceStateMOCS = mocs;
          sba.BindlessSurfaceStateBaseAddressModifyEnable = true;
       } else {
          /* Bindless Surface State & Bindless Sampler State are aligned to the
           * same heap
           */
-         sba.BindlessSurfaceStateBaseAddress = (struct anv_address) {
+         sba.BindlessSurfaceStateBaseAddress = (struct anv_address){
             .offset = device->physical->va.internal_surface_state_pool.addr,
          };
          sba.BindlessSurfaceStateSize =
             (device->physical->va.internal_surface_state_pool.size +
-             device->physical->va.bindless_surface_state_pool.size) - 1;
+             device->physical->va.bindless_surface_state_pool.size) -
+            1;
          sba.BindlessSurfaceStateMOCS = mocs;
          sba.BindlessSurfaceStateBaseAddressModifyEnable = true;
       }
@@ -328,7 +346,8 @@ init_common_queue_state(struct anv_queue *queue, struct anv_batch *batch)
     * device initialization.
     */
 #if GFX_VER >= 11 && GFX_VERx10 < 125
-   anv_batch_emit(batch, GENX(3DSTATE_BINDING_TABLE_POOL_ALLOC), btpa) {
+   anv_batch_emit(batch, GENX(3DSTATE_BINDING_TABLE_POOL_ALLOC), btpa)
+   {
       btpa.MOCS = mocs;
       btpa.BindingTablePoolEnable = false;
    }
@@ -338,12 +357,13 @@ init_common_queue_state(struct anv_queue *queue, struct anv_batch *batch)
    mi_builder_init(&b, device->info, batch);
 
    mi_store(&b, mi_reg64(ANV_BINDLESS_SURFACE_BASE_ADDR_REG),
-                mi_imm(device->physical->va.internal_surface_state_pool.addr));
+            mi_imm(device->physical->va.internal_surface_state_pool.addr));
 #endif /* GFX_VER >= 12 */
 
 #if GFX_VERx10 >= 125
    if (ANV_SUPPORT_RT && device->info->has_ray_tracing) {
-      anv_batch_emit(batch, GENX(3DSTATE_BTD), btd) {
+      anv_batch_emit(batch, GENX(3DSTATE_BTD), btd)
+      {
          /* TODO: This is the timeout after which the bucketed thread
           *       dispatcher will kick off a wave of threads. We go with the
           *       lowest value for now. It could be tweaked on a per
@@ -354,7 +374,7 @@ init_common_queue_state(struct anv_queue *queue, struct anv_batch *batch)
           *               backed buffer must be 128KB."
           */
          btd.PerDSSMemoryBackedBufferSize = 6;
-         btd.MemoryBackedBufferBasePointer = (struct anv_address) {
+         btd.MemoryBackedBufferBasePointer = (struct anv_address){
             /* This batch doesn't have a reloc list so we can't use the BO
              * here.  We just use the address directly.
              */
@@ -399,7 +419,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
    genX(emit_pipeline_select)(batch, _3D, device);
 
 #if GFX_VER == 9
-   anv_batch_write_reg(batch, GENX(CACHE_MODE_1), cm1) {
+   anv_batch_write_reg(batch, GENX(CACHE_MODE_1), cm1)
+   {
       cm1.FloatBlendOptimizationEnable = true;
       cm1.FloatBlendOptimizationEnableMask = true;
       cm1.MSCRAWHazardAvoidanceBit = true;
@@ -411,7 +432,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
 
    anv_batch_emit(batch, GENX(3DSTATE_AA_LINE_PARAMETERS), aa);
 
-   anv_batch_emit(batch, _3DSTATE_DRAWING_RECTANGLE, rect) {
+   anv_batch_emit(batch, _3DSTATE_DRAWING_RECTANGLE, rect)
+   {
       rect.ClippedDrawingRectangleYMin = 0;
       rect.ClippedDrawingRectangleXMin = 0;
       rect.ClippedDrawingRectangleYMax = UINT16_MAX;
@@ -429,7 +451,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
     *
     * Emit this before 3DSTATE_WM_HZ_OP below.
     */
-   anv_batch_emit(batch, GENX(3DSTATE_RASTER), rast) {
+   anv_batch_emit(batch, GENX(3DSTATE_RASTER), rast)
+   {
       rast.APIMode = DX101;
    }
 
@@ -461,7 +484,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
     * headerless sampler messages are not allowed for pre-emptable
     * contexts. Set the bit 5 to 1 to allow them.
     */
-   anv_batch_write_reg(batch, GENX(SAMPLER_MODE), sm) {
+   anv_batch_write_reg(batch, GENX(SAMPLER_MODE), sm)
+   {
       sm.HeaderlessMessageforPreemptableContexts = true;
       sm.HeaderlessMessageforPreemptableContextsMask = true;
    }
@@ -469,12 +493,14 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
    /* Bit 1 "Enabled Texel Offset Precision Fix" must be set in
     * HALF_SLICE_CHICKEN7 register.
     */
-   anv_batch_write_reg(batch, GENX(HALF_SLICE_CHICKEN7), hsc7) {
+   anv_batch_write_reg(batch, GENX(HALF_SLICE_CHICKEN7), hsc7)
+   {
       hsc7.EnabledTexelOffsetPrecisionFix = true;
       hsc7.EnabledTexelOffsetPrecisionFixMask = true;
    }
 
-   anv_batch_write_reg(batch, GENX(TCCNTLREG), tcc) {
+   anv_batch_write_reg(batch, GENX(TCCNTLREG), tcc)
+   {
       tcc.L3DataPartialWriteMergingEnable = true;
       tcc.ColorZPartialWriteMergingEnable = true;
       tcc.URBPartialWriteMergingEnable = true;
@@ -488,7 +514,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
     * the compatibility with decompression mechanism in display controller.
     */
    if (device->info->disable_ccs_repack) {
-      anv_batch_write_reg(batch, GENX(CACHE_MODE_0), cm0) {
+      anv_batch_write_reg(batch, GENX(CACHE_MODE_0), cm0)
+      {
          cm0.DisableRepackingforCompression = true;
          cm0.DisableRepackingforCompressionMask = true;
       }
@@ -499,7 +526,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
     * to command buffer level preemption to avoid rendering
     * corruption.
     */
-   anv_batch_write_reg(batch, GENX(CS_CHICKEN1), cc1) {
+   anv_batch_write_reg(batch, GENX(CS_CHICKEN1), cc1)
+   {
       cc1.ReplayMode = MidcmdbufferPreemption;
       cc1.ReplayModeMask = true;
    }
@@ -509,14 +537,16 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
     * depth buffer is D16_UNORM. We've found the WA to help with more depth
     * buffer configurations however, so we always disable it just to be safe.
     */
-   anv_batch_write_reg(batch, GENX(HIZ_CHICKEN), reg) {
+   anv_batch_write_reg(batch, GENX(HIZ_CHICKEN), reg)
+   {
       reg.HZDepthTestLEGEOptimizationDisable = true;
       reg.HZDepthTestLEGEOptimizationDisableMask = true;
    }
 #endif
 
 #if GFX_VER == 12
-   anv_batch_write_reg(batch, GENX(FF_MODE2), reg) {
+   anv_batch_write_reg(batch, GENX(FF_MODE2), reg)
+   {
       /* On Alchemist, the FF_MODE2 docs for the GS timer say:
        *
        *    "The timer value must be set to 224."
@@ -537,10 +567,10 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
        *
        * The default VS timer appears to be 0, so we leave it at that.
        */
-      reg.GSTimerValue  = 224;
-      reg.HSTimerValue  = 224;
+      reg.GSTimerValue = 224;
+      reg.HSTimerValue = 224;
       reg.TDSTimerValue = 4;
-      reg.VSTimerValue  = 0;
+      reg.VSTimerValue = 0;
    }
 #endif
 
@@ -551,7 +581,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
     * We implement global disabling of the optimization here and we toggle it
     * in anv_image_ccs_op().
     */
-   anv_batch_write_reg(batch, GENX(COMMON_SLICE_CHICKEN1), c1) {
+   anv_batch_write_reg(batch, GENX(COMMON_SLICE_CHICKEN1), c1)
+   {
       c1.RCCRHWOOptimizationDisable = true;
       c1.RCCRHWOOptimizationDisableMask = true;
    }
@@ -566,7 +597,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
    /* Enable the new line drawing algorithm that produces higher quality
     * lines.
     */
-   anv_batch_write_reg(batch, AA_LINE_QUALITY_REG, c3) {
+   anv_batch_write_reg(batch, AA_LINE_QUALITY_REG, c3)
+   {
       c3.AALineQualityFix = true;
       c3.AALineQualityFixMask = true;
    }
@@ -576,11 +608,13 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
    if (device->info->has_aux_map) {
       uint64_t aux_base_addr = intel_aux_map_get_base(device->aux_map_ctx);
       assert(aux_base_addr % (32 * 1024) == 0);
-      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri) {
+      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri)
+      {
          lri.RegisterOffset = GENX(GFX_AUX_TABLE_BASE_ADDR_num);
          lri.DataDWord = aux_base_addr & 0xffffffff;
       }
-      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri) {
+      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri)
+      {
          lri.RegisterOffset = GENX(GFX_AUX_TABLE_BASE_ADDR_num) + 4;
          lri.DataDWord = aux_base_addr >> 32;
       }
@@ -588,7 +622,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
 #endif
 
 #if GFX_VERx10 == 125
-   anv_batch_write_reg(batch, GENX(CHICKEN_RASTER_2), reg) {
+   anv_batch_write_reg(batch, GENX(CHICKEN_RASTER_2), reg)
+   {
       reg.TBIMRBatchSizeOverride = true;
       reg.TBIMROpenBatchEnable = true;
       reg.TBIMRFastClip = true;
@@ -604,7 +639,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
     * This is only safe on kernels with context isolation support.
     */
    assert(device->physical->info.has_context_isolation);
-   anv_batch_write_reg(batch, GENX(CS_DEBUG_MODE2), csdm2) {
+   anv_batch_write_reg(batch, GENX(CS_DEBUG_MODE2), csdm2)
+   {
       csdm2.CONSTANT_BUFFERAddressOffsetDisable = true;
       csdm2.CONSTANT_BUFFERAddressOffsetDisableMask = true;
    }
@@ -618,7 +654,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
 #if GFX_VER >= 30
    anv_batch_emit(batch, GENX(3DSTATE_COARSE_PIXEL), cps);
 #elif GFX_VER >= 12
-   anv_batch_emit(batch, GENX(3DSTATE_CPS_POINTERS), cps) {
+   anv_batch_emit(batch, GENX(3DSTATE_CPS_POINTERS), cps)
+   {
       assert(device->cps_states.alloc_size != 0);
       /* Offset 0 is the disabled state */
       cps.CoarsePixelShadingStateArrayPointer =
@@ -629,7 +666,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
 #endif
 
 #if GFX_VERx10 >= 125
-   anv_batch_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
+   anv_batch_emit(batch, GENX(STATE_COMPUTE_MODE), cm)
+   {
 #if GFX_VER >= 30
       cm.EnableVariableRegisterSizeAllocation = true;
 #endif
@@ -652,7 +690,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
 #endif
 
    genX(emit_pipeline_select)(batch, GPGPU, device);
-   anv_batch_emit(batch, GENX(CFE_STATE), cfe) {
+   anv_batch_emit(batch, GENX(CFE_STATE), cfe)
+   {
       cfe.MaximumNumberofThreads =
          devinfo->max_cs_threads * devinfo->subslice_total;
    }
@@ -671,7 +710,8 @@ init_render_queue_state(struct anv_queue *queue, bool is_companion_rcs_batch)
 #endif
 
 #if GFX_VER >= 20
-   anv_batch_emit(batch, GENX(3DSTATE_3D_MODE), p) {
+   anv_batch_emit(batch, GENX(3DSTATE_3D_MODE), p)
+   {
       p.DX10OGLBorderModeforYCRCB = true;
       p.DX10OGLBorderModeforYCRCBMask = true;
 #if INTEL_NEEDS_WA_14019857787
@@ -724,11 +764,13 @@ init_compute_queue_state(struct anv_queue *queue)
       uint64_t aux_base_addr =
          intel_aux_map_get_base(queue->device->aux_map_ctx);
       assert(aux_base_addr % (32 * 1024) == 0);
-      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri) {
+      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri)
+      {
          lri.RegisterOffset = GENX(COMPCS0_AUX_TABLE_BASE_ADDR_num);
          lri.DataDWord = aux_base_addr & 0xffffffff;
       }
-      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri) {
+      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri)
+      {
          lri.RegisterOffset = GENX(COMPCS0_AUX_TABLE_BASE_ADDR_num) + 4;
          lri.DataDWord = aux_base_addr >> 32;
       }
@@ -745,8 +787,8 @@ init_compute_queue_state(struct anv_queue *queue)
        queue->family->engine_class == INTEL_ENGINE_CLASS_COMPUTE) {
       genx_batch_emit_pipe_control(batch, devinfo, GPGPU,
                                    ANV_PIPE_CS_STALL_BIT |
-                                   ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
-                                   ANV_PIPE_HDC_PIPELINE_FLUSH_BIT);
+                                      ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
+                                      ANV_PIPE_HDC_PIPELINE_FLUSH_BIT);
    }
 
 #if GFX_VERx10 >= 125
@@ -755,18 +797,18 @@ init_compute_queue_state(struct anv_queue *queue)
     */
    if (intel_device_info_is_atsm(devinfo) &&
        queue->family->engine_class == INTEL_ENGINE_CLASS_COMPUTE) {
-      genx_batch_emit_pipe_control
-         (batch, devinfo, GPGPU,
-          ANV_PIPE_CS_STALL_BIT |
-          ANV_PIPE_STATE_CACHE_INVALIDATE_BIT |
-          ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT |
-          ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
-          ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT |
-          ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT |
-          ANV_PIPE_HDC_PIPELINE_FLUSH_BIT);
+      genx_batch_emit_pipe_control(batch, devinfo, GPGPU,
+                                   ANV_PIPE_CS_STALL_BIT |
+                                      ANV_PIPE_STATE_CACHE_INVALIDATE_BIT |
+                                      ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT |
+                                      ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
+                                      ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT |
+                                      ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT |
+                                      ANV_PIPE_HDC_PIPELINE_FLUSH_BIT);
    }
 
-   anv_batch_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
+   anv_batch_emit(batch, GENX(STATE_COMPUTE_MODE), cm)
+   {
 #if GFX_VER >= 30
       cm.EnableVariableRegisterSizeAllocationMask = 1;
       cm.EnableVariableRegisterSizeAllocation = true;
@@ -794,7 +836,8 @@ init_compute_queue_state(struct anv_queue *queue)
    init_common_queue_state(queue, batch);
 
 #if GFX_VERx10 >= 125
-   anv_batch_emit(batch, GENX(CFE_STATE), cfe) {
+   anv_batch_emit(batch, GENX(CFE_STATE), cfe)
+   {
       cfe.MaximumNumberofThreads =
          devinfo->max_cs_threads * devinfo->subslice_total;
    }
@@ -847,11 +890,13 @@ init_copy_video_queue_state(struct anv_queue *queue)
       uint64_t aux_base_addr =
          intel_aux_map_get_base(queue->device->aux_map_ctx);
       assert(aux_base_addr % (32 * 1024) == 0);
-      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri) {
+      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri)
+      {
          lri.RegisterOffset = reg;
          lri.DataDWord = aux_base_addr & 0xffffffff;
       }
-      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri) {
+      anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_IMM), lri)
+      {
          lri.RegisterOffset = reg + 4;
          lri.DataDWord = aux_base_addr >> 32;
       }
@@ -907,7 +952,8 @@ genX(init_physical_device_state)(ASSERTED struct anv_physical_device *pdevice)
       .Component2Control = VFCOMP_STORE_0,
       .Component3Control = VFCOMP_STORE_0,
    };
-   GENX(VERTEX_ELEMENT_STATE_pack)(NULL, pdevice->empty_vs_input, &empty_ve);
+   GENX(VERTEX_ELEMENT_STATE_pack)
+   (NULL, pdevice->empty_vs_input, &empty_ve);
 }
 
 VkResult
@@ -915,7 +961,7 @@ genX(init_device_state)(struct anv_device *device)
 {
    VkResult res;
 
-   device->slice_hash = (struct anv_state) { 0 };
+   device->slice_hash = (struct anv_state){0};
    for (uint32_t i = 0; i < device->queue_count; i++) {
       struct anv_queue *queue = &device->queues[i];
       switch (queue->family->engine_class) {
@@ -964,9 +1010,9 @@ genX(init_device_state)(struct anv_device *device)
 }
 
 #if GFX_VERx10 >= 125
-#define maybe_for_each_shading_rate_op(name) \
+#define maybe_for_each_shading_rate_op(name)                                                     \
    for (VkFragmentShadingRateCombinerOpKHR name = VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR; \
-        name <= VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MUL_KHR; \
+        name <= VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MUL_KHR;                                    \
         name++)
 #elif GFX_VER >= 12
 #define maybe_for_each_shading_rate_op(name)
@@ -999,12 +1045,15 @@ genX(init_cps_device_state)(struct anv_device *device)
          .CoarsePixelShadingMode = CPS_MODE_NONE,
       };
 
-      GENX(CPS_STATE_pack)(NULL, cps_state_ptr, &cps_state);
+      GENX(CPS_STATE_pack)
+      (NULL, cps_state_ptr, &cps_state);
       cps_state_ptr += GENX(CPS_STATE_length) * 4;
    }
 
-   maybe_for_each_shading_rate_op(op0) {
-      maybe_for_each_shading_rate_op(op1) {
+   maybe_for_each_shading_rate_op(op0)
+   {
+      maybe_for_each_shading_rate_op(op1)
+      {
          for (uint32_t x = 1; x <= 4; x *= 2) {
             for (uint32_t y = 1; y <= 4; y *= 2) {
                struct GENX(CPS_STATE) cps_state = {
@@ -1015,11 +1064,11 @@ genX(init_cps_device_state)(struct anv_device *device)
 
 #if GFX_VERx10 >= 125
                static const uint32_t combiner_ops[] = {
-                  [VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR]    = PASSTHROUGH,
+                  [VK_FRAGMENT_SHADING_RATE_COMBINER_OP_KEEP_KHR] = PASSTHROUGH,
                   [VK_FRAGMENT_SHADING_RATE_COMBINER_OP_REPLACE_KHR] = OVERRIDE,
-                  [VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MIN_KHR]     = HIGH_QUALITY,
-                  [VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MAX_KHR]     = LOW_QUALITY,
-                  [VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MUL_KHR]     = RELATIVE,
+                  [VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MIN_KHR] = HIGH_QUALITY,
+                  [VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MAX_KHR] = LOW_QUALITY,
+                  [VK_FRAGMENT_SHADING_RATE_COMBINER_OP_MUL_KHR] = RELATIVE,
                };
 
                cps_state.Combiner0OpcodeforCPsize = combiner_ops[op0];
@@ -1027,7 +1076,8 @@ genX(init_cps_device_state)(struct anv_device *device)
 #endif /* GFX_VERx10 >= 125 */
 
                for (uint32_t __v = 0; __v < MAX_VIEWPORTS; __v++) {
-                  GENX(CPS_STATE_pack)(NULL, cps_state_ptr, &cps_state);
+                  GENX(CPS_STATE_pack)
+                  (NULL, cps_state_ptr, &cps_state);
                   cps_state_ptr += GENX(CPS_STATE_length) * 4;
                }
             }
@@ -1046,14 +1096,15 @@ genX(emit_l3_config)(struct anv_batch *batch,
    UNUSED const struct intel_device_info *devinfo = device->info;
 
 #if GFX_VER >= 12
-#define L3_ALLOCATION_REG GENX(L3ALLOC)
+#define L3_ALLOCATION_REG     GENX(L3ALLOC)
 #define L3_ALLOCATION_REG_num GENX(L3ALLOC_num)
 #else
-#define L3_ALLOCATION_REG GENX(L3CNTLREG)
+#define L3_ALLOCATION_REG     GENX(L3CNTLREG)
 #define L3_ALLOCATION_REG_num GENX(L3CNTLREG_num)
 #endif
 
-   anv_batch_write_reg(batch, L3_ALLOCATION_REG, l3cr) {
+   anv_batch_write_reg(batch, L3_ALLOCATION_REG, l3cr)
+   {
       if (cfg == NULL || (GFX_VER >= 12 && cfg->n[INTEL_L3P_ALL] > 126)) {
          assert(!cfg || !(cfg->n[INTEL_L3P_SLM] || cfg->n[INTEL_L3P_URB] ||
                           cfg->n[INTEL_L3P_DC] || cfg->n[INTEL_L3P_RO] ||
@@ -1098,7 +1149,8 @@ genX(emit_sample_pattern)(struct anv_batch *batch,
    /* See the Vulkan 1.0 spec Table 24.1 "Standard sample locations" and
     * VkPhysicalDeviceFeatures::standardSampleLocations.
     */
-   anv_batch_emit(batch, GENX(3DSTATE_SAMPLE_PATTERN), sp) {
+   anv_batch_emit(batch, GENX(3DSTATE_SAMPLE_PATTERN), sp)
+   {
       /* The Skylake PRM Vol. 2a "3DSTATE_SAMPLE_PATTERN" says:
        *
        *    "When programming the sample offsets (for NUMSAMPLES_4 or _8
@@ -1169,19 +1221,23 @@ vk_to_intel_tex_filter(VkFilter filter, bool anisotropyEnable)
    case VK_FILTER_NEAREST:
       return anisotropyEnable ?
 #if GFX_VER >= 30
-             MAPFILTER_ANISOTROPIC_FAST :
+                              MAPFILTER_ANISOTROPIC_FAST
+                              :
 #else
-             MAPFILTER_ANISOTROPIC :
+                              MAPFILTER_ANISOTROPIC
+                              :
 #endif
-             MAPFILTER_NEAREST;
+                              MAPFILTER_NEAREST;
    case VK_FILTER_LINEAR:
       return anisotropyEnable ?
 #if GFX_VER >= 30
-             MAPFILTER_ANISOTROPIC_FAST :
+                              MAPFILTER_ANISOTROPIC_FAST
+                              :
 #else
-             MAPFILTER_ANISOTROPIC :
+                              MAPFILTER_ANISOTROPIC
+                              :
 #endif
-             MAPFILTER_LINEAR;
+                              MAPFILTER_LINEAR;
    }
 }
 
@@ -1192,14 +1248,13 @@ vk_to_intel_max_anisotropy(float ratio)
 }
 
 static const uint32_t vk_to_intel_mipmap_mode[] = {
-   [VK_SAMPLER_MIPMAP_MODE_NEAREST]          = MIPFILTER_NEAREST,
-   [VK_SAMPLER_MIPMAP_MODE_LINEAR]           = MIPFILTER_LINEAR
-};
+   [VK_SAMPLER_MIPMAP_MODE_NEAREST] = MIPFILTER_NEAREST,
+   [VK_SAMPLER_MIPMAP_MODE_LINEAR] = MIPFILTER_LINEAR};
 
 static const uint32_t vk_to_intel_tex_address[] = {
-   [VK_SAMPLER_ADDRESS_MODE_REPEAT]          = TCM_WRAP,
+   [VK_SAMPLER_ADDRESS_MODE_REPEAT] = TCM_WRAP,
    [VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT] = TCM_MIRROR,
-   [VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE]   = TCM_CLAMP,
+   [VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE] = TCM_CLAMP,
    [VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE] = TCM_MIRROR_ONCE,
    [VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER] = TCM_CLAMP_BORDER,
 };
@@ -1216,27 +1271,28 @@ static const uint32_t vk_to_intel_tex_address[] = {
  * and swapping of the arguments involved.
  */
 static const uint32_t vk_to_intel_shadow_compare_op[] = {
-   [VK_COMPARE_OP_NEVER]                        = PREFILTEROP_ALWAYS,
-   [VK_COMPARE_OP_LESS]                         = PREFILTEROP_LEQUAL,
-   [VK_COMPARE_OP_EQUAL]                        = PREFILTEROP_NOTEQUAL,
-   [VK_COMPARE_OP_LESS_OR_EQUAL]                = PREFILTEROP_LESS,
-   [VK_COMPARE_OP_GREATER]                      = PREFILTEROP_GEQUAL,
-   [VK_COMPARE_OP_NOT_EQUAL]                    = PREFILTEROP_EQUAL,
-   [VK_COMPARE_OP_GREATER_OR_EQUAL]             = PREFILTEROP_GREATER,
-   [VK_COMPARE_OP_ALWAYS]                       = PREFILTEROP_NEVER,
+   [VK_COMPARE_OP_NEVER] = PREFILTEROP_ALWAYS,
+   [VK_COMPARE_OP_LESS] = PREFILTEROP_LEQUAL,
+   [VK_COMPARE_OP_EQUAL] = PREFILTEROP_NOTEQUAL,
+   [VK_COMPARE_OP_LESS_OR_EQUAL] = PREFILTEROP_LESS,
+   [VK_COMPARE_OP_GREATER] = PREFILTEROP_GEQUAL,
+   [VK_COMPARE_OP_NOT_EQUAL] = PREFILTEROP_EQUAL,
+   [VK_COMPARE_OP_GREATER_OR_EQUAL] = PREFILTEROP_GREATER,
+   [VK_COMPARE_OP_ALWAYS] = PREFILTEROP_NEVER,
 };
 
 static const uint32_t vk_to_intel_sampler_reduction_mode[] = {
    [VK_SAMPLER_REDUCTION_MODE_WEIGHTED_AVERAGE] = STD_FILTER,
-   [VK_SAMPLER_REDUCTION_MODE_MIN]              = MINIMUM,
-   [VK_SAMPLER_REDUCTION_MODE_MAX]              = MAXIMUM,
+   [VK_SAMPLER_REDUCTION_MODE_MIN] = MINIMUM,
+   [VK_SAMPLER_REDUCTION_MODE_MAX] = MAXIMUM,
 };
 
-VkResult genX(CreateSampler)(
-    VkDevice                                    _device,
-    const VkSamplerCreateInfo*                  pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkSampler*                                  pSampler)
+VkResult
+genX(CreateSampler)(
+   VkDevice _device,
+   const VkSamplerCreateInfo *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkSampler *pSampler)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    struct anv_sampler *sampler;
@@ -1247,8 +1303,7 @@ VkResult genX(CreateSampler)(
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
    const struct vk_format_ycbcr_info *ycbcr_info =
-      sampler->vk.format != VK_FORMAT_UNDEFINED ?
-      vk_format_get_ycbcr_info(sampler->vk.format) : NULL;
+      sampler->vk.format != VK_FORMAT_UNDEFINED ? vk_format_get_ycbcr_info(sampler->vk.format) : NULL;
    assert((ycbcr_info == NULL) == (sampler->vk.ycbcr_conversion == NULL));
 
    sampler->n_planes = ycbcr_info ? ycbcr_info->n_planes : 1;
@@ -1259,7 +1314,7 @@ VkResult genX(CreateSampler)(
    if (sampler->vk.border_color <= VK_BORDER_COLOR_INT_OPAQUE_WHITE) {
       border_color_offset = device->border_colors.offset +
                             pCreateInfo->borderColor *
-                            border_color_stride;
+                               border_color_stride;
       border_color_ptr = device->border_colors.map +
                          pCreateInfo->borderColor * border_color_stride;
    } else {
@@ -1286,16 +1341,15 @@ VkResult genX(CreateSampler)(
       border_color_offset = sampler->custom_border_color.offset;
       border_color_ptr = sampler->custom_border_color.map;
 
-      union isl_color_value color = { .u32 = {
-         sampler->vk.border_color_value.uint32[0],
-         sampler->vk.border_color_value.uint32[1],
-         sampler->vk.border_color_value.uint32[2],
-         sampler->vk.border_color_value.uint32[3],
-      } };
+      union isl_color_value color = {.u32 = {
+                                        sampler->vk.border_color_value.uint32[0],
+                                        sampler->vk.border_color_value.uint32[1],
+                                        sampler->vk.border_color_value.uint32[2],
+                                        sampler->vk.border_color_value.uint32[3],
+                                     }};
 
       const struct anv_format *format_desc =
-         sampler->vk.format != VK_FORMAT_UNDEFINED ?
-         anv_get_format(device->physical, sampler->vk.format) : NULL;
+         sampler->vk.format != VK_FORMAT_UNDEFINED ? anv_get_format(device->physical, sampler->vk.format) : NULL;
 
       if (format_desc && format_desc->n_planes == 1 &&
           !isl_swizzle_is_identity(format_desc->planes[0].swizzle)) {
@@ -1318,31 +1372,26 @@ VkResult genX(CreateSampler)(
       const bool plane_has_chroma =
          ycbcr_info && ycbcr_info->planes[p].has_chroma;
       const VkFilter min_filter =
-         plane_has_chroma ? sampler->vk.ycbcr_conversion->state.chroma_filter :
-                            pCreateInfo->minFilter;
+         plane_has_chroma ? sampler->vk.ycbcr_conversion->state.chroma_filter : pCreateInfo->minFilter;
       const VkFilter mag_filter =
-         plane_has_chroma ? sampler->vk.ycbcr_conversion->state.chroma_filter :
-                            pCreateInfo->magFilter;
+         plane_has_chroma ? sampler->vk.ycbcr_conversion->state.chroma_filter : pCreateInfo->magFilter;
       const bool force_addr_rounding =
-            device->physical->instance->force_filter_addr_rounding;
+         device->physical->instance->force_filter_addr_rounding;
       const bool enable_min_filter_addr_rounding =
-            force_addr_rounding || min_filter != VK_FILTER_NEAREST;
+         force_addr_rounding || min_filter != VK_FILTER_NEAREST;
       const bool enable_mag_filter_addr_rounding =
-            force_addr_rounding || mag_filter != VK_FILTER_NEAREST;
+         force_addr_rounding || mag_filter != VK_FILTER_NEAREST;
       /* From Broadwell PRM, SAMPLER_STATE:
        *   "Mip Mode Filter must be set to MIPFILTER_NONE for Planar YUV surfaces."
        */
-      enum isl_format plane0_isl_format = sampler->vk.ycbcr_conversion ?
-         anv_get_format(device->physical, sampler->vk.format)->planes[0].isl_format :
-         ISL_FORMAT_UNSUPPORTED;
+      enum isl_format plane0_isl_format = sampler->vk.ycbcr_conversion ? anv_get_format(device->physical, sampler->vk.format)->planes[0].isl_format : ISL_FORMAT_UNSUPPORTED;
       const bool isl_format_is_planar_yuv =
          plane0_isl_format != ISL_FORMAT_UNSUPPORTED &&
          isl_format_is_yuv(plane0_isl_format) &&
          isl_format_is_planar(plane0_isl_format);
 
       const uint32_t mip_filter_mode =
-         isl_format_is_planar_yuv ?
-         MIPFILTER_NONE : vk_to_intel_mipmap_mode[pCreateInfo->mipmapMode];
+         isl_format_is_planar_yuv ? MIPFILTER_NONE : vk_to_intel_mipmap_mode[pCreateInfo->mipmapMode];
 
       struct GENX(SAMPLER_STATE) sampler_state = {
          .SamplerDisable = false,
@@ -1367,8 +1416,7 @@ VkResult genX(CreateSampler)(
          .ChromaKeyIndex = 0,
          .ChromaKeyMode = 0,
          .ShadowFunction =
-            vk_to_intel_shadow_compare_op[pCreateInfo->compareEnable ?
-                                        pCreateInfo->compareOp : VK_COMPARE_OP_NEVER],
+            vk_to_intel_shadow_compare_op[pCreateInfo->compareEnable ? pCreateInfo->compareOp : VK_COMPARE_OP_NEVER],
          .CubeSurfaceControlMode = seamless_cube ? OVERRIDE : PROGRAMMED,
 
          .LODClampMagnificationMode = MIPNONE,
@@ -1395,7 +1443,8 @@ VkResult genX(CreateSampler)(
       /* Pack a version of the SAMPLER_STATE without the border color. We'll
        * use it to store into the shader cache and also for hashing.
        */
-      GENX(SAMPLER_STATE_pack)(NULL, sampler->state_no_bc[p], &sampler_state);
+      GENX(SAMPLER_STATE_pack)
+      (NULL, sampler->state_no_bc[p], &sampler_state);
       _mesa_sha1_update(&ctx, sampler->state_no_bc[p], sizeof(sampler->state_no_bc[p]));
 
       /* Put border color after the hashing, we don't want the allocation
@@ -1403,7 +1452,8 @@ VkResult genX(CreateSampler)(
        * parameters to be hashed.
        */
       sampler_state.BorderColorPointer = border_color_offset;
-      GENX(SAMPLER_STATE_pack)(NULL, sampler->state[p], &sampler_state);
+      GENX(SAMPLER_STATE_pack)
+      (NULL, sampler->state[p], &sampler_state);
    }
 
    /* If we have bindless, allocate enough samplers.  We allocate 32 bytes
@@ -1453,7 +1503,8 @@ genX(emit_embedded_sampler)(struct anv_device *device,
       .BorderColorPointer = sampler->border_color_state.offset,
    };
    uint32_t dwords[GENX(SAMPLER_STATE_length)];
-   GENX(SAMPLER_STATE_pack)(NULL, dwords, &sampler_state);
+   GENX(SAMPLER_STATE_pack)
+   (NULL, dwords, &sampler_state);
 
    for (uint32_t i = 0; i < GENX(SAMPLER_STATE_length); i++) {
       ((uint32_t *)sampler->sampler_state.map)[i] =
@@ -1493,11 +1544,13 @@ genX(apply_task_urb_workaround)(struct anv_cmd_buffer *cmd_buffer)
 
    for (int i = 0; i <= MESA_SHADER_GEOMETRY; i++) {
 #if GFX_VER >= 12
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_URB_ALLOC_VS), urb) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_URB_ALLOC_VS), urb)
+      {
          urb._3DCommandSubOpcode += i;
       }
 #else
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_URB_VS), urb) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_URB_VS), urb)
+      {
          urb._3DCommandSubOpcode += i;
       }
 #endif
@@ -1507,10 +1560,9 @@ genX(apply_task_urb_workaround)(struct anv_cmd_buffer *cmd_buffer)
    anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_URB_ALLOC_TASK), zero);
 
    /* Issue 'nullprim' to commit the state. */
-   genx_batch_emit_pipe_control_write
-      (&cmd_buffer->batch, cmd_buffer->device->info,
-       cmd_buffer->state.current_pipeline,
-       WriteImmediateData, cmd_buffer->device->workaround_address, 0, 0);
+   genx_batch_emit_pipe_control_write(&cmd_buffer->batch, cmd_buffer->device->info,
+                                      cmd_buffer->state.current_pipeline,
+                                      WriteImmediateData, cmd_buffer->device->workaround_address, 0, 0);
 #endif
 }
 
@@ -1563,15 +1615,18 @@ genX(init_trtt_context_state)(struct anv_async_submit *submit)
    anv_batch_write_reg(batch, GENX(COMP_CTX0_TRTT_VA_RANGE), trtt_va_range)
       trtt_va_range.TRVABase = trva_base;
 #else
-   anv_batch_write_reg(batch, GENX(GFX_TRTT_VA_RANGE), trtt_va_range) {
+   anv_batch_write_reg(batch, GENX(GFX_TRTT_VA_RANGE), trtt_va_range)
+   {
       trtt_va_range.TRVAMaskValue = 0xF;
       trtt_va_range.TRVADataValue = 0xF;
    }
-   anv_batch_write_reg(batch, GENX(BLT_TRTT_VA_RANGE), trtt_va_range) {
+   anv_batch_write_reg(batch, GENX(BLT_TRTT_VA_RANGE), trtt_va_range)
+   {
       trtt_va_range.TRVAMaskValue = 0xF;
       trtt_va_range.TRVADataValue = 0xF;
    }
-   anv_batch_write_reg(batch, GENX(COMP_CTX0_TRTT_VA_RANGE), trtt_va_range) {
+   anv_batch_write_reg(batch, GENX(COMP_CTX0_TRTT_VA_RANGE), trtt_va_range)
+   {
       trtt_va_range.TRVAMaskValue = 0xF;
       trtt_va_range.TRVADataValue = 0xF;
    }
@@ -1589,7 +1644,7 @@ genX(init_trtt_context_state)(struct anv_async_submit *submit)
    if (queue->family->engine_class != INTEL_ENGINE_CLASS_COPY) {
       genx_batch_emit_pipe_control(batch, device->info, _3D,
                                    ANV_PIPE_CS_STALL_BIT |
-                                   ANV_PIPE_TLB_INVALIDATE_BIT);
+                                      ANV_PIPE_TLB_INVALIDATE_BIT);
    }
 #endif
    return VK_SUCCESS;

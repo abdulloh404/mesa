@@ -30,15 +30,15 @@
 #include "elk_fs.h"
 #include "elk_cfg.h"
 
-#define fsv_assert(assertion)                                           \
-   {                                                                    \
-      if (!(assertion)) {                                               \
-         fprintf(stderr, "ASSERT: Scalar %s validation failed!\n",      \
-                 _mesa_shader_stage_to_abbrev(stage));                  \
-         dump_instruction(inst, stderr);                                \
-         fprintf(stderr, "%s:%d: '%s' failed\n", __FILE__, __LINE__, #assertion);  \
-         abort();                                                       \
-      }                                                                 \
+#define fsv_assert(assertion)                                                     \
+   {                                                                              \
+      if (!(assertion)) {                                                         \
+         fprintf(stderr, "ASSERT: Scalar %s validation failed!\n",                \
+                 _mesa_shader_stage_to_abbrev(stage));                            \
+         dump_instruction(inst, stderr);                                          \
+         fprintf(stderr, "%s:%d: '%s' failed\n", __FILE__, __LINE__, #assertion); \
+         abort();                                                                 \
+      }                                                                           \
    }
 
 #define fsv_assert_eq(first, second)                                    \

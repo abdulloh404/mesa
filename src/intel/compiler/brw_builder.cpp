@@ -57,9 +57,9 @@ shuffle_src_to_dst(const brw_builder &bld,
 {
    if (brw_type_size_bytes(src.type) == brw_type_size_bytes(dst.type)) {
       assert(!regions_overlap(dst,
-         brw_type_size_bytes(dst.type) * bld.dispatch_width() * components,
-         offset(src, bld, first_component),
-         brw_type_size_bytes(src.type) * bld.dispatch_width() * components));
+                              brw_type_size_bytes(dst.type) * bld.dispatch_width() * components,
+                              offset(src, bld, first_component),
+                              brw_type_size_bytes(src.type) * bld.dispatch_width() * components));
       for (unsigned i = 0; i < components; i++) {
          bld.MOV(retype(offset(dst, bld, i), src.type),
                  offset(src, bld, i + first_component));
@@ -68,10 +68,10 @@ shuffle_src_to_dst(const brw_builder &bld,
       /* Source is shuffled into destination */
       unsigned size_ratio = brw_type_size_bytes(dst.type) / brw_type_size_bytes(src.type);
       assert(!regions_overlap(dst,
-         brw_type_size_bytes(dst.type) * bld.dispatch_width() *
-         DIV_ROUND_UP(components, size_ratio),
-         offset(src, bld, first_component),
-         brw_type_size_bytes(src.type) * bld.dispatch_width() * components));
+                              brw_type_size_bytes(dst.type) * bld.dispatch_width() *
+                                 DIV_ROUND_UP(components, size_ratio),
+                              offset(src, bld, first_component),
+                              brw_type_size_bytes(src.type) * bld.dispatch_width() * components));
 
       brw_reg_type shuffle_type =
          brw_type_with_size(BRW_TYPE_D, brw_type_size_bits(src.type));
@@ -86,11 +86,11 @@ shuffle_src_to_dst(const brw_builder &bld,
       /* Source is unshuffled into destination */
       unsigned size_ratio = brw_type_size_bytes(src.type) / brw_type_size_bytes(dst.type);
       assert(!regions_overlap(dst,
-         brw_type_size_bytes(dst.type) * bld.dispatch_width() * components,
-         offset(src, bld, first_component / size_ratio),
-         brw_type_size_bytes(src.type) * bld.dispatch_width() *
-         DIV_ROUND_UP(components + (first_component % size_ratio),
-                      size_ratio)));
+                              brw_type_size_bytes(dst.type) * bld.dispatch_width() * components,
+                              offset(src, bld, first_component / size_ratio),
+                              brw_type_size_bytes(src.type) * bld.dispatch_width() *
+                                 DIV_ROUND_UP(components + (first_component % size_ratio),
+                                              size_ratio)));
 
       brw_reg_type shuffle_type =
          brw_type_with_size(BRW_TYPE_D, brw_type_size_bits(dst.type));
@@ -166,7 +166,8 @@ brw_emit_predicate_on_sample_mask(const brw_builder &bld, brw_inst *inst)
       assert(sample_mask.file == ARF &&
              sample_mask.nr == brw_flag_subreg(subreg).nr &&
              sample_mask.subnr == brw_flag_subreg(
-                subreg + inst->group / 16).subnr);
+                                     subreg + inst->group / 16)
+                                     .subnr);
    } else {
       bld.uniform().MOV(brw_flag_subreg(subreg + inst->group / 16),
                         sample_mask);
@@ -187,7 +188,6 @@ brw_emit_predicate_on_sample_mask(const brw_builder &bld, brw_inst *inst)
       inst->predicate_inverse = false;
    }
 }
-
 
 brw_reg
 brw_fetch_payload_reg(const brw_builder &bld, uint8_t regs[2],
@@ -245,12 +245,11 @@ brw_fetch_barycentric_reg(const brw_builder &bld, uint8_t regs[2])
 
 void
 brw_check_dynamic_msaa_flag(const brw_builder &bld,
-                        const struct brw_wm_prog_data *wm_prog_data,
-                        enum intel_msaa_flags flag)
+                            const struct brw_wm_prog_data *wm_prog_data,
+                            enum intel_msaa_flags flag)
 {
    brw_inst *inst = bld.AND(bld.null_reg_ud(),
                             brw_dynamic_msaa_flags(wm_prog_data),
                             brw_imm_ud(flag));
    inst->conditional_mod = BRW_CONDITIONAL_NZ;
 }
-

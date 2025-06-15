@@ -36,8 +36,9 @@
 
 #include "ds/intel_tracepoints.h"
 
-static void blorp_measure_start(struct blorp_batch *_batch,
-                                const struct blorp_params *params)
+static void
+blorp_measure_start(struct blorp_batch *_batch,
+                    const struct blorp_params *params)
 {
    struct anv_cmd_buffer *cmd_buffer = _batch->driver_batch;
    trace_intel_begin_blorp(&cmd_buffer->trace);
@@ -46,8 +47,9 @@ static void blorp_measure_start(struct blorp_batch *_batch,
                         NULL, 0);
 }
 
-static void blorp_measure_end(struct blorp_batch *_batch,
-                              const struct blorp_params *params)
+static void
+blorp_measure_end(struct blorp_batch *_batch,
+                  const struct blorp_params *params)
 {
    struct anv_cmd_buffer *cmd_buffer = _batch->driver_batch;
    trace_intel_end_blorp(&cmd_buffer->trace,
@@ -112,7 +114,7 @@ static struct blorp_address
 blorp_get_surface_base_address(struct blorp_batch *batch)
 {
    struct anv_cmd_buffer *cmd_buffer = batch->driver_batch;
-   return (struct blorp_address) {
+   return (struct blorp_address){
       .buffer = cmd_buffer->device->surface_state_pool.block_pool.bo,
       .offset = 0,
    };
@@ -195,7 +197,7 @@ blorp_alloc_vertex_buffer(struct blorp_batch *batch, uint32_t size,
    struct anv_state vb_state =
       anv_cmd_buffer_alloc_dynamic_state(cmd_buffer, size, 64);
 
-   *addr = (struct blorp_address) {
+   *addr = (struct blorp_address){
       .buffer = cmd_buffer->device->dynamic_state_pool.block_pool.bo,
       .offset = vb_state.offset,
       .mocs = isl_mocs(&cmd_buffer->device->isl_dev,
@@ -237,7 +239,7 @@ blorp_get_workaround_address(struct blorp_batch *batch)
 {
    struct anv_cmd_buffer *cmd_buffer = batch->driver_batch;
 
-   return (struct blorp_address) {
+   return (struct blorp_address){
       .buffer = cmd_buffer->device->workaround_address.bo,
       .offset = cmd_buffer->device->workaround_address.offset,
    };

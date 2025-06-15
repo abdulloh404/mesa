@@ -88,7 +88,7 @@ xe_gem_read_correlate_cpu_gpu_timestamp(int fd,
    engine_cycles.clockid = cpu_clock_id;
 
    if (intel_ioctl(fd, DRM_IOCTL_XE_DEVICE_QUERY, &query))
-         return false;
+      return false;
 
    *cpu_timestamp = engine_cycles.cpu_timestamp;
    *gpu_timestamp = engine_cycles.engine_cycles;

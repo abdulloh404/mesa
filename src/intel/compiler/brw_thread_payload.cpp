@@ -42,7 +42,7 @@ brw_tcs_thread_payload::brw_tcs_thread_payload(const brw_shader &v)
 {
    struct brw_vue_prog_data *vue_prog_data = brw_vue_prog_data(v.prog_data);
    struct brw_tcs_prog_data *tcs_prog_data = brw_tcs_prog_data(v.prog_data);
-   struct brw_tcs_prog_key *tcs_key = (struct brw_tcs_prog_key *) v.key;
+   struct brw_tcs_prog_key *tcs_key = (struct brw_tcs_prog_key *)v.key;
 
    if (vue_prog_data->dispatch_mode == INTEL_DISPATCH_MODE_TCS_SINGLE_PATCH) {
       patch_urb_output = brw_ud1_grf(0, 0);
@@ -110,7 +110,7 @@ brw_gs_thread_payload::brw_gs_thread_payload(brw_shader &v)
    /* R1: output URB handles. */
    urb_handles = bld.vgrf(BRW_TYPE_UD);
    bld.AND(urb_handles, brw_ud8_grf(r, 0),
-         v.devinfo->ver >= 20 ? brw_imm_ud(0xFFFFFF) : brw_imm_ud(0xFFFF));
+           v.devinfo->ver >= 20 ? brw_imm_ud(0xFFFFFF) : brw_imm_ud(0xFFFF));
 
    /* R1: Instance ID stored in bits 31:27 */
    instance_id = bld.vgrf(BRW_TYPE_UD);
@@ -333,18 +333,18 @@ setup_fs_payload_gfx9(brw_fs_thread_payload &payload,
 }
 
 brw_fs_thread_payload::brw_fs_thread_payload(const brw_shader &v,
-                                     bool &source_depth_to_render_target)
-  : subspan_coord_reg(),
-    source_depth_reg(),
-    source_w_reg(),
-    aa_dest_stencil_reg(),
-    sample_pos_reg(),
-    sample_mask_in_reg(),
-    barycentric_coord_reg(),
-    depth_w_coef_reg(),
-    pc_bary_coef_reg(),
-    npc_bary_coef_reg(),
-    sample_offsets_reg()
+                                             bool &source_depth_to_render_target)
+    : subspan_coord_reg(),
+      source_depth_reg(),
+      source_w_reg(),
+      aa_dest_stencil_reg(),
+      sample_pos_reg(),
+      sample_mask_in_reg(),
+      barycentric_coord_reg(),
+      depth_w_coef_reg(),
+      pc_bary_coef_reg(),
+      npc_bary_coef_reg(),
+      sample_offsets_reg()
 {
    if (v.devinfo->ver >= 20)
       setup_fs_payload_gfx20(*this, v, source_depth_to_render_target);
@@ -394,7 +394,7 @@ brw_cs_thread_payload::brw_cs_thread_payload(const brw_shader &v)
 
 void
 brw_cs_thread_payload::load_subgroup_id(const brw_builder &bld,
-                                    brw_reg &dest) const
+                                        brw_reg &dest) const
 {
    auto devinfo = bld.shader->devinfo;
    dest = retype(dest, BRW_TYPE_UD);
@@ -412,7 +412,7 @@ brw_cs_thread_payload::load_subgroup_id(const brw_builder &bld,
 }
 
 brw_task_mesh_thread_payload::brw_task_mesh_thread_payload(brw_shader &v)
-   : brw_cs_thread_payload(v)
+    : brw_cs_thread_payload(v)
 {
    /* Task and Mesh Shader Payloads (SIMD8 and SIMD16)
     *

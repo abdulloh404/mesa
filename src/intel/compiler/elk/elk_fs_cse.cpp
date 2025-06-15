@@ -43,7 +43,7 @@ struct aeb_entry : public exec_node {
    /** The temporary where the value is stored. */
    elk_fs_reg tmp;
 };
-}
+} // namespace
 
 static bool
 is_expression(const elk_fs_visitor *v, const elk_fs_inst *const inst)
@@ -110,7 +110,7 @@ is_expression(const elk_fs_visitor *v, const elk_fs_inst *const inst)
       return !is_coalescing_payload(v->alloc, inst);
    default:
       return inst->is_send_from_grf() && !inst->has_side_effects() &&
-         !inst->is_volatile();
+             !inst->is_volatile();
    }
 }
 
@@ -211,7 +211,7 @@ create_copy_instr(const fs_builder &bld, elk_fs_inst *inst, elk_fs_reg src, bool
    if (inst->opcode == ELK_SHADER_OPCODE_LOAD_PAYLOAD) {
       assert(src.file == VGRF);
       elk_fs_reg *payload = ralloc_array(bld.shader->mem_ctx, elk_fs_reg,
-                                     inst->sources);
+                                         inst->sources);
       for (int i = 0; i < inst->header_size; i++) {
          payload[i] = src;
          src.offset += REG_SIZE;
@@ -250,16 +250,15 @@ elk_fs_visitor::opt_cse_local(const fs_live_variables &live, elk_bblock_t *block
 
    void *cse_ctx = ralloc_context(NULL);
 
-   foreach_inst_in_block(elk_fs_inst, inst, block) {
+   foreach_inst_in_block (elk_fs_inst, inst, block) {
       /* Skip some cases. */
       if (is_expression(this, inst) && !inst->is_partial_write() &&
           ((inst->dst.file != ARF && inst->dst.file != FIXED_GRF) ||
-           inst->dst.is_null()))
-      {
+           inst->dst.is_null())) {
          bool found = false;
          bool negate = false;
 
-         foreach_in_list_use_after(aeb_entry, entry, &aeb) {
+         foreach_in_list_use_after (aeb_entry, entry, &aeb) {
             /* Match current instruction's expression against those in AEB. */
             if (!(entry->generator->dst.is_null() && !inst->dst.is_null()) &&
                 instructions_match(inst, entry->generator, &negate)) {
@@ -287,11 +286,11 @@ elk_fs_visitor::opt_cse_local(const fs_live_variables &live, elk_bblock_t *block
             bool no_existing_temp = entry->tmp.file == BAD_FILE;
             if (no_existing_temp && !entry->generator->dst.is_null()) {
                const fs_builder ibld = fs_builder(this, block, entry->generator)
-                                       .at(block, entry->generator->next);
+                                          .at(block, entry->generator->next);
                int written = regs_written(entry->generator);
 
                entry->tmp = elk_fs_reg(VGRF, alloc.allocate(written),
-                                   entry->generator->dst.type);
+                                       entry->generator->dst.type);
 
                create_copy_instr(ibld, entry->generator, entry->tmp, false);
 
@@ -328,7 +327,7 @@ elk_fs_visitor::opt_cse_local(const fs_live_variables &live, elk_bblock_t *block
           inst->opcode == ELK_SHADER_OPCODE_HALT_TARGET)
          aeb.make_empty();
 
-      foreach_in_list_safe(aeb_entry, entry, &aeb) {
+      foreach_in_list_safe (aeb_entry, entry, &aeb) {
          /* Kill all AEB entries that write a different value to or read from
           * the flag register if we just wrote it.
           */

@@ -38,9 +38,9 @@ intel_calculate_tile_cache_size(const struct intel_device_info *devinfo,
                                 const struct intel_l3_config *cfg)
 {
    const unsigned tc_l3_partition_size = 1024 * 8 *
-      intel_get_l3_partition_size(devinfo, cfg, INTEL_L3P_TC);
+                                         intel_get_l3_partition_size(devinfo, cfg, INTEL_L3P_TC);
    const unsigned all_l3_partition_size = 1024 * 8 *
-      intel_get_l3_partition_size(devinfo, cfg, INTEL_L3P_ALL);
+                                          intel_get_l3_partition_size(devinfo, cfg, INTEL_L3P_ALL);
    /* Target half of the total L3 space as simple heuristic, could be
     * improved by adjusting the target dynamically.
     */
@@ -51,8 +51,7 @@ intel_calculate_tile_cache_size(const struct intel_device_info *devinfo,
     *
     * XXX - Note that this assumes TBIMR in pixel hashing mode is in use.
     */
-   const unsigned tile_cache_size = tc_l3_partition_size ? tc_l3_partition_size :
-                                    target_all_l3_partition_size;
+   const unsigned tile_cache_size = tc_l3_partition_size ? tc_l3_partition_size : target_all_l3_partition_size;
    assert(tile_cache_size > 0);
    return tile_cache_size;
 }
@@ -154,7 +153,7 @@ intel_calculate_tile_dimensions(const struct intel_device_info *devinfo,
     * opposite "minor" direction.
     */
    const unsigned min_major = MAX3(1, floorf(base_major),
-				   tile_surf / MIN2(fb_block_width, fb_block_height));
+                                   tile_surf / MIN2(fb_block_width, fb_block_height));
    /* Stop search at a an aspect ratio of approximately 2 (A major
     * axis equal to 'base_major * M_SQRT2' would give an aspect ratio
     * of exactly 2 if it was a valid integer number).  Aspect ratios
@@ -196,9 +195,7 @@ intel_calculate_tile_dimensions(const struct intel_device_info *devinfo,
        * Y-major search -- If the Y-major solution cannot be improved
        * either the search will be terminated.
        */
-      const unsigned delta_x = horiz_tiles_x == 1 ? INT_MAX :
-         DIV_ROUND_UP(fb_block_width - major * (horiz_tiles_x - 1),
-                      horiz_tiles_x - 1);
+      const unsigned delta_x = horiz_tiles_x == 1 ? INT_MAX : DIV_ROUND_UP(fb_block_width - major * (horiz_tiles_x - 1), horiz_tiles_x - 1);
 
       /* Update the best known solution with the present X-major one
        * if it's allowed by the hardware and requires a lower total
@@ -222,16 +219,14 @@ intel_calculate_tile_dimensions(const struct intel_device_info *devinfo,
        */
       const unsigned horiz_tiles_y = DIV_ROUND_UP(fb_block_width, minor);
       const unsigned vert_tiles_y = DIV_ROUND_UP(fb_block_height, major);
-      const unsigned count_y =  horiz_tiles_y * vert_tiles_y;
+      const unsigned count_y = horiz_tiles_y * vert_tiles_y;
 
       /* Calculate the number of blocks we need to add to the major
        * axis for the number of Y-major tile rows (vert_tiles_y) to
        * drop by one.  Analogous to the delta_x described above after
        * a flip of the X and Y axes.
        */
-      const unsigned delta_y = vert_tiles_y == 1 ? INT_MAX :
-         DIV_ROUND_UP(fb_block_height - major * (vert_tiles_y - 1),
-                      vert_tiles_y - 1);
+      const unsigned delta_y = vert_tiles_y == 1 ? INT_MAX : DIV_ROUND_UP(fb_block_height - major * (vert_tiles_y - 1), vert_tiles_y - 1);
 
       /* Update the best known solution with the present Y-major one
        * if it's allowed by the hardware and requires a lower total

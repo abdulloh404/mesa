@@ -103,7 +103,7 @@ intel_nir_clamp_image_1d_2d_array_sizes_instr(nir_builder *b,
          nir_def *null_or_size[2] = {
             nir_imm_int(b, 0),
             nir_imax(b, nir_channel(b, image_size, i),
-                         nir_imm_int(b, 1)),
+                     nir_imm_int(b, 1)),
          };
          nir_def *vec2_null_or_size = nir_vec(b, null_or_size, 2);
 
@@ -114,8 +114,8 @@ intel_nir_clamp_image_1d_2d_array_sizes_instr(nir_builder *b,
           */
          components[i] =
             nir_vector_extract(b, vec2_null_or_size,
-                                   nir_imin(b, or_components,
-                                                nir_imm_int(b, 1)));
+                               nir_imin(b, or_components,
+                                        nir_imm_int(b, 1)));
       } else {
          components[i] = nir_channel(b, image_size, i);
          or_components = nir_ior(b, components[i], or_components);
@@ -127,8 +127,8 @@ intel_nir_clamp_image_1d_2d_array_sizes_instr(nir_builder *b,
    b->cursor = nir_after_instr(instr);
 
    nir_def_rewrite_uses_after(image_size,
-                                  image_size_replacement,
-                                  image_size_replacement->parent_instr);
+                              image_size_replacement,
+                              image_size_replacement->parent_instr);
 
    return true;
 }

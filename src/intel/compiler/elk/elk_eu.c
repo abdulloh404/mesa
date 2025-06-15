@@ -24,10 +24,10 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #include <sys/stat.h>
 #include <fcntl.h>
@@ -121,8 +121,8 @@ elk_swizzle_immediate(enum elk_reg_type type, uint32_t x, unsigned swz)
           * discard any undesired L/MSBs, then shift it right into component i.
           */
          y |= x >> imm_shift(type, (i & ~3) + ELK_GET_SWZ(swz, i & 3))
-                << imm_shift(type, ~0u)
-                >> imm_shift(type, ~0u - i);
+                      << imm_shift(type, ~0u) >>
+              imm_shift(type, ~0u - i);
       }
 
       return y;
@@ -155,30 +155,34 @@ elk_set_default_exec_size(struct elk_codegen *p, unsigned value)
    p->current->exec_size = value;
 }
 
-void elk_set_default_predicate_control(struct elk_codegen *p, enum elk_predicate pc)
+void
+elk_set_default_predicate_control(struct elk_codegen *p, enum elk_predicate pc)
 {
    p->current->predicate = pc;
 }
 
-void elk_set_default_predicate_inverse(struct elk_codegen *p, bool predicate_inverse)
+void
+elk_set_default_predicate_inverse(struct elk_codegen *p, bool predicate_inverse)
 {
    p->current->pred_inv = predicate_inverse;
 }
 
-void elk_set_default_flag_reg(struct elk_codegen *p, int reg, int subreg)
+void
+elk_set_default_flag_reg(struct elk_codegen *p, int reg, int subreg)
 {
    assert(subreg < 2);
    p->current->flag_subreg = reg * 2 + subreg;
 }
 
-void elk_set_default_access_mode( struct elk_codegen *p, unsigned access_mode )
+void
+elk_set_default_access_mode(struct elk_codegen *p, unsigned access_mode)
 {
    p->current->access_mode = access_mode;
 }
 
 void
 elk_set_default_compression_control(struct elk_codegen *p,
-			    enum elk_compression compression_control)
+                                    enum elk_compression compression_control)
 {
    switch (compression_control) {
    case ELK_COMPRESSION_NONE:
@@ -227,8 +231,7 @@ elk_inst_set_compression(const struct intel_device_info *devinfo,
        */
       if (on)
          elk_inst_set_qtr_control(devinfo, inst, ELK_COMPRESSION_COMPRESSED);
-      else if (elk_inst_qtr_control(devinfo, inst)
-               == ELK_COMPRESSION_COMPRESSED)
+      else if (elk_inst_qtr_control(devinfo, inst) == ELK_COMPRESSION_COMPRESSED)
          elk_inst_set_qtr_control(devinfo, inst, ELK_COMPRESSION_NONE);
    }
 }
@@ -276,34 +279,38 @@ elk_set_default_group(struct elk_codegen *p, unsigned group)
    p->current->group = group;
 }
 
-void elk_set_default_mask_control( struct elk_codegen *p, unsigned value )
+void
+elk_set_default_mask_control(struct elk_codegen *p, unsigned value)
 {
    p->current->mask_control = value;
 }
 
-void elk_set_default_saturate( struct elk_codegen *p, bool enable )
+void
+elk_set_default_saturate(struct elk_codegen *p, bool enable)
 {
    p->current->saturate = enable;
 }
 
-void elk_set_default_acc_write_control(struct elk_codegen *p, unsigned value)
+void
+elk_set_default_acc_write_control(struct elk_codegen *p, unsigned value)
 {
    p->current->acc_wr_control = value;
 }
 
-void elk_push_insn_state( struct elk_codegen *p )
+void
+elk_push_insn_state(struct elk_codegen *p)
 {
-   assert(p->current != &p->stack[ELK_EU_MAX_INSN_STACK-1]);
+   assert(p->current != &p->stack[ELK_EU_MAX_INSN_STACK - 1]);
    *(p->current + 1) = *p->current;
    p->current++;
 }
 
-void elk_pop_insn_state( struct elk_codegen *p )
+void
+elk_pop_insn_state(struct elk_codegen *p)
 {
    assert(p->current != p->stack);
    p->current--;
 }
-
 
 /***********************************************************************
  */
@@ -347,9 +354,9 @@ elk_init_codegen(const struct elk_isa_info *isa,
    p->if_depth_in_loop = rzalloc_array(mem_ctx, int, p->loop_stack_array_size);
 }
 
-
-const unsigned *elk_get_program( struct elk_codegen *p,
-			       unsigned *sz )
+const unsigned *
+elk_get_program(struct elk_codegen *p,
+                unsigned *sz)
 {
    *sz = p->next_insn_offset;
    return (const unsigned *)p->store;
@@ -364,13 +371,15 @@ elk_get_shader_relocs(struct elk_codegen *p, unsigned *num_relocs)
 
 DEBUG_GET_ONCE_OPTION(shader_bin_dump_path, "INTEL_SHADER_BIN_DUMP_PATH", NULL);
 
-bool elk_should_dump_shader_bin(void)
+bool
+elk_should_dump_shader_bin(void)
 {
    return debug_get_option_shader_bin_dump_path() != NULL;
 }
 
-void elk_dump_shader_bin(void *assembly, int start_offset, int end_offset,
-                         const char *identifier)
+void
+elk_dump_shader_bin(void *assembly, int start_offset, int end_offset,
+                    const char *identifier)
 {
    char *name = ralloc_asprintf(NULL, "%s/%s.bin",
                                 debug_get_option_shader_bin_dump_path(),
@@ -406,8 +415,9 @@ void elk_dump_shader_bin(void *assembly, int start_offset, int end_offset,
    close(fd);
 }
 
-bool elk_try_override_assembly(struct elk_codegen *p, int start_offset,
-                               const char *identifier)
+bool
+elk_try_override_assembly(struct elk_codegen *p, int start_offset,
+                          const char *identifier)
 {
    const char *read_path = getenv("INTEL_SHADER_ASM_READ_PATH");
    if (!read_path) {
@@ -457,8 +467,7 @@ elk_find_label(const struct elk_label *root, int offset)
 {
    const struct elk_label *curr = root;
 
-   if (curr != NULL)
-   {
+   if (curr != NULL) {
       do {
          if (curr->offset == offset)
             return curr;
@@ -511,7 +520,7 @@ elk_label_assembly(const struct elk_isa_info *isa,
    int to_bytes_scale = sizeof(elk_inst) / elk_jump_scale(devinfo);
 
    for (int offset = start; offset < end;) {
-      const elk_inst *inst = (const elk_inst *) ((const char *) assembly + offset);
+      const elk_inst *inst = (const elk_inst *)((const char *)assembly + offset);
       elk_inst uncompacted;
 
       bool is_compact = elk_inst_cmpt_control(devinfo, inst);
@@ -525,9 +534,9 @@ elk_label_assembly(const struct elk_isa_info *isa,
       if (elk_has_uip(devinfo, elk_inst_opcode(isa, inst))) {
          /* Instructions that have UIP also have JIP. */
          elk_create_label(&root_label,
-            offset + elk_inst_uip(devinfo, inst) * to_bytes_scale, mem_ctx);
+                          offset + elk_inst_uip(devinfo, inst) * to_bytes_scale, mem_ctx);
          elk_create_label(&root_label,
-            offset + elk_inst_jip(devinfo, inst) * to_bytes_scale, mem_ctx);
+                          offset + elk_inst_jip(devinfo, inst) * to_bytes_scale, mem_ctx);
       } else if (elk_has_jip(devinfo, elk_inst_opcode(isa, inst))) {
          int jip;
          if (devinfo->ver >= 7) {
@@ -576,10 +585,10 @@ elk_disassemble(const struct elk_isa_info *isa,
       elk_inst uncompacted;
 
       if (root_label != NULL) {
-        const struct elk_label *label = elk_find_label(root_label, offset);
-        if (label != NULL) {
-           fprintf(out, "\nLABEL%d:\n", label->number);
-        }
+         const struct elk_label *label = elk_find_label(root_label, offset);
+         if (label != NULL) {
+            fprintf(out, "\nLABEL%d:\n", label->number);
+         }
       }
 
       bool compacted = elk_inst_cmpt_control(devinfo, insn);
@@ -589,9 +598,9 @@ elk_disassemble(const struct elk_isa_info *isa,
       if (compacted) {
          elk_compact_inst *compacted = (elk_compact_inst *)insn;
          if (dump_hex) {
-            unsigned char * insn_ptr = ((unsigned char *)&insn[0]);
+            unsigned char *insn_ptr = ((unsigned char *)&insn[0]);
             const unsigned int blank_spaces = 24;
-            for (int i = 0 ; i < 8; i = i + 4) {
+            for (int i = 0; i < 8; i = i + 4) {
                fprintf(out, "%02x %02x %02x %02x ",
                        insn_ptr[i],
                        insn_ptr[i + 1],
@@ -608,8 +617,8 @@ elk_disassemble(const struct elk_isa_info *isa,
          insn = &uncompacted;
       } else {
          if (dump_hex) {
-            unsigned char * insn_ptr = ((unsigned char *)&insn[0]);
-            for (int i = 0 ; i < 16; i = i + 4) {
+            unsigned char *insn_ptr = ((unsigned char *)&insn[0]);
+            for (int i = 0; i < 16; i = i + 4) {
                fprintf(out, "%02x %02x %02x %02x ",
                        insn_ptr[i],
                        insn_ptr[i + 1],
@@ -631,105 +640,104 @@ elk_disassemble(const struct elk_isa_info *isa,
 
 static const struct elk_opcode_desc opcode_descs[] = {
    /* IR,                 HW,  name,      nsrc, ndst, gfx_vers */
-   { ELK_OPCODE_ILLEGAL,  0,   "illegal", 0,    0,    GFX_ALL },
-   { ELK_OPCODE_MOV,      1,   "mov",     1,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_MOV,      97,  "mov",     1,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_SEL,      2,   "sel",     2,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_SEL,      98,  "sel",     2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_MOVI,     3,   "movi",    2,    1,    GFX_GE(GFX45) & GFX_LT(GFX12) },
-   { ELK_OPCODE_MOVI,     99,  "movi",    2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_NOT,      4,   "not",     1,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_NOT,      100, "not",     1,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_AND,      5,   "and",     2,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_AND,      101, "and",     2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_OR,       6,   "or",      2,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_OR,       102, "or",      2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_XOR,      7,   "xor",     2,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_XOR,      103, "xor",     2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_SHR,      8,   "shr",     2,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_SHR,      104, "shr",     2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_SHL,      9,   "shl",     2,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_SHL,      105, "shl",     2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_DIM,      10,  "dim",     1,    1,    GFX75 },
-   { ELK_OPCODE_SMOV,     10,  "smov",    0,    0,    GFX_GE(GFX8) & GFX_LT(GFX12) },
-   { ELK_OPCODE_SMOV,     106, "smov",    0,    0,    GFX_GE(GFX12) },
-   { ELK_OPCODE_ASR,      12,  "asr",     2,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_ASR,      108, "asr",     2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_CMP,      16,  "cmp",     2,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_CMP,      112, "cmp",     2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_CMPN,     17,  "cmpn",    2,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_CMPN,     113, "cmpn",    2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_CSEL,     18,  "csel",    3,    1,    GFX_GE(GFX8) & GFX_LT(GFX12) },
-   { ELK_OPCODE_CSEL,     114, "csel",    3,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_F32TO16,  19,  "f32to16", 1,    1,    GFX7 | GFX75 },
-   { ELK_OPCODE_F16TO32,  20,  "f16to32", 1,    1,    GFX7 | GFX75 },
-   { ELK_OPCODE_BFREV,    23,  "bfrev",   1,    1,    GFX_GE(GFX7) & GFX_LT(GFX12) },
-   { ELK_OPCODE_BFREV,    119, "bfrev",   1,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_BFE,      24,  "bfe",     3,    1,    GFX_GE(GFX7) & GFX_LT(GFX12) },
-   { ELK_OPCODE_BFE,      120, "bfe",     3,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_BFI1,     25,  "bfi1",    2,    1,    GFX_GE(GFX7) & GFX_LT(GFX12) },
-   { ELK_OPCODE_BFI1,     121, "bfi1",    2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_BFI2,     26,  "bfi2",    3,    1,    GFX_GE(GFX7) & GFX_LT(GFX12) },
-   { ELK_OPCODE_BFI2,     122, "bfi2",    3,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_JMPI,     32,  "jmpi",    0,    0,    GFX_ALL },
-   { ELK_OPCODE_BRD,      33,  "brd",     0,    0,    GFX_GE(GFX7) },
-   { ELK_OPCODE_IF,       34,  "if",      0,    0,    GFX_ALL },
-   { ELK_OPCODE_IFF,      35,  "iff",     0,    0,    GFX_LE(GFX5) },
-   { ELK_OPCODE_BRC,      35,  "brc",     0,    0,    GFX_GE(GFX7) },
-   { ELK_OPCODE_ELSE,     36,  "else",    0,    0,    GFX_ALL },
-   { ELK_OPCODE_ENDIF,    37,  "endif",   0,    0,    GFX_ALL },
-   { ELK_OPCODE_DO,       38,  "do",      0,    0,    GFX_LE(GFX5) },
-   { ELK_OPCODE_CASE,     38,  "case",    0,    0,    GFX6 },
-   { ELK_OPCODE_WHILE,    39,  "while",   0,    0,    GFX_ALL },
-   { ELK_OPCODE_BREAK,    40,  "break",   0,    0,    GFX_ALL },
-   { ELK_OPCODE_CONTINUE, 41,  "cont",    0,    0,    GFX_ALL },
-   { ELK_OPCODE_HALT,     42,  "halt",    0,    0,    GFX_ALL },
-   { ELK_OPCODE_CALLA,    43,  "calla",   0,    0,    GFX_GE(GFX75) },
-   { ELK_OPCODE_MSAVE,    44,  "msave",   0,    0,    GFX_LE(GFX5) },
-   { ELK_OPCODE_CALL,     44,  "call",    0,    0,    GFX_GE(GFX6) },
-   { ELK_OPCODE_MREST,    45,  "mrest",   0,    0,    GFX_LE(GFX5) },
-   { ELK_OPCODE_RET,      45,  "ret",     0,    0,    GFX_GE(GFX6) },
-   { ELK_OPCODE_PUSH,     46,  "push",    0,    0,    GFX_LE(GFX5) },
-   { ELK_OPCODE_FORK,     46,  "fork",    0,    0,    GFX6 },
-   { ELK_OPCODE_GOTO,     46,  "goto",    0,    0,    GFX_GE(GFX8) },
-   { ELK_OPCODE_POP,      47,  "pop",     2,    0,    GFX_LE(GFX5) },
-   { ELK_OPCODE_WAIT,     48,  "wait",    0,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_SEND,     49,  "send",    1,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_SENDC,    50,  "sendc",   1,    1,    GFX_LT(GFX12) },
-   { ELK_OPCODE_SEND,     49,  "send",    2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_SENDC,    50,  "sendc",   2,    1,    GFX_GE(GFX12) },
-   { ELK_OPCODE_MATH,     56,  "math",    2,    1,    GFX_GE(GFX6) },
-   { ELK_OPCODE_ADD,      64,  "add",     2,    1,    GFX_ALL },
-   { ELK_OPCODE_MUL,      65,  "mul",     2,    1,    GFX_ALL },
-   { ELK_OPCODE_AVG,      66,  "avg",     2,    1,    GFX_ALL },
-   { ELK_OPCODE_FRC,      67,  "frc",     1,    1,    GFX_ALL },
-   { ELK_OPCODE_RNDU,     68,  "rndu",    1,    1,    GFX_ALL },
-   { ELK_OPCODE_RNDD,     69,  "rndd",    1,    1,    GFX_ALL },
-   { ELK_OPCODE_RNDE,     70,  "rnde",    1,    1,    GFX_ALL },
-   { ELK_OPCODE_RNDZ,     71,  "rndz",    1,    1,    GFX_ALL },
-   { ELK_OPCODE_MAC,      72,  "mac",     2,    1,    GFX_ALL },
-   { ELK_OPCODE_MACH,     73,  "mach",    2,    1,    GFX_ALL },
-   { ELK_OPCODE_LZD,      74,  "lzd",     1,    1,    GFX_ALL },
-   { ELK_OPCODE_FBH,      75,  "fbh",     1,    1,    GFX_GE(GFX7) },
-   { ELK_OPCODE_FBL,      76,  "fbl",     1,    1,    GFX_GE(GFX7) },
-   { ELK_OPCODE_CBIT,     77,  "cbit",    1,    1,    GFX_GE(GFX7) },
-   { ELK_OPCODE_ADDC,     78,  "addc",    2,    1,    GFX_GE(GFX7) },
-   { ELK_OPCODE_SUBB,     79,  "subb",    2,    1,    GFX_GE(GFX7) },
-   { ELK_OPCODE_SAD2,     80,  "sad2",    2,    1,    GFX_ALL },
-   { ELK_OPCODE_SADA2,    81,  "sada2",   2,    1,    GFX_ALL },
-   { ELK_OPCODE_DP4,      84,  "dp4",     2,    1,    GFX_LT(GFX11) },
-   { ELK_OPCODE_DPH,      85,  "dph",     2,    1,    GFX_LT(GFX11) },
-   { ELK_OPCODE_DP3,      86,  "dp3",     2,    1,    GFX_LT(GFX11) },
-   { ELK_OPCODE_DP2,      87,  "dp2",     2,    1,    GFX_LT(GFX11) },
-   { ELK_OPCODE_LINE,     89,  "line",    2,    1,    GFX_LE(GFX10) },
-   { ELK_OPCODE_PLN,      90,  "pln",     2,    1,    GFX_GE(GFX45) & GFX_LE(GFX10) },
-   { ELK_OPCODE_MAD,      91,  "mad",     3,    1,    GFX_GE(GFX6) },
-   { ELK_OPCODE_LRP,      92,  "lrp",     3,    1,    GFX_GE(GFX6) & GFX_LE(GFX10) },
-   { ELK_OPCODE_MADM,     93,  "madm",    3,    1,    GFX_GE(GFX8) },
-   { ELK_OPCODE_NENOP,    125, "nenop",   0,    0,    GFX45 },
-   { ELK_OPCODE_NOP,      126, "nop",     0,    0,    GFX_LT(GFX12) },
-   { ELK_OPCODE_NOP,      96,  "nop",     0,    0,    GFX_GE(GFX12) }
-};
+   {ELK_OPCODE_ILLEGAL, 0, "illegal", 0, 0, GFX_ALL},
+   {ELK_OPCODE_MOV, 1, "mov", 1, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_MOV, 97, "mov", 1, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_SEL, 2, "sel", 2, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_SEL, 98, "sel", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_MOVI, 3, "movi", 2, 1, GFX_GE(GFX45) & GFX_LT(GFX12)},
+   {ELK_OPCODE_MOVI, 99, "movi", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_NOT, 4, "not", 1, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_NOT, 100, "not", 1, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_AND, 5, "and", 2, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_AND, 101, "and", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_OR, 6, "or", 2, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_OR, 102, "or", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_XOR, 7, "xor", 2, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_XOR, 103, "xor", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_SHR, 8, "shr", 2, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_SHR, 104, "shr", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_SHL, 9, "shl", 2, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_SHL, 105, "shl", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_DIM, 10, "dim", 1, 1, GFX75},
+   {ELK_OPCODE_SMOV, 10, "smov", 0, 0, GFX_GE(GFX8) & GFX_LT(GFX12)},
+   {ELK_OPCODE_SMOV, 106, "smov", 0, 0, GFX_GE(GFX12)},
+   {ELK_OPCODE_ASR, 12, "asr", 2, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_ASR, 108, "asr", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_CMP, 16, "cmp", 2, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_CMP, 112, "cmp", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_CMPN, 17, "cmpn", 2, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_CMPN, 113, "cmpn", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_CSEL, 18, "csel", 3, 1, GFX_GE(GFX8) & GFX_LT(GFX12)},
+   {ELK_OPCODE_CSEL, 114, "csel", 3, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_F32TO16, 19, "f32to16", 1, 1, GFX7 | GFX75},
+   {ELK_OPCODE_F16TO32, 20, "f16to32", 1, 1, GFX7 | GFX75},
+   {ELK_OPCODE_BFREV, 23, "bfrev", 1, 1, GFX_GE(GFX7) & GFX_LT(GFX12)},
+   {ELK_OPCODE_BFREV, 119, "bfrev", 1, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_BFE, 24, "bfe", 3, 1, GFX_GE(GFX7) & GFX_LT(GFX12)},
+   {ELK_OPCODE_BFE, 120, "bfe", 3, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_BFI1, 25, "bfi1", 2, 1, GFX_GE(GFX7) & GFX_LT(GFX12)},
+   {ELK_OPCODE_BFI1, 121, "bfi1", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_BFI2, 26, "bfi2", 3, 1, GFX_GE(GFX7) & GFX_LT(GFX12)},
+   {ELK_OPCODE_BFI2, 122, "bfi2", 3, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_JMPI, 32, "jmpi", 0, 0, GFX_ALL},
+   {ELK_OPCODE_BRD, 33, "brd", 0, 0, GFX_GE(GFX7)},
+   {ELK_OPCODE_IF, 34, "if", 0, 0, GFX_ALL},
+   {ELK_OPCODE_IFF, 35, "iff", 0, 0, GFX_LE(GFX5)},
+   {ELK_OPCODE_BRC, 35, "brc", 0, 0, GFX_GE(GFX7)},
+   {ELK_OPCODE_ELSE, 36, "else", 0, 0, GFX_ALL},
+   {ELK_OPCODE_ENDIF, 37, "endif", 0, 0, GFX_ALL},
+   {ELK_OPCODE_DO, 38, "do", 0, 0, GFX_LE(GFX5)},
+   {ELK_OPCODE_CASE, 38, "case", 0, 0, GFX6},
+   {ELK_OPCODE_WHILE, 39, "while", 0, 0, GFX_ALL},
+   {ELK_OPCODE_BREAK, 40, "break", 0, 0, GFX_ALL},
+   {ELK_OPCODE_CONTINUE, 41, "cont", 0, 0, GFX_ALL},
+   {ELK_OPCODE_HALT, 42, "halt", 0, 0, GFX_ALL},
+   {ELK_OPCODE_CALLA, 43, "calla", 0, 0, GFX_GE(GFX75)},
+   {ELK_OPCODE_MSAVE, 44, "msave", 0, 0, GFX_LE(GFX5)},
+   {ELK_OPCODE_CALL, 44, "call", 0, 0, GFX_GE(GFX6)},
+   {ELK_OPCODE_MREST, 45, "mrest", 0, 0, GFX_LE(GFX5)},
+   {ELK_OPCODE_RET, 45, "ret", 0, 0, GFX_GE(GFX6)},
+   {ELK_OPCODE_PUSH, 46, "push", 0, 0, GFX_LE(GFX5)},
+   {ELK_OPCODE_FORK, 46, "fork", 0, 0, GFX6},
+   {ELK_OPCODE_GOTO, 46, "goto", 0, 0, GFX_GE(GFX8)},
+   {ELK_OPCODE_POP, 47, "pop", 2, 0, GFX_LE(GFX5)},
+   {ELK_OPCODE_WAIT, 48, "wait", 0, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_SEND, 49, "send", 1, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_SENDC, 50, "sendc", 1, 1, GFX_LT(GFX12)},
+   {ELK_OPCODE_SEND, 49, "send", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_SENDC, 50, "sendc", 2, 1, GFX_GE(GFX12)},
+   {ELK_OPCODE_MATH, 56, "math", 2, 1, GFX_GE(GFX6)},
+   {ELK_OPCODE_ADD, 64, "add", 2, 1, GFX_ALL},
+   {ELK_OPCODE_MUL, 65, "mul", 2, 1, GFX_ALL},
+   {ELK_OPCODE_AVG, 66, "avg", 2, 1, GFX_ALL},
+   {ELK_OPCODE_FRC, 67, "frc", 1, 1, GFX_ALL},
+   {ELK_OPCODE_RNDU, 68, "rndu", 1, 1, GFX_ALL},
+   {ELK_OPCODE_RNDD, 69, "rndd", 1, 1, GFX_ALL},
+   {ELK_OPCODE_RNDE, 70, "rnde", 1, 1, GFX_ALL},
+   {ELK_OPCODE_RNDZ, 71, "rndz", 1, 1, GFX_ALL},
+   {ELK_OPCODE_MAC, 72, "mac", 2, 1, GFX_ALL},
+   {ELK_OPCODE_MACH, 73, "mach", 2, 1, GFX_ALL},
+   {ELK_OPCODE_LZD, 74, "lzd", 1, 1, GFX_ALL},
+   {ELK_OPCODE_FBH, 75, "fbh", 1, 1, GFX_GE(GFX7)},
+   {ELK_OPCODE_FBL, 76, "fbl", 1, 1, GFX_GE(GFX7)},
+   {ELK_OPCODE_CBIT, 77, "cbit", 1, 1, GFX_GE(GFX7)},
+   {ELK_OPCODE_ADDC, 78, "addc", 2, 1, GFX_GE(GFX7)},
+   {ELK_OPCODE_SUBB, 79, "subb", 2, 1, GFX_GE(GFX7)},
+   {ELK_OPCODE_SAD2, 80, "sad2", 2, 1, GFX_ALL},
+   {ELK_OPCODE_SADA2, 81, "sada2", 2, 1, GFX_ALL},
+   {ELK_OPCODE_DP4, 84, "dp4", 2, 1, GFX_LT(GFX11)},
+   {ELK_OPCODE_DPH, 85, "dph", 2, 1, GFX_LT(GFX11)},
+   {ELK_OPCODE_DP3, 86, "dp3", 2, 1, GFX_LT(GFX11)},
+   {ELK_OPCODE_DP2, 87, "dp2", 2, 1, GFX_LT(GFX11)},
+   {ELK_OPCODE_LINE, 89, "line", 2, 1, GFX_LE(GFX10)},
+   {ELK_OPCODE_PLN, 90, "pln", 2, 1, GFX_GE(GFX45) & GFX_LE(GFX10)},
+   {ELK_OPCODE_MAD, 91, "mad", 3, 1, GFX_GE(GFX6)},
+   {ELK_OPCODE_LRP, 92, "lrp", 3, 1, GFX_GE(GFX6) & GFX_LE(GFX10)},
+   {ELK_OPCODE_MADM, 93, "madm", 3, 1, GFX_GE(GFX8)},
+   {ELK_OPCODE_NENOP, 125, "nenop", 0, 0, GFX45},
+   {ELK_OPCODE_NOP, 126, "nop", 0, 0, GFX_LT(GFX12)},
+   {ELK_OPCODE_NOP, 96, "nop", 0, 0, GFX_GE(GFX12)}};
 
 void
 elk_init_isa_info(struct elk_isa_info *isa,

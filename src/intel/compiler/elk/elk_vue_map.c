@@ -39,7 +39,6 @@
  *   Eric Anholt <eric@anholt.net>
  */
 
-
 #include "elk_compiler.h"
 #include "dev/intel_debug.h"
 
@@ -47,7 +46,7 @@ static inline void
 assign_vue_slot(struct intel_vue_map *vue_map, int varying, int slot)
 {
    /* Make sure this varying hasn't been assigned a slot already */
-   assert (vue_map->varying_to_slot[varying] == -1);
+   assert(vue_map->varying_to_slot[varying] == -1);
 
    vue_map->varying_to_slot[varying] = slot;
    vue_map->slot_to_varying[slot] = varying;
@@ -240,7 +239,7 @@ elk_compute_tess_vue_map(struct intel_vue_map *vue_map,
     */
    STATIC_ASSERT(VARYING_SLOT_TESS_MAX <= 127);
 
-   for (int i = 0; i < VARYING_SLOT_TESS_MAX ; ++i) {
+   for (int i = 0; i < VARYING_SLOT_TESS_MAX; ++i) {
       vue_map->varying_to_slot[i] = -1;
       vue_map->slot_to_varying[i] = ELK_VARYING_SLOT_PAD;
    }
@@ -293,8 +292,10 @@ varying_name(elk_varying_slot slot, gl_shader_stage stage)
 
    static const char *elk_names[] = {
       [ELK_VARYING_SLOT_NDC - VARYING_SLOT_MAX] = "ELK_VARYING_SLOT_NDC",
-      [ELK_VARYING_SLOT_PAD - VARYING_SLOT_MAX] = "ELK_VARYING_SLOT_PAD",
-      [ELK_VARYING_SLOT_PNTC - VARYING_SLOT_MAX] = "ELK_VARYING_SLOT_PNTC",
+      [ELK_VARYING_SLOT_PAD -
+         VARYING_SLOT_MAX] = "ELK_VARYING_SLOT_PAD",
+      [ELK_VARYING_SLOT_PNTC -
+         VARYING_SLOT_MAX] = "ELK_VARYING_SLOT_PNTC",
    };
 
    return elk_names[slot - VARYING_SLOT_MAX];

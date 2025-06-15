@@ -43,9 +43,10 @@ struct anv_ray_tracing_pipeline;
 
 enum anv_image_memory_binding;
 
-#define ANV_RMV(func, device, ...) do { \
+#define ANV_RMV(func, device, ...)                             \
+   do {                                                        \
       if (unlikely((device)->vk.memory_trace_data.is_enabled)) \
-         anv_rmv_log_##func(device, __VA_ARGS__); \
+         anv_rmv_log_##func(device, __VA_ARGS__);              \
    } while (0)
 
 void anv_memory_trace_init(struct anv_device *device);

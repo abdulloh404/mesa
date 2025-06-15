@@ -44,7 +44,7 @@
 #include "aub_read.h"
 #include "aub_mem.h"
 
-#define CSI "\e["
+#define CSI          "\e["
 #define GREEN_HEADER CSI "1;42m"
 #define NORMAL       CSI "0m"
 
@@ -53,7 +53,9 @@
 static int option_full_decode = true;
 static int option_print_offsets = true;
 static int max_vbo_lines = -1;
-static enum { COLOR_AUTO, COLOR_ALWAYS, COLOR_NEVER } option_color;
+static enum { COLOR_AUTO,
+              COLOR_ALWAYS,
+              COLOR_NEVER } option_color;
 
 /* state */
 
@@ -170,8 +172,8 @@ handle_execlist_write(void *user_data, enum intel_engine_class engine, uint64_t 
 
    batch_ctx.engine = engine;
    intel_print_batch(&batch_ctx, commands,
-                   MIN2(ring_buffer_tail - ring_buffer_head, ring_buffer_length),
-                   ring_bo.addr + ring_buffer_head, true);
+                     MIN2(ring_buffer_tail - ring_buffer_head, ring_buffer_length),
+                     ring_bo.addr + ring_buffer_head, true);
    aub_mem_clear_bo_maps(&mem);
 }
 
@@ -291,22 +293,22 @@ print_help(const char *progname, FILE *file)
            progname);
 }
 
-int main(int argc, char *argv[])
+int
+main(int argc, char *argv[])
 {
    struct aub_file *file;
    int c, i;
    bool help = false, pager = true;
    const struct option aubinator_opts[] = {
-      { "help",          no_argument,       (int *) &help,                 true },
-      { "no-pager",      no_argument,       (int *) &pager,                false },
-      { "no-offsets",    no_argument,       (int *) &option_print_offsets, false },
-      { "gen",           required_argument, NULL,                          'g' },
-      { "headers",       no_argument,       (int *) &option_full_decode,   false },
-      { "color",         optional_argument, NULL,                          'c' },
-      { "xml",           required_argument, NULL,                          'x' },
-      { "max-vbo-lines", required_argument, NULL,                          'v' },
-      { NULL,            0,                 NULL,                          0 }
-   };
+      {"help", no_argument, (int *)&help, true},
+      {"no-pager", no_argument, (int *)&pager, false},
+      {"no-offsets", no_argument, (int *)&option_print_offsets, false},
+      {"gen", required_argument, NULL, 'g'},
+      {"headers", no_argument, (int *)&option_full_decode, false},
+      {"color", optional_argument, NULL, 'c'},
+      {"xml", required_argument, NULL, 'x'},
+      {"max-vbo-lines", required_argument, NULL, 'v'},
+      {NULL, 0, NULL, 0}};
 
    outfile = stdout;
 
@@ -319,7 +321,8 @@ int main(int argc, char *argv[])
             fprintf(stderr, "can't parse gen: '%s', expected lpt, brw, g4x, ilk, "
                             "snb, ivb, hsw, byt, bdw, chv, skl, bxt, kbl, "
                             "aml, glk, cfl, whl, cml, icl, ehl, jsl, tgl, "
-                            "rkl, dg1, adl, sg1, rpl, dg2\n", optarg);
+                            "rkl, dg1, adl, sg1, rpl, dg2\n",
+                    optarg);
             exit(EXIT_FAILURE);
          } else {
             pci_id = id;

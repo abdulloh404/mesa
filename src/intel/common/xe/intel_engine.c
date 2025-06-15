@@ -78,8 +78,8 @@ xe_engine_get_info(int fd)
 
    struct intel_query_engine_info *intel_engines_info;
    intel_engines_info = calloc(1, sizeof(*intel_engines_info) +
-                               sizeof(*intel_engines_info->engines) *
-                               xe_engines->num_engines);
+                                     sizeof(*intel_engines_info->engines) *
+                                        xe_engines->num_engines);
    if (!intel_engines_info) {
       goto error_free_xe_engines;
       return NULL;
@@ -112,8 +112,7 @@ xe_engines_is_guc_semaphore_functional(int fd, const struct intel_device_info *i
    struct drm_xe_device_query query = {
       .query = DRM_XE_DEVICE_QUERY_UC_FW_VERSION,
       .data = (uintptr_t)&uc_fw_version,
-      .size = sizeof(uc_fw_version)
-   };
+      .size = sizeof(uc_fw_version)};
    uint32_t read_ver, min_ver;
 
    if (intel_ioctl(fd, DRM_IOCTL_XE_DEVICE_QUERY, &query))

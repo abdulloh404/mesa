@@ -123,10 +123,8 @@ isl_lower_storage_image_format(const struct intel_device_info *devinfo,
    case ISL_FORMAT_R32G32_UINT:
    case ISL_FORMAT_R32G32_SINT:
    case ISL_FORMAT_R32G32_FLOAT:
-      return (devinfo->ver >= 9 ? format :
-              devinfo->verx10 >= 75 ?
-              ISL_FORMAT_R16G16B16A16_UINT :
-              ISL_FORMAT_R32G32_UINT);
+      return (devinfo->ver >= 9 ? format : devinfo->verx10 >= 75 ? ISL_FORMAT_R16G16B16A16_UINT
+                                                                 : ISL_FORMAT_R32G32_UINT);
 
    /* Up to BDW no SINT or FLOAT formats of less than 32 bits per component
     * are supported.  IVB doesn't support formats with more than one component
@@ -140,22 +138,19 @@ isl_lower_storage_image_format(const struct intel_device_info *devinfo,
     */
    case ISL_FORMAT_R8G8B8A8_UINT:
    case ISL_FORMAT_R8G8B8A8_SINT:
-      return (devinfo->ver >= 9 ? format :
-              devinfo->verx10 >= 75 ?
-              ISL_FORMAT_R8G8B8A8_UINT : ISL_FORMAT_R32_UINT);
+      return (devinfo->ver >= 9 ? format : devinfo->verx10 >= 75 ? ISL_FORMAT_R8G8B8A8_UINT
+                                                                 : ISL_FORMAT_R32_UINT);
 
    case ISL_FORMAT_R16G16_UINT:
    case ISL_FORMAT_R16G16_SINT:
    case ISL_FORMAT_R16G16_FLOAT:
-      return (devinfo->ver >= 9 ? format :
-              devinfo->verx10 >= 75 ?
-              ISL_FORMAT_R16G16_UINT : ISL_FORMAT_R32_UINT);
+      return (devinfo->ver >= 9 ? format : devinfo->verx10 >= 75 ? ISL_FORMAT_R16G16_UINT
+                                                                 : ISL_FORMAT_R32_UINT);
 
    case ISL_FORMAT_R8G8_UINT:
    case ISL_FORMAT_R8G8_SINT:
-      return (devinfo->ver >= 9 ? format :
-              devinfo->verx10 >= 75 ?
-              ISL_FORMAT_R8G8_UINT : ISL_FORMAT_R16_UINT);
+      return (devinfo->ver >= 9 ? format : devinfo->verx10 >= 75 ? ISL_FORMAT_R8G8_UINT
+                                                                 : ISL_FORMAT_R16_UINT);
 
    case ISL_FORMAT_R16_UINT:
    case ISL_FORMAT_R16_FLOAT:
@@ -251,7 +246,7 @@ static const struct isl_image_param image_param_defaults = {
     * brw_fs_surface_builder.cpp for a more detailed explanation of
     * these parameters.
     */
-   .swizzling = { 0xff, 0xff },
+   .swizzling = {0xff, 0xff},
 };
 
 void
@@ -267,20 +262,14 @@ isl_surf_fill_image_param(const struct isl_device *dev,
              surf->logical_level0_px.array_len);
    }
    param->size[0] = isl_minify(surf->logical_level0_px.w, view->base_level);
-   param->size[1] = surf->dim == ISL_SURF_DIM_1D ?
-                    view->array_len :
-                    isl_minify(surf->logical_level0_px.h, view->base_level);
-   param->size[2] = surf->dim == ISL_SURF_DIM_2D ?
-                    view->array_len :
-                    isl_minify(surf->logical_level0_px.d, view->base_level);
+   param->size[1] = surf->dim == ISL_SURF_DIM_1D ? view->array_len : isl_minify(surf->logical_level0_px.h, view->base_level);
+   param->size[2] = surf->dim == ISL_SURF_DIM_2D ? view->array_len : isl_minify(surf->logical_level0_px.d, view->base_level);
 
    uint32_t tile_z_el, phys_array_layer;
    isl_surf_get_image_offset_el(surf, view->base_level,
-                                surf->dim == ISL_SURF_DIM_3D ?
-                                   0 : view->base_array_layer,
-                                surf->dim == ISL_SURF_DIM_3D ?
-                                   view->base_array_layer : 0,
-                                &param->offset[0],  &param->offset[1],
+                                surf->dim == ISL_SURF_DIM_3D ? 0 : view->base_array_layer,
+                                surf->dim == ISL_SURF_DIM_3D ? view->base_array_layer : 0,
+                                &param->offset[0], &param->offset[1],
                                 &tile_z_el, &phys_array_layer);
    assert(tile_z_el == 0);
    assert(phys_array_layer == 0);
@@ -345,8 +334,7 @@ isl_surf_fill_image_param(const struct isl_device *dev,
     * brw_fs_surface_builder.cpp) handles this as a sort of tiling with
     * modulus equal to the LOD.
     */
-   param->tiling[2] = (ISL_GFX_VER(dev) < 9 && surf->dim == ISL_SURF_DIM_3D ?
-                       view->base_level : 0);
+   param->tiling[2] = (ISL_GFX_VER(dev) < 9 && surf->dim == ISL_SURF_DIM_3D ? view->base_level : 0);
 }
 
 void

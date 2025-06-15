@@ -51,52 +51,53 @@ typedef void (*isl_null_fill_state_s_func)(const struct isl_device *dev, void *s
 typedef void (*isl_emit_cpb_control_s_func)(const struct isl_device *dev, void *batch,
                                             const struct isl_cpb_emit_info *restrict info);
 
-#define isl_genX_declare_get_func(func)                                 \
-   static inline isl_##func##_func                                      \
-   isl_##func##_get_func(const struct isl_device *dev) {                \
-      switch (ISL_GFX_VERX10(dev)) {                                    \
-      case 40:                                                          \
-         return isl_gfx4_##func;                                        \
-      case 45:                                                          \
-         /* G45 surface state is the same as gfx5 */                    \
-      case 50:                                                          \
-         return isl_gfx5_##func;                                        \
-      case 60:                                                          \
-         return isl_gfx6_##func;                                        \
-      case 70:                                                          \
-         return isl_gfx7_##func;                                        \
-      case 75:                                                          \
-         return isl_gfx75_##func;                                       \
-      case 80:                                                          \
-         return isl_gfx8_##func;                                        \
-      case 90:                                                          \
-         return isl_gfx9_##func;                                        \
-      case 110:                                                         \
-         return isl_gfx11_##func;                                       \
-      case 120:                                                         \
-         return isl_gfx12_##func;                                       \
-      case 125:                                                         \
-         return isl_gfx125_##func;                                      \
-      case 200:                                                         \
-         return isl_gfx20_##func;                                       \
-      case 300:                                                         \
-         return isl_gfx30_##func;                                       \
-      default:                                                          \
-         unreachable("Unknown hardware generation");                    \
-      }                                                                 \
+#define isl_genX_declare_get_func(func)                   \
+   static inline isl_##func##_func                        \
+      isl_##func##_get_func(const struct isl_device *dev) \
+   {                                                      \
+      switch (ISL_GFX_VERX10(dev)) {                      \
+      case 40:                                            \
+         return isl_gfx4_##func;                          \
+      case 45:                                            \
+         /* G45 surface state is the same as gfx5 */      \
+      case 50:                                            \
+         return isl_gfx5_##func;                          \
+      case 60:                                            \
+         return isl_gfx6_##func;                          \
+      case 70:                                            \
+         return isl_gfx7_##func;                          \
+      case 75:                                            \
+         return isl_gfx75_##func;                         \
+      case 80:                                            \
+         return isl_gfx8_##func;                          \
+      case 90:                                            \
+         return isl_gfx9_##func;                          \
+      case 110:                                           \
+         return isl_gfx11_##func;                         \
+      case 120:                                           \
+         return isl_gfx12_##func;                         \
+      case 125:                                           \
+         return isl_gfx125_##func;                        \
+      case 200:                                           \
+         return isl_gfx20_##func;                         \
+      case 300:                                           \
+         return isl_gfx30_##func;                         \
+      default:                                            \
+         unreachable("Unknown hardware generation");      \
+      }                                                   \
    }
 
-#define isl_finishme(format, ...) \
-   do { \
-      static bool reported = false; \
-      if (!reported) { \
+#define isl_finishme(format, ...)                                   \
+   do {                                                             \
+      static bool reported = false;                                 \
+      if (!reported) {                                              \
          __isl_finishme(__FILE__, __LINE__, format, ##__VA_ARGS__); \
-         reported = true; \
-      } \
+         reported = true;                                           \
+      }                                                             \
    } while (0)
 
 void PRINTFLIKE(3, 4) UNUSED
-__isl_finishme(const char *file, int line, const char *fmt, ...);
+   __isl_finishme(const char *file, int line, const char *fmt, ...);
 
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
@@ -195,7 +196,7 @@ isl_extent3d_sa_to_el(enum isl_format fmt, struct isl_extent3d extent_sa)
    assert(extent_sa.h % fmtl->bh == 0);
    assert(extent_sa.d % fmtl->bd == 0);
 
-   return (struct isl_extent3d) {
+   return (struct isl_extent3d){
       .w = extent_sa.w / fmtl->bw,
       .h = extent_sa.h / fmtl->bh,
       .d = extent_sa.d / fmtl->bd,
@@ -207,7 +208,7 @@ isl_extent3d_el_to_sa(enum isl_format fmt, struct isl_extent3d extent_el)
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(fmt);
 
-   return (struct isl_extent3d) {
+   return (struct isl_extent3d){
       .w = extent_el.w * fmtl->bw,
       .h = extent_el.h * fmtl->bh,
       .d = extent_el.d * fmtl->bd,
@@ -256,55 +257,54 @@ _isl_memcpy_tiled_to_linear_sse41(uint32_t xt1, uint32_t xt2,
                                   isl_memcpy_type copy_type);
 
 void PRINTFLIKE(4, 5)
-_isl_notify_failure(const struct isl_surf_init_info *surf_info,
-                    const char *file, int line, const char *fmt, ...);
+   _isl_notify_failure(const struct isl_surf_init_info *surf_info,
+                       const char *file, int line, const char *fmt, ...);
 
 #define notify_failure(surf_info, ...) \
    (_isl_notify_failure(surf_info, __FILE__, __LINE__, __VA_ARGS__), false)
-
 
 /* This is useful for adding the isl_prefix to genX functions */
 #define isl_genX(x) CONCAT2(isl_, genX(x))
 
 #ifdef genX
-#  include "isl_genX_priv.h"
+#include "isl_genX_priv.h"
 #else
-#  define genX(x) gfx4_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx5_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx6_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx7_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx75_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx8_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx9_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx11_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx12_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx125_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx20_##x
-#  include "isl_genX_priv.h"
-#  undef genX
-#  define genX(x) gfx30_##x
-#  include "isl_genX_priv.h"
-#  undef genX
+#define genX(x) gfx4_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx5_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx6_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx7_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx75_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx8_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx9_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx11_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx12_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx125_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx20_##x
+#include "isl_genX_priv.h"
+#undef genX
+#define genX(x) gfx30_##x
+#include "isl_genX_priv.h"
+#undef genX
 #endif
 
 #endif /* ISL_PRIV_H */

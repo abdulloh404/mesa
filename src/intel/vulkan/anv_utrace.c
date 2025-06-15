@@ -114,10 +114,12 @@ anv_device_utrace_emit_gfx_copy_buffer(struct u_trace_context *utctx,
    struct anv_device *device =
       container_of(utctx, struct anv_device, ds.trace_context);
    struct anv_memcpy_state *memcpy_state = cmdstream;
-   struct anv_address from_addr = (struct anv_address) {
-      .bo = ts_from, .offset = from_offset_B };
-   struct anv_address to_addr = (struct anv_address) {
-      .bo = ts_to, .offset = to_offset_B };
+   struct anv_address from_addr = (struct anv_address){
+      .bo = ts_from,
+      .offset = from_offset_B};
+   struct anv_address to_addr = (struct anv_address){
+      .bo = ts_to,
+      .offset = to_offset_B};
 
    anv_genX(device->info, emit_so_memcpy)(memcpy_state,
                                           to_addr, from_addr, size_B);
@@ -133,20 +135,22 @@ anv_device_utrace_emit_cs_copy_buffer(struct u_trace_context *utctx,
    struct anv_device *device =
       container_of(utctx, struct anv_device, ds.trace_context);
    struct anv_simple_shader *simple_state = cmdstream;
-   struct anv_address from_addr = (struct anv_address) {
-      .bo = ts_from, .offset = from_offset_B };
-   struct anv_address to_addr = (struct anv_address) {
-      .bo = ts_to, .offset = to_offset_B };
+   struct anv_address from_addr = (struct anv_address){
+      .bo = ts_from,
+      .offset = from_offset_B};
+   struct anv_address to_addr = (struct anv_address){
+      .bo = ts_to,
+      .offset = to_offset_B};
 
    struct anv_state push_data_state =
       anv_genX(device->info, simple_shader_alloc_push)(
          simple_state, sizeof(struct anv_memcpy_params));
    struct anv_memcpy_params *params = push_data_state.map;
 
-   *params = (struct anv_memcpy_params) {
+   *params = (struct anv_memcpy_params){
       .num_dwords = size_B / 4,
-      .src_addr   = anv_address_physical(from_addr),
-      .dst_addr   = anv_address_physical(to_addr),
+      .src_addr = anv_address_physical(from_addr),
+      .dst_addr = anv_address_physical(to_addr),
    };
 
    anv_genX(device->info, emit_simple_shader_dispatch)(
@@ -235,13 +239,13 @@ anv_device_utrace_flush_cmd_buffers(struct anv_queue *queue,
 
          trace_intel_begin_trace_copy_cb(&submit->ds.trace, batch);
 
-         submit->simple_state = (struct anv_simple_shader) {
-            .device               = device,
+         submit->simple_state = (struct anv_simple_shader){
+            .device = device,
             .dynamic_state_stream = &submit->dynamic_state_stream,
             .general_state_stream = &submit->general_state_stream,
-            .batch                = batch,
-            .kernel               = copy_kernel,
-            .l3_config            = device->internal_kernels_l3_config,
+            .batch = batch,
+            .kernel = copy_kernel,
+            .l3_config = device->internal_kernels_l3_config,
          };
          anv_genX(device->info, emit_simple_shader_init)(&submit->simple_state);
 
@@ -266,7 +270,6 @@ anv_device_utrace_flush_cmd_buffers(struct anv_queue *queue,
          anv_genX(device->info, emit_simple_shader_end)(&submit->simple_state);
       }
 
-
       if (batch->status != VK_SUCCESS) {
          result = batch->status;
          goto error_sync;
@@ -287,10 +290,10 @@ anv_device_utrace_flush_cmd_buffers(struct anv_queue *queue,
 
    return VK_SUCCESS;
 
- error_sync:
+error_sync:
    intel_ds_flush_data_fini(&submit->ds);
    anv_async_submit_fini(&submit->base);
- error_async:
+error_async:
    vk_free(&device->vk.alloc, submit);
    return result;
 }
@@ -342,7 +345,7 @@ anv_utrace_record_ts(struct u_trace *ut, void *cs,
    struct anv_bo *bo = timestamps;
 
    assert(offset_B % sizeof(union anv_utrace_timestamp) == 0);
-   struct anv_address ts_address = (struct anv_address) {
+   struct anv_address ts_address = (struct anv_address){
       .bo = bo,
       .offset = offset_B,
    };
@@ -360,21 +363,13 @@ anv_utrace_record_ts(struct u_trace *ut, void *cs,
              cmd_buffer->state.last_indirect_dispatch != NULL ||
              cmd_buffer->state.last_compute_walker != NULL);
       capture_type =
-         device->info->verx10 >= 125 ?
-         (cmd_buffer->state.last_indirect_dispatch != NULL ?
-          ANV_TIMESTAMP_REWRITE_INDIRECT_DISPATCH :
-          ANV_TIMESTAMP_REWRITE_COMPUTE_WALKER) :
-          ANV_TIMESTAMP_CAPTURE_END_OF_PIPE;
+         device->info->verx10 >= 125 ? (cmd_buffer->state.last_indirect_dispatch != NULL ? ANV_TIMESTAMP_REWRITE_INDIRECT_DISPATCH : ANV_TIMESTAMP_REWRITE_COMPUTE_WALKER) : ANV_TIMESTAMP_CAPTURE_END_OF_PIPE;
    } else {
-      capture_type = (flags & INTEL_DS_TRACEPOINT_FLAG_END_CS) ?
-         ANV_TIMESTAMP_CAPTURE_END_OF_PIPE :
-         ANV_TIMESTAMP_CAPTURE_TOP_OF_PIPE;
+      capture_type = (flags & INTEL_DS_TRACEPOINT_FLAG_END_CS) ? ANV_TIMESTAMP_CAPTURE_END_OF_PIPE : ANV_TIMESTAMP_CAPTURE_TOP_OF_PIPE;
    }
 
-   void *addr = capture_type ==  ANV_TIMESTAMP_REWRITE_INDIRECT_DISPATCH ?
-                cmd_buffer->state.last_indirect_dispatch :
-                capture_type ==  ANV_TIMESTAMP_REWRITE_COMPUTE_WALKER ?
-                cmd_buffer->state.last_compute_walker : NULL;
+   void *addr = capture_type == ANV_TIMESTAMP_REWRITE_INDIRECT_DISPATCH ? cmd_buffer->state.last_indirect_dispatch : capture_type == ANV_TIMESTAMP_REWRITE_COMPUTE_WALKER ? cmd_buffer->state.last_compute_walker
+                                                                                                                                                                          : NULL;
 
    device->physical->cmd_emit_timestamp(batch, device, ts_address,
                                         capture_type,
@@ -438,7 +433,7 @@ anv_utrace_read_ts(struct u_trace_context *utctx,
           */
          timestamp =
             (submit->last_full_timestamp & 0xffffffff00000000) |
-            (uint64_t) ts->gfx125_postsync_data[3];
+            (uint64_t)ts->gfx125_postsync_data[3];
       }
    } else {
       submit->last_full_timestamp = timestamp = ts->timestamp;
@@ -478,7 +473,7 @@ anv_utrace_capture_data(struct u_trace *ut,
 
 static const void *
 anv_utrace_get_data(struct u_trace_context *utctx,
-                     void *buffer, uint64_t offset_B, uint32_t size_B)
+                    void *buffer, uint64_t offset_B, uint32_t size_B)
 {
    struct anv_bo *bo = buffer;
 
@@ -531,24 +526,78 @@ anv_pipe_flush_bit_to_ds_stall_flag(enum anv_pipe_bits bits)
       enum anv_pipe_bits anv;
       enum intel_ds_stall_flag ds;
    } anv_to_ds_flags[] = {
-      { .anv = ANV_PIPE_DEPTH_CACHE_FLUSH_BIT,            .ds = INTEL_DS_DEPTH_CACHE_FLUSH_BIT, },
-      { .anv = ANV_PIPE_DATA_CACHE_FLUSH_BIT,             .ds = INTEL_DS_DATA_CACHE_FLUSH_BIT, },
-      { .anv = ANV_PIPE_TILE_CACHE_FLUSH_BIT,             .ds = INTEL_DS_TILE_CACHE_FLUSH_BIT, },
-      { .anv = ANV_PIPE_L3_FABRIC_FLUSH_BIT,              .ds = INTEL_DS_L3_FABRIC_FLUSH_BIT, },
-      { .anv = ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT,    .ds = INTEL_DS_RENDER_TARGET_CACHE_FLUSH_BIT, },
-      { .anv = ANV_PIPE_STATE_CACHE_INVALIDATE_BIT,       .ds = INTEL_DS_STATE_CACHE_INVALIDATE_BIT, },
-      { .anv = ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT,    .ds = INTEL_DS_CONST_CACHE_INVALIDATE_BIT, },
-      { .anv = ANV_PIPE_VF_CACHE_INVALIDATE_BIT,          .ds = INTEL_DS_VF_CACHE_INVALIDATE_BIT, },
-      { .anv = ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT,     .ds = INTEL_DS_TEXTURE_CACHE_INVALIDATE_BIT, },
-      { .anv = ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT, .ds = INTEL_DS_INST_CACHE_INVALIDATE_BIT, },
-      { .anv = ANV_PIPE_DEPTH_STALL_BIT,                  .ds = INTEL_DS_DEPTH_STALL_BIT, },
-      { .anv = ANV_PIPE_CS_STALL_BIT,                     .ds = INTEL_DS_CS_STALL_BIT, },
-      { .anv = ANV_PIPE_HDC_PIPELINE_FLUSH_BIT,           .ds = INTEL_DS_HDC_PIPELINE_FLUSH_BIT, },
-      { .anv = ANV_PIPE_STALL_AT_SCOREBOARD_BIT,          .ds = INTEL_DS_STALL_AT_SCOREBOARD_BIT, },
-      { .anv = ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT, .ds = INTEL_DS_UNTYPED_DATAPORT_CACHE_FLUSH_BIT, },
-      { .anv = ANV_PIPE_PSS_STALL_SYNC_BIT,               .ds = INTEL_DS_PSS_STALL_SYNC_BIT, },
-      { .anv = ANV_PIPE_END_OF_PIPE_SYNC_BIT,             .ds = INTEL_DS_END_OF_PIPE_BIT, },
-      { .anv = ANV_PIPE_CCS_CACHE_FLUSH_BIT,              .ds = INTEL_DS_CCS_CACHE_FLUSH_BIT, },
+      {
+         .anv = ANV_PIPE_DEPTH_CACHE_FLUSH_BIT,
+         .ds = INTEL_DS_DEPTH_CACHE_FLUSH_BIT,
+      },
+      {
+         .anv = ANV_PIPE_DATA_CACHE_FLUSH_BIT,
+         .ds = INTEL_DS_DATA_CACHE_FLUSH_BIT,
+      },
+      {
+         .anv = ANV_PIPE_TILE_CACHE_FLUSH_BIT,
+         .ds = INTEL_DS_TILE_CACHE_FLUSH_BIT,
+      },
+      {
+         .anv = ANV_PIPE_L3_FABRIC_FLUSH_BIT,
+         .ds = INTEL_DS_L3_FABRIC_FLUSH_BIT,
+      },
+      {
+         .anv = ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT,
+         .ds = INTEL_DS_RENDER_TARGET_CACHE_FLUSH_BIT,
+      },
+      {
+         .anv = ANV_PIPE_STATE_CACHE_INVALIDATE_BIT,
+         .ds = INTEL_DS_STATE_CACHE_INVALIDATE_BIT,
+      },
+      {
+         .anv = ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT,
+         .ds = INTEL_DS_CONST_CACHE_INVALIDATE_BIT,
+      },
+      {
+         .anv = ANV_PIPE_VF_CACHE_INVALIDATE_BIT,
+         .ds = INTEL_DS_VF_CACHE_INVALIDATE_BIT,
+      },
+      {
+         .anv = ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT,
+         .ds = INTEL_DS_TEXTURE_CACHE_INVALIDATE_BIT,
+      },
+      {
+         .anv = ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT,
+         .ds = INTEL_DS_INST_CACHE_INVALIDATE_BIT,
+      },
+      {
+         .anv = ANV_PIPE_DEPTH_STALL_BIT,
+         .ds = INTEL_DS_DEPTH_STALL_BIT,
+      },
+      {
+         .anv = ANV_PIPE_CS_STALL_BIT,
+         .ds = INTEL_DS_CS_STALL_BIT,
+      },
+      {
+         .anv = ANV_PIPE_HDC_PIPELINE_FLUSH_BIT,
+         .ds = INTEL_DS_HDC_PIPELINE_FLUSH_BIT,
+      },
+      {
+         .anv = ANV_PIPE_STALL_AT_SCOREBOARD_BIT,
+         .ds = INTEL_DS_STALL_AT_SCOREBOARD_BIT,
+      },
+      {
+         .anv = ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT,
+         .ds = INTEL_DS_UNTYPED_DATAPORT_CACHE_FLUSH_BIT,
+      },
+      {
+         .anv = ANV_PIPE_PSS_STALL_SYNC_BIT,
+         .ds = INTEL_DS_PSS_STALL_SYNC_BIT,
+      },
+      {
+         .anv = ANV_PIPE_END_OF_PIPE_SYNC_BIT,
+         .ds = INTEL_DS_END_OF_PIPE_BIT,
+      },
+      {
+         .anv = ANV_PIPE_CCS_CACHE_FLUSH_BIT,
+         .ds = INTEL_DS_CCS_CACHE_FLUSH_BIT,
+      },
    };
 
    enum intel_ds_stall_flag ret = 0;
@@ -560,7 +609,8 @@ anv_pipe_flush_bit_to_ds_stall_flag(enum anv_pipe_bits bits)
    return ret;
 }
 
-void anv_CmdBeginDebugUtilsLabelEXT(
+void
+anv_CmdBeginDebugUtilsLabelEXT(
    VkCommandBuffer _commandBuffer,
    const VkDebugUtilsLabelEXT *pLabelInfo)
 {
@@ -571,7 +621,8 @@ void anv_CmdBeginDebugUtilsLabelEXT(
    trace_intel_begin_cmd_buffer_annotation(&cmd_buffer->trace);
 }
 
-void anv_CmdEndDebugUtilsLabelEXT(VkCommandBuffer _commandBuffer)
+void
+anv_CmdEndDebugUtilsLabelEXT(VkCommandBuffer _commandBuffer)
 {
    VK_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, _commandBuffer);
 
@@ -660,10 +711,10 @@ anv_queue_trace(struct anv_queue *queue, const char *label, bool frame, bool beg
 
    return;
 
- error_batch:
+error_batch:
    intel_ds_flush_data_fini(&submit->ds);
    anv_async_submit_fini(&submit->base);
- error_async:
+error_async:
    vk_free(&device->vk.alloc, submit);
 }
 

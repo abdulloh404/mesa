@@ -22,7 +22,7 @@ brw_assign_tes_urb_setup(brw_shader &s)
    s.first_non_payload_grf += 8 * vue_prog_data->urb_read_length;
 
    /* Rewrite all ATTR file references to HW_REGs. */
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       s.convert_attr_sources_to_hw_regs(inst);
    }
 }
@@ -98,8 +98,7 @@ brw_compile_tes(const struct brw_compiler *compiler,
    prog_data->base.clip_distance_mask =
       ((1 << nir->info.clip_distance_array_size) - 1);
    prog_data->base.cull_distance_mask =
-      ((1 << nir->info.cull_distance_array_size) - 1) <<
-      nir->info.clip_distance_array_size;
+      ((1 << nir->info.cull_distance_array_size) - 1) << nir->info.clip_distance_array_size;
 
    prog_data->include_primitive_id =
       BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID);
@@ -116,7 +115,7 @@ brw_compile_tes(const struct brw_compiler *compiler,
                  TESS_SPACING_FRACTIONAL_EVEN - 1);
 
    prog_data->partitioning =
-      (enum intel_tess_partitioning) (nir->info.tess.spacing - 1);
+      (enum intel_tess_partitioning)(nir->info.tess.spacing - 1);
 
    switch (nir->info.tess._primitive_mode) {
    case TESS_PRIMITIVE_QUADS:
@@ -140,7 +139,7 @@ brw_compile_tes(const struct brw_compiler *compiler,
       /* Hardware winding order is backwards from OpenGL */
       prog_data->output_topology =
          nir->info.tess.ccw ? INTEL_TESS_OUTPUT_TOPOLOGY_TRI_CW
-                             : INTEL_TESS_OUTPUT_TOPOLOGY_TRI_CCW;
+                            : INTEL_TESS_OUTPUT_TOPOLOGY_TRI_CCW;
    }
 
    if (unlikely(debug_enabled)) {
@@ -151,9 +150,9 @@ brw_compile_tes(const struct brw_compiler *compiler,
                         MESA_SHADER_TESS_EVAL);
    }
 
-    brw_shader v(compiler, &params->base, &key->base,
-                 &prog_data->base.base, nir, dispatch_width,
-                 params->base.stats != NULL, debug_enabled);
+   brw_shader v(compiler, &params->base, &key->base,
+                &prog_data->base.base, nir, dispatch_width,
+                params->base.stats != NULL, debug_enabled);
    if (!run_tes(v)) {
       params->base.error_str =
          ralloc_strdup(params->base.mem_ctx, v.fail_msg);
@@ -166,7 +165,7 @@ brw_compile_tes(const struct brw_compiler *compiler,
    prog_data->base.dispatch_mode = INTEL_DISPATCH_MODE_SIMD8;
 
    brw_generator g(compiler, &params->base,
-                  &prog_data->base.base, MESA_SHADER_TESS_EVAL);
+                   &prog_data->base.base, MESA_SHADER_TESS_EVAL);
    if (unlikely(debug_enabled)) {
       g.enable_debug(ralloc_asprintf(params->base.mem_ctx,
                                      "%s tessellation evaluation shader %s",

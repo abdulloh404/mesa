@@ -25,77 +25,77 @@
 #pragma once
 
 namespace elk {
+/**
+ * Bitset of state categories that can influence the result of IR analysis
+ * passes.
+ */
+enum analysis_dependency_class {
    /**
-    * Bitset of state categories that can influence the result of IR analysis
-    * passes.
+    * The analysis doesn't depend on the IR, its result is effectively a
+    * constant during the compilation.
     */
-   enum analysis_dependency_class {
-      /**
-       * The analysis doesn't depend on the IR, its result is effectively a
-       * constant during the compilation.
-       */
-      DEPENDENCY_NOTHING = 0,
-      /**
-       * The analysis depends on the set of instructions in the program and
-       * their naming.  Note that because instructions are named sequentially
-       * by IP this implies a dependency on the control flow edges between
-       * instructions.  This will be signaled whenever instructions are
-       * inserted, removed or reordered in the program.
-       */
-      DEPENDENCY_INSTRUCTION_IDENTITY = 0x1,
-      /**
-       * The analysis is sensitive to the detailed semantics of instructions
-       * in the program, where "detailed" means any change in the instruction
-       * data structures other than the linked-list pointers (which are
-       * already covered by DEPENDENCY_INSTRUCTION_IDENTITY).  E.g. changing
-       * the negate or abs flags of an instruction source would signal this
-       * flag alone because it would preserve all other instruction dependency
-       * classes.
-       */
-      DEPENDENCY_INSTRUCTION_DETAIL = 0x2,
-      /**
-       * The analysis depends on the set of data flow edges between
-       * instructions.  This will be signaled whenever the dataflow relation
-       * between instructions has potentially changed, e.g. when the VGRF
-       * index of an instruction source or destination changes (in which case
-       * it will appear in combination with DEPENDENCY_INSTRUCTION_DETAIL), or
-       * when data-dependent instructions are reordered (in which case it will
-       * appear in combination with DEPENDENCY_INSTRUCTION_IDENTITY).
-       */
-      DEPENDENCY_INSTRUCTION_DATA_FLOW = 0x4,
-      /**
-       * The analysis depends on all instruction dependency classes.  These
-       * will typically be signaled simultaneously when inserting or removing
-       * instructions in the program (or if you're feeling too lazy to read
-       * through your optimization pass to figure out which of the instruction
-       * dependency classes above it invalidates).
-       */
-      DEPENDENCY_INSTRUCTIONS = 0x7,
-      /**
-       * The analysis depends on the set of VGRFs in the program and their
-       * naming.  This will be signaled when VGRFs are allocated or released.
-       */
-      DEPENDENCY_VARIABLES = 0x8,
-      /**
-       * The analysis depends on the set of basic blocks in the program, their
-       * control flow edges and naming.
-       */
-      DEPENDENCY_BLOCKS = 0x10,
-      /**
-       * The analysis depends on the program being literally the same (good
-       * luck...), any change in the input invalidates previous analysis
-       * computations.
-       */
-      DEPENDENCY_EVERYTHING = ~0
-   };
+   DEPENDENCY_NOTHING = 0,
+   /**
+    * The analysis depends on the set of instructions in the program and
+    * their naming.  Note that because instructions are named sequentially
+    * by IP this implies a dependency on the control flow edges between
+    * instructions.  This will be signaled whenever instructions are
+    * inserted, removed or reordered in the program.
+    */
+   DEPENDENCY_INSTRUCTION_IDENTITY = 0x1,
+   /**
+    * The analysis is sensitive to the detailed semantics of instructions
+    * in the program, where "detailed" means any change in the instruction
+    * data structures other than the linked-list pointers (which are
+    * already covered by DEPENDENCY_INSTRUCTION_IDENTITY).  E.g. changing
+    * the negate or abs flags of an instruction source would signal this
+    * flag alone because it would preserve all other instruction dependency
+    * classes.
+    */
+   DEPENDENCY_INSTRUCTION_DETAIL = 0x2,
+   /**
+    * The analysis depends on the set of data flow edges between
+    * instructions.  This will be signaled whenever the dataflow relation
+    * between instructions has potentially changed, e.g. when the VGRF
+    * index of an instruction source or destination changes (in which case
+    * it will appear in combination with DEPENDENCY_INSTRUCTION_DETAIL), or
+    * when data-dependent instructions are reordered (in which case it will
+    * appear in combination with DEPENDENCY_INSTRUCTION_IDENTITY).
+    */
+   DEPENDENCY_INSTRUCTION_DATA_FLOW = 0x4,
+   /**
+    * The analysis depends on all instruction dependency classes.  These
+    * will typically be signaled simultaneously when inserting or removing
+    * instructions in the program (or if you're feeling too lazy to read
+    * through your optimization pass to figure out which of the instruction
+    * dependency classes above it invalidates).
+    */
+   DEPENDENCY_INSTRUCTIONS = 0x7,
+   /**
+    * The analysis depends on the set of VGRFs in the program and their
+    * naming.  This will be signaled when VGRFs are allocated or released.
+    */
+   DEPENDENCY_VARIABLES = 0x8,
+   /**
+    * The analysis depends on the set of basic blocks in the program, their
+    * control flow edges and naming.
+    */
+   DEPENDENCY_BLOCKS = 0x10,
+   /**
+    * The analysis depends on the program being literally the same (good
+    * luck...), any change in the input invalidates previous analysis
+    * computations.
+    */
+   DEPENDENCY_EVERYTHING = ~0
+};
 
-   inline analysis_dependency_class
-   operator|(analysis_dependency_class x, analysis_dependency_class y)
-   {
-      return static_cast<analysis_dependency_class>(
-         static_cast<unsigned>(x) | static_cast<unsigned>(y));
-   }
+inline analysis_dependency_class
+operator|(analysis_dependency_class x, analysis_dependency_class y)
+{
+   return static_cast<analysis_dependency_class>(
+      static_cast<unsigned>(x) | static_cast<unsigned>(y));
 }
+} // namespace elk
 
 /**
  * Instantiate a program analysis class \p L which can calculate an object of
@@ -129,15 +129,18 @@ namespace elk {
  *    whether the analysis result \p x is consistent with the input IR.  This
  *    is currently only used for validation in debug builds.
  */
-template<class T, class C>
+template <class T, class C>
 class elk_analysis {
-public:
+ public:
    /**
     * Construct a program analysis.  \p c is an arbitrary object
     * passed as argument to the constructor of the analysis result
     * object of type \p T.
     */
-   elk_analysis(const C *c) : c(c), p(NULL) {}
+   elk_analysis(const C *c)
+       : c(c), p(NULL)
+   {
+   }
    elk_analysis(const elk_analysis &) = delete;
 
    /**
@@ -148,7 +151,7 @@ public:
       delete p;
    }
 
-   elk_analysis & operator=(const elk_analysis &) = delete;
+   elk_analysis &operator=(const elk_analysis &) = delete;
 
    /**
     * Obtain the result of a program analysis.  This gives a
@@ -186,7 +189,7 @@ public:
       }
    }
 
-private:
+ private:
    const C *c;
    T *p;
 };

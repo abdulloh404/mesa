@@ -66,9 +66,9 @@ blorp_compile_fs_elk(struct blorp_context *blorp, void *mem_ctx,
 
    const unsigned *kernel = elk_compile_fs(compiler, &params);
    return (struct blorp_program){
-      .kernel         = kernel,
-      .kernel_size    = wm_prog_data->base.program_size,
-      .prog_data      = wm_prog_data,
+      .kernel = kernel,
+      .kernel_size = wm_prog_data->base.program_size,
+      .prog_data = wm_prog_data,
       .prog_data_size = sizeof(*wm_prog_data),
    };
 }
@@ -91,12 +91,12 @@ blorp_compile_vs_elk(struct blorp_context *blorp, void *mem_ctx,
    elk_compute_vue_map(compiler->devinfo,
                        &vs_prog_data->base.vue_map,
                        nir->info.outputs_written,
-                       nir->info.separate_shader ?
-                       INTEL_VUE_LAYOUT_SEPARATE :
-                       INTEL_VUE_LAYOUT_FIXED,
+                       nir->info.separate_shader ? INTEL_VUE_LAYOUT_SEPARATE : INTEL_VUE_LAYOUT_FIXED,
                        1);
 
-   struct elk_vs_prog_key vs_key = { 0, };
+   struct elk_vs_prog_key vs_key = {
+      0,
+   };
 
    struct elk_compile_vs_params params = {
       .base = {
@@ -110,10 +110,10 @@ blorp_compile_vs_elk(struct blorp_context *blorp, void *mem_ctx,
    };
 
    const unsigned *kernel = elk_compile_vs(compiler, &params);
-   return (struct blorp_program) {
-      .kernel         = kernel,
-      .kernel_size    = vs_prog_data->base.base.program_size,
-      .prog_data      = vs_prog_data,
+   return (struct blorp_program){
+      .kernel = kernel,
+      .kernel_size = vs_prog_data->base.base.program_size,
+      .prog_data = vs_prog_data,
       .prog_data_size = sizeof(*vs_prog_data),
    };
 }
@@ -178,10 +178,10 @@ blorp_compile_cs_elk(struct blorp_context *blorp, void *mem_ctx,
    ralloc_free(cs_prog_data->base.param);
    cs_prog_data->base.param = NULL;
 
-   return (struct blorp_program) {
-      .kernel         = kernel,
-      .kernel_size    = cs_prog_data->base.program_size,
-      .prog_data      = cs_prog_data,
+   return (struct blorp_program){
+      .kernel = kernel,
+      .kernel_size = cs_prog_data->base.program_size,
+      .prog_data = cs_prog_data,
       .prog_data_size = sizeof(*cs_prog_data),
    };
 }
@@ -212,7 +212,7 @@ blorp_ensure_sf_program_elk(struct blorp_batch *batch,
     * pass-through for the correct number of input varyings.
     */
    const uint64_t slots_valid = VARYING_BIT_POS |
-      ((1ull << wm_prog_data->num_varying_inputs) - 1) << VARYING_SLOT_VAR0;
+                                ((1ull << wm_prog_data->num_varying_inputs) - 1) << VARYING_SLOT_VAR0;
 
    key.key.attrs = slots_valid;
    key.key.primitive = ELK_SF_PRIM_TRIANGLES;

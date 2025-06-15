@@ -24,15 +24,15 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #include "elk_clip.h"
 
-
-struct elk_reg get_tmp( struct elk_clip_compile *c )
+struct elk_reg
+get_tmp(struct elk_clip_compile *c)
 {
    struct elk_reg tmp = elk_vec4_grf(c->last_tmp, 0);
 
@@ -42,40 +42,40 @@ struct elk_reg get_tmp( struct elk_clip_compile *c )
    return tmp;
 }
 
-static void release_tmp( struct elk_clip_compile *c, struct elk_reg tmp )
+static void
+release_tmp(struct elk_clip_compile *c, struct elk_reg tmp)
 {
-   if (tmp.nr == c->last_tmp-1)
+   if (tmp.nr == c->last_tmp - 1)
       c->last_tmp--;
 }
 
-
-static struct elk_reg make_plane_ud(GLuint x, GLuint y, GLuint z, GLuint w)
+static struct elk_reg
+make_plane_ud(GLuint x, GLuint y, GLuint z, GLuint w)
 {
-   return elk_imm_ud((w<<24) | (z<<16) | (y<<8) | x);
+   return elk_imm_ud((w << 24) | (z << 16) | (y << 8) | x);
 }
 
-
-void elk_clip_init_planes( struct elk_clip_compile *c )
+void
+elk_clip_init_planes(struct elk_clip_compile *c)
 {
    struct elk_codegen *p = &c->func;
 
    if (!c->key.nr_userclip) {
-      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 0), make_plane_ud( 0,    0, 0xff, 1));
-      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 1), make_plane_ud( 0,    0,    1, 1));
-      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 2), make_plane_ud( 0, 0xff,    0, 1));
-      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 3), make_plane_ud( 0,    1,    0, 1));
-      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 4), make_plane_ud(0xff,  0,    0, 1));
-      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 5), make_plane_ud( 1,    0,    0, 1));
+      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 0), make_plane_ud(0, 0, 0xff, 1));
+      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 1), make_plane_ud(0, 0, 1, 1));
+      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 2), make_plane_ud(0, 0xff, 0, 1));
+      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 3), make_plane_ud(0, 1, 0, 1));
+      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 4), make_plane_ud(0xff, 0, 0, 1));
+      elk_MOV(p, get_element_ud(c->reg.fixed_planes, 5), make_plane_ud(1, 0, 0, 1));
    }
 }
-
-
 
 #define W 3
 
 /* Project 'pos' to screen space (or back again), overwrite with results:
  */
-void elk_clip_project_position(struct elk_clip_compile *c, struct elk_reg pos )
+void
+elk_clip_project_position(struct elk_clip_compile *c, struct elk_reg pos)
 {
    struct elk_codegen *p = &c->func;
 
@@ -91,9 +91,9 @@ void elk_clip_project_position(struct elk_clip_compile *c, struct elk_reg pos )
    elk_set_default_access_mode(p, ELK_ALIGN_1);
 }
 
-
-static void elk_clip_project_vertex( struct elk_clip_compile *c,
-				     struct elk_indirect vert_addr )
+static void
+elk_clip_project_vertex(struct elk_clip_compile *c,
+                        struct elk_indirect vert_addr)
 {
    struct elk_codegen *p = &c->func;
    struct elk_reg tmp = get_tmp(c);
@@ -111,20 +111,18 @@ static void elk_clip_project_vertex( struct elk_clip_compile *c,
    release_tmp(c, tmp);
 }
 
-
-
-
 /* Interpolate between two vertices and put the result into a0.0.
  * Increment a0.0 accordingly.
  *
  * Beware that dest_ptr can be equal to v0_ptr!
  */
-void elk_clip_interp_vertex( struct elk_clip_compile *c,
-			     struct elk_indirect dest_ptr,
-			     struct elk_indirect v0_ptr, /* from */
-			     struct elk_indirect v1_ptr, /* to */
-			     struct elk_reg t0,
-			     bool force_edgeflag)
+void
+elk_clip_interp_vertex(struct elk_clip_compile *c,
+                       struct elk_indirect dest_ptr,
+                       struct elk_indirect v0_ptr, /* from */
+                       struct elk_indirect v1_ptr, /* to */
+                       struct elk_reg t0,
+                       bool force_edgeflag)
 {
    struct elk_codegen *p = &c->func;
    struct elk_reg t_nopersp, v0_ndc_copy;
@@ -138,7 +136,6 @@ void elk_clip_interp_vertex( struct elk_clip_compile *c,
     */
    elk_copy_indirect_to_indirect(p, dest_ptr, v0_ptr, 1);
 
-
    /* First handle the 3D and NDC interpolation, in case we
     * need noperspective interpolation. Doing it early has no
     * performance impact in any case.
@@ -147,7 +144,7 @@ void elk_clip_interp_vertex( struct elk_clip_compile *c,
    /* Take a copy of the v0 NDC coordinates, in case dest == v0. */
    if (c->key.contains_noperspective_varying) {
       GLuint offset = elk_varying_to_offset(&c->vue_map,
-                                                 ELK_VARYING_SLOT_NDC);
+                                            ELK_VARYING_SLOT_NDC);
       v0_ndc_copy = get_tmp(c);
       elk_MOV(p, v0_ndc_copy, deref_4f(v0_ptr, offset));
    }
@@ -173,7 +170,7 @@ void elk_clip_interp_vertex( struct elk_clip_compile *c,
     */
    if (c->key.contains_noperspective_varying) {
       GLuint delta = elk_varying_to_offset(&c->vue_map,
-                                                ELK_VARYING_SLOT_NDC);
+                                           ELK_VARYING_SLOT_NDC);
       struct elk_reg tmp = get_tmp(c);
       t_nopersp = get_tmp(c);
 
@@ -212,16 +209,13 @@ void elk_clip_interp_vertex( struct elk_clip_compile *c,
               vec1(t_nopersp),
               elk_imm_f(0));
       elk_IF(p, ELK_EXECUTE_1);
-      elk_MOV(p, t_nopersp, elk_imm_vf4(elk_float_to_vf(1.0),
-                                        elk_float_to_vf(0.0),
-                                        elk_float_to_vf(0.0),
-                                        elk_float_to_vf(0.0)));
+      elk_MOV(p, t_nopersp, elk_imm_vf4(elk_float_to_vf(1.0), elk_float_to_vf(0.0), elk_float_to_vf(0.0), elk_float_to_vf(0.0)));
       elk_ENDIF(p);
 
       /* Now compute t_nopersp = t_nopersp.y/t_nopersp.x and broadcast it. */
       elk_math_invert(p, get_element(t_nopersp, 0), get_element(t_nopersp, 0));
       elk_MUL(p, vec1(t_nopersp), vec1(t_nopersp),
-            vec1(suboffset(t_nopersp, 1)));
+              vec1(suboffset(t_nopersp, 1)));
       elk_set_default_access_mode(p, ELK_ALIGN_16);
       elk_MOV(p, t_nopersp, elk_swizzle(t_nopersp, ELK_SWIZZLE_XXXX));
       elk_set_default_access_mode(p, ELK_ALIGN_1);
@@ -241,25 +235,24 @@ void elk_clip_interp_vertex( struct elk_clip_compile *c,
       if (varying == VARYING_SLOT_POS || varying == ELK_VARYING_SLOT_NDC)
          continue;
 
-
       if (varying == VARYING_SLOT_EDGE) {
-	 if (force_edgeflag)
-	    elk_MOV(p, deref_4f(dest_ptr, delta), elk_imm_f(1));
-	 else
-	    elk_MOV(p, deref_4f(dest_ptr, delta), deref_4f(v0_ptr, delta));
+         if (force_edgeflag)
+            elk_MOV(p, deref_4f(dest_ptr, delta), elk_imm_f(1));
+         else
+            elk_MOV(p, deref_4f(dest_ptr, delta), deref_4f(v0_ptr, delta));
       } else if (varying == VARYING_SLOT_PSIZ) {
          /* PSIZ doesn't need interpolation because it isn't used by the
           * fragment shader.
           */
       } else if (varying < VARYING_SLOT_MAX) {
-	 /* This is a true vertex result (and not a special value for the VUE
-	  * header), so interpolate:
-	  *
-	  *        New = attr0 + t*attr1 - t*attr0
+         /* This is a true vertex result (and not a special value for the VUE
+          * header), so interpolate:
+          *
+          *        New = attr0 + t*attr1 - t*attr0
           *
           * Unless the attribute is flat shaded -- in which case just copy
           * from one of the sources (doesn't matter which; already copied from pv)
-	  */
+          */
          GLuint interp = c->key.interp_mode[slot];
 
          if (interp != INTERP_MODE_FLAT) {
@@ -268,26 +261,25 @@ void elk_clip_interp_vertex( struct elk_clip_compile *c,
                interp == INTERP_MODE_NOPERSPECTIVE ? t_nopersp : t0;
 
             elk_MUL(p,
-                  vec4(elk_null_reg()),
-                  deref_4f(v1_ptr, delta),
-                  t);
+                    vec4(elk_null_reg()),
+                    deref_4f(v1_ptr, delta),
+                    t);
 
             elk_MAC(p,
-                  tmp,
-                  negate(deref_4f(v0_ptr, delta)),
-                  t);
+                    tmp,
+                    negate(deref_4f(v0_ptr, delta)),
+                    t);
 
             elk_ADD(p,
-                  deref_4f(dest_ptr, delta),
-                  deref_4f(v0_ptr, delta),
-                  tmp);
+                    deref_4f(dest_ptr, delta),
+                    deref_4f(v0_ptr, delta),
+                    tmp);
 
             release_tmp(c, tmp);
-         }
-         else {
+         } else {
             elk_MOV(p,
-                  deref_4f(dest_ptr, delta),
-                  deref_4f(v0_ptr, delta));
+                    deref_4f(dest_ptr, delta),
+                    deref_4f(v0_ptr, delta));
          }
       }
    }
@@ -302,10 +294,11 @@ void elk_clip_interp_vertex( struct elk_clip_compile *c,
       release_tmp(c, t_nopersp);
 }
 
-void elk_clip_emit_vue(struct elk_clip_compile *c,
-		       struct elk_indirect vert,
-                       enum elk_urb_write_flags flags,
-		       GLuint header)
+void
+elk_clip_emit_vue(struct elk_clip_compile *c,
+                  struct elk_indirect vert,
+                  enum elk_urb_write_flags flags,
+                  GLuint header)
 {
    struct elk_codegen *p = &c->func;
    bool allocate = flags & ELK_URB_WRITE_ALLOCATE;
@@ -326,7 +319,6 @@ void elk_clip_emit_vue(struct elk_clip_compile *c,
     */
    elk_MOV(p, get_element_ud(c->reg.R0, 2), elk_imm_ud(header));
 
-
    /* Send each vertex as a separate write to the urb.  This
     * is different to the concept in elk_sf_emit.c, where
     * subsequent writes are used to build up a single urb
@@ -334,19 +326,18 @@ void elk_clip_emit_vue(struct elk_clip_compile *c,
     * urb entry - (I think... what about 'allocate'?)
     */
    elk_urb_WRITE(p,
-		 allocate ? c->reg.R0 : retype(elk_null_reg(), ELK_REGISTER_TYPE_UD),
-		 0,
-		 c->reg.R0,
+                 allocate ? c->reg.R0 : retype(elk_null_reg(), ELK_REGISTER_TYPE_UD),
+                 0,
+                 c->reg.R0,
                  flags,
-		 c->nr_regs + 1, /* msg length */
-		 allocate ? 1 : 0, /* response_length */
-		 0,		/* urb offset */
-		 ELK_URB_SWIZZLE_NONE);
+                 c->nr_regs + 1,   /* msg length */
+                 allocate ? 1 : 0, /* response_length */
+                 0,                /* urb offset */
+                 ELK_URB_SWIZZLE_NONE);
 }
 
-
-
-void elk_clip_kill_thread(struct elk_clip_compile *c)
+void
+elk_clip_kill_thread(struct elk_clip_compile *c)
 {
    struct elk_codegen *p = &c->func;
 
@@ -355,41 +346,38 @@ void elk_clip_kill_thread(struct elk_clip_compile *c)
     * allocated urb entry:
     */
    elk_urb_WRITE(p,
-		 retype(elk_null_reg(), ELK_REGISTER_TYPE_UD),
-		 0,
-		 c->reg.R0,
+                 retype(elk_null_reg(), ELK_REGISTER_TYPE_UD),
+                 0,
+                 c->reg.R0,
                  ELK_URB_WRITE_UNUSED | ELK_URB_WRITE_EOT_COMPLETE,
-		 1, 		/* msg len */
-		 0, 		/* response len */
-		 0,
-		 ELK_URB_SWIZZLE_NONE);
+                 1, /* msg len */
+                 0, /* response len */
+                 0,
+                 ELK_URB_SWIZZLE_NONE);
 }
 
-
-
-
-struct elk_reg elk_clip_plane0_address( struct elk_clip_compile *c )
+struct elk_reg
+elk_clip_plane0_address(struct elk_clip_compile *c)
 {
    return elk_address(c->reg.fixed_planes);
 }
 
-
-struct elk_reg elk_clip_plane_stride( struct elk_clip_compile *c )
+struct elk_reg
+elk_clip_plane_stride(struct elk_clip_compile *c)
 {
    if (c->key.nr_userclip) {
       return elk_imm_uw(16);
-   }
-   else {
+   } else {
       return elk_imm_uw(4);
    }
 }
 
-
 /* Distribute flatshaded attributes from provoking vertex prior to
  * clipping.
  */
-void elk_clip_copy_flatshaded_attributes( struct elk_clip_compile *c,
-			   GLuint to, GLuint from )
+void
+elk_clip_copy_flatshaded_attributes(struct elk_clip_compile *c,
+                                    GLuint to, GLuint from)
 {
    struct elk_codegen *p = &c->func;
 
@@ -402,9 +390,8 @@ void elk_clip_copy_flatshaded_attributes( struct elk_clip_compile *c,
    }
 }
 
-
-
-void elk_clip_init_clipmask( struct elk_clip_compile *c )
+void
+elk_clip_init_clipmask(struct elk_clip_compile *c)
 {
    struct elk_codegen *p = &c->func;
    struct elk_reg incoming = get_element_ud(c->reg.R0, 2);
@@ -420,9 +407,9 @@ void elk_clip_init_clipmask( struct elk_clip_compile *c )
        * the fixed plane bits.
        */
       if (p->devinfo->ver == 5 || p->devinfo->verx10 == 45)
-         elk_AND(p, tmp, incoming, elk_imm_ud(0xff<<14));
+         elk_AND(p, tmp, incoming, elk_imm_ud(0xff << 14));
       else
-         elk_AND(p, tmp, incoming, elk_imm_ud(0x3f<<14));
+         elk_AND(p, tmp, incoming, elk_imm_ud(0x3f << 14));
 
       elk_SHR(p, tmp, tmp, elk_imm_ud(8));
       elk_OR(p, c->reg.planemask, c->reg.planemask, tmp);
@@ -431,34 +418,36 @@ void elk_clip_init_clipmask( struct elk_clip_compile *c )
    }
 }
 
-void elk_clip_ff_sync(struct elk_clip_compile *c)
+void
+elk_clip_ff_sync(struct elk_clip_compile *c)
 {
-    struct elk_codegen *p = &c->func;
+   struct elk_codegen *p = &c->func;
 
-    if (p->devinfo->ver == 5) {
-        elk_AND(p, elk_null_reg(), c->reg.ff_sync, elk_imm_ud(0x1));
-        elk_inst_set_cond_modifier(p->devinfo, elk_last_inst, ELK_CONDITIONAL_Z);
-        elk_IF(p, ELK_EXECUTE_1);
-        {
-            elk_OR(p, c->reg.ff_sync, c->reg.ff_sync, elk_imm_ud(0x1));
-            elk_ff_sync(p,
-			c->reg.R0,
-			0,
-			c->reg.R0,
-			1, /* allocate */
-			1, /* response length */
-			0 /* eot */);
-        }
-        elk_ENDIF(p);
-        elk_set_default_predicate_control(p, ELK_PREDICATE_NONE);
-    }
+   if (p->devinfo->ver == 5) {
+      elk_AND(p, elk_null_reg(), c->reg.ff_sync, elk_imm_ud(0x1));
+      elk_inst_set_cond_modifier(p->devinfo, elk_last_inst, ELK_CONDITIONAL_Z);
+      elk_IF(p, ELK_EXECUTE_1);
+      {
+         elk_OR(p, c->reg.ff_sync, c->reg.ff_sync, elk_imm_ud(0x1));
+         elk_ff_sync(p,
+                     c->reg.R0,
+                     0,
+                     c->reg.R0,
+                     1, /* allocate */
+                     1, /* response length */
+                     0 /* eot */);
+      }
+      elk_ENDIF(p);
+      elk_set_default_predicate_control(p, ELK_PREDICATE_NONE);
+   }
 }
 
-void elk_clip_init_ff_sync(struct elk_clip_compile *c)
+void
+elk_clip_init_ff_sync(struct elk_clip_compile *c)
 {
-    struct elk_codegen *p = &c->func;
+   struct elk_codegen *p = &c->func;
 
-    if (p->devinfo->ver == 5) {
-        elk_MOV(p, c->reg.ff_sync, elk_imm_ud(0));
-    }
+   if (p->devinfo->ver == 5) {
+      elk_MOV(p, c->reg.ff_sync, elk_imm_ud(0));
+   }
 }

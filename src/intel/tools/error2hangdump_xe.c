@@ -18,7 +18,7 @@
 void
 read_xe_data_file(FILE *dump_file, FILE *hang_dump_file, bool verbose)
 {
-   enum  xe_topic xe_topic = XE_TOPIC_UNKNOWN;
+   enum xe_topic xe_topic = XE_TOPIC_UNKNOWN;
    uint32_t *vm_entry_data = NULL;
    uint32_t vm_entry_len = 0;
    struct xe_vm xe_vm;
@@ -27,7 +27,7 @@ read_xe_data_file(FILE *dump_file, FILE *hang_dump_file, bool verbose)
    struct {
       uint64_t *addrs;
       uint8_t len;
-   } batch_buffers = { .addrs = NULL, .len = 0 };
+   } batch_buffers = {.addrs = NULL, .len = 0};
    uint32_t i;
 
    error_decode_xe_vm_init(&xe_vm);

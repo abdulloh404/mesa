@@ -62,9 +62,8 @@ static bool debug = false;
 class elk_instruction_scheduler;
 struct elk_schedule_node_child;
 
-class elk_schedule_node : public exec_node
-{
-public:
+class elk_schedule_node : public exec_node {
+ public:
    void set_latency_gfx4();
    void set_latency_gfx7(const struct elk_isa_info *isa);
 
@@ -590,10 +589,10 @@ elk_schedule_node::set_latency_gfx7(const struct elk_isa_info *isa)
 }
 
 class elk_instruction_scheduler {
-public:
+ public:
    elk_instruction_scheduler(void *mem_ctx, const elk_backend_shader *s, int grf_count,
-                         int grf_write_scale, bool post_reg_alloc):
-      bs(s)
+                             int grf_write_scale, bool post_reg_alloc)
+       : bs(s)
    {
       this->mem_ctx = mem_ctx;
       this->lin_ctx = linear_context(this->mem_ctx);
@@ -609,7 +608,7 @@ public:
       const struct elk_isa_info *isa = &bs->compiler->isa;
 
       elk_schedule_node *n = nodes;
-      foreach_block_and_inst(block, elk_backend_instruction, inst, s->cfg) {
+      foreach_block_and_inst (block, elk_backend_instruction, inst, s->cfg) {
          n->inst = inst;
 
          /* We can't measure Gfx6 timings directly but expect them to be much
@@ -682,11 +681,10 @@ public:
    elk_schedule_node **last_grf_write;
 };
 
-class elk_fs_instruction_scheduler : public elk_instruction_scheduler
-{
-public:
+class elk_fs_instruction_scheduler : public elk_instruction_scheduler {
+ public:
    elk_fs_instruction_scheduler(void *mem_ctx, const elk_fs_visitor *v, int grf_count, int hw_reg_count,
-                            int block_count, bool post_reg_alloc);
+                                int block_count, bool post_reg_alloc);
    void calculate_deps();
    bool is_compressed(const elk_fs_inst *inst);
    elk_schedule_node *choose_instruction_to_schedule();
@@ -747,15 +745,14 @@ public:
     */
 
    int *hw_reads_remaining;
-
 };
 
 elk_fs_instruction_scheduler::elk_fs_instruction_scheduler(void *mem_ctx, const elk_fs_visitor *v,
-                                                   int grf_count, int hw_reg_count,
-                                                   int block_count, bool post_reg_alloc)
-   : elk_instruction_scheduler(mem_ctx, v, grf_count, /* grf_write_scale */ 16,
-                           post_reg_alloc),
-     v(v)
+                                                           int grf_count, int hw_reg_count,
+                                                           int block_count, bool post_reg_alloc)
+    : elk_instruction_scheduler(mem_ctx, v, grf_count, /* grf_write_scale */ 16,
+                                post_reg_alloc),
+      v(v)
 {
    this->hw_reg_count = hw_reg_count;
    this->mode = SCHEDULE_NONE;
@@ -767,17 +764,17 @@ elk_fs_instruction_scheduler::elk_fs_instruction_scheduler(void *mem_ctx, const 
       this->livein = linear_alloc_array(lin_ctx, BITSET_WORD *, block_count);
       for (int i = 0; i < block_count; i++)
          this->livein[i] = linear_zalloc_array(lin_ctx, BITSET_WORD,
-                                         BITSET_WORDS(grf_count));
+                                               BITSET_WORDS(grf_count));
 
       this->liveout = linear_alloc_array(lin_ctx, BITSET_WORD *, block_count);
       for (int i = 0; i < block_count; i++)
          this->liveout[i] = linear_zalloc_array(lin_ctx, BITSET_WORD,
-                                          BITSET_WORDS(grf_count));
+                                                BITSET_WORDS(grf_count));
 
       this->hw_liveout = linear_alloc_array(lin_ctx, BITSET_WORD *, block_count);
       for (int i = 0; i < block_count; i++)
          this->hw_liveout[i] = linear_zalloc_array(lin_ctx, BITSET_WORD,
-                                             BITSET_WORDS(hw_reg_count));
+                                                   BITSET_WORDS(hw_reg_count));
 
       setup_liveness(v->cfg);
 
@@ -796,7 +793,7 @@ elk_fs_instruction_scheduler::elk_fs_instruction_scheduler(void *mem_ctx, const 
       this->hw_reads_remaining = NULL;
    }
 
-   foreach_block(block, v->cfg) {
+   foreach_block (block, v->cfg) {
       set_current_block(block);
 
       for (elk_schedule_node *n = current.start; n < current.end; n++)
@@ -812,10 +809,10 @@ static bool
 is_src_duplicate(elk_fs_inst *inst, int src)
 {
    for (int i = 0; i < src; i++)
-     if (inst->src[i].equals(inst->src[src]))
-       return true;
+      if (inst->src[i].equals(inst->src[src]))
+         return true;
 
-  return false;
+   return false;
 }
 
 void
@@ -873,8 +870,8 @@ elk_fs_instruction_scheduler::setup_liveness(elk_cfg_t *cfg)
          if (live.vgrf_start[i] <= cfg->blocks[block]->end_ip &&
              live.vgrf_end[i] >= cfg->blocks[block + 1]->start_ip) {
             if (!BITSET_TEST(livein[block + 1], i)) {
-                reg_pressure_in[block + 1] += v->alloc.sizes[i];
-                BITSET_SET(livein[block + 1], i);
+               reg_pressure_in[block + 1] += v->alloc.sizes[i];
+               BITSET_SET(livein[block + 1], i);
             }
 
             BITSET_SET(liveout[block], i);
@@ -914,7 +911,7 @@ elk_fs_instruction_scheduler::update_register_pressure(elk_backend_instruction *
 
    for (int i = 0; i < inst->sources; i++) {
       if (is_src_duplicate(inst, i))
-          continue;
+         continue;
 
       if (inst->src[i].file == VGRF) {
          reads_remaining[inst->src[i].nr]--;
@@ -963,9 +960,8 @@ elk_fs_instruction_scheduler::get_register_pressure_benefit(elk_backend_instruct
    return benefit;
 }
 
-class elk_vec4_instruction_scheduler : public elk_instruction_scheduler
-{
-public:
+class elk_vec4_instruction_scheduler : public elk_instruction_scheduler {
+ public:
    elk_vec4_instruction_scheduler(void *mem_ctx, const vec4_visitor *v, int grf_count);
    void calculate_deps();
    elk_schedule_node *choose_instruction_to_schedule();
@@ -975,10 +971,10 @@ public:
 };
 
 elk_vec4_instruction_scheduler::elk_vec4_instruction_scheduler(void *mem_ctx, const vec4_visitor *v,
-                                                       int grf_count)
-   : elk_instruction_scheduler(mem_ctx, v, grf_count, /* grf_write_scale */ 1,
-                           /* post_reg_alloc */ true),
-     v(v)
+                                                               int grf_count)
+    : elk_instruction_scheduler(mem_ctx, v, grf_count, /* grf_write_scale */ 1,
+                                /* post_reg_alloc */ true),
+      v(v)
 {
 }
 
@@ -1049,7 +1045,7 @@ elk_instruction_scheduler::compute_exits()
  */
 void
 elk_instruction_scheduler::add_dep(elk_schedule_node *before, elk_schedule_node *after,
-                               int latency)
+                                   int latency)
 {
    if (!before || !after)
       return;
@@ -1156,7 +1152,7 @@ void
 elk_instruction_scheduler::add_cross_lane_deps(elk_schedule_node *n)
 {
    for (elk_schedule_node *prev = n - 1; prev >= current.start; prev--) {
-      if (has_cross_lane_access((elk_fs_inst*)prev->inst))
+      if (has_cross_lane_access((elk_fs_inst *)prev->inst))
          add_dep(prev, n, 0);
    }
 }
@@ -1226,7 +1222,7 @@ elk_fs_instruction_scheduler::calculate_deps()
 
       if (inst->opcode == ELK_OPCODE_HALT ||
           inst->opcode == ELK_SHADER_OPCODE_HALT_TARGET)
-          add_cross_lane_deps(n);
+         add_cross_lane_deps(n);
 
       /* read-after-write deps. */
       for (int i = 0; i < inst->sources; i++) {
@@ -1237,7 +1233,8 @@ elk_fs_instruction_scheduler::calculate_deps()
             } else {
                for (unsigned r = 0; r < regs_read(inst, i); r++) {
                   add_dep(last_grf_write[inst->src[i].nr * 16 +
-                                         inst->src[i].offset / REG_SIZE + r], n);
+                                         inst->src[i].offset / REG_SIZE + r],
+                          n);
                }
             }
          } else if (inst->src[i].file == FIXED_GRF) {
@@ -1287,7 +1284,8 @@ elk_fs_instruction_scheduler::calculate_deps()
          } else {
             for (unsigned r = 0; r < regs_written(inst); r++) {
                add_dep(last_grf_write[inst->dst.nr * 16 +
-                                      inst->dst.offset / REG_SIZE + r], n);
+                                      inst->dst.offset / REG_SIZE + r],
+                       n);
                last_grf_write[inst->dst.nr * 16 +
                               inst->dst.offset / REG_SIZE + r] = n;
             }
@@ -1366,8 +1364,7 @@ elk_fs_instruction_scheduler::calculate_deps()
                   add_dep(n, last_grf_write[inst->src[i].nr + r], 0);
             } else {
                for (unsigned r = 0; r < regs_read(inst, i); r++) {
-                  add_dep(n, last_grf_write[inst->src[i].nr * 16 +
-                                            inst->src[i].offset / REG_SIZE + r], 0);
+                  add_dep(n, last_grf_write[inst->src[i].nr * 16 + inst->src[i].offset / REG_SIZE + r], 0);
                }
             }
          } else if (inst->src[i].file == FIXED_GRF) {
@@ -1539,7 +1536,7 @@ elk_vec4_instruction_scheduler::calculate_deps()
       } else if (inst->dst.file == MRF) {
          add_dep(last_mrf_write[inst->dst.nr], n);
          last_mrf_write[inst->dst.nr] = n;
-     } else if (inst->dst.file == FIXED_GRF) {
+      } else if (inst->dst.file == FIXED_GRF) {
          add_dep(last_fixed_grf_write, n);
          last_fixed_grf_write = n;
       } else if (inst->dst.is_accumulator()) {
@@ -1654,7 +1651,7 @@ elk_fs_instruction_scheduler::choose_instruction_to_schedule()
        * choose the one most likely to unblock an early program exit, or
        * otherwise the oldest one.
        */
-      foreach_in_list(elk_schedule_node, n, &current.available) {
+      foreach_in_list (elk_schedule_node, n, &current.available) {
          if (!chosen ||
              exit_tmp_unblocked_time(n) < exit_tmp_unblocked_time(chosen) ||
              (exit_tmp_unblocked_time(n) == exit_tmp_unblocked_time(chosen) &&
@@ -1672,13 +1669,13 @@ elk_fs_instruction_scheduler::choose_instruction_to_schedule()
        * shaders which naturally do a better job of hiding instruction
        * latency.
        */
-      foreach_in_list(elk_schedule_node, n, &current.available) {
+      foreach_in_list (elk_schedule_node, n, &current.available) {
          elk_fs_inst *inst = (elk_fs_inst *)n->inst;
 
          if (!chosen) {
             chosen = n;
             chosen_register_pressure_benefit =
-                  get_register_pressure_benefit(chosen->inst);
+               get_register_pressure_benefit(chosen->inst);
             continue;
          }
 
@@ -1781,7 +1778,7 @@ elk_vec4_instruction_scheduler::choose_instruction_to_schedule()
    /* Of the instructions ready to execute or the closest to being ready,
     * choose the oldest one.
     */
-   foreach_in_list(elk_schedule_node, n, &current.available) {
+   foreach_in_list (elk_schedule_node, n, &current.available) {
       if (!chosen || n->tmp.unblocked_time < chosen_time) {
          chosen = n;
          chosen_time = n->tmp.unblocked_time;
@@ -1796,8 +1793,7 @@ elk_fs_instruction_scheduler::calculate_issue_time(elk_backend_instruction *inst
 {
    const struct elk_isa_info *isa = &v->compiler->isa;
    const elk_fs_inst *inst = static_cast<elk_fs_inst *>(inst0);
-   const unsigned overhead = v->grf_used && elk_has_bank_conflict(isa, inst) ?
-      DIV_ROUND_UP(inst->dst.component_size(inst->exec_size), REG_SIZE) : 0;
+   const unsigned overhead = v->grf_used && elk_has_bank_conflict(isa, inst) ? DIV_ROUND_UP(inst->dst.component_size(inst->exec_size), REG_SIZE) : 0;
    if (is_compressed(inst))
       return 4 + overhead;
    else
@@ -1869,7 +1865,7 @@ elk_instruction_scheduler::update_children(elk_schedule_node *chosen)
     * is done.
     */
    if (bs->devinfo->ver < 6 && chosen->inst->is_math()) {
-      foreach_in_list(elk_schedule_node, n, &current.available) {
+      foreach_in_list (elk_schedule_node, n, &current.available) {
          if (n->inst->is_math())
             n->tmp.unblocked_time = MAX2(n->tmp.unblocked_time,
                                          current.time + chosen->latency);
@@ -1917,7 +1913,7 @@ elk_fs_instruction_scheduler::run(instruction_scheduler_mode mode)
    if (debug && !post_reg_alloc) {
       fprintf(stderr, "\nInstructions before scheduling (reg_alloc %d)\n",
               post_reg_alloc);
-         bs->dump_instructions();
+      bs->dump_instructions();
    }
 
    if (!post_reg_alloc) {
@@ -1926,7 +1922,7 @@ elk_fs_instruction_scheduler::run(instruction_scheduler_mode mode)
       memset(written, 0, grf_count * sizeof(*written));
    }
 
-   foreach_block(block, v->cfg) {
+   foreach_block (block, v->cfg) {
       set_current_block(block);
 
       if (!post_reg_alloc) {
@@ -1947,7 +1943,7 @@ elk_fs_instruction_scheduler::run(instruction_scheduler_mode mode)
 void
 elk_vec4_instruction_scheduler::run()
 {
-   foreach_block(block, v->cfg) {
+   foreach_block (block, v->cfg) {
       set_current_block(block);
 
       for (elk_schedule_node *n = current.start; n < current.end; n++) {
@@ -1986,12 +1982,12 @@ elk_fs_visitor::prepare_scheduler(void *mem_ctx)
 
    elk_fs_instruction_scheduler *empty = rzalloc(mem_ctx, elk_fs_instruction_scheduler);
    return new (empty) elk_fs_instruction_scheduler(mem_ctx, this, grf_count, first_non_payload_grf,
-                                               cfg->num_blocks, /* post_reg_alloc */ false);
+                                                   cfg->num_blocks, /* post_reg_alloc */ false);
 }
 
 void
 elk_fs_visitor::schedule_instructions_pre_ra(elk_fs_instruction_scheduler *sched,
-                                         instruction_scheduler_mode mode)
+                                             instruction_scheduler_mode mode)
 {
    if (mode == SCHEDULE_NONE)
       return;
@@ -2010,7 +2006,7 @@ elk_fs_visitor::schedule_instructions_post_ra()
    void *mem_ctx = ralloc_context(NULL);
 
    elk_fs_instruction_scheduler sched(mem_ctx, this, grf_count, first_non_payload_grf,
-                                  cfg->num_blocks, post_reg_alloc);
+                                      cfg->num_blocks, post_reg_alloc);
    sched.run(SCHEDULE_POST);
 
    ralloc_free(mem_ctx);

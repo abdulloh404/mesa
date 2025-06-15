@@ -121,8 +121,8 @@ TEST_F(RegisterCoalesceTest, MovWithFlagRegisterWrite)
     * (+f0.0) sel(16)        %800:UD, %790:UD, 0u
     */
 
-   brw_reg src0  = vgrf(bld, exp, BRW_TYPE_F);
-   brw_reg src1  = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src0 = vgrf(bld, exp, BRW_TYPE_F);
+   brw_reg src1 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg vgrf0 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg vgrf1 = vgrf(bld, exp, BRW_TYPE_F);
    brw_reg vgrf2 = vgrf(bld, exp, BRW_TYPE_F);

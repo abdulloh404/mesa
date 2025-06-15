@@ -41,8 +41,8 @@
 
 #include "intel_tools.h"
 
-#define xtzalloc(name) ((decltype(&name)) calloc(1, sizeof(name)))
-#define xtalloc(name) ((decltype(&name)) malloc(sizeof(name)))
+#define xtzalloc(name) ((decltype(&name))calloc(1, sizeof(name)))
+#define xtalloc(name)  ((decltype(&name))malloc(sizeof(name)))
 
 struct aub_file {
    uint8_t *map, *end, *cursor;
@@ -90,7 +90,7 @@ static void
 handle_mem_write(void *user_data, uint64_t phys_addr,
                  const void *data, uint32_t data_len)
 {
-   struct aub_file *file = (struct aub_file *) user_data;
+   struct aub_file *file = (struct aub_file *)user_data;
    file->idx_reg_write = 0;
    store_exec_end(file);
 }
@@ -99,7 +99,7 @@ static void
 handle_ring_write(void *user_data, enum intel_engine_class engine,
                   const void *ring_data, uint32_t ring_data_len)
 {
-   struct aub_file *file = (struct aub_file *) user_data;
+   struct aub_file *file = (struct aub_file *)user_data;
    file->idx_reg_write = 0;
    store_exec_begin(file);
 }
@@ -107,7 +107,7 @@ handle_ring_write(void *user_data, enum intel_engine_class engine,
 static void
 handle_reg_write(void *user_data, uint32_t reg_offset, uint32_t reg_value)
 {
-   struct aub_file *file = (struct aub_file *) user_data;
+   struct aub_file *file = (struct aub_file *)user_data;
 
    /* Only store the first register write of a series (execlist writes take
     * involve 2 dwords).
@@ -119,7 +119,7 @@ handle_reg_write(void *user_data, uint32_t reg_offset, uint32_t reg_value)
 static void
 handle_info(void *user_data, int pci_id, const char *app_name)
 {
-   struct aub_file *file = (struct aub_file *) user_data;
+   struct aub_file *file = (struct aub_file *)user_data;
    store_exec_end(file);
 
    file->pci_id = pci_id;
@@ -157,8 +157,8 @@ aub_file_open(const char *filename)
       exit(EXIT_FAILURE);
    }
 
-   file->map = (uint8_t *) mmap(NULL, sb.st_size,
-                                PROT_READ, MAP_SHARED, fd, 0);
+   file->map = (uint8_t *)mmap(NULL, sb.st_size,
+                               PROT_READ, MAP_SHARED, fd, 0);
    if (file->map == MAP_FAILED) {
       fprintf(stderr, "mmap failed: %s\n", strerror(errno));
       exit(EXIT_FAILURE);
@@ -228,7 +228,7 @@ update_mem_for_exec(struct aub_mem *mem, struct aub_file *file, int exec_idx)
 #include "aubinator_viewer_urb.h"
 
 struct window {
-   struct list_head link; /* link in the global list of windows */
+   struct list_head link;        /* link in the global list of windows */
    struct list_head parent_link; /* link in parent window list of children */
 
    struct list_head children_windows; /* list of children windows */
@@ -239,8 +239,8 @@ struct window {
    ImVec2 position;
    ImVec2 size;
 
-   void (*display)(struct window*);
-   void (*destroy)(struct window*);
+   void (*display)(struct window *);
+   void (*destroy)(struct window *);
 };
 
 struct edit_window {
@@ -321,7 +321,7 @@ static struct Context {
    struct window registers_window;
 } context;
 
-thread_local ImGuiContext* __MesaImGui;
+thread_local ImGuiContext *__MesaImGui;
 
 static int
 map_key(int k)
@@ -351,7 +351,7 @@ destroy_window_noop(struct window *win)
 static void
 display_shader_window(struct window *win)
 {
-   struct shader_window *window = (struct shader_window *) win;
+   struct shader_window *window = (struct shader_window *)win;
 
    if (window->shader) {
       ImGui::InputTextMultiline("Assembly",
@@ -366,7 +366,7 @@ display_shader_window(struct window *win)
 static void
 destroy_shader_window(struct window *win)
 {
-   struct shader_window *window = (struct shader_window *) win;
+   struct shader_window *window = (struct shader_window *)win;
 
    free(window->shader);
    free(window);
@@ -393,8 +393,9 @@ new_shader_window(struct aub_mem *mem, uint64_t address, const char *desc)
       FILE *f = open_memstream(&window->shader, &window->shader_size);
       if (f) {
          intel_disassemble(&context.file->devinfo,
-                           (const uint8_t *) shader_bo.map +
-                           (address - shader_bo.addr), 0, f);
+                           (const uint8_t *)shader_bo.map +
+                              (address - shader_bo.addr),
+                           0, f);
          fclose(f);
       }
    }
@@ -409,7 +410,7 @@ new_shader_window(struct aub_mem *mem, uint64_t address, const char *desc)
 static void
 display_urb_window(struct window *win)
 {
-   struct urb_window *window = (struct urb_window *) win;
+   struct urb_window *window = (struct urb_window *)win;
    static const char *stages[] = {
       [AUB_DECODE_STAGE_VS] = "VS",
       [AUB_DECODE_STAGE_HS] = "HS",
@@ -430,7 +431,7 @@ display_urb_window(struct window *win)
 static void
 destroy_urb_window(struct window *win)
 {
-   struct urb_window *window = (struct urb_window *) win;
+   struct urb_window *window = (struct urb_window *)win;
 
    free(window);
 }
@@ -464,17 +465,17 @@ new_urb_window(struct aub_viewer_decode_ctx *decode_ctx, uint64_t address)
 static uint8_t
 read_edit_window(const uint8_t *data, size_t off)
 {
-   struct edit_window *window = (struct edit_window *) data;
+   struct edit_window *window = (struct edit_window *)data;
 
-   return *((const uint8_t *) window->gtt_bo.map + window->gtt_offset + off);
+   return *((const uint8_t *)window->gtt_bo.map + window->gtt_offset + off);
 }
 
 static void
 write_edit_window(uint8_t *data, size_t off, uint8_t d)
 {
-   struct edit_window *window = (struct edit_window *) data;
-   uint8_t *gtt = (uint8_t *) window->gtt_bo.map + window->gtt_offset + off;
-   uint8_t *aub = (uint8_t *) window->aub_bo.map + window->aub_offset + off;
+   struct edit_window *window = (struct edit_window *)data;
+   uint8_t *gtt = (uint8_t *)window->gtt_bo.map + window->gtt_offset + off;
+   uint8_t *aub = (uint8_t *)window->aub_bo.map + window->aub_offset + off;
 
    *gtt = *aub = d;
 }
@@ -482,11 +483,11 @@ write_edit_window(uint8_t *data, size_t off, uint8_t d)
 static void
 display_edit_window(struct window *win)
 {
-   struct edit_window *window = (struct edit_window *) win;
+   struct edit_window *window = (struct edit_window *)win;
 
    if (window->aub_bo.map && window->gtt_bo.map) {
       ImGui::BeginChild(ImGui::GetID("##block"));
-      window->editor.DrawContents((uint8_t *) window,
+      window->editor.DrawContents((uint8_t *)window,
                                   MIN3(window->len,
                                        window->gtt_bo.size - window->gtt_offset,
                                        window->aub_bo.size - window->aub_offset),
@@ -500,10 +501,10 @@ display_edit_window(struct window *win)
 static void
 destroy_edit_window(struct window *win)
 {
-   struct edit_window *window = (struct edit_window *) win;
+   struct edit_window *window = (struct edit_window *)win;
 
    if (window->aub_bo.map)
-      mprotect((void *) window->aub_bo.map, 4096, PROT_READ);
+      mprotect((void *)window->aub_bo.map, 4096, PROT_READ);
    free(window);
 }
 
@@ -534,11 +535,11 @@ new_edit_window(struct aub_mem *mem, uint64_t address, uint32_t len)
    window->editor.WriteFn = write_edit_window;
 
    if (window->aub_bo.map) {
-      uint64_t unaligned_map = (uint64_t) window->aub_bo.map;
+      uint64_t unaligned_map = (uint64_t)window->aub_bo.map;
       window->aub_bo.map = (const void *)(unaligned_map & ~0xffful);
-      window->aub_offset = unaligned_map - (uint64_t) window->aub_bo.map;
+      window->aub_offset = unaligned_map - (uint64_t)window->aub_bo.map;
 
-      if (mprotect((void *) window->aub_bo.map, window->aub_bo.size, PROT_READ | PROT_WRITE) != 0) {
+      if (mprotect((void *)window->aub_bo.map, window->aub_bo.size, PROT_READ | PROT_WRITE) != 0) {
          window->aub_bo.map = NULL;
       }
    }
@@ -560,8 +561,8 @@ display_pml4_level(struct aub_mem *mem, uint64_t table_addr, uint64_t table_virt
 
    struct intel_batch_decode_bo table_bo =
       aub_mem_get_phys_addr_data(mem, table_addr);
-   const uint64_t *table = (const uint64_t *) ((const uint8_t *) table_bo.map +
-                                               table_addr - table_bo.addr);
+   const uint64_t *table = (const uint64_t *)((const uint8_t *)table_bo.map +
+                                              table_addr - table_bo.addr);
    if (!table) {
       ImGui::TextColored(context.cfg.missing_color, "Page not available");
       return;
@@ -587,7 +588,7 @@ display_pml4_level(struct aub_mem *mem, uint64_t table_addr, uint64_t table_virt
                                available ? ImGuiTreeNodeFlags_Framed : 0,
                                "Entry%03i - phys_addr=0x%" PRIx64 " - virt_addr=0x%" PRIx64,
                                e, table[e], entry_virt_addr)) {
-            display_pml4_level(mem, table[e] & ~0xffful, entry_virt_addr, level -1);
+            display_pml4_level(mem, table[e] & ~0xffful, entry_virt_addr, level - 1);
             ImGui::TreePop();
          }
       }
@@ -597,7 +598,7 @@ display_pml4_level(struct aub_mem *mem, uint64_t table_addr, uint64_t table_virt
 static void
 display_pml4_window(struct window *win)
 {
-   struct pml4_window *window = (struct pml4_window *) win;
+   struct pml4_window *window = (struct pml4_window *)win;
 
    ImGui::Text("pml4: %" PRIx64, window->mem->pml4);
    ImGui::BeginChild(ImGui::GetID("##block"));
@@ -635,16 +636,19 @@ display_decode_options(struct aub_viewer_decode_cfg *cfg)
 {
    char name[40];
    snprintf(name, sizeof(name), "command filter##%p", &cfg->command_filter);
-   cfg->command_filter.Draw(name); ImGui::SameLine();
+   cfg->command_filter.Draw(name);
+   ImGui::SameLine();
    snprintf(name, sizeof(name), "field filter##%p", &cfg->field_filter);
-   cfg->field_filter.Draw(name); ImGui::SameLine();
-   if (ImGui::Button("Dwords")) cfg->show_dwords ^= 1;
+   cfg->field_filter.Draw(name);
+   ImGui::SameLine();
+   if (ImGui::Button("Dwords"))
+      cfg->show_dwords ^= 1;
 }
 
 static void
 batch_display_shader(void *user_data, const char *shader_desc, uint64_t address)
 {
-   struct batch_window *window = (struct batch_window *) user_data;
+   struct batch_window *window = (struct batch_window *)user_data;
    struct shader_window *shader_window =
       new_shader_window(&window->mem, address, shader_desc);
 
@@ -654,7 +658,7 @@ batch_display_shader(void *user_data, const char *shader_desc, uint64_t address)
 static void
 batch_display_urb(void *user_data, const struct aub_decode_urb_stage_state *stages)
 {
-   struct batch_window *window = (struct batch_window *) user_data;
+   struct batch_window *window = (struct batch_window *)user_data;
    struct urb_window *urb_window = new_urb_window(&window->decode_ctx, 0);
 
    list_add(&urb_window->base.parent_link, &window->base.children_windows);
@@ -663,7 +667,7 @@ batch_display_urb(void *user_data, const struct aub_decode_urb_stage_state *stag
 static void
 batch_edit_address(void *user_data, uint64_t address, uint32_t len)
 {
-   struct batch_window *window = (struct batch_window *) user_data;
+   struct batch_window *window = (struct batch_window *)user_data;
    struct edit_window *edit_window =
       new_edit_window(&window->mem, address, len);
 
@@ -673,7 +677,7 @@ batch_edit_address(void *user_data, uint64_t address, uint32_t len)
 static struct intel_batch_decode_bo
 batch_get_bo(void *user_data, bool ppgtt, uint64_t address)
 {
-   struct batch_window *window = (struct batch_window *) user_data;
+   struct batch_window *window = (struct batch_window *)user_data;
 
    if (window->uses_ppgtt && ppgtt)
       return aub_mem_get_ppgtt_bo(&window->mem, address);
@@ -696,7 +700,7 @@ static void
 display_batch_ring_write(void *user_data, enum intel_engine_class engine,
                          const void *data, uint32_t data_len)
 {
-   struct batch_window *window = (struct batch_window *) user_data;
+   struct batch_window *window = (struct batch_window *)user_data;
 
    window->uses_ppgtt = false;
 
@@ -708,7 +712,7 @@ display_batch_execlist_write(void *user_data,
                              enum intel_engine_class engine,
                              uint64_t context_descriptor)
 {
-   struct batch_window *window = (struct batch_window *) user_data;
+   struct batch_window *window = (struct batch_window *)user_data;
 
    const uint32_t pphwsp_size = 4096;
    uint32_t pphwsp_addr = context_descriptor & 0xfffff000;
@@ -741,10 +745,11 @@ display_batch_execlist_write(void *user_data,
 static void
 display_batch_window(struct window *win)
 {
-   struct batch_window *window = (struct batch_window *) win;
+   struct batch_window *window = (struct batch_window *)win;
 
    ImGui::PushItemWidth(ImGui::GetContentRegionAvailWidth() / (2 * 2));
-   if (window_has_ctrl_key('f')) ImGui::SetKeyboardFocusHere();
+   if (window_has_ctrl_key('f'))
+      ImGui::SetKeyboardFocusHere();
    display_decode_options(&window->decode_cfg);
    ImGui::PopItemWidth();
 
@@ -757,7 +762,9 @@ display_batch_window(struct window *win)
       update_batch_window(window, true, window->exec_idx + 1);
 
    ImGui::Text("execbuf %i", window->exec_idx);
-   if (ImGui::Button("Show PPGTT")) { show_pml4_window(&window->pml4_window, &window->mem); }
+   if (ImGui::Button("Show PPGTT")) {
+      show_pml4_window(&window->pml4_window, &window->mem);
+   }
 
    ImGui::BeginChild(ImGui::GetID("##block"));
 
@@ -778,7 +785,7 @@ display_batch_window(struct window *win)
 static void
 destroy_batch_window(struct window *win)
 {
-   struct batch_window *window = (struct batch_window *) win;
+   struct batch_window *window = (struct batch_window *)win;
 
    aub_mem_fini(&window->mem);
 
@@ -786,8 +793,8 @@ destroy_batch_window(struct window *win)
     * list, ensuring the deletion loop goes through the children after calling
     * this function.
     */
-   list_for_each_entry(struct window, child_window,
-                       &window->base.children_windows, parent_link)
+   list_for_each_entry (struct window, child_window,
+                        &window->base.children_windows, parent_link)
       child_window->opened = false;
    window->pml4_window.base.opened = false;
 
@@ -836,12 +843,13 @@ static void
 display_registers_window(struct window *win)
 {
    static struct ImGuiTextFilter filter;
-   if (window_has_ctrl_key('f')) ImGui::SetKeyboardFocusHere();
+   if (window_has_ctrl_key('f'))
+      ImGui::SetKeyboardFocusHere();
    filter.Draw();
 
    ImGui::BeginChild(ImGui::GetID("##block"));
-   hash_table_foreach(context.file->spec->registers_by_name, entry) {
-      struct intel_group *reg = (struct intel_group *) entry->data;
+   hash_table_foreach (context.file->spec->registers_by_name, entry) {
+      struct intel_group *reg = (struct intel_group *)entry->data;
       if (filter.PassFilter(reg->name) &&
           ImGui::CollapsingHeader(reg->name)) {
          const struct intel_field *field = reg->fields;
@@ -880,23 +888,27 @@ static void
 display_commands_window(struct window *win)
 {
    static struct ImGuiTextFilter cmd_filter;
-   if (window_has_ctrl_key('f')) ImGui::SetKeyboardFocusHere();
+   if (window_has_ctrl_key('f'))
+      ImGui::SetKeyboardFocusHere();
    cmd_filter.Draw("name filter");
    static struct ImGuiTextFilter field_filter;
    field_filter.Draw("field filter");
 
-   static char opcode_str[9] = { 0, };
+   static char opcode_str[9] = {
+      0,
+   };
    ImGui::InputText("opcode filter", opcode_str, sizeof(opcode_str),
                     ImGuiInputTextFlags_CharsHexadecimal);
    size_t opcode_len = strlen(opcode_str);
    uint64_t opcode = strtol(opcode_str, NULL, 16);
 
    static bool show_dwords = true;
-   if (ImGui::Button("Dwords")) show_dwords ^= 1;
+   if (ImGui::Button("Dwords"))
+      show_dwords ^= 1;
 
    ImGui::BeginChild(ImGui::GetID("##block"));
-   hash_table_foreach(context.file->spec->commands, entry) {
-      struct intel_group *cmd = (struct intel_group *) entry->data;
+   hash_table_foreach (context.file->spec->commands, entry) {
+      struct intel_group *cmd = (struct intel_group *)entry->data;
       if ((cmd_filter.PassFilter(cmd->name) &&
            (opcode_len == 0 || (opcode & cmd->opcode_mask) == cmd->opcode)) &&
           ImGui::CollapsingHeader(cmd->name)) {
@@ -917,8 +929,8 @@ display_commands_window(struct window *win)
          }
       }
    }
-   hash_table_foreach(context.file->spec->structs, entry) {
-      struct intel_group *cmd = (struct intel_group *) entry->data;
+   hash_table_foreach (context.file->spec->structs, entry) {
+      struct intel_group *cmd = (struct intel_group *)entry->data;
       if (cmd_filter.PassFilter(cmd->name) && opcode_len == 0 &&
           ImGui::CollapsingHeader(cmd->name)) {
          const struct intel_field *field = cmd->fields;
@@ -973,7 +985,7 @@ human_size(size_t size)
       divisions++;
    }
 
-   static const char *units[] = { "Bytes", "Kilobytes", "Megabytes", "Gigabytes" };
+   static const char *units[] = {"Bytes", "Kilobytes", "Megabytes", "Gigabytes"};
    static char result[20];
    snprintf(result, sizeof(result), "%.2f %s",
             v, divisions >= ARRAY_SIZE(units) ? "Too much!" : units[divisions]);
@@ -988,18 +1000,34 @@ display_aubfile_window(struct window *win)
                                  ImGuiColorEditFlags_NoInputs);
    struct aub_viewer_cfg *cfg = &context.cfg;
 
-   ImGui::ColorEdit3("background", (float *)&cfg->clear_color, cflags); ImGui::SameLine();
-   ImGui::ColorEdit3("missing", (float *)&cfg->missing_color, cflags); ImGui::SameLine();
-   ImGui::ColorEdit3("error", (float *)&cfg->error_color, cflags); ImGui::SameLine();
-   ImGui::ColorEdit3("highlight", (float *)&cfg->highlight_color, cflags); ImGui::SameLine();
-   ImGui::ColorEdit3("dwords", (float *)&cfg->dwords_color, cflags); ImGui::SameLine();
-   ImGui::ColorEdit3("booleans", (float *)&cfg->boolean_color, cflags); ImGui::SameLine();
+   ImGui::ColorEdit3("background", (float *)&cfg->clear_color, cflags);
+   ImGui::SameLine();
+   ImGui::ColorEdit3("missing", (float *)&cfg->missing_color, cflags);
+   ImGui::SameLine();
+   ImGui::ColorEdit3("error", (float *)&cfg->error_color, cflags);
+   ImGui::SameLine();
+   ImGui::ColorEdit3("highlight", (float *)&cfg->highlight_color, cflags);
+   ImGui::SameLine();
+   ImGui::ColorEdit3("dwords", (float *)&cfg->dwords_color, cflags);
+   ImGui::SameLine();
+   ImGui::ColorEdit3("booleans", (float *)&cfg->boolean_color, cflags);
+   ImGui::SameLine();
 
-   if (ImGui::Button("Commands list") || has_ctrl_key('c')) { show_commands_window(); } ImGui::SameLine();
-   if (ImGui::Button("Registers list") || has_ctrl_key('r')) { show_register_window(); } ImGui::SameLine();
-   if (ImGui::Button("Help") || has_ctrl_key('h')) { ImGui::OpenPopup("Help"); }
+   if (ImGui::Button("Commands list") || has_ctrl_key('c')) {
+      show_commands_window();
+   }
+   ImGui::SameLine();
+   if (ImGui::Button("Registers list") || has_ctrl_key('r')) {
+      show_register_window();
+   }
+   ImGui::SameLine();
+   if (ImGui::Button("Help") || has_ctrl_key('h')) {
+      ImGui::OpenPopup("Help");
+   }
 
-   if (ImGui::Button("New batch window") || has_ctrl_key('b')) { new_batch_window(0); }
+   if (ImGui::Button("New batch window") || has_ctrl_key('b')) {
+      new_batch_window(0);
+   }
 
    ImGui::Text("File name:        %s", context.input_file);
    ImGui::Text("File size:        %s", human_size(context.file->end - context.file->map));
@@ -1014,13 +1042,20 @@ display_aubfile_window(struct window *win)
       ImGui::Separator();
 
       static const char *texts[] = {
-         "Ctrl-h",          "show this screen",
-         "Ctrl-c",          "show commands list",
-         "Ctrl-r",          "show registers list",
-         "Ctrl-b",          "new batch window",
-         "Ctrl-p/n",        "switch to previous/next batch buffer",
-         "Ctrl-Tab",        "switch focus between window",
-         "Ctrl-left/right", "align window to the side of the screen",
+         "Ctrl-h",
+         "show this screen",
+         "Ctrl-c",
+         "show commands list",
+         "Ctrl-r",
+         "show registers list",
+         "Ctrl-b",
+         "new batch window",
+         "Ctrl-p/n",
+         "switch to previous/next batch buffer",
+         "Ctrl-Tab",
+         "switch focus between window",
+         "Ctrl-left/right",
+         "align window to the side of the screen",
       };
       float align = 0.0f;
       for (uint32_t i = 0; i < ARRAY_SIZE(texts); i += 2)
@@ -1028,7 +1063,9 @@ display_aubfile_window(struct window *win)
       align += ImGui::GetStyle().WindowPadding.x + 10;
 
       for (uint32_t i = 0; i < ARRAY_SIZE(texts); i += 2) {
-         ImGui::Text("%s", texts[i]); ImGui::SameLine(align); ImGui::Text("%s", texts[i + 1]);
+         ImGui::Text("%s", texts[i]);
+         ImGui::SameLine(align);
+         ImGui::Text("%s", texts[i + 1]);
       }
 
       if (ImGui::Button("Done") || ImGui::IsKeyPressed(ImGuiKey_Escape))
@@ -1067,7 +1104,7 @@ display_windows(void)
     * have already been scheduled to be painted. So destroy always happens on
     * the next draw cycle, prior to any drawing.
     */
-   list_for_each_entry_safe(struct window, window, &context.windows, link) {
+   list_for_each_entry_safe (struct window, window, &context.windows, link) {
       if (window->opened)
          continue;
 
@@ -1083,7 +1120,7 @@ display_windows(void)
          window->destroy(window);
    }
 
-   list_for_each_entry_safe(struct window, window, &context.windows, link) {
+   list_for_each_entry_safe (struct window, window, &context.windows, link) {
       ImGui::SetNextWindowPos(window->position, ImGuiCond_FirstUseEver);
       ImGui::SetNextWindowSize(window->size, ImGuiCond_FirstUseEver);
       if (ImGui::Begin(window->name, &window->opened)) {
@@ -1128,7 +1165,7 @@ realize_area(GtkGLArea *area)
    ImGui::StyleColorsDark();
    context.cfg = aub_viewer_cfg();
 
-   ImGuiIO& io = ImGui::GetIO();
+   ImGuiIO &io = ImGui::GetIO();
    io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
 }
 
@@ -1152,7 +1189,7 @@ size_allocate_area(GtkGLArea *area,
 
    /* We want to catch only initial size allocate. */
    g_signal_handlers_disconnect_by_func(area,
-                                        (gpointer) size_allocate_area,
+                                        (gpointer)size_allocate_area,
                                         user_data);
    show_aubfile_window();
 }
@@ -1168,15 +1205,15 @@ print_help(const char *progname, FILE *file)
            progname);
 }
 
-int main(int argc, char *argv[])
+int
+main(int argc, char *argv[])
 {
    int c, i;
    bool help = false;
    const struct option aubinator_opts[] = {
-      { "help",          no_argument,       (int *) &help,                 true },
-      { "xml",           required_argument, NULL,                          'x' },
-      { NULL,            0,                 NULL,                          0 }
-   };
+      {"help", no_argument, (int *)&help, true},
+      {"xml", required_argument, NULL, 'x'},
+      {NULL, 0, NULL, 0}};
 
    context = {};
 
@@ -1208,7 +1245,7 @@ int main(int argc, char *argv[])
    g_signal_connect(context.gtk_window, "delete-event", G_CALLBACK(gtk_main_quit), NULL);
    gtk_window_resize(GTK_WINDOW(context.gtk_window), 1280, 720);
 
-   GtkWidget* gl_area = gtk_gl_area_new();
+   GtkWidget *gl_area = gtk_gl_area_new();
    g_signal_connect(gl_area, "render", G_CALLBACK(repaint_area), NULL);
    g_signal_connect(gl_area, "realize", G_CALLBACK(realize_area), NULL);
    g_signal_connect(gl_area, "unrealize", G_CALLBACK(unrealize_area), NULL);

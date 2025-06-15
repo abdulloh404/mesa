@@ -183,11 +183,11 @@ anv_create_cmd_buffer(struct vk_command_pool *pool,
 
    return VK_SUCCESS;
 
- fail_batch_bo:
+fail_batch_bo:
    anv_cmd_buffer_fini_batch_bo_chain(cmd_buffer);
- fail_vk:
+fail_vk:
    vk_command_buffer_finish(&cmd_buffer->vk);
- fail_alloc:
+fail_alloc:
    vk_free2(&device->vk.alloc, &pool->alloc, cmd_buffer);
 
    return result;
@@ -211,9 +211,7 @@ destroy_cmd_buffer(struct anv_cmd_buffer *cmd_buffer)
    while (u_vector_length(&cmd_buffer->dynamic_bos) > 0) {
       struct anv_bo **bo = u_vector_remove(&cmd_buffer->dynamic_bos);
       ANV_DMR_BO_FREE(&cmd_buffer->vk.base, *bo);
-      anv_bo_pool_free((*bo)->map != NULL ?
-                       &cmd_buffer->device->batch_bo_pool :
-                       &cmd_buffer->device->bvh_bo_pool, *bo);
+      anv_bo_pool_free((*bo)->map != NULL ? &cmd_buffer->device->batch_bo_pool : &cmd_buffer->device->bvh_bo_pool, *bo);
    }
    u_vector_finish(&cmd_buffer->dynamic_bos);
 
@@ -457,7 +455,7 @@ anv_cmd_buffer_set_ray_query_buffer(struct anv_cmd_buffer *cmd_buffer,
          VkResult result = anv_device_alloc_bo(device, "RT queries shadow",
                                                ray_shadow_size,
                                                ANV_BO_ALLOC_INTERNAL, /* alloc_flags */
-                                               0, /* explicit_address */
+                                               0,                     /* explicit_address */
                                                &new_bo);
          ANV_DMR_BO_ALLOC(&cmd_buffer->vk.base, new_bo, result);
          if (result != VK_SUCCESS) {
@@ -532,15 +530,15 @@ anv_cmd_buffer_flush_pipeline_state(struct anv_cmd_buffer *cmd_buffer,
                   4 * new_pipeline->name.len) != 0))                    \
          BITSET_SET(hw_state->dirty, ANV_GFX_STATE_##bit);              \
    } while (0)
-#define assert_identical(bit, name)                                     \
-   do {                                                                 \
-      /* Fixed states should always have matching sizes */              \
-      assert(old_pipeline == NULL ||                                    \
-             old_pipeline->name.len == new_pipeline->name.len);         \
-      assert(old_pipeline == NULL ||                                    \
+#define assert_identical(bit, name)                                       \
+   do {                                                                   \
+      /* Fixed states should always have matching sizes */                \
+      assert(old_pipeline == NULL ||                                      \
+             old_pipeline->name.len == new_pipeline->name.len);           \
+      assert(old_pipeline == NULL ||                                      \
              memcmp(&old_pipeline->batch_data[old_pipeline->name.offset], \
                     &new_pipeline->batch_data[new_pipeline->name.offset], \
-                    4 * new_pipeline->name.len) == 0);                  \
+                    4 * new_pipeline->name.len) == 0);                    \
    } while (0)
 #define assert_empty(name) assert(new_pipeline->name.len == 0)
 
@@ -550,38 +548,38 @@ anv_cmd_buffer_flush_pipeline_state(struct anv_cmd_buffer *cmd_buffer,
     * We avoid comparing protected packets as all the fields but the scratch
     * surface are identical. we just need to select the right one at emission.
     */
-   diff_fix_state(URB,                      final.urb);
-   diff_fix_state(VF_SGVS,                  final.vf_sgvs);
+   diff_fix_state(URB, final.urb);
+   diff_fix_state(VF_SGVS, final.vf_sgvs);
    if (cmd_buffer->device->info->ver >= 11)
-      diff_fix_state(VF_SGVS_2,             final.vf_sgvs_2);
-   diff_fix_state(VF_COMPONENT_PACKING,     final.vf_component_packing);
+      diff_fix_state(VF_SGVS_2, final.vf_sgvs_2);
+   diff_fix_state(VF_COMPONENT_PACKING, final.vf_component_packing);
    if (cmd_buffer->device->info->ver >= 12)
       diff_fix_state(PRIMITIVE_REPLICATION, final.primitive_replication);
-   diff_fix_state(SBE,                      final.sbe);
-   diff_fix_state(SBE_SWIZ,                 final.sbe_swiz);
-   diff_fix_state(VS,                       final.vs);
-   diff_fix_state(HS,                       final.hs);
-   diff_fix_state(DS,                       final.ds);
+   diff_fix_state(SBE, final.sbe);
+   diff_fix_state(SBE_SWIZ, final.sbe_swiz);
+   diff_fix_state(VS, final.vs);
+   diff_fix_state(HS, final.hs);
+   diff_fix_state(DS, final.ds);
 
-   diff_fix_state(CLIP,                     partial.clip);
-   diff_fix_state(SF,                       partial.sf);
-   diff_fix_state(WM,                       partial.wm);
-   diff_fix_state(STREAMOUT,                partial.so);
-   diff_fix_state(GS,                       partial.gs);
-   diff_fix_state(TE,                       partial.te);
-   diff_fix_state(VFG,                      partial.vfg);
-   diff_fix_state(PS,                       partial.ps);
-   diff_fix_state(PS_EXTRA,                 partial.ps_extra);
+   diff_fix_state(CLIP, partial.clip);
+   diff_fix_state(SF, partial.sf);
+   diff_fix_state(WM, partial.wm);
+   diff_fix_state(STREAMOUT, partial.so);
+   diff_fix_state(GS, partial.gs);
+   diff_fix_state(TE, partial.te);
+   diff_fix_state(VFG, partial.vfg);
+   diff_fix_state(PS, partial.ps);
+   diff_fix_state(PS_EXTRA, partial.ps_extra);
 
    if (cmd_buffer->device->vk.enabled_extensions.EXT_mesh_shader) {
-      diff_fix_state(TASK_CONTROL,          final.task_control);
-      diff_fix_state(TASK_SHADER,           final.task_shader);
-      diff_fix_state(TASK_REDISTRIB,        final.task_redistrib);
-      diff_fix_state(MESH_CONTROL,          final.mesh_control);
-      diff_fix_state(MESH_SHADER,           final.mesh_shader);
-      diff_fix_state(MESH_DISTRIB,          final.mesh_distrib);
-      diff_fix_state(CLIP_MESH,             final.clip_mesh);
-      diff_fix_state(SBE_MESH,              final.sbe_mesh);
+      diff_fix_state(TASK_CONTROL, final.task_control);
+      diff_fix_state(TASK_SHADER, final.task_shader);
+      diff_fix_state(TASK_REDISTRIB, final.task_redistrib);
+      diff_fix_state(MESH_CONTROL, final.mesh_control);
+      diff_fix_state(MESH_SHADER, final.mesh_shader);
+      diff_fix_state(MESH_DISTRIB, final.mesh_distrib);
+      diff_fix_state(CLIP_MESH, final.clip_mesh);
+      diff_fix_state(SBE_MESH, final.sbe_mesh);
    } else {
       assert_empty(final.task_control);
       assert_empty(final.task_shader);
@@ -594,8 +592,8 @@ anv_cmd_buffer_flush_pipeline_state(struct anv_cmd_buffer *cmd_buffer,
    }
 
    /* States that can vary in length */
-   diff_var_state(VF_SGVS_INSTANCING,       final.vf_sgvs_instancing);
-   diff_var_state(SO_DECL_LIST,             final.so_decl_list);
+   diff_var_state(VF_SGVS_INSTANCING, final.vf_sgvs_instancing);
+   diff_var_state(SO_DECL_LIST, final.so_decl_list);
 
 #undef diff_fix_state
 #undef diff_var_state
@@ -610,10 +608,11 @@ anv_cmd_buffer_flush_pipeline_state(struct anv_cmd_buffer *cmd_buffer,
     */
 }
 
-void anv_CmdBindPipeline(
-    VkCommandBuffer                             commandBuffer,
-    VkPipelineBindPoint                         pipelineBindPoint,
-    VkPipeline                                  _pipeline)
+void
+anv_CmdBindPipeline(
+   VkCommandBuffer commandBuffer,
+   VkPipelineBindPoint pipelineBindPoint,
+   VkPipeline _pipeline)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_pipeline, pipeline, _pipeline);
@@ -650,20 +649,19 @@ void anv_CmdBindPipeline(
          return;
 
       struct anv_graphics_pipeline *old_pipeline =
-         cmd_buffer->state.gfx.base.pipeline == NULL ? NULL :
-         anv_pipeline_to_graphics(cmd_buffer->state.gfx.base.pipeline);
+         cmd_buffer->state.gfx.base.pipeline == NULL ? NULL : anv_pipeline_to_graphics(cmd_buffer->state.gfx.base.pipeline);
 
       cmd_buffer->state.gfx.base.pipeline = pipeline;
       cmd_buffer->state.gfx.dirty |= ANV_CMD_DIRTY_PIPELINE;
 
-      anv_foreach_stage(stage, new_pipeline->base.base.active_stages) {
+      anv_foreach_stage(stage, new_pipeline->base.base.active_stages)
+      {
          set_dirty_for_bind_map(cmd_buffer, stage,
                                 &new_pipeline->base.shaders[stage]->bind_map);
       }
 
       state = &cmd_buffer->state.gfx.base;
       stages = new_pipeline->base.base.active_stages;
-
 
       /* When the pipeline is using independent states and dynamic buffers,
        * this will trigger an update of anv_push_constants::dynamic_base_index
@@ -681,7 +679,7 @@ void anv_CmdBindPipeline(
             assert(layout->set[s].dynamic_offset_start < MAX_DYNAMIC_BUFFERS);
             if (layout->set[s].layout->dynamic_offset_count > 0 &&
                 (push->desc_surface_offsets[s] & ANV_DESCRIPTOR_SET_DYNAMIC_INDEX_MASK) !=
-                layout->set[s].dynamic_offset_start) {
+                   layout->set[s].dynamic_offset_start) {
                push->desc_surface_offsets[s] &= ~ANV_DESCRIPTOR_SET_DYNAMIC_INDEX_MASK;
                push->desc_surface_offsets[s] |= (layout->set[s].dynamic_offset_start &
                                                  ANV_DESCRIPTOR_SET_DYNAMIC_INDEX_MASK);
@@ -736,9 +734,9 @@ anv_cmd_buffer_get_pipeline_layout_state(struct anv_cmd_buffer *cmd_buffer,
    switch (bind_point) {
    case VK_PIPELINE_BIND_POINT_GRAPHICS:
       *out_stages &= VK_SHADER_STAGE_ALL_GRAPHICS |
-         (cmd_buffer->device->vk.enabled_extensions.EXT_mesh_shader ?
-          (VK_SHADER_STAGE_TASK_BIT_EXT |
-           VK_SHADER_STAGE_MESH_BIT_EXT) : 0);
+                     (cmd_buffer->device->vk.enabled_extensions.EXT_mesh_shader ? (VK_SHADER_STAGE_TASK_BIT_EXT |
+                                                                                   VK_SHADER_STAGE_MESH_BIT_EXT)
+                                                                                : 0);
       return &cmd_buffer->state.gfx.base;
 
    case VK_PIPELINE_BIND_POINT_COMPUTE:
@@ -791,9 +789,9 @@ anv_cmd_buffer_bind_descriptor_set(struct anv_cmd_buffer *cmd_buffer,
    anv_cmd_buffer_maybe_dirty_descriptor_mode(
       cmd_buffer,
       (set->layout->flags &
-       VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) != 0 ?
-      ANV_CMD_DESCRIPTOR_BUFFER_MODE_BUFFER :
-      ANV_CMD_DESCRIPTOR_BUFFER_MODE_LEGACY);
+       VK_DESCRIPTOR_SET_LAYOUT_CREATE_DESCRIPTOR_BUFFER_BIT_EXT) != 0
+         ? ANV_CMD_DESCRIPTOR_BUFFER_MODE_BUFFER
+         : ANV_CMD_DESCRIPTOR_BUFFER_MODE_LEGACY);
 
    VkShaderStageFlags stages;
    struct anv_cmd_pipeline_state *pipe_state =
@@ -903,14 +901,15 @@ anv_cmd_buffer_bind_descriptor_set(struct anv_cmd_buffer *cmd_buffer,
    pipe_state->push_constants_data_dirty = true;
 }
 
-#define ANV_GRAPHICS_STAGE_BITS \
+#define ANV_GRAPHICS_STAGE_BITS    \
    (VK_SHADER_STAGE_ALL_GRAPHICS | \
     VK_SHADER_STAGE_MESH_BIT_EXT | \
     VK_SHADER_STAGE_TASK_BIT_EXT)
 
-void anv_CmdBindDescriptorSets2KHR(
-    VkCommandBuffer                             commandBuffer,
-    const VkBindDescriptorSetsInfoKHR*          pInfo)
+void
+anv_CmdBindDescriptorSets2KHR(
+   VkCommandBuffer commandBuffer,
+   const VkBindDescriptorSetsInfoKHR *pInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_pipeline_layout, pipeline_layout, pInfo->layout);
@@ -965,10 +964,11 @@ void anv_CmdBindDescriptorSets2KHR(
    }
 }
 
-void anv_CmdBindDescriptorBuffersEXT(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    bufferCount,
-    const VkDescriptorBufferBindingInfoEXT*     pBindingInfos)
+void
+anv_CmdBindDescriptorBuffersEXT(
+   VkCommandBuffer commandBuffer,
+   uint32_t bufferCount,
+   const VkDescriptorBufferBindingInfoEXT *pBindingInfos)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_cmd_state *state = &cmd_buffer->state;
@@ -1024,9 +1024,10 @@ anv_cmd_buffer_set_descriptor_buffer_offsets(struct anv_cmd_buffer *cmd_buffer,
    }
 }
 
-void anv_CmdSetDescriptorBufferOffsets2EXT(
-    VkCommandBuffer                             commandBuffer,
-    const VkSetDescriptorBufferOffsetsInfoEXT*  pSetDescriptorBufferOffsetsInfo)
+void
+anv_CmdSetDescriptorBufferOffsets2EXT(
+   VkCommandBuffer commandBuffer,
+   const VkSetDescriptorBufferOffsetsInfoEXT *pSetDescriptorBufferOffsetsInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_pipeline_layout, layout, pSetDescriptorBufferOffsetsInfo->layout);
@@ -1060,21 +1061,23 @@ void anv_CmdSetDescriptorBufferOffsets2EXT(
    }
 }
 
-void anv_CmdBindDescriptorBufferEmbeddedSamplers2EXT(
-    VkCommandBuffer                             commandBuffer,
-    const VkBindDescriptorBufferEmbeddedSamplersInfoEXT* pBindDescriptorBufferEmbeddedSamplersInfo)
+void
+anv_CmdBindDescriptorBufferEmbeddedSamplers2EXT(
+   VkCommandBuffer commandBuffer,
+   const VkBindDescriptorBufferEmbeddedSamplersInfoEXT *pBindDescriptorBufferEmbeddedSamplersInfo)
 {
    /* no-op */
 }
 
-void anv_CmdBindVertexBuffers2(
-   VkCommandBuffer                              commandBuffer,
-   uint32_t                                     firstBinding,
-   uint32_t                                     bindingCount,
-   const VkBuffer*                              pBuffers,
-   const VkDeviceSize*                          pOffsets,
-   const VkDeviceSize*                          pSizes,
-   const VkDeviceSize*                          pStrides)
+void
+anv_CmdBindVertexBuffers2(
+   VkCommandBuffer commandBuffer,
+   uint32_t firstBinding,
+   uint32_t bindingCount,
+   const VkBuffer *pBuffers,
+   const VkDeviceSize *pOffsets,
+   const VkDeviceSize *pSizes,
+   const VkDeviceSize *pStrides)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_vertex_binding *vb = cmd_buffer->state.vertex_bindings;
@@ -1087,9 +1090,9 @@ void anv_CmdBindVertexBuffers2(
       ANV_FROM_HANDLE(anv_buffer, buffer, pBuffers[i]);
 
       if (buffer == NULL) {
-         vb[firstBinding + i] = (struct anv_vertex_binding) { 0 };
+         vb[firstBinding + i] = (struct anv_vertex_binding){0};
       } else {
-         vb[firstBinding + i] = (struct anv_vertex_binding) {
+         vb[firstBinding + i] = (struct anv_vertex_binding){
             .addr = anv_address_physical(
                anv_address_add(buffer->address, pOffsets[i])),
             .size = vk_buffer_range(&buffer->vk, pOffsets[i],
@@ -1107,12 +1110,13 @@ void anv_CmdBindVertexBuffers2(
    }
 }
 
-void anv_CmdBindIndexBuffer2KHR(
-    VkCommandBuffer                             commandBuffer,
-    VkBuffer                                    _buffer,
-    VkDeviceSize                                offset,
-    VkDeviceSize                                size,
-    VkIndexType                                 indexType)
+void
+anv_CmdBindIndexBuffer2KHR(
+   VkCommandBuffer commandBuffer,
+   VkBuffer _buffer,
+   VkDeviceSize offset,
+   VkDeviceSize size,
+   VkIndexType indexType)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, buffer, _buffer);
@@ -1122,8 +1126,7 @@ void anv_CmdBindIndexBuffer2KHR(
       cmd_buffer->state.gfx.dirty |= ANV_CMD_DIRTY_INDEX_TYPE;
    }
 
-   uint64_t index_addr = buffer ?
-      anv_address_physical(anv_address_add(buffer->address, offset)) : 0;
+   uint64_t index_addr = buffer ? anv_address_physical(anv_address_add(buffer->address, offset)) : 0;
    uint32_t index_size = buffer ? vk_buffer_range(&buffer->vk, offset, size) : 0;
    if (cmd_buffer->state.gfx.index_addr != index_addr ||
        cmd_buffer->state.gfx.index_size != index_size) {
@@ -1136,14 +1139,14 @@ void anv_CmdBindIndexBuffer2KHR(
    }
 }
 
-
-void anv_CmdBindTransformFeedbackBuffersEXT(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    firstBinding,
-    uint32_t                                    bindingCount,
-    const VkBuffer*                             pBuffers,
-    const VkDeviceSize*                         pOffsets,
-    const VkDeviceSize*                         pSizes)
+void
+anv_CmdBindTransformFeedbackBuffersEXT(
+   VkCommandBuffer commandBuffer,
+   uint32_t firstBinding,
+   uint32_t bindingCount,
+   const VkBuffer *pBuffers,
+   const VkDeviceSize *pOffsets,
+   const VkDeviceSize *pSizes)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_xfb_binding *xfb = cmd_buffer->state.xfb_bindings;
@@ -1154,10 +1157,10 @@ void anv_CmdBindTransformFeedbackBuffersEXT(
    assert(firstBinding + bindingCount <= MAX_XFB_BUFFERS);
    for (uint32_t i = 0; i < bindingCount; i++) {
       if (pBuffers[i] == VK_NULL_HANDLE) {
-         xfb[firstBinding + i] = (struct anv_xfb_binding) { 0 };
+         xfb[firstBinding + i] = (struct anv_xfb_binding){0};
       } else {
          ANV_FROM_HANDLE(anv_buffer, buffer, pBuffers[i]);
-         xfb[firstBinding + i] = (struct anv_xfb_binding) {
+         xfb[firstBinding + i] = (struct anv_xfb_binding){
             .addr = anv_address_physical(
                anv_address_add(buffer->address, pOffsets[i])),
             .size = vk_buffer_range(&buffer->vk, pOffsets[i],
@@ -1176,8 +1179,7 @@ anv_isl_format_for_descriptor_type(const struct anv_device *device,
    switch (type) {
    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
-      return device->physical->compiler->indirect_ubos_use_sampler ?
-             ISL_FORMAT_R32G32B32A32_FLOAT : ISL_FORMAT_RAW;
+      return device->physical->compiler->indirect_ubos_use_sampler ? ISL_FORMAT_R32G32B32A32_FLOAT : ISL_FORMAT_RAW;
 
    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
@@ -1270,7 +1272,7 @@ anv_cmd_buffer_cs_push_constants(struct anv_cmd_buffer *cmd_buffer)
    const unsigned total_push_constants_size =
       brw_cs_push_const_total_size(cs_prog_data, dispatch.threads);
    if (total_push_constants_size == 0)
-      return (struct anv_state) { .offset = 0 };
+      return (struct anv_state){.offset = 0};
 
    const unsigned push_constant_alignment = 64;
    const unsigned aligned_total_push_constants_size =
@@ -1302,8 +1304,8 @@ anv_cmd_buffer_cs_push_constants(struct anv_cmd_buffer *cmd_buffer)
          memcpy(dst, src, cs_prog_data->push.per_thread.size);
 
          uint32_t *subgroup_id = dst +
-            offsetof(struct anv_push_constants, cs.subgroup_id) -
-            (range->start * 32 + cs_prog_data->push.cross_thread.size);
+                                 offsetof(struct anv_push_constants, cs.subgroup_id) -
+                                 (range->start * 32 + cs_prog_data->push.cross_thread.size);
          *subgroup_id = t;
 
          dst += cs_prog_data->push.per_thread.size;
@@ -1313,9 +1315,10 @@ anv_cmd_buffer_cs_push_constants(struct anv_cmd_buffer *cmd_buffer)
    return state;
 }
 
-void anv_CmdPushConstants2KHR(
-    VkCommandBuffer                             commandBuffer,
-    const VkPushConstantsInfoKHR*               pInfo)
+void
+anv_CmdPushConstants2KHR(
+   VkCommandBuffer commandBuffer,
+   const VkPushConstantsInfoKHR *pInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -1383,7 +1386,8 @@ anv_cmd_buffer_push_descriptor_sets(struct anv_cmd_buffer *cmd_buffer,
    struct anv_descriptor_set_layout *set_layout = layout->set[pInfo->set].layout;
    struct anv_push_descriptor_set *push_set =
       &anv_cmd_buffer_get_pipe_state(cmd_buffer,
-                                     bind_point)->push_descriptor;
+                                     bind_point)
+          ->push_descriptor;
    if (!anv_push_descriptor_set_init(cmd_buffer, push_set, set_layout))
       return;
 
@@ -1396,9 +1400,10 @@ anv_cmd_buffer_push_descriptor_sets(struct anv_cmd_buffer *cmd_buffer,
                                       NULL, NULL);
 }
 
-void anv_CmdPushDescriptorSet2KHR(
-    VkCommandBuffer                            commandBuffer,
-    const VkPushDescriptorSetInfoKHR*          pInfo)
+void
+anv_CmdPushDescriptorSet2KHR(
+   VkCommandBuffer commandBuffer,
+   const VkPushDescriptorSetInfoKHR *pInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -1416,9 +1421,10 @@ void anv_CmdPushDescriptorSet2KHR(
                                           pInfo);
 }
 
-void anv_CmdPushDescriptorSetWithTemplate2KHR(
-    VkCommandBuffer                                commandBuffer,
-    const VkPushDescriptorSetWithTemplateInfoKHR*  pInfo)
+void
+anv_CmdPushDescriptorSetWithTemplate2KHR(
+   VkCommandBuffer commandBuffer,
+   const VkPushDescriptorSetWithTemplateInfoKHR *pInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    VK_FROM_HANDLE(vk_descriptor_update_template, template,
@@ -1446,9 +1452,10 @@ void anv_CmdPushDescriptorSetWithTemplate2KHR(
                                       NULL, NULL);
 }
 
-void anv_CmdSetRayTracingPipelineStackSizeKHR(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    pipelineStackSize)
+void
+anv_CmdSetRayTracingPipelineStackSizeKHR(
+   VkCommandBuffer commandBuffer,
+   uint32_t pipelineStackSize)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_cmd_ray_tracing_state *rt = &cmd_buffer->state.rt;
@@ -1478,7 +1485,7 @@ void anv_CmdSetRayTracingPipelineStackSizeKHR(
       VkResult result = anv_device_alloc_bo(device, "RT scratch",
                                             rt->scratch.layout.total_size,
                                             ANV_BO_ALLOC_INTERNAL, /* alloc_flags */
-                                            0, /* explicit_address */
+                                            0,                     /* explicit_address */
                                             &new_bo);
       ANV_DMR_BO_ALLOC(&device->vk.base, new_bo, result);
       if (result != VK_SUCCESS) {
@@ -1541,12 +1548,12 @@ anv_cmd_buffer_restore_state(struct anv_cmd_buffer *cmd_buffer,
    struct anv_cmd_pipeline_state *pipe_state = &cmd_buffer->state.compute.base;
 
    if (state->flags & ANV_CMD_SAVED_STATE_COMPUTE_PIPELINE) {
-       if (state->pipeline) {
-          anv_CmdBindPipeline(cmd_buffer_, bind_point,
-                              anv_pipeline_to_handle(state->pipeline));
-       } else {
-          pipe_state->pipeline = NULL;
-       }
+      if (state->pipeline) {
+         anv_CmdBindPipeline(cmd_buffer_, bind_point,
+                             anv_pipeline_to_handle(state->pipeline));
+      } else {
+         pipe_state->pipeline = NULL;
+      }
    }
 
    if (state->flags & ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_0) {
@@ -1617,6 +1624,5 @@ anv_cmd_dispatch_unaligned(VkCommandBuffer commandBuffer,
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
-   anv_genX(cmd_buffer->device->info, cmd_dispatch_unaligned)
-      (commandBuffer, invocations_x, invocations_y, invocations_z);
+   anv_genX(cmd_buffer->device->info, cmd_dispatch_unaligned)(commandBuffer, invocations_x, invocations_y, invocations_z);
 }

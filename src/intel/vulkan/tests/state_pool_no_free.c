@@ -26,9 +26,9 @@
 #include "anv_private.h"
 #include "test_common.h"
 
-#define NUM_THREADS 8
+#define NUM_THREADS       8
 #define STATES_PER_THREAD 1024
-#define NUM_RUNS 32
+#define NUM_RUNS          32
 
 static struct job {
    pthread_t thread;
@@ -39,7 +39,8 @@ static struct job {
 
 static pthread_barrier_t barrier;
 
-static void *alloc_states(void *_job)
+static void *
+alloc_states(void *_job)
 {
    struct job *job = _job;
 
@@ -53,9 +54,10 @@ static void *alloc_states(void *_job)
    return NULL;
 }
 
-static void run_test()
+static void
+run_test()
 {
-   struct anv_physical_device physical_device = { };
+   struct anv_physical_device physical_device = {};
    struct anv_device device = {};
    struct anv_state_pool state_pool;
    const uint32_t _1Gb = 1024 * 1024 * 1024;
@@ -66,12 +68,12 @@ static void run_test()
    pthread_mutex_init(&device.mutex, NULL);
    anv_bo_cache_init(&device.bo_cache, &device);
    anv_state_pool_init(&state_pool, &device,
-                       &(struct anv_state_pool_params) {
-                          .name         = "test",
+                       &(struct anv_state_pool_params){
+                          .name = "test",
                           .base_address = 4096,
                           .start_offset = 0,
-                          .block_size   = 64,
-                          .max_size     = _1Gb,
+                          .block_size = 64,
+                          .max_size = _1Gb,
                        });
 
    pthread_barrier_init(&barrier, NULL, NUM_THREADS);
@@ -124,7 +126,8 @@ static void run_test()
 
 void state_pool_no_free_test(void);
 
-void state_pool_no_free_test(void)
+void
+state_pool_no_free_test(void)
 {
    for (unsigned i = 0; i < NUM_RUNS; i++)
       run_test();

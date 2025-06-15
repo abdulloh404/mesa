@@ -35,40 +35,40 @@
 
 struct elk_bblock_t;
 namespace {
-   struct acp_entry;
+struct acp_entry;
 }
 
 class elk_fs_visitor;
 
 namespace elk {
-   /**
-    * Register pressure analysis of a shader.  Estimates how many registers
-    * are live at any point of the program in GRF units.
-    */
-   struct register_pressure {
-      register_pressure(const elk_fs_visitor *v);
-      register_pressure(const register_pressure &) = delete;
-      ~register_pressure();
-      register_pressure & operator=(const register_pressure &) = delete;
+/**
+ * Register pressure analysis of a shader.  Estimates how many registers
+ * are live at any point of the program in GRF units.
+ */
+struct register_pressure {
+   register_pressure(const elk_fs_visitor *v);
+   register_pressure(const register_pressure &) = delete;
+   ~register_pressure();
+   register_pressure &operator=(const register_pressure &) = delete;
 
-      analysis_dependency_class
-      dependency_class() const
-      {
-         return (DEPENDENCY_INSTRUCTION_IDENTITY |
-                 DEPENDENCY_INSTRUCTION_DATA_FLOW |
-                 DEPENDENCY_VARIABLES);
-      }
+   analysis_dependency_class
+   dependency_class() const
+   {
+      return (DEPENDENCY_INSTRUCTION_IDENTITY |
+              DEPENDENCY_INSTRUCTION_DATA_FLOW |
+              DEPENDENCY_VARIABLES);
+   }
 
-      bool
-      validate(const elk_fs_visitor *) const
-      {
-         /* FINISHME */
-         return true;
-      }
+   bool
+   validate(const elk_fs_visitor *) const
+   {
+      /* FINISHME */
+      return true;
+   }
 
-      unsigned *regs_live_at_ip;
-   };
-}
+   unsigned *regs_live_at_ip;
+};
+} // namespace elk
 
 struct elk_gs_compile;
 
@@ -91,8 +91,11 @@ struct elk_elk_thread_payload {
 
    virtual ~elk_elk_thread_payload() = default;
 
-protected:
-   elk_elk_thread_payload() : num_regs() {}
+ protected:
+   elk_elk_thread_payload()
+       : num_regs()
+   {
+   }
 };
 
 struct elk_vs_thread_payload : public elk_elk_thread_payload {
@@ -129,8 +132,8 @@ struct elk_gs_thread_payload : public elk_elk_thread_payload {
 
 struct elk_fs_thread_payload : public elk_elk_thread_payload {
    elk_fs_thread_payload(const elk_fs_visitor &v,
-                     bool &source_depth_to_render_target,
-                     bool &runtime_check_aads_emit);
+                         bool &source_depth_to_render_target,
+                         bool &runtime_check_aads_emit);
 
    uint8_t subspan_coord_reg[2];
    uint8_t source_depth_reg[2];
@@ -150,7 +153,7 @@ struct elk_cs_thread_payload : public elk_elk_thread_payload {
 
    elk_fs_reg local_invocation_id[3];
 
-protected:
+ protected:
    elk_fs_reg subgroup_id_;
 };
 
@@ -161,37 +164,36 @@ class elk_fs_instruction_scheduler;
  *
  * Translates either GLSL IR or Mesa IR (for ARB_fragment_program) into FS IR.
  */
-class elk_fs_visitor : public elk_backend_shader
-{
-public:
+class elk_fs_visitor : public elk_backend_shader {
+ public:
    elk_fs_visitor(const struct elk_compiler *compiler,
-              const struct elk_compile_params *params,
-              const elk_base_prog_key *key,
-              struct elk_stage_prog_data *prog_data,
-              const nir_shader *shader,
-              unsigned dispatch_width,
-              bool needs_register_pressure,
-              bool debug_enabled);
+                  const struct elk_compile_params *params,
+                  const elk_base_prog_key *key,
+                  struct elk_stage_prog_data *prog_data,
+                  const nir_shader *shader,
+                  unsigned dispatch_width,
+                  bool needs_register_pressure,
+                  bool debug_enabled);
    elk_fs_visitor(const struct elk_compiler *compiler,
-              const struct elk_compile_params *params,
-              const elk_wm_prog_key *key,
-              struct elk_wm_prog_data *prog_data,
-              const nir_shader *shader,
-              unsigned dispatch_width,
-              bool needs_register_pressure,
-              bool debug_enabled);
+                  const struct elk_compile_params *params,
+                  const elk_wm_prog_key *key,
+                  struct elk_wm_prog_data *prog_data,
+                  const nir_shader *shader,
+                  unsigned dispatch_width,
+                  bool needs_register_pressure,
+                  bool debug_enabled);
    elk_fs_visitor(const struct elk_compiler *compiler,
-              const struct elk_compile_params *params,
-              struct elk_gs_compile *gs_compile,
-              struct elk_gs_prog_data *prog_data,
-              const nir_shader *shader,
-              bool needs_register_pressure,
-              bool debug_enabled);
+                  const struct elk_compile_params *params,
+                  struct elk_gs_compile *gs_compile,
+                  struct elk_gs_prog_data *prog_data,
+                  const nir_shader *shader,
+                  bool needs_register_pressure,
+                  bool debug_enabled);
    elk_fs_visitor(const elk_fs_visitor &) = delete;
    void init();
    ~elk_fs_visitor();
 
-   elk_fs_visitor & operator=(const elk_fs_visitor &) = delete;
+   elk_fs_visitor &operator=(const elk_fs_visitor &) = delete;
 
    elk_fs_reg vgrf(const glsl_type *const type);
    void import_uniforms(elk_fs_visitor *v);
@@ -238,7 +240,9 @@ public:
 #ifndef NDEBUG
    void validate();
 #else
-   void validate() {}
+   void validate()
+   {
+   }
 #endif
 
    bool opt_algebraic();
@@ -295,8 +299,8 @@ public:
 
    void emit_alpha_test();
    elk_fs_inst *emit_single_fb_write(const elk::fs_builder &bld,
-                                 elk_fs_reg color1, elk_fs_reg color2,
-                                 elk_fs_reg src0_alpha, unsigned components);
+                                     elk_fs_reg color1, elk_fs_reg color2,
+                                     elk_fs_reg src0_alpha, unsigned components);
    void do_emit_fb_writes(int nr_color_regions, bool replicate_alpha);
    void emit_fb_writes();
    void emit_urb_writes(const elk_fs_reg &gs_vertex_count = elk_fs_reg());
@@ -308,9 +312,9 @@ public:
    void emit_cs_terminate();
 
    elk_fs_reg interp_reg(const elk::fs_builder &bld, unsigned location,
-                     unsigned channel, unsigned comp);
+                         unsigned channel, unsigned comp);
    elk_fs_reg per_primitive_reg(const elk::fs_builder &bld,
-                            int location, unsigned comp);
+                                int location, unsigned comp);
 
    virtual void dump_instruction_to_file(const elk_backend_instruction *inst, FILE *file) const;
    virtual void dump_instructions_to_file(FILE *file) const;
@@ -352,36 +356,43 @@ public:
 
    elk_elk_thread_payload *payload_;
 
-   elk_elk_thread_payload &payload() {
+   elk_elk_thread_payload &payload()
+   {
       return *this->payload_;
    }
 
-   elk_vs_thread_payload &vs_payload() {
+   elk_vs_thread_payload &vs_payload()
+   {
       assert(stage == MESA_SHADER_VERTEX);
       return *static_cast<elk_vs_thread_payload *>(this->payload_);
    }
 
-   elk_tcs_thread_payload &tcs_payload() {
+   elk_tcs_thread_payload &tcs_payload()
+   {
       assert(stage == MESA_SHADER_TESS_CTRL);
       return *static_cast<elk_tcs_thread_payload *>(this->payload_);
    }
 
-   elk_tes_thread_payload &tes_payload() {
+   elk_tes_thread_payload &tes_payload()
+   {
       assert(stage == MESA_SHADER_TESS_EVAL);
       return *static_cast<elk_tes_thread_payload *>(this->payload_);
    }
 
-   elk_gs_thread_payload &gs_payload() {
+   elk_gs_thread_payload &gs_payload()
+   {
       assert(stage == MESA_SHADER_GEOMETRY);
       return *static_cast<elk_gs_thread_payload *>(this->payload_);
    }
 
-   elk_fs_thread_payload &fs_payload() {
+   elk_fs_thread_payload &fs_payload()
+   {
       assert(stage == MESA_SHADER_FRAGMENT);
       return *static_cast<elk_fs_thread_payload *>(this->payload_);
    };
 
-   elk_cs_thread_payload &cs_payload() {
+   elk_cs_thread_payload &cs_payload()
+   {
       assert(gl_shader_stage_uses_workgroup(stage));
       return *static_cast<elk_cs_thread_payload *>(this->payload_);
    }
@@ -440,14 +451,13 @@ sample_mask_flag_subreg(const elk_fs_visitor &s)
  *
  * Translates FS IR to actual i965 assembly code.
  */
-class elk_fs_generator
-{
-public:
+class elk_fs_generator {
+ public:
    elk_fs_generator(const struct elk_compiler *compiler,
-                const struct elk_compile_params *params,
-                struct elk_stage_prog_data *prog_data,
-                bool runtime_check_aads_emit,
-                gl_shader_stage stage);
+                    const struct elk_compile_params *params,
+                    struct elk_stage_prog_data *prog_data,
+                    bool runtime_check_aads_emit,
+                    gl_shader_stage stage);
    ~elk_fs_generator();
 
    void enable_debug(const char *shader_name);
@@ -458,7 +468,7 @@ public:
    void add_const_data(void *data, unsigned size);
    const unsigned *get_assembly();
 
-private:
+ private:
    void fire_fb_write(elk_fs_inst *inst,
                       struct elk_reg payload,
                       struct elk_reg implied_header,
@@ -471,7 +481,7 @@ private:
    void generate_cs_terminate(elk_fs_inst *inst, struct elk_reg payload);
    void generate_barrier(elk_fs_inst *inst, struct elk_reg src);
    bool generate_linterp(elk_fs_inst *inst, struct elk_reg dst,
-			 struct elk_reg *src);
+                         struct elk_reg *src);
    void generate_tex(elk_fs_inst *inst, struct elk_reg dst,
                      struct elk_reg surface_index,
                      struct elk_reg sampler_index);
@@ -519,7 +529,7 @@ private:
    const struct intel_device_info *devinfo;
 
    struct elk_codegen *p;
-   struct elk_stage_prog_data * const prog_data;
+   struct elk_stage_prog_data *const prog_data;
 
    unsigned dispatch_width; /**< 8, 16 or 32 */
 
@@ -532,44 +542,44 @@ private:
 };
 
 namespace elk {
-   elk_fs_reg
-   fetch_payload_reg(const elk::fs_builder &bld, uint8_t regs[2],
-                     elk_reg_type type = ELK_REGISTER_TYPE_F,
-                     unsigned n = 1);
+elk_fs_reg
+fetch_payload_reg(const elk::fs_builder &bld, uint8_t regs[2],
+                  elk_reg_type type = ELK_REGISTER_TYPE_F,
+                  unsigned n = 1);
 
-   elk_fs_reg
-   fetch_barycentric_reg(const elk::fs_builder &bld, uint8_t regs[2]);
+elk_fs_reg
+fetch_barycentric_reg(const elk::fs_builder &bld, uint8_t regs[2]);
 
-   inline elk_fs_reg
-   dynamic_msaa_flags(const struct elk_wm_prog_data *wm_prog_data)
-   {
-      return elk_fs_reg(UNIFORM, wm_prog_data->msaa_flags_param,
-                    ELK_REGISTER_TYPE_UD);
-   }
-
-   void
-   check_dynamic_msaa_flag(const fs_builder &bld,
-                           const struct elk_wm_prog_data *wm_prog_data,
-                           enum intel_msaa_flags flag);
-
-   bool
-   lower_src_modifiers(elk_fs_visitor *v, elk_bblock_t *block, elk_fs_inst *inst, unsigned i);
+inline elk_fs_reg
+dynamic_msaa_flags(const struct elk_wm_prog_data *wm_prog_data)
+{
+   return elk_fs_reg(UNIFORM, wm_prog_data->msaa_flags_param,
+                     ELK_REGISTER_TYPE_UD);
 }
 
+void
+check_dynamic_msaa_flag(const fs_builder &bld,
+                        const struct elk_wm_prog_data *wm_prog_data,
+                        enum intel_msaa_flags flag);
+
+bool
+lower_src_modifiers(elk_fs_visitor *v, elk_bblock_t *block, elk_fs_inst *inst, unsigned i);
+} // namespace elk
+
 void elk_shuffle_from_32bit_read(const elk::fs_builder &bld,
-                             const elk_fs_reg &dst,
-                             const elk_fs_reg &src,
-                             uint32_t first_component,
-                             uint32_t components);
+                                 const elk_fs_reg &dst,
+                                 const elk_fs_reg &src,
+                                 uint32_t first_component,
+                                 uint32_t components);
 
 elk_fs_reg elk_setup_imm_df(const elk::fs_builder &bld,
-                    double v);
+                            double v);
 
 elk_fs_reg elk_setup_imm_b(const elk::fs_builder &bld,
-                   int8_t v);
+                           int8_t v);
 
 elk_fs_reg elk_setup_imm_ub(const elk::fs_builder &bld,
-                   uint8_t v);
+                            uint8_t v);
 
 enum elk_barycentric_mode elk_barycentric_mode(nir_intrinsic_instr *intr);
 

@@ -33,12 +33,12 @@ oa_stream_ready(int fd)
 /* Initialize eustall_cfg and enable eu stall profiling by
  * opening stream with KMD. Return eustall_cfg.
  */
-struct eustall_config*
+struct eustall_config *
 eustall_setup(int drm_fd, struct intel_device_info *devinfo)
 {
    struct eustall_config *eustall_cfg = malloc(sizeof(struct eustall_config));
-   eustall_cfg->min_event_count = 1,       /* min records to trigger data flush */
-   eustall_cfg->drm_fd = drm_fd;
+   eustall_cfg->min_event_count = 1, /* min records to trigger data flush */
+      eustall_cfg->drm_fd = drm_fd;
    eustall_cfg->fd = -1;
    eustall_cfg->devinfo = devinfo;
 
@@ -62,7 +62,8 @@ init_stream(struct eustall_config *eustall_cfg)
                                             eustall_cfg->drm_fd);
    if (eustall_cfg->record_size <= 0) {
       fprintf(stderr, "IMON: ERROR encountered querying record size."
-                      " err=%i\n", eustall_cfg->record_size);
+                      " err=%i\n",
+              eustall_cfg->record_size);
       return false;
    }
 
@@ -71,7 +72,8 @@ init_stream(struct eustall_config *eustall_cfg)
                                             eustall_cfg->drm_fd);
    if (eustall_cfg->sample_rate <= 0) {
       fprintf(stderr, "IMON: ERROR encountered querying sampling rate."
-                      " err=%i\n", eustall_cfg->sample_rate);
+                      " err=%i\n",
+              eustall_cfg->sample_rate);
       return false;
    }
 
@@ -82,17 +84,19 @@ init_stream(struct eustall_config *eustall_cfg)
                                      eustall_cfg->min_event_count);
    if (eustall_cfg->fd < 0) {
       fprintf(stderr, "IMON: ERROR encountered while opening "
-                      "eustall stream. err=%i\n", eustall_cfg->fd);
+                      "eustall stream. err=%i\n",
+              eustall_cfg->fd);
       return false;
    }
    fprintf(stderr, "IMON: intel_perf_eustall_stream_open = %i\n",
-                   eustall_cfg->fd);
+           eustall_cfg->fd);
 
    int err = intel_perf_eustall_stream_set_state(eustall_cfg->devinfo,
                                                  eustall_cfg->fd, true);
    if (err != 0) {
       fprintf(stderr, "IMON: ERROR encountered while enabling stream."
-                      " err=%i\n", err);
+                      " err=%i\n",
+              err);
       return false;
    }
 
@@ -156,9 +160,9 @@ eustall_dump_results(void *cfg, FILE *file)
    uint32_t i = 0;
 
    /* Sort keys so ip_addr appear in order */
-   hash_table_foreach(accumulator, entry) {
-      struct intel_perf_query_eustall_event* data =
-         (struct intel_perf_query_eustall_event*)entry->data;
+   hash_table_foreach (accumulator, entry) {
+      struct intel_perf_query_eustall_event *data =
+         (struct intel_perf_query_eustall_event *)entry->data;
       ip_addr_keys[i++] = data->ip_addr;
    }
    qsort(ip_addr_keys, accumulator->entries, sizeof(uint64_t), compare_ip_addr);
@@ -171,25 +175,25 @@ eustall_dump_results(void *cfg, FILE *file)
       struct hash_entry *entry =
          _mesa_hash_table_search(accumulator, ip_addr_keys + i);
       struct intel_perf_query_eustall_event *data =
-         (struct intel_perf_query_eustall_event*)entry->data;
+         (struct intel_perf_query_eustall_event *)entry->data;
 
       uint64_t ip_addr = data->ip_addr << 3;
       uint64_t sum = data->tdr_count + data->other_count +
-         data->control_count + data->pipestall_count + data->send_count +
-         data->dist_acc_count + data->sbid_count + data->sync_count +
-         data->inst_fetch_count + data->active_count;
+                     data->control_count + data->pipestall_count + data->send_count +
+                     data->dist_acc_count + data->sbid_count + data->sync_count +
+                     data->inst_fetch_count + data->active_count;
 
       fprintf(file,
-           "0x%08" PRIx64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ","
-           "%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ","
-           "%" PRIu64 ",%" PRIu64 "\n",
-         ip_addr, data->tdr_count, data->other_count, data->control_count,
-         data->pipestall_count, data->send_count, data->dist_acc_count,
-         data->sbid_count, data->sync_count, data->inst_fetch_count,
-         data->active_count, sum);
+              "0x%08" PRIx64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ","
+              "%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ",%" PRIu64 ","
+              "%" PRIu64 ",%" PRIu64 "\n",
+              ip_addr, data->tdr_count, data->other_count, data->control_count,
+              data->pipestall_count, data->send_count, data->dist_acc_count,
+              data->sbid_count, data->sync_count, data->inst_fetch_count,
+              data->active_count, sum);
 
-         free(data);
-         _mesa_hash_table_remove(accumulator, entry);
+      free(data);
+      _mesa_hash_table_remove(accumulator, entry);
    }
    free(ip_addr_keys);
 }

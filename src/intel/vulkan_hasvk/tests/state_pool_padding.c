@@ -26,7 +26,8 @@
 
 void state_pool_padding_test(void);
 
-void state_pool_padding_test(void)
+void
+state_pool_padding_test(void)
 {
    struct anv_physical_device physical_device = {
       .use_softpin = true,

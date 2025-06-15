@@ -30,7 +30,7 @@ enum intel_debug_block_type {
 };
 
 struct intel_debug_block_base {
-   uint32_t type; /* enum intel_debug_block_type */
+   uint32_t type;   /* enum intel_debug_block_type */
    uint32_t length; /* inclusive of this structure size */
 };
 

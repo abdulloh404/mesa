@@ -90,10 +90,10 @@ lower_shading_rate_output_instr(nir_builder *b, nir_intrinsic_instr *intrin,
 
       nir_def *bit_field =
          nir_ior(b, nir_ishl_imm(b, nir_ushr_imm(b, u32_x, 1), 2),
-                    nir_ushr_imm(b, u32_y, 1));
+                 nir_ushr_imm(b, u32_y, 1));
 
       nir_def_rewrite_uses_after(packed_fp16_xy, bit_field,
-                                     bit_field->parent_instr);
+                                 bit_field->parent_instr);
    }
 
    return true;
@@ -103,5 +103,5 @@ bool
 intel_nir_lower_shading_rate_output(nir_shader *nir)
 {
    return nir_shader_intrinsics_pass(nir, lower_shading_rate_output_instr,
-                                       nir_metadata_control_flow, NULL);
+                                     nir_metadata_control_flow, NULL);
 }

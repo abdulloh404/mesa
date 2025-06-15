@@ -73,9 +73,9 @@ anv_i915_physical_device_get_parameters(struct anv_physical_device *device)
    uint64_t value;
 
    if (!intel_gem_get_param(fd, I915_PARAM_HAS_WAIT_TIMEOUT, &val) || !val) {
-       result = vk_errorf(device, VK_ERROR_INITIALIZATION_FAILED,
-                          "kernel missing gem wait");
-       return result;
+      result = vk_errorf(device, VK_ERROR_INITIALIZATION_FAILED,
+                         "kernel missing gem wait");
+      return result;
    }
 
    if (!intel_gem_get_param(fd, I915_PARAM_HAS_EXECBUF2, &val) || !val) {
@@ -86,9 +86,9 @@ anv_i915_physical_device_get_parameters(struct anv_physical_device *device)
 
    if (!device->info.has_llc &&
        (!intel_gem_get_param(fd, I915_PARAM_MMAP_VERSION, &val) || val < 1)) {
-       result = vk_errorf(device, VK_ERROR_INITIALIZATION_FAILED,
-                          "kernel missing wc mmap");
-       return result;
+      result = vk_errorf(device, VK_ERROR_INITIALIZATION_FAILED,
+                         "kernel missing wc mmap");
+      return result;
    }
 
    if (!intel_gem_get_param(fd, I915_PARAM_HAS_EXEC_SOFTPIN, &val) || !val) {
@@ -110,10 +110,10 @@ anv_i915_physical_device_get_parameters(struct anv_physical_device *device)
 
    /* Start with medium; sorted low to high */
    const VkQueueGlobalPriorityKHR priorities[] = {
-         VK_QUEUE_GLOBAL_PRIORITY_LOW_KHR,
-         VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR,
-         VK_QUEUE_GLOBAL_PRIORITY_HIGH_KHR,
-         VK_QUEUE_GLOBAL_PRIORITY_REALTIME_KHR,
+      VK_QUEUE_GLOBAL_PRIORITY_LOW_KHR,
+      VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR,
+      VK_QUEUE_GLOBAL_PRIORITY_HIGH_KHR,
+      VK_QUEUE_GLOBAL_PRIORITY_REALTIME_KHR,
    };
    device->max_context_priority = VK_QUEUE_GLOBAL_PRIORITY_LOW_KHR;
    for (unsigned i = 0; i < ARRAY_SIZE(priorities); i++) {
@@ -136,17 +136,17 @@ anv_i915_physical_device_init_memory_types(struct anv_physical_device *device)
 {
    if (anv_physical_device_has_vram(device)) {
       device->memory.type_count = 3;
-      device->memory.types[0] = (struct anv_memory_type) {
+      device->memory.types[0] = (struct anv_memory_type){
          .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
          .heapIndex = 0,
       };
-      device->memory.types[1] = (struct anv_memory_type) {
+      device->memory.types[1] = (struct anv_memory_type){
          .propertyFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
                           VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
          .heapIndex = 1,
       };
-      device->memory.types[2] = (struct anv_memory_type) {
+      device->memory.types[2] = (struct anv_memory_type){
          .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
@@ -169,17 +169,17 @@ anv_i915_physical_device_init_memory_types(struct anv_physical_device *device)
        * The Intel Vulkan driver for Windows also advertises these memory types.
        */
       device->memory.type_count = 3;
-      device->memory.types[0] = (struct anv_memory_type) {
+      device->memory.types[0] = (struct anv_memory_type){
          .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
          .heapIndex = 0,
       };
-      device->memory.types[1] = (struct anv_memory_type) {
+      device->memory.types[1] = (struct anv_memory_type){
          .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
          .heapIndex = 0,
       };
-      device->memory.types[2] = (struct anv_memory_type) {
+      device->memory.types[2] = (struct anv_memory_type){
          .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
@@ -193,13 +193,13 @@ anv_i915_physical_device_init_memory_types(struct anv_physical_device *device)
        * coherent but uncached (WC though).
        */
       device->memory.type_count = 2;
-      device->memory.types[0] = (struct anv_memory_type) {
+      device->memory.types[0] = (struct anv_memory_type){
          .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                           VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
          .heapIndex = 0,
       };
-      device->memory.types[1] = (struct anv_memory_type) {
+      device->memory.types[1] = (struct anv_memory_type){
          .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
                           VK_MEMORY_PROPERTY_HOST_CACHED_BIT,
@@ -212,9 +212,9 @@ anv_i915_physical_device_init_memory_types(struct anv_physical_device *device)
 
 VkResult
 anv_i915_set_queue_parameters(
-      struct anv_device *device,
-      uint32_t context_id,
-      const VkDeviceQueueGlobalPriorityCreateInfoKHR *queue_priority)
+   struct anv_device *device,
+   uint32_t context_id,
+   const VkDeviceQueueGlobalPriorityCreateInfoKHR *queue_priority)
 {
    struct anv_physical_device *physical_device = device->physical;
 
@@ -228,8 +228,7 @@ anv_i915_set_queue_parameters(
                              I915_CONTEXT_PARAM_RECOVERABLE, false);
 
    VkQueueGlobalPriorityKHR priority =
-      queue_priority ? queue_priority->globalPriority :
-         VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR;
+      queue_priority ? queue_priority->globalPriority : VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR;
 
    /* As per spec, the driver implementation may deny requests to acquire
     * a priority above the default priority (MEDIUM) if the caller does not

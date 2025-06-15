@@ -37,7 +37,7 @@ struct elk_backend_shader;
 namespace elk {
 
 class fs_live_variables {
-public:
+ public:
    struct block_data {
       /**
        * Which variables are defined before being used in the block.
@@ -79,7 +79,7 @@ public:
    fs_live_variables(const elk_backend_shader *s);
    fs_live_variables(const fs_live_variables &) = delete;
    ~fs_live_variables();
-   fs_live_variables & operator=(const fs_live_variables &) = delete;
+   fs_live_variables &operator=(const fs_live_variables &) = delete;
 
    bool validate(const elk_backend_shader *s) const;
 
@@ -131,7 +131,7 @@ public:
    /** Per-basic-block information on live variables */
    struct block_data *block_data;
 
-protected:
+ protected:
    void setup_def_use();
    void setup_one_read(struct block_data *bd, int ip, const elk_fs_reg &reg);
    void setup_one_write(struct block_data *bd, elk_fs_inst *inst, int ip,

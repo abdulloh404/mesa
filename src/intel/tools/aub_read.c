@@ -35,20 +35,20 @@
 #include "intel_context.h"
 #include "intel_aub.h"
 
-#define TYPE(dw)       (((dw) >> 29) & 7)
-#define OPCODE(dw)     (((dw) >> 23) & 0x3f)
-#define SUBOPCODE(dw)  (((dw) >> 16) & 0x7f)
+#define TYPE(dw)      (((dw) >> 29) & 7)
+#define OPCODE(dw)    (((dw) >> 23) & 0x3f)
+#define SUBOPCODE(dw) (((dw) >> 16) & 0x7f)
 
 #define MAKE_HEADER(type, opcode, subopcode) \
-                   ((((unsigned) (type)) << 29) | ((opcode) << 23) | ((subopcode) << 16))
+   ((((unsigned)(type)) << 29) | ((opcode) << 23) | ((subopcode) << 16))
 
-#define TYPE_AUB            0x7
+#define TYPE_AUB 0x7
 
 /* Classic AUB opcodes */
-#define OPCODE_AUB          0x01
-#define SUBOPCODE_HEADER    0x05
-#define SUBOPCODE_BLOCK     0x41
-#define SUBOPCODE_BMP       0x1e
+#define OPCODE_AUB       0x01
+#define SUBOPCODE_HEADER 0x05
+#define SUBOPCODE_BLOCK  0x41
+#define SUBOPCODE_BMP    0x1e
 
 /* Newer version AUB opcode */
 #define OPCODE_NEW_AUB              0x2e
@@ -70,8 +70,7 @@
 #define SUBOPCODE_PREDICATE         0x0f
 #define SUBOPCODE_DUMP_COMPRESS     0x10
 
-static PRINTFLIKE(3, 4) void
-parse_error(struct aub_read *read, const uint32_t *p, const char *fmt, ...)
+static PRINTFLIKE(3, 4) void parse_error(struct aub_read *read, const uint32_t *p, const char *fmt, ...)
 {
    if (!read->error)
       return;
@@ -150,8 +149,8 @@ handle_trace_block(struct aub_read *read, const uint32_t *p)
    int header_length = p[0] & 0xffff;
    enum intel_engine_class engine = INTEL_ENGINE_CLASS_RENDER;
    const void *data = p + header_length + 2;
-   uint64_t address = intel_48b_address((read->devinfo.ver >= 8 ? ((uint64_t) p[5] << 32) : 0) |
-                                        ((uint64_t) p[3]));
+   uint64_t address = intel_48b_address((read->devinfo.ver >= 8 ? ((uint64_t)p[5] << 32) : 0) |
+                                        ((uint64_t)p[3]));
    uint32_t size = p[4];
 
    switch (operation) {
@@ -159,26 +158,26 @@ handle_trace_block(struct aub_read *read, const uint32_t *p)
       if (address_space == AUB_TRACE_MEMTYPE_GTT) {
          if (read->local_write)
             read->local_write(read->user_data, address, data, size);
-      break;
-   case AUB_TRACE_OP_COMMAND_WRITE:
-      switch (type) {
-      case AUB_TRACE_TYPE_RING_PRB0:
-         engine = INTEL_ENGINE_CLASS_RENDER;
          break;
-      case AUB_TRACE_TYPE_RING_PRB1:
-         engine = INTEL_ENGINE_CLASS_VIDEO;
-         break;
-      case AUB_TRACE_TYPE_RING_PRB2:
-         engine = INTEL_ENGINE_CLASS_COPY;
-         break;
-      default:
-         parse_error(read, p, "command write to unknown ring %d\n", type);
-         return false;
-      }
+      case AUB_TRACE_OP_COMMAND_WRITE:
+         switch (type) {
+         case AUB_TRACE_TYPE_RING_PRB0:
+            engine = INTEL_ENGINE_CLASS_RENDER;
+            break;
+         case AUB_TRACE_TYPE_RING_PRB1:
+            engine = INTEL_ENGINE_CLASS_VIDEO;
+            break;
+         case AUB_TRACE_TYPE_RING_PRB2:
+            engine = INTEL_ENGINE_CLASS_COPY;
+            break;
+         default:
+            parse_error(read, p, "command write to unknown ring %d\n", type);
+            return false;
+         }
 
-      if (read->ring_write)
-         read->ring_write(read->user_data, engine, data, size);
-      break;
+         if (read->ring_write)
+            read->ring_write(read->user_data, engine, data, size);
+         break;
       }
    }
 
@@ -206,7 +205,7 @@ handle_memtrace_reg_write(struct aub_read *read, const uint32_t *p)
       read->render_elsp_index = 0;
       engine = INTEL_ENGINE_CLASS_RENDER;
       context_descriptor = (uint64_t)read->render_elsp[2] << 32 |
-         read->render_elsp[3];
+                           read->render_elsp[3];
       break;
    case VCSUNIT0(EXECLIST_SUBMITPORT): /* video elsp */
       read->video_elsp[read->video_elsp_index++] = value;
@@ -216,7 +215,7 @@ handle_memtrace_reg_write(struct aub_read *read, const uint32_t *p)
       read->video_elsp_index = 0;
       engine = INTEL_ENGINE_CLASS_VIDEO;
       context_descriptor = (uint64_t)read->video_elsp[2] << 32 |
-         read->video_elsp[3];
+                           read->video_elsp[3];
       break;
    case BCSUNIT0(EXECLIST_SUBMITPORT): /* blitter elsp */
       read->blitter_elsp[read->blitter_elsp_index++] = value;
@@ -226,7 +225,7 @@ handle_memtrace_reg_write(struct aub_read *read, const uint32_t *p)
       read->blitter_elsp_index = 0;
       engine = INTEL_ENGINE_CLASS_COPY;
       context_descriptor = (uint64_t)read->blitter_elsp[2] << 32 |
-         read->blitter_elsp[3];
+                           read->blitter_elsp[3];
       break;
    case RCSUNIT(EXECLIST_SQ_CONTENTS): /* render elsq0 lo */
       read->render_elsp[3] = value;
@@ -249,17 +248,17 @@ handle_memtrace_reg_write(struct aub_read *read, const uint32_t *p)
    case RCSUNIT(EXECLIST_CONTROL): /* render elsc */
       engine = INTEL_ENGINE_CLASS_RENDER;
       context_descriptor = (uint64_t)read->render_elsp[2] << 32 |
-         read->render_elsp[3];
+                           read->render_elsp[3];
       break;
    case VCSUNIT0(EXECLIST_CONTROL): /* video_elsc */
       engine = INTEL_ENGINE_CLASS_VIDEO;
       context_descriptor = (uint64_t)read->video_elsp[2] << 32 |
-         read->video_elsp[3];
+                           read->video_elsp[3];
       break;
    case BCSUNIT0(EXECLIST_CONTROL): /* blitter elsc */
       engine = INTEL_ENGINE_CLASS_COPY;
       context_descriptor = (uint64_t)read->blitter_elsp[2] << 32 |
-         read->blitter_elsp[3];
+                           read->blitter_elsp[3];
       break;
    default:
       return;
@@ -299,7 +298,7 @@ static void
 handle_memtrace_mem_write(struct aub_read *read, const uint32_t *p)
 {
    const void *data = p + 5;
-   uint64_t addr = intel_48b_address(*(uint64_t*)&p[1]);
+   uint64_t addr = intel_48b_address(*(uint64_t *)&p[1]);
    uint32_t size = p[4];
    uint32_t address_space = p[3] >> 28;
 
@@ -359,15 +358,15 @@ aub_read_command(struct aub_read *read, const void *data, uint32_t data_len)
 
    if (next > end) {
       parse_error(read, data,
-            "input ends unexpectedly (command length: %zu, remaining bytes: %zu)\n",
-            (uintptr_t)next - (uintptr_t)data,
-            (uintptr_t)end  - (uintptr_t)data);
+                  "input ends unexpectedly (command length: %zu, remaining bytes: %zu)\n",
+                  (uintptr_t)next - (uintptr_t)data,
+                  (uintptr_t)end - (uintptr_t)data);
       return -1;
    }
 
    if (0) {
       fprintf(stderr, "0x%x, 0x%x, 0x%x, len: %d\n",
-            TYPE(h), OPCODE(h), SUBOPCODE(h), header_length);
+              TYPE(h), OPCODE(h), SUBOPCODE(h), header_length);
       for (const uint32_t *cur = p; cur < next; ++cur)
          fprintf(stderr, "0x%08x ", *cur);
       fprintf(stderr, "\n");

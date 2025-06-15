@@ -36,8 +36,9 @@
 
 #include "ds/intel_tracepoints.h"
 
-static void blorp_measure_start(struct blorp_batch *_batch,
-                                const struct blorp_params *params)
+static void
+blorp_measure_start(struct blorp_batch *_batch,
+                    const struct blorp_params *params)
 {
    struct anv_cmd_buffer *cmd_buffer = _batch->driver_batch;
    trace_intel_begin_blorp(&cmd_buffer->trace);
@@ -46,8 +47,9 @@ static void blorp_measure_start(struct blorp_batch *_batch,
                         NULL, 0);
 }
 
-static void blorp_measure_end(struct blorp_batch *_batch,
-                              const struct blorp_params *params)
+static void
+blorp_measure_end(struct blorp_batch *_batch,
+                  const struct blorp_params *params)
 {
    struct anv_cmd_buffer *cmd_buffer = _batch->driver_batch;
    trace_intel_end_blorp(&cmd_buffer->trace,
@@ -109,7 +111,7 @@ static struct blorp_address
 blorp_get_surface_base_address(struct blorp_batch *batch)
 {
    struct anv_cmd_buffer *cmd_buffer = batch->driver_batch;
-   return (struct blorp_address) {
+   return (struct blorp_address){
       .buffer = cmd_buffer->device->internal_surface_state_pool.block_pool.bo,
       .offset = -cmd_buffer->device->internal_surface_state_pool.start_offset,
    };
@@ -205,7 +207,7 @@ blorp_alloc_vertex_buffer(struct blorp_batch *batch, uint32_t size,
    struct anv_address vb_addr =
       anv_cmd_buffer_temporary_state_address(cmd_buffer, vb_state);
 
-   *addr = (struct blorp_address) {
+   *addr = (struct blorp_address){
       .buffer = vb_addr.bo,
       .offset = vb_addr.offset,
       .mocs = isl_mocs(&cmd_buffer->device->isl_dev,
@@ -249,7 +251,7 @@ blorp_get_workaround_address(struct blorp_batch *batch)
 {
    struct anv_cmd_buffer *cmd_buffer = batch->driver_batch;
 
-   return (struct blorp_address) {
+   return (struct blorp_address){
       .buffer = cmd_buffer->device->workaround_address.bo,
       .offset = cmd_buffer->device->workaround_address.offset,
    };
@@ -312,7 +314,7 @@ blorp_exec_on_render(struct blorp_batch *batch,
    if (blorp_uses_bti_rt_writes(batch, params)) {
       anv_add_pending_pipe_bits(cmd_buffer,
                                 ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT |
-                                ANV_PIPE_STALL_AT_SCOREBOARD_BIT,
+                                   ANV_PIPE_STALL_AT_SCOREBOARD_BIT,
                                 "before blorp BTI change");
    }
 #endif
@@ -343,8 +345,7 @@ blorp_exec_on_render(struct blorp_batch *batch,
 #endif
 
 #if INTEL_WA_18038825448_GFX_VER
-   if (genX(cmd_buffer_set_coarse_pixel_active)
-       (cmd_buffer, ANV_COARSE_PIXEL_STATE_DISABLED)) {
+   if (genX(cmd_buffer_set_coarse_pixel_active)(cmd_buffer, ANV_COARSE_PIXEL_STATE_DISABLED)) {
       batch->flags |= BLORP_BATCH_FORCE_CPS_DEPENDENCY;
    }
 #endif
@@ -380,7 +381,7 @@ blorp_exec_on_render(struct blorp_batch *batch,
    if (blorp_uses_bti_rt_writes(batch, params)) {
       anv_add_pending_pipe_bits(cmd_buffer,
                                 ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT |
-                                ANV_PIPE_STALL_AT_SCOREBOARD_BIT,
+                                   ANV_PIPE_STALL_AT_SCOREBOARD_BIT,
                                 "after blorp BTI change");
    }
 #endif

@@ -42,7 +42,8 @@ elk_required_dispatch_width(const struct shader_info *info)
 }
 
 static inline bool
-test_bit(unsigned mask, unsigned bit) {
+test_bit(unsigned mask, unsigned bit)
+{
    return mask & (1u << bit);
 }
 
@@ -66,7 +67,7 @@ get_prog_data(elk_simd_selection_state &state)
       return nullptr;
 }
 
-}
+} // namespace
 
 bool
 elk_simd_should_compile(elk_simd_selection_state &state, unsigned simd)
@@ -103,7 +104,7 @@ elk_simd_should_compile(elk_simd_selection_state &state, unsigned simd)
          unsigned max_threads = state.devinfo->max_cs_workgroup_threads;
 
          if (simd > 0 && state.compiled[simd - 1] &&
-            workgroup_size <= (width / 2)) {
+             workgroup_size <= (width / 2)) {
             state.error[simd] = "Workgroup size already fits in smaller SIMD";
             return false;
          }

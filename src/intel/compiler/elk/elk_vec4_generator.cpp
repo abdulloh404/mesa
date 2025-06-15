@@ -36,11 +36,11 @@ generate_math1_gfx4(struct elk_codegen *p,
                     struct elk_reg src)
 {
    elk_gfx4_math(p,
-	     dst,
-	     elk_math_function(inst->opcode),
-	     inst->base_mrf,
-	     src,
-	     ELK_MATH_PRECISION_FULL);
+                 dst,
+                 elk_math_function(inst->opcode),
+                 inst->base_mrf,
+                 src,
+                 ELK_MATH_PRECISION_FULL);
 }
 
 static void
@@ -99,11 +99,11 @@ generate_math2_gfx4(struct elk_codegen *p,
    elk_pop_insn_state(p);
 
    elk_gfx4_math(p,
-	     dst,
-	     elk_math_function(inst->opcode),
-	     inst->base_mrf,
-	     op0,
-	     ELK_MATH_PRECISION_FULL);
+                 dst,
+                 elk_math_function(inst->opcode),
+                 inst->base_mrf,
+                 op0,
+                 ELK_MATH_PRECISION_FULL);
 }
 
 static void
@@ -123,12 +123,12 @@ generate_tex(struct elk_codegen *p,
       switch (inst->opcode) {
       case ELK_SHADER_OPCODE_TEX:
       case ELK_SHADER_OPCODE_TXL:
-	 if (inst->shadow_compare) {
-	    msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE;
-	 } else {
-	    msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LOD;
-	 }
-	 break;
+         if (inst->shadow_compare) {
+            msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE;
+         } else {
+            msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LOD;
+         }
+         break;
       case ELK_SHADER_OPCODE_TXD:
          if (inst->shadow_compare) {
             /* Gfx7.5+.  Otherwise, lowered by elk_lower_texture_gradients(). */
@@ -137,10 +137,10 @@ generate_tex(struct elk_codegen *p,
          } else {
             msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS;
          }
-	 break;
+         break;
       case ELK_SHADER_OPCODE_TXF:
-	 msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LD;
-	 break;
+         msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_LD;
+         break;
       case ELK_SHADER_OPCODE_TXF_CMS:
          if (devinfo->ver >= 7)
             msg_type = GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS;
@@ -152,8 +152,8 @@ generate_tex(struct elk_codegen *p,
          msg_type = GFX7_SAMPLER_MESSAGE_SAMPLE_LD_MCS;
          break;
       case ELK_SHADER_OPCODE_TXS:
-	 msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO;
-	 break;
+         msg_type = GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO;
+         break;
       case ELK_SHADER_OPCODE_TG4:
          if (inst->shadow_compare) {
             msg_type = GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C;
@@ -172,35 +172,35 @@ generate_tex(struct elk_codegen *p,
          msg_type = GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO;
          break;
       default:
-	 unreachable("should not get here: invalid vec4 texture opcode");
+         unreachable("should not get here: invalid vec4 texture opcode");
       }
    } else {
       switch (inst->opcode) {
       case ELK_SHADER_OPCODE_TEX:
       case ELK_SHADER_OPCODE_TXL:
-	 if (inst->shadow_compare) {
-	    msg_type = ELK_SAMPLER_MESSAGE_SIMD4X2_SAMPLE_LOD_COMPARE;
-	    assert(inst->mlen == 3);
-	 } else {
-	    msg_type = ELK_SAMPLER_MESSAGE_SIMD4X2_SAMPLE_LOD;
-	    assert(inst->mlen == 2);
-	 }
-	 break;
+         if (inst->shadow_compare) {
+            msg_type = ELK_SAMPLER_MESSAGE_SIMD4X2_SAMPLE_LOD_COMPARE;
+            assert(inst->mlen == 3);
+         } else {
+            msg_type = ELK_SAMPLER_MESSAGE_SIMD4X2_SAMPLE_LOD;
+            assert(inst->mlen == 2);
+         }
+         break;
       case ELK_SHADER_OPCODE_TXD:
-	 /* There is no sample_d_c message; comparisons are done manually. */
-	 msg_type = ELK_SAMPLER_MESSAGE_SIMD4X2_SAMPLE_GRADIENTS;
-	 assert(inst->mlen == 4);
-	 break;
+         /* There is no sample_d_c message; comparisons are done manually. */
+         msg_type = ELK_SAMPLER_MESSAGE_SIMD4X2_SAMPLE_GRADIENTS;
+         assert(inst->mlen == 4);
+         break;
       case ELK_SHADER_OPCODE_TXF:
-	 msg_type = ELK_SAMPLER_MESSAGE_SIMD4X2_LD;
-	 assert(inst->mlen == 2);
-	 break;
+         msg_type = ELK_SAMPLER_MESSAGE_SIMD4X2_LD;
+         assert(inst->mlen == 2);
+         break;
       case ELK_SHADER_OPCODE_TXS:
-	 msg_type = ELK_SAMPLER_MESSAGE_SIMD4X2_RESINFO;
-	 assert(inst->mlen == 2);
-	 break;
+         msg_type = ELK_SAMPLER_MESSAGE_SIMD4X2_RESINFO;
+         assert(inst->mlen == 2);
+         break;
       default:
-	 unreachable("should not get here: invalid vec4 texture opcode");
+         unreachable("should not get here: invalid vec4 texture opcode");
       }
    }
 
@@ -322,12 +322,12 @@ generate_tex(struct elk_codegen *p,
       elk_send_indirect_message(
          p, ELK_SFID_SAMPLER, dst, src, addr,
          elk_message_desc(devinfo, inst->mlen, 1, inst->header_size) |
-         elk_sampler_desc(devinfo,
-                          0 /* surface */,
-                          0 /* sampler */,
-                          msg_type,
-                          ELK_SAMPLER_SIMD_MODE_SIMD4X2,
-                          return_format),
+            elk_sampler_desc(devinfo,
+                             0 /* surface */,
+                             0 /* sampler */,
+                             msg_type,
+                             ELK_SAMPLER_SIMD_MODE_SIMD4X2,
+                             return_format),
          false /* EOT */);
 
       /* visitor knows more than we do about the surface limit required,
@@ -340,14 +340,14 @@ static void
 generate_vs_urb_write(struct elk_codegen *p, vec4_instruction *inst)
 {
    elk_urb_WRITE(p,
-		 elk_null_reg(), /* dest */
-		 inst->base_mrf, /* starting mrf reg nr */
-		 elk_vec8_grf(0, 0), /* src */
+                 elk_null_reg(),     /* dest */
+                 inst->base_mrf,     /* starting mrf reg nr */
+                 elk_vec8_grf(0, 0), /* src */
                  inst->urb_write_flags,
-		 inst->mlen,
-		 0,		/* response len */
-		 inst->offset,	/* urb destination offset */
-		 ELK_URB_SWIZZLE_INTERLEAVE);
+                 inst->mlen,
+                 0,            /* response len */
+                 inst->offset, /* urb destination offset */
+                 ELK_URB_SWIZZLE_INTERLEAVE);
 }
 
 static void
@@ -360,8 +360,8 @@ generate_gs_urb_write(struct elk_codegen *p, vec4_instruction *inst)
                  src,
                  inst->urb_write_flags,
                  inst->mlen,
-                 0,             /* response len */
-                 inst->offset,  /* urb destination offset */
+                 0,            /* response len */
+                 inst->offset, /* urb destination offset */
                  ELK_URB_SWIZZLE_INTERLEAVE);
 }
 
@@ -373,12 +373,12 @@ generate_gs_urb_write_allocate(struct elk_codegen *p, vec4_instruction *inst)
    /* We pass the temporary passed in src0 as the writeback register */
    elk_urb_WRITE(p,
                  inst->src[0].as_elk_reg(), /* dest */
-                 inst->base_mrf, /* starting mrf reg nr */
+                 inst->base_mrf,            /* starting mrf reg nr */
                  src,
                  ELK_URB_WRITE_ALLOCATE_COMPLETE,
                  inst->mlen,
-                 1, /* response len */
-                 inst->offset,  /* urb destination offset */
+                 1,            /* response len */
+                 inst->offset, /* urb destination offset */
                  ELK_URB_SWIZZLE_INTERLEAVE);
 
    /* Now put allocated urb handle in dst.0 */
@@ -400,8 +400,8 @@ generate_gs_thread_end(struct elk_codegen *p, vec4_instruction *inst)
                  src,
                  ELK_URB_WRITE_EOT | inst->urb_write_flags,
                  inst->mlen,
-                 0,              /* response len */
-                 0,              /* urb destination offset */
+                 0, /* response len */
+                 0, /* urb destination offset */
                  ELK_URB_SWIZZLE_INTERLEAVE);
 }
 
@@ -498,11 +498,11 @@ generate_gs_svb_write(struct elk_codegen *p,
    elk_push_insn_state(p);
    /* Send SVB Write */
    elk_svb_write(p,
-                 final_write ? src1 : elk_null_reg(), /* dest == src1 */
-                 1, /* msg_reg_nr */
-                 dst, /* src0 == previous dst */
+                 final_write ? src1 : elk_null_reg(),  /* dest == src1 */
+                 1,                                    /* msg_reg_nr */
+                 dst,                                  /* src0 == previous dst */
                  ELK_GFX6_SOL_BINDING_START + binding, /* binding_table_index */
-                 final_write); /* send_commit_msg */
+                 final_write);                         /* send_commit_msg */
 
    /* Finally, wait for the write commit to occur so that we can proceed to
     * other things safely.
@@ -784,7 +784,6 @@ generate_tcs_urb_write(struct elk_codegen *p,
    /* what happens to swizzles? */
 }
 
-
 static void
 generate_tcs_input_urb_offsets(struct elk_codegen *p,
                                struct elk_reg dst,
@@ -814,7 +813,7 @@ generate_tcs_input_urb_offsets(struct elk_codegen *p,
    if (vertex.file == ELK_IMMEDIATE_VALUE) {
       uint32_t vertex_index = vertex.ud;
       struct elk_reg index_reg = elk_vec1_grf(
-            1 + (vertex_index >> 3), vertex_index & 7);
+         1 + (vertex_index >> 3), vertex_index & 7);
 
       elk_MOV(p, vec2(get_element_ud(dst, 0)),
               retype(index_reg, ELK_REGISTER_TYPE_UD));
@@ -850,7 +849,6 @@ generate_tcs_input_urb_offsets(struct elk_codegen *p,
 
    elk_pop_insn_state(p);
 }
-
 
 static void
 generate_tcs_output_urb_offsets(struct elk_codegen *p,
@@ -998,9 +996,7 @@ generate_tcs_release_input(struct elk_codegen *p,
    elk_inst_set_sfid(devinfo, send, ELK_SFID_URB);
    elk_inst_set_urb_opcode(devinfo, send, ELK_URB_OPCODE_READ_OWORD);
    elk_inst_set_urb_complete(devinfo, send, 1);
-   elk_inst_set_urb_swizzle_control(devinfo, send, is_unpaired.ud ?
-                                    ELK_URB_SWIZZLE_NONE :
-                                    ELK_URB_SWIZZLE_INTERLEAVE);
+   elk_inst_set_urb_swizzle_control(devinfo, send, is_unpaired.ud ? ELK_URB_SWIZZLE_NONE : ELK_URB_SWIZZLE_INTERLEAVE);
 }
 
 static void
@@ -1023,10 +1019,10 @@ generate_tcs_thread_end(struct elk_codegen *p, vec4_instruction *inst)
                  inst->base_mrf, /* starting mrf reg nr */
                  header,
                  ELK_URB_WRITE_EOT | ELK_URB_WRITE_OWORD |
-                 ELK_URB_WRITE_USE_CHANNEL_MASKS,
+                    ELK_URB_WRITE_USE_CHANNEL_MASKS,
                  inst->mlen,
-                 0,              /* response len */
-                 0,              /* urb destination offset */
+                 0, /* response len */
+                 0, /* urb destination offset */
                  0);
 }
 
@@ -1057,7 +1053,7 @@ generate_tcs_create_barrier_header(struct elk_codegen *p,
    const bool ivb = devinfo->platform == INTEL_PLATFORM_IVB ||
                     devinfo->platform == INTEL_PLATFORM_BYT;
    struct elk_reg m0_2 = get_element_ud(dst, 2);
-   unsigned instances = ((struct elk_tcs_prog_data *) prog_data)->instances;
+   unsigned instances = ((struct elk_tcs_prog_data *)prog_data)->instances;
 
    elk_push_insn_state(p);
    elk_set_default_access_mode(p, ELK_ALIGN_1);
@@ -1149,7 +1145,7 @@ generate_scratch_read(struct elk_codegen *p,
    elk_gfx6_resolve_implied_move(p, &header, inst->base_mrf);
 
    generate_oword_dual_block_offsets(p, elk_message_reg(inst->base_mrf + 1),
-				     index);
+                                     index);
 
    uint32_t msg_type;
 
@@ -1161,9 +1157,8 @@ generate_scratch_read(struct elk_codegen *p,
       msg_type = ELK_DATAPORT_READ_MESSAGE_OWORD_DUAL_BLOCK_READ;
 
    const unsigned target_cache =
-      devinfo->ver >= 7 ? GFX7_SFID_DATAPORT_DATA_CACHE :
-      devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE :
-      ELK_SFID_DATAPORT_READ;
+      devinfo->ver >= 7 ? GFX7_SFID_DATAPORT_DATA_CACHE : devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE
+                                                                            : ELK_SFID_DATAPORT_READ;
 
    /* Each of the 8 channel enables is considered for whether each
     * dword is written.
@@ -1176,10 +1171,10 @@ generate_scratch_read(struct elk_codegen *p,
       elk_inst_set_cond_modifier(devinfo, send, inst->base_mrf);
    elk_set_desc(p, send,
                 elk_message_desc(devinfo, 2, 1, true) |
-                elk_dp_read_desc(devinfo,
-                                 elk_scratch_surface_idx(p),
-                                 ELK_DATAPORT_OWORD_DUAL_BLOCK_1OWORD,
-                                 msg_type, ELK_DATAPORT_READ_TARGET_RENDER_CACHE));
+                   elk_dp_read_desc(devinfo,
+                                    elk_scratch_surface_idx(p),
+                                    ELK_DATAPORT_OWORD_DUAL_BLOCK_1OWORD,
+                                    msg_type, ELK_DATAPORT_READ_TARGET_RENDER_CACHE));
 }
 
 static void
@@ -1191,9 +1186,8 @@ generate_scratch_write(struct elk_codegen *p,
 {
    const struct intel_device_info *devinfo = p->devinfo;
    const unsigned target_cache =
-      (devinfo->ver >= 7 ? GFX7_SFID_DATAPORT_DATA_CACHE :
-       devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE :
-       ELK_SFID_DATAPORT_WRITE);
+      (devinfo->ver >= 7 ? GFX7_SFID_DATAPORT_DATA_CACHE : devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_RENDER_CACHE
+                                                                             : ELK_SFID_DATAPORT_WRITE);
    struct elk_reg header = elk_vec8_grf(0, 0);
    bool write_commit;
 
@@ -1207,11 +1201,11 @@ generate_scratch_write(struct elk_codegen *p,
    elk_gfx6_resolve_implied_move(p, &header, inst->base_mrf);
 
    generate_oword_dual_block_offsets(p, elk_message_reg(inst->base_mrf + 1),
-				     index);
+                                     index);
 
    elk_MOV(p,
-	   retype(elk_message_reg(inst->base_mrf + 2), ELK_REGISTER_TYPE_D),
-	   retype(src, ELK_REGISTER_TYPE_D));
+           retype(elk_message_reg(inst->base_mrf + 2), ELK_REGISTER_TYPE_D),
+           retype(src, ELK_REGISTER_TYPE_D));
 
    elk_pop_insn_state(p);
 
@@ -1256,11 +1250,11 @@ generate_scratch_write(struct elk_codegen *p,
       elk_inst_set_cond_modifier(p->devinfo, send, inst->base_mrf);
    elk_set_desc(p, send,
                 elk_message_desc(devinfo, 3, write_commit, true) |
-                elk_dp_write_desc(devinfo,
-                                  elk_scratch_surface_idx(p),
-                                  ELK_DATAPORT_OWORD_DUAL_BLOCK_1OWORD,
-                                  msg_type,
-                                  write_commit));
+                   elk_dp_write_desc(devinfo,
+                                     elk_scratch_surface_idx(p),
+                                     ELK_DATAPORT_OWORD_DUAL_BLOCK_1OWORD,
+                                     msg_type,
+                                     write_commit));
 }
 
 static void
@@ -1272,10 +1266,9 @@ generate_pull_constant_load(struct elk_codegen *p,
 {
    const struct intel_device_info *devinfo = p->devinfo;
    const unsigned target_cache =
-      (devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_SAMPLER_CACHE :
-       ELK_SFID_DATAPORT_READ);
+      (devinfo->ver >= 6 ? GFX6_SFID_DATAPORT_SAMPLER_CACHE : ELK_SFID_DATAPORT_READ);
    assert(index.file == ELK_IMMEDIATE_VALUE &&
-	  index.type == ELK_REGISTER_TYPE_UD);
+          index.type == ELK_REGISTER_TYPE_UD);
    uint32_t surf_index = index.ud;
 
    struct elk_reg header = elk_vec8_grf(0, 0);
@@ -1284,17 +1277,14 @@ generate_pull_constant_load(struct elk_codegen *p,
 
    if (devinfo->ver >= 6) {
       if (offset.file == ELK_IMMEDIATE_VALUE) {
-         elk_MOV(p, retype(elk_message_reg(inst->base_mrf + 1),
-                           ELK_REGISTER_TYPE_D),
+         elk_MOV(p, retype(elk_message_reg(inst->base_mrf + 1), ELK_REGISTER_TYPE_D),
                  elk_imm_d(offset.ud >> 4));
       } else {
-         elk_SHR(p, retype(elk_message_reg(inst->base_mrf + 1),
-                           ELK_REGISTER_TYPE_D),
+         elk_SHR(p, retype(elk_message_reg(inst->base_mrf + 1), ELK_REGISTER_TYPE_D),
                  offset, elk_imm_d(4));
       }
    } else {
-      elk_MOV(p, retype(elk_message_reg(inst->base_mrf + 1),
-                        ELK_REGISTER_TYPE_D),
+      elk_MOV(p, retype(elk_message_reg(inst->base_mrf + 1), ELK_REGISTER_TYPE_D),
               offset);
    }
 
@@ -1318,10 +1308,10 @@ generate_pull_constant_load(struct elk_codegen *p,
       elk_inst_set_cond_modifier(p->devinfo, send, inst->base_mrf);
    elk_set_desc(p, send,
                 elk_message_desc(devinfo, 2, 1, true) |
-                elk_dp_read_desc(devinfo, surf_index,
-                                 ELK_DATAPORT_OWORD_DUAL_BLOCK_1OWORD,
-                                 msg_type,
-                                 ELK_DATAPORT_READ_TARGET_DATA_CACHE));
+                   elk_dp_read_desc(devinfo, surf_index,
+                                    ELK_DATAPORT_OWORD_DUAL_BLOCK_1OWORD,
+                                    msg_type,
+                                    ELK_DATAPORT_READ_TARGET_DATA_CACHE));
 }
 
 static void
@@ -1367,10 +1357,10 @@ generate_pull_constant_load_gfx7(struct elk_codegen *p,
       elk_set_src0(p, insn, offset);
       elk_set_desc(p, insn,
                    elk_message_desc(devinfo, inst->mlen, 1, inst->header_size) |
-                   elk_sampler_desc(devinfo, surf_index.ud,
-                                    0, /* LD message ignores sampler unit */
-                                    GFX5_SAMPLER_MESSAGE_SAMPLE_LD,
-                                    ELK_SAMPLER_SIMD_MODE_SIMD4X2, 0));
+                      elk_sampler_desc(devinfo, surf_index.ud,
+                                       0, /* LD message ignores sampler unit */
+                                       GFX5_SAMPLER_MESSAGE_SAMPLE_LD,
+                                       ELK_SAMPLER_SIMD_MODE_SIMD4X2, 0));
    } else {
 
       struct elk_reg addr = vec1(retype(elk_address_reg(0), ELK_REGISTER_TYPE_UD));
@@ -1392,12 +1382,12 @@ generate_pull_constant_load_gfx7(struct elk_codegen *p,
       elk_send_indirect_message(
          p, ELK_SFID_SAMPLER, dst, offset, addr,
          elk_message_desc(devinfo, inst->mlen, 1, inst->header_size) |
-         elk_sampler_desc(devinfo,
-                          0 /* surface */,
-                          0 /* sampler */,
-                          GFX5_SAMPLER_MESSAGE_SAMPLE_LD,
-                          ELK_SAMPLER_SIMD_MODE_SIMD4X2,
-                          0),
+            elk_sampler_desc(devinfo,
+                             0 /* surface */,
+                             0 /* sampler */,
+                             GFX5_SAMPLER_MESSAGE_SAMPLE_LD,
+                             ELK_SAMPLER_SIMD_MODE_SIMD4X2,
+                             0),
          false /* EOT */);
    }
 }
@@ -1495,8 +1485,8 @@ generate_zero_oob_push_regs(struct elk_codegen *p,
       if (i % 16 == 0 && (want_zero & BITFIELD64_RANGE(i, 16))) {
          elk_set_default_exec_size(p, ELK_EXECUTE_8);
          elk_SHL(p, suboffset(mask_w16, 8),
-                    vec1(byte_offset(bit_mask_in, i / 8)),
-                    elk_imm_v(0x01234567));
+                 vec1(byte_offset(bit_mask_in, i / 8)),
+                 elk_imm_v(0x01234567));
          elk_SHL(p, mask_w16, suboffset(mask_w16, 8), elk_imm_w(8));
 
          elk_set_default_exec_size(p, ELK_EXECUTE_16);
@@ -1777,7 +1767,7 @@ generate_code(struct elk_codegen *p,
          assert(inst->conditional_mod == ELK_CONDITIONAL_NONE);
          if (devinfo->ver >= 7) {
             elk_gfx6_math(p, dst, elk_math_function(inst->opcode), src[0],
-                      elk_null_reg());
+                          elk_null_reg());
          } else if (devinfo->ver == 6) {
             generate_math_gfx6(p, inst, dst, src[0], elk_null_reg());
          } else {
@@ -2192,10 +2182,9 @@ generate_code(struct elk_codegen *p,
           * register field defined at cr0.0[5-6] bits.
           */
          enum elk_rnd_mode mode =
-            (enum elk_rnd_mode) (src[0].d << ELK_CR0_RND_MODE_SHIFT);
+            (enum elk_rnd_mode)(src[0].d << ELK_CR0_RND_MODE_SHIFT);
          elk_float_controls_mode(p, mode, ELK_CR0_RND_MODE_MASK);
-      }
-         break;
+      } break;
 
       default:
          unreachable("Unsupported opcode");
@@ -2251,20 +2240,20 @@ generate_code(struct elk_codegen *p,
 
    if (unlikely(debug_enabled)) {
       fprintf(stderr, "Native code for %s %s shader %s (src_hash 0x%08x) (sha1 %s):\n",
-            nir->info.label ? nir->info.label : "unnamed",
-            _mesa_shader_stage_to_string(nir->info.stage), nir->info.name,
-            params->source_hash, sha1buf);
+              nir->info.label ? nir->info.label : "unnamed",
+              _mesa_shader_stage_to_string(nir->info.stage), nir->info.name,
+              params->source_hash, sha1buf);
 
       fprintf(stderr, "%s vec4 shader: %d instructions. %d loops. %u cycles. %d:%d "
-                     "spills:fills, %u sends. Compacted %d to %d bytes (%.0f%%)\n",
-            stage_abbrev, before_size / 16, loop_count, perf.latency,
-            spill_count, fill_count, send_count, before_size, after_size,
-            100.0f * (before_size - after_size) / before_size);
+                      "spills:fills, %u sends. Compacted %d to %d bytes (%.0f%%)\n",
+              stage_abbrev, before_size / 16, loop_count, perf.latency,
+              spill_count, fill_count, send_count, before_size, after_size,
+              100.0f * (before_size - after_size) / before_size);
 
       /* overriding the shader makes elk_disasm_info invalid */
       if (!elk_try_override_assembly(p, 0, sha1buf)) {
          elk_dump_assembly(p->store, 0, p->next_insn_offset,
-                       elk_disasm_info, perf.block_latency);
+                           elk_disasm_info, perf.block_latency);
       } else {
          fprintf(stderr, "Successfully overrode shader with sha1 %s\n\n", sha1buf);
       }

@@ -27,12 +27,11 @@
 extern "C" {
 #endif
 
-#define ASSERT(cond)                                                               \
-   do {                                                                            \
-      if (!(cond)) {                                                               \
-         FAIL_IN_GTEST(__FILE__, __LINE__, "Test assertion `" # cond               \
-                                           "` failed.");                           \
-      }                                                                            \
+#define ASSERT(cond)                                                              \
+   do {                                                                           \
+      if (!(cond)) {                                                              \
+         FAIL_IN_GTEST(__FILE__, __LINE__, "Test assertion `" #cond "` failed."); \
+      }                                                                           \
    } while (false)
 
 void FAIL_IN_GTEST(const char *file_path, unsigned line_number, const char *msg);

@@ -50,29 +50,37 @@ genX(cmd_buffer_ensure_cfe_state)(struct anv_cmd_buffer *cmd_buffer,
       return;
 
    const struct intel_device_info *devinfo = cmd_buffer->device->info;
-   anv_batch_emit(&cmd_buffer->batch, GENX(CFE_STATE), cfe) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(CFE_STATE), cfe)
+   {
       cfe.MaximumNumberofThreads = devinfo->max_cs_threads * devinfo->subslice_total;
 
       uint32_t scratch_surf;
       struct anv_scratch_pool *scratch_pool =
-         (cmd_buffer->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT) ?
-          &cmd_buffer->device->protected_scratch_pool :
-          &cmd_buffer->device->scratch_pool;
+         (cmd_buffer->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT) ? &cmd_buffer->device->protected_scratch_pool : &cmd_buffer->device->scratch_pool;
       struct anv_bo *scratch_bo =
-            anv_scratch_pool_alloc(cmd_buffer->device, scratch_pool,
-                                   MESA_SHADER_COMPUTE,
-                                   total_scratch);
+         anv_scratch_pool_alloc(cmd_buffer->device, scratch_pool,
+                                MESA_SHADER_COMPUTE,
+                                total_scratch);
       anv_reloc_list_add_bo(cmd_buffer->batch.relocs, scratch_bo);
       scratch_surf = anv_scratch_pool_get_surf(cmd_buffer->device, scratch_pool,
                                                total_scratch);
       cfe.ScratchSpaceBuffer = scratch_surf >> ANV_SCRATCH_SPACE_SHIFT(GFX_VER);
 #if GFX_VER >= 20
       switch (cmd_buffer->device->physical->instance->stack_ids) {
-      case 256:  cfe.StackIDControl = StackIDs256;  break;
-      case 512:  cfe.StackIDControl = StackIDs512;  break;
-      case 1024: cfe.StackIDControl = StackIDs1024; break;
-      case 2048: cfe.StackIDControl = StackIDs2048; break;
-      default:   unreachable("invalid stack_ids value");
+      case 256:
+         cfe.StackIDControl = StackIDs256;
+         break;
+      case 512:
+         cfe.StackIDControl = StackIDs512;
+         break;
+      case 1024:
+         cfe.StackIDControl = StackIDs1024;
+         break;
+      case 2048:
+         cfe.StackIDControl = StackIDs2048;
+         break;
+      default:
+         unreachable("invalid stack_ids value");
       }
 
 #if INTEL_WA_14021821874_GFX_VER || INTEL_WA_14018813551_GFX_VER
@@ -133,8 +141,8 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer)
        *    sufficient."
        */
       anv_add_pending_pipe_bits(cmd_buffer,
-                              ANV_PIPE_CS_STALL_BIT,
-                              "flush compute state");
+                                ANV_PIPE_CS_STALL_BIT,
+                                "flush compute state");
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 #endif
 
@@ -185,7 +193,8 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer)
          .SamplerStatePointer =
             cmd_buffer->state.samplers[MESA_SHADER_COMPUTE].offset,
       };
-      GENX(INTERFACE_DESCRIPTOR_DATA_pack)(NULL, iface_desc_data_dw, &desc);
+      GENX(INTERFACE_DESCRIPTOR_DATA_pack)
+      (NULL, iface_desc_data_dw, &desc);
 
       struct anv_state state =
          anv_cmd_buffer_merge_dynamic(cmd_buffer, iface_desc_data_dw,
@@ -195,9 +204,10 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer)
 
       uint32_t size = GENX(INTERFACE_DESCRIPTOR_DATA_length) * sizeof(uint32_t);
       anv_batch_emit(&cmd_buffer->batch,
-                     GENX(MEDIA_INTERFACE_DESCRIPTOR_LOAD), mid) {
-         mid.InterfaceDescriptorTotalLength        = size;
-         mid.InterfaceDescriptorDataStartAddress   = state.offset;
+                     GENX(MEDIA_INTERFACE_DESCRIPTOR_LOAD), mid)
+      {
+         mid.InterfaceDescriptorTotalLength = size;
+         mid.InterfaceDescriptorDataStartAddress = state.offset;
       }
 #endif
    }
@@ -213,9 +223,10 @@ cmd_buffer_flush_compute_state(struct anv_cmd_buffer *cmd_buffer)
 
 #if GFX_VERx10 < 125
       if (comp_state->base.push_constants_state.alloc_size) {
-         anv_batch_emit(&cmd_buffer->batch, GENX(MEDIA_CURBE_LOAD), curbe) {
-            curbe.CURBETotalDataLength    = comp_state->base.push_constants_state.alloc_size;
-            curbe.CURBEDataStartAddress   = comp_state->base.push_constants_state.offset;
+         anv_batch_emit(&cmd_buffer->batch, GENX(MEDIA_CURBE_LOAD), curbe)
+         {
+            curbe.CURBETotalDataLength = comp_state->base.push_constants_state.alloc_size;
+            curbe.CURBEDataStartAddress = comp_state->base.push_constants_state.offset;
          }
       }
 #endif
@@ -332,7 +343,7 @@ compute_load_indirect_params(struct anv_cmd_buffer *cmd_buffer,
 
 static void
 compute_store_indirect_params(struct anv_cmd_buffer *cmd_buffer,
-                             const struct anv_address indirect_addr)
+                              const struct anv_address indirect_addr)
 {
    struct mi_builder b;
    mi_builder_init(&b, cmd_buffer->device->info, &cmd_buffer->batch);
@@ -346,25 +357,23 @@ compute_store_indirect_params(struct anv_cmd_buffer *cmd_buffer,
    mi_store(&b, size_z, mi_reg32(GPGPU_DISPATCHDIMZ));
 }
 
-
 #if GFX_VERx10 >= 125
 
 static inline struct GENX(INTERFACE_DESCRIPTOR_DATA)
-get_interface_descriptor_data(struct anv_cmd_buffer *cmd_buffer,
-                              const struct anv_shader_bin *shader,
-                              const struct brw_cs_prog_data *prog_data,
-                              const struct intel_cs_dispatch_info *dispatch)
+   get_interface_descriptor_data(struct anv_cmd_buffer *cmd_buffer,
+                                 const struct anv_shader_bin *shader,
+                                 const struct brw_cs_prog_data *prog_data,
+                                 const struct intel_cs_dispatch_info *dispatch)
 {
    const struct intel_device_info *devinfo = cmd_buffer->device->info;
 
-   return (struct GENX(INTERFACE_DESCRIPTOR_DATA)) {
+   return (struct GENX(INTERFACE_DESCRIPTOR_DATA)){
       .SamplerCount = DIV_ROUND_UP(CLAMP(shader->bind_map.sampler_count, 0, 16), 4),
       .KernelStartPointer = shader->kernel.offset,
       .SamplerStatePointer = cmd_buffer->state.samplers[MESA_SHADER_COMPUTE].offset,
       .BindingTablePointer = cmd_buffer->state.binding_tables[MESA_SHADER_COMPUTE].offset,
       /* Typically set to 0 to avoid prefetching on every thread dispatch. */
-      .BindingTableEntryCount = devinfo->verx10 == 125 ?
-         0 : MIN2(shader->bind_map.surface_count, 30),
+      .BindingTableEntryCount = devinfo->verx10 == 125 ? 0 : MIN2(shader->bind_map.surface_count, 30),
       .NumberofThreadsinGPGPUThreadGroup = dispatch->threads,
       .SharedLocalMemorySize = intel_compute_slm_encode_size(GFX_VER, prog_data->base.total_shared),
       .PreferredSLMAllocationSize =
@@ -401,37 +410,33 @@ emit_indirect_compute_walker(struct anv_cmd_buffer *cmd_buffer,
       anv_state_pool_state_address(&cmd_buffer->device->general_state_pool,
                                    comp_state->base.push_constants_state));
 
-   struct GENX(COMPUTE_WALKER_BODY) body =  {
-      .SIMDSize                 = dispatch_size,
-      /* HSD 14016252163: Use of Morton walk order (and batching using a batch
-       * size of 4) is expected to increase sampler cache hit rates by
-       * increasing sample address locality within a subslice.
-       */
+   struct GENX(COMPUTE_WALKER_BODY) body = {
+      .SIMDSize = dispatch_size,
+   /* HSD 14016252163: Use of Morton walk order (and batching using a batch
+    * size of 4) is expected to increase sampler cache hit rates by
+    * increasing sample address locality within a subslice.
+    */
 #if GFX_VER >= 30
-      .DispatchWalkOrder        = prog_data->uses_sampler ?
-                                  MortonWalk :
-                                  LinearWalk,
-      .ThreadGroupBatchSize     = prog_data->uses_sampler ? TG_BATCH_4 :
-                                                            TG_BATCH_1,
+      .DispatchWalkOrder = prog_data->uses_sampler ? MortonWalk : LinearWalk,
+      .ThreadGroupBatchSize = prog_data->uses_sampler ? TG_BATCH_4 : TG_BATCH_1,
 #endif
-      .MessageSIMD              = dispatch_size,
-      .GenerateLocalID          = prog_data->generate_local_id != 0,
-      .EmitLocal                = prog_data->generate_local_id,
-      .WalkOrder                = prog_data->walk_order,
-      .TileLayout               = prog_data->walk_order == INTEL_WALK_ORDER_YXZ ?
-                                  TileY32bpe : Linear,
-      .LocalXMaximum            = prog_data->local_size[0] - 1,
-      .LocalYMaximum            = prog_data->local_size[1] - 1,
-      .LocalZMaximum            = prog_data->local_size[2] - 1,
-      .ExecutionMask            = dispatch.right_mask,
-      .PostSync.MOCS            = anv_mocs(cmd_buffer->device, NULL, 0),
+      .MessageSIMD = dispatch_size,
+      .GenerateLocalID = prog_data->generate_local_id != 0,
+      .EmitLocal = prog_data->generate_local_id,
+      .WalkOrder = prog_data->walk_order,
+      .TileLayout = prog_data->walk_order == INTEL_WALK_ORDER_YXZ ? TileY32bpe : Linear,
+      .LocalXMaximum = prog_data->local_size[0] - 1,
+      .LocalYMaximum = prog_data->local_size[1] - 1,
+      .LocalZMaximum = prog_data->local_size[2] - 1,
+      .ExecutionMask = dispatch.right_mask,
+      .PostSync.MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       .InterfaceDescriptor =
          get_interface_descriptor_data(cmd_buffer, shader, prog_data,
                                        &dispatch),
-      .EmitInlineParameter      = prog_data->uses_inline_data,
-      .InlineData               = {
-         [ANV_INLINE_PARAM_PUSH_ADDRESS_OFFSET / 4 + 0]   = push_addr64 & 0xffffffff,
-         [ANV_INLINE_PARAM_PUSH_ADDRESS_OFFSET / 4 + 1]   = push_addr64 >> 32,
+      .EmitInlineParameter = prog_data->uses_inline_data,
+      .InlineData = {
+         [ANV_INLINE_PARAM_PUSH_ADDRESS_OFFSET / 4 + 0] = push_addr64 & 0xffffffff,
+         [ANV_INLINE_PARAM_PUSH_ADDRESS_OFFSET / 4 + 1] = push_addr64 >> 32,
          [ANV_INLINE_PARAM_NUM_WORKGROUPS_OFFSET / 4 + 0] = UINT32_MAX,
          [ANV_INLINE_PARAM_NUM_WORKGROUPS_OFFSET / 4 + 1] = indirect_addr64 & 0xffffffff,
          [ANV_INLINE_PARAM_NUM_WORKGROUPS_OFFSET / 4 + 2] = indirect_addr64 >> 32,
@@ -443,13 +448,12 @@ emit_indirect_compute_walker(struct anv_cmd_buffer *cmd_buffer,
          &cmd_buffer->batch,
          GENX(EXECUTE_INDIRECT_DISPATCH_length),
          GENX(EXECUTE_INDIRECT_DISPATCH),
-         .PredicateEnable            = predicate,
-         .MaxCount                   = 1,
-         .COMPUTE_WALKER_BODY        = body,
+         .PredicateEnable = predicate,
+         .MaxCount = 1,
+         .COMPUTE_WALKER_BODY = body,
          .ArgumentBufferStartAddress = indirect_addr,
-         .MOCS                       = anv_mocs(cmd_buffer->device,
-                                                indirect_addr.bo, 0),
-      );
+         .MOCS = anv_mocs(cmd_buffer->device,
+                          indirect_addr.bo, 0), );
 }
 
 static inline void
@@ -481,46 +485,42 @@ emit_compute_walker(struct anv_cmd_buffer *cmd_buffer,
                                    comp_state->base.push_constants_state));
 
    struct GENX(COMPUTE_WALKER_BODY) body = {
-      .SIMDSize                       = dispatch.simd_size / 16,
-      .MessageSIMD                    = dispatch.simd_size / 16,
-      .GenerateLocalID                = prog_data->generate_local_id != 0,
-      .EmitLocal                      = prog_data->generate_local_id,
-      .WalkOrder                      = prog_data->walk_order,
-      .TileLayout = prog_data->walk_order == INTEL_WALK_ORDER_YXZ ?
-                    TileY32bpe : Linear,
-      .LocalXMaximum                  = prog_data->local_size[0] - 1,
-      .LocalYMaximum                  = prog_data->local_size[1] - 1,
-      .LocalZMaximum                  = prog_data->local_size[2] - 1,
-      .ThreadGroupIDXDimension        = groupCountX,
-      .ThreadGroupIDYDimension        = groupCountY,
-      .ThreadGroupIDZDimension        = groupCountZ,
-      .ExecutionMask                  = dispatch.right_mask,
-      .PostSync                       = {
-         .MOCS                        = anv_mocs(pipeline->base.device, NULL, 0),
+      .SIMDSize = dispatch.simd_size / 16,
+      .MessageSIMD = dispatch.simd_size / 16,
+      .GenerateLocalID = prog_data->generate_local_id != 0,
+      .EmitLocal = prog_data->generate_local_id,
+      .WalkOrder = prog_data->walk_order,
+      .TileLayout = prog_data->walk_order == INTEL_WALK_ORDER_YXZ ? TileY32bpe : Linear,
+      .LocalXMaximum = prog_data->local_size[0] - 1,
+      .LocalYMaximum = prog_data->local_size[1] - 1,
+      .LocalZMaximum = prog_data->local_size[2] - 1,
+      .ThreadGroupIDXDimension = groupCountX,
+      .ThreadGroupIDYDimension = groupCountY,
+      .ThreadGroupIDZDimension = groupCountZ,
+      .ExecutionMask = dispatch.right_mask,
+      .PostSync = {
+         .MOCS = anv_mocs(pipeline->base.device, NULL, 0),
       },
-      .InterfaceDescriptor =
-         get_interface_descriptor_data(cmd_buffer, pipeline->cs,
-                                       prog_data, &dispatch),
-      .EmitInlineParameter            = prog_data->uses_inline_data,
-      .InlineData                     = {
-         [ANV_INLINE_PARAM_PUSH_ADDRESS_OFFSET / 4 + 0]   = push_addr64 & 0xffffffff,
-         [ANV_INLINE_PARAM_PUSH_ADDRESS_OFFSET / 4 + 1]   = push_addr64 >> 32,
+      .InterfaceDescriptor = get_interface_descriptor_data(cmd_buffer, pipeline->cs, prog_data, &dispatch),
+      .EmitInlineParameter = prog_data->uses_inline_data,
+      .InlineData = {
+         [ANV_INLINE_PARAM_PUSH_ADDRESS_OFFSET / 4 + 0] = push_addr64 & 0xffffffff,
+         [ANV_INLINE_PARAM_PUSH_ADDRESS_OFFSET / 4 + 1] = push_addr64 >> 32,
          [ANV_INLINE_PARAM_NUM_WORKGROUPS_OFFSET / 4 + 0] = num_workgroup_data[0],
          [ANV_INLINE_PARAM_NUM_WORKGROUPS_OFFSET / 4 + 1] = num_workgroup_data[1],
          [ANV_INLINE_PARAM_NUM_WORKGROUPS_OFFSET / 4 + 2] = num_workgroup_data[2],
-      }
-   };
+      }};
 
    cmd_buffer->state.last_compute_walker =
       anv_batch_emitn(
          &cmd_buffer->batch,
          GENX(COMPUTE_WALKER_length),
          GENX(COMPUTE_WALKER),
-         .IndirectParameterEnable        = !anv_address_is_null(indirect_addr),
-         .PredicateEnable                = predicate,
-         .body                           = body,
+         .IndirectParameterEnable = !anv_address_is_null(indirect_addr),
+         .PredicateEnable = predicate,
+         .body = body,
 #if GFX_VERx10 == 125
-         .SystolicModeEnable             = prog_data->uses_systolic,
+         .SystolicModeEnable = prog_data->uses_systolic,
 #endif
       );
 }
@@ -540,18 +540,19 @@ emit_gpgpu_walker(struct anv_cmd_buffer *cmd_buffer,
    const struct intel_cs_dispatch_info dispatch =
       brw_cs_get_dispatch_info(devinfo, prog_data, NULL);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(GPGPU_WALKER), ggw) {
-      ggw.IndirectParameterEnable      = indirect;
-      ggw.PredicateEnable              = predicate;
-      ggw.SIMDSize                     = dispatch.simd_size / 16;
-      ggw.ThreadDepthCounterMaximum    = 0;
-      ggw.ThreadHeightCounterMaximum   = 0;
-      ggw.ThreadWidthCounterMaximum    = dispatch.threads - 1;
-      ggw.ThreadGroupIDXDimension      = groupCountX;
-      ggw.ThreadGroupIDYDimension      = groupCountY;
-      ggw.ThreadGroupIDZDimension      = groupCountZ;
-      ggw.RightExecutionMask           = dispatch.right_mask;
-      ggw.BottomExecutionMask          = 0xffffffff;
+   anv_batch_emit(&cmd_buffer->batch, GENX(GPGPU_WALKER), ggw)
+   {
+      ggw.IndirectParameterEnable = indirect;
+      ggw.PredicateEnable = predicate;
+      ggw.SIMDSize = dispatch.simd_size / 16;
+      ggw.ThreadDepthCounterMaximum = 0;
+      ggw.ThreadHeightCounterMaximum = 0;
+      ggw.ThreadWidthCounterMaximum = dispatch.threads - 1;
+      ggw.ThreadGroupIDXDimension = groupCountX;
+      ggw.ThreadGroupIDYDimension = groupCountY;
+      ggw.ThreadGroupIDZDimension = groupCountZ;
+      ggw.RightExecutionMask = dispatch.right_mask;
+      ggw.BottomExecutionMask = 0xffffffff;
    }
 
    anv_batch_emit(&cmd_buffer->batch, GENX(MEDIA_STATE_FLUSH), msf);
@@ -577,7 +578,7 @@ emit_cs_walker(struct anv_cmd_buffer *cmd_buffer,
       mi_builder_init(&b, device->info, &cmd_buffer->batch);
       mi_builder_set_mocs(&b, isl_mocs(&device->isl_dev, 0, false));
       mi_store(&b, mi_mem32(device->workaround_address),
-                   mi_imm(prog_data->base.source_hash));
+               mi_imm(prog_data->base.source_hash));
    }
 
 #if GFX_VERx10 >= 125
@@ -594,7 +595,7 @@ emit_cs_walker(struct anv_cmd_buffer *cmd_buffer,
 
    if (is_indirect)
       compute_load_indirect_params(cmd_buffer, indirect_addr,
-            is_unaligned_size_x);
+                                   is_unaligned_size_x);
 
 #if GFX_VERx10 >= 125
    emit_compute_walker(cmd_buffer, pipeline, indirect_addr, prog_data,
@@ -605,14 +606,15 @@ emit_cs_walker(struct anv_cmd_buffer *cmd_buffer,
 #endif
 }
 
-void genX(CmdDispatchBase)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    baseGroupX,
-    uint32_t                                    baseGroupY,
-    uint32_t                                    baseGroupZ,
-    uint32_t                                    groupCountX,
-    uint32_t                                    groupCountY,
-    uint32_t                                    groupCountZ)
+void
+genX(CmdDispatchBase)(
+   VkCommandBuffer commandBuffer,
+   uint32_t baseGroupX,
+   uint32_t baseGroupY,
+   uint32_t baseGroupZ,
+   uint32_t groupCountX,
+   uint32_t groupCountY,
+   uint32_t groupCountZ)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_compute_pipeline *pipeline =
@@ -633,8 +635,8 @@ void genX(CmdDispatchBase)(
                         INTEL_SNAPSHOT_COMPUTE,
                         "compute",
                         groupCountX * groupCountY * groupCountZ *
-                        prog_data->local_size[0] * prog_data->local_size[1] *
-                        prog_data->local_size[2]);
+                           prog_data->local_size[0] * prog_data->local_size[1] *
+                           prog_data->local_size[2]);
 
    trace_intel_begin_compute(&cmd_buffer->trace);
 
@@ -655,14 +657,14 @@ void genX(CmdDispatchBase)(
 
 static void
 emit_unaligned_cs_walker(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    baseGroupX,
-    uint32_t                                    baseGroupY,
-    uint32_t                                    baseGroupZ,
-    uint32_t                                    groupCountX,
-    uint32_t                                    groupCountY,
-    uint32_t                                    groupCountZ,
-    struct intel_cs_dispatch_info               dispatch)
+   VkCommandBuffer commandBuffer,
+   uint32_t baseGroupX,
+   uint32_t baseGroupY,
+   uint32_t baseGroupZ,
+   uint32_t groupCountX,
+   uint32_t groupCountY,
+   uint32_t groupCountZ,
+   struct intel_cs_dispatch_info dispatch)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_compute_pipeline *pipeline =
@@ -690,8 +692,8 @@ emit_unaligned_cs_walker(
                         INTEL_SNAPSHOT_COMPUTE,
                         "compute-unaligned-cs-walker",
                         groupCountX * groupCountY * groupCountZ *
-                        prog_data->local_size[0] * prog_data->local_size[1] *
-                        prog_data->local_size[2]);
+                           prog_data->local_size[0] * prog_data->local_size[1] *
+                           prog_data->local_size[2]);
 
    trace_intel_begin_compute(&cmd_buffer->trace);
 
@@ -724,10 +726,10 @@ emit_unaligned_cs_walker(
  */
 void
 genX(cmd_dispatch_unaligned)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    invocations_x,
-    uint32_t                                    invocations_y,
-    uint32_t                                    invocations_z)
+   VkCommandBuffer commandBuffer,
+   uint32_t invocations_x,
+   uint32_t invocations_y,
+   uint32_t invocations_z)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_compute_pipeline *pipeline =
@@ -814,10 +816,11 @@ genX(cmd_buffer_dispatch_indirect)(struct anv_cmd_buffer *cmd_buffer,
                                     prog_data->base.source_hash);
 }
 
-void genX(CmdDispatchIndirect)(
-    VkCommandBuffer                             commandBuffer,
-    VkBuffer                                    _buffer,
-    VkDeviceSize                                offset)
+void
+genX(CmdDispatchIndirect)(
+   VkCommandBuffer commandBuffer,
+   VkBuffer _buffer,
+   VkDeviceSize offset)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, buffer, _buffer);
@@ -845,22 +848,22 @@ genX(cmd_buffer_ray_query_globals)(struct anv_cmd_buffer *cmd_buffer)
    uint8_t idx = anv_get_ray_query_bo_index(cmd_buffer);
 
    const struct GENX(RT_DISPATCH_GLOBALS) rtdg = {
-      .MemBaseAddress = (struct anv_address) {
+      .MemBaseAddress = (struct anv_address){
          /* The ray query HW computes offsets from the top of the buffer, so
           * let the address at the end of the buffer.
           */
          .bo = device->ray_query_bo[idx],
-         .offset = device->ray_query_bo[idx]->size
-      },
+         .offset = device->ray_query_bo[idx]->size},
       .AsyncRTStackSize = layout.ray_stack_stride / 64,
       .NumDSSRTStacks = layout.stack_ids_per_dss,
       .MaxBVHLevels = BRW_RT_MAX_BVH_LEVELS,
       .Flags = RT_DEPTH_TEST_LESS_EQUAL,
-      .ResumeShaderTable = (struct anv_address) {
+      .ResumeShaderTable = (struct anv_address){
          .bo = cmd_buffer->state.ray_query_shadow_bo,
       },
    };
-   GENX(RT_DISPATCH_GLOBALS_pack)(NULL, state.map, &rtdg);
+   GENX(RT_DISPATCH_GLOBALS_pack)
+   (NULL, state.map, &rtdg);
 
    return anv_cmd_buffer_temporary_state_address(cmd_buffer, state);
 #else
@@ -932,15 +935,15 @@ genX(cmd_buffer_dispatch_kernel)(struct anv_cmd_buffer *cmd_buffer,
       brw_cs_get_dispatch_info(devinfo, cs_prog_data, NULL);
 
    struct GENX(COMPUTE_WALKER_BODY) body = {
-      .SIMDSize                       = dispatch.simd_size / 16,
-      .MessageSIMD                    = dispatch.simd_size / 16,
-      .IndirectDataStartAddress       = indirect_data.offset,
-      .IndirectDataLength             = indirect_data.alloc_size,
-      .LocalXMaximum                  = cs_prog_data->local_size[0] - 1,
-      .LocalYMaximum                  = cs_prog_data->local_size[1] - 1,
-      .LocalZMaximum                  = cs_prog_data->local_size[2] - 1,
-      .ExecutionMask                  = dispatch.right_mask,
-      .PostSync.MOCS                  = cmd_buffer->device->isl_dev.mocs.internal,
+      .SIMDSize = dispatch.simd_size / 16,
+      .MessageSIMD = dispatch.simd_size / 16,
+      .IndirectDataStartAddress = indirect_data.offset,
+      .IndirectDataLength = indirect_data.alloc_size,
+      .LocalXMaximum = cs_prog_data->local_size[0] - 1,
+      .LocalYMaximum = cs_prog_data->local_size[1] - 1,
+      .LocalZMaximum = cs_prog_data->local_size[2] - 1,
+      .ExecutionMask = dispatch.right_mask,
+      .PostSync.MOCS = cmd_buffer->device->isl_dev.mocs.internal,
       .InterfaceDescriptor =
          get_interface_descriptor_data(cmd_buffer,
                                        kernel->bin,
@@ -949,9 +952,9 @@ genX(cmd_buffer_dispatch_kernel)(struct anv_cmd_buffer *cmd_buffer,
    };
 
    if (global_size != NULL) {
-      body.ThreadGroupIDXDimension     = global_size[0];
-      body.ThreadGroupIDYDimension     = global_size[1];
-      body.ThreadGroupIDZDimension     = global_size[2];
+      body.ThreadGroupIDXDimension = global_size[0];
+      body.ThreadGroupIDYDimension = global_size[1];
+      body.ThreadGroupIDZDimension = global_size[2];
    }
 
    cmd_buffer->state.last_compute_walker =
@@ -961,8 +964,7 @@ genX(cmd_buffer_dispatch_kernel)(struct anv_cmd_buffer *cmd_buffer,
          GENX(COMPUTE_WALKER),
          .IndirectParameterEnable = global_size == NULL,
          .PredicateEnable = false,
-         .body = body,
-      );
+         .body = body, );
 
    /* We just blew away the compute pipeline state */
    cmd_buffer->state.compute.pipeline_dirty = true;
@@ -988,16 +990,16 @@ calc_local_trace_size(uint8_t local_shift[3], const uint32_t global[3])
          if (total_shift == 3)
             return;
       }
-   } while(progress);
+   } while (progress);
 
    /* Assign whatever's left to x */
    local_shift[0] += 3 - total_shift;
 }
 
 static struct GENX(RT_SHADER_TABLE)
-vk_sdar_to_shader_table(const VkStridedDeviceAddressRegionKHR *region)
+   vk_sdar_to_shader_table(const VkStridedDeviceAddressRegionKHR *region)
 {
-   return (struct GENX(RT_SHADER_TABLE)) {
+   return (struct GENX(RT_SHADER_TABLE)){
       .BaseAddress = anv_address_from_u64(region->deviceAddress),
       .Stride = region->stride,
    };
@@ -1038,49 +1040,45 @@ cmd_buffer_emit_rt_dispatch_globals(struct anv_cmd_buffer *cmd_buffer,
    struct anv_state rtdg_state =
       anv_cmd_buffer_alloc_temporary_state(cmd_buffer,
                                            BRW_RT_PUSH_CONST_OFFSET +
-                                           sizeof(struct anv_push_constants),
+                                              sizeof(struct anv_push_constants),
                                            64);
 
    struct GENX(RT_DISPATCH_GLOBALS) rtdg = {
-      .MemBaseAddress     = (struct anv_address) {
+      .MemBaseAddress = (struct anv_address){
          .bo = rt->scratch.bo,
          .offset = rt->scratch.layout.ray_stack_start,
       },
 #if GFX_VERx10 == 300
-      .CallStackHandler   = anv_shader_bin_get_handler(
-         cmd_buffer->device->rt_trivial_return, 0),
+      .CallStackHandler = anv_shader_bin_get_handler(cmd_buffer->device->rt_trivial_return, 0),
 #else
-      .CallStackHandler   = anv_shader_bin_get_bsr(
-         cmd_buffer->device->rt_trivial_return, 0),
+      .CallStackHandler = anv_shader_bin_get_bsr(cmd_buffer->device->rt_trivial_return, 0),
 #endif
-      .AsyncRTStackSize   = rt->scratch.layout.ray_stack_stride / 64,
-      .NumDSSRTStacks     = rt->scratch.layout.stack_ids_per_dss,
-      .MaxBVHLevels       = BRW_RT_MAX_BVH_LEVELS,
-      .Flags              = RT_DEPTH_TEST_LESS_EQUAL,
+      .AsyncRTStackSize = rt->scratch.layout.ray_stack_stride / 64,
+      .NumDSSRTStacks = rt->scratch.layout.stack_ids_per_dss,
+      .MaxBVHLevels = BRW_RT_MAX_BVH_LEVELS,
+      .Flags = RT_DEPTH_TEST_LESS_EQUAL,
 #if GFX_VER >= 30
-      .HitGroupStride     = params->hit_sbt->stride,
-      .MissGroupStride    = params->miss_sbt->stride,
-      .HitGroupTable      =
-         anv_address_from_u64(params->hit_sbt->deviceAddress),
-      .MissGroupTable     =
-         anv_address_from_u64(params->miss_sbt->deviceAddress),
+      .HitGroupStride = params->hit_sbt->stride,
+      .MissGroupStride = params->miss_sbt->stride,
+      .HitGroupTable = anv_address_from_u64(params->hit_sbt->deviceAddress),
+      .MissGroupTable = anv_address_from_u64(params->miss_sbt->deviceAddress),
 #else
-      .HitGroupTable      = vk_sdar_to_shader_table(params->hit_sbt),
-      .MissGroupTable     = vk_sdar_to_shader_table(params->miss_sbt),
+      .HitGroupTable = vk_sdar_to_shader_table(params->hit_sbt),
+      .MissGroupTable = vk_sdar_to_shader_table(params->miss_sbt),
 #endif
-      .SWStackSize        = rt->scratch.layout.sw_stack_size / 64,
-      .LaunchWidth        = params->launch_size[0],
-      .LaunchHeight       = params->launch_size[1],
-      .LaunchDepth        = params->launch_size[2],
+      .SWStackSize = rt->scratch.layout.sw_stack_size / 64,
+      .LaunchWidth = params->launch_size[0],
+      .LaunchHeight = params->launch_size[1],
+      .LaunchDepth = params->launch_size[2],
 #if GFX_VER >= 30
-      .CallableGroupTable =
-         anv_address_from_u64(params->callable_sbt->deviceAddress),
+      .CallableGroupTable = anv_address_from_u64(params->callable_sbt->deviceAddress),
       .CallableGroupStride = params->callable_sbt->stride,
 #else
       .CallableGroupTable = vk_sdar_to_shader_table(params->callable_sbt),
 #endif
    };
-   GENX(RT_DISPATCH_GLOBALS_pack)(NULL, rtdg_state.map, &rtdg);
+   GENX(RT_DISPATCH_GLOBALS_pack)
+   (NULL, rtdg_state.map, &rtdg);
 
    return rtdg_state;
 }
@@ -1092,9 +1090,9 @@ mi_build_sbt_entry(struct mi_builder *b,
 {
    return mi_ior(b,
                  mi_iand(b, mi_mem64(anv_address_from_u64(addr_field_addr)),
-                            mi_imm(BITFIELD64_BIT(49) - 1)),
+                         mi_imm(BITFIELD64_BIT(49) - 1)),
                  mi_ishl_imm(b, mi_mem32(anv_address_from_u64(stride_field_addr)),
-                                48));
+                             48));
 }
 
 static struct anv_state
@@ -1106,28 +1104,27 @@ cmd_buffer_emit_rt_dispatch_globals_indirect(struct anv_cmd_buffer *cmd_buffer,
    struct anv_state rtdg_state =
       anv_cmd_buffer_alloc_temporary_state(cmd_buffer,
                                            BRW_RT_PUSH_CONST_OFFSET +
-                                           sizeof(struct anv_push_constants),
+                                              sizeof(struct anv_push_constants),
                                            64);
 
    struct GENX(RT_DISPATCH_GLOBALS) rtdg = {
-      .MemBaseAddress     = (struct anv_address) {
+      .MemBaseAddress = (struct anv_address){
          .bo = rt->scratch.bo,
          .offset = rt->scratch.layout.ray_stack_start,
       },
 #if GFX_VERx10 == 300
-      .CallStackHandler   = anv_shader_bin_get_handler(
-         cmd_buffer->device->rt_trivial_return, 0),
+      .CallStackHandler = anv_shader_bin_get_handler(cmd_buffer->device->rt_trivial_return, 0),
 #else
-      .CallStackHandler   = anv_shader_bin_get_bsr(
-         cmd_buffer->device->rt_trivial_return, 0),
+      .CallStackHandler = anv_shader_bin_get_bsr(cmd_buffer->device->rt_trivial_return, 0),
 #endif
-      .AsyncRTStackSize   = rt->scratch.layout.ray_stack_stride / 64,
-      .NumDSSRTStacks     = rt->scratch.layout.stack_ids_per_dss,
-      .MaxBVHLevels       = BRW_RT_MAX_BVH_LEVELS,
-      .Flags              = RT_DEPTH_TEST_LESS_EQUAL,
-      .SWStackSize        = rt->scratch.layout.sw_stack_size / 64,
+      .AsyncRTStackSize = rt->scratch.layout.ray_stack_stride / 64,
+      .NumDSSRTStacks = rt->scratch.layout.stack_ids_per_dss,
+      .MaxBVHLevels = BRW_RT_MAX_BVH_LEVELS,
+      .Flags = RT_DEPTH_TEST_LESS_EQUAL,
+      .SWStackSize = rt->scratch.layout.sw_stack_size / 64,
    };
-   GENX(RT_DISPATCH_GLOBALS_pack)(NULL, rtdg_state.map, &rtdg);
+   GENX(RT_DISPATCH_GLOBALS_pack)
+   (NULL, rtdg_state.map, &rtdg);
 
    struct anv_address rtdg_addr =
       anv_cmd_buffer_temporary_state_address(cmd_buffer, rtdg_state);
@@ -1148,11 +1145,11 @@ cmd_buffer_emit_rt_dispatch_globals_indirect(struct anv_cmd_buffer *cmd_buffer,
                   GENX(RT_DISPATCH_GLOBALS_MissGroupTable_start) / 8)),
             mi_build_sbt_entry(&b,
                                params->indirect_sbts_addr +
-                               offsetof(VkTraceRaysIndirectCommand2KHR,
-                                        missShaderBindingTableAddress),
+                                  offsetof(VkTraceRaysIndirectCommand2KHR,
+                                           missShaderBindingTableAddress),
                                params->indirect_sbts_addr +
-                               offsetof(VkTraceRaysIndirectCommand2KHR,
-                                        missShaderBindingTableStride)));
+                                  offsetof(VkTraceRaysIndirectCommand2KHR,
+                                           missShaderBindingTableStride)));
    mi_store(&b,
             mi_mem64(
                anv_address_add(
@@ -1160,11 +1157,11 @@ cmd_buffer_emit_rt_dispatch_globals_indirect(struct anv_cmd_buffer *cmd_buffer,
                   GENX(RT_DISPATCH_GLOBALS_HitGroupTable_start) / 8)),
             mi_build_sbt_entry(&b,
                                params->indirect_sbts_addr +
-                               offsetof(VkTraceRaysIndirectCommand2KHR,
-                                        hitShaderBindingTableAddress),
+                                  offsetof(VkTraceRaysIndirectCommand2KHR,
+                                           hitShaderBindingTableAddress),
                                params->indirect_sbts_addr +
-                               offsetof(VkTraceRaysIndirectCommand2KHR,
-                                        hitShaderBindingTableStride)));
+                                  offsetof(VkTraceRaysIndirectCommand2KHR,
+                                           hitShaderBindingTableStride)));
    mi_store(&b,
             mi_mem64(
                anv_address_add(
@@ -1172,11 +1169,11 @@ cmd_buffer_emit_rt_dispatch_globals_indirect(struct anv_cmd_buffer *cmd_buffer,
                   GENX(RT_DISPATCH_GLOBALS_CallableGroupTable_start) / 8)),
             mi_build_sbt_entry(&b,
                                params->indirect_sbts_addr +
-                               offsetof(VkTraceRaysIndirectCommand2KHR,
-                                        callableShaderBindingTableAddress),
+                                  offsetof(VkTraceRaysIndirectCommand2KHR,
+                                           callableShaderBindingTableAddress),
                                params->indirect_sbts_addr +
-                               offsetof(VkTraceRaysIndirectCommand2KHR,
-                                        callableShaderBindingTableStride)));
+                                  offsetof(VkTraceRaysIndirectCommand2KHR,
+                                           callableShaderBindingTableStride)));
 
    return rtdg_state;
 }
@@ -1233,9 +1230,7 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
 
    /* Allocate and set up our RT_DISPATCH_GLOBALS */
    struct anv_state rtdg_state =
-      params->is_sbt_indirect ?
-      cmd_buffer_emit_rt_dispatch_globals_indirect(cmd_buffer, params) :
-      cmd_buffer_emit_rt_dispatch_globals(cmd_buffer, params);
+      params->is_sbt_indirect ? cmd_buffer_emit_rt_dispatch_globals_indirect(cmd_buffer, params) : cmd_buffer_emit_rt_dispatch_globals(cmd_buffer, params);
 
    assert(rtdg_state.alloc_size >= (BRW_RT_PUSH_CONST_OFFSET +
                                     sizeof(struct anv_push_constants)));
@@ -1272,14 +1267,11 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
       };
 
       /* Store the original launch size into RT_DISPATCH_GLOBALS */
-      mi_store(&b, mi_mem32(anv_address_add(rtdg_addr,
-                                            GENX(RT_DISPATCH_GLOBALS_LaunchWidth_start) / 8)),
+      mi_store(&b, mi_mem32(anv_address_add(rtdg_addr, GENX(RT_DISPATCH_GLOBALS_LaunchWidth_start) / 8)),
                mi_value_ref(&b, launch_size[0]));
-      mi_store(&b, mi_mem32(anv_address_add(rtdg_addr,
-                                            GENX(RT_DISPATCH_GLOBALS_LaunchHeight_start) / 8)),
+      mi_store(&b, mi_mem32(anv_address_add(rtdg_addr, GENX(RT_DISPATCH_GLOBALS_LaunchHeight_start) / 8)),
                mi_value_ref(&b, launch_size[1]));
-      mi_store(&b, mi_mem32(anv_address_add(rtdg_addr,
-                                            GENX(RT_DISPATCH_GLOBALS_LaunchDepth_start) / 8)),
+      mi_store(&b, mi_mem32(anv_address_add(rtdg_addr, GENX(RT_DISPATCH_GLOBALS_LaunchDepth_start) / 8)),
                mi_value_ref(&b, launch_size[2]));
 
       /* Compute the global dispatch size */
@@ -1295,9 +1287,9 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
           */
          uint32_t local_size = 1 << local_size_log2[i];
          launch_size[i] = mi_iadd(&b, launch_size[i],
-                                      mi_imm(local_size - 1));
+                                  mi_imm(local_size - 1));
          launch_size[i] = mi_ushr32_imm(&b, launch_size[i],
-                                            local_size_log2[i]);
+                                        local_size_log2[i]);
       }
 
       mi_store(&b, mi_reg32(GPGPU_DISPATCHDIMX), launch_size[0]);
@@ -1321,21 +1313,22 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
     * emitting NP state commands with ATS-M in compute mode.
     */
    if (intel_device_info_is_atsm(device->info) &&
-      cmd_buffer->queue_family->engine_class == INTEL_ENGINE_CLASS_COMPUTE) {
+       cmd_buffer->queue_family->engine_class == INTEL_ENGINE_CLASS_COMPUTE) {
       genx_batch_emit_pipe_control(&cmd_buffer->batch,
                                    cmd_buffer->device->info,
                                    cmd_buffer->state.current_pipeline,
                                    ANV_PIPE_CS_STALL_BIT |
-                                   ANV_PIPE_STATE_CACHE_INVALIDATE_BIT |
-                                   ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT |
-                                   ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
-                                   ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT |
-                                   ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT |
-                                   ANV_PIPE_HDC_PIPELINE_FLUSH_BIT);
+                                      ANV_PIPE_STATE_CACHE_INVALIDATE_BIT |
+                                      ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT |
+                                      ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
+                                      ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT |
+                                      ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT |
+                                      ANV_PIPE_HDC_PIPELINE_FLUSH_BIT);
    }
 #endif
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_BTD), btd) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_BTD), btd)
+   {
       /* TODO: This is the timeout after which the bucketed thread dispatcher
        *       will kick off a wave of threads. We go with the lowest value
        *       for now. It could be tweaked on a per application basis
@@ -1346,7 +1339,7 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
        *               buffer must be 128KB."
        */
       btd.PerDSSMemoryBackedBufferSize = 6;
-      btd.MemoryBackedBufferBasePointer = (struct anv_address) { .bo = device->btd_fifo_bo };
+      btd.MemoryBackedBufferBasePointer = (struct anv_address){.bo = device->btd_fifo_bo};
       if (pipeline->base.scratch_size > 0) {
          struct anv_bo *scratch_bo =
             anv_scratch_pool_alloc(device,
@@ -1383,11 +1376,10 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
    struct brw_rt_raygen_trampoline_params trampoline_params = {
       .rt_disp_globals_addr = anv_address_physical(rtdg_addr),
       .raygen_bsr_addr =
-         params->is_sbt_indirect ?
-         (params->indirect_sbts_addr +
-          offsetof(VkTraceRaysIndirectCommand2KHR,
-                   raygenShaderRecordAddress)) :
-         params->raygen_sbt->deviceAddress,
+         params->is_sbt_indirect ? (params->indirect_sbts_addr +
+                                    offsetof(VkTraceRaysIndirectCommand2KHR,
+                                             raygenShaderRecordAddress))
+                                 : params->raygen_sbt->deviceAddress,
       .is_indirect = params->is_sbt_indirect,
       .local_group_size_log2 = {
          local_size_log2[0],
@@ -1396,20 +1388,20 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
       },
    };
 
-   struct GENX(COMPUTE_WALKER_BODY) body =  {
-      .SIMDSize                       = dispatch.simd_size / 16,
-      .MessageSIMD                    = dispatch.simd_size / 16,
-      .LocalXMaximum                  = (1 << local_size_log2[0]) - 1,
-      .LocalYMaximum                  = (1 << local_size_log2[1]) - 1,
-      .LocalZMaximum                  = (1 << local_size_log2[2]) - 1,
-      .ThreadGroupIDXDimension        = global_size[0],
-      .ThreadGroupIDYDimension        = global_size[1],
-      .ThreadGroupIDZDimension        = global_size[2],
-      .ExecutionMask                  = 0xff,
-      .EmitInlineParameter            = true,
-      .PostSync.MOCS                  = anv_mocs(pipeline->base.device, NULL, 0),
+   struct GENX(COMPUTE_WALKER_BODY) body = {
+      .SIMDSize = dispatch.simd_size / 16,
+      .MessageSIMD = dispatch.simd_size / 16,
+      .LocalXMaximum = (1 << local_size_log2[0]) - 1,
+      .LocalYMaximum = (1 << local_size_log2[1]) - 1,
+      .LocalZMaximum = (1 << local_size_log2[2]) - 1,
+      .ThreadGroupIDXDimension = global_size[0],
+      .ThreadGroupIDYDimension = global_size[1],
+      .ThreadGroupIDZDimension = global_size[2],
+      .ExecutionMask = 0xff,
+      .EmitInlineParameter = true,
+      .PostSync.MOCS = anv_mocs(pipeline->base.device, NULL, 0),
 
-      .InterfaceDescriptor = (struct GENX(INTERFACE_DESCRIPTOR_DATA)) {
+      .InterfaceDescriptor = (struct GENX(INTERFACE_DESCRIPTOR_DATA)){
          .KernelStartPointer = device->rt_trampoline->kernel.offset,
          .SamplerStatePointer = samplers->offset,
          /* i965: DIV_ROUND_UP(CLAMP(stage_state->sampler_count, 0, 16), 4), */
@@ -1434,10 +1426,9 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
          &cmd_buffer->batch,
          GENX(COMPUTE_WALKER_length),
          GENX(COMPUTE_WALKER),
-         .IndirectParameterEnable  = params->is_launch_size_indirect,
-         .PredicateEnable          = false,
-         .body                     = body,
-      );
+         .IndirectParameterEnable = params->is_launch_size_indirect,
+         .PredicateEnable = false,
+         .body = body, );
 
    trace_intel_end_rays(&cmd_buffer->trace,
                         params->launch_size[0],
@@ -1447,24 +1438,24 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
 
 void
 genX(CmdTraceRaysKHR)(
-    VkCommandBuffer                             commandBuffer,
-    const VkStridedDeviceAddressRegionKHR*      pRaygenShaderBindingTable,
-    const VkStridedDeviceAddressRegionKHR*      pMissShaderBindingTable,
-    const VkStridedDeviceAddressRegionKHR*      pHitShaderBindingTable,
-    const VkStridedDeviceAddressRegionKHR*      pCallableShaderBindingTable,
-    uint32_t                                    width,
-    uint32_t                                    height,
-    uint32_t                                    depth)
+   VkCommandBuffer commandBuffer,
+   const VkStridedDeviceAddressRegionKHR *pRaygenShaderBindingTable,
+   const VkStridedDeviceAddressRegionKHR *pMissShaderBindingTable,
+   const VkStridedDeviceAddressRegionKHR *pHitShaderBindingTable,
+   const VkStridedDeviceAddressRegionKHR *pCallableShaderBindingTable,
+   uint32_t width,
+   uint32_t height,
+   uint32_t depth)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct trace_params params = {
-      .is_sbt_indirect         = false,
-      .raygen_sbt              = pRaygenShaderBindingTable,
-      .miss_sbt                = pMissShaderBindingTable,
-      .hit_sbt                 = pHitShaderBindingTable,
-      .callable_sbt            = pCallableShaderBindingTable,
+      .is_sbt_indirect = false,
+      .raygen_sbt = pRaygenShaderBindingTable,
+      .miss_sbt = pMissShaderBindingTable,
+      .hit_sbt = pHitShaderBindingTable,
+      .callable_sbt = pCallableShaderBindingTable,
       .is_launch_size_indirect = false,
-      .launch_size             = {
+      .launch_size = {
          width,
          height,
          depth,
@@ -1476,22 +1467,22 @@ genX(CmdTraceRaysKHR)(
 
 void
 genX(CmdTraceRaysIndirectKHR)(
-    VkCommandBuffer                             commandBuffer,
-    const VkStridedDeviceAddressRegionKHR*      pRaygenShaderBindingTable,
-    const VkStridedDeviceAddressRegionKHR*      pMissShaderBindingTable,
-    const VkStridedDeviceAddressRegionKHR*      pHitShaderBindingTable,
-    const VkStridedDeviceAddressRegionKHR*      pCallableShaderBindingTable,
-    VkDeviceAddress                             indirectDeviceAddress)
+   VkCommandBuffer commandBuffer,
+   const VkStridedDeviceAddressRegionKHR *pRaygenShaderBindingTable,
+   const VkStridedDeviceAddressRegionKHR *pMissShaderBindingTable,
+   const VkStridedDeviceAddressRegionKHR *pHitShaderBindingTable,
+   const VkStridedDeviceAddressRegionKHR *pCallableShaderBindingTable,
+   VkDeviceAddress indirectDeviceAddress)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct trace_params params = {
-      .is_sbt_indirect         = false,
-      .raygen_sbt              = pRaygenShaderBindingTable,
-      .miss_sbt                = pMissShaderBindingTable,
-      .hit_sbt                 = pHitShaderBindingTable,
-      .callable_sbt            = pCallableShaderBindingTable,
+      .is_sbt_indirect = false,
+      .raygen_sbt = pRaygenShaderBindingTable,
+      .miss_sbt = pMissShaderBindingTable,
+      .hit_sbt = pHitShaderBindingTable,
+      .callable_sbt = pCallableShaderBindingTable,
       .is_launch_size_indirect = true,
-      .launch_size_addr        = indirectDeviceAddress,
+      .launch_size_addr = indirectDeviceAddress,
    };
 
    cmd_buffer_trace_rays(cmd_buffer, &params);
@@ -1499,16 +1490,16 @@ genX(CmdTraceRaysIndirectKHR)(
 
 void
 genX(CmdTraceRaysIndirect2KHR)(
-    VkCommandBuffer                             commandBuffer,
-    VkDeviceAddress                             indirectDeviceAddress)
+   VkCommandBuffer commandBuffer,
+   VkDeviceAddress indirectDeviceAddress)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct trace_params params = {
-      .is_sbt_indirect         = true,
-      .indirect_sbts_addr      = indirectDeviceAddress,
+      .is_sbt_indirect = true,
+      .indirect_sbts_addr = indirectDeviceAddress,
       .is_launch_size_indirect = true,
-      .launch_size_addr        = indirectDeviceAddress +
-                                 offsetof(VkTraceRaysIndirectCommand2KHR, width),
+      .launch_size_addr = indirectDeviceAddress +
+                          offsetof(VkTraceRaysIndirectCommand2KHR, width),
    };
 
    cmd_buffer_trace_rays(cmd_buffer, &params);

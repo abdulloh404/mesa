@@ -62,8 +62,7 @@ static const struct vk_pipeline_cache_object_ops anv_shader_bin_ops = {
 
 const struct vk_pipeline_cache_object_ops *const anv_cache_import_ops[2] = {
    &anv_shader_bin_ops,
-   NULL
-};
+   NULL};
 
 struct anv_shader_bin *
 anv_shader_bin_create(struct anv_device *device,
@@ -80,19 +79,18 @@ anv_shader_bin_create(struct anv_device *device,
    VK_MULTIALLOC_DECL(&ma, struct anv_shader_bin, shader, 1);
    VK_MULTIALLOC_DECL_SIZE(&ma, void, obj_key_data, key_size);
    VK_MULTIALLOC_DECL_SIZE(&ma, struct elk_stage_prog_data, prog_data,
-                                prog_data_size);
+                           prog_data_size);
    VK_MULTIALLOC_DECL(&ma, struct elk_shader_reloc, prog_data_relocs,
-                           prog_data_in->num_relocs);
+                      prog_data_in->num_relocs);
    VK_MULTIALLOC_DECL(&ma, uint32_t, prog_data_param, prog_data_in->nr_params);
 
    VK_MULTIALLOC_DECL_SIZE(&ma, nir_xfb_info, xfb_info,
-                                xfb_info_in == NULL ? 0 :
-                                nir_xfb_info_size(xfb_info_in->output_count));
+                           xfb_info_in == NULL ? 0 : nir_xfb_info_size(xfb_info_in->output_count));
 
    VK_MULTIALLOC_DECL(&ma, struct anv_pipeline_binding, surface_to_descriptor,
-                           bind_map->surface_count);
+                      bind_map->surface_count);
    VK_MULTIALLOC_DECL(&ma, struct anv_pipeline_binding, sampler_to_descriptor,
-                           bind_map->sampler_count);
+                      bind_map->sampler_count);
 
    if (!vk_multialloc_alloc(&ma, &device->vk.alloc,
                             VK_SYSTEM_ALLOCATION_SCOPE_DEVICE))
@@ -115,15 +113,15 @@ anv_shader_bin_create(struct anv_device *device,
 
    int rv_count = 0;
    struct elk_shader_reloc_value reloc_values[5];
-   reloc_values[rv_count++] = (struct elk_shader_reloc_value) {
+   reloc_values[rv_count++] = (struct elk_shader_reloc_value){
       .id = ELK_SHADER_RELOC_CONST_DATA_ADDR_LOW,
       .value = shader_data_addr,
    };
-   reloc_values[rv_count++] = (struct elk_shader_reloc_value) {
+   reloc_values[rv_count++] = (struct elk_shader_reloc_value){
       .id = ELK_SHADER_RELOC_CONST_DATA_ADDR_HIGH,
       .value = shader_data_addr >> 32,
    };
-   reloc_values[rv_count++] = (struct elk_shader_reloc_value) {
+   reloc_values[rv_count++] = (struct elk_shader_reloc_value){
       .id = ELK_SHADER_RELOC_SHADER_START_OFFSET,
       .value = shader->kernel.offset,
    };
@@ -181,7 +179,7 @@ anv_shader_bin_serialize(struct vk_pipeline_cache_object *object,
    blob_write_bytes(blob, shader->prog_data, shader->prog_data_size);
    blob_write_bytes(blob, shader->prog_data->relocs,
                     shader->prog_data->num_relocs *
-                    sizeof(shader->prog_data->relocs[0]));
+                       sizeof(shader->prog_data->relocs[0]));
 
    blob_write_uint32(blob, shader->num_stats);
    blob_write_bytes(blob, shader->stats,
@@ -206,10 +204,10 @@ anv_shader_bin_serialize(struct vk_pipeline_cache_object *object,
    blob_write_uint32(blob, shader->bind_map.sampler_count);
    blob_write_bytes(blob, shader->bind_map.surface_to_descriptor,
                     shader->bind_map.surface_count *
-                    sizeof(*shader->bind_map.surface_to_descriptor));
+                       sizeof(*shader->bind_map.surface_to_descriptor));
    blob_write_bytes(blob, shader->bind_map.sampler_to_descriptor,
                     shader->bind_map.sampler_count *
-                    sizeof(*shader->bind_map.sampler_to_descriptor));
+                       sizeof(*shader->bind_map.sampler_to_descriptor));
    blob_write_bytes(blob, shader->bind_map.push_ranges,
                     sizeof(shader->bind_map.push_ranges));
 
@@ -239,7 +237,7 @@ anv_shader_bin_deserialize(struct vk_pipeline_cache *cache,
           MIN2(sizeof(prog_data), prog_data_size));
    prog_data.base.relocs =
       blob_read_bytes(blob, prog_data.base.num_relocs *
-                            sizeof(prog_data.base.relocs[0]));
+                               sizeof(prog_data.base.relocs[0]));
 
    uint32_t num_stats = blob_read_uint32(blob);
    const struct elk_compile_stats *stats =
@@ -258,10 +256,10 @@ anv_shader_bin_deserialize(struct vk_pipeline_cache *cache,
    bind_map.sampler_count = blob_read_uint32(blob);
    bind_map.surface_to_descriptor = (void *)
       blob_read_bytes(blob, bind_map.surface_count *
-                            sizeof(*bind_map.surface_to_descriptor));
+                               sizeof(*bind_map.surface_to_descriptor));
    bind_map.sampler_to_descriptor = (void *)
       blob_read_bytes(blob, bind_map.sampler_count *
-                            sizeof(*bind_map.sampler_to_descriptor));
+                               sizeof(*bind_map.sampler_to_descriptor));
    blob_copy_bytes(blob, bind_map.push_ranges, sizeof(bind_map.push_ranges));
 
    if (blob->overrun)

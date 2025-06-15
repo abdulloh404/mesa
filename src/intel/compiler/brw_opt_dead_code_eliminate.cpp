@@ -41,10 +41,10 @@ static bool
 can_eliminate(const intel_device_info *devinfo, const brw_inst *inst,
               BITSET_WORD *flag_live)
 {
-    return !inst->is_control_flow() &&
-           !inst->has_side_effects() &&
-           !(flag_live[0] & inst->flags_written(devinfo)) &&
-           !inst->writes_accumulator;
+   return !inst->is_control_flow() &&
+          !inst->has_side_effects() &&
+          !(flag_live[0] & inst->flags_written(devinfo)) &&
+          !inst->writes_accumulator;
 }
 
 /**
@@ -106,13 +106,14 @@ brw_opt_dead_code_eliminate(brw_shader &s)
    BITSET_WORD *live = rzalloc_array(NULL, BITSET_WORD, BITSET_WORDS(num_vars));
    BITSET_WORD *flag_live = rzalloc_array(NULL, BITSET_WORD, 1);
 
-   foreach_block_reverse_safe(block, s.cfg) {
+   foreach_block_reverse_safe(block, s.cfg)
+   {
       memcpy(live, live_vars.block_data[block->num].liveout,
              sizeof(BITSET_WORD) * BITSET_WORDS(num_vars));
       memcpy(flag_live, live_vars.block_data[block->num].flag_liveout,
              sizeof(BITSET_WORD));
 
-      foreach_inst_in_block_reverse_safe(brw_inst, inst, block) {
+      foreach_inst_in_block_reverse_safe (brw_inst, inst, block) {
          if (inst->dst.file == VGRF) {
             const unsigned var = live_vars.var_from_reg(inst->dst);
             bool result_live = false;

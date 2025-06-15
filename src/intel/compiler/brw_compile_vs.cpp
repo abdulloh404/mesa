@@ -23,7 +23,7 @@ brw_assign_vs_urb_setup(brw_shader &s)
    assert(vs_prog_data->base.urb_read_length <= 15);
 
    /* Rewrite all ATTR file references to the hw grf that they land in. */
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       s.convert_attr_sources_to_hw_regs(inst);
    }
 }
@@ -33,15 +33,15 @@ brw_nir_pack_vs_input(nir_shader *nir, struct brw_vs_prog_data *prog_data)
 {
    struct vf_attribute {
       unsigned reg_offset;
-      uint8_t  component_mask;
-      bool     is_64bit:1;
-      bool     is_used:1;
+      uint8_t component_mask;
+      bool is_64bit : 1;
+      bool is_used : 1;
    } attributes[MAX_HW_VERT_ATTRIB] = {};
 
    /* IO lowering is going to break dmat inputs into a location each, so we
     * need to reproduce the 64bit nature of the variable into each slot.
     */
-   nir_foreach_shader_in_variable(var, nir) {
+   nir_foreach_shader_in_variable (var, nir) {
       const bool is_64bit = glsl_type_is_64bit(var->type);
       const uint32_t slots = glsl_count_vec4_slots(var->type, true, false);
       for (uint32_t i = 0; i < slots; i++)
@@ -49,9 +49,9 @@ brw_nir_pack_vs_input(nir_shader *nir, struct brw_vs_prog_data *prog_data)
    }
 
    /* First mark all used inputs */
-   nir_foreach_function_impl(impl, nir) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, nir) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -79,8 +79,7 @@ brw_nir_pack_vs_input(nir_shader *nir, struct brw_vs_prog_data *prog_data)
                attributes[io.location].component_mask |= 0xff;
             } else {
                const uint8_t mask =
-                  nir_component_mask(intrin->num_components) <<
-                  nir_intrinsic_component(intrin);
+                  nir_component_mask(intrin->num_components) << nir_intrinsic_component(intrin);
 
                attributes[io.location].component_mask |= mask;
             }
@@ -134,9 +133,9 @@ brw_nir_pack_vs_input(nir_shader *nir, struct brw_vs_prog_data *prog_data)
    }
 
    /* Remap inputs */
-   nir_foreach_function_impl(impl, nir) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, nir) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -179,7 +178,7 @@ brw_nir_pack_vs_input(nir_shader *nir, struct brw_vs_prog_data *prog_data)
        */
       if (attributes[a].is_64bit) {
          mask = 0;
-         u_foreach_bit(b, attributes[a].component_mask)
+         u_foreach_bit (b, attributes[a].component_mask)
             mask |= BITFIELD_BIT(b / 2);
       } else {
          mask = attributes[a].component_mask;
@@ -234,9 +233,8 @@ brw_compile_vs(const struct brw_compiler *compiler,
    const struct brw_vs_prog_key *key = params->key;
    struct brw_vs_prog_data *prog_data = params->prog_data;
    const bool debug_enabled =
-      brw_should_print_shader(nir, params->base.debug_flag ?
-                                   params->base.debug_flag : DEBUG_VS,
-                                   params->base.source_hash);
+      brw_should_print_shader(nir, params->base.debug_flag ? params->base.debug_flag : DEBUG_VS,
+                              params->base.source_hash);
    const unsigned dispatch_width = brw_geometry_stage_dispatch_width(compiler->devinfo);
 
    /* We only expect slot compaction to be disabled when using device
@@ -269,8 +267,7 @@ brw_compile_vs(const struct brw_compiler *compiler,
    prog_data->base.clip_distance_mask =
       ((1 << nir->info.clip_distance_array_size) - 1);
    prog_data->base.cull_distance_mask =
-      ((1 << nir->info.cull_distance_array_size) - 1) <<
-      nir->info.clip_distance_array_size;
+      ((1 << nir->info.cull_distance_array_size) - 1) << nir->info.clip_distance_array_size;
 
    unsigned nr_attribute_slots = util_bitcount64(prog_data->inputs_read);
    /* gl_VertexID and gl_InstanceID are system values, but arrive via an
@@ -348,13 +345,12 @@ brw_compile_vs(const struct brw_compiler *compiler,
    prog_data->base.base.grf_used = v.grf_used;
 
    brw_generator g(compiler, &params->base,
-                  &prog_data->base.base,
-                  MESA_SHADER_VERTEX);
+                   &prog_data->base.base,
+                   MESA_SHADER_VERTEX);
    if (unlikely(debug_enabled)) {
       const char *debug_name =
          ralloc_asprintf(params->base.mem_ctx, "%s vertex shader %s",
-                         nir->info.label ? nir->info.label :
-                            "unnamed",
+                         nir->info.label ? nir->info.label : "unnamed",
                          nir->info.name);
 
       g.enable_debug(debug_name);

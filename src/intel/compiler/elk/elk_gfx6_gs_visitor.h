@@ -31,21 +31,20 @@
 
 namespace elk {
 
-class gfx6_gs_visitor : public vec4_gs_visitor
-{
-public:
+class gfx6_gs_visitor : public vec4_gs_visitor {
+ public:
    gfx6_gs_visitor(const struct elk_compiler *comp,
                    const struct elk_compile_params *params,
                    struct elk_gs_compile *c,
                    struct elk_gs_prog_data *prog_data,
                    const nir_shader *shader,
                    bool no_spills,
-                   bool debug_enabled) :
-      vec4_gs_visitor(comp, params, c, prog_data, shader, no_spills, debug_enabled)
-      {
-      }
+                   bool debug_enabled)
+       : vec4_gs_visitor(comp, params, c, prog_data, shader, no_spills, debug_enabled)
+   {
+   }
 
-protected:
+ protected:
    virtual void emit_prolog();
    virtual void emit_thread_end();
    virtual void gs_emit_vertex(int stream_id);
@@ -53,7 +52,7 @@ protected:
    virtual void emit_urb_write_header(int mrf);
    virtual void setup_payload();
 
-private:
+ private:
    void xfb_write();
    void xfb_program(unsigned vertex, unsigned num_verts);
    int get_vertex_output_offset_for_varying(int vertex, int varying);

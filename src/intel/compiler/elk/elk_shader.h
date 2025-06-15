@@ -43,23 +43,22 @@ enum instruction_scheduler_mode {
 #define UBO_START ((1 << 16) - 4)
 
 struct elk_backend_shader {
-protected:
-
+ protected:
    elk_backend_shader(const struct elk_compiler *compiler,
-                  const struct elk_compile_params *params,
-                  const nir_shader *shader,
-                  struct elk_stage_prog_data *stage_prog_data,
-                  bool debug_enabled);
+                      const struct elk_compile_params *params,
+                      const nir_shader *shader,
+                      struct elk_stage_prog_data *stage_prog_data,
+                      bool debug_enabled);
 
-public:
+ public:
    virtual ~elk_backend_shader();
 
    const struct elk_compiler *compiler;
    void *log_data; /* Passed to compiler->*_log functions */
 
-   const struct intel_device_info * const devinfo;
+   const struct intel_device_info *const devinfo;
    const nir_shader *nir;
-   struct elk_stage_prog_data * const stage_prog_data;
+   struct elk_stage_prog_data *const stage_prog_data;
 
    /** ralloc context for temporary data used during compile */
    void *mem_ctx;
@@ -82,7 +81,8 @@ public:
    virtual void dump_instructions_to_file(FILE *file) const;
 
    /* Convenience functions based on the above. */
-   void dump_instruction(const elk_backend_instruction *inst, FILE *file = stderr) const {
+   void dump_instruction(const elk_backend_instruction *inst, FILE *file = stderr) const
+   {
       dump_instruction_to_file(inst, file);
    }
    void dump_instructions(const char *name = nullptr) const;
@@ -127,14 +127,13 @@ elk_get_scratch_size(int size)
    return MAX2(1024, util_next_power_of_two(size));
 }
 
-
 static inline nir_variable_mode
 elk_nir_no_indirect_mask(const struct elk_compiler *compiler,
                          gl_shader_stage stage)
 {
    const struct intel_device_info *devinfo = compiler->devinfo;
    const bool is_scalar = compiler->scalar_stage[stage];
-   nir_variable_mode indirect_mask = (nir_variable_mode) 0;
+   nir_variable_mode indirect_mask = (nir_variable_mode)0;
 
    switch (stage) {
    case MESA_SHADER_VERTEX:
@@ -177,8 +176,7 @@ bool elk_texture_offset(const nir_tex_instr *tex, unsigned src,
 /**
  * Scratch data used when compiling a GLSL geometry shader.
  */
-struct elk_gs_compile
-{
+struct elk_gs_compile {
    struct elk_gs_prog_key key;
    struct intel_vue_map input_vue_map;
 

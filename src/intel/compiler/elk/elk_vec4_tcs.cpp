@@ -42,12 +42,11 @@ vec4_tcs_visitor::vec4_tcs_visitor(const struct elk_compiler *compiler,
                                    struct elk_tcs_prog_data *prog_data,
                                    const nir_shader *nir,
                                    bool debug_enabled)
-   : vec4_visitor(compiler, params, &key->base.tex, &prog_data->base,
-                  nir, false, debug_enabled),
-     key(key)
+    : vec4_visitor(compiler, params, &key->base.tex, &prog_data->base,
+                   nir, false, debug_enabled),
+      key(key)
 {
 }
-
 
 void
 vec4_tcs_visitor::setup_payload()
@@ -71,7 +70,6 @@ vec4_tcs_visitor::setup_payload()
    this->first_non_payload_grf = reg;
 }
 
-
 void
 vec4_tcs_visitor::emit_prolog()
 {
@@ -93,7 +91,6 @@ vec4_tcs_visitor::emit_prolog()
    }
 }
 
-
 void
 vec4_tcs_visitor::emit_thread_end()
 {
@@ -106,7 +103,7 @@ vec4_tcs_visitor::emit_thread_end()
 
    if (devinfo->ver == 7) {
       struct elk_tcs_prog_data *tcs_prog_data =
-         (struct elk_tcs_prog_data *) prog_data;
+         (struct elk_tcs_prog_data *)prog_data;
 
       current_annotation = "release input vertices";
 
@@ -147,7 +144,6 @@ vec4_tcs_visitor::emit_thread_end()
    inst->base_mrf = 14;
    inst->mlen = 2;
 }
-
 
 void
 vec4_tcs_visitor::emit_input_urb_read(const dst_reg &dst,
@@ -373,9 +369,7 @@ elk_compile_tcs(const struct elk_compiler *compiler,
 
    struct intel_vue_map input_vue_map;
    elk_compute_vue_map(devinfo, &input_vue_map, nir->info.inputs_read,
-                       nir->info.separate_shader ?
-                       INTEL_VUE_LAYOUT_SEPARATE :
-                       INTEL_VUE_LAYOUT_FIXED, 1);
+                       nir->info.separate_shader ? INTEL_VUE_LAYOUT_SEPARATE : INTEL_VUE_LAYOUT_FIXED, 1);
    elk_compute_tess_vue_map(&vue_prog_data->vue_map,
                             nir->info.outputs_written,
                             nir->info.patch_outputs_written);
@@ -442,8 +436,8 @@ elk_compile_tcs(const struct elk_compiler *compiler,
    if (is_scalar) {
       const unsigned dispatch_width = 8;
       elk_fs_visitor v(compiler, &params->base, &key->base,
-                   &prog_data->base.base, nir, dispatch_width,
-                   params->base.stats != NULL, debug_enabled);
+                       &prog_data->base.base, nir, dispatch_width,
+                       params->base.stats != NULL, debug_enabled);
       if (!v.run_tcs()) {
          params->base.error_str =
             ralloc_strdup(params->base.mem_ctx, v.fail_msg);
@@ -454,7 +448,7 @@ elk_compile_tcs(const struct elk_compiler *compiler,
       prog_data->base.base.dispatch_grf_start_reg = v.payload().num_regs / reg_unit(devinfo);
 
       elk_fs_generator g(compiler, &params->base,
-                     &prog_data->base.base, false, MESA_SHADER_TESS_CTRL);
+                         &prog_data->base.base, false, MESA_SHADER_TESS_CTRL);
       if (unlikely(debug_enabled)) {
          g.enable_debug(ralloc_asprintf(params->base.mem_ctx,
                                         "%s tessellation control shader %s",
@@ -480,7 +474,6 @@ elk_compile_tcs(const struct elk_compiler *compiler,
 
       if (INTEL_DEBUG(DEBUG_TCS))
          v.dump_instructions();
-
 
       assembly = elk_vec4_generate_assembly(compiler, &params->base, nir,
                                             &prog_data->base, v.cfg,

@@ -24,10 +24,10 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 /** @file
  *
@@ -70,30 +70,30 @@ struct intel_device_info;
 #define BRW_SWIZZLE_Z 2
 #define BRW_SWIZZLE_W 3
 
-#define BRW_SWIZZLE4(a,b,c,d) (((a)<<0) | ((b)<<2) | ((c)<<4) | ((d)<<6))
-#define BRW_GET_SWZ(swz, idx) (((swz) >> ((idx)*2)) & 0x3)
+#define BRW_SWIZZLE4(a, b, c, d) (((a) << 0) | ((b) << 2) | ((c) << 4) | ((d) << 6))
+#define BRW_GET_SWZ(swz, idx)    (((swz) >> ((idx) * 2)) & 0x3)
 
-#define BRW_SWIZZLE_NOOP      BRW_SWIZZLE4(0,1,2,3)
-#define BRW_SWIZZLE_XYZW      BRW_SWIZZLE4(0,1,2,3)
-#define BRW_SWIZZLE_XXXX      BRW_SWIZZLE4(0,0,0,0)
-#define BRW_SWIZZLE_YYYY      BRW_SWIZZLE4(1,1,1,1)
-#define BRW_SWIZZLE_ZZZZ      BRW_SWIZZLE4(2,2,2,2)
-#define BRW_SWIZZLE_WWWW      BRW_SWIZZLE4(3,3,3,3)
-#define BRW_SWIZZLE_XYXY      BRW_SWIZZLE4(0,1,0,1)
-#define BRW_SWIZZLE_YXYX      BRW_SWIZZLE4(1,0,1,0)
-#define BRW_SWIZZLE_XZXZ      BRW_SWIZZLE4(0,2,0,2)
-#define BRW_SWIZZLE_YZXW      BRW_SWIZZLE4(1,2,0,3)
-#define BRW_SWIZZLE_YWYW      BRW_SWIZZLE4(1,3,1,3)
-#define BRW_SWIZZLE_ZXYW      BRW_SWIZZLE4(2,0,1,3)
-#define BRW_SWIZZLE_ZWZW      BRW_SWIZZLE4(2,3,2,3)
-#define BRW_SWIZZLE_WZWZ      BRW_SWIZZLE4(3,2,3,2)
-#define BRW_SWIZZLE_WZYX      BRW_SWIZZLE4(3,2,1,0)
-#define BRW_SWIZZLE_XXZZ      BRW_SWIZZLE4(0,0,2,2)
-#define BRW_SWIZZLE_YYWW      BRW_SWIZZLE4(1,1,3,3)
-#define BRW_SWIZZLE_YXWZ      BRW_SWIZZLE4(1,0,3,2)
+#define BRW_SWIZZLE_NOOP BRW_SWIZZLE4(0, 1, 2, 3)
+#define BRW_SWIZZLE_XYZW BRW_SWIZZLE4(0, 1, 2, 3)
+#define BRW_SWIZZLE_XXXX BRW_SWIZZLE4(0, 0, 0, 0)
+#define BRW_SWIZZLE_YYYY BRW_SWIZZLE4(1, 1, 1, 1)
+#define BRW_SWIZZLE_ZZZZ BRW_SWIZZLE4(2, 2, 2, 2)
+#define BRW_SWIZZLE_WWWW BRW_SWIZZLE4(3, 3, 3, 3)
+#define BRW_SWIZZLE_XYXY BRW_SWIZZLE4(0, 1, 0, 1)
+#define BRW_SWIZZLE_YXYX BRW_SWIZZLE4(1, 0, 1, 0)
+#define BRW_SWIZZLE_XZXZ BRW_SWIZZLE4(0, 2, 0, 2)
+#define BRW_SWIZZLE_YZXW BRW_SWIZZLE4(1, 2, 0, 3)
+#define BRW_SWIZZLE_YWYW BRW_SWIZZLE4(1, 3, 1, 3)
+#define BRW_SWIZZLE_ZXYW BRW_SWIZZLE4(2, 0, 1, 3)
+#define BRW_SWIZZLE_ZWZW BRW_SWIZZLE4(2, 3, 2, 3)
+#define BRW_SWIZZLE_WZWZ BRW_SWIZZLE4(3, 2, 3, 2)
+#define BRW_SWIZZLE_WZYX BRW_SWIZZLE4(3, 2, 1, 0)
+#define BRW_SWIZZLE_XXZZ BRW_SWIZZLE4(0, 0, 2, 2)
+#define BRW_SWIZZLE_YYWW BRW_SWIZZLE4(1, 1, 3, 3)
+#define BRW_SWIZZLE_YXWZ BRW_SWIZZLE4(1, 0, 3, 2)
 
-#define BRW_SWZ_COMP_INPUT(comp) (BRW_SWIZZLE_XYZW >> ((comp)*2))
-#define BRW_SWZ_COMP_OUTPUT(comp) (BRW_SWIZZLE_XYZW << ((comp)*2))
+#define BRW_SWZ_COMP_INPUT(comp)  (BRW_SWIZZLE_XYZW >> ((comp) * 2))
+#define BRW_SWZ_COMP_OUTPUT(comp) (BRW_SWIZZLE_XYZW << ((comp) * 2))
 
 static inline bool
 brw_is_single_value_swizzle(unsigned swiz)
@@ -146,7 +146,7 @@ brw_swizzle_for_mask(unsigned mask)
 
 uint32_t brw_swizzle_immediate(enum brw_reg_type type, uint32_t x, unsigned swz);
 
-#define REG_SIZE (8*4)
+#define REG_SIZE (8 * 4)
 
 /* These aren't hardware structs, just something useful for us to pass around:
  *
@@ -157,13 +157,13 @@ uint32_t brw_swizzle_immediate(enum brw_reg_type type, uint32_t x, unsigned swz)
 typedef struct brw_reg {
    union {
       struct {
-         enum brw_reg_type type:5;
-         enum brw_reg_file file:3;
-         unsigned negate:1;             /* source only */
-         unsigned abs:1;                /* source only */
-         unsigned address_mode:1;       /* relative addressing, hopefully! */
-         unsigned pad0:15;
-         unsigned subnr:6;              /* :1 in align16 */
+         enum brw_reg_type type : 5;
+         enum brw_reg_file file : 3;
+         unsigned negate : 1;       /* source only */
+         unsigned abs : 1;          /* source only */
+         unsigned address_mode : 1; /* relative addressing, hopefully! */
+         unsigned pad0 : 15;
+         unsigned subnr : 6; /* :1 in align16 */
       };
       uint32_t bits;
    };
@@ -177,12 +177,12 @@ typedef struct brw_reg {
    union {
       struct {
          unsigned nr;
-         unsigned swizzle:8;      /* src only, align16 only */
-         unsigned writemask:4;    /* dest only, align16 only */
-         int  indirect_offset:10; /* relative addressing offset */
-         unsigned vstride:4;      /* source only */
-         unsigned width:3;        /* src only, align1 only */
-         unsigned hstride:2;      /* align1 only */
+         unsigned swizzle : 8;     /* src only, align16 only */
+         unsigned writemask : 4;   /* dest only, align16 only */
+         int indirect_offset : 10; /* relative addressing offset */
+         unsigned vstride : 4;     /* source only */
+         unsigned width : 3;       /* src only, align1 only */
+         unsigned hstride : 2;     /* align1 only */
 
          /**
           * Does this register represent a scalar value?
@@ -195,14 +195,14 @@ typedef struct brw_reg {
           * If the value represents a vector (e.g., a convergent load_uniform
           * of a vec4), it will be stored as multiple SIMD8 registers.
           */
-         unsigned is_scalar:1;
+         unsigned is_scalar : 1;
       };
 
       double df;
       uint64_t u64;
       int64_t d64;
       float f;
-      int   d;
+      int d;
       unsigned ud;
    };
 
@@ -211,8 +211,9 @@ typedef struct brw_reg {
     * to make sure that rest of compiler doesn't rely on type or
     * stride of BAD_FILE registers.
     */
-   brw_reg() {
-      memset((void*)this, 0, sizeof(*this));
+   brw_reg()
+   {
+      memset((void *)this, 0, sizeof(*this));
       this->type = BRW_TYPE_UD;
       this->stride = 1;
       this->file = BAD_FILE;
@@ -297,8 +298,8 @@ phys_subnr(const struct intel_device_info *devinfo, const struct brw_reg reg)
 static inline bool
 brw_regs_equal(const struct brw_reg *a, const struct brw_reg *b)
 {
-   return a->bits   == b->bits &&
-          a->u64    == b->u64 &&
+   return a->bits == b->bits &&
+          a->u64 == b->u64 &&
           a->offset == b->offset &&
           a->stride == b->stride;
 }
@@ -310,7 +311,7 @@ brw_regs_negative_equal(const struct brw_reg *a, const struct brw_reg *b)
       if (a->bits != b->bits)
          return false;
 
-      switch ((enum brw_reg_type) a->type) {
+      switch ((enum brw_reg_type)a->type) {
       case BRW_TYPE_UQ:
       case BRW_TYPE_Q:
          return a->d64 == -b->d64;
@@ -463,16 +464,16 @@ static inline struct brw_reg
 brw_vec16_reg(enum brw_reg_file file, unsigned nr, unsigned subnr)
 {
    return brw_make_reg(file,
-                  nr,
-                  subnr,
-                  0,
-                  0,
-                  BRW_TYPE_F,
-                  BRW_VERTICAL_STRIDE_16,
-                  BRW_WIDTH_16,
-                  BRW_HORIZONTAL_STRIDE_1,
-                  BRW_SWIZZLE_XYZW,
-                  WRITEMASK_XYZW);
+                       nr,
+                       subnr,
+                       0,
+                       0,
+                       BRW_TYPE_F,
+                       BRW_VERTICAL_STRIDE_16,
+                       BRW_WIDTH_16,
+                       BRW_HORIZONTAL_STRIDE_1,
+                       BRW_SWIZZLE_XYZW,
+                       WRITEMASK_XYZW);
 }
 
 /** Construct float[8] register */
@@ -480,16 +481,16 @@ static inline struct brw_reg
 brw_vec8_reg(enum brw_reg_file file, unsigned nr, unsigned subnr)
 {
    return brw_make_reg(file,
-                  nr,
-                  subnr,
-                  0,
-                  0,
-                  BRW_TYPE_F,
-                  BRW_VERTICAL_STRIDE_8,
-                  BRW_WIDTH_8,
-                  BRW_HORIZONTAL_STRIDE_1,
-                  BRW_SWIZZLE_XYZW,
-                  WRITEMASK_XYZW);
+                       nr,
+                       subnr,
+                       0,
+                       0,
+                       BRW_TYPE_F,
+                       BRW_VERTICAL_STRIDE_8,
+                       BRW_WIDTH_8,
+                       BRW_HORIZONTAL_STRIDE_1,
+                       BRW_SWIZZLE_XYZW,
+                       WRITEMASK_XYZW);
 }
 
 /** Construct float[4] register */
@@ -497,16 +498,16 @@ static inline struct brw_reg
 brw_vec4_reg(enum brw_reg_file file, unsigned nr, unsigned subnr)
 {
    return brw_make_reg(file,
-                  nr,
-                  subnr,
-                  0,
-                  0,
-                  BRW_TYPE_F,
-                  BRW_VERTICAL_STRIDE_4,
-                  BRW_WIDTH_4,
-                  BRW_HORIZONTAL_STRIDE_1,
-                  BRW_SWIZZLE_XYZW,
-                  WRITEMASK_XYZW);
+                       nr,
+                       subnr,
+                       0,
+                       0,
+                       BRW_TYPE_F,
+                       BRW_VERTICAL_STRIDE_4,
+                       BRW_WIDTH_4,
+                       BRW_HORIZONTAL_STRIDE_1,
+                       BRW_SWIZZLE_XYZW,
+                       WRITEMASK_XYZW);
 }
 
 /** Construct float[2] register */
@@ -514,16 +515,16 @@ static inline struct brw_reg
 brw_vec2_reg(enum brw_reg_file file, unsigned nr, unsigned subnr)
 {
    return brw_make_reg(file,
-                  nr,
-                  subnr,
-                  0,
-                  0,
-                  BRW_TYPE_F,
-                  BRW_VERTICAL_STRIDE_2,
-                  BRW_WIDTH_2,
-                  BRW_HORIZONTAL_STRIDE_1,
-                  BRW_SWIZZLE_XYXY,
-                  WRITEMASK_XY);
+                       nr,
+                       subnr,
+                       0,
+                       0,
+                       BRW_TYPE_F,
+                       BRW_VERTICAL_STRIDE_2,
+                       BRW_WIDTH_2,
+                       BRW_HORIZONTAL_STRIDE_1,
+                       BRW_SWIZZLE_XYXY,
+                       WRITEMASK_XY);
 }
 
 /** Construct float[1] register */
@@ -531,16 +532,16 @@ static inline struct brw_reg
 brw_vec1_reg(enum brw_reg_file file, unsigned nr, unsigned subnr)
 {
    return brw_make_reg(file,
-                  nr,
-                  subnr,
-                  0,
-                  0,
-                  BRW_TYPE_F,
-                  BRW_VERTICAL_STRIDE_0,
-                  BRW_WIDTH_1,
-                  BRW_HORIZONTAL_STRIDE_0,
-                  BRW_SWIZZLE_XXXX,
-                  WRITEMASK_X);
+                       nr,
+                       subnr,
+                       0,
+                       0,
+                       BRW_TYPE_F,
+                       BRW_VERTICAL_STRIDE_0,
+                       BRW_WIDTH_1,
+                       BRW_HORIZONTAL_STRIDE_0,
+                       BRW_SWIZZLE_XXXX,
+                       WRITEMASK_X);
 }
 
 static inline struct brw_reg
@@ -590,7 +591,6 @@ offset(struct brw_reg reg, unsigned delta)
    reg.nr += delta;
    return reg;
 }
-
 
 static inline struct brw_reg
 byte_offset(struct brw_reg reg, unsigned bytes)
@@ -661,16 +661,16 @@ static inline struct brw_reg
 brw_imm_reg(enum brw_reg_type type)
 {
    return brw_make_reg(IMM,
-                  0,
-                  0,
-                  0,
-                  0,
-                  type,
-                  BRW_VERTICAL_STRIDE_0,
-                  BRW_WIDTH_1,
-                  BRW_HORIZONTAL_STRIDE_0,
-                  0,
-                  0);
+                       0,
+                       0,
+                       0,
+                       0,
+                       type,
+                       BRW_VERTICAL_STRIDE_0,
+                       BRW_WIDTH_1,
+                       BRW_HORIZONTAL_STRIDE_0,
+                       0,
+                       0);
 }
 
 /** Construct float immediate register */
@@ -794,7 +794,6 @@ brw_imm_vf4(unsigned v0, unsigned v1, unsigned v2, unsigned v3)
    return imm;
 }
 
-
 static inline struct brw_reg
 brw_address(struct brw_reg reg)
 {
@@ -908,7 +907,6 @@ brw_ud1_grf(unsigned nr, unsigned subnr)
    return brw_ud1_reg(FIXED_GRF, nr, subnr);
 }
 
-
 /** Construct null register (usually used for setting condition codes) */
 static inline struct brw_reg
 brw_null_reg(void)
@@ -942,32 +940,32 @@ static inline struct brw_reg
 brw_ip_reg(void)
 {
    return brw_make_reg(ARF,
-                  BRW_ARF_IP,
-                  0,
-                  0,
-                  0,
-                  BRW_TYPE_UD,
-                  BRW_VERTICAL_STRIDE_4, /* ? */
-                  BRW_WIDTH_1,
-                  BRW_HORIZONTAL_STRIDE_0,
-                  BRW_SWIZZLE_XYZW, /* NOTE! */
-                  WRITEMASK_XYZW); /* NOTE! */
+                       BRW_ARF_IP,
+                       0,
+                       0,
+                       0,
+                       BRW_TYPE_UD,
+                       BRW_VERTICAL_STRIDE_4, /* ? */
+                       BRW_WIDTH_1,
+                       BRW_HORIZONTAL_STRIDE_0,
+                       BRW_SWIZZLE_XYZW, /* NOTE! */
+                       WRITEMASK_XYZW);  /* NOTE! */
 }
 
 static inline struct brw_reg
 brw_notification_reg(void)
 {
    return brw_make_reg(ARF,
-                  BRW_ARF_NOTIFICATION_COUNT,
-                  0,
-                  0,
-                  0,
-                  BRW_TYPE_UD,
-                  BRW_VERTICAL_STRIDE_0,
-                  BRW_WIDTH_1,
-                  BRW_HORIZONTAL_STRIDE_0,
-                  BRW_SWIZZLE_XXXX,
-                  WRITEMASK_X);
+                       BRW_ARF_NOTIFICATION_COUNT,
+                       0,
+                       0,
+                       0,
+                       BRW_TYPE_UD,
+                       BRW_VERTICAL_STRIDE_0,
+                       BRW_WIDTH_1,
+                       BRW_HORIZONTAL_STRIDE_0,
+                       BRW_SWIZZLE_XXXX,
+                       WRITEMASK_X);
 }
 
 static inline struct brw_reg
@@ -1062,16 +1060,24 @@ brw_uniform_reg(unsigned nr, enum brw_reg_type type)
 /* This is almost always called with a numeric constant argument, so
  * make things easy to evaluate at compile time:
  */
-static inline unsigned cvt(unsigned val)
+static inline unsigned
+cvt(unsigned val)
 {
    switch (val) {
-   case 0: return 0;
-   case 1: return 1;
-   case 2: return 2;
-   case 4: return 3;
-   case 8: return 4;
-   case 16: return 5;
-   case 32: return 6;
+   case 0:
+      return 0;
+   case 1:
+      return 1;
+   case 2:
+      return 2;
+   case 4:
+      return 3;
+   case 8:
+      return 4;
+   case 16:
+      return 5;
+   case 32:
+      return 6;
    }
    return 0;
 }
@@ -1142,33 +1148,32 @@ subscript(struct brw_reg reg, enum brw_reg_type type, unsigned i)
 static inline struct brw_reg
 vec16(struct brw_reg reg)
 {
-   return stride(reg, 16,16,1);
+   return stride(reg, 16, 16, 1);
 }
 
 static inline struct brw_reg
 vec8(struct brw_reg reg)
 {
-   return stride(reg, 8,8,1);
+   return stride(reg, 8, 8, 1);
 }
 
 static inline struct brw_reg
 vec4(struct brw_reg reg)
 {
-   return stride(reg, 4,4,1);
+   return stride(reg, 4, 4, 1);
 }
 
 static inline struct brw_reg
 vec2(struct brw_reg reg)
 {
-   return stride(reg, 2,2,1);
+   return stride(reg, 2, 2, 1);
 }
 
 static inline struct brw_reg
 vec1(struct brw_reg reg)
 {
-   return stride(reg, 0,1,0);
+   return stride(reg, 0, 1, 0);
 }
-
 
 static inline struct brw_reg
 get_element(struct brw_reg reg, unsigned elt)
@@ -1248,7 +1253,7 @@ brw_abs(struct brw_reg reg)
 static inline struct brw_reg
 brw_vec1_indirect(unsigned subnr, int offset)
 {
-   struct brw_reg reg =  brw_vec1_grf(0, 0);
+   struct brw_reg reg = brw_vec1_grf(0, 0);
    reg.subnr = subnr;
    reg.address_mode = BRW_ADDRESS_REGISTER_INDIRECT_REGISTER;
    reg.indirect_offset = offset;
@@ -1275,7 +1280,7 @@ region_matches(struct brw_reg reg, enum brw_vertical_stride v,
           reg.hstride == h;
 }
 
-#define has_scalar_region(reg) \
+#define has_scalar_region(reg)                             \
    region_matches(reg, BRW_VERTICAL_STRIDE_0, BRW_WIDTH_1, \
                   BRW_HORIZONTAL_STRIDE_0)
 
@@ -1409,7 +1414,8 @@ static inline unsigned
 reg_offset(const brw_reg &r)
 {
    return (r.file == ADDRESS || r.file == VGRF || r.file == IMM || r.file == ATTR ? 0 : r.nr) *
-          (r.file == UNIFORM ? 4 : REG_SIZE) + r.offset +
+             (r.file == UNIFORM ? 4 : REG_SIZE) +
+          r.offset +
           (r.file == ADDRESS || r.file == ARF || r.file == FIXED_GRF ? r.subnr : 0);
 }
 
@@ -1423,9 +1429,10 @@ reg_padding(const brw_reg &r)
 {
    const unsigned stride = ((r.file != ADDRESS &&
                              r.file != ARF &&
-                             r.file != FIXED_GRF) ? r.stride :
-                            r.hstride == 0 ? 0 :
-                            1 << (r.hstride - 1));
+                             r.file != FIXED_GRF)
+                               ? r.stride
+                            : r.hstride == 0 ? 0
+                                             : 1 << (r.hstride - 1));
    return (MAX2(1, stride) - 1) * brw_type_size_bytes(r.type);
 }
 
@@ -1475,15 +1482,15 @@ is_periodic(const brw_reg &reg, unsigned n)
 
    } else if (reg.file == IMM) {
       const unsigned period = (reg.type == BRW_TYPE_UV ||
-                               reg.type == BRW_TYPE_V ? 8 :
-                               reg.type == BRW_TYPE_VF ? 4 :
-                               1);
+                                     reg.type == BRW_TYPE_V
+                                  ? 8
+                               : reg.type == BRW_TYPE_VF ? 4
+                                                         : 1);
       return n % period == 0;
 
    } else if (reg.file == ADDRESS || reg.file == ARF || reg.file == FIXED_GRF) {
-      const unsigned period = (reg.hstride == 0 && reg.vstride == 0 ? 1 :
-                               reg.vstride == 0 ? 1 << reg.width :
-                               ~0);
+      const unsigned period = (reg.hstride == 0 && reg.vstride == 0 ? 1 : reg.vstride == 0 ? 1 << reg.width
+                                                                                           : ~0);
       return n % period == 0;
 
    } else {

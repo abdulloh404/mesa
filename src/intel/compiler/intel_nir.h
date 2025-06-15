@@ -13,8 +13,6 @@ extern "C" {
 
 struct intel_device_info;
 
-
-
 void intel_nir_apply_tcs_quads_workaround(nir_shader *nir);
 bool brw_nir_rebase_const_offset_ubo_loads(nir_shader *shader);
 bool intel_nir_blockify_uniform_loads(nir_shader *shader,

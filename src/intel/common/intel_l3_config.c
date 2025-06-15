@@ -33,9 +33,9 @@ struct intel_l3_list {
    int length;
 };
 
-#define DECLARE_L3_LIST(hw) \
+#define DECLARE_L3_LIST(hw)            \
    struct intel_l3_list hw##_l3_list = \
-   { .configs = hw##_l3_configs, .length = ARRAY_SIZE(hw##_l3_configs) }
+      {.configs = hw##_l3_configs, .length = ARRAY_SIZE(hw##_l3_configs)}
 
 /**
  * IVB/HSW validated L3 configurations.  The first entry will be used as
@@ -43,6 +43,7 @@ struct intel_l3_list {
  * unimportant.
  */
 static const struct intel_l3_config ivb_l3_configs[] = {
+   /* clang-format off */
    /* SLM URB ALL DC  RO  IS   C   T */
    {{  0, 32,  0,  0, 32,  0,  0,  0 }},
    {{  0, 32,  0, 16, 16,  0,  0,  0 }},
@@ -58,6 +59,7 @@ static const struct intel_l3_config ivb_l3_configs[] = {
    {{ 16, 16,  0,  4,  0,  8,  4, 16 }},
    {{ 16, 16,  0,  4,  0, 16,  4,  8 }},
    {{ 16, 16,  0,  0, 32,  0,  0,  0 }},
+   /* clang-format on */
 };
 DECLARE_L3_LIST(ivb);
 
@@ -65,6 +67,7 @@ DECLARE_L3_LIST(ivb);
  * VLV validated L3 configurations.  \sa ivb_l3_configs.
  */
 static const struct intel_l3_config vlv_l3_configs[] = {
+   /* clang-format off */
    /* SLM URB ALL DC  RO  IS   C   T */
    {{  0, 64,  0,  0, 32,  0,  0,  0 }},
    {{  0, 80,  0,  0, 16,  0,  0,  0 }},
@@ -74,6 +77,7 @@ static const struct intel_l3_config vlv_l3_configs[] = {
    {{ 32, 32,  0, 16, 16,  0,  0,  0 }},
    {{ 32, 40,  0,  8, 16,  0,  0,  0 }},
    {{ 32, 40,  0, 16,  8,  0,  0,  0 }},
+   /* clang-format on */
 };
 DECLARE_L3_LIST(vlv);
 
@@ -81,6 +85,7 @@ DECLARE_L3_LIST(vlv);
  * BDW validated L3 configurations.  \sa ivb_l3_configs.
  */
 static const struct intel_l3_config bdw_l3_configs[] = {
+   /* clang-format off */
    /* SLM URB ALL DC  RO  IS   C   T */
    {{  0, 48, 48,  0,  0,  0,  0,  0 }},
    {{  0, 48,  0, 16, 32,  0,  0,  0 }},
@@ -90,6 +95,7 @@ static const struct intel_l3_config bdw_l3_configs[] = {
    {{ 24, 16, 48,  0,  0,  0,  0,  0 }},
    {{ 24, 16,  0, 16, 32,  0,  0,  0 }},
    {{ 24, 16,  0, 32, 16,  0,  0,  0 }},
+   /* clang-format on */
 };
 DECLARE_L3_LIST(bdw);
 
@@ -97,6 +103,7 @@ DECLARE_L3_LIST(bdw);
  * CHV/SKL validated L3 configurations.  \sa ivb_l3_configs.
  */
 static const struct intel_l3_config chv_l3_configs[] = {
+   /* clang-format off */
    /* SLM URB ALL DC  RO  IS   C   T */
    {{  0, 48, 48,  0,  0,  0,  0,  0 }},
    {{  0, 48,  0, 16, 32,  0,  0,  0 }},
@@ -106,6 +113,7 @@ static const struct intel_l3_config chv_l3_configs[] = {
    {{ 32, 16, 48,  0,  0,  0,  0,  0 }},
    {{ 32, 16,  0, 16, 32,  0,  0,  0 }},
    {{ 32, 16,  0, 32, 16,  0,  0,  0 }},
+   /* clang-format on */
 };
 DECLARE_L3_LIST(chv);
 
@@ -113,6 +121,7 @@ DECLARE_L3_LIST(chv);
  * BXT 2x6 validated L3 configurations.  \sa ivb_l3_configs.
  */
 static const struct intel_l3_config bxt_2x6_l3_configs[] = {
+   /* clang-format off */
    /* SLM URB ALL DC  RO  IS   C   T */
    {{  0, 32, 48,  0,  0,  0,  0,  0 }},
    {{  0, 32,  0,  8, 40,  0,  0,  0 }},
@@ -120,6 +129,7 @@ static const struct intel_l3_config bxt_2x6_l3_configs[] = {
    {{ 16, 16, 48,  0,  0,  0,  0,  0 }},
    {{ 16, 16,  0, 40,  8,  0,  0,  0 }},
    {{ 16, 16,  0, 16, 32,  0,  0,  0 }},
+   /* clang-format on */
 };
 DECLARE_L3_LIST(bxt_2x6);
 
@@ -131,6 +141,7 @@ DECLARE_L3_LIST(bxt_2x6);
  * do under allocation of L3 cache with below partitioning.
  */
 static const struct intel_l3_config icl_l3_configs[] = {
+   /* clang-format off */
    /* SLM URB ALL DC  RO  IS   C   T */
    /*{{  0, 16, 80,  0,  0,  0,  0,  0 }},*/
    {{  0, 32, 64,  0,  0,  0,  0,  0 }},
@@ -141,9 +152,11 @@ DECLARE_L3_LIST(icl);
  * TGL validated L3 configurations.  \sa tgl_l3_configs.
  */
 static const struct intel_l3_config tgl_l3_configs[] = {
+   /* clang-format off */
    /* SLM URB ALL DC  RO  IS   C   T */
    {{  0, 32,  88,  0,  0,  0,  0,  0 }},
    {{  0, 16, 104,  0,  0,  0,  0,  0 }},
+   /* clang-format on */
 };
 DECLARE_L3_LIST(tgl);
 
@@ -159,10 +172,12 @@ DECLARE_L3_LIST(empty);
  * DG2 validated L3 configurations. \sa dg2_l3_configs.
  */
 static const struct intel_l3_config dg2_l3_configs[] = {
+   /* clang-format off */
    /* SLM URB  ALL   DC   RO  IS   C   T  TC */
    {{  0,  0,  128,   0,   0,  0,  0,  0,  0 }},
    {{  0,  0,   96,   0,   0,  0,  0,  0, 32 }},
    {{  0,  0,   64,   0,   0,  0,  0,  0, 64 }},
+   /* clang-format on */
 };
 DECLARE_L3_LIST(dg2);
 
@@ -242,7 +257,7 @@ intel_get_l3_config_weights(const struct intel_l3_config *cfg)
 
       return norm_l3_weights(w);
    } else {
-      const struct intel_l3_weights w = { { 0 } };
+      const struct intel_l3_weights w = {{0}};
       return w;
    }
 }
@@ -282,7 +297,7 @@ struct intel_l3_weights
 intel_get_default_l3_weights(const struct intel_device_info *devinfo,
                              bool needs_dc, bool needs_slm)
 {
-   struct intel_l3_weights w = {{ 0 }};
+   struct intel_l3_weights w = {{0}};
 
    w.w[INTEL_L3P_SLM] = devinfo->ver < 11 && needs_slm;
    w.w[INTEL_L3P_URB] = devinfo->verx10 < 125 ? 1.0 : 0.0;
@@ -311,7 +326,7 @@ intel_get_default_l3_config(const struct intel_device_info *devinfo)
    if (list->length > 0) {
       const struct intel_l3_config *const cfg = &list->configs[0];
       assert(cfg == intel_get_l3_config(devinfo,
-                       intel_get_default_l3_weights(devinfo, false, false)));
+                                        intel_get_default_l3_weights(devinfo, false, false)));
       return cfg;
    } else {
       return NULL;
@@ -355,9 +370,8 @@ get_l3_way_size(const struct intel_device_info *devinfo)
     *  ways.  See BSpec 45319.
     */
    const unsigned way_size_per_bank =
-      devinfo->platform == INTEL_PLATFORM_MTL_U ? 8 :
-      (devinfo->ver >= 9 && devinfo->l3_banks == 1) || devinfo->ver >= 11 ? 4 :
-      2;
+      devinfo->platform == INTEL_PLATFORM_MTL_U ? 8 : (devinfo->ver >= 9 && devinfo->l3_banks == 1) || devinfo->ver >= 11 ? 4
+                                                                                                                          : 2;
 
    assert(devinfo->l3_banks);
    return way_size_per_bank * devinfo->l3_banks;

@@ -30,7 +30,6 @@
  * ELK_NIR_BOOLEAN_NEEDS_RESOLVE.
  */
 
-
 /** Returns the resolve status for the given source
  *
  * If the source has a parent instruction then the resolve status is the
@@ -76,7 +75,7 @@ src_mark_needs_resolve(nir_src *src, void *void_state)
 static bool
 analyze_boolean_resolves_block(nir_block *block)
 {
-   nir_foreach_instr(instr, block) {
+   nir_foreach_instr (instr, block) {
       switch (instr->type) {
       case nir_instr_type_alu: {
          /* For ALU instructions, the resolve status is handled in a
@@ -244,7 +243,7 @@ analyze_boolean_resolves_block(nir_block *block)
 static void
 analyze_boolean_resolves_impl(nir_function_impl *impl)
 {
-   nir_foreach_block(block, impl) {
+   nir_foreach_block (block, impl) {
       analyze_boolean_resolves_block(block);
    }
 }
@@ -252,7 +251,7 @@ analyze_boolean_resolves_impl(nir_function_impl *impl)
 void
 elk_nir_analyze_boolean_resolves(nir_shader *shader)
 {
-   nir_foreach_function_impl(impl, shader) {
+   nir_foreach_function_impl (impl, shader) {
       analyze_boolean_resolves_impl(impl);
    }
 }

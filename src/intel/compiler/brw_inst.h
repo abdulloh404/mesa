@@ -39,26 +39,26 @@
 struct bblock_t;
 
 struct brw_inst : public exec_node {
-private:
+ private:
    brw_inst &operator=(const brw_inst &);
 
    void init(enum opcode opcode, uint8_t exec_width, const brw_reg &dst,
              const brw_reg *src, unsigned sources);
 
-public:
+ public:
    DECLARE_RALLOC_CXX_OPERATORS(brw_inst)
 
    brw_inst();
    brw_inst(enum opcode opcode, uint8_t exec_size);
    brw_inst(enum opcode opcode, uint8_t exec_size, const brw_reg &dst);
    brw_inst(enum opcode opcode, uint8_t exec_size, const brw_reg &dst,
-           const brw_reg &src0);
+            const brw_reg &src0);
    brw_inst(enum opcode opcode, uint8_t exec_size, const brw_reg &dst,
-           const brw_reg &src0, const brw_reg &src1);
+            const brw_reg &src0, const brw_reg &src1);
    brw_inst(enum opcode opcode, uint8_t exec_size, const brw_reg &dst,
-           const brw_reg &src0, const brw_reg &src1, const brw_reg &src2);
+            const brw_reg &src0, const brw_reg &src1, const brw_reg &src2);
    brw_inst(enum opcode opcode, uint8_t exec_size, const brw_reg &dst,
-           const brw_reg src[], unsigned sources);
+            const brw_reg src[], unsigned sources);
    brw_inst(const brw_inst &that);
    ~brw_inst();
 
@@ -156,18 +156,18 @@ public:
     */
    uint8_t group;
 
-   uint8_t mlen; /**< SEND message length */
+   uint8_t mlen;    /**< SEND message length */
    uint8_t ex_mlen; /**< SENDS extended message length */
-   uint8_t sfid; /**< SFID for SEND instructions */
+   uint8_t sfid;    /**< SFID for SEND instructions */
    /** The number of hardware registers used for a message header. */
    uint8_t header_size;
-   uint32_t desc; /**< SEND[S] message descriptor immediate */
+   uint32_t desc;    /**< SEND[S] message descriptor immediate */
    uint32_t ex_desc; /**< SEND[S] extended message descriptor immediate */
 
-   uint32_t offset; /**< spill/unspill offset or texture offset bitfield */
+   uint32_t offset;       /**< spill/unspill offset or texture offset bitfield */
    unsigned size_written; /**< Data written to the destination register in bytes. */
 
-   enum opcode opcode; /* BRW_OPCODE_* or FS_OPCODE_* */
+   enum opcode opcode;                       /* BRW_OPCODE_* or FS_OPCODE_* */
    enum brw_conditional_mod conditional_mod; /**< BRW_CONDITIONAL_* */
    enum brw_predicate predicate;
 
@@ -178,47 +178,47 @@ public:
          /* Chooses which flag subregister (f0.0 to f3.1) is used for
           * conditional mod and predication.
           */
-         unsigned flag_subreg:3;
+         unsigned flag_subreg : 3;
 
          /**
           * Systolic depth used by DPAS instruction.
           */
-         unsigned sdepth:4;
+         unsigned sdepth : 4;
 
          /**
           * Repeat count used by DPAS instruction.
           */
-         unsigned rcount:4;
+         unsigned rcount : 4;
 
-         unsigned pad:5;
+         unsigned pad : 5;
 
-         bool predicate_inverse:1;
-         bool writes_accumulator:1; /**< instruction implicitly writes accumulator */
-         bool force_writemask_all:1;
-         bool no_dd_clear:1;
-         bool no_dd_check:1;
-         bool saturate:1;
-         bool check_tdr:1; /**< Only valid for SEND; turns it into a SENDC */
-         bool send_has_side_effects:1; /**< Only valid for SHADER_OPCODE_SEND */
-         bool send_is_volatile:1; /**< Only valid for SHADER_OPCODE_SEND */
-         bool send_ex_bso:1; /**< Only for SHADER_OPCODE_SEND, use extended
-                              *   bindless surface offset (26bits instead of
-                              *   20bits)
-                              */
+         bool predicate_inverse : 1;
+         bool writes_accumulator : 1; /**< instruction implicitly writes accumulator */
+         bool force_writemask_all : 1;
+         bool no_dd_clear : 1;
+         bool no_dd_check : 1;
+         bool saturate : 1;
+         bool check_tdr : 1;             /**< Only valid for SEND; turns it into a SENDC */
+         bool send_has_side_effects : 1; /**< Only valid for SHADER_OPCODE_SEND */
+         bool send_is_volatile : 1;      /**< Only valid for SHADER_OPCODE_SEND */
+         bool send_ex_bso : 1;           /**< Only for SHADER_OPCODE_SEND, use extended
+                                          *   bindless surface offset (26bits instead of
+                                          *   20bits)
+                                          */
          /**
           * The predication mask applied to this instruction is guaranteed to
           * be uniform and a superset of the execution mask of the present block.
           * No currently enabled channel will be disabled by the predicate.
           */
-         bool predicate_trivial:1;
-         bool eot:1;
-         bool keep_payload_trailing_zeros:1;
+         bool predicate_trivial : 1;
+         bool eot : 1;
+         bool keep_payload_trailing_zeros : 1;
          /**
           * Whether the parameters of the SEND instructions are build with
           * NoMask (for A32 messages this covers only the surface handle, for
           * A64 messages this covers the load address).
           */
-         bool has_no_mask_send_params:1;
+         bool has_no_mask_send_params : 1;
       };
       uint32_t bits;
    };
@@ -293,8 +293,8 @@ regs_written(const brw_inst *inst)
 {
    assert(inst->dst.file != UNIFORM && inst->dst.file != IMM);
    return DIV_ROUND_UP(reg_offset(inst->dst) % REG_SIZE +
-                       inst->size_written -
-                       MIN2(inst->size_written, reg_padding(inst->dst)),
+                          inst->size_written -
+                          MIN2(inst->size_written, reg_padding(inst->dst)),
                        REG_SIZE);
 }
 
@@ -312,8 +312,8 @@ regs_read(const struct intel_device_info *devinfo, const brw_inst *inst, unsigne
 
    const unsigned reg_size = inst->src[i].file == UNIFORM ? 4 : REG_SIZE;
    return DIV_ROUND_UP(reg_offset(inst->src[i]) % reg_size +
-                       inst->size_read(devinfo, i) -
-                       MIN2(inst->size_read(devinfo, i), reg_padding(inst->src[i])),
+                          inst->size_read(devinfo, i) -
+                          MIN2(inst->size_read(devinfo, i), reg_padding(inst->src[i])),
                        reg_size);
 }
 

@@ -34,7 +34,7 @@ anv_get_max_vmv_range(StdVideoH264LevelIdc level)
 {
    int max_vmv_range;
 
-   switch(level) {
+   switch (level) {
    case STD_VIDEO_H264_LEVEL_IDC_1_0:
       max_vmv_range = 256;
       break;
@@ -108,264 +108,521 @@ anv_vdenc_h265_picture_type(StdVideoH265PictureType pic_type)
 }
 
 static const uint8_t vdenc_const_qp_lambda[42] = {
-   0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x02, 0x02, 0x02,
-   0x02, 0x03, 0x03, 0x03, 0x04, 0x04, 0x05, 0x05, 0x06, 0x07,
-   0x07, 0x08, 0x09, 0x0a, 0x0c, 0x0d, 0x0f, 0x11, 0x13, 0x15,
-   0x17, 0x1a, 0x1e, 0x21, 0x25, 0x2a, 0x2f, 0x35, 0x3b, 0x42,
-   0x4a, 0x53,
+   0x01,
+   0x01,
+   0x01,
+   0x01,
+   0x01,
+   0x01,
+   0x01,
+   0x02,
+   0x02,
+   0x02,
+   0x02,
+   0x03,
+   0x03,
+   0x03,
+   0x04,
+   0x04,
+   0x05,
+   0x05,
+   0x06,
+   0x07,
+   0x07,
+   0x08,
+   0x09,
+   0x0a,
+   0x0c,
+   0x0d,
+   0x0f,
+   0x11,
+   0x13,
+   0x15,
+   0x17,
+   0x1a,
+   0x1e,
+   0x21,
+   0x25,
+   0x2a,
+   0x2f,
+   0x35,
+   0x3b,
+   0x42,
+   0x4a,
+   0x53,
 };
 
 /* P frame */
 static const uint8_t vdenc_const_qp_lambda_p[42] = {
-   0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x02, 0x02, 0x02,
-   0x02, 0x03, 0x03, 0x03, 0x04, 0x04, 0x05, 0x05, 0x06, 0x07,
-   0x07, 0x08, 0x09, 0x0a, 0x0c, 0x0d, 0x0f, 0x11, 0x13, 0x15,
-   0x17, 0x1a, 0x1e, 0x21, 0x25, 0x2a, 0x2f, 0x35, 0x3b, 0x42,
-   0x4a, 0x53,
+   0x01,
+   0x01,
+   0x01,
+   0x01,
+   0x01,
+   0x01,
+   0x01,
+   0x02,
+   0x02,
+   0x02,
+   0x02,
+   0x03,
+   0x03,
+   0x03,
+   0x04,
+   0x04,
+   0x05,
+   0x05,
+   0x06,
+   0x07,
+   0x07,
+   0x08,
+   0x09,
+   0x0a,
+   0x0c,
+   0x0d,
+   0x0f,
+   0x11,
+   0x13,
+   0x15,
+   0x17,
+   0x1a,
+   0x1e,
+   0x21,
+   0x25,
+   0x2a,
+   0x2f,
+   0x35,
+   0x3b,
+   0x42,
+   0x4a,
+   0x53,
 };
 
 static const uint16_t vdenc_const_skip_threshold_p[27] = {
-   0x0000, 0x0000, 0x0000, 0x0000, 0x0002, 0x0004, 0x0007, 0x000b,
-   0x0011, 0x0019, 0x0023, 0x0032, 0x0044, 0x005b, 0x0077, 0x0099,
-   0x00c2, 0x00f1, 0x0128, 0x0168, 0x01b0, 0x0201, 0x025c, 0x02c2,
-   0x0333, 0x03b0, 0x0000,
+   0x0000,
+   0x0000,
+   0x0000,
+   0x0000,
+   0x0002,
+   0x0004,
+   0x0007,
+   0x000b,
+   0x0011,
+   0x0019,
+   0x0023,
+   0x0032,
+   0x0044,
+   0x005b,
+   0x0077,
+   0x0099,
+   0x00c2,
+   0x00f1,
+   0x0128,
+   0x0168,
+   0x01b0,
+   0x0201,
+   0x025c,
+   0x02c2,
+   0x0333,
+   0x03b0,
+   0x0000,
 };
 
 static const uint16_t vdenc_const_sic_forward_transform_coeff_threshold_0_p[27] = {
-   0x02, 0x02, 0x03, 0x04, 0x04, 0x05, 0x07, 0x09, 0x0b, 0x0e,
-   0x12, 0x14, 0x18, 0x1d, 0x20, 0x25, 0x2a, 0x34, 0x39, 0x3f,
-   0x4e, 0x51, 0x5b, 0x63, 0x6f, 0x7f, 0x00,
+   0x02,
+   0x02,
+   0x03,
+   0x04,
+   0x04,
+   0x05,
+   0x07,
+   0x09,
+   0x0b,
+   0x0e,
+   0x12,
+   0x14,
+   0x18,
+   0x1d,
+   0x20,
+   0x25,
+   0x2a,
+   0x34,
+   0x39,
+   0x3f,
+   0x4e,
+   0x51,
+   0x5b,
+   0x63,
+   0x6f,
+   0x7f,
+   0x00,
 };
 
 static const uint8_t vdenc_const_sic_forward_transform_coeff_threshold_1_p[27] = {
-   0x03, 0x04, 0x05, 0x05, 0x07, 0x09, 0x0b, 0x0e, 0x12, 0x17,
-   0x1c, 0x21, 0x27, 0x2c, 0x33, 0x3b, 0x41, 0x51, 0x5c, 0x1a,
-   0x1e, 0x21, 0x22, 0x26, 0x2c, 0x30, 0x00,
+   0x03,
+   0x04,
+   0x05,
+   0x05,
+   0x07,
+   0x09,
+   0x0b,
+   0x0e,
+   0x12,
+   0x17,
+   0x1c,
+   0x21,
+   0x27,
+   0x2c,
+   0x33,
+   0x3b,
+   0x41,
+   0x51,
+   0x5c,
+   0x1a,
+   0x1e,
+   0x21,
+   0x22,
+   0x26,
+   0x2c,
+   0x30,
+   0x00,
 };
 
 static const uint8_t vdenc_const_sic_forward_transform_coeff_threshold_2_p[27] = {
-   0x02, 0x02, 0x03, 0x04, 0x04, 0x05, 0x07, 0x09, 0x0b, 0x0e,
-   0x12, 0x14, 0x18, 0x1d, 0x20, 0x25, 0x2a, 0x34, 0x39, 0x0f,
-   0x13, 0x14, 0x16, 0x18, 0x1b, 0x1f, 0x00,
+   0x02,
+   0x02,
+   0x03,
+   0x04,
+   0x04,
+   0x05,
+   0x07,
+   0x09,
+   0x0b,
+   0x0e,
+   0x12,
+   0x14,
+   0x18,
+   0x1d,
+   0x20,
+   0x25,
+   0x2a,
+   0x34,
+   0x39,
+   0x0f,
+   0x13,
+   0x14,
+   0x16,
+   0x18,
+   0x1b,
+   0x1f,
+   0x00,
 };
 
 static const uint8_t vdenc_const_sic_forward_transform_coeff_threshold_3_p[27] = {
-   0x04, 0x05, 0x06, 0x09, 0x0b, 0x0d, 0x12, 0x16, 0x1b, 0x23,
-   0x2c, 0x33, 0x3d, 0x45, 0x4f, 0x5b, 0x66, 0x7f, 0x8e, 0x2a,
-   0x2f, 0x32, 0x37, 0x3c, 0x45, 0x4c, 0x00,
+   0x04,
+   0x05,
+   0x06,
+   0x09,
+   0x0b,
+   0x0d,
+   0x12,
+   0x16,
+   0x1b,
+   0x23,
+   0x2c,
+   0x33,
+   0x3d,
+   0x45,
+   0x4f,
+   0x5b,
+   0x66,
+   0x7f,
+   0x8e,
+   0x2a,
+   0x2f,
+   0x32,
+   0x37,
+   0x3c,
+   0x45,
+   0x4c,
+   0x00,
 };
 
 static const int vdenc_mode_const[2][12][52] = {
-    //INTRASLICE
-    {
-        //LUTMODE_INTRA_NONPRED
-        {
-            14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14,         //QP=[0 ~12]
-            16, 18, 22, 24, 13, 15, 16, 18, 13, 15, 15, 12, 14,         //QP=[13~25]
-            12, 12, 10, 10, 11, 10, 10, 10, 9, 9, 8, 8, 8,              //QP=[26~38]
-            8, 8, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7,                      //QP=[39~51]
-        },
+   // INTRASLICE
+   {
+      // LUTMODE_INTRA_NONPRED
+      {
+         14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, 14, // QP=[0 ~12]
+         16, 18, 22, 24, 13, 15, 16, 18, 13, 15, 15, 12, 14, // QP=[13~25]
+         12, 12, 10, 10, 11, 10, 10, 10, 9, 9, 8, 8, 8,      // QP=[26~38]
+         8, 8, 8, 8, 8, 8, 8, 8, 7, 7, 7, 7, 7,              // QP=[39~51]
+      },
 
-        //LUTMODE_INTRA_16x16, LUTMODE_INTRA
-        {
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[0 ~12]
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[13~25]
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[26~38]
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[39~51]
-        },
+      // LUTMODE_INTRA_16x16, LUTMODE_INTRA
+      {
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[0 ~12]
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[13~25]
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[26~38]
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[39~51]
+      },
 
-        //LUTMODE_INTRA_8x8
-        {
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  //QP=[0 ~12]
-            0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1,  //QP=[13~25]
-            1, 1, 1, 1, 1, 4, 4, 4, 4, 6, 6, 6, 6,  //QP=[26~38]
-            6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7,  //QP=[39~51]
-        },
+      // LUTMODE_INTRA_8x8
+      {
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[0 ~12]
+         0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, // QP=[13~25]
+         1, 1, 1, 1, 1, 4, 4, 4, 4, 6, 6, 6, 6, // QP=[26~38]
+         6, 6, 6, 6, 6, 6, 6, 6, 7, 7, 7, 7, 7, // QP=[39~51]
+      },
 
-        //LUTMODE_INTRA_4x4
-        {
-            56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56,   //QP=[0 ~12]
-            64, 72, 80, 88, 48, 56, 64, 72, 53, 59, 64, 56, 64,   //QP=[13~25]
-            57, 64, 58, 55, 64, 64, 64, 64, 59, 59, 60, 57, 50,   //QP=[26~38]
-            46, 42, 38, 34, 31, 27, 23, 22, 19, 18, 16, 14, 13,   //QP=[39~51]
-        },
+      // LUTMODE_INTRA_4x4
+      {
+         56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, 56, // QP=[0 ~12]
+         64, 72, 80, 88, 48, 56, 64, 72, 53, 59, 64, 56, 64, // QP=[13~25]
+         57, 64, 58, 55, 64, 64, 64, 64, 59, 59, 60, 57, 50, // QP=[26~38]
+         46, 42, 38, 34, 31, 27, 23, 22, 19, 18, 16, 14, 13, // QP=[39~51]
+      },
 
-        //LUTMODE_INTER_16x8, LUTMODE_INTER_8x16
-        { 0, },
+      // LUTMODE_INTER_16x8, LUTMODE_INTER_8x16
+      {
+         0,
+      },
 
-        //LUTMODE_INTER_8X8Q
-        { 0, },
+      // LUTMODE_INTER_8X8Q
+      {
+         0,
+      },
 
-        //LUTMODE_INTER_8X4Q, LUTMODE_INTER_4X8Q, LUTMODE_INTER_16x8_FIELD
-        { 0, },
+      // LUTMODE_INTER_8X4Q, LUTMODE_INTER_4X8Q, LUTMODE_INTER_16x8_FIELD
+      {
+         0,
+      },
 
-        //LUTMODE_INTER_4X4Q, LUTMODE_INTER_8X8_FIELD
-        { 0, },
+      // LUTMODE_INTER_4X4Q, LUTMODE_INTER_8X8_FIELD
+      {
+         0,
+      },
 
-        //LUTMODE_INTER_16x16, LUTMODE_INTER
-        { 0, },
+      // LUTMODE_INTER_16x16, LUTMODE_INTER
+      {
+         0,
+      },
 
-        //LUTMODE_INTER_BWD
-        { 0, },
+      // LUTMODE_INTER_BWD
+      {
+         0,
+      },
 
-        //LUTMODE_REF_ID
-        { 0, },
+      // LUTMODE_REF_ID
+      {
+         0,
+      },
 
-        //LUTMODE_INTRA_CHROMA
-        { 0, },
-    },
+      // LUTMODE_INTRA_CHROMA
+      {
+         0,
+      },
+   },
 
-    //PREDSLICE
-    {
-        //LUTMODE_INTRA_NONPRED
-        {
-            6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,     //QP=[0 ~12]
-            7, 8, 9, 10, 5, 6, 7, 8, 6, 7, 7, 7, 7,    //QP=[13~25]
-            6, 7, 7, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7,     //QP=[26~38]
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,     //QP=[39~51]
-        },
+   // PREDSLICE
+   {
+      // LUTMODE_INTRA_NONPRED
+      {
+         6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,  // QP=[0 ~12]
+         7, 8, 9, 10, 5, 6, 7, 8, 6, 7, 7, 7, 7, // QP=[13~25]
+         6, 7, 7, 6, 7, 7, 7, 7, 7, 7, 7, 7, 7,  // QP=[26~38]
+         7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,  // QP=[39~51]
+      },
 
-        //LUTMODE_INTRA_16x16, LUTMODE_INTRA
-        {
-            21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21, 21,
-            24, 28, 31, 35, 19, 21, 24, 28, 20, 24, 25, 21, 24,
-            24, 24, 24, 21, 24, 24, 26, 24, 24, 24, 24, 24, 24,
-            24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24,
+      // LUTMODE_INTRA_16x16, LUTMODE_INTRA
+      {
+         21,
+         21,
+         21,
+         21,
+         21,
+         21,
+         21,
+         21,
+         21,
+         21,
+         21,
+         21,
+         21,
+         24,
+         28,
+         31,
+         35,
+         19,
+         21,
+         24,
+         28,
+         20,
+         24,
+         25,
+         21,
+         24,
+         24,
+         24,
+         24,
+         21,
+         24,
+         24,
+         26,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
+         24,
 
-        },
+      },
 
-        //LUTMODE_INTRA_8x8
-        {
-            26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26,   //QP=[0 ~12]
-            28, 32, 36, 40, 22, 26, 28, 32, 24, 26, 30, 26, 28,   //QP=[13~25]
-            26, 28, 26, 26, 30, 28, 28, 28, 26, 28, 28, 26, 28,   //QP=[26~38]
-            28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28,   //QP=[39~51]
-        },
+      // LUTMODE_INTRA_8x8
+      {
+         26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, 26, // QP=[0 ~12]
+         28, 32, 36, 40, 22, 26, 28, 32, 24, 26, 30, 26, 28, // QP=[13~25]
+         26, 28, 26, 26, 30, 28, 28, 28, 26, 28, 28, 26, 28, // QP=[26~38]
+         28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, 28, // QP=[39~51]
+      },
 
-        //LUTMODE_INTRA_4x4
-        {
-            64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,   //QP=[0 ~12]
-            72, 80, 88, 104, 56, 64, 72, 80, 58, 68, 76, 64, 68,  //QP=[13~25]
-            64, 68, 68, 64, 70, 70, 70, 70, 68, 68, 68, 68, 68,   //QP=[26~38]
-            68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,   //QP=[39~51]
-        },
+      // LUTMODE_INTRA_4x4
+      {
+         64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64,  // QP=[0 ~12]
+         72, 80, 88, 104, 56, 64, 72, 80, 58, 68, 76, 64, 68, // QP=[13~25]
+         64, 68, 68, 64, 70, 70, 70, 70, 68, 68, 68, 68, 68,  // QP=[26~38]
+         68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68,  // QP=[39~51]
+      },
 
-        //LUTMODE_INTER_16x8, LUTMODE_INTER_8x16
-        {
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,      //QP=[0 ~12]
-            8, 9, 11, 12, 6, 7, 9, 10, 7, 8, 9, 8, 9,   //QP=[13~25]
-            8, 9, 8, 8, 9, 9, 9, 9, 8, 8, 8, 8, 8,      //QP=[26~38]
-            8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,      //QP=[39~51]
-        },
+      // LUTMODE_INTER_16x8, LUTMODE_INTER_8x16
+      {
+         7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,    // QP=[0 ~12]
+         8, 9, 11, 12, 6, 7, 9, 10, 7, 8, 9, 8, 9, // QP=[13~25]
+         8, 9, 8, 8, 9, 9, 9, 9, 8, 8, 8, 8, 8,    // QP=[26~38]
+         8, 8, 8, 9, 9, 9, 9, 9, 9, 9, 9, 9, 9,    // QP=[39~51]
+      },
 
-        //LUTMODE_INTER_8X8Q
-        {
-            2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,   //QP=[0 ~12]
-            2, 3, 3, 3, 2, 2, 2, 3, 2, 2, 2, 2, 3,   //QP=[13~25]
-            2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,   //QP=[26~38]
-            3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3,   //QP=[39~51]
-        },
+      // LUTMODE_INTER_8X8Q
+      {
+         2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, // QP=[0 ~12]
+         2, 3, 3, 3, 2, 2, 2, 3, 2, 2, 2, 2, 3, // QP=[13~25]
+         2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, // QP=[26~38]
+         3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, // QP=[39~51]
+      },
 
-        //LUTMODE_INTER_8X4Q, LUTMODE_INTER_4X8Q, LUTMODE_INTER_16X8_FIELD
-        {
-            5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,   //QP=[0 ~12]
-            5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,   //QP=[13~25]
-            5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,   //QP=[26~38]
-            5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,   //QP=[39~51]
-        },
+      // LUTMODE_INTER_8X4Q, LUTMODE_INTER_4X8Q, LUTMODE_INTER_16X8_FIELD
+      {
+         5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, // QP=[0 ~12]
+         5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, // QP=[13~25]
+         5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, // QP=[26~38]
+         5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, // QP=[39~51]
+      },
 
-        //LUTMODE_INTER_4X4Q, LUTMODE_INTER_8x8_FIELD
-        {
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,   //QP=[0 ~12]
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,   //QP=[13~25]
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,   //QP=[26~38]
-            7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,   //QP=[39~51]
-        },
+      // LUTMODE_INTER_4X4Q, LUTMODE_INTER_8x8_FIELD
+      {
+         7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, // QP=[0 ~12]
+         7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, // QP=[13~25]
+         7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, // QP=[26~38]
+         7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, // QP=[39~51]
+      },
 
-        //LUTMODE_INTER_16x16, LUTMODE_INTER
-        {
-            5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5,   //QP=[0 ~12]
-            6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,   //QP=[13~25]
-            6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,   //QP=[26~38]
-            6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6,   //QP=[39~51]
-        },
+      // LUTMODE_INTER_16x16, LUTMODE_INTER
+      {
+         5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, // QP=[0 ~12]
+         6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, // QP=[13~25]
+         6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, // QP=[26~38]
+         6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, // QP=[39~51]
+      },
 
-        //LUTMODE_INTER_BWD
-        {
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[0 ~12]
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[13~25]
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[26~38]
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[39~51]
-        },
+      // LUTMODE_INTER_BWD
+      {
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[0 ~12]
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[13~25]
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[26~38]
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[39~51]
+      },
 
-        //LUTMODE_REF_ID
-        {
-            4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,    //QP=[0 ~12]
-            4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,    //QP=[13~25]
-            4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,    //QP=[26~38]
-            4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4,    //QP=[39~51]
-        },
+      // LUTMODE_REF_ID
+      {
+         4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, // QP=[0 ~12]
+         4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, // QP=[13~25]
+         4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, // QP=[26~38]
+         4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, // QP=[39~51]
+      },
 
-        //LUTMODE_INTRA_CHROMA
-        {
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[0 ~12]
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[13~25]
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[26~38]
-            0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,    //QP=[39~51]
-        },
-    },
+      // LUTMODE_INTRA_CHROMA
+      {
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[0 ~12]
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[13~25]
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[26~38]
+         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, // QP=[39~51]
+      },
+   },
 };
 
-
-#define VDENC_LUTMODE_INTRA_NONPRED             0x00
-#define VDENC_LUTMODE_INTRA                     0x01
-#define VDENC_LUTMODE_INTRA_16x16               0x01
-#define VDENC_LUTMODE_INTRA_8x8                 0x02
-#define VDENC_LUTMODE_INTRA_4x4                 0x03
-#define VDENC_LUTMODE_INTER_16x8                0x04
-#define VDENC_LUTMODE_INTER_8x16                0x04
-#define VDENC_LUTMODE_INTER_8X8Q                0x05
-#define VDENC_LUTMODE_INTER_8X4Q                0x06
-#define VDENC_LUTMODE_INTER_4X8Q                0x06
-#define VDENC_LUTMODE_INTER_16x8_FIELD          0x06
-#define VDENC_LUTMODE_INTER_4X4Q                0x07
-#define VDENC_LUTMODE_INTER_8x8_FIELD           0x07
-#define VDENC_LUTMODE_INTER                     0x08
-#define VDENC_LUTMODE_INTER_16x16               0x08
-#define VDENC_LUTMODE_INTER_BWD                 0x09
-#define VDENC_LUTMODE_REF_ID                    0x0A
-#define VDENC_LUTMODE_INTRA_CHROMA              0x0B
+#define VDENC_LUTMODE_INTRA_NONPRED    0x00
+#define VDENC_LUTMODE_INTRA            0x01
+#define VDENC_LUTMODE_INTRA_16x16      0x01
+#define VDENC_LUTMODE_INTRA_8x8        0x02
+#define VDENC_LUTMODE_INTRA_4x4        0x03
+#define VDENC_LUTMODE_INTER_16x8       0x04
+#define VDENC_LUTMODE_INTER_8x16       0x04
+#define VDENC_LUTMODE_INTER_8X8Q       0x05
+#define VDENC_LUTMODE_INTER_8X4Q       0x06
+#define VDENC_LUTMODE_INTER_4X8Q       0x06
+#define VDENC_LUTMODE_INTER_16x8_FIELD 0x06
+#define VDENC_LUTMODE_INTER_4X4Q       0x07
+#define VDENC_LUTMODE_INTER_8x8_FIELD  0x07
+#define VDENC_LUTMODE_INTER            0x08
+#define VDENC_LUTMODE_INTER_16x16      0x08
+#define VDENC_LUTMODE_INTER_BWD        0x09
+#define VDENC_LUTMODE_REF_ID           0x0A
+#define VDENC_LUTMODE_INTRA_CHROMA     0x0B
 
 static unsigned char
 map_44_lut_value(unsigned int v, unsigned char max)
 {
-    unsigned int maxcost;
-    int d;
-    unsigned char ret;
+   unsigned int maxcost;
+   int d;
+   unsigned char ret;
 
-    if (v == 0) {
-        return 0;
-    }
+   if (v == 0) {
+      return 0;
+   }
 
-    maxcost = ((max & 15) << (max >> 4));
+   maxcost = ((max & 15) << (max >> 4));
 
-    if (v >= maxcost) {
-        return max;
-    }
+   if (v >= maxcost) {
+      return max;
+   }
 
-    d = (int)(log((double)v) / log(2.0)) - 3;
+   d = (int)(log((double)v) / log(2.0)) - 3;
 
-    if (d < 0) {
-        d = 0;
-    }
+   if (d < 0) {
+      d = 0;
+   }
 
-    ret = (unsigned char)((d << 4) + (int)((v + (d == 0 ? 0 : (1 << (d - 1)))) >> d));
-    ret = (ret & 0xf) == 0 ? (ret | 8) : ret;
+   ret = (unsigned char)((d << 4) + (int)((v + (d == 0 ? 0 : (1 << (d - 1)))) >> d));
+   ret = (ret & 0xf) == 0 ? (ret | 8) : ret;
 
-    return ret;
+   return ret;
 }
 
-static void update_costs(uint8_t *mode_cost, uint8_t *mv_cost, uint8_t *hme_mv_cost, int qp, StdVideoH264PictureType pic_type)
+static void
+update_costs(uint8_t *mode_cost, uint8_t *mv_cost, uint8_t *hme_mv_cost, int qp, StdVideoH264PictureType pic_type)
 {
    int frame_type = anv_vdenc_h264_picture_type(pic_type);
 
@@ -398,7 +655,9 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    const struct anv_image *src_img = iv->image;
    bool post_deblock_enable = anv_post_deblock_enable(pps, frame_info);
    bool rc_disable = cmd->video.vid->rc_mode == VK_VIDEO_ENCODE_RATE_CONTROL_MODE_DISABLED_BIT_KHR;
-   uint8_t dpb_idx[ANV_VIDEO_H264_MAX_NUM_REF_FRAME] = { 0,};
+   uint8_t dpb_idx[ANV_VIDEO_H264_MAX_NUM_REF_FRAME] = {
+      0,
+   };
 
    const struct anv_image_view *base_ref_iv;
    if (enc_info->pSetupReferenceSlot) {
@@ -409,22 +668,26 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
 
    const struct anv_image *base_ref_img = base_ref_iv->image;
 
-   anv_batch_emit(&cmd->batch, GENX(MI_FLUSH_DW), flush) {
+   anv_batch_emit(&cmd->batch, GENX(MI_FLUSH_DW), flush)
+   {
       flush.VideoPipelineCacheInvalidate = 1;
    };
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd->batch, GENX(MI_FORCE_WAKEUP), wake) {
+   anv_batch_emit(&cmd->batch, GENX(MI_FORCE_WAKEUP), wake)
+   {
       wake.MFXPowerWellControl = 1;
       wake.MaskBits = 768;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 #endif
 
-   anv_batch_emit(&cmd->batch, GENX(MFX_PIPE_MODE_SELECT), pipe_mode) {
+   anv_batch_emit(&cmd->batch, GENX(MFX_PIPE_MODE_SELECT), pipe_mode)
+   {
       pipe_mode.StandardSelect = SS_AVC;
       pipe_mode.CodecSelect = Encode;
       pipe_mode.FrameStatisticsStreamOutEnable = true;
@@ -437,13 +700,15 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    }
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 #endif
 
    for (uint32_t i = 0; i < 2; i++) {
-      anv_batch_emit(&cmd->batch, GENX(MFX_SURFACE_STATE), surface) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_SURFACE_STATE), surface)
+      {
          const struct anv_image *img_ = i == 0 ? base_ref_img : src_img;
 
          surface.Width = img_->vk.extent.width - 1;
@@ -457,13 +722,14 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
          surface.SurfaceFormat = MFX_PLANAR_420_8;
 
          surface.YOffsetforUCb = img_->planes[1].primary_surface.memory_range.offset /
-            img_->planes[0].primary_surface.isl.row_pitch_B;
+                                 img_->planes[0].primary_surface.isl.row_pitch_B;
          surface.YOffsetforVCr = img_->planes[1].primary_surface.memory_range.offset /
-            img_->planes[0].primary_surface.isl.row_pitch_B;
+                                 img_->planes[0].primary_surface.isl.row_pitch_B;
       }
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MFX_PIPE_BUF_ADDR_STATE), buf) {
+   anv_batch_emit(&cmd->batch, GENX(MFX_PIPE_BUF_ADDR_STATE), buf)
+   {
       if (post_deblock_enable) {
          buf.PostDeblockingDestinationAddress =
             anv_image_address(base_ref_img, &base_ref_img->planes[0].primary_surface.memory_range);
@@ -471,36 +737,34 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
          buf.PreDeblockingDestinationAddress =
             anv_image_address(base_ref_img, &base_ref_img->planes[0].primary_surface.memory_range);
       }
-      buf.PreDeblockingDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.PreDeblockingDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.PreDeblockingDestinationAddress.bo, 0),
       };
-      buf.PostDeblockingDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.PostDeblockingDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.PostDeblockingDestinationAddress.bo, 0),
       };
 
       buf.OriginalUncompressedPictureSourceAddress =
          anv_image_address(src_img, &src_img->planes[0].primary_surface.memory_range);
-      buf.OriginalUncompressedPictureSourceAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.OriginalUncompressedPictureSourceAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.OriginalUncompressedPictureSourceAddress.bo, 0),
       };
 
-      buf.StreamOutDataDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.StreamOutDataDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      buf.IntraRowStoreScratchBufferAddress = (struct anv_address) {
+      buf.IntraRowStoreScratchBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H264_INTRA_ROW_STORE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H264_INTRA_ROW_STORE].offset
-      };
-      buf.IntraRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_H264_INTRA_ROW_STORE].offset};
+      buf.IntraRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.IntraRowStoreScratchBufferAddress.bo, 0),
       };
 
-      buf.DeblockingFilterRowStoreScratchAddress = (struct anv_address) {
+      buf.DeblockingFilterRowStoreScratchAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H264_DEBLOCK_FILTER_ROW_STORE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H264_DEBLOCK_FILTER_ROW_STORE].offset
-      };
-      buf.DeblockingFilterRowStoreScratchAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_H264_DEBLOCK_FILTER_ROW_STORE].offset};
+      buf.DeblockingFilterRowStoreScratchAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.DeblockingFilterRowStoreScratchAddress.bo, 0),
       };
 
@@ -521,72 +785,74 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
             ref_bo = ref_iv->image->bindings[0].address.bo;
       }
 
-      buf.ReferencePictureAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.ReferencePictureAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, ref_bo, 0),
       };
 
-      buf.MBStatusBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MBStatusBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      buf.MBILDBStreamOutBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MBILDBStreamOutBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      buf.SecondMBILDBStreamOutBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SecondMBILDBStreamOutBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
       /* TODO. Add for scaled reference surface */
-      buf.ScaledReferenceSurfaceAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.ScaledReferenceSurfaceAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.ScaledReferenceSurfaceAddress.bo, 0),
       };
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MFX_IND_OBJ_BASE_ADDR_STATE), index_obj) {
-      index_obj.MFXIndirectBitstreamObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+   anv_batch_emit(&cmd->batch, GENX(MFX_IND_OBJ_BASE_ADDR_STATE), index_obj)
+   {
+      index_obj.MFXIndirectBitstreamObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      index_obj.MFXIndirectMVObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      index_obj.MFXIndirectMVObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      index_obj.MFDIndirectITCOEFFObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      index_obj.MFDIndirectITCOEFFObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      index_obj.MFDIndirectITDBLKObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      index_obj.MFDIndirectITDBLKObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
       index_obj.MFCIndirectPAKBSEObjectAddress = anv_address_add(dst_buffer->address, 0);
 
-      index_obj.MFCIndirectPAKBSEObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      index_obj.MFCIndirectPAKBSEObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, index_obj.MFCIndirectPAKBSEObjectAddress.bo, 0),
       };
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MFX_BSP_BUF_BASE_ADDR_STATE), bsp) {
-      bsp.BSDMPCRowStoreScratchBufferAddress = (struct anv_address) {
+   anv_batch_emit(&cmd->batch, GENX(MFX_BSP_BUF_BASE_ADDR_STATE), bsp)
+   {
+      bsp.BSDMPCRowStoreScratchBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H264_BSD_MPC_ROW_SCRATCH].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H264_BSD_MPC_ROW_SCRATCH].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H264_BSD_MPC_ROW_SCRATCH].offset};
 
-      bsp.BSDMPCRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      bsp.BSDMPCRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, bsp.BSDMPCRowStoreScratchBufferAddress.bo, 0),
       };
 
-      bsp.MPRRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      bsp.MPRRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      bsp.BitplaneReadBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      bsp.BitplaneReadBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
    }
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_MODE_SELECT), vdenc_pipe_mode) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_MODE_SELECT), vdenc_pipe_mode)
+   {
       vdenc_pipe_mode.StandardSelect = SS_AVC;
       vdenc_pipe_mode.PAKChromaSubSamplingType = _420;
 #if GFX_VER >= 12
-      //vdenc_pipe_mode.HMERegionPrefetchEnable = !vdenc_pipe_mode.TLBPrefetchEnable;
+      // vdenc_pipe_mode.HMERegionPrefetchEnable = !vdenc_pipe_mode.TLBPrefetchEnable;
       vdenc_pipe_mode.SourceLumaPackedDataTLBPrefetchEnable = true;
       vdenc_pipe_mode.SourceChromaTLBPrefetchEnable = true;
       vdenc_pipe_mode.HzShift32Minus1Src = 3;
@@ -594,7 +860,8 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
 #endif
    }
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_SRC_SURFACE_STATE), vdenc_surface) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_SRC_SURFACE_STATE), vdenc_surface)
+   {
       vdenc_surface.SurfaceState.Width = src_img->vk.extent.width - 1;
       vdenc_surface.SurfaceState.Height = src_img->vk.extent.height - 1;
       vdenc_surface.SurfaceState.SurfaceFormat = VDENC_PLANAR_420_8;
@@ -607,13 +874,14 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       vdenc_surface.SurfaceState.TileWalk = TW_YMAJOR;
       vdenc_surface.SurfaceState.TiledSurface = src_img->planes[0].primary_surface.isl.tiling != ISL_TILING_LINEAR;
       vdenc_surface.SurfaceState.YOffsetforUCb = src_img->planes[1].primary_surface.memory_range.offset /
-         src_img->planes[0].primary_surface.isl.row_pitch_B;
+                                                 src_img->planes[0].primary_surface.isl.row_pitch_B;
       vdenc_surface.SurfaceState.YOffsetforVCr = src_img->planes[1].primary_surface.memory_range.offset /
-         src_img->planes[0].primary_surface.isl.row_pitch_B;
+                                                 src_img->planes[0].primary_surface.isl.row_pitch_B;
       vdenc_surface.SurfaceState.Colorspaceselection = 1;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_REF_SURFACE_STATE), vdenc_surface) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_REF_SURFACE_STATE), vdenc_surface)
+   {
       vdenc_surface.SurfaceState.Width = base_ref_img->vk.extent.width - 1;
       vdenc_surface.SurfaceState.Height = base_ref_img->vk.extent.height - 1;
       vdenc_surface.SurfaceState.SurfaceFormat = VDENC_PLANAR_420_8;
@@ -625,115 +893,117 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       vdenc_surface.SurfaceState.TileWalk = TW_YMAJOR;
       vdenc_surface.SurfaceState.TiledSurface = base_ref_img->planes[0].primary_surface.isl.tiling != ISL_TILING_LINEAR;
       vdenc_surface.SurfaceState.YOffsetforUCb = base_ref_img->planes[1].primary_surface.memory_range.offset /
-         base_ref_img->planes[0].primary_surface.isl.row_pitch_B;
+                                                 base_ref_img->planes[0].primary_surface.isl.row_pitch_B;
       vdenc_surface.SurfaceState.YOffsetforVCr = base_ref_img->planes[1].primary_surface.memory_range.offset /
-         base_ref_img->planes[0].primary_surface.isl.row_pitch_B;
+                                                 base_ref_img->planes[0].primary_surface.isl.row_pitch_B;
    }
 
    /* TODO. add a cmd for VDENC_DS_REF_SURFACE_STATE */
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_BUF_ADDR_STATE), vdenc_buf) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_BUF_ADDR_STATE), vdenc_buf)
+   {
       /* TODO. add DSFWDREF and FWDREF */
-      vdenc_buf.DSFWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.DSFWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      vdenc_buf.DSFWDREF1.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.DSFWDREF1.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
       vdenc_buf.OriginalUncompressedPicture.Address =
          anv_image_address(src_img, &src_img->planes[0].primary_surface.memory_range);
-      vdenc_buf.OriginalUncompressedPicture.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.OriginalUncompressedPicture.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, vdenc_buf.OriginalUncompressedPicture.Address.bo, 0),
       };
 
-      vdenc_buf.StreamInDataPicture.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.StreamInDataPicture.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      vdenc_buf.RowStoreScratchBuffer.Address = (struct anv_address) {
+      vdenc_buf.RowStoreScratchBuffer.Address = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H264_MPR_ROW_SCRATCH].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H264_MPR_ROW_SCRATCH].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H264_MPR_ROW_SCRATCH].offset};
 
-      vdenc_buf.RowStoreScratchBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.RowStoreScratchBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, vdenc_buf.RowStoreScratchBuffer.Address.bo, 0),
       };
 
-      const struct anv_image_view *ref_iv[2] = { 0, };
+      const struct anv_image_view *ref_iv[2] = {
+         0,
+      };
       for (unsigned i = 0; i < enc_info->referenceSlotCount && i < 2; i++)
          ref_iv[i] = anv_image_view_from_handle(enc_info->pReferenceSlots[i].pPictureResource->imageViewBinding);
 
       if (ref_iv[0]) {
          vdenc_buf.ColocatedMVReadBuffer.Address =
-               anv_image_address(ref_iv[0]->image, &ref_iv[0]->image->vid_dmv_top_surface);
+            anv_image_address(ref_iv[0]->image, &ref_iv[0]->image->vid_dmv_top_surface);
          vdenc_buf.FWDREF0.Address =
-               anv_image_address(ref_iv[0]->image, &ref_iv[0]->image->planes[0].primary_surface.memory_range);
+            anv_image_address(ref_iv[0]->image, &ref_iv[0]->image->planes[0].primary_surface.memory_range);
       }
 
-      vdenc_buf.ColocatedMVReadBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.ColocatedMVReadBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, vdenc_buf.ColocatedMVReadBuffer.Address.bo, 0),
       };
 
-      vdenc_buf.FWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.FWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, vdenc_buf.FWDREF0.Address.bo, 0),
       };
 
       if (ref_iv[1])
          vdenc_buf.FWDREF1.Address =
-               anv_image_address(ref_iv[1]->image, &ref_iv[1]->image->planes[0].primary_surface.memory_range);
+            anv_image_address(ref_iv[1]->image, &ref_iv[1]->image->planes[0].primary_surface.memory_range);
 
-      vdenc_buf.FWDREF1.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.FWDREF1.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, vdenc_buf.FWDREF1.Address.bo, 0),
       };
 
-      vdenc_buf.FWDREF2.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.FWDREF2.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      vdenc_buf.BWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.BWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      vdenc_buf.VDEncStatisticsStreamOut.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncStatisticsStreamOut.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
 #if GFX_VER >= 11
-      vdenc_buf.DSFWDREF04X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.DSFWDREF04X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.DSFWDREF14X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.DSFWDREF14X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VDEncCURecordStreamOutBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncCURecordStreamOutBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VDEncLCUPAK_OBJ_CMDBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncLCUPAK_OBJ_CMDBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.ScaledReferenceSurface8X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.ScaledReferenceSurface8X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.ScaledReferenceSurface4X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.ScaledReferenceSurface4X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VP9SegmentationMapStreamInBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VP9SegmentationMapStreamInBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VP9SegmentationMapStreamOutBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VP9SegmentationMapStreamOutBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 #endif
 #if GFX_VER >= 12
-      vdenc_buf.VDEncTileRowStoreBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncTileRowStoreBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VDEncCumulativeCUCountStreamOutSurface.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncCumulativeCUCountStreamOutSurface.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VDEncPaletteModeStreamOutSurface.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncPaletteModeStreamOutSurface.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 #endif
@@ -743,7 +1013,8 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
 
    pic_type = frame_info->pStdPictureInfo->primary_pic_type;
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_CONST_QPT_STATE), qpt) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_CONST_QPT_STATE), qpt)
+   {
       if (pic_type == STD_VIDEO_H264_PICTURE_TYPE_IDR || pic_type == STD_VIDEO_H264_PICTURE_TYPE_I) {
          for (uint32_t i = 0; i < 42; i++) {
             qpt.QPLambdaArrayIndex[i] = vdenc_const_qp_lambda[i];
@@ -769,7 +1040,8 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       }
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MFX_AVC_IMG_STATE), avc_img) {
+   anv_batch_emit(&cmd->batch, GENX(MFX_AVC_IMG_STATE), avc_img)
+   {
       avc_img.FrameWidth = sps->pic_width_in_mbs_minus1;
       avc_img.FrameHeight = sps->pic_height_in_map_units_minus1;
       avc_img.FrameSize = (avc_img.FrameWidth + 1) * (avc_img.FrameHeight + 1);
@@ -824,11 +1096,12 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       avc_img.Log2MaxPicOrderCountLSB = sps->log2_max_pic_order_cnt_lsb_minus4;
    }
 
-   uint8_t     mode_cost[12];
-   uint8_t     mv_cost[8];
-   uint8_t     hme_mv_cost[8];
+   uint8_t mode_cost[12];
+   uint8_t mv_cost[8];
+   uint8_t hme_mv_cost[8];
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_IMG_STATE), vdenc_img) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_IMG_STATE), vdenc_img)
+   {
       uint32_t slice_qp = 0;
       for (uint32_t slice_id = 0; slice_id < frame_info->naluSliceEntryCount; slice_id++) {
          const VkVideoEncodeH264NaluSliceInfoKHR *nalu = &frame_info->pNaluSliceEntries[slice_id];
@@ -942,27 +1215,31 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    if (pps->flags.pic_scaling_matrix_present_flag) {
       /* TODO. */
       assert(0);
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.DWordLength = 16;
          qm.AVC = AVC_4x4_Intra_MATRIX;
          for (unsigned m = 0; m < 3; m++)
             for (unsigned q = 0; q < 16; q++)
                qm.ForwardQuantizerMatrix[m * 16 + q] = pps->pScalingLists->ScalingList4x4[m][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.DWordLength = 16;
          qm.AVC = AVC_4x4_Inter_MATRIX;
          for (unsigned m = 0; m < 3; m++)
             for (unsigned q = 0; q < 16; q++)
                qm.ForwardQuantizerMatrix[m * 16 + q] = pps->pScalingLists->ScalingList4x4[m + 3][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.DWordLength = 16;
          qm.AVC = AVC_8x8_Intra_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             qm.ForwardQuantizerMatrix[q] = pps->pScalingLists->ScalingList8x8[0][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.DWordLength = 16;
          qm.AVC = AVC_8x8_Inter_MATRIX;
          for (unsigned q = 0; q < 64; q++)
@@ -971,49 +1248,57 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    } else if (sps->flags.seq_scaling_matrix_present_flag) {
       /* TODO. */
       assert(0);
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.DWordLength = 16;
          qm.AVC = AVC_4x4_Intra_MATRIX;
          for (unsigned m = 0; m < 3; m++)
             for (unsigned q = 0; q < 16; q++)
                qm.ForwardQuantizerMatrix[m * 16 + q] = sps->pScalingLists->ScalingList4x4[m][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.DWordLength = 16;
          qm.AVC = AVC_4x4_Inter_MATRIX;
          for (unsigned m = 0; m < 3; m++)
             for (unsigned q = 0; q < 16; q++)
                qm.ForwardQuantizerMatrix[m * 16 + q] = sps->pScalingLists->ScalingList4x4[m + 3][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.DWordLength = 16;
          qm.AVC = AVC_8x8_Intra_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             qm.ForwardQuantizerMatrix[q] = sps->pScalingLists->ScalingList8x8[0][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.DWordLength = 16;
          qm.AVC = AVC_8x8_Inter_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             qm.ForwardQuantizerMatrix[q] = sps->pScalingLists->ScalingList8x8[3][q];
       }
    } else {
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.AVC = AVC_4x4_Intra_MATRIX;
          for (unsigned q = 0; q < 3 * 16; q++)
             qm.ForwardQuantizerMatrix[q] = 0x10;
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.AVC = AVC_4x4_Inter_MATRIX;
          for (unsigned q = 0; q < 3 * 16; q++)
             qm.ForwardQuantizerMatrix[q] = 0x10;
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.AVC = AVC_8x8_Intra_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             qm.ForwardQuantizerMatrix[q] = 0x10;
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.AVC = AVC_8x8_Inter_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             qm.ForwardQuantizerMatrix[q] = 0x10;
@@ -1023,24 +1308,28 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    if (pps->flags.pic_scaling_matrix_present_flag) {
       /* TODO. */
       assert(0);
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_4x4_Intra_MATRIX;
          for (unsigned m = 0; m < 3; m++)
             for (unsigned q = 0; q < 16; q++)
                fqm.QuantizerMatrix8x8[m * 16 + q] = pps->pScalingLists->ScalingList4x4[m][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_4x4_Inter_MATRIX;
          for (unsigned m = 0; m < 3; m++)
             for (unsigned q = 0; q < 16; q++)
                fqm.QuantizerMatrix8x8[m * 16 + q] = pps->pScalingLists->ScalingList4x4[m + 3][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_8x8_Intra_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             fqm.QuantizerMatrix8x8[q] = pps->pScalingLists->ScalingList8x8[0][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_8x8_Inter_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             fqm.QuantizerMatrix8x8[q] = pps->pScalingLists->ScalingList8x8[3][q];
@@ -1048,48 +1337,56 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    } else if (sps->flags.seq_scaling_matrix_present_flag) {
       /* TODO. */
       assert(0);
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_4x4_Intra_MATRIX;
          for (unsigned m = 0; m < 3; m++)
             for (unsigned q = 0; q < 16; q++)
                fqm.QuantizerMatrix8x8[m * 16 + q] = sps->pScalingLists->ScalingList4x4[m][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_4x4_Inter_MATRIX;
          for (unsigned m = 0; m < 3; m++)
             for (unsigned q = 0; q < 16; q++)
                fqm.QuantizerMatrix8x8[m * 16 + q] = sps->pScalingLists->ScalingList4x4[m + 3][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_8x8_Intra_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             fqm.QuantizerMatrix8x8[q] = sps->pScalingLists->ScalingList8x8[0][q];
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_8x8_Inter_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             fqm.QuantizerMatrix8x8[q] = sps->pScalingLists->ScalingList8x8[3][q];
       }
    } else {
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_4x4_Intra_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             if (q % 2 == 1)
-              fqm.QuantizerMatrix8x8[q] = 0x10;
+               fqm.QuantizerMatrix8x8[q] = 0x10;
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_4x4_Inter_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             if (q % 2 == 1)
-              fqm.QuantizerMatrix8x8[q] = 0x10;
+               fqm.QuantizerMatrix8x8[q] = 0x10;
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_8x8_Intra_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             if (q % 2 == 1)
                fqm.QuantizerMatrix8x8[q] = 0x10;
       }
-      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_FQM_STATE), fqm)
+      {
          fqm.AVC = AVC_8x8_Inter_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             if (q % 2 == 1)
@@ -1110,7 +1407,8 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
          next_slice_header = slice_header + 1;
 
       if (slice_type != STD_VIDEO_H264_SLICE_TYPE_I) {
-         anv_batch_emit(&cmd->batch, GENX(MFX_AVC_REF_IDX_STATE), ref) {
+         anv_batch_emit(&cmd->batch, GENX(MFX_AVC_REF_IDX_STATE), ref)
+         {
             ref.ReferencePictureListSelect = 0;
 
             for (uint32_t i = 0; i < ref_list_info->num_ref_idx_l0_active_minus1 + 1; i++) {
@@ -1121,7 +1419,8 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       }
 
       if (slice_type == STD_VIDEO_H264_SLICE_TYPE_B) {
-         anv_batch_emit(&cmd->batch, GENX(MFX_AVC_REF_IDX_STATE), ref) {
+         anv_batch_emit(&cmd->batch, GENX(MFX_AVC_REF_IDX_STATE), ref)
+         {
             ref.ReferencePictureListSelect = 1;
 
             for (uint32_t i = 0; i < ref_list_info->num_ref_idx_l1_active_minus1 + 1; i++) {
@@ -1134,23 +1433,27 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       if (pps->flags.weighted_pred_flag && slice_type == STD_VIDEO_H265_SLICE_TYPE_P) {
          /* TODO. */
          assert(0);
-         anv_batch_emit(&cmd->batch, GENX(MFX_AVC_WEIGHTOFFSET_STATE), w) {
+         anv_batch_emit(&cmd->batch, GENX(MFX_AVC_WEIGHTOFFSET_STATE), w)
+         {
          }
       }
 
       if (pps->flags.weighted_pred_flag && slice_type == STD_VIDEO_H265_SLICE_TYPE_B) {
          /* TODO. */
          assert(0);
-         anv_batch_emit(&cmd->batch, GENX(MFX_AVC_WEIGHTOFFSET_STATE), w) {
+         anv_batch_emit(&cmd->batch, GENX(MFX_AVC_WEIGHTOFFSET_STATE), w)
+         {
          }
       }
 
-      const StdVideoEncodeH264WeightTable*      weight_table =  slice_header->pWeightTable;
+      const StdVideoEncodeH264WeightTable *weight_table = slice_header->pWeightTable;
 
       unsigned w_in_mb = align(src_img->vk.extent.width, ANV_MB_WIDTH) / ANV_MB_WIDTH;
       unsigned h_in_mb = align(src_img->vk.extent.height, ANV_MB_HEIGHT) / ANV_MB_HEIGHT;
 
-      uint8_t slice_header_data[256] = { 0, };
+      uint8_t slice_header_data[256] = {
+         0,
+      };
       size_t slice_header_data_len_in_bytes = 0;
       vk_video_encode_h264_slice_header(frame_info->pStdPictureInfo,
                                         sps,
@@ -1161,7 +1464,8 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
                                         &slice_header_data);
       uint32_t slice_header_data_len_in_bits = slice_header_data_len_in_bytes * 8;
 
-      anv_batch_emit(&cmd->batch, GENX(MFX_AVC_SLICE_STATE), avc_slice) {
+      anv_batch_emit(&cmd->batch, GENX(MFX_AVC_SLICE_STATE), avc_slice)
+      {
          avc_slice.SliceType = slice_type;
 
          if (slice_type != STD_VIDEO_H264_SLICE_TYPE_I && weight_table) {
@@ -1173,7 +1477,9 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
             slice_type == STD_VIDEO_H264_SLICE_TYPE_I ? 0 : ref_list_info->num_ref_idx_l0_active_minus1 + 1;
          avc_slice.NumberofReferencePicturesinInterpredictionList1 =
             (slice_type == STD_VIDEO_H264_SLICE_TYPE_I ||
-             slice_type == STD_VIDEO_H264_SLICE_TYPE_P) ? 0 : ref_list_info->num_ref_idx_l1_active_minus1 + 1;
+             slice_type == STD_VIDEO_H264_SLICE_TYPE_P)
+               ? 0
+               : ref_list_info->num_ref_idx_l1_active_minus1 + 1;
 
          avc_slice.SliceAlphaC0OffsetDiv2 = slice_header->slice_alpha_c0_offset_div2 & 0x7;
          avc_slice.SliceBetaOffsetDiv2 = slice_header->slice_beta_offset_div2 & 0x7;
@@ -1232,13 +1538,15 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       uint32_t *dw;
 
       /* Insert zero slice data */
-      unsigned int insert_zero[] = { 0, };
+      unsigned int insert_zero[] = {
+         0,
+      };
       length_in_dw = 1;
       data_bits_in_last_dw = 8;
 
       dw = anv_batch_emitn(&cmd->batch, length_in_dw + 2, GENX(MFX_PAK_INSERT_OBJECT),
-            .DataBitsInLastDW = data_bits_in_last_dw > 0 ? data_bits_in_last_dw : 32,
-            .HeaderLengthExcludedFromSize =  ACCUMULATE);
+                           .DataBitsInLastDW = data_bits_in_last_dw > 0 ? data_bits_in_last_dw : 32,
+                           .HeaderLengthExcludedFromSize = ACCUMULATE);
 
       memcpy(dw + 2, insert_zero, length_in_dw * 4);
 
@@ -1248,21 +1556,22 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       data_bits_in_last_dw = slice_header_data_len_in_bits & 0x1f;
 
       dw = anv_batch_emitn(&cmd->batch, length_in_dw + 2, GENX(MFX_PAK_INSERT_OBJECT),
-               .LastHeader = true,
-               .DataBitsInLastDW = data_bits_in_last_dw > 0 ? data_bits_in_last_dw : 32,
-               .SliceHeaderIndicator = true,
-               .HeaderLengthExcludedFromSize =  ACCUMULATE);
+                           .LastHeader = true,
+                           .DataBitsInLastDW = data_bits_in_last_dw > 0 ? data_bits_in_last_dw : 32,
+                           .SliceHeaderIndicator = true,
+                           .HeaderLengthExcludedFromSize = ACCUMULATE);
 
       memcpy(dw + 2, slice_header_data + 1, length_in_dw * 4);
 
-      anv_batch_emit(&cmd->batch, GENX(VDENC_WEIGHTSOFFSETS_STATE), vdenc_offsets) {
+      anv_batch_emit(&cmd->batch, GENX(VDENC_WEIGHTSOFFSETS_STATE), vdenc_offsets)
+      {
          vdenc_offsets.WeightsForwardReference0 = 1;
          vdenc_offsets.WeightsForwardReference1 = 1;
          vdenc_offsets.WeightsForwardReference2 = 1;
-
       }
 
-      anv_batch_emit(&cmd->batch, GENX(VDENC_WALKER_STATE), vdenc_walker) {
+      anv_batch_emit(&cmd->batch, GENX(VDENC_WALKER_STATE), vdenc_walker)
+      {
          vdenc_walker.NextSliceMBStartYPosition = h_in_mb;
          vdenc_walker.Log2WeightDenominatorLuma = weight_table ? weight_table->luma_log2_weight_denom : 0;
 #if GFX_VER >= 12
@@ -1270,7 +1579,8 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
 #endif
       }
 
-      anv_batch_emit(&cmd->batch, GENX(VD_PIPELINE_FLUSH), flush) {
+      anv_batch_emit(&cmd->batch, GENX(VD_PIPELINE_FLUSH), flush)
+      {
          flush.MFXPipelineDone = true;
          flush.VDENCPipelineDone = true;
          flush.VDCommandMessageParserDone = true;
@@ -1278,28 +1588,27 @@ anv_h264_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       }
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MI_FLUSH_DW), flush) {
+   anv_batch_emit(&cmd->batch, GENX(MI_FLUSH_DW), flush)
+   {
       flush.DWordLength = 2;
       flush.VideoPipelineCacheInvalidate = 1;
    };
-
 }
 
 static uint8_t
 anv_h265_get_ref_poc(const VkVideoEncodeInfoKHR *enc_info,
-                     const StdVideoEncodeH265ReferenceListsInfo* ref_lists,
+                     const StdVideoEncodeH265ReferenceListsInfo *ref_lists,
                      const bool l0,
                      const uint8_t slot_num,
                      bool *long_term)
 {
    uint8_t ref_poc = 0xff;
-   unsigned ref_cnt = l0 ? ref_lists->num_ref_idx_l0_active_minus1 + 1 :
-                           ref_lists->num_ref_idx_l1_active_minus1 + 1;
+   unsigned ref_cnt = l0 ? ref_lists->num_ref_idx_l0_active_minus1 + 1 : ref_lists->num_ref_idx_l1_active_minus1 + 1;
 
    for (unsigned i = 0; i < ref_cnt; i++) {
       const VkVideoReferenceSlotInfoKHR ref_slot_info = enc_info->pReferenceSlots[i];
       const VkVideoEncodeH265DpbSlotInfoKHR *dpb =
-            vk_find_struct_const(ref_slot_info.pNext, VIDEO_ENCODE_H265_DPB_SLOT_INFO_KHR);
+         vk_find_struct_const(ref_slot_info.pNext, VIDEO_ENCODE_H265_DPB_SLOT_INFO_KHR);
 
       if (!dpb)
          return ref_poc;
@@ -1327,14 +1636,13 @@ scaling_list(struct anv_cmd_buffer *cmd_buffer,
             if (size == 3 && color > 0)
                continue;
 
-            anv_batch_emit(&cmd_buffer->batch, GENX(HCP_QM_STATE), qm) {
+            anv_batch_emit(&cmd_buffer->batch, GENX(HCP_QM_STATE), qm)
+            {
                qm.SizeID = size;
                qm.PredictionType = pred;
                qm.ColorComponent = color;
 
-               qm.DCCoefficient = size > 1 ?
-                  (size == 2 ? scaling_list->ScalingListDCCoef16x16[3 * pred + color] :
-                               scaling_list->ScalingListDCCoef32x32[pred]) : 0;
+               qm.DCCoefficient = size > 1 ? (size == 2 ? scaling_list->ScalingListDCCoef16x16[3 * pred + color] : scaling_list->ScalingListDCCoef32x32[pred]) : 0;
 
                if (size == 0) {
                   for (uint8_t i = 0; i < 4; i++)
@@ -1367,23 +1675,22 @@ static uint16_t
 lcu_max_bits_size_allowed(const StdVideoH265SequenceParameterSet *sps)
 {
    uint16_t log2_max_coding_block_size =
-         sps->log2_diff_max_min_luma_coding_block_size +
-         sps->log2_min_luma_coding_block_size_minus3 + 3;
+      sps->log2_diff_max_min_luma_coding_block_size +
+      sps->log2_min_luma_coding_block_size_minus3 + 3;
    uint32_t raw_ctu_bits = (1 << (2 * log2_max_coding_block_size));
 
-   switch (sps->chroma_format_idc)
-   {
+   switch (sps->chroma_format_idc) {
    case 1:
-       raw_ctu_bits = raw_ctu_bits * 3 / 2;
-       break;
+      raw_ctu_bits = raw_ctu_bits * 3 / 2;
+      break;
    case 2:
-       raw_ctu_bits = raw_ctu_bits * 2;
-       break;
+      raw_ctu_bits = raw_ctu_bits * 2;
+      break;
    case 3:
-       raw_ctu_bits = raw_ctu_bits * 3;
-       break;
+      raw_ctu_bits = raw_ctu_bits * 3;
+      break;
    default:
-       break;
+      break;
    };
 
    raw_ctu_bits = raw_ctu_bits * (sps->bit_depth_luma_minus8 + 8);
@@ -1423,62 +1730,70 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    }
 
    const struct anv_image *base_ref_img = base_ref_iv->image;
-   uint8_t dpb_idx[ANV_VIDEO_H265_MAX_NUM_REF_FRAME] = { 0,};
+   uint8_t dpb_idx[ANV_VIDEO_H265_MAX_NUM_REF_FRAME] = {
+      0,
+   };
 
-   anv_batch_emit(&cmd->batch, GENX(MI_FLUSH_DW), flush) {
+   anv_batch_emit(&cmd->batch, GENX(MI_FLUSH_DW), flush)
+   {
       flush.VideoPipelineCacheInvalidate = 1;
    };
 
-
-   anv_batch_emit(&cmd->batch, GENX(MI_FORCE_WAKEUP), wake) {
+   anv_batch_emit(&cmd->batch, GENX(MI_FORCE_WAKEUP), wake)
+   {
       wake.MFXPowerWellControl = 1;
       wake.HEVCPowerWellControl = 1;
       wake.MaskBits = 768;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_CONTROL_STATE), v) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_CONTROL_STATE), v)
+   {
       v.VdencInitialization = true;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(VD_CONTROL_STATE), v) {
+   anv_batch_emit(&cmd->batch, GENX(VD_CONTROL_STATE), v)
+   {
       v.PipelineInitialization = true;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(HCP_PIPE_MODE_SELECT), sel) {
+   anv_batch_emit(&cmd->batch, GENX(HCP_PIPE_MODE_SELECT), sel)
+   {
       sel.CodecSelect = Encode;
       sel.CodecStandardSelect = HEVC;
       sel.VDEncMode = VM_VDEncMode;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 
-
    for (uint32_t i = 0; i < 3; i++) {
-      anv_batch_emit(&cmd->batch, GENX(HCP_SURFACE_STATE), ss) {
+      anv_batch_emit(&cmd->batch, GENX(HCP_SURFACE_STATE), ss)
+      {
          struct anv_image *img_ = NULL;
 
-         switch(i) {
-            case 0:
-               img_ = (struct anv_image *) src_img;
-               ss.SurfaceID = HCP_SourceInputPicture;
-               break;
-            case 1:
-               //img_ = (struct anv_image *) src_img;
-               img_ = (struct anv_image *) base_ref_img;
-               ss.SurfaceID = HCP_CurrentDecodedPicture;
-               break;
-            case 2:
-               img_ = (struct anv_image *) base_ref_img;
-               ss.SurfaceID = HCP_ReferencePicture;
-               break;
-            default:
-               assert(0);
+         switch (i) {
+         case 0:
+            img_ = (struct anv_image *)src_img;
+            ss.SurfaceID = HCP_SourceInputPicture;
+            break;
+         case 1:
+            // img_ = (struct anv_image *) src_img;
+            img_ = (struct anv_image *)base_ref_img;
+            ss.SurfaceID = HCP_CurrentDecodedPicture;
+            break;
+         case 2:
+            img_ = (struct anv_image *)base_ref_img;
+            ss.SurfaceID = HCP_ReferencePicture;
+            break;
+         default:
+            assert(0);
          }
 
          ss.SurfacePitch = img_->planes[0].primary_surface.isl.row_pitch_B - 1;
@@ -1490,98 +1805,90 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       }
    }
 
-   anv_batch_emit(&cmd->batch, GENX(HCP_PIPE_BUF_ADDR_STATE), buf) {
+   anv_batch_emit(&cmd->batch, GENX(HCP_PIPE_BUF_ADDR_STATE), buf)
+   {
       buf.DecodedPictureAddress =
          anv_image_address(base_ref_img, &base_ref_img->planes[0].primary_surface.memory_range);
 
-      buf.DecodedPictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DecodedPictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.DecodedPictureAddress.bo, 0),
       };
 
-      buf.DeblockingFilterLineBufferAddress = (struct anv_address) {
+      buf.DeblockingFilterLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_LINE].offset};
 
-      buf.DeblockingFilterLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockingFilterLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.DeblockingFilterLineBufferAddress.bo, 0),
       };
 
-      buf.DeblockingFilterTileLineBufferAddress = (struct anv_address) {
+      buf.DeblockingFilterTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_LINE].offset};
 
-      buf.DeblockingFilterTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockingFilterTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.DeblockingFilterTileLineBufferAddress.bo, 0),
       };
 
-      buf.DeblockingFilterTileColumnBufferAddress = (struct anv_address) {
+      buf.DeblockingFilterTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_COLUMN].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_COLUMN].offset};
 
-      buf.DeblockingFilterTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockingFilterTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.DeblockingFilterTileColumnBufferAddress.bo, 0),
       };
 
-      buf.MetadataLineBufferAddress = (struct anv_address) {
+      buf.MetadataLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_METADATA_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_METADATA_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_METADATA_LINE].offset};
 
-      buf.MetadataLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MetadataLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.MetadataLineBufferAddress.bo, 0),
       };
 
-      buf.MetadataTileLineBufferAddress = (struct anv_address) {
+      buf.MetadataTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_LINE].offset};
 
-      buf.MetadataTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MetadataTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.MetadataTileLineBufferAddress.bo, 0),
       };
 
-      buf.MetadataTileColumnBufferAddress = (struct anv_address) {
+      buf.MetadataTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_COLUMN].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_COLUMN].offset};
 
-      buf.MetadataTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MetadataTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.MetadataTileColumnBufferAddress.bo, 0),
       };
 
-      buf.SAOLineBufferAddress = (struct anv_address) {
+      buf.SAOLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_SAO_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_SAO_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_SAO_LINE].offset};
 
-      buf.SAOLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.SAOLineBufferAddress.bo, 0),
       };
 
-      buf.SAOTileLineBufferAddress = (struct anv_address) {
+      buf.SAOTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_LINE].offset};
 
-      buf.SAOTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.SAOTileLineBufferAddress.bo, 0),
       };
 
-      buf.SAOTileColumnBufferAddress = (struct anv_address) {
+      buf.SAOTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_COLUMN].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_COLUMN].offset};
 
-      buf.SAOTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.SAOTileColumnBufferAddress.bo, 0),
       };
 
       buf.CurrentMVTemporalBufferAddress = anv_image_address(src_img, &src_img->vid_dmv_top_surface);
 
-      buf.CurrentMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CurrentMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.CurrentMVTemporalBufferAddress.bo, 0),
       };
 
@@ -1597,25 +1904,25 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
             anv_image_address(ref_iv->image, &ref_iv->image->planes[0].primary_surface.memory_range);
       }
 
-      buf.ReferencePictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.ReferencePictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
       buf.OriginalUncompressedPictureSourceAddress =
          anv_image_address(src_img, &src_img->planes[0].primary_surface.memory_range);
-      buf.OriginalUncompressedPictureSourceMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.OriginalUncompressedPictureSourceMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.OriginalUncompressedPictureSourceAddress.bo, 0),
       };
 
-      buf.StreamOutDataDestinationMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.StreamOutDataDestinationMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      buf.DecodedPictureStatusBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DecodedPictureStatusBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      buf.LCUILDBStreamOutBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.LCUILDBStreamOutBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
@@ -1627,87 +1934,87 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
             anv_image_address(ref_iv->image, &ref_iv->image->vid_dmv_top_surface);
       }
 
-      buf.CollocatedMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CollocatedMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.CollocatedMVTemporalBufferAddress[0].bo, 0),
       };
 
-      buf.VP9ProbabilityBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9ProbabilityBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      buf.VP9SegmentIDBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9SegmentIDBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      buf.VP9HVDLineRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9HVDLineRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      buf.VP9HVDTileRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9HVDTileRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      buf.SAOStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      buf.FrameStatisticsStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.FrameStatisticsStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      buf.SSESourcePixelRowStoreBufferBaseAddress = (struct anv_address) {
+      buf.SSESourcePixelRowStoreBufferBaseAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_SSE_SRC_PIX_ROW_STORE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_SSE_SRC_PIX_ROW_STORE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_SSE_SRC_PIX_ROW_STORE].offset};
 
-      buf.SSESourcePixelRowStoreBufferMemoryAddressAttributesReadWrite = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SSESourcePixelRowStoreBufferMemoryAddressAttributesReadWrite = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, buf.SSESourcePixelRowStoreBufferBaseAddress.bo, 0),
       };
 
-      buf.HCPScalabilitySliceStateBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.HCPScalabilitySliceStateBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      buf.HCPScalabilityCABACDecodedSyntaxElementsBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.HCPScalabilityCABACDecodedSyntaxElementsBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      buf.MVUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MVUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      buf.IntraPredictionUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.IntraPredictionUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      buf.IntraPredictionLeftReconColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.IntraPredictionLeftReconColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
    }
 
-   anv_batch_emit(&cmd->batch, GENX(HCP_IND_OBJ_BASE_ADDR_STATE), indirect) {
-      indirect.HCPIndirectBitstreamObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+   anv_batch_emit(&cmd->batch, GENX(HCP_IND_OBJ_BASE_ADDR_STATE), indirect)
+   {
+      indirect.HCPIndirectBitstreamObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      indirect.HCPIndirectCUObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPIndirectCUObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
       indirect.HCPPAKBSEObjectBaseAddress =
-            anv_address_add(dst_buffer->address,  align(enc_info->dstBufferOffset, 4096));
-      indirect.HCPPAKBSEObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         anv_address_add(dst_buffer->address, align(enc_info->dstBufferOffset, 4096));
+      indirect.HCPPAKBSEObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, indirect.HCPPAKBSEObjectBaseAddress.bo, 0),
       };
 
-      indirect.HCPVP9PAKCompressedHeaderSyntaxStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKCompressedHeaderSyntaxStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      indirect.HCPVP9PAKProbabilityCounterStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKProbabilityCounterStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      indirect.HCPVP9PAKProbabilityDeltasStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKProbabilityDeltasStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      indirect.HCPVP9PAKTileRecordStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKTileRecordStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      indirect.HCPVP9PAKCULevelStatisticStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKCULevelStatisticStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
    }
@@ -1723,7 +2030,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    } else {
       for (uint8_t size = 0; size < 4; size++) {
          for (uint8_t pred = 0; pred < 2; pred++) {
-            anv_batch_emit(&cmd->batch, GENX(HCP_FQM_STATE), fqm) {
+            anv_batch_emit(&cmd->batch, GENX(HCP_FQM_STATE), fqm)
+            {
                fqm.SizeID = size;
                fqm.IntraInter = pred;
                fqm.ColorComponent = 0;
@@ -1755,7 +2063,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
                if (size == 3 && color > 0)
                   continue;
 
-               anv_batch_emit(&cmd->batch, GENX(HCP_QM_STATE), qm) {
+               anv_batch_emit(&cmd->batch, GENX(HCP_QM_STATE), qm)
+               {
                   qm.SizeID = size;
                   qm.PredictionType = pred;
                   qm.ColorComponent = color;
@@ -1770,8 +2079,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       }
    }
 
-
-   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_MODE_SELECT), vdenc_pipe_mode) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_MODE_SELECT), vdenc_pipe_mode)
+   {
       vdenc_pipe_mode.StandardSelect = SS_HEVC;
       vdenc_pipe_mode.PAKChromaSubSamplingType = _420;
       vdenc_pipe_mode.HMERegionPrefetchEnable = !vdenc_pipe_mode.TLBPrefetchEnable;
@@ -1787,7 +2096,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       vdenc_pipe_mode.PrefetchOffsetforSource = 4;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_SRC_SURFACE_STATE), vdenc_surface) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_SRC_SURFACE_STATE), vdenc_surface)
+   {
       vdenc_surface.SurfaceState.Width = src_img->vk.extent.width - 1;
       vdenc_surface.SurfaceState.Height = src_img->vk.extent.height - 1;
       vdenc_surface.SurfaceState.SurfaceFormat = VDENC_PLANAR_420_8;
@@ -1796,12 +2106,13 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       vdenc_surface.SurfaceState.TiledSurface = src_img->planes[0].primary_surface.isl.tiling != ISL_TILING_LINEAR;
       vdenc_surface.SurfaceState.SurfacePitch = src_img->planes[0].primary_surface.isl.row_pitch_B - 1;
       vdenc_surface.SurfaceState.YOffsetforUCb = src_img->planes[1].primary_surface.memory_range.offset /
-         src_img->planes[0].primary_surface.isl.row_pitch_B;
+                                                 src_img->planes[0].primary_surface.isl.row_pitch_B;
       vdenc_surface.SurfaceState.YOffsetforVCr = src_img->planes[1].primary_surface.memory_range.offset /
-         src_img->planes[0].primary_surface.isl.row_pitch_B;
+                                                 src_img->planes[0].primary_surface.isl.row_pitch_B;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_REF_SURFACE_STATE), vdenc_surface) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_REF_SURFACE_STATE), vdenc_surface)
+   {
       vdenc_surface.SurfaceState.Width = base_ref_img->vk.extent.width - 1;
       vdenc_surface.SurfaceState.Height = base_ref_img->vk.extent.height - 1;
       vdenc_surface.SurfaceState.SurfaceFormat = VDENC_PLANAR_420_8;
@@ -1810,117 +2121,121 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       vdenc_surface.SurfaceState.TileWalk = TW_YMAJOR;
       vdenc_surface.SurfaceState.TiledSurface = base_ref_img->planes[0].primary_surface.isl.tiling != ISL_TILING_LINEAR;
       vdenc_surface.SurfaceState.YOffsetforUCb = base_ref_img->planes[1].primary_surface.memory_range.offset /
-         base_ref_img->planes[0].primary_surface.isl.row_pitch_B;
+                                                 base_ref_img->planes[0].primary_surface.isl.row_pitch_B;
       vdenc_surface.SurfaceState.YOffsetforVCr = base_ref_img->planes[1].primary_surface.memory_range.offset /
-         base_ref_img->planes[0].primary_surface.isl.row_pitch_B;
+                                                 base_ref_img->planes[0].primary_surface.isl.row_pitch_B;
    }
 
    /* TODO. add a cmd for VDENC_DS_REF_SURFACE_STATE */
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_BUF_ADDR_STATE), vdenc_buf) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_PIPE_BUF_ADDR_STATE), vdenc_buf)
+   {
       /* TODO. add DSFWDREF and FWDREF */
-      vdenc_buf.DSFWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.DSFWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      vdenc_buf.DSFWDREF1.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.DSFWDREF1.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
       vdenc_buf.OriginalUncompressedPicture.Address =
          anv_image_address(src_img, &src_img->planes[0].primary_surface.memory_range);
-      vdenc_buf.OriginalUncompressedPicture.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.OriginalUncompressedPicture.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, vdenc_buf.OriginalUncompressedPicture.Address.bo, 0),
       };
 
-      vdenc_buf.StreamInDataPicture.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.StreamInDataPicture.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      vdenc_buf.RowStoreScratchBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.RowStoreScratchBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      const struct anv_image_view *ref_iv[3] = { 0, };
+      const struct anv_image_view *ref_iv[3] = {
+         0,
+      };
 
       for (unsigned i = 0; i < enc_info->referenceSlotCount && i < 3; i++)
          ref_iv[i] = anv_image_view_from_handle(enc_info->pReferenceSlots[i].pPictureResource->imageViewBinding);
 
       if (ref_iv[0]) {
          vdenc_buf.ColocatedMVReadBuffer.Address =
-               anv_image_address(ref_iv[0]->image, &ref_iv[0]->image->vid_dmv_top_surface);
+            anv_image_address(ref_iv[0]->image, &ref_iv[0]->image->vid_dmv_top_surface);
          vdenc_buf.FWDREF0.Address =
-               anv_image_address(ref_iv[0]->image, &ref_iv[0]->image->planes[0].primary_surface.memory_range);
+            anv_image_address(ref_iv[0]->image, &ref_iv[0]->image->planes[0].primary_surface.memory_range);
       }
 
-      vdenc_buf.ColocatedMVReadBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.ColocatedMVReadBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, vdenc_buf.ColocatedMVReadBuffer.Address.bo, 0),
       };
 
-      vdenc_buf.FWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.FWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, vdenc_buf.FWDREF0.Address.bo, 0),
       };
 
       if (ref_iv[1])
          vdenc_buf.FWDREF1.Address =
-               anv_image_address(ref_iv[1]->image, &ref_iv[1]->image->planes[0].primary_surface.memory_range);
+            anv_image_address(ref_iv[1]->image, &ref_iv[1]->image->planes[0].primary_surface.memory_range);
 
-      vdenc_buf.FWDREF1.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.FWDREF1.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, vdenc_buf.FWDREF1.Address.bo, 0),
       };
 
       if (ref_iv[2])
          vdenc_buf.FWDREF2.Address =
-               anv_image_address(ref_iv[2]->image, &ref_iv[2]->image->planes[0].primary_surface.memory_range);
+            anv_image_address(ref_iv[2]->image, &ref_iv[2]->image->planes[0].primary_surface.memory_range);
 
-      vdenc_buf.FWDREF2.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.FWDREF2.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, vdenc_buf.FWDREF2.Address.bo, 0),
       };
 
-      vdenc_buf.BWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.BWDREF0.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      vdenc_buf.VDEncStatisticsStreamOut.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncStatisticsStreamOut.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
 
-      vdenc_buf.DSFWDREF04X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.DSFWDREF04X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.DSFWDREF14X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.DSFWDREF14X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VDEncCURecordStreamOutBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncCURecordStreamOutBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VDEncLCUPAK_OBJ_CMDBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncLCUPAK_OBJ_CMDBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.ScaledReferenceSurface8X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.ScaledReferenceSurface8X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.ScaledReferenceSurface4X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.ScaledReferenceSurface4X.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VP9SegmentationMapStreamInBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VP9SegmentationMapStreamInBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VP9SegmentationMapStreamOutBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VP9SegmentationMapStreamOutBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VDEncTileRowStoreBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncTileRowStoreBuffer.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VDEncCumulativeCUCountStreamOutSurface.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncCumulativeCUCountStreamOutSurface.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
-      vdenc_buf.VDEncPaletteModeStreamOutSurface.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)) {
+      vdenc_buf.VDEncPaletteModeStreamOutSurface.PictureFields = (struct GENX(VDENC_SURFACE_CONTROL_BITS)){
          .MOCS = anv_mocs(cmd->device, NULL, 0),
       };
    }
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_CMD1), cmd1) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_CMD1), cmd1)
+   {
       /* Magic numbers taken from media-driver */
       cmd1.Values[0] = 0x5030200;
       cmd1.Values[1] = 0xb090806;
@@ -1977,7 +2292,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    uint32_t width_in_pix = frame_width_in_min_cb << (sps->log2_min_luma_coding_block_size_minus3 + 3);
    uint32_t height_in_pix = frame_height_in_min_cb << (sps->log2_min_luma_coding_block_size_minus3 + 3);
 
-   anv_batch_emit(&cmd->batch, GENX(HCP_PIC_STATE), pic) {
+   anv_batch_emit(&cmd->batch, GENX(HCP_PIC_STATE), pic)
+   {
       pic.FrameWidthInMinimumCodingBlockSize = frame_width_in_min_cb - 1;
       pic.FrameHeightInMinimumCodingBlockSize = frame_height_in_min_cb - 1;
       pic.TransformSkipEnable = pps->flags.transform_skip_enabled_flag;
@@ -2000,14 +2316,15 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
          if (nalu) {
             slice_header = nalu->pStdSliceSegmentHeader;
             break;
-        }
+         }
       }
 
       pic.CollocatedPictureIsISlice = false;
       pic.CurrentPictureIsISlice = false;
 
       pic.SampleAdaptiveOffsetEnable = sps->flags.sample_adaptive_offset_enabled_flag ? slice_header->flags.slice_sao_chroma_flag ||
-         slice_header->flags.slice_sao_luma_flag : 0;
+                                                                                           slice_header->flags.slice_sao_luma_flag
+                                                                                      : 0;
       pic.PCMEnable = sps->flags.pcm_enabled_flag;
       pic.CUQPDeltaEnable = pps->flags.cu_qp_delta_enabled_flag;
       pic.MaxDQPDepth = pps->diff_cu_qp_delta_depth;
@@ -2052,7 +2369,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       pic.SSEEnable = true;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(VDENC_CMD2), cmd2) {
+   anv_batch_emit(&cmd->batch, GENX(VDENC_CMD2), cmd2)
+   {
       /* Magic numbers taken from media-driver */
       cmd2.Values9 = (cmd2.Values9 & 0xffff) | 0x43840000;
       cmd2.Values12 = 0xffffffff;
@@ -2070,8 +2388,7 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       cmd2.FrameHeightInPixelsMinusOne = height_in_pix - 1;
       cmd2.PictureType = anv_vdenc_h265_picture_type(frame_info->pStdPictureInfo->pic_type);
       cmd2.TemporalMVPEnableFlag =
-            anv_vdenc_h265_picture_type(frame_info->pStdPictureInfo->pic_type) == 0 ?
-            0 : sps->flags.sps_temporal_mvp_enabled_flag;
+         anv_vdenc_h265_picture_type(frame_info->pStdPictureInfo->pic_type) == 0 ? 0 : sps->flags.sps_temporal_mvp_enabled_flag;
       cmd2.TransformSkip = pps->flags.transform_skip_enabled_flag;
 
       if (anv_vdenc_h265_picture_type(frame_info->pStdPictureInfo->pic_type) != 0) {
@@ -2089,7 +2406,7 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       cmd2.TilingEnable = pps->flags.tiles_enabled_flag;
 
       if (anv_vdenc_h265_picture_type(frame_info->pStdPictureInfo->pic_type) != 0) {
-         const StdVideoEncodeH265ReferenceListsInfo* ref_lists = frame_info->pStdPictureInfo->pRefLists;
+         const StdVideoEncodeH265ReferenceListsInfo *ref_lists = frame_info->pStdPictureInfo->pRefLists;
 
          bool long_term = false;
          uint8_t ref_slot = ref_lists->RefPicList0[0];
@@ -2114,7 +2431,6 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
          cmd2.POCNumberForRefid2InL0 = CLAMP(diff_poc, -16, 16);
          cmd2.LongTermReferenceFlagsL0 |= long_term;
 
-
          ref_slot = ref_lists->RefPicList1[0];
          ref_poc = anv_h265_get_ref_poc(enc_info, ref_lists, false, ref_slot, &long_term);
          diff_poc = ref_poc == 0xff ? 0 : cur_poc - ref_poc;
@@ -2131,7 +2447,7 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       const VkVideoEncodeH265NaluSliceSegmentInfoKHR *nalu = &frame_info->pNaluSliceSegmentEntries[slice_id];
       const StdVideoEncodeH265SliceSegmentHeader *next_slice_header = NULL;
       StdVideoEncodeH265SliceSegmentHeader *slice_header =
-            (StdVideoEncodeH265SliceSegmentHeader *)nalu->pStdSliceSegmentHeader;
+         (StdVideoEncodeH265SliceSegmentHeader *)nalu->pStdSliceSegmentHeader;
 
       bool is_last = (slice_id == frame_info->naluSliceSegmentEntryCount - 1);
       uint32_t slice_type = slice_header->slice_type % 5;
@@ -2144,7 +2460,7 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       assert(slice_qp >= 10 && slice_qp <= 51);
 
       uint32_t ctb_size = 1 << (sps->log2_diff_max_min_luma_coding_block_size +
-          sps->log2_min_luma_coding_block_size_minus3 + 3);
+                                sps->log2_min_luma_coding_block_size_minus3 + 3);
       uint32_t ctb_w = DIV_ROUND_UP(width_in_pix, ctb_size);
       uint32_t ctb_h = DIV_ROUND_UP(height_in_pix, ctb_size);
 
@@ -2152,20 +2468,20 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
          next_slice_header = slice_header + 1;
 
       if (slice_type != STD_VIDEO_H265_SLICE_TYPE_I) {
-         anv_batch_emit(&cmd->batch, GENX(HCP_REF_IDX_STATE), ref) {
+         anv_batch_emit(&cmd->batch, GENX(HCP_REF_IDX_STATE), ref)
+         {
             ref.ReferencePictureListSelect = 0;
             ref.NumberofReferenceIndexesActive = ref_list_info->num_ref_idx_l0_active_minus1;
 
             for (uint32_t i = 0; i < ref_list_info->num_ref_idx_l0_active_minus1 + 1; i++) {
                const VkVideoReferenceSlotInfoKHR ref_slot = enc_info->pReferenceSlots[i];
                const VkVideoEncodeH265DpbSlotInfoKHR *dpb =
-                     vk_find_struct_const(ref_slot.pNext, VIDEO_ENCODE_H265_DPB_SLOT_INFO_KHR);
+                  vk_find_struct_const(ref_slot.pNext, VIDEO_ENCODE_H265_DPB_SLOT_INFO_KHR);
 
                ref.ReferenceListEntry[i].ListEntry = dpb_idx[ref_slot.slotIndex];
 
                unsigned ref_poc = dpb->pStdReferenceInfo->PicOrderCntVal;
                int32_t diff_poc = frame_info->pStdPictureInfo->PicOrderCntVal - ref_poc;
-
 
                ref.ReferenceListEntry[i].ReferencePicturetbValue = CLAMP(diff_poc, -128, 127) & 0xff;
                ref.ReferenceListEntry[i].TopField = true;
@@ -2174,7 +2490,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       }
 
       if (slice_type == STD_VIDEO_H265_SLICE_TYPE_B) {
-         anv_batch_emit(&cmd->batch, GENX(HCP_REF_IDX_STATE), ref) {
+         anv_batch_emit(&cmd->batch, GENX(HCP_REF_IDX_STATE), ref)
+         {
             ref.ReferencePictureListSelect = 1;
             ref.NumberofReferenceIndexesActive = ref_list_info->num_ref_idx_l1_active_minus1;
 
@@ -2182,7 +2499,7 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
                const VkVideoReferenceSlotInfoKHR ref_slot = enc_info->pReferenceSlots[i];
 
                const VkVideoEncodeH265DpbSlotInfoKHR *dpb =
-                     vk_find_struct_const(ref_slot.pNext, VIDEO_ENCODE_H265_DPB_SLOT_INFO_KHR);
+                  vk_find_struct_const(ref_slot.pNext, VIDEO_ENCODE_H265_DPB_SLOT_INFO_KHR);
 
                ref.ReferenceListEntry[i].ListEntry = dpb_idx[ref_slot.slotIndex];
 
@@ -2198,14 +2515,15 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       uint8_t chroma_log2_weight_denom = 0;
 
       if ((pps->flags.weighted_pred_flag && (slice_type == STD_VIDEO_H265_SLICE_TYPE_P)) ||
-            (pps->flags.weighted_bipred_flag && (slice_type == STD_VIDEO_H265_SLICE_TYPE_B))) {
-         assert (slice_header->pWeightTable);
+          (pps->flags.weighted_bipred_flag && (slice_type == STD_VIDEO_H265_SLICE_TYPE_B))) {
+         assert(slice_header->pWeightTable);
 
          uint16_t chroma_weight, chroma_offset;
          const StdVideoEncodeH265WeightTable *w_tbl = slice_header->pWeightTable;
          chroma_log2_weight_denom = w_tbl->luma_log2_weight_denom + w_tbl->delta_chroma_log2_weight_denom;
 
-         anv_batch_emit(&cmd->batch, GENX(HCP_WEIGHTOFFSET_STATE), w) {
+         anv_batch_emit(&cmd->batch, GENX(HCP_WEIGHTOFFSET_STATE), w)
+         {
             w.ReferencePictureListSelect = 0;
 
             for (unsigned i = 0; i < STD_VIDEO_H265_MAX_NUM_LIST_REF; i++) {
@@ -2215,21 +2533,23 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
                w.ChromaOffsets[i].DeltaChromaWeightLX0 = w_tbl->delta_chroma_weight_l0[i][0] & 0xff;
                w.ChromaOffsets[i].DeltaChromaWeightLX1 = w_tbl->delta_chroma_weight_l0[i][1] & 0xff;
 
-
                chroma_weight = (1 << chroma_log2_weight_denom) + w_tbl->delta_chroma_weight_l0[i][0];
                chroma_offset = CLAMP(w_tbl->delta_chroma_offset_l0[i][0] -
-                  ((128 * chroma_weight) >> chroma_log2_weight_denom) + 128, -128, 127);
+                                        ((128 * chroma_weight) >> chroma_log2_weight_denom) + 128,
+                                     -128, 127);
                w.ChromaOffsets[i].ChromaOffsetLX0 = chroma_offset & 0xff;
 
                chroma_weight = (1 << chroma_log2_weight_denom) + w_tbl->delta_chroma_weight_l0[i][1];
                chroma_offset = CLAMP(w_tbl->delta_chroma_offset_l0[i][1] -
-                  ((128 * chroma_weight) >> chroma_log2_weight_denom) + 128, -128, 127);
+                                        ((128 * chroma_weight) >> chroma_log2_weight_denom) + 128,
+                                     -128, 127);
                w.ChromaOffsets[i].ChromaOffsetLX1 = chroma_offset & 0xff;
             }
          }
 
          if (slice_type == STD_VIDEO_H265_SLICE_TYPE_B) {
-            anv_batch_emit(&cmd->batch, GENX(HCP_WEIGHTOFFSET_STATE), w) {
+            anv_batch_emit(&cmd->batch, GENX(HCP_WEIGHTOFFSET_STATE), w)
+            {
                w.ReferencePictureListSelect = 1;
 
                for (unsigned i = 0; i < STD_VIDEO_H265_MAX_NUM_LIST_REF; i++) {
@@ -2240,19 +2560,23 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
 
                   chroma_weight = (1 << chroma_log2_weight_denom) + w_tbl->delta_chroma_weight_l1[i][0];
                   chroma_offset = CLAMP(w_tbl->delta_chroma_offset_l1[i][0] -
-                     ((128 * chroma_weight) >> chroma_log2_weight_denom) + 128, -128, 127);
+                                           ((128 * chroma_weight) >> chroma_log2_weight_denom) + 128,
+                                        -128, 127);
                   w.ChromaOffsets[i].ChromaOffsetLX0 = chroma_offset & 0xff;
 
                   chroma_weight = (1 << chroma_log2_weight_denom) + w_tbl->delta_chroma_weight_l1[i][1];
                   chroma_offset = CLAMP(w_tbl->delta_chroma_offset_l1[i][1] -
-                     ((128 * chroma_weight) >> chroma_log2_weight_denom) + 128, -128, 127);
+                                           ((128 * chroma_weight) >> chroma_log2_weight_denom) + 128,
+                                        -128, 127);
                   w.ChromaOffsets[i].ChromaOffsetLX1 = chroma_offset & 0xff;
                }
             }
          }
       }
 
-      uint8_t slice_header_data[256] = { 0, };
+      uint8_t slice_header_data[256] = {
+         0,
+      };
       size_t slice_header_data_len_in_bytes = 0;
       vk_video_encode_h265_slice_header(frame_info->pStdPictureInfo,
                                         vps,
@@ -2264,7 +2588,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
                                         &slice_header_data);
       uint32_t slice_header_data_len_in_bits = slice_header_data_len_in_bytes * 8;
 
-      anv_batch_emit(&cmd->batch, GENX(HCP_SLICE_STATE), slice) {
+      anv_batch_emit(&cmd->batch, GENX(HCP_SLICE_STATE), slice)
+      {
          slice.SliceHorizontalPosition = slice_header->slice_segment_address % ctb_w;
          slice.SliceVerticalPosition = slice_header->slice_segment_address / ctb_w;
 
@@ -2279,7 +2604,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
          slice.SliceType = slice_type;
          slice.LastSlice = is_last;
          slice.DependentSlice = slice_header->flags.dependent_slice_segment_flag;
-         slice.SliceTemporalMVPEnable = frame_info->pStdPictureInfo->flags.slice_temporal_mvp_enabled_flag;;
+         slice.SliceTemporalMVPEnable = frame_info->pStdPictureInfo->flags.slice_temporal_mvp_enabled_flag;
+         ;
          slice.SliceQP = slice_qp;
          slice.SliceCbQPOffset = slice_header->slice_cb_qp_offset;
          slice.SliceCrQPOffset = slice_header->slice_cr_qp_offset;
@@ -2296,7 +2622,7 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
 
          if (slice_type != STD_VIDEO_H265_SLICE_TYPE_I && slice_header->pWeightTable) {
             slice.Log2WeightDenominatorChroma = slice_header->pWeightTable->luma_log2_weight_denom +
-               (chroma_log2_weight_denom - slice_header->pWeightTable->luma_log2_weight_denom);
+                                                (chroma_log2_weight_denom - slice_header->pWeightTable->luma_log2_weight_denom);
             slice.Log2WeightDenominatorLuma = slice_header->pWeightTable->luma_log2_weight_denom;
          }
          slice.CABACInit = slice_header->flags.cabac_init_flag;
@@ -2335,22 +2661,24 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       data_bits_in_last_dw = slice_header_data_len_in_bits & 0x1f;
 
       dw = anv_batch_emitn(&cmd->batch, length_in_dw + 2, GENX(HCP_PAK_INSERT_OBJECT),
-            .LastHeader = true,
-            .EndofSlice = true,
-            .DataBitsInLastDW = data_bits_in_last_dw > 0 ? data_bits_in_last_dw : 32,
-            .SliceHeaderIndicator = true,
-            .HeaderLengthExcludedFromSize =  ACCUMULATE);
+                           .LastHeader = true,
+                           .EndofSlice = true,
+                           .DataBitsInLastDW = data_bits_in_last_dw > 0 ? data_bits_in_last_dw : 32,
+                           .SliceHeaderIndicator = true,
+                           .HeaderLengthExcludedFromSize = ACCUMULATE);
 
       memcpy(dw + 2, slice_header_data, length_in_dw * 4);
 
-      anv_batch_emit(&cmd->batch, GENX(VDENC_WEIGHTSOFFSETS_STATE), vdenc_offsets) {
+      anv_batch_emit(&cmd->batch, GENX(VDENC_WEIGHTSOFFSETS_STATE), vdenc_offsets)
+      {
          vdenc_offsets.WeightsForwardReference0 = 1;
          vdenc_offsets.WeightsForwardReference1 = 1;
          vdenc_offsets.WeightsForwardReference2 = 1;
          vdenc_offsets.HEVCVP9WeightsBackwardReference0 = 1;
       }
 
-      anv_batch_emit(&cmd->batch, GENX(VDENC_WALKER_STATE), vdenc_walker) {
+      anv_batch_emit(&cmd->batch, GENX(VDENC_WALKER_STATE), vdenc_walker)
+      {
          uint32_t slice_block_rows = DIV_ROUND_UP(src_img->vk.extent.height, ANV_MAX_H265_CTB_SIZE);
          uint32_t slice_block_cols = DIV_ROUND_UP(src_img->vk.extent.width, ANV_MAX_H265_CTB_SIZE);
          uint32_t num_ctu_in_slice = slice_block_cols * slice_block_rows;
@@ -2363,7 +2691,8 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
          vdenc_walker.TileHeight = height_in_pix - 1;
       }
 
-      anv_batch_emit(&cmd->batch, GENX(VD_PIPELINE_FLUSH), flush) {
+      anv_batch_emit(&cmd->batch, GENX(VD_PIPELINE_FLUSH), flush)
+      {
          flush.MFXPipelineDone = true;
          flush.VDENCPipelineDone = true;
          flush.VDENCPipelineCommandFlush = true;
@@ -2371,22 +2700,24 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
       }
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MI_FLUSH_DW), flush) {
+   anv_batch_emit(&cmd->batch, GENX(MI_FLUSH_DW), flush)
+   {
       flush.VideoPipelineCacheInvalidate = 1;
    };
 
-   anv_batch_emit(&cmd->batch, GENX(VD_PIPELINE_FLUSH), flush) {
+   anv_batch_emit(&cmd->batch, GENX(VD_PIPELINE_FLUSH), flush)
+   {
       flush.HEVCPipelineDone = true;
       flush.HEVCPipelineCommandFlush = true;
       flush.VDCommandMessageParserDone = true;
    }
 
-   anv_batch_emit(&cmd->batch, GENX(MI_FLUSH_DW), flush) {
+   anv_batch_emit(&cmd->batch, GENX(MI_FLUSH_DW), flush)
+   {
       flush.VideoPipelineCacheInvalidate = 0;
    };
 
 #endif // GFX_VER >= 12
-
 }
 
 static void
@@ -2397,13 +2728,12 @@ emit_query_mi_availability(struct mi_builder *b,
    mi_store(b, mi_mem64(addr), mi_imm(available));
 }
 
-
 #if GFX_VER < 11
-#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x128A0
-#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1E9A0
+#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG 0x128A0
+#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG 0x1E9A0
 #elif GFX_VER >= 11
-#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C08A0
-#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG       0x1C28A0
+#define MFC_BITSTREAM_BYTECOUNT_FRAME_REG 0x1C08A0
+#define HCP_BITSTREAM_BYTECOUNT_FRAME_REG 0x1C28A0
 #endif
 
 static void

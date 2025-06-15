@@ -55,12 +55,13 @@ genX(CmdControlVideoCodingKHR)(VkCommandBuffer commandBuffer,
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
    if (pCodingControlInfo->flags & VK_VIDEO_CODING_CONTROL_RESET_BIT_KHR) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush)
+      {
          flush.VideoPipelineCacheInvalidate = 1;
       }
    }
 
-   if (pCodingControlInfo->flags &  VK_VIDEO_CODING_CONTROL_ENCODE_RATE_CONTROL_BIT_KHR) {
+   if (pCodingControlInfo->flags & VK_VIDEO_CODING_CONTROL_ENCODE_RATE_CONTROL_BIT_KHR) {
       const struct VkVideoEncodeRateControlInfoKHR *rate_control_info =
          vk_find_struct_const(pCodingControlInfo->pNext, VIDEO_ENCODE_RATE_CONTROL_INFO_KHR);
 
@@ -91,34 +92,36 @@ static void
 anv_h265_matrix_from_uprightdiagonal(StdVideoH265ScalingLists *out_sl,
                                      const StdVideoH265ScalingLists *sl)
 {
-  uint8_t i, j;
+   uint8_t i, j;
 
-  for (i = 0; i < 6; i++) {
-     for (j = 0; j < STD_VIDEO_H265_SCALING_LIST_4X4_NUM_ELEMENTS; j++)
-        out_sl->ScalingList4x4[i][vl_zscan_h265_up_right_diagonal_16[j]] =
-           sl->ScalingList4x4[i][j];
+   for (i = 0; i < 6; i++) {
+      for (j = 0; j < STD_VIDEO_H265_SCALING_LIST_4X4_NUM_ELEMENTS; j++)
+         out_sl->ScalingList4x4[i][vl_zscan_h265_up_right_diagonal_16[j]] =
+            sl->ScalingList4x4[i][j];
 
-     for (j = 0; j < STD_VIDEO_H265_SCALING_LIST_8X8_NUM_ELEMENTS; j++)
-        out_sl->ScalingList8x8[i][vl_zscan_h265_up_right_diagonal[j]] =
-           sl->ScalingList8x8[i][j];
+      for (j = 0; j < STD_VIDEO_H265_SCALING_LIST_8X8_NUM_ELEMENTS; j++)
+         out_sl->ScalingList8x8[i][vl_zscan_h265_up_right_diagonal[j]] =
+            sl->ScalingList8x8[i][j];
 
-     for (j = 0; j < STD_VIDEO_H265_SCALING_LIST_16X16_NUM_ELEMENTS; j++)
-        out_sl->ScalingList16x16[i][vl_zscan_h265_up_right_diagonal[j]] =
-           sl->ScalingList16x16[i][j];
-  }
+      for (j = 0; j < STD_VIDEO_H265_SCALING_LIST_16X16_NUM_ELEMENTS; j++)
+         out_sl->ScalingList16x16[i][vl_zscan_h265_up_right_diagonal[j]] =
+            sl->ScalingList16x16[i][j];
+   }
 
-  for (i = 0; i < STD_VIDEO_H265_SCALING_LIST_32X32_NUM_LISTS; i++) {
-     for (j = 0; j < STD_VIDEO_H265_SCALING_LIST_32X32_NUM_ELEMENTS; j++)
-        out_sl->ScalingList32x32[i][vl_zscan_h265_up_right_diagonal[j]] =
-           sl->ScalingList32x32[i][j];
-  }
+   for (i = 0; i < STD_VIDEO_H265_SCALING_LIST_32X32_NUM_LISTS; i++) {
+      for (j = 0; j < STD_VIDEO_H265_SCALING_LIST_32X32_NUM_ELEMENTS; j++)
+         out_sl->ScalingList32x32[i][vl_zscan_h265_up_right_diagonal[j]] =
+            sl->ScalingList32x32[i][j];
+   }
 }
 
 static void
 scaling_list(struct anv_cmd_buffer *cmd_buffer,
              const StdVideoH265ScalingLists *scaling_list)
 {
-   StdVideoH265ScalingLists out_sl = {0, };
+   StdVideoH265ScalingLists out_sl = {
+      0,
+   };
 
    anv_h265_matrix_from_uprightdiagonal(&out_sl, scaling_list);
 
@@ -131,14 +134,13 @@ scaling_list(struct anv_cmd_buffer *cmd_buffer,
             if (size == 3 && color > 0)
                continue;
 
-            anv_batch_emit(&cmd_buffer->batch, GENX(HCP_QM_STATE), qm) {
+            anv_batch_emit(&cmd_buffer->batch, GENX(HCP_QM_STATE), qm)
+            {
                qm.SizeID = size;
                qm.PredictionType = pred;
                qm.ColorComponent = color;
 
-               qm.DCCoefficient = size > 1 ?
-                  (size == 2 ? scaling_list->ScalingListDCCoef16x16[3 * pred + color] :
-                               scaling_list->ScalingListDCCoef32x32[pred]) : 0;
+               qm.DCCoefficient = size > 1 ? (size == 2 ? scaling_list->ScalingListDCCoef16x16[3 * pred + color] : scaling_list->ScalingListDCCoef32x32[pred]) : 0;
 
                if (size == 0) {
                   for (uint8_t i = 0; i < 4; i++)
@@ -183,36 +185,44 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
    vk_video_get_h265_parameters(&vid->vk, params ? &params->vk : NULL, frame_info, h265_pic_info, &sps, &pps);
 
-   struct vk_video_h265_reference ref_slots[2][8] = { 0 };
-   uint8_t dpb_idx[ANV_VIDEO_H265_MAX_NUM_REF_FRAME] = { 0,};
+   struct vk_video_h265_reference ref_slots[2][8] = {0};
+   uint8_t dpb_idx[ANV_VIDEO_H265_MAX_NUM_REF_FRAME] = {
+      0,
+   };
    bool is_10bit = sps->bit_depth_chroma_minus8 || sps->bit_depth_luma_minus8;
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush)
+   {
       flush.VideoPipelineCacheInvalidate = 1;
    };
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FORCE_WAKEUP), wake) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FORCE_WAKEUP), wake)
+   {
       wake.HEVCPowerWellControl = 1;
       wake.MaskBits = 768;
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs)
+   {
       cs.PipelineInitialization = true;
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 #endif
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_PIPE_MODE_SELECT), sel) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_PIPE_MODE_SELECT), sel)
+   {
       sel.CodecSelect = Decode;
       sel.CodecStandardSelect = HEVC;
    }
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 #endif
@@ -221,13 +231,14 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
       anv_image_view_from_handle(frame_info->dstPictureResource.imageViewBinding);
    const struct anv_image *img = iv->image;
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_SURFACE_STATE), ss) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_SURFACE_STATE), ss)
+   {
       ss.SurfacePitch = img->planes[0].primary_surface.isl.row_pitch_B - 1;
       ss.SurfaceID = HCP_CurrentDecodedPicture;
       ss.SurfaceFormat = is_10bit ? P010 : PLANAR_420_8;
 
       ss.YOffsetforUCb = img->planes[1].primary_surface.memory_range.offset /
-         img->planes[0].primary_surface.isl.row_pitch_B;
+                         img->planes[0].primary_surface.isl.row_pitch_B;
 
 #if GFX_VER >= 11
       ss.DefaultAlphaValue = 0xffff;
@@ -236,110 +247,103 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
 #if GFX_VER >= 12
    /* Seems to need to set same states to ref as decode on gen12 */
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_SURFACE_STATE), ss) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_SURFACE_STATE), ss)
+   {
       ss.SurfacePitch = img->planes[0].primary_surface.isl.row_pitch_B - 1;
       ss.SurfaceID = HCP_ReferencePicture;
       ss.SurfaceFormat = is_10bit ? P010 : PLANAR_420_8;
 
       ss.YOffsetforUCb = img->planes[1].primary_surface.memory_range.offset /
-         img->planes[0].primary_surface.isl.row_pitch_B;
+                         img->planes[0].primary_surface.isl.row_pitch_B;
 
       ss.DefaultAlphaValue = 0xffff;
    }
 #endif
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_PIPE_BUF_ADDR_STATE), buf) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_PIPE_BUF_ADDR_STATE), buf)
+   {
       buf.DecodedPictureAddress =
          anv_image_address(img, &img->planes[0].primary_surface.memory_range);
 
-      buf.DecodedPictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DecodedPictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.DecodedPictureAddress.bo, 0),
       };
 
-      buf.DeblockingFilterLineBufferAddress = (struct anv_address) {
+      buf.DeblockingFilterLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_LINE].offset};
 
-      buf.DeblockingFilterLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockingFilterLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.DeblockingFilterLineBufferAddress.bo, 0),
       };
 
-      buf.DeblockingFilterTileLineBufferAddress = (struct anv_address) {
+      buf.DeblockingFilterTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_LINE].offset};
 
-      buf.DeblockingFilterTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockingFilterTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.DeblockingFilterTileLineBufferAddress.bo, 0),
       };
 
-      buf.DeblockingFilterTileColumnBufferAddress = (struct anv_address) {
+      buf.DeblockingFilterTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_COLUMN].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_DEBLOCK_FILTER_ROW_STORE_TILE_COLUMN].offset};
 
-      buf.DeblockingFilterTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockingFilterTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.DeblockingFilterTileColumnBufferAddress.bo, 0),
       };
 
-      buf.MetadataLineBufferAddress = (struct anv_address) {
+      buf.MetadataLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_METADATA_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_METADATA_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_METADATA_LINE].offset};
 
-      buf.MetadataLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MetadataLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.MetadataLineBufferAddress.bo, 0),
       };
 
-      buf.MetadataTileLineBufferAddress = (struct anv_address) {
+      buf.MetadataTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_LINE].offset};
 
-      buf.MetadataTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MetadataTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.MetadataTileLineBufferAddress.bo, 0),
       };
 
-      buf.MetadataTileColumnBufferAddress = (struct anv_address) {
+      buf.MetadataTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_COLUMN].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_METADATA_TILE_COLUMN].offset};
 
-      buf.MetadataTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MetadataTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.MetadataTileColumnBufferAddress.bo, 0),
       };
 
-      buf.SAOLineBufferAddress = (struct anv_address) {
+      buf.SAOLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_SAO_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_SAO_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_SAO_LINE].offset};
 
-      buf.SAOLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.SAOLineBufferAddress.bo, 0),
       };
 
-      buf.SAOTileLineBufferAddress = (struct anv_address) {
+      buf.SAOTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_LINE].offset};
 
-      buf.SAOTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.SAOTileLineBufferAddress.bo, 0),
       };
 
-      buf.SAOTileColumnBufferAddress = (struct anv_address) {
+      buf.SAOTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_COLUMN].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_H265_SAO_TILE_COLUMN].offset};
 
-      buf.SAOTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.SAOTileColumnBufferAddress.bo, 0),
       };
 
       buf.CurrentMVTemporalBufferAddress = anv_image_address(img, &img->vid_dmv_top_surface);
 
-      buf.CurrentMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CurrentMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.CurrentMVTemporalBufferAddress.bo, 0),
       };
 
@@ -358,23 +362,23 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
             anv_image_address(ref_iv->image, &ref_iv->image->planes[0].primary_surface.memory_range);
       }
 
-      buf.ReferencePictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.ReferencePictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.OriginalUncompressedPictureSourceMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.OriginalUncompressedPictureSourceMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.StreamOutDataDestinationMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.StreamOutDataDestinationMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.DecodedPictureStatusBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DecodedPictureStatusBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.LCUILDBStreamOutBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.LCUILDBStreamOutBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
@@ -386,86 +390,87 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
             anv_image_address(ref_iv->image, &ref_iv->image->vid_dmv_top_surface);
       }
 
-      buf.CollocatedMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CollocatedMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.CollocatedMVTemporalBufferAddress[0].bo, 0),
       };
 
-      buf.VP9ProbabilityBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9ProbabilityBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.VP9SegmentIDBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9SegmentIDBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.VP9HVDLineRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9HVDLineRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.VP9HVDTileRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9HVDTileRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 #if GFX_VER >= 11
-      buf.SAOStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.FrameStatisticsStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.FrameStatisticsStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.SSESourcePixelRowStoreBufferMemoryAddressAttributesReadWrite = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SSESourcePixelRowStoreBufferMemoryAddressAttributesReadWrite = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.HCPScalabilitySliceStateBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.HCPScalabilitySliceStateBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.HCPScalabilityCABACDecodedSyntaxElementsBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.HCPScalabilityCABACDecodedSyntaxElementsBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.MVUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MVUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.IntraPredictionUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.IntraPredictionUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.IntraPredictionLeftReconColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.IntraPredictionLeftReconColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 #endif
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_IND_OBJ_BASE_ADDR_STATE), indirect) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_IND_OBJ_BASE_ADDR_STATE), indirect)
+   {
       indirect.HCPIndirectBitstreamObjectBaseAddress =
          anv_address_add(src_buffer->address, frame_info->srcBufferOffset & ~4095);
 
-      indirect.HCPIndirectBitstreamObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPIndirectBitstreamObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, src_buffer->address.bo, 0),
       };
 
       indirect.HCPIndirectBitstreamObjectAccessUpperBound =
          anv_address_add(src_buffer->address, align64(frame_info->srcBufferRange, 4096));
 
-      indirect.HCPIndirectCUObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPIndirectCUObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      indirect.HCPPAKBSEObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPPAKBSEObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
 #if GFX_VER >= 11
-      indirect.HCPVP9PAKCompressedHeaderSyntaxStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKCompressedHeaderSyntaxStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      indirect.HCPVP9PAKProbabilityCounterStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKProbabilityCounterStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      indirect.HCPVP9PAKProbabilityDeltasStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKProbabilityDeltasStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      indirect.HCPVP9PAKTileRecordStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKTileRecordStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      indirect.HCPVP9PAKCULevelStatisticStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKCULevelStatisticStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 #endif
@@ -484,7 +489,8 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
                if (size == 3 && color > 0)
                   continue;
 
-               anv_batch_emit(&cmd_buffer->batch, GENX(HCP_QM_STATE), qm) {
+               anv_batch_emit(&cmd_buffer->batch, GENX(HCP_QM_STATE), qm)
+               {
                   qm.SizeID = size;
                   qm.PredictionType = pred;
                   qm.ColorComponent = color;
@@ -499,15 +505,17 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
       }
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_PIC_STATE), pic) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_PIC_STATE), pic)
+   {
       pic.FrameWidthInMinimumCodingBlockSize =
          sps->pic_width_in_luma_samples / (1 << (sps->log2_min_luma_coding_block_size_minus3 + 3)) - 1;
       pic.FrameHeightInMinimumCodingBlockSize =
-         sps->pic_height_in_luma_samples / (1 << (sps->log2_min_luma_coding_block_size_minus3 + 3))  - 1;
+         sps->pic_height_in_luma_samples / (1 << (sps->log2_min_luma_coding_block_size_minus3 + 3)) - 1;
 
       pic.MinCUSize = sps->log2_min_luma_coding_block_size_minus3 & 0x3;
       pic.LCUSize = (sps->log2_diff_max_min_luma_coding_block_size +
-                     sps->log2_min_luma_coding_block_size_minus3) & 0x3;
+                     sps->log2_min_luma_coding_block_size_minus3) &
+                    0x3;
 
       pic.MinTUSize = sps->log2_min_luma_transform_block_size_minus2 & 0x3;
       pic.MaxTUSize = (sps->log2_diff_max_min_luma_transform_block_size + sps->log2_min_luma_transform_block_size_minus2) & 0x3;
@@ -587,7 +595,8 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
    if (pps->flags.tiles_enabled_flag) {
       int cum = 0;
-      anv_batch_emit(&cmd_buffer->batch, GENX(HCP_TILE_STATE), tile) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(HCP_TILE_STATE), tile)
+      {
          tile.NumberofTileColumns = pps->num_tile_columns_minus1;
          tile.NumberofTileRows = pps->num_tile_rows_minus1;
          for (unsigned i = 0; i < 5; i++) {
@@ -692,16 +701,17 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
    for (unsigned s = 0; s < h265_pic_info->sliceSegmentCount; s++) {
       uint32_t ctb_size = 1 << (sps->log2_diff_max_min_luma_coding_block_size +
-          sps->log2_min_luma_coding_block_size_minus3 + 3);
+                                sps->log2_min_luma_coding_block_size_minus3 + 3);
       uint32_t pic_width_in_min_cbs_y = sps->pic_width_in_luma_samples /
-         (1 << (sps->log2_min_luma_coding_block_size_minus3 + 3));
+                                        (1 << (sps->log2_min_luma_coding_block_size_minus3 + 3));
       uint32_t width_in_pix = (1 << (sps->log2_min_luma_coding_block_size_minus3 + 3)) *
-         pic_width_in_min_cbs_y;
+                              pic_width_in_min_cbs_y;
       uint32_t ctb_w = DIV_ROUND_UP(width_in_pix, ctb_size);
       bool is_last = (s == last_slice);
       int slice_qp = (slice_params[s].slice_qp_delta + pps->init_qp_minus26 + 26) & 0x3f;
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(HCP_SLICE_STATE), slice) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(HCP_SLICE_STATE), slice)
+      {
          slice.SliceHorizontalPosition = slice_params[s].slice_segment_address % ctb_w;
          slice.SliceVerticalPosition = slice_params[s].slice_segment_address / ctb_w;
 
@@ -721,12 +731,9 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
          slice.SliceQPSign = slice_qp >= 0 ? 0 : 1;
          slice.SliceCbQPOffset = slice_params[s].slice_cb_qp_offset;
          slice.SliceCrQPOffset = slice_params[s].slice_cr_qp_offset;
-         slice.SliceHeaderDisableDeblockingFilter = pps->flags.deblocking_filter_override_enabled_flag ?
-               slice_params[s].disable_deblocking_filter_idc : pps->flags.pps_deblocking_filter_disabled_flag;
-         slice.SliceTCOffsetDiv2 = pps->flags.deblocking_filter_override_enabled_flag ?
-               slice_params[s].tc_offset_div2 : pps->pps_tc_offset_div2;
-         slice.SliceBetaOffsetDiv2 = pps->flags.deblocking_filter_override_enabled_flag ?
-               slice_params[s].beta_offset_div2 : pps->pps_beta_offset_div2;
+         slice.SliceHeaderDisableDeblockingFilter = pps->flags.deblocking_filter_override_enabled_flag ? slice_params[s].disable_deblocking_filter_idc : pps->flags.pps_deblocking_filter_disabled_flag;
+         slice.SliceTCOffsetDiv2 = pps->flags.deblocking_filter_override_enabled_flag ? slice_params[s].tc_offset_div2 : pps->pps_tc_offset_div2;
+         slice.SliceBetaOffsetDiv2 = pps->flags.deblocking_filter_override_enabled_flag ? slice_params[s].beta_offset_div2 : pps->pps_beta_offset_div2;
          slice.SliceLoopFilterEnable = slice_params[s].loop_filter_across_slices_enable;
          slice.SliceSAOChroma = slice_params[s].sao_chroma_flag;
          slice.SliceSAOLuma = slice_params[s].sao_luma_flag;
@@ -741,7 +748,7 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
                int slot_idx = ref_slots[0][i].slot_index;
 
                if (vk_video_h265_poc_by_slot(frame_info, slot_idx) >
-                     h265_pic_info->pStdPictureInfo->PicOrderCntVal) {
+                   h265_pic_info->pStdPictureInfo->PicOrderCntVal) {
                   low_delay = false;
                   break;
                }
@@ -750,7 +757,7 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
             for (unsigned i = 0; i < slice_params[s].num_ref_idx_l1_active; i++) {
                int slot_idx = ref_slots[1][i].slot_index;
                if (vk_video_h265_poc_by_slot(frame_info, slot_idx) >
-                     h265_pic_info->pStdPictureInfo->PicOrderCntVal) {
+                   h265_pic_info->pStdPictureInfo->PicOrderCntVal) {
                   low_delay = false;
                   break;
                }
@@ -760,7 +767,7 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
          slice.LowDelay = low_delay;
          slice.CollocatedFromL0 = slice_params[s].collocated_list == 0 ? true : false;
          slice.Log2WeightDenominatorChroma = slice_params[s].luma_log2_weight_denom +
-            (slice_params[s].chroma_log2_weight_denom - slice_params[s].luma_log2_weight_denom);
+                                             (slice_params[s].chroma_log2_weight_denom - slice_params[s].luma_log2_weight_denom);
          slice.Log2WeightDenominatorLuma = slice_params[s].luma_log2_weight_denom;
          slice.CABACInit = slice_params[s].cabac_init_idc;
          slice.MaxMergeIndex = slice_params[s].max_num_merge_cand - 1;
@@ -789,7 +796,8 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
       }
 
       if (slice_params[s].slice_type != STD_VIDEO_H265_SLICE_TYPE_I) {
-         anv_batch_emit(&cmd_buffer->batch, GENX(HCP_REF_IDX_STATE), ref) {
+         anv_batch_emit(&cmd_buffer->batch, GENX(HCP_REF_IDX_STATE), ref)
+         {
             ref.ReferencePictureListSelect = 0;
             ref.NumberofReferenceIndexesActive = slice_params[s].num_ref_idx_l0_active - 1;
 
@@ -808,12 +816,14 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
       }
 
       if (slice_params[s].slice_type == STD_VIDEO_H265_SLICE_TYPE_B) {
-         anv_batch_emit(&cmd_buffer->batch, GENX(HCP_REF_IDX_STATE), ref) {
+         anv_batch_emit(&cmd_buffer->batch, GENX(HCP_REF_IDX_STATE), ref)
+         {
             ref.ReferencePictureListSelect = 1;
             ref.NumberofReferenceIndexesActive = slice_params[s].num_ref_idx_l1_active - 1;
 
             for (unsigned i = 0; i < ref.NumberofReferenceIndexesActive + 1; i++) {
-               int slot_idx = ref_slots[1][i].slot_index;;
+               int slot_idx = ref_slots[1][i].slot_index;
+               ;
                unsigned poc = ref_slots[1][i].pic_order_cnt;
                int32_t diff_poc = h265_pic_info->pStdPictureInfo->PicOrderCntVal - poc;
 
@@ -827,8 +837,9 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
       }
 
       if ((pps->flags.weighted_pred_flag && (slice_params[s].slice_type == STD_VIDEO_H265_SLICE_TYPE_P)) ||
-            (pps->flags.weighted_bipred_flag && (slice_params[s].slice_type == STD_VIDEO_H265_SLICE_TYPE_B))) {
-         anv_batch_emit(&cmd_buffer->batch, GENX(HCP_WEIGHTOFFSET_STATE), w) {
+          (pps->flags.weighted_bipred_flag && (slice_params[s].slice_type == STD_VIDEO_H265_SLICE_TYPE_B))) {
+         anv_batch_emit(&cmd_buffer->batch, GENX(HCP_WEIGHTOFFSET_STATE), w)
+         {
             w.ReferencePictureListSelect = 0;
 
             for (unsigned i = 0; i < ANV_VIDEO_H265_MAX_NUM_REF_FRAME; i++) {
@@ -842,7 +853,8 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
          }
 
          if (slice_params[s].slice_type == STD_VIDEO_H265_SLICE_TYPE_B) {
-            anv_batch_emit(&cmd_buffer->batch, GENX(HCP_WEIGHTOFFSET_STATE), w) {
+            anv_batch_emit(&cmd_buffer->batch, GENX(HCP_WEIGHTOFFSET_STATE), w)
+            {
                w.ReferencePictureListSelect = 1;
 
                for (unsigned i = 0; i < ANV_VIDEO_H265_MAX_NUM_REF_FRAME; i++) {
@@ -859,19 +871,22 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
       uint32_t buffer_offset = frame_info->srcBufferOffset & 4095;
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(HCP_BSD_OBJECT), bsd) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(HCP_BSD_OBJECT), bsd)
+      {
          bsd.IndirectBSDDataLength = slice_params[s].slice_size - 3;
          bsd.IndirectBSDDataStartAddress = buffer_offset + h265_pic_info->pSliceSegmentOffsets[s] + 3;
       }
    }
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs)
+   {
       cs.MemoryImplicitFlush = true;
    }
 #endif
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(VD_PIPELINE_FLUSH), flush) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(VD_PIPELINE_FLUSH), flush)
+   {
       flush.HEVCPipelineDone = true;
       flush.HEVCPipelineCommandFlush = true;
       flush.VDCommandMessageParserDone = true;
@@ -893,25 +908,31 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
    vk_video_get_h264_parameters(&vid->vk, params ? &params->vk : NULL, frame_info, h264_pic_info, &sps, &pps);
 
-   uint8_t dpb_slots[ANV_VIDEO_H264_MAX_DPB_SLOTS] = { 0,};
+   uint8_t dpb_slots[ANV_VIDEO_H264_MAX_DPB_SLOTS] = {
+      0,
+   };
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush)
+   {
       flush.DWordLength = 2;
       flush.VideoPipelineCacheInvalidate = 1;
    };
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FORCE_WAKEUP), wake) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FORCE_WAKEUP), wake)
+   {
       wake.MFXPowerWellControl = 1;
       wake.MaskBits = 768;
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 #endif
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_PIPE_MODE_SELECT), sel) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_PIPE_MODE_SELECT), sel)
+   {
       sel.StandardSelect = SS_AVC;
       sel.CodecSelect = Decode;
       sel.DecoderShortFormatMode = ShortFormatDriverInterface;
@@ -922,14 +943,16 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
    }
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 #endif
 
    const struct anv_image_view *iv = anv_image_view_from_handle(frame_info->dstPictureResource.imageViewBinding);
    const struct anv_image *img = iv->image;
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_SURFACE_STATE), ss) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_SURFACE_STATE), ss)
+   {
       ss.Width = img->vk.extent.width - 1;
       ss.Height = img->vk.extent.height - 1;
       ss.SurfaceFormat = PLANAR_420_8; // assert on this?
@@ -942,7 +965,8 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
          img->planes[1].primary_surface.memory_range.offset / img->planes[0].primary_surface.isl.row_pitch_B;
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_PIPE_BUF_ADDR_STATE), buf) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_PIPE_BUF_ADDR_STATE), buf)
+   {
       bool use_pre_deblock = false;
       if (use_pre_deblock) {
          buf.PreDeblockingDestinationAddress = anv_image_address(img,
@@ -951,37 +975,37 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
          buf.PostDeblockingDestinationAddress = anv_image_address(img,
                                                                   &img->planes[0].primary_surface.memory_range);
       }
-      buf.PreDeblockingDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.PreDeblockingDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.PreDeblockingDestinationAddress.bo, 0),
       };
-      buf.PostDeblockingDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.PostDeblockingDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.PostDeblockingDestinationAddress.bo, 0),
       };
 
-      buf.IntraRowStoreScratchBufferAddress = (struct anv_address) { vid->vid_mem[ANV_VID_MEM_H264_INTRA_ROW_STORE].mem->bo, vid->vid_mem[ANV_VID_MEM_H264_INTRA_ROW_STORE].offset };
-      buf.IntraRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.IntraRowStoreScratchBufferAddress = (struct anv_address){vid->vid_mem[ANV_VID_MEM_H264_INTRA_ROW_STORE].mem->bo, vid->vid_mem[ANV_VID_MEM_H264_INTRA_ROW_STORE].offset};
+      buf.IntraRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.IntraRowStoreScratchBufferAddress.bo, 0),
       };
-      buf.DeblockingFilterRowStoreScratchAddress = (struct anv_address) { vid->vid_mem[ANV_VID_MEM_H264_DEBLOCK_FILTER_ROW_STORE].mem->bo, vid->vid_mem[ANV_VID_MEM_H264_DEBLOCK_FILTER_ROW_STORE].offset };
-      buf.DeblockingFilterRowStoreScratchAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockingFilterRowStoreScratchAddress = (struct anv_address){vid->vid_mem[ANV_VID_MEM_H264_DEBLOCK_FILTER_ROW_STORE].mem->bo, vid->vid_mem[ANV_VID_MEM_H264_DEBLOCK_FILTER_ROW_STORE].offset};
+      buf.DeblockingFilterRowStoreScratchAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.DeblockingFilterRowStoreScratchAddress.bo, 0),
       };
-      buf.MBStatusBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MBStatusBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.MBILDBStreamOutBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MBILDBStreamOutBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.SecondMBILDBStreamOutBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SecondMBILDBStreamOutBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.ScaledReferenceSurfaceAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.ScaledReferenceSurfaceAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.OriginalUncompressedPictureSourceAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.OriginalUncompressedPictureSourceAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.StreamOutDataDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.StreamOutDataDestinationAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
@@ -1004,50 +1028,53 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
             ref_bo = ref_iv->image->bindings[0].address.bo;
          }
       }
-      buf.ReferencePictureAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.ReferencePictureAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, ref_bo, 0),
       };
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_IND_OBJ_BASE_ADDR_STATE), index_obj) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_IND_OBJ_BASE_ADDR_STATE), index_obj)
+   {
       index_obj.MFXIndirectBitstreamObjectAddress = anv_address_add(src_buffer->address,
                                                                     frame_info->srcBufferOffset & ~4095);
-      index_obj.MFXIndirectBitstreamObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      index_obj.MFXIndirectBitstreamObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, src_buffer->address.bo, 0),
       };
-      index_obj.MFXIndirectMVObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      index_obj.MFXIndirectMVObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      index_obj.MFDIndirectITCOEFFObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      index_obj.MFDIndirectITCOEFFObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      index_obj.MFDIndirectITDBLKObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      index_obj.MFDIndirectITDBLKObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      index_obj.MFCIndirectPAKBSEObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      index_obj.MFCIndirectPAKBSEObjectAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_BSP_BUF_BASE_ADDR_STATE), bsp) {
-      bsp.BSDMPCRowStoreScratchBufferAddress = (struct anv_address) { vid->vid_mem[ANV_VID_MEM_H264_BSD_MPC_ROW_SCRATCH].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H264_BSD_MPC_ROW_SCRATCH].offset };
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_BSP_BUF_BASE_ADDR_STATE), bsp)
+   {
+      bsp.BSDMPCRowStoreScratchBufferAddress = (struct anv_address){vid->vid_mem[ANV_VID_MEM_H264_BSD_MPC_ROW_SCRATCH].mem->bo,
+                                                                    vid->vid_mem[ANV_VID_MEM_H264_BSD_MPC_ROW_SCRATCH].offset};
 
-      bsp.BSDMPCRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      bsp.BSDMPCRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, bsp.BSDMPCRowStoreScratchBufferAddress.bo, 0),
       };
-      bsp.MPRRowStoreScratchBufferAddress = (struct anv_address) { vid->vid_mem[ANV_VID_MEM_H264_MPR_ROW_SCRATCH].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_H264_MPR_ROW_SCRATCH].offset };
+      bsp.MPRRowStoreScratchBufferAddress = (struct anv_address){vid->vid_mem[ANV_VID_MEM_H264_MPR_ROW_SCRATCH].mem->bo,
+                                                                 vid->vid_mem[ANV_VID_MEM_H264_MPR_ROW_SCRATCH].offset};
 
-      bsp.MPRRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      bsp.MPRRowStoreScratchBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, bsp.MPRRowStoreScratchBufferAddress.bo, 0),
       };
-      bsp.BitplaneReadBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      bsp.BitplaneReadBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFD_AVC_DPB_STATE), avc_dpb) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFD_AVC_DPB_STATE), avc_dpb)
+   {
       for (unsigned i = 0; i < frame_info->referenceSlotCount; i++) {
          const struct VkVideoDecodeH264DpbSlotInfoKHR *dpb_slot =
             vk_find_struct_const(frame_info->pReferenceSlots[i].pNext, VIDEO_DECODE_H264_DPB_SLOT_INFO_KHR);
@@ -1068,7 +1095,8 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
       }
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFD_AVC_PICID_STATE), picid) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFD_AVC_PICID_STATE), picid)
+   {
       unsigned i = 0;
       picid.PictureIDRemappingDisable = false;
 
@@ -1082,7 +1110,8 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
    uint32_t pic_height = sps->pic_height_in_map_units_minus1 + 1;
    if (!sps->flags.frame_mbs_only_flag)
       pic_height *= 2;
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_AVC_IMG_STATE), avc_img) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_AVC_IMG_STATE), avc_img)
+   {
       avc_img.FrameWidth = sps->pic_width_in_mbs_minus1;
       avc_img.FrameHeight = pic_height - 1;
       avc_img.FrameSize = (sps->pic_width_in_mbs_minus1 + 1) * pic_height;
@@ -1125,14 +1154,16 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
    StdVideoH264ScalingLists scaling_lists;
    vk_video_derive_h264_scaling_list(sps, pps, &scaling_lists);
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_QM_STATE), qm) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_QM_STATE), qm)
+   {
       qm.DWordLength = 16;
       qm.AVC = AVC_4x4_Intra_MATRIX;
       for (unsigned m = 0; m < 3; m++)
          for (unsigned q = 0; q < 16; q++)
             qm.ForwardQuantizerMatrix[m * 16 + vl_zscan_normal_16[q]] = scaling_lists.ScalingList4x4[m][q];
    }
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_QM_STATE), qm) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_QM_STATE), qm)
+   {
       qm.DWordLength = 16;
       qm.AVC = AVC_4x4_Inter_MATRIX;
       for (unsigned m = 0; m < 3; m++)
@@ -1140,13 +1171,15 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
             qm.ForwardQuantizerMatrix[m * 16 + vl_zscan_normal_16[q]] = scaling_lists.ScalingList4x4[m + 3][q];
    }
    if (pps->flags.transform_8x8_mode_flag) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.DWordLength = 16;
          qm.AVC = AVC_8x8_Intra_MATRIX;
          for (unsigned q = 0; q < 64; q++)
             qm.ForwardQuantizerMatrix[vl_zscan_normal[q]] = scaling_lists.ScalingList8x8[0][q];
       }
-      anv_batch_emit(&cmd_buffer->batch, GENX(MFX_QM_STATE), qm) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(MFX_QM_STATE), qm)
+      {
          qm.DWordLength = 16;
          qm.AVC = AVC_8x8_Inter_MATRIX;
          for (unsigned q = 0; q < 64; q++)
@@ -1154,7 +1187,8 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
       }
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_AVC_DIRECTMODE_STATE), avc_directmode) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_AVC_DIRECTMODE_STATE), avc_directmode)
+   {
       /* bind reference frame DMV */
       struct anv_bo *dmv_bo = NULL;
       for (unsigned i = 0; i < frame_info->referenceSlotCount; i++) {
@@ -1168,20 +1202,20 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
          const struct anv_image_view *ref_iv = anv_image_view_from_handle(frame_info->pReferenceSlots[i].pPictureResource->imageViewBinding);
          const StdVideoDecodeH264ReferenceInfo *ref_info = dpb_slot->pStdReferenceInfo;
          avc_directmode.DirectMVBufferAddress[idx] = anv_image_address(ref_iv->image,
-                                                                     &ref_iv->image->vid_dmv_top_surface);
+                                                                       &ref_iv->image->vid_dmv_top_surface);
          if (i == 0) {
             dmv_bo = ref_iv->image->bindings[0].address.bo;
          }
          avc_directmode.POCList[2 * idx] = ref_info->PicOrderCnt[0];
          avc_directmode.POCList[2 * idx + 1] = ref_info->PicOrderCnt[1];
       }
-      avc_directmode.DirectMVBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      avc_directmode.DirectMVBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, dmv_bo, 0),
       };
 
       avc_directmode.DirectMVBufferWriteAddress = anv_image_address(img,
                                                                     &img->vid_dmv_top_surface);
-      avc_directmode.DirectMVBufferWriteAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      avc_directmode.DirectMVBufferWriteAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, img->bindings[0].address.bo, 0),
       };
       avc_directmode.POCList[32] = h264_pic_info->pStdPictureInfo->PicOrderCnt[0];
@@ -1199,7 +1233,8 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
          uint32_t next_end = h264_pic_info->pSliceOffsets[s + 2];
          if (s == h264_pic_info->sliceCount - 2)
             next_end = frame_info->srcBufferRange;
-         anv_batch_emit(&cmd_buffer->batch, GENX(MFD_AVC_SLICEADDR), sliceaddr) {
+         anv_batch_emit(&cmd_buffer->batch, GENX(MFD_AVC_SLICEADDR), sliceaddr)
+         {
             sliceaddr.IndirectBSDDataLength = next_end - next_offset - HEADER_OFFSET;
             /* start decoding after the 3-byte header. */
             sliceaddr.IndirectBSDDataStartAddress = buffer_offset + next_offset + HEADER_OFFSET;
@@ -1207,7 +1242,8 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
          this_end = next_offset;
       } else
          this_end = frame_info->srcBufferRange;
-      anv_batch_emit(&cmd_buffer->batch, GENX(MFD_AVC_BSD_OBJECT), avc_bsd) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(MFD_AVC_BSD_OBJECT), avc_bsd)
+      {
          avc_bsd.IndirectBSDDataLength = this_end - current_offset - HEADER_OFFSET;
          /* start decoding after the 3-byte header. */
          avc_bsd.IndirectBSDDataStartAddress = buffer_offset + current_offset + HEADER_OFFSET;
@@ -1222,36 +1258,33 @@ anv_h264_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
 #if GFX_VERx10 >= 120
 
-enum av1_seg_index
-{
-   SEG_LVL_ALT_Q          = 0,            /* Use alternate Quantizer */
-   SEG_LVL_ALT_LFYV,                      /* Use alternate loop filter value on y plane vertical */
-   SEG_LVL_ALT_LFYH,                      /* Use alternate loop filter value on y plane horizontal */
-   SEG_LVL_ALT_LFU,                       /* Use alternate loop filter value on u plane */
-   SEG_LVL_ALT_LFV,                       /* Use alternate loop filter value on v plane */
-   SEG_LVL_REF_FRAME,                     /* Optional Segment reference frame */
-   SEG_LVL_SKIP,                          /* Optional Segment (0,0) + skip mode */
-   SEG_LVL_GLOBAL_MV,                     /* Global MV */
+enum av1_seg_index {
+   SEG_LVL_ALT_Q = 0, /* Use alternate Quantizer */
+   SEG_LVL_ALT_LFYV,  /* Use alternate loop filter value on y plane vertical */
+   SEG_LVL_ALT_LFYH,  /* Use alternate loop filter value on y plane horizontal */
+   SEG_LVL_ALT_LFU,   /* Use alternate loop filter value on u plane */
+   SEG_LVL_ALT_LFV,   /* Use alternate loop filter value on v plane */
+   SEG_LVL_REF_FRAME, /* Optional Segment reference frame */
+   SEG_LVL_SKIP,      /* Optional Segment (0,0) + skip mode */
+   SEG_LVL_GLOBAL_MV, /* Global MV */
 };
 
-enum av1_ref_frame
-{
-   AV1_NONE_FRAME               = -1,       /* none frame */
-   AV1_INTRA_FRAME              = 0,        /* intra frame, which means the current frame */
-   AV1_LAST_FRAME               = 1,        /* last frame */
-   AV1_LAST2_FRAME              = 2,        /* last2 frame */
-   AV1_LAST3_FRAME              = 3,        /* last3 frame */
-   AV1_GOLDEN_FRAME             = 4,        /* golden frame */
-   AV1_BWDREF_FRAME             = 5,        /* bwdref frame */
-   AV1_ALTREF2_FRAME            = 6,        /* altref2 frame */
-   AV1_ALTREF_FRAME             = 7,        /* altref frame */
-   AV1_TOTAL_REFS_PER_FRAME     = 8,        /* total reference frame number */
-   AV1_NUM_INTER_REFS           = AV1_ALTREF_FRAME - AV1_LAST_FRAME + 1   /* total number of inter ref frames */
+enum av1_ref_frame {
+   AV1_NONE_FRAME = -1,                                       /* none frame */
+   AV1_INTRA_FRAME = 0,                                       /* intra frame, which means the current frame */
+   AV1_LAST_FRAME = 1,                                        /* last frame */
+   AV1_LAST2_FRAME = 2,                                       /* last2 frame */
+   AV1_LAST3_FRAME = 3,                                       /* last3 frame */
+   AV1_GOLDEN_FRAME = 4,                                      /* golden frame */
+   AV1_BWDREF_FRAME = 5,                                      /* bwdref frame */
+   AV1_ALTREF2_FRAME = 6,                                     /* altref2 frame */
+   AV1_ALTREF_FRAME = 7,                                      /* altref frame */
+   AV1_TOTAL_REFS_PER_FRAME = 8,                              /* total reference frame number */
+   AV1_NUM_INTER_REFS = AV1_ALTREF_FRAME - AV1_LAST_FRAME + 1 /* total number of inter ref frames */
 };
 
-enum av1_gm_type
-{
-   AV1_IDENTITY      = 0,
+enum av1_gm_type {
+   AV1_IDENTITY = 0,
    AV1_TRANSLATION,
    AV1_ROTZOOM,
    AV1_AFFINE,
@@ -1265,14 +1298,14 @@ static const uint32_t dflu_cache_offset = 1344;
 static const uint32_t dflv_cache_offset = 1536;
 static const uint32_t cdef_cache_offset = 1728;
 
-static const uint32_t av1_max_qindex          = 255;
-static const uint32_t av1_num_qm_levels       = 16;
-static const uint32_t av1_scaling_factor      = (1 << 14);
+static const uint32_t av1_max_qindex = 255;
+static const uint32_t av1_num_qm_levels = 16;
+static const uint32_t av1_scaling_factor = (1 << 14);
 
-static const uint32_t av1_warped_model_prec_bits  = 16;  /* Warp model precision bits */
-static const uint32_t av1_gm_trans_prec_diff      = 10;  /* Warp model precision bits - gm transformation precision bits */
-static const uint32_t av1_gm_trans_only_prec_diff = 13;  /* Warp model precision bits - 3 */
-static const uint32_t av1_gm_alpha_prec_diff      = 1;   /* Warp model precision bits - gm alpha precision bits */
+static const uint32_t av1_warped_model_prec_bits = 16;  /* Warp model precision bits */
+static const uint32_t av1_gm_trans_prec_diff = 10;      /* Warp model precision bits - gm transformation precision bits */
+static const uint32_t av1_gm_trans_only_prec_diff = 13; /* Warp model precision bits - 3 */
+static const uint32_t av1_gm_alpha_prec_diff = 1;       /* Warp model precision bits - gm alpha precision bits */
 
 static const uint32_t av1_max_mib_size_log2 = 5;
 static const uint32_t av1_min_mib_size_log2 = 4;
@@ -1285,8 +1318,12 @@ static const uint32_t av1_mfmv_stack_size = 3;
 
 static int32_t chroma_xstep_qn = 0;
 static int32_t luma_xstep_qn = 0;
-static int32_t chroma_x0_qn[64] = { 0, };
-static int32_t luma_x0_qn[64] = { 0, };
+static int32_t chroma_x0_qn[64] = {
+   0,
+};
+static int32_t luma_x0_qn[64] = {
+   0,
+};
 
 static uint32_t
 get_qindex(const VkVideoDecodeAV1PictureInfoKHR *av1_pic_info,
@@ -1384,45 +1421,52 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
    else
       cdf_index = 3;
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FORCE_WAKEUP), wake) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FORCE_WAKEUP), wake)
+   {
       wake.HEVCPowerWellControl = true;
       wake.MaskBits = 768;
    }
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FORCE_WAKEUP), wake) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FORCE_WAKEUP), wake)
+   {
       wake.HEVCPowerWellControl = true;
       wake.MaskBits = 768;
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush)
+   {
       flush.DWordLength = 2;
       flush.VideoPipelineCacheInvalidate = 1;
    };
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_VD_CONTROL_STATE), vd) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_VD_CONTROL_STATE), vd)
+   {
       vd.VDControlState.PipelineInitialization = 1;
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_PIPE_MODE_SELECT), sel) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_PIPE_MODE_SELECT), sel)
+   {
       sel.CodecSelect = Decode;
       sel.MultiEngineMode = SingleEngineMode;
    };
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 
-   struct av1_refs_info ref_info[AV1_TOTAL_REFS_PER_FRAME] = { 0, };
+   struct av1_refs_info ref_info[AV1_TOTAL_REFS_PER_FRAME] = {
+      0,
+   };
 
    const struct anv_image_view *dst_iv =
       anv_image_view_from_handle(frame_info->dstPictureResource.imageViewBinding);
    const struct anv_image *dst_img = dst_iv->image;
-   const struct anv_image_view *dpb_iv = frame_info->pSetupReferenceSlot ?
-      anv_image_view_from_handle(frame_info->pSetupReferenceSlot->pPictureResource->imageViewBinding) :
-      dst_iv;
+   const struct anv_image_view *dpb_iv = frame_info->pSetupReferenceSlot ? anv_image_view_from_handle(frame_info->pSetupReferenceSlot->pPictureResource->imageViewBinding) : dst_iv;
    const struct anv_image *dpb_img = dpb_iv->image;
    const bool is_10bit = seq_hdr->pColorConfig->BitDepth == 10;
 
@@ -1467,7 +1511,8 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
       }
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_SURFACE_STATE), ss) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_SURFACE_STATE), ss)
+   {
       ss.SurfaceFormat = is_10bit ? AVP_P010 : AVP_PLANAR_420_8;
       ss.SurfacePitchMinus1 = dst_img->planes[0].primary_surface.isl.row_pitch_B - 1;
       ss.YOffsetforUCb = dst_img->planes[1].primary_surface.memory_range.offset /
@@ -1477,7 +1522,8 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
    if (!frame_is_key_or_intra(std_pic_info->frame_type)) {
       for (enum av1_ref_frame r = AV1_INTRA_FRAME; r <= AV1_ALTREF_FRAME; r++) {
          if (ref_info[r].img && frame_info->referenceSlotCount) {
-            anv_batch_emit(&cmd_buffer->batch, GENX(AVP_SURFACE_STATE), ss) {
+            anv_batch_emit(&cmd_buffer->batch, GENX(AVP_SURFACE_STATE), ss)
+            {
                ss.SurfaceID = 0x6 + r;
                ss.SurfaceFormat = is_10bit ? AVP_P010 : AVP_PLANAR_420_8;
                ss.SurfacePitchMinus1 = ref_info[r].img->planes[0].primary_surface.isl.row_pitch_B - 1;
@@ -1489,7 +1535,8 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
    }
 
    if (std_pic_info->flags.allow_intrabc) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(AVP_SURFACE_STATE), ss) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(AVP_SURFACE_STATE), ss)
+      {
          ss.SurfaceID = 0xE;
          ss.SurfaceFormat = is_10bit ? AVP_P010 : AVP_PLANAR_420_8;
          ss.SurfacePitchMinus1 = dst_img->planes[0].primary_surface.isl.row_pitch_B - 1;
@@ -1503,18 +1550,19 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
 #if GFX_VERx10 == 125
    assert(dst_img->planes[0].primary_surface.isl.tiling == ISL_TILING_4);
 #endif
-   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_PIPE_BUF_ADDR_STATE), buf) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_PIPE_BUF_ADDR_STATE), buf)
+   {
       buf.DecodedOutputFrameBufferAddress = anv_image_address(dst_img,
                                                               &dst_img->planes[0].primary_surface.memory_range);
-      buf.DecodedOutputFrameBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DecodedOutputFrameBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.DecodedOutputFrameBufferAddress.bo, 0),
 #if GFX_VERx10 >= 125
-	 .TiledResourceMode = TRMODE_TILEF,
+         .TiledResourceMode = TRMODE_TILEF,
 #endif
       };
       buf.CurrentFrameMVWriteBufferAddress = anv_image_address(dpb_img,
                                                                &dpb_img->vid_dmv_top_surface);
-      buf.CurrentFrameMVWriteBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CurrentFrameMVWriteBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.CurrentFrameMVWriteBufferAddress.bo, 0),
       };
 
@@ -1523,338 +1571,299 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
             anv_image_address(dst_img, &dst_img->planes[0].primary_surface.memory_range);
       }
 
-      buf.IntraBCDecodedOutputFrameBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.IntraBCDecodedOutputFrameBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.IntraBCDecodedOutputFrameBufferAddress.bo, 0),
       };
 
       if (use_internal_cache_mem) {
-         buf.BitstreamLineRowstoreBufferAddress = (struct anv_address) {
+         buf.BitstreamLineRowstoreBufferAddress = (struct anv_address){
             NULL,
-            btdl_cache_offset * 64
-         };
+            btdl_cache_offset * 64};
 
-         buf.BitstreamLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         buf.BitstreamLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
             .RowStoreScratchBufferCacheSelect = 1,
          };
       } else {
-         buf.BitstreamLineRowstoreBufferAddress = (struct anv_address) {
+         buf.BitstreamLineRowstoreBufferAddress = (struct anv_address){
             vid->vid_mem[ANV_VID_MEM_AV1_BITSTREAM_LINE_ROWSTORE].mem->bo,
-            vid->vid_mem[ANV_VID_MEM_AV1_BITSTREAM_LINE_ROWSTORE].offset
-         };
-         buf.BitstreamLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            vid->vid_mem[ANV_VID_MEM_AV1_BITSTREAM_LINE_ROWSTORE].offset};
+         buf.BitstreamLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_BITSTREAM_LINE_ROWSTORE].mem->bo, 0),
          };
       }
 
-      buf.BitstreamTileLineRowstoreBufferAddress = (struct anv_address) {
+      buf.BitstreamTileLineRowstoreBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_BITSTREAM_TILE_LINE_ROWSTORE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_BITSTREAM_TILE_LINE_ROWSTORE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_BITSTREAM_TILE_LINE_ROWSTORE].offset};
 
-      buf.BitstreamTileLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.BitstreamTileLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_BITSTREAM_TILE_LINE_ROWSTORE].mem->bo, 0),
       };
 
       if (use_internal_cache_mem) {
-         buf.IntraPredictionLineRowstoreBufferAddress = (struct anv_address) {
+         buf.IntraPredictionLineRowstoreBufferAddress = (struct anv_address){
             NULL,
-            ipdl_cache_offset * 64
-         };
-         buf.IntraPredictionLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            ipdl_cache_offset * 64};
+         buf.IntraPredictionLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
-            .RowStoreScratchBufferCacheSelect = 1
-         };
+            .RowStoreScratchBufferCacheSelect = 1};
       } else {
-         buf.IntraPredictionLineRowstoreBufferAddress = (struct anv_address) {
+         buf.IntraPredictionLineRowstoreBufferAddress = (struct anv_address){
             vid->vid_mem[ANV_VID_MEM_AV1_INTRA_PREDICTION_LINE_ROWSTORE].mem->bo,
-            vid->vid_mem[ANV_VID_MEM_AV1_INTRA_PREDICTION_LINE_ROWSTORE].offset
-         };
-         buf.IntraPredictionLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            vid->vid_mem[ANV_VID_MEM_AV1_INTRA_PREDICTION_LINE_ROWSTORE].offset};
+         buf.IntraPredictionLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_INTRA_PREDICTION_LINE_ROWSTORE].mem->bo, 0),
          };
       }
-      buf.IntraPredictionTileLineRowstoreBufferAddress = (struct anv_address) {
+      buf.IntraPredictionTileLineRowstoreBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_INTRA_PREDICTION_TILE_LINE_ROWSTORE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_INTRA_PREDICTION_TILE_LINE_ROWSTORE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_INTRA_PREDICTION_TILE_LINE_ROWSTORE].offset};
 
-      buf.IntraPredictionTileLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.IntraPredictionTileLineRowstoreBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_INTRA_PREDICTION_TILE_LINE_ROWSTORE].mem->bo, 0),
       };
 
       if (use_internal_cache_mem) {
-         buf.SpatialMotionVectorLineBufferAddress = (struct anv_address) {
+         buf.SpatialMotionVectorLineBufferAddress = (struct anv_address){
             NULL,
-            smvl_cache_offset * 64
-         };
-         buf.SpatialMotionVectorLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            smvl_cache_offset * 64};
+         buf.SpatialMotionVectorLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
-            .RowStoreScratchBufferCacheSelect = 1
-         };
+            .RowStoreScratchBufferCacheSelect = 1};
       } else {
-         buf.SpatialMotionVectorLineBufferAddress = (struct anv_address) {
+         buf.SpatialMotionVectorLineBufferAddress = (struct anv_address){
             vid->vid_mem[ANV_VID_MEM_AV1_SPATIAL_MOTION_VECTOR_LINE].mem->bo,
-            vid->vid_mem[ANV_VID_MEM_AV1_SPATIAL_MOTION_VECTOR_LINE].offset
-         };
-         buf.SpatialMotionVectorLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            vid->vid_mem[ANV_VID_MEM_AV1_SPATIAL_MOTION_VECTOR_LINE].offset};
+         buf.SpatialMotionVectorLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_SPATIAL_MOTION_VECTOR_LINE].mem->bo, 0),
          };
       }
 
-      buf.SpatialMotionVectorTileLineBufferAddress = (struct anv_address) {
+      buf.SpatialMotionVectorTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_SPATIAL_MOTION_VECTOR_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_SPATIAL_MOTION_VECTOR_TILE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_SPATIAL_MOTION_VECTOR_TILE_LINE].offset};
 
-      buf.SpatialMotionVectorTileLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SpatialMotionVectorTileLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_SPATIAL_MOTION_VECTOR_TILE_LINE].mem->bo, 0),
       };
 
-      buf.LoopRestorationMetaTileColumnBufferAddress = (struct anv_address) {
+      buf.LoopRestorationMetaTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_META_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_META_TILE_COLUMN].offset
-      };
-      buf.LoopRestorationMetaTileColumnBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_META_TILE_COLUMN].offset};
+      buf.LoopRestorationMetaTileColumnBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_META_TILE_COLUMN].mem->bo, 0),
       };
 
-      buf.LoopRestorationFilterTileLineYBufferAddress = (struct anv_address) {
+      buf.LoopRestorationFilterTileLineYBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_Y].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_Y].offset
-      };
-      buf.LoopRestorationFilterTileLineYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_Y].offset};
+      buf.LoopRestorationFilterTileLineYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_Y].mem->bo, 0),
       };
 
-      buf.LoopRestorationFilterTileLineUBufferAddress = (struct anv_address) {
+      buf.LoopRestorationFilterTileLineUBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_U].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_U].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_U].offset};
 
-      buf.LoopRestorationFilterTileLineUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.LoopRestorationFilterTileLineUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_U].mem->bo, 0),
       };
 
-      buf.LoopRestorationFilterTileLineVBufferAddress = (struct anv_address) {
+      buf.LoopRestorationFilterTileLineVBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_V].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_V].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_V].offset};
 
-      buf.LoopRestorationFilterTileLineVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.LoopRestorationFilterTileLineVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_LINE_V].mem->bo, 0),
       };
 
       if (use_internal_cache_mem) {
-         buf.DeblockerFilterLineYBufferAddress = (struct anv_address) {
+         buf.DeblockerFilterLineYBufferAddress = (struct anv_address){
             NULL,
-            dfly_cache_offset * 64
-         };
-         buf.DeblockerFilterLineYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            dfly_cache_offset * 64};
+         buf.DeblockerFilterLineYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
             .RowStoreScratchBufferCacheSelect = 1,
          };
       } else {
-         buf.DeblockerFilterLineYBufferAddress = (struct anv_address) {
+         buf.DeblockerFilterLineYBufferAddress = (struct anv_address){
             vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_Y].mem->bo,
-            vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_Y].offset
-         };
-         buf.DeblockerFilterLineYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_Y].offset};
+         buf.DeblockerFilterLineYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_Y].mem->bo, 0),
          };
       }
 
       if (use_internal_cache_mem) {
-         buf.DeblockerFilterLineUBufferAddress = (struct anv_address) {
+         buf.DeblockerFilterLineUBufferAddress = (struct anv_address){
             NULL,
-            dflu_cache_offset * 64
-         };
-         buf.DeblockerFilterLineUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            dflu_cache_offset * 64};
+         buf.DeblockerFilterLineUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
             .RowStoreScratchBufferCacheSelect = 1,
          };
       } else {
-         buf.DeblockerFilterLineUBufferAddress = (struct anv_address) {
+         buf.DeblockerFilterLineUBufferAddress = (struct anv_address){
             vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_U].mem->bo,
-            vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_U].offset
-         };
-         buf.DeblockerFilterLineUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_U].offset};
+         buf.DeblockerFilterLineUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_U].mem->bo, 0),
          };
       }
       if (use_internal_cache_mem) {
-         buf.DeblockerFilterLineVBufferAddress = (struct anv_address) {
+         buf.DeblockerFilterLineVBufferAddress = (struct anv_address){
             NULL,
-            dflv_cache_offset * 64
-         };
-         buf.DeblockerFilterLineVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            dflv_cache_offset * 64};
+         buf.DeblockerFilterLineVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
             .RowStoreScratchBufferCacheSelect = 1,
          };
       } else {
-         buf.DeblockerFilterLineVBufferAddress = (struct anv_address) {
+         buf.DeblockerFilterLineVBufferAddress = (struct anv_address){
             vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_V].mem->bo,
-            vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_V].offset
-         };
-         buf.DeblockerFilterLineVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_V].offset};
+         buf.DeblockerFilterLineVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_LINE_V].mem->bo, 0),
          };
       }
 
-      buf.DeblockerFilterTileLineYBufferAddress = (struct anv_address) {
+      buf.DeblockerFilterTileLineYBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_Y].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_Y].offset
-      };
-      buf.DeblockerFilterTileLineYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_Y].offset};
+      buf.DeblockerFilterTileLineYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_Y].mem->bo, 0),
       };
 
-      buf.DeblockerFilterTileLineUBufferAddress = (struct anv_address) {
+      buf.DeblockerFilterTileLineUBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_U].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_U].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_U].offset};
 
-      buf.DeblockerFilterTileLineUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockerFilterTileLineUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_U].mem->bo, 0),
       };
 
-      buf.DeblockerFilterTileLineVBufferAddress = (struct anv_address) {
+      buf.DeblockerFilterTileLineVBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_V].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_V].offset
-      };
-      buf.DeblockerFilterTileLineVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_V].offset};
+      buf.DeblockerFilterTileLineVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_LINE_V].mem->bo, 0),
       };
 
-      buf.DeblockerFilterTileColumnYBufferAddress = (struct anv_address) {
+      buf.DeblockerFilterTileColumnYBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_Y].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_Y].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_Y].offset};
 
-      buf.DeblockerFilterTileColumnYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockerFilterTileColumnYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_Y].mem->bo, 0),
       };
 
-      buf.DeblockerFilterTileColumnUBufferAddress = (struct anv_address) {
+      buf.DeblockerFilterTileColumnUBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_U].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_U].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_U].offset};
 
-      buf.DeblockerFilterTileColumnUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockerFilterTileColumnUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_U].mem->bo, 0),
       };
-      buf.DeblockerFilterTileColumnVBufferAddress = (struct anv_address) {
+      buf.DeblockerFilterTileColumnVBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_V].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_V].offset
-      };
-      buf.DeblockerFilterTileColumnVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_V].offset};
+      buf.DeblockerFilterTileColumnVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_DEBLOCKER_FILTER_TILE_COLUMN_V].mem->bo, 0),
       };
 
       if (use_internal_cache_mem) {
-         buf.CDEFFilterLineBufferAddress = (struct anv_address) { NULL, cdef_cache_offset * 64};
-         buf.CDEFFilterLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         buf.CDEFFilterLineBufferAddress = (struct anv_address){NULL, cdef_cache_offset * 64};
+         buf.CDEFFilterLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
             .RowStoreScratchBufferCacheSelect = 1,
          };
       } else {
-         buf.CDEFFilterLineBufferAddress = (struct anv_address) {
+         buf.CDEFFilterLineBufferAddress = (struct anv_address){
             vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_LINE].mem->bo,
-            vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_LINE].offset
-         };
-         buf.CDEFFilterLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+            vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_LINE].offset};
+         buf.CDEFFilterLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
             .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_LINE].mem->bo, 0),
          };
       }
 
-      buf.CDEFFilterTileLineBufferAddress = (struct anv_address) {
+      buf.CDEFFilterTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TILE_LINE].offset
-      };
-      buf.CDEFFilterTileLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TILE_LINE].offset};
+      buf.CDEFFilterTileLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TILE_LINE].mem->bo, 0),
       };
 
-      buf.CDEFFilterTileColumnBufferAddress = (struct anv_address) {
+      buf.CDEFFilterTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TILE_COLUMN].offset
-      };
-      buf.CDEFFilterTileColumnBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TILE_COLUMN].offset};
+      buf.CDEFFilterTileColumnBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TILE_COLUMN].mem->bo, 0),
       };
 
-      buf.CDEFFilterMetaTileLineBufferAddress = (struct anv_address) {
+      buf.CDEFFilterMetaTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_META_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_META_TILE_LINE].offset
-      };
-      buf.CDEFFilterMetaTileLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_META_TILE_LINE].offset};
+      buf.CDEFFilterMetaTileLineBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_META_TILE_LINE].mem->bo, 0),
       };
 
-      buf.CDEFFilterMetaTileColumnBufferAddress = (struct anv_address) {
+      buf.CDEFFilterMetaTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_META_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_META_TILE_COLUMN].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_META_TILE_COLUMN].offset};
 
-      buf.CDEFFilterMetaTileColumnBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CDEFFilterMetaTileColumnBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_META_TILE_COLUMN].mem->bo, 0),
       };
 
-      buf.CDEFFilterTopLeftCornerBufferAddress = (struct anv_address) {
+      buf.CDEFFilterTopLeftCornerBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TOP_LEFT_CORNER].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TOP_LEFT_CORNER].offset
-      };
-      buf.CDEFFilterTopLeftCornerBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TOP_LEFT_CORNER].offset};
+      buf.CDEFFilterTopLeftCornerBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_CDEF_FILTER_TOP_LEFT_CORNER].mem->bo, 0),
       };
 
-      buf.SuperResTileColumnYBufferAddress = (struct anv_address) {
+      buf.SuperResTileColumnYBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_Y].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_Y].offset
-      };
-      buf.SuperResTileColumnYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_Y].offset};
+      buf.SuperResTileColumnYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_Y].mem->bo, 0),
       };
 
-      buf.SuperResTileColumnUBufferAddress = (struct anv_address) {
+      buf.SuperResTileColumnUBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_U].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_U].offset
-      };
-      buf.SuperResTileColumnUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_U].offset};
+      buf.SuperResTileColumnUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_U].mem->bo, 0),
       };
 
-      buf.SuperResTileColumnVBufferAddress = (struct anv_address) {
+      buf.SuperResTileColumnVBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_V].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_V].offset
-      };
-      buf.SuperResTileColumnVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_V].offset};
+      buf.SuperResTileColumnVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_SUPER_RES_TILE_COLUMN_V].mem->bo, 0),
       };
 
-      buf.LoopRestorationFilterTileColumnYBufferAddress = (struct anv_address) {
+      buf.LoopRestorationFilterTileColumnYBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_Y].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_Y].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_Y].offset};
 
-      buf.LoopRestorationFilterTileColumnYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.LoopRestorationFilterTileColumnYBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_Y].mem->bo, 0),
       };
 
-      buf.LoopRestorationFilterTileColumnUBufferAddress = (struct anv_address) {
+      buf.LoopRestorationFilterTileColumnUBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_U].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_U].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_U].offset};
 
-      buf.LoopRestorationFilterTileColumnUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.LoopRestorationFilterTileColumnUBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_U].mem->bo, 0),
       };
 
-      buf.LoopRestorationFilterTileColumnVBufferAddress = (struct anv_address) {
+      buf.LoopRestorationFilterTileColumnVBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_V].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_V].offset
-      };
-      buf.LoopRestorationFilterTileColumnVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_V].offset};
+      buf.LoopRestorationFilterTileColumnVBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_LOOP_RESTORATION_FILTER_TILE_COLUMN_V].mem->bo, 0),
       };
 
@@ -1875,25 +1884,24 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
                   ref_bo = ref_img->bindings[0].address.bo;
                if (!collocated_bo)
                   collocated_bo = ref_img->bindings[ref_img->vid_dmv_top_surface.binding].address.bo;
-
             }
          }
       }
 
-      buf.ReferencePictureAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.ReferencePictureAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, ref_bo, 0),
 #if GFX_VERx10 >= 125
          .TiledResourceMode = TRMODE_TILEF,
 #endif
       };
-      buf.CollocatedMVTemporalBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CollocatedMVTemporalBufferAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, collocated_bo, 0),
       };
 
       bool use_default_cdf = false;
 
       if (std_pic_info->primary_ref_frame == 7) {
-          use_default_cdf = true;
+         use_default_cdf = true;
       } else {
          if (ref_info[std_pic_info->primary_ref_frame + 1].disable_frame_end_update_cdf) {
             use_default_cdf = true;
@@ -1904,9 +1912,9 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
       }
 
       if (use_default_cdf) {
-         buf.CDFTablesInitializationBufferAddress = (struct anv_address) {
+         buf.CDFTablesInitializationBufferAddress = (struct anv_address){
             vid->vid_mem[ANV_VID_MEM_AV1_CDF_DEFAULTS_0 + cdf_index].mem->bo,
-            vid->vid_mem[ANV_VID_MEM_AV1_CDF_DEFAULTS_0 + cdf_index].offset };
+            vid->vid_mem[ANV_VID_MEM_AV1_CDF_DEFAULTS_0 + cdf_index].offset};
 
          ref_info[0].default_cdf_index = cdf_index;
       } else {
@@ -1914,7 +1922,7 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
          buf.CDFTablesInitializationBufferAddress = anv_image_address(ref_img,
                                                                       &ref_img->av1_cdf_table);
       }
-      buf.CDFTablesInitializationBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CDFTablesInitializationBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.CDFTablesInitializationBufferAddress.bo, 0),
       };
 
@@ -1924,32 +1932,32 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
                                                                           &ref_img->av1_cdf_table);
       }
 
-      buf.CDFTablesBackwardAdaptationBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CDFTablesBackwardAdaptationBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.CDFTablesBackwardAdaptationBufferAddress.bo, 0),
       };
-      buf.AV1SegmentIDReadBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.AV1SegmentIDReadBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.AV1SegmentIDWriteBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.AV1SegmentIDWriteBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.DecodedFrameStatusErrorBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DecodedFrameStatusErrorBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.DecodedBlockDataStreamoutBufferAddress = (struct anv_address) {
+      buf.DecodedBlockDataStreamoutBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_AV1_DBD_BUFFER].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_AV1_DBD_BUFFER].offset
-      };
-      buf.DecodedBlockDataStreamoutBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+         vid->vid_mem[ANV_VID_MEM_AV1_DBD_BUFFER].offset};
+      buf.DecodedBlockDataStreamoutBufferAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[ANV_VID_MEM_AV1_DBD_BUFFER].mem->bo, 0),
       };
    };
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_IND_OBJ_BASE_ADDR_STATE), ind) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_IND_OBJ_BASE_ADDR_STATE), ind)
+   {
       ind.AVPIndirectBitstreamObjectBaseAddress = anv_address_add(src_buffer->address,
                                                                   frame_info->srcBufferOffset & ~4095);
-      ind.AVPIndirectBitstreamObjectAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      ind.AVPIndirectBitstreamObjectAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, src_buffer->address.bo, 0),
       };
 #if GFX_VERx10 >= 125
@@ -1963,8 +1971,7 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
 
    uint32_t frame_restoration_type[3];
    for (unsigned i = 0; i < 3; i++) {
-      frame_restoration_type[i] = std_pic_info->pLoopRestoration ?
-         std_pic_info->pLoopRestoration->FrameRestorationType[i] : 0;
+      frame_restoration_type[i] = std_pic_info->pLoopRestoration ? std_pic_info->pLoopRestoration->FrameRestorationType[i] : 0;
    }
 
    uint32_t ref_mask = 0;
@@ -1985,12 +1992,14 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
    }
 
    uint8_t num_mfmv = 0;
-   uint8_t mfmv_ref[7] = { 0, };
+   uint8_t mfmv_ref[7] = {
+      0,
+   };
    if (!frame_is_key_or_intra(std_pic_info->frame_type) &&
-         std_pic_info->flags.use_ref_frame_mvs &&
-         seq_hdr->order_hint_bits_minus_1 + 1) {
+       std_pic_info->flags.use_ref_frame_mvs &&
+       seq_hdr->order_hint_bits_minus_1 + 1) {
 
-      assert (seq_hdr->flags.enable_order_hint);
+      assert(seq_hdr->flags.enable_order_hint);
 
       int total = av1_mfmv_stack_size - 1;
 
@@ -2040,7 +2049,7 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
    uint8_t preskip_segid = 0;
    uint8_t last_active_segid = 0;
    bool frame_lossless = true;
-   bool lossless[8] = { false };
+   bool lossless[8] = {false};
 
    for (unsigned i = 0; i < 8; i++) {
       for (unsigned j = 0; j < 8; j++) {
@@ -2052,15 +2061,16 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
       }
       uint32_t qindex = get_qindex(av1_pic_info, i);
       lossless[i] = (qindex == 0) &&
-         (std_pic_info->pQuantization->DeltaQYDc == 0) &&
-         (std_pic_info->pQuantization->DeltaQUAc == 0) &&
-         (std_pic_info->pQuantization->DeltaQUDc == 0) &&
-         (std_pic_info->pQuantization->DeltaQVAc == 0) &&
-         (std_pic_info->pQuantization->DeltaQVDc == 0);
+                    (std_pic_info->pQuantization->DeltaQYDc == 0) &&
+                    (std_pic_info->pQuantization->DeltaQUAc == 0) &&
+                    (std_pic_info->pQuantization->DeltaQUDc == 0) &&
+                    (std_pic_info->pQuantization->DeltaQVAc == 0) &&
+                    (std_pic_info->pQuantization->DeltaQVDc == 0);
       frame_lossless &= lossless[i];
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_PIC_STATE), pic) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_PIC_STATE), pic)
+   {
       if (std_pic_info->flags.use_superres) {
          pic.FrameWidth = downscaled_width - 1;
       } else {
@@ -2116,8 +2126,8 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
       pic.DeltaQPresentFlag = std_pic_info->flags.delta_q_present;
       pic.DeltaQRes = std_pic_info->delta_q_res;
       pic.FrameCodedLosslessMode = frame_lossless;
-      pic.SegmentMapisZeroFlag = 0; /* TODO */
-      pic.SegmentIDBufferStreamInEnableFlag = 0; /* TODO */
+      pic.SegmentMapisZeroFlag = 0;               /* TODO */
+      pic.SegmentIDBufferStreamInEnableFlag = 0;  /* TODO */
       pic.SegmentIDBufferStreamOutEnableFlag = 0; /* TODO */
       pic.BaseQindex = std_pic_info->pQuantization->base_q_idx;
       pic.YdcdeltaQ = std_pic_info->pQuantization->DeltaQYDc;
@@ -2148,7 +2158,9 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
       pic.FrameLevelGlobalMotionInvalidFlags = 0;
 
       uint8_t idx = 0;
-      int warp_params[8][6] = { 0, };
+      int warp_params[8][6] = {
+         0,
+      };
 
       for (enum av1_ref_frame r = AV1_LAST_FRAME; r <= AV1_ALTREF_FRAME; r++) {
          unsigned gm_type = std_pic_info->pGlobalMotion->GmType[r];
@@ -2174,19 +2186,16 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
 
          if (gm_type >= AV1_TRANSLATION) {
             int trans_shift =
-               (gm_type == AV1_TRANSLATION) ?
-                  av1_gm_trans_only_prec_diff + (std_pic_info->flags.allow_high_precision_mv ? 0 : 1) :
-                  av1_gm_trans_prec_diff;
+               (gm_type == AV1_TRANSLATION) ? av1_gm_trans_only_prec_diff + (std_pic_info->flags.allow_high_precision_mv ? 0 : 1) : av1_gm_trans_prec_diff;
 
             warp_params[r][0] >>= trans_shift;
             warp_params[r][1] >>= trans_shift;
          }
-
       }
 
       for (enum av1_ref_frame r = AV1_LAST_FRAME; r <= AV1_ALTREF_FRAME; r++) {
          for (uint32_t i = 0; i < STD_VIDEO_AV1_GLOBAL_MOTION_PARAMS; i++)
-            pic.WarpParameters[idx++] =  warp_params[r][i] & 0xffff;
+            pic.WarpParameters[idx++] = warp_params[r][i] & 0xffff;
       }
 
       pic.ReferenceFrameIdx1 = AV1_LAST_FRAME;
@@ -2271,7 +2280,8 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
          pic.ReferenceFrameOrderHint[r] = ref_info[r].order_hint;
    };
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_INTER_PRED_STATE), inter) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_INTER_PRED_STATE), inter)
+   {
       inter.ActiveReferenceBitmask = ref_mask;
 
       for (enum av1_ref_frame r = AV1_LAST_FRAME; r <= AV1_ALTREF_FRAME; r++) {
@@ -2311,7 +2321,8 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
    }
 
    for (unsigned i = 0; i < 8; ++i) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(AVP_SEGMENT_STATE), seg) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(AVP_SEGMENT_STATE), seg)
+      {
          seg.SegmentID = i;
          seg.SegmentFeatureMask = std_pic_info->pSegmentation->FeatureEnabled[i];
          seg.SegmentDeltaQindex = std_pic_info->pSegmentation->FeatureData[i][SEG_LVL_ALT_Q];
@@ -2337,20 +2348,21 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
       };
 
       if (!std_pic_info->flags.segmentation_enabled)
-          break;
+         break;
    }
 
    const StdVideoAV1LoopFilter *lf = std_pic_info->pLoopFilter;
    const StdVideoAV1CDEF *cdef = std_pic_info->pCDEF;
-   uint32_t cdef_strengths[8] = { 0 }, cdef_uv_strengths[8] = { 0 };
+   uint32_t cdef_strengths[8] = {0}, cdef_uv_strengths[8] = {0};
    for (unsigned i = 0; i < (1 << cdef->cdef_bits); ++i) {
       cdef_strengths[i] = (cdef->cdef_y_pri_strength[i] << 2) +
-         cdef->cdef_y_sec_strength[i];
+                          cdef->cdef_y_sec_strength[i];
       cdef_uv_strengths[i] = (cdef->cdef_uv_pri_strength[i] << 2) +
-         cdef->cdef_uv_sec_strength[i];
+                             cdef->cdef_uv_sec_strength[i];
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_INLOOP_FILTER_STATE), fil) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_INLOOP_FILTER_STATE), fil)
+   {
       fil.LumaYDeblockerFilterLevelVertical = lf->loop_filter_level[0];
       fil.LumaYDeblockerFilterLevelHorizontal = lf->loop_filter_level[1];
       fil.ChromaUDeblockerFilterLevel = lf->loop_filter_level[2];
@@ -2397,16 +2409,13 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
       bool loop_restoration_filter_enable =
          frame_restoration_type[0] || frame_restoration_type[1] || frame_restoration_type[2];
 
-      fil.LoopRestorationUnitSizeLumaY =loop_restoration_filter_enable ?
-         std_pic_info->pLoopRestoration->LoopRestorationSize[0] : 0;
-      fil.UseSameLoopRestorationUnitSizeChromasUVFlag = (frame_restoration_type[1] != 0 || frame_restoration_type[2] !=0) ?
-         std_pic_info->pLoopRestoration->LoopRestorationSize[0] == std_pic_info->pLoopRestoration->LoopRestorationSize[1] : false;
+      fil.LoopRestorationUnitSizeLumaY = loop_restoration_filter_enable ? std_pic_info->pLoopRestoration->LoopRestorationSize[0] : 0;
+      fil.UseSameLoopRestorationUnitSizeChromasUVFlag = (frame_restoration_type[1] != 0 || frame_restoration_type[2] != 0) ? std_pic_info->pLoopRestoration->LoopRestorationSize[0] == std_pic_info->pLoopRestoration->LoopRestorationSize[1] : false;
 
       fil.LumaPlanex_step_qn = luma_xstep_qn;
       fil.LumaPlanex0_qn = luma_x0_qn[tile_idx];
       fil.ChromaPlanex_step_qn = chroma_xstep_qn;
       fil.ChromaPlanex0_qn = chroma_x0_qn[tile_idx];
-
    };
 
    unsigned column = tile_idx % std_pic_info->pTileInfo->TileCols;
@@ -2414,7 +2423,8 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
    bool last_tile = (column == std_pic_info->pTileInfo->TileCols - 1) &&
                     (row == std_pic_info->pTileInfo->TileRows - 1);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_TILE_CODING), til) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_TILE_CODING), til)
+   {
       til.FrameTileID = tile_idx;
       til.TGTileNum = tile_idx;
       til.TileGroupID = 0;
@@ -2426,9 +2436,9 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
       til.IsLastTileofColumnFlag = row == std_pic_info->pTileInfo->TileRows - 1;
       til.IsStartTileofTileGroupFlag = tile_idx == 0;
       til.IsEndTileofTileGroupFlag = (column == std_pic_info->pTileInfo->TileCols - 1) &&
-         (row == std_pic_info->pTileInfo->TileRows - 1);
+                                     (row == std_pic_info->pTileInfo->TileRows - 1);
       til.IsLastTileofFrameFlag = (column == std_pic_info->pTileInfo->TileCols - 1) &&
-         (row == std_pic_info->pTileInfo->TileRows - 1);
+                                  (row == std_pic_info->pTileInfo->TileRows - 1);
       til.DisableCDFUpdateFlag = std_pic_info->flags.disable_cdf_update;
       til.DisableFrameContextUpdateFlag = std_pic_info->flags.disable_frame_end_update_cdf || (tile_idx != std_pic_info->pTileInfo->context_update_tile_id);
       til.NumberofActiveBEPipes = 1;
@@ -2436,18 +2446,21 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
       til.NumofTileRowsinFrameMinus1 = std_pic_info->pTileInfo->TileRows - 1;
    };
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_BSD_OBJECT), bsd) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(AVP_BSD_OBJECT), bsd)
+   {
       bsd.TileIndirectBSDDataLength = av1_pic_info->pTileSizes[tile_idx];
       bsd.TileIndirectDataStartAddress = (frame_info->srcBufferOffset & 4095) +
                                          av1_pic_info->pTileOffsets[tile_idx];
    };
 
    if (last_tile) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(AVP_VD_CONTROL_STATE), vd) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(AVP_VD_CONTROL_STATE), vd)
+      {
          vd.VDControlState.MemoryImplicitFlush = 1;
       }
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(VD_PIPELINE_FLUSH), vd) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(VD_PIPELINE_FLUSH), vd)
+      {
          vd.AVPPipelineDone = 1;
          vd.VDCommandMessageParserDone = 1;
          vd.AVPPipelineCommandFlush = 1;
@@ -2458,8 +2471,7 @@ anv_av1_decode_video_tile(struct anv_cmd_buffer *cmd_buffer,
    for (int i = 0; i < STD_VIDEO_AV1_NUM_REF_FRAMES; ++i) {
       vid->prev_refs[i].img = ref_info[i].img;
       vid->prev_refs[i].default_cdf_index =
-         i == 0 ? ref_info[i].default_cdf_index :
-                  find_cdf_index(NULL, ref_info, ref_info[i].img);
+         i == 0 ? ref_info[i].default_cdf_index : find_cdf_index(NULL, ref_info, ref_info[i].img);
    }
 }
 
@@ -2482,8 +2494,7 @@ anv_av1_calculate_xstep_qn(struct anv_cmd_buffer *cmd_buffer,
       return;
    }
 
-   int32_t mib_size_log2 = seq_hdr->flags.use_128x128_superblock ?
-      av1_max_mib_size_log2 : av1_min_mib_size_log2;
+   int32_t mib_size_log2 = seq_hdr->flags.use_128x128_superblock ? av1_max_mib_size_log2 : av1_min_mib_size_log2;
 
    int32_t mi_cols = ALIGN(frameExtent.width, 8) >> mib_size_log2;
 
@@ -2505,7 +2516,8 @@ anv_av1_calculate_xstep_qn(struct anv_cmd_buffer *cmd_buffer,
 
       int32_t err = upscaled * xstep_qn - (downscaled << av1_rs_scale_subpel_bits);
       int32_t x0 = (-((upscaled - downscaled) << (av1_rs_scale_subpel_bits - 1)) + upscaled / 2) /
-         upscaled + av1_rs_scale_extra_off - err / 2;
+                      upscaled +
+                   av1_rs_scale_extra_off - err / 2;
 
       x0 = (int32_t)(x0 & av1_rs_scale_subpel_mask);
 
@@ -2524,7 +2536,6 @@ anv_av1_calculate_xstep_qn(struct anv_cmd_buffer *cmd_buffer,
             tile_col_end_sb = std_pic_info->pTileInfo->pMiColStarts[tile_cols - 1] +
                               std_pic_info->pTileInfo->pWidthInSbsMinus1[tile_cols - 1];
          }
-
 
          int32_t mi_col_end = tile_col_end_sb >> mib_size_log2;
          mi_col_end = MIN2(mi_col_end, mi_cols);
@@ -2545,7 +2556,6 @@ anv_av1_calculate_xstep_qn(struct anv_cmd_buffer *cmd_buffer,
 
          x0 += (dst_w * xstep_qn) - (src_w << av1_rs_scale_subpel_bits);
       }
-
    }
 }
 
@@ -2610,7 +2620,6 @@ anv_vp9_decide_prob_tbl_set(struct anv_video_session *vid,
       /* Mask for indicating seg probs are copied */
       BITSET_SET(vid->copy_seg_probs, std_pic->frame_context_idx);
    }
-
 
    /*
     * The prob_tbl_set can have the following:
@@ -2710,27 +2719,32 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
    bool is_scaling = false;
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FORCE_WAKEUP), wake) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FORCE_WAKEUP), wake)
+   {
       wake.HEVCPowerWellControl = 1;
       wake.MaskBits = 768;
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs)
+   {
       cs.PipelineInitialization = true;
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 #endif
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_PIPE_MODE_SELECT), sel) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_PIPE_MODE_SELECT), sel)
+   {
       sel.CodecSelect = Decode;
       sel.CodecStandardSelect = VP9;
    }
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx)
+   {
       mfx.MFXSyncControlFlag = 1;
    }
 #endif
@@ -2738,9 +2752,7 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
    const struct anv_image_view *dst_iv =
       anv_image_view_from_handle(frame_info->dstPictureResource.imageViewBinding);
 
-   const struct anv_image_view *iv = frame_info->pSetupReferenceSlot ?
-      anv_image_view_from_handle(frame_info->pSetupReferenceSlot->pPictureResource->imageViewBinding) :
-      dst_iv;
+   const struct anv_image_view *iv = frame_info->pSetupReferenceSlot ? anv_image_view_from_handle(frame_info->pSetupReferenceSlot->pPictureResource->imageViewBinding) : dst_iv;
 
    const struct anv_image *img = iv->image;
 
@@ -2748,8 +2760,8 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
    uint32_t frame_height = frame_info->dstPictureResource.codedExtent.height;
 
    if (vid->vp9_last_frame.width != 0 &&
-         (frame_width != vid->vp9_last_frame.width ||
-          frame_height != vid->vp9_last_frame.height)) {
+       (frame_width != vid->vp9_last_frame.width ||
+        frame_height != vid->vp9_last_frame.height)) {
       is_scaling = true;
    }
 
@@ -2759,13 +2771,14 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
    if (key_frame_or_intra_only || is_scaling || std_pic->flags.error_resilient_mode)
       anv_vp9_reset_segment_id(cmd_buffer, vid);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_SURFACE_STATE), ss) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_SURFACE_STATE), ss)
+   {
       ss.SurfacePitch = img->planes[0].primary_surface.isl.row_pitch_B - 1;
       ss.SurfaceID = HCP_CurrentDecodedPicture;
       ss.SurfaceFormat = is_10bit ? P010 : PLANAR_420_8;
 
       ss.YOffsetforUCb = img->planes[1].primary_surface.memory_range.offset /
-         img->planes[0].primary_surface.isl.row_pitch_B;
+                         img->planes[0].primary_surface.isl.row_pitch_B;
 
 #if GFX_VER >= 11
       ss.DefaultAlphaValue = 0xffff;
@@ -2798,13 +2811,14 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
             altref_frame_height = frame_info->pReferenceSlots[idx].pPictureResource->codedExtent.height;
          }
 
-         anv_batch_emit(&cmd_buffer->batch, GENX(HCP_SURFACE_STATE), ss) {
+         anv_batch_emit(&cmd_buffer->batch, GENX(HCP_SURFACE_STATE), ss)
+         {
             ss.SurfacePitch = ref_img->planes[0].primary_surface.isl.row_pitch_B - 1;
             ss.SurfaceID = i + 2;
             ss.SurfaceFormat = is_10bit ? P010 : PLANAR_420_8;
 
             ss.YOffsetforUCb = ref_img->planes[1].primary_surface.memory_range.offset /
-               ref_img->planes[0].primary_surface.isl.row_pitch_B;
+                               ref_img->planes[0].primary_surface.isl.row_pitch_B;
 
 #if GFX_VER >= 11
             ss.DefaultAlphaValue = 0xffff;
@@ -2813,77 +2827,72 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
       }
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_PIPE_BUF_ADDR_STATE), buf) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_PIPE_BUF_ADDR_STATE), buf)
+   {
       buf.DecodedPictureAddress =
          anv_image_address(img, &img->planes[0].primary_surface.memory_range);
 
-      buf.DecodedPictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DecodedPictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.DecodedPictureAddress.bo, 0),
       };
 
-      buf.DeblockingFilterLineBufferAddress = (struct anv_address) {
+      buf.DeblockingFilterLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_VP9_DEBLOCK_FILTER_ROW_STORE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_VP9_DEBLOCK_FILTER_ROW_STORE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_VP9_DEBLOCK_FILTER_ROW_STORE_LINE].offset};
 
-      buf.DeblockingFilterLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockingFilterLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.DeblockingFilterLineBufferAddress.bo, 0),
       };
 
-      buf.DeblockingFilterTileLineBufferAddress = (struct anv_address) {
+      buf.DeblockingFilterTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_VP9_DEBLOCK_FILTER_ROW_STORE_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_VP9_DEBLOCK_FILTER_ROW_STORE_TILE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_VP9_DEBLOCK_FILTER_ROW_STORE_TILE_LINE].offset};
 
-      buf.DeblockingFilterTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockingFilterTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.DeblockingFilterTileLineBufferAddress.bo, 0),
       };
 
-      buf.DeblockingFilterTileColumnBufferAddress = (struct anv_address) {
+      buf.DeblockingFilterTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_VP9_DEBLOCK_FILTER_ROW_STORE_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_VP9_DEBLOCK_FILTER_ROW_STORE_TILE_COLUMN].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_VP9_DEBLOCK_FILTER_ROW_STORE_TILE_COLUMN].offset};
 
-      buf.DeblockingFilterTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DeblockingFilterTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.DeblockingFilterTileColumnBufferAddress.bo, 0),
       };
 
-      buf.MetadataLineBufferAddress = (struct anv_address) {
+      buf.MetadataLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_VP9_METADATA_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_VP9_METADATA_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_VP9_METADATA_LINE].offset};
 
-      buf.MetadataLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MetadataLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.MetadataLineBufferAddress.bo, 0),
       };
 
-      buf.MetadataTileLineBufferAddress = (struct anv_address) {
+      buf.MetadataTileLineBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_VP9_METADATA_TILE_LINE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_VP9_METADATA_TILE_LINE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_VP9_METADATA_TILE_LINE].offset};
 
-      buf.MetadataTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MetadataTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.MetadataTileLineBufferAddress.bo, 0),
       };
 
-      buf.MetadataTileColumnBufferAddress = (struct anv_address) {
+      buf.MetadataTileColumnBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_VP9_METADATA_TILE_COLUMN].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_VP9_METADATA_TILE_COLUMN].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_VP9_METADATA_TILE_COLUMN].offset};
 
-      buf.MetadataTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MetadataTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.MetadataTileColumnBufferAddress.bo, 0),
       };
 
-      buf.SAOLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.SAOTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOTileLineBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.SAOTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOTileColumnBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
@@ -2901,13 +2910,12 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
       }
 
       if (!key_frame_or_intra_only) {
-         buf.CurrentMVTemporalBufferAddress = (struct anv_address) {
+         buf.CurrentMVTemporalBufferAddress = (struct anv_address){
             vid->vid_mem[cur_mv_idx].mem->bo,
-            vid->vid_mem[cur_mv_idx].offset
-         };
+            vid->vid_mem[cur_mv_idx].offset};
       }
 
-      buf.CurrentMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CurrentMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, vid->vid_mem[cur_mv_idx].mem->bo, 0),
       };
 
@@ -2922,135 +2930,130 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
             buf.ReferencePictureAddress[i] =
                anv_image_address(ref_iv->image, &ref_iv->image->planes[0].primary_surface.memory_range);
-
          }
       }
 
-      buf.ReferencePictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.ReferencePictureMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.OriginalUncompressedPictureSourceMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.OriginalUncompressedPictureSourceMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.StreamOutDataDestinationMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.StreamOutDataDestinationMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.DecodedPictureStatusBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.DecodedPictureStatusBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.LCUILDBStreamOutBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.LCUILDBStreamOutBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
       if (!key_frame_or_intra_only) {
-         buf.CollocatedMVTemporalBufferAddress[0] = (struct anv_address) {
+         buf.CollocatedMVTemporalBufferAddress[0] = (struct anv_address){
             vid->vid_mem[col_mv_idx].mem->bo,
-            vid->vid_mem[col_mv_idx].offset
-         };
+            vid->vid_mem[col_mv_idx].offset};
       }
 
-      buf.CollocatedMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.CollocatedMVTemporalBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.CollocatedMVTemporalBufferAddress[0].bo, 0),
       };
 
-      buf.VP9ProbabilityBufferAddress = (struct anv_address) {
+      buf.VP9ProbabilityBufferAddress = (struct anv_address){
          vid->vid_mem[prob_id].mem->bo,
-         vid->vid_mem[prob_id].offset
-      };
+         vid->vid_mem[prob_id].offset};
 
-      buf.VP9ProbabilityBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9ProbabilityBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.VP9ProbabilityBufferAddress.bo, 0),
       };
 
-      buf.VP9SegmentIDBufferAddress = (struct anv_address) {
+      buf.VP9SegmentIDBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_VP9_SEGMENT_ID].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_VP9_SEGMENT_ID].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_VP9_SEGMENT_ID].offset};
 
-      buf.VP9SegmentIDBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9SegmentIDBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      buf.VP9HVDLineRowStoreBufferAddress = (struct anv_address) {
+      buf.VP9HVDLineRowStoreBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_VP9_HVD_LINE_ROW_STORE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_VP9_HVD_LINE_ROW_STORE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_VP9_HVD_LINE_ROW_STORE].offset};
 
-      buf.VP9HVDLineRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9HVDLineRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.VP9HVDLineRowStoreBufferAddress.bo, 0),
       };
 
-      buf.VP9HVDTileRowStoreBufferAddress = (struct anv_address) {
+      buf.VP9HVDTileRowStoreBufferAddress = (struct anv_address){
          vid->vid_mem[ANV_VID_MEM_VP9_HVD_TILE_ROW_STORE].mem->bo,
-         vid->vid_mem[ANV_VID_MEM_VP9_HVD_TILE_ROW_STORE].offset
-      };
+         vid->vid_mem[ANV_VID_MEM_VP9_HVD_TILE_ROW_STORE].offset};
 
-      buf.VP9HVDTileRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.VP9HVDTileRowStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, buf.VP9HVDTileRowStoreBufferAddress.bo, 0),
       };
 
 #if GFX_VER >= 11
-      buf.SAOStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SAOStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.FrameStatisticsStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.FrameStatisticsStreamOutDataDestinationBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.SSESourcePixelRowStoreBufferMemoryAddressAttributesReadWrite = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.SSESourcePixelRowStoreBufferMemoryAddressAttributesReadWrite = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.HCPScalabilitySliceStateBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.HCPScalabilitySliceStateBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.HCPScalabilityCABACDecodedSyntaxElementsBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.HCPScalabilityCABACDecodedSyntaxElementsBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.MVUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.MVUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.IntraPredictionUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.IntraPredictionUpperRightColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      buf.IntraPredictionLeftReconColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      buf.IntraPredictionLeftReconColumnStoreBufferMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 #endif
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_IND_OBJ_BASE_ADDR_STATE), indirect) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_IND_OBJ_BASE_ADDR_STATE), indirect)
+   {
       indirect.HCPIndirectBitstreamObjectBaseAddress =
          anv_address_add(src_buffer->address, frame_info->srcBufferOffset & ~4095);
 
-      indirect.HCPIndirectBitstreamObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPIndirectBitstreamObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, src_buffer->address.bo, 0),
       };
 
-      indirect.HCPIndirectCUObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPIndirectCUObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
-      indirect.HCPPAKBSEObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPPAKBSEObjectMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 
 #if GFX_VER >= 11
-      indirect.HCPVP9PAKCompressedHeaderSyntaxStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKCompressedHeaderSyntaxStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      indirect.HCPVP9PAKProbabilityCounterStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKProbabilityCounterStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      indirect.HCPVP9PAKProbabilityDeltasStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKProbabilityDeltasStreamInMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      indirect.HCPVP9PAKTileRecordStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKTileRecordStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
-      indirect.HCPVP9PAKCULevelStatisticStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)) {
+      indirect.HCPVP9PAKCULevelStatisticStreamOutMemoryAddressAttributes = (struct GENX(MEMORYADDRESSATTRIBUTES)){
          .MOCS = anv_mocs(cmd_buffer->device, NULL, 0),
       };
 #endif
@@ -3065,10 +3068,13 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
    uint8_t loop_filter_level = loop_filter->loop_filter_level;
 
    for (uint32_t i = 0; i < num_segments; i++) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(HCP_VP9_SEGMENT_STATE), seg) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(HCP_VP9_SEGMENT_STATE), seg)
+      {
          seg.SegmentID = i;
 
-         int16_t qmul[2][2] = { 0, };
+         int16_t qmul[2][2] = {
+            0,
+         };
          anv_calculate_qmul(vp9_pic_info, i, (int16_t *)qmul);
 
          seg.LumaDCQuantScale = qmul[0][0];
@@ -3081,31 +3087,37 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
             if (loop_filter_level > 0) {
                seg.FilterLevelRef0Mode0 = CLAMP(loop_filter_level +
-                     loop_filter->loop_filter_ref_deltas[0] * (1 << shift), 0, 63);
+                                                   loop_filter->loop_filter_ref_deltas[0] * (1 << shift),
+                                                0, 63);
                seg.FilterLevelRef0Mode1 = seg.FilterLevelRef0Mode0;
 
                seg.FilterLevelRef1Mode0 = CLAMP(loop_filter_level +
-                     loop_filter->loop_filter_ref_deltas[1] * (1 <<shift) +
-                     loop_filter->loop_filter_mode_deltas[0] * (1 << shift), 0, 0x3f);
+                                                   loop_filter->loop_filter_ref_deltas[1] * (1 << shift) +
+                                                   loop_filter->loop_filter_mode_deltas[0] * (1 << shift),
+                                                0, 0x3f);
                seg.FilterLevelRef1Mode1 = CLAMP(loop_filter_level +
-                     loop_filter->loop_filter_ref_deltas[1] * (1 <<shift)
-                     + loop_filter->loop_filter_mode_deltas[1] * (1 << shift), 0, 0x3f);
+                                                   loop_filter->loop_filter_ref_deltas[1] * (1 << shift) + loop_filter->loop_filter_mode_deltas[1] * (1 << shift),
+                                                0, 0x3f);
 
                seg.FilterLevelRef2Mode0 = CLAMP(loop_filter_level +
-                     loop_filter->loop_filter_ref_deltas[2] * (1 <<shift) +
-                     loop_filter->loop_filter_mode_deltas[0] * (1 << shift), 0, 0x3f);
+                                                   loop_filter->loop_filter_ref_deltas[2] * (1 << shift) +
+                                                   loop_filter->loop_filter_mode_deltas[0] * (1 << shift),
+                                                0, 0x3f);
 
                seg.FilterLevelRef2Mode1 = CLAMP(loop_filter_level +
-                     loop_filter->loop_filter_ref_deltas[2] * (1 <<shift) +
-                     loop_filter->loop_filter_mode_deltas[1] * (1 << shift), 0, 0x3f);
+                                                   loop_filter->loop_filter_ref_deltas[2] * (1 << shift) +
+                                                   loop_filter->loop_filter_mode_deltas[1] * (1 << shift),
+                                                0, 0x3f);
 
                seg.FilterLevelRef3Mode0 = CLAMP(loop_filter_level +
-                     loop_filter->loop_filter_ref_deltas[3] * (1 <<shift) +
-                     loop_filter->loop_filter_mode_deltas[0] * (1 << shift), 0, 0x3f);
+                                                   loop_filter->loop_filter_ref_deltas[3] * (1 << shift) +
+                                                   loop_filter->loop_filter_mode_deltas[0] * (1 << shift),
+                                                0, 0x3f);
 
                seg.FilterLevelRef3Mode1 = CLAMP(loop_filter_level +
-                     loop_filter->loop_filter_ref_deltas[3] * (1 <<shift) +
-                     loop_filter->loop_filter_mode_deltas[1] * (1 << shift), 0, 0x3f);
+                                                   loop_filter->loop_filter_ref_deltas[3] * (1 << shift) +
+                                                   loop_filter->loop_filter_mode_deltas[1] * (1 << shift),
+                                                0, 0x3f);
             }
          } else {
             seg.FilterLevelRef0Mode0 = loop_filter_level;
@@ -3120,7 +3132,8 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
       }
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_VP9_PIC_STATE), pic) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_VP9_PIC_STATE), pic)
+   {
       if (std_pic->flags.segmentation_enabled)
          assert(segmentation != NULL);
       pic.FrameWidth = ALIGN(frame_width, 8) - 1;
@@ -3142,12 +3155,11 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
                          (std_pic->delta_q_uv_dc == 0) && (std_pic->delta_q_uv_ac == 0);
       pic.SegmentIDStreamOutEnable = pic.SegmentationUpdateMap;
 
-
       pic.SegmentIDStreamInEnable = key_frame_or_intra_only ||
-         (std_pic->flags.segmentation_enabled &&
-            (!segmentation->flags.segmentation_update_map || segmentation->flags.segmentation_temporal_update)) ||
-         std_pic->flags.error_resilient_mode ||
-         is_scaling;
+                                    (std_pic->flags.segmentation_enabled &&
+                                     (!segmentation->flags.segmentation_update_map || segmentation->flags.segmentation_temporal_update)) ||
+                                    std_pic->flags.error_resilient_mode ||
+                                    is_scaling;
 
       pic.Log2TileColumn = std_pic->tile_cols_log2;
       pic.Log2TileRow = std_pic->tile_rows_log2;
@@ -3173,24 +3185,26 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
          pic.SegmentationTemporalUpdate = key_frame_or_intra_only || !segmentation ? 0 : segmentation->flags.segmentation_temporal_update;
 
          bool use_pre_frame_mvs = !((std_pic->flags.error_resilient_mode) ||
-                                   (frame_width != vid->vp9_last_frame.width) ||
-                                   (frame_height != vid->vp9_last_frame.height) ||
-                                   vid->vp9_last_frame.key_frame ||
-                                   !vid->vp9_last_frame.show_frame);
+                                    (frame_width != vid->vp9_last_frame.width) ||
+                                    (frame_height != vid->vp9_last_frame.height) ||
+                                    vid->vp9_last_frame.key_frame ||
+                                    !vid->vp9_last_frame.show_frame);
 
          if (is_scaling)
             use_pre_frame_mvs = false;
 
-         pic.ReferenceFrameSignBias  = std_pic->ref_frame_sign_bias_mask >> 1;
+         pic.ReferenceFrameSignBias = std_pic->ref_frame_sign_bias_mask >> 1;
          pic.LastFrameType = vid->vp9_last_frame.frame_type;
          pic.UsePrevinFindMVReferences = use_pre_frame_mvs;
 
          pic.HorizontalScaleFactorforLAST = (last_frame_width << ANV_VP9_SCALE_FACTOR_SHIFT) / frame_width;
          pic.VerticalScaleFactorforLAST = (last_frame_height << ANV_VP9_SCALE_FACTOR_SHIFT) / frame_height;
          pic.HorizontalScaleFactorforGOLDEN = (golden_frame_width << ANV_VP9_SCALE_FACTOR_SHIFT) / frame_width;
-         pic.VerticalScaleFactorforGOLDEN = (golden_frame_height << ANV_VP9_SCALE_FACTOR_SHIFT) / frame_height;;
+         pic.VerticalScaleFactorforGOLDEN = (golden_frame_height << ANV_VP9_SCALE_FACTOR_SHIFT) / frame_height;
+         ;
          pic.HorizontalScaleFactorforALTREF = (altref_frame_width << ANV_VP9_SCALE_FACTOR_SHIFT) / frame_width;
-         pic.VerticalScaleFactorforALTREF = (altref_frame_height << ANV_VP9_SCALE_FACTOR_SHIFT) / frame_height;;
+         pic.VerticalScaleFactorforALTREF = (altref_frame_height << ANV_VP9_SCALE_FACTOR_SHIFT) / frame_height;
+         ;
 
          pic.LastFrameWidth = last_frame_width == 0 ? 0 : last_frame_width - 1;
          pic.LastFrameHeight = last_frame_height == 0 ? 0 : last_frame_height - 1;
@@ -3198,9 +3212,7 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
          pic.GoldenFrameHeight = golden_frame_height == 0 ? 0 : golden_frame_height - 1;
          pic.AltrefFrameWidth = altref_frame_width == 0 ? 0 : altref_frame_width - 1;
          pic.AltrefFrameHeight = altref_frame_height == 0 ? 0 : altref_frame_height - 1;
-
       }
-
    }
 
    vid->vp9_last_frame.frame_type = std_pic->frame_type;
@@ -3210,18 +3222,21 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
    vid->vp9_last_frame.show_frame = std_pic->flags.show_frame;
    vid->vp9_last_frame.mv_in_turn = !vid->vp9_last_frame.mv_in_turn;
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_BSD_OBJECT), bsd) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(HCP_BSD_OBJECT), bsd)
+   {
       bsd.IndirectBSDDataLength = frame_info->srcBufferRange - vp9_pic_info->compressedHeaderOffset;
       bsd.IndirectBSDDataStartAddress = (frame_info->srcBufferOffset & 4095) + vp9_pic_info->compressedHeaderOffset;
    }
 
 #if GFX_VER >= 12
-   anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs)
+   {
       cs.MemoryImplicitFlush = true;
    }
 #endif
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(VD_PIPELINE_FLUSH), flush) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(VD_PIPELINE_FLUSH), flush)
+   {
       flush.HEVCPipelineDone = true;
       flush.HEVCPipelineCommandFlush = true;
       flush.VDCommandMessageParserDone = true;
@@ -3241,7 +3256,8 @@ handle_inline_query_end(struct anv_cmd_buffer *cmd_buffer,
       .offset = inline_query->firstQuery * pool->stride,
    };
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_FLUSH_DW), flush)
+   {
       flush.PostSyncOperation = WriteImmediateData;
       flush.Address = query_addr;
       flush.ImmediateData = true;

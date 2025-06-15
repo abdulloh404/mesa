@@ -42,8 +42,7 @@ begin_debug_marker(VkCommandBuffer commandBuffer,
    cmd_buffer->state.rt.debug_markers[cmd_buffer->state.rt.debug_marker_count++] =
       step;
    switch (step) {
-   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_TOP:
-   {
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_TOP: {
       va_list args;
       va_start(args, format);
       cmd_buffer->state.rt.num_tlas = va_arg(args, uint32_t);
@@ -67,8 +66,7 @@ begin_debug_marker(VkCommandBuffer commandBuffer,
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_PLOC_BUILD_INTERNAL:
       trace_intel_begin_as_ploc_build_internal(&cmd_buffer->trace);
       break;
-   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_ENCODE:
-   {
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_ENCODE: {
       va_list args;
       va_start(args, format);
       cmd_buffer->state.rt.num_leaves = va_arg(args, uint32_t);
@@ -131,7 +129,8 @@ add_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
 
    VkResult result = anv_device_alloc_bo(device, "bvh_dump", dump_size,
                                          ANV_BO_ALLOC_MAPPED |
-                                         ANV_BO_ALLOC_HOST_CACHED_COHERENT, 0,
+                                            ANV_BO_ALLOC_HOST_CACHED_COHERENT,
+                                         0,
                                          &bo);
    if (result != VK_SUCCESS) {
       printf("Failed to allocate bvh for dump\n");
@@ -142,13 +141,12 @@ add_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
    struct anv_bvh_dump *bvh_dump = malloc(sizeof(struct anv_bvh_dump));
 
    bvh_dump->bo = bo;
-   bvh_dump->bvh_id = geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR ?
-                           tlas_id : blas_id;
+   bvh_dump->bvh_id = geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR ? tlas_id : blas_id;
    bvh_dump->dump_size = dump_size;
    bvh_dump->geometry_type = geometry_type;
    bvh_dump->dump_type = dump_type;
 
-   struct anv_address dst_addr = { .bo = bvh_dump->bo, .offset = 0 };
+   struct anv_address dst_addr = {.bo = bvh_dump->bo, .offset = 0};
    struct anv_address src_addr = anv_address_from_u64(src);
    anv_cmd_copy_addr(cmd_buffer, src_addr, dst_addr, bvh_dump->dump_size);
 
@@ -209,18 +207,15 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
          unreachable("invalid geometry type");
       }
 
-      add_bvh_dump(cmd_buffer, intermediate_as_addr, internal_node_total_size +
-                   leaf_total_size, geometry_type, BVH_IR_AS);
+      add_bvh_dump(cmd_buffer, intermediate_as_addr, internal_node_total_size + leaf_total_size, geometry_type, BVH_IR_AS);
    }
 
    if (INTEL_DEBUG(DEBUG_BVH_TLAS_IR_AS) &&
        geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR) {
       uint64_t leaf_total_size = sizeof(struct vk_ir_instance_node) *
                                  leaf_count;
-      add_bvh_dump(cmd_buffer, intermediate_as_addr, internal_node_total_size +
-                   leaf_total_size, geometry_type, BVH_IR_AS);
+      add_bvh_dump(cmd_buffer, intermediate_as_addr, internal_node_total_size + leaf_total_size, geometry_type, BVH_IR_AS);
    }
-
 
    if (geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR) {
       tlas_id++;
@@ -230,11 +225,11 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
 }
 
 #define STRINGIFY_HELPER(x) #x
-#define STRINGIFY(x) STRINGIFY_HELPER(x)
+#define STRINGIFY(x)        STRINGIFY_HELPER(x)
 
-#define ENCODE_SPV_PATH STRINGIFY(bvh/genX(encode).spv.h)
-#define HEADER_SPV_PATH STRINGIFY(bvh/genX(header).spv.h)
-#define COPY_SPV_PATH STRINGIFY(bvh/genX(copy).spv.h)
+#define ENCODE_SPV_PATH STRINGIFY(bvh / genX(encode).spv.h)
+#define HEADER_SPV_PATH STRINGIFY(bvh / genX(header).spv.h)
+#define COPY_SPV_PATH   STRINGIFY(bvh / genX(copy).spv.h)
 
 static const uint32_t encode_spv[] = {
 #include ENCODE_SPV_PATH
@@ -438,17 +433,15 @@ anv_encode_as(VkCommandBuffer commandBuffer,
 
    struct anv_address indirect_addr =
       anv_address_from_u64(intermediate_header_addr +
-                            offsetof(struct vk_ir_header, ir_internal_node_count));
-   anv_genX(cmd_buffer->device->info, cmd_buffer_dispatch_indirect)
-      (cmd_buffer, indirect_addr, true /* is_unaligned_size_x */);
+                           offsetof(struct vk_ir_header, ir_internal_node_count));
+   anv_genX(cmd_buffer->device->info, cmd_buffer_dispatch_indirect)(cmd_buffer, indirect_addr, true /* is_unaligned_size_x */);
 }
 
 static uint32_t
 anv_get_header_key(struct vk_device *device, VkAccelerationStructureTypeKHR type,
                    VkBuildAccelerationStructureFlagBitsKHR flags)
 {
-   return (flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR) ?
-           1 : 0;
+   return (flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_COMPACTION_BIT_KHR) ? 1 : 0;
 }
 
 static VkResult
@@ -495,8 +488,7 @@ anv_init_header(VkCommandBuffer commandBuffer,
    UNUSED size_t base = offsetof(struct anv_accel_struct_header,
                                  copy_dispatch_size);
 
-   uint32_t instance_count = geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR ?
-                             leaf_count : 0;
+   uint32_t instance_count = geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR ? leaf_count : 0;
 
    if (key == 1) {
       /* Add a barrier to ensure the writes from encode.comp is ready to be
@@ -577,9 +569,9 @@ anv_init_header(VkCommandBuffer commandBuffer,
       genx_batch_emit_pipe_control(&cmd_buffer->batch, cmd_buffer->device->info,
                                    cmd_buffer->state.current_pipeline,
                                    ANV_PIPE_END_OF_PIPE_SYNC_BIT |
-                                   ANV_PIPE_DATA_CACHE_FLUSH_BIT |
-                                   ANV_PIPE_HDC_PIPELINE_FLUSH_BIT |
-                                   ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT);
+                                      ANV_PIPE_DATA_CACHE_FLUSH_BIT |
+                                      ANV_PIPE_HDC_PIPELINE_FLUSH_BIT |
+                                      ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT);
       debug_record_as_to_bvh_dump(cmd_buffer, header_addr, bvh_layout.size,
                                   intermediate_header_addr, intermediate_as_addr,
                                   leaf_count, geometry_type);
@@ -590,10 +582,10 @@ static const struct vk_acceleration_structure_build_ops anv_build_ops = {
    .begin_debug_marker = begin_debug_marker,
    .end_debug_marker = end_debug_marker,
    .get_as_size = anv_get_as_size,
-   .get_encode_key = { anv_get_encode_key, anv_get_header_key },
-   .encode_bind_pipeline = { anv_encode_bind_pipeline,
-                             anv_init_header_bind_pipeline },
-   .encode_as = { anv_encode_as, anv_init_header },
+   .get_encode_key = {anv_get_encode_key, anv_get_header_key},
+   .encode_bind_pipeline = {anv_encode_bind_pipeline,
+                            anv_init_header_bind_pipeline},
+   .encode_as = {anv_encode_as, anv_init_header},
 };
 
 static VkResult
@@ -607,8 +599,10 @@ anv_device_init_accel_struct_build_state(struct anv_device *device)
 
    const struct radix_sort_vk_target_config radix_sort_config = {
       .keyval_dwords = 2,
-      .init = { .workgroup_size_log2 = 8, },
-      .fill = { .workgroup_size_log2 = 8, .block_rows = 8 },
+      .init = {
+         .workgroup_size_log2 = 8,
+      },
+      .fill = {.workgroup_size_log2 = 8, .block_rows = 8},
       .histogram = {
          .workgroup_size_log2 = 8,
          .subgroup_size_log2 = device->info->ver >= 20 ? 4 : 3,
@@ -637,7 +631,7 @@ anv_device_init_accel_struct_build_state(struct anv_device *device)
    device->vk.cmd_fill_buffer_addr = anv_cmd_fill_buffer_addr;
 
    device->accel_struct_build.build_args =
-      (struct vk_acceleration_structure_build_args) {
+      (struct vk_acceleration_structure_build_args){
          .emit_markers = u_trace_enabled(&device->ds.trace_context),
          .subgroup_size = device->info->ver >= 20 ? 16 : 8,
          .radix_sort = device->accel_struct_build.radix_sort,
@@ -646,7 +640,7 @@ anv_device_init_accel_struct_build_state(struct anv_device *device)
           * Root pointer starts at offset 0 and bound box start at offset 8.
           */
          .bvh_bounds_offset = 8,
-   };
+      };
 
 exit:
    simple_mtx_unlock(&device->accel_struct_build.mutex);
@@ -655,11 +649,11 @@ exit:
 
 void
 genX(GetAccelerationStructureBuildSizesKHR)(
-    VkDevice                                    _device,
-    VkAccelerationStructureBuildTypeKHR         buildType,
-    const VkAccelerationStructureBuildGeometryInfoKHR* pBuildInfo,
-    const uint32_t*                             pMaxPrimitiveCounts,
-    VkAccelerationStructureBuildSizesInfoKHR*   pSizeInfo)
+   VkDevice _device,
+   VkAccelerationStructureBuildTypeKHR buildType,
+   const VkAccelerationStructureBuildGeometryInfoKHR *pBuildInfo,
+   const uint32_t *pMaxPrimitiveCounts,
+   VkAccelerationStructureBuildSizesInfoKHR *pSizeInfo)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    if (anv_device_init_accel_struct_build_state(device) != VK_SUCCESS)
@@ -671,13 +665,13 @@ genX(GetAccelerationStructureBuildSizesKHR)(
 
 void
 genX(GetDeviceAccelerationStructureCompatibilityKHR)(
-    VkDevice                                    _device,
-    const VkAccelerationStructureVersionInfoKHR* pVersionInfo,
-    VkAccelerationStructureCompatibilityKHR*    pCompatibility)
+   VkDevice _device,
+   const VkAccelerationStructureVersionInfoKHR *pVersionInfo,
+   VkAccelerationStructureCompatibilityKHR *pCompatibility)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
-   struct vk_accel_struct_serialization_header* ser_header =
-      (struct vk_accel_struct_serialization_header*)(pVersionInfo->pVersionData);
+   struct vk_accel_struct_serialization_header *ser_header =
+      (struct vk_accel_struct_serialization_header *)(pVersionInfo->pVersionData);
 
    if (memcmp(ser_header->accel_struct_compat,
               device->physical->rt_uuid,
@@ -691,10 +685,10 @@ genX(GetDeviceAccelerationStructureCompatibilityKHR)(
 
 void
 genX(CmdBuildAccelerationStructuresKHR)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    infoCount,
-    const VkAccelerationStructureBuildGeometryInfoKHR* pInfos,
-    const VkAccelerationStructureBuildRangeInfoKHR* const* ppBuildRangeInfos)
+   VkCommandBuffer commandBuffer,
+   uint32_t infoCount,
+   const VkAccelerationStructureBuildGeometryInfoKHR *pInfos,
+   const VkAccelerationStructureBuildRangeInfoKHR *const *ppBuildRangeInfos)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -709,8 +703,9 @@ genX(CmdBuildAccelerationStructuresKHR)(
    struct anv_cmd_saved_state saved;
    anv_cmd_buffer_save_state(cmd_buffer,
                              ANV_CMD_SAVED_STATE_COMPUTE_PIPELINE |
-                             ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
-                             ANV_CMD_SAVED_STATE_PUSH_CONSTANTS, &saved);
+                                ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
+                                ANV_CMD_SAVED_STATE_PUSH_CONSTANTS,
+                             &saved);
 
    vk_cmd_build_acceleration_structures(commandBuffer, &device->vk,
                                         &device->meta_device, infoCount,
@@ -722,8 +717,8 @@ genX(CmdBuildAccelerationStructuresKHR)(
 
 void
 genX(CmdCopyAccelerationStructureKHR)(
-    VkCommandBuffer                             commandBuffer,
-    const VkCopyAccelerationStructureInfoKHR*   pInfo)
+   VkCommandBuffer commandBuffer,
+   const VkCopyAccelerationStructureInfoKHR *pInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    VK_FROM_HANDLE(vk_acceleration_structure, src, pInfo->src);
@@ -744,8 +739,9 @@ genX(CmdCopyAccelerationStructureKHR)(
    struct anv_cmd_saved_state saved;
    anv_cmd_buffer_save_state(cmd_buffer,
                              ANV_CMD_SAVED_STATE_COMPUTE_PIPELINE |
-                             ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
-                             ANV_CMD_SAVED_STATE_PUSH_CONSTANTS, &saved);
+                                ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
+                                ANV_CMD_SAVED_STATE_PUSH_CONSTANTS,
+                             &saved);
 
    anv_CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
                        pipeline);
@@ -788,8 +784,8 @@ genX(CmdCopyAccelerationStructureKHR)(
 
 void
 genX(CmdCopyAccelerationStructureToMemoryKHR)(
-    VkCommandBuffer                             commandBuffer,
-    const VkCopyAccelerationStructureToMemoryInfoKHR* pInfo)
+   VkCommandBuffer commandBuffer,
+   const VkCopyAccelerationStructureToMemoryInfoKHR *pInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    VK_FROM_HANDLE(vk_acceleration_structure, src, pInfo->src);
@@ -811,8 +807,9 @@ genX(CmdCopyAccelerationStructureToMemoryKHR)(
    struct anv_cmd_saved_state saved;
    anv_cmd_buffer_save_state(cmd_buffer,
                              ANV_CMD_SAVED_STATE_COMPUTE_PIPELINE |
-                             ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
-                             ANV_CMD_SAVED_STATE_PUSH_CONSTANTS, &saved);
+                                ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
+                                ANV_CMD_SAVED_STATE_PUSH_CONSTANTS,
+                             &saved);
 
    anv_CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
                        pipeline);
@@ -859,8 +856,8 @@ genX(CmdCopyAccelerationStructureToMemoryKHR)(
 
 void
 genX(CmdCopyMemoryToAccelerationStructureKHR)(
-    VkCommandBuffer                             commandBuffer,
-    const VkCopyMemoryToAccelerationStructureInfoKHR* pInfo)
+   VkCommandBuffer commandBuffer,
+   const VkCopyMemoryToAccelerationStructureInfoKHR *pInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    VK_FROM_HANDLE(vk_acceleration_structure, dst, pInfo->dst);
@@ -881,8 +878,9 @@ genX(CmdCopyMemoryToAccelerationStructureKHR)(
    struct anv_cmd_saved_state saved;
    anv_cmd_buffer_save_state(cmd_buffer,
                              ANV_CMD_SAVED_STATE_COMPUTE_PIPELINE |
-                             ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
-                             ANV_CMD_SAVED_STATE_PUSH_CONSTANTS, &saved);
+                                ANV_CMD_SAVED_STATE_DESCRIPTOR_SET_ALL |
+                                ANV_CMD_SAVED_STATE_PUSH_CONSTANTS,
+                             &saved);
 
    anv_CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE,
                        pipeline);
@@ -912,9 +910,9 @@ genX(CmdCopyMemoryToAccelerationStructureKHR)(
 
 void
 genX(DestroyAccelerationStructureKHR)(
-    VkDevice                                    _device,
-    VkAccelerationStructureKHR                  accelerationStructure,
-    const VkAllocationCallbacks*                pAllocator)
+   VkDevice _device,
+   VkAccelerationStructureKHR accelerationStructure,
+   const VkAllocationCallbacks *pAllocator)
 {
    vk_common_DestroyAccelerationStructureKHR(_device, accelerationStructure,
                                              pAllocator);

@@ -24,32 +24,32 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #include "elk_clip.h"
 #include "elk_prim.h"
 
-static void elk_clip_line_alloc_regs( struct elk_clip_compile *c )
+static void
+elk_clip_line_alloc_regs(struct elk_clip_compile *c)
 {
    const struct intel_device_info *devinfo = c->func.devinfo;
-   GLuint i = 0,j;
+   GLuint i = 0, j;
 
    /* Register usage is static, precompute here:
     */
-   c->reg.R0 = retype(elk_vec8_grf(i, 0), ELK_REGISTER_TYPE_UD); i++;
+   c->reg.R0 = retype(elk_vec8_grf(i, 0), ELK_REGISTER_TYPE_UD);
+   i++;
 
    if (c->key.nr_userclip) {
       c->reg.fixed_planes = elk_vec4_grf(i, 0);
       i += (6 + c->key.nr_userclip + 1) / 2;
 
       c->prog_data.curb_read_length = (6 + c->key.nr_userclip + 1) / 2;
-   }
-   else
+   } else
       c->prog_data.curb_read_length = 0;
-
 
    /* Payload vertices plus space for more generated vertices:
     */
@@ -58,15 +58,15 @@ static void elk_clip_line_alloc_regs( struct elk_clip_compile *c )
       i += c->nr_regs;
    }
 
-   c->reg.t           = elk_vec1_grf(i, 0);
-   c->reg.t0          = elk_vec1_grf(i, 1);
-   c->reg.t1          = elk_vec1_grf(i, 2);
-   c->reg.planemask   = retype(elk_vec1_grf(i, 3), ELK_REGISTER_TYPE_UD);
+   c->reg.t = elk_vec1_grf(i, 0);
+   c->reg.t0 = elk_vec1_grf(i, 1);
+   c->reg.t1 = elk_vec1_grf(i, 2);
+   c->reg.planemask = retype(elk_vec1_grf(i, 3), ELK_REGISTER_TYPE_UD);
    c->reg.plane_equation = elk_vec4_grf(i, 4);
    i++;
 
-   c->reg.dp0         = elk_vec1_grf(i, 0); /* fixme - dp4 will clobber r.1,2,3 */
-   c->reg.dp1         = elk_vec1_grf(i, 4);
+   c->reg.dp0 = elk_vec1_grf(i, 0); /* fixme - dp4 will clobber r.1,2,3 */
+   c->reg.dp1 = elk_vec1_grf(i, 4);
    i++;
 
    if (!c->key.nr_userclip) {
@@ -89,7 +89,6 @@ static void elk_clip_line_alloc_regs( struct elk_clip_compile *c )
    c->prog_data.urb_read_length = c->nr_regs; /* ? */
    c->prog_data.total_grf = i;
 }
-
 
 /* Line clipping, more or less following the following algorithm:
  *
@@ -115,24 +114,25 @@ static void elk_clip_line_alloc_regs( struct elk_clip_compile *c )
  *  interp( ctx, newvtx1, vtx1, vtx0, t1 );
  *
  */
-static void clip_and_emit_line( struct elk_clip_compile *c )
+static void
+clip_and_emit_line(struct elk_clip_compile *c)
 {
    struct elk_codegen *p = &c->func;
-   struct elk_indirect vtx0     = elk_indirect(0, 0);
-   struct elk_indirect vtx1      = elk_indirect(1, 0);
-   struct elk_indirect newvtx0   = elk_indirect(2, 0);
-   struct elk_indirect newvtx1   = elk_indirect(3, 0);
+   struct elk_indirect vtx0 = elk_indirect(0, 0);
+   struct elk_indirect vtx1 = elk_indirect(1, 0);
+   struct elk_indirect newvtx0 = elk_indirect(2, 0);
+   struct elk_indirect newvtx1 = elk_indirect(3, 0);
    struct elk_indirect plane_ptr = elk_indirect(4, 0);
    struct elk_reg v1_null_ud = retype(vec1(elk_null_reg()), ELK_REGISTER_TYPE_UD);
    GLuint hpos_offset = elk_varying_to_offset(&c->vue_map, VARYING_SLOT_POS);
    GLint clipdist0_offset = c->key.nr_userclip
-      ? elk_varying_to_offset(&c->vue_map, VARYING_SLOT_CLIP_DIST0)
-      : 0;
+                               ? elk_varying_to_offset(&c->vue_map, VARYING_SLOT_CLIP_DIST0)
+                               : 0;
 
-   elk_MOV(p, get_addr_reg(vtx0),      elk_address(c->reg.vertex[0]));
-   elk_MOV(p, get_addr_reg(vtx1),      elk_address(c->reg.vertex[1]));
-   elk_MOV(p, get_addr_reg(newvtx0),   elk_address(c->reg.vertex[2]));
-   elk_MOV(p, get_addr_reg(newvtx1),   elk_address(c->reg.vertex[3]));
+   elk_MOV(p, get_addr_reg(vtx0), elk_address(c->reg.vertex[0]));
+   elk_MOV(p, get_addr_reg(vtx1), elk_address(c->reg.vertex[1]));
+   elk_MOV(p, get_addr_reg(newvtx0), elk_address(c->reg.vertex[2]));
+   elk_MOV(p, get_addr_reg(newvtx1), elk_address(c->reg.vertex[3]));
    elk_MOV(p, get_addr_reg(plane_ptr), elk_clip_plane0_address(c));
 
    /* Note: init t0, t1 together:
@@ -145,7 +145,7 @@ static void clip_and_emit_line( struct elk_clip_compile *c )
    /* -ve rhw workaround */
    if (c->has_negative_rhw_bug) {
       elk_AND(p, elk_null_reg(), get_element_ud(c->reg.R0, 2),
-              elk_imm_ud(1<<20));
+              elk_imm_ud(1 << 20));
       elk_inst_set_cond_modifier(p->devinfo, elk_last_inst, ELK_CONDITIONAL_NZ);
       elk_OR(p, c->reg.planemask, c->reg.planemask, elk_imm_ud(0x3f));
       elk_inst_set_pred_control(p->devinfo, elk_last_inst, ELK_PREDICATE_NORMAL);
@@ -158,7 +158,7 @@ static void clip_and_emit_line( struct elk_clip_compile *c )
 
    /* Set the initial clipdistance offset to be 6 floats before gl_ClipDistance[0].
     * We'll increment 6 times before we start hitting actual user clipping. */
-   elk_MOV(p, c->reg.clipdistance_offset, elk_imm_d(clipdist0_offset - 6*sizeof(float)));
+   elk_MOV(p, c->reg.clipdistance_offset, elk_imm_d(clipdist0_offset - 6 * sizeof(float)));
 
    elk_DO(p, ELK_EXECUTE_1);
    {
@@ -197,57 +197,57 @@ static void clip_and_emit_line( struct elk_clip_compile *c )
 
          elk_IF(p, ELK_EXECUTE_1);
          {
-             /*
-              * Both can be negative on GM965/G965 due to RHW workaround
-              * if so, this object should be rejected.
-              */
-             if (c->has_negative_rhw_bug) {
-                 elk_CMP(p, vec1(elk_null_reg()), ELK_CONDITIONAL_LE, c->reg.dp0, elk_imm_f(0.0));
-                 elk_IF(p, ELK_EXECUTE_1);
-                 {
-                     elk_clip_kill_thread(c);
-                 }
-                 elk_ENDIF(p);
-             }
+            /*
+             * Both can be negative on GM965/G965 due to RHW workaround
+             * if so, this object should be rejected.
+             */
+            if (c->has_negative_rhw_bug) {
+               elk_CMP(p, vec1(elk_null_reg()), ELK_CONDITIONAL_LE, c->reg.dp0, elk_imm_f(0.0));
+               elk_IF(p, ELK_EXECUTE_1);
+               {
+                  elk_clip_kill_thread(c);
+               }
+               elk_ENDIF(p);
+            }
 
-             elk_ADD(p, c->reg.t, c->reg.dp1, negate(c->reg.dp0));
-             elk_math_invert(p, c->reg.t, c->reg.t);
-             elk_MUL(p, c->reg.t, c->reg.t, c->reg.dp1);
+            elk_ADD(p, c->reg.t, c->reg.dp1, negate(c->reg.dp0));
+            elk_math_invert(p, c->reg.t, c->reg.t);
+            elk_MUL(p, c->reg.t, c->reg.t, c->reg.dp1);
 
-             elk_CMP(p, vec1(elk_null_reg()), ELK_CONDITIONAL_G, c->reg.t, c->reg.t1 );
-             elk_MOV(p, c->reg.t1, c->reg.t);
-             elk_inst_set_pred_control(p->devinfo, elk_last_inst,
-                                       ELK_PREDICATE_NORMAL);
-	 }
-	 elk_ELSE(p);
-	 {
-             /* Coming back in.  We know that both cannot be negative
-              * because the line would have been culled in that case.
-              */
-
-             /* If both are positive, do nothing */
-             /* Only on GM965/G965 */
-             if (c->has_negative_rhw_bug) {
-                 elk_CMP(p, vec1(elk_null_reg()), ELK_CONDITIONAL_L, c->reg.dp0, elk_imm_f(0.0));
-                 elk_IF(p, ELK_EXECUTE_1);
-             }
-
-             {
-                 elk_ADD(p, c->reg.t, c->reg.dp0, negate(c->reg.dp1));
-                 elk_math_invert(p, c->reg.t, c->reg.t);
-                 elk_MUL(p, c->reg.t, c->reg.t, c->reg.dp0);
-
-                 elk_CMP(p, vec1(elk_null_reg()), ELK_CONDITIONAL_G, c->reg.t, c->reg.t0 );
-                 elk_MOV(p, c->reg.t0, c->reg.t);
-                 elk_inst_set_pred_control(p->devinfo, elk_last_inst,
-                                           ELK_PREDICATE_NORMAL);
-             }
-
-             if (c->has_negative_rhw_bug) {
-                 elk_ENDIF(p);
-             }
+            elk_CMP(p, vec1(elk_null_reg()), ELK_CONDITIONAL_G, c->reg.t, c->reg.t1);
+            elk_MOV(p, c->reg.t1, c->reg.t);
+            elk_inst_set_pred_control(p->devinfo, elk_last_inst,
+                                      ELK_PREDICATE_NORMAL);
          }
-	 elk_ENDIF(p);
+         elk_ELSE(p);
+         {
+            /* Coming back in.  We know that both cannot be negative
+             * because the line would have been culled in that case.
+             */
+
+            /* If both are positive, do nothing */
+            /* Only on GM965/G965 */
+            if (c->has_negative_rhw_bug) {
+               elk_CMP(p, vec1(elk_null_reg()), ELK_CONDITIONAL_L, c->reg.dp0, elk_imm_f(0.0));
+               elk_IF(p, ELK_EXECUTE_1);
+            }
+
+            {
+               elk_ADD(p, c->reg.t, c->reg.dp0, negate(c->reg.dp1));
+               elk_math_invert(p, c->reg.t, c->reg.t);
+               elk_MUL(p, c->reg.t, c->reg.t, c->reg.dp0);
+
+               elk_CMP(p, vec1(elk_null_reg()), ELK_CONDITIONAL_G, c->reg.t, c->reg.t0);
+               elk_MOV(p, c->reg.t0, c->reg.t);
+               elk_inst_set_pred_control(p->devinfo, elk_last_inst,
+                                         ELK_PREDICATE_NORMAL);
+            }
+
+            if (c->has_negative_rhw_bug) {
+               elk_ENDIF(p);
+            }
+         }
+         elk_ENDIF(p);
       }
       elk_ENDIF(p);
 
@@ -275,19 +275,16 @@ static void clip_and_emit_line( struct elk_clip_compile *c )
       elk_clip_interp_vertex(c, newvtx1, vtx1, vtx0, c->reg.t1, false);
 
       elk_clip_emit_vue(c, newvtx0, ELK_URB_WRITE_ALLOCATE_COMPLETE,
-                        (_3DPRIM_LINESTRIP << URB_WRITE_PRIM_TYPE_SHIFT)
-                        | URB_WRITE_PRIM_START);
+                        (_3DPRIM_LINESTRIP << URB_WRITE_PRIM_TYPE_SHIFT) | URB_WRITE_PRIM_START);
       elk_clip_emit_vue(c, newvtx1, ELK_URB_WRITE_EOT_COMPLETE,
-                        (_3DPRIM_LINESTRIP << URB_WRITE_PRIM_TYPE_SHIFT)
-                        | URB_WRITE_PRIM_END);
+                        (_3DPRIM_LINESTRIP << URB_WRITE_PRIM_TYPE_SHIFT) | URB_WRITE_PRIM_END);
    }
    elk_ENDIF(p);
    elk_clip_kill_thread(c);
 }
 
-
-
-void elk_emit_line_clip( struct elk_clip_compile *c )
+void
+elk_emit_line_clip(struct elk_clip_compile *c)
 {
    elk_clip_line_alloc_regs(c);
    elk_clip_init_ff_sync(c);

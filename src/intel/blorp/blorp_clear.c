@@ -37,8 +37,7 @@
 #define FILE_DEBUG_FLAG DEBUG_BLORP
 
 #pragma pack(push, 1)
-struct blorp_const_color_prog_key
-{
+struct blorp_const_color_prog_key {
    struct blorp_base_key base;
    bool is_fast_clear;
    bool use_simd16_replicated_data;
@@ -64,8 +63,8 @@ blorp_params_get_clear_kernel_fs(struct blorp_batch *batch,
     * Replicated clears don't work before gfx6.
     */
    const bool use_replicated_data = want_replicated_data &&
-      batch->blorp->isl_dev->info->ver >= 6 &&
-      batch->blorp->isl_dev->info->ver < 12;
+                                    batch->blorp->isl_dev->info->ver >= 6 &&
+                                    batch->blorp->isl_dev->info->ver < 12;
    struct blorp_context *blorp = batch->blorp;
 
    const struct blorp_const_color_prog_key blorp_key = {
@@ -280,12 +279,23 @@ get_fast_clear_rect(const struct isl_device *dev,
          if (ISL_GFX_VERX10(dev) == 120) {
             assert(surf->tiling == ISL_TILING_Y0);
             switch (isl_format_get_layout(surf->format)->bpb) {
-            case   8: ccs_format = ISL_FORMAT_GFX12_CCS_8BPP_Y0;   break;
-            case  16: ccs_format = ISL_FORMAT_GFX12_CCS_16BPP_Y0;  break;
-            case  32: ccs_format = ISL_FORMAT_GFX12_CCS_32BPP_Y0;  break;
-            case  64: ccs_format = ISL_FORMAT_GFX12_CCS_64BPP_Y0;  break;
-            case 128: ccs_format = ISL_FORMAT_GFX12_CCS_128BPP_Y0; break;
-            default:  unreachable("Invalid surface bpb for fast clearing");
+            case 8:
+               ccs_format = ISL_FORMAT_GFX12_CCS_8BPP_Y0;
+               break;
+            case 16:
+               ccs_format = ISL_FORMAT_GFX12_CCS_16BPP_Y0;
+               break;
+            case 32:
+               ccs_format = ISL_FORMAT_GFX12_CCS_32BPP_Y0;
+               break;
+            case 64:
+               ccs_format = ISL_FORMAT_GFX12_CCS_64BPP_Y0;
+               break;
+            case 128:
+               ccs_format = ISL_FORMAT_GFX12_CCS_128BPP_Y0;
+               break;
+            default:
+               unreachable("Invalid surface bpb for fast clearing");
             }
          } else {
             assert(aux_surf->usage == ISL_SURF_USAGE_CCS_BIT);
@@ -385,7 +395,7 @@ get_fast_clear_rect(const struct isl_device *dev,
       y_align = y_scaledown * 2;
    }
 
-   *x0 = ROUND_DOWN_TO(*x0,  x_align) / x_scaledown;
+   *x0 = ROUND_DOWN_TO(*x0, x_align) / x_scaledown;
    *y0 = ROUND_DOWN_TO(*y0, y_align) / y_scaledown;
    *x1 = ALIGN(*x1, x_align) / x_scaledown;
    *y1 = ALIGN(*y1, y_align) / y_scaledown;
@@ -479,7 +489,7 @@ fast_clear_surf(struct blorp_batch *batch,
       return;
 
    blorp_surface_info_init(batch, &params.dst, surf, level,
-                               start_layer, format, true);
+                           start_layer, format, true);
 
    /* BSpec: 46969 (r45602):
     *
@@ -584,8 +594,7 @@ blorp_fast_clear(struct blorp_batch *batch,
                align64(mem_surf.addr.offset, _64k) - mem_surf.addr.offset;
             isl_surf_from_mem(batch->blorp->isl_dev, &isl_surf,
                               mem_surf.addr.offset,
-                              size_B - size_to_64k_alignment < _16k ?
-                              size_B : size_to_64k_alignment, ISL_TILING_4);
+                              size_B - size_to_64k_alignment < _16k ? size_B : size_to_64k_alignment, ISL_TILING_4);
          }
 
          assert(isl_surf.dim == ISL_SURF_DIM_2D);
@@ -752,7 +761,7 @@ blorp_clear(struct blorp_batch *batch,
    assert(num_layers > 0);
    while (num_layers > 0) {
       blorp_surface_info_init(batch, &params.dst, surf, level,
-                                  start_layer, format, true);
+                              start_layer, format, true);
       params.dst.view.swizzle = swizzle;
 
       params.x0 = x0;
@@ -793,7 +802,7 @@ blorp_clear(struct blorp_batch *batch,
       if (isl_format_is_compressed(params.dst.surf.format)) {
          blorp_surf_convert_to_uncompressed(batch->blorp->isl_dev, &params.dst,
                                             NULL, NULL, NULL, NULL);
-                                            //&dst_x, &dst_y, &dst_w, &dst_h);
+         //&dst_x, &dst_y, &dst_w, &dst_h);
       }
 
       if (params.dst.tile_x_sa || params.dst.tile_y_sa) {
@@ -937,7 +946,7 @@ blorp_clear_stencil_as_rgba(struct blorp_batch *batch,
       uint32_t layer = start_layer + a;
 
       blorp_surface_info_init(batch, &params.dst, surf, level,
-                                  layer, ISL_FORMAT_UNSUPPORTED, true);
+                              layer, ISL_FORMAT_UNSUPPORTED, true);
 
       if (surf->surf->samples > 1)
          blorp_surf_fake_interleaved_msaa(batch->blorp->isl_dev, &params.dst);
@@ -1009,8 +1018,8 @@ blorp_clear_depth_stencil(struct blorp_batch *batch,
 
       if (stencil_mask) {
          blorp_surface_info_init(batch, &params.stencil, stencil,
-                                     level, start_layer,
-                                     ISL_FORMAT_UNSUPPORTED, true);
+                                 level, start_layer,
+                                 ISL_FORMAT_UNSUPPORTED, true);
          params.stencil_mask = stencil_mask;
          params.stencil_ref = stencil_value;
 
@@ -1031,8 +1040,8 @@ blorp_clear_depth_stencil(struct blorp_batch *batch,
 
       if (clear_depth) {
          blorp_surface_info_init(batch, &params.depth, depth,
-                                     level, start_layer,
-                                     ISL_FORMAT_UNSUPPORTED, true);
+                                 level, start_layer,
+                                 ISL_FORMAT_UNSUPPORTED, true);
          params.z = depth_value;
          params.depth_format =
             isl_format_get_depth_format(depth->surf->format, false);
@@ -1120,8 +1129,8 @@ blorp_hiz_clear_depth_stencil(struct blorp_batch *batch,
       const uint32_t layer = start_layer + l;
       if (clear_stencil) {
          blorp_surface_info_init(batch, &params.stencil, stencil,
-                                     level, layer,
-                                     ISL_FORMAT_UNSUPPORTED, true);
+                                 level, layer,
+                                 ISL_FORMAT_UNSUPPORTED, true);
          params.stencil_mask = 0xff;
          params.stencil_ref = stencil_value;
          params.num_samples = params.stencil.surf.samples;
@@ -1132,8 +1141,8 @@ blorp_hiz_clear_depth_stencil(struct blorp_batch *batch,
          assert(depth && isl_aux_usage_has_hiz(depth->aux_usage));
 
          blorp_surface_info_init(batch, &params.depth, depth,
-                                     level, layer,
-                                     ISL_FORMAT_UNSUPPORTED, true);
+                                 level, layer,
+                                 ISL_FORMAT_UNSUPPORTED, true);
          params.depth.clear_color.f32[0] = depth_value;
          params.depth_format =
             isl_format_get_depth_format(depth->surf->format, false);
@@ -1263,7 +1272,7 @@ blorp_ccs_resolve(struct blorp_batch *batch,
    struct blorp_params params;
 
    blorp_params_init(&params);
-   switch(resolve_op) {
+   switch (resolve_op) {
    case ISL_AUX_OP_AMBIGUATE:
       params.op = BLORP_OP_CCS_AMBIGUATE;
       break;
@@ -1277,7 +1286,7 @@ blorp_ccs_resolve(struct blorp_batch *batch,
       assert(false);
    }
    blorp_surface_info_init(batch, &params.dst, surf,
-                               level, start_layer, format, true);
+                           level, start_layer, format, true);
 
    /* From the TGL PRM, Volume 2d: 3DSTATE_PS_BODY,
     *
@@ -1382,8 +1391,7 @@ blorp_nir_bit(nir_builder *b, nir_def *src, unsigned bit)
 }
 
 #pragma pack(push, 1)
-struct blorp_mcs_partial_resolve_key
-{
+struct blorp_mcs_partial_resolve_key {
    struct blorp_base_key base;
    bool indirect_clear_color;
    bool int_format;
@@ -1424,7 +1432,7 @@ blorp_params_get_mcs_partial_resolve_kernel(struct blorp_batch *batch,
    /* Do an MCS fetch and check if it is equal to the magic clear value */
    nir_def *mcs =
       blorp_nir_txf_ms_mcs(&b, nir_f2i32(&b, nir_load_frag_coord(&b)),
-                               nir_load_layer_id(&b));
+                           nir_load_layer_id(&b));
    nir_def *is_clear =
       blorp_nir_mcs_is_clear_color(&b, mcs, blorp_key.num_samples);
 
@@ -1435,9 +1443,9 @@ blorp_params_get_mcs_partial_resolve_kernel(struct blorp_batch *batch,
    if (blorp_key.indirect_clear_color && blorp->isl_dev->info->ver <= 8) {
       /* Gfx7-8 clear colors are stored as single 0/1 bits */
       clear_color = nir_vec4(&b, blorp_nir_bit(&b, clear_color, 31),
-                                 blorp_nir_bit(&b, clear_color, 30),
-                                 blorp_nir_bit(&b, clear_color, 29),
-                                 blorp_nir_bit(&b, clear_color, 28));
+                             blorp_nir_bit(&b, clear_color, 30),
+                             blorp_nir_bit(&b, clear_color, 29),
+                             blorp_nir_bit(&b, clear_color, 28));
 
       if (!blorp_key.int_format)
          clear_color = nir_i2f32(&b, clear_color);
@@ -1477,9 +1485,9 @@ blorp_mcs_partial_resolve(struct blorp_batch *batch,
    params.y1 = surf->surf->logical_level0_px.height;
 
    blorp_surface_info_init(batch, &params.src, surf, 0,
-                               start_layer, format, false);
+                           start_layer, format, false);
    blorp_surface_info_init(batch, &params.dst, surf, 0,
-                               start_layer, format, true);
+                           start_layer, format, true);
 
    params.num_samples = params.dst.surf.samples;
    params.num_layers = num_layers;
@@ -1545,10 +1553,17 @@ blorp_mcs_ambiguate(struct blorp_batch *batch,
 
    enum isl_format renderable_format;
    switch (isl_format_get_layout(surf->aux_surf->format)->bpb) {
-   case 8:  renderable_format = ISL_FORMAT_R8_UINT;     break;
-   case 32: renderable_format = ISL_FORMAT_R32_UINT;    break;
-   case 64: renderable_format = ISL_FORMAT_R32G32_UINT; break;
-   default: unreachable("Unexpected MCS format size for ambiguate");
+   case 8:
+      renderable_format = ISL_FORMAT_R8_UINT;
+      break;
+   case 32:
+      renderable_format = ISL_FORMAT_R32_UINT;
+      break;
+   case 64:
+      renderable_format = ISL_FORMAT_R32G32_UINT;
+      break;
+   default:
+      unreachable("Unexpected MCS format size for ambiguate");
    }
 
    /* From Bspec 57340 (r59562):
@@ -1568,7 +1583,7 @@ blorp_mcs_ambiguate(struct blorp_batch *batch,
    if (ISL_GFX_VER(batch->blorp->isl_dev) >= 20)
       aux_addr.offset += 4096;
 
-   params.dst = (struct blorp_surface_info) {
+   params.dst = (struct blorp_surface_info){
       .enabled = true,
       .surf = *surf->aux_surf,
       .addr = aux_addr,
@@ -1628,7 +1643,7 @@ blorp_ccs_ambiguate(struct blorp_batch *batch,
       isl_format_get_layout(surf->aux_surf->format);
    assert(aux_fmtl->txc == ISL_TXC_CCS);
 
-   params.dst = (struct blorp_surface_info) {
+   params.dst = (struct blorp_surface_info){
       .enabled = true,
       .addr = surf->aux_addr,
       .view = {

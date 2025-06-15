@@ -45,7 +45,7 @@ print_batch(struct intel_batch_decode_ctx *batch_ctx, const uint32_t *bb_data,
 {
    bool is_ring_buffer;
 
-   printf("--- %s (%s) at 0x%016"PRIx64"\n", buffer_name, engine_name, bb_addr);
+   printf("--- %s (%s) at 0x%016" PRIx64 "\n", buffer_name, engine_name, bb_addr);
 
    /* TODO: checks around buffer_name are copied from i915, if Xe KMD
     * starts to dump HW context or ring buffer this might become
@@ -96,7 +96,7 @@ read_xe_data_file(FILE *file,
    struct {
       uint64_t *addrs;
       uint8_t len;
-   } batch_buffers = { .addrs = NULL, .len = 0 };
+   } batch_buffers = {.addrs = NULL, .len = 0};
    enum intel_engine_class engine_class = INTEL_ENGINE_CLASS_INVALID;
    uint32_t *vm_entry_data = NULL;
    uint32_t vm_entry_len = 0;

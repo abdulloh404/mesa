@@ -234,6 +234,19 @@ ForEachMacros:
   - PHASE
   - radv_foreach_stage
 
+# intel
+  - blorp_emit
+  - foreach_block
+  - foreach_block_and_inst
+  - foreach_block_and_inst_safe
+  - foreach_block_reverse
+  - foreach_inst_in_block
+  - foreach_inst_in_block_safe
+  - foreach_inst_in_block_reverse
+  - foreach_inst_in_block_reverse_safe
+  - foreach_inst_in_block_starting_from
+  - foreach_inst_in_block_reverse_starting_from
+
 # Disable clang formatting by default. Drivers that use clang-format
 # inherit from this .clang-format file and re-enable formatting:
 #

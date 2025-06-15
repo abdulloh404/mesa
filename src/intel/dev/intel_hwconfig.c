@@ -42,7 +42,9 @@ struct hwconfig {
 static char *
 key_to_name(uint32_t key)
 {
-#define HANDLE(key_name) case key_name: return #key_name
+#define HANDLE(key_name) \
+   case key_name:        \
+      return #key_name
    switch (key) {
       HANDLE(INTEL_HWCONFIG_MAX_SLICES_SUPPORTED);
       HANDLE(INTEL_HWCONFIG_MAX_DUAL_SUBSLICES_SUPPORTED);
@@ -145,11 +147,11 @@ process_hwconfig_table(struct intel_device_info *devinfo,
    assert(hwconfig_len % 4 == 0);
    const struct hwconfig *current = hwconfig;
    const struct hwconfig *end =
-      (struct hwconfig*)(((uint32_t*)hwconfig) + (hwconfig_len / 4));
+      (struct hwconfig *)(((uint32_t *)hwconfig) + (hwconfig_len / 4));
    while (current < end) {
       assert(current + 1 < end);
       struct hwconfig *next =
-         (struct hwconfig*)((uint32_t*)current + 2 + current->len);
+         (struct hwconfig *)((uint32_t *)current + 2 + current->len);
       assert(next <= end);
       item_callback_func(devinfo, current);
       current = next;
@@ -219,7 +221,7 @@ should_apply_hwconfig_item(uint16_t always_apply_verx10,
          devinfo->F = (V);                                              \
    } while (0)
 
-#define DEVINFO_HWCONFIG(CVER, F, I)                                    \
+#define DEVINFO_HWCONFIG(CVER, F, I) \
    DEVINFO_HWCONFIG_KV((CVER), F, (I)->key, (I)->val[0])
 
 #define CALC_TOPOLOGY_LAYOUT_VERX10 300
@@ -242,7 +244,7 @@ process_hwconfig_item(struct intel_device_info *devinfo,
       DEVINFO_HWCONFIG(CALC_TOPOLOGY_LAYOUT_VERX10, max_slices, item);
       break;
    case INTEL_HWCONFIG_MAX_DUAL_SUBSLICES_SUPPORTED: /* available in Gfx 12.5 */
-   case INTEL_HWCONFIG_MAX_SUBSLICE: /* available in Gfx 20+ */
+   case INTEL_HWCONFIG_MAX_SUBSLICE:                 /* available in Gfx 20+ */
       if (devinfo->verx10 < CALC_TOPOLOGY_LAYOUT_VERX10)
          break;
 
@@ -341,7 +343,7 @@ print_hwconfig_item(struct intel_device_info *devinfo,
    printf("%s: ", key_to_name(item->key));
    for (int i = 0; i < item->len; i++)
       printf(i ? ", 0x%x (%d)" : "0x%x (%d)", item->val[i],
-              item->val[i]);
+             item->val[i]);
    printf("\n");
 }
 

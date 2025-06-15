@@ -25,7 +25,7 @@ opt_address_reg_load_local(brw_shader &s, bblock_t *block, const brw_def_analysi
 {
    bool progress = false;
 
-   foreach_inst_in_block_safe(brw_inst, inst, block) {
+   foreach_inst_in_block_safe (brw_inst, inst, block) {
       if (!inst->dst.is_address() || inst->opcode != BRW_OPCODE_MOV)
          continue;
 
@@ -58,8 +58,8 @@ brw_opt_address_reg_load(brw_shader &s)
    bool progress = false;
    const brw_def_analysis &defs = s.def_analysis.require();
 
-   foreach_block(block, s.cfg) {
-      foreach_inst_in_block_safe(brw_inst, inst, block) {
+   foreach_block (block, s.cfg) {
+      foreach_inst_in_block_safe (brw_inst, inst, block) {
          progress = opt_address_reg_load_local(s, block, defs) || progress;
       }
    }

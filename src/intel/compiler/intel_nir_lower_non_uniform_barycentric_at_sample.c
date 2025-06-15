@@ -141,10 +141,11 @@ intel_nir_lower_non_uniform_barycentric_at_sample(nir_shader *nir)
       NULL);
 
    progress = nir_shader_instructions_pass(
-      nir,
-      intel_nir_lower_non_uniform_barycentric_at_sample_instr,
-      nir_metadata_none,
-      NULL) || progress;
+                 nir,
+                 intel_nir_lower_non_uniform_barycentric_at_sample_instr,
+                 nir_metadata_none,
+                 NULL) ||
+              progress;
 
    return progress;
 }

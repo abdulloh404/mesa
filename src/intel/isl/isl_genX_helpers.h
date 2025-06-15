@@ -41,19 +41,29 @@ isl_encode_halign(uint8_t halign)
 {
    switch (halign) {
 #if GFX_VERx10 >= 125
-   case  16: return HALIGN_16;
-   case  32: return HALIGN_32;
-   case  64: return HALIGN_64;
-   case 128: return HALIGN_128;
+   case 16:
+      return HALIGN_16;
+   case 32:
+      return HALIGN_32;
+   case 64:
+      return HALIGN_64;
+   case 128:
+      return HALIGN_128;
 #elif GFX_VER >= 8
-   case   4: return HALIGN_4;
-   case   8: return HALIGN_8;
-   case  16: return HALIGN_16;
+   case 4:
+      return HALIGN_4;
+   case 8:
+      return HALIGN_8;
+   case 16:
+      return HALIGN_16;
 #elif GFX_VER >= 7
-   case   4: return HALIGN_4;
-   case   8: return HALIGN_8;
+   case 4:
+      return HALIGN_4;
+   case 8:
+      return HALIGN_8;
 #endif
-   default: unreachable("Invalid halign");
+   default:
+      unreachable("Invalid halign");
    }
 }
 
@@ -62,14 +72,20 @@ isl_encode_valign(uint8_t valign)
 {
    switch (valign) {
 #if GFX_VER >= 8
-   case   4: return VALIGN_4;
-   case   8: return VALIGN_8;
-   case  16: return VALIGN_16;
+   case 4:
+      return VALIGN_4;
+   case 8:
+      return VALIGN_8;
+   case 16:
+      return VALIGN_16;
 #elif GFX_VER >= 6
-   case   2: return VALIGN_2;
-   case   4: return VALIGN_4;
+   case 2:
+      return VALIGN_2;
+   case 4:
+      return VALIGN_4;
 #endif
-   default: unreachable("Invalid valign");
+   default:
+      unreachable("Invalid valign");
    }
 }
 
@@ -210,7 +226,7 @@ isl_get_render_compression_format(enum isl_format format)
     *
     * These ISL formats have explicitly defined CMF values in the spec.
     */
-   switch(format) {
+   switch (format) {
    case ISL_FORMAT_R8_UNORM:
    case ISL_FORMAT_R8_UINT:
    case ISL_FORMAT_R8_SNORM:
@@ -341,7 +357,7 @@ UNUSED static uint8_t
 isl_get_render_compression_format(enum isl_format format)
 {
    /* From the Bspec, Enumeration_RenderCompressionFormat section (53726): */
-   switch(format) {
+   switch (format) {
    case ISL_FORMAT_R32G32B32A32_FLOAT:
    case ISL_FORMAT_R32G32B32X32_FLOAT:
    case ISL_FORMAT_R32G32B32A32_SINT:

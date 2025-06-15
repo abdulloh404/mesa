@@ -213,8 +213,7 @@ brw_compiler_create(void *mem_ctx, const struct intel_device_info *devinfo)
       compiler->lowered_storage_formats =
          reralloc(compiler, compiler->lowered_storage_formats,
                   uint32_t, compiler->num_lowered_storage_formats + 1);
-      compiler->lowered_storage_formats[
-         compiler->num_lowered_storage_formats++] = fmt;
+      compiler->lowered_storage_formats[compiler->num_lowered_storage_formats++] = fmt;
    }
    assert((devinfo->verx10 >= 125 &&
            compiler->num_lowered_storage_formats == 0) ||
@@ -259,7 +258,7 @@ brw_get_compiler_config_value(const struct brw_compiler *compiler)
    uint64_t mask = SIMD_DISK_CACHE_MASK;
    bits += util_bitcount64(mask);
 
-   u_foreach_bit64(bit, mask)
+   u_foreach_bit64 (bit, mask)
       insert_u64_bit(&config, (intel_simd & (1ULL << bit)) != 0);
 
    mask = 3;
@@ -272,7 +271,8 @@ brw_get_compiler_config_value(const struct brw_compiler *compiler)
 
 void
 brw_device_sha1(char *hex,
-                const struct intel_device_info *devinfo) {
+                const struct intel_device_info *devinfo)
+{
    struct mesa_sha1 ctx;
    _mesa_sha1_init(&ctx);
    brw_device_sha1_update(&ctx, devinfo);
@@ -285,21 +285,21 @@ unsigned
 brw_prog_data_size(gl_shader_stage stage)
 {
    static const size_t stage_sizes[] = {
-      [MESA_SHADER_VERTEX]       = sizeof(struct brw_vs_prog_data),
-      [MESA_SHADER_TESS_CTRL]    = sizeof(struct brw_tcs_prog_data),
-      [MESA_SHADER_TESS_EVAL]    = sizeof(struct brw_tes_prog_data),
-      [MESA_SHADER_GEOMETRY]     = sizeof(struct brw_gs_prog_data),
-      [MESA_SHADER_FRAGMENT]     = sizeof(struct brw_wm_prog_data),
-      [MESA_SHADER_COMPUTE]      = sizeof(struct brw_cs_prog_data),
-      [MESA_SHADER_TASK]         = sizeof(struct brw_task_prog_data),
-      [MESA_SHADER_MESH]         = sizeof(struct brw_mesh_prog_data),
-      [MESA_SHADER_RAYGEN]       = sizeof(struct brw_bs_prog_data),
-      [MESA_SHADER_ANY_HIT]      = sizeof(struct brw_bs_prog_data),
-      [MESA_SHADER_CLOSEST_HIT]  = sizeof(struct brw_bs_prog_data),
-      [MESA_SHADER_MISS]         = sizeof(struct brw_bs_prog_data),
+      [MESA_SHADER_VERTEX] = sizeof(struct brw_vs_prog_data),
+      [MESA_SHADER_TESS_CTRL] = sizeof(struct brw_tcs_prog_data),
+      [MESA_SHADER_TESS_EVAL] = sizeof(struct brw_tes_prog_data),
+      [MESA_SHADER_GEOMETRY] = sizeof(struct brw_gs_prog_data),
+      [MESA_SHADER_FRAGMENT] = sizeof(struct brw_wm_prog_data),
+      [MESA_SHADER_COMPUTE] = sizeof(struct brw_cs_prog_data),
+      [MESA_SHADER_TASK] = sizeof(struct brw_task_prog_data),
+      [MESA_SHADER_MESH] = sizeof(struct brw_mesh_prog_data),
+      [MESA_SHADER_RAYGEN] = sizeof(struct brw_bs_prog_data),
+      [MESA_SHADER_ANY_HIT] = sizeof(struct brw_bs_prog_data),
+      [MESA_SHADER_CLOSEST_HIT] = sizeof(struct brw_bs_prog_data),
+      [MESA_SHADER_MISS] = sizeof(struct brw_bs_prog_data),
       [MESA_SHADER_INTERSECTION] = sizeof(struct brw_bs_prog_data),
-      [MESA_SHADER_CALLABLE]     = sizeof(struct brw_bs_prog_data),
-      [MESA_SHADER_KERNEL]       = sizeof(struct brw_cs_prog_data),
+      [MESA_SHADER_CALLABLE] = sizeof(struct brw_bs_prog_data),
+      [MESA_SHADER_KERNEL] = sizeof(struct brw_cs_prog_data),
    };
    assert((int)stage >= 0 && stage < ARRAY_SIZE(stage_sizes));
    return stage_sizes[stage];
@@ -309,21 +309,21 @@ unsigned
 brw_prog_key_size(gl_shader_stage stage)
 {
    static const size_t stage_sizes[] = {
-      [MESA_SHADER_VERTEX]       = sizeof(struct brw_vs_prog_key),
-      [MESA_SHADER_TESS_CTRL]    = sizeof(struct brw_tcs_prog_key),
-      [MESA_SHADER_TESS_EVAL]    = sizeof(struct brw_tes_prog_key),
-      [MESA_SHADER_GEOMETRY]     = sizeof(struct brw_gs_prog_key),
-      [MESA_SHADER_FRAGMENT]     = sizeof(struct brw_wm_prog_key),
-      [MESA_SHADER_COMPUTE]      = sizeof(struct brw_cs_prog_key),
-      [MESA_SHADER_TASK]         = sizeof(struct brw_task_prog_key),
-      [MESA_SHADER_MESH]         = sizeof(struct brw_mesh_prog_key),
-      [MESA_SHADER_RAYGEN]       = sizeof(struct brw_bs_prog_key),
-      [MESA_SHADER_ANY_HIT]      = sizeof(struct brw_bs_prog_key),
-      [MESA_SHADER_CLOSEST_HIT]  = sizeof(struct brw_bs_prog_key),
-      [MESA_SHADER_MISS]         = sizeof(struct brw_bs_prog_key),
+      [MESA_SHADER_VERTEX] = sizeof(struct brw_vs_prog_key),
+      [MESA_SHADER_TESS_CTRL] = sizeof(struct brw_tcs_prog_key),
+      [MESA_SHADER_TESS_EVAL] = sizeof(struct brw_tes_prog_key),
+      [MESA_SHADER_GEOMETRY] = sizeof(struct brw_gs_prog_key),
+      [MESA_SHADER_FRAGMENT] = sizeof(struct brw_wm_prog_key),
+      [MESA_SHADER_COMPUTE] = sizeof(struct brw_cs_prog_key),
+      [MESA_SHADER_TASK] = sizeof(struct brw_task_prog_key),
+      [MESA_SHADER_MESH] = sizeof(struct brw_mesh_prog_key),
+      [MESA_SHADER_RAYGEN] = sizeof(struct brw_bs_prog_key),
+      [MESA_SHADER_ANY_HIT] = sizeof(struct brw_bs_prog_key),
+      [MESA_SHADER_CLOSEST_HIT] = sizeof(struct brw_bs_prog_key),
+      [MESA_SHADER_MISS] = sizeof(struct brw_bs_prog_key),
       [MESA_SHADER_INTERSECTION] = sizeof(struct brw_bs_prog_key),
-      [MESA_SHADER_CALLABLE]     = sizeof(struct brw_bs_prog_key),
-      [MESA_SHADER_KERNEL]       = sizeof(struct brw_cs_prog_key),
+      [MESA_SHADER_CALLABLE] = sizeof(struct brw_bs_prog_key),
+      [MESA_SHADER_KERNEL] = sizeof(struct brw_cs_prog_key),
    };
    assert((int)stage >= 0 && stage < ARRAY_SIZE(stage_sizes));
    return stage_sizes[stage];
@@ -379,6 +379,6 @@ brw_stage_prog_data_add_printf(struct brw_stage_prog_data *prog_data,
       prog_data->printf_info[prog_data->printf_info_count - 1].arg_sizes =
          ralloc_array(mem_ctx, __typeof__(*print->arg_sizes), print->num_args);
       memcpy(prog_data->printf_info[prog_data->printf_info_count - 1].arg_sizes,
-             print->arg_sizes, sizeof(print->arg_sizes[0]) *print->num_args);
+             print->arg_sizes, sizeof(print->arg_sizes[0]) * print->num_args);
    }
 }

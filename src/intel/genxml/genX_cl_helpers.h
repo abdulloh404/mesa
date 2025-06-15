@@ -40,7 +40,10 @@ util_bitpack_sint_nonzero(int64_t v, uint32_t start, uint32_t end)
 ALWAYS_INLINE static uint32_t
 util_bitpack_float(float v)
 {
-   union { float f; uint32_t dw; } x;
+   union {
+      float f;
+      uint32_t dw;
+   } x;
    x.f = v;
    return x.dw;
 }

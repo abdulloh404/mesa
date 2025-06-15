@@ -67,27 +67,29 @@ struct refcnt_hash_table {
 };
 
 pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
-#define MUTEX_LOCK() do {                        \
-   if (unlikely(pthread_mutex_lock(&mutex))) {   \
-      mesa_loge("mutex_lock failed");           \
-      abort();                                   \
-   }                                             \
-} while (0)
-#define MUTEX_UNLOCK() do {                      \
-   if (unlikely(pthread_mutex_unlock(&mutex))) { \
-      mesa_loge("mutex_unlock failed");         \
-      abort();                                   \
-   }                                             \
-} while (0)
+#define MUTEX_LOCK()                              \
+   do {                                           \
+      if (unlikely(pthread_mutex_lock(&mutex))) { \
+         mesa_loge("mutex_lock failed");          \
+         abort();                                 \
+      }                                           \
+   } while (0)
+#define MUTEX_UNLOCK()                              \
+   do {                                             \
+      if (unlikely(pthread_mutex_unlock(&mutex))) { \
+         mesa_loge("mutex_unlock failed");          \
+         abort();                                   \
+      }                                             \
+   } while (0)
 
 static struct hash_table *fds_to_bo_sizes = NULL;
 
-static inline struct hash_table*
+static inline struct hash_table *
 bo_size_table(int fd)
 {
    struct hash_entry *e = _mesa_hash_table_search(fds_to_bo_sizes,
-                                                  (void*)(uintptr_t)fd);
-   return e ? ((struct refcnt_hash_table*)e->data)->t : NULL;
+                                                  (void *)(uintptr_t)fd);
+   return e ? ((struct refcnt_hash_table *)e->data)->t : NULL;
 }
 
 static inline uint64_t
@@ -96,7 +98,7 @@ bo_size(int fd, uint32_t handle)
    struct hash_table *t = bo_size_table(fd);
    if (!t)
       return UINT64_MAX;
-   struct hash_entry *e = _mesa_hash_table_search(t, (void*)(uintptr_t)handle);
+   struct hash_entry *e = _mesa_hash_table_search(t, (void *)(uintptr_t)handle);
    return e ? (uint64_t)(uintptr_t)e->data : UINT64_MAX;
 }
 
@@ -112,26 +114,26 @@ add_drm_fd(int fd)
    struct refcnt_hash_table *r = malloc(sizeof(*r));
    r->refcnt = 1;
    r->t = _mesa_pointer_hash_table_create(NULL);
-   _mesa_hash_table_insert(fds_to_bo_sizes, (void*)(uintptr_t)fd,
-                           (void*)(uintptr_t)r);
+   _mesa_hash_table_insert(fds_to_bo_sizes, (void *)(uintptr_t)fd,
+                           (void *)(uintptr_t)r);
 }
 
 static inline void
 dup_drm_fd(int old_fd, int new_fd)
 {
    struct hash_entry *e = _mesa_hash_table_search(fds_to_bo_sizes,
-                                                  (void*)(uintptr_t)old_fd);
+                                                  (void *)(uintptr_t)old_fd);
    struct refcnt_hash_table *r = e->data;
    r->refcnt++;
-   _mesa_hash_table_insert(fds_to_bo_sizes, (void*)(uintptr_t)new_fd,
-                           (void*)(uintptr_t)r);
+   _mesa_hash_table_insert(fds_to_bo_sizes, (void *)(uintptr_t)new_fd,
+                           (void *)(uintptr_t)r);
 }
 
 static inline void
 del_drm_fd(int fd)
 {
    struct hash_entry *e = _mesa_hash_table_search(fds_to_bo_sizes,
-                                                  (void*)(uintptr_t)fd);
+                                                  (void *)(uintptr_t)fd);
    struct refcnt_hash_table *r = e->data;
    if (!--r->refcnt) {
       _mesa_hash_table_remove(fds_to_bo_sizes, e);
@@ -155,7 +157,7 @@ next_noise_value(uint8_t prev_noise)
 static void
 fill_noise_buffer(uint8_t *dst, uint8_t start, uint32_t length)
 {
-   for(uint32_t i = 0; i < length; ++i) {
+   for (uint32_t i = 0; i < length; ++i) {
       dst[i] = start;
       start = next_noise_value(start);
    }
@@ -185,7 +187,7 @@ padding_is_good(int fd, uint32_t handle)
       return false;
    }
 
-   mapped = (uint8_t*) (uintptr_t) mmap_arg.addr_ptr;
+   mapped = (uint8_t *)(uintptr_t)mmap_arg.addr_ptr;
 #ifdef SUPPORT_INTEL_INTEGRATED_GPUS
    /* bah-humbug, we need to see the latest contents and
     * if the bo is not cache coherent we likely need to
@@ -233,13 +235,13 @@ create_with_padding(int fd, struct drm_i915_gem_create *create)
       return 0;
    }
 
-   noise_values = (uint8_t*) (uintptr_t) mmap_arg.addr_ptr;
+   noise_values = (uint8_t *)(uintptr_t)mmap_arg.addr_ptr;
    fill_noise_buffer(noise_values, create->handle & 0xFF,
                      PADDING_SIZE);
    munmap(noise_values, PADDING_SIZE);
 
-   _mesa_hash_table_insert(bo_size_table(fd), (void*)(uintptr_t)create->handle,
-                           (void*)(uintptr_t)create->size);
+   _mesa_hash_table_insert(bo_size_table(fd), (void *)(uintptr_t)create->handle,
+                           (void *)(uintptr_t)create->size);
 
    return 0;
 }
@@ -253,9 +255,8 @@ exec_and_check_padding(int fd, unsigned long request,
       return ret;
 
    struct drm_i915_gem_exec_object2 *objects =
-      (void*)(uintptr_t)exec->buffers_ptr;
-   uint32_t batch_bo = exec->flags & I915_EXEC_BATCH_FIRST ? objects[0].handle :
-      objects[exec->buffer_count - 1].handle;
+      (void *)(uintptr_t)exec->buffers_ptr;
+   uint32_t batch_bo = exec->flags & I915_EXEC_BATCH_FIRST ? objects[0].handle : objects[exec->buffer_count - 1].handle;
 
    struct drm_i915_gem_wait wait = {
       .bo_handle = batch_bo,
@@ -292,7 +293,7 @@ gem_close(int fd, struct drm_gem_close *close)
 
    struct hash_table *t = bo_size_table(fd);
    struct hash_entry *e =
-      _mesa_hash_table_search(t, (void*)(uintptr_t)close->handle);
+      _mesa_hash_table_search(t, (void *)(uintptr_t)close->handle);
 
    if (e)
       _mesa_hash_table_remove(t, e);
@@ -301,7 +302,8 @@ gem_close(int fd, struct drm_gem_close *close)
 }
 
 static bool
-is_i915(int fd) {
+is_i915(int fd)
+{
    struct stat stat;
    if (fstat(fd, &stat))
       return false;
@@ -320,7 +322,7 @@ is_i915(int fd) {
    return strcmp("i915", name) == 0;
 }
 
-__attribute__ ((visibility ("default"))) int
+__attribute__((visibility("default"))) int
 open(const char *path, int flags, ...)
 {
    va_list args;
@@ -342,10 +344,10 @@ open(const char *path, int flags, ...)
    return fd;
 }
 
-__attribute__ ((visibility ("default"), alias ("open"))) int
+__attribute__((visibility("default"), alias("open"))) int
 open64(const char *path, int flags, ...);
 
-__attribute__ ((visibility ("default"))) int
+__attribute__((visibility("default"))) int
 close(int fd)
 {
    MUTEX_LOCK();
@@ -358,7 +360,7 @@ close(int fd)
    return libc_close(fd);
 }
 
-__attribute__ ((visibility ("default"))) int
+__attribute__((visibility("default"))) int
 fcntl(int fd, int cmd, ...)
 {
    va_list args;
@@ -380,7 +382,7 @@ fcntl(int fd, int cmd, ...)
    return res;
 }
 
-__attribute__ ((visibility ("default"))) int
+__attribute__((visibility("default"))) int
 ioctl(int fd, unsigned long request, ...)
 {
    int res;
@@ -401,17 +403,17 @@ ioctl(int fd, unsigned long request, ...)
    if (is_drm_fd(fd)) {
       switch (request) {
       case DRM_IOCTL_GEM_CLOSE:
-         res = gem_close(fd, (struct drm_gem_close*)argp);
+         res = gem_close(fd, (struct drm_gem_close *)argp);
          goto out;
 
       case DRM_IOCTL_I915_GEM_CREATE:
-         res = create_with_padding(fd, (struct drm_i915_gem_create*)argp);
+         res = create_with_padding(fd, (struct drm_i915_gem_create *)argp);
          goto out;
 
       case DRM_IOCTL_I915_GEM_EXECBUFFER2:
       case DRM_IOCTL_I915_GEM_EXECBUFFER2_WR:
          res = exec_and_check_padding(fd, request,
-                                      (struct drm_i915_gem_execbuffer2*)argp);
+                                      (struct drm_i915_gem_execbuffer2 *)argp);
          goto out;
 
       default:
@@ -420,12 +422,12 @@ ioctl(int fd, unsigned long request, ...)
    }
    res = libc_ioctl(fd, request, argp);
 
- out:
+out:
    MUTEX_UNLOCK();
    return res;
 }
 
-static void __attribute__ ((constructor))
+static void __attribute__((constructor))
 init(void)
 {
    fds_to_bo_sizes = _mesa_pointer_hash_table_create(NULL);

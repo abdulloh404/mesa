@@ -90,21 +90,21 @@ MESA_DEFINE_CPP_ENUM_BITFIELD_OPERATORS(intel_msaa_flags)
  * @{
  */
 enum intel_tess_partitioning {
-   INTEL_TESS_PARTITIONING_INTEGER         = 0,
-   INTEL_TESS_PARTITIONING_ODD_FRACTIONAL  = 1,
+   INTEL_TESS_PARTITIONING_INTEGER = 0,
+   INTEL_TESS_PARTITIONING_ODD_FRACTIONAL = 1,
    INTEL_TESS_PARTITIONING_EVEN_FRACTIONAL = 2,
 };
 
 enum intel_tess_output_topology {
-   INTEL_TESS_OUTPUT_TOPOLOGY_POINT   = 0,
-   INTEL_TESS_OUTPUT_TOPOLOGY_LINE    = 1,
-   INTEL_TESS_OUTPUT_TOPOLOGY_TRI_CW  = 2,
+   INTEL_TESS_OUTPUT_TOPOLOGY_POINT = 0,
+   INTEL_TESS_OUTPUT_TOPOLOGY_LINE = 1,
+   INTEL_TESS_OUTPUT_TOPOLOGY_TRI_CW = 2,
    INTEL_TESS_OUTPUT_TOPOLOGY_TRI_CCW = 3,
 };
 
 enum intel_tess_domain {
-   INTEL_TESS_DOMAIN_QUAD    = 0,
-   INTEL_TESS_DOMAIN_TRI     = 1,
+   INTEL_TESS_DOMAIN_QUAD = 0,
+   INTEL_TESS_DOMAIN_TRI = 1,
    INTEL_TESS_DOMAIN_ISOLINE = 2,
 };
 /** @} */
@@ -120,20 +120,20 @@ enum intel_shader_dispatch_mode {
 };
 
 enum intel_barycentric_mode {
-   INTEL_BARYCENTRIC_PERSPECTIVE_PIXEL       = 0,
-   INTEL_BARYCENTRIC_PERSPECTIVE_CENTROID    = 1,
-   INTEL_BARYCENTRIC_PERSPECTIVE_SAMPLE      = 2,
-   INTEL_BARYCENTRIC_NONPERSPECTIVE_PIXEL    = 3,
+   INTEL_BARYCENTRIC_PERSPECTIVE_PIXEL = 0,
+   INTEL_BARYCENTRIC_PERSPECTIVE_CENTROID = 1,
+   INTEL_BARYCENTRIC_PERSPECTIVE_SAMPLE = 2,
+   INTEL_BARYCENTRIC_NONPERSPECTIVE_PIXEL = 3,
    INTEL_BARYCENTRIC_NONPERSPECTIVE_CENTROID = 4,
-   INTEL_BARYCENTRIC_NONPERSPECTIVE_SAMPLE   = 5,
-   INTEL_BARYCENTRIC_MODE_COUNT              = 6
+   INTEL_BARYCENTRIC_NONPERSPECTIVE_SAMPLE = 5,
+   INTEL_BARYCENTRIC_MODE_COUNT = 6
 };
-#define INTEL_BARYCENTRIC_PERSPECTIVE_BITS \
-   ((1 << INTEL_BARYCENTRIC_PERSPECTIVE_PIXEL) | \
+#define INTEL_BARYCENTRIC_PERSPECTIVE_BITS          \
+   ((1 << INTEL_BARYCENTRIC_PERSPECTIVE_PIXEL) |    \
     (1 << INTEL_BARYCENTRIC_PERSPECTIVE_CENTROID) | \
     (1 << INTEL_BARYCENTRIC_PERSPECTIVE_SAMPLE))
-#define INTEL_BARYCENTRIC_NONPERSPECTIVE_BITS \
-   ((1 << INTEL_BARYCENTRIC_NONPERSPECTIVE_PIXEL) | \
+#define INTEL_BARYCENTRIC_NONPERSPECTIVE_BITS          \
+   ((1 << INTEL_BARYCENTRIC_NONPERSPECTIVE_PIXEL) |    \
     (1 << INTEL_BARYCENTRIC_NONPERSPECTIVE_CENTROID) | \
     (1 << INTEL_BARYCENTRIC_NONPERSPECTIVE_SAMPLE))
 
@@ -415,7 +415,6 @@ intel_fs_barycentric_modes(enum intel_sometimes shader_persample_dispatch,
    return modes;
 }
 
-
 static inline bool
 intel_fs_is_coarse(enum intel_sometimes shader_coarse_pixel_dispatch,
                    enum intel_msaa_flags pushed_msaa_flags)
@@ -425,9 +424,7 @@ intel_fs_is_coarse(enum intel_sometimes shader_coarse_pixel_dispatch,
 
    assert(pushed_msaa_flags & INTEL_MSAA_FLAG_ENABLE_DYNAMIC);
 
-   assert((pushed_msaa_flags & INTEL_MSAA_FLAG_COARSE_RT_WRITES) ?
-          shader_coarse_pixel_dispatch != INTEL_NEVER :
-          shader_coarse_pixel_dispatch != INTEL_ALWAYS);
+   assert((pushed_msaa_flags & INTEL_MSAA_FLAG_COARSE_RT_WRITES) ? shader_coarse_pixel_dispatch != INTEL_NEVER : shader_coarse_pixel_dispatch != INTEL_ALWAYS);
 
    return (pushed_msaa_flags & INTEL_MSAA_FLAG_COARSE_RT_WRITES) != 0;
 }

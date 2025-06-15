@@ -92,15 +92,15 @@ normalize_brw_reg_for_encoding(brw_reg *reg)
 }
 
 brw_generator::brw_generator(const struct brw_compiler *compiler,
-                           const struct brw_compile_params *params,
-                           struct brw_stage_prog_data *prog_data,
-                           gl_shader_stage stage)
+                             const struct brw_compile_params *params,
+                             struct brw_stage_prog_data *prog_data,
+                             gl_shader_stage stage)
 
-   : compiler(compiler), params(params),
-     devinfo(compiler->devinfo),
-     prog_data(prog_data), dispatch_width(0),
-     debug_flag(false),
-     shader_name(NULL), stage(stage), mem_ctx(params->mem_ctx)
+    : compiler(compiler), params(params),
+      devinfo(compiler->devinfo),
+      prog_data(prog_data), dispatch_width(0),
+      debug_flag(false),
+      shader_name(NULL), stage(stage), mem_ctx(params->mem_ctx)
 {
    p = rzalloc(mem_ctx, struct brw_codegen);
    brw_init_codegen(&compiler->isa, p, mem_ctx);
@@ -111,7 +111,7 @@ brw_generator::~brw_generator()
 }
 
 class ip_record : public exec_node {
-public:
+ public:
    DECLARE_RALLOC_CXX_OPERATORS(ip_record)
 
    ip_record(int ip)
@@ -147,7 +147,7 @@ brw_generator::patch_halt_jumps()
 
    int ip = p->nr_insn;
 
-   foreach_in_list(ip_record, patch_ip, &discard_halt_patches) {
+   foreach_in_list (ip_record, patch_ip, &discard_halt_patches) {
       brw_eu_inst *patch = &p->store[patch_ip->ip];
 
       assert(brw_eu_inst_opcode(p->isa, patch) == BRW_OPCODE_HALT);
@@ -162,11 +162,11 @@ brw_generator::patch_halt_jumps()
 
 void
 brw_generator::generate_send(brw_inst *inst,
-                            struct brw_reg dst,
-                            struct brw_reg desc,
-                            struct brw_reg ex_desc,
-                            struct brw_reg payload,
-                            struct brw_reg payload2)
+                             struct brw_reg dst,
+                             struct brw_reg desc,
+                             struct brw_reg ex_desc,
+                             struct brw_reg payload,
+                             struct brw_reg payload2)
 {
    const bool gather = inst->opcode == SHADER_OPCODE_SEND_GATHER;
    if (gather) {
@@ -189,15 +189,15 @@ brw_generator::generate_send(brw_inst *inst,
                                       inst->send_ex_bso, inst->eot, gather);
       if (inst->check_tdr)
          brw_eu_inst_set_opcode(p->isa, brw_last_inst,
-                             devinfo->ver >= 12 ? BRW_OPCODE_SENDC : BRW_OPCODE_SENDSC);
+                                devinfo->ver >= 12 ? BRW_OPCODE_SENDC : BRW_OPCODE_SENDSC);
    }
 }
 
 void
 brw_generator::generate_mov_indirect(brw_inst *inst,
-                                    struct brw_reg dst,
-                                    struct brw_reg reg,
-                                    struct brw_reg indirect_byte_offset)
+                                     struct brw_reg dst,
+                                     struct brw_reg reg,
+                                     struct brw_reg indirect_byte_offset)
 {
    assert(indirect_byte_offset.type == BRW_TYPE_UD);
    assert(indirect_byte_offset.file == FIXED_GRF);
@@ -214,10 +214,10 @@ brw_generator::generate_mov_indirect(brw_inst *inst,
       reg.subnr = imm_byte_offset % REG_SIZE;
       if (brw_type_size_bytes(reg.type) > 4 && !devinfo->has_64bit_int) {
          brw_MOV(p, subscript(dst, BRW_TYPE_D, 0),
-                    subscript(reg, BRW_TYPE_D, 0));
+                 subscript(reg, BRW_TYPE_D, 0));
          brw_set_default_swsb(p, tgl_swsb_null());
          brw_MOV(p, subscript(dst, BRW_TYPE_D, 1),
-                    subscript(reg, BRW_TYPE_D, 1));
+                 subscript(reg, BRW_TYPE_D, 1));
       } else {
          brw_MOV(p, dst, reg);
       }
@@ -302,10 +302,10 @@ brw_generator::generate_mov_indirect(brw_inst *inst,
           * avoid the extra ADD to the register file.
           */
          brw_MOV(p, subscript(dst, BRW_TYPE_D, 0),
-                    retype(brw_VxH_indirect(0, 0), BRW_TYPE_D));
+                 retype(brw_VxH_indirect(0, 0), BRW_TYPE_D));
          brw_set_default_swsb(p, tgl_swsb_null());
          brw_MOV(p, subscript(dst, BRW_TYPE_D, 1),
-                    retype(brw_VxH_indirect(0, 4), BRW_TYPE_D));
+                 retype(brw_VxH_indirect(0, 4), BRW_TYPE_D));
       } else {
          struct brw_reg ind_src = brw_VxH_indirect(0, 0);
 
@@ -316,9 +316,9 @@ brw_generator::generate_mov_indirect(brw_inst *inst,
 
 void
 brw_generator::generate_shuffle(brw_inst *inst,
-                               struct brw_reg dst,
-                               struct brw_reg src,
-                               struct brw_reg idx)
+                                struct brw_reg dst,
+                                struct brw_reg src,
+                                struct brw_reg idx)
 {
    assert(src.file == FIXED_GRF);
    assert(!src.abs && !src.negate);
@@ -359,8 +359,7 @@ brw_generator::generate_shuffle(brw_inst *inst,
          /* We use VxH indirect addressing, clobbering a0.0 through a0.7. */
          struct brw_reg addr = vec8(brw_address_reg(0));
 
-         struct brw_reg group_idx = idx.is_scalar || is_uniform(idx) ?
-            component(idx, 0) : suboffset(idx, group);
+         struct brw_reg group_idx = idx.is_scalar || is_uniform(idx) ? component(idx, 0) : suboffset(idx, group);
 
          if (lower_width == 8 && group_idx.width == BRW_WIDTH_16) {
             /* Things get grumpy if the register is too wide. */
@@ -437,8 +436,8 @@ brw_generator::generate_shuffle(brw_inst *inst,
 
 void
 brw_generator::generate_quad_swizzle(const brw_inst *inst,
-                                    struct brw_reg dst, struct brw_reg src,
-                                    unsigned swiz)
+                                     struct brw_reg dst, struct brw_reg src,
+                                     unsigned swiz)
 {
    /* Requires a quad. */
    assert(inst->exec_size >= 4);
@@ -488,8 +487,7 @@ brw_generator::generate_quad_swizzle(const brw_inst *inst,
 
          for (unsigned c = 0; c < 4; c++) {
             brw_eu_inst *insn = brw_MOV(
-               p, stride(suboffset(dst, c),
-                         4 * inst->dst.stride, 1, 4 * inst->dst.stride),
+               p, stride(suboffset(dst, c), 4 * inst->dst.stride, 1, 4 * inst->dst.stride),
                stride(suboffset(src, BRW_GET_SWZ(swiz, c)), 4, 1, 0));
 
             if (devinfo->ver < 12) {
@@ -547,7 +545,7 @@ brw_generator::generate_barrier(brw_inst *, struct brw_reg src)
  */
 void
 brw_generator::generate_ddx(const brw_inst *inst,
-                           struct brw_reg dst, struct brw_reg src)
+                            struct brw_reg dst, struct brw_reg src)
 {
    unsigned vstride, width;
 
@@ -561,14 +559,15 @@ brw_generator::generate_ddx(const brw_inst *inst,
       width = BRW_WIDTH_4;
    }
 
-   struct brw_reg src0 = byte_offset(src, brw_type_size_bytes(src.type));;
+   struct brw_reg src0 = byte_offset(src, brw_type_size_bytes(src.type));
+   ;
    struct brw_reg src1 = src;
 
    src0.vstride = vstride;
-   src0.width   = width;
+   src0.width = width;
    src0.hstride = BRW_HORIZONTAL_STRIDE_0;
    src1.vstride = vstride;
-   src1.width   = width;
+   src1.width = width;
    src1.hstride = BRW_HORIZONTAL_STRIDE_0;
 
    brw_ADD(p, dst, src0, negate(src1));
@@ -580,7 +579,7 @@ brw_generator::generate_ddx(const brw_inst *inst,
  */
 void
 brw_generator::generate_ddy(const brw_inst *inst,
-                           struct brw_reg dst, struct brw_reg src)
+                            struct brw_reg dst, struct brw_reg src)
 {
    const uint32_t type_size = brw_type_size_bytes(src.type);
 
@@ -606,8 +605,8 @@ brw_generator::generate_ddy(const brw_inst *inst,
          for (uint32_t g = 0; g < inst->exec_size; g += 4) {
             brw_set_default_group(p, inst->group + g);
             brw_ADD(p, byte_offset(dst, g * type_size),
-                       negate(byte_offset(src,  g * type_size)),
-                       byte_offset(src, (g + 2) * type_size));
+                    negate(byte_offset(src, g * type_size)),
+                    byte_offset(src, (g + 2) * type_size));
             brw_set_default_swsb(p, tgl_swsb_null());
          }
          brw_pop_insn_state(p);
@@ -638,7 +637,7 @@ brw_generator::generate_halt(brw_inst *)
     * the program, and at brw_uip_jip() JIP will be set to the end of the
     * current block (or the program).
     */
-   this->discard_halt_patches.push_tail(new(mem_ctx) ip_record(p->nr_insn));
+   this->discard_halt_patches.push_tail(new (mem_ctx) ip_record(p->nr_insn));
    brw_HALT(p);
 }
 
@@ -685,8 +684,8 @@ DEBUG_GET_ONCE_OPTION(shader_bin_override_path, "INTEL_SHADER_ASM_READ_PATH",
  */
 void
 brw_generator::generate_scratch_header(brw_inst *inst,
-                                      struct brw_reg dst,
-                                      struct brw_reg src)
+                                       struct brw_reg dst,
+                                       struct brw_reg src)
 {
    assert(inst->exec_size == 8 && inst->force_writemask_all);
    assert(dst.file == FIXED_GRF);
@@ -704,7 +703,7 @@ brw_generator::generate_scratch_header(brw_inst *inst,
    /* Copy the per-thread scratch space size from g0.3[3:0] */
    brw_set_default_exec_size(p, BRW_EXECUTE_1);
    insn = brw_AND(p, suboffset(dst, 3), component(src, 3),
-                     brw_imm_ud(INTEL_MASK(3, 0)));
+                  brw_imm_ud(INTEL_MASK(3, 0)));
    if (devinfo->ver < 12) {
       brw_eu_inst_set_no_dd_clear(p->devinfo, insn, true);
       brw_eu_inst_set_no_dd_check(p->devinfo, insn, true);
@@ -712,7 +711,7 @@ brw_generator::generate_scratch_header(brw_inst *inst,
 
    /* Copy the scratch base address from g0.5[31:10] */
    insn = brw_AND(p, suboffset(dst, 5), component(src, 5),
-                     brw_imm_ud(INTEL_MASK(31, 10)));
+                  brw_imm_ud(INTEL_MASK(31, 10)));
    if (devinfo->ver < 12)
       brw_eu_inst_set_no_dd_check(p->devinfo, insn, true);
 }
@@ -726,10 +725,10 @@ brw_generator::enable_debug(const char *shader_name)
 
 int
 brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
-                            struct brw_shader_stats shader_stats,
-                            const brw_performance &perf,
-                            struct brw_compile_stats *stats,
-                            unsigned max_polygons)
+                             struct brw_shader_stats shader_stats,
+                             const brw_performance &perf,
+                             struct brw_compile_stats *stats,
+                             unsigned max_polygons)
 {
    /* align to 64 byte boundary. */
    brw_realign(p, 64);
@@ -840,15 +839,15 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
 
       for (unsigned int i = 0; i < num_sources; i++) {
          src[i] = normalize_brw_reg_for_encoding(&inst->src[i]);
-	 /* The accumulator result appears to get used for the
-	  * conditional modifier generation.  When negating a UD
-	  * value, there is a 33rd bit generated for the sign in the
-	  * accumulator value, so now you can't check, for example,
-	  * equality with a 32-bit value.  See piglit fs-op-neg-uvec4.
-	  */
-	 assert(!inst->conditional_mod ||
-		inst->src[i].type != BRW_TYPE_UD ||
-		!inst->src[i].negate);
+         /* The accumulator result appears to get used for the
+          * conditional modifier generation.  When negating a UD
+          * value, there is a 33rd bit generated for the sign in the
+          * accumulator value, so now you can't check, for example,
+          * equality with a 32-bit value.  See piglit fs-op-neg-uvec4.
+          */
+         assert(!inst->conditional_mod ||
+                inst->src[i].type != BRW_TYPE_UD ||
+                !inst->src[i].negate);
       }
       dst = normalize_brw_reg_for_encoding(&inst->dst);
 
@@ -893,20 +892,20 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
 
          break;
       case BRW_OPCODE_MOV:
-	 brw_MOV(p, dst, src[0]);
-	 break;
+         brw_MOV(p, dst, src[0]);
+         break;
       case BRW_OPCODE_ADD:
-	 brw_ADD(p, dst, src[0], src[1]);
-	 break;
+         brw_ADD(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_MUL:
-	 brw_MUL(p, dst, src[0], src[1]);
-	 break;
+         brw_MUL(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_AVG:
-	 brw_AVG(p, dst, src[0], src[1]);
-	 break;
+         brw_AVG(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_MACH:
-	 brw_MACH(p, dst, src[0], src[1]);
-	 break;
+         brw_MACH(p, dst, src[0], src[1]);
+         break;
 
       case BRW_OPCODE_DP4A:
          assert(devinfo->ver >= 12);
@@ -927,14 +926,14 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
          if (devinfo->ver < 10)
             brw_set_default_access_mode(p, BRW_ALIGN_16);
          brw_MAD(p, dst, src[0], src[1], src[2]);
-	 break;
+         break;
 
       case BRW_OPCODE_LRP:
          assert(devinfo->ver <= 10);
          if (devinfo->ver < 10)
             brw_set_default_access_mode(p, BRW_ALIGN_16);
          brw_LRP(p, dst, src[0], src[1], src[2]);
-	 break;
+         break;
 
       case BRW_OPCODE_ADD3:
          assert(devinfo->verx10 >= 125);
@@ -942,58 +941,58 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
          break;
 
       case BRW_OPCODE_FRC:
-	 brw_FRC(p, dst, src[0]);
-	 break;
+         brw_FRC(p, dst, src[0]);
+         break;
       case BRW_OPCODE_RNDD:
-	 brw_RNDD(p, dst, src[0]);
-	 break;
+         brw_RNDD(p, dst, src[0]);
+         break;
       case BRW_OPCODE_RNDE:
-	 brw_RNDE(p, dst, src[0]);
-	 break;
+         brw_RNDE(p, dst, src[0]);
+         break;
       case BRW_OPCODE_RNDZ:
-	 brw_RNDZ(p, dst, src[0]);
-	 break;
+         brw_RNDZ(p, dst, src[0]);
+         break;
 
       case BRW_OPCODE_AND:
-	 brw_AND(p, dst, src[0], src[1]);
-	 break;
+         brw_AND(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_OR:
-	 brw_OR(p, dst, src[0], src[1]);
-	 break;
+         brw_OR(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_XOR:
-	 brw_XOR(p, dst, src[0], src[1]);
-	 break;
+         brw_XOR(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_NOT:
-	 brw_NOT(p, dst, src[0]);
-	 break;
+         brw_NOT(p, dst, src[0]);
+         break;
       case BRW_OPCODE_ASR:
-	 brw_ASR(p, dst, src[0], src[1]);
-	 break;
+         brw_ASR(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_SHR:
-	 brw_SHR(p, dst, src[0], src[1]);
-	 break;
+         brw_SHR(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_SHL:
-	 brw_SHL(p, dst, src[0], src[1]);
-	 break;
+         brw_SHL(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_ROL:
-	 assert(devinfo->ver >= 11);
-	 assert(src[0].type == dst.type);
-	 brw_ROL(p, dst, src[0], src[1]);
-	 break;
+         assert(devinfo->ver >= 11);
+         assert(src[0].type == dst.type);
+         brw_ROL(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_ROR:
-	 assert(devinfo->ver >= 11);
-	 assert(src[0].type == dst.type);
-	 brw_ROR(p, dst, src[0], src[1]);
-	 break;
+         assert(devinfo->ver >= 11);
+         assert(src[0].type == dst.type);
+         brw_ROR(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_CMP:
          brw_CMP(p, dst, inst->conditional_mod, src[0], src[1]);
-	 break;
+         break;
       case BRW_OPCODE_CMPN:
          brw_CMPN(p, dst, inst->conditional_mod, src[0], src[1]);
          break;
       case BRW_OPCODE_SEL:
-	 brw_SEL(p, dst, src[0], src[1]);
-	 break;
+         brw_SEL(p, dst, src[0], src[1]);
+         break;
       case BRW_OPCODE_CSEL:
          if (devinfo->ver < 10)
             brw_set_default_access_mode(p, BRW_ALIGN_16);
@@ -1041,29 +1040,29 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
 
       case BRW_OPCODE_IF:
          brw_IF(p, brw_get_default_exec_size(p));
-	 break;
+         break;
 
       case BRW_OPCODE_ELSE:
-	 brw_ELSE(p);
-	 break;
+         brw_ELSE(p);
+         break;
       case BRW_OPCODE_ENDIF:
-	 brw_ENDIF(p);
-	 break;
+         brw_ENDIF(p);
+         break;
 
       case BRW_OPCODE_DO:
-	 brw_DO(p, brw_get_default_exec_size(p));
-	 break;
+         brw_DO(p, brw_get_default_exec_size(p));
+         break;
 
       case SHADER_OPCODE_FLOW:
          /* Do nothing. */
          break;
 
       case BRW_OPCODE_BREAK:
-	 brw_BREAK(p);
-	 break;
+         brw_BREAK(p);
+         break;
       case BRW_OPCODE_CONTINUE:
          brw_CONT(p);
-	 break;
+         break;
 
       case BRW_OPCODE_WHILE:
          /* Workaround for an issue with branch prediction for WHILE
@@ -1089,7 +1088,7 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
          assert(inst->mlen == 0);
          gfx6_math(p, dst, brw_math_function(inst->opcode),
                    src[0], retype(brw_null_reg(), src[0].type));
-	 break;
+         break;
       case SHADER_OPCODE_INT_QUOTIENT:
       case SHADER_OPCODE_INT_REMAINDER:
       case SHADER_OPCODE_POW:
@@ -1098,7 +1097,7 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
          assert(inst->mlen == 0);
          assert(inst->opcode == SHADER_OPCODE_POW || inst->exec_size == 8);
          gfx6_math(p, dst, brw_math_function(inst->opcode), src[0], src[1]);
-	 break;
+         break;
       case BRW_OPCODE_PLN:
          /* PLN reads:
           *                      /   in SIMD16   \
@@ -1109,7 +1108,7 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
           *    -----------------------------------
           */
          brw_PLN(p, dst, src[0], src[1]);
-	 break;
+         break;
       case FS_OPCODE_PIXEL_X:
          assert(src[0].type == BRW_TYPE_UW);
          assert(src[1].type == BRW_TYPE_UW);
@@ -1149,7 +1148,7 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
       case FS_OPCODE_DDY_COARSE:
       case FS_OPCODE_DDY_FINE:
          generate_ddy(inst, dst, src[0]);
-	 break;
+         break;
 
       case SHADER_OPCODE_SCRATCH_HEADER:
          generate_scratch_header(inst, dst, src[0]);
@@ -1171,7 +1170,7 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
 
       case FS_OPCODE_SCHEDULING_FENCE:
          if (inst->sources == 0 && swsb.regdist == 0 &&
-                                   swsb.mode == TGL_SBID_NULL) {
+             swsb.mode == TGL_SBID_NULL) {
             if (unlikely(debug_flag))
                disasm_info->use_tail = true;
             break;
@@ -1247,7 +1246,8 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
 
       case SHADER_OPCODE_CLUSTER_BROADCAST: {
          assert((!intel_device_info_is_9lp(devinfo) &&
-                 devinfo->has_64bit_float) || brw_type_size_bytes(src[0].type) <= 4);
+                 devinfo->has_64bit_float) ||
+                brw_type_size_bytes(src[0].type) <= 4);
          assert(!src[0].negate && !src[0].abs);
          assert(src[1].file == IMM);
          assert(src[1].type == BRW_TYPE_UD);
@@ -1290,9 +1290,9 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
          break;
 
       case SHADER_OPCODE_BARRIER:
-	 generate_barrier(inst, src[0]);
+         generate_barrier(inst, src[0]);
          send_count++;
-	 break;
+         break;
 
       case SHADER_OPCODE_RND_MODE: {
          assert(src[0].file == IMM);
@@ -1301,10 +1301,9 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
           * register field defined at cr0.0[5-6] bits.
           */
          enum brw_rnd_mode mode =
-            (enum brw_rnd_mode) (src[0].d << BRW_CR0_RND_MODE_SHIFT);
+            (enum brw_rnd_mode)(src[0].d << BRW_CR0_RND_MODE_SHIFT);
          brw_float_controls_mode(p, mode, BRW_CR0_RND_MODE_MASK);
-      }
-         break;
+      } break;
 
       case SHADER_OPCODE_FLOAT_CONTROL_MODE:
          assert(src[0].file == IMM);
@@ -1416,7 +1415,7 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
        */
       if (debug_flag) {
          fprintf(stderr, "Skipping disassembly and statistics "
-                 "output for this shader.\n\n");
+                         "output for this shader.\n\n");
       }
       ralloc_free(disasm_info);
       return start_offset;
@@ -1426,12 +1425,12 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
       if (!intel_shader_dump_filter ||
           (intel_shader_dump_filter && intel_shader_dump_filter == params->source_hash)) {
          fprintf(stderr, "Native code for %s (src_hash 0x%08x) (sha1 %s)\n"
-                 "SIMD%d shader: %d instructions. %d loops. %u cycles. "
-                 "%d:%d spills:fills, %u sends, "
-                 "scheduled with mode %s. "
-                 "Promoted %u constants. "
-                 "Non-SSA regs (after NIR): %u. "
-                 "Compacted %d to %d bytes (%.0f%%)\n",
+                         "SIMD%d shader: %d instructions. %d loops. %u cycles. "
+                         "%d:%d spills:fills, %u sends, "
+                         "scheduled with mode %s. "
+                         "Promoted %u constants. "
+                         "Non-SSA regs (after NIR): %u. "
+                         "Compacted %d to %d bytes (%.0f%%)\n",
                  shader_name, params->source_hash, sha1buf,
                  dispatch_width,
                  before_size / 16 - nop_count - sync_nop_count,
@@ -1452,7 +1451,7 @@ brw_generator::generate_code(const cfg_t *cfg, int dispatch_width,
 #ifndef NDEBUG
    if (!validated && !debug_flag) {
       fprintf(stderr,
-            "Validation failed. Rerun with INTEL_DEBUG=shaders to get more information.\n");
+              "Validation failed. Rerun with INTEL_DEBUG=shaders to get more information.\n");
    }
 #endif
    assert(validated);
@@ -1526,8 +1525,9 @@ brw_generator::get_assembly()
    return brw_get_program(p, &prog_data->program_size);
 }
 
-void brw_prog_data_init(struct brw_stage_prog_data *prog_data,
-                        const struct brw_compile_params *params)
+void
+brw_prog_data_init(struct brw_stage_prog_data *prog_data,
+                   const struct brw_compile_params *params)
 {
    /* Do not memset the structure to 0, the driver might have put some bits of
     * information in there.

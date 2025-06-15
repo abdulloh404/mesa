@@ -68,9 +68,7 @@ create_engine(struct anv_device *device,
 {
    struct anv_physical_device *physical = device->physical;
    uint32_t queue_family_index =
-      create_companion_rcs_engine ?
-      anv_get_first_render_queue_index(physical) :
-      pCreateInfo->queueFamilyIndex;
+      create_companion_rcs_engine ? anv_get_first_render_queue_index(physical) : pCreateInfo->queueFamilyIndex;
    struct anv_queue_family *queue_family =
       &physical->queue.families[queue_family_index];
    const struct intel_query_engine_info *engines = physical->engine_info;
@@ -78,9 +76,7 @@ create_engine(struct anv_device *device,
    const VkDeviceQueueGlobalPriorityCreateInfoKHR *queue_priority =
       vk_find_struct_const(pCreateInfo->pNext,
                            DEVICE_QUEUE_GLOBAL_PRIORITY_CREATE_INFO_KHR);
-   const VkQueueGlobalPriorityKHR priority = queue_priority ?
-                                             queue_priority->globalPriority :
-                                             VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR;
+   const VkQueueGlobalPriorityKHR priority = queue_priority ? queue_priority->globalPriority : VK_QUEUE_GLOBAL_PRIORITY_MEDIUM_KHR;
 
    /* As per spec, the driver implementation may deny requests to acquire
     * a priority above the default priority (MEDIUM) if the caller does not
@@ -121,11 +117,11 @@ create_engine(struct anv_device *device,
       .value = DRM_XE_PXP_TYPE_HWDRM,
    };
    struct drm_xe_exec_queue_create create = {
-         /* Allows KMD to pick one of those engines for the submission queue */
-         .instances = (uintptr_t)instances,
-         .vm_id = device->vm_id,
-         .width = 1,
-         .num_placements = count,
+      /* Allows KMD to pick one of those engines for the submission queue */
+      .instances = (uintptr_t)instances,
+      .vm_id = device->vm_id,
+      .width = 1,
+      .num_placements = count,
    };
    intel_xe_gem_add_ext((uint64_t *)&create.extensions,
                         DRM_XE_EXEC_QUEUE_EXTENSION_SET_PROPERTY,

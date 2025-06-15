@@ -31,34 +31,78 @@
 static const struct intel_gfx_info {
    const char *name;
 } gfx_names[] = {
-   { "skl", },
-   { "bxt", },
-   { "kbl", },
-   { "aml", },
-   { "glk", },
-   { "cfl", },
-   { "whl", },
-   { "cml", },
-   { "icl", },
-   { "ehl", },
-   { "jsl", },
-   { "tgl", },
-   { "rkl", },
-   { "dg1", },
-   { "adl", },
-   { "sg1", },
-   { "rpl", },
-   { "dg2", },
-   { "mtl", },
-   { "lnl", },
-   { "bmg", },
-   { "ptl", },
+   {
+      "skl",
+   },
+   {
+      "bxt",
+   },
+   {
+      "kbl",
+   },
+   {
+      "aml",
+   },
+   {
+      "glk",
+   },
+   {
+      "cfl",
+   },
+   {
+      "whl",
+   },
+   {
+      "cml",
+   },
+   {
+      "icl",
+   },
+   {
+      "ehl",
+   },
+   {
+      "jsl",
+   },
+   {
+      "tgl",
+   },
+   {
+      "rkl",
+   },
+   {
+      "dg1",
+   },
+   {
+      "adl",
+   },
+   {
+      "sg1",
+   },
+   {
+      "rpl",
+   },
+   {
+      "dg2",
+   },
+   {
+      "mtl",
+   },
+   {
+      "lnl",
+   },
+   {
+      "bmg",
+   },
+   {
+      "ptl",
+   },
 };
 
-class validation_test: public ::testing::TestWithParam<struct intel_gfx_info> {
+class validation_test : public ::testing::TestWithParam<struct intel_gfx_info> {
    virtual void SetUp();
 
-public:
+ public:
    validation_test();
    virtual ~validation_test();
 
@@ -78,7 +122,8 @@ validation_test::~validation_test()
    ralloc_free(p);
 }
 
-void validation_test::SetUp()
+void
+validation_test::SetUp()
 {
    struct intel_gfx_info info = GetParam();
    int devid = intel_device_name_to_pci_device_id(info.name);
@@ -93,7 +138,8 @@ void validation_test::SetUp()
 struct gfx_name {
    template <class ParamType>
    std::string
-   operator()(const ::testing::TestParamInfo<ParamType>& info) const {
+   operator()(const ::testing::TestParamInfo<ParamType> &info) const
+   {
       return info.param.name;
    }
 };
@@ -101,8 +147,7 @@ struct gfx_name {
 INSTANTIATE_TEST_SUITE_P(
    eu_assembly, validation_test,
    ::testing::ValuesIn(gfx_names),
-   gfx_name()
-);
+   gfx_name());
 
 static bool
 validate(struct brw_codegen *p, char **error = nullptr)
@@ -128,11 +173,11 @@ validate(struct brw_codegen *p, char **error = nullptr)
    return ret;
 }
 
-#define last_inst    (&p->store[p->nr_insn - 1])
-#define g0           brw_vec8_grf(0, 0)
-#define acc0         brw_acc_reg(8)
-#define null         brw_null_reg()
-#define zero         brw_imm_f(0.0f)
+#define last_inst (&p->store[p->nr_insn - 1])
+#define g0        brw_vec8_grf(0, 0)
+#define acc0      brw_acc_reg(8)
+#define null      brw_null_reg()
+#define zero      brw_imm_f(0.0f)
 
 static void
 clear_instructions(struct brw_codegen *p)
@@ -193,15 +238,15 @@ TEST_P(validation_test, invalid_exec_size_encoding)
       enum brw_execution_size exec_size;
       bool expected_result;
    } test_case[] = {
-      { BRW_EXECUTE_1,      true  },
-      { BRW_EXECUTE_2,      true  },
-      { BRW_EXECUTE_4,      true  },
-      { BRW_EXECUTE_8,      true  },
-      { BRW_EXECUTE_16,     true  },
-      { BRW_EXECUTE_32,     true  },
+      {BRW_EXECUTE_1, true},
+      {BRW_EXECUTE_2, true},
+      {BRW_EXECUTE_4, true},
+      {BRW_EXECUTE_8, true},
+      {BRW_EXECUTE_16, true},
+      {BRW_EXECUTE_32, true},
 
-      { (enum brw_execution_size)((int)BRW_EXECUTE_32 + 1), false },
-      { (enum brw_execution_size)((int)BRW_EXECUTE_32 + 2), false },
+      {(enum brw_execution_size)((int)BRW_EXECUTE_32 + 1), false},
+      {(enum brw_execution_size)((int)BRW_EXECUTE_32 + 2), false},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(test_case); i++) {
@@ -249,20 +294,20 @@ TEST_P(validation_test, invalid_type_encoding)
          enum brw_reg_type type;
          bool expected_result;
       } test_case[] = {
-         { BRW_TYPE_DF, devinfo.has_64bit_float },
-         { BRW_TYPE_F,  true },
-         { BRW_TYPE_HF, true },
-         { BRW_TYPE_VF, file == IMM },
-         { BRW_TYPE_Q,  devinfo.has_64bit_int },
-         { BRW_TYPE_UQ, devinfo.has_64bit_int },
-         { BRW_TYPE_D,  true },
-         { BRW_TYPE_UD, true },
-         { BRW_TYPE_W,  true },
-         { BRW_TYPE_UW, true },
-         { BRW_TYPE_B,  file == FIXED_GRF },
-         { BRW_TYPE_UB, file == FIXED_GRF },
-         { BRW_TYPE_V,  file == IMM },
-         { BRW_TYPE_UV, file == IMM },
+         {BRW_TYPE_DF, devinfo.has_64bit_float},
+         {BRW_TYPE_F, true},
+         {BRW_TYPE_HF, true},
+         {BRW_TYPE_VF, file == IMM},
+         {BRW_TYPE_Q, devinfo.has_64bit_int},
+         {BRW_TYPE_UQ, devinfo.has_64bit_int},
+         {BRW_TYPE_D, true},
+         {BRW_TYPE_UD, true},
+         {BRW_TYPE_W, true},
+         {BRW_TYPE_UW, true},
+         {BRW_TYPE_B, file == FIXED_GRF},
+         {BRW_TYPE_UB, file == FIXED_GRF},
+         {BRW_TYPE_V, file == IMM},
+         {BRW_TYPE_UV, file == IMM},
       };
 
       /* Initially assume all hardware encodings are invalid */
@@ -318,7 +363,7 @@ TEST_P(validation_test, invalid_type_encoding)
        * encodings are rejected by the validator.
        */
       int e;
-      BITSET_FOREACH_SET(e, invalid_encodings, num_encodings) {
+      BITSET_FOREACH_SET (e, invalid_encodings, num_encodings) {
          if (file == FIXED_GRF) {
             brw_MOV(p, g0, g0);
             brw_eu_inst_set_src0_vstride(&devinfo, last_inst, BRW_VERTICAL_STRIDE_4);
@@ -356,11 +401,11 @@ TEST_P(validation_test, invalid_type_encoding_3src_a16)
       enum brw_reg_type type;
       bool expected_result;
    } test_case[] = {
-      { BRW_TYPE_DF, true },
-      { BRW_TYPE_F,  true },
-      { BRW_TYPE_HF, true },
-      { BRW_TYPE_D,  true },
-      { BRW_TYPE_UD, true },
+      {BRW_TYPE_DF, true},
+      {BRW_TYPE_F, true},
+      {BRW_TYPE_HF, true},
+      {BRW_TYPE_D, true},
+      {BRW_TYPE_UD, true},
    };
 
    /* Initially assume all hardware encodings are invalid */
@@ -397,7 +442,7 @@ TEST_P(validation_test, invalid_type_encoding_3src_a16)
     * encodings are rejected by the validator.
     */
    int e;
-   BITSET_FOREACH_SET(e, invalid_encodings, num_encodings) {
+   BITSET_FOREACH_SET (e, invalid_encodings, num_encodings) {
       for (unsigned i = 0; i < 2; i++) {
          if (i == 0) {
             brw_MAD(p, g0, g0, g0, g0);
@@ -436,22 +481,22 @@ TEST_P(validation_test, invalid_type_encoding_3src_a1)
       bool expected_result;
    } test_case[] = {
 #define E(x) ((unsigned)BRW_ALIGN1_3SRC_EXEC_TYPE_##x)
-      { BRW_TYPE_DF, E(FLOAT), devinfo.has_64bit_float },
-      { BRW_TYPE_F,  E(FLOAT), true  },
-      { BRW_TYPE_HF, E(FLOAT), true  },
-      { BRW_TYPE_Q,  E(INT),   devinfo.has_64bit_int },
-      { BRW_TYPE_UQ, E(INT),   devinfo.has_64bit_int },
-      { BRW_TYPE_D,  E(INT),   true  },
-      { BRW_TYPE_UD, E(INT),   true  },
-      { BRW_TYPE_W,  E(INT),   true  },
-      { BRW_TYPE_UW, E(INT),   true  },
-      { BRW_TYPE_BF, E(FLOAT), devinfo.has_bfloat16 },
+      {BRW_TYPE_DF, E(FLOAT), devinfo.has_64bit_float},
+      {BRW_TYPE_F, E(FLOAT), true},
+      {BRW_TYPE_HF, E(FLOAT), true},
+      {BRW_TYPE_Q, E(INT), devinfo.has_64bit_int},
+      {BRW_TYPE_UQ, E(INT), devinfo.has_64bit_int},
+      {BRW_TYPE_D, E(INT), true},
+      {BRW_TYPE_UD, E(INT), true},
+      {BRW_TYPE_W, E(INT), true},
+      {BRW_TYPE_UW, E(INT), true},
+      {BRW_TYPE_BF, E(FLOAT), devinfo.has_bfloat16},
 
       /* There are no ternary instructions that can operate on B-type sources
        * on Gfx11-12. Src1/Src2 cannot be B-typed either.
        */
-      { BRW_TYPE_B,  E(INT),   false },
-      { BRW_TYPE_UB, E(INT),   false },
+      {BRW_TYPE_B, E(INT), false},
+      {BRW_TYPE_UB, E(INT), false},
    };
 
    /* Initially assume all hardware encodings are invalid */
@@ -493,7 +538,7 @@ TEST_P(validation_test, invalid_type_encoding_3src_a1)
     * encodings are rejected by the validator.
     */
    int e;
-   BITSET_FOREACH_SET(e, invalid_encodings, num_encodings) {
+   BITSET_FOREACH_SET (e, invalid_encodings, num_encodings) {
       const unsigned hw_type = e & 0x7;
       const unsigned exec_type = e >> 3;
 
@@ -508,7 +553,7 @@ TEST_P(validation_test, invalid_type_encoding_3src_a1)
          }
 
          brw_eu_inst_set_3src_a1_exec_type(&devinfo, last_inst, exec_type);
-         brw_eu_inst_set_3src_a1_dst_hw_type (&devinfo, last_inst, hw_type);
+         brw_eu_inst_set_3src_a1_dst_hw_type(&devinfo, last_inst, hw_type);
          brw_eu_inst_set_3src_a1_src0_hw_type(&devinfo, last_inst, hw_type);
          brw_eu_inst_set_3src_a1_src1_hw_type(&devinfo, last_inst, hw_type);
          brw_eu_inst_set_3src_a1_src2_hw_type(&devinfo, last_inst, hw_type);
@@ -530,8 +575,8 @@ TEST_P(validation_test, 3src_inst_access_mode)
       unsigned mode;
       bool expected_result;
    } test_case[] = {
-      { BRW_ALIGN_1,  devinfo.ver != 9 },
-      { BRW_ALIGN_16, devinfo.ver == 9 },
+      {BRW_ALIGN_1, devinfo.ver != 9},
+      {BRW_ALIGN_16, devinfo.ver == 9},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(test_case); i++) {
@@ -798,14 +843,14 @@ TEST_P(validation_test, vstride_on_align16_must_be_0_or_4)
       enum brw_vertical_stride vstride;
       bool expected_result;
    } vstride[] = {
-      { BRW_VERTICAL_STRIDE_0, true },
-      { BRW_VERTICAL_STRIDE_1, false },
-      { BRW_VERTICAL_STRIDE_2, true },
-      { BRW_VERTICAL_STRIDE_4, true },
-      { BRW_VERTICAL_STRIDE_8, false },
-      { BRW_VERTICAL_STRIDE_16, false },
-      { BRW_VERTICAL_STRIDE_32, false },
-      { BRW_VERTICAL_STRIDE_ONE_DIMENSIONAL, false },
+      {BRW_VERTICAL_STRIDE_0, true},
+      {BRW_VERTICAL_STRIDE_1, false},
+      {BRW_VERTICAL_STRIDE_2, true},
+      {BRW_VERTICAL_STRIDE_4, true},
+      {BRW_VERTICAL_STRIDE_8, false},
+      {BRW_VERTICAL_STRIDE_16, false},
+      {BRW_VERTICAL_STRIDE_32, false},
+      {BRW_VERTICAL_STRIDE_ONE_DIMENSIONAL, false},
    };
 
    brw_set_default_access_mode(p, BRW_ALIGN_16);
@@ -1139,30 +1184,30 @@ TEST_P(validation_test, packed_byte_destination)
       bool neg, abs, sat;
       bool expected_result;
    } move[] = {
-      { BRW_TYPE_UB, BRW_TYPE_UB, 0, 0, 0, true },
-      { BRW_TYPE_B , BRW_TYPE_B , 0, 0, 0, true },
-      { BRW_TYPE_UB, BRW_TYPE_B , 0, 0, 0, true },
-      { BRW_TYPE_B , BRW_TYPE_UB, 0, 0, 0, true },
+      {BRW_TYPE_UB, BRW_TYPE_UB, 0, 0, 0, true},
+      {BRW_TYPE_B, BRW_TYPE_B, 0, 0, 0, true},
+      {BRW_TYPE_UB, BRW_TYPE_B, 0, 0, 0, true},
+      {BRW_TYPE_B, BRW_TYPE_UB, 0, 0, 0, true},
 
-      { BRW_TYPE_UB, BRW_TYPE_UB, 1, 0, 0, false },
-      { BRW_TYPE_B , BRW_TYPE_B , 1, 0, 0, false },
-      { BRW_TYPE_UB, BRW_TYPE_B , 1, 0, 0, false },
-      { BRW_TYPE_B , BRW_TYPE_UB, 1, 0, 0, false },
+      {BRW_TYPE_UB, BRW_TYPE_UB, 1, 0, 0, false},
+      {BRW_TYPE_B, BRW_TYPE_B, 1, 0, 0, false},
+      {BRW_TYPE_UB, BRW_TYPE_B, 1, 0, 0, false},
+      {BRW_TYPE_B, BRW_TYPE_UB, 1, 0, 0, false},
 
-      { BRW_TYPE_UB, BRW_TYPE_UB, 0, 1, 0, false },
-      { BRW_TYPE_B , BRW_TYPE_B , 0, 1, 0, false },
-      { BRW_TYPE_UB, BRW_TYPE_B , 0, 1, 0, false },
-      { BRW_TYPE_B , BRW_TYPE_UB, 0, 1, 0, false },
+      {BRW_TYPE_UB, BRW_TYPE_UB, 0, 1, 0, false},
+      {BRW_TYPE_B, BRW_TYPE_B, 0, 1, 0, false},
+      {BRW_TYPE_UB, BRW_TYPE_B, 0, 1, 0, false},
+      {BRW_TYPE_B, BRW_TYPE_UB, 0, 1, 0, false},
 
-      { BRW_TYPE_UB, BRW_TYPE_UB, 0, 0, 1, false },
-      { BRW_TYPE_B , BRW_TYPE_B , 0, 0, 1, false },
-      { BRW_TYPE_UB, BRW_TYPE_B , 0, 0, 1, false },
-      { BRW_TYPE_B , BRW_TYPE_UB, 0, 0, 1, false },
+      {BRW_TYPE_UB, BRW_TYPE_UB, 0, 0, 1, false},
+      {BRW_TYPE_B, BRW_TYPE_B, 0, 0, 1, false},
+      {BRW_TYPE_UB, BRW_TYPE_B, 0, 0, 1, false},
+      {BRW_TYPE_B, BRW_TYPE_UB, 0, 0, 1, false},
 
-      { BRW_TYPE_UB, BRW_TYPE_UW, 0, 0, 0, false },
-      { BRW_TYPE_B , BRW_TYPE_W , 0, 0, 0, false },
-      { BRW_TYPE_UB, BRW_TYPE_UD, 0, 0, 0, false },
-      { BRW_TYPE_B , BRW_TYPE_D , 0, 0, 0, false },
+      {BRW_TYPE_UB, BRW_TYPE_UW, 0, 0, 0, false},
+      {BRW_TYPE_B, BRW_TYPE_W, 0, 0, 0, false},
+      {BRW_TYPE_UB, BRW_TYPE_UD, 0, 0, 0, false},
+      {BRW_TYPE_B, BRW_TYPE_D, 0, 0, 0, false},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(move); i++) {
@@ -1177,8 +1222,8 @@ TEST_P(validation_test, packed_byte_destination)
    }
 
    brw_SEL(p, retype(g0, BRW_TYPE_UB),
-              retype(g0, BRW_TYPE_UB),
-              retype(g0, BRW_TYPE_UB));
+           retype(g0, BRW_TYPE_UB),
+           retype(g0, BRW_TYPE_UB));
    brw_eu_inst_set_pred_control(&devinfo, last_inst, BRW_PREDICATE_NORMAL);
 
    EXPECT_FALSE(validate(p));
@@ -1186,8 +1231,8 @@ TEST_P(validation_test, packed_byte_destination)
    clear_instructions(p);
 
    brw_SEL(p, retype(g0, BRW_TYPE_B),
-              retype(g0, BRW_TYPE_B),
-              retype(g0, BRW_TYPE_B));
+           retype(g0, BRW_TYPE_B),
+           retype(g0, BRW_TYPE_B));
    brw_eu_inst_set_pred_control(&devinfo, last_inst, BRW_PREDICATE_NORMAL);
 
    EXPECT_FALSE(validate(p));
@@ -1196,8 +1241,8 @@ TEST_P(validation_test, packed_byte_destination)
 TEST_P(validation_test, byte_destination_relaxed_alignment)
 {
    brw_SEL(p, retype(g0, BRW_TYPE_B),
-              retype(g0, BRW_TYPE_W),
-              retype(g0, BRW_TYPE_W));
+           retype(g0, BRW_TYPE_W),
+           retype(g0, BRW_TYPE_W));
    brw_eu_inst_set_pred_control(&devinfo, last_inst, BRW_PREDICATE_NORMAL);
    brw_eu_inst_set_dst_hstride(&devinfo, last_inst, BRW_HORIZONTAL_STRIDE_2);
 
@@ -1206,8 +1251,8 @@ TEST_P(validation_test, byte_destination_relaxed_alignment)
    clear_instructions(p);
 
    brw_SEL(p, retype(g0, BRW_TYPE_B),
-              retype(g0, BRW_TYPE_W),
-              retype(g0, BRW_TYPE_W));
+           retype(g0, BRW_TYPE_W),
+           retype(g0, BRW_TYPE_W));
    brw_eu_inst_set_pred_control(&devinfo, last_inst, BRW_PREDICATE_NORMAL);
    brw_eu_inst_set_dst_hstride(&devinfo, last_inst, BRW_HORIZONTAL_STRIDE_2);
    brw_eu_inst_set_dst_da1_subreg_nr(&devinfo, last_inst, 1);
@@ -1223,32 +1268,32 @@ TEST_P(validation_test, byte_64bit_conversion)
       unsigned dst_stride;
       bool expected_result;
    } inst[] = {
-#define INST(dst_type, src_type, dst_stride, expected_result)             \
-      {                                                                   \
-         BRW_TYPE_##dst_type,                                             \
-         BRW_TYPE_##src_type,                                             \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                              \
-         expected_result,                                                 \
-      }
+#define INST(dst_type, src_type, dst_stride, expected_result) \
+   {                                                          \
+      BRW_TYPE_##dst_type,                                    \
+      BRW_TYPE_##src_type,                                    \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                     \
+      expected_result,                                        \
+   }
 
-      INST(B,   Q, 1, false),
-      INST(B,  UQ, 1, false),
-      INST(B,  DF, 1, false),
-      INST(UB,  Q, 1, false),
+      INST(B, Q, 1, false),
+      INST(B, UQ, 1, false),
+      INST(B, DF, 1, false),
+      INST(UB, Q, 1, false),
       INST(UB, UQ, 1, false),
       INST(UB, DF, 1, false),
 
-      INST(B,   Q, 2, false),
-      INST(B,  UQ, 2, false),
-      INST(B , DF, 2, false),
-      INST(UB,  Q, 2, false),
+      INST(B, Q, 2, false),
+      INST(B, UQ, 2, false),
+      INST(B, DF, 2, false),
+      INST(UB, Q, 2, false),
       INST(UB, UQ, 2, false),
       INST(UB, DF, 2, false),
 
-      INST(B,   Q, 4, false),
-      INST(B,  UQ, 4, false),
-      INST(B,  DF, 4, false),
-      INST(UB,  Q, 4, false),
+      INST(B, Q, 4, false),
+      INST(B, UQ, 4, false),
+      INST(B, DF, 4, false),
+      INST(UB, Q, 4, false),
       INST(UB, UQ, 4, false),
       INST(UB, DF, 4, false),
 
@@ -1283,64 +1328,64 @@ TEST_P(validation_test, half_float_conversion)
       bool expected_result_gfx9;
       bool expected_result_gfx125;
    } inst[] = {
-#define INST(dst_type, src_type, dst_stride, dst_subnr,                     \
-             expected_result_gfx9,                                          \
-             expected_result_gfx125)                                        \
-      {                                                                     \
-         BRW_TYPE_##dst_type,                                               \
-         BRW_TYPE_##src_type,                                               \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                                \
-         dst_subnr,                                                         \
-         expected_result_gfx9,                                              \
-         expected_result_gfx125,                                            \
-      }
+#define INST(dst_type, src_type, dst_stride, dst_subnr, \
+             expected_result_gfx9,                      \
+             expected_result_gfx125)                    \
+   {                                                    \
+      BRW_TYPE_##dst_type,                              \
+      BRW_TYPE_##src_type,                              \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,               \
+      dst_subnr,                                        \
+      expected_result_gfx9,                             \
+      expected_result_gfx125,                           \
+   }
 
       /* MOV to half-float destination */
-      INST(HF,  B, 1, 0, false, false), /* 0 */
-      INST(HF,  W, 1, 0, false, false),
-      INST(HF, HF, 1, 0, true,  true),
-      INST(HF, HF, 1, 2, true,  false),
-      INST(HF,  D, 1, 0, false, false),
-      INST(HF,  F, 1, 0, true,  false),
-      INST(HF,  Q, 1, 0, false, false),
-      INST(HF,  B, 2, 0, true,  false),
-      INST(HF,  B, 2, 2, false, false),
-      INST(HF,  W, 2, 0, true,  false),
-      INST(HF,  W, 2, 2, false, false), /* 10 */
-      INST(HF, HF, 2, 0, true,  false),
-      INST(HF, HF, 2, 2, true,  false),
-      INST(HF,  D, 2, 0, true,  true),
-      INST(HF,  D, 2, 2, false, false),
-      INST(HF,  F, 2, 0, true,  true),
-      INST(HF,  F, 2, 2, true,  false),
-      INST(HF,  Q, 2, 0, false, false),
+      INST(HF, B, 1, 0, false, false), /* 0 */
+      INST(HF, W, 1, 0, false, false),
+      INST(HF, HF, 1, 0, true, true),
+      INST(HF, HF, 1, 2, true, false),
+      INST(HF, D, 1, 0, false, false),
+      INST(HF, F, 1, 0, true, false),
+      INST(HF, Q, 1, 0, false, false),
+      INST(HF, B, 2, 0, true, false),
+      INST(HF, B, 2, 2, false, false),
+      INST(HF, W, 2, 0, true, false),
+      INST(HF, W, 2, 2, false, false), /* 10 */
+      INST(HF, HF, 2, 0, true, false),
+      INST(HF, HF, 2, 2, true, false),
+      INST(HF, D, 2, 0, true, true),
+      INST(HF, D, 2, 2, false, false),
+      INST(HF, F, 2, 0, true, true),
+      INST(HF, F, 2, 2, true, false),
+      INST(HF, Q, 2, 0, false, false),
       INST(HF, DF, 2, 0, false, false),
-      INST(HF,  B, 4, 0, false, false),
-      INST(HF,  W, 4, 0, false, false), /* 20 */
-      INST(HF, HF, 4, 0, true,  false),
-      INST(HF, HF, 4, 2, true,  false),
-      INST(HF,  D, 4, 0, false, false),
-      INST(HF,  F, 4, 0, false, false),
-      INST(HF,  Q, 4, 0, false, false),
+      INST(HF, B, 4, 0, false, false),
+      INST(HF, W, 4, 0, false, false), /* 20 */
+      INST(HF, HF, 4, 0, true, false),
+      INST(HF, HF, 4, 2, true, false),
+      INST(HF, D, 4, 0, false, false),
+      INST(HF, F, 4, 0, false, false),
+      INST(HF, Q, 4, 0, false, false),
       INST(HF, DF, 4, 0, false, false),
 
       /* MOV from half-float source */
-      INST( B, HF, 1, 0, false, false),
-      INST( W, HF, 1, 0, false, false),
-      INST( D, HF, 1, 0, true,  true),
-      INST( D, HF, 1, 4, true,  true),  /* 30 */
-      INST( F, HF, 1, 0, true,  false),
-      INST( F, HF, 1, 4, true,  false),
-      INST( Q, HF, 1, 0, false, false),
+      INST(B, HF, 1, 0, false, false),
+      INST(W, HF, 1, 0, false, false),
+      INST(D, HF, 1, 0, true, true),
+      INST(D, HF, 1, 4, true, true), /* 30 */
+      INST(F, HF, 1, 0, true, false),
+      INST(F, HF, 1, 4, true, false),
+      INST(Q, HF, 1, 0, false, false),
       INST(DF, HF, 1, 0, false, false),
-      INST( B, HF, 2, 0, false, false),
-      INST( W, HF, 2, 0, true,  true),
-      INST( W, HF, 2, 2, false, false),
-      INST( D, HF, 2, 0, false, false),
-      INST( F, HF, 2, 0, true,  false),
-      INST( B, HF, 4, 0, true,  true),  /* 40 */
-      INST( B, HF, 4, 1, false, false),
-      INST( W, HF, 4, 0, false, false),
+      INST(B, HF, 2, 0, false, false),
+      INST(W, HF, 2, 0, true, true),
+      INST(W, HF, 2, 2, false, false),
+      INST(D, HF, 2, 0, false, false),
+      INST(F, HF, 2, 0, true, false),
+      INST(B, HF, 4, 0, true, true), /* 40 */
+      INST(B, HF, 4, 1, false, false),
+      INST(W, HF, 4, 0, false, false),
 
 #undef INST
    };
@@ -1376,11 +1421,9 @@ TEST_P(validation_test, half_float_conversion)
       }
 
       if (devinfo.verx10 >= 125) {
-         EXPECT_EQ(inst[i].expected_result_gfx125, validate(p)) <<
-            "Failing test is: " << i;
+         EXPECT_EQ(inst[i].expected_result_gfx125, validate(p)) << "Failing test is: " << i;
       } else {
-         EXPECT_EQ(inst[i].expected_result_gfx9, validate(p)) <<
-            "Failing test is: " << i;
+         EXPECT_EQ(inst[i].expected_result_gfx9, validate(p)) << "Failing test is: " << i;
       }
 
       clear_instructions(p);
@@ -1399,46 +1442,46 @@ TEST_P(validation_test, mixed_float_source_indirect_addressing)
       bool expected_result;
       bool gfx125_expected_result;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type,                              \
-             dst_stride, dst_indirect, src0_indirect, expected_result,    \
-             gfx125_expected_result)                                      \
-      {                                                                   \
-         BRW_TYPE_##dst_type,                                             \
-         BRW_TYPE_##src0_type,                                            \
-         BRW_TYPE_##src1_type,                                            \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                              \
-         dst_indirect,                                                    \
-         src0_indirect,                                                   \
-         expected_result,                                                 \
-         gfx125_expected_result,                                          \
-      }
+#define INST(dst_type, src0_type, src1_type,                           \
+             dst_stride, dst_indirect, src0_indirect, expected_result, \
+             gfx125_expected_result)                                   \
+   {                                                                   \
+      BRW_TYPE_##dst_type,                                             \
+      BRW_TYPE_##src0_type,                                            \
+      BRW_TYPE_##src1_type,                                            \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                              \
+      dst_indirect,                                                    \
+      src0_indirect,                                                   \
+      expected_result,                                                 \
+      gfx125_expected_result,                                          \
+   }
 
       /* Source and dest are mixed float: indirect src addressing not allowed */
-      INST(HF,  F,  F, 2, false, false, true,  true),
-      INST(HF,  F,  F, 2, true,  false, true,  true),
-      INST(HF,  F,  F, 2, false, true,  false, false),
-      INST(HF,  F,  F, 2, true,  true,  false, false),
-      INST( F, HF,  F, 1, false, false, true,  false),
-      INST( F, HF,  F, 1, true,  false, true,  false),
-      INST( F, HF,  F, 1, false, true,  false, false),
-      INST( F, HF,  F, 1, true,  true,  false, false),
+      INST(HF, F, F, 2, false, false, true, true),
+      INST(HF, F, F, 2, true, false, true, true),
+      INST(HF, F, F, 2, false, true, false, false),
+      INST(HF, F, F, 2, true, true, false, false),
+      INST(F, HF, F, 1, false, false, true, false),
+      INST(F, HF, F, 1, true, false, true, false),
+      INST(F, HF, F, 1, false, true, false, false),
+      INST(F, HF, F, 1, true, true, false, false),
 
-      INST(HF, HF,  F, 2, false, false, true,  false),
-      INST(HF, HF,  F, 2, true,  false, true,  false),
-      INST(HF, HF,  F, 2, false, true,  false, false),
-      INST(HF, HF,  F, 2, true,  true,  false, false),
-      INST( F,  F, HF, 1, false, false, true,  false),
-      INST( F,  F, HF, 1, true,  false, true,  false),
-      INST( F,  F, HF, 1, false, true,  false, false),
-      INST( F,  F, HF, 1, true,  true,  false, false),
+      INST(HF, HF, F, 2, false, false, true, false),
+      INST(HF, HF, F, 2, true, false, true, false),
+      INST(HF, HF, F, 2, false, true, false, false),
+      INST(HF, HF, F, 2, true, true, false, false),
+      INST(F, F, HF, 1, false, false, true, false),
+      INST(F, F, HF, 1, true, false, true, false),
+      INST(F, F, HF, 1, false, true, false, false),
+      INST(F, F, HF, 1, true, true, false, false),
 
 #undef INST
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       brw_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       brw_eu_inst_set_dst_address_mode(&devinfo, last_inst, inst[i].dst_indirect);
       brw_eu_inst_set_dst_hstride(&devinfo, last_inst, inst[i].dst_stride);
@@ -1465,37 +1508,37 @@ TEST_P(validation_test, mixed_float_align1_simd16)
       bool expected_result;
       bool gfx125_expected_result;
    } inst[] = {
-#define INST(exec_size, dst_type, src0_type, src1_type,                   \
-             dst_stride, expected_result, gfx125_expected_result)         \
-      {                                                                   \
-         BRW_EXECUTE_##exec_size,                                         \
-         BRW_TYPE_##dst_type,                                             \
-         BRW_TYPE_##src0_type,                                            \
-         BRW_TYPE_##src1_type,                                            \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                              \
-         expected_result,                                                 \
-         gfx125_expected_result,                                          \
-      }
+#define INST(exec_size, dst_type, src0_type, src1_type,           \
+             dst_stride, expected_result, gfx125_expected_result) \
+   {                                                              \
+      BRW_EXECUTE_##exec_size,                                    \
+      BRW_TYPE_##dst_type,                                        \
+      BRW_TYPE_##src0_type,                                       \
+      BRW_TYPE_##src1_type,                                       \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                         \
+      expected_result,                                            \
+      gfx125_expected_result,                                     \
+   }
 
       /* No SIMD16 in mixed mode when destination is packed f16 */
-      INST( 8, HF,  F, HF, 2, true,  false),
-      INST(16, HF, HF,  F, 2, true,  false),
-      INST(16, HF, HF,  F, 1, false, false),
-      INST(16, HF,  F, HF, 1, false, false),
+      INST(8, HF, F, HF, 2, true, false),
+      INST(16, HF, HF, F, 2, true, false),
+      INST(16, HF, HF, F, 1, false, false),
+      INST(16, HF, F, HF, 1, false, false),
 
       /* No SIMD16 in mixed mode when destination is f32 */
-      INST( 8,  F, HF,  F, 1, true,  false),
-      INST( 8,  F,  F, HF, 1, true,  false),
-      INST(16,  F, HF,  F, 1, false, false),
-      INST(16,  F,  F, HF, 1, false, false),
+      INST(8, F, HF, F, 1, true, false),
+      INST(8, F, F, HF, 1, true, false),
+      INST(16, F, HF, F, 1, false, false),
+      INST(16, F, F, HF, 1, false, false),
 
 #undef INST
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       brw_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       brw_eu_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -1523,47 +1566,47 @@ TEST_P(validation_test, mixed_float_align1_packed_fp16_dst_acc_read_offset_0)
       bool expected_result_skl;
       bool expected_result_gfx125;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type, dst_stride, read_acc, subnr,   \
-             expected_result_skl, expected_result_gfx125)                   \
-      {                                                                     \
-         BRW_TYPE_##dst_type,                                               \
-         BRW_TYPE_##src0_type,                                              \
-         BRW_TYPE_##src1_type,                                              \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                                \
-         read_acc,                                                          \
-         subnr,                                                             \
-         expected_result_skl,                                               \
-         expected_result_gfx125,                                            \
-      }
+#define INST(dst_type, src0_type, src1_type, dst_stride, read_acc, subnr, \
+             expected_result_skl, expected_result_gfx125)                 \
+   {                                                                      \
+      BRW_TYPE_##dst_type,                                                \
+      BRW_TYPE_##src0_type,                                               \
+      BRW_TYPE_##src1_type,                                               \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                                 \
+      read_acc,                                                           \
+      subnr,                                                              \
+      expected_result_skl,                                                \
+      expected_result_gfx125,                                             \
+   }
 
       /* Destination is not packed */
-      INST(HF, HF,  F, 2, true,  0, true, false),
-      INST(HF, HF,  F, 2, true,  2, true, false),
-      INST(HF, HF,  F, 2, true,  4, true, false),
-      INST(HF, HF,  F, 2, true,  8, true, false),
-      INST(HF, HF,  F, 2, true, 16, true, false),
+      INST(HF, HF, F, 2, true, 0, true, false),
+      INST(HF, HF, F, 2, true, 2, true, false),
+      INST(HF, HF, F, 2, true, 4, true, false),
+      INST(HF, HF, F, 2, true, 8, true, false),
+      INST(HF, HF, F, 2, true, 16, true, false),
 
       /* Destination is packed, we don't read acc */
-      INST(HF, HF,  F, 1, false,  0, true, false),
-      INST(HF, HF,  F, 1, false,  2, true, false),
-      INST(HF, HF,  F, 1, false,  4, true, false),
-      INST(HF, HF,  F, 1, false,  8, true, false),
-      INST(HF, HF,  F, 1, false, 16, true, false),
+      INST(HF, HF, F, 1, false, 0, true, false),
+      INST(HF, HF, F, 1, false, 2, true, false),
+      INST(HF, HF, F, 1, false, 4, true, false),
+      INST(HF, HF, F, 1, false, 8, true, false),
+      INST(HF, HF, F, 1, false, 16, true, false),
 
       /* Destination is packed, we read acc */
-      INST(HF, HF,  F, 1, true,  0, false, false),
-      INST(HF, HF,  F, 1, true,  2, false, false),
-      INST(HF, HF,  F, 1, true,  4, false, false),
-      INST(HF, HF,  F, 1, true,  8, false, false),
-      INST(HF, HF,  F, 1, true, 16, false, false),
+      INST(HF, HF, F, 1, true, 0, false, false),
+      INST(HF, HF, F, 1, true, 2, false, false),
+      INST(HF, HF, F, 1, true, 4, false, false),
+      INST(HF, HF, F, 1, true, 8, false, false),
+      INST(HF, HF, F, 1, true, 16, false, false),
 
 #undef INST
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       brw_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(inst[i].read_acc ? acc0 : g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(inst[i].read_acc ? acc0 : g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       brw_eu_inst_set_dst_hstride(&devinfo, last_inst, inst[i].dst_stride);
 
@@ -1591,44 +1634,44 @@ TEST_P(validation_test, mixed_float_fp16_dest_with_acc)
       bool expected_result_skl;
       bool expected_result_gfx125;
    } inst[] = {
-#define INST(exec_size, opcode, dst_type, src0_type, src1_type,           \
-             dst_stride, read_acc,                                        \
-             expected_result_skl, expected_result_gfx125)                 \
-      {                                                                   \
-         BRW_EXECUTE_##exec_size,                                         \
-         BRW_OPCODE_##opcode,                                             \
-         BRW_TYPE_##dst_type,                                             \
-         BRW_TYPE_##src0_type,                                            \
-         BRW_TYPE_##src1_type,                                            \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                              \
-         read_acc,                                                        \
-         expected_result_skl,                                             \
-         expected_result_gfx125,                                          \
-      }
+#define INST(exec_size, opcode, dst_type, src0_type, src1_type, \
+             dst_stride, read_acc,                              \
+             expected_result_skl, expected_result_gfx125)       \
+   {                                                            \
+      BRW_EXECUTE_##exec_size,                                  \
+      BRW_OPCODE_##opcode,                                      \
+      BRW_TYPE_##dst_type,                                      \
+      BRW_TYPE_##src0_type,                                     \
+      BRW_TYPE_##src1_type,                                     \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                       \
+      read_acc,                                                 \
+      expected_result_skl,                                      \
+      expected_result_gfx125,                                   \
+   }
 
       /* Packed fp16 dest with implicit acc needs hstride=2 */
-      INST(8, MAC, HF, HF,  F, 1, false, false, false),
-      INST(8, MAC, HF, HF,  F, 2, false, true,  false),
-      INST(8, MAC, HF,  F, HF, 1, false, false, false),
-      INST(8, MAC, HF,  F, HF, 2, false, true,  false),
+      INST(8, MAC, HF, HF, F, 1, false, false, false),
+      INST(8, MAC, HF, HF, F, 2, false, true, false),
+      INST(8, MAC, HF, F, HF, 1, false, false, false),
+      INST(8, MAC, HF, F, HF, 2, false, true, false),
 
       /* Packed fp16 dest with explicit acc needs hstride=2 */
-      INST(8, ADD, HF, HF,  F, 1, true,  false, false),
-      INST(8, ADD, HF, HF,  F, 2, true,  true,  false),
-      INST(8, ADD, HF,  F, HF, 1, true,  false, false),
-      INST(8, ADD, HF,  F, HF, 2, true,  true,  false),
+      INST(8, ADD, HF, HF, F, 1, true, false, false),
+      INST(8, ADD, HF, HF, F, 2, true, true, false),
+      INST(8, ADD, HF, F, HF, 1, true, false, false),
+      INST(8, ADD, HF, F, HF, 2, true, true, false),
 
       /* If destination is not fp16, restriction doesn't apply */
-      INST(8, MAC,  F, HF,  F, 1, false, true, false),
-      INST(8, MAC,  F, HF,  F, 2, false, true, false),
+      INST(8, MAC, F, HF, F, 1, false, true, false),
+      INST(8, MAC, F, HF, F, 2, false, true, false),
 
       /* If there is no implicit/explicit acc, restriction doesn't apply */
-      INST(8, ADD, HF, HF,  F, 1, false, true, false),
-      INST(8, ADD, HF, HF,  F, 2, false, true, false),
-      INST(8, ADD, HF,  F, HF, 1, false, true, false),
-      INST(8, ADD, HF,  F, HF, 2, false, true, false),
-      INST(8, ADD,  F, HF,  F, 1, false, true, false),
-      INST(8, ADD,  F, HF,  F, 2, false, true, false),
+      INST(8, ADD, HF, HF, F, 1, false, true, false),
+      INST(8, ADD, HF, HF, F, 2, false, true, false),
+      INST(8, ADD, HF, F, HF, 1, false, true, false),
+      INST(8, ADD, HF, F, HF, 2, false, true, false),
+      INST(8, ADD, F, HF, F, 1, false, true, false),
+      INST(8, ADD, F, HF, F, 2, false, true, false),
 
 #undef INST
    };
@@ -1636,13 +1679,13 @@ TEST_P(validation_test, mixed_float_fp16_dest_with_acc)
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       if (inst[i].opcode == BRW_OPCODE_MAC) {
          brw_MAC(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src0_type),
-                    retype(g0, inst[i].src1_type));
+                 retype(g0, inst[i].src0_type),
+                 retype(g0, inst[i].src1_type));
       } else {
          assert(inst[i].opcode == BRW_OPCODE_ADD);
          brw_ADD(p, retype(g0, inst[i].dst_type),
-                    retype(inst[i].read_acc ? acc0: g0, inst[i].src0_type),
-                    retype(g0, inst[i].src1_type));
+                 retype(inst[i].read_acc ? acc0 : g0, inst[i].src0_type),
+                 retype(g0, inst[i].src1_type));
       }
 
       brw_eu_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
@@ -1670,40 +1713,40 @@ TEST_P(validation_test, mixed_float_align1_math_strided_fp16_inputs)
       bool expected_result;
       bool expected_result_gfx125;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type,                              \
-             dst_stride, src0_stride, src1_stride, expected_result,       \
-             expected_result_125)                                         \
-      {                                                                   \
-         BRW_TYPE_##dst_type,                                             \
-         BRW_TYPE_##src0_type,                                            \
-         BRW_TYPE_##src1_type,                                            \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                              \
-         BRW_HORIZONTAL_STRIDE_##src0_stride,                             \
-         BRW_HORIZONTAL_STRIDE_##src1_stride,                             \
-         expected_result,                                                 \
-         expected_result_125,                                             \
-      }
+#define INST(dst_type, src0_type, src1_type,                        \
+             dst_stride, src0_stride, src1_stride, expected_result, \
+             expected_result_125)                                   \
+   {                                                                \
+      BRW_TYPE_##dst_type,                                          \
+      BRW_TYPE_##src0_type,                                         \
+      BRW_TYPE_##src1_type,                                         \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                           \
+      BRW_HORIZONTAL_STRIDE_##src0_stride,                          \
+      BRW_HORIZONTAL_STRIDE_##src1_stride,                          \
+      expected_result,                                              \
+      expected_result_125,                                          \
+   }
 
-      INST(HF, HF,  F, 2, 2, 1, true,  false),
-      INST(HF,  F, HF, 2, 1, 2, true,  false),
-      INST(HF,  F, HF, 1, 1, 2, true,  false),
-      INST(HF,  F, HF, 2, 1, 1, false, false),
-      INST(HF, HF,  F, 2, 1, 1, false, false),
-      INST(HF, HF,  F, 1, 1, 1, false, false),
-      INST(HF, HF,  F, 2, 1, 1, false, false),
-      INST( F, HF,  F, 1, 1, 1, false, false),
-      INST( F,  F, HF, 1, 1, 2, true,  false),
-      INST( F, HF, HF, 1, 2, 1, false, false),
-      INST( F, HF, HF, 1, 2, 2, true,  false),
+      INST(HF, HF, F, 2, 2, 1, true, false),
+      INST(HF, F, HF, 2, 1, 2, true, false),
+      INST(HF, F, HF, 1, 1, 2, true, false),
+      INST(HF, F, HF, 2, 1, 1, false, false),
+      INST(HF, HF, F, 2, 1, 1, false, false),
+      INST(HF, HF, F, 1, 1, 1, false, false),
+      INST(HF, HF, F, 2, 1, 1, false, false),
+      INST(F, HF, F, 1, 1, 1, false, false),
+      INST(F, F, HF, 1, 1, 2, true, false),
+      INST(F, HF, HF, 1, 2, 1, false, false),
+      INST(F, HF, HF, 1, 2, 2, true, false),
 
 #undef INST
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       gfx6_math(p, retype(g0, inst[i].dst_type),
-                   BRW_MATH_FUNCTION_POW,
-                   retype(g0, inst[i].src0_type),
-                   retype(g0, inst[i].src1_type));
+                BRW_MATH_FUNCTION_POW,
+                retype(g0, inst[i].src0_type),
+                retype(g0, inst[i].src1_type));
 
       brw_eu_inst_set_dst_hstride(&devinfo, last_inst, inst[i].dst_stride);
 
@@ -1738,46 +1781,45 @@ TEST_P(validation_test, mixed_float_align1_packed_fp16_dst)
    } inst[] = {
 #define INST(exec_size, dst_type, src0_type, src1_type, dst_stride, dst_subnr, \
              expected_result_skl, expected_result_gfx125)                      \
-      {                                                                        \
-         BRW_EXECUTE_##exec_size,                                              \
-         BRW_TYPE_##dst_type,                                                  \
-         BRW_TYPE_##src0_type,                                                 \
-         BRW_TYPE_##src1_type,                                                 \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                                   \
-         dst_subnr,                                                            \
-         expected_result_skl,                                                  \
-         expected_result_gfx125                                                \
-      }
+   {                                                                           \
+      BRW_EXECUTE_##exec_size,                                                 \
+      BRW_TYPE_##dst_type,                                                     \
+      BRW_TYPE_##src0_type,                                                    \
+      BRW_TYPE_##src1_type,                                                    \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                                      \
+      dst_subnr,                                                               \
+      expected_result_skl,                                                     \
+      expected_result_gfx125}
 
       /* SIMD8 packed fp16 dst won't cross oword boundaries if region is
        * oword-aligned
        */
-      INST( 8, HF, HF,  F, 1,  0, true,  false),
-      INST( 8, HF, HF,  F, 1,  2, false, false),
-      INST( 8, HF, HF,  F, 1,  4, false, false),
-      INST( 8, HF, HF,  F, 1,  8, false, false),
-      INST( 8, HF, HF,  F, 1, 16, true,  false),
+      INST(8, HF, HF, F, 1, 0, true, false),
+      INST(8, HF, HF, F, 1, 2, false, false),
+      INST(8, HF, HF, F, 1, 4, false, false),
+      INST(8, HF, HF, F, 1, 8, false, false),
+      INST(8, HF, HF, F, 1, 16, true, false),
 
       /* SIMD16 packed fp16 always crosses oword boundaries */
-      INST(16, HF, HF,  F, 1,  0, false, false),
-      INST(16, HF, HF,  F, 1,  2, false, false),
-      INST(16, HF, HF,  F, 1,  4, false, false),
-      INST(16, HF, HF,  F, 1,  8, false, false),
-      INST(16, HF, HF,  F, 1, 16, false, false),
+      INST(16, HF, HF, F, 1, 0, false, false),
+      INST(16, HF, HF, F, 1, 2, false, false),
+      INST(16, HF, HF, F, 1, 4, false, false),
+      INST(16, HF, HF, F, 1, 8, false, false),
+      INST(16, HF, HF, F, 1, 16, false, false),
 
       /* If destination is not packed (or not fp16) we can cross oword
        * boundaries
        */
-      INST( 8, HF, HF,  F, 2,  0, true, false),
-      INST( 8,  F, HF,  F, 1,  0, true, false),
+      INST(8, HF, HF, F, 2, 0, true, false),
+      INST(8, F, HF, F, 1, 0, true, false),
 
 #undef INST
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       brw_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       brw_eu_inst_set_dst_hstride(&devinfo, last_inst, inst[i].dst_stride);
       brw_eu_inst_set_dst_da1_subreg_nr(&devinfo, last_inst, inst[i].dst_subnr);
@@ -1811,31 +1853,31 @@ TEST_P(validation_test, mixed_float_align16_packed_data)
       unsigned src1_vstride;
       bool expected_result;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type,                              \
-             src0_vstride, src1_vstride, expected_result)                 \
-      {                                                                   \
-         BRW_TYPE_##dst_type,                                             \
-         BRW_TYPE_##src0_type,                                            \
-         BRW_TYPE_##src1_type,                                            \
-         BRW_VERTICAL_STRIDE_##src0_vstride,                              \
-         BRW_VERTICAL_STRIDE_##src1_vstride,                              \
-         expected_result,                                                 \
-      }
+#define INST(dst_type, src0_type, src1_type,              \
+             src0_vstride, src1_vstride, expected_result) \
+   {                                                      \
+      BRW_TYPE_##dst_type,                                \
+      BRW_TYPE_##src0_type,                               \
+      BRW_TYPE_##src1_type,                               \
+      BRW_VERTICAL_STRIDE_##src0_vstride,                 \
+      BRW_VERTICAL_STRIDE_##src1_vstride,                 \
+      expected_result,                                    \
+   }
 
       /* We only test with F destination because there is a restriction
        * by which F->HF conversions need to be DWord aligned but Align16 also
        * requires that destination horizontal stride is 1.
        */
-      INST(F,  F, HF, 4, 4, true),
-      INST(F,  F, HF, 2, 4, false),
-      INST(F,  F, HF, 4, 2, false),
-      INST(F,  F, HF, 0, 4, false),
-      INST(F,  F, HF, 4, 0, false),
-      INST(F, HF,  F, 4, 4, true),
-      INST(F, HF,  F, 4, 2, false),
-      INST(F, HF,  F, 2, 4, false),
-      INST(F, HF,  F, 0, 4, false),
-      INST(F, HF,  F, 4, 0, false),
+      INST(F, F, HF, 4, 4, true),
+      INST(F, F, HF, 2, 4, false),
+      INST(F, F, HF, 4, 2, false),
+      INST(F, F, HF, 0, 4, false),
+      INST(F, F, HF, 4, 0, false),
+      INST(F, HF, F, 4, 4, true),
+      INST(F, HF, F, 4, 2, false),
+      INST(F, HF, F, 2, 4, false),
+      INST(F, HF, F, 0, 4, false),
+      INST(F, HF, F, 4, 0, false),
 
 #undef INST
    };
@@ -1847,8 +1889,8 @@ TEST_P(validation_test, mixed_float_align16_packed_data)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       brw_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       brw_eu_inst_set_src0_vstride(&devinfo, last_inst, inst[i].src0_vstride);
       brw_eu_inst_set_src1_vstride(&devinfo, last_inst, inst[i].src1_vstride);
@@ -1868,25 +1910,25 @@ TEST_P(validation_test, mixed_float_align16_no_simd16)
       enum brw_reg_type src1_type;
       bool expected_result;
    } inst[] = {
-#define INST(exec_size, dst_type, src0_type, src1_type, expected_result)  \
-      {                                                                   \
-         BRW_EXECUTE_##exec_size,                                         \
-         BRW_TYPE_##dst_type,                                             \
-         BRW_TYPE_##src0_type,                                            \
-         BRW_TYPE_##src1_type,                                            \
-         expected_result,                                                 \
-      }
+#define INST(exec_size, dst_type, src0_type, src1_type, expected_result) \
+   {                                                                     \
+      BRW_EXECUTE_##exec_size,                                           \
+      BRW_TYPE_##dst_type,                                               \
+      BRW_TYPE_##src0_type,                                              \
+      BRW_TYPE_##src1_type,                                              \
+      expected_result,                                                   \
+   }
 
       /* We only test with F destination because there is a restriction
        * by which F->HF conversions need to be DWord aligned but Align16 also
        * requires that destination horizontal stride is 1.
        */
-      INST( 8,  F,  F, HF, true),
-      INST( 8,  F, HF,  F, true),
-      INST( 8,  F,  F, HF, true),
-      INST(16,  F,  F, HF, false),
-      INST(16,  F, HF,  F, false),
-      INST(16,  F,  F, HF, false),
+      INST(8, F, F, HF, true),
+      INST(8, F, HF, F, true),
+      INST(8, F, F, HF, true),
+      INST(16, F, F, HF, false),
+      INST(16, F, HF, F, false),
+      INST(16, F, F, HF, false),
 
 #undef INST
    };
@@ -1898,8 +1940,8 @@ TEST_P(validation_test, mixed_float_align16_no_simd16)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       brw_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       brw_eu_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -1921,23 +1963,23 @@ TEST_P(validation_test, mixed_float_align16_no_acc_read)
       bool read_acc;
       bool expected_result;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type, read_acc, expected_result)   \
-      {                                                                   \
-         BRW_TYPE_##dst_type,                                             \
-         BRW_TYPE_##src0_type,                                            \
-         BRW_TYPE_##src1_type,                                            \
-         read_acc,                                                        \
-         expected_result,                                                 \
-      }
+#define INST(dst_type, src0_type, src1_type, read_acc, expected_result) \
+   {                                                                    \
+      BRW_TYPE_##dst_type,                                              \
+      BRW_TYPE_##src0_type,                                             \
+      BRW_TYPE_##src1_type,                                             \
+      read_acc,                                                         \
+      expected_result,                                                  \
+   }
 
       /* We only test with F destination because there is a restriction
        * by which F->HF conversions need to be DWord aligned but Align16 also
        * requires that destination horizontal stride is 1.
        */
-      INST( F,  F, HF, false, true),
-      INST( F,  F, HF, true,  false),
-      INST( F, HF,  F, false, true),
-      INST( F, HF,  F, true,  false),
+      INST(F, F, HF, false, true),
+      INST(F, F, HF, true, false),
+      INST(F, HF, F, false, true),
+      INST(F, HF, F, true, false),
 
 #undef INST
    };
@@ -1949,8 +1991,8 @@ TEST_P(validation_test, mixed_float_align16_no_acc_read)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       brw_ADD(p, retype(g0, inst[i].dst_type),
-                 retype(inst[i].read_acc ? acc0 : g0, inst[i].src0_type),
-                 retype(g0, inst[i].src1_type));
+              retype(inst[i].read_acc ? acc0 : g0, inst[i].src0_type),
+              retype(g0, inst[i].src1_type));
 
       brw_eu_inst_set_src0_vstride(&devinfo, last_inst, BRW_VERTICAL_STRIDE_4);
       brw_eu_inst_set_src1_vstride(&devinfo, last_inst, BRW_VERTICAL_STRIDE_4);
@@ -1971,27 +2013,27 @@ TEST_P(validation_test, mixed_float_align16_math_packed_format)
       unsigned src1_vstride;
       bool expected_result;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type,                              \
-             src0_vstride, src1_vstride, expected_result)                 \
-      {                                                                   \
-         BRW_TYPE_##dst_type,                                             \
-         BRW_TYPE_##src0_type,                                            \
-         BRW_TYPE_##src1_type,                                            \
-         BRW_VERTICAL_STRIDE_##src0_vstride,                              \
-         BRW_VERTICAL_STRIDE_##src1_vstride,                              \
-         expected_result,                                                 \
-      }
+#define INST(dst_type, src0_type, src1_type,              \
+             src0_vstride, src1_vstride, expected_result) \
+   {                                                      \
+      BRW_TYPE_##dst_type,                                \
+      BRW_TYPE_##src0_type,                               \
+      BRW_TYPE_##src1_type,                               \
+      BRW_VERTICAL_STRIDE_##src0_vstride,                 \
+      BRW_VERTICAL_STRIDE_##src1_vstride,                 \
+      expected_result,                                    \
+   }
 
       /* We only test with F destination because there is a restriction
        * by which F->HF conversions need to be DWord aligned but Align16 also
        * requires that destination horizontal stride is 1.
        */
-      INST( F, HF,  F, 4, 0, false),
-      INST( F, HF, HF, 4, 4, true),
-      INST( F,  F, HF, 4, 0, false),
-      INST( F,  F, HF, 2, 4, false),
-      INST( F,  F, HF, 4, 2, false),
-      INST( F, HF, HF, 0, 4, false),
+      INST(F, HF, F, 4, 0, false),
+      INST(F, HF, HF, 4, 4, true),
+      INST(F, F, HF, 4, 0, false),
+      INST(F, F, HF, 2, 4, false),
+      INST(F, F, HF, 4, 2, false),
+      INST(F, HF, HF, 0, 4, false),
 
 #undef INST
    };
@@ -2004,9 +2046,9 @@ TEST_P(validation_test, mixed_float_align16_math_packed_format)
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       gfx6_math(p, retype(g0, inst[i].dst_type),
-                   BRW_MATH_FUNCTION_POW,
-                   retype(g0, inst[i].src0_type),
-                   retype(g0, inst[i].src1_type));
+                BRW_MATH_FUNCTION_POW,
+                retype(g0, inst[i].src0_type),
+                retype(g0, inst[i].src1_type));
 
       brw_eu_inst_set_src0_vstride(&devinfo, last_inst, inst[i].src0_vstride);
       brw_eu_inst_set_src1_vstride(&devinfo, last_inst, inst[i].src1_vstride);
@@ -2026,17 +2068,17 @@ TEST_P(validation_test, vector_immediate_destination_alignment)
       unsigned exec_size;
       bool expected_result;
    } move[] = {
-      { BRW_TYPE_F, BRW_TYPE_VF,  0, BRW_EXECUTE_4, true  },
-      { BRW_TYPE_F, BRW_TYPE_VF, 16, BRW_EXECUTE_4, true  },
-      { BRW_TYPE_F, BRW_TYPE_VF,  1, BRW_EXECUTE_4, false },
+      {BRW_TYPE_F, BRW_TYPE_VF, 0, BRW_EXECUTE_4, true},
+      {BRW_TYPE_F, BRW_TYPE_VF, 16, BRW_EXECUTE_4, true},
+      {BRW_TYPE_F, BRW_TYPE_VF, 1, BRW_EXECUTE_4, false},
 
-      { BRW_TYPE_W, BRW_TYPE_V,   0, BRW_EXECUTE_8, true  },
-      { BRW_TYPE_W, BRW_TYPE_V,  16, BRW_EXECUTE_8, true  },
-      { BRW_TYPE_W, BRW_TYPE_V,   1, BRW_EXECUTE_8, false },
+      {BRW_TYPE_W, BRW_TYPE_V, 0, BRW_EXECUTE_8, true},
+      {BRW_TYPE_W, BRW_TYPE_V, 16, BRW_EXECUTE_8, true},
+      {BRW_TYPE_W, BRW_TYPE_V, 1, BRW_EXECUTE_8, false},
 
-      { BRW_TYPE_W, BRW_TYPE_UV,  0, BRW_EXECUTE_8, true  },
-      { BRW_TYPE_W, BRW_TYPE_UV, 16, BRW_EXECUTE_8, true  },
-      { BRW_TYPE_W, BRW_TYPE_UV,  1, BRW_EXECUTE_8, false },
+      {BRW_TYPE_W, BRW_TYPE_UV, 0, BRW_EXECUTE_8, true},
+      {BRW_TYPE_W, BRW_TYPE_UV, 16, BRW_EXECUTE_8, true},
+      {BRW_TYPE_W, BRW_TYPE_UV, 1, BRW_EXECUTE_8, false},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(move); i++) {
@@ -2058,22 +2100,22 @@ TEST_P(validation_test, vector_immediate_destination_stride)
       unsigned stride;
       bool expected_result;
    } move[] = {
-      { BRW_TYPE_F, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_1, true  },
-      { BRW_TYPE_F, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_2, false },
-      { BRW_TYPE_D, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_1, true  },
-      { BRW_TYPE_D, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_2, false },
-      { BRW_TYPE_W, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_2, true  },
-      { BRW_TYPE_B, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_4, true  },
+      {BRW_TYPE_F, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_1, true},
+      {BRW_TYPE_F, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_2, false},
+      {BRW_TYPE_D, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_1, true},
+      {BRW_TYPE_D, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_2, false},
+      {BRW_TYPE_W, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_2, true},
+      {BRW_TYPE_B, BRW_TYPE_VF, BRW_HORIZONTAL_STRIDE_4, true},
 
-      { BRW_TYPE_W, BRW_TYPE_V,  BRW_HORIZONTAL_STRIDE_1, true  },
-      { BRW_TYPE_W, BRW_TYPE_V,  BRW_HORIZONTAL_STRIDE_2, false },
-      { BRW_TYPE_W, BRW_TYPE_V,  BRW_HORIZONTAL_STRIDE_4, false },
-      { BRW_TYPE_B, BRW_TYPE_V,  BRW_HORIZONTAL_STRIDE_2, true  },
+      {BRW_TYPE_W, BRW_TYPE_V, BRW_HORIZONTAL_STRIDE_1, true},
+      {BRW_TYPE_W, BRW_TYPE_V, BRW_HORIZONTAL_STRIDE_2, false},
+      {BRW_TYPE_W, BRW_TYPE_V, BRW_HORIZONTAL_STRIDE_4, false},
+      {BRW_TYPE_B, BRW_TYPE_V, BRW_HORIZONTAL_STRIDE_2, true},
 
-      { BRW_TYPE_W, BRW_TYPE_UV, BRW_HORIZONTAL_STRIDE_1, true  },
-      { BRW_TYPE_W, BRW_TYPE_UV, BRW_HORIZONTAL_STRIDE_2, false },
-      { BRW_TYPE_W, BRW_TYPE_UV, BRW_HORIZONTAL_STRIDE_4, false },
-      { BRW_TYPE_B, BRW_TYPE_UV, BRW_HORIZONTAL_STRIDE_2, true  },
+      {BRW_TYPE_W, BRW_TYPE_UV, BRW_HORIZONTAL_STRIDE_1, true},
+      {BRW_TYPE_W, BRW_TYPE_UV, BRW_HORIZONTAL_STRIDE_2, false},
+      {BRW_TYPE_W, BRW_TYPE_UV, BRW_HORIZONTAL_STRIDE_4, false},
+      {BRW_TYPE_B, BRW_TYPE_UV, BRW_HORIZONTAL_STRIDE_2, true},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(move); i++) {
@@ -2106,43 +2148,43 @@ TEST_P(validation_test, qword_low_power_align1_regioning_restrictions)
    } inst[] = {
 #define INST(opcode, exec_size, dst_type, dst_subreg, dst_stride, src_type,    \
              src_subreg, src_vstride, src_width, src_hstride, expected_result) \
-      {                                                                        \
-         BRW_OPCODE_##opcode,                                                  \
-         BRW_EXECUTE_##exec_size,                                              \
-         BRW_TYPE_##dst_type,                                                  \
-         dst_subreg,                                                           \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                                   \
-         BRW_TYPE_##src_type,                                                  \
-         src_subreg,                                                           \
-         BRW_VERTICAL_STRIDE_##src_vstride,                                    \
-         BRW_WIDTH_##src_width,                                                \
-         BRW_HORIZONTAL_STRIDE_##src_hstride,                                  \
-         expected_result,                                                      \
-      }
+   {                                                                           \
+      BRW_OPCODE_##opcode,                                                     \
+      BRW_EXECUTE_##exec_size,                                                 \
+      BRW_TYPE_##dst_type,                                                     \
+      dst_subreg,                                                              \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                                      \
+      BRW_TYPE_##src_type,                                                     \
+      src_subreg,                                                              \
+      BRW_VERTICAL_STRIDE_##src_vstride,                                       \
+      BRW_WIDTH_##src_width,                                                   \
+      BRW_HORIZONTAL_STRIDE_##src_hstride,                                     \
+      expected_result,                                                         \
+   }
 
       /* Some instruction that violate no restrictions, as a control */
-      INST(MOV, 4, DF, 0, 1, DF, 0, 4, 4, 1, true ),
-      INST(MOV, 4, Q,  0, 1, Q,  0, 4, 4, 1, true ),
-      INST(MOV, 4, UQ, 0, 1, UQ, 0, 4, 4, 1, true ),
+      INST(MOV, 4, DF, 0, 1, DF, 0, 4, 4, 1, true),
+      INST(MOV, 4, Q, 0, 1, Q, 0, 4, 4, 1, true),
+      INST(MOV, 4, UQ, 0, 1, UQ, 0, 4, 4, 1, true),
 
-      INST(MOV, 4, DF, 0, 1, F,  0, 8, 4, 2, true ),
-      INST(MOV, 4, Q,  0, 1, D,  0, 8, 4, 2, true ),
-      INST(MOV, 4, UQ, 0, 1, UD, 0, 8, 4, 2, true ),
+      INST(MOV, 4, DF, 0, 1, F, 0, 8, 4, 2, true),
+      INST(MOV, 4, Q, 0, 1, D, 0, 8, 4, 2, true),
+      INST(MOV, 4, UQ, 0, 1, UD, 0, 8, 4, 2, true),
 
-      INST(MOV, 4, F,  0, 2, DF, 0, 4, 4, 1, true ),
-      INST(MOV, 4, D,  0, 2, Q,  0, 4, 4, 1, true ),
-      INST(MOV, 4, UD, 0, 2, UQ, 0, 4, 4, 1, true ),
+      INST(MOV, 4, F, 0, 2, DF, 0, 4, 4, 1, true),
+      INST(MOV, 4, D, 0, 2, Q, 0, 4, 4, 1, true),
+      INST(MOV, 4, UD, 0, 2, UQ, 0, 4, 4, 1, true),
 
-      INST(MUL, 8, D,  0, 2, D,  0, 8, 4, 2, true ),
-      INST(MUL, 8, UD, 0, 2, UD, 0, 8, 4, 2, true ),
+      INST(MUL, 8, D, 0, 2, D, 0, 8, 4, 2, true),
+      INST(MUL, 8, UD, 0, 2, UD, 0, 8, 4, 2, true),
 
       /* Something with subreg nrs */
-      INST(MOV, 2, DF, 8, 1, DF, 8, 2, 2, 1, true ),
-      INST(MOV, 2, Q,  8, 1, Q,  8, 2, 2, 1, true ),
-      INST(MOV, 2, UQ, 8, 1, UQ, 8, 2, 2, 1, true ),
+      INST(MOV, 2, DF, 8, 1, DF, 8, 2, 2, 1, true),
+      INST(MOV, 2, Q, 8, 1, Q, 8, 2, 2, 1, true),
+      INST(MOV, 2, UQ, 8, 1, UQ, 8, 2, 2, 1, true),
 
-      INST(MUL, 2, D,  4, 2, D,  4, 4, 2, 2, true ),
-      INST(MUL, 2, UD, 4, 2, UD, 4, 4, 2, 2, true ),
+      INST(MUL, 2, D, 4, 2, D, 4, 4, 2, 2, true),
+      INST(MUL, 2, UD, 4, 2, UD, 4, 4, 2, 2, true),
 
       /* The PRMs say that for CHV, BXT:
        *
@@ -2153,72 +2195,72 @@ TEST_P(validation_test, qword_low_power_align1_regioning_restrictions)
        *       same qword.
        */
       INST(MOV, 4, DF, 0, 2, DF, 0, 4, 4, 1, false),
-      INST(MOV, 4, Q,  0, 2, Q,  0, 4, 4, 1, false),
+      INST(MOV, 4, Q, 0, 2, Q, 0, 4, 4, 1, false),
       INST(MOV, 4, UQ, 0, 2, UQ, 0, 4, 4, 1, false),
 
-      INST(MOV, 4, DF, 0, 2, F,  0, 8, 4, 2, false),
-      INST(MOV, 4, Q,  0, 2, D,  0, 8, 4, 2, false),
+      INST(MOV, 4, DF, 0, 2, F, 0, 8, 4, 2, false),
+      INST(MOV, 4, Q, 0, 2, D, 0, 8, 4, 2, false),
       INST(MOV, 4, UQ, 0, 2, UD, 0, 8, 4, 2, false),
 
-      INST(MOV, 4, DF, 0, 2, F,  0, 4, 4, 1, false),
-      INST(MOV, 4, Q,  0, 2, D,  0, 4, 4, 1, false),
+      INST(MOV, 4, DF, 0, 2, F, 0, 4, 4, 1, false),
+      INST(MOV, 4, Q, 0, 2, D, 0, 4, 4, 1, false),
       INST(MOV, 4, UQ, 0, 2, UD, 0, 4, 4, 1, false),
 
-      INST(MUL, 4, D,  0, 2, D,  0, 4, 4, 1, false),
+      INST(MUL, 4, D, 0, 2, D, 0, 4, 4, 1, false),
       INST(MUL, 4, UD, 0, 2, UD, 0, 4, 4, 1, false),
 
-      INST(MUL, 4, D,  0, 1, D,  0, 8, 4, 2, false),
+      INST(MUL, 4, D, 0, 1, D, 0, 8, 4, 2, false),
       INST(MUL, 4, UD, 0, 1, UD, 0, 8, 4, 2, false),
 
       /*    2. Regioning must ensure Src.Vstride = Src.Width * Src.Hstride. */
       INST(MOV, 4, DF, 0, 1, DF, 0, 0, 2, 1, false),
-      INST(MOV, 4, Q,  0, 1, Q,  0, 0, 2, 1, false),
+      INST(MOV, 4, Q, 0, 1, Q, 0, 0, 2, 1, false),
       INST(MOV, 4, UQ, 0, 1, UQ, 0, 0, 2, 1, false),
 
-      INST(MOV, 4, DF, 0, 1, F,  0, 0, 2, 2, false),
-      INST(MOV, 4, Q,  0, 1, D,  0, 0, 2, 2, false),
+      INST(MOV, 4, DF, 0, 1, F, 0, 0, 2, 2, false),
+      INST(MOV, 4, Q, 0, 1, D, 0, 0, 2, 2, false),
       INST(MOV, 4, UQ, 0, 1, UD, 0, 0, 2, 2, false),
 
-      INST(MOV, 8, F,  0, 2, DF, 0, 0, 2, 1, false),
-      INST(MOV, 8, D,  0, 2, Q,  0, 0, 2, 1, false),
+      INST(MOV, 8, F, 0, 2, DF, 0, 0, 2, 1, false),
+      INST(MOV, 8, D, 0, 2, Q, 0, 0, 2, 1, false),
       INST(MOV, 8, UD, 0, 2, UQ, 0, 0, 2, 1, false),
 
-      INST(MUL, 8, D,  0, 2, D,  0, 0, 4, 2, false),
+      INST(MUL, 8, D, 0, 2, D, 0, 0, 4, 2, false),
       INST(MUL, 8, UD, 0, 2, UD, 0, 0, 4, 2, false),
 
-      INST(MUL, 8, D,  0, 2, D,  0, 0, 4, 2, false),
+      INST(MUL, 8, D, 0, 2, D, 0, 0, 4, 2, false),
       INST(MUL, 8, UD, 0, 2, UD, 0, 0, 4, 2, false),
 
       /*    3. Source and Destination offset must be the same, except the case
        *       of scalar source.
        */
       INST(MOV, 2, DF, 8, 1, DF, 0, 2, 2, 1, false),
-      INST(MOV, 2, Q,  8, 1, Q,  0, 2, 2, 1, false),
+      INST(MOV, 2, Q, 8, 1, Q, 0, 2, 2, 1, false),
       INST(MOV, 2, UQ, 8, 1, UQ, 0, 2, 2, 1, false),
 
       INST(MOV, 2, DF, 0, 1, DF, 8, 2, 2, 1, false),
-      INST(MOV, 2, Q,  0, 1, Q,  8, 2, 2, 1, false),
+      INST(MOV, 2, Q, 0, 1, Q, 8, 2, 2, 1, false),
       INST(MOV, 2, UQ, 0, 1, UQ, 8, 2, 2, 1, false),
 
-      INST(MUL, 4, D,  4, 2, D,  0, 4, 2, 2, false),
+      INST(MUL, 4, D, 4, 2, D, 0, 4, 2, 2, false),
       INST(MUL, 4, UD, 4, 2, UD, 0, 4, 2, 2, false),
 
-      INST(MUL, 4, D,  0, 2, D,  4, 4, 2, 2, false),
+      INST(MUL, 4, D, 0, 2, D, 4, 4, 2, 2, false),
       INST(MUL, 4, UD, 0, 2, UD, 4, 4, 2, 2, false),
 
-      INST(MOV, 2, DF, 8, 1, DF, 0, 0, 1, 0, true ),
-      INST(MOV, 2, Q,  8, 1, Q,  0, 0, 1, 0, true ),
-      INST(MOV, 2, UQ, 8, 1, UQ, 0, 0, 1, 0, true ),
+      INST(MOV, 2, DF, 8, 1, DF, 0, 0, 1, 0, true),
+      INST(MOV, 2, Q, 8, 1, Q, 0, 0, 1, 0, true),
+      INST(MOV, 2, UQ, 8, 1, UQ, 0, 0, 1, 0, true),
 
-      INST(MOV, 2, DF, 8, 1, F,  4, 0, 1, 0, true ),
-      INST(MOV, 2, Q,  8, 1, D,  4, 0, 1, 0, true ),
-      INST(MOV, 2, UQ, 8, 1, UD, 4, 0, 1, 0, true ),
+      INST(MOV, 2, DF, 8, 1, F, 4, 0, 1, 0, true),
+      INST(MOV, 2, Q, 8, 1, D, 4, 0, 1, 0, true),
+      INST(MOV, 2, UQ, 8, 1, UD, 4, 0, 1, 0, true),
 
-      INST(MUL, 4, D,  4, 1, D,  0, 0, 1, 0, true ),
-      INST(MUL, 4, UD, 4, 1, UD, 0, 0, 1, 0, true ),
+      INST(MUL, 4, D, 4, 1, D, 0, 0, 1, 0, true),
+      INST(MUL, 4, UD, 4, 1, UD, 0, 0, 1, 0, true),
 
-      INST(MUL, 4, D,  0, 1, D,  4, 0, 1, 0, true ),
-      INST(MUL, 4, UD, 0, 1, UD, 4, 0, 1, 0, true ),
+      INST(MUL, 4, D, 0, 1, D, 4, 0, 1, 0, true),
+      INST(MUL, 4, UD, 0, 1, UD, 4, 0, 1, 0, true),
 
 #undef INST
    };
@@ -2242,12 +2284,12 @@ TEST_P(validation_test, qword_low_power_align1_regioning_restrictions)
 
       if (inst[i].opcode == BRW_OPCODE_MOV) {
          brw_MOV(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type));
+                 retype(g0, inst[i].src_type));
       } else {
          assert(inst[i].opcode == BRW_OPCODE_MUL);
          brw_MUL(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type),
-                    retype(zero, inst[i].src_type));
+                 retype(g0, inst[i].src_type),
+                 retype(zero, inst[i].src_type));
       }
       brw_eu_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -2291,31 +2333,31 @@ TEST_P(validation_test, qword_low_power_no_indirect_addressing)
 #define INST(opcode, exec_size, dst_type, dst_is_indirect, dst_stride,       \
              src_type, src_is_indirect, src_vstride, src_width, src_hstride, \
              expected_result)                                                \
-      {                                                                      \
-         BRW_OPCODE_##opcode,                                                \
-         BRW_EXECUTE_##exec_size,                                            \
-         BRW_TYPE_##dst_type,                                                \
-         dst_is_indirect,                                                    \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                                 \
-         BRW_TYPE_##src_type,                                                \
-         src_is_indirect,                                                    \
-         BRW_VERTICAL_STRIDE_##src_vstride,                                  \
-         BRW_WIDTH_##src_width,                                              \
-         BRW_HORIZONTAL_STRIDE_##src_hstride,                                \
-         expected_result,                                                    \
-      }
+   {                                                                         \
+      BRW_OPCODE_##opcode,                                                   \
+      BRW_EXECUTE_##exec_size,                                               \
+      BRW_TYPE_##dst_type,                                                   \
+      dst_is_indirect,                                                       \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                                    \
+      BRW_TYPE_##src_type,                                                   \
+      src_is_indirect,                                                       \
+      BRW_VERTICAL_STRIDE_##src_vstride,                                     \
+      BRW_WIDTH_##src_width,                                                 \
+      BRW_HORIZONTAL_STRIDE_##src_hstride,                                   \
+      expected_result,                                                       \
+   }
 
       /* Some instruction that violate no restrictions, as a control */
-      INST(MOV, 4, DF, 0, 1, DF, 0, 4, 4, 1, true ),
-      INST(MOV, 4, Q,  0, 1, Q,  0, 4, 4, 1, true ),
-      INST(MOV, 4, UQ, 0, 1, UQ, 0, 4, 4, 1, true ),
+      INST(MOV, 4, DF, 0, 1, DF, 0, 4, 4, 1, true),
+      INST(MOV, 4, Q, 0, 1, Q, 0, 4, 4, 1, true),
+      INST(MOV, 4, UQ, 0, 1, UQ, 0, 4, 4, 1, true),
 
-      INST(MUL, 8, D,  0, 2, D,  0, 8, 4, 2, true ),
-      INST(MUL, 8, UD, 0, 2, UD, 0, 8, 4, 2, true ),
+      INST(MUL, 8, D, 0, 2, D, 0, 8, 4, 2, true),
+      INST(MUL, 8, UD, 0, 2, UD, 0, 8, 4, 2, true),
 
-      INST(MOV, 4, F,  1, 1, F,  0, 4, 4, 1, true ),
-      INST(MOV, 4, F,  0, 1, F,  1, 4, 4, 1, true ),
-      INST(MOV, 4, F,  1, 1, F,  1, 4, 4, 1, true ),
+      INST(MOV, 4, F, 1, 1, F, 0, 4, 4, 1, true),
+      INST(MOV, 4, F, 0, 1, F, 1, 4, 4, 1, true),
+      INST(MOV, 4, F, 1, 1, F, 1, 4, 4, 1, true),
 
       /* The PRMs say that for CHV, BXT:
        *
@@ -2323,33 +2365,33 @@ TEST_P(validation_test, qword_low_power_no_indirect_addressing)
        *    DWord multiply, indirect addressing must not be used.
        */
       INST(MOV, 4, DF, 1, 1, DF, 0, 4, 4, 1, false),
-      INST(MOV, 4, Q,  1, 1, Q,  0, 4, 4, 1, false),
+      INST(MOV, 4, Q, 1, 1, Q, 0, 4, 4, 1, false),
       INST(MOV, 4, UQ, 1, 1, UQ, 0, 4, 4, 1, false),
 
       INST(MOV, 4, DF, 0, 1, DF, 1, 4, 4, 1, false),
-      INST(MOV, 4, Q,  0, 1, Q,  1, 4, 4, 1, false),
+      INST(MOV, 4, Q, 0, 1, Q, 1, 4, 4, 1, false),
       INST(MOV, 4, UQ, 0, 1, UQ, 1, 4, 4, 1, false),
 
-      INST(MOV, 4, DF, 1, 1, F,  0, 8, 4, 2, false),
-      INST(MOV, 4, Q,  1, 1, D,  0, 8, 4, 2, false),
+      INST(MOV, 4, DF, 1, 1, F, 0, 8, 4, 2, false),
+      INST(MOV, 4, Q, 1, 1, D, 0, 8, 4, 2, false),
       INST(MOV, 4, UQ, 1, 1, UD, 0, 8, 4, 2, false),
 
-      INST(MOV, 4, DF, 0, 1, F,  1, 8, 4, 2, false),
-      INST(MOV, 4, Q,  0, 1, D,  1, 8, 4, 2, false),
+      INST(MOV, 4, DF, 0, 1, F, 1, 8, 4, 2, false),
+      INST(MOV, 4, Q, 0, 1, D, 1, 8, 4, 2, false),
       INST(MOV, 4, UQ, 0, 1, UD, 1, 8, 4, 2, false),
 
-      INST(MOV, 4, F,  1, 2, DF, 0, 4, 4, 1, false),
-      INST(MOV, 4, D,  1, 2, Q,  0, 4, 4, 1, false),
+      INST(MOV, 4, F, 1, 2, DF, 0, 4, 4, 1, false),
+      INST(MOV, 4, D, 1, 2, Q, 0, 4, 4, 1, false),
       INST(MOV, 4, UD, 1, 2, UQ, 0, 4, 4, 1, false),
 
-      INST(MOV, 4, F,  0, 2, DF, 1, 4, 4, 1, false),
-      INST(MOV, 4, D,  0, 2, Q,  1, 4, 4, 1, false),
+      INST(MOV, 4, F, 0, 2, DF, 1, 4, 4, 1, false),
+      INST(MOV, 4, D, 0, 2, Q, 1, 4, 4, 1, false),
       INST(MOV, 4, UD, 0, 2, UQ, 1, 4, 4, 1, false),
 
-      INST(MUL, 8, D,  1, 2, D,  0, 8, 4, 2, false),
+      INST(MUL, 8, D, 1, 2, D, 0, 8, 4, 2, false),
       INST(MUL, 8, UD, 1, 2, UD, 0, 8, 4, 2, false),
 
-      INST(MUL, 8, D,  0, 2, D,  1, 8, 4, 2, false),
+      INST(MUL, 8, D, 0, 2, D, 1, 8, 4, 2, false),
       INST(MUL, 8, UD, 0, 2, UD, 1, 8, 4, 2, false),
 
 #undef INST
@@ -2370,12 +2412,12 @@ TEST_P(validation_test, qword_low_power_no_indirect_addressing)
 
       if (inst[i].opcode == BRW_OPCODE_MOV) {
          brw_MOV(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type));
+                 retype(g0, inst[i].src_type));
       } else {
          assert(inst[i].opcode == BRW_OPCODE_MUL);
          brw_MUL(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type),
-                    retype(zero, inst[i].src_type));
+                 retype(g0, inst[i].src_type),
+                 retype(zero, inst[i].src_type));
       }
       brw_eu_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -2419,84 +2461,84 @@ TEST_P(validation_test, qword_low_power_no_64bit_arf)
       bool acc_wr;
       bool expected_result;
    } inst[] = {
-#define INST(opcode, exec_size, dst, dst_type, dst_stride,        \
-             src, src_type, src_vstride, src_width, src_hstride,  \
-             acc_wr, expected_result)                             \
-      {                                                           \
-         BRW_OPCODE_##opcode,                                     \
-         BRW_EXECUTE_##exec_size,                                 \
-         dst,                                                     \
-         BRW_TYPE_##dst_type,                                     \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                      \
-         src,                                                     \
-         BRW_TYPE_##src_type,                                     \
-         BRW_VERTICAL_STRIDE_##src_vstride,                       \
-         BRW_WIDTH_##src_width,                                   \
-         BRW_HORIZONTAL_STRIDE_##src_hstride,                     \
-         acc_wr,                                                  \
-         expected_result,                                         \
-      }
+#define INST(opcode, exec_size, dst, dst_type, dst_stride,       \
+             src, src_type, src_vstride, src_width, src_hstride, \
+             acc_wr, expected_result)                            \
+   {                                                             \
+      BRW_OPCODE_##opcode,                                       \
+      BRW_EXECUTE_##exec_size,                                   \
+      dst,                                                       \
+      BRW_TYPE_##dst_type,                                       \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                        \
+      src,                                                       \
+      BRW_TYPE_##src_type,                                       \
+      BRW_VERTICAL_STRIDE_##src_vstride,                         \
+      BRW_WIDTH_##src_width,                                     \
+      BRW_HORIZONTAL_STRIDE_##src_hstride,                       \
+      acc_wr,                                                    \
+      expected_result,                                           \
+   }
 
       /* Some instruction that violate no restrictions, as a control */
-      INST(MOV, 4, g0,   DF, 1, g0,   F,  4, 2, 2, 0, true ),
-      INST(MOV, 4, g0,   F,  2, g0,   DF, 4, 4, 1, 0, true ),
+      INST(MOV, 4, g0, DF, 1, g0, F, 4, 2, 2, 0, true),
+      INST(MOV, 4, g0, F, 2, g0, DF, 4, 4, 1, 0, true),
 
-      INST(MOV, 4, g0,   Q,  1, g0,   D,  4, 2, 2, 0, true ),
-      INST(MOV, 4, g0,   D,  2, g0,   Q,  4, 4, 1, 0, true ),
+      INST(MOV, 4, g0, Q, 1, g0, D, 4, 2, 2, 0, true),
+      INST(MOV, 4, g0, D, 2, g0, Q, 4, 4, 1, 0, true),
 
-      INST(MOV, 4, g0,   UQ, 1, g0,   UD, 4, 2, 2, 0, true ),
-      INST(MOV, 4, g0,   UD, 2, g0,   UQ, 4, 4, 1, 0, true ),
+      INST(MOV, 4, g0, UQ, 1, g0, UD, 4, 2, 2, 0, true),
+      INST(MOV, 4, g0, UD, 2, g0, UQ, 4, 4, 1, 0, true),
 
-      INST(MOV, 4, null, F,  1, g0,   F,  4, 4, 1, 0, true ),
-      INST(MOV, 4, acc0, F,  1, g0,   F,  4, 4, 1, 0, true ),
-      INST(MOV, 4, g0,   F,  1, acc0, F,  4, 4, 1, 0, true ),
+      INST(MOV, 4, null, F, 1, g0, F, 4, 4, 1, 0, true),
+      INST(MOV, 4, acc0, F, 1, g0, F, 4, 4, 1, 0, true),
+      INST(MOV, 4, g0, F, 1, acc0, F, 4, 4, 1, 0, true),
 
-      INST(MOV, 4, null, D,  1, g0,   D,  4, 4, 1, 0, true ),
-      INST(MOV, 4, acc0, D,  1, g0,   D,  4, 4, 1, 0, true ),
-      INST(MOV, 4, g0,   D,  1, acc0, D,  4, 4, 1, 0, true ),
+      INST(MOV, 4, null, D, 1, g0, D, 4, 4, 1, 0, true),
+      INST(MOV, 4, acc0, D, 1, g0, D, 4, 4, 1, 0, true),
+      INST(MOV, 4, g0, D, 1, acc0, D, 4, 4, 1, 0, true),
 
-      INST(MOV, 4, null, UD, 1, g0,   UD, 4, 4, 1, 0, true ),
-      INST(MOV, 4, acc0, UD, 1, g0,   UD, 4, 4, 1, 0, true ),
-      INST(MOV, 4, g0,   UD, 1, acc0, UD, 4, 4, 1, 0, true ),
+      INST(MOV, 4, null, UD, 1, g0, UD, 4, 4, 1, 0, true),
+      INST(MOV, 4, acc0, UD, 1, g0, UD, 4, 4, 1, 0, true),
+      INST(MOV, 4, g0, UD, 1, acc0, UD, 4, 4, 1, 0, true),
 
-      INST(MUL, 4, g0,   D,  2, g0,   D,  4, 2, 2, 0, true ),
-      INST(MUL, 4, g0,   UD, 2, g0,   UD, 4, 2, 2, 0, true ),
+      INST(MUL, 4, g0, D, 2, g0, D, 4, 2, 2, 0, true),
+      INST(MUL, 4, g0, UD, 2, g0, UD, 4, 2, 2, 0, true),
 
       /* The PRMs say that for CHV, BXT:
        *
        *    ARF registers must never be used with 64b datatype or when
        *    operation is integer DWord multiply.
        */
-      INST(MOV, 4, acc0, DF, 1, g0,   F,  4, 2, 2, 0, false),
-      INST(MOV, 4, g0,   DF, 1, acc0, F,  4, 2, 2, 0, false),
+      INST(MOV, 4, acc0, DF, 1, g0, F, 4, 2, 2, 0, false),
+      INST(MOV, 4, g0, DF, 1, acc0, F, 4, 2, 2, 0, false),
 
-      INST(MOV, 4, acc0, Q,  1, g0,   D,  4, 2, 2, 0, false),
-      INST(MOV, 4, g0,   Q,  1, acc0, D,  4, 2, 2, 0, false),
+      INST(MOV, 4, acc0, Q, 1, g0, D, 4, 2, 2, 0, false),
+      INST(MOV, 4, g0, Q, 1, acc0, D, 4, 2, 2, 0, false),
 
-      INST(MOV, 4, acc0, UQ, 1, g0,   UD, 4, 2, 2, 0, false),
-      INST(MOV, 4, g0,   UQ, 1, acc0, UD, 4, 2, 2, 0, false),
+      INST(MOV, 4, acc0, UQ, 1, g0, UD, 4, 2, 2, 0, false),
+      INST(MOV, 4, g0, UQ, 1, acc0, UD, 4, 2, 2, 0, false),
 
-      INST(MOV, 4, acc0, F,  2, g0,   DF, 4, 4, 1, 0, false),
-      INST(MOV, 4, g0,   F,  2, acc0, DF, 4, 4, 1, 0, false),
+      INST(MOV, 4, acc0, F, 2, g0, DF, 4, 4, 1, 0, false),
+      INST(MOV, 4, g0, F, 2, acc0, DF, 4, 4, 1, 0, false),
 
-      INST(MOV, 4, acc0, D,  2, g0,   Q,  4, 4, 1, 0, false),
-      INST(MOV, 4, g0,   D,  2, acc0, Q,  4, 4, 1, 0, false),
+      INST(MOV, 4, acc0, D, 2, g0, Q, 4, 4, 1, 0, false),
+      INST(MOV, 4, g0, D, 2, acc0, Q, 4, 4, 1, 0, false),
 
-      INST(MOV, 4, acc0, UD, 2, g0,   UQ, 4, 4, 1, 0, false),
-      INST(MOV, 4, g0,   UD, 2, acc0, UQ, 4, 4, 1, 0, false),
+      INST(MOV, 4, acc0, UD, 2, g0, UQ, 4, 4, 1, 0, false),
+      INST(MOV, 4, g0, UD, 2, acc0, UQ, 4, 4, 1, 0, false),
 
-      INST(MUL, 4, acc0, D,  2, g0,   D,  4, 2, 2, 0, false),
-      INST(MUL, 4, acc0, UD, 2, g0,   UD, 4, 2, 2, 0, false),
+      INST(MUL, 4, acc0, D, 2, g0, D, 4, 2, 2, 0, false),
+      INST(MUL, 4, acc0, UD, 2, g0, UD, 4, 2, 2, 0, false),
       /* MUL cannot have integer accumulator sources, so don't test that */
 
       /* We assume that the restriction does not apply to the null register */
-      INST(MOV, 4, null, DF, 1, g0,   F,  4, 2, 2, 0, true ),
-      INST(MOV, 4, null, Q,  1, g0,   D,  4, 2, 2, 0, true ),
-      INST(MOV, 4, null, UQ, 1, g0,   UD, 4, 2, 2, 0, true ),
+      INST(MOV, 4, null, DF, 1, g0, F, 4, 2, 2, 0, true),
+      INST(MOV, 4, null, Q, 1, g0, D, 4, 2, 2, 0, true),
+      INST(MOV, 4, null, UQ, 1, g0, UD, 4, 2, 2, 0, true),
 
       /* Check implicit accumulator write control */
-      INST(MOV, 4, null, DF, 1, g0,   F,  4, 2, 2, 1, false),
-      INST(MUL, 4, null, DF, 1, g0,   F,  4, 2, 2, 1, false),
+      INST(MOV, 4, null, DF, 1, g0, F, 4, 2, 2, 1, false),
+      INST(MUL, 4, null, DF, 1, g0, F, 4, 2, 2, 1, false),
 
 #undef INST
    };
@@ -2516,12 +2558,12 @@ TEST_P(validation_test, qword_low_power_no_64bit_arf)
 
       if (inst[i].opcode == BRW_OPCODE_MOV) {
          brw_MOV(p, retype(inst[i].dst, inst[i].dst_type),
-                    retype(inst[i].src, inst[i].src_type));
+                 retype(inst[i].src, inst[i].src_type));
       } else {
          assert(inst[i].opcode == BRW_OPCODE_MUL);
          brw_MUL(p, retype(inst[i].dst, inst[i].dst_type),
-                    retype(inst[i].src, inst[i].src_type),
-                    retype(zero, inst[i].src_type));
+                 retype(inst[i].src, inst[i].src_type),
+                 retype(zero, inst[i].src_type));
          brw_eu_inst_set_opcode(&isa, last_inst, inst[i].opcode);
       }
       brw_eu_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
@@ -2548,8 +2590,8 @@ TEST_P(validation_test, qword_low_power_no_64bit_arf)
 
    /* MAC implicitly reads the accumulator */
    brw_MAC(p, retype(g0, BRW_TYPE_DF),
-              retype(stride(g0, 4, 4, 1), BRW_TYPE_DF),
-              retype(stride(g0, 4, 4, 1), BRW_TYPE_DF));
+           retype(stride(g0, 4, 4, 1), BRW_TYPE_DF),
+           retype(stride(g0, 4, 4, 1), BRW_TYPE_DF));
    if (intel_device_info_is_9lp(&devinfo)) {
       EXPECT_FALSE(validate(p));
    } else {
@@ -2568,23 +2610,23 @@ TEST_P(validation_test, align16_64_bit_integer)
 
       bool expected_result;
    } inst[] = {
-#define INST(opcode, exec_size, dst_type, src_type, expected_result)  \
-      {                                                               \
-         BRW_OPCODE_##opcode,                                         \
-         BRW_EXECUTE_##exec_size,                                     \
-         BRW_TYPE_##dst_type,                                         \
-         BRW_TYPE_##src_type,                                         \
-         expected_result,                                             \
-      }
+#define INST(opcode, exec_size, dst_type, src_type, expected_result) \
+   {                                                                 \
+      BRW_OPCODE_##opcode,                                           \
+      BRW_EXECUTE_##exec_size,                                       \
+      BRW_TYPE_##dst_type,                                           \
+      BRW_TYPE_##src_type,                                           \
+      expected_result,                                               \
+   }
 
       /* Some instruction that violate no restrictions, as a control */
-      INST(MOV, 2, Q,  D,  true ),
-      INST(MOV, 2, UQ, UD, true ),
-      INST(MOV, 2, DF, F,  true ),
+      INST(MOV, 2, Q, D, true),
+      INST(MOV, 2, UQ, UD, true),
+      INST(MOV, 2, DF, F, true),
 
-      INST(ADD, 2, Q,  D,  true ),
-      INST(ADD, 2, UQ, UD, true ),
-      INST(ADD, 2, DF, F,  true ),
+      INST(ADD, 2, Q, D, true),
+      INST(ADD, 2, UQ, UD, true),
+      INST(ADD, 2, DF, F, true),
 
       /* The PRMs say that for BDW, SKL:
        *
@@ -2592,13 +2634,13 @@ TEST_P(validation_test, align16_64_bit_integer)
        *    source datatypes, the execution size cannot exceed 2.
        */
 
-      INST(MOV, 4, Q,  D,  false),
+      INST(MOV, 4, Q, D, false),
       INST(MOV, 4, UQ, UD, false),
-      INST(MOV, 4, DF, F,  false),
+      INST(MOV, 4, DF, F, false),
 
-      INST(ADD, 4, Q,  D,  false),
+      INST(ADD, 4, Q, D, false),
       INST(ADD, 4, UQ, UD, false),
-      INST(ADD, 4, DF, F,  false),
+      INST(ADD, 4, DF, F, false),
 
 #undef INST
    };
@@ -2612,12 +2654,12 @@ TEST_P(validation_test, align16_64_bit_integer)
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       if (inst[i].opcode == BRW_OPCODE_MOV) {
          brw_MOV(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type));
+                 retype(g0, inst[i].src_type));
       } else {
          assert(inst[i].opcode == BRW_OPCODE_ADD);
          brw_ADD(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type),
-                    retype(g0, inst[i].src_type));
+                 retype(g0, inst[i].src_type),
+                 retype(g0, inst[i].src_type));
       }
       brw_eu_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -2646,62 +2688,62 @@ TEST_P(validation_test, qword_low_power_no_depctrl)
 
       bool expected_result;
    } inst[] = {
-#define INST(opcode, exec_size, dst_type, dst_stride,        \
-             src_type, src_vstride, src_width, src_hstride,  \
-             no_dd_check, no_dd_clear, expected_result)      \
-      {                                                      \
-         BRW_OPCODE_##opcode,                                \
-         BRW_EXECUTE_##exec_size,                            \
-         BRW_TYPE_##dst_type,                                \
-         BRW_HORIZONTAL_STRIDE_##dst_stride,                 \
-         BRW_TYPE_##src_type,                                \
-         BRW_VERTICAL_STRIDE_##src_vstride,                  \
-         BRW_WIDTH_##src_width,                              \
-         BRW_HORIZONTAL_STRIDE_##src_hstride,                \
-         no_dd_check,                                        \
-         no_dd_clear,                                        \
-         expected_result,                                    \
-      }
+#define INST(opcode, exec_size, dst_type, dst_stride,       \
+             src_type, src_vstride, src_width, src_hstride, \
+             no_dd_check, no_dd_clear, expected_result)     \
+   {                                                        \
+      BRW_OPCODE_##opcode,                                  \
+      BRW_EXECUTE_##exec_size,                              \
+      BRW_TYPE_##dst_type,                                  \
+      BRW_HORIZONTAL_STRIDE_##dst_stride,                   \
+      BRW_TYPE_##src_type,                                  \
+      BRW_VERTICAL_STRIDE_##src_vstride,                    \
+      BRW_WIDTH_##src_width,                                \
+      BRW_HORIZONTAL_STRIDE_##src_hstride,                  \
+      no_dd_check,                                          \
+      no_dd_clear,                                          \
+      expected_result,                                      \
+   }
 
       /* Some instruction that violate no restrictions, as a control */
-      INST(MOV, 4, DF, 1, F,  8, 4, 2, 0, 0, true ),
-      INST(MOV, 4, Q,  1, D,  8, 4, 2, 0, 0, true ),
-      INST(MOV, 4, UQ, 1, UD, 8, 4, 2, 0, 0, true ),
+      INST(MOV, 4, DF, 1, F, 8, 4, 2, 0, 0, true),
+      INST(MOV, 4, Q, 1, D, 8, 4, 2, 0, 0, true),
+      INST(MOV, 4, UQ, 1, UD, 8, 4, 2, 0, 0, true),
 
-      INST(MOV, 4, F,  2, DF, 4, 4, 1, 0, 0, true ),
-      INST(MOV, 4, D,  2, Q,  4, 4, 1, 0, 0, true ),
-      INST(MOV, 4, UD, 2, UQ, 4, 4, 1, 0, 0, true ),
+      INST(MOV, 4, F, 2, DF, 4, 4, 1, 0, 0, true),
+      INST(MOV, 4, D, 2, Q, 4, 4, 1, 0, 0, true),
+      INST(MOV, 4, UD, 2, UQ, 4, 4, 1, 0, 0, true),
 
-      INST(MUL, 8, D,  2, D,  8, 4, 2, 0, 0, true ),
-      INST(MUL, 8, UD, 2, UD, 8, 4, 2, 0, 0, true ),
+      INST(MUL, 8, D, 2, D, 8, 4, 2, 0, 0, true),
+      INST(MUL, 8, UD, 2, UD, 8, 4, 2, 0, 0, true),
 
-      INST(MOV, 4, F,  1, F,  4, 4, 1, 1, 1, true ),
+      INST(MOV, 4, F, 1, F, 4, 4, 1, 1, 1, true),
 
       /* The PRMs say that for CHV, BXT:
        *
        *    When source or destination datatype is 64b or operation is integer
        *    DWord multiply, DepCtrl must not be used.
        */
-      INST(MOV, 4, DF, 1, F,  8, 4, 2, 1, 0, false),
-      INST(MOV, 4, Q,  1, D,  8, 4, 2, 1, 0, false),
+      INST(MOV, 4, DF, 1, F, 8, 4, 2, 1, 0, false),
+      INST(MOV, 4, Q, 1, D, 8, 4, 2, 1, 0, false),
       INST(MOV, 4, UQ, 1, UD, 8, 4, 2, 1, 0, false),
 
-      INST(MOV, 4, F,  2, DF, 4, 4, 1, 1, 0, false),
-      INST(MOV, 4, D,  2, Q,  4, 4, 1, 1, 0, false),
+      INST(MOV, 4, F, 2, DF, 4, 4, 1, 1, 0, false),
+      INST(MOV, 4, D, 2, Q, 4, 4, 1, 1, 0, false),
       INST(MOV, 4, UD, 2, UQ, 4, 4, 1, 1, 0, false),
 
-      INST(MOV, 4, DF, 1, F,  8, 4, 2, 0, 1, false),
-      INST(MOV, 4, Q,  1, D,  8, 4, 2, 0, 1, false),
+      INST(MOV, 4, DF, 1, F, 8, 4, 2, 0, 1, false),
+      INST(MOV, 4, Q, 1, D, 8, 4, 2, 0, 1, false),
       INST(MOV, 4, UQ, 1, UD, 8, 4, 2, 0, 1, false),
 
-      INST(MOV, 4, F,  2, DF, 4, 4, 1, 0, 1, false),
-      INST(MOV, 4, D,  2, Q,  4, 4, 1, 0, 1, false),
+      INST(MOV, 4, F, 2, DF, 4, 4, 1, 0, 1, false),
+      INST(MOV, 4, D, 2, Q, 4, 4, 1, 0, 1, false),
       INST(MOV, 4, UD, 2, UQ, 4, 4, 1, 0, 1, false),
 
-      INST(MUL, 8, D,  2, D,  8, 4, 2, 1, 0, false),
+      INST(MUL, 8, D, 2, D, 8, 4, 2, 1, 0, false),
       INST(MUL, 8, UD, 2, UD, 8, 4, 2, 1, 0, false),
 
-      INST(MUL, 8, D,  2, D,  8, 4, 2, 0, 1, false),
+      INST(MUL, 8, D, 2, D, 8, 4, 2, 0, 1, false),
       INST(MUL, 8, UD, 2, UD, 8, 4, 2, 0, 1, false),
 
 #undef INST
@@ -2726,12 +2768,12 @@ TEST_P(validation_test, qword_low_power_no_depctrl)
 
       if (inst[i].opcode == BRW_OPCODE_MOV) {
          brw_MOV(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type));
+                 retype(g0, inst[i].src_type));
       } else {
          assert(inst[i].opcode == BRW_OPCODE_MUL);
          brw_MUL(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].src_type),
-                    retype(zero, inst[i].src_type));
+                 retype(g0, inst[i].src_type),
+                 retype(zero, inst[i].src_type));
       }
       brw_eu_inst_set_exec_size(&devinfo, last_inst, inst[i].exec_size);
 
@@ -2768,57 +2810,56 @@ TEST_P(validation_test, gfx11_no_byte_src_1_2)
          unsigned hstride;
       } srcs[3];
 
-      int  gfx_ver;
+      int gfx_ver;
       bool expected_result;
    } inst[] = {
-#define INST(opcode, access_mode, dst_type,                             \
-             src0_type, src0_vstride, src0_width, src0_hstride,         \
-             src1_type, src1_vstride, src1_width, src1_hstride,         \
-             src2_type,                                                 \
-             gfx_ver, expected_result)                                  \
-      {                                                                 \
-         BRW_OPCODE_##opcode,                                           \
-         BRW_ALIGN_##access_mode,                                       \
-         BRW_TYPE_##dst_type,                                           \
-         {                                                              \
-            {                                                           \
-               BRW_TYPE_##src0_type,                                    \
-               BRW_VERTICAL_STRIDE_##src0_vstride,                      \
-               BRW_WIDTH_##src0_width,                                  \
-               BRW_HORIZONTAL_STRIDE_##src0_hstride,                    \
-            },                                                          \
-            {                                                           \
-               BRW_TYPE_##src1_type,                                    \
-               BRW_VERTICAL_STRIDE_##src1_vstride,                      \
-               BRW_WIDTH_##src1_width,                                  \
-               BRW_HORIZONTAL_STRIDE_##src1_hstride,                    \
-            },                                                          \
-            {                                                           \
-               BRW_TYPE_##src2_type,                                    \
-            },                                                          \
-         },                                                             \
-         gfx_ver,                                                       \
-         expected_result,                                               \
-      }
+#define INST(opcode, access_mode, dst_type,                     \
+             src0_type, src0_vstride, src0_width, src0_hstride, \
+             src1_type, src1_vstride, src1_width, src1_hstride, \
+             src2_type,                                         \
+             gfx_ver, expected_result)                          \
+   {                                                            \
+      BRW_OPCODE_##opcode,                                      \
+      BRW_ALIGN_##access_mode,                                  \
+      BRW_TYPE_##dst_type,                                      \
+      {                                                         \
+         {                                                      \
+            BRW_TYPE_##src0_type,                               \
+            BRW_VERTICAL_STRIDE_##src0_vstride,                 \
+            BRW_WIDTH_##src0_width,                             \
+            BRW_HORIZONTAL_STRIDE_##src0_hstride,               \
+         },                                                     \
+         {                                                      \
+            BRW_TYPE_##src1_type,                               \
+            BRW_VERTICAL_STRIDE_##src1_vstride,                 \
+            BRW_WIDTH_##src1_width,                             \
+            BRW_HORIZONTAL_STRIDE_##src1_hstride,               \
+         },                                                     \
+         {                                                      \
+            BRW_TYPE_##src2_type,                               \
+         },                                                     \
+      },                                                        \
+      gfx_ver,                                                  \
+      expected_result,                                          \
+   }
 
       /* Passes on < 11 */
-      INST(MOV, 16,  F, B, 2, 4, 0, UD, 0, 4, 0,  D,  8, true ),
-      INST(ADD, 16, UD, F, 0, 4, 0, UB, 0, 1, 0,  D,  7, true ),
-      INST(MAD, 16,  D, B, 0, 4, 0, UB, 0, 1, 0,  B, 10, true ),
+      INST(MOV, 16, F, B, 2, 4, 0, UD, 0, 4, 0, D, 8, true),
+      INST(ADD, 16, UD, F, 0, 4, 0, UB, 0, 1, 0, D, 7, true),
+      INST(MAD, 16, D, B, 0, 4, 0, UB, 0, 1, 0, B, 10, true),
 
       /* Fails on 11+ */
-      INST(MAD,  1, UB, W, 1, 1, 0,  D, 0, 4, 0,  B, 11, false ),
-      INST(MAD,  1, UB, W, 1, 1, 1, UB, 1, 1, 0,  W, 11, false ),
-      INST(ADD,  1,  W, W, 1, 4, 1,  B, 1, 1, 0,  D, 11, false ),
+      INST(MAD, 1, UB, W, 1, 1, 0, D, 0, 4, 0, B, 11, false),
+      INST(MAD, 1, UB, W, 1, 1, 1, UB, 1, 1, 0, W, 11, false),
+      INST(ADD, 1, W, W, 1, 4, 1, B, 1, 1, 0, D, 11, false),
 
       /* Passes on 11+ */
-      INST(MOV,  1,  W, B, 8, 8, 1,  D, 8, 8, 1,  D, 11, true ),
-      INST(ADD,  1, UD, B, 8, 8, 1,  W, 8, 8, 1,  D, 11, true ),
-      INST(MAD,  1,  B, B, 0, 1, 0,  D, 0, 4, 0,  W, 11, true ),
+      INST(MOV, 1, W, B, 8, 8, 1, D, 8, 8, 1, D, 11, true),
+      INST(ADD, 1, UD, B, 8, 8, 1, W, 8, 8, 1, D, 11, true),
+      INST(MAD, 1, B, B, 0, 1, 0, D, 0, 4, 0, W, 11, true),
 
 #undef INST
    };
-
 
    for (unsigned i = 0; i < ARRAY_SIZE(inst); i++) {
       /* Skip instruction not meant for this gfx_ver. */
@@ -2833,14 +2874,14 @@ TEST_P(validation_test, gfx11_no_byte_src_1_2)
       switch (inst[i].opcode) {
       case BRW_OPCODE_MOV:
          brw_MOV(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].srcs[0].type));
+                 retype(g0, inst[i].srcs[0].type));
          brw_eu_inst_set_src0_vstride(&devinfo, last_inst, inst[i].srcs[0].vstride);
          brw_eu_inst_set_src0_hstride(&devinfo, last_inst, inst[i].srcs[0].hstride);
          break;
       case BRW_OPCODE_ADD:
          brw_ADD(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].srcs[0].type),
-                    retype(g0, inst[i].srcs[1].type));
+                 retype(g0, inst[i].srcs[0].type),
+                 retype(g0, inst[i].srcs[1].type));
          brw_eu_inst_set_src0_vstride(&devinfo, last_inst, inst[i].srcs[0].vstride);
          brw_eu_inst_set_src0_width(&devinfo, last_inst, inst[i].srcs[0].width);
          brw_eu_inst_set_src0_hstride(&devinfo, last_inst, inst[i].srcs[0].hstride);
@@ -2850,9 +2891,9 @@ TEST_P(validation_test, gfx11_no_byte_src_1_2)
          break;
       case BRW_OPCODE_MAD:
          brw_MAD(p, retype(g0, inst[i].dst_type),
-                    retype(g0, inst[i].srcs[0].type),
-                    retype(g0, inst[i].srcs[1].type),
-                    retype(g0, inst[i].srcs[2].type));
+                 retype(g0, inst[i].srcs[0].type),
+                 retype(g0, inst[i].srcs[1].type),
+                 retype(g0, inst[i].srcs[2].type));
          brw_eu_inst_set_3src_a1_src0_vstride(&devinfo, last_inst, inst[i].srcs[0].vstride);
          brw_eu_inst_set_3src_a1_src0_hstride(&devinfo, last_inst, inst[i].srcs[0].hstride);
          brw_eu_inst_set_3src_a1_src1_vstride(&devinfo, last_inst, inst[i].srcs[0].vstride);
@@ -2884,32 +2925,31 @@ TEST_P(validation_test, add3_source_types)
       enum brw_reg_type src2_type;
       bool expected_result;
    } inst[] = {
-#define INST(dst_type, src0_type, src1_type, src2_type, expected_result)  \
-      {                                                                   \
-         BRW_TYPE_##dst_type,                                             \
-         BRW_TYPE_##src0_type,                                            \
-         BRW_TYPE_##src1_type,                                            \
-         BRW_TYPE_##src2_type,                                            \
-         expected_result,                                                 \
-      }
+#define INST(dst_type, src0_type, src1_type, src2_type, expected_result) \
+   {                                                                     \
+      BRW_TYPE_##dst_type,                                               \
+      BRW_TYPE_##src0_type,                                              \
+      BRW_TYPE_##src1_type,                                              \
+      BRW_TYPE_##src2_type,                                              \
+      expected_result,                                                   \
+   }
 
-      INST( F,  F,  F,  F, false),
+      INST(F, F, F, F, false),
       INST(HF, HF, HF, HF, false),
-      INST( B,  B,  B,  B, false),
+      INST(B, B, B, B, false),
       INST(UB, UB, UB, UB, false),
 
-      INST( W,  W,  W,  W, true),
+      INST(W, W, W, W, true),
       INST(UW, UW, UW, UW, true),
-      INST( D,  D,  D,  D, true),
+      INST(D, D, D, D, true),
       INST(UD, UD, UD, UD, true),
 
-      INST( W,  D,  W,  W, true),
+      INST(W, D, W, W, true),
       INST(UW, UW, UD, UW, true),
-      INST( D,  D,  W,  D, true),
+      INST(D, D, W, D, true),
       INST(UD, UD, UD, UW, true),
 #undef INST
    };
-
 
    if (devinfo.verx10 < 125)
       return;
@@ -2935,34 +2975,33 @@ TEST_P(validation_test, add3_immediate_types)
       unsigned imm_src;
       bool expected_result;
    } inst[] = {
-#define INST(reg_type, imm_type, imm_src, expected_result)  \
-      {                                                     \
-         BRW_TYPE_##reg_type,                               \
-         BRW_TYPE_##imm_type,                               \
-         imm_src,                                           \
-         expected_result,                                   \
-      }
+#define INST(reg_type, imm_type, imm_src, expected_result) \
+   {                                                       \
+      BRW_TYPE_##reg_type,                                 \
+      BRW_TYPE_##imm_type,                                 \
+      imm_src,                                             \
+      expected_result,                                     \
+   }
 
-      INST( W,  W,  0, true),
-      INST( W,  W,  2, true),
-      INST(UW, UW,  0, true),
-      INST(UW, UW,  2, true),
-      INST( D,  W,  0, true),
-      INST(UD,  W,  2, true),
-      INST( D, UW,  0, true),
-      INST(UW, UW,  2, true),
+      INST(W, W, 0, true),
+      INST(W, W, 2, true),
+      INST(UW, UW, 0, true),
+      INST(UW, UW, 2, true),
+      INST(D, W, 0, true),
+      INST(UD, W, 2, true),
+      INST(D, UW, 0, true),
+      INST(UW, UW, 2, true),
 
-      INST( W,  D,  0, false),
-      INST( W,  D,  2, false),
-      INST(UW, UD,  0, false),
-      INST(UW, UD,  2, false),
-      INST( D,  D,  0, false),
-      INST(UD,  D,  2, false),
-      INST( D, UD,  0, false),
-      INST(UW, UD,  2, false),
+      INST(W, D, 0, false),
+      INST(W, D, 2, false),
+      INST(UW, UD, 0, false),
+      INST(UW, UD, 2, false),
+      INST(D, D, 0, false),
+      INST(UD, D, 2, false),
+      INST(D, UD, 0, false),
+      INST(UW, UD, 2, false),
 #undef INST
    };
-
 
    if (devinfo.verx10 < 125)
       return;
@@ -3008,8 +3047,7 @@ TEST_P(validation_test, dpas_sdepth)
 
       const bool expected_result = depth[i] == BRW_SYSTOLIC_DEPTH_8;
 
-      EXPECT_EQ(expected_result, validate(p)) <<
-         "Encoded systolic depth value is: " << depth[i];
+      EXPECT_EQ(expected_result, validate(p)) << "Encoded systolic depth value is: " << depth[i];
 
       clear_instructions(p);
    }
@@ -3045,8 +3083,7 @@ TEST_P(validation_test, dpas_exec_size)
 
       const bool expected_result = test_vectors[i] == valid_exec_size;
 
-      EXPECT_EQ(expected_result, validate(p)) <<
-         "Exec size = " << (1u << test_vectors[i]);
+      EXPECT_EQ(expected_result, validate(p)) << "Exec size = " << (1u << test_vectors[i]);
 
       clear_instructions(p);
    }
@@ -3071,86 +3108,110 @@ TEST_P(validation_test, dpas_sub_byte_precision)
       {
          BRW_TYPE_F,
          BRW_TYPE_F,
-         BRW_TYPE_HF, BRW_SUB_BYTE_PRECISION_NONE,
-         BRW_TYPE_HF, BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_HF,
+         BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_HF,
+         BRW_SUB_BYTE_PRECISION_NONE,
          true,
       },
       {
          BRW_TYPE_F,
          BRW_TYPE_F,
-         BRW_TYPE_HF, BRW_SUB_BYTE_PRECISION_NONE,
-         BRW_TYPE_HF, BRW_SUB_BYTE_PRECISION_4BIT,
+         BRW_TYPE_HF,
+         BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_HF,
+         BRW_SUB_BYTE_PRECISION_4BIT,
          false,
       },
       {
          BRW_TYPE_F,
          BRW_TYPE_F,
-         BRW_TYPE_HF, BRW_SUB_BYTE_PRECISION_NONE,
-         BRW_TYPE_HF, BRW_SUB_BYTE_PRECISION_2BIT,
+         BRW_TYPE_HF,
+         BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_HF,
+         BRW_SUB_BYTE_PRECISION_2BIT,
          false,
       },
       {
          BRW_TYPE_F,
          BRW_TYPE_F,
-         BRW_TYPE_HF, BRW_SUB_BYTE_PRECISION_4BIT,
-         BRW_TYPE_HF, BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_HF,
+         BRW_SUB_BYTE_PRECISION_4BIT,
+         BRW_TYPE_HF,
+         BRW_SUB_BYTE_PRECISION_NONE,
          false,
       },
       {
          BRW_TYPE_F,
          BRW_TYPE_F,
-         BRW_TYPE_HF, BRW_SUB_BYTE_PRECISION_2BIT,
-         BRW_TYPE_HF, BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_HF,
+         BRW_SUB_BYTE_PRECISION_2BIT,
+         BRW_TYPE_HF,
+         BRW_SUB_BYTE_PRECISION_NONE,
          false,
       },
 
       {
          BRW_TYPE_UD,
          BRW_TYPE_UD,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_NONE,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_NONE,
          true,
       },
       {
          BRW_TYPE_UD,
          BRW_TYPE_UD,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_NONE,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_4BIT,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_4BIT,
          true,
       },
       {
          BRW_TYPE_UD,
          BRW_TYPE_UD,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_NONE,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_2BIT,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_2BIT,
          true,
       },
       {
          BRW_TYPE_UD,
          BRW_TYPE_UD,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_NONE,
-         BRW_TYPE_UB, (enum gfx12_sub_byte_precision) 3,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_UB,
+         (enum gfx12_sub_byte_precision)3,
          false,
       },
       {
          BRW_TYPE_UD,
          BRW_TYPE_UD,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_4BIT,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_4BIT,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_NONE,
          true,
       },
       {
          BRW_TYPE_UD,
          BRW_TYPE_UD,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_2BIT,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_2BIT,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_NONE,
          true,
       },
       {
          BRW_TYPE_UD,
          BRW_TYPE_UD,
-         BRW_TYPE_UB, (enum gfx12_sub_byte_precision) 3,
-         BRW_TYPE_UB, BRW_SUB_BYTE_PRECISION_NONE,
+         BRW_TYPE_UB,
+         (enum gfx12_sub_byte_precision)3,
+         BRW_TYPE_UB,
+         BRW_SUB_BYTE_PRECISION_NONE,
          false,
       },
    };
@@ -3169,12 +3230,11 @@ TEST_P(validation_test, dpas_sub_byte_precision)
                   retype(brw_vec8_grf(48, 0), test_vectors[i].src2_type));
 
       brw_eu_inst_set_dpas_3src_src1_subbyte(&devinfo, inst,
-                                          test_vectors[i].src1_prec);
+                                             test_vectors[i].src1_prec);
       brw_eu_inst_set_dpas_3src_src2_subbyte(&devinfo, inst,
-                                          test_vectors[i].src2_prec);
+                                             test_vectors[i].src2_prec);
 
-      EXPECT_EQ(test_vectors[i].expected_result, validate(p)) <<
-         "test vector index = " << i;
+      EXPECT_EQ(test_vectors[i].expected_result, validate(p)) << "test vector index = " << i;
 
       clear_instructions(p);
    }
@@ -3188,8 +3248,10 @@ TEST_P(validation_test, dpas_types)
    if (devinfo.ver >= 20)
       assert(devinfo.has_bfloat16);
 
-#define TV(a, b, c, d, r) \
-   { BRW_TYPE_ ## a, BRW_TYPE_ ## b, BRW_TYPE_ ## c, BRW_TYPE_ ## d, r }
+#define TV(a, b, c, d, r)                                       \
+   {                                                            \
+      BRW_TYPE_##a, BRW_TYPE_##b, BRW_TYPE_##c, BRW_TYPE_##d, r \
+   }
 
    const struct {
       brw_reg_type dst_type;
@@ -3199,22 +3261,22 @@ TEST_P(validation_test, dpas_types)
 
       bool expected_result;
    } test_vectors[] = {
-      TV( F,  F, HF, HF, true),
+      TV(F, F, HF, HF, true),
       TV(HF, HF, HF, HF, devinfo.ver >= 20),
-      TV( F, HF, HF, HF, devinfo.ver >= 20),
-      TV(HF,  F, HF, HF, devinfo.ver >= 20),
-      TV( F,  F,  F, HF, false),
-      TV( F,  F, HF,  F, false),
+      TV(F, HF, HF, HF, devinfo.ver >= 20),
+      TV(HF, F, HF, HF, devinfo.ver >= 20),
+      TV(F, F, F, HF, false),
+      TV(F, F, HF, F, false),
 
-      TV( F,  F, BF, BF, true),
+      TV(F, F, BF, BF, true),
       TV(BF, BF, BF, BF, devinfo.ver >= 20),
-      TV(BF,  F, BF, BF, devinfo.ver >= 20),
-      TV( F, BF, BF, BF, devinfo.ver >= 20),
+      TV(BF, F, BF, BF, devinfo.ver >= 20),
+      TV(F, BF, BF, BF, devinfo.ver >= 20),
 
       TV(DF, DF, DF, DF, false),
-      TV(DF, DF, DF,  F, false),
-      TV(DF, DF,  F, DF, false),
-      TV(DF,  F, DF, DF, false),
+      TV(DF, DF, DF, F, false),
+      TV(DF, DF, F, DF, false),
+      TV(DF, F, DF, DF, false),
       TV(DF, DF, DF, HF, false),
       TV(DF, DF, HF, DF, false),
       TV(DF, HF, DF, DF, false),
@@ -3234,28 +3296,28 @@ TEST_P(validation_test, dpas_types)
       TV(UQ, UQ, UB, UW, false),
       TV(UQ, UQ, UW, UB, false),
 
-      TV( D,  D,  B,  B, true),
-      TV( D,  D,  B, UB, true),
-      TV( D,  D, UB,  B, true),
-      TV( D, UD,  B,  B, true),
+      TV(D, D, B, B, true),
+      TV(D, D, B, UB, true),
+      TV(D, D, UB, B, true),
+      TV(D, UD, B, B, true),
 
-      TV( D,  D,  B,  D, false),
-      TV( D,  D,  D,  B, false),
-      TV( D,  D,  B,  W, false),
-      TV( D,  D,  W,  B, false),
+      TV(D, D, B, D, false),
+      TV(D, D, D, B, false),
+      TV(D, D, B, W, false),
+      TV(D, D, W, B, false),
 
-      TV( D,  B,  B,  B, false),
-      TV( D,  W,  B,  B, false),
+      TV(D, B, B, B, false),
+      TV(D, W, B, B, false),
 
-      TV( Q,  Q,  B,  B, false),
-      TV( Q,  Q,  B,  Q, false),
-      TV( Q,  Q,  Q,  B, false),
-      TV( Q,  Q,  B,  W, false),
-      TV( Q,  Q,  W,  B, false),
+      TV(Q, Q, B, B, false),
+      TV(Q, Q, B, Q, false),
+      TV(Q, Q, Q, B, false),
+      TV(Q, Q, B, W, false),
+      TV(Q, Q, W, B, false),
 
-      TV(UD, UD, UB,  B, false),
-      TV(UD, UD,  B, UB, false),
-      TV(UD,  D, UB, UB, false),
+      TV(UD, UD, UB, B, false),
+      TV(UD, UD, B, UB, false),
+      TV(UD, D, UB, UB, false),
    };
 
 #undef TV
@@ -3282,7 +3344,7 @@ TEST_P(validation_test, dpas_types)
       brw_DPAS(p,
                BRW_SYSTOLIC_DEPTH_8,
                8,
-               retype(brw_vec8_grf(0, 0),  t.dst_type),
+               retype(brw_vec8_grf(0, 0), t.dst_type),
                retype(brw_vec8_grf(16, 0), t.src0_type),
                retype(brw_vec8_grf(32, 0), t.src1_type),
                retype(brw_vec8_grf(48, 0), t.src2_type));
@@ -3309,8 +3371,10 @@ TEST_P(validation_test, dpas_src_subreg_nr)
    if (!devinfo.has_systolic)
       return;
 
-#define TV(dt, od, t0, o0, t1, o1, o2, r) \
-   { BRW_TYPE_ ## dt, od, BRW_TYPE_ ## t0, o0, BRW_TYPE_ ## t1, o1, o2, r }
+#define TV(dt, od, t0, o0, t1, o1, o2, r)                            \
+   {                                                                 \
+      BRW_TYPE_##dt, od, BRW_TYPE_##t0, o0, BRW_TYPE_##t1, o1, o2, r \
+   }
 
    static const struct {
       brw_reg_type dst_type;
@@ -3322,69 +3386,69 @@ TEST_P(validation_test, dpas_src_subreg_nr)
       unsigned src2_subnr;
       bool expected_result;
    } test_vectors[] = {
-      TV( F,  0,  F,  0, HF,  0,  0, true),
-      TV( D,  0,  D,  0,  B,  0,  0, true),
-      TV( D,  0,  D,  0, UB,  0,  0, true),
-      TV( D,  0, UD,  0,  B,  0,  0, true),
+      TV(F, 0, F, 0, HF, 0, 0, true),
+      TV(D, 0, D, 0, B, 0, 0, true),
+      TV(D, 0, D, 0, UB, 0, 0, true),
+      TV(D, 0, UD, 0, B, 0, 0, true),
 
-      TV( F,  1,  F,  0, HF,  0,  0, false),
-      TV( F,  2,  F,  0, HF,  0,  0, false),
-      TV( F,  3,  F,  0, HF,  0,  0, false),
-      TV( F,  4,  F,  0, HF,  0,  0, false),
-      TV( F,  5,  F,  0, HF,  0,  0, false),
-      TV( F,  6,  F,  0, HF,  0,  0, false),
-      TV( F,  7,  F,  0, HF,  0,  0, false),
+      TV(F, 1, F, 0, HF, 0, 0, false),
+      TV(F, 2, F, 0, HF, 0, 0, false),
+      TV(F, 3, F, 0, HF, 0, 0, false),
+      TV(F, 4, F, 0, HF, 0, 0, false),
+      TV(F, 5, F, 0, HF, 0, 0, false),
+      TV(F, 6, F, 0, HF, 0, 0, false),
+      TV(F, 7, F, 0, HF, 0, 0, false),
 
-      TV( F,  0,  F,  1, HF,  0,  0, false),
-      TV( F,  0,  F,  2, HF,  0,  0, false),
-      TV( F,  0,  F,  3, HF,  0,  0, false),
-      TV( F,  0,  F,  4, HF,  0,  0, false),
-      TV( F,  0,  F,  5, HF,  0,  0, false),
-      TV( F,  0,  F,  6, HF,  0,  0, false),
-      TV( F,  0,  F,  7, HF,  0,  0, false),
+      TV(F, 0, F, 1, HF, 0, 0, false),
+      TV(F, 0, F, 2, HF, 0, 0, false),
+      TV(F, 0, F, 3, HF, 0, 0, false),
+      TV(F, 0, F, 4, HF, 0, 0, false),
+      TV(F, 0, F, 5, HF, 0, 0, false),
+      TV(F, 0, F, 6, HF, 0, 0, false),
+      TV(F, 0, F, 7, HF, 0, 0, false),
 
-      TV( F,  0,  F,  0, HF,  1,  0, false),
-      TV( F,  0,  F,  0, HF,  2,  0, false),
-      TV( F,  0,  F,  0, HF,  3,  0, false),
-      TV( F,  0,  F,  0, HF,  4,  0, false),
-      TV( F,  0,  F,  0, HF,  5,  0, false),
-      TV( F,  0,  F,  0, HF,  6,  0, false),
-      TV( F,  0,  F,  0, HF,  7,  0, false),
-      TV( F,  0,  F,  0, HF,  8,  0, false),
-      TV( F,  0,  F,  0, HF,  9,  0, false),
-      TV( F,  0,  F,  0, HF, 10,  0, false),
-      TV( F,  0,  F,  0, HF, 11,  0, false),
-      TV( F,  0,  F,  0, HF, 12,  0, false),
-      TV( F,  0,  F,  0, HF, 13,  0, false),
-      TV( F,  0,  F,  0, HF, 14,  0, false),
-      TV( F,  0,  F,  0, HF, 15,  0, false),
+      TV(F, 0, F, 0, HF, 1, 0, false),
+      TV(F, 0, F, 0, HF, 2, 0, false),
+      TV(F, 0, F, 0, HF, 3, 0, false),
+      TV(F, 0, F, 0, HF, 4, 0, false),
+      TV(F, 0, F, 0, HF, 5, 0, false),
+      TV(F, 0, F, 0, HF, 6, 0, false),
+      TV(F, 0, F, 0, HF, 7, 0, false),
+      TV(F, 0, F, 0, HF, 8, 0, false),
+      TV(F, 0, F, 0, HF, 9, 0, false),
+      TV(F, 0, F, 0, HF, 10, 0, false),
+      TV(F, 0, F, 0, HF, 11, 0, false),
+      TV(F, 0, F, 0, HF, 12, 0, false),
+      TV(F, 0, F, 0, HF, 13, 0, false),
+      TV(F, 0, F, 0, HF, 14, 0, false),
+      TV(F, 0, F, 0, HF, 15, 0, false),
 
-      TV( F,  0,  F,  0, HF,  0,  1, false),
-      TV( F,  0,  F,  0, HF,  0,  2, false),
-      TV( F,  0,  F,  0, HF,  0,  3, false),
-      TV( F,  0,  F,  0, HF,  0,  4, false),
-      TV( F,  0,  F,  0, HF,  0,  5, false),
-      TV( F,  0,  F,  0, HF,  0,  6, false),
-      TV( F,  0,  F,  0, HF,  0,  7, false),
-      TV( F,  0,  F,  0, HF,  0,  8, false),
-      TV( F,  0,  F,  0, HF,  0,  9, false),
-      TV( F,  0,  F,  0, HF,  0, 10, false),
-      TV( F,  0,  F,  0, HF,  0, 11, false),
-      TV( F,  0,  F,  0, HF,  0, 12, false),
-      TV( F,  0,  F,  0, HF,  0, 13, false),
-      TV( F,  0,  F,  0, HF,  0, 14, false),
-      TV( F,  0,  F,  0, HF,  0, 15, false),
+      TV(F, 0, F, 0, HF, 0, 1, false),
+      TV(F, 0, F, 0, HF, 0, 2, false),
+      TV(F, 0, F, 0, HF, 0, 3, false),
+      TV(F, 0, F, 0, HF, 0, 4, false),
+      TV(F, 0, F, 0, HF, 0, 5, false),
+      TV(F, 0, F, 0, HF, 0, 6, false),
+      TV(F, 0, F, 0, HF, 0, 7, false),
+      TV(F, 0, F, 0, HF, 0, 8, false),
+      TV(F, 0, F, 0, HF, 0, 9, false),
+      TV(F, 0, F, 0, HF, 0, 10, false),
+      TV(F, 0, F, 0, HF, 0, 11, false),
+      TV(F, 0, F, 0, HF, 0, 12, false),
+      TV(F, 0, F, 0, HF, 0, 13, false),
+      TV(F, 0, F, 0, HF, 0, 14, false),
+      TV(F, 0, F, 0, HF, 0, 15, false),
 
       /* These meet the requirements, but they specify a subnr that is part of
        * the next register. It is currently not possible to specify a subnr of
        * 32 for the B and UB values because brw_reg::subnr is only 5 bits.
        */
-      TV( F, 16,  F,  0, HF,  0,  0, false),
-      TV( F,  0,  F, 16, HF,  0,  0, false),
-      TV( F,  0,  F,  0, HF,  0, 16, false),
+      TV(F, 16, F, 0, HF, 0, 0, false),
+      TV(F, 0, F, 16, HF, 0, 0, false),
+      TV(F, 0, F, 0, HF, 0, 16, false),
 
-      TV( D, 16,  D,  0,  B,  0,  0, false),
-      TV( D,  0,  D, 16,  B,  0,  0, false),
+      TV(D, 16, D, 0, B, 0, 0, false),
+      TV(D, 0, D, 16, B, 0, 0, false),
    };
 
 #undef TV
@@ -3394,7 +3458,7 @@ TEST_P(validation_test, dpas_src_subreg_nr)
 
    for (unsigned i = 0; i < ARRAY_SIZE(test_vectors); i++) {
       struct brw_reg dst =
-         retype(brw_vec8_grf( 0, 0), test_vectors[i].dst_type);
+         retype(brw_vec8_grf(0, 0), test_vectors[i].dst_type);
       struct brw_reg src0 =
          retype(brw_vec8_grf(16, 0), test_vectors[i].src0_type);
       struct brw_reg src1 =
@@ -3413,8 +3477,7 @@ TEST_P(validation_test, dpas_src_subreg_nr)
 
       brw_DPAS(p, BRW_SYSTOLIC_DEPTH_8, 8, dst, src0, src1, src2);
 
-      EXPECT_EQ(test_vectors[i].expected_result, validate(p)) <<
-         "test vector index = " << i;
+      EXPECT_EQ(test_vectors[i].expected_result, validate(p)) << "test vector index = " << i;
 
       clear_instructions(p);
    }
@@ -3431,115 +3494,121 @@ TEST_P(validation_test, xe2_register_region_special_restrictions_for_src0_and_sr
 
    const unsigned V = 0xF;
 
-#define DST(t, s, h)             { BRW_TYPE_ ## t, s, h }
-#define SRC(t, s, v, w, h, ...)  { BRW_TYPE_ ## t, s, v, w, h, __VA_ARGS__ }
+#define DST(t, s, h)     \
+   {                     \
+      BRW_TYPE_##t, s, h \
+   }
+#define SRC(t, s, v, w, h, ...)             \
+   {                                        \
+      BRW_TYPE_##t, s, v, w, h, __VA_ARGS__ \
+   }
 #define INDIRECT true
 
    static const struct {
       struct {
          brw_reg_type type;
-         unsigned     subnr;
-         unsigned     h;
+         unsigned subnr;
+         unsigned h;
       } dst;
 
       struct {
          brw_reg_type type;
-         unsigned     subnr;
-         unsigned     v;
-         unsigned     w;
-         unsigned     h;
-         bool         indirect;
+         unsigned subnr;
+         unsigned v;
+         unsigned w;
+         unsigned h;
+         bool indirect;
       } src0, src1;
 
-      bool         expected_result;
+      bool expected_result;
    } test_vectors[] = {
       /* Source 0.  One element per dword channel. */
-      { DST( D, 0, 1 ), SRC( D, 0,  1,1,0 ),  SRC( D, 0, 1,1,0 ), true },
-      { DST( D, 0, 1 ), SRC( W, 0,  1,1,0 ),  SRC( D, 0, 1,1,0 ), true },
-      { DST( D, 0, 1 ), SRC( B, 0,  1,1,0 ),  SRC( D, 0, 1,1,0 ), true },
+      {DST(D, 0, 1), SRC(D, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
+      {DST(D, 0, 1), SRC(W, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
+      {DST(D, 0, 1), SRC(B, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
 
-      { DST( W, 0, 2 ), SRC( D, 0,  1,1,0 ),  SRC( D, 0, 1,1,0 ), true },
-      { DST( W, 0, 2 ), SRC( W, 0,  1,1,0 ),  SRC( D, 0, 1,1,0 ), true },
-      { DST( W, 0, 2 ), SRC( B, 0,  1,1,0 ),  SRC( D, 0, 1,1,0 ), true },
+      {DST(W, 0, 2), SRC(D, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
+      {DST(W, 0, 2), SRC(W, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
+      {DST(W, 0, 2), SRC(B, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
 
-      { DST( B, 0, 4 ), SRC( D, 0,  1,1,0 ),  SRC( D, 0, 1,1,0 ), true },
-      { DST( B, 0, 4 ), SRC( W, 0,  1,1,0 ),  SRC( D, 0, 1,1,0 ), true },
-      { DST( B, 0, 4 ), SRC( B, 0,  1,1,0 ),  SRC( D, 0, 1,1,0 ), true },
+      {DST(B, 0, 4), SRC(D, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
+      {DST(B, 0, 4), SRC(W, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
+      {DST(B, 0, 4), SRC(B, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
 
-      { DST( D, 0, 1 ), SRC( D, 0,  V,8,1, INDIRECT ),  SRC( D, 0, 1,1,0 ), true },
-      { DST( D, 0, 1 ), SRC( D, 0,  V,1,0, INDIRECT ),  SRC( D, 0, 1,1,0 ), true },
+      {DST(D, 0, 1), SRC(D, 0, V, 8, 1, INDIRECT), SRC(D, 0, 1, 1, 0), true},
+      {DST(D, 0, 1), SRC(D, 0, V, 1, 0, INDIRECT), SRC(D, 0, 1, 1, 0), true},
 
       /* Source 0.  Uniform stride W->W cases. */
-      { DST( W, 1, 1 ), SRC( W, 0,  1,1,0 ),  SRC( W, 0, 1,1,0 ), true },
-      { DST( W, 1, 1 ), SRC( W, 2,  1,1,0 ),  SRC( W, 0, 1,1,0 ), true },
-      { DST( W, 1, 1 ), SRC( W, 0,  2,1,0 ),  SRC( W, 0, 1,1,0 ), false },
-      { DST( W, 1, 1 ), SRC( W, 2,  2,1,0 ),  SRC( W, 0, 1,1,0 ), true },
-      { DST( W, 1, 1 ), SRC( W, 0,  4,1,0 ),  SRC( W, 0, 1,1,0 ), false },
-      { DST( W, 1, 1 ), SRC( W, 2,  4,1,0 ),  SRC( W, 0, 1,1,0 ), false },
+      {DST(W, 1, 1), SRC(W, 0, 1, 1, 0), SRC(W, 0, 1, 1, 0), true},
+      {DST(W, 1, 1), SRC(W, 2, 1, 1, 0), SRC(W, 0, 1, 1, 0), true},
+      {DST(W, 1, 1), SRC(W, 0, 2, 1, 0), SRC(W, 0, 1, 1, 0), false},
+      {DST(W, 1, 1), SRC(W, 2, 2, 1, 0), SRC(W, 0, 1, 1, 0), true},
+      {DST(W, 1, 1), SRC(W, 0, 4, 1, 0), SRC(W, 0, 1, 1, 0), false},
+      {DST(W, 1, 1), SRC(W, 2, 4, 1, 0), SRC(W, 0, 1, 1, 0), false},
 
       /* Source 0.  Dword aligned W->W cases. */
-      { DST( W, 2, 1 ), SRC( W, 0,  8,4,1 ),   SRC( W, 0, 1,1,0 ), true },
-      { DST( W, 2, 1 ), SRC( W, 4,  8,4,1 ),   SRC( W, 0, 1,1,0 ), true },
-      { DST( W, 2, 1 ), SRC( W, 0,  8,4,2 ),   SRC( W, 0, 1,1,0 ), false },
-      { DST( W, 2, 1 ), SRC( W, 4,  8,4,2 ),   SRC( W, 0, 1,1,0 ), true },
-      { DST( W, 2, 1 ), SRC( W, 0,  16,2,4 ),  SRC( W, 0, 1,1,0 ), false },
-      { DST( W, 2, 1 ), SRC( W, 4,  16,2,4 ),  SRC( W, 0, 1,1,0 ), false },
+      {DST(W, 2, 1), SRC(W, 0, 8, 4, 1), SRC(W, 0, 1, 1, 0), true},
+      {DST(W, 2, 1), SRC(W, 4, 8, 4, 1), SRC(W, 0, 1, 1, 0), true},
+      {DST(W, 2, 1), SRC(W, 0, 8, 4, 2), SRC(W, 0, 1, 1, 0), false},
+      {DST(W, 2, 1), SRC(W, 4, 8, 4, 2), SRC(W, 0, 1, 1, 0), true},
+      {DST(W, 2, 1), SRC(W, 0, 16, 2, 4), SRC(W, 0, 1, 1, 0), false},
+      {DST(W, 2, 1), SRC(W, 4, 16, 2, 4), SRC(W, 0, 1, 1, 0), false},
 
       /* Source 0. Uniform stride W->B cases. */
-      { DST( B, 2, 2 ), SRC( W, 0,  1,1,0),  SRC( W, 0, 1,1,0 ), true },
-      { DST( B, 2, 2 ), SRC( W, 1,  1,1,0),  SRC( W, 0, 1,1,0 ), true },
-      { DST( B, 2, 2 ), SRC( W, 0,  2,1,0),  SRC( W, 0, 1,1,0 ), false },
-      { DST( B, 2, 2 ), SRC( W, 1,  2,1,0),  SRC( W, 0, 1,1,0 ), false },
-      { DST( B, 2, 2 ), SRC( W, 0,  4,1,0),  SRC( W, 0, 1,1,0 ), false },
-      { DST( B, 2, 2 ), SRC( W, 1,  4,1,0),  SRC( W, 0, 1,1,0 ), false },
+      {DST(B, 2, 2), SRC(W, 0, 1, 1, 0), SRC(W, 0, 1, 1, 0), true},
+      {DST(B, 2, 2), SRC(W, 1, 1, 1, 0), SRC(W, 0, 1, 1, 0), true},
+      {DST(B, 2, 2), SRC(W, 0, 2, 1, 0), SRC(W, 0, 1, 1, 0), false},
+      {DST(B, 2, 2), SRC(W, 1, 2, 1, 0), SRC(W, 0, 1, 1, 0), false},
+      {DST(B, 2, 2), SRC(W, 0, 4, 1, 0), SRC(W, 0, 1, 1, 0), false},
+      {DST(B, 2, 2), SRC(W, 1, 4, 1, 0), SRC(W, 0, 1, 1, 0), false},
 
       /* Source 0.  Dword aligned W->B cases. */
-      { DST( B, 4, 2 ), SRC( W, 0,  8,4,1 ),   SRC( W, 0, 1,1,0 ), true },
-      { DST( B, 4, 2 ), SRC( W, 2,  8,4,1 ),   SRC( W, 0, 1,1,0 ), true },
-      { DST( B, 4, 2 ), SRC( W, 0,  8,4,2 ),   SRC( W, 0, 1,1,0 ), false },
-      { DST( B, 4, 2 ), SRC( W, 2,  8,4,2 ),   SRC( W, 0, 1,1,0 ), false },
-      { DST( B, 4, 2 ), SRC( W, 0,  16,2,4 ),  SRC( W, 0, 1,1,0 ), false },
-      { DST( B, 4, 2 ), SRC( W, 2,  16,2,4 ),  SRC( W, 0, 1,1,0 ), false },
+      {DST(B, 4, 2), SRC(W, 0, 8, 4, 1), SRC(W, 0, 1, 1, 0), true},
+      {DST(B, 4, 2), SRC(W, 2, 8, 4, 1), SRC(W, 0, 1, 1, 0), true},
+      {DST(B, 4, 2), SRC(W, 0, 8, 4, 2), SRC(W, 0, 1, 1, 0), false},
+      {DST(B, 4, 2), SRC(W, 2, 8, 4, 2), SRC(W, 0, 1, 1, 0), false},
+      {DST(B, 4, 2), SRC(W, 0, 16, 2, 4), SRC(W, 0, 1, 1, 0), false},
+      {DST(B, 4, 2), SRC(W, 2, 16, 2, 4), SRC(W, 0, 1, 1, 0), false},
 
       /* TODO: Add B->W and B->B cases. */
 
       /* Source 1.  One element per dword channel. */
-      { DST( D, 0, 1 ),  SRC( D, 0, 1,1,0 ),  SRC( D, 0,  1,1,0 ), true },
-      { DST( D, 0, 1 ),  SRC( D, 0, 1,1,0 ),  SRC( W, 0,  1,1,0 ), true },
-      { DST( W, 0, 2 ),  SRC( D, 0, 1,1,0 ),  SRC( D, 0,  1,1,0 ), true },
-      { DST( W, 0, 2 ),  SRC( D, 0, 1,1,0 ),  SRC( W, 0,  1,1,0 ), true },
+      {DST(D, 0, 1), SRC(D, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
+      {DST(D, 0, 1), SRC(D, 0, 1, 1, 0), SRC(W, 0, 1, 1, 0), true},
+      {DST(W, 0, 2), SRC(D, 0, 1, 1, 0), SRC(D, 0, 1, 1, 0), true},
+      {DST(W, 0, 2), SRC(D, 0, 1, 1, 0), SRC(W, 0, 1, 1, 0), true},
 
       /* Source 1.  Uniform stride W->W cases. */
-      { DST( W, 1, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 0,  1,1,0 ), true },
-      { DST( W, 1, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 2,  1,1,0 ), true },
-      { DST( W, 1, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 0,  2,1,0 ), false },
-      { DST( W, 1, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 2,  2,1,0 ), true },
-      { DST( W, 1, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 0,  4,1,0 ), false },
-      { DST( W, 1, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 2,  4,1,0 ), false },
+      {DST(W, 1, 1), SRC(W, 0, 1, 1, 0), SRC(W, 0, 1, 1, 0), true},
+      {DST(W, 1, 1), SRC(W, 0, 1, 1, 0), SRC(W, 2, 1, 1, 0), true},
+      {DST(W, 1, 1), SRC(W, 0, 1, 1, 0), SRC(W, 0, 2, 1, 0), false},
+      {DST(W, 1, 1), SRC(W, 0, 1, 1, 0), SRC(W, 2, 2, 1, 0), true},
+      {DST(W, 1, 1), SRC(W, 0, 1, 1, 0), SRC(W, 0, 4, 1, 0), false},
+      {DST(W, 1, 1), SRC(W, 0, 1, 1, 0), SRC(W, 2, 4, 1, 0), false},
 
       /* Source 1.  Dword aligned W->W cases. */
-      { DST( W, 2, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 0,  8,4,1 ),  true },
-      { DST( W, 2, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 4,  8,4,1 ),  true },
-      { DST( W, 2, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 0,  8,4,2 ),  false },
-      { DST( W, 2, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 4,  8,4,2 ),  true },
-      { DST( W, 2, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 0,  16,2,4 ), false },
-      { DST( W, 2, 1 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 4,  16,2,4 ), false },
+      {DST(W, 2, 1), SRC(W, 0, 1, 1, 0), SRC(W, 0, 8, 4, 1), true},
+      {DST(W, 2, 1), SRC(W, 0, 1, 1, 0), SRC(W, 4, 8, 4, 1), true},
+      {DST(W, 2, 1), SRC(W, 0, 1, 1, 0), SRC(W, 0, 8, 4, 2), false},
+      {DST(W, 2, 1), SRC(W, 0, 1, 1, 0), SRC(W, 4, 8, 4, 2), true},
+      {DST(W, 2, 1), SRC(W, 0, 1, 1, 0), SRC(W, 0, 16, 2, 4), false},
+      {DST(W, 2, 1), SRC(W, 0, 1, 1, 0), SRC(W, 4, 16, 2, 4), false},
 
       /* Source 1. Uniform stride W->B cases. */
-      { DST( B, 2, 2 ),  SRC( B, 0, 1,1,0 ),  SRC( W, 0,  1,1,0), true },
-      { DST( B, 2, 2 ),  SRC( B, 0, 1,1,0 ),  SRC( W, 1,  1,1,0), true },
-      { DST( B, 2, 2 ),  SRC( B, 0, 1,1,0 ),  SRC( W, 0,  2,1,0), false },
-      { DST( B, 2, 2 ),  SRC( B, 0, 1,1,0 ),  SRC( W, 1,  2,1,0), false },
-      { DST( B, 2, 2 ),  SRC( B, 0, 1,1,0 ),  SRC( W, 0,  4,1,0), false },
-      { DST( B, 2, 2 ),  SRC( B, 0, 1,1,0 ),  SRC( W, 1,  4,1,0), false },
+      {DST(B, 2, 2), SRC(B, 0, 1, 1, 0), SRC(W, 0, 1, 1, 0), true},
+      {DST(B, 2, 2), SRC(B, 0, 1, 1, 0), SRC(W, 1, 1, 1, 0), true},
+      {DST(B, 2, 2), SRC(B, 0, 1, 1, 0), SRC(W, 0, 2, 1, 0), false},
+      {DST(B, 2, 2), SRC(B, 0, 1, 1, 0), SRC(W, 1, 2, 1, 0), false},
+      {DST(B, 2, 2), SRC(B, 0, 1, 1, 0), SRC(W, 0, 4, 1, 0), false},
+      {DST(B, 2, 2), SRC(B, 0, 1, 1, 0), SRC(W, 1, 4, 1, 0), false},
 
       /* Source 1.  Dword aligned W->B cases. */
-      { DST( B, 4, 2 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 0,  8,4,1 ),  true },
-      { DST( B, 4, 2 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 2,  8,4,1 ),  true },
-      { DST( B, 4, 2 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 0,  8,4,2 ),  false },
-      { DST( B, 4, 2 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 2,  8,4,2 ),  false },
-      { DST( B, 4, 2 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 0,  16,2,4 ), false },
-      { DST( B, 4, 2 ),  SRC( W, 0, 1,1,0 ),  SRC( W, 2,  16,2,4 ), false },
+      {DST(B, 4, 2), SRC(W, 0, 1, 1, 0), SRC(W, 0, 8, 4, 1), true},
+      {DST(B, 4, 2), SRC(W, 0, 1, 1, 0), SRC(W, 2, 8, 4, 1), true},
+      {DST(B, 4, 2), SRC(W, 0, 1, 1, 0), SRC(W, 0, 8, 4, 2), false},
+      {DST(B, 4, 2), SRC(W, 0, 1, 1, 0), SRC(W, 2, 8, 4, 2), false},
+      {DST(B, 4, 2), SRC(W, 0, 1, 1, 0), SRC(W, 0, 16, 2, 4), false},
+      {DST(B, 4, 2), SRC(W, 0, 1, 1, 0), SRC(W, 2, 16, 2, 4), false},
    };
 
 #undef DST
@@ -3593,8 +3662,7 @@ TEST_P(validation_test, xe2_register_region_special_restrictions_for_src0_and_sr
 
       brw_ADD(p, dst, src0, src1);
 
-      EXPECT_EQ(test_vectors[i].expected_result, validate(p)) <<
-         "test vector index = " << i;
+      EXPECT_EQ(test_vectors[i].expected_result, validate(p)) << "test vector index = " << i;
 
       clear_instructions(p);
    }
@@ -3626,7 +3694,7 @@ brw_s0_with_region(enum brw_reg_type type, unsigned subnr, unsigned v, unsigned 
                        0,
                        type,
                        cvt(v),
-                       cvt(w)-1,
+                       cvt(w) - 1,
                        cvt(h),
                        BRW_SWIZZLE_XYZW,
                        WRITEMASK_XYZW);
@@ -3642,7 +3710,7 @@ brw_grf(enum brw_reg_type type, unsigned nr, unsigned subnr, unsigned v, unsigne
                        0,
                        type,
                        cvt(v),
-                       cvt(w)-1,
+                       cvt(w) - 1,
                        cvt(h),
                        BRW_SWIZZLE_XYZW,
                        WRITEMASK_XYZW);
@@ -3668,63 +3736,63 @@ TEST_P(validation_test, scalar_register_restrictions)
    };
 
    static const struct test tests[] = {
-      { BRW_OPCODE_MOV,  8, {}, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 1,1,0), {}, true },
+      {BRW_OPCODE_MOV, 8, {}, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 1, 1, 0), {}, true},
 
       /* When destination, opcode must be MOV. */
-      { BRW_OPCODE_NOT,  8, {}, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 1,1,0), {}, false },
-      { BRW_OPCODE_ADD,  8, {}, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 1,1,0), brw_imm_ud(1), false },
+      {BRW_OPCODE_NOT, 8, {}, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 1, 1, 0), {}, false},
+      {BRW_OPCODE_ADD, 8, {}, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 1, 1, 0), brw_imm_ud(1), false},
 
       /* Source and destination types must match. */
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UQ, 0), brw_imm_uq(0x000036161836341E), {}, true },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UQ, 0), brw_imm_ud(0x1836341E),         {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UQ, 0), brw_imm_uw(0x341E),             {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UD, 0), brw_imm_uq(0x000036161836341E), {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UD, 0), brw_imm_ud(0x1836341E),         {}, true },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UD, 0), brw_imm_uw(0x341E),             {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UW, 0), brw_imm_uq(0x000036161836341E), {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UW, 0), brw_imm_ud(0x1836341E),         {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UW, 0), brw_imm_uw(0x341E),             {}, true  },
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UQ, 0), brw_imm_uq(0x000036161836341E), {}, true},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UQ, 0), brw_imm_ud(0x1836341E), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UQ, 0), brw_imm_uw(0x341E), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UD, 0), brw_imm_uq(0x000036161836341E), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UD, 0), brw_imm_ud(0x1836341E), {}, true},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UD, 0), brw_imm_uw(0x341E), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UW, 0), brw_imm_uq(0x000036161836341E), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UW, 0), brw_imm_ud(0x1836341E), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UW, 0), brw_imm_uw(0x341E), {}, true},
 
       /* When destination, must be integers of size 16, 32 or 64. */
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_B, 0),  brw_grf(BRW_TYPE_B,  1, 0, 0,1,0), {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UB, 0), brw_grf(BRW_TYPE_UB, 1, 0, 0,1,0), {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_W, 0),  brw_grf(BRW_TYPE_W,  1, 0, 0,1,0), {}, true },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UW, 0), brw_grf(BRW_TYPE_UW, 1, 0, 0,1,0), {}, true },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_D, 0),  brw_grf(BRW_TYPE_D,  1, 0, 0,1,0), {}, true },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 0,1,0), {}, true },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_Q, 0),  brw_grf(BRW_TYPE_Q,  1, 0, 0,1,0), {}, true },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UQ, 0), brw_grf(BRW_TYPE_UQ, 1, 0, 0,1,0), {}, true },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_F, 0),  brw_grf(BRW_TYPE_F,  1, 0, 0,1,0), {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_HF, 0), brw_grf(BRW_TYPE_HF, 1, 0, 0,1,0), {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_DF, 0), brw_grf(BRW_TYPE_DF, 1, 0, 0,1,0), {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_V, 0),  brw_grf(BRW_TYPE_V,  1, 0, 0,1,0), {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UV, 0), brw_grf(BRW_TYPE_UV, 1, 0, 0,1,0), {}, false },
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_VF, 0), brw_grf(BRW_TYPE_VF, 1, 0, 0,1,0), {}, false },
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_B, 0), brw_grf(BRW_TYPE_B, 1, 0, 0, 1, 0), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UB, 0), brw_grf(BRW_TYPE_UB, 1, 0, 0, 1, 0), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_W, 0), brw_grf(BRW_TYPE_W, 1, 0, 0, 1, 0), {}, true},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UW, 0), brw_grf(BRW_TYPE_UW, 1, 0, 0, 1, 0), {}, true},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_D, 0), brw_grf(BRW_TYPE_D, 1, 0, 0, 1, 0), {}, true},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 0, 1, 0), {}, true},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_Q, 0), brw_grf(BRW_TYPE_Q, 1, 0, 0, 1, 0), {}, true},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UQ, 0), brw_grf(BRW_TYPE_UQ, 1, 0, 0, 1, 0), {}, true},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_F, 0), brw_grf(BRW_TYPE_F, 1, 0, 0, 1, 0), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_HF, 0), brw_grf(BRW_TYPE_HF, 1, 0, 0, 1, 0), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_DF, 0), brw_grf(BRW_TYPE_DF, 1, 0, 0, 1, 0), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_V, 0), brw_grf(BRW_TYPE_V, 1, 0, 0, 1, 0), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UV, 0), brw_grf(BRW_TYPE_UV, 1, 0, 0, 1, 0), {}, false},
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_VF, 0), brw_grf(BRW_TYPE_VF, 1, 0, 0, 1, 0), {}, false},
 
       /* When destination with immediate source, execution size must be 1. */
-      { BRW_OPCODE_MOV,  8, {}, brw_s0(BRW_TYPE_UW, 0), brw_imm_uw(0x1234), {}, false },
+      {BRW_OPCODE_MOV, 8, {}, brw_s0(BRW_TYPE_UW, 0), brw_imm_uw(0x1234), {}, false},
 
       /* When destination with with immediate source, conditional modifier cannot be used. */
-      { BRW_OPCODE_MOV,  1, {.cmod = BRW_CONDITIONAL_Z}, brw_s0(BRW_TYPE_UW, 0), brw_imm_uw(0x341E),                {}, false  },
-      { BRW_OPCODE_MOV,  1, {.cmod = BRW_CONDITIONAL_Z}, brw_s0(BRW_TYPE_UW, 0), brw_grf(BRW_TYPE_UW, 1, 0, 0,1,0), {}, true },
+      {BRW_OPCODE_MOV, 1, {.cmod = BRW_CONDITIONAL_Z}, brw_s0(BRW_TYPE_UW, 0), brw_imm_uw(0x341E), {}, false},
+      {BRW_OPCODE_MOV, 1, {.cmod = BRW_CONDITIONAL_Z}, brw_s0(BRW_TYPE_UW, 0), brw_grf(BRW_TYPE_UW, 1, 0, 0, 1, 0), {}, true},
 
       /* When source is scalar, destination must not be scalar. */
-      { BRW_OPCODE_MOV,  1, {}, brw_s0(BRW_TYPE_UW, 0), brw_s0(BRW_TYPE_UW, 4), {}, false },
+      {BRW_OPCODE_MOV, 1, {}, brw_s0(BRW_TYPE_UW, 0), brw_s0(BRW_TYPE_UW, 4), {}, false},
 
       /* When source of MOV is scalar, it must be a broadcast. */
-      { BRW_OPCODE_MOV,  8, {}, brw_grf(BRW_TYPE_UW, 1, 0, 1,1,0), brw_s0_with_region(BRW_TYPE_UW, 0, 0,1,0), {}, true },
-      { BRW_OPCODE_MOV,  8, {}, brw_grf(BRW_TYPE_UW, 1, 0, 1,1,0), brw_s0_with_region(BRW_TYPE_UW, 0, 1,1,0), {}, false },
-      { BRW_OPCODE_MOV,  8, {}, brw_grf(BRW_TYPE_UW, 1, 0, 1,1,0), brw_s0_with_region(BRW_TYPE_UW, 0, 8,8,1), {}, false },
+      {BRW_OPCODE_MOV, 8, {}, brw_grf(BRW_TYPE_UW, 1, 0, 1, 1, 0), brw_s0_with_region(BRW_TYPE_UW, 0, 0, 1, 0), {}, true},
+      {BRW_OPCODE_MOV, 8, {}, brw_grf(BRW_TYPE_UW, 1, 0, 1, 1, 0), brw_s0_with_region(BRW_TYPE_UW, 0, 1, 1, 0), {}, false},
+      {BRW_OPCODE_MOV, 8, {}, brw_grf(BRW_TYPE_UW, 1, 0, 1, 1, 0), brw_s0_with_region(BRW_TYPE_UW, 0, 8, 8, 1), {}, false},
 
       /* When source 0 of SEND/SENDC is scalar, source 1 must be null. */
-      { BRW_OPCODE_SEND,  16, {}, null_ud, brw_s0(BRW_TYPE_UD, 0), null_ud, true },
-      { BRW_OPCODE_SENDC, 16, {}, null_ud, brw_s0(BRW_TYPE_UD, 0), null_ud, true },
-      { BRW_OPCODE_SEND,  16, {}, null_ud, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 0,1,0), false },
-      { BRW_OPCODE_SENDC, 16, {}, null_ud, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 0,1,0), false },
+      {BRW_OPCODE_SEND, 16, {}, null_ud, brw_s0(BRW_TYPE_UD, 0), null_ud, true},
+      {BRW_OPCODE_SENDC, 16, {}, null_ud, brw_s0(BRW_TYPE_UD, 0), null_ud, true},
+      {BRW_OPCODE_SEND, 16, {}, null_ud, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 0, 1, 0), false},
+      {BRW_OPCODE_SENDC, 16, {}, null_ud, brw_s0(BRW_TYPE_UD, 0), brw_grf(BRW_TYPE_UD, 1, 0, 0, 1, 0), false},
 
       /* When source is a scalar register, it must be on source 0. */
-      { BRW_OPCODE_SEND,  16, {}, null_ud, brw_grf(BRW_TYPE_UD, 0, 0, 0,1,0), brw_grf(BRW_TYPE_UD, 2, 0, 0,1,0), true },
-      { BRW_OPCODE_SEND,  16, {}, null_ud, brw_grf(BRW_TYPE_UD, 0, 0, 0,1,0), brw_s0(BRW_TYPE_UD, 0),            false },
+      {BRW_OPCODE_SEND, 16, {}, null_ud, brw_grf(BRW_TYPE_UD, 0, 0, 0, 1, 0), brw_grf(BRW_TYPE_UD, 2, 0, 0, 1, 0), true},
+      {BRW_OPCODE_SEND, 16, {}, null_ud, brw_grf(BRW_TYPE_UD, 0, 0, 0, 1, 0), brw_s0(BRW_TYPE_UD, 0), false},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(tests); i++) {
@@ -3755,8 +3823,7 @@ TEST_P(validation_test, scalar_register_restrictions)
       brw_eu_inst_set_exec_size(&devinfo, last_inst, cvt(t.exec_size) - 1);
       brw_eu_inst_set_cond_modifier(&devinfo, last_inst, t.opts.cmod);
 
-      EXPECT_EQ(t.expected_result, validate(p)) <<
-         "test vector index = " << i;
+      EXPECT_EQ(t.expected_result, validate(p)) << "test vector index = " << i;
 
       clear_instructions(p);
    }
@@ -3781,90 +3848,90 @@ TEST_P(validation_test, bfloat_restrictions)
    const char *PASS = nullptr;
 
    const struct test tests[] = {
-      { PASS,
-        BRW_OPCODE_MOV, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2,1,2),
-                           brw_grf(BRW_TYPE_F,  20, 0, 1,1,0) },
+      {PASS,
+       BRW_OPCODE_MOV, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2, 1, 2),
+       brw_grf(BRW_TYPE_F, 20, 0, 1, 1, 0)},
 
-      { "pure bfloat16 operands are not supported",
-        BRW_OPCODE_MOV, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2,1,2),
-                           brw_grf(BRW_TYPE_BF, 20, 0, 1,1,0) },
+      {"pure bfloat16 operands are not supported",
+       BRW_OPCODE_MOV, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2, 1, 2),
+       brw_grf(BRW_TYPE_BF, 20, 0, 1, 1, 0)},
 
-      { "Execution size must not be greater than",
-        BRW_OPCODE_MOV, 16 * reg_unit(&devinfo),
-                        brw_grf(BRW_TYPE_BF, 10, 0, 2,1,2),
-                        brw_grf(BRW_TYPE_F,  20, 0, 1,1,0) },
+      {"Execution size must not be greater than",
+       BRW_OPCODE_MOV, 16 * reg_unit(&devinfo),
+       brw_grf(BRW_TYPE_BF, 10, 0, 2, 1, 2),
+       brw_grf(BRW_TYPE_F, 20, 0, 1, 1, 0)},
 
-      { PASS,
-        BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2,1,2),
-                           brw_grf(BRW_TYPE_F,  20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_F,  30, 0, 1,1,0) },
+      {PASS,
+       BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2, 1, 2),
+       brw_grf(BRW_TYPE_F, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 30, 0, 1, 1, 0)},
 
-      { "pure bfloat16 operands are not supported",
-        BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2,1,2),
-                           brw_grf(BRW_TYPE_BF, 20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 30, 0, 1,1,0) },
+      {"pure bfloat16 operands are not supported",
+       BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2, 1, 2),
+       brw_grf(BRW_TYPE_BF, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 30, 0, 1, 1, 0)},
 
-      { "Broadcast of bfloat16 scalar is not supported",
-        BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2,1,2),
-                           brw_grf(BRW_TYPE_F,  20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 30, 0, 0,1,0) },
+      {"Broadcast of bfloat16 scalar is not supported",
+       BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2, 1, 2),
+       brw_grf(BRW_TYPE_F, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 30, 0, 0, 1, 0)},
 
-      { PASS,
-        BRW_OPCODE_MUL, 8, brw_grf(BRW_TYPE_BF, 10, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_F,  30, 0, 1,1,0) },
+      {PASS,
+       BRW_OPCODE_MUL, 8, brw_grf(BRW_TYPE_BF, 10, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 30, 0, 1, 1, 0)},
 
-      { "Bfloat16 not allowed in Src1 of 2-source instructions involving multiplier",
-        BRW_OPCODE_MUL, 8, brw_grf(BRW_TYPE_BF, 10, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_F,  20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 30, 0, 1,1,0) },
+      {"Bfloat16 not allowed in Src1 of 2-source instructions involving multiplier",
+       BRW_OPCODE_MUL, 8, brw_grf(BRW_TYPE_BF, 10, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 30, 0, 1, 1, 0)},
 
-      { PASS,
-        BRW_OPCODE_MAD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2,1,2),
-                           brw_grf(BRW_TYPE_BF, 20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 30, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_F,  40, 0, 1,1,0) },
+      {PASS,
+       BRW_OPCODE_MAD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2, 1, 2),
+       brw_grf(BRW_TYPE_BF, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 30, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 40, 0, 1, 1, 0)},
 
-      { "Bfloat16 not allowed in Src2 of 3-source instructions involving multiplier",
-        BRW_OPCODE_MAD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2,1,2),
-                           brw_grf(BRW_TYPE_BF, 20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_F,  30, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 40, 0, 1,1,0) },
+      {"Bfloat16 not allowed in Src2 of 3-source instructions involving multiplier",
+       BRW_OPCODE_MAD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 2, 1, 2),
+       brw_grf(BRW_TYPE_BF, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 30, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 40, 0, 1, 1, 0)},
 
-      { PASS,
-        BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 1, 2,1,2),
-                           brw_grf(BRW_TYPE_F,  20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_F,  30, 0, 1,1,0) },
+      {PASS,
+       BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 1, 2, 1, 2),
+       brw_grf(BRW_TYPE_F, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 30, 0, 1, 1, 0)},
 
-      { "Unpacked bfloat16 destination must have stride 2 and register offset 0 or 1",
-        BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 3, 2,1,2),
-                           brw_grf(BRW_TYPE_F,  20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_F,  30, 0, 1,1,0) },
+      {"Unpacked bfloat16 destination must have stride 2 and register offset 0 or 1",
+       BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 3, 2, 1, 2),
+       brw_grf(BRW_TYPE_F, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 30, 0, 1, 1, 0)},
 
-      { PASS,
-        BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 8 * reg_unit(&devinfo), 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_F,  30, 0, 1,1,0) },
+      {PASS,
+       BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 8 * reg_unit(&devinfo), 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 30, 0, 1, 1, 0)},
 
-      { "Packed bfloat16 destination must have register offset 0 or half of GRF register",
-        BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 1, 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 20, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_F,  30, 0, 1,1,0) },
+      {"Packed bfloat16 destination must have register offset 0 or half of GRF register",
+       BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 1, 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 20, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 30, 0, 1, 1, 0)},
 
-      { "Bfloat16 source must be packed",
-        BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 20, 0, 2,1,2),
-                           brw_grf(BRW_TYPE_F,  30, 0, 1,1,0) },
+      {"Bfloat16 source must be packed",
+       BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 20, 0, 2, 1, 2),
+       brw_grf(BRW_TYPE_F, 30, 0, 1, 1, 0)},
 
-      { PASS,
-        BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 20, 8 * reg_unit(&devinfo), 1,1,0),
-                           brw_grf(BRW_TYPE_F,  30, 0, 1,1,0) },
+      {PASS,
+       BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 20, 8 * reg_unit(&devinfo), 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 30, 0, 1, 1, 0)},
 
-      { "Bfloat16 source must have register offset 0 or half of GRF register",
-        BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 1,1,0),
-                           brw_grf(BRW_TYPE_BF, 20, 5, 1,1,0),
-                           brw_grf(BRW_TYPE_F,  30, 0, 1,1,0) },
+      {"Bfloat16 source must have register offset 0 or half of GRF register",
+       BRW_OPCODE_ADD, 8, brw_grf(BRW_TYPE_BF, 10, 0, 1, 1, 0),
+       brw_grf(BRW_TYPE_BF, 20, 5, 1, 1, 0),
+       brw_grf(BRW_TYPE_F, 30, 0, 1, 1, 0)},
    };
 
    for (unsigned i = 0; i < ARRAY_SIZE(tests); i++) {

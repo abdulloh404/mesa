@@ -35,8 +35,7 @@
  *   to which buffers).
  */
 
-__attribute__((format(printf, 1, 2)))
-static void
+__attribute__((format(printf, 1, 2))) static void
 sparse_debug(const char *format, ...)
 {
    if (!INTEL_DEBUG(DEBUG_SPARSE))
@@ -52,14 +51,14 @@ static void
 dump_anv_vm_bind(struct anv_device *device,
                  const struct anv_vm_bind *bind)
 {
-  sparse_debug("[%s] ", bind->op == ANV_VM_BIND ? " bind " : "unbind");
+   sparse_debug("[%s] ", bind->op == ANV_VM_BIND ? " bind " : "unbind");
 
    if (bind->bo)
       sparse_debug("bo:%04u ", bind->bo->gem_handle);
    else
       sparse_debug("bo:---- ");
-   sparse_debug("address:%016"PRIx64" size:%08"PRIx64" "
-                "mem_offset:%08"PRIx64"\n",
+   sparse_debug("address:%016" PRIx64 " size:%08" PRIx64 " "
+                "mem_offset:%08" PRIx64 "\n",
                 bind->address, bind->size, bind->bo_offset);
 }
 
@@ -87,10 +86,9 @@ dump_isl_surf(struct isl_surf *s)
 
    sparse_debug("isl_surf:\n");
 
-   const char *dim_s = s->dim == ISL_SURF_DIM_1D ? "1D" :
-                       s->dim == ISL_SURF_DIM_2D ? "2D" :
-                       s->dim == ISL_SURF_DIM_3D ? "3D" :
-                       "(ERROR)";
+   const char *dim_s = s->dim == ISL_SURF_DIM_1D ? "1D" : s->dim == ISL_SURF_DIM_2D ? "2D"
+                                                       : s->dim == ISL_SURF_DIM_3D  ? "3D"
+                                                                                    : "(ERROR)";
    sparse_debug("- dim: %s\n", dim_s);
    sparse_debug("- tiling: %d (%s)\n", s->tiling,
                 isl_tiling_to_name(s->tiling));
@@ -109,7 +107,7 @@ dump_isl_surf(struct isl_surf *s)
                 s->phys_level0_sa.d,
                 s->phys_level0_sa.a);
    sparse_debug("- levels: %d samples: %d\n", s->levels, s->samples);
-   sparse_debug("- size_B: %"PRIu64" alignment_B: %u\n",
+   sparse_debug("- size_B: %" PRIu64 " alignment_B: %u\n",
                 s->size_B, s->alignment_B);
    sparse_debug("- row_pitch_B: %u\n", s->row_pitch_B);
    sparse_debug("- array_pitch_el_rows: %u\n", s->array_pitch_el_rows);
@@ -139,7 +137,7 @@ static VkOffset3D
 vk_offset3d_px_to_el(const VkOffset3D offset_px,
                      const struct isl_format_layout *layout)
 {
-   return (VkOffset3D) {
+   return (VkOffset3D){
       .x = offset_px.x / layout->bw,
       .y = offset_px.y / layout->bh,
       .z = offset_px.z / layout->bd,
@@ -150,7 +148,7 @@ static VkOffset3D
 vk_offset3d_el_to_px(const VkOffset3D offset_el,
                      const struct isl_format_layout *layout)
 {
-   return (VkOffset3D) {
+   return (VkOffset3D){
       .x = offset_el.x * layout->bw,
       .y = offset_el.y * layout->bh,
       .z = offset_el.z * layout->bd,
@@ -161,7 +159,7 @@ static VkExtent3D
 vk_extent3d_px_to_el(const VkExtent3D extent_px,
                      const struct isl_format_layout *layout)
 {
-   return (VkExtent3D) {
+   return (VkExtent3D){
       .width = extent_px.width / layout->bw,
       .height = extent_px.height / layout->bh,
       .depth = extent_px.depth / layout->bd,
@@ -172,7 +170,7 @@ static VkExtent3D
 vk_extent3d_el_to_px(const VkExtent3D extent_el,
                      const struct isl_format_layout *layout)
 {
-   return (VkExtent3D) {
+   return (VkExtent3D){
       .width = extent_el.width * layout->bw,
       .height = extent_el.height * layout->bh,
       .depth = extent_el.depth * layout->bd,
@@ -197,46 +195,46 @@ isl_calc_tile_size(struct isl_tile_info *tile_info)
 }
 
 static const VkExtent3D block_shapes_2d_1sample[] = {
-   /* 8 bits:   */ { .width = 256, .height = 256, .depth = 1 },
-   /* 16 bits:  */ { .width = 256, .height = 128, .depth = 1 },
-   /* 32 bits:  */ { .width = 128, .height = 128, .depth = 1 },
-   /* 64 bits:  */ { .width = 128, .height =  64, .depth = 1 },
-   /* 128 bits: */ { .width =  64, .height =  64, .depth = 1 },
+   /* 8 bits:   */ {.width = 256, .height = 256, .depth = 1},
+   /* 16 bits:  */ {.width = 256, .height = 128, .depth = 1},
+   /* 32 bits:  */ {.width = 128, .height = 128, .depth = 1},
+   /* 64 bits:  */ {.width = 128, .height = 64, .depth = 1},
+   /* 128 bits: */ {.width = 64, .height = 64, .depth = 1},
 };
 static const VkExtent3D block_shapes_3d_1sample[] = {
-   /* 8 bits:   */ { .width = 64, .height = 32, .depth = 32 },
-   /* 16 bits:  */ { .width = 32, .height = 32, .depth = 32 },
-   /* 32 bits:  */ { .width = 32, .height = 32, .depth = 16 },
-   /* 64 bits:  */ { .width = 32, .height = 16, .depth = 16 },
-   /* 128 bits: */ { .width = 16, .height = 16, .depth = 16 },
+   /* 8 bits:   */ {.width = 64, .height = 32, .depth = 32},
+   /* 16 bits:  */ {.width = 32, .height = 32, .depth = 32},
+   /* 32 bits:  */ {.width = 32, .height = 32, .depth = 16},
+   /* 64 bits:  */ {.width = 32, .height = 16, .depth = 16},
+   /* 128 bits: */ {.width = 16, .height = 16, .depth = 16},
 };
 static const VkExtent3D block_shapes_2d_2samples[] = {
-   /* 8 bits:   */ { .width = 128, .height = 256, .depth = 1 },
-   /* 16 bits:  */ { .width = 128, .height = 128, .depth = 1 },
-   /* 32 bits:  */ { .width =  64, .height = 128, .depth = 1 },
-   /* 64 bits:  */ { .width =  64, .height =  64, .depth = 1 },
-   /* 128 bits: */ { .width =  32, .height =  64, .depth = 1 },
+   /* 8 bits:   */ {.width = 128, .height = 256, .depth = 1},
+   /* 16 bits:  */ {.width = 128, .height = 128, .depth = 1},
+   /* 32 bits:  */ {.width = 64, .height = 128, .depth = 1},
+   /* 64 bits:  */ {.width = 64, .height = 64, .depth = 1},
+   /* 128 bits: */ {.width = 32, .height = 64, .depth = 1},
 };
 static const VkExtent3D block_shapes_2d_4samples[] = {
-   /* 8 bits:   */ { .width = 128, .height = 128, .depth = 1 },
-   /* 16 bits:  */ { .width = 128, .height =  64, .depth = 1 },
-   /* 32 bits:  */ { .width =  64, .height =  64, .depth = 1 },
-   /* 64 bits:  */ { .width =  64, .height =  32, .depth = 1 },
-   /* 128 bits: */ { .width =  32, .height =  32, .depth = 1 },
+   /* 8 bits:   */ {.width = 128, .height = 128, .depth = 1},
+   /* 16 bits:  */ {.width = 128, .height = 64, .depth = 1},
+   /* 32 bits:  */ {.width = 64, .height = 64, .depth = 1},
+   /* 64 bits:  */ {.width = 64, .height = 32, .depth = 1},
+   /* 128 bits: */ {.width = 32, .height = 32, .depth = 1},
 };
 static const VkExtent3D block_shapes_2d_8samples[] = {
-   /* 8 bits:   */ { .width = 64, .height = 128, .depth = 1 },
-   /* 16 bits:  */ { .width = 64, .height =  64, .depth = 1 },
-   /* 32 bits:  */ { .width = 32, .height =  64, .depth = 1 },
-   /* 64 bits:  */ { .width = 32, .height =  32, .depth = 1 },
-   /* 128 bits: */ { .width = 16, .height =  32, .depth = 1 },
+   /* 8 bits:   */ {.width = 64, .height = 128, .depth = 1},
+   /* 16 bits:  */ {.width = 64, .height = 64, .depth = 1},
+   /* 32 bits:  */ {.width = 32, .height = 64, .depth = 1},
+   /* 64 bits:  */ {.width = 32, .height = 32, .depth = 1},
+   /* 128 bits: */ {.width = 16, .height = 32, .depth = 1},
 };
 static const VkExtent3D block_shapes_2d_16samples[] = {
-   /* 8 bits:   */ { .width = 64, .height = 64, .depth = 1 },
-   /* 16 bits:  */ { .width = 64, .height = 32, .depth = 1 },
-   /* 32 bits:  */ { .width = 32, .height = 32, .depth = 1 },
-   /* 64 bits:  */ { .width = 32, .height = 16, .depth = 1 },
-   /* 128 bits: */ { .width = 16, .height = 16, .depth = 1 },
+   /* 8 bits:   */ {.width = 64, .height = 64, .depth = 1},
+   /* 16 bits:  */ {.width = 64, .height = 32, .depth = 1},
+   /* 32 bits:  */ {.width = 32, .height = 32, .depth = 1},
+   /* 64 bits:  */ {.width = 32, .height = 16, .depth = 1},
+   /* 128 bits: */ {.width = 16, .height = 16, .depth = 1},
 };
 
 static VkExtent3D
@@ -246,7 +244,7 @@ anv_sparse_get_standard_image_block_shape(enum isl_format format,
                                           uint16_t texel_size)
 {
    const struct isl_format_layout *layout = isl_format_get_layout(format);
-   VkExtent3D block_shape = { .width = 0, .height = 0, .depth = 0 };
+   VkExtent3D block_shape = {.width = 0, .height = 0, .depth = 0};
 
    int table_idx = ffs(texel_size) - 4;
 
@@ -296,8 +294,7 @@ anv_sparse_submission_add(struct anv_device *device,
                           struct anv_sparse_submission *submit,
                           struct anv_vm_bind *bind_op)
 {
-   struct anv_vm_bind *prev_bind = submit->binds_len == 0 ? NULL :
-                                    &submit->binds[submit->binds_len - 1];
+   struct anv_vm_bind *prev_bind = submit->binds_len == 0 ? NULL : &submit->binds[submit->binds_len - 1];
 
    if (prev_bind &&
        bind_op->op == prev_bind->op &&
@@ -410,7 +407,7 @@ trtt_get_page_table_bo(struct anv_device *device, struct anv_bo **bo,
  * respectively. For L1 entries, the hardware compares the addresses against
  * what we program to the GFX_TRTT_NULL and GFX_TRTT_INVAL registers.
  */
-#define ANV_TRTT_L3L2_NULL_ENTRY (1 << 1)
+#define ANV_TRTT_L3L2_NULL_ENTRY    (1 << 1)
 #define ANV_TRTT_L3L2_INVALID_ENTRY (1 << 0)
 
 static void
@@ -448,8 +445,7 @@ anv_trtt_bind_add(struct anv_device *device,
       if (is_null_bind) {
          trtt->l3_mirror[l3_index] = ANV_TRTT_L3L2_NULL_ENTRY;
 
-         anv_trtt_bind_list_add_entry(l3l2_binds, trtt->l3_addr +
-                                      l3_index * sizeof(uint64_t),
+         anv_trtt_bind_list_add_entry(l3l2_binds, trtt->l3_addr + l3_index * sizeof(uint64_t),
                                       ANV_TRTT_L3L2_NULL_ENTRY);
 
          return VK_SUCCESS;
@@ -462,8 +458,7 @@ anv_trtt_bind_add(struct anv_device *device,
 
       trtt->l3_mirror[l3_index] = l2_addr;
 
-      anv_trtt_bind_list_add_entry(l3l2_binds, trtt->l3_addr +
-                                   l3_index * sizeof(uint64_t), l2_addr);
+      anv_trtt_bind_list_add_entry(l3l2_binds, trtt->l3_addr + l3_index * sizeof(uint64_t), l2_addr);
 
       /* We have just created a new L2 table. Other resources may already have
        * been pointing to this L2 table relying on the fact that it was marked
@@ -471,7 +466,7 @@ anv_trtt_bind_add(struct anv_device *device,
        * order to preserve behavior for those entries.
        */
       if (!util_dynarray_ensure_cap(l3l2_binds,
-            l3l2_binds->capacity + 512 * sizeof(struct anv_trtt_bind)))
+                                    l3l2_binds->capacity + 512 * sizeof(struct anv_trtt_bind)))
          return VK_ERROR_OUT_OF_HOST_MEMORY;
 
       for (int i = 0; i < 512; i++) {
@@ -542,8 +537,8 @@ anv_sparse_trtt_garbage_collect_batches(struct anv_device *device,
       last_value = trtt->timeline_val;
    }
 
-   list_for_each_entry_safe(struct anv_trtt_submission, submit,
-                            &trtt->in_flight_batches, link) {
+   list_for_each_entry_safe (struct anv_trtt_submission, submit,
+                             &trtt->in_flight_batches, link) {
       if (submit->base.signal.signal_value <= last_value) {
          list_del(&submit->link);
          anv_async_submit_fini(&submit->base);
@@ -611,7 +606,7 @@ anv_trtt_first_bind_init_queue(struct anv_queue *queue,
          trtt->l3_mirror[entry] = ANV_TRTT_L3L2_NULL_ENTRY;
          anv_trtt_bind_list_add_entry(&l3l2_binds,
                                       trtt->l3_addr +
-                                      entry * sizeof(uint64_t),
+                                         entry * sizeof(uint64_t),
                                       ANV_TRTT_L3L2_NULL_ENTRY);
       }
 
@@ -678,9 +673,9 @@ anv_trtt_first_bind_init(struct anv_device *device)
       static bool warned = false;
       if (unlikely(!warned)) {
          fprintf(stderr, "FIXME: application has created a sparse resource "
-                 "but no queues capable of binding sparse resources were "
-                 "created. Using these resources will result in undefined "
-                 "behavior.\n");
+                         "but no queues capable of binding sparse resources were "
+                         "created. Using these resources will result in undefined "
+                         "behavior.\n");
          warned = true;
       }
       return VK_SUCCESS;
@@ -702,7 +697,7 @@ anv_trtt_first_bind_init(struct anv_device *device)
       goto out;
 
    trtt->l3_mirror = vk_zalloc(&device->vk.alloc, 4096, 8,
-                                VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+                               VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
    if (!trtt->l3_mirror) {
       result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
       goto out;
@@ -790,7 +785,7 @@ anv_sparse_bind_trtt(struct anv_device *device,
    } else {
       util_dynarray_init(&l1_binds, NULL);
       if (!util_dynarray_ensure_cap(&l1_binds,
-            l1_binds_capacity * sizeof(struct anv_trtt_bind)))
+                                    l1_binds_capacity * sizeof(struct anv_trtt_bind)))
          goto out_dynarrays;
    }
 
@@ -799,9 +794,7 @@ anv_sparse_bind_trtt(struct anv_device *device,
       for (uint64_t i = 0; i < vm_bind->size; i += 64 * 1024) {
          uint64_t trtt_addr = vm_bind->address + i;
          uint64_t dest_addr =
-            (vm_bind->op == ANV_VM_BIND && vm_bind->bo) ?
-               vm_bind->bo->offset + vm_bind->bo_offset + i :
-               ANV_TRTT_L1_NULL_TILE_VAL;
+            (vm_bind->op == ANV_VM_BIND && vm_bind->bo) ? vm_bind->bo->offset + vm_bind->bo_offset + i : ANV_TRTT_L1_NULL_TILE_VAL;
 
          result = anv_trtt_bind_add(device, trtt_addr, dest_addr,
                                     &l3l2_binds, &l1_binds);
@@ -852,7 +845,7 @@ anv_sparse_bind_trtt(struct anv_device *device,
 
    anv_sparse_trtt_garbage_collect_batches(device, false);
 
-   submit->base.signal = (struct vk_sync_signal) {
+   submit->base.signal = (struct vk_sync_signal){
       .sync = trtt->timeline,
       .signal_value = ++trtt->timeline_val,
    };
@@ -876,13 +869,13 @@ anv_sparse_bind_trtt(struct anv_device *device,
 
    return VK_SUCCESS;
 
- out_dynarrays:
+out_dynarrays:
    util_dynarray_fini(&l1_binds);
    util_dynarray_fini(&l3l2_binds);
- out_add_bind:
+out_add_bind:
    simple_mtx_unlock(&trtt->mutex);
    anv_async_submit_fini(&submit->base);
- out_async:
+out_async:
    vk_free(&device->vk.alloc, submit);
    return result;
 }
@@ -979,9 +972,7 @@ anv_sparse_bind(struct anv_device *device,
          dump_anv_vm_bind(device, &submit->binds[b]);
    }
 
-   return device->physical->sparse_type == ANV_SPARSE_TYPE_TRTT ?
-            anv_sparse_bind_trtt(device, submit) :
-            anv_sparse_bind_vm_bind(device, submit);
+   return device->physical->sparse_type == ANV_SPARSE_TYPE_TRTT ? anv_sparse_bind_trtt(device, submit) : anv_sparse_bind_vm_bind(device, submit);
 }
 
 VkResult
@@ -1038,7 +1029,6 @@ anv_init_sparse_bindings(struct anv_device *device,
 out_vma_free:
    anv_vma_free(device, sparse->vma_heap, sparse->address, sparse->size);
    return result;
-
 }
 
 void
@@ -1048,7 +1038,7 @@ anv_free_sparse_bindings(struct anv_device *device,
    if (!sparse->address)
       return;
 
-   sparse_debug("%s: address:0x%016"PRIx64" size:0x%08"PRIx64"\n",
+   sparse_debug("%s: address:0x%016" PRIx64 " size:0x%08" PRIx64 "\n",
                 __func__, sparse->address, sparse->size);
 
    p_atomic_dec(&device->num_sparse_resources);
@@ -1113,7 +1103,7 @@ anv_sparse_calc_image_format_properties(struct anv_physical_device *pdevice,
    struct isl_tile_info tile_info;
    isl_surf_get_tile_info(surf, &tile_info);
    const int bpb = isl_layout->bpb;
-   assert(bpb == 8 || bpb == 16 || bpb == 32 || bpb == 64 ||bpb == 128);
+   assert(bpb == 8 || bpb == 16 || bpb == 32 || bpb == 64 || bpb == 128);
 
    VkExtent3D granularity = anv_sparse_calc_block_shape(pdevice, surf,
                                                         &tile_info);
@@ -1164,13 +1154,11 @@ anv_sparse_calc_image_format_properties(struct anv_physical_device *pdevice,
    bool wrong_block_size = isl_calc_tile_size(&tile_info) !=
                            ANV_SPARSE_BLOCK_SIZE;
 
-   return (VkSparseImageFormatProperties) {
+   return (VkSparseImageFormatProperties){
       .aspectMask = aspect,
       .imageGranularity = granularity,
-      .flags = ((is_standard || is_known_nonstandard_format) ? 0 :
-                  VK_SPARSE_IMAGE_FORMAT_NONSTANDARD_BLOCK_SIZE_BIT) |
-               (wrong_block_size ? VK_SPARSE_IMAGE_FORMAT_SINGLE_MIPTAIL_BIT :
-                  0),
+      .flags = ((is_standard || is_known_nonstandard_format) ? 0 : VK_SPARSE_IMAGE_FORMAT_NONSTANDARD_BLOCK_SIZE_BIT) |
+               (wrong_block_size ? VK_SPARSE_IMAGE_FORMAT_SINGLE_MIPTAIL_BIT : 0),
    };
 }
 
@@ -1276,8 +1264,8 @@ out_everything_is_miptail:
    *imageMipTailStride = 0;
 
 out_debug:
-   sparse_debug("miptail first_lod:%d size:%"PRIu64" offset:%"PRIu64" "
-                "stride:%"PRIu64"\n",
+   sparse_debug("miptail first_lod:%d size:%" PRIu64 " offset:%" PRIu64 " "
+                "stride:%" PRIu64 "\n",
                 *imageMipTailFirstLod, *imageMipTailSize,
                 *imageMipTailOffset, *imageMipTailStride);
 }
@@ -1350,7 +1338,7 @@ anv_sparse_bind_image_opaque(struct anv_device *device,
    if (INTEL_DEBUG(DEBUG_SPARSE)) {
       sparse_debug("%s:\n", __func__);
       dump_anv_image(image);
-      u_foreach_bit(b, image->vk.aspects) {
+      u_foreach_bit (b, image->vk.aspects) {
          VkImageAspectFlagBits aspect = 1 << b;
          const uint32_t plane = anv_image_aspect_to_plane(image, aspect);
          struct isl_surf *surf = &image->planes[plane].primary_surface.isl;
@@ -1378,9 +1366,7 @@ anv_sparse_bind_image_memory(struct anv_queue *queue,
 
    assert(!(bind->flags & VK_SPARSE_MEMORY_BIND_METADATA_BIT));
 
-   struct anv_image_binding *img_binding = image->disjoint ?
-      &image->bindings[anv_image_aspect_to_binding(image, aspect)] :
-      &image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
+   struct anv_image_binding *img_binding = image->disjoint ? &image->bindings[anv_image_aspect_to_binding(image, aspect)] : &image->bindings[ANV_IMAGE_MEMORY_BINDING_MAIN];
    struct anv_sparse_binding_data *sparse_data = &img_binding->sparse_data;
 
    const uint32_t plane = anv_image_aspect_to_plane(image, aspect);
@@ -1459,14 +1445,14 @@ anv_sparse_bind_image_memory(struct anv_queue *queue,
 
       for (uint32_t y = bind_offset_el.y;
            y < bind_offset_el.y + bind_extent_el.height;
-           y+= block_shape_el.height) {
+           y += block_shape_el.height) {
          uint32_t line_block_offset = y / block_shape_el.height *
                                       blocks_per_line;
          uint64_t line_start_B = subresource_offset_B +
                                  line_block_offset * ANV_SPARSE_BLOCK_SIZE;
          uint64_t bind_offset_B = line_start_B +
                                   (bind_offset_el.x / block_shape_el.width) *
-                                  ANV_SPARSE_BLOCK_SIZE;
+                                     ANV_SPARSE_BLOCK_SIZE;
 
          VkSparseMemoryBind opaque_bind = {
             .resourceOffset = binding_plane_offset + bind_offset_B,
@@ -1621,7 +1607,7 @@ anv_sparse_image_check_support(struct anv_physical_device *pdevice,
                return VK_ERROR_FORMAT_NOT_SUPPORTED;
             break;
          case VK_SAMPLE_COUNT_8_BIT:
-             if (isl_layout->bpb == 8 || isl_layout->bpb == 32)
+            if (isl_layout->bpb == 8 || isl_layout->bpb == 32)
                return VK_ERROR_FORMAT_NOT_SUPPORTED;
             break;
          case VK_SAMPLE_COUNT_16_BIT:

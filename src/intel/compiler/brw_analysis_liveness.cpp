@@ -108,7 +108,7 @@ brw_live_variables::setup_def_use()
       if (block->num > 0)
          assert(block_data[block->num - 1].ip_range.end == ip);
 
-      foreach_inst_in_block(brw_inst, inst, block) {
+      foreach_inst_in_block (brw_inst, inst, block) {
          /* Set use[] for this instruction */
          for (unsigned int i = 0; i < inst->sources; i++) {
             brw_reg reg = inst->src[i];
@@ -161,7 +161,7 @@ brw_live_variables::compute_live_variables()
       foreach_block (block, cfg) {
          const struct block_data *bd = &block_data[block->num];
 
-         foreach_list_typed(bblock_link, child_link, link, &block->children) {
+         foreach_list_typed (bblock_link, child_link, link, &block->children) {
             struct block_data *child_bd = &block_data[child_link->block->num];
 
             for (int i = 0; i < bitset_words; i++) {
@@ -181,7 +181,7 @@ brw_live_variables::compute_live_variables()
          struct block_data *bd = &block_data[block->num];
 
          /* Update liveout */
-         foreach_list_typed(bblock_link, child_link, link, &block->children) {
+         foreach_list_typed (bblock_link, child_link, link, &block->children) {
             struct block_data *child_bd = &block_data[child_link->block->num];
 
             for (int i = 0; i < bitset_words; i++) {
@@ -230,16 +230,16 @@ brw_live_variables::compute_start_end()
       struct block_data *bd = &block_data[block->num];
       unsigned i;
 
-      BITSET_FOREACH_SET(i, bd->livein, (unsigned)num_vars)
+      BITSET_FOREACH_SET (i, bd->livein, (unsigned)num_vars)
          vars_range[i] = merge(vars_range[i], bd->ip_range.start);
 
-      BITSET_FOREACH_SET(i, bd->liveout, (unsigned)num_vars)
+      BITSET_FOREACH_SET (i, bd->liveout, (unsigned)num_vars)
          vars_range[i] = merge(vars_range[i], bd->ip_range.last());
    }
 }
 
 brw_live_variables::brw_live_variables(const brw_shader *s)
-   : devinfo(s->devinfo), cfg(s->cfg)
+    : devinfo(s->devinfo), cfg(s->cfg)
 {
    mem_ctx = ralloc_context(NULL);
    linear_ctx *lin_ctx = linear_context(mem_ctx);
@@ -324,7 +324,7 @@ brw_live_variables::validate(const brw_shader *s) const
 {
    int ip = 0;
 
-   foreach_block_and_inst(block, brw_inst, inst, s->cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s->cfg) {
       for (unsigned i = 0; i < inst->sources; i++) {
          if (inst->src[i].file == VGRF &&
              !check_register_live_range(this, ip,

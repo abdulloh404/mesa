@@ -49,7 +49,8 @@ genX(cmd_buffer_enable_pma_fix)(struct anv_cmd_buffer *cmd_buffer, bool enable)
     * streamer stall.  However, the hardware seems to violently disagree.
     * A full command streamer stall seems to be needed in both cases.
     */
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
       pc.DepthCacheFlushEnable = true;
       pc.CommandStreamerStallEnable = true;
       pc.RenderTargetCacheFlushEnable = true;
@@ -61,9 +62,10 @@ genX(cmd_buffer_enable_pma_fix)(struct anv_cmd_buffer *cmd_buffer, bool enable)
                    .NPEarlyZFailsDisable = enable,
                    .NPPMAFixEnableMask = true,
                    .NPEarlyZFailsDisableMask = true);
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_LOAD_REGISTER_IMM), lri) {
-      lri.RegisterOffset   = GENX(CACHE_MODE_1_num);
-      lri.DataDWord        = cache_mode;
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_LOAD_REGISTER_IMM), lri)
+   {
+      lri.RegisterOffset = GENX(CACHE_MODE_1_num);
+      lri.DataDWord = cache_mode;
    }
 
    /* After the LRI, a PIPE_CONTROL with both the Depth Stall and Depth Cache
@@ -73,7 +75,8 @@ genX(cmd_buffer_enable_pma_fix)(struct anv_cmd_buffer *cmd_buffer, bool enable)
     * Again, the Skylake docs give a different set of flushes but the BDW
     * flushes seem to work just as well.
     */
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
       pc.DepthStallEnable = true;
       pc.DepthCacheFlushEnable = true;
       pc.RenderTargetCacheFlushEnable = true;
@@ -188,7 +191,8 @@ genX(cmd_buffer_flush_dynamic_state)(struct anv_cmd_buffer *cmd_buffer)
       } else {
          sf.LineWidth = dyn->rs.line.width;
       }
-      GENX(3DSTATE_SF_pack)(NULL, sf_dw, &sf);
+      GENX(3DSTATE_SF_pack)
+      (NULL, sf_dw, &sf);
       anv_batch_emit_merge(&cmd_buffer->batch, sf_dw, pipeline->gfx8.sf);
    }
 
@@ -214,17 +218,17 @@ genX(cmd_buffer_flush_dynamic_state)(struct anv_cmd_buffer *cmd_buffer)
                                pipeline->line_mode, dyn->rs.line.width,
                                &api_mode, &msaa_raster_enable);
 
-     /* From the Browadwell PRM, Volume 2, documentation for
-      * 3DSTATE_RASTER, "Antialiasing Enable":
-      *
-      * "This field must be disabled if any of the render targets
-      * have integer (UINT or SINT) surface format."
-      *
-      * Additionally internal documentation for Gfx12+ states:
-      *
-      * "This bit MUST not be set when NUM_MULTISAMPLES > 1 OR
-      *  FORCED_SAMPLE_COUNT > 1."
-      */
+      /* From the Browadwell PRM, Volume 2, documentation for
+       * 3DSTATE_RASTER, "Antialiasing Enable":
+       *
+       * "This field must be disabled if any of the render targets
+       * have integer (UINT or SINT) surface format."
+       *
+       * Additionally internal documentation for Gfx12+ states:
+       *
+       * "This bit MUST not be set when NUM_MULTISAMPLES > 1 OR
+       *  FORCED_SAMPLE_COUNT > 1."
+       */
       bool aa_enable =
          anv_rasterization_aa_mode(dynamic_raster_mode, pipeline->line_mode) &&
          !cmd_buffer->state.gfx.has_uint_rt;
@@ -235,16 +239,17 @@ genX(cmd_buffer_flush_dynamic_state)(struct anv_cmd_buffer *cmd_buffer)
          .APIMode = api_mode,
          .DXMultisampleRasterizationEnable = msaa_raster_enable,
          .AntialiasingEnable = aa_enable,
-         .CullMode     = genX(vk_to_intel_cullmode)[dyn->rs.cull_mode],
+         .CullMode = genX(vk_to_intel_cullmode)[dyn->rs.cull_mode],
          .FrontWinding = genX(vk_to_intel_front_face)[dyn->rs.front_face],
-         .GlobalDepthOffsetEnableSolid       = dyn->rs.depth_bias.enable,
-         .GlobalDepthOffsetEnableWireframe   = dyn->rs.depth_bias.enable,
-         .GlobalDepthOffsetEnablePoint       = dyn->rs.depth_bias.enable,
-         .GlobalDepthOffsetConstant          = dyn->rs.depth_bias.constant_factor,
-         .GlobalDepthOffsetScale             = dyn->rs.depth_bias.slope_factor,
-         .GlobalDepthOffsetClamp             = dyn->rs.depth_bias.clamp,
+         .GlobalDepthOffsetEnableSolid = dyn->rs.depth_bias.enable,
+         .GlobalDepthOffsetEnableWireframe = dyn->rs.depth_bias.enable,
+         .GlobalDepthOffsetEnablePoint = dyn->rs.depth_bias.enable,
+         .GlobalDepthOffsetConstant = dyn->rs.depth_bias.constant_factor,
+         .GlobalDepthOffsetScale = dyn->rs.depth_bias.slope_factor,
+         .GlobalDepthOffsetClamp = dyn->rs.depth_bias.clamp,
       };
-      GENX(3DSTATE_RASTER_pack)(NULL, raster_dw, &raster);
+      GENX(3DSTATE_RASTER_pack)
+      (NULL, raster_dw, &raster);
       anv_batch_emit_merge(&cmd_buffer->batch, raster_dw,
                            pipeline->gfx8.raster);
    }
@@ -268,11 +273,13 @@ genX(cmd_buffer_flush_dynamic_state)(struct anv_cmd_buffer *cmd_buffer)
          .StencilReferenceValue = dyn->ds.stencil.front.reference & 0xff,
          .BackfaceStencilReferenceValue = dyn->ds.stencil.back.reference & 0xff,
       };
-      GENX(COLOR_CALC_STATE_pack)(NULL, cc_state.map, &cc);
+      GENX(COLOR_CALC_STATE_pack)
+      (NULL, cc_state.map, &cc);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CC_STATE_POINTERS), ccp) {
-         ccp.ColorCalcStatePointer        = cc_state.offset;
-         ccp.ColorCalcStatePointerValid   = true;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CC_STATE_POINTERS), ccp)
+      {
+         ccp.ColorCalcStatePointer = cc_state.offset;
+         ccp.ColorCalcStatePointerValid = true;
       }
    }
 
@@ -294,7 +301,8 @@ genX(cmd_buffer_flush_dynamic_state)(struct anv_cmd_buffer *cmd_buffer)
       struct vk_depth_stencil_state opt_ds = dyn->ds;
       vk_optimize_depth_stencil_state(&opt_ds, ds_aspects, true);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_WM_DEPTH_STENCIL), ds) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_WM_DEPTH_STENCIL), ds)
+      {
          ds.DoubleSidedStencilEnable = true;
 
          ds.StencilTestMask = opt_ds.stencil.front.compare_mask & 0xff;
@@ -323,7 +331,8 @@ genX(cmd_buffer_flush_dynamic_state)(struct anv_cmd_buffer *cmd_buffer)
    }
 
    if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_RS_LINE_STIPPLE)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_LINE_STIPPLE), ls) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_LINE_STIPPLE), ls)
+      {
          ls.LineStipplePattern = dyn->rs.line.stipple.pattern;
          ls.LineStippleInverseRepeatCount =
             1.0f / MAX2(1, dyn->rs.line.stipple.factor);
@@ -334,22 +343,24 @@ genX(cmd_buffer_flush_dynamic_state)(struct anv_cmd_buffer *cmd_buffer)
    if ((cmd_buffer->state.gfx.dirty & (ANV_CMD_DIRTY_PIPELINE |
                                        ANV_CMD_DIRTY_INDEX_BUFFER)) ||
        BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_IA_PRIMITIVE_RESTART_ENABLE)) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF), vf) {
-         vf.IndexedDrawCutIndexEnable  = dyn->ia.primitive_restart_enable;
-         vf.CutIndex                   = cmd_buffer->state.gfx.restart_index;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF), vf)
+      {
+         vf.IndexedDrawCutIndexEnable = dyn->ia.primitive_restart_enable;
+         vf.CutIndex = cmd_buffer->state.gfx.restart_index;
       }
    }
 
    if (cmd_buffer->state.gfx.dirty & ANV_CMD_DIRTY_INDEX_BUFFER) {
       struct anv_buffer *buffer = cmd_buffer->state.gfx.index_buffer;
       uint32_t offset = cmd_buffer->state.gfx.index_offset;
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_INDEX_BUFFER), ib) {
-         ib.IndexFormat           = cmd_buffer->state.gfx.index_type;
-         ib.MOCS                  = anv_mocs(cmd_buffer->device,
-                                             buffer->address.bo,
-                                             ISL_SURF_USAGE_INDEX_BUFFER_BIT);
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_INDEX_BUFFER), ib)
+      {
+         ib.IndexFormat = cmd_buffer->state.gfx.index_type;
+         ib.MOCS = anv_mocs(cmd_buffer->device,
+                            buffer->address.bo,
+                            ISL_SURF_USAGE_INDEX_BUFFER_BIT);
          ib.BufferStartingAddress = anv_address_add(buffer->address, offset);
-         ib.BufferSize            = cmd_buffer->state.gfx.index_size;
+         ib.BufferSize = cmd_buffer->state.gfx.index_size;
       }
    }
 
@@ -367,11 +378,13 @@ genX(cmd_buffer_flush_dynamic_state)(struct anv_cmd_buffer *cmd_buffer)
          GENX(3DSTATE_WM_header),
 
          .ForceThreadDispatchEnable = anv_pipeline_has_stage(pipeline, MESA_SHADER_FRAGMENT) &&
-                                      (pipeline->force_fragment_thread_dispatch ||
-                                       anv_cmd_buffer_all_color_write_masked(cmd_buffer)) ?
-                                      ForceON : 0,
+                                            (pipeline->force_fragment_thread_dispatch ||
+                                             anv_cmd_buffer_all_color_write_masked(cmd_buffer))
+                                         ? ForceON
+                                         : 0,
       };
-      GENX(3DSTATE_WM_pack)(NULL, wm_dwords, &wm);
+      GENX(3DSTATE_WM_pack)
+      (NULL, wm_dwords, &wm);
 
       anv_batch_emit_merge(&cmd_buffer->batch, wm_dwords, pipeline->gfx8.wm);
    }
@@ -393,7 +406,8 @@ genX(cmd_buffer_flush_dynamic_state)(struct anv_cmd_buffer *cmd_buffer)
          GENX(3DSTATE_PS_BLEND_header),
          .HasWriteableRT = has_writeable_rt,
       };
-      GENX(3DSTATE_PS_BLEND_pack)(NULL, ps_blend_dwords, &ps_blend);
+      GENX(3DSTATE_PS_BLEND_pack)
+      (NULL, ps_blend_dwords, &ps_blend);
       anv_batch_emit_merge(&cmd_buffer->batch, ps_blend_dwords,
                            pipeline->gfx8.ps_blend);
 
@@ -413,29 +427,31 @@ genX(cmd_buffer_flush_dynamic_state)(struct anv_cmd_buffer *cmd_buffer)
             .WriteDisableAlpha = write_disabled ||
                                  (pipeline->color_comp_writes[i] &
                                   VK_COLOR_COMPONENT_A_BIT) == 0,
-            .WriteDisableRed   = write_disabled ||
-                                 (pipeline->color_comp_writes[i] &
-                                  VK_COLOR_COMPONENT_R_BIT) == 0,
+            .WriteDisableRed = write_disabled ||
+                               (pipeline->color_comp_writes[i] &
+                                VK_COLOR_COMPONENT_R_BIT) == 0,
             .WriteDisableGreen = write_disabled ||
                                  (pipeline->color_comp_writes[i] &
                                   VK_COLOR_COMPONENT_G_BIT) == 0,
-            .WriteDisableBlue  = write_disabled ||
-                                 (pipeline->color_comp_writes[i] &
-                                  VK_COLOR_COMPONENT_B_BIT) == 0,
-            .LogicOpFunction   = genX(vk_to_intel_logic_op)[dyn->cb.logic_op],
+            .WriteDisableBlue = write_disabled ||
+                                (pipeline->color_comp_writes[i] &
+                                 VK_COLOR_COMPONENT_B_BIT) == 0,
+            .LogicOpFunction = genX(vk_to_intel_logic_op)[dyn->cb.logic_op],
          };
-         GENX(BLEND_STATE_ENTRY_pack)(NULL, dws, &entry);
+         GENX(BLEND_STATE_ENTRY_pack)
+         (NULL, dws, &entry);
          dws += GENX(BLEND_STATE_ENTRY_length);
       }
 
       uint32_t num_dwords = GENX(BLEND_STATE_length) +
-         GENX(BLEND_STATE_ENTRY_length) * MAX_RTS;
+                            GENX(BLEND_STATE_ENTRY_length) * MAX_RTS;
 
       struct anv_state blend_states =
          anv_cmd_buffer_merge_dynamic(cmd_buffer, blend_dws,
                                       pipeline->gfx8.blend_state, num_dwords, 64);
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_BLEND_STATE_POINTERS), bsp) {
-         bsp.BlendStatePointer      = blend_states.offset;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_BLEND_STATE_POINTERS), bsp)
+      {
+         bsp.BlendStatePointer = blend_states.offset;
          bsp.BlendStatePointerValid = true;
       }
    }

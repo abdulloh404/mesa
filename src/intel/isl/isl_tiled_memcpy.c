@@ -45,7 +45,7 @@
 #define FILE_DEBUG_FLAG DEBUG_TEXTURE
 
 #define ALIGN_DOWN(a, b) ROUND_DOWN_TO(a, b)
-#define ALIGN_UP(a, b) ALIGN(a, b)
+#define ALIGN_UP(a, b)   ALIGN(a, b)
 
 /* Tile dimensions.  Width and span are in bytes, height is in pixels (i.e.
  * unitless).  A "span" is the most number of bytes we can copy from linear
@@ -103,16 +103,16 @@ rgba8_copy(void *dst, const void *src, size_t bytes)
    return dst;
 }
 
-#define wtile_block_id(x, y)                    \
-   (((((x) >> 3) & 0x7) << 3) |                 \
+#define wtile_block_id(x, y)    \
+   (((((x) >> 3) & 0x7) << 3) | \
     (((y) >> 3) & 0x7))
 
-#define wtile_block_offset(x, y)                \
-   ((((y) & 4) << 3) +                          \
-    (((y) & 2) << 2) +                          \
-    (((y) & 1) << 1) +                          \
-    (((x) & 4) << 2) +                          \
-    (((x) & 2) << 1) +                          \
+#define wtile_block_offset(x, y) \
+   ((((y) & 4) << 3) +           \
+    (((y) & 2) << 2) +           \
+    (((y) & 1) << 1) +           \
+    (((x) & 4) << 2) +           \
+    (((x) & 2) << 1) +           \
     (((x) & 1) << 0))
 
 /**
@@ -166,17 +166,17 @@ wtile_block_full_copy_from_linear(void *dst, const void *src,
 #define src_lin(bx, by) \
    (*((const uint16_t *)(src_data + (y0 + by) * src_pitch + x0 + bx * 2)))
 
-   dst_data[0]  = src_lin(0, 0);
-   dst_data[1]  = src_lin(0, 1);
-   dst_data[2]  = src_lin(1, 0);
-   dst_data[3]  = src_lin(1, 1);
-   dst_data[4]  = src_lin(0, 2);
-   dst_data[5]  = src_lin(0, 3);
-   dst_data[6]  = src_lin(1, 2);
-   dst_data[7]  = src_lin(1, 3);
+   dst_data[0] = src_lin(0, 0);
+   dst_data[1] = src_lin(0, 1);
+   dst_data[2] = src_lin(1, 0);
+   dst_data[3] = src_lin(1, 1);
+   dst_data[4] = src_lin(0, 2);
+   dst_data[5] = src_lin(0, 3);
+   dst_data[6] = src_lin(1, 2);
+   dst_data[7] = src_lin(1, 3);
 
-   dst_data[8]  = src_lin(2, 0);
-   dst_data[9]  = src_lin(2, 1);
+   dst_data[8] = src_lin(2, 0);
+   dst_data[9] = src_lin(2, 1);
    dst_data[10] = src_lin(3, 0);
    dst_data[11] = src_lin(3, 1);
    dst_data[12] = src_lin(2, 2);
@@ -297,7 +297,7 @@ wtile_block_full_copy_to_linear(void *dst, const void *src,
 
 #ifdef __SSSE3__
 static const uint8_t rgba8_permutation[16] =
-   { 2,1,0,3, 6,5,4,7, 10,9,8,11, 14,13,12,15 };
+   {2, 1, 0, 3, 6, 5, 4, 7, 10, 9, 8, 11, 14, 13, 12, 15};
 
 static inline void
 rgba8_copy_16_aligned_dst(void *dst, const void *src)
@@ -361,7 +361,7 @@ rgba8_copy_aligned_dst(void *dst, const void *src, size_t bytes)
 
 #if defined(__SSSE3__) || defined(__SSE2__)
    if (bytes == 64) {
-      rgba8_copy_16_aligned_dst(dst +  0, src +  0);
+      rgba8_copy_16_aligned_dst(dst + 0, src + 0);
       rgba8_copy_16_aligned_dst(dst + 16, src + 16);
       rgba8_copy_16_aligned_dst(dst + 32, src + 32);
       rgba8_copy_16_aligned_dst(dst + 48, src + 48);
@@ -391,7 +391,7 @@ rgba8_copy_aligned_src(void *dst, const void *src, size_t bytes)
 
 #if defined(__SSSE3__) || defined(__SSE2__)
    if (bytes == 64) {
-      rgba8_copy_16_aligned_src(dst +  0, src +  0);
+      rgba8_copy_16_aligned_src(dst + 0, src + 0);
       rgba8_copy_16_aligned_src(dst + 16, src + 16);
       rgba8_copy_16_aligned_src(dst + 32, src + 32);
       rgba8_copy_16_aligned_src(dst + 48, src + 48);
@@ -744,7 +744,7 @@ linear_to_tile4(uint32_t x0, uint32_t x1, uint32_t x2, uint32_t x3,
       for (x = x1; x < x2; x += ytile_span) {
          BlkX_off = ALIGN_DOWN(xo, 256);
 
-         mem_copy_align16(dst + (BlkY_off + BlkX_off) + (xo + yo+ 0 * column_width),
+         mem_copy_align16(dst + (BlkY_off + BlkX_off) + (xo + yo + 0 * column_width),
                           src + x + 0 * src_pitch, ytile_span);
          mem_copy_align16(dst + (BlkY_off + BlkX_off) + (xo + yo + 1 * column_width),
                           src + x + 1 * src_pitch, ytile_span);
@@ -912,7 +912,7 @@ xtiled_to_linear(uint32_t x0, uint32_t x1, uint32_t x2, uint32_t x3,
    }
 }
 
- /**
+/**
  * Copy texture data from Y tile layout to linear.
  *
  * \copydoc tile_copy_fn
@@ -1033,7 +1033,6 @@ ytiled_to_linear(uint32_t x0, uint32_t x1, uint32_t x2, uint32_t x3,
       }
    }
 }
-
 
 /**
  * Copy texture data from linear to Tile-4 layout.
@@ -1329,7 +1328,7 @@ _memcpy_streaming_load(void *dest, const void *src, size_t count)
 static isl_mem_copy_fn
 choose_copy_function(isl_memcpy_type copy_type)
 {
-   switch(copy_type) {
+   switch (copy_type) {
    case ISL_MEMCPY:
       return memcpy;
    case ISL_MEMCPY_BGRA8:
@@ -1443,11 +1442,11 @@ linear_to_ytiled_faster(uint32_t x0, uint32_t x1, uint32_t x2, uint32_t x3,
  */
 static FLATTEN void
 linear_to_tile4_faster(uint32_t x0, uint32_t x1, uint32_t x2, uint32_t x3,
-                        uint32_t y0, uint32_t y1,
-                        char *dst, const char *src,
-                        int32_t src_pitch,
-                        uint32_t swizzle_bit,
-                        isl_memcpy_type copy_type)
+                       uint32_t y0, uint32_t y1,
+                       char *dst, const char *src,
+                       int32_t src_pitch,
+                       uint32_t swizzle_bit,
+                       isl_memcpy_type copy_type)
 {
    isl_mem_copy_fn mem_copy = choose_copy_function(copy_type);
    assert(swizzle_bit == 0);
@@ -1455,21 +1454,21 @@ linear_to_tile4_faster(uint32_t x0, uint32_t x1, uint32_t x2, uint32_t x3,
    if (x0 == 0 && x3 == ytile_width && y0 == 0 && y1 == ytile_height) {
       if (mem_copy == memcpy)
          return linear_to_tile4(0, 0, ytile_width, ytile_width, 0, ytile_height,
-                                 dst, src, src_pitch, swizzle_bit, memcpy, memcpy);
+                                dst, src, src_pitch, swizzle_bit, memcpy, memcpy);
       else if (mem_copy == rgba8_copy)
          return linear_to_tile4(0, 0, ytile_width, ytile_width, 0, ytile_height,
-                                 dst, src, src_pitch, swizzle_bit,
-                                 rgba8_copy, rgba8_copy_aligned_dst);
+                                dst, src, src_pitch, swizzle_bit,
+                                rgba8_copy, rgba8_copy_aligned_dst);
       else
          unreachable("not reached");
    } else {
       if (mem_copy == memcpy)
          return linear_to_tile4(x0, x1, x2, x3, y0, y1,
-                                 dst, src, src_pitch, swizzle_bit, memcpy, memcpy);
+                                dst, src, src_pitch, swizzle_bit, memcpy, memcpy);
       else if (mem_copy == rgba8_copy)
          return linear_to_tile4(x0, x1, x2, x3, y0, y1,
-                                 dst, src, src_pitch, swizzle_bit,
-                                 rgba8_copy, rgba8_copy_aligned_dst);
+                                dst, src, src_pitch, swizzle_bit,
+                                rgba8_copy, rgba8_copy_aligned_dst);
       else
          unreachable("not reached");
    }
@@ -1623,11 +1622,11 @@ ytiled_to_linear_faster(uint32_t x0, uint32_t x1, uint32_t x2, uint32_t x3,
  */
 static FLATTEN void
 tile4_to_linear_faster(uint32_t x0, uint32_t x1, uint32_t x2, uint32_t x3,
-                        uint32_t y0, uint32_t y1,
-                        char *dst, const char *src,
-                        int32_t dst_pitch,
-                        uint32_t swizzle_bit,
-                        isl_memcpy_type copy_type)
+                       uint32_t y0, uint32_t y1,
+                       char *dst, const char *src,
+                       int32_t dst_pitch,
+                       uint32_t swizzle_bit,
+                       isl_memcpy_type copy_type)
 {
    isl_mem_copy_fn mem_copy = choose_copy_function(copy_type);
    assert(swizzle_bit == 0);
@@ -1635,32 +1634,32 @@ tile4_to_linear_faster(uint32_t x0, uint32_t x1, uint32_t x2, uint32_t x3,
    if (x0 == 0 && x3 == ytile_width && y0 == 0 && y1 == ytile_height) {
       if (mem_copy == memcpy)
          return tile4_to_linear(0, 0, ytile_width, ytile_width, 0, ytile_height,
-                                 dst, src, dst_pitch, swizzle_bit, memcpy, memcpy);
+                                dst, src, dst_pitch, swizzle_bit, memcpy, memcpy);
       else if (mem_copy == rgba8_copy)
          return tile4_to_linear(0, 0, ytile_width, ytile_width, 0, ytile_height,
-                                 dst, src, dst_pitch, swizzle_bit,
-                                 rgba8_copy, rgba8_copy_aligned_src);
+                                dst, src, dst_pitch, swizzle_bit,
+                                rgba8_copy, rgba8_copy_aligned_src);
 #if defined(INLINE_SSE41)
       else if (copy_type == ISL_MEMCPY_STREAMING_LOAD)
          return tile4_to_linear(0, 0, ytile_width, ytile_width, 0, ytile_height,
-                                 dst, src, dst_pitch, swizzle_bit,
-                                 memcpy, _memcpy_streaming_load);
+                                dst, src, dst_pitch, swizzle_bit,
+                                memcpy, _memcpy_streaming_load);
 #endif
       else
          unreachable("not reached");
    } else {
       if (mem_copy == memcpy)
          return tile4_to_linear(x0, x1, x2, x3, y0, y1,
-                                 dst, src, dst_pitch, swizzle_bit, memcpy, memcpy);
+                                dst, src, dst_pitch, swizzle_bit, memcpy, memcpy);
       else if (mem_copy == rgba8_copy)
          return tile4_to_linear(x0, x1, x2, x3, y0, y1,
-                                 dst, src, dst_pitch, swizzle_bit,
-                                 rgba8_copy, rgba8_copy_aligned_src);
+                                dst, src, dst_pitch, swizzle_bit,
+                                rgba8_copy, rgba8_copy_aligned_src);
 #if defined(INLINE_SSE41)
       else if (copy_type == ISL_MEMCPY_STREAMING_LOAD)
          return tile4_to_linear(x0, x1, x2, x3, y0, y1,
-                                 dst, src, dst_pitch, swizzle_bit,
-                                 memcpy, _memcpy_streaming_load);
+                                dst, src, dst_pitch, swizzle_bit,
+                                memcpy, _memcpy_streaming_load);
 #endif
       else
          unreachable("not reached");
@@ -1710,19 +1709,19 @@ wtiled_to_linear_faster(uint32_t x0, uint32_t x1, uint32_t x2, uint32_t x3,
  */
 static void
 linear_to_tiled(uint32_t xt1, uint32_t xt2,
-                      uint32_t yt1, uint32_t yt2,
-                      char *dst, const char *src,
-                      uint32_t dst_pitch, int32_t src_pitch,
-                      bool has_swizzling,
-                      enum isl_tiling tiling,
-                      isl_memcpy_type copy_type)
+                uint32_t yt1, uint32_t yt2,
+                char *dst, const char *src,
+                uint32_t dst_pitch, int32_t src_pitch,
+                bool has_swizzling,
+                enum isl_tiling tiling,
+                isl_memcpy_type copy_type)
 {
    tile_copy_fn tile_copy;
    uint32_t xt0, xt3;
    uint32_t yt0, yt3;
    uint32_t xt, yt;
    uint32_t tw, th, xt_sub_range_alignment;
-   uint32_t swizzle_bit = has_swizzling ? 1<<6 : 0;
+   uint32_t swizzle_bit = has_swizzling ? 1 << 6 : 0;
 
    if (tiling == ISL_TILING_X) {
       tw = xtile_width;
@@ -1758,9 +1757,9 @@ linear_to_tiled(uint32_t xt1, uint32_t xt2,
 
    /* Round out to tile boundaries. */
    xt0 = ALIGN_DOWN(xt1, tw);
-   xt3 = ALIGN_UP  (xt2, tw);
+   xt3 = ALIGN_UP(xt2, tw);
    yt0 = ALIGN_DOWN(yt1, th);
-   yt3 = ALIGN_UP  (yt2, th);
+   yt3 = ALIGN_UP(yt2, th);
 
    /* Loop over all tiles to which we have something to copy.
     * 'xt' and 'yt' are the origin of the destination tile, whether copying
@@ -1796,9 +1795,9 @@ linear_to_tiled(uint32_t xt1, uint32_t xt2,
          assert((x2 - x1) % xt_sub_range_alignment == 0);
 
          /* Translate by (xt,yt) for single-tile copier. */
-         tile_copy(x0-xt, x1-xt, x2-xt, x3-xt,
-                   y0-yt, y1-yt,
-                   dst + (ptrdiff_t)xt * th  +  (ptrdiff_t)yt        * dst_pitch,
+         tile_copy(x0 - xt, x1 - xt, x2 - xt, x3 - xt,
+                   y0 - yt, y1 - yt,
+                   dst + (ptrdiff_t)xt * th + (ptrdiff_t)yt * dst_pitch,
                    src + (ptrdiff_t)xt - xt1 + ((ptrdiff_t)yt - yt1) * src_pitch,
                    src_pitch,
                    swizzle_bit,
@@ -1820,19 +1819,19 @@ linear_to_tiled(uint32_t xt1, uint32_t xt2,
  */
 static void
 tiled_to_linear(uint32_t xt1, uint32_t xt2,
-                      uint32_t yt1, uint32_t yt2,
-                      char *dst, const char *src,
-                      int32_t dst_pitch, uint32_t src_pitch,
-                      bool has_swizzling,
-                      enum isl_tiling tiling,
-                      isl_memcpy_type copy_type)
+                uint32_t yt1, uint32_t yt2,
+                char *dst, const char *src,
+                int32_t dst_pitch, uint32_t src_pitch,
+                bool has_swizzling,
+                enum isl_tiling tiling,
+                isl_memcpy_type copy_type)
 {
    tile_copy_fn tile_copy;
    uint32_t xt0, xt3;
    uint32_t yt0, yt3;
    uint32_t xt, yt;
    uint32_t tw, th, xt_sub_range_alignment;
-   uint32_t swizzle_bit = has_swizzling ? 1<<6 : 0;
+   uint32_t swizzle_bit = has_swizzling ? 1 << 6 : 0;
 
    if (tiling == ISL_TILING_X) {
       tw = xtile_width;
@@ -1877,9 +1876,9 @@ tiled_to_linear(uint32_t xt1, uint32_t xt2,
 
    /* Round out to tile boundaries. */
    xt0 = ALIGN_DOWN(xt1, tw);
-   xt3 = ALIGN_UP  (xt2, tw);
+   xt3 = ALIGN_UP(xt2, tw);
    yt0 = ALIGN_DOWN(yt1, th);
-   yt3 = ALIGN_UP  (yt2, th);
+   yt3 = ALIGN_UP(yt2, th);
 
    /* Loop over all tiles to which we have something to copy.
     * 'xt' and 'yt' are the origin of the destination tile, whether copying
@@ -1915,10 +1914,10 @@ tiled_to_linear(uint32_t xt1, uint32_t xt2,
          assert((x2 - x1) % xt_sub_range_alignment == 0);
 
          /* Translate by (xt,yt) for single-tile copier. */
-         tile_copy(x0-xt, x1-xt, x2-xt, x3-xt,
-                   y0-yt, y1-yt,
+         tile_copy(x0 - xt, x1 - xt, x2 - xt, x3 - xt,
+                   y0 - yt, y1 - yt,
                    dst + (ptrdiff_t)xt - xt1 + ((ptrdiff_t)yt - yt1) * dst_pitch,
-                   src + (ptrdiff_t)xt * th  +  (ptrdiff_t)yt        * src_pitch,
+                   src + (ptrdiff_t)xt * th + (ptrdiff_t)yt * src_pitch,
                    dst_pitch,
                    swizzle_bit,
                    copy_type);

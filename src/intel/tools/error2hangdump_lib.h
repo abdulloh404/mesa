@@ -24,10 +24,11 @@ _fail(const char *prefix, const char *format, ...)
    abort();
 }
 
-#define _fail_if(cond, prefix, ...) do { \
-   if (cond) \
-      _fail(prefix, __VA_ARGS__); \
-} while (0)
+#define _fail_if(cond, prefix, ...)  \
+   do {                              \
+      if (cond)                      \
+         _fail(prefix, __VA_ARGS__); \
+   } while (0)
 
 #define fail_if(cond, ...) _fail_if(cond, NULL, __VA_ARGS__)
 

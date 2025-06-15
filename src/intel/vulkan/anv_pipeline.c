@@ -177,10 +177,11 @@ anv_pipeline_finish(struct anv_pipeline *pipeline,
    vk_object_base_finish(&pipeline->base);
 }
 
-void anv_DestroyPipeline(
-    VkDevice                                    _device,
-    VkPipeline                                  _pipeline,
-    const VkAllocationCallbacks*                pAllocator)
+void
+anv_DestroyPipeline(
+   VkDevice _device,
+   VkPipeline _pipeline,
+   const VkAllocationCallbacks *pAllocator)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_pipeline, pipeline, _pipeline);
@@ -217,8 +218,8 @@ void anv_DestroyPipeline(
       struct anv_ray_tracing_pipeline *rt_pipeline =
          anv_pipeline_to_ray_tracing(pipeline);
 
-      util_dynarray_foreach(&rt_pipeline->shaders,
-                            struct anv_shader_bin *, shader) {
+      util_dynarray_foreach (&rt_pipeline->shaders,
+                             struct anv_shader_bin *, shader) {
          anv_shader_bin_unref(device, *shader);
       }
       break;
@@ -245,7 +246,7 @@ struct anv_pipeline_stage {
    const VkPipelineShaderStageCreateInfo *info;
 
    unsigned char shader_sha1[20];
-   uint32_t      source_hash;
+   uint32_t source_hash;
 
    union brw_any_prog_key key;
 
@@ -291,17 +292,15 @@ anv_stage_allocate_bind_map_tables(struct anv_pipeline *pipeline,
                                    void *mem_ctx)
 {
    struct anv_pipeline_binding *surface_bindings =
-      brw_shader_stage_requires_bindless_resources(stage->stage) ? NULL :
-      rzalloc_array(mem_ctx, struct anv_pipeline_binding, 256);
+      brw_shader_stage_requires_bindless_resources(stage->stage) ? NULL : rzalloc_array(mem_ctx, struct anv_pipeline_binding, 256);
    struct anv_pipeline_binding *sampler_bindings =
-      brw_shader_stage_requires_bindless_resources(stage->stage) ? NULL :
-      rzalloc_array(mem_ctx, struct anv_pipeline_binding, 256);
+      brw_shader_stage_requires_bindless_resources(stage->stage) ? NULL : rzalloc_array(mem_ctx, struct anv_pipeline_binding, 256);
    struct anv_pipeline_embedded_sampler_binding *embedded_sampler_bindings =
       rzalloc_array(mem_ctx, struct anv_pipeline_embedded_sampler_binding,
                     anv_pipeline_sets_layout_embedded_sampler_count(
                        &pipeline->layout));
 
-   stage->bind_map = (struct anv_pipeline_bind_map) {
+   stage->bind_map = (struct anv_pipeline_bind_map){
       .surface_to_descriptor = surface_bindings,
       .sampler_to_descriptor = sampler_bindings,
       .embedded_sampler_to_binding = embedded_sampler_bindings,
@@ -311,13 +310,14 @@ anv_stage_allocate_bind_map_tables(struct anv_pipeline *pipeline,
 static enum brw_robustness_flags
 anv_get_robust_flags(const struct vk_pipeline_robustness_state *rstate)
 {
-   return
-      ((rstate->storage_buffers !=
-        VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT) ?
-       BRW_ROBUSTNESS_SSBO : 0) |
-      ((rstate->uniform_buffers !=
-        VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT) ?
-       BRW_ROBUSTNESS_UBO : 0);
+   return ((rstate->storage_buffers !=
+            VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT)
+              ? BRW_ROBUSTNESS_SSBO
+              : 0) |
+          ((rstate->uniform_buffers !=
+            VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT)
+              ? BRW_ROBUSTNESS_UBO
+              : 0);
 }
 
 static void
@@ -522,19 +522,13 @@ populate_wm_prog_key(struct anv_pipeline_stage *stage,
        * It's also required for the fragment output interface.
        */
       key->multisample_fbo =
-         BITSET_TEST(dynamic, MESA_VK_DYNAMIC_MS_RASTERIZATION_SAMPLES) ?
-         INTEL_SOMETIMES :
-         ms->rasterization_samples > 1 ? INTEL_ALWAYS : INTEL_NEVER;
+         BITSET_TEST(dynamic, MESA_VK_DYNAMIC_MS_RASTERIZATION_SAMPLES) ? INTEL_SOMETIMES : ms->rasterization_samples > 1 ? INTEL_ALWAYS
+                                                                                                                          : INTEL_NEVER;
       key->persample_interp =
-         BITSET_TEST(dynamic, MESA_VK_DYNAMIC_MS_RASTERIZATION_SAMPLES) ?
-         INTEL_SOMETIMES :
-         (ms->sample_shading_enable &&
-          (ms->min_sample_shading * ms->rasterization_samples) > 1) ?
-         INTEL_ALWAYS : INTEL_NEVER;
+         BITSET_TEST(dynamic, MESA_VK_DYNAMIC_MS_RASTERIZATION_SAMPLES) ? INTEL_SOMETIMES : (ms->sample_shading_enable && (ms->min_sample_shading * ms->rasterization_samples) > 1) ? INTEL_ALWAYS
+                                                                                                                                                                                    : INTEL_NEVER;
       key->alpha_to_coverage =
-         BITSET_TEST(dynamic, MESA_VK_DYNAMIC_MS_ALPHA_TO_COVERAGE_ENABLE) ?
-         INTEL_SOMETIMES :
-         (ms->alpha_to_coverage_enable ? INTEL_ALWAYS : INTEL_NEVER);
+         BITSET_TEST(dynamic, MESA_VK_DYNAMIC_MS_ALPHA_TO_COVERAGE_ENABLE) ? INTEL_SOMETIMES : (ms->alpha_to_coverage_enable ? INTEL_ALWAYS : INTEL_NEVER);
 
       /* TODO: We should make this dynamic */
       if (device->physical->instance->sample_mask_out_opengl_behaviour)
@@ -552,10 +546,8 @@ populate_wm_prog_key(struct anv_pipeline_stage *stage,
    if (device->info->verx10 >= 200) {
       if (rs != NULL) {
          key->provoking_vertex_last =
-            BITSET_TEST(dynamic, MESA_VK_DYNAMIC_RS_PROVOKING_VERTEX) ?
-            INTEL_SOMETIMES :
-            rs->provoking_vertex == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT ?
-            INTEL_ALWAYS : INTEL_NEVER;
+            BITSET_TEST(dynamic, MESA_VK_DYNAMIC_RS_PROVOKING_VERTEX) ? INTEL_SOMETIMES : rs->provoking_vertex == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT ? INTEL_ALWAYS
+                                                                                                                                                           : INTEL_NEVER;
       } else {
          key->provoking_vertex_last = INTEL_SOMETIMES;
       }
@@ -571,12 +563,12 @@ populate_wm_prog_key(struct anv_pipeline_stage *stage,
    /* Vulkan doesn't support fixed-function alpha test */
    key->alpha_test_replicate_alpha = false;
 
-  key->coarse_pixel =
-     device->vk.enabled_extensions.KHR_fragment_shading_rate &&
-     pipeline_has_coarse_pixel(dynamic, ms, fsr);
+   key->coarse_pixel =
+      device->vk.enabled_extensions.KHR_fragment_shading_rate &&
+      pipeline_has_coarse_pixel(dynamic, ms, fsr);
 
-  key->null_push_constant_tbimr_workaround =
-     device->info->needs_null_push_constant_tbimr_workaround;
+   key->null_push_constant_tbimr_workaround =
+      device->info->needs_null_push_constant_tbimr_workaround;
 }
 
 static void
@@ -618,7 +610,7 @@ anv_stage_write_shader_hash(struct anv_pipeline_stage *stage,
    stage->robust_flags = anv_get_robust_flags(&stage->rstate);
 
    /* Use lowest dword of source shader sha1 for shader hash. */
-   stage->source_hash = ((uint32_t*)stage->shader_sha1)[0];
+   stage->source_hash = ((uint32_t *)stage->shader_sha1)[0];
 }
 
 static bool
@@ -821,8 +813,7 @@ lookup_ycbcr_conversion(const void *_sets_layout, uint32_t set,
    const struct anv_sampler *sampler =
       bind_layout->immutable_samplers[array_index];
 
-   return sampler && sampler->vk.ycbcr_conversion ?
-          &sampler->vk.ycbcr_conversion->state : NULL;
+   return sampler && sampler->vk.ycbcr_conversion ? &sampler->vk.ycbcr_conversion->state : NULL;
 }
 
 static void
@@ -831,7 +822,8 @@ shared_type_info(const struct glsl_type *type, unsigned *size, unsigned *align)
    assert(glsl_type_is_vector_or_scalar(type));
 
    uint32_t comp_size = glsl_type_is_boolean(type)
-      ? 4 : glsl_get_bit_size(type) / 8;
+                           ? 4
+                           : glsl_get_bit_size(type) / 8;
    unsigned length = glsl_get_vector_elements(type);
    *size = comp_size * length,
    *align = comp_size * (length == 3 ? 4 : length);
@@ -891,8 +883,7 @@ anv_fixup_subgroup_size(struct anv_device *device, struct shader_info *info)
     */
    if (info->subgroup_size == SUBGROUP_SIZE_FULL_SUBGROUPS)
       info->subgroup_size =
-         device->physical->instance->assume_full_subgroups != 0 ?
-         device->physical->instance->assume_full_subgroups : BRW_SUBGROUP_SIZE;
+         device->physical->instance->assume_full_subgroups != 0 ? device->physical->instance->assume_full_subgroups : BRW_SUBGROUP_SIZE;
 
    /* Cooperative matrix extension requires that all invocations in a subgroup
     * be active. As a result, when the application does not request a specific
@@ -978,17 +969,17 @@ anv_pipeline_lower_nir(struct anv_pipeline *pipeline,
    if (nir->info.stage == MESA_SHADER_FRAGMENT) {
       NIR_PASS(_, nir, nir_lower_wpos_center);
       NIR_PASS(_, nir, nir_lower_input_attachments,
-               &(nir_input_attachment_options) {
-                   .use_fragcoord_sysval = true,
-                   .use_layer_id_sysval = true,
+               &(nir_input_attachment_options){
+                  .use_fragcoord_sysval = true,
+                  .use_layer_id_sysval = true,
                });
    }
 
    if (gl_shader_stage_is_mesh(nir->info.stage)) {
       nir_lower_compute_system_values_options options = {
-            .lower_workgroup_id_to_index = true,
-            /* nir_lower_idiv generates expensive code */
-            .shortcut_1d_workgroup_id = compiler->devinfo->verx10 >= 125,
+         .lower_workgroup_id_to_index = true,
+         /* nir_lower_idiv generates expensive code */
+         .shortcut_1d_workgroup_id = compiler->devinfo->verx10 >= 125,
       };
 
       NIR_PASS(_, nir, nir_lower_compute_system_values, &options);
@@ -1031,7 +1022,7 @@ anv_pipeline_lower_nir(struct anv_pipeline *pipeline,
    }
 
    NIR_PASS(_, nir, brw_nir_lower_storage_image, compiler,
-            &(struct brw_nir_lower_storage_image_opts) {
+            &(struct brw_nir_lower_storage_image_opts){
                /* Anv only supports Gfx9+ which has better defined typed
                 * read behavior.
                 */
@@ -1100,7 +1091,7 @@ anv_pipeline_lower_nir(struct anv_pipeline *pipeline,
     * to be constants until KHR_maintenance8.
     */
    if (pipeline->device->vk.enabled_features.maintenance8) {
-      nir_foreach_function_impl(impl, nir)
+      nir_foreach_function_impl (impl, nir)
          nir_metadata_require(impl, nir_metadata_divergence);
    }
 
@@ -1113,10 +1104,10 @@ anv_pipeline_lower_nir(struct anv_pipeline *pipeline,
       NIR_PASS(_, nir, nir_opt_non_uniform_access);
 
       /* We don't support non-uniform UBOs and non-uniform SSBO access is
-      * handled naturally by falling back to A64 messages.
-      */
+       * handled naturally by falling back to A64 messages.
+       */
       NIR_PASS(_, nir, nir_lower_non_uniform_access,
-               &(nir_lower_non_uniform_access_options) {
+               &(nir_lower_non_uniform_access_options){
                   .types = lower_non_uniform_access_types,
                   .tex_src_callback = lower_non_tg4_non_uniform_offsets,
                   .callback = NULL,
@@ -1205,8 +1196,7 @@ anv_pipeline_compile_vs(const struct brw_compiler *compiler,
     * position slot.
     */
    uint32_t pos_slots =
-      (vs_stage->nir->info.per_view_outputs & VARYING_BIT_POS) ?
-      MAX2(1, util_bitcount(view_mask)) : 1;
+      (vs_stage->nir->info.per_view_outputs & VARYING_BIT_POS) ? MAX2(1, util_bitcount(view_mask)) : 1;
 
    /* Only position is allowed to be per-view */
    assert(!(vs_stage->nir->info.per_view_outputs & ~VARYING_BIT_POS));
@@ -1508,7 +1498,7 @@ anv_pipeline_link_fs(const struct brw_compiler *compiler,
       assert(stage->key.wm.nr_color_regions <= MAX_RTS);
       for (unsigned rt = 0; rt < stage->key.wm.nr_color_regions; rt++) {
          if (stage->key.wm.color_outputs_valid & BITFIELD_BIT(rt)) {
-            rt_bindings[rt] = (struct anv_pipeline_binding) {
+            rt_bindings[rt] = (struct anv_pipeline_binding){
                .set = ANV_DESCRIPTOR_SET_COLOR_ATTACHMENTS,
                .index = rt,
                .binding = UINT32_MAX,
@@ -1516,7 +1506,7 @@ anv_pipeline_link_fs(const struct brw_compiler *compiler,
             };
          } else {
             /* Setup a null render target */
-            rt_bindings[rt] = (struct anv_pipeline_binding) {
+            rt_bindings[rt] = (struct anv_pipeline_binding){
                .set = ANV_DESCRIPTOR_SET_COLOR_ATTACHMENTS,
                .index = ANV_COLOR_OUTPUT_UNUSED,
                .binding = UINT32_MAX,
@@ -1531,7 +1521,7 @@ anv_pipeline_link_fs(const struct brw_compiler *compiler,
       stage->key.wm.color_outputs_valid = 0x1;
       stage->key.wm.nr_color_regions = 1;
       /* Setup a null render target */
-      rt_bindings[0] = (struct anv_pipeline_binding) {
+      rt_bindings[0] = (struct anv_pipeline_binding){
          .set = ANV_DESCRIPTOR_SET_COLOR_ATTACHMENTS,
          .index = ANV_COLOR_OUTPUT_DISABLED,
          .binding = UINT32_MAX,
@@ -1562,8 +1552,7 @@ anv_pipeline_compile_fs(const struct brw_compiler *compiler,
    /* When using Primitive Replication for multiview, each view gets its own
     * position slot.
     */
-   uint32_t pos_slots = use_primitive_replication ?
-      MAX2(1, util_bitcount(view_mask)) : 1;
+   uint32_t pos_slots = use_primitive_replication ? MAX2(1, util_bitcount(view_mask)) : 1;
 
    /* If we have a previous stage we can use that to deduce valid slots.
     * Otherwise, rely on inputs of the input shader.
@@ -1605,7 +1594,7 @@ anv_pipeline_compile_fs(const struct brw_compiler *compiler,
    fs_stage->code = brw_compile_fs(compiler, &params);
    *error_str = params.base.error_str;
 
-   fs_stage->num_stats = (uint32_t)!!fs_stage->prog_data.wm.dispatch_multi +
+   fs_stage->num_stats = (uint32_t) !!fs_stage->prog_data.wm.dispatch_multi +
                          (uint32_t)fs_stage->prog_data.wm.dispatch_8 +
                          (uint32_t)fs_stage->prog_data.wm.dispatch_16 +
                          (uint32_t)fs_stage->prog_data.wm.dispatch_32;
@@ -1808,8 +1797,9 @@ anv_graphics_pipeline_init_keys(struct anv_graphics_base_pipeline *pipeline,
    } else {
       vue_layout =
          (pipeline->base.type == ANV_PIPELINE_GRAPHICS_LIB &&
-          device->vk.enabled_extensions.EXT_mesh_shader) ?
-         INTEL_VUE_LAYOUT_SEPARATE_MESH : INTEL_VUE_LAYOUT_SEPARATE;
+          device->vk.enabled_extensions.EXT_mesh_shader)
+            ? INTEL_VUE_LAYOUT_SEPARATE_MESH
+            : INTEL_VUE_LAYOUT_SEPARATE;
    }
 
    for (uint32_t s = 0; s < ANV_GRAPHICS_SHADER_STAGE_COUNT; s++) {
@@ -1827,8 +1817,9 @@ anv_graphics_pipeline_init_keys(struct anv_graphics_base_pipeline *pipeline,
          populate_tcs_prog_key(&stages[s],
                                device,
                                BITSET_TEST(state->dynamic,
-                                           MESA_VK_DYNAMIC_TS_PATCH_CONTROL_POINTS) ?
-                               0 : state->ts->patch_control_points,
+                                           MESA_VK_DYNAMIC_TS_PATCH_CONTROL_POINTS)
+                                  ? 0
+                                  : state->ts->patch_control_points,
                                vue_layout);
          break;
       case MESA_SHADER_TESS_EVAL:
@@ -1897,7 +1888,7 @@ anv_graphics_lib_retain_shaders(struct anv_graphics_base_pipeline *pipeline,
    /* There isn't much point in retaining NIR shaders on final pipelines. */
    assert(pipeline->base.type == ANV_PIPELINE_GRAPHICS_LIB);
 
-   struct anv_graphics_lib_pipeline *lib = (struct anv_graphics_lib_pipeline *) pipeline;
+   struct anv_graphics_lib_pipeline *lib = (struct anv_graphics_lib_pipeline *)pipeline;
 
    for (int s = 0; s < ARRAY_SIZE(pipeline->shaders); s++) {
       if (!anv_pipeline_base_has_stage(pipeline, s))
@@ -2002,8 +1993,7 @@ anv_graphics_pipeline_load_cached_shaders(struct anv_graphics_base_pipeline *pip
        * link.
        */
       if (!pipeline->base.device->vk.enabled_extensions.EXT_graphics_pipeline_library) {
-         vk_perf(VK_LOG_OBJS(cache ? &cache->base :
-                             &pipeline->base.device->vk.base),
+         vk_perf(VK_LOG_OBJS(cache ? &cache->base : &pipeline->base.device->vk.base),
                  "Found a partial pipeline in the cache.  This is "
                  "most likely caused by an incomplete pipeline cache "
                  "import or export");
@@ -2064,9 +2054,7 @@ anv_graphics_pipeline_load_nir(struct anv_graphics_base_pipeline *pipeline,
          if (result != VK_SUCCESS)
             return result;
       } else {
-         stages[s].nir = need_clone ?
-                         nir_shader_clone(mem_ctx, stages[s].imported.nir) :
-                         stages[s].imported.nir;
+         stages[s].nir = need_clone ? nir_shader_clone(mem_ctx, stages[s].imported.nir) : stages[s].imported.nir;
       }
 
       stages[s].feedback.duration += os_time_get_nano() - stage_start;
@@ -2106,14 +2094,13 @@ anv_pipeline_nir_preprocess(struct anv_pipeline *pipeline,
       .robust_image_access = device->vk.enabled_features.robustImageAccess ||
                              device->vk.enabled_features.robustImageAccess2 ||
                              device->vk.enabled_extensions.EXT_pipeline_robustness,
-      .input_vertices = stage->nir->info.stage == MESA_SHADER_TESS_CTRL ?
-                        stage->key.tcs.input_vertices : 0,
+      .input_vertices = stage->nir->info.stage == MESA_SHADER_TESS_CTRL ? stage->key.tcs.input_vertices : 0,
    };
    brw_preprocess_nir(compiler, stage->nir, &opts);
 
    NIR_PASS(_, stage->nir, nir_opt_barrier_modes);
    NIR_PASS(_, stage->nir, nir_opt_acquire_release_barriers,
-                           SCOPE_QUEUE_FAMILY);
+            SCOPE_QUEUE_FAMILY);
 
    nir_shader_gather_info(stage->nir, nir_shader_get_entrypoint(stage->nir));
 }
@@ -2151,8 +2138,7 @@ anv_fill_pipeline_creation_feedback(const struct anv_graphics_base_pipeline *pip
             continue;
 
          if (stages[s].feedback_idx < create_feedback->pipelineStageCreationFeedbackCount) {
-            create_feedback->pPipelineStageCreationFeedbacks[
-               stages[s].feedback_idx] = stages[s].feedback;
+            create_feedback->pPipelineStageCreationFeedbacks[stages[s].feedback_idx] = stages[s].feedback;
          }
       }
    }
@@ -2262,8 +2248,7 @@ anv_graphics_pipeline_compile(struct anv_graphics_base_pipeline *pipeline,
                                                     pipeline->base.mem_ctx,
                                                     false /* need_clone */);
             if (result != VK_SUCCESS) {
-               vk_perf(VK_LOG_OBJS(cache ? &cache->base :
-                                   &pipeline->base.device->vk.base),
+               vk_perf(VK_LOG_OBJS(cache ? &cache->base : &pipeline->base.device->vk.base),
                        "Found all ISA shaders in the cache but not all NIR shaders.");
             } else {
                anv_graphics_lib_retain_shaders(pipeline, stages, false /* will_compile */);
@@ -2407,9 +2392,9 @@ anv_graphics_pipeline_compile(struct anv_graphics_base_pipeline *pipeline,
          struct shader_info *prev_info = &prev_stage->nir->info;
 
          prev_info->outputs_written |= cur_info->inputs_read &
-                  ~(VARYING_BIT_TESS_LEVEL_INNER | VARYING_BIT_TESS_LEVEL_OUTER);
+                                       ~(VARYING_BIT_TESS_LEVEL_INNER | VARYING_BIT_TESS_LEVEL_OUTER);
          cur_info->inputs_read |= prev_info->outputs_written &
-                  ~(VARYING_BIT_TESS_LEVEL_INNER | VARYING_BIT_TESS_LEVEL_OUTER);
+                                  ~(VARYING_BIT_TESS_LEVEL_INNER | VARYING_BIT_TESS_LEVEL_OUTER);
          prev_info->patch_outputs_written |= cur_info->patch_inputs_read;
          cur_info->patch_inputs_read |= prev_info->patch_outputs_written;
       }
@@ -2523,18 +2508,18 @@ anv_graphics_pipeline_compile(struct anv_graphics_base_pipeline *pipeline,
                                    &stage->bind_map);
 
       struct anv_shader_upload_params upload_params = {
-         .stage               = s,
-         .key_data            = &stage->cache_key,
-         .key_size            = sizeof(stage->cache_key),
-         .kernel_data         = stage->code,
-         .kernel_size         = stage->prog_data.base.program_size,
-         .prog_data           = &stage->prog_data.base,
-         .prog_data_size      = brw_prog_data_size(s),
-         .stats               = stage->stats,
-         .num_stats           = stage->num_stats,
-         .xfb_info            = stage->nir->xfb_info,
-         .bind_map            = &stage->bind_map,
-         .push_desc_info      = &stage->push_desc_info,
+         .stage = s,
+         .key_data = &stage->cache_key,
+         .key_size = sizeof(stage->cache_key),
+         .kernel_data = stage->code,
+         .kernel_size = stage->prog_data.base.program_size,
+         .prog_data = &stage->prog_data.base,
+         .prog_data_size = brw_prog_data_size(s),
+         .stats = stage->stats,
+         .num_stats = stage->num_stats,
+         .xfb_info = stage->nir->xfb_info,
+         .bind_map = &stage->bind_map,
+         .push_desc_info = &stage->push_desc_info,
       };
 
       stage->bin =
@@ -2705,17 +2690,17 @@ anv_pipeline_compile_cs(struct anv_compute_pipeline *pipeline,
                                    &stage.bind_map);
 
       struct anv_shader_upload_params upload_params = {
-         .stage               = MESA_SHADER_COMPUTE,
-         .key_data            = &stage.cache_key,
-         .key_size            = sizeof(stage.cache_key),
-         .kernel_data         = stage.code,
-         .kernel_size         = stage.prog_data.base.program_size,
-         .prog_data           = &stage.prog_data.base,
-         .prog_data_size      = sizeof(stage.prog_data.cs),
-         .stats               = stage.stats,
-         .num_stats           = stage.num_stats,
-         .bind_map            = &stage.bind_map,
-         .push_desc_info      = &stage.push_desc_info,
+         .stage = MESA_SHADER_COMPUTE,
+         .key_data = &stage.cache_key,
+         .key_size = sizeof(stage.cache_key),
+         .kernel_data = stage.code,
+         .kernel_size = stage.prog_data.base.program_size,
+         .prog_data = &stage.prog_data.base,
+         .prog_data_size = sizeof(stage.prog_data.cs),
+         .stats = stage.stats,
+         .num_stats = stage.num_stats,
+         .bind_map = &stage.bind_map,
+         .push_desc_info = &stage.push_desc_info,
       };
 
       stage.bin = anv_device_upload_kernel(device, cache, &upload_params);
@@ -2782,7 +2767,6 @@ anv_compute_pipeline_create(struct anv_device *device,
       return result;
    }
 
-
    ANV_FROM_HANDLE(anv_pipeline_layout, pipeline_layout, pCreateInfo->layout);
    anv_pipeline_init_layout(&pipeline->base, pipeline_layout);
 
@@ -2807,13 +2791,14 @@ anv_compute_pipeline_create(struct anv_device *device,
    return pipeline->base.batch.status;
 }
 
-VkResult anv_CreateComputePipelines(
-    VkDevice                                    _device,
-    VkPipelineCache                             pipelineCache,
-    uint32_t                                    count,
-    const VkComputePipelineCreateInfo*          pCreateInfos,
-    const VkAllocationCallbacks*                pAllocator,
-    VkPipeline*                                 pPipelines)
+VkResult
+anv_CreateComputePipelines(
+   VkDevice _device,
+   VkPipelineCache pipelineCache,
+   uint32_t count,
+   const VkComputePipelineCreateInfo *pCreateInfos,
+   const VkAllocationCallbacks *pAllocator,
+   VkPipeline *pPipelines)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(vk_pipeline_cache, pipeline_cache, pipelineCache);
@@ -2894,13 +2879,13 @@ anv_graphics_pipeline_emit(struct anv_graphics_pipeline *pipeline,
          (vs_prog_data->uses_vertexid ||
           vs_prog_data->uses_instanceid ||
           vs_prog_data->uses_firstvertex ||
-          vs_prog_data->uses_baseinstance) + vs_prog_data->uses_drawid;
+          vs_prog_data->uses_baseinstance) +
+         vs_prog_data->uses_drawid;
 
       pipeline->vs_input_elements = get_vs_input_elements(vs_prog_data);
 
       pipeline->vertex_input_elems =
-         (BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_VI) ?
-          0 : pipeline->vs_input_elements) + pipeline->svgs_count;
+         (BITSET_TEST(state->dynamic, MESA_VK_DYNAMIC_VI) ? 0 : pipeline->vs_input_elements) + pipeline->svgs_count;
 
       /* Our implementation of VK_KHR_multiview uses instancing to draw the
        * different views when primitive replication cannot be used.  If the
@@ -3040,8 +3025,8 @@ anv_graphics_pipeline_import_lib(struct anv_graphics_base_pipeline *pipeline,
     * version later.
     */
    if (!link_optimize) {
-      util_dynarray_foreach(&lib->base.base.executables,
-                            struct anv_pipeline_executable, exe) {
+      util_dynarray_foreach (&lib->base.base.executables,
+                             struct anv_pipeline_executable, exe) {
          util_dynarray_append(&pipeline->base.executables,
                               struct anv_pipeline_executable, *exe);
       }
@@ -3212,7 +3197,7 @@ anv_graphics_pipeline_create(struct anv_device *device,
       (flags & VK_PIPELINE_CREATE_2_LINK_TIME_OPTIMIZATION_BIT_EXT) != 0;
 
    struct vk_graphics_pipeline_all_state all;
-   struct vk_graphics_pipeline_state state = { };
+   struct vk_graphics_pipeline_state state = {};
 
    /* If we have libraries, import them first. */
    if (libs_info) {
@@ -3309,13 +3294,14 @@ anv_graphics_pipeline_create(struct anv_device *device,
    return pipeline->base.base.batch.status;
 }
 
-VkResult anv_CreateGraphicsPipelines(
-    VkDevice                                    _device,
-    VkPipelineCache                             pipelineCache,
-    uint32_t                                    count,
-    const VkGraphicsPipelineCreateInfo*         pCreateInfos,
-    const VkAllocationCallbacks*                pAllocator,
-    VkPipeline*                                 pPipelines)
+VkResult
+anv_CreateGraphicsPipelines(
+   VkDevice _device,
+   VkPipelineCache pipelineCache,
+   uint32_t count,
+   const VkGraphicsPipelineCreateInfo *pCreateInfos,
+   const VkAllocationCallbacks *pAllocator,
+   VkPipeline *pPipelines)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(vk_pipeline_cache, pipeline_cache, pipelineCache);
@@ -3401,7 +3387,7 @@ compile_upload_rt_shader(struct anv_ray_tracing_pipeline *pipeline,
    }
 
    for (unsigned i = 0; i < num_resume_shaders; i++) {
-      NIR_PASS(_,resume_shaders[i], brw_nir_lower_shader_calls, &lowering_state);
+      NIR_PASS(_, resume_shaders[i], brw_nir_lower_shader_calls, &lowering_state);
       NIR_PASS_V(resume_shaders[i], brw_nir_lower_rt_intrinsics, &stage->key.base, devinfo);
    }
 
@@ -3432,17 +3418,17 @@ compile_upload_rt_shader(struct anv_ray_tracing_pipeline *pipeline,
    }
 
    struct anv_shader_upload_params upload_params = {
-      .stage               = stage->stage,
-      .key_data            = &stage->cache_key,
-      .key_size            = sizeof(stage->cache_key),
-      .kernel_data         = stage->code,
-      .kernel_size         = stage->prog_data.base.program_size,
-      .prog_data           = &stage->prog_data.base,
-      .prog_data_size      = brw_prog_data_size(stage->stage),
-      .stats               = stage->stats,
-      .num_stats           = 1,
-      .bind_map            = &stage->bind_map,
-      .push_desc_info      = &stage->push_desc_info,
+      .stage = stage->stage,
+      .key_data = &stage->cache_key,
+      .key_size = sizeof(stage->cache_key),
+      .kernel_data = stage->code,
+      .kernel_size = stage->prog_data.base.program_size,
+      .prog_data = &stage->prog_data.base,
+      .prog_data_size = brw_prog_data_size(stage->stage),
+      .stats = stage->stats,
+      .num_stats = 1,
+      .bind_map = &stage->bind_map,
+      .push_desc_info = &stage->push_desc_info,
    };
 
    stage->bin =
@@ -3494,13 +3480,13 @@ anv_pipeline_compute_ray_tracing_stacks(struct anv_ray_tracing_pipeline *pipelin
       pipeline->stack_size =
          stack_max[MESA_SHADER_RAYGEN] +
          MIN2(1, info->maxPipelineRayRecursionDepth) *
-         MAX4(stack_max[MESA_SHADER_CLOSEST_HIT],
-              stack_max[MESA_SHADER_MISS],
-              stack_max[MESA_SHADER_INTERSECTION],
-              stack_max[MESA_SHADER_ANY_HIT]) +
+            MAX4(stack_max[MESA_SHADER_CLOSEST_HIT],
+                 stack_max[MESA_SHADER_MISS],
+                 stack_max[MESA_SHADER_INTERSECTION],
+                 stack_max[MESA_SHADER_ANY_HIT]) +
          MAX2(0, (int)info->maxPipelineRayRecursionDepth - 1) *
-         MAX2(stack_max[MESA_SHADER_CLOSEST_HIT],
-              stack_max[MESA_SHADER_MISS]) +
+            MAX2(stack_max[MESA_SHADER_CLOSEST_HIT],
+                 stack_max[MESA_SHADER_MISS]) +
          2 * stack_max[MESA_SHADER_CALLABLE];
 
       /* This is an extremely unlikely case but we need to set it to some
@@ -3554,7 +3540,7 @@ anv_pipeline_init_ray_tracing_stages(struct anv_ray_tracing_pipeline *pipeline,
 
       int64_t stage_start = os_time_get_nano();
 
-      stages[i] = (struct anv_pipeline_stage) {
+      stages[i] = (struct anv_pipeline_stage){
          .stage = vk_to_mesa_shader_stage(sinfo->stage),
          .pipeline_flags = pipeline->base.flags,
          .pipeline_pNext = info->pNext,
@@ -3773,7 +3759,7 @@ anv_pipeline_compile_ray_tracing(struct anv_ray_tracing_pipeline *pipeline,
       stages[i].feedback.duration += os_time_get_nano() - stage_start;
    }
 
- done:
+done:
    for (uint32_t i = 0; i < info->groupCount; i++) {
       const VkRayTracingShaderGroupCreateInfoKHR *ginfo = &info->pGroups[i];
       struct anv_rt_shader_group *group = &pipeline->groups[i];
@@ -3899,15 +3885,15 @@ anv_device_init_rt_shaders(struct anv_device *device)
          brw_compile_cs(device->physical->compiler, &params);
 
       struct anv_shader_upload_params upload_params = {
-         .stage               = MESA_SHADER_COMPUTE,
-         .key_data            = &trampoline_key,
-         .key_size            = sizeof(trampoline_key),
-         .kernel_data         = tramp_data,
-         .kernel_size         = trampoline_prog_data.base.program_size,
-         .prog_data           = &trampoline_prog_data.base,
-         .prog_data_size      = sizeof(trampoline_prog_data),
-         .bind_map            = &empty_bind_map,
-         .push_desc_info      = &empty_push_desc_info,
+         .stage = MESA_SHADER_COMPUTE,
+         .key_data = &trampoline_key,
+         .key_size = sizeof(trampoline_key),
+         .kernel_data = tramp_data,
+         .kernel_size = trampoline_prog_data.base.program_size,
+         .prog_data = &trampoline_prog_data.base,
+         .prog_data_size = sizeof(trampoline_prog_data),
+         .bind_map = &empty_bind_map,
+         .push_desc_info = &empty_push_desc_info,
       };
 
       device->rt_trampoline =
@@ -3943,7 +3929,9 @@ anv_device_init_rt_shaders(struct anv_device *device)
       NIR_PASS_V(trivial_return_nir, brw_nir_lower_rt_intrinsics,
                  &return_key.key.base, device->info);
 
-      struct brw_bs_prog_data return_prog_data = { 0, };
+      struct brw_bs_prog_data return_prog_data = {
+         0,
+      };
       struct brw_compile_bs_params params = {
          .base = {
             .nir = trivial_return_nir,
@@ -3957,15 +3945,15 @@ anv_device_init_rt_shaders(struct anv_device *device)
          brw_compile_bs(device->physical->compiler, &params);
 
       struct anv_shader_upload_params upload_params = {
-         .stage               = MESA_SHADER_CALLABLE,
-         .key_data            = &return_key,
-         .key_size            = sizeof(return_key),
-         .kernel_data         = return_data,
-         .kernel_size         = return_prog_data.base.program_size,
-         .prog_data           = &return_prog_data.base,
-         .prog_data_size      = sizeof(return_prog_data),
-         .bind_map            = &empty_bind_map,
-         .push_desc_info      = &empty_push_desc_info,
+         .stage = MESA_SHADER_CALLABLE,
+         .key_data = &return_key,
+         .key_size = sizeof(return_key),
+         .kernel_data = return_data,
+         .kernel_size = return_prog_data.base.program_size,
+         .prog_data = &return_prog_data.base,
+         .prog_data_size = sizeof(return_prog_data),
+         .bind_map = &empty_bind_map,
+         .push_desc_info = &empty_push_desc_info,
       };
 
       device->rt_trivial_return =
@@ -4001,7 +3989,9 @@ anv_device_init_rt_shaders(struct anv_device *device)
       NIR_PASS_V(null_ahs_nir, brw_nir_lower_rt_intrinsics,
                  &null_return_key.key.base, device->info);
 
-      struct brw_bs_prog_data return_prog_data = { 0, };
+      struct brw_bs_prog_data return_prog_data = {
+         0,
+      };
       struct brw_compile_bs_params params = {
          .base = {
             .nir = null_ahs_nir,
@@ -4015,15 +4005,15 @@ anv_device_init_rt_shaders(struct anv_device *device)
          brw_compile_bs(device->physical->compiler, &params);
 
       struct anv_shader_upload_params upload_params = {
-         .stage               = MESA_SHADER_CALLABLE,
-         .key_data            = &null_return_key,
-         .key_size            = sizeof(null_return_key),
-         .kernel_data         = return_data,
-         .kernel_size         = return_prog_data.base.program_size,
-         .prog_data           = &return_prog_data.base,
-         .prog_data_size      = sizeof(return_prog_data),
-         .bind_map            = &empty_bind_map,
-         .push_desc_info      = &empty_push_desc_info,
+         .stage = MESA_SHADER_CALLABLE,
+         .key_data = &null_return_key,
+         .key_size = sizeof(null_return_key),
+         .kernel_data = return_data,
+         .kernel_size = return_prog_data.base.program_size,
+         .prog_data = &return_prog_data.base,
+         .prog_data_size = sizeof(return_prog_data),
+         .bind_map = &empty_bind_map,
+         .push_desc_info = &empty_push_desc_info,
       };
 
       device->rt_null_ahs =
@@ -4067,7 +4057,7 @@ anv_ray_tracing_pipeline_init(struct anv_ray_tracing_pipeline *pipeline,
 }
 
 static void
-assert_rt_stage_index_valid(const VkRayTracingPipelineCreateInfoKHR* pCreateInfo,
+assert_rt_stage_index_valid(const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
                             uint32_t stage_idx,
                             VkShaderStageFlags valid_stages)
 {
@@ -4081,11 +4071,11 @@ assert_rt_stage_index_valid(const VkRayTracingPipelineCreateInfoKHR* pCreateInfo
 
 static VkResult
 anv_ray_tracing_pipeline_create(
-    VkDevice                                    _device,
-    struct vk_pipeline_cache *                  cache,
-    const VkRayTracingPipelineCreateInfoKHR*    pCreateInfo,
-    const VkAllocationCallbacks*                pAllocator,
-    VkPipeline*                                 pPipeline)
+   VkDevice _device,
+   struct vk_pipeline_cache *cache,
+   const VkRayTracingPipelineCreateInfoKHR *pCreateInfo,
+   const VkAllocationCallbacks *pAllocator,
+   VkPipeline *pPipeline)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    VkResult result;
@@ -4138,8 +4128,8 @@ anv_ray_tracing_pipeline_create(
          &pCreateInfo->pGroups[i];
       assert_rt_stage_index_valid(pCreateInfo, ginfo->generalShader,
                                   VK_SHADER_STAGE_RAYGEN_BIT_KHR |
-                                  VK_SHADER_STAGE_MISS_BIT_KHR |
-                                  VK_SHADER_STAGE_CALLABLE_BIT_KHR);
+                                     VK_SHADER_STAGE_MISS_BIT_KHR |
+                                     VK_SHADER_STAGE_CALLABLE_BIT_KHR);
       assert_rt_stage_index_valid(pCreateInfo, ginfo->closestHitShader,
                                   VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR);
       assert_rt_stage_index_valid(pCreateInfo, ginfo->anyHitShader,
@@ -4222,8 +4212,8 @@ anv_ray_tracing_pipeline_create(
          }
 
          /* Account for shaders in the library. */
-         util_dynarray_foreach(&rt_library->shaders,
-                               struct anv_shader_bin *, shader) {
+         util_dynarray_foreach (&rt_library->shaders,
+                                struct anv_shader_bin *, shader) {
             util_dynarray_append(&pipeline->shaders,
                                  struct anv_shader_bin *,
                                  anv_shader_bin_ref(*shader));
@@ -4231,8 +4221,8 @@ anv_ray_tracing_pipeline_create(
          }
 
          /* Add the library shaders to this pipeline's executables. */
-         util_dynarray_foreach(&rt_library->base.executables,
-                               struct anv_pipeline_executable, exe) {
+         util_dynarray_foreach (&rt_library->base.executables,
+                                struct anv_pipeline_executable, exe) {
             util_dynarray_append(&pipeline->base.executables,
                                  struct anv_pipeline_executable, *exe);
          }
@@ -4254,13 +4244,13 @@ anv_ray_tracing_pipeline_create(
 
 VkResult
 anv_CreateRayTracingPipelinesKHR(
-    VkDevice                                    _device,
-    VkDeferredOperationKHR                      deferredOperation,
-    VkPipelineCache                             pipelineCache,
-    uint32_t                                    createInfoCount,
-    const VkRayTracingPipelineCreateInfoKHR*    pCreateInfos,
-    const VkAllocationCallbacks*                pAllocator,
-    VkPipeline*                                 pPipelines)
+   VkDevice _device,
+   VkDeferredOperationKHR deferredOperation,
+   VkPipelineCache pipelineCache,
+   uint32_t createInfoCount,
+   const VkRayTracingPipelineCreateInfoKHR *pCreateInfos,
+   const VkAllocationCallbacks *pAllocator,
+   VkPipeline *pPipelines)
 {
    ANV_FROM_HANDLE(vk_pipeline_cache, pipeline_cache, pipelineCache);
 
@@ -4288,18 +4278,20 @@ anv_CreateRayTracingPipelinesKHR(
    return result;
 }
 
-VkResult anv_GetPipelineExecutablePropertiesKHR(
-    VkDevice                                    device,
-    const VkPipelineInfoKHR*                    pPipelineInfo,
-    uint32_t*                                   pExecutableCount,
-    VkPipelineExecutablePropertiesKHR*          pProperties)
+VkResult
+anv_GetPipelineExecutablePropertiesKHR(
+   VkDevice device,
+   const VkPipelineInfoKHR *pPipelineInfo,
+   uint32_t *pExecutableCount,
+   VkPipelineExecutablePropertiesKHR *pProperties)
 {
    ANV_FROM_HANDLE(anv_pipeline, pipeline, pPipelineInfo->pipeline);
    VK_OUTARRAY_MAKE_TYPED(VkPipelineExecutablePropertiesKHR, out,
                           pProperties, pExecutableCount);
 
    util_dynarray_foreach (&pipeline->executables, struct anv_pipeline_executable, exe) {
-      vk_outarray_append_typed(VkPipelineExecutablePropertiesKHR, &out, props) {
+      vk_outarray_append_typed(VkPipelineExecutablePropertiesKHR, &out, props)
+      {
          gl_shader_stage stage = exe->stage;
          props->stages = mesa_to_vk_shader_stage(stage);
 
@@ -4307,21 +4299,21 @@ VkResult anv_GetPipelineExecutablePropertiesKHR(
          if (stage == MESA_SHADER_FRAGMENT) {
             if (exe->stats.max_polygons > 1)
                VK_PRINT_STR(props->name, "SIMD%dx%d %s",
-                         exe->stats.max_polygons,
-                         simd_width / exe->stats.max_polygons,
-                         _mesa_shader_stage_to_string(stage));
+                            exe->stats.max_polygons,
+                            simd_width / exe->stats.max_polygons,
+                            _mesa_shader_stage_to_string(stage));
             else
                VK_PRINT_STR(props->name, "%s%d %s",
-                         simd_width ? "SIMD" : "vec",
-                         simd_width ? simd_width : 4,
-                         _mesa_shader_stage_to_string(stage));
+                            simd_width ? "SIMD" : "vec",
+                            simd_width ? simd_width : 4,
+                            _mesa_shader_stage_to_string(stage));
          } else {
             VK_COPY_STR(props->name, _mesa_shader_stage_to_string(stage));
          }
          VK_PRINT_STR(props->description, "%s%d %s shader",
-                   simd_width ? "SIMD" : "vec",
-                   simd_width ? simd_width : 4,
-                   _mesa_shader_stage_to_string(stage));
+                      simd_width ? "SIMD" : "vec",
+                      simd_width ? simd_width : 4,
+                      _mesa_shader_stage_to_string(stage));
 
          /* The compiler gives us a dispatch width of 0 for vec4 but Vulkan
           * wants a subgroup size of 1.
@@ -4342,11 +4334,12 @@ anv_pipeline_get_executable(struct anv_pipeline *pipeline, uint32_t index)
       &pipeline->executables, struct anv_pipeline_executable, index);
 }
 
-VkResult anv_GetPipelineExecutableStatisticsKHR(
-    VkDevice                                    device,
-    const VkPipelineExecutableInfoKHR*          pExecutableInfo,
-    uint32_t*                                   pStatisticCount,
-    VkPipelineExecutableStatisticKHR*           pStatistics)
+VkResult
+anv_GetPipelineExecutableStatisticsKHR(
+   VkDevice device,
+   const VkPipelineExecutableInfoKHR *pExecutableInfo,
+   uint32_t *pStatisticCount,
+   VkPipelineExecutableStatisticKHR *pStatistics)
 {
    ANV_FROM_HANDLE(anv_pipeline, pipeline, pExecutableInfo->pipeline);
    VK_OUTARRAY_MAKE_TYPED(VkPipelineExecutableStatisticKHR, out,
@@ -4378,91 +4371,100 @@ VkResult anv_GetPipelineExecutableStatisticsKHR(
       unreachable("invalid pipeline type");
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Instruction Count");
       VK_COPY_STR(stat->description,
-                "Number of GEN instructions in the final generated "
-                "shader executable.");
+                  "Number of GEN instructions in the final generated "
+                  "shader executable.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.instructions;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "SEND Count");
       VK_COPY_STR(stat->description,
-                "Number of instructions in the final generated shader "
-                "executable which access external units such as the "
-                "constant cache or the sampler.");
+                  "Number of instructions in the final generated shader "
+                  "executable which access external units such as the "
+                  "constant cache or the sampler.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.sends;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Loop Count");
       VK_COPY_STR(stat->description,
-                "Number of loops (not unrolled) in the final generated "
-                "shader executable.");
+                  "Number of loops (not unrolled) in the final generated "
+                  "shader executable.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.loops;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Cycle Count");
       VK_COPY_STR(stat->description,
-                "Estimate of the number of EU cycles required to execute "
-                "the final generated executable.  This is an estimate only "
-                "and may vary greatly from actual run-time performance.");
+                  "Estimate of the number of EU cycles required to execute "
+                  "the final generated executable.  This is an estimate only "
+                  "and may vary greatly from actual run-time performance.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.cycles;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Spill Count");
       VK_COPY_STR(stat->description,
-                "Number of scratch spill operations.  This gives a rough "
-                "estimate of the cost incurred due to spilling temporary "
-                "values to memory.  If this is non-zero, you may want to "
-                "adjust your shader to reduce register pressure.");
+                  "Number of scratch spill operations.  This gives a rough "
+                  "estimate of the cost incurred due to spilling temporary "
+                  "values to memory.  If this is non-zero, you may want to "
+                  "adjust your shader to reduce register pressure.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.spills;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Fill Count");
       VK_COPY_STR(stat->description,
-                "Number of scratch fill operations.  This gives a rough "
-                "estimate of the cost incurred due to spilling temporary "
-                "values to memory.  If this is non-zero, you may want to "
-                "adjust your shader to reduce register pressure.");
+                  "Number of scratch fill operations.  This gives a rough "
+                  "estimate of the cost incurred due to spilling temporary "
+                  "values to memory.  If this is non-zero, you may want to "
+                  "adjust your shader to reduce register pressure.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.fills;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Scratch Memory Size");
       VK_COPY_STR(stat->description,
-                "Number of bytes of scratch memory required by the "
-                "generated shader executable.  If this is non-zero, you "
-                "may want to adjust your shader to reduce register "
-                "pressure.");
+                  "Number of bytes of scratch memory required by the "
+                  "generated shader executable.  If this is non-zero, you "
+                  "may want to adjust your shader to reduce register "
+                  "pressure.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = prog_data->total_scratch;
    }
 
    if (pipeline->device->info->ver >= 30) {
-      vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+      vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+      {
          VK_COPY_STR(stat->name, "GRF registers");
          VK_COPY_STR(stat->description,
-                   "Number of GRF registers required by the shader.");
+                     "Number of GRF registers required by the shader.");
          stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
          stat->value.u64 = prog_data->grf_used;
       }
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Max dispatch width");
       VK_COPY_STR(stat->description,
-                "Largest SIMD dispatch width.");
+                  "Largest SIMD dispatch width.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       /* Report the max dispatch width only on the smallest SIMD variant */
       if (exe->stage != MESA_SHADER_FRAGMENT || exe->stats.dispatch_width == 8)
@@ -4471,19 +4473,21 @@ VkResult anv_GetPipelineExecutableStatisticsKHR(
          stat->value.u64 = 0;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Max live registers");
       VK_COPY_STR(stat->description,
-                "Maximum number of registers used across the entire shader.");
+                  "Maximum number of registers used across the entire shader.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = exe->stats.max_live_registers;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Workgroup Memory Size");
       VK_COPY_STR(stat->description,
-                "Number of bytes of workgroup shared memory used by this "
-                "shader including any padding.");
+                  "Number of bytes of workgroup shared memory used by this "
+                  "shader including any padding.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       if (gl_shader_stage_uses_workgroup(exe->stage))
          stat->value.u64 = prog_data->total_shared;
@@ -4491,22 +4495,19 @@ VkResult anv_GetPipelineExecutableStatisticsKHR(
          stat->value.u64 = 0;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
-      uint32_t hash = pipeline->type == ANV_PIPELINE_COMPUTE ?
-                      anv_pipeline_to_compute(pipeline)->cs->prog_data->source_hash :
-                      (pipeline->type == ANV_PIPELINE_GRAPHICS_LIB ||
-                       pipeline->type == ANV_PIPELINE_GRAPHICS) ?
-                      anv_pipeline_to_graphics_base(pipeline)->shaders[
-                         exe->stage]->prog_data->source_hash:
-                      0 /* No source hash for ray tracing */;
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
+      uint32_t hash = pipeline->type == ANV_PIPELINE_COMPUTE ? anv_pipeline_to_compute(pipeline)->cs->prog_data->source_hash : (pipeline->type == ANV_PIPELINE_GRAPHICS_LIB || pipeline->type == ANV_PIPELINE_GRAPHICS) ? anv_pipeline_to_graphics_base(pipeline)->shaders[exe->stage]->prog_data->source_hash
+                                                                                                                                                                                                                        : 0 /* No source hash for ray tracing */;
       VK_COPY_STR(stat->name, "Source hash");
       VK_PRINT_STR(stat->description,
-                "hash = 0x%08x. Hash generated from shader source.", hash);
+                   "hash = 0x%08x. Hash generated from shader source.", hash);
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
       stat->value.u64 = hash;
    }
 
-   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat) {
+   vk_outarray_append_typed(VkPipelineExecutableStatisticKHR, &out, stat)
+   {
       VK_COPY_STR(stat->name, "Non SSA regs after NIR");
       VK_COPY_STR(stat->description, "Non SSA regs after NIR translation to BRW.");
       stat->format = VK_PIPELINE_EXECUTABLE_STATISTIC_FORMAT_UINT64_KHR;
@@ -4517,7 +4518,7 @@ VkResult anv_GetPipelineExecutableStatisticsKHR(
 }
 
 static bool
-write_ir_text(VkPipelineExecutableInternalRepresentationKHR* ir,
+write_ir_text(VkPipelineExecutableInternalRepresentationKHR *ir,
               const char *data)
 {
    ir->isText = VK_TRUE;
@@ -4537,11 +4538,12 @@ write_ir_text(VkPipelineExecutableInternalRepresentationKHR* ir,
    return true;
 }
 
-VkResult anv_GetPipelineExecutableInternalRepresentationsKHR(
-    VkDevice                                    device,
-    const VkPipelineExecutableInfoKHR*          pExecutableInfo,
-    uint32_t*                                   pInternalRepresentationCount,
-    VkPipelineExecutableInternalRepresentationKHR* pInternalRepresentations)
+VkResult
+anv_GetPipelineExecutableInternalRepresentationsKHR(
+   VkDevice device,
+   const VkPipelineExecutableInfoKHR *pExecutableInfo,
+   uint32_t *pInternalRepresentationCount,
+   VkPipelineExecutableInternalRepresentationKHR *pInternalRepresentations)
 {
    ANV_FROM_HANDLE(anv_pipeline, pipeline, pExecutableInfo->pipeline);
    VK_OUTARRAY_MAKE_TYPED(VkPipelineExecutableInternalRepresentationKHR, out,
@@ -4552,10 +4554,11 @@ VkResult anv_GetPipelineExecutableInternalRepresentationsKHR(
       anv_pipeline_get_executable(pipeline, pExecutableInfo->executableIndex);
 
    if (exe->nir) {
-      vk_outarray_append_typed(VkPipelineExecutableInternalRepresentationKHR, &out, ir) {
+      vk_outarray_append_typed(VkPipelineExecutableInternalRepresentationKHR, &out, ir)
+      {
          VK_COPY_STR(ir->name, "Final NIR");
          VK_COPY_STR(ir->description,
-                   "Final NIR before going into the back-end compiler");
+                     "Final NIR before going into the back-end compiler");
 
          if (!write_ir_text(ir, exe->nir))
             incomplete_text = true;
@@ -4563,10 +4566,11 @@ VkResult anv_GetPipelineExecutableInternalRepresentationsKHR(
    }
 
    if (exe->disasm) {
-      vk_outarray_append_typed(VkPipelineExecutableInternalRepresentationKHR, &out, ir) {
+      vk_outarray_append_typed(VkPipelineExecutableInternalRepresentationKHR, &out, ir)
+      {
          VK_COPY_STR(ir->name, "GEN Assembly");
          VK_COPY_STR(ir->description,
-                   "Final GEN assembly for the generated shader binary");
+                     "Final GEN assembly for the generated shader binary");
 
          if (!write_ir_text(ir, exe->disasm))
             incomplete_text = true;
@@ -4578,12 +4582,12 @@ VkResult anv_GetPipelineExecutableInternalRepresentationsKHR(
 
 VkResult
 anv_GetRayTracingShaderGroupHandlesKHR(
-    VkDevice                                    _device,
-    VkPipeline                                  _pipeline,
-    uint32_t                                    firstGroup,
-    uint32_t                                    groupCount,
-    size_t                                      dataSize,
-    void*                                       pData)
+   VkDevice _device,
+   VkPipeline _pipeline,
+   uint32_t firstGroup,
+   uint32_t groupCount,
+   size_t dataSize,
+   void *pData)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_pipeline, pipeline, _pipeline);
@@ -4606,12 +4610,12 @@ anv_GetRayTracingShaderGroupHandlesKHR(
 
 VkResult
 anv_GetRayTracingCaptureReplayShaderGroupHandlesKHR(
-    VkDevice                                    _device,
-    VkPipeline                                  pipeline,
-    uint32_t                                    firstGroup,
-    uint32_t                                    groupCount,
-    size_t                                      dataSize,
-    void*                                       pData)
+   VkDevice _device,
+   VkPipeline pipeline,
+   uint32_t firstGroup,
+   uint32_t groupCount,
+   size_t dataSize,
+   void *pData)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    unreachable("Unimplemented");
@@ -4620,10 +4624,10 @@ anv_GetRayTracingCaptureReplayShaderGroupHandlesKHR(
 
 VkDeviceSize
 anv_GetRayTracingShaderGroupStackSizeKHR(
-    VkDevice                                    device,
-    VkPipeline                                  _pipeline,
-    uint32_t                                    group,
-    VkShaderGroupShaderKHR                      groupShader)
+   VkDevice device,
+   VkPipeline _pipeline,
+   uint32_t group,
+   VkShaderGroupShaderKHR groupShader)
 {
    ANV_FROM_HANDLE(anv_pipeline, pipeline, _pipeline);
    assert(pipeline->type == ANV_PIPELINE_RAY_TRACING);

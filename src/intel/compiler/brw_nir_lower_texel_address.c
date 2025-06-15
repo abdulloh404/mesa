@@ -19,11 +19,11 @@ struct coord_swizzle {
    uint32_t n_bits;
 };
 
-#define EMPTY_SWIZZLE ((struct coord_swizzle) { \
-         .addr_bit = UINT32_MAX, \
-         .coord_bit = UINT32_MAX, \
-         .n_bits = 0, \
-      })
+#define EMPTY_SWIZZLE ((struct coord_swizzle){ \
+   .addr_bit = UINT32_MAX,                     \
+   .coord_bit = UINT32_MAX,                    \
+   .n_bits = 0,                                \
+})
 
 static nir_def *
 add_swizzle(nir_builder *b,
@@ -67,8 +67,7 @@ adjust_coords(nir_builder *b, nir_def *in_coords,
    for (; i < 2; i++)
       coords[i] = nir_imm_int(b, 0);
    if (i < 3) {
-      coords[i++] = is_array ? nir_channel(b, in_coords, n_dims) :
-         nir_imm_int(b, 0);
+      coords[i++] = is_array ? nir_channel(b, in_coords, n_dims) : nir_imm_int(b, 0);
    }
 
    return nir_vec(b, coords, ARRAY_SIZE(coords));
@@ -116,9 +115,8 @@ image_linear_address(nir_builder *b,
 static enum isl_surf_dim
 glsl_sampler_dim_to_isl(enum glsl_sampler_dim dim)
 {
-   return dim == GLSL_SAMPLER_DIM_1D ? ISL_SURF_DIM_1D :
-      dim == GLSL_SAMPLER_DIM_3D ? ISL_SURF_DIM_3D :
-      ISL_SURF_DIM_2D;
+   return dim == GLSL_SAMPLER_DIM_1D ? ISL_SURF_DIM_1D : dim == GLSL_SAMPLER_DIM_3D ? ISL_SURF_DIM_3D
+                                                                                    : ISL_SURF_DIM_2D;
 }
 
 static nir_def *
@@ -189,16 +187,15 @@ image_tiled_address(nir_builder *b,
    return nir_iadd(b, tiled_addr,
                    nir_imul_imm(b, tile_id,
                                 tile_info.phys_extent_B.w *
-                                tile_info.phys_extent_B.h));
+                                   tile_info.phys_extent_B.h));
 }
-
 
 /** Calculate the offset in memory of the texel given by \p coord.
  *
  * This is meant to be used with untyped surface messages to access a tiled
  * surface, what involves taking into account the tiling.
  *
-*/
+ */
 static nir_def *
 image_address(nir_builder *b,
               const struct intel_device_info *devinfo,
@@ -297,7 +294,10 @@ brw_nir_lower_texel_address(nir_shader *shader,
                             const struct intel_device_info *devinfo,
                             enum isl_tiling tiling)
 {
-   struct lower_state state = { .devinfo = devinfo, .tiling = tiling, };
+   struct lower_state state = {
+      .devinfo = devinfo,
+      .tiling = tiling,
+   };
 
    return nir_shader_intrinsics_pass(shader,
                                      brw_nir_lower_texel_address_instr,

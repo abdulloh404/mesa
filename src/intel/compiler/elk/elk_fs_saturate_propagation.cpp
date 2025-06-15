@@ -51,7 +51,7 @@ opt_saturate_propagation_local(const intel_device_info *devinfo,
    bool progress = false;
    int ip = block->end_ip + 1;
 
-   foreach_inst_in_block_reverse(elk_fs_inst, inst, block) {
+   foreach_inst_in_block_reverse (elk_fs_inst, inst, block) {
       ip--;
 
       if (inst->opcode != ELK_OPCODE_MOV ||
@@ -66,7 +66,7 @@ opt_saturate_propagation_local(const intel_device_info *devinfo,
       int src_end_ip = live.end[src_var];
 
       bool interfered = false;
-      foreach_inst_in_block_reverse_starting_from(elk_fs_inst, scan_inst, inst) {
+      foreach_inst_in_block_reverse_starting_from (elk_fs_inst, scan_inst, inst) {
          if (scan_inst->exec_size == inst->exec_size &&
              regions_overlap(scan_inst->dst, scan_inst->size_written,
                              inst->src[0], inst->size_read(0))) {
@@ -138,8 +138,8 @@ opt_saturate_propagation_local(const intel_device_info *devinfo,
             if (scan_inst->src[i].file == VGRF &&
                 scan_inst->src[i].nr == inst->src[0].nr &&
                 regions_overlap(
-                  scan_inst->src[i], scan_inst->size_read(i),
-                  inst->src[0], inst->size_read(0))) {
+                   scan_inst->src[i], scan_inst->size_read(i),
+                   inst->src[0], inst->size_read(0))) {
                if (scan_inst->opcode != ELK_OPCODE_MOV ||
                    !scan_inst->saturate ||
                    scan_inst->src[0].abs ||

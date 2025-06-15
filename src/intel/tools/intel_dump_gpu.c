@@ -92,9 +92,9 @@ static struct bo *bos;
 /* We set bit 0 in the map pointer for userptr BOs so we know not to
  * munmap them on DRM_IOCTL_GEM_CLOSE.
  */
-#define USERPTR_FLAG 1
-#define IS_USERPTR(p) ((uintptr_t) (p) & USERPTR_FLAG)
-#define GET_PTR(p) ( (void *) ((uintptr_t) p & ~(uintptr_t) 1) )
+#define USERPTR_FLAG  1
+#define IS_USERPTR(p) ((uintptr_t)(p) & USERPTR_FLAG)
+#define GET_PTR(p)    ((void *)((uintptr_t)p & ~(uintptr_t)1))
 
 #define fail_if(cond, ...) _fail_if(cond, "intel_dump_gpu", __VA_ARGS__)
 
@@ -133,9 +133,9 @@ relocate_bo(int fd, struct bo *bo, const struct drm_i915_gem_execbuffer2 *execbu
             const struct drm_i915_gem_exec_object2 *obj)
 {
    const struct drm_i915_gem_exec_object2 *exec_objects =
-      (struct drm_i915_gem_exec_object2 *) (uintptr_t) execbuffer2->buffers_ptr;
+      (struct drm_i915_gem_exec_object2 *)(uintptr_t)execbuffer2->buffers_ptr;
    const struct drm_i915_gem_relocation_entry *relocs =
-      (const struct drm_i915_gem_relocation_entry *) (uintptr_t) obj->relocs_ptr;
+      (const struct drm_i915_gem_relocation_entry *)(uintptr_t)obj->relocs_ptr;
    void *relocated;
    int handle;
 
@@ -175,13 +175,12 @@ gem_mmap(int fd, uint32_t handle, uint64_t offset, uint64_t size)
    struct drm_i915_gem_mmap mmap = {
       .handle = handle,
       .offset = offset,
-      .size = size
-   };
+      .size = size};
 
    if (gem_ioctl(fd, DRM_IOCTL_I915_GEM_MMAP, &mmap) == -1)
       return MAP_FAILED;
 
-   return (void *)(uintptr_t) mmap.addr_ptr;
+   return (void *)(uintptr_t)mmap.addr_ptr;
 }
 
 static enum intel_engine_class
@@ -206,7 +205,7 @@ static void
 dump_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *execbuffer2)
 {
    struct drm_i915_gem_exec_object2 *exec_objects =
-      (struct drm_i915_gem_exec_object2 *) (uintptr_t) execbuffer2->buffers_ptr;
+      (struct drm_i915_gem_exec_object2 *)(uintptr_t)execbuffer2->buffers_ptr;
    uint32_t ring_flag = execbuffer2->flags & I915_EXEC_RING_MASK;
    uint32_t offset;
    struct drm_i915_gem_exec_object2 *obj;
@@ -284,7 +283,7 @@ dump_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *execbuffer2)
    }
 
    if (verbose)
-      printf("Dumping execbuffer2 (frame_id=%"PRIu64", buffers=%u):\n",
+      printf("Dumping execbuffer2 (frame_id=%" PRIu64 ", buffers=%u):\n",
              current_frame_id, execbuffer2->buffer_count);
 
    /* Check whether we can stop right now. */
@@ -298,7 +297,6 @@ dump_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *execbuffer2)
          return;
       }
    }
-
 
    /* Map buffers into the PPGTT. */
    for (uint32_t i = 0; i < execbuffer2->buffer_count; i++) {
@@ -317,8 +315,7 @@ dump_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *execbuffer2)
    }
 
    /* Write the buffer content into the Aub. */
-   batch_index = (execbuffer2->flags & I915_EXEC_BATCH_FIRST) ? 0 :
-      execbuffer2->buffer_count - 1;
+   batch_index = (execbuffer2->flags & I915_EXEC_BATCH_FIRST) ? 0 : execbuffer2->buffer_count - 1;
    batch_bo = get_bo(fd, exec_objects[batch_index].handle);
    for (uint32_t i = 0; i < execbuffer2->buffer_count; i++) {
       obj = &exec_objects[i];
@@ -357,7 +354,7 @@ dump_execbuffer2(int fd, struct drm_i915_gem_execbuffer2 *execbuffer2)
    if (device_override &&
        (execbuffer2->flags & I915_EXEC_FENCE_ARRAY) != 0) {
       struct drm_i915_gem_exec_fence *fences =
-         (void*)(uintptr_t)execbuffer2->cliprects_ptr;
+         (void *)(uintptr_t)execbuffer2->cliprects_ptr;
       for (uint32_t i = 0; i < execbuffer2->num_cliprects; i++) {
          if ((fences[i].flags & I915_EXEC_FENCE_SIGNAL) != 0) {
             struct drm_syncobj_array arg = {
@@ -396,7 +393,7 @@ remove_bo(int fd, int handle)
    memset(bo, 0, sizeof(*bo));
 }
 
-__attribute__ ((visibility ("default"))) int
+__attribute__((visibility("default"))) int
 close(int fd)
 {
    if (fd == drm_fd)
@@ -667,7 +664,7 @@ intercept_ioctl(int fd, unsigned long request, ...)
          ret = libc_ioctl(fd, request, argp);
          if (ret == 0)
             add_new_bo(fd, userptr->handle, userptr->user_size,
-                       (void *) (uintptr_t) (userptr->user_ptr | USERPTR_FLAG));
+                       (void *)(uintptr_t)(userptr->user_ptr | USERPTR_FLAG));
 
          return ret;
       }
@@ -700,7 +697,6 @@ intercept_ioctl(int fd, unsigned long request, ...)
             size = lseek(prime->fd, 0, SEEK_END);
             fail_if(size == -1, "failed to get prime bo size\n");
             add_new_bo(fd, prime->handle, size, NULL);
-
          }
 
          return ret;
@@ -736,7 +732,7 @@ intercept_ioctl(int fd, unsigned long request, ...)
    }
 }
 
-__attribute__ ((visibility ("default"))) int
+__attribute__((visibility("default"))) int
 ioctl(int fd, unsigned long request, ...)
 {
    static thread_local bool entered = false;
@@ -806,7 +802,7 @@ munmap_init_helper(void *addr, size_t length)
    return libc_munmap(addr, length);
 }
 
-static void __attribute__ ((destructor))
+static void __attribute__((destructor))
 fini(void)
 {
    if (devinfo.ver != 0) {

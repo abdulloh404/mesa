@@ -20,9 +20,7 @@ load_input_vertex(struct nir_builder *b, nir_intrinsic_instr *intrin,
                                 /* No dest_type means it's fs_interp_deltas,
                                  * and then we just want floats.
                                  */
-                                .dest_type = nir_intrinsic_has_dest_type(intrin) ?
-                                             nir_intrinsic_dest_type(intrin) :
-                                             nir_type_float | intrin->def.bit_size,
+                                .dest_type = nir_intrinsic_has_dest_type(intrin) ? nir_intrinsic_dest_type(intrin) : nir_type_float | intrin->def.bit_size,
                                 .io_semantics = nir_intrinsic_io_semantics(intrin));
 }
 
@@ -185,7 +183,7 @@ brw_nir_lower_fs_barycentrics(nir_shader *shader)
     * so change the interpolation mode here to avoid setting
     * them up for constant interpolation in the SBE setup.
     */
-   nir_foreach_shader_in_variable(var, shader) {
+   nir_foreach_shader_in_variable (var, shader) {
       if (var->data.interpolation == INTERP_MODE_FLAT) {
          var->data.interpolation = INTERP_MODE_SMOOTH;
       }

@@ -96,13 +96,15 @@ fs_nir_setup_outputs(nir_to_elk_state &ntb)
        s.stage == MESA_SHADER_FRAGMENT)
       return;
 
-   unsigned vec4s[VARYING_SLOT_TESS_MAX] = { 0, };
+   unsigned vec4s[VARYING_SLOT_TESS_MAX] = {
+      0,
+   };
 
    /* Calculate the size of output registers in a separate pass, before
     * allocating them.  With ARB_enhanced_layouts, multiple output variables
     * may occupy the same slot, but have different type sizes.
     */
-   nir_foreach_shader_out_variable(var, s.nir) {
+   nir_foreach_shader_out_variable (var, s.nir) {
       const int loc = var->data.driver_location;
       const unsigned var_vec4s = nir_variable_count_slots(var, var->type);
       vec4s[loc] = MAX2(vec4s[loc], var_vec4s);
@@ -184,7 +186,7 @@ emit_system_values_block(nir_to_elk_state &ntb, nir_block *block)
    elk_fs_visitor &s = ntb.s;
    elk_fs_reg *reg;
 
-   nir_foreach_instr(instr, block) {
+   nir_foreach_instr (instr, block) {
       if (instr->type != nir_instr_type_intrinsic)
          continue;
 
@@ -344,7 +346,7 @@ fs_nir_emit_system_values(nir_to_elk_state &ntb)
    }
 
    nir_function_impl *impl = nir_shader_get_entrypoint((nir_shader *)s.nir);
-   nir_foreach_block(block, impl)
+   nir_foreach_block (block, impl)
       emit_system_values_block(ntb, block);
 }
 
@@ -363,7 +365,7 @@ static void
 fs_nir_emit_cf_list(nir_to_elk_state &ntb, exec_list *list)
 {
    exec_list_validate(list);
-   foreach_list_typed(nir_cf_node, node, node, list) {
+   foreach_list_typed (nir_cf_node, node, node, list) {
       switch (node->type) {
       case nir_cf_node_if:
          fs_nir_emit_if(ntb, nir_cf_node_as_if(node));
@@ -402,7 +404,7 @@ fs_nir_emit_if(nir_to_elk_state &ntb, nir_if *if_stmt)
       cond_reg = offset(cond_reg, bld, cond->src[0].swizzle[0]);
 
       if (devinfo->ver <= 5 &&
-	  (cond->instr.pass_flags & ELK_NIR_BOOLEAN_MASK) == ELK_NIR_BOOLEAN_NEEDS_RESOLVE) {
+          (cond->instr.pass_flags & ELK_NIR_BOOLEAN_MASK) == ELK_NIR_BOOLEAN_NEEDS_RESOLVE) {
          /* redo boolean resolve on gen5 */
          elk_fs_reg masked = ntb.s.vgrf(glsl_int_type());
          bld.AND(masked, cond_reg, elk_imm_d(1));
@@ -418,7 +420,7 @@ fs_nir_emit_if(nir_to_elk_state &ntb, nir_if *if_stmt)
 
    /* first, put the condition into f0 */
    elk_fs_inst *inst = bld.MOV(bld.null_reg_d(),
-                           retype(cond_reg, ELK_REGISTER_TYPE_D));
+                               retype(cond_reg, ELK_REGISTER_TYPE_D));
    inst->conditional_mod = ELK_CONDITIONAL_NZ;
 
    bld.IF(ELK_PREDICATE_NORMAL)->predicate_inverse = invert;
@@ -434,7 +436,7 @@ fs_nir_emit_if(nir_to_elk_state &ntb, nir_if *if_stmt)
 
    if (devinfo->ver < 7)
       ntb.s.limit_dispatch_width(16, "Non-uniform control flow unsupported "
-                                   "in SIMD32 mode.");
+                                     "in SIMD32 mode.");
 }
 
 static void
@@ -452,7 +454,7 @@ fs_nir_emit_loop(nir_to_elk_state &ntb, nir_loop *loop)
 
    if (devinfo->ver < 7)
       ntb.s.limit_dispatch_width(16, "Non-uniform control flow unsupported "
-                                   "in SIMD32 mode.");
+                                     "in SIMD32 mode.");
 }
 
 static void
@@ -460,7 +462,7 @@ fs_nir_emit_block(nir_to_elk_state &ntb, nir_block *block)
 {
    fs_builder bld = ntb.bld;
 
-   nir_foreach_instr(instr, block) {
+   nir_foreach_instr (instr, block) {
       fs_nir_emit_instr(ntb, instr);
    }
 
@@ -533,8 +535,8 @@ optimize_extract_to_float(nir_to_elk_state &ntb, nir_alu_instr *instr,
 
    elk_fs_reg op0 = get_nir_src(ntb, src0->src[0].src);
    op0.type = elk_type_for_nir_type(devinfo,
-      (nir_alu_type)(nir_op_infos[src0->op].input_types[0] |
-                     nir_src_bit_size(src0->src[0].src)));
+                                    (nir_alu_type)(nir_op_infos[src0->op].input_types[0] |
+                                                   nir_src_bit_size(src0->src[0].src)));
    op0 = offset(op0, bld, src0->src[0].swizzle[0]);
 
    bld.MOV(result, subscript(op0, type, element));
@@ -587,7 +589,7 @@ optimize_frontfacing_ternary(nir_to_elk_state &ntb,
       }
 
       ntb.bld.OR(subscript(tmp, ELK_REGISTER_TYPE_W, 1),
-                  g0, elk_imm_uw(0x3f80));
+                 g0, elk_imm_uw(0x3f80));
    } else {
       /* Bit 31 of g1.6 is 0 if the polygon is front facing. */
       elk_fs_reg g1_6 = elk_fs_reg(retype(elk_vec1_grf(1, 6), ELK_REGISTER_TYPE_D));
@@ -615,7 +617,8 @@ optimize_frontfacing_ternary(nir_to_elk_state &ntb,
 }
 
 static elk_rnd_mode
-elk_rnd_mode_from_nir_op (const nir_op op) {
+elk_rnd_mode_from_nir_op(const nir_op op)
+{
    switch (op) {
    case nir_op_f2f16_rtz:
       return ELK_RND_MODE_RTZ;
@@ -649,14 +652,14 @@ prepare_alu_destination_and_sources(nir_to_elk_state &ntb,
       need_dest ? get_nir_def(ntb, instr->def) : bld.null_reg_ud();
 
    result.type = elk_type_for_nir_type(devinfo,
-      (nir_alu_type)(nir_op_infos[instr->op].output_type |
-                     instr->def.bit_size));
+                                       (nir_alu_type)(nir_op_infos[instr->op].output_type |
+                                                      instr->def.bit_size));
 
    for (unsigned i = 0; i < nir_op_infos[instr->op].num_inputs; i++) {
       op[i] = get_nir_src(ntb, instr->src[i].src);
       op[i].type = elk_type_for_nir_type(devinfo,
-         (nir_alu_type)(nir_op_infos[instr->op].input_types[i] |
-                        nir_src_bit_size(instr->src[i].src)));
+                                         (nir_alu_type)(nir_op_infos[instr->op].input_types[i] |
+                                                        nir_src_bit_size(instr->src[i].src)));
    }
 
    /* Move and vecN instrutions may still be vectored.  Return the raw,
@@ -991,10 +994,10 @@ fs_nir_emit_alu(nir_to_elk_state &ntb, nir_alu_instr *instr,
 
          if (instr->op == nir_op_mov) {
             bld.MOV(offset(temp, bld, i),
-                           offset(op[0], bld, instr->src[0].swizzle[i]));
+                    offset(op[0], bld, instr->src[0].swizzle[i]));
          } else {
             bld.MOV(offset(temp, bld, i),
-                           offset(op[i], bld, instr->src[i].swizzle[0]));
+                    offset(op[i], bld, instr->src[i].swizzle[0]));
          }
       }
 
@@ -1351,7 +1354,7 @@ fs_nir_emit_alu(nir_to_elk_state &ntb, nir_alu_instr *instr,
    case nir_op_fneu32: {
       elk_fs_reg dest = result;
 
-      const uint32_t bit_size =  nir_src_bit_size(instr->src[0].src);
+      const uint32_t bit_size = nir_src_bit_size(instr->src[0].src);
       if (bit_size != 32) {
          dest = bld.vgrf(op[0].type, 1);
          bld.UNDEF(dest);
@@ -1361,7 +1364,7 @@ fs_nir_emit_alu(nir_to_elk_state &ntb, nir_alu_instr *instr,
 
       if (bit_size > 32) {
          bld.MOV(result, subscript(dest, ELK_REGISTER_TYPE_UD, 0));
-      } else if(bit_size < 32) {
+      } else if (bit_size < 32) {
          /* When we convert the result to 32-bit we need to be careful and do
           * it as a signed conversion to get sign extension (for 32-bit true)
           */
@@ -1965,8 +1968,7 @@ static elk_fs_reg
 get_nir_src_imm(nir_to_elk_state &ntb, const nir_src &src)
 {
    assert(nir_src_bit_size(src) == 32);
-   return nir_src_is_const(src) ?
-          elk_fs_reg(elk_imm_d(nir_src_as_int(src))) : get_nir_src(ntb, src);
+   return nir_src_is_const(src) ? elk_fs_reg(elk_imm_d(nir_src_as_int(src))) : get_nir_src(ntb, src);
 }
 
 static elk_fs_reg
@@ -1978,9 +1980,7 @@ get_nir_def(nir_to_elk_state &ntb, const nir_def &def)
    if (!store_reg) {
       const elk_reg_type reg_type =
          elk_reg_type_from_bit_size(def.bit_size,
-                                    def.bit_size == 8 ?
-                                    ELK_REGISTER_TYPE_D :
-                                    ELK_REGISTER_TYPE_F);
+                                    def.bit_size == 8 ? ELK_REGISTER_TYPE_D : ELK_REGISTER_TYPE_F);
       ntb.ssa_values[def.index] =
          bld.vgrf(reg_type, def.num_components);
       bld.UNDEF(ntb.ssa_values[def.index]);
@@ -2019,8 +2019,8 @@ emit_pixel_interpolater_send(const fs_builder &bld,
       elk_wm_prog_data(bld.shader->stage_prog_data);
 
    elk_fs_reg srcs[INTERP_NUM_SRCS];
-   srcs[INTERP_SRC_OFFSET]       = src;
-   srcs[INTERP_SRC_MSG_DESC]     = desc;
+   srcs[INTERP_SRC_OFFSET] = src;
+   srcs[INTERP_SRC_MSG_DESC] = desc;
    srcs[INTERP_SRC_DYNAMIC_MODE] = flag_reg;
 
    elk_fs_inst *inst = bld.emit(opcode, dst, srcs, INTERP_NUM_SRCS);
@@ -2210,7 +2210,7 @@ elk_fs_visitor::emit_gs_control_data_bits(const elk_fs_reg &vertex_count)
    abld.LOAD_PAYLOAD(srcs[URB_LOGICAL_SRC_DATA], sources, length, 0);
 
    elk_fs_inst *inst = abld.emit(ELK_SHADER_OPCODE_URB_WRITE_LOGICAL, reg_undef,
-                             srcs, ARRAY_SIZE(srcs));
+                                 srcs, ARRAY_SIZE(srcs));
 
    /* We need to increment Global Offset by 256-bits to make room for
     * Broadwell's extra "Vertex Count" payload at the beginning of the
@@ -2557,9 +2557,9 @@ fs_nir_emit_vs_intrinsic(nir_to_elk_state &ntb,
    case nir_intrinsic_load_input: {
       assert(instr->def.bit_size == 32);
       const elk_fs_reg src = offset(elk_fs_reg(ATTR, 0, dest.type), bld,
-                                nir_intrinsic_base(instr) * 4 +
-                                nir_intrinsic_component(instr) +
-                                nir_src_as_uint(instr->src[0]));
+                                    nir_intrinsic_base(instr) * 4 +
+                                       nir_intrinsic_component(instr) +
+                                       nir_src_as_uint(instr->src[0]));
 
       for (unsigned i = 0; i < instr->num_components; i++)
          bld.MOV(offset(dest, bld, i), offset(src, bld, i));
@@ -2634,7 +2634,7 @@ get_tcs_multi_patch_icp_handle(nir_to_elk_state &ntb, const fs_builder &bld,
    elk_fs_visitor &s = ntb.s;
    const intel_device_info *devinfo = s.devinfo;
 
-   struct elk_tcs_prog_key *tcs_key = (struct elk_tcs_prog_key *) s.key;
+   struct elk_tcs_prog_key *tcs_key = (struct elk_tcs_prog_key *)s.key;
    const nir_src &vertex_src = instr->src[0];
    const unsigned grf_size_bytes = REG_SIZE * reg_unit(devinfo);
 
@@ -2702,7 +2702,8 @@ emit_barrier(nir_to_elk_state &ntb)
    switch (devinfo->ver) {
    case 7:
    case 8:
-      barrier_id_mask = 0x0f000000u; break;
+      barrier_id_mask = 0x0f000000u;
+      break;
    default:
       unreachable("barrier is only available on gen >= 7");
    }
@@ -2795,9 +2796,7 @@ fs_nir_emit_tcs_intrinsic(nir_to_elk_state &ntb,
       const bool multi_patch =
          vue_prog_data->dispatch_mode == INTEL_DISPATCH_MODE_TCS_MULTI_PATCH;
 
-      elk_fs_reg icp_handle = multi_patch ?
-         get_tcs_multi_patch_icp_handle(ntb, bld, instr) :
-         get_tcs_single_patch_icp_handle(ntb, bld, instr);
+      elk_fs_reg icp_handle = multi_patch ? get_tcs_multi_patch_icp_handle(ntb, bld, instr) : get_tcs_single_patch_icp_handle(ntb, bld, instr);
 
       /* We can only read two double components with each URB read, so
        * we send two read messages in that case, each one loading up to
@@ -2968,7 +2967,7 @@ fs_nir_emit_tcs_intrinsic(nir_to_elk_state &ntb,
       bld.LOAD_PAYLOAD(srcs[URB_LOGICAL_SRC_DATA], sources, m, 0);
 
       elk_fs_inst *inst = bld.emit(ELK_SHADER_OPCODE_URB_WRITE_LOGICAL, reg_undef,
-                               srcs, ARRAY_SIZE(srcs));
+                                   srcs, ARRAY_SIZE(srcs));
       inst->offset = imm_offset;
       break;
    }
@@ -3019,7 +3018,7 @@ fs_nir_emit_tes_intrinsic(nir_to_elk_state &ntb,
          const unsigned max_push_slots = 32;
          if (imm_offset < max_push_slots) {
             const elk_fs_reg src = horiz_offset(elk_fs_reg(ATTR, 0, dest.type),
-                                            4 * imm_offset + first_component);
+                                                4 * imm_offset + first_component);
             for (int i = 0; i < instr->num_components; i++)
                bld.MOV(offset(dest, bld, i), component(src, i));
 
@@ -3064,7 +3063,7 @@ fs_nir_emit_tes_intrinsic(nir_to_elk_state &ntb,
 
          if (first_component != 0) {
             unsigned read_components =
-                num_components + first_component;
+               num_components + first_component;
             elk_fs_reg tmp = bld.vgrf(dest.type, read_components);
             inst = bld.emit(ELK_SHADER_OPCODE_URB_READ_LOGICAL, tmp,
                             srcs, ARRAY_SIZE(srcs));
@@ -3186,7 +3185,7 @@ emit_mcs_fetch(nir_to_elk_state &ntb, const elk_fs_reg &coordinate, unsigned com
    srcs[TEX_LOGICAL_SRC_RESIDENCY] = elk_imm_d(0);
 
    elk_fs_inst *inst = bld.emit(ELK_SHADER_OPCODE_TXF_MCS_LOGICAL, dest, srcs,
-                            ARRAY_SIZE(srcs));
+                                ARRAY_SIZE(srcs));
 
    /* We only care about one or two regs of response, but the sampler always
     * writes 4/8.
@@ -3229,8 +3228,7 @@ emit_non_coherent_fb_read(nir_to_elk_state &ntb, const fs_builder &bld, const el
       ntb.system_values[SYSTEM_VALUE_SAMPLE_ID] = emit_sampleid_setup(ntb);
 
    const elk_fs_reg sample = ntb.system_values[SYSTEM_VALUE_SAMPLE_ID];
-   const elk_fs_reg mcs = wm_key->multisample_fbo ?
-      emit_mcs_fetch(ntb, coords, 3, elk_imm_ud(target), elk_fs_reg()) : elk_fs_reg();
+   const elk_fs_reg mcs = wm_key->multisample_fbo ? emit_mcs_fetch(ntb, coords, 3, elk_imm_ud(target), elk_fs_reg()) : elk_fs_reg();
 
    /* Use either a normal or a CMS texel fetch message depending on whether
     * the framebuffer is single or multisample.  On SKL+ use the wide CMS
@@ -3246,15 +3244,15 @@ emit_non_coherent_fb_read(nir_to_elk_state &ntb, const fs_builder &bld, const el
 
    /* Emit the instruction. */
    elk_fs_reg srcs[TEX_LOGICAL_NUM_SRCS];
-   srcs[TEX_LOGICAL_SRC_COORDINATE]       = coords;
-   srcs[TEX_LOGICAL_SRC_LOD]              = elk_imm_ud(0);
-   srcs[TEX_LOGICAL_SRC_SAMPLE_INDEX]     = sample;
-   srcs[TEX_LOGICAL_SRC_MCS]              = mcs;
-   srcs[TEX_LOGICAL_SRC_SURFACE]          = elk_imm_ud(target);
-   srcs[TEX_LOGICAL_SRC_SAMPLER]          = elk_imm_ud(0);
+   srcs[TEX_LOGICAL_SRC_COORDINATE] = coords;
+   srcs[TEX_LOGICAL_SRC_LOD] = elk_imm_ud(0);
+   srcs[TEX_LOGICAL_SRC_SAMPLE_INDEX] = sample;
+   srcs[TEX_LOGICAL_SRC_MCS] = mcs;
+   srcs[TEX_LOGICAL_SRC_SURFACE] = elk_imm_ud(target);
+   srcs[TEX_LOGICAL_SRC_SAMPLER] = elk_imm_ud(0);
    srcs[TEX_LOGICAL_SRC_COORD_COMPONENTS] = elk_imm_ud(3);
-   srcs[TEX_LOGICAL_SRC_GRAD_COMPONENTS]  = elk_imm_ud(0);
-   srcs[TEX_LOGICAL_SRC_RESIDENCY]        = elk_imm_ud(0);
+   srcs[TEX_LOGICAL_SRC_GRAD_COMPONENTS] = elk_imm_ud(0);
+   srcs[TEX_LOGICAL_SRC_RESIDENCY] = elk_imm_ud(0);
 
    elk_fs_inst *inst = bld.emit(op, dst, srcs, ARRAY_SIZE(srcs));
    inst->size_written = 4 * inst->dst.component_size(inst->exec_size);
@@ -3488,7 +3486,7 @@ emit_sampleid_setup(nir_to_elk_state &ntb)
    elk_fs_visitor &s = ntb.s;
 
    assert(s.stage == MESA_SHADER_FRAGMENT);
-   ASSERTED elk_wm_prog_key *key = (elk_wm_prog_key*) s.key;
+   ASSERTED elk_wm_prog_key *key = (elk_wm_prog_key *)s.key;
    struct elk_wm_prog_data *wm_prog_data = elk_wm_prog_data(s.prog_data);
    assert(devinfo->ver >= 6);
 
@@ -3567,9 +3565,8 @@ emit_sampleid_setup(nir_to_elk_state &ntb)
       /* SKL+ has an extra bit for the Starting Sample Pair Index to
        * accommodate 16x MSAA.
        */
-      abld.exec_all().group(1, 0)
-          .AND(t1, elk_fs_reg(retype(elk_vec1_grf(0, 0), ELK_REGISTER_TYPE_UD)),
-               elk_imm_ud(0xc0));
+      abld.exec_all().group(1, 0).AND(t1, elk_fs_reg(retype(elk_vec1_grf(0, 0), ELK_REGISTER_TYPE_UD)),
+                                      elk_imm_ud(0xc0));
       abld.exec_all().group(1, 0).SHR(t1, t1, elk_imm_d(5));
 
       /* This works for SIMD8-SIMD16.  It also works for SIMD32 but only if we
@@ -3702,9 +3699,9 @@ fs_nir_emit_fs_intrinsic(nir_to_elk_state &ntb,
       const elk_fs_reg src = get_nir_src(ntb, instr->src[0]);
       const unsigned store_offset = nir_src_as_uint(instr->src[1]);
       const unsigned location = nir_intrinsic_base(instr) +
-         SET_FIELD(store_offset, ELK_NIR_FRAG_OUTPUT_LOCATION);
+                                SET_FIELD(store_offset, ELK_NIR_FRAG_OUTPUT_LOCATION);
       const elk_fs_reg new_dest = retype(alloc_frag_output(ntb, location),
-                                     src.type);
+                                         src.type);
 
       for (unsigned j = 0; j < instr->num_components; j++)
          bld.MOV(offset(new_dest, bld, nir_intrinsic_component(instr) + j),
@@ -3771,7 +3768,7 @@ fs_nir_emit_fs_intrinsic(nir_to_elk_state &ntb,
              */
             fs_nir_emit_alu(ntb, alu, false);
 
-            cmp = (elk_fs_inst *) s.instructions.get_tail();
+            cmp = (elk_fs_inst *)s.instructions.get_tail();
             if (cmp->conditional_mod == ELK_CONDITIONAL_NONE) {
                if (cmp->can_do_cmod())
                   cmp->conditional_mod = ELK_CONDITIONAL_Z;
@@ -3812,7 +3809,7 @@ fs_nir_emit_fs_intrinsic(nir_to_elk_state &ntb,
          }
       } else {
          elk_fs_reg some_reg = elk_fs_reg(retype(elk_vec8_grf(0, 0),
-                                       ELK_REGISTER_TYPE_UW));
+                                                 ELK_REGISTER_TYPE_UW));
          cmp = bld.CMP(bld.null_reg_f(), some_reg, some_reg, ELK_CONDITIONAL_NZ);
       }
 
@@ -3890,29 +3887,29 @@ fs_nir_emit_fs_intrinsic(nir_to_elk_state &ntb,
    case nir_intrinsic_load_barycentric_sample: {
       /* Use the delta_xy values computed from the payload */
       enum elk_barycentric_mode bary = elk_barycentric_mode(instr);
-      const elk_fs_reg srcs[] = { offset(s.delta_xy[bary], bld, 0),
-                              offset(s.delta_xy[bary], bld, 1) };
+      const elk_fs_reg srcs[] = {offset(s.delta_xy[bary], bld, 0),
+                                 offset(s.delta_xy[bary], bld, 1)};
       bld.LOAD_PAYLOAD(dest, srcs, ARRAY_SIZE(srcs), 0);
       break;
    }
 
    case nir_intrinsic_load_barycentric_at_sample: {
       const glsl_interp_mode interpolation =
-         (enum glsl_interp_mode) nir_intrinsic_interp_mode(instr);
+         (enum glsl_interp_mode)nir_intrinsic_interp_mode(instr);
 
       elk_fs_reg msg_data;
       if (nir_src_is_const(instr->src[0])) {
          msg_data = elk_imm_ud(nir_src_as_uint(instr->src[0]) << 4);
       } else {
          const elk_fs_reg sample_src = retype(get_nir_src(ntb, instr->src[0]),
-                                          ELK_REGISTER_TYPE_UD);
+                                              ELK_REGISTER_TYPE_UD);
          const elk_fs_reg sample_id = bld.emit_uniformize(sample_src);
          msg_data = component(bld.group(8, 0).vgrf(ELK_REGISTER_TYPE_UD), 0);
          bld.exec_all().group(1, 0).SHL(msg_data, sample_id, elk_imm_ud(4u));
       }
 
       elk_fs_reg flag_reg;
-      struct elk_wm_prog_key *wm_prog_key = (struct elk_wm_prog_key *) s.key;
+      struct elk_wm_prog_key *wm_prog_key = (struct elk_wm_prog_key *)s.key;
       if (wm_prog_key->multisample_fbo == ELK_SOMETIMES) {
          struct elk_wm_prog_data *wm_prog_data = elk_wm_prog_data(s.prog_data);
 
@@ -3934,7 +3931,7 @@ fs_nir_emit_fs_intrinsic(nir_to_elk_state &ntb,
 
    case nir_intrinsic_load_barycentric_at_offset: {
       const glsl_interp_mode interpolation =
-         (enum glsl_interp_mode) nir_intrinsic_interp_mode(instr);
+         (enum glsl_interp_mode)nir_intrinsic_interp_mode(instr);
 
       nir_const_value *const_offset = nir_src_as_const_value(instr->src[0]);
 
@@ -3975,7 +3972,7 @@ fs_nir_emit_fs_intrinsic(nir_to_elk_state &ntb,
          nir_instr_as_intrinsic(instr->src[0].ssa->parent_instr);
       nir_intrinsic_op bary_intrin = bary_intrinsic->intrinsic;
       enum glsl_interp_mode interp_mode =
-         (enum glsl_interp_mode) nir_intrinsic_interp_mode(bary_intrinsic);
+         (enum glsl_interp_mode)nir_intrinsic_interp_mode(bary_intrinsic);
       elk_fs_reg dst_xy;
 
       if (bary_intrin == nir_intrinsic_load_barycentric_at_offset ||
@@ -4225,19 +4222,32 @@ static elk_opcode
 elk_op_for_nir_reduction_op(nir_op op)
 {
    switch (op) {
-   case nir_op_iadd: return ELK_OPCODE_ADD;
-   case nir_op_fadd: return ELK_OPCODE_ADD;
-   case nir_op_imul: return ELK_OPCODE_MUL;
-   case nir_op_fmul: return ELK_OPCODE_MUL;
-   case nir_op_imin: return ELK_OPCODE_SEL;
-   case nir_op_umin: return ELK_OPCODE_SEL;
-   case nir_op_fmin: return ELK_OPCODE_SEL;
-   case nir_op_imax: return ELK_OPCODE_SEL;
-   case nir_op_umax: return ELK_OPCODE_SEL;
-   case nir_op_fmax: return ELK_OPCODE_SEL;
-   case nir_op_iand: return ELK_OPCODE_AND;
-   case nir_op_ior:  return ELK_OPCODE_OR;
-   case nir_op_ixor: return ELK_OPCODE_XOR;
+   case nir_op_iadd:
+      return ELK_OPCODE_ADD;
+   case nir_op_fadd:
+      return ELK_OPCODE_ADD;
+   case nir_op_imul:
+      return ELK_OPCODE_MUL;
+   case nir_op_fmul:
+      return ELK_OPCODE_MUL;
+   case nir_op_imin:
+      return ELK_OPCODE_SEL;
+   case nir_op_umin:
+      return ELK_OPCODE_SEL;
+   case nir_op_fmin:
+      return ELK_OPCODE_SEL;
+   case nir_op_imax:
+      return ELK_OPCODE_SEL;
+   case nir_op_umax:
+      return ELK_OPCODE_SEL;
+   case nir_op_fmax:
+      return ELK_OPCODE_SEL;
+   case nir_op_iand:
+      return ELK_OPCODE_AND;
+   case nir_op_ior:
+      return ELK_OPCODE_OR;
+   case nir_op_ixor:
+      return ELK_OPCODE_XOR;
    default:
       unreachable("Invalid reduction operation");
    }
@@ -4247,19 +4257,32 @@ static elk_conditional_mod
 elk_cond_mod_for_nir_reduction_op(nir_op op)
 {
    switch (op) {
-   case nir_op_iadd: return ELK_CONDITIONAL_NONE;
-   case nir_op_fadd: return ELK_CONDITIONAL_NONE;
-   case nir_op_imul: return ELK_CONDITIONAL_NONE;
-   case nir_op_fmul: return ELK_CONDITIONAL_NONE;
-   case nir_op_imin: return ELK_CONDITIONAL_L;
-   case nir_op_umin: return ELK_CONDITIONAL_L;
-   case nir_op_fmin: return ELK_CONDITIONAL_L;
-   case nir_op_imax: return ELK_CONDITIONAL_GE;
-   case nir_op_umax: return ELK_CONDITIONAL_GE;
-   case nir_op_fmax: return ELK_CONDITIONAL_GE;
-   case nir_op_iand: return ELK_CONDITIONAL_NONE;
-   case nir_op_ior:  return ELK_CONDITIONAL_NONE;
-   case nir_op_ixor: return ELK_CONDITIONAL_NONE;
+   case nir_op_iadd:
+      return ELK_CONDITIONAL_NONE;
+   case nir_op_fadd:
+      return ELK_CONDITIONAL_NONE;
+   case nir_op_imul:
+      return ELK_CONDITIONAL_NONE;
+   case nir_op_fmul:
+      return ELK_CONDITIONAL_NONE;
+   case nir_op_imin:
+      return ELK_CONDITIONAL_L;
+   case nir_op_umin:
+      return ELK_CONDITIONAL_L;
+   case nir_op_fmin:
+      return ELK_CONDITIONAL_L;
+   case nir_op_imax:
+      return ELK_CONDITIONAL_GE;
+   case nir_op_umax:
+      return ELK_CONDITIONAL_GE;
+   case nir_op_fmax:
+      return ELK_CONDITIONAL_GE;
+   case nir_op_iand:
+      return ELK_CONDITIONAL_NONE;
+   case nir_op_ior:
+      return ELK_CONDITIONAL_NONE;
+   case nir_op_ixor:
+      return ELK_CONDITIONAL_NONE;
    default:
       unreachable("Invalid reduction operation");
    }
@@ -4273,7 +4296,7 @@ struct rebuild_resource {
 static bool
 add_rebuild_src(nir_src *src, void *state)
 {
-   struct rebuild_resource *res = (struct rebuild_resource *) state;
+   struct rebuild_resource *res = (struct rebuild_resource *)state;
 
    for (nir_def *def : res->array) {
       if (def == src->ssa)
@@ -4566,8 +4589,8 @@ emit_fence(const fs_builder &bld, enum elk_opcode opcode,
 
    elk_fs_reg dst = bld.vgrf(ELK_REGISTER_TYPE_UD);
    elk_fs_inst *fence = bld.emit(opcode, dst, elk_vec8_grf(0, 0),
-                             elk_imm_ud(commit_enable),
-                             elk_imm_ud(bti));
+                                 elk_imm_ud(commit_enable),
+                                 elk_imm_ud(bti));
    fence->sfid = sfid;
    fence->desc = desc;
 
@@ -4586,9 +4609,9 @@ get_timestamp(const fs_builder &bld)
    assert(devinfo->ver >= 7);
 
    elk_fs_reg ts = elk_fs_reg(retype(elk_vec4_reg(ELK_ARCHITECTURE_REGISTER_FILE,
-                                          ELK_ARF_TIMESTAMP,
-                                          0),
-                             ELK_REGISTER_TYPE_UD));
+                                                  ELK_ARF_TIMESTAMP,
+                                                  0),
+                                     ELK_REGISTER_TYPE_UD));
 
    elk_fs_reg dst = elk_fs_reg(VGRF, s.alloc.allocate(1), ELK_REGISTER_TYPE_UD);
 
@@ -4613,9 +4636,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       unsigned bit_size = nir_intrinsic_bit_size(instr);
       unsigned num_components = nir_intrinsic_num_components(instr);
       const elk_reg_type reg_type =
-         elk_reg_type_from_bit_size(bit_size, bit_size == 8 ?
-                                              ELK_REGISTER_TYPE_D :
-                                              ELK_REGISTER_TYPE_F);
+         elk_reg_type_from_bit_size(bit_size, bit_size == 8 ? ELK_REGISTER_TYPE_D : ELK_REGISTER_TYPE_F);
 
       /* Re-use the destination's slot in the table for the register */
       ntb.ssa_values[instr->def.index] =
@@ -4641,7 +4662,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          nir_intrinsic_binding(instr);
 
       if (nir_intrinsic_resource_access_intel(instr) &
-           nir_resource_intel_non_uniform) {
+          nir_resource_intel_non_uniform) {
          ntb.resource_values[instr->def.index] = elk_fs_reg();
       } else {
          ntb.resource_values[instr->def.index] =
@@ -4720,7 +4741,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
             data = get_nir_src(ntb, instr->src[3]);
          if (num_srcs >= 5) {
             elk_fs_reg tmp = bld.vgrf(data.type, 2);
-            elk_fs_reg sources[2] = { data, get_nir_src(ntb, instr->src[4]) };
+            elk_fs_reg sources[2] = {data, get_nir_src(ntb, instr->src[4])};
             bld.LOAD_PAYLOAD(tmp, sources, 2, 0);
             data = tmp;
          }
@@ -4744,7 +4765,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
        * same code.
        */
       elk_fs_reg image = retype(get_nir_src_imm(ntb, instr->src[0]),
-                            ELK_REGISTER_TYPE_UD);
+                                ELK_REGISTER_TYPE_UD);
       image = bld.emit_uniformize(image);
 
       assert(nir_src_as_uint(instr->src[1]) == 0);
@@ -4766,7 +4787,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
 
       elk_fs_reg tmp = ubld.vgrf(ELK_REGISTER_TYPE_UD, 4);
       elk_fs_inst *inst = ubld.emit(ELK_SHADER_OPCODE_IMAGE_SIZE_LOGICAL,
-                                tmp, srcs, ARRAY_SIZE(srcs));
+                                    tmp, srcs, ARRAY_SIZE(srcs));
       inst->size_written = 4 * REG_SIZE * reg_unit(devinfo);
 
       for (unsigned c = 0; c < instr->def.num_components; ++c) {
@@ -4884,11 +4905,11 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          slm_fence = false;
 
       switch (s.stage) {
-         case MESA_SHADER_TESS_CTRL:
-            break;
-         default:
-            urb_fence = false;
-            break;
+      case MESA_SHADER_TESS_CTRL:
+         break;
+      default:
+         urb_fence = false;
+         break;
       }
 
       unsigned fence_regs_count = 0;
@@ -4904,7 +4925,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       const bool render_fence = tgm_fence && devinfo->verx10 == 70;
 
       const bool commit_enable = render_fence ||
-         instr->intrinsic == nir_intrinsic_end_invocation_interlock;
+                                 instr->intrinsic == nir_intrinsic_end_invocation_interlock;
 
       if (tgm_fence || ugm_fence || slm_fence || urb_fence) {
          fence_regs[fence_regs_count++] =
@@ -4948,8 +4969,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
    case nir_intrinsic_shader_clock: {
       /* We cannot do anything if there is an event, so ignore it for now */
       const elk_fs_reg shader_clock = get_timestamp(bld);
-      const elk_fs_reg srcs[] = { component(shader_clock, 0),
-                              component(shader_clock, 1) };
+      const elk_fs_reg srcs[] = {component(shader_clock, 0),
+                                 component(shader_clock, 1)};
       bld.LOAD_PAYLOAD(dest, srcs, ARRAY_SIZE(srcs), 0);
       break;
    }
@@ -4992,7 +5013,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          }
       } else {
          elk_fs_reg indirect = retype(get_nir_src(ntb, instr->src[0]),
-                                  ELK_REGISTER_TYPE_UD);
+                                      ELK_REGISTER_TYPE_UD);
 
          /* We need to pass a size to the MOV_INDIRECT but we don't want it to
           * go past the end of the uniform.  In order to keep the n'th
@@ -5002,7 +5023,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          assert(nir_intrinsic_range(instr) >=
                 instr->num_components * type_sz(dest.type));
          unsigned read_size = nir_intrinsic_range(instr) -
-            (instr->num_components - 1) * type_sz(dest.type);
+                              (instr->num_components - 1) * type_sz(dest.type);
 
          bool supports_64bit_indirects = devinfo->platform != INTEL_PLATFORM_CHV;
 
@@ -5019,7 +5040,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
              * 32-bits ones instead of 64-bit. Fix read_size then.
              */
             const unsigned read_size_32bit = read_size -
-                (num_mov_indirects - 1) * type_sz(ELK_REGISTER_TYPE_UD);
+                                             (num_mov_indirects - 1) * type_sz(ELK_REGISTER_TYPE_UD);
             for (unsigned j = 0; j < instr->num_components; j++) {
                for (unsigned i = 0; i < num_mov_indirects; i++) {
                   bld.emit(ELK_SHADER_OPCODE_MOV_INDIRECT,
@@ -5046,7 +5067,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          if (instr->intrinsic == nir_intrinsic_load_ubo) {
             /* load_ubo with non-uniform offset */
             elk_fs_reg base_offset = retype(get_nir_src(ntb, instr->src[1]),
-                                        ELK_REGISTER_TYPE_UD);
+                                            ELK_REGISTER_TYPE_UD);
 
             const unsigned comps_per_load = type_sz(dest.type) == 8 ? 2 : 4;
 
@@ -5069,7 +5090,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
 
             elk_fs_reg srcs[SURFACE_LOGICAL_NUM_SRCS];
 
-            srcs[SURFACE_LOGICAL_SRC_SURFACE]        = surface;
+            srcs[SURFACE_LOGICAL_SRC_SURFACE] = surface;
             srcs[SURFACE_LOGICAL_SRC_SURFACE_HANDLE] = surface_handle;
 
             const nir_src load_offset = instr->src[1];
@@ -5100,7 +5121,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
                const fs_builder &ubld = block <= 8 ? ubld8 : ubld16;
                ubld.emit(ELK_SHADER_OPCODE_UNALIGNED_OWORD_BLOCK_READ_LOGICAL,
                          retype(byte_offset(packed_consts, loaded_dwords * 4), ELK_REGISTER_TYPE_UD),
-                         srcs, SURFACE_LOGICAL_NUM_SRCS)->size_written =
+                         srcs, SURFACE_LOGICAL_NUM_SRCS)
+                  ->size_written =
                   align(block_bytes, REG_SIZE * reg_unit(devinfo));
 
                loaded_dwords += block;
@@ -5169,10 +5191,10 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
 
             const elk_fs_reg packed_consts = ubld.vgrf(ELK_REGISTER_TYPE_UD);
             elk_fs_reg srcs[PULL_UNIFORM_CONSTANT_SRCS];
-            srcs[PULL_UNIFORM_CONSTANT_SRC_SURFACE]        = surface;
+            srcs[PULL_UNIFORM_CONSTANT_SRC_SURFACE] = surface;
             srcs[PULL_UNIFORM_CONSTANT_SRC_SURFACE_HANDLE] = surface_handle;
-            srcs[PULL_UNIFORM_CONSTANT_SRC_OFFSET]         = elk_imm_ud(base & ~(block_sz - 1));
-            srcs[PULL_UNIFORM_CONSTANT_SRC_SIZE]           = elk_imm_ud(block_sz);
+            srcs[PULL_UNIFORM_CONSTANT_SRC_OFFSET] = elk_imm_ud(base & ~(block_sz - 1));
+            srcs[PULL_UNIFORM_CONSTANT_SRC_SIZE] = elk_imm_ud(block_sz);
 
             ubld.emit(ELK_FS_OPCODE_UNIFORM_PULL_CONSTANT_LOAD, packed_consts,
                       srcs, PULL_UNIFORM_CONSTANT_SRCS);
@@ -5299,7 +5321,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          srcs[A64_LOGICAL_ENABLE_HELPERS] = elk_imm_ud(0);
          ubld.emit(ELK_SHADER_OPCODE_A64_UNALIGNED_OWORD_BLOCK_READ_LOGICAL,
                    retype(byte_offset(packed_consts, loaded_dwords * 4), ELK_REGISTER_TYPE_UD),
-                   srcs, A64_LOGICAL_NUM_SRCS)->size_written =
+                   srcs, A64_LOGICAL_NUM_SRCS)
+            ->size_written =
             align(block_bytes, REG_SIZE * reg_unit(devinfo));
 
          increment_a64_address(ubld1, address, block_bytes);
@@ -5318,9 +5341,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
 
       const unsigned bit_size = instr->def.bit_size;
       elk_fs_reg srcs[SURFACE_LOGICAL_NUM_SRCS];
-      srcs[get_nir_src_bindless(ntb, instr->src[0]) ?
-           SURFACE_LOGICAL_SRC_SURFACE_HANDLE :
-           SURFACE_LOGICAL_SRC_SURFACE] =
+      srcs[get_nir_src_bindless(ntb, instr->src[0]) ? SURFACE_LOGICAL_SRC_SURFACE_HANDLE : SURFACE_LOGICAL_SRC_SURFACE] =
          get_nir_buffer_intrinsic_index(ntb, bld, instr);
       srcs[SURFACE_LOGICAL_SRC_ADDRESS] = get_nir_src(ntb, instr->src[1]);
       srcs[SURFACE_LOGICAL_SRC_IMM_DIMS] = elk_imm_ud(1);
@@ -5357,9 +5378,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
 
       const unsigned bit_size = nir_src_bit_size(instr->src[0]);
       elk_fs_reg srcs[SURFACE_LOGICAL_NUM_SRCS];
-      srcs[get_nir_src_bindless(ntb, instr->src[1]) ?
-           SURFACE_LOGICAL_SRC_SURFACE_HANDLE :
-           SURFACE_LOGICAL_SRC_SURFACE] =
+      srcs[get_nir_src_bindless(ntb, instr->src[1]) ? SURFACE_LOGICAL_SRC_SURFACE_HANDLE : SURFACE_LOGICAL_SRC_SURFACE] =
          get_nir_buffer_intrinsic_index(ntb, bld, instr);
       srcs[SURFACE_LOGICAL_SRC_ADDRESS] = get_nir_src(ntb, instr->src[2]);
       srcs[SURFACE_LOGICAL_SRC_IMM_DIMS] = elk_imm_ud(1);
@@ -5399,9 +5418,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       const bool is_ssbo =
          instr->intrinsic == nir_intrinsic_load_ssbo_uniform_block_intel;
       if (is_ssbo) {
-         srcs[get_nir_src_bindless(ntb, instr->src[0]) ?
-              SURFACE_LOGICAL_SRC_SURFACE_HANDLE :
-              SURFACE_LOGICAL_SRC_SURFACE] =
+         srcs[get_nir_src_bindless(ntb, instr->src[0]) ? SURFACE_LOGICAL_SRC_SURFACE_HANDLE : SURFACE_LOGICAL_SRC_SURFACE] =
             get_nir_buffer_intrinsic_index(ntb, bld, instr);
       } else {
          srcs[SURFACE_LOGICAL_SRC_SURFACE] = elk_fs_reg(elk_imm_ud(GFX7_BTI_SLM));
@@ -5439,7 +5456,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          const fs_builder &ubld = block <= 8 ? ubld8 : ubld16;
          ubld.emit(ELK_SHADER_OPCODE_UNALIGNED_OWORD_BLOCK_READ_LOGICAL,
                    retype(byte_offset(packed_consts, loaded_dwords * 4), ELK_REGISTER_TYPE_UD),
-                   srcs, SURFACE_LOGICAL_NUM_SRCS)->size_written =
+                   srcs, SURFACE_LOGICAL_NUM_SRCS)
+            ->size_written =
             align(block_bytes, REG_SIZE * reg_unit(devinfo));
 
          loaded_dwords += block;
@@ -5465,7 +5483,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       unsigned first_component = nir_intrinsic_component(instr);
 
       elk_fs_reg new_dest = retype(offset(s.outputs[instr->const_index[0]], bld,
-                                      4 * store_offset), src.type);
+                                          4 * store_offset),
+                                   src.type);
       for (unsigned j = 0; j < num_components; j++) {
          bld.MOV(offset(new_dest, bld, j + first_component),
                  offset(src, bld, j));
@@ -5499,13 +5518,11 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       ubld.MOV(src_payload, elk_imm_d(0));
 
       elk_fs_reg srcs[GET_BUFFER_SIZE_SRCS];
-      srcs[get_nir_src_bindless(ntb, instr->src[0]) ?
-           GET_BUFFER_SIZE_SRC_SURFACE_HANDLE :
-           GET_BUFFER_SIZE_SRC_SURFACE] =
+      srcs[get_nir_src_bindless(ntb, instr->src[0]) ? GET_BUFFER_SIZE_SRC_SURFACE_HANDLE : GET_BUFFER_SIZE_SRC_SURFACE] =
          get_nir_buffer_intrinsic_index(ntb, bld, instr);
       srcs[GET_BUFFER_SIZE_SRC_LOD] = src_payload;
       elk_fs_inst *inst = ubld.emit(ELK_SHADER_OPCODE_GET_BUFFER_SIZE, ret_payload,
-                                srcs, GET_BUFFER_SIZE_SRCS);
+                                    srcs, GET_BUFFER_SIZE_SRCS);
       inst->header_size = 0;
       inst->mlen = reg_unit(devinfo);
       inst->size_written = 4 * REG_SIZE * reg_unit(devinfo);
@@ -5692,9 +5709,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       const fs_builder ubld = ubld1;
       elk_fs_reg res1 = ubld.vgrf(ELK_REGISTER_TYPE_D);
       ubld.MOV(res1, elk_imm_d(0));
-      set_predicate(s.dispatch_width == 8  ? ELK_PREDICATE_ALIGN1_ANY8H :
-                    s.dispatch_width == 16 ? ELK_PREDICATE_ALIGN1_ANY16H :
-                                             ELK_PREDICATE_ALIGN1_ANY32H,
+      set_predicate(s.dispatch_width == 8 ? ELK_PREDICATE_ALIGN1_ANY8H : s.dispatch_width == 16 ? ELK_PREDICATE_ALIGN1_ANY16H
+                                                                                                : ELK_PREDICATE_ALIGN1_ANY32H,
                     ubld.MOV(res1, elk_imm_d(-1)));
 
       bld.MOV(retype(dest, ELK_REGISTER_TYPE_D), component(res1, 0));
@@ -5725,9 +5741,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       const fs_builder ubld = ubld1;
       elk_fs_reg res1 = ubld.vgrf(ELK_REGISTER_TYPE_D);
       ubld.MOV(res1, elk_imm_d(0));
-      set_predicate(s.dispatch_width == 8  ? ELK_PREDICATE_ALIGN1_ALL8H :
-                    s.dispatch_width == 16 ? ELK_PREDICATE_ALIGN1_ALL16H :
-                                             ELK_PREDICATE_ALIGN1_ALL32H,
+      set_predicate(s.dispatch_width == 8 ? ELK_PREDICATE_ALIGN1_ALL8H : s.dispatch_width == 16 ? ELK_PREDICATE_ALIGN1_ALL16H
+                                                                                                : ELK_PREDICATE_ALIGN1_ALL32H,
                     ubld.MOV(res1, elk_imm_d(-1)));
 
       bld.MOV(retype(dest, ELK_REGISTER_TYPE_D), component(res1, 0));
@@ -5738,8 +5753,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       elk_fs_reg value = get_nir_src(ntb, instr->src[0]);
       if (instr->intrinsic == nir_intrinsic_vote_feq) {
          const unsigned bit_size = nir_src_bit_size(instr->src[0]);
-         value.type = bit_size == 8 ? ELK_REGISTER_TYPE_B :
-            elk_reg_type_from_bit_size(bit_size, ELK_REGISTER_TYPE_F);
+         value.type = bit_size == 8 ? ELK_REGISTER_TYPE_B : elk_reg_type_from_bit_size(bit_size, ELK_REGISTER_TYPE_F);
       }
 
       elk_fs_reg uniformized = bld.emit_uniformize(value);
@@ -5752,7 +5766,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       if (s.dispatch_width == 32) {
          /* For SIMD32, we use a UD type so we fill both f0.0 and f0.1. */
          ubld1.MOV(retype(elk_flag_reg(0, 0), ELK_REGISTER_TYPE_UD),
-                         elk_imm_ud(0xffffffff));
+                   elk_imm_ud(0xffffffff));
       } else {
          ubld1.MOV(elk_flag_reg(0, 0), elk_imm_uw(0xffff));
       }
@@ -5767,9 +5781,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       const fs_builder ubld = ubld1;
       elk_fs_reg res1 = ubld.vgrf(ELK_REGISTER_TYPE_D);
       ubld.MOV(res1, elk_imm_d(0));
-      set_predicate(s.dispatch_width == 8  ? ELK_PREDICATE_ALIGN1_ALL8H :
-                    s.dispatch_width == 16 ? ELK_PREDICATE_ALIGN1_ALL16H :
-                                             ELK_PREDICATE_ALIGN1_ALL32H,
+      set_predicate(s.dispatch_width == 8 ? ELK_PREDICATE_ALIGN1_ALL8H : s.dispatch_width == 16 ? ELK_PREDICATE_ALIGN1_ALL16H
+                                                                                                : ELK_PREDICATE_ALIGN1_ALL32H,
                     ubld.MOV(res1, elk_imm_d(-1)));
 
       bld.MOV(retype(dest, ELK_REGISTER_TYPE_D), component(res1, 0));
@@ -5778,7 +5791,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
 
    case nir_intrinsic_ballot: {
       const elk_fs_reg value = retype(get_nir_src(ntb, instr->src[0]),
-                                  ELK_REGISTER_TYPE_UD);
+                                      ELK_REGISTER_TYPE_UD);
       struct elk_reg flag = elk_flag_reg(0, 0);
       /* FIXME: For SIMD32 programs, this causes us to stomp on f0.1 as well
        * as f0.0.  This is a problem for fragment programs as we currently use
@@ -5877,7 +5890,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          assert(nir_src_bit_size(instr->src[0]) == 32);
          const fs_builder ubld = bld.exec_all();
          ubld.emit(ELK_SHADER_OPCODE_QUAD_SWIZZLE, tmp, value,
-                   elk_imm_ud(ELK_SWIZZLE4(1,0,3,2)));
+                   elk_imm_ud(ELK_SWIZZLE4(1, 0, 3, 2)));
          bld.MOV(retype(dest, value.type), tmp);
       } else {
          const fs_builder ubld = bld.exec_all().group(s.dispatch_width / 2, 0);
@@ -5889,7 +5902,6 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
 
          ubld.MOV(tmp_left, src_right);
          ubld.MOV(tmp_right, src_left);
-
       }
       bld.MOV(retype(dest, value.type), tmp);
       break;
@@ -5902,7 +5914,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          const elk_fs_reg tmp = bld.vgrf(value.type);
          const fs_builder ubld = bld.exec_all();
          ubld.emit(ELK_SHADER_OPCODE_QUAD_SWIZZLE, tmp, value,
-                   elk_imm_ud(ELK_SWIZZLE4(2,3,0,1)));
+                   elk_imm_ud(ELK_SWIZZLE4(2, 3, 0, 1)));
          bld.MOV(retype(dest, value.type), tmp);
       } else {
          /* For larger data types, we have to either emit dispatch_width many
@@ -5910,7 +5922,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
           */
          elk_fs_reg idx = bld.vgrf(ELK_REGISTER_TYPE_W);
          bld.XOR(idx, ntb.system_values[SYSTEM_VALUE_SUBGROUP_INVOCATION],
-                      elk_imm_w(0x2));
+                 elk_imm_w(0x2));
          bld.emit(ELK_SHADER_OPCODE_SHUFFLE, retype(dest, value.type), value, idx);
       }
       break;
@@ -5923,7 +5935,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          const elk_fs_reg tmp = bld.vgrf(value.type);
          const fs_builder ubld = bld.exec_all();
          ubld.emit(ELK_SHADER_OPCODE_QUAD_SWIZZLE, tmp, value,
-                   elk_imm_ud(ELK_SWIZZLE4(3,2,1,0)));
+                   elk_imm_ud(ELK_SWIZZLE4(3, 2, 1, 0)));
          bld.MOV(retype(dest, value.type), tmp);
       } else {
          /* For larger data types, we have to either emit dispatch_width many
@@ -5931,7 +5943,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
           */
          elk_fs_reg idx = bld.vgrf(ELK_REGISTER_TYPE_W);
          bld.XOR(idx, ntb.system_values[SYSTEM_VALUE_SUBGROUP_INVOCATION],
-                      elk_imm_w(0x3));
+                 elk_imm_w(0x3));
          bld.emit(ELK_SHADER_OPCODE_SHUFFLE, retype(dest, value.type), value, idx);
       }
       break;
@@ -5965,8 +5977,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
 
       /* Figure out the source type */
       src.type = elk_type_for_nir_type(devinfo,
-         (nir_alu_type)(nir_op_infos[redop].input_types[0] |
-                        nir_src_bit_size(instr->src[0])));
+                                       (nir_alu_type)(nir_op_infos[redop].input_types[0] |
+                                                      nir_src_bit_size(instr->src[0])));
 
       elk_fs_reg identity = elk_nir_reduction_op_identity(bld, redop, src.type);
       elk_opcode elk_op = elk_op_for_nir_reduction_op(redop);
@@ -5994,8 +6006,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          for (unsigned i = 0; i < groups; i++) {
             const unsigned cluster = (i * group_size) / cluster_size;
             const unsigned comp = cluster * cluster_size + (cluster_size - 1);
-            bld.group(group_size, i).MOV(horiz_offset(dest, i * group_size),
-                                         component(scan, comp));
+            bld.group(group_size, i).MOV(horiz_offset(dest, i * group_size), component(scan, comp));
          }
       } else {
          bld.emit(ELK_SHADER_OPCODE_CLUSTER_BROADCAST, dest, scan,
@@ -6011,8 +6022,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
 
       /* Figure out the source type */
       src.type = elk_type_for_nir_type(devinfo,
-         (nir_alu_type)(nir_op_infos[redop].input_types[0] |
-                        nir_src_bit_size(instr->src[0])));
+                                       (nir_alu_type)(nir_op_infos[redop].input_types[0] |
+                                                      nir_src_bit_size(instr->src[0])));
 
       elk_fs_reg identity = elk_nir_reduction_op_identity(bld, redop, src.type);
       elk_opcode elk_op = elk_op_for_nir_reduction_op(redop);
@@ -6033,7 +6044,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          elk_fs_reg shifted = bld.vgrf(src.type);
          elk_fs_reg idx = bld.vgrf(ELK_REGISTER_TYPE_W);
          allbld.ADD(idx, ntb.system_values[SYSTEM_VALUE_SUBGROUP_INVOCATION],
-                         elk_imm_w(-1));
+                    elk_imm_w(-1));
          allbld.emit(ELK_SHADER_OPCODE_SHUFFLE, shifted, scan, idx);
          allbld.group(1, 0).MOV(component(shifted, 0), identity);
          scan = shifted;
@@ -6071,7 +6082,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          srcs[A64_LOGICAL_ENABLE_HELPERS] = elk_imm_ud(1);
          ubld.emit(ELK_SHADER_OPCODE_A64_UNALIGNED_OWORD_BLOCK_READ_LOGICAL,
                    retype(byte_offset(dest, loaded * 4), ELK_REGISTER_TYPE_UD),
-                   srcs, A64_LOGICAL_NUM_SRCS)->size_written = block_bytes;
+                   srcs, A64_LOGICAL_NUM_SRCS)
+            ->size_written = block_bytes;
 
          increment_a64_address(ubld1, address, block_bytes);
          loaded += block;
@@ -6127,9 +6139,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       elk_fs_reg address = bld.emit_uniformize(get_nir_src(ntb, instr->src[is_ssbo ? 1 : 0]));
 
       elk_fs_reg srcs[SURFACE_LOGICAL_NUM_SRCS];
-      srcs[SURFACE_LOGICAL_SRC_SURFACE] = is_ssbo ?
-         get_nir_buffer_intrinsic_index(ntb, bld, instr) :
-         elk_fs_reg(elk_imm_ud(GFX7_BTI_SLM));
+      srcs[SURFACE_LOGICAL_SRC_SURFACE] = is_ssbo ? get_nir_buffer_intrinsic_index(ntb, bld, instr) : elk_fs_reg(elk_imm_ud(GFX7_BTI_SLM));
       srcs[SURFACE_LOGICAL_SRC_ADDRESS] = address;
 
       const fs_builder ubld1 = bld.exec_all().group(1, 0);
@@ -6149,7 +6159,8 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
          const fs_builder &ubld = block == 8 ? ubld8 : ubld16;
          ubld.emit(ELK_SHADER_OPCODE_UNALIGNED_OWORD_BLOCK_READ_LOGICAL,
                    retype(byte_offset(dest, loaded * 4), ELK_REGISTER_TYPE_UD),
-                   srcs, SURFACE_LOGICAL_NUM_SRCS)->size_written = block_bytes;
+                   srcs, SURFACE_LOGICAL_NUM_SRCS)
+            ->size_written = block_bytes;
 
          ubld1.ADD(address, address, elk_imm_ud(block_bytes));
          loaded += block;
@@ -6170,9 +6181,7 @@ fs_nir_emit_intrinsic(nir_to_elk_state &ntb,
       elk_fs_reg src = get_nir_src(ntb, instr->src[0]);
 
       elk_fs_reg srcs[SURFACE_LOGICAL_NUM_SRCS];
-      srcs[SURFACE_LOGICAL_SRC_SURFACE] = is_ssbo ?
-         get_nir_buffer_intrinsic_index(ntb, bld, instr) :
-         elk_fs_reg(elk_imm_ud(GFX7_BTI_SLM));
+      srcs[SURFACE_LOGICAL_SRC_SURFACE] = is_ssbo ? get_nir_buffer_intrinsic_index(ntb, bld, instr) : elk_fs_reg(elk_imm_ud(GFX7_BTI_SLM));
       srcs[SURFACE_LOGICAL_SRC_ADDRESS] = address;
 
       const fs_builder ubld1 = bld.exec_all().group(1, 0);
@@ -6253,9 +6262,7 @@ fs_nir_emit_surface_atomic(nir_to_elk_state &ntb, const fs_builder &bld,
    elk_fs_reg dest = get_nir_def(ntb, instr->def);
 
    elk_fs_reg srcs[SURFACE_LOGICAL_NUM_SRCS];
-   srcs[bindless ?
-        SURFACE_LOGICAL_SRC_SURFACE_HANDLE :
-        SURFACE_LOGICAL_SRC_SURFACE] = surface;
+   srcs[bindless ? SURFACE_LOGICAL_SRC_SURFACE_HANDLE : SURFACE_LOGICAL_SRC_SURFACE] = surface;
    srcs[SURFACE_LOGICAL_SRC_IMM_DIMS] = elk_imm_ud(1);
    srcs[SURFACE_LOGICAL_SRC_IMM_ARG] = elk_imm_ud(op);
    srcs[SURFACE_LOGICAL_SRC_ALLOW_SAMPLE_MASK] = elk_imm_ud(1);
@@ -6285,8 +6292,7 @@ fs_nir_emit_surface_atomic(nir_to_elk_state &ntb, const fs_builder &bld,
       elk_fs_reg tmp = bld.vgrf(data.type, 2);
       elk_fs_reg sources[2] = {
          data,
-         expand_to_32bit(bld, get_nir_src(ntb, instr->src[shared ? 2 : 3]))
-      };
+         expand_to_32bit(bld, get_nir_src(ntb, instr->src[shared ? 2 : 3]))};
       bld.LOAD_PAYLOAD(tmp, sources, 2, 0);
       data = tmp;
    }
@@ -6295,23 +6301,23 @@ fs_nir_emit_surface_atomic(nir_to_elk_state &ntb, const fs_builder &bld,
    /* Emit the actual atomic operation */
 
    switch (instr->def.bit_size) {
-      case 16: {
-         elk_fs_reg dest32 = bld.vgrf(ELK_REGISTER_TYPE_UD);
-         bld.emit(ELK_SHADER_OPCODE_UNTYPED_ATOMIC_LOGICAL,
-                  retype(dest32, dest.type),
-                  srcs, SURFACE_LOGICAL_NUM_SRCS);
-         bld.MOV(retype(dest, ELK_REGISTER_TYPE_UW),
-                 retype(dest32, ELK_REGISTER_TYPE_UD));
-         break;
-      }
+   case 16: {
+      elk_fs_reg dest32 = bld.vgrf(ELK_REGISTER_TYPE_UD);
+      bld.emit(ELK_SHADER_OPCODE_UNTYPED_ATOMIC_LOGICAL,
+               retype(dest32, dest.type),
+               srcs, SURFACE_LOGICAL_NUM_SRCS);
+      bld.MOV(retype(dest, ELK_REGISTER_TYPE_UW),
+              retype(dest32, ELK_REGISTER_TYPE_UD));
+      break;
+   }
 
-      case 32:
-      case 64:
-         bld.emit(ELK_SHADER_OPCODE_UNTYPED_ATOMIC_LOGICAL,
-                  dest, srcs, SURFACE_LOGICAL_NUM_SRCS);
-         break;
-      default:
-         unreachable("Unsupported bit size");
+   case 32:
+   case 64:
+      bld.emit(ELK_SHADER_OPCODE_UNTYPED_ATOMIC_LOGICAL,
+               dest, srcs, SURFACE_LOGICAL_NUM_SRCS);
+      break;
+   default:
+      unreachable("Unsupported bit size");
    }
 }
 
@@ -6334,8 +6340,7 @@ fs_nir_emit_global_atomic(nir_to_elk_state &ntb, const fs_builder &bld,
       elk_fs_reg tmp = bld.vgrf(data.type, 2);
       elk_fs_reg sources[2] = {
          data,
-         expand_to_32bit(bld, get_nir_src(ntb, instr->src[2]))
-      };
+         expand_to_32bit(bld, get_nir_src(ntb, instr->src[2]))};
       bld.LOAD_PAYLOAD(tmp, sources, 2, 0);
       data = tmp;
    }
@@ -6758,16 +6763,16 @@ fs_nir_emit_jump(nir_to_elk_state &ntb, nir_jump_instr *instr)
  */
 void
 elk_shuffle_src_to_dst(const fs_builder &bld,
-                   const elk_fs_reg &dst,
-                   const elk_fs_reg &src,
-                   uint32_t first_component,
-                   uint32_t components)
+                       const elk_fs_reg &dst,
+                       const elk_fs_reg &src,
+                       uint32_t first_component,
+                       uint32_t components)
 {
    if (type_sz(src.type) == type_sz(dst.type)) {
       assert(!regions_overlap(dst,
-         type_sz(dst.type) * bld.dispatch_width() * components,
-         offset(src, bld, first_component),
-         type_sz(src.type) * bld.dispatch_width() * components));
+                              type_sz(dst.type) * bld.dispatch_width() * components,
+                              offset(src, bld, first_component),
+                              type_sz(src.type) * bld.dispatch_width() * components));
       for (unsigned i = 0; i < components; i++) {
          bld.MOV(retype(offset(dst, bld, i), src.type),
                  offset(src, bld, i + first_component));
@@ -6776,10 +6781,10 @@ elk_shuffle_src_to_dst(const fs_builder &bld,
       /* Source is shuffled into destination */
       unsigned size_ratio = type_sz(dst.type) / type_sz(src.type);
       assert(!regions_overlap(dst,
-         type_sz(dst.type) * bld.dispatch_width() *
-         DIV_ROUND_UP(components, size_ratio),
-         offset(src, bld, first_component),
-         type_sz(src.type) * bld.dispatch_width() * components));
+                              type_sz(dst.type) * bld.dispatch_width() *
+                                 DIV_ROUND_UP(components, size_ratio),
+                              offset(src, bld, first_component),
+                              type_sz(src.type) * bld.dispatch_width() * components));
 
       elk_reg_type shuffle_type =
          elk_reg_type_from_bit_size(8 * type_sz(src.type),
@@ -6795,11 +6800,11 @@ elk_shuffle_src_to_dst(const fs_builder &bld,
       /* Source is unshuffled into destination */
       unsigned size_ratio = type_sz(src.type) / type_sz(dst.type);
       assert(!regions_overlap(dst,
-         type_sz(dst.type) * bld.dispatch_width() * components,
-         offset(src, bld, first_component / size_ratio),
-         type_sz(src.type) * bld.dispatch_width() *
-         DIV_ROUND_UP(components + (first_component % size_ratio),
-                      size_ratio)));
+                              type_sz(dst.type) * bld.dispatch_width() * components,
+                              offset(src, bld, first_component / size_ratio),
+                              type_sz(src.type) * bld.dispatch_width() *
+                                 DIV_ROUND_UP(components + (first_component % size_ratio),
+                                              size_ratio)));
 
       elk_reg_type shuffle_type =
          elk_reg_type_from_bit_size(8 * type_sz(dst.type),
@@ -6816,10 +6821,10 @@ elk_shuffle_src_to_dst(const fs_builder &bld,
 
 void
 elk_shuffle_from_32bit_read(const fs_builder &bld,
-                        const elk_fs_reg &dst,
-                        const elk_fs_reg &src,
-                        uint32_t first_component,
-                        uint32_t components)
+                            const elk_fs_reg &dst,
+                            const elk_fs_reg &src,
+                            uint32_t first_component,
+                            uint32_t components)
 {
    assert(type_sz(src.type) == 4);
 
@@ -7034,11 +7039,11 @@ void
 nir_to_elk(elk_fs_visitor *s)
 {
    nir_to_elk_state ntb = {
-      .s       = *s,
-      .nir     = s->nir,
+      .s = *s,
+      .nir = s->nir,
       .devinfo = s->devinfo,
       .mem_ctx = ralloc_context(NULL),
-      .bld     = fs_builder(s).at_end(),
+      .bld = fs_builder(s).at_end(),
    };
 
    emit_shader_float_controls_execution_mode(ntb);
@@ -7057,4 +7062,3 @@ nir_to_elk(elk_fs_visitor *s)
 
    ralloc_free(ntb.mem_ctx);
 }
-

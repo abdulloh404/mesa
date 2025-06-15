@@ -42,7 +42,7 @@ namespace elk {
 void
 src_reg::init()
 {
-   memset((void*)this, 0, sizeof(*this));
+   memset((void *)this, 0, sizeof(*this));
    this->file = BAD_FILE;
    this->type = ELK_REGISTER_TYPE_UD;
 }
@@ -67,15 +67,15 @@ src_reg::src_reg()
    init();
 }
 
-src_reg::src_reg(struct ::elk_reg reg) :
-   elk_backend_reg(reg)
+src_reg::src_reg(struct ::elk_reg reg)
+    : elk_backend_reg(reg)
 {
    this->offset = 0;
    this->reladdr = NULL;
 }
 
-src_reg::src_reg(const dst_reg &reg) :
-   elk_backend_reg(reg)
+src_reg::src_reg(const dst_reg &reg)
+    : elk_backend_reg(reg)
 {
    this->reladdr = reg.reladdr;
    this->swizzle = elk_swizzle_for_mask(reg.writemask);
@@ -84,7 +84,7 @@ src_reg::src_reg(const dst_reg &reg) :
 void
 dst_reg::init()
 {
-   memset((void*)this, 0, sizeof(*this));
+   memset((void *)this, 0, sizeof(*this));
    this->file = BAD_FILE;
    this->type = ELK_REGISTER_TYPE_UD;
    this->writemask = WRITEMASK_XYZW;
@@ -125,15 +125,15 @@ dst_reg::dst_reg(enum elk_reg_file file, int nr, elk_reg_type type,
    this->writemask = writemask;
 }
 
-dst_reg::dst_reg(struct ::elk_reg reg) :
-   elk_backend_reg(reg)
+dst_reg::dst_reg(struct ::elk_reg reg)
+    : elk_backend_reg(reg)
 {
    this->offset = 0;
    this->reladdr = NULL;
 }
 
-dst_reg::dst_reg(const src_reg &reg) :
-   elk_backend_reg(reg)
+dst_reg::dst_reg(const src_reg &reg)
+    : elk_backend_reg(reg)
 {
    this->writemask = elk_mask_for_swizzle(reg.swizzle);
    this->reladdr = reg.reladdr;
@@ -395,7 +395,7 @@ bool
 src_reg::equals(const src_reg &r) const
 {
    return (this->elk_backend_reg::equals(r) &&
-	   !reladdr && !r.reladdr);
+           !reladdr && !r.reladdr);
 }
 
 bool
@@ -410,17 +410,17 @@ vec4_visitor::opt_vector_float()
 {
    bool progress = false;
 
-   foreach_block(block, cfg) {
+   foreach_block (block, cfg) {
       unsigned last_reg = ~0u, last_offset = ~0u;
       enum elk_reg_file last_reg_file = BAD_FILE;
 
-      uint8_t imm[4] = { 0 };
+      uint8_t imm[4] = {0};
       int inst_count = 0;
       vec4_instruction *imm_inst[4];
       unsigned writemask = 0;
       enum elk_reg_type dest_type = ELK_REGISTER_TYPE_F;
 
-      foreach_inst_in_block_safe(vec4_instruction, inst, block) {
+      foreach_inst_in_block_safe (vec4_instruction, inst, block) {
          int vf = -1;
          enum elk_reg_type need_type = ELK_REGISTER_TYPE_LAST;
 
@@ -472,7 +472,8 @@ vec4_visitor::opt_vector_float()
             }
 
             inst_count = 0;
-            last_reg = ~0u;;
+            last_reg = ~0u;
+            ;
             writemask = 0;
             dest_type = ELK_REGISTER_TYPE_F;
 
@@ -528,7 +529,7 @@ vec4_visitor::opt_reduce_swizzle()
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst_safe (block, vec4_instruction, inst, cfg) {
       if (inst->dst.file == BAD_FILE ||
           inst->dst.file == ARF ||
           inst->dst.file == FIXED_GRF ||
@@ -601,15 +602,15 @@ vec4_visitor::split_uniform_registers()
     * vector.  The goal is to make elimination of unused uniform
     * components easier later.
     */
-   foreach_block_and_inst(block, vec4_instruction, inst, cfg) {
-      for (int i = 0 ; i < 3; i++) {
+   foreach_block_and_inst (block, vec4_instruction, inst, cfg) {
+      for (int i = 0; i < 3; i++) {
          if (inst->src[i].file != UNIFORM || inst->src[i].nr >= UBO_START)
-	    continue;
+            continue;
 
-	 assert(!inst->src[i].reladdr);
+         assert(!inst->src[i].reladdr);
 
          inst->src[i].nr += inst->src[i].offset / 16;
-	 inst->src[i].offset %= 16;
+         inst->src[i].offset %= 16;
       }
    }
 }
@@ -631,7 +632,7 @@ vec4_visitor::opt_algebraic()
 {
    bool progress = false;
 
-   foreach_block_and_inst(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst (block, vec4_instruction, inst, cfg) {
       switch (inst->opcode) {
       case ELK_OPCODE_MOV:
          if (inst->src[0].file != IMM)
@@ -674,48 +675,48 @@ vec4_visitor::opt_algebraic()
          break;
 
       case ELK_OPCODE_ADD:
-	 if (inst->src[1].is_zero()) {
-	    inst->opcode = ELK_OPCODE_MOV;
-	    inst->src[1] = src_reg();
-	    progress = true;
-	 }
-	 break;
+         if (inst->src[1].is_zero()) {
+            inst->opcode = ELK_OPCODE_MOV;
+            inst->src[1] = src_reg();
+            progress = true;
+         }
+         break;
 
       case ELK_OPCODE_MUL:
-	 if (inst->src[1].file != IMM)
-	    continue;
+         if (inst->src[1].file != IMM)
+            continue;
 
-	 if (elk_reg_type_is_floating_point(inst->src[1].type))
-	    break;
+         if (elk_reg_type_is_floating_point(inst->src[1].type))
+            break;
 
-	 if (inst->src[1].is_zero()) {
-	    inst->opcode = ELK_OPCODE_MOV;
-	    switch (inst->src[0].type) {
-	    case ELK_REGISTER_TYPE_F:
-	       inst->src[0] = elk_imm_f(0.0f);
-	       break;
-	    case ELK_REGISTER_TYPE_D:
-	       inst->src[0] = elk_imm_d(0);
-	       break;
-	    case ELK_REGISTER_TYPE_UD:
-	       inst->src[0] = elk_imm_ud(0u);
-	       break;
-	    default:
-	       unreachable("not reached");
-	    }
-	    inst->src[1] = src_reg();
-	    progress = true;
-	 } else if (inst->src[1].is_one()) {
-	    inst->opcode = ELK_OPCODE_MOV;
-	    inst->src[1] = src_reg();
-	    progress = true;
+         if (inst->src[1].is_zero()) {
+            inst->opcode = ELK_OPCODE_MOV;
+            switch (inst->src[0].type) {
+            case ELK_REGISTER_TYPE_F:
+               inst->src[0] = elk_imm_f(0.0f);
+               break;
+            case ELK_REGISTER_TYPE_D:
+               inst->src[0] = elk_imm_d(0);
+               break;
+            case ELK_REGISTER_TYPE_UD:
+               inst->src[0] = elk_imm_ud(0u);
+               break;
+            default:
+               unreachable("not reached");
+            }
+            inst->src[1] = src_reg();
+            progress = true;
+         } else if (inst->src[1].is_one()) {
+            inst->opcode = ELK_OPCODE_MOV;
+            inst->src[1] = src_reg();
+            progress = true;
          } else if (inst->src[1].is_negative_one()) {
             inst->opcode = ELK_OPCODE_MOV;
             inst->src[0].negate = !inst->src[0].negate;
             inst->src[1] = src_reg();
             progress = true;
-	 }
-	 break;
+         }
+         break;
       case ELK_SHADER_OPCODE_BROADCAST:
          if (is_uniform(inst->src[0]) ||
              inst->src[1].is_zero()) {
@@ -727,7 +728,7 @@ vec4_visitor::opt_algebraic()
          break;
 
       default:
-	 break;
+         break;
       }
    }
 
@@ -742,7 +743,7 @@ vec4_visitor::opt_algebraic()
 bool
 vec4_visitor::is_dep_ctrl_unsafe(const vec4_instruction *inst)
 {
-#define IS_DWORD(reg) \
+#define IS_DWORD(reg)                   \
    (reg.type == ELK_REGISTER_TYPE_UD || \
     reg.type == ELK_REGISTER_TYPE_D)
 
@@ -751,7 +752,7 @@ vec4_visitor::is_dep_ctrl_unsafe(const vec4_instruction *inst)
    if (devinfo->ver >= 7) {
       if (IS_64BIT(inst->dst) || IS_64BIT(inst->src[0]) ||
           IS_64BIT(inst->src[1]) || IS_64BIT(inst->src[2]))
-      return true;
+         return true;
    }
 
 #undef IS_64BIT
@@ -935,8 +936,8 @@ vec4_instruction::reswizzle(int dst_writemask, int swizzle)
             /* Vector immediate types need to be reswizzled. */
             if (src[i].type == ELK_REGISTER_TYPE_VF) {
                const unsigned imm[] = {
-                  (src[i].ud >>  0) & 0x0ff,
-                  (src[i].ud >>  8) & 0x0ff,
+                  (src[i].ud >> 0) & 0x0ff,
+                  (src[i].ud >> 8) & 0x0ff,
                   (src[i].ud >> 16) & 0x0ff,
                   (src[i].ud >> 24) & 0x0ff,
                };
@@ -979,11 +980,11 @@ vec4_visitor::opt_register_coalesce()
 
       if (inst->opcode != ELK_OPCODE_MOV ||
           (inst->dst.file != VGRF && inst->dst.file != MRF) ||
-	  inst->predicate ||
-	  inst->src[0].file != VGRF ||
-	  inst->dst.type != inst->src[0].type ||
-	  inst->src[0].abs || inst->src[0].negate || inst->src[0].reladdr)
-	 continue;
+          inst->predicate ||
+          inst->src[0].file != VGRF ||
+          inst->dst.type != inst->src[0].type ||
+          inst->src[0].abs || inst->src[0].negate || inst->src[0].reladdr)
+         continue;
 
       /* Remove no-op MOVs */
       if (inst->dst.file == inst->src[0].file &&
@@ -1014,7 +1015,7 @@ vec4_visitor::opt_register_coalesce()
        * read it later.
        */
       if (live.var_range_end(var_from_reg(alloc, dst_reg(inst->src[0])), 8) > ip)
-	 continue;
+         continue;
 
       /* We need to check interference with the final destination between this
        * instruction and the earliest instruction involved in writing the GRF
@@ -1031,8 +1032,8 @@ vec4_visitor::opt_register_coalesce()
        * instead.
        */
       vec4_instruction *_scan_inst = (vec4_instruction *)inst->prev;
-      foreach_inst_in_block_reverse_starting_from(vec4_instruction, scan_inst,
-                                                  inst) {
+      foreach_inst_in_block_reverse_starting_from (vec4_instruction, scan_inst,
+                                                   inst) {
          _scan_inst = scan_inst;
 
          if (regions_overlap(inst->src[0], inst->size_read(0),
@@ -1103,27 +1104,27 @@ vec4_visitor::opt_register_coalesce()
                 scan_inst->dst.offset != inst->src[0].offset)
                break;
 
-	    /* Mark which channels we found unconditional writes for. */
-	    if (!scan_inst->predicate)
+            /* Mark which channels we found unconditional writes for. */
+            if (!scan_inst->predicate)
                chans_remaining &= ~scan_inst->dst.writemask;
 
-	    if (chans_remaining == 0)
-	       break;
-	 }
+            if (chans_remaining == 0)
+               break;
+         }
 
          /* You can't read from an MRF, so if someone else reads our MRF's
           * source GRF that we wanted to rewrite, that stops us.  If it's a
           * GRF we're trying to coalesce to, we don't actually handle
           * rewriting sources so bail in that case as well.
           */
-	 bool interfered = false;
-	 for (int i = 0; i < 3; i++) {
+         bool interfered = false;
+         for (int i = 0; i < 3; i++) {
             if (regions_overlap(inst->src[0], inst->size_read(0),
                                 scan_inst->src[i], scan_inst->size_read(i)))
-	       interfered = true;
-	 }
-	 if (interfered)
-	    break;
+               interfered = true;
+         }
+         if (interfered)
+            break;
 
          /* If somebody else writes the same channels of our destination here,
           * we can't coalesce before that.
@@ -1157,21 +1158,21 @@ vec4_visitor::opt_register_coalesce()
       }
 
       if (chans_remaining == 0) {
-	 /* If we've made it here, we have an MOV we want to coalesce out, and
-	  * a scan_inst pointing to the earliest instruction involved in
-	  * computing the value.  Now go rewrite the instruction stream
-	  * between the two.
-	  */
+         /* If we've made it here, we have an MOV we want to coalesce out, and
+          * a scan_inst pointing to the earliest instruction involved in
+          * computing the value.  Now go rewrite the instruction stream
+          * between the two.
+          */
          vec4_instruction *scan_inst = _scan_inst;
-	 while (scan_inst != inst) {
-	    if (scan_inst->dst.file == VGRF &&
+         while (scan_inst != inst) {
+            if (scan_inst->dst.file == VGRF &&
                 scan_inst->dst.nr == inst->src[0].nr &&
-		scan_inst->dst.offset == inst->src[0].offset) {
+                scan_inst->dst.offset == inst->src[0].offset) {
                scan_inst->reswizzle(inst->dst.writemask,
                                     inst->src[0].swizzle);
-	       scan_inst->dst.file = inst->dst.file;
+               scan_inst->dst.file = inst->dst.file;
                scan_inst->dst.nr = inst->dst.nr;
-	       scan_inst->dst.offset = inst->dst.offset;
+               scan_inst->dst.offset = inst->dst.offset;
                if (inst->saturate &&
                    inst->dst.type != scan_inst->dst.type) {
                   /* If we have reached this point, scan_inst is a non
@@ -1182,12 +1183,12 @@ vec4_visitor::opt_register_coalesce()
                   scan_inst->dst.type = inst->dst.type;
                   scan_inst->src[0].type = inst->src[0].type;
                }
-	       scan_inst->saturate |= inst->saturate;
-	    }
-	    scan_inst = (vec4_instruction *)scan_inst->next;
-	 }
-	 inst->remove(block);
-	 progress = true;
+               scan_inst->saturate |= inst->saturate;
+            }
+            scan_inst = (vec4_instruction *)scan_inst->next;
+         }
+         inst->remove(block);
+         progress = true;
       }
    }
 
@@ -1216,7 +1217,7 @@ vec4_visitor::eliminate_find_live_channel()
       return false;
    }
 
-   foreach_block_and_inst_safe(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst_safe (block, vec4_instruction, inst, cfg) {
       switch (inst->opcode) {
       case ELK_OPCODE_IF:
       case ELK_OPCODE_DO:
@@ -1275,7 +1276,7 @@ vec4_visitor::split_virtual_grfs()
    /* Check that the instructions are compatible with the registers we're trying
     * to split.
     */
-   foreach_block_and_inst(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst (block, vec4_instruction, inst, cfg) {
       if (inst->dst.file == VGRF && regs_written(inst) > 1)
          split_grf[inst->dst.nr] = false;
 
@@ -1296,12 +1297,12 @@ vec4_visitor::split_virtual_grfs()
       for (unsigned j = 2; j < this->alloc.sizes[i]; j++) {
          unsigned reg = alloc.allocate(1);
          assert(reg == new_virtual_grf[i] + j - 1);
-         (void) reg;
+         (void)reg;
       }
       this->alloc.sizes[i] = 1;
    }
 
-   foreach_block_and_inst(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst (block, vec4_instruction, inst, cfg) {
       if (inst->dst.file == VGRF && split_grf[inst->dst.nr] &&
           inst->dst.offset / REG_SIZE != 0) {
          inst->dst.nr = (new_virtual_grf[inst->dst.nr] +
@@ -1312,7 +1313,7 @@ vec4_visitor::split_virtual_grfs()
          if (inst->src[i].file == VGRF && split_grf[inst->src[i].nr] &&
              inst->src[i].offset / REG_SIZE != 0) {
             inst->src[i].nr = (new_virtual_grf[inst->src[i].nr] +
-                                inst->src[i].offset / REG_SIZE - 1);
+                               inst->src[i].offset / REG_SIZE - 1);
             inst->src[i].offset %= REG_SIZE;
          }
       }
@@ -1447,8 +1448,8 @@ vec4_visitor::dump_instruction_to_file(const elk_backend_instruction *be_inst, F
             break;
          case ELK_REGISTER_TYPE_VF:
             fprintf(file, "[%-gF, %-gF, %-gF, %-gF]",
-                    elk_vf_to_float((inst->src[i].ud >>  0) & 0xff),
-                    elk_vf_to_float((inst->src[i].ud >>  8) & 0xff),
+                    elk_vf_to_float((inst->src[i].ud >> 0) & 0xff),
+                    elk_vf_to_float((inst->src[i].ud >> 8) & 0xff),
                     elk_vf_to_float((inst->src[i].ud >> 16) & 0xff),
                     elk_vf_to_float((inst->src[i].ud >> 24) & 0xff));
             break;
@@ -1519,11 +1520,10 @@ vec4_visitor::dump_instruction_to_file(const elk_backend_instruction *be_inst, F
    fprintf(file, "\n");
 }
 
-
 int
 vec4_vs_visitor::setup_attributes(int payload_reg)
 {
-   foreach_block_and_inst(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst (block, vec4_instruction, inst, cfg) {
       for (int i = 0; i < 3; i++) {
          if (inst->src[i].file == ATTR) {
             assert(inst->src[i].offset % REG_SIZE == 0);
@@ -1589,8 +1589,8 @@ vec4_visitor::setup_uniforms(int reg)
    if (devinfo->ver < 6 && push_length == 0) {
       elk_stage_prog_data_add_params(stage_prog_data, 4);
       for (unsigned int i = 0; i < 4; i++) {
-	 unsigned int slot = this->uniforms * 4 + i;
-	 stage_prog_data->param[slot] = ELK_PARAM_BUILTIN_ZERO;
+         unsigned int slot = this->uniforms * 4 + i;
+         stage_prog_data->param[slot] = ELK_PARAM_BUILTIN_ZERO;
       }
       push_length = 1;
    }
@@ -1626,7 +1626,7 @@ vec4_visitor::lower_minmax()
 
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst_safe (block, vec4_instruction, inst, cfg) {
       const vec4_builder ibld(this, block, inst);
 
       if (inst->opcode == ELK_OPCODE_SEL &&
@@ -1731,7 +1731,7 @@ vec4_visitor::fixup_3src_null_dest()
 void
 vec4_visitor::convert_to_hw_regs()
 {
-   foreach_block_and_inst(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst (block, vec4_instruction, inst, cfg) {
       for (int i = 0; i < 3; i++) {
          class src_reg &src = inst->src[i];
          struct elk_reg reg;
@@ -1748,13 +1748,15 @@ vec4_visitor::convert_to_hw_regs()
             if (src.nr >= UBO_START) {
                reg = byte_offset(elk_vec4_grf(
                                     prog_data->base.dispatch_grf_start_reg +
-                                    ubo_push_start[src.nr - UBO_START] +
-                                    src.offset / 32, 0),
+                                       ubo_push_start[src.nr - UBO_START] +
+                                       src.offset / 32,
+                                    0),
                                  src.offset % 32);
             } else {
                reg = byte_offset(elk_vec4_grf(
                                     prog_data->base.dispatch_grf_start_reg +
-                                    src.nr / 2, src.nr % 2 * 4),
+                                       src.nr / 2,
+                                    src.nr % 2 * 4),
                                  src.offset);
             }
             reg = stride(reg, 0, 4, 1);
@@ -1974,7 +1976,7 @@ vec4_visitor::lower_simd_width()
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst_safe (block, vec4_instruction, inst, cfg) {
       const unsigned lowered_width =
          get_lowered_simd_width(devinfo, prog_data->dispatch_mode, stage, inst);
       assert(lowered_width <= inst->exec_size);
@@ -1994,7 +1996,7 @@ vec4_visitor::lower_simd_width()
        * value of the instruction's dst.
        */
       bool needs_temp = dst_src_regions_overlap(inst);
-      for (unsigned n = 0; n < inst->exec_size / lowered_width; n++)  {
+      for (unsigned n = 0; n < inst->exec_size / lowered_width; n++) {
          unsigned channel_offset = lowered_width * n;
 
          unsigned size_written = lowered_width * type_sz(inst->dst.type);
@@ -2003,7 +2005,7 @@ vec4_visitor::lower_simd_width()
           * relevant instruction fields, then set the width and calculate the
           * new dst/src regions.
           */
-         vec4_instruction *linst = new(mem_ctx) vec4_instruction(*inst);
+         vec4_instruction *linst = new (mem_ctx) vec4_instruction(*inst);
          linst->exec_size = lowered_width;
          linst->group = channel_offset;
          linst->size_written = size_written;
@@ -2153,7 +2155,7 @@ vec4_visitor::scalarize_df()
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst_safe (block, vec4_instruction, inst, cfg) {
       /* Skip DF instructions that operate in Align1 mode */
       if (is_align1_df(inst))
          continue;
@@ -2196,7 +2198,7 @@ vec4_visitor::scalarize_df()
          if (!(inst->dst.writemask & chan_mask))
             continue;
 
-         vec4_instruction *scalar_inst = new(mem_ctx) vec4_instruction(*inst);
+         vec4_instruction *scalar_inst = new (mem_ctx) vec4_instruction(*inst);
 
          for (unsigned i = 0; i < 3; i++) {
             unsigned swz = ELK_GET_SWZ(inst->src[i].swizzle, chan);
@@ -2228,7 +2230,7 @@ vec4_visitor::lower_64bit_mad_to_mul_add()
 {
    bool progress = false;
 
-   foreach_block_and_inst_safe(block, vec4_instruction, inst, cfg) {
+   foreach_block_and_inst_safe (block, vec4_instruction, inst, cfg) {
       if (inst->opcode != ELK_OPCODE_MAD)
          continue;
 
@@ -2240,14 +2242,14 @@ vec4_visitor::lower_64bit_mad_to_mul_add()
       /* Use the copy constructor so we copy all relevant instruction fields
        * from the original mad into the add and mul instructions
        */
-      vec4_instruction *mul = new(mem_ctx) vec4_instruction(*inst);
+      vec4_instruction *mul = new (mem_ctx) vec4_instruction(*inst);
       mul->opcode = ELK_OPCODE_MUL;
       mul->dst = mul_dst;
       mul->src[0] = inst->src[1];
       mul->src[1] = inst->src[2];
       mul->src[2].file = BAD_FILE;
 
-      vec4_instruction *add = new(mem_ctx) vec4_instruction(*inst);
+      vec4_instruction *add = new (mem_ctx) vec4_instruction(*inst);
       add->opcode = ELK_OPCODE_ADD;
       add->src[0] = src_reg(mul_dst);
       add->src[1] = inst->src[0];
@@ -2290,7 +2292,7 @@ vec4_visitor::apply_logical_swizzle(struct elk_reg *hw_reg,
    /* If this is not a 64-bit operand or this is a scalar instruction we don't
     * need to do anything about the swizzles.
     */
-   if(type_sz(reg.type) < 8 || is_align1_df(inst)) {
+   if (type_sz(reg.type) < 8 || is_align1_df(inst)) {
       hw_reg->swizzle = reg.swizzle;
       return;
    }
@@ -2407,24 +2409,23 @@ vec4_visitor::run()
 
    split_virtual_grfs();
 
-#define OPT(pass, args...) ({                                          \
-      pass_num++;                                                      \
-      bool this_progress = pass(args);                                 \
-                                                                       \
-      if (INTEL_DEBUG(DEBUG_OPTIMIZER) && this_progress) {             \
-         char filename[64];                                            \
-         snprintf(filename, 64, "%s-%s-%02d-%02d-" #pass,              \
-                  _mesa_shader_stage_to_abbrev(stage),                 \
-                  nir->info.name, iteration, pass_num);                \
-                                                                       \
-         elk_backend_shader::dump_instructions(filename);                  \
-      }                                                                \
-                                                                       \
-      cfg->validate(_mesa_shader_stage_to_abbrev(stage));              \
-      progress = progress || this_progress;                            \
-      this_progress;                                                   \
-   })
-
+#define OPT(pass, args...) ({                           \
+   pass_num++;                                          \
+   bool this_progress = pass(args);                     \
+                                                        \
+   if (INTEL_DEBUG(DEBUG_OPTIMIZER) && this_progress) { \
+      char filename[64];                                \
+      snprintf(filename, 64, "%s-%s-%02d-%02d-" #pass,  \
+               _mesa_shader_stage_to_abbrev(stage),     \
+               nir->info.name, iteration, pass_num);    \
+                                                        \
+      elk_backend_shader::dump_instructions(filename);  \
+   }                                                    \
+                                                        \
+   cfg->validate(_mesa_shader_stage_to_abbrev(stage));  \
+   progress = progress || this_progress;                \
+   this_progress;                                       \
+})
 
    if (INTEL_DEBUG(DEBUG_OPTIMIZER)) {
       char filename[64];
@@ -2559,8 +2560,7 @@ elk_compile_vs(const struct elk_compiler *compiler,
    const struct elk_vs_prog_key *key = params->key;
    struct elk_vs_prog_data *prog_data = params->prog_data;
    const bool debug_enabled =
-      elk_should_print_shader(nir, params->base.debug_flag ?
-                                   params->base.debug_flag : DEBUG_VS);
+      elk_should_print_shader(nir, params->base.debug_flag ? params->base.debug_flag : DEBUG_VS);
 
    prog_data->base.base.stage = MESA_SHADER_VERTEX;
    prog_data->base.base.total_scratch = 0;
@@ -2581,8 +2581,7 @@ elk_compile_vs(const struct elk_compiler *compiler,
    prog_data->base.clip_distance_mask =
       ((1 << nir->info.clip_distance_array_size) - 1);
    prog_data->base.cull_distance_mask =
-      ((1 << nir->info.cull_distance_array_size) - 1) <<
-      nir->info.clip_distance_array_size;
+      ((1 << nir->info.cull_distance_array_size) - 1) << nir->info.clip_distance_array_size;
 
    unsigned nr_attribute_slots = util_bitcount64(prog_data->inputs_read);
 
@@ -2618,7 +2617,7 @@ elk_compile_vs(const struct elk_compiler *compiler,
       prog_data->uses_instanceid = true;
 
    if (BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_DRAW_ID))
-          prog_data->uses_drawid = true;
+      prog_data->uses_drawid = true;
 
    /* The 3DSTATE_VS documentation lists the lower bound on "Vertex URB Entry
     * Read Length" as 1 in vec4 mode, and 0 in SIMD8 mode.  Empirically, in
@@ -2656,8 +2655,8 @@ elk_compile_vs(const struct elk_compiler *compiler,
       prog_data->base.dispatch_mode = INTEL_DISPATCH_MODE_SIMD8;
 
       elk_fs_visitor v(compiler, &params->base, &key->base,
-                   &prog_data->base.base, nir, dispatch_width,
-                   params->base.stats != NULL, debug_enabled);
+                       &prog_data->base.base, nir, dispatch_width,
+                       params->base.stats != NULL, debug_enabled);
       if (!v.run_vs()) {
          params->base.error_str =
             ralloc_strdup(params->base.mem_ctx, v.fail_msg);
@@ -2669,13 +2668,12 @@ elk_compile_vs(const struct elk_compiler *compiler,
          v.payload().num_regs / reg_unit(compiler->devinfo);
 
       elk_fs_generator g(compiler, &params->base,
-                     &prog_data->base.base, v.runtime_check_aads_emit,
-                     MESA_SHADER_VERTEX);
+                         &prog_data->base.base, v.runtime_check_aads_emit,
+                         MESA_SHADER_VERTEX);
       if (unlikely(debug_enabled)) {
          const char *debug_name =
             ralloc_asprintf(params->base.mem_ctx, "%s vertex shader %s",
-                            nir->info.label ? nir->info.label :
-                               "unnamed",
+                            nir->info.label ? nir->info.label : "unnamed",
                             nir->info.name);
 
          g.enable_debug(debug_name);

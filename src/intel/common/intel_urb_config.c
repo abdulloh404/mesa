@@ -91,7 +91,7 @@ intel_get_urb_config(const struct intel_device_info *devinfo,
 
    const unsigned push_constant_kB = devinfo->max_constant_urb_size_kb;
 
-   const bool active[4] = { true, tess_present, tess_present, gs_present };
+   const bool active[4] = {true, tess_present, tess_present, gs_present};
 
    /* URB allocations must be done in 8k chunks. */
    const unsigned chunk_size_kB = 8;
@@ -119,17 +119,13 @@ intel_get_urb_config(const struct intel_device_info *devinfo,
        * "When tessellation is enabled, the VS Number of URB Entries must be
        *  greater than or equal to 192."
        */
-      [MESA_SHADER_VERTEX] = tess_present && devinfo->ver == 8 ?
-         192 : devinfo->urb.min_entries[MESA_SHADER_VERTEX],
+      [MESA_SHADER_VERTEX] = tess_present && devinfo->ver == 8 ? 192 : devinfo->urb.min_entries[MESA_SHADER_VERTEX],
 
-      [MESA_SHADER_GEOMETRY] = gs_present ?
-         devinfo->urb.min_entries[MESA_SHADER_GEOMETRY] : 0,
+      [MESA_SHADER_GEOMETRY] = gs_present ? devinfo->urb.min_entries[MESA_SHADER_GEOMETRY] : 0,
 
-      [MESA_SHADER_TESS_CTRL] = tess_present ?
-         MAX2(devinfo->urb.min_entries[MESA_SHADER_TESS_CTRL], 1) : 0,
+      [MESA_SHADER_TESS_CTRL] = tess_present ? MAX2(devinfo->urb.min_entries[MESA_SHADER_TESS_CTRL], 1) : 0,
 
-      [MESA_SHADER_TESS_EVAL] = tess_present ?
-         devinfo->urb.min_entries[MESA_SHADER_TESS_EVAL] : 0,
+      [MESA_SHADER_TESS_EVAL] = tess_present ? devinfo->urb.min_entries[MESA_SHADER_TESS_EVAL] : 0,
    };
 
    /* Min VS Entries isn't a multiple of 8 on Cherryview/Broxton; round up.
@@ -160,7 +156,8 @@ intel_get_urb_config(const struct intel_device_info *devinfo,
 
          wants[i] =
             DIV_ROUND_UP(devinfo->urb.max_entries[i] * entry_size_bytes[i],
-                         chunk_size_bytes) - chunks[i];
+                         chunk_size_bytes) -
+            chunks[i];
       } else {
          chunks[i] = 0;
          wants[i] = 0;
@@ -181,7 +178,7 @@ intel_get_urb_config(const struct intel_device_info *devinfo,
       for (int i = MESA_SHADER_VERTEX;
            total_wants > 0 && i <= MESA_SHADER_TESS_EVAL; i++) {
          unsigned additional = (unsigned)
-            roundf(wants[i] * (((float) remaining_space) / total_wants));
+            roundf(wants[i] * (((float)remaining_space) / total_wants));
          chunks[i] += additional;
          remaining_space -= additional;
          total_wants -= wants[i];
@@ -396,9 +393,7 @@ intel_get_mesh_urb_config(const struct intel_device_info *devinfo,
       r.task_entries = r.task_entry_size_64b < 9 ? ROUND_DOWN_TO(r.task_entries, 8) : r.task_entries;
    }
 
-   r.deref_block_size = r.mesh_entries > 32 ?
-      INTEL_URB_DEREF_BLOCK_SIZE_MESH :
-      INTEL_URB_DEREF_BLOCK_SIZE_PER_POLY;
+   r.deref_block_size = r.mesh_entries > 32 ? INTEL_URB_DEREF_BLOCK_SIZE_MESH : INTEL_URB_DEREF_BLOCK_SIZE_PER_POLY;
 
    assert(mesh_urb_kb + task_urb_kb <= total_urb_avail_mesh_task_kb);
    assert(mesh_urb_kb >= min_mesh_urb_kb);

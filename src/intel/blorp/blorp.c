@@ -52,7 +52,8 @@ blorp_op_to_intel_measure_snapshot(enum blorp_op op)
    return vals[op];
 }
 
-const char *blorp_op_to_name(enum blorp_op op)
+const char *
+blorp_op_to_name(enum blorp_op op)
 {
    const char *names[] = {
 #define MAP(name) [BLORP_OP_##name] = #name
@@ -81,12 +82,12 @@ const char *
 blorp_shader_type_to_name(enum blorp_shader_type type)
 {
    static const char *shader_name[] = {
-      [BLORP_SHADER_TYPE_COPY]                = "BLORP-copy",
-      [BLORP_SHADER_TYPE_BLIT]                = "BLORP-blit",
-      [BLORP_SHADER_TYPE_CLEAR]               = "BLORP-clear",
+      [BLORP_SHADER_TYPE_COPY] = "BLORP-copy",
+      [BLORP_SHADER_TYPE_BLIT] = "BLORP-blit",
+      [BLORP_SHADER_TYPE_CLEAR] = "BLORP-clear",
       [BLORP_SHADER_TYPE_MCS_PARTIAL_RESOLVE] = "BLORP-mcs-partial-resolve",
-      [BLORP_SHADER_TYPE_LAYER_OFFSET_VS]     = "BLORP-layer-offset-vs",
-      [BLORP_SHADER_TYPE_GFX4_SF]             = "BLORP-gfx4-sf",
+      [BLORP_SHADER_TYPE_LAYER_OFFSET_VS] = "BLORP-layer-offset-vs",
+      [BLORP_SHADER_TYPE_GFX4_SF] = "BLORP-gfx4-sf",
    };
    assert(type < ARRAY_SIZE(shader_name));
 
@@ -97,7 +98,7 @@ const char *
 blorp_shader_pipeline_to_name(enum blorp_shader_pipeline pipe)
 {
    static const char *pipeline_name[] = {
-      [BLORP_SHADER_PIPELINE_RENDER]  = "render",
+      [BLORP_SHADER_PIPELINE_RENDER] = "render",
       [BLORP_SHADER_PIPELINE_COMPUTE] = "compute",
    };
    assert(pipe < ARRAY_SIZE(pipeline_name));
@@ -144,10 +145,10 @@ blorp_batch_finish(struct blorp_batch *batch)
 
 void
 blorp_surface_info_init(struct blorp_batch *batch,
-                            struct blorp_surface_info *info,
-                            const struct blorp_surf *surf,
-                            unsigned int level, float layer,
-                            enum isl_format format, bool is_dest)
+                        struct blorp_surface_info *info,
+                        const struct blorp_surf *surf,
+                        unsigned int level, float layer,
+                        enum isl_format format, bool is_dest)
 {
    struct blorp_context *blorp = batch->blorp;
    memset(info, 0, sizeof(*info));
@@ -182,7 +183,7 @@ blorp_surface_info_init(struct blorp_batch *batch,
       view_usage = ISL_SURF_USAGE_TEXTURE_BIT;
    }
 
-   info->view = (struct isl_view) {
+   info->view = (struct isl_view){
       .usage = view_usage,
       .format = format,
       .base_level = level,
@@ -241,7 +242,6 @@ blorp_surface_info_init(struct blorp_batch *batch,
    }
 }
 
-
 void
 blorp_params_init(struct blorp_params *params)
 {
@@ -282,7 +282,7 @@ blorp_hiz_op(struct blorp_batch *batch, struct blorp_surf *surf,
       const uint32_t layer = start_layer + a;
 
       blorp_surface_info_init(batch, &params.depth, surf, level,
-                                  layer, surf->surf->format, true);
+                              layer, surf->surf->format, true);
 
       /* Align the rectangle primitive to 8x4 pixels.
        *

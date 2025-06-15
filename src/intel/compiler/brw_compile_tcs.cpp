@@ -50,11 +50,11 @@ brw_set_tcs_invocation_id(brw_shader &s)
    const brw_builder bld = brw_builder(&s);
 
    const unsigned instance_id_mask =
-      (devinfo->verx10 >= 125) ? INTEL_MASK(7, 0) :
-      (devinfo->ver >= 11)     ? INTEL_MASK(22, 16) :
-                                 INTEL_MASK(23, 17);
+      (devinfo->verx10 >= 125) ? INTEL_MASK(7, 0) : (devinfo->ver >= 11) ? INTEL_MASK(22, 16)
+                                                                         : INTEL_MASK(23, 17);
    const unsigned instance_id_shift =
-      (devinfo->verx10 >= 125) ? 0 : (devinfo->ver >= 11) ? 16 : 17;
+      (devinfo->verx10 >= 125) ? 0 : (devinfo->ver >= 11) ? 16
+                                                          : 17;
 
    /* Get instance number from g0.2 bits:
     *  * 7:0 on DG2+
@@ -110,7 +110,7 @@ brw_emit_tcs_thread_end(brw_shader &s)
    srcs[URB_LOGICAL_SRC_DATA] = brw_imm_ud(0);
    srcs[URB_LOGICAL_SRC_COMPONENTS] = brw_imm_ud(1);
    brw_inst *inst = bld.emit(SHADER_OPCODE_URB_WRITE_LOGICAL,
-                            reg_undef, srcs, ARRAY_SIZE(srcs));
+                             reg_undef, srcs, ARRAY_SIZE(srcs));
    inst->eot = true;
 }
 
@@ -120,7 +120,7 @@ brw_assign_tcs_urb_setup(brw_shader &s)
    assert(s.stage == MESA_SHADER_TESS_CTRL);
 
    /* Rewrite all ATTR file references to HW_REGs. */
-   foreach_block_and_inst(block, brw_inst, inst, s.cfg) {
+   foreach_block_and_inst (block, brw_inst, inst, s.cfg) {
       s.convert_attr_sources_to_hw_regs(inst);
    }
 }
@@ -272,9 +272,9 @@ brw_compile_tcs(const struct brw_compiler *compiler,
       brw_print_vue_map(stderr, &vue_prog_data->vue_map, MESA_SHADER_TESS_CTRL);
    }
 
-    brw_shader v(compiler, &params->base, &key->base,
-                 &prog_data->base.base, nir, dispatch_width,
-                 params->base.stats != NULL, debug_enabled);
+   brw_shader v(compiler, &params->base, &key->base,
+                &prog_data->base.base, nir, dispatch_width,
+                params->base.stats != NULL, debug_enabled);
    if (!run_tcs(v)) {
       params->base.error_str =
          ralloc_strdup(params->base.mem_ctx, v.fail_msg);
@@ -286,7 +286,7 @@ brw_compile_tcs(const struct brw_compiler *compiler,
    prog_data->base.base.grf_used = v.grf_used;
 
    brw_generator g(compiler, &params->base,
-                  &prog_data->base.base, MESA_SHADER_TESS_CTRL);
+                   &prog_data->base.base, MESA_SHADER_TESS_CTRL);
    if (unlikely(debug_enabled)) {
       g.enable_debug(ralloc_asprintf(params->base.mem_ctx,
                                      "%s tessellation control shader %s",

@@ -21,7 +21,6 @@
  * IN THE SOFTWARE.
  */
 
-
 #include "brw_private.h"
 #include "compiler/shader_info.h"
 #include "intel/dev/intel_debug.h"
@@ -31,7 +30,7 @@
 #include <gtest/gtest.h>
 
 enum {
-   SIMD8  = 0,
+   SIMD8 = 0,
    SIMD16 = 1,
    SIMD32 = 2,
 };
@@ -40,20 +39,18 @@ const bool spilled = true;
 const bool not_spilled = false;
 
 class SIMDSelectionTest : public ::testing::Test {
-protected:
+ protected:
    SIMDSelectionTest()
-   : mem_ctx(ralloc_context(NULL))
-   , devinfo(rzalloc(mem_ctx, intel_device_info))
-   , prog_data(rzalloc(mem_ctx, struct brw_cs_prog_data))
-   , simd_state{
-      .devinfo = devinfo,
-      .prog_data = prog_data,
-     }
+       : mem_ctx(ralloc_context(NULL)), devinfo(rzalloc(mem_ctx, intel_device_info)), prog_data(rzalloc(mem_ctx, struct brw_cs_prog_data)), simd_state{
+                                                                                                                                               .devinfo = devinfo,
+                                                                                                                                               .prog_data = prog_data,
+                                                                                                                                            }
    {
       process_intel_debug_variable();
    }
 
-   ~SIMDSelectionTest() {
+   ~SIMDSelectionTest()
+   {
       ralloc_free(mem_ctx);
    };
 
@@ -64,8 +61,9 @@ protected:
 };
 
 class SIMDSelectionCS : public SIMDSelectionTest {
-protected:
-   SIMDSelectionCS() {
+ protected:
+   SIMDSelectionCS()
+   {
       prog_data->base.stage = MESA_SHADER_COMPUTE;
       prog_data->local_size[0] = 32;
       prog_data->local_size[1] = 1;
@@ -143,13 +141,13 @@ TEST_F(SIMDSelectionCS, WorkgroupSizeVariable)
 
    ASSERT_EQ(prog_data->prog_mask, 1u << SIMD8 | 1u << SIMD16 | 1u << SIMD32);
 
-   const unsigned wg_8_1_1[] = { 8, 1, 1 };
+   const unsigned wg_8_1_1[] = {8, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_8_1_1), SIMD8);
 
-   const unsigned wg_16_1_1[] = { 16, 1, 1 };
+   const unsigned wg_16_1_1[] = {16, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_16_1_1), SIMD16);
 
-   const unsigned wg_32_1_1[] = { 32, 1, 1 };
+   const unsigned wg_32_1_1[] = {32, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_32_1_1), SIMD16);
 }
 
@@ -168,13 +166,13 @@ TEST_F(SIMDSelectionCS, WorkgroupSizeVariableSpilled)
 
    ASSERT_EQ(prog_data->prog_mask, 1u << SIMD8 | 1u << SIMD16 | 1u << SIMD32);
 
-   const unsigned wg_8_1_1[] = { 8, 1, 1 };
+   const unsigned wg_8_1_1[] = {8, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_8_1_1), SIMD8);
 
-   const unsigned wg_16_1_1[] = { 16, 1, 1 };
+   const unsigned wg_16_1_1[] = {16, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_16_1_1), SIMD8);
 
-   const unsigned wg_32_1_1[] = { 32, 1, 1 };
+   const unsigned wg_32_1_1[] = {32, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_32_1_1), SIMD8);
 }
 
@@ -192,13 +190,13 @@ TEST_F(SIMDSelectionCS, WorkgroupSizeVariableNoSIMD8)
 
    ASSERT_EQ(prog_data->prog_mask, 1u << SIMD16 | 1u << SIMD32);
 
-   const unsigned wg_8_1_1[] = { 8, 1, 1 };
+   const unsigned wg_8_1_1[] = {8, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_8_1_1), -1);
 
-   const unsigned wg_16_1_1[] = { 16, 1, 1 };
+   const unsigned wg_16_1_1[] = {16, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_16_1_1), SIMD16);
 
-   const unsigned wg_32_1_1[] = { 32, 1, 1 };
+   const unsigned wg_32_1_1[] = {32, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_32_1_1), SIMD16);
 }
 
@@ -216,13 +214,13 @@ TEST_F(SIMDSelectionCS, WorkgroupSizeVariableNoSIMD16)
 
    ASSERT_EQ(prog_data->prog_mask, 1u << SIMD8 | 1u << SIMD32);
 
-   const unsigned wg_8_1_1[] = { 8, 1, 1 };
+   const unsigned wg_8_1_1[] = {8, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_8_1_1), SIMD8);
 
-   const unsigned wg_16_1_1[] = { 16, 1, 1 };
+   const unsigned wg_16_1_1[] = {16, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_16_1_1), SIMD8);
 
-   const unsigned wg_32_1_1[] = { 32, 1, 1 };
+   const unsigned wg_32_1_1[] = {32, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_32_1_1), SIMD8);
 }
 
@@ -239,13 +237,13 @@ TEST_F(SIMDSelectionCS, WorkgroupSizeVariableNoSIMD8NoSIMD16)
 
    ASSERT_EQ(prog_data->prog_mask, 1u << SIMD32);
 
-   const unsigned wg_8_1_1[] = { 8, 1, 1 };
+   const unsigned wg_8_1_1[] = {8, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_8_1_1), -1);
 
-   const unsigned wg_16_1_1[] = { 16, 1, 1 };
+   const unsigned wg_16_1_1[] = {16, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_16_1_1), -1);
 
-   const unsigned wg_32_1_1[] = { 32, 1, 1 };
+   const unsigned wg_32_1_1[] = {32, 1, 1};
    ASSERT_EQ(brw_simd_select_for_workgroup_size(devinfo, prog_data, wg_32_1_1), SIMD32);
 }
 

@@ -45,9 +45,9 @@
  *    - GPR 14 for secondary command buffer returns
  *    - GPR 15 for conditional rendering
  */
-#define MI_BUILDER_NUM_ALLOC_GPRS 14
-#define __gen_get_batch_dwords anv_batch_emit_dwords
-#define __gen_address_offset anv_address_add
+#define MI_BUILDER_NUM_ALLOC_GPRS     14
+#define __gen_get_batch_dwords        anv_batch_emit_dwords
+#define __gen_address_offset          anv_address_add
 #define __gen_get_batch_address(b, a) anv_batch_address(b, a)
 #include "common/mi_builder.h"
 
@@ -55,27 +55,28 @@ static void genX(flush_pipeline_select)(struct anv_cmd_buffer *cmd_buffer,
                                         uint32_t pipeline);
 
 static enum anv_pipe_bits
-convert_pc_to_bits(struct GENX(PIPE_CONTROL) *pc) {
+   convert_pc_to_bits(struct GENX(PIPE_CONTROL) * pc)
+{
    enum anv_pipe_bits bits = 0;
-   bits |= (pc->DepthCacheFlushEnable) ?  ANV_PIPE_DEPTH_CACHE_FLUSH_BIT : 0;
-   bits |= (pc->DCFlushEnable) ?  ANV_PIPE_DATA_CACHE_FLUSH_BIT : 0;
-   bits |= (pc->RenderTargetCacheFlushEnable) ?  ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT : 0;
-   bits |= (pc->VFCacheInvalidationEnable) ?  ANV_PIPE_VF_CACHE_INVALIDATE_BIT : 0;
-   bits |= (pc->StateCacheInvalidationEnable) ?  ANV_PIPE_STATE_CACHE_INVALIDATE_BIT : 0;
-   bits |= (pc->ConstantCacheInvalidationEnable) ?  ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT : 0;
-   bits |= (pc->TextureCacheInvalidationEnable) ?  ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT : 0;
-   bits |= (pc->InstructionCacheInvalidateEnable) ?  ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT : 0;
-   bits |= (pc->StallAtPixelScoreboard) ?  ANV_PIPE_STALL_AT_SCOREBOARD_BIT : 0;
-   bits |= (pc->DepthStallEnable) ?  ANV_PIPE_DEPTH_STALL_BIT : 0;
-   bits |= (pc->CommandStreamerStallEnable) ?  ANV_PIPE_CS_STALL_BIT : 0;
+   bits |= (pc->DepthCacheFlushEnable) ? ANV_PIPE_DEPTH_CACHE_FLUSH_BIT : 0;
+   bits |= (pc->DCFlushEnable) ? ANV_PIPE_DATA_CACHE_FLUSH_BIT : 0;
+   bits |= (pc->RenderTargetCacheFlushEnable) ? ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT : 0;
+   bits |= (pc->VFCacheInvalidationEnable) ? ANV_PIPE_VF_CACHE_INVALIDATE_BIT : 0;
+   bits |= (pc->StateCacheInvalidationEnable) ? ANV_PIPE_STATE_CACHE_INVALIDATE_BIT : 0;
+   bits |= (pc->ConstantCacheInvalidationEnable) ? ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT : 0;
+   bits |= (pc->TextureCacheInvalidationEnable) ? ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT : 0;
+   bits |= (pc->InstructionCacheInvalidateEnable) ? ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT : 0;
+   bits |= (pc->StallAtPixelScoreboard) ? ANV_PIPE_STALL_AT_SCOREBOARD_BIT : 0;
+   bits |= (pc->DepthStallEnable) ? ANV_PIPE_DEPTH_STALL_BIT : 0;
+   bits |= (pc->CommandStreamerStallEnable) ? ANV_PIPE_CS_STALL_BIT : 0;
    return bits;
 }
 
-#define anv_debug_dump_pc(pc) \
-   if (INTEL_DEBUG(DEBUG_PIPE_CONTROL)) { \
-      fputs("pc: emit PC=( ", stderr); \
+#define anv_debug_dump_pc(pc)                        \
+   if (INTEL_DEBUG(DEBUG_PIPE_CONTROL)) {            \
+      fputs("pc: emit PC=( ", stderr);               \
       anv_dump_pipe_bits(convert_pc_to_bits(&(pc))); \
-      fprintf(stderr, ") reason: %s\n", __func__); \
+      fprintf(stderr, ") reason: %s\n", __func__);   \
    }
 
 static bool
@@ -103,15 +104,17 @@ genX(cmd_buffer_emit_state_base_address)(struct anv_cmd_buffer *cmd_buffer)
     * this, we get GPU hangs when using multi-level command buffers which
     * clear depth, reset state base address, and then go render stuff.
     */
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
       pc.DCFlushEnable = true;
       pc.RenderTargetCacheFlushEnable = true;
       pc.CommandStreamerStallEnable = true;
       anv_debug_dump_pc(pc);
    }
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(STATE_BASE_ADDRESS), sba) {
-      sba.GeneralStateBaseAddress = (struct anv_address) { NULL, 0 };
+   anv_batch_emit(&cmd_buffer->batch, GENX(STATE_BASE_ADDRESS), sba)
+   {
+      sba.GeneralStateBaseAddress = (struct anv_address){NULL, 0};
       sba.GeneralStateMOCS = mocs;
       sba.GeneralStateBaseAddressModifyEnable = true;
 
@@ -123,41 +126,41 @@ genX(cmd_buffer_emit_state_base_address)(struct anv_cmd_buffer *cmd_buffer)
       sba.SurfaceStateBaseAddressModifyEnable = true;
 
       sba.DynamicStateBaseAddress =
-         (struct anv_address) { device->dynamic_state_pool.block_pool.bo, 0 };
+         (struct anv_address){device->dynamic_state_pool.block_pool.bo, 0};
       sba.DynamicStateMOCS = mocs;
       sba.DynamicStateBaseAddressModifyEnable = true;
 
-      sba.IndirectObjectBaseAddress = (struct anv_address) { NULL, 0 };
+      sba.IndirectObjectBaseAddress = (struct anv_address){NULL, 0};
       sba.IndirectObjectMOCS = mocs;
       sba.IndirectObjectBaseAddressModifyEnable = true;
 
       sba.InstructionBaseAddress =
-         (struct anv_address) { device->instruction_state_pool.block_pool.bo, 0 };
+         (struct anv_address){device->instruction_state_pool.block_pool.bo, 0};
       sba.InstructionMOCS = mocs;
       sba.InstructionBaseAddressModifyEnable = true;
 
-#  if (GFX_VER >= 8)
+#if (GFX_VER >= 8)
       /* Broadwell requires that we specify a buffer size for a bunch of
        * these fields.  However, since we will be growing the BO's live, we
        * just set them all to the maximum.
        */
-      sba.GeneralStateBufferSize       = 0xfffff;
-      sba.IndirectObjectBufferSize     = 0xfffff;
+      sba.GeneralStateBufferSize = 0xfffff;
+      sba.IndirectObjectBufferSize = 0xfffff;
       if (anv_use_relocations(device->physical)) {
-         sba.DynamicStateBufferSize    = 0xfffff;
-         sba.InstructionBufferSize     = 0xfffff;
+         sba.DynamicStateBufferSize = 0xfffff;
+         sba.InstructionBufferSize = 0xfffff;
       } else {
          /* With softpin, we use fixed addresses so we actually know how big
           * our base addresses are.
           */
-         sba.DynamicStateBufferSize    = DYNAMIC_STATE_POOL_SIZE / 4096;
-         sba.InstructionBufferSize     = INSTRUCTION_STATE_POOL_SIZE / 4096;
+         sba.DynamicStateBufferSize = DYNAMIC_STATE_POOL_SIZE / 4096;
+         sba.InstructionBufferSize = INSTRUCTION_STATE_POOL_SIZE / 4096;
       }
-      sba.GeneralStateBufferSizeModifyEnable    = true;
-      sba.IndirectObjectBufferSizeModifyEnable  = true;
-      sba.DynamicStateBufferSizeModifyEnable    = true;
-      sba.InstructionBuffersizeModifyEnable     = true;
-#  else
+      sba.GeneralStateBufferSizeModifyEnable = true;
+      sba.IndirectObjectBufferSizeModifyEnable = true;
+      sba.DynamicStateBufferSizeModifyEnable = true;
+      sba.InstructionBuffersizeModifyEnable = true;
+#else
       /* On gfx7, we have upper bounds instead.  According to the docs,
        * setting an upper bound of zero means that no bounds checking is
        * performed so, in theory, we should be able to leave them zero.
@@ -166,15 +169,15 @@ genX(cmd_buffer_emit_state_base_address)(struct anv_cmd_buffer *cmd_buffer)
        * for everything.
        */
       sba.GeneralStateAccessUpperBound =
-         (struct anv_address) { .bo = NULL, .offset = 0xfffff000 };
+         (struct anv_address){.bo = NULL, .offset = 0xfffff000};
       sba.GeneralStateAccessUpperBoundModifyEnable = true;
       sba.DynamicStateAccessUpperBound =
-         (struct anv_address) { .bo = NULL, .offset = 0xfffff000 };
+         (struct anv_address){.bo = NULL, .offset = 0xfffff000};
       sba.DynamicStateAccessUpperBoundModifyEnable = true;
       sba.InstructionAccessUpperBound =
-         (struct anv_address) { .bo = NULL, .offset = 0xfffff000 };
+         (struct anv_address){.bo = NULL, .offset = 0xfffff000};
       sba.InstructionAccessUpperBoundModifyEnable = true;
-#  endif
+#endif
    }
 
    /* After re-setting the surface state base address, we have to do some
@@ -220,7 +223,8 @@ genX(cmd_buffer_emit_state_base_address)(struct anv_cmd_buffer *cmd_buffer)
     *   or program pipe control with Instruction cache invalidate post
     *   STATE_BASE_ADDRESS command"
     */
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
       pc.TextureCacheInvalidationEnable = true;
       pc.ConstantCacheInvalidationEnable = true;
       pc.StateCacheInvalidationEnable = true;
@@ -276,7 +280,7 @@ add_surface_state_relocs(struct anv_cmd_buffer *cmd_buffer,
          anv_reloc_list_add(&cmd_buffer->surface_relocs,
                             &cmd_buffer->vk.pool->alloc,
                             state.state.offset +
-                            isl_dev->ss.clear_color_state_offset,
+                               isl_dev->ss.clear_color_state_offset,
                             state.clear_address.bo,
                             state.clear_address.offset,
                             NULL);
@@ -293,10 +297,10 @@ isl_color_value_requires_conversion(union isl_color_value color,
    if (surf->format == view->format && isl_swizzle_is_identity(view->swizzle))
       return false;
 
-   uint32_t surf_pack[4] = { 0, 0, 0, 0 };
+   uint32_t surf_pack[4] = {0, 0, 0, 0};
    isl_color_value_pack(&color, surf->format, surf_pack);
 
-   uint32_t view_pack[4] = { 0, 0, 0, 0 };
+   uint32_t view_pack[4] = {0, 0, 0, 0};
    union isl_color_value swiz_color =
       isl_color_value_swizzle_inv(color, view->swizzle);
    isl_color_value_pack(&swiz_color, view->format, view_pack);
@@ -305,7 +309,7 @@ isl_color_value_requires_conversion(union isl_color_value color,
 }
 
 static bool
-anv_can_fast_clear_color_view(struct anv_device * device,
+anv_can_fast_clear_color_view(struct anv_device *device,
                               struct anv_image_view *iview,
                               VkImageLayout layout,
                               union isl_color_value clear_color,
@@ -435,9 +439,9 @@ anv_can_hiz_clear_ds_view(struct anv_device *device,
       if (render_area.offset.x > 0 ||
           render_area.offset.y > 0 ||
           render_area.extent.width !=
-          u_minify(iview->vk.extent.width, iview->vk.base_mip_level) ||
+             u_minify(iview->vk.extent.width, iview->vk.base_mip_level) ||
           render_area.extent.height !=
-          u_minify(iview->vk.extent.height, iview->vk.base_mip_level)) {
+             u_minify(iview->vk.extent.height, iview->vk.base_mip_level)) {
          return false;
       }
    }
@@ -574,9 +578,9 @@ transition_stencil_buffer(struct anv_cmd_buffer *cmd_buffer,
 #endif
 }
 
-#define MI_PREDICATE_SRC0    0x2400
-#define MI_PREDICATE_SRC1    0x2408
-#define MI_PREDICATE_RESULT  0x2418
+#define MI_PREDICATE_SRC0   0x2400
+#define MI_PREDICATE_SRC1   0x2408
+#define MI_PREDICATE_RESULT 0x2418
 
 static void
 set_image_fast_clear_state(struct anv_cmd_buffer *cmd_buffer,
@@ -584,7 +588,8 @@ set_image_fast_clear_state(struct anv_cmd_buffer *cmd_buffer,
                            VkImageAspectFlagBits aspect,
                            enum anv_fast_clear_type fast_clear)
 {
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_STORE_DATA_IMM), sdi) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_STORE_DATA_IMM), sdi)
+   {
       sdi.Address = anv_image_get_fast_clear_type_addr(cmd_buffer->device,
                                                        image, aspect);
       sdi.ImmediateData = fast_clear;
@@ -643,8 +648,9 @@ anv_cmd_compute_resolve_predicate(struct anv_cmd_buffer *cmd_buffer,
    /* Set src1 to 0 and use a != condition */
    mi_store(&b, mi_reg64(MI_PREDICATE_SRC1), mi_imm(0));
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOADINV;
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOADINV;
       mip.CombineOperation = COMBINE_SET;
       mip.CompareOperation = COMPARE_SRCS_EQUAL;
    }
@@ -664,7 +670,7 @@ anv_cmd_simple_resolve_predicate(struct anv_cmd_buffer *cmd_buffer,
 
    struct mi_value fast_clear_type_mem =
       mi_mem32(anv_image_get_fast_clear_type_addr(cmd_buffer->device,
-                                                      image, aspect));
+                                                  image, aspect));
 
    /* This only works for partial resolves and only when the clear color is
     * all or nothing.  On the upside, this emits less command streamer code
@@ -685,8 +691,9 @@ anv_cmd_simple_resolve_predicate(struct anv_cmd_buffer *cmd_buffer,
    mi_store(&b, mi_reg64(MI_PREDICATE_SRC1), mi_imm(0));
    mi_store(&b, fast_clear_type_mem, mi_imm(0));
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOADINV;
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOADINV;
       mip.CombineOperation = COMBINE_SET;
       mip.CompareOperation = COMPARE_SRCS_EQUAL;
    }
@@ -770,7 +777,8 @@ set_image_clear_color(struct anv_cmd_buffer *cmd_buffer,
       anv_image_get_clear_color_addr(cmd_buffer->device, image, aspect);
    assert(!anv_address_is_null(addr));
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_STORE_DATA_IMM), sdi) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_STORE_DATA_IMM), sdi)
+   {
       sdi.Address = addr;
       if (GFX_VERx10 >= 75) {
          /* On HSW+, the RENDER_SURFACE_STATE dword containing the clear
@@ -782,9 +790,9 @@ set_image_clear_color(struct anv_cmd_buffer *cmd_buffer,
           * XXX: Handle other values for ShaderChannelSelect and
           *      ResourceMinLOD.
           */
-         sdi.ImmediateData = ISL_CHANNEL_SELECT_RED   << 25 |
+         sdi.ImmediateData = ISL_CHANNEL_SELECT_RED << 25 |
                              ISL_CHANNEL_SELECT_GREEN << 22 |
-                             ISL_CHANNEL_SELECT_BLUE  << 19 |
+                             ISL_CHANNEL_SELECT_BLUE << 19 |
                              ISL_CHANNEL_SELECT_ALPHA << 16;
       }
       if (isl_format_has_int_channel(format)) {
@@ -915,7 +923,7 @@ transition_color_buffer(struct anv_cmd_buffer *cmd_buffer,
    UNUSED uint64_t last_level_num = base_level + level_count;
    const uint32_t max_depth = u_minify(image->vk.extent.depth, base_level);
    UNUSED const uint32_t image_layers = MAX2(image->vk.array_layers, max_depth);
-   assert((uint64_t)base_layer + layer_count  <= image_layers);
+   assert((uint64_t)base_layer + layer_count <= image_layers);
    assert(last_level_num <= image->vk.mip_levels);
    /* If there is a layout transfer, the final layout cannot be undefined or
     * preinitialized (VUID-VkImageMemoryBarrier-newLayout-01198).
@@ -925,8 +933,8 @@ transition_color_buffer(struct anv_cmd_buffer *cmd_buffer,
            final_layout != VK_IMAGE_LAYOUT_PREINITIALIZED));
    const struct isl_drm_modifier_info *isl_mod_info =
       image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT
-      ? isl_drm_modifier_get_info(image->vk.drm_format_mod)
-      : NULL;
+         ? isl_drm_modifier_get_info(image->vk.drm_format_mod)
+         : NULL;
 
    /**
     * Vulkan 1.4.313, 7.7.4. Queue Family Ownership Transfer:
@@ -966,7 +974,7 @@ transition_color_buffer(struct anv_cmd_buffer *cmd_buffer,
    if (initial_layout == final_layout &&
        !private_binding_acquire && !private_binding_release) {
       /* No work is needed. */
-       return;
+      return;
    }
 
    const uint32_t plane = anv_image_aspect_to_plane(image, aspect);
@@ -1022,7 +1030,7 @@ transition_color_buffer(struct anv_cmd_buffer *cmd_buffer,
        * this is the first time we are accessing the image.
        */
       assert(image->planes[plane].fast_clear_memory_range.binding ==
-              ANV_IMAGE_MEMORY_BINDING_PRIVATE);
+             ANV_IMAGE_MEMORY_BINDING_PRIVATE);
       must_init_fast_clear_state = true;
 
       /* The aux surface, like the fast clear state, lives in
@@ -1196,7 +1204,7 @@ transition_color_buffer(struct anv_cmd_buffer *cmd_buffer,
     */
    anv_add_pending_pipe_bits(cmd_buffer,
                              ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT |
-                             ANV_PIPE_END_OF_PIPE_SYNC_BIT,
+                                ANV_PIPE_END_OF_PIPE_SYNC_BIT,
                              "after transition RT");
 
    for (uint32_t l = 0; l < level_count; l++) {
@@ -1244,7 +1252,7 @@ transition_color_buffer(struct anv_cmd_buffer *cmd_buffer,
 
    anv_add_pending_pipe_bits(cmd_buffer,
                              ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT |
-                             ANV_PIPE_END_OF_PIPE_SYNC_BIT,
+                                ANV_PIPE_END_OF_PIPE_SYNC_BIT,
                              "after transition RT");
 }
 
@@ -1275,14 +1283,14 @@ anv_cmd_buffer_init_attachments(struct anv_cmd_buffer *cmd_buffer,
 
    gfx->color_att_count = color_att_count;
    for (uint32_t i = 0; i < color_att_count; i++) {
-      gfx->color_att[i] = (struct anv_attachment) {
+      gfx->color_att[i] = (struct anv_attachment){
          .surface_state.state = next_state,
       };
       next_state.offset += ss_stride;
       next_state.map += ss_stride;
    }
-   gfx->depth_att = (struct anv_attachment) { };
-   gfx->stencil_att = (struct anv_attachment) { };
+   gfx->depth_att = (struct anv_attachment){};
+   gfx->stencil_att = (struct anv_attachment){};
 
    return VK_SUCCESS;
 }
@@ -1292,20 +1300,20 @@ anv_cmd_buffer_reset_rendering(struct anv_cmd_buffer *cmd_buffer)
 {
    struct anv_cmd_graphics_state *gfx = &cmd_buffer->state.gfx;
 
-   gfx->render_area = (VkRect2D) { };
+   gfx->render_area = (VkRect2D){};
    gfx->layer_count = 0;
    gfx->samples = 0;
 
    gfx->color_att_count = 0;
-   gfx->depth_att = (struct anv_attachment) { };
-   gfx->stencil_att = (struct anv_attachment) { };
+   gfx->depth_att = (struct anv_attachment){};
+   gfx->stencil_att = (struct anv_attachment){};
    gfx->null_surface_state = ANV_STATE_NULL;
 }
 
 VkResult
 genX(BeginCommandBuffer)(
-    VkCommandBuffer                             commandBuffer,
-    const VkCommandBufferBeginInfo*             pBeginInfo)
+   VkCommandBuffer commandBuffer,
+   const VkCommandBufferBeginInfo *pBeginInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    VkResult result;
@@ -1388,7 +1396,7 @@ genX(BeginCommandBuffer)(
          assert(inheritance_info);
 
          gfx->rendering_flags = inheritance_info->flags;
-         gfx->render_area = (VkRect2D) { };
+         gfx->render_area = (VkRect2D){};
          gfx->layer_count = 0;
          gfx->samples = inheritance_info->rasterizationSamples;
          gfx->view_mask = inheritance_info->viewMask;
@@ -1480,21 +1488,23 @@ genX(BeginCommandBuffer)(
 static void
 emit_isp_disable(struct anv_cmd_buffer *cmd_buffer)
 {
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
-         pc.StallAtPixelScoreboard = true;
-         pc.CommandStreamerStallEnable = true;
-         anv_debug_dump_pc(pc);
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
+      pc.StallAtPixelScoreboard = true;
+      pc.CommandStreamerStallEnable = true;
+      anv_debug_dump_pc(pc);
    }
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
-         pc.IndirectStatePointersDisable = true;
-         pc.CommandStreamerStallEnable = true;
-         anv_debug_dump_pc(pc);
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
+      pc.IndirectStatePointersDisable = true;
+      pc.CommandStreamerStallEnable = true;
+      anv_debug_dump_pc(pc);
    }
 }
 
 VkResult
 genX(EndCommandBuffer)(
-    VkCommandBuffer                             commandBuffer)
+   VkCommandBuffer commandBuffer)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -1523,9 +1533,9 @@ genX(EndCommandBuffer)(
 
 void
 genX(CmdExecuteCommands)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    commandBufferCount,
-    const VkCommandBuffer*                      pCmdBuffers)
+   VkCommandBuffer commandBuffer,
+   uint32_t commandBufferCount,
+   const VkCommandBuffer *pCmdBuffers)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, primary, commandBuffer);
 
@@ -1560,7 +1570,7 @@ genX(CmdExecuteCommands)(
             struct mi_builder b;
             mi_builder_init(&b, primary->device->info, &primary->batch);
             mi_store(&b, mi_reg64(ANV_PREDICATE_RESULT_REG),
-                         mi_imm(UINT64_MAX));
+                     mi_imm(UINT64_MAX));
          }
       }
 #endif
@@ -1578,11 +1588,11 @@ genX(CmdExecuteCommands)(
          assert(src_state.alloc_size == dst_state.alloc_size);
 
          genX(cmd_buffer_so_memcpy)(primary,
-                                    (struct anv_address) {
+                                    (struct anv_address){
                                        .bo = ss_bo,
                                        .offset = dst_state.offset,
                                     },
-                                    (struct anv_address) {
+                                    (struct anv_address){
                                        .bo = ss_bo,
                                        .offset = src_state.offset,
                                     },
@@ -1648,7 +1658,8 @@ genX(cmd_buffer_config_l3)(struct anv_cmd_buffer *cmd_buffer,
     * while the pipeline is completely drained and the caches are flushed,
     * which involves a first PIPE_CONTROL flush which stalls the pipeline...
     */
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
       pc.DCFlushEnable = true;
       pc.PostSyncOperation = NoWrite;
       pc.CommandStreamerStallEnable = true;
@@ -1669,7 +1680,8 @@ genX(cmd_buffer_config_l3)(struct anv_cmd_buffer *cmd_buffer,
     * already guarantee that there is no concurrent GPGPU kernel execution
     * (see SKL HSD 2132585).
     */
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
       pc.TextureCacheInvalidationEnable = true;
       pc.ConstantCacheInvalidationEnable = true;
       pc.InstructionCacheInvalidateEnable = true;
@@ -1681,7 +1693,8 @@ genX(cmd_buffer_config_l3)(struct anv_cmd_buffer *cmd_buffer,
    /* Now send a third stalling flush to make sure that invalidation is
     * complete when the L3 configuration registers are modified.
     */
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
       pc.DCFlushEnable = true;
       pc.PostSyncOperation = NoWrite;
       pc.CommandStreamerStallEnable = true;
@@ -1751,7 +1764,8 @@ genX(emit_apply_pipe_flushes)(struct anv_batch *batch,
 
    if (bits & (ANV_PIPE_FLUSH_BITS | ANV_PIPE_STALL_BITS |
                ANV_PIPE_END_OF_PIPE_SYNC_BIT)) {
-      anv_batch_emit(batch, GENX(PIPE_CONTROL), pipe) {
+      anv_batch_emit(batch, GENX(PIPE_CONTROL), pipe)
+      {
          /* Flushing HDC pipeline requires DC Flush on earlier HW. */
          pipe.DCFlushEnable |= bits & ANV_PIPE_HDC_PIPELINE_FLUSH_BIT;
          pipe.DepthCacheFlushEnable = bits & ANV_PIPE_DEPTH_CACHE_FLUSH_BIT;
@@ -1877,8 +1891,9 @@ genX(emit_apply_pipe_flushes)(struct anv_batch *batch,
           * always re-load all of the indirect draw registers right before
           * 3DPRIMITIVE when needed anyway.
           */
-         anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_MEM), lrm) {
-            lrm.RegisterAddress  = 0x243C; /* GFX7_3DPRIM_START_INSTANCE */
+         anv_batch_emit(batch, GENX(MI_LOAD_REGISTER_MEM), lrm)
+         {
+            lrm.RegisterAddress = 0x243C; /* GFX7_3DPRIM_START_INSTANCE */
             lrm.MemoryAddress = device->workaround_address;
          }
       }
@@ -1888,7 +1903,8 @@ genX(emit_apply_pipe_flushes)(struct anv_batch *batch,
    }
 
    if (bits & ANV_PIPE_INVALIDATE_BITS) {
-      anv_batch_emit(batch, GENX(PIPE_CONTROL), pipe) {
+      anv_batch_emit(batch, GENX(PIPE_CONTROL), pipe)
+      {
          pipe.StateCacheInvalidationEnable =
             bits & ANV_PIPE_STATE_CACHE_INVALIDATE_BIT;
          pipe.ConstantCacheInvalidationEnable =
@@ -2012,9 +2028,9 @@ cmd_buffer_barrier(struct anv_cmd_buffer *cmd_buffer,
           * updated even if the layout doesn't change
           */
          if (cmd_buffer->state.gfx.samples &&
-              (img_barrier->dstAccessMask & (VK_ACCESS_2_SHADER_READ_BIT |
-                                             VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
-                                             VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT))) {
+             (img_barrier->dstAccessMask & (VK_ACCESS_2_SHADER_READ_BIT |
+                                            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                                            VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT))) {
             const uint32_t plane =
                anv_image_aspect_to_plane(image, VK_IMAGE_ASPECT_STENCIL_BIT);
             if (anv_surface_is_valid(&image->planes[plane].shadow_surface))
@@ -2028,7 +2044,8 @@ cmd_buffer_barrier(struct anv_cmd_buffer *cmd_buffer,
       if (range->aspectMask & VK_IMAGE_ASPECT_ANY_COLOR_BIT_ANV) {
          VkImageAspectFlags color_aspects =
             vk_image_expand_aspect_mask(&image->vk, range->aspectMask);
-         anv_foreach_image_aspect_bit(aspect_bit, image, color_aspects) {
+         anv_foreach_image_aspect_bit(aspect_bit, image, color_aspects)
+         {
             transition_color_buffer(cmd_buffer, image, 1UL << aspect_bit,
                                     range->baseMipLevel, level_count,
                                     base_layer, layer_count,
@@ -2048,9 +2065,10 @@ cmd_buffer_barrier(struct anv_cmd_buffer *cmd_buffer,
    anv_add_pending_pipe_bits(cmd_buffer, bits, reason);
 }
 
-void genX(CmdPipelineBarrier2)(
-    VkCommandBuffer                             commandBuffer,
-    const VkDependencyInfo*                     pDependencyInfo)
+void
+genX(CmdPipelineBarrier2)(
+   VkCommandBuffer commandBuffer,
+   const VkDependencyInfo *pDependencyInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -2093,16 +2111,18 @@ cmd_buffer_alloc_push_constants(struct anv_cmd_buffer *cmd_buffer)
    for (int i = MESA_SHADER_VERTEX; i < MESA_SHADER_FRAGMENT; i++) {
       unsigned push_size = (stages & (1 << i)) ? size_per_stage : 0;
       anv_batch_emit(&cmd_buffer->batch,
-                     GENX(3DSTATE_PUSH_CONSTANT_ALLOC_VS), alloc) {
-         alloc._3DCommandSubOpcode  = 18 + i;
+                     GENX(3DSTATE_PUSH_CONSTANT_ALLOC_VS), alloc)
+      {
+         alloc._3DCommandSubOpcode = 18 + i;
          alloc.ConstantBufferOffset = (push_size > 0) ? kb_used : 0;
-         alloc.ConstantBufferSize   = push_size;
+         alloc.ConstantBufferSize = push_size;
       }
       kb_used += push_size;
    }
 
    anv_batch_emit(&cmd_buffer->batch,
-                  GENX(3DSTATE_PUSH_CONSTANT_ALLOC_PS), alloc) {
+                  GENX(3DSTATE_PUSH_CONSTANT_ALLOC_PS), alloc)
+   {
       alloc.ConstantBufferOffset = kb_used;
       alloc.ConstantBufferSize = push_constant_kb - kb_used;
    }
@@ -2131,7 +2151,9 @@ emit_binding_table(struct anv_cmd_buffer *cmd_buffer,
 
    struct anv_pipeline_bind_map *map = &shader->bind_map;
    if (map->surface_count == 0) {
-      *bt_state = (struct anv_state) { 0, };
+      *bt_state = (struct anv_state){
+         0,
+      };
       return VK_SUCCESS;
    }
 
@@ -2270,9 +2292,7 @@ emit_binding_table(struct anv_cmd_buffer *cmd_buffer,
          case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT: {
             if (desc->image_view) {
                struct anv_surface_state sstate =
-                  (desc->layout == VK_IMAGE_LAYOUT_GENERAL) ?
-                  desc->image_view->planes[binding->plane].general_sampler_surface_state :
-                  desc->image_view->planes[binding->plane].optimal_sampler_surface_state;
+                  (desc->layout == VK_IMAGE_LAYOUT_GENERAL) ? desc->image_view->planes[binding->plane].general_sampler_surface_state : desc->image_view->planes[binding->plane].optimal_sampler_surface_state;
                surface_state = sstate.state;
                assert(surface_state.alloc_size);
                if (need_client_mem_relocs)
@@ -2287,8 +2307,8 @@ emit_binding_table(struct anv_cmd_buffer *cmd_buffer,
             if (desc->image_view) {
                struct anv_surface_state sstate =
                   binding->lowered_storage_surface
-                  ? desc->image_view->planes[binding->plane].lowered_storage_surface_state
-                  : desc->image_view->planes[binding->plane].storage_surface_state;
+                     ? desc->image_view->planes[binding->plane].lowered_storage_surface_state
+                     : desc->image_view->planes[binding->plane].storage_surface_state;
                surface_state = sstate.state;
                assert(surface_state.alloc_size);
                if (surface_state.offset == 0) {
@@ -2366,9 +2386,7 @@ emit_binding_table(struct anv_cmd_buffer *cmd_buffer,
                                                      desc->type);
 
                isl_surf_usage_flags_t usage =
-                  desc->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC ?
-                  ISL_SURF_USAGE_CONSTANT_BUFFER_BIT :
-                  ISL_SURF_USAGE_STORAGE_BIT;
+                  desc->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC ? ISL_SURF_USAGE_CONSTANT_BUFFER_BIT : ISL_SURF_USAGE_STORAGE_BIT;
 
                anv_fill_buffer_surface_state(cmd_buffer->device, surface_state,
                                              format, ISL_SWIZZLE_IDENTITY,
@@ -2384,8 +2402,8 @@ emit_binding_table(struct anv_cmd_buffer *cmd_buffer,
          case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
             if (desc->buffer_view) {
                surface_state = binding->lowered_storage_surface
-                  ? desc->buffer_view->lowered_storage_surface_state
-                  : desc->buffer_view->storage_surface_state;
+                                  ? desc->buffer_view->lowered_storage_surface_state
+                                  : desc->buffer_view->storage_surface_state;
                assert(surface_state.alloc_size);
                if (need_client_mem_relocs) {
                   add_surface_reloc(cmd_buffer, surface_state,
@@ -2417,7 +2435,9 @@ emit_samplers(struct anv_cmd_buffer *cmd_buffer,
 {
    struct anv_pipeline_bind_map *map = &shader->bind_map;
    if (map->sampler_count == 0) {
-      *state = (struct anv_state) { 0, };
+      *state = (struct anv_state){
+         0,
+      };
       return VK_SUCCESS;
    }
 
@@ -2531,27 +2551,29 @@ cmd_buffer_emit_descriptor_pointers(struct anv_cmd_buffer *cmd_buffer,
                                     uint32_t stages)
 {
    static const uint32_t sampler_state_opcodes[] = {
-      [MESA_SHADER_VERTEX]                      = 43,
-      [MESA_SHADER_TESS_CTRL]                   = 44, /* HS */
-      [MESA_SHADER_TESS_EVAL]                   = 45, /* DS */
-      [MESA_SHADER_GEOMETRY]                    = 46,
-      [MESA_SHADER_FRAGMENT]                    = 47,
+      [MESA_SHADER_VERTEX] = 43,
+      [MESA_SHADER_TESS_CTRL] = 44, /* HS */
+      [MESA_SHADER_TESS_EVAL] = 45, /* DS */
+      [MESA_SHADER_GEOMETRY] = 46,
+      [MESA_SHADER_FRAGMENT] = 47,
    };
 
    static const uint32_t binding_table_opcodes[] = {
-      [MESA_SHADER_VERTEX]                      = 38,
-      [MESA_SHADER_TESS_CTRL]                   = 39,
-      [MESA_SHADER_TESS_EVAL]                   = 40,
-      [MESA_SHADER_GEOMETRY]                    = 41,
-      [MESA_SHADER_FRAGMENT]                    = 42,
+      [MESA_SHADER_VERTEX] = 38,
+      [MESA_SHADER_TESS_CTRL] = 39,
+      [MESA_SHADER_TESS_EVAL] = 40,
+      [MESA_SHADER_GEOMETRY] = 41,
+      [MESA_SHADER_FRAGMENT] = 42,
    };
 
-   anv_foreach_stage(s, stages) {
+   anv_foreach_stage(s, stages)
+   {
       assert(s < ARRAY_SIZE(binding_table_opcodes));
 
       if (cmd_buffer->state.samplers[s].alloc_size > 0) {
          anv_batch_emit(&cmd_buffer->batch,
-                        GENX(3DSTATE_SAMPLER_STATE_POINTERS_VS), ssp) {
+                        GENX(3DSTATE_SAMPLER_STATE_POINTERS_VS), ssp)
+         {
             ssp._3DCommandSubOpcode = sampler_state_opcodes[s];
             ssp.PointertoVSSamplerState = cmd_buffer->state.samplers[s].offset;
          }
@@ -2560,7 +2582,8 @@ cmd_buffer_emit_descriptor_pointers(struct anv_cmd_buffer *cmd_buffer,
       /* Always emit binding table pointers if we're asked to, since on SKL
        * this is what flushes push constants. */
       anv_batch_emit(&cmd_buffer->batch,
-                     GENX(3DSTATE_BINDING_TABLE_POINTERS_VS), btp) {
+                     GENX(3DSTATE_BINDING_TABLE_POINTERS_VS), btp)
+      {
          btp._3DCommandSubOpcode = binding_table_opcodes[s];
          btp.PointertoVSBindingTable = cmd_buffer->state.binding_tables[s].offset;
       }
@@ -2589,14 +2612,14 @@ get_push_range_address(struct anv_cmd_buffer *cmd_buffer,
          gfx_state->base.push_constants_state =
             anv_cmd_buffer_gfx_push_constants(cmd_buffer);
       }
-      return (struct anv_address) {
+      return (struct anv_address){
          .bo = cmd_buffer->device->dynamic_state_pool.block_pool.bo,
          .offset = gfx_state->base.push_constants_state.offset,
       };
    }
 
    case ANV_DESCRIPTOR_SET_SHADER_CONSTANTS:
-      return (struct anv_address) {
+      return (struct anv_address){
          .bo = cmd_buffer->device->instruction_state_pool.block_pool.bo,
          .offset = shader->kernel.offset +
                    shader->prog_data->const_data_offset,
@@ -2629,14 +2652,13 @@ get_push_range_address(struct anv_cmd_buffer *cmd_buffer,
        * bytes should be all zeros.
        */
       assert(range->length * 32 <= 2048);
-      return (struct anv_address) {
+      return (struct anv_address){
          .bo = cmd_buffer->device->workaround_bo,
          .offset = 1024,
       };
    }
    }
 }
-
 
 /** Returns the size in bytes of the bound buffer
  *
@@ -2676,8 +2698,8 @@ get_push_range_bound_size(struct anv_cmd_buffer *cmd_buffer,
 
       if (desc->type == VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER) {
          /* Here we promote a UBO to a binding table entry so that we can avoid a layer of indirection.
-            * We use the descriptor set's internally allocated surface state to fill the binding table entry.
-         */
+          * We use the descriptor set's internally allocated surface state to fill the binding table entry.
+          */
          if (!desc->set_buffer_view)
             return 0;
 
@@ -2720,18 +2742,19 @@ cmd_buffer_emit_push_constant(struct anv_cmd_buffer *cmd_buffer,
    const struct anv_graphics_pipeline *pipeline = gfx_state->pipeline;
 
    static const uint32_t push_constant_opcodes[] = {
-      [MESA_SHADER_VERTEX]                      = 21,
-      [MESA_SHADER_TESS_CTRL]                   = 25, /* HS */
-      [MESA_SHADER_TESS_EVAL]                   = 26, /* DS */
-      [MESA_SHADER_GEOMETRY]                    = 22,
-      [MESA_SHADER_FRAGMENT]                    = 23,
+      [MESA_SHADER_VERTEX] = 21,
+      [MESA_SHADER_TESS_CTRL] = 25, /* HS */
+      [MESA_SHADER_TESS_EVAL] = 26, /* DS */
+      [MESA_SHADER_GEOMETRY] = 22,
+      [MESA_SHADER_FRAGMENT] = 23,
    };
 
    assert(stage < ARRAY_SIZE(push_constant_opcodes));
 
    UNUSED uint32_t mocs = anv_mocs(cmd_buffer->device, NULL, 0);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CONSTANT_VS), c) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_CONSTANT_VS), c)
+   {
       c._3DCommandSubOpcode = push_constant_opcodes[stage];
 
       /* Set MOCS, except on Gfx8, because the Broadwell PRM says:
@@ -2818,7 +2841,8 @@ cmd_buffer_flush_push_constants(struct anv_cmd_buffer *cmd_buffer,
 
    /* Compute robust pushed register access mask for each stage. */
    if (cmd_buffer->device->vk.enabled_features.robustBufferAccess) {
-      anv_foreach_stage(stage, dirty_stages) {
+      anv_foreach_stage(stage, dirty_stages)
+      {
          if (!anv_pipeline_has_stage(pipeline, stage))
             continue;
 
@@ -2860,7 +2884,8 @@ cmd_buffer_flush_push_constants(struct anv_cmd_buffer *cmd_buffer,
     */
    gfx_state->base.push_constants_state = ANV_STATE_NULL;
 
-   anv_foreach_stage(stage, dirty_stages) {
+   anv_foreach_stage(stage, dirty_stages)
+   {
       unsigned buffer_count = 0;
       flushed |= mesa_to_vk_shader_stage(stage);
       UNUSED uint32_t max_push_range = 0;
@@ -2925,7 +2950,7 @@ cmd_buffer_emit_clip(struct anv_cmd_buffer *cmd_buffer)
       GENX(3DSTATE_CLIP_header),
 #if GFX_VER <= 7
       .FrontWinding = genX(vk_to_intel_front_face)[dyn->rs.front_face],
-      .CullMode     = genX(vk_to_intel_cullmode)[dyn->rs.cull_mode],
+      .CullMode = genX(vk_to_intel_cullmode)[dyn->rs.cull_mode],
 #endif
       .ViewportXYClipTestEnable = xy_clip_test_enable,
    };
@@ -2936,12 +2961,12 @@ cmd_buffer_emit_clip(struct anv_cmd_buffer *cmd_buffer)
       const struct elk_vue_prog_data *last =
          anv_pipeline_get_last_vue_prog_data(pipeline);
       if (last->vue_map.slots_valid & VARYING_BIT_VIEWPORT) {
-         clip.MaximumVPIndex = dyn->vp.viewport_count > 0 ?
-                               dyn->vp.viewport_count - 1 : 0;
+         clip.MaximumVPIndex = dyn->vp.viewport_count > 0 ? dyn->vp.viewport_count - 1 : 0;
       }
    }
 
-   GENX(3DSTATE_CLIP_pack)(NULL, dwords, &clip);
+   GENX(3DSTATE_CLIP_pack)
+   (NULL, dwords, &clip);
    anv_batch_emit_merge(&cmd_buffer->batch, dwords,
                         pipeline->gfx7.clip);
 }
@@ -2974,8 +2999,7 @@ cmd_buffer_emit_viewport(struct anv_cmd_buffer *cmd_buffer)
          .ViewportMatrixElementm22 = (vp->maxDepth - vp->minDepth) * scale,
          .ViewportMatrixElementm30 = vp->x + vp->width / 2,
          .ViewportMatrixElementm31 = vp->y + vp->height / 2,
-         .ViewportMatrixElementm32 = negative_one_to_one ?
-            (vp->minDepth + vp->maxDepth) * scale : vp->minDepth,
+         .ViewportMatrixElementm32 = negative_one_to_one ? (vp->minDepth + vp->maxDepth) * scale : vp->minDepth,
          .XMinClipGuardband = -1.0f,
          .XMaxClipGuardband = 1.0f,
          .YMinClipGuardband = -1.0f,
@@ -3001,10 +3025,10 @@ cmd_buffer_emit_viewport(struct anv_cmd_buffer *cmd_buffer)
           gfx->render_area.extent.height > 0) {
          x_min = MAX2(x_min, gfx->render_area.offset.x);
          x_max = MIN2(x_min, gfx->render_area.offset.x +
-                             gfx->render_area.extent.width);
+                                gfx->render_area.extent.width);
          y_min = MAX2(y_min, gfx->render_area.offset.y);
          y_max = MIN2(y_min, gfx->render_area.offset.y +
-                             gfx->render_area.extent.height);
+                                gfx->render_area.extent.height);
       }
 
       /* The client is required to have enough scissors for whatever it sets
@@ -3045,11 +3069,13 @@ cmd_buffer_emit_viewport(struct anv_cmd_buffer *cmd_buffer)
                                         &sfv.YMaxClipGuardband);
       }
 
-      GENX(SF_CLIP_VIEWPORT_pack)(NULL, sf_clip_state.map + i * 64, &sfv);
+      GENX(SF_CLIP_VIEWPORT_pack)
+      (NULL, sf_clip_state.map + i * 64, &sfv);
    }
 
    anv_batch_emit(&cmd_buffer->batch,
-                  GENX(3DSTATE_VIEWPORT_STATE_POINTERS_SF_CLIP), clip) {
+                  GENX(3DSTATE_VIEWPORT_STATE_POINTERS_SF_CLIP), clip)
+   {
       clip.SFClipViewportPointer = sf_clip_state.offset;
    }
 }
@@ -3086,11 +3112,13 @@ cmd_buffer_emit_depth_viewport(struct anv_cmd_buffer *cmd_buffer,
          .MaximumDepth = depth_clamp_enable ? max_depth : 1.0f,
       };
 
-      GENX(CC_VIEWPORT_pack)(NULL, cc_state.map + i * 8, &cc_viewport);
+      GENX(CC_VIEWPORT_pack)
+      (NULL, cc_state.map + i * 8, &cc_viewport);
    }
 
    anv_batch_emit(&cmd_buffer->batch,
-                  GENX(3DSTATE_VIEWPORT_STATE_POINTERS_CC), cc) {
+                  GENX(3DSTATE_VIEWPORT_STATE_POINTERS_CC), cc)
+   {
       cc.CCViewportPointer = cc_state.offset;
    }
 }
@@ -3128,50 +3156,51 @@ cmd_buffer_emit_scissor(struct anv_cmd_buffer *cmd_buffer)
          .ScissorRectangleYMin = 1,
          .ScissorRectangleXMin = 1,
          .ScissorRectangleYMax = 0,
-         .ScissorRectangleXMax = 0
-      };
+         .ScissorRectangleXMax = 0};
 
       const int max = 0xffff;
 
       uint32_t y_min = MAX2(s->offset.y, MIN2(vp->y, vp->y + vp->height));
       uint32_t x_min = MAX2(s->offset.x, vp->x);
       int64_t y_max = MIN2(s->offset.y + s->extent.height - 1,
-                       MAX2(vp->y, vp->y + vp->height) - 1);
+                           MAX2(vp->y, vp->y + vp->height) - 1);
       int64_t x_max = MIN2(s->offset.x + s->extent.width - 1,
-                       vp->x + vp->width - 1);
+                           vp->x + vp->width - 1);
 
       y_max = CLAMP(y_max, 0, INT16_MAX >> 1);
       x_max = CLAMP(x_max, 0, INT16_MAX >> 1);
 
       /* Do this math using int64_t so overflow gets clamped correctly. */
       if (cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
-         y_min = CLAMP((uint64_t) y_min, gfx->render_area.offset.y, max);
-         x_min = CLAMP((uint64_t) x_min, gfx->render_area.offset.x, max);
-         y_max = CLAMP((uint64_t) y_max, 0,
-                             gfx->render_area.offset.y +
-                             gfx->render_area.extent.height - 1);
-         x_max = CLAMP((uint64_t) x_max, 0,
-                             gfx->render_area.offset.x +
-                             gfx->render_area.extent.width - 1);
+         y_min = CLAMP((uint64_t)y_min, gfx->render_area.offset.y, max);
+         x_min = CLAMP((uint64_t)x_min, gfx->render_area.offset.x, max);
+         y_max = CLAMP((uint64_t)y_max, 0,
+                       gfx->render_area.offset.y +
+                          gfx->render_area.extent.height - 1);
+         x_max = CLAMP((uint64_t)x_max, 0,
+                       gfx->render_area.offset.x +
+                          gfx->render_area.extent.width - 1);
       }
 
       struct GENX(SCISSOR_RECT) scissor = {
          .ScissorRectangleYMin = y_min,
          .ScissorRectangleXMin = x_min,
          .ScissorRectangleYMax = y_max,
-         .ScissorRectangleXMax = x_max
-      };
+         .ScissorRectangleXMax = x_max};
 
       if (s->extent.width <= 0 || s->extent.height <= 0) {
-         GENX(SCISSOR_RECT_pack)(NULL, scissor_state.map + i * 8,
-                                 &empty_scissor);
+         GENX(SCISSOR_RECT_pack)
+         (NULL, scissor_state.map + i * 8,
+          &empty_scissor);
       } else {
-         GENX(SCISSOR_RECT_pack)(NULL, scissor_state.map + i * 8, &scissor);
+         GENX(SCISSOR_RECT_pack)
+         (NULL, scissor_state.map + i * 8, &scissor);
       }
    }
 
    anv_batch_emit(&cmd_buffer->batch,
-                  GENX(3DSTATE_SCISSOR_STATE_POINTERS), ssp) {
+                  GENX(3DSTATE_SCISSOR_STATE_POINTERS), ssp)
+   {
       ssp.ScissorRectPointer = scissor_state.offset;
    }
 }
@@ -3184,9 +3213,9 @@ cmd_buffer_emit_streamout(struct anv_cmd_buffer *cmd_buffer)
    struct anv_graphics_pipeline *pipeline = cmd_buffer->state.gfx.pipeline;
 
 #if GFX_VER == 7
-#  define streamout_state_dw pipeline->gfx7.streamout_state
+#define streamout_state_dw pipeline->gfx7.streamout_state
 #else
-#  define streamout_state_dw pipeline->gfx8.streamout_state
+#define streamout_state_dw pipeline->gfx8.streamout_state
 #endif
 
    uint32_t dwords[GENX(3DSTATE_STREAMOUT_length)];
@@ -3195,7 +3224,8 @@ cmd_buffer_emit_streamout(struct anv_cmd_buffer *cmd_buffer)
       GENX(3DSTATE_STREAMOUT_header),
       .RenderingDisable = dyn->rs.rasterizer_discard_enable,
    };
-   GENX(3DSTATE_STREAMOUT_pack)(NULL, dwords, &so);
+   GENX(3DSTATE_STREAMOUT_pack)
+   (NULL, dwords, &so);
    anv_batch_emit_merge(&cmd_buffer->batch, dwords, streamout_state_dw);
 }
 
@@ -3230,7 +3260,7 @@ genX(cmd_buffer_flush_gfx_state)(struct anv_cmd_buffer *cmd_buffer)
       p = anv_batch_emitn(&cmd_buffer->batch, num_dwords,
                           GENX(3DSTATE_VERTEX_BUFFERS));
       uint32_t i = 0;
-      u_foreach_bit(vb, vb_emit) {
+      u_foreach_bit (vb, vb_emit) {
          struct anv_buffer *buffer = cmd_buffer->state.vertex_bindings[vb].buffer;
          uint32_t offset = cmd_buffer->state.vertex_bindings[vb].offset;
 
@@ -3245,7 +3275,7 @@ genX(cmd_buffer_flush_gfx_state)(struct anv_cmd_buffer *cmd_buffer)
                                pipeline->instance_multiplier;
 #endif
 
-            state = (struct GENX(VERTEX_BUFFER_STATE)) {
+            state = (struct GENX(VERTEX_BUFFER_STATE)){
                .VertexBufferIndex = vb,
 
                .MOCS = anv_mocs(cmd_buffer->device, buffer->address.bo,
@@ -3271,7 +3301,7 @@ genX(cmd_buffer_flush_gfx_state)(struct anv_cmd_buffer *cmd_buffer)
 #endif
             };
          } else {
-            state = (struct GENX(VERTEX_BUFFER_STATE)) {
+            state = (struct GENX(VERTEX_BUFFER_STATE)){
                .VertexBufferIndex = vb,
                .NullVertexBuffer = true,
                .MOCS = anv_mocs(cmd_buffer->device, NULL,
@@ -3285,7 +3315,8 @@ genX(cmd_buffer_flush_gfx_state)(struct anv_cmd_buffer *cmd_buffer)
                                                         state.BufferSize);
 #endif
 
-         GENX(VERTEX_BUFFER_STATE_pack)(&cmd_buffer->batch, &p[1 + i * 4], &state);
+         GENX(VERTEX_BUFFER_STATE_pack)
+         (&cmd_buffer->batch, &p[1 + i * 4], &state);
          i++;
       }
    }
@@ -3320,7 +3351,8 @@ genX(cmd_buffer_flush_gfx_state)(struct anv_cmd_buffer *cmd_buffer)
        */
       for (unsigned idx = 0; idx < MAX_XFB_BUFFERS; idx++) {
          struct anv_xfb_binding *xfb = &cmd_buffer->state.xfb_bindings[idx];
-         anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_SO_BUFFER), sob) {
+         anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_SO_BUFFER), sob)
+         {
             sob.SOBufferIndex = idx;
 
             if (cmd_buffer->state.xfb_enabled && xfb->buffer && xfb->size != 0) {
@@ -3371,10 +3403,11 @@ genX(cmd_buffer_flush_gfx_state)(struct anv_cmd_buffer *cmd_buffer)
        *    PIPE_CONTROL needs to be sent before any combination of VS
        *    associated 3DSTATE."
        */
-      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
-         pc.DepthStallEnable  = true;
+      anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+      {
+         pc.DepthStallEnable = true;
          pc.PostSyncOperation = WriteImmediateData;
-         pc.Address           = cmd_buffer->device->workaround_address;
+         pc.Address = cmd_buffer->device->workaround_address;
          anv_debug_dump_pc(pc);
       }
    }
@@ -3443,7 +3476,8 @@ genX(cmd_buffer_flush_gfx_state)(struct anv_cmd_buffer *cmd_buffer)
       cmd_buffer->state.gfx.primitive_topology = topology;
 
 #if (GFX_VER >= 8)
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF_TOPOLOGY), vft) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DSTATE_VF_TOPOLOGY), vft)
+      {
          vft.PrimitiveTopologyType = topology;
       }
 #endif
@@ -3460,22 +3494,23 @@ emit_vertex_bo(struct anv_cmd_buffer *cmd_buffer,
    uint32_t *p = anv_batch_emitn(&cmd_buffer->batch, 5,
                                  GENX(3DSTATE_VERTEX_BUFFERS));
 
-   GENX(VERTEX_BUFFER_STATE_pack)(&cmd_buffer->batch, p + 1,
-      &(struct GENX(VERTEX_BUFFER_STATE)) {
-         .VertexBufferIndex = index,
-         .AddressModifyEnable = true,
-         .BufferPitch = 0,
-         .MOCS = anv_mocs(cmd_buffer->device, addr.bo,
-                          ISL_SURF_USAGE_VERTEX_BUFFER_BIT),
-         .NullVertexBuffer = size == 0,
+   GENX(VERTEX_BUFFER_STATE_pack)
+   (&cmd_buffer->batch, p + 1,
+    &(struct GENX(VERTEX_BUFFER_STATE)){
+       .VertexBufferIndex = index,
+       .AddressModifyEnable = true,
+       .BufferPitch = 0,
+       .MOCS = anv_mocs(cmd_buffer->device, addr.bo,
+                        ISL_SURF_USAGE_VERTEX_BUFFER_BIT),
+       .NullVertexBuffer = size == 0,
 #if (GFX_VER >= 8)
-         .BufferStartingAddress = addr,
-         .BufferSize = size
+       .BufferStartingAddress = addr,
+       .BufferSize = size
 #else
-         .BufferStartingAddress = addr,
-         .EndAddress = anv_address_add(addr, size),
+       .BufferStartingAddress = addr,
+       .EndAddress = anv_address_add(addr, size),
 #endif
-      });
+    });
 
    genX(cmd_buffer_set_binding_for_gfx8_vb_flush)(cmd_buffer,
                                                   index, addr, size);
@@ -3570,12 +3605,13 @@ cmd_buffer_emit_vertex_constants_and_flush(struct anv_cmd_buffer *cmd_buffer,
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 }
 
-void genX(CmdDraw)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    vertexCount,
-    uint32_t                                    instanceCount,
-    uint32_t                                    firstVertex,
-    uint32_t                                    firstInstance)
+void
+genX(CmdDraw)(
+   VkCommandBuffer commandBuffer,
+   uint32_t vertexCount,
+   uint32_t instanceCount,
+   uint32_t firstVertex,
+   uint32_t firstInstance)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_graphics_pipeline *pipeline = cmd_buffer->state.gfx.pipeline;
@@ -3606,16 +3642,17 @@ void genX(CmdDraw)(
 
    genX(cmd_buffer_flush_gfx_state)(cmd_buffer);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-      prim.PredicateEnable          = cmd_buffer->state.conditional_render_enabled;
-      prim.VertexAccessType         = SEQUENTIAL;
-      prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
-      prim.VertexCountPerInstance   = vertexCount;
-      prim.StartVertexLocation      = firstVertex;
-      prim.InstanceCount            = instanceCount *
-                                      pipeline->instance_multiplier;
-      prim.StartInstanceLocation    = firstInstance;
-      prim.BaseVertexLocation       = 0;
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+   {
+      prim.PredicateEnable = cmd_buffer->state.conditional_render_enabled;
+      prim.VertexAccessType = SEQUENTIAL;
+      prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
+      prim.VertexCountPerInstance = vertexCount;
+      prim.StartVertexLocation = firstVertex;
+      prim.InstanceCount = instanceCount *
+                           pipeline->instance_multiplier;
+      prim.StartInstanceLocation = firstInstance;
+      prim.BaseVertexLocation = 0;
    }
 
    update_dirty_vbs_for_gfx8_vb_flush(cmd_buffer, SEQUENTIAL);
@@ -3623,13 +3660,14 @@ void genX(CmdDraw)(
    trace_intel_end_draw(&cmd_buffer->trace, count, 0, 0);
 }
 
-void genX(CmdDrawMultiEXT)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    drawCount,
-    const VkMultiDrawInfoEXT                   *pVertexInfo,
-    uint32_t                                    instanceCount,
-    uint32_t                                    firstInstance,
-    uint32_t                                    stride)
+void
+genX(CmdDrawMultiEXT)(
+   VkCommandBuffer commandBuffer,
+   uint32_t drawCount,
+   const VkMultiDrawInfoEXT *pVertexInfo,
+   uint32_t instanceCount,
+   uint32_t firstInstance,
+   uint32_t stride)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_graphics_pipeline *pipeline = cmd_buffer->state.gfx.pipeline;
@@ -3651,21 +3689,22 @@ void genX(CmdDrawMultiEXT)(
       genX(cmd_emit_conditional_render_predicate)(cmd_buffer);
 
    uint32_t i = 0;
-   vk_foreach_multi_draw(draw, i, pVertexInfo, drawCount, stride) {
+   vk_foreach_multi_draw (draw, i, pVertexInfo, drawCount, stride) {
       cmd_buffer_emit_vertex_constants_and_flush(cmd_buffer, vs_prog_data,
                                                  draw->firstVertex,
                                                  firstInstance, i, !i);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-         prim.PredicateEnable          = cmd_buffer->state.conditional_render_enabled;
-         prim.VertexAccessType         = SEQUENTIAL;
-         prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
-         prim.VertexCountPerInstance   = draw->vertexCount;
-         prim.StartVertexLocation      = draw->firstVertex;
-         prim.InstanceCount            = instanceCount *
-                                         pipeline->instance_multiplier;
-         prim.StartInstanceLocation    = firstInstance;
-         prim.BaseVertexLocation       = 0;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+      {
+         prim.PredicateEnable = cmd_buffer->state.conditional_render_enabled;
+         prim.VertexAccessType = SEQUENTIAL;
+         prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
+         prim.VertexCountPerInstance = draw->vertexCount;
+         prim.StartVertexLocation = draw->firstVertex;
+         prim.InstanceCount = instanceCount *
+                              pipeline->instance_multiplier;
+         prim.StartInstanceLocation = firstInstance;
+         prim.BaseVertexLocation = 0;
       }
    }
 
@@ -3674,13 +3713,14 @@ void genX(CmdDrawMultiEXT)(
    trace_intel_end_draw_multi(&cmd_buffer->trace, count, 0, 0);
 }
 
-void genX(CmdDrawIndexed)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    indexCount,
-    uint32_t                                    instanceCount,
-    uint32_t                                    firstIndex,
-    int32_t                                     vertexOffset,
-    uint32_t                                    firstInstance)
+void
+genX(CmdDrawIndexed)(
+   VkCommandBuffer commandBuffer,
+   uint32_t indexCount,
+   uint32_t instanceCount,
+   uint32_t firstIndex,
+   int32_t vertexOffset,
+   uint32_t firstInstance)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_graphics_pipeline *pipeline = cmd_buffer->state.gfx.pipeline;
@@ -3712,16 +3752,17 @@ void genX(CmdDrawIndexed)(
 
    genX(cmd_buffer_flush_gfx_state)(cmd_buffer);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-      prim.PredicateEnable          = cmd_buffer->state.conditional_render_enabled;
-      prim.VertexAccessType         = RANDOM;
-      prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
-      prim.VertexCountPerInstance   = indexCount;
-      prim.StartVertexLocation      = firstIndex;
-      prim.InstanceCount            = instanceCount *
-                                      pipeline->instance_multiplier;
-      prim.StartInstanceLocation    = firstInstance;
-      prim.BaseVertexLocation       = vertexOffset;
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+   {
+      prim.PredicateEnable = cmd_buffer->state.conditional_render_enabled;
+      prim.VertexAccessType = RANDOM;
+      prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
+      prim.VertexCountPerInstance = indexCount;
+      prim.StartVertexLocation = firstIndex;
+      prim.InstanceCount = instanceCount *
+                           pipeline->instance_multiplier;
+      prim.StartInstanceLocation = firstInstance;
+      prim.BaseVertexLocation = vertexOffset;
    }
 
    update_dirty_vbs_for_gfx8_vb_flush(cmd_buffer, RANDOM);
@@ -3729,14 +3770,15 @@ void genX(CmdDrawIndexed)(
    trace_intel_end_draw_indexed(&cmd_buffer->trace, count, 0, 0);
 }
 
-void genX(CmdDrawMultiIndexedEXT)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    drawCount,
-    const VkMultiDrawIndexedInfoEXT            *pIndexInfo,
-    uint32_t                                    instanceCount,
-    uint32_t                                    firstInstance,
-    uint32_t                                    stride,
-    const int32_t                              *pVertexOffset)
+void
+genX(CmdDrawMultiIndexedEXT)(
+   VkCommandBuffer commandBuffer,
+   uint32_t drawCount,
+   const VkMultiDrawIndexedInfoEXT *pIndexInfo,
+   uint32_t instanceCount,
+   uint32_t firstInstance,
+   uint32_t stride,
+   const int32_t *pVertexOffset)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_graphics_pipeline *pipeline = cmd_buffer->state.gfx.pipeline;
@@ -3767,7 +3809,7 @@ void genX(CmdDrawMultiIndexedEXT)(
             emit_base_vertex_instance(cmd_buffer, *pVertexOffset, firstInstance);
             emitted = true;
          }
-         vk_foreach_multi_draw_indexed(draw, i, pIndexInfo, drawCount, stride) {
+         vk_foreach_multi_draw_indexed (draw, i, pIndexInfo, drawCount, stride) {
             if (vs_prog_data->uses_drawid) {
                emit_draw_index(cmd_buffer, i);
                emitted = true;
@@ -3778,16 +3820,17 @@ void genX(CmdDrawMultiIndexedEXT)(
             if (emitted)
                genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-            anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-               prim.PredicateEnable          = cmd_buffer->state.conditional_render_enabled;
-               prim.VertexAccessType         = RANDOM;
-               prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
-               prim.VertexCountPerInstance   = draw->indexCount;
-               prim.StartVertexLocation      = draw->firstIndex;
-               prim.InstanceCount            = instanceCount *
-                                               pipeline->instance_multiplier;
-               prim.StartInstanceLocation    = firstInstance;
-               prim.BaseVertexLocation       = *pVertexOffset;
+            anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+            {
+               prim.PredicateEnable = cmd_buffer->state.conditional_render_enabled;
+               prim.VertexAccessType = RANDOM;
+               prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
+               prim.VertexCountPerInstance = draw->indexCount;
+               prim.StartVertexLocation = draw->firstIndex;
+               prim.InstanceCount = instanceCount *
+                                    pipeline->instance_multiplier;
+               prim.StartInstanceLocation = firstInstance;
+               prim.BaseVertexLocation = *pVertexOffset;
             }
             emitted = false;
          }
@@ -3800,36 +3843,38 @@ void genX(CmdDrawMultiIndexedEXT)(
              */
             genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
          }
-         vk_foreach_multi_draw_indexed(draw, i, pIndexInfo, drawCount, stride) {
-            anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-               prim.PredicateEnable          = cmd_buffer->state.conditional_render_enabled;
-               prim.VertexAccessType         = RANDOM;
-               prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
-               prim.VertexCountPerInstance   = draw->indexCount;
-               prim.StartVertexLocation      = draw->firstIndex;
-               prim.InstanceCount            = instanceCount *
-                                               pipeline->instance_multiplier;
-               prim.StartInstanceLocation    = firstInstance;
-               prim.BaseVertexLocation       = *pVertexOffset;
+         vk_foreach_multi_draw_indexed (draw, i, pIndexInfo, drawCount, stride) {
+            anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+            {
+               prim.PredicateEnable = cmd_buffer->state.conditional_render_enabled;
+               prim.VertexAccessType = RANDOM;
+               prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
+               prim.VertexCountPerInstance = draw->indexCount;
+               prim.StartVertexLocation = draw->firstIndex;
+               prim.InstanceCount = instanceCount *
+                                    pipeline->instance_multiplier;
+               prim.StartInstanceLocation = firstInstance;
+               prim.BaseVertexLocation = *pVertexOffset;
             }
          }
       }
    } else {
-      vk_foreach_multi_draw_indexed(draw, i, pIndexInfo, drawCount, stride) {
+      vk_foreach_multi_draw_indexed (draw, i, pIndexInfo, drawCount, stride) {
          cmd_buffer_emit_vertex_constants_and_flush(cmd_buffer, vs_prog_data,
                                                     draw->vertexOffset,
                                                     firstInstance, i, i != 0);
 
-         anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-            prim.PredicateEnable          = cmd_buffer->state.conditional_render_enabled;
-            prim.VertexAccessType         = RANDOM;
-            prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
-            prim.VertexCountPerInstance   = draw->indexCount;
-            prim.StartVertexLocation      = draw->firstIndex;
-            prim.InstanceCount            = instanceCount *
-                                            pipeline->instance_multiplier;
-            prim.StartInstanceLocation    = firstInstance;
-            prim.BaseVertexLocation       = draw->vertexOffset;
+         anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+         {
+            prim.PredicateEnable = cmd_buffer->state.conditional_render_enabled;
+            prim.VertexAccessType = RANDOM;
+            prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
+            prim.VertexCountPerInstance = draw->indexCount;
+            prim.StartVertexLocation = draw->firstIndex;
+            prim.InstanceCount = instanceCount *
+                                 pipeline->instance_multiplier;
+            prim.StartInstanceLocation = firstInstance;
+            prim.BaseVertexLocation = draw->vertexOffset;
          }
       }
    }
@@ -3840,21 +3885,22 @@ void genX(CmdDrawMultiIndexedEXT)(
 }
 
 /* Auto-Draw / Indirect Registers */
-#define GFX7_3DPRIM_END_OFFSET          0x2420
-#define GFX7_3DPRIM_START_VERTEX        0x2430
-#define GFX7_3DPRIM_VERTEX_COUNT        0x2434
-#define GFX7_3DPRIM_INSTANCE_COUNT      0x2438
-#define GFX7_3DPRIM_START_INSTANCE      0x243C
-#define GFX7_3DPRIM_BASE_VERTEX         0x2440
+#define GFX7_3DPRIM_END_OFFSET     0x2420
+#define GFX7_3DPRIM_START_VERTEX   0x2430
+#define GFX7_3DPRIM_VERTEX_COUNT   0x2434
+#define GFX7_3DPRIM_INSTANCE_COUNT 0x2438
+#define GFX7_3DPRIM_START_INSTANCE 0x243C
+#define GFX7_3DPRIM_BASE_VERTEX    0x2440
 
-void genX(CmdDrawIndirectByteCountEXT)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    instanceCount,
-    uint32_t                                    firstInstance,
-    VkBuffer                                    counterBuffer,
-    VkDeviceSize                                counterBufferOffset,
-    uint32_t                                    counterOffset,
-    uint32_t                                    vertexStride)
+void
+genX(CmdDrawIndirectByteCountEXT)(
+   VkCommandBuffer commandBuffer,
+   uint32_t instanceCount,
+   uint32_t firstInstance,
+   VkBuffer counterBuffer,
+   VkDeviceSize counterBufferOffset,
+   uint32_t counterOffset,
+   uint32_t vertexStride)
 {
 #if GFX_VERx10 >= 75
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
@@ -3895,7 +3941,7 @@ void genX(CmdDrawIndirectByteCountEXT)(
    mi_builder_init(&b, cmd_buffer->device->info, &cmd_buffer->batch);
    struct mi_value count =
       mi_mem32(anv_address_add(counter_buffer->address,
-                                   counterBufferOffset));
+                               counterBufferOffset));
    if (counterOffset)
       count = mi_isub(&b, count, mi_imm(counterOffset));
    count = mi_udiv32_imm(&b, count, vertexStride);
@@ -3907,17 +3953,18 @@ void genX(CmdDrawIndirectByteCountEXT)(
    mi_store(&b, mi_reg32(GFX7_3DPRIM_START_INSTANCE), mi_imm(firstInstance));
    mi_store(&b, mi_reg32(GFX7_3DPRIM_BASE_VERTEX), mi_imm(0));
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-      prim.IndirectParameterEnable  = true;
-      prim.PredicateEnable          = cmd_buffer->state.conditional_render_enabled;
-      prim.VertexAccessType         = SEQUENTIAL;
-      prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
+   anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+   {
+      prim.IndirectParameterEnable = true;
+      prim.PredicateEnable = cmd_buffer->state.conditional_render_enabled;
+      prim.VertexAccessType = SEQUENTIAL;
+      prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
    }
 
    update_dirty_vbs_for_gfx8_vb_flush(cmd_buffer, SEQUENTIAL);
 
    trace_intel_end_draw_indirect_byte_count(&cmd_buffer->trace,
-      instanceCount * pipeline->instance_multiplier, 0, 0);
+                                            instanceCount * pipeline->instance_multiplier, 0, 0);
 #endif /* GFX_VERx10 >= 75 */
 }
 
@@ -3932,7 +3979,7 @@ load_indirect_parameters(struct anv_cmd_buffer *cmd_buffer,
    mi_builder_init(&b, cmd_buffer->device->info, &cmd_buffer->batch);
 
    mi_store(&b, mi_reg32(GFX7_3DPRIM_VERTEX_COUNT),
-                mi_mem32(anv_address_add(addr, 0)));
+            mi_mem32(anv_address_add(addr, 0)));
 
    struct mi_value instance_count = mi_mem32(anv_address_add(addr, 4));
    if (pipeline->instance_multiplier > 1) {
@@ -3947,26 +3994,27 @@ load_indirect_parameters(struct anv_cmd_buffer *cmd_buffer,
    mi_store(&b, mi_reg32(GFX7_3DPRIM_INSTANCE_COUNT), instance_count);
 
    mi_store(&b, mi_reg32(GFX7_3DPRIM_START_VERTEX),
-                mi_mem32(anv_address_add(addr, 8)));
+            mi_mem32(anv_address_add(addr, 8)));
 
    if (indexed) {
       mi_store(&b, mi_reg32(GFX7_3DPRIM_BASE_VERTEX),
-                   mi_mem32(anv_address_add(addr, 12)));
+               mi_mem32(anv_address_add(addr, 12)));
       mi_store(&b, mi_reg32(GFX7_3DPRIM_START_INSTANCE),
-                   mi_mem32(anv_address_add(addr, 16)));
+               mi_mem32(anv_address_add(addr, 16)));
    } else {
       mi_store(&b, mi_reg32(GFX7_3DPRIM_START_INSTANCE),
-                   mi_mem32(anv_address_add(addr, 12)));
+               mi_mem32(anv_address_add(addr, 12)));
       mi_store(&b, mi_reg32(GFX7_3DPRIM_BASE_VERTEX), mi_imm(0));
    }
 }
 
-void genX(CmdDrawIndirect)(
-    VkCommandBuffer                             commandBuffer,
-    VkBuffer                                    _buffer,
-    VkDeviceSize                                offset,
-    uint32_t                                    drawCount,
-    uint32_t                                    stride)
+void
+genX(CmdDrawIndirect)(
+   VkCommandBuffer commandBuffer,
+   VkBuffer _buffer,
+   VkDeviceSize offset,
+   uint32_t drawCount,
+   uint32_t stride)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, buffer, _buffer);
@@ -4003,11 +4051,12 @@ void genX(CmdDrawIndirect)(
 
       load_indirect_parameters(cmd_buffer, draw, false);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-         prim.IndirectParameterEnable  = true;
-         prim.PredicateEnable          = cmd_buffer->state.conditional_render_enabled;
-         prim.VertexAccessType         = SEQUENTIAL;
-         prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+      {
+         prim.IndirectParameterEnable = true;
+         prim.PredicateEnable = cmd_buffer->state.conditional_render_enabled;
+         prim.VertexAccessType = SEQUENTIAL;
+         prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
       }
 
       update_dirty_vbs_for_gfx8_vb_flush(cmd_buffer, SEQUENTIAL);
@@ -4018,12 +4067,13 @@ void genX(CmdDrawIndirect)(
    trace_intel_end_draw_indirect(&cmd_buffer->trace, drawCount, 0, 0);
 }
 
-void genX(CmdDrawIndexedIndirect)(
-    VkCommandBuffer                             commandBuffer,
-    VkBuffer                                    _buffer,
-    VkDeviceSize                                offset,
-    uint32_t                                    drawCount,
-    uint32_t                                    stride)
+void
+genX(CmdDrawIndexedIndirect)(
+   VkCommandBuffer commandBuffer,
+   VkBuffer _buffer,
+   VkDeviceSize offset,
+   uint32_t drawCount,
+   uint32_t stride)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, buffer, _buffer);
@@ -4061,11 +4111,12 @@ void genX(CmdDrawIndexedIndirect)(
 
       load_indirect_parameters(cmd_buffer, draw, true);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-         prim.IndirectParameterEnable  = true;
-         prim.PredicateEnable          = cmd_buffer->state.conditional_render_enabled;
-         prim.VertexAccessType         = RANDOM;
-         prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+      {
+         prim.IndirectParameterEnable = true;
+         prim.PredicateEnable = cmd_buffer->state.conditional_render_enabled;
+         prim.VertexAccessType = RANDOM;
+         prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
       }
 
       update_dirty_vbs_for_gfx8_vb_flush(cmd_buffer, RANDOM);
@@ -4108,8 +4159,9 @@ emit_draw_count_predicate(struct anv_cmd_buffer *cmd_buffer,
    mi_store(b, mi_reg32(MI_PREDICATE_SRC1), mi_imm(draw_index));
 
    if (draw_index == 0) {
-      anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip) {
-         mip.LoadOperation    = LOAD_LOADINV;
+      anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip)
+      {
+         mip.LoadOperation = LOAD_LOADINV;
          mip.CombineOperation = COMBINE_SET;
          mip.CompareOperation = COMPARE_SRCS_EQUAL;
       }
@@ -4121,8 +4173,9 @@ emit_draw_count_predicate(struct anv_cmd_buffer *cmd_buffer,
        * After this all results will be:
        *  (FALSE) ^ FALSE = FALSE
        */
-      anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip) {
-         mip.LoadOperation    = LOAD_LOAD;
+      anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip)
+      {
+         mip.LoadOperation = LOAD_LOAD;
          mip.CombineOperation = COMBINE_XOR;
          mip.CompareOperation = COMPARE_SRCS_EQUAL;
       }
@@ -4132,10 +4185,10 @@ emit_draw_count_predicate(struct anv_cmd_buffer *cmd_buffer,
 #if GFX_VERx10 >= 75
 static void
 emit_draw_count_predicate_with_conditional_render(
-                          struct anv_cmd_buffer *cmd_buffer,
-                          struct mi_builder *b,
-                          uint32_t draw_index,
-                          struct mi_value max)
+   struct anv_cmd_buffer *cmd_buffer,
+   struct mi_builder *b,
+   uint32_t draw_index,
+   struct mi_value max)
 {
    struct mi_value pred = mi_ult(b, mi_imm(draw_index), max);
    pred = mi_iand(b, pred, mi_reg64(ANV_PREDICATE_RESULT_REG));
@@ -4150,8 +4203,9 @@ emit_draw_count_predicate_with_conditional_render(
    mi_store(b, mi_reg64(MI_PREDICATE_SRC0), pred);
    mi_store(b, mi_reg64(MI_PREDICATE_SRC1), mi_imm(0));
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOADINV;
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOADINV;
       mip.CombineOperation = COMBINE_SET;
       mip.CompareOperation = COMPARE_SRCS_EQUAL;
    }
@@ -4168,7 +4222,7 @@ emit_draw_count_predicate_cond(struct anv_cmd_buffer *cmd_buffer,
 #if GFX_VERx10 >= 75
    if (cmd_buffer->state.conditional_render_enabled) {
       emit_draw_count_predicate_with_conditional_render(
-            cmd_buffer, b, draw_index, mi_value_ref(b, max));
+         cmd_buffer, b, draw_index, mi_value_ref(b, max));
    } else {
       emit_draw_count_predicate(cmd_buffer, b, draw_index);
    }
@@ -4177,14 +4231,15 @@ emit_draw_count_predicate_cond(struct anv_cmd_buffer *cmd_buffer,
 #endif
 }
 
-void genX(CmdDrawIndirectCount)(
-    VkCommandBuffer                             commandBuffer,
-    VkBuffer                                    _buffer,
-    VkDeviceSize                                offset,
-    VkBuffer                                    _countBuffer,
-    VkDeviceSize                                countBufferOffset,
-    uint32_t                                    maxDrawCount,
-    uint32_t                                    stride)
+void
+genX(CmdDrawIndirectCount)(
+   VkCommandBuffer commandBuffer,
+   VkBuffer _buffer,
+   VkDeviceSize offset,
+   VkBuffer _countBuffer,
+   VkDeviceSize countBufferOffset,
+   uint32_t maxDrawCount,
+   uint32_t stride)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, buffer, _buffer);
@@ -4229,11 +4284,12 @@ void genX(CmdDrawIndirectCount)(
 
       load_indirect_parameters(cmd_buffer, draw, false);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-         prim.IndirectParameterEnable  = true;
-         prim.PredicateEnable          = true;
-         prim.VertexAccessType         = SEQUENTIAL;
-         prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+      {
+         prim.IndirectParameterEnable = true;
+         prim.PredicateEnable = true;
+         prim.VertexAccessType = SEQUENTIAL;
+         prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
       }
 
       update_dirty_vbs_for_gfx8_vb_flush(cmd_buffer, SEQUENTIAL);
@@ -4247,14 +4303,15 @@ void genX(CmdDrawIndirectCount)(
                                        anv_address_utrace(count_address), 0, 0);
 }
 
-void genX(CmdDrawIndexedIndirectCount)(
-    VkCommandBuffer                             commandBuffer,
-    VkBuffer                                    _buffer,
-    VkDeviceSize                                offset,
-    VkBuffer                                    _countBuffer,
-    VkDeviceSize                                countBufferOffset,
-    uint32_t                                    maxDrawCount,
-    uint32_t                                    stride)
+void
+genX(CmdDrawIndexedIndirectCount)(
+   VkCommandBuffer commandBuffer,
+   VkBuffer _buffer,
+   VkDeviceSize offset,
+   VkBuffer _countBuffer,
+   VkDeviceSize countBufferOffset,
+   uint32_t maxDrawCount,
+   uint32_t stride)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, buffer, _buffer);
@@ -4300,11 +4357,12 @@ void genX(CmdDrawIndexedIndirectCount)(
 
       load_indirect_parameters(cmd_buffer, draw, true);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim) {
-         prim.IndirectParameterEnable  = true;
-         prim.PredicateEnable          = true;
-         prim.VertexAccessType         = RANDOM;
-         prim.PrimitiveTopologyType    = cmd_buffer->state.gfx.primitive_topology;
+      anv_batch_emit(&cmd_buffer->batch, GENX(3DPRIMITIVE), prim)
+      {
+         prim.IndirectParameterEnable = true;
+         prim.PredicateEnable = true;
+         prim.VertexAccessType = RANDOM;
+         prim.PrimitiveTopologyType = cmd_buffer->state.gfx.primitive_topology;
       }
 
       update_dirty_vbs_for_gfx8_vb_flush(cmd_buffer, RANDOM);
@@ -4318,12 +4376,13 @@ void genX(CmdDrawIndexedIndirectCount)(
                                                anv_address_utrace(count_address), 0, 0);
 }
 
-void genX(CmdBeginTransformFeedbackEXT)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    firstCounterBuffer,
-    uint32_t                                    counterBufferCount,
-    const VkBuffer*                             pCounterBuffers,
-    const VkDeviceSize*                         pCounterBufferOffsets)
+void
+genX(CmdBeginTransformFeedbackEXT)(
+   VkCommandBuffer commandBuffer,
+   uint32_t firstCounterBuffer,
+   uint32_t counterBufferCount,
+   const VkBuffer *pCounterBuffers,
+   const VkDeviceSize *pCounterBufferOffsets)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -4353,18 +4412,19 @@ void genX(CmdBeginTransformFeedbackEXT)(
           pCounterBuffers[idx - firstCounterBuffer] != VK_NULL_HANDLE) {
          uint32_t cb_idx = idx - firstCounterBuffer;
          ANV_FROM_HANDLE(anv_buffer, counter_buffer, pCounterBuffers[cb_idx]);
-         uint64_t offset = pCounterBufferOffsets ?
-                           pCounterBufferOffsets[cb_idx] : 0;
+         uint64_t offset = pCounterBufferOffsets ? pCounterBufferOffsets[cb_idx] : 0;
 
-         anv_batch_emit(&cmd_buffer->batch, GENX(MI_LOAD_REGISTER_MEM), lrm) {
-            lrm.RegisterAddress  = GENX(SO_WRITE_OFFSET0_num) + idx * 4;
-            lrm.MemoryAddress    = anv_address_add(counter_buffer->address,
-                                                   offset);
+         anv_batch_emit(&cmd_buffer->batch, GENX(MI_LOAD_REGISTER_MEM), lrm)
+         {
+            lrm.RegisterAddress = GENX(SO_WRITE_OFFSET0_num) + idx * 4;
+            lrm.MemoryAddress = anv_address_add(counter_buffer->address,
+                                                offset);
          }
       } else {
-         anv_batch_emit(&cmd_buffer->batch, GENX(MI_LOAD_REGISTER_IMM), lri) {
-            lri.RegisterOffset   = GENX(SO_WRITE_OFFSET0_num) + idx * 4;
-            lri.DataDWord        = 0;
+         anv_batch_emit(&cmd_buffer->batch, GENX(MI_LOAD_REGISTER_IMM), lri)
+         {
+            lri.RegisterOffset = GENX(SO_WRITE_OFFSET0_num) + idx * 4;
+            lri.DataDWord = 0;
          }
       }
    }
@@ -4373,12 +4433,13 @@ void genX(CmdBeginTransformFeedbackEXT)(
    cmd_buffer->state.gfx.dirty |= ANV_CMD_DIRTY_XFB_ENABLE;
 }
 
-void genX(CmdEndTransformFeedbackEXT)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    firstCounterBuffer,
-    uint32_t                                    counterBufferCount,
-    const VkBuffer*                             pCounterBuffers,
-    const VkDeviceSize*                         pCounterBufferOffsets)
+void
+genX(CmdEndTransformFeedbackEXT)(
+   VkCommandBuffer commandBuffer,
+   uint32_t firstCounterBuffer,
+   uint32_t counterBufferCount,
+   const VkBuffer *pCounterBuffers,
+   const VkDeviceSize *pCounterBufferOffsets)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -4408,13 +4469,13 @@ void genX(CmdEndTransformFeedbackEXT)(
           cb_idx < counterBufferCount &&
           pCounterBuffers[cb_idx] != VK_NULL_HANDLE) {
          ANV_FROM_HANDLE(anv_buffer, counter_buffer, pCounterBuffers[cb_idx]);
-         uint64_t offset = pCounterBufferOffsets ?
-                           pCounterBufferOffsets[cb_idx] : 0;
+         uint64_t offset = pCounterBufferOffsets ? pCounterBufferOffsets[cb_idx] : 0;
 
-         anv_batch_emit(&cmd_buffer->batch, GENX(MI_STORE_REGISTER_MEM), srm) {
-            srm.MemoryAddress    = anv_address_add(counter_buffer->address,
-                                                   offset);
-            srm.RegisterAddress  = GENX(SO_WRITE_OFFSET0_num) + idx * 4;
+         anv_batch_emit(&cmd_buffer->batch, GENX(MI_STORE_REGISTER_MEM), srm)
+         {
+            srm.MemoryAddress = anv_address_add(counter_buffer->address,
+                                                offset);
+            srm.RegisterAddress = GENX(SO_WRITE_OFFSET0_num) + idx * 4;
          }
       }
    }
@@ -4451,8 +4512,8 @@ genX(cmd_buffer_flush_compute_state)(struct anv_cmd_buffer *cmd_buffer)
        *    sufficient."
        */
       anv_add_pending_pipe_bits(cmd_buffer,
-                              ANV_PIPE_CS_STALL_BIT,
-                              "flush compute state");
+                                ANV_PIPE_CS_STALL_BIT,
+                                "flush compute state");
       genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
       anv_batch_emit_batch(&cmd_buffer->batch, &pipeline->base.batch);
@@ -4478,7 +4539,8 @@ genX(cmd_buffer_flush_compute_state)(struct anv_cmd_buffer *cmd_buffer)
          .SamplerStatePointer =
             cmd_buffer->state.samplers[MESA_SHADER_COMPUTE].offset,
       };
-      GENX(INTERFACE_DESCRIPTOR_DATA_pack)(NULL, iface_desc_data_dw, &desc);
+      GENX(INTERFACE_DESCRIPTOR_DATA_pack)
+      (NULL, iface_desc_data_dw, &desc);
 
       struct anv_state state =
          anv_cmd_buffer_merge_dynamic(cmd_buffer, iface_desc_data_dw,
@@ -4488,9 +4550,10 @@ genX(cmd_buffer_flush_compute_state)(struct anv_cmd_buffer *cmd_buffer)
 
       uint32_t size = GENX(INTERFACE_DESCRIPTOR_DATA_length) * sizeof(uint32_t);
       anv_batch_emit(&cmd_buffer->batch,
-                     GENX(MEDIA_INTERFACE_DESCRIPTOR_LOAD), mid) {
-         mid.InterfaceDescriptorTotalLength        = size;
-         mid.InterfaceDescriptorDataStartAddress   = state.offset;
+                     GENX(MEDIA_INTERFACE_DESCRIPTOR_LOAD), mid)
+      {
+         mid.InterfaceDescriptorTotalLength = size;
+         mid.InterfaceDescriptorDataStartAddress = state.offset;
       }
    }
 
@@ -4499,9 +4562,10 @@ genX(cmd_buffer_flush_compute_state)(struct anv_cmd_buffer *cmd_buffer)
          anv_cmd_buffer_cs_push_constants(cmd_buffer);
 
       if (comp_state->push_data.alloc_size) {
-         anv_batch_emit(&cmd_buffer->batch, GENX(MEDIA_CURBE_LOAD), curbe) {
-            curbe.CURBETotalDataLength    = comp_state->push_data.alloc_size;
-            curbe.CURBEDataStartAddress   = comp_state->push_data.offset;
+         anv_batch_emit(&cmd_buffer->batch, GENX(MEDIA_CURBE_LOAD), curbe)
+         {
+            curbe.CURBETotalDataLength = comp_state->push_data.alloc_size;
+            curbe.CURBEDataStartAddress = comp_state->push_data.offset;
          }
       }
 
@@ -4561,24 +4625,25 @@ emit_gpgpu_walker(struct anv_cmd_buffer *cmd_buffer,
                   uint32_t groupCountZ)
 {
    bool predicate = (GFX_VER <= 7 && indirect) ||
-      cmd_buffer->state.conditional_render_enabled;
+                    cmd_buffer->state.conditional_render_enabled;
 
    const struct intel_device_info *devinfo = pipeline->base.device->info;
    const struct intel_cs_dispatch_info dispatch =
       elk_cs_get_dispatch_info(devinfo, prog_data, NULL);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(GPGPU_WALKER), ggw) {
-      ggw.IndirectParameterEnable      = indirect;
-      ggw.PredicateEnable              = predicate;
-      ggw.SIMDSize                     = dispatch.simd_size / 16;
-      ggw.ThreadDepthCounterMaximum    = 0;
-      ggw.ThreadHeightCounterMaximum   = 0;
-      ggw.ThreadWidthCounterMaximum    = dispatch.threads - 1;
-      ggw.ThreadGroupIDXDimension      = groupCountX;
-      ggw.ThreadGroupIDYDimension      = groupCountY;
-      ggw.ThreadGroupIDZDimension      = groupCountZ;
-      ggw.RightExecutionMask           = dispatch.right_mask;
-      ggw.BottomExecutionMask          = 0xffffffff;
+   anv_batch_emit(&cmd_buffer->batch, GENX(GPGPU_WALKER), ggw)
+   {
+      ggw.IndirectParameterEnable = indirect;
+      ggw.PredicateEnable = predicate;
+      ggw.SIMDSize = dispatch.simd_size / 16;
+      ggw.ThreadDepthCounterMaximum = 0;
+      ggw.ThreadHeightCounterMaximum = 0;
+      ggw.ThreadWidthCounterMaximum = dispatch.threads - 1;
+      ggw.ThreadGroupIDXDimension = groupCountX;
+      ggw.ThreadGroupIDYDimension = groupCountY;
+      ggw.ThreadGroupIDZDimension = groupCountZ;
+      ggw.RightExecutionMask = dispatch.right_mask;
+      ggw.BottomExecutionMask = 0xffffffff;
    }
 
    anv_batch_emit(&cmd_buffer->batch, GENX(MEDIA_STATE_FLUSH), msf);
@@ -4595,14 +4660,15 @@ emit_cs_walker(struct anv_cmd_buffer *cmd_buffer,
                      groupCountY, groupCountZ);
 }
 
-void genX(CmdDispatchBase)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    baseGroupX,
-    uint32_t                                    baseGroupY,
-    uint32_t                                    baseGroupZ,
-    uint32_t                                    groupCountX,
-    uint32_t                                    groupCountY,
-    uint32_t                                    groupCountZ)
+void
+genX(CmdDispatchBase)(
+   VkCommandBuffer commandBuffer,
+   uint32_t baseGroupX,
+   uint32_t baseGroupY,
+   uint32_t baseGroupZ,
+   uint32_t groupCountX,
+   uint32_t groupCountY,
+   uint32_t groupCountZ)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_compute_pipeline *pipeline = cmd_buffer->state.compute.pipeline;
@@ -4618,8 +4684,8 @@ void genX(CmdDispatchBase)(
                         INTEL_SNAPSHOT_COMPUTE,
                         "compute",
                         groupCountX * groupCountY * groupCountZ *
-                        prog_data->local_size[0] * prog_data->local_size[1] *
-                        prog_data->local_size[2]);
+                           prog_data->local_size[0] * prog_data->local_size[1] *
+                           prog_data->local_size[2]);
 
    trace_intel_begin_compute(&cmd_buffer->trace);
 
@@ -4630,7 +4696,7 @@ void genX(CmdDispatchBase)(
       sizes[0] = groupCountX;
       sizes[1] = groupCountY;
       sizes[2] = groupCountZ;
-      cmd_buffer->state.compute.num_workgroups = (struct anv_address) {
+      cmd_buffer->state.compute.num_workgroups = (struct anv_address){
          .bo = cmd_buffer->device->dynamic_state_pool.block_pool.bo,
          .offset = state.offset,
       };
@@ -4656,10 +4722,11 @@ void genX(CmdDispatchBase)(
 #define GPGPU_DISPATCHDIMY 0x2504
 #define GPGPU_DISPATCHDIMZ 0x2508
 
-void genX(CmdDispatchIndirect)(
-    VkCommandBuffer                             commandBuffer,
-    VkBuffer                                    _buffer,
-    VkDeviceSize                                offset)
+void
+genX(CmdDispatchIndirect)(
+   VkCommandBuffer commandBuffer,
+   VkBuffer _buffer,
+   VkDeviceSize offset)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, buffer, _buffer);
@@ -4709,31 +4776,35 @@ void genX(CmdDispatchIndirect)(
    /* predicate = (compute_dispatch_indirect_x_size == 0); */
    mi_store(&b, mi_reg64(MI_PREDICATE_SRC0), size_x);
    mi_store(&b, mi_reg64(MI_PREDICATE_SRC1), mi_imm(0));
-   anv_batch_emit(batch, GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOAD;
+   anv_batch_emit(batch, GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOAD;
       mip.CombineOperation = COMBINE_SET;
       mip.CompareOperation = COMPARE_SRCS_EQUAL;
    }
 
    /* predicate |= (compute_dispatch_indirect_y_size == 0); */
    mi_store(&b, mi_reg32(MI_PREDICATE_SRC0), size_y);
-   anv_batch_emit(batch, GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOAD;
+   anv_batch_emit(batch, GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOAD;
       mip.CombineOperation = COMBINE_OR;
       mip.CompareOperation = COMPARE_SRCS_EQUAL;
    }
 
    /* predicate |= (compute_dispatch_indirect_z_size == 0); */
    mi_store(&b, mi_reg32(MI_PREDICATE_SRC0), size_z);
-   anv_batch_emit(batch, GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOAD;
+   anv_batch_emit(batch, GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOAD;
       mip.CombineOperation = COMBINE_OR;
       mip.CompareOperation = COMPARE_SRCS_EQUAL;
    }
 
    /* predicate = !predicate; */
-   anv_batch_emit(batch, GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOADINV;
+   anv_batch_emit(batch, GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOADINV;
       mip.CombineOperation = COMBINE_OR;
       mip.CompareOperation = COMPARE_FALSE;
    }
@@ -4742,9 +4813,10 @@ void genX(CmdDispatchIndirect)(
    if (cmd_buffer->state.conditional_render_enabled) {
       /* predicate &= !(conditional_rendering_predicate == 0); */
       mi_store(&b, mi_reg32(MI_PREDICATE_SRC0),
-                   mi_reg32(ANV_PREDICATE_RESULT_REG));
-      anv_batch_emit(batch, GENX(MI_PREDICATE), mip) {
-         mip.LoadOperation    = LOAD_LOADINV;
+               mi_reg32(ANV_PREDICATE_RESULT_REG));
+      anv_batch_emit(batch, GENX(MI_PREDICATE), mip)
+      {
+         mip.LoadOperation = LOAD_LOADINV;
          mip.CombineOperation = COMBINE_AND;
          mip.CompareOperation = COMPARE_SRCS_EQUAL;
       }
@@ -4798,18 +4870,19 @@ genX(flush_pipeline_select)(struct anv_cmd_buffer *cmd_buffer,
     */
    anv_add_pending_pipe_bits(cmd_buffer,
                              ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT |
-                             ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |
-                             ANV_PIPE_HDC_PIPELINE_FLUSH_BIT |
-                             ANV_PIPE_CS_STALL_BIT |
-                             ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT |
-                             ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT |
-                             ANV_PIPE_STATE_CACHE_INVALIDATE_BIT |
-                             ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT |
-                             ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT,
+                                ANV_PIPE_DEPTH_CACHE_FLUSH_BIT |
+                                ANV_PIPE_HDC_PIPELINE_FLUSH_BIT |
+                                ANV_PIPE_CS_STALL_BIT |
+                                ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT |
+                                ANV_PIPE_CONSTANT_CACHE_INVALIDATE_BIT |
+                                ANV_PIPE_STATE_CACHE_INVALIDATE_BIT |
+                                ANV_PIPE_INSTRUCTION_CACHE_INVALIDATE_BIT |
+                                ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT,
                              "flush and invalidate for PIPELINE_SELECT");
    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPELINE_SELECT), ps) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPELINE_SELECT), ps)
+   {
       ps.PipelineSelection = pipeline;
    }
 
@@ -4846,15 +4919,18 @@ genX(cmd_buffer_emit_gfx7_depth_flush)(struct anv_cmd_buffer *cmd_buffer)
     *    guarantee that the pipeline from WM onwards is already flushed (e.g.,
     *    via a preceding MI_FLUSH)."
     */
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pipe) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pipe)
+   {
       pipe.DepthStallEnable = true;
       anv_debug_dump_pc(pipe);
    }
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pipe) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pipe)
+   {
       pipe.DepthCacheFlushEnable = true;
       anv_debug_dump_pc(pipe);
    }
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pipe) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pipe)
+   {
       pipe.DepthStallEnable = true;
       anv_debug_dump_pc(pipe);
    }
@@ -4913,7 +4989,7 @@ genX(cmd_buffer_set_binding_for_gfx8_vb_flush)(struct anv_cmd_buffer *cmd_buffer
                                                   vb_size)) {
       anv_add_pending_pipe_bits(cmd_buffer,
                                 ANV_PIPE_CS_STALL_BIT |
-                                ANV_PIPE_VF_CACHE_INVALIDATE_BIT,
+                                   ANV_PIPE_VF_CACHE_INVALIDATE_BIT,
                                 "vb > 32b range");
    }
 }
@@ -5065,9 +5141,10 @@ attachment_initial_layout(const VkRenderingAttachmentInfo *att)
    return att->imageLayout;
 }
 
-void genX(CmdBeginRendering)(
-    VkCommandBuffer                             commandBuffer,
-    const VkRenderingInfo*                      pRenderingInfo)
+void
+genX(CmdBeginRendering)(
+   VkCommandBuffer commandBuffer,
+   const VkRenderingInfo *pRenderingInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_cmd_graphics_state *gfx = &cmd_buffer->state.gfx;
@@ -5137,7 +5214,9 @@ void genX(CmdBeginRendering)(
                                  VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
                                  att->imageLayout);
 
-      union isl_color_value fast_clear_color = { .u32 = { 0, } };
+      union isl_color_value fast_clear_color = {.u32 = {
+                                                   0,
+                                                }};
 
       if (att->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR &&
           !(gfx->rendering_flags & VK_RENDERING_RESUMING_BIT)) {
@@ -5157,7 +5236,7 @@ void genX(CmdBeginRendering)(
                    render_area.extent.width == iview->vk.extent.width &&
                    render_area.extent.height == iview->vk.extent.height);
             if (is_multiview) {
-               u_foreach_bit(view, gfx->view_mask) {
+               u_foreach_bit (view, gfx->view_mask) {
                   transition_color_buffer(cmd_buffer, iview->image,
                                           VK_IMAGE_ASPECT_COLOR_BIT,
                                           iview->vk.base_mip_level, 1,
@@ -5233,7 +5312,7 @@ void genX(CmdBeginRendering)(
          }
 
          if (is_multiview) {
-            u_foreach_bit(view, clear_view_mask) {
+            u_foreach_bit (view, clear_view_mask) {
                anv_image_clear_color(cmd_buffer, iview->image,
                                      VK_IMAGE_ASPECT_COLOR_BIT,
                                      aux_usage,
@@ -5384,7 +5463,7 @@ void genX(CmdBeginRendering)(
                    render_area.extent.height == d_iview->vk.extent.height);
 
             if (is_multiview) {
-               u_foreach_bit(view, gfx->view_mask) {
+               u_foreach_bit (view, gfx->view_mask) {
                   transition_depth_buffer(cmd_buffer, d_iview->image,
                                           d_iview->vk.base_array_layer + view,
                                           1 /* layer_count */,
@@ -5406,7 +5485,7 @@ void genX(CmdBeginRendering)(
                    render_area.extent.height == s_iview->vk.extent.height);
 
             if (is_multiview) {
-               u_foreach_bit(view, gfx->view_mask) {
+               u_foreach_bit (view, gfx->view_mask) {
                   transition_stencil_buffer(cmd_buffer, s_iview->image,
                                             s_iview->vk.base_mip_level, 1,
                                             s_iview->vk.base_array_layer + view,
@@ -5581,8 +5660,9 @@ cmd_buffer_mark_attachment_written(struct anv_cmd_buffer *cmd_buffer,
    }
 }
 
-void genX(CmdEndRendering)(
-    VkCommandBuffer                             commandBuffer)
+void
+genX(CmdEndRendering)(
+   VkCommandBuffer commandBuffer)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_cmd_graphics_state *gfx = &cmd_buffer->state.gfx;
@@ -5618,7 +5698,7 @@ void genX(CmdEndRendering)(
        */
       anv_add_pending_pipe_bits(cmd_buffer,
                                 ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT |
-                                ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT,
+                                   ANV_PIPE_RENDER_TARGET_CACHE_FLUSH_BIT,
                                 "MSAA resolve");
    }
 
@@ -5629,9 +5709,9 @@ void genX(CmdEndRendering)(
        * when we blit to the single-sampled resolve target.
        */
       anv_add_pending_pipe_bits(cmd_buffer,
-                              ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT |
-                              ANV_PIPE_DEPTH_CACHE_FLUSH_BIT,
-                              "MSAA resolve");
+                                ANV_PIPE_TEXTURE_CACHE_INVALIDATE_BIT |
+                                   ANV_PIPE_DEPTH_CACHE_FLUSH_BIT,
+                                "MSAA resolve");
    }
 
    for (uint32_t i = 0; i < gfx->color_att_count; i++) {
@@ -5730,11 +5810,12 @@ genX(cmd_emit_conditional_render_predicate)(struct anv_cmd_buffer *cmd_buffer)
    mi_builder_init(&b, cmd_buffer->device->info, &cmd_buffer->batch);
 
    mi_store(&b, mi_reg64(MI_PREDICATE_SRC0),
-                mi_reg32(ANV_PREDICATE_RESULT_REG));
+            mi_reg32(ANV_PREDICATE_RESULT_REG));
    mi_store(&b, mi_reg64(MI_PREDICATE_SRC1), mi_imm(0));
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip) {
-      mip.LoadOperation    = LOAD_LOADINV;
+   anv_batch_emit(&cmd_buffer->batch, GENX(MI_PREDICATE), mip)
+   {
+      mip.LoadOperation = LOAD_LOADINV;
       mip.CombineOperation = COMBINE_SET;
       mip.CompareOperation = COMPARE_SRCS_EQUAL;
    }
@@ -5742,9 +5823,10 @@ genX(cmd_emit_conditional_render_predicate)(struct anv_cmd_buffer *cmd_buffer)
 }
 
 #if GFX_VERx10 >= 75
-void genX(CmdBeginConditionalRenderingEXT)(
-   VkCommandBuffer                             commandBuffer,
-   const VkConditionalRenderingBeginInfoEXT*   pConditionalRenderingBegin)
+void
+genX(CmdBeginConditionalRenderingEXT)(
+   VkCommandBuffer commandBuffer,
+   const VkConditionalRenderingBeginInfoEXT *pConditionalRenderingBegin)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, buffer, pConditionalRenderingBegin->buffer);
@@ -5773,19 +5855,19 @@ void genX(CmdBeginConditionalRenderingEXT)(
     *
     * So it's perfectly fine to read a value from the buffer once.
     */
-   struct mi_value value =  mi_mem32(value_address);
+   struct mi_value value = mi_mem32(value_address);
 
    /* Precompute predicate result, it is necessary to support secondary
     * command buffers since it is unknown if conditional rendering is
     * inverted when populating them.
     */
    mi_store(&b, mi_reg64(ANV_PREDICATE_RESULT_REG),
-                isInverted ? mi_uge(&b, mi_imm(0), value) :
-                             mi_ult(&b, mi_imm(0), value));
+            isInverted ? mi_uge(&b, mi_imm(0), value) : mi_ult(&b, mi_imm(0), value));
 }
 
-void genX(CmdEndConditionalRenderingEXT)(
-	VkCommandBuffer                             commandBuffer)
+void
+genX(CmdEndConditionalRenderingEXT)(
+   VkCommandBuffer commandBuffer)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    struct anv_cmd_state *cmd_state = &cmd_buffer->state;
@@ -5797,16 +5879,17 @@ void genX(CmdEndConditionalRenderingEXT)(
 /* Set of stage bits for which are pipelined, i.e. they get queued
  * by the command streamer for later execution.
  */
-#define ANV_PIPELINE_STAGE_PIPELINED_BITS \
-   ~(VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT | \
+#define ANV_PIPELINE_STAGE_PIPELINED_BITS    \
+   ~(VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT |   \
      VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | \
-     VK_PIPELINE_STAGE_2_HOST_BIT | \
+     VK_PIPELINE_STAGE_2_HOST_BIT |          \
      VK_PIPELINE_STAGE_2_CONDITIONAL_RENDERING_BIT_EXT)
 
-void genX(CmdSetEvent2)(
-    VkCommandBuffer                             commandBuffer,
-    VkEvent                                     _event,
-    const VkDependencyInfo*                     pDependencyInfo)
+void
+genX(CmdSetEvent2)(
+   VkCommandBuffer commandBuffer,
+   VkEvent _event,
+   const VkDependencyInfo *pDependencyInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_event, event, _event);
@@ -5823,27 +5906,28 @@ void genX(CmdSetEvent2)(
    cmd_buffer->state.pending_pipe_bits |= ANV_PIPE_POST_SYNC_BIT;
    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
       if (src_stages & ANV_PIPELINE_STAGE_PIPELINED_BITS) {
          pc.StallAtPixelScoreboard = true;
          pc.CommandStreamerStallEnable = true;
       }
 
-      pc.DestinationAddressType  = DAT_PPGTT,
-      pc.PostSyncOperation       = WriteImmediateData,
-      pc.Address = (struct anv_address) {
+      pc.DestinationAddressType = DAT_PPGTT,
+      pc.PostSyncOperation = WriteImmediateData,
+      pc.Address = (struct anv_address){
          cmd_buffer->device->dynamic_state_pool.block_pool.bo,
-         event->state.offset
-      };
-      pc.ImmediateData           = VK_EVENT_SET;
+         event->state.offset};
+      pc.ImmediateData = VK_EVENT_SET;
       anv_debug_dump_pc(pc);
    }
 }
 
-void genX(CmdResetEvent2)(
-    VkCommandBuffer                             commandBuffer,
-    VkEvent                                     _event,
-    VkPipelineStageFlags2                       stageMask)
+void
+genX(CmdResetEvent2)(
+   VkCommandBuffer commandBuffer,
+   VkEvent _event,
+   VkPipelineStageFlags2 stageMask)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_event, event, _event);
@@ -5851,28 +5935,29 @@ void genX(CmdResetEvent2)(
    cmd_buffer->state.pending_pipe_bits |= ANV_PIPE_POST_SYNC_BIT;
    genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
 
-   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc) {
+   anv_batch_emit(&cmd_buffer->batch, GENX(PIPE_CONTROL), pc)
+   {
       if (stageMask & ANV_PIPELINE_STAGE_PIPELINED_BITS) {
          pc.StallAtPixelScoreboard = true;
          pc.CommandStreamerStallEnable = true;
       }
 
-      pc.DestinationAddressType  = DAT_PPGTT;
-      pc.PostSyncOperation       = WriteImmediateData;
-      pc.Address = (struct anv_address) {
+      pc.DestinationAddressType = DAT_PPGTT;
+      pc.PostSyncOperation = WriteImmediateData;
+      pc.Address = (struct anv_address){
          cmd_buffer->device->dynamic_state_pool.block_pool.bo,
-         event->state.offset
-      };
-      pc.ImmediateData           = VK_EVENT_RESET;
+         event->state.offset};
+      pc.ImmediateData = VK_EVENT_RESET;
       anv_debug_dump_pc(pc);
    }
 }
 
-void genX(CmdWaitEvents2)(
-    VkCommandBuffer                             commandBuffer,
-    uint32_t                                    eventCount,
-    const VkEvent*                              pEvents,
-    const VkDependencyInfo*                     pDependencyInfos)
+void
+genX(CmdWaitEvents2)(
+   VkCommandBuffer commandBuffer,
+   uint32_t eventCount,
+   const VkEvent *pEvents,
+   const VkDependencyInfo *pDependencyInfos)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
@@ -5880,14 +5965,14 @@ void genX(CmdWaitEvents2)(
    for (uint32_t i = 0; i < eventCount; i++) {
       ANV_FROM_HANDLE(anv_event, event, pEvents[i]);
 
-      anv_batch_emit(&cmd_buffer->batch, GENX(MI_SEMAPHORE_WAIT), sem) {
-         sem.WaitMode            = PollingMode,
-         sem.CompareOperation    = COMPARE_SAD_EQUAL_SDD,
-         sem.SemaphoreDataDword  = VK_EVENT_SET,
-         sem.SemaphoreAddress = (struct anv_address) {
+      anv_batch_emit(&cmd_buffer->batch, GENX(MI_SEMAPHORE_WAIT), sem)
+      {
+         sem.WaitMode = PollingMode,
+         sem.CompareOperation = COMPARE_SAD_EQUAL_SDD,
+         sem.SemaphoreDataDword = VK_EVENT_SET,
+         sem.SemaphoreAddress = (struct anv_address){
             cmd_buffer->device->dynamic_state_pool.block_pool.bo,
-            event->state.offset
-         };
+            event->state.offset};
       }
    }
 #else
@@ -5897,7 +5982,8 @@ void genX(CmdWaitEvents2)(
    cmd_buffer_barrier(cmd_buffer, pDependencyInfos, "wait event");
 }
 
-static uint32_t vk_to_intel_index_type(VkIndexType type)
+static uint32_t
+vk_to_intel_index_type(VkIndexType type)
 {
    switch (type) {
    case VK_INDEX_TYPE_UINT8_EXT:
@@ -5911,12 +5997,13 @@ static uint32_t vk_to_intel_index_type(VkIndexType type)
    }
 }
 
-void genX(CmdBindIndexBuffer2KHR)(
-    VkCommandBuffer                             commandBuffer,
-    VkBuffer                                    _buffer,
-    VkDeviceSize                                offset,
-	 VkDeviceSize                                size,
-    VkIndexType                                 indexType)
+void
+genX(CmdBindIndexBuffer2KHR)(
+   VkCommandBuffer commandBuffer,
+   VkBuffer _buffer,
+   VkDeviceSize offset,
+   VkDeviceSize size,
+   VkIndexType indexType)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
    ANV_FROM_HANDLE(anv_buffer, buffer, _buffer);
@@ -5929,15 +6016,17 @@ void genX(CmdBindIndexBuffer2KHR)(
    cmd_buffer->state.gfx.dirty |= ANV_CMD_DIRTY_INDEX_BUFFER;
 }
 
-VkResult genX(CmdSetPerformanceOverrideINTEL)(
-    VkCommandBuffer                             commandBuffer,
-    const VkPerformanceOverrideInfoINTEL*       pOverrideInfo)
+VkResult
+genX(CmdSetPerformanceOverrideINTEL)(
+   VkCommandBuffer commandBuffer,
+   const VkPerformanceOverrideInfoINTEL *pOverrideInfo)
 {
    ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
 
    switch (pOverrideInfo->type) {
    case VK_PERFORMANCE_OVERRIDE_TYPE_NULL_HARDWARE_INTEL: {
-      anv_batch_write_reg(&cmd_buffer->batch, GENX(INSTPM), instpm) {
+      anv_batch_write_reg(&cmd_buffer->batch, GENX(INSTPM), instpm)
+      {
          instpm._3DRenderingInstructionDisable = pOverrideInfo->enable;
          instpm.MediaInstructionDisable = pOverrideInfo->enable;
          instpm._3DRenderingInstructionDisableMask = true;
@@ -5951,7 +6040,7 @@ VkResult genX(CmdSetPerformanceOverrideINTEL)(
          /* FLUSH ALL THE THINGS! As requested by the MDAPI team. */
          anv_add_pending_pipe_bits(cmd_buffer,
                                    ANV_PIPE_FLUSH_BITS |
-                                   ANV_PIPE_INVALIDATE_BITS,
+                                      ANV_PIPE_INVALIDATE_BITS,
                                    "perf counter isolation");
          genX(cmd_buffer_apply_pipe_flushes)(cmd_buffer);
       }
@@ -5964,9 +6053,10 @@ VkResult genX(CmdSetPerformanceOverrideINTEL)(
    return VK_SUCCESS;
 }
 
-VkResult genX(CmdSetPerformanceStreamMarkerINTEL)(
-    VkCommandBuffer                             commandBuffer,
-    const VkPerformanceStreamMarkerInfoINTEL*   pMarkerInfo)
+VkResult
+genX(CmdSetPerformanceStreamMarkerINTEL)(
+   VkCommandBuffer commandBuffer,
+   const VkPerformanceStreamMarkerInfoINTEL *pMarkerInfo)
 {
    /* TODO: Waiting on the register to write, might depend on generation. */
 
@@ -5975,10 +6065,12 @@ VkResult genX(CmdSetPerformanceStreamMarkerINTEL)(
 
 #define TIMESTAMP 0x2358
 
-void genX(cmd_emit_timestamp)(struct anv_batch *batch,
-                              struct anv_device *device,
-                              struct anv_address addr,
-                              enum anv_timestamp_capture_type type) {
+void
+genX(cmd_emit_timestamp)(struct anv_batch *batch,
+                         struct anv_device *device,
+                         struct anv_address addr,
+                         enum anv_timestamp_capture_type type)
+{
    switch (type) {
    case ANV_TIMESTAMP_CAPTURE_TOP_OF_PIPE: {
       struct mi_builder b;
@@ -5988,18 +6080,20 @@ void genX(cmd_emit_timestamp)(struct anv_batch *batch,
    }
 
    case ANV_TIMESTAMP_CAPTURE_END_OF_PIPE:
-      anv_batch_emit(batch, GENX(PIPE_CONTROL), pc) {
-         pc.PostSyncOperation   = WriteTimestamp;
-         pc.Address             = addr;
+      anv_batch_emit(batch, GENX(PIPE_CONTROL), pc)
+      {
+         pc.PostSyncOperation = WriteTimestamp;
+         pc.Address = addr;
          anv_debug_dump_pc(pc);
       }
       break;
 
    case ANV_TIMESTAMP_CAPTURE_AT_CS_STALL:
-      anv_batch_emit(batch, GENX(PIPE_CONTROL), pc) {
+      anv_batch_emit(batch, GENX(PIPE_CONTROL), pc)
+      {
          pc.CommandStreamerStallEnable = true;
-         pc.PostSyncOperation    = WriteTimestamp;
-         pc.Address              = addr;
+         pc.PostSyncOperation = WriteTimestamp;
+         pc.Address = addr;
          anv_debug_dump_pc(pc);
       }
       break;
@@ -6009,11 +6103,12 @@ void genX(cmd_emit_timestamp)(struct anv_batch *batch,
    }
 }
 
-void genX(cmd_capture_data)(struct anv_batch *batch,
-                            struct anv_device *device,
-                            struct anv_address dst_addr,
-                            struct anv_address src_addr,
-                            uint32_t size_B)
+void
+genX(cmd_capture_data)(struct anv_batch *batch,
+                       struct anv_device *device,
+                       struct anv_address dst_addr,
+                       struct anv_address src_addr,
+                       uint32_t size_B)
 {
    struct mi_builder b;
    mi_builder_init(&b, device->info, batch);

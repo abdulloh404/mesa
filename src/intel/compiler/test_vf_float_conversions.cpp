@@ -28,11 +28,13 @@
 class vf_float_conversion_test : public ::testing::Test {
    virtual void SetUp();
 
-public:
+ public:
    float vf_to_float[128];
 };
 
-void vf_float_conversion_test::SetUp() {
+void
+vf_float_conversion_test::SetUp()
+{
    /* 0 is special cased. */
    vf_to_float[0] = 0.0;
 

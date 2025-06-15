@@ -50,7 +50,7 @@ pop_stack(exec_list *list)
 static exec_node *
 link(void *mem_ctx, elk_bblock_t *block, enum bblock_link_kind kind)
 {
-   elk_bblock_link *l = new(mem_ctx) elk_bblock_link(block, kind);
+   elk_bblock_link *l = new (mem_ctx) elk_bblock_link(block, kind);
    return &l->link;
 }
 
@@ -63,8 +63,8 @@ push_stack(exec_list *list, void *mem_ctx, elk_bblock_t *block)
    list->push_tail(link(mem_ctx, block, bblock_link_logical));
 }
 
-elk_bblock_t::elk_bblock_t(elk_cfg_t *cfg) :
-   cfg(cfg), start_ip(0), end_ip(0), end_ip_delta(0), num(0)
+elk_bblock_t::elk_bblock_t(elk_cfg_t *cfg)
+    : cfg(cfg), start_ip(0), end_ip(0), end_ip_delta(0), num(0)
 {
    instructions.make_empty();
    parents.make_empty();
@@ -73,7 +73,7 @@ elk_bblock_t::elk_bblock_t(elk_cfg_t *cfg) :
 
 void
 elk_bblock_t::add_successor(void *mem_ctx, elk_bblock_t *successor,
-                        enum bblock_link_kind kind)
+                            enum bblock_link_kind kind)
 {
    successor->parents.push_tail(::link(mem_ctx, this, kind));
    children.push_tail(::link(mem_ctx, successor, kind));
@@ -81,7 +81,7 @@ elk_bblock_t::add_successor(void *mem_ctx, elk_bblock_t *successor,
 
 bool
 elk_bblock_t::is_predecessor_of(const elk_bblock_t *block,
-                            enum bblock_link_kind kind) const
+                                enum bblock_link_kind kind) const
 {
    foreach_list_typed_safe (elk_bblock_link, parent, link, &block->parents) {
       if (parent->block == this && parent->kind <= kind) {
@@ -94,7 +94,7 @@ elk_bblock_t::is_predecessor_of(const elk_bblock_t *block,
 
 bool
 elk_bblock_t::is_successor_of(const elk_bblock_t *block,
-                          enum bblock_link_kind kind) const
+                              enum bblock_link_kind kind) const
 {
    foreach_list_typed_safe (elk_bblock_link, child, link, &block->children) {
       if (child->block == this && child->kind <= kind) {
@@ -160,7 +160,7 @@ elk_bblock_t::dump(FILE *file) const
    const elk_backend_shader *s = this->cfg->s;
 
    int ip = this->start_ip;
-   foreach_inst_in_block(elk_backend_instruction, inst, this) {
+   foreach_inst_in_block (elk_backend_instruction, inst, this) {
       fprintf(file, "%5d: ", ip);
       s->dump_instruction(inst, file);
       ip++;
@@ -173,11 +173,11 @@ elk_bblock_t::unlink_list(exec_list *list)
    assert(list == &parents || list == &children);
    const bool remove_parent = list == &children;
 
-   foreach_list_typed_safe(elk_bblock_link, link, link, list) {
+   foreach_list_typed_safe (elk_bblock_link, link, link, list) {
       /* Also break the links from the other block back to this block. */
       exec_list *sub_list = remove_parent ? &link->block->parents : &link->block->children;
 
-      foreach_list_typed_safe(elk_bblock_link, sub_link, link, sub_list) {
+      foreach_list_typed_safe (elk_bblock_link, sub_link, link, sub_list) {
          if (sub_link->block == this) {
             sub_link->link.remove();
             ralloc_free(sub_link);
@@ -189,8 +189,8 @@ elk_bblock_t::unlink_list(exec_list *list)
    }
 }
 
-elk_cfg_t::elk_cfg_t(const elk_backend_shader *s, exec_list *instructions) :
-   s(s)
+elk_cfg_t::elk_cfg_t(const elk_backend_shader *s, exec_list *instructions)
+    : s(s)
 {
    mem_ctx = ralloc_context(NULL);
    block_list.make_empty();
@@ -210,7 +210,7 @@ elk_cfg_t::elk_cfg_t(const elk_backend_shader *s, exec_list *instructions) :
 
    set_next_block(&cur, entry, ip);
 
-   foreach_in_list_safe(elk_backend_instruction, inst, instructions) {
+   foreach_in_list_safe (elk_backend_instruction, inst, instructions) {
       /* set_next_block wants the post-incremented ip */
       ip++;
 
@@ -220,36 +220,36 @@ elk_cfg_t::elk_cfg_t(const elk_backend_shader *s, exec_list *instructions) :
       case ELK_OPCODE_IF:
          cur->instructions.push_tail(inst);
 
-	 /* Push our information onto a stack so we can recover from
-	  * nested ifs.
-	  */
+         /* Push our information onto a stack so we can recover from
+          * nested ifs.
+          */
          push_stack(&if_stack, mem_ctx, cur_if);
          push_stack(&else_stack, mem_ctx, cur_else);
 
-	 cur_if = cur;
-	 cur_else = NULL;
+         cur_if = cur;
+         cur_else = NULL;
 
-	 /* Set up our immediately following block, full of "then"
-	  * instructions.
-	  */
-	 next = new_block();
+         /* Set up our immediately following block, full of "then"
+          * instructions.
+          */
+         next = new_block();
          cur_if->add_successor(mem_ctx, next, bblock_link_logical);
 
-	 set_next_block(&cur, next, ip);
-	 break;
+         set_next_block(&cur, next, ip);
+         break;
 
       case ELK_OPCODE_ELSE:
          cur->instructions.push_tail(inst);
 
          cur_else = cur;
 
-	 next = new_block();
+         next = new_block();
          assert(cur_if != NULL);
          cur_if->add_successor(mem_ctx, next, bblock_link_logical);
          cur_else->add_successor(mem_ctx, next, bblock_link_physical);
 
-	 set_next_block(&cur, next, ip);
-	 break;
+         set_next_block(&cur, next, ip);
+         break;
 
       case ELK_OPCODE_ENDIF: {
          elk_bblock_t *cur_endif;
@@ -277,22 +277,22 @@ elk_cfg_t::elk_cfg_t(const elk_backend_shader *s, exec_list *instructions) :
          assert(cur_if->end()->opcode == ELK_OPCODE_IF);
          assert(!cur_else || cur_else->end()->opcode == ELK_OPCODE_ELSE);
 
-	 /* Pop the stack so we're in the previous if/else/endif */
-	 cur_if = pop_stack(&if_stack);
-	 cur_else = pop_stack(&else_stack);
-	 break;
+         /* Pop the stack so we're in the previous if/else/endif */
+         cur_if = pop_stack(&if_stack);
+         cur_else = pop_stack(&else_stack);
+         break;
       }
       case ELK_OPCODE_DO:
-	 /* Push our information onto a stack so we can recover from
-	  * nested loops.
-	  */
+         /* Push our information onto a stack so we can recover from
+          * nested loops.
+          */
          push_stack(&do_stack, mem_ctx, cur_do);
          push_stack(&while_stack, mem_ctx, cur_while);
 
-	 /* Set up the block just after the while.  Don't know when exactly
-	  * it will start, yet.
-	  */
-	 cur_while = new_block();
+         /* Set up the block just after the while.  Don't know when exactly
+          * it will start, yet.
+          */
+         cur_while = new_block();
 
          if (cur->instructions.is_empty()) {
             /* New block was just created; use it. */
@@ -337,7 +337,7 @@ elk_cfg_t::elk_cfg_t(const elk_backend_shader *s, exec_list *instructions) :
          cur->add_successor(mem_ctx, next, bblock_link_logical);
          cur->add_successor(mem_ctx, cur_while, bblock_link_physical);
          set_next_block(&cur, next, ip);
-	 break;
+         break;
 
       case ELK_OPCODE_CONTINUE:
          cur->instructions.push_tail(inst);
@@ -358,14 +358,14 @@ elk_cfg_t::elk_cfg_t(const elk_backend_shader *s, exec_list *instructions) :
          assert(cur_do != NULL);
          cur->add_successor(mem_ctx, cur_do->next(), bblock_link_logical);
 
-	 next = new_block();
-	 if (inst->predicate)
+         next = new_block();
+         if (inst->predicate)
             cur->add_successor(mem_ctx, next, bblock_link_logical);
          else
             cur->add_successor(mem_ctx, next, bblock_link_physical);
 
-	 set_next_block(&cur, next, ip);
-	 break;
+         set_next_block(&cur, next, ip);
+         break;
 
       case ELK_OPCODE_BREAK:
          cur->instructions.push_tail(inst);
@@ -384,14 +384,14 @@ elk_cfg_t::elk_cfg_t(const elk_backend_shader *s, exec_list *instructions) :
          cur->add_successor(mem_ctx, cur_do, bblock_link_physical);
          cur->add_successor(mem_ctx, cur_while, bblock_link_logical);
 
-	 next = new_block();
-	 if (inst->predicate)
+         next = new_block();
+         if (inst->predicate)
             cur->add_successor(mem_ctx, next, bblock_link_logical);
          else
             cur->add_successor(mem_ctx, next, bblock_link_physical);
 
-	 set_next_block(&cur, next, ip);
-	 break;
+         set_next_block(&cur, next, ip);
+         break;
 
       case ELK_OPCODE_WHILE:
          cur->instructions.push_tail(inst);
@@ -413,16 +413,16 @@ elk_cfg_t::elk_cfg_t(const elk_backend_shader *s, exec_list *instructions) :
             cur->add_successor(mem_ctx, cur_do->next(), bblock_link_logical);
          }
 
-	 set_next_block(&cur, cur_while, ip);
+         set_next_block(&cur, cur_while, ip);
 
-	 /* Pop the stack so we're in the previous loop */
-	 cur_do = pop_stack(&do_stack);
-	 cur_while = pop_stack(&while_stack);
-	 break;
+         /* Pop the stack so we're in the previous loop */
+         cur_do = pop_stack(&do_stack);
+         cur_while = pop_stack(&while_stack);
+         break;
 
       default:
          cur->instructions.push_tail(inst);
-	 break;
+         break;
       }
    }
 
@@ -548,7 +548,7 @@ elk_cfg_t::remove_block(elk_bblock_t *block)
 elk_bblock_t *
 elk_cfg_t::new_block()
 {
-   elk_bblock_t *block = new(mem_ctx) elk_bblock_t(this);
+   elk_bblock_t *block = new (mem_ctx) elk_bblock_t(this);
 
    return block;
 }
@@ -591,18 +591,17 @@ compare_link_desc(const void *a, const void *b)
    const link_desc *la = (const link_desc *)a;
    const link_desc *lb = (const link_desc *)b;
 
-   return la->num < lb->num ? -1 :
-          la->num > lb->num ? +1 :
-          la->kind < lb->kind ? -1 :
-          la->kind > lb->kind ? +1 :
-          0;
+   return la->num < lb->num ? -1 : la->num > lb->num  ? +1
+                                : la->kind < lb->kind ? -1
+                                : la->kind > lb->kind ? +1
+                                                      : 0;
 }
 
 void
 sort_links(util_dynarray *scratch, exec_list *list)
 {
    util_dynarray_clear(scratch);
-   foreach_list_typed(elk_bblock_link, link, link, list) {
+   foreach_list_typed (elk_bblock_link, link, link, list) {
       link_desc l;
       l.kind = link->kind == bblock_link_logical ? '-' : '~';
       l.num = link->block->num;
@@ -633,7 +632,7 @@ elk_cfg_t::dump(FILE *file)
          fprintf(file, "START B%d IDOM(none)", block->num);
 
       sort_links(&scratch, &block->parents);
-      util_dynarray_foreach(&scratch, link_desc, l)
+      util_dynarray_foreach (&scratch, link_desc, l)
          fprintf(file, " <%cB%d", l->kind, l->num);
       fprintf(file, "\n");
 
@@ -642,7 +641,7 @@ elk_cfg_t::dump(FILE *file)
       fprintf(file, "END B%d", block->num);
 
       sort_links(&scratch, &block->children);
-      util_dynarray_foreach(&scratch, link_desc, l)
+      util_dynarray_foreach (&scratch, link_desc, l)
          fprintf(file, " %c>B%d", l->kind, l->num);
       fprintf(file, "\n");
    }
@@ -658,9 +657,9 @@ elk_cfg_t::dump(FILE *file)
  * (less than 1000 nodes) that this algorithm is significantly faster than
  * others like Lengauer-Tarjan.
  */
-idom_tree::idom_tree(const elk_backend_shader *s) :
-   num_parents(s->cfg->num_blocks),
-   parents(new elk_bblock_t *[num_parents]())
+idom_tree::idom_tree(const elk_backend_shader *s)
+    : num_parents(s->cfg->num_blocks),
+      parents(new elk_bblock_t *[num_parents]())
 {
    bool changed;
 
@@ -669,15 +668,14 @@ idom_tree::idom_tree(const elk_backend_shader *s) :
    do {
       changed = false;
 
-      foreach_block(block, s->cfg) {
+      foreach_block (block, s->cfg) {
          if (block->num == 0)
             continue;
 
          elk_bblock_t *new_idom = NULL;
-         foreach_list_typed(elk_bblock_link, parent_link, link, &block->parents) {
+         foreach_list_typed (elk_bblock_link, parent_link, link, &block->parents) {
             if (parent(parent_link->block)) {
-               new_idom = (new_idom ? intersect(new_idom, parent_link->block) :
-                           parent_link->block);
+               new_idom = (new_idom ? intersect(new_idom, parent_link->block) : parent_link->block);
             }
          }
 
@@ -734,28 +732,28 @@ elk_cfg_t::dump_cfg()
    printf("}\n");
 }
 
-#define cfgv_assert(assertion)                                          \
-   {                                                                    \
-      if (!(assertion)) {                                               \
+#define cfgv_assert(assertion)                                                    \
+   {                                                                              \
+      if (!(assertion)) {                                                         \
          fprintf(stderr, "ASSERT: CFG validation in %s failed!\n", stage_abbrev); \
-         fprintf(stderr, "%s:%d: '%s' failed\n", __FILE__, __LINE__, #assertion);  \
-         abort();                                                       \
-      }                                                                 \
+         fprintf(stderr, "%s:%d: '%s' failed\n", __FILE__, __LINE__, #assertion); \
+         abort();                                                                 \
+      }                                                                           \
    }
 
 #ifndef NDEBUG
 void
 elk_cfg_t::validate(const char *stage_abbrev)
 {
-   foreach_block(block, this) {
-      foreach_list_typed(elk_bblock_link, successor, link, &block->children) {
+   foreach_block (block, this) {
+      foreach_list_typed (elk_bblock_link, successor, link, &block->children) {
          /* Each successor of a block must have one predecessor link back to
           * the block.
           */
          bool successor_links_back_to_predecessor = false;
          elk_bblock_t *succ_block = successor->block;
 
-         foreach_list_typed(elk_bblock_link, predecessor, link, &succ_block->parents) {
+         foreach_list_typed (elk_bblock_link, predecessor, link, &succ_block->parents) {
             if (predecessor->block == block) {
                cfgv_assert(!successor_links_back_to_predecessor);
                cfgv_assert(successor->kind == predecessor->kind);
@@ -768,20 +766,20 @@ elk_cfg_t::validate(const char *stage_abbrev)
          /* Each successor block must appear only once in the list of
           * successors.
           */
-         foreach_list_typed_from(elk_bblock_link, later_successor, link,
-                                 &block->children, successor->link.next) {
+         foreach_list_typed_from (elk_bblock_link, later_successor, link,
+                                  &block->children, successor->link.next) {
             cfgv_assert(successor->block != later_successor->block);
          }
       }
 
-      foreach_list_typed(elk_bblock_link, predecessor, link, &block->parents) {
+      foreach_list_typed (elk_bblock_link, predecessor, link, &block->parents) {
          /* Each predecessor of a block must have one successor link back to
           * the block.
           */
          bool predecessor_links_back_to_successor = false;
          elk_bblock_t *pred_block = predecessor->block;
 
-         foreach_list_typed(elk_bblock_link, successor, link, &pred_block->children) {
+         foreach_list_typed (elk_bblock_link, successor, link, &pred_block->children) {
             if (successor->block == block) {
                cfgv_assert(!predecessor_links_back_to_successor);
                cfgv_assert(successor->kind == predecessor->kind);
@@ -794,8 +792,8 @@ elk_cfg_t::validate(const char *stage_abbrev)
          /* Each precessor block must appear only once in the list of
           * precessors.
           */
-         foreach_list_typed_from(elk_bblock_link, later_precessor, link,
-                                 &block->parents, predecessor->link.next) {
+         foreach_list_typed_from (elk_bblock_link, later_precessor, link,
+                                  &block->parents, predecessor->link.next) {
             cfgv_assert(predecessor->block != later_precessor->block);
          }
       }
@@ -815,7 +813,7 @@ elk_cfg_t::validate(const char *stage_abbrev)
          elk_bblock_t *physical_block = nullptr;
          elk_bblock_t *logical_block = nullptr;
 
-         foreach_list_typed(elk_bblock_link, child, link, &block->children) {
+         foreach_list_typed (elk_bblock_link, child, link, &block->children) {
             if (child->kind == bblock_link_physical) {
                cfgv_assert(physical_block == nullptr);
                physical_block = child->block;

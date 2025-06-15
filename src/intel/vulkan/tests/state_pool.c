@@ -30,12 +30,13 @@
 
 void state_pool_test(void);
 
-void state_pool_test(void)
+void
+state_pool_test(void)
 {
    const unsigned num_threads = 8;
    const unsigned states_per_thread = 1 << 10;
 
-   struct anv_physical_device physical_device = { };
+   struct anv_physical_device physical_device = {};
    struct anv_device device = {};
    struct anv_state_pool state_pool;
 
@@ -49,12 +50,12 @@ void state_pool_test(void)
    const uint32_t _1Gb = 1024 * 1024 * 1024;
    for (unsigned i = 0; i < num_runs; i++) {
       anv_state_pool_init(&state_pool, &device,
-                          &(struct anv_state_pool_params) {
-                             .name         = "test",
+                          &(struct anv_state_pool_params){
+                             .name = "test",
                              .base_address = 4096,
                              .start_offset = 0,
-                             .block_size   = 256,
-                             .max_size     = _1Gb,
+                             .block_size = 256,
+                             .max_size = _1Gb,
                           });
 
       /* Grab one so a zero offset is impossible */

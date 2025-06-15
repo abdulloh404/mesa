@@ -89,13 +89,13 @@ emit_quads_workaround(nir_builder *b, nir_block *block)
    nir_def *outer = load_output(b, 4, 1, 0);
 
    nir_def *any_greater_than_1 =
-       nir_ior(b, nir_bany(b, nir_fgt_imm(b, outer, 1.0f)),
-                  nir_bany(b, nir_fgt_imm(b, inner, 1.0f)));
+      nir_ior(b, nir_bany(b, nir_fgt_imm(b, outer, 1.0f)),
+              nir_bany(b, nir_fgt_imm(b, inner, 1.0f)));
 
    nir_push_if(b, any_greater_than_1);
 
    inner = nir_bcsel(b, nir_fle_imm(b, inner, 1.0f),
-                        nir_imm_float(b, 2.0f), inner);
+                     nir_imm_float(b, 2.0f), inner);
 
    nir_store_output(b, inner, nir_imm_int(b, 0),
                     .src_type = nir_type_uint32,
@@ -123,8 +123,8 @@ intel_nir_apply_tcs_quads_workaround(nir_shader *nir)
    nir_block *end_preds[num_end_preds];
    unsigned i = 0;
 
-   set_foreach(impl->end_block->predecessors, entry) {
-      end_preds[i++] = (nir_block *) entry->key;
+   set_foreach (impl->end_block->predecessors, entry) {
+      end_preds[i++] = (nir_block *)entry->key;
    }
 
    for (i = 0; i < num_end_preds; i++) {

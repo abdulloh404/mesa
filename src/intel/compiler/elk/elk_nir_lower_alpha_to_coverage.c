@@ -66,16 +66,15 @@ build_dither_mask(nir_builder *b, nir_def *color)
       nir_f2i32(b, nir_fmul_imm(b, nir_fsat(b, alpha), 16.0));
 
    nir_def *part_a =
-      nir_iand_imm(b, nir_ushr(b, nir_imm_int(b, 0xfea80),
-                                  nir_iand_imm(b, m, ~3)),
-                      0xf);
+      nir_iand_imm(b, nir_ushr(b, nir_imm_int(b, 0xfea80), nir_iand_imm(b, m, ~3)),
+                   0xf);
 
    nir_def *part_b = nir_iand_imm(b, m, 2);
    nir_def *part_c = nir_iand_imm(b, m, 1);
 
    return nir_ior(b, nir_imul_imm(b, part_a, 0x1111),
-                     nir_ior(b, nir_imul_imm(b, part_b, 0x0808),
-                                nir_imul_imm(b, part_c, 0x0100)));
+                  nir_ior(b, nir_imul_imm(b, part_b, 0x0808),
+                          nir_imul_imm(b, part_c, 0x0100)));
 }
 
 bool
@@ -98,8 +97,8 @@ elk_nir_lower_alpha_to_coverage(nir_shader *shader,
    nir_intrinsic_instr *color0_write = NULL;
    bool sample_mask_write_first = false;
 
-   nir_foreach_block(block, impl) {
-      nir_foreach_instr_safe(instr, block) {
+   nir_foreach_block (block, impl) {
+      nir_foreach_instr_safe (instr, block) {
          if (instr->type != nir_instr_type_intrinsic)
             continue;
 
@@ -117,7 +116,7 @@ elk_nir_lower_alpha_to_coverage(nir_shader *shader,
          /* See store_output in elk_fs_visitor::nir_emit_fs_intrinsic */
          const unsigned store_offset = nir_src_as_uint(intrin->src[1]);
          const unsigned driver_location = nir_intrinsic_base(intrin) +
-            SET_FIELD(store_offset, ELK_NIR_FRAG_OUTPUT_LOCATION);
+                                          SET_FIELD(store_offset, ELK_NIR_FRAG_OUTPUT_LOCATION);
 
          /* Extract the FRAG_RESULT */
          const unsigned location =

@@ -125,9 +125,8 @@ i965_asm_init(uint16_t pci_id)
    return devinfo;
 }
 
-
-
-int main(int argc, char **argv)
+int
+main(int argc, char **argv)
 {
    void *mem_ctx = ralloc_context(NULL);
    FILE *input_file = NULL;
@@ -140,13 +139,12 @@ int main(int argc, char **argv)
    int result = EXIT_FAILURE;
 
    const struct option brw_asm_opts[] = {
-      { "help",          no_argument,       (int *) &help,      true },
-      { "type",          required_argument, NULL,               't' },
-      { "gen",           required_argument, NULL,               'g' },
-      { "output",        required_argument, NULL,               'o' },
-      { "compact",       no_argument,       (int *) &compact,   true },
-      { NULL,            0,                 NULL,               0 }
-   };
+      {"help", no_argument, (int *)&help, true},
+      {"type", required_argument, NULL, 't'},
+      {"gen", required_argument, NULL, 'g'},
+      {"output", required_argument, NULL, 'o'},
+      {"compact", no_argument, (int *)&compact, true},
+      {NULL, 0, NULL, 0}};
 
    while ((c = getopt_long(argc, argv, ":t:g:o:h", brw_asm_opts, NULL)) != -1) {
       switch (c) {
@@ -154,7 +152,8 @@ int main(int argc, char **argv)
          const int id = intel_device_name_to_pci_device_id(optarg);
          if (id < 0) {
             fprintf(stderr, "can't parse gen: '%s', expected 3 letter "
-                            "platform name\n", optarg);
+                            "platform name\n",
+                    optarg);
             goto end;
          } else {
             pci_id = id;
@@ -241,10 +240,10 @@ int main(int argc, char **argv)
       bool compacted = false;
 
       if (compact && brw_eu_inst_cmpt_control(devinfo, insn)) {
-            offset += 8;
-            compacted = true;
+         offset += 8;
+         compacted = true;
       } else {
-            offset += 16;
+         offset += 16;
       }
 
       print_instruction(output, compacted, insn);

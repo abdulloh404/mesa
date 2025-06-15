@@ -21,18 +21,18 @@ enum elk_opcode {
    ELK_OPCODE_XOR,
    ELK_OPCODE_SHR,
    ELK_OPCODE_SHL,
-   ELK_OPCODE_DIM, /**< Gfx7.5 only */
+   ELK_OPCODE_DIM,  /**< Gfx7.5 only */
    ELK_OPCODE_SMOV, /**< Gfx8+ */
    ELK_OPCODE_ASR,
    ELK_OPCODE_CMP,
    ELK_OPCODE_CMPN,
-   ELK_OPCODE_CSEL, /**< Gfx8+ */
+   ELK_OPCODE_CSEL,    /**< Gfx8+ */
    ELK_OPCODE_F32TO16, /**< Gfx7 only */
    ELK_OPCODE_F16TO32, /**< Gfx7 only */
-   ELK_OPCODE_BFREV, /**< Gfx7+ */
-   ELK_OPCODE_BFE, /**< Gfx7+ */
-   ELK_OPCODE_BFI1, /**< Gfx7+ */
-   ELK_OPCODE_BFI2, /**< Gfx7+ */
+   ELK_OPCODE_BFREV,   /**< Gfx7+ */
+   ELK_OPCODE_BFE,     /**< Gfx7+ */
+   ELK_OPCODE_BFI1,    /**< Gfx7+ */
+   ELK_OPCODE_BFI2,    /**< Gfx7+ */
    ELK_OPCODE_JMPI,
    ELK_OPCODE_BRD, /**< Gfx7+ */
    ELK_OPCODE_IF,
@@ -40,7 +40,7 @@ enum elk_opcode {
    ELK_OPCODE_BRC, /**< Gfx7+ */
    ELK_OPCODE_ELSE,
    ELK_OPCODE_ENDIF,
-   ELK_OPCODE_DO, /**< Pre-Gfx6 */
+   ELK_OPCODE_DO,   /**< Pre-Gfx6 */
    ELK_OPCODE_CASE, /**< Gfx6 only */
    ELK_OPCODE_WHILE,
    ELK_OPCODE_BREAK,
@@ -48,13 +48,13 @@ enum elk_opcode {
    ELK_OPCODE_HALT,
    ELK_OPCODE_CALLA, /**< Gfx7.5+ */
    ELK_OPCODE_MSAVE, /**< Pre-Gfx6 */
-   ELK_OPCODE_CALL, /**< Gfx6+ */
+   ELK_OPCODE_CALL,  /**< Gfx6+ */
    ELK_OPCODE_MREST, /**< Pre-Gfx6 */
-   ELK_OPCODE_RET, /**< Gfx6+ */
-   ELK_OPCODE_PUSH, /**< Pre-Gfx6 */
-   ELK_OPCODE_FORK, /**< Gfx6 only */
-   ELK_OPCODE_GOTO, /**< Gfx8+ */
-   ELK_OPCODE_POP, /**< Pre-Gfx6 */
+   ELK_OPCODE_RET,   /**< Gfx6+ */
+   ELK_OPCODE_PUSH,  /**< Pre-Gfx6 */
+   ELK_OPCODE_FORK,  /**< Gfx6 only */
+   ELK_OPCODE_GOTO,  /**< Gfx8+ */
+   ELK_OPCODE_POP,   /**< Pre-Gfx6 */
    ELK_OPCODE_WAIT,
    ELK_OPCODE_SEND,
    ELK_OPCODE_SENDC,
@@ -70,8 +70,8 @@ enum elk_opcode {
    ELK_OPCODE_MAC,
    ELK_OPCODE_MACH,
    ELK_OPCODE_LZD,
-   ELK_OPCODE_FBH, /**< Gfx7+ */
-   ELK_OPCODE_FBL, /**< Gfx7+ */
+   ELK_OPCODE_FBH,  /**< Gfx7+ */
+   ELK_OPCODE_FBL,  /**< Gfx7+ */
    ELK_OPCODE_CBIT, /**< Gfx7+ */
    ELK_OPCODE_ADDC, /**< Gfx7+ */
    ELK_OPCODE_SUBB, /**< Gfx7+ */
@@ -82,10 +82,10 @@ enum elk_opcode {
    ELK_OPCODE_DP3,
    ELK_OPCODE_DP2,
    ELK_OPCODE_LINE,
-   ELK_OPCODE_PLN, /**< G45+ */
-   ELK_OPCODE_MAD, /**< Gfx6+ */
-   ELK_OPCODE_LRP, /**< Gfx6+ */
-   ELK_OPCODE_MADM, /**< Gfx8+ */
+   ELK_OPCODE_PLN,   /**< G45+ */
+   ELK_OPCODE_MAD,   /**< Gfx6+ */
+   ELK_OPCODE_LRP,   /**< Gfx6+ */
+   ELK_OPCODE_MADM,  /**< Gfx8+ */
    ELK_OPCODE_NENOP, /**< G45 only */
    ELK_OPCODE_NOP,
 
@@ -601,7 +601,6 @@ enum elk_opcode {
 
    ELK_SHADER_OPCODE_READ_SR_REG,
 };
-
 
 #ifdef __cplusplus
 }

@@ -91,7 +91,7 @@ opt_saturate_propagation_local(brw_shader &s,
 {
    bool progress = false;
 
-   foreach_inst_in_block(brw_inst, inst, block) {
+   foreach_inst_in_block (brw_inst, inst, block) {
       if (inst->opcode != BRW_OPCODE_MOV ||
           !inst->saturate ||
           inst->dst.file != VGRF ||

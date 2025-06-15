@@ -43,15 +43,14 @@ get_format_info(enum isl_format fmt)
 {
    const struct isl_format_layout *fmtl = isl_format_get_layout(fmt);
 
-   return (struct format_info) {
+   return (struct format_info){
       .fmtl = fmtl,
       .chans = isl_format_get_num_channels(fmt),
       .bits = {
          fmtl->channels.r.bits,
          fmtl->channels.g.bits,
          fmtl->channels.b.bits,
-         fmtl->channels.a.bits
-      },
+         fmtl->channels.a.bits},
    };
 }
 
@@ -197,7 +196,7 @@ convert_color_for_load_format(nir_builder *b,
 
       conversions[compiler->num_lowered_storage_formats - f - 1] =
          nir_if_phi(b, conversions[compiler->num_lowered_storage_formats - f - 1],
-                       conversions[compiler->num_lowered_storage_formats - f]);
+                    conversions[compiler->num_lowered_storage_formats - f]);
    }
 
    return conversions[0];
@@ -407,8 +406,8 @@ lower_image_store_instr(nir_builder *b,
    b->cursor = nir_before_instr(&intrin->instr);
 
    nir_def *color = convert_color_for_store(b, devinfo,
-                                                intrin->src[3].ssa,
-                                                image_fmt, lower_fmt);
+                                            intrin->src[3].ssa,
+                                            image_fmt, lower_fmt);
    intrin->num_components = isl_format_get_num_channels(lower_fmt);
    nir_src_rewrite(&intrin->src[3], color);
 
@@ -441,7 +440,7 @@ brw_nir_lower_storage_image_instr(nir_builder *b,
          }
       }
       return false;
-      }
+   }
 
    case nir_intrinsic_image_deref_sparse_load: {
       nir_deref_instr *deref = nir_src_as_deref(intrin->src[0]);

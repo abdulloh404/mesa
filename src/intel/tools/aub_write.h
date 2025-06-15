@@ -38,7 +38,7 @@ extern "C" {
 #endif
 
 static inline void PRINTFLIKE(2, 3) NORETURN
-_fail(const char *prefix, const char *format, ...)
+   _fail(const char *prefix, const char *format, ...)
 {
    va_list args;
 
@@ -51,10 +51,11 @@ _fail(const char *prefix, const char *format, ...)
    abort();
 }
 
-#define _fail_if(cond, prefix, ...) do { \
-   if (cond) \
-      _fail(prefix, __VA_ARGS__); \
-} while (0)
+#define _fail_if(cond, prefix, ...)  \
+   do {                              \
+      if (cond)                      \
+         _fail(prefix, __VA_ARGS__); \
+   } while (0)
 
 #define MAX_CONTEXT_COUNT 64
 
@@ -105,7 +106,8 @@ struct aub_file {
 void aub_file_init(struct aub_file *aub, FILE *file, FILE *debug, uint16_t pci_id, const char *app_name);
 void aub_file_finish(struct aub_file *aub);
 
-static inline bool aub_use_execlists(const struct aub_file *aub)
+static inline bool
+aub_use_execlists(const struct aub_file *aub)
 {
    return aub->devinfo.ver >= 8;
 }

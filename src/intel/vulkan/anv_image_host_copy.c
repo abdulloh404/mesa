@@ -15,7 +15,7 @@ vk_offset3d_to_el(enum isl_format format, VkOffset3D offset)
 {
    const struct isl_format_layout *fmt_layout =
       isl_format_get_layout(format);
-   return (VkOffset3D) {
+   return (VkOffset3D){
       .x = offset.x / fmt_layout->bw,
       .y = offset.y / fmt_layout->bh,
       .z = offset.z / fmt_layout->bd,
@@ -27,10 +27,10 @@ vk_extent3d_to_el(enum isl_format format, VkExtent3D extent)
 {
    const struct isl_format_layout *fmt_layout =
       isl_format_get_layout(format);
-   return (VkExtent3D) {
-      .width  = DIV_ROUND_UP(extent.width,  fmt_layout->bw),
+   return (VkExtent3D){
+      .width = DIV_ROUND_UP(extent.width, fmt_layout->bw),
       .height = DIV_ROUND_UP(extent.height, fmt_layout->bh),
-      .depth  = DIV_ROUND_UP(extent.depth,  fmt_layout->bd),
+      .depth = DIV_ROUND_UP(extent.depth, fmt_layout->bd),
    };
 }
 
@@ -64,7 +64,7 @@ tile_extents(const struct isl_surf *surf,
    const unsigned cpp = fmtl->bpb / 8;
 
    /* z contains offset->z */
-   assert (z >= offset_el->z);
+   assert(z >= offset_el->z);
 
    unsigned x0_el, y0_el;
    get_image_offset_el(surf, level, z, &x0_el, &y0_el);
@@ -155,10 +155,9 @@ anv_copy_image_memory(struct anv_device *device,
                                     false,
                                     surf->tiling,
 #if defined(USE_SSE41)
-                                    util_get_cpu_caps()->has_sse4_1 ?
-                                    ISL_MEMCPY_STREAMING_LOAD :
+                                    util_get_cpu_caps()->has_sse4_1 ? ISL_MEMCPY_STREAMING_LOAD :
 #endif
-                                    ISL_MEMCPY);
+                                                                    ISL_MEMCPY);
       }
    }
 
@@ -177,9 +176,7 @@ calc_mem_row_pitch_B(const struct isl_surf *surf,
       isl_format_get_layout(surf->format);
    const uint32_t bs = fmt_layout->bpb / 8;
 
-   return api_row_length_px != 0 ?
-      (bs * DIV_ROUND_UP(api_row_length_px, fmt_layout->bw)) :
-      (bs * DIV_ROUND_UP(extent_px->width, fmt_layout->bw));
+   return api_row_length_px != 0 ? (bs * DIV_ROUND_UP(api_row_length_px, fmt_layout->bw)) : (bs * DIV_ROUND_UP(extent_px->width, fmt_layout->bw));
 }
 
 static uint64_t
@@ -191,15 +188,13 @@ calc_mem_height_pitch_B(const struct isl_surf *surf,
    const struct isl_format_layout *fmt_layout =
       isl_format_get_layout(surf->format);
 
-   return api_height_px != 0 ?
-      (row_pitch_B * DIV_ROUND_UP(api_height_px, fmt_layout->bh)) :
-      (row_pitch_B * DIV_ROUND_UP(extent_px->height, fmt_layout->bh));
+   return api_height_px != 0 ? (row_pitch_B * DIV_ROUND_UP(api_height_px, fmt_layout->bh)) : (row_pitch_B * DIV_ROUND_UP(extent_px->height, fmt_layout->bh));
 }
 
 VkResult
 anv_CopyMemoryToImageEXT(
-    VkDevice                                    _device,
-    const VkCopyMemoryToImageInfoEXT*           pCopyMemoryToImageInfo)
+   VkDevice _device,
+   const VkCopyMemoryToImageInfoEXT *pCopyMemoryToImageInfo)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_image, image, pCopyMemoryToImageInfo->dstImage);
@@ -246,10 +241,11 @@ anv_CopyMemoryToImageEXT(
             if ((pCopyMemoryToImageInfo->flags &
                  VK_HOST_IMAGE_COPY_MEMCPY_EXT) &&
                 isl_surf_image_has_unique_tiles(surf,
-                   region->imageSubresource.mipLevel,
-                   region->imageOffset.z + z +
-                   region->imageSubresource.baseArrayLayer + a, 1,
-                   &start_tile_B, &end_tile_B)) {
+                                                region->imageSubresource.mipLevel,
+                                                region->imageOffset.z + z +
+                                                   region->imageSubresource.baseArrayLayer + a,
+                                                1,
+                                                &start_tile_B, &end_tile_B)) {
                memcpy(img_ptr + start_tile_B,
                       mem_ptr + mem_row_offset,
                       end_tile_B - start_tile_B);
@@ -275,8 +271,8 @@ anv_CopyMemoryToImageEXT(
 
 VkResult
 anv_CopyImageToMemoryEXT(
-    VkDevice                                    _device,
-    const VkCopyImageToMemoryInfoEXT*           pCopyImageToMemoryInfo)
+   VkDevice _device,
+   const VkCopyImageToMemoryInfoEXT *pCopyImageToMemoryInfo)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_image, image, pCopyImageToMemoryInfo->srcImage);
@@ -323,10 +319,11 @@ anv_CopyImageToMemoryEXT(
             if ((pCopyImageToMemoryInfo->flags &
                  VK_HOST_IMAGE_COPY_MEMCPY_EXT) &&
                 isl_surf_image_has_unique_tiles(surf,
-                   region->imageSubresource.mipLevel,
-                   region->imageOffset.z + z +
-                   region->imageSubresource.baseArrayLayer + a, 1,
-                   &start_tile_B, &end_tile_B)) {
+                                                region->imageSubresource.mipLevel,
+                                                region->imageOffset.z + z +
+                                                   region->imageSubresource.baseArrayLayer + a,
+                                                1,
+                                                &start_tile_B, &end_tile_B)) {
                memcpy(mem_ptr + mem_row_offset,
                       img_ptr + start_tile_B,
                       end_tile_B - start_tile_B);
@@ -352,8 +349,8 @@ anv_CopyImageToMemoryEXT(
 
 VkResult
 anv_CopyImageToImageEXT(
-    VkDevice                                    _device,
-    const VkCopyImageToImageInfoEXT*            pCopyImageToImageInfo)
+   VkDevice _device,
+   const VkCopyImageToImageInfoEXT *pCopyImageToImageInfo)
 {
    ANV_FROM_HANDLE(anv_device, device, _device);
    ANV_FROM_HANDLE(anv_image, src_image, pCopyImageToImageInfo->srcImage);
@@ -394,12 +391,12 @@ anv_CopyImageToImageEXT(
       uint32_t tile_width_B;
       uint32_t tile_width_el, tile_height_el;
       if (src_tile.phys_extent_B.w > dst_tile.phys_extent_B.w) {
-         tile_width_B   = src_tile.phys_extent_B.w;
-         tile_width_el  = src_tile.logical_extent_el.w;
+         tile_width_B = src_tile.phys_extent_B.w;
+         tile_width_el = src_tile.logical_extent_el.w;
          tile_height_el = src_tile.logical_extent_el.h;
       } else {
-         tile_width_B   = dst_tile.phys_extent_B.w;
-         tile_width_el  = dst_tile.logical_extent_el.w;
+         tile_width_B = dst_tile.phys_extent_B.w;
+         tile_width_el = dst_tile.logical_extent_el.w;
          tile_height_el = dst_tile.logical_extent_el.h;
       }
 
@@ -436,9 +433,9 @@ anv_CopyImageToImageEXT(
                      .y = dst_offset_el.y + y_el,
                   };
                   VkExtent3D extent = {
-                     .width  = MIN2(extent_el.width - x_el, tile_width_el),
+                     .width = MIN2(extent_el.width - x_el, tile_width_el),
                      .height = MIN2(extent_el.height - y_el, tile_height_el),
-                     .depth  = 1,
+                     .depth = 1,
                   };
 
                   anv_copy_image_memory(device, src_surf,
@@ -476,9 +473,9 @@ anv_CopyImageToImageEXT(
 
 VkResult
 anv_TransitionImageLayoutEXT(
-    VkDevice                                    device,
-    uint32_t                                    transitionCount,
-    const VkHostImageLayoutTransitionInfoEXT*   pTransitions)
+   VkDevice device,
+   uint32_t transitionCount,
+   const VkHostImageLayoutTransitionInfoEXT *pTransitions)
 {
    /* Our layout transitions are mostly about resolving the auxiliary surface
     * into the main surface. Since we disable the auxiliary surface, there is

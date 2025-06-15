@@ -62,11 +62,11 @@ anv_nir_compute_used_push_descriptors(nir_shader *shader,
       return 0;
 
    uint32_t used_push_bindings = 0;
-   nir_foreach_variable_with_modes(var, shader,
-                                   nir_var_uniform |
-                                   nir_var_image |
-                                   nir_var_mem_ubo |
-                                   nir_var_mem_ssbo) {
+   nir_foreach_variable_with_modes (var, shader,
+                                    nir_var_uniform |
+                                       nir_var_image |
+                                       nir_var_mem_ubo |
+                                       nir_var_mem_ssbo) {
       if (var->data.descriptor_set == push_set) {
          uint32_t desc_idx =
             push_set_layout->binding[var->data.binding].descriptor_index;
@@ -75,9 +75,9 @@ anv_nir_compute_used_push_descriptors(nir_shader *shader,
       }
    }
 
-   nir_foreach_function_impl(impl, shader) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, shader) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -116,9 +116,9 @@ anv_nir_loads_push_desc_buffer(nir_shader *nir,
    if (push_set_layout == NULL)
       return false;
 
-   nir_foreach_function_impl(impl, nir) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, nir) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -179,9 +179,9 @@ anv_nir_push_desc_ubo_fully_promoted(nir_shader *nir,
     * not a constant, we could not promote to push constant. Then check the
     * offset + size against the push ranges.
     */
-   nir_foreach_function_impl(impl, nir) {
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr(instr, block) {
+   nir_foreach_function_impl (impl, nir) {
+      nir_foreach_block (block, impl) {
+         nir_foreach_instr (instr, block) {
             if (instr->type != nir_instr_type_intrinsic)
                continue;
 
@@ -191,8 +191,7 @@ anv_nir_push_desc_ubo_fully_promoted(nir_shader *nir,
 
             /* Don't check the load_ubo from descriptor buffers */
             nir_intrinsic_instr *resource =
-               intrin->src[0].ssa->parent_instr->type == nir_instr_type_intrinsic ?
-               nir_instr_as_intrinsic(intrin->src[0].ssa->parent_instr) : NULL;
+               intrin->src[0].ssa->parent_instr->type == nir_instr_type_intrinsic ? nir_instr_as_intrinsic(intrin->src[0].ssa->parent_instr) : NULL;
             if (resource == NULL || resource->intrinsic != nir_intrinsic_resource_intel)
                continue;
 
@@ -236,7 +235,7 @@ anv_nir_push_desc_ubo_fully_promoted(nir_shader *nir,
             /* Check if the load was promoted to a push constant. */
             const unsigned load_offset = const_load_offset[0].u32;
             const int load_bytes = nir_intrinsic_dest_components(intrin) *
-               (intrin->def.bit_size / 8);
+                                   (intrin->def.bit_size / 8);
 
             bool promoted = false;
             for (unsigned i = 0; i < ARRAY_SIZE(bind_map->push_ranges); i++) {
@@ -244,8 +243,9 @@ anv_nir_push_desc_ubo_fully_promoted(nir_shader *nir,
                    bind_map->push_ranges[i].index == desc_idx &&
                    bind_map->push_ranges[i].start * 32 <= load_offset &&
                    (bind_map->push_ranges[i].start +
-                    bind_map->push_ranges[i].length) * 32 >=
-                   (load_offset + load_bytes)) {
+                    bind_map->push_ranges[i].length) *
+                         32 >=
+                      (load_offset + load_bytes)) {
                   promoted = true;
                   break;
                }

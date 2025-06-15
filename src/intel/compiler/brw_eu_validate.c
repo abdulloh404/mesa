@@ -131,7 +131,7 @@ contains(const struct string haystack, const struct string needle)
       if ((cond) && !CONTAINS(error_msg, error(msg))) { \
          CAT(error_msg, error(msg));                    \
       }                                                 \
-   } while(0)
+   } while (0)
 
 #define RETURN_ERROR(msg) RETURN_ERROR_IF(true, msg)
 #define RETURN_ERROR_IF(cond, msg)                      \
@@ -140,7 +140,7 @@ contains(const struct string haystack, const struct string needle)
          CAT(error_msg, error(msg));                    \
          return error_msg;                              \
       }                                                 \
-   } while(0)
+   } while (0)
 
 #define STRIDE(stride) (stride != 0 ? 1 << ((stride) - 1) : 0)
 #define WIDTH(width)   (1 << (width))
@@ -253,7 +253,7 @@ invalid_values(const struct brw_isa_info *isa, const brw_hw_decoded_inst *inst)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (devinfo->ver >= 12) {
       unsigned qtr_ctrl = brw_eu_inst_qtr_control(devinfo, inst->raw);
@@ -272,7 +272,7 @@ static struct string
 sources_not_null(const struct brw_isa_info *isa,
                  const brw_hw_decoded_inst *inst)
 {
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    /* Nothing to test. 3-src instructions can only have GRF sources, and
     * there's no bit to control the file.
@@ -320,20 +320,20 @@ send_restrictions(const struct brw_isa_info *isa,
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (inst_is_split_send(isa, inst)) {
       ERROR_IF(inst->src[1].file == ARF &&
-               inst->src[1].nr != BRW_ARF_NULL,
+                  inst->src[1].nr != BRW_ARF_NULL,
                "src1 of split send must be a GRF or NULL");
 
       if (devinfo->ver < 30) {
          ERROR_IF(brw_eu_inst_eot(devinfo, inst->raw) &&
-                  inst->src[0].nr < 112,
+                     inst->src[0].nr < 112,
                   "send with EOT must use g112-g127");
          ERROR_IF(brw_eu_inst_eot(devinfo, inst->raw) &&
-                  inst->src[1].file == FIXED_GRF &&
-                  inst->src[1].nr < 112,
+                     inst->src[1].file == FIXED_GRF &&
+                     inst->src[1].nr < 112,
                   "send with EOT must use g112-g127");
       }
 
@@ -355,9 +355,9 @@ send_restrictions(const struct brw_isa_info *isa,
          const unsigned src1_reg_nr = inst->src[1].nr;
          ERROR_IF((src0_reg_nr <= src1_reg_nr &&
                    src1_reg_nr < src0_reg_nr + mlen) ||
-                  (src1_reg_nr <= src0_reg_nr &&
-                   src0_reg_nr < src1_reg_nr + ex_mlen),
-                   "split send payloads must not overlap");
+                     (src1_reg_nr <= src0_reg_nr &&
+                      src0_reg_nr < src1_reg_nr + ex_mlen),
+                  "split send payloads must not overlap");
       }
    } else if (inst_is_send(inst)) {
       ERROR_IF(inst->src[0].address_mode != BRW_ADDRESS_DIRECT,
@@ -366,12 +366,12 @@ send_restrictions(const struct brw_isa_info *isa,
       ERROR_IF(inst->src[0].file != FIXED_GRF,
                "send from non-GRF");
       ERROR_IF(brw_eu_inst_eot(devinfo, inst->raw) &&
-               inst->src[0].nr < 112,
+                  inst->src[0].nr < 112,
                "send with EOT must use g112-g127");
 
       ERROR_IF(!dst_is_null(inst) &&
-               (inst->dst.nr + brw_eu_inst_rlen(devinfo, inst->raw) > 127) &&
-               (inst->src[0].nr + brw_eu_inst_mlen(devinfo, inst->raw) > inst->dst.nr),
+                  (inst->dst.nr + brw_eu_inst_rlen(devinfo, inst->raw) > 127) &&
+                  (inst->src[0].nr + brw_eu_inst_mlen(devinfo, inst->raw) > inst->dst.nr),
                "r127 must not be used for return address when there is "
                "a src and dest overlap");
    }
@@ -530,8 +530,8 @@ is_half_float_conversion(const brw_hw_decoded_inst *inst)
    } else if (inst->num_sources > 1) {
       enum brw_reg_type src1_type = inst->src[1].type;
       return dst_type != src1_type &&
-            (dst_type == BRW_TYPE_HF ||
-             src1_type == BRW_TYPE_HF);
+             (dst_type == BRW_TYPE_HF ||
+              src1_type == BRW_TYPE_HF);
    }
 
    return false;
@@ -621,8 +621,8 @@ is_byte_conversion(const struct brw_isa_info *isa,
    } else if (inst->num_sources > 1) {
       enum brw_reg_type src1_type = inst->src[1].type;
       return dst_type != src1_type &&
-            (brw_type_size_bytes(dst_type) == 1 ||
-             brw_type_size_bytes(src1_type) == 1);
+             (brw_type_size_bytes(dst_type) == 1 ||
+              brw_type_size_bytes(src1_type) == 1);
    }
 
    return false;
@@ -638,7 +638,7 @@ general_restrictions_based_on_operand_types(const struct brw_isa_info *isa,
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (inst_is_send(inst))
       return error_msg;
@@ -649,7 +649,7 @@ general_restrictions_based_on_operand_types(const struct brw_isa_info *isa,
        */
       if (inst->num_sources == 3 && inst->opcode != BRW_OPCODE_DPAS) {
          ERROR_IF(brw_type_size_bytes(inst->src[1].type) == 1 ||
-                  brw_type_size_bytes(inst->src[2].type) == 1,
+                     brw_type_size_bytes(inst->src[2].type) == 1,
                   "Byte data type is not supported for src1/2 register regioning. This includes "
                   "byte broadcast as well.");
       }
@@ -663,32 +663,32 @@ general_restrictions_based_on_operand_types(const struct brw_isa_info *isa,
    enum brw_reg_type dst_type = inst->dst.type;
 
    ERROR_IF(brw_type_is_bfloat(dst_type) &&
-            !devinfo->has_bfloat16,
+               !devinfo->has_bfloat16,
             "Bfloat destination, but platform does not support it");
 
    ERROR_IF(dst_type == BRW_TYPE_DF &&
-            !devinfo->has_64bit_float,
+               !devinfo->has_64bit_float,
             "64-bit float destination, but platform does not support it");
 
    ERROR_IF((dst_type == BRW_TYPE_Q ||
              dst_type == BRW_TYPE_UQ) &&
-            !devinfo->has_64bit_int,
+               !devinfo->has_64bit_int,
             "64-bit int destination, but platform does not support it");
 
    for (unsigned s = 0; s < inst->num_sources; s++) {
       enum brw_reg_type src_type = inst->src[s].type;
 
       ERROR_IF(brw_type_is_bfloat(src_type) &&
-               !devinfo->has_bfloat16,
+                  !devinfo->has_bfloat16,
                "Bfloat source, but platform does not support it");
 
       ERROR_IF(src_type == BRW_TYPE_DF &&
-               !devinfo->has_64bit_float,
+                  !devinfo->has_64bit_float,
                "64-bit float source, but platform does not support it");
 
       ERROR_IF((src_type == BRW_TYPE_Q ||
                 src_type == BRW_TYPE_UQ) &&
-               !devinfo->has_64bit_int,
+                  !devinfo->has_64bit_int,
                "64-bit int source, but platform does not support it");
       if (inst->access_mode == BRW_ALIGN_16 &&
           inst->num_sources == 3 && brw_type_size_bytes(src_type) > 4) {
@@ -710,7 +710,8 @@ general_restrictions_based_on_operand_types(const struct brw_isa_info *isa,
             ERROR_IF(brw_eu_inst_3src_a16_src2_rep_ctrl(devinfo, inst->raw),
                      "RepCtrl must be zero for 64-bit source 2");
             break;
-         default: unreachable("invalid src");
+         default:
+            unreachable("invalid src");
          }
       }
    }
@@ -734,13 +735,13 @@ general_restrictions_based_on_operand_types(const struct brw_isa_info *isa,
        *    math operation.
        */
       ERROR_IF(inst->src[0].type == BRW_TYPE_HF &&
-               src_has_scalar_region(inst, 0),
+                  src_has_scalar_region(inst, 0),
                "Scalar broadcast on HF math (packed or unpacked) must not "
                "be used.");
 
       if (inst->num_sources > 1) {
          ERROR_IF(inst->src[1].type == BRW_TYPE_HF &&
-                  src_has_scalar_region(inst, 1),
+                     src_has_scalar_region(inst, 1),
                   "Scalar broadcast on HF math (packed or unpacked) must not "
                   "be used.");
       }
@@ -789,17 +790,16 @@ general_restrictions_based_on_operand_types(const struct brw_isa_info *isa,
        * of implicit conversions from other instructions.
        */
       enum brw_reg_type src0_type = inst->src[0].type;
-      enum brw_reg_type src1_type = inst->num_sources > 1 ?
-                                    inst->src[1].type : 0;
+      enum brw_reg_type src1_type = inst->num_sources > 1 ? inst->src[1].type : 0;
 
       ERROR_IF(brw_type_size_bytes(dst_type) == 1 &&
-               (brw_type_size_bytes(src0_type) == 8 ||
-                (inst->num_sources > 1 && brw_type_size_bytes(src1_type) == 8)),
+                  (brw_type_size_bytes(src0_type) == 8 ||
+                   (inst->num_sources > 1 && brw_type_size_bytes(src1_type) == 8)),
                "There are no direct conversions between 64-bit types and B/UB");
 
       ERROR_IF(brw_type_size_bytes(dst_type) == 8 &&
-               (brw_type_size_bytes(src0_type) == 1 ||
-                (inst->num_sources > 1 && brw_type_size_bytes(src1_type) == 1)),
+                  (brw_type_size_bytes(src0_type) == 1 ||
+                   (inst->num_sources > 1 && brw_type_size_bytes(src1_type) == 1)),
                "There are no direct conversions between 64-bit types and B/UB");
    }
 
@@ -817,16 +817,15 @@ general_restrictions_based_on_operand_types(const struct brw_isa_info *isa,
        * conversion from integer to HF with the ADD instruction in SKL+.
        */
       enum brw_reg_type src0_type = inst->src[0].type;
-      enum brw_reg_type src1_type = inst->num_sources > 1 ?
-                                    inst->src[1].type : 0;
+      enum brw_reg_type src1_type = inst->num_sources > 1 ? inst->src[1].type : 0;
       ERROR_IF(dst_type == BRW_TYPE_HF &&
-               (brw_type_size_bytes(src0_type) == 8 ||
-                (inst->num_sources > 1 && brw_type_size_bytes(src1_type) == 8)),
+                  (brw_type_size_bytes(src0_type) == 8 ||
+                   (inst->num_sources > 1 && brw_type_size_bytes(src1_type) == 8)),
                "There are no direct conversions between 64-bit types and HF");
 
       ERROR_IF(brw_type_size_bytes(dst_type) == 8 &&
-               (src0_type == BRW_TYPE_HF ||
-                (inst->num_sources > 1 && src1_type == BRW_TYPE_HF)),
+                  (src0_type == BRW_TYPE_HF ||
+                   (inst->num_sources > 1 && src1_type == BRW_TYPE_HF)),
                "There are no direct conversions between 64-bit types and HF");
 
       /* From the BDW+ PRM:
@@ -875,8 +874,8 @@ general_restrictions_based_on_operand_types(const struct brw_isa_info *isa,
                      "aligned to a DWord on the destination");
          } else if (dst_type == BRW_TYPE_HF) {
             ERROR_IF(dst_stride != 2 &&
-                     !(is_mixed_float(inst) &&
-                       dst_stride == 1 && inst->dst.subnr % 16 == 0),
+                        !(is_mixed_float(inst) &&
+                          dst_stride == 1 && inst->dst.subnr % 16 == 0),
                      "Conversions to HF must have either all words in even "
                      "word locations or all words in odd word locations or "
                      "be mixed-float with Oword-aligned packed destination");
@@ -909,7 +908,7 @@ general_restrictions_based_on_operand_types(const struct brw_isa_info *isa,
           */
          if (dst_type_is_byte) {
             ERROR_IF(subreg % exec_type_size != 0 &&
-                     subreg % exec_type_size != 1,
+                        subreg % exec_type_size != 1,
                      "Destination subreg must be aligned to the size of the "
                      "execution data type (or to the next lowest byte for byte "
                      "destinations)");
@@ -934,7 +933,7 @@ general_restrictions_on_region_parameters(const struct brw_isa_info *isa,
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (inst->num_sources == 3)
       return (struct string){};
@@ -952,17 +951,17 @@ general_restrictions_on_region_parameters(const struct brw_isa_info *isa,
 
       if (inst->num_sources >= 1) {
          ERROR_IF(inst->src[0].file != IMM &&
-                  inst->src[0].vstride != 0 &&
-                  inst->src[0].vstride != 2 &&
-                  inst->src[0].vstride != 4,
+                     inst->src[0].vstride != 0 &&
+                     inst->src[0].vstride != 2 &&
+                     inst->src[0].vstride != 4,
                   "In Align16 mode, only VertStride of 0, 2, or 4 is allowed");
       }
 
       if (inst->num_sources == 2) {
          ERROR_IF(inst->src[1].file != IMM &&
-                  inst->src[1].vstride != 0 &&
-                  inst->src[1].vstride != 2 &&
-                  inst->src[1].vstride != 4,
+                     inst->src[1].vstride != 0 &&
+                     inst->src[1].vstride != 2 &&
+                     inst->src[1].vstride != 4,
                   "In Align16 mode, only VertStride of 0, 2, or 4 is allowed");
       }
 
@@ -1083,7 +1082,7 @@ special_restrictions_for_mixed_float_mode(const struct brw_isa_info *isa,
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    /* See instruction_restrictions() for DPAS operand type validation. */
    if (inst->opcode == BRW_OPCODE_DPAS)
@@ -1100,7 +1099,7 @@ special_restrictions_for_mixed_float_mode(const struct brw_isa_info *isa,
 
       for (int i = 0; i < inst->num_sources; i++) {
          ERROR_IF(brw_type_is_bfloat(inst->src[i].type) &&
-                  src_has_scalar_region(inst, i),
+                     src_has_scalar_region(inst, i),
                   "Broadcast of bfloat16 scalar is not supported.");
       }
 
@@ -1153,8 +1152,7 @@ special_restrictions_for_mixed_float_mode(const struct brw_isa_info *isa,
    bool is_align16 = inst->access_mode == BRW_ALIGN_16;
 
    enum brw_reg_type src0_type = inst->src[0].type;
-   enum brw_reg_type src1_type = inst->num_sources > 1 ?
-                                 inst->src[1].type : 0;
+   enum brw_reg_type src1_type = inst->num_sources > 1 ? inst->src[1].type : 0;
    enum brw_reg_type dst_type = inst->dst.type;
 
    unsigned dst_stride = inst->dst.hstride;
@@ -1167,8 +1165,8 @@ special_restrictions_for_mixed_float_mode(const struct brw_isa_info *isa,
     *     destination data types are mixed float."
     */
    ERROR_IF(inst->src[0].address_mode != BRW_ADDRESS_DIRECT ||
-            (inst->num_sources > 1 &&
-             inst->src[1].address_mode != BRW_ADDRESS_DIRECT),
+               (inst->num_sources > 1 &&
+                inst->src[1].address_mode != BRW_ADDRESS_DIRECT),
             "Indirect addressing on source is not supported when source and "
             "destination data types are mixed float");
 
@@ -1179,8 +1177,8 @@ special_restrictions_for_mixed_float_mode(const struct brw_isa_info *isa,
     *     execution size must be no more than 8."
     */
    ERROR_IF(inst->exec_size > 8 && devinfo->ver < 20 &&
-            dst_type == BRW_TYPE_F &&
-            opcode != BRW_OPCODE_MOV,
+               dst_type == BRW_TYPE_F &&
+               opcode != BRW_OPCODE_MOV,
             "Mixed float mode with 32-bit float destination is limited "
             "to SIMD8");
 
@@ -1200,7 +1198,7 @@ special_restrictions_for_mixed_float_mode(const struct brw_isa_info *isa,
                "Align16 mixed float mode assumes packed data (vstride must be 4");
 
       ERROR_IF(inst->num_sources >= 2 &&
-               inst->src[1].vstride != 4,
+                  inst->src[1].vstride != 4,
                "Align16 mixed float mode assumes packed data (vstride must be 4");
 
       /* From the SKL PRM, Special Restrictions for Handling Mixed Mode
@@ -1255,8 +1253,8 @@ special_restrictions_for_mixed_float_mode(const struct brw_isa_info *isa,
        *     Align1 and Align16."
        */
       ERROR_IF(inst->exec_size > 8 && dst_is_packed &&
-               dst_type == BRW_TYPE_HF &&
-               opcode != BRW_OPCODE_MOV,
+                  dst_type == BRW_TYPE_HF &&
+                  opcode != BRW_OPCODE_MOV,
                "Align1 mixed float mode is limited to SIMD8 when destination "
                "is packed half-float");
 
@@ -1313,7 +1311,6 @@ special_restrictions_for_mixed_float_mode(const struct brw_isa_info *isa,
             ERROR_IF(inst->src[0].subnr != 0,
                      "Mixed float mode requires register-aligned accumulator "
                      "source reads when destination is packed half-float");
-
          }
 
          if (inst->num_sources > 1 &&
@@ -1441,7 +1438,7 @@ region_alignment_rules(const struct brw_isa_info *isa,
 {
    const struct intel_device_info *devinfo = isa->devinfo;
    uint8_t dst_access_mask[32] = {}, src_access_mask[2][32] = {};
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (inst->num_sources == 3)
       return (struct string){};
@@ -1538,7 +1535,7 @@ vector_immediate_restrictions(const struct brw_isa_info *isa,
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (inst->num_sources == 3 || inst->num_sources == 0 ||
        (devinfo->ver >= 12 && inst_is_send(inst)))
@@ -1592,12 +1589,12 @@ vector_immediate_restrictions(const struct brw_isa_info *isa,
 
 static struct string
 special_requirements_for_handling_double_precision_data_types(
-                                       const struct brw_isa_info *isa,
-                                       const brw_hw_decoded_inst *inst)
+   const struct brw_isa_info *isa,
+   const brw_hw_decoded_inst *inst)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
 
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (inst->num_sources == 3 || inst->num_sources == 0)
       return (struct string){};
@@ -1659,9 +1656,9 @@ special_requirements_for_handling_double_precision_data_types(
           inst->access_mode == BRW_ALIGN_1 &&
           intel_device_info_is_9lp(devinfo)) {
          ERROR_IF(!is_scalar_region &&
-                  (src_stride % 8 != 0 ||
-                   dst_stride % 8 != 0 ||
-                   src_stride != dst_stride),
+                     (src_stride % 8 != 0 ||
+                      dst_stride % 8 != 0 ||
+                      src_stride != dst_stride),
                   "Source and destination horizontal stride must equal and a "
                   "multiple of a qword when the execution type is 64-bit");
 
@@ -1684,7 +1681,7 @@ special_requirements_for_handling_double_precision_data_types(
       if (is_double_precision &&
           intel_device_info_is_9lp(devinfo)) {
          ERROR_IF(BRW_ADDRESS_REGISTER_INDIRECT_REGISTER == address_mode ||
-                  BRW_ADDRESS_REGISTER_INDIRECT_REGISTER == dst_address_mode,
+                     BRW_ADDRESS_REGISTER_INDIRECT_REGISTER == dst_address_mode,
                   "Indirect addressing is not allowed when the execution type "
                   "is 64-bit");
       }
@@ -1701,11 +1698,11 @@ special_requirements_for_handling_double_precision_data_types(
       if (is_double_precision &&
           intel_device_info_is_9lp(devinfo)) {
          ERROR_IF(inst->opcode == BRW_OPCODE_MAC ||
-                  brw_eu_inst_acc_wr_control(devinfo, inst->raw) ||
-                  (ARF == file &&
-                   reg != BRW_ARF_NULL) ||
-                  (ARF == inst->dst.file &&
-                   dst_reg != BRW_ARF_NULL),
+                     brw_eu_inst_acc_wr_control(devinfo, inst->raw) ||
+                     (ARF == file &&
+                      reg != BRW_ARF_NULL) ||
+                     (ARF == inst->dst.file &&
+                      dst_reg != BRW_ARF_NULL),
                   "Architecture registers cannot be used when the execution "
                   "type is 64-bit");
       }
@@ -1733,11 +1730,11 @@ special_requirements_for_handling_double_precision_data_types(
           (brw_type_is_float(dst_type) ||
            is_double_precision)) {
          ERROR_IF(!brw_type_is_bfloat(type) &&
-                  !is_scalar_region &&
-                  BRW_ADDRESS_REGISTER_INDIRECT_REGISTER != address_mode &&
-                  (!is_linear(vstride, width, hstride) ||
-                   src_stride != dst_stride ||
-                   subreg != dst_subreg),
+                     !is_scalar_region &&
+                     BRW_ADDRESS_REGISTER_INDIRECT_REGISTER != address_mode &&
+                     (!is_linear(vstride, width, hstride) ||
+                      src_stride != dst_stride ||
+                      subreg != dst_subreg),
                   "Register Regioning patterns where register data bit "
                   "location of the LSB of the channels are changed between "
                   "source and destination are not supported except for "
@@ -1749,9 +1746,9 @@ special_requirements_for_handling_double_precision_data_types(
          ERROR_IF((address_mode == BRW_ADDRESS_DIRECT && file == ARF &&
                    reg != BRW_ARF_SCALAR &&
                    reg != BRW_ARF_NULL && !(reg >= BRW_ARF_ACCUMULATOR && reg < BRW_ARF_FLAG)) ||
-                  (inst->dst.file == ARF &&
-                   dst_reg != BRW_ARF_SCALAR &&
-                   dst_reg != BRW_ARF_NULL && (dst_reg & 0xF0) != BRW_ARF_ACCUMULATOR),
+                     (inst->dst.file == ARF &&
+                      dst_reg != BRW_ARF_SCALAR &&
+                      dst_reg != BRW_ARF_NULL && (dst_reg & 0xF0) != BRW_ARF_ACCUMULATOR),
                   "Explicit ARF registers except null, accumulator, and scalar must not "
                   "be used.");
       }
@@ -1769,7 +1766,7 @@ special_requirements_for_handling_double_precision_data_types(
       if (devinfo->verx10 >= 125 &&
           (brw_type_is_float_or_bfloat(type) || brw_type_size_bytes(type) == 8)) {
          ERROR_IF(address_mode == BRW_ADDRESS_REGISTER_INDIRECT_REGISTER &&
-                  vstride == BRW_VERTICAL_STRIDE_ONE_DIMENSIONAL,
+                     vstride == BRW_VERTICAL_STRIDE_ONE_DIMENSIONAL,
                   "Vx1 and VxH indirect addressing for Float, Half-Float, "
                   "Double-Float, Quad-Word, and Bfloat16 data must not be used");
       }
@@ -1790,9 +1787,9 @@ special_requirements_for_handling_double_precision_data_types(
       unsigned src1_type_size = brw_type_size_bytes(src1_type);
 
       ERROR_IF(inst->access_mode == BRW_ALIGN_16 &&
-               dst_type_size == 8 &&
-               (src0_type_size != 8 || src1_type_size != 8) &&
-               inst->exec_size > 2,
+                  dst_type_size == 8 &&
+                  (src0_type_size != 8 || src1_type_size != 8) &&
+                  inst->exec_size > 2,
                "In Align16 exec size cannot exceed 2 with a QWord destination "
                "and a non-QWord source");
    }
@@ -1807,7 +1804,7 @@ special_requirements_for_handling_double_precision_data_types(
    if (is_double_precision &&
        intel_device_info_is_9lp(devinfo)) {
       ERROR_IF(brw_eu_inst_no_dd_check(devinfo, inst->raw) ||
-               brw_eu_inst_no_dd_clear(devinfo, inst->raw),
+                  brw_eu_inst_no_dd_clear(devinfo, inst->raw),
                "DepCtrl is not allowed when the execution type is 64-bit");
    }
 
@@ -1819,7 +1816,7 @@ instruction_restrictions(const struct brw_isa_info *isa,
                          const brw_hw_decoded_inst *inst)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    /* From Wa_1604601757:
     *
@@ -1839,8 +1836,8 @@ instruction_restrictions(const struct brw_isa_info *isa,
          !(inst->src[1].negate || inst->src[1].abs);
 
       ERROR_IF(!brw_type_is_float(exec_type) &&
-               brw_type_size_bytes(exec_type) == 4 &&
-               !(src0_valid && src1_valid),
+                  brw_type_size_bytes(exec_type) == 4 &&
+                  !(src0_valid && src1_valid),
                "When multiplying a DW and any lower precision integer, source "
                "modifier is not supported.");
    }
@@ -1853,7 +1850,7 @@ instruction_restrictions(const struct brw_isa_info *isa,
 
    if (inst->opcode == BRW_OPCODE_SEL) {
       ERROR_IF((inst->cond_modifier != BRW_CONDITIONAL_NONE) ==
-               (inst->pred_control != BRW_PREDICATE_NONE),
+                  (inst->pred_control != BRW_PREDICATE_NONE),
                "SEL must either be predicated or have a condition modifiers");
    }
 
@@ -1871,8 +1868,8 @@ instruction_restrictions(const struct brw_isa_info *isa,
        * text.
        */
       ERROR_IF(brw_type_is_int(src1_type) &&
-               brw_type_size_bytes(src0_type) < 4 &&
-               brw_type_size_bytes(src1_type) == 4,
+                  brw_type_size_bytes(src0_type) < 4 &&
+                  brw_type_size_bytes(src1_type) == 4,
                "When multiplying a DW and any lower precision integer, the "
                "DW operand must be src0.");
 
@@ -1885,8 +1882,8 @@ instruction_restrictions(const struct brw_isa_info *isa,
        */
       ERROR_IF((src0_is_acc(inst) &&
                 brw_type_is_int(src0_type)) ||
-               (src1_is_acc(inst) &&
-                brw_type_is_int(src1_type)),
+                  (src1_is_acc(inst) &&
+                   brw_type_is_int(src1_type)),
                "Integer source operands cannot be accumulators.");
 
       /* Page 935 (page 951 of the PDF) of the Ice Lake PRM volume 2a says:
@@ -1911,11 +1908,11 @@ instruction_restrictions(const struct brw_isa_info *isa,
                 src0_type == BRW_TYPE_D ||
                 src1_type == BRW_TYPE_UD ||
                 src1_type == BRW_TYPE_D) &&
-               (dst_type == BRW_TYPE_UD ||
-                dst_type == BRW_TYPE_D ||
-                dst_type == BRW_TYPE_UW ||
-                dst_type == BRW_TYPE_W) &&
-               (inst->saturate || inst->cond_modifier != BRW_CONDITIONAL_NONE),
+                  (dst_type == BRW_TYPE_UD ||
+                   dst_type == BRW_TYPE_D ||
+                   dst_type == BRW_TYPE_UW ||
+                   dst_type == BRW_TYPE_W) &&
+                  (inst->saturate || inst->cond_modifier != BRW_CONDITIONAL_NONE),
                "Neither Saturate nor conditional modifier allowed with DW "
                "integer multiply.");
    }
@@ -1950,30 +1947,29 @@ instruction_restrictions(const struct brw_isa_info *isa,
       ERROR_IF(src0_is_acc(inst) && src1_is_acc(inst),
                "Only one of src0 or src1 operand may be an accumulator "
                "register (acc#).");
-
    }
 
    if (inst->opcode == BRW_OPCODE_ADD3) {
       const enum brw_reg_type dst_type = inst->dst.type;
 
       ERROR_IF(dst_type != BRW_TYPE_D &&
-               dst_type != BRW_TYPE_UD &&
-               dst_type != BRW_TYPE_W &&
-               dst_type != BRW_TYPE_UW,
+                  dst_type != BRW_TYPE_UD &&
+                  dst_type != BRW_TYPE_W &&
+                  dst_type != BRW_TYPE_UW,
                "Destination must be integer D, UD, W, or UW type.");
 
       for (unsigned i = 0; i < 3; i++) {
          enum brw_reg_type src_type = inst->src[i].type;
 
          ERROR_IF(src_type != BRW_TYPE_D &&
-                  src_type != BRW_TYPE_UD &&
-                  src_type != BRW_TYPE_W &&
-                  src_type != BRW_TYPE_UW,
+                     src_type != BRW_TYPE_UD &&
+                     src_type != BRW_TYPE_W &&
+                     src_type != BRW_TYPE_UW,
                   "Source must be integer D, UD, W, or UW type.");
 
          ERROR_IF(inst->src[i].file == IMM &&
-                  src_type != BRW_TYPE_W &&
-                  src_type != BRW_TYPE_UW,
+                     src_type != BRW_TYPE_W &&
+                     src_type != BRW_TYPE_UW,
                   "Immediate source must be integer W or UW type.");
       }
    }
@@ -1989,8 +1985,8 @@ instruction_restrictions(const struct brw_isa_info *isa,
       ERROR_IF(inst->src[0].abs,
                "Behavior of abs source modifier in logic ops is undefined.");
       ERROR_IF(inst->opcode != BRW_OPCODE_NOT &&
-               inst->src[1].file != IMM &&
-               inst->src[1].abs,
+                  inst->src[1].file != IMM &&
+                  inst->src[1].abs,
                "Behavior of abs source modifier in logic ops is undefined.");
 
       /* Page 479 (page 495 of the PDF) of the Broadwell PRM volume 2a says:
@@ -2000,11 +1996,11 @@ instruction_restrictions(const struct brw_isa_info *isa,
        * The same text also appears for OR, NOT, and XOR instructions.
        */
       ERROR_IF((inst->src[0].abs || inst->src[0].negate) &&
-               src0_is_acc(inst),
+                  src0_is_acc(inst),
                "Source modifier is not allowed if source is an accumulator.");
       ERROR_IF(inst->num_sources > 1 &&
-               (inst->src[1].abs || inst->src[1].negate) &&
-               src1_is_acc(inst),
+                  (inst->src[1].abs || inst->src[1].negate) &&
+                  src1_is_acc(inst),
                "Source modifier is not allowed if source is an accumulator.");
 
       /* Page 479 (page 495 of the PDF) of the Broadwell PRM volume 2a says:
@@ -2021,8 +2017,8 @@ instruction_restrictions(const struct brw_isa_info *isa,
        */
       const enum brw_conditional_mod cmod = inst->cond_modifier;
       ERROR_IF(cmod == BRW_CONDITIONAL_O ||
-               cmod == BRW_CONDITIONAL_R ||
-               cmod == BRW_CONDITIONAL_U,
+                  cmod == BRW_CONDITIONAL_R ||
+                  cmod == BRW_CONDITIONAL_U,
                "O, R, and U conditional modifiers should not be used.");
    }
 
@@ -2036,7 +2032,7 @@ instruction_restrictions(const struct brw_isa_info *isa,
       enum brw_reg_type dst_type = inst->dst.type;
 
       ERROR_IF(dst_type != BRW_TYPE_D &&
-               dst_type != BRW_TYPE_UD,
+                  dst_type != BRW_TYPE_UD,
                "BFI2 destination type must be D or UD");
 
       for (unsigned s = 0; s < 3; s++) {
@@ -2064,11 +2060,11 @@ instruction_restrictions(const struct brw_isa_info *isa,
                   "CSEL destination type must be F");
       } else {
          ERROR_IF(dst_type != BRW_TYPE_F &&
-                  dst_type != BRW_TYPE_HF &&
-                  dst_type != BRW_TYPE_D &&
-                  dst_type != BRW_TYPE_W &&
-                  dst_type != BRW_TYPE_UD &&
-                  dst_type != BRW_TYPE_UW,
+                     dst_type != BRW_TYPE_HF &&
+                     dst_type != BRW_TYPE_D &&
+                     dst_type != BRW_TYPE_W &&
+                     dst_type != BRW_TYPE_UD &&
+                     dst_type != BRW_TYPE_UW,
                   "CSEL destination type must be F, HF, *D, or *W");
       }
 
@@ -2080,15 +2076,15 @@ instruction_restrictions(const struct brw_isa_info *isa,
                      "CSEL source type must be F");
          } else {
             ERROR_IF(src_type != BRW_TYPE_F && src_type != BRW_TYPE_HF &&
-                     src_type != BRW_TYPE_D && src_type != BRW_TYPE_UD &&
-                     src_type != BRW_TYPE_W && src_type != BRW_TYPE_UW,
+                        src_type != BRW_TYPE_D && src_type != BRW_TYPE_UD &&
+                        src_type != BRW_TYPE_W && src_type != BRW_TYPE_UW,
                      "CSEL source type must be F, HF, *D, or *W");
 
             ERROR_IF(brw_type_is_float(src_type) != brw_type_is_float(dst_type),
                      "CSEL cannot mix float and integer types.");
 
             ERROR_IF(brw_type_size_bytes(src_type) !=
-                     brw_type_size_bytes(dst_type),
+                        brw_type_size_bytes(dst_type),
                      "CSEL cannot mix different type sizes.");
          }
       }
@@ -2113,8 +2109,8 @@ instruction_restrictions(const struct brw_isa_info *isa,
                   "Sub-byte precision must be None for source type larger than Byte.");
       } else {
          ERROR_IF(src1_sub_byte != BRW_SUB_BYTE_PRECISION_NONE &&
-                  src1_sub_byte != BRW_SUB_BYTE_PRECISION_4BIT &&
-                  src1_sub_byte != BRW_SUB_BYTE_PRECISION_2BIT,
+                     src1_sub_byte != BRW_SUB_BYTE_PRECISION_4BIT &&
+                     src1_sub_byte != BRW_SUB_BYTE_PRECISION_2BIT,
                   "Invalid sub-byte precision.");
       }
 
@@ -2126,8 +2122,8 @@ instruction_restrictions(const struct brw_isa_info *isa,
                   "Sub-byte precision must be None.");
       } else {
          ERROR_IF(src2_sub_byte != BRW_SUB_BYTE_PRECISION_NONE &&
-                  src2_sub_byte != BRW_SUB_BYTE_PRECISION_4BIT &&
-                  src2_sub_byte != BRW_SUB_BYTE_PRECISION_2BIT,
+                     src2_sub_byte != BRW_SUB_BYTE_PRECISION_4BIT &&
+                     src2_sub_byte != BRW_SUB_BYTE_PRECISION_2BIT,
                   "Invalid sub-byte precision.");
       }
 
@@ -2149,7 +2145,7 @@ instruction_restrictions(const struct brw_isa_info *isa,
          ERROR_IF(inst->exec_size != 16, "DPAS execution size must be 16.");
       }
 
-      const unsigned dst_subnr  = inst->dst.subnr;
+      const unsigned dst_subnr = inst->dst.subnr;
       const unsigned src0_subnr = inst->src[0].subnr;
       const unsigned src1_subnr = inst->src[1].subnr;
       const unsigned src2_subnr = inst->src[2].subnr;
@@ -2197,10 +2193,10 @@ instruction_restrictions(const struct brw_isa_info *isa,
       if (brw_eu_inst_dpas_3src_exec_type(devinfo, inst->raw) ==
           BRW_ALIGN1_3SRC_EXEC_TYPE_FLOAT) {
          ERROR_IF(src1_type != BRW_TYPE_HF &&
-                  src1_type != BRW_TYPE_BF,
+                     src1_type != BRW_TYPE_BF,
                   "DPAS src1 type must be HF or BF.");
          ERROR_IF(src2_type != BRW_TYPE_HF &&
-                  src2_type != BRW_TYPE_BF,
+                     src2_type != BRW_TYPE_BF,
                   "DPAS src2 type must be HF or BF.");
          ERROR_IF(src1_type != src2_type,
                   "DPAS src1 and src2 with types must match when using float types.");
@@ -2212,30 +2208,30 @@ instruction_restrictions(const struct brw_isa_info *isa,
                      "DPAS src0 type must be F in Gfx12.");
          } else {
             ERROR_IF(dst_type != BRW_TYPE_F &&
-                     dst_type != src1_type,
+                        dst_type != src1_type,
                      "DPAS destination type must be F or match Src1/Src2 in Gfx20+.");
             ERROR_IF(src0_type != BRW_TYPE_F &&
-                     src0_type != src1_type,
+                        src0_type != src1_type,
                      "DPAS src0 type must be F or match Src1/Src2 in Gfx20+.");
          }
       } else {
          ERROR_IF(dst_type != BRW_TYPE_D &&
-                  dst_type != BRW_TYPE_UD,
+                     dst_type != BRW_TYPE_UD,
                   "DPAS destination type must be D or UD.");
          ERROR_IF(src0_type != BRW_TYPE_D &&
-                  src0_type != BRW_TYPE_UD,
+                     src0_type != BRW_TYPE_UD,
                   "DPAS src0 type must be D or UD.");
          ERROR_IF(src1_type != BRW_TYPE_B &&
-                  src1_type != BRW_TYPE_UB,
+                     src1_type != BRW_TYPE_UB,
                   "DPAS src1 base type must be B or UB.");
          ERROR_IF(src2_type != BRW_TYPE_B &&
-                  src2_type != BRW_TYPE_UB,
+                     src2_type != BRW_TYPE_UB,
                   "DPAS src2 base type must be B or UB.");
 
          if (brw_type_is_uint(dst_type)) {
             ERROR_IF(!brw_type_is_uint(src0_type) ||
-                     !brw_type_is_uint(src1_type) ||
-                     !brw_type_is_uint(src2_type),
+                        !brw_type_is_uint(src1_type) ||
+                        !brw_type_is_uint(src2_type),
                      "If any source datatype is signed, destination datatype "
                      "must be signed.");
          }
@@ -2260,7 +2256,7 @@ send_descriptor_restrictions(const struct brw_isa_info *isa,
                              const brw_hw_decoded_inst *inst)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (inst_is_split_send(isa, inst)) {
       /* We can only validate immediate descriptors */
@@ -2287,8 +2283,8 @@ send_descriptor_restrictions(const struct brw_isa_info *isa,
       ERROR_IF(!devinfo->has_lsc, "Platform does not support LSC");
 
       ERROR_IF(lsc_opcode_has_transpose(lsc_msg_desc_opcode(devinfo, desc)) &&
-               lsc_msg_desc_transpose(devinfo, desc) &&
-               inst->exec_size != 1,
+                  lsc_msg_desc_transpose(devinfo, desc) &&
+                  inst->exec_size != 1,
                "Transposed vectors are restricted to Exec_Mask = 1.");
       break;
 
@@ -2331,7 +2327,7 @@ register_region_special_restrictions(const struct brw_isa_info *isa,
                                      const brw_hw_decoded_inst *inst)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    bool format_uses_regions = inst->format == FORMAT_BASIC ||
                               inst->format == FORMAT_BASIC_THREE_SRC;
@@ -2351,14 +2347,14 @@ register_region_special_restrictions(const struct brw_isa_info *isa,
       const bool is_Vx1 = multi_indirect && w != 1;
       const bool is_VxH = multi_indirect && w == 1;
 
-      const unsigned src0_stride         = w == 1 ? v : h;
+      const unsigned src0_stride = w == 1 ? v : h;
       const unsigned src0_uniform_stride = (w == 1) || (h * w == v) || is_Vx1;
-      const unsigned dst_stride          = inst->dst.hstride;
+      const unsigned dst_stride = inst->dst.hstride;
 
-      const unsigned src0_size  = brw_type_size_bytes(inst->src[0].type);
-      const unsigned dst_size   = brw_type_size_bytes(inst->dst.type);
+      const unsigned src0_size = brw_type_size_bytes(inst->src[0].type);
+      const unsigned dst_size = brw_type_size_bytes(inst->dst.type);
       const unsigned src0_subnr = inst->src[0].subnr / src0_size;
-      const unsigned dst_subnr  = inst->dst.subnr / dst_size;
+      const unsigned dst_subnr = inst->dst.subnr / dst_size;
 
       const bool dst_dword_aligned = (dst_size >= 4) ||
                                      (dst_size == 2 && (dst_subnr % 2 == 0)) ||
@@ -2434,14 +2430,14 @@ register_region_special_restrictions(const struct brw_isa_info *isa,
          inst->src[1].vstride == STRIDE(BRW_VERTICAL_STRIDE_ONE_DIMENSIONAL);
       const bool is_Vx1 = multi_indirect && w != 1;
 
-      const unsigned src1_stride         = w == 1 ? v : h;
+      const unsigned src1_stride = w == 1 ? v : h;
       const unsigned src1_uniform_stride = (w == 1) || (h * w == v) || is_Vx1;
-      const unsigned dst_stride          = inst->dst.hstride;
+      const unsigned dst_stride = inst->dst.hstride;
 
-      const unsigned src1_size  = brw_type_size_bytes(inst->src[1].type);
-      const unsigned dst_size   = brw_type_size_bytes(inst->dst.type);
+      const unsigned src1_size = brw_type_size_bytes(inst->src[1].type);
+      const unsigned dst_size = brw_type_size_bytes(inst->dst.type);
       const unsigned src1_subnr = inst->src[1].subnr / src1_size;
-      const unsigned dst_subnr  = inst->dst.subnr / dst_size;
+      const unsigned dst_subnr = inst->dst.subnr / dst_size;
 
       const bool dst_dword_aligned = (dst_size >= 4) ||
                                      (dst_size == 2 && (dst_subnr % 2 == 0)) ||
@@ -2483,7 +2479,7 @@ scalar_register_restrictions(const struct brw_isa_info *isa,
                              const brw_hw_decoded_inst *inst)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    /* Restrictions from BSpec 71168 (r55736). */
 
@@ -2563,8 +2559,10 @@ static unsigned
 DST_STRIDE_3SRC(unsigned hstride)
 {
    switch (hstride) {
-   case BRW_ALIGN1_3SRC_DST_HORIZONTAL_STRIDE_1: return 1;
-   case BRW_ALIGN1_3SRC_DST_HORIZONTAL_STRIDE_2: return 2;
+   case BRW_ALIGN1_3SRC_DST_HORIZONTAL_STRIDE_1:
+      return 1;
+   case BRW_ALIGN1_3SRC_DST_HORIZONTAL_STRIDE_2:
+      return 2;
    }
    unreachable("invalid hstride");
 }
@@ -2573,10 +2571,14 @@ static unsigned
 VSTRIDE_3SRC(unsigned vstride)
 {
    switch (vstride) {
-   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_0: return 0;
-   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_1: return 1;
-   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_4: return 4;
-   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_8: return 8;
+   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_0:
+      return 0;
+   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_1:
+      return 1;
+   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_4:
+      return 4;
+   case BRW_ALIGN1_3SRC_VERTICAL_STRIDE_8:
+      return 8;
    }
    unreachable("invalid vstride");
 }
@@ -2588,9 +2590,11 @@ brw_implied_width_for_3src_a1(unsigned v, unsigned h)
 
    /* TODO: Add remaining rules and de-duplicate with brw_disasm.c */
 
-   if (v == 0) return 1;
-   if (h == 0) return v;
-   return v/h;
+   if (v == 0)
+      return 1;
+   if (h == 0)
+      return v;
+   return v / h;
 }
 
 static struct string
@@ -2599,7 +2603,7 @@ brw_hw_decode_inst(const struct brw_isa_info *isa,
                    const brw_eu_inst *raw)
 {
    const struct intel_device_info *devinfo = isa->devinfo;
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    inst->raw = raw;
    inst->opcode = brw_eu_inst_opcode(isa, raw);
@@ -2926,7 +2930,7 @@ brw_hw_decode_inst(const struct brw_isa_info *isa,
 
       if (inst->num_sources > 1 ||
           devinfo->ver < 12 ||
-          inst->src[0].file != IMM  ||
+          inst->src[0].file != IMM ||
           brw_type_size_bytes(inst->src[0].type) < 8) {
          inst->cond_modifier = brw_eu_inst_cond_modifier(devinfo, raw);
       }
@@ -2941,7 +2945,7 @@ brw_validate_instruction(const struct brw_isa_info *isa,
                          unsigned inst_size,
                          struct disasm_info *disasm)
 {
-   struct string error_msg = { .str = NULL, .len = 0 };
+   struct string error_msg = {.str = NULL, .len = 0};
 
    if (is_unsupported_inst(isa, inst)) {
       ERROR("Instruction not supported on this Gen");

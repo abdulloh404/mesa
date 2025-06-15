@@ -24,10 +24,10 @@
  WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
  **********************************************************************/
- /*
-  * Authors:
-  *   Keith Whitwell <keithw@vmware.com>
-  */
+/*
+ * Authors:
+ *   Keith Whitwell <keithw@vmware.com>
+ */
 
 #pragma once
 
@@ -39,71 +39,71 @@
 /* The following hunk, up-to "Execution Unit" is used by both the
  * intel/compiler and i965 codebase. */
 
-#define INTEL_MASK(high, low) (((1u<<((high)-(low)+1))-1)<<(low))
+#define INTEL_MASK(high, low) (((1u << ((high) - (low) + 1)) - 1) << (low))
 /* Using the GNU statement expression extension */
-#define SET_FIELD(value, field)                                         \
-   ({                                                                   \
-      uint32_t fieldval = (uint32_t)(value) << field ## _SHIFT;         \
-      assert((fieldval & ~ field ## _MASK) == 0);                       \
-      fieldval & field ## _MASK;                                        \
+#define SET_FIELD(value, field)                               \
+   ({                                                         \
+      uint32_t fieldval = (uint32_t)(value) << field##_SHIFT; \
+      assert((fieldval & ~field##_MASK) == 0);                \
+      fieldval &field##_MASK;                                 \
    })
 
-#define SET_BITS(value, high, low)                                      \
-   ({                                                                   \
-      const uint32_t fieldval = (uint32_t)(value) << (low);             \
-      assert((fieldval & ~INTEL_MASK(high, low)) == 0);                 \
-      fieldval & INTEL_MASK(high, low);                                 \
+#define SET_BITS(value, high, low)                          \
+   ({                                                       \
+      const uint32_t fieldval = (uint32_t)(value) << (low); \
+      assert((fieldval & ~INTEL_MASK(high, low)) == 0);     \
+      fieldval &INTEL_MASK(high, low);                      \
    })
 
 #define GET_BITS(data, high, low) ((data & INTEL_MASK((high), (low))) >> (low))
-#define GET_FIELD(word, field) (((word)  & field ## _MASK) >> field ## _SHIFT)
+#define GET_FIELD(word, field)    (((word) & field##_MASK) >> field##_SHIFT)
 
-# define GFX7_GS_CONTROL_DATA_FORMAT_GSCTL_CUT		0
-# define GFX7_GS_CONTROL_DATA_FORMAT_GSCTL_SID		1
+#define GFX7_GS_CONTROL_DATA_FORMAT_GSCTL_CUT 0
+#define GFX7_GS_CONTROL_DATA_FORMAT_GSCTL_SID 1
 
 /* Execution Unit (EU) defines
  */
 
-#define BRW_ALIGN_1   0
-#define BRW_ALIGN_16  1
+#define BRW_ALIGN_1  0
+#define BRW_ALIGN_16 1
 
-#define BRW_ADDRESS_DIRECT                        0
-#define BRW_ADDRESS_REGISTER_INDIRECT_REGISTER    1
+#define BRW_ADDRESS_DIRECT                     0
+#define BRW_ADDRESS_REGISTER_INDIRECT_REGISTER 1
 
-#define BRW_CHANNEL_X     0
-#define BRW_CHANNEL_Y     1
-#define BRW_CHANNEL_Z     2
-#define BRW_CHANNEL_W     3
+#define BRW_CHANNEL_X 0
+#define BRW_CHANNEL_Y 1
+#define BRW_CHANNEL_Z 2
+#define BRW_CHANNEL_W 3
 
 enum brw_compression {
-   BRW_COMPRESSION_NONE       = 0,
-   BRW_COMPRESSION_2NDHALF    = 1,
+   BRW_COMPRESSION_NONE = 0,
+   BRW_COMPRESSION_2NDHALF = 1,
    BRW_COMPRESSION_COMPRESSED = 2,
 };
 
 enum ENUM_PACKED brw_conditional_mod {
    BRW_CONDITIONAL_NONE = 0,
-   BRW_CONDITIONAL_Z    = 1,
-   BRW_CONDITIONAL_NZ   = 2,
-   BRW_CONDITIONAL_EQ   = 1,	/* Z */
-   BRW_CONDITIONAL_NEQ  = 2,	/* NZ */
-   BRW_CONDITIONAL_G    = 3,
-   BRW_CONDITIONAL_GE   = 4,
-   BRW_CONDITIONAL_L    = 5,
-   BRW_CONDITIONAL_LE   = 6,
-   BRW_CONDITIONAL_R    = 7,    /* Gen <= 5 */
-   BRW_CONDITIONAL_O    = 8,
-   BRW_CONDITIONAL_U    = 9,
+   BRW_CONDITIONAL_Z = 1,
+   BRW_CONDITIONAL_NZ = 2,
+   BRW_CONDITIONAL_EQ = 1,  /* Z */
+   BRW_CONDITIONAL_NEQ = 2, /* NZ */
+   BRW_CONDITIONAL_G = 3,
+   BRW_CONDITIONAL_GE = 4,
+   BRW_CONDITIONAL_L = 5,
+   BRW_CONDITIONAL_LE = 6,
+   BRW_CONDITIONAL_R = 7, /* Gen <= 5 */
+   BRW_CONDITIONAL_O = 8,
+   BRW_CONDITIONAL_U = 9,
 };
 
-#define BRW_DEBUG_NONE        0
-#define BRW_DEBUG_BREAKPOINT  1
+#define BRW_DEBUG_NONE       0
+#define BRW_DEBUG_BREAKPOINT 1
 
 enum ENUM_PACKED brw_execution_size {
-   BRW_EXECUTE_1  = 0,
-   BRW_EXECUTE_2  = 1,
-   BRW_EXECUTE_4  = 2,
-   BRW_EXECUTE_8  = 3,
+   BRW_EXECUTE_1 = 0,
+   BRW_EXECUTE_2 = 1,
+   BRW_EXECUTE_4 = 2,
+   BRW_EXECUTE_8 = 3,
    BRW_EXECUTE_16 = 4,
    BRW_EXECUTE_32 = 5,
 };
@@ -127,11 +127,11 @@ enum ENUM_PACKED brw_align1_3src_dst_horizontal_stride {
    BRW_ALIGN1_3SRC_DST_HORIZONTAL_STRIDE_2 = 1,
 };
 
-#define BRW_INSTRUCTION_NORMAL    0
-#define BRW_INSTRUCTION_SATURATE  1
+#define BRW_INSTRUCTION_NORMAL   0
+#define BRW_INSTRUCTION_SATURATE 1
 
-#define BRW_MASK_ENABLE   0
-#define BRW_MASK_DISABLE  1
+#define BRW_MASK_ENABLE  0
+#define BRW_MASK_DISABLE 1
 
 /** @{
  *
@@ -145,13 +145,13 @@ enum ENUM_PACKED brw_align1_3src_dst_horizontal_stride {
  * This is the default value.  It means that a channel's write enable is set
  * if the per-channel IP is pointing at this instruction.
  */
-#define BRW_WE_NORMAL		0
+#define BRW_WE_NORMAL 0
 /**
  * This is used like BRW_MASK_DISABLE, and causes all channels to have
  * their write enable set.  Note that predication still contributes to
  * whether the channel actually gets written.
  */
-#define BRW_WE_ALL		1
+#define BRW_WE_ALL    1
 /** @} */
 
 enum opcode {
@@ -169,8 +169,8 @@ enum opcode {
    BRW_OPCODE_SHL,
    BRW_OPCODE_SMOV,
    BRW_OPCODE_ASR,
-   BRW_OPCODE_ROR,  /**< Gfx11+ */
-   BRW_OPCODE_ROL,  /**< Gfx11+ */
+   BRW_OPCODE_ROR, /**< Gfx11+ */
+   BRW_OPCODE_ROL, /**< Gfx11+ */
    BRW_OPCODE_CMP,
    BRW_OPCODE_CMPN,
    BRW_OPCODE_CSEL,
@@ -223,8 +223,8 @@ enum opcode {
    BRW_OPCODE_DP2,
    BRW_OPCODE_DP4A, /**< Gfx12+ */
    BRW_OPCODE_LINE,
-   BRW_OPCODE_DPAS,  /**< Gfx12.5+ */
-   BRW_OPCODE_PLN, /**< Up until Gfx9 */
+   BRW_OPCODE_DPAS, /**< Gfx12.5+ */
+   BRW_OPCODE_PLN,  /**< Up until Gfx9 */
    BRW_OPCODE_MAD,
    BRW_OPCODE_LRP,
    BRW_OPCODE_MADM,
@@ -568,8 +568,8 @@ enum opcode {
 };
 
 enum fb_write_logical_srcs {
-   FB_WRITE_LOGICAL_SRC_COLOR0,      /* REQUIRED */
-   FB_WRITE_LOGICAL_SRC_COLOR1,      /* for dual source blend messages */
+   FB_WRITE_LOGICAL_SRC_COLOR0, /* REQUIRED */
+   FB_WRITE_LOGICAL_SRC_COLOR1, /* for dual source blend messages */
    FB_WRITE_LOGICAL_SRC_SRC0_ALPHA,
    FB_WRITE_LOGICAL_SRC_SRC_DEPTH,   /* gl_FragDepth */
    FB_WRITE_LOGICAL_SRC_SRC_STENCIL, /* gl_FragStencilRefARB */
@@ -771,26 +771,26 @@ enum brw_swap_direction {
 };
 
 enum ENUM_PACKED brw_predicate {
-   BRW_PREDICATE_NONE                =  0,
-   BRW_PREDICATE_NORMAL              =  1,
-   BRW_PREDICATE_ALIGN1_ANYV         =  2,
-   BRW_PREDICATE_ALIGN1_ALLV         =  3,
-   BRW_PREDICATE_ALIGN1_ANY2H        =  4,
-   BRW_PREDICATE_ALIGN1_ALL2H        =  5,
-   BRW_PREDICATE_ALIGN1_ANY4H        =  6,
-   BRW_PREDICATE_ALIGN1_ALL4H        =  7,
-   BRW_PREDICATE_ALIGN1_ANY8H        =  8,
-   BRW_PREDICATE_ALIGN1_ALL8H        =  9,
-   BRW_PREDICATE_ALIGN1_ANY16H       = 10,
-   BRW_PREDICATE_ALIGN1_ALL16H       = 11,
-   BRW_PREDICATE_ALIGN1_ANY32H       = 12,
-   BRW_PREDICATE_ALIGN1_ALL32H       = 13,
-   BRW_PREDICATE_ALIGN16_REPLICATE_X =  2,
-   BRW_PREDICATE_ALIGN16_REPLICATE_Y =  3,
-   BRW_PREDICATE_ALIGN16_REPLICATE_Z =  4,
-   BRW_PREDICATE_ALIGN16_REPLICATE_W =  5,
-   BRW_PREDICATE_ALIGN16_ANY4H       =  6,
-   BRW_PREDICATE_ALIGN16_ALL4H       =  7,
+   BRW_PREDICATE_NONE = 0,
+   BRW_PREDICATE_NORMAL = 1,
+   BRW_PREDICATE_ALIGN1_ANYV = 2,
+   BRW_PREDICATE_ALIGN1_ALLV = 3,
+   BRW_PREDICATE_ALIGN1_ANY2H = 4,
+   BRW_PREDICATE_ALIGN1_ALL2H = 5,
+   BRW_PREDICATE_ALIGN1_ANY4H = 6,
+   BRW_PREDICATE_ALIGN1_ALL4H = 7,
+   BRW_PREDICATE_ALIGN1_ANY8H = 8,
+   BRW_PREDICATE_ALIGN1_ALL8H = 9,
+   BRW_PREDICATE_ALIGN1_ANY16H = 10,
+   BRW_PREDICATE_ALIGN1_ALL16H = 11,
+   BRW_PREDICATE_ALIGN1_ANY32H = 12,
+   BRW_PREDICATE_ALIGN1_ALL32H = 13,
+   BRW_PREDICATE_ALIGN16_REPLICATE_X = 2,
+   BRW_PREDICATE_ALIGN16_REPLICATE_Y = 3,
+   BRW_PREDICATE_ALIGN16_REPLICATE_Z = 4,
+   BRW_PREDICATE_ALIGN16_REPLICATE_W = 5,
+   BRW_PREDICATE_ALIGN16_ANY4H = 6,
+   BRW_PREDICATE_ALIGN16_ALL4H = 7,
    XE2_PREDICATE_ANY = 2,
    XE2_PREDICATE_ALL = 3
 };
@@ -814,26 +814,26 @@ enum ENUM_PACKED brw_reg_file {
  * more fine control their respective types.
  */
 enum ENUM_PACKED brw_align1_3src_exec_type {
-   BRW_ALIGN1_3SRC_EXEC_TYPE_INT   = 0,
+   BRW_ALIGN1_3SRC_EXEC_TYPE_INT = 0,
    BRW_ALIGN1_3SRC_EXEC_TYPE_FLOAT = 1,
 };
 
-#define BRW_ARF_NULL                  0x00
-#define BRW_ARF_ADDRESS               0x10
-#define BRW_ARF_ACCUMULATOR           0x20
-#define BRW_ARF_FLAG                  0x30
-#define BRW_ARF_MASK                  0x40
-#define BRW_ARF_SCALAR                0x60
-#define BRW_ARF_STATE                 0x70
-#define BRW_ARF_CONTROL               0x80
-#define BRW_ARF_NOTIFICATION_COUNT    0x90
-#define BRW_ARF_IP                    0xA0
-#define BRW_ARF_TDR                   0xB0
-#define BRW_ARF_TIMESTAMP             0xC0
+#define BRW_ARF_NULL               0x00
+#define BRW_ARF_ADDRESS            0x10
+#define BRW_ARF_ACCUMULATOR        0x20
+#define BRW_ARF_FLAG               0x30
+#define BRW_ARF_MASK               0x40
+#define BRW_ARF_SCALAR             0x60
+#define BRW_ARF_STATE              0x70
+#define BRW_ARF_CONTROL            0x80
+#define BRW_ARF_NOTIFICATION_COUNT 0x90
+#define BRW_ARF_IP                 0xA0
+#define BRW_ARF_TDR                0xB0
+#define BRW_ARF_TIMESTAMP          0xC0
 
-#define BRW_THREAD_NORMAL     0
-#define BRW_THREAD_ATOMIC     1
-#define BRW_THREAD_SWITCH     2
+#define BRW_THREAD_NORMAL 0
+#define BRW_THREAD_ATOMIC 1
+#define BRW_THREAD_SWITCH 2
 
 /* Subregister of the address register used for particular purposes */
 enum brw_address_subreg {
@@ -843,13 +843,13 @@ enum brw_address_subreg {
 };
 
 enum ENUM_PACKED brw_vertical_stride {
-   BRW_VERTICAL_STRIDE_0               = 0,
-   BRW_VERTICAL_STRIDE_1               = 1,
-   BRW_VERTICAL_STRIDE_2               = 2,
-   BRW_VERTICAL_STRIDE_4               = 3,
-   BRW_VERTICAL_STRIDE_8               = 4,
-   BRW_VERTICAL_STRIDE_16              = 5,
-   BRW_VERTICAL_STRIDE_32              = 6,
+   BRW_VERTICAL_STRIDE_0 = 0,
+   BRW_VERTICAL_STRIDE_1 = 1,
+   BRW_VERTICAL_STRIDE_2 = 2,
+   BRW_VERTICAL_STRIDE_4 = 3,
+   BRW_VERTICAL_STRIDE_8 = 4,
+   BRW_VERTICAL_STRIDE_16 = 5,
+   BRW_VERTICAL_STRIDE_32 = 6,
    BRW_VERTICAL_STRIDE_ONE_DIMENSIONAL = 0xF,
 };
 
@@ -862,10 +862,10 @@ enum ENUM_PACKED brw_align1_3src_vertical_stride {
 };
 
 enum ENUM_PACKED brw_width {
-   BRW_WIDTH_1  = 0,
-   BRW_WIDTH_2  = 1,
-   BRW_WIDTH_4  = 2,
-   BRW_WIDTH_8  = 3,
+   BRW_WIDTH_1 = 0,
+   BRW_WIDTH_2 = 1,
+   BRW_WIDTH_4 = 2,
+   BRW_WIDTH_8 = 3,
    BRW_WIDTH_16 = 4,
 };
 
@@ -884,7 +884,6 @@ enum tgl_sbid_mode {
    TGL_SBID_DST = 2,
    TGL_SBID_SET = 4
 };
-
 
 enum gfx12_sub_byte_precision {
    BRW_SUB_BYTE_PRECISION_NONE = 0,
@@ -972,7 +971,7 @@ struct tgl_swsb {
 static inline struct tgl_swsb
 tgl_swsb_regdist(unsigned d)
 {
-   const struct tgl_swsb swsb = { d, d ? TGL_PIPE_ALL : TGL_PIPE_NONE };
+   const struct tgl_swsb swsb = {d, d ? TGL_PIPE_ALL : TGL_PIPE_NONE};
    assert(swsb.regdist == d);
    return swsb;
 }
@@ -984,7 +983,7 @@ tgl_swsb_regdist(unsigned d)
 static inline struct tgl_swsb
 tgl_swsb_sbid(enum tgl_sbid_mode mode, unsigned sbid)
 {
-   const struct tgl_swsb swsb = { 0, TGL_PIPE_NONE, sbid, mode };
+   const struct tgl_swsb swsb = {0, TGL_PIPE_NONE, sbid, mode};
    assert(swsb.sbid == sbid);
    return swsb;
 }
@@ -1032,36 +1031,36 @@ tgl_swsb_encode(const struct intel_device_info *devinfo,
                 struct tgl_swsb swsb, enum opcode opcode)
 {
    if (!swsb.mode) {
-      const unsigned pipe = devinfo->verx10 < 125 ? 0 :
-         swsb.pipe == TGL_PIPE_FLOAT ? 0x10 :
-         swsb.pipe == TGL_PIPE_INT ? 0x18 :
-         swsb.pipe == TGL_PIPE_LONG ? 0x20 :
-         swsb.pipe == TGL_PIPE_MATH ? 0x28 :
-         swsb.pipe == TGL_PIPE_SCALAR ? 0x30 :
-         swsb.pipe == TGL_PIPE_ALL ? 0x8 : 0;
+      const unsigned pipe = devinfo->verx10 < 125 ? 0 : swsb.pipe == TGL_PIPE_FLOAT ? 0x10
+                                                     : swsb.pipe == TGL_PIPE_INT    ? 0x18
+                                                     : swsb.pipe == TGL_PIPE_LONG   ? 0x20
+                                                     : swsb.pipe == TGL_PIPE_MATH   ? 0x28
+                                                     : swsb.pipe == TGL_PIPE_SCALAR ? 0x30
+                                                     : swsb.pipe == TGL_PIPE_ALL    ? 0x8
+                                                                                    : 0;
       return pipe | swsb.regdist;
 
    } else if (swsb.regdist) {
       if (devinfo->ver >= 20) {
          unsigned mode = 0;
          if (opcode == BRW_OPCODE_DPAS) {
-            mode = (swsb.mode & TGL_SBID_SET) ? 0b01 :
-                   (swsb.mode & TGL_SBID_SRC) ? 0b10 :
-                 /* swsb.mode & TGL_SBID_DST */ 0b11;
+            mode = (swsb.mode & TGL_SBID_SET) ? 0b01 : (swsb.mode & TGL_SBID_SRC) ? 0b10
+                                                                                  :
+                                                                                  /* swsb.mode & TGL_SBID_DST */ 0b11;
          } else if (swsb.mode & TGL_SBID_SET) {
             assert(opcode == BRW_OPCODE_SEND || opcode == BRW_OPCODE_SENDC);
             assert(swsb.pipe == TGL_PIPE_ALL ||
                    swsb.pipe == TGL_PIPE_INT ||
                    swsb.pipe == TGL_PIPE_FLOAT);
 
-            mode = swsb.pipe == TGL_PIPE_INT   ? 0b11 :
-                   swsb.pipe == TGL_PIPE_FLOAT ? 0b10 :
-                /* swsb.pipe == TGL_PIPE_ALL  */ 0b01;
+            mode = swsb.pipe == TGL_PIPE_INT ? 0b11 : swsb.pipe == TGL_PIPE_FLOAT ? 0b10
+                                                                                  :
+                                                                                  /* swsb.pipe == TGL_PIPE_ALL  */ 0b01;
          } else {
             assert(!(swsb.mode & ~(TGL_SBID_DST | TGL_SBID_SRC)));
-            mode = swsb.pipe == TGL_PIPE_ALL  ? 0b11 :
-                   swsb.mode == TGL_SBID_SRC  ? 0b10 :
-                /* swsb.mode == TGL_SBID_DST */ 0b01;
+            mode = swsb.pipe == TGL_PIPE_ALL ? 0b11 : swsb.mode == TGL_SBID_SRC ? 0b10
+                                                                                :
+                                                                                /* swsb.mode == TGL_SBID_DST */ 0b01;
          }
          return mode << 8 | swsb.regdist << 5 | swsb.sbid;
       } else {
@@ -1071,12 +1070,12 @@ tgl_swsb_encode(const struct intel_device_info *devinfo,
 
    } else {
       if (devinfo->ver >= 20) {
-         return swsb.sbid | (swsb.mode & TGL_SBID_SET ? 0xc0 :
-                             swsb.mode & TGL_SBID_DST ? 0x80 : 0xa0);
+         return swsb.sbid | (swsb.mode & TGL_SBID_SET ? 0xc0 : swsb.mode & TGL_SBID_DST ? 0x80
+                                                                                        : 0xa0);
       } else {
          assert(!(swsb.sbid & ~0xfu));
-         return swsb.sbid | (swsb.mode & TGL_SBID_SET ? 0x40 :
-                             swsb.mode & TGL_SBID_DST ? 0x20 : 0x30);
+         return swsb.sbid | (swsb.mode & TGL_SBID_SET ? 0x40 : swsb.mode & TGL_SBID_DST ? 0x20
+                                                                                        : 0x30);
       }
    }
 }
@@ -1095,21 +1094,18 @@ tgl_swsb_decode(const struct intel_device_info *devinfo,
          if (opcode == BRW_OPCODE_SEND || opcode == BRW_OPCODE_SENDC) {
             const struct tgl_swsb swsb = {
                (x & 0xe0u) >> 5,
-               ((x & 0x300) == 0x300 ? TGL_PIPE_INT :
-                (x & 0x300) == 0x200 ? TGL_PIPE_FLOAT :
-                TGL_PIPE_ALL),
+               ((x & 0x300) == 0x300 ? TGL_PIPE_INT : (x & 0x300) == 0x200 ? TGL_PIPE_FLOAT
+                                                                           : TGL_PIPE_ALL),
                x & 0x1fu,
-               TGL_SBID_SET
-            };
+               TGL_SBID_SET};
             return swsb;
          } else if (opcode == BRW_OPCODE_DPAS) {
             const struct tgl_swsb swsb = {
                .regdist = (x & 0xe0u) >> 5,
                .pipe = TGL_PIPE_NONE,
                .sbid = x & 0x1fu,
-               .mode = (x & 0x300) == 0x300 ? TGL_SBID_DST :
-                       (x & 0x300) == 0x200 ? TGL_SBID_SRC :
-                                              TGL_SBID_SET,
+               .mode = (x & 0x300) == 0x300 ? TGL_SBID_DST : (x & 0x300) == 0x200 ? TGL_SBID_SRC
+                                                                                  : TGL_SBID_SET,
             };
             return swsb;
          } else {
@@ -1117,8 +1113,7 @@ tgl_swsb_decode(const struct intel_device_info *devinfo,
                (x & 0xe0u) >> 5,
                ((x & 0x300) == 0x300 ? TGL_PIPE_ALL : TGL_PIPE_NONE),
                x & 0x1fu,
-               ((x & 0x300) == 0x200 ? TGL_SBID_SRC : TGL_SBID_DST)
-            };
+               ((x & 0x300) == 0x200 ? TGL_SBID_SRC : TGL_SBID_DST)};
             return swsb;
          }
 
@@ -1129,23 +1124,21 @@ tgl_swsb_decode(const struct intel_device_info *devinfo,
       } else if ((x & 0xe0) == 0xc0) {
          return tgl_swsb_sbid(TGL_SBID_SET, x & 0x1fu);
       } else {
-            const struct tgl_swsb swsb = { x & 0x7u,
-                                           ((x & 0x38) == 0x10 ? TGL_PIPE_FLOAT :
-                                            (x & 0x38) == 0x18 ? TGL_PIPE_INT :
-                                            (x & 0x38) == 0x20 ? TGL_PIPE_LONG :
-                                            (x & 0x38) == 0x28 ? TGL_PIPE_MATH :
-                                            (x & 0x38) == 0x30 ? TGL_PIPE_SCALAR :
-                                            (x & 0x38) == 0x8 ? TGL_PIPE_ALL :
-                                            TGL_PIPE_NONE) };
-            return swsb;
+         const struct tgl_swsb swsb = {x & 0x7u,
+                                       ((x & 0x38) == 0x10 ? TGL_PIPE_FLOAT : (x & 0x38) == 0x18 ? TGL_PIPE_INT
+                                                                           : (x & 0x38) == 0x20  ? TGL_PIPE_LONG
+                                                                           : (x & 0x38) == 0x28  ? TGL_PIPE_MATH
+                                                                           : (x & 0x38) == 0x30  ? TGL_PIPE_SCALAR
+                                                                           : (x & 0x38) == 0x8   ? TGL_PIPE_ALL
+                                                                                                 : TGL_PIPE_NONE)};
+         return swsb;
       }
 
    } else {
       if (x & 0x80) {
-         const struct tgl_swsb swsb = { (x & 0x70u) >> 4, TGL_PIPE_NONE,
-                                        x & 0xfu,
-                                        is_unordered ?
-                                        TGL_SBID_SET : TGL_SBID_DST };
+         const struct tgl_swsb swsb = {(x & 0x70u) >> 4, TGL_PIPE_NONE,
+                                       x & 0xfu,
+                                       is_unordered ? TGL_SBID_SET : TGL_SBID_DST};
          return swsb;
       } else if ((x & 0x70) == 0x20) {
          return tgl_swsb_sbid(TGL_SBID_DST, x & 0xfu);
@@ -1154,12 +1147,11 @@ tgl_swsb_decode(const struct intel_device_info *devinfo,
       } else if ((x & 0x70) == 0x40) {
          return tgl_swsb_sbid(TGL_SBID_SET, x & 0xfu);
       } else {
-         const struct tgl_swsb swsb = { x & 0x7u,
-                                        ((x & 0x78) == 0x10 ? TGL_PIPE_FLOAT :
-                                         (x & 0x78) == 0x18 ? TGL_PIPE_INT :
-                                         (x & 0x78) == 0x50 ? TGL_PIPE_LONG :
-                                         (x & 0x78) == 0x8 ? TGL_PIPE_ALL :
-                                         TGL_PIPE_NONE) };
+         const struct tgl_swsb swsb = {x & 0x7u,
+                                       ((x & 0x78) == 0x10 ? TGL_PIPE_FLOAT : (x & 0x78) == 0x18 ? TGL_PIPE_INT
+                                                                           : (x & 0x78) == 0x50  ? TGL_PIPE_LONG
+                                                                           : (x & 0x78) == 0x8   ? TGL_PIPE_ALL
+                                                                                                 : TGL_PIPE_NONE)};
          assert(devinfo->verx10 >= 125 || swsb.pipe == TGL_PIPE_NONE);
          return swsb;
       }
@@ -1182,223 +1174,221 @@ enum tgl_sync_function {
  * Enumerations, in the table under "SFID":
  */
 enum brw_sfid {
-   BRW_SFID_NULL                     = 0,
-   BRW_SFID_SAMPLER                  = 2,
-   BRW_SFID_MESSAGE_GATEWAY          = 3,
-   BRW_SFID_HDC2                     = 4,  /* Legacy Data Port 2 */
-   BRW_SFID_RENDER_CACHE             = 5,
-   BRW_SFID_URB                      = 6,
-   BRW_SFID_THREAD_SPAWNER           = 7,  /* Gfx12.0 and earlier only */
+   BRW_SFID_NULL = 0,
+   BRW_SFID_SAMPLER = 2,
+   BRW_SFID_MESSAGE_GATEWAY = 3,
+   BRW_SFID_HDC2 = 4, /* Legacy Data Port 2 */
+   BRW_SFID_RENDER_CACHE = 5,
+   BRW_SFID_URB = 6,
+   BRW_SFID_THREAD_SPAWNER = 7, /* Gfx12.0 and earlier only */
    BRW_SFID_BINDLESS_THREAD_DISPATCH = 7,
-   BRW_SFID_RAY_TRACE_ACCELERATOR    = 8,
-   BRW_SFID_HDC_READ_ONLY            = 9,  /* Read Only/Constant Data Cache */
-   BRW_SFID_HDC0                     = 10, /* Legacy Data Port 0 */
-   BRW_SFID_PIXEL_INTERPOLATOR       = 11,
-   BRW_SFID_HDC1                     = 12, /* Legacy Data Port 1 */
+   BRW_SFID_RAY_TRACE_ACCELERATOR = 8,
+   BRW_SFID_HDC_READ_ONLY = 9, /* Read Only/Constant Data Cache */
+   BRW_SFID_HDC0 = 10,         /* Legacy Data Port 0 */
+   BRW_SFID_PIXEL_INTERPOLATOR = 11,
+   BRW_SFID_HDC1 = 12, /* Legacy Data Port 1 */
 
-   BRW_SFID_TGM                      = 13, /* LSC: Typed Global Memory */
-   BRW_SFID_SLM                      = 14, /* LSC: Shared Local Memory */
-   BRW_SFID_UGM                      = 15, /* LSC: Untyped Global Memory */
+   BRW_SFID_TGM = 13, /* LSC: Typed Global Memory */
+   BRW_SFID_SLM = 14, /* LSC: Shared Local Memory */
+   BRW_SFID_UGM = 15, /* LSC: Untyped Global Memory */
 };
 
-#define GFX7_MESSAGE_TARGET_DP_DATA_CACHE     10
+#define GFX7_MESSAGE_TARGET_DP_DATA_CACHE 10
 
-#define BRW_SAMPLER_RETURN_FORMAT_FLOAT32     0
-#define BRW_SAMPLER_RETURN_FORMAT_UINT32      2
-#define BRW_SAMPLER_RETURN_FORMAT_SINT32      3
+#define BRW_SAMPLER_RETURN_FORMAT_FLOAT32 0
+#define BRW_SAMPLER_RETURN_FORMAT_UINT32  2
+#define BRW_SAMPLER_RETURN_FORMAT_SINT32  3
 
-#define GFX8_SAMPLER_RETURN_FORMAT_32BITS    0
-#define GFX8_SAMPLER_RETURN_FORMAT_16BITS    1
+#define GFX8_SAMPLER_RETURN_FORMAT_32BITS 0
+#define GFX8_SAMPLER_RETURN_FORMAT_16BITS 1
 
-#define GFX5_SAMPLER_MESSAGE_SAMPLE              0
-#define GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS         1
-#define GFX5_SAMPLER_MESSAGE_SAMPLE_LOD          2
-#define GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE      3
-#define GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS       4
-#define GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE 5
-#define GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE  6
-#define GFX5_SAMPLER_MESSAGE_SAMPLE_LD           7
-#define GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4      8
-#define GFX5_SAMPLER_MESSAGE_LOD                 9
-#define GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO      10
-#define GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO   11
-#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L     13
-#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_B     14
-#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I     15
-#define GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C    16
-#define GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO   17
-#define GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C 18
-#define XE2_SAMPLER_MESSAGE_SAMPLE_MLOD          18
-#define XE2_SAMPLER_MESSAGE_SAMPLE_COMPARE_MLOD  19
-#define HSW_SAMPLER_MESSAGE_SAMPLE_DERIV_COMPARE 20
-#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I_C   21
-#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L_C   23
-#define GFX9_SAMPLER_MESSAGE_SAMPLE_LZ           24
-#define GFX9_SAMPLER_MESSAGE_SAMPLE_C_LZ         25
-#define GFX9_SAMPLER_MESSAGE_SAMPLE_LD_LZ        26
-#define GFX9_SAMPLER_MESSAGE_SAMPLE_LD2DMS_W     28
-#define GFX7_SAMPLER_MESSAGE_SAMPLE_LD_MCS       29
-#define GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS       30
-#define GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DSS       31
-#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L           45
-#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_B           46
-#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L_C         55
+#define GFX5_SAMPLER_MESSAGE_SAMPLE               0
+#define GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS          1
+#define GFX5_SAMPLER_MESSAGE_SAMPLE_LOD           2
+#define GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE       3
+#define GFX5_SAMPLER_MESSAGE_SAMPLE_DERIVS        4
+#define GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE  5
+#define GFX5_SAMPLER_MESSAGE_SAMPLE_LOD_COMPARE   6
+#define GFX5_SAMPLER_MESSAGE_SAMPLE_LD            7
+#define GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4       8
+#define GFX5_SAMPLER_MESSAGE_LOD                  9
+#define GFX5_SAMPLER_MESSAGE_SAMPLE_RESINFO       10
+#define GFX6_SAMPLER_MESSAGE_SAMPLE_SAMPLEINFO    11
+#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L      13
+#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_B      14
+#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I      15
+#define GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_C     16
+#define GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO    17
+#define GFX7_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_C  18
+#define XE2_SAMPLER_MESSAGE_SAMPLE_MLOD           18
+#define XE2_SAMPLER_MESSAGE_SAMPLE_COMPARE_MLOD   19
+#define HSW_SAMPLER_MESSAGE_SAMPLE_DERIV_COMPARE  20
+#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_I_C    21
+#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_L_C    23
+#define GFX9_SAMPLER_MESSAGE_SAMPLE_LZ            24
+#define GFX9_SAMPLER_MESSAGE_SAMPLE_C_LZ          25
+#define GFX9_SAMPLER_MESSAGE_SAMPLE_LD_LZ         26
+#define GFX9_SAMPLER_MESSAGE_SAMPLE_LD2DMS_W      28
+#define GFX7_SAMPLER_MESSAGE_SAMPLE_LD_MCS        29
+#define GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DMS        30
+#define GFX7_SAMPLER_MESSAGE_SAMPLE_LD2DSS        31
+#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L   45
+#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_B   46
+#define XE2_SAMPLER_MESSAGE_SAMPLE_GATHER4_PO_L_C 55
 
 /* for GFX5 only */
-#define BRW_SAMPLER_SIMD_MODE_SIMD4X2                   0
-#define BRW_SAMPLER_SIMD_MODE_SIMD8                     1
-#define BRW_SAMPLER_SIMD_MODE_SIMD16                    2
-#define BRW_SAMPLER_SIMD_MODE_SIMD32_64                 3
+#define BRW_SAMPLER_SIMD_MODE_SIMD4X2   0
+#define BRW_SAMPLER_SIMD_MODE_SIMD8     1
+#define BRW_SAMPLER_SIMD_MODE_SIMD16    2
+#define BRW_SAMPLER_SIMD_MODE_SIMD32_64 3
 
-#define GFX10_SAMPLER_SIMD_MODE_SIMD8H                  5
-#define GFX10_SAMPLER_SIMD_MODE_SIMD16H                 6
+#define GFX10_SAMPLER_SIMD_MODE_SIMD8H  5
+#define GFX10_SAMPLER_SIMD_MODE_SIMD16H 6
 
-#define XE2_SAMPLER_SIMD_MODE_SIMD16                  1
-#define XE2_SAMPLER_SIMD_MODE_SIMD32                  2
-#define XE2_SAMPLER_SIMD_MODE_SIMD16H                 5
-#define XE2_SAMPLER_SIMD_MODE_SIMD32H                 6
+#define XE2_SAMPLER_SIMD_MODE_SIMD16  1
+#define XE2_SAMPLER_SIMD_MODE_SIMD32  2
+#define XE2_SAMPLER_SIMD_MODE_SIMD16H 5
+#define XE2_SAMPLER_SIMD_MODE_SIMD32H 6
 
 /* GFX9 changes SIMD mode 0 to mean SIMD8D, but lets us get the SIMD4x2
  * behavior by setting bit 22 of dword 2 in the message header. */
-#define GFX9_SAMPLER_SIMD_MODE_SIMD8D                   0
-#define GFX9_SAMPLER_SIMD_MODE_EXTENSION_SIMD4X2        (1 << 22)
+#define GFX9_SAMPLER_SIMD_MODE_SIMD8D            0
+#define GFX9_SAMPLER_SIMD_MODE_EXTENSION_SIMD4X2 (1 << 22)
 
-#define BRW_DATAPORT_OWORD_BLOCK_1_OWORDLOW   0
-#define BRW_DATAPORT_OWORD_BLOCK_1_OWORDHIGH  1
-#define BRW_DATAPORT_OWORD_BLOCK_2_OWORDS     2
-#define BRW_DATAPORT_OWORD_BLOCK_4_OWORDS     3
-#define BRW_DATAPORT_OWORD_BLOCK_8_OWORDS     4
-#define GFX12_DATAPORT_OWORD_BLOCK_16_OWORDS  5
-#define BRW_DATAPORT_OWORD_BLOCK_OWORDS(n)              \
-   ((n) == 1 ? BRW_DATAPORT_OWORD_BLOCK_1_OWORDLOW :    \
-    (n) == 2 ? BRW_DATAPORT_OWORD_BLOCK_2_OWORDS :      \
-    (n) == 4 ? BRW_DATAPORT_OWORD_BLOCK_4_OWORDS :      \
-    (n) == 8 ? BRW_DATAPORT_OWORD_BLOCK_8_OWORDS :      \
-    (n) == 16 ? GFX12_DATAPORT_OWORD_BLOCK_16_OWORDS :  \
-    (abort(), ~0))
-#define BRW_DATAPORT_OWORD_BLOCK_DWORDS(n)              \
-   ((n) == 4 ? BRW_DATAPORT_OWORD_BLOCK_1_OWORDLOW :    \
-    (n) == 8 ? BRW_DATAPORT_OWORD_BLOCK_2_OWORDS :      \
-    (n) == 16 ? BRW_DATAPORT_OWORD_BLOCK_4_OWORDS :     \
-    (n) == 32 ? BRW_DATAPORT_OWORD_BLOCK_8_OWORDS :     \
-    (abort(), ~0))
+#define BRW_DATAPORT_OWORD_BLOCK_1_OWORDLOW  0
+#define BRW_DATAPORT_OWORD_BLOCK_1_OWORDHIGH 1
+#define BRW_DATAPORT_OWORD_BLOCK_2_OWORDS    2
+#define BRW_DATAPORT_OWORD_BLOCK_4_OWORDS    3
+#define BRW_DATAPORT_OWORD_BLOCK_8_OWORDS    4
+#define GFX12_DATAPORT_OWORD_BLOCK_16_OWORDS 5
+#define BRW_DATAPORT_OWORD_BLOCK_OWORDS(n)                                                           \
+   ((n) == 1 ? BRW_DATAPORT_OWORD_BLOCK_1_OWORDLOW : (n) == 2 ? BRW_DATAPORT_OWORD_BLOCK_2_OWORDS    \
+                                                  : (n) == 4  ? BRW_DATAPORT_OWORD_BLOCK_4_OWORDS    \
+                                                  : (n) == 8  ? BRW_DATAPORT_OWORD_BLOCK_8_OWORDS    \
+                                                  : (n) == 16 ? GFX12_DATAPORT_OWORD_BLOCK_16_OWORDS \
+                                                              : (abort(), ~0))
+#define BRW_DATAPORT_OWORD_BLOCK_DWORDS(n)                                                        \
+   ((n) == 4 ? BRW_DATAPORT_OWORD_BLOCK_1_OWORDLOW : (n) == 8 ? BRW_DATAPORT_OWORD_BLOCK_2_OWORDS \
+                                                  : (n) == 16 ? BRW_DATAPORT_OWORD_BLOCK_4_OWORDS \
+                                                  : (n) == 32 ? BRW_DATAPORT_OWORD_BLOCK_8_OWORDS \
+                                                              : (abort(), ~0))
 
-#define BRW_DATAPORT_OWORD_DUAL_BLOCK_1OWORD     0
-#define BRW_DATAPORT_OWORD_DUAL_BLOCK_4OWORDS    2
+#define BRW_DATAPORT_OWORD_DUAL_BLOCK_1OWORD  0
+#define BRW_DATAPORT_OWORD_DUAL_BLOCK_4OWORDS 2
 
-#define BRW_DATAPORT_DWORD_SCATTERED_BLOCK_8DWORDS   2
-#define BRW_DATAPORT_DWORD_SCATTERED_BLOCK_16DWORDS  3
+#define BRW_DATAPORT_DWORD_SCATTERED_BLOCK_8DWORDS  2
+#define BRW_DATAPORT_DWORD_SCATTERED_BLOCK_16DWORDS 3
 
 /* This one stays the same across generations. */
 #define BRW_DATAPORT_READ_MESSAGE_OWORD_BLOCK_READ          0
 /* GFX6 */
-#define GFX6_DATAPORT_READ_MESSAGE_RENDER_UNORM_READ	    1
-#define GFX6_DATAPORT_READ_MESSAGE_OWORD_DUAL_BLOCK_READ     2
-#define GFX6_DATAPORT_READ_MESSAGE_MEDIA_BLOCK_READ          4
-#define GFX6_DATAPORT_READ_MESSAGE_OWORD_UNALIGN_BLOCK_READ  5
-#define GFX6_DATAPORT_READ_MESSAGE_DWORD_SCATTERED_READ      6
+#define GFX6_DATAPORT_READ_MESSAGE_RENDER_UNORM_READ        1
+#define GFX6_DATAPORT_READ_MESSAGE_OWORD_DUAL_BLOCK_READ    2
+#define GFX6_DATAPORT_READ_MESSAGE_MEDIA_BLOCK_READ         4
+#define GFX6_DATAPORT_READ_MESSAGE_OWORD_UNALIGN_BLOCK_READ 5
+#define GFX6_DATAPORT_READ_MESSAGE_DWORD_SCATTERED_READ     6
 
-#define BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE                0
-#define BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE_REPLICATED     1
-#define BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_DUAL_SOURCE_SUBSPAN01         2
-#define BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_DUAL_SOURCE_SUBSPAN23         3
-#define BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_SINGLE_SOURCE_SUBSPAN01       4
+#define BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE            0
+#define BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD16_SINGLE_SOURCE_REPLICATED 1
+#define BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_DUAL_SOURCE_SUBSPAN01     2
+#define BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_DUAL_SOURCE_SUBSPAN23     3
+#define BRW_DATAPORT_RENDER_TARGET_WRITE_SIMD8_SINGLE_SOURCE_SUBSPAN01   4
 
-#define XE2_DATAPORT_RENDER_TARGET_WRITE_SIMD32_SINGLE_SOURCE                1
-#define XE2_DATAPORT_RENDER_TARGET_WRITE_SIMD16_DUAL_SOURCE                  2
+#define XE2_DATAPORT_RENDER_TARGET_WRITE_SIMD32_SINGLE_SOURCE 1
+#define XE2_DATAPORT_RENDER_TARGET_WRITE_SIMD16_DUAL_SOURCE   2
 
 /* GFX6 */
-#define GFX6_DATAPORT_WRITE_MESSAGE_DWORD_ATOMIC_WRITE              7
-#define GFX6_DATAPORT_WRITE_MESSAGE_OWORD_BLOCK_WRITE               8
-#define GFX6_DATAPORT_WRITE_MESSAGE_OWORD_DUAL_BLOCK_WRITE          9
-#define GFX6_DATAPORT_WRITE_MESSAGE_MEDIA_BLOCK_WRITE               10
-#define GFX6_DATAPORT_WRITE_MESSAGE_DWORD_SCATTERED_WRITE           11
-#define GFX6_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE             12
-#define GFX6_DATAPORT_WRITE_MESSAGE_STREAMED_VB_WRITE               13
-#define GFX6_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_UNORM_WRITE       14
+#define GFX6_DATAPORT_WRITE_MESSAGE_DWORD_ATOMIC_WRITE        7
+#define GFX6_DATAPORT_WRITE_MESSAGE_OWORD_BLOCK_WRITE         8
+#define GFX6_DATAPORT_WRITE_MESSAGE_OWORD_DUAL_BLOCK_WRITE    9
+#define GFX6_DATAPORT_WRITE_MESSAGE_MEDIA_BLOCK_WRITE         10
+#define GFX6_DATAPORT_WRITE_MESSAGE_DWORD_SCATTERED_WRITE     11
+#define GFX6_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_WRITE       12
+#define GFX6_DATAPORT_WRITE_MESSAGE_STREAMED_VB_WRITE         13
+#define GFX6_DATAPORT_WRITE_MESSAGE_RENDER_TARGET_UNORM_WRITE 14
 
 /* GFX7 */
-#define GFX7_DATAPORT_RC_MEDIA_BLOCK_READ                           4
-#define GFX7_DATAPORT_RC_TYPED_SURFACE_READ                         5
-#define GFX7_DATAPORT_RC_TYPED_ATOMIC_OP                            6
-#define GFX7_DATAPORT_RC_MEMORY_FENCE                               7
-#define GFX7_DATAPORT_RC_MEDIA_BLOCK_WRITE                          10
-#define GFX7_DATAPORT_RC_RENDER_TARGET_WRITE                        12
-#define GFX7_DATAPORT_RC_TYPED_SURFACE_WRITE                        13
-#define GFX7_DATAPORT_DC_OWORD_BLOCK_READ                           0
-#define GFX7_DATAPORT_DC_UNALIGNED_OWORD_BLOCK_READ                 1
-#define GFX7_DATAPORT_DC_OWORD_DUAL_BLOCK_READ                      2
-#define GFX7_DATAPORT_DC_DWORD_SCATTERED_READ                       3
-#define GFX7_DATAPORT_DC_BYTE_SCATTERED_READ                        4
-#define GFX7_DATAPORT_DC_UNTYPED_SURFACE_READ                       5
-#define GFX7_DATAPORT_DC_UNTYPED_ATOMIC_OP                          6
-#define GFX7_DATAPORT_DC_MEMORY_FENCE                               7
-#define GFX7_DATAPORT_DC_OWORD_BLOCK_WRITE                          8
-#define GFX7_DATAPORT_DC_OWORD_DUAL_BLOCK_WRITE                     10
-#define GFX7_DATAPORT_DC_DWORD_SCATTERED_WRITE                      11
-#define GFX7_DATAPORT_DC_BYTE_SCATTERED_WRITE                       12
-#define GFX7_DATAPORT_DC_UNTYPED_SURFACE_WRITE                      13
+#define GFX7_DATAPORT_RC_MEDIA_BLOCK_READ           4
+#define GFX7_DATAPORT_RC_TYPED_SURFACE_READ         5
+#define GFX7_DATAPORT_RC_TYPED_ATOMIC_OP            6
+#define GFX7_DATAPORT_RC_MEMORY_FENCE               7
+#define GFX7_DATAPORT_RC_MEDIA_BLOCK_WRITE          10
+#define GFX7_DATAPORT_RC_RENDER_TARGET_WRITE        12
+#define GFX7_DATAPORT_RC_TYPED_SURFACE_WRITE        13
+#define GFX7_DATAPORT_DC_OWORD_BLOCK_READ           0
+#define GFX7_DATAPORT_DC_UNALIGNED_OWORD_BLOCK_READ 1
+#define GFX7_DATAPORT_DC_OWORD_DUAL_BLOCK_READ      2
+#define GFX7_DATAPORT_DC_DWORD_SCATTERED_READ       3
+#define GFX7_DATAPORT_DC_BYTE_SCATTERED_READ        4
+#define GFX7_DATAPORT_DC_UNTYPED_SURFACE_READ       5
+#define GFX7_DATAPORT_DC_UNTYPED_ATOMIC_OP          6
+#define GFX7_DATAPORT_DC_MEMORY_FENCE               7
+#define GFX7_DATAPORT_DC_OWORD_BLOCK_WRITE          8
+#define GFX7_DATAPORT_DC_OWORD_DUAL_BLOCK_WRITE     10
+#define GFX7_DATAPORT_DC_DWORD_SCATTERED_WRITE      11
+#define GFX7_DATAPORT_DC_BYTE_SCATTERED_WRITE       12
+#define GFX7_DATAPORT_DC_UNTYPED_SURFACE_WRITE      13
 
-#define GFX7_DATAPORT_SCRATCH_READ                            ((1 << 18) | \
-                                                               (0 << 17))
-#define GFX7_DATAPORT_SCRATCH_WRITE                           ((1 << 18) | \
-                                                               (1 << 17))
-#define GFX7_DATAPORT_SCRATCH_NUM_REGS_SHIFT                        12
+#define GFX7_DATAPORT_SCRATCH_READ ((1 << 18) | \
+                                    (0 << 17))
+#define GFX7_DATAPORT_SCRATCH_WRITE ((1 << 18) | \
+                                     (1 << 17))
+#define GFX7_DATAPORT_SCRATCH_NUM_REGS_SHIFT 12
 
-#define GFX7_PIXEL_INTERPOLATOR_LOC_SHARED_OFFSET     0
-#define GFX7_PIXEL_INTERPOLATOR_LOC_SAMPLE            1
-#define GFX7_PIXEL_INTERPOLATOR_LOC_CENTROID          2
-#define GFX7_PIXEL_INTERPOLATOR_LOC_PER_SLOT_OFFSET   3
+#define GFX7_PIXEL_INTERPOLATOR_LOC_SHARED_OFFSET   0
+#define GFX7_PIXEL_INTERPOLATOR_LOC_SAMPLE          1
+#define GFX7_PIXEL_INTERPOLATOR_LOC_CENTROID        2
+#define GFX7_PIXEL_INTERPOLATOR_LOC_PER_SLOT_OFFSET 3
 
 /* HSW */
-#define HSW_DATAPORT_DC_PORT0_OWORD_BLOCK_READ                      0
-#define HSW_DATAPORT_DC_PORT0_UNALIGNED_OWORD_BLOCK_READ            1
-#define HSW_DATAPORT_DC_PORT0_OWORD_DUAL_BLOCK_READ                 2
-#define HSW_DATAPORT_DC_PORT0_DWORD_SCATTERED_READ                  3
-#define HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_READ                   4
-#define HSW_DATAPORT_DC_PORT0_MEMORY_FENCE                          7
-#define HSW_DATAPORT_DC_PORT0_OWORD_BLOCK_WRITE                     8
-#define HSW_DATAPORT_DC_PORT0_OWORD_DUAL_BLOCK_WRITE                10
-#define HSW_DATAPORT_DC_PORT0_DWORD_SCATTERED_WRITE                 11
-#define HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_WRITE                  12
+#define HSW_DATAPORT_DC_PORT0_OWORD_BLOCK_READ           0
+#define HSW_DATAPORT_DC_PORT0_UNALIGNED_OWORD_BLOCK_READ 1
+#define HSW_DATAPORT_DC_PORT0_OWORD_DUAL_BLOCK_READ      2
+#define HSW_DATAPORT_DC_PORT0_DWORD_SCATTERED_READ       3
+#define HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_READ        4
+#define HSW_DATAPORT_DC_PORT0_MEMORY_FENCE               7
+#define HSW_DATAPORT_DC_PORT0_OWORD_BLOCK_WRITE          8
+#define HSW_DATAPORT_DC_PORT0_OWORD_DUAL_BLOCK_WRITE     10
+#define HSW_DATAPORT_DC_PORT0_DWORD_SCATTERED_WRITE      11
+#define HSW_DATAPORT_DC_PORT0_BYTE_SCATTERED_WRITE       12
 
-#define HSW_DATAPORT_DC_PORT1_UNTYPED_SURFACE_READ                  1
-#define HSW_DATAPORT_DC_PORT1_UNTYPED_ATOMIC_OP                     2
-#define HSW_DATAPORT_DC_PORT1_UNTYPED_ATOMIC_OP_SIMD4X2             3
-#define HSW_DATAPORT_DC_PORT1_MEDIA_BLOCK_READ                      4
-#define HSW_DATAPORT_DC_PORT1_TYPED_SURFACE_READ                    5
-#define HSW_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP                       6
-#define HSW_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP_SIMD4X2               7
-#define HSW_DATAPORT_DC_PORT1_UNTYPED_SURFACE_WRITE                 9
-#define HSW_DATAPORT_DC_PORT1_MEDIA_BLOCK_WRITE                     10
-#define HSW_DATAPORT_DC_PORT1_ATOMIC_COUNTER_OP                     11
-#define HSW_DATAPORT_DC_PORT1_ATOMIC_COUNTER_OP_SIMD4X2             12
-#define HSW_DATAPORT_DC_PORT1_TYPED_SURFACE_WRITE                   13
-#define GFX9_DATAPORT_DC_PORT1_A64_SCATTERED_READ                   0x10
-#define GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_READ             0x11
-#define GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_OP                0x12
-#define GFX12_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_HALF_INT_OP      0x13
-#define GFX9_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_READ                 0x14
-#define GFX9_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_WRITE                0x15
-#define GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_WRITE            0x19
-#define GFX8_DATAPORT_DC_PORT1_A64_SCATTERED_WRITE                  0x1a
-#define GFX9_DATAPORT_DC_PORT1_UNTYPED_ATOMIC_FLOAT_OP              0x1b
-#define GFX9_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_FLOAT_OP          0x1d
-#define GFX12_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_HALF_FLOAT_OP    0x1e
+#define HSW_DATAPORT_DC_PORT1_UNTYPED_SURFACE_READ               1
+#define HSW_DATAPORT_DC_PORT1_UNTYPED_ATOMIC_OP                  2
+#define HSW_DATAPORT_DC_PORT1_UNTYPED_ATOMIC_OP_SIMD4X2          3
+#define HSW_DATAPORT_DC_PORT1_MEDIA_BLOCK_READ                   4
+#define HSW_DATAPORT_DC_PORT1_TYPED_SURFACE_READ                 5
+#define HSW_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP                    6
+#define HSW_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP_SIMD4X2            7
+#define HSW_DATAPORT_DC_PORT1_UNTYPED_SURFACE_WRITE              9
+#define HSW_DATAPORT_DC_PORT1_MEDIA_BLOCK_WRITE                  10
+#define HSW_DATAPORT_DC_PORT1_ATOMIC_COUNTER_OP                  11
+#define HSW_DATAPORT_DC_PORT1_ATOMIC_COUNTER_OP_SIMD4X2          12
+#define HSW_DATAPORT_DC_PORT1_TYPED_SURFACE_WRITE                13
+#define GFX9_DATAPORT_DC_PORT1_A64_SCATTERED_READ                0x10
+#define GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_READ          0x11
+#define GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_OP             0x12
+#define GFX12_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_HALF_INT_OP   0x13
+#define GFX9_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_READ              0x14
+#define GFX9_DATAPORT_DC_PORT1_A64_OWORD_BLOCK_WRITE             0x15
+#define GFX8_DATAPORT_DC_PORT1_A64_UNTYPED_SURFACE_WRITE         0x19
+#define GFX8_DATAPORT_DC_PORT1_A64_SCATTERED_WRITE               0x1a
+#define GFX9_DATAPORT_DC_PORT1_UNTYPED_ATOMIC_FLOAT_OP           0x1b
+#define GFX9_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_FLOAT_OP       0x1d
+#define GFX12_DATAPORT_DC_PORT1_A64_UNTYPED_ATOMIC_HALF_FLOAT_OP 0x1e
 
 /* GFX9 */
-#define GFX9_DATAPORT_RC_RENDER_TARGET_WRITE                        12
-#define GFX9_DATAPORT_RC_RENDER_TARGET_READ                         13
+#define GFX9_DATAPORT_RC_RENDER_TARGET_WRITE 12
+#define GFX9_DATAPORT_RC_RENDER_TARGET_READ  13
 
 /* A64 scattered message subtype */
-#define GFX8_A64_SCATTERED_SUBTYPE_BYTE                             0
-#define GFX8_A64_SCATTERED_SUBTYPE_DWORD                            1
-#define GFX8_A64_SCATTERED_SUBTYPE_QWORD                            2
-#define GFX8_A64_SCATTERED_SUBTYPE_HWORD                            3
+#define GFX8_A64_SCATTERED_SUBTYPE_BYTE  0
+#define GFX8_A64_SCATTERED_SUBTYPE_DWORD 1
+#define GFX8_A64_SCATTERED_SUBTYPE_QWORD 2
+#define GFX8_A64_SCATTERED_SUBTYPE_HWORD 3
 
 /* Dataport special binding table indices: */
-#define BRW_BTI_STATELESS                255
-#define GFX7_BTI_SLM                     254
+#define BRW_BTI_STATELESS 255
+#define GFX7_BTI_SLM      254
 
 /* The hardware docs are a bit contradictory here.  On Haswell, where they
  * first added cache ability control, there were 5 different cache modes (see
@@ -1425,49 +1415,49 @@ enum brw_sfid {
  * (matching the behavior of the same BTI on pre-Gfx8 hardware) and BTI 255
  * may actually be an alias for BTI 253.
  */
-#define GFX8_BTI_STATELESS_IA_COHERENT   255
-#define GFX8_BTI_STATELESS_NON_COHERENT  253
-#define GFX9_BTI_BINDLESS                252
+#define GFX8_BTI_STATELESS_IA_COHERENT  255
+#define GFX8_BTI_STATELESS_NON_COHERENT 253
+#define GFX9_BTI_BINDLESS               252
 
 /* Dataport atomic operations for Untyped Atomic Integer Operation message
  * (and others).
  */
-#define BRW_AOP_AND                   1
-#define BRW_AOP_OR                    2
-#define BRW_AOP_XOR                   3
-#define BRW_AOP_MOV                   4
-#define BRW_AOP_INC                   5
-#define BRW_AOP_DEC                   6
-#define BRW_AOP_ADD                   7
-#define BRW_AOP_SUB                   8
-#define BRW_AOP_REVSUB                9
-#define BRW_AOP_IMAX                  10
-#define BRW_AOP_IMIN                  11
-#define BRW_AOP_UMAX                  12
-#define BRW_AOP_UMIN                  13
-#define BRW_AOP_CMPWR                 14
-#define BRW_AOP_PREDEC                15
+#define BRW_AOP_AND    1
+#define BRW_AOP_OR     2
+#define BRW_AOP_XOR    3
+#define BRW_AOP_MOV    4
+#define BRW_AOP_INC    5
+#define BRW_AOP_DEC    6
+#define BRW_AOP_ADD    7
+#define BRW_AOP_SUB    8
+#define BRW_AOP_REVSUB 9
+#define BRW_AOP_IMAX   10
+#define BRW_AOP_IMIN   11
+#define BRW_AOP_UMAX   12
+#define BRW_AOP_UMIN   13
+#define BRW_AOP_CMPWR  14
+#define BRW_AOP_PREDEC 15
 
 /* Dataport atomic operations for Untyped Atomic Float Operation message. */
-#define BRW_AOP_FMAX                  1
-#define BRW_AOP_FMIN                  2
-#define BRW_AOP_FCMPWR                3
-#define BRW_AOP_FADD                  4
+#define BRW_AOP_FMAX   1
+#define BRW_AOP_FMIN   2
+#define BRW_AOP_FCMPWR 3
+#define BRW_AOP_FADD   4
 
-#define BRW_MATH_FUNCTION_INV                              1
-#define BRW_MATH_FUNCTION_LOG                              2
-#define BRW_MATH_FUNCTION_EXP                              3
-#define BRW_MATH_FUNCTION_SQRT                             4
-#define BRW_MATH_FUNCTION_RSQ                              5
-#define BRW_MATH_FUNCTION_SIN                              6
-#define BRW_MATH_FUNCTION_COS                              7
-#define BRW_MATH_FUNCTION_FDIV                             9 /* gfx6+ */
-#define BRW_MATH_FUNCTION_POW                              10
-#define BRW_MATH_FUNCTION_INT_DIV_QUOTIENT_AND_REMAINDER   11
-#define BRW_MATH_FUNCTION_INT_DIV_QUOTIENT                 12
-#define BRW_MATH_FUNCTION_INT_DIV_REMAINDER                13
-#define GFX8_MATH_FUNCTION_INVM                            14
-#define GFX8_MATH_FUNCTION_RSQRTM                          15
+#define BRW_MATH_FUNCTION_INV                            1
+#define BRW_MATH_FUNCTION_LOG                            2
+#define BRW_MATH_FUNCTION_EXP                            3
+#define BRW_MATH_FUNCTION_SQRT                           4
+#define BRW_MATH_FUNCTION_RSQ                            5
+#define BRW_MATH_FUNCTION_SIN                            6
+#define BRW_MATH_FUNCTION_COS                            7
+#define BRW_MATH_FUNCTION_FDIV                           9 /* gfx6+ */
+#define BRW_MATH_FUNCTION_POW                            10
+#define BRW_MATH_FUNCTION_INT_DIV_QUOTIENT_AND_REMAINDER 11
+#define BRW_MATH_FUNCTION_INT_DIV_QUOTIENT               12
+#define BRW_MATH_FUNCTION_INT_DIV_REMAINDER              13
+#define GFX8_MATH_FUNCTION_INVM                          14
+#define GFX8_MATH_FUNCTION_RSQRTM                        15
 
 #define GFX7_URB_OPCODE_ATOMIC_MOV  4
 #define GFX7_URB_OPCODE_ATOMIC_INC  5
@@ -1476,9 +1466,9 @@ enum brw_sfid {
 #define GFX8_URB_OPCODE_SIMD8_READ  8
 #define GFX125_URB_OPCODE_FENCE     9
 
-#define BRW_URB_SWIZZLE_NONE          0
-#define BRW_URB_SWIZZLE_INTERLEAVE    1
-#define BRW_URB_SWIZZLE_TRANSPOSE     2
+#define BRW_URB_SWIZZLE_NONE       0
+#define BRW_URB_SWIZZLE_INTERLEAVE 1
+#define BRW_URB_SWIZZLE_TRANSPOSE  2
 
 #define BRW_MESSAGE_GATEWAY_SFID_OPEN_GATEWAY         0
 #define BRW_MESSAGE_GATEWAY_SFID_CLOSE_GATEWAY        1
@@ -1488,16 +1478,15 @@ enum brw_sfid {
 #define BRW_MESSAGE_GATEWAY_SFID_UPDATE_GATEWAY_STATE 5
 #define BRW_MESSAGE_GATEWAY_SFID_MMIO_READ_WRITE      6
 
-
 /* Gfx7 "GS URB Entry Allocation Size" is a U9-1 field, so the maximum gs_size
  * is 2^9, or 512.  It's counted in multiples of 64 bytes.
  *
  * Identical for VS, DS, and HS.
  */
-#define GFX7_MAX_GS_URB_ENTRY_SIZE_BYTES                (512*64)
-#define GFX7_MAX_DS_URB_ENTRY_SIZE_BYTES                (512*64)
-#define GFX7_MAX_HS_URB_ENTRY_SIZE_BYTES                (512*64)
-#define GFX7_MAX_VS_URB_ENTRY_SIZE_BYTES                (512*64)
+#define GFX7_MAX_GS_URB_ENTRY_SIZE_BYTES (512 * 64)
+#define GFX7_MAX_DS_URB_ENTRY_SIZE_BYTES (512 * 64)
+#define GFX7_MAX_HS_URB_ENTRY_SIZE_BYTES (512 * 64)
+#define GFX7_MAX_VS_URB_ENTRY_SIZE_BYTES (512 * 64)
 
 /* GS Thread Payload
  */
@@ -1505,22 +1494,21 @@ enum brw_sfid {
 /* 3DSTATE_GS "Output Vertex Size" has an effective maximum of 62. It's
  * counted in multiples of 16 bytes.
  */
-#define GFX7_MAX_GS_OUTPUT_VERTEX_SIZE_BYTES            (62*16)
-
+#define GFX7_MAX_GS_OUTPUT_VERTEX_SIZE_BYTES (62 * 16)
 
 /* CR0.0[5:4] Floating-Point Rounding Modes
  *  Skylake PRM, Volume 7 Part 1, "Control Register", page 756
  */
 
-#define BRW_CR0_RND_MODE_MASK     0x30
-#define BRW_CR0_RND_MODE_SHIFT    4
+#define BRW_CR0_RND_MODE_MASK  0x30
+#define BRW_CR0_RND_MODE_SHIFT 4
 
 enum ENUM_PACKED brw_rnd_mode {
-   BRW_RND_MODE_RTNE = 0,  /* Round to Nearest or Even */
-   BRW_RND_MODE_RU = 1,    /* Round Up, toward +inf */
-   BRW_RND_MODE_RD = 2,    /* Round Down, toward -inf */
-   BRW_RND_MODE_RTZ = 3,   /* Round Toward Zero */
-   BRW_RND_MODE_UNSPECIFIED,  /* Unspecified rounding mode */
+   BRW_RND_MODE_RTNE = 0,    /* Round to Nearest or Even */
+   BRW_RND_MODE_RU = 1,      /* Round Up, toward +inf */
+   BRW_RND_MODE_RD = 2,      /* Round Down, toward -inf */
+   BRW_RND_MODE_RTZ = 3,     /* Round Toward Zero */
+   BRW_RND_MODE_UNSPECIFIED, /* Unspecified rounding mode */
 };
 
 #define BRW_CR0_FP64_DENORM_PRESERVE (1 << 6)
@@ -1538,21 +1526,21 @@ enum ENUM_PACKED brw_rnd_mode {
  * Specifies the number of Bytes to be read or written per Dword used at
  * byte_scattered read/write and byte_scaled read/write messages.
  */
-#define GFX7_BYTE_SCATTERED_DATA_ELEMENT_BYTE     0
-#define GFX7_BYTE_SCATTERED_DATA_ELEMENT_WORD     1
-#define GFX7_BYTE_SCATTERED_DATA_ELEMENT_DWORD    2
+#define GFX7_BYTE_SCATTERED_DATA_ELEMENT_BYTE  0
+#define GFX7_BYTE_SCATTERED_DATA_ELEMENT_WORD  1
+#define GFX7_BYTE_SCATTERED_DATA_ELEMENT_DWORD 2
 
 #define GEN_RT_BTD_MESSAGE_SPAWN 1
 
-#define GEN_RT_TRACE_RAY_INITAL       0
-#define GEN_RT_TRACE_RAY_INSTANCE     1
-#define GEN_RT_TRACE_RAY_COMMIT       2
-#define GEN_RT_TRACE_RAY_CONTINUE     3
+#define GEN_RT_TRACE_RAY_INITAL   0
+#define GEN_RT_TRACE_RAY_INSTANCE 1
+#define GEN_RT_TRACE_RAY_COMMIT   2
+#define GEN_RT_TRACE_RAY_CONTINUE 3
 
-#define GEN_RT_BTD_SHADER_TYPE_ANY_HIT        0
-#define GEN_RT_BTD_SHADER_TYPE_CLOSEST_HIT    1
-#define GEN_RT_BTD_SHADER_TYPE_MISS           2
-#define GEN_RT_BTD_SHADER_TYPE_INTERSECTION   3
+#define GEN_RT_BTD_SHADER_TYPE_ANY_HIT      0
+#define GEN_RT_BTD_SHADER_TYPE_CLOSEST_HIT  1
+#define GEN_RT_BTD_SHADER_TYPE_MISS         2
+#define GEN_RT_BTD_SHADER_TYPE_INTERSECTION 3
 
 /* Starting with Xe-HPG, the old dataport was massively reworked dataport.
  * The new thing, called Load/Store Cache or LSC, has a significantly improved
@@ -1563,53 +1551,53 @@ enum ENUM_PACKED brw_rnd_mode {
  * off the party with all of the new enums.
  */
 enum lsc_opcode {
-   LSC_OP_LOAD            = 0,
-   LSC_OP_LOAD_CMASK      = 2,
-   LSC_OP_STORE           = 4,
-   LSC_OP_STORE_CMASK     = 6,
-   LSC_OP_ATOMIC_INC      = 8,
-   LSC_OP_ATOMIC_DEC      = 9,
-   LSC_OP_ATOMIC_LOAD     = 10,
-   LSC_OP_ATOMIC_STORE    = 11,
-   LSC_OP_ATOMIC_ADD      = 12,
-   LSC_OP_ATOMIC_SUB      = 13,
-   LSC_OP_ATOMIC_MIN      = 14,
-   LSC_OP_ATOMIC_MAX      = 15,
-   LSC_OP_ATOMIC_UMIN     = 16,
-   LSC_OP_ATOMIC_UMAX     = 17,
-   LSC_OP_ATOMIC_CMPXCHG  = 18,
-   LSC_OP_ATOMIC_FADD     = 19,
-   LSC_OP_ATOMIC_FSUB     = 20,
-   LSC_OP_ATOMIC_FMIN     = 21,
-   LSC_OP_ATOMIC_FMAX     = 22,
+   LSC_OP_LOAD = 0,
+   LSC_OP_LOAD_CMASK = 2,
+   LSC_OP_STORE = 4,
+   LSC_OP_STORE_CMASK = 6,
+   LSC_OP_ATOMIC_INC = 8,
+   LSC_OP_ATOMIC_DEC = 9,
+   LSC_OP_ATOMIC_LOAD = 10,
+   LSC_OP_ATOMIC_STORE = 11,
+   LSC_OP_ATOMIC_ADD = 12,
+   LSC_OP_ATOMIC_SUB = 13,
+   LSC_OP_ATOMIC_MIN = 14,
+   LSC_OP_ATOMIC_MAX = 15,
+   LSC_OP_ATOMIC_UMIN = 16,
+   LSC_OP_ATOMIC_UMAX = 17,
+   LSC_OP_ATOMIC_CMPXCHG = 18,
+   LSC_OP_ATOMIC_FADD = 19,
+   LSC_OP_ATOMIC_FSUB = 20,
+   LSC_OP_ATOMIC_FMIN = 21,
+   LSC_OP_ATOMIC_FMAX = 22,
    LSC_OP_ATOMIC_FCMPXCHG = 23,
-   LSC_OP_ATOMIC_AND      = 24,
-   LSC_OP_ATOMIC_OR       = 25,
-   LSC_OP_ATOMIC_XOR      = 26,
-   LSC_OP_FENCE           = 31,
-   LSC_OP_LOAD_CMASK_MSRT     = 49,
-   LSC_OP_STORE_CMASK_MSRT    = 50
+   LSC_OP_ATOMIC_AND = 24,
+   LSC_OP_ATOMIC_OR = 25,
+   LSC_OP_ATOMIC_XOR = 26,
+   LSC_OP_FENCE = 31,
+   LSC_OP_LOAD_CMASK_MSRT = 49,
+   LSC_OP_STORE_CMASK_MSRT = 50
 };
 
 /*
  * Specifies the size of the dataport address payload in registers.
  */
 enum ENUM_PACKED lsc_addr_reg_size {
-   LSC_ADDR_REG_SIZE_1  = 1,
-   LSC_ADDR_REG_SIZE_2  = 2,
-   LSC_ADDR_REG_SIZE_3  = 3,
-   LSC_ADDR_REG_SIZE_4  = 4,
-   LSC_ADDR_REG_SIZE_6  = 6,
-   LSC_ADDR_REG_SIZE_8  = 8,
+   LSC_ADDR_REG_SIZE_1 = 1,
+   LSC_ADDR_REG_SIZE_2 = 2,
+   LSC_ADDR_REG_SIZE_3 = 3,
+   LSC_ADDR_REG_SIZE_4 = 4,
+   LSC_ADDR_REG_SIZE_6 = 6,
+   LSC_ADDR_REG_SIZE_8 = 8,
 };
 
 /*
  * Specifies the size of the address payload item in a dataport message.
  */
 enum ENUM_PACKED lsc_addr_size {
-  LSC_ADDR_SIZE_A16 = 1,    /* 16-bit address offset */
-  LSC_ADDR_SIZE_A32 = 2,    /* 32-bit address offset */
-  LSC_ADDR_SIZE_A64 = 3,    /* 64-bit address offset */
+   LSC_ADDR_SIZE_A16 = 1, /* 16-bit address offset */
+   LSC_ADDR_SIZE_A32 = 2, /* 32-bit address offset */
+   LSC_ADDR_SIZE_A64 = 3, /* 64-bit address offset */
 };
 
 /*
@@ -1636,19 +1624,19 @@ enum lsc_cache_load {
     */
    LSC_CACHE_LOAD_L1STATE_L3MOCS = 0,
    /* Override to L1 uncached and L3 uncached */
-   LSC_CACHE_LOAD_L1UC_L3UC      = 1,
+   LSC_CACHE_LOAD_L1UC_L3UC = 1,
    /* Override to L1 uncached and L3 cached */
-   LSC_CACHE_LOAD_L1UC_L3C       = 2,
+   LSC_CACHE_LOAD_L1UC_L3C = 2,
    /* Override to L1 cached and L3 uncached */
-   LSC_CACHE_LOAD_L1C_L3UC       = 3,
+   LSC_CACHE_LOAD_L1C_L3UC = 3,
    /* Override to cache at both L1 and L3 */
-   LSC_CACHE_LOAD_L1C_L3C        = 4,
+   LSC_CACHE_LOAD_L1C_L3C = 4,
    /* Override to L1 streaming load and L3 uncached */
-   LSC_CACHE_LOAD_L1S_L3UC       = 5,
+   LSC_CACHE_LOAD_L1S_L3UC = 5,
    /* Override to L1 streaming load and L3 cached */
-   LSC_CACHE_LOAD_L1S_L3C        = 6,
+   LSC_CACHE_LOAD_L1S_L3C = 6,
    /* For load messages, override to L1 invalidate-after-read, and L3 cached. */
-   LSC_CACHE_LOAD_L1IAR_L3C      = 7,
+   LSC_CACHE_LOAD_L1IAR_L3C = 7,
 };
 
 /*
@@ -1743,9 +1731,8 @@ enum PACKED xe2_lsc_cache_store {
 
 };
 
-#define LSC_CACHE(devinfo, l_or_s, cc)                                  \
-   ((devinfo)->ver < 20 ? (unsigned)LSC_CACHE_ ## l_or_s ## _ ## cc :   \
-                          (unsigned)XE2_LSC_CACHE_ ## l_or_s ## _ ## cc)
+#define LSC_CACHE(devinfo, l_or_s, cc) \
+   ((devinfo)->ver < 20 ? (unsigned)LSC_CACHE_##l_or_s##_##cc : (unsigned)XE2_LSC_CACHE_##l_or_s##_##cc)
 
 /*
  * Specifies which components of the data payload 4-element vector (X,Y,Z,W) is
@@ -1887,14 +1874,14 @@ enum ENUM_PACKED lsc_backup_fence_routing {
  * Specifies the size of the vector in a dataport message.
  */
 enum ENUM_PACKED lsc_vect_size {
-   LSC_VECT_SIZE_V1 = 0,    /* vector length 1 */
-   LSC_VECT_SIZE_V2 = 1,    /* vector length 2 */
-   LSC_VECT_SIZE_V3 = 2,    /* Vector length 3 */
-   LSC_VECT_SIZE_V4 = 3,    /* Vector length 4 */
-   LSC_VECT_SIZE_V8 = 4,    /* Vector length 8 */
-   LSC_VECT_SIZE_V16 = 5,   /* Vector length 16 */
-   LSC_VECT_SIZE_V32 = 6,   /* Vector length 32 */
-   LSC_VECT_SIZE_V64 = 7,   /* Vector length 64 */
+   LSC_VECT_SIZE_V1 = 0,  /* vector length 1 */
+   LSC_VECT_SIZE_V2 = 1,  /* vector length 2 */
+   LSC_VECT_SIZE_V3 = 2,  /* Vector length 3 */
+   LSC_VECT_SIZE_V4 = 3,  /* Vector length 4 */
+   LSC_VECT_SIZE_V8 = 4,  /* Vector length 8 */
+   LSC_VECT_SIZE_V16 = 5, /* Vector length 16 */
+   LSC_VECT_SIZE_V32 = 6, /* Vector length 32 */
+   LSC_VECT_SIZE_V64 = 7, /* Vector length 64 */
 };
 
-#define LSC_ONE_ADDR_REG   1
+#define LSC_ONE_ADDR_REG 1
