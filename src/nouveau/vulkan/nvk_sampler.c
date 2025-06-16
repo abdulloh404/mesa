@@ -445,3 +445,35 @@ nvk_GetSamplerOpaqueCaptureDescriptorDataEXT(
 
    return VK_SUCCESS;
 }
+
+VKAPI_ATTR VkResult VKAPI_CALL
+nvk_WriteSamplerDescriptorsEXT(VkDevice device,
+                               uint32_t samplerCount,
+                               const VkSamplerCreateInfo *pSamplers,
+                               const VkHostAddressRangeEXT *pDescriptors)
+{
+   VK_FROM_HANDLE(nvk_device, dev, device);
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   for (uint32_t i = 0; i < samplerCount; i++) {
+      struct vk_sampler_state state;
+      vk_sampler_state_init(&state, &pSamplers[i]);
+
+      /* From the Vulkan 1.4.XXX spec:
+       *
+       *    VUID-vkWriteSamplerDescriptorsEXT-pSamplers-11204
+       *
+       *    "Elements of pSamplers must not include
+       *    VkSamplerYcbcrConversionInfo structures in their pNext chains"
+       */
+      assert(!state.has_ycbcr_conversion);
+
+      const struct nvk_sampler_descriptor desc =
+         nvk_sampler_get_descriptor(pdev, &state);
+
+      assert(pDescriptors[i].size >= sizeof(desc));
+      memcpy(pDescriptors[i].address, &desc, sizeof(desc));
+   }
+
+   return VK_SUCCESS;
+}
