@@ -95,6 +95,8 @@ nvk_meta_begin_gfx(struct nvk_cmd_buffer *cmd,
 {
    const struct nvk_descriptor_state *desc = &cmd->state.gfx.descriptors;
 
+   cmd->state.in_meta = true;
+
    struct nv_push *p = nvk_cmd_buffer_push(cmd, 10);
    P_IMMD(p, NV9097, SET_MME_SHADOW_RAM_CONTROL, MODE_METHOD_PASSTHROUGH);
    P_IMMD(p, NV9097, SET_RENDER_ENABLE_OVERRIDE, MODE_ALWAYS_RENDER);
@@ -220,12 +222,16 @@ nvk_meta_end_gfx(struct nvk_cmd_buffer *cmd,
    P_IMMD(p, NV9097, SET_STATISTICS_COUNTER, {});
    P_IMMD(p, NV9097, SET_RENDER_ENABLE_OVERRIDE, MODE_USE_RENDER_ENABLE);
    P_IMMD(p, NV9097, SET_MME_SHADOW_RAM_CONTROL, MODE_METHOD_TRACK_WITH_FILTER);
+
+   cmd->state.in_meta = false;
 }
 
 static void
 nvk_meta_begin_compute(struct nvk_cmd_buffer *cmd,
                        struct nvk_meta_save_compute *save)
 {
+   cmd->state.in_meta = true;
+
    assert(cmd->state.cs.descriptors.flush_root == NULL);
    save->state = cmd->state.cs;
    nvk_cmd_invalidate_compute_state(cmd);
@@ -243,6 +249,8 @@ nvk_meta_end_compute(struct nvk_cmd_buffer *cmd,
 
    nvk_descriptor_state_fini(cmd, &cmd->state.cs.descriptors);
    cmd->state.cs = save->state;
+
+   cmd->state.in_meta = false;
 }
 
 static void

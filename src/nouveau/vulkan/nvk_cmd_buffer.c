@@ -1015,6 +1015,89 @@ nvk_cmd_bind_device_heaps(struct nvk_cmd_buffer *cmd)
    };
 }
 
+static void
+nvk_cmd_copy_memory_i2m(struct nvk_cmd_buffer *cmd, uint64_t dst_addr,
+                        uint64_t src_addr, uint32_t size)
+{
+   uint8_t subc = nvk_cmd_buffer_last_subchannel(cmd);
+
+   /* Do not use I2M if the copy is too big (2016 bytes is our limit) */
+   const uint32_t dw_count = DIV_ROUND_UP(size, 4);
+   const uint32_t i2m_push_dw_count = cmd->state.in_meta ? 7 : 8;
+   if (i2m_push_dw_count + dw_count > NVK_CMD_BUFFER_MAX_PUSH)
+      subc = SUBC_NV90B5;
+
+   /* I2M transfers are affected by conditional rendering but this shouldn't */
+   if (subc == SUBC_NV9097) {
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, i2m_push_dw_count);
+
+      if (!cmd->state.in_meta)
+         P_IMMD_WORD(p, NVA097, SET_RENDER_ENABLE_OVERRIDE, MODE_ALWAYS_RENDER);
+
+      P_MTHD(p, NVA097, LINE_LENGTH_IN);
+      P_NVA097_LINE_LENGTH_IN(p, size);
+      P_NVA097_LINE_COUNT(p, 1);
+      P_NVA097_OFFSET_OUT_UPPER(p, dst_addr >> 32);
+      P_NVA097_OFFSET_OUT(p, dst_addr);
+      P_1INC(p, NVA097, LAUNCH_DMA);
+      P_NVA097_LAUNCH_DMA(p, {
+         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
+         .completion_type = COMPLETION_TYPE_FLUSH_ONLY,
+      });
+      nv_push_update_count(p, DIV_ROUND_UP(size, 4));
+      nvk_cmd_buffer_push_indirect(cmd, src_addr, ALIGN_POT(size, 4));
+
+      /* Restore conditional rendering state */
+      if (!cmd->state.in_meta) {
+         p = nvk_cmd_buffer_push(cmd, 1);
+         P_IMMD_WORD(p, NVA097, SET_RENDER_ENABLE_OVERRIDE, MODE_USE_RENDER_ENABLE);
+      }
+   } else if (subc == SUBC_NV90C0) {
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, i2m_push_dw_count);
+
+      if (!cmd->state.in_meta)
+         P_IMMD_WORD(p, NVA0C0, SET_RENDER_ENABLE_OVERRIDE, MODE_ALWAYS_RENDER);
+
+      P_MTHD(p, NVA0C0, LINE_LENGTH_IN);
+      P_NVA0C0_LINE_LENGTH_IN(p, size);
+      P_NVA0C0_LINE_COUNT(p, 1);
+      P_NVA0C0_OFFSET_OUT_UPPER(p, dst_addr >> 32);
+      P_NVA0C0_OFFSET_OUT(p, dst_addr);
+      P_1INC(p, NVA0C0, LAUNCH_DMA);
+      P_NVA0C0_LAUNCH_DMA(p, {
+         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
+         .completion_type = COMPLETION_TYPE_FLUSH_ONLY,
+      });
+      nv_push_update_count(p, DIV_ROUND_UP(size, 4));
+      nvk_cmd_buffer_push_indirect(cmd, src_addr, ALIGN_POT(size, 4));
+
+      /* Restore conditional rendering state */
+      if (!cmd->state.in_meta) {
+         p = nvk_cmd_buffer_push(cmd, 1);
+         P_IMMD_WORD(p, NVA0C0, SET_RENDER_ENABLE_OVERRIDE, MODE_USE_RENDER_ENABLE);
+      }
+   } else {
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 11);
+      P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
+      P_NV90B5_OFFSET_IN_UPPER(p, src_addr >> 32);
+      P_NV90B5_OFFSET_IN_LOWER(p, src_addr & 0xffffffff);
+      P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
+      P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
+      P_NV90B5_PITCH_IN(p, size);
+      P_NV90B5_PITCH_OUT(p, size);
+      P_NV90B5_LINE_LENGTH_IN(p, size);
+      P_NV90B5_LINE_COUNT(p, 1);
+
+      P_IMMD(p, NV90B5, LAUNCH_DMA, {
+         .data_transfer_type = DATA_TRANSFER_TYPE_NON_PIPELINED,
+         .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
+         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
+         .flush_enable = FLUSH_ENABLE_TRUE,
+         .remap_enable = REMAP_ENABLE_FALSE,
+      });
+   }
+}
+
 void
 nvk_cmd_flush_image_heap(struct nvk_cmd_buffer *cmd,
                          VkPipelineBindPoint bind_point)
@@ -1079,6 +1162,7 @@ void
 nvk_cmd_flush_sampler_heap(struct nvk_cmd_buffer *cmd,
                            VkPipelineBindPoint bind_point)
 {
+   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
    struct nvk_cmd_heap_state *heap_state = &cmd->state.sampler_heap;
 
    assert(bind_point == VK_PIPELINE_BIND_POINT_COMPUTE ||
@@ -1093,6 +1177,19 @@ nvk_cmd_flush_sampler_heap(struct nvk_cmd_buffer *cmd,
       return;
 
    assert(heap_state->reserved_offset % NVK_SAMPLER_HEADER_SIZE == 0);
+
+   if (heap_state->reserved_size != 0) {
+      const uint64_t embedded_heap_addr =
+         nvk_embedded_sampler_heap_base_address(&dev->embedded_samplers);
+      const uint64_t embedded_heap_size = dev->embedded_samplers.mem->size_B;
+      const uint64_t reserved_range_addr =
+         heap_state->addr + heap_state->reserved_offset;
+      const uint64_t reserved_range_size_B =
+         MIN2(heap_state->reserved_size, embedded_heap_size);
+
+      nvk_cmd_copy_memory_i2m(cmd, reserved_range_addr, embedded_heap_addr,
+                              reserved_range_size_B);
+   }
 
    struct nvk_descriptor_state *desc =
       nvk_get_descriptors_state(cmd, bind_point);
