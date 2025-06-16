@@ -37,6 +37,17 @@ static_assert(sizeof(struct nil_su_info) == NVK_TEXTURE_HEADER_SIZE,
 static_assert(sizeof(union nvk_image_descriptor) == NVK_TEXTURE_HEADER_SIZE,
               "All image descriptors are 32 bytes");
 
+/** Hardware descriptor type samplers.
+ *
+ * For all samplers, this is the hardware descriptor placed in the sampler
+ * header pool.
+ */
+struct nvk_sampler_descriptor {
+   uint32_t bits[8];
+};
+static_assert(sizeof(struct nvk_sampler_descriptor) == NVK_SAMPLER_HEADER_SIZE,
+              "All sampler descriptors are 32 bytes");
+
 PRAGMA_DIAGNOSTIC_PUSH
 PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
 struct nvk_sampled_image_descriptor {

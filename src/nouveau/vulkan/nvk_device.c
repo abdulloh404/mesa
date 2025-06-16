@@ -294,8 +294,8 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
        * on that in the compiler lowering code (similar to null descriptors).
        */
       if (pdev->info.cls_eng3d < MAXWELL_A) {
-         const struct nvk_sampler_header txf_sampler =
-            nvk_txf_sampler_header(pdev);
+         const struct nvk_sampler_descriptor txf_sampler =
+            nvk_txf_sampler_descriptor(pdev);
 
          ASSERTED uint32_t txf_sampler_index;
          result = nvk_descriptor_table_add(dev, &dev->samplers,

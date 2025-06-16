@@ -144,11 +144,11 @@ vk_to_9097_trilin_opt(float max_anisotropy)
 }
 
 
-static struct nvk_sampler_header
-nvk_sampler_get_header(const struct nvk_physical_device *pdev,
-                       const struct vk_sampler_state *state)
+static struct nvk_sampler_descriptor
+nvk_sampler_get_descriptor(const struct nvk_physical_device *pdev,
+                           const struct vk_sampler_state *state)
 {
-   struct nvk_sampler_header samp = {};
+   struct nvk_sampler_descriptor samp = {};
 
    SAMP_SET_U(samp, NV9097, 0, ADDRESS_U,
               vk_to_9097_address_mode(state->address_mode_u));
@@ -287,8 +287,8 @@ nvk_sampler_get_header(const struct nvk_physical_device *pdev,
    return samp;
 }
 
-struct nvk_sampler_header
-nvk_txf_sampler_header(const struct nvk_physical_device *pdev)
+struct nvk_sampler_descriptor
+nvk_txf_sampler_descriptor(const struct nvk_physical_device *pdev)
 {
    const struct vk_sampler_state sampler_state = {
       .mag_filter = VK_FILTER_NEAREST,
@@ -303,7 +303,7 @@ nvk_txf_sampler_header(const struct nvk_physical_device *pdev)
       .unnormalized_coordinates = true,
    };
 
-   return nvk_sampler_get_header(pdev, &sampler_state);
+   return nvk_sampler_get_descriptor(pdev, &sampler_state);
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -335,17 +335,17 @@ nvk_CreateSampler(VkDevice device,
    {
       sampler->plane_count = 1;
       if (dev->nvkmd) {
-         const struct nvk_sampler_header samp =
-            nvk_sampler_get_header(pdev, &state);
+         const struct nvk_sampler_descriptor desc =
+            nvk_sampler_get_descriptor(pdev, &state);
 
          uint32_t desc_index = 0;
          if (cap_info != NULL) {
             desc_index = cap.planes[0].desc_index;
             result = nvk_descriptor_table_insert(dev, &dev->samplers,
-                                                 desc_index, &samp, sizeof(samp));
+                                                 desc_index, &desc, sizeof(desc));
          } else {
             result = nvk_descriptor_table_add(dev, &dev->samplers,
-                                              &samp, sizeof(samp), &desc_index);
+                                              &desc, sizeof(desc), &desc_index);
          }
          if (result != VK_SUCCESS) {
             vk_sampler_destroy(&dev->vk, pAllocator, &sampler->vk);
@@ -377,18 +377,18 @@ nvk_CreateSampler(VkDevice device,
 
          sampler->plane_count = 2;
          if (dev->nvkmd) {
-            const struct nvk_sampler_header samp =
-               nvk_sampler_get_header(pdev, &chroma_state);
+            const struct nvk_sampler_descriptor desc =
+               nvk_sampler_get_descriptor(pdev, &chroma_state);
 
             uint32_t desc_index = 0;
             if (cap_info != NULL) {
                desc_index = cap.planes[1].desc_index;
                result = nvk_descriptor_table_insert(dev, &dev->samplers,
                                                     desc_index,
-                                                    &samp, sizeof(samp));
+                                                    &desc, sizeof(desc));
             } else {
                result = nvk_descriptor_table_add(dev, &dev->samplers,
-                                                 &samp, sizeof(samp),
+                                                 &desc, sizeof(desc),
                                                  &desc_index);
             }
             if (result != VK_SUCCESS) {
