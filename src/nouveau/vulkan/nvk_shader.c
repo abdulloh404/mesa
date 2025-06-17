@@ -345,6 +345,8 @@ lower_load_intrinsic(nir_builder *b, nir_intrinsic_instr *load,
 struct lower_ycbcr_state {
    uint32_t set_layout_count;
    struct vk_descriptor_set_layout * const *set_layouts;
+   uint32_t embedded_sampler_count;
+   const struct vk_sampler_state *embedded_samplers;
 };
 
 static const struct vk_ycbcr_conversion_state *
@@ -379,6 +381,8 @@ nvk_lower_nir(struct nvk_device *dev, nir_shader *nir,
               const struct vk_pipeline_robustness_state *rs,
               uint32_t set_layout_count,
               struct vk_descriptor_set_layout * const *set_layouts,
+              uint32_t embedded_sampler_count,
+              const struct vk_sampler_state *embedded_samplers,
               struct nvk_cbuf_map *cbuf_map_out)
 {
    struct nvk_physical_device *pdev = nvk_device_physical_mut(dev);
@@ -391,6 +395,8 @@ nvk_lower_nir(struct nvk_device *dev, nir_shader *nir,
    const struct lower_ycbcr_state ycbcr_state = {
       .set_layout_count = set_layout_count,
       .set_layouts = set_layouts,
+      .embedded_sampler_count = embedded_sampler_count,
+      .embedded_samplers = embedded_samplers,
    };
    NIR_PASS(_, nir, nir_vk_lower_ycbcr_tex,
             lookup_ycbcr_conversion, &ycbcr_state);
@@ -699,8 +705,9 @@ nvk_shader_upload(struct nvk_device *dev, struct nvk_shader *shader)
                                                     &code_offset, &gs_hdr_offset);
    uint32_t alignment = nvk_shader_get_shader_alignment(dev);
 
-   uint32_t cbuf_offset = 0, cbuf_size = 0, data_offset = 0;
-   if (shader->data_size > 0) {
+   uint32_t cbuf_offset = 0, cbuf_size = 0;
+   uint32_t samplers_offset = 0, data_offset = 0;
+   if (shader->data_size > 0 || shader->sampler_count > 0) {
       uint32_t cbuf_alignment = nvk_min_cbuf_alignment(&pdev->info);
       alignment = MAX2(alignment, cbuf_alignment);
       total_size = align(total_size, cbuf_alignment);
@@ -708,6 +715,11 @@ nvk_shader_upload(struct nvk_device *dev, struct nvk_shader *shader)
 
       data_offset = cbuf_offset + cbuf_size;
       cbuf_size += shader->data_size;
+
+      /* Embedded sampler indices go after constant data */
+      cbuf_size = align(cbuf_size, sizeof(uint32_t));
+      samplers_offset = cbuf_offset + cbuf_size;
+      cbuf_size += shader->sampler_count * sizeof(uint32_t);
 
       total_size += cbuf_size;
    }
@@ -723,6 +735,15 @@ nvk_shader_upload(struct nvk_device *dev, struct nvk_shader *shader)
       memcpy(data + gs_hdr_offset, shader->info.mesh.gs_hdr, hdr_size);
    if (shader->data_size > 0)
       memcpy(data + data_offset, shader->data_ptr, shader->data_size);
+   if (shader->sampler_count > 0) {
+      uint32_t *samplers = (void *)(data + samplers_offset);
+      for (uint32_t i = 0; i < shader->sampler_count; i++) {
+         uint32_t desc = shader->samplers[i].color->index;
+         if (shader->samplers[i].chroma != NULL)
+            desc |= shader->samplers[i].chroma->index << 16;
+         samplers[i] = desc;
+      }
+   }
 
 #ifndef NDEBUG
    if (debug_get_bool_option("NV50_PROG_DEBUG", false))
@@ -1131,6 +1152,17 @@ nvk_shader_destroy(struct vk_device *vk_dev,
    free((void *)shader->data_ptr);
    ralloc_free((void *)shader->nir_str);
 
+   for (uint32_t i = 0; i < shader->sampler_count; i++) {
+      if (shader->samplers[i].color != NULL) {
+         nvk_embedded_sampler_heap_put(dev, &dev->embedded_samplers,
+                                       shader->samplers[i].color);
+      }
+      if (shader->samplers[i].chroma != NULL) {
+         nvk_embedded_sampler_heap_put(dev, &dev->embedded_samplers,
+                                       shader->samplers[i].chroma);
+      }
+   }
+
    vk_shader_free(&dev->vk, pAllocator, &shader->vk);
 }
 
@@ -1142,23 +1174,27 @@ nvk_compile_shader(struct nvk_device *dev,
                    struct vk_shader **shader_out,
                    struct nvk_cbuf_map *cbuf_map)
 {
-   struct nvk_shader *shader;
    VkResult result;
 
    /* We consume the NIR, regardless of success or failure */
    nir_shader *nir = info->nir;
 
-   shader = vk_shader_zalloc(&dev->vk, &nvk_shader_ops, info->stage,
-                             pAllocator, sizeof(*shader));
-   if (shader == NULL) {
+   VK_MULTIALLOC(ma);
+   VK_MULTIALLOC_DECL(&ma, struct nvk_shader, shader, 1);
+   VK_MULTIALLOC_DECL(&ma, struct nvk_shader_embedded_sampler,
+                      embedded_samplers, info->embedded_sampler_count);
+
+   if (!vk_shader_multizalloc(&dev->vk, &ma, &nvk_shader_ops,
+                              info->stage, pAllocator)) {
       ralloc_free(nir);
       return vk_error(dev, VK_ERROR_OUT_OF_HOST_MEMORY);
    }
 
    if (!nir->info.io_lowered) {
       nvk_lower_nir(dev, nir, info->flags, info->robustness,
-                  info->set_layout_count, info->set_layouts,
-                  cbuf_map);
+                    info->set_layout_count, info->set_layouts,
+                    info->embedded_sampler_count, info->embedded_samplers,
+                    cbuf_map);
    }
 
    nvk_lower_nir_late(nir, info->flags);
@@ -1177,6 +1213,21 @@ nvk_compile_shader(struct nvk_device *dev,
    if (result != VK_SUCCESS) {
       nvk_shader_destroy(&dev->vk, &shader->vk, pAllocator);
       return result;
+   }
+
+   shader->sampler_count = info->embedded_sampler_count;
+   if (info->embedded_sampler_count > 0)
+      shader->samplers = embedded_samplers;
+
+   for (uint32_t i = 0; i < info->embedded_sampler_count; i++) {
+      result = nvk_get_embedded_samplers(dev, &info->embedded_samplers[i],
+                                         shader->info.internal,
+                                         &shader->samplers[i].color,
+                                         &shader->samplers[i].chroma);
+      if (result != VK_SUCCESS) {
+         nvk_shader_destroy(&dev->vk, &shader->vk, pAllocator);
+         return result;
+      }
    }
 
    if (dev->nvkmd) {
@@ -1318,6 +1369,7 @@ nvk_compile_shaders(struct vk_device *vk_dev,
 
       nvk_lower_nir(dev, nir, info->flags, info->robustness,
                     info->set_layout_count, info->set_layouts,
+                    info->embedded_sampler_count, info->embedded_samplers,
                     &cbuf_maps[i]);
 
       if (nir->xfb_info) {
@@ -1377,7 +1429,6 @@ nvk_deserialize_shader(struct vk_device *vk_dev,
                        struct vk_shader **shader_out)
 {
    struct nvk_device *dev = container_of(vk_dev, struct nvk_device, vk);
-   struct nvk_shader *shader;
    VkResult result;
 
    struct nak_shader_info info;
@@ -1399,22 +1450,55 @@ nvk_deserialize_shader(struct vk_device *vk_dev,
    if (shader_version_override != expected_shader_version_override)
       return vk_error(dev, VK_ERROR_INCOMPATIBLE_SHADER_BINARY_EXT);
 
+   const uint32_t sampler_count = blob_read_uint32(blob);
    const uint32_t code_size = blob_read_uint32(blob);
    const uint32_t data_size = blob_read_uint32(blob);
    if (blob->overrun)
       return vk_error(dev, VK_ERROR_INCOMPATIBLE_SHADER_BINARY_EXT);
 
-   shader = vk_shader_zalloc(&dev->vk, &nvk_shader_ops, info.stage,
-                             pAllocator, sizeof(*shader));
-   if (shader == NULL)
+   VK_MULTIALLOC(ma);
+   VK_MULTIALLOC_DECL(&ma, struct nvk_shader, shader, 1);
+   VK_MULTIALLOC_DECL(&ma, struct nvk_shader_embedded_sampler,
+                      embedded_samplers, sampler_count);
+
+   if (!vk_shader_multizalloc(&dev->vk, &ma, &nvk_shader_ops,
+                              info.stage, pAllocator))
       return vk_error(dev, VK_ERROR_OUT_OF_HOST_MEMORY);
 
    shader->info = info;
    shader->cbuf_map = cbuf_map;
    shader->sample_shading_enable = sample_shading_enable;
    shader->min_sample_shading = min_sample_shading;
+   shader->sampler_count = sampler_count;
+   if (sampler_count > 0)
+      shader->samplers = embedded_samplers;
    shader->code_size = code_size;
    shader->data_size = data_size;
+
+   for (uint32_t i = 0; i < shader->sampler_count; i++) {
+      struct nvk_sampler_descriptor color_desc, chroma_desc;
+      blob_copy_bytes(blob, &color_desc, sizeof(color_desc));
+      const uint32_t has_chroma = blob_read_uint32(blob);
+      blob_copy_bytes(blob, &chroma_desc, sizeof(chroma_desc));
+
+      result = nvk_embedded_sampler_heap_get(dev, &dev->embedded_samplers,
+                                             color_desc, info.internal,
+                                             &shader->samplers[i].color);
+      if (result != VK_SUCCESS) {
+         nvk_shader_destroy(&dev->vk, &shader->vk, pAllocator);
+         return result;
+      }
+
+      if (has_chroma) {
+         result = nvk_embedded_sampler_heap_get(dev, &dev->embedded_samplers,
+                                                chroma_desc, info.internal,
+                                                &shader->samplers[i].chroma);
+         if (result != VK_SUCCESS) {
+            nvk_shader_destroy(&dev->vk, &shader->vk, pAllocator);
+            return result;
+         }
+      }
+   }
 
    shader->code_ptr = malloc(code_size);
    if (shader->code_ptr == NULL) {
@@ -1478,8 +1562,24 @@ nvk_shader_serialize(struct vk_device *vk_dev,
                     sizeof(shader->min_sample_shading));
    blob_write_uint8(blob, nvk_shader_get_shader_version_override(dev, shader->info.stage));
 
+   blob_write_uint32(blob, shader->sampler_count);
    blob_write_uint32(blob, shader->code_size);
    blob_write_uint32(blob, shader->data_size);
+
+   for (uint32_t i = 0; i < shader->sampler_count; i++) {
+      assert(shader->samplers[i].color != NULL);
+      struct nvk_sampler_descriptor color_desc =
+         shader->samplers[i].color->desc;
+      blob_write_bytes(blob, &color_desc, sizeof(color_desc));
+
+      blob_write_uint32(blob, shader->samplers[i].chroma != NULL);
+
+      struct nvk_sampler_descriptor chroma_desc = {};
+      if (shader->samplers[i].chroma != NULL)
+         chroma_desc = shader->samplers[i].chroma->desc;
+      blob_write_bytes(blob, &chroma_desc, sizeof(chroma_desc));
+   }
+
    blob_write_bytes(blob, shader->code_ptr, shader->code_size);
    blob_write_bytes(blob, shader->data_ptr, shader->data_size);
 
