@@ -1514,6 +1514,37 @@ anv_get_image_format_properties(
          if (isl_mod_info->tiling != ISL_TILING_Y0 && isl_mod_info->tiling != ISL_TILING_4)
             goto unsupported;
       }
+
+      /* We support modifiers only for "simple" (that is, non-array
+       * non-mipmapped single-sample) 2D images.
+       */
+      if (info->type != VK_IMAGE_TYPE_2D && isl_mod_info->modifier != DRM_FORMAT_MOD_LINEAR) {
+         vk_errorf(physical_device, VK_ERROR_FORMAT_NOT_SUPPORTED,
+                   "non-linear VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT "
+                   "requires VK_IMAGE_TYPE_2D");
+         goto unsupported;
+      }
+
+      if (isl_mod_info->modifier != DRM_FORMAT_MOD_LINEAR) {
+         maxArraySize = 1;
+      }
+      maxMipLevels = 1;
+
+      if (isl_mod_info->supports_clear_color &&
+          (info->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
+          (info->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) {
+         /* Format reinterpretation generally won't work correctly with the
+          * raw clear color channels.
+          */
+         goto unsupported;
+      }
+
+      if (isl_drm_modifier_has_aux(isl_mod_info->modifier) &&
+          !anv_formats_ccs_e_compatible(physical_device, info->flags, info->format,
+                                        info->tiling, info->usage,
+                                        format_list_info)) {
+         goto unsupported;
+      }
    }
 
    assert(format->vk_format == info->format);
@@ -1616,39 +1647,6 @@ anv_get_image_format_properties(
 
       if (!anv_format_supports_usage(all_formats_feature_flags, info->usage))
          goto unsupported;
-   }
-
-   if (info->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
-      /* We support modifiers only for "simple" (that is, non-array
-       * non-mipmapped single-sample) 2D images.
-       */
-      if (info->type != VK_IMAGE_TYPE_2D && isl_mod_info->modifier != DRM_FORMAT_MOD_LINEAR) {
-         vk_errorf(physical_device, VK_ERROR_FORMAT_NOT_SUPPORTED,
-                   "non-linear VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT "
-                   "requires VK_IMAGE_TYPE_2D");
-         goto unsupported;
-      }
-
-      if (isl_mod_info->modifier != DRM_FORMAT_MOD_LINEAR) {
-         maxArraySize = 1;
-      }
-      maxMipLevels = 1;
-
-      if (isl_mod_info->supports_clear_color &&
-          (info->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
-          (info->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) {
-         /* Format reinterpretation generally won't work correctly with the
-          * raw clear color channels.
-          */
-         goto unsupported;
-      }
-
-      if (isl_drm_modifier_has_aux(isl_mod_info->modifier) &&
-          !anv_formats_ccs_e_compatible(physical_device, info->flags, info->format,
-                                        info->tiling, info->usage,
-                                        format_list_info)) {
-         goto unsupported;
-      }
    }
 
    /* Our hardware doesn't support 1D compressed textures.
