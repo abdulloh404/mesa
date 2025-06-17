@@ -1632,8 +1632,9 @@ anv_get_image_format_properties(
          goto unsupported;
       }
 
-      if (isl_mod_info->modifier != DRM_FORMAT_MOD_LINEAR)
+      if (isl_mod_info->modifier != DRM_FORMAT_MOD_LINEAR) {
          maxArraySize = 1;
+      }
       maxMipLevels = 1;
       sampleCounts = VK_SAMPLE_COUNT_1_BIT;
 
