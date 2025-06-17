@@ -354,25 +354,31 @@ lookup_ycbcr_conversion(const void *_state, uint32_t set,
                         uint32_t binding, uint32_t array_index)
 {
    const struct lower_ycbcr_state *state = _state;
-   assert(set < state->set_layout_count);
-   assert(state->set_layouts[set] != NULL);
-   const struct nvk_descriptor_set_layout *set_layout =
-      vk_to_nvk_descriptor_set_layout(state->set_layouts[set]);
-   assert(binding < set_layout->binding_count);
 
-   const struct nvk_descriptor_set_binding_layout *bind_layout =
-      &set_layout->binding[binding];
+   if (set == VK_NIR_YCBCR_SET_IMMUTABLE_SAMPLERS) {
+      assert(binding < state->embedded_sampler_count);
+      return &state->embedded_samplers[binding].ycbcr_conversion;
+   } else {
+      assert(set < state->set_layout_count);
+      assert(state->set_layouts[set] != NULL);
+      const struct nvk_descriptor_set_layout *set_layout =
+         vk_to_nvk_descriptor_set_layout(state->set_layouts[set]);
+      assert(binding < set_layout->binding_count);
 
-   if (bind_layout->immutable_samplers == NULL)
-      return NULL;
+      const struct nvk_descriptor_set_binding_layout *bind_layout =
+         &set_layout->binding[binding];
 
-   array_index = MIN2(array_index, bind_layout->array_size - 1);
+      if (bind_layout->immutable_samplers == NULL)
+         return NULL;
 
-   const struct nvk_sampler *sampler =
-      bind_layout->immutable_samplers[array_index];
+      array_index = MIN2(array_index, bind_layout->array_size - 1);
 
-   return sampler && sampler->vk.ycbcr_conversion ?
-          &sampler->vk.ycbcr_conversion->state : NULL;
+      const struct nvk_sampler *sampler =
+         bind_layout->immutable_samplers[array_index];
+
+      return sampler && sampler->vk.ycbcr_conversion ?
+             &sampler->vk.ycbcr_conversion->state : NULL;
+   }
 }
 
 static void
