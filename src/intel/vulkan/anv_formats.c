@@ -1539,10 +1539,18 @@ anv_get_image_format_properties(
          goto unsupported;
       }
 
-      if (isl_drm_modifier_has_aux(isl_mod_info->modifier) &&
-          !anv_formats_ccs_e_compatible(physical_device, info->flags, info->format,
-                                        info->tiling, info->usage,
-                                        format_list_info)) {
+      /* We cannot enable CCS modifiers on a format that is not CCS capable.
+       *
+       * Also Reject DISJOINT for consistency with the GL driver. In
+       * eglCreateImage, we require that the dma_buf for the primary surface
+       * and the dma_buf for its aux surface refer to the same bo.
+       */
+      bool no_ccs = (info->flags & VK_IMAGE_CREATE_DISJOINT_BIT) ||
+         !anv_formats_ccs_e_compatible(physical_device, info->flags, info->format,
+                                       info->tiling, info->usage,
+                                       format_list_info);
+
+      if (no_ccs && isl_drm_modifier_has_aux(isl_mod_info->modifier)) {
          goto unsupported;
       }
    }
@@ -1703,15 +1711,6 @@ anv_get_image_format_properties(
       if (format->n_planes == 1 &&
           !(info->flags & VK_IMAGE_CREATE_ALIAS_BIT)) {
           goto unsupported;
-      }
-
-      if (info->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
-          isl_drm_modifier_has_aux(isl_mod_info->modifier)) {
-         /* Rejection DISJOINT for consistency with the GL driver. In
-          * eglCreateImage, we require that the dma_buf for the primary surface
-          * and the dma_buf for its aux surface refer to the same bo.
-          */
-         goto unsupported;
       }
    }
 
