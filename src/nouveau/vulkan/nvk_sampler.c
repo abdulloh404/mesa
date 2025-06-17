@@ -5,6 +5,7 @@
 #include "nvk_sampler.h"
 
 #include "nvk_device.h"
+#include "nvk_embedded_sampler_heap.h"
 #include "nvk_entrypoints.h"
 #include "nvk_physical_device.h"
 
@@ -474,6 +475,54 @@ nvk_WriteSamplerDescriptorsEXT(VkDevice device,
       assert(pDescriptors[i].size >= sizeof(desc));
       memcpy(pDescriptors[i].address, &desc, sizeof(desc));
    }
+
+   return VK_SUCCESS;
+}
+
+VkResult
+nvk_get_embedded_samplers(struct nvk_device *dev,
+                          const struct vk_sampler_state *state,
+                          bool internal,
+                          struct nvk_embedded_sampler **samp_out,
+                          struct nvk_embedded_sampler **chroma_samp_out)
+{
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+   struct nvk_embedded_sampler *samp = NULL, *chroma_samp = NULL;
+   VkResult result;
+
+   const struct nvk_sampler_descriptor desc =
+      nvk_sampler_get_descriptor(pdev, state);
+   result = nvk_embedded_sampler_heap_get(dev, &dev->embedded_samplers,
+                                          desc, internal, &samp);
+   if (result != VK_SUCCESS)
+      return result;
+
+   if (state->has_ycbcr_conversion) {
+      if (state->mag_filter != state->ycbcr_conversion.chroma_filter ||
+          state->min_filter != state->ycbcr_conversion.chroma_filter) {
+         struct vk_sampler_state chroma_state = *state;
+         chroma_state.mag_filter = state->ycbcr_conversion.chroma_filter;
+         chroma_state.min_filter = state->ycbcr_conversion.chroma_filter;
+
+         const struct nvk_sampler_descriptor chroma_desc =
+            nvk_sampler_get_descriptor(pdev, &chroma_state);
+         result = nvk_embedded_sampler_heap_get(dev, &dev->embedded_samplers,
+                                                chroma_desc, internal,
+                                                &chroma_samp);
+         if (result != VK_SUCCESS) {
+            nvk_embedded_sampler_heap_put(dev, &dev->embedded_samplers, samp);
+            return result;
+         }
+      } else {
+         /* If we don't need a separate sampler for chroma, just take another
+          * reference to the first sampler.
+          */
+         chroma_samp = nvk_embedded_sampler_ref(samp);
+      }
+   }
+
+   *samp_out = samp;
+   *chroma_samp_out = chroma_samp;
 
    return VK_SUCCESS;
 }

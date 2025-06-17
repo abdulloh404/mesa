@@ -13,6 +13,9 @@
 
 #include "vk_format.h"
 
+struct nvk_device;
+struct nvk_embedded_sampler;
+
 struct nvk_sampler {
    struct vk_sampler vk;
 
@@ -34,5 +37,12 @@ struct nvk_sampler_capture {
 
 struct nvk_sampler_descriptor
 nvk_txf_sampler_descriptor(const struct nvk_physical_device *pdev);
+
+VkResult
+nvk_get_embedded_samplers(struct nvk_device *dev,
+                          const struct vk_sampler_state *state,
+                          bool internal,
+                          struct nvk_embedded_sampler **samp_out,
+                          struct nvk_embedded_sampler **chroma_samp_out);
 
 #endif
