@@ -1539,13 +1539,14 @@ anv_get_image_format_properties(
          goto unsupported;
       }
 
-      /* We cannot enable CCS modifiers on a format that is not CCS capable.
+      /* We cannot enable CCS modifiers on a format in some cases.
        *
        * Also Reject DISJOINT for consistency with the GL driver. In
        * eglCreateImage, we require that the dma_buf for the primary surface
        * and the dma_buf for its aux surface refer to the same bo.
        */
-      bool no_ccs = (info->flags & VK_IMAGE_CREATE_DISJOINT_BIT) ||
+      bool no_ccs = modifier_info->sharingMode == VK_SHARING_MODE_CONCURRENT ||
+         (info->flags & VK_IMAGE_CREATE_DISJOINT_BIT) ||
          !anv_formats_ccs_e_compatible(physical_device, info->flags, info->format,
                                        info->tiling, info->usage,
                                        format_list_info);
