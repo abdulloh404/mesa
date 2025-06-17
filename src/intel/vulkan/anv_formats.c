@@ -1424,7 +1424,7 @@ anv_get_image_format_properties(
    VkExtent3D maxExtent;
    uint32_t maxMipLevels;
    uint32_t maxArraySize;
-   VkSampleCountFlags sampleCounts;
+   VkSampleCountFlags sampleCounts = VK_SAMPLE_COUNT_1_BIT;
    const struct intel_device_info *devinfo = &physical_device->info;
    const struct anv_format *format = anv_get_format(physical_device, info->format);
    const struct isl_drm_modifier_info *isl_mod_info = NULL;
@@ -1527,7 +1527,6 @@ anv_get_image_format_properties(
       maxExtent.depth = 1;
       maxMipLevels = 15; /* log2(maxWidth) + 1 */
       maxArraySize = 2048;
-      sampleCounts = VK_SAMPLE_COUNT_1_BIT;
       break;
    case VK_IMAGE_TYPE_2D:
       /* FINISHME: Does this really differ for cube maps? The documentation
@@ -1538,7 +1537,6 @@ anv_get_image_format_properties(
       maxExtent.depth = 1;
       maxMipLevels = 15; /* log2(maxWidth) + 1 */
       maxArraySize = 2048;
-      sampleCounts = VK_SAMPLE_COUNT_1_BIT;
       break;
    case VK_IMAGE_TYPE_3D:
       maxExtent.width = 2048;
@@ -1546,7 +1544,6 @@ anv_get_image_format_properties(
       maxExtent.depth = 2048;
       maxMipLevels = 12; /* log2(maxWidth) + 1 */
       maxArraySize = 1;
-      sampleCounts = VK_SAMPLE_COUNT_1_BIT;
       break;
    }
 
@@ -1636,7 +1633,6 @@ anv_get_image_format_properties(
          maxArraySize = 1;
       }
       maxMipLevels = 1;
-      sampleCounts = VK_SAMPLE_COUNT_1_BIT;
 
       if (isl_mod_info->supports_clear_color &&
           (info->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
