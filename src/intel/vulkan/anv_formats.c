@@ -1439,6 +1439,9 @@ anv_get_image_format_properties(
    VkHostImageCopyDevicePerformanceQueryEXT *host_props = NULL;
    bool from_wsi = false;
 
+   if (format == NULL)
+      goto unsupported;
+
    /* Extract input structs */
    vk_foreach_struct_const(s, info->pNext) {
       switch ((unsigned)s->sType) {
@@ -1495,9 +1498,6 @@ anv_get_image_format_properties(
          break;
       }
    }
-
-   if (format == NULL)
-      goto unsupported;
 
    /* Would require some annoying tracking or kernel support. */
    if ((info->flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) &&
