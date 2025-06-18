@@ -127,8 +127,8 @@ struct nvk_shader {
     */
    uint64_t gs_hdr_addr;
 
-   /* Address of the start of the shader data section */
-   uint64_t data_addr;
+   /* Address of the start of the shader data cbuf */
+   VkDeviceAddressRangeEXT cbuf;
 
    uint16_t push_dw_count;
    uint16_t vtgm_push_dw_count;

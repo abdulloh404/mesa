@@ -50,8 +50,8 @@ nvk_ies_cs_qmd_init(const struct nvk_physical_device *pdev,
       case NVK_CBUF_TYPE_SHADER_DATA:
          qmd_info.cbufs[qmd_info.num_cbufs++] = (struct nak_qmd_cbuf) {
             .index = c,
-            .addr = shader->data_addr,
-            .size = shader->data_size,
+            .addr = shader->cbuf.address,
+            .size = shader->cbuf.size,
          };
          break;
 

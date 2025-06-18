@@ -1687,8 +1687,8 @@ nvk_cmd_buffer_get_cbuf_addr(struct nvk_cmd_buffer *cmd,
 
    case NVK_CBUF_TYPE_SHADER_DATA:
       *addr_out = (struct nvk_buffer_address) {
-         .base_addr = shader->data_addr,
-         .size = shader->data_size,
+         .base_addr = shader->cbuf.address,
+         .size = shader->cbuf.size,
       };
       return true;
 

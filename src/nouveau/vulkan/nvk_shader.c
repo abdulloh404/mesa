@@ -699,13 +699,17 @@ nvk_shader_upload(struct nvk_device *dev, struct nvk_shader *shader)
                                                     &code_offset, &gs_hdr_offset);
    uint32_t alignment = nvk_shader_get_shader_alignment(dev);
 
-   uint32_t data_offset = 0;
+   uint32_t cbuf_offset = 0, cbuf_size = 0, data_offset = 0;
    if (shader->data_size > 0) {
       uint32_t cbuf_alignment = nvk_min_cbuf_alignment(&pdev->info);
       alignment = MAX2(alignment, cbuf_alignment);
       total_size = align(total_size, cbuf_alignment);
-      data_offset = total_size;
-      total_size += shader->data_size;
+      cbuf_offset = total_size;
+
+      data_offset = cbuf_offset + cbuf_size;
+      cbuf_size += shader->data_size;
+
+      total_size += cbuf_size;
    }
 
    char *data = malloc(total_size);
@@ -739,7 +743,12 @@ nvk_shader_upload(struct nvk_device *dev, struct nvk_shader *shader)
          shader->hdr_addr -= heap_base_addr;
       }
       shader->gs_hdr_addr = shader->upload_addr + gs_hdr_offset;
-      shader->data_addr = shader->upload_addr + data_offset;
+      if (cbuf_size > 0) {
+         shader->cbuf = (VkDeviceAddressRangeEXT) {
+            .address = shader->upload_addr + cbuf_offset,
+            .size = cbuf_size,
+         };
+      }
    }
    free(data);
 
