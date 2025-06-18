@@ -411,7 +411,7 @@ build_cbuf_map(nir_shader *nir, struct lower_descriptors_ctx *ctx)
    };
 
    /* If we have constant data, put it at cbuf 1 */
-   if (nir->constant_data_size > 0) {
+   if (nir->constant_data_size > 0 || nir->info.uses_embedded_samplers) {
       ctx->cbuf_map->cbufs[ctx->cbuf_map->cbuf_count++] = (struct nvk_cbuf) {
          .type = NVK_CBUF_TYPE_SHADER_DATA,
       };
@@ -1484,7 +1484,36 @@ lower_descriptor_heap_tex(nir_builder *b, nir_tex_instr *tex,
 
    nir_def *handle = texture_idx;
    if (tex->embedded_sampler) {
-      UNREACHABLE("TODO: Implement embedded samplers");
+      const struct nvk_cbuf cbuf_key = {
+         .type = NVK_CBUF_TYPE_SHADER_DATA,
+      };
+      int cbuf_idx = get_mapped_cbuf_idx(&cbuf_key, ctx);
+      assert(cbuf_idx >= 0);
+
+      const uint32_t offset =
+         align(b->shader->constant_data_size, sizeof(uint32_t)) +
+         tex->sampler_index * sizeof(uint32_t);
+
+      nir_def *desc = nir_ldc_nv(b, 1, 32,
+                                 nir_imm_int(b, cbuf_idx),
+                                 nir_imm_int(b, offset),
+                                 .align_mul = 4,
+                                 .align_offset = 0);
+
+      /* We have at most 2 samplers so both plane 1 and plane 2 use the same
+       * chroma sampler.
+       */
+      const uint32_t sampler_plane = MIN2(plane, 1);
+      nir_def *sampler_idx =
+         nir_extract_u16(b, desc, nir_imm_int(b, sampler_plane));
+
+      /* Indices in shader data are relative to the start of the reserved
+       * range given at CmdBindSamplerHeaps() time.
+       */
+      sampler_idx = nir_iadd(b, sampler_idx,
+         load_root_table(b, 1, 32, reserved_sampler_start, ctx));
+
+      handle = nir_iadd(b, handle, nir_ishl_imm(b, sampler_idx, 20));
    } else if (sampler != NULL) {
       nir_def *sampler_idx = nir_udiv_imm(b, sampler, NVK_SAMPLER_HEADER_SIZE);
 
