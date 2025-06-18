@@ -93,6 +93,14 @@ struct nvk_zcull_plane {
    uint64_t plane_offset_B;
 };
 
+struct nvk_image_capture {
+   struct {
+      uint64_t va_addr;
+   } planes[NVK_MAX_IMAGE_PLANES];
+
+   uint64_t reserved;
+};
+
 struct nvk_image {
    struct vk_image vk;
 
@@ -110,6 +118,7 @@ struct nvk_image {
 
    uint8_t plane_count;
    struct nvk_image_plane planes[NVK_MAX_IMAGE_PLANES];
+   struct nvk_image_capture input_cap;
 
    struct nvk_zcull_plane zcull;
 
