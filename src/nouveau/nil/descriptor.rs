@@ -112,10 +112,10 @@ fn nv9097_set_th_v2_0(
     ];
 
     th.set_field(cl9097::TEXHEADV2_COMPONENT_SIZES, fmt.comp_sizes());
-    th.set_field(cl9097::TEXHEADV2_R_DATA_TYPE, fmt.type_r());
-    th.set_field(cl9097::TEXHEADV2_G_DATA_TYPE, fmt.type_g());
-    th.set_field(cl9097::TEXHEADV2_B_DATA_TYPE, fmt.type_b());
-    th.set_field(cl9097::TEXHEADV2_A_DATA_TYPE, fmt.type_a());
+    th.set_field(cl9097::TEXHEADV2_R_DATA_TYPE, fmt.data_type());
+    th.set_field(cl9097::TEXHEADV2_G_DATA_TYPE, fmt.data_type());
+    th.set_field(cl9097::TEXHEADV2_B_DATA_TYPE, fmt.data_type());
+    th.set_field(cl9097::TEXHEADV2_A_DATA_TYPE, fmt.data_type());
     th.set_field(cl9097::TEXHEADV2_X_SOURCE, source[0]);
     th.set_field(cl9097::TEXHEADV2_Y_SOURCE, source[1]);
     th.set_field(cl9097::TEXHEADV2_Z_SOURCE, source[2]);
@@ -137,10 +137,10 @@ fn nvb097_set_th_bl_0(
     ];
 
     th.set_field(clb097::TEXHEAD_BL_COMPONENTS, fmt.comp_sizes());
-    th.set_field(clb097::TEXHEAD_BL_R_DATA_TYPE, fmt.type_r());
-    th.set_field(clb097::TEXHEAD_BL_G_DATA_TYPE, fmt.type_g());
-    th.set_field(clb097::TEXHEAD_BL_B_DATA_TYPE, fmt.type_b());
-    th.set_field(clb097::TEXHEAD_BL_A_DATA_TYPE, fmt.type_a());
+    th.set_field(clb097::TEXHEAD_BL_R_DATA_TYPE, fmt.data_type());
+    th.set_field(clb097::TEXHEAD_BL_G_DATA_TYPE, fmt.data_type());
+    th.set_field(clb097::TEXHEAD_BL_B_DATA_TYPE, fmt.data_type());
+    th.set_field(clb097::TEXHEAD_BL_A_DATA_TYPE, fmt.data_type());
     th.set_field(clb097::TEXHEAD_BL_X_SOURCE, source[0]);
     th.set_field(clb097::TEXHEAD_BL_Y_SOURCE, source[1]);
     th.set_field(clb097::TEXHEAD_BL_Z_SOURCE, source[2]);

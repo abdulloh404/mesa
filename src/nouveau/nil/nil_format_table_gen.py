@@ -31,14 +31,12 @@ enum nil_format_support_flags {
 
 struct nil_tic_format {
    unsigned comp_sizes:8;
-   unsigned type_r:3;
-   unsigned type_g:3;
-   unsigned type_b:3;
-   unsigned type_a:3;
+   unsigned data_type:3;
    unsigned src_x:3;
    unsigned src_y:3;
    unsigned src_z:3;
    unsigned src_w:3;
+   unsigned _pad:9;
 };
 
 struct nil_format_info {
@@ -75,10 +73,7 @@ const struct nil_format_info nil_format_table[PIPE_FORMAT_COUNT] = {
         .support = ${f.support()},
         .tic = {
             .comp_sizes = ${f.tcs()},
-            .type_r = ${f.type(0)},
-            .type_g = ${f.type(1)},
-            .type_b = ${f.type(2)},
-            .type_a = ${f.type(3)},
+            .data_type = ${f.data_type()},
             .src_x = ${f.src(0)},
             .src_y = ${f.src(1)},
             .src_z = ${f.src(2)},
@@ -109,14 +104,6 @@ TCS_PREFIX = {
     'tk1'       : 'NVB097_TEXHEAD_BL_COMPONENTS_SIZES_',
 }
 
-DATA_TYPES = {
-    'S' : 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_SNORM',
-    'N' : 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_UNORM',
-    'I' : 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_SINT',
-    'U' : 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_UINT',
-    'F' : 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_FLOAT',
-}
-
 SOURCES = {
     '0' : 'NV9097_TEXHEADV2_0_Z_SOURCE_IN_ZERO',
     'R' : 'NV9097_TEXHEADV2_0_Z_SOURCE_IN_R',
@@ -141,7 +128,7 @@ class Format(object):
         self.pipe = line[0].strip()
         self._czt = line[1].strip()
         self._tcs = line[2].strip()
-        self._types = list(line[3].strip())
+        self._type = line[3].strip()
         self._srcs = list(line[4].strip())
         self._support = list(line[5].strip())
         if len(line) > 6:
@@ -163,11 +150,8 @@ class Format(object):
     def tcs(self):
         return TCS_PREFIX[self.hw] + self._tcs
 
-    def type(self, comp):
-        if comp < len(self._types):
-            return DATA_TYPES[self._types[comp]]
-        else:
-            return DATA_TYPES[self._types[0]]
+    def data_type(self):
+        return 'NV9097_TEXHEADV2_0_R_DATA_TYPE_NUM_' + self._type
 
     def src(self, comp):
         if self._srcs[comp] == '1':
@@ -177,14 +161,12 @@ class Format(object):
             for s in self._srcs:
                 c = 'RGBA'.find(s)
                 if c >= 0:
-                    if self._types[c] in 'SNF':
+                    if self._type in ('UNORM', 'SNORM', 'FLOAT'):
                         return SOURCES['1'] + '_FLOAT'
                     else:
                         return SOURCES['1'] + '_INT'
             assert False, self.pipe + ': Failed to find non-constant component'
         else:
-            c = 'RGBA'.find(self._srcs[comp])
-            assert c < len(self._types), self.pipe + ': Swizzle is out of bounds'
             return SOURCES[self._srcs[comp]]
 
 def reader(csvfile):
