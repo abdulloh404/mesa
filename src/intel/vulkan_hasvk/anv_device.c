@@ -73,6 +73,7 @@ static const driOptionDescription anv_dri_options[] = {
       DRI_CONF_ANV_SAMPLE_MASK_OUT_OPENGL_BEHAVIOUR(false)
       DRI_CONF_NO_16BIT(false)
       DRI_CONF_HASVK_OVERRIDE_API_VERSION(false)
+      DRI_CONF_HASVK_DISABLE_8X_MSAA(false)
    DRI_CONF_SECTION_END
 
    DRI_CONF_SECTION_DEBUG
@@ -960,6 +961,10 @@ get_properties(const struct anv_physical_device *pdevice,
       (devinfo->verx10 >= 75) ? 128 : 16;
    const uint32_t max_images = MAX_IMAGES;
 
+   /* Gfx7 doesn't support 8xMSAA with depth/stencil images when their width
+    * is greater than 8192 pixels. */
+   const bool allow_full_dimensions = devinfo->ver == 8 || pdevice->instance->no_8x_msaa;
+
    /* If we can use bindless for everything, claim a high per-stage limit,
     * otherwise use the binding table size, minus the slots reserved for
     * render targets and one slot for the descriptor buffer. */
@@ -970,6 +975,11 @@ get_properties(const struct anv_physical_device *pdevice,
 
    VkSampleCountFlags sample_counts =
       isl_device_get_sample_counts(&pdevice->isl_dev);
+
+   /* The user has requested to disable 8xMSAA,
+    * remove it from the supported sample counts. */
+   if (!allow_full_dimensions && pdevice->instance->no_8x_msaa)
+      sample_counts &= ~VK_SAMPLE_COUNT_8_BIT;
 
    *props = (struct vk_properties) {
 #if DETECT_OS_ANDROID
@@ -985,9 +995,7 @@ get_properties(const struct anv_physical_device *pdevice,
 
       /* Limits: */
       .maxImageDimension1D                      = (1 << 14),
-      /* Gfx7 doesn't support 8xMSAA with depth/stencil images when their width
-       * is greater than 8192 pixels. */
-      .maxImageDimension2D                      = devinfo->ver == 7 ? (1 << 13) : (1 << 14),
+      .maxImageDimension2D                      = allow_full_dimensions ? (1 << 14) : (1 << 13),
       .maxImageDimension3D                      = (1 << 11),
       .maxImageDimensionCube                    = (1 << 14),
       .maxImageArrayLayers                      = (1 << 11),
@@ -1933,6 +1941,8 @@ anv_init_dri_options(struct anv_instance *instance)
             driQueryOptionf(&instance->dri_options, "lower_depth_range_rate");
     instance->no_16bit =
             driQueryOptionb(&instance->dri_options, "no_16bit");
+    instance->no_8x_msaa =
+            driQueryOptionb(&instance->dri_options, "hasvk_disable_8x_msaa");
     instance->report_vk_1_3 =
             driQueryOptionb(&instance->dri_options, "hasvk_report_vk_1_3_version");
 }
