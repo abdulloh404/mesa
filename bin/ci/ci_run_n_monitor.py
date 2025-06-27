@@ -37,6 +37,7 @@ from gitlab_common import (
     print_once,
     read_token,
     wait_for_pipeline,
+    wait_for_child_pipeline_if_exists,
 )
 from gitlab_gql import GitlabGQL, create_job_needs_dag, filter_dag, print_dag, print_formatted_list
 
@@ -693,6 +694,7 @@ def main() -> None:
 
                 projects.append(get_gitlab_project(gl, args.project))
             (pipe, cur_project) = wait_for_pipeline(projects, REV)
+            pipe = wait_for_child_pipeline_if_exists(cur_project, pipe, "full pipeline (automatically triggered when required)")
 
         print(f"Revision: {REV}")
         print(f"Pipeline: {pipe.web_url}")

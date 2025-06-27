@@ -112,7 +112,7 @@ case $CI_JOB_NAME in
 esac
 
 # LTO handling
-case $CI_PIPELINE_SOURCE in
+case $ORIGINAL_CI_PIPELINE_SOURCE in
     schedule)
       # run builds with LTO only for nightly
       if [ "$CI_JOB_NAME" == "debian-ppc64el" ]; then

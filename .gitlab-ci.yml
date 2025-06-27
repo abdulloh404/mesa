@@ -1,0 +1,33 @@
+# The Mesa CI pipeline is (by GitLab's own words) the most complex that
+# exists, and it takes a lot of resources to generate it on every push to
+# every fork, slowing down our GitLab instance, and generating a huge amount
+# of data in the database, and the problem is that... most of these will never
+# even run.
+#
+# To help alleviate this problem, we added this intermediate step where the
+# user has to click on a button (or use the bin/ci/ci_run_n_monitor.sh script)
+# before all of the above is done.
+#
+# Upstream pipelines (pre-merge, merge, post-merge, scheduled, release)
+# automatically create the pipeline.
+
+variables:
+  ORIGINAL_CI_PIPELINE_SOURCE: $CI_PIPELINE_SOURCE
+
+full pipeline (automatically triggered when required):
+  rules:
+    # do not create duplicate fork pipelines on merge requests
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"
+      when: never
+    # pipeline on upstream repo -> create pipeline automatically
+    - if: $CI_PROJECT_NAMESPACE == "mesa"
+      when: on_success
+    # scheduled pipeline on fork -> create pipeline automatically
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: on_success
+    # push to fork -> need to run this job first
+    - if: $CI_PIPELINE_SOURCE == "push"
+      when: manual
+  trigger:
+    include: .gitlab-ci/gitlab-ci.yml
+    strategy: depend
