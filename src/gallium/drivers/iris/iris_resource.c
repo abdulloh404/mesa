@@ -96,67 +96,20 @@ modifier_is_supported(const struct intel_device_info *devinfo,
                       enum pipe_format pfmt, unsigned bind,
                       uint64_t modifier)
 {
-   /* Check for basic device support. */
-   switch (modifier) {
-   case DRM_FORMAT_MOD_LINEAR:
-   case I915_FORMAT_MOD_X_TILED:
-      break;
-   case I915_FORMAT_MOD_Y_TILED:
-      if (devinfo->ver <= 8 && (bind & PIPE_BIND_SCANOUT))
-         return false;
-      if (devinfo->verx10 >= 125)
-         return false;
-      break;
-   case I915_FORMAT_MOD_Y_TILED_CCS:
-      if (devinfo->ver <= 8 || devinfo->ver >= 12)
-         return false;
-      break;
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
-      if (devinfo->verx10 != 120)
-         return false;
-      break;
-   case I915_FORMAT_MOD_4_TILED:
-      if (devinfo->verx10 < 125)
-         return false;
-      break;
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_MC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC:
-      if (!intel_device_info_is_dg2(devinfo))
-         return false;
-      break;
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
-   case I915_FORMAT_MOD_4_TILED_MTL_MC_CCS:
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
-      if (!intel_device_info_is_mtl_or_arl(devinfo))
-         return false;
-      break;
-   case I915_FORMAT_MOD_4_TILED_LNL_CCS:
-      if (devinfo->ver < 20 || devinfo->has_local_mem)
-         return false;
-      break;
-   case I915_FORMAT_MOD_4_TILED_BMG_CCS:
-      if (devinfo->ver < 20 || !devinfo->has_local_mem)
-         return false;
-      break;
-   case DRM_FORMAT_MOD_INVALID:
-   default:
-      return false;
-   }
 
-   bool no_fc = INTEL_DEBUG(DEBUG_NO_FAST_CLEAR);
-   bool no_ccs = INTEL_DEBUG(DEBUG_NO_CCS) || (bind & PIPE_BIND_CONST_BW);
+   if (!isl_drm_modifier_get_score(devinfo, modifier))
+      return 0;
+
+   if (devinfo->ver <= 8 &&
+       modifier == I915_FORMAT_MOD_Y_TILED &&
+       (bind & PIPE_BIND_SCANOUT))
+      return false;
 
    /* Check remaining requirements. */
    switch (modifier) {
    case I915_FORMAT_MOD_4_TILED_MTL_MC_CCS:
    case I915_FORMAT_MOD_4_TILED_DG2_MC_CCS:
    case I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS:
-      if (no_ccs)
-         return false;
-
       if (pfmt != PIPE_FORMAT_BGRA8888_UNORM &&
           pfmt != PIPE_FORMAT_RGBA8888_UNORM &&
           pfmt != PIPE_FORMAT_BGRX8888_UNORM &&
@@ -173,16 +126,13 @@ modifier_is_supported(const struct intel_device_info *devinfo,
    case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
    case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC:
    case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
-      if (no_fc)
-         return false;
-      FALLTHROUGH;
    case I915_FORMAT_MOD_4_TILED_LNL_CCS:
    case I915_FORMAT_MOD_4_TILED_BMG_CCS:
    case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
    case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS:
    case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
    case I915_FORMAT_MOD_Y_TILED_CCS: {
-      if (no_ccs)
+      if (bind & PIPE_BIND_CONST_BW)
          return false;
 
       /* TODO: Do we still face these restrictions on Xe2+? */
