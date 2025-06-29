@@ -57,53 +57,20 @@
 #include "isl/isl.h"
 #include "drm-uapi/drm_fourcc.h"
 
-enum modifier_priority {
-   MODIFIER_PRIORITY_INVALID = 0,
-   MODIFIER_PRIORITY_LINEAR,
-   MODIFIER_PRIORITY_X,
-   MODIFIER_PRIORITY_Y,
-   MODIFIER_PRIORITY_Y_CCS,
-   MODIFIER_PRIORITY_Y_GFX12_RC_CCS,
-   MODIFIER_PRIORITY_Y_GFX12_RC_CCS_CC,
-   MODIFIER_PRIORITY_4,
-   MODIFIER_PRIORITY_4_DG2_RC_CCS,
-   MODIFIER_PRIORITY_4_DG2_RC_CCS_CC,
-   MODIFIER_PRIORITY_4_MTL_RC_CCS,
-   MODIFIER_PRIORITY_4_MTL_RC_CCS_CC,
-   MODIFIER_PRIORITY_4_LNL_CCS,
-   MODIFIER_PRIORITY_4_BMG_CCS,
-};
-
-static const uint64_t priority_to_modifier[] = {
-   [MODIFIER_PRIORITY_INVALID] = DRM_FORMAT_MOD_INVALID,
-   [MODIFIER_PRIORITY_LINEAR] = DRM_FORMAT_MOD_LINEAR,
-   [MODIFIER_PRIORITY_X] = I915_FORMAT_MOD_X_TILED,
-   [MODIFIER_PRIORITY_Y] = I915_FORMAT_MOD_Y_TILED,
-   [MODIFIER_PRIORITY_Y_CCS] = I915_FORMAT_MOD_Y_TILED_CCS,
-   [MODIFIER_PRIORITY_Y_GFX12_RC_CCS] = I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS,
-   [MODIFIER_PRIORITY_Y_GFX12_RC_CCS_CC] = I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC,
-   [MODIFIER_PRIORITY_4] = I915_FORMAT_MOD_4_TILED,
-   [MODIFIER_PRIORITY_4_DG2_RC_CCS] = I915_FORMAT_MOD_4_TILED_DG2_RC_CCS,
-   [MODIFIER_PRIORITY_4_DG2_RC_CCS_CC] = I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC,
-   [MODIFIER_PRIORITY_4_MTL_RC_CCS] = I915_FORMAT_MOD_4_TILED_MTL_RC_CCS,
-   [MODIFIER_PRIORITY_4_MTL_RC_CCS_CC] = I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC,
-   [MODIFIER_PRIORITY_4_LNL_CCS] = I915_FORMAT_MOD_4_TILED_LNL_CCS,
-   [MODIFIER_PRIORITY_4_BMG_CCS] = I915_FORMAT_MOD_4_TILED_BMG_CCS,
-};
-
-static bool
-modifier_is_supported(const struct intel_device_info *devinfo,
+static uint32_t
+iris_score_modifier(const struct intel_device_info *devinfo,
                       enum pipe_format pfmt, unsigned bind,
                       uint64_t modifier)
 {
+   uint32_t score = isl_drm_modifier_get_score(devinfo, modifier);
 
-   if (!isl_drm_modifier_get_score(devinfo, modifier))
-      return 0;
+   if (!score)
+      return score;
 
    if (devinfo->ver <= 8 &&
        modifier == I915_FORMAT_MOD_Y_TILED &&
        (bind & PIPE_BIND_SCANOUT))
-      return false;
+      return 0;
 
    /* Check remaining requirements. */
    switch (modifier) {
@@ -120,7 +87,7 @@ modifier_is_supported(const struct intel_device_info *devinfo,
           pfmt != PIPE_FORMAT_P016 &&
           pfmt != PIPE_FORMAT_YUYV &&
           pfmt != PIPE_FORMAT_UYVY) {
-         return false;
+         return 0;
       }
       break;
    case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
@@ -133,7 +100,7 @@ modifier_is_supported(const struct intel_device_info *devinfo,
    case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
    case I915_FORMAT_MOD_Y_TILED_CCS: {
       if (bind & PIPE_BIND_CONST_BW)
-         return false;
+         return 0;
 
       /* TODO: Do we still face these restrictions on Xe2+? */
       enum isl_format rt_format =
@@ -142,14 +109,14 @@ modifier_is_supported(const struct intel_device_info *devinfo,
 
       if (rt_format == ISL_FORMAT_UNSUPPORTED ||
           !isl_format_supports_ccs_e(devinfo, rt_format))
-         return false;
+         return 0;
       break;
    }
    default:
       break;
    }
 
-   return true;
+   return score;
 }
 
 static uint64_t
@@ -158,60 +125,25 @@ select_best_modifier(const struct intel_device_info *devinfo,
                      const uint64_t *modifiers,
                      int count)
 {
-   enum modifier_priority prio = MODIFIER_PRIORITY_INVALID;
-
+   uint64_t modifier = DRM_FORMAT_MOD_INVALID;
+   uint32_t best_score = 0;
    for (int i = 0; i < count; i++) {
-      if (!modifier_is_supported(devinfo, templ->format, templ->bind,
-                                 modifiers[i]))
-         continue;
+      uint32_t score = iris_score_modifier(devinfo,
+                                           templ->format,
+                                           templ->bind,
+                                           modifiers[i]);
+      if (score > best_score) {
+         const struct isl_drm_modifier_info *isl_mod_info =
+            isl_drm_modifier_get_info(modifier);
+         if (isl_mod_info && devinfo->ver < 20 &&
+             isl_mod_info->supports_media_compression)
+            continue;
 
-      switch (modifiers[i]) {
-      case I915_FORMAT_MOD_4_TILED_BMG_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_BMG_CCS);
-         break;
-      case I915_FORMAT_MOD_4_TILED_LNL_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_LNL_CCS);
-         break;
-      case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_MTL_RC_CCS_CC);
-         break;
-      case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_MTL_RC_CCS);
-         break;
-      case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_DG2_RC_CCS_CC);
-         break;
-      case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_DG2_RC_CCS);
-         break;
-      case I915_FORMAT_MOD_4_TILED:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4);
-         break;
-      case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
-         prio = MAX2(prio, MODIFIER_PRIORITY_Y_GFX12_RC_CCS_CC);
-         break;
-      case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_Y_GFX12_RC_CCS);
-         break;
-      case I915_FORMAT_MOD_Y_TILED_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_Y_CCS);
-         break;
-      case I915_FORMAT_MOD_Y_TILED:
-         prio = MAX2(prio, MODIFIER_PRIORITY_Y);
-         break;
-      case I915_FORMAT_MOD_X_TILED:
-         prio = MAX2(prio, MODIFIER_PRIORITY_X);
-         break;
-      case DRM_FORMAT_MOD_LINEAR:
-         prio = MAX2(prio, MODIFIER_PRIORITY_LINEAR);
-         break;
-      case DRM_FORMAT_MOD_INVALID:
-      default:
-         break;
+         modifier = modifiers[i];
+         best_score = score;
       }
    }
-
-   return priority_to_modifier[prio];
+   return modifier;
 }
 
 static inline bool is_modifier_external_only(enum pipe_format pfmt,
@@ -260,7 +192,7 @@ iris_query_dmabuf_modifiers(struct pipe_screen *pscreen,
    int supported_mods = 0;
 
    for (int i = 0; i < ARRAY_SIZE(all_modifiers); i++) {
-      if (!modifier_is_supported(devinfo, pfmt, 0, all_modifiers[i]))
+      if (!iris_score_modifier(devinfo, pfmt, 0, all_modifiers[i]))
          continue;
 
       if (supported_mods < max) {
@@ -287,7 +219,7 @@ iris_is_dmabuf_modifier_supported(struct pipe_screen *pscreen,
    struct iris_screen *screen = (void *) pscreen;
    const struct intel_device_info *devinfo = screen->devinfo;
 
-   if (modifier_is_supported(devinfo, pfmt, 0, modifier)) {
+   if (iris_score_modifier(devinfo, pfmt, 0, modifier)) {
       if (external_only)
          *external_only = is_modifier_external_only(pfmt, modifier);
 
