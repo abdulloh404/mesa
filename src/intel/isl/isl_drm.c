@@ -228,7 +228,6 @@ isl_drm_modifier_get_score(const struct intel_device_info *devinfo,
          INTEL_DEBUG(DEBUG_NO_FAST_CLEAR))
       return 0;
 
-   /* FINISHME: Add gfx12 modifiers */
    switch (modifier) {
    default:
       return 0;
@@ -250,42 +249,57 @@ isl_drm_modifier_get_score(const struct intel_device_info *devinfo,
          return 0;
 
       return 4;
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
+   case I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS:
       if (devinfo->verx10 != 120)
          return 0;
 
       return 4;
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
+   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
       if (devinfo->verx10 != 120)
          return 0;
 
       return 5;
+   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
+      if (devinfo->verx10 != 120)
+         return 0;
+
+      return 6;
    case I915_FORMAT_MOD_4_TILED:
       /* Gfx12.5 introduces Tile4. */
       if (devinfo->verx10 < 125)
          return 0;
 
       return 3;
+   case I915_FORMAT_MOD_4_TILED_DG2_MC_CCS:
+      if (!intel_device_info_is_dg2(devinfo))
+         return 0;
+
+      return 4;
    case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS:
       if (!intel_device_info_is_dg2(devinfo))
          return 0;
 
-      return 4;
+      return 5;
    case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC:
       if (!intel_device_info_is_dg2(devinfo))
          return 0;
 
-      return 5;
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
+      return 6;
+   case I915_FORMAT_MOD_4_TILED_MTL_MC_CCS:
       if (!intel_device_info_is_mtl_or_arl(devinfo))
          return 0;
 
       return 4;
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
+   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
       if (!intel_device_info_is_mtl_or_arl(devinfo))
          return 0;
 
       return 5;
+   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
+      if (!intel_device_info_is_mtl_or_arl(devinfo))
+         return 0;
+
+      return 6;
    case I915_FORMAT_MOD_4_TILED_LNL_CCS:
       if (devinfo->ver < 20 || devinfo->has_local_mem)
          return 0;
