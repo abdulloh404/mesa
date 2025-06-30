@@ -72,11 +72,24 @@ iris_score_modifier(const struct intel_device_info *devinfo,
        (bind & PIPE_BIND_SCANOUT))
       return 0;
 
-   /* Check remaining requirements. */
-   switch (modifier) {
-   case I915_FORMAT_MOD_4_TILED_MTL_MC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_MC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS:
+   const struct isl_drm_modifier_info *isl_mod_info =
+      isl_drm_modifier_get_info(modifier);
+
+   if (isl_mod_info->supports_render_compression) {
+      if (bind & PIPE_BIND_CONST_BW)
+         return 0;
+
+      enum isl_format rt_format =
+         iris_format_for_usage(devinfo, pfmt,
+                               ISL_SURF_USAGE_RENDER_TARGET_BIT).fmt;
+
+      if (rt_format == ISL_FORMAT_UNSUPPORTED ||
+          !isl_format_supports_ccs_e(devinfo, rt_format))
+         return 0;
+   }
+
+   if (devinfo->ver < 20 &&
+       isl_mod_info->supports_media_compression) {
       if (pfmt != PIPE_FORMAT_BGRA8888_UNORM &&
           pfmt != PIPE_FORMAT_RGBA8888_UNORM &&
           pfmt != PIPE_FORMAT_BGRX8888_UNORM &&
@@ -86,36 +99,9 @@ iris_score_modifier(const struct intel_device_info *devinfo,
           pfmt != PIPE_FORMAT_P012 &&
           pfmt != PIPE_FORMAT_P016 &&
           pfmt != PIPE_FORMAT_YUYV &&
-          pfmt != PIPE_FORMAT_UYVY) {
+          pfmt != PIPE_FORMAT_UYVY)
          return 0;
       }
-      break;
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
-   case I915_FORMAT_MOD_4_TILED_LNL_CCS:
-   case I915_FORMAT_MOD_4_TILED_BMG_CCS:
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_CCS: {
-      if (bind & PIPE_BIND_CONST_BW)
-         return 0;
-
-      /* TODO: Do we still face these restrictions on Xe2+? */
-      enum isl_format rt_format =
-         iris_format_for_usage(devinfo, pfmt,
-                               ISL_SURF_USAGE_RENDER_TARGET_BIT).fmt;
-
-      if (rt_format == ISL_FORMAT_UNSUPPORTED ||
-          !isl_format_supports_ccs_e(devinfo, rt_format))
-         return 0;
-      break;
-   }
-   default:
-      break;
-   }
-
    return score;
 }
 
@@ -170,38 +156,19 @@ iris_query_dmabuf_modifiers(struct pipe_screen *pscreen,
    struct iris_screen *screen = (void *) pscreen;
    const struct intel_device_info *devinfo = screen->devinfo;
 
-   uint64_t all_modifiers[] = {
-      DRM_FORMAT_MOD_LINEAR,
-      I915_FORMAT_MOD_X_TILED,
-      I915_FORMAT_MOD_4_TILED,
-      I915_FORMAT_MOD_4_TILED_DG2_RC_CCS,
-      I915_FORMAT_MOD_4_TILED_DG2_MC_CCS,
-      I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC,
-      I915_FORMAT_MOD_4_TILED_MTL_RC_CCS,
-      I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC,
-      I915_FORMAT_MOD_4_TILED_MTL_MC_CCS,
-      I915_FORMAT_MOD_4_TILED_LNL_CCS,
-      I915_FORMAT_MOD_4_TILED_BMG_CCS,
-      I915_FORMAT_MOD_Y_TILED,
-      I915_FORMAT_MOD_Y_TILED_CCS,
-      I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS,
-      I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS,
-      I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC,
-   };
-
    int supported_mods = 0;
 
-   for (int i = 0; i < ARRAY_SIZE(all_modifiers); i++) {
-      if (!iris_score_modifier(devinfo, pfmt, 0, all_modifiers[i]))
+   isl_drm_modifier_info_for_each(info) {
+      if (!iris_score_modifier(devinfo, pfmt, 0, info->modifier))
          continue;
 
       if (supported_mods < max) {
          if (modifiers)
-            modifiers[supported_mods] = all_modifiers[i];
+            modifiers[supported_mods] = info->modifier;
 
          if (external_only) {
             external_only[supported_mods] =
-               is_modifier_external_only(pfmt, all_modifiers[i]);
+               is_modifier_external_only(pfmt, info->modifier);
          }
       }
 
