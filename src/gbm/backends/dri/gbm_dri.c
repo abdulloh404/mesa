@@ -335,18 +335,6 @@ static const struct gbm_dri_visual gbm_dri_visuals_table[] = {
 };
 
 static int
-gbm_format_to_pipe_format(uint32_t gbm_format)
-{
-   gbm_format = core->v0.format_canonicalize(gbm_format);
-   for (size_t i = 0; i < ARRAY_SIZE(gbm_dri_visuals_table); i++) {
-      if (gbm_dri_visuals_table[i].gbm_format == gbm_format)
-         return gbm_dri_visuals_table[i].pipe_format;
-   }
-
-   return 0;
-}
-
-static int
 gbm_dri_is_format_supported(struct gbm_device *gbm,
                             uint32_t format,
                             uint32_t usage)
@@ -358,7 +346,7 @@ gbm_dri_is_format_supported(struct gbm_device *gbm,
       return 0;
 
    format = core->v0.format_canonicalize(format);
-   if (gbm_format_to_pipe_format(format) == 0)
+   if (loader_fourcc_to_pipe_format(format) == PIPE_FORMAT_NONE)
       return 0;
 
    /* If there is no query, fall back to the small table which was originally
@@ -394,8 +382,8 @@ gbm_dri_get_format_modifier_plane_count(struct gbm_device *gbm,
       return -1;
 
    format = core->v0.format_canonicalize(format);
-   if (gbm_format_to_pipe_format(format) == 0)
-      return -1;
+   if (loader_fourcc_to_pipe_format(format) == PIPE_FORMAT_NONE)
+      return 0;
 
    if (!dri2_query_dma_buf_format_modifier_attribs(dri->screen, format, modifier,
          __DRI_IMAGE_FORMAT_MODIFIER_ATTRIB_PLANE_COUNT, &plane_count))
@@ -890,8 +878,8 @@ gbm_dri_bo_create(struct gbm_device *gbm,
    bo->base.v0.height = height;
    bo->base.v0.format = format;
 
-   pipe_format = gbm_format_to_pipe_format(format);
-   if (pipe_format == 0) {
+   pipe_format = loader_fourcc_to_pipe_format(format);
+   if (pipe_format == PIPE_FORMAT_NONE) {
       errno = EINVAL;
       goto failed;
    }
