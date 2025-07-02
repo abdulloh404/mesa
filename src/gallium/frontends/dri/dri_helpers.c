@@ -793,7 +793,7 @@ dri_query_dma_buf_formats(struct dri_screen *screen, int max, int *formats,
 struct dri_image *
 dri_create_image_with_modifiers(struct dri_screen *screen,
                                  uint32_t width, uint32_t height,
-                                 uint32_t dri_format, uint32_t dri_usage,
+                                 enum pipe_format format, uint32_t dri_usage,
                                  const uint64_t *modifiers,
                                  unsigned int modifiers_count,
                                  void *loaderPrivate)
@@ -818,7 +818,7 @@ dri_create_image_with_modifiers(struct dri_screen *screen,
          return NULL;
    }
 
-   return dri_create_image(screen, width, height, dri_format,
+   return dri_create_image(screen, width, height, format,
                            modifiers, modifiers_count, dri_usage,
                            loaderPrivate);
 }

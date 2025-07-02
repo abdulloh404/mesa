@@ -1091,7 +1091,7 @@ dri2_get_modifier_num_planes(struct dri_screen *screen,
 struct dri_image *
 dri_create_image(struct dri_screen *screen,
                   int width, int height,
-                  int format,
+                  enum pipe_format format,
                   const uint64_t *modifiers,
                   const unsigned _count,
                   unsigned int use,
