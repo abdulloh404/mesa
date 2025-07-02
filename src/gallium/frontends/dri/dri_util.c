@@ -869,129 +869,113 @@ driSWRastQueryBufferAge(struct dri_drawable *drawable)
  * __DRI_IMAGE_FORMAT_R8 which maps to both MESA_FORMAT_{R,L}_UNORM8
  */
 static const struct {
-   uint32_t    image_format;
+   enum pipe_format image_format;
    GLenum internal_format;
 } format_mapping[] = {
    {
-      .image_format    = __DRI_IMAGE_FORMAT_RGB565,
+      .image_format    = PIPE_FORMAT_B5G6R5_UNORM,
       .internal_format =        GL_RGB565,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_ARGB1555,
+      .image_format    = PIPE_FORMAT_B5G5R5A1_UNORM,
       .internal_format =        GL_RGB5_A1,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_ABGR1555,
+      .image_format    = PIPE_FORMAT_R5G5B5A1_UNORM,
       .internal_format =        GL_RGB5_A1,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_XRGB8888,
+      .image_format    = PIPE_FORMAT_B8G8R8X8_UNORM,
       .internal_format =        GL_RGB8,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_ABGR16161616F,
+      .image_format    = PIPE_FORMAT_R16G16B16A16_FLOAT,
       .internal_format =        GL_RGBA16F,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_XBGR16161616F,
+      .image_format    = PIPE_FORMAT_R16G16B16X16_FLOAT,
       .internal_format =        GL_RGB16F,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_ABGR16161616,
+      .image_format    = PIPE_FORMAT_R16G16B16A16_UNORM,
       .internal_format =        GL_RGBA16,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_XBGR16161616,
+      .image_format    = PIPE_FORMAT_R16G16B16X16_UNORM,
       .internal_format =        GL_RGB16,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_ARGB2101010,
+      .image_format    = PIPE_FORMAT_B10G10R10A2_UNORM,
       .internal_format =        GL_RGB10_A2,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_XRGB2101010,
+      .image_format    = PIPE_FORMAT_B10G10R10X2_UNORM,
       .internal_format =        GL_RGB10,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_ABGR2101010,
+      .image_format    = PIPE_FORMAT_R10G10B10A2_UNORM,
       .internal_format =        GL_RGB10_A2,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_XBGR2101010,
+      .image_format    = PIPE_FORMAT_R10G10B10X2_UNORM,
       .internal_format =        GL_RGB10,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_ARGB8888,
+      .image_format    = PIPE_FORMAT_B8G8R8A8_UNORM,
       .internal_format =        GL_RGBA8,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_ABGR8888,
+      .image_format    = PIPE_FORMAT_R8G8B8A8_UNORM,
       .internal_format =        GL_RGBA8,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_XBGR8888,
+      .image_format    = PIPE_FORMAT_R8G8B8X8_UNORM,
       .internal_format =        GL_RGB8,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_R8,
-      .internal_format =        GL_R8,
-   },
-   {
-      .image_format    = __DRI_IMAGE_FORMAT_R8,
+      .image_format    = PIPE_FORMAT_R8_UNORM,
       .internal_format =        GL_R8,
    },
 #if UTIL_ARCH_LITTLE_ENDIAN
    {
-      .image_format    = __DRI_IMAGE_FORMAT_GR88,
-      .internal_format =        GL_RG8,
-   },
-   {
-      .image_format    = __DRI_IMAGE_FORMAT_GR88,
+      .image_format    = PIPE_FORMAT_R8G8_UNORM,
       .internal_format =        GL_RG8,
    },
 #endif
    {
-      .image_format    = __DRI_IMAGE_FORMAT_SABGR8,
+      .image_format    = PIPE_FORMAT_R8G8B8A8_SRGB,
       .internal_format =        GL_SRGB8_ALPHA8,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_SARGB8,
+      .image_format    = PIPE_FORMAT_B8G8R8A8_SRGB,
       .internal_format =        GL_SRGB8_ALPHA8,
    },
    {
-      .image_format = __DRI_IMAGE_FORMAT_SXRGB8,
+      .image_format = PIPE_FORMAT_B8G8R8X8_SRGB,
       .internal_format =        GL_SRGB8,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_R16,
-      .internal_format =        GL_R16,
-   },
-   {
-      .image_format    = __DRI_IMAGE_FORMAT_R16,
+      .image_format    = PIPE_FORMAT_R16_UNORM,
       .internal_format =        GL_R16,
    },
 #if UTIL_ARCH_LITTLE_ENDIAN
    {
-      .image_format    = __DRI_IMAGE_FORMAT_GR1616,
-      .internal_format =        GL_RG16,
-   },
-   {
-      .image_format    = __DRI_IMAGE_FORMAT_GR1616,
+      .image_format    = PIPE_FORMAT_R16G16_UNORM,
       .internal_format =        GL_RG16,
    },
 #endif
    {
-      .image_format    = __DRI_IMAGE_FORMAT_ARGB4444,
+      .image_format    = PIPE_FORMAT_B4G4R4A4_UNORM,
       .internal_format =        GL_RGBA4,
    },
    {
-      .image_format    = __DRI_IMAGE_FORMAT_ABGR4444,
+      .image_format    = PIPE_FORMAT_R4G4B4A4_UNORM,
       .internal_format =        GL_RGBA4,
    },
 };
 
 uint32_t
-driImageFormatToSizedInternalGLFormat(uint32_t image_format)
+driImageFormatToSizedInternalGLFormat(enum pipe_format image_format)
 {
    for (size_t i = 0; i < ARRAY_SIZE(format_mapping); i++)
       if (format_mapping[i].image_format == image_format)

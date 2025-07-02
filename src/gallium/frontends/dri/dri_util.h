@@ -122,7 +122,7 @@ driCreateContextAttribs(struct dri_screen *psp, int api,
                         void *data);
 
 extern uint32_t
-driImageFormatToSizedInternalGLFormat(uint32_t image_format);
+driImageFormatToSizedInternalGLFormat(enum pipe_format image_format);
 PUBLIC unsigned int
 driGetAPIMask(struct dri_screen *screen);
 PUBLIC struct dri_drawable *
