@@ -1169,7 +1169,7 @@ dri_create_image(struct dri_screen *screen,
 
    img->level = 0;
    img->layer = 0;
-   img->dri_format = format;
+   img->pipe_format = format;
    img->dri_fourcc = map->dri_fourcc;
    img->use = use;
    img->in_fence_fd = -1;
@@ -1195,7 +1195,7 @@ dri2_query_image_common(struct dri_image *image, int attrib, int *value)
       } else {
          const struct dri2_format_mapping *map;
 
-         map = dri2_get_mapping_by_format(image->dri_format);
+         map = dri2_get_mapping_by_format(image->pipe_format);
          if (!map)
             return false;
 
@@ -1401,7 +1401,7 @@ dri2_dup_image(struct dri_image *image, void *loaderPrivate)
    pipe_resource_reference(&img->texture, image->texture);
    img->level = image->level;
    img->layer = image->layer;
-   img->dri_format = image->dri_format;
+   img->pipe_format = image->pipe_format;
    img->dri_fourcc = image->dri_fourcc;
    img->internal_format = image->internal_format;
    img->use = image->use;
@@ -1470,7 +1470,7 @@ dri2_from_names(struct dri_screen *screen, int width, int height, int fourcc,
       return NULL;
 
    img->dri_fourcc = map->dri_fourcc;
-   img->dri_format = map->dri_format;
+   img->pipe_format = map->dri_format;
 
    return img;
 }
@@ -1635,7 +1635,7 @@ dri2_from_dma_bufs(struct dri_screen *screen,
    }
 
    img->dri_fourcc = fourcc;
-   img->dri_format = map->dri_format;
+   img->pipe_format = map->dri_format;
    img->imported_dmabuf = true;
    img->yuv_color_space = yuv_color_space;
    img->sample_range = sample_range;
@@ -1767,7 +1767,7 @@ dri2_map_image(struct dri_context *ctx, struct dri_image *image,
       return NULL;
 
    unsigned plane = image->plane;
-   if (plane >= dri2_get_mapping_by_format(image->dri_format)->nplanes)
+   if (plane >= dri2_get_mapping_by_format(image->pipe_format)->nplanes)
       return NULL;
 
    /* Wait for glthread to finish because we can't use pipe_context from
