@@ -1281,25 +1281,26 @@ loader_dri3_query_buffer_age(struct loader_dri3_drawable *draw)
  * Usually linear_format == format, except for depth >= 30 formats, where
  * different gpu vendors have different preferences wrt. color channel ordering.
  */
-static uint32_t
-dri3_linear_format_for_format(struct loader_dri3_drawable *draw, uint32_t format)
+static enum pipe_format
+dri3_linear_format_for_format(struct loader_dri3_drawable *draw,
+                              enum pipe_format format)
 {
    switch (format) {
-      case  __DRI_IMAGE_FORMAT_XRGB2101010:
-      case  __DRI_IMAGE_FORMAT_XBGR2101010:
+      case PIPE_FORMAT_B10G10R10X2_UNORM:
+      case PIPE_FORMAT_R10G10B10X2_UNORM:
          /* Different preferred formats for different hw */
          if (dri3_get_red_mask_for_depth(draw, 30) == 0x3ff)
-            return __DRI_IMAGE_FORMAT_XBGR2101010;
+            return PIPE_FORMAT_R10G10B10X2_UNORM;
          else
-            return __DRI_IMAGE_FORMAT_XRGB2101010;
+            return PIPE_FORMAT_B10G10R10X2_UNORM;
 
-      case  __DRI_IMAGE_FORMAT_ARGB2101010:
-      case  __DRI_IMAGE_FORMAT_ABGR2101010:
+      case PIPE_FORMAT_B10G10R10A2_UNORM:
+      case PIPE_FORMAT_R10G10B10A2_UNORM:
          /* Different preferred formats for different hw */
          if (dri3_get_red_mask_for_depth(draw, 30) == 0x3ff)
-            return __DRI_IMAGE_FORMAT_ABGR2101010;
+            return PIPE_FORMAT_R10G10B10A2_UNORM;
          else
-            return __DRI_IMAGE_FORMAT_ARGB2101010;
+            return PIPE_FORMAT_R10G10B10X2_UNORM;
 
       default:
          return format;
