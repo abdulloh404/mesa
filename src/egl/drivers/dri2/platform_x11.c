@@ -977,6 +977,9 @@ dri2_x11_add_configs_for_visuals(struct dri2_egl_display *dri2_dpy,
             int shifts[4];
             unsigned int sizes[4];
 
+            if (util_format_is_float(config->modes.color_format))
+               continue;
+
             dri2_get_shifts_and_sizes(config, shifts, sizes);
 
             if (memcmp(shifts, rgb_shifts, sizeof(rgb_shifts)) != 0 ||

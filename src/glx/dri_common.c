@@ -97,6 +97,10 @@ driConfigEqual(struct glx_config *config, const struct dri_config *driConfig)
    unsigned int attrib, value, glxValue;
    int i;
 
+   /* No FP support in GLX */
+   if (util_format_is_float(driConfig->modes.color_format))
+      return GL_FALSE;
+
    i = 0;
    while (driIndexConfigAttrib(driConfig, i++, &attrib, &value)) {
       switch (attrib) {

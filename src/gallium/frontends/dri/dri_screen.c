@@ -346,7 +346,6 @@ dri_fill_in_modes(struct dri_screen *screen)
    bool mixed_color_depth;
    bool allow_rgba_ordering;
    bool allow_rgb10;
-   bool allow_fp16;
 
    static const bool db_modes[] = { false, true };
 
@@ -355,7 +354,6 @@ dri_fill_in_modes(struct dri_screen *screen)
 
    allow_rgba_ordering = dri_loader_get_cap(screen, DRI_LOADER_CAP_RGBA_ORDERING);
    allow_rgb10 = driQueryOptionb(&screen->dev->option_cache, "allow_rgb10_configs");
-   allow_fp16 = dri_loader_get_cap(screen, DRI_LOADER_CAP_FP16);
 
 #define HAS_ZS(fmt) \
    p_screen->is_format_supported(p_screen, PIPE_FORMAT_##fmt, \
@@ -408,9 +406,6 @@ dri_fill_in_modes(struct dri_screen *screen)
                                          UTIL_FORMAT_COLORSPACE_RGB, 1) == 10 &&
           util_format_get_component_bits(pipe_formats[f],
                                          UTIL_FORMAT_COLORSPACE_RGB, 2) == 10)
-         continue;
-
-      if (!allow_fp16 && util_format_is_float(pipe_formats[f]))
          continue;
 
       if (!p_screen->is_format_supported(p_screen, pipe_formats[f],
