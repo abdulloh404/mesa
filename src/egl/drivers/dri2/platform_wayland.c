@@ -67,7 +67,6 @@
  * by our server.
  */
 static const struct dri2_wl_visual {
-   uint32_t wl_drm_format;
    int pipe_format;
    /* alt_pipe_format is a substitute wl_buffer format to use for a
     * wl-server unsupported pipe_format, ie. some other pipe_format in
@@ -80,103 +79,86 @@ static const struct dri2_wl_visual {
    int opaque_wl_drm_format;
 } dri2_wl_visuals[] = {
    {
-      DRM_FORMAT_ABGR16161616F,
       PIPE_FORMAT_R16G16B16A16_FLOAT,
       PIPE_FORMAT_NONE,
       DRM_FORMAT_XBGR16161616F,
    },
    {
-      DRM_FORMAT_XBGR16161616F,
       PIPE_FORMAT_R16G16B16X16_FLOAT,
       PIPE_FORMAT_NONE,
       DRM_FORMAT_XBGR16161616F,
    },
    {
-      DRM_FORMAT_XRGB2101010,
       PIPE_FORMAT_B10G10R10X2_UNORM,
       PIPE_FORMAT_R10G10B10X2_UNORM,
       DRM_FORMAT_XRGB2101010,
    },
    {
-      DRM_FORMAT_ARGB2101010,
       PIPE_FORMAT_B10G10R10A2_UNORM,
       PIPE_FORMAT_R10G10B10A2_UNORM,
       DRM_FORMAT_XRGB2101010,
    },
    {
-      DRM_FORMAT_XBGR2101010,
       PIPE_FORMAT_R10G10B10X2_UNORM,
       PIPE_FORMAT_B10G10R10X2_UNORM,
       DRM_FORMAT_XBGR2101010,
    },
    {
-      DRM_FORMAT_ABGR2101010,
       PIPE_FORMAT_R10G10B10A2_UNORM,
       PIPE_FORMAT_B10G10R10A2_UNORM,
       DRM_FORMAT_XBGR2101010,
    },
    {
-      DRM_FORMAT_XRGB8888,
       PIPE_FORMAT_B8G8R8X8_UNORM,
       PIPE_FORMAT_NONE,
       DRM_FORMAT_XRGB8888,
    },
    {
-      DRM_FORMAT_ARGB8888,
       PIPE_FORMAT_B8G8R8A8_UNORM,
       PIPE_FORMAT_NONE,
       DRM_FORMAT_XRGB8888,
    },
    {
-      DRM_FORMAT_RGB888,
       PIPE_FORMAT_B8G8R8_UNORM,
       PIPE_FORMAT_NONE,
       DRM_FORMAT_RGB888,
    },
    {
-      DRM_FORMAT_ABGR8888,
       PIPE_FORMAT_R8G8B8A8_UNORM,
       PIPE_FORMAT_NONE,
       DRM_FORMAT_XBGR8888,
    },
    {
-      DRM_FORMAT_XBGR8888,
       PIPE_FORMAT_R8G8B8X8_UNORM,
       PIPE_FORMAT_NONE,
       DRM_FORMAT_XBGR8888,
    },
    {
-      DRM_FORMAT_BGR888,
       PIPE_FORMAT_R8G8B8_UNORM,
       PIPE_FORMAT_NONE,
       DRM_FORMAT_BGR888,
    },
    {
-      DRM_FORMAT_RGB565,
       PIPE_FORMAT_B5G6R5_UNORM,
       PIPE_FORMAT_NONE,
       DRM_FORMAT_RGB565,
    },
    {
-      DRM_FORMAT_ARGB1555,
       PIPE_FORMAT_B5G5R5A1_UNORM,
       PIPE_FORMAT_R5G5B5A1_UNORM,
       DRM_FORMAT_XRGB1555,
    },
    {
-      DRM_FORMAT_XRGB1555,
       PIPE_FORMAT_B5G5R5X1_UNORM,
       PIPE_FORMAT_R5G5B5X1_UNORM,
       DRM_FORMAT_XRGB1555,
    },
    {
-      DRM_FORMAT_ARGB4444,
       PIPE_FORMAT_B4G4R4A4_UNORM,
       PIPE_FORMAT_R4G4B4A4_UNORM,
       DRM_FORMAT_XRGB4444,
    },
    {
-      DRM_FORMAT_XRGB4444,
       PIPE_FORMAT_B4G4R4X4_UNORM,
       PIPE_FORMAT_R4G4B4X4_UNORM,
       DRM_FORMAT_XRGB4444,
@@ -208,20 +190,15 @@ dri2_wl_visual_idx_from_config(const struct dri_config *config)
 static int
 dri2_wl_visual_idx_from_fourcc(uint32_t fourcc)
 {
-   for (int i = 0; i < ARRAY_SIZE(dri2_wl_visuals); i++) {
-      /* wl_drm format codes overlap with DRIImage FourCC codes for all formats
-       * we support. */
-      if (dri2_wl_visuals[i].wl_drm_format == fourcc)
-         return i;
-   }
-
-   return -1;
+   enum pipe_format pipe = loader_fourcc_to_pipe_format(fourcc);
+   return dri2_wl_visual_idx_from_pipe_format(pipe);
 }
 
 static int
 dri2_wl_shm_format_from_visual_idx(int idx)
 {
-   uint32_t fourcc = dri2_wl_visuals[idx].wl_drm_format;
+   enum pipe_format pipe = dri2_wl_visuals[idx].pipe_format;
+   uint32_t fourcc = loader_pipe_format_to_fourcc(pipe);
 
    if (fourcc == DRM_FORMAT_ARGB8888)
       return WL_SHM_FORMAT_ARGB8888;
@@ -725,7 +702,8 @@ dri2_wl_create_window_surface(_EGLDisplay *disp, _EGLConfig *conf,
    assert(dri2_wl_visuals[visual_idx].pipe_format != PIPE_FORMAT_NONE);
 
    if (dri2_dpy->wl_dmabuf || dri2_dpy->wl_drm) {
-      dri2_surf->format = dri2_wl_visuals[visual_idx].wl_drm_format;
+      enum pipe_format pipe = dri2_wl_visuals[visual_idx].pipe_format;
+      dri2_surf->format = loader_pipe_format_to_fourcc(pipe);
    } else {
       assert(dri2_dpy->wl_shm);
       dri2_surf->format = dri2_wl_shm_format_from_visual_idx(visual_idx);
@@ -2279,7 +2257,8 @@ dri2_wl_add_configs_for_visuals(_EGLDisplay *disp)
       }
 
       EGLint attr_list[] = {
-         EGL_NATIVE_VISUAL_ID, dri2_wl_visuals[idx].wl_drm_format,
+         EGL_NATIVE_VISUAL_ID,
+         loader_pipe_format_to_fourcc(dri2_wl_visuals[idx].pipe_format),
          EGL_NONE,
       };
 
