@@ -1276,38 +1276,6 @@ loader_dri3_query_buffer_age(struct loader_dri3_drawable *draw)
    return ret;
 }
 
-static uint32_t
-dri3_cpp_for_fourcc(uint32_t format) {
-   switch (format) {
-   case DRM_FORMAT_R8:
-      return 1;
-   case DRM_FORMAT_ARGB1555:
-   case DRM_FORMAT_RGB565:
-   case DRM_FORMAT_GR88:
-      return 2;
-   case DRM_FORMAT_XRGB8888:
-   case DRM_FORMAT_ARGB8888:
-   case DRM_FORMAT_ABGR8888:
-   case DRM_FORMAT_XBGR8888:
-   case DRM_FORMAT_XRGB2101010:
-   case DRM_FORMAT_ARGB2101010:
-   case DRM_FORMAT_XBGR2101010:
-   case DRM_FORMAT_ABGR2101010:
-   case __DRI_IMAGE_FORMAT_SARGB8:
-   case __DRI_IMAGE_FORMAT_SABGR8:
-   case __DRI_IMAGE_FORMAT_SXRGB8:
-      return 4;
-   case DRM_FORMAT_ABGR16161616:
-   case DRM_FORMAT_XBGR16161616:
-   case DRM_FORMAT_XBGR16161616F:
-   case DRM_FORMAT_ABGR16161616F:
-      return 8;
-   case DRM_FORMAT_INVALID:
-   default:
-      return 0;
-   }
-}
-
 /* Map format of render buffer to corresponding format for the linear_buffer
  * used for sharing with the display gpu of a Prime setup (== is_different_gpu).
  * Usually linear_format == format, except for depth >= 30 formats, where
@@ -1415,7 +1383,7 @@ dri3_alloc_render_buffer(struct loader_dri3_drawable *draw, unsigned int fourcc,
    if (!buffer)
       goto no_buffer;
 
-   buffer->cpp = dri3_cpp_for_fourcc(fourcc);
+   buffer->cpp = util_format_get_blocksize(format);
    if (!buffer->cpp)
       goto no_image;
 
