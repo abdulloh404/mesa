@@ -169,16 +169,16 @@ dri2_drawable_get_buffers(struct dri_drawable *drawable,
          break;
       case PIPE_FORMAT_B10G10R10A2_UNORM:
       case PIPE_FORMAT_R10G10B10A2_UNORM:
-      case PIPE_FORMAT_BGRA8888_UNORM:
-      case PIPE_FORMAT_RGBA8888_UNORM:
+      case PIPE_FORMAT_B8G8R8A8_UNORM:
+      case PIPE_FORMAT_R8G8B8A8_UNORM:
          depth = 32;
          break;
       case PIPE_FORMAT_R10G10B10X2_UNORM:
       case PIPE_FORMAT_B10G10R10X2_UNORM:
          depth = 30;
          break;
-      case PIPE_FORMAT_BGRX8888_UNORM:
-      case PIPE_FORMAT_RGBX8888_UNORM:
+      case PIPE_FORMAT_B8G8R8X8_UNORM:
+      case PIPE_FORMAT_R8G8B8X8_UNORM:
          depth = 24;
          break;
       case PIPE_FORMAT_B5G6R5_UNORM:
