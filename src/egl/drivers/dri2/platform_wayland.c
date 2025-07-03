@@ -1468,23 +1468,11 @@ dri2_wl_flush_front_buffer(struct dri_drawable *driDrawable, void *loaderPrivate
    (void)loaderPrivate;
 }
 
-static unsigned
-dri2_wl_get_capability(void *loaderPrivate, enum dri_loader_cap cap)
-{
-   switch (cap) {
-   case DRI_LOADER_CAP_RGBA_ORDERING:
-      return 1;
-   default:
-      return 0;
-   }
-}
-
 static const __DRIimageLoaderExtension image_loader_extension = {
    .base = {__DRI_IMAGE_LOADER, 2},
 
    .getBuffers = image_get_buffers,
    .flushFrontBuffer = dri2_wl_flush_front_buffer,
-   .getCapability = dri2_wl_get_capability,
 };
 
 static void

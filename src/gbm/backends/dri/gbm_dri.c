@@ -94,18 +94,6 @@ dri_flush_front_buffer(struct dri_drawable * driDrawable, void *data)
       dri->flush_front_buffer(driDrawable, surf->dri_private);
 }
 
-static unsigned
-dri_get_capability(void *loaderPrivate, enum dri_loader_cap cap)
-{
-   /* Note: loaderPrivate is _EGLDisplay* */
-   switch (cap) {
-   case DRI_LOADER_CAP_RGBA_ORDERING:
-      return 1;
-   default:
-      return 0;
-   }
-}
-
 static int
 image_get_buffers(struct dri_drawable *driDrawable,
                   unsigned int format,
@@ -204,7 +192,6 @@ static const __DRIimageLoaderExtension image_loader_extension = {
 
    .getBuffers          = image_get_buffers,
    .flushFrontBuffer    = dri_flush_front_buffer,
-   .getCapability       = dri_get_capability,
 };
 
 static const __DRIswrastLoaderExtension swrast_loader_extension = {

@@ -185,18 +185,6 @@ surfaceless_flush_front_buffer(struct dri_drawable *driDrawable, void *loaderPri
 {
 }
 
-static unsigned
-surfaceless_get_capability(void *loaderPrivate, enum dri_loader_cap cap)
-{
-   /* Note: loaderPrivate is _EGLDisplay* */
-   switch (cap) {
-   case DRI_LOADER_CAP_RGBA_ORDERING:
-      return 1;
-   default:
-      return 0;
-   }
-}
-
 static const __DRIkopperLoaderExtension kopper_loader_extension = {
    .base = {__DRI_KOPPER_LOADER, 1},
 
@@ -207,7 +195,6 @@ static const __DRIimageLoaderExtension image_loader_extension = {
    .base = {__DRI_IMAGE_LOADER, 2},
    .getBuffers = surfaceless_image_get_buffers,
    .flushFrontBuffer = surfaceless_flush_front_buffer,
-   .getCapability = surfaceless_get_capability,
 };
 
 static const __DRIextension *image_loader_extensions[] = {
