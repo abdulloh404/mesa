@@ -44,6 +44,7 @@
 #include "egldevice.h"
 #include "eglglobals.h"
 #include "loader.h"
+#include "loader_dri_helper.h"
 #include "dri_util.h"
 
 static struct gbm_bo *
@@ -102,28 +103,17 @@ dri2_drm_config_is_compatible(struct dri2_egl_display *dri2_dpy,
                               struct gbm_surface *surface)
 {
    const struct gl_config *gl_config = (struct gl_config *) config;
-   const struct gbm_dri_visual *visual = NULL;
-   int i;
 
    /* Check that the EGLConfig being used to render to the surface is
     * compatible with the surface format. Since mixing ARGB and XRGB of
     * otherwise-compatible formats is relatively common, explicitly allow
     * this.
     */
-   for (i = 0; i < dri2_dpy->gbm_dri->num_visuals; i++) {
-      visual = &dri2_dpy->gbm_dri->visual_table[i];
-      if (visual->gbm_format == surface->v0.format)
-         break;
-   }
-
-   if (i == dri2_dpy->gbm_dri->num_visuals)
-      return false;
-
-
+   enum pipe_format pipe = loader_fourcc_to_pipe_format(surface->v0.format);
+   assert(pipe != PIPE_FORMAT_NONE);
+   const struct util_format_description *fmt_s = util_format_description(pipe);
    const struct util_format_description *fmt_c =
       util_format_description(gl_config->color_format);
-   const struct util_format_description *fmt_s =
-      util_format_description(visual->pipe_format);
 
    if (util_is_format_compatible(fmt_c, fmt_s) ||
        util_is_format_compatible(fmt_s, fmt_c))
