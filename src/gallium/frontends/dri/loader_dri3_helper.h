@@ -173,7 +173,7 @@ struct loader_dri3_drawable {
 
    const struct loader_dri3_vtable *vtable;
 
-   unsigned int back_format;
+   enum pipe_format back_format;
    xcb_present_complete_mode_t last_present_mode;
 
    bool is_protected_content;
