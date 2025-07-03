@@ -1308,17 +1308,18 @@ dri3_linear_format_for_format(struct loader_dri3_drawable *draw,
 }
 
 static bool
-has_supported_modifier(struct loader_dri3_drawable *draw, unsigned int format,
+has_supported_modifier(struct loader_dri3_drawable *draw, enum pipe_format format,
                        uint64_t *modifiers, uint32_t count)
 {
+   uint32_t fourcc = loader_pipe_format_to_fourcc(format);
    uint64_t *supported_modifiers;
    int32_t supported_modifiers_count;
    bool found = false;
    int i, j;
 
    if (!dri_query_dma_buf_modifiers(draw->dri_screen_render_gpu,
-                                               format, 0, NULL, NULL,
-                                               &supported_modifiers_count) ||
+                                    fourcc, 0, NULL, NULL,
+                                    &supported_modifiers_count) ||
        supported_modifiers_count == 0)
       return false;
 
@@ -1326,7 +1327,7 @@ has_supported_modifier(struct loader_dri3_drawable *draw, unsigned int format,
    if (!supported_modifiers)
       return false;
 
-   dri_query_dma_buf_modifiers(draw->dri_screen_render_gpu, format,
+   dri_query_dma_buf_modifiers(draw->dri_screen_render_gpu, fourcc,
                                           supported_modifiers_count,
                                           supported_modifiers, NULL,
                                           &supported_modifiers_count);
@@ -1355,7 +1356,6 @@ dri3_alloc_render_buffer(struct loader_dri3_drawable *draw, enum pipe_format for
 {
    struct loader_dri3_buffer *buffer;
    struct dri_image *pixmap_buffer = NULL, *linear_buffer_display_gpu = NULL;
-   uint32_t fourcc = loader_pipe_format_to_fourcc(format);
    xcb_pixmap_t pixmap;
    xcb_sync_fence_t sync_fence;
    struct xshmfence *shm_fence;
@@ -1414,7 +1414,7 @@ dri3_alloc_render_buffer(struct loader_dri3_drawable *draw, enum pipe_format for
                    xcb_dri3_get_supported_modifiers_window_modifiers(mod_reply),
                    count * sizeof(uint64_t));
 
-            if (!has_supported_modifier(draw, fourcc, modifiers, count)) {
+            if (!has_supported_modifier(draw, format, modifiers, count)) {
                free(modifiers);
                count = 0;
                modifiers = NULL;
@@ -1545,7 +1545,7 @@ dri3_alloc_render_buffer(struct loader_dri3_drawable *draw, enum pipe_format for
          dri2_from_dma_bufs(draw->dri_screen_render_gpu,
                                                   width,
                                                   height,
-                                                  fourcc,
+                                                  loader_pipe_format_to_fourcc(format),
                                                   DRM_FORMAT_MOD_INVALID,
                                                   &buffer_fds[0], num_planes,
                                                   &buffer->strides[0],
