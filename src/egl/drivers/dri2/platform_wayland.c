@@ -1261,7 +1261,6 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
 
          if (linear_copy_display_gpu_image) {
             int i, ret = 1;
-            int fourcc;
             int num_planes = 0;
             int buffer_fds[4];
             int strides[4];
@@ -1303,18 +1302,6 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
                }
             }
 
-            ret &= dri2_query_image(linear_copy_display_gpu_image,
-                                               __DRI_IMAGE_ATTRIB_FOURCC,
-                                               &fourcc);
-            if (!ret) {
-               do {
-                  if (buffer_fds[i] != -1)
-                     close(buffer_fds[i]);
-               } while (--i >= 0);
-               dri2_destroy_image(linear_copy_display_gpu_image);
-               return -1;
-            }
-
             /* The linear buffer was created in the display GPU's vram, so we
              * need to make it visible to render GPU
              */
@@ -1322,7 +1309,7 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
                dri2_from_dma_bufs(
                   dri2_dpy->dri_screen_render_gpu,
                   dri2_surf->base.Width, dri2_surf->base.Height,
-                  fourcc, linear_mod,
+                  loader_pipe_format_to_fourcc(linear_pipe_format), linear_mod,
                   &buffer_fds[0], num_planes, &strides[0], &offsets[0],
                   __DRI_YUV_COLOR_SPACE_UNDEFINED,
                   __DRI_YUV_RANGE_UNDEFINED, __DRI_YUV_CHROMA_SITING_UNDEFINED,
