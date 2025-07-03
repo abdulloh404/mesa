@@ -76,92 +76,92 @@ static const struct dri2_wl_visual {
     * pipe_format for a given wl-server implementation.
     */
    int alt_pipe_format;
-   int opaque_wl_drm_format;
+   int opaque_pipe_format;
 } dri2_wl_visuals[] = {
    {
       PIPE_FORMAT_R16G16B16A16_FLOAT,
       PIPE_FORMAT_NONE,
-      DRM_FORMAT_XBGR16161616F,
+      PIPE_FORMAT_R16G16B16X16_FLOAT,
    },
    {
       PIPE_FORMAT_R16G16B16X16_FLOAT,
       PIPE_FORMAT_NONE,
-      DRM_FORMAT_XBGR16161616F,
+      PIPE_FORMAT_R16G16B16X16_FLOAT,
    },
    {
       PIPE_FORMAT_B10G10R10X2_UNORM,
       PIPE_FORMAT_R10G10B10X2_UNORM,
-      DRM_FORMAT_XRGB2101010,
+      PIPE_FORMAT_B10G10R10X2_UNORM,
    },
    {
       PIPE_FORMAT_B10G10R10A2_UNORM,
       PIPE_FORMAT_R10G10B10A2_UNORM,
-      DRM_FORMAT_XRGB2101010,
+      PIPE_FORMAT_B10G10R10X2_UNORM,
    },
    {
       PIPE_FORMAT_R10G10B10X2_UNORM,
       PIPE_FORMAT_B10G10R10X2_UNORM,
-      DRM_FORMAT_XBGR2101010,
+      PIPE_FORMAT_R10G10B10X2_UNORM,
    },
    {
       PIPE_FORMAT_R10G10B10A2_UNORM,
       PIPE_FORMAT_B10G10R10A2_UNORM,
-      DRM_FORMAT_XBGR2101010,
+      PIPE_FORMAT_R10G10B10X2_UNORM,
    },
    {
       PIPE_FORMAT_B8G8R8X8_UNORM,
       PIPE_FORMAT_NONE,
-      DRM_FORMAT_XRGB8888,
+      PIPE_FORMAT_B8G8R8X8_UNORM,
    },
    {
       PIPE_FORMAT_B8G8R8A8_UNORM,
       PIPE_FORMAT_NONE,
-      DRM_FORMAT_XRGB8888,
+      PIPE_FORMAT_B8G8R8X8_UNORM,
    },
    {
       PIPE_FORMAT_B8G8R8_UNORM,
       PIPE_FORMAT_NONE,
-      DRM_FORMAT_RGB888,
+      PIPE_FORMAT_B8G8R8_UNORM,
    },
    {
       PIPE_FORMAT_R8G8B8A8_UNORM,
       PIPE_FORMAT_NONE,
-      DRM_FORMAT_XBGR8888,
+      PIPE_FORMAT_R8G8B8X8_UNORM,
    },
    {
       PIPE_FORMAT_R8G8B8X8_UNORM,
       PIPE_FORMAT_NONE,
-      DRM_FORMAT_XBGR8888,
+      PIPE_FORMAT_R8G8B8X8_UNORM,
    },
    {
       PIPE_FORMAT_R8G8B8_UNORM,
       PIPE_FORMAT_NONE,
-      DRM_FORMAT_BGR888,
+      PIPE_FORMAT_R8G8B8_UNORM,
    },
    {
       PIPE_FORMAT_B5G6R5_UNORM,
       PIPE_FORMAT_NONE,
-      DRM_FORMAT_RGB565,
+      PIPE_FORMAT_B5G6R5_UNORM,
    },
    {
       PIPE_FORMAT_B5G5R5A1_UNORM,
       PIPE_FORMAT_R5G5B5A1_UNORM,
-      DRM_FORMAT_XRGB1555,
+      PIPE_FORMAT_B5G5R5X1_UNORM,
    },
    {
       PIPE_FORMAT_B5G5R5X1_UNORM,
       PIPE_FORMAT_R5G5B5X1_UNORM,
-      DRM_FORMAT_XRGB1555,
+      PIPE_FORMAT_B5G5R5X1_UNORM,
    },
    {
       PIPE_FORMAT_B4G4R4A4_UNORM,
       PIPE_FORMAT_R4G4B4A4_UNORM,
-      DRM_FORMAT_XRGB4444,
+      PIPE_FORMAT_B4G4R4X4_UNORM,
    },
    {
       PIPE_FORMAT_B4G4R4X4_UNORM,
       PIPE_FORMAT_R4G4B4X4_UNORM,
-      DRM_FORMAT_XRGB4444,
+      PIPE_FORMAT_B4G4R4X4_UNORM,
    },
 };
 
@@ -536,8 +536,10 @@ surface_dmabuf_feedback_tranche_formats(
 
    if (dri2_surf->base.PresentOpaque) {
       visual_idx = dri2_wl_visual_idx_from_fourcc(present_format);
-      if (visual_idx != -1)
-         present_format = dri2_wl_visuals[visual_idx].opaque_wl_drm_format;
+      if (visual_idx != -1) {
+         enum pipe_format pipe = dri2_wl_visuals[visual_idx].opaque_pipe_format;
+         present_format = loader_pipe_format_to_fourcc(pipe);
+      }
    }
 
    /* Compositor may advertise or not a format table. If it does, we use it.
@@ -710,9 +712,9 @@ dri2_wl_create_window_surface(_EGLDisplay *disp, _EGLConfig *conf,
    }
 
    if (dri2_surf->base.PresentOpaque) {
-      uint32_t opaque_fourcc =
-         dri2_wl_visuals[visual_idx].opaque_wl_drm_format;
-      int opaque_visual_idx = dri2_wl_visual_idx_from_fourcc(opaque_fourcc);
+      uint32_t opaque_format =
+         dri2_wl_visuals[visual_idx].opaque_pipe_format;
+      int opaque_visual_idx = dri2_wl_visual_idx_from_pipe_format(opaque_format);
 
       if (!server_supports_format(&dri2_dpy->formats, opaque_visual_idx) ||
           !dri2_wl_modifiers_have_common(
@@ -1020,9 +1022,9 @@ create_dri_image(struct dri2_egl_surface *dri2_surf,
    assert(visual_idx != -1);
 
    if (dri2_surf->base.PresentOpaque) {
-      uint32_t opaque_fourcc =
-            dri2_wl_visuals[visual_idx].opaque_wl_drm_format;
-      int opaque_visual_idx = dri2_wl_visual_idx_from_fourcc(opaque_fourcc);
+      uint32_t opaque_format =
+            dri2_wl_visuals[visual_idx].opaque_pipe_format;
+      int opaque_visual_idx = dri2_wl_visual_idx_from_pipe_format(opaque_format);
       struct u_vector *modifiers_dpy = &dri2_dpy->formats.modifiers[visual_idx];
       /* Surface creation would have failed if we didn't support the matching
        * opaque format. */
@@ -1624,8 +1626,10 @@ create_wl_buffer(struct dri2_egl_display *dri2_dpy,
          close(fd);
       }
 
-      if (dri2_surf && dri2_surf->base.PresentOpaque)
-         fourcc = dri2_wl_visuals[visual_idx].opaque_wl_drm_format;
+      if (dri2_surf && dri2_surf->base.PresentOpaque) {
+         enum pipe_format opaque = dri2_wl_visuals[visual_idx].opaque_pipe_format;
+         fourcc = loader_pipe_format_to_fourcc(opaque);
+      }
 
       ret = zwp_linux_buffer_params_v1_create_immed(params, width, height,
                                                     fourcc, 0);
