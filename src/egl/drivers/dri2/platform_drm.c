@@ -46,6 +46,7 @@
 #include "loader.h"
 #include "loader_dri_helper.h"
 #include "dri_util.h"
+#include "drm-uapi/drm_fourcc.h"
 
 static struct gbm_bo *
 lock_front_buffer(struct gbm_surface *_surf)
@@ -481,8 +482,8 @@ static void
 drm_add_configs_for_visuals(_EGLDisplay *disp)
 {
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
-   const struct gbm_dri_visual *visuals = dri2_dpy->gbm_dri->visual_table;
-   int num_visuals = dri2_dpy->gbm_dri->num_visuals;
+   const enum pipe_format *frontend_formats = dri2_dpy->gbm_dri->pipe_formats;
+   int num_visuals = dri2_dpy->gbm_dri->num_formats;
    unsigned int format_count[num_visuals];
 
    memset(format_count, 0, num_visuals * sizeof(unsigned int));
@@ -494,12 +495,14 @@ drm_add_configs_for_visuals(_EGLDisplay *disp)
       for (unsigned j = 0; j < num_visuals; j++) {
          struct dri2_egl_config *dri2_conf;
 
-         if (visuals[j].pipe_format != gl_config->color_format)
+         if (frontend_formats[j] != gl_config->color_format)
             continue;
 
+         uint32_t fourcc = loader_pipe_format_to_fourcc(frontend_formats[j]);
+         assert(fourcc != DRM_FORMAT_INVALID);
          const EGLint attr_list[] = {
             EGL_NATIVE_VISUAL_ID,
-            visuals[j].gbm_format,
+            fourcc,
             EGL_NONE,
          };
 
@@ -515,7 +518,7 @@ drm_add_configs_for_visuals(_EGLDisplay *disp)
       if (!format_count[i]) {
          struct gbm_format_name_desc desc;
          _eglLog(_EGL_DEBUG, "No DRI config supports native format %s",
-                 gbm_format_get_name(visuals[i].gbm_format, &desc));
+                 gbm_format_get_name(frontend_formats[i], &desc));
       }
    }
 }
