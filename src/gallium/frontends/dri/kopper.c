@@ -110,7 +110,6 @@ kopper_get_pixmap_buffer(struct dri_drawable *drawable,
    xcb_drawable_t                       pixmap;
    int                                  width;
    int                                  height;
-   uint32_t fourcc = loader_pipe_format_to_fourcc(pf);
    struct kopper_loader_info *info = &drawable->info;
    assert(info->bos.sType == VK_STRUCTURE_TYPE_XCB_SURFACE_CREATE_INFO_KHR);
    VkXcbSurfaceCreateInfoKHR *xcb = (VkXcbSurfaceCreateInfoKHR *)&info->bos;
@@ -127,7 +126,7 @@ kopper_get_pixmap_buffer(struct dri_drawable *drawable,
 
 #ifndef GLX_USE_APPLE
    drawable->image = loader_dri3_get_pixmap_buffer(conn, pixmap, screen,
-                                                   fourcc, drawable->screen->has_multibuffer, &width, &height, drawable);
+                                                   pf, drawable->screen->has_multibuffer, &width, &height, drawable);
 #else
    drawable->image = NULL;
 #endif

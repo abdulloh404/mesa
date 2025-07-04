@@ -1837,9 +1837,10 @@ loader_dri3_create_image_from_buffers(xcb_connection_t *c,
 
 struct dri_image *
 loader_dri3_get_pixmap_buffer(xcb_connection_t *conn, xcb_drawable_t pixmap, struct dri_screen *screen,
-                              uint32_t fourcc, bool multiplanes_available,
+                              enum pipe_format format, bool multiplanes_available,
                               int *width, int *height, void *loader_data)
 {
+   uint32_t fourcc = loader_pipe_format_to_fourcc(format);
    struct dri_image *image;
 
    if (multiplanes_available) {
@@ -1894,7 +1895,6 @@ dri3_get_pixmap_buffer(struct dri_drawable *driDrawable, enum pipe_format format
    int                                  height;
    int                                  fence_fd;
    struct dri_screen                    *cur_screen;
-   uint32_t                             fourcc = loader_pipe_format_to_fourcc(format);
 
    if (buffer)
       return buffer;
@@ -1931,7 +1931,7 @@ dri3_get_pixmap_buffer(struct dri_drawable *driDrawable, enum pipe_format format
    if (!check_xcb_error(cookie, "xcb_dri3_fence_from_fd"))
       goto no_image;
 
-   buffer->image = loader_dri3_get_pixmap_buffer(draw->conn, pixmap, cur_screen, fourcc,
+   buffer->image = loader_dri3_get_pixmap_buffer(draw->conn, pixmap, cur_screen, format,
                                                  draw->multiplanes_available, &width, &height, buffer);
 
    if (!buffer->image)
