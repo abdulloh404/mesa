@@ -195,10 +195,9 @@ dri2_wl_visual_idx_from_fourcc(uint32_t fourcc)
 }
 
 static int
-dri2_wl_shm_format_from_visual_idx(int idx)
+dri2_wl_shm_format_from_pipe_format(enum pipe_format format)
 {
-   enum pipe_format pipe = dri2_wl_visuals[idx].pipe_format;
-   uint32_t fourcc = loader_pipe_format_to_fourcc(pipe);
+   uint32_t fourcc = loader_pipe_format_to_fourcc(format);
 
    if (fourcc == DRM_FORMAT_ARGB8888)
       return WL_SHM_FORMAT_ARGB8888;
@@ -528,18 +527,16 @@ surface_dmabuf_feedback_tranche_formats(
 {
    struct dri2_egl_surface *dri2_surf = data;
    struct dmabuf_feedback *feedback = &dri2_surf->pending_dmabuf_feedback;
-   uint32_t present_format = dri2_surf->format;
+   enum pipe_format present_format = dri2_surf->format;
    uint64_t *modifier_ptr, modifier;
-   uint32_t format;
+   enum pipe_format format;
    uint16_t *index;
    int visual_idx;
 
    if (dri2_surf->base.PresentOpaque) {
-      visual_idx = dri2_wl_visual_idx_from_fourcc(present_format);
-      if (visual_idx != -1) {
-         enum pipe_format pipe = dri2_wl_visuals[visual_idx].opaque_pipe_format;
-         present_format = loader_pipe_format_to_fourcc(pipe);
-      }
+      visual_idx = dri2_wl_visual_idx_from_pipe_format(present_format);
+      if (visual_idx != -1)
+         present_format = dri2_wl_visuals[visual_idx].opaque_pipe_format;
    }
 
    /* Compositor may advertise or not a format table. If it does, we use it.
@@ -566,7 +563,7 @@ surface_dmabuf_feedback_tranche_formats(
    }
 
    wl_array_for_each (index, indices) {
-      format = feedback->format_table.data[*index].format;
+      format = loader_fourcc_to_pipe_format(feedback->format_table.data[*index].format);
       modifier = feedback->format_table.data[*index].modifier;
 
       /* Skip formats that are not the one the surface is already using. We
@@ -575,7 +572,7 @@ surface_dmabuf_feedback_tranche_formats(
          continue;
 
       /* We are sure that the format is supported because of the check above. */
-      visual_idx = dri2_wl_visual_idx_from_fourcc(format);
+      visual_idx = dri2_wl_visual_idx_from_pipe_format(format);
       assert(visual_idx != -1);
 
       BITSET_SET(feedback->pending_tranche.formats.formats_bitmap, visual_idx);
@@ -702,14 +699,7 @@ dri2_wl_create_window_surface(_EGLDisplay *disp, _EGLConfig *conf,
    visual_idx = dri2_wl_visual_idx_from_config(config);
    assert(visual_idx != -1);
    assert(dri2_wl_visuals[visual_idx].pipe_format != PIPE_FORMAT_NONE);
-
-   if (dri2_dpy->wl_dmabuf || dri2_dpy->wl_drm) {
-      enum pipe_format pipe = dri2_wl_visuals[visual_idx].pipe_format;
-      dri2_surf->format = loader_pipe_format_to_fourcc(pipe);
-   } else {
-      assert(dri2_dpy->wl_shm);
-      dri2_surf->format = dri2_wl_shm_format_from_visual_idx(visual_idx);
-   }
+   dri2_surf->format = dri2_wl_visuals[visual_idx].pipe_format;
 
    if (dri2_surf->base.PresentOpaque) {
       uint32_t opaque_format =
@@ -942,6 +932,7 @@ get_surface_specific_modifiers(struct dri2_egl_surface *dri2_surf,
 {
    struct dri2_egl_display *dri2_dpy =
       dri2_egl_display(dri2_surf->base.Resource.Display);
+   uint32_t fourcc = loader_pipe_format_to_fourcc(dri2_surf->format);
    int rate = dri2_surf->base.CompressionRate;
    uint64_t *modifiers;
 
@@ -950,7 +941,7 @@ get_surface_specific_modifiers(struct dri2_egl_surface *dri2_surf,
       return NULL;
 
    if (!dri2_query_compression_modifiers(
-          dri2_dpy->dri_screen_render_gpu, dri2_surf->format, rate,
+          dri2_dpy->dri_screen_render_gpu, fourcc, rate,
           0, NULL, modifiers_count))
       return NULL;
 
@@ -959,7 +950,7 @@ get_surface_specific_modifiers(struct dri2_egl_surface *dri2_surf,
       return NULL;
 
    if (!dri2_query_compression_modifiers(
-          dri2_dpy->dri_screen_render_gpu, dri2_surf->format, rate,
+          dri2_dpy->dri_screen_render_gpu, fourcc, rate,
           *modifiers_count, modifiers, modifiers_count)) {
       free(modifiers);
       return NULL;
@@ -1011,7 +1002,7 @@ create_dri_image(struct dri2_egl_surface *dri2_surf,
 {
    struct dri2_egl_display *dri2_dpy =
       dri2_egl_display(dri2_surf->base.Resource.Display);
-   int visual_idx = dri2_wl_visual_idx_from_fourcc(dri2_surf->format);
+   int visual_idx = dri2_wl_visual_idx_from_pipe_format(dri2_surf->format);
    struct u_vector modifiers_subset;
    struct u_vector modifiers_subset_opaque;
    uint64_t *modifiers;
@@ -1204,7 +1195,7 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
 
    MESA_TRACE_FUNC_FLOW(flow);
 
-   visual_idx = dri2_wl_visual_idx_from_fourcc(dri2_surf->format);
+   visual_idx = dri2_wl_visual_idx_from_pipe_format(dri2_surf->format);
    assert(visual_idx != -1);
    pipe_format = dri2_wl_visuals[visual_idx].pipe_format;
    linear_pipe_format = pipe_format;
@@ -2440,18 +2431,8 @@ cleanup:
    return EGL_FALSE;
 }
 
-static int
-dri2_wl_swrast_get_stride_for_format(int format, int w)
-{
-   int visual_idx = dri2_wl_visual_idx_from_shm_format(format);
-
-   assume(visual_idx != -1);
-
-   return w * util_format_get_blocksize(dri2_wl_visuals[visual_idx].pipe_format);
-}
-
 static EGLBoolean
-dri2_wl_swrast_allocate_buffer(struct dri2_egl_surface *dri2_surf, int format,
+dri2_wl_swrast_allocate_buffer(struct dri2_egl_surface *dri2_surf, enum pipe_format format,
                                int w, int h, void **data, int *size,
                                struct wl_buffer **buffer)
 {
@@ -2463,7 +2444,7 @@ dri2_wl_swrast_allocate_buffer(struct dri2_egl_surface *dri2_surf, int format,
 
    assert(!*buffer);
 
-   stride = dri2_wl_swrast_get_stride_for_format(format, w);
+   stride = w * util_format_get_blocksize(format);
    size_map = h * stride;
 
    /* Create a shareable buffer */
@@ -2480,7 +2461,8 @@ dri2_wl_swrast_allocate_buffer(struct dri2_egl_surface *dri2_surf, int format,
    /* Share it in a wl_buffer */
    pool = wl_shm_create_pool(dri2_dpy->wl_shm, fd, size_map);
    wl_proxy_set_queue((struct wl_proxy *)pool, dri2_surf->wl_queue);
-   *buffer = wl_shm_pool_create_buffer(pool, 0, w, h, stride, format);
+   *buffer = wl_shm_pool_create_buffer(pool, 0, w, h, stride,
+                                       dri2_wl_shm_format_from_pipe_format(format));
    wl_shm_pool_destroy(pool);
    close(fd);
 
@@ -2685,10 +2667,9 @@ dri2_wl_swrast_get_image(struct dri_drawable *read, int x, int y, int w, int h,
                          char *data, void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
-   int copy_width = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, w);
-   int x_offset = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, x);
-   int src_stride = dri2_wl_swrast_get_stride_for_format(dri2_surf->format,
-                                                         dri2_surf->base.Width);
+   int copy_width = w * util_format_get_blocksize(dri2_surf->format);
+   int x_offset = x * util_format_get_blocksize(dri2_surf->format);
+   int src_stride = dri2_surf->base.Width * util_format_get_blocksize(dri2_surf->format);
    int dst_stride = copy_width;
    char *src, *dst;
 
@@ -2727,10 +2708,9 @@ dri2_wl_swrast_put_image2(struct dri_drawable *draw, int op, int x, int y, int w
    /* clamp to surface size */
    w = MIN2(w, dri2_surf->base.Width);
    h = MIN2(h, dri2_surf->base.Height);
-   int copy_width = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, w);
-   int dst_stride = dri2_wl_swrast_get_stride_for_format(dri2_surf->format,
-                                                         dri2_surf->base.Width);
-   int x_offset = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, x);
+   int copy_width = w * util_format_get_blocksize(dri2_surf->format);
+   int dst_stride = dri2_surf->base.Width * util_format_get_blocksize(dri2_surf->format);
+   int x_offset = x * util_format_get_blocksize(dri2_surf->format);
    char *src, *dst;
 
    assert(copy_width <= stride);
@@ -2762,7 +2742,7 @@ dri2_wl_swrast_put_image(struct dri_drawable *draw, int op, int x, int y, int w,
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
    int stride;
 
-   stride = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, w);
+   stride = w * util_format_get_blocksize(dri2_surf->format);
    dri2_wl_swrast_put_image2(draw, op, x, y, w, h, stride, data, loaderPrivate);
 }
 
@@ -2830,9 +2810,8 @@ dri2_wl_swrast_swap_buffers_with_damage(_EGLDisplay *disp, _EGLSurface *draw,
 
    /* guarantee full copy for partial update */
    int w = n_rects == 1 ? (rects[2] - rects[0]) : 0;
-   int copy_width = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, w);
-   int dst_stride = dri2_wl_swrast_get_stride_for_format(dri2_surf->format,
-                                                         dri2_surf->base.Width);
+   int copy_width = w * util_format_get_blocksize(dri2_surf->format);
+   int dst_stride = dri2_surf->base.Width * util_format_get_blocksize(dri2_surf->format);
    char *dst = dri2_wl_swrast_get_backbuffer_data(dri2_surf);
 
    /* partial copy, copy old content */
