@@ -272,8 +272,8 @@ panfrost_lower_yuv_format(struct panfrost_device *dev,
       }                                                                        \
       break;
 
-   SINGLE_RES(AYUV, RGBA8888_UNORM)
-   SINGLE_RES(XYUV, RGBX8888_UNORM)
+   SINGLE_RES(AYUV, R8G8B8A8_UNORM)
+   SINGLE_RES(XYUV, R8G8B8X8_UNORM)
    SINGLE_RES(YUYV, R8G8_R8B8_UNORM)
    SINGLE_RES(UYVY, G8R8_B8R8_UNORM)
    SINGLE_RES(YVYU, R8B8_R8G8_UNORM)
