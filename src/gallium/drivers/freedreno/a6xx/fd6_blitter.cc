@@ -1390,13 +1390,13 @@ handle_zs_blit(struct fd_context *ctx,
        */
       if (!ctx->screen->info->a6xx.has_z24uint_s8uint) {
          if (!src->layout.ubwc && !dst->layout.ubwc) {
-            blit.src.format = PIPE_FORMAT_RGBA8888_UINT;
-            blit.dst.format = PIPE_FORMAT_RGBA8888_UINT;
+            blit.src.format = PIPE_FORMAT_R8G8B8A8_UINT;
+            blit.dst.format = PIPE_FORMAT_R8G8B8A8_UINT;
          } else {
             if (!src->layout.ubwc)
-               blit.src.format = PIPE_FORMAT_RGBA8888_UNORM;
+               blit.src.format = PIPE_FORMAT_R8G8B8A8_UNORM;
             if (!dst->layout.ubwc)
-               blit.dst.format = PIPE_FORMAT_RGBA8888_UNORM;
+               blit.dst.format = PIPE_FORMAT_R8G8B8A8_UNORM;
          }
       }
       if (info->src.resource->nr_samples > 1 && blit.src.format != PIPE_FORMAT_RGBA8888_UINT)
