@@ -324,15 +324,15 @@ dri_fill_in_modes(struct dri_screen *screen)
       PIPE_FORMAT_R10G10B10X2_UNORM,
       PIPE_FORMAT_BGRA8888_UNORM,
       PIPE_FORMAT_BGRX8888_UNORM,
-      PIPE_FORMAT_BGRA8888_SRGB,
-      PIPE_FORMAT_BGRX8888_SRGB,
+      PIPE_FORMAT_B8G8R8A8_SRGB,
+      PIPE_FORMAT_B8G8R8X8_SRGB,
       PIPE_FORMAT_B5G6R5_UNORM,
       PIPE_FORMAT_R16G16B16A16_FLOAT,
       PIPE_FORMAT_R16G16B16X16_FLOAT,
       PIPE_FORMAT_RGBA8888_UNORM,
       PIPE_FORMAT_RGBX8888_UNORM,
-      PIPE_FORMAT_RGBA8888_SRGB,
-      PIPE_FORMAT_RGBX8888_SRGB,
+      PIPE_FORMAT_R8G8B8A8_SRGB,
+      PIPE_FORMAT_R8G8B8X8_SRGB,
       PIPE_FORMAT_B5G5R5A1_UNORM,
       PIPE_FORMAT_R5G5B5A1_UNORM,
       PIPE_FORMAT_B4G4R4A4_UNORM,
@@ -393,8 +393,8 @@ dri_fill_in_modes(struct dri_screen *screen)
       if (!allow_rgba_ordering &&
           (pipe_formats[f] == PIPE_FORMAT_RGBA8888_UNORM ||
            pipe_formats[f] == PIPE_FORMAT_RGBX8888_UNORM ||
-           pipe_formats[f] == PIPE_FORMAT_RGBA8888_SRGB  ||
-           pipe_formats[f] == PIPE_FORMAT_RGBX8888_SRGB  ||
+           pipe_formats[f] == PIPE_FORMAT_R8G8B8A8_SRGB  ||
+           pipe_formats[f] == PIPE_FORMAT_R8G8B8X8_SRGB  ||
            pipe_formats[f] == PIPE_FORMAT_R5G5B5A1_UNORM ||
            pipe_formats[f] == PIPE_FORMAT_R5G5B5X1_UNORM ||
            pipe_formats[f] == PIPE_FORMAT_R4G4B4A4_UNORM ||
