@@ -157,10 +157,10 @@ modifier_is_supported(const struct intel_device_info *devinfo,
       if (no_ccs)
          return false;
 
-      if (pfmt != PIPE_FORMAT_BGRA8888_UNORM &&
-          pfmt != PIPE_FORMAT_RGBA8888_UNORM &&
-          pfmt != PIPE_FORMAT_BGRX8888_UNORM &&
-          pfmt != PIPE_FORMAT_RGBX8888_UNORM &&
+      if (pfmt != PIPE_FORMAT_B8G8R8A8_UNORM &&
+          pfmt != PIPE_FORMAT_R8G8B8A8_UNORM &&
+          pfmt != PIPE_FORMAT_B8G8R8X8_UNORM &&
+          pfmt != PIPE_FORMAT_R8G8B8X8_UNORM &&
           pfmt != PIPE_FORMAT_NV12 &&
           pfmt != PIPE_FORMAT_P010 &&
           pfmt != PIPE_FORMAT_P012 &&
