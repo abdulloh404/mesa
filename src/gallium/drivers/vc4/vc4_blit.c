@@ -376,7 +376,7 @@ vc4_yuv_blit(struct pipe_context *pctx, struct pipe_blit_info *info)
         struct pipe_surface dst_surf;
         vc4_set_blit_surface(&dst_surf, pctx, info->dst.resource,
                              info->dst.level, info->dst.box.z);
-        dst_surf.format = PIPE_FORMAT_RGBA8888_UNORM;
+        dst_surf.format = PIPE_FORMAT_R8G8B8A8_UNORM;
         uint16_t width, height;
         pipe_surface_size(&dst_surf, &width, &height);
         width = align(width, 8) / 2;
