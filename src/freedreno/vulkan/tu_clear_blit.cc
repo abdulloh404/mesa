@@ -376,18 +376,21 @@ r2d_src_buffer_unaligned(struct tu_cmd_buffer *cmd,
 
    uint32_t offset_texels = ((va & 0x3f) / util_format_get_blocksize(format));
    va &= ~0x3f;
-   tu_cs_emit_regs(cs, TPL1_A2D_BLT_CNTL(CHIP, .raw_copy = false,
+   tu_cs_emit_regs(cs, TPL1_A2D_BLT_CNTL(CHIP,
+                                         .raw_copy = false,
                                          .start_offset_texels = offset_texels,
                                          .type = A6XX_TEX_IMG_BUFFER));
 
-   tu_cs_emit_regs(cs,
-                   TPL1_A2D_SRC_TEXTURE_INFO(CHIP, .color_format = color_format,
-                                     .color_swap = fmt.swap,
-                                     .srgb = util_format_is_srgb(format),
-                                     .unk20 = 1, .unk22 = 1),
-                   TPL1_A2D_SRC_TEXTURE_SIZE(CHIP, .width = width, .height = height),
-                   TPL1_A2D_SRC_TEXTURE_BASE(CHIP, .qword = va),
-                   TPL1_A2D_SRC_TEXTURE_PITCH(CHIP, .pitch = pitch));
+   tu_cs_emit_regs(
+      cs,
+      TPL1_A2D_SRC_TEXTURE_INFO(CHIP,
+                                .color_format = color_format,
+                                .color_swap = fmt.swap,
+                                .srgb = util_format_is_srgb(format),
+                                .unk20 = 1, .unk22 = 1),
+      TPL1_A2D_SRC_TEXTURE_SIZE(CHIP, .width = width, .height = height),
+      TPL1_A2D_SRC_TEXTURE_BASE(CHIP, .qword = va),
+      TPL1_A2D_SRC_TEXTURE_PITCH(CHIP, .pitch = pitch));
 }
 
 template <chip CHIP>
@@ -501,9 +504,10 @@ r2d_setup_common(struct tu_cmd_buffer *cmd,
    tu_cs_emit(cs, blit_cntl);
 
    if (CHIP > A6XX) {
-      tu_cs_emit_regs(cs, TPL1_A2D_BLT_CNTL(CHIP, .raw_copy = false,
-                                                .start_offset_texels = 0,
-                                                .type = A6XX_TEX_2D));
+      tu_cs_emit_regs(cs, TPL1_A2D_BLT_CNTL(CHIP,
+                                            .raw_copy = false,
+                                            .start_offset_texels = 0,
+                                            .type = A6XX_TEX_2D));
    }
 
    if (fmt == FMT6_10_10_10_2_UNORM_DEST)
@@ -1160,14 +1164,13 @@ r3d_src_buffer(struct tu_cmd_buffer *cmd,
    enum a6xx_format color_format = fmt.fmt;
    fixup_src_format(&format, dst_format, &color_format);
 
-   desc[0] =
-      COND(util_format_is_srgb(format), A6XX_TEX_CONST_0_SRGB) |
-      A6XX_TEX_CONST_0_FMT(color_format) |
-      A6XX_TEX_CONST_0_SWAP(fmt.swap) |
-      A6XX_TEX_CONST_0_SWIZ_X(A6XX_TEX_X) |
-      A6XX_TEX_CONST_0_SWIZ_Y(A6XX_TEX_Y) |
-      A6XX_TEX_CONST_0_SWIZ_Z(A6XX_TEX_Z) |
-      A6XX_TEX_CONST_0_SWIZ_W(A6XX_TEX_W);
+   desc[0] = COND(util_format_is_srgb(format), A6XX_TEX_CONST_0_SRGB) |
+             A6XX_TEX_CONST_0_FMT(color_format) |
+             A6XX_TEX_CONST_0_SWAP(fmt.swap) |
+             A6XX_TEX_CONST_0_SWIZ_X(A6XX_TEX_X) |
+             A6XX_TEX_CONST_0_SWIZ_Y(A6XX_TEX_Y) |
+             A6XX_TEX_CONST_0_SWIZ_Z(A6XX_TEX_Z) |
+             A6XX_TEX_CONST_0_SWIZ_W(A6XX_TEX_W);
    desc[1] = A6XX_TEX_CONST_1_WIDTH(width) | A6XX_TEX_CONST_1_HEIGHT(height);
    desc[2] =
       A6XX_TEX_CONST_2_PITCH(pitch) |
@@ -1336,10 +1339,10 @@ r3d_src_gmem(struct tu_cmd_buffer *cmd,
                 A6XX_TEX_CONST_0_SWIZ_X__MASK | A6XX_TEX_CONST_0_SWIZ_Y__MASK |
                 A6XX_TEX_CONST_0_SWIZ_Z__MASK | A6XX_TEX_CONST_0_SWIZ_W__MASK);
    desc[0] |= A6XX_TEX_CONST_0_FMT(fmt) |
-               A6XX_TEX_CONST_0_SWIZ_X(A6XX_TEX_X) |
-               A6XX_TEX_CONST_0_SWIZ_Y(A6XX_TEX_Y) |
-               A6XX_TEX_CONST_0_SWIZ_Z(A6XX_TEX_Z) |
-               A6XX_TEX_CONST_0_SWIZ_W(A6XX_TEX_W);
+              A6XX_TEX_CONST_0_SWIZ_X(A6XX_TEX_X) |
+              A6XX_TEX_CONST_0_SWIZ_Y(A6XX_TEX_Y) |
+              A6XX_TEX_CONST_0_SWIZ_Z(A6XX_TEX_Z) |
+              A6XX_TEX_CONST_0_SWIZ_W(A6XX_TEX_W);
 
    /* patched for gmem */
    desc[0] = pkt_field_set(A6XX_TEX_CONST_0_TILE_MODE, desc[0], TILE6_2);
