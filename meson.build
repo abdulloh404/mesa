@@ -40,7 +40,7 @@ if get_option('layout') != 'mirror'
 endif
 
 with_llvm = get_option('llvm')
-amd_with_llvm = get_option('amd-use-llvm')
+opt_amd_llvm = get_option('amd-use-llvm')
 
 with_mesa_debug = get_option('buildtype') == 'debug'
 
@@ -211,8 +211,8 @@ foreach gallium_driver : gallium_drivers
   pre_args += '-DHAVE_@0@'.format(gallium_driver.to_upper())
 endforeach
 with_llvm = with_llvm \
-  .enable_if(with_gallium_radeonsi and amd_with_llvm, error_message : 'RadeonSI Gallium driver configured to require LLVM') \
-  .enable_if(with_gallium_r600 and amd_with_llvm, error_message : 'R600 Gallium driver configured to require LLVM') \
+  .enable_if(with_gallium_radeonsi and opt_amd_llvm.enabled(), error_message : 'RadeonSI Gallium driver configured to require LLVM') \
+  .enable_if(with_gallium_r600 and opt_amd_llvm.enabled(), error_message : 'R600 Gallium driver configured to require LLVM') \
   .enable_if(with_gallium_llvmpipe, error_message : 'LLVMPipe Gallium driver requires LLVM')
 
 # compatibility for "swrast" as an internal-ish driver name
@@ -1790,7 +1790,7 @@ if dep_llvm.found()
 else
   draw_with_llvm = false
 endif
-amd_with_llvm = amd_with_llvm and dep_llvm.found()
+amd_with_llvm = opt_amd_llvm.allowed() and dep_llvm.found()
 pre_args += '-DLLVM_AVAILABLE=@0@'.format(dep_llvm.found().to_int())
 pre_args += '-DDRAW_LLVM_AVAILABLE=@0@'.format((dep_llvm.found() and draw_with_llvm).to_int())
 pre_args += '-DAMD_LLVM_AVAILABLE=@0@'.format(amd_with_llvm.to_int())

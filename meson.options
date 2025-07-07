@@ -430,10 +430,10 @@ option(
 
 option(
   'amd-use-llvm',
-  type : 'boolean',
-  value : true,
-  description : 'Whether to use LLVM for the AMD drivers, if LLVM ' +
-                'is included.'
+  type : 'feature',
+  # True is auto because that replicates the behavior of the boolean option
+  deprecated : {'true' : 'auto', 'false' : 'disabled'},
+  description : 'Whether to use LLVM for the AMD drivers',
 )
 
 option (
