@@ -1172,7 +1172,7 @@ bool nir_src_is_divergent(nir_src *src);
 
 /* Are all components the same, ie. .xxxx */
 static inline bool
-nir_is_same_comp_swizzle(uint8_t *swiz, unsigned nr_comp)
+nir_is_same_comp_swizzle(const uint8_t *swiz, unsigned nr_comp)
 {
    for (unsigned i = 1; i < nr_comp; i++)
       if (swiz[i] != swiz[0])
@@ -1182,7 +1182,7 @@ nir_is_same_comp_swizzle(uint8_t *swiz, unsigned nr_comp)
 
 /* Are all components sequential, ie. .yzw */
 static inline bool
-nir_is_sequential_comp_swizzle(uint8_t *swiz, unsigned nr_comp)
+nir_is_sequential_comp_swizzle(const uint8_t *swiz, unsigned nr_comp)
 {
    for (unsigned i = 1; i < nr_comp; i++)
       if (swiz[i] != (swiz[0] + i))
