@@ -33,6 +33,7 @@
 
 #include <GL/gl.h>
 #include "mesa_interface.h"
+#include "util/format/u_format.h"
 #include "util/macros.h"
 #include <c11/threads.h>
 
@@ -173,7 +174,7 @@ struct loader_dri3_drawable {
 
    const struct loader_dri3_vtable *vtable;
 
-   unsigned int back_format;
+   enum pipe_format back_format;
    xcb_present_complete_mode_t last_present_mode;
 
    bool is_protected_content;
@@ -281,6 +282,6 @@ PUBLIC void
 loader_dri3_close_screen(struct dri_screen *dri_screen);
 struct dri_image *
 loader_dri3_get_pixmap_buffer(xcb_connection_t *conn, xcb_drawable_t pixmap, struct dri_screen *screen,
-                              unsigned fourcc, bool multiplanes_available,
+                              enum pipe_format format, bool multiplanes_available,
                               int *width, int *height, void *loader_data);
 #endif

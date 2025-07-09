@@ -2093,7 +2093,7 @@ device_alloc_for_wsi(struct v3dv_device *device,
    struct drm_mode_create_dumb create_dumb = {
       .width = 1024, /* one page */
       .height = align(size, 4096) / 4096,
-      .bpp = util_format_get_blocksizebits(PIPE_FORMAT_RGBA8888_UNORM),
+      .bpp = util_format_get_blocksizebits(PIPE_FORMAT_R8G8B8A8_UNORM),
    };
 
    int err;

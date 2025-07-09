@@ -71,23 +71,6 @@ dri_init_options(struct dri_screen *screen)
    u_driconf_fill_st_options(options, optionCache);
 }
 
-static unsigned
-dri_loader_get_cap(struct dri_screen *screen, enum dri_loader_cap cap)
-{
-   const __DRIdri2LoaderExtension *dri2_loader = screen->dri2.loader;
-   const __DRIimageLoaderExtension *image_loader = screen->image.loader;
-
-   if (dri2_loader && dri2_loader->base.version >= 4 &&
-       dri2_loader->getCapability)
-      return dri2_loader->getCapability(screen->loaderPrivate, cap);
-
-   if (image_loader && image_loader->base.version >= 2 &&
-       image_loader->getCapability)
-      return image_loader->getCapability(screen->loaderPrivate, cap);
-
-   return 0;
-}
-
 /**
  * Creates a set of \c struct gl_config that a driver will expose.
  *
@@ -303,20 +286,6 @@ driConcatConfigs(struct dri_config **a, struct dri_config **b)
 static const struct dri_config **
 dri_fill_in_modes(struct dri_screen *screen)
 {
-   /* The 32-bit RGBA format must not precede the 32-bit BGRA format.
-    * Likewise for RGBX and BGRX.  Otherwise, the GLX client and the GLX
-    * server may disagree on which format the GLXFBConfig represents,
-    * resulting in swapped color channels.
-    *
-    * The problem, as of 2017-05-30:
-    * When matching a GLXFBConfig to a struct dri_config, GLX ignores the channel
-    * order and chooses the first struct dri_config with the expected channel
-    * sizes. Specifically, GLX compares the GLXFBConfig's and struct dri_config's
-    * __DRI_ATTRIB_{CHANNEL}_SIZE but ignores __DRI_ATTRIB_{CHANNEL}_MASK.
-    *
-    * EGL does not suffer from this problem. It correctly compares the
-    * channel masks when matching EGLConfig to struct dri_config.
-    */
    static const enum pipe_format pipe_formats[] = {
       PIPE_FORMAT_B10G10R10A2_UNORM,
       PIPE_FORMAT_B10G10R10X2_UNORM,
@@ -324,15 +293,15 @@ dri_fill_in_modes(struct dri_screen *screen)
       PIPE_FORMAT_R10G10B10X2_UNORM,
       PIPE_FORMAT_BGRA8888_UNORM,
       PIPE_FORMAT_BGRX8888_UNORM,
-      PIPE_FORMAT_BGRA8888_SRGB,
-      PIPE_FORMAT_BGRX8888_SRGB,
+      PIPE_FORMAT_B8G8R8A8_SRGB,
+      PIPE_FORMAT_B8G8R8X8_SRGB,
       PIPE_FORMAT_B5G6R5_UNORM,
       PIPE_FORMAT_R16G16B16A16_FLOAT,
       PIPE_FORMAT_R16G16B16X16_FLOAT,
       PIPE_FORMAT_RGBA8888_UNORM,
       PIPE_FORMAT_RGBX8888_UNORM,
-      PIPE_FORMAT_RGBA8888_SRGB,
-      PIPE_FORMAT_RGBX8888_SRGB,
+      PIPE_FORMAT_R8G8B8A8_SRGB,
+      PIPE_FORMAT_R8G8B8X8_SRGB,
       PIPE_FORMAT_B5G5R5A1_UNORM,
       PIPE_FORMAT_R5G5B5A1_UNORM,
       PIPE_FORMAT_B4G4R4A4_UNORM,
@@ -344,18 +313,14 @@ dri_fill_in_modes(struct dri_screen *screen)
    unsigned i;
    struct pipe_screen *p_screen = screen->base.screen;
    bool mixed_color_depth;
-   bool allow_rgba_ordering;
    bool allow_rgb10;
-   bool allow_fp16;
 
    static const bool db_modes[] = { false, true };
 
    if (!driQueryOptionb(&screen->dev->option_cache, "always_have_depth_buffer"))
       zs_formats[num_zs_formats++] = PIPE_FORMAT_NONE;
 
-   allow_rgba_ordering = dri_loader_get_cap(screen, DRI_LOADER_CAP_RGBA_ORDERING);
    allow_rgb10 = driQueryOptionb(&screen->dev->option_cache, "allow_rgb10_configs");
-   allow_fp16 = dri_loader_get_cap(screen, DRI_LOADER_CAP_FP16);
 
 #define HAS_ZS(fmt) \
    p_screen->is_format_supported(p_screen, PIPE_FORMAT_##fmt, \
@@ -389,18 +354,6 @@ dri_fill_in_modes(struct dri_screen *screen)
       unsigned num_msaa_modes = 0; /* includes a single-sample mode */
       uint8_t msaa_modes[MSAA_VISUAL_MAX_SAMPLES];
 
-      /* Expose only BGRA ordering if the loader doesn't support RGBA ordering. */
-      if (!allow_rgba_ordering &&
-          (pipe_formats[f] == PIPE_FORMAT_RGBA8888_UNORM ||
-           pipe_formats[f] == PIPE_FORMAT_RGBX8888_UNORM ||
-           pipe_formats[f] == PIPE_FORMAT_RGBA8888_SRGB  ||
-           pipe_formats[f] == PIPE_FORMAT_RGBX8888_SRGB  ||
-           pipe_formats[f] == PIPE_FORMAT_R5G5B5A1_UNORM ||
-           pipe_formats[f] == PIPE_FORMAT_R5G5B5X1_UNORM ||
-           pipe_formats[f] == PIPE_FORMAT_R4G4B4A4_UNORM ||
-           pipe_formats[f] == PIPE_FORMAT_R4G4B4X4_UNORM))
-         continue;
-
       if (!allow_rgb10 &&
           util_format_get_component_bits(pipe_formats[f],
                                          UTIL_FORMAT_COLORSPACE_RGB, 0) == 10 &&
@@ -408,9 +361,6 @@ dri_fill_in_modes(struct dri_screen *screen)
                                          UTIL_FORMAT_COLORSPACE_RGB, 1) == 10 &&
           util_format_get_component_bits(pipe_formats[f],
                                          UTIL_FORMAT_COLORSPACE_RGB, 2) == 10)
-         continue;
-
-      if (!allow_fp16 && util_format_is_float(pipe_formats[f]))
          continue;
 
       if (!p_screen->is_format_supported(p_screen, pipe_formats[f],
@@ -525,7 +475,7 @@ dri_get_egl_image(struct pipe_frontend_screen *fscreen,
       /* Guess sized internal format for dma-bufs. Could be used
        * by EXT_EGL_image_storage.
        */
-      stimg->internalformat = driImageFormatToSizedInternalGLFormat(map->dri_format);
+      stimg->internalformat = driImageFormatToSizedInternalGLFormat(map->pipe_format);
    } else {
       stimg->internalformat = img->internal_format;
    }

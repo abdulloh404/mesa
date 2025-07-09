@@ -285,7 +285,7 @@ dri_create_image_from_renderbuffer(struct dri_context *dri_ctx,
       return NULL;
    }
 
-   img->dri_format = tex->format;
+   img->pipe_format = tex->format;
    img->internal_format = rb->InternalFormat;
    img->loader_private = loaderPrivate;
    img->screen = dri_ctx->screen;
@@ -297,7 +297,7 @@ dri_create_image_from_renderbuffer(struct dri_context *dri_ctx,
     * it's in a shareable state. Do this now while we still have the access to
     * the context.
     */
-   if (dri2_get_mapping_by_format(img->dri_format)) {
+   if (dri2_get_mapping_by_format(img->pipe_format)) {
       p_ctx->flush_resource(p_ctx, tex);
       st_context_flush(st, 0, NULL, NULL, NULL);
    }
@@ -386,7 +386,7 @@ dri2_create_from_texture(struct dri_context *dri_ctx, int target, unsigned textu
    img->level = level;
    img->layer = depth;
    img->in_fence_fd = -1;
-   img->dri_format = glimg->pt->format;
+   img->pipe_format = glimg->pt->format;
    img->internal_format = glimg->InternalFormat;
 
    img->loader_private = loaderPrivate;
@@ -398,7 +398,7 @@ dri2_create_from_texture(struct dri_context *dri_ctx, int target, unsigned textu
     * it's in a shareable state. Do this now while we still have the access to
     * the context.
     */
-   if (dri2_get_mapping_by_format(img->dri_format)) {
+   if (dri2_get_mapping_by_format(img->pipe_format)) {
       p_ctx->flush_resource(p_ctx, glimg->pt);
       st_context_flush(st, 0, NULL, NULL, NULL);
    }
@@ -430,17 +430,17 @@ static const struct dri2_format_mapping dri2_format_table[] = {
       { DRM_FORMAT_XBGR2101010,   __DRI_IMAGE_FORMAT_XBGR2101010,
         PIPE_FORMAT_R10G10B10X2_UNORM, 1, },
       { DRM_FORMAT_ARGB8888,      __DRI_IMAGE_FORMAT_ARGB8888,
-        PIPE_FORMAT_BGRA8888_UNORM, 1, },
+        PIPE_FORMAT_B8G8R8A8_UNORM, 1, },
       { DRM_FORMAT_ABGR8888,      __DRI_IMAGE_FORMAT_ABGR8888,
-        PIPE_FORMAT_RGBA8888_UNORM, 1, },
+        PIPE_FORMAT_R8G8B8A8_UNORM, 1, },
       { __DRI_IMAGE_FOURCC_SARGB8888,     __DRI_IMAGE_FORMAT_SARGB8,
-        PIPE_FORMAT_BGRA8888_SRGB, 1, },
+        PIPE_FORMAT_B8G8R8A8_SRGB, 1, },
       { DRM_FORMAT_XRGB8888,      __DRI_IMAGE_FORMAT_XRGB8888,
-        PIPE_FORMAT_BGRX8888_UNORM, 1, },
+        PIPE_FORMAT_B8G8R8X8_UNORM, 1, },
       { DRM_FORMAT_RGB888,        __DRI_IMAGE_FORMAT_RGB888,
         PIPE_FORMAT_B8G8R8_UNORM, 1, },
       { DRM_FORMAT_XBGR8888,      __DRI_IMAGE_FORMAT_XBGR8888,
-        PIPE_FORMAT_RGBX8888_UNORM, 1, },
+        PIPE_FORMAT_R8G8B8X8_UNORM, 1, },
       { DRM_FORMAT_BGR888,        __DRI_IMAGE_FORMAT_BGR888,
         PIPE_FORMAT_R8G8B8_UNORM, 1, },
       { DRM_FORMAT_ARGB1555,      __DRI_IMAGE_FORMAT_ARGB1555,
@@ -796,7 +796,7 @@ dri_query_dma_buf_formats(struct dri_screen *screen, int max, int *formats,
 struct dri_image *
 dri_create_image_with_modifiers(struct dri_screen *screen,
                                  uint32_t width, uint32_t height,
-                                 uint32_t dri_format, uint32_t dri_usage,
+                                 enum pipe_format format, uint32_t dri_usage,
                                  const uint64_t *modifiers,
                                  unsigned int modifiers_count,
                                  void *loaderPrivate)
@@ -821,7 +821,7 @@ dri_create_image_with_modifiers(struct dri_screen *screen,
          return NULL;
    }
 
-   return dri_create_image(screen, width, height, dri_format,
+   return dri_create_image(screen, width, height, format,
                            modifiers, modifiers_count, dri_usage,
                            loaderPrivate);
 }

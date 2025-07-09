@@ -61,6 +61,10 @@ static const struct
       __ATTRIB(__DRI_ATTRIB_ALPHA_SIZE, alphaBits),
       __ATTRIB(__DRI_ATTRIB_DEPTH_SIZE, depthBits),
       __ATTRIB(__DRI_ATTRIB_STENCIL_SIZE, stencilBits),
+      __ATTRIB(__DRI_ATTRIB_RED_MASK, redMask),
+      __ATTRIB(__DRI_ATTRIB_GREEN_MASK, greenMask),
+      __ATTRIB(__DRI_ATTRIB_BLUE_MASK, blueMask),
+      __ATTRIB(__DRI_ATTRIB_ALPHA_MASK, alphaMask),
       __ATTRIB(__DRI_ATTRIB_ACCUM_RED_SIZE, accumRedBits),
       __ATTRIB(__DRI_ATTRIB_ACCUM_GREEN_SIZE, accumGreenBits),
       __ATTRIB(__DRI_ATTRIB_ACCUM_BLUE_SIZE, accumBlueBits),
@@ -96,6 +100,10 @@ driConfigEqual(struct glx_config *config, const struct dri_config *driConfig)
 {
    unsigned int attrib, value, glxValue;
    int i;
+
+   /* No FP support in GLX */
+   if (util_format_is_float(driConfig->modes.color_format))
+      return GL_FALSE;
 
    i = 0;
    while (driIndexConfigAttrib(driConfig, i++, &attrib, &value)) {

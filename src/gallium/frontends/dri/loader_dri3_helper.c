@@ -417,7 +417,7 @@ loader_dri3_drawable_init(xcb_connection_t *conn,
    draw->block_on_depleted_buffers = false;
 
    draw->cur_blit_source = -1;
-   draw->back_format = DRM_FORMAT_INVALID;
+   draw->back_format = PIPE_FORMAT_NONE;
    mtx_init(&draw->mtx, mtx_plain);
    cnd_init(&draw->event_cnd);
 
@@ -1276,62 +1276,31 @@ loader_dri3_query_buffer_age(struct loader_dri3_drawable *draw)
    return ret;
 }
 
-static uint32_t
-dri3_cpp_for_fourcc(uint32_t format) {
-   switch (format) {
-   case DRM_FORMAT_R8:
-      return 1;
-   case DRM_FORMAT_ARGB1555:
-   case DRM_FORMAT_RGB565:
-   case DRM_FORMAT_GR88:
-      return 2;
-   case DRM_FORMAT_XRGB8888:
-   case DRM_FORMAT_ARGB8888:
-   case DRM_FORMAT_ABGR8888:
-   case DRM_FORMAT_XBGR8888:
-   case DRM_FORMAT_XRGB2101010:
-   case DRM_FORMAT_ARGB2101010:
-   case DRM_FORMAT_XBGR2101010:
-   case DRM_FORMAT_ABGR2101010:
-   case __DRI_IMAGE_FORMAT_SARGB8:
-   case __DRI_IMAGE_FORMAT_SABGR8:
-   case __DRI_IMAGE_FORMAT_SXRGB8:
-      return 4;
-   case DRM_FORMAT_ABGR16161616:
-   case DRM_FORMAT_XBGR16161616:
-   case DRM_FORMAT_XBGR16161616F:
-   case DRM_FORMAT_ABGR16161616F:
-      return 8;
-   case DRM_FORMAT_INVALID:
-   default:
-      return 0;
-   }
-}
-
 /* Map format of render buffer to corresponding format for the linear_buffer
  * used for sharing with the display gpu of a Prime setup (== is_different_gpu).
  * Usually linear_format == format, except for depth >= 30 formats, where
  * different gpu vendors have different preferences wrt. color channel ordering.
  */
-static uint32_t
-dri3_linear_format_for_format(struct loader_dri3_drawable *draw, uint32_t format)
+static enum pipe_format
+dri3_linear_format_for_format(struct loader_dri3_drawable *draw,
+                              enum pipe_format format)
 {
    switch (format) {
-      case  __DRI_IMAGE_FORMAT_XRGB2101010:
-      case  __DRI_IMAGE_FORMAT_XBGR2101010:
+      case PIPE_FORMAT_B10G10R10X2_UNORM:
+      case PIPE_FORMAT_R10G10B10X2_UNORM:
          /* Different preferred formats for different hw */
          if (dri3_get_red_mask_for_depth(draw, 30) == 0x3ff)
-            return __DRI_IMAGE_FORMAT_XBGR2101010;
+            return PIPE_FORMAT_R10G10B10X2_UNORM;
          else
-            return __DRI_IMAGE_FORMAT_XRGB2101010;
+            return PIPE_FORMAT_B10G10R10X2_UNORM;
 
-      case  __DRI_IMAGE_FORMAT_ARGB2101010:
-      case  __DRI_IMAGE_FORMAT_ABGR2101010:
+      case PIPE_FORMAT_B10G10R10A2_UNORM:
+      case PIPE_FORMAT_R10G10B10A2_UNORM:
          /* Different preferred formats for different hw */
          if (dri3_get_red_mask_for_depth(draw, 30) == 0x3ff)
-            return __DRI_IMAGE_FORMAT_ABGR2101010;
+            return PIPE_FORMAT_R10G10B10A2_UNORM;
          else
-            return __DRI_IMAGE_FORMAT_ARGB2101010;
+            return PIPE_FORMAT_R10G10B10X2_UNORM;
 
       default:
          return format;
@@ -1339,17 +1308,18 @@ dri3_linear_format_for_format(struct loader_dri3_drawable *draw, uint32_t format
 }
 
 static bool
-has_supported_modifier(struct loader_dri3_drawable *draw, unsigned int format,
+has_supported_modifier(struct loader_dri3_drawable *draw, enum pipe_format format,
                        uint64_t *modifiers, uint32_t count)
 {
+   uint32_t fourcc = loader_pipe_format_to_fourcc(format);
    uint64_t *supported_modifiers;
    int32_t supported_modifiers_count;
    bool found = false;
    int i, j;
 
    if (!dri_query_dma_buf_modifiers(draw->dri_screen_render_gpu,
-                                               format, 0, NULL, NULL,
-                                               &supported_modifiers_count) ||
+                                    fourcc, 0, NULL, NULL,
+                                    &supported_modifiers_count) ||
        supported_modifiers_count == 0)
       return false;
 
@@ -1357,7 +1327,7 @@ has_supported_modifier(struct loader_dri3_drawable *draw, unsigned int format,
    if (!supported_modifiers)
       return false;
 
-   dri_query_dma_buf_modifiers(draw->dri_screen_render_gpu, format,
+   dri_query_dma_buf_modifiers(draw->dri_screen_render_gpu, fourcc,
                                           supported_modifiers_count,
                                           supported_modifiers, NULL,
                                           &supported_modifiers_count);
@@ -1381,12 +1351,11 @@ has_supported_modifier(struct loader_dri3_drawable *draw, unsigned int format,
  * Allocate an xshmfence for synchronization
  */
 static struct loader_dri3_buffer *
-dri3_alloc_render_buffer(struct loader_dri3_drawable *draw, unsigned int fourcc,
+dri3_alloc_render_buffer(struct loader_dri3_drawable *draw, enum pipe_format format,
                          int width, int height, int depth)
 {
    struct loader_dri3_buffer *buffer;
    struct dri_image *pixmap_buffer = NULL, *linear_buffer_display_gpu = NULL;
-   int format = loader_fourcc_to_image_format(fourcc);
    xcb_pixmap_t pixmap;
    xcb_sync_fence_t sync_fence;
    struct xshmfence *shm_fence;
@@ -1400,7 +1369,6 @@ dri3_alloc_render_buffer(struct loader_dri3_drawable *draw, unsigned int fourcc,
    /* Create an xshmfence object and
     * prepare to send that to the X server
     */
-
    fence_fd = xshmfence_alloc_shm();
    if (fence_fd < 0)
       return NULL;
@@ -1415,7 +1383,7 @@ dri3_alloc_render_buffer(struct loader_dri3_drawable *draw, unsigned int fourcc,
    if (!buffer)
       goto no_buffer;
 
-   buffer->cpp = dri3_cpp_for_fourcc(fourcc);
+   buffer->cpp = util_format_get_blocksize(format);
    if (!buffer->cpp)
       goto no_image;
 
@@ -1446,7 +1414,7 @@ dri3_alloc_render_buffer(struct loader_dri3_drawable *draw, unsigned int fourcc,
                    xcb_dri3_get_supported_modifiers_window_modifiers(mod_reply),
                    count * sizeof(uint64_t));
 
-            if (!has_supported_modifier(draw, fourcc, modifiers, count)) {
+            if (!has_supported_modifier(draw, format, modifiers, count)) {
                free(modifiers);
                count = 0;
                modifiers = NULL;
@@ -1577,7 +1545,7 @@ dri3_alloc_render_buffer(struct loader_dri3_drawable *draw, unsigned int fourcc,
          dri2_from_dma_bufs(draw->dri_screen_render_gpu,
                                                   width,
                                                   height,
-                                                  fourcc,
+                                                  loader_pipe_format_to_fourcc(format),
                                                   DRM_FORMAT_MOD_INVALID,
                                                   &buffer_fds[0], num_planes,
                                                   &buffer->strides[0],
@@ -1869,10 +1837,12 @@ loader_dri3_create_image_from_buffers(xcb_connection_t *c,
 
 struct dri_image *
 loader_dri3_get_pixmap_buffer(xcb_connection_t *conn, xcb_drawable_t pixmap, struct dri_screen *screen,
-                              unsigned fourcc, bool multiplanes_available,
+                              enum pipe_format format, bool multiplanes_available,
                               int *width, int *height, void *loader_data)
 {
+   uint32_t fourcc = loader_pipe_format_to_fourcc(format);
    struct dri_image *image;
+
    if (multiplanes_available) {
       xcb_dri3_buffers_from_pixmap_cookie_t bps_cookie;
       xcb_dri3_buffers_from_pixmap_reply_t *bps_reply;
@@ -1911,7 +1881,7 @@ loader_dri3_get_pixmap_buffer(xcb_connection_t *conn, xcb_drawable_t pixmap, str
  * wrap that with a struct dri_image structure using createImageFromDmaBufs
  */
 static struct loader_dri3_buffer *
-dri3_get_pixmap_buffer(struct dri_drawable *driDrawable, unsigned int fourcc,
+dri3_get_pixmap_buffer(struct dri_drawable *driDrawable, enum pipe_format format,
                        enum loader_dri3_buffer_type buffer_type,
                        struct loader_dri3_drawable *draw)
 {
@@ -1924,7 +1894,7 @@ dri3_get_pixmap_buffer(struct dri_drawable *driDrawable, unsigned int fourcc,
    int                                  width;
    int                                  height;
    int                                  fence_fd;
-   struct dri_screen                          *cur_screen;
+   struct dri_screen                    *cur_screen;
 
    if (buffer)
       return buffer;
@@ -1961,7 +1931,7 @@ dri3_get_pixmap_buffer(struct dri_drawable *driDrawable, unsigned int fourcc,
    if (!check_xcb_error(cookie, "xcb_dri3_fence_from_fd"))
       goto no_image;
 
-   buffer->image = loader_dri3_get_pixmap_buffer(draw->conn, pixmap, cur_screen, fourcc,
+   buffer->image = loader_dri3_get_pixmap_buffer(draw->conn, pixmap, cur_screen, format,
                                                  draw->multiplanes_available, &width, &height, buffer);
 
    if (!buffer->image)
@@ -1993,7 +1963,7 @@ no_buffer:
  */
 static struct loader_dri3_buffer *
 dri3_get_buffer(struct dri_drawable *driDrawable,
-                unsigned int fourcc,
+                enum pipe_format format,
                 enum loader_dri3_buffer_type buffer_type,
                 struct loader_dri3_drawable *draw)
 {
@@ -2002,7 +1972,7 @@ dri3_get_buffer(struct dri_drawable *driDrawable,
    int buf_id;
 
    if (buffer_type == loader_dri3_buffer_back) {
-      draw->back_format = fourcc;
+      draw->back_format = format;
 
       buf_id = dri3_find_back(draw, !draw->prefer_back_buffer_reuse);
 
@@ -2025,7 +1995,7 @@ dri3_get_buffer(struct dri_drawable *driDrawable,
       /* Allocate the new buffers
        */
       new_buffer = dri3_alloc_render_buffer(draw,
-                                            fourcc,
+                                            format,
                                             draw->width,
                                             draw->height,
                                             draw->depth);
@@ -2166,7 +2136,6 @@ loader_dri3_get_buffers(struct dri_drawable *driDrawable,
 {
    struct loader_dri3_drawable *draw = loaderPrivate;
    struct loader_dri3_buffer   *front, *back;
-   int fourcc = loader_image_format_to_fourcc(format);
    int buf_id;
 
    buffers->image_mask = 0;
@@ -2208,12 +2177,12 @@ loader_dri3_get_buffers(struct dri_drawable *driDrawable,
       if (draw->type != LOADER_DRI3_DRAWABLE_WINDOW &&
           draw->dri_screen_render_gpu == draw->dri_screen_display_gpu)
          front = dri3_get_pixmap_buffer(driDrawable,
-                                        fourcc,
+                                        format,
                                         loader_dri3_buffer_front,
                                         draw);
       else
          front = dri3_get_buffer(driDrawable,
-                                 fourcc,
+                                 format,
                                  loader_dri3_buffer_front,
                                  draw);
 
@@ -2227,7 +2196,7 @@ loader_dri3_get_buffers(struct dri_drawable *driDrawable,
 
    if (buffer_mask & __DRI_IMAGE_BUFFER_BACK) {
       back = dri3_get_buffer(driDrawable,
-                             fourcc,
+                             format,
                              loader_dri3_buffer_back,
                              draw);
       if (!back)
@@ -2337,7 +2306,7 @@ dri3_find_back_alloc(struct loader_dri3_drawable *draw)
 
    back = draw->buffers[id];
    /* Allocate a new back if we haven't got one */
-   if (!back && draw->back_format != DRM_FORMAT_INVALID &&
+   if (!back && draw->back_format != PIPE_FORMAT_NONE &&
        dri3_update_drawable(draw))
       back = dri3_alloc_render_buffer(draw, draw->back_format,
                                       draw->width, draw->height, draw->depth);

@@ -94,20 +94,6 @@ dri_flush_front_buffer(struct dri_drawable * driDrawable, void *data)
       dri->flush_front_buffer(driDrawable, surf->dri_private);
 }
 
-static unsigned
-dri_get_capability(void *loaderPrivate, enum dri_loader_cap cap)
-{
-   /* Note: loaderPrivate is _EGLDisplay* */
-   switch (cap) {
-   case DRI_LOADER_CAP_FP16:
-      return 1;
-   case DRI_LOADER_CAP_RGBA_ORDERING:
-      return 1;
-   default:
-      return 0;
-   }
-}
-
 static int
 image_get_buffers(struct dri_drawable *driDrawable,
                   unsigned int format,
@@ -206,7 +192,6 @@ static const __DRIimageLoaderExtension image_loader_extension = {
 
    .getBuffers          = image_get_buffers,
    .flushFrontBuffer    = dri_flush_front_buffer,
-   .getCapability       = dri_get_capability,
 };
 
 static const __DRIswrastLoaderExtension swrast_loader_extension = {
@@ -307,44 +292,32 @@ dri_screen_create_sw(struct gbm_dri_device *dri, bool driver_name_is_inferred)
    return 0;
 }
 
-static const struct gbm_dri_visual gbm_dri_visuals_table[] = {
-   { GBM_FORMAT_R8, PIPE_FORMAT_R8_UNORM },
-   { GBM_FORMAT_R16, PIPE_FORMAT_R16_UNORM },
-   { GBM_FORMAT_GR88, PIPE_FORMAT_R8G8_UNORM },
-   { GBM_FORMAT_GR1616, PIPE_FORMAT_R16G16_UNORM },
-   { GBM_FORMAT_ARGB1555, PIPE_FORMAT_B5G5R5A1_UNORM },
-   { GBM_FORMAT_RGB565, PIPE_FORMAT_B5G6R5_UNORM },
-   { GBM_FORMAT_BGRX8888, PIPE_FORMAT_X8R8G8B8_UNORM },
-   { GBM_FORMAT_BGRA8888, PIPE_FORMAT_A8R8G8B8_UNORM },
-   { GBM_FORMAT_RGBX8888, PIPE_FORMAT_X8B8G8R8_UNORM },
-   { GBM_FORMAT_RGBA8888, PIPE_FORMAT_A8B8G8R8_UNORM },
-   { GBM_FORMAT_RGB888, PIPE_FORMAT_B8G8R8_UNORM },
-   { GBM_FORMAT_XRGB8888, PIPE_FORMAT_B8G8R8X8_UNORM },
-   { GBM_FORMAT_ARGB8888, PIPE_FORMAT_B8G8R8A8_UNORM },
-   { GBM_FORMAT_BGR888, PIPE_FORMAT_R8G8B8_UNORM },
-   { GBM_FORMAT_XBGR8888, PIPE_FORMAT_R8G8B8X8_UNORM },
-   { GBM_FORMAT_ABGR8888, PIPE_FORMAT_R8G8B8A8_UNORM },
-   { GBM_FORMAT_XRGB2101010, PIPE_FORMAT_B10G10R10X2_UNORM },
-   { GBM_FORMAT_ARGB2101010, PIPE_FORMAT_B10G10R10A2_UNORM },
-   { GBM_FORMAT_XBGR2101010, PIPE_FORMAT_R10G10B10X2_UNORM },
-   { GBM_FORMAT_ABGR2101010, PIPE_FORMAT_R10G10B10A2_UNORM },
-   { GBM_FORMAT_XBGR16161616, PIPE_FORMAT_R16G16B16X16_UNORM },
-   { GBM_FORMAT_ABGR16161616, PIPE_FORMAT_R16G16B16A16_UNORM },
-   { GBM_FORMAT_XBGR16161616F, PIPE_FORMAT_R16G16B16X16_FLOAT },
-   { GBM_FORMAT_ABGR16161616F, PIPE_FORMAT_R16G16B16A16_FLOAT },
+static const enum pipe_format gbm_dri_visuals_table[] = {
+   PIPE_FORMAT_R8_UNORM,
+   PIPE_FORMAT_R16_UNORM,
+   PIPE_FORMAT_R8G8_UNORM,
+   PIPE_FORMAT_R16G16_UNORM,
+   PIPE_FORMAT_B5G5R5A1_UNORM,
+   PIPE_FORMAT_B5G6R5_UNORM,
+   PIPE_FORMAT_X8R8G8B8_UNORM,
+   PIPE_FORMAT_A8R8G8B8_UNORM,
+   PIPE_FORMAT_X8B8G8R8_UNORM,
+   PIPE_FORMAT_A8B8G8R8_UNORM,
+   PIPE_FORMAT_B8G8R8_UNORM,
+   PIPE_FORMAT_B8G8R8X8_UNORM,
+   PIPE_FORMAT_B8G8R8A8_UNORM,
+   PIPE_FORMAT_R8G8B8_UNORM,
+   PIPE_FORMAT_R8G8B8X8_UNORM,
+   PIPE_FORMAT_R8G8B8A8_UNORM,
+   PIPE_FORMAT_B10G10R10X2_UNORM,
+   PIPE_FORMAT_B10G10R10A2_UNORM,
+   PIPE_FORMAT_R10G10B10X2_UNORM,
+   PIPE_FORMAT_R10G10B10A2_UNORM,
+   PIPE_FORMAT_R16G16B16X16_UNORM,
+   PIPE_FORMAT_R16G16B16A16_UNORM,
+   PIPE_FORMAT_R16G16B16X16_FLOAT,
+   PIPE_FORMAT_R16G16B16A16_FLOAT,
 };
-
-static int
-gbm_format_to_pipe_format(uint32_t gbm_format)
-{
-   gbm_format = core->v0.format_canonicalize(gbm_format);
-   for (size_t i = 0; i < ARRAY_SIZE(gbm_dri_visuals_table); i++) {
-      if (gbm_dri_visuals_table[i].gbm_format == gbm_format)
-         return gbm_dri_visuals_table[i].pipe_format;
-   }
-
-   return 0;
-}
 
 static int
 gbm_dri_is_format_supported(struct gbm_device *gbm,
@@ -358,7 +331,7 @@ gbm_dri_is_format_supported(struct gbm_device *gbm,
       return 0;
 
    format = core->v0.format_canonicalize(format);
-   if (gbm_format_to_pipe_format(format) == 0)
+   if (loader_fourcc_to_pipe_format(format) == PIPE_FORMAT_NONE)
       return 0;
 
    /* If there is no query, fall back to the small table which was originally
@@ -394,8 +367,8 @@ gbm_dri_get_format_modifier_plane_count(struct gbm_device *gbm,
       return -1;
 
    format = core->v0.format_canonicalize(format);
-   if (gbm_format_to_pipe_format(format) == 0)
-      return -1;
+   if (loader_fourcc_to_pipe_format(format) == PIPE_FORMAT_NONE)
+      return 0;
 
    if (!dri2_query_dma_buf_format_modifier_attribs(dri->screen, format, modifier,
          __DRI_IMAGE_FORMAT_MODIFIER_ATTRIB_PLANE_COUNT, &plane_count))
@@ -890,8 +863,8 @@ gbm_dri_bo_create(struct gbm_device *gbm,
    bo->base.v0.height = height;
    bo->base.v0.format = format;
 
-   pipe_format = gbm_format_to_pipe_format(format);
-   if (pipe_format == 0) {
+   pipe_format = loader_fourcc_to_pipe_format(format);
+   if (pipe_format == PIPE_FORMAT_NONE) {
       errno = EINVAL;
       goto failed;
    }
@@ -1200,8 +1173,8 @@ dri_device_create(int fd, uint32_t gbm_backend_version)
 
    dri->base.v0.name = "drm";
 
-   dri->visual_table = gbm_dri_visuals_table;
-   dri->num_visuals = ARRAY_SIZE(gbm_dri_visuals_table);
+   dri->pipe_formats = gbm_dri_visuals_table;
+   dri->num_formats = ARRAY_SIZE(gbm_dri_visuals_table);
 
    mtx_init(&dri->mutex, mtx_plain);
 

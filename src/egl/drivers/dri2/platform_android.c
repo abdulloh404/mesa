@@ -755,18 +755,6 @@ droid_flush_front_buffer(struct dri_drawable *driDrawable, void *loaderPrivate)
 {
 }
 
-static unsigned
-droid_get_capability(void *loaderPrivate, enum dri_loader_cap cap)
-{
-   /* Note: loaderPrivate is _EGLDisplay* */
-   switch (cap) {
-   case DRI_LOADER_CAP_RGBA_ORDERING:
-      return 1;
-   default:
-      return 0;
-   }
-}
-
 static void
 droid_destroy_loader_image_state(void *loaderPrivate)
 {
@@ -884,7 +872,6 @@ static const __DRIimageLoaderExtension droid_image_loader_extension = {
 
    .getBuffers = droid_image_get_buffers,
    .flushFrontBuffer = droid_flush_front_buffer,
-   .getCapability = droid_get_capability,
    .flushSwapBuffers = NULL,
    .destroyLoaderImageState = droid_destroy_loader_image_state,
 };

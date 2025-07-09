@@ -122,7 +122,7 @@ driCreateContextAttribs(struct dri_screen *psp, int api,
                         void *data);
 
 extern uint32_t
-driImageFormatToSizedInternalGLFormat(uint32_t image_format);
+driImageFormatToSizedInternalGLFormat(enum pipe_format image_format);
 PUBLIC unsigned int
 driGetAPIMask(struct dri_screen *screen);
 PUBLIC struct dri_drawable *
@@ -238,7 +238,7 @@ dri2_create_from_texture(struct dri_context *dri_ctx, int target, unsigned textu
 PUBLIC struct dri_image *
 dri_create_image(struct dri_screen *screen,
                  int width, int height,
-                 int format,
+                 enum pipe_format format,
                  const uint64_t *modifiers,
                  const unsigned _count,
                  unsigned int use,
@@ -294,7 +294,7 @@ dri2_query_dma_buf_format_modifier_attribs(struct dri_screen *_screen,
 PUBLIC struct dri_image *
 dri_create_image_with_modifiers(struct dri_screen *screen,
                                  uint32_t width, uint32_t height,
-                                 uint32_t dri_format, uint32_t dri_usage,
+                                 enum pipe_format dri_format, uint32_t dri_usage,
                                  const uint64_t *modifiers,
                                  unsigned int modifiers_count,
                                  void *loaderPrivate);

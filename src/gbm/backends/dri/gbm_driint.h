@@ -41,11 +41,6 @@
 struct gbm_dri_surface;
 struct gbm_dri_bo;
 
-struct gbm_dri_visual {
-   uint32_t gbm_format;
-   int pipe_format;
-};
-
 struct gbm_dri_device {
    struct gbm_device base;
 
@@ -93,8 +88,8 @@ struct gbm_dri_device {
 
    struct wl_drm *wl_drm;
 
-   const struct gbm_dri_visual *visual_table;
-   int num_visuals;
+   const enum pipe_format *pipe_formats;
+   int num_formats;
 };
 
 struct gbm_dri_bo {

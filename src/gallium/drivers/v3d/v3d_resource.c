@@ -848,7 +848,7 @@ v3d_resource_create_with_modifiers(struct pipe_screen *pscreen,
                 struct winsys_handle handle;
                 struct pipe_resource scanout_tmpl = {
                         .target = prsc->target,
-                        .format = PIPE_FORMAT_RGBA8888_UNORM,
+                        .format = PIPE_FORMAT_R8G8B8A8_UNORM,
                         .width0 = 1024, /* one page */
                         .height0 = align(rsc->size, 4096) / 4096,
                         .depth0 = 1,

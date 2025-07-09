@@ -468,14 +468,6 @@ typedef struct {
 /* The X server implements up to version 3 of the DRI2 loader. */
 #define __DRI_DRI2_LOADER "DRI_DRI2Loader"
 
-enum dri_loader_cap {
-   /* Whether the loader handles RGBA channel ordering correctly. If not,
-    * only BGRA ordering can be exposed.
-    */
-   DRI_LOADER_CAP_RGBA_ORDERING,
-   DRI_LOADER_CAP_FP16,
-};
-
 typedef struct {
     __DRIextension base;
 
@@ -523,18 +515,6 @@ typedef struct {
 					 int *width, int *height,
 					 unsigned int *attachments, int count,
 					 int *out_count, void *loaderPrivate);
-
-    /**
-     * Return a loader capability value. If the loader doesn't know the enum,
-     * it will return 0.
-     *
-     * \param loaderPrivate The last parameter of createNewScreen or
-     *                      createNewScreen2.
-     * \param cap           See the enum.
-     *
-     * \since 4
-     */
-    unsigned (*getCapability)(void *loaderPrivate, enum dri_loader_cap cap);
 
     /**
      * Clean up any loader state associated with an image.
@@ -955,14 +935,6 @@ typedef struct {
      * \param loaderPrivate  Loader's private data
      */
     void (*flushFrontBuffer)(struct dri_drawable *driDrawable, void *loaderPrivate);
-
-    /**
-     * Return a loader capability value. If the loader doesn't know the enum,
-     * it will return 0.
-     *
-     * \since 2
-     */
-    unsigned (*getCapability)(void *loaderPrivate, enum dri_loader_cap cap);
 
     /**
      * Flush swap buffers
