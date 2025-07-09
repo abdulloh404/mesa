@@ -636,6 +636,177 @@ enable_double_buffer_mode(struct v3d_job *job)
         v3d_X(devinfo, job_emit_enable_double_buffer)(job);
 }
 
+static void
+v3d_job_record_cleared_buffers(struct v3d_job *job)
+{
+        if (job->draw_calls_queued)
+                return;
+
+        uint32_t clears_stored = job->clear_tlb & job->store;
+        uint32_t depth_clear = clears_stored & PIPE_CLEAR_DEPTH;
+        uint32_t stencil_clear = clears_stored & PIPE_CLEAR_STENCIL;
+
+        for(int i = 0; i < job->nr_cbufs; i++) {
+                if (!job->cbufs[i].texture)
+                        continue;
+                if (!(clears_stored & (PIPE_CLEAR_COLOR0 << i)))
+                        continue;
+                /* Skip multilayer/level surfaces */
+                if (job->cbufs[i].level != 0 ||
+                    job->cbufs[i].first_layer != 0 ||
+                    job->cbufs[i].last_layer != 0) {
+                        continue;
+                }
+                struct v3d_resource *rsc =
+                        v3d_resource(job->cbufs[i].texture);
+                rsc->last_clear_writes = rsc->writes;
+                rsc->last_clear_color[0] =job->clear_color[i][0];
+                rsc->last_clear_color[1] =job->clear_color[i][1];
+                rsc->last_clear_color[2] =job->clear_color[i][2];
+                rsc->last_clear_color[3] =job->clear_color[i][3];
+                rsc->last_clear_mask = PIPE_MASK_RGBA;
+
+                if (job->dbuf.texture &&
+                    (job->blit_tlb & (PIPE_CLEAR_COLOR0 << i))) {
+                        rsc = v3d_resource(job->dbuf.texture);
+                        rsc->last_clear_writes = rsc->writes;
+                        rsc->last_clear_color[0] =job->clear_color[i][0];
+                        rsc->last_clear_color[1] =job->clear_color[i][1];
+                        rsc->last_clear_color[2] =job->clear_color[i][2];
+                        rsc->last_clear_color[3] =job->clear_color[i][3];
+                        rsc->last_clear_mask = PIPE_MASK_RGBA;
+                }
+        }
+        if (job->zsbuf.texture && (depth_clear || stencil_clear)) {
+                /* Skip multilayer/level surfaces */
+                if (job->zsbuf.level != 0 ||
+                    job->zsbuf.first_layer != 0 ||
+                    job->zsbuf.last_layer != 0) {
+                        return;
+                }
+                struct v3d_resource *rsc = v3d_resource(job->zsbuf.texture);
+                if (rsc->separate_stencil) {
+                        if (stencil_clear) {
+                                struct v3d_resource *stencil =
+                                        rsc->separate_stencil;
+                                stencil->last_clear_writes = stencil->writes;
+                                stencil->last_clear_s = job->clear_s;
+                                stencil->last_clear_mask = PIPE_MASK_S;
+                        }
+                        if (depth_clear) {
+                                rsc->last_clear_writes = rsc->writes;
+                                rsc->last_clear_z = job->clear_z;
+                                rsc->last_clear_mask = PIPE_MASK_Z;
+                        }
+                } else {
+                        rsc->last_clear_writes = rsc->writes;
+                        rsc->last_clear_mask = 0;
+                        if (depth_clear) {
+                                rsc->last_clear_z = job->clear_z;
+                                rsc->last_clear_mask |= PIPE_MASK_Z;
+                        }
+                        if (stencil_clear) {
+                                rsc->last_clear_s = job->clear_s;
+                                rsc->last_clear_mask |= PIPE_MASK_S;
+                        }
+                }
+        }
+}
+
+static bool
+v3d_job_can_skip_submit(struct v3d_job *job)
+{
+        if (job->draw_calls_queued)
+                return false;
+
+        int blit_cbuf= -1;
+        uint32_t clears_stored = job->clear_tlb & job->store;
+        uint32_t depth_clear = clears_stored & PIPE_CLEAR_DEPTH;
+        uint32_t stencil_clear = clears_stored & PIPE_CLEAR_STENCIL;
+
+        for(int i = 0; i < job->nr_cbufs; i++) {
+                int bit = PIPE_CLEAR_COLOR0 << i;
+                if (!job->cbufs[i].texture)
+                        continue;
+                if (!(job->store & bit))
+                        continue;
+                if (!(clears_stored & bit))
+                        return false;
+                struct v3d_resource *rsc =
+                        v3d_resource(job->cbufs[i].texture);
+                if (rsc->last_clear_mask != PIPE_MASK_RGBA ||
+                    rsc->last_clear_writes == 0 ||
+                    rsc->writes != rsc->last_clear_writes) {
+                        return false;
+                }
+                if (rsc->last_clear_color[0] != job->clear_color[i][0] ||
+                    rsc->last_clear_color[1] != job->clear_color[i][1] ||
+                    rsc->last_clear_color[2] != job->clear_color[i][2] ||
+                    rsc->last_clear_color[3] != job->clear_color[i][3]) {
+                        return false;
+                }
+                /* We only store clear information for level/layer 0 */
+                if (job->cbufs[i].level != 0 ||
+                    job->cbufs[i].first_layer != 0 ||
+                    job->cbufs[i].last_layer != 0) {
+                        return false;
+                }
+                if (job->blit_tlb & bit) {
+                        assert(blit_cbuf == -1);
+                        blit_cbuf = i;
+                }
+        }
+        if (job->zsbuf.texture && (job->store & PIPE_CLEAR_DEPTHSTENCIL)) {
+                if ((job->store & PIPE_CLEAR_DEPTH) && !depth_clear)
+                        return false;
+                if ((job->store & PIPE_CLEAR_STENCIL) && !stencil_clear)
+                        return false;
+                /* We only store clear information for level/layer 0 */
+                if (job->zsbuf.level != 0 ||
+                    job->zsbuf.first_layer != 0 ||
+                    job->zsbuf.first_layer != 0) {
+                        return false;
+                }
+                struct v3d_resource *rsc = v3d_resource(job->zsbuf.texture);
+                if (stencil_clear) {
+                        struct v3d_resource *rsc_stencil = rsc;
+                        if (rsc->separate_stencil)
+                                rsc_stencil = rsc->separate_stencil;
+                        if (!(rsc_stencil->last_clear_mask & PIPE_MASK_S) ||
+                            rsc_stencil->last_clear_writes == 0 ||
+                            rsc_stencil->writes != rsc_stencil->last_clear_writes) {
+                                return false;
+                        }
+                        if (rsc_stencil->last_clear_s != job->clear_s)
+                                return false;
+                }
+                if (depth_clear) {
+                        if (!(rsc->last_clear_mask & PIPE_MASK_Z) ||
+                            rsc->last_clear_writes == 0 ||
+                            rsc->writes != rsc->last_clear_writes) {
+                                return false;
+                        }
+                        if (rsc->last_clear_z != job->clear_z)
+                                return false;
+                }
+        }
+        if (job->dbuf.texture) {
+                if (blit_cbuf == -1)
+                        return false;
+                struct v3d_resource *rsc = v3d_resource(job->dbuf.texture);
+                if (rsc->last_clear_writes == 0 ||
+                    rsc->writes != rsc->last_clear_writes) {
+                        return false;
+                }
+                if ((rsc->last_clear_color[0] != job->clear_color[blit_cbuf][0] ||
+                     rsc->last_clear_color[1] != job->clear_color[blit_cbuf][1] ||
+                     rsc->last_clear_color[2] != job->clear_color[blit_cbuf][2] ||
+                     rsc->last_clear_color[3] != job->clear_color[blit_cbuf][3])) {
+                        return false;
+                }
+        }
+        return true;
+}
 /**
  * Submits the job to the kernel and then reinitializes it.
  */
@@ -650,6 +821,8 @@ v3d_job_submit(struct v3d_context *v3d, struct v3d_job *job)
         if (!job->needs_flush)
                 goto done;
 
+        if (v3d_job_can_skip_submit(job))
+                goto done;
         /* The GL_PRIMITIVES_GENERATED query is included with
          * OES_geometry_shader.
          */
@@ -665,6 +838,7 @@ v3d_job_submit(struct v3d_context *v3d, struct v3d_job *job)
         alloc_tile_state(job);
 
         v3d_X(devinfo, emit_rcl)(job);
+        v3d_job_record_cleared_buffers(job);
 
         if (cl_offset(&job->bcl) > 0)
                 v3d_X(devinfo, bcl_epilogue)(v3d, job);
