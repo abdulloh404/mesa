@@ -93,6 +93,9 @@ bool zink_tracing = false;
 #include <xf86drm.h>
 #endif
 
+#define ZINK_NO_SCREEN_FD_AVAILABLE -1
+#define ZINK_NO_DEV_AVAILABLE -2
+
 static const struct debug_named_value
 zink_debug_options[] = {
    { "nir", ZINK_DEBUG_NIR, "Dump NIR during program compile" },
@@ -3412,6 +3415,12 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
       goto fail;
    }
 
+   if (screen->info.driver_props.driverID == VK_DRIVER_ID_MESA_VENUS &&
+      (dev_major == ZINK_NO_DEV_AVAILABLE || dev_minor == ZINK_NO_DEV_AVAILABLE)) {
+      struct pipe_caps *caps = (struct pipe_caps *)&screen->base.caps;
+      caps->virtual_device = true;
+   }
+
    /* Reject IMG blobs with DDK below 24.1@6554834 if not forced */
    if (zink_driverid(screen) == VK_DRIVER_ID_IMAGINATION_PROPRIETARY && screen->info.props.driverVersion < 6554834) {
       debug_printf("zink: Imagination proprietary driver is too old to be supported, expect failure\n");
@@ -3705,7 +3714,7 @@ static inline int
 zink_render_rdev(int fd, int64_t *dev_major, int64_t *dev_minor)
 {
    int ret = 0;
-   *dev_major = *dev_minor = -1;
+   *dev_major = *dev_minor = ZINK_NO_SCREEN_FD_AVAILABLE;
 #ifdef HAVE_LIBDRM
    struct stat stx;
    drmDevicePtr dev;
@@ -3713,8 +3722,10 @@ zink_render_rdev(int fd, int64_t *dev_major, int64_t *dev_minor)
    if (fd == -1)
       return 0;
 
-   if (drmGetDevice2(fd, 0, &dev))
-      return -1;
+   if (drmGetDevice2(fd, 0, &dev)) {
+      *dev_major = *dev_minor = ZINK_NO_DEV_AVAILABLE;
+      return 0;
+   }
 
    if(!(dev->available_nodes & (1 << DRM_NODE_RENDER))) {
       ret = -1;
