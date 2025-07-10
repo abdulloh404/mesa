@@ -45,7 +45,6 @@ debian-x86_64:
       -D tools=drm-shim
       -D valgrind=disabled
     S3_ARTIFACT_NAME: mesa-x86_64-default-${BUILDTYPE}
-    RUN_MESON_TESTS: "false"  # debian-build-x86_64 already runs these
   artifacts:
     reports:
       junit: artifacts/ci_scripts_report.xml
@@ -70,7 +69,6 @@ debian-x86_64-asan:
       -D valgrind=disabled
     S3_ARTIFACT_NAME: mesa-x86_64-asan-${BUILDTYPE}
     ARTIFACTS_DEBUG_SYMBOLS: 1
-    RUN_MESON_TESTS: "false"  # just too slow
     # Do a host build for mesa-clc (asan complains not being loaded as
     # the first library)
     HOST_BUILD_OPTIONS: >
@@ -159,7 +157,6 @@ debian-x86_64-ubsan:
       -D gallium-va=false
     S3_ARTIFACT_NAME: ""
     ARTIFACTS_DEBUG_SYMBOLS: 1
-    RUN_MESON_TESTS: "false"  # just too slow
     HOST_BUILD_OPTIONS: >
       -D build-tests=false
       -D enable-glcpp-tests=false
@@ -238,7 +235,6 @@ debian-release:
       -D imagination-srv=true
     BUILDTYPE: "release"
     S3_ARTIFACT_NAME: "mesa-x86_64-default-${BUILDTYPE}"
-    RUN_MESON_TESTS: "true"
   script:
     - !reference [.meson-build-only, script]
     - 'if [ -n "$MESA_CI_PERFORMANCE_ENABLED" ]; then .gitlab-ci/prepare-artifacts.sh; fi'
@@ -275,7 +271,6 @@ alpine-build-testing:
       -D shared-llvm=enabled
     UNWIND: "disabled"
     VULKAN_DRIVERS: "amd,broadcom,freedreno,intel,imagination-experimental"
-    RUN_MESON_TESTS: "true"
 
 fedora-release:
   extends:
@@ -325,7 +320,6 @@ fedora-release:
       -D shared-llvm=enabled
     UNWIND: "disabled"
     VULKAN_DRIVERS: "amd,asahi,broadcom,freedreno,imagination-experimental,intel,intel_hasvk"
-    RUN_MESON_TESTS: "true"
 
 debian-android:
   extends:
@@ -482,7 +476,6 @@ debian-arm32-asan:
       -D tools=dlclose-skip
       -D gallium-rusticl=false
     ARTIFACTS_DEBUG_SYMBOLS: 1
-    RUN_MESON_TESTS: "false"  # just too slow
     S3_ARTIFACT_NAME: mesa-arm32-asan-${BUILDTYPE}
 
 debian-arm64:
@@ -506,7 +499,6 @@ debian-arm64:
       -D teflon=true
     GALLIUM_ST:
       -D gallium-rusticl=true
-    RUN_MESON_TESTS: "false"  # run by debian-arm64-build-testing
     S3_ARTIFACT_NAME: mesa-arm64-default-${BUILDTYPE}
 
 debian-arm64-asan:
@@ -527,7 +519,6 @@ debian-arm64-asan:
       -D tools=dlclose-skip
       -D gallium-rusticl=false
     ARTIFACTS_DEBUG_SYMBOLS: 1
-    RUN_MESON_TESTS: "false"  # just too slow
     S3_ARTIFACT_NAME: mesa-arm64-asan-${BUILDTYPE}
 
 debian-arm64-ubsan:
@@ -552,7 +543,6 @@ debian-arm64-ubsan:
       -D b_sanitize=undefined
       -D gallium-rusticl=false
     ARTIFACTS_DEBUG_SYMBOLS: 1
-    RUN_MESON_TESTS: "false"  # just too slow
     S3_ARTIFACT_NAME: mesa-arm64-ubsan-${BUILDTYPE}
 
 debian-arm64-build-test:
@@ -567,7 +557,6 @@ debian-arm64-build-test:
     EXTRA_OPTION: >
       -D tools=panfrost,imagination
       -D perfetto=true
-    RUN_MESON_TESTS: "true"
 
 debian-arm64-release:
   extends:
@@ -580,7 +569,6 @@ debian-arm64-release:
       -Wno-error=array-bounds
       -Wno-error=stringop-overread
       -Wno-error=deprecated-declarations
-    RUN_MESON_TESTS: "true"
   script:
     - !reference [.meson-build-only, script]
     - 'if [ -n "$MESA_CI_PERFORMANCE_ENABLED" ]; then .gitlab-ci/prepare-artifacts.sh; fi'
@@ -602,7 +590,6 @@ debian-no-libdrm:
       -D gbm=disabled
       -D egl=disabled
       -D perfetto=true
-    RUN_MESON_TESTS: "true"
 
 debian-clang:
   extends:
@@ -656,7 +643,6 @@ debian-clang:
       -D teflon=true
     CC: clang-${LLVM_VERSION}
     CXX: clang++-${LLVM_VERSION}
-    RUN_MESON_TESTS: "true"
 
 debian-clang-release:
   extends:
@@ -690,7 +676,6 @@ debian-clang-release:
       -D llvm=enabled
       -D microsoft-clc=disabled
       -D shared-llvm=enabled
-    RUN_MESON_TESTS: "true"
 
 windows-msvc:
   extends:
@@ -736,7 +721,6 @@ debian-vulkan:
       -D build-aco-tests=true
       -D intel-rt=disabled
       -D imagination-srv=true
-    RUN_MESON_TESTS: "true"
 
 debian-x86_32:
   extends:
@@ -770,7 +754,6 @@ debian-x86_32:
       -D platforms=
       -D mesa-clc=enabled
       -D install-mesa-clc=true
-    RUN_MESON_TESTS: "true"
 
 # While s390 is dead, s390x is very much alive, and one of the last major
 # big-endian platforms, so it provides useful coverage.
@@ -789,7 +772,6 @@ debian-s390x:
     VULKAN_DRIVERS: "swrast,virtio"
     DRI_LOADERS:
       -D glvnd=disabled
-    RUN_MESON_TESTS: "true"
 
 debian-ppc64el:
   extends:
@@ -803,4 +785,3 @@ debian-ppc64el:
     VULKAN_DRIVERS: "swrast"
     DRI_LOADERS:
       -D glvnd=disabled
-    RUN_MESON_TESTS: "true"

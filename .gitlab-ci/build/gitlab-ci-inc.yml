@@ -2,6 +2,8 @@
   extends:
     - .build-linux
   stage: build-for-tests
+  variables:
+    RUN_MESON_TESTS: "false"
   script:
     - &meson-build timeout --verbose ${BUILD_JOB_TIMEOUT_OVERRIDE:-$BUILD_JOB_TIMEOUT} bash --login .gitlab-ci/meson/build.sh
     - .gitlab-ci/prepare-artifacts.sh
@@ -11,6 +13,8 @@
     - .meson-build-for-tests
     - .build-only-delayed-rules
   stage: build-only
+  variables:
+    RUN_MESON_TESTS: "true"
   script:
     - *meson-build
 
