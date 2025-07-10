@@ -29,7 +29,6 @@
     # Some jobs not in the critical path use a higher timeout, particularly
     # when building with ASan or UBSan.
     BUILD_JOB_TIMEOUT: 12m
-    RUN_MESON_TESTS: "true"
   timeout: 16m
   # We don't want to download any previous job's artifacts
   dependencies: []
