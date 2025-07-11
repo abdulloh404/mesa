@@ -1169,6 +1169,29 @@ fill_vs_mystery(struct etna_shader_variant *v)
                              VIVS_VS_LOAD_BALANCING_D(0x0f);
 }
 
+static bool
+legalize_store_deref(nir_builder *b, nir_intrinsic_instr *intr, void *data)
+{
+   if (intr->intrinsic != nir_intrinsic_store_deref)
+      return false;
+
+   nir_def *src = intr->src[1].ssa;
+
+   if (src->parent_instr->type != nir_instr_type_intrinsic)
+      return false;
+
+   nir_intrinsic_instr *src_intr = nir_instr_as_intrinsic(src->parent_instr);
+
+   if (src_intr->intrinsic != nir_intrinsic_load_input)
+      return false;
+
+   b->cursor = nir_before_instr(&intr->instr);
+
+   nir_src_rewrite(&intr->src[1], nir_mov(b, intr->src[1].ssa));
+
+   return true;
+}
+
 bool
 etna_compile_shader(struct etna_shader_variant *v)
 {
@@ -1304,6 +1327,7 @@ etna_compile_shader(struct etna_shader_variant *v)
 
    /* needs to be the last pass that touches pass_flags! */
    NIR_PASS(_, s, etna_nir_lower_to_source_mods);
+   NIR_PASS(_, s, nir_shader_intrinsics_pass, legalize_store_deref, nir_metadata_control_flow, NULL);
 
    if (DBG_ENABLED(ETNA_DBG_DUMP_SHADERS))
       nir_print_shader(s, stdout);
