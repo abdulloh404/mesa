@@ -7943,7 +7943,8 @@ impl Op {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Bra(_)
-            | Op::Exit(_) => true,
+            | Op::Exit(_)
+            | Op::SrcBar(_) => true,
             _ => false,
         }
     }
@@ -8301,6 +8302,7 @@ impl Instr {
             | Op::WarpSync(_)
             | Op::Bar(_)
             | Op::TexDepBar(_)
+            | Op::SrcBar(_)
             | Op::RegOut(_)
             | Op::Out(_)
             | Op::OutFinal(_)

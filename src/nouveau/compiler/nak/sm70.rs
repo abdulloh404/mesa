@@ -188,10 +188,18 @@ impl ShaderModel for ShaderModel70 {
         read: &Op,
         src_idx: usize,
     ) -> u32 {
+        let read = if matches!(read, Op::SrcBar(_)) {
+            // SrcBar should be a worst-case wait since the goal is to stall
+            // until the referenced value is available, regardless of what unit
+            // will use it next.
+            None
+        } else {
+            Some(read)
+        };
         if self.is_ampere() || self.is_ada() {
-            SM80Latency::raw(write, dst_idx, Some(read), src_idx)
+            SM80Latency::raw(write, dst_idx, read, src_idx)
         } else if self.is_turing() {
-            SM75Latency::raw(write, dst_idx, Some(read), src_idx)
+            SM75Latency::raw(write, dst_idx, read, src_idx)
         } else {
             self.instr_latency(write, dst_idx)
         }
@@ -204,6 +212,9 @@ impl ShaderModel for ShaderModel70 {
         write: &Op,
         dst_idx: usize,
     ) -> u32 {
+        if matches!(read, Op::SrcBar(_)) {
+            return 1;
+        }
         if self.is_ampere() || self.is_ada() {
             SM80Latency::war(read, src_idx, write, dst_idx)
         } else if self.is_turing() {
