@@ -9,6 +9,11 @@
 
 shopt -s extglob
 
+if ! [ -e /install/ ]; then
+  echo "Missing /install/"
+  exit 1
+fi
+
 # Make sure to kill itself and all the children process from this script on
 # exiting, since any console output may interfere with LAVA signals handling,
 # which based on the log console.
