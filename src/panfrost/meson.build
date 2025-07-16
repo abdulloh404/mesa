@@ -86,6 +86,6 @@ if with_tools.contains('drm-shim')
   subdir('drm-shim')
 endif
 
-if with_tools.contains('panfrost')
+if with_tools.contains('panfrost') and dep_libdrm.found()
    subdir('tools')
 endif

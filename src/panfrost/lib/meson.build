@@ -17,6 +17,7 @@ foreach ver : pixel_format_versions
     c_args : ['-DPAN_ARCH=' + ver],
     gnu_symbol_visibility : 'hidden',
     dependencies : [deps_for_libpanfrost, dep_valgrind],
+    build_by_default : false,
 )
 endforeach
 
@@ -38,6 +39,7 @@ foreach ver : ['4', '5', '6', '7', '9', '10', '11', '12', '13', '14']
     c_args : ['-DPAN_ARCH=' + ver],
     gnu_symbol_visibility : 'hidden',
     dependencies : [deps_for_libpanfrost, idep_nir],
+    build_by_default : false,
   )
 endforeach
 
