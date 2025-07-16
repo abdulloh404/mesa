@@ -2,6 +2,8 @@
   extends:
     - .build-linux
   stage: build-for-tests
+  variables:
+    RUN_MESON_TESTS: "false"
   script:
     - &meson-build timeout --verbose ${BUILD_JOB_TIMEOUT_OVERRIDE:-$BUILD_JOB_TIMEOUT} bash --login .gitlab-ci/meson/build.sh
     - .gitlab-ci/prepare-artifacts.sh
@@ -11,6 +13,8 @@
     - .meson-build-for-tests
     - .build-only-delayed-rules
   stage: build-only
+  variables:
+    RUN_MESON_TESTS: "true"
   script:
     - *meson-build
 
@@ -29,7 +33,6 @@
     # Some jobs not in the critical path use a higher timeout, particularly
     # when building with ASan or UBSan.
     BUILD_JOB_TIMEOUT: 12m
-    RUN_MESON_TESTS: "true"
   timeout: 16m
   # We don't want to download any previous job's artifacts
   dependencies: []
