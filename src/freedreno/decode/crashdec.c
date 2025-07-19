@@ -20,6 +20,7 @@
 
 
 #include "crashdec.h"
+#include "util/u_dynarray.h"
 
 static FILE *in;
 bool verbose;
@@ -768,6 +769,41 @@ decode_indexed_registers(void)
    }
 }
 
+#define SP_INST_CACHELINE_DWORDS 32
+#define A7XX_SP_INST_CACHELINES 192
+
+struct a7xx_sp_inst_data {
+   unsigned sp, usptp;
+   uint32_t dwords;
+   uint32_t instrs[SP_INST_CACHELINE_DWORDS * A7XX_SP_INST_CACHELINES];
+   uint32_t tags[A7XX_SP_INST_CACHELINES];
+};
+
+static void
+decode_a7xx_sp_inst_data(struct a7xx_sp_inst_data *data)
+{
+   printf("SP_INST_DATA sp %u usptp %u:\n", data->sp, data->usptp);
+   for (unsigned i = 0; i * SP_INST_CACHELINE_DWORDS < data->dwords; i++) {
+      uint32_t tag = data->tags[i];
+
+      /* bit 31 is the valid bit */
+      if (!(tag & (1u << 31)))
+         continue;
+
+      const char *shader_types[8] = {
+         "VS", "TCS", "TES", "GS",
+         "FS", "CS", "unknown6", "unknown7"
+      };
+      uint32_t shader_type = (tag >> 28) & 0x7;
+      uint32_t offset = tag & ((1u << 28) - 1);
+      printf("\t%s instr %d\n", shader_types[shader_type],
+             offset * SP_INST_CACHELINE_DWORDS / 2 /* dwords per instr */);
+      try_disasm_a3xx(&data->instrs[i * SP_INST_CACHELINE_DWORDS],
+                      SP_INST_CACHELINE_DWORDS, 1, stdout,
+                      options.info->chip * 100);
+   }
+}
+
 /*
  * Decode shader-blocks:
  */
@@ -776,7 +812,11 @@ static void
 decode_shader_blocks(void)
 {
    char *type = NULL;
+   unsigned sp, usptp;
    uint32_t sizedwords = 0;
+
+   struct util_dynarray inst_datas;
+   util_dynarray_init(&inst_datas, NULL);
 
    foreach_line_in_section (line) {
       if (startswith(line, "  - type:")) {
@@ -784,6 +824,10 @@ decode_shader_blocks(void)
          parseline(line, "  - type: %ms", &type);
       } else if (startswith_nowhitespace(line, "size:")) {
          parseline_nowhitespace(line, "size: %u", &sizedwords);
+      } else if (startswith_nowhitespace(line, "- sp:")) {
+         parseline_nowhitespace(line, "- sp: %u", &sp);
+      } else if (startswith_nowhitespace(line, "- usptp:")) {
+         parseline_nowhitespace(line, "- usptp: %u", &usptp);
       } else if (startswith_nowhitespace(line, "data: !!ascii85 |")) {
          uint32_t *buf = popline_ascii85(sizedwords);
 
@@ -792,18 +836,54 @@ decode_shader_blocks(void)
           */
          bool dump = verbose || !strcmp(type, "A6XX_SP_INST_DATA") ||
                      !strcmp(type, "A6XX_HLSQ_INST_RAM") || 
-                     !strcmp(type, "A7XX_SP_INST_DATA") ||
                      !strcmp(type, "A7XX_HLSQ_INST_RAM") || 0;
 
          if (!strcmp(type, "A6XX_SP_INST_DATA") ||
              !strcmp(type, "A6XX_HLSQ_INST_RAM") ||
-             !strcmp(type, "A7XX_SP_INST_DATA") ||
              !strcmp(type, "A7XX_HLSQ_INST_RAM")) {
             /* TODO this section actually contains multiple shaders
              * (or parts of shaders?), so perhaps we should search
              * for ends of shaders and decode each?
              */
             try_disasm_a3xx(buf, sizedwords, 1, stdout, options.info->chip * 100);
+         }
+
+         if (!strcmp(type, "A7XX_SP_INST_DATA") ||
+             !strcmp(type, "A7XX_SP_INST_DATA_1") ||
+             !strcmp(type, "A7XX_SP_INST_DATA_2") ||
+             !strcmp(type, "A7XX_SP_INST_TAG")) {
+            struct a7xx_sp_inst_data *inst_data = NULL;
+            util_dynarray_foreach (&inst_datas, struct a7xx_sp_inst_data,
+                                   inst_data_tmp) {
+               if (inst_data_tmp->sp == sp && inst_data_tmp->usptp == usptp) {
+                  inst_data = inst_data_tmp;
+                  break;
+               }
+            }
+
+            if (!inst_data) {
+               inst_data = util_dynarray_grow(&inst_datas, struct a7xx_sp_inst_data, 1);
+               inst_data->sp = sp;
+               inst_data->usptp = usptp;
+               inst_data->dwords = 0;
+            }
+
+            if (!strcmp(type, "A7XX_SP_INST_DATA")) {
+               memcpy(&inst_data->instrs, buf,
+                      MIN2(sizedwords, sizeof(inst_data->instrs)) * sizeof(uint32_t));
+               inst_data->dwords = MAX2(inst_data->dwords, sizedwords);
+            } else if (!strcmp(type, "A7XX_SP_INST_DATA_1")) {
+               memcpy(&inst_data->instrs[2048], buf,
+                      MIN2(sizedwords, ARRAY_SIZE(inst_data->instrs) - 2048) * sizeof(uint32_t));
+               inst_data->dwords = MAX2(inst_data->dwords, sizedwords + 2048);
+            } else if (!strcmp(type, "A7XX_SP_INST_DATA_2")) {
+               memcpy(&inst_data->instrs[4096], buf,
+                      MIN2(sizedwords, ARRAY_SIZE(inst_data->instrs) - 4096) * sizeof(uint32_t));
+               inst_data->dwords = MAX2(inst_data->dwords, sizedwords + 4096);
+            } else if (!strcmp(type, "A7XX_SP_INST_TAG")) {
+               memcpy(&inst_data->tags, buf,
+                      MIN2(sizedwords, ARRAY_SIZE(inst_data->tags)) * sizeof(uint32_t));
+            }
          }
 
          if (dump)
@@ -817,7 +897,14 @@ decode_shader_blocks(void)
       printf("%s", line);
    }
 
+   util_dynarray_foreach (&inst_datas, struct a7xx_sp_inst_data,
+                          inst_data) {
+      inst_data->dwords = MIN2(inst_data->dwords, ARRAY_SIZE(inst_data->instrs));
+      decode_a7xx_sp_inst_data(inst_data);
+   }
+
    free(type);
+   util_dynarray_fini(&inst_datas);
 }
 
 /*
