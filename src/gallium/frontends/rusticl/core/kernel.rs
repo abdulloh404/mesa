@@ -1652,7 +1652,7 @@ impl Kernel {
             ctx.bind_sampler_states(samplers);
             ctx.bind_sampler_views(sviews);
             ctx.bind_shader_images(&iviews);
-            ctx.set_global_binding(resources.as_slice(), &mut globals);
+            ctx.bind_globals(resources.as_slice(), &mut globals);
 
             for z in 0..grid[2].div_ceil(hw_max_grid[2]) {
                 for y in 0..grid[1].div_ceil(hw_max_grid[1]) {
@@ -1693,8 +1693,6 @@ impl Kernel {
                     }
                 }
             }
-
-            ctx.clear_global_binding(globals.len() as u32);
 
             ctx.memory_barrier(PIPE_BARRIER_GLOBAL_BUFFER);
 

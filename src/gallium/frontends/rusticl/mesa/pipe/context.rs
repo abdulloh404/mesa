@@ -516,8 +516,18 @@ impl PipeContext {
         unsafe { self.pipe.as_ref().launch_grid.unwrap()(self.pipe.as_ptr(), &info) }
     }
 
-    pub fn set_global_binding(&self, res: &[&PipeResource], out: &mut [*mut u32]) {
-        let mut res: Vec<_> = res.iter().copied().map(PipeResource::pipe).collect();
+    pub fn set_global_binding(
+        &self,
+        res: &[&PipeResource],
+        out: &mut [*mut u32],
+        unbind_trailing: u32,
+    ) {
+        let mut res: Vec<_> = res
+            .iter()
+            .copied()
+            .map(PipeResource::pipe)
+            .chain(vec![ptr::null_mut(); unbind_trailing as usize])
+            .collect();
         unsafe {
             self.pipe.as_ref().set_global_binding.unwrap()(
                 self.pipe.as_ptr(),

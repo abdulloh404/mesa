@@ -12,6 +12,7 @@ use mesa_rust::pipe::context::PipeContext;
 use mesa_rust::pipe::context::PipeContextPrio;
 use mesa_rust::pipe::fence::PipeFence;
 use mesa_rust::pipe::resource::PipeImageView;
+use mesa_rust::pipe::resource::PipeResource;
 use mesa_rust::pipe::resource::PipeSamplerView;
 use mesa_rust_gen::*;
 use mesa_rust_util::properties::*;
@@ -74,6 +75,7 @@ impl<'a> QueueContext<'a> {
             variant: NirKernelVariant::Default,
             cso: None,
             use_stream: self.dev.prefers_real_buffer_in_cb0(),
+            bound_globals: 0,
             bound_sampler_views: 0,
             bound_shader_images: 0,
             samplers: HashMap::new(),
@@ -90,12 +92,20 @@ pub struct QueueContextWithState<'a> {
     builds: Option<Arc<NirKernelBuilds>>,
     variant: NirKernelVariant,
     cso: Option<CSOWrapper<'a>>,
+    bound_globals: u32,
     bound_sampler_views: u32,
     bound_shader_images: u32,
     samplers: HashMap<PipeSamplerState, *mut c_void>,
 }
 
 impl QueueContextWithState<'_> {
+    pub fn bind_globals(&mut self, res: &[&PipeResource], out: &mut [*mut u32]) {
+        let cnt = out.len() as u32;
+        let unbind_cnt = self.bound_globals.saturating_sub(cnt);
+        self.ctx.set_global_binding(res, out, unbind_cnt);
+        self.bound_globals = cnt;
+    }
+
     // TODO: figure out how to make it &mut self without causing tons of borrowing issues.
     pub fn bind_kernel(
         &mut self,
@@ -195,6 +205,10 @@ impl Drop for QueueContextWithState<'_> {
         self.samplers
             .values()
             .for_each(|&sampler| self.ctx.delete_sampler_state(sampler));
+
+        if self.bound_globals != 0 {
+            self.ctx.clear_global_binding(self.bound_globals);
+        }
 
         if self.builds.is_some() {
             // SAFETY: We simply unbind here. The bound cso will only be dropped at the end of this
