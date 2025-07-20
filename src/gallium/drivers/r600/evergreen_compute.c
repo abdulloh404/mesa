@@ -500,10 +500,12 @@ static void evergreen_set_global_binding(struct pipe_context *ctx,
 	/* We mark these items for promotion to the pool if they
 	 * aren't already there */
 	for (i = first; i < first + n; i++) {
-		struct compute_memory_item *item = buffers[i]->chunk;
+		if (buffers[i]) {
+			struct compute_memory_item *item = buffers[i]->chunk;
 
-		if (!is_item_in_pool(item))
-			buffers[i]->chunk->status |= ITEM_FOR_PROMOTING;
+			if (!is_item_in_pool(item))
+				buffers[i]->chunk->status |= ITEM_FOR_PROMOTING;
+		}
 	}
 
 	if (compute_memory_finalize_pending(pool, ctx) == -1) {
@@ -513,15 +515,17 @@ static void evergreen_set_global_binding(struct pipe_context *ctx,
 
 	for (i = first; i < first + n; i++)
 	{
-		uint32_t buffer_offset;
-		uint32_t handle;
-		assert(resources[i]->target == PIPE_BUFFER);
-		assert(resources[i]->bind & PIPE_BIND_GLOBAL);
+		if (buffers[i]) {
+			uint32_t buffer_offset;
+			uint32_t handle;
+			assert(resources[i]->target == PIPE_BUFFER);
+			assert(resources[i]->bind & PIPE_BIND_GLOBAL);
 
-		buffer_offset = util_le32_to_cpu(*(handles[i]));
-		handle = buffer_offset + buffers[i]->chunk->start_in_dw * 4;
+			buffer_offset = util_le32_to_cpu(*(handles[i]));
+			handle = buffer_offset + buffers[i]->chunk->start_in_dw * 4;
 
-		*(handles[i]) = util_cpu_to_le32(handle);
+			*(handles[i]) = util_cpu_to_le32(handle);
+		}
 	}
 
 	/* globals for writing */
