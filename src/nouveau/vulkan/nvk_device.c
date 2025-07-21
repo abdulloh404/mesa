@@ -289,9 +289,25 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
          goto fail_images;
 
       if (dev->vk.enabled_features.descriptorHeap) {
-         result = nvk_embedded_sampler_heap_init(dev, &dev->embedded_samplers);
+         result = nvk_descriptor_table_init(dev, &dev->internal_images,
+                                            sizeof(struct nil_descriptor),
+                                            1024, NVK_MAX_INTERNAL_RESOURCES);
          if (result != VK_SUCCESS)
             goto fail_samplers;
+
+         /* We don't actually need a null in the internal images table but
+          * this lets us keep the invariant that image index 0 is invalid
+          * which is still useful elsewhere in NVK.
+          */
+         result = nvk_descriptor_table_add(dev, &dev->internal_images,
+                                           &null_desc, sizeof(null_desc),
+                                           &null_image_index);
+         assert(result == VK_SUCCESS);
+         assert(null_image_index == 0);
+
+         result = nvk_embedded_sampler_heap_init(dev, &dev->embedded_samplers);
+         if (result != VK_SUCCESS)
+            goto fail_internal_images;
       }
 
       /* On Kepler and earlier, TXF takes a sampler but SPIR-V defines it as
@@ -425,6 +441,9 @@ fail_edb_bview_cache:
 fail_embedded_samplers:
    if (dev->vk.enabled_features.descriptorHeap)
       nvk_embedded_sampler_heap_finish(dev, &dev->embedded_samplers);
+fail_internal_images:
+   if (dev->vk.enabled_features.descriptorHeap)
+      nvk_descriptor_table_finish(dev, &dev->internal_images);
 fail_samplers:
    nvk_descriptor_table_finish(dev, &dev->samplers);
 fail_images:
@@ -487,8 +506,10 @@ nvk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       nvk_heap_finish(dev, &dev->event_heap);
       nvk_heap_finish(dev, &dev->shader_heap);
       nvk_edb_bview_cache_finish(dev, &dev->edb_bview_cache);
-      if (dev->vk.enabled_features.descriptorHeap)
+      if (dev->vk.enabled_features.descriptorHeap) {
          nvk_embedded_sampler_heap_finish(dev, &dev->embedded_samplers);
+         nvk_descriptor_table_finish(dev, &dev->internal_images);
+      }
       nvk_descriptor_table_finish(dev, &dev->samplers);
       nvk_descriptor_table_finish(dev, &dev->images);
       nvkmd_mem_unref(dev->zero_page);
