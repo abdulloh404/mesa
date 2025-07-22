@@ -4,7 +4,7 @@ include:
 softpipe:
   variables:
     DEQP_SUITE: softpipe
-    XVFB_SCRIPT: "/install/deqp-runner.sh"
+    XVFB_SCRIPT: "/mesa/.gitlab-ci/deqp-runner.sh"
     DEQP_FRACTION: 4
   timeout: 15m
   extends:

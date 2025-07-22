@@ -49,7 +49,7 @@ virgl-traces:
     - . "$SCRIPTS_DIR"/setup-test-env.sh
     # Use all threads for rendering and only run one job at a time
     # Couldn't get GitLab CI to correctly substitute the variable in the yaml
-    - LP_NUM_THREADS=${FDO_CI_CONCURRENT} FDO_CI_CONCURRENT=1 /install/crosvm-runner.sh /install/piglit/piglit-traces.sh
+    - LP_NUM_THREADS=${FDO_CI_CONCURRENT} FDO_CI_CONCURRENT=1 /mesa/.gitlab-ci/crosvm-runner.sh /mesa/.gitlab-ci/piglit/piglit-traces.sh
 
 .virgl-iris-traces:
   extends:

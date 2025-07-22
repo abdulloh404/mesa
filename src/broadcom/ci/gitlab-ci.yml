@@ -195,7 +195,7 @@ v3d-rpi4-traces:arm64:
     - .v3d-rules
   timeout: 25m
   variables:
-    HWCI_TEST_SCRIPT: "/install/piglit/piglit-traces.sh"
+    HWCI_TEST_SCRIPT: "/mesa/.gitlab-ci/piglit/piglit-traces.sh"
     PIGLIT_TRACES_FILE: traces-broadcom.yml
 
 v3d-rpi4-gl:arm32:
@@ -451,7 +451,7 @@ v3d-rpi5-traces:arm64:
     - .v3d-rules
   timeout: 25m
   variables:
-    HWCI_TEST_SCRIPT: "/install/piglit/piglit-traces.sh"
+    HWCI_TEST_SCRIPT: "/mesa/.gitlab-ci/piglit/piglit-traces.sh"
     PIGLIT_TRACES_FILE: traces-broadcom.yml
 
 v3dv-rpi5-vk:arm64:

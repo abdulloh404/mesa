@@ -97,7 +97,7 @@ else
       export DISPLAY=:0
       mkdir -p /tmp/.X11-unix
 
-      env weston --config="/install/common/weston.ini" -Swayland-0 --use-gl &
+      env weston --config="/mesa/.gitlab-ci/common/weston.ini" -Swayland-0 --use-gl &
 
       while [ ! -S "$WESTON_X11_SOCK" ]; do sleep 1; done
     }

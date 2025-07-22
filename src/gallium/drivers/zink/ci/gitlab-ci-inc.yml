@@ -159,7 +159,7 @@
     # trace replay, instead.
     # https://gitlab.freedesktop.org/mesa/mesa/-/issues/6753
     HWCI_START_XORG: ""
-    HWCI_TEST_SCRIPT: "/install/piglit/piglit-traces.sh"
+    HWCI_TEST_SCRIPT: "/mesa/.gitlab-ci/piglit/piglit-traces.sh"
     WAFFLE_PLATFORM: gbm
     PIGLIT_PLATFORM: gbm
 
@@ -251,7 +251,7 @@
     - .zink-test
   variables:
     VK_DRIVER: freedreno
-    HWCI_TEST_SCRIPT: /install/deqp-runner.sh
+    HWCI_TEST_SCRIPT: /mesa/.gitlab-ci/deqp-runner.sh
     # Disable reporting, since DUTs don't have internet access
     FLAKES_CHANNEL: ""
 
@@ -265,7 +265,7 @@
     - .ci-tron-test-radv
   variables:
     DEQP_SUITE: zink-radv
-    HWCI_TEST_SCRIPT: /install/deqp-runner.sh
+    HWCI_TEST_SCRIPT: /mesa/.gitlab-ci/deqp-runner.sh
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 20
 
     # Disable reporting, since DUTs don't have internet access

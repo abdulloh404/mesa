@@ -294,7 +294,7 @@
     BM_CMDLINE: "ip=dhcp console=ttyMSM0,115200n8 $BM_KERNEL_EXTRA_ARGS root=/dev/nfs rw nfsrootdebug nfsroot=,tcp,nfsvers=4.2 init=/init $BM_KERNELARGS"
     FARM: google
   script:
-    - /install/bare-metal/fastboot.sh
+    - /mesa/.gitlab-ci/bare-metal/fastboot.sh
 
 .google-freedreno-test-vk:
   extends:
@@ -307,7 +307,7 @@
     BM_CMDLINE: "ip=dhcp console=ttyMSM0,115200n8 $BM_KERNEL_EXTRA_ARGS root=/dev/nfs rw nfsrootdebug nfsroot=,tcp,nfsvers=4.2 init=/init $BM_KERNELARGS"
     FARM: google
   script:
-    - /install/bare-metal/fastboot.sh
+    - /mesa/.gitlab-ci/bare-metal/fastboot.sh
 
 .google-freedreno-test-traces:
   extends:

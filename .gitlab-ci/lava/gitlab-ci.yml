@@ -31,7 +31,7 @@ variables:
   timeout: 1h
   variables:
     GIT_STRATEGY: none  # testing doesn't build anything from source
-    HWCI_TEST_SCRIPT: /install/deqp-runner.sh
+    HWCI_TEST_SCRIPT: /mesa/.gitlab-ci/deqp-runner.sh
     FDO_CI_CONCURRENT: 6  # should be replaced by per-machine definitions
     # the dispatchers use this to cache data locally
     LAVA_HTTP_CACHE_URI: "http://caching-proxy/cache/?uri="
@@ -83,7 +83,7 @@ variables:
     - .android-variables
   variables:
     HWCI_ENABLE_X86_KVM: 1
-    HWCI_TEST_SCRIPT: /install/cuttlefish-runner.sh
+    HWCI_TEST_SCRIPT: /mesa/.gitlab-ci/cuttlefish-runner.sh
     S3_ANDROID_ARTIFACT_NAME: mesa-x86_64-android-debug
   needs:
     - !reference [.lava-test, needs]

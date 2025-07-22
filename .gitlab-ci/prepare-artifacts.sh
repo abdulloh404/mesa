@@ -31,49 +31,35 @@ fi
 
 # Test runs don't pull down the git tree, so put the dEQP helper
 # script and associated bits there.
+mkdir /mesa
 git_sha=$(git rev-parse --short=10 HEAD)
-echo "$(cat VERSION) (git-$git_sha)" > /install/VERSION
-cp -Rp .gitlab-ci/bare-metal /install/
-cp -Rp .gitlab-ci/common /install/
-cp -Rp .gitlab-ci/piglit /install/
-cp -Rp .gitlab-ci/fossils.yml /install/
-cp -Rp .gitlab-ci/fossils /install/
-cp -Rp .gitlab-ci/fossilize-runner.sh /install/
-cp -Rp .gitlab-ci/crosvm-init.sh /install/
-cp -Rp .gitlab-ci/*.txt /install/
-cp -Rp .gitlab-ci/report-flakes.py /install/
-cp -Rp .gitlab-ci/setup-test-env.sh /install/
-cp -Rp .gitlab-ci/*-runner.sh /install/
-cp -Rp .gitlab-ci/bin/structured_logger.py /install/
-cp -Rp .gitlab-ci/bin/custom_logger.py /install/
-
-mapfile -t duplicate_files < <(
-  find src/ -path '*/ci/*' \
-    \( \
-      -name '*.txt' \
-      -o -name '*.toml' \
-      -o -name '*traces*.yml' \
-    \) \
-    -exec basename -a {} + | sort | uniq -d
-)
-if [ ${#duplicate_files[@]} -gt 0 ]; then
-  echo 'Several files with the same name in various ci/ folders:'
-  printf -- '  %s\n' "${duplicate_files[@]}"
-  exit 1
-fi
-
-find src/ -path '*/ci/*' \
-  \( \
-    -name '*.txt' \
-    -o -name '*.toml' \
-    -o -name '*traces*.yml' \
-  \) \
-  -exec cp -p {} /install/ \;
+echo "$(cat VERSION) (git-$git_sha)" > /mesa/VERSION
+shopt -s globstar
+for f in \
+  .gitlab-ci/bare-metal \
+  .gitlab-ci/common \
+  .gitlab-ci/piglit \
+  .gitlab-ci/fossils.yml \
+  .gitlab-ci/fossils \
+  .gitlab-ci/crosvm-init.sh \
+  .gitlab-ci/*.txt \
+  .gitlab-ci/report-flakes.py \
+  .gitlab-ci/setup-test-env.sh \
+  .gitlab-ci/*-runner.sh \
+  .gitlab-ci/bin/structured_logger.py \
+  .gitlab-ci/bin/custom_logger.py \
+  src/**/ci/*.toml \
+  src/**/ci/*.txt \
+  src/**/ci/*traces*.yml \
+; do
+  mkdir -p "$(dirname /mesa/"$f")"
+  cp -Rp "$f" /mesa/"$f"
+done
 
 if [ -n "$S3_ARTIFACT_NAME" ]; then
     # Pass needed files to the test stage
     S3_ARTIFACT_TAR="$S3_ARTIFACT_NAME.tar.zst"
-    tar -c /install | zstd --quiet --threads ${FDO_CI_CONCURRENT:-0} -o ${S3_ARTIFACT_TAR}
+    tar -c /install /mesa | zstd --quiet --threads ${FDO_CI_CONCURRENT:-0} -o ${S3_ARTIFACT_TAR}
     ci-fairy s3cp --token-file "${S3_JWT_FILE}" ${S3_ARTIFACT_TAR} https://${PIPELINE_ARTIFACTS_BASE}/${S3_ARTIFACT_TAR}
 fi
 

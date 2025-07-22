@@ -16,7 +16,7 @@ venus-lavapipe:
   script: |
     export LD_LIBRARY_PATH="/install/lib"
     export LIBGL_DRIVERS_PATH="/install/lib/dri"
-    /install/crosvm-runner.sh /install/deqp-runner.sh
+    /mesa/.gitlab-ci/crosvm-runner.sh /mesa/.gitlab-ci/deqp-runner.sh
 
 venus-lavapipe-full:
   extends:
