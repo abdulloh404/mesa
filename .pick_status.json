@@ -1,5 +1,1015 @@
 [
     {
+        "sha": "477c0cbbf9ad2ea35e4e1ce2f0b18b2549c2457f",
+        "description": "nir/print: Don't segfault checking has_debug_info",
+        "nominated": true,
+        "nomination_type": 2,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": "ce0f30b2301e8a7eb75f9a5fc1fa066bb7ad2569",
+        "notes": null
+    },
+    {
+        "sha": "989dad7c3c99813dc853835c56fdb8f971883049",
+        "description": "radv/ci: Add dEQP-VK.video.formats.* fails for navi10 and vega10",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "ad11e826b768299eea5f8842d374d3173c51dd11",
+        "description": "radv/video: Don't allow DRM format modifier tiling on GFX < 9",
+        "nominated": false,
+        "nomination_type": 2,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": "566ea76d8e2d5d63539745a274f7500e446629e4",
+        "notes": null
+    },
+    {
+        "sha": "b781ae57a50c5992b6603fb4893c908b48b84e6a",
+        "description": "lp: Don't allocate sampler functions if count is 0",
+        "nominated": true,
+        "nomination_type": 1,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "a8c86cf73b2f60d2c6f78f2dd6846a4d7fc957f4",
+        "description": "zink/ci: Fix enabling VVL for RADV jobs",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "9e764757536eec7589a247031bdb92256fb393b2",
+        "description": "zink/ci: Only enable VVL for deqp on RADV",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "e5af8152ebe3cb2aaf8306d177bd40b81cf0c17c",
+        "description": "radv/rra/gfx12: Add validation",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "a61f78b8f45642cff5284318585aa3e27a37e779",
+        "description": "radv/rra/gfx12: Handle box nodes without children",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "f33623ea5fd84a0b356470ca4f606841ad04bba1",
+        "description": "radv/rra: Increase rra_validation_context::location",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "e62c464e4e9575e4ec199b0276de5951675afd1e",
+        "description": "radv/rra: Only write used BLAS",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "5dcd9b93b54f4ed5cb7f5381b17e6cf93e0fb7dc",
+        "description": "etnaviv: Fix vertex format normalization for signed integer formats",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "3951125f98d4c6a3eaf0beb9fbefc2b7f54a86fd",
+        "description": "egl/x11: don't leak device_name when choosing zink",
+        "nominated": true,
+        "nomination_type": 1,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "1946592e39600f0cd790fb7bf538172ea85f2b11",
+        "description": "etnaviv: Handle 64-bit pixel formats in texture sampler TS setup",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "3f55070152e4ed9cab1281514e9ff73e616f56c1",
+        "description": "etnaviv: Update headers from rnndb",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "bff6dff572608a0b61f0acc0c2f97d715790bb11",
+        "description": "hk: support static vertex input state",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "5403a52e4dfd71b3313c116c7cb7b41a6d89faaa",
+        "description": "nir: add vbo_stride_agx",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "62f855429a4e50c80855cd70ed84e6296e867223",
+        "description": "ci: build and install native libwayland",
+        "nominated": true,
+        "nomination_type": 2,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": "cf64ca6a0c453485eea90063fe8155c5421cd41d",
+        "notes": null
+    },
+    {
+        "sha": "a977e72c29227f681453feab77f6fe1265383c3a",
+        "description": "v3d/ci: unlock rusticl citron jobs",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "eca3a8f2cbe0d245615b387b23d1558f87630211",
+        "description": "broadcom/ci: disable baremetal jobs for ci-tron",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "2739cf5b6560d72543d3ff3e68266aad4edf5f7a",
+        "description": "zink/ci: remove old gfx1200 lists",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "90bfe3b0964d57d8f2928975691e670d981b483a",
+        "description": "zink/ci: add post-merge jobs for gfx1201",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "e782201f5ee999c2b0397ca44383eed5268a2c90",
+        "description": "radv/ci: add post-merge jobs for gfx1201",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "b3556ebdf327d6d794c5b9b9abdc77319d494e53",
+        "description": "docs: add GL_KHR_robustness to panfrost",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "87ebe6b31a2ba75d257da8df59e61664651ca445",
+        "description": "radv/winsys: Support vm_always_valid in the NULL winsys",
+        "nominated": true,
+        "nomination_type": 1,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": "df1224c8b2e5537c92e07266bdc1ea2e739604bc",
+        "notes": null
+    },
+    {
+        "sha": "f065c2f0ac9ab7563f828484294c73092cf4d3b2",
+        "description": "ci: fix rustfmt job rules",
+        "nominated": false,
+        "nomination_type": 2,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": "fe8bc3f23e3bc01ff7af90ad3b25aef410fd51ad",
+        "notes": null
+    },
+    {
+        "sha": "8434109b0ca1d4c2b92e8c8ffc84272d43168c79",
+        "description": "zink/ci: update list of expected failures for NAVI31",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "9f725cf348b1c7f9276dc11fc06b61fcbb3d7058",
+        "description": "radv: reject 1D block-compresed formats with mips on GFX6",
+        "nominated": true,
+        "nomination_type": 1,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "1323a1194e44a39435741a4a630e88c7f11aeb76",
+        "description": "radv: fix reporting instance/vertex_count for direct draws with RGP on GFX12",
+        "nominated": true,
+        "nomination_type": 1,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "aa80a085989e047a90e4b0c36d136ffe260ff62e",
+        "description": "radv: simplify emitting SQTT shaders relocation for GFX6-GFX11.5",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "9965a344ae22a76ea047eb1db728eb45f510cfb0",
+        "description": "radv: fix SQTT shaders relocation on GFX12",
+        "nominated": false,
+        "nomination_type": 2,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": "098c15bfc94446d755455aaa275a30d4ef8389c3",
+        "notes": null
+    },
+    {
+        "sha": "72b96df409033c9d1382eae49cfed13225db2a4a",
+        "description": "docs: document new panfrost extensions",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "055d5759a7e6bb80c652f20f4fa96480547ca1a1",
+        "description": "wsi/display: Add error messages to some shouldn't-be-hit paths.",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "3c302d29a486f471d78f241ce9252a95a97537fe",
+        "description": "wsi/display: Add some comments about what's going on in the code.",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "513ffea1d366c82e50975fd430d012ff8e652a79",
+        "description": "wsi/display: use atomic mode setting",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "baa9b4225b198fb9567da8c6d7a5a072fc69df58",
+        "description": "wsi/display: also select a plane when selecting a crtc",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "09058ccbdb5138432af4fee9aa5263e4a4943157",
+        "description": "wsi/display: setup the connector earlier",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "15b4ecf10420bb03c59d8969a9175f033714f95b",
+        "description": "rusticl/kernel: unbind trailing shader images",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "aa5f8b9d350442e704086a17494459e1f5f1f86f",
+        "description": "rusticl/queue: cache samplers",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "eb904cd51cafc5dd79bbf70df6e00db49ce6451e",
+        "description": "rusticl/kernel: stop clearing sampler views on kernel launches",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "2e54e8e89e46e269e76cc64682f24f815b9e7aa5",
+        "description": "rusticl/queue: remove RefCell<QueueKernelState>",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "e6dc4ceaf1070189059294a4a52dca68f486f8d5",
+        "description": "rusticl/queue: commit lifetime crimes",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "b291ca1b6589f05191809d17bfe8e338745dc407",
+        "description": "rusticl/queue: pass a mut reference to QueueContext around",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "dad43d6c4aea0b8f456f7a747a767a438771252d",
+        "description": "rusticl/queue: clear shader images when destroying queues",
+        "nominated": true,
+        "nomination_type": 2,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": "50dbcb1d00d239cacc13c394543fddfdee121cac",
+        "notes": null
+    },
+    {
+        "sha": "a245ed462ac9729b2c3d568ed0c9e0cd3eb70273",
+        "description": "rusticl/mesa: use pipe_sampler_view_reference",
+        "nominated": true,
+        "nomination_type": 1,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "ff1c146453d9f23ed5539c3df224cc37efa071b4",
+        "description": "zink: properly unbind sampler views with imported 2D resource",
+        "nominated": true,
+        "nomination_type": 2,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": "7167214cabc33751c8672e1070bb16d491069039",
+        "notes": null
+    },
+    {
+        "sha": "23be1f10e2d19ed3d846c72d35df1c3249939dc6",
+        "description": "rusticl/kernel: fix clippy lint needless-question-mark",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "32937b8804a46477cd489ab177979e305acbe8d1",
+        "description": "zink: simplify sampler bufferview change for non-db path",
+        "nominated": false,
+        "nomination_type": 2,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": "ef3f7989574332758b962b990f1808b27e611cdb",
+        "notes": null
+    },
+    {
+        "sha": "bca1acbb4229188808563e4582e9ebb1d13b2df9",
+        "description": "intel/dev: Add WCL PCI IDs",
+        "nominated": true,
+        "nomination_type": 4,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "8b771e89375336f702d2e1cae69a4ed14b881ba5",
+        "description": "intel/dev: Add WCL device info",
+        "nominated": true,
+        "nomination_type": 4,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "ffabca910127e4a9600f3a7507c64168dadf85f1",
+        "description": "intel/dev/mesa_defs.json: Add WCL WA entries",
+        "nominated": true,
+        "nomination_type": 4,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "23bc204faa2246f5c799af6ddc583f35d0da9d7c",
+        "description": "intel/dev: Add WCL platform enum",
+        "nominated": true,
+        "nomination_type": 4,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "477533ee00829fa888296489e0a6266a9b4ff6a9",
+        "description": "nvk: add sm120 latencies via csv files.",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "0fce848b5414003e542618f4b3212c3c16236dba",
+        "description": "radv: vectorize 8/16bit bitfield_select",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "037c2532aba836bd87b7fd1137317201c2b962d8",
+        "description": "nir/opt_algebraic: create non 32bit bitfield_select",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "6a16c504b8a7ac0c5647b827df3b469e2e57f5f3",
+        "description": "nir/opt_generate_bfi: create vector and non 32bit bitfield_select",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "d906fa041ae21163c2532ab5ebfb1eb63a6abe39",
+        "description": "ac/nir: don't lower 8/16bit bitfield_select",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "c80daf934c987ca1d1b161086119cc43b43fe187",
+        "description": "aco: supported 64bit or vectorized bitfield_select",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "14b36fb7904dd425f2688ffcf0493e94f3f12b19",
+        "description": "aco/isel: don't create literal operands for SALU bitfield_select",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "10ec25b28913bee134e7b154c6df92dc9e1fa08b",
+        "description": "nir/lower_int64: lower 64bit bitfield_select",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "ae1aeafe4958be895b6ca403c1275cdf4e56eb86",
+        "description": "radeonsi/gfx12: dont use HTILE for imported textures",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "7c2a9e8d2ab63ef47485b08263d6a5ac8f61df7e",
+        "description": "radeonsi: fix refcount with memobj",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "7ed553ba09cd9b491cfc8dc4ceb15210c5c87b34",
+        "description": "radeonsi/tests: enable vk interop testing",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "e315917554a3b5f8d48e48f1f5209d5e47242875",
+        "description": "gfxstream: null-check in vulkan-mapper",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "e3503d341614b7b908909ad62711e0b59ab47bdf",
+        "description": "iris: Drop iris_resource_image_is_pat_compressible",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "4de638ae1e9ecc518e6a0c9d4fb0cd6e160ae136",
+        "description": "intel: Enable CCS_E on linear surfaces on Xe2+",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "33795589ec0ebf20e0a7a2d8c0bacad926e08bc9",
+        "description": "intel/isl: Only set CMF on renderable views on Xe2+",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "c769790695d60d3f6a2e0a05adece0573c4e76ac",
+        "description": "iris: Fix image reallocation for sharing",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "28938e216744073d0b79642b568543ae0af82539",
+        "description": "iris: Add PIPE_BIND_SCANOUT when exporting textures",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "fa9f359b91ff097a398625229dbfe0d5357ad522",
+        "description": "iris: Disable fast-clears on linear surfaces",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "dd3b0de42c71f4df783a11d48b47e52bad7d5ba0",
+        "description": "anv: Disable fast-clears on linear surfaces",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "93dbfea72067ae82311d99b1481a1d0205a8a610",
+        "description": "anv: Disable CCS if image bound to wrong heap on Xe2+",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "ab6141561dd738e5a501310fa2b3976bb8519ef8",
+        "description": "lavapipe: use common tracked size and override if needed",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "addd65241ad7234c9b1f64b65b3318b0605448cb",
+        "description": "lavapipe: use common export and import info tracked",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "a7beff896e65ba8379f2a0e2b571fc979a4cc544",
+        "description": "lavapipe: use common host ptr info",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "d360ea7762832578beeb75153039c4a3180b189c",
+        "description": "lavapipe: drop redundant memory type index tracking",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "63aedb592266448de73a58593677f8989b535a86",
+        "description": "lavapipe: use common vk_device_memory::ahardware_buffer",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "0e77c3e44d9f2e38fd9bb340239441339693912e",
+        "description": "lavapipe: do not early return for mem alloc size being zero",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "7cd85102404dfd3a7f510c32ca959ca2f3e1ec33",
+        "description": "lavapipe: adopt common vk_device_memory",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "44e6f0abaabb3804a5536bfdebe9c7e06891999a",
+        "description": "lavapipe: amend missing object finish on mem alloc failure",
+        "nominated": true,
+        "nomination_type": 1,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "d21c8e1bed06b4e525d0209e532f295b0812854b",
+        "description": "bufferobj: init the return value for GetParam functions",
+        "nominated": true,
+        "nomination_type": 1,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "69b98dfec35f68706d41086700ef31c26c0972e3",
+        "description": "panfrost: enable robust_buffer_access_behavior",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "0122df02626f5b50bd5c63664e7b64a130f8cc85",
+        "description": "panfrost: Log when an unusable group caused a context re-initialization",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "a54c39e460dd112200deac61cde986a1d05cc370",
+        "description": "panfrost: Add a GPU fault injection mechanism",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "4eb3e865ce5d84e2977f2fffd792317d03e5081c",
+        "description": "panfrost: Add get_device_reset_status() to the CSF backend",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "ff9907927fe06d0247e24c9e804444325168ee8e",
+        "description": "panvk: Add basic infrastructure for shader variants",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "f1a469cce1bc1143188d6768c277bf97bb9c1767",
+        "description": "pan/genxml: Make resource table optional on RUN_COMPUTE{_INDIRECT}",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "455b93601a19536bed7195b3fde8d7cf13a48e6a",
+        "description": "pan/genxml: Add missing parenthesis on pan_cast_and_pack macros",
+        "nominated": true,
+        "nomination_type": 2,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": "410e5a36ec88b9e7702a7149554a1422debab535",
+        "notes": null
+    },
+    {
+        "sha": "4df3e56fe216d26e69cd6c048cdcc5bcf92bbabc",
+        "description": "radeonsi/uvd: Set H264 gaps_in_frame_num_value_allowed_flag",
+        "nominated": true,
+        "nomination_type": 1,
+        "resolution": 0,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "51bec616d03dc5aa075d204df42f8614ca650cd7",
+        "description": "freedreno/ci: disable defunct baremetal jobs",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "2b871958dc9868617af3dafaea3fe68778efb47f",
+        "description": "freedreno/ci: Streamline using common a6xx-skips",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "89fc986e9f6dd4db6a07d8d8de40bb8aacdb96f0",
+        "description": "freedreno/ci: Remove a630 jobs",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "86ca8b86031ed643781b90d0f2c54c432ce7c818",
+        "description": "freedreno/ci: Update a6xx kernel to msm-next",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "198b60aba179df2c844c6cb6583d21b02521e4a6",
+        "description": "nouveau,nvk: Import the Blackwell and Hopper DMA class headers",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "38e871f2e3bbfa3d48017c1f87a4689e0b481bda",
+        "description": "nouveau/headers: Skip duplicate enumerants in rust enums and switches",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "256a7cc4f0cf67fb8f266cc078d9bdaefd941806",
+        "description": "aco/isel: optimize uniform vote",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "0bceb07c03ad92ed38dcb6434a7e3fd7470475f7",
+        "description": "aco: optimize uniform s_not",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "85b31c9c4d6b1d7085eb6c4116c6a3556580cb0d",
+        "description": "aco/opt: add some comments",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "2fff1db5c85b019ab233282180e8638d6572cf88",
+        "description": "aco: don't both flip s_cselect and label uniform_bool",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "2239a5e9aea49d1508cfa4e4da4938a6cd58ffb9",
+        "description": "aco: stop labeling first def of and(uniform_bool/uniform_bitwise, exec)",
+        "nominated": false,
+        "nomination_type": 0,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": null,
+        "notes": null
+    },
+    {
+        "sha": "5cf5e997b7a29f1368a1b2a388a3740e917f666f",
+        "description": "Revert \"ci: disable Collabora's farm due to maintenance\"",
+        "nominated": false,
+        "nomination_type": 3,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": "9632c9b280be75f5ddf880e8a06968b772219817",
+        "notes": null
+    },
+    {
+        "sha": "92dc71dd411f7630e4034ab665b411cf87c10873",
+        "description": "dri: fix image_loader_extensions array",
+        "nominated": false,
+        "nomination_type": 2,
+        "resolution": 4,
+        "main_sha": null,
+        "because_sha": "56ed5cf1bba0304d258a56d0f9c2e767705cec01",
+        "notes": null
+    },
+    {
         "sha": "2ee3ae28dfdc8675d97ab0f0204da2566fae7bd3",
         "description": "dzn: drop redundant internal = true writes",
         "nominated": false,
