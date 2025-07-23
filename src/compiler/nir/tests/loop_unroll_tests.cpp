@@ -48,7 +48,12 @@
    {                                                                      \
       nir_def *one = nir_imm_int(&bld, 1);                                \
       nir_def *twelve = nir_imm_int(&bld, 12);                            \
-      nir_def *init = nir_load_ubo(&bld, 1, 32, one, twelve, (gl_access_qualifier)0, 0, 0, 0, 16); \
+      nir_def *init = nir_load_ubo(&bld, 1, 32, one, twelve,              \
+                                   .access =(gl_access_qualifier)0,       \
+                                   .align_mul = 0,                        \
+                                   .align_offset = 0,                     \
+                                   .range_base = 0,                       \
+                                   .range = 16);                          \
       nir_def *limit = nir_imm_##__type(&bld, _limit);                    \
       nir_def *step = nir_imm_##__type(&bld, _step);                      \
       loop_unroll_test_helper(&bld, init, limit, step,                    \

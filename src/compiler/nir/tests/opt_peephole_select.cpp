@@ -83,11 +83,21 @@ TEST_F(nir_opt_peephole_select_test, opt_load_ubo_no_speculate)
    nir_def *cmp_result = nir_ieq(&bld, one, two);
    nir_push_if(&bld, cmp_result);
 
-   nir_load_ubo(&bld, 1, 32, one, ten, (gl_access_qualifier)0, 16, 0, 16, 16);
+   nir_load_ubo(&bld, 1, 32, one, ten,
+                .access = (gl_access_qualifier)0,
+                .align_mul = 16,
+                .align_offset = 0,
+                .range_base = 16,
+                .range = 16);
 
    nir_push_else(&bld, NULL);
 
-   nir_load_ubo(&bld, 1, 32, one, ten, (gl_access_qualifier)0, 16, 0, 16, 16);
+   nir_load_ubo(&bld, 1, 32, one, ten,
+                .access = (gl_access_qualifier)0,
+                .align_mul = 16,
+                .align_offset = 0,
+                .range_base = 16,
+                .range = 16);
 
    nir_pop_if(&bld, NULL);
 
@@ -139,11 +149,21 @@ TEST_F(nir_opt_peephole_select_test, opt_load_ubo_speculate)
    nir_def *cmp_result = nir_ieq(&bld, one, two);
    nir_push_if(&bld, cmp_result);
 
-   nir_load_ubo(&bld, 1, 32, one, ten, (gl_access_qualifier)ACCESS_CAN_SPECULATE, 16, 0, 16, 16);
+   nir_load_ubo(&bld, 1, 32, one, ten,
+                .access = (gl_access_qualifier)ACCESS_CAN_SPECULATE,
+                .align_mul = 16,
+                .align_offset = 0,
+                .range_base = 16,
+                .range = 16);
 
    nir_push_else(&bld, NULL);
 
-   nir_load_ubo(&bld, 1, 32, one, ten, (gl_access_qualifier)ACCESS_CAN_SPECULATE, 16, 0, 16, 16);
+   nir_load_ubo(&bld, 1, 32, one, ten,
+                .access = (gl_access_qualifier)ACCESS_CAN_SPECULATE,
+                .align_mul = 16,
+                .align_offset = 0,
+                .range_base = 16,
+                .range = 16);
 
    nir_pop_if(&bld, NULL);
 

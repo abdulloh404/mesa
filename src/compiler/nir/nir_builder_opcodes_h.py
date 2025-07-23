@@ -176,10 +176,10 @@ _nir_build_${name}(nir_builder *build${intrinsic_decl_list(opcode)})
 % if opcode.indices:
 #ifdef __cplusplus
 #define ${intrinsic_prefix(name)}_${name}(build${intrinsic_macro_list(opcode)}, ...) ${'\\\\'}
-_nir_build_${name}(build${intrinsic_macro_list(opcode)}, _nir_${name}_indices{0, __VA_ARGS__})
+_nir_build_${name}(build${intrinsic_macro_list(opcode)}, _nir_${name}_indices{._ = 0, __VA_ARGS__})
 #else
 #define ${intrinsic_prefix(name)}_${name}(build${intrinsic_macro_list(opcode)}, ...) ${'\\\\'}
-_nir_build_${name}(build${intrinsic_macro_list(opcode)}, (struct _nir_${name}_indices){0, __VA_ARGS__})
+_nir_build_${name}(build${intrinsic_macro_list(opcode)}, (struct _nir_${name}_indices){._ = 0, __VA_ARGS__})
 #endif
 % else:
 #define nir_${name} _nir_build_${name}

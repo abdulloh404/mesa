@@ -803,13 +803,15 @@ nir_visitor::visit(ir_demote *ir)
 void
 nir_visitor::visit(ir_emit_vertex *ir)
 {
-   nir_emit_vertex(&b, (unsigned)ir->stream_id());
+   nir_emit_vertex(&b,
+                   .stream_id = (unsigned)ir->stream_id());
 }
 
 void
 nir_visitor::visit(ir_end_primitive *ir)
 {
-   nir_end_primitive(&b, (unsigned)ir->stream_id());
+   nir_end_primitive(&b,
+                     .stream_id = (unsigned)ir->stream_id());
 }
 
 void
@@ -1472,8 +1474,11 @@ nir_visitor::visit(ir_call *ir)
           *   https://www.khronos.org/registry/OpenGL/extensions/ARB/ARB_gl_spirv.txt
           */
          if (ir->callee->intrinsic_id == ir_intrinsic_subgroup_barrier) {
-            nir_barrier(&b, SCOPE_SUBGROUP, SCOPE_SUBGROUP, NIR_MEMORY_ACQ_REL,
-                        nir_var_image | nir_var_mem_ssbo | nir_var_mem_shared | nir_var_mem_global);
+            nir_barrier(&b,
+                        .execution_scope = SCOPE_SUBGROUP,
+                        .memory_scope = SCOPE_SUBGROUP,
+                        .memory_semantics = NIR_MEMORY_ACQ_REL,
+                        .memory_modes = nir_var_image | nir_var_mem_ssbo | nir_var_mem_shared | nir_var_mem_global);
             break;
          }
 
@@ -2832,11 +2837,17 @@ void
 nir_visitor::visit(ir_barrier *)
 {
    if (shader->info.stage == MESA_SHADER_COMPUTE) {
-      nir_barrier(&b, SCOPE_WORKGROUP, SCOPE_WORKGROUP,
-                      NIR_MEMORY_ACQ_REL, nir_var_mem_shared);
+      nir_barrier(&b,
+                  .execution_scope = SCOPE_WORKGROUP,
+                  .memory_scope = SCOPE_WORKGROUP,
+                  .memory_semantics = NIR_MEMORY_ACQ_REL,
+                  .memory_modes = nir_var_mem_shared);
    } else if (shader->info.stage == MESA_SHADER_TESS_CTRL) {
-      nir_barrier(&b, SCOPE_WORKGROUP, SCOPE_WORKGROUP,
-                      NIR_MEMORY_ACQ_REL, nir_var_shader_out);
+      nir_barrier(&b,
+                  .execution_scope = SCOPE_WORKGROUP,
+                  .memory_scope = SCOPE_WORKGROUP,
+                  .memory_semantics = NIR_MEMORY_ACQ_REL,
+                  .memory_modes = nir_var_shader_out);
    }
 }
 

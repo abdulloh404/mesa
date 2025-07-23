@@ -55,14 +55,16 @@ void algebraic_test_base::test_op(nir_op op, nir_def *src0, nir_def *src1,
 
    /* create optimized expression */
    nir_intrinsic_instr *optimized_instr = nir_build_store_deref(
-      b, res_deref, nir_build_alu(b, op, src0, src1, src2, src3), 0x1);
+      b, res_deref, nir_build_alu(b, op, src0, src1, src2, src3),
+      .write_mask = 0x1);
 
    run_pass();
    b->cursor = nir_after_cf_list(&b->impl->body);
 
    /* create reference expression */
    nir_intrinsic_instr *ref_instr = nir_build_store_deref(
-      b, res_deref, nir_build_alu(b, op, src0, src1, src2, src3), 0x1);
+      b, res_deref, nir_build_alu(b, op, src0, src1, src2, src3),
+      .write_mask = 0x1);
 
    /* test equality */
    nir_opt_constant_folding(b->shader);
