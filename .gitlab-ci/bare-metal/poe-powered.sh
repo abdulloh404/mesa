@@ -10,9 +10,9 @@
 # filesystem.
 
 # We're run from the root of the repo, make a helper var for our paths
-BM=$CI_PROJECT_DIR/install/bare-metal
-CI_COMMON=$CI_PROJECT_DIR/install/common
-CI_INSTALL=$CI_PROJECT_DIR/install
+BM=/mesa/.gitlab-ci/bare-metal
+CI_COMMON=/mesa/.gitlab-ci/common
+CI_BIN=/mesa/.gitlab-ci/bin
 
 # Runner config checks
 if [ -z "$BM_SERIAL" ]; then
@@ -140,20 +140,23 @@ fi
 
 section_end prepare_rootfs
 
+mkdir -p $CI_PROJECT_DIR
+ln -s /install $CI_PROJECT_DIR
+
 set +e
 STRUCTURED_LOG_FILE=results/job_detail.json
-python3 $CI_INSTALL/custom_logger.py ${STRUCTURED_LOG_FILE} --update dut_job_type "${DEVICE_TYPE}"
-python3 $CI_INSTALL/custom_logger.py ${STRUCTURED_LOG_FILE} --update farm "${FARM}"
+python3 $CI_BIN/custom_logger.py ${STRUCTURED_LOG_FILE} --update dut_job_type "${DEVICE_TYPE}"
+python3 $CI_BIN/custom_logger.py ${STRUCTURED_LOG_FILE} --update farm "${FARM}"
 ATTEMPTS=3
 first_attempt=True
 while [ $((ATTEMPTS--)) -gt 0 ]; do
   section_start dut_boot "Booting hardware device ..."
-  python3 $CI_INSTALL/custom_logger.py ${STRUCTURED_LOG_FILE} --create-dut-job dut_name "${CI_RUNNER_DESCRIPTION}"
+  python3 $CI_BIN/custom_logger.py ${STRUCTURED_LOG_FILE} --create-dut-job dut_name "${CI_RUNNER_DESCRIPTION}"
   # Update subtime time to CI_JOB_STARTED_AT only for the first run
   if [ "$first_attempt" = "True" ]; then
-    python3 $CI_INSTALL/custom_logger.py ${STRUCTURED_LOG_FILE} --update-dut-time submit "${CI_JOB_STARTED_AT}"
+    python3 $CI_BIN/custom_logger.py ${STRUCTURED_LOG_FILE} --update-dut-time submit "${CI_JOB_STARTED_AT}"
   else
-    python3 $CI_INSTALL/custom_logger.py ${STRUCTURED_LOG_FILE} --update-dut-time submit
+    python3 $CI_BIN/custom_logger.py ${STRUCTURED_LOG_FILE} --update-dut-time submit
   fi
   python3 $BM/poe_run.py \
           --dev="$BM_SERIAL" \
@@ -164,7 +167,7 @@ while [ $((ATTEMPTS--)) -gt 0 ]; do
   ret=$?
 
   if [ $ret -eq 2 ]; then
-    python3 $CI_INSTALL/custom_logger.py ${STRUCTURED_LOG_FILE} --close-dut-job
+    python3 $CI_BIN/custom_logger.py ${STRUCTURED_LOG_FILE} --close-dut-job
     first_attempt=False
     error "Device failed to boot; will retry"
   else
@@ -175,8 +178,8 @@ while [ $((ATTEMPTS--)) -gt 0 ]; do
 done
 
 section_start dut_cleanup "Cleaning up after job"
-python3 $CI_INSTALL/custom_logger.py ${STRUCTURED_LOG_FILE} --close-dut-job
-python3 $CI_INSTALL/custom_logger.py ${STRUCTURED_LOG_FILE} --close
+python3 $CI_BIN/custom_logger.py ${STRUCTURED_LOG_FILE} --close-dut-job
+python3 $CI_BIN/custom_logger.py ${STRUCTURED_LOG_FILE} --close
 set -e
 
 date +'%F %T'

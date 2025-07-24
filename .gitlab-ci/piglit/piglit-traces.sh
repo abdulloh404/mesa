@@ -15,7 +15,7 @@ export PAGER=cat  # FIXME: export everywhere
 # Check we're using the version of Piglit we think we are
 ci_tag_test_time_check "PIGLIT_TAG"
 
-INSTALL=$(realpath -s "$PWD"/install)
+INSTALL=/install
 
 export PIGLIT_REPLAY_DESCRIPTION_FILE="$INSTALL/$PIGLIT_TRACES_FILE"
 
@@ -97,7 +97,7 @@ else
       export DISPLAY=:0
       mkdir -p /tmp/.X11-unix
 
-      env weston --config="/install/common/weston.ini" -Swayland-0 --use-gl &
+      env weston --config="/mesa/.gitlab-ci/common/weston.ini" -Swayland-0 --use-gl &
 
       while [ ! -S "$WESTON_X11_SOCK" ]; do sleep 1; done
     }

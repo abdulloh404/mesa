@@ -9,7 +9,7 @@ include:
   parallel: 4
   timeout: 30m
   variables:
-    HWCI_TEST_SCRIPT: "/install/deqp-runner.sh"
+    HWCI_TEST_SCRIPT: "/mesa/.gitlab-ci/deqp-runner.sh"
     DEQP_SUITE: nouveau-gk20a
 
 # Single Jetson Nano board at anholt's house.
@@ -21,7 +21,7 @@ include:
     - .nouveau-manual-rules
   timeout: 2h
   variables:
-    HWCI_TEST_SCRIPT: "/install/deqp-runner.sh"
+    HWCI_TEST_SCRIPT: "/mesa/.gitlab-ci/deqp-runner.sh"
     DEQP_SUITE: nouveau-gm20b
 
 .gm20b-gles:

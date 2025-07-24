@@ -166,7 +166,7 @@ meson setup _build \
       --force-fallback-for "$(comma_separated "${meson_subprojects[@]}")" \
       $(no_werror "${meson_subprojects[@]}") \
       ${CROSS+--cross "$CROSS_FILE"} \
-      -D prefix=$PWD/install \
+      -D prefix=/install \
       -D libdir=lib \
       -D buildtype=${BUILDTYPE:?} \
       -D build-tests=${RUN_MESON_TESTS} \

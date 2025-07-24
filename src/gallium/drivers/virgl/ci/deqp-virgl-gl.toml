@@ -1,5 +1,5 @@
 [[deqp]]
-deqp = "/install/crosvm-runner.sh"
+deqp = "/mesa/.gitlab-ci/crosvm-runner.sh"
 caselists = ["/deqp-gles/mustpass/gles2-main.txt"]
 deqp_args = [
     "/deqp-gles/modules/gles2/deqp-gles2",
@@ -16,7 +16,7 @@ renderer_check = "virgl.*LLVMPIPE"
 INSIDE_DEQP_RUNNER = "true"
 
 [[deqp]]
-deqp = "/install/crosvm-runner.sh"
+deqp = "/mesa/.gitlab-ci/crosvm-runner.sh"
 caselists = ["/deqp-gles/mustpass/gles3-main.txt"]
 deqp_args = [
     "/deqp-gles/modules/gles3/deqp-gles3",
@@ -31,7 +31,7 @@ timeout = 360.0 # Starting 8 Crosvm instances simultaneously can take some time
 INSIDE_DEQP_RUNNER = "true"
 
 [[deqp]]
-deqp = "/install/crosvm-runner.sh"
+deqp = "/mesa/.gitlab-ci/crosvm-runner.sh"
 caselists = ["/deqp-gles/mustpass/gles31-main.txt"]
 deqp_args = [
     "/deqp-gles/modules/gles31/deqp-gles31",
@@ -46,7 +46,7 @@ timeout = 360.0 # Starting 8 Crosvm instances simultaneously can take some time
 INSIDE_DEQP_RUNNER = "true"
 
 [[deqp]]
-deqp = "/install/crosvm-runner.sh"
+deqp = "/mesa/.gitlab-ci/crosvm-runner.sh"
 caselists = [
     "/deqp-gl/mustpass/gl32-main.txt",
 ]

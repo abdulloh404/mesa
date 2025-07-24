@@ -9,6 +9,11 @@
 
 shopt -s extglob
 
+if ! [ -e /install/ ]; then
+  echo "Missing /install/"
+  exit 1
+fi
+
 # Make sure to kill itself and all the children process from this script on
 # exiting, since any console output may interfere with LAVA signals handling,
 # which based on the log console.
@@ -91,9 +96,6 @@ if [ -n "$HWCI_ENABLE_X86_KVM" ]; then
         modprobe ${KVM_KERNEL_MODULE}
 fi
 
-# Fix prefix confusion: the build installs to $CI_PROJECT_DIR, but we expect
-# it in /install
-ln -sf $CI_PROJECT_DIR/install /install
 export LD_LIBRARY_PATH=/install/lib
 export LIBGL_DRIVERS_PATH=/install/lib/dri
 
@@ -136,11 +138,11 @@ if [ "$HWCI_FREQ_MAX" = "true" ]; then
   # and enable throttling detection & reporting.
   # Additionally, set the upper limit for CPU scaling frequency to 65% of the
   # maximum permitted, as an additional measure to mitigate thermal throttling.
-  /install/common/intel-gpu-freq.sh -s 70% --cpu-set-max 65% -g all -d
+  /mesa/.gitlab-ci/common/intel-gpu-freq.sh -s 70% --cpu-set-max 65% -g all -d
 fi
 
 # Start a little daemon to capture sysfs records and produce a JSON file
-KDL_PATH=/install/common/kdl.sh
+KDL_PATH=/mesa/.gitlab-ci/common/kdl.sh
 if [ -x "$KDL_PATH" ]; then
   echo "launch kdl.sh!"
   $KDL_PATH &
@@ -157,7 +159,7 @@ fi
 
 # Start a little daemon to capture the first devcoredump we encounter.  (They
 # expire after 5 minutes, so we poll for them).
-CAPTURE_DEVCOREDUMP=/install/common/capture-devcoredump.sh
+CAPTURE_DEVCOREDUMP=/mesa/.gitlab-ci/common/capture-devcoredump.sh
 if [ -x "$CAPTURE_DEVCOREDUMP" ]; then
   $CAPTURE_DEVCOREDUMP &
   BACKGROUND_PIDS="$! $BACKGROUND_PIDS"
@@ -198,7 +200,7 @@ if [ -n "$HWCI_START_WESTON" ]; then
   export DISPLAY=:0
   mkdir -p /tmp/.X11-unix
 
-  env weston --config="/install/common/weston.ini" -Swayland-0 --use-gl &
+  env weston --config="/mesa/.gitlab-ci/common/weston.ini" -Swayland-0 --use-gl &
   BACKGROUND_PIDS="$! $BACKGROUND_PIDS"
 
   while [ ! -S "$WESTON_X11_SOCK" ]; do sleep 1; done

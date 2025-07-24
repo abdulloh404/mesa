@@ -26,7 +26,7 @@ fi
 # Are we using the right fluster version?
 ci_tag_test_time_check "FLUSTER_TAG"
 
-INSTALL="$PWD/install"
+INSTALL="/install"
 
 # Set up the driver environment.
 export LD_LIBRARY_PATH="$INSTALL/lib/"

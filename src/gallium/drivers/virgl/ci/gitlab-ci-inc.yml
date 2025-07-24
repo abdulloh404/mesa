@@ -50,9 +50,9 @@
     GALLIVM_PERF: nopt
     FLAKES_CHANNEL: "#virgl-ci"
   script: |
-    export LD_LIBRARY_PATH="$CI_PROJECT_DIR/install/lib"
-    export LIBGL_DRIVERS_PATH="$CI_PROJECT_DIR/install/lib/dri"
-    xvfb-run --server-args='-noreset' bash -c ". $SCRIPTS_DIR/setup-test-env.sh && GALLIUM_DRIVER=virpipe install/deqp-runner.sh"
+    export LD_LIBRARY_PATH="/install/lib"
+    export LIBGL_DRIVERS_PATH="/install/lib/dri"
+    xvfb-run --server-args='-noreset' bash -c ". $SCRIPTS_DIR/setup-test-env.sh && GALLIUM_DRIVER=virpipe /mesa/.gitlab-ci/deqp-runner.sh"
 
 .virgl-test:
   extends:
@@ -75,8 +75,8 @@
   variables:
     HWCI_KERNEL_MODULES: vhost_vsock
     HWCI_ENABLE_X86_KVM: 1
-    HWCI_TEST_SCRIPT: "/install/crosvm-runner.sh"
-    HWCI_TEST_ARGS: "/install/piglit/piglit-traces.sh"
+    HWCI_TEST_SCRIPT: "/mesa/.gitlab-ci/crosvm-runner.sh"
+    HWCI_TEST_ARGS: "/mesa/.gitlab-ci/piglit/piglit-traces.sh"
     PARALLELISE_VIA_LP_THREADS: 1
     GPU_VERSION: virgl
     DRIVER_NAME: virgl

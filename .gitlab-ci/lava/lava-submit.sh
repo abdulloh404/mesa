@@ -33,7 +33,7 @@ mkdir results
 
 filter_env_vars > dut-env-vars.sh
 # Set SCRIPTS_DIR to point to the Mesa install we download for the DUT
-echo "export SCRIPTS_DIR='$CI_PROJECT_DIR/install'" >> dut-env-vars.sh
+echo "export SCRIPTS_DIR='/install'" >> dut-env-vars.sh
 
 # Prepare env vars for upload.
 section_switch variables "Environment variables passed through to device:"
@@ -144,7 +144,7 @@ PYTHONPATH=/ /lava/lava_job_submitter.py \
 		--name=mesa-build \
 		--url="https://${PIPELINE_ARTIFACTS_BASE}/${S3_ARTIFACT_NAME:?}.tar.zst" \
 		--compression=zstd \
-		--path="${CI_PROJECT_DIR}" \
+		--path="/" \
 		--format=tar \
 	"${LAVA_EXTRA_OVERLAYS[@]}" \
 	- submit \

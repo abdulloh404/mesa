@@ -14,9 +14,9 @@ venus-lavapipe:
     CROSVM_CPU: $FDO_CI_CONCURRENT
     FLAKES_CHANNEL: "#virgl-ci"
   script: |
-    export LD_LIBRARY_PATH="$CI_PROJECT_DIR/install/lib"
-    export LIBGL_DRIVERS_PATH="$CI_PROJECT_DIR/install/lib/dri"
-    ./install/crosvm-runner.sh ./install/deqp-runner.sh
+    export LD_LIBRARY_PATH="/install/lib"
+    export LIBGL_DRIVERS_PATH="/install/lib/dri"
+    /mesa/.gitlab-ci/crosvm-runner.sh /mesa/.gitlab-ci/deqp-runner.sh
 
 venus-lavapipe-full:
   extends:

@@ -125,5 +125,5 @@
 
 .baremetal-deqp-test:
   variables:
-    HWCI_TEST_SCRIPT: "/install/deqp-runner.sh"
+    HWCI_TEST_SCRIPT: "/mesa/.gitlab-ci/deqp-runner.sh"
     FDO_CI_CONCURRENT: 0  # Default to number of CPUs

@@ -60,7 +60,7 @@
     # available on NFS.
     HWCI_KERNEL_MODULES: tegra-drm,nouveau
   script:
-    - ./install/bare-metal/poe-powered.sh
+    - /mesa/.gitlab-ci/bare-metal/poe-powered.sh
   tags:
     - anholt-nouveau-jetson-tk1
 
@@ -80,6 +80,6 @@
     # available on NFS.
     HWCI_KERNEL_MODULES: tegra-drm,nouveau
   script:
-    - ./install/bare-metal/poe-powered.sh
+    - /mesa/.gitlab-ci/bare-metal/poe-powered.sh
   tags:
     - google-nouveau-jetson-nano

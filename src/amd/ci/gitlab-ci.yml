@@ -130,7 +130,7 @@ radeonsi-raven-va:
     - .radeonsi-vaapi-rules
     - .lava-hp-x360-14a-cb0001xx-zork:x86_64
   variables:
-    HWCI_TEST_SCRIPT: "/install/gtest-runner.sh"
+    HWCI_TEST_SCRIPT: "/mesa/.gitlab-ci/gtest-runner.sh"
     # While the tests don't need Xorg, it's an easy way to keep DRM open so we don't
     # spend all our time in drm_lastclose()'s modesetting.
     HWCI_START_WESTON: 1
@@ -353,31 +353,31 @@ radv-fossils:
   rules:
     - when: never # disabled due to broken job (no git in container)
   script:
-    - export LD_PRELOAD=$PWD/install/lib/libamdgpu_noop_drm_shim.so
+    - export LD_PRELOAD=/install/lib/libamdgpu_noop_drm_shim.so
     # Pitcairn (GFX6)
     - AMDGPU_GPU_ID="PITCAIRN"
-      ./install/fossilize-runner.sh
+      /mesa/.gitlab-ci/fossilize-runner.sh
     # Bonaire (GFX7)
     - AMDGPU_GPU_ID="BONAIRE"
-      ./install/fossilize-runner.sh
+      /mesa/.gitlab-ci/fossilize-runner.sh
     # Polaris10 (GFX8)
     - AMDGPU_GPU_ID="POLARIS10"
-      ./install/fossilize-runner.sh
+      /mesa/.gitlab-ci/fossilize-runner.sh
     # Vega10 (GFX9)
     - AMDGPU_GPU_ID="VEGA10"
-      ./install/fossilize-runner.sh
+      /mesa/.gitlab-ci/fossilize-runner.sh
     # Navi10 (GFX10)
     - AMDGPU_GPU_ID="NAVI10"
-      ./install/fossilize-runner.sh
+      /mesa/.gitlab-ci/fossilize-runner.sh
     # Navi21 (GFX10_3)
     - AMDGPU_GPU_ID="NAVI21"
-      ./install/fossilize-runner.sh
+      /mesa/.gitlab-ci/fossilize-runner.sh
     # RDNA3 (GFX11)
     - AMDGPU_GPU_ID="NAVI31"
-      ./install/fossilize-runner.sh
+      /mesa/.gitlab-ci/fossilize-runner.sh
     # RDNA3.5 (GFX1150)
     - AMDGPU_GPU_ID="GFX1150"
-      ./install/fossilize-runner.sh
+      /mesa/.gitlab-ci/fossilize-runner.sh
 
 ############### vkd3d-proton
 

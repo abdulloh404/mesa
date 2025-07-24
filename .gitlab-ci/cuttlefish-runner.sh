@@ -15,11 +15,11 @@ if [ -n "${ANGLE_TAG:-}" ]; then
 fi
 
 export PATH=/cuttlefish/bin:$PATH
-export LD_LIBRARY_PATH=/cuttlefish/lib64:${CI_PROJECT_DIR}/install/lib:${LD_LIBRARY_PATH:-}
+export LD_LIBRARY_PATH=/cuttlefish/lib64:/install/lib:${LD_LIBRARY_PATH:-}
 
 # Pick up a vulkan driver
 ARCH=$(uname -m)
-export VK_DRIVER_FILES=${CI_PROJECT_DIR}/install/share/vulkan/icd.d/${VK_DRIVER}_icd.$ARCH.json
+export VK_DRIVER_FILES=/install/share/vulkan/icd.d/${VK_DRIVER}_icd.$ARCH.json
 
 syslogd
 

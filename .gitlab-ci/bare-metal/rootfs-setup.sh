@@ -29,6 +29,7 @@ set -x
 
 # Add the Mesa drivers we built, and make a consistent symlink to them.
 mkdir -p $rootfs_dst/$CI_PROJECT_DIR
-rsync -aH --delete $CI_PROJECT_DIR/install/ $rootfs_dst/$CI_PROJECT_DIR/install/
+rsync -aH --delete /install/ $rootfs_dst/install/
+ln -s /install $rootfs_dst/$CI_PROJECT_DIR
 
 date +'%F %T'
