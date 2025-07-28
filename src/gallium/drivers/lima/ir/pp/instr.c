@@ -349,8 +349,8 @@ bool ppir_instr_insert_node(ppir_instr *instr, ppir_node *node)
             if (dest->type == ppir_target_pipeline)
                continue;
 
-            /* No modifiers on vector output */
-            if (node->op == ppir_op_mul && dest->modifier != ppir_outmod_none)
+            /* No modifiers/shift on vector output */
+            if (node->op == ppir_op_mul && (dest->modifier != ppir_outmod_none || dest->shift != 0))
                continue;
 
             /* No modifiers on vector source on combiner */
