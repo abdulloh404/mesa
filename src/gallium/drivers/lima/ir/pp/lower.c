@@ -663,6 +663,85 @@ static bool ppir_lower_accum(ppir_block *block, ppir_node *node)
    return true;
 }
 
+static bool ppir_lower_fold_const_scalar_mul(ppir_block *block, ppir_node *node)
+{
+   /* add and mul instructions can encode a limited selection of scalar
+    * constants and multiply them in situ. E.g. (src[0] + src[1]) * 2. */
+   ppir_alu_node* alu_node = NULL;
+   ppir_const_node* const_node = NULL;
+
+   ppir_node_foreach_pred_safe(node, dep) {
+      ppir_node *p = dep->pred;
+      if (p->type == ppir_node_type_const)
+         const_node = ppir_node_to_const(p);
+      else if (p->type == ppir_node_type_alu)
+         alu_node = ppir_node_to_alu(p);
+   }
+
+   if (!alu_node || !const_node)
+      return false;
+
+   if (alu_node->node.op != ppir_op_add && alu_node->node.op != ppir_op_mul)
+      return false;
+
+   if (!ppir_node_has_single_succ(&alu_node->node))
+      return false;
+
+   // ppir_outmod_clamp_positive should be fine: max(x*n,0) == max(x,0)*n; for n >= 0
+   if (alu_node->dest.modifier == ppir_outmod_clamp_fraction || alu_node->dest.modifier == ppir_outmod_round)
+      return false;
+
+   if (const_node->constant.num != 1)
+      return false;
+
+   float scalar = const_node->constant.value[0].f;
+   
+   if (scalar == 2.0f)
+      alu_node->dest.shift = 1;
+   else if (scalar == 4.0f)
+      alu_node->dest.shift = 2;
+   else if (scalar == 8.0f)
+      alu_node->dest.shift = 3;
+   else if (scalar == 1.0f/2.0f)
+      alu_node->dest.shift = -1;
+   else if (scalar == 1.0f/4.0f)
+      alu_node->dest.shift = -2;
+   else if (scalar == 1.0f/8.0f)
+      alu_node->dest.shift = -3;
+   else {
+      alu_node->dest.shift = 0;
+      return false;
+   }
+
+   alu_node->node.is_out |= node->is_out;
+
+   ppir_dest dest = ppir_node_to_alu(node)->dest;
+   if (!(alu_node->node.op == ppir_op_add && dest.type == ppir_target_pipeline)) 
+      alu_node->dest = dest;
+   
+   ppir_node_replace_all_succ(&alu_node->node, node);
+
+   /* for all nodes after the scalar mul node */
+   ppir_node_foreach_succ_safe(node, dep) {
+      /* replace the scalar mul node with the pred alu */
+      ppir_node *p = dep->succ;
+      ppir_node_remove_dep(dep);
+      ppir_node_add_dep(p, &alu_node->node, ppir_dep_src);
+   }
+
+   ppir_node_delete(node);
+   ppir_node_delete(&const_node->node);
+
+   return true;
+}
+
+static bool ppir_lower_mul(ppir_block *block, ppir_node *node)
+{
+   /* check if we can fold a constant scalar */
+   ppir_lower_fold_const_scalar_mul(block, node);
+   return true;
+}
+
 static bool (*ppir_lower_funcs[ppir_op_num])(ppir_block *, ppir_node *) = {
    [ppir_op_abs] = ppir_lower_abs,
    [ppir_op_neg] = ppir_lower_neg,
@@ -684,6 +763,7 @@ static bool (*ppir_lower_funcs[ppir_op_num])(ppir_block *, ppir_node *) = {
    [ppir_op_min] = ppir_lower_accum,
    [ppir_op_eq] = ppir_lower_accum,
    [ppir_op_ne] = ppir_lower_accum,
+   [ppir_op_mul] = ppir_lower_mul,
 };
 
 bool ppir_lower_prog(ppir_compiler *comp)
