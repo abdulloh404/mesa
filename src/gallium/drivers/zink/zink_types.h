@@ -1136,6 +1136,7 @@ struct zink_gfx_program {
    struct zink_program base;
 
    bool is_separable; //not a full program
+   bool needs_tcs_init;
 
    uint32_t stages_present; //mask of stages present in this program
    uint32_t stages_remaining; //mask of zink_shader remaining in this program

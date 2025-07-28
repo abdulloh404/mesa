@@ -1591,8 +1591,10 @@ gfx_program_create(struct zink_context *ctx,
    util_dynarray_init(&prog->uber_modules, prog->base.ralloc_ctx);
    if (stages[MESA_SHADER_TESS_EVAL] && !stages[MESA_SHADER_TESS_CTRL]) {
       util_queue_fence_wait(&stages[MESA_SHADER_TESS_EVAL]->precompile.fence);
-      if (!prog->shaders[MESA_SHADER_TESS_EVAL]->non_fs.generated_tcs)
+      if (!prog->shaders[MESA_SHADER_TESS_EVAL]->non_fs.generated_tcs) {
          prog->shaders[MESA_SHADER_TESS_EVAL]->non_fs.generated_tcs = zink_shader_tcs_create(screen, vertices_per_patch);
+         prog->needs_tcs_init = true;
+      }
       prog->shaders[MESA_SHADER_TESS_CTRL] = prog->shaders[MESA_SHADER_TESS_EVAL]->non_fs.generated_tcs;
       prog->stages_present |= BITFIELD_BIT(MESA_SHADER_TESS_CTRL);
    }
@@ -1650,7 +1652,7 @@ gfx_program_init(struct zink_context *ctx, struct zink_gfx_program *prog)
       if (prog->shaders[i]) {
          util_queue_fence_wait(&prog->shaders[i]->precompile.fence);
          /* this may have already been precompiled for separate shader */
-         if (prog->shaders[i]->info.stage == MESA_SHADER_TESS_CTRL && prog->shaders[i]->non_fs.is_generated && prog->shaders[MESA_SHADER_TESS_CTRL]->nir)
+         if (prog->shaders[i]->info.stage == MESA_SHADER_TESS_CTRL && prog->shaders[i]->non_fs.is_generated && prog->shaders[MESA_SHADER_TESS_CTRL]->nir && prog->needs_tcs_init)
             zink_shader_tcs_init(screen, prog->shaders[MESA_SHADER_TESS_CTRL], nir[MESA_SHADER_TESS_EVAL], &nir[i]);
          else
             nir[i] = zink_shader_deserialize(screen, prog->shaders[i]);
