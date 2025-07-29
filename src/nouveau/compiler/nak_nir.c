@@ -24,12 +24,9 @@
 #define LOOP_OPT_NOT_IDEMPOTENT(...) \
    _OPT(NIR_LOOP_PASS_NOT_IDEMPOTENT, skip, ##__VA_ARGS__)
 
-nir_def *
-nak_nir_load_sysval(nir_builder *b, enum nak_sv idx,
-                    enum gl_access_qualifier access)
+static bool
+nak_sysval_is_divergent(enum nak_sv idx)
 {
-   bool divergent;
-
    switch (idx) {
    case NAK_SV_CTAID_X:
    case NAK_SV_CTAID_Y:
@@ -39,16 +36,58 @@ nak_nir_load_sysval(nir_builder *b, enum nak_sv idx,
    case NAK_SV_CLOCK_LO:
    case NAK_SV_CLOCK_HI:
    case NAK_SV_VARIABLE_RATE:
-      divergent = false;
-      break;
+      return false;
    default:
-      divergent = true;
-      break;
+      return true;
    }
+}
+
+static uint32_t
+nak_sysval_get_upper_bound(shader_info *info, enum nak_sv idx)
+{
+   switch (idx) {
+   case NAK_SV_LANE_ID:
+   case NAK_SV_INVOCATION_ID:
+      return 0x1f;
+   case NAK_SV_PRIM_TYPE:
+      return 0x3fff;
+   case NAK_SV_INVOCATION_INFO:
+      return 0x3fffff;
+   case NAK_SV_TID_X:
+   case NAK_SV_TID_Y:
+   case NAK_SV_TID_Z:
+      if (info->workgroup_size_variable) {
+         if (idx == NAK_SV_TID_X)
+            return 0x7ff;
+         else if (idx == NAK_SV_TID_Y)
+            return 0x3ff;
+         else
+            return 0x3f;
+      } else {
+         return info->workgroup_size[idx - NAK_SV_TID_X] - 1;
+      }
+      break;
+   case NAK_SV_CTAID_Y:
+   case NAK_SV_CTAID_Z:
+      return 0xffff;
+   case NAK_SV_VARIABLE_RATE:
+      return 0xffffff;
+   default:
+      return 0;
+   }
+}
+
+nir_def *
+nak_nir_load_sysval(nir_builder *b, enum nak_sv idx,
+                    enum gl_access_qualifier access)
+{
+   bool divergent = nak_sysval_is_divergent(idx);
+   unsigned upper_bound = nak_sysval_get_upper_bound(&b->shader->info, idx);
 
    return nir_load_sysval_nv(b, 32, .base = idx,
                              .access = access,
-                             .divergent = divergent);
+                             .divergent = divergent,
+                             .arg_upper_bound_u32 = upper_bound);
 }
 
 bool

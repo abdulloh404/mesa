@@ -3075,7 +3075,7 @@ intrinsic("ldcx_nv", dest_comp=0, src_comp=[1, 1],
           indices=[BASE, ACCESS, ALIGN_MUL, ALIGN_OFFSET],
           flags=[CAN_ELIMINATE, CAN_REORDER])
 intrinsic("load_sysval_nv", dest_comp=1, src_comp=[], bit_sizes=[32, 64],
-          indices=[ACCESS, BASE, DIVERGENT], flags=[CAN_ELIMINATE])
+          indices=[ACCESS, BASE, DIVERGENT, ARG_UPPER_BOUND_U32], flags=[CAN_ELIMINATE])
 # src[] = { offset }.
 # FLAGS is struct nak_nir_isbe_flags
 intrinsic("isberd_nv", dest_comp=1, src_comp=[1], bit_sizes=[8, 16, 32],
