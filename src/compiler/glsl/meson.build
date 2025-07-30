@@ -179,7 +179,6 @@ files_libglsl = files(
   'opt_dead_code.cpp',
   'opt_flatten_nested_if_blocks.cpp',
   'opt_function_inlining.cpp',
-  'opt_if_simplification.cpp',
   'opt_minmax.cpp',
   'opt_rebalance_tree.cpp',
   'opt_tree_grafting.cpp',
