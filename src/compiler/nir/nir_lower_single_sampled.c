@@ -82,6 +82,35 @@ lower_single_sampled_instr(nir_builder *b,
    return true;
 }
 
+/**
+ * @brief Returns true if nir_lower_single_sampled() would act on @shader.
+ *
+ * This is helpful for GL drivers that want to know if they need to compile a
+ * variant if the shader is to be run on a non-MSAA FBO.
+ */
+bool
+nir_would_lower_single_sampled(nir_shader *shader)
+{
+   nir_foreach_shader_in_variable(var, shader) {
+      if (var->data.sample || var->data.centroid)
+         return true;
+   }
+
+   if (BITSET_TEST(shader->info.system_values_read, SYSTEM_VALUE_SAMPLE_ID) ||
+       BITSET_TEST(shader->info.system_values_read, SYSTEM_VALUE_SAMPLE_POS) ||
+       BITSET_TEST(shader->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PERSP_SAMPLE) ||
+       BITSET_TEST(shader->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_PERSP_CENTROID) ||
+       BITSET_TEST(shader->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_LINEAR_SAMPLE) ||
+       BITSET_TEST(shader->info.system_values_read, SYSTEM_VALUE_BARYCENTRIC_LINEAR_CENTROID)) {
+      return true;
+   }
+
+   if (shader->options->lower_helper_invocation && shader->info.inputs_read & SYSTEM_VALUE_SAMPLE_MASK_IN)
+      return true;
+
+   return false;
+}
+
 /* Assume the fragment shader is single-sampled and lower accordingly
  *
  * This drops sample/centroid qualifiers from all input variables, forces
@@ -91,6 +120,8 @@ bool
 nir_lower_single_sampled(nir_shader *shader)
 {
    assert(shader->info.stage == MESA_SHADER_FRAGMENT);
+
+   ASSERTED bool would_progress = nir_would_lower_single_sampled(shader);
 
    bool progress = false;
    nir_foreach_shader_in_variable(var, shader) {
@@ -114,8 +145,11 @@ nir_lower_single_sampled(nir_shader *shader)
    BITSET_CLEAR(shader->info.system_values_read,
                 SYSTEM_VALUE_BARYCENTRIC_LINEAR_CENTROID);
 
-   return nir_shader_intrinsics_pass(shader, lower_single_sampled_instr,
-                                     nir_metadata_control_flow,
-                                     NULL) ||
-          progress;
+   progress |= nir_shader_intrinsics_pass(shader, lower_single_sampled_instr,
+                                          nir_metadata_control_flow,
+                                          NULL);
+
+   assert(progress == would_progress);
+
+   return progress;
 }
