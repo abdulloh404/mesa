@@ -779,16 +779,12 @@ ir3_setup_used_key(struct ir3_shader *shader)
          key->rasterflat = true;
       }
 
-      /* Only used for deciding on behavior of
-       * nir_intrinsic_load_barycentric_sample and the centroid demotion
-       * on older HW.
+      /* Only used for deciding on whether we need to lower away sample rate
+       * shading.  Also lowers away things like sampleid and sample_pos at the
+       * same time.
        */
-      key->msaa = shader->compiler->gen < 6 &&
-                  (info->fs.uses_sample_qualifier ||
-                   (BITSET_TEST(info->system_values_read,
-                                SYSTEM_VALUE_BARYCENTRIC_PERSP_CENTROID) ||
-                    BITSET_TEST(info->system_values_read,
-                                SYSTEM_VALUE_BARYCENTRIC_LINEAR_CENTROID)));
+      key->msaa =
+         shader->compiler->gen < 6 && nir_would_lower_single_sampled(shader->nir);
 
       /* Only enable this shader key bit if "dual_color_blend_by_location" is
        * enabled:

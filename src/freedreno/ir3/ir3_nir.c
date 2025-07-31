@@ -1068,6 +1068,11 @@ ir3_nir_lower_variant(struct ir3_shader_variant *so,
    progress |= OPT(s, nir_lower_io_to_scalar, nir_var_mem_ssbo,
                    ir3_nir_should_scalarize_mem, so->compiler);
 
+   if (s->info.stage == MESA_SHADER_FRAGMENT) {
+      if (so->compiler->gen < 6 && !so->key.msaa)
+         progress |= OPT(s, nir_lower_single_sampled);
+   }
+
    if (so->key.has_gs || so->key.tessellation) {
       switch (so->type) {
       case MESA_SHADER_VERTEX:
