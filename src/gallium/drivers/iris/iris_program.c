@@ -3536,6 +3536,7 @@ iris_create_shader_state(struct pipe_context *ctx,
          .coherent_fb_fetch = devinfo->ver >= 9 && devinfo->ver < 20,
          .input_slots_valid =
             can_rearrange_varyings ? 0 : info->inputs_read | VARYING_BIT_POS,
+         .multisample_fbo = nir_would_lower_single_sampled(ish->nir),
       };
 
       key_size = sizeof(key.fs);
