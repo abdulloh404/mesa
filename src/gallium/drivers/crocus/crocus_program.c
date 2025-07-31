@@ -2866,6 +2866,7 @@ crocus_create_fs_state(struct pipe_context *ctx,
       struct elk_wm_prog_key key = {
          KEY_INIT(),
          .nr_color_regions = util_bitcount(color_outputs),
+         .multisample_fbo = screen->devinfo.ver >= 6 && nir_would_lower_single_sampled(ish->nir),
          .coherent_fb_fetch = false,
          .ignore_sample_mask_out = screen->devinfo.ver < 6 ? 1 : 0,
          .input_slots_valid =
