@@ -24,7 +24,7 @@ extern "C" {
 
 #define amdgpu_pkt_add_dw(value) do { \
    *(__ring_ptr + (__next_wptr & AMDGPU_USERQ_RING_SIZE_DW_MASK)) = value; \
-   __next_wptr++; \
+   __next_wptr = (__next_wptr + 1) & AMDGPU_USERQ_RING_SIZE_DW_MASK; \
 } while (0)
 
 #define amdgpu_pkt_end() do { \
