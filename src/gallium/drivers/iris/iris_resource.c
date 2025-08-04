@@ -201,25 +201,10 @@ iris_get_dmabuf_modifier_planes(struct pipe_screen *pscreen, uint64_t modifier,
                                 enum pipe_format format)
 {
    unsigned int planes = util_format_get_num_planes(format);
+   const struct iris_screen *screen = (void *) pscreen;
+   const struct intel_device_info *devinfo = screen->devinfo;
 
-   switch (modifier) {
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
-      return 3;
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
-   case I915_FORMAT_MOD_4_TILED_MTL_MC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_CCS:
-      return 2 * planes;
-   case I915_FORMAT_MOD_4_TILED_LNL_CCS:
-   case I915_FORMAT_MOD_4_TILED_BMG_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_MC_CCS:
-   default:
-      return planes;
-   }
+   return isl_drm_modifier_get_plane_count(devinfo, modifier, planes);
 }
 
 enum isl_format
