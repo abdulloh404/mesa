@@ -663,8 +663,8 @@ ir3_find_end(struct ir3 *ir)
    UNREACHABLE("couldn't find end instruction");
 }
 
-static struct ir3_instruction *
-block_get_last_instruction(struct ir3_block *block)
+struct ir3_instruction *
+ir3_block_last_instruction(struct ir3_block *block)
 {
    if (list_is_empty(&block->instr_list))
       return NULL;
@@ -674,7 +674,7 @@ block_get_last_instruction(struct ir3_block *block)
 struct ir3_instruction *
 ir3_block_get_terminator(struct ir3_block *block)
 {
-   struct ir3_instruction *last = block_get_last_instruction(block);
+   struct ir3_instruction *last = ir3_block_last_instruction(block);
 
    if (last && is_terminator(last))
       return last;
@@ -696,7 +696,7 @@ ir3_block_take_terminator(struct ir3_block *block)
 struct ir3_instruction *
 ir3_block_get_last_non_terminator(struct ir3_block *block)
 {
-   struct ir3_instruction *last = block_get_last_instruction(block);
+   struct ir3_instruction *last = ir3_block_last_instruction(block);
 
    if (!last)
       return NULL;

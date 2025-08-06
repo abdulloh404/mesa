@@ -168,11 +168,13 @@ ir3_def_live_after(struct ir3_liveness *live, struct ir3_register *def,
        !BITSET_TEST(live->live_in[instr->block->index], def->name))
       return false;
 
+   struct ir3_instruction *last_instr = ir3_block_last_instruction(instr->block);
+
    /* Ok, now comes the tricky case, where "def" is killed somewhere in
     * "instr"'s block and we have to check if it's before or after.
     */
-   foreach_instr_rev (test_instr, &instr->block->instr_list) {
-      if (test_instr == instr)
+   foreach_instr (test_instr, &instr->node) {
+      if (test_instr == last_instr)
          break;
 
       for (unsigned i = 0; i < test_instr->srcs_count; i++) {
