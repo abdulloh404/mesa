@@ -14,7 +14,18 @@
 variables:
   ORIGINAL_CI_PIPELINE_SOURCE: $CI_PIPELINE_SOURCE
 
+include:
+  - project: 'freedesktop/ci-templates'
+    # Keep in sync with MESA_TEMPLATES_COMMIT in .gitlab-ci/gitlab-ci.yml
+    ref: c6aeb16f86e32525fa630fb99c66c4f3e62fc3cb
+    file: '/templates/ci-fairy.yml'
+
+stages:
+  - sanity
+  - test pipeline
+
 full pipeline (automatically triggered when required):
+  stage: test pipeline
   rules:
     # do not create duplicate fork pipelines on merge requests
     - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS && $CI_PIPELINE_SOURCE == "push"
@@ -31,3 +42,51 @@ full pipeline (automatically triggered when required):
   trigger:
     include: .gitlab-ci/gitlab-ci.yml
     strategy: depend
+
+# Sanity checks of MR settings and commit logs
+sanity:
+  extends:
+    - .fdo.ci-fairy
+  stage: sanity
+  tags:
+    - placeholder-job
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      when: on_success
+    - when: never
+  variables:
+    GIT_STRATEGY: none
+  script:
+    # ci-fairy check-commits --junit-xml=check-commits.xml
+    - ci-fairy check-merge-request --require-allow-collaboration --junit-xml=check-merge-request.xml
+    - |
+      set -eu
+      image_tags=(
+        ALPINE_X86_64_BUILD_TAG
+        ALPINE_X86_64_LAVA_SSH_TAG
+        ALPINE_X86_64_LAVA_TRIGGER_TAG
+        DEBIAN_BASE_TAG
+        DEBIAN_BUILD_TAG
+        DEBIAN_TEST_ANDROID_TAG
+        DEBIAN_TEST_GL_TAG
+        DEBIAN_TEST_VK_TAG
+        FEDORA_X86_64_BUILD_TAG
+        FIRMWARE_TAG
+        KERNEL_TAG
+        PKG_REPO_REV
+        WINDOWS_X64_BUILD_TAG
+        WINDOWS_X64_MSVC_TAG
+        WINDOWS_X64_TEST_TAG
+      )
+      for var in "${image_tags[@]}"
+      do
+        if [ "$(echo -n "${!var}" | wc -c)" -gt 20 ]
+        then
+          echo "$var is too long; please make sure it is at most 20 chars."
+          exit 1
+        fi
+      done
+  artifacts:
+    when: on_failure
+    reports:
+      junit: check-*.xml
