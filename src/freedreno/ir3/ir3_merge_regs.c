@@ -626,6 +626,8 @@ ir3_aggressive_coalesce(struct ir3_liveness *live,
 void
 ir3_merge_regs(struct ir3_liveness *live, struct ir3 *ir)
 {
+   int64_t t = os_time_get();
+
    /* First pass: coalesce phis, which must be together. */
    foreach_block (block, &ir->block_list) {
       foreach_instr (instr, &block->instr_list) {
@@ -653,4 +655,6 @@ ir3_merge_regs(struct ir3_liveness *live, struct ir3 *ir)
 
    if (ir3_shader_debug & IR3_DBG_RAMSGS)
       dump_merge_sets(ir);
+
+   mesa_logi("merge_regs: %" PRId64 "us", os_time_get() - t);
 }
