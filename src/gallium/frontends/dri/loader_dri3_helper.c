@@ -421,7 +421,7 @@ loader_dri3_drawable_init(xcb_connection_t *conn,
    draw->first_init = true;
    draw->adaptive_sync = false;
    draw->adaptive_sync_active = false;
-   draw->allow_wayland_tearing = true;
+   draw->allow_wayland_tearing = false;
    draw->block_on_depleted_buffers = false;
 
    draw->cur_blit_source = -1;
