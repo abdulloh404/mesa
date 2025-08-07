@@ -168,6 +168,9 @@ ir3_def_live_after(struct ir3_liveness *live, struct ir3_register *def,
        !BITSET_TEST(live->live_in[instr->block->index], def->name))
       return false;
 
+   if (def->instr->block == instr->block)
+      return def->instr->killed_ip > instr->ip;
+
    struct ir3_instruction *last_instr = ir3_block_last_instruction(instr->block);
 
    /* Ok, now comes the tricky case, where "def" is killed somewhere in
