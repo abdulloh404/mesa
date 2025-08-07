@@ -142,16 +142,18 @@ needs_reshuffle(struct etna_ml_subgraph *subgraph, const struct pipe_ml_operatio
                       poperation->conv.padding_left > 0 ||
                       poperation->conv.padding_right > 0;
    unsigned input_width = poperation->input_tensors[0]->dims[1];
+   unsigned input_channels = poperation->input_tensors[0]->dims[3];
+   bool depthwise = poperation->conv.depthwise && input_channels > 1;
 
    if (!has_stride)
       return false;
 
    if (nn_core_version < 8)
-      return !(poperation->conv.depthwise && (input_width > 5 || input_width < 3)) && !pointwise;
+      return !(depthwise && (input_width > 5 || input_width < 3)) && !pointwise;
    else {
       unsigned input_channels = poperation->input_tensors[0]->dims[3];
 
-      if (poperation->conv.depthwise)
+      if (depthwise)
          return false;
 
       if (poperation->conv.pointwise && input_width >= 3 && input_channels > 1)
@@ -668,6 +670,8 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
          struct pipe_tensor *weight_tensor = operation->conv.weight_tensor;
          struct pipe_tensor *bias_tensor = operation->conv.bias_tensor;
          struct pipe_tensor *output_tensor = operation->output_tensors[0];
+         unsigned depth_multiplier = operation->output_tensors[0]->dims[3] /
+                                     operation->input_tensors[0]->dims[3];
 
          // Dilation and per-axis quantization not yet implemented
          if (tensor_quantization_supported(input_tensor) &&
@@ -676,7 +680,10 @@ etna_ml_operation_supported(struct pipe_ml_device *pdevice,
              tensor_quantization_supported(output_tensor) &&
              operation->conv.dilation_width_factor == 1 &&
              operation->conv.dilation_height_factor == 1 &&
-             convolution_activation_supported(operation)) {
+             convolution_activation_supported(operation) &&
+	     (!operation->conv.depthwise ||
+              depth_multiplier == 1 ||
+              operation->input_tensors[0]->dims[3] == 1)) {
             supported = true;
          }
          break;
