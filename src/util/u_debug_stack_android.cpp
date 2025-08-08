@@ -124,6 +124,98 @@ debug_backtrace_print(FILE *f,
    }
 }
 
+#elif WITH_LIBUNWINDSTACK
+
+#include <unwindstack/Demangle.h>
+#include <unwindstack/AndroidUnwinder.h>
+#include "util/u_debug.h"
+#include "util/simple_mtx.h"
+#include "util/hash_table.h"
+
+static hash_table *symbol_table;
+static simple_mtx_t table_mutex = SIMPLE_MTX_INITIALIZER;
+
+static const char *
+intern_symbol(const char *symbol)
+{
+   if (!symbol_table)
+      symbol_table = _mesa_hash_table_create(NULL, NULL, _mesa_key_string_equal);
+
+   uint32_t hash = _mesa_hash_string(symbol);
+   hash_entry *entry =
+      _mesa_hash_table_search_pre_hashed(symbol_table, hash, symbol);
+   if (!entry)
+      entry = _mesa_hash_table_insert_pre_hashed(symbol_table, hash, symbol, strdup(symbol));
+
+   return (const char *) entry->data;
+}
+
+void
+debug_backtrace_capture(debug_stack_frame *backtrace,
+                        unsigned start_frame,
+                        unsigned nr_frames)
+{
+   if (!nr_frames)
+      return;
+
+   unwindstack::AndroidLocalUnwinder unwinder;
+   unwindstack::AndroidUnwinderData data;
+   unwinder.Unwind(data);
+
+   simple_mtx_lock(&table_mutex);
+
+   for (size_t i = 0, c = nr_frames; i < c; i++) {
+      if(i >= data.frames.size()) {
+         backtrace[i].procname =  NULL;
+         continue;
+      }
+
+      auto& frame = data.frames[i];
+      backtrace[i].start_ip  = frame.pc;
+      backtrace[i].off       = frame.function_offset;
+      backtrace[i].procname  = intern_symbol(DemangleNameIfNeeded(frame.function_name).c_str());
+      backtrace[i].map       = intern_symbol(frame.map_info->GetFullName().c_str());
+      backtrace[i].map_off   = frame.rel_pc;
+   }
+   simple_mtx_unlock(&table_mutex);
+
+}
+
+void
+debug_backtrace_dump(const debug_stack_frame *backtrace,
+                     unsigned nr_frames)
+{
+
+  for (unsigned i = 0; i < nr_frames; i++) {
+      if (backtrace[i].procname)
+         debug_printf(
+            "%s(+0x%x)\t%012" PRIx64 ": %s+0x%x\n",
+            backtrace[i].map,
+            backtrace[i].map_off,
+            backtrace[i].start_ip,
+            backtrace[i].procname,
+            backtrace[i].off);
+   }
+}
+
+
+void
+debug_backtrace_print(FILE *f,
+                      const debug_stack_frame *backtrace,
+                      unsigned nr_frames)
+{
+   for (unsigned i = 0; i < nr_frames; i++) {
+   if (backtrace[i].procname)
+      fprintf(f,
+               "%s(+0x%x)\t%012" PRIx64 ": %s+0x%x\n",
+               backtrace[i].map,
+               backtrace[i].map_off,
+               backtrace[i].start_ip,
+               backtrace[i].procname,
+               backtrace[i].off);
+   }
+}
+
 #else
 
 void

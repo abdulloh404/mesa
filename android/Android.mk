@@ -110,6 +110,14 @@ endif
 MESON_GEN_PKGCONFIGS += android.hardware.graphics.mapper:4.0
 endif
 
+ifeq ($(shell test $(PLATFORM_SDK_VERSION) -ge 34; echo $$?), 0)
+LOCAL_SHARED_LIBRARIES += libunwindstack
+MESON_GEN_PKGCONFIGS += unwindstack
+else
+LOCAL_HEADER_LIBRARIES += libbacktrace_headers
+MESON_GEN_PKGCONFIGS += backtrace
+endif
+
 __MY_SHARED_LIBRARIES := $(LOCAL_SHARED_LIBRARIES)
 
 ifeq ($(shell test $(PLATFORM_SDK_VERSION) -ge 30; echo $$?), 0)
