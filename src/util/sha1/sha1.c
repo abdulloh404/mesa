@@ -106,9 +106,8 @@ SHA1Transform(uint32_t state[5], const uint8_t buffer[SHA1_BLOCK_LENGTH])
 	a = b = c = d = e = 0;
 }
 
-#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && \
-    (__SHA__) && \
-    (UTIL_ARCH_LITTLE_ENDIAN)
+#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && (__SHA__) && \
+   (UTIL_ARCH_LITTLE_ENDIAN)
 static void
 SHA1Transform_x86(uint32_t state[5], const uint8_t data[])
 {
@@ -318,47 +317,39 @@ SHA1Init(SHA1_CTX *context)
 void
 SHA1Update(SHA1_CTX *context, const uint8_t *data, size_t len)
 {
-	size_t i, j;
-#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && \
-    (__SHA__) && \
-    (UTIL_ARCH_LITTLE_ENDIAN)
-	const struct util_cpu_caps_t *cpu_caps = util_get_cpu_caps();
+#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && (__SHA__) && \
+   (UTIL_ARCH_LITTLE_ENDIAN)
+   const struct util_cpu_caps_t *cpu_caps = util_get_cpu_caps();
 #endif
+   size_t j = (size_t)((context->count >> 3) & 63);
+   context->count += (len << 3);
 
-	j = (size_t)((context->count >> 3) & 63);
-	context->count += (len << 3);
-	if ((j + len) > 63) {
-		(void)memcpy(&context->buffer[j], data, (i = 64-j));
-#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && \
-    (__SHA__) && \
-    (UTIL_ARCH_LITTLE_ENDIAN)
-		if (cpu_caps->has_sha_extn) {
-			SHA1Transform_x86(context->state,
-					context->buffer);
-		}
-		else
+   size_t i = 0;
+   if (__builtin_expect(j + len > 63, 0)) {
+      (void)memcpy(&context->buffer[j], data, (i = 64-j));
+      if (
+#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && (__SHA__) && \
+   (UTIL_ARCH_LITTLE_ENDIAN)
+         cpu_caps->has_sha_extn ?
+         (SHA1Transform_x86(context->state, context->buffer),0) :
 #endif
-			SHA1Transform(context->state,
-					context->buffer);
-		for ( ; i + 63 < len; i += 64) {
-			assume(len >= 64);
-#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && \
-    (__SHA__) && \
-    (UTIL_ARCH_LITTLE_ENDIAN)
-			if (cpu_caps->has_sha_extn) {
-				SHA1Transform_x86(context->state,
-					  (uint8_t *)&data[i]);
-			}
-			else
+         (SHA1Transform(context->state, context->buffer),0)
+      ) {
+      }
+
+      /* len >= i is guaranteed because we're in the branch where j+len>63 */
+      for ( ; i + 63 < len; i += 64) {
+#if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && (__SHA__) && \
+   (UTIL_ARCH_LITTLE_ENDIAN)
+         if (__builtin_expect(cpu_caps->has_sha_extn,1))
+            SHA1Transform_x86(context->state, data + i);
+         else
 #endif
-				SHA1Transform(context->state,
-					(uint8_t *)&data[i]);
-		}
-		j = 0;
-	} else {
-		i = 0;
-	}
-	(void)memcpy(&context->buffer[j], &data[i], len - i);
+            SHA1Transform(context->state, data + i);
+      }
+      j = 0;
+   }
+   (void)memcpy(&context->buffer[j], data + i, len - i);
 }
 
 
