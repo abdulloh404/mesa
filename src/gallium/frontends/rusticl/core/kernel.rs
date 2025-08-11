@@ -10,6 +10,7 @@ use crate::core::program::*;
 use crate::core::queue::*;
 use crate::impl_cl_type_trait;
 
+use mesa_rust::compiler::clc::spirv::SPIRVBin;
 use mesa_rust::compiler::clc::*;
 use mesa_rust::compiler::nir::*;
 use mesa_rust::nir_pass;
@@ -1219,22 +1220,22 @@ impl SPIRVToNirResult {
 }
 
 pub(super) fn convert_spirv_to_nir(
-    build: &DeviceProgramBuild,
+    spirv: &SPIRVBin,
     name: &str,
     args: &[spirv::SPIRVKernelArg],
     spec_constants: &HashMap<u32, nir_const_value>,
     dev: &'static Device,
 ) -> SPIRVToNirResult {
     let cache = dev.screen().shader_cache();
-    let key = build.hash_key(cache.as_ref(), name, spec_constants);
-    let spirv_info = build.kernel_info(name).unwrap();
+    let key = spirv.hash_key(cache.as_ref(), name, spec_constants);
+    let spirv_info = spirv.kernel_info(name).unwrap();
 
     cache
         .as_ref()
         .and_then(|cache| cache.get(&mut key?))
         .and_then(|entry| SPIRVToNirResult::deserialize(&entry, dev, spirv_info))
         .unwrap_or_else(|| {
-            let nir = build.to_nir(name, dev, spec_constants);
+            let nir = DeviceProgramBuild::to_nir(spirv, name, dev, spec_constants);
 
             if Platform::dbg().nir {
                 eprintln!("=== Printing nir for '{name}' after spirv_to_nir");

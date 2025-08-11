@@ -10,6 +10,7 @@ use mesa_rust_gen::*;
 use mesa_rust_util::serialize::*;
 use mesa_rust_util::string::*;
 
+use std::collections::HashMap;
 use std::ffi::CStr;
 use std::ffi::CString;
 use std::fmt::Debug;
@@ -417,6 +418,30 @@ impl SPIRVBin {
     pub fn print(&self) {
         unsafe {
             clc_dump_spirv(&self.spirv, stderr_ptr());
+        }
+    }
+
+    pub fn hash_key(
+        &self,
+        cache: Option<&DiskCacheBorrowed>,
+        name: &str,
+        spec_constants: &HashMap<u32, nir_const_value>,
+    ) -> Option<cache_key> {
+        if let Some(cache) = cache {
+            let mut bin = self.to_bin().to_vec();
+            bin.extend_from_slice(name.as_bytes());
+
+            for (k, v) in spec_constants {
+                bin.extend_from_slice(&k.to_ne_bytes());
+                unsafe {
+                    // SAFETY: we fully initialize this union
+                    bin.extend_from_slice(&v.u64_.to_ne_bytes());
+                }
+            }
+
+            Some(cache.gen_key(&bin))
+        } else {
+            None
         }
     }
 }

@@ -137,8 +137,13 @@ impl ProgramBuild {
                     continue;
                 }
 
-                let build_result =
-                    convert_spirv_to_nir(build, kernel_name, &args, &self.spec_constants, dev);
+                let build_result = convert_spirv_to_nir(
+                    build.spirv.as_ref().unwrap(),
+                    kernel_name,
+                    &args,
+                    &self.spec_constants,
+                    dev,
+                );
                 kernel_info_set.insert(build_result.kernel_info);
 
                 self.builds_by_device.get_mut(dev).unwrap().kernels.insert(
@@ -181,7 +186,7 @@ impl ProgramBuild {
 
 #[derive(Default)]
 pub struct DeviceProgramBuild {
-    spirv: Option<spirv::SPIRVBin>,
+    pub spirv: Option<spirv::SPIRVBin>,
     status: cl_build_status,
     options: String,
     log: String,
@@ -190,45 +195,12 @@ pub struct DeviceProgramBuild {
 }
 
 impl DeviceProgramBuild {
-    pub fn hash_key(
-        &self,
-        cache: Option<&DiskCacheBorrowed>,
-        name: &str,
-        spec_constants: &HashMap<u32, nir_const_value>,
-    ) -> Option<cache_key> {
-        if let Some(cache) = cache {
-            assert_eq!(self.status, CL_BUILD_SUCCESS as cl_build_status);
-
-            let spirv = self.spirv.as_ref().unwrap();
-            let mut bin = spirv.to_bin().to_vec();
-            bin.extend_from_slice(name.as_bytes());
-
-            for (k, v) in spec_constants {
-                bin.extend_from_slice(&k.to_ne_bytes());
-                unsafe {
-                    // SAFETY: we fully initialize this union
-                    bin.extend_from_slice(&v.u64_.to_ne_bytes());
-                }
-            }
-
-            Some(cache.gen_key(&bin))
-        } else {
-            None
-        }
-    }
-
-    pub fn kernel_info(&self, kernel_name: &str) -> Option<&clc_kernel_info> {
-        self.spirv.as_ref()?.kernel_info(kernel_name)
-    }
-
     pub fn to_nir(
-        &self,
+        spirv: &SPIRVBin,
         kernel: &str,
         device: &Device,
         spec_constants: &HashMap<u32, nir_const_value>,
     ) -> NirShader {
-        assert_eq!(self.status, CL_BUILD_SUCCESS as cl_build_status);
-
         let mut spec_constants: Vec<_> = spec_constants
             .iter()
             .map(|(&id, &value)| nir_spirv_specialization {
@@ -239,7 +211,7 @@ impl DeviceProgramBuild {
             .collect();
 
         let mut log = Platform::dbg().program.then(Vec::new);
-        let nir = self.spirv.as_ref().unwrap().to_nir(
+        let nir = spirv.to_nir(
             kernel,
             device
                 .screen
