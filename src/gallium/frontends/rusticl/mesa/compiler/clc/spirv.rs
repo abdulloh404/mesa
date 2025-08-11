@@ -19,6 +19,7 @@ use std::os::raw::c_char;
 use std::os::raw::c_void;
 use std::ptr;
 use std::slice;
+use std::sync::Arc;
 
 const INPUT_STR: &CStr = c"input.cl";
 
@@ -186,7 +187,7 @@ impl SPIRVBin {
     }
 
     // TODO cache linking, parsing is around 25% of link time
-    pub fn link(spirvs: &[&SPIRVBin], library: bool) -> (Option<Self>, String) {
+    pub fn link(spirvs: &[Arc<SPIRVBin>], library: bool) -> (Option<Self>, String) {
         let bins: Vec<_> = spirvs.iter().map(|s| ptr::from_ref(&s.spirv)).collect();
 
         let linker_args = clc_linker_args {

@@ -139,7 +139,7 @@ impl ProgramBuild {
                 }
 
                 let build_result = convert_spirv_to_nir(
-                    build.spirv.as_ref().unwrap(),
+                    &build.spirv.as_ref().unwrap(),
                     kernel_name,
                     &args,
                     &self.spec_constants,
@@ -191,7 +191,7 @@ impl ProgramBuild {
 
 #[derive(Default)]
 pub struct DeviceProgramBuild {
-    pub spirv: Option<spirv::SPIRVBin>,
+    pub spirv: Option<Arc<spirv::SPIRVBin>>,
     status: cl_build_status,
     options: String,
     log: String,
@@ -398,7 +398,7 @@ impl Program {
         for (idx, (&d, b)) in devs.iter().zip(bins).enumerate() {
             let build = match Self::spirv_from_bin_for_dev(d, b) {
                 Ok((spirv, bin_type)) => DeviceProgramBuild {
-                    spirv: Some(spirv),
+                    spirv: Some(Arc::new(spirv)),
                     bin_type: bin_type,
                     ..Default::default()
                 },
@@ -663,7 +663,7 @@ impl Program {
             }
         };
 
-        device_build.spirv = spirv;
+        device_build.spirv = spirv.map(Arc::new);
         device_build.log = log;
         options.clone_into(&mut device_build.options);
 
@@ -803,7 +803,7 @@ impl Program {
     /// its status is updated.
     fn do_link(
         build: &mut DeviceProgramBuild,
-        bins: &[&SPIRVBin],
+        bins: &[Arc<SPIRVBin>],
         is_lib: bool,
         device_for_validation: Option<&Device>,
     ) {
@@ -820,7 +820,7 @@ impl Program {
             (spirv, log)
         };
 
-        build.spirv = spirv;
+        build.spirv = spirv.map(Arc::new);
         build.log.push_str(&log);
 
         if build.spirv.is_some() {
@@ -946,8 +946,7 @@ fn create_build_closure(
                 }
             }
 
-            let spirv = device_build.spirv.take().unwrap();
-            let spirvs = [&spirv];
+            let spirvs = [device_build.spirv.as_ref().unwrap().clone()];
 
             // Don't request validation of the SPIR-V, as we've just done that
             // as part of compilation.
@@ -1020,7 +1019,7 @@ fn create_link_closure(
         for &device in &devices {
             let bins: Vec<_> = locks
                 .iter_mut()
-                .map(|l| l.dev_build(device).spirv.as_ref().unwrap())
+                .map(|l| l.dev_build(device).spirv.as_ref().unwrap().clone())
                 .collect();
 
             let device_build = build_info.dev_build_mut(device);
