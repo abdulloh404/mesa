@@ -95,6 +95,7 @@ impl_cl_type_trait!(cl_program, Program, CL_INVALID_PROGRAM);
 
 pub struct ProgramBuild {
     pub builds_by_device: HashMap<&'static Device, DeviceProgramBuild>,
+    pub built_kernels_by_device: HashMap<&'static Device, HashMap<String, Arc<NirKernelBuilds>>>,
     pub kernel_info: HashMap<String, Arc<KernelInfo>>,
     spec_constants: HashMap<u32, nir_const_value>,
     kernels: Vec<String>,
@@ -146,7 +147,11 @@ impl ProgramBuild {
                 );
                 kernel_info_set.insert(build_result.kernel_info);
 
-                self.builds_by_device.get_mut(dev).unwrap().kernels.insert(
+                if !self.built_kernels_by_device.contains_key(dev) {
+                    self.built_kernels_by_device.insert(dev, HashMap::new());
+                }
+
+                self.built_kernels_by_device.get_mut(dev).unwrap().insert(
                     kernel_name.clone(),
                     Arc::new(build_result.nir_kernel_builds),
                 );
@@ -191,7 +196,6 @@ pub struct DeviceProgramBuild {
     options: String,
     log: String,
     bin_type: cl_program_binary_type,
-    pub kernels: HashMap<String, Arc<NirKernelBuilds>>,
 }
 
 impl DeviceProgramBuild {
@@ -310,6 +314,7 @@ impl Program {
             base: CLObjectBase::new(RusticlTypes::Program),
             build: Mutex::new(ProgramBuild {
                 builds_by_device: Self::create_default_builds(&context.devs),
+                built_kernels_by_device: HashMap::new(),
                 spec_constants: HashMap::new(),
                 kernels: Vec::new(),
                 kernel_info: HashMap::new(),
@@ -415,6 +420,7 @@ impl Program {
 
         let mut build = ProgramBuild {
             builds_by_device: builds,
+            built_kernels_by_device: HashMap::new(),
             spec_constants: HashMap::new(),
             kernels: Vec::new(),
             kernel_info: HashMap::new(),
@@ -439,6 +445,7 @@ impl Program {
             src: ProgramSourceType::Il(SPIRVBin::from_bin(spirv)),
             build: Mutex::new(ProgramBuild {
                 builds_by_device: builds,
+                built_kernels_by_device: HashMap::new(),
                 spec_constants: HashMap::new(),
                 kernels: Vec::new(),
                 kernel_info: HashMap::new(),
@@ -737,6 +744,7 @@ impl Program {
 
         let build = ProgramBuild {
             builds_by_device,
+            built_kernels_by_device: HashMap::new(),
             spec_constants: HashMap::new(),
             kernels: Vec::new(),
             kernel_info: HashMap::new(),

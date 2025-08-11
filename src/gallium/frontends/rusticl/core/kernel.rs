@@ -1380,10 +1380,10 @@ impl Kernel {
     pub fn new(name: String, prog: Arc<Program>, prog_build: &ProgramBuild) -> Arc<Kernel> {
         let kernel_info = Arc::clone(prog_build.kernel_info.get(&name).unwrap());
         let builds = prog_build
-            .builds_by_device
+            .built_kernels_by_device
             .iter()
             .filter_map(|(&dev, b)| {
-                b.kernels.get(&name).map(|k| {
+                b.get(&name).map(|k| {
                     // Force initialization of the compute_state_object_info.
                     // This is delayed to prevent stalling the build queue
                     // while waiting on external processes.
