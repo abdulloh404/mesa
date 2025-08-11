@@ -1,6 +1,8 @@
 /*
  * Copyright © 2025 Arm Ltd.
  * Copyright © 2021 Collabora Ltd.
+ * Copyright © 2025 Alyssa Rosenzweig
+ * Copyright © 2025 Valve Corporation
  *
  * Derived from tu_shader.c which is:
  * Copyright © 2019 Google LLC
@@ -1450,6 +1452,46 @@ panvk_per_arch(create_shader_from_binary)(struct panvk_device *dev,
    return result;
 }
 
+static void
+nir_opts(nir_shader *nir)
+{
+   bool progress;
+
+   do {
+      progress = false;
+
+      NIR_PASS(progress, nir, nir_opt_loop);
+      NIR_PASS(progress, nir, nir_copy_prop);
+      NIR_PASS(progress, nir, nir_opt_remove_phis);
+      NIR_PASS(progress, nir, nir_opt_dce);
+
+      /* XXX: On Bifrost (G52), this cause a failure on
+       * "dEQP-VK.rasterization.rasterization_order_attachment_access.format_float.attachments_1_samples_1.multi_draw_barriers"
+       * and is related to an unknown scheduling issue */
+      if (PAN_ARCH >= 9)
+         NIR_PASS(progress, nir, nir_opt_if, 0);
+
+      NIR_PASS(progress, nir, nir_opt_dead_cf);
+      NIR_PASS(progress, nir, nir_opt_cse);
+
+      NIR_PASS(progress, nir, nir_opt_peephole_select,
+               &(nir_opt_peephole_select_options){
+                  .limit = 0,
+                  .discard_ok = true,
+               });
+
+      NIR_PASS(progress, nir, nir_opt_phi_precision);
+      NIR_PASS(progress, nir, nir_opt_algebraic);
+      NIR_PASS(progress, nir, nir_opt_constant_folding);
+      NIR_PASS(progress, nir, nir_io_add_const_offset_to_base,
+               nir_var_shader_in | nir_var_shader_out);
+
+      NIR_PASS(progress, nir, nir_opt_undef);
+      NIR_PASS(progress, nir, nir_opt_loop_unroll);
+   } while (progress);
+}
+
+
 static VkResult
 panvk_compile_shaders(struct vk_device *vk_dev, uint32_t shader_count,
                       struct vk_shader_compile_info *infos,
@@ -1470,6 +1512,7 @@ panvk_compile_shaders(struct vk_device *vk_dev, uint32_t shader_count,
    memset(shaders_out, 0, shader_count * sizeof(*shaders_out));
 
    struct panvk_compile_inputs inputs[MESA_VK_MAX_GRAPHICS_PIPELINE_STAGES];
+   nir_shader *shaders[MESA_VK_MAX_GRAPHICS_PIPELINE_STAGES];
 
    /* Lower shaders, notably lowering I/O. This is a prerequisite for
     * intershader optimization.
@@ -1522,7 +1565,13 @@ panvk_compile_shaders(struct vk_device *vk_dev, uint32_t shader_count,
                          info->set_layouts, info->robustness, state,
                          &input->compile_inputs[v], variant);
       }
+
+      /* Collect the hardware shader variant NIR */
+      shaders[i] = input->nir_variants[0];
    }
+
+   nir_opt_varyings_bulk(shaders, shader_count, true, UINT32_MAX, UINT32_MAX,
+                         nir_opts);
 
    /* Vulkan runtime passes us shaders in stage order, so the FS will always
     * be last if it exists. Iterate shaders in reverse order to ensure FS is
