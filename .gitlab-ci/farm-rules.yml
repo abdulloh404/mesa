@@ -8,7 +8,7 @@
 # Otherwise, changing the disable file means removing it, so we are
 # re-enabling the farm:
 #   - changes: [ .ci-farms-disabled/$FARM ]
-#     if: '$CI_PIPELINE_SOURCE != "schedule"'
+#     if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
 #     when: on_success
 # Note: the "manual" variant of each farm rules changes the above to `never`,
 # so that jobs meant to be manual don't run in re-enablement MRs. This is the
@@ -17,7 +17,7 @@
 # If any other disable file is modified, we are disabling/re-enabling another
 # farm:
 #   - changes: [ .ci-farms-disabled/* ]
-#     if: '$CI_PIPELINE_SOURCE != "schedule"'
+#     if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
 #     when: never
 #
 # The `not schedule` condition is there to make sure scheduled pipelines
@@ -49,10 +49,10 @@
     - exists: [ .ci-farms-disabled/microsoft ]  # 1. Is disabled, never run
       when: never
     - changes: [ .ci-farms-disabled/microsoft ]  # 2. Removed from disabled, run
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: on_success
     - changes: [ .ci-farms-disabled/* ]  # 3. We touched other farms in MR, do not run
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
     # 4. Fall-through (other rules or on_success)
 
@@ -63,7 +63,7 @@
     - exists: [ .ci-farms-disabled/microsoft ]
       when: never
     - changes: [ .ci-farms-disabled/microsoft ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
     - !reference [.microsoft-farm-rules, rules]
 
@@ -77,7 +77,7 @@
       if: '$CI_PROJECT_NAMESPACE == "mesa" && $CI_COMMIT_BRANCH'
       when: on_success
     - changes: [ .ci-farms-disabled/microsoft ]
-      if: '$GITLAB_USER_LOGIN == "marge-bot" && $CI_PIPELINE_SOURCE == "merge_request_event"'
+      if: '$GITLAB_USER_LOGIN == "marge-bot" && $ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       when: on_success
     - changes: [ .ci-farms-disabled/microsoft ]
       if: '$CI_PROJECT_NAMESPACE == "mesa" && $GITLAB_USER_LOGIN != "marge-bot" && $CI_COMMIT_BRANCH'
@@ -86,7 +86,7 @@
       if: '$CI_PROJECT_NAMESPACE == "mesa" && $CI_COMMIT_BRANCH'
       when: never
     - changes: [ .ci-farms-disabled/* ]
-      if: '$GITLAB_USER_LOGIN == "marge-bot" && $CI_PIPELINE_SOURCE == "merge_request_event"'
+      if: '$GITLAB_USER_LOGIN == "marge-bot" && $ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       when: never
     - changes: [ .ci-farms-disabled/* ]
       if: '$CI_PROJECT_NAMESPACE == "mesa" && $GITLAB_USER_LOGIN != "marge-bot" && $CI_COMMIT_BRANCH'
@@ -97,10 +97,10 @@
   rules:
     - exists: [ .ci-farms-disabled/collabora ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE != "schedule"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       changes: [ .ci-farms-disabled/collabora ]
       when: on_success
-    - if: '$CI_PIPELINE_SOURCE != "schedule"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       changes: [ .ci-farms-disabled/* ]
       when: never
 
@@ -108,7 +108,7 @@
   rules:
     - exists: [ .ci-farms-disabled/collabora ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE != "schedule"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       changes: [ .ci-farms-disabled/collabora ]
       when: never
     - !reference [.collabora-farm-rules, rules]
@@ -119,10 +119,10 @@
     - exists: [ .ci-farms-disabled/igalia ]
       when: never
     - changes: [ .ci-farms-disabled/igalia ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: on_success
     - changes: [ .ci-farms-disabled/* ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
 
 .igalia-farm-manual-rules:
@@ -130,7 +130,7 @@
     - exists: [ .ci-farms-disabled/igalia ]
       when: never
     - changes: [ .ci-farms-disabled/igalia ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
     - !reference [.igalia-farm-rules, rules]
 
@@ -140,10 +140,10 @@
     - exists: [ .ci-farms-disabled/lima ]
       when: never
     - changes: [ .ci-farms-disabled/lima ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: on_success
     - changes: [ .ci-farms-disabled/* ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
 
 .lima-farm-manual-rules:
@@ -151,7 +151,7 @@
     - exists: [ .ci-farms-disabled/lima ]
       when: never
     - changes: [ .ci-farms-disabled/lima ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
     - !reference [.lima-farm-rules, rules]
 
@@ -161,10 +161,10 @@
     - exists: [ .ci-farms-disabled/anholt ]
       when: never
     - changes: [ .ci-farms-disabled/anholt ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: on_success
     - changes: [ .ci-farms-disabled/* ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
 
 .anholt-farm-manual-rules:
@@ -172,7 +172,7 @@
     - exists: [ .ci-farms-disabled/anholt ]
       when: never
     - changes: [ .ci-farms-disabled/anholt ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
     - !reference [.anholt-farm-rules, rules]
 
@@ -186,13 +186,13 @@
       if: '$RUNNER_FARM_LOCATION == "keywords"'
       when: never
     - changes: [ .ci-farms-disabled/valve-mupuf ]
-      if: '$RUNNER_FARM_LOCATION == "mupuf" && $CI_PIPELINE_SOURCE != "schedule"'
+      if: '$RUNNER_FARM_LOCATION == "mupuf" && $ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: on_success
     - changes: [ .ci-farms-disabled/valve-kws ]
-      if: '$RUNNER_FARM_LOCATION == "keywords" && $CI_PIPELINE_SOURCE != "schedule"'
+      if: '$RUNNER_FARM_LOCATION == "keywords" && $ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: on_success
     - changes: [ .ci-farms-disabled/* ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
 
 .valve-farm-manual-rules:
@@ -204,10 +204,10 @@
       if: '$RUNNER_FARM_LOCATION == "keywords"'
       when: never
     - changes: [ .ci-farms-disabled/valve-mupuf ]
-      if: '$RUNNER_FARM_LOCATION == "mupuf" && $CI_PIPELINE_SOURCE != "schedule"'
+      if: '$RUNNER_FARM_LOCATION == "mupuf" && $ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
     - changes: [ .ci-farms-disabled/valve-kws ]
-      if: '$RUNNER_FARM_LOCATION == "keywords" && $CI_PIPELINE_SOURCE != "schedule"'
+      if: '$RUNNER_FARM_LOCATION == "keywords" && $ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
     - !reference [.valve-farm-rules, rules]
 
@@ -216,10 +216,10 @@
     - exists: [ .ci-farms-disabled/austriancoder ]
       when: never
     - changes: [ .ci-farms-disabled/austriancoder ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: on_success
     - changes: [ .ci-farms-disabled/* ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
 
 .austriancoder-farm-manual-rules:
@@ -227,7 +227,7 @@
     - exists: [ .ci-farms-disabled/austriancoder ]
       when: never
     - changes: [ .ci-farms-disabled/austriancoder ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
     - !reference [.austriancoder-farm-rules, rules]
 
@@ -236,10 +236,10 @@
     - exists: [ .ci-farms-disabled/vmware ]
       when: never
     - changes: [ .ci-farms-disabled/vmware ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: on_success
     - changes: [ .ci-farms-disabled/* ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
 
 .vmware-farm-manual-rules:
@@ -247,7 +247,7 @@
     - exists: [ .ci-farms-disabled/vmware ]
       when: never
     - changes: [ .ci-farms-disabled/vmware ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
     - !reference [.vmware-farm-rules, rules]
 
@@ -256,10 +256,10 @@
     - exists: [ .ci-farms-disabled/ondracka ]
       when: never
     - changes: [ .ci-farms-disabled/ondracka ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: on_success
     - changes: [ .ci-farms-disabled/* ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
 
 .ondracka-farm-manual-rules:
@@ -267,7 +267,7 @@
     - exists: [ .ci-farms-disabled/ondracka ]
       when: never
     - changes: [ .ci-farms-disabled/ondracka ]
-      if: '$CI_PIPELINE_SOURCE != "schedule"'
+      if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       when: never
     - !reference [.ondracka-farm-rules, rules]
 
@@ -276,10 +276,10 @@
   rules:
     - exists: [ .ci-farms-disabled/pengutronix ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE != "schedule"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       changes: [ .ci-farms-disabled/pengutronix ]
       when: on_success
-    - if: '$CI_PIPELINE_SOURCE != "schedule"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       changes: [ .ci-farms-disabled/* ]
       when: never
 
@@ -287,7 +287,7 @@
   rules:
     - exists: [ .ci-farms-disabled/pengutronix ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE != "schedule"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE != "schedule"'
       changes: [ .ci-farms-disabled/pengutronix ]
       when: never
     - !reference [.pengutronix-farm-rules, rules]
@@ -314,52 +314,52 @@
     # because if there are more than one disabled farm and we only re-enable
     # one, the exits(.ci-farms-disabled/*) would match and what should be
     # a farm re-enable pipeline will be detected as a farm disable pipeline.
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/microsoft ]
       exists: [ .ci-farms-disabled/microsoft ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/collabora ]
       exists: [ .ci-farms-disabled/collabora ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/igalia ]
       exists: [ .ci-farms-disabled/igalia ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/lima ]
       exists: [ .ci-farms-disabled/lima ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/anholt ]
       exists: [ .ci-farms-disabled/anholt ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/valve-mupuf ]
       exists: [ .ci-farms-disabled/valve-mupuf ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/valve-kws ]
       exists: [ .ci-farms-disabled/valve-kws ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/austriancoder ]
       exists: [ .ci-farms-disabled/austriancoder ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/ondracka ]
       exists: [ .ci-farms-disabled/ondracka ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/vmware ]
       exists: [ .ci-farms-disabled/vmware ]
       when: never
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"'
       changes: [ .ci-farms-disabled/pengutronix ]
       exists: [ .ci-farms-disabled/pengutronix ]
       when: never
     # Any other change to ci-farms/* means some farm is getting re-enabled.
     # Run jobs in Marge pipelines (and let it fallback to manual otherwise)
-    - if: '$CI_PIPELINE_SOURCE == "merge_request_event" && $GITLAB_USER_LOGIN == "marge-bot"'
+    - if: '$ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event" && $GITLAB_USER_LOGIN == "marge-bot"'
       changes: [ .ci-farms/* ]
       when: on_success

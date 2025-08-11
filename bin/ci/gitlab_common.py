@@ -15,6 +15,8 @@ import time
 from functools import cache
 from pathlib import Path
 
+import requests
+
 GITLAB_URL = "https://gitlab.freedesktop.org"
 TOKEN_DIR = Path(os.environ.get("XDG_CONFIG_HOME", "")
                  if os.environ.get("XDG_CONFIG_HOME", None)
@@ -176,4 +178,43 @@ def wait_for_pipeline(projects, sha: str, timeout=None):
         if timeout and time.time() - start_time > timeout:
             print(" not found", flush=True)
             return (None, None)
+        time.sleep(1)
+
+
+def wait_for_child_pipeline_if_exists(project, pipeline, name, timeout=None):
+    """await until child pipeline appears in Gitlab"""
+    print(f"⏲ waiting for the child pipeline for '{name}' to appear...", end="")
+    start_time = time.time()
+
+    def get_bridge_by_name(pipeline, name):
+        for bridge in pipeline.bridges.list(get_all=True):
+            if bridge.name == name:
+                return bridge
+
+    if get_bridge_by_name(pipeline, name) is None:
+        return pipeline
+
+    while True:
+        bridge = get_bridge_by_name(pipeline, name)
+
+        # Manual HTTP request needed because the API is half-broken
+        # bridge.play() doesn't exist
+        # project.jobs.get(bridge.id) returns a 404
+        # pipeline.jobs.list(get_all=True) is empty
+        # [job for job in project.jobs.list(get_all=True) if job.name == name] is empty
+        requests.post(
+            f"{project._links['self']}/jobs/{bridge.id}/play",
+            headers={
+                "PRIVATE-TOKEN": project.manager.gitlab.private_token,
+            },
+        )
+
+        if bridge.downstream_pipeline is not None:
+            print("", flush=True)
+            return project.pipelines.get(bridge.downstream_pipeline["id"])
+
+        print("", end=".", flush=True)
+        if timeout and time.time() - start_time > timeout:
+            print(" not found", flush=True)
+            return None
         time.sleep(1)

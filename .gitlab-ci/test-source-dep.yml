@@ -4,7 +4,7 @@
 # Rule to filter for only scheduled pipelines.
 .scheduled_pipeline-rules:
   rules:
-    - if: &is-scheduled-pipeline '$CI_PIPELINE_SOURCE == "schedule"'
+    - if: &is-scheduled-pipeline '$ORIGINAL_CI_PIPELINE_SOURCE == "schedule"'
       when: on_success
 
 # Override of the `default: retry:` settings, which automatically retries jobs
@@ -79,7 +79,7 @@
     # run, otherwise she'll wait until her timeout.  The exception is
     # performance jobs, see below.
     - if: '($GITLAB_USER_LOGIN == "marge-bot" &&
-           $CI_PIPELINE_SOURCE == "merge_request_event" &&
+           $ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event" &&
            $CI_JOB_NAME !~ "/performance$/")'
       when: never
     - !reference [.scheduled_pipeline-rules, rules]
@@ -211,7 +211,7 @@
     - !reference [.never-post-merge-rules, rules]
     - !reference [.no_scheduled_pipelines-rules, rules]
     # pre-merge: must succeed if changing Rust, skip if not
-    - if: &is-merge-attempt $GITLAB_USER_LOGIN == "marge-bot" && $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: &is-merge-attempt $GITLAB_USER_LOGIN == "marge-bot" && $ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"
       changes: &rustfmt_files
         - .gitlab-ci.yml
         - .gitlab-ci/**/*
@@ -220,7 +220,7 @@
       allow_failure: false
     - if: *is-merge-attempt
       when: never
-    - if: &is-merge-request $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: &is-merge-request $ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         *rustfmt_files
       when: manual
@@ -241,7 +241,7 @@
   rules:
     - !reference [.never-post-merge-rules, rules]
     - !reference [.no_scheduled_pipelines-rules, rules]
-    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $ORIGINAL_CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
         - .mr-label-maker.yml
       when: on_success
