@@ -9,10 +9,11 @@ use crate::core::kernel::*;
 use crate::core::platform::Platform;
 use crate::impl_cl_type_trait;
 
-use mesa_rust::compiler::clc::spirv::SPIRVBin;
+use mesa_rust::compiler::clc::spirv::{SPIRVBin, SPIRVKernelArg};
 use mesa_rust::compiler::clc::*;
 use mesa_rust::compiler::nir::*;
 use mesa_rust::util::disk_cache::*;
+use mesa_rust::util::queue::{JobResult, Queue};
 use mesa_rust_gen::*;
 use rusticl_llvm_gen::*;
 use rusticl_opencl_gen::*;
@@ -95,8 +96,10 @@ impl_cl_type_trait!(cl_program, Program, CL_INVALID_PROGRAM);
 
 pub struct ProgramBuild {
     pub builds_by_device: HashMap<&'static Device, DeviceProgramBuild>,
-    pub built_kernels_by_device: HashMap<&'static Device, HashMap<String, Arc<NirKernelBuilds>>>,
-    pub kernel_info: HashMap<String, Arc<KernelInfo>>,
+    pub results_by_kernel: HashMap<
+        String,
+        Arc<JobResult<HashMap<&'static Device, (Arc<KernelInfo>, Arc<NirKernelBuilds>)>>>,
+    >,
     spec_constants: HashMap<u32, nir_const_value>,
     kernels: Vec<String>,
 }
@@ -106,7 +109,7 @@ impl ProgramBuild {
         self.dev_build(dev).spirv.as_ref().map(|s| s.args(kernel))
     }
 
-    fn rebuild_kernels(&mut self, devs: &[&'static Device], is_src: bool) {
+    fn rebuild_kernels(&mut self, queue: &Queue, devs: &[&'static Device], is_src: bool) {
         let mut kernels: Vec<_> = self
             .builds_by_device
             .values()
@@ -119,6 +122,13 @@ impl ProgramBuild {
 
         self.kernels = kernels;
 
+        let bins_by_device: HashMap<_, _> = devs
+            .iter()
+            .filter_map(|&device| Some((device, self.builds_by_device.get(device)?)))
+            .filter(|&(_, build)| build.is_success())
+            .map(|(device, build)| (device, build.spirv.as_ref().unwrap().clone()))
+            .collect();
+
         for kernel_name in &self.kernels {
             let kernel_args: HashSet<_> = devs
                 .iter()
@@ -126,49 +136,17 @@ impl ProgramBuild {
                 .collect();
 
             let args = kernel_args.into_iter().next().unwrap();
-            let mut kernel_info_set = HashSet::new();
 
-            // TODO: we could run this in parallel?
-            for dev in devs {
-                let Some(build) = self.builds_by_device.get_mut(dev) else {
-                    continue;
-                };
+            let fenced_result = queue.add_job_with_result(create_build_kernel_closure(
+                kernel_name.clone(),
+                args,
+                is_src,
+                bins_by_device.clone(),
+                self.spec_constants.clone(),
+            ));
 
-                if !build.is_success() {
-                    continue;
-                }
-
-                let build_result = convert_spirv_to_nir(
-                    &build.spirv.as_ref().unwrap(),
-                    kernel_name,
-                    &args,
-                    &self.spec_constants,
-                    dev,
-                );
-                kernel_info_set.insert(build_result.kernel_info);
-
-                if !self.built_kernels_by_device.contains_key(dev) {
-                    self.built_kernels_by_device.insert(dev, HashMap::new());
-                }
-
-                self.built_kernels_by_device.get_mut(dev).unwrap().insert(
-                    kernel_name.clone(),
-                    Arc::new(build_result.nir_kernel_builds),
-                );
-            }
-
-            // we want the same (internal) args for every compiled kernel, for now
-            assert_eq!(kernel_info_set.len(), 1);
-            let mut kernel_info = kernel_info_set.into_iter().next().unwrap();
-
-            // spec: For kernels not created from OpenCL C source and the clCreateProgramWithSource
-            // API call the string returned from this query [CL_KERNEL_ATTRIBUTES] will be empty.
-            if !is_src {
-                kernel_info.attributes_string = String::new();
-            }
-
-            self.kernel_info
-                .insert(kernel_name.clone(), Arc::new(kernel_info));
+            self.results_by_kernel
+                .insert(kernel_name.clone(), fenced_result);
         }
     }
 
@@ -186,6 +164,15 @@ impl ProgramBuild {
 
     pub fn has_successful_build(&self) -> bool {
         self.builds_by_device.values().any(|b| b.is_success())
+    }
+
+    pub fn has_unique_kernel_signatures(&self, kernel_name: &str) -> bool {
+        let build_result = self.results_by_kernel.get(kernel_name).unwrap();
+        let builds = build_result.wait_on_clone();
+
+        let kernel_info: HashSet<_> = builds.iter().map(|(_, build)| &build.0).collect();
+
+        kernel_info.len() == 1
     }
 }
 
@@ -314,10 +301,9 @@ impl Program {
             base: CLObjectBase::new(RusticlTypes::Program),
             build: Mutex::new(ProgramBuild {
                 builds_by_device: Self::create_default_builds(&context.devs),
-                built_kernels_by_device: HashMap::new(),
+                results_by_kernel: HashMap::new(),
                 spec_constants: HashMap::new(),
                 kernels: Vec::new(),
-                kernel_info: HashMap::new(),
             }),
             devs: context.devs.to_vec(),
             context: context,
@@ -420,12 +406,11 @@ impl Program {
 
         let mut build = ProgramBuild {
             builds_by_device: builds,
-            built_kernels_by_device: HashMap::new(),
+            results_by_kernel: HashMap::new(),
             spec_constants: HashMap::new(),
             kernels: Vec::new(),
-            kernel_info: HashMap::new(),
         };
-        build.rebuild_kernels(&devs, false);
+        build.rebuild_kernels(&context.worker_queue, &devs, false);
 
         Ok(Arc::new(Self {
             base: CLObjectBase::new(RusticlTypes::Program),
@@ -445,10 +430,9 @@ impl Program {
             src: ProgramSourceType::Il(SPIRVBin::from_bin(spirv)),
             build: Mutex::new(ProgramBuild {
                 builds_by_device: builds,
-                built_kernels_by_device: HashMap::new(),
+                results_by_kernel: HashMap::new(),
                 spec_constants: HashMap::new(),
                 kernels: Vec::new(),
-                kernel_info: HashMap::new(),
             }),
         })
     }
@@ -538,17 +522,8 @@ impl Program {
         Ok(())
     }
 
-    // TODO: at the moment we do not support compiling programs with different signatures across
-    // devices. If we do in the future, this needs to be properly implemented.
-    pub fn has_unique_kernel_signatures(&self, _kernel_name: &str) -> bool {
-        true
-    }
-
     pub fn active_kernels(&self) -> bool {
-        self.build_info()
-            .kernel_info
-            .values()
-            .any(|k| Arc::strong_count(k) > 1)
+        false
     }
 
     pub fn build(
@@ -744,10 +719,9 @@ impl Program {
 
         let build = ProgramBuild {
             builds_by_device,
-            built_kernels_by_device: HashMap::new(),
+            results_by_kernel: HashMap::new(),
             spec_constants: HashMap::new(),
             kernels: Vec::new(),
-            kernel_info: HashMap::new(),
         };
 
         let program = Arc::new(Self {
@@ -953,7 +927,7 @@ fn create_build_closure(
             Program::do_link(device_build, &spirvs, is_lib, None);
         }
 
-        build_info.rebuild_kernels(&devices, program.is_src());
+        build_info.rebuild_kernels(&program.context.worker_queue, &devices, program.is_src());
 
         // The callback must be called after we've dropped any mutex locks we're
         // holding.
@@ -1029,7 +1003,7 @@ fn create_link_closure(
         }
 
         // Pre build nir kernels
-        build_info.rebuild_kernels(&devices, false);
+        build_info.rebuild_kernels(&program.context.worker_queue, &devices, false);
 
         // The callback must be called after we've dropped any mutex locks we're
         // holding.
@@ -1040,5 +1014,38 @@ fn create_link_closure(
         }
 
         debug_logging(&program, &devices);
+    }
+}
+
+fn create_build_kernel_closure(
+    kernel_name: String,
+    args: Vec<SPIRVKernelArg>,
+    is_src: bool,
+    bins_by_device: HashMap<&'static Device, Arc<SPIRVBin>>,
+    spec_constants: HashMap<u32, nir_const_value>,
+) -> impl FnMut() -> HashMap<&'static Device, (Arc<KernelInfo>, Arc<NirKernelBuilds>)>
+       + Send
+       + Sync
+       + 'static {
+    move || {
+        let result = bins_by_device
+            .iter()
+            .map(|(&device, bin)| {
+                let SPIRVToNirResult {
+                    mut kernel_info,
+                    nir_kernel_builds,
+                } = convert_spirv_to_nir(bin, &kernel_name, &args, &spec_constants, device);
+
+                // spec: For kernels not created from OpenCL C source and the clCreateProgramWithSource
+                // API call the string returned from this query [CL_KERNEL_ATTRIBUTES] will be empty.
+                if !is_src {
+                    kernel_info.attributes_string = String::new();
+                }
+
+                (device, (Arc::new(kernel_info), Arc::new(nir_kernel_builds)))
+            })
+            .collect();
+
+        result
     }
 }

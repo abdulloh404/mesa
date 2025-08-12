@@ -1378,19 +1378,19 @@ impl<'a> KernelExecBuilder<'a> {
 
 impl Kernel {
     pub fn new(name: String, prog: Arc<Program>, prog_build: &ProgramBuild) -> Arc<Kernel> {
-        let kernel_info = Arc::clone(prog_build.kernel_info.get(&name).unwrap());
-        let builds = prog_build
-            .built_kernels_by_device
-            .iter()
-            .filter_map(|(&dev, b)| {
-                b.get(&name).map(|k| {
-                    // Force initialization of the compute_state_object_info.
-                    // This is delayed to prevent stalling the build queue
-                    // while waiting on external processes.
-                    k.calculate_compute_state_info(dev);
+        let build_result = prog_build.results_by_kernel.get(&name).unwrap();
+        let builds = build_result.wait_on_clone();
 
-                    (dev, Arc::clone(k))
-                })
+        let kernel_info = Arc::clone(&builds.iter().next().unwrap().1 .0);
+        let builds = builds
+            .iter()
+            .map(|(&device, (_, build))| {
+                // Force initialization of the compute_state_object_info.
+                // This is delayed to prevent stalling the build queue
+                // while waiting on external processes.
+                build.calculate_compute_state_info(device);
+
+                (device, Arc::clone(&build))
             })
             .collect();
 
@@ -1402,8 +1402,8 @@ impl Kernel {
             values: Mutex::new(values),
             bdas: Mutex::new(Vec::new()),
             svms: Mutex::new(HashSet::new()),
-            builds: builds,
-            kernel_info: kernel_info,
+            builds,
+            kernel_info,
         })
     }
 
