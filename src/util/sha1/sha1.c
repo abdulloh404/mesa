@@ -325,23 +325,24 @@ SHA1Update(SHA1_CTX *context, const uint8_t *data, size_t len)
    context->count += (len << 3);
 
    size_t i = 0;
-   if (__builtin_expect(j + len > 63, 0)) {
+   /* Check if buffer + new data exceeds 64 bytes */
+   if (j + len > 63) {
+      /* Fill buffer and process one block of 64 bytes */
       (void)memcpy(&context->buffer[j], data, (i = 64-j));
-      if (
 #if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && (__SHA__) && \
    (UTIL_ARCH_LITTLE_ENDIAN)
-         cpu_caps->has_sha_extn ?
-         (SHA1Transform_x86(context->state, context->buffer),0) :
+      if (likely(cpu_caps->has_sha_extn))
+         SHA1Transform_x86(context->state, context->buffer);
+      else
 #endif
-         (SHA1Transform(context->state, context->buffer),0)
-      ) {
-      }
+         SHA1Transform(context->state, context->buffer);
 
-      /* len >= i is guaranteed because we're in the branch where j+len>63 */
+      /* Processes remaining each 64 byte chunk directly from data */
       for ( ; i + 63 < len; i += 64) {
+         assume(len >= 64);
 #if (DETECT_ARCH_X86 || DETECT_ARCH_X86_64) && (__SHA__) && \
    (UTIL_ARCH_LITTLE_ENDIAN)
-         if (__builtin_expect(cpu_caps->has_sha_extn,1))
+         if (likely(cpu_caps->has_sha_extn))
             SHA1Transform_x86(context->state, data + i);
          else
 #endif
@@ -349,6 +350,7 @@ SHA1Update(SHA1_CTX *context, const uint8_t *data, size_t len)
       }
       j = 0;
    }
+   /* Copy any remaining bytes < 64 to the buffer for future processing */
    (void)memcpy(&context->buffer[j], data + i, len - i);
 }
 
