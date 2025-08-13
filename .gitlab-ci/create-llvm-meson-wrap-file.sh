@@ -29,6 +29,13 @@ _search = join_paths('$LLVM_INSTALL_PREFIX', 'lib')
 
 foreach d: [
   'libLLVMAggressiveInstCombine',
+  'libLLVMAMDGPUAsmParser',
+  'libLLVMAMDGPUCodeGen',
+  'libLLVMAMDGPUDesc',
+  'libLLVMAMDGPUDisassembler',
+  'libLLVMAMDGPUInfo',
+  'libLLVMAMDGPUTargetMCA',
+  'libLLVMAMDGPUUtils',
   'libLLVMAnalysis',
   'libLLVMAsmParser',
   'libLLVMAsmPrinter',
