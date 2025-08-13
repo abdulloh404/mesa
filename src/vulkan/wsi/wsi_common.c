@@ -1500,18 +1500,35 @@ wsi_common_queue_present(const struct wsi_device *wsi,
       struct wsi_memory_signal_submit_info mem_signal;
       bool has_signal_dma_buf = false;
       bool explicit_sync = swapchain->image_info.explicit_sync;
+      VkSemaphore explicit_semaphores[2];
+      uint64_t explicit_timeline_values[2];
       if (explicit_sync) {
+         uint32_t n_semaphores = 0;
+
          /* We will signal this acquire value ourselves when GPU work is done. */
          image->explicit_sync[WSI_ES_ACQUIRE].timeline++;
          /* The compositor will signal this value when it is done with the image. */
          image->explicit_sync[WSI_ES_RELEASE].timeline++;
 
-         timeline_submit_info.signalSemaphoreValueCount = 1;
-         timeline_submit_info.pSignalSemaphoreValues = &image->explicit_sync[WSI_ES_ACQUIRE].timeline;
+         explicit_semaphores[n_semaphores] = image->explicit_sync[WSI_ES_ACQUIRE].semaphore;
+         explicit_timeline_values[n_semaphores] = image->explicit_sync[WSI_ES_ACQUIRE].timeline;
+         n_semaphores++;
+
+         /* Also immediately signal the release for headless, there is no
+          * compositor.
+          */
+         if (swapchain->is_headless) {
+            explicit_semaphores[n_semaphores] = image->explicit_sync[WSI_ES_RELEASE].semaphore;
+            explicit_timeline_values[n_semaphores] = image->explicit_sync[WSI_ES_RELEASE].timeline;
+            n_semaphores++;
+         }
 
          assert(submit_info.signalSemaphoreCount == 0);
-         submit_info.signalSemaphoreCount = 1;
-         submit_info.pSignalSemaphores = &image->explicit_sync[WSI_ES_ACQUIRE].semaphore;
+
+         submit_info.signalSemaphoreCount = n_semaphores;
+         submit_info.pSignalSemaphores = explicit_semaphores;
+         timeline_submit_info.signalSemaphoreValueCount = n_semaphores;
+         timeline_submit_info.pSignalSemaphoreValues = explicit_timeline_values;
          __vk_append_struct(&submit_info, &timeline_submit_info);
       } else {
 #ifdef HAVE_LIBDRM
