@@ -38,6 +38,7 @@ PLATFORM_SYMBOLS = [
     '__cxa_rethrow',
     '__cxa_rethrow_primary_exception',
     '__cxa_terminate_handler',
+    '__cxa_thread_atexit_impl',
     '__cxa_throw',
     '__cxa_uncaught_exception',
     '__cxa_uncaught_exceptions',
