@@ -105,7 +105,6 @@
   variables:
     S3_ARTIFACT_NAME: "mesa-x86_64-asan-debugoptimized"
     DEQP_FORCE_ASAN: 1
-    VKD3D_FORCE_ASAN: 1
   needs:
     - job: debian/x86_64_test-vk
       artifacts: false

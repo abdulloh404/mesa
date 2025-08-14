@@ -439,10 +439,10 @@ a750-opencl-cts-quick:
 
 a750-vk:
   extends:
-    - .test-vkd3d-proton # must come before other extends, since we don't want its HWCI_TEST_SCRIPT
     - .ci-tron-arm64-test-vk
     - .a750-kws
     - .valve-turnip-rules
+    - .test-vkd3d-proton
   parallel: 3
   timeout: 18m  # base runtime is 11 minutes, 9.5 min of testing
   variables:
