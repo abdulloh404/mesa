@@ -2,3 +2,6 @@
 # https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16182
 dEQP-VK.wsi.display.create_display_mode,Fail
 dEQP-VK.wsi.display_control.swapchain_counter,Crash
+
+vkd3d-test_compute_queue_depth_stencil_msaa,Fail
+vkd3d-test_copy_queue_depth_stencil_msaa,Fail

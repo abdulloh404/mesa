@@ -432,6 +432,7 @@ radv-raven-vkd3d:
     - .radv-raven-test:x86_64
     - .lava-hp-x360-14a-cb0001xx-zork:x86_64
   variables:
+    DEQP_SUITE: radv-vkd3d
     GPU_VERSION: radv-raven
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -444,6 +445,7 @@ radv-tahiti-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -456,6 +458,7 @@ radv-hawaii-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -468,6 +471,7 @@ radv-polaris10-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -480,6 +484,7 @@ radv-vega10-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -492,6 +497,7 @@ radv-renoir-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -504,6 +510,7 @@ radv-navi10-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -516,6 +523,7 @@ radv-navi21-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -528,6 +536,7 @@ radv-vangogh-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 15m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 13
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -540,6 +549,7 @@ radv-raphael-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -552,6 +562,7 @@ radv-navi31-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -564,6 +575,7 @@ radv-gfx1201-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -576,4 +588,5 @@ radv-gfx1201-vkd3d-asan:
     - .radv-valve-manual-rules
   timeout: 12m
   variables:
+    DEQP_SUITE: radv-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10

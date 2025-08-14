@@ -2,3 +2,6 @@
 # skipping them is definitely more reliable. Try to not skip them at some
 # point.
 dEQP-VK.wsi.*
+
+# About 30% chance of timing out
+vkd3d-test_stress_suballocation_multithread

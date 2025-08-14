@@ -1,3 +1,6 @@
 # Most of it fails, some of it slightly flaky.  Needs to be debugged.
 dEQP-VK.image.swapchain_mutable.direct.*
 dEQP-VK.wsi.direct.*
+
+# These vkd3d-proton tests are skipped because they trigger GPU hangs.
+vkd3d-test_undefined_descriptor_heap_mismatch_types

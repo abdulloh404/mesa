@@ -1,2 +1,11 @@
 dEQP-VK.wsi.direct.colorspace.basic,Fail
 dEQP-VK.wsi.direct.colorspace.hdr,Fail
+
+vkd3d-test_compute_queue_depth_stencil_msaa,Fail
+vkd3d-test_copy_queue_depth_stencil_msaa,Fail
+vkd3d-test_query_heap_cpu_resolve_timestamp,Fail
+
+# SIGABRT before any test output, likely a memory allocation failure
+# missing a check, either in mesa or in the test
+vkd3d-test_committed_non_zeroed_behavior_stress,Crash
+vkd3d-test_heap_non_zeroed_behavior_stress,Crash

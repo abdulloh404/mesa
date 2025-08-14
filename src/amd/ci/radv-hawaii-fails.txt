@@ -15,3 +15,8 @@ dEQP-VK.api.copy_and_blit.core.use_after_copy.d32_sfloat_s8_uint.general.64x64x2
 # https://gitlab.freedesktop.org/mesa/mesa/-/work_items/16182
 dEQP-VK.wsi.display.create_display_mode,Fail
 dEQP-VK.wsi.display_control.swapchain_counter,Crash
+
+vkd3d-test_custom_border_color_srgb,Fail
+vkd3d-test_compute_queue_depth_stencil_msaa,Fail
+vkd3d-test_copy_queue_depth_stencil_msaa,Fail
+vkd3d-test_sm67_integer_sampling,Fail

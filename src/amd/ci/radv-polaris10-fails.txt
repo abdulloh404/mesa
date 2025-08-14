@@ -3,3 +3,10 @@ dEQP-VK.video.synchronization.decode_h264.basic.event.device_set_reset,Fail
 dEQP-VK.video.synchronization.decode_h265.basic.event.device_set_reset,Fail
 dEQP-VK.video.synchronization2.decode_h264.basic.event.device_set_reset,Fail
 dEQP-VK.video.synchronization2.decode_h265.basic.event.device_set_reset,Fail
+
+# Hardware bugs with sampler reduction and border color + stencil bug
+vkd3d-test_sm67_integer_sampling,Fail
+
+vkd3d-test_custom_border_color_srgb,Fail
+vkd3d-test_compute_queue_depth_stencil_msaa,Fail
+vkd3d-test_copy_queue_depth_stencil_msaa,Fail

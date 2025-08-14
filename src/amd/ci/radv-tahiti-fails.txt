@@ -10,3 +10,7 @@ dEQP-VK.wsi.display.get_display_plane_supported_displays,Fail
 dEQP-VK.wsi.display.get_display_properties,Fail
 dEQP-VK.wsi.display.get_display_properties2,Fail
 dEQP-VK.wsi.display.surface_counters,Fail
+
+vkd3d-test_byte_buffer_addressing_wrap,Fail
+vkd3d-test_custom_border_color_srgb,Fail
+vkd3d-test_structured_buffer_addressing_wrap,Fail
