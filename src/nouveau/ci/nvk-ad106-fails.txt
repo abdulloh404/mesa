@@ -3705,3 +3705,29 @@ dEQP-VK.pipeline.shader_object_unlinked_spirv.multisample.misc.dynamic_rendering
 dEQP-VK.pipeline.shader_object_unlinked_spirv.multisample.misc.dynamic_rendering.emulate_msrtss.r8g8b8a8_unorm_r16g16b16a16_sfloat_r32g32b32a32_uint_s8_uint_2x,Fail
 dEQP-VK.pipeline.shader_object_unlinked_spirv.multisample.misc.dynamic_rendering.emulate_msrtss.r8g8b8a8_unorm_r16g16b16a16_sfloat_r32g32b32a32_uint_s8_uint_4x,Fail
 dEQP-VK.wsi.direct.surface.query_capabilities2_extended_flags,Fail
+
+# With 32-bit handles, we only have 12-bit to fit the sampler index so this will break after 4096 border colors.
+# We should start using 64-bit handles to fix this.
+vkd3d-test_custom_border_color_limits,Fail
+vkd3d-test_custom_border_color_limits_compute,Fail
+
+# d3d12: ../src/nouveau/vulkan/nvk_edb_bview_cache.c:221: nvk_edb_bview_cache_get_descriptor: Assertion `offset_B % el_size_B == 0' failed.
+vkd3d-test_buffers_oob_behavior_vectorized_structured_16bit,Crash
+
+# d3d12: ../src/nouveau/vulkan/nvk_edb_bview_cache.c:204: nvk_edb_bview_cache_get_descriptor: Assertion `size_B <= view_stride_B(format)' failed.
+vkd3d-test_large_buffer_descriptors,Crash
+
+# d3d12: ../src/nouveau/vulkan/nvk_descriptor_types.h:210: nvk_ssbo_descriptor: Assertion `addr_range.address % min_ssbo_alignment == 0' failed.
+vkd3d-test_large_texel_buffer_view,Crash
+
+vkd3d-test_open_heap_from_address,Fail
+vkd3d-test_structured_buffer_addressing_wrap,Fail
+vkd3d-test_r16_texel_buffer_atomic,Crash
+
+# d3d12: ../src/nouveau/vulkan/nvk_descriptor_types.h:161: nvk_ubo_descriptor: Assertion `addr_range.address % min_cbuf_alignment == 0' failed.
+vkd3d-test_misaligned_root_desc_dxbc,Crash
+vkd3d-test_misaligned_root_desc_dxil,Crash
+
+# NVIDIA hardware isn't conformant with D3D11.3 16.8.2
+# Upstream vkd3d-proton skips the non conformant cases for NVK now.
+vkd3d-test_stress_fallback_render_target_allocation_device,Fail

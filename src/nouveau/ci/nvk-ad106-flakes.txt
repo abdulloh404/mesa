@@ -48,3 +48,8 @@ dEQP-VK.wsi.display.get_display_plane_supported_displays
 dEQP-VK.wsi.display.get_display_properties
 dEQP-VK.wsi.display.get_display_properties2
 dEQP-VK.wsi.display.surface_counters
+
+# about 2% of the time
+# test_bindless_uav_counter_sm51:1242: Test failed: Readback value for buffer iteration 0 is: 0
+# test_bindless_uav_counter_sm51:1246: Test failed: Readback value for buffer counter iteration 0 is: 0
+vkd3d-test_bindless_uav_counter_sm51
