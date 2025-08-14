@@ -18,9 +18,6 @@
         - src/amd/ci/$GALLIUM_DRIVER-skips.txt
         - src/amd/ci/$DRIVER_NAME-skips.txt
         - src/amd/ci/$PIGLIT_TRACES_FILE
-        - src/amd/ci/$GPU_VERSION-vkd3d-fails.txt
-        - src/amd/ci/$GPU_VERSION-vkd3d-flakes.txt
-        - src/amd/ci/$GPU_VERSION-vkd3d-skips.txt
         - src/amd/common/**/*
         - src/amd/common/nir/**/*
         - src/amd/compiler/**/*
@@ -375,6 +372,8 @@
   extends:
     - .ci-tron-test-radv-vk
     - .test-vkd3d-proton
+  variables:
+    DEQP_SUITE: radv-vkd3d
 
 
 .tahiti-test-valve:

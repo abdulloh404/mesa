@@ -371,6 +371,7 @@ radv-raven-vkd3d:
     - .radv-raven-test:x86_64
     - .lava-hp-x360-14a-cb0001xx-zork:x86_64
   variables:
+    DEQP_SUITE: radv-vkd3d
     GPU_VERSION: radv-raven
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
