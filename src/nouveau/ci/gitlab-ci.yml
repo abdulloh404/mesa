@@ -31,6 +31,7 @@ nvk-ga106-vkd3d-valve:
     - .test-vkd3d-proton
   timeout: 15m
   variables:
+    DEQP_SUITE: nvk-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10  # usual run time: 5.5min
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
@@ -44,6 +45,7 @@ nvk-ad106-vkd3d-valve:
     - .test-vkd3d-proton
   timeout: 15m
   variables:
+    DEQP_SUITE: nvk-vkd3d
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 10  # usual run time: 5.5min
     # Random tests fail/crash when trying to run them in parallel
     FDO_CI_CONCURRENT: 1
