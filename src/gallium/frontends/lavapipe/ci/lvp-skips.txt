@@ -133,3 +133,13 @@ dEQP-VK.compute.shader_object_spirv.cooperative_matrix.khr_r.subgroupscope.space
 dEQP-VK.compute.shader_object_spirv.cooperative_matrix.khr_r.subgroupscope.tensorlayout1d.float16_float16.buffer.rowmajor.tensorlayout
 dEQP-VK.memory.pageable_allocation.basic.percent_1.reverse.count_12
 dEQP-VK.ray_tracing_pipeline.large_shader_set.gpu.4096
+
+#flaky
+vkd3d-test_read_subresource_rt
+
+# Timing out
+vkd3d-test_execute_indirect_state_predication
+vkd3d-test_concurrent_signal_stress
+vkd3d-test_fence_pending_signal_cpu_rewind_plain
+vkd3d-test_raytracing_huge_dispatch
+vkd3d-test_unused_attachments_mix_and_match

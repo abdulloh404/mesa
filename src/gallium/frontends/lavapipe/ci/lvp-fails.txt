@@ -885,3 +885,31 @@ dEQP-VK.info.device_memory_budget_multi_instance,Fail
 dEQP-VK.multiview.multisample_resolve.no_queries.5_10_5_10,Crash
 dEQP-VK.multiview.renderpass2.multisample_resolve.no_queries.1_2_4_8,Crash
 dEQP-VK.multiview.renderpass2.multisample_resolve.no_queries.8_1_1_8,Crash
+
+# The tests assumes a dubgroup size >= 16
+vkd3d-test_shader_waveop_maximal_convergence,Fail
+
+# The test expect lod=0.5 to load level 1 with nearest sampling
+vkd3d-test_sample_instructions,Fail
+
+vkd3d-test_sampler_rounding,Fail
+
+vkd3d-test_null_descriptor_resinfo_dxbc,Fail
+vkd3d-test_null_descriptor_resinfo_dxil,Fail
+
+vkd3d-test_undefined_structured_raw_alias_dxbc,Fail
+vkd3d-test_undefined_structured_raw_alias_dxil,Fail
+
+vkd3d-test_copy_subresource_depth_stencil_batch,Fail
+vkd3d-test_uav_clear_exhaustive_descriptors,Crash
+
+vkd3d-test_misc_agility_sdk_feature_checks,Fail
+vkd3d-test_query_heap_cpu_resolve_timestamp,Fail
+vkd3d-test_structured_buffer_addressing_wrap,Fail
+vkd3d-test_clear_unordered_access_view_buffer,Fail
+vkd3d-test_conservative_ssbo_vectorization_dxbc_heap_desc,Fail
+vkd3d-test_conservative_ssbo_vectorization_dxil_heap_desc,Fail
+vkd3d-test_fp16_rounding_behavior_legacy,Fail
+vkd3d-test_r16_texel_buffer_atomic,Fail
+vkd3d-test_suballocate_va_alignment,Fail
+vkd3d-test_raytracing_local_rs_static_sampler_collection,Fail
