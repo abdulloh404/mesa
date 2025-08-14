@@ -23,3 +23,7 @@ dEQP-VK.video.encode.h265.resources_without_profiles
 dEQP-VK.sparse_resources.buffer.ssbo.sparse_residency.non_resident_buffer_strict_copy_src_alloc_partial_16777216
 
 dEQP-VK.wsi.display.create_display_mode
+
+# killed before giving any output, happened only 2 times
+# exit status: signal: 9 (SIGKILL)
+vkd3d-test_large_buffer_descriptors
