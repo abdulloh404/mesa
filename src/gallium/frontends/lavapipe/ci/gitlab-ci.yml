@@ -47,13 +47,14 @@ lavapipe-vkcts-asan-full:
 
 lavapipe-vkd3d:
   extends:
+    - .deqp-test
     - .lavapipe-test
     - .lavapipe-rules
     - .test-vkd3d-proton
   timeout: 15m  # base runtime = 8m
   variables:
+    DEQP_SUITE: lvp-vkd3d
     GPU_VERSION: lvp
-  script: install/vkd3d-runner.sh
 
 # Disabled due to only running a single trace which was using old Wine.
 .lavapipe-traces:
