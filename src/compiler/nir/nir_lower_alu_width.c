@@ -498,6 +498,37 @@ nir_lower_alu_to_scalar(nir_shader *shader, nir_instr_filter_cb cb, const void *
    return nir_lower_alu_width(shader, cb ? scalar_cb : NULL, &data);
 }
 
+bool
+nir_optimized_lower_alu_to_scalar(nir_shader *shader, nir_instr_filter_cb cb, const void *data)
+{
+   bool any_progress = false;
+   bool progress;
+
+   NIR_PASS(any_progress, shader, nir_copy_prop);
+   NIR_PASS(any_progress, shader, nir_opt_constant_folding);
+   if (any_progress)
+      NIR_PASS(_, shader, nir_opt_dce);
+
+   do {
+      progress = false;
+
+      NIR_PASS(progress, shader,
+               nir_opt_algebraic_before_vector_to_scalar_lowering);
+
+      NIR_PASS(progress, shader, nir_opt_reassociate_vector_scalar_math);
+
+      /* Clean up any junk that the previous passes may have created. */
+      if (progress) {
+         NIR_PASS(_, shader, nir_copy_prop);
+         NIR_PASS(_, shader, nir_opt_dce);
+
+         any_progress = true;
+      }
+   } while (progress);
+
+   return nir_lower_alu_to_scalar(shader, cb, data) || any_progress;
+}
+
 static bool
 lower_alu_vec8_16_src(nir_builder *b, nir_alu_instr *alu, void *_data)
 {

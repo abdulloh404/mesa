@@ -1187,7 +1187,7 @@ bool nir_src_is_divergent(nir_src *src);
 
 /* Are all components the same, ie. .xxxx */
 static inline bool
-nir_is_same_comp_swizzle(uint8_t *swiz, unsigned nr_comp)
+nir_is_same_comp_swizzle(const uint8_t *swiz, unsigned nr_comp)
 {
    for (unsigned i = 1; i < nr_comp; i++)
       if (swiz[i] != swiz[0])
@@ -1197,7 +1197,7 @@ nir_is_same_comp_swizzle(uint8_t *swiz, unsigned nr_comp)
 
 /* Are all components sequential, ie. .yzw */
 static inline bool
-nir_is_sequential_comp_swizzle(uint8_t *swiz, unsigned nr_comp)
+nir_is_sequential_comp_swizzle(const uint8_t *swiz, unsigned nr_comp)
 {
    for (unsigned i = 1; i < nr_comp; i++)
       if (swiz[i] != (swiz[0] + i))
@@ -5393,6 +5393,7 @@ bool nir_scale_fdiv(nir_shader *shader);
 bool nir_lower_alu_to_scalar(nir_shader *shader, nir_instr_filter_cb cb, const void *data);
 bool nir_lower_alu_width(nir_shader *shader, nir_vectorize_cb cb, const void *data);
 bool nir_lower_alu_vec8_16_srcs(nir_shader *shader);
+bool nir_optimized_lower_alu_to_scalar(nir_shader *shader, nir_instr_filter_cb cb, const void *data);
 bool nir_lower_bool_to_bitsize(nir_shader *shader);
 bool nir_lower_bool_to_float(nir_shader *shader, bool has_fcsel_ne);
 bool nir_lower_bool_to_int32(nir_shader *shader);
@@ -6172,6 +6173,7 @@ bool nir_opt_access(nir_shader *shader, const nir_opt_access_options *options);
 bool nir_opt_algebraic(nir_shader *shader);
 bool nir_opt_algebraic_before_ffma(nir_shader *shader);
 bool nir_opt_algebraic_before_lower_int64(nir_shader *shader);
+bool nir_opt_algebraic_before_vector_to_scalar_lowering(nir_shader *shader);
 bool nir_opt_algebraic_late(nir_shader *shader);
 bool nir_opt_algebraic_distribute_src_mods(nir_shader *shader);
 bool nir_opt_algebraic_integer_promotion(nir_shader *shader);
@@ -6345,6 +6347,8 @@ bool nir_opt_reassociate(nir_shader *shader, nir_reassociate_options opts);
 bool nir_opt_reassociate_loop(nir_shader *shader, nir_reassociate_options opts);
 
 bool nir_opt_reassociate_bfi(nir_shader *shader);
+
+bool nir_opt_reassociate_vector_scalar_math(nir_shader *shader);
 
 bool nir_opt_rematerialize_compares(nir_shader *shader);
 

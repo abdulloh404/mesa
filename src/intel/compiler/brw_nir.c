@@ -1002,10 +1002,7 @@ brw_nir_optimize(nir_shader *nir,
       LOOP_OPT(nir_opt_ray_queries);
       LOOP_OPT(nir_opt_ray_query_ranges);
 
-      LOOP_OPT(nir_lower_alu_to_scalar, NULL, NULL);
-
-      LOOP_OPT(nir_copy_prop);
-
+      LOOP_OPT(nir_optimized_lower_alu_to_scalar, NULL, NULL);
       LOOP_OPT(nir_lower_phis_to_scalar, NULL, NULL);
 
       LOOP_OPT(nir_copy_prop);
@@ -1085,6 +1082,20 @@ brw_nir_optimize(nir_shader *nir,
       LOOP_OPT(nir_opt_undef);
       LOOP_OPT(nir_lower_pack);
    } while (progress);
+
+   if (OPT(nir_opt_reassociate, true)) {
+      NIR_PASS(_, nir, nir_opt_constant_folding);
+      NIR_PASS(_, nir, nir_copy_prop);
+      NIR_PASS(_, nir, nir_opt_cse);
+      NIR_PASS(_, nir, nir_opt_dce);
+   }
+
+   if (OPT(nir_opt_reassociate, false)) {
+      NIR_PASS(_, nir, nir_opt_constant_folding);
+      NIR_PASS(_, nir, nir_copy_prop);
+      NIR_PASS(_, nir, nir_opt_cse);
+      NIR_PASS(_, nir, nir_opt_dce);
+   }
 
    /* Workaround Gfxbench unused local sampler variable which will trigger an
     * assert in the opt_large_constants pass.
@@ -1271,7 +1282,7 @@ brw_preprocess_nir(const struct brw_compiler *compiler, nir_shader *nir,
 
    OPT(nir_lower_frexp);
 
-   OPT(nir_lower_alu_to_scalar, NULL, NULL);
+   OPT(nir_optimized_lower_alu_to_scalar, NULL, NULL);
 
    if (nir->info.stage == MESA_SHADER_GEOMETRY)
       OPT(nir_lower_gs_intrinsics, 0);
@@ -2131,7 +2142,7 @@ brw_postprocess_nir(nir_shader *nir, const struct brw_compiler *compiler,
       }
    }
 
-   OPT(nir_lower_alu_to_scalar, NULL, NULL);
+   OPT(nir_optimized_lower_alu_to_scalar, NULL, NULL);
 
    while (OPT(nir_opt_algebraic_distribute_src_mods)) {
       OPT(nir_opt_constant_folding);
