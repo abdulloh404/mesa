@@ -82,6 +82,18 @@ struct vk_physical_device {
     */
    struct vk_properties properties;
 
+   /** Supported CPU time domains */
+   uint32_t cpu_time_domain_count;
+   struct vk_time_domain {
+      VkTimeDomainKHR domain;
+
+      /** The sampling resolution for this time domain */
+      uint64_t resolution;
+   } cpu_time_domains[2];
+
+   /** The time domain to use for timestamp calibration */
+   VkTimeDomainKHR calibrate_time_domain;
+
    /** Physical-device-level dispatch table */
    struct vk_physical_device_dispatch_table dispatch_table;
 

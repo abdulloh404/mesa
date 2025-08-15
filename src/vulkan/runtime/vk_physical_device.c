@@ -24,8 +24,51 @@
 #include "vk_physical_device.h"
 
 #include "vk_common_entrypoints.h"
+#include "vk_cpu_time.h"
 #include "vk_device.h"
 #include "vk_util.h"
+
+static void
+vk_physical_device_init_cpu_time_domains(struct vk_physical_device *pdevice)
+{
+   VkResult result;
+
+   /* All supported CPU time domains, sorted by preference */
+   const VkTimeDomainKHR domains[] = {
+      VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR,
+      VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR,
+   };
+   STATIC_ASSERT(ARRAY_SIZE(domains) == ARRAY_SIZE(pdevice->cpu_time_domains));
+
+   pdevice->calibrate_time_domain = VK_TIME_DOMAIN_MAX_ENUM_KHR;
+
+   uint32_t td_count = 0;
+   for (uint32_t i = 0; i < ARRAY_SIZE(domains); i++) {
+      uint64_t resolution;
+      result = vk_get_cpu_time_resolution(domains[i], &resolution);
+      if (result != VK_SUCCESS)
+         continue;
+
+      /* Also make sure that we can get timestamps */
+      UNUSED uint64_t ts;
+      result = vk_get_cpu_timestamp(domains[i], &ts);
+      if (result != VK_SUCCESS)
+         continue;
+
+      assert(td_count < ARRAY_SIZE(pdevice->cpu_time_domains));
+      pdevice->cpu_time_domains[td_count++] = (struct vk_time_domain) {
+         .domain = domains[i],
+         .resolution = resolution,
+      };
+
+      /* Stash the first CPU domain we find.  This is the one we'll use for
+       * timestamp calibration.
+       */
+      if (pdevice->calibrate_time_domain == VK_TIME_DOMAIN_MAX_ENUM_KHR)
+         pdevice->calibrate_time_domain = domains[i];
+   }
+   pdevice->cpu_time_domain_count = td_count;
+}
 
 VkResult
 vk_physical_device_init(struct vk_physical_device *pdevice,
@@ -47,6 +90,8 @@ vk_physical_device_init(struct vk_physical_device *pdevice,
 
    if (properties != NULL)
       pdevice->properties = *properties;
+
+   vk_physical_device_init_cpu_time_domains(pdevice);
 
    pdevice->dispatch_table = *dispatch_table;
 
@@ -288,22 +333,15 @@ vk_common_GetPhysicalDeviceCalibrateableTimeDomainsKHR(
    VkPhysicalDevice physicalDevice, uint32_t *pTimeDomainCount,
    VkTimeDomainKHR *pTimeDomains)
 {
+   VK_FROM_HANDLE(vk_physical_device, pdevice, physicalDevice);
    VK_OUTARRAY_MAKE_TYPED(VkTimeDomainKHR, out, pTimeDomains, pTimeDomainCount);
 
    vk_outarray_append_typed(VkTimeDomainKHR, &out, p)
       *p = VK_TIME_DOMAIN_DEVICE_KHR;
 
-   const VkTimeDomainKHR host_time_domains[] = {
-      VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR,
-      VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR,
-   };
-   for (uint32_t i = 0; i < ARRAY_SIZE(host_time_domains); i++) {
-      const VkTimeDomainKHR domain = host_time_domains[i];
-      uint64_t ts;
-      if (vk_device_get_timestamp(NULL, domain, &ts) == VK_SUCCESS) {
-         vk_outarray_append_typed(VkTimeDomainKHR, &out, p)
-            *p = domain;
-      }
+   for (uint32_t i = 0; i < pdevice->cpu_time_domain_count; i++) {
+      vk_outarray_append_typed(VkTimeDomainKHR, &out, p)
+         *p = pdevice->cpu_time_domains[i].domain;
    }
 
    return vk_outarray_status(&out);

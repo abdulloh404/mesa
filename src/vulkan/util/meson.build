@@ -68,6 +68,7 @@ vk_synchronization_helpers_gen = files('vk_synchronization_helpers_gen.py')
 
 files_vulkan_util = files(
   'vk_alloc.c',
+  'vk_cpu_time.c',
   'vk_format.c',
   'vk_util.c',
 )
