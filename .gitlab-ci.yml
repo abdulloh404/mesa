@@ -425,3 +425,33 @@ sanity:
     reports:
       junit: check-*.xml
 
+# On the nightly run (scheduled pipeline) Job to trigger a child pipeline on
+# ci-collate.
+# This can start with a post job in the pipeline to collate the results and
+# produce an issue reporting the possible changes to be applied to the xfiles.
+# TODO: field info at https://docs.gitlab.com/ee/ci/yaml/index.html#trigger
+trigger-collate:
+  stage: .pre  # FIXME: .post  # work with the nightly run when the pipeline finishes
+  # rules: ...  # TODO: only in the nightly runs
+  trigger:
+    # FIXME: specify the fork and branch during development
+    # project: gfx-ci/ci-collate
+    # branch: main
+    project: sergi/ci-collate
+    branch: nightly_run_expectation_changes
+    # FIXME:
+    strategy: depend  # job status mimic the downstream pipeline status
+    # TODO: the way this job can forward the upstream pipeline id triggering the downstream collate pipeline
+    forward:
+      yaml_variables: true
+      pipeline_variables: false
+  variables:
+    UPSTREAM_PIPELINE_ID: $CI_PIPELINE_ID
+    UPSTREAM_PIPELINE_URL: $CI_PIPELINE_URL
+  rules:
+    - if: *is-scheduled-pipeline
+      when: manual
+    - if: *is-merge-request # FIXME: as this is a WIP
+      when: manual
+    - when: never
+  allow_failure: true  # FIXME: as this is a WIP
