@@ -325,6 +325,39 @@ lower_bit_size_cb(const nir_instr *instr, void *data)
    }
 }
 
+static unsigned
+nak_flexible_dim_cb(struct glsl_cmat_description desc, enum glsl_cmat_dim dim, unsigned input, const void *data) {
+   const struct nak_compiler *nak = data;
+   unsigned sm = nak->sm;
+
+   if (glsl_base_type_is_float(desc.element_type)) {
+      switch (dim) {
+      case GLSL_CMAT_DIM_M:
+         return 16;
+      case GLSL_CMAT_DIM_N:
+         return 8;
+      case GLSL_CMAT_DIM_K:
+         if (input % 16 == 0)
+            return 16;
+         return 8;
+      }
+   } else {
+      switch (dim) {
+      case GLSL_CMAT_DIM_M:
+         if ((sm >= 80 && input % 16 == 0) || sm >= 120)
+            return 16;
+         return 8;
+      case GLSL_CMAT_DIM_N:
+         return 8;
+      case GLSL_CMAT_DIM_K:
+         if (sm >= 80 && input % 32 == 0)
+            return 32;
+         return 16;
+      }
+   }
+   return 0;
+}
+
 void
 nak_preprocess_nir(nir_shader *nir, const struct nak_compiler *nak)
 {
@@ -355,6 +388,7 @@ nak_preprocess_nir(nir_shader *nir, const struct nak_compiler *nak)
    OPT(nir, nir_lower_global_vars_to_local);
 
    if (nir->info.cs.has_cooperative_matrix) {
+      OPT(nir, nir_lower_cooperative_matrix_flexible_dimensions, nak_flexible_dim_cb, nak);
       OPT(nir, nak_nir_lower_cmat, nak);
    }
 
