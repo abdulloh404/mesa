@@ -6753,7 +6753,8 @@ typedef struct {
 void nir_gather_output_clipper_var_groups(nir_shader *nir,
                                           nir_output_clipper_var_groups *groups);
 
-bool nir_lower_cooperative_matrix_flexible_dimensions(nir_shader *shader, unsigned m_gran, unsigned n_gran, unsigned k_gran);
+typedef unsigned (*nir_lower_cmat_flexible_dimensions_cb)(struct glsl_cmat_description desc, enum glsl_cmat_dim, unsigned input, const void *data);
+bool nir_lower_cooperative_matrix_flexible_dimensions(nir_shader *shader, nir_lower_cmat_flexible_dimensions_cb cb, const void *data);
 
 #include "nir_inline_helpers.h"
 
