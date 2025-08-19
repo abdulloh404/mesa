@@ -1554,10 +1554,14 @@ fd6_tile_mode_for_format(enum pipe_format pfmt)
 unsigned
 fd6_tile_mode(const struct pipe_resource *tmpl)
 {
+   const struct fd_dev_info *info = fd_screen(tmpl->screen)->info;
    /* if the mipmap level 0 is still too small to be tiled, then don't
     * bother pretending:
     */
-   if ((tmpl->width0 < FDL_MIN_UBWC_WIDTH) &&
+   uint32_t nblocksx = info->a6xx.supports_linear_mipmap_threshold_in_blocks
+                          ? util_format_get_nblocksx(tmpl->format, tmpl->width0)
+                          : tmpl->width0;
+   if ((nblocksx < FDL_LINEAR_FALLBACK_THRESHOLD) &&
          !util_format_is_depth_or_stencil(tmpl->format))
       return TILE6_LINEAR;
 

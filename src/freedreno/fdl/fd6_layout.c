@@ -159,7 +159,14 @@ fdl6_layout_image(struct fdl_layout *layout, const struct fd_dev_info *info,
 
    assert(!params->force_ubwc || layout->ubwc);
 
-   if (!params->force_ubwc && params->width0 < FDL_MIN_UBWC_WIDTH) {
+   layout->linear_fallback_threshold_texels = FDL_LINEAR_FALLBACK_THRESHOLD;
+   if (info->a6xx.supports_linear_mipmap_threshold_in_blocks) {
+      layout->linear_fallback_threshold_texels *=
+         util_format_get_blockwidth(layout->format);
+   }
+
+   if (!params->force_ubwc &&
+       layout->width0 < layout->linear_fallback_threshold_texels) {
       layout->ubwc = false;
       /* Linear D/S is not supported by HW. */
       if (!util_format_is_depth_or_stencil(params->format))
