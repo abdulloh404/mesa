@@ -78,6 +78,7 @@ nvk_files = files(
 )
 
 nvkcl_files = files(
+  'cl/nvk_indirect.cl',
   'cl/nvk_query.cl',
 )
 
@@ -103,9 +104,10 @@ nvkcl_spv = custom_target(
     '-I' + join_paths(meson.project_source_root(), 'src/compiler/libcl'),
     '-I' + join_paths(meson.current_source_dir(), '.'),
     '-I' + join_paths(meson.project_source_root(), 'src'),
+    '-O2',
     cl_args,
     ],
-  depfile : '@PLAINNAME@.d',
+  depfile : 'libnvk_shaders.h.d',
 )
 
 nvkcl = custom_target(

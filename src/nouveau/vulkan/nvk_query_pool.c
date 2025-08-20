@@ -675,25 +675,6 @@ nvk_GetQueryPoolResults(VkDevice device,
    return status;
 }
 
-struct nvk_copy_query_push {
-   uint64_t pool_addr;
-   uint32_t query_start;
-   uint32_t query_stride;
-   uint32_t first_query;
-   uint32_t query_count;
-   uint64_t dst_addr;
-   uint64_t dst_stride;
-   uint32_t flags;
-};
-
-static nir_def *
-load_struct_var(nir_builder *b, nir_variable *var, uint32_t field)
-{
-   nir_deref_instr *deref =
-      nir_build_deref_struct(b, nir_build_deref_var(b, var), field);
-   return nir_load_deref(b, deref);
-}
-
 static nir_shader *
 build_copy_queries_shader(void)
 {
@@ -701,30 +682,8 @@ build_copy_queries_shader(void)
       nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, NULL,
                                      "nvk-meta-copy-queries");
    nir_builder *b = &build;
-
-   struct glsl_struct_field push_fields[] = {
-      { .type = glsl_uint64_t_type(), .name = "pool_addr", .offset = 0 },
-      { .type = glsl_uint_type(), .name = "query_start", .offset = 8 },
-      { .type = glsl_uint_type(), .name = "query_stride", .offset = 12 },
-      { .type = glsl_uint_type(), .name = "first_query", .offset = 16 },
-      { .type = glsl_uint_type(), .name = "query_count", .offset = 20 },
-      { .type = glsl_uint64_t_type(), .name = "dst_addr", .offset = 24 },
-      { .type = glsl_uint64_t_type(), .name = "dst_stride", .offset = 32 },
-      { .type = glsl_uint_type(), .name = "flags", .offset = 40 },
-   };
-   const struct glsl_type *push_iface_type =
-      glsl_interface_type(push_fields, ARRAY_SIZE(push_fields),
-                          GLSL_INTERFACE_PACKING_STD140,
-                          false /* row_major */, "push");
-   nir_variable *push = nir_variable_create(b->shader, nir_var_mem_push_const,
-                                            push_iface_type, "push");
-
    b->shader->info.workgroup_size[0] = 32;
-
-   nvk_copy_queries(b, load_struct_var(b, push, 0), load_struct_var(b, push, 1),
-                    load_struct_var(b, push, 2), load_struct_var(b, push, 3),
-                    load_struct_var(b, push, 4), load_struct_var(b, push, 5),
-                    load_struct_var(b, push, 6), load_struct_var(b, push, 7));
+   nvk_copy_queries(b);
 
    return build.shader;
 }
