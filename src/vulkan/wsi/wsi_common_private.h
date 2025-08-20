@@ -238,6 +238,8 @@ struct wsi_swapchain {
 
    bool capture_key_pressed;
 
+   bool is_headless;
+
    /* Command pools, one per queue family */
    VkCommandPool *cmd_pools;
 

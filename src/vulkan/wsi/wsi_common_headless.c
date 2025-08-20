@@ -380,6 +380,7 @@ wsi_headless_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
    struct wsi_drm_image_params drm_params = {
       .base.image_type = WSI_IMAGE_TYPE_DRM,
       .same_gpu = true,
+      .explicit_sync = true,
       .num_modifier_lists = mod_list.drmFormatModifierCount > 0 ? 1 : 0,
       .num_modifiers = &mod_list.drmFormatModifierCount,
       .modifiers = (const uint64_t **)&mods,
@@ -396,6 +397,7 @@ wsi_headless_surface_create_swapchain(VkIcdSurfaceBase *icd_surface,
       return result;
    }
 
+   chain->base.is_headless = true;
    chain->base.destroy = wsi_headless_swapchain_destroy;
    chain->base.get_wsi_image = wsi_headless_swapchain_get_wsi_image;
    chain->base.acquire_next_image = wsi_headless_swapchain_acquire_next_image;
