@@ -229,6 +229,74 @@
     CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__FORMAT__0__ARCHIVE__KEEP__0__PATH: 'firmware-$RPI_DOWNSTREAM_PACKAGE_VERSION/(modules/$RPI_DOWNSTREAM_KERNEL_VERSION-$RPI_MODULES\+?/(modules|kernel/(fs/overlayfs|sound|drivers/(block/nbd|gpu|i2c/busses/i2c-br?cm|media/cec|video))).*)'
     CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__FORMAT__0__ARCHIVE__KEEP__0__REWRITE: 'usr/lib/\1'
 
+.ci-tron-broadcom-debian-package:
+  extends:
+    - .ci-tron-broadcom-base
+  variables:
+    RPI_DEBIAN_FIRMWARE_VERSION: '1.20250430-4'
+    RPI_DEBIAN_KERNEL_VERSION: '6.12.34'
+    # An uprev should only change the two variables above.
+    RPI_DEBIAN_REPO_URL_BASE: 'https://archive.raspberrypi.com/debian/pool/main'
+    RPI_DEBIAN_FIRMWARE_PACKAGE: '$RPI_DEBIAN_REPO_URL_BASE/r/raspi-firmware/raspi-firmware_${RPI_DEBIAN_FIRMWARE_VERSION}~bookworm_all.deb'
+    RPI_DEBIAN_KERNEL_PACKAGE: '$RPI_DEBIAN_REPO_URL_BASE/l/linux/linux-image-$RPI_DEBIAN_KERNEL_VERSION+rpt-rpi-${DEB_KERNEL}_$RPI_DEBIAN_KERNEL_VERSION-1+rpt1~bookworm_$DEB_ARCH.deb'
+    CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__FIRMWARE__URL: $RPI_DEBIAN_FIRMWARE_PACKAGE
+    CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__FIRMWARE__PATH: '/(.*.(?:bin|dat|elf))'
+    CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__FIRMWARE__FORMAT__0__ARCHIVE__MATCH: 'data.tar.*'
+    CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__FIRMWARE__FORMAT__1__ARCHIVE__MATCH: '.*/lib/raspi-firmware/\1'
+    CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__DTB__URL: $RPI_DEBIAN_KERNEL_PACKAGE
+    CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__DTB__PATH: '/(.*\.dtbo?)'
+    CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__DTB__FORMAT__0__ARCHIVE__MATCH: 'data.tar.*'
+    CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__DTB__FORMAT__1__ARCHIVE__MATCH: '.*/lib/linux-image-.*/\1'
+    CI_TRON_KERNEL__URL: $RPI_DEBIAN_KERNEL_PACKAGE
+    CI_TRON_KERNEL__FORMAT__0__ARCHIVE__MATCH: 'data.tar.*'
+    CI_TRON_KERNEL__FORMAT__1__ARCHIVE__MATCH: './boot/vmlinuz-.*'
+    CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__URL: $RPI_DEBIAN_KERNEL_PACKAGE
+    CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__FORMAT__0__ARCHIVE__MATCH: 'data.tar.*'
+    CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__FORMAT__1__ARCHIVE__EXTENSION: 'cpio'
+    CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__FORMAT__1__ARCHIVE__KEEP__0__PATH: '.*/lib/modules/[^/]+/(modules|kernel/(fs/overlayfs|sound|drivers/(block/nbd|gpu|i2c/busses/i2c-br?cm|media/cec|video))).*'
+    CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__FORMAT__1__ARCHIVE__KEEP__1__PATH: './boot/System.map-.*'
+
+    # Debian package doesn't provide modules.dep, so we need to provide it
+    # here; it must contain all the modules from the `modules_load=` line
+    # above, as well as all their transitive dependencies.
+    # To keep the useful lines from the modules.dep of an installed raspbian,
+    # run the following script, making sure `modules_load` is in sync with the
+    # one above:
+    #   modules_dep_path=$CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__ARCHIVE__ADD__MODULES_DEP__PATH
+    #   modules_load='overlay|vc4|v3d|snd_soc_hdmi_codec|i2c-brcmstb|i2c-bcm2835|nbd'
+    #   recurse() {
+    #     for mod; do
+    #       line=$(grep -E "^$mod:" "$modules_dep_path")
+    #       echo "$line"
+    #       deps=($(cut -d: -f2- <<< "$line"))
+    #       [ ${#deps[@]} -eq 0 ] || recurse "${deps[@]}"
+    #     done
+    #   }
+    #   recurse $(grep -oE "^.*/($modules_load)\.ko[^:]*" "$modules_dep_path") | sort -u
+    CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__1__ARCHIVE__ADD__MODULES_DEP__PATH: '/lib/modules/$RPI_DEBIAN_KERNEL_VERSION+rpt-rpi-$DEB_KERNEL/modules.dep'
+    CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__1__ARCHIVE__ADD__MODULES_DEP__ARTIFACT__DATA: |
+      kernel/drivers/block/nbd.ko.xz:
+      kernel/drivers/gpu/drm/display/drm_display_helper.ko.xz: kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
+      kernel/drivers/gpu/drm/drm_dma_helper.ko.xz: kernel/drivers/gpu/drm/drm_kms_helper.ko.xz kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
+      kernel/drivers/gpu/drm/drm_kms_helper.ko.xz: kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
+      kernel/drivers/gpu/drm/drm.ko.xz: kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
+      kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz:
+      kernel/drivers/gpu/drm/drm_shmem_helper.ko.xz: kernel/drivers/gpu/drm/drm_kms_helper.ko.xz kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
+      kernel/drivers/gpu/drm/scheduler/gpu-sched.ko.xz: kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
+      kernel/drivers/gpu/drm/v3d/v3d.ko.xz: kernel/drivers/gpu/drm/scheduler/gpu-sched.ko.xz kernel/drivers/gpu/drm/drm_shmem_helper.ko.xz kernel/drivers/gpu/drm/drm_kms_helper.ko.xz kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
+      kernel/drivers/gpu/drm/vc4/vc4.ko.xz: kernel/drivers/gpu/drm/display/drm_display_helper.ko.xz kernel/drivers/media/cec/core/cec.ko.xz kernel/drivers/gpu/drm/drm_dma_helper.ko.xz kernel/drivers/gpu/drm/drm_kms_helper.ko.xz kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/sound/soc/snd-soc-core.ko.xz kernel/sound/core/snd-compress.ko.xz kernel/sound/core/snd-pcm-dmaengine.ko.xz kernel/sound/core/snd-pcm.ko.xz kernel/sound/core/snd-timer.ko.xz kernel/sound/core/snd.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
+      kernel/drivers/i2c/busses/i2c-bcm2835.ko.xz:
+      kernel/drivers/i2c/busses/i2c-brcmstb.ko.xz:
+      kernel/drivers/media/cec/core/cec.ko.xz:
+      kernel/drivers/video/backlight/backlight.ko.xz:
+      kernel/fs/overlayfs/overlay.ko.xz:
+      kernel/sound/core/snd-compress.ko.xz: kernel/sound/core/snd-pcm.ko.xz kernel/sound/core/snd-timer.ko.xz kernel/sound/core/snd.ko.xz
+      kernel/sound/core/snd.ko.xz:
+      kernel/sound/core/snd-pcm-dmaengine.ko.xz: kernel/sound/core/snd-pcm.ko.xz kernel/sound/core/snd-timer.ko.xz kernel/sound/core/snd.ko.xz
+      kernel/sound/core/snd-pcm.ko.xz: kernel/sound/core/snd-timer.ko.xz kernel/sound/core/snd.ko.xz
+      kernel/sound/core/snd-timer.ko.xz: kernel/sound/core/snd.ko.xz
+      kernel/sound/soc/snd-soc-core.ko.xz: kernel/sound/core/snd-compress.ko.xz kernel/sound/core/snd-pcm-dmaengine.ko.xz kernel/sound/core/snd-pcm.ko.xz kernel/sound/core/snd-timer.ko.xz kernel/sound/core/snd.ko.xz
+
 
 # For RPI_KERNEL, see KERNEL in
 # https://www.raspberrypi.com/documentation/computers/linux_kernel.html#native-build-configuration
@@ -242,6 +310,8 @@
     - .ci-tron-broadcom-rpi-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm/v7
+    DEB_KERNEL: v7
+    DEB_ARCH: armhf
     RPI_ARCH: armv7l
     RPI_CONFIG_TXT_64BIT: 'arm_64bit=0'
     RPI_KERNEL: 'kernel7'
@@ -253,6 +323,8 @@
     - .ci-tron-broadcom-rpi-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm64/v8
+    DEB_KERNEL: v8
+    DEB_ARCH: arm64
     RPI_ARCH: aarch64
     RPI_CONFIG_TXT_64BIT: 'arm_64bit=1'
     RPI_KERNEL: 'kernel8'
@@ -264,6 +336,8 @@
     - .ci-tron-broadcom-rpi-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm/v7
+    DEB_KERNEL: v7l
+    DEB_ARCH: armhf
     RPI_ARCH: armv7l
     RPI_CONFIG_TXT_64BIT: 'arm_64bit=0'
     RPI_KERNEL: 'kernel7l'
@@ -275,6 +349,8 @@
     - .ci-tron-broadcom-rpi-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm64/v8
+    DEB_KERNEL: v8
+    DEB_ARCH: arm64
     RPI_ARCH: aarch64
     RPI_CONFIG_TXT_64BIT: 'arm_64bit=1'
     RPI_KERNEL: 'kernel8'
@@ -286,6 +362,8 @@
     - .ci-tron-broadcom-rpi-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm64/v8
+    DEB_KERNEL: 2712
+    DEB_ARCH: arm64
     RPI_ARCH: aarch64
     RPI_CONFIG_TXT_64BIT: 'arm_64bit=1'
     RPI_KERNEL: 'kernel_2712'
