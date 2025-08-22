@@ -186,16 +186,10 @@
     GPU_VERSION: "broadcom-rpi5"
 
 
-.ci-tron-broadcom:
+.ci-tron-broadcom-base:
   extends:
     - .ci-tron-b2c-diskless-v1
   variables:
-    RPI_DOWNSTREAM_PACKAGE_VERSION: '1.20250430'
-    RPI_DOWNSTREAM_KERNEL_VERSION: '6.12.25'
-    # An uprev should only change the two variables above, and technically the
-    # kernel version could instead be set to `.*` in the regex below, but
-    # having it here documents this information well.
-    RPI_DOWNSTREAM_PACKAGE_URL: 'https://github.com/raspberrypi/firmware/archive/$RPI_DOWNSTREAM_PACKAGE_VERSION.zip'
     CI_TRON_DUT_SETUP_TAGS: dt_gpu:model:$RPI_MODEL,cpu:arch:$RPI_ARCH
     CI_TRON_TFTP_ARTIFACT_CATEGORY__50_BOOTLOADER__0__PATH: '/config.txt'
     CI_TRON_TFTP_ARTIFACT_CATEGORY__50_BOOTLOADER__0__DATA: |
@@ -209,6 +203,22 @@
     CI_TRON_TFTP_ARTIFACT_CATEGORY__50_BOOTLOADER__1__DATA: >-
       modules_load=overlay,vc4,v3d,snd_soc_hdmi_codec,i2c-brcmstb,i2c-bcm2835,nbd
       {{ job.deployment.kernel.cmdline }}
+    VK_DRIVER: broadcom
+    FLAKES_CHANNEL: "#videocore-ci"
+  tags:
+    - farm:igalia
+    - dt_gpu:model:$RPI_MODEL
+
+.ci-tron-broadcom-rpi-package:
+  extends:
+    - .ci-tron-broadcom-base
+  variables:
+    RPI_DOWNSTREAM_PACKAGE_VERSION: '1.20250430'
+    RPI_DOWNSTREAM_KERNEL_VERSION: '6.12.25'
+    # An uprev should only change the two variables above, and technically the
+    # kernel version could instead be set to `.*` in the regex below, but
+    # having it here documents this information well.
+    RPI_DOWNSTREAM_PACKAGE_URL: 'https://github.com/raspberrypi/firmware/archive/$RPI_DOWNSTREAM_PACKAGE_VERSION.zip'
     CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__0__URL: $RPI_DOWNSTREAM_PACKAGE_URL
     CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__0__PATH: '/(.*)'
     CI_TRON_TFTP_ARTIFACT_CATEGORY__50_PLATFORM__0__FORMAT__0__ARCHIVE__MATCH: 'firmware-$RPI_DOWNSTREAM_PACKAGE_VERSION/boot/\1'
@@ -218,11 +228,6 @@
     CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__FORMAT__0__ARCHIVE__EXTENSION: 'cpio'
     CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__FORMAT__0__ARCHIVE__KEEP__0__PATH: 'firmware-$RPI_DOWNSTREAM_PACKAGE_VERSION/(modules/$RPI_DOWNSTREAM_KERNEL_VERSION-$RPI_MODULES\+?/(modules|kernel/(fs/overlayfs|sound|drivers/(block/nbd|gpu|i2c/busses/i2c-br?cm|media/cec|video))).*)'
     CI_TRON_INITRAMFS_CATEGORY__50_KERNEL_MODULES__0__FORMAT__0__ARCHIVE__KEEP__0__REWRITE: 'usr/lib/\1'
-    VK_DRIVER: broadcom
-    FLAKES_CHANNEL: "#videocore-ci"
-  tags:
-    - farm:igalia
-    - dt_gpu:model:$RPI_MODEL
 
 
 # For RPI_KERNEL, see KERNEL in
@@ -234,7 +239,7 @@
 .ci-tron-broadcom-rpi3:arm32:
   extends:
     - .igalia-bcm2835-vc4
-    - .ci-tron-broadcom
+    - .ci-tron-broadcom-rpi-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm/v7
     RPI_ARCH: armv7l
@@ -245,7 +250,7 @@
 .ci-tron-broadcom-rpi3:arm64:
   extends:
     - .igalia-bcm2835-vc4
-    - .ci-tron-broadcom
+    - .ci-tron-broadcom-rpi-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm64/v8
     RPI_ARCH: aarch64
@@ -256,7 +261,7 @@
 .ci-tron-broadcom-rpi4:arm32:
   extends:
     - .igalia-bcm2711-vc5
-    - .ci-tron-broadcom
+    - .ci-tron-broadcom-rpi-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm/v7
     RPI_ARCH: armv7l
@@ -267,7 +272,7 @@
 .ci-tron-broadcom-rpi4:arm64:
   extends:
     - .igalia-bcm2711-vc5
-    - .ci-tron-broadcom
+    - .ci-tron-broadcom-rpi-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm64/v8
     RPI_ARCH: aarch64
@@ -278,7 +283,7 @@
 .ci-tron-broadcom-rpi5:arm64:
   extends:
     - .igalia-bcm2712-vc6
-    - .ci-tron-broadcom
+    - .ci-tron-broadcom-rpi-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm64/v8
     RPI_ARCH: aarch64
