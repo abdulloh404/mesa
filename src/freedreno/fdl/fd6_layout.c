@@ -86,7 +86,13 @@ fdl6_tile_alignment(struct fdl_layout *layout, uint32_t *heightalign)
    layout->pitchalign = fdl_cpp_shift(layout);
    *heightalign = 16;
 
-   if (is_r8g8(layout) || layout->cpp == 1) {
+   if (util_format_is_compressed(layout->format)) {
+      /* Compressed formats can do with 256b pitch, which us saves
+       * a fair amount of memory. Note, at least older A6XX GPUs have
+       * even lower pitchalign requirements.
+       */
+      layout->pitchalign = 2;
+   } else if (is_r8g8(layout) || layout->cpp == 1) {
       layout->pitchalign = 1;
       *heightalign = 32;
    } else if (layout->cpp == 2) {
