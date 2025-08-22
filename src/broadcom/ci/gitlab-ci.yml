@@ -58,7 +58,7 @@ vc4-rpi3-gl:arm32:
   variables:
     DEQP_SUITE: broadcom-rpi3-gl-arm32
 
-.ci-tron-vc4-rpi3-gl:arm32:
+ci-tron-vc4-rpi3-gl:arm32:
   extends:
     - .ci-tron-arm32-test-gl
     - .ci-tron-broadcom-rpi3:arm32
@@ -210,7 +210,7 @@ v3d-rpi4-gl:arm32:
   variables:
     DEQP_SUITE: broadcom-rpi4-gl-arm32
 
-.ci-tron-v3d-rpi4-gl:arm32:
+ci-tron-v3d-rpi4-gl:arm32:
   extends:
     - .ci-tron-arm32-test-gl
     - .ci-tron-broadcom-rpi4:arm32
