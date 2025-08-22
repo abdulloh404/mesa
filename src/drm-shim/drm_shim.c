@@ -50,7 +50,7 @@
 #include <drm-uapi/drm.h>
 
 #include "util/anon_file.h"
-#include "util/set.h"
+#include "util/hash_table.h"
 #include "util/simple_mtx.h"
 #include "util/u_debug.h"
 #include "drm_shim.h"
@@ -58,13 +58,13 @@
 #define REAL_FUNCTION_POINTER(x) __typeof__(x) *real_##x
 
 static simple_mtx_t shim_lock = SIMPLE_MTX_INITIALIZER;
-struct set *opendir_set;
+struct hash_table *opendir_hash_table;
 bool drm_shim_debug;
 
 /* If /dev/dri doesn't exist, we'll need an arbitrary pointer that wouldn't be
  * returned by any other opendir() call so we can return just our fake node.
  */
-DIR *fake_dev_dri = (void *)&opendir_set;
+DIR *fake_dev_dri = (void *)&opendir_hash_table;
 
 REAL_FUNCTION_POINTER(access);
 REAL_FUNCTION_POINTER(close);
@@ -96,20 +96,30 @@ REAL_FUNCTION_POINTER(fstat);
 REAL_FUNCTION_POINTER(fstat64);
 #endif
 
-static char render_node_dir[] = "/dev/dri/";
+static char dri_dir[] = "/dev/dri/";
 /* Full path of /dev/dri/renderD* */
 static char *render_node_path;
 /* renderD* */
 static char *render_node_dirent_name;
+/* Full path of /dev/dri/card* */
+static char *display_node_path;
+/* card* */
+static char *display_node_dirent_name;
 /* /sys/dev/char/major: */
 static int drm_device_path_len;
 static char *drm_device_path;
 /* /sys/dev/char/major:minor/device */
-static int device_path_len;
-static char *device_path;
+static int render_device_path_len;
+static char *render_device_path;
 /* /sys/dev/char/major:minor/device/subsystem */
-static char *subsystem_path;
+static char *render_subsystem_path;
+/* /sys/dev/char/major:minor/device */
+static int display_device_path_len;
+static char *display_device_path;
+/* /sys/dev/char/major:minor/device/subsystem */
+static char *display_subsystem_path;
 int render_node_minor = -1;
+int display_node_minor = -2;
 
 struct file_override {
    const char *path;
@@ -118,6 +128,10 @@ struct file_override {
 static struct file_override file_overrides[10];
 static int file_overrides_count;
 extern bool drm_shim_driver_prefers_first_render_node;
+extern bool drm_shim_driver_prefers_first_display_node;
+bool __attribute__((weak)) drm_shim_driver_prefers_first_display_node = false;
+extern bool drm_shim_enable_display_node;
+bool __attribute__((weak)) drm_shim_enable_display_node = false;
 
 static int
 nfvasprintf(char **restrict strp, const char *restrict fmt, va_list ap)
@@ -145,7 +159,7 @@ static void
 get_dri_render_node_minor(void)
 {
    for (int i = 0; i < 10; i++) {
-      UNUSED int minor = 128 + i;
+      int minor = 128 + i;
       nfasprintf(&render_node_dirent_name, "renderD%d", minor);
       nfasprintf(&render_node_path, "/dev/dri/%s",
                  render_node_dirent_name);
@@ -159,6 +173,32 @@ get_dri_render_node_minor(void)
    }
 
    fprintf(stderr, "Couldn't find a spare render node slot\n");
+}
+
+static void
+get_dri_display_node_minor(void)
+{
+   if (!drm_shim_enable_display_node) {
+      display_node_path = strdup("");
+      display_node_dirent_name = strdup("");
+      return;
+   }
+
+   for (int i = 0; i < 10; i++) {
+      int minor = i;
+      nfasprintf(&display_node_dirent_name, "card%d", minor);
+      nfasprintf(&display_node_path, "/dev/dri/%s",
+                 display_node_dirent_name);
+      struct stat st;
+      if (drm_shim_driver_prefers_first_display_node ||
+          stat(display_node_path, &st) == -1) {
+
+         display_node_minor = minor;
+         return;
+      }
+   }
+
+   fprintf(stderr, "Couldn't find a spare display node slot\n");
 }
 
 static void *get_function_pointer(const char *name)
@@ -194,10 +234,13 @@ static uint32_t inited = 0;
 static void
 destroy_shim(void)
 {
-   _mesa_set_destroy(opendir_set, NULL);
+   _mesa_hash_table_destroy(opendir_hash_table, NULL);
    free(render_node_path);
    free(render_node_dirent_name);
-   free(subsystem_path);
+   free(render_subsystem_path);
+   free(display_node_path);
+   free(display_node_dirent_name);
+   free(display_subsystem_path);
 
    render_node_minor = -1;
    file_overrides_count = 0;
@@ -216,7 +259,7 @@ init_shim(void)
    if (p_atomic_cmpxchg(&inited, 0, 1))
       return;
 
-   opendir_set = _mesa_set_create(NULL,
+   opendir_hash_table = _mesa_hash_table_create(NULL,
                                   _mesa_hash_string,
                                   _mesa_key_string_equal);
 
@@ -248,24 +291,47 @@ init_shim(void)
    GET_FUNCTION_POINTER(fstat64);
 #endif
 
+   if (drm_shim_enable_display_node)
+      display_node_minor = -1;
+
    get_dri_render_node_minor();
+   get_dri_display_node_minor();
 
    if (drm_shim_debug) {
-      fprintf(stderr, "Initializing DRM shim on %s\n",
+      fprintf(stderr, "Initializing DRM shim on %s",
               render_node_path);
+
+      if (drm_shim_enable_display_node)
+         fprintf(stderr, ", %s", display_node_path);
+
+      fputs("\n", stderr);
    }
 
    drm_device_path_len =
       nfasprintf(&drm_device_path, "/sys/dev/char/%d:", DRM_MAJOR);
 
-   device_path_len =
-      nfasprintf(&device_path,
+   render_device_path_len =
+      nfasprintf(&render_device_path,
                  "/sys/dev/char/%d:%d/device",
                  DRM_MAJOR, render_node_minor);
 
-   nfasprintf(&subsystem_path,
+   nfasprintf(&render_subsystem_path,
               "/sys/dev/char/%d:%d/device/subsystem",
               DRM_MAJOR, render_node_minor);
+
+   if (drm_shim_enable_display_node) {
+      display_device_path_len =
+         nfasprintf(&display_device_path,
+                    "/sys/dev/char/%d:%d/device",
+                    DRM_MAJOR, display_node_minor);
+
+      nfasprintf(&display_subsystem_path,
+                 "/sys/dev/char/%d:%d/device/subsystem",
+                 DRM_MAJOR, display_node_minor);
+   } else {
+      display_device_path_len = 0;
+      display_subsystem_path = strdup("");
+   }
 
    drm_shim_device_init();
 
@@ -274,13 +340,20 @@ init_shim(void)
 
 static bool hide_drm_device_path(const char *path)
 {
-   if (render_node_minor == -1)
+   if (render_node_minor == -1 || display_node_minor == -1)
       return false;
 
    /* If the path looks like our fake render node device, then don't hide it.
     */
-   if (strncmp(path, device_path, device_path_len) == 0 ||
+   if (strncmp(path, render_device_path, render_device_path_len) == 0 ||
        strcmp(path, render_node_path) == 0)
+      return false;
+
+   /* If the path looks like our fake display node device, then don't hide it.
+    */
+   if (drm_shim_enable_display_node &&
+       (strncmp(path, display_device_path, display_device_path_len) == 0 ||
+       strcmp(path, display_node_path) == 0))
       return false;
 
    /* String starts with /sys/dev/char/226: but is not the fake render node.
@@ -292,7 +365,7 @@ static bool hide_drm_device_path(const char *path)
    /* String starts with /dev/dri/ but is not the fake render node. We want to
     * hide all other drm devices for the shim.
     */
-   if (strncmp(path, render_node_dir, sizeof(render_node_dir) - 1) == 0)
+   if (strncmp(path, dri_dir, sizeof(dri_dir) - 1) == 0)
       return true;
 
    return false;
@@ -327,7 +400,7 @@ PUBLIC FILE *fopen(const char *path, const char *mode)
 PUBLIC FILE *fopen64(const char *path, const char *mode)
    __attribute__((alias("fopen")));
 
-/* Intercepts access(render_node_path) to trick drmGetMinorType */
+/* Intercepts access({render,display}_node_path) to trick drmGetMinorType */
 PUBLIC int access(const char *path, int mode)
 {
    init_shim();
@@ -337,13 +410,13 @@ PUBLIC int access(const char *path, int mode)
       return -1;
    }
 
-   if (strcmp(path, render_node_path) != 0)
+   if (strcmp(path, render_node_path) != 0 && strcmp(path, display_node_path) != 0)
       return real_access(path, mode);
 
    return 0;
 }
 
-/* Intercepts open(render_node_path) to redirect it to the simulator. */
+/* Intercepts open({render,display}_node_path) to redirect it to the simulator. */
 PUBLIC int open(const char *path, int flags, ...)
 {
    init_shim();
@@ -362,13 +435,14 @@ PUBLIC int open(const char *path, int flags, ...)
       return -1;
    }
 
-   if (strcmp(path, render_node_path) != 0)
+   bool is_render_node_path = !strcmp(path, render_node_path);
+   bool is_display_node_path = !strcmp(path, display_node_path);
+
+   if (!is_render_node_path && !is_display_node_path)
       return real_open(path, flags, mode);
 
    fd = real_open("/dev/null", O_RDWR, 0);
-
-   drm_shim_fd_register(fd, NULL);
-
+   drm_shim_fd_register(fd, NULL, is_display_node_path);
    return fd;
 }
 PUBLIC int open64(const char*, int, ...) __attribute__((alias("open")));
@@ -398,7 +472,7 @@ PUBLIC int __xstat(int ver, const char *path, struct stat *st)
    /* Note: call real stat if we're in the process of probing for a free
     * render node!
     */
-   if (render_node_minor == -1)
+   if (render_node_minor == -1 || display_node_minor == -1)
       return real___xstat(ver, path, st);
 
    if (hide_drm_device_path(path)) {
@@ -419,14 +493,32 @@ PUBLIC int __xstat(int ver, const char *path, struct stat *st)
    }
    free(sys_dev_drm_dir);
 
-   if (strcmp(path, render_node_path) != 0)
-      return real___xstat(ver, path, st);
+   if (drm_shim_enable_display_node) {
+      nfasprintf(&sys_dev_drm_dir,
+                 "/sys/dev/char/%d:%d/device/drm",
+                 DRM_MAJOR, display_node_minor);
+      if (strcmp(path, sys_dev_drm_dir) == 0) {
+         free(sys_dev_drm_dir);
+         return 0;
+      }
+      free(sys_dev_drm_dir);
+   }
 
-   memset(st, 0, sizeof(*st));
-   st->st_rdev = makedev(DRM_MAJOR, render_node_minor);
-   st->st_mode = S_IFCHR;
+   if (strcmp(path, render_node_path) == 0) {
+      memset(st, 0, sizeof(*st));
+      st->st_rdev = makedev(DRM_MAJOR, render_node_minor);
+      st->st_mode = S_IFCHR;
 
-   return 0;
+      return 0;
+   } else if (strcmp(path, display_node_path) == 0) {
+      memset(st, 0, sizeof(*st));
+      st->st_rdev = makedev(DRM_MAJOR, display_node_minor);
+      st->st_mode = S_IFCHR;
+
+      return 0;
+   }
+
+   return real___xstat(ver, path, st);
 }
 
 /* Fakes stat to return character device stuff for our fake render node. */
@@ -437,7 +529,7 @@ PUBLIC int __xstat64(int ver, const char *path, struct stat64 *st)
    /* Note: call real stat if we're in the process of probing for a free
     * render node!
     */
-   if (render_node_minor == -1)
+   if (render_node_minor == -1 || display_node_minor == -1)
       return real___xstat64(ver, path, st);
 
    if (hide_drm_device_path(path)) {
@@ -458,14 +550,32 @@ PUBLIC int __xstat64(int ver, const char *path, struct stat64 *st)
    }
    free(sys_dev_drm_dir);
 
-   if (strcmp(path, render_node_path) != 0)
-      return real___xstat64(ver, path, st);
+   if (drm_shim_enable_display_node) {
+      nfasprintf(&sys_dev_drm_dir,
+                 "/sys/dev/char/%d:%d/device/drm",
+                 DRM_MAJOR, display_node_minor);
+      if (strcmp(path, sys_dev_drm_dir) == 0) {
+         free(sys_dev_drm_dir);
+         return 0;
+      }
+      free(sys_dev_drm_dir);
+   }
 
-   memset(st, 0, sizeof(*st));
-   st->st_rdev = makedev(DRM_MAJOR, render_node_minor);
-   st->st_mode = S_IFCHR;
+   if (strcmp(path, render_node_path) == 0) {
+      memset(st, 0, sizeof(*st));
+      st->st_rdev = makedev(DRM_MAJOR, render_node_minor);
+      st->st_mode = S_IFCHR;
 
-   return 0;
+      return 0;
+   } else if (strcmp(path, display_node_path) == 0) {
+      memset(st, 0, sizeof(*st));
+      st->st_rdev = makedev(DRM_MAJOR, display_node_minor);
+      st->st_mode = S_IFCHR;
+
+      return 0;
+   }
+
+   return real___xstat64(ver, path, st);
 }
 
 /* Fakes fstat to return character device stuff for our fake render node. */
@@ -479,7 +589,7 @@ PUBLIC int __fxstat(int ver, int fd, struct stat *st)
       return real___fxstat(ver, fd, st);
 
    memset(st, 0, sizeof(*st));
-   st->st_rdev = makedev(DRM_MAJOR, render_node_minor);
+   st->st_rdev = makedev(DRM_MAJOR, shim_fd->display ? display_node_minor : render_node_minor);
    st->st_mode = S_IFCHR;
 
    return 0;
@@ -495,7 +605,7 @@ PUBLIC int __fxstat64(int ver, int fd, struct stat64 *st)
       return real___fxstat64(ver, fd, st);
 
    memset(st, 0, sizeof(*st));
-   st->st_rdev = makedev(DRM_MAJOR, render_node_minor);
+   st->st_rdev = makedev(DRM_MAJOR, shim_fd->display ? display_node_minor : render_node_minor);
    st->st_mode = S_IFCHR;
 
    return 0;
@@ -510,7 +620,7 @@ PUBLIC int stat(const char* path, struct stat* stat_buf)
    /* Note: call real stat if we're in the process of probing for a free
     * render node!
     */
-   if (render_node_minor == -1)
+   if (render_node_minor == -1 || display_node_minor == -1)
       return real_stat(path, stat_buf);
 
    if (hide_drm_device_path(path)) {
@@ -531,14 +641,32 @@ PUBLIC int stat(const char* path, struct stat* stat_buf)
    }
    free(sys_dev_drm_dir);
 
-   if (strcmp(path, render_node_path) != 0)
-      return real_stat(path, stat_buf);
+   if (drm_shim_enable_display_node) {
+      nfasprintf(&sys_dev_drm_dir,
+                 "/sys/dev/char/%d:%d/device/drm",
+                 DRM_MAJOR, display_node_minor);
+      if (strcmp(path, sys_dev_drm_dir) == 0) {
+         free(sys_dev_drm_dir);
+         return 0;
+      }
+      free(sys_dev_drm_dir);
+   }
 
-   memset(stat_buf, 0, sizeof(*stat_buf));
-   stat_buf->st_rdev = makedev(DRM_MAJOR, render_node_minor);
-   stat_buf->st_mode = S_IFCHR;
+   if (strcmp(path, render_node_path) == 0) {
+      memset(stat_buf, 0, sizeof(*stat_buf));
+      stat_buf->st_rdev = makedev(DRM_MAJOR, render_node_minor);
+      stat_buf->st_mode = S_IFCHR;
 
-   return 0;
+      return 0;
+   } else if (strcmp(path, display_node_path) == 0) {
+      memset(stat_buf, 0, sizeof(*stat_buf));
+      stat_buf->st_rdev = makedev(DRM_MAJOR, display_node_minor);
+      stat_buf->st_mode = S_IFCHR;
+
+      return 0;
+   }
+
+   return real_stat(path, stat_buf);
 }
 
 PUBLIC int stat64(const char* path, struct stat64* stat_buf)
@@ -548,7 +676,7 @@ PUBLIC int stat64(const char* path, struct stat64* stat_buf)
    /* Note: call real stat if we're in the process of probing for a free
     * render node!
     */
-   if (render_node_minor == -1)
+   if (render_node_minor == -1 || display_node_minor == -1)
       return real_stat64(path, stat_buf);
 
    if (hide_drm_device_path(path)) {
@@ -569,14 +697,32 @@ PUBLIC int stat64(const char* path, struct stat64* stat_buf)
    }
    free(sys_dev_drm_dir);
 
-   if (strcmp(path, render_node_path) != 0)
-      return real_stat64(path, stat_buf);
+   if (drm_shim_enable_display_node) {
+      nfasprintf(&sys_dev_drm_dir,
+                 "/sys/dev/char/%d:%d/device/drm",
+                 DRM_MAJOR, display_node_minor);
+      if (strcmp(path, sys_dev_drm_dir) == 0) {
+         free(sys_dev_drm_dir);
+         return 0;
+      }
+      free(sys_dev_drm_dir);
+   }
 
-   memset(stat_buf, 0, sizeof(*stat_buf));
-   stat_buf->st_rdev = makedev(DRM_MAJOR, render_node_minor);
-   stat_buf->st_mode = S_IFCHR;
+   if (strcmp(path, render_node_path) == 0) {
+      memset(stat_buf, 0, sizeof(*stat_buf));
+      stat_buf->st_rdev = makedev(DRM_MAJOR, render_node_minor);
+      stat_buf->st_mode = S_IFCHR;
 
-   return 0;
+      return 0;
+   } else if (strcmp(path, display_node_path) == 0) {
+      memset(stat_buf, 0, sizeof(*stat_buf));
+      stat_buf->st_rdev = makedev(DRM_MAJOR, display_node_minor);
+      stat_buf->st_mode = S_IFCHR;
+
+      return 0;
+   }
+
+   return real_stat64(path, stat_buf);
 }
 
 PUBLIC int fstat(int fd, struct stat* stat_buf)
@@ -589,7 +735,7 @@ PUBLIC int fstat(int fd, struct stat* stat_buf)
       return real_fstat(fd, stat_buf);
 
    memset(stat_buf, 0, sizeof(*stat_buf));
-   stat_buf->st_rdev = makedev(DRM_MAJOR, render_node_minor);
+   stat_buf->st_rdev = makedev(DRM_MAJOR, shim_fd->display ? display_node_minor : render_node_minor);
    stat_buf->st_mode = S_IFCHR;
 
    return 0;
@@ -605,7 +751,7 @@ PUBLIC int fstat64(int fd, struct stat64* stat_buf)
       return real_fstat64(fd, stat_buf);
 
    memset(stat_buf, 0, sizeof(*stat_buf));
-   stat_buf->st_rdev = makedev(DRM_MAJOR, render_node_minor);
+   stat_buf->st_rdev = makedev(DRM_MAJOR, shim_fd->display ? display_node_minor : render_node_minor);
    stat_buf->st_mode = S_IFCHR;
 
    return 0;
@@ -629,7 +775,7 @@ opendir(const char *name)
       }
 
       simple_mtx_lock(&shim_lock);
-      _mesa_set_add(opendir_set, dir);
+      _mesa_hash_table_insert(opendir_hash_table, dir, (void *)1);
       simple_mtx_unlock(&shim_lock);
    }
 
@@ -646,15 +792,24 @@ readdir(DIR *dir)
 
    struct dirent *ent = NULL;
 
-   static struct dirent render_node_dirent = { 0 };
+   static struct dirent dirent = { 0 };
 
    simple_mtx_lock(&shim_lock);
-   if (_mesa_set_search(opendir_set, dir)) {
-      strcpy(render_node_dirent.d_name,
-             render_node_dirent_name);
-      render_node_dirent.d_type = DT_CHR;
-      ent = &render_node_dirent;
-      _mesa_set_remove_key(opendir_set, dir);
+   struct hash_entry *hash_entry;
+   if ((hash_entry = _mesa_hash_table_search(opendir_hash_table, dir))) {
+      if (hash_entry->data) {
+         strcpy(dirent.d_name,
+                render_node_dirent_name);
+         hash_entry->data = NULL;
+         if (!drm_shim_enable_display_node)
+            _mesa_hash_table_remove_key(opendir_hash_table, dir);
+      } else {
+         strcpy(dirent.d_name,
+                display_node_dirent_name);
+         _mesa_hash_table_remove_key(opendir_hash_table, dir);
+      }
+      dirent.d_type = DT_CHR;
+      ent = &dirent;
    }
    simple_mtx_unlock(&shim_lock);
 
@@ -674,15 +829,24 @@ readdir64(DIR *dir)
 
    struct dirent64 *ent = NULL;
 
-   static struct dirent64 render_node_dirent = { 0 };
+   static struct dirent64 dirent = { 0 };
 
    simple_mtx_lock(&shim_lock);
-   if (_mesa_set_search(opendir_set, dir)) {
-      strcpy(render_node_dirent.d_name,
-             render_node_dirent_name);
-      render_node_dirent.d_type = DT_CHR;
-      ent = &render_node_dirent;
-      _mesa_set_remove_key(opendir_set, dir);
+   struct hash_entry *hash_entry;
+   if ((hash_entry = _mesa_hash_table_search(opendir_hash_table, dir))) {
+      if (hash_entry->data) {
+         strcpy(dirent.d_name,
+                render_node_dirent_name);
+         hash_entry->data = NULL;
+         if (!drm_shim_enable_display_node)
+            _mesa_hash_table_remove_key(opendir_hash_table, dir);
+      } else {
+         strcpy(dirent.d_name,
+                display_node_dirent_name);
+         _mesa_hash_table_remove_key(opendir_hash_table, dir);
+      }
+      dirent.d_type = DT_CHR;
+      ent = &dirent;
    }
    simple_mtx_unlock(&shim_lock);
 
@@ -699,7 +863,7 @@ closedir(DIR *dir)
    init_shim();
 
    simple_mtx_lock(&shim_lock);
-   _mesa_set_remove_key(opendir_set, dir);
+   _mesa_hash_table_remove_key(opendir_hash_table, dir);
    simple_mtx_unlock(&shim_lock);
 
    if (dir != fake_dev_dri)
@@ -719,7 +883,8 @@ readlink(const char *path, char *buf, size_t size)
       return -1;
    }
 
-   if (strcmp(path, subsystem_path) != 0)
+   if (strcmp(path, render_subsystem_path) != 0 &&
+       strcmp(path, display_subsystem_path) != 0)
       return real_readlink(path, buf, size);
 
    static const struct {
@@ -762,7 +927,7 @@ realpath(const char *path, char *resolved_path)
 {
    init_shim();
 
-   if (strcmp(path, device_path) != 0)
+   if (strcmp(path, render_device_path) != 0 && strcmp(path, display_device_path) != 0)
       return real_realpath(path, resolved_path);
 
    strcpy(resolved_path, path);
@@ -806,7 +971,7 @@ fcntl(int fd, int cmd, ...)
    int ret = real_fcntl(fd, cmd, arg);
 
    if (shim_fd && (cmd == F_DUPFD || cmd == F_DUPFD_CLOEXEC))
-      drm_shim_fd_register(ret, shim_fd);
+      drm_shim_fd_register(ret, shim_fd, shim_fd->display);
 
    return ret;
 }
@@ -825,7 +990,7 @@ dup(int fd)
 
    struct shim_fd *shim_fd = drm_shim_fd_lookup(fd);
    if (shim_fd && ret >= 0)
-      drm_shim_fd_register(ret, shim_fd);
+      drm_shim_fd_register(ret, shim_fd, shim_fd->display);
 
    return ret;
 }
