@@ -307,7 +307,7 @@
 .ci-tron-broadcom-rpi3:arm32:
   extends:
     - .igalia-bcm2835-vc4
-    - .ci-tron-broadcom-rpi-package
+    - .ci-tron-broadcom-debian-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm/v7
     DEB_KERNEL: v7
@@ -320,7 +320,7 @@
 .ci-tron-broadcom-rpi3:arm64:
   extends:
     - .igalia-bcm2835-vc4
-    - .ci-tron-broadcom-rpi-package
+    - .ci-tron-broadcom-debian-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm64/v8
     DEB_KERNEL: v8
@@ -333,7 +333,7 @@
 .ci-tron-broadcom-rpi4:arm32:
   extends:
     - .igalia-bcm2711-vc5
-    - .ci-tron-broadcom-rpi-package
+    - .ci-tron-broadcom-debian-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm/v7
     DEB_KERNEL: v7l
@@ -346,7 +346,7 @@
 .ci-tron-broadcom-rpi4:arm64:
   extends:
     - .igalia-bcm2711-vc5
-    - .ci-tron-broadcom-rpi-package
+    - .ci-tron-broadcom-debian-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm64/v8
     DEB_KERNEL: v8
@@ -359,7 +359,7 @@
 .ci-tron-broadcom-rpi5:arm64:
   extends:
     - .igalia-bcm2712-vc6
-    - .ci-tron-broadcom-rpi-package
+    - .ci-tron-broadcom-debian-package
   variables:
     CI_TRON__B2C_DISKLESS_IMAGESTORE_PLATFORM: linux/arm64/v8
     DEB_KERNEL: 2712
