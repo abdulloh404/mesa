@@ -9016,7 +9016,7 @@ radv_CmdSetVertexInputEXT(VkCommandBuffer commandBuffer, uint32_t vertexBindingD
    }
 
    state->dirty_dynamic |= RADV_DYNAMIC_VERTEX_INPUT;
-   state->dirty |= RADV_CMD_DIRTY_VERTEX_BUFFER;
+   state->dirty |= RADV_CMD_DIRTY_VERTEX_BUFFER | RADV_CMD_DIRTY_VS_PROLOG_STATE;
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -11985,9 +11985,6 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
    if (dynamic_states &
        (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE | RADV_DYNAMIC_POLYGON_MODE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_RAST_SAMPLES_STATE;
-
-   if (dynamic_states & RADV_DYNAMIC_VERTEX_INPUT)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_VS_PROLOG_STATE;
 
    if (dynamic_states & RADV_DYNAMIC_BLEND_CONSTANTS)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_BLEND_CONSTANTS_STATE;
