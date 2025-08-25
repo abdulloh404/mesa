@@ -201,7 +201,7 @@
       $RPI_CONFIG_TXT_EXTRAS
     CI_TRON_TFTP_ARTIFACT_CATEGORY__50_BOOTLOADER__1__PATH: '/cmdline.txt'
     CI_TRON_TFTP_ARTIFACT_CATEGORY__50_BOOTLOADER__1__DATA: >-
-      modules_load=overlay,vc4,v3d,snd_soc_hdmi_codec,i2c-brcmstb,i2c-bcm2835,nbd
+      modules_load=overlay,vc4,v3d,$NON_RPI3_MOD_NAME_SND_SOC_HDMI_CODEC,i2c-brcmstb,i2c-bcm2835,nbd
       {{ job.deployment.kernel.cmdline }}
     VK_DRIVER: broadcom
     FLAKES_CHANNEL: "#videocore-ci"
@@ -282,11 +282,11 @@
       kernel/drivers/gpu/drm/drm.ko.xz: kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
       kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz:
       kernel/drivers/gpu/drm/drm_shmem_helper.ko.xz: kernel/drivers/gpu/drm/drm_kms_helper.ko.xz kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
-      kernel/drivers/gpu/drm/scheduler/gpu-sched.ko.xz: kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
-      kernel/drivers/gpu/drm/v3d/v3d.ko.xz: kernel/drivers/gpu/drm/scheduler/gpu-sched.ko.xz kernel/drivers/gpu/drm/drm_shmem_helper.ko.xz kernel/drivers/gpu/drm/drm_kms_helper.ko.xz kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
+      $NON_RPI3_ARM32_MOD_GPU_SCHED
+      kernel/drivers/gpu/drm/v3d/v3d.ko.xz: $NON_RPI3_ARM32_DEP_GPU_SCHED kernel/drivers/gpu/drm/drm_shmem_helper.ko.xz kernel/drivers/gpu/drm/drm_kms_helper.ko.xz kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
       kernel/drivers/gpu/drm/vc4/vc4.ko.xz: kernel/drivers/gpu/drm/display/drm_display_helper.ko.xz kernel/drivers/media/cec/core/cec.ko.xz kernel/drivers/gpu/drm/drm_dma_helper.ko.xz kernel/drivers/gpu/drm/drm_kms_helper.ko.xz kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/sound/soc/snd-soc-core.ko.xz kernel/sound/core/snd-compress.ko.xz kernel/sound/core/snd-pcm-dmaengine.ko.xz kernel/sound/core/snd-pcm.ko.xz kernel/sound/core/snd-timer.ko.xz kernel/sound/core/snd.ko.xz kernel/drivers/video/backlight/backlight.ko.xz
       kernel/drivers/i2c/busses/i2c-bcm2835.ko.xz:
-      kernel/drivers/i2c/busses/i2c-brcmstb.ko.xz:
+      $NON_RPI3_ARM32_MOD_I2C_BRCMSTB
       kernel/drivers/media/cec/core/cec.ko.xz:
       kernel/drivers/video/backlight/backlight.ko.xz:
       kernel/fs/overlayfs/overlay.ko.xz:
@@ -295,7 +295,13 @@
       kernel/sound/core/snd-pcm-dmaengine.ko.xz: kernel/sound/core/snd-pcm.ko.xz kernel/sound/core/snd-timer.ko.xz kernel/sound/core/snd.ko.xz
       kernel/sound/core/snd-pcm.ko.xz: kernel/sound/core/snd-timer.ko.xz kernel/sound/core/snd.ko.xz
       kernel/sound/core/snd-timer.ko.xz: kernel/sound/core/snd.ko.xz
+      $NON_RPI3_MOD_SND_SOC_HDMI_CODEC
       kernel/sound/soc/snd-soc-core.ko.xz: kernel/sound/core/snd-compress.ko.xz kernel/sound/core/snd-pcm-dmaengine.ko.xz kernel/sound/core/snd-pcm.ko.xz kernel/sound/core/snd-timer.ko.xz kernel/sound/core/snd.ko.xz
+    NON_RPI3_MOD_NAME_SND_SOC_HDMI_CODEC: snd_soc_hdmi_codec
+    NON_RPI3_MOD_SND_SOC_HDMI_CODEC: 'kernel/sound/soc/codecs/snd-soc-hdmi-codec.ko.xz: kernel/sound/soc/snd-soc-core.ko.xz kernel/sound/core/snd-compress.ko.xz kernel/sound/core/snd-pcm-dmaengine.ko.xz kernel/sound/core/snd-pcm.ko.xz kernel/sound/core/snd-timer.ko.xz kernel/sound/core/snd.ko.xz'
+    NON_RPI3_ARM32_MOD_GPU_SCHED: 'kernel/drivers/gpu/drm/scheduler/gpu-sched.ko.xz: kernel/drivers/gpu/drm/drm.ko.xz kernel/drivers/gpu/drm/drm_panel_orientation_quirks.ko.xz kernel/drivers/video/backlight/backlight.ko.xz'
+    NON_RPI3_ARM32_DEP_GPU_SCHED: 'kernel/drivers/gpu/drm/scheduler/gpu-sched.ko.xz'
+    NON_RPI3_ARM32_MOD_I2C_BRCMSTB: 'kernel/drivers/i2c/busses/i2c-brcmstb.ko.xz:'
 
 
 # For RPI_KERNEL, see KERNEL in
@@ -316,6 +322,11 @@
     RPI_CONFIG_TXT_64BIT: 'arm_64bit=0'
     RPI_KERNEL: 'kernel7'
     RPI_MODULES: 'v7'
+    NON_RPI3_MOD_NAME_SND_SOC_HDMI_CODEC: ''
+    NON_RPI3_MOD_SND_SOC_HDMI_CODEC: ''
+    NON_RPI3_ARM32_MOD_GPU_SCHED: ''
+    NON_RPI3_ARM32_DEP_GPU_SCHED: ''
+    NON_RPI3_ARM32_MOD_I2C_BRCMSTB: ''
 
 .ci-tron-broadcom-rpi3:arm64:
   extends:
@@ -329,6 +340,8 @@
     RPI_CONFIG_TXT_64BIT: 'arm_64bit=1'
     RPI_KERNEL: 'kernel8'
     RPI_MODULES: 'v8'
+    NON_RPI3_MOD_NAME_SND_SOC_HDMI_CODEC: ''
+    NON_RPI3_MOD_SND_SOC_HDMI_CODEC: ''
 
 .ci-tron-broadcom-rpi4:arm32:
   extends:
