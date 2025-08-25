@@ -344,6 +344,7 @@ radv_cmd_set_rasterization_samples(struct radv_cmd_buffer *cmd_buffer, VkSampleC
    state->dynamic.vk.ms.rasterization_samples = rasterization_samples;
 
    state->dirty_dynamic |= RADV_DYNAMIC_RASTERIZATION_SAMPLES;
+   state->dirty |= RADV_CMD_DIRTY_NGGC_STATE;
 }
 
 ALWAYS_INLINE static void
