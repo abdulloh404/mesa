@@ -608,6 +608,7 @@ radv_cmd_set_depth_bounds_test_enable(struct radv_cmd_buffer *cmd_buffer, bool d
    state->dynamic.vk.ds.depth.bounds_test.enable = depth_bounds_test_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DEPTH_BOUNDS_TEST_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -11952,8 +11953,7 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
    if (dynamic_states & RADV_DYNAMIC_PRIMITIVE_TOPOLOGY)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_NGG_STATE;
 
-   if (dynamic_states &
-       (RADV_DYNAMIC_DEPTH_BOUNDS_TEST_ENABLE | RADV_DYNAMIC_STENCIL_TEST_ENABLE | RADV_DYNAMIC_STENCIL_OP))
+   if (dynamic_states & (RADV_DYNAMIC_STENCIL_TEST_ENABLE | RADV_DYNAMIC_STENCIL_OP))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 
    if (dynamic_states &
