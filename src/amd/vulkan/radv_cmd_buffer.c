@@ -481,6 +481,8 @@ ALWAYS_INLINE static void
 radv_cmd_set_fragment_shading_rate(struct radv_cmd_buffer *cmd_buffer, const VkExtent2D *fragment_size,
                                    const VkFragmentShadingRateCombinerOpKHR combiner_ops[2])
 {
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_state *state = &cmd_buffer->state;
 
    state->dynamic.vk.fsr.fragment_size = *fragment_size;
@@ -488,6 +490,8 @@ radv_cmd_set_fragment_shading_rate(struct radv_cmd_buffer *cmd_buffer, const VkE
       state->dynamic.vk.fsr.combiner_ops[i] = combiner_ops[i];
 
    state->dirty_dynamic |= RADV_DYNAMIC_FRAGMENT_SHADING_RATE;
+   if (pdev->info.gfx_level >= GFX10_3)
+      state->dirty |= RADV_CMD_DIRTY_FSR_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -11977,9 +11981,6 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
        (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE | RADV_DYNAMIC_PRIMITIVE_TOPOLOGY |
         RADV_DYNAMIC_POLYGON_MODE | RADV_DYNAMIC_ATTACHMENT_FEEDBACK_LOOP_ENABLE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_DB_SHADER_CONTROL;
-
-   if (dynamic_states & RADV_DYNAMIC_FRAGMENT_SHADING_RATE)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_FSR_STATE;
 
    if (dynamic_states &
        (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE | RADV_DYNAMIC_POLYGON_MODE))
