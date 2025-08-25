@@ -84,6 +84,7 @@ radv_cmd_set_tessellation_domain_origin(struct radv_cmd_buffer *cmd_buffer, VkTe
    state->dynamic.vk.ts.domain_origin = domain_origin;
 
    state->dirty_dynamic |= RADV_DYNAMIC_TESS_DOMAIN_ORIGIN;
+   state->dirty |= RADV_CMD_DIRTY_TESS_DOMAIN_ORIGIN_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -11972,9 +11973,6 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
                          RADV_DYNAMIC_VIEWPORT_WITH_COUNT) &&
        !pdev->info.has_gfx9_scissor_bug)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_SCISSOR_STATE;
-
-   if (dynamic_states & RADV_DYNAMIC_TESS_DOMAIN_ORIGIN)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_TESS_DOMAIN_ORIGIN_STATE;
 
    if ((dynamic_states & RADV_DYNAMIC_PRIMITIVE_TOPOLOGY) ||
        (pdev->info.gfx_level >= GFX12 && dynamic_states & RADV_DYNAMIC_PATCH_CONTROL_POINTS))
