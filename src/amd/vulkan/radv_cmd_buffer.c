@@ -409,6 +409,7 @@ radv_cmd_set_stencil_reference(struct radv_cmd_buffer *cmd_buffer, VkStencilFace
       state->dynamic.vk.ds.stencil.back.reference = reference;
 
    state->dirty_dynamic |= RADV_DYNAMIC_STENCIL_REFERENCE;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -11931,9 +11932,9 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
    if (dynamic_states & RADV_DYNAMIC_PRIMITIVE_TOPOLOGY)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_NGG_STATE;
 
-   if (dynamic_states & (RADV_DYNAMIC_DEPTH_TEST_ENABLE | RADV_DYNAMIC_DEPTH_WRITE_ENABLE |
-                         RADV_DYNAMIC_DEPTH_COMPARE_OP | RADV_DYNAMIC_DEPTH_BOUNDS_TEST_ENABLE |
-                         RADV_DYNAMIC_STENCIL_TEST_ENABLE | RADV_DYNAMIC_STENCIL_OP | RADV_DYNAMIC_STENCIL_REFERENCE))
+   if (dynamic_states &
+       (RADV_DYNAMIC_DEPTH_TEST_ENABLE | RADV_DYNAMIC_DEPTH_WRITE_ENABLE | RADV_DYNAMIC_DEPTH_COMPARE_OP |
+        RADV_DYNAMIC_DEPTH_BOUNDS_TEST_ENABLE | RADV_DYNAMIC_STENCIL_TEST_ENABLE | RADV_DYNAMIC_STENCIL_OP))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 
    if (dynamic_states &
