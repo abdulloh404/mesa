@@ -155,6 +155,7 @@ radv_cmd_set_depth_bias(struct radv_cmd_buffer *cmd_buffer, const struct radv_cm
    state->dynamic.vk.rs.depth_bias.representation = info->representation;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DEPTH_BIAS;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_BIAS_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -11958,9 +11959,6 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
    if (dynamic_states & (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE |
                          RADV_DYNAMIC_POLYGON_MODE | RADV_DYNAMIC_SAMPLE_LOCATIONS_ENABLE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_RAST_SAMPLES_STATE;
-
-   if (dynamic_states & RADV_DYNAMIC_DEPTH_BIAS)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_DEPTH_BIAS_STATE;
 
    if (dynamic_states & RADV_DYNAMIC_VERTEX_INPUT)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_VS_PROLOG_STATE;
