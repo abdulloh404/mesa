@@ -227,6 +227,7 @@ radv_cmd_set_polygon_mode(struct radv_cmd_buffer *cmd_buffer, VkPolygonMode poly
    state->dynamic.vk.rs.polygon_mode = polygon_mode;
 
    state->dirty_dynamic |= RADV_DYNAMIC_POLYGON_MODE;
+   state->dirty |= RADV_CMD_DIRTY_RASTER_STATE;
 }
 
 ALWAYS_INLINE static void
