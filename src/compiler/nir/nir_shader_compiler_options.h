@@ -193,6 +193,12 @@ typedef enum {
     */
    nir_io_radv_intrinsic_component_workaround = BITFIELD_BIT(10),
 
+   /**
+    * Whether nir_opt_vectorize_io cannot merge low and high 16-bit halves into 32 bits.
+    * All drivers that rely on bit_size information for load / store should set this.
+    */
+   nir_io_dont_merge_low_high_16bits_to_32bits = BITFIELD_BIT(11),
+
    /* Options affecting the GLSL compiler or Gallium are below. */
 
    /**
