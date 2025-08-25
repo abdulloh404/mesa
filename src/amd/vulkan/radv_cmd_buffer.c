@@ -655,7 +655,7 @@ radv_cmd_set_viewport_with_count(struct radv_cmd_buffer *cmd_buffer, uint32_t vi
    state->dynamic.vk.vp.viewport_count = viewport_count;
 
    state->dirty_dynamic |= RADV_DYNAMIC_VIEWPORT_WITH_COUNT;
-   state->dirty |= RADV_CMD_DIRTY_GUARDBAND;
+   state->dirty |= RADV_CMD_DIRTY_VIEWPORT_STATE | RADV_CMD_DIRTY_GUARDBAND;
 }
 
 ALWAYS_INLINE static void
@@ -11966,7 +11966,7 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
        (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE | RADV_DYNAMIC_POLYGON_MODE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_MSAA_STATE;
 
-   if (dynamic_states & (RADV_DYNAMIC_VIEWPORT | RADV_DYNAMIC_VIEWPORT_WITH_COUNT))
+   if (dynamic_states & RADV_DYNAMIC_VIEWPORT)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_VIEWPORT_STATE;
 
    if (dynamic_states & (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE |
