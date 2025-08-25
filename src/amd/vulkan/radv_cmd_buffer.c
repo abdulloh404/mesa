@@ -680,6 +680,7 @@ radv_cmd_set_scissor_with_count(struct radv_cmd_buffer *cmd_buffer, uint32_t sci
    state->dynamic.vk.vp.scissor_count = scissor_count;
 
    state->dirty_dynamic |= RADV_DYNAMIC_SCISSOR_WITH_COUNT;
+   state->dirty |= RADV_CMD_DIRTY_SCISSOR_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -11986,7 +11987,7 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
    if (dynamic_states & RADV_DYNAMIC_BLEND_CONSTANTS)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_BLEND_CONSTANTS_STATE;
 
-   if (dynamic_states & (RADV_DYNAMIC_SCISSOR | RADV_DYNAMIC_SCISSOR_WITH_COUNT) && !pdev->info.has_gfx9_scissor_bug)
+   if (dynamic_states & (RADV_DYNAMIC_SCISSOR) && !pdev->info.has_gfx9_scissor_bug)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_SCISSOR_STATE;
 
    if (dynamic_states & RADV_DYNAMIC_PRIMITIVE_TOPOLOGY)
