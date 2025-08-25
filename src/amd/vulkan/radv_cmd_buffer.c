@@ -744,6 +744,7 @@ radv_cmd_set_color_blend_equation(struct radv_cmd_buffer *cmd_buffer, uint32_t f
       state->dynamic.blend_eq.mrt0_is_dual_src = blend_eq->mrt0_is_dual_src;
 
    state->dirty_dynamic |= RADV_DYNAMIC_COLOR_BLEND_EQUATION;
+   state->dirty |= RADV_CMD_DIRTY_CB_RENDER_STATE;
 }
 
 static void
@@ -11967,9 +11968,6 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
 
    if (dynamic_states & RADV_DYNAMIC_DISCARD_RECTANGLE)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_CLIP_RECTS_STATE;
-
-   if (dynamic_states & RADV_DYNAMIC_COLOR_BLEND_EQUATION)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_CB_RENDER_STATE;
 
    if (dynamic_states & (RADV_DYNAMIC_VIEWPORT | RADV_DYNAMIC_VIEWPORT_WITH_COUNT))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_VIEWPORT_STATE;
