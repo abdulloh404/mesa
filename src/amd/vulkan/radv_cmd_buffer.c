@@ -542,6 +542,7 @@ radv_cmd_set_discard_rectangle(struct radv_cmd_buffer *cmd_buffer, uint32_t firs
    typed_memcpy(&state->dynamic.vk.dr.rectangles[first], discard_rectangles, count);
 
    state->dirty_dynamic |= RADV_DYNAMIC_DISCARD_RECTANGLE;
+   state->dirty |= RADV_CMD_DIRTY_CLIP_RECTS_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -11965,9 +11966,6 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
    if (dynamic_states &
        (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE | RADV_DYNAMIC_POLYGON_MODE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_MSAA_STATE;
-
-   if (dynamic_states & RADV_DYNAMIC_DISCARD_RECTANGLE)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_CLIP_RECTS_STATE;
 
    if (dynamic_states & (RADV_DYNAMIC_VIEWPORT | RADV_DYNAMIC_VIEWPORT_WITH_COUNT))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_VIEWPORT_STATE;
