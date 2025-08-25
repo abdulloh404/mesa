@@ -553,6 +553,7 @@ radv_cmd_set_discard_rectangle_mode(struct radv_cmd_buffer *cmd_buffer,
    state->dynamic.vk.dr.mode = discard_rectangle_mode;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DISCARD_RECTANGLE_MODE;
+   state->dirty |= RADV_CMD_DIRTY_CLIP_RECTS_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -11960,8 +11961,7 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
                          RADV_DYNAMIC_LINE_RASTERIZATION_MODE | RADV_DYNAMIC_POLYGON_MODE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_MSAA_STATE;
 
-   if (dynamic_states &
-       (RADV_DYNAMIC_DISCARD_RECTANGLE | RADV_DYNAMIC_DISCARD_RECTANGLE_ENABLE | RADV_DYNAMIC_DISCARD_RECTANGLE_MODE))
+   if (dynamic_states & (RADV_DYNAMIC_DISCARD_RECTANGLE | RADV_DYNAMIC_DISCARD_RECTANGLE_ENABLE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_CLIP_RECTS_STATE;
 
    if (dynamic_states & RADV_DYNAMIC_COLOR_BLEND_EQUATION)
