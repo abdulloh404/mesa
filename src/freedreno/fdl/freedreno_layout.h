@@ -104,6 +104,7 @@ struct fdl_image_params {
 
    bool is_3d;
    bool is_mutable;
+   bool force_disable_linear_fallback;
 };
 
 /**
