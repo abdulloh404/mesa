@@ -82,19 +82,14 @@ REAL_FUNCTION_POINTER(readdir64);
 REAL_FUNCTION_POINTER(readlink);
 REAL_FUNCTION_POINTER(realpath);
 
-#define HAS_XSTAT __GLIBC__ == 2 && __GLIBC_MINOR__ < 33
-
-#if HAS_XSTAT
 REAL_FUNCTION_POINTER(__xstat);
 REAL_FUNCTION_POINTER(__xstat64);
 REAL_FUNCTION_POINTER(__fxstat);
 REAL_FUNCTION_POINTER(__fxstat64);
-#else
 REAL_FUNCTION_POINTER(stat);
 REAL_FUNCTION_POINTER(stat64);
 REAL_FUNCTION_POINTER(fstat);
 REAL_FUNCTION_POINTER(fstat64);
-#endif
 
 static char render_node_dir[] = "/dev/dri/";
 /* Full path of /dev/dri/renderD* */
@@ -236,17 +231,14 @@ init_shim(void)
    GET_FUNCTION_POINTER(readlink);
    GET_FUNCTION_POINTER(realpath);
 
-#if HAS_XSTAT
    GET_FUNCTION_POINTER(__xstat);
    GET_FUNCTION_POINTER(__xstat64);
    GET_FUNCTION_POINTER(__fxstat);
    GET_FUNCTION_POINTER(__fxstat64);
-#else
    GET_FUNCTION_POINTER(stat);
    GET_FUNCTION_POINTER(stat64);
    GET_FUNCTION_POINTER(fstat);
    GET_FUNCTION_POINTER(fstat64);
-#endif
 
    get_dri_render_node_minor();
 
@@ -389,7 +381,6 @@ PUBLIC int close(int fd)
    return real_close(fd);
 }
 
-#if HAS_XSTAT
 /* Fakes stat to return character device stuff for our fake render node. */
 PUBLIC int __xstat(int ver, const char *path, struct stat *st)
 {
@@ -501,8 +492,6 @@ PUBLIC int __fxstat64(int ver, int fd, struct stat64 *st)
    return 0;
 }
 
-#else
-
 PUBLIC int stat(const char* path, struct stat* stat_buf)
 {
    init_shim();
@@ -610,7 +599,6 @@ PUBLIC int fstat64(int fd, struct stat64* stat_buf)
 
    return 0;
 }
-#endif
 
 /* Tracks if the opendir was on /dev/dri. */
 PUBLIC DIR *
