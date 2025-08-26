@@ -60,6 +60,9 @@ struct shim_device {
    int (**driver_ioctls)(int fd, unsigned long request, void *arg);
    int driver_ioctl_count;
 
+   int (**override_core_ioctls)(int fd, unsigned long request, void *arg);
+   int override_core_ioctl_count;
+
    void (*driver_bo_free)(struct shim_bo *bo);
 
    /* Returned by drmGetVersion(). */
@@ -71,6 +74,9 @@ struct shim_device {
    int version_major, version_minor, version_patchlevel;
    int bus_type;
 };
+
+extern ioctl_fn_t core_ioctls[];
+extern int core_ioctl_count;
 
 extern struct shim_device shim_device;
 
