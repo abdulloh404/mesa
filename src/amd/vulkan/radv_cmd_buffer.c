@@ -7410,12 +7410,8 @@ radv_BeginCommandBuffer(VkCommandBuffer commandBuffer, const VkCommandBufferBegi
 
    cmd_buffer->usage_flags = pBeginInfo->flags;
 
-   cmd_buffer->state.dirty |= RADV_CMD_DIRTY_GUARDBAND | RADV_CMD_DIRTY_OCCLUSION_QUERY |
-                              RADV_CMD_DIRTY_DB_SHADER_CONTROL | RADV_CMD_DIRTY_FRAGMENT_OUTPUT;
-   if (pdev->info.rbplus_allowed)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_RBPLUS;
-
    cmd_buffer->state.dirty_dynamic |= RADV_DYNAMIC_ALL;
+   cmd_buffer->state.dirty |= radv_get_dynamic_dirty_bits(cmd_buffer);
 
    if (cmd_buffer->qf == RADV_QUEUE_GENERAL)
       radv_init_default_dynamic_graphics_state(cmd_buffer);
