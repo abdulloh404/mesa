@@ -73,7 +73,7 @@ radv_cmd_set_line_width(struct radv_cmd_buffer *cmd_buffer, float line_width)
    state->dynamic.vk.rs.line.width = line_width;
 
    state->dirty_dynamic |= RADV_DYNAMIC_LINE_WIDTH;
-   state->dirty |= RADV_CMD_DIRTY_GUARDBAND;
+   state->dirty |= RADV_CMD_DIRTY_GUARDBAND | RADV_CMD_DIRTY_RASTER_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -84,16 +84,22 @@ radv_cmd_set_tessellation_domain_origin(struct radv_cmd_buffer *cmd_buffer, VkTe
    state->dynamic.vk.ts.domain_origin = domain_origin;
 
    state->dirty_dynamic |= RADV_DYNAMIC_TESS_DOMAIN_ORIGIN;
+   state->dirty |= RADV_CMD_DIRTY_TESS_DOMAIN_ORIGIN_STATE;
 }
 
 ALWAYS_INLINE static void
 radv_cmd_set_patch_control_points(struct radv_cmd_buffer *cmd_buffer, uint32_t patch_control_points)
 {
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_state *state = &cmd_buffer->state;
 
    state->dynamic.vk.ts.patch_control_points = patch_control_points;
 
    state->dirty_dynamic |= RADV_DYNAMIC_PATCH_CONTROL_POINTS;
+   state->dirty |= RADV_CMD_DIRTY_PATCH_CONTROL_POINTS_STATE | RADV_CMD_DIRTY_TCS_TES_STATE;
+   if (pdev->info.gfx_level >= GFX12)
+      state->dirty |= RADV_CMD_DIRTY_VGT_PRIM_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -118,6 +124,7 @@ radv_cmd_set_depth_clip_negative_one_to_one(struct radv_cmd_buffer *cmd_buffer, 
    state->dynamic.vk.vp.depth_clip_negative_one_to_one = negative_one_to_one;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE;
+   state->dirty |= RADV_CMD_DIRTY_VIEWPORT_STATE | RADV_CMD_DIRTY_RASTER_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -148,6 +155,7 @@ radv_cmd_set_depth_bias(struct radv_cmd_buffer *cmd_buffer, const struct radv_cm
    state->dynamic.vk.rs.depth_bias.representation = info->representation;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DEPTH_BIAS;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_BIAS_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -160,6 +168,7 @@ radv_cmd_set_line_stipple(struct radv_cmd_buffer *cmd_buffer, uint32_t line_stip
    state->dynamic.vk.rs.line.stipple.pattern = line_stipple_pattern;
 
    state->dirty_dynamic |= RADV_DYNAMIC_LINE_STIPPLE;
+   state->dirty |= RADV_CMD_DIRTY_RASTER_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -170,6 +179,7 @@ radv_cmd_set_cull_mode(struct radv_cmd_buffer *cmd_buffer, VkCullModeFlags cull_
    state->dynamic.vk.rs.cull_mode = cull_mode;
 
    state->dirty_dynamic |= RADV_DYNAMIC_CULL_MODE;
+   state->dirty |= RADV_CMD_DIRTY_RASTER_STATE | RADV_CMD_DIRTY_NGGC_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -180,6 +190,7 @@ radv_cmd_set_front_face(struct radv_cmd_buffer *cmd_buffer, VkFrontFace front_fa
    state->dynamic.vk.rs.front_face = front_face;
 
    state->dirty_dynamic |= RADV_DYNAMIC_FRONT_FACE;
+   state->dirty |= RADV_CMD_DIRTY_RASTER_STATE | RADV_CMD_DIRTY_NGGC_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -190,6 +201,7 @@ radv_cmd_set_depth_bias_enable(struct radv_cmd_buffer *cmd_buffer, bool depth_bi
    state->dynamic.vk.rs.depth_bias.enable = depth_bias_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DEPTH_BIAS_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_RASTER_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -200,6 +212,7 @@ radv_cmd_set_rasterizer_discard_enable(struct radv_cmd_buffer *cmd_buffer, bool 
    state->dynamic.vk.rs.rasterizer_discard_enable = rasterizer_discard_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_RASTERIZER_DISCARD_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_RASTER_STATE | RADV_CMD_DIRTY_NGGC_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -214,6 +227,7 @@ radv_cmd_set_polygon_mode(struct radv_cmd_buffer *cmd_buffer, VkPolygonMode poly
    state->dynamic.vk.rs.polygon_mode = polygon_mode;
 
    state->dirty_dynamic |= RADV_DYNAMIC_POLYGON_MODE;
+   state->dirty |= RADV_CMD_DIRTY_RASTER_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -224,6 +238,7 @@ radv_cmd_set_line_stipple_enable(struct radv_cmd_buffer *cmd_buffer, bool line_s
    state->dynamic.vk.rs.line.stipple.enable = line_stipple_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_LINE_STIPPLE_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_MSAA_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -245,6 +260,7 @@ radv_cmd_set_conservative_rasterization_mode(struct radv_cmd_buffer *cmd_buffer,
    state->dynamic.vk.rs.conservative_mode = conservative_mode;
 
    state->dirty_dynamic |= RADV_DYNAMIC_CONSERVATIVE_RAST_MODE;
+   state->dirty |= RADV_CMD_DIRTY_MSAA_STATE | RADV_CMD_DIRTY_NGGC_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -255,6 +271,7 @@ radv_cmd_set_provoking_vertex_mode(struct radv_cmd_buffer *cmd_buffer, VkProvoki
    state->dynamic.vk.rs.provoking_vertex = provoking_vertex_mode;
 
    state->dirty_dynamic |= RADV_DYNAMIC_PROVOKING_VERTEX_MODE;
+   state->dirty |= RADV_CMD_DIRTY_RASTER_STATE | RADV_CMD_DIRTY_NGG_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -280,21 +297,32 @@ radv_cmd_set_line_rasterization_mode(struct radv_cmd_buffer *cmd_buffer, VkLineR
 ALWAYS_INLINE static void
 radv_cmd_set_alpha_to_coverage_enable(struct radv_cmd_buffer *cmd_buffer, bool alpha_to_coverage_enable)
 {
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_state *state = &cmd_buffer->state;
 
    state->dynamic.vk.ms.alpha_to_coverage_enable = alpha_to_coverage_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_ALPHA_TO_COVERAGE_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_MSAA_STATE;
+   if (pdev->info.has_rbplus && pdev->info.gfx_level >= GFX11)
+      state->dirty |= RADV_CMD_DIRTY_CB_RENDER_STATE;
+   if (pdev->info.gfx_level < GFX11)
+      state->dirty |= RADV_CMD_DIRTY_DB_SHADER_CONTROL;
 }
 
 ALWAYS_INLINE static void
 radv_cmd_set_alpha_to_one_enable(struct radv_cmd_buffer *cmd_buffer, bool alpha_to_one_enable)
 {
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_state *state = &cmd_buffer->state;
 
    state->dynamic.vk.ms.alpha_to_one_enable = alpha_to_one_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_ALPHA_TO_ONE_ENABLE;
+   if (pdev->info.gfx_level < GFX11)
+      state->dirty |= RADV_CMD_DIRTY_DB_SHADER_CONTROL;
 }
 
 ALWAYS_INLINE static void
@@ -305,6 +333,7 @@ radv_cmd_set_sample_mask(struct radv_cmd_buffer *cmd_buffer, uint32_t sample_mas
    state->dynamic.vk.ms.sample_mask = sample_mask;
 
    state->dirty_dynamic |= RADV_DYNAMIC_SAMPLE_MASK;
+   state->dirty |= RADV_CMD_DIRTY_MSAA_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -315,6 +344,7 @@ radv_cmd_set_rasterization_samples(struct radv_cmd_buffer *cmd_buffer, VkSampleC
    state->dynamic.vk.ms.rasterization_samples = rasterization_samples;
 
    state->dirty_dynamic |= RADV_DYNAMIC_RASTERIZATION_SAMPLES;
+   state->dirty |= RADV_CMD_DIRTY_NGGC_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -325,6 +355,8 @@ radv_cmd_set_sample_locations_enable(struct radv_cmd_buffer *cmd_buffer, bool sa
    state->dynamic.vk.ms.sample_locations_enable = sample_locations_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_SAMPLE_LOCATIONS_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_SAMPLE_LOCATIONS_STATE | RADV_CMD_DIRTY_RAST_SAMPLES_STATE |
+                   RADV_CMD_DIRTY_MSAA_STATE | RADV_CMD_DIRTY_NGGC_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -336,6 +368,7 @@ radv_cmd_set_depth_bounds(struct radv_cmd_buffer *cmd_buffer, float min_depth_bo
    state->dynamic.vk.ds.depth.bounds_test.max = max_depth_bounds;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DEPTH_BOUNDS;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -350,6 +383,7 @@ radv_cmd_set_stencil_compare_mask(struct radv_cmd_buffer *cmd_buffer, VkStencilF
       state->dynamic.vk.ds.stencil.back.compare_mask = compare_mask;
 
    state->dirty_dynamic |= RADV_DYNAMIC_STENCIL_COMPARE_MASK;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -363,6 +397,7 @@ radv_cmd_set_stencil_write_mask(struct radv_cmd_buffer *cmd_buffer, VkStencilFac
       state->dynamic.vk.ds.stencil.back.write_mask = write_mask;
 
    state->dirty_dynamic |= RADV_DYNAMIC_STENCIL_WRITE_MASK;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -376,6 +411,7 @@ radv_cmd_set_stencil_reference(struct radv_cmd_buffer *cmd_buffer, VkStencilFace
       state->dynamic.vk.ds.stencil.back.reference = reference;
 
    state->dirty_dynamic |= RADV_DYNAMIC_STENCIL_REFERENCE;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -386,6 +422,7 @@ radv_cmd_set_logic_op(struct radv_cmd_buffer *cmd_buffer, uint32_t logic_op)
    state->dynamic.vk.cb.logic_op = logic_op;
 
    state->dirty_dynamic |= RADV_DYNAMIC_LOGIC_OP;
+   state->dirty |= RADV_CMD_DIRTY_CB_RENDER_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -396,6 +433,7 @@ radv_cmd_set_color_write_enable(struct radv_cmd_buffer *cmd_buffer, uint32_t col
    state->dynamic.color_write_enable = color_write_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_COLOR_WRITE_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_CB_RENDER_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -408,19 +446,26 @@ radv_cmd_set_color_write_mask(struct radv_cmd_buffer *cmd_buffer, uint32_t color
    state->dynamic.color_write_mask = color_write_mask;
 
    state->dirty_dynamic |= RADV_DYNAMIC_COLOR_WRITE_MASK;
-
+   state->dirty |= RADV_CMD_DIRTY_CB_RENDER_STATE | RADV_CMD_DIRTY_BINNING_STATE;
    if (pdev->info.rbplus_allowed)
       state->dirty |= RADV_CMD_DIRTY_RBPLUS;
+   if (pdev->info.has_export_conflict_bug)
+      state->dirty |= RADV_CMD_DIRTY_DB_SHADER_CONTROL;
 }
 
 ALWAYS_INLINE static void
 radv_cmd_set_color_blend_enable(struct radv_cmd_buffer *cmd_buffer, uint8_t color_blend_enable)
 {
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_state *state = &cmd_buffer->state;
 
    state->dynamic.color_blend_enable = color_blend_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_COLOR_BLEND_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_CB_RENDER_STATE;
+   if (pdev->info.has_export_conflict_bug)
+      state->dirty |= RADV_CMD_DIRTY_DB_SHADER_CONTROL;
 }
 
 ALWAYS_INLINE static void
@@ -431,12 +476,15 @@ radv_cmd_set_logic_op_enable(struct radv_cmd_buffer *cmd_buffer, bool logic_op_e
    state->dynamic.vk.cb.logic_op_enable = logic_op_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_LOGIC_OP_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_CB_RENDER_STATE;
 }
 
 ALWAYS_INLINE static void
 radv_cmd_set_fragment_shading_rate(struct radv_cmd_buffer *cmd_buffer, const VkExtent2D *fragment_size,
                                    const VkFragmentShadingRateCombinerOpKHR combiner_ops[2])
 {
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_state *state = &cmd_buffer->state;
 
    state->dynamic.vk.fsr.fragment_size = *fragment_size;
@@ -444,6 +492,8 @@ radv_cmd_set_fragment_shading_rate(struct radv_cmd_buffer *cmd_buffer, const VkE
       state->dynamic.vk.fsr.combiner_ops[i] = combiner_ops[i];
 
    state->dirty_dynamic |= RADV_DYNAMIC_FRAGMENT_SHADING_RATE;
+   if (pdev->info.gfx_level >= GFX10_3)
+      state->dirty |= RADV_CMD_DIRTY_FSR_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -454,6 +504,7 @@ radv_cmd_set_attachment_feedback_loop_enable(struct radv_cmd_buffer *cmd_buffer,
    state->dynamic.feedback_loop_aspects = aspect_mask;
 
    state->dirty_dynamic |= RADV_DYNAMIC_ATTACHMENT_FEEDBACK_LOOP_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_DB_SHADER_CONTROL;
 }
 
 ALWAYS_INLINE static void
@@ -463,7 +514,7 @@ radv_cmd_set_primitive_topology(struct radv_cmd_buffer *cmd_buffer, uint32_t pri
 
    if (radv_primitive_topology_is_line_list(state->dynamic.vk.ia.primitive_topology) !=
        radv_primitive_topology_is_line_list(primitive_topology))
-      state->dirty_dynamic |= RADV_DYNAMIC_LINE_STIPPLE;
+      state->dirty |= RADV_CMD_DIRTY_RASTER_STATE;
 
    if (radv_prim_is_points_or_lines(state->dynamic.vk.ia.primitive_topology) !=
        radv_prim_is_points_or_lines(primitive_topology))
@@ -472,6 +523,7 @@ radv_cmd_set_primitive_topology(struct radv_cmd_buffer *cmd_buffer, uint32_t pri
    state->dynamic.vk.ia.primitive_topology = primitive_topology;
 
    state->dirty_dynamic |= RADV_DYNAMIC_PRIMITIVE_TOPOLOGY;
+   state->dirty |= RADV_CMD_DIRTY_VGT_PRIM_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -482,6 +534,7 @@ radv_cmd_set_blend_constants(struct radv_cmd_buffer *cmd_buffer, const float ble
    memcpy(state->dynamic.vk.cb.blend_constants, blend_constants, sizeof(float) * 4);
 
    state->dirty_dynamic |= RADV_DYNAMIC_BLEND_CONSTANTS;
+   state->dirty |= RADV_CMD_DIRTY_BLEND_CONSTANTS_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -493,6 +546,7 @@ radv_cmd_set_discard_rectangle(struct radv_cmd_buffer *cmd_buffer, uint32_t firs
    typed_memcpy(&state->dynamic.vk.dr.rectangles[first], discard_rectangles, count);
 
    state->dirty_dynamic |= RADV_DYNAMIC_DISCARD_RECTANGLE;
+   state->dirty |= RADV_CMD_DIRTY_CLIP_RECTS_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -504,6 +558,7 @@ radv_cmd_set_discard_rectangle_mode(struct radv_cmd_buffer *cmd_buffer,
    state->dynamic.vk.dr.mode = discard_rectangle_mode;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DISCARD_RECTANGLE_MODE;
+   state->dirty |= RADV_CMD_DIRTY_CLIP_RECTS_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -514,6 +569,7 @@ radv_cmd_set_discard_rectangle_enable(struct radv_cmd_buffer *cmd_buffer, bool d
    state->dynamic.vk.dr.enable = discard_rectangle_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DISCARD_RECTANGLE_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_CLIP_RECTS_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -524,6 +580,7 @@ radv_cmd_set_depth_test_enable(struct radv_cmd_buffer *cmd_buffer, bool depth_te
    state->dynamic.vk.ds.depth.test_enable = depth_test_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DEPTH_TEST_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -534,6 +591,7 @@ radv_cmd_set_depth_write_enable(struct radv_cmd_buffer *cmd_buffer, bool depth_w
    state->dynamic.vk.ds.depth.write_enable = depth_write_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DEPTH_WRITE_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -544,6 +602,7 @@ radv_cmd_set_depth_compare_op(struct radv_cmd_buffer *cmd_buffer, VkCompareOp de
    state->dynamic.vk.ds.depth.compare_op = depth_compare_op;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DEPTH_COMPARE_OP;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -554,6 +613,7 @@ radv_cmd_set_depth_bounds_test_enable(struct radv_cmd_buffer *cmd_buffer, bool d
    state->dynamic.vk.ds.depth.bounds_test.enable = depth_bounds_test_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_DEPTH_BOUNDS_TEST_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -564,6 +624,7 @@ radv_cmd_set_stencil_test_enable(struct radv_cmd_buffer *cmd_buffer, bool stenci
    state->dynamic.vk.ds.stencil.test_enable = stencil_test_enable;
 
    state->dirty_dynamic |= RADV_DYNAMIC_STENCIL_TEST_ENABLE;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -587,6 +648,7 @@ radv_cmd_set_stencil_op(struct radv_cmd_buffer *cmd_buffer, VkStencilFaceFlags f
    }
 
    state->dirty_dynamic |= RADV_DYNAMIC_STENCIL_OP;
+   state->dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -597,7 +659,7 @@ radv_cmd_set_viewport_with_count(struct radv_cmd_buffer *cmd_buffer, uint32_t vi
    state->dynamic.vk.vp.viewport_count = viewport_count;
 
    state->dirty_dynamic |= RADV_DYNAMIC_VIEWPORT_WITH_COUNT;
-   state->dirty |= RADV_CMD_DIRTY_GUARDBAND;
+   state->dirty |= RADV_CMD_DIRTY_VIEWPORT_STATE | RADV_CMD_DIRTY_GUARDBAND;
 }
 
 ALWAYS_INLINE static void
@@ -610,7 +672,8 @@ radv_cmd_set_viewport(struct radv_cmd_buffer *cmd_buffer, uint32_t first, uint32
    memcpy(state->dynamic.vp_xform + first, vp_xform, count * sizeof(*vp_xform));
 
    state->dirty_dynamic |= RADV_DYNAMIC_VIEWPORT;
-   state->dirty |= RADV_CMD_DIRTY_GUARDBAND;
+   state->dirty |= RADV_CMD_DIRTY_VIEWPORT_STATE | RADV_CMD_DIRTY_SCISSOR_STATE | RADV_CMD_DIRTY_GUARDBAND |
+                   RADV_CMD_DIRTY_NGGC_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -621,6 +684,7 @@ radv_cmd_set_scissor_with_count(struct radv_cmd_buffer *cmd_buffer, uint32_t sci
    state->dynamic.vk.vp.scissor_count = scissor_count;
 
    state->dirty_dynamic |= RADV_DYNAMIC_SCISSOR_WITH_COUNT;
+   state->dirty |= RADV_CMD_DIRTY_SCISSOR_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -631,6 +695,7 @@ radv_cmd_set_scissor(struct radv_cmd_buffer *cmd_buffer, uint32_t first, uint32_
    memcpy(state->dynamic.vk.vp.scissors + first, scissors, count * sizeof(*scissors));
 
    state->dirty_dynamic |= RADV_DYNAMIC_SCISSOR;
+   state->dirty |= RADV_CMD_DIRTY_SCISSOR_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -672,6 +737,8 @@ radv_cmd_set_sample_locations(struct radv_cmd_buffer *cmd_buffer, VkSampleCountF
    typed_memcpy(&state->dynamic.sample_location.locations[0], sample_locations, count);
 
    state->dirty_dynamic |= RADV_DYNAMIC_SAMPLE_LOCATIONS;
+   state->dirty |=
+      RADV_CMD_DIRTY_SAMPLE_LOCATIONS_STATE | RADV_CMD_DIRTY_RAST_SAMPLES_STATE | RADV_CMD_DIRTY_MSAA_STATE;
 }
 
 ALWAYS_INLINE static void
@@ -685,6 +752,7 @@ radv_cmd_set_color_blend_equation(struct radv_cmd_buffer *cmd_buffer, uint32_t f
       state->dynamic.blend_eq.mrt0_is_dual_src = blend_eq->mrt0_is_dual_src;
 
    state->dirty_dynamic |= RADV_DYNAMIC_COLOR_BLEND_EQUATION;
+   state->dirty |= RADV_CMD_DIRTY_CB_RENDER_STATE;
 }
 
 static void
@@ -4006,7 +4074,8 @@ radv_emit_viewport_state(struct radv_cmd_buffer *cmd_buffer)
    const struct radv_dynamic_state *d = &cmd_buffer->state.dynamic;
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
-   assert(d->vk.vp.viewport_count);
+   if (!d->vk.vp.viewport_count)
+      return;
 
    radeon_begin(cs);
 
@@ -4188,7 +4257,8 @@ radv_emit_vgt_prim_state(struct radv_cmd_buffer *cmd_buffer)
    const struct radv_dynamic_state *d = &cmd_buffer->state.dynamic;
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
-   assert(!cmd_buffer->state.mesh_shading);
+   if (cmd_buffer->state.mesh_shading)
+      return;
 
    radeon_begin(cs);
    if (pdev->info.gfx_level >= GFX7) {
@@ -5972,9 +6042,7 @@ radv_emit_vs_prolog_state(struct radv_cmd_buffer *cmd_buffer)
    const struct radv_shader *vs_shader = radv_get_shader(cmd_buffer->state.shaders, MESA_SHADER_VERTEX);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
 
-   assert(!cmd_buffer->state.mesh_shading);
-
-   if (!vs_shader->info.vs.has_prolog)
+   if (!vs_shader || !vs_shader->info.vs.has_prolog)
       return;
 
    uint32_t nontrivial_divisors;
@@ -7410,12 +7478,8 @@ radv_BeginCommandBuffer(VkCommandBuffer commandBuffer, const VkCommandBufferBegi
 
    cmd_buffer->usage_flags = pBeginInfo->flags;
 
-   cmd_buffer->state.dirty |= RADV_CMD_DIRTY_GUARDBAND | RADV_CMD_DIRTY_OCCLUSION_QUERY |
-                              RADV_CMD_DIRTY_DB_SHADER_CONTROL | RADV_CMD_DIRTY_FRAGMENT_OUTPUT;
-   if (pdev->info.rbplus_allowed)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_RBPLUS;
-
    cmd_buffer->state.dirty_dynamic |= RADV_DYNAMIC_ALL;
+   cmd_buffer->state.dirty |= radv_get_dynamic_dirty_bits(cmd_buffer);
 
    if (cmd_buffer->qf == RADV_QUEUE_GENERAL)
       radv_init_default_dynamic_graphics_state(cmd_buffer);
@@ -8959,7 +9023,7 @@ radv_CmdSetVertexInputEXT(VkCommandBuffer commandBuffer, uint32_t vertexBindingD
    }
 
    state->dirty_dynamic |= RADV_DYNAMIC_VERTEX_INPUT;
-   state->dirty |= RADV_CMD_DIRTY_VERTEX_BUFFER;
+   state->dirty |= RADV_CMD_DIRTY_VERTEX_BUFFER | RADV_CMD_DIRTY_VS_PROLOG_STATE;
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -10891,6 +10955,9 @@ radv_emit_ngg_culling_state(struct radv_cmd_buffer *cmd_buffer)
 {
    const struct radv_shader *last_vgt_shader = cmd_buffer->state.last_vgt_shader;
 
+   if (!cmd_buffer->state.has_nggc)
+      return;
+
    assert(last_vgt_shader->info.has_ngg_culling);
 
    /* Get viewport transform. */
@@ -10905,8 +10972,7 @@ radv_emit_ngg_culling_state(struct radv_cmd_buffer *cmd_buffer)
    radeon_begin(cmd_buffer->cs);
 
    if ((cmd_buffer->state.dirty & RADV_CMD_DIRTY_PIPELINE) ||
-       (cmd_buffer->state.dirty_dynamic &
-        (RADV_DYNAMIC_VIEWPORT | RADV_DYNAMIC_VIEWPORT_WITH_COUNT | RADV_DYNAMIC_RASTERIZATION_SAMPLES))) {
+       (cmd_buffer->state.dirty_dynamic & (RADV_DYNAMIC_VIEWPORT | RADV_DYNAMIC_RASTERIZATION_SAMPLES))) {
       /* Correction for inverted Y */
       if (vp_y_inverted) {
          vp_scale[1] = -vp_scale[1];
@@ -11896,90 +11962,34 @@ radv_validate_dynamic_states(struct radv_cmd_buffer *cmd_buffer, uint64_t dynami
                          RADV_DYNAMIC_PRIMITIVE_TOPOLOGY | RADV_DYNAMIC_POLYGON_MODE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_FS_STATE;
 
-   if (dynamic_states & (RADV_DYNAMIC_PRIMITIVE_TOPOLOGY | RADV_DYNAMIC_PROVOKING_VERTEX_MODE))
+   if (dynamic_states & RADV_DYNAMIC_PRIMITIVE_TOPOLOGY)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_NGG_STATE;
 
-   if (dynamic_states & RADV_DYNAMIC_PATCH_CONTROL_POINTS)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_TCS_TES_STATE | RADV_CMD_DIRTY_PATCH_CONTROL_POINTS_STATE;
-
    if (dynamic_states &
-       (RADV_DYNAMIC_DEPTH_TEST_ENABLE | RADV_DYNAMIC_DEPTH_WRITE_ENABLE | RADV_DYNAMIC_DEPTH_COMPARE_OP |
-        RADV_DYNAMIC_DEPTH_BOUNDS_TEST_ENABLE | RADV_DYNAMIC_STENCIL_TEST_ENABLE | RADV_DYNAMIC_STENCIL_OP |
-        RADV_DYNAMIC_DEPTH_BOUNDS | RADV_DYNAMIC_STENCIL_REFERENCE | RADV_DYNAMIC_STENCIL_WRITE_MASK |
-        RADV_DYNAMIC_STENCIL_COMPARE_MASK))
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_DEPTH_STENCIL_STATE;
-
-   if (dynamic_states &
-       (RADV_DYNAMIC_LINE_WIDTH | RADV_DYNAMIC_LINE_STIPPLE | RADV_DYNAMIC_CULL_MODE | RADV_DYNAMIC_FRONT_FACE |
-        RADV_DYNAMIC_DEPTH_BIAS_ENABLE | RADV_DYNAMIC_PRIMITIVE_TOPOLOGY | RADV_DYNAMIC_POLYGON_MODE |
-        RADV_DYNAMIC_PROVOKING_VERTEX_MODE | RADV_DYNAMIC_LINE_RASTERIZATION_MODE |
-        RADV_DYNAMIC_RASTERIZER_DISCARD_ENABLE | RADV_DYNAMIC_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE))
+       (RADV_DYNAMIC_PRIMITIVE_TOPOLOGY | RADV_DYNAMIC_POLYGON_MODE | RADV_DYNAMIC_LINE_RASTERIZATION_MODE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_RASTER_STATE;
 
-   if (dynamic_states & (RADV_DYNAMIC_LINE_STIPPLE_ENABLE | RADV_DYNAMIC_CONSERVATIVE_RAST_MODE |
-                         RADV_DYNAMIC_SAMPLE_LOCATIONS | RADV_DYNAMIC_SAMPLE_LOCATIONS_ENABLE |
-                         RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE |
-                         RADV_DYNAMIC_POLYGON_MODE | RADV_DYNAMIC_ALPHA_TO_COVERAGE_ENABLE | RADV_DYNAMIC_SAMPLE_MASK))
+   if (dynamic_states &
+       (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE | RADV_DYNAMIC_POLYGON_MODE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_MSAA_STATE;
 
-   if (dynamic_states &
-       (RADV_DYNAMIC_DISCARD_RECTANGLE | RADV_DYNAMIC_DISCARD_RECTANGLE_ENABLE | RADV_DYNAMIC_DISCARD_RECTANGLE_MODE))
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_CLIP_RECTS_STATE;
-
-   if (dynamic_states & (RADV_DYNAMIC_COLOR_WRITE_ENABLE | RADV_DYNAMIC_COLOR_WRITE_MASK | RADV_DYNAMIC_LOGIC_OP |
-                         RADV_DYNAMIC_LOGIC_OP_ENABLE | RADV_DYNAMIC_COLOR_BLEND_ENABLE |
-                         RADV_DYNAMIC_COLOR_BLEND_EQUATION | RADV_DYNAMIC_ALPHA_TO_COVERAGE_ENABLE))
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_CB_RENDER_STATE;
-
-   if (dynamic_states &
-       (RADV_DYNAMIC_VIEWPORT | RADV_DYNAMIC_VIEWPORT_WITH_COUNT | RADV_DYNAMIC_DEPTH_CLIP_NEGATIVE_ONE_TO_ONE))
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_VIEWPORT_STATE;
-
-   if (dynamic_states &
-       (RADV_DYNAMIC_COLOR_WRITE_MASK | RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE |
-        RADV_DYNAMIC_PRIMITIVE_TOPOLOGY | RADV_DYNAMIC_POLYGON_MODE))
+   if (dynamic_states & (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE |
+                         RADV_DYNAMIC_PRIMITIVE_TOPOLOGY | RADV_DYNAMIC_POLYGON_MODE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_BINNING_STATE;
 
    if (pdev->info.gfx_level < GFX12 &&
        (dynamic_states & (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_PRIMITIVE_TOPOLOGY)))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_OCCLUSION_QUERY;
 
-   if (dynamic_states &
-       (RADV_DYNAMIC_COLOR_WRITE_MASK | RADV_DYNAMIC_COLOR_BLEND_ENABLE | RADV_DYNAMIC_RASTERIZATION_SAMPLES |
-        RADV_DYNAMIC_LINE_RASTERIZATION_MODE | RADV_DYNAMIC_PRIMITIVE_TOPOLOGY | RADV_DYNAMIC_POLYGON_MODE |
-        RADV_DYNAMIC_ATTACHMENT_FEEDBACK_LOOP_ENABLE | RADV_DYNAMIC_ALPHA_TO_COVERAGE_ENABLE |
-        RADV_DYNAMIC_ALPHA_TO_ONE_ENABLE))
+   if (dynamic_states & (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE |
+                         RADV_DYNAMIC_PRIMITIVE_TOPOLOGY | RADV_DYNAMIC_POLYGON_MODE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_DB_SHADER_CONTROL;
 
-   if (dynamic_states & RADV_DYNAMIC_FRAGMENT_SHADING_RATE)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_FSR_STATE;
-
-   if (dynamic_states & (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE |
-                         RADV_DYNAMIC_POLYGON_MODE | RADV_DYNAMIC_SAMPLE_LOCATIONS_ENABLE))
+   if (dynamic_states &
+       (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_LINE_RASTERIZATION_MODE | RADV_DYNAMIC_POLYGON_MODE))
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_RAST_SAMPLES_STATE;
 
-   if (dynamic_states & RADV_DYNAMIC_DEPTH_BIAS)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_DEPTH_BIAS_STATE;
-
-   if (dynamic_states & RADV_DYNAMIC_VERTEX_INPUT)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_VS_PROLOG_STATE;
-
-   if (dynamic_states & RADV_DYNAMIC_BLEND_CONSTANTS)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_BLEND_CONSTANTS_STATE;
-
-   if (dynamic_states & (RADV_DYNAMIC_SAMPLE_LOCATIONS | RADV_DYNAMIC_SAMPLE_LOCATIONS_ENABLE))
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_SAMPLE_LOCATIONS_STATE;
-
-   if (dynamic_states & (RADV_DYNAMIC_SCISSOR | RADV_DYNAMIC_SCISSOR_WITH_COUNT | RADV_DYNAMIC_VIEWPORT |
-                         RADV_DYNAMIC_VIEWPORT_WITH_COUNT) &&
-       !pdev->info.has_gfx9_scissor_bug)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_SCISSOR_STATE;
-
-   if (dynamic_states & RADV_DYNAMIC_TESS_DOMAIN_ORIGIN)
-      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_TESS_DOMAIN_ORIGIN_STATE;
-
-   if ((dynamic_states & RADV_DYNAMIC_PRIMITIVE_TOPOLOGY) ||
-       (pdev->info.gfx_level >= GFX12 && dynamic_states & RADV_DYNAMIC_PATCH_CONTROL_POINTS))
+   if (dynamic_states & RADV_DYNAMIC_PRIMITIVE_TOPOLOGY)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_VGT_PRIM_STATE;
 }
 
@@ -12011,12 +12021,8 @@ radv_emit_all_graphics_states(struct radv_cmd_buffer *cmd_buffer, const struct r
    }
 
    const uint64_t dynamic_states = cmd_buffer->state.dirty_dynamic & radv_get_needed_dynamic_states(cmd_buffer);
-   if (cmd_buffer->state.has_nggc &&
-       ((cmd_buffer->state.dirty & (RADV_CMD_DIRTY_PIPELINE | RADV_CMD_DIRTY_GRAPHICS_SHADERS)) ||
-        (dynamic_states & (RADV_DYNAMIC_CULL_MODE | RADV_DYNAMIC_FRONT_FACE | RADV_DYNAMIC_RASTERIZER_DISCARD_ENABLE |
-                           RADV_DYNAMIC_VIEWPORT | RADV_DYNAMIC_VIEWPORT_WITH_COUNT |
-                           RADV_DYNAMIC_CONSERVATIVE_RAST_MODE | RADV_DYNAMIC_RASTERIZATION_SAMPLES |
-                           RADV_DYNAMIC_PRIMITIVE_TOPOLOGY | RADV_DYNAMIC_SAMPLE_LOCATIONS_ENABLE)))) {
+   if ((cmd_buffer->state.dirty & (RADV_CMD_DIRTY_PIPELINE | RADV_CMD_DIRTY_GRAPHICS_SHADERS)) ||
+       (dynamic_states & (RADV_DYNAMIC_RASTERIZATION_SAMPLES | RADV_DYNAMIC_PRIMITIVE_TOPOLOGY))) {
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY_NGGC_STATE;
    }
 
@@ -12111,7 +12117,8 @@ radv_emit_all_graphics_states(struct radv_cmd_buffer *cmd_buffer, const struct r
    }
 
    if (cmd_buffer->state.dirty & RADV_CMD_DIRTY_SCISSOR_STATE) {
-      radv_emit_scissor_state(cmd_buffer);
+      if (!pdev->info.has_gfx9_scissor_bug)
+         radv_emit_scissor_state(cmd_buffer);
       cmd_buffer->state.dirty &= ~RADV_CMD_DIRTY_SCISSOR_STATE;
    }
 

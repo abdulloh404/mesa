@@ -705,6 +705,28 @@ radv_cmd_buffer_device(const struct radv_cmd_buffer *cmd_buffer)
    return (struct radv_device *)cmd_buffer->vk.base.device;
 }
 
+static inline enum radv_cmd_dirty_bits
+radv_get_dynamic_dirty_bits(struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   enum radv_cmd_dirty_bits flags = RADV_CMD_DIRTY_ALL;
+
+   /* Exclude dirty bits that do not depend on dynamic states directly. */
+   flags &= ~(RADV_CMD_DIRTY_PIPELINE | RADV_CMD_DIRTY_GRAPHICS_SHADERS | RADV_CMD_DIRTY_INDEX_BUFFER |
+              RADV_CMD_DIRTY_FRAMEBUFFER | RADV_CMD_DIRTY_VERTEX_BUFFER | RADV_CMD_DIRTY_STREAMOUT_BUFFER |
+              RADV_CMD_DIRTY_STREAMOUT_ENABLE | RADV_CMD_DIRTY_FBFETCH_OUTPUT | RADV_CMD_DIRTY_FS_STATE |
+              RADV_CMD_DIRTY_NGG_STATE | RADV_CMD_DIRTY_TASK_STATE | RADV_CMD_DIRTY_TCS_TES_STATE |
+              RADV_CMD_DIRTY_FORCE_VRS_STATE);
+
+   if (!pdev->info.rbplus_allowed)
+      flags &= ~RADV_CMD_DIRTY_RBPLUS;
+   if (pdev->info.gfx_level < GFX10_3)
+      flags &= ~RADV_CMD_DIRTY_FSR_STATE;
+
+   return flags;
+}
+
 ALWAYS_INLINE static bool
 radv_is_streamout_enabled(struct radv_cmd_buffer *cmd_buffer)
 {
