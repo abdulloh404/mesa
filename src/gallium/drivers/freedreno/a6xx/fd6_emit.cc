@@ -849,6 +849,12 @@ fd6_emit_static_non_context_regs(struct fd_context *ctx, fd_cs &cs)
 
       uint32_t value = magic_reg.value;
       switch(magic_reg.reg) {
+         case REG_A6XX_TPL1_DBG_ECO_CNTL:
+            value = (value & ~A6XX_TPL1_DBG_ECO_CNTL_LINEAR_MIPMAP_FALLBACK_IN_BLOCKS) |
+                    (screen->info->a6xx.supports_linear_mipmap_threshold_in_blocks
+                        ? A6XX_TPL1_DBG_ECO_CNTL_LINEAR_MIPMAP_FALLBACK_IN_BLOCKS
+                        : 0);
+            break;
          case REG_A6XX_TPL1_DBG_ECO_CNTL1:
             value = (value & ~A6XX_TPL1_DBG_ECO_CNTL1_TP_UBWC_FLAG_HINT) |
                     (screen->info->a7xx.enable_tp_ubwc_flag_hint
@@ -867,7 +873,10 @@ fd6_emit_static_non_context_regs(struct fd_context *ctx, fd_cs &cs)
    ncrb.add(A6XX_SP_PERFCTR_SHADER_MASK(.dword = 0x3f));
    if (CHIP == A6XX && !screen->info->a6xx.is_a702)
       ncrb.add(A6XX_TPL1_UNKNOWN_B605(.dword = 0x44));
-   ncrb.add(A6XX_TPL1_DBG_ECO_CNTL(.dword = screen->info->a6xx.magic.TPL1_DBG_ECO_CNTL));
+   ncrb.add(A6XX_TPL1_DBG_ECO_CNTL(
+         .linear_mipmap_fallback_in_blocks =
+            screen->info->a6xx.supports_linear_mipmap_threshold_in_blocks,
+         .unknown = screen->info->a6xx.magic.TPL1_DBG_ECO_CNTL));
    if (CHIP == A6XX) {
       ncrb.add(A6XX_HLSQ_UNKNOWN_BE00(.dword = 0x80));
       ncrb.add(A6XX_HLSQ_UNKNOWN_BE01());

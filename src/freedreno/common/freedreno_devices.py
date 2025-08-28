@@ -407,6 +407,9 @@ a6xx_gen3 = A6XXProps(
         has_scalar_alu = True,
         has_early_preamble = True,
         prede_nop_quirk = True,
+        # HW seem to support this, but prop driver doesn't enable it,
+        # Be safe and don't enable it either.
+        # supports_linear_mipmap_threshold_in_blocks = True,
     )
 
 a6xx_gen4 = A6XXProps(
@@ -442,6 +445,9 @@ a6xx_gen4 = A6XXProps(
         prede_nop_quirk = True,
         predtf_nop_quirk = True,
         has_sad = True,
+        # HW seem to support this, but prop driver doesn't enable it,
+        # Be safe and don't enable it either.
+        # supports_linear_mipmap_threshold_in_blocks = True,
     )
 
 add_gpus([
@@ -918,6 +924,7 @@ a7xx_base = A6XXProps(
         has_early_preamble = True,
         has_attachment_shading_rate = True,
         has_ubwc_linear_mipmap_fallback = True,
+        supports_linear_mipmap_threshold_in_blocks = True,
         prede_nop_quirk = True,
         predtf_nop_quirk = True,
         has_sad = True,
