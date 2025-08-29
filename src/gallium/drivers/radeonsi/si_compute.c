@@ -275,14 +275,16 @@ static void si_set_global_binding(struct pipe_context *ctx, unsigned first, unsi
    }
 
    for (i = 0; i < n; i++) {
-      uint64_t va;
-      uint32_t offset;
       pipe_resource_reference(&sctx->global_buffers[first + i], resources[i]);
-      va = si_resource(resources[i])->gpu_address;
-      offset = util_le32_to_cpu(*handles[i]);
-      va += offset;
-      va = util_cpu_to_le64(va);
-      memcpy(handles[i], &va, sizeof(va));
+      if (resources[i]) {
+         uint64_t va;
+         uint32_t offset;
+         va = si_resource(resources[i])->gpu_address;
+         offset = util_le32_to_cpu(*handles[i]);
+         va += offset;
+         va = util_cpu_to_le64(va);
+         memcpy(handles[i], &va, sizeof(va));
+      }
    }
 }
 
