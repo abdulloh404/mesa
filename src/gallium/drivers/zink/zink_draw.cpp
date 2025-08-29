@@ -263,6 +263,7 @@ update_gfx_pipeline(struct zink_context *ctx, struct zink_batch_state *bs, enum 
       zink_gfx_program_update_optimal(ctx);
    else
       zink_gfx_program_update(ctx);
+   ctx->hud.uber_draws += ctx->gfx_pipeline_state.uber_required;
    bool pipeline_changed = false;
    VkPipeline pipeline = VK_NULL_HANDLE;
    if (!(ctx->gfx_pipeline_state.uber_required ? ctx->curr_program_uber : ctx->curr_program)->base.uses_shobj) {

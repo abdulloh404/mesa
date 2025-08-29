@@ -935,6 +935,7 @@ struct zink_gfx_pipeline_state {
    struct zink_vertex_elements_hw_state *element_state;
    struct zink_zs_swizzle_key *shadow;
    bool uber_required; // emulation needed && !async compilation done
+   unsigned st_emulation_lowering_counter;
    enum mesa_prim shader_rast_prim, rast_prim; /* reduced type or max for unknown */
    union {
       struct {
@@ -1912,6 +1913,8 @@ struct zink_context {
    } render_condition;
    struct {
       uint64_t render_passes;
+      uint64_t uber_draws;
+      uint64_t stutter_draws;
    } hud;
 
    struct pipe_resource *dummy_xfb_buffer;

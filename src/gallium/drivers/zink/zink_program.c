@@ -1030,6 +1030,7 @@ zink_gfx_program_update_optimal(struct zink_context *ctx)
       }
       bool needs_emulation = needs_st_emulation(ctx) || (ctx->gfx_pipeline_state.optimal_key != ZINK_SHADER_KEY_OPTIMAL_DEFAULT);
       bool can_use_uber = zink_can_use_uber(ctx);
+      ctx->hud.stutter_draws += !can_use_uber;
       if (entry) {
          prog = (struct zink_gfx_program*)entry->data;
          if (prog->is_separable && !(zink_debug & ZINK_DEBUG_NOOPT)) {
