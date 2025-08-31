@@ -1491,7 +1491,7 @@ anv_get_image_format_properties(
    VkExtent3D maxExtent;
    uint32_t maxMipLevels;
    uint32_t maxArraySize;
-   VkSampleCountFlags sampleCounts;
+   VkSampleCountFlags sampleCounts = VK_SAMPLE_COUNT_1_BIT;
    const struct intel_device_info *devinfo = &physical_device->info;
    const struct anv_format *format = anv_get_format(physical_device, info->format);
    const struct isl_drm_modifier_info *isl_mod_info = NULL;
@@ -1505,6 +1505,9 @@ anv_get_image_format_properties(
    VkHostImageCopyDevicePerformanceQueryEXT *host_props = NULL;
    bool from_wsi = false;
    const bool is_sparse = info->flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT;
+
+   if (format == NULL)
+      goto unsupported;
 
    /* Extract input structs */
    vk_foreach_struct_const(s, info->pNext) {
@@ -1560,9 +1563,6 @@ anv_get_image_format_properties(
       }
    }
 
-   if (format == NULL)
-      goto unsupported;
-
    /* Would require some annoying tracking or kernel support. */
    if ((info->flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) &&
        (info->usage & VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT))
@@ -1578,6 +1578,46 @@ anv_get_image_format_properties(
          if (isl_mod_info->tiling != ISL_TILING_Y0 && isl_mod_info->tiling != ISL_TILING_4)
             goto unsupported;
       }
+
+      /* We support modifiers only for "simple" (that is, non-array
+       * non-mipmapped single-sample) 2D images.
+       */
+      if (info->type != VK_IMAGE_TYPE_2D && isl_mod_info->modifier != DRM_FORMAT_MOD_LINEAR) {
+         vk_errorf(physical_device, VK_ERROR_FORMAT_NOT_SUPPORTED,
+                   "non-linear VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT "
+                   "requires VK_IMAGE_TYPE_2D");
+         goto unsupported;
+      }
+
+      if (isl_mod_info->modifier != DRM_FORMAT_MOD_LINEAR) {
+         maxArraySize = 1;
+      }
+      maxMipLevels = 1;
+
+      if (isl_mod_info->supports_clear_color &&
+          (info->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
+          (info->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) {
+         /* Format reinterpretation generally won't work correctly with the
+          * raw clear color channels.
+          */
+         goto unsupported;
+      }
+
+      /* We cannot enable CCS modifiers on a format in some cases.
+       *
+       * Also Reject DISJOINT for consistency with the GL driver. In
+       * eglCreateImage, we require that the dma_buf for the primary surface
+       * and the dma_buf for its aux surface refer to the same bo.
+       */
+      bool no_ccs = modifier_info->sharingMode == VK_SHARING_MODE_CONCURRENT ||
+         (info->flags & VK_IMAGE_CREATE_DISJOINT_BIT) ||
+         !anv_formats_ccs_e_compatible(physical_device, info->flags, info->format,
+                                       info->tiling, info->usage,
+                                       format_list_info);
+
+      if (no_ccs && isl_drm_modifier_has_aux(isl_mod_info->modifier)) {
+         goto unsupported;
+      }
    }
 
    assert(format->vk_format == info->format);
@@ -1591,7 +1631,6 @@ anv_get_image_format_properties(
       maxExtent.depth = 1;
       maxMipLevels = 15; /* log2(maxWidth) + 1 */
       maxArraySize = 2048;
-      sampleCounts = VK_SAMPLE_COUNT_1_BIT;
       break;
    case VK_IMAGE_TYPE_2D:
       /* FINISHME: Does this really differ for cube maps? The documentation
@@ -1602,7 +1641,6 @@ anv_get_image_format_properties(
       maxExtent.depth = 1;
       maxMipLevels = 15; /* log2(maxWidth) + 1 */
       maxArraySize = 2048;
-      sampleCounts = VK_SAMPLE_COUNT_1_BIT;
       break;
    case VK_IMAGE_TYPE_3D:
       maxExtent.width = 2048;
@@ -1610,7 +1648,6 @@ anv_get_image_format_properties(
       maxExtent.depth = 2048;
       maxMipLevels = 12; /* log2(maxWidth) + 1 */
       maxArraySize = 1;
-      sampleCounts = VK_SAMPLE_COUNT_1_BIT;
       break;
    }
 
@@ -1687,39 +1724,6 @@ anv_get_image_format_properties(
          goto unsupported;
    }
 
-   if (info->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
-      /* We support modifiers only for "simple" (that is, non-array
-       * non-mipmapped single-sample) 2D images.
-       */
-      if (info->type != VK_IMAGE_TYPE_2D && isl_mod_info->modifier != DRM_FORMAT_MOD_LINEAR) {
-         vk_errorf(physical_device, VK_ERROR_FORMAT_NOT_SUPPORTED,
-                   "non-linear VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT "
-                   "requires VK_IMAGE_TYPE_2D");
-         goto unsupported;
-      }
-
-      if (isl_mod_info->modifier != DRM_FORMAT_MOD_LINEAR)
-         maxArraySize = 1;
-      maxMipLevels = 1;
-      sampleCounts = VK_SAMPLE_COUNT_1_BIT;
-
-      if (isl_mod_info->supports_clear_color &&
-          (info->usage & VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT) &&
-          (info->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)) {
-         /* Format reinterpretation generally won't work correctly with the
-          * raw clear color channels.
-          */
-         goto unsupported;
-      }
-
-      if (isl_drm_modifier_has_aux(isl_mod_info->modifier) &&
-          !anv_formats_ccs_e_compatible(physical_device, info->flags, info->format,
-                                        info->tiling, info->usage,
-                                        format_list_info)) {
-         goto unsupported;
-      }
-   }
-
    /* Our hardware doesn't support 1D compressed textures.
     *    From the SKL PRM, RENDER_SURFACE_STATE::SurfaceFormat:
     *    * This field cannot be a compressed (BC*, DXT*, FXT*, ETC*, EAC*) format
@@ -1774,15 +1778,6 @@ anv_get_image_format_properties(
       if (format->n_planes == 1 &&
           !(info->flags & VK_IMAGE_CREATE_ALIAS_BIT)) {
           goto unsupported;
-      }
-
-      if (info->tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
-          isl_drm_modifier_has_aux(isl_mod_info->modifier)) {
-         /* Rejection DISJOINT for consistency with the GL driver. In
-          * eglCreateImage, we require that the dma_buf for the primary surface
-          * and the dma_buf for its aux surface refer to the same bo.
-          */
-         goto unsupported;
       }
    }
 
