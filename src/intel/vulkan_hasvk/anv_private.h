@@ -937,6 +937,7 @@ struct anv_instance {
     bool                                        report_vk_1_3;
 
     /* HW workarounds */
+    bool                                        no_8x_msaa;
     bool                                        no_16bit;
 };
 

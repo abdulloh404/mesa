@@ -874,6 +874,10 @@
    DRI_CONF_OPT_B(anv_vf_component_packing, def, \
                   "Vertex fetching component packing")
 
+#define DRI_CONF_ANV_FORCE_GUC_LOW_LATENCY(def) \
+   DRI_CONF_OPT_B(force_guc_low_latency, def, \
+                  "Enable low latency GuC strategy. Only supported on i915.")
+
 /**
  * \brief HASVK specific configuration options
  */
@@ -882,9 +886,9 @@
    DRI_CONF_OPT_B(hasvk_report_vk_1_3_version, def, \
                   "Override intel_hasvk API version")
 
-#define DRI_CONF_ANV_FORCE_GUC_LOW_LATENCY(def) \
-   DRI_CONF_OPT_B(force_guc_low_latency, def, \
-                  "Enable low latency GuC strategy. Only supported on i915.")
+#define DRI_CONF_HASVK_DISABLE_8X_MSAA(def) \
+   DRI_CONF_OPT_B(hasvk_disable_8x_msaa, def, \
+                  "Disable 8xMSAA support to enable wider image dimensions on Gen7/Gen7.5")
 
 /**
  * \brief DZN specific configuration options
