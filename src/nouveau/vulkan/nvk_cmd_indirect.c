@@ -280,7 +280,8 @@ build_process_cs_cmd_seq(nir_builder *b, struct nvk_nir_push *p,
          break;
       }
 
-      case VK_INDIRECT_COMMANDS_TOKEN_TYPE_PUSH_CONSTANT_EXT: {
+      case VK_INDIRECT_COMMANDS_TOKEN_TYPE_PUSH_CONSTANT_EXT:
+      case VK_INDIRECT_COMMANDS_TOKEN_TYPE_PUSH_DATA_EXT: {
          const VkPushConstantRange *pc_range =
             &token->data.pPushConstant->updateRange;
 
@@ -293,7 +294,8 @@ build_process_cs_cmd_seq(nir_builder *b, struct nvk_nir_push *p,
          break;
       }
 
-      case VK_INDIRECT_COMMANDS_TOKEN_TYPE_SEQUENCE_INDEX_EXT: {
+      case VK_INDIRECT_COMMANDS_TOKEN_TYPE_SEQUENCE_INDEX_EXT:
+      case VK_INDIRECT_COMMANDS_TOKEN_TYPE_PUSH_DATA_SEQUENCE_INDEX_EXT: {
          const VkPushConstantRange *pc_range =
             &token->data.pPushConstant->updateRange;
 
@@ -746,11 +748,13 @@ build_process_gfx_cmd_seq(nir_builder *b, struct nvk_nir_push *p,
          break;
 
       case VK_INDIRECT_COMMANDS_TOKEN_TYPE_PUSH_CONSTANT_EXT:
+      case VK_INDIRECT_COMMANDS_TOKEN_TYPE_PUSH_DATA_EXT:
          build_push_gfx_const(b, p, token_addr, pdev,
                               token->data.pPushConstant);
          break;
 
       case VK_INDIRECT_COMMANDS_TOKEN_TYPE_SEQUENCE_INDEX_EXT:
+      case VK_INDIRECT_COMMANDS_TOKEN_TYPE_PUSH_DATA_SEQUENCE_INDEX_EXT:
          build_push_gfx_seq_idx(b, p, token_addr, seq_idx, pdev,
                                 token->data.pPushConstant);
          break;
