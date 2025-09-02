@@ -8,9 +8,29 @@
  */
 
 #include <cstdlib>
+#include <cstring>
+#include <thread>
+#include <signal.h>
+#include <atomic>
 
 #include "util/detect_os.h"
 #include "pps_datasource.h"
+#include "pps_freq_monitor.h"
+
+#define FREQ_MONITOR_FLAG "--freq-monitor"
+
+static std::atomic<bool> g_shutdown_requested(false);
+static std::thread g_freq_thread;
+
+void signal_handler(int signum) {
+   g_shutdown_requested.store(true);
+
+   if (g_freq_thread.joinable()) {
+      g_freq_thread.join();
+   }
+
+   exit(signum);
+}
 
 int init(std::string &driver_name)
 {
@@ -38,8 +58,33 @@ int init(std::string &driver_name)
 int main(int argc, const char **argv)
 {
    using namespace pps;
-   std::string driver_name =
-      (argc > 1) ? Driver::find_driver_name(argv[1]) : Driver::default_driver_name();
+   
+   signal(SIGINT, signal_handler);
+   signal(SIGTERM, signal_handler);
+
+   std::string driver_name;
+   bool freq_monitor_enabled = false;
+
+   for (int i = 1; i < argc; i++) {
+      if (strcmp(argv[i], FREQ_MONITOR_FLAG) == 0) {
+         freq_monitor_enabled = true;
+      } else {
+         driver_name = argv[i];
+      }
+   }
+
+   if (freq_monitor_enabled) {
+      g_freq_thread = std::thread([]() {
+         FreqMonitor monitor;
+         monitor.run_monitor(&g_shutdown_requested);
+      });
+   }
+
+   if (driver_name.empty()) {
+      driver_name = Driver::default_driver_name();
+   } else {
+      driver_name = Driver::find_driver_name(driver_name.c_str());
+   }
    return init(driver_name);
 }
 
