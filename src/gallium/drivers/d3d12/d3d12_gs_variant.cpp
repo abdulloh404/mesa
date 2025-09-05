@@ -141,8 +141,8 @@ d3d12_make_passthrough_gs(struct d3d12_context *ctx, struct d3d12_gs_variant_key
       nir_store_deref(&b, nir_build_deref_var(&b, front_facing_var), nir_imm_int(&b, 1), 1);
    }
 
-   nir_emit_vertex(&b, 0);
-   nir_end_primitive(&b, 0);
+   nir_emit_vertex(&b, .stream_id = 0);
+   nir_end_primitive(&b, .stream_id = 0);
 
    NIR_PASS(_, nir, nir_lower_var_copies);
    nir_validate_shader(nir, "in d3d12_create_passthrough_gs");
@@ -334,7 +334,7 @@ d3d12_finish_emit_primitives_gs(struct emit_primitives_context *emit_ctx, bool e
    nir_pop_loop(b, emit_ctx->loop);
 
    if (end_primitive)
-      nir_end_primitive(b, 0);
+      nir_end_primitive(b, .stream_id = 0);
 
    nir_validate_shader(nir, "in d3d12_lower_edge_flags");
 
@@ -383,7 +383,7 @@ d3d12_emit_points(struct d3d12_context *ctx, struct d3d12_gs_variant_key *key)
    }
    if (key->has_front_face)
        nir_store_var(b, emit_ctx.front_facing_var, emit_ctx.front_facing, 0x1);
-   nir_emit_vertex(b, 0);
+   nir_emit_vertex(b, .stream_id = 0);
 
    return d3d12_finish_emit_primitives_gs(&emit_ctx, false);
 }
@@ -407,7 +407,7 @@ d3d12_emit_lines(struct d3d12_context *ctx, struct d3d12_gs_variant_key *key)
    }
    if (key->has_front_face)
        nir_store_var(b, emit_ctx.front_facing_var, emit_ctx.front_facing, 0x1);
-   nir_emit_vertex(b, 0);
+   nir_emit_vertex(b, .stream_id = 0);
 
    /* Second vertex. If not an edge, use same position as first vertex */
    for (unsigned i = 0; i < emit_ctx.num_vars; ++i) {
@@ -421,9 +421,9 @@ d3d12_emit_lines(struct d3d12_context *ctx, struct d3d12_gs_variant_key *key)
    }
    if (key->has_front_face)
        nir_store_var(b, emit_ctx.front_facing_var, emit_ctx.front_facing, 0x1);
-   nir_emit_vertex(b, 0);
+   nir_emit_vertex(b, .stream_id = 0);
 
-   nir_end_primitive(b, 0);
+   nir_end_primitive(b, .stream_id = 0);
 
    return d3d12_finish_emit_primitives_gs(&emit_ctx, false);
 }
@@ -460,7 +460,7 @@ d3d12_emit_triangles(struct d3d12_context *ctx, struct d3d12_gs_variant_key *key
       nir_deref_instr *in_value = nir_build_deref_array(b, nir_build_deref_var(b, emit_ctx.in[i]), index);
       copy_vars(b, nir_build_deref_var(b, emit_ctx.out[i]), in_value);
    }
-   nir_emit_vertex(b, 0);
+   nir_emit_vertex(b, .stream_id = 0);
 
    return d3d12_finish_emit_primitives_gs(&emit_ctx, true);
 }

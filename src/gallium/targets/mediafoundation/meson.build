@@ -92,7 +92,6 @@ foreach codec : mft_codecs
     link_args : [mediafoundation_link_args, ld_args_gc_sections, ld_args_build_id],
     vs_module_defs : 'dx12enchmft.def', #mediafoundation_def,
     cpp_args : mf_codecs_cpp_args[codec],
-    override_options: ['cpp_std=c++20'],
     include_directories : [
       inc_include, inc_src, inc_gallium, inc_gallium_aux, inc_util, inc_gallium_winsys, inc_gallium_drivers, inc_gallium_winsys_sw
     ],

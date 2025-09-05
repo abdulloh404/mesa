@@ -405,13 +405,15 @@ LowerSplit64BitVar::split_load_deref_array(nir_intrinsic_instr *intr, nir_src& i
    auto deref1 = nir_build_deref_var(b, vars.first);
    auto deref_array1 = nir_build_deref_array(b, deref1, index.ssa);
    auto load1 =
-      nir_build_load_deref(b, 2, 64, &deref_array1->def, (enum gl_access_qualifier)0);
+      nir_build_load_deref(b, 2, 64, &deref_array1->def,
+                           .access = (enum gl_access_qualifier)0);
 
    auto deref2 = nir_build_deref_var(b, vars.second);
    auto deref_array2 = nir_build_deref_array(b, deref2, index.ssa);
 
    auto load2 = nir_build_load_deref(
-      b, old_components - 2, 64, &deref_array2->def, (enum gl_access_qualifier)0);
+      b, old_components - 2, 64, &deref_array2->def,
+      .access = (enum gl_access_qualifier)0);
 
    return merge_64bit_loads(load1, load2, old_components == 3);
 }
@@ -433,7 +435,8 @@ LowerSplit64BitVar::split_store_deref_array(nir_intrinsic_instr *intr,
    auto deref_array1 =
       nir_build_deref_array(b, deref1, deref->arr.index.ssa);
 
-   nir_build_store_deref(b, &deref_array1->def, src_xy, 3);
+   nir_build_store_deref(b, &deref_array1->def, src_xy,
+                         .write_mask = 3);
 
    auto deref2 = nir_build_deref_var(b, vars.second);
    auto deref_array2 =
@@ -443,12 +446,12 @@ LowerSplit64BitVar::split_store_deref_array(nir_intrinsic_instr *intr,
       nir_build_store_deref(b,
                             &deref_array2->def,
                             nir_channel(b, intr->src[1].ssa, 2),
-                            1);
+                            .write_mask = 1);
    else
       nir_build_store_deref(b,
                             &deref_array2->def,
                             nir_channels(b, intr->src[1].ssa, 0xc),
-                            3);
+                            .write_mask = 3);
 
    return NIR_LOWER_INSTR_PROGRESS_REPLACE;
 }
@@ -467,16 +470,18 @@ LowerSplit64BitVar::split_store_deref_var(nir_intrinsic_instr *intr,
    auto vars = get_var_pair(old_var);
 
    auto deref1 = nir_build_deref_var(b, vars.first);
-   nir_build_store_deref(b, &deref1->def, src_xy, 3);
+   nir_build_store_deref(b, &deref1->def, src_xy,
+                         .write_mask = 3);
 
    auto deref2 = nir_build_deref_var(b, vars.second);
    if (old_components == 3)
-      nir_build_store_deref(b, &deref2->def, nir_channel(b, intr->src[1].ssa, 2), 1);
+      nir_build_store_deref(b, &deref2->def, nir_channel(b, intr->src[1].ssa, 2),
+                            .write_mask = 1);
    else
       nir_build_store_deref(b,
                             &deref2->def,
                             nir_channels(b, intr->src[1].ssa, 0xc),
-                            3);
+                            .write_mask = 3);
 
    return NIR_LOWER_INSTR_PROGRESS_REPLACE;
 }

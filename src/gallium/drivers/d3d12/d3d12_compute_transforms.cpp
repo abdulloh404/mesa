@@ -52,7 +52,11 @@ get_indirect_draw_base_vertex_transform(const nir_shader_compiler_options *optio
    nir_def *draw_id = nir_channel(&b, nir_load_global_invocation_id(&b, 32), 0);
    if (args->base_vertex.dynamic_count) {
       nir_def *count = nir_load_ubo(&b, 1, 32, nir_imm_int(&b, 1), nir_imm_int(&b, 0),
-         (gl_access_qualifier)0, 4, 0, 0, 4);
+         .access = (gl_access_qualifier)0,
+         .align_mul = 4,
+         .align_offset = 0,
+         .range_base = 0,
+         .range = 4);
       nir_push_if(&b, nir_ilt(&b, draw_id, count));
    }
 
@@ -61,13 +65,19 @@ get_indirect_draw_base_vertex_transform(const nir_shader_compiler_options *optio
       glsl_uvec4_type(), &stride_ubo);
    nir_def *in_offset = nir_iadd(&b, nir_channel(&b, in_stride_offset_and_base_drawid, 1),
       nir_imul(&b, nir_channel(&b, in_stride_offset_and_base_drawid, 0), draw_id));
-   nir_def *in_data0 = nir_load_ssbo(&b, 4, 32, nir_imm_int(&b, 0), in_offset, (gl_access_qualifier)0, 4, 0);
+   nir_def *in_data0 = nir_load_ssbo(&b, 4, 32, nir_imm_int(&b, 0), in_offset,
+                                     .access = (gl_access_qualifier)0,
+                                     .align_mul = 4,
+                                     .align_offset = 0);
 
    nir_def *in_data1 = NULL;
    nir_def *base_vertex = NULL, *base_instance = NULL;
    if (args->base_vertex.indexed) {
       nir_def *in_offset1 = nir_iadd(&b, in_offset, nir_imm_int(&b, 16));
-      in_data1 = nir_load_ssbo(&b, 1, 32, nir_imm_int(&b, 0), in_offset1, (gl_access_qualifier)0, 4, 0);
+      in_data1 = nir_load_ssbo(&b, 1, 32, nir_imm_int(&b, 0), in_offset1,
+                               .access = (gl_access_qualifier)0,
+                               .align_mul = 4,
+                               .align_offset = 0);
       base_vertex = nir_channel(&b, in_data0, 3);
       base_instance = in_data1;
    } else {
@@ -84,11 +94,22 @@ get_indirect_draw_base_vertex_transform(const nir_shader_compiler_options *optio
       nir_imm_int(&b, args->base_vertex.indexed ? -1 : 0));
    nir_def *out_data1 = in_data0;
 
-   nir_store_ssbo(&b, out_data0, nir_imm_int(&b, 1), out_offset, 0xf, (gl_access_qualifier)0, 4, 0);
+   nir_store_ssbo(&b, out_data0, nir_imm_int(&b, 1), out_offset,
+                  .write_mask = 0xf,
+                  .access = (gl_access_qualifier)0,
+                  .align_mul = 4,
+                  .align_offset = 0);
    nir_store_ssbo(&b, out_data1, nir_imm_int(&b, 1), nir_iadd(&b, out_offset, nir_imm_int(&b, 16)),
-      (1u << out_data1->num_components) - 1, (gl_access_qualifier)0, 4, 0);
+      .write_mask = (1u << out_data1->num_components) - 1,
+      .access = (gl_access_qualifier)0,
+      .align_mul = 4,
+      .align_offset = 0);
    if (args->base_vertex.indexed)
-      nir_store_ssbo(&b, in_data1, nir_imm_int(&b, 1), nir_iadd(&b, out_offset, nir_imm_int(&b, 32)), 1, (gl_access_qualifier)0, 4, 0);
+      nir_store_ssbo(&b, in_data1, nir_imm_int(&b, 1), nir_iadd(&b, out_offset, nir_imm_int(&b, 32)),
+                     .write_mask = 1,
+                     .access = (gl_access_qualifier)0,
+                     .align_mul = 4,
+                     .align_offset = 0);
 
    if (args->base_vertex.dynamic_count)
       nir_pop_if(&b, NULL);
@@ -117,7 +138,11 @@ get_fake_so_buffer_copy_back(const nir_shader_compiler_options *options, const d
    input_ubo->data.driver_location = 0;
 
    nir_def *original_so_filled_size = nir_load_ubo(&b, 1, 32, nir_imm_int(&b, 0), nir_imm_int(&b, 4 * sizeof(uint32_t)),
-      (gl_access_qualifier)0, 4, 0, 4 * sizeof(uint32_t), 4);
+      .access = (gl_access_qualifier)0,
+      .align_mul = 4,
+      .align_offset = 0,
+      .range_base = 4 * sizeof(uint32_t),
+      .range = 4);
 
    nir_variable *state_var = nullptr;
    nir_def *fake_so_multiplier = d3d12_get_state_var(&b, D3D12_STATE_VAR_TRANSFORM_GENERIC0, "fake_so_multiplier", glsl_uint_type(), &state_var);
@@ -139,9 +164,16 @@ get_fake_so_buffer_copy_back(const nir_shader_compiler_options *options, const d
          unsigned to_load = MIN2(output.size, 16);
          unsigned components = to_load / 4;
          nir_def *loaded_data = nir_load_ssbo(&b, components, 32, nir_imm_int(&b, 1),
-            nir_iadd(&b, input_offset, nir_imm_int(&b, loaded)), (gl_access_qualifier)0, 4, 0);
+            nir_iadd(&b, input_offset, nir_imm_int(&b, loaded)),
+            .access = (gl_access_qualifier)0,
+            .align_mul = 4,
+            .align_offset = 0);
          nir_store_ssbo(&b, loaded_data, nir_imm_int(&b, 0),
-            nir_iadd(&b, output_offset, nir_imm_int(&b, loaded)), (1u << components) - 1, (gl_access_qualifier)0, 4, 0);
+            nir_iadd(&b, output_offset, nir_imm_int(&b, loaded)),
+            .write_mask = (1u << components) - 1,
+            .access = (gl_access_qualifier)0,
+            .align_mul = 4,
+            .align_offset = 0);
       }
    }
 
@@ -158,12 +190,18 @@ get_fake_so_buffer_vertex_count(const nir_shader_compiler_options *options)
    nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, options, "FakeSOBufferVertexCount");
 
    nir_variable_create(b.shader, nir_var_mem_ssbo, glsl_array_type(glsl_uint_type(), 0, 0), "fake_so");
-   nir_def *fake_buffer_filled_size = nir_load_ssbo(&b, 1, 32, nir_imm_int(&b, 0), nir_imm_int(&b, 0), (gl_access_qualifier)0, 4, 0);
+   nir_def *fake_buffer_filled_size = nir_load_ssbo(&b, 1, 32, nir_imm_int(&b, 0), nir_imm_int(&b, 0),
+                                                    .access = (gl_access_qualifier)0,
+                                                    .align_mul = 4,
+                                                    .align_offset = 0);
 
    nir_variable *real_so_var = nir_variable_create(b.shader, nir_var_mem_ssbo,
       glsl_array_type(glsl_uint_type(), 0, 0), "real_so");
    real_so_var->data.driver_location = 1;
-   nir_def *real_buffer_filled_size = nir_load_ssbo(&b, 1, 32, nir_imm_int(&b, 1), nir_imm_int(&b, 0), (gl_access_qualifier)0, 4, 0);
+   nir_def *real_buffer_filled_size = nir_load_ssbo(&b, 1, 32, nir_imm_int(&b, 1), nir_imm_int(&b, 0),
+                                                    .access = (gl_access_qualifier)0,
+                                                    .align_mul = 4,
+                                                    .align_offset = 0);
 
    nir_variable *state_var = nullptr;
    nir_def *state_var_data = d3d12_get_state_var(&b, D3D12_STATE_VAR_TRANSFORM_GENERIC0, "state_var", glsl_uvec4_type(), &state_var);
@@ -173,10 +211,18 @@ get_fake_so_buffer_vertex_count(const nir_shader_compiler_options *options)
    nir_def *real_so_bytes_added = nir_idiv(&b, fake_buffer_filled_size, fake_so_multiplier);
    nir_def *vertex_count = nir_idiv(&b, real_so_bytes_added, stride);
    nir_def *to_write_to_fake_buffer = nir_vec4(&b, vertex_count, nir_imm_int(&b, 1), nir_imm_int(&b, 1), real_buffer_filled_size);
-   nir_store_ssbo(&b, to_write_to_fake_buffer, nir_imm_int(&b, 0), nir_imm_int(&b, 4), 0xf, (gl_access_qualifier)0, 4, 0);
+   nir_store_ssbo(&b, to_write_to_fake_buffer, nir_imm_int(&b, 0), nir_imm_int(&b, 4),
+                  .write_mask = 0xf,
+                  .access = (gl_access_qualifier)0,
+                  .align_mul = 4,
+                  .align_offset = 0);
 
    nir_def *updated_filled_size = nir_iadd(&b, real_buffer_filled_size, real_so_bytes_added);
-   nir_store_ssbo(&b, updated_filled_size, nir_imm_int(&b, 1), nir_imm_int(&b, 0), 1, (gl_access_qualifier)0, 4, 0);
+   nir_store_ssbo(&b, updated_filled_size, nir_imm_int(&b, 1), nir_imm_int(&b, 0),
+                  .write_mask = 1,
+                  .access = (gl_access_qualifier)0,
+                  .align_mul = 4,
+                  .align_offset = 0);
 
    nir_validate_shader(b.shader, "creation");
    b.shader->info.num_ssbos = 2;
@@ -191,7 +237,10 @@ get_draw_auto(const nir_shader_compiler_options *options)
    nir_builder b = nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, options, "DrawAuto");
 
    nir_variable_create(b.shader, nir_var_mem_ssbo, glsl_array_type(glsl_uint_type(), 0, 0), "ssbo");
-   nir_def *buffer_filled_size = nir_load_ssbo(&b, 1, 32, nir_imm_int(&b, 0), nir_imm_int(&b, 0), (gl_access_qualifier)0, 4, 0);
+   nir_def *buffer_filled_size = nir_load_ssbo(&b, 1, 32, nir_imm_int(&b, 0), nir_imm_int(&b, 0),
+                                               .access = (gl_access_qualifier)0,
+                                               .align_mul = 4,
+                                               .align_offset = 0);
 
    nir_variable *state_var = nullptr;
    nir_def *state_var_data = d3d12_get_state_var(&b, D3D12_STATE_VAR_TRANSFORM_GENERIC0, "state_var", glsl_uvec4_type(), &state_var);
@@ -203,7 +252,11 @@ get_draw_auto(const nir_shader_compiler_options *options)
 
    nir_def *vertex_count = nir_idiv(&b, vb_bytes, stride);
    nir_def *to_write = nir_vec4(&b, vertex_count, nir_imm_int(&b, 1), nir_imm_int(&b, 0), nir_imm_int(&b, 0));
-   nir_store_ssbo(&b, to_write, nir_imm_int(&b, 0), nir_imm_int(&b, 4), 0xf, (gl_access_qualifier)0, 4, 0);
+   nir_store_ssbo(&b, to_write, nir_imm_int(&b, 0), nir_imm_int(&b, 4),
+                  .write_mask = 0xf,
+                  .access = (gl_access_qualifier)0,
+                  .align_mul = 4,
+                  .align_offset = 0);
 
    nir_validate_shader(b.shader, "creation");
    b.shader->info.num_ssbos = 1;
@@ -355,7 +408,11 @@ get_query_resolve(const nir_shader_compiler_options *options, const d3d12_comput
       if (key->query_resolve.is_resolve_in_place &&
           key->query_resolve.pipe_query_type == PIPE_QUERY_TIME_ELAPSED) {
          nir_store_ssbo(&b, nir_imm_int64(&b, 0), nir_imm_int(&b, output->data.binding),
-                        nir_imul_imm(&b, output_base_index, bit_size / 8), 1, (gl_access_qualifier)0, bit_size / 8, 0);
+                        nir_imul_imm(&b, output_base_index, bit_size / 8),
+                        .write_mask = 1,
+                        .access = (gl_access_qualifier)0,
+                        .align_mul = bit_size / 8,
+                        .align_offset = 0);
          field_offset++;
       }
       nir_def *result_val = nir_load_var(&b, results[i]);
@@ -368,12 +425,19 @@ get_query_resolve(const nir_shader_compiler_options *options, const d3d12_comput
             nir_alu_type rounding_type = key->query_resolve.is_signed ? nir_type_int : nir_type_uint;
             nir_alu_type src_round = (nir_alu_type)(rounding_type | 64);
             nir_alu_type dst_round = (nir_alu_type)(rounding_type | bit_size);
-            result_val = nir_convert_alu_types(&b, bit_size, result_val, src_round, dst_round, nir_rounding_mode_undef, true);
+            result_val = nir_convert_alu_types(&b, bit_size, result_val,
+                                               .src_type = src_round,
+                                               .dest_type = dst_round,
+                                               .rounding_mode = nir_rounding_mode_undef,
+                                               .saturate = true);
          }
       }
       nir_store_ssbo(&b, result_val, nir_imm_int(&b, output->data.binding),
                      nir_imul_imm(&b, nir_iadd_imm(&b, output_base_index, field_offset), bit_size / 8),
-                     1, (gl_access_qualifier)0, bit_size / 8, 0);
+                     .write_mask = 1,
+                     .access = (gl_access_qualifier)0,
+                     .align_mul = bit_size / 8,
+                     .align_offset = 0);
    }
 
    nir_validate_shader(b.shader, "creation");

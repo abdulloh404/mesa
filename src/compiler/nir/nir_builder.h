@@ -1905,7 +1905,7 @@ nir_load_deref_with_access(nir_builder *build, nir_deref_instr *deref,
 {
    return nir_build_load_deref(build, glsl_get_vector_elements(deref->type),
                                glsl_get_bit_size(deref->type), &deref->def,
-                               access);
+                               .access = access);
 }
 
 #undef nir_load_deref
@@ -1921,7 +1921,9 @@ nir_store_deref_with_access(nir_builder *build, nir_deref_instr *deref,
                             enum gl_access_qualifier access)
 {
    writemask &= (1u << value->num_components) - 1u;
-   nir_build_store_deref(build, &deref->def, value, writemask, access);
+   nir_build_store_deref(build, &deref->def, value,
+                         .write_mask = writemask,
+                         .access = access);
 }
 
 #undef nir_store_deref
@@ -1970,7 +1972,9 @@ nir_copy_deref_with_access(nir_builder *build, nir_deref_instr *dest,
                            enum gl_access_qualifier dest_access,
                            enum gl_access_qualifier src_access)
 {
-   nir_build_copy_deref(build, &dest->def, &src->def, dest_access, src_access);
+   nir_build_copy_deref(build, &dest->def, &src->def,
+                        .dst_access = dest_access,
+                        .src_access = src_access);
 }
 
 #undef nir_copy_deref
@@ -1989,7 +1993,9 @@ nir_memcpy_deref_with_access(nir_builder *build, nir_deref_instr *dest,
                              enum gl_access_qualifier src_access)
 {
    nir_build_memcpy_deref(build, &dest->def, &src->def,
-                          size, dest_access, src_access);
+                          size,
+                          .dst_access = dest_access,
+                          .src_access = src_access);
 }
 
 #undef nir_memcpy_deref
@@ -2108,7 +2114,8 @@ nir_load_param(nir_builder *build, uint32_t param_idx)
 {
    assert(param_idx < build->impl->function->num_params);
    nir_parameter *param = &build->impl->function->params[param_idx];
-   return nir_build_load_param(build, param->num_components, param->bit_size, param_idx);
+   return nir_build_load_param(build, param->num_components, param->bit_size,
+                               .param_idx = param_idx);
 }
 
 #undef nir_decl_reg
@@ -2396,7 +2403,11 @@ nir_scoped_memory_barrier(nir_builder *b,
                           nir_memory_semantics semantics,
                           nir_variable_mode modes)
 {
-   nir_barrier(b, SCOPE_NONE, scope, semantics, modes);
+   nir_barrier(b,
+               .execution_scope = SCOPE_NONE,
+               .memory_scope = scope,
+               .memory_semantics = semantics,
+               .memory_modes = modes);
 }
 
 nir_def *

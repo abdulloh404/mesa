@@ -82,7 +82,12 @@ loop_builder(nir_builder *b, loop_builder_param p)
    if (p.use_unknown_init_value) {
       nir_def *one = nir_imm_int(b, 1);
       nir_def *twelve = nir_imm_int(b, 12);
-      ssa_0 = nir_load_ubo(b, 1, 32, one, twelve, (gl_access_qualifier)0, 0, 0, 0, 16);
+      ssa_0 = nir_load_ubo(b, 1, 32, one, twelve,
+                           .access = (gl_access_qualifier)0,
+                           .align_mul = 0,
+                           .align_offset = 0,
+                           .range_base = 0,
+                           .range = 16);
    } else
       ssa_0 = nir_imm_int(b, p.init_value);
 

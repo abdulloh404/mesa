@@ -77,11 +77,11 @@ r600_legalize_image_load_store_impl(nir_builder *b,
                                      32,
                                      ir->src[0].ssa,
                                      nir_imm_int(b, 0),
-                                     dim,
-                                     nir_intrinsic_image_array(ir),
-                                     nir_intrinsic_format(ir),
-                                     nir_intrinsic_access(ir),
-                                     nir_intrinsic_range_base(ir));
+                                     .image_dim = dim,
+                                     .image_array = nir_intrinsic_image_array(ir),
+                                     .format = nir_intrinsic_format(ir),
+                                     .access = nir_intrinsic_access(ir),
+                                     .range_base = nir_intrinsic_range_base(ir));
 
       unsigned mask = (1 << num_components) - 1;
       unsigned num_src1_comp = MIN2(ir->src[1].ssa->num_components, num_components);
