@@ -49,6 +49,7 @@ std::unordered_map<std::string, std::unique_ptr<Driver>> create_supported_driver
 
 #ifdef PPS_PANFROST
    map.emplace("panfrost", std::make_unique<PanfrostDriver>());
+   map.emplace("panthor", std::make_unique<PanfrostDriver>());
 #endif // PPS_PANFROST
 
 #ifdef PPS_V3D
