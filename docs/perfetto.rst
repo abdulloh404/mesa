@@ -220,6 +220,15 @@ To run the producer, follow these two simple steps:
 
       ./build/pps-producer
 
+Panthor
+^^^^^^^
+
+The panthor data source can be enabled by running the producer. It requires ``CAP_PERFMON``.
+
+.. code-block:: sh
+
+   ./build/pps-producer
+
 V3D / V3DV
 ^^^^^^^^^^
 
