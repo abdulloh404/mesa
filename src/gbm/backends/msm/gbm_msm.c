@@ -24,7 +24,6 @@
 #include "gbm_msm.h"
 #include "gbm_msm_int.h"
 #include "buffer_layout.h"
-#include "schema_parser.h"
 #include "buffer_alloc.h"
 
 #include <gbm_backend_abi.h>
@@ -303,6 +302,9 @@ gbm_msm_bo_create(struct gbm_device *gbm,
 
    struct gbm_bufdesc bufdesc = {width, height, format, usage, modifiers_mask};
 
+   if (get_best_layout(count, modifiers, &bufdesc) != 0)
+      return NULL;
+
    if (get_num_planes(&bufdesc, &(bo->num_planes)) != 0)
       return NULL;
 
@@ -321,8 +323,7 @@ gbm_msm_bo_create(struct gbm_device *gbm,
    if (get_stride(&bufdesc, 0, &(bo->base.v0.stride)) != 0)
       return NULL;
 
-   bo->size = size;
-   bo->modifier = modifiers_mask;
+   bo->modifier = bufdesc.modifiers;
    bo->bo_dump_buffers = gbm_msm_bo_dump;
    bo->bo_get_metabuffer_size = gbm_msm_bo_metabuffer_size;
    bo->bo_get_plane_aligned_width_height = gbm_msm_bo_get_aligned_width_height;
@@ -732,8 +733,6 @@ msm_device_create(int fd, uint32_t gbm_backend_version)
    msm = calloc(1, sizeof *msm);
    if (!msm)
       return NULL;
-
-   init_xml_schema();
 
    msm->base.v0.fd = fd;
    msm->base.v0.backend_version = gbm_backend_version;

@@ -18,8 +18,6 @@ src = [
     'gbm_msm.c',
     'gbm_msm.h',
     'gbm_msm_int.h',
-    'schema_parser.c',
-    'schema_parser.h',
 ]
 
 msm_gbm = library('msm_gbm',
@@ -27,20 +25,15 @@ msm_gbm = library('msm_gbm',
     dependencies : [
         gbm,
         dep_libdrm,
-        dep_libxml2,
+        libfreedreno_layout,
         libdl,
     ],
-    include_directories : ext_includes,
+    include_directories : [ext_includes, inc_freedreno, inc_src],
     version : meson.project_version(),
     install : true,
     install_dir: gbmbackendspath,
     name_prefix: '',
     c_args: c_args,
-)
-
-install_data(
-    'default_fmt_alignment.xml',
-    install_dir: sysconfdir + '/gbm'
 )
 
 install_headers('gbm_msm.h')
