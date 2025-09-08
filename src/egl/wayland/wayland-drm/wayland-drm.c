@@ -152,7 +152,7 @@ drm_create_prime_buffer(struct wl_client *client, struct wl_resource *resource,
    }
 
    wl_resource_set_implementation(buffer->resource,
-                                  (void (**)(void)) & drm->buffer_interface,
+                                  (void (**)(void))&drm->buffer_interface,
                                   buffer, destroy_buffer);
 }
 

@@ -41,19 +41,19 @@
 #include <vulkan/vulkan_core.h>
 #include <vulkan/vulkan_wayland.h>
 
-#include "util/anon_file.h"
-#include "util/perf/cpu_trace.h"
-#include "util/u_vector.h"
-#include "util/format/u_formats.h"
 #include "main/glconfig.h"
 #include "pipe/p_screen.h"
+#include "util/anon_file.h"
+#include "util/format/u_formats.h"
+#include "util/perf/cpu_trace.h"
+#include "util/u_vector.h"
+#include "dri_screen.h"
+#include "dri_util.h"
 #include "egl_dri2.h"
 #include "eglglobals.h"
 #include "kopper_interface.h"
 #include "loader.h"
 #include "loader_dri_helper.h"
-#include "dri_screen.h"
-#include "dri_util.h"
 #include <loader_wayland_helper.h>
 
 #include "linux-dmabuf-unstable-v1-client-protocol.h"
@@ -202,7 +202,7 @@ dri2_wl_visual_idx_from_pipe_format(enum pipe_format pipe_format)
 static int
 dri2_wl_visual_idx_from_config(const struct dri_config *config)
 {
-   struct gl_config *gl_config = (struct gl_config *) config;
+   struct gl_config *gl_config = (struct gl_config *)config;
 
    return dri2_wl_visual_idx_from_pipe_format(gl_config->color_format);
 }
@@ -282,7 +282,8 @@ server_supports_pipe_format(struct dri2_wl_formats *formats,
 static bool
 server_supports_fourcc(struct dri2_wl_formats *formats, uint32_t fourcc)
 {
-   return server_supports_format(formats, dri2_wl_visual_idx_from_fourcc(fourcc));
+   return server_supports_format(formats,
+                                 dri2_wl_visual_idx_from_fourcc(fourcc));
 }
 
 static int
@@ -304,7 +305,8 @@ wl_buffer_release(void *data, struct wl_buffer *buffer)
    assert(i < ARRAY_SIZE(dri2_surf->color_buffers));
 
    if (dri2_surf->color_buffers[i].wl_release) {
-      loader_wayland_buffer_destroy(&dri2_surf->color_buffers[i].wayland_buffer);
+      loader_wayland_buffer_destroy(
+         &dri2_surf->color_buffers[i].wayland_buffer);
       dri2_surf->color_buffers[i].wl_release = false;
       dri2_surf->color_buffers[i].wayland_buffer.buffer = NULL;
       dri2_surf->color_buffers[i].age = 0;
@@ -477,8 +479,7 @@ get_wayland_surface(struct dri2_egl_surface *dri2_surf,
    else
       base_surface = window->surface;
 
-   return loader_wayland_wrap_surface(&dri2_surf->wayland_surface,
-                                      base_surface,
+   return loader_wayland_wrap_surface(&dri2_surf->wayland_surface, base_surface,
                                       dri2_surf->wl_queue);
 }
 
@@ -661,7 +662,7 @@ dri2_wl_modifiers_have_common(struct u_vector *modifiers1,
    /* If both modifier vectors are empty, assume there is a compatible
     * implicit modifier. */
    if (u_vector_length(modifiers1) == 0 && u_vector_length(modifiers2) == 0)
-       return true;
+      return true;
 
    u_vector_foreach(mod1, modifiers1)
    {
@@ -728,7 +729,7 @@ dri2_wl_create_window_surface(_EGLDisplay *disp, _EGLConfig *conf,
 
    if (dri2_dpy->wl_dmabuf
 #ifdef HAVE_BIND_WL_DISPLAY
-   || dri2_dpy->wl_drm
+       || dri2_dpy->wl_drm
 #endif
    ) {
       dri2_surf->format = dri2_wl_visuals[visual_idx].wl_drm_format;
@@ -738,21 +739,20 @@ dri2_wl_create_window_surface(_EGLDisplay *disp, _EGLConfig *conf,
    }
 
    if (dri2_surf->base.PresentOpaque) {
-      uint32_t opaque_fourcc =
-         dri2_wl_visuals[visual_idx].opaque_wl_drm_format;
+      uint32_t opaque_fourcc = dri2_wl_visuals[visual_idx].opaque_wl_drm_format;
       int opaque_visual_idx = dri2_wl_visual_idx_from_fourcc(opaque_fourcc);
 
       if (!server_supports_format(&dri2_dpy->formats, opaque_visual_idx) ||
           !dri2_wl_modifiers_have_common(
-               &dri2_dpy->formats.modifiers[visual_idx],
-               &dri2_dpy->formats.modifiers[opaque_visual_idx])) {
+             &dri2_dpy->formats.modifiers[visual_idx],
+             &dri2_dpy->formats.modifiers[opaque_visual_idx])) {
          _eglError(EGL_BAD_MATCH, "Unsupported opaque format");
          goto cleanup_surf;
       }
    }
 
-   dri2_surf->wl_queue = wl_display_create_queue_with_name(dri2_dpy->wl_dpy,
-                                                           "mesa egl surface queue");
+   dri2_surf->wl_queue = wl_display_create_queue_with_name(
+      dri2_dpy->wl_dpy, "mesa egl surface queue");
    if (!dri2_surf->wl_queue) {
       _eglError(EGL_BAD_ALLOC, "dri2_create_surface");
       goto cleanup_surf;
@@ -784,12 +784,10 @@ dri2_wl_create_window_surface(_EGLDisplay *disp, _EGLConfig *conf,
    }
 
    if (dri2_dpy->wp_presentation) {
-      loader_wayland_wrap_presentation(&dri2_surf->wayland_presentation,
-                                       dri2_dpy->wp_presentation,
-                                       dri2_surf->wl_queue,
-                                       dri2_dpy->presentation_clock_id,
-                                       &dri2_surf->wayland_surface,
-                                       NULL, NULL, NULL);
+      loader_wayland_wrap_presentation(
+         &dri2_surf->wayland_presentation, dri2_dpy->wp_presentation,
+         dri2_surf->wl_queue, dri2_dpy->presentation_clock_id,
+         &dri2_surf->wayland_surface, NULL, NULL, NULL);
    }
 
    if (dri2_dpy->wl_dmabuf &&
@@ -897,9 +895,9 @@ dri2_wl_create_pbuffer_surface(_EGLDisplay *disp, _EGLConfig *conf,
    if (!dri2_create_drawable(dri2_dpy, config, dri2_surf, dri2_surf))
       goto cleanup_surface;
 
-   dri2_surf->front = dri_create_image(
-      dri2_dpy->dri_screen_render_gpu, dri2_surf->base.Width,
-      dri2_surf->base.Height, pipe_format, NULL, 0, 0, NULL);
+   dri2_surf->front =
+      dri_create_image(dri2_dpy->dri_screen_render_gpu, dri2_surf->base.Width,
+                       dri2_surf->base.Height, pipe_format, NULL, 0, 0, NULL);
    if (!dri2_surf->front)
       goto cleanup_surface;
 
@@ -945,7 +943,8 @@ dri2_wl_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
 
    for (int i = 0; i < ARRAY_SIZE(dri2_surf->color_buffers); i++) {
       if (dri2_surf->color_buffers[i].wayland_buffer.buffer)
-         loader_wayland_buffer_destroy(&dri2_surf->color_buffers[i].wayland_buffer);
+         loader_wayland_buffer_destroy(
+            &dri2_surf->color_buffers[i].wayland_buffer);
       if (dri2_surf->color_buffers[i].dri_image)
          dri2_destroy_image(dri2_surf->color_buffers[i].dri_image);
       if (dri2_surf->color_buffers[i].linear_copy)
@@ -1003,7 +1002,8 @@ dri2_wl_release_buffers(struct dri2_egl_surface *dri2_surf)
          if (dri2_surf->color_buffers[i].locked) {
             dri2_surf->color_buffers[i].wl_release = true;
          } else {
-            loader_wayland_buffer_destroy(&dri2_surf->color_buffers[i].wayland_buffer);
+            loader_wayland_buffer_destroy(
+               &dri2_surf->color_buffers[i].wayland_buffer);
          }
       }
       if (dri2_surf->color_buffers[i].dri_image)
@@ -1037,9 +1037,9 @@ get_surface_specific_modifiers(struct dri2_egl_surface *dri2_surf,
        !dri2_surf->wl_win)
       return NULL;
 
-   if (!dri2_query_compression_modifiers(
-          dri2_dpy->dri_screen_render_gpu, dri2_surf->format, rate,
-          0, NULL, modifiers_count))
+   if (!dri2_query_compression_modifiers(dri2_dpy->dri_screen_render_gpu,
+                                         dri2_surf->format, rate, 0, NULL,
+                                         modifiers_count))
       return NULL;
 
    modifiers = malloc(*modifiers_count * sizeof(uint64_t));
@@ -1066,7 +1066,7 @@ update_surface(struct dri2_egl_surface *dri2_surf, struct dri_image *dri_img)
 
    /* Update the surface with the actual compression rate */
    dri2_query_image(dri_img, __DRI_IMAGE_ATTRIB_COMPRESSION_RATE,
-                               &compression_rate);
+                    &compression_rate);
    dri2_surf->base.CompressionRate = compression_rate;
 }
 
@@ -1078,7 +1078,8 @@ intersect_modifiers(struct u_vector *subset, struct u_vector *set,
       return false;
 
    uint64_t *modifier_ptr, *mod;
-   u_vector_foreach(mod, set) {
+   u_vector_foreach(mod, set)
+   {
       for (int i = 0; i < other_modifiers_count; ++i) {
          if (other_modifiers[i] != *mod)
             continue;
@@ -1110,8 +1111,7 @@ create_dri_image(struct dri2_egl_surface *dri2_surf,
    assert(visual_idx != -1);
 
    if (dri2_surf->base.PresentOpaque) {
-      uint32_t opaque_fourcc =
-            dri2_wl_visuals[visual_idx].opaque_wl_drm_format;
+      uint32_t opaque_fourcc = dri2_wl_visuals[visual_idx].opaque_wl_drm_format;
       int opaque_visual_idx = dri2_wl_visual_idx_from_fourcc(opaque_fourcc);
       struct u_vector *modifiers_dpy = &dri2_dpy->formats.modifiers[visual_idx];
       /* Surface creation would have failed if we didn't support the matching
@@ -1121,10 +1121,9 @@ create_dri_image(struct dri2_egl_surface *dri2_surf,
       if (!BITSET_TEST(formats->formats_bitmap, opaque_visual_idx))
          return;
 
-      if (!intersect_modifiers(&modifiers_subset_opaque,
-                               &formats->modifiers[opaque_visual_idx],
-                               u_vector_tail(modifiers_dpy),
-                               u_vector_length(modifiers_dpy)))
+      if (!intersect_modifiers(
+             &modifiers_subset_opaque, &formats->modifiers[opaque_visual_idx],
+             u_vector_tail(modifiers_dpy), u_vector_length(modifiers_dpy)))
          return;
 
       modifiers_present = &modifiers_subset_opaque;
@@ -1145,7 +1144,8 @@ create_dri_image(struct dri2_egl_surface *dri2_surf,
       num_modifiers = u_vector_length(modifiers_present);
    }
 
-   if (!dri2_dpy->dri_screen_render_gpu->base.screen->resource_create_with_modifiers &&
+   if (!dri2_dpy->dri_screen_render_gpu->base.screen
+           ->resource_create_with_modifiers &&
        dri2_dpy->wl_dmabuf) {
       /* We don't support explicit modifiers, check if the compositor supports
        * implicit modifiers. */
@@ -1185,8 +1185,8 @@ create_dri_image(struct dri2_egl_surface *dri2_surf,
 
    dri2_surf->back->dri_image = dri_create_image_with_modifiers(
       dri2_dpy->dri_screen_render_gpu, dri2_surf->base.Width,
-      dri2_surf->base.Height, pipe_format, use_flags,
-      modifiers, num_modifiers, NULL);
+      dri2_surf->base.Height, pipe_format, use_flags, modifiers, num_modifiers,
+      NULL);
 
    if (surf_modifiers_count > 0) {
       u_vector_finish(&modifiers_subset);
@@ -1285,8 +1285,7 @@ wait_for_free_buffer(struct dri2_egl_display *dri2_dpy,
 }
 
 static int
-get_back_bo(struct dri2_egl_surface *dri2_surf,
-            struct mesa_trace_flow *flow)
+get_back_bo(struct dri2_egl_surface *dri2_surf, struct mesa_trace_flow *flow)
 {
    struct dri2_egl_display *dri2_dpy =
       dri2_egl_display(dri2_surf->base.Resource.Display);
@@ -1311,9 +1310,8 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
     * of bugs.
     */
    assert(linear_pipe_format != PIPE_FORMAT_NONE);
-   assert(BITSET_TEST(
-      dri2_dpy->formats.formats_bitmap,
-      dri2_wl_visual_idx_from_pipe_format(linear_pipe_format)));
+   assert(BITSET_TEST(dri2_dpy->formats.formats_bitmap,
+                      dri2_wl_visual_idx_from_pipe_format(linear_pipe_format)));
 
    wait_for_free_buffer(dri2_dpy, dri2_surf);
    if (dri2_surf->back == NULL)
@@ -1335,22 +1333,24 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
       unsigned int render_num_modifiers = 0, display_num_modifiers = 0;
       struct dri_image *linear_copy_display_gpu_image = NULL;
 
-      if (dri2_dpy->dri_screen_render_gpu->base.screen->resource_create_with_modifiers) {
+      if (dri2_dpy->dri_screen_render_gpu->base.screen
+             ->resource_create_with_modifiers) {
          render_modifiers = &linear_mod;
          render_num_modifiers = 1;
       }
 
       if (dri2_dpy->dri_screen_display_gpu) {
-         if (dri2_dpy->dri_screen_display_gpu->base.screen->resource_create_with_modifiers) {
+         if (dri2_dpy->dri_screen_display_gpu->base.screen
+                ->resource_create_with_modifiers) {
             display_modifiers = &linear_mod;
             display_num_modifiers = 1;
          }
 
          linear_copy_display_gpu_image = dri_create_image_with_modifiers(
-            dri2_dpy->dri_screen_display_gpu,
-            dri2_surf->base.Width, dri2_surf->base.Height,
-            linear_pipe_format, use_flags | __DRI_IMAGE_USE_LINEAR,
-            display_modifiers, display_num_modifiers, NULL);
+            dri2_dpy->dri_screen_display_gpu, dri2_surf->base.Width,
+            dri2_surf->base.Height, linear_pipe_format,
+            use_flags | __DRI_IMAGE_USE_LINEAR, display_modifiers,
+            display_num_modifiers, NULL);
 
          if (linear_copy_display_gpu_image) {
             int i, ret = 1;
@@ -1362,13 +1362,12 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
             unsigned error;
 
             if (!dri2_query_image(linear_copy_display_gpu_image,
-                                             __DRI_IMAGE_ATTRIB_NUM_PLANES,
-                                             &num_planes))
+                                  __DRI_IMAGE_ATTRIB_NUM_PLANES, &num_planes))
                num_planes = 1;
 
             for (i = 0; i < num_planes; i++) {
-               struct dri_image *image = dri2_from_planar(
-                  linear_copy_display_gpu_image, i, NULL);
+               struct dri_image *image =
+                  dri2_from_planar(linear_copy_display_gpu_image, i, NULL);
 
                if (!image) {
                   assert(i == 0);
@@ -1377,11 +1376,11 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
 
                buffer_fds[i] = -1;
                ret &= dri2_query_image(image, __DRI_IMAGE_ATTRIB_FD,
-                                                  &buffer_fds[i]);
-               ret &= dri2_query_image(
-                  image, __DRI_IMAGE_ATTRIB_STRIDE, &strides[i]);
-               ret &= dri2_query_image(
-                  image, __DRI_IMAGE_ATTRIB_OFFSET, &offsets[i]);
+                                       &buffer_fds[i]);
+               ret &= dri2_query_image(image, __DRI_IMAGE_ATTRIB_STRIDE,
+                                       &strides[i]);
+               ret &= dri2_query_image(image, __DRI_IMAGE_ATTRIB_OFFSET,
+                                       &offsets[i]);
 
                if (image != linear_copy_display_gpu_image)
                   dri2_destroy_image(image);
@@ -1397,8 +1396,7 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
             }
 
             ret &= dri2_query_image(linear_copy_display_gpu_image,
-                                               __DRI_IMAGE_ATTRIB_FOURCC,
-                                               &fourcc);
+                                    __DRI_IMAGE_ATTRIB_FOURCC, &fourcc);
             if (!ret) {
                do {
                   if (buffer_fds[i] != -1)
@@ -1411,16 +1409,14 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
             /* The linear buffer was created in the display GPU's vram, so we
              * need to make it visible to render GPU
              */
-            dri2_surf->back->linear_copy =
-               dri2_from_dma_bufs(
-                  dri2_dpy->dri_screen_render_gpu,
-                  dri2_surf->base.Width, dri2_surf->base.Height,
-                  fourcc, linear_mod,
-                  &buffer_fds[0], num_planes, &strides[0], &offsets[0],
-                  __DRI_YUV_COLOR_SPACE_UNDEFINED,
-                  __DRI_YUV_RANGE_UNDEFINED, __DRI_YUV_CHROMA_SITING_UNDEFINED,
-                  __DRI_YUV_CHROMA_SITING_UNDEFINED, __DRI_IMAGE_PRIME_LINEAR_BUFFER,
-                  &error, dri2_surf->back);
+            dri2_surf->back->linear_copy = dri2_from_dma_bufs(
+               dri2_dpy->dri_screen_render_gpu, dri2_surf->base.Width,
+               dri2_surf->base.Height, fourcc, linear_mod, &buffer_fds[0],
+               num_planes, &strides[0], &offsets[0],
+               __DRI_YUV_COLOR_SPACE_UNDEFINED, __DRI_YUV_RANGE_UNDEFINED,
+               __DRI_YUV_CHROMA_SITING_UNDEFINED,
+               __DRI_YUV_CHROMA_SITING_UNDEFINED,
+               __DRI_IMAGE_PRIME_LINEAR_BUFFER, &error, dri2_surf->back);
 
             for (i = 0; i < num_planes; ++i) {
                if (buffer_fds[i] != -1)
@@ -1432,10 +1428,10 @@ get_back_bo(struct dri2_egl_surface *dri2_surf,
 
       if (!dri2_surf->back->linear_copy) {
          dri2_surf->back->linear_copy = dri_create_image_with_modifiers(
-            dri2_dpy->dri_screen_render_gpu,
-            dri2_surf->base.Width, dri2_surf->base.Height,
-            linear_pipe_format, use_flags | __DRI_IMAGE_USE_LINEAR,
-            render_modifiers, render_num_modifiers, NULL);
+            dri2_dpy->dri_screen_render_gpu, dri2_surf->base.Width,
+            dri2_surf->base.Height, linear_pipe_format,
+            use_flags | __DRI_IMAGE_USE_LINEAR, render_modifiers,
+            render_num_modifiers, NULL);
       }
 
       if (dri2_surf->back->linear_copy == NULL)
@@ -1492,8 +1488,7 @@ back_bo_to_dri_buffer(struct dri2_egl_surface *dri2_surf, __DRIbuffer *buffer)
 #define BUFFER_TRIM_AGE_HYSTERESIS 20
 
 static int
-update_buffers(struct dri2_egl_surface *dri2_surf,
-               struct mesa_trace_flow *flow)
+update_buffers(struct dri2_egl_surface *dri2_surf, struct mesa_trace_flow *flow)
 {
    struct dri2_egl_display *dri2_dpy =
       dri2_egl_display(dri2_surf->base.Resource.Display);
@@ -1530,11 +1525,11 @@ update_buffers(struct dri2_egl_surface *dri2_surf,
       if (!dri2_surf->color_buffers[i].locked &&
           dri2_surf->color_buffers[i].wayland_buffer.buffer &&
           dri2_surf->color_buffers[i].age > BUFFER_TRIM_AGE_HYSTERESIS) {
-         loader_wayland_buffer_destroy(&dri2_surf->color_buffers[i].wayland_buffer);
+         loader_wayland_buffer_destroy(
+            &dri2_surf->color_buffers[i].wayland_buffer);
          dri2_destroy_image(dri2_surf->color_buffers[i].dri_image);
          if (dri2_dpy->fd_render_gpu != dri2_dpy->fd_display_gpu)
-            dri2_destroy_image(
-               dri2_surf->color_buffers[i].linear_copy);
+            dri2_destroy_image(dri2_surf->color_buffers[i].linear_copy);
          dri2_surf->color_buffers[i].wayland_buffer.buffer = NULL;
          dri2_surf->color_buffers[i].dri_image = NULL;
          dri2_surf->color_buffers[i].linear_copy = NULL;
@@ -1589,7 +1584,8 @@ image_get_buffers(struct dri_drawable *driDrawable, unsigned int format,
 }
 
 static void
-dri2_wl_flush_front_buffer(struct dri_drawable *driDrawable, void *loaderPrivate)
+dri2_wl_flush_front_buffer(struct dri_drawable *driDrawable,
+                           void *loaderPrivate)
 {
    (void)driDrawable;
    (void)loaderPrivate;
@@ -1643,22 +1639,17 @@ create_wl_buffer(struct dri2_egl_display *dri2_dpy,
    MESA_TRACE_FUNC();
 
    query = dri2_query_image(image, __DRI_IMAGE_ATTRIB_WIDTH, &width);
-   query &=
-      dri2_query_image(image, __DRI_IMAGE_ATTRIB_HEIGHT, &height);
-   query &=
-      dri2_query_image(image, __DRI_IMAGE_ATTRIB_FOURCC, &fourcc);
+   query &= dri2_query_image(image, __DRI_IMAGE_ATTRIB_HEIGHT, &height);
+   query &= dri2_query_image(image, __DRI_IMAGE_ATTRIB_FOURCC, &fourcc);
    if (!query)
       return NULL;
 
-   query = dri2_query_image(image, __DRI_IMAGE_ATTRIB_NUM_PLANES,
-                                       &num_planes);
+   query = dri2_query_image(image, __DRI_IMAGE_ATTRIB_NUM_PLANES, &num_planes);
    if (!query)
       num_planes = 1;
 
-   query = dri2_query_image(image, __DRI_IMAGE_ATTRIB_MODIFIER_UPPER,
-                                       &mod_hi);
-   query &= dri2_query_image(
-      image, __DRI_IMAGE_ATTRIB_MODIFIER_LOWER, &mod_lo);
+   query = dri2_query_image(image, __DRI_IMAGE_ATTRIB_MODIFIER_UPPER, &mod_hi);
+   query &= dri2_query_image(image, __DRI_IMAGE_ATTRIB_MODIFIER_LOWER, &mod_lo);
    if (query) {
       modifier = combine_u32_into_u64(mod_hi, mod_lo);
    }
@@ -1710,12 +1701,9 @@ create_wl_buffer(struct dri2_egl_display *dri2_dpy,
             p_image = image;
          }
 
-         query =
-            dri2_query_image(p_image, __DRI_IMAGE_ATTRIB_FD, &fd);
-         query &= dri2_query_image(
-            p_image, __DRI_IMAGE_ATTRIB_STRIDE, &stride);
-         query &= dri2_query_image(
-            p_image, __DRI_IMAGE_ATTRIB_OFFSET, &offset);
+         query = dri2_query_image(p_image, __DRI_IMAGE_ATTRIB_FD, &fd);
+         query &= dri2_query_image(p_image, __DRI_IMAGE_ATTRIB_STRIDE, &stride);
+         query &= dri2_query_image(p_image, __DRI_IMAGE_ATTRIB_OFFSET, &offset);
          if (image != p_image)
             dri2_destroy_image(p_image);
 
@@ -1754,8 +1742,7 @@ create_wl_buffer(struct dri2_egl_display *dri2_dpy,
          return NULL;
 
       query = dri2_query_image(image, __DRI_IMAGE_ATTRIB_FD, &fd);
-      query &=
-         dri2_query_image(image, __DRI_IMAGE_ATTRIB_STRIDE, &stride);
+      query &= dri2_query_image(image, __DRI_IMAGE_ATTRIB_STRIDE, &stride);
       if (!query) {
          if (fd >= 0)
             close(fd);
@@ -1775,7 +1762,8 @@ static EGLBoolean
 try_damage_buffer(struct dri2_egl_surface *dri2_surf, const EGLint *rects,
                   EGLint n_rects)
 {
-   if (wl_proxy_get_version((struct wl_proxy *)dri2_surf->wayland_surface.wrapper) <
+   if (wl_proxy_get_version(
+          (struct wl_proxy *)dri2_surf->wayland_surface.wrapper) <
        WL_SURFACE_DAMAGE_BUFFER_SINCE_VERSION)
       return EGL_FALSE;
 
@@ -1796,14 +1784,13 @@ try_damage_buffer(struct dri2_egl_surface *dri2_surf, const EGLint *rects,
 }
 
 static int
-throttle(struct dri2_egl_display *dri2_dpy,
-         struct dri2_egl_surface *dri2_surf)
+throttle(struct dri2_egl_display *dri2_dpy, struct dri2_egl_surface *dri2_surf)
 {
    MESA_TRACE_FUNC();
 
    while (dri2_surf->throttle_callback != NULL)
-      if (loader_wayland_dispatch(dri2_dpy->wl_dpy, dri2_surf->wl_queue, NULL) ==
-          -1)
+      if (loader_wayland_dispatch(dri2_dpy->wl_dpy, dri2_surf->wl_queue,
+                                  NULL) == -1)
          return -1;
 
    return 0;
@@ -1818,7 +1805,7 @@ dri2_wl_swap_buffers_with_damage(_EGLDisplay *disp, _EGLSurface *draw,
 {
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
    struct dri2_egl_surface *dri2_surf = dri2_egl_surface(draw);
-   struct mesa_trace_flow flow = { 0 };
+   struct mesa_trace_flow flow = {0};
 
    if (!dri2_surf->wl_win)
       return _eglError(EGL_BAD_NATIVE_WINDOW, "dri2_swap_buffers");
@@ -1881,15 +1868,14 @@ dri2_wl_swap_buffers_with_damage(_EGLDisplay *disp, _EGLSurface *draw,
       dri2_surf->current->wl_release = false;
 
       wl_buffer_add_listener(dri2_surf->current->wayland_buffer.buffer,
-                             &wl_buffer_listener,
-                             dri2_surf);
+                             &wl_buffer_listener, dri2_surf);
 
-      loader_wayland_buffer_set_flow(&dri2_surf->current->wayland_buffer, &flow);
+      loader_wayland_buffer_set_flow(&dri2_surf->current->wayland_buffer,
+                                     &flow);
    }
 
    wl_surface_attach(dri2_surf->wayland_surface.wrapper,
-                     dri2_surf->current->wayland_buffer.buffer,
-                     dri2_surf->dx,
+                     dri2_surf->current->wayland_buffer.buffer, dri2_surf->dx,
                      dri2_surf->dy);
 
    dri2_surf->wl_win->attached_width = dri2_surf->base.Width;
@@ -1908,12 +1894,12 @@ dri2_wl_swap_buffers_with_damage(_EGLDisplay *disp, _EGLSurface *draw,
    if (dri2_dpy->fd_render_gpu != dri2_dpy->fd_display_gpu) {
       _EGLContext *ctx = _eglGetCurrentContext();
       struct dri2_egl_context *dri2_ctx = dri2_egl_context(ctx);
-      struct dri_drawable *dri_drawable = dri2_dpy->vtbl->get_dri_drawable(draw);
-      dri2_blit_image(
-         dri2_ctx->dri_context, dri2_surf->current->linear_copy,
-         dri2_surf->current->dri_image, 0, 0, dri2_surf->base.Width,
-         dri2_surf->base.Height, 0, 0, dri2_surf->base.Width,
-         dri2_surf->base.Height, 0);
+      struct dri_drawable *dri_drawable =
+         dri2_dpy->vtbl->get_dri_drawable(draw);
+      dri2_blit_image(dri2_ctx->dri_context, dri2_surf->current->linear_copy,
+                      dri2_surf->current->dri_image, 0, 0,
+                      dri2_surf->base.Width, dri2_surf->base.Height, 0, 0,
+                      dri2_surf->base.Width, dri2_surf->base.Height, 0);
       dri_flush_drawable(dri_drawable);
    }
 
@@ -1942,7 +1928,7 @@ static EGLint
 dri2_wl_query_buffer_age(_EGLDisplay *disp, _EGLSurface *surface)
 {
    struct dri2_egl_surface *dri2_surf = dri2_egl_surface(surface);
-   struct mesa_trace_flow flow = { 0 };
+   struct mesa_trace_flow flow = {0};
 
    MESA_TRACE_FUNC_FLOW(&flow);
 
@@ -2266,7 +2252,9 @@ static const struct zwp_linux_dmabuf_feedback_v1_listener
 };
 
 static void
-presentation_handle_clock_id(void* data, struct wp_presentation *wp_presentation, uint32_t clk_id)
+presentation_handle_clock_id(void *data,
+                             struct wp_presentation *wp_presentation,
+                             uint32_t clk_id)
 {
    struct dri2_egl_display *dri2_dpy = data;
 
@@ -2290,8 +2278,8 @@ registry_handle_global_drm(void *data, struct wl_registry *registry,
       dri2_dpy->wl_drm_name = name;
    } else
 #endif
-   if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0 &&
-              version >= 3) {
+      if (strcmp(interface, zwp_linux_dmabuf_v1_interface.name) == 0 &&
+          version >= 3) {
       dri2_dpy->wl_dmabuf = wl_registry_bind(
          registry, name, &zwp_linux_dmabuf_v1_interface,
          MIN2(version, ZWP_LINUX_DMABUF_V1_GET_DEFAULT_FEEDBACK_SINCE_VERSION));
@@ -2357,8 +2345,8 @@ dri2_wl_surface_throttle(struct dri2_egl_surface *dri2_surf)
       dri2_egl_display(dri2_surf->base.Resource.Display);
 
    while (dri2_surf->throttle_callback != NULL)
-      if (loader_wayland_dispatch(dri2_dpy->wl_dpy, dri2_surf->wl_queue, NULL) ==
-          -1)
+      if (loader_wayland_dispatch(dri2_dpy->wl_dpy, dri2_surf->wl_queue,
+                                  NULL) == -1)
          return EGL_FALSE;
 
    if (dri2_surf->base.SwapInterval > 0) {
@@ -2384,9 +2372,14 @@ dri2_wl_kopper_swap_buffers_with_damage(_EGLDisplay *disp, _EGLSurface *draw,
       return EGL_FALSE;
 
    if (n_rects) {
-      kopperSwapBuffersWithDamage(dri2_surf->dri_drawable, __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY, n_rects, rects);
+      kopperSwapBuffersWithDamage(
+         dri2_surf->dri_drawable,
+         __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY, n_rects,
+         rects);
    } else {
-      kopperSwapBuffers(dri2_surf->dri_drawable, __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY);
+      kopperSwapBuffers(
+         dri2_surf->dri_drawable,
+         __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY);
    }
 
    dri2_surf->current = dri2_surf->back;
@@ -2456,22 +2449,22 @@ kopperSetSurfaceCreateInfo(void *_draw, struct kopper_loader_info *out)
    case EGL_SURFACE_COMPRESSION_FIXED_RATE_DEFAULT_EXT:
       out->compression = UINT32_MAX;
       break;
-#define EGL_VK_COMP(NUM) \
-   case EGL_SURFACE_COMPRESSION_FIXED_RATE_##NUM##BPC_EXT: \
-      out->compression = VK_IMAGE_COMPRESSION_FIXED_RATE_##NUM##BPC_BIT_EXT; \
+#define EGL_VK_COMP(NUM)                                                       \
+   case EGL_SURFACE_COMPRESSION_FIXED_RATE_##NUM##BPC_EXT:                     \
+      out->compression = VK_IMAGE_COMPRESSION_FIXED_RATE_##NUM##BPC_BIT_EXT;   \
       break
-   EGL_VK_COMP(1);
-   EGL_VK_COMP(2);
-   EGL_VK_COMP(3);
-   EGL_VK_COMP(4);
-   EGL_VK_COMP(5);
-   EGL_VK_COMP(6);
-   EGL_VK_COMP(7);
-   EGL_VK_COMP(8);
-   EGL_VK_COMP(9);
-   EGL_VK_COMP(10);
-   EGL_VK_COMP(11);
-   EGL_VK_COMP(12);
+      EGL_VK_COMP(1);
+      EGL_VK_COMP(2);
+      EGL_VK_COMP(3);
+      EGL_VK_COMP(4);
+      EGL_VK_COMP(5);
+      EGL_VK_COMP(6);
+      EGL_VK_COMP(7);
+      EGL_VK_COMP(8);
+      EGL_VK_COMP(9);
+      EGL_VK_COMP(10);
+      EGL_VK_COMP(11);
+      EGL_VK_COMP(12);
 #undef EGL_VK_COMP
    default:
       UNREACHABLE("unknown compression rate");
@@ -2498,8 +2491,8 @@ kopper_update_buffers(struct dri2_egl_surface *dri2_surf)
 }
 
 static void
-dri2_wl_kopper_get_drawable_info(struct dri_drawable *draw, int *w,
-                                 int *h, void *loaderPrivate)
+dri2_wl_kopper_get_drawable_info(struct dri_drawable *draw, int *w, int *h,
+                                 void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
 
@@ -2557,15 +2550,15 @@ dri2_wl_add_configs_for_visuals(_EGLDisplay *disp)
       }
 
       EGLint attr_list[] = {
-         EGL_NATIVE_VISUAL_ID, dri2_wl_visuals[idx].wl_drm_format,
+         EGL_NATIVE_VISUAL_ID,
+         dri2_wl_visuals[idx].wl_drm_format,
          EGL_NONE,
       };
 
       /* The format is supported one way or another; add the EGLConfig */
-      dri2_conf = dri2_add_config(disp, dri2_dpy->driver_configs[i],
-                                  EGL_PBUFFER_BIT |
-                                     (server_supported ? EGL_WINDOW_BIT : 0),
-                                  attr_list);
+      dri2_conf = dri2_add_config(
+         disp, dri2_dpy->driver_configs[i],
+         EGL_PBUFFER_BIT | (server_supported ? EGL_WINDOW_BIT : 0), attr_list);
       if (!dri2_conf)
          continue;
 
@@ -2648,8 +2641,8 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
       dri2_dpy->wl_dpy = disp->PlatformDisplay;
    }
 
-   dri2_dpy->wl_queue = wl_display_create_queue_with_name(dri2_dpy->wl_dpy,
-                                                          "mesa egl display queue");
+   dri2_dpy->wl_queue = wl_display_create_queue_with_name(
+      dri2_dpy->wl_dpy, "mesa egl display queue");
 
    dri2_dpy->wl_dpy_wrapper = wl_proxy_create_wrapper(dri2_dpy->wl_dpy);
    if (dri2_dpy->wl_dpy_wrapper == NULL)
@@ -2703,8 +2696,8 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
 
    dri2_detect_swrast_kopper(disp);
 
-   dri2_dpy->loader_extensions = dri2_dpy->kopper ? kopper_loader_extensions
-                                                  : dri2_loader_extensions;
+   dri2_dpy->loader_extensions =
+      dri2_dpy->kopper ? kopper_loader_extensions : dri2_loader_extensions;
 
    if (!dri2_create_screen(disp))
       goto cleanup;
@@ -2749,8 +2742,8 @@ dri2_initialize_wayland_drm(_EGLDisplay *disp)
    /* Fill vtbl last to prevent accidentally calling virtual function during
     * initialization.
     */
-   dri2_dpy->vtbl = dri2_dpy->kopper ? &dri2_wl_kopper_display_vtbl
-                                     : &dri2_wl_display_vtbl;
+   dri2_dpy->vtbl =
+      dri2_dpy->kopper ? &dri2_wl_kopper_display_vtbl : &dri2_wl_display_vtbl;
 
    return EGL_TRUE;
 
@@ -2765,7 +2758,8 @@ dri2_wl_swrast_get_stride_for_format(int format, int w)
 
    assume(visual_idx != -1);
 
-   return w * util_format_get_blocksize(dri2_wl_visuals[visual_idx].pipe_format);
+   return w *
+          util_format_get_blocksize(dri2_wl_visuals[visual_idx].pipe_format);
 }
 
 static EGLBoolean
@@ -2858,8 +2852,8 @@ swrast_update_buffers(struct dri2_egl_surface *dri2_surf)
 
       /* wait for the compositor to release a buffer */
       if (!dri2_surf->back) {
-         if (loader_wayland_dispatch(dri2_dpy->wl_dpy, dri2_surf->wl_queue, NULL) ==
-             -1) {
+         if (loader_wayland_dispatch(dri2_dpy->wl_dpy, dri2_surf->wl_queue,
+                                     NULL) == -1) {
             _eglError(EGL_BAD_ALLOC, "waiting for a free buffer failed");
             return -1;
          }
@@ -2877,7 +2871,8 @@ swrast_update_buffers(struct dri2_egl_surface *dri2_surf)
       if (!dri2_surf->color_buffers[i].locked &&
           dri2_surf->color_buffers[i].wayland_buffer.buffer &&
           dri2_surf->color_buffers[i].age > BUFFER_TRIM_AGE_HYSTERESIS) {
-         loader_wayland_buffer_destroy(&dri2_surf->color_buffers[i].wayland_buffer);
+         loader_wayland_buffer_destroy(
+            &dri2_surf->color_buffers[i].wayland_buffer);
          munmap(dri2_surf->color_buffers[i].data,
                 dri2_surf->color_buffers[i].data_size);
          dri2_surf->color_buffers[i].data = NULL;
@@ -2933,8 +2928,8 @@ dri2_wl_swrast_commit_backbuffer(struct dri2_egl_surface *dri2_surf)
 }
 
 static void
-dri2_wl_swrast_get_drawable_info(struct dri_drawable *draw, int *x, int *y, int *w,
-                                 int *h, void *loaderPrivate)
+dri2_wl_swrast_get_drawable_info(struct dri_drawable *draw, int *x, int *y,
+                                 int *w, int *h, void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
 
@@ -2986,8 +2981,9 @@ dri2_wl_swrast_get_image(struct dri_drawable *read, int x, int y, int w, int h,
 }
 
 static void
-dri2_wl_swrast_put_image2(struct dri_drawable *draw, int op, int x, int y, int w,
-                          int h, int stride, char *data, void *loaderPrivate)
+dri2_wl_swrast_put_image2(struct dri_drawable *draw, int op, int x, int y,
+                          int w, int h, int stride, char *data,
+                          void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
    /* clamp to surface size */
@@ -3045,9 +3041,9 @@ dri2_wl_swrast_swap_buffers_with_damage(_EGLDisplay *disp, _EGLSurface *draw,
 
    if (dri2_wl_surface_throttle(dri2_surf))
       wl_surface_attach(dri2_surf->wayland_surface.wrapper,
-         /* 'back' here will be promoted to 'current' */
-         dri2_surf->back->wayland_buffer.buffer, dri2_surf->dx,
-         dri2_surf->dy);
+                        /* 'back' here will be promoted to 'current' */
+                        dri2_surf->back->wayland_buffer.buffer, dri2_surf->dx,
+                        dri2_surf->dy);
 
    /* If the compositor doesn't support damage_buffer, we deliberately
     * ignore the damage region and post maximum damage, due to
@@ -3066,7 +3062,7 @@ dri2_wl_swrast_swap_buffers_with_damage(_EGLDisplay *disp, _EGLSurface *draw,
    /* partial copy, copy old content */
    if (copy_width < dst_stride)
       dri2_wl_swrast_get_image(NULL, 0, 0, dri2_surf->base.Width,
-                                 dri2_surf->base.Height, dst, dri2_surf);
+                               dri2_surf->base.Height, dst, dri2_surf);
 
    if (n_rects)
       driSwapBuffersWithDamage(dri2_surf->dri_drawable, n_rects, rects);
@@ -3129,7 +3125,6 @@ registry_handle_global_swrast(void *data, struct wl_registry *registry,
       wp_presentation_add_listener(dri2_dpy->wp_presentation,
                                    &presentation_listener, dri2_dpy);
    }
-
 }
 
 static const struct wl_registry_listener registry_listener_swrast = {
@@ -3183,8 +3178,8 @@ dri2_initialize_wayland_swrast(_EGLDisplay *disp)
       dri2_dpy->wl_dpy = disp->PlatformDisplay;
    }
 
-   dri2_dpy->wl_queue = wl_display_create_queue_with_name(dri2_dpy->wl_dpy,
-                                                          "mesa egl swrast display queue");
+   dri2_dpy->wl_queue = wl_display_create_queue_with_name(
+      dri2_dpy->wl_dpy, "mesa egl swrast display queue");
 
    dri2_dpy->wl_dpy_wrapper = wl_proxy_create_wrapper(dri2_dpy->wl_dpy);
    if (dri2_dpy->wl_dpy_wrapper == NULL)
@@ -3211,8 +3206,8 @@ dri2_initialize_wayland_swrast(_EGLDisplay *disp)
    dri2_dpy->driver_name = strdup(disp->Options.Zink ? "zink" : "swrast");
    dri2_detect_swrast_kopper(disp);
 
-   dri2_dpy->loader_extensions = dri2_dpy->kopper ? kopper_loader_extensions
-                                                  : swrast_loader_extensions;
+   dri2_dpy->loader_extensions =
+      dri2_dpy->kopper ? kopper_loader_extensions : swrast_loader_extensions;
 
    if (!dri2_create_screen(disp))
       goto cleanup;

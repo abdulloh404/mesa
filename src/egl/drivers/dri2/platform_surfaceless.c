@@ -34,21 +34,21 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 
+#include "dri_screen.h"
+#include "dri_util.h"
 #include "egl_dri2.h"
 #include "eglglobals.h"
 #include "kopper_interface.h"
 #include "loader.h"
 #include "loader_dri_helper.h"
-#include "dri_util.h"
-#include "dri_screen.h"
 
 static struct dri_image *
 surfaceless_alloc_image(struct dri2_egl_display *dri2_dpy,
                         struct dri2_egl_surface *dri2_surf)
 {
-   return dri_create_image(
-      dri2_dpy->dri_screen_render_gpu, dri2_surf->base.Width,
-      dri2_surf->base.Height, dri2_surf->visual, NULL, 0, 0, NULL);
+   return dri_create_image(dri2_dpy->dri_screen_render_gpu,
+                           dri2_surf->base.Width, dri2_surf->base.Height,
+                           dri2_surf->visual, NULL, 0, 0, NULL);
 }
 
 static void
@@ -64,9 +64,9 @@ surfaceless_free_images(struct dri2_egl_surface *dri2_surf)
 }
 
 static int
-surfaceless_image_get_buffers(struct dri_drawable *driDrawable, unsigned int format,
-                              uint32_t *stamp, void *loaderPrivate,
-                              uint32_t buffer_mask,
+surfaceless_image_get_buffers(struct dri_drawable *driDrawable,
+                              unsigned int format, uint32_t *stamp,
+                              void *loaderPrivate, uint32_t buffer_mask,
                               struct __DRIimageList *buffers)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
@@ -181,7 +181,8 @@ static const struct dri2_egl_display_vtbl dri2_surfaceless_display_vtbl = {
 };
 
 static void
-surfaceless_flush_front_buffer(struct dri_drawable *driDrawable, void *loaderPrivate)
+surfaceless_flush_front_buffer(struct dri_drawable *driDrawable,
+                               void *loaderPrivate)
 {
 }
 
@@ -207,17 +208,23 @@ static const __DRIimageLoaderExtension image_loader_extension = {
 };
 
 static const __DRIextension *image_loader_extensions[] = {
-   &image_loader_extension.base,  &image_lookup_extension.base, NULL,
+   &image_loader_extension.base,
+   &image_lookup_extension.base,
+   NULL,
 };
 
 static const __DRIextension *swrast_loader_extensions[] = {
-   &swrast_pbuffer_loader_extension.base, &image_loader_extension.base,
-   &image_lookup_extension.base, NULL,
+   &swrast_pbuffer_loader_extension.base,
+   &image_loader_extension.base,
+   &image_lookup_extension.base,
+   NULL,
 };
 
 static const __DRIextension *kopper_loader_extensions[] = {
-   &kopper_pbuffer_loader_extension.base, &image_lookup_extension.base,
-   &image_lookup_extension.base, NULL,
+   &kopper_pbuffer_loader_extension.base,
+   &image_lookup_extension.base,
+   &image_lookup_extension.base,
+   NULL,
 };
 
 static bool
@@ -255,8 +262,9 @@ surfaceless_probe_device(_EGLDisplay *disp, bool swrast, bool zink)
          dri2_dpy->device_name =
             loader_get_device_name_for_fd(dri2_dpy->fd_render_gpu);
          if (!dri2_dpy->device_name) {
-            _eglError(EGL_BAD_ALLOC, "surfaceless-egl: failed to get device name "
-                                     "for requested GPU");
+            _eglError(EGL_BAD_ALLOC,
+                      "surfaceless-egl: failed to get device name "
+                      "for requested GPU");
             goto retry;
          }
       }
@@ -302,9 +310,12 @@ surfaceless_probe_device(_EGLDisplay *disp, bool swrast, bool zink)
 
          if (!dri2_dpy->dri_screen_render_gpu->base.screen->caps.graphics) {
 
-            _eglLog(_EGL_DEBUG, "DRI2: Driver %s doesn't support graphics, skipping.", dri2_dpy->driver_name);
+            _eglLog(_EGL_DEBUG,
+                    "DRI2: Driver %s doesn't support graphics, skipping.",
+                    dri2_dpy->driver_name);
 
-            if (dri2_dpy->dri_screen_display_gpu != dri2_dpy->dri_screen_render_gpu) {
+            if (dri2_dpy->dri_screen_display_gpu !=
+                dri2_dpy->dri_screen_render_gpu) {
                driDestroyScreen(dri2_dpy->dri_screen_display_gpu);
                dri2_dpy->dri_screen_display_gpu = NULL;
             }

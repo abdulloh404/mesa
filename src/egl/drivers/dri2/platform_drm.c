@@ -40,11 +40,11 @@
 
 #include "main/glconfig.h"
 
+#include "dri_util.h"
 #include "egl_dri2.h"
 #include "egldevice.h"
 #include "eglglobals.h"
 #include "loader.h"
-#include "dri_util.h"
 
 static struct gbm_bo *
 lock_front_buffer(struct gbm_surface *_surf)
@@ -101,7 +101,7 @@ dri2_drm_config_is_compatible(struct dri2_egl_display *dri2_dpy,
                               const struct dri_config *config,
                               struct gbm_surface *surface)
 {
-   const struct gl_config *gl_config = (struct gl_config *) config;
+   const struct gl_config *gl_config = (struct gl_config *)config;
    const struct gbm_dri_visual *visual = NULL;
    int i;
 
@@ -118,7 +118,6 @@ dri2_drm_config_is_compatible(struct dri2_egl_display *dri2_dpy,
 
    if (i == dri2_dpy->gbm_dri->num_visuals)
       return false;
-
 
    const struct util_format_description *fmt_c =
       util_format_description(gl_config->color_format);
@@ -284,9 +283,10 @@ get_swrast_front_bo(struct dri2_egl_surface *dri2_surf)
 }
 
 static int
-dri2_drm_image_get_buffers(struct dri_drawable *driDrawable, unsigned int format,
-                           uint32_t *stamp, void *loaderPrivate,
-                           uint32_t buffer_mask, struct __DRIimageList *buffers)
+dri2_drm_image_get_buffers(struct dri_drawable *driDrawable,
+                           unsigned int format, uint32_t *stamp,
+                           void *loaderPrivate, uint32_t buffer_mask,
+                           struct __DRIimageList *buffers)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
    struct gbm_dri_bo *bo;
@@ -302,7 +302,8 @@ dri2_drm_image_get_buffers(struct dri_drawable *driDrawable, unsigned int format
 }
 
 static void
-dri2_drm_flush_front_buffer(struct dri_drawable *driDrawable, void *loaderPrivate)
+dri2_drm_flush_front_buffer(struct dri_drawable *driDrawable,
+                            void *loaderPrivate)
 {
    (void)driDrawable;
    (void)loaderPrivate;
@@ -404,8 +405,9 @@ dri2_drm_authenticate(_EGLDisplay *disp, uint32_t id)
 }
 
 static void
-swrast_put_image2(struct dri_drawable *driDrawable, int op, int x, int y, int width,
-                  int height, int stride, char *data, void *loaderPrivate)
+swrast_put_image2(struct dri_drawable *driDrawable, int op, int x, int y,
+                  int width, int height, int stride, char *data,
+                  void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
    int internal_stride;
@@ -499,7 +501,7 @@ drm_add_configs_for_visuals(_EGLDisplay *disp)
 
    for (unsigned i = 0; dri2_dpy->driver_configs[i]; i++) {
       const struct dri_config *config = dri2_dpy->driver_configs[i];
-      struct gl_config *gl_config = (struct gl_config *) config;
+      struct gl_config *gl_config = (struct gl_config *)config;
 
       for (unsigned j = 0; j < num_visuals; j++) {
          struct dri2_egl_config *dri2_conf;
@@ -513,9 +515,8 @@ drm_add_configs_for_visuals(_EGLDisplay *disp)
             EGL_NONE,
          };
 
-         dri2_conf =
-            dri2_add_config(disp, dri2_dpy->driver_configs[i], EGL_WINDOW_BIT,
-                            attr_list);
+         dri2_conf = dri2_add_config(disp, dri2_dpy->driver_configs[i],
+                                     EGL_WINDOW_BIT, attr_list);
          if (dri2_conf)
             format_count[j]++;
       }

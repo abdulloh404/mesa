@@ -202,7 +202,7 @@ struct _egl_driver {
    char *(*QueryDriverConfig)(_EGLDisplay *disp);
 
    /* for EGL_EXT_device_query_name and EGL_EXT_device_persistent_id */
-   bool (*QueryDeviceInfo)(const void* driver_device_identifier,
+   bool (*QueryDeviceInfo)(const void *driver_device_identifier,
                            struct egl_device_info *device_info);
 
    /* for OpenGL-OpenCL interop; see include/GL/mesa_glinterop.h */
@@ -231,12 +231,9 @@ struct _egl_driver {
                                     EGLGetBlobFuncANDROID get);
 
    /* for EGL_EXT_surface_compression */
-   EGLBoolean (*QuerySupportedCompressionRatesEXT)(_EGLDisplay *disp,
-                                                   _EGLConfig *config,
-                                                   const EGLAttrib *attr_list,
-                                                   EGLint *rates,
-                                                   EGLint rate_size,
-                                                   EGLint *num_rates);
+   EGLBoolean (*QuerySupportedCompressionRatesEXT)(
+      _EGLDisplay *disp, _EGLConfig *config, const EGLAttrib *attr_list,
+      EGLint *rates, EGLint rate_size, EGLint *num_rates);
 };
 
 #ifdef __cplusplus

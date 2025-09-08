@@ -38,8 +38,8 @@
 #include "platform_x11_dri3.h"
 
 #include "loader.h"
-#include "x11_dri3.h"
 #include "loader_dri3_helper.h"
+#include "x11_dri3.h"
 
 static struct dri3_egl_surface *
 loader_drawable_to_egl_surface(struct loader_dri3_drawable *draw)
@@ -193,8 +193,7 @@ dri3_create_surface(_EGLDisplay *disp, EGLint type, _EGLConfig *conf,
    if (loader_dri3_drawable_init(
           dri2_dpy->conn, drawable, egl_to_loader_dri3_drawable_type(type),
           dri2_dpy->dri_screen_render_gpu, dri2_dpy->dri_screen_display_gpu,
-          dri2_dpy->multibuffers_available, true, dri_config,
-          &egl_dri3_vtable,
+          dri2_dpy->multibuffers_available, true, dri_config, &egl_dri3_vtable,
           &dri3_surf->loader_drawable)) {
       _eglError(EGL_BAD_ALLOC, "dri3_surface_create");
       goto cleanup_pixmap;
@@ -322,9 +321,9 @@ dri3_create_image_khr_pixmap(_EGLDisplay *disp, _EGLContext *ctx,
 
    _eglInitImage(&dri2_img->base, disp);
 
-   dri2_img->dri_image = loader_dri3_create_image(
-      dri2_dpy->conn, bp_reply, fourcc, dri2_dpy->dri_screen_render_gpu,
-      dri2_img);
+   dri2_img->dri_image =
+      loader_dri3_create_image(dri2_dpy->conn, bp_reply, fourcc,
+                               dri2_dpy->dri_screen_render_gpu, dri2_img);
 
    free(bp_reply);
 
@@ -530,7 +529,9 @@ dri3_x11_connect(struct dri2_egl_display *dri2_dpy, bool swrast)
       int conn_error = xcb_connection_has_error(dri2_dpy->conn);
       if (!swrast) {
          _eglLog(_EGL_WARNING, "DRI3 error: Could not get DRI3 device");
-         _eglLog(_EGL_WARNING, "Ensure your X server supports DRI3 to get accelerated rendering");
+         _eglLog(
+            _EGL_WARNING,
+            "Ensure your X server supports DRI3 to get accelerated rendering");
          if (conn_error)
             _eglLog(_EGL_WARNING, "DRI3: Failed to initialize");
       }

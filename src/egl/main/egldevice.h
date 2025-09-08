@@ -97,11 +97,8 @@ _eglQueryDevicesEXT(EGLint max_devices, _EGLDevice **devices,
                     EGLint *num_devices);
 
 EGLBoolean
-_eglQueryDeviceBinaryEXT(_EGLDevice* dev,
-                         EGLint name,
-                         EGLint max_size,
-                         void *value,
-                         EGLint *size);
+_eglQueryDeviceBinaryEXT(_EGLDevice *dev, EGLint name, EGLint max_size,
+                         void *value, EGLint *size);
 
 #ifdef __cplusplus
 }

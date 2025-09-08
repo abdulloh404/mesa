@@ -60,8 +60,8 @@ struct zwp_linux_dmabuf_feedback_v1;
 #endif
 
 #include <GL/gl.h>
-#include "mesa_interface.h"
 #include "kopper_interface.h"
+#include "mesa_interface.h"
 
 #ifdef HAVE_DRM_PLATFORM
 #include <gbm_driint.h>
@@ -94,9 +94,9 @@ struct zwp_linux_dmabuf_feedback_v1;
 #include "eglsync.h"
 
 #include "util/bitset.h"
+#include "util/format/u_format.h"
 #include "util/u_dynarray.h"
 #include "util/u_vector.h"
-#include "util/format/u_format.h"
 
 struct wl_buffer;
 
