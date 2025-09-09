@@ -461,17 +461,14 @@ vtn_pointer_dereference(struct vtn_builder *b,
        */
       tail = nir_build_deref_cast(&b->nb, nir_load_shader_record_ptr(&b->nb),
                                   nir_var_mem_constant,
-                                  vtn_type_get_nir_type(b, base->type->pointed,
-                                                           base->mode),
+                                  vtn_type_get_nir_type(b, type, base->mode),
                                   0 /* ptr_as_array stride */);
    } else {
       assert(base->var && base->var->var);
       tail = nir_build_deref_var(&b->nb, base->var->var);
-      if (base->type && base->type->type) {
-         tail->def.num_components =
-            glsl_get_vector_elements(base->type->type);
-         tail->def.bit_size = glsl_get_bit_size(base->type->type);
-      }
+      tail->def.num_components =
+         glsl_get_vector_elements(base->type->type);
+      tail->def.bit_size = glsl_get_bit_size(base->type->type);
    }
 
    if (idx == 0 && deref_chain->ptr_as_array) {
