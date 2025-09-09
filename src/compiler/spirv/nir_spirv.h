@@ -63,6 +63,11 @@ struct spirv_to_nir_options {
    /* Create a nir library. */
    bool create_library;
 
+   /* True if the driver supports load_buffer_ptr intrinsics, otherwise
+    * vk_nir_lower_descriptors will lower to the old Vulkan intrinsics.
+    */
+   bool has_load_buffer_ptr;
+
    /* Initial value for shader_info::float_controls_execution_mode,
     * indicates hardware requirements rather than shader author intent
     */

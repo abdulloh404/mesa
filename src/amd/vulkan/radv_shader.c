@@ -446,6 +446,8 @@ radv_shader_spirv_to_nir(struct radv_device *device, const struct radv_shader_st
       /* Pick off the single entrypoint that we want */
       nir_remove_non_entrypoints(nir);
 
+      NIR_PASS(_, nir, vk_nir_lower_descriptors, &spirv_options);
+
       /* Make sure we lower constant initializers on output variables so that
        * nir_remove_dead_variables below sees the corresponding stores
        */

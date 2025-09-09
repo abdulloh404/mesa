@@ -844,6 +844,11 @@ intrinsic("vulkan_resource_reindex", src_comp=[0, 1], dest_comp=0,
 intrinsic("load_vulkan_descriptor", src_comp=[-1], dest_comp=0,
           indices=[DESC_TYPE], flags=[CAN_ELIMINATE, CAN_REORDER])
 
+# Loads a buffer or acceleration structure pointer from a descriptor
+# src[] = { deref }.
+intrinsic("load_buffer_ptr_deref", src_comp=[-1], dest_comp=0,
+          indices=[ACCESS, DESC_TYPE], flags=[CAN_ELIMINATE, CAN_REORDER])
+
 # atomic intrinsics
 #
 # All of these atomic memory operations read a value from memory, compute a new

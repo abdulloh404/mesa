@@ -26,6 +26,7 @@
 
 #include "compiler/nir/nir_xfb_info.h"
 #include "compiler/nir/nir.h"
+#include "compiler/nir/nir_builder.h"
 #include "compiler/spirv/nir_spirv.h"
 #include "vk_device.h"
 #include "vk_log.h"
@@ -115,6 +116,117 @@ nir_vk_is_not_xfb_output(nir_variable *var, void *data)
    }
 }
 
+static nir_variable_mode
+mode_for_desc_type(const VkDescriptorType desc_type)
+{
+   switch (desc_type) {
+   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
+   case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
+   case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
+      return nir_var_mem_ubo;
+
+   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
+   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC:
+      return nir_var_mem_ssbo;
+
+   case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+   case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV:
+      return nir_var_uniform;
+
+   default:
+      UNREACHABLE("Not a buffer descriptor type");
+   }
+}
+
+static void
+update_desc_var_mode(nir_variable *var,
+                     nir_variable_mode mode)
+{
+   assert(var->data.mode == nir_var_uniform || var->data.mode == mode);
+   var->data.mode = mode;
+}
+
+static void
+update_desc_deref_mode(nir_deref_instr *deref,
+                       nir_variable_mode mode)
+{
+   assert(deref->modes == nir_var_uniform || deref->modes == mode);
+   deref->modes = mode;
+}
+
+static void
+vk_nir_lower_load_buffer_ptr(nir_builder *b, nir_intrinsic_instr *intrin)
+{
+   assert(intrin->intrinsic == nir_intrinsic_load_buffer_ptr_deref);
+
+   b->cursor = nir_before_instr(&intrin->instr);
+
+   nir_deref_instr *deref = nir_src_as_deref(intrin->src[0]);
+   nir_deref_instr *var_deref = deref;
+
+   nir_def *index;
+   if (deref->deref_type == nir_deref_type_array) {
+      index = deref->arr.index.ssa;
+      var_deref = nir_deref_instr_parent(deref);
+   } else {
+      index = nir_imm_int(b, 0);
+   }
+   assert(var_deref->deref_type == nir_deref_type_var);
+
+   nir_variable *var = var_deref->var;
+   const uint32_t set = var->data.descriptor_set;
+   const uint32_t binding = var->data.binding;
+   const VkDescriptorType desc_type = nir_intrinsic_desc_type(intrin);
+
+   const nir_variable_mode mode = mode_for_desc_type(desc_type);
+   update_desc_var_mode(var, mode);
+   update_desc_deref_mode(deref, mode);
+   update_desc_deref_mode(var_deref, mode);
+
+   nir_def *res_idx = nir_vulkan_resource_index(b, intrin->def.num_components,
+                                                intrin->def.bit_size,
+                                                index,
+                                                .desc_set = set,
+                                                .binding = binding,
+                                                .desc_type = desc_type);
+
+   nir_def *desc = nir_load_vulkan_descriptor(b, intrin->def.num_components,
+                                                 intrin->def.bit_size,
+                                                 res_idx,
+                                                 .desc_type = desc_type);
+
+   nir_def_replace(&intrin->def, desc);
+}
+
+static bool
+vk_nir_lower_desc_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
+                         void *_spirv_options)
+{
+   const struct spirv_to_nir_options *spirv_options = _spirv_options;
+
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_load_buffer_ptr_deref:
+      if (!spirv_options->has_load_buffer_ptr) {
+         vk_nir_lower_load_buffer_ptr(b, intrin);
+         return true;
+      }
+      return false;
+
+   default:
+      return false;
+   }
+}
+
+/* This must be called after function inlining */
+bool
+vk_nir_lower_descriptors(nir_shader *nir,
+                         const struct spirv_to_nir_options *spirv_options)
+{
+   return nir_shader_intrinsics_pass(nir, vk_nir_lower_desc_intrin,
+                                     nir_metadata_control_flow,
+                                     (void *)spirv_options);
+}
+
 nir_shader *
 vk_spirv_to_nir(struct vk_device *device,
                 const uint32_t *spirv_data, size_t spirv_size_B,
@@ -170,6 +282,8 @@ vk_spirv_to_nir(struct vk_device *device,
 
    /* Pick off the single entrypoint that we want */
    nir_remove_non_entrypoints(nir);
+
+   NIR_PASS(_, nir, vk_nir_lower_descriptors, &spirv_options_local);
 
    /* Now that we've deleted all but the main function, we can go ahead and
     * lower the rest of the constant initializers.  We do this here so that
