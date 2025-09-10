@@ -66,8 +66,10 @@ lower(nir_builder *b, nir_intrinsic_instr *intr, void *data)
    nir_def *alpha;
    if (state->alpha_to_one)
       alpha = nir_imm_float(b, 1.0);
-   else
+   else if(intr->src[0].ssa->num_components >= 4)
       alpha = nir_channel(b, intr->src[0].ssa, 3);
+   else
+      alpha = nir_imm_float(b, 0.0);
 
    nir_def *alpha_ref;
    if (state->alpha_ref_state_tokens) {
