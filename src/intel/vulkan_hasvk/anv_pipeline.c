@@ -60,6 +60,7 @@ anv_shader_stage_to_nir(struct anv_device *device,
       compiler->nir_options[stage];
 
    const struct spirv_to_nir_options spirv_options = {
+      .has_load_buffer_ptr = true,
       .ubo_addr_format = anv_nir_ubo_addr_format(pdevice, robust_flags),
       .ssbo_addr_format = anv_nir_ssbo_addr_format(pdevice, robust_flags),
       .phys_ssbo_addr_format = nir_address_format_64bit_global,

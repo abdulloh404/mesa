@@ -125,9 +125,8 @@ get_used_bindings(UNUSED nir_builder *_b, nir_instr *instr, void *_state)
    case nir_instr_type_intrinsic: {
       nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
       switch (intrin->intrinsic) {
-      case nir_intrinsic_vulkan_resource_index:
-         add_binding(state, nir_intrinsic_desc_set(intrin),
-                     nir_intrinsic_binding(intrin));
+      case nir_intrinsic_load_buffer_ptr_deref:
+         add_deref_src_binding(state, intrin->src[0]);
          break;
 
       case nir_intrinsic_image_deref_load:
@@ -164,29 +163,16 @@ get_used_bindings(UNUSED nir_builder *_b, nir_instr *instr, void *_state)
    return false;
 }
 
-static nir_intrinsic_instr *
-find_descriptor_for_index_src(nir_src src,
-                              struct apply_pipeline_layout_state *state)
-{
-   nir_intrinsic_instr *intrin = nir_src_as_intrinsic(src);
-
-   while (intrin && intrin->intrinsic == nir_intrinsic_vulkan_resource_reindex)
-      intrin = nir_src_as_intrinsic(intrin->src[0]);
-
-   if (!intrin || intrin->intrinsic != nir_intrinsic_vulkan_resource_index)
-      return NULL;
-
-   return intrin;
-}
-
 static bool
-descriptor_has_bti(nir_intrinsic_instr *intrin,
+buffer_ptr_has_bti(nir_intrinsic_instr *intrin,
                    struct apply_pipeline_layout_state *state)
 {
-   assert(intrin->intrinsic == nir_intrinsic_vulkan_resource_index);
+   assert(intrin->intrinsic == nir_intrinsic_load_buffer_ptr_deref);
+   nir_deref_instr *desc_deref = nir_src_as_deref(intrin->src[0]);
+   nir_variable *var = nir_deref_instr_get_variable(desc_deref);
 
-   uint32_t set = nir_intrinsic_desc_set(intrin);
-   uint32_t binding = nir_intrinsic_binding(intrin);
+   const uint32_t set = var->data.descriptor_set;
+   const uint32_t binding = var->data.binding;
    const struct anv_descriptor_set_binding_layout *bind_layout =
       &state->layout->set[set].layout->binding[binding];
 
@@ -200,17 +186,25 @@ descriptor_has_bti(nir_intrinsic_instr *intrin,
    return surface_index < MAX_BINDING_TABLE_SIZE;
 }
 
-static nir_address_format
-descriptor_address_format(nir_intrinsic_instr *intrin,
-                          struct apply_pipeline_layout_state *state)
+static void
+get_deref_binding(nir_builder *b, nir_deref_instr *deref,
+                  uint32_t *set, uint32_t *binding,
+                  nir_def **index)
 {
-   assert(intrin->intrinsic == nir_intrinsic_vulkan_resource_index);
+   if (deref->deref_type == nir_deref_type_array) {
+      *index = deref->arr.index.ssa;
+      deref = nir_deref_instr_parent(deref);
+   } else {
+      *index = nir_imm_int(b, 0);
+   }
+   assert(deref->deref_type == nir_deref_type_var);
 
-   return addr_format_for_desc_type(nir_intrinsic_desc_type(intrin), state);
+   *set = deref->var->data.descriptor_set;
+   *binding = deref->var->data.binding;
 }
 
 static nir_intrinsic_instr *
-nir_deref_find_descriptor(nir_deref_instr *deref,
+nir_deref_find_buffer_ptr(nir_deref_instr *deref,
                           struct apply_pipeline_layout_state *state)
 {
    while (1) {
@@ -226,257 +220,94 @@ nir_deref_find_descriptor(nir_deref_instr *deref,
    assert(deref->deref_type == nir_deref_type_cast);
 
    nir_intrinsic_instr *intrin = nir_src_as_intrinsic(deref->parent);
-   if (!intrin || intrin->intrinsic != nir_intrinsic_load_vulkan_descriptor)
+   if (!intrin || intrin->intrinsic != nir_intrinsic_load_buffer_ptr_deref)
       return NULL;
 
-   return find_descriptor_for_index_src(intrin->src[0], state);
+   return intrin;
 }
 
-static nir_def *
-build_load_descriptor_mem(nir_builder *b,
-                          nir_def *desc_addr, unsigned desc_offset,
-                          unsigned num_components, unsigned bit_size,
-                          struct apply_pipeline_layout_state *state)
-
-{
-   nir_def *surface_index = nir_channel(b, desc_addr, 0);
-   nir_def *offset32 =
-      nir_iadd_imm(b, nir_channel(b, desc_addr, 1), desc_offset);
-
-   return nir_load_ubo(b, num_components, bit_size,
-                       surface_index, offset32,
-                       .align_mul = 8,
-                       .align_offset = desc_offset % 8,
-                       .range_base = 0,
-                       .range = ~0);
-}
-
-/** Build a Vulkan resource index
+/** Builds a buffer address for a given vulkan [re]index intrinsic
  *
- * A "resource index" is the term used by our SPIR-V parser and the relevant
- * NIR intrinsics for a reference into a descriptor set.  It acts much like a
- * deref in NIR except that it accesses opaque descriptors instead of memory.
- *
- * Coming out of SPIR-V, both the resource indices (in the form of
- * vulkan_resource_[re]index intrinsics) and the memory derefs (in the form
- * of nir_deref_instr) use the same vector component/bit size.  The meaning
- * of those values for memory derefs (nir_deref_instr) is given by the
- * nir_address_format associated with the descriptor type.  For resource
- * indices, it's an entirely internal to ANV encoding which describes, in some
- * sense, the address of the descriptor.  Thanks to the NIR/SPIR-V rules, it
- * must be packed into the same size SSA values as a memory address.  For this
- * reason, the actual encoding may depend both on the address format for
- * memory derefs and the descriptor address format.
- *
- * The load_vulkan_descriptor intrinsic exists to provide a transition point
- * between these two forms of derefs: descriptor and memory.
+ * The cursor is not where you left it when this function returns.
  */
 static nir_def *
-build_res_index(nir_builder *b, uint32_t set, uint32_t binding,
-                nir_def *array_index, nir_address_format addr_format,
-                struct apply_pipeline_layout_state *state)
+build_descriptor_load(nir_builder *b,
+                      unsigned num_components, unsigned bit_size,
+                      nir_deref_instr *deref, unsigned desc_offset,
+                      struct apply_pipeline_layout_state *state)
 {
+   nir_def *index;
+   uint32_t set, binding;
+   get_deref_binding(b, deref, &set, &binding, &index);
    const struct anv_descriptor_set_binding_layout *bind_layout =
       &state->layout->set[set].layout->binding[binding];
 
-   uint32_t array_size = bind_layout->array_size;
+   const uint32_t ubo_index = state->set[set].desc_offset;
+   nir_def *ubo_offset =
+      nir_iadd_imm(b, nir_imul_imm(b, index, bind_layout->descriptor_stride),
+                      bind_layout->descriptor_offset + desc_offset);
 
-   switch (addr_format) {
-   case nir_address_format_64bit_global_32bit_offset:
-   case nir_address_format_64bit_bounded_global: {
-      assert(state->set[set].desc_offset < MAX_BINDING_TABLE_SIZE);
-      uint32_t set_idx = state->set[set].desc_offset;
-
-      assert(bind_layout->dynamic_offset_index < MAX_DYNAMIC_BUFFERS);
-      uint32_t dynamic_offset_index = 0xff; /* No dynamic offset */
-      if (bind_layout->dynamic_offset_index >= 0) {
-         dynamic_offset_index =
-            state->layout->set[set].dynamic_offset_start +
-            bind_layout->dynamic_offset_index;
-      }
-
-      const uint32_t packed = (bind_layout->descriptor_stride << 16) | (set_idx << 8) | dynamic_offset_index;
-
-      return nir_vec4(b, nir_imm_int(b, packed),
-                         nir_imm_int(b, bind_layout->descriptor_offset),
-                         nir_imm_int(b, array_size - 1),
-                         array_index);
-   }
-
-   case nir_address_format_32bit_index_offset: {
-      if (bind_layout->type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
-         uint32_t surface_index = state->set[set].desc_offset;
-         return nir_imm_ivec2(b, surface_index,
-                                 bind_layout->descriptor_offset);
-      } else {
-         uint32_t surface_index = state->set[set].surface_offsets[binding];
-         assert(array_size > 0 && array_size <= UINT16_MAX);
-         assert(surface_index <= UINT16_MAX);
-         uint32_t packed = ((array_size - 1) << 16) | surface_index;
-         return nir_vec2(b, array_index, nir_imm_int(b, packed));
-      }
-   }
-
-   default:
-      UNREACHABLE("Unsupported address format");
-   }
+   return nir_load_ubo(b, num_components, bit_size,
+                       nir_imm_int(b, ubo_index), ubo_offset,
+                       .align_mul = 8,
+                       .align_offset = desc_offset % 8,
+                       .range_base = bind_layout->descriptor_offset,
+                       .range = ~0);
 }
 
-struct res_index_defs {
-   nir_def *set_idx;
-   nir_def *dyn_offset_base;
-   nir_def *desc_offset_base;
-   nir_def *array_index;
-   nir_def *desc_stride;
-};
-
-static struct res_index_defs
-unpack_res_index(nir_builder *b, nir_def *index)
-{
-   struct res_index_defs defs;
-
-   nir_def *packed = nir_channel(b, index, 0);
-   defs.desc_stride = nir_extract_u8(b, packed, nir_imm_int(b, 2));
-   defs.set_idx = nir_extract_u8(b, packed, nir_imm_int(b, 1));
-   defs.dyn_offset_base = nir_extract_u8(b, packed, nir_imm_int(b, 0));
-
-   defs.desc_offset_base = nir_channel(b, index, 1);
-   defs.array_index = nir_umin(b, nir_channel(b, index, 2),
-                                  nir_channel(b, index, 3));
-
-   return defs;
-}
-
-/** Adjust a Vulkan resource index
+/** Builds a buffer address for a given vulkan [re]index intrinsic
  *
- * This is the equivalent of nir_deref_type_ptr_as_array for resource indices.
- * For array descriptors, it allows us to adjust the array index.  Thanks to
- * variable pointers, we cannot always fold this re-index operation into the
- * vulkan_resource_index intrinsic and we have to do it based on nothing but
- * the address format.
+ * The cursor is not where you left it when this function returns.
  */
 static nir_def *
-build_res_reindex(nir_builder *b, nir_def *orig, nir_def *delta,
-                  nir_address_format addr_format)
+build_load_buffer_ptr(nir_builder *b,
+                      nir_intrinsic_instr *buffer_ptr,
+                      struct apply_pipeline_layout_state *state)
 {
-   switch (addr_format) {
-   case nir_address_format_64bit_global_32bit_offset:
-   case nir_address_format_64bit_bounded_global:
-      return nir_vec4(b, nir_channel(b, orig, 0),
-                         nir_channel(b, orig, 1),
-                         nir_channel(b, orig, 2),
-                         nir_iadd(b, nir_channel(b, orig, 3), delta));
+   assert(buffer_ptr->intrinsic == nir_intrinsic_load_buffer_ptr_deref);
+   nir_deref_instr *deref = nir_src_as_deref(buffer_ptr->src[0]);
 
-   case nir_address_format_32bit_index_offset:
-      return nir_vec2(b, nir_iadd(b, nir_channel(b, orig, 0), delta),
-                         nir_channel(b, orig, 1));
+   nir_def *index;
+   uint32_t set, binding;
+   get_deref_binding(b, deref, &set, &binding, &index);
+   const struct anv_descriptor_set_binding_layout *bind_layout =
+      &state->layout->set[set].layout->binding[binding];
 
-   default:
-      UNREACHABLE("Unhandled address format");
-   }
-}
+   const VkDescriptorType desc_type = nir_intrinsic_desc_type(buffer_ptr);
+   nir_address_format addr_format = addr_format_for_desc_type(desc_type, state);
 
-/** Get the address for a descriptor given its resource index
- *
- * Because of the re-indexing operations, we can't bounds check descriptor
- * array access until we have the final index.  That means we end up doing the
- * bounds check here, if needed.  See unpack_res_index() for more details.
- *
- * This function takes both a bind_layout and a desc_type which are used to
- * determine the descriptor stride for array descriptors.  The bind_layout is
- * optional for buffer descriptor types.
- */
-static nir_def *
-build_desc_addr(nir_builder *b,
-                const struct anv_descriptor_set_binding_layout *bind_layout,
-                const VkDescriptorType desc_type,
-                nir_def *index, nir_address_format addr_format,
-                struct apply_pipeline_layout_state *state)
-{
-   switch (addr_format) {
-   case nir_address_format_64bit_global_32bit_offset:
-   case nir_address_format_64bit_bounded_global: {
-      struct res_index_defs res = unpack_res_index(b, index);
-
-      nir_def *desc_offset = res.desc_offset_base;
-      if (desc_type != VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
-         /* Compute the actual descriptor offset.  For inline uniform blocks,
-          * the array index is ignored as they are only allowed to be a single
-          * descriptor (not an array) and there is no concept of a "stride".
-          *
-          */
-         desc_offset =
-            nir_iadd(b, desc_offset, nir_imul(b, res.array_index, res.desc_stride));
-      }
-
-      return nir_vec2(b, res.set_idx, desc_offset);
-   }
-
-   case nir_address_format_32bit_index_offset:
-      assert(desc_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK);
-      return index;
-
-   default:
-      UNREACHABLE("Unhandled address format");
-   }
-}
-
-/** Convert a Vulkan resource index into a buffer address
- *
- * In some cases, this does a  memory load from the descriptor set and, in
- * others, it simply converts from one form to another.
- *
- * See build_res_index for details about each resource index format.
- */
-static nir_def *
-build_buffer_addr_for_res_index(nir_builder *b,
-                                const VkDescriptorType desc_type,
-                                nir_def *res_index,
-                                nir_address_format addr_format,
-                                struct apply_pipeline_layout_state *state)
-{
    if (desc_type == VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK) {
       assert(addr_format == nir_address_format_32bit_index_offset);
-      return build_desc_addr(b, NULL, desc_type, res_index, addr_format, state);
+      return nir_imm_ivec2(b, state->set[set].desc_offset,
+                              bind_layout->descriptor_offset);
    } else if (addr_format == nir_address_format_32bit_index_offset) {
-      nir_def *array_index = nir_channel(b, res_index, 0);
-      nir_def *packed = nir_channel(b, res_index, 1);
-      nir_def *surface_index = nir_extract_u16(b, packed, nir_imm_int(b, 0));
-
-      return nir_vec2(b, nir_iadd(b, surface_index, array_index),
-                         nir_imm_int(b, 0));
+      nir_def *surface_index =
+         nir_iadd_imm(b, index, state->set[set].surface_offsets[binding]);
+      return nir_vec2(b, surface_index, nir_imm_int(b, 0));
    }
 
-   nir_def *desc_addr =
-      build_desc_addr(b, NULL, desc_type, res_index, addr_format, state);
+   assert(addr_format == nir_address_format_64bit_global_32bit_offset ||
+          addr_format == nir_address_format_64bit_bounded_global);
 
-   nir_def *desc = build_load_descriptor_mem(b, desc_addr, 0, 4, 32, state);
+   nir_def *desc = build_descriptor_load(b, 4, 32, deref, 0, state);
 
-   if (state->has_dynamic_buffers) {
-      struct res_index_defs res = unpack_res_index(b, res_index);
-
-      /* This shader has dynamic offsets and we have no way of knowing
-       * (save from the dynamic offset base index) if this buffer has a
-       * dynamic offset.
-       */
+   if (bind_layout->dynamic_offset_index >= 0) {
       nir_def *dyn_offset_idx =
-         nir_iadd(b, res.dyn_offset_base, res.array_index);
+         nir_iadd_imm(b, index,
+                      state->layout->set[set].dynamic_offset_start +
+                      bind_layout->dynamic_offset_index);
 
-      nir_def *dyn_load =
+      nir_def *dyn_offset =
          nir_load_push_constant(b, 1, 32, nir_imul_imm(b, dyn_offset_idx, 4),
-                                .base = offsetof(struct anv_push_constants, dynamic_offsets),
+                                .base = offsetof(struct anv_push_constants,
+                                                 dynamic_offsets),
                                 .range = MAX_DYNAMIC_BUFFERS * 4);
-
-      nir_def *dynamic_offset =
-         nir_bcsel(b, nir_ieq_imm(b, res.dyn_offset_base, 0xff),
-                      nir_imm_int(b, 0), dyn_load);
 
       /* The dynamic offset gets added to the base pointer so that we
        * have a sliding window range.
        */
-      nir_def *base_ptr =
-         nir_pack_64_2x32(b, nir_trim_vector(b, desc, 2));
-      base_ptr = nir_iadd(b, base_ptr, nir_u2u64(b, dynamic_offset));
+      nir_def *base_ptr = nir_pack_64_2x32(b, nir_trim_vector(b, desc, 2));
+      base_ptr = nir_iadd(b, base_ptr, nir_u2u64(b, dyn_offset));
       desc = nir_vec4(b, nir_unpack_64_2x32_split_x(b, base_ptr),
                          nir_unpack_64_2x32_split_y(b, base_ptr),
                          nir_channel(b, desc, 2),
@@ -491,105 +322,6 @@ build_buffer_addr_for_res_index(nir_builder *b,
                       nir_channel(b, desc, 1),
                       nir_channel(b, desc, 2),
                       nir_imm_int(b, 0));
-}
-
-/** Loads descriptor memory for a variable-based deref chain
- *
- * The deref chain has to terminate at a variable with a descriptor_set and
- * binding set.  This is used for images, textures, and samplers.
- */
-static nir_def *
-build_load_var_deref_descriptor_mem(nir_builder *b, nir_deref_instr *deref,
-                                    unsigned desc_offset,
-                                    unsigned num_components, unsigned bit_size,
-                                    struct apply_pipeline_layout_state *state)
-{
-   nir_variable *var = nir_deref_instr_get_variable(deref);
-
-   const uint32_t set = var->data.descriptor_set;
-   const uint32_t binding = var->data.binding;
-   const struct anv_descriptor_set_binding_layout *bind_layout =
-         &state->layout->set[set].layout->binding[binding];
-
-   nir_def *array_index;
-   if (deref->deref_type != nir_deref_type_var) {
-      assert(deref->deref_type == nir_deref_type_array);
-      assert(nir_deref_instr_parent(deref)->deref_type == nir_deref_type_var);
-      array_index = deref->arr.index.ssa;
-   } else {
-      array_index = nir_imm_int(b, 0);
-   }
-
-   /* It doesn't really matter what address format we choose as everything
-    * will constant-fold nicely.  Choose one that uses the actual descriptor
-    * buffer so we don't run into issues index/offset assumptions.
-    */
-   const nir_address_format addr_format =
-      nir_address_format_64bit_bounded_global;
-
-   nir_def *res_index =
-      build_res_index(b, set, binding, array_index, addr_format, state);
-
-   nir_def *desc_addr =
-      build_desc_addr(b, bind_layout, bind_layout->type,
-                      res_index, addr_format, state);
-
-   return build_load_descriptor_mem(b, desc_addr, desc_offset,
-                                    num_components, bit_size, state);
-}
-
-/** A recursive form of build_res_index()
- *
- * This recursively walks a resource [re]index chain and builds the resource
- * index.  It places the new code with the resource [re]index operation in the
- * hopes of better CSE.  This means the cursor is not where you left it when
- * this function returns.
- */
-static nir_def *
-build_res_index_for_chain(nir_builder *b, nir_intrinsic_instr *intrin,
-                          nir_address_format addr_format,
-                          uint32_t *set, uint32_t *binding,
-                          struct apply_pipeline_layout_state *state)
-{
-   if (intrin->intrinsic == nir_intrinsic_vulkan_resource_index) {
-      b->cursor = nir_before_instr(&intrin->instr);
-      *set = nir_intrinsic_desc_set(intrin);
-      *binding = nir_intrinsic_binding(intrin);
-      return build_res_index(b, *set, *binding, intrin->src[0].ssa,
-                             addr_format, state);
-   } else {
-      assert(intrin->intrinsic == nir_intrinsic_vulkan_resource_reindex);
-      nir_intrinsic_instr *parent = nir_src_as_intrinsic(intrin->src[0]);
-      nir_def *index =
-         build_res_index_for_chain(b, parent, addr_format,
-                                   set, binding, state);
-
-      b->cursor = nir_before_instr(&intrin->instr);
-
-      return build_res_reindex(b, index, intrin->src[1].ssa, addr_format);
-   }
-}
-
-/** Builds a buffer address for a given vulkan [re]index intrinsic
- *
- * The cursor is not where you left it when this function returns.
- */
-static nir_def *
-build_buffer_addr_for_idx_intrin(nir_builder *b,
-                                 nir_intrinsic_instr *idx_intrin,
-                                 nir_address_format addr_format,
-                                 struct apply_pipeline_layout_state *state)
-{
-   uint32_t set = UINT32_MAX, binding = UINT32_MAX;
-   nir_def *res_index =
-      build_res_index_for_chain(b, idx_intrin, addr_format,
-                                &set, &binding, state);
-
-   const struct anv_descriptor_set_binding_layout *bind_layout =
-      &state->layout->set[set].layout->binding[binding];
-
-   return build_buffer_addr_for_res_index(b, bind_layout->type,
-                                          res_index, addr_format, state);
 }
 
 /** Builds a buffer address for deref chain
@@ -613,14 +345,12 @@ build_buffer_addr_for_deref(nir_builder *b, nir_deref_instr *deref,
       return nir_explicit_io_address_from_deref(b, deref, addr, addr_format);
    }
 
-   nir_intrinsic_instr *load_desc = nir_src_as_intrinsic(deref->parent);
-   assert(load_desc->intrinsic == nir_intrinsic_load_vulkan_descriptor);
+   assert(deref->deref_type == nir_deref_type_cast);
+   nir_intrinsic_instr *buffer_ptr = nir_src_as_intrinsic(deref->parent);
 
-   nir_intrinsic_instr *idx_intrin = nir_src_as_intrinsic(load_desc->src[0]);
+   b->cursor = nir_before_instr(&buffer_ptr->instr);
 
-   b->cursor = nir_before_instr(&deref->instr);
-
-   return build_buffer_addr_for_idx_intrin(b, idx_intrin, addr_format, state);
+   return build_load_buffer_ptr(b, buffer_ptr, state);
 }
 
 static bool
@@ -632,14 +362,15 @@ try_lower_direct_buffer_intrinsic(nir_builder *b,
    if (!nir_deref_mode_is_one_of(deref, nir_var_mem_ubo | nir_var_mem_ssbo))
       return false;
 
-   nir_intrinsic_instr *desc = nir_deref_find_descriptor(deref, state);
-   if (desc == NULL) {
+   nir_intrinsic_instr *buffer_ptr = nir_deref_find_buffer_ptr(deref, state);
+   const VkDescriptorType desc_type = nir_intrinsic_desc_type(buffer_ptr);
+   if (buffer_ptr == NULL) {
       /* We should always be able to find the descriptor for UBO access. */
       assert(nir_deref_mode_is_one_of(deref, nir_var_mem_ssbo));
       return false;
    }
 
-   nir_address_format addr_format = descriptor_address_format(desc, state);
+   nir_address_format addr_format = addr_format_for_desc_type(desc_type, state);
 
    if (nir_deref_mode_is(deref, nir_var_mem_ssbo)) {
       /* Normal binding table-based messages can't handle non-uniform access
@@ -648,7 +379,7 @@ try_lower_direct_buffer_intrinsic(nir_builder *b,
       if (nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM)
          return false;
 
-      if (!descriptor_has_bti(desc, state))
+      if (!buffer_ptr_has_bti(buffer_ptr, state))
          return false;
 
       /* Rewrite to 32bit_index_offset whenever we can */
@@ -657,7 +388,7 @@ try_lower_direct_buffer_intrinsic(nir_builder *b,
       assert(nir_deref_mode_is(deref, nir_var_mem_ubo));
 
       /* Rewrite to 32bit_index_offset whenever we can */
-      if (descriptor_has_bti(desc, state))
+      if (buffer_ptr_has_bti(buffer_ptr, state))
          addr_format = nir_address_format_32bit_index_offset;
    }
 
@@ -692,64 +423,13 @@ lower_direct_buffer_instr(nir_builder *b, nir_instr *instr, void *_state)
 }
 
 static bool
-lower_res_index_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
-                          struct apply_pipeline_layout_state *state)
+lower_buffer_ptr_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
+                           struct apply_pipeline_layout_state *state)
 {
    b->cursor = nir_before_instr(&intrin->instr);
 
-   nir_address_format addr_format =
-      addr_format_for_desc_type(nir_intrinsic_desc_type(intrin), state);
-
-   nir_def *index =
-      build_res_index(b, nir_intrinsic_desc_set(intrin),
-                         nir_intrinsic_binding(intrin),
-                         intrin->src[0].ssa,
-                         addr_format, state);
-
-   assert(intrin->def.bit_size == index->bit_size);
-   assert(intrin->def.num_components == index->num_components);
-   nir_def_replace(&intrin->def, index);
-
-   return true;
-}
-
-static bool
-lower_res_reindex_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
-                            struct apply_pipeline_layout_state *state)
-{
-   b->cursor = nir_before_instr(&intrin->instr);
-
-   nir_address_format addr_format =
-      addr_format_for_desc_type(nir_intrinsic_desc_type(intrin), state);
-
-   nir_def *index =
-      build_res_reindex(b, intrin->src[0].ssa,
-                           intrin->src[1].ssa,
-                           addr_format);
-
-   assert(intrin->def.bit_size == index->bit_size);
-   assert(intrin->def.num_components == index->num_components);
-   nir_def_replace(&intrin->def, index);
-
-   return true;
-}
-
-static bool
-lower_load_vulkan_descriptor(nir_builder *b, nir_intrinsic_instr *intrin,
-                             struct apply_pipeline_layout_state *state)
-{
-   b->cursor = nir_before_instr(&intrin->instr);
-
-   const VkDescriptorType desc_type = nir_intrinsic_desc_type(intrin);
-   nir_address_format addr_format = addr_format_for_desc_type(desc_type, state);
-
-   nir_def *desc =
-      build_buffer_addr_for_res_index(b, desc_type, intrin->src[0].ssa,
-                                      addr_format, state);
-
-   assert(intrin->def.bit_size == desc->bit_size);
-   assert(intrin->def.num_components == desc->num_components);
-   nir_def_replace(&intrin->def, desc);
+   nir_def *ptr = build_load_buffer_ptr(b, intrin, state);
+   nir_def_replace(&intrin->def, ptr);
 
    return true;
 }
@@ -763,12 +443,13 @@ lower_get_ssbo_size(nir_builder *b, nir_intrinsic_instr *intrin,
 
    b->cursor = nir_before_instr(&intrin->instr);
 
+   nir_intrinsic_instr *buffer_ptr = nir_src_as_intrinsic(intrin->src[0]);
+   assert(buffer_ptr->intrinsic == nir_intrinsic_load_buffer_ptr_deref);
+
    nir_address_format addr_format =
       addr_format_for_desc_type(VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, state);
 
-   nir_def *desc =
-      build_buffer_addr_for_res_index(b, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
-                                      intrin->src[0].ssa, addr_format, state);
+   nir_def *desc = build_load_buffer_ptr(b, buffer_ptr, state);
 
    switch (addr_format) {
    case nir_address_format_64bit_global_32bit_offset:
@@ -817,10 +498,9 @@ lower_image_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
 
       const unsigned param = nir_intrinsic_base(intrin);
 
-      nir_def *desc =
-         build_load_var_deref_descriptor_mem(b, deref, param * 16,
-                                             intrin->def.num_components,
-                                             intrin->def.bit_size, state);
+      nir_def *desc = build_descriptor_load(b, intrin->def.num_components,
+                                            intrin->def.bit_size,
+                                            deref, param * 16, state);
 
       nir_def_rewrite_uses(&intrin->def, desc);
    } else {
@@ -934,9 +614,8 @@ lower_tex_deref(nir_builder *b, nir_tex_instr *tex,
       const unsigned plane_offset =
          plane * sizeof(struct anv_sampled_image_descriptor);
 
-      nir_def *desc =
-         build_load_var_deref_descriptor_mem(b, deref, plane_offset,
-                                             2, 32, state);
+      nir_def *desc = build_descriptor_load(b, 2, 32, deref,
+                                            plane_offset, state);
 
       if (deref_src_type == nir_tex_src_texture_deref) {
          offset_src_type = nir_tex_src_texture_handle;
@@ -1055,9 +734,8 @@ lower_gfx7_tex_swizzle(nir_builder *b, nir_tex_instr *tex, unsigned plane,
 
    const unsigned plane_offset =
       plane * sizeof(struct anv_texture_swizzle_descriptor);
-   nir_def *swiz =
-      build_load_var_deref_descriptor_mem(b, deref, plane_offset,
-                                          1, 32, state);
+   nir_def *swiz = build_descriptor_load(b, 1, 32, deref,
+                                         plane_offset, state);
 
    b->cursor = nir_after_instr(&tex->instr);
 
@@ -1123,12 +801,8 @@ apply_pipeline_layout(nir_builder *b, nir_instr *instr, void *_state)
    case nir_instr_type_intrinsic: {
       nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
       switch (intrin->intrinsic) {
-      case nir_intrinsic_vulkan_resource_index:
-         return lower_res_index_intrinsic(b, intrin, state);
-      case nir_intrinsic_vulkan_resource_reindex:
-         return lower_res_reindex_intrinsic(b, intrin, state);
-      case nir_intrinsic_load_vulkan_descriptor:
-         return lower_load_vulkan_descriptor(b, intrin, state);
+      case nir_intrinsic_load_buffer_ptr_deref:
+         return lower_buffer_ptr_intrinsic(b, intrin, state);
       case nir_intrinsic_get_ssbo_size:
          return lower_get_ssbo_size(b, intrin, state);
       case nir_intrinsic_image_deref_load:
