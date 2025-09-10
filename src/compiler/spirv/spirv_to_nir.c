@@ -594,6 +594,31 @@ vtn_push_ssa_value(struct vtn_builder *b, uint32_t value_id,
 
    struct vtn_value *val;
    if (type->base_type == vtn_base_type_pointer) {
+      if (b->options->environment == NIR_SPIRV_VULKAN) {
+         /* The spec text is about variable pointers but physical storage
+          * buffer pointers are sort of magic pointers that you can always do
+          * physical things with.
+          */
+         vtn_fail_if(type->storage_class != SpvStorageClassWorkgroup &&
+                     type->storage_class != SpvStorageClassStorageBuffer &&
+                     type->storage_class != SpvStorageClassPhysicalStorageBuffer,
+                     "A variable pointer must point to the StorageBuffer or "
+                     "Workgroup storage class.");
+
+         vtn_fail_if(vtn_type_is_block_array(b, type->pointed),
+                     "A variable pointer must not point to an array of "
+                     "structures with a structure type decorated with Block "
+                     "or BufferBlock");
+
+         /* We could also check for matrices but our SPIR-V parser doesn't
+          * care about those.
+          */
+      } else if (b->options->environment == NIR_SPIRV_OPENGL) {
+         vtn_fail("Variable pointers are not allowed in OpenGL");
+      } else {
+         /* Everything is allowed in OpenCL */
+      }
+
       val = vtn_push_pointer(b, value_id, vtn_pointer_from_ssa(b, ssa->def, type));
    } else {
       /* Don't trip the value_type_ssa check in vtn_push_value */

@@ -408,7 +408,16 @@ vtn_cfg_handle_prepass_instruction(struct vtn_builder *b, SpvOp opcode,
 
       vtn_foreach_decoration(b, val, function_parameter_decoration_cb, &arg_info);
       vtn_ssa_value_load_function_param(b, ssa, type, &arg_info, &b->func_param_idx);
-      vtn_push_ssa_value(b, w[2], ssa);
+      if (type->base_type == vtn_base_type_pointer) {
+         /* We could use vtn_push_ssa_value() here but it has extra checks to
+          * guard against invalid variable pointers which we don't want.  All
+          * pointer types are allowed as function parameters.
+          */
+         struct vtn_pointer *ptr = vtn_pointer_from_ssa(b, ssa->def, type);
+         vtn_push_pointer(b, w[2], ptr);
+      } else {
+         vtn_push_ssa_value(b, w[2], ssa);
+      }
       break;
    }
 
