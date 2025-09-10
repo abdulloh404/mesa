@@ -698,6 +698,38 @@ load_descriptor(nir_builder *b, unsigned num_components, unsigned bit_size,
    }
 }
 
+static void
+get_resource_deref_binding(nir_builder *b, nir_deref_instr *deref,
+                           uint32_t *set, uint32_t *binding,
+                           nir_def **index)
+{
+   if (deref->deref_type == nir_deref_type_array) {
+      *index = deref->arr.index.ssa;
+      deref = nir_deref_instr_parent(deref);
+   } else {
+      *index = nir_imm_int(b, 0);
+   }
+
+   assert(deref->deref_type == nir_deref_type_var);
+   nir_variable *var = deref->var;
+
+   *set = var->data.descriptor_set;
+   *binding = var->data.binding;
+}
+
+static nir_def *
+load_resource_deref_desc(nir_builder *b,
+                         unsigned num_components, unsigned bit_size,
+                         nir_deref_instr *deref, unsigned offset_B,
+                         const struct lower_descriptors_ctx *ctx)
+{
+   uint32_t set, binding;
+   nir_def *index;
+   get_resource_deref_binding(b, deref, &set, &binding, &index);
+   return load_descriptor(b, num_components, bit_size,
+                          set, binding, index, offset_B, ctx);
+}
+
 static bool
 is_idx_intrin(nir_intrinsic_instr *intrin)
 {
@@ -845,38 +877,6 @@ lower_load_input_attachment_coord(nir_builder *b, nir_intrinsic_instr *load,
    nir_def_replace(&load->def, coord);
 
    return true;
-}
-
-static void
-get_resource_deref_binding(nir_builder *b, nir_deref_instr *deref,
-                           uint32_t *set, uint32_t *binding,
-                           nir_def **index)
-{
-   if (deref->deref_type == nir_deref_type_array) {
-      *index = deref->arr.index.ssa;
-      deref = nir_deref_instr_parent(deref);
-   } else {
-      *index = nir_imm_int(b, 0);
-   }
-
-   assert(deref->deref_type == nir_deref_type_var);
-   nir_variable *var = deref->var;
-
-   *set = var->data.descriptor_set;
-   *binding = var->data.binding;
-}
-
-static nir_def *
-load_resource_deref_desc(nir_builder *b, 
-                         unsigned num_components, unsigned bit_size,
-                         nir_deref_instr *deref, unsigned offset_B,
-                         const struct lower_descriptors_ctx *ctx)
-{
-   uint32_t set, binding;
-   nir_def *index;
-   get_resource_deref_binding(b, deref, &set, &binding, &index);
-   return load_descriptor(b, num_components, bit_size,
-                          set, binding, index, offset_B, ctx);
 }
 
 static bool
