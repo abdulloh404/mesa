@@ -696,8 +696,8 @@ vtn_nir_image_mode(struct vtn_builder *b, struct vtn_type *type)
 {
    assert(type->base_type == vtn_base_type_image);
 
-   const enum vtn_variable_mode mode =
-      vtn_storage_class_to_mode(b, SpvStorageClassUniformConstant, type, true);
+   const enum vtn_ptr_mode mode =
+      vtn_get_pointer_mode(b, SpvStorageClassUniformConstant, type);
    return vtn_to_nir_variable_mode(b, mode);
 }
 
@@ -1405,7 +1405,8 @@ vtn_type_get_nir_type(struct vtn_builder *b, struct vtn_type *type,
       return glsl_type_wrap_in_arrays(glsl_atomic_uint_type(), type->type);
    }
 
-   if (mode == vtn_ptr_mode_uniform) {
+   if (mode == vtn_ptr_mode_descriptor ||
+       mode == vtn_ptr_mode_uniform) {
       switch (type->base_type) {
       case vtn_base_type_array: {
          const struct glsl_type *elem_type =
@@ -1445,7 +1446,6 @@ vtn_type_get_nir_type(struct vtn_builder *b, struct vtn_type *type,
       }
 
       case vtn_base_type_image:
-         vtn_assert(glsl_type_is_texture(type->glsl_image));
          return type->glsl_image;
 
       case vtn_base_type_sampler:

@@ -581,7 +581,8 @@ _vtn_variable_load_store(struct vtn_builder *b, bool load,
                          enum gl_access_qualifier access,
                          struct vtn_ssa_value **inout)
 {
-   if (ptr->mode == vtn_ptr_mode_uniform ||
+   if (ptr->mode == vtn_ptr_mode_descriptor ||
+       ptr->mode == vtn_ptr_mode_uniform ||
        ptr->mode == vtn_ptr_mode_image) {
       if (ptr->type->pointed->base_type == vtn_base_type_image ||
           ptr->type->pointed->base_type == vtn_base_type_sampler) {
@@ -598,11 +599,11 @@ _vtn_variable_load_store(struct vtn_builder *b, bool load,
          };
          (*inout)->def = vtn_sampled_image_to_nir_ssa(b, si);
          return;
+      } else if (ptr->type->pointed->base_type == vtn_base_type_accel_struct) {
+         vtn_assert(load);
+         (*inout)->def = vtn_load_acceleration_structure(b, ptr);
+         return;
       }
-   } else if (ptr->type->pointed->base_type == vtn_base_type_accel_struct) {
-      vtn_assert(load);
-      (*inout)->def = vtn_load_acceleration_structure(b, ptr);
-      return;
    }
 
    enum glsl_base_type base_type = glsl_get_base_type(ptr->type->pointed->type);
@@ -1588,7 +1589,8 @@ var_decoration_cb(struct vtn_builder *b, struct vtn_value *val, int member,
       } else if (vtn_var->mode == vtn_ptr_mode_call_data ||
                  vtn_var->mode == vtn_ptr_mode_ray_payload) {
          /* This location is fine as-is */
-      } else if (vtn_var->mode != vtn_ptr_mode_uniform &&
+      } else if (vtn_var->mode != vtn_ptr_mode_descriptor &&
+                 vtn_var->mode != vtn_ptr_mode_uniform &&
                  vtn_var->mode != vtn_ptr_mode_image) {
          vtn_warn("Location must be on input, output, uniform, sampler or "
                   "image variable");
@@ -1792,6 +1794,9 @@ vtn_get_variable_mode(struct vtn_builder *b,
 
             if (without_array->base_type == vtn_base_type_accel_struct)
                return vtn_ptr_mode_descriptor;
+
+            if (vtn_type_is_storage_image(b, without_array))
+               return vtn_ptr_mode_descriptor;
          }
 
          return vtn_get_desc_data_mode(b, class, without_array);
@@ -1827,6 +1832,9 @@ vtn_get_pointer_mode(struct vtn_builder *b,
                return vtn_ptr_mode_descriptor;
 
             if (without_array->base_type == vtn_base_type_accel_struct)
+               return vtn_ptr_mode_descriptor;
+
+            if (vtn_type_is_storage_image(b, without_array))
                return vtn_ptr_mode_descriptor;
          }
 

@@ -116,6 +116,28 @@ nir_vk_is_not_xfb_output(nir_variable *var, void *data)
    }
 }
 
+static bool
+vk_nir_fixup_image_modes(nir_shader *nir)
+{
+   /* spirv_to_nir puts images in nir_var_uniform but most drivers still
+    * expect them to be in nir_var_image
+    */
+   bool progress = false;
+   nir_foreach_uniform_variable(var, nir) {
+      if (glsl_type_is_image(glsl_without_array(var->type))) {
+         var->data.mode = nir_var_image;
+         progress = true;
+      }
+   }
+
+   if (progress)
+      nir_fixup_deref_modes(nir);
+   else
+      nir_shader_preserve_all_metadata(nir);
+
+   return progress;
+}
+
 static nir_variable_mode
 mode_for_desc_type(const VkDescriptorType desc_type)
 {
@@ -222,9 +244,14 @@ bool
 vk_nir_lower_descriptors(nir_shader *nir,
                          const struct spirv_to_nir_options *spirv_options)
 {
-   return nir_shader_intrinsics_pass(nir, vk_nir_lower_desc_intrin,
-                                     nir_metadata_control_flow,
-                                     (void *)spirv_options);
+   bool progress = false;
+
+   NIR_PASS(progress, nir, vk_nir_fixup_image_modes);
+   NIR_PASS(progress, nir,  nir_shader_intrinsics_pass,
+            vk_nir_lower_desc_intrin, nir_metadata_control_flow,
+            (void *)spirv_options);
+
+   return progress;
 }
 
 nir_shader *
