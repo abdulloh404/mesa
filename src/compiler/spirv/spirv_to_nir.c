@@ -691,6 +691,16 @@ spirv_to_gl_access_qualifier(struct vtn_builder *b,
    }
 }
 
+static nir_variable_mode
+vtn_nir_image_mode(struct vtn_builder *b, struct vtn_type *type)
+{
+   assert(type->base_type == vtn_base_type_image);
+
+   const enum vtn_variable_mode mode =
+      vtn_storage_class_to_mode(b, SpvStorageClassUniformConstant, type, true);
+   return vtn_to_nir_variable_mode(b, mode);
+}
+
 static nir_deref_instr *
 vtn_get_image(struct vtn_builder *b, uint32_t value_id,
               enum gl_access_qualifier *access)
@@ -699,10 +709,9 @@ vtn_get_image(struct vtn_builder *b, uint32_t value_id,
    vtn_assert(type->base_type == vtn_base_type_image);
    if (access)
       *access |= spirv_to_gl_access_qualifier(b, type->access_qualifier);
-   nir_variable_mode mode = glsl_type_is_image(type->glsl_image) ?
-                            nir_var_image : nir_var_uniform;
    return nir_build_deref_cast(&b->nb, vtn_get_nir_ssa(b, value_id),
-                               mode, type->glsl_image, 0);
+                               vtn_nir_image_mode(b, type),
+                               type->glsl_image, 0);
 }
 
 static void
@@ -752,13 +761,10 @@ vtn_get_sampled_image(struct vtn_builder *b, uint32_t value_id)
    /* Even though this is a sampled image, we can end up here with a storage
     * image because OpenCL doesn't distinguish between the two.
     */
-   const struct glsl_type *image_type = type->image->glsl_image;
-   nir_variable_mode image_mode = glsl_type_is_image(image_type) ?
-                                  nir_var_image : nir_var_uniform;
-
    struct vtn_sampled_image si = { NULL, };
    si.image = nir_build_deref_cast(&b->nb, nir_channel(&b->nb, si_vec2, 0),
-                                   image_mode, image_type, 0);
+                                   vtn_nir_image_mode(b, type->image),
+                                   type->image->glsl_image, 0);
    si.sampler = nir_build_deref_cast(&b->nb, nir_channel(&b->nb, si_vec2, 1),
                                      nir_var_uniform,
                                      glsl_bare_sampler_type(), 0);
@@ -7151,7 +7157,7 @@ vtn_emit_kernel_entry_point_wrapper(struct vtn_builder *b,
          in_var->data.mode = nir_var_uniform;
          in_var->type = param_type->pointed->type;
       } else if (param_type->base_type == vtn_base_type_image) {
-         in_var->data.mode = nir_var_image;
+         in_var->data.mode = vtn_nir_image_mode(b, param_type);
          in_var->type = param_type->glsl_image;
          in_var->data.access =
             spirv_to_gl_access_qualifier(b, param_type->access_qualifier);
