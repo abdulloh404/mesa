@@ -1013,9 +1013,17 @@ void vtn_handle_debug_text(struct vtn_builder *b, SpvOp opcode,
 void vtn_handle_decoration(struct vtn_builder *b, SpvOp opcode,
                            const uint32_t *w, unsigned count);
 
-enum vtn_ptr_mode vtn_storage_class_to_mode(struct vtn_builder *b,
-                                            SpvStorageClass class,
-                                            struct vtn_type *interface_type);
+enum vtn_ptr_mode vtn_get_variable_mode(struct vtn_builder *b,
+                                        SpvStorageClass class,
+                                        struct vtn_type *type);
+
+enum vtn_ptr_mode vtn_get_pointer_mode(struct vtn_builder *b,
+                                       SpvStorageClass class,
+                                       struct vtn_type *pointed_type);
+
+enum vtn_ptr_mode vtn_get_desc_data_mode(struct vtn_builder *b,
+                                         SpvStorageClass class,
+                                         struct vtn_type *desc_type);
 
 nir_variable_mode vtn_to_nir_variable_mode(struct vtn_builder *b,
                                            enum vtn_ptr_mode mode);

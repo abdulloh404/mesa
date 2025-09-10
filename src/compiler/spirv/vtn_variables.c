@@ -1743,11 +1743,14 @@ var_decoration_cb(struct vtn_builder *b, struct vtn_value *val, int member,
    }
 }
 
-enum vtn_ptr_mode
+static enum vtn_ptr_mode
 vtn_storage_class_to_mode(struct vtn_builder *b,
                           SpvStorageClass class,
                           struct vtn_type *interface_type)
 {
+   if (interface_type)
+      interface_type = vtn_type_without_array(interface_type);
+
    switch (class) {
    case SpvStorageClassUniform:
       /* Assume it's an UBO if we lack the interface_type. */
@@ -1768,9 +1771,6 @@ vtn_storage_class_to_mode(struct vtn_builder *b,
        * OpTypeForwardPointer can only be used for struct types, not images or
        * acceleration structures.
        */
-      if (interface_type)
-         interface_type = vtn_type_without_array(interface_type);
-
       if (interface_type &&
           interface_type->base_type == vtn_base_type_image &&
           glsl_type_is_image(interface_type->glsl_image)) {
@@ -1835,6 +1835,39 @@ vtn_storage_class_to_mode(struct vtn_builder *b,
       vtn_fail("Unhandled variable storage class: %s (%u)",
                spirv_storageclass_to_string(class), class);
    }
+}
+
+/** Returns the vtn_variable_mode for a variable with a given storage class
+ * and type
+ */
+enum vtn_ptr_mode
+vtn_get_variable_mode(struct vtn_builder *b,
+                      SpvStorageClass class,
+                      struct vtn_type *type)
+{
+   return vtn_storage_class_to_mode(b, class, type);
+}
+
+/** Returns the vtn_variable_mode for a pointer with the given storage class
+ * and pointed type.
+ */
+enum vtn_ptr_mode
+vtn_get_pointer_mode(struct vtn_builder *b,
+                     SpvStorageClass class,
+                     struct vtn_type *pointed_type)
+{
+   return vtn_storage_class_to_mode(b, class, pointed_type);
+}
+
+/** Returns the vtn_variable_mode for the data referenced by a descriptor with
+ * the given storage class and type.
+ */
+enum vtn_ptr_mode
+vtn_get_desc_data_mode(struct vtn_builder *b,
+                       SpvStorageClass class,
+                       struct vtn_type *desc_type)
+{
+   return vtn_storage_class_to_mode(b, class, desc_type);
 }
 
 nir_variable_mode
@@ -1983,14 +2016,9 @@ vtn_pointer_from_ssa(struct vtn_builder *b, nir_def *ssa,
 {
    vtn_assert(ptr_type->base_type == vtn_base_type_pointer);
 
-   const bool untyped = !ptr_type->pointed;
-
    struct vtn_pointer *ptr = vtn_zalloc(b, struct vtn_pointer);
-   struct vtn_type *without_array = untyped ? NULL :
-      vtn_type_without_array(ptr_type->pointed);
-
-   ptr->mode = vtn_storage_class_to_mode(b, ptr_type->storage_class,
-                                         without_array);
+   ptr->mode = vtn_get_pointer_mode(b, ptr_type->storage_class,
+                                    ptr_type->pointed);
    ptr->type = ptr_type;
 
    if (vtn_pointer_ssa_is_desc_index(b, ptr)) {
@@ -2096,7 +2124,7 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
    struct vtn_type *without_array = vtn_type_without_array(data_type);
 
    const enum vtn_ptr_mode mode =
-      vtn_storage_class_to_mode(b, storage_class, without_array);
+      vtn_get_variable_mode(b, storage_class, data_type);
    const nir_variable_mode nir_mode = vtn_to_nir_variable_mode(b, mode);
 
    switch (mode) {
@@ -3062,7 +3090,7 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
       nir_deref_instr *src_deref = vtn_nir_deref(b, w[3]);
 
       const enum vtn_ptr_mode mode =
-         vtn_storage_class_to_mode(b, storage_class, dst_type->pointed);
+         vtn_get_pointer_mode(b, storage_class, dst_type->pointed);
       const nir_variable_mode nir_mode = vtn_to_nir_variable_mode(b, mode);
       nir_address_format addr_format = vtn_mode_to_address_format(b, mode);
 
