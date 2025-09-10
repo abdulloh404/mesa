@@ -461,6 +461,7 @@ struct vtn_access_chain {
 enum vtn_ptr_mode {
    vtn_ptr_mode_function,
    vtn_ptr_mode_private,
+   vtn_ptr_mode_descriptor,
    vtn_ptr_mode_uniform,
    vtn_ptr_mode_atomic_counter,
    vtn_ptr_mode_ubo,
@@ -475,7 +476,6 @@ enum vtn_ptr_mode {
    vtn_ptr_mode_input,
    vtn_ptr_mode_output,
    vtn_ptr_mode_image,
-   vtn_ptr_mode_accel_struct,
    vtn_ptr_mode_call_data,
    vtn_ptr_mode_call_data_in,
    vtn_ptr_mode_ray_payload,
@@ -498,18 +498,10 @@ struct vtn_pointer {
     */
    struct vtn_variable *var;
 
-   /* The descriptor "index"
-    *
-    * The stores the logical descriptor index (if any) and the result of a
-    * vulkan_resource_index or vulkan_resource_reindex intrinsic.
-    */
-   struct nir_def *desc_index;
-
    /** The NIR deref corresponding to this pointer
     *
-    * This may be NULL if it's a pointer to a block or acceleration structure,
-    * in which case desc_index is used instead.
-    **/
+    * This may be NULL if it's a pointer to a variable.
+    */
    nir_deref_instr *deref;
 
    /* Access qualifiers */

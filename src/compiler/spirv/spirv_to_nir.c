@@ -2208,15 +2208,6 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
          const enum vtn_ptr_mode mode =
             vtn_get_pointer_mode(b, storage_class, pointed_type);
 
-         /* The deref type should only matter for the UniformConstant storage
-          * class.  In particular, it should never matter for any storage
-          * classes that are allowed in combination with OpTypeForwardPointer.
-          */
-         if (storage_class != SpvStorageClassUniform &&
-             storage_class != SpvStorageClassUniformConstant) {
-            assert(mode == vtn_get_pointer_mode(b, storage_class, NULL));
-         }
-
          val->type->type = nir_address_format_to_glsl_type(
             vtn_mode_to_address_format(b, mode));
       } else {
