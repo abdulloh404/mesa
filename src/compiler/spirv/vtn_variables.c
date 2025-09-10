@@ -519,6 +519,42 @@ vtn_pointer_dereference(struct vtn_builder *b,
    return ptr;
 }
 
+struct vtn_pointer *
+vtn_cast_pointer(struct vtn_builder *b, struct vtn_pointer *p,
+                 struct vtn_type *pointed)
+{
+   assert(pointed);
+
+   struct vtn_pointer *casted = vtn_zalloc(b, struct vtn_pointer);
+   *casted = *p;
+   casted->type = vtn_create_internal_pointer_type(b, p->type, pointed);
+   vtn_assert(pointed == casted->type->pointed);
+
+   if (p->deref) {
+      casted->deref = nir_build_deref_cast(&b->nb, &p->deref->def,
+                                           p->deref->modes,
+                                           pointed->type, 0);
+   } else if (p->desc_index != NULL) {
+      /* Nothing to do for descriptor index pointers. */
+   } else if (p->var != NULL) {
+      struct vtn_variable *var = p->var;
+
+      if (b->options->environment == NIR_SPIRV_VULKAN &&
+          vtn_pointer_is_external_block(b, casted)) {
+         casted->desc_index = vtn_variable_resource_index(b, var, NULL);
+      } else {
+         vtn_assert(var->var);
+         nir_deref_instr *deref = nir_build_deref_var(&b->nb, var->var);
+         casted->deref = nir_build_deref_cast(&b->nb, &deref->def,
+                                              deref->modes, pointed->type, 0);
+      }
+   } else {
+      vtn_fail("Invalid pointer");
+   }
+
+   return casted;
+}
+
 nir_deref_instr *
 vtn_pointer_to_deref(struct vtn_builder *b, struct vtn_pointer *ptr)
 {
@@ -2687,42 +2723,6 @@ vtn_emit_make_available_barrier(struct vtn_builder *b, SpvMemoryAccessMask acces
 
    vtn_emit_memory_barrier(b, scope, SpvMemorySemanticsMakeAvailableMask |
                                      vtn_mode_to_memory_semantics(mode));
-}
-
-struct vtn_pointer *
-vtn_cast_pointer(struct vtn_builder *b, struct vtn_pointer *p,
-                 struct vtn_type *pointed)
-{
-   assert(pointed);
-
-   struct vtn_pointer *casted = vtn_zalloc(b, struct vtn_pointer);
-   *casted = *p;
-   casted->type = vtn_create_internal_pointer_type(b, p->type, pointed);
-   vtn_assert(pointed == casted->type->pointed);
-
-   if (p->deref) {
-      casted->deref = nir_build_deref_cast(&b->nb, &p->deref->def,
-                                           p->deref->modes,
-                                           pointed->type, 0);
-   } else if (p->desc_index != NULL) {
-      /* Nothing to do for descriptor index pointers. */
-   } else if (p->var != NULL) {
-      struct vtn_variable *var = p->var;
-
-      if (b->options->environment == NIR_SPIRV_VULKAN &&
-          vtn_pointer_is_external_block(b, casted)) {
-         casted->desc_index = vtn_variable_resource_index(b, var, NULL);
-      } else {
-         vtn_assert(var->var);
-         nir_deref_instr *deref = nir_build_deref_var(&b->nb, var->var);
-         casted->deref = nir_build_deref_cast(&b->nb, &deref->def,
-                                              deref->modes, pointed->type, 0);
-      }
-   } else {
-      vtn_fail("Invalid pointer");
-   }
-
-   return casted;
 }
 
 void
