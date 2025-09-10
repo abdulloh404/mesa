@@ -1,6 +1,7 @@
 # Copyright © 2017 Intel Corporation
 # SPDX-License-Identifier: MIT
 
+subdir('python')
 subdir('gtest')
 subdir('c11/impl')
 subdir('android_stub')
