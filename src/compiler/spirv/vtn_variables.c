@@ -2516,17 +2516,21 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
       }
    }
 
-   if (var->mode == vtn_ptr_mode_uniform ||
-       var->mode == vtn_ptr_mode_image ||
-       var->mode == vtn_ptr_mode_ssbo) {
-      /* SSBOs and images are assumed to not alias in the Simple, GLSL and Vulkan memory models */
-      var->var->data.access |= b->mem_model != SpvMemoryModelOpenCL ? ACCESS_RESTRICT : 0;
-   }
+   if (vtn_type_is_descriptor(b, storage_class, without_array)) {
+      const enum vtn_ptr_mode data_mode =
+         vtn_get_desc_data_mode(b, storage_class, without_array);
+      /* SSBOs and images are assumed to not alias in the Simple, GLSL and
+       * Vulkan memory models
+       */
+      if (b->mem_model != SpvMemoryModelOpenCL &&
+          (data_mode == vtn_ptr_mode_image || data_mode == vtn_ptr_mode_ssbo))
+         var->var->data.access |= ACCESS_RESTRICT;
 
-   /* Workaround for https://gitlab.freedesktop.org/mesa/mesa/-/issues/3406 */
-   if (var->mode == vtn_ptr_mode_ssbo &&
-       b->options->workarounds.force_ssbo_non_uniform)
-      val->pointer->access |= ACCESS_NON_UNIFORM;
+      /* Workaround for https://gitlab.freedesktop.org/mesa/mesa/-/issues/3406 */
+      if (data_mode == vtn_ptr_mode_ssbo &&
+          b->options->workarounds.force_ssbo_non_uniform)
+         val->pointer->access |= ACCESS_NON_UNIFORM;
+   }
 
    vtn_foreach_decoration(b, val, var_decoration_cb, var);
    vtn_foreach_decoration(b, val, ptr_decoration_cb, val->pointer);
@@ -2546,14 +2550,7 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
         var->mode == vtn_ptr_mode_input))
       adjust_patch_locations(b, var);
 
-   if (var->mode == vtn_ptr_mode_uniform ||
-       var->mode == vtn_ptr_mode_image ||
-       var->mode == vtn_ptr_mode_ubo ||
-       var->mode == vtn_ptr_mode_ssbo ||
-       var->mode == vtn_ptr_mode_atomic_counter) {
-      /* XXX: We still need the binding information in the nir_variable
-       * for these. We should fix that.
-       */
+   if (vtn_type_is_descriptor(b, storage_class, without_array)) {
       var->var->data.binding = var->binding;
       var->var->data.explicit_binding = var->explicit_binding;
       var->var->data.descriptor_set = var->descriptor_set;
