@@ -1771,9 +1771,7 @@ vtn_storage_class_to_mode(struct vtn_builder *b,
        * OpTypeForwardPointer can only be used for struct types, not images or
        * acceleration structures.
        */
-      if (interface_type &&
-          interface_type->base_type == vtn_base_type_image &&
-          glsl_type_is_image(interface_type->glsl_image)) {
+      if (interface_type && vtn_type_is_storage_image(b, interface_type)) {
          return vtn_ptr_mode_image;
       } else if (b->shader->info.stage == MESA_SHADER_KERNEL) {
          return vtn_ptr_mode_constant;
@@ -2465,7 +2463,7 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
       var->var->data.index = var->input_attachment_index;
       var->var->data.offset = var->offset;
 
-      if (glsl_type_is_image(glsl_without_array(var->var->type)))
+      if (vtn_type_is_storage_image(b, without_array))
          var->var->data.image.format = without_array->image_format;
    }
 

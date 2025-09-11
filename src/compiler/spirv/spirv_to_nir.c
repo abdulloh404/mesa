@@ -1235,6 +1235,13 @@ vtn_type_is_block_array(struct vtn_builder *b, struct vtn_type *type)
           vtn_type_is_block(b, vtn_type_without_array(type));
 }
 
+bool
+vtn_type_is_storage_image(struct vtn_builder *b, struct vtn_type *type)
+{
+   return type->base_type == vtn_base_type_image &&
+          glsl_type_is_image(type->glsl_image);
+}
+
 /** Returns true if two types are "compatible", i.e. you can do an OpLoad,
  * OpStore, or OpCopyMemory between them without breaking anything.
  * Technically, the SPIR-V rules require the exact same type ID but this lets
