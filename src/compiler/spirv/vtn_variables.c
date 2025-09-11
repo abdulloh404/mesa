@@ -1743,50 +1743,92 @@ var_decoration_cb(struct vtn_builder *b, struct vtn_value *val, int member,
    }
 }
 
-static enum vtn_ptr_mode
-vtn_storage_class_to_mode(struct vtn_builder *b,
-                          SpvStorageClass class,
-                          struct vtn_type *interface_type)
+static bool
+vtn_type_is_descriptor(struct vtn_builder *b,
+                       SpvStorageClass class,
+                       struct vtn_type *type)
 {
-   if (interface_type)
-      interface_type = vtn_type_without_array(interface_type);
+   switch (class) {
+   case SpvStorageClassUniform:
+   case SpvStorageClassStorageBuffer:
+      return vtn_type_is_block(b, type);
+
+   case SpvStorageClassUniformConstant: {
+      return type->base_type == vtn_base_type_image ||
+             type->base_type == vtn_base_type_sampler ||
+             type->base_type == vtn_base_type_sampled_image ||
+             type->base_type == vtn_base_type_accel_struct;
+   }
+
+   case SpvStorageClassAtomicCounter:
+      vtn_assert(type->base_type == vtn_base_type_scalar &&
+                 type->type == glsl_uint_type());
+      return true;
+
+   default:
+      return false;
+   }
+}
+
+/** Returns the vtn_variable_mode for the data referenced by a descriptor with
+ * the given storage class and type.
+ */
+enum vtn_ptr_mode
+vtn_get_desc_data_mode(struct vtn_builder *b,
+                       SpvStorageClass class,
+                       struct vtn_type *desc_type)
+{
+   assert(vtn_type_is_descriptor(b, class, desc_type));
 
    switch (class) {
    case SpvStorageClassUniform:
-      /* Assume it's an UBO if we lack the interface_type. */
-      if (!interface_type || interface_type->block) {
+      if (desc_type->block)
          return vtn_ptr_mode_ubo;
-      } else if (interface_type->buffer_block) {
+      else if (desc_type->buffer_block)
          return vtn_ptr_mode_ssbo;
+      else
+         vtn_fail("Not a block type");
+
+   case SpvStorageClassStorageBuffer:
+      return vtn_ptr_mode_ssbo;
+
+   case SpvStorageClassUniformConstant:
+      if (vtn_type_is_storage_image(b, desc_type)) {
+         return vtn_ptr_mode_image;
+      } else if (desc_type->base_type == vtn_base_type_accel_struct) {
+         return vtn_ptr_mode_accel_struct;
       } else {
-         /* Default-block uniforms, coming from gl_spirv */
          return vtn_ptr_mode_uniform;
       }
+
+   case SpvStorageClassAtomicCounter:
+      return vtn_ptr_mode_atomic_counter;
+
+   default:
+      vtn_fail("Not a descriptor storage class");
+   }
+}
+
+static enum vtn_ptr_mode
+vtn_storage_class_to_mode(struct vtn_builder *b, SpvStorageClass class)
+{
+   /* This is for the cases where we can purely translate from a SPIR-V
+    * storage class to a vtn_ptr_mode.  Anything that needs to know the type
+    * should go through vtn_get_desc_data_mode().
+    */
+   switch (class) {
+   case SpvStorageClassUniform:
+      /* Default-block uniforms, coming from gl_spirv */
+      return vtn_ptr_mode_uniform;
    case SpvStorageClassStorageBuffer:
       return vtn_ptr_mode_ssbo;
    case SpvStorageClassPhysicalStorageBuffer:
       return vtn_ptr_mode_phys_ssbo;
    case SpvStorageClassUniformConstant:
-      /* interface_type is only NULL when OpTypeForwardPointer is used and
-       * OpTypeForwardPointer can only be used for struct types, not images or
-       * acceleration structures.
-       */
-      if (interface_type && vtn_type_is_storage_image(b, interface_type)) {
-         return vtn_ptr_mode_image;
-      } else if (b->shader->info.stage == MESA_SHADER_KERNEL) {
+      if (b->shader->info.stage == MESA_SHADER_KERNEL)
          return vtn_ptr_mode_constant;
-      } else {
-         /* interface_type is only NULL when OpTypeForwardPointer is used and
-          * OpTypeForwardPointer cannot be used with the UniformConstant
-          * storage class.
-          */
-         assert(interface_type != NULL);
-         if (interface_type->base_type == vtn_base_type_accel_struct) {
-            return vtn_ptr_mode_accel_struct;
-         } else {
-            return vtn_ptr_mode_uniform;
-         }
-      }
+      else
+         return vtn_ptr_mode_uniform;
    case SpvStorageClassPushConstant:
       return vtn_ptr_mode_push_constant;
    case SpvStorageClassInput:
@@ -1843,7 +1885,13 @@ vtn_get_variable_mode(struct vtn_builder *b,
                       SpvStorageClass class,
                       struct vtn_type *type)
 {
-   return vtn_storage_class_to_mode(b, class, type);
+   if (type != NULL) {
+      struct vtn_type *without_array = vtn_type_without_array(type);
+      if (vtn_type_is_descriptor(b, class, without_array))
+         return vtn_get_desc_data_mode(b, class, without_array);
+   }
+
+   return vtn_storage_class_to_mode(b, class);
 }
 
 /** Returns the vtn_variable_mode for a pointer with the given storage class
@@ -1854,18 +1902,17 @@ vtn_get_pointer_mode(struct vtn_builder *b,
                      SpvStorageClass class,
                      struct vtn_type *pointed_type)
 {
-   return vtn_storage_class_to_mode(b, class, pointed_type);
-}
+   /* pointed_type is only NULL when OpTypeForwardPointer is used and
+    * OpTypeForwardPointer can only be used for struct types, not images,
+    * samplers, or acceleration structures.
+    */
+   if (pointed_type != NULL) {
+      struct vtn_type *without_array = vtn_type_without_array(pointed_type);
+      if (vtn_type_is_descriptor(b, class, without_array))
+         return vtn_get_desc_data_mode(b, class, without_array);
+   }
 
-/** Returns the vtn_variable_mode for the data referenced by a descriptor with
- * the given storage class and type.
- */
-enum vtn_ptr_mode
-vtn_get_desc_data_mode(struct vtn_builder *b,
-                       SpvStorageClass class,
-                       struct vtn_type *desc_type)
-{
-   return vtn_storage_class_to_mode(b, class, desc_type);
+   return vtn_storage_class_to_mode(b, class);
 }
 
 nir_variable_mode
