@@ -63,11 +63,15 @@ g_egldispatchstubs = custom_target(
   ],
   output : ['g_egldispatchstubs.c', 'g_egldispatchstubs.h'],
   command : [
-    prog_python, '@INPUT0@', gen_args,
-   '--source', '@OUTPUT0@', '--header', '@OUTPUT1@',
-   '@INPUT1@', '@INPUT2@'
+    python_runner,
+    '--python-path', 'src/mesa/glapi/new',
+    '--depfile', '@DEPFILE@',
+    '@INPUT0@', '--',
+    '--source', '@OUTPUT0@', '--header', '@OUTPUT1@',
+    gen_args, '@INPUT1@', '@INPUT2@'
   ],
-  depend_files : ['generate/eglFunctionList.py', glapi_xml_py_deps],
+  depend_files : [glapi_xml_py_deps],
+  depfile : 'g_egldispatchstubs.c.d',
 )
 
 if with_dri

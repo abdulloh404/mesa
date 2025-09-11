@@ -33,14 +33,9 @@ additional information defined in the module eglFunctionList.
 """
 
 import argparse
-import collections
-import eglFunctionList
-import sys
 import textwrap
 
-import os
-NEWAPI = os.path.join(os.path.dirname(__file__), "..", "..", "mesa", "glapi", "new")
-sys.path.insert(0, NEWAPI)
+import eglFunctionList
 import genCommon
 
 def main():
