@@ -1198,6 +1198,13 @@ struct member_decoration_ctx {
    struct vtn_type *type;
 };
 
+bool
+vtn_type_is_block(struct vtn_builder *b, struct vtn_type *type)
+{
+   return type->base_type == vtn_base_type_struct &&
+          (type->block || type->buffer_block);
+}
+
 /**
  * Returns true if the given type contains a struct decorated Block or
  * BufferBlock
@@ -1225,7 +1232,7 @@ bool
 vtn_type_is_block_array(struct vtn_builder *b, struct vtn_type *type)
 {
    return type->base_type == vtn_base_type_array &&
-          vtn_type_contains_block(b, type->array_element);
+          vtn_type_is_block(b, vtn_type_without_array(type));
 }
 
 /** Returns true if two types are "compatible", i.e. you can do an OpLoad,
