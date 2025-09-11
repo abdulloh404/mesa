@@ -1340,7 +1340,7 @@ vtn_type_copy(struct vtn_builder *b, struct vtn_type *src)
 
 static bool
 vtn_type_needs_explicit_layout(struct vtn_builder *b, struct vtn_type *type,
-                               enum vtn_variable_mode mode)
+                               enum vtn_ptr_mode mode)
 {
    /* For OpenCL we never want to strip the info from the types, and it makes
     * type comparisons easier in later stages.
@@ -1349,21 +1349,21 @@ vtn_type_needs_explicit_layout(struct vtn_builder *b, struct vtn_type *type,
       return true;
 
    switch (mode) {
-   case vtn_variable_mode_input:
-   case vtn_variable_mode_output:
+   case vtn_ptr_mode_input:
+   case vtn_ptr_mode_output:
       /* Layout decorations kept because we need offsets for XFB arrays of
        * blocks.
        */
       return b->shader->info.has_transform_feedback_varyings;
 
-   case vtn_variable_mode_ssbo:
-   case vtn_variable_mode_phys_ssbo:
-   case vtn_variable_mode_ubo:
-   case vtn_variable_mode_push_constant:
-   case vtn_variable_mode_shader_record:
+   case vtn_ptr_mode_ssbo:
+   case vtn_ptr_mode_phys_ssbo:
+   case vtn_ptr_mode_ubo:
+   case vtn_ptr_mode_push_constant:
+   case vtn_ptr_mode_shader_record:
       return true;
 
-   case vtn_variable_mode_workgroup:
+   case vtn_ptr_mode_workgroup:
       return b->supported_capabilities.WorkgroupMemoryExplicitLayoutKHR;
 
    default:
@@ -1373,19 +1373,19 @@ vtn_type_needs_explicit_layout(struct vtn_builder *b, struct vtn_type *type,
 
 const struct glsl_type *
 vtn_type_get_nir_type(struct vtn_builder *b, struct vtn_type *type,
-                      enum vtn_variable_mode mode)
+                      enum vtn_ptr_mode mode)
 {
    if (type == NULL)
       return glsl_void_type();
 
-   if (mode == vtn_variable_mode_atomic_counter) {
+   if (mode == vtn_ptr_mode_atomic_counter) {
       vtn_fail_if(glsl_without_array(type->type) != glsl_uint_type(),
                   "Variables in the AtomicCounter storage class should be "
                   "(possibly arrays of arrays of) uint.");
       return glsl_type_wrap_in_arrays(glsl_atomic_uint_type(), type->type);
    }
 
-   if (mode == vtn_variable_mode_uniform) {
+   if (mode == vtn_ptr_mode_uniform) {
       switch (type->base_type) {
       case vtn_base_type_array: {
          const struct glsl_type *elem_type =
@@ -1440,7 +1440,7 @@ vtn_type_get_nir_type(struct vtn_builder *b, struct vtn_type *type,
       }
    }
 
-   if (mode == vtn_variable_mode_image) {
+   if (mode == vtn_ptr_mode_image) {
       struct vtn_type *image_type = vtn_type_without_array(type);
       vtn_assert(image_type->base_type == vtn_base_type_image);
       return glsl_type_wrap_in_arrays(image_type->glsl_image, type->type);
@@ -2151,8 +2151,8 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
        * are either handling legacy stuff or classes not used with untyped
        * pointers.
        */
-      enum vtn_variable_mode mode = vtn_storage_class_to_mode(
-         b, storage_class, NULL, NULL);
+      const enum vtn_ptr_mode mode =
+         vtn_storage_class_to_mode(b, storage_class, NULL, NULL);
       val->type->type = nir_address_format_to_glsl_type(
          vtn_mode_to_address_format(b, mode));
 
@@ -2191,8 +2191,8 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
          /* These can actually be stored to nir_variables and used as SSA
           * values so they need a real glsl_type.
           */
-         enum vtn_variable_mode mode = vtn_storage_class_to_mode(
-            b, storage_class, pointed_type, NULL);
+         const enum vtn_ptr_mode mode =
+            vtn_storage_class_to_mode(b, storage_class, pointed_type, NULL);
 
          /* The deref type should only matter for the UniformConstant storage
           * class.  In particular, it should never matter for any storage
@@ -2258,7 +2258,7 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
        * and turns it into an SSA value.
        */
       val->type->type = nir_address_format_to_glsl_type(
-         vtn_mode_to_address_format(b, vtn_variable_mode_function));
+         vtn_mode_to_address_format(b, vtn_ptr_mode_function));
 
       const struct vtn_type *sampled_type = vtn_get_type(b, w[2]);
       if (b->shader->info.stage == MESA_SHADER_KERNEL) {
@@ -2352,7 +2352,7 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
        * components.
        */
       nir_address_format addr_format =
-         vtn_mode_to_address_format(b, vtn_variable_mode_function);
+         vtn_mode_to_address_format(b, vtn_ptr_mode_function);
       assert(nir_address_format_num_components(addr_format) == 1);
       unsigned bit_size = nir_address_format_bit_size(addr_format);
       assert(bit_size == 32 || bit_size == 64);
@@ -2372,7 +2372,7 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
        * and turns it into an SSA value.
        */
       val->type->type = nir_address_format_to_glsl_type(
-         vtn_mode_to_address_format(b, vtn_variable_mode_function));
+         vtn_mode_to_address_format(b, vtn_ptr_mode_function));
       break;
 
    case SpvOpTypeAccelerationStructureKHR:
@@ -2453,8 +2453,8 @@ vtn_null_constant(struct vtn_builder *b, struct vtn_type *type)
       break;
 
    case vtn_base_type_pointer: {
-      enum vtn_variable_mode mode = vtn_storage_class_to_mode(
-         b, type->storage_class, type->pointed, NULL);
+      const enum vtn_ptr_mode mode =
+         vtn_storage_class_to_mode(b, type->storage_class, type->pointed, NULL);
       nir_address_format addr_format = vtn_mode_to_address_format(b, mode);
 
       const nir_const_value *null_value = nir_address_format_null_value(addr_format);
@@ -4501,7 +4501,7 @@ vtn_handle_atomics(struct vtn_builder *b, SpvOp opcode,
       access |= ACCESS_VOLATILE;
 
    /* uniform as "atomic counter uniform" */
-   if (ptr->mode == vtn_variable_mode_atomic_counter) {
+   if (ptr->mode == vtn_ptr_mode_atomic_counter) {
       nir_deref_instr *deref = vtn_pointer_to_deref(b, ptr);
       nir_intrinsic_op op = get_uniform_nir_atomic_op(b, opcode);
       atomic = nir_intrinsic_instr_create(b->nb.shader, op);
@@ -4547,7 +4547,7 @@ vtn_handle_atomics(struct vtn_builder *b, SpvOp opcode,
       if (nir_intrinsic_has_atomic_op(atomic))
          nir_intrinsic_set_atomic_op(atomic, translate_atomic_op(opcode));
 
-      if (ptr->mode != vtn_variable_mode_workgroup)
+      if (ptr->mode != vtn_ptr_mode_workgroup)
          access |= ACCESS_COHERENT;
 
       nir_intrinsic_set_access(atomic, access);

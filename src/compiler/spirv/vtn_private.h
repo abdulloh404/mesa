@@ -455,36 +455,36 @@ struct vtn_access_chain {
    struct vtn_access_link link[1];
 };
 
-enum vtn_variable_mode {
-   vtn_variable_mode_function,
-   vtn_variable_mode_private,
-   vtn_variable_mode_uniform,
-   vtn_variable_mode_atomic_counter,
-   vtn_variable_mode_ubo,
-   vtn_variable_mode_ssbo,
-   vtn_variable_mode_phys_ssbo,
-   vtn_variable_mode_push_constant,
-   vtn_variable_mode_workgroup,
-   vtn_variable_mode_cross_workgroup,
-   vtn_variable_mode_task_payload,
-   vtn_variable_mode_generic,
-   vtn_variable_mode_constant,
-   vtn_variable_mode_input,
-   vtn_variable_mode_output,
-   vtn_variable_mode_image,
-   vtn_variable_mode_accel_struct,
-   vtn_variable_mode_call_data,
-   vtn_variable_mode_call_data_in,
-   vtn_variable_mode_ray_payload,
-   vtn_variable_mode_ray_payload_in,
-   vtn_variable_mode_hit_attrib,
-   vtn_variable_mode_shader_record,
-   vtn_variable_mode_node_payload,
+enum vtn_ptr_mode {
+   vtn_ptr_mode_function,
+   vtn_ptr_mode_private,
+   vtn_ptr_mode_uniform,
+   vtn_ptr_mode_atomic_counter,
+   vtn_ptr_mode_ubo,
+   vtn_ptr_mode_ssbo,
+   vtn_ptr_mode_phys_ssbo,
+   vtn_ptr_mode_push_constant,
+   vtn_ptr_mode_workgroup,
+   vtn_ptr_mode_cross_workgroup,
+   vtn_ptr_mode_task_payload,
+   vtn_ptr_mode_generic,
+   vtn_ptr_mode_constant,
+   vtn_ptr_mode_input,
+   vtn_ptr_mode_output,
+   vtn_ptr_mode_image,
+   vtn_ptr_mode_accel_struct,
+   vtn_ptr_mode_call_data,
+   vtn_ptr_mode_call_data_in,
+   vtn_ptr_mode_ray_payload,
+   vtn_ptr_mode_ray_payload_in,
+   vtn_ptr_mode_hit_attrib,
+   vtn_ptr_mode_shader_record,
+   vtn_ptr_mode_node_payload,
 };
 
 struct vtn_pointer {
    /** The variable mode for the referenced data */
-   enum vtn_variable_mode mode;
+   enum vtn_ptr_mode mode;
 
    /** The pointer type of this pointer */
    struct vtn_type *type;
@@ -514,7 +514,7 @@ struct vtn_pointer {
 };
 
 struct vtn_variable {
-   enum vtn_variable_mode mode;
+   enum vtn_ptr_mode mode;
 
    struct vtn_type *type;
 
@@ -552,7 +552,7 @@ struct vtn_variable {
 
 const struct glsl_type *
 vtn_type_get_nir_type(struct vtn_builder *b, struct vtn_type *type,
-                      enum vtn_variable_mode mode);
+                      enum vtn_ptr_mode mode);
 
 mesa_scope
 vtn_translate_scope(struct vtn_builder *b, SpvScope scope);
@@ -1013,13 +1013,13 @@ void vtn_handle_debug_text(struct vtn_builder *b, SpvOp opcode,
 void vtn_handle_decoration(struct vtn_builder *b, SpvOp opcode,
                            const uint32_t *w, unsigned count);
 
-enum vtn_variable_mode vtn_storage_class_to_mode(struct vtn_builder *b,
-                                                 SpvStorageClass class,
-                                                 struct vtn_type *interface_type,
-                                                 nir_variable_mode *nir_mode_out);
+enum vtn_ptr_mode vtn_storage_class_to_mode(struct vtn_builder *b,
+                                            SpvStorageClass class,
+                                            struct vtn_type *interface_type,
+                                            nir_variable_mode *nir_mode_out);
 
 nir_address_format vtn_mode_to_address_format(struct vtn_builder *b,
-                                              enum vtn_variable_mode);
+                                              enum vtn_ptr_mode);
 
 nir_rounding_mode vtn_rounding_mode_to_nir(struct vtn_builder *b,
                                            SpvFPRoundingMode mode);
@@ -1051,7 +1051,7 @@ bool vtn_handle_amd_shader_explicit_vertex_parameter_instruction(struct vtn_buil
                                                                  const uint32_t *words,
                                                                  unsigned count);
 
-SpvMemorySemanticsMask vtn_mode_to_memory_semantics(enum vtn_variable_mode mode);
+SpvMemorySemanticsMask vtn_mode_to_memory_semantics(enum vtn_ptr_mode mode);
 
 void vtn_emit_memory_barrier(struct vtn_builder *b, SpvScope scope,
                              SpvMemorySemanticsMask semantics);
@@ -1083,9 +1083,9 @@ bool vtn_get_mem_operands(struct vtn_builder *b, const uint32_t *w, unsigned cou
                           unsigned *idx, SpvMemoryAccessMask *access, unsigned *alignment,
                           SpvScope *dest_scope, SpvScope *src_scope);
 void vtn_emit_make_visible_barrier(struct vtn_builder *b, SpvMemoryAccessMask access,
-                                   SpvScope scope, enum vtn_variable_mode mode);
+                                   SpvScope scope, enum vtn_ptr_mode mode);
 void vtn_emit_make_available_barrier(struct vtn_builder *b, SpvMemoryAccessMask access,
-                                     SpvScope scope, enum vtn_variable_mode mode);
+                                     SpvScope scope, enum vtn_ptr_mode mode);
 
 
 void vtn_handle_cooperative_type(struct vtn_builder *b, struct vtn_value *val,
