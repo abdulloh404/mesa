@@ -1746,34 +1746,23 @@ var_decoration_cb(struct vtn_builder *b, struct vtn_value *val, int member,
 enum vtn_ptr_mode
 vtn_storage_class_to_mode(struct vtn_builder *b,
                           SpvStorageClass class,
-                          struct vtn_type *interface_type,
-                          nir_variable_mode *nir_mode_out)
+                          struct vtn_type *interface_type)
 {
-   enum vtn_ptr_mode mode;
-   nir_variable_mode nir_mode;
    switch (class) {
    case SpvStorageClassUniform:
       /* Assume it's an UBO if we lack the interface_type. */
       if (!interface_type || interface_type->block) {
-         mode = vtn_ptr_mode_ubo;
-         nir_mode = nir_var_mem_ubo;
+         return vtn_ptr_mode_ubo;
       } else if (interface_type->buffer_block) {
-         mode = vtn_ptr_mode_ssbo;
-         nir_mode = nir_var_mem_ssbo;
+         return vtn_ptr_mode_ssbo;
       } else {
          /* Default-block uniforms, coming from gl_spirv */
-         mode = vtn_ptr_mode_uniform;
-         nir_mode = nir_var_uniform;
+         return vtn_ptr_mode_uniform;
       }
-      break;
    case SpvStorageClassStorageBuffer:
-      mode = vtn_ptr_mode_ssbo;
-      nir_mode = nir_var_mem_ssbo;
-      break;
+      return vtn_ptr_mode_ssbo;
    case SpvStorageClassPhysicalStorageBuffer:
-      mode = vtn_ptr_mode_phys_ssbo;
-      nir_mode = nir_var_mem_global;
-      break;
+      return vtn_ptr_mode_phys_ssbo;
    case SpvStorageClassUniformConstant:
       /* interface_type is only NULL when OpTypeForwardPointer is used and
        * OpTypeForwardPointer can only be used for struct types, not images or
@@ -1785,11 +1774,9 @@ vtn_storage_class_to_mode(struct vtn_builder *b,
       if (interface_type &&
           interface_type->base_type == vtn_base_type_image &&
           glsl_type_is_image(interface_type->glsl_image)) {
-         mode = vtn_ptr_mode_image;
-         nir_mode = nir_var_image;
+         return vtn_ptr_mode_image;
       } else if (b->shader->info.stage == MESA_SHADER_KERNEL) {
-         mode = vtn_ptr_mode_constant;
-         nir_mode = nir_var_mem_constant;
+         return vtn_ptr_mode_constant;
       } else {
          /* interface_type is only NULL when OpTypeForwardPointer is used and
           * OpTypeForwardPointer cannot be used with the UniformConstant
@@ -1797,108 +1784,91 @@ vtn_storage_class_to_mode(struct vtn_builder *b,
           */
          assert(interface_type != NULL);
          if (interface_type->base_type == vtn_base_type_accel_struct) {
-            mode = vtn_ptr_mode_accel_struct;
-            nir_mode = nir_var_uniform;
+            return vtn_ptr_mode_accel_struct;
          } else {
-            mode = vtn_ptr_mode_uniform;
-            nir_mode = nir_var_uniform;
+            return vtn_ptr_mode_uniform;
          }
       }
-      break;
    case SpvStorageClassPushConstant:
-      mode = vtn_ptr_mode_push_constant;
-      nir_mode = nir_var_mem_push_const;
-      break;
+      return vtn_ptr_mode_push_constant;
    case SpvStorageClassInput:
-      mode = vtn_ptr_mode_input;
-      nir_mode = nir_var_shader_in;
-
       /* NV_mesh_shader: fixup due to lack of dedicated storage class */
-      if (b->shader->info.stage == MESA_SHADER_MESH) {
-         mode = vtn_ptr_mode_task_payload;
-         nir_mode = nir_var_mem_task_payload;
-      }
-      break;
+      if (b->shader->info.stage == MESA_SHADER_MESH)
+         return vtn_ptr_mode_task_payload;
+      return vtn_ptr_mode_input;
    case SpvStorageClassOutput:
-      mode = vtn_ptr_mode_output;
-      nir_mode = nir_var_shader_out;
-
       /* NV_mesh_shader: fixup due to lack of dedicated storage class */
-      if (b->shader->info.stage == MESA_SHADER_TASK) {
-         mode = vtn_ptr_mode_task_payload;
-         nir_mode = nir_var_mem_task_payload;
-      }
-      break;
+      if (b->shader->info.stage == MESA_SHADER_TASK)
+         return vtn_ptr_mode_task_payload;
+      return vtn_ptr_mode_output;
    case SpvStorageClassPrivate:
-      mode = vtn_ptr_mode_private;
-      nir_mode = nir_var_shader_temp;
-      break;
+      return vtn_ptr_mode_private;
    case SpvStorageClassFunction:
-      mode = vtn_ptr_mode_function;
-      nir_mode = nir_var_function_temp;
-      break;
+      return vtn_ptr_mode_function;
    case SpvStorageClassWorkgroup:
-      mode = vtn_ptr_mode_workgroup;
-      nir_mode = nir_var_mem_shared;
-      break;
+      return vtn_ptr_mode_workgroup;
    case SpvStorageClassTaskPayloadWorkgroupEXT:
-      mode = vtn_ptr_mode_task_payload;
-      nir_mode = nir_var_mem_task_payload;
-      break;
+      return vtn_ptr_mode_task_payload;
    case SpvStorageClassAtomicCounter:
-      mode = vtn_ptr_mode_atomic_counter;
-      nir_mode = nir_var_uniform;
-      break;
+      return vtn_ptr_mode_atomic_counter;
    case SpvStorageClassCrossWorkgroup:
-      mode = vtn_ptr_mode_cross_workgroup;
-      nir_mode = nir_var_mem_global;
-      break;
+      return vtn_ptr_mode_cross_workgroup;
    case SpvStorageClassImage:
-      mode = vtn_ptr_mode_image;
-      nir_mode = nir_var_image;
-      break;
+      return vtn_ptr_mode_image;
    case SpvStorageClassCallableDataKHR:
-      mode = vtn_ptr_mode_call_data;
-      nir_mode = nir_var_shader_temp;
-      break;
+      return vtn_ptr_mode_call_data;
    case SpvStorageClassIncomingCallableDataKHR:
-      mode = vtn_ptr_mode_call_data_in;
-      nir_mode = nir_var_shader_call_data;
-      break;
+      return vtn_ptr_mode_call_data_in;
    case SpvStorageClassRayPayloadKHR:
-      mode = vtn_ptr_mode_ray_payload;
-      nir_mode = nir_var_shader_temp;
-      break;
+      return vtn_ptr_mode_ray_payload;
    case SpvStorageClassIncomingRayPayloadKHR:
-      mode = vtn_ptr_mode_ray_payload_in;
-      nir_mode = nir_var_shader_call_data;
-      break;
+      return vtn_ptr_mode_ray_payload_in;
    case SpvStorageClassHitAttributeKHR:
-      mode = vtn_ptr_mode_hit_attrib;
-      nir_mode = nir_var_ray_hit_attrib;
-      break;
+      return vtn_ptr_mode_hit_attrib;
    case SpvStorageClassShaderRecordBufferKHR:
-      mode = vtn_ptr_mode_shader_record;
-      nir_mode = nir_var_mem_constant;
-      break;
+      return vtn_ptr_mode_shader_record;
    case SpvStorageClassNodePayloadAMDX:
-      mode = vtn_ptr_mode_node_payload;
-      nir_mode = nir_var_mem_node_payload_in;
-      break;
-
+      return vtn_ptr_mode_node_payload;
    case SpvStorageClassGeneric:
-      mode = vtn_ptr_mode_generic;
-      nir_mode = nir_var_mem_generic;
-      break;
+      return vtn_ptr_mode_generic;
    default:
       vtn_fail("Unhandled variable storage class: %s (%u)",
                spirv_storageclass_to_string(class), class);
    }
+}
 
-   if (nir_mode_out)
-      *nir_mode_out = nir_mode;
+nir_variable_mode
+vtn_to_nir_variable_mode(struct vtn_builder *b,
+                         enum vtn_ptr_mode mode)
+{
+   switch (mode) {
+   case vtn_ptr_mode_function:         return nir_var_function_temp;
+   case vtn_ptr_mode_private:          return nir_var_shader_temp;
+   case vtn_ptr_mode_uniform:          return nir_var_uniform;
+   case vtn_ptr_mode_atomic_counter:   return nir_var_uniform;
+   case vtn_ptr_mode_ubo:              return nir_var_mem_ubo;
+   case vtn_ptr_mode_ssbo:             return nir_var_mem_ssbo;
+   case vtn_ptr_mode_phys_ssbo:        return nir_var_mem_global;
+   case vtn_ptr_mode_push_constant:    return nir_var_mem_push_const;
+   case vtn_ptr_mode_workgroup:        return nir_var_mem_shared;
+   case vtn_ptr_mode_cross_workgroup:  return nir_var_mem_global;
+   case vtn_ptr_mode_task_payload:     return nir_var_mem_task_payload;
+   case vtn_ptr_mode_generic:          return nir_var_mem_generic;
+   case vtn_ptr_mode_constant:         return nir_var_mem_constant;
+   case vtn_ptr_mode_input:            return nir_var_shader_in;
+   case vtn_ptr_mode_output:           return nir_var_shader_out;
+   case vtn_ptr_mode_image:            return nir_var_image;
+   case vtn_ptr_mode_accel_struct:     return nir_var_uniform;
+   case vtn_ptr_mode_call_data:        return nir_var_shader_temp;
+   case vtn_ptr_mode_call_data_in:     return nir_var_shader_call_data;
+   case vtn_ptr_mode_ray_payload:      return nir_var_shader_temp;
+   case vtn_ptr_mode_ray_payload_in:   return nir_var_shader_call_data;
+   case vtn_ptr_mode_hit_attrib:       return nir_var_ray_hit_attrib;
+   case vtn_ptr_mode_shader_record:    return nir_var_mem_constant;
+   case vtn_ptr_mode_node_payload:     return nir_var_mem_node_payload_in;
+   }
 
-   return mode;
+   vtn_fail("Invalid variable mode");
 }
 
 nir_address_format
@@ -2019,9 +1989,8 @@ vtn_pointer_from_ssa(struct vtn_builder *b, nir_def *ssa,
    struct vtn_type *without_array = untyped ? NULL :
       vtn_type_without_array(ptr_type->pointed);
 
-   nir_variable_mode nir_mode;
    ptr->mode = vtn_storage_class_to_mode(b, ptr_type->storage_class,
-                                         without_array, &nir_mode);
+                                         without_array);
    ptr->type = ptr_type;
 
    if (vtn_pointer_ssa_is_desc_index(b, ptr)) {
@@ -2029,6 +1998,7 @@ vtn_pointer_from_ssa(struct vtn_builder *b, nir_def *ssa,
    } else {
       const struct glsl_type *deref_type =
          vtn_type_get_nir_type(b, ptr_type->pointed, ptr->mode);
+      const nir_variable_mode nir_mode = vtn_to_nir_variable_mode(b, ptr->mode);
       ptr->deref = nir_build_deref_cast(&b->nb, ssa, nir_mode,
                                         deref_type, ptr_type->stride);
    }
@@ -2125,9 +2095,9 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
    vtn_assert(ptr_type->base_type == vtn_base_type_pointer);
    struct vtn_type *without_array = vtn_type_without_array(data_type);
 
-   enum vtn_ptr_mode mode;
-   nir_variable_mode nir_mode;
-   mode = vtn_storage_class_to_mode(b, storage_class, without_array, &nir_mode);
+   const enum vtn_ptr_mode mode =
+      vtn_storage_class_to_mode(b, storage_class, without_array);
+   const nir_variable_mode nir_mode = vtn_to_nir_variable_mode(b, mode);
 
    switch (mode) {
    case vtn_ptr_mode_ubo:
@@ -3091,9 +3061,9 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
 
       nir_deref_instr *src_deref = vtn_nir_deref(b, w[3]);
 
-      nir_variable_mode nir_mode;
       const enum vtn_ptr_mode mode =
-         vtn_storage_class_to_mode(b, storage_class, dst_type->pointed, &nir_mode);
+         vtn_storage_class_to_mode(b, storage_class, dst_type->pointed);
+      const nir_variable_mode nir_mode = vtn_to_nir_variable_mode(b, mode);
       nir_address_format addr_format = vtn_mode_to_address_format(b, mode);
 
       nir_def *null_value =

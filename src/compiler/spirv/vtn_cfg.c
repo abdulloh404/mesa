@@ -174,8 +174,9 @@ vtn_ssa_value_load_function_param(struct vtn_builder *b,
          nir_variable *copy =
             nir_local_variable_create(b->nb.impl, pointee_type->type, NULL);
 
-         nir_variable_mode mode;
-         vtn_storage_class_to_mode(b, type->storage_class, NULL, &mode);
+         const enum vtn_ptr_mode vtn_mode =
+            vtn_storage_class_to_mode(b, type->storage_class, NULL);
+         const nir_variable_mode mode = vtn_to_nir_variable_mode(b, vtn_mode);
 
          nir_def *param = nir_load_param(&b->nb, (*param_idx)++);
          nir_deref_instr *src = nir_build_deref_cast(&b->nb, param, mode, copy->type, 0);

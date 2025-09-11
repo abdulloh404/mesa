@@ -1015,8 +1015,10 @@ void vtn_handle_decoration(struct vtn_builder *b, SpvOp opcode,
 
 enum vtn_ptr_mode vtn_storage_class_to_mode(struct vtn_builder *b,
                                             SpvStorageClass class,
-                                            struct vtn_type *interface_type,
-                                            nir_variable_mode *nir_mode_out);
+                                            struct vtn_type *interface_type);
+
+nir_variable_mode vtn_to_nir_variable_mode(struct vtn_builder *b,
+                                           enum vtn_ptr_mode mode);
 
 nir_address_format vtn_mode_to_address_format(struct vtn_builder *b,
                                               enum vtn_ptr_mode);
