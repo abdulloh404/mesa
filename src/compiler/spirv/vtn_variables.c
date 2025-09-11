@@ -341,6 +341,7 @@ vtn_pointer_dereference(struct vtn_builder *b,
                         struct vtn_access_chain *deref_chain)
 {
    struct vtn_type *type = base->type->pointed;
+   const SpvStorageClass storage_class = base->type->storage_class;
    enum gl_access_qualifier access = base->access | deref_chain->access;
    unsigned idx = 0;
 
@@ -404,6 +405,9 @@ vtn_pointer_dereference(struct vtn_builder *b,
 
             type = type->array_element;
             access |= type->access;
+
+            if (deref_chain->link[idx].non_uniform)
+               access |= ACCESS_NON_UNIFORM;
          }
       }
 
@@ -491,6 +495,11 @@ vtn_pointer_dereference(struct vtn_builder *b,
          tail = nir_build_deref_struct(&b->nb, tail, field);
          type = type->members[field];
       } else {
+         /* We only care about ACCESS_NON_UNIFORM for arrays of descriptors */
+         if (deref_chain->link[idx].non_uniform &&
+             vtn_type_contains_descriptor(b, storage_class, type))
+            access |= ACCESS_NON_UNIFORM;
+
          nir_def *arr_index =
             vtn_access_link_as_ssa(b, deref_chain->link[idx], 1,
                                    tail->def.bit_size);
@@ -1779,7 +1788,7 @@ var_decoration_cb(struct vtn_builder *b, struct vtn_value *val, int member,
    }
 }
 
-static bool
+bool
 vtn_type_is_descriptor(struct vtn_builder *b,
                        SpvStorageClass class,
                        struct vtn_type *type)
@@ -2514,6 +2523,11 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
       var->var->data.access |= b->mem_model != SpvMemoryModelOpenCL ? ACCESS_RESTRICT : 0;
    }
 
+   /* Workaround for https://gitlab.freedesktop.org/mesa/mesa/-/issues/3406 */
+   if (var->mode == vtn_ptr_mode_ssbo &&
+       b->options->workarounds.force_ssbo_non_uniform)
+      val->pointer->access |= ACCESS_NON_UNIFORM;
+
    vtn_foreach_decoration(b, val, var_decoration_cb, var);
    vtn_foreach_decoration(b, val, ptr_decoration_cb, val->pointer);
 
@@ -2848,7 +2862,6 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
       chain->ptr_as_array = ptr_as_array;
 
       unsigned idx = 0;
-      enum gl_access_qualifier non_uniform = 0;
       for (int i = first_idx; i < count; i++) {
          struct vtn_value *link_val = vtn_untyped_value(b, w[i]);
          if (link_val->value_type == vtn_value_type_constant) {
@@ -2857,10 +2870,10 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
          } else {
             chain->link[idx].mode = vtn_access_mode_id;
             chain->link[idx].id = w[i];
-         }
 
-         if (vtn_has_decoration(b, link_val, SpvDecorationNonUniformEXT))
-            non_uniform |= ACCESS_NON_UNIFORM;
+            if (vtn_has_decoration(b, link_val, SpvDecorationNonUniformEXT))
+               chain->link[idx].non_uniform = true;
+         }
 
          idx++;
       }
@@ -2872,12 +2885,6 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
 
       struct vtn_pointer *ptr = vtn_pointer_dereference(b, base, chain);
       ptr->type = ptr_type;
-      ptr->access |= non_uniform;
-
-      /* Workaround for https://gitlab.freedesktop.org/mesa/mesa/-/issues/3406 */
-      if (ptr->mode == vtn_ptr_mode_ssbo &&
-          b->options->workarounds.force_ssbo_non_uniform)
-         ptr->access |= ACCESS_NON_UNIFORM;
 
       vtn_push_pointer(b, w[2], ptr);
       break;

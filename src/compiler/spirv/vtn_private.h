@@ -433,6 +433,7 @@ enum vtn_access_mode {
 
 struct vtn_access_link {
    enum vtn_access_mode mode;
+   bool non_uniform;
    int64_t id;
 };
 
@@ -1014,6 +1015,18 @@ void vtn_handle_debug_text(struct vtn_builder *b, SpvOp opcode,
 
 void vtn_handle_decoration(struct vtn_builder *b, SpvOp opcode,
                            const uint32_t *w, unsigned count);
+
+bool vtn_type_is_descriptor(struct vtn_builder *b,
+                            SpvStorageClass class,
+                            struct vtn_type *type);
+
+static inline bool
+vtn_type_contains_descriptor(struct vtn_builder *b,
+                             SpvStorageClass class,
+                             struct vtn_type *type)
+{
+   return vtn_type_is_descriptor(b, class, vtn_type_without_array(type));
+}
 
 enum vtn_ptr_mode vtn_get_variable_mode(struct vtn_builder *b,
                                         SpvStorageClass class,
