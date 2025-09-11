@@ -2844,11 +2844,11 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
          ptr_as_array = false;
       }
 
-      enum gl_access_qualifier access = 0;
       struct vtn_access_chain *chain = vtn_access_chain_create(b, count - first_idx);
       chain->ptr_as_array = ptr_as_array;
 
       unsigned idx = 0;
+      enum gl_access_qualifier non_uniform = 0;
       for (int i = first_idx; i < count; i++) {
          struct vtn_value *link_val = vtn_untyped_value(b, w[i]);
          if (link_val->value_type == vtn_value_type_constant) {
@@ -2859,9 +2859,8 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
             chain->link[idx].id = w[i];
          }
 
-         /* Workaround for https://gitlab.freedesktop.org/mesa/mesa/-/issues/3406 */
          if (vtn_has_decoration(b, link_val, SpvDecorationNonUniformEXT))
-            access |= ACCESS_NON_UNIFORM;
+            non_uniform |= ACCESS_NON_UNIFORM;
 
          idx++;
       }
@@ -2871,16 +2870,15 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
                          opcode == SpvOpUntypedInBoundsAccessChainKHR ||
                          opcode == SpvOpUntypedInBoundsPtrAccessChainKHR;
 
-      /* Workaround for https://gitlab.freedesktop.org/mesa/mesa/-/issues/3406 */
-      access |= base->access & ACCESS_NON_UNIFORM;
-
-      if (base->mode == vtn_ptr_mode_ssbo &&
-          b->options->workarounds.force_ssbo_non_uniform)
-         access |= ACCESS_NON_UNIFORM;
-
       struct vtn_pointer *ptr = vtn_pointer_dereference(b, base, chain);
       ptr->type = ptr_type;
-      ptr->access |= access;
+      ptr->access |= non_uniform;
+
+      /* Workaround for https://gitlab.freedesktop.org/mesa/mesa/-/issues/3406 */
+      if (ptr->mode == vtn_ptr_mode_ssbo &&
+          b->options->workarounds.force_ssbo_non_uniform)
+         ptr->access |= ACCESS_NON_UNIFORM;
+
       vtn_push_pointer(b, w[2], ptr);
       break;
    }
