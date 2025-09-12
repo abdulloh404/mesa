@@ -626,43 +626,147 @@ RatInstr::emit_ssbo_load(nir_intrinsic_instr *intr, Shader& shader)
 }
 
 bool
+RatInstr::emit_global_store64(nir_intrinsic_instr *intr, Shader& shader)
+{
+   auto& vf = shader.value_factory();
+   auto addr_orig = vf.src(intr->src[1], 0);
+   const unsigned num_loops = 4 * ((2 * nir_src_num_components(intr->src[0]) + 3) / 4);
+   auto mask = nir_intrinsic_write_mask(intr);
+   auto addr_temp0 = vf.temp_register();
+
+   if (num_loops > 4)
+      shader.emit_instruction(new AluInstr(op2_lshr_int,
+                                           addr_temp0,
+                                           addr_orig,
+                                           vf.literal(2),
+                                           AluInstr::write));
+
+   for (unsigned k = 0; k < num_loops; k += 4) {
+      auto addr_vec = vf.temp_vec4(pin_chan, {0, 7, 7, 7});
+
+      if (likely(num_loops == 4)) {
+         shader.emit_instruction(new AluInstr(op2_lshr_int,
+                                              addr_vec[0],
+                                              addr_orig,
+                                              vf.literal(2),
+                                              AluInstr::write));
+      } else if (k) {
+         shader.emit_instruction(new AluInstr(op2_add_int,
+                                              addr_vec[0],
+                                              addr_temp0,
+                                              vf.literal(k),
+                                              {alu_write}));
+      } else {
+         shader.emit_instruction(
+            new AluInstr(op1_mov, addr_vec[0], addr_temp0, AluInstr::write));
+      }
+
+      RegisterVec4::Swizzle value_swz = {0, 7, 7, 7};
+      for (int i = 0; i < 4; ++i) {
+         if (mask & (1 << (i / 2)))
+            value_swz[i] = i;
+      }
+
+      auto value_vec = vf.temp_vec4(pin_chgr, value_swz);
+
+      AluInstr *ir = nullptr;
+      for (int i = 0; i < 4; ++i) {
+         if (value_swz[i] < 4) {
+            ir = new AluInstr(op1_mov,
+                              value_vec[i],
+                              vf.src(intr->src[0], i + k),
+                              AluInstr::write);
+            shader.emit_instruction(ir);
+         }
+      }
+
+      auto store = new RatInstr(cf_mem_rat_cacheless,
+                                RatInstr::STORE_RAW,
+                                value_vec,
+                                addr_vec,
+                                R600_OPENCL_GLOBAL_BUFFER_RAT,
+                                nullptr,
+                                1,
+                                (mask & 1 ? 3 : 0) | (mask & 2 ? 12 : 0),
+                                0);
+      shader.emit_instruction(store);
+
+      mask >>= 2;
+   }
+   return true;
+}
+
+bool
 RatInstr::emit_global_store(nir_intrinsic_instr *intr, Shader& shader)
 {
    auto& vf = shader.value_factory();
    auto addr_orig = vf.src(intr->src[1], 0);
-   auto addr_vec = vf.temp_vec4(pin_chan, {0, 7, 7, 7});
-
-   shader.emit_instruction(
-      new AluInstr(op2_lshr_int, addr_vec[0], addr_orig, vf.literal(2), AluInstr::write));
-
-   RegisterVec4::Swizzle value_swz = {0,7,7,7};
+   const unsigned num_loops = 4 * ((nir_src_num_components(intr->src[0]) + 3) / 4);
    auto mask = nir_intrinsic_write_mask(intr);
-   for (int i = 0; i < 4; ++i) {
-      if (mask & (1 << i))
-         value_swz[i] = i;
-   }
+   auto addr_temp0 = vf.temp_register();
 
-   auto value_vec = vf.temp_vec4(pin_chgr, value_swz);
+   if (unlikely(nir_src_bit_size(intr->src[0]) == 64))
+      return emit_global_store64(intr, shader);
 
-   AluInstr *ir = nullptr;
-   for (int i = 0; i < 4; ++i) {
-      if (value_swz[i] < 4) {
-         ir = new AluInstr(op1_mov, value_vec[i],
-                           vf.src(intr->src[0], i), AluInstr::write);
-         shader.emit_instruction(ir);
+   if (num_loops > 4)
+      shader.emit_instruction(new AluInstr(op2_lshr_int,
+                                           addr_temp0,
+                                           addr_orig,
+                                           vf.literal(2),
+                                           AluInstr::write));
+
+   for (unsigned k = 0; k < num_loops; k += 4) {
+      auto addr_vec = vf.temp_vec4(pin_chan, {0, 7, 7, 7});
+
+      if (likely(num_loops == 4)) {
+         shader.emit_instruction(new AluInstr(op2_lshr_int,
+                                              addr_vec[0],
+                                              addr_orig,
+                                              vf.literal(2),
+                                              AluInstr::write));
+      } else if (k) {
+         shader.emit_instruction(new AluInstr(op2_add_int,
+                                              addr_vec[0],
+                                              addr_temp0,
+                                              vf.literal(k),
+                                              {alu_write}));
+      } else {
+         shader.emit_instruction(
+            new AluInstr(op1_mov, addr_vec[0], addr_temp0, AluInstr::write));
       }
-   }
 
-   auto store = new RatInstr(cf_mem_rat_cacheless,
-                             RatInstr::STORE_RAW,
-                             value_vec,
-                             addr_vec,
-                             R600_OPENCL_GLOBAL_BUFFER_RAT,
-                             nullptr,
-                             1,
-                             mask,
-                             0);
-   shader.emit_instruction(store);
+      RegisterVec4::Swizzle value_swz = {0, 7, 7, 7};
+      for (int i = 0; i < 4; ++i) {
+         if (mask & (1 << i))
+            value_swz[i] = i;
+      }
+
+      auto value_vec = vf.temp_vec4(pin_chgr, value_swz);
+
+      AluInstr *ir = nullptr;
+      for (int i = 0; i < 4; ++i) {
+         if (value_swz[i] < 4) {
+            ir = new AluInstr(op1_mov,
+                              value_vec[i],
+                              vf.src(intr->src[0], i + k),
+                              AluInstr::write);
+            shader.emit_instruction(ir);
+         }
+      }
+
+      auto store = new RatInstr(cf_mem_rat_cacheless,
+                                RatInstr::STORE_RAW,
+                                value_vec,
+                                addr_vec,
+                                R600_OPENCL_GLOBAL_BUFFER_RAT,
+                                nullptr,
+                                1,
+                                mask,
+                                0);
+      shader.emit_instruction(store);
+
+      mask >>= 4;
+   }
    return true;
 }
 
