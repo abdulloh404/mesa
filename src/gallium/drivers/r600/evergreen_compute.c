@@ -134,20 +134,6 @@ static void evergreen_cs_set_vertex_buffer(struct r600_context *rctx,
 	r600_mark_atom_dirty(rctx, &state->atom);
 }
 
-static void evergreen_cs_set_constant_buffer(struct r600_context *rctx,
-					     unsigned cb_index,
-					     unsigned offset,
-					     unsigned size,
-					     struct pipe_resource *buffer)
-{
-	struct pipe_constant_buffer cb;
-	cb.buffer_size = size;
-	cb.buffer_offset = offset;
-	cb.buffer = buffer;
-	cb.user_buffer = NULL;
-
-	rctx->b.b.set_constant_buffer(&rctx->b.b, MESA_SHADER_COMPUTE, cb_index, &cb);
-}
 
 /* We need to define these R600 registers here, because we can't include
  * evergreend.h and r600d.h.
