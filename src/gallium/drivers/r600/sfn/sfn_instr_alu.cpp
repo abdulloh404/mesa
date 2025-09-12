@@ -1928,6 +1928,10 @@ AluInstr::from_nir(nir_alu_instr *alu, Shader& shader)
       return emit_create_vec(*alu, 3, shader);
    case nir_op_vec4:
       return emit_create_vec(*alu, 4, shader);
+   case nir_op_vec8:
+      return emit_create_vec(*alu, 8, shader);
+   case nir_op_vec16:
+      return emit_create_vec(*alu, 16, shader);
 
   case nir_op_cube_amd:
       return emit_alu_cube(*alu, shader);
@@ -2522,7 +2526,7 @@ emit_create_vec(const nir_alu_instr& instr, unsigned nc, Shader& shader)
 
    for (unsigned i = 0; i < nc; ++i) {
       auto src = value_factory.src(instr.src[i].src, instr.src[i].swizzle[0]);
-      auto dst = value_factory.dest(instr.def, i, pin_none);
+      auto dst = value_factory.dest(instr.def, i & 3, pin_none, 0xf, i & ~3);
       shader.emit_instruction(new AluInstr(op1_mov, dst, src, AluInstr::write));
    }
 
