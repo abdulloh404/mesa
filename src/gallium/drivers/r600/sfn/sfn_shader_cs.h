@@ -38,6 +38,7 @@ private:
 
    bool emit_load_from_info_buffer(nir_intrinsic_instr *instr, int offset);
    bool emit_load_3vec(nir_intrinsic_instr *instr, const std::array<PRegister, 3>& src);
+   bool emit_load_from_info_buffer_cb0(nir_intrinsic_instr *instr);
 
    std::array<PRegister, 3> m_workgroup_id{nullptr};
    std::array<PRegister, 3> m_local_invocation_id{nullptr};

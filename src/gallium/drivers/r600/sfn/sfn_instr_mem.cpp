@@ -654,7 +654,7 @@ RatInstr::emit_global_store(nir_intrinsic_instr *intr, Shader& shader)
                              RatInstr::STORE_RAW,
                              value_vec,
                              addr_vec,
-                             shader.ssbo_image_offset(),
+                             R600_OPENCL_GLOBAL_BUFFER_RAT,
                              nullptr,
                              1,
                              mask,

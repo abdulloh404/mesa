@@ -1354,7 +1354,7 @@ bool Shader::emit_load_global(nir_intrinsic_instr *intr)
                                      dest_load_swz[comp_idx],
                                      src,
                                      k * 4,
-                                     1,
+                                     R600_OPENCL_GLOBAL_BUFFER_VFETCH,
                                      NULL,
                                      fmt[comp_idx]);
 
