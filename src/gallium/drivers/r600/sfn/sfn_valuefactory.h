@@ -218,10 +218,14 @@ public:
    void inject_value(const nir_def& def, int chan, PVirtualValue value);
 
    /* Get or create a destination value of vector of values */
-   PRegister
-   dest(const nir_def& def, int chan, Pin pin_channel, uint8_t chan_mask = 0xf);
+   PRegister dest(const nir_def& def,
+                  int chan,
+                  const Pin pin_channel,
+                  const uint8_t chan_mask = 0xf,
+                  const unsigned key_offset = 0);
 
    RegisterVec4 dest_vec4(const nir_def& dest, Pin pin);
+   RegisterVec4 dest_vec4_array(const nir_def& def, Pin pin, const unsigned offset);
 
    std::vector<PRegister, Allocator<PRegister>> dest_vec(const nir_def& dest,
                                                          int num_components);
@@ -306,7 +310,7 @@ private:
    ROValueMap m_values;
    unordered_map_alloc<uint32_t, PLiteralVirtualValue> m_literal_values;
    unordered_map_alloc<uint32_t, InlineConstant::Pointer> m_inline_constants;
-   unordered_map_alloc<uint32_t, uint32_t> m_ssa_index_to_sel;
+   unordered_map_alloc<uint32_t, uint32_t> m_ssa_index_to_sel[8];
 
    uint32_t m_nowrite_idx;
 
