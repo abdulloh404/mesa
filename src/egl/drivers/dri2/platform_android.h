@@ -29,8 +29,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "mesa_interface.h"
 #include "egl_dri2.h"
+#include "mesa_interface.h"
 
 #if ANDROID_API_LEVEL < 26
 /* Shim layer to map ANativeWindow_* onto the legacy system internal APIs */

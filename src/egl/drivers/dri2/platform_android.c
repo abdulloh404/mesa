@@ -44,12 +44,12 @@
 #include "util/os_file.h"
 
 #include "main/glconfig.h"
+#include "dri_util.h"
 #include "egl_dri2.h"
 #include "eglglobals.h"
 #include "loader.h"
 #include "loader_dri_helper.h"
 #include "platform_android.h"
-#include "dri_util.h"
 
 static struct dri_image *
 droid_create_image_from_buffer_info(
@@ -824,7 +824,7 @@ droid_add_configs_for_visuals(_EGLDisplay *disp)
          continue;
       for (int j = 0; dri2_dpy->driver_configs[j]; j++) {
          const struct gl_config *gl_config =
-            (struct gl_config *) dri2_dpy->driver_configs[j];
+            (struct gl_config *)dri2_dpy->driver_configs[j];
 
          /* Rather than have duplicate table entries for _SRGB formats, just
           * use the linear version of the format for the comparision:
@@ -853,7 +853,8 @@ droid_add_configs_for_visuals(_EGLDisplay *disp)
             format_count[i]++;
       }
 
-      if (visuals[i].hal_format == HAL_PIXEL_FORMAT_RGBA_8888 && format_count[i])
+      if (visuals[i].hal_format == HAL_PIXEL_FORMAT_RGBA_8888 &&
+          format_count[i])
          has_rgba = true;
    }
 
@@ -949,9 +950,8 @@ droid_display_shared_buffer(struct dri_drawable *driDrawable, int fence_fd,
 }
 
 static void
-droid_swrast_get_drawable_info(struct dri_drawable *drawable,
-	        int *x, int *y, int *width, int *height,
-	        void *loaderPrivate)
+droid_swrast_get_drawable_info(struct dri_drawable *drawable, int *x, int *y,
+                               int *width, int *height, void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
 
@@ -965,21 +965,21 @@ droid_swrast_get_drawable_info(struct dri_drawable *drawable,
 
 static void
 droid_swrast_put_image2(struct dri_drawable *draw, int op, int x, int y, int w,
-                          int h, int stride, char *data, void *loaderPrivate)
+                        int h, int stride, char *data, void *loaderPrivate)
 {
    return;
 }
 
 static void
 droid_swrast_put_image(struct dri_drawable *draw, int op, int x, int y, int w,
-                         int h, char *data, void *loaderPrivate)
+                       int h, char *data, void *loaderPrivate)
 {
    return;
 }
 
 static void
 droid_swrast_get_image(struct dri_drawable *read, int x, int y, int w, int h,
-                         char *data, void *loaderPrivate)
+                       char *data, void *loaderPrivate)
 {
    return;
 }
@@ -1184,13 +1184,13 @@ dri2_initialize_android(_EGLDisplay *disp)
       goto cleanup;
    }
 
-   bool force_pure_swrast = debug_get_bool_option("MESA_ANDROID_NO_KMS_SWRAST", false);
+   bool force_pure_swrast =
+      debug_get_bool_option("MESA_ANDROID_NO_KMS_SWRAST", false);
 
    if (!force_pure_swrast)
       device_opened = droid_open_device(disp, disp->Options.ForceSoftware);
 
-   if ((!device_opened && disp->Options.ForceSoftware) ||
-       force_pure_swrast) {
+   if ((!device_opened && disp->Options.ForceSoftware) || force_pure_swrast) {
       dri2_dpy->driver_name = strdup("swrast");
       dri2_dpy->loader_extensions = droid_swrast_image_loader_extensions;
       dri2_dpy->fd_render_gpu = -1;

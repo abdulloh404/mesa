@@ -56,7 +56,8 @@ wayland_drm_buffer_get(struct wl_drm *drm, struct wl_resource *resource)
 
 struct wl_drm *
 wayland_drm_init(struct wl_display *display, char *device_name,
-                 const struct wayland_drm_callbacks *callbacks, void *user_data);
+                 const struct wayland_drm_callbacks *callbacks,
+                 void *user_data);
 
 void
 wayland_drm_uninit(struct wl_drm *drm);

@@ -40,18 +40,18 @@
 #include <sys/types.h>
 
 #include "util/u_debug.h"
+#include "dri_util.h"
 #include "egl_dri2.h"
 #include "kopper_interface.h"
 #include "loader.h"
-#include "dri_util.h"
 
 static struct dri_image *
 device_alloc_image(struct dri2_egl_display *dri2_dpy,
                    struct dri2_egl_surface *dri2_surf)
 {
-   return dri_create_image(
-      dri2_dpy->dri_screen_render_gpu, dri2_surf->base.Width,
-      dri2_surf->base.Height, dri2_surf->visual, NULL, 0, 0, NULL);
+   return dri_create_image(dri2_dpy->dri_screen_render_gpu,
+                           dri2_surf->base.Width, dri2_surf->base.Height,
+                           dri2_surf->visual, NULL, 0, 0, NULL);
 }
 
 static void
@@ -279,16 +279,17 @@ device_probe_device(_EGLDisplay *disp)
    /* this is software fallback */
    if (disp->Options.ForceSoftware && !request_software) {
       /* When doing software rendering, some times user still want to explicitly
-      * choose the render node device since cross node import doesn't work between
-      * vgem/virtio_gpu yet. It would be nice to have a new EXTENSION for this.
-      * For now, just fallback to kms_swrast. */
+       * choose the render node device since cross node import doesn't work
+       * between vgem/virtio_gpu yet. It would be nice to have a new EXTENSION
+       * for this. For now, just fallback to kms_swrast. */
       if (strcmp(dri2_dpy->driver_name, "vgem") == 0 ||
           strcmp(dri2_dpy->driver_name, "virtio_gpu") == 0) {
          free(dri2_dpy->driver_name);
          _eglLog(_EGL_WARNING, "NEEDS EXTENSION: falling back to kms_swrast");
          dri2_dpy->driver_name = strdup("kms_swrast");
       } else if (strcmp(dri2_dpy->driver_name, "vmwgfx")) {
-         /* this is software fallback; deny progress since a hardware device was requested */
+         /* this is software fallback; deny progress since a hardware device was
+          * requested */
          return false;
       }
    }

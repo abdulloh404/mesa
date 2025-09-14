@@ -33,10 +33,10 @@
 
 #include "eglcurrent.h"
 #include "egldevice.h"
+#include "egldriver.h"
 #include "eglglobals.h"
 #include "egllog.h"
 #include "egltypedefs.h"
-#include "egldriver.h"
 
 struct _egl_device {
    _EGLDevice *Next;
@@ -156,7 +156,8 @@ _eglAddDRMDevice(drmDevicePtr device)
    const char *node = device->nodes[DRM_NODE_RENDER];
    bool supportsDrmDeviceQuery = false;
    if (_eglDriver.QueryDeviceInfo)
-      supportsDrmDeviceQuery = _eglDriver.QueryDeviceInfo(node, &dev->device_info);
+      supportsDrmDeviceQuery =
+         _eglDriver.QueryDeviceInfo(node, &dev->device_info);
    if (supportsDrmDeviceQuery)
       dev->extensions =
          "EGL_EXT_device_drm EGL_EXT_device_drm_render_node "
@@ -287,8 +288,7 @@ _eglQueryDeviceBinaryEXT(_EGLDevice *dev, EGLint name, EGLint max_size,
    if (!_eglDeviceSupports(dev, _EGL_DEVICE_DRM) ||
        !_eglDeviceSupports(dev, _EGL_DEVICE_PERSISTENT_ID) ||
        !(name == EGL_DEVICE_UUID_EXT || name == EGL_DRIVER_UUID_EXT) ||
-       (value != NULL && max_size < EGL_UUID_SIZE) ||
-       size == NULL) {
+       (value != NULL && max_size < EGL_UUID_SIZE) || size == NULL) {
       _eglError(EGL_BAD_ATTRIBUTE, "eglQueryDeviceBinaryEXT");
       return EGL_FALSE;
    }

@@ -40,11 +40,11 @@
 #include "eglsurface.h"
 #include "egltypedefs.h"
 
+#include "mesa/glapi/glapi/glapi.h"
 #include "pipe/p_context.h"
 #include "pipe/p_defines.h"
 #include "state_tracker/st_context.h"
 #include "util/u_atomic.h"
-#include "mesa/glapi/glapi/glapi.h"
 
 #include "hgl/hgl_sw_winsys.h"
 #include "hgl_context.h"
@@ -176,7 +176,7 @@ haiku_destroy_surface(_EGLDisplay *disp, _EGLSurface *surf)
 
       // Unset bitmap to release ownership. Bitmap will be deleted later
       // when destroying framebuffer.
-      BitmapHook *bitmapHook = (BitmapHook*)hgl_surf->fb->winsysContext;
+      BitmapHook *bitmapHook = (BitmapHook *)hgl_surf->fb->winsysContext;
       if (bitmapHook != NULL)
          bitmapHook->SetBitmap(NULL);
 

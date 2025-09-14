@@ -45,8 +45,8 @@
 #include <pipe/p_screen.h>
 #include <pipe/p_state.h>
 
-#include "util/u_call_once.h"
 #include "mesa/glapi/glapi/glapi.h"
+#include "util/u_call_once.h"
 #include "dispatch.h"
 
 #include <GL/mesa_glinterop.h>
@@ -270,7 +270,8 @@ wgl_initialize_impl(_EGLDisplay *disp, HDC hdc)
    disp->Extensions.MESA_query_driver = EGL_TRUE;
 
    /* Report back to EGL the bitmask of priorities supported */
-   disp->Extensions.IMG_context_priority = wgl_dpy->screen->caps.context_priority_mask;
+   disp->Extensions.IMG_context_priority =
+      wgl_dpy->screen->caps.context_priority_mask;
    disp->Extensions.NV_context_priority_realtime =
       disp->Extensions.IMG_context_priority &
       (1 << __EGL_CONTEXT_PRIORITY_REALTIME_BIT);

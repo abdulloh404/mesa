@@ -45,18 +45,18 @@
 #include <xf86drm.h>
 #include "platform_x11_dri3.h"
 #endif
+#include "drm-uapi/drm_fourcc.h"
 #include "util/bitscan.h"
+#include "util/log.h"
 #include "util/macros.h"
 #include "util/u_debug.h"
-#include "util/log.h"
 #include <sys/stat.h>
 #include <sys/types.h>
-#include "x11_dri3.h"
+#include "dri_util.h"
 #include "kopper_interface.h"
 #include "loader.h"
 #include "platform_x11.h"
-#include "drm-uapi/drm_fourcc.h"
-#include "dri_util.h"
+#include "x11_dri3.h"
 
 static void
 swrastCreateDrawable(struct dri2_egl_display *dri2_dpy,
@@ -181,9 +181,9 @@ swrastPutImage2(struct dri_drawable *draw, int op, int x, int y, int w, int h,
     */
    if (stride_b != stride) {
       for (unsigned i = 0; i < h; i++) {
-         cookie = xcb_put_image(
-            dri2_dpy->conn, XCB_IMAGE_FORMAT_Z_PIXMAP, dri2_surf->drawable, gc, w,
-            1, x, y+i, 0, dri2_surf->depth, stride_b, (uint8_t*)data);
+         cookie = xcb_put_image(dri2_dpy->conn, XCB_IMAGE_FORMAT_Z_PIXMAP,
+                                dri2_surf->drawable, gc, w, 1, x, y + i, 0,
+                                dri2_surf->depth, stride_b, (uint8_t *)data);
          xcb_discard_reply(dri2_dpy->conn, cookie.sequence);
 
          data += stride;
@@ -222,9 +222,8 @@ swrastPutImage(struct dri_drawable *draw, int op, int x, int y, int w, int h,
 }
 
 static void
-swrastGetImage2(struct dri_drawable * read,
-                int x, int y, int w, int h, int stride,
-                char *data, void *loaderPrivate)
+swrastGetImage2(struct dri_drawable *read, int x, int y, int w, int h,
+                int stride, char *data, void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
    struct dri2_egl_display *dri2_dpy =
@@ -262,8 +261,8 @@ swrastGetImage2(struct dri_drawable * read,
 }
 
 static void
-swrastGetImage(struct dri_drawable *read, int x, int y, int w, int h, char *data,
-               void *loaderPrivate)
+swrastGetImage(struct dri_drawable *read, int x, int y, int w, int h,
+               char *data, void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
    int stride_b = w * dri2_surf->bytes_per_pixel;
@@ -271,9 +270,8 @@ swrastGetImage(struct dri_drawable *read, int x, int y, int w, int h, char *data
 }
 
 static void
-swrastPutImageShm(struct dri_drawable * draw, int op,
-                  int x, int y, int w, int h, int stride,
-                  int shmid, char *shmaddr, unsigned offset,
+swrastPutImageShm(struct dri_drawable *draw, int op, int x, int y, int w, int h,
+                  int stride, int shmid, char *shmaddr, unsigned offset,
                   void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
@@ -282,9 +280,9 @@ swrastPutImageShm(struct dri_drawable * draw, int op,
    xcb_generic_error_t *error = NULL;
 
    xcb_shm_seg_t shm_seg = xcb_generate_id(dri2_dpy->conn);
-   error = xcb_request_check(dri2_dpy->conn,
-                             xcb_shm_attach_checked(dri2_dpy->conn,
-                                                    shm_seg, shmid, 0));
+   error = xcb_request_check(
+      dri2_dpy->conn,
+      xcb_shm_attach_checked(dri2_dpy->conn, shm_seg, shmid, 0));
    if (error) {
       mesa_loge("Failed to attach to x11 shm");
       _eglError(EGL_BAD_SURFACE, "xcb_shm_attach_checked");
@@ -305,16 +303,10 @@ swrastPutImageShm(struct dri_drawable * draw, int op,
       return;
    }
 
-   cookie = xcb_shm_put_image(dri2_dpy->conn,
-         dri2_surf->drawable,
-         gc,
-         stride / dri2_surf->bytes_per_pixel, h,
-         x, 0,
-         w, h,
-         x, y,
-         dri2_surf->depth,
-         XCB_IMAGE_FORMAT_Z_PIXMAP,
-         0, shm_seg, stride * y);
+   cookie = xcb_shm_put_image(
+      dri2_dpy->conn, dri2_surf->drawable, gc,
+      stride / dri2_surf->bytes_per_pixel, h, x, 0, w, h, x, y,
+      dri2_surf->depth, XCB_IMAGE_FORMAT_Z_PIXMAP, 0, shm_seg, stride * y);
    xcb_discard_reply(dri2_dpy->conn, cookie.sequence);
 
    xcb_flush(dri2_dpy->conn);
@@ -322,8 +314,7 @@ swrastPutImageShm(struct dri_drawable * draw, int op,
 }
 
 static void
-swrastGetImageShm(struct dri_drawable * read,
-                  int x, int y, int w, int h,
+swrastGetImageShm(struct dri_drawable *read, int x, int y, int w, int h,
                   int shmid, void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
@@ -332,9 +323,9 @@ swrastGetImageShm(struct dri_drawable * read,
    xcb_generic_error_t *error = NULL;
 
    xcb_shm_seg_t shm_seg = xcb_generate_id(dri2_dpy->conn);
-   error = xcb_request_check(dri2_dpy->conn,
-                             xcb_shm_attach_checked(dri2_dpy->conn,
-                                                    shm_seg, shmid, 0));
+   error = xcb_request_check(
+      dri2_dpy->conn,
+      xcb_shm_attach_checked(dri2_dpy->conn, shm_seg, shmid, 0));
    if (error) {
       mesa_loge("Failed to attach to x11 shm");
       _eglError(EGL_BAD_SURFACE, "xcb_shm_attach_checked");
@@ -345,12 +336,8 @@ swrastGetImageShm(struct dri_drawable * read,
    xcb_shm_get_image_cookie_t cookie;
    xcb_shm_get_image_reply_t *reply;
 
-   cookie = xcb_shm_get_image(dri2_dpy->conn,
-         dri2_surf->drawable,
-         x, y,
-         w, h,
-         ~0, XCB_IMAGE_FORMAT_Z_PIXMAP,
-         shm_seg, 0);
+   cookie = xcb_shm_get_image(dri2_dpy->conn, dri2_surf->drawable, x, y, w, h,
+                              ~0, XCB_IMAGE_FORMAT_Z_PIXMAP, shm_seg, 0);
    reply = xcb_shm_get_image_reply(dri2_dpy->conn, cookie, NULL);
    if (reply == NULL)
       _eglLog(_EGL_WARNING, "error in xcb_shm_get_image");
@@ -669,9 +656,11 @@ dri2_x11_add_configs_for_visuals(struct dri2_egl_display *dri2_dpy,
                   continue;
             }
 
-            unsigned int bit_per_pixel = sizes[0] + sizes[1] + sizes[2] + sizes[3];
+            unsigned int bit_per_pixel =
+               sizes[0] + sizes[1] + sizes[2] + sizes[3];
             if (sizes[3] != 0 && d.data->depth == bit_per_pixel) {
-               dri2_add_config(disp, config, surface_type, config_attrs_2nd_group);
+               dri2_add_config(disp, config, surface_type,
+                               config_attrs_2nd_group);
             } else {
                dri2_add_config(disp, config, surface_type, config_attrs);
             }
@@ -705,17 +694,21 @@ dri2_x11_kopper_swap_buffers_with_damage(_EGLDisplay *disp, _EGLSurface *draw,
 
    /* swrast path unsupported for now */
    if (numRects)
-      kopperSwapBuffersWithDamage(dri2_surf->dri_drawable, __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY, numRects, rects);
+      kopperSwapBuffersWithDamage(
+         dri2_surf->dri_drawable,
+         __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY, numRects,
+         rects);
    else
-      kopperSwapBuffers(dri2_surf->dri_drawable, __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY);
+      kopperSwapBuffers(
+         dri2_surf->dri_drawable,
+         __DRI2_FLUSH_CONTEXT | __DRI2_FLUSH_INVALIDATE_ANCILLARY);
 
    /* If the X11 window has been resized, vkQueuePresentKHR() or
     * vkAcquireNextImageKHR() may return VK_ERROR_SURFACE_LOST or
     * VK_SUBOPTIMAL_KHR, causing kopper to re-create the swapchain with
     * a different size.  We need to resize the EGLSurface in that case.
     */
-   kopperQuerySurfaceSize(dri2_surf->dri_drawable,
-                          &dri2_surf->base.Width,
+   kopperQuerySurfaceSize(dri2_surf->dri_drawable, &dri2_surf->base.Width,
                           &dri2_surf->base.Height);
    return EGL_TRUE;
 }
@@ -830,7 +823,6 @@ dri2_x11_get_msc_rate(_EGLDisplay *display, _EGLSurface *surface,
    *numerator = 0;
    *denominator = 1;
 #endif
-
 
    /* In a multi-monitor setup, look at each CRTC and perform a box
     * intersection between the CRTC and surface.  Use the CRTC whose
@@ -1296,8 +1288,8 @@ dri2_initialize_x11(_EGLDisplay *disp)
     * multibuffers or else import won't work.  We shouldn't enable Zink in
     * this case.  The user is allowed to override this with LIBGL_KOPPER_DRI2.
     */
-   if (disp->Options.Zink && !disp->Options.ForceSoftware &&
-       !force_zink && !dri2_dpy->multibuffers_available)
+   if (disp->Options.Zink && !disp->Options.ForceSoftware && !force_zink &&
+       !dri2_dpy->multibuffers_available)
       return EGL_FALSE;
 #endif
 
