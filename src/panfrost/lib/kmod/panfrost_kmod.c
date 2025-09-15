@@ -486,6 +486,14 @@ panfrost_kmod_query_timestamp(const struct pan_kmod_dev *dev)
                              false, 0);
 }
 
+static bool
+panfrost_kmod_query_calibrated_timestamp(const struct pan_kmod_dev *dev,
+                                         clockid_t cpu_clockid, uint64_t *dur,
+                                         uint64_t *cpu_ts, uint64_t *gpu_ts)
+{
+   return false;
+}
+
 static void
 panfrost_kmod_bo_label(struct pan_kmod_dev *dev, struct pan_kmod_bo *bo, const char *label)
 {
@@ -529,5 +537,6 @@ const struct pan_kmod_ops panfrost_kmod_ops = {
    .vm_destroy = panfrost_kmod_vm_destroy,
    .vm_bind = panfrost_kmod_vm_bind,
    .query_timestamp = panfrost_kmod_query_timestamp,
+   .query_calibrated_timestamp = panfrost_kmod_query_calibrated_timestamp,
    .bo_set_label = panfrost_kmod_bo_label,
 };

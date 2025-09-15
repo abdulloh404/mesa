@@ -1205,6 +1205,36 @@ panthor_kmod_query_timestamp(const struct pan_kmod_dev *dev)
    return timestamp_info.current_timestamp;
 }
 
+static bool
+panthor_kmod_query_calibrated_timestamp(const struct pan_kmod_dev *dev,
+                                        clockid_t cpu_clockid, uint64_t *dur,
+                                        uint64_t *cpu_ts, uint64_t *gpu_ts)
+{
+   if (dev->driver.version.major <= 1 && dev->driver.version.minor < 6)
+      return false;
+
+   struct drm_panthor_calibrated_timestamp_info info = {
+      .cpu_clockid = cpu_clockid,
+   };
+   struct drm_panthor_dev_query query = (struct drm_panthor_dev_query){
+      .type = DRM_PANTHOR_DEV_QUERY_CALIBRATED_TIMESTAMP_INFO,
+      .size = sizeof(info),
+      .pointer = (uint64_t)(uintptr_t)&info,
+   };
+
+   int ret = pan_kmod_ioctl(dev->fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+   if (ret) {
+      mesa_loge("DRM_IOCTL_PANTHOR_DEV_QUERY failed (err=%d)", errno);
+      return false;
+   }
+
+   *dur = info.duration;
+   *cpu_ts = info.cpu_timestamp;
+   *gpu_ts = info.gpu_timestamp;
+
+   return true;
+}
+
 static void
 panthor_kmod_bo_label(struct pan_kmod_dev *dev, struct pan_kmod_bo *bo, const char *label)
 {
@@ -1245,5 +1275,6 @@ const struct pan_kmod_ops panthor_kmod_ops = {
    .vm_bind = panthor_kmod_vm_bind,
    .vm_query_state = panthor_kmod_vm_query_state,
    .query_timestamp = panthor_kmod_query_timestamp,
+   .query_calibrated_timestamp = panthor_kmod_query_calibrated_timestamp,
    .bo_set_label = panthor_kmod_bo_label,
 };
