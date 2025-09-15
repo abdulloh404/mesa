@@ -496,6 +496,16 @@ zink_bind_depth_stencil_alpha_state(struct pipe_context *pctx, void *cso)
          state->dirty |= !zink_screen(pctx->screen)->info.have_EXT_extended_dynamic_state;
          ctx->dsa_state_changed = true;
       }
+      if (zink_screen(ctx->base.screen)->optimal_keys) {
+         struct zink_st_variant_key *key = &ctx->gfx_pipeline_state.st_key;
+         bool alpha_enabled = ctx->dsa_state->base.alpha_enabled;
+
+         key->lower_alpha_func = ctx->dsa_state->base.alpha_enabled ?
+            ctx->dsa_state->base.alpha_func : COMPARE_FUNC_ALWAYS;
+
+         if ((zink_get_st_small_key(ctx)->lower_alpha_test) != alpha_enabled)
+            zink_set_st_small_key(ctx)->lower_alpha_test = alpha_enabled;
+      }
    }
    if (!ctx->track_renderpasses && !ctx->blitting)
       ctx->rp_tc_info_updated = true;
