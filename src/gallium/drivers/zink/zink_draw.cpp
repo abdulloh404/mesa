@@ -811,7 +811,7 @@ zink_draw(struct pipe_context *pctx,
                          offsetof(struct zink_gfx_push_constant, pv_last_vert), sizeof(uint32_t),
                          &pv_last_last);
    }
-   uint32_t st_key_push[4 + 8 * 4];
+   uint32_t st_key_push[5 + 8 * 4];
    STATIC_ASSERT(sizeof(st_key_push) == sizeof(zink_st_variant_key));
    memcpy(&st_key_push, &ctx->gfx_pipeline_state.st_key, sizeof(st_key_push));
    VKCTX(CmdPushConstants)(bs->cmdbuf, ctx->curr_program->base.layout, VK_SHADER_STAGE_ALL_GRAPHICS,

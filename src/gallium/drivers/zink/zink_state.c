@@ -503,6 +503,8 @@ zink_bind_depth_stencil_alpha_state(struct pipe_context *pctx, void *cso)
          key->lower_alpha_func = ctx->dsa_state->base.alpha_enabled ?
             ctx->dsa_state->base.alpha_func : COMPARE_FUNC_ALWAYS;
 
+         key->alpha_test_reference = ctx->dsa_state->base.alpha_ref_value;
+
          if ((zink_get_st_small_key(ctx)->lower_alpha_test) != alpha_enabled)
             zink_set_st_small_key(ctx)->lower_alpha_test = alpha_enabled;
       }
