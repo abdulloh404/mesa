@@ -636,3 +636,69 @@ panvk_per_arch(GetRenderingAreaGranularityKHR)(
 {
    *pGranularity = (VkExtent2D){32, 32};
 }
+
+static bool
+find_cpu_and_device_domains(uint32_t timestampCount,
+                            const VkCalibratedTimestampInfoKHR *pTimestampInfos,
+                            clockid_t *cpu_clockid, uint32_t *cpu_idx,
+                            uint32_t *dev_idx)
+{
+   if (timestampCount != 2 ||
+       pTimestampInfos[0].timeDomain == pTimestampInfos[1].timeDomain)
+      return false;
+
+   if (pTimestampInfos[0].timeDomain == VK_TIME_DOMAIN_DEVICE_KHR) {
+      *dev_idx = 0;
+      *cpu_idx = 1;
+   } else {
+      *dev_idx = 1;
+      *cpu_idx = 0;
+   }
+
+   switch (pTimestampInfos[*cpu_idx].timeDomain) {
+   case VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR:
+      *cpu_clockid = CLOCK_MONOTONIC;
+      break;
+#ifdef CLOCK_MONOTONIC_RAW
+   case VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_KHR:
+      *cpu_clockid = CLOCK_MONOTONIC_RAW;
+      break;
+#endif
+   default:
+      return false;
+   }
+
+   return true;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+panvk_per_arch(GetCalibratedTimestampsKHR)(
+   VkDevice _device, uint32_t timestampCount,
+   const VkCalibratedTimestampInfoKHR *pTimestampInfos, uint64_t *pTimestamps,
+   uint64_t *pMaxDeviation)
+{
+   clockid_t cpu_clockid;
+   uint32_t cpu_idx;
+   uint32_t dev_idx;
+
+   if (find_cpu_and_device_domains(timestampCount, pTimestampInfos,
+                                   &cpu_clockid, &cpu_idx, &dev_idx)) {
+      VK_FROM_HANDLE(panvk_device, dev, _device);
+      const struct panvk_physical_device *pdev =
+         to_panvk_physical_device(dev->vk.physical);
+      uint64_t dur;
+
+      if (pan_kmod_query_calibrated_timestamp(pdev->kmod.dev, cpu_clockid, &dur,
+                                              &pTimestamps[cpu_idx],
+                                              &pTimestamps[dev_idx])) {
+         /* assume cpu clock resolution is 1ns */
+         const uint64_t max_clock_period =
+            MAX2(dev->vk.device_time_domain_period, 1);
+         *pMaxDeviation = vk_time_max_deviation(0, dur, max_clock_period);
+         return VK_SUCCESS;
+      }
+   }
+
+   return vk_common_GetCalibratedTimestampsKHR(
+      _device, timestampCount, pTimestampInfos, pTimestamps, pMaxDeviation);
+}
