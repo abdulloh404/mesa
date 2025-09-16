@@ -191,6 +191,11 @@ fn nir_options(dev: &nv_device_info) -> nir_shader_compiler_options {
         max_unroll_iterations: 32,
         max_samples: 8,
         scalarize_ddx: true,
+
+        // keep in sync with vk_properties
+        max_workgroup_invocations: 1024,
+        max_workgroup_count: [0x7fffffff, 65535, 65535],
+
         ..Default::default()
     }
 }

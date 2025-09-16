@@ -942,6 +942,7 @@ nvk_get_device_properties(const struct nvk_instance *instance,
          NVK_MAX_SHARED_SIZE,
          info->sm_smem_sizes_kB[info->sm_smem_size_count - 1] * 1024
       ),
+      /* keep in sync with nir_shader_compiler_options */
       .maxComputeWorkGroupCount = {0x7fffffff, 65535, 65535},
       .maxComputeWorkGroupInvocations = 1024,
       .maxComputeWorkGroupSize = {1024, 1024, 64},
