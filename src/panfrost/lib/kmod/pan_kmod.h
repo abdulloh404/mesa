@@ -18,6 +18,7 @@
 #pragma once
 
 #include <fcntl.h>
+#include <time.h>
 #include <unistd.h>
 #include <xf86drm.h>
 
@@ -438,6 +439,9 @@ struct pan_kmod_ops {
 
    /* Query the current GPU timestamp */
    uint64_t (*query_timestamp)(const struct pan_kmod_dev *dev);
+   bool (*query_calibrated_timestamp)(const struct pan_kmod_dev *dev,
+                                      clockid_t cpu_clockid, uint64_t *dur,
+                                      uint64_t *cpu_ts, uint64_t *gpu_ts);
 
    /* Label the BO */
    void (*bo_set_label)(struct pan_kmod_dev *dev, struct pan_kmod_bo *bo, const char *label);
@@ -696,6 +700,15 @@ static inline uint64_t
 pan_kmod_query_timestamp(const struct pan_kmod_dev *dev)
 {
    return dev->ops->query_timestamp(dev);
+}
+
+static inline bool
+pan_kmod_query_calibrated_timestamp(const struct pan_kmod_dev *dev,
+                                    clockid_t cpu_clockid, uint64_t *dur,
+                                    uint64_t *cpu_ts, uint64_t *gpu_ts)
+{
+   return dev->ops->query_calibrated_timestamp(dev, cpu_clockid, dur, cpu_ts,
+                                               gpu_ts);
 }
 
 #if defined(__cplusplus)

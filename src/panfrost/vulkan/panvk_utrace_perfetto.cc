@@ -89,25 +89,41 @@ emit_interned_data_packet(struct panvk_device *dev,
 }
 
 static uint64_t
-get_gpu_time_ns(struct panvk_device *dev)
+gpu_ts_to_ns(const struct panvk_device *dev, uint64_t ts)
 {
    const struct panvk_physical_device *pdev =
       to_panvk_physical_device(dev->vk.physical);
    const struct pan_kmod_dev_props *props = &pdev->kmod.props;
 
-   const uint64_t ts = pan_kmod_query_timestamp(dev->kmod.dev);
    return ts * NSEC_PER_SEC / props->timestamp_frequency;
+}
+
+static uint64_t
+get_gpu_time_ns(struct panvk_device *dev)
+{
+   return gpu_ts_to_ns(dev, pan_kmod_query_timestamp(dev->kmod.dev));
 }
 
 static void
 emit_clock_snapshot_packet(struct panvk_device *dev,
                            PanVKRenderpassDataSource::TraceContext &ctx)
 {
+   const struct panvk_physical_device *pdev =
+      to_panvk_physical_device(dev->vk.physical);
    const struct panvk_utrace_perfetto *utp = &dev->utrace.utp;
-   const uint64_t gpu_ns = get_gpu_time_ns(dev);
    const uint32_t cpu_clock_id =
       perfetto::protos::pbzero::BUILTIN_CLOCK_MONOTONIC_RAW;
-   const uint64_t cpu_ns = perfetto::base::GetWallTimeRawNs().count();
+   uint64_t dur;
+   uint64_t cpu_ns;
+   uint64_t gpu_ns;
+
+   if (pan_kmod_query_calibrated_timestamp(pdev->kmod.dev, CLOCK_MONOTONIC_RAW,
+                                           &dur, &cpu_ns, &gpu_ns)) {
+      gpu_ns = gpu_ts_to_ns(dev, gpu_ns);
+   } else {
+      cpu_ns = perfetto::base::GetWallTimeRawNs().count();
+      gpu_ns = get_gpu_time_ns(dev);
+   }
 
    MesaRenderpassDataSource<PanVKRenderpassDataSource, PanVKRenderpassTraits>::
       EmitClockSync(ctx, cpu_ns, gpu_ns, cpu_clock_id, utp->gpu_clock_id);
