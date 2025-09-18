@@ -158,6 +158,9 @@ void bifrost_compile_shader_nir(nir_shader *nir,
       .has_udot_4x8_sat = arch >= 9,                                           \
       .has_sdot_4x8 = arch >= 9,                                               \
       .has_sdot_4x8_sat = arch >= 9,                                           \
+      .io_options = nir_io_dont_merge_low_high_16bits_to_32bits |              \
+                    nir_io_16bit_input_output_support |                        \
+                    nir_io_always_interpolate_convergent_fs_inputs,            \
    };
 
 DEFINE_OPTIONS(6);

@@ -364,7 +364,7 @@ vectorize_store(nir_intrinsic_instr *chan[8], unsigned start, unsigned count,
  * (the last 4 are the high 16-bit channels)
  */
 static bool
-vectorize_slot(nir_intrinsic_instr *chan[8], unsigned mask, bool allow_holes)
+vectorize_slot(nir_shader *shader, nir_intrinsic_instr *chan[8], unsigned mask, bool allow_holes)
 {
    bool progress = false;
    assert(mask);
@@ -373,8 +373,11 @@ vectorize_slot(nir_intrinsic_instr *chan[8], unsigned mask, bool allow_holes)
    /* First, merge low and high 16-bit halves into 32 bits separately when
     * possible. Then vectorize what's left.
     */
-   for (nir_vectorize_op_step step = merge_low_high_16_to_32;
-        step <= vectorize_the_rest; step++) {
+   nir_vectorize_op_step step =
+      shader->options->io_options & nir_io_dont_merge_low_high_16bits_to_32bits
+         ? vectorize_high_16_separately
+         : merge_low_high_16_to_32;
+   for (; step <= vectorize_the_rest; step++) {
       unsigned scan_mask;
 
       if (step == merge_low_high_16_to_32) {
@@ -448,7 +451,7 @@ vectorize_slot(nir_intrinsic_instr *chan[8], unsigned mask, bool allow_holes)
 }
 
 static bool
-vectorize_batch(struct util_dynarray *io_instructions, bool allow_holes)
+vectorize_batch(nir_shader *shader, struct util_dynarray *io_instructions, bool allow_holes)
 {
    unsigned num_instr = util_dynarray_num_elements(io_instructions, void *);
 
@@ -487,7 +490,7 @@ vectorize_batch(struct util_dynarray *io_instructions, bool allow_holes)
       if (prev && compare_is_not_vectorizable(prev, *intr)) {
          /* We need at least 2 instructions to have something to do. */
          if (util_bitcount(chan_mask) > 1)
-            progress |= vectorize_slot(chan, chan_mask, allow_holes);
+            progress |= vectorize_slot(shader, chan, chan_mask, allow_holes);
 
          prev = NULL;
          memset(chan, 0, sizeof(chan));
@@ -511,7 +514,7 @@ vectorize_batch(struct util_dynarray *io_instructions, bool allow_holes)
 
    /* Vectorize the last group. */
    if (prev && util_bitcount(chan_mask) > 1)
-      progress |= vectorize_slot(chan, chan_mask, allow_holes);
+      progress |= vectorize_slot(shader, chan, chan_mask, allow_holes);
 
    /* Clear the array. The next block will reuse it. */
    util_dynarray_clear(io_instructions);
@@ -615,7 +618,7 @@ nir_opt_vectorize_io(nir_shader *shader, nir_variable_mode modes,
                 */
                if (BITSET_TEST(is_load ? has_output_stores : has_output_loads,
                                index)) {
-                  progress |= vectorize_batch(&io_instructions, allow_holes);
+                  progress |= vectorize_batch(shader, &io_instructions, allow_holes);
                   BITSET_ZERO(has_output_loads);
                   BITSET_ZERO(has_output_stores);
                }
@@ -626,7 +629,7 @@ nir_opt_vectorize_io(nir_shader *shader, nir_variable_mode modes,
                /* Don't vectorize across TCS barriers. */
                if (modes & nir_var_shader_out &&
                    nir_intrinsic_memory_modes(intr) & nir_var_shader_out) {
-                  progress |= vectorize_batch(&io_instructions, allow_holes);
+                  progress |= vectorize_batch(shader, &io_instructions, allow_holes);
                   BITSET_ZERO(has_output_loads);
                   BITSET_ZERO(has_output_stores);
                }
@@ -634,7 +637,7 @@ nir_opt_vectorize_io(nir_shader *shader, nir_variable_mode modes,
 
             case nir_intrinsic_emit_vertex:
                /* Don't vectorize across GS emits. */
-               progress |= vectorize_batch(&io_instructions, allow_holes);
+               progress |= vectorize_batch(shader, &io_instructions, allow_holes);
                BITSET_ZERO(has_output_loads);
                BITSET_ZERO(has_output_stores);
                continue;
@@ -653,7 +656,7 @@ nir_opt_vectorize_io(nir_shader *shader, nir_variable_mode modes,
                BITSET_SET(is_load ? has_output_loads : has_output_stores, index);
          }
 
-         progress |= vectorize_batch(&io_instructions, allow_holes);
+         progress |= vectorize_batch(shader, &io_instructions, allow_holes);
       }
 
       nir_progress(progress, impl,

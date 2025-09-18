@@ -1,6 +1,8 @@
 /*
  * Copyright © 2025 Arm Ltd.
  * Copyright © 2021 Collabora Ltd.
+ * Copyright © 2025 Alyssa Rosenzweig
+ * Copyright © 2025 Valve Corporation
  *
  * Derived from tu_shader.c which is:
  * Copyright © 2019 Google LLC
@@ -221,7 +223,9 @@ panvk_lower_load_vs_input(nir_builder *b, nir_intrinsic_instr *intrin,
       nir_get_io_offset_src(intrin)->ssa,
       .base = nir_intrinsic_base(intrin),
       .component = nir_intrinsic_component(intrin),
-      .dest_type = nir_intrinsic_dest_type(intrin));
+      .dest_type = nir_intrinsic_dest_type(intrin),
+      .io_semantics = nir_intrinsic_io_semantics(intrin),
+   );
    nir_def_replace(&intrin->def, ld_attr);
 
    return true;
@@ -769,11 +773,14 @@ panvk_lower_nir(struct panvk_device *dev, nir_shader *nir,
                 uint32_t set_layout_count,
                 struct vk_descriptor_set_layout *const *set_layouts,
                 const struct vk_pipeline_robustness_state *rs,
-                uint32_t *noperspective_varyings,
                 const struct vk_graphics_pipeline_state *state,
                 const struct pan_compile_inputs *compile_input,
                 struct panvk_shader_variant *shader)
 {
+   /* Bail out early if IOs are already lowered. */
+   if (nir->info.io_lowered)
+      return;
+
    struct panvk_instance *instance =
       to_panvk_instance(dev->vk.physical->instance);
    mesa_shader_stage stage = nir->info.stage;
@@ -889,18 +896,11 @@ panvk_lower_nir(struct panvk_device *dev, nir_shader *nir,
       NIR_PASS(_, nir, nir_lower_compute_system_values, NULL);
    }
 
-   if (stage == MESA_SHADER_VERTEX) {
-      /* We need the driver_location to match the vertex attribute location,
-       * so we can use the attribute layout described by
-       * vk_vertex_input_state where there are holes in the attribute locations.
+   if (stage != MESA_SHADER_VERTEX && stage != MESA_SHADER_FRAGMENT) {
+      /* Input varyings in fragment shader have been lowered early, and
+       * VS inputs are not relying on driver_location (see
+       * panvk_recompute_vs_in_io_bases()).
        */
-      nir_foreach_shader_in_variable(var, nir) {
-         assert(var->data.location >= VERT_ATTRIB_GENERIC0 &&
-                var->data.location <= VERT_ATTRIB_GENERIC15);
-         var->data.driver_location = var->data.location - VERT_ATTRIB_GENERIC0;
-      }
-   } else if (stage != MESA_SHADER_FRAGMENT) {
-      /* Input varyings in fragment shader have been lowered early. */
       nir_assign_io_var_locations(nir, nir_var_shader_in, &nir->num_inputs,
                                   stage);
    }
@@ -924,11 +924,6 @@ panvk_lower_nir(struct panvk_device *dev, nir_shader *nir,
    NIR_PASS(_, nir, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
             glsl_type_size, nir_lower_io_use_interpolated_input_intrinsics);
 
-   if (nir->info.stage == MESA_SHADER_VERTEX)
-      NIR_PASS(_, nir, pan_nir_lower_noperspective_vs);
-   if (nir->info.stage == MESA_SHADER_FRAGMENT)
-      NIR_PASS(_, nir, pan_nir_lower_noperspective_fs);
-
    /* nir_lower[_explicit]_io is lazy and emits mul+add chains even for
     * offsets it could figure out are constant.  Do some constant folding
     * before bifrost_nir_lower_store_component below.
@@ -936,22 +931,81 @@ panvk_lower_nir(struct panvk_device *dev, nir_shader *nir,
    NIR_PASS(_, nir, nir_opt_constant_folding);
 
    pan_shader_lower_texture(nir, compile_input->gpu_id);
+
+   nir->info.io_lowered = true;
+}
+
+static bool
+panvk_recompute_vs_in_io_bases(nir_shader *nir)
+{
+   nir_function_impl *impl = nir_shader_get_entrypoint(nir);
+   bool progress = false;
+
+   nir_foreach_block_safe(block, impl) {
+      nir_foreach_instr_safe(instr, block) {
+         nir_variable_mode mode;
+         nir_intrinsic_instr *intr =
+            nir_get_io_intrinsic(instr, nir_var_shader_in, &mode);
+         if (!intr)
+            continue;
+
+         nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+         assert(sem.location >= VERT_ATTRIB_GENERIC0 &&
+                sem.location <= VERT_ATTRIB_GENERIC15);
+
+         nir_intrinsic_set_base(intr, sem.location - VERT_ATTRIB_GENERIC0);
+         progress = true;
+      }
+   }
+
+   return nir_progress(progress, impl, nir_metadata_control_flow);
+}
+
+static VkResult
+panvk_compile_nir(struct panvk_device *dev, nir_shader *nir,
+                  VkShaderCreateFlagsEXT shader_flags,
+                  struct pan_compile_inputs *compile_input,
+                  const struct vk_graphics_pipeline_state *state,
+                  uint32_t *noperspective_varyings,
+                  struct panvk_shader_variant *shader)
+{
+   const bool dump_asm =
+      shader_flags & VK_SHADER_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_MESA;
+
+   struct util_dynarray binary;
+   util_dynarray_init(&binary, NULL);
+
+   /* IO should have been lowered by now */
+   assert(nir->info.io_lowered);
+
+   /* We need the base to match the vertex attribute location,
+    * so we can use the attribute layout described by
+    * vk_vertex_input_state where there are holes in the attribute locations.
+    */
+   if (nir->info.stage == MESA_SHADER_VERTEX)
+      NIR_PASS(_, nir, panvk_recompute_vs_in_io_bases);
+
+   if (nir->info.stage == MESA_SHADER_VERTEX)
+      NIR_PASS(_, nir, pan_nir_lower_noperspective_vs);
+   if (nir->info.stage == MESA_SHADER_FRAGMENT)
+      NIR_PASS(_, nir, pan_nir_lower_noperspective_fs);
+
    pan_shader_postprocess(nir, compile_input->gpu_id);
 
-   if (stage == MESA_SHADER_VERTEX)
+   if (nir->info.stage == MESA_SHADER_VERTEX)
       NIR_PASS(_, nir, nir_shader_intrinsics_pass, panvk_lower_load_vs_input,
                nir_metadata_control_flow, NULL);
-   else if (stage == MESA_SHADER_FRAGMENT)
+   else if (nir->info.stage == MESA_SHADER_FRAGMENT)
       NIR_PASS(_, nir, nir_shader_intrinsics_pass, panvk_lower_load_fs_input,
                nir_metadata_control_flow, NULL);
 
-   /* since valhall, panvk_per_arch(nir_lower_descriptors) separates the
+   /* Since Valhall, panvk_per_arch(nir_lower_descriptors) separates the
     * driver set and the user sets, and does not need pan_lower_image_index
     */
-   if (PAN_ARCH < 9 && stage == MESA_SHADER_VERTEX)
+   if (PAN_ARCH < 9 && nir->info.stage == MESA_SHADER_VERTEX)
       NIR_PASS(_, nir, pan_lower_image_index, MAX_VS_ATTRIBS);
 
-   if (noperspective_varyings && stage == MESA_SHADER_VERTEX) {
+   if (noperspective_varyings && nir->info.stage == MESA_SHADER_VERTEX) {
       NIR_PASS(_, nir, nir_inline_sysval,
                nir_intrinsic_load_noperspective_varyings_pan,
                *noperspective_varyings);
@@ -962,23 +1016,18 @@ panvk_lower_nir(struct panvk_device *dev, nir_shader *nir,
       .state = state,
    };
 
+   /* Before compilation, lower sysvals and lower push consts */
    NIR_PASS(_, nir, nir_shader_instructions_pass, panvk_lower_sysvals,
             nir_metadata_control_flow, &lower_sysvals_ctx);
 
    lower_load_push_consts(nir, shader);
-}
 
-static VkResult
-panvk_compile_nir(struct panvk_device *dev, nir_shader *nir,
-                  VkShaderCreateFlagsEXT shader_flags,
-                  struct pan_compile_inputs *compile_input,
-                  struct panvk_shader_variant *shader)
-{
-   const bool dump_asm =
-      shader_flags & VK_SHADER_CREATE_CAPTURE_INTERNAL_REPRESENTATIONS_BIT_MESA;
+   /* Allow the remaining FAU space to be filled with constants. */
+   compile_input->fau_consts.max_amount = 2 * (FAU_WORD_COUNT - shader->fau.total_count);
+   compile_input->fau_consts.offset = shader->fau.total_count * 2;
+   compile_input->fau_consts.values = &shader->info.fau_consts[0];
+   assert(compile_input->fau_consts.max_amount <= ARRAY_SIZE(shader->info.fau_consts));
 
-   struct util_dynarray binary;
-   util_dynarray_init(&binary, NULL);
    pan_shader_compile(nir, compile_input, &binary, &shader->info);
 
    /* Propagate potential additional FAU values into the panvk info struct. */
@@ -1303,137 +1352,61 @@ panvk_shader_destroy(struct vk_device *vk_dev, struct vk_shader *vk_shader,
 
 static const struct vk_shader_ops panvk_shader_ops;
 
+struct panvk_compile_inputs {
+   struct pan_compile_inputs compile_inputs[PANVK_MAX_VARIANTS];
+   nir_shader *nir_variants[PANVK_MAX_VARIANTS];
+};
+
 static VkResult
 panvk_compile_shader(struct panvk_device *dev,
                      struct vk_shader_compile_info *info,
+                     struct panvk_compile_inputs *inputs,
                      const struct vk_graphics_pipeline_state *state,
                      uint32_t *noperspective_varyings,
                      const VkAllocationCallbacks *pAllocator,
-                     struct vk_shader **shader_out)
+                     struct panvk_shader *shader)
 {
-   struct panvk_physical_device *phys_dev =
-      to_panvk_physical_device(dev->vk.physical);
+   VkResult result = VK_SUCCESS;
 
-   struct panvk_shader *shader;
-   VkResult result;
+   /* First we apply lowering for variants */
+   for (enum panvk_vs_variant v = 0; v < panvk_shader_num_variants(info->stage);
+        ++v) {
+      bool is_hw_variant = v == 0;
+      struct panvk_shader_variant *variant = &shader->variants[v];
+      nir_shader *nir = inputs->nir_variants[v];
+      struct pan_compile_inputs *input = &inputs->compile_inputs[v];
 
-   /* We consume the NIR, regardless of success or failure */
-   nir_shader *nir = info->nir;
-
-   size_t size =
-      sizeof(struct panvk_shader) + sizeof(struct panvk_shader_variant) *
-                                       panvk_shader_num_variants(info->stage);
-   shader = vk_shader_zalloc(&dev->vk, &panvk_shader_ops, info->stage,
-                             pAllocator, size);
-   if (shader == NULL)
-      return panvk_error(dev, VK_ERROR_OUT_OF_HOST_MEMORY);
-
-   nir_variable_mode robust2_modes = 0;
-   if (info->robustness->uniform_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2_EXT)
-      robust2_modes |= nir_var_mem_ubo;
-   if (info->robustness->storage_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2_EXT)
-      robust2_modes |= nir_var_mem_ssbo;
-
-   struct pan_compile_inputs inputs = {
-      .gpu_id = phys_dev->kmod.props.gpu_id,
-      .gpu_variant = phys_dev->kmod.props.gpu_variant,
-      .view_mask = (state && state->rp) ? state->rp->view_mask : 0,
-      .robust2_modes = robust2_modes,
-   };
-
-   if (info->stage == MESA_SHADER_FRAGMENT && state != NULL &&
-       state->ms != NULL && state->ms->sample_shading_enable)
-      nir->info.fs.uses_sample_shading = true;
-
-   if (info->stage == MESA_SHADER_VERTEX) {
-      struct pan_compile_inputs input_variants[PANVK_VS_VARIANTS] = {0};
-      nir_shader *nir_variants[PANVK_VS_VARIANTS] = {0};
-
-      /* First we apply lowering for variants */
-      for (enum panvk_vs_variant v = 0; v < PANVK_VS_VARIANTS; ++v) {
-         struct panvk_shader_variant *variant = &shader->variants[v];
-         bool last = (v + 1) == PANVK_VS_VARIANTS;
-
-         input_variants[v] = inputs;
-
-         /* Each variant gets its own NIR. To save an extra clone, we use the
-          * original NIR for the last stage.
-          */
-         nir_variants[v] = last ? nir : nir_shader_clone(NULL, nir);
-
-         panvk_lower_nir(dev, nir, info->set_layout_count, info->set_layouts,
-                         info->robustness, noperspective_varyings, state,
-                         &inputs, variant);
-
-         /* Allow the remaining FAU space to be filled with constants. */
-         input_variants[v].fau_consts.max_amount =
-            2 * (FAU_WORD_COUNT - variant->fau.total_count);
-         input_variants[v].fau_consts.offset = variant->fau.total_count * 2;
-         input_variants[v].fau_consts.values = &variant->info.fau_consts[0];
-         assert(input_variants[v].fau_consts.max_amount <= ARRAY_SIZE(variant->info.fau_consts));
-
-         variant->own_bin = true;
-
-         result = panvk_compile_nir(dev, nir_variants[v], info->flags,
-                                    &input_variants[v], variant);
-
-         /* We need to update info.push.count because it's used to initialize the
-         * RSD in pan_shader_prepare_rsd(). */
-         variant->info.push.count = variant->fau.total_count * 2;
-
-         if (result != VK_SUCCESS) {
-            panvk_shader_destroy(&dev->vk, &shader->vk, pAllocator);
-            return result;
-         }
-
-         result = panvk_shader_upload(dev, variant, pAllocator);
-
-         if (result != VK_SUCCESS) {
-            panvk_shader_destroy(&dev->vk, &shader->vk, pAllocator);
-            return result;
-         }
-      }
-   } else {
-      struct panvk_shader_variant *variant =
-         (struct panvk_shader_variant *)panvk_shader_only_variant(shader);
-      variant->own_bin = true;
+      if (is_hw_variant && info->stage == MESA_SHADER_FRAGMENT &&
+          state != NULL && state->ms != NULL &&
+          state->ms->sample_shading_enable)
+         nir->info.fs.uses_sample_shading = true;
 
       panvk_lower_nir(dev, nir, info->set_layout_count, info->set_layouts,
-                      info->robustness, noperspective_varyings, state, &inputs,
-                      variant);
+                      info->robustness, state, input, variant);
 
 #if PAN_ARCH >= 9
-      if (info->stage == MESA_SHADER_FRAGMENT)
+      if (is_hw_variant && info->stage == MESA_SHADER_FRAGMENT)
          /* Use LD_VAR_BUF[_IMM] for varyings if possible. */
-         inputs.valhall.use_ld_var_buf = panvk_use_ld_var_buf(variant);
+         input->valhall.use_ld_var_buf = panvk_use_ld_var_buf(variant);
 #endif
 
-      /* Allow the remaining FAU space to be filled with constants. */
-      inputs.fau_consts.max_amount = 2 * (FAU_WORD_COUNT - variant->fau.total_count);
-      inputs.fau_consts.offset = variant->fau.total_count * 2;
-      inputs.fau_consts.values = &variant->info.fau_consts[0];
-      assert(inputs.fau_consts.max_amount <= ARRAY_SIZE(variant->info.fau_consts));
+      variant->own_bin = true;
 
-      result = panvk_compile_nir(dev, nir, info->flags, &inputs, variant);
+      result = panvk_compile_nir(dev, nir, info->flags, input, state,
+                                 noperspective_varyings, variant);
 
       /* We need to update info.push.count because it's used to initialize the
-      * RSD in pan_shader_prepare_rsd(). */
+       * RSD in pan_shader_prepare_rsd(). */
       variant->info.push.count = variant->fau.total_count * 2;
 
-      if (result != VK_SUCCESS) {
-         panvk_shader_destroy(&dev->vk, &shader->vk, pAllocator);
+      if (result != VK_SUCCESS)
          return result;
-      }
 
       result = panvk_shader_upload(dev, variant, pAllocator);
 
-      if (result != VK_SUCCESS) {
-         panvk_shader_destroy(&dev->vk, &shader->vk, pAllocator);
+      if (result != VK_SUCCESS)
          return result;
-      }
    }
-
-   *shader_out = &shader->vk;
 
    return result;
 }
@@ -1479,6 +1452,46 @@ panvk_per_arch(create_shader_from_binary)(struct panvk_device *dev,
    return result;
 }
 
+static void
+nir_opts(nir_shader *nir)
+{
+   bool progress;
+
+   do {
+      progress = false;
+
+      NIR_PASS(progress, nir, nir_opt_loop);
+      NIR_PASS(progress, nir, nir_copy_prop);
+      NIR_PASS(progress, nir, nir_opt_remove_phis);
+      NIR_PASS(progress, nir, nir_opt_dce);
+
+      /* XXX: On Bifrost (G52), this cause a failure on
+       * "dEQP-VK.rasterization.rasterization_order_attachment_access.format_float.attachments_1_samples_1.multi_draw_barriers"
+       * and is related to an unknown scheduling issue */
+      if (PAN_ARCH >= 9)
+         NIR_PASS(progress, nir, nir_opt_if, 0);
+
+      NIR_PASS(progress, nir, nir_opt_dead_cf);
+      NIR_PASS(progress, nir, nir_opt_cse);
+
+      NIR_PASS(progress, nir, nir_opt_peephole_select,
+               &(nir_opt_peephole_select_options){
+                  .limit = 0,
+                  .discard_ok = true,
+               });
+
+      NIR_PASS(progress, nir, nir_opt_phi_precision);
+      NIR_PASS(progress, nir, nir_opt_algebraic);
+      NIR_PASS(progress, nir, nir_opt_constant_folding);
+      NIR_PASS(progress, nir, nir_io_add_const_offset_to_base,
+               nir_var_shader_in | nir_var_shader_out);
+
+      NIR_PASS(progress, nir, nir_opt_undef);
+      NIR_PASS(progress, nir, nir_opt_loop_unroll);
+   } while (progress);
+}
+
+
 static VkResult
 panvk_compile_shaders(struct vk_device *vk_dev, uint32_t shader_count,
                       struct vk_shader_compile_info *infos,
@@ -1488,10 +1501,77 @@ panvk_compile_shaders(struct vk_device *vk_dev, uint32_t shader_count,
                       struct vk_shader **shaders_out)
 {
    struct panvk_device *dev = to_panvk_device(vk_dev);
+   struct panvk_physical_device *phys_dev =
+      to_panvk_physical_device(dev->vk.physical);
    bool use_static_noperspective = false;
    uint32_t noperspective_varyings = 0;
    VkResult result;
    int32_t i;
+
+   /* Memset the output array */
+   memset(shaders_out, 0, shader_count * sizeof(*shaders_out));
+
+   struct panvk_compile_inputs inputs[MESA_VK_MAX_GRAPHICS_PIPELINE_STAGES];
+   nir_shader *shaders[MESA_VK_MAX_GRAPHICS_PIPELINE_STAGES];
+
+   /* Lower shaders, notably lowering I/O. This is a prerequisite for
+    * intershader optimization.
+    */
+   for (i = shader_count - 1; i >= 0; i--) {
+      struct panvk_compile_inputs *input = &inputs[i];
+      const struct vk_shader_compile_info *info = &infos[i];
+
+      nir_variable_mode robust2_modes = 0;
+      if (infos[i].robustness->uniform_buffers ==
+          VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2_EXT)
+         robust2_modes |= nir_var_mem_ubo;
+      if (infos[i].robustness->storage_buffers ==
+          VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2_EXT)
+         robust2_modes |= nir_var_mem_ssbo;
+
+      struct pan_compile_inputs pan_input = {
+         .gpu_id = phys_dev->kmod.props.gpu_id,
+         .gpu_variant = phys_dev->kmod.props.gpu_variant,
+         .view_mask = (state && state->rp) ? state->rp->view_mask : 0,
+         .robust2_modes = robust2_modes,
+      };
+
+      size_t size = sizeof(struct panvk_shader) +
+                    sizeof(struct panvk_shader_variant) *
+                       panvk_shader_num_variants(infos[i].stage);
+      struct panvk_shader *shader = vk_shader_zalloc(
+         &dev->vk, &panvk_shader_ops, infos[i].stage, pAllocator, size);
+      if (shader == NULL) {
+         result = panvk_error(dev, VK_ERROR_OUT_OF_HOST_MEMORY);
+         goto err_cleanup;
+      }
+
+      shaders_out[i] = &shader->vk;
+
+      for (uint32_t v = 0; v < panvk_shader_num_variants(shader->vk.stage);
+           v++) {
+         struct panvk_shader_variant *variant = &shader->variants[v];
+         bool last = (v + 1) == panvk_shader_num_variants(shader->vk.stage);
+
+         input->compile_inputs[v] = pan_input;
+
+         /* Each variant gets its own NIR. To save an extra clone, we use the
+          * original NIR for the last stage.
+          */
+         input->nir_variants[v] =
+            last ? info->nir : nir_shader_clone(NULL, info->nir);
+
+         panvk_lower_nir(dev, input->nir_variants[v], info->set_layout_count,
+                         info->set_layouts, info->robustness, state,
+                         &input->compile_inputs[v], variant);
+      }
+
+      /* Collect the hardware shader variant NIR */
+      shaders[i] = input->nir_variants[0];
+   }
+
+   nir_opt_varyings_bulk(shaders, shader_count, true, UINT32_MAX, UINT32_MAX,
+                         nir_opts);
 
    /* Vulkan runtime passes us shaders in stage order, so the FS will always
     * be last if it exists. Iterate shaders in reverse order to ensure FS is
@@ -1499,9 +1579,13 @@ panvk_compile_shaders(struct vk_device *vk_dev, uint32_t shader_count,
    for (i = shader_count - 1; i >= 0; i--) {
       uint32_t *noperspective_varyings_ptr =
          use_static_noperspective ? &noperspective_varyings : NULL;
-      result =
-         panvk_compile_shader(dev, &infos[i], state, noperspective_varyings_ptr,
-                              pAllocator, &shaders_out[i]);
+
+      struct panvk_shader *shader =
+         container_of(shaders_out[i], struct panvk_shader, vk);
+
+      result = panvk_compile_shader(dev, &infos[i], &inputs[i], state,
+                                    noperspective_varyings_ptr, pAllocator,
+                                    shader);
 
       if (result != VK_SUCCESS)
          goto err_cleanup;
@@ -1509,8 +1593,6 @@ panvk_compile_shaders(struct vk_device *vk_dev, uint32_t shader_count,
       /* If we are linking VS and FS, we can use the static interpolation
        * qualifiers from the FS in the VS. */
       if (infos[i].nir->info.stage == MESA_SHADER_FRAGMENT) {
-         struct panvk_shader *shader =
-            container_of(shaders_out[i], struct panvk_shader, vk);
          const struct panvk_shader_variant *variant =
             panvk_shader_only_variant(shader);
 
@@ -1528,9 +1610,11 @@ panvk_compile_shaders(struct vk_device *vk_dev, uint32_t shader_count,
    return VK_SUCCESS;
 
 err_cleanup:
-   /* Clean up all the shaders before this point */
-   for (int32_t j = shader_count - 1; j > i; j--)
-      panvk_shader_destroy(&dev->vk, shaders_out[j], pAllocator);
+   /* Clean up all the shaders */
+   for (int32_t j = shader_count - 1; j >= 0; j--) {
+      if (shaders_out[j] != NULL)
+         panvk_shader_destroy(&dev->vk, shaders_out[j], pAllocator);
+   }
 
    /* Clean up all the NIR from this point */
    for (int32_t j = i; j >= 0; j--)
