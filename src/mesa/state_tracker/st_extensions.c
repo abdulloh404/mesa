@@ -962,9 +962,14 @@ void st_init_extensions(struct pipe_screen *screen,
           PIPE_FORMAT_R8G8B8A8_UNORM },
         GL_TRUE }, /* at least one format must be supported */
 
-      { { o(ARB_stencil_texturing),
-          o(ARB_texture_stencil8) },
+      { { o(ARB_stencil_texturing) },
         { PIPE_FORMAT_X24S8_UINT,
+          PIPE_FORMAT_S8X24_UINT },
+        GL_TRUE }, /* at least one format must be supported */
+
+      { { o(ARB_texture_stencil8) },
+        { PIPE_FORMAT_S8_UINT,
+          PIPE_FORMAT_X24S8_UINT,
           PIPE_FORMAT_S8X24_UINT },
         GL_TRUE }, /* at least one format must be supported */
 
