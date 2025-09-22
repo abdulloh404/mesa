@@ -94,6 +94,7 @@ static struct etna_format formats[PIPE_FORMAT_COUNT] = {
    _T(A8_UNORM, A8, NONE),
    _T(L8_UNORM, L8, NONE),
    _T(I8_UNORM, I8, NONE),
+   _T(S8_UINT,  EXT_R8I | EXT_FORMAT, NONE),
 
    /* 16-bit */
    V_(R16_UNORM,   UNSIGNED_SHORT, NONE),
