@@ -4,7 +4,12 @@
 //! An abstraction of mesa's `util_queue` and related primitives for
 //! asynchronous, queue-based execution of arbitrary jobs.
 
-use std::{cell::UnsafeCell, ffi::CStr, pin::Pin};
+use std::{
+    cell::UnsafeCell,
+    ffi::CStr,
+    pin::Pin,
+    sync::{Arc, Mutex},
+};
 
 use mesa_rust_gen::{
     util_queue, util_queue_add_job, util_queue_destroy, util_queue_fence, util_queue_fence_destroy,
@@ -66,6 +71,32 @@ impl Queue {
         unsafe { self.do_add_job(func, fence.inner.get()) };
 
         fence
+    }
+
+    pub fn add_job_with_result<F, T>(&self, mut func: F) -> Arc<JobResult<T>>
+    where
+        F: FnMut() -> T + Send + Sync + 'static,
+        T: Send + Sync + 'static,
+    {
+        let result = Arc::new(JobResult {
+            fence: Fence::new(),
+            result: Mutex::new(None),
+        });
+
+        let sent_result = result.clone();
+
+        // SAFETY: `fence` is a valid pointer to a fence.
+        unsafe {
+            self.do_add_job(
+                move || {
+                    let value = (func)();
+                    sent_result.resolve(value);
+                },
+                result.fence.inner.get(),
+            )
+        };
+
+        result
     }
 
     /// Adds a job to the queue.
@@ -167,4 +198,50 @@ impl Drop for Fence {
         // code destroys it.
         unsafe { util_queue_fence_destroy(self.inner.get()) };
     }
+}
+
+/// A value to be filled asynchronously.
+///
+/// A `JobResult` should only be resolved once.
+pub struct JobResult<T> {
+    fence: Fence,
+    result: Mutex<Option<T>>,
+}
+
+impl<T> JobResult<T> {
+    pub fn resolve(&self, value: T) {
+        // If properly used, the mutex will have no lock, as the promise will be
+        // resolved only once, before the fence is signaled.
+        let mut result = self.result.lock().unwrap();
+        assert!(result.is_none());
+
+        result.replace(value);
+    }
+
+    pub fn wait_once(&self) -> T {
+        self.fence.wait();
+
+        // If properly used, the lock from resolving will be dropped and the
+        // value will be populated.
+        let mut result = self.result.lock().unwrap();
+
+        result.take().unwrap()
+    }
+}
+
+impl<T: Clone> JobResult<T> {
+    pub fn wait_on_clone(&self) -> T {
+        self.fence.wait();
+
+        // If properly used, the lock from resolving will be dropped and the
+        // value will be populated.
+        let result = self.result.lock().unwrap();
+
+        result.as_ref().map(|value| value.clone()).unwrap()
+    }
+}
+
+struct FencedValue<T> {
+    fence: Arc<Fence>,
+    value: Mutex<Option<T>>,
 }
