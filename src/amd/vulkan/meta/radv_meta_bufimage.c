@@ -663,7 +663,8 @@ fixup_gfx9_cs_copy(struct radv_cmd_buffer *cmd_buffer, const struct radv_meta_bl
                                        img_bsurf->layer, image->vk.image_type == VK_IMAGE_TYPE_3D);
          const uint64_t img_va = image->bindings[0].addr + img_offset;
          /* buf_bsurf->offset already includes the layer offset */
-         const uint64_t mem_va = buf_bsurf->addr + buf_bsurf->offset + y * buf_bsurf->pitch * surf->bpe + x * surf->bpe;
+         const uint64_t mem_va =
+            buf_bsurf->addr + buf_bsurf->offset + y * (uint64_t)buf_bsurf->pitch * surf->bpe + (uint64_t)x * surf->bpe;
          if (to_image) {
             radv_copy_memory(cmd_buffer, mem_va, img_va, surf->bpe, mem_copy_flags, img_copy_flags);
          } else {

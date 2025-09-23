@@ -388,7 +388,7 @@ radv_copy_occlusion_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv
          uint32_t rb_avail_offset = 16 * util_last_bit64(enabled_rb_mask) - 4;
          for (unsigned i = 0; i < query_count; ++i) {
             unsigned query = first_query + i;
-            uint64_t src_va = va + query * pool->stride + rb_avail_offset;
+            uint64_t src_va = va + query * (uint64_t)pool->stride + rb_avail_offset;
 
             radeon_check_space(device->ws, cs->b, 7);
 
@@ -398,8 +398,8 @@ radv_copy_occlusion_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_OCCLUSION, pool->bo, first_query * pool->stride, dst_va, pool->stride,
-                     stride, query_count, flags, 0, 0, false);
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_OCCLUSION, pool->bo, first_query * (uint64_t)pool->stride, dst_va,
+                     pool->stride, stride, query_count, flags, 0, 0, false);
 }
 
 /**
@@ -799,7 +799,7 @@ radv_copy_pipeline_stat_query_result(struct radv_cmd_buffer *cmd_buffer, struct 
          radv_cp_wait_mem(cs, cmd_buffer->qf, WAIT_REG_MEM_EQUAL, avail_va, 1, 0xffffffff);
 
          if (pool->uses_ace && pdev->emulate_mesh_shader_queries) {
-            const uint64_t src_va = va + query * pool->stride;
+            const uint64_t src_va = va + (uint64_t)query * pool->stride;
             const uint64_t start_va = src_va + task_invoc_offset + 4;
             const uint64_t stop_va = start_va + pipelinestat_block_size;
 
@@ -811,8 +811,8 @@ radv_copy_pipeline_stat_query_result(struct radv_cmd_buffer *cmd_buffer, struct 
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, pool->bo, first_query * pool->stride, dst_va,
-                     pool->stride, stride, query_count, flags, pool->vk.pipeline_statistics,
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, pool->bo, first_query * (uint64_t)pool->stride,
+                     dst_va, pool->stride, stride, query_count, flags, pool->vk.pipeline_statistics,
                      pool->availability_offset + 4 * first_query, pool->uses_emulated_queries);
 }
 
@@ -1044,7 +1044,7 @@ radv_copy_tfb_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query
    if (flags & VK_QUERY_RESULT_WAIT_BIT) {
       for (unsigned i = 0; i < query_count; i++) {
          unsigned query = first_query + i;
-         uint64_t src_va = va + query * pool->stride;
+         uint64_t src_va = va + query * (uint64_t)pool->stride;
 
          radeon_check_space(device->ws, cs->b, 7 * 4);
 
@@ -1055,8 +1055,9 @@ radv_copy_tfb_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT, pool->bo, first_query * pool->stride,
-                     dst_va, pool->stride, stride, query_count, flags, 0, 0, false);
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TRANSFORM_FEEDBACK_STREAM_EXT, pool->bo,
+                     first_query * (uint64_t)pool->stride, dst_va, pool->stride, stride, query_count, flags, 0, 0,
+                     false);
 }
 
 /**
@@ -1177,7 +1178,7 @@ radv_copy_timestamp_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv
    if (flags & VK_QUERY_RESULT_WAIT_BIT) {
       for (unsigned i = 0; i < query_count; ++i) {
          unsigned query = first_query + i;
-         uint64_t local_src_va = va + query * pool->stride;
+         uint64_t local_src_va = va + (uint64_t)query * pool->stride;
 
          radeon_check_space(device->ws, cs->b, 7);
 
@@ -1189,8 +1190,8 @@ radv_copy_timestamp_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TIMESTAMP, pool->bo, first_query * pool->stride, dst_va, pool->stride,
-                     stride, query_count, flags, 0, 0, false);
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_TIMESTAMP, pool->bo, first_query * (uint64_t)pool->stride, dst_va,
+                     pool->stride, stride, query_count, flags, 0, 0, false);
 }
 
 /**
@@ -1456,7 +1457,7 @@ radv_copy_pg_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query_
 
       for (unsigned i = 0; i < query_count; i++) {
          unsigned query = first_query + i;
-         uint64_t src_va = va + query * pool->stride;
+         uint64_t src_va = va + query * (uint64_t)pool->stride;
 
          radeon_check_space(device->ws, cs->b, 7 * 4);
 
@@ -1471,8 +1472,8 @@ radv_copy_pg_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_query_
       }
    }
 
-   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT, pool->bo, first_query * pool->stride, dst_va,
-                     pool->stride, stride, query_count, flags, 0, 0,
+   radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PRIMITIVES_GENERATED_EXT, pool->bo, first_query * (uint64_t)pool->stride,
+                     dst_va, pool->stride, stride, query_count, flags, 0, 0,
                      pool->uses_emulated_queries && pdev->info.gfx_level < GFX11);
 }
 
@@ -1662,6 +1663,7 @@ radv_copy_ms_prim_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_q
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    uint64_t va = radv_buffer_get_va(pool->bo);
+   uint64_t src_offset = first_query * (uint64_t)pool->stride;
 
    if (pdev->info.gfx_level >= GFX11) {
       if (flags & VK_QUERY_RESULT_WAIT_BIT) {
@@ -1677,14 +1679,13 @@ radv_copy_ms_prim_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_q
          }
       }
 
-      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, pool->bo, first_query * pool->stride, dst_va,
-                        pool->stride, stride, query_count, flags, 1 << 13, pool->availability_offset + 4 * first_query,
-                        false);
+      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_PIPELINE_STATISTICS, pool->bo, src_offset, dst_va, pool->stride,
+                        stride, query_count, flags, 1 << 13, pool->availability_offset + 4 * first_query, false);
    } else {
       if (flags & VK_QUERY_RESULT_WAIT_BIT) {
          for (unsigned i = 0; i < query_count; i++) {
             unsigned query = first_query + i;
-            uint64_t src_va = va + query * pool->stride;
+            uint64_t src_va = va + (uint64_t)query * pool->stride;
 
             radeon_check_space(device->ws, cs->b, 7 * 2);
 
@@ -1694,8 +1695,8 @@ radv_copy_ms_prim_query_result(struct radv_cmd_buffer *cmd_buffer, struct radv_q
          }
       }
 
-      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_MESH_PRIMITIVES_GENERATED_EXT, pool->bo, first_query * pool->stride,
-                        dst_va, pool->stride, stride, query_count, flags, 0, 0, false);
+      radv_query_shader(cmd_buffer, VK_QUERY_TYPE_MESH_PRIMITIVES_GENERATED_EXT, pool->bo, src_offset, dst_va,
+                        pool->stride, stride, query_count, flags, 0, 0, false);
    }
 }
 
@@ -2551,8 +2552,9 @@ radv_CmdResetQueryPool(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uin
     */
    cmd_buffer->state.flush_bits |= cmd_buffer->active_query_flush_bits;
 
-   flush_bits |= radv_fill_buffer(cmd_buffer, pool->bo, radv_buffer_get_va(pool->bo) + firstQuery * pool->stride,
-                                  queryCount * pool->stride, value);
+   flush_bits |=
+      radv_fill_buffer(cmd_buffer, pool->bo, radv_buffer_get_va(pool->bo) + firstQuery * (uint64_t)pool->stride,
+                       queryCount * (uint64_t)pool->stride, value);
 
    if (pool->vk.query_type == VK_QUERY_TYPE_PIPELINE_STATISTICS ||
        (pool->vk.query_type == VK_QUERY_TYPE_MESH_PRIMITIVES_GENERATED_EXT && pdev->info.gfx_level >= GFX11)) {
@@ -2662,7 +2664,7 @@ radv_CmdBeginQueryIndexedEXT(VkCommandBuffer commandBuffer, VkQueryPool queryPoo
 
    emit_query_flush(cmd_buffer, pool);
 
-   va += pool->stride * query;
+   va += (uint64_t)pool->stride * query;
 
    if (pool->uses_ace) {
       if (!radv_gang_init(cmd_buffer))
@@ -2685,7 +2687,7 @@ radv_CmdEndQueryIndexedEXT(VkCommandBuffer commandBuffer, VkQueryPool queryPool,
    VK_FROM_HANDLE(radv_query_pool, pool, queryPool);
    uint64_t va = radv_buffer_get_va(pool->bo);
    uint64_t avail_va = va + pool->availability_offset + 4 * query;
-   va += pool->stride * query;
+   va += (uint64_t)pool->stride * query;
 
    /* Do not need to add the pool BO to the list because the query must
     * currently be active, which means the BO is already in the list.
@@ -2745,7 +2747,7 @@ radv_CmdWriteTimestamp2(VkCommandBuffer commandBuffer, VkPipelineStageFlags2 sta
    const unsigned num_queries = MAX2(util_bitcount(cmd_buffer->state.render.view_mask), 1);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    const uint64_t va = radv_buffer_get_va(pool->bo);
-   uint64_t query_va = va + pool->stride * query;
+   uint64_t query_va = va + (uint64_t)pool->stride * query;
 
    radv_cs_add_buffer(device->ws, cs->b, pool->bo);
 
@@ -2796,7 +2798,7 @@ radv_CmdWriteAccelerationStructuresPropertiesKHR(VkCommandBuffer commandBuffer, 
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    uint64_t pool_va = radv_buffer_get_va(pool->bo);
-   uint64_t query_va = pool_va + pool->stride * firstQuery;
+   uint64_t query_va = pool_va + (uint64_t)pool->stride * firstQuery;
 
    radv_cs_add_buffer(device->ws, cs->b, pool->bo);
 

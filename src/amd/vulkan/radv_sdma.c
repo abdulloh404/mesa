@@ -732,8 +732,8 @@ radv_sdma_copy_buffer_image_unaligned(const struct radv_device *device, struct r
    };
 
    VkExtent3D extent = base_extent;
-   const unsigned buf_pitch_blocks = DIV_ROUND_UP(buf->pitch, img.blk_w);
-   const unsigned buf_slice_pitch_blocks = DIV_ROUND_UP(DIV_ROUND_UP(buf->slice_pitch, img.blk_w), img.blk_h);
+   const uint64_t buf_pitch_blocks = DIV_ROUND_UP(buf->pitch, img.blk_w);
+   const uint64_t buf_slice_pitch_blocks = DIV_ROUND_UP(DIV_ROUND_UP(buf->slice_pitch, img.blk_w), img.blk_h);
    assert(buf_pitch_blocks);
    assert(buf_slice_pitch_blocks);
    extent.depth = 1;
@@ -764,9 +764,9 @@ radv_sdma_copy_buffer_image_unaligned(const struct radv_device *device, struct r
          for (unsigned r = 0; r < rows; ++r) {
             const uint64_t buf_va =
                buf->va + slice * buf_slice_pitch_blocks * img.bpp + (row + r) * buf_pitch_blocks * img.bpp;
-            const uint64_t tmp_va = tmp.va + r * info.aligned_row_pitch * img.bpp;
+            const uint64_t tmp_va = tmp.va + r * (uint64_t)info.aligned_row_pitch * img.bpp;
             radv_sdma_copy_memory(device, cs, to_image ? buf_va : tmp_va, to_image ? tmp_va : buf_va,
-                                  info.extent_horizontal_blocks * img.bpp);
+                                  (uint64_t)info.extent_horizontal_blocks * img.bpp);
          }
 
          /* Wait for the copy to finish. */

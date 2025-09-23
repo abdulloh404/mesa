@@ -164,7 +164,7 @@ radv_sparse_image_bind_memory(struct radv_device *device, const VkSparseImageMem
          uint32_t img_y_increment = pitch * bs * surface->prt_tile_depth;
          uint32_t mem_y_increment = aligned_extent_width * bs * surface->prt_tile_depth;
          uint64_t mem_z_increment = (uint64_t)aligned_extent_width * aligned_extent_height * bs;
-         uint64_t size = mem_y_increment * surface->prt_tile_height;
+         uint64_t size = mem_y_increment * (uint64_t)surface->prt_tile_height;
          for (unsigned z = 0; z < bind_extent.depth;
               z += surface->prt_tile_depth, offset += depth_pitch * surface->prt_tile_depth) {
             for (unsigned y = 0; y < bind_extent.height; y += surface->prt_tile_height) {
