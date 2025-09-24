@@ -57,7 +57,7 @@ util_format_bptc_rgba_unorm_unpack_rgba_float(void *restrict dst_row, unsigned d
                                               unsigned width, unsigned height)
 {
    uint8_t *temp_block;
-   temp_block = malloc(width * height * 4 * sizeof(uint8_t));
+   temp_block = malloc((size_t)width * height * 4 * sizeof(uint8_t));
    decompress_rgba_unorm(width, height,
                          src_row, src_stride,
                          temp_block, width * 4 * sizeof(uint8_t));
@@ -78,7 +78,7 @@ util_format_bptc_rgba_unorm_pack_rgba_float(uint8_t *restrict dst_row, unsigned 
                                             unsigned width, unsigned height)
 {
    uint8_t *temp_block;
-   temp_block = malloc(width * height * 4 * sizeof(uint8_t));
+   temp_block = malloc((size_t)width * height * 4 * sizeof(uint8_t));
    /* Direct call to row unpack instead of util_format_rgba_unpack_rect()
     * to avoid table lookup that would pull in all unpack symbols.
     */
@@ -135,7 +135,7 @@ util_format_bptc_srgba_unpack_rgba_float(void *restrict dst_row, unsigned dst_st
                                          unsigned width, unsigned height)
 {
    uint8_t *temp_block;
-   temp_block = malloc(width * height * 4 * sizeof(uint8_t));
+   temp_block = malloc((size_t)width * height * 4 * sizeof(uint8_t));
    decompress_rgba_unorm(width, height,
                          src_row, src_stride,
                          temp_block, width * 4 * sizeof(uint8_t));
@@ -180,7 +180,7 @@ util_format_bptc_rgb_float_unpack_rgba_8unorm(uint8_t *restrict dst_row, unsigne
                                               unsigned width, unsigned height)
 {
    float *temp_block;
-   temp_block = malloc(width * height * 4 * sizeof(float));
+   temp_block = malloc((size_t)width * height * 4 * sizeof(float));
    decompress_rgb_float(width, height,
                         src_row, src_stride,
                         temp_block, width * 4 * sizeof(float),
@@ -243,7 +243,7 @@ util_format_bptc_rgb_ufloat_unpack_rgba_8unorm(uint8_t *restrict dst_row, unsign
                                                unsigned width, unsigned height)
 {
    float *temp_block;
-   temp_block = malloc(width * height * 4 * sizeof(float));
+   temp_block = malloc((size_t)width * height * 4 * sizeof(float));
    decompress_rgb_float(width, height,
                         src_row, src_stride,
                         temp_block, width * 4 * sizeof(float),

@@ -1149,7 +1149,7 @@ decompress_rgb_float(int width, int height,
                                     MIN2(height - y, BLOCK_SIZE),
                                     src,
                                     (dst + x * 4 +
-                                     (y * dst_rowstride / sizeof dst[0])),
+                                     (y * dst_rowstride / (unsigned)sizeof dst[0])),
                                     dst_rowstride, is_signed);
          src += BLOCK_BYTES;
       }
@@ -1278,7 +1278,7 @@ decompress_rgb_fp16(int width, int height,
                                    MIN2(height - y, BLOCK_SIZE),
                                    src,
                                    (dst + x * 4 +
-                                    (y * dst_rowstride / sizeof dst[0])),
+                                    (y * dst_rowstride / (unsigned)sizeof dst[0])),
                                    dst_rowstride, is_signed);
          src += BLOCK_BYTES;
       }
@@ -1848,7 +1848,7 @@ compress_rgb_float(int width, int height,
          compress_rgb_float_block(MIN2(width - x, BLOCK_SIZE),
                                   MIN2(height - y, BLOCK_SIZE),
                                   src + x * 3 +
-                                  y * src_rowstride / sizeof (float),
+                                  y * src_rowstride / (unsigned)sizeof (float),
                                   src_rowstride,
                                   dst,
                                   is_signed);
