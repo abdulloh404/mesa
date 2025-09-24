@@ -191,7 +191,7 @@ primconvert_init_draw(struct primconvert_context *pc,
           *         if no indices were found, this was a single incomplete restart and can be discarded
           */
          if (total_index_count)
-            rewrite_buffer = malloc(index_size * total_index_count);
+            rewrite_buffer = malloc((size_t)index_size * total_index_count);
          if (!rewrite_buffer) {
             if (src_transfer)
                pipe_buffer_unmap(pc->pipe, src_transfer);

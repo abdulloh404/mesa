@@ -91,7 +91,7 @@ struct gallivm_state;
  * more vertex attributes than allocated.
  */
 #define DRAW_EXTRA_VERTICES_PADDING \
-   (DRAW_MAX_EXTRA_SHADER_OUTPUTS * sizeof(float[4]))
+   (DRAW_MAX_EXTRA_SHADER_OUTPUTS * (int)sizeof(float[4]))
 
 struct pipe_context;
 struct draw_vertex_shader;

@@ -324,7 +324,7 @@ llvm_fetch_gs_outputs(struct draw_geometry_shader *shader,
    output_ptr += shader->stream[stream].emitted_vertices * shader->vertex_size;
    for (int i = 0; i < shader->vector_length - 1; ++i) {
       int current_verts = shader->llvm_emitted_vertices[i + (stream * shader->vector_length)];
-      int next_verts = shader->llvm_emitted_vertices[i + 1 + (stream * shader->vector_length)];
+      size_t next_verts = shader->llvm_emitted_vertices[i + 1 + (stream * shader->vector_length)];
 #if 0
       int j;
       for (j = 0; j < current_verts; ++j) {
@@ -598,7 +598,7 @@ draw_geometry_shader_run(struct draw_geometry_shader *shader,
                                                  num_input_verts)),
             shader->vector_length);
    //Assume at least one primitive
-   const unsigned max_out_prims =
+   const size_t max_out_prims =
       MAX2(1, u_decomposed_prims_for_vertices(shader->output_primitive,
                                               shader->max_output_vertices)
            * num_in_primitives);
@@ -902,7 +902,7 @@ draw_create_geometry_shader(struct draw_context *draw,
 
 #if DRAW_LLVM_AVAILABLE
    if (use_llvm) {
-      int vector_size = gs->vector_length * sizeof(float);
+      size_t vector_size = gs->vector_length * sizeof(float);
       gs->gs_input = align_malloc(sizeof(struct draw_gs_inputs), 16);
       memset(gs->gs_input, 0, sizeof(struct draw_gs_inputs));
       gs->llvm_prim_lengths = 0;

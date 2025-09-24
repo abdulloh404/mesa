@@ -161,7 +161,7 @@ util_draw_indirect_read(struct pipe_context *pipe,
    if (!draws)
       return NULL;
 
-   unsigned map_size = (draw_count - 1) * indirect->stride + (num_params * sizeof(uint32_t));
+   unsigned map_size = (draw_count - 1) * indirect->stride + (num_params * (unsigned)sizeof(uint32_t));
    params = pipe_buffer_map_range(pipe,
                                   indirect->buffer,
                                   indirect->offset,
