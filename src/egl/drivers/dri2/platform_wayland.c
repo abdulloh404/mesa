@@ -2951,7 +2951,7 @@ dri2_wl_swrast_get_image(struct dri_drawable *read, int x, int y, int w, int h,
                          char *data, void *loaderPrivate)
 {
    struct dri2_egl_surface *dri2_surf = loaderPrivate;
-   int copy_width = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, w);
+   size_t copy_width = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, w);
    int x_offset = dri2_wl_swrast_get_stride_for_format(dri2_surf->format, x);
    int src_stride = dri2_wl_swrast_get_stride_for_format(dri2_surf->format,
                                                          dri2_surf->base.Width);

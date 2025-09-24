@@ -139,7 +139,7 @@ dri2_put_image(struct dri_drawable *draw, int op, int x, int y, int w, int h,
    int copy_width = src_stride;
 
    if (!dri2_surf->swrast_device_buffer)
-      dri2_surf->swrast_device_buffer = malloc(height * dst_stride);
+      dri2_surf->swrast_device_buffer = malloc(height * (size_t)dst_stride);
 
    if (dri2_surf->swrast_device_buffer) {
       const char *src = data;
@@ -173,7 +173,7 @@ dri2_get_image(struct dri_drawable *read, int x, int y, int w, int h, char *data
    const int src_stride = width * bpp;
    const int dst_stride = w * bpp;
    const int x_offset = x * bpp;
-   int copy_width = dst_stride;
+   size_t copy_width = dst_stride;
    const char *src = dri2_surf->swrast_device_buffer;
    char *dst = data;
 

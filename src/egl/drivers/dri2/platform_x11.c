@@ -156,7 +156,7 @@ swrastPutImage2(struct dri_drawable *draw, int op, int x, int y, int w, int h,
       dri2_egl_display(dri2_surf->base.Resource.Display);
    int stride_b = dri2_surf->bytes_per_pixel * w;
    size_t hdr_len = sizeof(xcb_put_image_request_t);
-   size_t size = (hdr_len + stride_b * h) >> 2;
+   size_t size = (hdr_len + (size_t)stride_b * h) >> 2;
    uint64_t max_req_len = xcb_get_maximum_request_length(dri2_dpy->conn);
 
    xcb_gcontext_t gc;
