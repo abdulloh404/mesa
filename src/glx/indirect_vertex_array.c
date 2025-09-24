@@ -341,7 +341,7 @@ emit_element_none(GLubyte * dst,
 
    for (i = 0; i < arrays->num_arrays; i++) {
       if (arrays->arrays[i].enabled) {
-         const size_t offset = index * arrays->arrays[i].true_stride;
+         const size_t offset = index * (size_t)arrays->arrays[i].true_stride;
 
          /* The generic attributes can have more data than is in the
           * elements.  This is because a vertex array can be a 2 element,
@@ -408,7 +408,7 @@ emit_element_old(GLubyte * dst,
 
    for (i = 0; i < arrays->num_arrays; i++) {
       if (arrays->arrays[i].enabled) {
-         const size_t offset = index * arrays->arrays[i].true_stride;
+         const size_t offset = index * (size_t)arrays->arrays[i].true_stride;
 
          (void) memcpy(dst, ((GLubyte *) arrays->arrays[i].data) + offset,
                        arrays->arrays[i].element_size);

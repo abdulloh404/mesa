@@ -265,7 +265,7 @@ DRI_glXUseXFont(struct glx_context *CC, Font font, int first, int count, int lis
       CALL_NewList(GET_DISPATCH(), (list, GL_COMPILE));
       if (valid && (bm_width > 0) && (bm_height > 0)) {
 
-         memset(bm, '\0', bm_width * bm_height);
+         memset(bm, '\0', (size_t)bm_width * bm_height);
          fill_bitmap(dpy, screen, gc, bm_width, bm_height, x, y, c, bm);
 
          CALL_Bitmap(GET_DISPATCH(), (width, height, x0, y0, dx, dy, bm));
