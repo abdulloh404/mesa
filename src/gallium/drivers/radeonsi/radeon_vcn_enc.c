@@ -1424,7 +1424,7 @@ static uint32_t roi_buffer_size(struct radeon_encoder *enc)
       qp_map->qp_map_pitch = pitch_size_in_dword * 2;
    }
 
-   return pitch_size_in_dword * qp_map->height_in_block * sizeof(uint32_t);
+   return pitch_size_in_dword * qp_map->height_in_block * (uint32_t)sizeof(uint32_t);
 }
 
 static void arrange_qp_map(void *start,

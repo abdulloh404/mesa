@@ -2003,7 +2003,7 @@ static void si_get_draw_start_count(struct si_context *sctx, const struct pipe_d
          return;
       }
 
-      map_size = (indirect_count - 1) * indirect->stride + 3 * sizeof(unsigned);
+      map_size = (indirect_count - 1) * indirect->stride + 3 * (unsigned)sizeof(unsigned);
       data = (unsigned*)
              pipe_buffer_map_range(&sctx->b, indirect->buffer, indirect->offset, map_size,
                                    PIPE_MAP_READ, &transfer);
