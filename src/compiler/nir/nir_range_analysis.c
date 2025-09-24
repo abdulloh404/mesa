@@ -1516,7 +1516,7 @@ mul_clamp(uint32_t a, uint32_t b)
    if (a != 0 && (a * b) / a != b)
       return (uint64_t)UINT32_MAX + 1;
    else
-      return a * b;
+      return a * (uint64_t)b;
 }
 
 /* recursively gather at most "buf_size" phi/bcsel sources */
