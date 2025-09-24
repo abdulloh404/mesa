@@ -544,7 +544,7 @@ st_ReadPixels(struct gl_context *ctx, GLint x, GLint y,
 
    /* memcpy data into a user buffer */
    {
-      const uint bytesPerRow = width * util_format_get_blocksize(dst_format);
+      const size_t bytesPerRow = (size_t)width * util_format_get_blocksize(dst_format);
       const int destStride = _mesa_image_row_stride(pack, width, format, type);
       char *dest = _mesa_image_address2d(pack, pixels,
                                          width, height, format,

@@ -300,7 +300,7 @@ copy_to_staging_dest(struct gl_context * ctx, struct pipe_resource *dst,
 
       assert(util_format_is_compressed(src->format));
 
-      rgba = malloc(width * height * 4 * sizeof(GLfloat));
+      rgba = malloc((size_t)width * height * 4 * sizeof(GLfloat));
       if (!rgba) {
          goto end;
       }
@@ -552,7 +552,7 @@ compressed_tex_fallback_allocate(struct st_context *st,
 
    texImage->compressed_data = CALLOC_STRUCT(st_compressed_data);
    texImage->compressed_data->ptr =
-      malloc(data_size * _mesa_num_tex_faces(texImage->TexObject->Target));
+      malloc((size_t)data_size * _mesa_num_tex_faces(texImage->TexObject->Target));
    pipe_reference_init(&texImage->compressed_data->reference, 1);
 }
 
@@ -2576,7 +2576,7 @@ st_CompressedTexSubImage(struct gl_context *ctx, GLuint dims,
          /* By incrementing layer here, we ensure the fallback only uploads
          * layers we failed to upload.
          */
-         buf_offset += addr.pixels_per_row * addr.image_height;
+         buf_offset += (size_t)addr.pixels_per_row * addr.image_height;
          layer++;
          addr.depth--;
       }
@@ -2898,7 +2898,7 @@ fallback_copy_texsubimage(struct gl_context *ctx,
    else {
       /* RGBA format */
       GLfloat *tempSrc =
-         malloc(width * height * 4 * sizeof(GLfloat));
+         malloc((size_t)width * height * 4 * sizeof(GLfloat));
 
       if (tempSrc) {
          const GLint dims = 2;
