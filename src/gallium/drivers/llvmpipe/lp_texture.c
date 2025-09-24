@@ -748,7 +748,7 @@ llvmpipe_resource_from_handle(struct pipe_screen *_screen,
    if (whandle->type == WINSYS_HANDLE_TYPE_UNBACKED && whandle->image_stride)
       lpr->img_stride[0] = whandle->image_stride;
    else
-      lpr->img_stride[0] = whandle->stride * nblocksy;
+      lpr->img_stride[0] = (uint64_t)whandle->stride * nblocksy;
    lpr->sample_stride = lpr->img_stride[0];
    lpr->size_required = lpr->sample_stride;
 
@@ -1017,7 +1017,7 @@ llvmpipe_transfer_map_ms(struct pipe_context *pipe,
 
       uint32_t block_stride = util_format_get_blocksize(format);
       pt->stride = lpt->block_box.width * block_stride;
-      pt->layer_stride = pt->stride * lpt->block_box.height;
+      pt->layer_stride = (uint64_t)pt->stride * lpt->block_box.height;
 
       uint8_t *staging_map = malloc(pt->layer_stride * lpt->block_box.depth);
       lpt->map = staging_map;

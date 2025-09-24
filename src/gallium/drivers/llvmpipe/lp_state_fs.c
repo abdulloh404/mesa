@@ -460,7 +460,7 @@ lp_build_sample_alpha_to_coverage(struct gallivm_state *gallivm,
 
    lp_build_context_init(&bld, gallivm, type);
    for (unsigned s = 0; s < coverage_samples; s++) {
-      LLVMValueRef alpha_ref_value = lp_build_const_vec(gallivm, type, step * s);
+      LLVMValueRef alpha_ref_value = lp_build_const_vec(gallivm, type, (double)step * s);
       LLVMValueRef test = lp_build_cmp(&bld, PIPE_FUNC_GREATER, alpha, alpha_ref_value);
 
       LLVMValueRef s_mask_idx = LLVMBuildMul(builder, lp_build_const_int32(gallivm, s), num_loop, "");
@@ -1479,7 +1479,7 @@ generate_fs_twiddle(struct gallivm_state *gallivm,
    unsigned src_count = num_fs * src_channels;
 
    assert(pixels == 2 || pixels == 1);
-   assert(num_fs * src_channels <= ARRAY_SIZE(src));
+   assert(num_fs * src_channels <= (unsigned)ARRAY_SIZE(src));
 
    /*
     * Transpose from SoA -> AoS
@@ -2128,7 +2128,8 @@ convert_to_blend_type(struct gallivm_state *gallivm,
          /* Insert bits into correct position */
          chans = LLVMBuildShl(builder,
                               chans,
-                              lp_build_const_int_vec(gallivm, src_type, from_lsb * blend_type.width),
+                              lp_build_const_int_vec(gallivm, src_type,
+                                                     (long long)from_lsb * blend_type.width),
                               "");
 
          if (j == 0) {
@@ -2298,7 +2299,7 @@ convert_from_blend_type(struct gallivm_state *gallivm,
          chans = LLVMBuildLShr(builder,
                                dst[i],
                                lp_build_const_int_vec(gallivm, src_type,
-                                                      from_lsb * blend_type.width),
+                                                      from_lsb * (long long)blend_type.width),
                                "");
 
          chans = LLVMBuildAnd(builder,
