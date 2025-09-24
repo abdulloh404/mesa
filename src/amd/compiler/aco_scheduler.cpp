@@ -744,7 +744,7 @@ schedule_SMEM(sched_ctx& ctx, Block* block, Instruction* current, int idx)
    assert(idx != 0);
    int window_size = SMEM_WINDOW_SIZE;
    int max_moves = SMEM_MAX_MOVES;
-   int16_t k = 0;
+   int k = 0;
 
    /* don't move s_memtime/s_memrealtime */
    if (current->opcode == aco_opcode::s_memtime || current->opcode == aco_opcode::s_memrealtime ||
@@ -890,7 +890,7 @@ schedule_VMEM(sched_ctx& ctx, Block* block, Instruction* current, int idx)
    int max_moves = VMEM_MAX_MOVES;
    int clause_max_grab_dist = VMEM_CLAUSE_MAX_GRAB_DIST;
    bool only_clauses = false;
-   int16_t k = 0;
+   int k = 0;
 
    /* first, check if we have instructions before current to move down */
    hazard_query indep_hq;
@@ -1040,7 +1040,7 @@ schedule_LDS(sched_ctx& ctx, Block* block, Instruction* current, int idx)
    assert(idx != 0);
    int window_size = LDS_WINDOW_SIZE;
    int max_moves = current->isLDSDIR() ? LDSDIR_MAX_MOVES : LDS_MAX_MOVES;
-   int16_t k = 0;
+   int k = 0;
 
    /* first, check if we have instructions before current to move down */
    hazard_query hq;
@@ -1118,7 +1118,7 @@ schedule_position_export(sched_ctx& ctx, Block* block, Instruction* current, int
    assert(idx != 0);
    int window_size = POS_EXP_WINDOW_SIZE / ctx.schedule_pos_export_div;
    int max_moves = POS_EXP_MAX_MOVES / ctx.schedule_pos_export_div;
-   int16_t k = 0;
+   int k = 0;
 
    DownwardsCursor cursor = ctx.mv.downwards_init(idx, true, false);
 
@@ -1172,7 +1172,7 @@ schedule_VMEM_store(sched_ctx& ctx, Block* block, Instruction* current, int idx)
 
    DownwardsCursor cursor = ctx.mv.downwards_init(idx, true, true);
 
-   for (int16_t k = 0; k < VMEM_STORE_CLAUSE_MAX_GRAB_DIST;) {
+   for (int k = 0; k < VMEM_STORE_CLAUSE_MAX_GRAB_DIST;) {
       aco_ptr<Instruction>& candidate = block->instructions[cursor.source_idx];
       if (!is_reorderable(candidate.get()))
          break;
