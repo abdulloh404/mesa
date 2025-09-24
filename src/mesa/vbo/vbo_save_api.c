@@ -767,8 +767,8 @@ compile_vertex_list(struct gl_context *ctx)
 
    /* How many bytes do we need to store the indices and the vertices */
    total_vert_count = vertex_to_index ? (max_index + 1) : idx;
-   unsigned total_bytes_needed = idx * sizeof(uint32_t) +
-                                 total_vert_count * save->vertex_size * sizeof(fi_type);
+   size_t total_bytes_needed = idx * sizeof(uint32_t) +
+                               (size_t)total_vert_count * save->vertex_size * sizeof(fi_type);
 
    const GLintptr old_offset = save->VAO[0] ?
       save->VAO[0]->BufferBinding[0].Offset + save->VAO[0]->VertexAttrib[VERT_ATTRIB_POS].RelativeOffset : 0;
@@ -846,10 +846,10 @@ compile_vertex_list(struct gl_context *ctx)
    /* Upload the vertices first (see buffer_offset) */
    _mesa_bufferobj_subdata(ctx,
                            save->current_bo_bytes_used,
-                           total_vert_count * save->vertex_size * sizeof(fi_type),
+                           (GLsizeiptr)total_vert_count * save->vertex_size * sizeof(fi_type),
                            vertex_to_index ? temp_vertices_buffer : save->vertex_store->buffer_in_ram,
                            node->cold->ib.obj);
-   save->current_bo_bytes_used += total_vert_count * save->vertex_size * sizeof(fi_type);
+   save->current_bo_bytes_used += (size_t)total_vert_count * save->vertex_size * sizeof(fi_type);
    node->cold->bo_bytes_used = save->current_bo_bytes_used;
 
   if (vertex_to_index) {

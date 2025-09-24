@@ -159,7 +159,7 @@ _mesa_image_offset( GLuint dimensions,
       /* The pixel type and format should have been error checked earlier */
       assert(format == GL_COLOR_INDEX || format == GL_STENCIL_INDEX);
 
-      bytes_per_row = alignment
+      bytes_per_row = (GLintptr)alignment
                     * DIV_ROUND_UP( comp_per_pixel*pixels_per_row, 8*alignment );
 
       bytes_per_image = bytes_per_row * rows_per_image;

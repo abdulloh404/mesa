@@ -698,7 +698,7 @@ swizzle_convert_try_memcpy(void *dst,
       if (swizzle[i] != i && swizzle[i] != MESA_FORMAT_SWIZZLE_NONE)
          return false;
 
-   memcpy(dst, src, count * num_src_channels *
+   memcpy(dst, src, (size_t)count * num_src_channels *
           _mesa_array_format_datatype_get_size(src_type));
 
    return true;

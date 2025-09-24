@@ -1240,7 +1240,7 @@ _mesa_unpack_image( GLuint dimensions,
 
    {
       GLubyte *destBuffer
-         = malloc(bytesPerRow * height * depth);
+         = malloc((size_t)bytesPerRow * height * depth);
       GLubyte *dst;
       GLint img, row;
       if (!destBuffer)
@@ -1565,7 +1565,7 @@ _mesa_unpack_color_index_to_rgba_float(struct gl_context *ctx, GLuint dims,
       return NULL;
    }
 
-   rgba = malloc(4 * count * srcDepth * sizeof(GLfloat));
+   rgba = malloc(4 * (size_t)count * srcDepth * sizeof(GLfloat));
    if (!rgba) {
       free(indexes);
       _mesa_error(ctx, GL_OUT_OF_MEMORY, "pixel unpacking");

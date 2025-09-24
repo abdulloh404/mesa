@@ -247,7 +247,8 @@ readpixels_memcpy(struct gl_context *ctx,
    struct gl_renderbuffer *rb =
          _mesa_get_read_renderbuffer_for_format(ctx, format);
    GLubyte *dst, *map;
-   int dstStride, stride, j, texelBytes, bytesPerRow;
+   int dstStride, stride, j, texelBytes;
+   size_t bytesPerRow;
 
    /* Fail if memcpy cannot be used. */
    if (!readpixels_can_use_memcpy(ctx, format, type, packing)) {
@@ -266,7 +267,7 @@ readpixels_memcpy(struct gl_context *ctx,
    }
 
    texelBytes = _mesa_get_format_bytes(rb->Format);
-   bytesPerRow = texelBytes * width;
+   bytesPerRow = (size_t)texelBytes * width;
 
    /* memcpy*/
    if (dstStride == stride && dstStride == bytesPerRow) {
@@ -533,7 +534,7 @@ read_rgba_pixels( struct gl_context *ctx,
    rgba = NULL;
    if (needs_rgba) {
       uint32_t rgba_format;
-      int rgba_stride;
+      size_t rgba_stride;
       bool need_convert;
 
       /* Convert to RGBA float or int/uint depending on the type of the src */

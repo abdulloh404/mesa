@@ -877,7 +877,7 @@ _mesa_propagate_uniforms_to_driver_storage(struct gl_uniform_storage *uni,
 	       }
 	    } else {
 	       /* Unigine Heaven benchmark gets here */
-	       memcpy(dst, src, src_vector_byte_stride * vectors * count);
+	       memcpy(dst, src, (size_t)src_vector_byte_stride * vectors * count);
 	       src += src_vector_byte_stride * vectors * count;
 	       dst += store->vector_stride * vectors * count;
 	    }

@@ -121,7 +121,7 @@ _mesa_memcpy_texture(struct gl_context *ctx,
       GLint img;
       for (img = 0; img < srcDepth; img++) {
          GLubyte *dstImage = dstSlices[img];
-         memcpy(dstImage, srcImage, bytesPerRow * srcHeight);
+         memcpy(dstImage, srcImage, (size_t)bytesPerRow * srcHeight);
          srcImage += srcImageStride;
       }
    }
@@ -785,7 +785,7 @@ texstore_rgba(TEXSTORE_PARAMS)
                               src, srcMesaFormat, srcRowStride,
                               srcWidth, srcHeight, NULL);
          src += srcHeight * srcRowStride;
-         dst += srcHeight * 4 * srcWidth * sizeof(float);
+         dst += (size_t)srcHeight * 4 * srcWidth * sizeof(float);
       }
 
       /* Apply transferOps */
@@ -1130,7 +1130,7 @@ clear_image_to_zero(GLubyte *dstMap, GLint dstRowStride,
    GLsizei y;
 
    for (y = 0; y < height; y++) {
-      memset(dstMap, 0, clearValueSize * width);
+      memset(dstMap, 0, (size_t)clearValueSize * width);
       dstMap += dstRowStride;
    }
 }
@@ -1344,7 +1344,7 @@ _mesa_store_compressed_texsubimage(struct gl_context *ctx, GLuint dims,
          /* copy rows of blocks */
          if (dstRowStride == store.TotalBytesPerRow &&
              dstRowStride == store.CopyBytesPerRow) {
-            memcpy(dstMap, src, store.CopyBytesPerRow * store.CopyRowsPerSlice);
+            memcpy(dstMap, src, (size_t)store.CopyBytesPerRow * store.CopyRowsPerSlice);
             src += store.CopyBytesPerRow * store.CopyRowsPerSlice;
          }
          else {

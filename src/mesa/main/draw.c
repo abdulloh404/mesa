@@ -799,7 +799,7 @@ _mesa_validate_MultiDrawArraysIndirect(struct gl_context *ctx,
 
    /* number of bytes of the indirect buffer which will be read */
    size = primcount
-      ? (primcount - 1) * stride + drawArraysNumParams * sizeof(GLuint)
+      ? (primcount - 1) * (size_t)stride + drawArraysNumParams * (size_t)sizeof(GLuint)
       : 0;
 
    GLenum error = valid_draw_indirect(ctx, mode, indirect, size);
@@ -827,7 +827,7 @@ _mesa_validate_MultiDrawElementsIndirect(struct gl_context *ctx,
 
    /* number of bytes of the indirect buffer which will be read */
    size = primcount
-      ? (primcount - 1) * stride + drawElementsNumParams * sizeof(GLuint)
+      ? (primcount - 1) * (size_t)stride + drawElementsNumParams * (size_t)sizeof(GLuint)
       : 0;
 
    GLenum error = valid_draw_indirect_elements(ctx, mode, type, indirect,
@@ -893,7 +893,7 @@ _mesa_validate_MultiDrawArraysIndirectCount(struct gl_context *ctx,
 
    /* number of bytes of the indirect buffer which will be read */
    size = maxdrawcount
-      ? (maxdrawcount - 1) * stride + drawArraysNumParams * sizeof(GLuint)
+      ? (maxdrawcount - 1) * (size_t)stride + drawArraysNumParams * (size_t)sizeof(GLuint)
       : 0;
 
    GLenum error = valid_draw_indirect(ctx, mode, (void *)indirect, size);
@@ -926,7 +926,7 @@ _mesa_validate_MultiDrawElementsIndirectCount(struct gl_context *ctx,
 
    /* number of bytes of the indirect buffer which will be read */
    size = maxdrawcount
-      ? (maxdrawcount - 1) * stride + drawElementsNumParams * sizeof(GLuint)
+      ? (maxdrawcount - 1) * (size_t)stride + drawElementsNumParams * (size_t)sizeof(GLuint)
       : 0;
 
    GLenum error = valid_draw_indirect_elements(ctx, mode, type,
