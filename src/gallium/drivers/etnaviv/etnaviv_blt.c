@@ -385,6 +385,9 @@ etna_blit_clear_zs_blt(struct pipe_context *pctx, struct pipe_surface *dst,
       clear_bits_depth = 0xffffff00;
       clear_bits_stencil = 0x000000ff;
       break;
+   case PIPE_FORMAT_S8_UINT:
+      clear_bits_stencil = 0x000000ff;
+      break;
    default:
       clear_bits_depth = clear_bits_stencil = 0xffffffff;
       break;
