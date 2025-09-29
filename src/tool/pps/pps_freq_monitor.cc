@@ -226,6 +226,7 @@ bool FreqMonitor::reset_counters() {
  */
 bool FreqMonitor::read_frequencies(std::vector<uint64_t>& values) {
     if (!is_ready()) {
+        PPS_LOG_ERROR("FreqMonitor not ready for reading frequencies");
         return false;
     }
 
@@ -233,11 +234,25 @@ bool FreqMonitor::read_frequencies(std::vector<uint64_t>& values) {
     values.resize(counters_.size(), 0);
 
     bool success = true;
+    size_t successful_reads = 0;
+    
     for (size_t i = 0; i < counters_.size(); ++i) {
         if (!read_counter(counters_[i], values[i])) {
+            PPS_LOG_ERROR("Failed to read frequency from counter %zu (GT%d): %s", 
+                         i, counters_[i].gt_value, counters_[i].name.c_str());
             values[i] = 0;
             success = false;
+        } else {
+            successful_reads++;
+            /* PPS_LOG("GT%d frequency: %lu Hz", counters_[i].gt_value, values[i]); */
         }
+    }
+
+    if (success) {
+        /* PPS_LOG("Successfully read frequencies from all %zu counters", counters_.size()); */
+    } else {
+        PPS_LOG_ERROR("Only %zu out of %zu frequency counters read successfully", 
+                     successful_reads, counters_.size());
     }
 
     return success;
