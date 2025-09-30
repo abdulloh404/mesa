@@ -1080,6 +1080,13 @@ generate_fs_loop(struct gallivm_state *gallivm,
    } else {
       system_values.sample_mask_in = sample_mask_in;
    }
+
+   /*
+    * A FragmentCoverageMask is a SampleMask just before being
+    * reduced to a single bit for per-sample execution.
+    */
+   system_values.fragment_coverage_mask_in = system_values.sample_mask_in;
+
    if (key->multisample && key->min_samples > 1) {
       lp_build_for_loop_begin(&sample_loop_state, gallivm,
                               lp_build_const_int32(gallivm, 0),

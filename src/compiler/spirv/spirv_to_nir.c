@@ -49,6 +49,7 @@ static const struct spirv_capabilities implemented_capabilities = {
    .BFloat16TypeKHR = true,
    .BitInstructions = true,
    .ClipDistance = true,
+   .FragmentCoverageMESA = true,
    .ComputeDerivativeGroupLinearKHR = true,
    .ComputeDerivativeGroupQuadsKHR = true,
    .ConstantDataKHR = true,

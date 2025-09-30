@@ -2593,6 +2593,8 @@ nir_intrinsic_from_system_value(gl_system_value val)
       return nir_intrinsic_load_color0_amd;
    case SYSTEM_VALUE_COLOR1_AMD:
       return nir_intrinsic_load_color1_amd;
+   case SYSTEM_VALUE_FRAGMENT_COVERAGE_MASK_IN_MESA:
+      return nir_intrinsic_load_fragment_coverage_mask_in;
    default:
       return nir_num_intrinsics;
    }
@@ -2787,6 +2789,8 @@ nir_system_value_from_intrinsic(nir_intrinsic_op intrin)
       return SYSTEM_VALUE_COLOR0_AMD;
    case nir_intrinsic_load_color1_amd:
       return SYSTEM_VALUE_COLOR1_AMD;
+   case nir_intrinsic_load_fragment_coverage_mask_in:
+      return SYSTEM_VALUE_FRAGMENT_COVERAGE_MASK_IN_MESA;
    default:
       return SYSTEM_VALUE_MAX;
    }

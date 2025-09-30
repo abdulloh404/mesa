@@ -187,6 +187,7 @@ lower_system_value_instr(nir_builder *b, nir_instr *instr, void *_state)
          case SYSTEM_VALUE_RAY_WORLD_TO_OBJECT:
          case SYSTEM_VALUE_MESH_VIEW_INDICES:
          case SYSTEM_VALUE_RAY_TRIANGLE_VERTEX_POSITIONS:
+         case SYSTEM_VALUE_FRAGMENT_COVERAGE_MASK_IN_MESA:
             /* These are all single-element arrays in our implementation, and
              * the sysval load below just drops the 0 array index.
              */

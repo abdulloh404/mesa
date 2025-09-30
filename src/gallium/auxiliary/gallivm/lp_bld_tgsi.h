@@ -187,6 +187,7 @@ struct lp_bld_tgsi_system_values {
    LLVMValueRef view_index;
    LLVMValueRef subgroup_id;
    LLVMValueRef num_subgroups;
+   LLVMValueRef fragment_coverage_mask_in;
 };
 
 

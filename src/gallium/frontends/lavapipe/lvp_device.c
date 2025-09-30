@@ -319,6 +319,7 @@ static const struct vk_device_extension_table lvp_device_extensions_supported = 
    .GOOGLE_decorate_string                = true,
    .GOOGLE_hlsl_functionality1            = true,
    .GOOGLE_user_type                      = true,
+   .MESA_fragment_coverage_mask           = true,
    .NV_cooperative_matrix2                = true,
 };
 

@@ -1963,6 +1963,9 @@ static void emit_sysval_intrin(struct lp_build_nir_soa_context *bld,
    case nir_intrinsic_load_num_subgroups:
       result[0] = bld->system_values.num_subgroups;
       break;
+   case nir_intrinsic_load_fragment_coverage_mask_in:
+      result[0] = bld->system_values.fragment_coverage_mask_in;
+      break;
    }
 }
 
@@ -5069,6 +5072,7 @@ visit_intrinsic(struct lp_build_nir_soa_context *bld,
    case nir_intrinsic_load_subgroup_invocation:
    case nir_intrinsic_load_subgroup_id:
    case nir_intrinsic_load_num_subgroups:
+   case nir_intrinsic_load_fragment_coverage_mask_in:
       emit_sysval_intrin(bld, instr, result);
       break;
    case nir_intrinsic_load_helper_invocation:
