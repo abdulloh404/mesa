@@ -421,43 +421,63 @@ ac_build_gfx10_fmask_descriptor(const enum amd_gfx_level gfx_level, const struct
 #undef FMASK
 
    desc[0] = (va >> 8) | surf->fmask_tile_swizzle;
-   desc[1] = S_00A004_BASE_ADDRESS_HI(va >> 40) |
-             S_00A004_FORMAT_GFX10(format) |
-             S_00A004_WIDTH_LO(state->width - 1);
-   desc[2] = S_00A008_WIDTH_HI((state->width - 1) >> 2) |
-             S_00A008_HEIGHT_GFX10(state->height - 1) |
-             S_00A008_RESOURCE_LEVEL(1);
-   desc[3] = S_00A00C_DST_SEL_X_GFX10(V_008F1C_SQ_SEL_X) |
-             S_00A00C_DST_SEL_Y_GFX10(state->fmask_as_integer ? V_008F1C_SQ_SEL_Y : V_008F1C_SQ_SEL_X) |
-             S_00A00C_DST_SEL_Z_GFX10(V_008F1C_SQ_SEL_X) |
-             S_00A00C_DST_SEL_W_GFX10(V_008F1C_SQ_SEL_X) |
-             S_00A00C_SW_MODE(surf->u.gfx9.color.fmask_swizzle_mode) |
-             S_00A00C_TYPE(state->type);
-   desc[4] = S_00A010_DEPTH_GFX10(state->last_layer) | S_00A010_BASE_ARRAY(state->first_layer);
-   desc[5] = 0;
-   desc[6] = S_00A018_META_PIPE_ALIGNED(1) |
-             S_00A018_LLC_NOALLOC(gfx_level == GFX10_3 && state->gfx103_mall_non_temporal ? 0x3 : 0);
-   desc[7] = 0;
 
-   if (state->tc_compat_cmask) {
-      uint64_t cmask_va = state->va + surf->cmask_offset;
+   if (gfx_level >= GFX13) {
+      desc[1] = S_00A004_BASE_ADDRESS_HI(va >> 40) |
+                S_00A004_FORMAT_GFX13(format);
+      desc[2] = S_00A008_WIDTH(state->width - 1) |
+                S_00A008_HEIGHT_GFX13(state->height - 1);
+      desc[3] = S_00A00C_DST_SEL_X_GFX13(V_008F1C_SQ_SEL_X) |
+                S_00A00C_DST_SEL_Y_GFX13(state->fmask_as_integer ? V_008F1C_SQ_SEL_Y : V_008F1C_SQ_SEL_X) |
+                S_00A00C_DST_SEL_Z_GFX13(V_008F1C_SQ_SEL_X) |
+                S_00A00C_DST_SEL_W_GFX13(V_008F1C_SQ_SEL_X) |
+                S_00A00C_SW_MODE(gfx13_hw_swizzle_mode[surf->u.gfx9.color.fmask_swizzle_mode]) |
+                S_00A00C_TYPE(state->type);
+      desc[4] = S_00A010_DEPTH_GFX12(state->last_layer) | S_00A010_BASE_ARRAY(state->first_layer);
+      desc[5] = 0;
+      desc[6] = S_00A018_MAX_UNCOMPRESSED_BLOCK_SIZE(1 /* 256B */) |
+                S_00A018_MAX_COMPRESSED_BLOCK_SIZE(surf->u.gfx9.color.dcc.max_compressed_block_size) |
+                S_00A018_COMPRESSION_EN(1);
+      desc[7] = 0;
+   } else {
+      desc[1] = S_00A004_BASE_ADDRESS_HI(va >> 40) |
+                S_00A004_FORMAT_GFX10(format) |
+                S_00A004_WIDTH_LO(state->width - 1);
+      desc[2] = S_00A008_WIDTH_HI((state->width - 1) >> 2) |
+                S_00A008_HEIGHT_GFX10(state->height - 1) |
+                S_00A008_RESOURCE_LEVEL(1);
+      desc[3] = S_00A00C_DST_SEL_X_GFX10(V_008F1C_SQ_SEL_X) |
+                S_00A00C_DST_SEL_Y_GFX10(state->fmask_as_integer ? V_008F1C_SQ_SEL_Y : V_008F1C_SQ_SEL_X) |
+                S_00A00C_DST_SEL_Z_GFX10(V_008F1C_SQ_SEL_X) |
+                S_00A00C_DST_SEL_W_GFX10(V_008F1C_SQ_SEL_X) |
+                S_00A00C_SW_MODE(surf->u.gfx9.color.fmask_swizzle_mode) |
+                S_00A00C_TYPE(state->type);
+      desc[4] = S_00A010_DEPTH_GFX10(state->last_layer) | S_00A010_BASE_ARRAY(state->first_layer);
+      desc[5] = 0;
+      desc[6] = S_00A018_META_PIPE_ALIGNED(1) |
+                S_00A018_LLC_NOALLOC(gfx_level == GFX10_3 && state->gfx103_mall_non_temporal ? 0x3 : 0);
+      desc[7] = 0;
 
-      /* fmask_as_integer changes the format to non-FMASK, which changes the meaning of the metadata
-       * address from CMASK to DCC or HTILE, depending on tiling (Z tiling means it's HTILE, else
-       * it's DCC).
-       */
-      assert(!state->fmask_as_integer);
+      if (state->tc_compat_cmask) {
+         uint64_t cmask_va = state->va + surf->cmask_offset;
 
-      desc[6] |= S_00A018_COMPRESSION_EN(1);
-      desc[6] |= S_00A018_META_DATA_ADDRESS_LO(cmask_va >> 8);
-      desc[7] |= cmask_va >> 16;
+         /* fmask_as_integer changes the format to non-FMASK, which changes the meaning of the metadata
+          * address from CMASK to DCC or HTILE, depending on tiling (Z tiling means it's HTILE, else
+          * it's DCC).
+          */
+         assert(!state->fmask_as_integer);
+
+         desc[6] |= S_00A018_COMPRESSION_EN(1);
+         desc[6] |= S_00A018_META_DATA_ADDRESS_LO(cmask_va >> 8);
+         desc[7] |= cmask_va >> 16;
+      }
    }
 }
 
 void
 ac_build_fmask_descriptor(const enum amd_gfx_level gfx_level, const struct ac_fmask_state *state, uint32_t desc[8])
 {
-   assert(gfx_level < GFX11);
+   assert(gfx_level < GFX11 || gfx_level >= GFX13);
 
    if (gfx_level >= GFX10) {
       ac_build_gfx10_fmask_descriptor(gfx_level, state, desc);
