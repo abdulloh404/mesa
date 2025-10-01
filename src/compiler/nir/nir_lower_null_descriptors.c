@@ -8,12 +8,17 @@
 
 #include "compiler/nir/nir.h"
 #include "compiler/nir/nir_builder.h"
-#include "pco_internal.h"
 
-static nir_def *get_is_null(nir_builder *b,
-                            nir_instr *instr,
-                            nir_def **def,
-                            pco_nir_lower_null_descriptor_options options)
+/* This pass provides a primitive implementation of VK_EXT_robustness2's
+ * nullDescriptor feature for hardware that lacks native support for it, by
+ * wrapping the selected descriptor access in control flow.
+ */
+
+static nir_def *
+get_is_null(nir_builder *b,
+            nir_instr *instr,
+            nir_def **def,
+            nir_lower_null_descriptor_options options)
 {
    bool is_deref = false;
    *def = NULL;
@@ -28,7 +33,7 @@ static nir_def *get_is_null(nir_builder *b,
       case nir_intrinsic_image_deref_store:
       case nir_intrinsic_image_deref_atomic:
       case nir_intrinsic_image_deref_atomic_swap:
-         if (!(options & pco_nir_lower_null_descriptor_image))
+         if (!(options & nir_lower_null_descriptor_image))
             return NULL;
 
          is_deref = true;
@@ -43,14 +48,14 @@ static nir_def *get_is_null(nir_builder *b,
       case nir_intrinsic_global_atomic_swap_2x32:
       case nir_intrinsic_store_global:
       case nir_intrinsic_store_global_2x32:
-         if (!(options & pco_nir_lower_null_descriptor_global))
+         if (!(options & nir_lower_null_descriptor_global))
             return NULL;
 
          break;
 
       case nir_intrinsic_get_ubo_size:
       case nir_intrinsic_load_ubo:
-         if (!(options & pco_nir_lower_null_descriptor_ubo))
+         if (!(options & nir_lower_null_descriptor_ubo))
             return NULL;
 
          break;
@@ -60,7 +65,7 @@ static nir_def *get_is_null(nir_builder *b,
       case nir_intrinsic_ssbo_atomic:
       case nir_intrinsic_ssbo_atomic_swap:
       case nir_intrinsic_store_ssbo:
-         if (!(options & pco_nir_lower_null_descriptor_ssbo))
+         if (!(options & nir_lower_null_descriptor_ssbo))
             return NULL;
 
          break;
@@ -80,7 +85,7 @@ static nir_def *get_is_null(nir_builder *b,
    }
 
    if (instr->type == nir_instr_type_tex) {
-      if (!(options & pco_nir_lower_null_descriptor_texture))
+      if (!(options & nir_lower_null_descriptor_texture))
          return NULL;
 
       nir_tex_instr *tex = nir_instr_as_tex(instr);
@@ -95,9 +100,10 @@ static nir_def *get_is_null(nir_builder *b,
    return NULL;
 }
 
-static bool lower(nir_builder *b, nir_instr *instr, void *data)
+static bool
+lower(nir_builder *b, nir_instr *instr, void *data)
 {
-   pco_nir_lower_null_descriptor_options *options = data;
+   nir_lower_null_descriptor_options *options = data;
    b->cursor = nir_before_instr(instr);
 
    nir_def *def;
@@ -134,9 +140,10 @@ static bool lower(nir_builder *b, nir_instr *instr, void *data)
    return true;
 }
 
-bool pco_nir_lower_null_descriptors(
+bool
+nir_lower_null_descriptors(
    nir_shader *shader,
-   pco_nir_lower_null_descriptor_options options)
+   nir_lower_null_descriptor_options options)
 {
    return nir_shader_instructions_pass(shader,
                                        lower,
