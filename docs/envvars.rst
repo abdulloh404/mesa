@@ -2444,6 +2444,29 @@ IR3 shader debug environment variables
 Other Gallium drivers have their own environment variables. These may
 change frequently so the source code should be consulted for details.
 
+NoCL driver environment variables
+---------------------------------
+
+.. envvar:: NOCL_DEBUG
+
+   Debug flags for the NoCL driver.
+
+.. envvar:: NOCL_API_TARGET
+
+   Assumes a lower CUDA Driver version is used than what's loaded at runtime.
+   Useful to ensure that code runs on older Driver versions. For development
+   only.
+
+.. envvar:: NOCL_PTX_VERSION
+
+   Overrides the PTX target version with the specified value. Can be used to
+   ensure code compiles successfully on various CUDA versions. For development
+   only. Specified without the dot.
+
+.. envvar:: NOCL_SM_TARGET
+
+   Overrides the PTX target SM level with the specified value. Can be used to
+   ensure code compiles successfully on various GPUs. For development only.
 
 Vulkan loader environment variables
 -----------------------------------

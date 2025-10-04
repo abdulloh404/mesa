@@ -215,6 +215,11 @@ pipe_loader_sw_probe_wrapped(struct pipe_loader_device **dev,
 int
 pipe_loader_drm_probe(struct pipe_loader_device **devs, int ndev);
 
+#ifdef HAVE_NOCL
+int
+pipe_loader_cuda_probe(struct pipe_loader_device **devs, int ndev);
+#endif
+
 /**
  * Get a list of known DRM accel devices.
  *

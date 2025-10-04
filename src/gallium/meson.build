@@ -209,6 +209,12 @@ if with_gallium_d3d12
 else
   driver_d3d12 = declare_dependency()
 endif
+if with_gallium_nocl
+  subdir('winsys/nocl')
+  subdir('drivers/nocl')
+else
+  driver_nocl = declare_dependency()
+endif
 if with_gallium_rusticl
   subdir('frontends/rusticl')
   subdir('targets/rusticl')

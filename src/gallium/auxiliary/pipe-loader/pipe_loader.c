@@ -45,6 +45,9 @@ static int (*backends[])(struct pipe_loader_device **, int) = {
 #ifdef HAVE_LIBDRM
    &pipe_loader_drm_probe,
 #endif
+#ifdef HAVE_NOCL
+   &pipe_loader_cuda_probe,
+#endif
    &pipe_loader_sw_probe
 };
 
