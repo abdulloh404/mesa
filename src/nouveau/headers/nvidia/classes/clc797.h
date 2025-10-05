@@ -1596,6 +1596,44 @@
 #define NVC797_SET_BACK_STENCIL_FUNC_MASK                                                                  0x0f5c
 #define NVC797_SET_BACK_STENCIL_FUNC_MASK_V                                                                   7:0
 
+#define NVC797_SET_TILED_CACHE_CONTROL                                                                     0x0f60
+#define NVC797_SET_TILED_CACHE_CONTROL_ENABLE                                                                 0:0
+#define NVC797_SET_TILED_CACHE_CONTROL_ENABLE_FALSE                                                    0x00000000
+#define NVC797_SET_TILED_CACHE_CONTROL_ENABLE_TRUE                                                     0x00000001
+
+#define NVC797_SET_TILED_CACHE_TILE_SIZE                                                                   0x0f64
+#define NVC797_SET_TILED_CACHE_TILE_SIZE_WIDTH                                                               15:0
+#define NVC797_SET_TILED_CACHE_TILE_SIZE_HEIGHT                                                             31:16
+
+#define NVC797_SET_TILED_CACHE_UNK0                                                                        0x0f68
+#define NVC797_SET_TILED_CACHE_UNK0_V                                                                        31:0
+
+#define NVC797_SET_TILED_CACHE_UNK1                                                                        0x0f6c
+#define NVC797_SET_TILED_CACHE_UNK1_V                                                                        31:0
+
+#define NVC797_SET_TILED_CACHE_UNK2                                                                        0x0f70
+#define NVC797_SET_TILED_CACHE_UNK2_V                                                                        31:0
+
+#define NVC797_TILED_CACHE_INVALIDATE_TEXTURE_DATA_CACHE                                                   0x0f74
+#define NVC797_TILED_CACHE_INVALIDATE_TEXTURE_DATA_CACHE_LINES                                                0:0
+#define NVC797_TILED_CACHE_INVALIDATE_TEXTURE_DATA_CACHE_LINES_ALL                                     0x00000000
+#define NVC797_TILED_CACHE_INVALIDATE_TEXTURE_DATA_CACHE_LINES_ONE                                     0x00000001
+#define NVC797_TILED_CACHE_INVALIDATE_TEXTURE_DATA_CACHE_TAG                                                 25:4
+
+#define NVC797_TILED_CACHE_DISCARD_SURFACE                                                                 0x0f78
+#define NVC797_TILED_CACHE_DISCARD_SURFACE_TYPE                                                               1:0
+#define NVC797_TILED_CACHE_DISCARD_SURFACE_TYPE_COLOR                                                           0
+#define NVC797_TILED_CACHE_DISCARD_SURFACE_TYPE_ZS                                                              1
+#define NVC797_TILED_CACHE_DISCARD_SURFACE_RT_ARRAY_INDEX                                                    19:4
+
+#define NVC797_TILED_CACHE_BARRIER                                                                         0x0f7c
+#define NVC797_TILED_CACHE_BARRIER_V                                                                         31:0
+
+#define NVC797_TILED_CACHE_FLUSH                                                                           0x0f80
+#define NVC797_TILED_CACHE_FLUSH_MODE                                                                         1:0
+#define NVC797_TILED_CACHE_FLUSH_MODE_ALL                                                              0x00000000
+#define NVC797_TILED_CACHE_FLUSH_MODE_NO_TILING                                                        0x00000001
+
 #define NVC797_SET_VERTEX_STREAM_SUBSTITUTE_A                                                              0x0f84
 #define NVC797_SET_VERTEX_STREAM_SUBSTITUTE_A_ADDRESS_UPPER                                                   7:0
 
@@ -1921,6 +1959,9 @@
 
 #define NVC797_SET_RESERVED_SW_METHOD15                                                                    0x1104
 #define NVC797_SET_RESERVED_SW_METHOD15_V                                                                    31:0
+
+#define NVC797_SET_TILED_CACHE_UNK3                                                                        0x1108
+#define NVC797_SET_TILED_CACHE_UNK3_V                                                                        31:0
 
 #define NVC797_NO_OPERATION_DATA_HI                                                                        0x110c
 #define NVC797_NO_OPERATION_DATA_HI_V                                                                        31:0
