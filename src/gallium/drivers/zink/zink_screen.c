@@ -1233,6 +1233,8 @@ zink_init_screen_caps(struct zink_screen *screen)
       caps->shader_subgroup_supported_features = screen->info.subgroup.supportedOperations & BITFIELD_MASK(PIPE_SHADER_SUBGROUP_NUM_FEATURES);
       caps->shader_subgroup_quad_all_stages = screen->info.subgroup.quadOperationsInAllStages;
    }
+
+   caps->threaded_context_compatible = true;
 }
 
 static VkSampleCountFlagBits

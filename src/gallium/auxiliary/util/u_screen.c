@@ -189,6 +189,8 @@ u_init_pipe_screen_caps(struct pipe_screen *pscreen, int accel)
    caps->max_vma = 0;
 
    caps->max_label_length = 256;
+
+   caps->threaded_context_compatible = false;
 }
 
 uint64_t u_default_get_timestamp(UNUSED struct pipe_screen *screen)
