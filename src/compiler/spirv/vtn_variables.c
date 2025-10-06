@@ -185,28 +185,19 @@ vtn_access_chain_create(struct vtn_builder *b, unsigned length)
 
 static bool
 vtn_mode_is_cross_invocation(struct vtn_builder *b,
-                             enum vtn_variable_mode mode)
+                             enum vtn_ptr_mode mode)
 {
    /* TODO: add TCS here once nir_remove_unused_io_vars() can handle vector indexing. */
    bool cross_invocation_outputs = b->shader->info.stage == MESA_SHADER_MESH;
-   return mode == vtn_variable_mode_ssbo ||
-          mode == vtn_variable_mode_ubo ||
-          mode == vtn_variable_mode_phys_ssbo ||
-          mode == vtn_variable_mode_push_constant ||
-          mode == vtn_variable_mode_workgroup ||
-          mode == vtn_variable_mode_cross_workgroup ||
-          mode == vtn_variable_mode_node_payload ||
-          (cross_invocation_outputs && mode == vtn_variable_mode_output) ||
-          (b->shader->info.stage == MESA_SHADER_TASK && mode == vtn_variable_mode_task_payload);
-}
-
-static bool
-vtn_pointer_is_external_block(struct vtn_builder *b,
-                              struct vtn_pointer *ptr)
-{
-   return ptr->mode == vtn_variable_mode_ssbo ||
-          ptr->mode == vtn_variable_mode_ubo ||
-          ptr->mode == vtn_variable_mode_phys_ssbo;
+   return mode == vtn_ptr_mode_ssbo ||
+          mode == vtn_ptr_mode_ubo ||
+          mode == vtn_ptr_mode_phys_ssbo ||
+          mode == vtn_ptr_mode_push_constant ||
+          mode == vtn_ptr_mode_workgroup ||
+          mode == vtn_ptr_mode_cross_workgroup ||
+          mode == vtn_ptr_mode_node_payload ||
+          (cross_invocation_outputs && mode == vtn_ptr_mode_output) ||
+          (b->shader->info.stage == MESA_SHADER_TASK && mode == vtn_ptr_mode_task_payload);
 }
 
 static nir_def *
@@ -222,98 +213,6 @@ vtn_access_link_as_ssa(struct vtn_builder *b, struct vtn_access_link link,
          ssa = nir_i2iN(&b->nb, ssa, bit_size);
       return nir_imul_imm(&b->nb, ssa, stride);
    }
-}
-
-static VkDescriptorType
-vk_desc_type_for_mode(struct vtn_builder *b, enum vtn_variable_mode mode)
-{
-   switch (mode) {
-   case vtn_variable_mode_ubo:
-      return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-   case vtn_variable_mode_ssbo:
-      return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-   case vtn_variable_mode_accel_struct:
-      return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
-   default:
-      vtn_fail("Invalid mode for vulkan_resource_index");
-   }
-}
-
-static nir_def *
-vtn_variable_resource_index(struct vtn_builder *b, struct vtn_variable *var,
-                            nir_def *desc_array_index)
-{
-   vtn_assert(b->options->environment == NIR_SPIRV_VULKAN);
-
-   if (!desc_array_index)
-      desc_array_index = nir_imm_int(&b->nb, 0);
-
-   if (b->vars_used_indirectly) {
-      vtn_assert(var->var);
-      _mesa_set_add(b->vars_used_indirectly, var->var);
-   }
-
-   nir_intrinsic_instr *instr =
-      nir_intrinsic_instr_create(b->nb.shader,
-                                 nir_intrinsic_vulkan_resource_index);
-   instr->src[0] = nir_src_for_ssa(desc_array_index);
-   nir_intrinsic_set_desc_set(instr, var->descriptor_set);
-   nir_intrinsic_set_binding(instr, var->binding);
-   nir_intrinsic_set_desc_type(instr, vk_desc_type_for_mode(b, var->mode));
-
-   nir_address_format addr_format = vtn_mode_to_address_format(b, var->mode);
-   nir_def_init(&instr->instr, &instr->def,
-                nir_address_format_num_components(addr_format),
-                nir_address_format_bit_size(addr_format));
-   instr->num_components = instr->def.num_components;
-   nir_builder_instr_insert(&b->nb, &instr->instr);
-
-   return &instr->def;
-}
-
-static nir_def *
-vtn_resource_reindex(struct vtn_builder *b, enum vtn_variable_mode mode,
-                     nir_def *base_index, nir_def *offset_index)
-{
-   vtn_assert(b->options->environment == NIR_SPIRV_VULKAN);
-
-   nir_intrinsic_instr *instr =
-      nir_intrinsic_instr_create(b->nb.shader,
-                                 nir_intrinsic_vulkan_resource_reindex);
-   instr->src[0] = nir_src_for_ssa(base_index);
-   instr->src[1] = nir_src_for_ssa(offset_index);
-   nir_intrinsic_set_desc_type(instr, vk_desc_type_for_mode(b, mode));
-
-   nir_address_format addr_format = vtn_mode_to_address_format(b, mode);
-   nir_def_init(&instr->instr, &instr->def,
-                nir_address_format_num_components(addr_format),
-                nir_address_format_bit_size(addr_format));
-   instr->num_components = instr->def.num_components;
-   nir_builder_instr_insert(&b->nb, &instr->instr);
-
-   return &instr->def;
-}
-
-static nir_def *
-vtn_descriptor_load(struct vtn_builder *b, enum vtn_variable_mode mode,
-                    nir_def *desc_index)
-{
-   vtn_assert(b->options->environment == NIR_SPIRV_VULKAN);
-
-   nir_intrinsic_instr *desc_load =
-      nir_intrinsic_instr_create(b->nb.shader,
-                                 nir_intrinsic_load_vulkan_descriptor);
-   desc_load->src[0] = nir_src_for_ssa(desc_index);
-   nir_intrinsic_set_desc_type(desc_load, vk_desc_type_for_mode(b, mode));
-
-   nir_address_format addr_format = vtn_mode_to_address_format(b, mode);
-   nir_def_init(&desc_load->instr, &desc_load->def,
-                nir_address_format_num_components(addr_format),
-                nir_address_format_bit_size(addr_format));
-   desc_load->num_components = desc_load->def.num_components;
-   nir_builder_instr_insert(&b->nb, &desc_load->instr);
-
-   return &desc_load->def;
 }
 
 static struct vtn_type *
@@ -335,143 +234,98 @@ vtn_create_internal_pointer_type(struct vtn_builder *b,
    return t;
 }
 
+static nir_deref_instr *
+vtn_load_buffer_ptr(struct vtn_builder *b,
+                    const SpvStorageClass storage_class,
+                    struct vtn_type *block_type,
+                    nir_deref_instr *deref,
+                    enum gl_access_qualifier access,
+                    enum vtn_ptr_mode *ptr_mode)
+{
+   vtn_assert(*ptr_mode == vtn_ptr_mode_descriptor);
+   vtn_assert(block_type->base_type == vtn_base_type_struct);
+
+   if (storage_class == SpvStorageClassUniform) {
+      if (block_type->block)
+         *ptr_mode = vtn_ptr_mode_ubo;
+      else if (block_type->buffer_block)
+         *ptr_mode = vtn_ptr_mode_ssbo;
+      else
+         vtn_fail("Not a block type");
+   } else if (storage_class == SpvStorageClassStorageBuffer) {
+      vtn_assert(block_type->block || block_type->buffer_block);
+      *ptr_mode = vtn_ptr_mode_ssbo;
+   } else {
+      vtn_fail("Not a block type");
+   }
+
+   VkDescriptorType desc_type;
+   unsigned min_align;
+   if (*ptr_mode == vtn_ptr_mode_ubo) {
+      desc_type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+      min_align = b->options->min_ubo_alignment;
+   } else if (*ptr_mode == vtn_ptr_mode_ssbo) {
+      desc_type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+      min_align = b->options->min_ssbo_alignment;
+   } else {
+      UNREACHABLE("Invalid resulting pointer mode");
+   }
+
+   nir_address_format addr_format = vtn_mode_to_address_format(b, *ptr_mode);
+   unsigned num_components = nir_address_format_num_components(addr_format);
+   unsigned bit_size = nir_address_format_bit_size(addr_format);
+
+   nir_def *ptr = nir_load_buffer_ptr_deref(&b->nb, num_components, bit_size,
+                                            &deref->def,
+                                            .access = access,
+                                            .desc_type = desc_type);
+
+   const nir_variable_mode nir_mode = vtn_to_nir_variable_mode(b, *ptr_mode);
+   const struct glsl_type *nir_type =
+      vtn_type_get_nir_type(b, block_type, *ptr_mode);
+
+   return nir_build_deref_cast_with_alignment(&b->nb, ptr,
+                                              nir_mode, nir_type,
+                                              0, min_align, 0);
+}
+
 static struct vtn_pointer *
 vtn_pointer_dereference(struct vtn_builder *b,
                         struct vtn_pointer *base,
                         struct vtn_access_chain *deref_chain)
 {
    struct vtn_type *type = base->type->pointed;
+   const SpvStorageClass storage_class = base->type->storage_class;
+   enum vtn_ptr_mode mode = base->mode;
    enum gl_access_qualifier access = base->access | deref_chain->access;
    unsigned idx = 0;
 
    nir_deref_instr *tail;
    if (base->deref) {
       tail = base->deref;
-   } else if (b->options->environment == NIR_SPIRV_VULKAN &&
-              (vtn_pointer_is_external_block(b, base) ||
-               base->mode == vtn_variable_mode_accel_struct)) {
-      nir_def *desc_index = base->desc_index;
-
-      /* We dereferencing an external block pointer.  Correctness of this
-       * operation relies on one particular line in the SPIR-V spec, section
-       * entitled "Validation Rules for Shader Capabilities":
-       *
-       *    "Block and BufferBlock decorations cannot decorate a structure
-       *    type that is nested at any level inside another structure type
-       *    decorated with Block or BufferBlock."
-       *
-       * This means that we can detect the point where we cross over from
-       * descriptor indexing to buffer indexing by looking for the block
-       * decorated struct type.  Anything before the block decorated struct
-       * type is a descriptor indexing operation and anything after the block
-       * decorated struct is a buffer offset operation.
-       */
-
-      /* Figure out the descriptor array index if any
-       *
-       * Some of the Vulkan CTS tests with hand-rolled SPIR-V have been known
-       * to forget the Block or BufferBlock decoration from time to time.
-       * It's more robust if we check for both !desc_index and for the type
-       * to contain a block.  This way there's a decent chance that arrays of
-       * UBOs/SSBOs will work correctly even if variable pointers are
-       * completley toast.
-       */
-      nir_def *desc_arr_idx = NULL;
-      if (!desc_index || vtn_type_contains_block(b, type) ||
-          base->mode == vtn_variable_mode_accel_struct) {
-         /* If our type contains a block, then we're still outside the block
-          * and we need to process enough levels of dereferences to get inside
-          * of it.  Same applies to acceleration structures.
-          */
-
-         /* This should be prevented higher up by OpAccessChain */
-         vtn_assert(!deref_chain->ptr_as_array);
-
-         for (; idx < deref_chain->length; idx++) {
-            if (type->base_type != vtn_base_type_array) {
-               vtn_assert(type->base_type == vtn_base_type_struct);
-               break;
-            }
-
-            unsigned aoa_size = glsl_get_aoa_size(type->array_element->type);
-            nir_def *arr_offset =
-               vtn_access_link_as_ssa(b, deref_chain->link[idx],
-                                      MAX2(aoa_size, 1), 32);
-            if (desc_arr_idx)
-               desc_arr_idx = nir_iadd(&b->nb, desc_arr_idx, arr_offset);
-            else
-               desc_arr_idx = arr_offset;
-
-            type = type->array_element;
-            access |= type->access;
-         }
-      }
-
-      if (!desc_index) {
-         vtn_assert(base->var && base->type->pointed);
-         desc_index = vtn_variable_resource_index(b, base->var, desc_arr_idx);
-      } else if (desc_arr_idx) {
-         desc_index = vtn_resource_reindex(b, base->mode,
-                                           desc_index, desc_arr_idx);
-      }
-
-      /* For acceleration structures, this is the end of the line.  We leave
-       * them as a desc_index pointer and do the descriptor load when we see
-       * the OpLoad on the acceleration structure pointer.
-       *
-       * If we got here and we are still a block array then we also need to
-       * return a desc_index pointer.  We leave loading the descriptor to some
-       * later access chain when it hits the block type.
-       */
-      if (base->mode == vtn_variable_mode_accel_struct ||
-          vtn_type_is_block_array(b, type)) {
-         /* This has to be the end of the access chain */
-         vtn_assert(idx == deref_chain->length);
-
-         struct vtn_pointer *ptr = vtn_zalloc(b, struct vtn_pointer);
-         ptr->type = vtn_create_internal_pointer_type(b, base->type, type);
-         ptr->mode = base->mode;
-         ptr->desc_index = desc_index;
-         ptr->access = access;
-         return ptr;
-      }
-
-      /* For block types, we just hit the end of the array of blocks and we
-       * can go ahead and load the descriptor and cast it to a deref.
-       */
-      nir_def *desc = vtn_descriptor_load(b, base->mode, desc_index);
-
-      assert(base->mode == vtn_variable_mode_ssbo ||
-             base->mode == vtn_variable_mode_ubo);
-      nir_variable_mode nir_mode =
-         base->mode == vtn_variable_mode_ssbo ? nir_var_mem_ssbo : nir_var_mem_ubo;
-      const uint32_t align = base->mode == vtn_variable_mode_ssbo ?
-         b->options->min_ssbo_alignment : b->options->min_ubo_alignment;
-
-      tail = nir_build_deref_cast(&b->nb, desc, nir_mode,
-                                  vtn_type_get_nir_type(b, type, base->mode),
-                                  base->type->stride);
-      tail->cast.align_mul = align;
-      tail->cast.align_offset = 0;
-
-   } else if (base->mode == vtn_variable_mode_shader_record) {
+   } else if (base->mode == vtn_ptr_mode_shader_record) {
       /* For ShaderRecordBufferKHR variables, we don't have a nir_variable.
        * It's just a fancy handle around a pointer to the shader record for
        * the current shader.
        */
       tail = nir_build_deref_cast(&b->nb, nir_load_shader_record_ptr(&b->nb),
                                   nir_var_mem_constant,
-                                  vtn_type_get_nir_type(b, base->type->pointed,
-                                                           base->mode),
+                                  vtn_type_get_nir_type(b, type, base->mode),
                                   0 /* ptr_as_array stride */);
    } else {
-      assert(base->var && base->var->var);
+      vtn_assert(base->var && base->var->var);
       tail = nir_build_deref_var(&b->nb, base->var->var);
-      if (base->type && base->type->type) {
-         tail->def.num_components =
-            glsl_get_vector_elements(base->type->type);
-         tail->def.bit_size = glsl_get_bit_size(base->type->type);
-      }
+      tail->def.num_components =
+         glsl_get_vector_elements(base->type->type);
+      tail->def.bit_size = glsl_get_bit_size(base->type->type);
+
+      if (mode == vtn_ptr_mode_descriptor && vtn_type_is_block(b, type))
+         tail = vtn_load_buffer_ptr(b, storage_class, type, tail, access, &mode);
+
+      /* The variable's and the pointer's vtn_ptr_mode might mismatch but
+       * they must match by the time we get here.
+       */
+      assert(mode == vtn_get_pointer_mode(b, storage_class, type));
    }
 
    if (idx == 0 && deref_chain->ptr_as_array) {
@@ -494,6 +348,11 @@ vtn_pointer_dereference(struct vtn_builder *b,
          tail = nir_build_deref_struct(&b->nb, tail, field);
          type = type->members[field];
       } else {
+         /* We only care about ACCESS_NON_UNIFORM for arrays of descriptors */
+         if (deref_chain->link[idx].non_uniform &&
+             vtn_type_contains_descriptor(b, storage_class, type))
+            access |= ACCESS_NON_UNIFORM;
+
          nir_def *arr_index =
             vtn_access_link_as_ssa(b, deref_chain->link[idx], 1,
                                    tail->def.bit_size);
@@ -506,20 +365,59 @@ vtn_pointer_dereference(struct vtn_builder *b,
             type = type->array_element;
          }
          tail = nir_build_deref_array(&b->nb, tail, arr_index);
+         tail->arr.in_bounds = deref_chain->in_bounds;
       }
-      tail->arr.in_bounds = deref_chain->in_bounds;
+
+      if (mode == vtn_ptr_mode_descriptor && vtn_type_is_block(b, type))
+         tail = vtn_load_buffer_ptr(b, storage_class, type, tail, access, &mode);
 
       access |= type->access;
    }
 
    struct vtn_pointer *ptr = vtn_zalloc(b, struct vtn_pointer);
    ptr->type = vtn_create_internal_pointer_type(b, base->type, type);
-   ptr->mode = base->mode;
+   ptr->mode = mode;
    ptr->var = base->var;
    ptr->deref = tail;
    ptr->access = access;
 
    return ptr;
+}
+
+struct vtn_pointer *
+vtn_cast_pointer(struct vtn_builder *b, struct vtn_pointer *p,
+                 struct vtn_type *pointed)
+{
+   assert(pointed);
+
+   struct vtn_pointer *casted = vtn_zalloc(b, struct vtn_pointer);
+   *casted = *p;
+   casted->type = vtn_create_internal_pointer_type(b, p->type, pointed);
+   vtn_assert(pointed == casted->type->pointed);
+
+   if (p->deref) {
+      casted->deref = nir_build_deref_cast(&b->nb, &p->deref->def,
+                                           p->deref->modes,
+                                           pointed->type, 0);
+   } else if (p->var != NULL) {
+      struct vtn_variable *var = p->var;
+
+      vtn_assert(var->var);
+      nir_deref_instr *deref = nir_build_deref_var(&b->nb, var->var);
+      casted->deref = nir_build_deref_cast(&b->nb, &deref->def,
+                                           deref->modes, pointed->type, 0);
+   } else {
+      vtn_fail("Invalid pointer");
+   }
+
+   if (casted->mode == vtn_ptr_mode_descriptor &&
+       vtn_type_is_block(b, pointed)) {
+      casted->deref = vtn_load_buffer_ptr(b, p->type->storage_class,
+                                          pointed, casted->deref,
+                                          p->access, &casted->mode);
+   }
+
+   return casted;
 }
 
 nir_deref_instr *
@@ -667,28 +565,25 @@ vtn_local_store(struct vtn_builder *b, struct vtn_ssa_value *src,
 }
 
 static nir_def *
-vtn_pointer_to_descriptor(struct vtn_builder *b, struct vtn_pointer *ptr)
+vtn_load_acceleration_structure(struct vtn_builder *b,
+                                struct vtn_pointer *ptr)
 {
-   assert(ptr->mode == vtn_variable_mode_accel_struct);
-   if (!ptr->desc_index) {
-      struct vtn_access_chain chain = {
-         .length = 0,
-      };
-      ptr = vtn_pointer_dereference(b, ptr, &chain);
-   }
-
-   vtn_assert(ptr->deref == NULL && ptr->desc_index != NULL);
-   return vtn_descriptor_load(b, ptr->mode, ptr->desc_index);
+   nir_deref_instr *deref = vtn_pointer_to_deref(b, ptr);
+   const VkDescriptorType desc_type =
+      VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+   return nir_load_buffer_ptr_deref(&b->nb, 1, 64, &deref->def,
+                                    .access = ACCESS_NON_WRITEABLE,
+                                    .desc_type = desc_type);
 }
-
 static void
 _vtn_variable_load_store(struct vtn_builder *b, bool load,
                          struct vtn_pointer *ptr,
                          enum gl_access_qualifier access,
                          struct vtn_ssa_value **inout)
 {
-   if (ptr->mode == vtn_variable_mode_uniform ||
-       ptr->mode == vtn_variable_mode_image) {
+   if (ptr->mode == vtn_ptr_mode_descriptor ||
+       ptr->mode == vtn_ptr_mode_uniform ||
+       ptr->mode == vtn_ptr_mode_image) {
       if (ptr->type->pointed->base_type == vtn_base_type_image ||
           ptr->type->pointed->base_type == vtn_base_type_sampler) {
          /* See also our handling of OpTypeSampler and OpTypeImage */
@@ -704,11 +599,11 @@ _vtn_variable_load_store(struct vtn_builder *b, bool load,
          };
          (*inout)->def = vtn_sampled_image_to_nir_ssa(b, si);
          return;
+      } else if (ptr->type->pointed->base_type == vtn_base_type_accel_struct) {
+         vtn_assert(load);
+         (*inout)->def = vtn_load_acceleration_structure(b, ptr);
+         return;
       }
-   } else if (ptr->mode == vtn_variable_mode_accel_struct) {
-      vtn_assert(load);
-      (*inout)->def = vtn_pointer_to_descriptor(b, ptr);
-      return;
    }
 
    enum glsl_base_type base_type = glsl_get_base_type(ptr->type->pointed->type);
@@ -1641,7 +1536,7 @@ var_decoration_cb(struct vtn_builder *b, struct vtn_value *val, int member,
       vtn_var->var->data.patch = true;
       break;
    case SpvDecorationAliased:
-      if (vtn_var->mode == vtn_variable_mode_workgroup &&
+      if (vtn_var->mode == vtn_ptr_mode_workgroup &&
           glsl_type_is_interface(vtn_var->var->type))
          vtn_var->var->data.aliased_shared_memory = true;
       break;
@@ -1690,19 +1585,20 @@ var_decoration_cb(struct vtn_builder *b, struct vtn_value *val, int member,
    if (dec->decoration == SpvDecorationLocation) {
       unsigned location = dec->operands[0];
       if (b->shader->info.stage == MESA_SHADER_FRAGMENT &&
-          vtn_var->mode == vtn_variable_mode_output) {
+          vtn_var->mode == vtn_ptr_mode_output) {
          location += FRAG_RESULT_DATA0;
       } else if (b->shader->info.stage == MESA_SHADER_VERTEX &&
-                 vtn_var->mode == vtn_variable_mode_input) {
+                 vtn_var->mode == vtn_ptr_mode_input) {
          location += VERT_ATTRIB_GENERIC0;
-      } else if (vtn_var->mode == vtn_variable_mode_input ||
-                 vtn_var->mode == vtn_variable_mode_output) {
+      } else if (vtn_var->mode == vtn_ptr_mode_input ||
+                 vtn_var->mode == vtn_ptr_mode_output) {
          location += VARYING_SLOT_VAR0;
-      } else if (vtn_var->mode == vtn_variable_mode_call_data ||
-                 vtn_var->mode == vtn_variable_mode_ray_payload) {
+      } else if (vtn_var->mode == vtn_ptr_mode_call_data ||
+                 vtn_var->mode == vtn_ptr_mode_ray_payload) {
          /* This location is fine as-is */
-      } else if (vtn_var->mode != vtn_variable_mode_uniform &&
-                 vtn_var->mode != vtn_variable_mode_image) {
+      } else if (vtn_var->mode != vtn_ptr_mode_descriptor &&
+                 vtn_var->mode != vtn_ptr_mode_uniform &&
+                 vtn_var->mode != vtn_ptr_mode_image) {
          vtn_warn("Location must be on input, output, uniform, sampler or "
                   "image variable");
          return;
@@ -1746,275 +1642,310 @@ var_decoration_cb(struct vtn_builder *b, struct vtn_value *val, int member,
           * nir_variables associated with them.  Fortunately, all decorations
           * we care about for those variables are on the type only.
           */
-         vtn_assert(vtn_var->mode == vtn_variable_mode_ubo ||
-                    vtn_var->mode == vtn_variable_mode_ssbo ||
-                    vtn_var->mode == vtn_variable_mode_push_constant);
+         vtn_assert(vtn_var->mode == vtn_ptr_mode_ubo ||
+                    vtn_var->mode == vtn_ptr_mode_ssbo ||
+                    vtn_var->mode == vtn_ptr_mode_push_constant);
       }
    }
 }
 
-enum vtn_variable_mode
-vtn_storage_class_to_mode(struct vtn_builder *b,
-                          SpvStorageClass class,
-                          struct vtn_type *interface_type,
-                          nir_variable_mode *nir_mode_out)
+bool
+vtn_type_is_descriptor(struct vtn_builder *b,
+                       SpvStorageClass class,
+                       struct vtn_type *type)
 {
-   enum vtn_variable_mode mode;
-   nir_variable_mode nir_mode;
    switch (class) {
    case SpvStorageClassUniform:
-      /* Assume it's an UBO if we lack the interface_type. */
-      if (!interface_type || interface_type->block) {
-         mode = vtn_variable_mode_ubo;
-         nir_mode = nir_var_mem_ubo;
-      } else if (interface_type->buffer_block) {
-         mode = vtn_variable_mode_ssbo;
-         nir_mode = nir_var_mem_ssbo;
-      } else {
-         /* Default-block uniforms, coming from gl_spirv */
-         mode = vtn_variable_mode_uniform;
-         nir_mode = nir_var_uniform;
-      }
-      break;
    case SpvStorageClassStorageBuffer:
-      mode = vtn_variable_mode_ssbo;
-      nir_mode = nir_var_mem_ssbo;
-      break;
-   case SpvStorageClassPhysicalStorageBuffer:
-      mode = vtn_variable_mode_phys_ssbo;
-      nir_mode = nir_var_mem_global;
-      break;
-   case SpvStorageClassUniformConstant:
-      /* interface_type is only NULL when OpTypeForwardPointer is used and
-       * OpTypeForwardPointer can only be used for struct types, not images or
-       * acceleration structures.
-       */
-      if (interface_type)
-         interface_type = vtn_type_without_array(interface_type);
+      return vtn_type_is_block(b, type);
 
-      if (interface_type &&
-          interface_type->base_type == vtn_base_type_image &&
-          glsl_type_is_image(interface_type->glsl_image)) {
-         mode = vtn_variable_mode_image;
-         nir_mode = nir_var_image;
-      } else if (b->shader->info.stage == MESA_SHADER_KERNEL) {
-         mode = vtn_variable_mode_constant;
-         nir_mode = nir_var_mem_constant;
-      } else {
-         /* interface_type is only NULL when OpTypeForwardPointer is used and
-          * OpTypeForwardPointer cannot be used with the UniformConstant
-          * storage class.
-          */
-         assert(interface_type != NULL);
-         if (interface_type->base_type == vtn_base_type_accel_struct) {
-            mode = vtn_variable_mode_accel_struct;
-            nir_mode = nir_var_uniform;
-         } else {
-            mode = vtn_variable_mode_uniform;
-            nir_mode = nir_var_uniform;
-         }
-      }
-      break;
-   case SpvStorageClassPushConstant:
-      mode = vtn_variable_mode_push_constant;
-      nir_mode = nir_var_mem_push_const;
-      break;
-   case SpvStorageClassInput:
-      mode = vtn_variable_mode_input;
-      nir_mode = nir_var_shader_in;
+   case SpvStorageClassUniformConstant: {
+      return type->base_type == vtn_base_type_image ||
+             type->base_type == vtn_base_type_sampler ||
+             type->base_type == vtn_base_type_sampled_image ||
+             type->base_type == vtn_base_type_accel_struct;
+   }
 
-      /* NV_mesh_shader: fixup due to lack of dedicated storage class */
-      if (b->shader->info.stage == MESA_SHADER_MESH) {
-         mode = vtn_variable_mode_task_payload;
-         nir_mode = nir_var_mem_task_payload;
-      }
-      break;
-   case SpvStorageClassOutput:
-      mode = vtn_variable_mode_output;
-      nir_mode = nir_var_shader_out;
-
-      /* NV_mesh_shader: fixup due to lack of dedicated storage class */
-      if (b->shader->info.stage == MESA_SHADER_TASK) {
-         mode = vtn_variable_mode_task_payload;
-         nir_mode = nir_var_mem_task_payload;
-      }
-      break;
-   case SpvStorageClassPrivate:
-      mode = vtn_variable_mode_private;
-      nir_mode = nir_var_shader_temp;
-      break;
-   case SpvStorageClassFunction:
-      mode = vtn_variable_mode_function;
-      nir_mode = nir_var_function_temp;
-      break;
-   case SpvStorageClassWorkgroup:
-      mode = vtn_variable_mode_workgroup;
-      nir_mode = nir_var_mem_shared;
-      break;
-   case SpvStorageClassTaskPayloadWorkgroupEXT:
-      mode = vtn_variable_mode_task_payload;
-      nir_mode = nir_var_mem_task_payload;
-      break;
    case SpvStorageClassAtomicCounter:
-      mode = vtn_variable_mode_atomic_counter;
-      nir_mode = nir_var_uniform;
-      break;
-   case SpvStorageClassCrossWorkgroup:
-      mode = vtn_variable_mode_cross_workgroup;
-      nir_mode = nir_var_mem_global;
-      break;
-   case SpvStorageClassImage:
-      mode = vtn_variable_mode_image;
-      nir_mode = nir_var_image;
-      break;
-   case SpvStorageClassCallableDataKHR:
-      mode = vtn_variable_mode_call_data;
-      nir_mode = nir_var_shader_temp;
-      break;
-   case SpvStorageClassIncomingCallableDataKHR:
-      mode = vtn_variable_mode_call_data_in;
-      nir_mode = nir_var_shader_call_data;
-      break;
-   case SpvStorageClassRayPayloadKHR:
-      mode = vtn_variable_mode_ray_payload;
-      nir_mode = nir_var_shader_temp;
-      break;
-   case SpvStorageClassIncomingRayPayloadKHR:
-      mode = vtn_variable_mode_ray_payload_in;
-      nir_mode = nir_var_shader_call_data;
-      break;
-   case SpvStorageClassHitAttributeKHR:
-      mode = vtn_variable_mode_hit_attrib;
-      nir_mode = nir_var_ray_hit_attrib;
-      break;
-   case SpvStorageClassShaderRecordBufferKHR:
-      mode = vtn_variable_mode_shader_record;
-      nir_mode = nir_var_mem_constant;
-      break;
-   case SpvStorageClassNodePayloadAMDX:
-      mode = vtn_variable_mode_node_payload;
-      nir_mode = nir_var_mem_node_payload_in;
-      break;
+      vtn_assert(type->base_type == vtn_base_type_scalar &&
+                 type->type == glsl_uint_type());
+      return true;
 
+   default:
+      return false;
+   }
+}
+
+/** Returns the vtn_variable_mode for the data referenced by a descriptor with
+ * the given storage class and type.
+ */
+enum vtn_ptr_mode
+vtn_get_desc_data_mode(struct vtn_builder *b,
+                       SpvStorageClass class,
+                       struct vtn_type *desc_type)
+{
+   assert(vtn_type_is_descriptor(b, class, desc_type));
+
+   switch (class) {
+   case SpvStorageClassUniform:
+      if (desc_type->block)
+         return vtn_ptr_mode_ubo;
+      else if (desc_type->buffer_block)
+         return vtn_ptr_mode_ssbo;
+      else
+         vtn_fail("Not a block type");
+
+   case SpvStorageClassStorageBuffer:
+      return vtn_ptr_mode_ssbo;
+
+   case SpvStorageClassUniformConstant:
+      if (vtn_type_is_storage_image(b, desc_type)) {
+         return vtn_ptr_mode_image;
+      } else {
+         return vtn_ptr_mode_uniform;
+      }
+
+   case SpvStorageClassAtomicCounter:
+      return vtn_ptr_mode_atomic_counter;
+
+   default:
+      vtn_fail("Not a descriptor storage class");
+   }
+}
+
+static enum vtn_ptr_mode
+vtn_storage_class_to_mode(struct vtn_builder *b, SpvStorageClass class)
+{
+   /* This is for the cases where we can purely translate from a SPIR-V
+    * storage class to a vtn_ptr_mode.  Anything that needs to know the type
+    * should go through vtn_get_desc_data_mode().
+    */
+   switch (class) {
+   case SpvStorageClassUniform:
+      /* Default-block uniforms, coming from gl_spirv */
+      return vtn_ptr_mode_uniform;
+   case SpvStorageClassStorageBuffer:
+      return vtn_ptr_mode_ssbo;
+   case SpvStorageClassPhysicalStorageBuffer:
+      return vtn_ptr_mode_phys_ssbo;
+   case SpvStorageClassUniformConstant:
+      if (b->shader->info.stage == MESA_SHADER_KERNEL)
+         return vtn_ptr_mode_constant;
+      else
+         return vtn_ptr_mode_uniform;
+   case SpvStorageClassPushConstant:
+      return vtn_ptr_mode_push_constant;
+   case SpvStorageClassInput:
+      /* NV_mesh_shader: fixup due to lack of dedicated storage class */
+      if (b->shader->info.stage == MESA_SHADER_MESH)
+         return vtn_ptr_mode_task_payload;
+      return vtn_ptr_mode_input;
+   case SpvStorageClassOutput:
+      /* NV_mesh_shader: fixup due to lack of dedicated storage class */
+      if (b->shader->info.stage == MESA_SHADER_TASK)
+         return vtn_ptr_mode_task_payload;
+      return vtn_ptr_mode_output;
+   case SpvStorageClassPrivate:
+      return vtn_ptr_mode_private;
+   case SpvStorageClassFunction:
+      return vtn_ptr_mode_function;
+   case SpvStorageClassWorkgroup:
+      return vtn_ptr_mode_workgroup;
+   case SpvStorageClassTaskPayloadWorkgroupEXT:
+      return vtn_ptr_mode_task_payload;
+   case SpvStorageClassAtomicCounter:
+      return vtn_ptr_mode_atomic_counter;
+   case SpvStorageClassCrossWorkgroup:
+      return vtn_ptr_mode_cross_workgroup;
+   case SpvStorageClassImage:
+      return vtn_ptr_mode_image;
+   case SpvStorageClassCallableDataKHR:
+      return vtn_ptr_mode_call_data;
+   case SpvStorageClassIncomingCallableDataKHR:
+      return vtn_ptr_mode_call_data_in;
+   case SpvStorageClassRayPayloadKHR:
+      return vtn_ptr_mode_ray_payload;
+   case SpvStorageClassIncomingRayPayloadKHR:
+      return vtn_ptr_mode_ray_payload_in;
+   case SpvStorageClassHitAttributeKHR:
+      return vtn_ptr_mode_hit_attrib;
+   case SpvStorageClassShaderRecordBufferKHR:
+      return vtn_ptr_mode_shader_record;
+   case SpvStorageClassNodePayloadAMDX:
+      return vtn_ptr_mode_node_payload;
    case SpvStorageClassGeneric:
-      mode = vtn_variable_mode_generic;
-      nir_mode = nir_var_mem_generic;
-      break;
+      return vtn_ptr_mode_generic;
    default:
       vtn_fail("Unhandled variable storage class: %s (%u)",
                spirv_storageclass_to_string(class), class);
    }
+}
 
-   if (nir_mode_out)
-      *nir_mode_out = nir_mode;
+/** Returns the vtn_ptr_mode for a variable with a given storage class
+ * and type
+ */
+enum vtn_ptr_mode
+vtn_get_variable_mode(struct vtn_builder *b,
+                      SpvStorageClass class,
+                      struct vtn_type *type)
+{
+   if (type != NULL) {
+      struct vtn_type *without_array = vtn_type_without_array(type);
+      if (vtn_type_is_descriptor(b, class, without_array)) {
+         if (b->options->environment == NIR_SPIRV_VULKAN) {
+            /* For variables, we use vtn_ptr_mode_descriptor if it's a block
+             * or an array of blocks.
+             */
+            if (vtn_type_is_block(b, without_array))
+               return vtn_ptr_mode_descriptor;
 
-   return mode;
+            if (without_array->base_type == vtn_base_type_accel_struct)
+               return vtn_ptr_mode_descriptor;
+
+            if (vtn_type_is_storage_image(b, without_array))
+               return vtn_ptr_mode_descriptor;
+         }
+
+         return vtn_get_desc_data_mode(b, class, without_array);
+      }
+   }
+
+   return vtn_storage_class_to_mode(b, class);
+}
+
+/** Returns the vtn_ptr_mode for a pointer with the given storage class
+ * and pointed type.
+ */
+enum vtn_ptr_mode
+vtn_get_pointer_mode(struct vtn_builder *b,
+                     SpvStorageClass class,
+                     struct vtn_type *pointed_type)
+{
+   /* pointed_type is only NULL when OpTypeForwardPointer is used and
+    * OpTypeForwardPointer can only be used for struct types, not images,
+    * samplers, or acceleration structures.
+    */
+   if (pointed_type != NULL) {
+      struct vtn_type *without_array = vtn_type_without_array(pointed_type);
+      if (vtn_type_is_descriptor(b, class, without_array)) {
+         if (b->options->environment == NIR_SPIRV_VULKAN) {
+            /* For pointers, we only use vtn_ptr_mode_descriptor for block
+             * arrays.  If it's a pointer to the block itself, then we use the
+             * data mode (vtn_get_desc_data_mode() below) and the deref code
+             * knows to insert a load_buffer_ptr intrinsic and switch modes at
+             * the moment we cross the block boundary.
+             */
+            if (vtn_type_is_block_array(b, pointed_type))
+               return vtn_ptr_mode_descriptor;
+
+            if (without_array->base_type == vtn_base_type_accel_struct)
+               return vtn_ptr_mode_descriptor;
+
+            if (vtn_type_is_storage_image(b, without_array))
+               return vtn_ptr_mode_descriptor;
+         }
+
+         return vtn_get_desc_data_mode(b, class, without_array);
+      }
+   }
+
+   return vtn_storage_class_to_mode(b, class);
+}
+
+nir_variable_mode
+vtn_to_nir_variable_mode(struct vtn_builder *b,
+                         enum vtn_ptr_mode mode)
+{
+   switch (mode) {
+   case vtn_ptr_mode_function:         return nir_var_function_temp;
+   case vtn_ptr_mode_private:          return nir_var_shader_temp;
+   case vtn_ptr_mode_descriptor:       return nir_var_uniform;
+   case vtn_ptr_mode_uniform:          return nir_var_uniform;
+   case vtn_ptr_mode_atomic_counter:   return nir_var_uniform;
+   case vtn_ptr_mode_ubo:              return nir_var_mem_ubo;
+   case vtn_ptr_mode_ssbo:             return nir_var_mem_ssbo;
+   case vtn_ptr_mode_phys_ssbo:        return nir_var_mem_global;
+   case vtn_ptr_mode_push_constant:    return nir_var_mem_push_const;
+   case vtn_ptr_mode_workgroup:        return nir_var_mem_shared;
+   case vtn_ptr_mode_cross_workgroup:  return nir_var_mem_global;
+   case vtn_ptr_mode_task_payload:     return nir_var_mem_task_payload;
+   case vtn_ptr_mode_generic:          return nir_var_mem_generic;
+   case vtn_ptr_mode_constant:         return nir_var_mem_constant;
+   case vtn_ptr_mode_input:            return nir_var_shader_in;
+   case vtn_ptr_mode_output:           return nir_var_shader_out;
+   case vtn_ptr_mode_image:            return nir_var_image;
+   case vtn_ptr_mode_call_data:        return nir_var_shader_temp;
+   case vtn_ptr_mode_call_data_in:     return nir_var_shader_call_data;
+   case vtn_ptr_mode_ray_payload:      return nir_var_shader_temp;
+   case vtn_ptr_mode_ray_payload_in:   return nir_var_shader_call_data;
+   case vtn_ptr_mode_hit_attrib:       return nir_var_ray_hit_attrib;
+   case vtn_ptr_mode_shader_record:    return nir_var_mem_constant;
+   case vtn_ptr_mode_node_payload:     return nir_var_mem_node_payload_in;
+   }
+
+   vtn_fail("Invalid variable mode");
 }
 
 nir_address_format
-vtn_mode_to_address_format(struct vtn_builder *b, enum vtn_variable_mode mode)
+vtn_mode_to_address_format(struct vtn_builder *b, enum vtn_ptr_mode mode)
 {
    switch (mode) {
-   case vtn_variable_mode_ubo:
+   case vtn_ptr_mode_ubo:
       return b->options->ubo_addr_format;
 
-   case vtn_variable_mode_ssbo:
+   case vtn_ptr_mode_ssbo:
       return b->options->ssbo_addr_format;
 
-   case vtn_variable_mode_phys_ssbo:
+   case vtn_ptr_mode_phys_ssbo:
       return b->options->phys_ssbo_addr_format;
 
-   case vtn_variable_mode_push_constant:
+   case vtn_ptr_mode_push_constant:
       return b->options->push_const_addr_format;
 
-   case vtn_variable_mode_workgroup:
+   case vtn_ptr_mode_workgroup:
       return b->options->shared_addr_format;
 
-   case vtn_variable_mode_generic:
-   case vtn_variable_mode_cross_workgroup:
+   case vtn_ptr_mode_generic:
+   case vtn_ptr_mode_cross_workgroup:
       return b->options->global_addr_format;
 
-   case vtn_variable_mode_shader_record:
-   case vtn_variable_mode_constant:
+   case vtn_ptr_mode_shader_record:
+   case vtn_ptr_mode_constant:
       return b->options->constant_addr_format;
 
-   case vtn_variable_mode_accel_struct:
-   case vtn_variable_mode_node_payload:
+   case vtn_ptr_mode_node_payload:
       return nir_address_format_64bit_global;
 
-   case vtn_variable_mode_task_payload:
+   case vtn_ptr_mode_task_payload:
       return b->options->task_payload_addr_format;
 
-   case vtn_variable_mode_function:
+   case vtn_ptr_mode_function:
       if (b->physical_ptrs)
          return b->options->temp_addr_format;
       FALLTHROUGH;
 
-   case vtn_variable_mode_private:
-   case vtn_variable_mode_uniform:
-   case vtn_variable_mode_atomic_counter:
-   case vtn_variable_mode_input:
-   case vtn_variable_mode_output:
-   case vtn_variable_mode_image:
-   case vtn_variable_mode_call_data:
-   case vtn_variable_mode_call_data_in:
-   case vtn_variable_mode_ray_payload:
-   case vtn_variable_mode_ray_payload_in:
-   case vtn_variable_mode_hit_attrib:
+   case vtn_ptr_mode_private:
+   case vtn_ptr_mode_descriptor:
+   case vtn_ptr_mode_uniform:
+   case vtn_ptr_mode_atomic_counter:
+   case vtn_ptr_mode_input:
+   case vtn_ptr_mode_output:
+   case vtn_ptr_mode_image:
+   case vtn_ptr_mode_call_data:
+   case vtn_ptr_mode_call_data_in:
+   case vtn_ptr_mode_ray_payload:
+   case vtn_ptr_mode_ray_payload_in:
+   case vtn_ptr_mode_hit_attrib:
       return nir_address_format_logical;
    }
 
    UNREACHABLE("Invalid variable mode");
 }
 
-static bool
-vtn_pointer_ssa_is_desc_index(struct vtn_builder *b,
-                              struct vtn_pointer *ptr)
-{
-   /* Acceleration structures are always desc_index */
-   if (ptr->mode == vtn_variable_mode_accel_struct)
-      return true;
-
-   /* Physical storage buffers don't have descriptors
-    *
-    * This assumes that there will never be a SSBO binding variable using the
-    * PhysicalStorageBuffer storage class.  This assumption appears to be
-    * correct according to the Vulkan spec because the table, "Shader Resource
-    * and Storage Class Correspondence," the only the Uniform storage class
-    * with BufferBlock or the StorageBuffer storage class with Block can be
-    * used.
-    */
-   if (ptr->mode == vtn_variable_mode_phys_ssbo)
-      return false;
-
-   /* Untyped pointers are never in desc_index form. */
-   if (ptr->type->pointed == NULL)
-      return false;
-
-   return vtn_pointer_is_external_block(b, ptr) &&
-          vtn_type_is_block_array(b, ptr->type->pointed);
-}
-
 nir_def *
 vtn_pointer_to_ssa(struct vtn_builder *b, struct vtn_pointer *ptr)
 {
-   if (vtn_pointer_ssa_is_desc_index(b, ptr)) {
-      if (!ptr->desc_index) {
-         /* If we don't have a desc_index then we must be a pointer to the
-          * variable itself.
-          */
-         vtn_assert(!ptr->deref);
-
-         struct vtn_access_chain chain = {
-            .length = 0,
-         };
-         ptr = vtn_pointer_dereference(b, ptr, &chain);
-      }
-
-      return ptr->desc_index;
-   } else {
-      return &vtn_pointer_to_deref(b, ptr)->def;
-   }
+   return &vtn_pointer_to_deref(b, ptr)->def;
 }
 
 struct vtn_pointer *
@@ -2023,25 +1954,16 @@ vtn_pointer_from_ssa(struct vtn_builder *b, nir_def *ssa,
 {
    vtn_assert(ptr_type->base_type == vtn_base_type_pointer);
 
-   const bool untyped = !ptr_type->pointed;
-
    struct vtn_pointer *ptr = vtn_zalloc(b, struct vtn_pointer);
-   struct vtn_type *without_array = untyped ? NULL :
-      vtn_type_without_array(ptr_type->pointed);
-
-   nir_variable_mode nir_mode;
-   ptr->mode = vtn_storage_class_to_mode(b, ptr_type->storage_class,
-                                         without_array, &nir_mode);
+   ptr->mode = vtn_get_pointer_mode(b, ptr_type->storage_class,
+                                    ptr_type->pointed);
    ptr->type = ptr_type;
 
-   if (vtn_pointer_ssa_is_desc_index(b, ptr)) {
-      ptr->desc_index = ssa;
-   } else {
-      const struct glsl_type *deref_type =
-         vtn_type_get_nir_type(b, ptr_type->pointed, ptr->mode);
-      ptr->deref = nir_build_deref_cast(&b->nb, ssa, nir_mode,
-                                        deref_type, ptr_type->stride);
-   }
+   const struct glsl_type *deref_type =
+      vtn_type_get_nir_type(b, ptr_type->pointed, ptr->mode);
+   const nir_variable_mode nir_mode = vtn_to_nir_variable_mode(b, ptr->mode);
+   ptr->deref = nir_build_deref_cast(&b->nb, ssa, nir_mode,
+                                     deref_type, ptr_type->stride);
 
    return ptr;
 }
@@ -2135,16 +2057,16 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
    vtn_assert(ptr_type->base_type == vtn_base_type_pointer);
    struct vtn_type *without_array = vtn_type_without_array(data_type);
 
-   enum vtn_variable_mode mode;
-   nir_variable_mode nir_mode;
-   mode = vtn_storage_class_to_mode(b, storage_class, without_array, &nir_mode);
+   const enum vtn_ptr_mode mode =
+      vtn_get_variable_mode(b, storage_class, data_type);
+   const nir_variable_mode nir_mode = vtn_to_nir_variable_mode(b, mode);
 
    switch (mode) {
-   case vtn_variable_mode_ubo:
-      /* There's no other way to get vtn_variable_mode_ubo */
+   case vtn_ptr_mode_ubo:
+      /* There's no other way to get vtn_ptr_mode_ubo */
       vtn_assert(without_array->block);
       break;
-   case vtn_variable_mode_ssbo:
+   case vtn_ptr_mode_ssbo:
       if (storage_class == SpvStorageClassStorageBuffer &&
           !without_array->block) {
          if (!b->enabled_capabilities.VariablePointers &&
@@ -2163,18 +2085,18 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
       }
       break;
 
-   case vtn_variable_mode_generic:
+   case vtn_ptr_mode_generic:
       vtn_fail("Cannot create a variable with the Generic storage class");
       break;
 
-   case vtn_variable_mode_image:
+   case vtn_ptr_mode_image:
       if (storage_class == SpvStorageClassImage)
          vtn_fail("Cannot create a variable with the Image storage class");
       else
          vtn_assert(storage_class == SpvStorageClassUniformConstant);
       break;
 
-   case vtn_variable_mode_phys_ssbo:
+   case vtn_ptr_mode_phys_ssbo:
       vtn_fail("Cannot create a variable with the "
                "PhysicalStorageBuffer storage class");
       break;
@@ -2197,18 +2119,18 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
    val->pointer->access = var->type->access;
 
    switch (var->mode) {
-   case vtn_variable_mode_function:
-   case vtn_variable_mode_private:
-   case vtn_variable_mode_uniform:
-   case vtn_variable_mode_atomic_counter:
-   case vtn_variable_mode_constant:
-   case vtn_variable_mode_call_data:
-   case vtn_variable_mode_call_data_in:
-   case vtn_variable_mode_image:
-   case vtn_variable_mode_ray_payload:
-   case vtn_variable_mode_ray_payload_in:
-   case vtn_variable_mode_hit_attrib:
-   case vtn_variable_mode_node_payload:
+   case vtn_ptr_mode_function:
+   case vtn_ptr_mode_private:
+   case vtn_ptr_mode_uniform:
+   case vtn_ptr_mode_atomic_counter:
+   case vtn_ptr_mode_constant:
+   case vtn_ptr_mode_call_data:
+   case vtn_ptr_mode_call_data_in:
+   case vtn_ptr_mode_image:
+   case vtn_ptr_mode_ray_payload:
+   case vtn_ptr_mode_ray_payload_in:
+   case vtn_ptr_mode_hit_attrib:
+   case vtn_ptr_mode_node_payload:
       /* For these, we create the variable normally */
       var->var = nir_variable_create_zeroed(b->shader);
       nir_variable_set_name(b->shader, var->var, val->name);
@@ -2227,11 +2149,11 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
       var->var->interface_type = NULL;
       break;
 
-   case vtn_variable_mode_ubo:
-   case vtn_variable_mode_ssbo:
-   case vtn_variable_mode_push_constant:
-   case vtn_variable_mode_accel_struct:
-   case vtn_variable_mode_shader_record:
+   case vtn_ptr_mode_descriptor:
+   case vtn_ptr_mode_ubo:
+   case vtn_ptr_mode_ssbo:
+   case vtn_ptr_mode_push_constant:
+   case vtn_ptr_mode_shader_record:
       var->var = nir_variable_create_zeroed(b->shader);
       nir_variable_set_name(b->shader, var->var, val->name);
 
@@ -2244,21 +2166,21 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
       var->var->data.access = var->type->access;
       break;
 
-   case vtn_variable_mode_workgroup:
-   case vtn_variable_mode_cross_workgroup:
-   case vtn_variable_mode_task_payload:
+   case vtn_ptr_mode_workgroup:
+   case vtn_ptr_mode_cross_workgroup:
+   case vtn_ptr_mode_task_payload:
       /* Create the variable normally */
       var->var = nir_variable_create_zeroed(b->shader);
       nir_variable_set_name(b->shader, var->var, val->name);
       var->var->type = vtn_type_get_nir_type(b, var->type, var->mode);
       var->var->data.mode = nir_mode;
-      if (var->mode == vtn_variable_mode_workgroup &&
+      if (var->mode == vtn_ptr_mode_workgroup &&
           glsl_type_is_interface(var->var->type))
          b->shader->info.shared_memory_explicit_layout = true;
       break;
 
-   case vtn_variable_mode_input:
-   case vtn_variable_mode_output: {
+   case vtn_ptr_mode_input:
+   case vtn_ptr_mode_output: {
       var->var = nir_variable_create_zeroed(b->shader);
       nir_variable_set_name(b->shader, var->var, val->name);
       var->var->type = vtn_type_get_nir_type(b, var->type, var->mode);
@@ -2294,7 +2216,7 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
 
       /* Figure out the interface block type. */
       struct vtn_type *iface_type = per_vertex_type;
-      if (var->mode == vtn_variable_mode_output &&
+      if (var->mode == vtn_ptr_mode_output &&
           (b->shader->info.stage == MESA_SHADER_VERTEX ||
            b->shader->info.stage == MESA_SHADER_TESS_EVAL ||
            b->shader->info.stage == MESA_SHADER_GEOMETRY)) {
@@ -2341,8 +2263,8 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
       break;
    }
 
-   case vtn_variable_mode_phys_ssbo:
-   case vtn_variable_mode_generic:
+   case vtn_ptr_mode_phys_ssbo:
+   case vtn_ptr_mode_generic:
       UNREACHABLE("Should have been caught before");
    }
 
@@ -2438,11 +2360,20 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
       }
    }
 
-   if (var->mode == vtn_variable_mode_uniform ||
-       var->mode == vtn_variable_mode_image ||
-       var->mode == vtn_variable_mode_ssbo) {
-      /* SSBOs and images are assumed to not alias in the Simple, GLSL and Vulkan memory models */
-      var->var->data.access |= b->mem_model != SpvMemoryModelOpenCL ? ACCESS_RESTRICT : 0;
+   if (vtn_type_is_descriptor(b, storage_class, without_array)) {
+      const enum vtn_ptr_mode data_mode =
+         vtn_get_desc_data_mode(b, storage_class, without_array);
+      /* SSBOs and images are assumed to not alias in the Simple, GLSL and
+       * Vulkan memory models
+       */
+      if (b->mem_model != SpvMemoryModelOpenCL &&
+          (data_mode == vtn_ptr_mode_image || data_mode == vtn_ptr_mode_ssbo))
+         var->var->data.access |= ACCESS_RESTRICT;
+
+      /* Workaround for https://gitlab.freedesktop.org/mesa/mesa/-/issues/3406 */
+      if (data_mode == vtn_ptr_mode_ssbo &&
+          b->options->workarounds.force_ssbo_non_uniform)
+         val->pointer->access |= ACCESS_NON_UNIFORM;
    }
 
    vtn_foreach_decoration(b, val, var_decoration_cb, var);
@@ -2451,45 +2382,36 @@ vtn_create_variable(struct vtn_builder *b, struct vtn_value *val,
    /* Propagate access flags from the OpVariable decorations. */
    val->pointer->access |= var->access;
 
-   if ((var->mode == vtn_variable_mode_input ||
-        var->mode == vtn_variable_mode_output) &&
+   if ((var->mode == vtn_ptr_mode_input ||
+        var->mode == vtn_ptr_mode_output) &&
        var->var->members) {
       assign_missing_member_locations(var);
    }
 
    if ((b->shader->info.stage == MESA_SHADER_TESS_CTRL &&
-        var->mode == vtn_variable_mode_output) ||
+        var->mode == vtn_ptr_mode_output) ||
        (b->shader->info.stage == MESA_SHADER_TESS_EVAL &&
-        var->mode == vtn_variable_mode_input))
+        var->mode == vtn_ptr_mode_input))
       adjust_patch_locations(b, var);
 
-   if (var->mode == vtn_variable_mode_uniform ||
-       var->mode == vtn_variable_mode_image ||
-       var->mode == vtn_variable_mode_ubo ||
-       var->mode == vtn_variable_mode_ssbo ||
-       var->mode == vtn_variable_mode_atomic_counter) {
-      /* XXX: We still need the binding information in the nir_variable
-       * for these. We should fix that.
-       */
+   if (vtn_type_is_descriptor(b, storage_class, without_array)) {
       var->var->data.binding = var->binding;
       var->var->data.explicit_binding = var->explicit_binding;
       var->var->data.descriptor_set = var->descriptor_set;
       var->var->data.index = var->input_attachment_index;
       var->var->data.offset = var->offset;
 
-      if (glsl_type_is_image(glsl_without_array(var->var->type)))
+      if (vtn_type_is_storage_image(b, without_array))
          var->var->data.image.format = without_array->image_format;
    }
 
-   if (var->mode == vtn_variable_mode_function) {
+   if (var->mode == vtn_ptr_mode_function) {
       vtn_assert(var->var != NULL && var->var->members == NULL);
       nir_function_impl_add_variable(b->nb.impl, var->var);
    } else if (var->var) {
       nir_shader_add_variable(b->shader, var->var);
    } else {
-      vtn_assert(vtn_pointer_is_external_block(b, val->pointer) ||
-                 var->mode == vtn_variable_mode_accel_struct ||
-                 var->mode == vtn_variable_mode_shader_record);
+      vtn_assert(var->mode == vtn_ptr_mode_shader_record);
    }
 }
 
@@ -2613,21 +2535,21 @@ spv_access_to_gl_access(SpvMemoryAccessMask access)
 
 
 SpvMemorySemanticsMask
-vtn_mode_to_memory_semantics(enum vtn_variable_mode mode)
+vtn_mode_to_memory_semantics(enum vtn_ptr_mode mode)
 {
    switch (mode) {
-   case vtn_variable_mode_ssbo:
-   case vtn_variable_mode_phys_ssbo:
+   case vtn_ptr_mode_ssbo:
+   case vtn_ptr_mode_phys_ssbo:
       return SpvMemorySemanticsUniformMemoryMask;
-   case vtn_variable_mode_workgroup:
+   case vtn_ptr_mode_workgroup:
       return SpvMemorySemanticsWorkgroupMemoryMask;
-   case vtn_variable_mode_cross_workgroup:
+   case vtn_ptr_mode_cross_workgroup:
       return SpvMemorySemanticsCrossWorkgroupMemoryMask;
-   case vtn_variable_mode_atomic_counter:
+   case vtn_ptr_mode_atomic_counter:
       return SpvMemorySemanticsAtomicCounterMemoryMask;
-   case vtn_variable_mode_image:
+   case vtn_ptr_mode_image:
       return SpvMemorySemanticsImageMemoryMask;
-   case vtn_variable_mode_output:
+   case vtn_ptr_mode_output:
       return SpvMemorySemanticsOutputMemoryMask;
    default:
       return SpvMemorySemanticsMaskNone;
@@ -2636,7 +2558,7 @@ vtn_mode_to_memory_semantics(enum vtn_variable_mode mode)
 
 void
 vtn_emit_make_visible_barrier(struct vtn_builder *b, SpvMemoryAccessMask access,
-                              SpvScope scope, enum vtn_variable_mode mode)
+                              SpvScope scope, enum vtn_ptr_mode mode)
 {
    if (!(access & SpvMemoryAccessMakePointerVisibleMask))
       return;
@@ -2647,49 +2569,13 @@ vtn_emit_make_visible_barrier(struct vtn_builder *b, SpvMemoryAccessMask access,
 
 void
 vtn_emit_make_available_barrier(struct vtn_builder *b, SpvMemoryAccessMask access,
-                                SpvScope scope, enum vtn_variable_mode mode)
+                                SpvScope scope, enum vtn_ptr_mode mode)
 {
    if (!(access & SpvMemoryAccessMakePointerAvailableMask))
       return;
 
    vtn_emit_memory_barrier(b, scope, SpvMemorySemanticsMakeAvailableMask |
                                      vtn_mode_to_memory_semantics(mode));
-}
-
-struct vtn_pointer *
-vtn_cast_pointer(struct vtn_builder *b, struct vtn_pointer *p,
-                 struct vtn_type *pointed)
-{
-   assert(pointed);
-
-   struct vtn_pointer *casted = vtn_zalloc(b, struct vtn_pointer);
-   *casted = *p;
-   casted->type = vtn_create_internal_pointer_type(b, p->type, pointed);
-   vtn_assert(pointed == casted->type->pointed);
-
-   if (p->deref) {
-      casted->deref = nir_build_deref_cast(&b->nb, &p->deref->def,
-                                           p->deref->modes,
-                                           pointed->type, 0);
-   } else if (p->desc_index != NULL) {
-      /* Nothing to do for descriptor index pointers. */
-   } else if (p->var != NULL) {
-      struct vtn_variable *var = p->var;
-
-      if (b->options->environment == NIR_SPIRV_VULKAN &&
-          vtn_pointer_is_external_block(b, casted)) {
-         casted->desc_index = vtn_variable_resource_index(b, var, NULL);
-      } else {
-         vtn_assert(var->var);
-         nir_deref_instr *deref = nir_build_deref_var(&b->nb, var->var);
-         casted->deref = nir_build_deref_cast(&b->nb, &deref->def,
-                                              deref->modes, pointed->type, 0);
-      }
-   } else {
-      vtn_fail("Invalid pointer");
-   }
-
-   return casted;
 }
 
 void
@@ -2750,7 +2636,7 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
       ptr_type->storage_class = SpvStorageClassUniform;
 
       ptr_type->type = nir_address_format_to_glsl_type(
-         vtn_mode_to_address_format(b, vtn_variable_mode_function));
+         vtn_mode_to_address_format(b, vtn_ptr_mode_function));
 
       vtn_create_variable(b, val, ptr_type, sampler_type, ptr_type->storage_class, NULL);
 
@@ -2811,7 +2697,6 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
          ptr_as_array = false;
       }
 
-      enum gl_access_qualifier access = 0;
       struct vtn_access_chain *chain = vtn_access_chain_create(b, count - first_idx);
       chain->ptr_as_array = ptr_as_array;
 
@@ -2824,11 +2709,10 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
          } else {
             chain->link[idx].mode = vtn_access_mode_id;
             chain->link[idx].id = w[i];
-         }
 
-         /* Workaround for https://gitlab.freedesktop.org/mesa/mesa/-/issues/3406 */
-         if (vtn_has_decoration(b, link_val, SpvDecorationNonUniformEXT))
-            access |= ACCESS_NON_UNIFORM;
+            if (vtn_has_decoration(b, link_val, SpvDecorationNonUniformEXT))
+               chain->link[idx].non_uniform = true;
+         }
 
          idx++;
       }
@@ -2838,15 +2722,9 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
                          opcode == SpvOpUntypedInBoundsAccessChainKHR ||
                          opcode == SpvOpUntypedInBoundsPtrAccessChainKHR;
 
-      /* Workaround for https://gitlab.freedesktop.org/mesa/mesa/-/issues/3406 */
-      access |= base->access & ACCESS_NON_UNIFORM;
-
-      if (base->mode == vtn_variable_mode_ssbo && b->options->workarounds.force_ssbo_non_uniform)
-         access |= ACCESS_NON_UNIFORM;
-
       struct vtn_pointer *ptr = vtn_pointer_dereference(b, base, chain);
       ptr->type = ptr_type;
-      ptr->access |= access;
+
       vtn_push_pointer(b, w[2], ptr);
       break;
    }
@@ -3100,9 +2978,9 @@ vtn_handle_variables(struct vtn_builder *b, SpvOp opcode,
 
       nir_deref_instr *src_deref = vtn_nir_deref(b, w[3]);
 
-      nir_variable_mode nir_mode;
-      enum vtn_variable_mode mode =
-         vtn_storage_class_to_mode(b, storage_class, dst_type->pointed, &nir_mode);
+      const enum vtn_ptr_mode mode =
+         vtn_get_pointer_mode(b, storage_class, dst_type->pointed);
+      const nir_variable_mode nir_mode = vtn_to_nir_variable_mode(b, mode);
       nir_address_format addr_format = vtn_mode_to_address_format(b, mode);
 
       nir_def *null_value =

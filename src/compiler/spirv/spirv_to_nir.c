@@ -597,6 +597,31 @@ vtn_push_ssa_value(struct vtn_builder *b, uint32_t value_id,
 
    struct vtn_value *val;
    if (type->base_type == vtn_base_type_pointer) {
+      if (b->options->environment == NIR_SPIRV_VULKAN) {
+         /* The spec text is about variable pointers but physical storage
+          * buffer pointers are sort of magic pointers that you can always do
+          * physical things with.
+          */
+         vtn_fail_if(type->storage_class != SpvStorageClassWorkgroup &&
+                     type->storage_class != SpvStorageClassStorageBuffer &&
+                     type->storage_class != SpvStorageClassPhysicalStorageBuffer,
+                     "A variable pointer must point to the StorageBuffer or "
+                     "Workgroup storage class.");
+
+         vtn_fail_if(vtn_type_is_block_array(b, type->pointed),
+                     "A variable pointer must not point to an array of "
+                     "structures with a structure type decorated with Block "
+                     "or BufferBlock");
+
+         /* We could also check for matrices but our SPIR-V parser doesn't
+          * care about those.
+          */
+      } else if (b->options->environment == NIR_SPIRV_OPENGL) {
+         vtn_fail("Variable pointers are not allowed in OpenGL");
+      } else {
+         /* Everything is allowed in OpenCL */
+      }
+
       val = vtn_push_pointer(b, value_id, vtn_pointer_from_ssa(b, ssa->def, type));
    } else {
       /* Don't trip the value_type_ssa check in vtn_push_value */
@@ -669,18 +694,30 @@ spirv_to_gl_access_qualifier(struct vtn_builder *b,
    }
 }
 
+static nir_variable_mode
+vtn_nir_image_mode(struct vtn_builder *b, struct vtn_type *type)
+{
+   assert(type->base_type == vtn_base_type_image);
+
+   const enum vtn_ptr_mode mode =
+      vtn_get_pointer_mode(b, SpvStorageClassUniformConstant, type);
+   return vtn_to_nir_variable_mode(b, mode);
+}
+
 static nir_deref_instr *
 vtn_get_image(struct vtn_builder *b, uint32_t value_id,
+              enum pipe_format *format,
               enum gl_access_qualifier *access)
 {
    struct vtn_type *type = vtn_get_value_type(b, value_id);
    vtn_assert(type->base_type == vtn_base_type_image);
+   if (format)
+      *format = type->image_format;
    if (access)
       *access |= spirv_to_gl_access_qualifier(b, type->access_qualifier);
-   nir_variable_mode mode = glsl_type_is_image(type->glsl_image) ?
-                            nir_var_image : nir_var_uniform;
    return nir_build_deref_cast(&b->nb, vtn_get_nir_ssa(b, value_id),
-                               mode, type->glsl_image, 0);
+                               vtn_nir_image_mode(b, type),
+                               type->glsl_image, 0);
 }
 
 static void
@@ -730,13 +767,10 @@ vtn_get_sampled_image(struct vtn_builder *b, uint32_t value_id)
    /* Even though this is a sampled image, we can end up here with a storage
     * image because OpenCL doesn't distinguish between the two.
     */
-   const struct glsl_type *image_type = type->image->glsl_image;
-   nir_variable_mode image_mode = glsl_type_is_image(image_type) ?
-                                  nir_var_image : nir_var_uniform;
-
    struct vtn_sampled_image si = { NULL, };
    si.image = nir_build_deref_cast(&b->nb, nir_channel(&b->nb, si_vec2, 0),
-                                   image_mode, image_type, 0);
+                                   vtn_nir_image_mode(b, type->image),
+                                   type->image->glsl_image, 0);
    si.sampler = nir_build_deref_cast(&b->nb, nir_channel(&b->nb, si_vec2, 1),
                                      nir_var_uniform,
                                      glsl_bare_sampler_type(), 0);
@@ -1176,6 +1210,13 @@ struct member_decoration_ctx {
    struct vtn_type *type;
 };
 
+bool
+vtn_type_is_block(struct vtn_builder *b, struct vtn_type *type)
+{
+   return type->base_type == vtn_base_type_struct &&
+          (type->block || type->buffer_block);
+}
+
 /**
  * Returns true if the given type contains a struct decorated Block or
  * BufferBlock
@@ -1203,7 +1244,14 @@ bool
 vtn_type_is_block_array(struct vtn_builder *b, struct vtn_type *type)
 {
    return type->base_type == vtn_base_type_array &&
-          vtn_type_contains_block(b, type->array_element);
+          vtn_type_is_block(b, vtn_type_without_array(type));
+}
+
+bool
+vtn_type_is_storage_image(struct vtn_builder *b, struct vtn_type *type)
+{
+   return type->base_type == vtn_base_type_image &&
+          glsl_type_is_image(type->glsl_image);
 }
 
 /** Returns true if two types are "compatible", i.e. you can do an OpLoad,
@@ -1318,7 +1366,7 @@ vtn_type_copy(struct vtn_builder *b, struct vtn_type *src)
 
 static bool
 vtn_type_needs_explicit_layout(struct vtn_builder *b, struct vtn_type *type,
-                               enum vtn_variable_mode mode)
+                               enum vtn_ptr_mode mode)
 {
    /* For OpenCL we never want to strip the info from the types, and it makes
     * type comparisons easier in later stages.
@@ -1327,21 +1375,21 @@ vtn_type_needs_explicit_layout(struct vtn_builder *b, struct vtn_type *type,
       return true;
 
    switch (mode) {
-   case vtn_variable_mode_input:
-   case vtn_variable_mode_output:
+   case vtn_ptr_mode_input:
+   case vtn_ptr_mode_output:
       /* Layout decorations kept because we need offsets for XFB arrays of
        * blocks.
        */
       return b->shader->info.has_transform_feedback_varyings;
 
-   case vtn_variable_mode_ssbo:
-   case vtn_variable_mode_phys_ssbo:
-   case vtn_variable_mode_ubo:
-   case vtn_variable_mode_push_constant:
-   case vtn_variable_mode_shader_record:
+   case vtn_ptr_mode_ssbo:
+   case vtn_ptr_mode_phys_ssbo:
+   case vtn_ptr_mode_ubo:
+   case vtn_ptr_mode_push_constant:
+   case vtn_ptr_mode_shader_record:
       return true;
 
-   case vtn_variable_mode_workgroup:
+   case vtn_ptr_mode_workgroup:
       return b->supported_capabilities.WorkgroupMemoryExplicitLayoutKHR;
 
    default:
@@ -1351,19 +1399,20 @@ vtn_type_needs_explicit_layout(struct vtn_builder *b, struct vtn_type *type,
 
 const struct glsl_type *
 vtn_type_get_nir_type(struct vtn_builder *b, struct vtn_type *type,
-                      enum vtn_variable_mode mode)
+                      enum vtn_ptr_mode mode)
 {
    if (type == NULL)
       return glsl_void_type();
 
-   if (mode == vtn_variable_mode_atomic_counter) {
+   if (mode == vtn_ptr_mode_atomic_counter) {
       vtn_fail_if(glsl_without_array(type->type) != glsl_uint_type(),
                   "Variables in the AtomicCounter storage class should be "
                   "(possibly arrays of arrays of) uint.");
       return glsl_type_wrap_in_arrays(glsl_atomic_uint_type(), type->type);
    }
 
-   if (mode == vtn_variable_mode_uniform) {
+   if (mode == vtn_ptr_mode_descriptor ||
+       mode == vtn_ptr_mode_uniform) {
       switch (type->base_type) {
       case vtn_base_type_array: {
          const struct glsl_type *elem_type =
@@ -1403,7 +1452,6 @@ vtn_type_get_nir_type(struct vtn_builder *b, struct vtn_type *type,
       }
 
       case vtn_base_type_image:
-         vtn_assert(glsl_type_is_texture(type->glsl_image));
          return type->glsl_image;
 
       case vtn_base_type_sampler:
@@ -1418,7 +1466,7 @@ vtn_type_get_nir_type(struct vtn_builder *b, struct vtn_type *type,
       }
    }
 
-   if (mode == vtn_variable_mode_image) {
+   if (mode == vtn_ptr_mode_image) {
       struct vtn_type *image_type = vtn_type_without_array(type);
       vtn_assert(image_type->base_type == vtn_base_type_image);
       return glsl_type_wrap_in_arrays(image_type->glsl_image, type->type);
@@ -2129,8 +2177,8 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
        * are either handling legacy stuff or classes not used with untyped
        * pointers.
        */
-      enum vtn_variable_mode mode = vtn_storage_class_to_mode(
-         b, storage_class, NULL, NULL);
+      const enum vtn_ptr_mode mode =
+         vtn_get_pointer_mode(b, storage_class, NULL);
       val->type->type = nir_address_format_to_glsl_type(
          vtn_mode_to_address_format(b, mode));
 
@@ -2169,18 +2217,8 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
          /* These can actually be stored to nir_variables and used as SSA
           * values so they need a real glsl_type.
           */
-         enum vtn_variable_mode mode = vtn_storage_class_to_mode(
-            b, storage_class, pointed_type, NULL);
-
-         /* The deref type should only matter for the UniformConstant storage
-          * class.  In particular, it should never matter for any storage
-          * classes that are allowed in combination with OpTypeForwardPointer.
-          */
-         if (storage_class != SpvStorageClassUniform &&
-             storage_class != SpvStorageClassUniformConstant) {
-            assert(mode == vtn_storage_class_to_mode(b, storage_class,
-                                                     NULL, NULL));
-         }
+         const enum vtn_ptr_mode mode =
+            vtn_get_pointer_mode(b, storage_class, pointed_type);
 
          val->type->type = nir_address_format_to_glsl_type(
             vtn_mode_to_address_format(b, mode));
@@ -2236,7 +2274,7 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
        * and turns it into an SSA value.
        */
       val->type->type = nir_address_format_to_glsl_type(
-         vtn_mode_to_address_format(b, vtn_variable_mode_function));
+         vtn_mode_to_address_format(b, vtn_ptr_mode_function));
 
       const struct vtn_type *sampled_type = vtn_get_type(b, w[2]);
       if (b->shader->info.stage == MESA_SHADER_KERNEL) {
@@ -2330,7 +2368,7 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
        * components.
        */
       nir_address_format addr_format =
-         vtn_mode_to_address_format(b, vtn_variable_mode_function);
+         vtn_mode_to_address_format(b, vtn_ptr_mode_function);
       assert(nir_address_format_num_components(addr_format) == 1);
       unsigned bit_size = nir_address_format_bit_size(addr_format);
       assert(bit_size == 32 || bit_size == 64);
@@ -2350,7 +2388,7 @@ vtn_handle_type(struct vtn_builder *b, SpvOp opcode,
        * and turns it into an SSA value.
        */
       val->type->type = nir_address_format_to_glsl_type(
-         vtn_mode_to_address_format(b, vtn_variable_mode_function));
+         vtn_mode_to_address_format(b, vtn_ptr_mode_function));
       break;
 
    case SpvOpTypeAccelerationStructureKHR:
@@ -2431,8 +2469,8 @@ vtn_null_constant(struct vtn_builder *b, struct vtn_type *type)
       break;
 
    case vtn_base_type_pointer: {
-      enum vtn_variable_mode mode = vtn_storage_class_to_mode(
-         b, type->storage_class, type->pointed, NULL);
+      const enum vtn_ptr_mode mode =
+         vtn_get_pointer_mode(b, type->storage_class, type->pointed);
       nir_address_format addr_format = vtn_mode_to_address_format(b, mode);
 
       const nir_const_value *null_value = nir_address_format_null_value(addr_format);
@@ -3363,7 +3401,7 @@ vtn_handle_texture(struct vtn_builder *b, SpvOp opcode,
 {
    if (opcode == SpvOpSampledImage) {
       struct vtn_sampled_image si = {
-         .image = vtn_get_image(b, w[3], NULL),
+         .image = vtn_get_image(b, w[3], NULL, NULL),
          .sampler = vtn_get_sampler(b, w[4]),
       };
 
@@ -3400,7 +3438,7 @@ vtn_handle_texture(struct vtn_builder *b, SpvOp opcode,
       image = si.image;
       sampler = si.sampler;
    } else {
-      image = vtn_get_image(b, w[3], NULL);
+      image = vtn_get_image(b, w[3], NULL, NULL);
    }
 
    const enum glsl_sampler_dim sampler_dim = glsl_get_sampler_dim(image->type);
@@ -4056,7 +4094,13 @@ vtn_handle_image(struct vtn_builder *b, SpvOp opcode,
          vtn_push_value(b, w[2], vtn_value_type_image_pointer);
       val->image = vtn_alloc(b, struct vtn_image_pointer);
 
+      struct vtn_type *image_ptr_type = vtn_get_value_type(b, w[3]);
+      vtn_assert(image_ptr_type->base_type == vtn_base_type_pointer);
+      struct vtn_type *image_type = image_ptr_type->pointed;
+      vtn_assert(image_type->base_type == vtn_base_type_image);
+
       val->image->image = vtn_nir_deref(b, w[3]);
+      val->image->format = image_type->image_format;
       val->image->coord = get_image_coord(b, w[4]);
       val->image->sample = vtn_get_nir_ssa(b, w[5]);
       val->image->lod = nir_imm_int(&b->nb, 0);
@@ -4107,7 +4151,7 @@ vtn_handle_image(struct vtn_builder *b, SpvOp opcode,
 
    case SpvOpImageQuerySizeLod:
       res_val = vtn_untyped_value(b, w[3]);
-      image.image = vtn_get_image(b, w[3], &access);
+      image.image = vtn_get_image(b, w[3], &image.format, &access);
       image.coord = NULL;
       image.sample = NULL;
       image.lod = vtn_ssa_value(b, w[4])->def;
@@ -4119,7 +4163,7 @@ vtn_handle_image(struct vtn_builder *b, SpvOp opcode,
    case SpvOpImageQuerySamples:
    case SpvOpImageQuerySize:
       res_val = vtn_untyped_value(b, w[3]);
-      image.image = vtn_get_image(b, w[3], &access);
+      image.image = vtn_get_image(b, w[3], &image.format, &access);
       image.coord = NULL;
       image.sample = NULL;
       image.lod = NULL;
@@ -4128,7 +4172,7 @@ vtn_handle_image(struct vtn_builder *b, SpvOp opcode,
    case SpvOpImageRead:
    case SpvOpImageSparseRead: {
       res_val = vtn_untyped_value(b, w[3]);
-      image.image = vtn_get_image(b, w[3], &access);
+      image.image = vtn_get_image(b, w[3], &image.format, &access);
       image.coord = get_image_coord(b, w[4]);
 
       operands = count > 5 ? w[5] : SpvImageOperandsMaskNone;
@@ -4168,7 +4212,7 @@ vtn_handle_image(struct vtn_builder *b, SpvOp opcode,
 
    case SpvOpImageWrite: {
       res_val = vtn_untyped_value(b, w[1]);
-      image.image = vtn_get_image(b, w[1], &access);
+      image.image = vtn_get_image(b, w[1], &image.format, &access);
       image.coord = get_image_coord(b, w[2]);
 
       /* texel = w[3] */
@@ -4259,6 +4303,7 @@ vtn_handle_image(struct vtn_builder *b, SpvOp opcode,
    nir_intrinsic_set_image_dim(intrin, glsl_get_sampler_dim(image.image->type));
    nir_intrinsic_set_image_array(intrin,
       glsl_sampler_type_is_array(image.image->type));
+   nir_intrinsic_set_format(intrin, image.format);
 
    switch (opcode) {
    case SpvOpImageQueryLevels:
@@ -4546,7 +4591,7 @@ vtn_handle_atomics(struct vtn_builder *b, SpvOp opcode,
       access |= ACCESS_VOLATILE;
 
    /* uniform as "atomic counter uniform" */
-   if (ptr->mode == vtn_variable_mode_atomic_counter) {
+   if (ptr->mode == vtn_ptr_mode_atomic_counter) {
       nir_deref_instr *deref = vtn_pointer_to_deref(b, ptr);
       nir_intrinsic_op op = get_uniform_nir_atomic_op(b, opcode);
       atomic = nir_intrinsic_instr_create(b->nb.shader, op);
@@ -4592,7 +4637,7 @@ vtn_handle_atomics(struct vtn_builder *b, SpvOp opcode,
       if (nir_intrinsic_has_atomic_op(atomic))
          nir_intrinsic_set_atomic_op(atomic, translate_atomic_op(opcode));
 
-      if (ptr->mode != vtn_variable_mode_workgroup)
+      if (ptr->mode != vtn_ptr_mode_workgroup)
          access |= ACCESS_COHERENT;
       if (ptr->access & ACCESS_NON_UNIFORM)
          access |= ACCESS_NON_UNIFORM;
@@ -6111,7 +6156,7 @@ vtn_handle_ptr(struct vtn_builder *b, SpvOp opcode,
    const struct glsl_type *type = vtn_type->type;
 
    nir_address_format addr_format = vtn_mode_to_address_format(
-      b, vtn_storage_class_to_mode(b, type1->storage_class, NULL, NULL));
+      b, vtn_get_pointer_mode(b, type1->storage_class, NULL));
 
    nir_def *def;
 
@@ -7196,7 +7241,7 @@ vtn_emit_kernel_entry_point_wrapper(struct vtn_builder *b,
          in_var->data.mode = nir_var_uniform;
          in_var->type = param_type->pointed->type;
       } else if (param_type->base_type == vtn_base_type_image) {
-         in_var->data.mode = nir_var_image;
+         in_var->data.mode = vtn_nir_image_mode(b, param_type);
          in_var->type = param_type->glsl_image;
          in_var->data.access =
             spirv_to_gl_access_qualifier(b, param_type->access_qualifier);

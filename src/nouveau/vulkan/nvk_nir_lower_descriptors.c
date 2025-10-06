@@ -160,21 +160,6 @@ record_descriptor_cbuf_use(uint32_t set, uint32_t binding, nir_src *index,
 }
 
 static void
-record_vulkan_resource_cbuf_use(nir_intrinsic_instr *intrin,
-                                struct lower_descriptors_ctx *ctx)
-{
-   assert(intrin->intrinsic == nir_intrinsic_vulkan_resource_index);
-
-   /* These we'll handle later */
-   if (descriptor_type_is_ubo(nir_intrinsic_desc_type(intrin)))
-      return;
-
-   record_descriptor_cbuf_use(nir_intrinsic_desc_set(intrin),
-                              nir_intrinsic_binding(intrin),
-                              &intrin->src[0], ctx);
-}
-
-static void
 record_deref_descriptor_cbuf_use(nir_deref_instr *deref,
                                  struct lower_descriptors_ctx *ctx)
 {
@@ -207,7 +192,7 @@ record_tex_descriptor_cbuf_use(nir_tex_instr *tex,
 
 static struct nvk_cbuf
 ubo_deref_to_cbuf(nir_deref_instr *deref,
-                  nir_intrinsic_instr **resource_index_out,
+                  nir_deref_instr **desc_deref_out,
                   uint64_t *offset_out,
                   uint64_t *start_out, uint64_t *end_out,
                   const struct lower_descriptors_ctx *ctx)
@@ -218,7 +203,7 @@ ubo_deref_to_cbuf(nir_deref_instr *deref,
    *offset_out = 0;
    *start_out = 0;
    *end_out = UINT64_MAX;
-   *resource_index_out = NULL;
+   *desc_deref_out = NULL;
 
    const struct nvk_cbuf invalid = {
       .type = NVK_CBUF_TYPE_INVALID,
@@ -267,28 +252,34 @@ ubo_deref_to_cbuf(nir_deref_instr *deref,
       deref = parent;
    }
 
-   nir_intrinsic_instr *load_desc = nir_src_as_intrinsic(deref->parent);
-   if (load_desc == NULL ||
-       load_desc->intrinsic != nir_intrinsic_load_vulkan_descriptor)
+   nir_intrinsic_instr *load_ptr = nir_src_as_intrinsic(deref->parent);
+   if (load_ptr == NULL ||
+       load_ptr->intrinsic != nir_intrinsic_load_buffer_ptr_deref)
       return invalid;
 
-   nir_intrinsic_instr *res_index = nir_src_as_intrinsic(load_desc->src[0]);
-   if (res_index == NULL ||
-       res_index->intrinsic != nir_intrinsic_vulkan_resource_index)
-      return invalid;
+   deref = nir_src_as_deref(load_ptr->src[0]);
 
    /* We try to early return as little as possible prior to this point so we
     * can return the resource index intrinsic in as many cases as possible.
     * After this point, though, early returns are fair game.
     */
-   *resource_index_out = res_index;
+   *desc_deref_out = deref;
 
-   if (!offset_valid || !nir_src_is_const(res_index->src[0]))
+   if (!offset_valid)
       return invalid;
 
-   uint32_t set = nir_intrinsic_desc_set(res_index);
-   uint32_t binding = nir_intrinsic_binding(res_index);
-   uint32_t index = nir_src_as_uint(res_index->src[0]);
+   uint32_t index = 0;
+   if (deref->deref_type == nir_deref_type_array) {
+      if (!nir_src_is_const(deref->arr.index))
+         return invalid;
+
+      index = nir_src_as_uint(deref->arr.index);
+      deref = nir_deref_instr_parent(deref);
+   }
+
+   assert(deref->deref_type == nir_deref_type_var);
+   const uint32_t set = deref->var->data.descriptor_set;
+   const uint32_t binding = deref->var->data.binding;
 
    const struct nvk_descriptor_set_binding_layout *binding_layout =
       get_binding_layout(set, binding, ctx);
@@ -343,14 +334,14 @@ record_load_ubo_cbuf_uses(nir_deref_instr *deref,
 
    UNUSED uint64_t offset;
    uint64_t start, end;
-   nir_intrinsic_instr *res_index;
+   nir_deref_instr *desc_deref;
    struct nvk_cbuf cbuf =
-      ubo_deref_to_cbuf(deref, &res_index, &offset, &start, &end, ctx);
+      ubo_deref_to_cbuf(deref, &desc_deref, &offset, &start, &end, ctx);
 
    if (cbuf.type != NVK_CBUF_TYPE_INVALID) {
       record_cbuf_use(&cbuf, start, end, ctx);
-   } else if (res_index != NULL) {
-      record_vulkan_resource_cbuf_use(res_index, ctx);
+   } else if (desc_deref != NULL) {
+      record_deref_descriptor_cbuf_use(desc_deref, ctx);
    }
 }
 
@@ -363,9 +354,15 @@ record_cbuf_uses_instr(UNUSED nir_builder *b, nir_instr *instr, void *_ctx)
    case nir_instr_type_intrinsic: {
       nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
       switch (intrin->intrinsic) {
-      case nir_intrinsic_vulkan_resource_index:
-         record_vulkan_resource_cbuf_use(intrin, ctx);
-         return false;
+      case nir_intrinsic_load_buffer_ptr_deref: {
+         /* These will get handled in the load_deref case below */
+         if (descriptor_type_is_ubo(nir_intrinsic_desc_type(intrin)))
+            return false;
+
+         nir_deref_instr *deref = nir_src_as_deref(intrin->src[0]);
+         record_deref_descriptor_cbuf_use(deref, ctx);
+         return true;
+      }
 
       case nir_intrinsic_load_deref: {
          nir_deref_instr *deref = nir_src_as_deref(intrin->src[0]);
@@ -506,9 +503,9 @@ lower_load_ubo_intrin(nir_builder *b, nir_intrinsic_instr *load, void *_ctx)
 
    uint64_t offset, end;
    UNUSED uint64_t start;
-   UNUSED nir_intrinsic_instr *res_index;
+   UNUSED nir_deref_instr *desc_deref;
    struct nvk_cbuf cbuf_key =
-      ubo_deref_to_cbuf(deref, &res_index, &offset, &start, &end, ctx);
+      ubo_deref_to_cbuf(deref, &desc_deref, &offset, &start, &end, ctx);
 
    if (cbuf_key.type == NVK_CBUF_TYPE_INVALID)
       return false;
@@ -698,69 +695,66 @@ load_descriptor(nir_builder *b, unsigned num_components, unsigned bit_size,
    }
 }
 
-static bool
-is_idx_intrin(nir_intrinsic_instr *intrin)
+static void
+get_resource_deref_binding(nir_builder *b, nir_deref_instr *deref,
+                           uint32_t *set, uint32_t *binding,
+                           nir_def **index)
 {
-   while (intrin->intrinsic == nir_intrinsic_vulkan_resource_reindex) {
-      intrin = nir_src_as_intrinsic(intrin->src[0]);
-      if (intrin == NULL)
-         return false;
+   if (deref->deref_type == nir_deref_type_array) {
+      *index = deref->arr.index.ssa;
+      deref = nir_deref_instr_parent(deref);
+   } else {
+      *index = nir_imm_int(b, 0);
    }
 
-   return intrin->intrinsic == nir_intrinsic_vulkan_resource_index;
+   assert(deref->deref_type == nir_deref_type_var);
+   nir_variable *var = deref->var;
+
+   *set = var->data.descriptor_set;
+   *binding = var->data.binding;
 }
 
 static nir_def *
-load_descriptor_for_idx_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
-                               const struct lower_descriptors_ctx *ctx)
+load_resource_deref_desc(nir_builder *b,
+                         unsigned num_components, unsigned bit_size,
+                         nir_deref_instr *deref, unsigned offset_B,
+                         const struct lower_descriptors_ctx *ctx)
 {
-   nir_def *index = nir_imm_int(b, 0);
-
-   while (intrin->intrinsic == nir_intrinsic_vulkan_resource_reindex) {
-      index = nir_iadd(b, index, intrin->src[1].ssa);
-      intrin = nir_src_as_intrinsic(intrin->src[0]);
-   }
-
-   assert(intrin->intrinsic == nir_intrinsic_vulkan_resource_index);
-   uint32_t set = nir_intrinsic_desc_set(intrin);
-   uint32_t binding = nir_intrinsic_binding(intrin);
-   index = nir_iadd(b, index, intrin->src[0].ssa);
-
-   const VkDescriptorType desc_type = nir_intrinsic_desc_type(intrin);
-   if (descriptor_type_is_ubo(desc_type) && ctx->use_bindless_cbuf) {
-      nir_def *desc = load_descriptor(b, 1, 64, set, binding, index, 0, ctx);
-
-      /* The descriptor is just the handle.  NIR also needs an offset. */
-      return nir_vec3(b, nir_unpack_64_2x32_split_x(b, desc),
-                         nir_unpack_64_2x32_split_y(b, desc),
-                         nir_imm_int(b, 0));
-   } else {
-      nir_def *desc = load_descriptor(b, 4, 32, set, binding, index, 0, ctx);
-
-      /* We know a priori that the the .w compnent (offset) is zero */
-      return nir_vec4(b, nir_channel(b, desc, 0),
-                         nir_channel(b, desc, 1),
-                         nir_channel(b, desc, 2),
-                         nir_imm_int(b, 0));
-   }
+   uint32_t set, binding;
+   nir_def *index;
+   get_resource_deref_binding(b, deref, &set, &binding, &index);
+   return load_descriptor(b, num_components, bit_size,
+                          set, binding, index, offset_B, ctx);
 }
 
 static bool
-try_lower_load_vulkan_descriptor(nir_builder *b, nir_intrinsic_instr *intrin,
-                                 const struct lower_descriptors_ctx *ctx)
+lower_load_buffer_ptr(nir_builder *b, nir_intrinsic_instr *intrin,
+                      const struct lower_descriptors_ctx *ctx)
 {
-   ASSERTED const VkDescriptorType desc_type = nir_intrinsic_desc_type(intrin);
    b->cursor = nir_before_instr(&intrin->instr);
 
-   nir_intrinsic_instr *idx_intrin = nir_src_as_intrinsic(intrin->src[0]);
-   if (idx_intrin == NULL || !is_idx_intrin(idx_intrin)) {
-      assert(descriptor_type_is_ssbo(desc_type));
-      return false;
+   nir_deref_instr *desc_deref = nir_src_as_deref(intrin->src[0]);
+
+   nir_def *ptr;
+   const VkDescriptorType desc_type = nir_intrinsic_desc_type(intrin);
+   if (descriptor_type_is_ubo(desc_type) && ctx->use_bindless_cbuf) {
+      nir_def *desc = load_resource_deref_desc(b, 1, 64, desc_deref, 0, ctx);
+
+      /* The descriptor is just the handle.  NIR also needs an offset. */
+      ptr = nir_vec3(b, nir_unpack_64_2x32_split_x(b, desc),
+                        nir_unpack_64_2x32_split_y(b, desc),
+                        nir_imm_int(b, 0));
+   } else {
+      nir_def *desc = load_resource_deref_desc(b, 4, 32, desc_deref, 0, ctx);
+
+      /* We know a priori that the the .w compnent (offset) is zero */
+      ptr = nir_vec4(b, nir_channel(b, desc, 0),
+                        nir_channel(b, desc, 1),
+                        nir_channel(b, desc, 2),
+                        nir_imm_int(b, 0));
    }
 
-   nir_def *desc = load_descriptor_for_idx_intrin(b, idx_intrin, ctx);
-
-   nir_def_rewrite_uses(&intrin->def, desc);
+   nir_def_replace(&intrin->def, ptr);
 
    return true;
 }
@@ -845,38 +839,6 @@ lower_load_input_attachment_coord(nir_builder *b, nir_intrinsic_instr *load,
    nir_def_replace(&load->def, coord);
 
    return true;
-}
-
-static void
-get_resource_deref_binding(nir_builder *b, nir_deref_instr *deref,
-                           uint32_t *set, uint32_t *binding,
-                           nir_def **index)
-{
-   if (deref->deref_type == nir_deref_type_array) {
-      *index = deref->arr.index.ssa;
-      deref = nir_deref_instr_parent(deref);
-   } else {
-      *index = nir_imm_int(b, 0);
-   }
-
-   assert(deref->deref_type == nir_deref_type_var);
-   nir_variable *var = deref->var;
-
-   *set = var->data.descriptor_set;
-   *binding = var->data.binding;
-}
-
-static nir_def *
-load_resource_deref_desc(nir_builder *b, 
-                         unsigned num_components, unsigned bit_size,
-                         nir_deref_instr *deref, unsigned offset_B,
-                         const struct lower_descriptors_ctx *ctx)
-{
-   uint32_t set, binding;
-   nir_def *index;
-   get_resource_deref_binding(b, deref, &set, &binding, &index);
-   return load_descriptor(b, num_components, bit_size,
-                          set, binding, index, offset_B, ctx);
 }
 
 static bool
@@ -1094,15 +1056,15 @@ lower_interp_at_sample(nir_builder *b, nir_intrinsic_instr *interp,
 }
 
 static bool
-try_lower_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
-                 const struct lower_descriptors_ctx *ctx)
+lower_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
+             const struct lower_descriptors_ctx *ctx)
 {
    switch (intrin->intrinsic) {
    case nir_intrinsic_load_constant:
       return lower_load_constant(b, intrin, ctx);
 
-   case nir_intrinsic_load_vulkan_descriptor:
-      return try_lower_load_vulkan_descriptor(b, intrin, ctx);
+   case nir_intrinsic_load_buffer_ptr_deref:
+      return lower_load_buffer_ptr(b, intrin, ctx);
 
    case nir_intrinsic_load_workgroup_size:
       UNREACHABLE("Should have been lowered by nir_lower_cs_intrinsics()");
@@ -1284,8 +1246,7 @@ lower_tex(nir_builder *b, nir_tex_instr *tex,
 }
 
 static bool
-try_lower_descriptors_instr(nir_builder *b, nir_instr *instr,
-                            void *_data)
+lower_descriptors_instr(nir_builder *b, nir_instr *instr, void *_data)
 {
    const struct lower_descriptors_ctx *ctx = _data;
 
@@ -1293,211 +1254,7 @@ try_lower_descriptors_instr(nir_builder *b, nir_instr *instr,
    case nir_instr_type_tex:
       return lower_tex(b, nir_instr_as_tex(instr), ctx);
    case nir_instr_type_intrinsic:
-      return try_lower_intrin(b, nir_instr_as_intrinsic(instr), ctx);
-   default:
-      return false;
-   }
-}
-
-#define ROOT_DESC_BASE_ADDR_HI 0x0057de3c
-
-static bool
-lower_ssbo_resource_index(nir_builder *b, nir_intrinsic_instr *intrin,
-                          const struct lower_descriptors_ctx *ctx)
-{
-   if (!descriptor_type_is_ssbo(nir_intrinsic_desc_type(intrin)))
-      return false;
-
-   b->cursor = nir_instr_remove(&intrin->instr);
-
-   uint32_t set = nir_intrinsic_desc_set(intrin);
-   uint32_t binding = nir_intrinsic_binding(intrin);
-   nir_def *index = intrin->src[0].ssa;
-
-   const struct nvk_descriptor_set_binding_layout *binding_layout =
-      get_binding_layout(set, binding, ctx);
-
-   nir_def *binding_addr;
-   uint8_t binding_stride;
-   switch (binding_layout->type) {
-   case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
-   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER: {
-      nir_def *set_addr = load_descriptor_set_addr(b, set, ctx);
-      binding_addr = nir_iadd_imm(b, set_addr, binding_layout->offset);
-      binding_stride = binding_layout->stride;
-      break;
-   }
-
-   case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER_DYNAMIC: {
-      nir_def *dynamic_buffer_start =
-         nir_iadd_imm(b, load_dynamic_buffer_start(b, set, ctx),
-                      binding_layout->dynamic_buffer_index);
-
-      nir_def *dynamic_binding_offset =
-         nir_iadd_imm(b, nir_imul_imm(b, dynamic_buffer_start,
-                                      sizeof(struct nvk_buffer_address)),
-                      nvk_root_descriptor_offset(dynamic_buffers));
-
-      binding_addr =
-         nir_pack_64_2x32_split(b, dynamic_binding_offset,
-                                nir_imm_int(b, ROOT_DESC_BASE_ADDR_HI));
-      binding_stride = sizeof(struct nvk_buffer_address);
-      break;
-   }
-
-   default:
-      UNREACHABLE("Not an SSBO descriptor");
-   }
-
-   /* Tuck the stride in the top 8 bits of the binding address */
-   binding_addr = nir_ior_imm(b, binding_addr, (uint64_t)binding_stride << 56);
-
-   const uint32_t binding_size = binding_layout->array_size * binding_stride;
-   nir_def *offset_in_binding = nir_imul_imm(b, index, binding_stride);
-
-   /* We depend on this when we load descrptors */
-   assert(binding_layout->array_size >= 1);
-
-   nir_def *addr;
-   switch (ctx->ssbo_addr_format) {
-   case nir_address_format_64bit_global_32bit_offset:
-   case nir_address_format_64bit_bounded_global:
-      addr = nir_vec4(b, nir_unpack_64_2x32_split_x(b, binding_addr),
-                         nir_unpack_64_2x32_split_y(b, binding_addr),
-                         nir_imm_int(b, binding_size),
-                         offset_in_binding);
-      break;
-
-   default:
-      UNREACHABLE("Unknown address mode");
-   }
-
-   nir_def_rewrite_uses(&intrin->def, addr);
-
-   return true;
-}
-
-static bool
-lower_ssbo_resource_reindex(nir_builder *b, nir_intrinsic_instr *intrin,
-                            const struct lower_descriptors_ctx *ctx)
-{
-   if (!descriptor_type_is_ssbo(nir_intrinsic_desc_type(intrin)))
-      return false;
-
-   b->cursor = nir_instr_remove(&intrin->instr);
-
-   nir_def *addr = intrin->src[0].ssa;
-   nir_def *index = intrin->src[1].ssa;
-
-   nir_def *addr_high32;
-   switch (ctx->ssbo_addr_format) {
-   case nir_address_format_64bit_global_32bit_offset:
-   case nir_address_format_64bit_bounded_global:
-      addr_high32 = nir_channel(b, addr, 1);
-      break;
-
-   default:
-      UNREACHABLE("Unknown address mode");
-   }
-
-   nir_def *stride = nir_ushr_imm(b, addr_high32, 24);
-   nir_def *offset = nir_imul(b, index, stride);
-
-   addr = nir_build_addr_iadd(b, addr, ctx->ssbo_addr_format,
-                              nir_var_mem_ssbo, offset);
-   nir_def_rewrite_uses(&intrin->def, addr);
-
-   return true;
-}
-
-static bool
-lower_load_ssbo_descriptor(nir_builder *b, nir_intrinsic_instr *intrin,
-                           const struct lower_descriptors_ctx *ctx)
-{
-   if (!descriptor_type_is_ssbo(nir_intrinsic_desc_type(intrin)))
-      return false;
-
-   b->cursor = nir_instr_remove(&intrin->instr);
-
-   nir_def *addr = intrin->src[0].ssa;
-
-   nir_def *base, *offset, *size = NULL;
-   switch (ctx->ssbo_addr_format) {
-   case nir_address_format_64bit_global_32bit_offset: {
-      base = nir_pack_64_2x32(b, nir_trim_vector(b, addr, 2));
-      offset = nir_channel(b, addr, 3);
-      break;
-   }
-
-   case nir_address_format_64bit_bounded_global: {
-      base = nir_pack_64_2x32(b, nir_trim_vector(b, addr, 2));
-      size = nir_channel(b, addr, 2);
-      offset = nir_channel(b, addr, 3);
-      break;
-   }
-
-   default:
-      UNREACHABLE("Unknown address mode");
-   }
-
-   /* Mask off the binding stride */
-   base = nir_iand_imm(b, base, BITFIELD64_MASK(56));
-
-   nir_def *base_lo = nir_unpack_64_2x32_split_x(b, base);
-   nir_def *base_hi = nir_unpack_64_2x32_split_y(b, base);
-
-   nir_def *desc_root, *desc_global;
-   nir_push_if(b, nir_ieq_imm(b, base_hi, ROOT_DESC_BASE_ADDR_HI));
-   {
-      desc_root = nir_load_ubo(b, 4, 32, nir_imm_int(b, 0),
-                               nir_iadd(b, base_lo, offset),
-                               .align_mul = 16, .align_offset = 0,
-                               .range = ~0);
-      if (size != NULL) {
-         /* assert(binding_layout->array_size >= 1); */
-         nir_def *is_oob = nir_ult(b, nir_iadd_imm(b, size, -16), offset);
-         desc_root = nir_bcsel(b, is_oob, nir_imm_zero(b, 4, 32), desc_root);
-      }
-   }
-   nir_push_else(b, NULL);
-   {
-      if (size != NULL) {
-         desc_global = nir_load_global_constant_bounded(b, 4, 32, base,
-                                                        offset, size,
-                                                        .align_mul = 16,
-                                                        .align_offset = 0);
-      } else {
-         desc_global = nir_load_global_constant_offset(b, 4, 32, base,
-                                                       offset,
-                                                       .align_mul = 16,
-                                                       .align_offset = 0);
-      }
-   }
-   nir_pop_if(b, NULL);
-   nir_def *desc = nir_if_phi(b, desc_root, desc_global);
-
-   nir_def_rewrite_uses(&intrin->def, desc);
-
-   return true;
-}
-
-static bool
-lower_ssbo_descriptor_instr(nir_builder *b, nir_instr *instr,
-                            void *_data)
-{
-   const struct lower_descriptors_ctx *ctx = _data;
-
-   if (instr->type != nir_instr_type_intrinsic)
-      return false;
-
-   nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
-   switch (intrin->intrinsic) {
-   case nir_intrinsic_vulkan_resource_index:
-      return lower_ssbo_resource_index(b, intrin, ctx);
-   case nir_intrinsic_vulkan_resource_reindex:
-      return lower_ssbo_resource_reindex(b, intrin, ctx);
-   case nir_intrinsic_load_vulkan_descriptor:
-      return lower_load_ssbo_descriptor(b, intrin, ctx);
+      return lower_intrin(b, nir_instr_as_intrinsic(instr), ctx);
    default:
       return false;
    }
@@ -1561,12 +1318,8 @@ nvk_nir_lower_descriptors(nir_shader *nir,
    }
 
    bool pass_lower_descriptors =
-      nir_shader_instructions_pass(nir, try_lower_descriptors_instr,
+      nir_shader_instructions_pass(nir, lower_descriptors_instr,
                                    nir_metadata_control_flow,
                                    (void *)&ctx);
-   bool pass_lower_ssbo =
-      nir_shader_instructions_pass(nir, lower_ssbo_descriptor_instr,
-                                   nir_metadata_none,
-                                   (void *)&ctx);
-   return pass_lower_ubo || pass_lower_descriptors || pass_lower_ssbo;
+   return pass_lower_ubo || pass_lower_descriptors;
 }

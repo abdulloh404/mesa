@@ -174,8 +174,9 @@ vtn_ssa_value_load_function_param(struct vtn_builder *b,
          nir_variable *copy =
             nir_local_variable_create(b->nb.impl, pointee_type->type, NULL);
 
-         nir_variable_mode mode;
-         vtn_storage_class_to_mode(b, type->storage_class, NULL, &mode);
+         const enum vtn_ptr_mode vtn_mode =
+            vtn_get_pointer_mode(b, type->storage_class, NULL);
+         const nir_variable_mode mode = vtn_to_nir_variable_mode(b, vtn_mode);
 
          nir_def *param = nir_load_param(&b->nb, (*param_idx)++);
          nir_deref_instr *src = nir_build_deref_cast(&b->nb, param, mode, copy->type, 0);
@@ -345,7 +346,7 @@ vtn_cfg_handle_prepass_instruction(struct vtn_builder *b, SpvOp opcode,
       unsigned idx = 0;
       if (func_type->return_type->base_type != vtn_base_type_void) {
          nir_address_format addr_format =
-            vtn_mode_to_address_format(b, vtn_variable_mode_function);
+            vtn_mode_to_address_format(b, vtn_ptr_mode_function);
          /* The return value is a regular pointer */
          func->params[idx++] = (nir_parameter) {
             .num_components = nir_address_format_num_components(addr_format),
@@ -408,7 +409,16 @@ vtn_cfg_handle_prepass_instruction(struct vtn_builder *b, SpvOp opcode,
 
       vtn_foreach_decoration(b, val, function_parameter_decoration_cb, &arg_info);
       vtn_ssa_value_load_function_param(b, ssa, type, &arg_info, &b->func_param_idx);
-      vtn_push_ssa_value(b, w[2], ssa);
+      if (type->base_type == vtn_base_type_pointer) {
+         /* We could use vtn_push_ssa_value() here but it has extra checks to
+          * guard against invalid variable pointers which we don't want.  All
+          * pointer types are allowed as function parameters.
+          */
+         struct vtn_pointer *ptr = vtn_pointer_from_ssa(b, ssa->def, type);
+         vtn_push_pointer(b, w[2], ptr);
+      } else {
+         vtn_push_ssa_value(b, w[2], ssa);
+      }
       break;
    }
 

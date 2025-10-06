@@ -60,3 +60,6 @@ dEQP-VK.glsl.bfloat16.constant.fragmentfe5m2,Fail
 dEQP-VK.glsl.bfloat16.constant.vertexbf16,Fail
 dEQP-VK.glsl.bfloat16.constant.vertexfe4m3,Fail
 dEQP-VK.glsl.bfloat16.constant.vertexfe5m2,Fail
+
+# CTS bug, see https://gitlab.khronos.org/Tracker/vk-gl-cts/-/issues/5998
+dEQP-VK.spirv_assembly.instruction.compute.variable_pointers.dynamic_offset.select_descriptor_array,Crash
