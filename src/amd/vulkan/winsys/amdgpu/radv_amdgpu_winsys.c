@@ -7,9 +7,11 @@
  *
  * SPDX-License-Identifier: MIT
  */
+
 #include "radv_amdgpu_winsys.h"
 #include <assert.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include "drm-uapi/amdgpu_drm.h"
 #include "util/hash_table.h"
@@ -179,18 +181,11 @@ radv_amdgpu_winsys_destroy(struct radeon_winsys *rws)
          ws->base.buffer_destroy(&ws->base, ws->null_prt_bug.wr_bo);
    }
 
-   u_rwlock_destroy(&ws->global_bo_list.lock);
-   free(ws->global_bo_list.bos);
+   radv_winsys_bo_list_destroy(&ws->global_bo_list);
+   radv_winsys_bo_log_destroy(&ws->bo_log);
 
    ac_drm_cs_destroy_syncobj(ws->dev, ws->vm_timeline_syncobj);
    simple_mtx_destroy(&ws->vm_ioctl_lock);
-
-   if (ws->bo_history_logfile)
-      fclose(ws->bo_history_logfile);
-
-   list_for_each_entry_safe (struct radv_amdgpu_winsys_bo_log, bo_log, &ws->log_bo_list, list)
-      free(bo_log);
-   u_rwlock_destroy(&ws->log_bo_list_lock);
 
    radv_amdgpu_alloc_tracker_release(ws->alloc_tracker);
 
@@ -270,12 +265,6 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
       goto winsys_fail;
    }
 
-   if (options->dump_bo_history) {
-      ws->bo_history_logfile = fopen("/tmp/radv_bo_history.log", "w+");
-      if (!ws->bo_history_logfile)
-         fprintf(stderr, "radv/amdgpu: Failed to create /tmp/radv_bo_history.log.\n");
-   }
-
    simple_mtx_init(&ws->vm_ioctl_lock, mtx_plain);
 
    ws->gtt_spill = options->gtt_spill;
@@ -283,9 +272,8 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
    ws->vm_pad_1page = options->vm_pad_1page;
    ws->cs_domain_mode = options->cs_domain_mode;
    ws->debug_vm = options->debug_vm;
-   u_rwlock_init(&ws->global_bo_list.lock);
-   list_inithead(&ws->log_bo_list);
-   u_rwlock_init(&ws->log_bo_list_lock);
+   radv_winsys_bo_list_init(&ws->global_bo_list);
+   radv_winsys_bo_log_init(&ws->bo_log, options->debug_log_bos, options->dump_bo_history);
    ws->base.get_info = radv_amdgpu_winsys_get_info;
    ws->base.query_value = radv_amdgpu_winsys_query_value;
    ws->base.read_registers = radv_amdgpu_winsys_read_registers;
@@ -307,8 +295,6 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
    return result;
 
 winsys_fail:
-   if (ws->bo_history_logfile)
-      fclose(ws->bo_history_logfile);
    if (ws->alloc_tracker)
       radv_amdgpu_alloc_tracker_release(ws->alloc_tracker);
    free(ws);
