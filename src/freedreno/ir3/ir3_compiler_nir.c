@@ -1013,10 +1013,7 @@ emit_alu(struct ir3_context *ctx, nir_alu_instr *alu)
          src[2] = tmp;
       }
 
-      if (is_half(src[1].rpts[0]))
-         dst = ir3_SEL_B16_rpt(b, dst_sz, src[1], 0, conds, 0, src[2], 0);
-      else
-         dst = ir3_SEL_B32_rpt(b, dst_sz, src[1], 0, conds, 0, src[2], 0);
+      dst = ir3_SEL_B32_rpt(b, dst_sz, src[1], 0, conds, 0, src[2], 0);
       break;
    }
 
