@@ -964,6 +964,7 @@ emit_alu(struct ir3_context *ctx, nir_alu_instr *alu)
       break;
 
    case nir_op_icsel_eqz:
+   case nir_op_icsel_gez:
    case nir_op_bcsel: {
       struct ir3_instruction_rpt conds;
 
@@ -971,8 +972,11 @@ emit_alu(struct ir3_context *ctx, nir_alu_instr *alu)
 
       /* TODO: repeat the covs when possible. */
       for (unsigned rpt = 0; rpt < dst_sz; ++rpt) {
-         struct ir3_instruction *cond =
-            ir3_get_cond_for_nonzero_compare(src[0].rpts[rpt]);
+         struct ir3_instruction *cond = src[0].rpts[rpt];
+
+         if (alu->op == nir_op_icsel_eqz || alu->op == nir_op_bcsel) {
+            cond = ir3_get_cond_for_nonzero_compare(cond);
+         }
 
          /* The condition's size has to match the other two arguments' size, so
           * convert down if necessary.
@@ -1013,7 +1017,11 @@ emit_alu(struct ir3_context *ctx, nir_alu_instr *alu)
          src[2] = tmp;
       }
 
-      dst = ir3_SEL_B32_rpt(b, dst_sz, src[1], 0, conds, 0, src[2], 0);
+      if (alu->op == nir_op_icsel_gez) {
+         dst = ir3_SEL_S32_rpt(b, dst_sz, src[1], 0, conds, 0, src[2], 0);
+      } else {
+         dst = ir3_SEL_B32_rpt(b, dst_sz, src[1], 0, conds, 0, src[2], 0);
+      }
       break;
    }
 
