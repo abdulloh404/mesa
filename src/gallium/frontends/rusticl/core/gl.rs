@@ -290,7 +290,7 @@ impl GLCtxManager {
         if let Some(fence_fd) = self.do_flush(&mut [export_in])? {
             for dev in &cl_ctx.devs {
                 let fence = dev
-                    .helper_ctx()
+                    .helper_ctx_exclusive()
                     .import_fence(&fence_fd, pipe_fd_type::PIPE_FD_TYPE_NATIVE_SYNC)?;
                 fence.wait();
             }

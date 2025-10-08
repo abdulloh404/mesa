@@ -121,26 +121,33 @@ impl DeviceCaps {
     }
 }
 
+/// Context functionality which does not require exclusive access to the context
+/// when that context is implemented in a thread-safe manner.
 pub trait HelperContextWrapper {
+    fn create_compute_state(&self, nir: &NirShader, static_local_mem: u32) -> *mut c_void;
+    fn compute_state_info(&self, state: *mut c_void) -> pipe_compute_state_object_info;
+    fn compute_state_subgroup_size(&self, state: *mut c_void, block: &[u32; 3]) -> u32;
+}
+
+/// Context functionality which requires exclusive access to the context.
+pub trait HelperContextWrapperExclusive {
     #[must_use]
-    fn exec<F>(&self, func: F) -> PipeFence
+    fn exec<F>(&mut self, func: F) -> PipeFence
     where
         F: Fn(&HelperContext);
 
     fn buffer_map(
-        &self,
+        &mut self,
         res: &PipeResourceOwned,
         offset: i32,
         size: i32,
         rw: RWFlags,
     ) -> Option<PipeTransfer<'_>>;
-    fn create_compute_state(&self, nir: &NirShader, static_local_mem: u32) -> *mut c_void;
-    fn delete_compute_state(&self, cso: *mut c_void);
-    fn compute_state_info(&self, state: *mut c_void) -> pipe_compute_state_object_info;
-    fn compute_state_subgroup_size(&self, state: *mut c_void, block: &[u32; 3]) -> u32;
+
+    fn delete_compute_state(&mut self, cso: *mut c_void);
 
     fn map_buffer_unsynchronized(
-        &self,
+        &mut self,
         res: &PipeResourceOwned,
         offset: i32,
         size: i32,
@@ -148,13 +155,14 @@ pub trait HelperContextWrapper {
     ) -> Option<PipeTransfer<'_>>;
 
     fn map_texture_unsynchronized(
-        &self,
+        &mut self,
         res: &PipeResourceOwned,
         bx: &pipe_box,
         rw: RWFlags,
     ) -> Option<PipeTransfer<'_>>;
 
-    fn import_fence(&self, fence_fd: &FenceFd, fence_type: pipe_fd_type) -> CLResult<PipeFence>;
+    fn import_fence(&mut self, fence_fd: &FenceFd, fence_type: pipe_fd_type)
+        -> CLResult<PipeFence>;
 }
 
 pub struct HelperContext<'a> {
@@ -186,30 +194,8 @@ impl HelperContext<'_> {
 }
 
 impl HelperContextWrapper for HelperContext<'_> {
-    fn exec<F>(&self, func: F) -> PipeFence
-    where
-        F: Fn(&HelperContext),
-    {
-        func(self);
-        self.lock.flush()
-    }
-
-    fn buffer_map(
-        &self,
-        res: &PipeResourceOwned,
-        offset: i32,
-        size: i32,
-        rw: RWFlags,
-    ) -> Option<PipeTransfer<'_>> {
-        self.lock.buffer_map(res, offset, size, rw)
-    }
-
     fn create_compute_state(&self, nir: &NirShader, static_local_mem: u32) -> *mut c_void {
         self.lock.create_compute_state(nir, static_local_mem)
-    }
-
-    fn delete_compute_state(&self, cso: *mut c_void) {
-        self.lock.delete_compute_state(cso)
     }
 
     fn compute_state_info(&self, state: *mut c_void) -> pipe_compute_state_object_info {
@@ -219,9 +205,33 @@ impl HelperContextWrapper for HelperContext<'_> {
     fn compute_state_subgroup_size(&self, state: *mut c_void, block: &[u32; 3]) -> u32 {
         self.lock.compute_state_subgroup_size(state, block)
     }
+}
+
+impl HelperContextWrapperExclusive for HelperContext<'_> {
+    fn exec<F>(&mut self, func: F) -> PipeFence
+    where
+        F: Fn(&HelperContext),
+    {
+        func(self);
+        self.lock.flush()
+    }
+
+    fn buffer_map(
+        &mut self,
+        res: &PipeResourceOwned,
+        offset: i32,
+        size: i32,
+        rw: RWFlags,
+    ) -> Option<PipeTransfer<'_>> {
+        self.lock.buffer_map(res, offset, size, rw)
+    }
+
+    fn delete_compute_state(&mut self, cso: *mut c_void) {
+        self.lock.delete_compute_state(cso)
+    }
 
     fn map_buffer_unsynchronized(
-        &self,
+        &mut self,
         res: &PipeResourceOwned,
         offset: i32,
         size: i32,
@@ -236,7 +246,7 @@ impl HelperContextWrapper for HelperContext<'_> {
     }
 
     fn map_texture_unsynchronized(
-        &self,
+        &mut self,
         res: &PipeResourceOwned,
         bx: &pipe_box,
         rw: RWFlags,
@@ -245,7 +255,7 @@ impl HelperContextWrapper for HelperContext<'_> {
             .texture_map_flags(res, bx, pipe_map_flags::PIPE_MAP_UNSYNCHRONIZED | rw.into())
     }
 
-    fn import_fence(&self, fd: &FenceFd, fence_type: pipe_fd_type) -> CLResult<PipeFence> {
+    fn import_fence(&mut self, fd: &FenceFd, fence_type: pipe_fd_type) -> CLResult<PipeFence> {
         self.lock
             .import_fence(fd, fence_type)
             .ok_or(CL_OUT_OF_HOST_MEMORY)
@@ -1235,6 +1245,12 @@ impl DeviceBase {
     }
 
     pub fn helper_ctx(&self) -> impl HelperContextWrapper + '_ {
+        HelperContext {
+            lock: self.helper_ctx.lock().unwrap(),
+        }
+    }
+
+    pub fn helper_ctx_exclusive(&self) -> impl HelperContextWrapperExclusive + '_ {
         HelperContext {
             lock: self.helper_ctx.lock().unwrap(),
         }

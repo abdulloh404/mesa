@@ -389,7 +389,9 @@ impl SharedCSOWrapper {
 
 impl Drop for SharedCSOWrapper {
     fn drop(&mut self) {
-        self.dev.helper_ctx().delete_compute_state(self.cso_ptr);
+        self.dev
+            .helper_ctx_exclusive()
+            .delete_compute_state(self.cso_ptr);
     }
 }
 
@@ -538,7 +540,7 @@ impl NirKernelBuild {
                 .resource_create_buffer(len, ResourceType::Immutable, PIPE_BIND_GLOBAL, 0)
                 .unwrap();
 
-            dev.helper_ctx()
+            dev.helper_ctx_exclusive()
                 .exec(|ctx| ctx.buffer_subdata(&res, 0, buf.as_ptr().cast(), len))
                 .wait();
 
