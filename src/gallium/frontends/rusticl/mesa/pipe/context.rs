@@ -35,6 +35,22 @@ pub struct PipeContext {
 
 unsafe impl Send for PipeContext {}
 
+pub struct ThreadedPipeContext(PipeContext);
+
+unsafe impl Sync for ThreadedPipeContext {}
+
+impl ThreadedPipeContext {
+    pub unsafe fn new(ctx: PipeContext) -> Self {
+        Self(ctx)
+    }
+}
+
+impl AsRef<PipeContext> for ThreadedPipeContext {
+    fn as_ref(&self) -> &PipeContext {
+        &self.0
+    }
+}
+
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub enum RWFlags {

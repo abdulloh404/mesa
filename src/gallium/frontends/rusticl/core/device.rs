@@ -17,6 +17,7 @@ use mesa_rust::pipe::fence::*;
 use mesa_rust::pipe::resource::*;
 use mesa_rust::pipe::screen::*;
 use mesa_rust::pipe::transfer::PipeTransfer;
+use mesa_rust::util;
 use mesa_rust_gen::*;
 use mesa_rust_util::math::SetBitIndices;
 use mesa_rust_util::static_assert;
@@ -36,6 +37,10 @@ use std::ops::Deref;
 use std::os::raw::*;
 use std::sync::Mutex;
 use std::sync::MutexGuard;
+use std::sync::OnceLock;
+use std::sync::RwLock;
+use std::sync::RwLockReadGuard;
+use std::sync::RwLockWriteGuard;
 
 /// Contains basic stuff we need to partially initialize Device
 pub struct DeviceBase {
@@ -53,7 +58,7 @@ pub struct DeviceBase {
     pub clc_features: Vec<cl_name_version>,
     pub formats: HashMap<cl_image_format, HashMap<cl_mem_object_type, cl_mem_flags>>,
     pub caps: DeviceCaps,
-    helper_ctx: Mutex<PipeContext>,
+    helper_ctxs: HelperContextSource,
     reusable_ctx: Mutex<Vec<PipeContext>>,
 }
 
@@ -118,6 +123,75 @@ impl DeviceCaps {
 
     fn shader_caps(screen: &PipeScreen) -> &pipe_shader_caps {
         screen.shader_caps(mesa_shader_stage::MESA_SHADER_COMPUTE)
+    }
+}
+
+enum HelperContextSource {
+    Threaded(RwLock<ThreadedPipeContext>),
+    Pool(Box<[OnceLock<Mutex<PipeContext>>]>),
+}
+
+impl HelperContextSource {
+    /// Creates a new context source.
+    pub unsafe fn new(helper_ctx: PipeContext, is_threaded: bool) -> Self {
+        if is_threaded {
+            Self::Threaded(RwLock::new(unsafe { ThreadedPipeContext::new(helper_ctx) }))
+        } else {
+            let mut pool = vec![Mutex::new(helper_ctx).into()];
+
+            // Determine the size of the pool based on the available threads,
+            // with an arbitrary but reasonable cap.
+            let pool_size = usize::min(usize::max(util::cpu_count() as usize / 2, 1), 8);
+            pool.resize_with(pool_size, || OnceLock::new());
+
+            Self::Pool(pool.into_boxed_slice())
+        }
+    }
+
+    pub fn get(&self, screen: &PipeScreen) -> impl HelperContextWrapper + use<'_> {
+        match self {
+            Self::Threaded(lock) => HelperContextThreadSafe::Threaded(lock.read().unwrap()),
+
+            Self::Pool(pool) => {
+                let lock = Self::get_lock_from_pool(pool, screen);
+
+                HelperContextThreadSafe::Pool(lock)
+            }
+        }
+    }
+
+    pub fn get_exclusive(
+        &self,
+        screen: &PipeScreen,
+    ) -> impl HelperContextWrapperExclusive + use<'_> {
+        match self {
+            Self::Threaded(lock) => HelperContextExclusive::Threaded(lock.write().unwrap()),
+
+            Self::Pool(pool) => {
+                let lock = Self::get_lock_from_pool(pool, screen);
+
+                HelperContextExclusive::Pool(lock)
+            }
+        }
+    }
+
+    fn get_lock_from_pool<'a>(
+        pool: &'a [OnceLock<Mutex<PipeContext>>],
+        screen: &PipeScreen,
+    ) -> MutexGuard<'a, PipeContext> {
+        for lock in pool {
+            let ctx = lock.get_or_init(|| {
+                Mutex::new(PipeContext::new(PipeContextPrio::Med, screen).unwrap())
+            });
+
+            if let Ok(ctx) = ctx.try_lock() {
+                return ctx;
+            }
+        }
+
+        // If no contexts are free, block until we can acquire a lock.
+        // TODO: Select a random mutex from the pool.
+        pool[0].get().unwrap().lock().unwrap()
     }
 }
 
@@ -233,6 +307,103 @@ impl HelperContextWrapperExclusive for HelperContext<'_> {
 
     fn import_fence(&mut self, fd: &FenceFd, fence_type: pipe_fd_type) -> CLResult<PipeFence> {
         self.lock
+            .import_fence(fd, fence_type)
+            .ok_or(CL_OUT_OF_HOST_MEMORY)
+    }
+}
+
+pub enum HelperContextThreadSafe<'a> {
+    Threaded(RwLockReadGuard<'a, ThreadedPipeContext>),
+    Pool(MutexGuard<'a, PipeContext>),
+}
+
+impl HelperContextThreadSafe<'_> {
+    fn get(&self) -> &PipeContext {
+        match self {
+            Self::Pool(ctx) => ctx,
+            Self::Threaded(ctx) => ctx.as_ref(),
+        }
+    }
+}
+
+impl HelperContextWrapper for HelperContextThreadSafe<'_> {
+    fn create_compute_state(&self, nir: &NirShader, static_local_mem: u32) -> *mut c_void {
+        self.get().create_compute_state(nir, static_local_mem)
+    }
+
+    fn compute_state_info(&self, state: *mut c_void) -> pipe_compute_state_object_info {
+        self.get().compute_state_info(state)
+    }
+
+    fn compute_state_subgroup_size(&self, state: *mut c_void, block: &[u32; 3]) -> u32 {
+        self.get().compute_state_subgroup_size(state, block)
+    }
+}
+
+pub enum HelperContextExclusive<'a> {
+    Threaded(RwLockWriteGuard<'a, ThreadedPipeContext>),
+    Pool(MutexGuard<'a, PipeContext>),
+}
+
+impl HelperContextExclusive<'_> {
+    fn get(&mut self) -> &PipeContext {
+        match self {
+            Self::Pool(ctx) => ctx,
+            Self::Threaded(ctx) => ctx.as_ref(),
+        }
+    }
+}
+
+impl HelperContextWrapperExclusive for HelperContextExclusive<'_> {
+    fn exec<F>(&mut self, func: F) -> PipeFence
+    where
+        F: Fn(&PipeContext),
+    {
+        func(&self.get());
+        self.get().flush()
+    }
+
+    fn buffer_map(
+        &mut self,
+        res: &PipeResourceOwned,
+        offset: i32,
+        size: i32,
+        rw: RWFlags,
+    ) -> Option<PipeTransfer<'_>> {
+        self.get().buffer_map(res, offset, size, rw)
+    }
+
+    fn delete_compute_state(&mut self, cso: *mut c_void) {
+        self.get().delete_compute_state(cso)
+    }
+
+    fn map_buffer_unsynchronized(
+        &mut self,
+        res: &PipeResourceOwned,
+        offset: i32,
+        size: i32,
+        rw: RWFlags,
+    ) -> Option<PipeTransfer<'_>> {
+        self.get().buffer_map_flags(
+            res,
+            offset,
+            size,
+            pipe_map_flags::PIPE_MAP_UNSYNCHRONIZED | rw.into(),
+        )
+    }
+
+    fn map_texture_unsynchronized(
+        &mut self,
+        res: &PipeResourceOwned,
+        bx: &pipe_box,
+        rw: RWFlags,
+    ) -> Option<PipeTransfer<'_>> {
+        self.get()
+            .texture_map_flags(res, bx, pipe_map_flags::PIPE_MAP_UNSYNCHRONIZED | rw.into())
+    }
+
+    fn import_fence(&mut self, fd: &FenceFd, fence_type: pipe_fd_type) -> CLResult<PipeFence> {
+        self.get()
             .import_fence(fd, fence_type)
             .ok_or(CL_OUT_OF_HOST_MEMORY)
     }
@@ -1221,15 +1392,11 @@ impl DeviceBase {
     }
 
     pub fn helper_ctx(&self) -> impl HelperContextWrapper + '_ {
-        HelperContext {
-            lock: self.helper_ctx.lock().unwrap(),
-        }
+        self.helper_ctxs.get(&self.screen)
     }
 
     pub fn helper_ctx_exclusive(&self) -> impl HelperContextWrapperExclusive + '_ {
-        HelperContext {
-            lock: self.helper_ctx.lock().unwrap(),
-        }
+        self.helper_ctxs.get_exclusive(&self.screen)
     }
 
     pub fn cl_features(&self) -> clc_optional_features {
@@ -1272,9 +1439,14 @@ impl Device {
         // Create before loading libclc as llvmpipe only creates the shader cache with the first
         // context being created.
         let helper_ctx = PipeContext::new(PipeContextPrio::Med, &screen)?;
+        let caps = DeviceCaps::new(&screen, &helper_ctx);
+
+        let is_threaded = screen.caps().threaded_context_compatible;
+        let helper_ctxs = unsafe { HelperContextSource::new(helper_ctx, is_threaded) };
+
         let mut dev_base = DeviceBase {
-            caps: DeviceCaps::new(&screen, &helper_ctx),
-            helper_ctx: Mutex::new(helper_ctx),
+            caps,
+            helper_ctxs,
             screen: screen,
             cl_version: CLVersion::Cl3_0,
             clc_version: CLVersion::Cl3_0,
