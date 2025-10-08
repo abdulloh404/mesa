@@ -134,7 +134,7 @@ pub trait HelperContextWrapperExclusive {
     #[must_use]
     fn exec<F>(&mut self, func: F) -> PipeFence
     where
-        F: Fn(&HelperContext);
+        F: Fn(&PipeContext);
 
     fn buffer_map(
         &mut self,
@@ -169,30 +169,6 @@ pub struct HelperContext<'a> {
     lock: MutexGuard<'a, PipeContext>,
 }
 
-impl HelperContext<'_> {
-    pub fn buffer_subdata(
-        &self,
-        res: &PipeResourceOwned,
-        offset: c_uint,
-        data: *const c_void,
-        size: c_uint,
-    ) {
-        self.lock.buffer_subdata(res, offset, data, size)
-    }
-
-    pub fn texture_subdata(
-        &self,
-        res: &PipeResourceOwned,
-        bx: &pipe_box,
-        data: *const c_void,
-        stride: u32,
-        layer_stride: usize,
-    ) {
-        self.lock
-            .texture_subdata(res, bx, data, stride, layer_stride)
-    }
-}
-
 impl HelperContextWrapper for HelperContext<'_> {
     fn create_compute_state(&self, nir: &NirShader, static_local_mem: u32) -> *mut c_void {
         self.lock.create_compute_state(nir, static_local_mem)
@@ -210,9 +186,9 @@ impl HelperContextWrapper for HelperContext<'_> {
 impl HelperContextWrapperExclusive for HelperContext<'_> {
     fn exec<F>(&mut self, func: F) -> PipeFence
     where
-        F: Fn(&HelperContext),
+        F: Fn(&PipeContext),
     {
-        func(self);
+        func(&self.lock);
         self.lock.flush()
     }
 
