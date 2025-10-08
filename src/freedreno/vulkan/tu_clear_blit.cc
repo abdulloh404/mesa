@@ -388,9 +388,12 @@ is_swapped_format(enum pipe_format format, bool is_mutable)
 }
 
 template <chip CHIP>
-static bool r2d_can_use_raw_copy(enum tu_blit_op op,
+static bool r2d_can_use_raw_copy(const struct tu_device *device,
+                                 enum tu_blit_op op,
                                  enum pipe_format src_format,
                                  bool src_is_mutable,
+                                 enum a6xx_tile_mode src_tile_mode,
+                                 bool src_has_ubwc,
                                  enum pipe_format dst_format,
                                  VkSampleCountFlagBits dst_samples)
 {
@@ -419,6 +422,29 @@ static bool r2d_can_use_raw_copy(enum tu_blit_op op,
    if (is_swapped_format<CHIP>(src_format, src_is_mutable) ||
        is_swapped_format<CHIP>(dst_format, src_is_mutable))
       return false;
+
+   if (device->physical_device->info->props.raw_copy_quirk) {
+      /* When raw copy is used with PIPE_FORMAT_R11G11B10_FLOAT for a
+       * TILE6_3 (UBWC) -> TILE6_LINEAR copy, it seems to have NaNs in some
+       * places.
+       * The amount changes, but the location is somewhat predictable. The
+       * proprietary driver does an in place decompression and then does the raw
+       * copy. A staging buffer could have been used but it might de-optimizing
+       * the * image predicting more copies to TILE6_LINEAR.
+       *
+       * A normal (non raw) copy works fine though.
+       *
+       * See:
+       *    dEQP-VK.api.copy_and_blit.core.blit_image.all_formats.color.2d
+       *       .r8g8b8a8_snorm.b10g11r11_ufloat_pack32.general_general_linear
+       */
+      /* TODO: Do an in place decompression so we can use raw copy next time ?
+       */
+      if (src_format == PIPE_FORMAT_R11G11B10_FLOAT &&
+          src_tile_mode == TILE6_3 && src_has_ubwc) {
+         return false;
+      }
+   }
 
    return true;
 }
@@ -2696,7 +2722,8 @@ tu_copy_buffer_to_image(struct tu_cmd_buffer *cmd,
       has_unaligned = false;
    } else {
       blit_param.r2d.raw_copy =
-         r2d_can_use_raw_copy<CHIP>(TU_BLIT_COPY, src_format, false, dst_format,
+         r2d_can_use_raw_copy<CHIP>(cmd->device, TU_BLIT_COPY, src_format,
+                                    false, TILE6_LINEAR, false, dst_format,
                                     VK_SAMPLE_COUNT_1_BIT);
    }
 
@@ -2920,9 +2947,13 @@ tu_copy_image_to_buffer(struct tu_cmd_buffer *cmd,
       ops = &r3d_ops<CHIP>;
       blit_param.r3d.copy = true;
    } else {
+      const enum a6xx_tile_mode src_tile_mode =
+         (enum a6xx_tile_mode) src_image->layout[0].tile_mode;
+
       blit_param.r2d.raw_copy =
-         r2d_can_use_raw_copy<CHIP>(TU_BLIT_COPY, src_format,
+         r2d_can_use_raw_copy<CHIP>(cmd->device, TU_BLIT_COPY, src_format,
                                     src_image->layout[0].is_mutable,
+                                    src_tile_mode, src_image->layout[0].ubwc,
                                     dst_format, VK_SAMPLE_COUNT_1_BIT);
    }
 
@@ -3219,8 +3250,10 @@ tu_copy_image_to_image(struct tu_cmd_buffer *cmd,
 
    if (ops == &r2d_ops<CHIP>) {
       blit_param.r2d.raw_copy =
-         r2d_can_use_raw_copy<CHIP>(TU_BLIT_COPY, src_format, src_is_mutable,
-                                    dst_format, samples);
+         r2d_can_use_raw_copy<CHIP>(cmd->device, TU_BLIT_COPY, src_format,
+                                    src_is_mutable, src_tile_mode,
+                                    src_image->layout[0].ubwc, dst_format,
+                                    samples);
    }
 
    struct fdl6_view dst, src;
@@ -3276,8 +3309,10 @@ tu_copy_image_to_image(struct tu_cmd_buffer *cmd,
 
       if (ops == &r2d_ops<CHIP>) {
          blit_param.r2d.raw_copy =
-            r2d_can_use_raw_copy<CHIP>(TU_BLIT_COPY, src_format, src_is_mutable,
-                                       dst_format, samples);
+            r2d_can_use_raw_copy<CHIP>(cmd->device, TU_BLIT_COPY, src_format,
+                                       src_is_mutable, src_tile_mode,
+                                       src_image->layout[0].ubwc, dst_format,
+                                       samples);
       }
 
       ops->setup(cmd, cs, src_format, src_format, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -3321,8 +3356,9 @@ tu_copy_image_to_image(struct tu_cmd_buffer *cmd,
 
       if (ops == &r2d_ops<CHIP>) {
          blit_param.r2d.raw_copy =
-            r2d_can_use_raw_copy<CHIP>(TU_BLIT_COPY, dst_format, false,
-                                       src_format, samples);
+            r2d_can_use_raw_copy<CHIP>(cmd->device, TU_BLIT_COPY, dst_format,
+                                       false, TILE6_LINEAR, false, src_format,
+                                       samples);
       }
 
       ops->setup(cmd, cs, dst_format, dst_format,
@@ -3609,7 +3645,8 @@ copy_buffer(struct tu_cmd_buffer *cmd,
 
    struct blit_param blit_param = (struct blit_param) {};
    blit_param.r2d.raw_copy =
-      r2d_can_use_raw_copy<CHIP>(TU_BLIT_COPY, format, false, format,
+      r2d_can_use_raw_copy<CHIP>(cmd->device, TU_BLIT_COPY, format, false,
+                                 TILE6_LINEAR, false, format,
                                  VK_SAMPLE_COUNT_1_BIT);
 
    ops->setup(cmd, cs, format, format, VK_IMAGE_ASPECT_COLOR_BIT,

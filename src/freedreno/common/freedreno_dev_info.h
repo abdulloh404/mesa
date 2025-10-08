@@ -392,6 +392,11 @@ struct fd_dev_info {
        * driver.
        */
       bool has_hw_bin_scaling;
+
+      /* A7XX specific issue related to R11G11B10_FLOAT raw copy containing
+       * unexpected NaNs.
+       */
+      bool raw_copy_quirk;
    } props;
 };
 
