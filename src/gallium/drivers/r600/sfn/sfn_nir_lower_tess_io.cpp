@@ -122,35 +122,24 @@ emil_lsd_out_addr(nir_builder *b,
                        offset);
 }
 
-static nir_def *
+static inline nir_def *
 load_offset_group(nir_builder *b, int ncomponents)
 {
    switch (ncomponents) {
    /* tess outer offsets */
    case 1:
-      return nir_imm_int(b, 0);
    case 2:
-      return nir_imm_ivec2(b, 0, 4);
    case 3:
-      return r600_imm_ivec3(b, 0, 4, 8);
    case 4:
-      return nir_imm_ivec4(b, 0, 4, 8, 12);
+      return nir_imm_int(b, 0);
       /* tess inner offsets */
    case 5:
-      return nir_imm_int(b, 16);
    case 6:
-      return nir_imm_ivec2(b, 16, 20);
+      return nir_imm_int(b, 16);
    default:
       debug_printf("Got %d components\n", ncomponents);
       UNREACHABLE("Unsupported component count");
    }
-}
-
-static nir_def *
-load_offset_group_from_mask(nir_builder *b, uint32_t mask)
-{
-   auto full_mask = nir_imm_ivec4(b, 0, 4, 8, 12);
-   return nir_channels(b, full_mask, mask);
 }
 
 struct MaskQuery {
@@ -201,7 +190,7 @@ get_dest_usee_mask(nir_intrinsic_instr *op)
             mq.mask |= nir_intrinsic_write_mask(intr) << nir_intrinsic_component(intr);
             break;
          case nir_intrinsic_store_scratch:
-         case nir_intrinsic_store_local_shared_r600:
+         case nir_intrinsic_store_shared:
             mq.mask |= nir_intrinsic_write_mask(intr);
             break;
          default:
@@ -217,25 +206,50 @@ get_dest_usee_mask(nir_intrinsic_instr *op)
 }
 
 static void
-replace_load_instr(nir_builder *b, nir_intrinsic_instr *op, nir_def *addr)
+replace_load_instr(nir_builder *b, nir_intrinsic_instr *op, nir_def *addr_outer)
 {
-   uint32_t mask = get_dest_usee_mask(op);
+   const uint32_t mask = get_dest_usee_mask(op);
+
    if (mask) {
-      nir_def *addr_outer = nir_iadd(b, addr, load_offset_group_from_mask(b, mask));
       if (nir_intrinsic_component(op))
          addr_outer =
             nir_iadd_imm(b, addr_outer, 4 * nir_intrinsic_component(op));
 
-      auto new_load = nir_load_local_shared_r600(b, 32, addr_outer);
-
-      auto undef = nir_undef(b, 1, 32);
-      int comps = op->def.num_components;
+      const auto undef = nir_undef(b, 1, 32);
+      const unsigned comps = op->def.num_components;
       nir_def *remix[4] = {undef, undef, undef, undef};
 
-      int chan = 0;
-      for (int i = 0; i < comps; ++i) {
-         if (mask & (1 << i)) {
-            remix[i] = nir_channel(b, new_load, chan++);
+      assert(mask <= 15 && comps <= 4);
+
+      /* handle a discontinuous mask first
+       * 0000 =  0		1000 =  8
+       * 0001 =  1		1001 =  9 #
+       * 0010 =  2		1010 = 10 #
+       * 0011 =  3		1011 = 11 #
+       * 0100 =  4		1100 = 12
+       * 0101 =  5 #		1101 = 13 #
+       * 0110 =  6		1110 = 14
+       * 0111 =  7		1111 = 15 */
+      if (mask == 5 || mask == 9 || mask == 10 || mask == 11 || mask == 13 || mask == 0) {
+         for (unsigned i = 0; i < comps; ++i)
+            if (mask & (1 << i))
+               remix[i] =
+                  nir_load_shared(b,
+                                  1,
+                                  32,
+                                  i ? nir_iadd_imm(b, addr_outer, 4 * i) : addr_outer);
+      } else {
+         const unsigned i = ffs(mask) - 1;
+         auto new_load =
+            nir_load_shared(b,
+                            util_bitcount(mask),
+                            32,
+                            i ? nir_iadd_imm(b, addr_outer, 4 * i) : addr_outer);
+         assert(util_logbase2(mask) - ffs(mask) - util_bitcount(mask) + 2 == 0);
+         for (unsigned k = i, chan = 0; k < comps; ++k) {
+            if (mask & (1 << k)) {
+               remix[k] = nir_channel(b, new_load, chan++);
+            }
          }
       }
       auto new_load_remixed = nir_vec(b, remix, comps);
@@ -257,10 +271,7 @@ emit_store_lds(nir_builder *b, nir_intrinsic_instr *op, nir_def *addr)
 
       uint32_t writemask = wmask >> nir_intrinsic_component(op);
 
-      bool start_even = (orig_writemask & (1u << (2 * i)));
-      nir_def *addr2 = nir_iadd_imm(b, addr, 8 * i + (start_even ? 0 : 4));
-      nir_store_local_shared_r600(b, op->src[0].ssa, addr2,
-                                  .write_mask = writemask);
+      nir_store_shared(b, op->src[0].ssa, addr, .write_mask = writemask);
    }
 }
 
@@ -391,7 +402,7 @@ r600_lower_tess_io_impl(nir_builder *b, nir_instr *instr, enum mesa_prim prim_ty
       nir_def *addr_outer =
          nir_iadd(b, addr0, load_offset_group(b, tf_inner_address_offset + ncomps));
 
-      nir_def *tf = nir_load_local_shared_r600(b, 32, addr_outer);
+      nir_def *tf = nir_load_shared(b, ncomps, 32, addr_outer);
       if (ncomps < 4 && b->shader->info.stage != MESA_SHADER_TESS_EVAL) {
          auto undef = nir_undef(b, 1, 32);
          nir_def *srcs[4] = {undef, undef, undef, undef};
@@ -491,7 +502,7 @@ r600_append_tcs_TF_emission(nir_shader *shader, enum mesa_prim prim_type)
    nir_def *addr0 = r600_tcs_base_address(b, base, rel_patch_id);
 
    nir_def *addr_outer = nir_iadd(b, addr0, load_offset_group(b, outer_comps));
-   nir_def *tf_outer = nir_load_local_shared_r600(b, 32, addr_outer);
+   nir_def *tf_outer = nir_load_shared(b, outer_comps, 32, addr_outer);
 
    std::vector<nir_def *> tf_out;
 
@@ -532,7 +543,7 @@ r600_append_tcs_TF_emission(nir_shader *shader, enum mesa_prim prim_type)
 
    if (inner_comps) {
       nir_def *addr1 = nir_iadd(b, addr0, load_offset_group(b, 4 + inner_comps));
-      nir_def *tf_inner = nir_load_local_shared_r600(b, 32, addr1);
+      nir_def *tf_inner = nir_load_shared(b, inner_comps, 32, addr1);
 
       tf_out.push_back(nir_vec2(b,
                                 nir_iadd_imm(b, out_addr0, inner_base),

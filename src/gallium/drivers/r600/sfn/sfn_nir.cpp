@@ -471,98 +471,6 @@ r600_get_scratch_size_align(const struct glsl_type *type,
    *align = 1;
 }
 
-static bool
-r600_lower_shared_io_impl(nir_function_impl *impl)
-{
-   nir_builder b = nir_builder_create(impl);
-
-   bool progress = false;
-   nir_foreach_block(block, impl)
-   {
-      nir_foreach_instr_safe(instr, block)
-      {
-
-         if (instr->type != nir_instr_type_intrinsic)
-            continue;
-
-         nir_intrinsic_instr *op = nir_instr_as_intrinsic(instr);
-         if (op->intrinsic != nir_intrinsic_load_shared &&
-             op->intrinsic != nir_intrinsic_store_shared)
-            continue;
-
-         b.cursor = nir_before_instr(instr);
-
-         if (op->intrinsic == nir_intrinsic_load_shared) {
-            nir_def *addr = op->src[0].ssa;
-
-            switch (op->def.num_components) {
-            case 2: {
-               auto addr2 = nir_iadd_imm(&b, addr, 4);
-               addr = nir_vec2(&b, addr, addr2);
-               break;
-            }
-            case 3: {
-               auto addr2 = nir_iadd(&b, addr, nir_imm_ivec2(&b, 4, 8));
-               addr =
-                  nir_vec3(&b, addr, nir_channel(&b, addr2, 0), nir_channel(&b, addr2, 1));
-               break;
-            }
-            case 4: {
-               addr = nir_iadd(&b, addr, nir_imm_ivec4(&b, 0, 4, 8, 12));
-               break;
-            }
-            }
-
-            auto load =
-               nir_intrinsic_instr_create(b.shader, nir_intrinsic_load_local_shared_r600);
-            load->num_components = op->def.num_components;
-            load->src[0] = nir_src_for_ssa(addr);
-            nir_def_init(&load->instr, &load->def, load->num_components,
-                         32);
-            nir_def_rewrite_uses(&op->def, &load->def);
-            nir_builder_instr_insert(&b, &load->instr);
-         } else {
-            nir_def *addr = op->src[1].ssa;
-            for (int i = 0; i < 2; ++i) {
-               unsigned test_mask = (0x3 << 2 * i);
-               if (!(nir_intrinsic_write_mask(op) & test_mask))
-                  continue;
-
-               auto store =
-                  nir_intrinsic_instr_create(b.shader,
-                                             nir_intrinsic_store_local_shared_r600);
-               unsigned writemask = nir_intrinsic_write_mask(op) & test_mask;
-               nir_intrinsic_set_write_mask(store, writemask);
-               store->src[0] = nir_src_for_ssa(op->src[0].ssa);
-               store->num_components = store->src[0].ssa->num_components;
-               bool start_even = (writemask & (1u << (2 * i)));
-
-               auto addr2 =
-                  nir_iadd_imm(&b, addr, 8 * i + (start_even ? 0 : 4));
-               store->src[1] = nir_src_for_ssa(addr2);
-
-               nir_builder_instr_insert(&b, &store->instr);
-            }
-         }
-         nir_instr_remove(instr);
-         progress = true;
-      }
-   }
-   return nir_progress(progress, impl, nir_metadata_control_flow);
-}
-
-static bool
-r600_lower_shared_io(nir_shader *nir)
-{
-   bool progress = false;
-   nir_foreach_function_impl(impl, nir)
-   {
-      if (r600_lower_shared_io_impl(impl))
-         progress = true;
-   }
-   return progress;
-}
-
 static nir_def *
 r600_lower_fs_pos_input_impl(nir_builder *b, nir_instr *instr, void *_options)
 {
@@ -715,7 +623,6 @@ r600_finalize_nir_common(nir_shader *nir, enum amd_gfx_level gfx_level)
 
    NIR_PASS(_, nir, r600_nir_lower_pack_unpack_2x16);
 
-   NIR_PASS(_, nir, r600_lower_shared_io);
    NIR_PASS(_, nir, r600_nir_lower_atomics);
 
    static const nir_lower_subgroups_options r600_nir_subgroups_options = {
