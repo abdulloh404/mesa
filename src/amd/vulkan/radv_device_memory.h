@@ -28,6 +28,8 @@ struct radv_device_memory {
    void *map;
    void *user_ptr;
 
+   struct gbm_bo *gbm_bo;
+
    /* Import handle type (if any) */
    VkExternalMemoryHandleTypeFlags import_handle_type;
 

@@ -19,6 +19,9 @@ radv_entrypoints_gen_command += [
 
   # Command buffer annotation layer entrypoints
   '--device-prefix', 'annotate',
+
+  # gbm allocator layer entrypoints
+  '--device-prefix', 'radv_gbm_allocator',
 ]
 
 radv_entrypoints = custom_target(
@@ -36,6 +39,7 @@ libradv_files = files(
   'layers/radv_rmv_layer.c',
   'layers/radv_rra_layer.c',
   'layers/radv_sqtt_layer.c',
+  'layers/radv_gbm_allocator_layer.c',
   'meta/radv_meta.c',
   'meta/radv_meta.h',
   'meta/radv_meta_astc_decode.c',

@@ -819,6 +819,7 @@ init_dispatch_tables(struct radv_device *device, struct radv_physical_device *pd
    if (gather_ctx_rolls)
       add_entrypoints(&b, &ctx_roll_device_entrypoints, RADV_CTX_ROLL_DISPATCH_TABLE);
 
+   add_entrypoints(&b, &radv_gbm_allocator_device_entrypoints, RADV_DISPATCH_TABLE_COUNT);
    add_entrypoints(&b, &radv_device_entrypoints, RADV_DISPATCH_TABLE_COUNT);
    add_entrypoints(&b, &wsi_device_entrypoints, RADV_DISPATCH_TABLE_COUNT);
    add_entrypoints(&b, &vk_common_device_entrypoints, RADV_DISPATCH_TABLE_COUNT);
