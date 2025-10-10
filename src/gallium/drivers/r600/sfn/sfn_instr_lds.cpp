@@ -14,11 +14,23 @@ namespace r600 {
 using std::istream;
 
 LDSReadInstr::LDSReadInstr(std::vector<PRegister, Allocator<PRegister>>& value,
-                           AluInstr::SrcValues& address):
+                           AluInstr::SrcValues& address,
+                           unsigned word_size_in_bytes):
     m_address(address),
     m_dest_value(value)
 {
    assert(m_address.size() == m_dest_value.size());
+
+   switch (word_size_in_bytes) {
+   case 1:
+      m_opcode = DS_OP_UBYTE_READ_RET;
+      break;
+   case 2:
+      m_opcode = DS_OP_USHORT_READ_RET;
+      break;
+   default:
+      m_opcode = DS_OP_READ_RET;
+   }
 
    for (auto& v : value)
       v->add_parent(this);
@@ -93,7 +105,7 @@ LDSReadInstr::split(std::vector<AluInstr *>& out_block, AluInstr *last_lds_instr
          }
       }
 
-      auto instr = new AluInstr(DS_OP_READ_RET, nullptr, nullptr, addr);
+      auto instr = new AluInstr(m_opcode, nullptr, nullptr, addr);
       instr->set_blockid(block_id(), index());
 
       if (last_lds_instr)
