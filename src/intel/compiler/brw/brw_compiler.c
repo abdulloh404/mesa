@@ -40,6 +40,7 @@ const struct nir_shader_compiler_options brw_scalar_nir_options = {
        nir_divergence_shader_record_ptr_uniform),
    .force_indirect_unrolling = nir_var_function_temp,
    .has_atomic_isub = true,
+   .has_atomic_load_store = true,
    .has_bfe = true,
    .has_bfi = true,
    .has_bfm = true,
