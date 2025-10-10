@@ -655,6 +655,9 @@ anv_get_image_format_features2(const struct anv_physical_device *physical_device
           (vk_tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT));
 
    if (vk_tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
+      if(devinfo->ver < 20 && isl_mod_info->supports_media_compression)
+         return 0;
+
       if (!isl_drm_modifier_get_score(devinfo, isl_mod_info->modifier))
          return 0;
    }

@@ -57,106 +57,39 @@
 #include "isl/isl.h"
 #include "drm-uapi/drm_fourcc.h"
 
-enum modifier_priority {
-   MODIFIER_PRIORITY_INVALID = 0,
-   MODIFIER_PRIORITY_LINEAR,
-   MODIFIER_PRIORITY_X,
-   MODIFIER_PRIORITY_Y,
-   MODIFIER_PRIORITY_Y_CCS,
-   MODIFIER_PRIORITY_Y_GFX12_RC_CCS,
-   MODIFIER_PRIORITY_Y_GFX12_RC_CCS_CC,
-   MODIFIER_PRIORITY_4,
-   MODIFIER_PRIORITY_4_DG2_RC_CCS,
-   MODIFIER_PRIORITY_4_DG2_RC_CCS_CC,
-   MODIFIER_PRIORITY_4_MTL_RC_CCS,
-   MODIFIER_PRIORITY_4_MTL_RC_CCS_CC,
-   MODIFIER_PRIORITY_4_LNL_CCS,
-   MODIFIER_PRIORITY_4_BMG_CCS,
-};
-
-static const uint64_t priority_to_modifier[] = {
-   [MODIFIER_PRIORITY_INVALID] = DRM_FORMAT_MOD_INVALID,
-   [MODIFIER_PRIORITY_LINEAR] = DRM_FORMAT_MOD_LINEAR,
-   [MODIFIER_PRIORITY_X] = I915_FORMAT_MOD_X_TILED,
-   [MODIFIER_PRIORITY_Y] = I915_FORMAT_MOD_Y_TILED,
-   [MODIFIER_PRIORITY_Y_CCS] = I915_FORMAT_MOD_Y_TILED_CCS,
-   [MODIFIER_PRIORITY_Y_GFX12_RC_CCS] = I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS,
-   [MODIFIER_PRIORITY_Y_GFX12_RC_CCS_CC] = I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC,
-   [MODIFIER_PRIORITY_4] = I915_FORMAT_MOD_4_TILED,
-   [MODIFIER_PRIORITY_4_DG2_RC_CCS] = I915_FORMAT_MOD_4_TILED_DG2_RC_CCS,
-   [MODIFIER_PRIORITY_4_DG2_RC_CCS_CC] = I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC,
-   [MODIFIER_PRIORITY_4_MTL_RC_CCS] = I915_FORMAT_MOD_4_TILED_MTL_RC_CCS,
-   [MODIFIER_PRIORITY_4_MTL_RC_CCS_CC] = I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC,
-   [MODIFIER_PRIORITY_4_LNL_CCS] = I915_FORMAT_MOD_4_TILED_LNL_CCS,
-   [MODIFIER_PRIORITY_4_BMG_CCS] = I915_FORMAT_MOD_4_TILED_BMG_CCS,
-};
-
-static bool
-modifier_is_supported(const struct intel_device_info *devinfo,
+static uint32_t
+iris_score_modifier(const struct intel_device_info *devinfo,
                       enum pipe_format pfmt, unsigned bind,
                       uint64_t modifier)
 {
-   /* Check for basic device support. */
-   switch (modifier) {
-   case DRM_FORMAT_MOD_LINEAR:
-   case I915_FORMAT_MOD_X_TILED:
-      break;
-   case I915_FORMAT_MOD_Y_TILED:
-      if (devinfo->ver <= 8 && (bind & PIPE_BIND_SCANOUT))
-         return false;
-      if (devinfo->verx10 >= 125)
-         return false;
-      break;
-   case I915_FORMAT_MOD_Y_TILED_CCS:
-      if (devinfo->ver <= 8 || devinfo->ver >= 12)
-         return false;
-      break;
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
-      if (devinfo->verx10 != 120)
-         return false;
-      break;
-   case I915_FORMAT_MOD_4_TILED:
-      if (devinfo->verx10 < 125)
-         return false;
-      break;
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_MC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC:
-      if (!intel_device_info_is_dg2(devinfo))
-         return false;
-      break;
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
-   case I915_FORMAT_MOD_4_TILED_MTL_MC_CCS:
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
-      if (!intel_device_info_is_mtl_or_arl(devinfo))
-         return false;
-      break;
-   case I915_FORMAT_MOD_4_TILED_LNL_CCS:
-      if (devinfo->ver < 20 || devinfo->has_local_mem)
-         return false;
-      break;
-   case I915_FORMAT_MOD_4_TILED_BMG_CCS:
-      if (devinfo->ver < 20 || !devinfo->has_local_mem)
-         return false;
-      break;
-   case DRM_FORMAT_MOD_INVALID:
-   default:
-      return false;
+   uint32_t score = isl_drm_modifier_get_score(devinfo, modifier);
+
+   if (!score)
+      return score;
+
+   if (devinfo->ver <= 8 &&
+       modifier == I915_FORMAT_MOD_Y_TILED &&
+       (bind & PIPE_BIND_SCANOUT))
+      return 0;
+
+   const struct isl_drm_modifier_info *isl_mod_info =
+      isl_drm_modifier_get_info(modifier);
+
+   if (isl_mod_info->supports_render_compression) {
+      if (bind & PIPE_BIND_CONST_BW)
+         return 0;
+
+      enum isl_format rt_format =
+         iris_format_for_usage(devinfo, pfmt,
+                               ISL_SURF_USAGE_RENDER_TARGET_BIT).fmt;
+
+      if (rt_format == ISL_FORMAT_UNSUPPORTED ||
+          !isl_format_supports_ccs_e(devinfo, rt_format))
+         return 0;
    }
 
-   bool no_fc = INTEL_DEBUG(DEBUG_NO_FAST_CLEAR);
-   bool no_ccs = INTEL_DEBUG(DEBUG_NO_CCS) || (bind & PIPE_BIND_CONST_BW);
-
-   /* Check remaining requirements. */
-   switch (modifier) {
-   case I915_FORMAT_MOD_4_TILED_MTL_MC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_MC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS:
-      if (no_ccs)
-         return false;
-
+   if (devinfo->ver < 20 &&
+       isl_mod_info->supports_media_compression) {
       if (pfmt != PIPE_FORMAT_BGRA8888_UNORM &&
           pfmt != PIPE_FORMAT_RGBA8888_UNORM &&
           pfmt != PIPE_FORMAT_BGRX8888_UNORM &&
@@ -166,40 +99,10 @@ modifier_is_supported(const struct intel_device_info *devinfo,
           pfmt != PIPE_FORMAT_P012 &&
           pfmt != PIPE_FORMAT_P016 &&
           pfmt != PIPE_FORMAT_YUYV &&
-          pfmt != PIPE_FORMAT_UYVY) {
-         return false;
+          pfmt != PIPE_FORMAT_UYVY)
+         return 0;
       }
-      break;
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
-      if (no_fc)
-         return false;
-      FALLTHROUGH;
-   case I915_FORMAT_MOD_4_TILED_LNL_CCS:
-   case I915_FORMAT_MOD_4_TILED_BMG_CCS:
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_CCS: {
-      if (no_ccs)
-         return false;
-
-      /* TODO: Do we still face these restrictions on Xe2+? */
-      enum isl_format rt_format =
-         iris_format_for_usage(devinfo, pfmt,
-                               ISL_SURF_USAGE_RENDER_TARGET_BIT).fmt;
-
-      if (rt_format == ISL_FORMAT_UNSUPPORTED ||
-          !isl_format_supports_ccs_e(devinfo, rt_format))
-         return false;
-      break;
-   }
-   default:
-      break;
-   }
-
-   return true;
+   return score;
 }
 
 static uint64_t
@@ -208,60 +111,25 @@ select_best_modifier(const struct intel_device_info *devinfo,
                      const uint64_t *modifiers,
                      int count)
 {
-   enum modifier_priority prio = MODIFIER_PRIORITY_INVALID;
-
+   uint64_t modifier = DRM_FORMAT_MOD_INVALID;
+   uint32_t best_score = 0;
    for (int i = 0; i < count; i++) {
-      if (!modifier_is_supported(devinfo, templ->format, templ->bind,
-                                 modifiers[i]))
-         continue;
+      uint32_t score = iris_score_modifier(devinfo,
+                                           templ->format,
+                                           templ->bind,
+                                           modifiers[i]);
+      if (score > best_score) {
+         const struct isl_drm_modifier_info *isl_mod_info =
+            isl_drm_modifier_get_info(modifier);
+         if (isl_mod_info && devinfo->ver < 20 &&
+             isl_mod_info->supports_media_compression)
+            continue;
 
-      switch (modifiers[i]) {
-      case I915_FORMAT_MOD_4_TILED_BMG_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_BMG_CCS);
-         break;
-      case I915_FORMAT_MOD_4_TILED_LNL_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_LNL_CCS);
-         break;
-      case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_MTL_RC_CCS_CC);
-         break;
-      case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_MTL_RC_CCS);
-         break;
-      case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_DG2_RC_CCS_CC);
-         break;
-      case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4_DG2_RC_CCS);
-         break;
-      case I915_FORMAT_MOD_4_TILED:
-         prio = MAX2(prio, MODIFIER_PRIORITY_4);
-         break;
-      case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
-         prio = MAX2(prio, MODIFIER_PRIORITY_Y_GFX12_RC_CCS_CC);
-         break;
-      case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_Y_GFX12_RC_CCS);
-         break;
-      case I915_FORMAT_MOD_Y_TILED_CCS:
-         prio = MAX2(prio, MODIFIER_PRIORITY_Y_CCS);
-         break;
-      case I915_FORMAT_MOD_Y_TILED:
-         prio = MAX2(prio, MODIFIER_PRIORITY_Y);
-         break;
-      case I915_FORMAT_MOD_X_TILED:
-         prio = MAX2(prio, MODIFIER_PRIORITY_X);
-         break;
-      case DRM_FORMAT_MOD_LINEAR:
-         prio = MAX2(prio, MODIFIER_PRIORITY_LINEAR);
-         break;
-      case DRM_FORMAT_MOD_INVALID:
-      default:
-         break;
+         modifier = modifiers[i];
+         best_score = score;
       }
    }
-
-   return priority_to_modifier[prio];
+   return modifier;
 }
 
 static inline bool is_modifier_external_only(enum pipe_format pfmt,
@@ -288,38 +156,19 @@ iris_query_dmabuf_modifiers(struct pipe_screen *pscreen,
    struct iris_screen *screen = (void *) pscreen;
    const struct intel_device_info *devinfo = screen->devinfo;
 
-   uint64_t all_modifiers[] = {
-      DRM_FORMAT_MOD_LINEAR,
-      I915_FORMAT_MOD_X_TILED,
-      I915_FORMAT_MOD_4_TILED,
-      I915_FORMAT_MOD_4_TILED_DG2_RC_CCS,
-      I915_FORMAT_MOD_4_TILED_DG2_MC_CCS,
-      I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC,
-      I915_FORMAT_MOD_4_TILED_MTL_RC_CCS,
-      I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC,
-      I915_FORMAT_MOD_4_TILED_MTL_MC_CCS,
-      I915_FORMAT_MOD_4_TILED_LNL_CCS,
-      I915_FORMAT_MOD_4_TILED_BMG_CCS,
-      I915_FORMAT_MOD_Y_TILED,
-      I915_FORMAT_MOD_Y_TILED_CCS,
-      I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS,
-      I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS,
-      I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC,
-   };
-
    int supported_mods = 0;
 
-   for (int i = 0; i < ARRAY_SIZE(all_modifiers); i++) {
-      if (!modifier_is_supported(devinfo, pfmt, 0, all_modifiers[i]))
+   isl_drm_modifier_info_for_each(info) {
+      if (!iris_score_modifier(devinfo, pfmt, 0, info->modifier))
          continue;
 
       if (supported_mods < max) {
          if (modifiers)
-            modifiers[supported_mods] = all_modifiers[i];
+            modifiers[supported_mods] = info->modifier;
 
          if (external_only) {
             external_only[supported_mods] =
-               is_modifier_external_only(pfmt, all_modifiers[i]);
+               is_modifier_external_only(pfmt, info->modifier);
          }
       }
 
@@ -337,7 +186,7 @@ iris_is_dmabuf_modifier_supported(struct pipe_screen *pscreen,
    struct iris_screen *screen = (void *) pscreen;
    const struct intel_device_info *devinfo = screen->devinfo;
 
-   if (modifier_is_supported(devinfo, pfmt, 0, modifier)) {
+   if (iris_score_modifier(devinfo, pfmt, 0, modifier)) {
       if (external_only)
          *external_only = is_modifier_external_only(pfmt, modifier);
 
@@ -352,25 +201,10 @@ iris_get_dmabuf_modifier_planes(struct pipe_screen *pscreen, uint64_t modifier,
                                 enum pipe_format format)
 {
    unsigned int planes = util_format_get_num_planes(format);
+   const struct iris_screen *screen = (void *) pscreen;
+   const struct intel_device_info *devinfo = screen->devinfo;
 
-   switch (modifier) {
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS_CC:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS_CC:
-      return 3;
-   case I915_FORMAT_MOD_4_TILED_MTL_RC_CCS:
-   case I915_FORMAT_MOD_4_TILED_MTL_MC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS_CC:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_MC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_GEN12_RC_CCS:
-   case I915_FORMAT_MOD_Y_TILED_CCS:
-      return 2 * planes;
-   case I915_FORMAT_MOD_4_TILED_LNL_CCS:
-   case I915_FORMAT_MOD_4_TILED_BMG_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_RC_CCS:
-   case I915_FORMAT_MOD_4_TILED_DG2_MC_CCS:
-   default:
-      return planes;
-   }
+   return isl_drm_modifier_get_plane_count(devinfo, modifier, planes);
 }
 
 enum isl_format
