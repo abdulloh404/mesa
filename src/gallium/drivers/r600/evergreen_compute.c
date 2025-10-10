@@ -222,7 +222,7 @@ static void evergreen_emit_dispatch(struct r600_context *rctx,
 	const unsigned group_size = info->block[0] * info->block[1] * info->block[2];
 	const unsigned num_pipes = rctx->screen->b.info.r600_max_quad_pipes;
 	const unsigned wave_divisor = 16 * num_pipes;
-	const unsigned lds_size = (shader->local_size + info->variable_shared_mem) / 4;
+	const unsigned lds_size = DIV_ROUND_UP(shader->local_size + info->variable_shared_mem, 4);
 	const uint32_t *const emit_grid = info->indirect ? indirect_grid : info->grid;
 
 	/* num_waves = ceil((tg_size.x * tg_size.y, tg_size.z) / (16 * num_pipes)) */
