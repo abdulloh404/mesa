@@ -804,6 +804,30 @@ lower_compute_system_value_instr(nir_builder *b,
    case nir_intrinsic_load_shader_index:
       return nir_imm_int(b, b->shader->info.cs.shader_index);
 
+   case nir_intrinsic_load_num_subgroups: {
+      if (!options || !options->lower_num_subgroups)
+         return NULL;
+
+      nir_def *group_size = nir_load_workgroup_size(b);
+      nir_def *threads = nir_imul(b, nir_channel(b, group_size, 0),
+                                     nir_channel(b, group_size, 1));
+      threads = nir_imul(b, threads, nir_channel(b, group_size, 2));
+
+      /* DIV_ROUND_UP(A, B) = ((A + B - 1) / B) */
+      nir_def *subgroup_size = nir_load_subgroup_size(b);
+      nir_def *subgroup_size_m1 = nir_iadd_imm(b, subgroup_size, -1);
+      nir_def *numerator = nir_iadd(b, threads, subgroup_size_m1);
+      return nir_udiv(b, numerator, subgroup_size);
+   }
+
+   case nir_intrinsic_load_subgroup_id: {
+      if (!options || !options->lower_subgroup_id)
+         return NULL;
+
+      nir_def *tid = nir_load_local_invocation_index(b);
+      return nir_udiv(b, tid, nir_load_subgroup_size(b));
+   }
+
    default:
       return NULL;
    }
