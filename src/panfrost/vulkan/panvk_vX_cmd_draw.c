@@ -6,6 +6,7 @@
  */
 
 #include "panvk_buffer.h"
+#include "panvk_cmd_alloc.h"
 #include "panvk_cmd_buffer.h"
 #include "panvk_cmd_meta.h"
 #include "panvk_device_memory.h"
@@ -13,6 +14,7 @@
 
 #include "pan_desc.h"
 #include "pan_util.h"
+#include "poly/geometry.h"
 
 static void
 att_set_clear_preload(const VkRenderingAttachmentInfo *att, bool *clear, bool *preload)
