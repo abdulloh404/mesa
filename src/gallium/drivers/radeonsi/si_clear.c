@@ -1108,6 +1108,42 @@ static void gfx12_clear(struct pipe_context *ctx, unsigned buffers,
    if (!buffers)
       return; /* all buffers have been cleared */
 
+   if (sctx->gfx_level >= GFX13) {
+      if (zstex && fb->zsbuf.first_layer == 0 &&
+          fb->zsbuf.last_layer == util_max_layer(&zstex->buffer.b.b, 0)) {
+         unsigned level = fb->zsbuf.level;
+
+         if (buffers & PIPE_CLEAR_DEPTH) {
+            if (zstex->depth_clear_value[level] != (float)depth) {
+               if ((zstex->depth_clear_value[level] != 0) != (depth != 0)) {
+                  /* ZRANGE_PRECISION register of a bound surface will change so we
+                   * must flush the DB caches. */
+                  si_set_barrier_flags(sctx, AC_BARRIER_SYNC_AND_INV_DB);
+               }
+               /* Update DB_DEPTH_CLEAR. */
+               zstex->depth_clear_value[level] = depth;
+               sctx->framebuffer.dirty_zsbuf = true;
+               si_mark_atom_dirty(sctx, &sctx->atoms.s.framebuffer);
+            }
+            sctx->db_depth_clear = true;
+            si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
+         }
+
+         if (buffers & PIPE_CLEAR_STENCIL) {
+            stencil &= 0xff;
+
+            if (zstex->stencil_clear_value[level] != (uint8_t)stencil) {
+               /* Update DB_STENCIL_CLEAR. */
+               zstex->stencil_clear_value[level] = stencil;
+               sctx->framebuffer.dirty_zsbuf = true;
+               si_mark_atom_dirty(sctx, &sctx->atoms.s.framebuffer);
+            }
+            sctx->db_stencil_clear = true;
+            si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
+         }
+      }
+   }
+
    if (unlikely(si_is_sqtt_active(sctx))) {
       if (buffers & PIPE_CLEAR_COLOR)
          sctx->sqtt.next_event = EventCmdClearColorImage;
@@ -1124,6 +1160,19 @@ static void gfx12_clear(struct pipe_context *ctx, unsigned buffers,
    if (buffers & PIPE_CLEAR_DEPTH) {
       zstex->depth_cleared_level_mask |= BITFIELD_BIT(fb->zsbuf.level);
       zstex->depth_clear_value[fb->zsbuf.level] = depth;
+   }
+
+   if (sctx->db_depth_clear) {
+      sctx->db_depth_clear = false;
+      zstex->depth_cleared_level_mask_once |= BITFIELD_BIT(fb->zsbuf.level);
+      zstex->depth_cleared_level_mask |= BITFIELD_BIT(fb->zsbuf.level);
+      si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
+   }
+
+   if (sctx->db_stencil_clear) {
+      sctx->db_stencil_clear = false;
+      zstex->stencil_cleared_level_mask_once |= BITFIELD_BIT(fb->zsbuf.level);
+      si_mark_atom_dirty(sctx, &sctx->atoms.s.db_render_state);
    }
 }
 

@@ -1749,7 +1749,10 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
          db_render_control |= S_028000_OREO_MODE(z_export ? V_028000_OMODE_BLEND : V_028000_OMODE_O_THEN_B);
    }
 
-   if (sctx->gfx_level >= GFX12) {
+   if (sctx->gfx_level >= GFX13) {
+      db_render_control |= S_028000_DEPTH_CLEAR_ENABLE(sctx->db_depth_clear) |
+                           S_028000_STENCIL_CLEAR_ENABLE(sctx->db_stencil_clear);
+   } else if (sctx->gfx_level >= GFX12) {
       assert(!sctx->dbcb_depth_copy_enabled && !sctx->dbcb_stencil_copy_enabled);
       assert(!sctx->db_flush_depth_inplace && !sctx->db_flush_stencil_inplace);
       assert(!sctx->db_depth_clear && !sctx->db_stencil_clear);
@@ -3289,6 +3292,8 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          gfx12_set_context_reg(R_028098_DB_HTILE_DATA_BASE, zb->ds.u.gfx13.db_htile_data_base);
          gfx12_set_context_reg(R_02809C_DB_HTILE_DATA_BASE_HI, zb->ds.u.gfx13.db_htile_data_base >> 32);
          gfx12_set_context_reg(R_028ABC_DB_HTILE_SURFACE, zb->ds.u.gfx13.db_htile_surface);
+         gfx12_set_context_reg(R_0280A0_DB_DEPTH_CLEAR, fui(tex->depth_clear_value[level]));
+         gfx12_set_context_reg(R_0280A4_DB_STENCIL_CLEAR, tex->stencil_clear_value[level]);
       }
       /* HiZ/S used only on gfx12 */
       if (sctx->gfx_level < GFX13) {
