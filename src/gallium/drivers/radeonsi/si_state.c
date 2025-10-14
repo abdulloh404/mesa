@@ -3250,6 +3250,13 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          gfx12_set_context_reg(R_028F20_CB_COLOR0_INFO + i * 4, cb_surf.cb_color_info);
          gfx12_set_context_reg(R_028C84_CB_COLOR0_FMASK + i * 0x3C, cb_surf.cb_color_fmask);
          gfx12_set_context_reg(R_028E80_CB_COLOR0_FMASK_BASE_EXT + i * 4, cb_surf.cb_color_fmask >> 32);
+
+         /* The render fast clear only applies to MRT0. */
+         if (i == 0 && tex->surface.u.gfx9.color.gfx13_render_fast_clear_allowed) {
+            gfx12_set_context_reg(R_028C8C_CB_COLOR0_CLEAR_WORD0, tex->color_clear_value[0]);
+            if (tex->surface.bpe >= 8)
+               gfx12_set_context_reg(R_028C90_CB_COLOR0_CLEAR_WORD1, tex->color_clear_value[1]);
+         }
       } else {
          gfx12_set_context_reg(R_028C60_CB_COLOR0_BASE + i * 0x24, cb_surf.cb_color_base);
          gfx12_set_context_reg(R_028C64_CB_COLOR0_VIEW + i * 0x24, cb_surf.cb_color_view);
@@ -3261,6 +3268,7 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
          gfx12_set_context_reg(R_028EC0_CB_COLOR0_INFO + i * 4, cb_surf.cb_color_info);
       }
    }
+
    /* Set unbound colorbuffers. */
    for (; i < 8; i++)
       if (sctx->framebuffer.dirty_cbufs & (1 << i)) {
@@ -4917,6 +4925,11 @@ void si_init_state_functions(struct si_context *sctx)
    sctx->b.delete_depth_stencil_alpha_state = si_delete_dsa_state;
 
    sctx->custom_dsa_flush = si_create_db_flush_dsa(sctx);
+
+   /* Fast clear render mode*/
+   if (sctx->gfx_level >= GFX13) {
+      sctx->custom_blend_fast_clear_render = si_create_blend_custom(sctx, V_028858_CB_RENDER_FAST_CLEAR);
+   }
 
    /* Note: GFX13+ has FMASK, but doesn't need any decompression. */
    if (sctx->gfx_level < GFX11) {

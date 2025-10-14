@@ -922,6 +922,7 @@ struct si_context {
    void *custom_blend_fmask_decompress;
    void *custom_blend_eliminate_fastclear;
    void *custom_blend_dcc_decompress;
+   void *custom_blend_fast_clear_render;
    void *vs_blit_pos;
    void *vs_blit_pos_layered;
    void *vs_blit_texcoord;

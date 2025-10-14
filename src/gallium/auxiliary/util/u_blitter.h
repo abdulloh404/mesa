@@ -418,6 +418,15 @@ void util_blitter_stencil_fallback(struct blitter_context *blitter,
                                    const struct pipe_box *srcbox,
                                    const struct pipe_scissor_state *scissor);
 
+void util_blitter_clear_custom(struct blitter_context *blitter,
+                               unsigned width, unsigned height,
+                               unsigned num_layers,
+                               unsigned clear_buffers,
+                               const union pipe_color_union *color,
+                               double depth, unsigned stencil,
+                               void *custom_blend, void *custom_dsa,
+                               bool msaa);
+
 /* The functions below should be used to save currently bound constant state
  * objects inside a driver. The objects are automatically restored at the end
  * of the util_blitter_{clear, copy_region, fill_region} functions and then

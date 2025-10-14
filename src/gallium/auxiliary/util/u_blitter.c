@@ -1578,7 +1578,7 @@ void util_blitter_common_clear_setup(struct blitter_context *blitter,
    blitter_set_dst_dimensions(ctx, width, height);
 }
 
-static void util_blitter_clear_custom(struct blitter_context *blitter,
+void util_blitter_clear_custom(struct blitter_context *blitter,
                                       unsigned width, unsigned height,
                                       unsigned num_layers,
                                       unsigned clear_buffers,
