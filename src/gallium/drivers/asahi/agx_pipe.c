@@ -2161,7 +2161,9 @@ agx_init_screen_caps(struct pipe_screen *pscreen)
    caps->min_line_width = caps->min_line_width_aa = caps->min_point_size =
       caps->min_point_size_aa = 1;
 
-   caps->point_size_granularity = caps->line_width_granularity = 0.1;
+   caps->point_size_granularity = 0.1;
+
+   caps->line_width_granularity = 1.0f / 16;
 
    caps->max_line_width = caps->max_line_width_aa =
       16.0; /* Off-by-one fixed point 4:4 encoding */
