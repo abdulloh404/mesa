@@ -17,11 +17,11 @@
 #include "sid.h"
 
 void
-radv_cs_emit_write_event_eop(struct radv_cmd_stream *cs, enum amd_gfx_level gfx_level, enum radv_queue_family qf,
-                             unsigned event, unsigned event_flags, unsigned dst_sel, unsigned data_sel, uint64_t va,
-                             uint32_t new_fence, uint64_t gfx9_eop_bug_va)
+radv_cs_emit_write_event_eop(struct radv_cmd_stream *cs, enum amd_gfx_level gfx_level, unsigned event,
+                             unsigned event_flags, unsigned dst_sel, unsigned data_sel, uint64_t va, uint32_t new_fence,
+                             uint64_t gfx9_eop_bug_va)
 {
-   if (qf == RADV_QUEUE_TRANSFER) {
+   if (cs->hw_ip == AMD_IP_SDMA) {
       radv_sdma_emit_fence(cs, va, new_fence);
       return;
    }
@@ -30,7 +30,7 @@ radv_cs_emit_write_event_eop(struct radv_cmd_stream *cs, enum amd_gfx_level gfx_
    if (gfx_level == GFX7 && (event == V_028A90_CS_DONE || event == V_028A90_PS_DONE))
       event = V_028A90_BOTTOM_OF_PIPE_TS;
 
-   const bool is_mec = qf == RADV_QUEUE_COMPUTE && gfx_level >= GFX7;
+   const bool is_mec = cs->hw_ip == AMD_IP_COMPUTE && gfx_level >= GFX7;
    unsigned op =
       EVENT_TYPE(event) | EVENT_INDEX(event == V_028A90_CS_DONE || event == V_028A90_PS_DONE ? 6 : 5) | event_flags;
    unsigned sel = EOP_DST_SEL(dst_sel) | EOP_DATA_SEL(data_sel);
@@ -131,10 +131,10 @@ radv_emit_acquire_mem(struct radv_cmd_stream *cs, bool is_mec, bool is_gfx9, uns
 
 static void
 gfx10_cs_emit_cache_flush(struct radv_cmd_stream *cs, enum amd_gfx_level gfx_level, uint32_t *flush_cnt,
-                          uint64_t flush_va, enum radv_queue_family qf, enum radv_cmd_flush_bits flush_bits,
-                          enum rgp_flush_bits *sqtt_flush_bits, uint64_t gfx9_eop_bug_va)
+                          uint64_t flush_va, enum radv_cmd_flush_bits flush_bits, enum rgp_flush_bits *sqtt_flush_bits,
+                          uint64_t gfx9_eop_bug_va)
 {
-   const bool is_mec = qf == RADV_QUEUE_COMPUTE;
+   const bool is_mec = cs->hw_ip == AMD_IP_COMPUTE;
    uint32_t gcr_cntl = 0;
    unsigned cb_db_event = 0;
 
@@ -315,13 +315,13 @@ gfx10_cs_emit_cache_flush(struct radv_cmd_stream *cs, enum amd_gfx_level gfx_lev
          assert(flush_cnt);
          (*flush_cnt)++;
 
-         radv_cs_emit_write_event_eop(cs, gfx_level, qf, cb_db_event,
+         radv_cs_emit_write_event_eop(cs, gfx_level, cb_db_event,
                                       S_490_GLM_WB(glm_wb) | S_490_GLM_INV(glm_inv) | S_490_GLV_INV(glv_inv) |
                                          S_490_GL1_INV(gl1_inv) | S_490_GL2_INV(gl2_inv) | S_490_GL2_WB(gl2_wb) |
                                          S_490_SEQ(gcr_seq),
                                       EOP_DST_SEL_MEM, EOP_DATA_SEL_VALUE_32BIT, flush_va, *flush_cnt, gfx9_eop_bug_va);
 
-         radv_cp_wait_mem(cs, qf, WAIT_REG_MEM_EQUAL, flush_va, *flush_cnt, 0xffffffff);
+         radv_cp_wait_mem(cs, WAIT_REG_MEM_EQUAL, flush_va, *flush_cnt, 0xffffffff);
       }
    }
 
@@ -357,15 +357,15 @@ gfx10_cs_emit_cache_flush(struct radv_cmd_stream *cs, enum amd_gfx_level gfx_lev
    }
 
    if (flush_bits & RADV_CMD_FLAG_START_PIPELINE_STATS) {
-      if (qf == RADV_QUEUE_GENERAL) {
+      if (!is_mec) {
          radeon_event_write(V_028A90_PIPELINESTAT_START);
-      } else if (qf == RADV_QUEUE_COMPUTE) {
+      } else {
          radeon_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE, S_00B828_PIPELINESTAT_ENABLE(1));
       }
    } else if (flush_bits & RADV_CMD_FLAG_STOP_PIPELINE_STATS) {
-      if (qf == RADV_QUEUE_GENERAL) {
+      if (!is_mec) {
          radeon_event_write(V_028A90_PIPELINESTAT_STOP);
-      } else if (qf == RADV_QUEUE_COMPUTE) {
+      } else {
          radeon_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE, S_00B828_PIPELINESTAT_ENABLE(0));
       }
    }
@@ -375,9 +375,8 @@ gfx10_cs_emit_cache_flush(struct radv_cmd_stream *cs, enum amd_gfx_level gfx_lev
 
 void
 radv_cs_emit_cache_flush(struct radeon_winsys *ws, struct radv_cmd_stream *cs, enum amd_gfx_level gfx_level,
-                         uint32_t *flush_cnt, uint64_t flush_va, enum radv_queue_family qf,
-                         enum radv_cmd_flush_bits flush_bits, enum rgp_flush_bits *sqtt_flush_bits,
-                         uint64_t gfx9_eop_bug_va)
+                         uint32_t *flush_cnt, uint64_t flush_va, enum radv_cmd_flush_bits flush_bits,
+                         enum rgp_flush_bits *sqtt_flush_bits, uint64_t gfx9_eop_bug_va)
 {
    unsigned cp_coher_cntl = 0;
    uint32_t flush_cb_db = flush_bits & (RADV_CMD_FLAG_FLUSH_AND_INV_CB | RADV_CMD_FLAG_FLUSH_AND_INV_DB);
@@ -386,11 +385,11 @@ radv_cs_emit_cache_flush(struct radeon_winsys *ws, struct radv_cmd_stream *cs, e
 
    if (gfx_level >= GFX10) {
       /* GFX10 cache flush handling is quite different. */
-      gfx10_cs_emit_cache_flush(cs, gfx_level, flush_cnt, flush_va, qf, flush_bits, sqtt_flush_bits, gfx9_eop_bug_va);
+      gfx10_cs_emit_cache_flush(cs, gfx_level, flush_cnt, flush_va, flush_bits, sqtt_flush_bits, gfx9_eop_bug_va);
       return;
    }
 
-   const bool is_mec = qf == RADV_QUEUE_COMPUTE && gfx_level >= GFX7;
+   const bool is_mec = cs->hw_ip == AMD_IP_COMPUTE && gfx_level >= GFX7;
 
    if (flush_bits & RADV_CMD_FLAG_INV_ICACHE) {
       cp_coher_cntl |= S_0085F0_SH_ICACHE_ACTION_ENA(1);
@@ -410,7 +409,7 @@ radv_cs_emit_cache_flush(struct radeon_winsys *ws, struct radv_cmd_stream *cs, e
 
          /* Necessary for DCC */
          if (gfx_level >= GFX8) {
-            radv_cs_emit_write_event_eop(cs, gfx_level, is_mec, V_028A90_FLUSH_AND_INV_CB_DATA_TS, 0, EOP_DST_SEL_MEM,
+            radv_cs_emit_write_event_eop(cs, gfx_level, V_028A90_FLUSH_AND_INV_CB_DATA_TS, 0, EOP_DST_SEL_MEM,
                                          EOP_DATA_SEL_DISCARD, 0, 0, gfx9_eop_bug_va);
          }
 
@@ -497,9 +496,9 @@ radv_cs_emit_cache_flush(struct radeon_winsys *ws, struct radv_cmd_stream *cs, e
       assert(flush_cnt);
       (*flush_cnt)++;
 
-      radv_cs_emit_write_event_eop(cs, gfx_level, false, cb_db_event, tc_flags, EOP_DST_SEL_MEM,
-                                   EOP_DATA_SEL_VALUE_32BIT, flush_va, *flush_cnt, gfx9_eop_bug_va);
-      radv_cp_wait_mem(cs, qf, WAIT_REG_MEM_EQUAL, flush_va, *flush_cnt, 0xffffffff);
+      radv_cs_emit_write_event_eop(cs, gfx_level, cb_db_event, tc_flags, EOP_DST_SEL_MEM, EOP_DATA_SEL_VALUE_32BIT,
+                                   flush_va, *flush_cnt, gfx9_eop_bug_va);
+      radv_cp_wait_mem(cs, WAIT_REG_MEM_EQUAL, flush_va, *flush_cnt, 0xffffffff);
    }
 
    /* VGT state sync */
@@ -568,15 +567,15 @@ radv_cs_emit_cache_flush(struct radeon_winsys *ws, struct radv_cmd_stream *cs, e
    radeon_begin(cs);
 
    if (flush_bits & RADV_CMD_FLAG_START_PIPELINE_STATS) {
-      if (qf == RADV_QUEUE_GENERAL) {
+      if (!is_mec) {
          radeon_event_write(V_028A90_PIPELINESTAT_START);
-      } else if (qf == RADV_QUEUE_COMPUTE) {
+      } else {
          radeon_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE, S_00B828_PIPELINESTAT_ENABLE(1));
       }
    } else if (flush_bits & RADV_CMD_FLAG_STOP_PIPELINE_STATS) {
-      if (qf == RADV_QUEUE_GENERAL) {
+      if (!is_mec) {
          radeon_event_write(V_028A90_PIPELINESTAT_STOP);
-      } else if (qf == RADV_QUEUE_COMPUTE) {
+      } else {
          radeon_set_sh_reg(R_00B828_COMPUTE_PIPELINESTAT_ENABLE, S_00B828_PIPELINESTAT_ENABLE(0));
       }
    }
@@ -636,20 +635,19 @@ radv_init_tracked_regs(struct radv_cmd_stream *cs)
 }
 
 void
-radv_init_cmd_stream(struct radv_cmd_stream *cs)
+radv_init_cmd_stream(struct radv_cmd_stream *cs, const enum amd_ip_type ip_type)
 {
    cs->context_roll_without_scissor_emitted = false;
    cs->num_buffered_sh_regs = 0;
+   cs->hw_ip = ip_type;
 
    radv_init_tracked_regs(cs);
 }
 
 VkResult
-radv_create_cmd_stream(const struct radv_device *device, enum radv_queue_family family, bool is_secondary,
+radv_create_cmd_stream(const struct radv_device *device, const enum amd_ip_type ip_type, const bool is_secondary,
                        struct radv_cmd_stream **cs_out)
 {
-   const struct radv_physical_device *pdev = radv_device_physical(device);
-   const enum amd_ip_type ip_type = radv_queue_family_to_ring(pdev, family);
    struct radeon_winsys *ws = device->ws;
    struct radv_cmd_stream *cs;
 
@@ -657,7 +655,7 @@ radv_create_cmd_stream(const struct radv_device *device, enum radv_queue_family 
    if (!cs)
       return VK_ERROR_OUT_OF_HOST_MEMORY;
 
-   radv_init_cmd_stream(cs);
+   radv_init_cmd_stream(cs, ip_type);
 
    cs->b = ws->cs_create(ws, ip_type, is_secondary);
    if (!cs->b) {
@@ -674,7 +672,7 @@ radv_reset_cmd_stream(const struct radv_device *device, struct radv_cmd_stream *
 {
    struct radeon_winsys *ws = device->ws;
 
-   radv_init_cmd_stream(cs);
+   radv_init_cmd_stream(cs, cs->hw_ip);
 
    ws->cs_reset(cs->b);
 }
