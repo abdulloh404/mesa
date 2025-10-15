@@ -2,11 +2,24 @@
 # SPDX-License-Identifier: MIT
 
 files_tegra = files(
+  'tegra_bo.c',
+  'tegra_bo.h',
   'tegra_context.c',
   'tegra_context.h',
+  'tegra_engine.c',
+  'tegra_engine.h',
+  'tegra_fence.c',
+  'tegra_fence.h',
+  'tegra_resource.c',
   'tegra_resource.h',
   'tegra_screen.c',
+  'tegra_task.c',
+  'tegra_task.h',
+  'tegra_video.c',
+  'tegra_video.h',
 )
+
+subdir('engines')
 
 libtegra = static_library(
   'tegra',
