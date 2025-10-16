@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 Intel Corporation
+ * Copyright © 2017 Intel Corporation
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -21,17 +21,16 @@
  * IN THE SOFTWARE.
  */
 
-#include "intel_mem.h"
 #include "util/u_cpu_detect.h"
 
 #ifndef HAVE___BUILTIN_IA32_CLFLUSHOPT
 #error "Compiler doesn't support clflushopt!"
 #endif
 
-void intel_clflushopt_range(void *start, size_t size);
+void util_clflushopt_range(void *start, size_t size);
 
 void
-intel_clflushopt_range(void *start, size_t size)
+util_clflushopt_range(void *start, size_t size)
 {
    const struct util_cpu_caps_t *cpu_caps = util_get_cpu_caps();
    assert(cpu_caps->has_clflushopt);

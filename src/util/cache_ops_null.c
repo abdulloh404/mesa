@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2023 Intel Corporation
+ * Copyright © 2025 Collabora Ltd.
  *
  * Permission is hereby granted, free of charge, to any person obtaining a
  * copy of this software and associated documentation files (the "Software"),
@@ -21,23 +21,50 @@
  * IN THE SOFTWARE.
  */
 
-#ifndef INTEL_MEM_H
-#define INTEL_MEM_H
+#include "cache_ops.h"
+#include "util/macros.h"
 
-#include <stddef.h>
-
-#ifdef __cplusplus
-extern "C" {
-#endif
-
-#ifdef SUPPORT_INTEL_INTEGRATED_GPUS
-void intel_flush_range(void *start, size_t size);
-void intel_flush_range_no_fence(void *start, size_t size);
-void intel_invalidate_range(void *start, size_t size);
-#endif
-
-#ifdef __cplusplus
+size_t
+util_cache_granularity()
+{
+   return 0;
 }
-#endif
 
-#endif /* INTEL_MEM_H */
+void
+util_flush_range(void *start, size_t size)
+{
+   UNREACHABLE("Cache ops are not implemented on this platform");
+}
+
+void
+util_flush_inval_range(void *start, size_t size)
+{
+   UNREACHABLE("Cache ops are not implemented on this platform");
+}
+
+void
+util_flush_range_no_fence(void *start, size_t size)
+{
+   UNREACHABLE("Cache ops are not implemented on this platform");
+}
+
+void
+util_flush_inval_range_no_fence(void *start, size_t size)
+{
+   UNREACHABLE("Cache ops are not implemented on this platform");
+}
+
+void util_pre_flush_fence(void)
+{
+   UNREACHABLE("Cache ops are not implemented on this platform");
+}
+
+void util_post_flush_fence(void)
+{
+   UNREACHABLE("Cache ops are not implemented on this platform");
+}
+
+void util_post_inval_fence(void)
+{
+   UNREACHABLE("Cache ops are not implemented on this platform");
+}

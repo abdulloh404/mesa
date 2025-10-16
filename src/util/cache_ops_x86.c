@@ -21,25 +21,28 @@
  * IN THE SOFTWARE.
  */
 
-#include "intel_mem.h"
-#include "util/u_cpu_detect.h"
-
-#include <stdint.h>
+#include "cache_ops.h"
+#include "u_cpu_detect.h"
 
 #define CACHELINE_SIZE 64
 #define CACHELINE_MASK 63
 
-#ifdef SUPPORT_INTEL_INTEGRATED_GPUS
+size_t
+util_cache_granularity(void)
+{
+   return util_get_cpu_caps()->cacheline;
+}
 
+/* Defined in cache_ops_x86_clflushopt.c */
 #ifdef HAVE___BUILTIN_IA32_CLFLUSHOPT
-void intel_clflushopt_range(void *start, size_t size);
+void util_clflushopt_range(void *start, size_t size);
 #endif
 
 static void
-intel_clflush_range(void *start, size_t size)
+util_clflush_range(void *start, size_t size)
 {
-   void *p = (void *) (((uintptr_t) start) & ~CACHELINE_MASK);
-   void *end = start + size;
+   char *p = (char *) (((uintptr_t) start) & ~CACHELINE_MASK);
+   char *end = ((char *) start) + size;
 
    while (p < end) {
       __builtin_ia32_clflush(p);
@@ -48,37 +51,38 @@ intel_clflush_range(void *start, size_t size)
 }
 
 void
-intel_flush_range_no_fence(void *start, size_t size)
+util_flush_range_no_fence(void *start, size_t size)
 {
 #ifdef HAVE___BUILTIN_IA32_CLFLUSHOPT
-   const struct util_cpu_caps_t *cpu_caps = util_get_cpu_caps();
-   if (cpu_caps->has_clflushopt) {
-      intel_clflushopt_range(start, size);
+   if (util_get_cpu_caps()->has_clflushopt) {
+      util_clflushopt_range(start, size);
       return;
    }
 #endif
-   intel_clflush_range(start, size);
+   util_clflush_range(start, size);
 }
 
 void
-intel_flush_range(void *start, size_t size)
+util_flush_range(void *start, size_t size)
 {
    __builtin_ia32_mfence();
-   intel_flush_range_no_fence(start, size);
 #ifdef HAVE___BUILTIN_IA32_CLFLUSHOPT
-   /* clflushopt doesn't include an mfence like clflush */
-   if (util_get_cpu_caps()->has_clflushopt)
+   if (util_get_cpu_caps()->has_clflushopt) {
+      util_clflushopt_range(start, size);
+      /* clflushopt doesn't include an mfence like clflush */
       __builtin_ia32_mfence();
+      return;
+   }
 #endif
+   util_clflush_range(start, size);
+   /* The last clflush acts as an mfence */
 }
 
 void
-intel_invalidate_range(void *start, size_t size)
+util_flush_inval_range_no_fence(void *start, size_t size)
 {
    if (size == 0)
       return;
-
-   intel_flush_range_no_fence(start, size);
 
    /* Modern Atom CPUs (Baytrail+) have issues with clflush serialization,
     * where mfence is not a sufficient synchronization barrier.  We must
@@ -91,15 +95,39 @@ intel_invalidate_range(void *start, size_t size)
     * and https://bugs.freedesktop.org/show_bug.cgi?id=92845.
     */
 #ifdef HAVE___BUILTIN_IA32_CLFLUSHOPT
-   /* clflushopt doesn't include an mfence like clflush */
    if (util_get_cpu_caps()->has_clflushopt) {
+      util_clflushopt_range(start, size);
+      /* clflushopt doesn't include an mfence like clflush */
       __builtin_ia32_mfence();
-      intel_clflushopt_range(start + size - 1, 1);
-      __builtin_ia32_mfence();
+      util_clflushopt_range((char *)start + size - 1, 1);
       return;
    }
 #endif
-   __builtin_ia32_clflush(start + size - 1);
+   util_clflush_range(start, size);
+   __builtin_ia32_clflush((char *)start + size - 1);
+}
+
+void
+util_flush_inval_range(void *start, size_t size)
+{
+   util_flush_inval_range_no_fence(start, size);
    __builtin_ia32_mfence();
 }
-#endif /* SUPPORT_INTEL_INTEGRATED_GPUS */
+
+void
+util_pre_flush_fence(void)
+{
+   __builtin_ia32_mfence();
+}
+
+void
+util_post_flush_fence(void)
+{
+   __builtin_ia32_mfence();
+}
+
+void
+util_post_inval_fence(void)
+{
+   __builtin_ia32_mfence();
+}
