@@ -1,5 +1,6 @@
 /*
  * Copyright © 2025 Valve Corporation
+ * Copyright © 2019 Google LLC
  * SPDX-License-Identifier: MIT
  *
  * Authors:
@@ -13,7 +14,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "common/freedreno_pm4.h"
 #include "tu_cs.h"
+#include "util/bitset.h"
 
 #include "adreno_pm4.xml.h"
 #include "adreno-pm4-pack.xml.h"
@@ -55,6 +58,22 @@ struct mem_op_dst {
    uint64_t value;
    enum class type { mem, };
    type type;
+};
+
+struct cond_state {
+   uint32_t stack_depth;
+   uint32_t *stack[TU_COND_EXEC_STACK_SIZE];
+   DECLARE_BITSET_T(bool_bitset, TU_COND_EXEC_STACK_SIZE) is_else_branch;
+
+   cond_state(): stack_depth(0)
+   {
+      is_else_branch = 0;
+   }
+
+   ~cond_state()
+   {
+      assert(stack_depth == 0);
+   }
 };
 
 struct rmv_dst
@@ -440,6 +459,99 @@ mem_op_64b(struct tu_cs *cs,
            bool wait_for_mem_writes)
 {
    _mem_op(cs, dst, src_a, src_b, src_c, true, wait_for_mem_writes);
+}
+
+/* Helpers for bracketing a large sequence of commands of unknown size inside
+ * a CP_COND_REG_EXEC packet.
+ *
+ * The branch is executed: `if (pred_bit)`
+ */
+/* TODO: Use enum tu_predicate_bit ? But we'll have to include tu_common.h. */
+static inline void
+cond_reg_exec_pred_start(struct cond_state *state,
+                         struct tu_cs *cs,
+                         uint32_t pred_bit)
+{
+   assert(state->stack_depth < TU_COND_EXEC_STACK_SIZE);
+
+   tu_cs_emit_pkt7(cs, CP_COND_REG_EXEC, 2);
+   tu_cs_emit(cs, CP_COND_REG_EXEC_0(
+      .pred_bit = pred_bit,
+      .skip_wait_for_me = true,
+      .mode = PRED_TEST,
+   ).value);
+
+   state->stack[state->stack_depth] = cs->cur;
+
+   /* Emit dummy DWORD field here */
+   tu_cs_emit(cs, RENDER_MODE_CP_COND_REG_EXEC_1_DWORDS(0));
+
+   state->stack_depth++;
+}
+
+/* Helpers for bracketing a large sequence of commands of unknown size inside
+ * a CP_COND_REG_EXEC packet.
+ *
+ * The branch is executed: `if (reg == immediate)`
+ */
+static inline void
+cond_reg_exec_cmp_imm_start(struct cond_state *state,
+                            struct tu_cs *cs,
+                            uint32_t reg,
+                            uint32_t immediate)
+{
+   assert(state->stack_depth < TU_COND_EXEC_STACK_SIZE);
+
+   tu_cs_emit_pkt7(cs, CP_COND_REG_EXEC, 3);
+   tu_cs_emit(cs, CP_COND_REG_EXEC_0(
+      .reg0 = reg,
+      .skip_wait_for_me = true,
+      .mode = REG_COMPARE_IMM,
+   ).value);
+   tu_cs_emit(cs, immediate);
+
+   state->stack[state->stack_depth] = cs->cur;
+
+   /* Emit dummy DWORD field here */
+   tu_cs_emit(cs, RENDER_MODE_CP_COND_REG_EXEC_1_DWORDS(0));
+
+   state->stack_depth++;
+}
+
+static inline void
+cond_else(struct cond_state *state, struct tu_cs *cs)
+{
+   /* In the `true` branch this will allow us to skip over the else branch. */
+   uint32_t *nop_patchpoint = cs->cur;
+   tu_cs_emit_pkt7(cs, CP_NOP, 0);
+
+   assert(state->stack_depth > 0);
+   state->stack_depth--;
+
+   /* Subtract one here to account for the DWORD field itself. */
+   uint32_t cond_len = cs->cur - state->stack[state->stack_depth] - 1;
+   *state->stack[state->stack_depth] = cond_len;
+
+   state->stack[state->stack_depth] = nop_patchpoint;
+   state->is_else_branch.set(state->stack_depth);
+   state->stack_depth++;
+}
+
+static inline void
+cond_end(struct cond_state *state, const struct tu_cs *cs)
+{
+   assert(state->stack_depth > 0);
+   state->stack_depth--;
+
+   /* Subtract one here to account for the DWORD field itself. */
+   uint32_t cond_len = cs->cur - state->stack[state->stack_depth] - 1;
+
+   if (state->is_else_branch.test(state->stack_depth)) {
+      *state->stack[state->stack_depth] = pm4_pkt7_hdr(CP_NOP, cond_len);
+      state->is_else_branch.clear(state->stack_depth);
+   } else {
+      *state->stack[state->stack_depth] = cond_len;
+   }
 }
 
 } /* namespace tu_cs_op */
