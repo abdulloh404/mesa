@@ -141,13 +141,13 @@ tu_clone_trace_range(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
       uint32_t value = p_atomic_add_return(&seqno, 1);
 
       /* BV can race BR so we cannot wait on the same addr in both since it can be overwritten. */
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) | CP_COND_REG_EXEC_0_BR);
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) | CP_COND_REG_EXEC_0_BR);
       tu_wait_for_rb_done(cs, TU_ONCHIP_BR_U_TRACE_BARRIER, value);
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
 
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) | CP_COND_REG_EXEC_0_BV);
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) | CP_COND_REG_EXEC_0_BV);
       tu_wait_for_rb_done(cs, TU_ONCHIP_BV_U_TRACE_BARRIER, value);
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
    }
 
    tu_cs_emit_wfi(cs);
@@ -440,13 +440,13 @@ tu6_emit_flushes(struct tu_cmd_buffer *cmd_buffer,
       /* Emit the stronger flushes in sysmem mode. We need this from
        * experimentation.
        */
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
                              CP_COND_REG_EXEC_0_SYSMEM);
       if (emit_cache_invalidate_gmem)
          tu_emit_event_write<CHIP>(cmd_buffer, cs, FD_CACHE_INVALIDATE);
       if (emit_subpass_slice_wait)
          tu_cs_emit_wfi(cs);
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
 
       if (CHIP >= A8XX) {
          tu_emit_event_write<CHIP>(cmd_buffer, cs, FD_LABEL);
@@ -2309,15 +2309,15 @@ tu6_init_static_regs(struct tu_device *dev, struct tu_cs *cs)
    /* non-ctx regs programmed by KMD (and blocked from UMD) on gen8+ */
    if (CHIP < A8XX) {
       if (CHIP == A7XX)
-         tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
-                              CP_COND_REG_EXEC_0_BR);
+         tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
+                                    CP_COND_REG_EXEC_0_BR);
       tu_cs_emit_write_reg(cs, REG_A6XX_RB_DBG_ECO_CNTL,
                            phys_dev->info->magic.RB_DBG_ECO_CNTL);
       tu_cs_emit_write_reg(cs, REG_A6XX_RB_RBP_CNTL,
                            phys_dev->info->magic.RB_RBP_CNTL);
       if (CHIP == A7XX) {
          tu_cs_emit_regs(cs, RB_UNKNOWN_8E09(CHIP, 0x7));
-         tu_cond_exec_end(cs);
+         tu_cond_reg_exec_end(cs);
       }
    }
 
@@ -3508,8 +3508,8 @@ tu7_emit_concurrent_binning_gmem(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
        * running.
        */
       if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY) {
-         tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
-                                CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_VTX_STATS_RUNNING));
+         tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
+                                    CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_VTX_STATS_RUNNING));
       }
 
       const uint32_t bv_cond_dwords = 3 + 4 + 4;
@@ -3523,7 +3523,7 @@ tu7_emit_concurrent_binning_gmem(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
                      REG_COMPARE_CP_COND_REG_EXEC_1_ONCHIP_MEM);
       tu_cs_emit(cs, bv_cond_dwords);
       if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY)
-         tu_cond_exec_end(cs);
+         tu_cond_reg_exec_end(cs);
       /* if (BR_TIMESTAMP == BV_TIMESTAMP) */ {
          tu7_write_and_wait_onchip_timestamp(cs, TU_ONCHIP_CB_BV_DISABLED_TIMESTAMP);
          tu7_set_pred_bit(cs, TU_PREDICATE_CB_ENABLED, false);
@@ -5285,9 +5285,9 @@ tu_CmdBindTransformFeedbackBuffersEXT(VkCommandBuffer commandBuffer,
     * presumably there isn't any benefit using a draw state when the
     * condition is (SYSMEM | BINNING)
     */
-   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
-                          CP_COND_REG_EXEC_0_SYSMEM |
-                          CP_COND_REG_EXEC_0_BINNING);
+   tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
+                              CP_COND_REG_EXEC_0_SYSMEM |
+                              CP_COND_REG_EXEC_0_BINNING);
 
    for (uint32_t i = 0; i < bindingCount; i++) {
       VK_FROM_HANDLE(tu_buffer, buf, pBuffers[i]);
@@ -5306,7 +5306,7 @@ tu_CmdBindTransformFeedbackBuffersEXT(VkCommandBuffer commandBuffer,
       cmd->state.streamout_offset[idx] = offset;
    }
 
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 }
 TU_GENX(tu_CmdBindTransformFeedbackBuffersEXT);
 
@@ -5321,9 +5321,9 @@ tu_CmdBeginTransformFeedbackEXT(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
    struct tu_cs *cs = &cmd->draw_cs;
 
-   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
-                          CP_COND_REG_EXEC_0_SYSMEM |
-                          CP_COND_REG_EXEC_0_BINNING);
+   tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
+                              CP_COND_REG_EXEC_0_SYSMEM |
+                              CP_COND_REG_EXEC_0_BINNING);
 
    tu_cs_emit_regs(cs, VPC_SO_OVERRIDE(CHIP, false));
 
@@ -5354,7 +5354,7 @@ tu_CmdBeginTransformFeedbackEXT(VkCommandBuffer commandBuffer,
       }
    }
 
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 }
 TU_GENX(tu_CmdBeginTransformFeedbackEXT);
 
@@ -5369,9 +5369,9 @@ tu_CmdEndTransformFeedbackEXT(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(tu_cmd_buffer, cmd, commandBuffer);
    struct tu_cs *cs = &cmd->draw_cs;
 
-   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
-                          CP_COND_REG_EXEC_0_SYSMEM |
-                          CP_COND_REG_EXEC_0_BINNING);
+   tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
+                              CP_COND_REG_EXEC_0_SYSMEM |
+                              CP_COND_REG_EXEC_0_BINNING);
 
    tu_cs_emit_regs(cs, VPC_SO_OVERRIDE(CHIP, true));
 
@@ -5408,7 +5408,7 @@ tu_CmdEndTransformFeedbackEXT(VkCommandBuffer commandBuffer,
                      tu_scratch_reg<CHIP>(0));
    }
 
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 
    cmd->state.rp.xfb_used = true;
 }
@@ -6792,7 +6792,7 @@ tu_emit_subpass_begin_gmem(struct tu_cmd_buffer *cmd, struct tu_resolve_group *r
    if (cmd->state.pass->has_fdm)
       tu_cs_set_writeable(cs, true);
 
-   tu_cond_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_GMEM);
+   tu_cond_reg_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_GMEM);
 
    /* This appears to be necessary when stores are followed by loads to the
     * same memory in GMEM, to prevent the loads from starting before the
@@ -6861,7 +6861,7 @@ tu_emit_subpass_begin_gmem(struct tu_cmd_buffer *cmd, struct tu_resolve_group *r
       }
    }
 
-   tu_cond_exec_end(cs); /* CP_COND_EXEC_0_RENDER_MODE_GMEM */
+   tu_cond_reg_exec_end(cs); /* CP_COND_EXEC_0_RENDER_MODE_GMEM */
 
    if (cmd->state.pass->has_fdm)
       tu_cs_set_writeable(cs, false);
@@ -6882,7 +6882,7 @@ tu_emit_subpass_begin_sysmem(struct tu_cmd_buffer *cmd)
    uint32_t subpass_idx = subpass - cmd->state.pass->subpasses;
 
    if (!subpass->custom_resolve)
-      tu_cond_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_SYSMEM);
+      tu_cond_reg_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_SYSMEM);
 
    tu6_emit_sysmem_unresolves<CHIP>(cmd, cs, cmd->state.subpass);
 
@@ -6893,7 +6893,7 @@ tu_emit_subpass_begin_sysmem(struct tu_cmd_buffer *cmd)
    }
 
    if (!subpass->custom_resolve)
-      tu_cond_exec_end(cs); /* sysmem */
+      tu_cond_reg_exec_end(cs); /* sysmem */
 }
 
 static void
@@ -6912,7 +6912,7 @@ tu7_emit_subpass_clear(struct tu_cmd_buffer *cmd, struct tu_resolve_group *resol
    if (cmd->state.fdm_enabled)
       tu_cs_set_writeable(cs, true);
 
-   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
+   tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(RENDER_MODE) |
                           CP_COND_REG_EXEC_0_GMEM |
                           CP_COND_REG_EXEC_0_SYSMEM);
 
@@ -6930,7 +6930,7 @@ tu7_emit_subpass_clear(struct tu_cmd_buffer *cmd, struct tu_resolve_group *resol
       }
    }
 
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 
    if (cmd->state.fdm_enabled)
       tu_cs_set_writeable(cs, false);
@@ -7006,13 +7006,13 @@ tu_emit_subpass_custom_resolve(struct tu_cmd_buffer *cmd)
       tu_cs_emit_regs(cs, GRAS_BIN_FOVEAT(CHIP));
       tu_cs_emit_regs(cs, RB_BIN_FOVEAT(CHIP));
    } else {
-      tu_cond_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_GMEM);
+      tu_cond_reg_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_GMEM);
 
       /* On a6xx the location is set in *_BIN_CONTROL */
       tu6_emit_bin_size_gmem<CHIP>(cmd, cs, (VkExtent2D) {1, 1},
                                    BUFFERS_IN_SYSMEM, false);
 
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
    }
 
    /* With FDM and non-subsampled images, we switch from rendering space to
@@ -7640,7 +7640,7 @@ tu_emit_subpass_stores(struct tu_cmd_buffer *cmd,
       if (cmd->state.pass->has_fdm)
          tu_cs_set_writeable(cs, true);
 
-      tu_cond_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_GMEM);
+      tu_cond_reg_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_GMEM);
 
       struct tu_resolve_group resolve_group = {};
 
@@ -7648,18 +7648,18 @@ tu_emit_subpass_stores(struct tu_cmd_buffer *cmd,
 
       tu_emit_resolve_group<CHIP>(cmd, cs, &resolve_group);
 
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
 
       if (cmd->state.pass->has_fdm)
          tu_cs_set_writeable(cs, false);
 
-      tu_cond_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_SYSMEM);
+      tu_cond_reg_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_SYSMEM);
    }
 
    tu6_emit_sysmem_resolves<CHIP>(cmd, cs, subpass);
 
    if (cmd->state.tiling->possible)
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
 }
 
 template <chip CHIP>
@@ -10512,8 +10512,8 @@ tu_CmdBeginConditionalRenderingEXT(VkCommandBuffer commandBuffer,
          tu_cs_emit_pkt7(cs, CP_THREAD_CONTROL, 1);
          tu_cs_emit(cs, CP_THREAD_CONTROL_0_THREAD(CP_SET_THREAD_BOTH));
       }
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
-                             CP_COND_REG_EXEC_0_BR);
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
+                                 CP_COND_REG_EXEC_0_BR);
    }
 
    tu_cs_emit_pkt7(cs, CP_MEM_TO_MEM, 5);
@@ -10522,14 +10522,14 @@ tu_CmdBeginConditionalRenderingEXT(VkCommandBuffer commandBuffer,
    tu_cs_emit_qw(cs, iova);
 
    if (CHIP >= A7XX) {
-      tu_cond_exec_end(cs);
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
+      tu_cond_reg_exec_end(cs);
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
                              CP_COND_REG_EXEC_0_BV);
       tu_cs_emit_pkt7(cs, CP_MEM_TO_MEM, 5);
       tu_cs_emit(cs, 0);
       tu_cs_emit_qw(cs, global_iova(cmd, bv_predicate));
       tu_cs_emit_qw(cs, iova);
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
    }
 
    tu_cs_emit_pkt7(cs, CP_WAIT_MEM_WRITES, 0);
@@ -10541,7 +10541,7 @@ tu_CmdBeginConditionalRenderingEXT(VkCommandBuffer commandBuffer,
    bool inv = pConditionalRenderingBegin->flags & VK_CONDITIONAL_RENDERING_INVERTED_BIT_EXT;
 
    if (CHIP >= A7XX) {
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
                              CP_COND_REG_EXEC_0_BR);
    }
    tu_cs_emit_pkt7(cs, CP_DRAW_PRED_SET, 3);
@@ -10550,14 +10550,14 @@ tu_CmdBeginConditionalRenderingEXT(VkCommandBuffer commandBuffer,
    tu_cs_emit_qw(cs, global_iova(cmd, predicate));
 
    if (CHIP >= A7XX) {
-      tu_cond_exec_end(cs);
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
+      tu_cond_reg_exec_end(cs);
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) |
                              CP_COND_REG_EXEC_0_BV);
       tu_cs_emit_pkt7(cs, CP_DRAW_PRED_SET, 3);
       tu_cs_emit(cs, CP_DRAW_PRED_SET_0_SRC(PRED_SRC_MEM) |
                      CP_DRAW_PRED_SET_0_TEST(inv ? EQ_0_PASS : NE_0_PASS));
       tu_cs_emit_qw(cs, global_iova(cmd, bv_predicate));
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
    }
 
    /* Restore original BR thread after setting BOTH */

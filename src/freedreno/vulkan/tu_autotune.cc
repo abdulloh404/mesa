@@ -2114,7 +2114,7 @@ tu_autotune::emit_switch_away_amble(struct tu_cs *cs) const
 
    const uint64_t mem = device->global_bo->iova;
 
-   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) | CP_COND_REG_EXEC_0_BR);
+   tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) | CP_COND_REG_EXEC_0_BR);
 
    write_preempt_counters_to_iova(cs, false, false, mem + gb_offset(new_preemption_latency),
                                   mem + gb_offset(new_always_count), mem + gb_offset(new_aon));
@@ -2138,7 +2138,7 @@ tu_autotune::emit_switch_away_amble(struct tu_cs *cs) const
       tu_cs_emit(cs, always_count_countable->selector);
    }
 
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 }
 
 void
@@ -2149,7 +2149,7 @@ tu_autotune::emit_switch_back_amble(struct tu_cs *cs) const
 
    const uint64_t mem = device->global_bo->iova;
 
-   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) | CP_COND_REG_EXEC_0_BR);
+   tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(THREAD_MODE) | CP_COND_REG_EXEC_0_BR);
 
    /* Update max_preemption_latency and max_preemption_latency_rp_hash if this preemption had a longer preemption delay
     * than the previous one in the current cmdbuffer.
@@ -2178,7 +2178,7 @@ tu_autotune::emit_switch_back_amble(struct tu_cs *cs) const
       tu_cs_emit(cs, A6XX_CP_REG_TEST_0_REG(scratch_reg) | A6XX_CP_REG_TEST_0_BIT(31));
 
       /* If negative (preemption_reaction_delay > max_preemption_latency), update. */
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST));
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST));
       {
          /* max_preemption_latency = preemption_reaction_delay .*/
          tu_cs_emit_pkt7(cs, CP_MEMCPY, 5);
@@ -2211,7 +2211,7 @@ tu_autotune::emit_switch_back_amble(struct tu_cs *cs) const
          /* Ensures that base_{always_count, aon} are read before the REG_TO_MEM. */
          tu_cs_emit_pkt7(cs, CP_WAIT_MEM_WRITES, 0);
       }
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
    }
 
    /* We still need to re-emit the selectors since another context may have changed them.
@@ -2222,7 +2222,7 @@ tu_autotune::emit_switch_back_amble(struct tu_cs *cs) const
    write_preempt_counters_to_iova(cs, true, false, mem + gb_offset(base_preemption_latency),
                                   mem + gb_offset(base_always_count), mem + gb_offset(base_aon));
 
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 }
 
 void

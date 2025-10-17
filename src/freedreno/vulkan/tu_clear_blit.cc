@@ -4882,13 +4882,13 @@ tu_clear_attachments(struct tu_cmd_buffer *cmd,
    }
 
    /* Otherwise, emit 2D blits for gmem rendering. */
-   tu_cond_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_GMEM);
+   tu_cond_reg_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_GMEM);
    tu_clear_gmem_attachments<CHIP>(cmd, attachmentCount, pAttachments, rectCount, pRects);
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 
-   tu_cond_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_SYSMEM);
+   tu_cond_reg_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_SYSMEM);
    tu_clear_sysmem_attachments<CHIP>(cmd, attachmentCount, pAttachments, rectCount, pRects);
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 }
 
 static void
@@ -4984,7 +4984,7 @@ tu_clear_attachments_generic(struct tu_cmd_buffer *cmd,
    /* Generic clear doesn't go through CCU (or other caches),
     * so we have to flush (clean+invalidate) corresponding caches.
     */
-   tu_cond_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_SYSMEM);
+   tu_cond_reg_exec_start(cs, CP_COND_EXEC_0_RENDER_MODE_SYSMEM);
    if (clear_aspects & VK_IMAGE_ASPECT_COLOR_BIT) {
       tu_cs_emit_pkt7(cs, CP_EVENT_WRITE7, 1);
       tu_cs_emit(cs, CP_EVENT_WRITE7_0(.event = CCU_FLUSH_COLOR).value);
@@ -4994,7 +4994,7 @@ tu_clear_attachments_generic(struct tu_cmd_buffer *cmd,
       tu_cs_emit(cs, CP_EVENT_WRITE7_0(.event = CCU_FLUSH_DEPTH).value);
    }
    tu_cs_emit_wfi(cs);
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 
    struct tu_resolve_group resolve_group = {};
 
@@ -5592,7 +5592,7 @@ static void
 tu_begin_load_store_cond_exec(struct tu_cmd_buffer *cmd,
                               struct tu_cs *cs, bool load)
 {
-   tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST));
+   tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST));
 
    if (!TU_DEBUG(LOG_SKIP_GMEM_OPS))
       return;
@@ -5614,7 +5614,7 @@ static void
 tu_end_load_store_cond_exec(struct tu_cmd_buffer *cmd,
                             struct tu_cs *cs, bool load)
 {
-   tu_cond_exec_end(cs);
+   tu_cond_reg_exec_end(cs);
 
    if (!TU_DEBUG(LOG_SKIP_GMEM_OPS))
       return;
@@ -6150,8 +6150,8 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
    /* use fast path when render area is aligned, except for unsupported resolve cases */
    if (use_fast_path) {
       if (fast_path_conditional) {
-         tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
-                            CP_COND_REG_EXEC_0_PRED_BIT(fast_store_predicate));
+         tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
+                                    CP_COND_REG_EXEC_0_PRED_BIT(fast_store_predicate));
       }
 
       if (store_common)
@@ -6162,7 +6162,7 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
                             BLIT_EVENT_STORE, per_layer_render_area, true, true);
 
       if (fast_path_conditional) {
-         tu_cond_exec_end(cs);
+         tu_cond_reg_exec_end(cs);
       } else {
          if (cond_exec) {
             tu_end_load_store_cond_exec(cmd, cs, false);
@@ -6176,8 +6176,8 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
    assert(cmd->state.gmem_layout == TU_GMEM_LAYOUT_AVOID_CCU);
 
    if (fast_path_conditional) {
-      tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
-                         CP_COND_REG_EXEC_0_PRED_BIT(no_fast_store_predicate));
+      tu_cond_reg_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
+                                 CP_COND_REG_EXEC_0_PRED_BIT(no_fast_store_predicate));
    }
 
    enum pipe_format src_format = vk_format_to_pipe_format(src->format);
@@ -6281,7 +6281,7 @@ tu_store_gmem_attachment(struct tu_cmd_buffer *cmd,
    }
 
    if (fast_path_conditional)
-      tu_cond_exec_end(cs);
+      tu_cond_reg_exec_end(cs);
 
    if (cond_exec) {
       tu_end_load_store_cond_exec(cmd, cs, false);
