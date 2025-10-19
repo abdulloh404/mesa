@@ -29,6 +29,7 @@
 #include <assert.h>
 #include <stdio.h>
 
+#include "compiler/builtin_types.h"
 #include "shader_enums.h"
 #include "c11/threads.h"
 #include "util/blob.h"
