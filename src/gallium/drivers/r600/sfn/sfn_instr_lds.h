@@ -27,6 +27,7 @@ public:
    void accept(ConstInstrVisitor& visitor) const override;
    void accept(InstrVisitor& visitor) override;
    bool replace_dest(PRegister new_dest, AluInstr *move_instr) override;
+   bool replace_source(PRegister old_src, PVirtualValue new_src) override;
 
    AluInstr *split(std::vector<AluInstr *>& out_block, AluInstr *last_lds_instr);
 

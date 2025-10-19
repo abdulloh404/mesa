@@ -250,6 +250,37 @@ bool LDSReadInstr::replace_dest(PRegister new_dest, AluInstr *move_instr)
    return success;
 }
 
+bool
+LDSReadInstr::replace_source(PRegister old_src, PVirtualValue new_src)
+{
+   bool process = false;
+
+   /* uniforms may always result in a new CF, so skip this */
+   if (new_src->as_uniform())
+      return false;
+
+   /* If the source is an array element, we assume that there
+    * might have been an (untracked) indirect access, so don't replace
+    * this source */
+   if (old_src->pin() == pin_array || new_src->pin() == pin_array)
+      return false;
+
+   for (unsigned i = 0; i < m_address.size(); ++i) {
+      if (old_src->equal_to(*m_address[i])) {
+         m_address[i] = new_src;
+         process = true;
+      }
+   }
+
+   if (process) {
+      auto r = new_src->as_register();
+      if (r)
+         r->add_use(this);
+      old_src->del_use(this);
+   }
+   return process;
+}
+
 LDSAtomicInstr::LDSAtomicInstr(ESDOp op,
                                PRegister dest,
                                PVirtualValue address,
