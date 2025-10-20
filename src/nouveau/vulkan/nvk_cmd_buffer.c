@@ -524,10 +524,8 @@ nvk_barrier_invalidates(VkPipelineStageFlags2 stages,
    return barriers;
 }
 
-void
-nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
-                       const VkDependencyInfo *dep,
-                       bool wait)
+static enum nvk_barrier
+nvk_barrier_all_flushes_waits(const VkDependencyInfo *dep)
 {
    enum nvk_barrier barriers = 0;
 
@@ -563,6 +561,16 @@ nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
       barriers |= nvk_barrier_flushes_waits(bar->srcStageMask,
                                             bar->srcAccessMask);
    }
+
+   return barriers;
+}
+
+void
+nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
+                       const VkDependencyInfo *dep,
+                       bool wait)
+{
+   enum nvk_barrier barriers = nvk_barrier_all_flushes_waits(dep);
 
    if (!barriers)
       return;
