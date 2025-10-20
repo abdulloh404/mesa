@@ -254,7 +254,7 @@ static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
             si_sqtt_describe_barrier_start(ctx, &ctx->gfx_cs);
          }
 
-         si_cp_wait_mem(ctx, cs, va, ctx->wait_mem_number, 0xffffffff, WAIT_REG_MEM_EQUAL);
+         ac_emit_cp_wait_mem(&cs->current, va, ctx->wait_mem_number, 0xffffffff, WAIT_REG_MEM_EQUAL);
 
          if (unlikely(ctx->sqtt_enabled)) {
             si_sqtt_describe_barrier_end(ctx, &ctx->gfx_cs, flags);
@@ -422,7 +422,7 @@ static void gfx6_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
          si_sqtt_describe_barrier_start(sctx, cs);
       }
 
-      si_cp_wait_mem(sctx, cs, va, sctx->wait_mem_number, 0xffffffff, WAIT_REG_MEM_EQUAL);
+      ac_emit_cp_wait_mem(&cs->current, va, sctx->wait_mem_number, 0xffffffff, WAIT_REG_MEM_EQUAL);
 
       if (unlikely(sctx->sqtt_enabled)) {
          si_sqtt_describe_barrier_end(sctx, cs, sctx->barrier_flags);
