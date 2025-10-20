@@ -281,7 +281,7 @@ static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
       si_cp_acquire_mem(ctx, cs, gcr_cntl,
                         flags & SI_BARRIER_PFP_SYNC_ME ? V_580_CP_PFP : V_580_CP_ME);
    } else if (flags & SI_BARRIER_PFP_SYNC_ME) {
-      si_cp_pfp_sync_me(cs);
+      ac_emit_cp_pfp_sync_me(&cs->current, false);
    }
 }
 
@@ -484,7 +484,7 @@ static void gfx6_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
        * to an index buffer.
        */
       if (flags & SI_BARRIER_PFP_SYNC_ME)
-         si_cp_pfp_sync_me(cs);
+         ac_emit_cp_pfp_sync_me(&cs->current, false);
    }
 }
 
