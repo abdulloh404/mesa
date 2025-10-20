@@ -565,6 +565,37 @@ nvk_barrier_all_flushes_waits(const VkDependencyInfo *dep)
    return barriers;
 }
 
+static enum nvk_barrier
+nvk_barrier_all_invalidates(uint32_t dep_count,
+                            const VkDependencyInfo *deps)
+{
+   enum nvk_barrier barriers = 0;
+
+   for (uint32_t d = 0; d < dep_count; d++) {
+      const VkDependencyInfo *dep = &deps[d];
+
+      for (uint32_t i = 0; i < dep->memoryBarrierCount; i++) {
+         const VkMemoryBarrier2 *bar = &dep->pMemoryBarriers[i];
+         barriers |= nvk_barrier_invalidates(bar->dstStageMask,
+                                             bar->dstAccessMask);
+      }
+
+      for (uint32_t i = 0; i < dep->bufferMemoryBarrierCount; i++) {
+         const VkBufferMemoryBarrier2 *bar = &dep->pBufferMemoryBarriers[i];
+         barriers |= nvk_barrier_invalidates(bar->dstStageMask,
+                                             bar->dstAccessMask);
+      }
+
+      for (uint32_t i = 0; i < dep->imageMemoryBarrierCount; i++) {
+         const VkImageMemoryBarrier2 *bar = &dep->pImageMemoryBarriers[i];
+         barriers |= nvk_barrier_invalidates(bar->dstStageMask,
+                                             bar->dstAccessMask);
+      }
+   }
+
+   return barriers;
+}
+
 void
 nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
                        const VkDependencyInfo *dep,
@@ -639,29 +670,7 @@ nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
 
-   enum nvk_barrier barriers = 0;
-
-   for (uint32_t d = 0; d < dep_count; d++) {
-      const VkDependencyInfo *dep = &deps[d];
-
-      for (uint32_t i = 0; i < dep->memoryBarrierCount; i++) {
-         const VkMemoryBarrier2 *bar = &dep->pMemoryBarriers[i];
-         barriers |= nvk_barrier_invalidates(bar->dstStageMask,
-                                             bar->dstAccessMask);
-      }
-
-      for (uint32_t i = 0; i < dep->bufferMemoryBarrierCount; i++) {
-         const VkBufferMemoryBarrier2 *bar = &dep->pBufferMemoryBarriers[i];
-         barriers |= nvk_barrier_invalidates(bar->dstStageMask,
-                                             bar->dstAccessMask);
-      }
-
-      for (uint32_t i = 0; i < dep->imageMemoryBarrierCount; i++) {
-         const VkImageMemoryBarrier2 *bar = &dep->pImageMemoryBarriers[i];
-         barriers |= nvk_barrier_invalidates(bar->dstStageMask,
-                                             bar->dstAccessMask);
-      }
-   }
+   enum nvk_barrier barriers = nvk_barrier_all_invalidates(dep_count, deps);
 
    if (!barriers)
       return;
