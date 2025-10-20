@@ -1362,6 +1362,63 @@ static const struct {
    { "sel (8) (eq)f0.0 r0:d r1:d r2:d",        VALID },
    { "(f0.0) sel (8) r0:d r1:d r2:d",          VALID },
 
+   { "(f0.0) sel (8) r0:f r2:f r4:f",    VALID },
+   { "(f0.0) sel (8) r0:hf r2:hf r4:hf", VALID },
+   { "(f0.0) sel (8) r0:df r2<4;4,1>:df r4<4;4,1>:df",
+     VALID, { .has_64bit_float = true }
+   },
+   { "(f0.0) sel (8) r0:d r2:ud r4:d",  VALID },
+   { "(f0.0) sel (8) r0:d r2:w r4:d",   VALID },
+   { "(f0.0) sel (8) r0:q r2<4;4,1>:q r4<4;4,1>:q",
+     VALID, { .eq = 90, .has_64bit_int = true }
+   },
+   { "(f0.0) sel (8) r0:uq r2<4;4,1>:uq r4<4;4,1>:uq",
+     VALID, { .eq = 90, .has_64bit_int = true }
+   },
+
+   { "(f0.0) sel (1) r0:q r2:d r4:d",
+     "SEL doesn't support UQ/Q as destination type in Gfx11+.", { .ge = 110 }
+   },
+   { "(f0.0) sel (1) r0:uq r2:d r4:d", SAME_ERROR, { .ge = 110 } },
+   { "(f0.0) sel (1) r0:d r2:q r4:d",
+     "SEL doesn't support UQ/Q as source type in Gfx11+.", { .ge = 110 }
+   },
+   { "(f0.0) sel (1) r0:d r2:d r4:uq", SAME_ERROR, { .ge = 110 } },
+
+   { "(f0.0) sel (8) r0:f r2:d r4:f",
+     "SEL cannot mix float and integer types."
+   },
+   { "(f0.0) sel (8) r0:f r2:f r4:d", SAME_ERROR },
+   { "(f0.0) sel (8) r0:d r2:f r4:d", SAME_ERROR },
+   { "(f0.0) sel (8) r0:d r2:d r4:f", SAME_ERROR },
+   { "(f0.0) sel (8) r0:d r2:bf r4:bf", SAME_ERROR, { .has_bfloat16 = true } },
+
+   { "(f0.0) sel (8) r0:f r2:hf r4:f",
+     "SEL cannot use source HF with a different destination type."
+   },
+   { "(f0.0) sel (8) r0:f r2:f r4:hf", SAME_ERROR },
+   { "(f0.0) sel (1) r0:f r2:df r4:f",
+     "SEL cannot use source DF with a different destination type.", { .has_64bit_float = true }
+   },
+   { "(f0.0) sel (1) r0:f r2:f r4:df", SAME_ERROR, { .has_64bit_float = true } },
+   { "(f0.0) sel (8) r0<2>:hf r2:f r4:hf",
+     "SEL cannot use source F with a different destination type.", { .eq = 120 }
+   },
+   { "(f0.0) sel (8) r0<2>:hf r2:hf r4:f", SAME_ERROR, { .eq = 120 } },
+
+   { "(f0.0) sel (8) r0:f r2:bf r4:f",       VALID, { .has_bfloat16 = true } },
+   { "(f0.0) sel (8) r0:f r2:f r4:bf",       VALID, { .lt = 350, .has_bfloat16 = true } },
+   { "(f0.0) sel (8) r0:f r2:bf r4:bf",      VALID, { .lt = 350, .has_bfloat16 = true } },
+   { "(f0.0) sel (8) r0<2>:bf r2:f r4:f",    VALID, { .has_bfloat16 = true } },
+   { "(f0.0) sel (8) r0<2>:bf r2:bf r4:f",   VALID, { .has_bfloat16 = true } },
+   { "(f0.0) sel (8) r0<2>:bf r2:f r4:bf",   VALID, { .lt = 350, .has_bfloat16 = true } },
+   { "(f0.0) sel (8) r0<2>:hf r2:f r4:hf",
+     "SEL cannot mix F/BF with destination types other than BF/F.", { .has_bfloat16 = true }
+   },
+   { "(f0.0) sel (8) r0<2>:hf r2:hf r4:f", SAME_ERROR, { .has_bfloat16 = true } },
+   { "(f0.0) sel (8) r0:hf r2:bf r4:hf",   SAME_ERROR, { .has_bfloat16 = true } },
+   { "(f0.0) sel (8) r0:hf r2:hf r4:bf",   SAME_ERROR, { .has_bfloat16 = true } },
+
 
    { "csel (8) (eq)f0.0 r0.:f r1:f r2:f r3:f {Align16}", VALID, { .eq = 90 } },
    { "csel (8) r0.:f r1:f r2:f r3:f {Align16}",

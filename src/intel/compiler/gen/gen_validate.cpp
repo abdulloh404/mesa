@@ -1547,6 +1547,32 @@ private:
          ERROR_IF((inst->cmod != GEN_CONDITION_NONE) ==
                   (inst->pred_control != GEN_PREDICATE_NONE),
                   "SEL must be predicated or use a condition modifier, but not both.");
+
+         const gen_reg_type dst_type = inst->dst.type;
+         ERROR_IF((dst_type == GEN_TYPE_UQ || dst_type == GEN_TYPE_Q) &&
+                  devinfo->ver >= 11,
+                  "SEL doesn't support UQ/Q as destination type in Gfx11+.");
+
+         for (unsigned s = 0; s < 2; s++) {
+            const gen_reg_type src_type = inst->src[s].type;
+            ERROR_IF((src_type == GEN_TYPE_UQ || src_type == GEN_TYPE_Q) &&
+                     devinfo->ver >= 11,
+                     "SEL doesn't support UQ/Q as source type in Gfx11+.");
+            ERROR_IF(gen_type_is_float_or_bfloat(src_type) !=
+                     gen_type_is_float_or_bfloat(dst_type),
+                     "SEL cannot mix float and integer types.");
+            ERROR_IF(src_type == GEN_TYPE_HF && dst_type != GEN_TYPE_HF,
+                     "SEL cannot use source HF with a different destination type.");
+            ERROR_IF(src_type == GEN_TYPE_DF && dst_type != GEN_TYPE_DF,
+                     "SEL cannot use source DF with a different destination type.");
+            ERROR_IF(!devinfo->has_bfloat16 &&
+                     (src_type == GEN_TYPE_F && dst_type != GEN_TYPE_F),
+                     "SEL cannot use source F with a different destination type.");
+            ERROR_IF(devinfo->has_bfloat16 &&
+                     (src_type == GEN_TYPE_F || src_type == GEN_TYPE_BF) &&
+                     dst_type != GEN_TYPE_F && dst_type != GEN_TYPE_BF,
+                     "SEL cannot mix F/BF with destination types other than BF/F.");
+         }
       }
 
       if (inst->opcode == GEN_OP_CSEL) {
