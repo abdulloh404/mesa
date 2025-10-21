@@ -430,7 +430,7 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
       }
    } else {
       ac_cmdbuf_begin(&cs->current);
-      radeon_set_sh_reg(R_00B830_COMPUTE_PGM_LO, shader_va >> 8);
+      ac_cmdbuf_set_sh_reg(R_00B830_COMPUTE_PGM_LO, shader_va >> 8);
       radeon_opt_set_sh_reg2(R_00B848_COMPUTE_PGM_RSRC1,
                              SI_TRACKED_COMPUTE_PGM_RSRC1,
                              config->rsrc1, rsrc2);
@@ -520,7 +520,7 @@ static void si_setup_nir_user_data(struct si_context *sctx, const struct pipe_gr
       ac_cmdbuf_begin(&cs->current);
 
       if (sel->info.uses_grid_size && !info->indirect) {
-         radeon_set_sh_reg_seq(grid_size_reg, 3);
+         ac_cmdbuf_set_sh_reg_seq(grid_size_reg, 3);
          ac_cmdbuf_emit(info->grid[0]);
          ac_cmdbuf_emit(info->grid[1]);
          ac_cmdbuf_emit(info->grid[2]);
@@ -528,12 +528,12 @@ static void si_setup_nir_user_data(struct si_context *sctx, const struct pipe_gr
 
       if (sel->info.uses_variable_block_size) {
          uint32_t value = info->block[0] | (info->block[1] << 10) | (info->block[2] << 20);
-         radeon_set_sh_reg(block_size_reg, value);
+         ac_cmdbuf_set_sh_reg(block_size_reg, value);
       }
 
       if (sel->info.base.cs.user_data_components_amd) {
          unsigned num = sel->info.base.cs.user_data_components_amd;
-         radeon_set_sh_reg_seq(cs_user_data_reg, num);
+         ac_cmdbuf_set_sh_reg_seq(cs_user_data_reg, num);
          ac_cmdbuf_emit_array(sctx->cs_user_data, num);
       }
       ac_cmdbuf_end();

@@ -4909,8 +4909,9 @@ static void gfx6_emit_tess_io_layout_state(struct si_context *sctx, unsigned ind
       /* Due to a hw bug, RSRC2_LS must be written twice with another
        * LS register written in between. */
       if (sctx->gfx_level == GFX7 && sctx->family != CHIP_HAWAII)
-         radeon_set_sh_reg(R_00B52C_SPI_SHADER_PGM_RSRC2_LS, sctx->ls_hs_rsrc2);
-      radeon_set_sh_reg_seq(R_00B528_SPI_SHADER_PGM_RSRC1_LS, 2);
+         ac_cmdbuf_set_sh_reg(R_00B52C_SPI_SHADER_PGM_RSRC2_LS,
+                              sctx->ls_hs_rsrc2);
+      ac_cmdbuf_set_sh_reg_seq(R_00B528_SPI_SHADER_PGM_RSRC1_LS, 2);
       ac_cmdbuf_emit(sctx->shader.vs.current->config.rsrc1);
       ac_cmdbuf_emit(sctx->ls_hs_rsrc2);
 

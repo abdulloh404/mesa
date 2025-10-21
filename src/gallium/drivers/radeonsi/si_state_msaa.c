@@ -200,8 +200,8 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
                             convert_locs_to_unsigned(sample_locs));
    } else {
       ac_cmdbuf_begin(&sctx->gfx_cs.current);
-      radeon_set_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_SAMPLE_LOCS0 * 4,
-                        convert_locs_to_unsigned(sample_locs));
+      ac_cmdbuf_set_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_SAMPLE_LOCS0 * 4,
+                           convert_locs_to_unsigned(sample_locs));
       ac_cmdbuf_end();
    }
 }
@@ -243,7 +243,8 @@ static void si_emit_max_16_sample_locs(struct si_context *sctx, uint64_t centroi
       gfx11_push_gfx_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_SAMPLE_LOCS1 * 4,
                             convert_locs_to_unsigned(sample_locs[1]));
    } else {
-      radeon_set_sh_reg_seq(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_SAMPLE_LOCS0 * 4, 2);
+      ac_cmdbuf_set_sh_reg_seq(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_SAMPLE_LOCS0 * 4,
+                               2);
       ac_cmdbuf_emit(convert_locs_to_unsigned(sample_locs[0]));
       ac_cmdbuf_emit(convert_locs_to_unsigned(sample_locs[1]));
    }

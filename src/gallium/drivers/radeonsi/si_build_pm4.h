@@ -206,12 +206,6 @@
    radeon_opt_set_regn(reg, values, saved_values, num, SI_CONTEXT, PKT3_SET_CONTEXT_REG)
 
 /* Packet building helpers for SH registers. */
-#define radeon_set_sh_reg_seq(reg, num) \
-   ac_cmdbuf_set_sh_reg_seq(reg, num)
-
-#define radeon_set_sh_reg(reg, value) \
-   ac_cmdbuf_set_sh_reg(reg, value)
-
 #define radeon_opt_set_sh_reg(reg, reg_enum, value) \
    radeon_opt_set_reg(reg, reg_enum, 0, value, SI_SH, PKT3_SET_SH_REG)
 
@@ -232,7 +226,7 @@
 } while (0)
 
 #define radeon_emit_one_32bit_pointer(desc, sh_base) do { \
-   radeon_set_sh_reg_seq((sh_base) + (desc)->shader_userdata_offset, 1); \
+   ac_cmdbuf_set_sh_reg_seq((sh_base) + (desc)->shader_userdata_offset, 1); \
    radeon_emit_32bit_pointer((desc)->gpu_address); \
 } while (0)
 
@@ -465,7 +459,7 @@
    } else if (GFX_VERSION >= GFX11 && HAS_SH_PAIRS_PACKED) { \
       gfx11_push_gfx_sh_reg(reg, value); \
    } else { \
-      radeon_set_sh_reg_seq(reg, 1); \
+      ac_cmdbuf_set_sh_reg_seq(reg, 1); \
       ac_cmdbuf_emit(value); \
    } \
 } while (0)

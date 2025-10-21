@@ -107,8 +107,8 @@ static void si_emit_cull_state(struct si_context *sctx, unsigned index)
                             sctx->small_prim_cull_info_address);
    } else {
       ac_cmdbuf_begin(&sctx->gfx_cs.current);
-      radeon_set_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 + GFX9_SGPR_SMALL_PRIM_CULL_INFO * 4,
-                        sctx->small_prim_cull_info_address);
+      ac_cmdbuf_set_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 + GFX9_SGPR_SMALL_PRIM_CULL_INFO * 4,
+                           sctx->small_prim_cull_info_address);
       ac_cmdbuf_end();
    }
 

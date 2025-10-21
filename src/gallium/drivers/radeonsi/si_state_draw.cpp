@@ -1547,7 +1547,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg + 2); /* StartInstance */
 
          /* Blit VS doesn't use BASE_VERTEX, START_INSTANCE, and DRAWID. */
-         radeon_set_sh_reg_seq(sh_base_reg + SI_SGPR_VS_BLIT_DATA * 4, sctx->num_vs_blit_sgprs);
+         ac_cmdbuf_set_sh_reg_seq(sh_base_reg + SI_SGPR_VS_BLIT_DATA * 4,
+                                  sctx->num_vs_blit_sgprs);
          ac_cmdbuf_emit_array(sctx->vs_blit_sh_data, sctx->num_vs_blit_sgprs);
       }
 
@@ -1580,7 +1581,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                   uint64_t va = index_va + (uint64_t)draws[i].start * index_size;
 
                   if (i > 0) {
-                     radeon_set_sh_reg_seq(sh_base_reg + SI_SGPR_BASE_VERTEX * 4, 2);
+                     ac_cmdbuf_set_sh_reg_seq(sh_base_reg + SI_SGPR_BASE_VERTEX * 4,
+                                              2);
                      ac_cmdbuf_emit(draws[i].index_bias);
                      ac_cmdbuf_emit(drawid_base + i);
                   }
@@ -1604,7 +1606,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                   uint64_t va = index_va + (uint64_t)draws[i].start * index_size;
 
                   if (i > 0)
-                     radeon_set_sh_reg(sh_base_reg + SI_SGPR_DRAWID * 4, drawid_base + i);
+                     ac_cmdbuf_set_sh_reg(sh_base_reg + SI_SGPR_DRAWID * 4,
+                                          drawid_base + i);
 
                   ac_cmdbuf_emit(PKT3(PKT3_DRAW_INDEX_2, 4, render_cond_bit));
                   ac_cmdbuf_emit(index_max_size);
@@ -1626,7 +1629,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                   uint64_t va = index_va + (uint64_t)draws[i].start * index_size;
 
                   if (i > 0)
-                     radeon_set_sh_reg(sh_base_reg + SI_SGPR_BASE_VERTEX * 4, draws[i].index_bias);
+                     ac_cmdbuf_set_sh_reg(sh_base_reg + SI_SGPR_BASE_VERTEX * 4,
+                                          draws[i].index_bias);
 
                   ac_cmdbuf_emit(PKT3(PKT3_DRAW_INDEX_2, 4, render_cond_bit));
                   ac_cmdbuf_emit(index_max_size);
@@ -1686,7 +1690,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                if (i > 0) {
                   unsigned draw_id = drawid_base + i;
 
-                  radeon_set_sh_reg_seq(sh_base_reg + SI_SGPR_BASE_VERTEX * 4, 2);
+                  ac_cmdbuf_set_sh_reg_seq(sh_base_reg + SI_SGPR_BASE_VERTEX * 4,
+                                           2);
                   ac_cmdbuf_emit(draws[i].start);
                   ac_cmdbuf_emit(draw_id);
                }
@@ -1704,7 +1709,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          } else {
             for (unsigned i = 0; i < num_draws; i++) {
                if (i > 0)
-                  radeon_set_sh_reg(sh_base_reg + SI_SGPR_BASE_VERTEX * 4, draws[i].start);
+                  ac_cmdbuf_set_sh_reg(sh_base_reg + SI_SGPR_BASE_VERTEX * 4,
+                                       draws[i].start);
 
                ac_cmdbuf_emit(PKT3(PKT3_DRAW_INDEX_AUTO, 1, render_cond_bit));
                ac_cmdbuf_emit(draws[i].count);
@@ -1879,7 +1885,8 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
          ac_cmdbuf_begin(&sctx->gfx_cs.current);
 
          if (count_in_user_sgprs) {
-            radeon_set_sh_reg_seq(sh_base + SI_SGPR_VS_VB_DESCRIPTOR_FIRST * 4, count_in_user_sgprs * 4);
+            ac_cmdbuf_set_sh_reg_seq(sh_base + SI_SGPR_VS_VB_DESCRIPTOR_FIRST * 4,
+                                     count_in_user_sgprs * 4);
 
             /* the first iteration always executes */
             do {
@@ -1919,8 +1926,8 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
       } else {
          if (count_in_user_sgprs) {
             ac_cmdbuf_begin(&sctx->gfx_cs.current);
-            radeon_set_sh_reg_seq(sh_base + SI_SGPR_VS_VB_DESCRIPTOR_FIRST * 4,
-                                  count_in_user_sgprs * 4);
+            ac_cmdbuf_set_sh_reg_seq(sh_base + SI_SGPR_VS_VB_DESCRIPTOR_FIRST * 4,
+                                     count_in_user_sgprs * 4);
 
             /* the first iteration always executes */
             do {
