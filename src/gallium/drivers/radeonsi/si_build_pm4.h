@@ -16,11 +16,9 @@
 #include "si_pipe.h"
 #include "sid.h"
 
-#define radeon_packets_added()  ac_cmdbuf_packets_added()
-
 #define radeon_end_update_context_roll() do { \
    ac_cmdbuf_end(); \
-   if (radeon_packets_added()) \
+   if (ac_cmdbuf_packets_added()) \
       sctx->context_roll = true; \
 } while (0)
 
