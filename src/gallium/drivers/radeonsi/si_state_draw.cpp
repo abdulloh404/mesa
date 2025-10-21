@@ -1136,7 +1136,7 @@ static void si_emit_draw_registers(struct si_context *sctx,
       else if (GFX_VERSION >= GFX7)
          radeon_set_uconfig_reg_idx(R_030908_VGT_PRIMITIVE_TYPE, 1, vgt_prim);
       else
-         radeon_set_config_reg(R_008958_VGT_PRIMITIVE_TYPE, vgt_prim);
+         ac_cmdbuf_set_config_reg(R_008958_VGT_PRIMITIVE_TYPE, vgt_prim);
 
       sctx->last_prim = prim;
    }
