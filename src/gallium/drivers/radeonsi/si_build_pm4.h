@@ -244,9 +244,6 @@
 #define radeon_opt_set_uconfig_reg_idx(reg, reg_enum, idx, value) \
    radeon_opt_set_reg(reg, reg_enum, idx, value, CIK_UCONFIG, RESOLVE_PKT3_SET_UCONFIG_REG_INDEX)
 
-#define radeon_set_privileged_config_reg(reg, value) \
-   ac_cmdbuf_set_privileged_config_reg(reg, value)
-
 /* GFX11 generic packet building helpers for buffered SH registers. Don't use these directly. */
 #define gfx11_push_reg(reg, value, prefix_name, buffer, reg_count) do { \
    unsigned __i = (reg_count)++; \

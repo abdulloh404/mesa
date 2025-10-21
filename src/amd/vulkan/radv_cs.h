@@ -187,8 +187,6 @@ radeon_check_space(struct radeon_winsys *ws, struct ac_cmdbuf *cs, unsigned need
 #define radeon_set_uconfig_perfctr_reg(gfx_level, ip_type, reg, value)                                                 \
    ac_cmdbuf_set_uconfig_perfctr_reg(gfx_level, ip_type, reg, value)
 
-#define radeon_set_privileged_config_reg(reg, value) ac_cmdbuf_set_privileged_config_reg(reg, value)
-
 #define radeon_event_write_predicate(event_type, predicate) ac_cmdbuf_event_write_predicate(event_type, predicate)
 
 #define radeon_event_write(event_type) ac_cmdbuf_event_write(event_type)
