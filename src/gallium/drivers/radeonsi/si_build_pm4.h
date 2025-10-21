@@ -16,8 +16,6 @@
 #include "si_pipe.h"
 #include "sid.h"
 
-#define radeon_begin_again(cs) ac_cmdbuf_begin_again(&(cs)->current)
-
 #define radeon_emit(value)  ac_cmdbuf_emit(value)
 #define radeon_packets_added()  ac_cmdbuf_packets_added()
 

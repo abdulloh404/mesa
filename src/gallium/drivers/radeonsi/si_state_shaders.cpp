@@ -913,7 +913,7 @@ static void si_emit_shader_gs(struct si_context *sctx, unsigned index)
    radeon_end_update_context_roll();
 
    /* These don't cause any context rolls. */
-   radeon_begin_again(&sctx->gfx_cs);
+   ac_cmdbuf_begin_again(&sctx->gfx_cs.current);
    if (sctx->gfx_level >= GFX7) {
       if (sctx->screen->info.uses_kernel_cu_mask) {
          radeon_opt_set_sh_reg_idx(R_00B21C_SPI_SHADER_PGM_RSRC3_GS,
@@ -1152,7 +1152,7 @@ static void gfx10_emit_shader_ngg(struct si_context *sctx, unsigned index)
    radeon_end_update_context_roll();
 
    /* These don't cause a context roll. */
-   radeon_begin_again(&sctx->gfx_cs);
+   ac_cmdbuf_begin_again(&sctx->gfx_cs.current);
    if (sctx->screen->info.uses_kernel_cu_mask) {
       radeon_opt_set_sh_reg_idx(R_00B21C_SPI_SHADER_PGM_RSRC3_GS,
                                 SI_TRACKED_SPI_SHADER_PGM_RSRC3_GS,
@@ -1828,7 +1828,7 @@ static void si_emit_shader_vs(struct si_context *sctx, unsigned index)
 
    /* GE_PC_ALLOC is not a context register, so it doesn't cause a context roll. */
    if (sctx->gfx_level >= GFX10) {
-      radeon_begin_again(&sctx->gfx_cs);
+      ac_cmdbuf_begin_again(&sctx->gfx_cs.current);
       radeon_opt_set_uconfig_reg(R_030980_GE_PC_ALLOC, SI_TRACKED_GE_PC_ALLOC,
                                  shader->vs.ge_pc_alloc);
       ac_cmdbuf_end();
@@ -4608,7 +4608,7 @@ static void si_emit_vgt_pipeline_state(struct si_context *sctx, unsigned index)
          ge_cntl |= S_03096C_PRIM_GRP_SIZE_GFX10(sctx->num_patches_per_workgroup);
       }
 
-      radeon_begin_again(cs);
+      ac_cmdbuf_begin_again(&cs->current);
       radeon_opt_set_uconfig_reg(R_03096C_GE_CNTL, SI_TRACKED_GE_CNTL, ge_cntl);
       ac_cmdbuf_end();
    }
@@ -4948,7 +4948,7 @@ static void gfx6_emit_tess_io_layout_state(struct si_context *sctx, unsigned ind
    }
    ac_cmdbuf_end();
 
-   radeon_begin_again(cs);
+   ac_cmdbuf_begin_again(&cs->current);
    if (sctx->gfx_level >= GFX7) {
       radeon_opt_set_context_reg_idx(R_028B58_VGT_LS_HS_CONFIG,
                                      SI_TRACKED_VGT_LS_HS_CONFIG, 2, sctx->ls_hs_config);

@@ -1407,7 +1407,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          ac_cmdbuf_end();
          gfx11_emit_buffered_sh_regs_inline(sctx, &sctx->num_buffered_gfx_sh_regs,
                                             sctx->gfx11.buffered_gfx_sh_regs);
-         radeon_begin_again(cs);
+         ac_cmdbuf_begin_again(&cs->current);
       }
 
       /* Invalidate tracked draw constants because DrawIndirect overwrites them. */
@@ -1535,7 +1535,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          ac_cmdbuf_end();
          gfx11_emit_buffered_sh_regs_inline(sctx, &sctx->num_buffered_gfx_sh_regs,
                                             sctx->gfx11.buffered_gfx_sh_regs);
-         radeon_begin_again(cs);
+         ac_cmdbuf_begin_again(&cs->current);
       }
 
       /* Blit SGPRs must be set after gfx1X_emit_buffered_sh_regs_inline because they can
