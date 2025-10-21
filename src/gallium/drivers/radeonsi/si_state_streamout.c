@@ -286,7 +286,7 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
                                R_0309B0_GE_GS_ORDERED_ID_BASE >> 2, COPY_DATA_SRC_MEM,
                                t[i]->buf_filled_size, t[i]->buf_filled_size_offset);
             } else {
-               radeon_begin(cs);
+               ac_cmdbuf_begin(&cs->current);
                radeon_set_uconfig_reg(R_0309B0_GE_GS_ORDERED_ID_BASE, 0);
                ac_cmdbuf_end();
             }
@@ -302,7 +302,7 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
                             t[i]->buf_filled_size_offset);
          } else {
             /* Set to 0. */
-            radeon_begin(cs);
+            ac_cmdbuf_begin(&cs->current);
             radeon_set_uconfig_reg(R_031088_GDS_STRMOUT_DWORDS_WRITTEN_0 + i * 4, 0);
             ac_cmdbuf_end();
          }
@@ -312,7 +312,7 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
           * The hw binds streamout buffers as shader resources. VGT only counts primitives
           * and tells the shader through SGPRs what to do.
           */
-         radeon_begin(cs);
+         ac_cmdbuf_begin(&cs->current);
          radeon_set_context_reg_seq(R_028AD0_VGT_STRMOUT_BUFFER_SIZE_0 + 16 * i, 2);
          radeon_emit((t[i]->b.buffer_offset + t[i]->b.buffer_size) >> 2); /* BUFFER_SIZE (in DW) */
          radeon_emit(sctx->streamout.stride_in_dw[i]);                                    /* VTX_STRIDE (in DW) */
@@ -384,7 +384,7 @@ void si_emit_streamout_end(struct si_context *sctx)
       } else {
          uint64_t va = t[i]->buf_filled_size->gpu_address + t[i]->buf_filled_size_offset;
 
-         radeon_begin(cs);
+         ac_cmdbuf_begin(&cs->current);
          radeon_emit(PKT3(PKT3_STRMOUT_BUFFER_UPDATE, 4, 0));
          radeon_emit(STRMOUT_SELECT_BUFFER(i) | STRMOUT_OFFSET_SOURCE(STRMOUT_OFFSET_NONE) |
                      STRMOUT_DATA_TYPE(1) | STRMOUT_STORE_BUFFER_FILLED_SIZE); /* control */
@@ -421,7 +421,7 @@ static void si_emit_streamout_enable(struct si_context *sctx, unsigned index)
 {
    assert(sctx->gfx_level < GFX11);
 
-   radeon_begin(&sctx->gfx_cs);
+   ac_cmdbuf_begin(&sctx->gfx_cs.current);
    radeon_set_context_reg_seq(R_028B94_VGT_STRMOUT_CONFIG, 2);
    radeon_emit(S_028B94_STREAMOUT_0_EN(si_get_strmout_en(sctx)) |
                S_028B94_RAST_STREAM(0) |

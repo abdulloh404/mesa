@@ -63,7 +63,7 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
        sctx->screen->pbb_context_states_per_bin > 1) {
       sctx->last_cb_target_mask = cb_target_mask;
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       radeon_event_write(V_028A90_BREAK_BATCH);
       ac_cmdbuf_end();
    }
@@ -261,7 +261,7 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
       /* GFX12 doesn't have CB_FDCC_CONTROL. */
       assert(cb_dcc_control == 0);
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_028850_CB_TARGET_MASK, SI_TRACKED_CB_TARGET_MASK,
                                 cb_target_mask);
@@ -274,7 +274,7 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
       gfx12_end_context_regs();
       ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_028238_CB_TARGET_MASK, SI_TRACKED_CB_TARGET_MASK,
                                 cb_target_mask);
@@ -289,7 +289,7 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
       gfx11_end_packed_context_regs();
       ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       radeon_opt_set_context_reg(R_028238_CB_TARGET_MASK, SI_TRACKED_CB_TARGET_MASK,
                                  cb_target_mask);
       if (sctx->gfx_level >= GFX8) {
@@ -868,7 +868,7 @@ static void si_emit_blend_color(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    radeon_set_context_reg_seq(R_028414_CB_BLEND_RED, 4);
    radeon_emit_array((uint32_t *)sctx->blend_color.color, 4);
    ac_cmdbuf_end();
@@ -902,7 +902,7 @@ static void si_emit_clip_state(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    if (sctx->gfx_level >= GFX12)
       radeon_set_context_reg_seq(R_0282D0_PA_CL_UCP_0_X, 6 * 4);
    else
@@ -952,7 +952,7 @@ static void si_emit_clip_regs(struct si_context *sctx, unsigned index)
    unsigned pa_cl_vs_out_cntl = pa_cl_cntl | vs->pa_cl_vs_out_cntl;
 
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_028810_PA_CL_CLIP_CNTL, SI_TRACKED_PA_CL_CLIP_CNTL,
                                 pa_cl_clip_cntl);
@@ -961,7 +961,7 @@ static void si_emit_clip_regs(struct si_context *sctx, unsigned index)
       gfx12_end_context_regs();
       ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_028810_PA_CL_CLIP_CNTL, SI_TRACKED_PA_CL_CLIP_CNTL,
                                 pa_cl_clip_cntl);
@@ -970,7 +970,7 @@ static void si_emit_clip_regs(struct si_context *sctx, unsigned index)
       gfx11_end_packed_context_regs();
       ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_opt_set_context_reg(R_028810_PA_CL_CLIP_CNTL, SI_TRACKED_PA_CL_CLIP_CNTL,
                                  pa_cl_clip_cntl);
       radeon_opt_set_context_reg(R_02881C_PA_CL_VS_OUT_CNTL, SI_TRACKED_PA_CL_VS_OUT_CNTL,
@@ -1191,7 +1191,7 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
       pa_su_sc_mode_cntl |= state->pa_su_cull_bits;
 
    if (sctx->screen->info.gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_begin_context_regs();
       if (state->line_stipple_enable) {
          gfx12_opt_set_context_reg(R_028A0C_PA_SC_LINE_STIPPLE, SI_TRACKED_PA_SC_LINE_STIPPLE,
@@ -1241,7 +1241,7 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
       gfx12_end_context_regs();
       ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_0286D4_SPI_INTERP_CONTROL_0, SI_TRACKED_SPI_INTERP_CONTROL_0,
                                 state->spi_interp_control_0);
@@ -1286,7 +1286,7 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
       gfx11_end_packed_context_regs();
       ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_opt_set_context_reg(R_0286D4_SPI_INTERP_CONTROL_0,
                                  SI_TRACKED_SPI_INTERP_CONTROL_0,
                                  state->spi_interp_control_0);
@@ -1450,7 +1450,7 @@ static void si_emit_stencil_ref(struct si_context *sctx, unsigned index)
    struct pipe_stencil_ref *ref = &sctx->stencil_ref.state;
 
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_set_context_reg(R_028088_DB_STENCIL_REF,
                              S_028088_TESTVAL(ref->ref_value[0]) |
                              S_028088_TESTVAL_BF(ref->ref_value[1]));
@@ -1458,7 +1458,7 @@ static void si_emit_stencil_ref(struct si_context *sctx, unsigned index)
    } else {
       struct si_dsa_stencil_ref_part *dsa = &sctx->stencil_ref.dsa_part;
 
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_set_context_reg_seq(R_028430_DB_STENCILREFMASK, 2);
       radeon_emit(S_028430_STENCILTESTVAL(ref->ref_value[0]) |
                   S_028430_STENCILMASK(dsa->valuemask[0]) |
@@ -1639,7 +1639,7 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
    assert(state && state != sctx->emitted.named.dsa);
 
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_02800C_DB_RENDER_OVERRIDE, SI_TRACKED_DB_RENDER_OVERRIDE,
                                 state->db_render_override);
@@ -1668,7 +1668,7 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
                                    state->spi_shader_user_data_ps_alpha_ref);
       }
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_028800_DB_DEPTH_CONTROL, SI_TRACKED_DB_DEPTH_CONTROL,
                                 state->db_depth_control);
@@ -1697,7 +1697,7 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
       }
       ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_opt_set_context_reg(R_028800_DB_DEPTH_CONTROL, SI_TRACKED_DB_DEPTH_CONTROL,
                                  state->db_depth_control);
       if (state->stencil_enabled) {
@@ -1713,7 +1713,7 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
       radeon_end_update_context_roll();
 
       if (state->alpha_func != PIPE_FUNC_ALWAYS && state->alpha_func != PIPE_FUNC_NEVER) {
-         radeon_begin(&sctx->gfx_cs);
+         ac_cmdbuf_begin(&sctx->gfx_cs.current);
          radeon_opt_set_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_ALPHA_REF * 4,
                                SI_TRACKED_SPI_SHADER_USER_DATA_PS__ALPHA_REF,
                                state->spi_shader_user_data_ps_alpha_ref);
@@ -1977,7 +1977,7 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
          S_028010_CENTROID_COMPUTATION_MODE(sctx->gfx_level >= GFX10_3 ? 1 : 0);
 
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_028000_DB_RENDER_CONTROL, SI_TRACKED_DB_RENDER_CONTROL,
                                 db_render_control);
@@ -1993,7 +1993,7 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
       gfx12_end_context_regs();
       ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_028000_DB_RENDER_CONTROL, SI_TRACKED_DB_RENDER_CONTROL,
                                 db_render_control);
@@ -2008,7 +2008,7 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
       gfx11_end_packed_context_regs();
       ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_opt_set_context_reg2(R_028000_DB_RENDER_CONTROL, SI_TRACKED_DB_RENDER_CONTROL,
                                   db_render_control, db_count_control);
       radeon_opt_set_context_reg(R_028010_DB_RENDER_OVERRIDE2,
@@ -2829,7 +2829,7 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
    /* CB can't do MSAA resolve on gfx11. */
    assert(!is_msaa_resolve || sctx->gfx_level < GFX11);
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    /* Colorbuffers. */
    for (i = 0; i < nr_cbufs; i++) {
@@ -3129,7 +3129,7 @@ static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned 
    /* CB can't do MSAA resolve on gfx11. */
    assert(!is_msaa_resolve);
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    gfx11_begin_packed_context_regs();
 
    /* Colorbuffers. */
@@ -3278,7 +3278,7 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
    /* CB can't do MSAA resolve. */
    assert(!is_msaa_resolve);
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    gfx12_begin_context_regs();
 
    /* Colorbuffers. */
@@ -3587,7 +3587,7 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
    }
 
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_028BDC_PA_SC_LINE_CNTL, SI_TRACKED_PA_SC_LINE_CNTL,
                                 sc_line_cntl);
@@ -3599,7 +3599,7 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
       gfx12_end_context_regs();
       ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_028BDC_PA_SC_LINE_CNTL, SI_TRACKED_PA_SC_LINE_CNTL,
                                 sc_line_cntl);
@@ -3611,7 +3611,7 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
       gfx11_end_packed_context_regs();
       ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       radeon_opt_set_context_reg2(R_028BDC_PA_SC_LINE_CNTL, SI_TRACKED_PA_SC_LINE_CNTL,
                                   sc_line_cntl, sc_aa_config);
       radeon_opt_set_context_reg(R_028804_DB_EQAA, SI_TRACKED_DB_EQAA, db_eqaa);
@@ -4394,7 +4394,7 @@ static void si_emit_sample_mask(struct si_context *sctx, unsigned index)
    assert(mask == 0xffff || sctx->framebuffer.nr_samples > 1 ||
           (mask & 1 && sctx->blitter_running));
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    radeon_set_context_reg_seq(R_028C38_PA_SC_AA_MASK_X0Y0_X1Y0, 2);
    radeon_emit(mask | (mask << 16));
    radeon_emit(mask | (mask << 16));

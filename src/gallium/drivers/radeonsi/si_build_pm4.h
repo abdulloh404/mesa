@@ -16,9 +16,6 @@
 #include "si_pipe.h"
 #include "sid.h"
 
-#define radeon_begin(cs) struct radeon_cmdbuf *__rcs = (cs); \
-                         ac_cmdbuf_begin(&__rcs->current)
-
 #define radeon_begin_again(cs) ac_cmdbuf_begin_again(&(cs)->current)
 
 #define radeon_emit(value)  ac_cmdbuf_emit(value)

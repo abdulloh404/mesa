@@ -77,7 +77,7 @@ static void si_emit_cp_dma(struct si_context *sctx, struct radeon_cmdbuf *cs, ui
       header |= S_501_SRC_SEL(V_501_SRC_ADDR_TC_L2);
    }
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    if (sctx->gfx_level >= GFX7) {
       radeon_emit(PKT3(PKT3_DMA_DATA, 5, 0));

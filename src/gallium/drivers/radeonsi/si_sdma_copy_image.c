@@ -80,7 +80,7 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
       src_address += ssrc->surface.u.gfx9.offset[0];
       dst_address += sdst->surface.u.gfx9.offset[0];
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       for (int i = 0; i < chunk_count; i++) {
          uint32_t size = MIN2(chunk_size, bytes);
          radeon_emit(SDMA_PACKET(SDMA_OPCODE_COPY,
@@ -140,7 +140,7 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
 
       linear_address += linear->surface.u.gfx9.offset[0];
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       radeon_emit(
          SDMA_PACKET(SDMA_OPCODE_COPY,
                      SDMA_COPY_SUB_OPCODE_TILED_SUB_WINDOW,
@@ -244,7 +244,7 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
         (copy_width != (1 << 14) && copy_height != (1 << 14)))) {
       struct radeon_cmdbuf *cs = sctx->sdma_cs;
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       radeon_emit(SDMA_PACKET(SDMA_OPCODE_COPY, SDMA_COPY_SUB_OPCODE_LINEAR_SUB_WINDOW, 0) |
                   (util_logbase2(bpp) << 29));
       radeon_emit(src_address);
@@ -366,7 +366,7 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
          struct radeon_cmdbuf *cs = sctx->sdma_cs;
          uint32_t direction = linear == sdst ? 1u << 31 : 0;
 
-         radeon_begin(cs);
+         ac_cmdbuf_begin(&cs->current);
          radeon_emit(SDMA_PACKET(SDMA_OPCODE_COPY,
                                  SDMA_COPY_SUB_OPCODE_TILED_SUB_WINDOW, 0) |
                      direction);

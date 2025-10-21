@@ -116,7 +116,7 @@ static unsigned get_reduced_barrier_flags(struct si_context *ctx)
 static void si_handle_common_barrier_events(struct si_context *ctx, struct radeon_cmdbuf *cs,
                                             unsigned flags)
 {
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    if (flags & SI_BARRIER_EVENT_PIPELINESTAT_START && ctx->pipeline_stats_enabled != 1) {
       radeon_event_write(V_028A90_PIPELINESTAT_START);
@@ -191,7 +191,7 @@ static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
       }
 
       /* We must flush CMASK/FMASK/DCC separately if the main event only flushes CB_DATA. */
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       if (ctx->gfx_level < GFX12 && cb_db_event == V_028A90_FLUSH_AND_INV_CB_DATA_TS)
          radeon_event_write(V_028A90_FLUSH_AND_INV_CB_META);
 
@@ -264,7 +264,7 @@ static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
       /* The TS event above also makes sure that PS and CS are idle, so we have to do this only
        * if we are not flushing CB or DB.
        */
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       if (flags & SI_BARRIER_SYNC_PS)
          radeon_event_write(V_028A90_PS_PARTIAL_FLUSH);
       else if (flags & SI_BARRIER_SYNC_VS)
@@ -328,7 +328,7 @@ static void gfx6_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
          cp_coher_cntl |= S_0085F0_DB_ACTION_ENA(1) | S_0085F0_DB_DEST_BASE_ENA(1);
    }
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    /* Flush CMASK/FMASK/DCC. SURFACE_SYNC will wait for idle. */
    if (flags & SI_BARRIER_SYNC_AND_INV_CB)

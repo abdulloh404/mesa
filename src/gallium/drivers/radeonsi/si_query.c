@@ -775,7 +775,7 @@ static unsigned event_type_for_stream(unsigned stream)
 
 static void emit_sample_streamout(struct radeon_cmdbuf *cs, uint64_t va, unsigned stream)
 {
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
    radeon_emit(EVENT_TYPE(event_type_for_stream(stream)) | EVENT_INDEX(3));
    radeon_emit(va);
@@ -792,7 +792,7 @@ static void si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_h
    case PIPE_QUERY_OCCLUSION_COUNTER:
    case PIPE_QUERY_OCCLUSION_PREDICATE:
    case PIPE_QUERY_OCCLUSION_PREDICATE_CONSERVATIVE: {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       if (sctx->gfx_level >= GFX11 &&
           sctx->screen->info.pfp_fw_version >= EVENT_WRITE_ZPASS_PFP_VERSION) {
          radeon_emit(PKT3(PKT3_EVENT_WRITE_ZPASS, 1, 0));
@@ -848,7 +848,7 @@ static void si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_h
 
          sctx->num_pipeline_stat_emulated_queries++;
       } else {
-         radeon_begin(cs);
+         ac_cmdbuf_begin(&cs->current);
          radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
          radeon_emit(EVENT_TYPE(V_028A90_SAMPLE_PIPELINESTAT) | EVENT_INDEX(2));
          radeon_emit(va);
@@ -929,7 +929,7 @@ static void si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw
    case PIPE_QUERY_OCCLUSION_PREDICATE_CONSERVATIVE: {
       fence_va = va + sctx->screen->info.max_render_backends * 16;
       va += 8;
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       if (sctx->gfx_level >= GFX11 &&
           sctx->screen->info.pfp_fw_version >= EVENT_WRITE_ZPASS_PFP_VERSION) {
          radeon_emit(PKT3(PKT3_EVENT_WRITE_ZPASS, 1, 0));
@@ -971,7 +971,7 @@ static void si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw
       va += sample_size;
       fence_va = va + sample_size;
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       if (sctx->screen->use_ngg && query->flags & SI_QUERY_EMULATE_GS_COUNTERS) {
          radeon_event_write(V_028A90_VS_PARTIAL_FLUSH);
 

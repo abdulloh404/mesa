@@ -429,7 +429,7 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
                                        sctx->compute_scratch_buffer->gpu_address >> 40);
       }
    } else {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       radeon_set_sh_reg(R_00B830_COMPUTE_PGM_LO, shader_va >> 8);
       radeon_opt_set_sh_reg2(R_00B848_COMPUTE_PGM_RSRC1,
                              SI_TRACKED_COMPUTE_PGM_RSRC1,
@@ -517,7 +517,7 @@ static void si_setup_nir_user_data(struct si_context *sctx, const struct pipe_gr
             gfx11_push_compute_sh_reg(cs_user_data_reg + i * 4, sctx->cs_user_data[i]);
       }
    } else {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
 
       if (sel->info.uses_grid_size && !info->indirect) {
          radeon_set_sh_reg_seq(grid_size_reg, 3);
@@ -635,7 +635,7 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
       }
    }
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    unsigned compute_resource_limits =
       ac_get_compute_resource_limits(&sscreen->info, waves_per_threadgroup,
                                      sctx->cs_max_waves_per_sh,

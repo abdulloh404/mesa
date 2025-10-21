@@ -562,7 +562,7 @@ static void si_cp_dma_prefetch_inline(struct si_context *sctx, uint64_t address,
    }
 
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    radeon_emit(PKT3(PKT3_DMA_DATA, 5, 0));
    radeon_emit(header);
    radeon_emit(address);       /* SRC_ADDR_LO [31:0] */
@@ -945,7 +945,7 @@ static void si_emit_rasterizer_prim_state(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    if (unlikely(si_is_line_stipple_enabled(sctx))) {
       /* For lines, reset the stipple pattern at each primitive. Otherwise,
@@ -1018,7 +1018,7 @@ static void si_emit_vs_state(struct si_context *sctx, unsigned index_size)
                                                MESA_SHADER_GEOMETRY);
       unsigned gs_copy_base = R_00B130_SPI_SHADER_USER_DATA_VS_0;
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       if (HAS_GS) {
          radeon_set_or_push_gfx_sh_reg(vs_base + SI_SGPR_VS_STATE_BITS * 4, vs_state);
 
@@ -1089,7 +1089,7 @@ static void si_emit_ia_multi_vgt_param(struct si_context *sctx,
       si_get_ia_multi_vgt_param<GFX_VERSION, HAS_TESS, HAS_GS, IS_DRAW_VERTEX_STATE>
          (sctx, indirect, prim, instance_count, primitive_restart, min_vertex_count);
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    if (GFX_VERSION == GFX9) {
       /* Workaround for SpecviewPerf13 Catia hang on GFX9. */
       if (prim != sctx->last_prim)
@@ -1123,7 +1123,7 @@ static void si_emit_draw_registers(struct si_context *sctx,
          (sctx, indirect, prim, instance_count, primitive_restart, min_vertex_count);
    }
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    if (prim != sctx->last_prim) {
       unsigned vgt_prim = HAS_TESS ? V_008958_DI_PT_PATCH : si_conv_pipe_prim(prim);
@@ -1204,7 +1204,7 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
 
    /* If there is only one register, we can't use the packed SET packet. */
    if (reg_count == 1) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_emit(PKT3(PKT3_SET_SH_REG, 1, 0));
       radeon_emit(reg_pairs[0].reg_offset[0]);
       radeon_emit(reg_pairs[0].reg_value[0]);
@@ -1216,7 +1216,7 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
                                        PKT3_SET_SH_REG_PAIRS_PACKED;
    unsigned padded_reg_count = align(reg_count, 2);
 
-   radeon_begin(&sctx->gfx_cs);
+   ac_cmdbuf_begin(&sctx->gfx_cs.current);
    radeon_emit(PKT3(packet, (padded_reg_count / 2) * 3, 0) | PKT3_RESET_FILTER_CAM_S(1));
    radeon_emit(padded_reg_count);
    radeon_emit_array(reg_pairs, (reg_count / 2) * 3);
@@ -1248,7 +1248,7 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
 void si_emit_buffered_compute_sh_regs(struct si_context *sctx)
 {
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_emit_buffered_sh_regs_inline(&sctx->num_buffered_compute_sh_regs,
                                          sctx->gfx12.buffered_compute_sh_regs);
       ac_cmdbuf_end();
@@ -1283,7 +1283,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
    if (!IS_DRAW_VERTEX_STATE && indirect && indirect->count_from_stream_output) {
       struct si_streamout_target *t = (struct si_streamout_target *)indirect->count_from_stream_output;
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       radeon_set_context_reg(R_028B30_VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE, t->stride);
       ac_cmdbuf_end();
 
@@ -1308,7 +1308,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
    uint64_t index_va = 0;
    bool disable_instance_packing = false;
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    if (GFX_VERSION == GFX10_3) {
       /* Workaround for incorrect stats with adjacent primitive types
@@ -1877,7 +1877,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
       unsigned i = 0;
 
       if (IS_DRAW_VERTEX_STATE) {
-         radeon_begin(&sctx->gfx_cs);
+         ac_cmdbuf_begin(&sctx->gfx_cs.current);
 
          if (count_in_user_sgprs) {
             radeon_set_sh_reg_seq(sh_base + SI_SGPR_VS_VB_DESCRIPTOR_FIRST * 4, count_in_user_sgprs * 4);
@@ -1919,7 +1919,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
          sctx->vertex_buffers_dirty = sctx->num_vertex_elements > 0;
       } else {
          if (count_in_user_sgprs) {
-            radeon_begin(&sctx->gfx_cs);
+            ac_cmdbuf_begin(&sctx->gfx_cs.current);
             radeon_set_sh_reg_seq(sh_base + SI_SGPR_VS_VB_DESCRIPTOR_FIRST * 4,
                                   count_in_user_sgprs * 4);
 
@@ -1949,7 +1949,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
 
             unsigned vb_desc_ptr_offset =
                sh_base + get_vb_descriptor_sgpr_ptr_offset<GFX_VERSION, HAS_TESS, HAS_GS, NGG>();
-            radeon_begin(&sctx->gfx_cs);
+            ac_cmdbuf_begin(&sctx->gfx_cs.current);
             radeon_set_or_push_gfx_sh_reg(vb_desc_ptr_offset, vb_descriptors_address);
             ac_cmdbuf_end();
          }
@@ -2427,7 +2427,7 @@ static void si_draw(struct pipe_context *ctx,
    if (((GFX_VERSION == GFX7 && sctx->family == CHIP_HAWAII) ||
         (GFX_VERSION == GFX8 && (sctx->family == CHIP_TONGA || sctx->family == CHIP_FIJI))) &&
        si_get_strmout_en(sctx)) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_event_write(V_028A90_VGT_STREAMOUT_SYNC);
       ac_cmdbuf_end();
    }

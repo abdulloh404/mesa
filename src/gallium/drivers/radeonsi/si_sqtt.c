@@ -102,7 +102,7 @@ static void si_sqtt_start(struct si_context *sctx, struct radeon_cmdbuf *cs)
    struct radeon_winsys *ws = sctx->ws;
    enum amd_ip_type ip_type = sctx->ws->cs_get_ip_type(cs);
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    switch (ip_type) {
       case AMD_IP_GFX:
@@ -157,7 +157,7 @@ static void si_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs)
    struct radeon_winsys *ws = sctx->ws;
    enum amd_ip_type ip_type = sctx->ws->cs_get_ip_type(cs);
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    switch (ip_type) {
       case AMD_IP_GFX:
@@ -499,7 +499,7 @@ static void si_emit_sqtt_userdata(struct si_context *sctx,
    const enum amd_ip_type ip_type = sctx->ws->cs_get_ip_type(cs);
    const uint32_t *dwords = (uint32_t *)data;
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    while (num_dwords > 0) {
       uint32_t count = MIN2(num_dwords, 2);

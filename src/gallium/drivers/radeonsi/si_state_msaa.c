@@ -157,7 +157,7 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
                                       uint32_t sample_locs, uint32_t max_sample_dist)
 {
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_begin_context_regs();
       gfx12_set_context_reg(R_028BF0_PA_SC_CENTROID_PRIORITY_0, centroid_priority);
       gfx12_set_context_reg(R_028BF4_PA_SC_CENTROID_PRIORITY_1, centroid_priority >> 32);
@@ -170,7 +170,7 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
       gfx12_end_context_regs();
       ac_cmdbuf_end();
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx11_begin_packed_context_regs();
       gfx11_set_context_reg(R_028BD4_PA_SC_CENTROID_PRIORITY_0, centroid_priority);
       gfx11_set_context_reg(R_028BD8_PA_SC_CENTROID_PRIORITY_1, centroid_priority >> 32);
@@ -181,7 +181,7 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
       gfx11_end_packed_context_regs();
       ac_cmdbuf_end();
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_set_context_reg_seq(R_028BD4_PA_SC_CENTROID_PRIORITY_0, 2);
       radeon_emit(centroid_priority);
       radeon_emit(centroid_priority >> 32);
@@ -199,7 +199,7 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
       gfx11_push_gfx_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_SAMPLE_LOCS0 * 4,
                             convert_locs_to_unsigned(sample_locs));
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_set_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_SAMPLE_LOCS0 * 4,
                         convert_locs_to_unsigned(sample_locs));
       ac_cmdbuf_end();
@@ -210,7 +210,7 @@ static void si_emit_max_16_sample_locs(struct si_context *sctx, uint64_t centroi
                                        const uint32_t *sample_locs, unsigned num_samples,
                                        uint32_t max_sample_dist)
 {
-   radeon_begin(&sctx->gfx_cs);
+   ac_cmdbuf_begin(&sctx->gfx_cs.current);
 
    if (sctx->gfx_level >= GFX12) {
       gfx12_begin_context_regs();
@@ -308,7 +308,7 @@ static void si_emit_sample_locations(struct si_context *sctx, unsigned index)
       bool small_prim_filter_enable = sctx->framebuffer.nr_samples <= 1 || rs->multisample_enable;
       assert(sctx->family >= CHIP_POLARIS10);
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       radeon_opt_set_context_reg(R_028830_PA_SU_SMALL_PRIM_FILTER_CNTL,
                                  SI_TRACKED_PA_SU_SMALL_PRIM_FILTER_CNTL,
                                  S_028830_SMALL_PRIM_FILTER_ENABLE(small_prim_filter_enable) |

@@ -2150,7 +2150,7 @@ static void si_emit_global_shader_pointers(struct si_context *sctx, struct si_de
 {
    assert(sctx->gfx_level < GFX12 && !sctx->screen->info.has_set_sh_pairs_packed);
 
-   radeon_begin(&sctx->gfx_cs);
+   ac_cmdbuf_begin(&sctx->gfx_cs.current);
 
    if (sctx->gfx_level >= GFX11) {
       radeon_emit_one_32bit_pointer(descs, R_00B030_SPI_SHADER_USER_DATA_PS_0);
@@ -2291,7 +2291,7 @@ static void si_emit_graphics_shader_pointers(struct si_context *sctx, unsigned i
          sctx->graphics_bindless_pointer_dirty = false;
       }
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       si_emit_consecutive_shader_pointers(sctx, SI_DESCS_SHADER_MASK(VERTEX),
                                           sh_base[MESA_SHADER_VERTEX], gfx);
       si_emit_consecutive_shader_pointers(sctx, SI_DESCS_SHADER_MASK(TESS_EVAL),
@@ -2351,7 +2351,7 @@ void si_emit_compute_shader_pointers(struct si_context *sctx)
 
    si_upload_bindless_descriptors(sctx);
 
-   radeon_begin(&sctx->gfx_cs);
+   ac_cmdbuf_begin(&sctx->gfx_cs.current);
 
    /* Set shader pointers. */
    if (sctx->gfx_level >= GFX12) {
