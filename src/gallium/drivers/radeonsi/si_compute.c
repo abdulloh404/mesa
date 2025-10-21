@@ -521,9 +521,9 @@ static void si_setup_nir_user_data(struct si_context *sctx, const struct pipe_gr
 
       if (sel->info.uses_grid_size && !info->indirect) {
          radeon_set_sh_reg_seq(grid_size_reg, 3);
-         radeon_emit(info->grid[0]);
-         radeon_emit(info->grid[1]);
-         radeon_emit(info->grid[2]);
+         ac_cmdbuf_emit(info->grid[0]);
+         ac_cmdbuf_emit(info->grid[1]);
+         ac_cmdbuf_emit(info->grid[2]);
       }
 
       if (sel->info.uses_variable_block_size) {
@@ -796,30 +796,30 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
       radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(info->indirect),
                                 RADEON_USAGE_READ | RADEON_PRIO_DRAW_INDIRECT);
 
-      radeon_emit(PKT3(PKT3_SET_BASE, 2, 0) | PKT3_SHADER_TYPE_S(1));
-      radeon_emit(1);
-      radeon_emit(base_va);
-      radeon_emit(base_va >> 32);
+      ac_cmdbuf_emit(PKT3(PKT3_SET_BASE, 2, 0) | PKT3_SHADER_TYPE_S(1));
+      ac_cmdbuf_emit(1);
+      ac_cmdbuf_emit(base_va);
+      ac_cmdbuf_emit(base_va >> 32);
 
       unsigned pkt = PKT3_DISPATCH_INDIRECT;
 
       if (sctx->gfx_level >= GFX12 && G_00B800_INTERLEAVE_2D_EN(dispatch_initiator))
           pkt = PKT3_DISPATCH_INDIRECT_INTERLEAVED;
 
-      radeon_emit(PKT3(pkt, 1, render_cond_bit) | PKT3_SHADER_TYPE_S(1));
-      radeon_emit(info->indirect_offset);
-      radeon_emit(dispatch_initiator);
+      ac_cmdbuf_emit(PKT3(pkt, 1, render_cond_bit) | PKT3_SHADER_TYPE_S(1));
+      ac_cmdbuf_emit(info->indirect_offset);
+      ac_cmdbuf_emit(dispatch_initiator);
    } else {
       unsigned pkt = PKT3_DISPATCH_DIRECT;
 
       if (sctx->gfx_level >= GFX12 && G_00B800_INTERLEAVE_2D_EN(dispatch_initiator))
          pkt = PKT3_DISPATCH_DIRECT_INTERLEAVED;
 
-      radeon_emit(PKT3(pkt, 3, render_cond_bit) | PKT3_SHADER_TYPE_S(1));
-      radeon_emit(info->grid[0]);
-      radeon_emit(info->grid[1]);
-      radeon_emit(info->grid[2]);
-      radeon_emit(dispatch_initiator);
+      ac_cmdbuf_emit(PKT3(pkt, 3, render_cond_bit) | PKT3_SHADER_TYPE_S(1));
+      ac_cmdbuf_emit(info->grid[0]);
+      ac_cmdbuf_emit(info->grid[1]);
+      ac_cmdbuf_emit(info->grid[2]);
+      ac_cmdbuf_emit(dispatch_initiator);
    }
 
    if (unlikely(sctx->sqtt_enabled && sctx->gfx_level >= GFX9))

@@ -83,15 +83,15 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
       ac_cmdbuf_begin(&cs->current);
       for (int i = 0; i < chunk_count; i++) {
          uint32_t size = MIN2(chunk_size, bytes);
-         radeon_emit(SDMA_PACKET(SDMA_OPCODE_COPY,
-                                     SDMA_COPY_SUB_OPCODE_LINEAR,
-                                     (tmz ? 4 : 0)));
-         radeon_emit(size - 1);
-         radeon_emit(0);
-         radeon_emit(src_address);
-         radeon_emit(src_address >> 32);
-         radeon_emit(dst_address);
-         radeon_emit(dst_address >> 32);
+         ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_COPY,
+                                       SDMA_COPY_SUB_OPCODE_LINEAR,
+                                       (tmz ? 4 : 0)));
+         ac_cmdbuf_emit(size - 1);
+         ac_cmdbuf_emit(0);
+         ac_cmdbuf_emit(src_address);
+         ac_cmdbuf_emit(src_address >> 32);
+         ac_cmdbuf_emit(dst_address);
+         ac_cmdbuf_emit(dst_address >> 32);
 
          src_address += size;
          dst_address += size;
@@ -141,56 +141,55 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
       linear_address += linear->surface.u.gfx9.offset[0];
 
       ac_cmdbuf_begin(&cs->current);
-      radeon_emit(
-         SDMA_PACKET(SDMA_OPCODE_COPY,
-                     SDMA_COPY_SUB_OPCODE_TILED_SUB_WINDOW,
-                         (tmz ? 4 : 0)) |
-         dcc << 19 |
-         (is_v5 ? 0 : tiled->buffer.b.b.last_level) << 20 |
-         (linear == sdst ? 1u : 0) << 31);
-      radeon_emit((uint32_t)tiled_address | (tiled->surface.tile_swizzle << 8));
-      radeon_emit((uint32_t)(tiled_address >> 32));
-      radeon_emit(0);
-      radeon_emit(((tiled_width - 1) << 16));
-      radeon_emit((tiled_height - 1));
-      radeon_emit(util_logbase2(bpp) |
-                  tiled->surface.u.gfx9.swizzle_mode << 3 |
-                  (is_v7 ? 0 : tiled->surface.u.gfx9.resource_type << 9) |
-                  (is_v5 ? tiled->buffer.b.b.last_level : tiled->surface.u.gfx9.epitch) << 16);
-      radeon_emit((uint32_t)linear_address);
-      radeon_emit((uint32_t)(linear_address >> 32));
-      radeon_emit(0);
-      radeon_emit(((linear_pitch - 1) << 16));
-      radeon_emit(linear_slice_pitch - 1);
-      radeon_emit((copy_width - 1) | ((copy_height - 1) << 16));
-      radeon_emit(0);
+      ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_COPY,
+                                 SDMA_COPY_SUB_OPCODE_TILED_SUB_WINDOW,
+                                 (tmz ? 4 : 0)) |
+                     dcc << 19 |
+                     (is_v5 ? 0 : tiled->buffer.b.b.last_level) << 20 |
+                     (linear == sdst ? 1u : 0) << 31);
+      ac_cmdbuf_emit((uint32_t)tiled_address | (tiled->surface.tile_swizzle << 8));
+      ac_cmdbuf_emit((uint32_t)(tiled_address >> 32));
+      ac_cmdbuf_emit(0);
+      ac_cmdbuf_emit(((tiled_width - 1) << 16));
+      ac_cmdbuf_emit((tiled_height - 1));
+      ac_cmdbuf_emit(util_logbase2(bpp) |
+                     tiled->surface.u.gfx9.swizzle_mode << 3 |
+                     (is_v7 ? 0 : tiled->surface.u.gfx9.resource_type << 9) |
+                     (is_v5 ? tiled->buffer.b.b.last_level : tiled->surface.u.gfx9.epitch) << 16);
+      ac_cmdbuf_emit((uint32_t)linear_address);
+      ac_cmdbuf_emit((uint32_t)(linear_address >> 32));
+      ac_cmdbuf_emit(0);
+      ac_cmdbuf_emit(((linear_pitch - 1) << 16));
+      ac_cmdbuf_emit(linear_slice_pitch - 1);
+      ac_cmdbuf_emit((copy_width - 1) | ((copy_height - 1) << 16));
+      ac_cmdbuf_emit(0);
 
       if (dcc) {
          unsigned data_format = ac_get_cb_format(sctx->gfx_level, tiled->buffer.b.b.format);
          unsigned number_type = ac_get_cb_number_type(tiled->buffer.b.b.format);
 
          if (is_v7) {
-            radeon_emit(SDMA7_DCC_DATA_FORMAT(data_format) |
-                        SDMA7_DCC_NUM_TYPE(number_type) |
-                        SDMA7_DCC_READ_CM(2) |
-                        SDMA7_DCC_WRITE_CM(1) |
-                        SDMA7_DCC_MAX_COM(tiled->surface.u.gfx9.color.dcc.max_compressed_block_size) |
-                        SDMA7_DCC_MAX_UCOM(1));
+            ac_cmdbuf_emit(SDMA7_DCC_DATA_FORMAT(data_format) |
+                           SDMA7_DCC_NUM_TYPE(number_type) |
+                           SDMA7_DCC_READ_CM(2) |
+                           SDMA7_DCC_WRITE_CM(1) |
+                           SDMA7_DCC_MAX_COM(tiled->surface.u.gfx9.color.dcc.max_compressed_block_size) |
+                           SDMA7_DCC_MAX_UCOM(1));
          } else {
             /* Add metadata */
             uint64_t md_address = tiled_address + tiled->surface.meta_offset;
 
-            radeon_emit((uint32_t)md_address);
-            radeon_emit((uint32_t)(md_address >> 32));
-            radeon_emit(SDMA5_DCC_DATA_FORMAT(data_format) |
-                        SDMA5_DCC_ALPHA_IS_ON_MSB(ac_alpha_is_on_msb(&sctx->screen->info, tiled->buffer.b.b.format)) |
-                        SDMA5_DCC_NUM_TYPE(number_type) |
-                        SDMA5_DCC_SURF_TYPE(0) |
-                        SDMA5_DCC_MAX_COM(tiled->surface.u.gfx9.color.dcc.max_compressed_block_size) |
-                        SDMA5_DCC_MAX_UCOM(V_028C78_MAX_BLOCK_SIZE_256B) |
-                        SDMA5_DCC_WRITE_COMPRESS(tiled == sdst) |
-                        SDMA5_DCC_TMZ(tmz) |
-                        SDMA5_DCC_PIPE_ALIGNED(tiled->surface.u.gfx9.color.dcc.pipe_aligned));
+            ac_cmdbuf_emit((uint32_t)md_address);
+            ac_cmdbuf_emit((uint32_t)(md_address >> 32));
+            ac_cmdbuf_emit(SDMA5_DCC_DATA_FORMAT(data_format) |
+                           SDMA5_DCC_ALPHA_IS_ON_MSB(ac_alpha_is_on_msb(&sctx->screen->info, tiled->buffer.b.b.format)) |
+                           SDMA5_DCC_NUM_TYPE(number_type) |
+                           SDMA5_DCC_SURF_TYPE(0) |
+                           SDMA5_DCC_MAX_COM(tiled->surface.u.gfx9.color.dcc.max_compressed_block_size) |
+                           SDMA5_DCC_MAX_UCOM(V_028C78_MAX_BLOCK_SIZE_256B) |
+                           SDMA5_DCC_WRITE_COMPRESS(tiled == sdst) |
+                           SDMA5_DCC_TMZ(tmz) |
+                           SDMA5_DCC_PIPE_ALIGNED(tiled->surface.u.gfx9.color.dcc.pipe_aligned));
          }
       }
       ac_cmdbuf_end();
@@ -245,24 +244,24 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
       struct radeon_cmdbuf *cs = sctx->sdma_cs;
 
       ac_cmdbuf_begin(&cs->current);
-      radeon_emit(SDMA_PACKET(SDMA_OPCODE_COPY, SDMA_COPY_SUB_OPCODE_LINEAR_SUB_WINDOW, 0) |
-                  (util_logbase2(bpp) << 29));
-      radeon_emit(src_address);
-      radeon_emit(src_address >> 32);
-      radeon_emit(0);
-      radeon_emit((src_pitch - 1) << 16);
-      radeon_emit(src_slice_pitch - 1);
-      radeon_emit(dst_address);
-      radeon_emit(dst_address >> 32);
-      radeon_emit(0);
-      radeon_emit((dst_pitch - 1) << 16);
-      radeon_emit(dst_slice_pitch - 1);
+      ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_COPY, SDMA_COPY_SUB_OPCODE_LINEAR_SUB_WINDOW, 0) |
+                     (util_logbase2(bpp) << 29));
+      ac_cmdbuf_emit(src_address);
+      ac_cmdbuf_emit(src_address >> 32);
+      ac_cmdbuf_emit(0);
+      ac_cmdbuf_emit((src_pitch - 1) << 16);
+      ac_cmdbuf_emit(src_slice_pitch - 1);
+      ac_cmdbuf_emit(dst_address);
+      ac_cmdbuf_emit(dst_address >> 32);
+      ac_cmdbuf_emit(0);
+      ac_cmdbuf_emit((dst_pitch - 1) << 16);
+      ac_cmdbuf_emit(dst_slice_pitch - 1);
       if (sctx->gfx_level == GFX7) {
-         radeon_emit(copy_width | (copy_height << 16));
-         radeon_emit(0);
+         ac_cmdbuf_emit(copy_width | (copy_height << 16));
+         ac_cmdbuf_emit(0);
       } else {
-         radeon_emit((copy_width - 1) | ((copy_height - 1) << 16));
-         radeon_emit(0);
+         ac_cmdbuf_emit((copy_width - 1) | ((copy_height - 1) << 16));
+         ac_cmdbuf_emit(0);
       }
       ac_cmdbuf_end();
       return true;
@@ -367,26 +366,26 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
          uint32_t direction = linear == sdst ? 1u << 31 : 0;
 
          ac_cmdbuf_begin(&cs->current);
-         radeon_emit(SDMA_PACKET(SDMA_OPCODE_COPY,
-                                 SDMA_COPY_SUB_OPCODE_TILED_SUB_WINDOW, 0) |
-                     direction);
-         radeon_emit(tiled_address);
-         radeon_emit(tiled_address >> 32);
-         radeon_emit(0);
-         radeon_emit(pitch_tile_max << 16);
-         radeon_emit(slice_tile_max);
-         radeon_emit(encode_legacy_tile_info(sctx, tiled));
-         radeon_emit(linear_address);
-         radeon_emit(linear_address >> 32);
-         radeon_emit(0);
-         radeon_emit(((linear_pitch - 1) << 16));
-         radeon_emit(linear_slice_pitch - 1);
+         ac_cmdbuf_emit(SDMA_PACKET(SDMA_OPCODE_COPY,
+                                    SDMA_COPY_SUB_OPCODE_TILED_SUB_WINDOW, 0) |
+                        direction);
+         ac_cmdbuf_emit(tiled_address);
+         ac_cmdbuf_emit(tiled_address >> 32);
+         ac_cmdbuf_emit(0);
+         ac_cmdbuf_emit(pitch_tile_max << 16);
+         ac_cmdbuf_emit(slice_tile_max);
+         ac_cmdbuf_emit(encode_legacy_tile_info(sctx, tiled));
+         ac_cmdbuf_emit(linear_address);
+         ac_cmdbuf_emit(linear_address >> 32);
+         ac_cmdbuf_emit(0);
+         ac_cmdbuf_emit(((linear_pitch - 1) << 16));
+         ac_cmdbuf_emit(linear_slice_pitch - 1);
          if (sctx->gfx_level == GFX7) {
-            radeon_emit(copy_width_aligned | (copy_height << 16));
-            radeon_emit(1);
+            ac_cmdbuf_emit(copy_width_aligned | (copy_height << 16));
+            ac_cmdbuf_emit(1);
          } else {
-            radeon_emit((copy_width_aligned - 1) | ((copy_height - 1) << 16));
-            radeon_emit(0);
+            ac_cmdbuf_emit((copy_width_aligned - 1) | ((copy_height - 1) << 16));
+            ac_cmdbuf_emit(0);
          }
          ac_cmdbuf_end();
          return true;

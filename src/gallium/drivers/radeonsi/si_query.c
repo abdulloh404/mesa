@@ -776,10 +776,10 @@ static unsigned event_type_for_stream(unsigned stream)
 static void emit_sample_streamout(struct radeon_cmdbuf *cs, uint64_t va, unsigned stream)
 {
    ac_cmdbuf_begin(&cs->current);
-   radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
-   radeon_emit(EVENT_TYPE(event_type_for_stream(stream)) | EVENT_INDEX(3));
-   radeon_emit(va);
-   radeon_emit(va >> 32);
+   ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
+   ac_cmdbuf_emit(EVENT_TYPE(event_type_for_stream(stream)) | EVENT_INDEX(3));
+   ac_cmdbuf_emit(va);
+   ac_cmdbuf_emit(va >> 32);
    ac_cmdbuf_end();
 }
 
@@ -795,16 +795,16 @@ static void si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_h
       ac_cmdbuf_begin(&cs->current);
       if (sctx->gfx_level >= GFX11 &&
           sctx->screen->info.pfp_fw_version >= EVENT_WRITE_ZPASS_PFP_VERSION) {
-         radeon_emit(PKT3(PKT3_EVENT_WRITE_ZPASS, 1, 0));
+         ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE_ZPASS, 1, 0));
       } else {
-         radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
+         ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
          if (sctx->gfx_level >= GFX11)
-            radeon_emit(EVENT_TYPE(V_028A90_PIXEL_PIPE_STAT_DUMP) | EVENT_INDEX(1));
+            ac_cmdbuf_emit(EVENT_TYPE(V_028A90_PIXEL_PIPE_STAT_DUMP) | EVENT_INDEX(1));
          else
-            radeon_emit(EVENT_TYPE(V_028A90_ZPASS_DONE) | EVENT_INDEX(1));
+            ac_cmdbuf_emit(EVENT_TYPE(V_028A90_ZPASS_DONE) | EVENT_INDEX(1));
       }
-      radeon_emit(va);
-      radeon_emit(va >> 32);
+      ac_cmdbuf_emit(va);
+      ac_cmdbuf_emit(va >> 32);
       ac_cmdbuf_end();
       break;
    }
@@ -849,10 +849,10 @@ static void si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_h
          sctx->num_pipeline_stat_emulated_queries++;
       } else {
          ac_cmdbuf_begin(&cs->current);
-         radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
-         radeon_emit(EVENT_TYPE(V_028A90_SAMPLE_PIPELINESTAT) | EVENT_INDEX(2));
-         radeon_emit(va);
-         radeon_emit(va >> 32);
+         ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
+         ac_cmdbuf_emit(EVENT_TYPE(V_028A90_SAMPLE_PIPELINESTAT) | EVENT_INDEX(2));
+         ac_cmdbuf_emit(va);
+         ac_cmdbuf_emit(va >> 32);
          ac_cmdbuf_end();
       }
       break;
@@ -932,16 +932,16 @@ static void si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw
       ac_cmdbuf_begin(&cs->current);
       if (sctx->gfx_level >= GFX11 &&
           sctx->screen->info.pfp_fw_version >= EVENT_WRITE_ZPASS_PFP_VERSION) {
-         radeon_emit(PKT3(PKT3_EVENT_WRITE_ZPASS, 1, 0));
+         ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE_ZPASS, 1, 0));
       } else {
-         radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
+         ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
          if (sctx->gfx_level >= GFX11)
-            radeon_emit(EVENT_TYPE(V_028A90_PIXEL_PIPE_STAT_DUMP) | EVENT_INDEX(1));
+            ac_cmdbuf_emit(EVENT_TYPE(V_028A90_PIXEL_PIPE_STAT_DUMP) | EVENT_INDEX(1));
          else
-            radeon_emit(EVENT_TYPE(V_028A90_ZPASS_DONE) | EVENT_INDEX(1));
+            ac_cmdbuf_emit(EVENT_TYPE(V_028A90_ZPASS_DONE) | EVENT_INDEX(1));
       }
-      radeon_emit(va);
-      radeon_emit(va >> 32);
+      ac_cmdbuf_emit(va);
+      ac_cmdbuf_emit(va >> 32);
       ac_cmdbuf_end();
       break;
    }
@@ -980,10 +980,10 @@ static void si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw
             SET_FIELD(sctx->current_gs_state, GS_STATE_PIPELINE_STATS_EMU, 0);
          }
       } else {
-         radeon_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
-         radeon_emit(EVENT_TYPE(V_028A90_SAMPLE_PIPELINESTAT) | EVENT_INDEX(2));
-         radeon_emit(va);
-         radeon_emit(va >> 32);
+         ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE, 2, 0));
+         ac_cmdbuf_emit(EVENT_TYPE(V_028A90_SAMPLE_PIPELINESTAT) | EVENT_INDEX(2));
+         ac_cmdbuf_emit(va);
+         ac_cmdbuf_emit(va >> 32);
       }
       ac_cmdbuf_end();
       break;

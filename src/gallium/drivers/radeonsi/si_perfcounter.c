@@ -57,8 +57,8 @@ static void si_pc_wait_idle(struct si_context *sctx)
       S_0085F0_CB6_DEST_BASE_ENA(1) | S_0085F0_CB7_DEST_BASE_ENA(1);
 
    ac_cmdbuf_begin(&cs->current);
-   radeon_emit(PKT3(PKT3_EVENT_WRITE, 0, 0));
-   radeon_emit(EVENT_TYPE(V_028A90_CS_PARTIAL_FLUSH | EVENT_INDEX(4)));
+   ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE, 0, 0));
+   ac_cmdbuf_emit(EVENT_TYPE(V_028A90_CS_PARTIAL_FLUSH | EVENT_INDEX(4)));
    ac_cmdbuf_end();
 
    si_cp_acquire_mem(sctx, cs, coher_cntl_stall_all, V_580_CP_PFP);
@@ -95,8 +95,8 @@ void si_pc_emit_shaders(struct radeon_cmdbuf *cs, unsigned shaders)
 {
    ac_cmdbuf_begin(&cs->current);
    radeon_set_uconfig_reg_seq(R_036780_SQ_PERFCOUNTER_CTRL, 2);
-   radeon_emit(shaders & 0x7f);
-   radeon_emit(0xffffffff);
+   ac_cmdbuf_emit(shaders & 0x7f);
+   ac_cmdbuf_emit(0xffffffff);
    ac_cmdbuf_end();
 }
 
@@ -117,12 +117,12 @@ static void si_pc_emit_select(struct si_context *sctx, struct ac_pc_block *block
 
    for (idx = 0; idx < count; ++idx) {
       radeon_set_uconfig_reg_seq(regs->select0[idx], 1);
-      radeon_emit(selectors[idx] | regs->select_or);
+      ac_cmdbuf_emit(selectors[idx] | regs->select_or);
    }
 
    for (idx = 0; idx < regs->num_spm_counters; idx++) {
       radeon_set_uconfig_reg_seq(regs->select1[idx], 1);
-      radeon_emit(0);
+      ac_cmdbuf_emit(0);
    }
 
    ac_cmdbuf_end();

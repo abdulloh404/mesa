@@ -16,7 +16,6 @@
 #include "si_pipe.h"
 #include "sid.h"
 
-#define radeon_emit(value)  ac_cmdbuf_emit(value)
 #define radeon_packets_added()  ac_cmdbuf_packets_added()
 
 #define radeon_end_update_context_roll() do { \
@@ -39,13 +38,13 @@
 /* Packet building helpers. Don't use directly. */
 #define radeon_set_reg_seq(reg, num, idx, prefix_name, packet, reset_filter_cam) do { \
    assert((reg) >= prefix_name##_REG_OFFSET && (reg) < prefix_name##_REG_END); \
-   radeon_emit(PKT3(packet, num, 0) | PKT3_RESET_FILTER_CAM_S(reset_filter_cam)); \
-   radeon_emit((((reg) - prefix_name##_REG_OFFSET) >> 2) | ((idx) << 28)); \
+   ac_cmdbuf_emit(PKT3(packet, num, 0) | PKT3_RESET_FILTER_CAM_S(reset_filter_cam)); \
+   ac_cmdbuf_emit((((reg) - prefix_name##_REG_OFFSET) >> 2) | ((idx) << 28)); \
 } while (0)
 
 #define radeon_set_reg(reg, idx, value, prefix_name, packet) do { \
    radeon_set_reg_seq(reg, 1, idx, prefix_name, packet, 0); \
-   radeon_emit(value); \
+   ac_cmdbuf_emit(value); \
 } while (0)
 
 #define radeon_opt_set_reg(reg, reg_enum, idx, value, prefix_name, packet) do { \
@@ -68,8 +67,8 @@
        sctx->tracked_regs.reg_value[(reg_enum)] != __v1 || \
        sctx->tracked_regs.reg_value[(reg_enum) + 1] != __v2) { \
       radeon_set_reg_seq(reg, 2, 0, prefix_name, packet, 0); \
-      radeon_emit(__v1); \
-      radeon_emit(__v2); \
+      ac_cmdbuf_emit(__v1); \
+      ac_cmdbuf_emit(__v2); \
       BITSET_SET_RANGE_INSIDE_WORD(sctx->tracked_regs.reg_saved_mask, \
                                    (reg_enum), (reg_enum) + 1); \
       sctx->tracked_regs.reg_value[(reg_enum)] = __v1; \
@@ -87,9 +86,9 @@
        sctx->tracked_regs.reg_value[(reg_enum) + 1] != __v2 || \
        sctx->tracked_regs.reg_value[(reg_enum) + 2] != __v3) { \
       radeon_set_reg_seq(reg, 3, 0, prefix_name, packet, 0); \
-      radeon_emit(__v1); \
-      radeon_emit(__v2); \
-      radeon_emit(__v3); \
+      ac_cmdbuf_emit(__v1); \
+      ac_cmdbuf_emit(__v2); \
+      ac_cmdbuf_emit(__v3); \
       BITSET_SET_RANGE_INSIDE_WORD(sctx->tracked_regs.reg_saved_mask, \
                                    (reg_enum), (reg_enum) + 2); \
       sctx->tracked_regs.reg_value[(reg_enum)] = __v1; \
@@ -109,10 +108,10 @@
        sctx->tracked_regs.reg_value[(reg_enum) + 2] != __v3 || \
        sctx->tracked_regs.reg_value[(reg_enum) + 3] != __v4) { \
       radeon_set_reg_seq(reg, 4, 0, prefix_name, packet, 0); \
-      radeon_emit(__v1); \
-      radeon_emit(__v2); \
-      radeon_emit(__v3); \
-      radeon_emit(__v4); \
+      ac_cmdbuf_emit(__v1); \
+      ac_cmdbuf_emit(__v2); \
+      ac_cmdbuf_emit(__v3); \
+      ac_cmdbuf_emit(__v4); \
       BITSET_SET_RANGE_INSIDE_WORD(sctx->tracked_regs.reg_saved_mask, \
                                    (reg_enum), (reg_enum) + 3); \
       sctx->tracked_regs.reg_value[(reg_enum)] = __v1; \
@@ -134,11 +133,11 @@
        sctx->tracked_regs.reg_value[(reg_enum) + 3] != __v4 || \
        sctx->tracked_regs.reg_value[(reg_enum) + 4] != __v5) { \
       radeon_set_reg_seq(reg, 5, 0, prefix_name, packet, 0); \
-      radeon_emit(__v1); \
-      radeon_emit(__v2); \
-      radeon_emit(__v3); \
-      radeon_emit(__v4); \
-      radeon_emit(__v5); \
+      ac_cmdbuf_emit(__v1); \
+      ac_cmdbuf_emit(__v2); \
+      ac_cmdbuf_emit(__v3); \
+      ac_cmdbuf_emit(__v4); \
+      ac_cmdbuf_emit(__v5); \
       BITSET_SET_RANGE_INSIDE_WORD(sctx->tracked_regs.reg_saved_mask, \
                                    (reg_enum), (reg_enum) + 4); \
       sctx->tracked_regs.reg_value[(reg_enum)] = __v1; \
@@ -162,12 +161,12 @@
        sctx->tracked_regs.reg_value[(reg_enum) + 4] != __v5 || \
        sctx->tracked_regs.reg_value[(reg_enum) + 5] != __v6) { \
       radeon_set_reg_seq(reg, 6, 0, prefix_name, packet, 0); \
-      radeon_emit(__v1); \
-      radeon_emit(__v2); \
-      radeon_emit(__v3); \
-      radeon_emit(__v4); \
-      radeon_emit(__v5); \
-      radeon_emit(__v6); \
+      ac_cmdbuf_emit(__v1); \
+      ac_cmdbuf_emit(__v2); \
+      ac_cmdbuf_emit(__v3); \
+      ac_cmdbuf_emit(__v4); \
+      ac_cmdbuf_emit(__v5); \
+      ac_cmdbuf_emit(__v6); \
       BITSET_SET_RANGE_INSIDE_WORD(sctx->tracked_regs.reg_saved_mask, \
                                    (reg_enum), (reg_enum) + 5); \
       sctx->tracked_regs.reg_value[(reg_enum)] = __v1; \
@@ -245,7 +244,7 @@
 
 #define radeon_emit_32bit_pointer(va) do { \
    assert((va) == 0 || ((va) >> 32) == sctx->screen->info.address32_hi); \
-   radeon_emit(va); \
+   ac_cmdbuf_emit(va); \
 } while (0)
 
 #define radeon_emit_one_32bit_pointer(desc, sh_base) do { \
@@ -368,13 +367,13 @@
       } \
       assert(__cs_context_reg_count % 2 == 0); \
       unsigned __num_dw = (__cs_context_reg_count / 2) * 3; \
-      radeon_emit(PKT3(PKT3_SET_CONTEXT_REG_PAIRS_PACKED, __num_dw, 0) | PKT3_RESET_FILTER_CAM_S(1)); \
-      radeon_emit(__cs_context_reg_count); \
+      ac_cmdbuf_emit(PKT3(PKT3_SET_CONTEXT_REG_PAIRS_PACKED, __num_dw, 0) | PKT3_RESET_FILTER_CAM_S(1)); \
+      ac_cmdbuf_emit(__cs_context_reg_count); \
       radeon_emit_array(__cs_context_regs, __num_dw); \
    } else if (__cs_context_reg_count == 1) { \
-      radeon_emit(PKT3(PKT3_SET_CONTEXT_REG, 1, 0)); \
-      radeon_emit(__cs_context_regs[0].reg_offset[0]); \
-      radeon_emit(__cs_context_regs[0].reg_value[0]); \
+      ac_cmdbuf_emit(PKT3(PKT3_SET_CONTEXT_REG, 1, 0)); \
+      ac_cmdbuf_emit(__cs_context_regs[0].reg_offset[0]); \
+      ac_cmdbuf_emit(__cs_context_regs[0].reg_value[0]); \
    } \
 } while (0)
 
@@ -382,8 +381,8 @@
 #define gfx12_begin_regs(header) unsigned header = __cs_num++
 
 #define gfx12_set_reg(reg, value, base_offset) do { \
-   radeon_emit(((reg) - (base_offset)) >> 2); \
-   radeon_emit(value); \
+   ac_cmdbuf_emit(((reg) - (base_offset)) >> 2); \
+   ac_cmdbuf_emit(value); \
 } while (0)
 
 #define gfx12_opt_set_reg(reg, reg_enum, value, base_offset) do { \
@@ -483,7 +482,7 @@
       gfx11_push_gfx_sh_reg(reg, value); \
    } else { \
       radeon_set_sh_reg_seq(reg, 1); \
-      radeon_emit(value); \
+      ac_cmdbuf_emit(value); \
    } \
 } while (0)
 
@@ -494,14 +493,14 @@
 #define radeon_emit_alt_hiz_logic() do { \
    static_assert(GFX_VERSION == GFX12 || !ALT_HIZ_LOGIC, ""); \
    if (GFX_VERSION == GFX12 && ALT_HIZ_LOGIC) { \
-      radeon_emit(PKT3(PKT3_RELEASE_MEM, 6, 0)); \
-      radeon_emit(S_490_EVENT_TYPE(V_028A90_BOTTOM_OF_PIPE_TS) | S_490_EVENT_INDEX(5)); \
-      radeon_emit(0); /* DST_SEL, INT_SEL = no write confirm, DATA_SEL = no data */ \
-      radeon_emit(0); /* ADDRESS_LO */ \
-      radeon_emit(0); /* ADDRESS_HI */ \
-      radeon_emit(0); /* DATA_LO */ \
-      radeon_emit(0); /* DATA_HI */ \
-      radeon_emit(0); /* INT_CTXID */ \
+      ac_cmdbuf_emit(PKT3(PKT3_RELEASE_MEM, 6, 0)); \
+      ac_cmdbuf_emit(S_490_EVENT_TYPE(V_028A90_BOTTOM_OF_PIPE_TS) | S_490_EVENT_INDEX(5)); \
+      ac_cmdbuf_emit(0); /* DST_SEL, INT_SEL = no write confirm, DATA_SEL = no data */ \
+      ac_cmdbuf_emit(0); /* ADDRESS_LO */ \
+      ac_cmdbuf_emit(0); /* ADDRESS_HI */ \
+      ac_cmdbuf_emit(0); /* DATA_LO */ \
+      ac_cmdbuf_emit(0); /* DATA_HI */ \
+      ac_cmdbuf_emit(0); /* INT_CTXID */ \
    } \
 } while (0)
 

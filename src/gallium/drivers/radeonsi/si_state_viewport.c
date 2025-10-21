@@ -221,23 +221,23 @@ static void si_emit_one_scissor(struct si_context *ctx, struct radeon_cmdbuf *cs
    if (ctx->gfx_level >= GFX12) {
       if (final.maxx == 0 || final.maxy == 0) {
          /* An empty scissor must be done like this because the bottom-right bounds are inclusive. */
-         radeon_emit(S_028250_TL_X(1) | S_028250_TL_Y_GFX12(1));
-         radeon_emit(S_028254_BR_X(0) | S_028254_BR_Y(0));
+         ac_cmdbuf_emit(S_028250_TL_X(1) | S_028250_TL_Y_GFX12(1));
+         ac_cmdbuf_emit(S_028254_BR_X(0) | S_028254_BR_Y(0));
       } else {
-         radeon_emit(S_028250_TL_X(final.minx) | S_028250_TL_Y_GFX12(final.miny));
-         radeon_emit(S_028254_BR_X(final.maxx - 1) | S_028254_BR_Y(final.maxy - 1));
+         ac_cmdbuf_emit(S_028250_TL_X(final.minx) | S_028250_TL_Y_GFX12(final.miny));
+         ac_cmdbuf_emit(S_028254_BR_X(final.maxx - 1) | S_028254_BR_Y(final.maxy - 1));
       }
    } else {
       /* Workaround for a hw bug on GFX6 that occurs when PA_SU_HARDWARE_SCREEN_OFFSET != 0 and
        * any_scissor.BR_X/Y <= 0.
        */
       if (ctx->gfx_level == GFX6 && (final.maxx == 0 || final.maxy == 0)) {
-         radeon_emit(S_028250_TL_X(1) | S_028250_TL_Y_GFX6(1) | S_028250_WINDOW_OFFSET_DISABLE(1));
-         radeon_emit(S_028254_BR_X(1) | S_028254_BR_Y(1));
+         ac_cmdbuf_emit(S_028250_TL_X(1) | S_028250_TL_Y_GFX6(1) | S_028250_WINDOW_OFFSET_DISABLE(1));
+         ac_cmdbuf_emit(S_028254_BR_X(1) | S_028254_BR_Y(1));
       } else {
-         radeon_emit(S_028250_TL_X(final.minx) | S_028250_TL_Y_GFX6(final.miny) |
-                     S_028250_WINDOW_OFFSET_DISABLE(1));
-         radeon_emit(S_028254_BR_X(final.maxx) | S_028254_BR_Y(final.maxy));
+         ac_cmdbuf_emit(S_028250_TL_X(final.minx) | S_028250_TL_Y_GFX6(final.miny) |
+                        S_028250_WINDOW_OFFSET_DISABLE(1));
+         ac_cmdbuf_emit(S_028254_BR_X(final.maxx) | S_028254_BR_Y(final.maxy));
       }
    }
    ac_cmdbuf_end();
@@ -503,12 +503,12 @@ static void gfx6_emit_one_viewport(struct si_context *ctx, struct pipe_viewport_
    struct radeon_cmdbuf *cs = &ctx->gfx_cs;
 
    ac_cmdbuf_begin(&cs->current);
-   radeon_emit(fui(state->scale[0]));
-   radeon_emit(fui(state->translate[0]));
-   radeon_emit(fui(state->scale[1]));
-   radeon_emit(fui(state->translate[1]));
-   radeon_emit(fui(state->scale[2]));
-   radeon_emit(fui(state->translate[2]));
+   ac_cmdbuf_emit(fui(state->scale[0]));
+   ac_cmdbuf_emit(fui(state->translate[0]));
+   ac_cmdbuf_emit(fui(state->scale[1]));
+   ac_cmdbuf_emit(fui(state->translate[1]));
+   ac_cmdbuf_emit(fui(state->scale[2]));
+   ac_cmdbuf_emit(fui(state->translate[2]));
    ac_cmdbuf_end();
 }
 
@@ -563,8 +563,8 @@ static void gfx6_emit_depth_ranges(struct si_context *ctx)
 
       ac_cmdbuf_begin(&cs->current);
       radeon_set_context_reg_seq(R_0282D0_PA_SC_VPORT_ZMIN_0, 2);
-      radeon_emit(fui(zmin));
-      radeon_emit(fui(zmax));
+      ac_cmdbuf_emit(fui(zmin));
+      ac_cmdbuf_emit(fui(zmax));
       ac_cmdbuf_end();
       return;
    }
@@ -576,8 +576,8 @@ static void gfx6_emit_depth_ranges(struct si_context *ctx)
    radeon_set_context_reg_seq(R_0282D0_PA_SC_VPORT_ZMIN_0, SI_MAX_VIEWPORTS * 2);
    for (unsigned i = 0; i < SI_MAX_VIEWPORTS; i++) {
       si_viewport_zmin_zmax(&states[i], clip_halfz, window_space, &zmin, &zmax);
-      radeon_emit(fui(zmin));
-      radeon_emit(fui(zmax));
+      ac_cmdbuf_emit(fui(zmin));
+      ac_cmdbuf_emit(fui(zmax));
    }
    ac_cmdbuf_end();
 }
@@ -602,14 +602,14 @@ static void gfx12_emit_viewport_states(struct si_context *ctx, unsigned index)
 
       ac_cmdbuf_begin(&cs->current);
       radeon_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE, 8);
-      radeon_emit(fui(states[0].scale[0]));
-      radeon_emit(fui(states[0].translate[0]));
-      radeon_emit(fui(states[0].scale[1]));
-      radeon_emit(fui(states[0].translate[1]));
-      radeon_emit(fui(states[0].scale[2]));
-      radeon_emit(fui(states[0].translate[2]));
-      radeon_emit(fui(zmin));
-      radeon_emit(fui(zmax));
+      ac_cmdbuf_emit(fui(states[0].scale[0]));
+      ac_cmdbuf_emit(fui(states[0].translate[0]));
+      ac_cmdbuf_emit(fui(states[0].scale[1]));
+      ac_cmdbuf_emit(fui(states[0].translate[1]));
+      ac_cmdbuf_emit(fui(states[0].scale[2]));
+      ac_cmdbuf_emit(fui(states[0].translate[2]));
+      ac_cmdbuf_emit(fui(zmin));
+      ac_cmdbuf_emit(fui(zmax));
       ac_cmdbuf_end();
       return;
    }
@@ -623,14 +623,14 @@ static void gfx12_emit_viewport_states(struct si_context *ctx, unsigned index)
    for (unsigned i = 0; i < SI_MAX_VIEWPORTS; i++) {
       si_viewport_zmin_zmax(&states[i], clip_halfz, window_space, &zmin, &zmax);
 
-      radeon_emit(fui(states[i].scale[0]));
-      radeon_emit(fui(states[i].translate[0]));
-      radeon_emit(fui(states[i].scale[1]));
-      radeon_emit(fui(states[i].translate[1]));
-      radeon_emit(fui(states[i].scale[2]));
-      radeon_emit(fui(states[i].translate[2]));
-      radeon_emit(fui(zmin));
-      radeon_emit(fui(zmax));
+      ac_cmdbuf_emit(fui(states[i].scale[0]));
+      ac_cmdbuf_emit(fui(states[i].translate[0]));
+      ac_cmdbuf_emit(fui(states[i].scale[1]));
+      ac_cmdbuf_emit(fui(states[i].translate[1]));
+      ac_cmdbuf_emit(fui(states[i].scale[2]));
+      ac_cmdbuf_emit(fui(states[i].translate[2]));
+      ac_cmdbuf_emit(fui(zmin));
+      ac_cmdbuf_emit(fui(zmax));
    }
    ac_cmdbuf_end();
 }
@@ -747,8 +747,8 @@ static void si_emit_window_rectangles(struct si_context *sctx, unsigned index)
       if (num_rectangles) {
          radeon_set_context_reg_seq(R_028210_PA_SC_CLIPRECT_0_TL, num_rectangles * 2);
          for (unsigned i = 0; i < num_rectangles; i++) {
-            radeon_emit(S_028210_TL_X(rects[i].minx) | S_028210_TL_Y(rects[i].miny));
-            radeon_emit(S_028214_BR_X(rects[i].maxx) | S_028214_BR_Y(rects[i].maxy));
+            ac_cmdbuf_emit(S_028210_TL_X(rects[i].minx) | S_028210_TL_Y(rects[i].miny));
+            ac_cmdbuf_emit(S_028214_BR_X(rects[i].maxx) | S_028214_BR_Y(rects[i].maxy));
          }
       }
       ac_cmdbuf_end();
