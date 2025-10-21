@@ -449,17 +449,6 @@ nvk_CmdExecuteCommands(VkCommandBuffer commandBuffer,
    nvk_cmd_invalidate_compute_state(cmd);
 }
 
-enum nvk_barrier {
-   NVK_BARRIER_WFI                     = 1 << 0,
-   NVK_BARRIER_FLUSH_SHADER_DATA       = 1 << 1,
-   NVK_BARRIER_INVALIDATE_SHADER_DATA  = 1 << 2,
-   NVK_BARRIER_INVALIDATE_TEX_DATA     = 1 << 3,
-   NVK_BARRIER_INVALIDATE_CONSTANT     = 1 << 4,
-   NVK_BARRIER_INVALIDATE_MME_DATA     = 1 << 5,
-   NVK_BARRIER_INVALIDATE_QMD_DATA     = 1 << 6,
-   NVK_BARRIER_INVALIDATE_RASTER_CACHE = 1 << 7,
-};
-
 static enum nvk_barrier
 nvk_barrier_flushes_waits(VkPipelineStageFlags2 stages,
                           VkAccessFlags2 access)
@@ -524,7 +513,7 @@ nvk_barrier_invalidates(VkPipelineStageFlags2 stages,
    return barriers;
 }
 
-static enum nvk_barrier
+enum nvk_barrier
 nvk_barrier_all_flushes_waits(const VkDependencyInfo *dep)
 {
    enum nvk_barrier barriers = 0;
@@ -565,7 +554,7 @@ nvk_barrier_all_flushes_waits(const VkDependencyInfo *dep)
    return barriers;
 }
 
-static enum nvk_barrier
+enum nvk_barrier
 nvk_barrier_all_invalidates(uint32_t dep_count,
                             const VkDependencyInfo *deps)
 {
@@ -597,11 +586,12 @@ nvk_barrier_all_invalidates(uint32_t dep_count,
 }
 
 void
-nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
-                       const VkDependencyInfo *dep,
-                       bool wait)
+nvk_cmd_barrier(struct nvk_cmd_buffer *cmd,
+                enum nvk_barrier barriers,
+                bool wait)
 {
-   enum nvk_barrier barriers = nvk_barrier_all_flushes_waits(dep);
+   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
 
    if (!barriers)
       return;
@@ -660,20 +650,6 @@ nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
       }
       }
    }
-}
-
-void
-nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
-                        uint32_t dep_count,
-                        const VkDependencyInfo *deps)
-{
-   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
-   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
-
-   enum nvk_barrier barriers = nvk_barrier_all_invalidates(dep_count, deps);
-
-   if (!barriers)
-      return;
 
    if (barriers & NVK_BARRIER_INVALIDATE_TEX_DATA) {
       struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
@@ -761,8 +737,11 @@ nvk_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
 
-   nvk_cmd_flush_wait_dep(cmd, pDependencyInfo, true);
-   nvk_cmd_invalidate_deps(cmd, 1, pDependencyInfo);
+   enum nvk_barrier barriers =
+      nvk_barrier_all_flushes_waits(pDependencyInfo) |
+      nvk_barrier_all_invalidates(1, pDependencyInfo);
+
+   nvk_cmd_barrier(cmd, barriers, true);
 }
 
 void

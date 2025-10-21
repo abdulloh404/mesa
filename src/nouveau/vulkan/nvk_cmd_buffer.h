@@ -368,13 +368,25 @@ VkResult nvk_cmd_buffer_alloc_qmd(struct nvk_cmd_buffer *cmd,
                                   uint32_t size, uint32_t alignment,
                                   uint64_t *addr, void **ptr);
 
-void nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
-                            const VkDependencyInfo *dep,
-                            bool wait);
+enum nvk_barrier {
+   NVK_BARRIER_WFI                     = 1 << 0,
+   NVK_BARRIER_FLUSH_SHADER_DATA       = 1 << 1,
+   NVK_BARRIER_INVALIDATE_SHADER_DATA  = 1 << 2,
+   NVK_BARRIER_INVALIDATE_TEX_DATA     = 1 << 3,
+   NVK_BARRIER_INVALIDATE_CONSTANT     = 1 << 4,
+   NVK_BARRIER_INVALIDATE_MME_DATA     = 1 << 5,
+   NVK_BARRIER_INVALIDATE_QMD_DATA     = 1 << 6,
+   NVK_BARRIER_INVALIDATE_RASTER_CACHE = 1 << 7,
+};
 
-void nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
-                             uint32_t dep_count,
-                             const VkDependencyInfo *deps);
+void nvk_cmd_barrier(struct nvk_cmd_buffer *cmd,
+                     enum nvk_barrier barriers,
+                     bool wait);
+
+enum nvk_barrier nvk_barrier_all_flushes_waits(const VkDependencyInfo *dep);
+
+enum nvk_barrier nvk_barrier_all_invalidates(uint32_t dep_count,
+                                             const VkDependencyInfo *deps);
 
 void
 nvk_cmd_buffer_flush_push_descriptors(struct nvk_cmd_buffer *cmd,

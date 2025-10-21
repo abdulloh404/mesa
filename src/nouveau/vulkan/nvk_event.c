@@ -214,7 +214,9 @@ nvk_CmdSetEvent2(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(nvk_event, event, _event);
 
-   nvk_cmd_flush_wait_dep(cmd, pDependencyInfo, false);
+   enum nvk_barrier barriers =
+      nvk_barrier_all_flushes_waits(pDependencyInfo);
+   nvk_cmd_barrier(cmd, barriers, false);
 
    VkPipelineStageFlags2 stages =
       vk_collect_dependency_info_src_stages(pDependencyInfo);
@@ -256,5 +258,7 @@ nvk_CmdWaitEvents2(VkCommandBuffer commandBuffer,
       });
    }
 
-   nvk_cmd_invalidate_deps(cmd, eventCount, pDependencyInfos);
+   enum nvk_barrier barriers =
+      nvk_barrier_all_invalidates(eventCount, pDependencyInfos);
+   nvk_cmd_barrier(cmd, barriers, false);
 }
