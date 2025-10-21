@@ -313,7 +313,7 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
           * and tells the shader through SGPRs what to do.
           */
          ac_cmdbuf_begin(&cs->current);
-         radeon_set_context_reg_seq(R_028AD0_VGT_STRMOUT_BUFFER_SIZE_0 + 16 * i, 2);
+         ac_cmdbuf_set_context_reg_seq(R_028AD0_VGT_STRMOUT_BUFFER_SIZE_0 + 16 * i, 2);
          ac_cmdbuf_emit((t[i]->b.buffer_offset + t[i]->b.buffer_size) >> 2); /* BUFFER_SIZE (in DW) */
          ac_cmdbuf_emit(sctx->streamout.stride_in_dw[i]);                    /* VTX_STRIDE (in DW) */
 
@@ -422,7 +422,7 @@ static void si_emit_streamout_enable(struct si_context *sctx, unsigned index)
    assert(sctx->gfx_level < GFX11);
 
    ac_cmdbuf_begin(&sctx->gfx_cs.current);
-   radeon_set_context_reg_seq(R_028B94_VGT_STRMOUT_CONFIG, 2);
+   ac_cmdbuf_set_context_reg_seq(R_028B94_VGT_STRMOUT_CONFIG, 2);
    ac_cmdbuf_emit(S_028B94_STREAMOUT_0_EN(si_get_strmout_en(sctx)) |
                   S_028B94_RAST_STREAM(0) |
                   S_028B94_STREAMOUT_1_EN(si_get_strmout_en(sctx)) |

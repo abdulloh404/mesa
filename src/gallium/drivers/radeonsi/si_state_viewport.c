@@ -413,7 +413,7 @@ static void si_emit_scissors(struct si_context *ctx, unsigned index)
       struct si_signed_scissor *vp = &ctx->viewports.as_scissor[0];
 
       ac_cmdbuf_begin(&cs->current);
-      radeon_set_context_reg_seq(R_028250_PA_SC_VPORT_SCISSOR_0_TL, 2);
+      ac_cmdbuf_set_context_reg_seq(R_028250_PA_SC_VPORT_SCISSOR_0_TL, 2);
       ac_cmdbuf_end();
 
       si_emit_one_scissor(ctx, cs, vp, scissor_enabled ? &states[0] : NULL);
@@ -424,7 +424,8 @@ static void si_emit_scissors(struct si_context *ctx, unsigned index)
     * This is a hardware requirement.
     */
    ac_cmdbuf_begin(&cs->current);
-   radeon_set_context_reg_seq(R_028250_PA_SC_VPORT_SCISSOR_0_TL, SI_MAX_VIEWPORTS * 2);
+   ac_cmdbuf_set_context_reg_seq(R_028250_PA_SC_VPORT_SCISSOR_0_TL,
+                                 SI_MAX_VIEWPORTS * 2);
    ac_cmdbuf_end();
 
    for (unsigned i = 0; i < SI_MAX_VIEWPORTS; i++) {
@@ -520,7 +521,7 @@ static void gfx6_emit_viewports(struct si_context *ctx)
    /* The simple case: Only 1 viewport is active. */
    if (!ctx->vs_writes_viewport_index) {
       ac_cmdbuf_begin(&cs->current);
-      radeon_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE, 6);
+      ac_cmdbuf_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE, 6);
       ac_cmdbuf_end();
 
       gfx6_emit_one_viewport(ctx, &states[0]);
@@ -531,7 +532,8 @@ static void gfx6_emit_viewports(struct si_context *ctx)
     * This is a hardware requirement.
     */
    ac_cmdbuf_begin(&cs->current);
-   radeon_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE + 0, SI_MAX_VIEWPORTS * 6);
+   ac_cmdbuf_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE + 0,
+                                 SI_MAX_VIEWPORTS * 6);
    ac_cmdbuf_end();
 
    for (unsigned i = 0; i < SI_MAX_VIEWPORTS; i++)
@@ -562,7 +564,7 @@ static void gfx6_emit_depth_ranges(struct si_context *ctx)
       si_viewport_zmin_zmax(&states[0], clip_halfz, window_space, &zmin, &zmax);
 
       ac_cmdbuf_begin(&cs->current);
-      radeon_set_context_reg_seq(R_0282D0_PA_SC_VPORT_ZMIN_0, 2);
+      ac_cmdbuf_set_context_reg_seq(R_0282D0_PA_SC_VPORT_ZMIN_0, 2);
       ac_cmdbuf_emit(fui(zmin));
       ac_cmdbuf_emit(fui(zmax));
       ac_cmdbuf_end();
@@ -573,7 +575,8 @@ static void gfx6_emit_depth_ranges(struct si_context *ctx)
     * This is a hardware requirement.
     */
    ac_cmdbuf_begin(&cs->current);
-   radeon_set_context_reg_seq(R_0282D0_PA_SC_VPORT_ZMIN_0, SI_MAX_VIEWPORTS * 2);
+   ac_cmdbuf_set_context_reg_seq(R_0282D0_PA_SC_VPORT_ZMIN_0,
+                                 SI_MAX_VIEWPORTS * 2);
    for (unsigned i = 0; i < SI_MAX_VIEWPORTS; i++) {
       si_viewport_zmin_zmax(&states[i], clip_halfz, window_space, &zmin, &zmax);
       ac_cmdbuf_emit(fui(zmin));
@@ -601,7 +604,7 @@ static void gfx12_emit_viewport_states(struct si_context *ctx, unsigned index)
       si_viewport_zmin_zmax(&states[0], clip_halfz, window_space, &zmin, &zmax);
 
       ac_cmdbuf_begin(&cs->current);
-      radeon_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE, 8);
+      ac_cmdbuf_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE, 8);
       ac_cmdbuf_emit(fui(states[0].scale[0]));
       ac_cmdbuf_emit(fui(states[0].translate[0]));
       ac_cmdbuf_emit(fui(states[0].scale[1]));
@@ -618,7 +621,8 @@ static void gfx12_emit_viewport_states(struct si_context *ctx, unsigned index)
     * This is (or was) a hardware requirement.
     */
    ac_cmdbuf_begin(&cs->current);
-   radeon_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE, SI_MAX_VIEWPORTS * 8);
+   ac_cmdbuf_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE,
+                                 SI_MAX_VIEWPORTS * 8);
 
    for (unsigned i = 0; i < SI_MAX_VIEWPORTS; i++) {
       si_viewport_zmin_zmax(&states[i], clip_halfz, window_space, &zmin, &zmax);
@@ -745,7 +749,8 @@ static void si_emit_window_rectangles(struct si_context *sctx, unsigned index)
       radeon_opt_set_context_reg(R_02820C_PA_SC_CLIPRECT_RULE, SI_TRACKED_PA_SC_CLIPRECT_RULE,
                                  rule);
       if (num_rectangles) {
-         radeon_set_context_reg_seq(R_028210_PA_SC_CLIPRECT_0_TL, num_rectangles * 2);
+         ac_cmdbuf_set_context_reg_seq(R_028210_PA_SC_CLIPRECT_0_TL,
+                                       num_rectangles * 2);
          for (unsigned i = 0; i < num_rectangles; i++) {
             ac_cmdbuf_emit(S_028210_TL_X(rects[i].minx) | S_028210_TL_Y(rects[i].miny));
             ac_cmdbuf_emit(S_028214_BR_X(rects[i].maxx) | S_028214_BR_Y(rects[i].maxy));

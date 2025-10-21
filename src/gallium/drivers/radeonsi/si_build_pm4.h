@@ -181,10 +181,6 @@
    } \
 } while (0)
 
-/* Packet building helpers for CONTEXT registers. */
-#define radeon_set_context_reg_seq(reg, num) \
-   ac_cmdbuf_set_context_reg_seq(reg, num)
-
 #define radeon_set_context_reg(reg, value) \
    ac_cmdbuf_set_context_reg(reg, value)
 
