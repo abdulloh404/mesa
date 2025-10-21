@@ -2179,7 +2179,7 @@ static void si_emit_global_shader_pointers(struct si_context *sctx, struct si_de
       radeon_emit_one_32bit_pointer(descs, R_00B430_SPI_SHADER_USER_DATA_HS_0);
       radeon_emit_one_32bit_pointer(descs, R_00B530_SPI_SHADER_USER_DATA_LS_0);
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void gfx11_push_global_shader_pointers(struct si_context *sctx, struct si_descriptors *descs)
@@ -2312,7 +2312,7 @@ static void si_emit_graphics_shader_pointers(struct si_context *sctx, unsigned i
                               sctx->screen->attribute_pos_prim_ring->gpu_address);
          sctx->gs_attribute_ring_pointer_dirty = false;
       }
-      radeon_end();
+      ac_cmdbuf_end();
 
       if (sctx->graphics_internal_bindings_pointer_dirty) {
          si_emit_global_shader_pointers(sctx, &sctx->descriptors[SI_DESCS_INTERNAL]);
@@ -2446,7 +2446,7 @@ void si_emit_compute_shader_pointers(struct si_context *sctx)
 
       sctx->compute_image_sgprs_dirty = false;
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 /* BINDLESS */

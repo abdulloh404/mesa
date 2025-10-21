@@ -570,7 +570,7 @@ static void si_cp_dma_prefetch_inline(struct si_context *sctx, uint64_t address,
    radeon_emit(address);       /* DST_ADDR_LO [31:0] */
    radeon_emit(address >> 32); /* DST_ADDR_HI [31:0] */
    radeon_emit(command);
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 #if GFX_VER == 6 /* declare this function only once because it handles all chips. */
@@ -982,7 +982,7 @@ static void si_emit_rasterizer_prim_state(struct si_context *sctx)
    if (GFX_VERSION == GFX9)
       radeon_end_update_context_roll();
    else
-      radeon_end();
+      ac_cmdbuf_end();
 }
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
@@ -1038,7 +1038,7 @@ static void si_emit_vs_state(struct si_context *sctx, unsigned index_size)
       } else {
          radeon_set_or_push_gfx_sh_reg(vs_base + SI_SGPR_VS_STATE_BITS * 4, NGG ? gs_state : vs_state);
       }
-      radeon_end();
+      ac_cmdbuf_end();
 
       sctx->last_vs_state = vs_state;
       if (HAS_GS || NGG)
@@ -1105,7 +1105,7 @@ static void si_emit_ia_multi_vgt_param(struct si_context *sctx,
       radeon_opt_set_context_reg(R_028AA8_IA_MULTI_VGT_PARAM,
                                  SI_TRACKED_IA_MULTI_VGT_PARAM, ia_multi_vgt_param);
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
@@ -1188,7 +1188,7 @@ static void si_emit_draw_registers(struct si_context *sctx,
             sctx->context_roll = true;
       }
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static ALWAYS_INLINE void
@@ -1208,7 +1208,7 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
       radeon_emit(PKT3(PKT3_SET_SH_REG, 1, 0));
       radeon_emit(reg_pairs[0].reg_offset[0]);
       radeon_emit(reg_pairs[0].reg_value[0]);
-      radeon_end();
+      ac_cmdbuf_end();
       return;
    }
 
@@ -1231,7 +1231,7 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
       radeon_emit(reg_pairs[i].reg_value[0]);
       radeon_emit(reg_pairs[0].reg_value[0]);
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 #define gfx12_emit_buffered_sh_regs_inline(num_regs, regs) do { \
@@ -1251,7 +1251,7 @@ void si_emit_buffered_compute_sh_regs(struct si_context *sctx)
       radeon_begin(&sctx->gfx_cs);
       gfx12_emit_buffered_sh_regs_inline(&sctx->num_buffered_compute_sh_regs,
                                          sctx->gfx12.buffered_compute_sh_regs);
-      radeon_end();
+      ac_cmdbuf_end();
    } else {
       gfx11_emit_buffered_sh_regs_inline(sctx, &sctx->num_buffered_compute_sh_regs,
                                          sctx->gfx11.buffered_compute_sh_regs);
@@ -1285,7 +1285,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
 
       radeon_begin(cs);
       radeon_set_context_reg(R_028B30_VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE, t->stride);
-      radeon_end();
+      ac_cmdbuf_end();
 
       if (GFX_VERSION >= GFX9) {
          /* Use PKT3_LOAD_CONTEXT_REG_INDEX instead of si_cp_copy_data to support state shadowing. */
@@ -1365,7 +1365,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
        * They cause a hang on some chips, like Navi10-14.
        */
       if (!index_max_size) {
-         radeon_end();
+         ac_cmdbuf_end();
          return;
       }
 
@@ -1404,7 +1404,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          gfx12_emit_buffered_sh_regs_inline(&sctx->num_buffered_gfx_sh_regs,
                                             sctx->gfx12.buffered_gfx_sh_regs);
       } else if (HAS_SH_PAIRS_PACKED) {
-         radeon_end();
+         ac_cmdbuf_end();
          gfx11_emit_buffered_sh_regs_inline(sctx, &sctx->num_buffered_gfx_sh_regs,
                                             sctx->gfx11.buffered_gfx_sh_regs);
          radeon_begin_again(cs);
@@ -1532,7 +1532,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          gfx12_emit_buffered_sh_regs_inline(&sctx->num_buffered_gfx_sh_regs,
                                             sctx->gfx12.buffered_gfx_sh_regs);
       } else if (HAS_SH_PAIRS_PACKED) {
-         radeon_end();
+         ac_cmdbuf_end();
          gfx11_emit_buffered_sh_regs_inline(sctx, &sctx->num_buffered_gfx_sh_regs,
                                             sctx->gfx11.buffered_gfx_sh_regs);
          radeon_begin_again(cs);
@@ -1722,7 +1722,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
 
    if (GFX_VERSION >= GFX9 && unlikely(sctx->sqtt_enabled))
      radeon_event_write(V_028A90_THREAD_TRACE_MARKER);
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 /* Return false if not bound. */
@@ -1907,7 +1907,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
                i++;
             } while (partial_velem_mask);
          }
-         radeon_end();
+         ac_cmdbuf_end();
 
          if (vstate->b.input.vbuffer.buffer.resource != vstate->b.input.indexbuf) {
             radeon_add_to_buffer_list(sctx, &sctx->gfx_cs,
@@ -1934,7 +1934,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
                si_set_vb_descriptor<GFX_VERSION>(velems, vb, i, desc);
             } while (++i < count_in_user_sgprs);
 
-            radeon_end();
+            ac_cmdbuf_end();
          }
 
          if (alloc_size) {
@@ -1951,7 +1951,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
                sh_base + get_vb_descriptor_sgpr_ptr_offset<GFX_VERSION, HAS_TESS, HAS_GS, NGG>();
             radeon_begin(&sctx->gfx_cs);
             radeon_set_or_push_gfx_sh_reg(vb_desc_ptr_offset, vb_descriptors_address);
-            radeon_end();
+            ac_cmdbuf_end();
          }
 
          sctx->vertex_buffers_dirty = false;
@@ -2429,7 +2429,7 @@ static void si_draw(struct pipe_context *ctx,
        si_get_strmout_en(sctx)) {
       radeon_begin(&sctx->gfx_cs);
       radeon_event_write(V_028A90_VGT_STREAMOUT_SYNC);
-      radeon_end();
+      ac_cmdbuf_end();
    }
 
    if (unlikely(GFX_VERSION < GFX12 && sctx->decompression_enabled)) {

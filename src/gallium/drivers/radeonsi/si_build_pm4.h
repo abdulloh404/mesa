@@ -21,13 +21,11 @@
 
 #define radeon_begin_again(cs) ac_cmdbuf_begin_again(&(cs)->current)
 
-#define radeon_end() ac_cmdbuf_end()
-
 #define radeon_emit(value)  ac_cmdbuf_emit(value)
 #define radeon_packets_added()  ac_cmdbuf_packets_added()
 
 #define radeon_end_update_context_roll() do { \
-   radeon_end(); \
+   ac_cmdbuf_end(); \
    if (radeon_packets_added()) \
       sctx->context_roll = true; \
 } while (0)

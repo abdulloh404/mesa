@@ -109,7 +109,7 @@ static void si_emit_cull_state(struct si_context *sctx, unsigned index)
       radeon_begin(&sctx->gfx_cs);
       radeon_set_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 + GFX9_SGPR_SMALL_PRIM_CULL_INFO * 4,
                         sctx->small_prim_cull_info_address);
-      radeon_end();
+      ac_cmdbuf_end();
    }
 
    /* Better subpixel precision increases the efficiency of small
@@ -240,7 +240,7 @@ static void si_emit_one_scissor(struct si_context *ctx, struct radeon_cmdbuf *cs
          radeon_emit(S_028254_BR_X(final.maxx) | S_028254_BR_Y(final.maxy));
       }
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void si_emit_guardband(struct si_context *sctx, unsigned index)
@@ -374,7 +374,7 @@ static void si_emit_guardband(struct si_context *sctx, unsigned index)
                                 SI_TRACKED_PA_SU_HARDWARE_SCREEN_OFFSET,
                                 pa_su_hardware_screen_offset);
       gfx12_end_context_regs();
-      radeon_end(); /* don't track context rolls on GFX12 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
       radeon_begin(&sctx->gfx_cs);
       gfx11_begin_packed_context_regs();
@@ -388,7 +388,7 @@ static void si_emit_guardband(struct si_context *sctx, unsigned index)
                                 SI_TRACKED_PA_SU_HARDWARE_SCREEN_OFFSET,
                                 pa_su_hardware_screen_offset);
       gfx11_end_packed_context_regs();
-      radeon_end(); /* don't track context rolls on GFX11 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
       radeon_begin(&sctx->gfx_cs);
       radeon_opt_set_context_reg5(R_028BE4_PA_SU_VTX_CNTL, SI_TRACKED_PA_SU_VTX_CNTL,
@@ -414,7 +414,7 @@ static void si_emit_scissors(struct si_context *ctx, unsigned index)
 
       radeon_begin(cs);
       radeon_set_context_reg_seq(R_028250_PA_SC_VPORT_SCISSOR_0_TL, 2);
-      radeon_end();
+      ac_cmdbuf_end();
 
       si_emit_one_scissor(ctx, cs, vp, scissor_enabled ? &states[0] : NULL);
       return;
@@ -425,7 +425,7 @@ static void si_emit_scissors(struct si_context *ctx, unsigned index)
     */
    radeon_begin(cs);
    radeon_set_context_reg_seq(R_028250_PA_SC_VPORT_SCISSOR_0_TL, SI_MAX_VIEWPORTS * 2);
-   radeon_end();
+   ac_cmdbuf_end();
 
    for (unsigned i = 0; i < SI_MAX_VIEWPORTS; i++) {
       si_emit_one_scissor(ctx, cs, &ctx->viewports.as_scissor[i],
@@ -509,7 +509,7 @@ static void gfx6_emit_one_viewport(struct si_context *ctx, struct pipe_viewport_
    radeon_emit(fui(state->translate[1]));
    radeon_emit(fui(state->scale[2]));
    radeon_emit(fui(state->translate[2]));
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void gfx6_emit_viewports(struct si_context *ctx)
@@ -521,7 +521,7 @@ static void gfx6_emit_viewports(struct si_context *ctx)
    if (!ctx->vs_writes_viewport_index) {
       radeon_begin(cs);
       radeon_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE, 6);
-      radeon_end();
+      ac_cmdbuf_end();
 
       gfx6_emit_one_viewport(ctx, &states[0]);
       return;
@@ -532,7 +532,7 @@ static void gfx6_emit_viewports(struct si_context *ctx)
     */
    radeon_begin(cs);
    radeon_set_context_reg_seq(R_02843C_PA_CL_VPORT_XSCALE + 0, SI_MAX_VIEWPORTS * 6);
-   radeon_end();
+   ac_cmdbuf_end();
 
    for (unsigned i = 0; i < SI_MAX_VIEWPORTS; i++)
       gfx6_emit_one_viewport(ctx, &states[i]);
@@ -565,7 +565,7 @@ static void gfx6_emit_depth_ranges(struct si_context *ctx)
       radeon_set_context_reg_seq(R_0282D0_PA_SC_VPORT_ZMIN_0, 2);
       radeon_emit(fui(zmin));
       radeon_emit(fui(zmax));
-      radeon_end();
+      ac_cmdbuf_end();
       return;
    }
 
@@ -579,7 +579,7 @@ static void gfx6_emit_depth_ranges(struct si_context *ctx)
       radeon_emit(fui(zmin));
       radeon_emit(fui(zmax));
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void gfx6_emit_viewport_states(struct si_context *ctx, unsigned index)
@@ -610,7 +610,7 @@ static void gfx12_emit_viewport_states(struct si_context *ctx, unsigned index)
       radeon_emit(fui(states[0].translate[2]));
       radeon_emit(fui(zmin));
       radeon_emit(fui(zmax));
-      radeon_end();
+      ac_cmdbuf_end();
       return;
    }
 
@@ -632,7 +632,7 @@ static void gfx12_emit_viewport_states(struct si_context *ctx, unsigned index)
       radeon_emit(fui(zmin));
       radeon_emit(fui(zmax));
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 /**
@@ -739,7 +739,7 @@ static void si_emit_window_rectangles(struct si_context *sctx, unsigned index)
          }
       }
       gfx12_end_context_regs();
-      radeon_end();
+      ac_cmdbuf_end();
    } else {
       radeon_begin(cs);
       radeon_opt_set_context_reg(R_02820C_PA_SC_CLIPRECT_RULE, SI_TRACKED_PA_SC_CLIPRECT_RULE,
@@ -751,7 +751,7 @@ static void si_emit_window_rectangles(struct si_context *sctx, unsigned index)
             radeon_emit(S_028214_BR_X(rects[i].maxx) | S_028214_BR_Y(rects[i].maxy));
          }
       }
-      radeon_end();
+      ac_cmdbuf_end();
    }
 }
 

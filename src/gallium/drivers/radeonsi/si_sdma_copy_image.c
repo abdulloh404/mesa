@@ -97,7 +97,7 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
          dst_address += size;
          bytes -= size;
       }
-      radeon_end();
+      ac_cmdbuf_end();
       return true;
    }
 
@@ -193,7 +193,7 @@ static bool si_sdma_v4_v5_copy_texture(struct si_context *sctx, struct si_textur
                         SDMA5_DCC_PIPE_ALIGNED(tiled->surface.u.gfx9.color.dcc.pipe_aligned));
          }
       }
-      radeon_end();
+      ac_cmdbuf_end();
       return true;
    }
 
@@ -264,7 +264,7 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
          radeon_emit((copy_width - 1) | ((copy_height - 1) << 16));
          radeon_emit(0);
       }
-      radeon_end();
+      ac_cmdbuf_end();
       return true;
    }
 
@@ -388,7 +388,7 @@ bool cik_sdma_copy_texture(struct si_context *sctx, struct si_texture *sdst, str
             radeon_emit((copy_width_aligned - 1) | ((copy_height - 1) << 16));
             radeon_emit(0);
          }
-         radeon_end();
+         ac_cmdbuf_end();
          return true;
       }
    }

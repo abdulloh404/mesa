@@ -288,7 +288,7 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
             } else {
                radeon_begin(cs);
                radeon_set_uconfig_reg(R_0309B0_GE_GS_ORDERED_ID_BASE, 0);
-               radeon_end();
+               ac_cmdbuf_end();
             }
 
             first_target = false;
@@ -304,7 +304,7 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
             /* Set to 0. */
             radeon_begin(cs);
             radeon_set_uconfig_reg(R_031088_GDS_STRMOUT_DWORDS_WRITTEN_0 + i * 4, 0);
-            radeon_end();
+            ac_cmdbuf_end();
          }
       } else {
          /* Legacy streamout.
@@ -429,7 +429,7 @@ static void si_emit_streamout_enable(struct si_context *sctx, unsigned index)
                S_028B94_STREAMOUT_2_EN(si_get_strmout_en(sctx)) |
                S_028B94_STREAMOUT_3_EN(si_get_strmout_en(sctx)));
    radeon_emit(sctx->streamout.hw_enabled_mask & sctx->streamout.enabled_stream_buffers_mask);
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void si_set_streamout_enable(struct si_context *sctx, bool enable)

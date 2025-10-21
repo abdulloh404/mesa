@@ -54,7 +54,7 @@ void si_pm4_emit_state(struct si_context *sctx, unsigned index)
 
    radeon_begin(cs);
    radeon_emit_array(state->base.pm4, state->base.ndw);
-   radeon_end();
+   ac_cmdbuf_end();
 
    sctx->emitted.array[index] = state;
 }

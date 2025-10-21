@@ -780,7 +780,7 @@ static void emit_sample_streamout(struct radeon_cmdbuf *cs, uint64_t va, unsigne
    radeon_emit(EVENT_TYPE(event_type_for_stream(stream)) | EVENT_INDEX(3));
    radeon_emit(va);
    radeon_emit(va >> 32);
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_hw *query,
@@ -805,7 +805,7 @@ static void si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_h
       }
       radeon_emit(va);
       radeon_emit(va >> 32);
-      radeon_end();
+      ac_cmdbuf_end();
       break;
    }
    case PIPE_QUERY_PRIMITIVES_EMITTED:
@@ -853,7 +853,7 @@ static void si_query_hw_do_emit_start(struct si_context *sctx, struct si_query_h
          radeon_emit(EVENT_TYPE(V_028A90_SAMPLE_PIPELINESTAT) | EVENT_INDEX(2));
          radeon_emit(va);
          radeon_emit(va >> 32);
-         radeon_end();
+         ac_cmdbuf_end();
       }
       break;
    }
@@ -942,7 +942,7 @@ static void si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw
       }
       radeon_emit(va);
       radeon_emit(va >> 32);
-      radeon_end();
+      ac_cmdbuf_end();
       break;
    }
    case PIPE_QUERY_PRIMITIVES_EMITTED:
@@ -985,7 +985,7 @@ static void si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw
          radeon_emit(va);
          radeon_emit(va >> 32);
       }
-      radeon_end();
+      ac_cmdbuf_end();
       break;
    }
    default:

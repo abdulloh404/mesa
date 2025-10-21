@@ -448,7 +448,7 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
          radeon_opt_set_sh_reg(R_00B8A0_COMPUTE_PGM_RSRC3,
                                SI_TRACKED_COMPUTE_PGM_RSRC3, config->rsrc3);
       }
-      radeon_end();
+      ac_cmdbuf_end();
    }
 
    COMPUTE_DBG(sctx->screen,
@@ -536,7 +536,7 @@ static void si_setup_nir_user_data(struct si_context *sctx, const struct pipe_gr
          radeon_set_sh_reg_seq(cs_user_data_reg, num);
          radeon_emit_array(sctx->cs_user_data, num);
       }
-      radeon_end();
+      ac_cmdbuf_end();
    }
 }
 
@@ -785,7 +785,7 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
    }
 
    if (sctx->gfx_level >= GFX12 || sctx->screen->info.has_set_sh_pairs_packed) {
-      radeon_end();
+      ac_cmdbuf_end();
       si_emit_buffered_compute_sh_regs(sctx);
       radeon_begin_again(cs);
    }
@@ -825,7 +825,7 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
    if (unlikely(sctx->sqtt_enabled && sctx->gfx_level >= GFX9))
       radeon_event_write(V_028A90_THREAD_TRACE_MARKER);
 
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static bool si_check_needs_implicit_sync(struct si_context *sctx, uint32_t usage)

@@ -161,7 +161,7 @@ void si_flush_gfx_cs(struct si_context *ctx, unsigned flags, struct pipe_fence_h
    if ((ctx->gfx_level == GFX11 || ctx->gfx_level == GFX11_5) && ctx->has_tessellation) {
       radeon_begin(cs);
       radeon_event_write(V_028A90_SQ_NON_EVENT);
-      radeon_end();
+      ac_cmdbuf_end();
    }
 
    /* Wait for draw calls to finish if needed. */
@@ -532,7 +532,7 @@ void si_begin_new_gfx_cs(struct si_context *ctx, bool first_cs)
                                                   ctx->cs_preamble_state;
       radeon_begin(&ctx->gfx_cs);
       radeon_emit_array(preamble->base.pm4, preamble->base.ndw);
-      radeon_end();
+      ac_cmdbuf_end();
    }
 
    if (!ctx->is_gfx_queue) {

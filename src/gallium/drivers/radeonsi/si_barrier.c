@@ -129,7 +129,7 @@ static void si_handle_common_barrier_events(struct si_context *ctx, struct radeo
    if (flags & SI_BARRIER_EVENT_VGT_FLUSH)
       radeon_event_write(V_028A90_VGT_FLUSH);
 
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
@@ -199,7 +199,7 @@ static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
       if (ctx->gfx_level < GFX12 && cb_db_event == V_028A90_FLUSH_AND_INV_DB_DATA_TS)
          radeon_event_write(V_028A90_FLUSH_AND_INV_DB_META);
 
-      radeon_end();
+      ac_cmdbuf_end();
 
       /* First flush CB/DB, then L1/L2. */
       gcr_cntl |= S_586_SEQ(V_586_SEQ_FORWARD);
@@ -273,7 +273,7 @@ static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
       if (flags & SI_BARRIER_SYNC_CS)
          radeon_event_write(V_028A90_CS_PARTIAL_FLUSH);
 
-      radeon_end();
+      ac_cmdbuf_end();
    }
 
    /* Ignore fields that only modify the behavior of other fields. */
@@ -358,7 +358,7 @@ static void gfx6_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
    if (flags & SI_BARRIER_SYNC_CS)
       radeon_event_write(V_028A90_CS_PARTIAL_FLUSH);
 
-   radeon_end();
+   ac_cmdbuf_end();
 
    /* GFX9: Wait for idle if we're flushing CB or DB. ACQUIRE_MEM doesn't
     * wait for idle on GFX9. We have to use a TS event.

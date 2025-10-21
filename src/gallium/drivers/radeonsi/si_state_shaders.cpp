@@ -936,7 +936,7 @@ static void si_emit_shader_gs(struct si_context *sctx, unsigned index)
                                shader->gs.spi_shader_pgm_rsrc4_gs);
       }
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void si_shader_gs(struct si_screen *sscreen, struct si_shader *shader)
@@ -1170,7 +1170,7 @@ static void gfx10_emit_shader_ngg(struct si_context *sctx, unsigned index)
    }
    radeon_opt_set_uconfig_reg(R_030980_GE_PC_ALLOC, SI_TRACKED_GE_PC_ALLOC,
                               shader->ngg.ge_pc_alloc);
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 template <enum si_has_tess HAS_TESS, enum si_has_ms HAS_MS>
@@ -1248,7 +1248,7 @@ static void gfx11_dgpu_emit_shader_ngg(struct si_context *sctx, unsigned index)
 
    radeon_opt_set_uconfig_reg(R_030980_GE_PC_ALLOC, SI_TRACKED_GE_PC_ALLOC,
                               shader->ngg.ge_pc_alloc);
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 template <enum si_has_tess HAS_TESS, enum si_has_ms HAS_MS>
@@ -1283,7 +1283,7 @@ static void gfx12_emit_shader_ngg(struct si_context *sctx, unsigned index)
    radeon_opt_set_uconfig_reg(R_030988_VGT_PRIMITIVEID_EN,
                               SI_TRACKED_VGT_PRIMITIVEID_EN_UCONFIG,
                               shader->ngg.vgt_primitiveid_en);
-   radeon_end(); /* don't track context rolls on GFX12 */
+   ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
 
    assert(!sctx->screen->info.uses_kernel_cu_mask);
    gfx12_opt_push_gfx_sh_reg(R_00B220_SPI_SHADER_PGM_RSRC4_GS,
@@ -1831,7 +1831,7 @@ static void si_emit_shader_vs(struct si_context *sctx, unsigned index)
       radeon_begin_again(&sctx->gfx_cs);
       radeon_opt_set_uconfig_reg(R_030980_GE_PC_ALLOC, SI_TRACKED_GE_PC_ALLOC,
                                  shader->vs.ge_pc_alloc);
-      radeon_end();
+      ac_cmdbuf_end();
    }
 }
 
@@ -2044,7 +2044,7 @@ static void gfx11_dgpu_emit_shader_ps(struct si_context *sctx, unsigned index)
    gfx11_opt_set_context_reg(R_02823C_CB_SHADER_MASK, SI_TRACKED_CB_SHADER_MASK,
                              shader->ps.cb_shader_mask);
    gfx11_end_packed_context_regs();
-   radeon_end(); /* don't track context rolls on GFX11 */
+   ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
 }
 
 static void gfx12_emit_shader_ps(struct si_context *sctx, unsigned index)
@@ -2068,7 +2068,7 @@ static void gfx12_emit_shader_ps(struct si_context *sctx, unsigned index)
    gfx12_opt_set_context_reg(R_028BBC_PA_SC_HISZ_CONTROL, SI_TRACKED_PA_SC_HISZ_CONTROL,
                              shader->ps.pa_sc_hisz_control);
    gfx12_end_context_regs();
-   radeon_end(); /* don't track context rolls on GFX12 */
+   ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
 }
 
 static void si_shader_ps(struct si_screen *sscreen, struct si_shader *shader)
@@ -4209,7 +4209,7 @@ static void si_emit_vgt_flush(struct radeon_cmdbuf *cs)
 
    /* VGT_FLUSH is required even if VGT is idle. It resets VGT pointers. */
    radeon_event_write(V_028A90_VGT_FLUSH);
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 /* Initialize state related to ESGS / GSVS ring buffers */
@@ -4323,7 +4323,7 @@ bool si_update_gs_ring_buffers(struct si_context *sctx)
          radeon_set_uconfig_reg(R_030904_VGT_GSVS_RING_SIZE,
                                 sctx->gsvs_ring->width0 / 256);
       }
-      radeon_end();
+      ac_cmdbuf_end();
       return true;
    }
 
@@ -4610,7 +4610,7 @@ static void si_emit_vgt_pipeline_state(struct si_context *sctx, unsigned index)
 
       radeon_begin_again(cs);
       radeon_opt_set_uconfig_reg(R_03096C_GE_CNTL, SI_TRACKED_GE_CNTL, ge_cntl);
-      radeon_end();
+      ac_cmdbuf_end();
    }
 }
 
@@ -4946,7 +4946,7 @@ static void gfx6_emit_tess_io_layout_state(struct si_context *sctx, unsigned ind
                              SI_TRACKED_SPI_SHADER_USER_DATA_VS__BASE_VERTEX,
                              sctx->tes_offchip_layout, sctx->tes_offchip_ring_va_sgpr);
    }
-   radeon_end();
+   ac_cmdbuf_end();
 
    radeon_begin_again(cs);
    if (sctx->gfx_level >= GFX7) {
@@ -4996,7 +4996,7 @@ static void gfx12_emit_tess_io_layout_state(struct si_context *sctx, unsigned in
    radeon_begin(cs);
    radeon_opt_set_context_reg_idx(R_028B58_VGT_LS_HS_CONFIG,
                                   SI_TRACKED_VGT_LS_HS_CONFIG, 2, sctx->ls_hs_config);
-   radeon_end(); /* don't track context rolls on GFX12 */
+   ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
 }
 
 void si_init_screen_live_shader_cache(struct si_screen *sscreen)
@@ -5065,7 +5065,7 @@ static void si_emit_spi_map(struct si_context *sctx, unsigned index)
       radeon_begin(&sctx->gfx_cs);
       radeon_opt_set_context_regn(R_028664_SPI_PS_INPUT_CNTL_0, spi_ps_input_cntl,
                                   sctx->tracked_regs.spi_ps_input_cntl, NUM_INTERP);
-      radeon_end(); /* don't track context rolls on GFX12 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else {
       radeon_begin(&sctx->gfx_cs);
       radeon_opt_set_context_regn(R_028644_SPI_PS_INPUT_CNTL_0, spi_ps_input_cntl,
@@ -5090,7 +5090,7 @@ static void si_emit_spi_ge_ring_state(struct si_context *sctx, unsigned index)
       /* Required before writing tessellation config registers. */
       radeon_event_write(V_028A90_VS_PARTIAL_FLUSH);
       radeon_event_write(V_028A90_VGT_FLUSH);
-      radeon_end();
+      ac_cmdbuf_end();
 
       ac_emit_cp_tess_rings(&sctx->gfx_cs.current, &sscreen->info, va);
    }

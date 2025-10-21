@@ -168,7 +168,7 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
       gfx12_set_context_reg(R_028C5C_PA_SC_SAMPLE_PROPERTIES,
                             S_028C5C_MAX_SAMPLE_DIST(max_sample_dist));
       gfx12_end_context_regs();
-      radeon_end();
+      ac_cmdbuf_end();
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
       radeon_begin(&sctx->gfx_cs);
       gfx11_begin_packed_context_regs();
@@ -179,7 +179,7 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
       gfx11_set_context_reg(R_028C18_PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y1_0, sample_locs);
       gfx11_set_context_reg(R_028C28_PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y1_0, sample_locs);
       gfx11_end_packed_context_regs();
-      radeon_end();
+      ac_cmdbuf_end();
    } else {
       radeon_begin(&sctx->gfx_cs);
       radeon_set_context_reg_seq(R_028BD4_PA_SC_CENTROID_PRIORITY_0, 2);
@@ -189,7 +189,7 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
       radeon_set_context_reg(R_028C08_PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y0_0, sample_locs);
       radeon_set_context_reg(R_028C18_PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y1_0, sample_locs);
       radeon_set_context_reg(R_028C28_PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y1_0, sample_locs);
-      radeon_end();
+      ac_cmdbuf_end();
    }
 
    if (sctx->gfx_level >= GFX12) {
@@ -202,7 +202,7 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
       radeon_begin(&sctx->gfx_cs);
       radeon_set_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_SAMPLE_LOCS0 * 4,
                         convert_locs_to_unsigned(sample_locs));
-      radeon_end();
+      ac_cmdbuf_end();
    }
 }
 
@@ -247,7 +247,7 @@ static void si_emit_max_16_sample_locs(struct si_context *sctx, uint64_t centroi
       radeon_emit(convert_locs_to_unsigned(sample_locs[0]));
       radeon_emit(convert_locs_to_unsigned(sample_locs[1]));
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void si_emit_sample_locations(struct si_context *sctx, unsigned index)
@@ -314,7 +314,7 @@ static void si_emit_sample_locations(struct si_context *sctx, unsigned index)
                                  S_028830_SMALL_PRIM_FILTER_ENABLE(small_prim_filter_enable) |
                                  /* Small line culling doesn't work on Polaris10-12. */
                                  S_028830_LINE_FILTER_DISABLE(sctx->family <= CHIP_POLARIS12));
-      radeon_end();
+      ac_cmdbuf_end();
    }
 }
 

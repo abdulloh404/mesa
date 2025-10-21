@@ -118,7 +118,7 @@ static void si_sqtt_start(struct si_context *sctx, struct radeon_cmdbuf *cs)
         /* Unsupported. */
         assert(false);
    }
-   radeon_end();
+   ac_cmdbuf_end();
 
    ws->cs_add_buffer(cs, sctx->sqtt->bo, RADEON_USAGE_READWRITE,
                      RADEON_DOMAIN_VRAM);
@@ -173,7 +173,7 @@ static void si_sqtt_stop(struct si_context *sctx, struct radeon_cmdbuf *cs)
         /* Unsupported. */
         assert(false);
    }
-   radeon_end();
+   ac_cmdbuf_end();
 
    ws->cs_add_buffer(cs, sctx->sqtt->bo, RADEON_USAGE_READWRITE,
                      RADEON_DOMAIN_VRAM);
@@ -512,7 +512,7 @@ static void si_emit_sqtt_userdata(struct si_context *sctx,
       dwords += count;
       num_dwords -= count;
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void
