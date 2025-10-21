@@ -22,9 +22,6 @@
       sctx->context_roll = true; \
 } while (0)
 
-#define radeon_emit_array(values, num) \
-   ac_cmdbuf_emit_array(values, num)
-
 /* Instead of writing into the command buffer, return the pointer to the command buffer and
  * assume that the caller will fill the specified number of elements.
  */
@@ -179,7 +176,7 @@
 #define radeon_opt_set_regn(reg, values, saved_values, num, prefix_name, packet) do { \
    if (memcmp(values, saved_values, sizeof(uint32_t) * (num))) { \
       radeon_set_reg_seq(reg, num, 0, prefix_name, packet, 0); \
-      radeon_emit_array(values, num); \
+      ac_cmdbuf_emit_array(values, num); \
       memcpy(saved_values, values, sizeof(uint32_t) * (num)); \
    } \
 } while (0)
@@ -367,7 +364,7 @@
       unsigned __num_dw = (__cs_context_reg_count / 2) * 3; \
       ac_cmdbuf_emit(PKT3(PKT3_SET_CONTEXT_REG_PAIRS_PACKED, __num_dw, 0) | PKT3_RESET_FILTER_CAM_S(1)); \
       ac_cmdbuf_emit(__cs_context_reg_count); \
-      radeon_emit_array(__cs_context_regs, __num_dw); \
+      ac_cmdbuf_emit_array(__cs_context_regs, __num_dw); \
    } else if (__cs_context_reg_count == 1) { \
       ac_cmdbuf_emit(PKT3(PKT3_SET_CONTEXT_REG, 1, 0)); \
       ac_cmdbuf_emit(__cs_context_regs[0].reg_offset[0]); \

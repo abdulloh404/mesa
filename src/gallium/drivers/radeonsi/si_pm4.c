@@ -53,7 +53,7 @@ void si_pm4_emit_state(struct si_context *sctx, unsigned index)
    assert(state && state != sctx->emitted.array[index]);
 
    ac_cmdbuf_begin(&cs->current);
-   radeon_emit_array(state->base.pm4, state->base.ndw);
+   ac_cmdbuf_emit_array(state->base.pm4, state->base.ndw);
    ac_cmdbuf_end();
 
    sctx->emitted.array[index] = state;

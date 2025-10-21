@@ -227,10 +227,10 @@ static void si_emit_max_16_sample_locs(struct si_context *sctx, uint64_t centroi
 
    radeon_set_context_reg_seq(R_028BF8_PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0,
                               num_samples == 8 ? 14 : 16);
-   radeon_emit_array(sample_locs, 4);
-   radeon_emit_array(sample_locs, 4);
-   radeon_emit_array(sample_locs, 4);
-   radeon_emit_array(sample_locs, num_samples == 8 ? 2 : 4);
+   ac_cmdbuf_emit_array(sample_locs, 4);
+   ac_cmdbuf_emit_array(sample_locs, 4);
+   ac_cmdbuf_emit_array(sample_locs, 4);
+   ac_cmdbuf_emit_array(sample_locs, num_samples == 8 ? 2 : 4);
 
    if (sctx->gfx_level >= GFX12) {
       gfx12_push_gfx_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_SAMPLE_LOCS0 * 4,

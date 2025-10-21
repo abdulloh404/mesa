@@ -534,7 +534,7 @@ static void si_setup_nir_user_data(struct si_context *sctx, const struct pipe_gr
       if (sel->info.base.cs.user_data_components_amd) {
          unsigned num = sel->info.base.cs.user_data_components_amd;
          radeon_set_sh_reg_seq(cs_user_data_reg, num);
-         radeon_emit_array(sctx->cs_user_data, num);
+         ac_cmdbuf_emit_array(sctx->cs_user_data, num);
       }
       ac_cmdbuf_end();
    }

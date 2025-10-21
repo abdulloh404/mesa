@@ -870,7 +870,7 @@ static void si_emit_blend_color(struct si_context *sctx, unsigned index)
 
    ac_cmdbuf_begin(&cs->current);
    radeon_set_context_reg_seq(R_028414_CB_BLEND_RED, 4);
-   radeon_emit_array((uint32_t *)sctx->blend_color.color, 4);
+   ac_cmdbuf_emit_array((uint32_t *)sctx->blend_color.color, 4);
    ac_cmdbuf_end();
 }
 
@@ -907,7 +907,7 @@ static void si_emit_clip_state(struct si_context *sctx, unsigned index)
       radeon_set_context_reg_seq(R_0282D0_PA_CL_UCP_0_X, 6 * 4);
    else
       radeon_set_context_reg_seq(R_0285BC_PA_CL_UCP_0_X, 6 * 4);
-   radeon_emit_array((uint32_t *)sctx->clip_state.ucp, 6 * 4);
+   ac_cmdbuf_emit_array((uint32_t *)sctx->clip_state.ucp, 6 * 4);
    ac_cmdbuf_end();
 }
 

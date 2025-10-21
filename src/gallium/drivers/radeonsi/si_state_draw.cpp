@@ -1219,7 +1219,7 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
    ac_cmdbuf_begin(&sctx->gfx_cs.current);
    ac_cmdbuf_emit(PKT3(packet, (padded_reg_count / 2) * 3, 0) | PKT3_RESET_FILTER_CAM_S(1));
    ac_cmdbuf_emit(padded_reg_count);
-   radeon_emit_array(reg_pairs, (reg_count / 2) * 3);
+   ac_cmdbuf_emit_array(reg_pairs, (reg_count / 2) * 3);
 
    if (reg_count % 2 == 1) {
       unsigned i = reg_count / 2;
@@ -1238,7 +1238,7 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
    unsigned __reg_count = *(num_regs); \
    if (__reg_count) { \
       ac_cmdbuf_emit(PKT3(PKT3_SET_SH_REG_PAIRS, __reg_count * 2 - 1, 0) | PKT3_RESET_FILTER_CAM_S(1)); \
-      radeon_emit_array(regs, __reg_count * 2); \
+      ac_cmdbuf_emit_array(regs, __reg_count * 2); \
       *(num_regs) = 0; \
    } \
 } while (0)
@@ -1548,7 +1548,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
 
          /* Blit VS doesn't use BASE_VERTEX, START_INSTANCE, and DRAWID. */
          radeon_set_sh_reg_seq(sh_base_reg + SI_SGPR_VS_BLIT_DATA * 4, sctx->num_vs_blit_sgprs);
-         radeon_emit_array(sctx->vs_blit_sh_data, sctx->num_vs_blit_sgprs);
+         ac_cmdbuf_emit_array(sctx->vs_blit_sh_data, sctx->num_vs_blit_sgprs);
       }
 
       /* Don't update draw_id in the following code if it doesn't increment. */
@@ -1885,7 +1885,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
             do {
                unsigned velem_index = get_next_vertex_state_elem<POPCNT>(state, &partial_velem_mask);
 
-               radeon_emit_array(&vstate->descriptors[velem_index * 4], 4);
+               ac_cmdbuf_emit_array(&vstate->descriptors[velem_index * 4], 4);
             } while (++i < count_in_user_sgprs);
          }
 
