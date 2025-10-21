@@ -4316,12 +4316,12 @@ bool si_update_gs_ring_buffers(struct si_context *sctx)
       /* Set the GS registers. */
       if (sctx->esgs_ring) {
          assert(sctx->gfx_level <= GFX8);
-         radeon_set_uconfig_reg(R_030900_VGT_ESGS_RING_SIZE,
-                                sctx->esgs_ring->width0 / 256);
+         ac_cmdbuf_set_uconfig_reg(R_030900_VGT_ESGS_RING_SIZE,
+                                   sctx->esgs_ring->width0 / 256);
       }
       if (sctx->gsvs_ring) {
-         radeon_set_uconfig_reg(R_030904_VGT_GSVS_RING_SIZE,
-                                sctx->gsvs_ring->width0 / 256);
+         ac_cmdbuf_set_uconfig_reg(R_030904_VGT_GSVS_RING_SIZE,
+                                   sctx->gsvs_ring->width0 / 256);
       }
       ac_cmdbuf_end();
       return true;

@@ -1132,7 +1132,7 @@ static void si_emit_draw_registers(struct si_context *sctx,
          vgt_prim |= S_030908_NUM_INPUT_CP(sctx->patch_vertices);
 
       if (GFX_VERSION >= GFX10)
-         radeon_set_uconfig_reg(R_030908_VGT_PRIMITIVE_TYPE, vgt_prim);
+         ac_cmdbuf_set_uconfig_reg(R_030908_VGT_PRIMITIVE_TYPE, vgt_prim);
       else if (GFX_VERSION >= GFX7)
          radeon_set_uconfig_reg_idx(R_030908_VGT_PRIMITIVE_TYPE, 1, vgt_prim);
       else
@@ -1148,12 +1148,12 @@ static void si_emit_draw_registers(struct si_context *sctx,
        */
       if (index_size) {
          if (primitive_restart != sctx->last_primitive_restart_en) {
-            radeon_set_uconfig_reg(R_03092C_GE_MULTI_PRIM_IB_RESET_EN,
-                                   S_03092C_RESET_EN(primitive_restart) |
-                                   /* This disables primitive restart for non-indexed draws.
-                                    * By keeping this set, we don't have to unset RESET_EN
-                                    * for non-indexed draws. */
-                                   S_03092C_DISABLE_FOR_AUTO_INDEX(1));
+            ac_cmdbuf_set_uconfig_reg(R_03092C_GE_MULTI_PRIM_IB_RESET_EN,
+                                      S_03092C_RESET_EN(primitive_restart) |
+                                      /* This disables primitive restart for non-indexed draws.
+                                       * By keeping this set, we don't have to unset RESET_EN
+                                       * for non-indexed draws. */
+                                      S_03092C_DISABLE_FOR_AUTO_INDEX(1));
             sctx->last_primitive_restart_en = primitive_restart;
          }
          if (si_prim_restart_index_changed<GFX_VERSION>(sctx, index_size, primitive_restart,
@@ -1172,9 +1172,11 @@ static void si_emit_draw_registers(struct si_context *sctx,
              * to fix it reliably.
              */
             radeon_event_write(V_028A90_SQ_NON_EVENT);
-            radeon_set_uconfig_reg(R_03092C_GE_MULTI_PRIM_IB_RESET_EN, primitive_restart);
+            ac_cmdbuf_set_uconfig_reg(R_03092C_GE_MULTI_PRIM_IB_RESET_EN,
+                                      primitive_restart);
          } else if (GFX_VERSION >= GFX9) {
-            radeon_set_uconfig_reg(R_03092C_VGT_MULTI_PRIM_IB_RESET_EN, primitive_restart);
+            ac_cmdbuf_set_uconfig_reg(R_03092C_VGT_MULTI_PRIM_IB_RESET_EN,
+                                      primitive_restart);
          } else {
             ac_cmdbuf_set_context_reg(R_028A94_VGT_MULTI_PRIM_IB_RESET_EN, primitive_restart);
          }

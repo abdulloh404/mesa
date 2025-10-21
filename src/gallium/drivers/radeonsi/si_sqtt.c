@@ -504,9 +504,9 @@ static void si_emit_sqtt_userdata(struct si_context *sctx,
    while (num_dwords > 0) {
       uint32_t count = MIN2(num_dwords, 2);
 
-      radeon_set_uconfig_perfctr_reg_seq(sctx->gfx_level, ip_type,
-                                         R_030D08_SQ_THREAD_TRACE_USERDATA_2,
-                                         count);
+      ac_cmdbuf_set_uconfig_perfctr_reg_seq(sctx->gfx_level, ip_type,
+                                            R_030D08_SQ_THREAD_TRACE_USERDATA_2,
+                                            count);
       ac_cmdbuf_emit_array(dwords, count);
 
       dwords += count;

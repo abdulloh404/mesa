@@ -231,15 +231,6 @@
 } while (0)
 
 /* Packet building helpers for UCONFIG registers. */
-#define radeon_set_uconfig_reg_seq(reg, num) \
-   ac_cmdbuf_set_uconfig_reg_seq(reg, num)
-
-#define radeon_set_uconfig_perfctr_reg_seq(gfx_level, ip_type, reg, num) \
-   ac_cmdbuf_set_uconfig_perfctr_reg_seq(gfx_level, ip_type, reg, num)
-
-#define radeon_set_uconfig_reg(reg, value) \
-   ac_cmdbuf_set_uconfig_reg(reg, value)
-
 #define radeon_opt_set_uconfig_reg(reg, reg_enum, value) \
    radeon_opt_set_reg(reg, reg_enum, 0, value, CIK_UCONFIG, PKT3_SET_UCONFIG_REG)
 

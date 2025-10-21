@@ -87,14 +87,14 @@ static void si_pc_emit_instance(struct si_context *sctx, int se, int instance)
    }
 
    ac_cmdbuf_begin(&cs->current);
-   radeon_set_uconfig_reg(R_030800_GRBM_GFX_INDEX, value);
+   ac_cmdbuf_set_uconfig_reg(R_030800_GRBM_GFX_INDEX, value);
    ac_cmdbuf_end();
 }
 
 void si_pc_emit_shaders(struct radeon_cmdbuf *cs, unsigned shaders)
 {
    ac_cmdbuf_begin(&cs->current);
-   radeon_set_uconfig_reg_seq(R_036780_SQ_PERFCOUNTER_CTRL, 2);
+   ac_cmdbuf_set_uconfig_reg_seq(R_036780_SQ_PERFCOUNTER_CTRL, 2);
    ac_cmdbuf_emit(shaders & 0x7f);
    ac_cmdbuf_emit(0xffffffff);
    ac_cmdbuf_end();
@@ -116,12 +116,12 @@ static void si_pc_emit_select(struct si_context *sctx, struct ac_pc_block *block
    ac_cmdbuf_begin(&cs->current);
 
    for (idx = 0; idx < count; ++idx) {
-      radeon_set_uconfig_reg_seq(regs->select0[idx], 1);
+      ac_cmdbuf_set_uconfig_reg_seq(regs->select0[idx], 1);
       ac_cmdbuf_emit(selectors[idx] | regs->select_or);
    }
 
    for (idx = 0; idx < regs->num_spm_counters; idx++) {
-      radeon_set_uconfig_reg_seq(regs->select1[idx], 1);
+      ac_cmdbuf_set_uconfig_reg_seq(regs->select1[idx], 1);
       ac_cmdbuf_emit(0);
    }
 
@@ -137,8 +137,8 @@ static void si_pc_emit_start(struct si_context *sctx, struct si_resource *buffer
 
    ac_cmdbuf_begin(&cs->current);
    radeon_event_write(V_028A90_PERFCOUNTER_START);
-   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_START_COUNTING));
+   ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                             S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_START_COUNTING));
    ac_cmdbuf_end();
 }
 
@@ -165,7 +165,7 @@ static void si_pc_emit_stop(struct si_context *sctx, struct si_resource *buffer,
    if (!sctx->screen->info.never_send_perfcounter_stop)
       radeon_event_write(V_028A90_PERFCOUNTER_STOP);
 
-   radeon_set_uconfig_reg(
+   ac_cmdbuf_set_uconfig_reg(
       R_036020_CP_PERFMON_CNTL,
       S_036020_PERFMON_STATE(sctx->screen->info.never_stop_sq_perf_counters ?
                                 V_036020_CP_PERFMON_STATE_START_COUNTING :
@@ -179,9 +179,9 @@ void si_pc_emit_spm_start(struct radeon_cmdbuf *cs)
    ac_cmdbuf_begin(&cs->current);
 
    /* Start SPM counters. */
-   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
-                             S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_START_COUNTING));
+   ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                             S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
+                                S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_START_COUNTING));
    /* Start windowed performance counters. */
    radeon_event_write(V_028A90_PERFCOUNTER_START);
    ac_cmdbuf_set_sh_reg(R_00B82C_COMPUTE_PERFCOUNT_ENABLE,
@@ -203,11 +203,11 @@ void si_pc_emit_spm_stop(struct radeon_cmdbuf *cs, bool never_stop_sq_perf_count
                         S_00B82C_PERFCOUNT_ENABLE(0));
 
    /* Stop SPM counters. */
-   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
-                          S_036020_SPM_PERFMON_STATE(never_stop_sq_perf_counters ?
-                             V_036020_STRM_PERFMON_STATE_START_COUNTING :
-                             V_036020_STRM_PERFMON_STATE_STOP_COUNTING));
+   ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                             S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
+                             S_036020_SPM_PERFMON_STATE(never_stop_sq_perf_counters ?
+                                 V_036020_STRM_PERFMON_STATE_START_COUNTING :
+                                 V_036020_STRM_PERFMON_STATE_STOP_COUNTING));
 
    ac_cmdbuf_end();
 }
@@ -215,9 +215,9 @@ void si_pc_emit_spm_stop(struct radeon_cmdbuf *cs, bool never_stop_sq_perf_count
 void si_pc_emit_spm_reset(struct radeon_cmdbuf *cs)
 {
    ac_cmdbuf_begin(&cs->current);
-   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
-                          S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_DISABLE_AND_RESET));
+   ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                             S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
+                             S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_DISABLE_AND_RESET));
    ac_cmdbuf_end();
 }
 
@@ -289,8 +289,8 @@ static void si_pc_query_resume(struct si_context *sctx, struct si_query *squery)
 
    /* Set DISABLE_AND_RESET before SQ_PERFCOUNTER_CTRL(si_pc_emit_shaders) */
    ac_cmdbuf_begin(&sctx->gfx_cs.current);
-   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET));
+   ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                             S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET));
    ac_cmdbuf_end();
 
    if (query->shaders)

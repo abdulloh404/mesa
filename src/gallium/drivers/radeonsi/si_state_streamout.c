@@ -287,7 +287,7 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
                                t[i]->buf_filled_size, t[i]->buf_filled_size_offset);
             } else {
                ac_cmdbuf_begin(&cs->current);
-               radeon_set_uconfig_reg(R_0309B0_GE_GS_ORDERED_ID_BASE, 0);
+               ac_cmdbuf_set_uconfig_reg(R_0309B0_GE_GS_ORDERED_ID_BASE, 0);
                ac_cmdbuf_end();
             }
 
@@ -303,7 +303,7 @@ static void si_emit_streamout_begin(struct si_context *sctx, unsigned index)
          } else {
             /* Set to 0. */
             ac_cmdbuf_begin(&cs->current);
-            radeon_set_uconfig_reg(R_031088_GDS_STRMOUT_DWORDS_WRITTEN_0 + i * 4, 0);
+            ac_cmdbuf_set_uconfig_reg(R_031088_GDS_STRMOUT_DWORDS_WRITTEN_0 + i * 4, 0);
             ac_cmdbuf_end();
          }
       } else {
