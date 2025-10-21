@@ -397,7 +397,7 @@ void si_emit_streamout_end(struct si_context *sctx)
           * primitives emitted) may be enabled even if there is not
           * buffer bound. This ensures that the primitives-emitted query
           * won't increment. */
-         radeon_set_context_reg(R_028AD0_VGT_STRMOUT_BUFFER_SIZE_0 + 16 * i, 0);
+         ac_cmdbuf_set_context_reg(R_028AD0_VGT_STRMOUT_BUFFER_SIZE_0 + 16 * i, 0);
          radeon_end_update_context_roll();
 
          radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, t[i]->buf_filled_size,

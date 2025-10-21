@@ -181,9 +181,6 @@
    } \
 } while (0)
 
-#define radeon_set_context_reg(reg, value) \
-   ac_cmdbuf_set_context_reg(reg, value)
-
 #define radeon_opt_set_context_reg(reg, reg_enum, value) \
    radeon_opt_set_reg(reg, reg_enum, 0, value, SI_CONTEXT, PKT3_SET_CONTEXT_REG)
 

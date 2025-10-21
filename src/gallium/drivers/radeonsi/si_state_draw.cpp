@@ -1158,7 +1158,7 @@ static void si_emit_draw_registers(struct si_context *sctx,
          }
          if (si_prim_restart_index_changed<GFX_VERSION>(sctx, index_size, primitive_restart,
                                                         restart_index)) {
-            radeon_set_context_reg(R_02840C_VGT_MULTI_PRIM_IB_RESET_INDX, restart_index);
+            ac_cmdbuf_set_context_reg(R_02840C_VGT_MULTI_PRIM_IB_RESET_INDX, restart_index);
             sctx->last_restart_index = restart_index;
          }
       }
@@ -1176,13 +1176,13 @@ static void si_emit_draw_registers(struct si_context *sctx,
          } else if (GFX_VERSION >= GFX9) {
             radeon_set_uconfig_reg(R_03092C_VGT_MULTI_PRIM_IB_RESET_EN, primitive_restart);
          } else {
-            radeon_set_context_reg(R_028A94_VGT_MULTI_PRIM_IB_RESET_EN, primitive_restart);
+            ac_cmdbuf_set_context_reg(R_028A94_VGT_MULTI_PRIM_IB_RESET_EN, primitive_restart);
          }
          sctx->last_primitive_restart_en = primitive_restart;
       }
       if (si_prim_restart_index_changed<GFX_VERSION>(sctx, index_size, primitive_restart,
                                                      restart_index)) {
-         radeon_set_context_reg(R_02840C_VGT_MULTI_PRIM_IB_RESET_INDX, restart_index);
+         ac_cmdbuf_set_context_reg(R_02840C_VGT_MULTI_PRIM_IB_RESET_INDX, restart_index);
          sctx->last_restart_index = restart_index;
          if (GFX_VERSION == GFX9)
             sctx->context_roll = true;
@@ -1284,7 +1284,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
       struct si_streamout_target *t = (struct si_streamout_target *)indirect->count_from_stream_output;
 
       ac_cmdbuf_begin(&cs->current);
-      radeon_set_context_reg(R_028B30_VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE, t->stride);
+      ac_cmdbuf_set_context_reg(R_028B30_VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE, t->stride);
       ac_cmdbuf_end();
 
       if (GFX_VERSION >= GFX9) {

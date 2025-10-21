@@ -185,10 +185,10 @@ static void si_emit_max_4_sample_locs(struct si_context *sctx, uint64_t centroid
       ac_cmdbuf_set_context_reg_seq(R_028BD4_PA_SC_CENTROID_PRIORITY_0, 2);
       ac_cmdbuf_emit(centroid_priority);
       ac_cmdbuf_emit(centroid_priority >> 32);
-      radeon_set_context_reg(R_028BF8_PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0, sample_locs);
-      radeon_set_context_reg(R_028C08_PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y0_0, sample_locs);
-      radeon_set_context_reg(R_028C18_PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y1_0, sample_locs);
-      radeon_set_context_reg(R_028C28_PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y1_0, sample_locs);
+      ac_cmdbuf_set_context_reg(R_028BF8_PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y0_0, sample_locs);
+      ac_cmdbuf_set_context_reg(R_028C08_PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y0_0, sample_locs);
+      ac_cmdbuf_set_context_reg(R_028C18_PA_SC_AA_SAMPLE_LOCS_PIXEL_X0Y1_0, sample_locs);
+      ac_cmdbuf_set_context_reg(R_028C28_PA_SC_AA_SAMPLE_LOCS_PIXEL_X1Y1_0, sample_locs);
       ac_cmdbuf_end();
    }
 
