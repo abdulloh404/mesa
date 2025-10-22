@@ -251,6 +251,12 @@ nvk_cmd_buffer_device(struct nvk_cmd_buffer *cmd)
    return (struct nvk_device *)cmd->vk.base.device;
 }
 
+static inline const struct nvk_physical_device *
+nvk_cmd_buffer_device_physical(const struct nvk_cmd_buffer *cmd)
+{
+   return nvk_device_physical((struct nvk_device *)cmd->vk.base.device);
+}
+
 static inline struct nvk_cmd_pool *
 nvk_cmd_buffer_pool(struct nvk_cmd_buffer *cmd)
 {
@@ -370,6 +376,7 @@ VkResult nvk_cmd_buffer_alloc_qmd(struct nvk_cmd_buffer *cmd,
 
 enum nvk_barrier_wait {
    NVK_BARRIER_WAIT_NONE,
+   NVK_BARRIER_WAIT_PIXEL_SHADER,
    NVK_BARRIER_WAIT_WFI,
 };
 

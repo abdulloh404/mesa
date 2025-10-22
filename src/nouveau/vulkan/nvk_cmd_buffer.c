@@ -27,6 +27,7 @@
 #include "nv_push_cl9097.h"
 #include "nv_push_cl90b5.h"
 #include "nv_push_cla097.h"
+#include "nv_push_clb097.h"
 #include "nv_push_cla0c0.h"
 #include "nv_push_clb1c0.h"
 #include "nv_push_clc597.h"
@@ -449,14 +450,59 @@ nvk_CmdExecuteCommands(VkCommandBuffer commandBuffer,
    nvk_cmd_invalidate_compute_state(cmd);
 }
 
-static enum nvk_barrier_wait
-nvk_pipeline_barrier_wait_type(VkPipelineStageFlags2 stages)
+static VkPipelineStageFlags2
+vk_collect_dependency_info_dst_stages(const VkDependencyInfo* pDependencyInfo)
 {
-   if (stages &
-       vk_expand_pipeline_stage_flags2(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT))
-      return NVK_BARRIER_WAIT_WFI;
+   VkPipelineStageFlags2 stages = 0;
+   for (uint32_t i = 0; i < pDependencyInfo->memoryBarrierCount; i++)
+      stages |= pDependencyInfo->pMemoryBarriers[i].dstStageMask;
+   for (uint32_t i = 0; i < pDependencyInfo->bufferMemoryBarrierCount; i++)
+      stages |= pDependencyInfo->pBufferMemoryBarriers[i].dstStageMask;
+   for (uint32_t i = 0; i < pDependencyInfo->imageMemoryBarrierCount; i++)
+      stages |= pDependencyInfo->pImageMemoryBarriers[i].dstStageMask;
+   return stages;
+}
 
-   return NVK_BARRIER_WAIT_NONE;
+static enum nvk_barrier_wait
+nvk_pipeline_barrier_wait_type(const struct nvk_cmd_buffer *cmd,
+                               const VkDependencyInfo *pDependencyInfo)
+{
+   const struct nvk_physical_device *pdev =
+      nvk_cmd_buffer_device_physical(cmd);
+
+   VkPipelineStageFlags2 srcStages =
+      vk_collect_dependency_info_src_stages(pDependencyInfo);
+   VkPipelineStageFlags2 dstStages =
+      vk_collect_dependency_info_dst_stages(pDependencyInfo);
+   srcStages = vk_expand_src_stage_flags2(srcStages);
+   dstStages = vk_expand_dst_stage_flags2(dstStages);
+
+   /* TOP/BOTTOM were already expanded above */
+   const VkPipelineStageFlags2 top_bottom_pipe =
+      VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT |
+      VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
+   srcStages &= ~top_bottom_pipe;
+   dstStages &= ~top_bottom_pipe;
+
+   if (!(srcStages &
+         vk_expand_pipeline_stage_flags2(VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT)))
+      return NVK_BARRIER_WAIT_NONE;
+
+   if (pdev->info.cls_eng3d >= MAXWELL_A) {
+      const VkPipelineStageFlags2 fragment_or_later =
+         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+         VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+
+      if (dstStages & ~fragment_or_later &&
+          nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV9097) {
+         return NVK_BARRIER_WAIT_WFI;
+      } else {
+         return NVK_BARRIER_WAIT_PIXEL_SHADER;
+      }
+   } else {
+      return NVK_BARRIER_WAIT_WFI;
+   }
 }
 
 static enum nvk_barrier
@@ -602,6 +648,9 @@ nvk_cmd_barrier(struct nvk_cmd_buffer *cmd,
    if (!barriers && wait_type == NVK_BARRIER_WAIT_NONE)
       return;
 
+   if (wait_type == NVK_BARRIER_WAIT_PIXEL_SHADER && barriers & (NVK_BARRIER_INVALIDATE_RASTER_CACHE | NVK_BARRIER_INVALIDATE_MME_DATA | NVK_BARRIER_INVALIDATE_QMD_DATA))
+      wait_type = NVK_BARRIER_WAIT_WFI;
+
    if (barriers & NVK_BARRIER_FLUSH_SHADER_DATA) {
       struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
 
@@ -653,6 +702,23 @@ nvk_cmd_barrier(struct nvk_cmd_buffer *cmd,
          break;
       }
       }
+   } else if (wait_type == NVK_BARRIER_WAIT_PIXEL_SHADER) {
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
+      P_IMMD(p, NVB097, PIXEL_SHADER_BARRIER, false);
+
+      const enum nvk_barrier allowed_barriers =
+         NVK_BARRIER_INVALIDATE_TEX_DATA |
+         NVK_BARRIER_INVALIDATE_SHADER_DATA |
+         NVK_BARRIER_INVALIDATE_CONSTANT;
+
+      if (barriers & allowed_barriers) {
+         struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
+         __push_immd(p, SUBC_NV9097, 0x0f74, 0);
+      }
+      assert(!(barriers & ~allowed_barriers));
+      return;
+   } else {
+      assert(wait_type == NVK_BARRIER_WAIT_NONE);
    }
 
    if (barriers & NVK_BARRIER_INVALIDATE_TEX_DATA) {
@@ -745,9 +811,8 @@ nvk_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
       nvk_barrier_all_flushes(pDependencyInfo) |
       nvk_barrier_all_invalidates(1, pDependencyInfo);
 
-   VkPipelineStageFlags2 srcStages =
-      vk_collect_dependency_info_src_stages(pDependencyInfo);
-   enum nvk_barrier_wait wait_type = nvk_pipeline_barrier_wait_type(srcStages);
+   enum nvk_barrier_wait wait_type =
+      nvk_pipeline_barrier_wait_type(cmd, pDependencyInfo);
 
    nvk_cmd_barrier(cmd, barriers, wait_type);
 }
