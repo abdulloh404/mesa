@@ -136,7 +136,7 @@ static void si_pc_emit_start(struct si_context *sctx, struct si_resource *buffer
                    COPY_DATA_IMM, NULL, 1);
 
    ac_cmdbuf_begin(&cs->current);
-   radeon_event_write(V_028A90_PERFCOUNTER_START);
+   ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_START);
    ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
                              S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_START_COUNTING));
    ac_cmdbuf_end();
@@ -153,7 +153,7 @@ static void si_pc_emit_stop(struct si_context *sctx, struct si_resource *buffer,
    ac_emit_cp_wait_mem(&cs->current, va, 0, 0xffffffff, WAIT_REG_MEM_EQUAL);
 
    ac_cmdbuf_begin(&cs->current);
-   radeon_event_write(V_028A90_PERFCOUNTER_SAMPLE);
+   ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_SAMPLE);
 
    /*
     * The recommended sampling procedure:
@@ -163,7 +163,7 @@ static void si_pc_emit_stop(struct si_context *sctx, struct si_resource *buffer,
    si_pc_wait_idle(sctx);
 
    if (!sctx->screen->info.never_send_perfcounter_stop)
-      radeon_event_write(V_028A90_PERFCOUNTER_STOP);
+      ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_STOP);
 
    ac_cmdbuf_set_uconfig_reg(
       R_036020_CP_PERFMON_CNTL,
@@ -183,7 +183,7 @@ void si_pc_emit_spm_start(struct radeon_cmdbuf *cs)
                              S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
                                 S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_START_COUNTING));
    /* Start windowed performance counters. */
-   radeon_event_write(V_028A90_PERFCOUNTER_START);
+   ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_START);
    ac_cmdbuf_set_sh_reg(R_00B82C_COMPUTE_PERFCOUNT_ENABLE,
                         S_00B82C_PERFCOUNT_ENABLE(1));
 
@@ -197,7 +197,7 @@ void si_pc_emit_spm_stop(struct radeon_cmdbuf *cs, bool never_stop_sq_perf_count
 
    /* Stop windowed performance counters. */
    if (!never_send_perfcounter_stop)
-      radeon_event_write(V_028A90_PERFCOUNTER_STOP);
+      ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_STOP);
 
    ac_cmdbuf_set_sh_reg(R_00B82C_COMPUTE_PERFCOUNT_ENABLE,
                         S_00B82C_PERFCOUNT_ENABLE(0));

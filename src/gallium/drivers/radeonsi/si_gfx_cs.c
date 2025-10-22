@@ -160,7 +160,7 @@ void si_flush_gfx_cs(struct si_context *ctx, unsigned flags, struct pipe_fence_h
     */
    if ((ctx->gfx_level == GFX11 || ctx->gfx_level == GFX11_5) && ctx->has_tessellation) {
       ac_cmdbuf_begin(&cs->current);
-      radeon_event_write(V_028A90_SQ_NON_EVENT);
+      ac_cmdbuf_event_write(V_028A90_SQ_NON_EVENT);
       ac_cmdbuf_end();
    }
 

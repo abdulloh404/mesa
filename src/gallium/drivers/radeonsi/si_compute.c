@@ -823,7 +823,7 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
    }
 
    if (unlikely(sctx->sqtt_enabled && sctx->gfx_level >= GFX9))
-      radeon_event_write(V_028A90_THREAD_TRACE_MARKER);
+      ac_cmdbuf_event_write(V_028A90_THREAD_TRACE_MARKER);
 
    ac_cmdbuf_end();
 }

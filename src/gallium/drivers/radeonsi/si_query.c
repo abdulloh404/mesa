@@ -973,7 +973,7 @@ static void si_query_hw_do_emit_stop(struct si_context *sctx, struct si_query_hw
 
       ac_cmdbuf_begin(&cs->current);
       if (sctx->screen->use_ngg && query->flags & SI_QUERY_EMULATE_GS_COUNTERS) {
-         radeon_event_write(V_028A90_VS_PARTIAL_FLUSH);
+         ac_cmdbuf_event_write(V_028A90_VS_PARTIAL_FLUSH);
 
          if (--sctx->num_pipeline_stat_emulated_queries == 0) {
             si_set_internal_shader_buffer(sctx, SI_GS_QUERY_BUF, NULL);

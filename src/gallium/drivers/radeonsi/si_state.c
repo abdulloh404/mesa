@@ -64,7 +64,7 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
       sctx->last_cb_target_mask = cb_target_mask;
 
       ac_cmdbuf_begin(&cs->current);
-      radeon_event_write(V_028A90_BREAK_BATCH);
+      ac_cmdbuf_event_write(V_028A90_BREAK_BATCH);
       ac_cmdbuf_end();
    }
 
@@ -3103,7 +3103,7 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
 
    if (sctx->screen->dpbb_allowed &&
        sctx->screen->pbb_context_states_per_bin > 1)
-      radeon_event_write(V_028A90_BREAK_BATCH);
+      ac_cmdbuf_event_write(V_028A90_BREAK_BATCH);
 
    ac_cmdbuf_end();
 
@@ -3252,7 +3252,7 @@ static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned 
 
    if (sctx->screen->dpbb_allowed &&
        sctx->screen->pbb_context_states_per_bin > 1)
-      radeon_event_write(V_028A90_BREAK_BATCH);
+      ac_cmdbuf_event_write(V_028A90_BREAK_BATCH);
 
    ac_cmdbuf_end();
 
@@ -3394,7 +3394,7 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
 
    if (sctx->screen->dpbb_allowed &&
        sctx->screen->pbb_context_states_per_bin > 1)
-      radeon_event_write(V_028A90_BREAK_BATCH);
+      ac_cmdbuf_event_write(V_028A90_BREAK_BATCH);
 
    ac_cmdbuf_end();
 

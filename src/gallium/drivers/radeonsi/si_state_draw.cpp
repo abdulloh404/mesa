@@ -1171,7 +1171,7 @@ static void si_emit_draw_registers(struct si_context *sctx,
              * SQ_NON_EVENT(0) which is a NOP packet that adds a small delay and seems
              * to fix it reliably.
              */
-            radeon_event_write(V_028A90_SQ_NON_EVENT);
+            ac_cmdbuf_event_write(V_028A90_SQ_NON_EVENT);
             ac_cmdbuf_set_uconfig_reg(R_03092C_GE_MULTI_PRIM_IB_RESET_EN,
                                       primitive_restart);
          } else if (GFX_VERSION >= GFX9) {
@@ -1686,7 +1686,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
 
             radeon_emit_alt_hiz_logic();
             for (unsigned i = 0; i < 3; i++)
-               radeon_event_write(V_028A90_SQ_NON_EVENT);
+               ac_cmdbuf_event_write(V_028A90_SQ_NON_EVENT);
          } else if (increment_draw_id) {
             for (unsigned i = 0; i < num_draws; i++) {
                if (i > 0) {
@@ -1728,7 +1728,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
    }
 
    if (GFX_VERSION >= GFX9 && unlikely(sctx->sqtt_enabled))
-     radeon_event_write(V_028A90_THREAD_TRACE_MARKER);
+     ac_cmdbuf_event_write(V_028A90_THREAD_TRACE_MARKER);
    ac_cmdbuf_end();
 }
 
@@ -2436,7 +2436,7 @@ static void si_draw(struct pipe_context *ctx,
         (GFX_VERSION == GFX8 && (sctx->family == CHIP_TONGA || sctx->family == CHIP_FIJI))) &&
        si_get_strmout_en(sctx)) {
       ac_cmdbuf_begin(&sctx->gfx_cs.current);
-      radeon_event_write(V_028A90_VGT_STREAMOUT_SYNC);
+      ac_cmdbuf_event_write(V_028A90_VGT_STREAMOUT_SYNC);
       ac_cmdbuf_end();
    }
 

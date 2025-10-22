@@ -453,9 +453,6 @@
 } while (0)
 
 /* Other packet helpers. */
-#define radeon_event_write(event_type) \
-   ac_cmdbuf_event_write(event_type)
-
 #define radeon_emit_alt_hiz_logic() do { \
    static_assert(GFX_VERSION == GFX12 || !ALT_HIZ_LOGIC, ""); \
    if (GFX_VERSION == GFX12 && ALT_HIZ_LOGIC) { \

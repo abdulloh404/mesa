@@ -4205,10 +4205,10 @@ static void si_emit_vgt_flush(struct radeon_cmdbuf *cs)
    ac_cmdbuf_begin(&cs->current);
 
    /* This is required before VGT_FLUSH. */
-   radeon_event_write(V_028A90_VS_PARTIAL_FLUSH);
+   ac_cmdbuf_event_write(V_028A90_VS_PARTIAL_FLUSH);
 
    /* VGT_FLUSH is required even if VGT is idle. It resets VGT pointers. */
-   radeon_event_write(V_028A90_VGT_FLUSH);
+   ac_cmdbuf_event_write(V_028A90_VGT_FLUSH);
    ac_cmdbuf_end();
 }
 
@@ -5089,8 +5089,8 @@ static void si_emit_spi_ge_ring_state(struct si_context *sctx, unsigned index)
 
       ac_cmdbuf_begin(&sctx->gfx_cs.current);
       /* Required before writing tessellation config registers. */
-      radeon_event_write(V_028A90_VS_PARTIAL_FLUSH);
-      radeon_event_write(V_028A90_VGT_FLUSH);
+      ac_cmdbuf_event_write(V_028A90_VS_PARTIAL_FLUSH);
+      ac_cmdbuf_event_write(V_028A90_VGT_FLUSH);
       ac_cmdbuf_end();
 
       ac_emit_cp_tess_rings(&sctx->gfx_cs.current, &sscreen->info, va);
