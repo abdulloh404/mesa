@@ -56,10 +56,10 @@ static void si_pc_wait_idle(struct si_context *sctx)
       S_0085F0_CB4_DEST_BASE_ENA(1) | S_0085F0_CB5_DEST_BASE_ENA(1) |
       S_0085F0_CB6_DEST_BASE_ENA(1) | S_0085F0_CB7_DEST_BASE_ENA(1);
 
-   radeon_begin(cs);
-   radeon_emit(PKT3(PKT3_EVENT_WRITE, 0, 0));
-   radeon_emit(EVENT_TYPE(V_028A90_CS_PARTIAL_FLUSH | EVENT_INDEX(4)));
-   radeon_end();
+   ac_cmdbuf_begin(&cs->current);
+   ac_cmdbuf_emit(PKT3(PKT3_EVENT_WRITE, 0, 0));
+   ac_cmdbuf_emit(EVENT_TYPE(V_028A90_CS_PARTIAL_FLUSH | EVENT_INDEX(4)));
+   ac_cmdbuf_end();
 
    si_cp_acquire_mem(sctx, cs, coher_cntl_stall_all, V_580_CP_PFP);
 }
@@ -86,18 +86,18 @@ static void si_pc_emit_instance(struct si_context *sctx, int se, int instance)
       value |= S_030800_INSTANCE_BROADCAST_WRITES(1);
    }
 
-   radeon_begin(cs);
-   radeon_set_uconfig_reg(R_030800_GRBM_GFX_INDEX, value);
-   radeon_end();
+   ac_cmdbuf_begin(&cs->current);
+   ac_cmdbuf_set_uconfig_reg(R_030800_GRBM_GFX_INDEX, value);
+   ac_cmdbuf_end();
 }
 
 void si_pc_emit_shaders(struct radeon_cmdbuf *cs, unsigned shaders)
 {
-   radeon_begin(cs);
-   radeon_set_uconfig_reg_seq(R_036780_SQ_PERFCOUNTER_CTRL, 2);
-   radeon_emit(shaders & 0x7f);
-   radeon_emit(0xffffffff);
-   radeon_end();
+   ac_cmdbuf_begin(&cs->current);
+   ac_cmdbuf_set_uconfig_reg_seq(R_036780_SQ_PERFCOUNTER_CTRL, 2);
+   ac_cmdbuf_emit(shaders & 0x7f);
+   ac_cmdbuf_emit(0xffffffff);
+   ac_cmdbuf_end();
 }
 
 static void si_pc_emit_select(struct si_context *sctx, struct ac_pc_block *block, unsigned count,
@@ -113,19 +113,19 @@ static void si_pc_emit_select(struct si_context *sctx, struct ac_pc_block *block
    if (!regs->select0)
       return;
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    for (idx = 0; idx < count; ++idx) {
-      radeon_set_uconfig_reg_seq(regs->select0[idx], 1);
-      radeon_emit(selectors[idx] | regs->select_or);
+      ac_cmdbuf_set_uconfig_reg_seq(regs->select0[idx], 1);
+      ac_cmdbuf_emit(selectors[idx] | regs->select_or);
    }
 
    for (idx = 0; idx < regs->num_spm_counters; idx++) {
-      radeon_set_uconfig_reg_seq(regs->select1[idx], 1);
-      radeon_emit(0);
+      ac_cmdbuf_set_uconfig_reg_seq(regs->select1[idx], 1);
+      ac_cmdbuf_emit(0);
    }
 
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void si_pc_emit_start(struct si_context *sctx, struct si_resource *buffer, uint64_t va)
@@ -135,11 +135,11 @@ static void si_pc_emit_start(struct si_context *sctx, struct si_resource *buffer
    si_cp_copy_data(sctx, &sctx->gfx_cs, COPY_DATA_DST_MEM, buffer, va - buffer->gpu_address,
                    COPY_DATA_IMM, NULL, 1);
 
-   radeon_begin(cs);
-   radeon_event_write(V_028A90_PERFCOUNTER_START);
-   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_START_COUNTING));
-   radeon_end();
+   ac_cmdbuf_begin(&cs->current);
+   ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_START);
+   ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                             S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_START_COUNTING));
+   ac_cmdbuf_end();
 }
 
 /* Note: The buffer was already added in si_pc_emit_start, so we don't have to
@@ -150,10 +150,10 @@ static void si_pc_emit_stop(struct si_context *sctx, struct si_resource *buffer,
 
    si_cp_release_mem(sctx, cs, V_028A90_BOTTOM_OF_PIPE_TS, 0, EOP_DST_SEL_MEM, EOP_INT_SEL_NONE,
                      EOP_DATA_SEL_VALUE_32BIT, buffer, va, 0, SI_NOT_QUERY);
-   si_cp_wait_mem(sctx, cs, va, 0, 0xffffffff, WAIT_REG_MEM_EQUAL);
+   ac_emit_cp_wait_mem(&cs->current, va, 0, 0xffffffff, WAIT_REG_MEM_EQUAL);
 
-   radeon_begin(cs);
-   radeon_event_write(V_028A90_PERFCOUNTER_SAMPLE);
+   ac_cmdbuf_begin(&cs->current);
+   ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_SAMPLE);
 
    /*
     * The recommended sampling procedure:
@@ -163,60 +163,62 @@ static void si_pc_emit_stop(struct si_context *sctx, struct si_resource *buffer,
    si_pc_wait_idle(sctx);
 
    if (!sctx->screen->info.never_send_perfcounter_stop)
-      radeon_event_write(V_028A90_PERFCOUNTER_STOP);
+      ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_STOP);
 
-   radeon_set_uconfig_reg(
+   ac_cmdbuf_set_uconfig_reg(
       R_036020_CP_PERFMON_CNTL,
       S_036020_PERFMON_STATE(sctx->screen->info.never_stop_sq_perf_counters ?
                                 V_036020_CP_PERFMON_STATE_START_COUNTING :
                                 V_036020_CP_PERFMON_STATE_STOP_COUNTING) |
       S_036020_PERFMON_SAMPLE_ENABLE(1));
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 void si_pc_emit_spm_start(struct radeon_cmdbuf *cs)
 {
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    /* Start SPM counters. */
-   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
-                             S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_START_COUNTING));
+   ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                             S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
+                                S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_START_COUNTING));
    /* Start windowed performance counters. */
-   radeon_event_write(V_028A90_PERFCOUNTER_START);
-   radeon_set_sh_reg(R_00B82C_COMPUTE_PERFCOUNT_ENABLE, S_00B82C_PERFCOUNT_ENABLE(1));
+   ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_START);
+   ac_cmdbuf_set_sh_reg(R_00B82C_COMPUTE_PERFCOUNT_ENABLE,
+                        S_00B82C_PERFCOUNT_ENABLE(1));
 
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 void si_pc_emit_spm_stop(struct radeon_cmdbuf *cs, bool never_stop_sq_perf_counters,
                          bool never_send_perfcounter_stop)
 {
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    /* Stop windowed performance counters. */
    if (!never_send_perfcounter_stop)
-      radeon_event_write(V_028A90_PERFCOUNTER_STOP);
+      ac_cmdbuf_event_write(V_028A90_PERFCOUNTER_STOP);
 
-   radeon_set_sh_reg(R_00B82C_COMPUTE_PERFCOUNT_ENABLE, S_00B82C_PERFCOUNT_ENABLE(0));
+   ac_cmdbuf_set_sh_reg(R_00B82C_COMPUTE_PERFCOUNT_ENABLE,
+                        S_00B82C_PERFCOUNT_ENABLE(0));
 
    /* Stop SPM counters. */
-   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
-                          S_036020_SPM_PERFMON_STATE(never_stop_sq_perf_counters ?
-                             V_036020_STRM_PERFMON_STATE_START_COUNTING :
-                             V_036020_STRM_PERFMON_STATE_STOP_COUNTING));
+   ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                             S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
+                             S_036020_SPM_PERFMON_STATE(never_stop_sq_perf_counters ?
+                                 V_036020_STRM_PERFMON_STATE_START_COUNTING :
+                                 V_036020_STRM_PERFMON_STATE_STOP_COUNTING));
 
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 void si_pc_emit_spm_reset(struct radeon_cmdbuf *cs)
 {
-   radeon_begin(cs);
-   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
-                          S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_DISABLE_AND_RESET));
-   radeon_end();
+   ac_cmdbuf_begin(&cs->current);
+   ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                             S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET) |
+                             S_036020_SPM_PERFMON_STATE(V_036020_STRM_PERFMON_STATE_DISABLE_AND_RESET));
+   ac_cmdbuf_end();
 }
 
 
@@ -267,19 +269,7 @@ static void si_pc_query_destroy(struct si_context *sctx, struct si_query *squery
 
 void si_inhibit_clockgating(struct si_context *sctx, struct radeon_cmdbuf *cs, bool inhibit)
 {
-   if (sctx->gfx_level >= GFX11)
-      return;
-
-   radeon_begin(&sctx->gfx_cs);
-
-   if (sctx->gfx_level >= GFX10) {
-      radeon_set_uconfig_reg(R_037390_RLC_PERFMON_CLK_CNTL,
-                             S_037390_PERFMON_CLOCK_STATE(inhibit));
-   } else if (sctx->gfx_level >= GFX8) {
-      radeon_set_uconfig_reg(R_0372FC_RLC_PERFMON_CLK_CNTL,
-                             S_0372FC_PERFMON_CLOCK_STATE(inhibit));
-   }
-   radeon_end();
+   ac_emit_cp_inhibit_clockgating(&sctx->gfx_cs.current, sctx->gfx_level, inhibit);
 }
 
 static void si_pc_query_resume(struct si_context *sctx, struct si_query *squery)
@@ -298,10 +288,10 @@ static void si_pc_query_resume(struct si_context *sctx, struct si_query *squery)
    si_pc_wait_idle(sctx);
 
    /* Set DISABLE_AND_RESET before SQ_PERFCOUNTER_CTRL(si_pc_emit_shaders) */
-   radeon_begin(&sctx->gfx_cs);
-   radeon_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
-                          S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET));
-   radeon_end();
+   ac_cmdbuf_begin(&sctx->gfx_cs.current);
+   ac_cmdbuf_set_uconfig_reg(R_036020_CP_PERFMON_CNTL,
+                             S_036020_PERFMON_STATE(V_036020_CP_PERFMON_STATE_DISABLE_AND_RESET));
+   ac_cmdbuf_end();
 
    if (query->shaders)
       si_pc_emit_shaders(&sctx->gfx_cs, query->shaders);
@@ -744,152 +734,14 @@ si_spm_init_bo(struct si_context *sctx)
    return sctx->spm.bo != NULL;
 }
 
-
-static void
-si_emit_spm_counters(struct si_context *sctx, struct radeon_cmdbuf *cs)
-{
-   struct ac_spm *spm = &sctx->spm;
-
-   radeon_begin(cs);
-
-   for (uint32_t instance = 0; instance < ARRAY_SIZE(spm->sqg); instance++) {
-      uint32_t num_counters = spm->sqg[instance].num_counters;
-
-      if (!num_counters)
-         continue;
-
-      radeon_set_uconfig_reg(R_030800_GRBM_GFX_INDEX,
-                             S_030800_SH_BROADCAST_WRITES(1) |
-                             S_030800_INSTANCE_BROADCAST_WRITES(1) |
-                             S_030800_SE_INDEX(instance));
-
-      for (uint32_t b = 0; b < num_counters; b++) {
-         const struct ac_spm_counter_select *cntr_sel = &spm->sqg[instance].counters[b];
-         uint32_t reg_base = R_036700_SQ_PERFCOUNTER0_SELECT;
-
-         radeon_set_uconfig_reg_seq(reg_base + b * 4, 1);
-         radeon_emit(cntr_sel->sel0 | S_036700_SQC_BANK_MASK(0xf)); /* SQC_BANK_MASK only gfx10 */
-      }
-   }
-
-   for (uint32_t b = 0; b < spm->num_block_sel; b++) {
-      struct ac_spm_block_select *block_sel = &spm->block_sel[b];
-      struct ac_pc_block_base *regs = block_sel->b->b->b;
-
-      for (unsigned i = 0; i < block_sel->num_instances; i++) {
-         struct ac_spm_block_instance *block_instance = &block_sel->instances[i];
-
-         radeon_set_uconfig_reg(R_030800_GRBM_GFX_INDEX, block_instance->grbm_gfx_index);
-
-         for (unsigned c = 0; c < block_instance->num_counters; c++) {
-            const struct ac_spm_counter_select *cntr_sel = &block_instance->counters[c];
-
-            if (!cntr_sel->active)
-               continue;
-
-            radeon_set_uconfig_reg_seq(regs->select0[c], 1);
-            radeon_emit(cntr_sel->sel0);
-
-            radeon_set_uconfig_reg_seq(regs->select1[c], 1);
-            radeon_emit(cntr_sel->sel1);
-         }
-      }
-   }
-
-   /* Restore global broadcasting. */
-   radeon_set_uconfig_reg(R_030800_GRBM_GFX_INDEX,
-                          S_030800_SE_BROADCAST_WRITES(1) | S_030800_SH_BROADCAST_WRITES(1) |
-                          S_030800_INSTANCE_BROADCAST_WRITES(1));
-
-   radeon_end();
-}
-
-#define SPM_RING_BASE_ALIGN 32
-
 void
 si_emit_spm_setup(struct si_context *sctx, struct radeon_cmdbuf *cs)
 {
+   const enum amd_ip_type ip_type = sctx->ws->cs_get_ip_type(cs);
    struct ac_spm *spm = &sctx->spm;
    uint64_t va = sctx->screen->ws->buffer_get_virtual_address(spm->bo);
-   uint64_t ring_size = spm->buffer_size;
 
-   /* It's required that the ring VA and the size are correctly aligned. */
-   assert(!(va & (SPM_RING_BASE_ALIGN - 1)));
-   assert(!(ring_size & (SPM_RING_BASE_ALIGN - 1)));
-   assert(spm->sample_interval >= 32);
-
-   radeon_begin(cs);
-
-   /* Configure the SPM ring buffer. */
-   radeon_set_uconfig_reg(R_037200_RLC_SPM_PERFMON_CNTL,
-                          S_037200_PERFMON_RING_MODE(0) | /* no stall and no interrupt on overflow */
-                          S_037200_PERFMON_SAMPLE_INTERVAL(spm->sample_interval)); /* in sclk */
-   radeon_set_uconfig_reg(R_037204_RLC_SPM_PERFMON_RING_BASE_LO, va);
-   radeon_set_uconfig_reg(R_037208_RLC_SPM_PERFMON_RING_BASE_HI,
-                          S_037208_RING_BASE_HI(va >> 32));
-   radeon_set_uconfig_reg(R_03720C_RLC_SPM_PERFMON_RING_SIZE, ring_size);
-
-   /* Configure the muxsel. */
-   uint32_t total_muxsel_lines = 0;
-   for (unsigned s = 0; s < AC_SPM_SEGMENT_TYPE_COUNT; s++) {
-      total_muxsel_lines += spm->num_muxsel_lines[s];
-   }
-
-   radeon_set_uconfig_reg(R_03726C_RLC_SPM_ACCUM_MODE, 0);
-   radeon_set_uconfig_reg(R_037210_RLC_SPM_PERFMON_SEGMENT_SIZE, 0);
-   radeon_set_uconfig_reg(R_03727C_RLC_SPM_PERFMON_SE3TO0_SEGMENT_SIZE,
-                          S_03727C_SE0_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE0]) |
-                          S_03727C_SE1_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE1]) |
-                          S_03727C_SE2_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE2]) |
-                          S_03727C_SE3_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_SE3]));
-   radeon_set_uconfig_reg(R_037280_RLC_SPM_PERFMON_GLB_SEGMENT_SIZE,
-                          S_037280_PERFMON_SEGMENT_SIZE(total_muxsel_lines) |
-                          S_037280_GLOBAL_NUM_LINE(spm->num_muxsel_lines[AC_SPM_SEGMENT_TYPE_GLOBAL]));
-
-   /* Upload each muxsel ram to the RLC. */
-   for (unsigned s = 0; s < AC_SPM_SEGMENT_TYPE_COUNT; s++) {
-      unsigned rlc_muxsel_addr, rlc_muxsel_data;
-      unsigned grbm_gfx_index = S_030800_SH_BROADCAST_WRITES(1) |
-                                S_030800_INSTANCE_BROADCAST_WRITES(1);
-
-      if (!spm->num_muxsel_lines[s])
-         continue;
-
-      if (s == AC_SPM_SEGMENT_TYPE_GLOBAL) {
-         grbm_gfx_index |= S_030800_SE_BROADCAST_WRITES(1);
-
-         rlc_muxsel_addr = R_037224_RLC_SPM_GLOBAL_MUXSEL_ADDR;
-         rlc_muxsel_data = R_037228_RLC_SPM_GLOBAL_MUXSEL_DATA;
-      } else {
-         grbm_gfx_index |= S_030800_SE_INDEX(s);
-
-         rlc_muxsel_addr = R_03721C_RLC_SPM_SE_MUXSEL_ADDR;
-         rlc_muxsel_data = R_037220_RLC_SPM_SE_MUXSEL_DATA;
-      }
-
-      radeon_set_uconfig_reg(R_030800_GRBM_GFX_INDEX, grbm_gfx_index);
-
-      for (unsigned l = 0; l < spm->num_muxsel_lines[s]; l++) {
-         uint32_t *data = (uint32_t *)spm->muxsel_lines[s][l].muxsel;
-
-         /* Select MUXSEL_ADDR to point to the next muxsel. */
-         radeon_set_uconfig_reg(rlc_muxsel_addr, l * AC_SPM_MUXSEL_LINE_SIZE);
-
-         /* Write the muxsel line configuration with MUXSEL_DATA. */
-         radeon_emit(PKT3(PKT3_WRITE_DATA, 2 + AC_SPM_MUXSEL_LINE_SIZE, 0));
-         radeon_emit(S_370_DST_SEL(V_370_MEM_MAPPED_REGISTER) |
-                     S_370_WR_CONFIRM(1) |
-                     S_370_ENGINE_SEL(V_370_ME) |
-                     S_370_WR_ONE_ADDR(1));
-         radeon_emit(rlc_muxsel_data >> 2);
-         radeon_emit(0);
-         radeon_emit_array(data, AC_SPM_MUXSEL_LINE_SIZE);
-      }
-   }
-   radeon_end();
-
-   /* Select SPM counters. */
-   si_emit_spm_counters(sctx, cs);
+   ac_emit_spm_setup(&cs->current, sctx->gfx_level, ip_type, spm, va);
 }
 
 bool

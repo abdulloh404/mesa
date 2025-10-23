@@ -41,9 +41,7 @@ void si_pm4_emit_commands(struct si_context *sctx, struct ac_pm4_state *state)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
-   radeon_begin(cs);
-   radeon_emit_array(state->pm4, state->ndw);
-   radeon_end();
+   ac_pm4_emit_commands(&cs->current, state);
 }
 
 void si_pm4_emit_state(struct si_context *sctx, unsigned index)
@@ -54,9 +52,9 @@ void si_pm4_emit_state(struct si_context *sctx, unsigned index)
    /* All places should unset dirty_states if this doesn't pass. */
    assert(state && state != sctx->emitted.array[index]);
 
-   radeon_begin(cs);
-   radeon_emit_array(state->base.pm4, state->base.ndw);
-   radeon_end();
+   ac_cmdbuf_begin(&cs->current);
+   ac_cmdbuf_emit_array(state->base.pm4, state->base.ndw);
+   ac_cmdbuf_end();
 
    sctx->emitted.array[index] = state;
 }

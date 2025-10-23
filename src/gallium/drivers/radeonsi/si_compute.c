@@ -429,8 +429,8 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
                                        sctx->compute_scratch_buffer->gpu_address >> 40);
       }
    } else {
-      radeon_begin(cs);
-      radeon_set_sh_reg(R_00B830_COMPUTE_PGM_LO, shader_va >> 8);
+      ac_cmdbuf_begin(&cs->current);
+      ac_cmdbuf_set_sh_reg(R_00B830_COMPUTE_PGM_LO, shader_va >> 8);
       radeon_opt_set_sh_reg2(R_00B848_COMPUTE_PGM_RSRC1,
                              SI_TRACKED_COMPUTE_PGM_RSRC1,
                              config->rsrc1, rsrc2);
@@ -448,7 +448,7 @@ static bool si_switch_compute_shader(struct si_context *sctx, struct si_compute 
          radeon_opt_set_sh_reg(R_00B8A0_COMPUTE_PGM_RSRC3,
                                SI_TRACKED_COMPUTE_PGM_RSRC3, config->rsrc3);
       }
-      radeon_end();
+      ac_cmdbuf_end();
    }
 
    COMPUTE_DBG(sctx->screen,
@@ -517,26 +517,26 @@ static void si_setup_nir_user_data(struct si_context *sctx, const struct pipe_gr
             gfx11_push_compute_sh_reg(cs_user_data_reg + i * 4, sctx->cs_user_data[i]);
       }
    } else {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
 
       if (sel->info.uses_grid_size && !info->indirect) {
-         radeon_set_sh_reg_seq(grid_size_reg, 3);
-         radeon_emit(info->grid[0]);
-         radeon_emit(info->grid[1]);
-         radeon_emit(info->grid[2]);
+         ac_cmdbuf_set_sh_reg_seq(grid_size_reg, 3);
+         ac_cmdbuf_emit(info->grid[0]);
+         ac_cmdbuf_emit(info->grid[1]);
+         ac_cmdbuf_emit(info->grid[2]);
       }
 
       if (sel->info.uses_variable_block_size) {
          uint32_t value = info->block[0] | (info->block[1] << 10) | (info->block[2] << 20);
-         radeon_set_sh_reg(block_size_reg, value);
+         ac_cmdbuf_set_sh_reg(block_size_reg, value);
       }
 
       if (sel->info.base.cs.user_data_components_amd) {
          unsigned num = sel->info.base.cs.user_data_components_amd;
-         radeon_set_sh_reg_seq(cs_user_data_reg, num);
-         radeon_emit_array(sctx->cs_user_data, num);
+         ac_cmdbuf_set_sh_reg_seq(cs_user_data_reg, num);
+         ac_cmdbuf_emit_array(sctx->cs_user_data, num);
       }
-      radeon_end();
+      ac_cmdbuf_end();
    }
 }
 
@@ -635,7 +635,7 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
       }
    }
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    unsigned compute_resource_limits =
       ac_get_compute_resource_limits(&sscreen->info, waves_per_threadgroup,
                                      sctx->cs_max_waves_per_sh,
@@ -785,9 +785,9 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
    }
 
    if (sctx->gfx_level >= GFX12 || sctx->screen->info.has_set_sh_pairs_packed) {
-      radeon_end();
+      ac_cmdbuf_end();
       si_emit_buffered_compute_sh_regs(sctx);
-      radeon_begin_again(cs);
+      ac_cmdbuf_begin_again(&cs->current);
    }
 
    if (info->indirect) {
@@ -796,36 +796,36 @@ static void si_emit_dispatch_packets(struct si_context *sctx, const struct pipe_
       radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(info->indirect),
                                 RADEON_USAGE_READ | RADEON_PRIO_DRAW_INDIRECT);
 
-      radeon_emit(PKT3(PKT3_SET_BASE, 2, 0) | PKT3_SHADER_TYPE_S(1));
-      radeon_emit(1);
-      radeon_emit(base_va);
-      radeon_emit(base_va >> 32);
+      ac_cmdbuf_emit(PKT3(PKT3_SET_BASE, 2, 0) | PKT3_SHADER_TYPE_S(1));
+      ac_cmdbuf_emit(1);
+      ac_cmdbuf_emit(base_va);
+      ac_cmdbuf_emit(base_va >> 32);
 
       unsigned pkt = PKT3_DISPATCH_INDIRECT;
 
       if (sctx->gfx_level >= GFX12 && G_00B800_INTERLEAVE_2D_EN(dispatch_initiator))
           pkt = PKT3_DISPATCH_INDIRECT_INTERLEAVED;
 
-      radeon_emit(PKT3(pkt, 1, render_cond_bit) | PKT3_SHADER_TYPE_S(1));
-      radeon_emit(info->indirect_offset);
-      radeon_emit(dispatch_initiator);
+      ac_cmdbuf_emit(PKT3(pkt, 1, render_cond_bit) | PKT3_SHADER_TYPE_S(1));
+      ac_cmdbuf_emit(info->indirect_offset);
+      ac_cmdbuf_emit(dispatch_initiator);
    } else {
       unsigned pkt = PKT3_DISPATCH_DIRECT;
 
       if (sctx->gfx_level >= GFX12 && G_00B800_INTERLEAVE_2D_EN(dispatch_initiator))
          pkt = PKT3_DISPATCH_DIRECT_INTERLEAVED;
 
-      radeon_emit(PKT3(pkt, 3, render_cond_bit) | PKT3_SHADER_TYPE_S(1));
-      radeon_emit(info->grid[0]);
-      radeon_emit(info->grid[1]);
-      radeon_emit(info->grid[2]);
-      radeon_emit(dispatch_initiator);
+      ac_cmdbuf_emit(PKT3(pkt, 3, render_cond_bit) | PKT3_SHADER_TYPE_S(1));
+      ac_cmdbuf_emit(info->grid[0]);
+      ac_cmdbuf_emit(info->grid[1]);
+      ac_cmdbuf_emit(info->grid[2]);
+      ac_cmdbuf_emit(dispatch_initiator);
    }
 
    if (unlikely(sctx->sqtt_enabled && sctx->gfx_level >= GFX9))
-      radeon_event_write(V_028A90_THREAD_TRACE_MARKER);
+      ac_cmdbuf_event_write(V_028A90_THREAD_TRACE_MARKER);
 
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static bool si_check_needs_implicit_sync(struct si_context *sctx, uint32_t usage)

@@ -77,27 +77,27 @@ static void si_emit_cp_dma(struct si_context *sctx, struct radeon_cmdbuf *cs, ui
       header |= S_501_SRC_SEL(V_501_SRC_ADDR_TC_L2);
    }
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    if (sctx->gfx_level >= GFX7) {
-      radeon_emit(PKT3(PKT3_DMA_DATA, 5, 0));
-      radeon_emit(header);
-      radeon_emit(src_va);       /* SRC_ADDR_LO [31:0] */
-      radeon_emit(src_va >> 32); /* SRC_ADDR_HI [31:0] */
-      radeon_emit(dst_va);       /* DST_ADDR_LO [31:0] */
-      radeon_emit(dst_va >> 32); /* DST_ADDR_HI [31:0] */
-      radeon_emit(command);
+      ac_cmdbuf_emit(PKT3(PKT3_DMA_DATA, 5, 0));
+      ac_cmdbuf_emit(header);
+      ac_cmdbuf_emit(src_va);       /* SRC_ADDR_LO [31:0] */
+      ac_cmdbuf_emit(src_va >> 32); /* SRC_ADDR_HI [31:0] */
+      ac_cmdbuf_emit(dst_va);       /* DST_ADDR_LO [31:0] */
+      ac_cmdbuf_emit(dst_va >> 32); /* DST_ADDR_HI [31:0] */
+      ac_cmdbuf_emit(command);
    } else {
       header |= S_411_SRC_ADDR_HI(src_va >> 32);
 
-      radeon_emit(PKT3(PKT3_CP_DMA, 4, 0));
-      radeon_emit(src_va);                  /* SRC_ADDR_LO [31:0] */
-      radeon_emit(header);                  /* SRC_ADDR_HI [15:0] + flags. */
-      radeon_emit(dst_va);                  /* DST_ADDR_LO [31:0] */
-      radeon_emit((dst_va >> 32) & 0xffff); /* DST_ADDR_HI [15:0] */
-      radeon_emit(command);
+      ac_cmdbuf_emit(PKT3(PKT3_CP_DMA, 4, 0));
+      ac_cmdbuf_emit(src_va);                  /* SRC_ADDR_LO [31:0] */
+      ac_cmdbuf_emit(header);                  /* SRC_ADDR_HI [15:0] + flags. */
+      ac_cmdbuf_emit(dst_va);                  /* DST_ADDR_LO [31:0] */
+      ac_cmdbuf_emit((dst_va >> 32) & 0xffff); /* DST_ADDR_HI [15:0] */
+      ac_cmdbuf_emit(command);
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 void si_cp_dma_wait_for_idle(struct si_context *sctx, struct radeon_cmdbuf *cs)

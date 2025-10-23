@@ -63,9 +63,9 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
        sctx->screen->pbb_context_states_per_bin > 1) {
       sctx->last_cb_target_mask = cb_target_mask;
 
-      radeon_begin(cs);
-      radeon_event_write(V_028A90_BREAK_BATCH);
-      radeon_end();
+      ac_cmdbuf_begin(&cs->current);
+      ac_cmdbuf_event_write(V_028A90_BREAK_BATCH);
+      ac_cmdbuf_end();
    }
 
    uint32_t cb_dcc_control = 0;
@@ -261,7 +261,7 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
       /* GFX12 doesn't have CB_FDCC_CONTROL. */
       assert(cb_dcc_control == 0);
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_028850_CB_TARGET_MASK, SI_TRACKED_CB_TARGET_MASK,
                                 cb_target_mask);
@@ -272,9 +272,9 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
       gfx12_opt_set_context_reg(R_02875C_SX_BLEND_OPT_CONTROL, SI_TRACKED_SX_BLEND_OPT_CONTROL,
                                 sx_blend_opt_control);
       gfx12_end_context_regs();
-      radeon_end(); /* don't track context rolls on GFX12 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_028238_CB_TARGET_MASK, SI_TRACKED_CB_TARGET_MASK,
                                 cb_target_mask);
@@ -287,9 +287,9 @@ static void si_emit_cb_render_state(struct si_context *sctx, unsigned index)
       gfx11_opt_set_context_reg(R_02875C_SX_BLEND_OPT_CONTROL, SI_TRACKED_SX_BLEND_OPT_CONTROL,
                                 sx_blend_opt_control);
       gfx11_end_packed_context_regs();
-      radeon_end(); /* don't track context rolls on GFX11 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       radeon_opt_set_context_reg(R_028238_CB_TARGET_MASK, SI_TRACKED_CB_TARGET_MASK,
                                  cb_target_mask);
       if (sctx->gfx_level >= GFX8) {
@@ -868,10 +868,10 @@ static void si_emit_blend_color(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
-   radeon_begin(cs);
-   radeon_set_context_reg_seq(R_028414_CB_BLEND_RED, 4);
-   radeon_emit_array((uint32_t *)sctx->blend_color.color, 4);
-   radeon_end();
+   ac_cmdbuf_begin(&cs->current);
+   ac_cmdbuf_set_context_reg_seq(R_028414_CB_BLEND_RED, 4);
+   ac_cmdbuf_emit_array((uint32_t *)sctx->blend_color.color, 4);
+   ac_cmdbuf_end();
 }
 
 /*
@@ -902,13 +902,13 @@ static void si_emit_clip_state(struct si_context *sctx, unsigned index)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    if (sctx->gfx_level >= GFX12)
-      radeon_set_context_reg_seq(R_0282D0_PA_CL_UCP_0_X, 6 * 4);
+      ac_cmdbuf_set_context_reg_seq(R_0282D0_PA_CL_UCP_0_X, 6 * 4);
    else
-      radeon_set_context_reg_seq(R_0285BC_PA_CL_UCP_0_X, 6 * 4);
-   radeon_emit_array((uint32_t *)sctx->clip_state.ucp, 6 * 4);
-   radeon_end();
+      ac_cmdbuf_set_context_reg_seq(R_0285BC_PA_CL_UCP_0_X, 6 * 4);
+   ac_cmdbuf_emit_array((uint32_t *)sctx->clip_state.ucp, 6 * 4);
+   ac_cmdbuf_end();
 }
 
 static void si_emit_clip_regs(struct si_context *sctx, unsigned index)
@@ -952,25 +952,25 @@ static void si_emit_clip_regs(struct si_context *sctx, unsigned index)
    unsigned pa_cl_vs_out_cntl = pa_cl_cntl | vs->pa_cl_vs_out_cntl;
 
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_028810_PA_CL_CLIP_CNTL, SI_TRACKED_PA_CL_CLIP_CNTL,
                                 pa_cl_clip_cntl);
       gfx12_opt_set_context_reg(R_028818_PA_CL_VS_OUT_CNTL, SI_TRACKED_PA_CL_VS_OUT_CNTL,
                                 pa_cl_vs_out_cntl);
       gfx12_end_context_regs();
-      radeon_end(); /* don't track context rolls on GFX12 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_028810_PA_CL_CLIP_CNTL, SI_TRACKED_PA_CL_CLIP_CNTL,
                                 pa_cl_clip_cntl);
       gfx11_opt_set_context_reg(R_02881C_PA_CL_VS_OUT_CNTL, SI_TRACKED_PA_CL_VS_OUT_CNTL,
                                 pa_cl_vs_out_cntl);
       gfx11_end_packed_context_regs();
-      radeon_end(); /* don't track context rolls on GFX11 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_opt_set_context_reg(R_028810_PA_CL_CLIP_CNTL, SI_TRACKED_PA_CL_CLIP_CNTL,
                                  pa_cl_clip_cntl);
       radeon_opt_set_context_reg(R_02881C_PA_CL_VS_OUT_CNTL, SI_TRACKED_PA_CL_VS_OUT_CNTL,
@@ -1191,7 +1191,7 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
       pa_su_sc_mode_cntl |= state->pa_su_cull_bits;
 
    if (sctx->screen->info.gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_begin_context_regs();
       if (state->line_stipple_enable) {
          gfx12_opt_set_context_reg(R_028A0C_PA_SC_LINE_STIPPLE, SI_TRACKED_PA_SC_LINE_STIPPLE,
@@ -1239,9 +1239,9 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
                                    state->pa_su_poly_offset_frontback_offset[db_format_index]);
       }
       gfx12_end_context_regs();
-      radeon_end(); /* don't track context rolls on GFX12 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_0286D4_SPI_INTERP_CONTROL_0, SI_TRACKED_SPI_INTERP_CONTROL_0,
                                 state->spi_interp_control_0);
@@ -1284,9 +1284,9 @@ static void si_pm4_emit_rasterizer(struct si_context *sctx, unsigned index)
                                    state->pa_su_poly_offset_frontback_offset[db_format_index]);
       }
       gfx11_end_packed_context_regs();
-      radeon_end(); /* don't track context rolls on GFX11 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_opt_set_context_reg(R_0286D4_SPI_INTERP_CONTROL_0,
                                  SI_TRACKED_SPI_INTERP_CONTROL_0,
                                  state->spi_interp_control_0);
@@ -1450,25 +1450,25 @@ static void si_emit_stencil_ref(struct si_context *sctx, unsigned index)
    struct pipe_stencil_ref *ref = &sctx->stencil_ref.state;
 
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
-      radeon_set_context_reg(R_028088_DB_STENCIL_REF,
-                             S_028088_TESTVAL(ref->ref_value[0]) |
-                             S_028088_TESTVAL_BF(ref->ref_value[1]));
-      radeon_end();
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
+      ac_cmdbuf_set_context_reg(R_028088_DB_STENCIL_REF,
+                                S_028088_TESTVAL(ref->ref_value[0]) |
+                                S_028088_TESTVAL_BF(ref->ref_value[1]));
+      ac_cmdbuf_end();
    } else {
       struct si_dsa_stencil_ref_part *dsa = &sctx->stencil_ref.dsa_part;
 
-      radeon_begin(&sctx->gfx_cs);
-      radeon_set_context_reg_seq(R_028430_DB_STENCILREFMASK, 2);
-      radeon_emit(S_028430_STENCILTESTVAL(ref->ref_value[0]) |
-                  S_028430_STENCILMASK(dsa->valuemask[0]) |
-                  S_028430_STENCILWRITEMASK(dsa->writemask[0]) |
-                  S_028430_STENCILOPVAL(1));
-      radeon_emit(S_028434_STENCILTESTVAL_BF(ref->ref_value[1]) |
-                  S_028434_STENCILMASK_BF(dsa->valuemask[1]) |
-                  S_028434_STENCILWRITEMASK_BF(dsa->writemask[1]) |
-                  S_028434_STENCILOPVAL_BF(1));
-      radeon_end();
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
+      ac_cmdbuf_set_context_reg_seq(R_028430_DB_STENCILREFMASK, 2);
+      ac_cmdbuf_emit(S_028430_STENCILTESTVAL(ref->ref_value[0]) |
+                     S_028430_STENCILMASK(dsa->valuemask[0]) |
+                     S_028430_STENCILWRITEMASK(dsa->writemask[0]) |
+                     S_028430_STENCILOPVAL(1));
+      ac_cmdbuf_emit(S_028434_STENCILTESTVAL_BF(ref->ref_value[1]) |
+                     S_028434_STENCILMASK_BF(dsa->valuemask[1]) |
+                     S_028434_STENCILWRITEMASK_BF(dsa->writemask[1]) |
+                     S_028434_STENCILOPVAL_BF(1));
+      ac_cmdbuf_end();
    }
 }
 
@@ -1639,7 +1639,7 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
    assert(state && state != sctx->emitted.named.dsa);
 
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_02800C_DB_RENDER_OVERRIDE, SI_TRACKED_DB_RENDER_OVERRIDE,
                                 state->db_render_override);
@@ -1660,7 +1660,7 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
                                    state->db_depth_bounds_max);
       }
       gfx12_end_context_regs();
-      radeon_end(); /* don't track context rolls on GFX12 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
 
       if (state->alpha_func != PIPE_FUNC_ALWAYS && state->alpha_func != PIPE_FUNC_NEVER) {
          gfx12_opt_push_gfx_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_ALPHA_REF * 4,
@@ -1668,7 +1668,7 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
                                    state->spi_shader_user_data_ps_alpha_ref);
       }
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_028800_DB_DEPTH_CONTROL, SI_TRACKED_DB_DEPTH_CONTROL,
                                 state->db_depth_control);
@@ -1695,9 +1695,9 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
                                   state->spi_shader_user_data_ps_alpha_ref);
          }
       }
-      radeon_end(); /* don't track context rolls on GFX11 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_opt_set_context_reg(R_028800_DB_DEPTH_CONTROL, SI_TRACKED_DB_DEPTH_CONTROL,
                                  state->db_depth_control);
       if (state->stencil_enabled) {
@@ -1713,11 +1713,11 @@ static void si_pm4_emit_dsa(struct si_context *sctx, unsigned index)
       radeon_end_update_context_roll();
 
       if (state->alpha_func != PIPE_FUNC_ALWAYS && state->alpha_func != PIPE_FUNC_NEVER) {
-         radeon_begin(&sctx->gfx_cs);
+         ac_cmdbuf_begin(&sctx->gfx_cs.current);
          radeon_opt_set_sh_reg(R_00B030_SPI_SHADER_USER_DATA_PS_0 + SI_SGPR_ALPHA_REF * 4,
                                SI_TRACKED_SPI_SHADER_USER_DATA_PS__ALPHA_REF,
                                state->spi_shader_user_data_ps_alpha_ref);
-         radeon_end();
+         ac_cmdbuf_end();
       }
    }
 
@@ -1977,7 +1977,7 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
          S_028010_CENTROID_COMPUTATION_MODE(sctx->gfx_level >= GFX10_3 ? 1 : 0);
 
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_028000_DB_RENDER_CONTROL, SI_TRACKED_DB_RENDER_CONTROL,
                                 db_render_control);
@@ -1991,9 +1991,9 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
       gfx12_opt_set_context_reg(R_0283D0_PA_SC_VRS_OVERRIDE_CNTL,
                                 SI_TRACKED_DB_PA_SC_VRS_OVERRIDE_CNTL, vrs_override_cntl);
       gfx12_end_context_regs();
-      radeon_end(); /* don't track context rolls on GFX12 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_028000_DB_RENDER_CONTROL, SI_TRACKED_DB_RENDER_CONTROL,
                                 db_render_control);
@@ -2006,9 +2006,9 @@ static void si_emit_db_render_state(struct si_context *sctx, unsigned index)
       gfx11_opt_set_context_reg(R_0283D0_PA_SC_VRS_OVERRIDE_CNTL,
                                 SI_TRACKED_DB_PA_SC_VRS_OVERRIDE_CNTL, vrs_override_cntl);
       gfx11_end_packed_context_regs();
-      radeon_end(); /* don't track context rolls on GFX11 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       radeon_opt_set_context_reg2(R_028000_DB_RENDER_CONTROL, SI_TRACKED_DB_RENDER_CONTROL,
                                   db_render_control, db_count_control);
       radeon_opt_set_context_reg(R_028010_DB_RENDER_OVERRIDE2,
@@ -2829,7 +2829,7 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
    /* CB can't do MSAA resolve on gfx11. */
    assert(!is_msaa_resolve || sctx->gfx_level < GFX11);
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    /* Colorbuffers. */
    for (i = 0; i < nr_cbufs; i++) {
@@ -2842,20 +2842,20 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
       if (i == 0 &&
           sctx->screen->info.rbplus_allowed &&
           !sctx->queued.named.blend->cb_target_mask) {
-         radeon_set_context_reg(R_028C70_CB_COLOR0_INFO + i * 0x3C,
-                                (sctx->gfx_level >= GFX11 ?
-                                   S_028C70_FORMAT_GFX11(V_028C70_COLOR_32) :
-                                   S_028C70_FORMAT_GFX6(V_028C70_COLOR_32)) |
-                                S_028C70_NUMBER_TYPE(V_028C70_NUMBER_FLOAT));
+         ac_cmdbuf_set_context_reg(R_028C70_CB_COLOR0_INFO + i * 0x3C,
+                                   (sctx->gfx_level >= GFX11 ?
+                                      S_028C70_FORMAT_GFX11(V_028C70_COLOR_32) :
+                                         S_028C70_FORMAT_GFX6(V_028C70_COLOR_32)) |
+                                         S_028C70_NUMBER_TYPE(V_028C70_NUMBER_FLOAT));
          continue;
       }
 
       cb = (struct si_surface *)sctx->framebuffer.fb_cbufs[i];
       if (!cb) {
-         radeon_set_context_reg(R_028C70_CB_COLOR0_INFO + i * 0x3C,
-                                sctx->gfx_level >= GFX11 ?
-                                   S_028C70_FORMAT_GFX11(V_028C70_COLOR_INVALID) :
-                                   S_028C70_FORMAT_GFX6(V_028C70_COLOR_INVALID));
+         ac_cmdbuf_set_context_reg(R_028C70_CB_COLOR0_INFO + i * 0x3C,
+                                   sctx->gfx_level >= GFX11 ?
+                                      S_028C70_FORMAT_GFX11(V_028C70_COLOR_INVALID) :
+                                      S_028C70_FORMAT_GFX6(V_028C70_COLOR_INVALID));
          continue;
       }
 
@@ -2912,88 +2912,86 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
       }
 
       if (sctx->gfx_level >= GFX11) {
-         radeon_set_context_reg(R_028C60_CB_COLOR0_BASE + i * 0x3C, cb_surf.cb_color_base);
+         ac_cmdbuf_set_context_reg(R_028C60_CB_COLOR0_BASE + i * 0x3C, cb_surf.cb_color_base);
 
-         radeon_set_context_reg_seq(R_028C6C_CB_COLOR0_VIEW + i * 0x3C, 4);
-         radeon_emit(cb_surf.cb_color_view);                      /* CB_COLOR0_VIEW */
-         radeon_emit(cb_surf.cb_color_info);                          /* CB_COLOR0_INFO */
-         radeon_emit(cb_surf.cb_color_attrib);                    /* CB_COLOR0_ATTRIB */
-         radeon_emit(cb_surf.cb_dcc_control);                        /* CB_COLOR0_FDCC_CONTROL */
+         ac_cmdbuf_set_context_reg_seq(R_028C6C_CB_COLOR0_VIEW + i * 0x3C, 4);
+         ac_cmdbuf_emit(cb_surf.cb_color_view);             /* CB_COLOR0_VIEW */
+         ac_cmdbuf_emit(cb_surf.cb_color_info);             /* CB_COLOR0_INFO */
+         ac_cmdbuf_emit(cb_surf.cb_color_attrib);           /* CB_COLOR0_ATTRIB */
+         ac_cmdbuf_emit(cb_surf.cb_dcc_control);            /* CB_COLOR0_FDCC_CONTROL */
 
-         radeon_set_context_reg(R_028C94_CB_COLOR0_DCC_BASE + i * 0x3C, cb_surf.cb_dcc_base);
-         radeon_set_context_reg(R_028E40_CB_COLOR0_BASE_EXT + i * 4, cb_surf.cb_color_base >> 32);
-         radeon_set_context_reg(R_028EA0_CB_COLOR0_DCC_BASE_EXT + i * 4, cb_surf.cb_dcc_base >> 32);
-         radeon_set_context_reg(R_028EC0_CB_COLOR0_ATTRIB2 + i * 4, cb_surf.cb_color_attrib2);
-         radeon_set_context_reg(R_028EE0_CB_COLOR0_ATTRIB3 + i * 4, cb_surf.cb_color_attrib3);
+         ac_cmdbuf_set_context_reg(R_028C94_CB_COLOR0_DCC_BASE + i * 0x3C, cb_surf.cb_dcc_base);
+         ac_cmdbuf_set_context_reg(R_028E40_CB_COLOR0_BASE_EXT + i * 4, cb_surf.cb_color_base >> 32);
+         ac_cmdbuf_set_context_reg(R_028EA0_CB_COLOR0_DCC_BASE_EXT + i * 4, cb_surf.cb_dcc_base >> 32);
+         ac_cmdbuf_set_context_reg(R_028EC0_CB_COLOR0_ATTRIB2 + i * 4, cb_surf.cb_color_attrib2);
+         ac_cmdbuf_set_context_reg(R_028EE0_CB_COLOR0_ATTRIB3 + i * 4, cb_surf.cb_color_attrib3);
       } else if (sctx->gfx_level >= GFX10) {
-         radeon_set_context_reg_seq(R_028C60_CB_COLOR0_BASE + i * 0x3C, 14);
-         radeon_emit(cb_surf.cb_color_base);             /* CB_COLOR0_BASE */
-         radeon_emit(0);                         /* hole */
-         radeon_emit(0);                         /* hole */
-         radeon_emit(cb_surf.cb_color_view);         /* CB_COLOR0_VIEW */
-         radeon_emit(cb_surf.cb_color_info);             /* CB_COLOR0_INFO */
-         radeon_emit(cb_surf.cb_color_attrib);       /* CB_COLOR0_ATTRIB */
-         radeon_emit(cb_surf.cb_dcc_control);        /* CB_COLOR0_DCC_CONTROL */
-         radeon_emit(cb_surf.cb_color_cmask);            /* CB_COLOR0_CMASK */
-         radeon_emit(0);                         /* hole */
-         radeon_emit(cb_surf.cb_color_fmask);            /* CB_COLOR0_FMASK */
-         radeon_emit(0);                         /* hole */
-         radeon_emit(tex->color_clear_value[0]); /* CB_COLOR0_CLEAR_WORD0 */
-         radeon_emit(tex->color_clear_value[1]); /* CB_COLOR0_CLEAR_WORD1 */
-         radeon_emit(cb_surf.cb_dcc_base);               /* CB_COLOR0_DCC_BASE */
+         ac_cmdbuf_set_context_reg_seq(R_028C60_CB_COLOR0_BASE + i * 0x3C, 14);
+         ac_cmdbuf_emit(cb_surf.cb_color_base);             /* CB_COLOR0_BASE */
+         ac_cmdbuf_emit(0);                                 /* hole */
+         ac_cmdbuf_emit(0);                                 /* hole */
+         ac_cmdbuf_emit(cb_surf.cb_color_view);             /* CB_COLOR0_VIEW */
+         ac_cmdbuf_emit(cb_surf.cb_color_info);             /* CB_COLOR0_INFO */
+         ac_cmdbuf_emit(cb_surf.cb_color_attrib);           /* CB_COLOR0_ATTRIB */
+         ac_cmdbuf_emit(cb_surf.cb_dcc_control);            /* CB_COLOR0_DCC_CONTROL */
+         ac_cmdbuf_emit(cb_surf.cb_color_cmask);            /* CB_COLOR0_CMASK */
+         ac_cmdbuf_emit(0);                                 /* hole */
+         ac_cmdbuf_emit(cb_surf.cb_color_fmask);            /* CB_COLOR0_FMASK */
+         ac_cmdbuf_emit(0);                                 /* hole */
+         ac_cmdbuf_emit(tex->color_clear_value[0]);         /* CB_COLOR0_CLEAR_WORD0 */
+         ac_cmdbuf_emit(tex->color_clear_value[1]);         /* CB_COLOR0_CLEAR_WORD1 */
+         ac_cmdbuf_emit(cb_surf.cb_dcc_base);               /* CB_COLOR0_DCC_BASE */
 
-         radeon_set_context_reg(R_028E40_CB_COLOR0_BASE_EXT + i * 4, cb_surf.cb_color_base >> 32);
-         radeon_set_context_reg(R_028E60_CB_COLOR0_CMASK_BASE_EXT + i * 4,
-                                cb_surf.cb_color_cmask >> 32);
-         radeon_set_context_reg(R_028E80_CB_COLOR0_FMASK_BASE_EXT + i * 4,
-                                cb_surf.cb_color_fmask >> 32);
-         radeon_set_context_reg(R_028EA0_CB_COLOR0_DCC_BASE_EXT + i * 4, cb_surf.cb_dcc_base >> 32);
-         radeon_set_context_reg(R_028EC0_CB_COLOR0_ATTRIB2 + i * 4, cb_surf.cb_color_attrib2);
-         radeon_set_context_reg(R_028EE0_CB_COLOR0_ATTRIB3 + i * 4, cb_surf.cb_color_attrib3);
+         ac_cmdbuf_set_context_reg(R_028E40_CB_COLOR0_BASE_EXT + i * 4, cb_surf.cb_color_base >> 32);
+         ac_cmdbuf_set_context_reg(R_028E60_CB_COLOR0_CMASK_BASE_EXT + i * 4, cb_surf.cb_color_cmask >> 32);
+         ac_cmdbuf_set_context_reg(R_028E80_CB_COLOR0_FMASK_BASE_EXT + i * 4, cb_surf.cb_color_fmask >> 32);
+         ac_cmdbuf_set_context_reg(R_028EA0_CB_COLOR0_DCC_BASE_EXT + i * 4, cb_surf.cb_dcc_base >> 32);
+         ac_cmdbuf_set_context_reg(R_028EC0_CB_COLOR0_ATTRIB2 + i * 4, cb_surf.cb_color_attrib2);
+         ac_cmdbuf_set_context_reg(R_028EE0_CB_COLOR0_ATTRIB3 + i * 4, cb_surf.cb_color_attrib3);
       } else if (sctx->gfx_level == GFX9) {
-         radeon_set_context_reg_seq(R_028C60_CB_COLOR0_BASE + i * 0x3C, 15);
-         radeon_emit(cb_surf.cb_color_base);                            /* CB_COLOR0_BASE */
-         radeon_emit(S_028C64_BASE_256B(cb_surf.cb_color_base >> 32));  /* CB_COLOR0_BASE_EXT */
-         radeon_emit(cb_surf.cb_color_attrib2);                     /* CB_COLOR0_ATTRIB2 */
-         radeon_emit(cb_surf.cb_color_view);                        /* CB_COLOR0_VIEW */
-         radeon_emit(cb_surf.cb_color_info);                            /* CB_COLOR0_INFO */
-         radeon_emit(cb_surf.cb_color_attrib);                          /* CB_COLOR0_ATTRIB */
-         radeon_emit(cb_surf.cb_dcc_control);                       /* CB_COLOR0_DCC_CONTROL */
-         radeon_emit(cb_surf.cb_color_cmask);                           /* CB_COLOR0_CMASK */
-         radeon_emit(S_028C80_BASE_256B(cb_surf.cb_color_cmask >> 32)); /* CB_COLOR0_CMASK_BASE_EXT */
-         radeon_emit(cb_surf.cb_color_fmask);                           /* CB_COLOR0_FMASK */
-         radeon_emit(S_028C88_BASE_256B(cb_surf.cb_color_fmask >> 32)); /* CB_COLOR0_FMASK_BASE_EXT */
-         radeon_emit(tex->color_clear_value[0]);                /* CB_COLOR0_CLEAR_WORD0 */
-         radeon_emit(tex->color_clear_value[1]);                /* CB_COLOR0_CLEAR_WORD1 */
-         radeon_emit(cb_surf.cb_dcc_base);                              /* CB_COLOR0_DCC_BASE */
-         radeon_emit(S_028C98_BASE_256B(cb_surf.cb_dcc_base >> 32));    /* CB_COLOR0_DCC_BASE_EXT */
+         ac_cmdbuf_set_context_reg_seq(R_028C60_CB_COLOR0_BASE + i * 0x3C, 15);
+         ac_cmdbuf_emit(cb_surf.cb_color_base);                            /* CB_COLOR0_BASE */
+         ac_cmdbuf_emit(S_028C64_BASE_256B(cb_surf.cb_color_base >> 32));  /* CB_COLOR0_BASE_EXT */
+         ac_cmdbuf_emit(cb_surf.cb_color_attrib2);                         /* CB_COLOR0_ATTRIB2 */
+         ac_cmdbuf_emit(cb_surf.cb_color_view);                            /* CB_COLOR0_VIEW */
+         ac_cmdbuf_emit(cb_surf.cb_color_info);                            /* CB_COLOR0_INFO */
+         ac_cmdbuf_emit(cb_surf.cb_color_attrib);                          /* CB_COLOR0_ATTRIB */
+         ac_cmdbuf_emit(cb_surf.cb_dcc_control);                           /* CB_COLOR0_DCC_CONTROL */
+         ac_cmdbuf_emit(cb_surf.cb_color_cmask);                           /* CB_COLOR0_CMASK */
+         ac_cmdbuf_emit(S_028C80_BASE_256B(cb_surf.cb_color_cmask >> 32)); /* CB_COLOR0_CMASK_BASE_EXT */
+         ac_cmdbuf_emit(cb_surf.cb_color_fmask);                           /* CB_COLOR0_FMASK */
+         ac_cmdbuf_emit(S_028C88_BASE_256B(cb_surf.cb_color_fmask >> 32)); /* CB_COLOR0_FMASK_BASE_EXT */
+         ac_cmdbuf_emit(tex->color_clear_value[0]);                        /* CB_COLOR0_CLEAR_WORD0 */
+         ac_cmdbuf_emit(tex->color_clear_value[1]);                        /* CB_COLOR0_CLEAR_WORD1 */
+         ac_cmdbuf_emit(cb_surf.cb_dcc_base);                              /* CB_COLOR0_DCC_BASE */
+         ac_cmdbuf_emit(S_028C98_BASE_256B(cb_surf.cb_dcc_base >> 32));    /* CB_COLOR0_DCC_BASE_EXT */
 
-         radeon_set_context_reg(R_0287A0_CB_MRT0_EPITCH + i * 4, cb_surf.cb_mrt_epitch);
+         ac_cmdbuf_set_context_reg(R_0287A0_CB_MRT0_EPITCH + i * 4, cb_surf.cb_mrt_epitch);
       } else {
          /* GFX6-8 */
-         radeon_set_context_reg_seq(R_028C60_CB_COLOR0_BASE + i * 0x3C,
-                                    sctx->gfx_level >= GFX8 ? 14 : 13);
-         radeon_emit(cb_surf.cb_color_base);                              /* CB_COLOR0_BASE */
-         radeon_emit(cb_surf.cb_color_pitch);                             /* CB_COLOR0_PITCH */
-         radeon_emit(cb_surf.cb_color_slice);                             /* CB_COLOR0_SLICE */
-         radeon_emit(cb_surf.cb_color_view);                          /* CB_COLOR0_VIEW */
-         radeon_emit(cb_surf.cb_color_info);                              /* CB_COLOR0_INFO */
-         radeon_emit(cb_surf.cb_color_attrib);                            /* CB_COLOR0_ATTRIB */
-         radeon_emit(cb_surf.cb_dcc_control);                         /* CB_COLOR0_DCC_CONTROL */
-         radeon_emit(cb_surf.cb_color_cmask);                             /* CB_COLOR0_CMASK */
-         radeon_emit(tex->surface.u.legacy.color.cmask_slice_tile_max); /* CB_COLOR0_CMASK_SLICE */
-         radeon_emit(cb_surf.cb_color_fmask);                             /* CB_COLOR0_FMASK */
-         radeon_emit(cb_surf.cb_color_fmask_slice);                       /* CB_COLOR0_FMASK_SLICE */
-         radeon_emit(tex->color_clear_value[0]);                  /* CB_COLOR0_CLEAR_WORD0 */
-         radeon_emit(tex->color_clear_value[1]);                  /* CB_COLOR0_CLEAR_WORD1 */
+         ac_cmdbuf_set_context_reg_seq(R_028C60_CB_COLOR0_BASE + i * 0x3C,
+                                       sctx->gfx_level >= GFX8 ? 14 : 13);
+         ac_cmdbuf_emit(cb_surf.cb_color_base);                              /* CB_COLOR0_BASE */
+         ac_cmdbuf_emit(cb_surf.cb_color_pitch);                             /* CB_COLOR0_PITCH */
+         ac_cmdbuf_emit(cb_surf.cb_color_slice);                             /* CB_COLOR0_SLICE */
+         ac_cmdbuf_emit(cb_surf.cb_color_view);                              /* CB_COLOR0_VIEW */
+         ac_cmdbuf_emit(cb_surf.cb_color_info);                              /* CB_COLOR0_INFO */
+         ac_cmdbuf_emit(cb_surf.cb_color_attrib);                            /* CB_COLOR0_ATTRIB */
+         ac_cmdbuf_emit(cb_surf.cb_dcc_control);                             /* CB_COLOR0_DCC_CONTROL */
+         ac_cmdbuf_emit(cb_surf.cb_color_cmask);                             /* CB_COLOR0_CMASK */
+         ac_cmdbuf_emit(tex->surface.u.legacy.color.cmask_slice_tile_max);   /* CB_COLOR0_CMASK_SLICE */
+         ac_cmdbuf_emit(cb_surf.cb_color_fmask);                             /* CB_COLOR0_FMASK */
+         ac_cmdbuf_emit(cb_surf.cb_color_fmask_slice);                       /* CB_COLOR0_FMASK_SLICE */
+         ac_cmdbuf_emit(tex->color_clear_value[0]);                          /* CB_COLOR0_CLEAR_WORD0 */
+         ac_cmdbuf_emit(tex->color_clear_value[1]);                          /* CB_COLOR0_CLEAR_WORD1 */
 
          if (sctx->gfx_level >= GFX8) /* R_028C94_CB_COLOR0_DCC_BASE */
-            radeon_emit(cb_surf.cb_dcc_base);
+            ac_cmdbuf_emit(cb_surf.cb_dcc_base);
       }
    }
    for (; i < 8; i++)
       if (sctx->framebuffer.dirty_cbufs & (1 << i))
-         radeon_set_context_reg(R_028C70_CB_COLOR0_INFO + i * 0x3C, 0);
+         ac_cmdbuf_set_context_reg(R_028C70_CB_COLOR0_INFO + i * 0x3C, 0);
 
    /* ZS buffer. */
    if (state->zsbuf.texture && sctx->framebuffer.dirty_zsbuf) {
@@ -3018,96 +3016,96 @@ static void gfx6_emit_framebuffer_state(struct si_context *sctx, unsigned index)
       ac_set_mutable_ds_surface_fields(&sctx->screen->info, &mutable_ds_state, &ds);
 
       if (sctx->gfx_level >= GFX10) {
-         radeon_set_context_reg(R_028014_DB_HTILE_DATA_BASE, ds.u.gfx6.db_htile_data_base);
-         radeon_set_context_reg(R_02801C_DB_DEPTH_SIZE_XY, ds.db_depth_size);
+         ac_cmdbuf_set_context_reg(R_028014_DB_HTILE_DATA_BASE, ds.u.gfx6.db_htile_data_base);
+         ac_cmdbuf_set_context_reg(R_02801C_DB_DEPTH_SIZE_XY, ds.db_depth_size);
 
          if (sctx->gfx_level >= GFX11) {
-            radeon_set_context_reg_seq(R_028040_DB_Z_INFO, 6);
+            ac_cmdbuf_set_context_reg_seq(R_028040_DB_Z_INFO, 6);
          } else {
-            radeon_set_context_reg_seq(R_02803C_DB_DEPTH_INFO, 7);
-            radeon_emit(S_02803C_RESOURCE_LEVEL(1)); /* DB_DEPTH_INFO */
+            ac_cmdbuf_set_context_reg_seq(R_02803C_DB_DEPTH_INFO, 7);
+            ac_cmdbuf_emit(S_02803C_RESOURCE_LEVEL(1)); /* DB_DEPTH_INFO */
          }
-         radeon_emit(ds.db_z_info);                  /* DB_Z_INFO */
-         radeon_emit(ds.db_stencil_info);     /* DB_STENCIL_INFO */
-         radeon_emit(ds.db_depth_base);   /* DB_Z_READ_BASE */
-         radeon_emit(ds.db_stencil_base); /* DB_STENCIL_READ_BASE */
-         radeon_emit(ds.db_depth_base);   /* DB_Z_WRITE_BASE */
-         radeon_emit(ds.db_stencil_base); /* DB_STENCIL_WRITE_BASE */
+         ac_cmdbuf_emit(ds.db_z_info);       /* DB_Z_INFO */
+         ac_cmdbuf_emit(ds.db_stencil_info); /* DB_STENCIL_INFO */
+         ac_cmdbuf_emit(ds.db_depth_base);   /* DB_Z_READ_BASE */
+         ac_cmdbuf_emit(ds.db_stencil_base); /* DB_STENCIL_READ_BASE */
+         ac_cmdbuf_emit(ds.db_depth_base);   /* DB_Z_WRITE_BASE */
+         ac_cmdbuf_emit(ds.db_stencil_base); /* DB_STENCIL_WRITE_BASE */
 
-         radeon_set_context_reg_seq(R_028068_DB_Z_READ_BASE_HI, 5);
-         radeon_emit(ds.db_depth_base >> 32);      /* DB_Z_READ_BASE_HI */
-         radeon_emit(ds.db_stencil_base >> 32);    /* DB_STENCIL_READ_BASE_HI */
-         radeon_emit(ds.db_depth_base >> 32);      /* DB_Z_WRITE_BASE_HI */
-         radeon_emit(ds.db_stencil_base >> 32);    /* DB_STENCIL_WRITE_BASE_HI */
-         radeon_emit(ds.u.gfx6.db_htile_data_base >> 32); /* DB_HTILE_DATA_BASE_HI */
+         ac_cmdbuf_set_context_reg_seq(R_028068_DB_Z_READ_BASE_HI, 5);
+         ac_cmdbuf_emit(ds.db_depth_base >> 32);             /* DB_Z_READ_BASE_HI */
+         ac_cmdbuf_emit(ds.db_stencil_base >> 32);           /* DB_STENCIL_READ_BASE_HI */
+         ac_cmdbuf_emit(ds.db_depth_base >> 32);             /* DB_Z_WRITE_BASE_HI */
+         ac_cmdbuf_emit(ds.db_stencil_base >> 32);           /* DB_STENCIL_WRITE_BASE_HI */
+         ac_cmdbuf_emit(ds.u.gfx6.db_htile_data_base >> 32); /* DB_HTILE_DATA_BASE_HI */
       } else if (sctx->gfx_level == GFX9) {
-         radeon_set_context_reg_seq(R_028014_DB_HTILE_DATA_BASE, 3);
-         radeon_emit(ds.u.gfx6.db_htile_data_base); /* DB_HTILE_DATA_BASE */
-         radeon_emit(S_028018_BASE_HI(ds.u.gfx6.db_htile_data_base >> 32)); /* DB_HTILE_DATA_BASE_HI */
-         radeon_emit(ds.db_depth_size);                          /* DB_DEPTH_SIZE */
+         ac_cmdbuf_set_context_reg_seq(R_028014_DB_HTILE_DATA_BASE, 3);
+         ac_cmdbuf_emit(ds.u.gfx6.db_htile_data_base); /* DB_HTILE_DATA_BASE */
+         ac_cmdbuf_emit(S_028018_BASE_HI(ds.u.gfx6.db_htile_data_base >> 32)); /* DB_HTILE_DATA_BASE_HI */
+         ac_cmdbuf_emit(ds.db_depth_size);                          /* DB_DEPTH_SIZE */
 
-         radeon_set_context_reg_seq(R_028038_DB_Z_INFO, 10);
-         radeon_emit(ds.db_z_info);                                   /* DB_Z_INFO */
-         radeon_emit(ds.db_stencil_info);                             /* DB_STENCIL_INFO */
-         radeon_emit(ds.db_depth_base);                           /* DB_Z_READ_BASE */
-         radeon_emit(S_028044_BASE_HI(ds.db_depth_base >> 32));   /* DB_Z_READ_BASE_HI */
-         radeon_emit(ds.db_stencil_base);                         /* DB_STENCIL_READ_BASE */
-         radeon_emit(S_02804C_BASE_HI(ds.db_stencil_base >> 32)); /* DB_STENCIL_READ_BASE_HI */
-         radeon_emit(ds.db_depth_base);                           /* DB_Z_WRITE_BASE */
-         radeon_emit(S_028054_BASE_HI(ds.db_depth_base >> 32));   /* DB_Z_WRITE_BASE_HI */
-         radeon_emit(ds.db_stencil_base);                         /* DB_STENCIL_WRITE_BASE */
-         radeon_emit(S_02805C_BASE_HI(ds.db_stencil_base >> 32)); /* DB_STENCIL_WRITE_BASE_HI */
+         ac_cmdbuf_set_context_reg_seq(R_028038_DB_Z_INFO, 10);
+         ac_cmdbuf_emit(ds.db_z_info);                               /* DB_Z_INFO */
+         ac_cmdbuf_emit(ds.db_stencil_info);                         /* DB_STENCIL_INFO */
+         ac_cmdbuf_emit(ds.db_depth_base);                           /* DB_Z_READ_BASE */
+         ac_cmdbuf_emit(S_028044_BASE_HI(ds.db_depth_base >> 32));   /* DB_Z_READ_BASE_HI */
+         ac_cmdbuf_emit(ds.db_stencil_base);                         /* DB_STENCIL_READ_BASE */
+         ac_cmdbuf_emit(S_02804C_BASE_HI(ds.db_stencil_base >> 32)); /* DB_STENCIL_READ_BASE_HI */
+         ac_cmdbuf_emit(ds.db_depth_base);                           /* DB_Z_WRITE_BASE */
+         ac_cmdbuf_emit(S_028054_BASE_HI(ds.db_depth_base >> 32));   /* DB_Z_WRITE_BASE_HI */
+         ac_cmdbuf_emit(ds.db_stencil_base);                         /* DB_STENCIL_WRITE_BASE */
+         ac_cmdbuf_emit(S_02805C_BASE_HI(ds.db_stencil_base >> 32)); /* DB_STENCIL_WRITE_BASE_HI */
 
-         radeon_set_context_reg_seq(R_028068_DB_Z_INFO2, 2);
-         radeon_emit(ds.u.gfx6.db_z_info2);       /* DB_Z_INFO2 */
-         radeon_emit(ds.u.gfx6.db_stencil_info2); /* DB_STENCIL_INFO2 */
+         ac_cmdbuf_set_context_reg_seq(R_028068_DB_Z_INFO2, 2);
+         ac_cmdbuf_emit(ds.u.gfx6.db_z_info2);       /* DB_Z_INFO2 */
+         ac_cmdbuf_emit(ds.u.gfx6.db_stencil_info2); /* DB_STENCIL_INFO2 */
       } else {
          /* GFX6-GFX8 */
-         radeon_set_context_reg(R_028014_DB_HTILE_DATA_BASE, ds.u.gfx6.db_htile_data_base);
+         ac_cmdbuf_set_context_reg(R_028014_DB_HTILE_DATA_BASE, ds.u.gfx6.db_htile_data_base);
 
-         radeon_set_context_reg_seq(R_02803C_DB_DEPTH_INFO, 9);
-         radeon_emit(ds.u.gfx6.db_depth_info);   /* DB_DEPTH_INFO */
-         radeon_emit(ds.db_z_info);           /* DB_Z_INFO */
-         radeon_emit(ds.db_stencil_info);     /* DB_STENCIL_INFO */
-         radeon_emit(ds.db_depth_base);   /* DB_Z_READ_BASE */
-         radeon_emit(ds.db_stencil_base); /* DB_STENCIL_READ_BASE */
-         radeon_emit(ds.db_depth_base);   /* DB_Z_WRITE_BASE */
-         radeon_emit(ds.db_stencil_base); /* DB_STENCIL_WRITE_BASE */
-         radeon_emit(ds.db_depth_size);   /* DB_DEPTH_SIZE */
-         radeon_emit(ds.u.gfx6.db_depth_slice);  /* DB_DEPTH_SLICE */
+         ac_cmdbuf_set_context_reg_seq(R_02803C_DB_DEPTH_INFO, 9);
+         ac_cmdbuf_emit(ds.u.gfx6.db_depth_info);   /* DB_DEPTH_INFO */
+         ac_cmdbuf_emit(ds.db_z_info);              /* DB_Z_INFO */
+         ac_cmdbuf_emit(ds.db_stencil_info);        /* DB_STENCIL_INFO */
+         ac_cmdbuf_emit(ds.db_depth_base);          /* DB_Z_READ_BASE */
+         ac_cmdbuf_emit(ds.db_stencil_base);        /* DB_STENCIL_READ_BASE */
+         ac_cmdbuf_emit(ds.db_depth_base);          /* DB_Z_WRITE_BASE */
+         ac_cmdbuf_emit(ds.db_stencil_base);        /* DB_STENCIL_WRITE_BASE */
+         ac_cmdbuf_emit(ds.db_depth_size);          /* DB_DEPTH_SIZE */
+         ac_cmdbuf_emit(ds.u.gfx6.db_depth_slice);  /* DB_DEPTH_SLICE */
       }
 
-      radeon_set_context_reg_seq(R_028028_DB_STENCIL_CLEAR, 2);
-      radeon_emit(tex->stencil_clear_value[level]);    /* R_028028_DB_STENCIL_CLEAR */
-      radeon_emit(fui(tex->depth_clear_value[level])); /* R_02802C_DB_DEPTH_CLEAR */
+      ac_cmdbuf_set_context_reg_seq(R_028028_DB_STENCIL_CLEAR, 2);
+      ac_cmdbuf_emit(tex->stencil_clear_value[level]);    /* R_028028_DB_STENCIL_CLEAR */
+      ac_cmdbuf_emit(fui(tex->depth_clear_value[level])); /* R_02802C_DB_DEPTH_CLEAR */
 
-      radeon_set_context_reg(R_028008_DB_DEPTH_VIEW, ds.db_depth_view);
-      radeon_set_context_reg(R_028ABC_DB_HTILE_SURFACE, ds.u.gfx6.db_htile_surface);
+      ac_cmdbuf_set_context_reg(R_028008_DB_DEPTH_VIEW, ds.db_depth_view);
+      ac_cmdbuf_set_context_reg(R_028ABC_DB_HTILE_SURFACE, ds.u.gfx6.db_htile_surface);
    } else if (sctx->framebuffer.dirty_zsbuf) {
       if (sctx->gfx_level == GFX9)
-         radeon_set_context_reg_seq(R_028038_DB_Z_INFO, 2);
+         ac_cmdbuf_set_context_reg_seq(R_028038_DB_Z_INFO, 2);
       else
-         radeon_set_context_reg_seq(R_028040_DB_Z_INFO, 2);
+         ac_cmdbuf_set_context_reg_seq(R_028040_DB_Z_INFO, 2);
 
       /* Gfx11+: DB_Z_INFO.NUM_SAMPLES should match the framebuffer samples if no Z/S is bound.
        * It determines the sample count for VRS, primitive-ordered pixel shading, and occlusion
        * queries.
        */
-      radeon_emit(S_028040_FORMAT(V_028040_Z_INVALID) |       /* DB_Z_INFO */
-                  S_028040_NUM_SAMPLES(sctx->gfx_level >= GFX11 ? sctx->framebuffer.log_samples : 0));
-      radeon_emit(S_028044_FORMAT(V_028044_STENCIL_INVALID)); /* DB_STENCIL_INFO */
+      ac_cmdbuf_emit(S_028040_FORMAT(V_028040_Z_INVALID) |       /* DB_Z_INFO */
+                     S_028040_NUM_SAMPLES(sctx->gfx_level >= GFX11 ? sctx->framebuffer.log_samples : 0));
+      ac_cmdbuf_emit(S_028044_FORMAT(V_028044_STENCIL_INVALID)); /* DB_STENCIL_INFO */
    }
 
    /* Framebuffer dimensions. */
    /* PA_SC_WINDOW_SCISSOR_TL is set to 0,0 in gfx*_init_gfx_preamble_state */
-   radeon_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
-                          S_028208_BR_X(state->width) | S_028208_BR_Y(state->height));
+   ac_cmdbuf_set_context_reg(R_028208_PA_SC_WINDOW_SCISSOR_BR,
+                             S_028208_BR_X(state->width) | S_028208_BR_Y(state->height));
 
    if (sctx->screen->dpbb_allowed &&
        sctx->screen->pbb_context_states_per_bin > 1)
-      radeon_event_write(V_028A90_BREAK_BATCH);
+      ac_cmdbuf_event_write(V_028A90_BREAK_BATCH);
 
-   radeon_end();
+   ac_cmdbuf_end();
 
    si_update_display_dcc_dirty(sctx);
 
@@ -3129,7 +3127,7 @@ static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned 
    /* CB can't do MSAA resolve on gfx11. */
    assert(!is_msaa_resolve);
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    gfx11_begin_packed_context_regs();
 
    /* Colorbuffers. */
@@ -3254,9 +3252,9 @@ static void gfx11_dgpu_emit_framebuffer_state(struct si_context *sctx, unsigned 
 
    if (sctx->screen->dpbb_allowed &&
        sctx->screen->pbb_context_states_per_bin > 1)
-      radeon_event_write(V_028A90_BREAK_BATCH);
+      ac_cmdbuf_event_write(V_028A90_BREAK_BATCH);
 
-   radeon_end();
+   ac_cmdbuf_end();
 
    si_update_display_dcc_dirty(sctx);
 
@@ -3278,7 +3276,7 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
    /* CB can't do MSAA resolve. */
    assert(!is_msaa_resolve);
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    gfx12_begin_context_regs();
 
    /* Colorbuffers. */
@@ -3396,9 +3394,9 @@ static void gfx12_emit_framebuffer_state(struct si_context *sctx, unsigned index
 
    if (sctx->screen->dpbb_allowed &&
        sctx->screen->pbb_context_states_per_bin > 1)
-      radeon_event_write(V_028A90_BREAK_BATCH);
+      ac_cmdbuf_event_write(V_028A90_BREAK_BATCH);
 
-   radeon_end();
+   ac_cmdbuf_end();
 
    sctx->framebuffer.dirty_cbufs = 0;
    sctx->framebuffer.dirty_zsbuf = false;
@@ -3587,7 +3585,7 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
    }
 
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       gfx12_begin_context_regs();
       gfx12_opt_set_context_reg(R_028BDC_PA_SC_LINE_CNTL, SI_TRACKED_PA_SC_LINE_CNTL,
                                 sc_line_cntl);
@@ -3597,9 +3595,9 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
       gfx12_opt_set_context_reg(R_028A4C_PA_SC_MODE_CNTL_1, SI_TRACKED_PA_SC_MODE_CNTL_1,
                                 sc_mode_cntl_1);
       gfx12_end_context_regs();
-      radeon_end(); /* don't track context rolls on GFX12 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX12 */
    } else if (sctx->screen->info.has_set_context_pairs_packed) {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       gfx11_begin_packed_context_regs();
       gfx11_opt_set_context_reg(R_028BDC_PA_SC_LINE_CNTL, SI_TRACKED_PA_SC_LINE_CNTL,
                                 sc_line_cntl);
@@ -3609,9 +3607,9 @@ static void si_emit_msaa_config(struct si_context *sctx, unsigned index)
       gfx11_opt_set_context_reg(R_028A4C_PA_SC_MODE_CNTL_1, SI_TRACKED_PA_SC_MODE_CNTL_1,
                                 sc_mode_cntl_1);
       gfx11_end_packed_context_regs();
-      radeon_end(); /* don't track context rolls on GFX11 */
+      ac_cmdbuf_end(); /* don't track context rolls on GFX11 */
    } else {
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       radeon_opt_set_context_reg2(R_028BDC_PA_SC_LINE_CNTL, SI_TRACKED_PA_SC_LINE_CNTL,
                                   sc_line_cntl, sc_aa_config);
       radeon_opt_set_context_reg(R_028804_DB_EQAA, SI_TRACKED_DB_EQAA, db_eqaa);
@@ -4394,11 +4392,11 @@ static void si_emit_sample_mask(struct si_context *sctx, unsigned index)
    assert(mask == 0xffff || sctx->framebuffer.nr_samples > 1 ||
           (mask & 1 && sctx->blitter_running));
 
-   radeon_begin(cs);
-   radeon_set_context_reg_seq(R_028C38_PA_SC_AA_MASK_X0Y0_X1Y0, 2);
-   radeon_emit(mask | (mask << 16));
-   radeon_emit(mask | (mask << 16));
-   radeon_end();
+   ac_cmdbuf_begin(&cs->current);
+   ac_cmdbuf_set_context_reg_seq(R_028C38_PA_SC_AA_MASK_X0Y0_X1Y0, 2);
+   ac_cmdbuf_emit(mask | (mask << 16));
+   ac_cmdbuf_emit(mask | (mask << 16));
+   ac_cmdbuf_end();
 }
 
 static void si_delete_sampler_state(struct pipe_context *ctx, void *state)

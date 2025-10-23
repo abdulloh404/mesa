@@ -575,15 +575,15 @@ static void si_cp_dma_prefetch_inline(struct si_context *sctx, uint64_t address,
    }
 
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
-   radeon_begin(cs);
-   radeon_emit(PKT3(PKT3_DMA_DATA, 5, 0));
-   radeon_emit(header);
-   radeon_emit(address);       /* SRC_ADDR_LO [31:0] */
-   radeon_emit(address >> 32); /* SRC_ADDR_HI [31:0] */
-   radeon_emit(address);       /* DST_ADDR_LO [31:0] */
-   radeon_emit(address >> 32); /* DST_ADDR_HI [31:0] */
-   radeon_emit(command);
-   radeon_end();
+   ac_cmdbuf_begin(&cs->current);
+   ac_cmdbuf_emit(PKT3(PKT3_DMA_DATA, 5, 0));
+   ac_cmdbuf_emit(header);
+   ac_cmdbuf_emit(address);       /* SRC_ADDR_LO [31:0] */
+   ac_cmdbuf_emit(address >> 32); /* SRC_ADDR_HI [31:0] */
+   ac_cmdbuf_emit(address);       /* DST_ADDR_LO [31:0] */
+   ac_cmdbuf_emit(address >> 32); /* DST_ADDR_HI [31:0] */
+   ac_cmdbuf_emit(command);
+   ac_cmdbuf_end();
 }
 
 #if GFX_VER == 6 /* declare this function only once because it handles all chips. */
@@ -958,7 +958,7 @@ static void si_emit_rasterizer_prim_state(struct si_context *sctx)
 {
    struct radeon_cmdbuf *cs = &sctx->gfx_cs;
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    if (unlikely(si_is_line_stipple_enabled(sctx))) {
       /* For lines, reset the stipple pattern at each primitive. Otherwise,
@@ -995,7 +995,7 @@ static void si_emit_rasterizer_prim_state(struct si_context *sctx)
    if (GFX_VERSION == GFX9)
       radeon_end_update_context_roll();
    else
-      radeon_end();
+      ac_cmdbuf_end();
 }
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
@@ -1031,7 +1031,7 @@ static void si_emit_vs_state(struct si_context *sctx, unsigned index_size)
                                                MESA_SHADER_GEOMETRY);
       unsigned gs_copy_base = R_00B130_SPI_SHADER_USER_DATA_VS_0;
 
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       if (HAS_GS) {
          radeon_set_or_push_gfx_sh_reg(vs_base + SI_SGPR_VS_STATE_BITS * 4, vs_state);
 
@@ -1051,7 +1051,7 @@ static void si_emit_vs_state(struct si_context *sctx, unsigned index_size)
       } else {
          radeon_set_or_push_gfx_sh_reg(vs_base + SI_SGPR_VS_STATE_BITS * 4, NGG ? gs_state : vs_state);
       }
-      radeon_end();
+      ac_cmdbuf_end();
 
       sctx->last_vs_state = vs_state;
       if (HAS_GS || NGG)
@@ -1102,7 +1102,7 @@ static void si_emit_ia_multi_vgt_param(struct si_context *sctx,
       si_get_ia_multi_vgt_param<GFX_VERSION, HAS_TESS, HAS_GS, IS_DRAW_VERTEX_STATE>
          (sctx, indirect, prim, instance_count, primitive_restart, min_vertex_count);
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
    if (GFX_VERSION == GFX9) {
       /* Workaround for SpecviewPerf13 Catia hang on GFX9. */
       if (prim != sctx->last_prim)
@@ -1118,7 +1118,7 @@ static void si_emit_ia_multi_vgt_param(struct si_context *sctx,
       radeon_opt_set_context_reg(R_028AA8_IA_MULTI_VGT_PARAM,
                                  SI_TRACKED_IA_MULTI_VGT_PARAM, ia_multi_vgt_param);
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 template <amd_gfx_level GFX_VERSION, si_has_tess HAS_TESS, si_has_gs HAS_GS, si_has_ngg NGG,
@@ -1136,7 +1136,7 @@ static void si_emit_draw_registers(struct si_context *sctx,
          (sctx, indirect, prim, instance_count, primitive_restart, min_vertex_count);
    }
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    if (prim != sctx->last_prim) {
       unsigned vgt_prim = HAS_TESS ? V_008958_DI_PT_PATCH : si_conv_pipe_prim(prim);
@@ -1145,11 +1145,11 @@ static void si_emit_draw_registers(struct si_context *sctx,
          vgt_prim |= S_030908_NUM_INPUT_CP(sctx->patch_vertices);
 
       if (GFX_VERSION >= GFX10)
-         radeon_set_uconfig_reg(R_030908_VGT_PRIMITIVE_TYPE, vgt_prim);
+         ac_cmdbuf_set_uconfig_reg(R_030908_VGT_PRIMITIVE_TYPE, vgt_prim);
       else if (GFX_VERSION >= GFX7)
          radeon_set_uconfig_reg_idx(R_030908_VGT_PRIMITIVE_TYPE, 1, vgt_prim);
       else
-         radeon_set_config_reg(R_008958_VGT_PRIMITIVE_TYPE, vgt_prim);
+         ac_cmdbuf_set_config_reg(R_008958_VGT_PRIMITIVE_TYPE, vgt_prim);
 
       sctx->last_prim = prim;
    }
@@ -1161,17 +1161,17 @@ static void si_emit_draw_registers(struct si_context *sctx,
        */
       if (index_size) {
          if (primitive_restart != sctx->last_primitive_restart_en) {
-            radeon_set_uconfig_reg(R_03092C_GE_MULTI_PRIM_IB_RESET_EN,
-                                   S_03092C_RESET_EN(primitive_restart) |
-                                   /* This disables primitive restart for non-indexed draws.
-                                    * By keeping this set, we don't have to unset RESET_EN
-                                    * for non-indexed draws. */
-                                   S_03092C_DISABLE_FOR_AUTO_INDEX(1));
+            ac_cmdbuf_set_uconfig_reg(R_03092C_GE_MULTI_PRIM_IB_RESET_EN,
+                                      S_03092C_RESET_EN(primitive_restart) |
+                                      /* This disables primitive restart for non-indexed draws.
+                                       * By keeping this set, we don't have to unset RESET_EN
+                                       * for non-indexed draws. */
+                                      S_03092C_DISABLE_FOR_AUTO_INDEX(1));
             sctx->last_primitive_restart_en = primitive_restart;
          }
          if (si_prim_restart_index_changed<GFX_VERSION>(sctx, index_size, primitive_restart,
                                                         restart_index)) {
-            radeon_set_context_reg(R_02840C_VGT_MULTI_PRIM_IB_RESET_INDX, restart_index);
+            ac_cmdbuf_set_context_reg(R_02840C_VGT_MULTI_PRIM_IB_RESET_INDX, restart_index);
             sctx->last_restart_index = restart_index;
          }
       }
@@ -1184,24 +1184,26 @@ static void si_emit_draw_registers(struct si_context *sctx,
              * SQ_NON_EVENT(0) which is a NOP packet that adds a small delay and seems
              * to fix it reliably.
              */
-            radeon_event_write(V_028A90_SQ_NON_EVENT);
-            radeon_set_uconfig_reg(R_03092C_GE_MULTI_PRIM_IB_RESET_EN, primitive_restart);
+            ac_cmdbuf_event_write(V_028A90_SQ_NON_EVENT);
+            ac_cmdbuf_set_uconfig_reg(R_03092C_GE_MULTI_PRIM_IB_RESET_EN,
+                                      primitive_restart);
          } else if (GFX_VERSION >= GFX9) {
-            radeon_set_uconfig_reg(R_03092C_VGT_MULTI_PRIM_IB_RESET_EN, primitive_restart);
+            ac_cmdbuf_set_uconfig_reg(R_03092C_VGT_MULTI_PRIM_IB_RESET_EN,
+                                      primitive_restart);
          } else {
-            radeon_set_context_reg(R_028A94_VGT_MULTI_PRIM_IB_RESET_EN, primitive_restart);
+            ac_cmdbuf_set_context_reg(R_028A94_VGT_MULTI_PRIM_IB_RESET_EN, primitive_restart);
          }
          sctx->last_primitive_restart_en = primitive_restart;
       }
       if (si_prim_restart_index_changed<GFX_VERSION>(sctx, index_size, primitive_restart,
                                                      restart_index)) {
-         radeon_set_context_reg(R_02840C_VGT_MULTI_PRIM_IB_RESET_INDX, restart_index);
+         ac_cmdbuf_set_context_reg(R_02840C_VGT_MULTI_PRIM_IB_RESET_INDX, restart_index);
          sctx->last_restart_index = restart_index;
          if (GFX_VERSION == GFX9)
             sctx->context_roll = true;
       }
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static ALWAYS_INLINE void
@@ -1217,11 +1219,11 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
 
    /* If there is only one register, we can't use the packed SET packet. */
    if (reg_count == 1) {
-      radeon_begin(&sctx->gfx_cs);
-      radeon_emit(PKT3(PKT3_SET_SH_REG, 1, 0));
-      radeon_emit(reg_pairs[0].reg_offset[0]);
-      radeon_emit(reg_pairs[0].reg_value[0]);
-      radeon_end();
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
+      ac_cmdbuf_emit(PKT3(PKT3_SET_SH_REG, 1, 0));
+      ac_cmdbuf_emit(reg_pairs[0].reg_offset[0]);
+      ac_cmdbuf_emit(reg_pairs[0].reg_value[0]);
+      ac_cmdbuf_end();
       return;
    }
 
@@ -1229,10 +1231,10 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
                                        PKT3_SET_SH_REG_PAIRS_PACKED;
    unsigned padded_reg_count = align(reg_count, 2);
 
-   radeon_begin(&sctx->gfx_cs);
-   radeon_emit(PKT3(packet, (padded_reg_count / 2) * 3, 0) | PKT3_RESET_FILTER_CAM_S(1));
-   radeon_emit(padded_reg_count);
-   radeon_emit_array(reg_pairs, (reg_count / 2) * 3);
+   ac_cmdbuf_begin(&sctx->gfx_cs.current);
+   ac_cmdbuf_emit(PKT3(packet, (padded_reg_count / 2) * 3, 0) | PKT3_RESET_FILTER_CAM_S(1));
+   ac_cmdbuf_emit(padded_reg_count);
+   ac_cmdbuf_emit_array(reg_pairs, (reg_count / 2) * 3);
 
    if (reg_count % 2 == 1) {
       unsigned i = reg_count / 2;
@@ -1240,18 +1242,18 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
       /* Pad the packet by setting the first register again at the end because the register
        * count must be even and 2 consecutive offsets must not be equal.
        */
-      radeon_emit(reg_pairs[i].reg_offset[0] | ((uint32_t)reg_pairs[0].reg_offset[0] << 16));
-      radeon_emit(reg_pairs[i].reg_value[0]);
-      radeon_emit(reg_pairs[0].reg_value[0]);
+      ac_cmdbuf_emit(reg_pairs[i].reg_offset[0] | ((uint32_t)reg_pairs[0].reg_offset[0] << 16));
+      ac_cmdbuf_emit(reg_pairs[i].reg_value[0]);
+      ac_cmdbuf_emit(reg_pairs[0].reg_value[0]);
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 #define gfx12_emit_buffered_sh_regs_inline(num_regs, regs) do { \
    unsigned __reg_count = *(num_regs); \
    if (__reg_count) { \
-      radeon_emit(PKT3(PKT3_SET_SH_REG_PAIRS, __reg_count * 2 - 1, 0) | PKT3_RESET_FILTER_CAM_S(1)); \
-      radeon_emit_array(regs, __reg_count * 2); \
+      ac_cmdbuf_emit(PKT3(PKT3_SET_SH_REG_PAIRS, __reg_count * 2 - 1, 0) | PKT3_RESET_FILTER_CAM_S(1)); \
+      ac_cmdbuf_emit_array(regs, __reg_count * 2); \
       *(num_regs) = 0; \
    } \
 } while (0)
@@ -1261,10 +1263,10 @@ gfx11_emit_buffered_sh_regs_inline(struct si_context *sctx, unsigned *num_regs,
 void si_emit_buffered_compute_sh_regs(struct si_context *sctx)
 {
    if (sctx->gfx_level >= GFX12) {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       gfx12_emit_buffered_sh_regs_inline(&sctx->num_buffered_compute_sh_regs,
                                          sctx->gfx12.buffered_compute_sh_regs);
-      radeon_end();
+      ac_cmdbuf_end();
    } else {
       gfx11_emit_buffered_sh_regs_inline(sctx, &sctx->num_buffered_compute_sh_regs,
                                          sctx->gfx11.buffered_compute_sh_regs);
@@ -1296,9 +1298,9 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
    if (!IS_DRAW_VERTEX_STATE && indirect && indirect->count_from_stream_output) {
       struct si_streamout_target *t = (struct si_streamout_target *)indirect->count_from_stream_output;
 
-      radeon_begin(cs);
-      radeon_set_context_reg(R_028B30_VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE, t->stride);
-      radeon_end();
+      ac_cmdbuf_begin(&cs->current);
+      ac_cmdbuf_set_context_reg(R_028B30_VGT_STRMOUT_DRAW_OPAQUE_VERTEX_STRIDE, t->stride);
+      ac_cmdbuf_end();
 
       if (GFX_VERSION >= GFX9) {
          /* Use PKT3_LOAD_CONTEXT_REG_INDEX instead of si_cp_copy_data to support state shadowing. */
@@ -1321,7 +1323,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
    uint64_t index_va = 0;
    bool disable_instance_packing = false;
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    if (GFX_VERSION == GFX10_3) {
       /* Workaround for incorrect stats with adjacent primitive types
@@ -1364,8 +1366,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          if (GFX_VERSION >= GFX9) {
             radeon_set_uconfig_reg_idx(R_03090C_VGT_INDEX_TYPE, 2, index_type);
          } else {
-            radeon_emit(PKT3(PKT3_INDEX_TYPE, 0, 0));
-            radeon_emit(index_type);
+            ac_cmdbuf_emit(PKT3(PKT3_INDEX_TYPE, 0, 0));
+            ac_cmdbuf_emit(index_type);
          }
 
          sctx->last_index_size = index_size;
@@ -1378,7 +1380,7 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
        * They cause a hang on some chips, like Navi10-14.
        */
       if (!index_max_size) {
-         radeon_end();
+         ac_cmdbuf_end();
          return;
       }
 
@@ -1417,10 +1419,10 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          gfx12_emit_buffered_sh_regs_inline(&sctx->num_buffered_gfx_sh_regs,
                                             sctx->gfx12.buffered_gfx_sh_regs);
       } else if (HAS_SH_PAIRS_PACKED) {
-         radeon_end();
+         ac_cmdbuf_end();
          gfx11_emit_buffered_sh_regs_inline(sctx, &sctx->num_buffered_gfx_sh_regs,
                                             sctx->gfx11.buffered_gfx_sh_regs);
-         radeon_begin_again(cs);
+         ac_cmdbuf_begin_again(&cs->current);
       }
 
       /* Invalidate tracked draw constants because DrawIndirect overwrites them. */
@@ -1429,10 +1431,10 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
       BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg + 2); /* StartInstance */
       sctx->last_instance_count = SI_INSTANCE_COUNT_UNKNOWN;
 
-      radeon_emit(PKT3(PKT3_SET_BASE, 2, 0));
-      radeon_emit(1);
-      radeon_emit(indirect_va);
-      radeon_emit(indirect_va >> 32);
+      ac_cmdbuf_emit(PKT3(PKT3_SET_BASE, 2, 0));
+      ac_cmdbuf_emit(1);
+      ac_cmdbuf_emit(indirect_va);
+      ac_cmdbuf_emit(indirect_va >> 32);
 
       radeon_add_to_buffer_list(sctx, &sctx->gfx_cs, si_resource(indirect->buffer),
                                 RADEON_USAGE_READ | RADEON_PRIO_DRAW_INDIRECT);
@@ -1442,21 +1444,20 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
       assert(indirect->offset % 4 == 0);
 
       if (index_size) {
-         radeon_emit(PKT3(PKT3_INDEX_BASE, 1, 0));
-         radeon_emit(index_va);
-         radeon_emit(index_va >> 32);
+         ac_cmdbuf_emit(PKT3(PKT3_INDEX_BASE, 1, 0));
+         ac_cmdbuf_emit(index_va);
+         ac_cmdbuf_emit(index_va >> 32);
 
-         radeon_emit(PKT3(PKT3_INDEX_BUFFER_SIZE, 0, 0));
-         radeon_emit(index_max_size);
+         ac_cmdbuf_emit(PKT3(PKT3_INDEX_BUFFER_SIZE, 0, 0));
+         ac_cmdbuf_emit(index_max_size);
       }
 
       if (!sctx->screen->has_draw_indirect_multi) {
-         radeon_emit(PKT3(index_size ? PKT3_DRAW_INDEX_INDIRECT : PKT3_DRAW_INDIRECT, 3,
-                          render_cond_bit));
-         radeon_emit(indirect->offset);
-         radeon_emit((sh_base_reg + SI_SGPR_BASE_VERTEX * 4 - SI_SH_REG_OFFSET) >> 2);
-         radeon_emit((sh_base_reg + SI_SGPR_START_INSTANCE * 4 - SI_SH_REG_OFFSET) >> 2);
-         radeon_emit(di_src_sel);
+         ac_cmdbuf_emit(PKT3(index_size ? PKT3_DRAW_INDEX_INDIRECT : PKT3_DRAW_INDIRECT, 3, render_cond_bit));
+         ac_cmdbuf_emit(indirect->offset);
+         ac_cmdbuf_emit((sh_base_reg + SI_SGPR_BASE_VERTEX * 4 - SI_SH_REG_OFFSET) >> 2);
+         ac_cmdbuf_emit((sh_base_reg + SI_SGPR_START_INSTANCE * 4 - SI_SH_REG_OFFSET) >> 2);
+         ac_cmdbuf_emit(di_src_sel);
 
          radeon_emit_alt_hiz_logic();
       } else {
@@ -1471,27 +1472,27 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
             count_va = params_buf->gpu_address + indirect->indirect_draw_count_offset;
          }
 
-         radeon_emit(PKT3(index_size ? PKT3_DRAW_INDEX_INDIRECT_MULTI : PKT3_DRAW_INDIRECT_MULTI, 8,
-                          render_cond_bit));
-         radeon_emit(indirect->offset);
-         radeon_emit((sh_base_reg + SI_SGPR_BASE_VERTEX * 4 - SI_SH_REG_OFFSET) >> 2);
-         radeon_emit((sh_base_reg + SI_SGPR_START_INSTANCE * 4 - SI_SH_REG_OFFSET) >> 2);
-         radeon_emit(((sh_base_reg + SI_SGPR_DRAWID * 4 - SI_SH_REG_OFFSET) >> 2) |
-                     S_2C3_DRAW_INDEX_ENABLE(sctx->vs_uses_draw_id) |
-                     S_2C3_COUNT_INDIRECT_ENABLE(!!indirect->indirect_draw_count));
-         radeon_emit(indirect->draw_count);
-         radeon_emit(count_va);
-         radeon_emit(count_va >> 32);
-         radeon_emit(indirect->stride);
-         radeon_emit(di_src_sel);
+         ac_cmdbuf_emit(PKT3(index_size ? PKT3_DRAW_INDEX_INDIRECT_MULTI : PKT3_DRAW_INDIRECT_MULTI, 8,
+                             render_cond_bit));
+         ac_cmdbuf_emit(indirect->offset);
+         ac_cmdbuf_emit((sh_base_reg + SI_SGPR_BASE_VERTEX * 4 - SI_SH_REG_OFFSET) >> 2);
+         ac_cmdbuf_emit((sh_base_reg + SI_SGPR_START_INSTANCE * 4 - SI_SH_REG_OFFSET) >> 2);
+         ac_cmdbuf_emit(((sh_base_reg + SI_SGPR_DRAWID * 4 - SI_SH_REG_OFFSET) >> 2) |
+                        S_2C3_DRAW_INDEX_ENABLE(sctx->vs_uses_draw_id) |
+                        S_2C3_COUNT_INDIRECT_ENABLE(!!indirect->indirect_draw_count));
+         ac_cmdbuf_emit(indirect->draw_count);
+         ac_cmdbuf_emit(count_va);
+         ac_cmdbuf_emit(count_va >> 32);
+         ac_cmdbuf_emit(indirect->stride);
+         ac_cmdbuf_emit(di_src_sel);
 
          radeon_emit_alt_hiz_logic();
       }
    } else {
       if (sctx->last_instance_count == SI_INSTANCE_COUNT_UNKNOWN ||
           sctx->last_instance_count != instance_count) {
-         radeon_emit(PKT3(PKT3_NUM_INSTANCES, 0, 0));
-         radeon_emit(instance_count);
+         ac_cmdbuf_emit(PKT3(PKT3_NUM_INSTANCES, 0, 0));
+         ac_cmdbuf_emit(instance_count);
          sctx->last_instance_count = instance_count;
       }
 
@@ -1545,10 +1546,10 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          gfx12_emit_buffered_sh_regs_inline(&sctx->num_buffered_gfx_sh_regs,
                                             sctx->gfx12.buffered_gfx_sh_regs);
       } else if (HAS_SH_PAIRS_PACKED) {
-         radeon_end();
+         ac_cmdbuf_end();
          gfx11_emit_buffered_sh_regs_inline(sctx, &sctx->num_buffered_gfx_sh_regs,
                                             sctx->gfx11.buffered_gfx_sh_regs);
-         radeon_begin_again(cs);
+         ac_cmdbuf_begin_again(&cs->current);
       }
 
       /* Blit SGPRs must be set after gfx1X_emit_buffered_sh_regs_inline because they can
@@ -1561,8 +1562,9 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          BITSET_CLEAR(sctx->tracked_regs.reg_saved_mask, tracked_base_vertex_reg + 2); /* StartInstance */
 
          /* Blit VS doesn't use BASE_VERTEX, START_INSTANCE, and DRAWID. */
-         radeon_set_sh_reg_seq(sh_base_reg + SI_SGPR_VS_BLIT_DATA * 4, sctx->num_vs_blit_sgprs);
-         radeon_emit_array(sctx->vs_blit_sh_data, sctx->num_vs_blit_sgprs);
+         ac_cmdbuf_set_sh_reg_seq(sh_base_reg + SI_SGPR_VS_BLIT_DATA * 4,
+                                  sctx->num_vs_blit_sgprs);
+         ac_cmdbuf_emit_array(sctx->vs_blit_sh_data, sctx->num_vs_blit_sgprs);
       }
 
       /* Don't update draw_id in the following code if it doesn't increment. */
@@ -1594,17 +1596,18 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                   uint64_t va = index_va + (uint64_t)draws[i].start * index_size;
 
                   if (i > 0) {
-                     radeon_set_sh_reg_seq(sh_base_reg + SI_SGPR_BASE_VERTEX * 4, 2);
-                     radeon_emit(draws[i].index_bias);
-                     radeon_emit(drawid_base + i);
+                     ac_cmdbuf_set_sh_reg_seq(sh_base_reg + SI_SGPR_BASE_VERTEX * 4,
+                                              2);
+                     ac_cmdbuf_emit(draws[i].index_bias);
+                     ac_cmdbuf_emit(drawid_base + i);
                   }
 
-                  radeon_emit(PKT3(PKT3_DRAW_INDEX_2, 4, render_cond_bit));
-                  radeon_emit(index_max_size);
-                  radeon_emit(va);
-                  radeon_emit(va >> 32);
-                  radeon_emit(draws[i].count);
-                  radeon_emit(V_0287F0_DI_SRC_SEL_DMA); /* NOT_EOP disabled */
+                  ac_cmdbuf_emit(PKT3(PKT3_DRAW_INDEX_2, 4, render_cond_bit));
+                  ac_cmdbuf_emit(index_max_size);
+                  ac_cmdbuf_emit(va);
+                  ac_cmdbuf_emit(va >> 32);
+                  ac_cmdbuf_emit(draws[i].count);
+                  ac_cmdbuf_emit(V_0287F0_DI_SRC_SEL_DMA); /* NOT_EOP disabled */
 
                   radeon_emit_alt_hiz_logic();
                }
@@ -1618,14 +1621,15 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                   uint64_t va = index_va + (uint64_t)draws[i].start * index_size;
 
                   if (i > 0)
-                     radeon_set_sh_reg(sh_base_reg + SI_SGPR_DRAWID * 4, drawid_base + i);
+                     ac_cmdbuf_set_sh_reg(sh_base_reg + SI_SGPR_DRAWID * 4,
+                                          drawid_base + i);
 
-                  radeon_emit(PKT3(PKT3_DRAW_INDEX_2, 4, render_cond_bit));
-                  radeon_emit(index_max_size);
-                  radeon_emit(va);
-                  radeon_emit(va >> 32);
-                  radeon_emit(draws[i].count);
-                  radeon_emit(V_0287F0_DI_SRC_SEL_DMA); /* NOT_EOP disabled */
+                  ac_cmdbuf_emit(PKT3(PKT3_DRAW_INDEX_2, 4, render_cond_bit));
+                  ac_cmdbuf_emit(index_max_size);
+                  ac_cmdbuf_emit(va);
+                  ac_cmdbuf_emit(va >> 32);
+                  ac_cmdbuf_emit(draws[i].count);
+                  ac_cmdbuf_emit(V_0287F0_DI_SRC_SEL_DMA); /* NOT_EOP disabled */
 
                   radeon_emit_alt_hiz_logic();
                }
@@ -1640,14 +1644,15 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                   uint64_t va = index_va + (uint64_t)draws[i].start * index_size;
 
                   if (i > 0)
-                     radeon_set_sh_reg(sh_base_reg + SI_SGPR_BASE_VERTEX * 4, draws[i].index_bias);
+                     ac_cmdbuf_set_sh_reg(sh_base_reg + SI_SGPR_BASE_VERTEX * 4,
+                                          draws[i].index_bias);
 
-                  radeon_emit(PKT3(PKT3_DRAW_INDEX_2, 4, render_cond_bit));
-                  radeon_emit(index_max_size);
-                  radeon_emit(va);
-                  radeon_emit(va >> 32);
-                  radeon_emit(draws[i].count);
-                  radeon_emit(V_0287F0_DI_SRC_SEL_DMA); /* NOT_EOP disabled */
+                  ac_cmdbuf_emit(PKT3(PKT3_DRAW_INDEX_2, 4, render_cond_bit));
+                  ac_cmdbuf_emit(index_max_size);
+                  ac_cmdbuf_emit(va);
+                  ac_cmdbuf_emit(va >> 32);
+                  ac_cmdbuf_emit(draws[i].count);
+                  ac_cmdbuf_emit(V_0287F0_DI_SRC_SEL_DMA); /* NOT_EOP disabled */
 
                   radeon_emit_alt_hiz_logic();
                }
@@ -1669,14 +1674,14 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
                for (unsigned i = 0; i < num_draws; i++) {
                   uint64_t va = index_va + (uint64_t)draws[i].start * index_size;
 
-                  radeon_emit(PKT3(PKT3_DRAW_INDEX_2, 4, render_cond_bit));
-                  radeon_emit(index_max_size);
-                  radeon_emit(va);
-                  radeon_emit(va >> 32);
-                  radeon_emit(draws[i].count);
-                  radeon_emit(V_0287F0_DI_SRC_SEL_DMA |
-                              S_0287F0_NOT_EOP(GFX_VERSION >= GFX10 && GFX_VERSION < GFX12 &&
-                                               i < num_draws - 1));
+                  ac_cmdbuf_emit(PKT3(PKT3_DRAW_INDEX_2, 4, render_cond_bit));
+                  ac_cmdbuf_emit(index_max_size);
+                  ac_cmdbuf_emit(va);
+                  ac_cmdbuf_emit(va >> 32);
+                  ac_cmdbuf_emit(draws[i].count);
+                  ac_cmdbuf_emit(V_0287F0_DI_SRC_SEL_DMA |
+                                 S_0287F0_NOT_EOP(GFX_VERSION >= GFX10 && GFX_VERSION < GFX12 &&
+                                                  i < num_draws - 1));
 
                   radeon_emit_alt_hiz_logic();
                }
@@ -1688,26 +1693,27 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
             /* DrawTransformFeedback requires 3 SQ_NON_EVENTs after the packet. */
             assert(num_draws == 1);
 
-            radeon_emit(PKT3(PKT3_DRAW_INDEX_AUTO, 1, render_cond_bit));
-            radeon_emit(0);
-            radeon_emit(V_0287F0_DI_SRC_SEL_AUTO_INDEX | use_opaque);
+            ac_cmdbuf_emit(PKT3(PKT3_DRAW_INDEX_AUTO, 1, render_cond_bit));
+            ac_cmdbuf_emit(0);
+            ac_cmdbuf_emit(V_0287F0_DI_SRC_SEL_AUTO_INDEX | use_opaque);
 
             radeon_emit_alt_hiz_logic();
             for (unsigned i = 0; i < 3; i++)
-               radeon_event_write(V_028A90_SQ_NON_EVENT);
+               ac_cmdbuf_event_write(V_028A90_SQ_NON_EVENT);
          } else if (increment_draw_id) {
             for (unsigned i = 0; i < num_draws; i++) {
                if (i > 0) {
                   unsigned draw_id = drawid_base + i;
 
-                  radeon_set_sh_reg_seq(sh_base_reg + SI_SGPR_BASE_VERTEX * 4, 2);
-                  radeon_emit(draws[i].start);
-                  radeon_emit(draw_id);
+                  ac_cmdbuf_set_sh_reg_seq(sh_base_reg + SI_SGPR_BASE_VERTEX * 4,
+                                           2);
+                  ac_cmdbuf_emit(draws[i].start);
+                  ac_cmdbuf_emit(draw_id);
                }
 
-               radeon_emit(PKT3(PKT3_DRAW_INDEX_AUTO, 1, render_cond_bit));
-               radeon_emit(draws[i].count);
-               radeon_emit(V_0287F0_DI_SRC_SEL_AUTO_INDEX | use_opaque);
+               ac_cmdbuf_emit(PKT3(PKT3_DRAW_INDEX_AUTO, 1, render_cond_bit));
+               ac_cmdbuf_emit(draws[i].count);
+               ac_cmdbuf_emit(V_0287F0_DI_SRC_SEL_AUTO_INDEX | use_opaque);
 
                radeon_emit_alt_hiz_logic();
             }
@@ -1718,11 +1724,12 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
          } else {
             for (unsigned i = 0; i < num_draws; i++) {
                if (i > 0)
-                  radeon_set_sh_reg(sh_base_reg + SI_SGPR_BASE_VERTEX * 4, draws[i].start);
+                  ac_cmdbuf_set_sh_reg(sh_base_reg + SI_SGPR_BASE_VERTEX * 4,
+                                       draws[i].start);
 
-               radeon_emit(PKT3(PKT3_DRAW_INDEX_AUTO, 1, render_cond_bit));
-               radeon_emit(draws[i].count);
-               radeon_emit(V_0287F0_DI_SRC_SEL_AUTO_INDEX | use_opaque);
+               ac_cmdbuf_emit(PKT3(PKT3_DRAW_INDEX_AUTO, 1, render_cond_bit));
+               ac_cmdbuf_emit(draws[i].count);
+               ac_cmdbuf_emit(V_0287F0_DI_SRC_SEL_AUTO_INDEX | use_opaque);
 
                radeon_emit_alt_hiz_logic();
             }
@@ -1734,8 +1741,8 @@ static void si_emit_draw_packets(struct si_context *sctx, const struct pipe_draw
    }
 
    if (GFX_VERSION >= GFX9 && unlikely(sctx->sqtt_enabled))
-     radeon_event_write(V_028A90_THREAD_TRACE_MARKER);
-   radeon_end();
+     ac_cmdbuf_event_write(V_028A90_THREAD_TRACE_MARKER);
+   ac_cmdbuf_end();
 }
 
 /* Return false if not bound. */
@@ -1890,16 +1897,17 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
       unsigned i = 0;
 
       if (IS_DRAW_VERTEX_STATE) {
-         radeon_begin(&sctx->gfx_cs);
+         ac_cmdbuf_begin(&sctx->gfx_cs.current);
 
          if (count_in_user_sgprs) {
-            radeon_set_sh_reg_seq(sh_base + SI_SGPR_VS_VB_DESCRIPTOR_FIRST * 4, count_in_user_sgprs * 4);
+            ac_cmdbuf_set_sh_reg_seq(sh_base + SI_SGPR_VS_VB_DESCRIPTOR_FIRST * 4,
+                                     count_in_user_sgprs * 4);
 
             /* the first iteration always executes */
             do {
                unsigned velem_index = get_next_vertex_state_elem<POPCNT>(state, &partial_velem_mask);
 
-               radeon_emit_array(&vstate->descriptors[velem_index * 4], 4);
+               ac_cmdbuf_emit_array(&vstate->descriptors[velem_index * 4], 4);
             } while (++i < count_in_user_sgprs);
          }
 
@@ -1920,7 +1928,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
                i++;
             } while (partial_velem_mask);
          }
-         radeon_end();
+         ac_cmdbuf_end();
 
          if (vstate->b.input.vbuffer.buffer.resource != vstate->b.input.indexbuf) {
             radeon_add_to_buffer_list(sctx, &sctx->gfx_cs,
@@ -1932,9 +1940,9 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
          sctx->vertex_buffers_dirty = sctx->num_vertex_elements > 0;
       } else {
          if (count_in_user_sgprs) {
-            radeon_begin(&sctx->gfx_cs);
-            radeon_set_sh_reg_seq(sh_base + SI_SGPR_VS_VB_DESCRIPTOR_FIRST * 4,
-                                  count_in_user_sgprs * 4);
+            ac_cmdbuf_begin(&sctx->gfx_cs.current);
+            ac_cmdbuf_set_sh_reg_seq(sh_base + SI_SGPR_VS_VB_DESCRIPTOR_FIRST * 4,
+                                     count_in_user_sgprs * 4);
 
             /* the first iteration always executes */
             do {
@@ -1947,7 +1955,7 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
                si_set_vb_descriptor<GFX_VERSION>(velems, vb, i, desc);
             } while (++i < count_in_user_sgprs);
 
-            radeon_end();
+            ac_cmdbuf_end();
          }
 
          if (alloc_size) {
@@ -1962,9 +1970,9 @@ static bool si_upload_and_prefetch_VB_descriptors(struct si_context *sctx,
 
             unsigned vb_desc_ptr_offset =
                sh_base + get_vb_descriptor_sgpr_ptr_offset<GFX_VERSION, HAS_TESS, HAS_GS, NGG>();
-            radeon_begin(&sctx->gfx_cs);
+            ac_cmdbuf_begin(&sctx->gfx_cs.current);
             radeon_set_or_push_gfx_sh_reg(vb_desc_ptr_offset, vb_descriptors_address);
-            radeon_end();
+            ac_cmdbuf_end();
          }
 
          sctx->vertex_buffers_dirty = false;
@@ -2436,9 +2444,9 @@ static void si_draw(struct pipe_context *ctx,
    if (((GFX_VERSION == GFX7 && sctx->family == CHIP_HAWAII) ||
         (GFX_VERSION == GFX8 && (sctx->family == CHIP_TONGA || sctx->family == CHIP_FIJI))) &&
        si_get_strmout_en(sctx)) {
-      radeon_begin(&sctx->gfx_cs);
-      radeon_event_write(V_028A90_VGT_STREAMOUT_SYNC);
-      radeon_end();
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
+      ac_cmdbuf_event_write(V_028A90_VGT_STREAMOUT_SYNC);
+      ac_cmdbuf_end();
    }
 
    if (unlikely(GFX_VERSION < GFX12 && sctx->decompression_enabled)) {

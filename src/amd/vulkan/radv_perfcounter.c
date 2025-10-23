@@ -589,22 +589,15 @@ radv_pc_sample_block(struct radv_cmd_buffer *cmd_buffer, struct ac_pc_block *blo
 static void
 radv_pc_wait_idle(struct radv_cmd_buffer *cmd_buffer)
 {
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(cs->b);
+   ac_cmdbuf_event_write(V_028A90_CS_PARTIAL_FLUSH);
+   ac_cmdbuf_end();
 
-   radeon_event_write(V_028A90_CS_PARTIAL_FLUSH);
-
-   radeon_emit(PKT3(PKT3_ACQUIRE_MEM, 6, 0));
-   radeon_emit(0);          /* CP_COHER_CNTL */
-   radeon_emit(0xffffffff); /* CP_COHER_SIZE */
-   radeon_emit(0xffffff);   /* CP_COHER_SIZE_HI */
-   radeon_emit(0);          /* CP_COHER_BASE */
-   radeon_emit(0);          /* CP_COHER_BASE_HI */
-   radeon_emit(0x0000000A); /* POLL_INTERVAL */
-   radeon_emit(0);          /* GCR_CNTL */
-   radeon_end();
-
+   ac_emit_cp_acquire_mem(cs->b, pdev->info.gfx_level, cs->hw_ip, V_580_CP_PFP, 0);
    ac_emit_cp_pfp_sync_me(cs->b, false);
 }
 
@@ -684,8 +677,8 @@ radv_pc_begin_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_poo
 
    radv_pc_wait_idle(cmd_buffer);
    radv_perfcounter_emit_reset(cs, false);
-   radv_emit_inhibit_clockgating(device, cs, true);
-   radv_emit_spi_config_cntl(device, cs, true);
+   ac_emit_cp_inhibit_clockgating(cs->b, pdev->info.gfx_level, true);
+   ac_emit_cp_spi_config_cntl(cs->b, pdev->info.gfx_level, true);
    radv_perfcounter_emit_shaders(device, cs, 0x7f);
 
    for (unsigned pass = 0; pass < pool->num_passes; ++pass) {
@@ -751,8 +744,8 @@ radv_pc_end_query(struct radv_cmd_buffer *cmd_buffer, struct radv_pc_query_pool 
    radv_pc_wait_idle(cmd_buffer);
    radv_pc_stop_and_sample(cmd_buffer, pool, va, true);
    radv_perfcounter_emit_reset(cs, false);
-   radv_emit_spi_config_cntl(device, cs, false);
-   radv_emit_inhibit_clockgating(device, cs, false);
+   ac_emit_cp_spi_config_cntl(cs->b, pdev->info.gfx_level, false);
+   ac_emit_cp_inhibit_clockgating(cs->b, pdev->info.gfx_level, false);
 
    assert(cs->b->cdw <= cdw_max);
 }

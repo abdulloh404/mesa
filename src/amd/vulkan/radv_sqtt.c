@@ -60,7 +60,7 @@ radv_emit_sqtt_start(const struct radv_device *device, struct radv_cmd_stream *c
    ac_pm4_finalize(pm4);
 
    radeon_check_space(device->ws, cs->b, pm4->ndw);
-   radv_emit_pm4_commands(cs, pm4);
+   ac_pm4_emit_commands(cs->b, pm4);
 
    ac_pm4_free_state(pm4);
 }
@@ -80,7 +80,7 @@ radv_emit_sqtt_stop(const struct radv_device *device, struct radv_cmd_stream *cs
    ac_pm4_finalize(pm4);
 
    radeon_check_space(device->ws, cs->b, pm4->ndw);
-   radv_emit_pm4_commands(cs, pm4);
+   ac_pm4_emit_commands(cs->b, pm4);
 
    ac_pm4_clear_state(pm4, &pdev->info, false, is_compute_queue);
 
@@ -93,7 +93,7 @@ radv_emit_sqtt_stop(const struct radv_device *device, struct radv_cmd_stream *cs
    ac_pm4_finalize(pm4);
 
    radeon_check_space(device->ws, cs->b, pm4->ndw);
-   radv_emit_pm4_commands(cs, pm4);
+   ac_pm4_emit_commands(cs->b, pm4);
 
    ac_pm4_free_state(pm4);
 }
@@ -130,52 +130,6 @@ radv_emit_sqtt_userdata(const struct radv_cmd_buffer *cmd_buffer, const void *da
       dwords += count;
       num_dwords -= count;
    }
-}
-
-void
-radv_emit_spi_config_cntl(const struct radv_device *device, struct radv_cmd_stream *cs, bool enable)
-{
-   const struct radv_physical_device *pdev = radv_device_physical(device);
-
-   radeon_begin(cs);
-
-   if (pdev->info.gfx_level >= GFX12) {
-      radeon_set_uconfig_reg(R_031120_SPI_SQG_EVENT_CTL,
-                             S_031120_ENABLE_SQG_TOP_EVENTS(enable) | S_031120_ENABLE_SQG_BOP_EVENTS(enable));
-   } else if (pdev->info.gfx_level >= GFX9) {
-      uint32_t spi_config_cntl = S_031100_GPR_WRITE_PRIORITY(0x2c688) | S_031100_EXP_PRIORITY_ORDER(3) |
-                                 S_031100_ENABLE_SQG_TOP_EVENTS(enable) | S_031100_ENABLE_SQG_BOP_EVENTS(enable);
-
-      if (pdev->info.gfx_level >= GFX10)
-         spi_config_cntl |= S_031100_PS_PKR_PRIORITY_CNTL(3);
-
-      radeon_set_uconfig_reg(R_031100_SPI_CONFIG_CNTL, spi_config_cntl);
-   } else {
-      /* SPI_CONFIG_CNTL is a protected register on GFX6-GFX8. */
-      radeon_set_privileged_config_reg(R_009100_SPI_CONFIG_CNTL,
-                                       S_009100_ENABLE_SQG_TOP_EVENTS(enable) | S_009100_ENABLE_SQG_BOP_EVENTS(enable));
-   }
-
-   radeon_end();
-}
-
-void
-radv_emit_inhibit_clockgating(const struct radv_device *device, struct radv_cmd_stream *cs, bool inhibit)
-{
-   const struct radv_physical_device *pdev = radv_device_physical(device);
-
-   if (pdev->info.gfx_level >= GFX11)
-      return; /* not needed */
-
-   radeon_begin(cs);
-
-   if (pdev->info.gfx_level >= GFX10) {
-      radeon_set_uconfig_reg(R_037390_RLC_PERFMON_CLK_CNTL, S_037390_PERFMON_CLOCK_STATE(inhibit));
-   } else if (pdev->info.gfx_level >= GFX8) {
-      radeon_set_uconfig_reg(R_0372FC_RLC_PERFMON_CLK_CNTL, S_0372FC_PERFMON_CLOCK_STATE(inhibit));
-   }
-
-   radeon_end();
 }
 
 VkResult
@@ -539,10 +493,10 @@ radv_begin_sqtt(struct radv_queue *queue)
    radv_emit_wait_for_idle(device, &cs);
 
    /* Disable clock gating before starting SQTT. */
-   radv_emit_inhibit_clockgating(device, &cs, true);
+   ac_emit_cp_inhibit_clockgating(cs.b, pdev->info.gfx_level, true);
 
    /* Enable SQG events that collects thread trace data. */
-   radv_emit_spi_config_cntl(device, &cs, true);
+   ac_emit_cp_spi_config_cntl(cs.b, pdev->info.gfx_level, true);
 
    radv_perfcounter_emit_reset(&cs, true);
 
@@ -576,6 +530,7 @@ static bool
 radv_end_sqtt(struct radv_queue *queue)
 {
    struct radv_device *device = radv_queue_device(queue);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    enum radv_queue_family family = queue->state.qf;
    struct radeon_winsys *ws = device->ws;
    struct radv_cmd_stream cs;
@@ -628,10 +583,10 @@ radv_end_sqtt(struct radv_queue *queue)
    radv_perfcounter_emit_reset(&cs, true);
 
    /* Restore previous state by disabling SQG events. */
-   radv_emit_spi_config_cntl(device, &cs, false);
+   ac_emit_cp_spi_config_cntl(cs.b, pdev->info.gfx_level, false);
 
    /* Restore previous state by re-enabling clock gating. */
-   radv_emit_inhibit_clockgating(device, &cs, false);
+   ac_emit_cp_inhibit_clockgating(cs.b, pdev->info.gfx_level, false);
 
    result = ws->cs_finalize(cs.b);
    if (result != VK_SUCCESS) {

@@ -116,20 +116,20 @@ static unsigned get_reduced_barrier_flags(struct si_context *ctx)
 static void si_handle_common_barrier_events(struct si_context *ctx, struct radeon_cmdbuf *cs,
                                             unsigned flags)
 {
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    if (flags & SI_BARRIER_EVENT_PIPELINESTAT_START && ctx->pipeline_stats_enabled != 1) {
-      radeon_event_write(V_028A90_PIPELINESTAT_START);
+      ac_cmdbuf_event_write(V_028A90_PIPELINESTAT_START);
       ctx->pipeline_stats_enabled = 1;
    } else if (flags & SI_BARRIER_EVENT_PIPELINESTAT_STOP && ctx->pipeline_stats_enabled != 0) {
-      radeon_event_write(V_028A90_PIPELINESTAT_STOP);
+      ac_cmdbuf_event_write(V_028A90_PIPELINESTAT_STOP);
       ctx->pipeline_stats_enabled = 0;
    }
 
    if (flags & SI_BARRIER_EVENT_VGT_FLUSH)
-      radeon_event_write(V_028A90_VGT_FLUSH);
+      ac_cmdbuf_event_write(V_028A90_VGT_FLUSH);
 
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
@@ -191,15 +191,15 @@ static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
       }
 
       /* We must flush CMASK/FMASK/DCC separately if the main event only flushes CB_DATA. */
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       if (ctx->gfx_level < GFX12 && cb_db_event == V_028A90_FLUSH_AND_INV_CB_DATA_TS)
-         radeon_event_write(V_028A90_FLUSH_AND_INV_CB_META);
+         ac_cmdbuf_event_write(V_028A90_FLUSH_AND_INV_CB_META);
 
       /* We must flush HTILE separately if the main event only flushes DB_DATA. */
       if (ctx->gfx_level < GFX12 && cb_db_event == V_028A90_FLUSH_AND_INV_DB_DATA_TS)
-         radeon_event_write(V_028A90_FLUSH_AND_INV_DB_META);
+         ac_cmdbuf_event_write(V_028A90_FLUSH_AND_INV_DB_META);
 
-      radeon_end();
+      ac_cmdbuf_end();
 
       /* First flush CB/DB, then L1/L2. */
       gcr_cntl |= S_586_SEQ(V_586_SEQ_FORWARD);
@@ -254,7 +254,7 @@ static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
             si_sqtt_describe_barrier_start(ctx, &ctx->gfx_cs);
          }
 
-         si_cp_wait_mem(ctx, cs, va, ctx->wait_mem_number, 0xffffffff, WAIT_REG_MEM_EQUAL);
+         ac_emit_cp_wait_mem(&cs->current, va, ctx->wait_mem_number, 0xffffffff, WAIT_REG_MEM_EQUAL);
 
          if (unlikely(ctx->sqtt_enabled)) {
             si_sqtt_describe_barrier_end(ctx, &ctx->gfx_cs, flags);
@@ -264,16 +264,16 @@ static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
       /* The TS event above also makes sure that PS and CS are idle, so we have to do this only
        * if we are not flushing CB or DB.
        */
-      radeon_begin(cs);
+      ac_cmdbuf_begin(&cs->current);
       if (flags & SI_BARRIER_SYNC_PS)
-         radeon_event_write(V_028A90_PS_PARTIAL_FLUSH);
+         ac_cmdbuf_event_write(V_028A90_PS_PARTIAL_FLUSH);
       else if (flags & SI_BARRIER_SYNC_VS)
-         radeon_event_write(V_028A90_VS_PARTIAL_FLUSH);
+         ac_cmdbuf_event_write(V_028A90_VS_PARTIAL_FLUSH);
 
       if (flags & SI_BARRIER_SYNC_CS)
-         radeon_event_write(V_028A90_CS_PARTIAL_FLUSH);
+         ac_cmdbuf_event_write(V_028A90_CS_PARTIAL_FLUSH);
 
-      radeon_end();
+      ac_cmdbuf_end();
    }
 
    /* Ignore fields that only modify the behavior of other fields. */
@@ -281,7 +281,7 @@ static void gfx10_emit_barrier(struct si_context *ctx, struct radeon_cmdbuf *cs)
       si_cp_acquire_mem(ctx, cs, gcr_cntl,
                         flags & SI_BARRIER_PFP_SYNC_ME ? V_580_CP_PFP : V_580_CP_ME);
    } else if (flags & SI_BARRIER_PFP_SYNC_ME) {
-      si_cp_pfp_sync_me(cs);
+      ac_emit_cp_pfp_sync_me(&cs->current, false);
    }
 }
 
@@ -328,15 +328,15 @@ static void gfx6_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
          cp_coher_cntl |= S_0085F0_DB_ACTION_ENA(1) | S_0085F0_DB_DEST_BASE_ENA(1);
    }
 
-   radeon_begin(cs);
+   ac_cmdbuf_begin(&cs->current);
 
    /* Flush CMASK/FMASK/DCC. SURFACE_SYNC will wait for idle. */
    if (flags & SI_BARRIER_SYNC_AND_INV_CB)
-      radeon_event_write(V_028A90_FLUSH_AND_INV_CB_META);
+      ac_cmdbuf_event_write(V_028A90_FLUSH_AND_INV_CB_META);
 
    /* Flush HTILE. SURFACE_SYNC will wait for idle. */
    if (flags & (SI_BARRIER_SYNC_AND_INV_DB | SI_BARRIER_EVENT_FLUSH_AND_INV_DB_META))
-      radeon_event_write(V_028A90_FLUSH_AND_INV_DB_META);
+      ac_cmdbuf_event_write(V_028A90_FLUSH_AND_INV_DB_META);
 
    /* Wait for shader engines to go idle.
     * VS and PS waits are unnecessary if SURFACE_SYNC is going to wait
@@ -350,15 +350,15 @@ static void gfx6_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
     */
    if (sctx->gfx_level <= GFX8 || !flush_cb_db) {
       if (flags & SI_BARRIER_SYNC_PS)
-         radeon_event_write(V_028A90_PS_PARTIAL_FLUSH);
+         ac_cmdbuf_event_write(V_028A90_PS_PARTIAL_FLUSH);
       else if (flags & SI_BARRIER_SYNC_VS)
-         radeon_event_write(V_028A90_VS_PARTIAL_FLUSH);
+         ac_cmdbuf_event_write(V_028A90_VS_PARTIAL_FLUSH);
    }
 
    if (flags & SI_BARRIER_SYNC_CS)
-      radeon_event_write(V_028A90_CS_PARTIAL_FLUSH);
+      ac_cmdbuf_event_write(V_028A90_CS_PARTIAL_FLUSH);
 
-   radeon_end();
+   ac_cmdbuf_end();
 
    /* GFX9: Wait for idle if we're flushing CB or DB. ACQUIRE_MEM doesn't
     * wait for idle on GFX9. We have to use a TS event.
@@ -422,7 +422,7 @@ static void gfx6_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
          si_sqtt_describe_barrier_start(sctx, cs);
       }
 
-      si_cp_wait_mem(sctx, cs, va, sctx->wait_mem_number, 0xffffffff, WAIT_REG_MEM_EQUAL);
+      ac_emit_cp_wait_mem(&cs->current, va, sctx->wait_mem_number, 0xffffffff, WAIT_REG_MEM_EQUAL);
 
       if (unlikely(sctx->sqtt_enabled)) {
          si_sqtt_describe_barrier_end(sctx, cs, sctx->barrier_flags);
@@ -484,7 +484,7 @@ static void gfx6_emit_barrier(struct si_context *sctx, struct radeon_cmdbuf *cs)
        * to an index buffer.
        */
       if (flags & SI_BARRIER_PFP_SYNC_ME)
-         si_cp_pfp_sync_me(cs);
+         ac_emit_cp_pfp_sync_me(&cs->current, false);
    }
 }
 

@@ -60,11 +60,6 @@ void si_cp_acquire_mem(struct si_context *sctx, struct radeon_cmdbuf *cs, unsign
          sctx->context_roll = true;
 
       if (engine == V_580_CP_PFP)
-         si_cp_pfp_sync_me(cs);
+         ac_emit_cp_pfp_sync_me(&cs->current, false);
    }
-}
-
-void si_cp_pfp_sync_me(struct radeon_cmdbuf *cs)
-{
-   ac_emit_cp_pfp_sync_me(&cs->current, false);
 }

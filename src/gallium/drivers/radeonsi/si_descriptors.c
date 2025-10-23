@@ -2111,7 +2111,7 @@ void si_shader_change_notify(struct si_context *sctx)
          struct si_descriptors *descs = &sctx->descriptors[start]; \
          unsigned sh_offset = sh_reg_base + descs->shader_userdata_offset; \
          \
-         radeon_set_sh_reg_seq(sh_offset, count); \
+         ac_cmdbuf_set_sh_reg_seq(sh_offset, count); \
          for (int i = 0; i < count; i++) \
             radeon_emit_32bit_pointer(descs[i].gpu_address); \
       } \
@@ -2150,7 +2150,7 @@ static void si_emit_global_shader_pointers(struct si_context *sctx, struct si_de
 {
    assert(sctx->gfx_level < GFX12 && !sctx->screen->info.has_set_sh_pairs_packed);
 
-   radeon_begin(&sctx->gfx_cs);
+   ac_cmdbuf_begin(&sctx->gfx_cs.current);
 
    if (sctx->gfx_level >= GFX11) {
       radeon_emit_one_32bit_pointer(descs, R_00B030_SPI_SHADER_USER_DATA_PS_0);
@@ -2179,7 +2179,7 @@ static void si_emit_global_shader_pointers(struct si_context *sctx, struct si_de
       radeon_emit_one_32bit_pointer(descs, R_00B430_SPI_SHADER_USER_DATA_HS_0);
       radeon_emit_one_32bit_pointer(descs, R_00B530_SPI_SHADER_USER_DATA_LS_0);
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 static void gfx11_push_global_shader_pointers(struct si_context *sctx, struct si_descriptors *descs)
@@ -2291,7 +2291,7 @@ static void si_emit_graphics_shader_pointers(struct si_context *sctx, unsigned i
          sctx->graphics_bindless_pointer_dirty = false;
       }
    } else {
-      radeon_begin(&sctx->gfx_cs);
+      ac_cmdbuf_begin(&sctx->gfx_cs.current);
       si_emit_consecutive_shader_pointers(sctx, SI_DESCS_SHADER_MASK(VERTEX),
                                           sh_base[MESA_SHADER_VERTEX], gfx);
       si_emit_consecutive_shader_pointers(sctx, SI_DESCS_SHADER_MASK(TESS_EVAL),
@@ -2305,14 +2305,14 @@ static void si_emit_graphics_shader_pointers(struct si_context *sctx, unsigned i
 
       if (sctx->gs_attribute_ring_pointer_dirty) {
          assert(sctx->gfx_level >= GFX11);
-         radeon_set_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 +
-                           GFX9_SGPR_ATTRIBUTE_RING_ADDR * 4,
-                           sctx->ws->cs_is_secure(&sctx->gfx_cs) ?
-                              sctx->screen->attribute_pos_prim_ring_tmz->gpu_address:
-                              sctx->screen->attribute_pos_prim_ring->gpu_address);
+         ac_cmdbuf_set_sh_reg(R_00B230_SPI_SHADER_USER_DATA_GS_0 +
+                              GFX9_SGPR_ATTRIBUTE_RING_ADDR * 4,
+                              sctx->ws->cs_is_secure(&sctx->gfx_cs) ?
+                                 sctx->screen->attribute_pos_prim_ring_tmz->gpu_address :
+                                 sctx->screen->attribute_pos_prim_ring->gpu_address);
          sctx->gs_attribute_ring_pointer_dirty = false;
       }
-      radeon_end();
+      ac_cmdbuf_end();
 
       if (sctx->graphics_internal_bindings_pointer_dirty) {
          si_emit_global_shader_pointers(sctx, &sctx->descriptors[SI_DESCS_INTERNAL]);
@@ -2351,7 +2351,7 @@ void si_emit_compute_shader_pointers(struct si_context *sctx)
 
    si_upload_bindless_descriptors(sctx);
 
-   radeon_begin(&sctx->gfx_cs);
+   ac_cmdbuf_begin(&sctx->gfx_cs.current);
 
    /* Set shader pointers. */
    if (sctx->gfx_level >= GFX12) {
@@ -2414,12 +2414,11 @@ void si_emit_compute_shader_pointers(struct si_context *sctx)
    if (num_shaderbufs && sctx->compute_shaderbuf_sgprs_dirty) {
       struct si_descriptors *desc = si_const_and_shader_buffer_descriptors(sctx, MESA_SHADER_COMPUTE);
 
-      radeon_set_sh_reg_seq(R_00B900_COMPUTE_USER_DATA_0 +
-                            shader->cs_shaderbufs_sgpr_index * 4,
-                            num_shaderbufs * 4);
+      ac_cmdbuf_set_sh_reg_seq(R_00B900_COMPUTE_USER_DATA_0 + shader->cs_shaderbufs_sgpr_index * 4,
+                               num_shaderbufs * 4);
 
       for (unsigned i = 0; i < num_shaderbufs; i++)
-         radeon_emit_array(&desc->list[si_get_shaderbuf_slot(i) * 4], 4);
+         ac_cmdbuf_emit_array(&desc->list[si_get_shaderbuf_slot(i) * 4], 4);
 
       sctx->compute_shaderbuf_sgprs_dirty = false;
    }
@@ -2429,9 +2428,8 @@ void si_emit_compute_shader_pointers(struct si_context *sctx)
    if (num_images && sctx->compute_image_sgprs_dirty) {
       struct si_descriptors *desc = si_sampler_and_image_descriptors(sctx, MESA_SHADER_COMPUTE);
 
-      radeon_set_sh_reg_seq(R_00B900_COMPUTE_USER_DATA_0 +
-                            shader->cs_images_sgpr_index * 4,
-                            shader->cs_images_num_sgprs);
+      ac_cmdbuf_set_sh_reg_seq(R_00B900_COMPUTE_USER_DATA_0 + shader->cs_images_sgpr_index * 4,
+                               shader->cs_images_num_sgprs);
 
       for (unsigned i = 0; i < num_images; i++) {
          unsigned desc_offset = si_get_image_slot(i) * 8;
@@ -2441,12 +2439,12 @@ void si_emit_compute_shader_pointers(struct si_context *sctx)
          if (shader->info.base.image_buffers & BITFIELD_BIT(i))
             num_sgprs = 4;
 
-         radeon_emit_array(&desc->list[desc_offset], num_sgprs);
+         ac_cmdbuf_emit_array(&desc->list[desc_offset], num_sgprs);
       }
 
       sctx->compute_image_sgprs_dirty = false;
    }
-   radeon_end();
+   ac_cmdbuf_end();
 }
 
 /* BINDLESS */

@@ -21,6 +21,16 @@ extern "C" {
 struct ac_cmdbuf;
 struct radeon_info;
 
+enum ac_cp_indirect_buffer_flags {
+   AC_CP_INDIRECT_BUFFER_CHAIN = 1u << 0,
+   AC_CP_INDIRECT_BUFFER_VALID = 1u << 1,
+};
+
+void
+ac_emit_cp_indirect_buffer(struct ac_cmdbuf *cs, uint64_t va, uint32_t cdw,
+                           enum ac_cp_indirect_buffer_flags flags,
+                           bool predicate);
+
 void
 ac_emit_cp_cond_exec(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
                      uint64_t va, uint32_t count);
@@ -90,6 +100,13 @@ ac_emit_cp_acquire_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
                        uint32_t gcr_cntl);
 
 void
+ac_emit_cp_release_mem(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
+                       enum amd_ip_type ip_type, uint32_t event,
+                       uint32_t event_flags, uint32_t dst_sel,
+                       uint32_t int_sel, uint32_t data_sel, uint64_t va,
+                       uint32_t new_fence, uint64_t eop_bug_va);
+
+void
 ac_emit_cp_atomic_mem(struct ac_cmdbuf *cs, uint32_t atomic_op,
                       uint32_t atomic_cmd, uint64_t va, uint64_t data,
                       uint64_t compare_data);
@@ -101,6 +118,14 @@ void
 ac_emit_cp_load_context_reg_index(struct ac_cmdbuf *cs, uint32_t reg,
                                   uint32_t reg_count, uint64_t va,
                                   bool predicate);
+
+void
+ac_emit_cp_inhibit_clockgating(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
+                               bool inhibit);
+
+void
+ac_emit_cp_spi_config_cntl(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
+                           bool enable);
 
 #ifdef __cplusplus
 }
