@@ -18,6 +18,8 @@ struct cuda_pipe_loader_device {
 };
 
 extern struct cuda_symbol_table {
+   PFN_cuArray3DCreate_v3020 cuArray3DCreate_v2;
+   PFN_cuArrayDestroy_v2000 cuArrayDestroy;
    PFN_cuCtxCreate_v3020 cuCtxCreate_v2;
    PFN_cuCtxDestroy_v4000 cuCtxDestroy_v2;
    PFN_cuCtxSetCurrent_v4000 cuCtxSetCurrent;
@@ -44,6 +46,8 @@ extern struct cuda_symbol_table {
    PFN_cuMemAlloc_v3020 cuMemAlloc_v2;
    PFN_cuMemAllocHost_v3020 cuMemAllocHost_v2;
    PFN_cuMemcpy_v4000 cuMemcpy;
+   PFN_cuMemcpy3D_v3020 cuMemcpy3D_v2;
+   PFN_cuMemcpy3DAsync_v3020 cuMemcpy3DAsync_v2;
    PFN_cuMemcpyAsync_v4000 cuMemcpyAsync;
    PFN_cuMemcpyDtoHAsync_v3020 cuMemcpyDtoHAsync_v2;
    PFN_cuMemcpyHtoD_v3020 cuMemcpyHtoD_v2;
@@ -53,10 +57,16 @@ extern struct cuda_symbol_table {
    PFN_cuMemsetD16Async_v3020 cuMemsetD16Async;
    PFN_cuMemsetD32Async_v3020 cuMemsetD32Async;
    PFN_cuModuleGetFunction_v2000 cuModuleGetFunction;
+   PFN_cuModuleGetTexRef_v2000 cuModuleGetTexRef;
+   PFN_cuModuleGetSurfRef_v3000 cuModuleGetSurfRef;
    PFN_cuModuleLoadDataEx_v2010 cuModuleLoadDataEx;
    PFN_cuModuleUnload_v2000 cuModuleUnload;
    PFN_cuStreamDestroy_v4000 cuStreamDestroy_v2;
    PFN_cuStreamSynchronize_v2000 cuStreamSynchronize;
+   PFN_cuSurfRefSetArray_v3000 cuSurfRefSetArray;
+   PFN_cuTexRefSetAddress_v3020 cuTexRefSetAddress_v2;
+   PFN_cuTexRefSetArray_v2000 cuTexRefSetArray;
+   PFN_cuTexRefSetFormat_v2000 cuTexRefSetFormat;
 #if CUDA_VERSION >= 11040
    PFN_cuDeviceGetUuid_v11040 cuDeviceGetUuid_v2;
 #endif

@@ -274,6 +274,34 @@ impl NirToPtxState<'_> {
             assert!(!func.impl_.is_null());
             assert!(func.is_entrypoint);
 
+            for var in self
+                .nir
+                .iter_variables()
+                .filter(|var| unsafe { *var.type_ }.base_type() == GLSL_TYPE_TEXTURE)
+            {
+                let binding = var.data.binding;
+                self.lines.push(format!(".global .texref tex{binding};"))
+            }
+
+            for var in self
+                .nir
+                .iter_variables()
+                .filter(|var| unsafe { *var.type_ }.base_type() == GLSL_TYPE_SAMPLER)
+            {
+                let binding = var.data.binding;
+                self.lines
+                    .push(format!(".global .samplerref sampler{binding};"))
+            }
+
+            for var in self
+                .nir
+                .iter_variables()
+                .filter(|var| unsafe { *var.type_ }.base_type() == GLSL_TYPE_IMAGE)
+            {
+                let binding = var.data.binding;
+                self.lines.push(format!(".global .surfref surf{binding};"))
+            }
+
             self.lines.push(format!(
                 ".entry {}(",
                 unsafe { CStr::from_ptr(func.name) }.to_str()?
@@ -297,6 +325,9 @@ impl NirToPtxState<'_> {
                 if unsafe { glsl_type_is_vector_or_scalar(var.type_) } {
                     vec = unsafe { *var.type_ }.vector_elements.into();
                     bit_size = (byte_size / u32::from(vec)) * 8;
+                } else if unsafe { *var.type_ }.base_type() == GLSL_TYPE_TEXTURE {
+                    bit_size = 64;
+                    vec = 1;
                 } else {
                     // If we have anything we don't parse properly, just emit a byte array.
                     bit_size = 8;
@@ -1108,6 +1139,25 @@ impl NirToPtxState<'_> {
                     "\tmatch.all.sync.b{bit_size} _|%r{index}, %r{value}, 0xffffffff;"
                 ));
             }
+
+            // images
+            nir_intrinsic_image_size => {
+
+                for comp in 0..intrin.def.num_components {
+                    let query = match comp {
+                        0 => "width",
+                        1 => "height",
+                        2 => "depth",
+                        _ => unreachable!("unknown tex query"),
+                    };
+
+                    let dest = def_string(&intrin.def, comp);
+                    let surf = intrin.get_src(0).as_uint().unwrap();
+                    self.block
+                        .push(format!("\tsuq.{query}.b32 {dest}, [surf{surf}];"));
+                }
+            }
+
             _ => unreachable!("Unknown intrinsic {}", info.name()),
         }
     }
@@ -1129,6 +1179,59 @@ impl NirToPtxState<'_> {
                 ]);
             }
             _ => unreachable!("Unsupported jump instruction: {}", jump.type_),
+        }
+    }
+
+    fn parse_tex(&mut self, tex: &nir_tex_instr) {
+        let tex_idx = tex.texture_index;
+        let index = tex.def.index;
+        self.create_dest_var(&tex.def);
+
+        let mut coords = 0;
+        for src in tex.srcs_as_slice() {
+            match src.src_type {
+                nir_tex_src_coord => {
+                    coords = src.src.as_def().index;
+                },
+                nir_tex_src_lod => {
+                    assert_eq!(src.src.as_uint(), Some(0));
+                },
+                _ => unreachable!("unknown tex src type {}", src.src_type),
+            }
+        }
+
+        match tex.op {
+            nir_texop_txl => {
+                let sampler_idx = tex.sampler_index;
+                let geom = match tex.sampler_dim {
+                    GLSL_SAMPLER_DIM_1D => "1d",
+                    _ => unreachable!("unkown sampler dimension"),
+                };
+
+                let dtype = match tex.dest_type {
+                    nir_type_float32 => "f32",
+                    _ => unreachable!("unknown dest type"),
+                };
+
+                // TODO: are coords always f32?
+                self.block.push(format!(
+                    "\ttex.{geom}.v4.{dtype}.f32 %r{index}, [tex{tex_idx}, sampler{sampler_idx}, {{%r{coords}}}];"
+                ));
+            }
+            nir_texop_txs => {
+                for comp in 0..tex.def.num_components {
+                    let query = match comp {
+                        0 => "width",
+                        1 => "height",
+                        2 => "depth",
+                        _ => unreachable!("unknown tex query"),
+                    };
+                    let dest = def_string(&tex.def, comp);
+                    self.block
+                        .push(format!("\ttxq.{query}.b32 {dest}, [tex{tex_idx}];"));
+                }
+            }
+            _ => unreachable!("Unsupported tex instruction: {}", tex.op),
         }
     }
 
@@ -1172,6 +1275,7 @@ impl NirToPtxState<'_> {
             nir_instr_type_alu => self.parse_alu(instr.as_alu().unwrap()),
             nir_instr_type_intrinsic => self.parse_intrinsic(instr.as_intrinsic().unwrap()),
             nir_instr_type_jump => self.parse_jump(instr.as_jump().unwrap()),
+            nir_instr_type_tex => self.parse_tex(instr.as_tex().unwrap()),
             _ => unreachable!("Unsupported instruction type {}", instr.type_),
         }
     }

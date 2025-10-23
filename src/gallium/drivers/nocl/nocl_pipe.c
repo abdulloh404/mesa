@@ -27,6 +27,35 @@ static const struct debug_named_value nocl_debug_options[] = {
 };
 /* clang-format on */
 
+static CUarray_format
+pipe_to_cuda_format(enum pipe_format pipe)
+{
+   switch (pipe) {
+   case PIPE_FORMAT_R32G32B32A32_FLOAT:
+      return CU_AD_FORMAT_FLOAT;
+   // case PIPE_FORMAT_R16G16B16A16_FLOAT:
+   //    return CU_AD_FORMAT_HALF;
+   case PIPE_FORMAT_R8G8B8A8_SINT:
+      return CU_AD_FORMAT_SIGNED_INT8;
+   case PIPE_FORMAT_R16G16B16A16_SINT:
+      return CU_AD_FORMAT_SIGNED_INT16;
+   case PIPE_FORMAT_R32G32B32A32_SINT:
+      return CU_AD_FORMAT_SIGNED_INT32;
+   case PIPE_FORMAT_R8G8B8A8_UNORM:
+      return CU_AD_FORMAT_UNORM_INT8X4;
+   case PIPE_FORMAT_R16G16B16A16_UNORM:
+      return CU_AD_FORMAT_UNORM_INT16X4;
+   case PIPE_FORMAT_R8G8B8A8_UINT:
+      return CU_AD_FORMAT_UNSIGNED_INT8;
+   case PIPE_FORMAT_R16G16B16A16_UINT:
+      return CU_AD_FORMAT_UNSIGNED_INT16;
+   case PIPE_FORMAT_R32G32B32A32_UINT:
+      return CU_AD_FORMAT_UNSIGNED_INT32;
+   default:
+      return 0;
+   }
+}
+
 static void
 nocl_bind_compute_state(struct pipe_context *pctx, void *cso)
 {
@@ -40,7 +69,14 @@ nocl_bind_sampler_states(struct pipe_context *pctx,
                          unsigned start_slot, unsigned num_samplers,
                          void **samplers)
 {
-   assert(!num_samplers);
+   struct nocl_context *ctx = nocl_context(pctx);
+   for (unsigned s = 0; s < num_samplers; s++) {
+      if (samplers && samplers[s]) {
+         ctx->samplers[start_slot + s] = samplers[s];
+      } else {
+         ctx->samplers[start_slot + s] = NULL;
+      }
+   }
 }
 
 static void *
@@ -170,6 +206,7 @@ nocl_context_destroy(struct pipe_context *pctx)
    NOCL_CALL(cuEventDestroy_v2(ctx->cu_timestamp_start));
    NOCL_CALL(cuStreamSynchronize(ctx->cu_stream));
    NOCL_CALL(cuStreamDestroy_v2(ctx->cu_stream));
+   /* TODO: free resources */
    ralloc_free(ctx);
 }
 
@@ -292,7 +329,11 @@ nocl_compile_nir(struct nocl_screen *nocl, nir_shader *nir)
          disk_cache_put(nocl->disk_cache, key, cubin, cubin_size, NULL);
    }
 
+   prog->tex_refs = rzalloc_array(prog, CUtexref, nir->info.num_textures);
+   prog->surf_refs = rzalloc_array(prog, CUsurfref, nir->info.num_images);
    prog->shared_size = nir->info.shared_size;
+   prog->num_images = nir->info.num_images;
+   prog->num_textures = nir->info.num_textures;
 
    CUjit_option options[] = {
       CU_JIT_TARGET_FROM_CUCONTEXT,
@@ -351,6 +392,17 @@ nocl_create_compute_state(struct pipe_context *pctx,
       goto out_err;
    }
 
+   char name[8] = {};
+   for (unsigned i = 0; i < nir->info.num_textures; i++) {
+      sprintf(name, "tex%u", i);
+      NOCL_CALL(cuModuleGetTexRef(&prog->tex_refs[i], prog->cu_mod, name));
+   }
+
+   for (unsigned i = 0; i < nir->info.num_images; i++) {
+      sprintf(name, "surf%u", i);
+      NOCL_CALL(cuModuleGetSurfRef(&prog->surf_refs[i], prog->cu_mod, name));
+   }
+
 out_err:
    ralloc_free(nir);
    return prog;
@@ -384,17 +436,38 @@ nocl_create_query(struct pipe_context *pctx,
 }
 
 static void *
-nocl_create_sampler_state(struct pipe_context *,
-                          const struct pipe_sampler_state *)
+nocl_create_sampler_state(struct pipe_context *pctx,
+                          const struct pipe_sampler_state *psampler)
 {
-   assert(false);
-   return NULL;
+   struct pipe_sampler_state *sampler = CALLOC_STRUCT(pipe_sampler_state);
+   if (!sampler)
+      return NULL;
+
+   *sampler = *psampler;
+   return sampler;
+}
+
+static struct pipe_sampler_view *
+nocl_create_sampler_view(struct pipe_context *ctx,
+                         struct pipe_resource *texture,
+                         const struct pipe_sampler_view *templat)
+{
+   struct nocl_sampler_view *view = CALLOC_STRUCT(nocl_sampler_view);
+   if (!view)
+      return NULL;
+
+   view->base = *templat;
+   view->base.context = ctx;
+   view->base.texture = texture;
+   pipe_reference_init(&view->base.reference, 1);
+
+   return &view->base;
 }
 
 static void
-nocl_delete_sampler_state(struct pipe_context *, void *)
+nocl_delete_sampler_state(struct pipe_context *, void *sampler)
 {
-   assert(false);
+   FREE(sampler);
 }
 
 static void
@@ -487,6 +560,30 @@ nocl_launch_grid(struct pipe_context *pctx,
    struct nocl_context *ctx = nocl_context_and_make_current(pctx);
    struct nocl_program *prog = ctx->prog;
 
+   for (unsigned t = 0; t < prog->num_textures; t++) {
+      struct pipe_sampler_view *sview = ctx->sviews[t];
+      CUtexref texref = prog->tex_refs[t];
+      if (sview->target == PIPE_BUFFER) {
+         struct nocl_buffer *buf = nocl_buffer(sview->texture);
+         size_t offset;
+
+         const struct util_format_description *format_desc = util_format_description(sview->format);
+         CUarray_format cu_format = pipe_to_cuda_format(sview->format);
+
+         NOCL_CALL(cuTexRefSetAddress_v2(&offset, texref, buf->dptr + sview->u.buf.offset, sview->u.buf.size));
+         NOCL_CALL(cuTexRefSetFormat(texref, cu_format, format_desc->nr_channels));
+         assert(!offset);
+      } else {
+         struct nocl_texture *tex = nocl_texture(sview->texture);
+         NOCL_CALL(cuTexRefSetArray(texref, tex->cu_array, CU_TRSA_OVERRIDE_FORMAT));
+      }
+   }
+
+   for (unsigned s = 0; s < prog->num_images; s++) {
+      struct nocl_texture *tex = nocl_texture(ctx->iviews[s].resource);
+      NOCL_CALL(cuSurfRefSetArray(prog->surf_refs[s], tex->cu_array, 0));
+   }
+
    void *input[] = {
       CU_LAUNCH_PARAM_BUFFER_POINTER, (void *)ctx->kernel_input,
       CU_LAUNCH_PARAM_BUFFER_SIZE,    &ctx->kernel_input_size,
@@ -505,6 +602,91 @@ nocl_launch_grid(struct pipe_context *pctx,
 }
 
 static void
+nocl_image_copy_buffer(struct pipe_context *pctx,
+                       struct pipe_resource *pdst,
+                       struct pipe_resource *psrc,
+                       unsigned buffer_offset,
+                       unsigned buffer_stride,
+                       unsigned buffer_layer_stride,
+                       unsigned level,
+                       const struct pipe_box *box)
+{
+   struct nocl_context *ctx = nocl_context_and_make_current(pctx);
+
+   if (psrc->target == PIPE_BUFFER) {
+      struct nocl_buffer *src = nocl_buffer(psrc);
+      struct nocl_texture *dst = nocl_texture(pdst);
+      unsigned block_size = util_format_get_blocksize(dst->base.format);
+
+      if (!buffer_stride)
+         buffer_stride = box->width * block_size;
+
+      if (buffer_layer_stride) {
+         assert(buffer_layer_stride % buffer_stride == 0);
+         buffer_layer_stride = buffer_layer_stride / buffer_stride;
+      } else {
+         buffer_layer_stride = box->height;
+      }
+
+      CUDA_MEMCPY3D_v2 cpy = {
+         .srcXInBytes   = buffer_offset,
+         .srcY          = 0,
+         .srcZ          = 0,
+         .srcLOD        = 0,
+         .srcMemoryType = CU_MEMORYTYPE_DEVICE,
+         .srcDevice     = src->dptr,
+         .srcPitch      = buffer_stride,
+         .srcHeight     = buffer_layer_stride,
+         .dstXInBytes   = box->x * block_size,
+         .dstY          = box->y,
+         .dstZ          = box->z,
+         .dstLOD        = level,
+         .dstMemoryType = CU_MEMORYTYPE_ARRAY,
+         .dstArray      = dst->cu_array,
+         .WidthInBytes  = box->width * block_size,
+         .Height        = box->height,
+         .Depth         = box->depth,
+      };
+      NOCL_CALL(cuMemcpy3DAsync_v2(&cpy, ctx->cu_stream));
+   } else {
+      struct nocl_texture *src = nocl_texture(psrc);
+      struct nocl_buffer *dst = nocl_buffer(pdst);
+      unsigned block_size = util_format_get_blocksize(src->base.format);
+
+      if (!buffer_stride)
+         buffer_stride = box->width * block_size;
+
+      if (buffer_layer_stride) {
+         assert(buffer_layer_stride % buffer_stride == 0);
+         buffer_layer_stride = buffer_layer_stride / buffer_stride;
+      } else {
+         buffer_layer_stride = box->height;
+      }
+
+      CUDA_MEMCPY3D_v2 cpy = {
+         .srcXInBytes   = box->x * block_size,
+         .srcY          = box->y,
+         .srcZ          = box->z,
+         .srcLOD        = level,
+         .srcMemoryType = CU_MEMORYTYPE_ARRAY,
+         .srcArray      = src->cu_array,
+         .dstXInBytes   = buffer_offset,
+         .dstY          = 0,
+         .dstZ          = 0,
+         .dstLOD        = 0,
+         .dstMemoryType = CU_MEMORYTYPE_DEVICE,
+         .dstDevice     = dst->dptr,
+         .dstPitch      = buffer_stride,
+         .dstHeight     = buffer_layer_stride,
+         .WidthInBytes  = box->width * block_size,
+         .Height        = box->height,
+         .Depth         = box->depth,
+      };
+      NOCL_CALL(cuMemcpy3DAsync_v2(&cpy, ctx->cu_stream));
+   }
+}
+
+static void
 nocl_memory_barrier(struct pipe_context *, unsigned flags)
 {
    // assert(false);
@@ -520,11 +702,36 @@ nocl_resource_copy_region(struct pipe_context *pctx,
                           const struct pipe_box *src_box)
 {
    struct nocl_context *ctx = nocl_context_and_make_current(pctx);
-   struct nocl_buffer *src = nocl_buffer(psrc);
-   struct nocl_buffer *dst = nocl_buffer(pdst);
 
    if (psrc->target == PIPE_BUFFER && pdst->target == PIPE_BUFFER) {
+      struct nocl_buffer *src = nocl_buffer(psrc);
+      struct nocl_buffer *dst = nocl_buffer(pdst);
       NOCL_CALL(cuMemcpyAsync(dst->dptr + dstx, src->dptr + src_box->x, src_box->width, ctx->cu_stream));
+   } else if (psrc->target != PIPE_BUFFER && pdst->target != PIPE_BUFFER) {
+      struct nocl_texture *src = nocl_texture(psrc);
+      struct nocl_texture *dst = nocl_texture(pdst);
+      unsigned block_size = util_format_get_blocksize(src->base.format);
+
+      assert(src->base.format == dst->base.format);
+
+      CUDA_MEMCPY3D_v2 cpy = {
+         .srcXInBytes   = src_box->x * block_size,
+         .srcY          = src_box->y,
+         .srcZ          = src_box->z,
+         .srcLOD        = src_level,
+         .srcMemoryType = CU_MEMORYTYPE_ARRAY,
+         .srcArray      = src->cu_array,
+         .dstXInBytes   = dstx * block_size,
+         .dstY          = dsty,
+         .dstZ          = dstz,
+         .dstLOD        = dst_level,
+         .dstMemoryType = CU_MEMORYTYPE_ARRAY,
+         .dstArray      = dst->cu_array,
+         .WidthInBytes  = src_box->width * block_size,
+         .Height        = src_box->height,
+         .Depth         = src_box->depth,
+      };
+      NOCL_CALL(cuMemcpy3DAsync_v2(&cpy, ctx->cu_stream));
    } else {
       assert(false);
    }
@@ -534,14 +741,7 @@ static void
 nocl_sampler_view_destroy(struct pipe_context *ctx,
                           struct pipe_sampler_view *view)
 {
-   assert(false);
-}
-
-static void
-nocl_sampler_view_release(struct pipe_context *ctx,
-                          struct pipe_sampler_view *view)
-{
-   assert(false);
+   FREE(view);
 }
 
 static void
@@ -595,7 +795,12 @@ nocl_set_sampler_views(struct pipe_context *pctx,
                        unsigned unbind_num_trailing_slots,
                        struct pipe_sampler_view **views)
 {
-   assert(!num_views);
+   struct nocl_context *ctx = nocl_context(pctx);
+   unsigned s;
+   for (s = 0; s < num_views; s++)
+      pipe_sampler_view_reference(&ctx->sviews[s + start_slot], views[s]);
+   for (; s < num_views + unbind_num_trailing_slots; s++)
+      pipe_sampler_view_reference(&ctx->sviews[s + start_slot], NULL);
 }
 
 static void
@@ -605,39 +810,190 @@ nocl_set_shader_images(struct pipe_context *pctx,
                        unsigned unbind_num_trailing_slots,
                        const struct pipe_image_view *images)
 {
-   assert(!count);
+   struct nocl_context *ctx = nocl_context(pctx);
+   unsigned i;
+   for (i = 0; i < count + unbind_num_trailing_slots; i++)
+      pipe_resource_reference(&ctx->iviews[i + start_slot].resource, NULL);
+
+   for (i = 0; i < count; i++) {
+      struct pipe_resource *tmp = NULL;
+      ctx->iviews[i + start_slot] = images[i];
+      pipe_resource_reference(&tmp, ctx->iviews[i + start_slot].resource);
+   }
 }
 
 static void *
-nocl_texture_map(struct pipe_context *,
-                 struct pipe_resource *resource,
+nocl_texture_map(struct pipe_context *pctx,
+                 struct pipe_resource *pres,
                  unsigned level,
                  unsigned usage,  /* a combination of PIPE_MAP_x */
-                 const struct pipe_box *,
+                 const struct pipe_box *box,
                  struct pipe_transfer **out_transfer)
 {
-   assert(false);
+   struct nocl_context *ctx = nocl_context_and_make_current(pctx);
+   struct nocl_texture *tex = nocl_texture(pres);
+   struct nocl_transfer *xfer = CALLOC_STRUCT(nocl_transfer);
+   bool sync = !(usage & PIPE_MAP_UNSYNCHRONIZED);
+   assert(box->width > 0 && box->height > 0 && box->depth > 0);
+   unsigned block_size = util_format_get_blocksize(tex->base.format);
+   uint64_t size = (int64_t)box->width * box->height * box->depth * block_size;
+   unsigned stride = box->width * block_size;
+   uintptr_t layer_stride = stride * box->height;
+
+   if (!xfer)
+      return NULL;
+
+   if (NOCL_CALL(cuMemAllocHost_v2(&xfer->ptr, size)))
+      goto err_alloc_host;
+
+   if (!(usage & (PIPE_MAP_DISCARD_WHOLE_RESOURCE | PIPE_MAP_DISCARD_RANGE))) {
+      switch (tex->base.target) {
+      case PIPE_TEXTURE_1D:
+      case PIPE_TEXTURE_1D_ARRAY:
+      case PIPE_TEXTURE_2D:
+      case PIPE_TEXTURE_2D_ARRAY:
+      case PIPE_TEXTURE_3D: {
+         CUDA_MEMCPY3D_v2 cpy = {
+            .srcXInBytes   = box->x * block_size,
+            .srcY          = box->y,
+            .srcZ          = box->z,
+            .srcMemoryType = CU_MEMORYTYPE_ARRAY,
+            .srcArray      = tex->cu_array,
+            .dstXInBytes   = 0,
+            .dstY          = 0,
+            .dstZ          = 0,
+            .dstMemoryType = CU_MEMORYTYPE_HOST,
+            .dstHost       = xfer->ptr,
+            .dstPitch      = stride,
+            .dstHeight     = layer_stride / stride,
+            .WidthInBytes  = box->width * block_size,
+            .Height        = box->height,
+            .Depth         = box->depth,
+         };
+         if (NOCL_CALL(cuMemcpy3DAsync_v2(&cpy, ctx->cu_stream)))
+            goto err_copy_host;
+         break;
+      }
+      default:
+         assert(false);
+      }
+   }
+
+   void *ptr = xfer->ptr;
+
+   if (sync)
+      NOCL_CALL(cuStreamSynchronize(ctx->cu_stream));
+
+   *out_transfer = &xfer->base;
+   xfer->base = (struct pipe_transfer) {
+      .box = *box,
+      .level = level,
+      .resource = pres,
+      .usage = usage,
+      .stride = stride,
+      .layer_stride = layer_stride,
+   };
+
+   return ptr;
+
+err_copy_host:
+   NOCL_CALL(cuMemFreeHost(xfer->ptr));
+err_alloc_host:
+   FREE(xfer);
    return NULL;
 }
 
 static void
-nocl_texture_subdata(struct pipe_context *,
-                     struct pipe_resource *,
+nocl_texture_subdata(struct pipe_context *pctx,
+                     struct pipe_resource *pres,
                      unsigned level,
                      unsigned usage, /* a combination of PIPE_MAP_x */
-                     const struct pipe_box *,
+                     const struct pipe_box *box,
                      const void *data,
                      unsigned stride,
                      uintptr_t layer_stride)
 {
-   assert(false);
+   nocl_context_and_make_current(pctx);
+   struct nocl_texture *tex = nocl_texture(pres);
+   unsigned block_size = util_format_get_blocksize(pres->format);
+
+   switch (tex->base.target) {
+   case PIPE_TEXTURE_1D:
+   case PIPE_TEXTURE_1D_ARRAY:
+   case PIPE_TEXTURE_2D:
+   case PIPE_TEXTURE_2D_ARRAY:
+   case PIPE_TEXTURE_3D: {
+      assert(layer_stride % stride == 0);
+      CUDA_MEMCPY3D_v2 cpy = {
+         .srcXInBytes   = 0,
+         .srcY          = 0,
+         .srcZ          = 0,
+         .srcLOD        = 0,
+         .srcMemoryType = CU_MEMORYTYPE_HOST,
+         .srcHost       = data,
+         .srcPitch      = stride,
+         .srcHeight     = layer_stride / stride,
+         .dstXInBytes   = box->x * block_size,
+         .dstY          = box->y,
+         .dstZ          = box->z,
+         .dstLOD        = 0,
+         .dstMemoryType = CU_MEMORYTYPE_ARRAY,
+         .dstArray      = tex->cu_array,
+         .WidthInBytes  = box->width * block_size,
+         .Height        = box->height,
+         .Depth         = box->depth,
+      };
+      NOCL_CALL(cuMemcpy3D_v2(&cpy));
+      break;
+   }
+   default:
+      assert(false);
+   }
 }
 
 static void
-nocl_texture_unmap(struct pipe_context *,
-                   struct pipe_transfer *transfer)
+nocl_texture_unmap(struct pipe_context *pctx,
+                   struct pipe_transfer *pxfer)
 {
-   assert(false);
+   struct nocl_transfer *xfer = nocl_transfer(pxfer);
+   struct nocl_texture *tex = nocl_texture(pxfer->resource);
+   unsigned block_size = util_format_get_blocksize(tex->base.format);
+   nocl_context_and_make_current(pctx);
+
+   if (pxfer->usage & PIPE_MAP_WRITE) {
+      switch (tex->base.target) {
+      case PIPE_TEXTURE_1D:
+      case PIPE_TEXTURE_1D_ARRAY:
+      case PIPE_TEXTURE_2D:
+      case PIPE_TEXTURE_2D_ARRAY:
+      case PIPE_TEXTURE_3D: {
+         CUDA_MEMCPY3D_v2 cpy = {
+            .srcXInBytes   = 0,
+            .srcY          = 0,
+            .srcZ          = 0,
+            .srcMemoryType = CU_MEMORYTYPE_HOST,
+            .srcHost       = xfer->ptr,
+            .srcPitch      = xfer->base.stride,
+            .srcHeight     = xfer->base.layer_stride / xfer->base.stride,
+            .dstXInBytes   = xfer->base.box.x * block_size,
+            .dstY          = xfer->base.box.y,
+            .dstZ          = xfer->base.box.z,
+            .dstMemoryType = CU_MEMORYTYPE_ARRAY,
+            .dstArray      = tex->cu_array,
+            .WidthInBytes  = xfer->base.box.width * block_size,
+            .Height        = xfer->base.box.height,
+            .Depth         = xfer->base.box.depth,
+         };
+         NOCL_CALL(cuMemcpy3D_v2(&cpy));
+         break;
+      }
+      default:
+         assert(false);
+      }
+   }
+
+   NOCL_CALL(cuMemFreeHost(xfer->ptr));
+   FREE(xfer);
 }
 
 static struct pipe_context *
@@ -653,9 +1009,12 @@ nocl_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
       .buffer_subdata = nocl_buffer_subdata,
       .buffer_unmap = nocl_buffer_unmap,
       .clear_buffer = nocl_clear_buffer,
+      /* TODO: figure out a fast clear_texture implementation.
+       * CUDA apparently has no memset for textures... */
       .create_compute_state = nocl_create_compute_state,
       .create_query = nocl_create_query,
       .create_sampler_state = nocl_create_sampler_state,
+      .create_sampler_view = nocl_create_sampler_view,
       .delete_compute_state = nocl_delete_compute_state,
       .delete_sampler_state = nocl_delete_sampler_state,
       .destroy = nocl_context_destroy,
@@ -665,10 +1024,11 @@ nocl_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
       .get_compute_state_info = nocl_get_compute_state_info,
       .get_query_result = nocl_get_query_result,
       .launch_grid = nocl_launch_grid,
+      .image_copy_buffer = nocl_image_copy_buffer,
       .memory_barrier = nocl_memory_barrier,
       .resource_copy_region = nocl_resource_copy_region,
       .sampler_view_destroy = nocl_sampler_view_destroy,
-      .sampler_view_release = nocl_sampler_view_release,
+      .sampler_view_release = u_default_sampler_view_release,
       .set_constant_buffer = nocl_set_constant_buffer,
       .set_global_binding = nocl_set_global_binding,
       .set_sampler_views = nocl_set_sampler_views,
@@ -678,6 +1038,12 @@ nocl_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
       .texture_subdata = nocl_texture_subdata,
       .texture_unmap = nocl_texture_unmap,
    };
+
+   ctx->sviews = rzalloc_array(ctx, struct pipe_sampler_view *, pscreen->shader_caps[MESA_SHADER_COMPUTE].max_sampler_views);
+   ctx->samplers = rzalloc_array(ctx, struct pipe_sampler_states *, pscreen->shader_caps[MESA_SHADER_COMPUTE].max_texture_samplers);
+   ctx->iviews = rzalloc_array(ctx, struct pipe_image_view, pscreen->shader_caps[MESA_SHADER_COMPUTE].max_shader_images);
+   if (!ctx->sviews || !ctx->samplers || !ctx->iviews)
+      goto out_sviews;
 
    /* TODO: support multiple streams */
    ctx->cu_stream = NULL;
@@ -693,6 +1059,10 @@ nocl_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
    ctx->timestamp_start = pscreen->get_timestamp(pscreen);
 
    return &ctx->base;
+
+out_sviews:
+   FREE(ctx);
+   return NULL;
 }
 
 static void
@@ -786,7 +1156,9 @@ nocl_is_format_supported(struct pipe_screen *,
                          unsigned storage_sample_count,
                          unsigned bindings)
 {
-   return false;
+   if (target == PIPE_BUFFER && bindings & PIPE_BIND_SHADER_IMAGE)
+      return false;
+   return pipe_to_cuda_format(format) != 0;
 }
 
 static struct pipe_resource *
@@ -817,12 +1189,79 @@ nocl_buffer_create(struct pipe_screen *pscreen,
 }
 
 static struct pipe_resource *
+nocl_texture_create(struct pipe_screen *pscreen,
+                    const struct pipe_resource *templat)
+{
+   nocl_screen_and_make_current(pscreen);
+   struct nocl_texture *cu_tex = CALLOC_STRUCT_CL(nocl_texture);
+   if (!cu_tex)
+      goto out_alloc;
+
+   const struct util_format_description *format_desc = util_format_description(templat->format);
+   CUarray_format cu_format = pipe_to_cuda_format(templat->format);
+   if (cu_format == 0)
+      goto out_alloc;
+
+   CUDA_ARRAY3D_DESCRIPTOR_v2 desc = {
+      .Format = cu_format,
+      .NumChannels = format_desc->nr_channels,
+   };
+
+   /* The type is determined by Height/Depth being set to 0 */
+   switch (templat->target) {
+   case PIPE_TEXTURE_1D:
+      desc.Width = templat->width0;
+      break;
+   case PIPE_TEXTURE_1D_ARRAY:
+      desc.Width = templat->width0;
+      desc.Depth = templat->array_size;
+      desc.Flags |= CUDA_ARRAY3D_LAYERED;
+      break;
+   case PIPE_TEXTURE_2D:
+      desc.Width = templat->width0;
+      desc.Height = templat->height0;
+      break;
+   case PIPE_TEXTURE_2D_ARRAY:
+      desc.Width = templat->width0;
+      desc.Height = templat->height0;
+      desc.Depth = templat->array_size;
+      desc.Flags |= CUDA_ARRAY3D_LAYERED;
+      break;
+   case PIPE_TEXTURE_3D:
+      desc.Width = templat->width0;
+      desc.Height = templat->height0;
+      desc.Depth = templat->depth0;
+      break;
+   default:
+      assert(false);
+      break;
+   }
+
+   if (templat->bind & PIPE_BIND_SHADER_IMAGE)
+      desc.Flags |= CUDA_ARRAY3D_SURFACE_LDST;
+
+   if (NOCL_CALL(cuArray3DCreate_v2(&cu_tex->cu_array, &desc)))
+      goto out_array;
+
+   cu_tex->base = *templat;
+   cu_tex->base.screen = pscreen;
+   pipe_reference_init(&cu_tex->base.reference, 1);
+   return &cu_tex->base;
+
+out_array:
+   FREE(cu_tex);
+out_alloc:
+   return NULL;
+}
+
+static struct pipe_resource *
 nocl_resource_create(struct pipe_screen *pscreen,
                      const struct pipe_resource *template)
 {
    if (template->target == PIPE_BUFFER)
       return nocl_buffer_create(pscreen, template);
-   return NULL;
+   else
+      return nocl_texture_create(pscreen, template);
 }
 
 static void
@@ -836,6 +1275,9 @@ nocl_resource_destroy(struct pipe_screen *pscreen,
       } else {
          NOCL_CALL(cuMemFree_v2(res->dptr));
       }
+   } else {
+      struct nocl_texture *tex = nocl_texture(pres);
+      NOCL_CALL(cuArrayDestroy(tex->cu_array));
    }
 
    FREE(pres);
@@ -978,6 +1420,7 @@ nocl_create_screen(struct cuda_pipe_loader_device *dev)
    caps->accelerated = true;
    caps->compute = true;
    caps->fp16 = nocl->sm >= 53;
+   caps->image_store_formatted = true;
    caps->int64 = true;
    caps->max_shader_buffer_size = INT32_MAX;
    caps->query_timestamp = true;
@@ -987,7 +1430,33 @@ nocl_create_screen(struct cuda_pipe_loader_device *dev)
       caps->shader_subgroup_supported_features = PIPE_SHADER_SUBGROUP_FEATURE_MASK;
       caps->shader_subgroup_supported_stages = MESA_SHADER_COMPUTE;
    }
+   caps->texture_sampler_independent = true;
    caps->timer_resolution = 500;
+   caps->vendor_id = dev->base.u.pci.vendor_id;
+
+   {
+      int t1d_width, t1d_layers;
+      int t2d_width, t2d_height, t2d_layers;
+      int t3d_width, t3d_height, t3d_depth;
+
+      NOCL_CALL(cuDeviceGetAttribute(&t1d_width, CU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE1D_LAYERED_WIDTH, cu_dev));
+      NOCL_CALL(cuDeviceGetAttribute(&t1d_layers, CU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE1D_LAYERED_LAYERS, cu_dev));
+
+      NOCL_CALL(cuDeviceGetAttribute(&t2d_width, CU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE2D_LAYERED_WIDTH, cu_dev));
+      NOCL_CALL(cuDeviceGetAttribute(&t2d_height, CU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE2D_LAYERED_HEIGHT, cu_dev));
+      NOCL_CALL(cuDeviceGetAttribute(&t2d_layers, CU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE2D_LAYERED_LAYERS, cu_dev));
+
+      NOCL_CALL(cuDeviceGetAttribute(&t3d_width, CU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE3D_WIDTH, cu_dev));
+      NOCL_CALL(cuDeviceGetAttribute(&t3d_height, CU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE3D_HEIGHT, cu_dev));
+      NOCL_CALL(cuDeviceGetAttribute(&t3d_depth, CU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE3D_DEPTH, cu_dev));
+
+      NOCL_CALL(cuDeviceGetAttribute((int*)&caps->max_texel_buffer_elements, CU_DEVICE_ATTRIBUTE_MAXIMUM_TEXTURE1D_LINEAR_WIDTH, cu_dev));
+
+      caps->max_texture_2d_size = MIN2(MIN2(t1d_width, t2d_width), t2d_height);
+      caps->max_texture_3d_levels = util_logbase2(MIN2(MIN2(t3d_width, t3d_height), t3d_depth)) + 1;
+      caps->max_texture_array_layers = MIN2(t1d_layers, t2d_layers);
+      // max_texel_buffer_elements
+   }
 
    NOCL_CALL(cuDeviceGetAttribute((int *)&caps->max_constant_buffer_size, CU_DEVICE_ATTRIBUTE_TOTAL_CONSTANT_MEMORY, cu_dev));
    NOCL_CALL(cuDeviceGetAttribute((int *)&caps->pci_group, CU_DEVICE_ATTRIBUTE_PCI_DOMAIN_ID, cu_dev));
@@ -999,7 +1468,10 @@ nocl_create_screen(struct cuda_pipe_loader_device *dev)
    shader_caps->fp16 = caps->fp16;
    shader_caps->max_const_buffer0_size = caps->max_constant_buffer_size;
    shader_caps->max_const_buffers = 8; // TODO: is there a query for it?
+   shader_caps->max_shader_images = nocl->sm >= 30 ? 16 : 8;
+   shader_caps->max_sampler_views = nocl->sm >= 30 ? 256 : 128;
    shader_caps->supported_irs = 1 << PIPE_SHADER_IR_NIR;
+   shader_caps->max_texture_samplers = nocl->sm >= 30 ? 32 : 16;
 
    compute_caps->address_bits = nocl->sm < 20 ? 32 : 64;
    NOCL_CALL(cuDeviceGetAttribute((int *)&compute_caps->max_clock_frequency, CU_DEVICE_ATTRIBUTE_CLOCK_RATE, cu_dev));

@@ -91,6 +91,8 @@ pipe_loader_cuda_probe(struct pipe_loader_device **devs, int ndev)
       }
 
       bool success = true;
+      success &= nocl_load_pfn("cuArray3DCreate",           (void**)&nocl_dispatch.cuArray3DCreate_v2,         3020);
+      success &= nocl_load_pfn("cuArrayDestroy",            (void**)&nocl_dispatch.cuArrayDestroy,             2000);
       success &= nocl_load_pfn("cuCtxCreate",               (void**)&nocl_dispatch.cuCtxCreate_v2,             3020);
       success &= nocl_load_pfn("cuCtxDestroy",              (void**)&nocl_dispatch.cuCtxDestroy_v2,            4000);
       success &= nocl_load_pfn("cuCtxSetCurrent",           (void**)&nocl_dispatch.cuCtxSetCurrent,            4000);
@@ -116,6 +118,8 @@ pipe_loader_cuda_probe(struct pipe_loader_device **devs, int ndev)
       success &= nocl_load_pfn("cuMemAlloc",                (void**)&nocl_dispatch.cuMemAlloc_v2,              3020);
       success &= nocl_load_pfn("cuMemAllocHost",            (void**)&nocl_dispatch.cuMemAllocHost_v2,          3020);
       success &= nocl_load_pfn("cuMemcpy",                  (void**)&nocl_dispatch.cuMemcpy,                   4000);
+      success &= nocl_load_pfn("cuMemcpy3D",                (void**)&nocl_dispatch.cuMemcpy3D_v2,              3020);
+      success &= nocl_load_pfn("cuMemcpy3DAsync",           (void**)&nocl_dispatch.cuMemcpy3DAsync_v2,         3020);
       success &= nocl_load_pfn("cuMemcpyAsync",             (void**)&nocl_dispatch.cuMemcpyAsync,              4000);
       success &= nocl_load_pfn("cuMemcpyDtoHAsync",         (void**)&nocl_dispatch.cuMemcpyDtoHAsync_v2,       3020);
       success &= nocl_load_pfn("cuMemcpyHtoD",              (void**)&nocl_dispatch.cuMemcpyHtoD_v2,            3020);
@@ -125,10 +129,16 @@ pipe_loader_cuda_probe(struct pipe_loader_device **devs, int ndev)
       success &= nocl_load_pfn("cuMemsetD16Async",          (void**)&nocl_dispatch.cuMemsetD16Async,           3020);
       success &= nocl_load_pfn("cuMemsetD32Async",          (void**)&nocl_dispatch.cuMemsetD32Async,           3020);
       success &= nocl_load_pfn("cuModuleGetFunction",       (void**)&nocl_dispatch.cuModuleGetFunction,        2000);
+      success &= nocl_load_pfn("cuModuleGetTexRef",         (void**)&nocl_dispatch.cuModuleGetTexRef,          2000);
+      success &= nocl_load_pfn("cuModuleGetSurfRef",        (void**)&nocl_dispatch.cuModuleGetSurfRef,         3000);
       success &= nocl_load_pfn("cuModuleLoadDataEx",        (void**)&nocl_dispatch.cuModuleLoadDataEx,         2010);
       success &= nocl_load_pfn("cuModuleUnload",            (void**)&nocl_dispatch.cuModuleUnload,             2000);
       success &= nocl_load_pfn("cuStreamDestroy",           (void**)&nocl_dispatch.cuStreamDestroy_v2,         4000);
       success &= nocl_load_pfn("cuStreamSynchronize",       (void**)&nocl_dispatch.cuStreamSynchronize,        2000);
+      success &= nocl_load_pfn("cuSurfRefSetArray",         (void**)&nocl_dispatch.cuSurfRefSetArray,          3000);
+      success &= nocl_load_pfn("cuTexRefSetAddress",        (void**)&nocl_dispatch.cuTexRefSetAddress_v2,      3020);
+      success &= nocl_load_pfn("cuTexRefSetArray",          (void**)&nocl_dispatch.cuTexRefSetArray,           2000);
+      success &= nocl_load_pfn("cuTexRefSetFormat",         (void**)&nocl_dispatch.cuTexRefSetFormat,          2000);
       if (!success)
          return 0;
 

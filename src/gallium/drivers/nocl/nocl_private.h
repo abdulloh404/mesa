@@ -63,10 +63,20 @@ struct nocl_buffer {
    };
 };
 
+struct nocl_texture {
+   struct pipe_resource base;
+   CUarray cu_array;
+};
+
 struct nocl_program {
    CUmodule cu_mod;
    CUfunction cu_func;
+   CUtexref *tex_refs;
+   CUsurfref *surf_refs;
+
    uint32_t shared_size;
+   uint32_t num_textures;
+   uint32_t num_images;
 };
 
 struct nocl_context {
@@ -78,6 +88,9 @@ struct nocl_context {
    CUevent cu_timestamp_start;
    uint64_t timestamp_start;
    struct nocl_program *prog;
+   struct pipe_sampler_view **sviews;
+   struct pipe_sampler_states **samplers;
+   struct pipe_image_view *iviews;
 };
 
 struct pipe_fence_handle {
@@ -93,6 +106,10 @@ struct nocl_transfer {
 struct pipe_query {
    CUevent cu_event_base;
    CUevent cu_event;
+};
+
+struct nocl_sampler_view {
+   struct pipe_sampler_view base;
 };
 
 static inline struct nocl_screen*
@@ -131,13 +148,27 @@ nocl_program(void *prog)
 static inline struct nocl_buffer*
 nocl_buffer(struct pipe_resource *pres)
 {
+   assert(pres->target == PIPE_BUFFER);
    return (struct nocl_buffer *)pres;
+}
+
+static inline struct nocl_texture*
+nocl_texture(struct pipe_resource *pres)
+{
+   assert(pres->target != PIPE_BUFFER);
+   return (struct nocl_texture *)pres;
 }
 
 static inline struct nocl_transfer*
 nocl_transfer(struct pipe_transfer *pxfer)
 {
    return (struct nocl_transfer *)pxfer;
+}
+
+static inline struct nocl_sampler_view*
+nocl_sampler_view(struct pipe_sampler_view *psview)
+{
+   return (struct nocl_sampler_view *)psview;
 }
 
 void nocl_finalize_nir(struct pipe_screen *pscreen, struct nir_shader *nir, bool optimize);
