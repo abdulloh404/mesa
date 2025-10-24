@@ -209,3 +209,13 @@ panfrost-g725-vk:arm64:
     PANVK_DEBUG: "no_known_warn,sync,cs"
     DEQP_SUITE: panfrost-g725-vk
     HWCI_START_WESTON: 1
+
+panfrost-g725-angle:arm64:
+  extends:
+    - .lava-arm64-test-gl
+    - .panfrost-test
+    - .test-angle
+    - .lava-mt8196-rauru-navi-sku0:arm64
+    - .panfrost-vk-rules
+  variables:
+    DEQP_SUITE: panvk-angle
