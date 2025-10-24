@@ -151,16 +151,20 @@ anv_image_init_from_gralloc(struct anv_device *device,
                        "failed to import dma-buf from VkNativeBufferANDROID");
    }
 
+   VkImageDrmFormatModifierExplicitCreateInfoEXT mod_info;
    enum isl_tiling tiling;
    if (vk_android_get_ugralloc()) {
-      struct u_gralloc_buffer_handle gr_handle = {
-         .handle = gralloc_info->handle,
-         .hal_format = gralloc_info->format,
-         .pixel_stride = gralloc_info->stride,
-      };
-      result = anv_android_get_tiling(device, &gr_handle, &tiling);
+      VkSubresourceLayout layouts[ISL_MODIFIER_MAX_PLANES];
+      result = vk_android_get_ahb_layout(gralloc_info->ahb,
+                                         &mod_info,
+                                         layouts,
+                                         ISL_MODIFIER_MAX_PLANES);
       if (result != VK_SUCCESS)
          return result;
+      struct isl_drm_modifier_info *isl_mod_info =
+         isl_drm_modifier_get_info(mod_info.drmFormatModifier);
+      assert(isl_mod_info);
+      tiling = isl_mod_info->tiling;
    } else {
       /* Fallback to get_tiling API. */
       result = anv_device_get_bo_tiling(device, bo, &tiling);
