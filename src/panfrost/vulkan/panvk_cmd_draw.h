@@ -48,6 +48,7 @@ struct panvk_rendering_state {
 
    enum vk_rp_attachment_flags bound_attachments;
    struct {
+      VkRenderingAttachmentFlagBitsKHR flags[MAX_RTS];
       struct panvk_image_view *iviews[MAX_RTS];
       VkFormat fmts[MAX_RTS];
       uint8_t samples[MAX_RTS];
