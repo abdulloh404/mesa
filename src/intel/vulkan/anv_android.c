@@ -124,6 +124,7 @@ anv_image_init_from_gralloc(struct anv_device *device,
                             const VkImageCreateInfo *base_info,
                             const VkNativeBufferANDROID *gralloc_info)
 {
+   mesa_loge("anv: anv_image_init_from_gralloc enter\n");
    VkResult result;
 
    struct anv_image_create_info anv_info = {
@@ -148,6 +149,7 @@ anv_image_init_from_gralloc(struct anv_device *device,
          isl_drm_modifier_get_info(mod_info.drmFormatModifier);
       assert(isl_mod_info);
       tiling = isl_mod_info->tiling;
+      mesa_loge("anv: anv_image_init_from_gralloc got mod 0x%lx\n", mod_info.drmFormatModifier);
    }
 
    struct anv_bo *bo = NULL;

@@ -1992,6 +1992,7 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
                               IMAGE_DRM_FORMAT_MODIFIER_EXPLICIT_CREATE_INFO_EXT);
       if (mod_explicit_info) {
          isl_mod_info = isl_drm_modifier_get_info(mod_explicit_info->drmFormatModifier);
+         mesa_loge("anv: %s got explicit mod 0x%lx\n", __FUNCTION__, mod_explicit_info->drmFormatModifier);
       } else {
          const struct VkImageDrmFormatModifierListCreateInfoEXT *mod_list_info =
             vk_find_struct_const(pCreateInfo->pNext,
@@ -2035,6 +2036,7 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
       }
       assert(image->num_view_formats == 1);
    }
+
    const isl_tiling_flags_t isl_tiling_flags =
       choose_isl_tiling_flags(device->info, image, create_info, isl_mod_info);
    if (mod_explicit_info) {
@@ -2380,7 +2382,7 @@ resolve_ahb_image(struct anv_device *device,
       result = anv_android_get_tiling(device, &gr_handle, &tiling);
       assert(result == VK_SUCCESS);
       isl_tiling_flags_t isl_tiling_flags = (1u << tiling);
-
+      mesa_loge("anv: %s: mod 0x%lx\n", __FUNCTION__, image->vk.drm_format_mod);
       result = add_all_surfaces_implicit_layout(device, image, NULL, desc.stride,
                                                 isl_tiling_flags,
                                                 ISL_SURF_USAGE_DISABLE_AUX_BIT);
@@ -2429,6 +2431,7 @@ resolve_anb_image(struct anv_device *device,
    /* Now we are able to fill anv_image fields properly and create
     * isl_surface for it.
     */
+   mesa_loge("anv: %s: mod 0x%lx\n", __FUNCTION__, mod_info.drmFormatModifier);
    result = add_all_surfaces_implicit_layout(device, image, NULL, gralloc_info->stride,
                                              1u << isl_mod_info->tiling,
                                              ISL_SURF_USAGE_DISABLE_AUX_BIT);
