@@ -30,6 +30,7 @@
 #include "compiler/nir/nir.h"
 #include "panfrost/util/pan_ir.h"
 #include "util/half_float.h"
+#include "util/log.h"
 #include "util/shader_stats.h"
 #include "util/u_math.h"
 #include "util/u_worklist.h"

@@ -1510,7 +1510,7 @@ mir_ra(compiler_context *ctx)
          if (l->spill_class == REG_CLASS_WORK && uniforms > 8) {
             mir_demote_uniforms(ctx, MAX2(uniforms - 4, 8));
          } else if (spill_node == -1) {
-            fprintf(stderr, "ERROR: Failed to choose spill node\n");
+            mesa_loge("ERROR: Failed to choose spill node");
             lcra_free(l);
             return;
          } else {
@@ -1528,9 +1528,7 @@ mir_ra(compiler_context *ctx)
    } while (spilled && ((iter_count--) > 0));
 
    if (iter_count <= 0) {
-      fprintf(
-         stderr,
-         "panfrost: Gave up allocating registers, rendering will be incomplete\n");
+      mesa_loge("Gave up allocating registers, rendering will be incomplete");
       assert(0);
    }
 

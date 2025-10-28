@@ -32,6 +32,7 @@
 
 #include "util/hash_table.h"
 #include "util/list.h"
+#include "util/log.h"
 #include "util/set.h"
 #include "util/u_dynarray.h"
 #include "util/u_math.h"
