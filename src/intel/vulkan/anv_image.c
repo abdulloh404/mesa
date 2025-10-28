@@ -1876,8 +1876,13 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
       /* Notify ISL that the app may access this image from different engines.
        * Note that parallel access to the surface will occur regardless of the
        * sharing mode.
+       *
+       * Xe KMD supports multiple queues on an engine.
        */
-      isl_extra_usage_flags |= ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT;
+      if (device->info->kmd_type != INTEL_KMD_TYPE_XE ||
+          create_info->vk_info->queueFamilyIndexCount > 1) {
+         isl_extra_usage_flags |= ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT;
+      }
 
       /* If the resource is created with the CONCURRENT sharing mode, we can't
        * support compression because we aren't allowed barriers in order to
