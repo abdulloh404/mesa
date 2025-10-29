@@ -153,6 +153,7 @@ vlVaHandleVAEncPictureParameterBufferTypeHEVC(vlVaDriver *drv, vlVaContext *cont
       context->desc.h265enc.picture_type = PIPE_H2645_ENC_PICTURE_TYPE_B;
       break;
    }
+   context->desc.h265enc.dpb[context->desc.h265enc.dpb_curr_pic].picture_type = context->desc.h265enc.picture_type;
 
    context->desc.h265enc.pic.constrained_intra_pred_flag = h265->pic_fields.bits.constrained_intra_pred_flag;
    context->desc.h265enc.pic.pps_loop_filter_across_slices_enabled_flag = h265->pic_fields.bits.pps_loop_filter_across_slices_enabled_flag;

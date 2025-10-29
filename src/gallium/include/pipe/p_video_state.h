@@ -1337,6 +1337,7 @@ struct pipe_h265_enc_dpb_entry
    struct pipe_video_buffer *buffer;
    struct pipe_video_buffer *downscaled_buffer; /* for two pass */
    bool evict;
+   enum pipe_h2645_enc_picture_type picture_type;
 };
 
 struct pipe_h265_enc_picture_desc
