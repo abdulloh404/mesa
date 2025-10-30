@@ -1341,7 +1341,7 @@ llvmpipe_allocate_memory(struct pipe_screen *_screen, uint64_t size)
 
    mtx_unlock(&screen->mem_mutex);
 #else
-   mem->cpu_addr = malloc(mem->size);
+   mem->cpu_addr = aligned_alloc(alignment, mem->size);
 #endif
 
    return (struct pipe_memory_allocation *)mem;
