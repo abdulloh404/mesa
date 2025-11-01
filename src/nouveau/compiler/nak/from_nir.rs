@@ -74,12 +74,28 @@ fn init_info_from_nir(
             }),
             MESA_SHADER_FRAGMENT => {
                 let info_fs = unsafe { &nir.info.__bindgen_anon_1.fs };
+                let has_interlock = info_fs.pixel_interlock_ordered()
+                    || info_fs.sample_interlock_ordered()
+                    || info_fs.pixel_interlock_unordered()
+                    || info_fs.sample_interlock_unordered();
+                let interlock_mode = match (
+                    has_interlock,
+                    info_fs.sample_interlock_ordered()
+                        || info_fs.sample_interlock_unordered(),
+                ) {
+                    (true, false) => FragmentInterlockMode::Pixel,
+                    (true, true) => FragmentInterlockMode::Sample,
+                    (false, _) => FragmentInterlockMode::Disabled,
+                };
                 ShaderStageInfo::Fragment(FragmentShaderInfo {
                     uses_kill: false,
                     reads_interlock_ticket: false,
                     post_depth_coverage: info_fs.post_depth_coverage(),
                     early_fragment_tests: info_fs.early_fragment_tests(),
                     uses_sample_shading: info_fs.uses_sample_shading(),
+                    interlock_mode,
+                    interlock_unordered: info_fs.pixel_interlock_unordered()
+                        || info_fs.sample_interlock_unordered(),
                 })
             }
             MESA_SHADER_GEOMETRY => {
@@ -3504,7 +3520,9 @@ impl<'a> ShaderFromNir<'a> {
                 let idx = u8::try_from(intrin.base()).unwrap();
 
                 if idx == NAK_SV_ORDERING_TICKET {
-                    if let ShaderStageInfo::Fragment(info) = &mut self.info.stage {
+                    if let ShaderStageInfo::Fragment(info) =
+                        &mut self.info.stage
+                    {
                         info.reads_interlock_ticket = true;
                     } else {
                         panic!("Ordering ticket is only available in fragment shaders");

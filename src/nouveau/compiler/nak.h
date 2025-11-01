@@ -133,6 +133,12 @@ enum PACKED nak_mesh_topology {
    NAK_MESH_TOPOLOGY_TRIANGLES = 4,
 };
 
+enum ENUM_PACKED nak_fs_interlock_mode {
+   NAK_FS_INTERLOCK_MODE_DISABLED = 0,
+   NAK_FS_INTERLOCK_MODE_SAMPLE = 1,
+   NAK_FS_INTERLOCK_MODE_PIXEL = 2,
+};
+
 struct nak_xfb_info {
    uint32_t stride[4];
    uint8_t stream[4];
@@ -209,8 +215,10 @@ struct nak_shader_info {
          bool post_depth_coverage;
          bool uses_sample_shading;
          bool early_fragment_tests;
+         enum nak_fs_interlock_mode interlock_mode;
+         bool interlock_unordered;
 
-         uint8_t _pad[135];
+         uint8_t _pad[133];
       } fs;
 
       struct {
