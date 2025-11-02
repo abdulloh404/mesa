@@ -45,7 +45,7 @@ struct nvk_root_descriptor_table {
          uint32_t view_index;
          struct nak_sample_location sample_locations[NVK_MAX_SAMPLES];
          struct nak_sample_mask sample_masks[NVK_MAX_SAMPLES];
-         uint32_t __padding;
+         uint64_t interlock_ticket_buffer;
       } draw;
       struct {
          uint32_t base_group[3];
@@ -64,7 +64,7 @@ struct nvk_root_descriptor_table {
    uint64_t printf_buffer_addr;
 
    /* enfore total structure alignment to 0x100 as needed pre pascal */
-   uint8_t __padding[0xa0];
+   uint8_t __padding[0x98];
 
    /*
     * Arrays with dynamic (shader-provided) indices need to fit in a single

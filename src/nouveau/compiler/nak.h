@@ -97,6 +97,18 @@ struct nak_constant_offset_info {
     * The offset into printf_cb for the printf buffer pointer.
     */
    uint32_t printf_buffer_offset;
+
+   /**
+    * The constant buffer index at which the interlock ticket buffer pointer
+    * lives.
+    */
+   uint8_t interlock_ticket_buffer_cb;
+
+   /**
+    * The offset into interlock_ticket_buffer_cb for the interlock ticket buffer
+    * pointer.
+    */
+   uint32_t interlock_ticket_buffer_offset;
 };
 const extern struct nak_constant_offset_info nak_const_offsets_base;
 const extern struct nak_constant_offset_info nak_const_offsets_turing_graphics;
