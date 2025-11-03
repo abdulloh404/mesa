@@ -129,6 +129,13 @@ static inline void PRINTFLIKE(1, 2)
 __mesa_log_use_args(UNUSED const char *format, ...) { }
 #endif
 
+FILE *
+mesa_log_stream_to_file(struct log_stream *stream);
+
+#define mesa_log_file_streame() mesa_log_stream_to_file(mesa_log_streame())
+#define mesa_log_file_streamw() mesa_log_stream_to_file(mesa_log_streamw())
+#define mesa_log_file_streami() mesa_log_stream_to_file(mesa_log_streami())
+
 #ifdef __cplusplus
 }
 #endif
