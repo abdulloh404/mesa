@@ -554,3 +554,77 @@ _mesa_log_multiline(enum mesa_log_level level, const char *tag, const char *line
    mesa_log_stream_flush(&tmp, 0);
    free(tmp.msg);
 }
+
+#ifdef HAVE_FOPENCOOKIE
+static ssize_t
+log_stream_write_cookie(void *cookie, const char *buf, size_t size)
+{
+   mesa_log_stream_printf(cookie, "%.*s", (int)size, buf);
+
+   return size;
+}
+
+static int
+log_stream_close_cookie(void *cookie)
+{
+   mesa_log_stream_destroy(cookie);
+
+   return 0;
+}
+
+FILE *
+mesa_log_stream_to_file(struct log_stream *stream)
+{
+   if (!stream)
+      return NULL;
+
+   static const cookie_io_functions_t funcs = {
+      .read = NULL,
+      .write = log_stream_write_cookie,
+      .seek = NULL,
+      .close = log_stream_close_cookie
+   };
+
+   return fopencookie(stream, "w", funcs);
+}
+#elif DETECT_OS_ANDROID || HAVE_FUNOPEN
+static int
+log_stream_write_func(void *cookie, const char *buf, int size)
+{
+   mesa_log_stream_printf(cookie, "%.*s", size, buf);
+
+   return size;
+}
+
+static int
+log_stream_close_func(void *cookie)
+{
+   mesa_log_stream_destroy(cookie);
+
+   return 0;
+}
+
+FILE *
+mesa_log_stream_to_file(struct log_stream *stream)
+{
+   if (!stream)
+      return NULL;
+
+   return funopen(stream,
+                  NULL,                      /* read */
+                  log_stream_write_func,     /* write */
+                  NULL,                      /* seek */
+                  log_stream_close_func);    /* close */
+}
+
+#else
+/* Unsupported platform */
+FILE *
+mesa_log_stream_to_file(struct log_stream *stream)
+{
+   if (stream)
+      mesa_log_stream_destroy(stream);
+
+   return NULL;
+}
+#endif
