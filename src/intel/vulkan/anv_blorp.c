@@ -89,9 +89,14 @@ upload_blorp_shader(struct blorp_batch *batch, uint32_t stage,
    if (INTEL_DEBUG(DEBUG_SHADERS_LINENO)) {
       /* shader hash is zero in this context */
       if (!intel_shader_dump_filter) {
-         brw_disassemble_with_lineno(&device->physical->compiler->isa,
-                                     stage, -1, 0, kernel, 0,
-                                     bin->kernel.offset, stderr);
+         FILE *out = mesa_log_file_streami();
+
+         if (out) {
+            brw_disassemble_with_lineno(&device->physical->compiler->isa,
+                                       stage, -1, 0, kernel, 0,
+                                       bin->kernel.offset, out);
+            fclose(out);
+         }
       }
    }
 
