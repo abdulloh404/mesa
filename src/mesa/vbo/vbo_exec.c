@@ -355,6 +355,6 @@ vbo_copy_vertices(struct gl_context *ctx,
    }
 
    memcpy(dst, src + (count - copy) * vertex_size,
-          copy * vertex_size * sizeof(GLfloat));
+          (size_t)copy * vertex_size * sizeof(GLfloat));
    return copy;
 }

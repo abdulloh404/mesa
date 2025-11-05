@@ -68,7 +68,7 @@ upload_indices(struct gl_context *ctx, unsigned count, unsigned index_size,
 
    assert(count);
 
-   _mesa_glthread_upload(ctx, *indices, index_size * count,
+   _mesa_glthread_upload(ctx, *indices, index_size * (size_t)count,
                          &upload_offset, &upload_buffer, NULL, 0);
    *indices = (const GLvoid*)(intptr_t)upload_offset;
 
@@ -90,7 +90,7 @@ upload_multi_indices(struct gl_context *ctx, unsigned total_count,
 
    assert(total_count);
 
-   _mesa_glthread_upload(ctx, NULL, index_size * total_count,
+   _mesa_glthread_upload(ctx, NULL, index_size * (size_t)total_count,
                          &upload_offset, &upload_buffer, &upload_ptr, 0);
    if (!upload_buffer) {
       _mesa_marshal_InternalSetError(GL_OUT_OF_MEMORY);

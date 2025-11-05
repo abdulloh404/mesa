@@ -2762,7 +2762,7 @@ radv_get_max_waves(const struct radv_device *device, const struct ac_shader_conf
       unsigned vgprs = align(conf->num_vgprs, wave_size == 32 ? 8 : 4);
       if (gfx_level >= GFX10_3) {
          unsigned real_vgpr_gran = gpu_info->num_physical_wave64_vgprs_per_simd / 64;
-         vgprs = util_align_npot(vgprs, real_vgpr_gran * (wave_size == 32 ? 2 : 1));
+         vgprs = util_align_npot(vgprs, (size_t)real_vgpr_gran * (wave_size == 32 ? 2 : 1));
       }
       max_simd_waves = MIN2(max_simd_waves, physical_vgprs / vgprs);
    }

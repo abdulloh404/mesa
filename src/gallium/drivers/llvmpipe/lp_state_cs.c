@@ -1804,7 +1804,8 @@ llvmpipe_launch_grid(struct pipe_context *pipe,
       lp_cs_tpool_wait_for_task(screen->cs_tpool, &task);
    }
    if (!llvmpipe->queries_disabled)
-      llvmpipe->pipeline_statistics.cs_invocations += num_tasks * info->block[0] * info->block[1] * info->block[2];
+      llvmpipe->pipeline_statistics.cs_invocations +=
+         (uint64_t)num_tasks * info->block[0] * info->block[1] * info->block[2];
 }
 
 
@@ -2166,8 +2167,8 @@ llvmpipe_draw_mesh_tasks(struct pipe_context *pipe,
    int per_vert_count = out_count - per_prim_count;
    int vsize = (sizeof(struct vertex_header) + per_vert_count * 4 * sizeof(float)) * 8;
    int psize = (per_prim_count * 4 * sizeof(float)) * 8;
-   size_t prim_offset = vsize * (mhs_shader->info.mesh.max_vertices_out + 8);
-   size_t task_out_size = prim_offset + psize * (mhs_shader->info.mesh.max_primitives_out + 8);
+   size_t prim_offset = (size_t)vsize * (mhs_shader->info.mesh.max_vertices_out + 8);
+   size_t task_out_size = prim_offset + (size_t)psize * (mhs_shader->info.mesh.max_primitives_out + 8);
 
    for (unsigned dr = 0; dr < draw_count; dr++) {
       fill_grid_size(pipe, dr, info, job_info.grid_size);
@@ -2206,7 +2207,8 @@ llvmpipe_draw_mesh_tasks(struct pipe_context *pipe,
             lp_cs_tpool_wait_for_task(screen->cs_tpool, &task);
          }
          if (!lp->queries_disabled)
-            lp->pipeline_statistics.ts_invocations += num_tasks * info->block[0] * info->block[1] * info->block[2];
+            lp->pipeline_statistics.ts_invocations +=
+               (uint64_t)num_tasks * info->block[0] * info->block[1] * info->block[2];
          num_mesh_invocs = num_tasks;
       }
 
@@ -2270,7 +2272,8 @@ llvmpipe_draw_mesh_tasks(struct pipe_context *pipe,
                      lp_cs_tpool_wait_for_task(screen->cs_tpool, &task);
                   }
                   if (!lp->queries_disabled)
-                     lp->pipeline_statistics.ms_invocations += num_tasks * job_info.block_size[0] * job_info.block_size[1] * job_info.block_size[2];
+                     lp->pipeline_statistics.ms_invocations +=
+                        (uint64_t)num_tasks * job_info.block_size[0] * job_info.block_size[1] * job_info.block_size[2];
 
                   for (unsigned t = 0; t < num_tasks; t++)
                      lp_mesh_call_draw(lp,

@@ -276,7 +276,7 @@ util_sample_locations_flip_y(struct pipe_screen *screen, unsigned fb_height,
       }
    }
 
-   memcpy(locations, new_locations, grid_width * grid_height * samples);
+   memcpy(locations, new_locations, (size_t)grid_width * grid_height * samples);
 }
 
 void

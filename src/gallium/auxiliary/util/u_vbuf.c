@@ -484,7 +484,7 @@ u_vbuf_translate_buffers(struct u_vbuf *mgr, struct translate_key *key,
          map = (uint8_t*)vb->buffer.user + offset;
       } else {
          unsigned size = stride ? num_vertices * stride
-                                    : sizeof(double)*4;
+                                    : (unsigned)sizeof(double)*4;
 
          if (!vb->buffer.resource) {
             static uint64_t dummy_buf[4] = { 0 };

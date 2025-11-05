@@ -325,7 +325,7 @@ ASTCLutHolder::PartitionTable::PartitionTable(unsigned block_width, unsigned blo
 
 	lut_width = block_width * 32;
 	lut_height = block_height * 32;
-	lut_buffer.resize(lut_width * lut_height);
+	lut_buffer.resize((size_t)lut_width * lut_height);
 
 	for (unsigned seed_y = 0; seed_y < 32; seed_y++)
 	{

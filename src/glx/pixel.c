@@ -213,13 +213,13 @@ __glFillImage(struct glx_context * gc, GLint dim, GLint width, GLint height,
             if (rowSize == elementsPerRow * elementSize) {
                /* Ha!  This is mondo easy! */
                __GLX_MEM_COPY(iter2, itera,
-                              elementsPerRow * elementSize * height);
+                              (size_t)elementsPerRow * elementSize * height);
                iter2 += elementsPerRow * elementSize * height;
             }
             else {
                iter = itera;
                for (i = 0; i < height; i++) {
-                  __GLX_MEM_COPY(iter2, iter, elementsPerRow * elementSize);
+                  __GLX_MEM_COPY(iter2, iter, (size_t)elementsPerRow * elementSize);
                   iter2 += elementsPerRow * elementSize;
                   iter += rowSize;
                }
@@ -420,14 +420,14 @@ __glEmptyImage(struct glx_context * gc, GLint dim, GLint width, GLint height,
          if ((rowSize == sourceRowSize) && (sourcePadding == 0)) {
             /* Ha!  This is mondo easy! */
             __GLX_MEM_COPY(itera, sourceImage,
-                           elementsPerRow * elementSize * height);
+                           (size_t)elementsPerRow * elementSize * height);
             sourceImage += elementsPerRow * elementSize * height;
          }
          else {
             iter = itera;
             for (i = 0; i < height; i++) {
                __GLX_MEM_COPY(iter, sourceImage,
-                              elementsPerRow * elementSize);
+                              (size_t)elementsPerRow * elementSize);
                sourceImage += sourceRowSize;
                iter += rowSize;
             }

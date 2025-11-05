@@ -135,7 +135,7 @@ util_format_dxtn_rgb_unpack_rgba_8unorm(uint8_t *restrict dst_row, unsigned dst_
          const unsigned w = MIN2(width - x, bw);
          for(j = 0; j < h; ++j) {
             for(i = 0; i < w; ++i) {
-               uint8_t *dst = dst_row + (y + j)*dst_stride/sizeof(*dst_row) + (x + i)*comps;
+               uint8_t *dst = dst_row + (y + j)*dst_stride/(unsigned)sizeof(*dst_row) + (x + i)*comps;
                fetch(0, src, i, j, dst);
                if (srgb) {
                   dst[0] = util_format_srgb_to_linear_8unorm(dst[0]);
@@ -211,7 +211,7 @@ util_format_dxtn_rgb_unpack_rgba_float(float *restrict dst_row, unsigned dst_str
       for(x = 0; x < width; x += 4) {
          for(j = 0; j < 4; ++j) {
             for(i = 0; i < 4; ++i) {
-               float *dst = dst_row + (y + j)*dst_stride/sizeof(*dst_row) + (x + i)*4;
+               float *dst = dst_row + (y + j)*dst_stride/(unsigned)sizeof(*dst_row) + (x + i)*4;
                uint8_t tmp[4];
                fetch(0, src, i, j, tmp);
                if (srgb) {
@@ -303,7 +303,7 @@ util_format_dxtn_pack_rgba_8unorm(uint8_t *restrict dst_row, unsigned dst_stride
             for(i = 0; i < bw; ++i) {
                uint8_t src_tmp;
                for(k = 0; k < 3; ++k) {
-                  src_tmp = src[(y + j)*src_stride/sizeof(*src) + (x+i)*comps + k];
+                  src_tmp = src[(y + j)*src_stride/(unsigned)sizeof(*src) + (x+i)*comps + k];
                   if (srgb) {
                      tmp[j][i][k] = util_format_linear_to_srgb_8unorm(src_tmp);
                   }
@@ -312,7 +312,7 @@ util_format_dxtn_pack_rgba_8unorm(uint8_t *restrict dst_row, unsigned dst_stride
                   }
                }
                /* for sake of simplicity there's an unneeded 4th component for dxt1_rgb */
-               tmp[j][i][3] = src[(y + j)*src_stride/sizeof(*src) + (x+i)*comps + 3];
+               tmp[j][i][3] = src[(y + j)*src_stride/(unsigned)sizeof(*src) + (x+i)*comps + 3];
             }
          }
          /* even for dxt1_rgb have 4 src comps */
@@ -380,7 +380,7 @@ util_format_dxtn_pack_rgba_float(uint8_t *restrict dst_row, unsigned dst_stride,
             for(i = 0; i < 4; ++i) {
                float src_tmp;
                for(k = 0; k < 3; ++k) {
-                  src_tmp = src[(y + j)*src_stride/sizeof(*src) + (x+i)*4 + k];
+                  src_tmp = src[(y + j)*src_stride/(unsigned)sizeof(*src) + (x+i)*4 + k];
                   if (srgb) {
                      tmp[j][i][k] = util_format_linear_float_to_srgb_8unorm(src_tmp);
                   }
@@ -389,7 +389,7 @@ util_format_dxtn_pack_rgba_float(uint8_t *restrict dst_row, unsigned dst_stride,
                   }
                }
                /* for sake of simplicity there's an unneeded 4th component for dxt1_rgb */
-               src_tmp = src[(y + j)*src_stride/sizeof(*src) + (x+i)*4 + 3];
+               src_tmp = src[(y + j)*src_stride/(unsigned)sizeof(*src) + (x+i)*4 + 3];
                tmp[j][i][3] = float_to_ubyte(src_tmp);
             }
          }

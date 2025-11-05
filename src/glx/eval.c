@@ -19,7 +19,7 @@ __glFillMap1f(GLint k, GLint order, GLint stride,
 {
    if (stride == k) {
       /* Just copy the data */
-      __GLX_PUT_FLOAT_ARRAY(0, points, order * k);
+      __GLX_PUT_FLOAT_ARRAY(0, points, order * (size_t)k);
    }
    else {
       GLint i;
@@ -38,7 +38,7 @@ __glFillMap1d(GLint k, GLint order, GLint stride,
 {
    if (stride == k) {
       /* Just copy the data */
-      __GLX_PUT_DOUBLE_ARRAY(0, points, order * k);
+      __GLX_PUT_DOUBLE_ARRAY(0, points, order * (size_t)k);
    }
    else {
       GLint i;
@@ -59,7 +59,7 @@ __glFillMap2f(GLint k, GLint majorOrder, GLint minorOrder,
 
    if ((minorStride == k) && (majorStride == minorOrder * k)) {
       /* Just copy the data */
-      __GLX_MEM_COPY(data, points, majorOrder * majorStride *
+      __GLX_MEM_COPY(data, points, majorOrder * (size_t)majorStride *
                      __GLX_SIZE_FLOAT32);
       return;
    }
@@ -84,7 +84,7 @@ __glFillMap2d(GLint k, GLint majorOrder, GLint minorOrder,
 
    if ((minorStride == k) && (majorStride == minorOrder * k)) {
       /* Just copy the data */
-      __GLX_MEM_COPY(data, points, majorOrder * majorStride *
+      __GLX_MEM_COPY(data, points, majorOrder * (size_t)majorStride *
                      __GLX_SIZE_FLOAT64);
       return;
    }

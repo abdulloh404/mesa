@@ -385,7 +385,7 @@ TRI_16(struct lp_rasterizer_task *task,
       cstep4[j][3] = _mm_add_epi32(cstep4[j][2], xdcdy);
 
       {
-         const int c = plane[j].c + plane[j].dcdy * y - plane[j].dcdx * x;
+         const int c = plane[j].c + (int64_t)plane[j].dcdy * y - (int64_t)plane[j].dcdx * x;
          const int cox = plane[j].eo * 4;
 
          outmask |= sign_bits4(cstep4[j], c + cox);
@@ -415,8 +415,8 @@ TRI_16(struct lp_rasterizer_task *task,
 
       for (unsigned j = 0; j < NR_PLANES; j++) {
          const int cx = (plane[j].c - 1
-                         - plane[j].dcdx * px
-                         + plane[j].dcdy * py) * 4;
+                         - (int64_t)plane[j].dcdx * px
+                         + (int64_t)plane[j].dcdy * py) * 4;
 
          mask &= ~sign_bits4(cstep4[j], cx);
       }
@@ -445,8 +445,8 @@ TRI_4(struct lp_rasterizer_task *task,
 
    for (unsigned j = 0; j < NR_PLANES; j++) {
       const int cx = (plane[j].c
-                      - plane[j].dcdx * x
-                      + plane[j].dcdy * y);
+                      - (int64_t)plane[j].dcdx * x
+                      + (int64_t)plane[j].dcdy * y);
 
       const int dcdx = -plane[j].dcdx;
       const int dcdy = plane[j].dcdy;

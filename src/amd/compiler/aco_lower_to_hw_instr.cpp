@@ -1818,7 +1818,7 @@ handle_operands(std::map<PhysReg, copy_operation>& copy_map, lower_context* ctx,
       for (std::pair<const PhysReg, copy_operation>& copy : copy_map) {
          if (copy.second.op.isConstant())
             continue;
-         for (uint16_t i = 0; i < it->second.bytes; i++) {
+         for (unsigned i = 0; i < it->second.bytes; i++) {
             /* distance might underflow */
             unsigned distance = it->first.reg_b + i - copy.second.op.physReg().reg_b;
             if (distance < copy.second.bytes)
@@ -1862,7 +1862,7 @@ handle_operands(std::map<PhysReg, copy_operation>& copy_map, lower_context* ctx,
                copy_map.erase(other);
 
                for (std::pair<const PhysReg, copy_operation>& other2 : copy_map) {
-                  for (uint16_t i = 0; i < other2.second.bytes; i++) {
+                  for (unsigned i = 0; i < other2.second.bytes; i++) {
                      /* distance might underflow */
                      unsigned distance_lo = other2.first.reg_b + i - lo.physReg().reg_b;
                      unsigned distance_hi = other2.first.reg_b + i - hi.physReg().reg_b;
@@ -1914,7 +1914,7 @@ handle_operands(std::map<PhysReg, copy_operation>& copy_map, lower_context* ctx,
             for (std::pair<const PhysReg, copy_operation>& copy : copy_map) {
                if (partial_copy)
                   break;
-               for (uint16_t i = 0; i < copy.second.bytes; i++) {
+               for (unsigned i = 0; i < copy.second.bytes; i++) {
                   /* distance might underflow */
                   unsigned distance = copy.first.reg_b + i - it->second.op.physReg().reg_b;
                   if (distance < it->second.bytes && copy.second.uses[i] == 1 &&
@@ -1973,7 +1973,7 @@ handle_operands(std::map<PhysReg, copy_operation>& copy_map, lower_context* ctx,
        * operand (for example, v[7:8] = v[8:9]) */
       if (did_copy && !copy.second.op.isConstant()) {
          for (std::pair<const PhysReg, copy_operation>& other : copy_map) {
-            for (uint16_t i = 0; i < other.second.bytes; i++) {
+            for (unsigned i = 0; i < other.second.bytes; i++) {
                /* distance might underflow */
                unsigned distance = other.first.reg_b + i - copy.second.op.physReg().reg_b;
                if (distance < copy.second.bytes && !copy.second.uses[distance])

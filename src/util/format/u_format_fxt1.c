@@ -1184,7 +1184,7 @@ fxt1_encode (uint32_t width, uint32_t height, int32_t comps,
    if ((width & 7) | (height & 3)) {
       int32_t newWidth = (width + 7) & ~7;
       int32_t newHeight = (height + 3) & ~3;
-      newSource = malloc(comps * newWidth * newHeight * sizeof(uint8_t));
+      newSource = malloc((size_t)comps * newWidth * newHeight * sizeof(uint8_t));
       if (!newSource)
          return;
       upscale_teximage2d(width, height, newWidth, newHeight,
@@ -1558,7 +1558,7 @@ util_format_fxtn_rgb_unpack_rgba_8unorm(uint8_t *restrict dst_row, unsigned dst_
       for (x = 0; x < width; x += bw) {
          for (j = 0; j < bh; ++j) {
             for (i = 0; i < bw; ++i) {
-               uint8_t *dst = dst_row + (y + j) * dst_stride / sizeof(*dst_row) + (x + i) * comps;
+               uint8_t *dst = dst_row + (y + j) * dst_stride / (unsigned)sizeof(*dst_row) + (x + i) * comps;
                fxt1_decode_1(src, 0, i, j, dst);
                if (!rgba)
                   dst[3] = 0xff;
@@ -1605,7 +1605,7 @@ util_format_fxtn_rgb_unpack_rgba_float(float *dst_row, unsigned dst_stride,
       for (x = 0; x < width; x += 8) {
          for (j = 0; j < bh; ++j) {
             for (i = 0; i < bw; ++i) {
-               float *dst = dst_row + (y + j)*dst_stride/sizeof(*dst_row) + (x + i) * comps;
+               float *dst = dst_row + (y + j)*dst_stride/(unsigned)sizeof(*dst_row) + (x + i) * comps;
                uint8_t tmp[4];
                fxt1_decode_1(src, 0, i, j, tmp);
                dst[0] = ubyte_to_float(tmp[0]);
@@ -1657,7 +1657,7 @@ util_format_fxt1_rgb_pack_rgba_8unorm(uint8_t *restrict dst_row, unsigned dst_st
    /* The encoder for FXT1_RGB wants 24bpp packed rgb, so make a temporary to do that.
     */
    int temp_stride = width * 3;
-   uint8_t *temp = malloc(height * temp_stride);
+   uint8_t *temp = malloc((size_t)height * temp_stride);
    if (!temp)
       return;
 
@@ -1689,7 +1689,7 @@ util_format_fxt1_rgb_pack_rgba_float(uint8_t *restrict dst_row, unsigned dst_str
                                      unsigned width, unsigned height)
 {
    int temp_stride = width * 4;
-   uint8_t *temp = malloc(height * temp_stride);
+   uint8_t *temp = malloc((size_t)height * temp_stride);
    if (!temp)
       return;
 
@@ -1710,7 +1710,7 @@ util_format_fxt1_rgba_pack_rgba_float(uint8_t *restrict dst_row, unsigned dst_st
                                       unsigned width, unsigned height)
 {
    int temp_stride = width * 4;
-   uint8_t *temp = malloc(height * temp_stride);
+   uint8_t *temp = malloc((size_t)height * temp_stride);
    if (!temp)
       return;
 

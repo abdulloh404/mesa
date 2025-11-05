@@ -1008,7 +1008,7 @@ LLVMValueRef ac_build_buffer_load(struct ac_llvm_context *ctx, LLVMValueRef rsrc
       fetch_num_channels = MIN2(4, num_channels - i);
       LLVMValueRef fetch_voffset =
             LLVMBuildAdd(ctx->builder, voffset,
-                         LLVMConstInt(ctx->i32, i * ac_get_type_size(channel_type), 0), "");
+                         LLVMConstInt(ctx->i32, i * (unsigned long long) ac_get_type_size(channel_type), 0), "");
       LLVMValueRef item =
          ac_build_buffer_load_common(ctx, rsrc, vindex, fetch_voffset, soffset, fetch_num_channels,
                                      channel_type, access, can_speculate, false);

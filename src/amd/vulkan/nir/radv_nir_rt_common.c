@@ -919,8 +919,8 @@ radv_build_ray_traversal(struct radv_device *device, nir_builder *b, const struc
                nir_store_deref(b, args->vars.stack,
                                nir_iadd_imm(b, nir_load_deref(b, args->vars.stack), -args->stack_stride), 1);
 
-               nir_def *stack_ptr =
-                  nir_umod_imm(b, nir_load_deref(b, args->vars.stack), args->stack_stride * args->stack_entries);
+               nir_def *stack_ptr = nir_umod_imm(b, nir_load_deref(b, args->vars.stack),
+                                                 (uint64_t)args->stack_stride * args->stack_entries);
                nir_def *bvh_node = args->stack_load_cb(b, stack_ptr, args);
                nir_store_deref(b, args->vars.current_node, bvh_node, 0x1);
             }
@@ -1060,13 +1060,13 @@ radv_build_ray_traversal(struct radv_device *device, nir_builder *b, const struc
 
                   for (unsigned i = 4; i-- > 1;) {
                      nir_def *stack = nir_load_deref(b, args->vars.stack);
-                     nir_def *stack_ptr = nir_umod_imm(b, stack, args->stack_entries * args->stack_stride);
+                     nir_def *stack_ptr = nir_umod_imm(b, stack, args->stack_entries * (uint64_t)args->stack_stride);
                      args->stack_store_cb(b, stack_ptr, new_nodes[i], args);
                      nir_store_deref(b, args->vars.stack, nir_iadd_imm(b, stack, args->stack_stride), 1);
 
                      if (i == 1) {
                         nir_def *new_watermark = nir_iadd_imm(b, nir_load_deref(b, args->vars.stack),
-                                                              -args->stack_entries * args->stack_stride);
+                                                              -args->stack_entries * (uint64_t)args->stack_stride);
                         new_watermark = nir_imax(b, nir_load_deref(b, args->vars.stack_low_watermark), new_watermark);
                         nir_store_deref(b, args->vars.stack_low_watermark, new_watermark, 0x1);
                      }
@@ -1232,8 +1232,8 @@ radv_build_ray_traversal_gfx12(struct radv_device *device, nir_builder *b, const
                nir_store_deref(b, args->vars.stack,
                                nir_iadd_imm(b, nir_load_deref(b, args->vars.stack), -args->stack_stride), 1);
 
-               nir_def *stack_ptr =
-                  nir_umod_imm(b, nir_load_deref(b, args->vars.stack), args->stack_stride * args->stack_entries);
+               nir_def *stack_ptr = nir_umod_imm(b, nir_load_deref(b, args->vars.stack),
+                                                 (uint64_t)args->stack_stride * args->stack_entries);
                nir_def *bvh_node = args->stack_load_cb(b, stack_ptr, args);
                nir_store_deref(b, args->vars.current_node, bvh_node, 0x1);
             }
@@ -1335,13 +1335,13 @@ radv_build_ray_traversal_gfx12(struct radv_device *device, nir_builder *b, const
 
                   for (unsigned i = 8; i-- > 1;) {
                      nir_def *stack = nir_load_deref(b, args->vars.stack);
-                     nir_def *stack_ptr = nir_umod_imm(b, stack, args->stack_entries * args->stack_stride);
+                     nir_def *stack_ptr = nir_umod_imm(b, stack, (uint64_t)args->stack_entries * args->stack_stride);
                      args->stack_store_cb(b, stack_ptr, new_nodes[i], args);
                      nir_store_deref(b, args->vars.stack, nir_iadd_imm(b, stack, args->stack_stride), 1);
 
                      if (i == 1) {
                         nir_def *new_watermark = nir_iadd_imm(b, nir_load_deref(b, args->vars.stack),
-                                                              -args->stack_entries * args->stack_stride);
+                                                              -args->stack_entries * (uint64_t)args->stack_stride);
                         new_watermark = nir_imax(b, nir_load_deref(b, args->vars.stack_low_watermark), new_watermark);
                         nir_store_deref(b, args->vars.stack_low_watermark, new_watermark, 0x1);
                      }

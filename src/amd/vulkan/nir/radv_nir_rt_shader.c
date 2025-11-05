@@ -760,9 +760,10 @@ lower_hit_attribs(nir_shader *shader, nir_variable **hit_attribs, uint32_t workg
 
          nir_def *offset;
          if (!hit_attribs)
-            offset = nir_imul_imm(
-               &b, nir_iadd_imm(&b, nir_load_local_invocation_index(&b), nir_intrinsic_base(intrin) * workgroup_size),
-               sizeof(uint32_t));
+            offset = nir_imul_imm(&b,
+                                  nir_iadd_imm(&b, nir_load_local_invocation_index(&b),
+                                               nir_intrinsic_base(intrin) * (uint64_t)workgroup_size),
+                                  sizeof(uint32_t));
 
          if (intrin->intrinsic == nir_intrinsic_load_hit_attrib_amd) {
             nir_def *ret;

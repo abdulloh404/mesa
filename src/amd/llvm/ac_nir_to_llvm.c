@@ -1630,7 +1630,7 @@ static void visit_store_ssbo(struct ac_nir_context *ctx, nir_intrinsic_instr *in
       data = extract_vector_range(&ctx->ac, base_data, start, count);
 
       offset = LLVMBuildAdd(ctx->ac.builder, base_offset,
-                            LLVMConstInt(ctx->ac.i32, start * elem_size_bytes, false), "");
+                            LLVMConstInt(ctx->ac.i32, start * (unsigned long long)elem_size_bytes, false), "");
 
       if (num_bytes == 1) {
          ac_build_buffer_store_byte(&ctx->ac, rsrc, data, offset, ctx->ac.i32_0, access);
@@ -1847,7 +1847,7 @@ static LLVMValueRef visit_load_buffer(struct ac_nir_context *ctx, nir_intrinsic_
          num_elems = 16 / elem_size_bytes;
       int load_bytes = num_elems * elem_size_bytes;
 
-      LLVMValueRef immoffset = LLVMConstInt(ctx->ac.i32, i * elem_size_bytes, false);
+      LLVMValueRef immoffset = LLVMConstInt(ctx->ac.i32, i * (unsigned long long)elem_size_bytes, false);
       LLVMValueRef voffset = LLVMBuildAdd(ctx->ac.builder, offset, immoffset, "");
 
       LLVMValueRef ret;

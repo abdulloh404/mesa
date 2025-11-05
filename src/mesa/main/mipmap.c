@@ -959,7 +959,7 @@ generate_mipmap_compressed(struct gl_context *ctx, GLenum target,
    temp_src_row_stride = _mesa_format_row_stride(temp_format, srcImage->Width);
    temp_src_img_stride = _mesa_format_image_size(temp_format, srcImage->Width,
                                                  srcImage->Height, 1);
-   temp_src = malloc(temp_src_img_stride * srcImage->Depth);
+   temp_src = malloc((size_t)temp_src_img_stride * srcImage->Depth);
 
    /* Allocate storage for arrays of slice pointers */
    temp_src_slices = malloc(srcImage->Depth * sizeof(GLubyte *));
@@ -1021,7 +1021,7 @@ generate_mipmap_compressed(struct gl_context *ctx, GLenum target,
       temp_dst_img_stride = _mesa_format_image_size(temp_format, dstWidth,
                                                     dstHeight, 1);
       if (!temp_dst) {
-         temp_dst = malloc(temp_dst_img_stride * dstDepth);
+         temp_dst = malloc((size_t)temp_dst_img_stride * dstDepth);
          if (!temp_dst) {
             _mesa_error(ctx, GL_OUT_OF_MEMORY, "generate mipmaps");
             goto end;

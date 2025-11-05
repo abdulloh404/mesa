@@ -82,7 +82,7 @@ radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCr
    uint64_t num_16byte_descriptors = 0;
    for (unsigned i = 0; i < pCreateInfo->poolSizeCount; ++i) {
       bo_count += radv_descriptor_type_buffer_count(pCreateInfo->pPoolSizes[i].type) *
-                  pCreateInfo->pPoolSizes[i].descriptorCount;
+                  (uint64_t)pCreateInfo->pPoolSizes[i].descriptorCount;
 
       switch (pCreateInfo->pPoolSizes[i].type) {
       case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC:
@@ -103,7 +103,7 @@ radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCr
          break;
       case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
       case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
-         bo_size += radv_get_sampled_image_desc_size(pdev) * pCreateInfo->pPoolSizes[i].descriptorCount;
+         bo_size += (uint64_t)radv_get_sampled_image_desc_size(pdev) * pCreateInfo->pPoolSizes[i].descriptorCount;
          break;
       case VK_DESCRIPTOR_TYPE_MUTABLE_EXT:
          /* Per spec, if a mutable descriptor type list is provided for the pool entry, we
@@ -124,11 +124,12 @@ radv_create_descriptor_pool(struct radv_device *device, const VkDescriptorPoolCr
             }
          } else {
             const uint32_t max_desc_size = pdev->use_fmask ? 64 : 32;
-            bo_size += max_desc_size * pCreateInfo->pPoolSizes[i].descriptorCount;
+            bo_size += (uint64_t)max_desc_size * pCreateInfo->pPoolSizes[i].descriptorCount;
          }
          break;
       case VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER:
-         bo_size += pCreateInfo->pPoolSizes[i].descriptorCount * radv_get_combined_image_sampler_desc_size(pdev);
+         bo_size +=
+            (uint64_t)pCreateInfo->pPoolSizes[i].descriptorCount * radv_get_combined_image_sampler_desc_size(pdev);
          break;
       case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
          bo_size += pCreateInfo->pPoolSizes[i].descriptorCount;

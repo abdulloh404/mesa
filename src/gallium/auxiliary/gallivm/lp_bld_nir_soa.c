@@ -2644,7 +2644,7 @@ static LLVMValueRef get_scratch_thread_offsets(struct gallivm_state *gallivm,
       return LLVMConstInt(elem_type, 0, 0);
 
    for (i = 0; i < type.length; ++i)
-      elems[i] = LLVMConstInt(elem_type, scratch_size * i, 0);
+      elems[i] = LLVMConstInt(elem_type, (size_t)scratch_size * i, 0);
 
    return LLVMConstVector(elems, type.length);
 }
@@ -4690,7 +4690,8 @@ visit_load_global(struct lp_build_nir_soa_context *bld,
 
    LLVMValueRef mask = mask_vec_with_helpers(bld);
    for (unsigned c = 0; c < instr->def.num_components; c++) {
-      LLVMValueRef chan_offset = lp_build_const_int_vec(gallivm, uint_bld->type, c * (instr->def.bit_size / 8));
+      int chan = c * (instr->def.bit_size / 8);
+      LLVMValueRef chan_offset = lp_build_const_int_vec(gallivm, uint_bld->type, chan);
 
       result[c] = lp_build_masked_gather(gallivm, res_bld->type.length, instr->def.bit_size, res_bld->vec_type,
                                          lp_vec_add_offset_ptr(bld, instr->def.bit_size, addr, chan_offset),
@@ -4720,7 +4721,8 @@ visit_store_global(struct lp_build_nir_soa_context *bld,
       if (!(writemask & (1u << c)))
          continue;
       LLVMValueRef val = dst[c];
-      LLVMValueRef chan_offset = lp_build_const_int_vec(gallivm, uint_bld->type, c * (bit_size / 8));
+      int chan = c * (bit_size / 8);
+      LLVMValueRef chan_offset = lp_build_const_int_vec(gallivm, uint_bld->type, chan);
 
       struct lp_build_context *out_bld = get_int_bld(bld, false, bit_size, lp_value_is_divergent(val));
       val = LLVMBuildBitCast(builder, val, out_bld->vec_type, "");
@@ -4908,7 +4910,8 @@ visit_load_scratch(struct lp_build_nir_soa_context *bld,
    offset = lp_build_add(uint_bld, offset, thread_offsets);
 
    for (unsigned c = 0; c < instr->def.num_components; c++) {
-      LLVMValueRef chan_offset = lp_build_add(uint_bld, offset, lp_build_const_int_vec(gallivm, uint_bld->type, c * (instr->def.bit_size / 8)));
+      int chan = c * (instr->def.bit_size / 8);
+      LLVMValueRef chan_offset = lp_build_add(uint_bld, offset, lp_build_const_int_vec(gallivm, uint_bld->type, chan));
 
       result[c] = lp_build_masked_gather(gallivm, load_bld->type.length, instr->def.bit_size,
                                          load_bld->vec_type,
@@ -4949,8 +4952,8 @@ visit_store_scratch(struct lp_build_nir_soa_context *bld,
       if (!(writemask & (1u << c)))
          continue;
       LLVMValueRef val = dst[c];
-
-      LLVMValueRef chan_offset = lp_build_add(uint_bld, offset, lp_build_const_int_vec(gallivm, uint_bld->type, c * (bit_size / 8)));
+      int chan = c * (bit_size / 8);
+      LLVMValueRef chan_offset = lp_build_add(uint_bld, offset, lp_build_const_int_vec(gallivm, uint_bld->type, chan));
 
       val = LLVMBuildBitCast(builder, val, store_bld->vec_type, "");
 
