@@ -1077,6 +1077,7 @@ static void radeon_vcn_enc_av1_get_param(struct radeon_encoder *enc,
          /* Skip mode frames must match reference frames */
          if (enc_pic->av1.skip_mode_allowed) {
             enc_pic->av1_spec_misc.disallow_skip_mode =
+               !enc_pic->av1.desc->skip_mode_present ||
                skip_frames[0] != enc_pic->av1_enc_params.lsm_reference_frame_index[0] ||
                skip_frames[1] != enc_pic->av1_enc_params.lsm_reference_frame_index[1];
          }
