@@ -21,6 +21,7 @@
 
 #include "vk_command_buffer.h"
 #include "vk_format.h"
+#include "poly/geometry.h"
 #include "util/u_tristate.h"
 
 #include "pan_props.h"
@@ -172,6 +173,14 @@ struct panvk_cmd_graphics_state {
       const struct panvk_shader *shader;
       struct panvk_shader_desc_state desc;
    } tcs;
+
+   struct {
+      struct poly_vertex_params vp;
+      uint64_t vp_addr;
+
+      struct poly_geometry_params gp;
+      uint64_t gp_addr;
+   } poly;
 
    struct {
       const struct panvk_shader *shader;
@@ -490,6 +499,10 @@ struct panvk_draw_info {
    } indirect;
 
    enum mesa_prim prim;
+
+#if PAN_ARCH >= 9
+   bool need_cs_sync;
+#endif
 
 #if PAN_ARCH < 9
    uint32_t layer_id;

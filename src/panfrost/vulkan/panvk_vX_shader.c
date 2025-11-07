@@ -206,6 +206,13 @@ panvk_lower_sysvals(nir_builder *b, nir_instr *instr, void *data)
       val = load_sysval(b, graphics, bit_size, poly.provoking_vertex);
       break;
 
+   case nir_intrinsic_load_stat_query_address_poly:
+      /* TODO */
+      val = load_sysval(b, graphics, bit_size, poly.geometry_params);
+      val = nir_ushr_imm(b, val, 50);
+      val = nir_ior_imm(b, val, 0xc0ffee000);
+      break;
+
    default:
       return false;
    }
