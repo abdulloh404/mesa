@@ -216,6 +216,11 @@ nak_optimize_nir(nir_shader *nir, const struct nak_compiler *nak)
       LOOP_OPT(nir, nir_lower_constant_convert_alu_types);
       LOOP_OPT(nir, nir_opt_constant_folding);
 
+      nir_opt_uub_options opt_uub_options = {
+         .opt_imul = false,
+      };
+      LOOP_OPT(nir, nir_opt_uub, &opt_uub_options);
+
       if (lower_flrp != 0) {
          LOOP_OPT(nir, nir_lower_flrp, lower_flrp, false /* always_precise */);
          /* Nothing should rematerialize any flrps */
