@@ -320,6 +320,7 @@ VAStatus vlVaHandleVAEncPictureParameterBufferTypeAV1(vlVaDriver *drv, vlVaConte
          context->desc.av1enc.frame_type = PIPE_AV1_ENC_FRAME_TYPE_SWITCH;
          break;
    };
+   context->desc.av1enc.dpb[context->desc.av1enc.dpb_curr_pic].frame_type = context->desc.av1enc.frame_type;
 
    for (i = 0; i < ARRAY_SIZE(context->desc.av1enc.rc); i++) {
       unsigned qindex = av1->base_qindex ? av1->base_qindex : 60;
@@ -730,8 +731,10 @@ static bool av1_frame_header(vlVaContext *context, struct vl_vlc *vlc,
    if (frame_is_intra)
       av1->force_integer_mv = 1;
 
-   if (av1->seq.seq_bits.frame_id_number_present_flag)
+   if (av1->seq.seq_bits.frame_id_number_present_flag) {
       av1->current_frame_id = av1_f(vlc, id_len);
+      av1->dpb[av1->dpb_curr_pic].frame_id = av1->current_frame_id;
+   }
 
    if (frame_type == FRAME_TYPE_SWITCH)
       av1->frame_size_override_flag = 1;

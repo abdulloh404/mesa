@@ -1512,8 +1512,10 @@ struct pipe_av1_tile_group {
 struct pipe_av1_enc_dpb_entry
 {
    uint32_t id;
+   uint32_t frame_id;
    uint32_t order_hint;
    struct pipe_video_buffer *buffer;
+   enum pipe_av1_enc_frame_type frame_type;
 };
 
 struct pipe_av1_enc_picture_desc
