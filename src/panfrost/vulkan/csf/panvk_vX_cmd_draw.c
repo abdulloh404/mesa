@@ -1727,7 +1727,9 @@ prepare_fs(struct panvk_cmd_buffer *cmdbuf)
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
 
    if (fs &&
-       (gfx_state_dirty(cmdbuf, FS) || gfx_state_dirty(cmdbuf, DESC_STATE))) {
+       (gfx_state_dirty(cmdbuf, FS) ||
+        gfx_state_dirty(cmdbuf, VS) ||
+        gfx_state_dirty(cmdbuf, DESC_STATE))) {
       const struct panvk_shader_desc_info *fs_desc_info =
          &cmdbuf->state.gfx.fs.shader->desc_info;
 
