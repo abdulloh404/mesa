@@ -503,6 +503,44 @@ prepare_tes_desc(struct panvk_cmd_buffer *cmdbuf)
                               &cmdbuf->state.gfx.tes.desc);
 }
 
+static bool
+hw_vs_desc_dirty(struct panvk_cmd_buffer *cmdbuf)
+{
+   if (hw_vs_user_dirty(cmdbuf))
+      return true;
+
+   if (!cmdbuf->state.gfx.gs.shader || !cmdbuf->state.gfx.tes.shader)
+      return vs_desc_dirty(cmdbuf);
+
+   return gfx_state_dirty(cmdbuf, DESC_STATE);
+}
+
+static bool
+hw_vs_push_uniforms_dirty(struct panvk_cmd_buffer *cmdbuf)
+{
+   if (hw_vs_user_dirty(cmdbuf))
+      return true;
+
+   if (cmdbuf->state.gfx.gs.shader)
+      return gfx_state_dirty(cmdbuf, GS_PUSH_UNIFORMS);
+   else if (cmdbuf->state.gfx.tes.shader)
+      return gfx_state_dirty(cmdbuf, TES_PUSH_UNIFORMS);
+   else
+      return gfx_state_dirty(cmdbuf, VS_PUSH_UNIFORMS);
+}
+
+static struct panvk_shader_desc_state *
+get_hw_vs_desc_state(struct panvk_cmd_buffer *cmdbuf)
+{
+   if (cmdbuf->state.gfx.gs.shader) {
+      return &cmdbuf->state.gfx.gs.desc;
+   } else if (cmdbuf->state.gfx.tes.shader) {
+      return &cmdbuf->state.gfx.tes.desc;
+   } else {
+      return &cmdbuf->state.gfx.vs.desc;
+   }
+}
+
 static uint32_t
 get_varying_slots(const struct panvk_cmd_buffer *cmdbuf)
 {
@@ -679,6 +717,34 @@ prepare_descs(struct panvk_cmd_buffer *cmdbuf,
    result = prepare_fs_desc(cmdbuf);
    if (result != VK_SUCCESS)
       return result;
+
+   return VK_SUCCESS;
+}
+
+static VkResult
+prepare_vs_push_uniforms(struct panvk_cmd_buffer *cmdbuf,
+                         const struct panvk_draw_info *draw)
+{
+   const struct panvk_shader_variant *vs = get_vs_variant(cmdbuf);
+   VkResult result;
+
+   uint32_t vs_repeat_count = 1;
+   if (draw->indirect.buffer_dev_addr) {
+      /* For indirect draws, VS_PUSH_UNIFORMS are always dirty so it's safe to
+       * look at the draw info here.
+       */
+      assert(gfx_state_dirty(cmdbuf, VS_PUSH_UNIFORMS));
+      if (shader_uses_sysval(vs, graphics, vs.first_vertex) ||
+          shader_uses_sysval(vs, graphics, vs.base_instance))
+         vs_repeat_count = draw->indirect.draw_count;
+   }
+
+   if (vs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, VS_PUSH_UNIFORMS)) {
+      result = panvk_per_arch(cmd_prepare_gfx_push_uniforms)(
+         cmdbuf, vs, &cmdbuf->state.gfx.vs.push_uniforms, vs_repeat_count);
+      if (result != VK_SUCCESS)
+         return result;
+   }
 
    return VK_SUCCESS;
 }
@@ -1854,39 +1920,73 @@ get_render_ctx(struct panvk_cmd_buffer *cmdbuf)
    return get_fb_descs(cmdbuf);
 }
 
-static void
-prepare_vs(struct panvk_cmd_buffer *cmdbuf)
+static VkResult
+prepare_push_uniforms(struct panvk_cmd_buffer *cmdbuf)
 {
-   struct panvk_shader_desc_state *vs_desc_state = &cmdbuf->state.gfx.vs.desc;
-   const struct panvk_shader_variant *vs = get_vs_variant(cmdbuf);
+   const struct panvk_shader_variant *hw_vs = get_hw_vs(cmdbuf);
+   const struct panvk_shader_variant *fs =
+      panvk_shader_only_variant(get_fs(cmdbuf));
+   VkResult result;
+
+   if (hw_vs_push_uniforms_dirty(cmdbuf)) {
+      if (hw_vs == get_vs_variant(cmdbuf)) {
+         cmdbuf->state.gfx.hw_vs.push_uniforms =
+            cmdbuf->state.gfx.vs.push_uniforms;
+      } else {
+         result = panvk_per_arch(cmd_prepare_gfx_push_uniforms)(
+            cmdbuf, hw_vs, &cmdbuf->state.gfx.hw_vs.push_uniforms, 1);
+      }
+   }
+
+   if (fs &&
+       (fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, FS_PUSH_UNIFORMS))) {
+      result = panvk_per_arch(cmd_prepare_gfx_push_uniforms)(
+         cmdbuf, fs, &cmdbuf->state.gfx.fs.push_uniforms, 1);
+      if (result != VK_SUCCESS)
+         return result;
+   }
+
+   return VK_SUCCESS;
+}
+
+static void
+prepare_hw_vs(struct panvk_cmd_buffer *cmdbuf)
+{
+   struct panvk_shader_desc_state *desc_state = get_hw_vs_desc_state(cmdbuf);
+   const struct panvk_shader_variant *hw_vs = get_hw_vs(cmdbuf);
    struct cs_builder *b =
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
 
    cs_update_vt_ctx(b) {
-      if (vs_desc_dirty(cmdbuf))
+      if (hw_vs_desc_dirty(cmdbuf))
          cs_move64_to(b, cs_sr_reg64(b, IDVS, VERTEX_SRT),
-                      vs_desc_state->res_table);
+                      desc_state->res_table);
+
+      if (hw_vs_push_uniforms_dirty(cmdbuf))
+         cs_move64_to(b, cs_sr_reg64(b, IDVS, VERTEX_FAU),
+                      cmdbuf->state.gfx.hw_vs.push_uniforms |
+                         ((uint64_t)hw_vs->fau.total_count << 56));
 
 #if PAN_ARCH >= 12
       if (gfx_state_dirty(cmdbuf, VS) || gfx_state_dirty(cmdbuf, IDVS)) {
          const uint64_t spd_addr =
             cmdbuf->state.gfx.idvs.prim == MESA_PRIM_POINTS
-            ? panvk_priv_mem_dev_addr(vs->spds.all_points)
-            : panvk_priv_mem_dev_addr(vs->spds.all_triangles);
+            ? panvk_priv_mem_dev_addr(hw_vs->spds.all_points)
+            : panvk_priv_mem_dev_addr(hw_vs->spds.all_triangles);
          cs_move64_to(b, cs_sr_reg64(b, IDVS, VERTEX_SPD), spd_addr);
       }
 #else
       if (gfx_state_dirty(cmdbuf, VS) || gfx_state_dirty(cmdbuf, IDVS)) {
          const uint64_t pos_spd_addr =
             cmdbuf->state.gfx.idvs.prim == MESA_PRIM_POINTS
-            ? panvk_priv_mem_dev_addr(vs->spds.pos_points)
-            : panvk_priv_mem_dev_addr(vs->spds.pos_triangles);
+            ? panvk_priv_mem_dev_addr(hw_vs->spds.pos_points)
+            : panvk_priv_mem_dev_addr(hw_vs->spds.pos_triangles);
          cs_move64_to(b, cs_sr_reg64(b, IDVS, VERTEX_POS_SPD), pos_spd_addr);
       }
 
       if (gfx_state_dirty(cmdbuf, VS))
          cs_move64_to(b, cs_sr_reg64(b, IDVS, VERTEX_VARY_SPD),
-                      panvk_priv_mem_dev_addr(vs->spds.var));
+                      panvk_priv_mem_dev_addr(hw_vs->spds.var));
 #endif
    }
 }
@@ -1901,6 +2001,15 @@ prepare_fs(struct panvk_cmd_buffer *cmdbuf)
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
 
    cs_update_vt_ctx(b) {
+      if (fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, FS_PUSH_UNIFORMS)) {
+         uint64_t fau_ptr = 0;
+         if (fs) {
+            fau_ptr = cmdbuf->state.gfx.fs.push_uniforms |
+                      ((uint64_t)fs->fau.total_count << 56);
+         }
+         cs_move64_to(b, cs_sr_reg64(b, IDVS, FRAGMENT_FAU), fau_ptr);
+      }
+
       if (fs_desc_dirty(cmdbuf))
          cs_move64_to(b, cs_sr_reg64(b, IDVS, FRAGMENT_SRT),
                       fs ? fs_desc_state->res_table : 0);
@@ -1908,61 +2017,6 @@ prepare_fs(struct panvk_cmd_buffer *cmdbuf)
          cs_move64_to(b, cs_sr_reg64(b, IDVS, FRAGMENT_SPD),
                       fs ? panvk_priv_mem_dev_addr(fs->spd) : 0);
    }
-}
-
-static VkResult
-prepare_push_uniforms(struct panvk_cmd_buffer *cmdbuf,
-                      const struct panvk_draw_info *draw)
-{
-   struct cs_builder *b =
-      panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
-   const struct panvk_shader_variant *vs = get_vs_variant(cmdbuf);
-   const struct panvk_shader_variant *fs =
-      panvk_shader_only_variant(get_fs(cmdbuf));
-   VkResult result;
-
-   uint32_t vs_repeat_count = 1;
-   if (draw->indirect.buffer_dev_addr) {
-      /* For indirect draws, VS_PUSH_UNIFORMS are always dirty so it's safe to
-       * look at the draw info here.
-       */
-      assert(gfx_state_dirty(cmdbuf, VS_PUSH_UNIFORMS));
-      if (shader_uses_sysval(vs, graphics, vs.first_vertex) ||
-          shader_uses_sysval(vs, graphics, vs.base_instance))
-         vs_repeat_count = draw->indirect.draw_count;
-   }
-
-   if (vs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, VS_PUSH_UNIFORMS)) {
-      result = panvk_per_arch(cmd_prepare_gfx_push_uniforms)(
-         cmdbuf, vs, &cmdbuf->state.gfx.vs.push_uniforms, vs_repeat_count);
-      if (result != VK_SUCCESS)
-         return result;
-
-      cs_update_vt_ctx(b) {
-         cs_move64_to(b, cs_sr_reg64(b, IDVS, VERTEX_FAU),
-                      cmdbuf->state.gfx.vs.push_uniforms |
-                         ((uint64_t)vs->fau.total_count << 56));
-      }
-   }
-
-   if (fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, FS_PUSH_UNIFORMS)) {
-      uint64_t fau_ptr = 0;
-
-      if (fs) {
-         result = panvk_per_arch(cmd_prepare_gfx_push_uniforms)(
-            cmdbuf, fs, &cmdbuf->state.gfx.fs.push_uniforms, 1);
-         if (result != VK_SUCCESS)
-            return result;
-
-         fau_ptr = cmdbuf->state.gfx.fs.push_uniforms |
-                   ((uint64_t)fs->fau.total_count << 56);
-      }
-
-      cs_update_vt_ctx(b)
-         cs_move64_to(b, cs_sr_reg64(b, IDVS, FRAGMENT_FAU), fau_ptr);
-   }
-
-   return VK_SUCCESS;
 }
 
 static VkResult
@@ -2469,13 +2523,11 @@ prepare_draw(struct panvk_cmd_buffer *cmdbuf,
    if (result != VK_SUCCESS)
       return result;
 
-   panvk_per_arch(cmd_prepare_draw_sysvals)(cmdbuf, draw);
-
-   result = prepare_push_uniforms(cmdbuf, draw);
+   result = prepare_push_uniforms(cmdbuf);
    if (result != VK_SUCCESS)
       return result;
 
-   prepare_vs(cmdbuf);
+   prepare_hw_vs(cmdbuf);
    prepare_fs(cmdbuf);
 
    /* Assumes 16 byte slots. We could do better. */
@@ -2830,6 +2882,12 @@ panvk_cmd_draw(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
    }
 
    result = prepare_descs(cmdbuf, &draw);
+   if (result != VK_SUCCESS)
+      return;
+
+   panvk_per_arch(cmd_prepare_draw_sysvals)(cmdbuf, &draw);
+
+   result = prepare_vs_push_uniforms(cmdbuf, &draw);
    if (result != VK_SUCCESS)
       return;
 
