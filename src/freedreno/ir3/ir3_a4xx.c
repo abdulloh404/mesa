@@ -81,10 +81,8 @@ emit_intrinsic_store_ssbo(struct ir3_context *ctx, nir_intrinsic_instr *intr)
 {
    struct ir3_builder *b = &ctx->build;
    struct ir3_instruction *stgb, *src0, *src1, *src2, *byte_offset, *offset;
-   unsigned wrmask = nir_intrinsic_write_mask(intr);
-   unsigned ncomp = ffs(~wrmask) - 1;
 
-   assert(wrmask == BITFIELD_MASK(intr->num_components));
+   assert(nir_intrinsic_write_mask(intr) == BITFIELD_MASK(intr->num_components));
 
    struct ir3_instruction *ssbo = ir3_ssbo_to_ibo(ctx, intr->src[1]);
 
@@ -94,12 +92,13 @@ emit_intrinsic_store_ssbo(struct ir3_context *ctx, nir_intrinsic_instr *intr)
    /* src0 is value, src1 is offset, src2 is uvec2(offset*4, 0)..
     * nir already *= 4:
     */
-   src0 = ir3_create_collect(b, ir3_get_src(ctx, &intr->src[0]), ncomp);
+   src0 = ir3_create_collect(b, ir3_get_src(ctx, &intr->src[0]),
+                             intr->num_components);
    src1 = offset;
    src2 = byte_offset_to_address(ctx, &intr->src[1], byte_offset);
 
    stgb = ir3_STGB(b, ssbo, 0, src0, 0, src1, 0, src2, 0);
-   stgb->cat6.iim_val = ncomp;
+   stgb->cat6.iim_val = intr->num_components;
    stgb->cat6.d = 4;
    stgb->cat6.type = TYPE_U32;
    stgb->barrier_class = IR3_BARRIER_BUFFER_W;

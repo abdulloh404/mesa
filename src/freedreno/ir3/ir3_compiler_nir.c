@@ -1417,19 +1417,17 @@ emit_intrinsic_store_shared(struct ir3_context *ctx, nir_intrinsic_instr *intr)
    struct ir3_builder *b = &ctx->build;
    struct ir3_instruction *stl, *offset;
    struct ir3_instruction *const *value;
-   unsigned base, wrmask, ncomp;
+   unsigned base;
 
    value = ir3_get_src(ctx, &intr->src[0]);
    offset = ir3_get_src(ctx, &intr->src[1])[0];
 
    base = nir_intrinsic_base(intr);
-   wrmask = nir_intrinsic_write_mask(intr);
-   ncomp = ffs(~wrmask) - 1;
 
-   assert(wrmask == BITFIELD_MASK(intr->num_components));
+   assert(nir_intrinsic_write_mask(intr) == BITFIELD_MASK(intr->num_components));
 
-   stl = ir3_STL(b, offset, 0, ir3_create_collect(b, value, ncomp), 0,
-                 create_immed(b, ncomp), 0);
+   stl = ir3_STL(b, offset, 0, ir3_create_collect(b, value, intr->num_components), 0,
+                 create_immed(b, intr->num_components), 0);
    stl->cat6.dst_offset = base;
    stl->cat6.type = utype_src(intr->src[0]);
    stl->barrier_class = IR3_BARRIER_SHARED_W;
@@ -1625,20 +1623,17 @@ emit_intrinsic_store_scratch(struct ir3_context *ctx, nir_intrinsic_instr *intr)
    struct ir3_builder *b = &ctx->build;
    struct ir3_instruction *stp, *offset;
    struct ir3_instruction *const *value;
-   unsigned wrmask, ncomp;
    int32_t base;
 
    value = ir3_get_src(ctx, &intr->src[0]);
 
    stp_ldp_offset(ctx, &intr->src[1], &offset, &base);
 
-   wrmask = nir_intrinsic_write_mask(intr);
-   ncomp = ffs(~wrmask) - 1;
+   assert(nir_intrinsic_write_mask(intr) == BITFIELD_MASK(intr->num_components));
 
-   assert(wrmask == BITFIELD_MASK(intr->num_components));
-
-   stp = ir3_STP(b, offset, 0, ir3_create_collect(b, value, ncomp), 0,
-                 create_immed(b, ncomp), 0);
+   stp =
+      ir3_STP(b, offset, 0, ir3_create_collect(b, value, intr->num_components),
+              0, create_immed(b, intr->num_components), 0);
    stp->cat6.dst_offset = base;
    stp->cat6.type = utype_src(intr->src[0]);
    stp->barrier_class = IR3_BARRIER_PRIVATE_W;

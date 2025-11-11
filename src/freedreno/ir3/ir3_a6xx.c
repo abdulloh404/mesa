@@ -111,23 +111,22 @@ emit_intrinsic_store_ssbo(struct ir3_context *ctx, nir_intrinsic_instr *intr)
 {
    struct ir3_builder *b = &ctx->build;
    struct ir3_instruction *stib, *val, *offset;
-   unsigned wrmask = nir_intrinsic_write_mask(intr);
-   unsigned ncomp = ffs(~wrmask) - 1;
    unsigned imm_offset_val;
 
-   assert(wrmask == BITFIELD_MASK(intr->num_components));
+   assert(nir_intrinsic_write_mask(intr) == BITFIELD_MASK(intr->num_components));
    assert(nir_intrinsic_offset_shift(intr) ==
           util_logbase2(intr->src[0].ssa->bit_size / 8));
 
    /* src0 is offset, src1 is immediate offset, src2 is value:
     */
-   val = ir3_create_collect(b, ir3_get_src(ctx, &intr->src[0]), ncomp);
+   val = ir3_create_collect(b, ir3_get_src(ctx, &intr->src[0]),
+                            intr->num_components);
 
    /* Any 8-bit store will be done on a single-component value that additionally
     * has to be masked to clear up the higher bits or it will malfunction.
     */
    if (intr->src[0].ssa->bit_size == 8) {
-      assert(ncomp == 1);
+      assert(intr->num_components == 1);
 
       struct ir3_instruction *mask = create_immed_typed(b, 0xff, TYPE_U8);
       val = ir3_AND_B(b, val, 0, mask, 0);
@@ -139,7 +138,7 @@ emit_intrinsic_store_ssbo(struct ir3_context *ctx, nir_intrinsic_instr *intr)
 
    stib = ir3_STIB(b, ir3_ssbo_to_ibo(ctx, intr->src[1]), 0, offset, 0,
                    imm_offset, 0, val, 0);
-   stib->cat6.iim_val = ncomp;
+   stib->cat6.iim_val = intr->num_components;
    stib->cat6.d = 1;
    switch (intr->src[0].ssa->bit_size) {
    case 8:
