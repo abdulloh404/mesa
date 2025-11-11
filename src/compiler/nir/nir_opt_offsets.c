@@ -262,6 +262,10 @@ process_instr(nir_builder *b, nir_instr *instr, void *s)
       return try_fold_load_store(b, intrin, state, 0, get_max(state, intrin, state->options->uniform_max), need_nuw);
    case nir_intrinsic_load_ubo_vec4:
       return try_fold_load_store(b, intrin, state, 1, get_max(state, intrin, state->options->ubo_vec4_max), need_nuw);
+   case nir_intrinsic_load_scratch:
+      return try_fold_load_store(b, intrin, state, 0, get_max(state, intrin, state->options->scratch_max), need_nuw);
+   case nir_intrinsic_store_scratch:
+      return try_fold_load_store(b, intrin, state, 1, get_max(state, intrin, state->options->scratch_max), need_nuw);
    case nir_intrinsic_shared_atomic:
    case nir_intrinsic_shared_atomic_swap:
       return try_fold_load_store(b, intrin, state, 0, get_max(state, intrin, state->options->shared_atomic_max), need_nuw);
