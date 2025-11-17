@@ -1558,7 +1558,7 @@ create_gfx_program_separable(struct zink_context *ctx, struct zink_shader **stag
 
    prog->last_variant_hash = is_mesh ? ctx->gfx_pipeline_state.mesh_optimal_key : ctx->gfx_pipeline_state.optimal_key;
 
-   if (!screen->info.have_EXT_shader_object) {
+   if (!prog->base.uses_shobj) {
       VkPipeline libs[] = {stages[MESA_SHADER_VERTEX]->precompile.gpl, stages[MESA_SHADER_FRAGMENT]->precompile.gpl};
       struct zink_gfx_library_key *gkey = CALLOC_STRUCT(zink_gfx_library_key);
       if (!gkey) {
@@ -2448,7 +2448,7 @@ gfx_program_precompile_job(void *data, void *gdata, int thread_index)
    state.optimal_key = state.shader_keys_optimal.key.val;
    generate_gfx_program_modules_optimal(NULL, screen, prog, &state);
    zink_screen_get_pipeline_cache(screen, &prog->base, true);
-   if (!screen->info.have_EXT_shader_object) {
+   if (!prog->base.uses_shobj) {
       simple_mtx_lock(&prog->libs->lock);
       zink_create_pipeline_lib(screen, prog, &state);
       simple_mtx_unlock(&prog->libs->lock);
