@@ -2481,10 +2481,6 @@ prepare_draw(struct panvk_cmd_buffer *cmdbuf,
       set_provoking_vertex_mode(cmdbuf, first_provoking_vertex);
    }
 
-   result = update_tls(cmdbuf);
-   if (result != VK_SUCCESS)
-      return result;
-
    if (!cmdbuf->vk.dynamic_graphics_state.rs.rasterizer_discard_enable) {
       const struct pan_fb_info *fbinfo = &cmdbuf->state.gfx.render.fb.info;
       uint32_t *nr_samples = &cmdbuf->state.gfx.render.fb.nr_samples;
@@ -2882,6 +2878,10 @@ panvk_cmd_draw(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
    }
 
    result = prepare_descs(cmdbuf, &draw);
+   if (result != VK_SUCCESS)
+      return;
+
+   result = update_tls(cmdbuf);
    if (result != VK_SUCCESS)
       return;
 
