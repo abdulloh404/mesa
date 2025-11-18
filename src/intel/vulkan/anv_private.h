@@ -4222,13 +4222,13 @@ struct anv_surface_state {
 
 struct anv_attachment {
    VkFormat vk_format;
-   const struct anv_image_view *iview;
+   struct anv_image_view *iview;
    VkImageLayout layout;
    enum isl_aux_usage aux_usage;
    struct anv_surface_state surface_state;
 
    VkResolveModeFlagBits resolve_mode;
-   const struct anv_image_view *resolve_iview;
+   struct anv_image_view *resolve_iview;
    VkImageLayout resolve_layout;
 
    bool skip_srgb_decode;
@@ -4435,6 +4435,9 @@ struct anv_cmd_graphics_state {
    struct anv_attachment depth_att;
    struct anv_attachment stencil_att;
    struct anv_state null_surface_state;
+
+   struct anv_image_view *pre_resolved_depth_iview;
+   VkImageLayout pre_resolved_depth_layout;
 
    /* Map of color output from the last dispatched fragment shader to color
     * attachments in the render pass.
