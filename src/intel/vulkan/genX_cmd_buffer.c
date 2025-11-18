@@ -6056,6 +6056,20 @@ void genX(CmdEndRendering2KHR)(
       }
 #endif
 
+      const struct anv_image_view *src_depth_iview = gfx->depth_att.iview;
+      if (has_depth_resolve) {
+         /* MSAA resolves sample from the source attachment.  Transition the
+          * depth attachment first to get rid of any HiZ that we may not be
+          * able to handle.
+          */
+         transition_depth_buffer(cmd_buffer, src_depth_iview->image, 0, 1,
+                                 src_depth_iview->planes[0].isl.base_array_layer,
+                                 layers,
+                                 gfx->depth_att.layout,
+                                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                 false /* will_full_fast_clear */);
+      }
+
       for (uint32_t i = 0; i < gfx->color_att_count; i++) {
          const struct anv_attachment *att = &gfx->color_att[i];
          if (att->resolve_mode ==
@@ -6067,39 +6081,28 @@ void genX(CmdEndRendering2KHR)(
       }
 
       if (has_depth_resolve) {
-         const struct anv_image_view *src_iview = gfx->depth_att.iview;
-
-         /* MSAA resolves sample from the source attachment.  Transition the
-          * depth attachment first to get rid of any HiZ that we may not be
-          * able to handle.
-          */
-         transition_depth_buffer(cmd_buffer, src_iview->image, 0, 1,
-                                 src_iview->planes[0].isl.base_array_layer,
-                                 layers,
-                                 gfx->depth_att.layout,
-                                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                 false /* will_full_fast_clear */);
-
          anv_attachment_msaa_resolve(cmd_buffer, &gfx->depth_att,
                                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                      VK_IMAGE_ASPECT_DEPTH_BIT);
-
-         /* Transition the source back to the original layout.  This seems a
-          * bit inefficient but, since HiZ resolves aren't destructive, going
-          * from less HiZ to more is generally a no-op.
-          */
-         transition_depth_buffer(cmd_buffer, src_iview->image, 0, 1,
-                                 src_iview->planes[0].isl.base_array_layer,
-                                 layers,
-                                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                 gfx->depth_att.layout,
-                                 false /* will_full_fast_clear */);
       }
 
       if (has_stencil_resolve) {
          anv_attachment_msaa_resolve(cmd_buffer, &gfx->stencil_att,
                                      gfx->stencil_att.layout,
                                      VK_IMAGE_ASPECT_STENCIL_BIT);
+      }
+
+      if (has_depth_resolve) {
+         /* Transition the source back to the original layout.  This seems a
+          * bit inefficient but, since HiZ resolves aren't destructive, going
+          * from less HiZ to more is generally a no-op.
+          */
+         transition_depth_buffer(cmd_buffer, src_depth_iview->image, 0, 1,
+                                 src_depth_iview->planes[0].isl.base_array_layer,
+                                 layers,
+                                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                 gfx->depth_att.layout,
+                                 false /* will_full_fast_clear */);
       }
    }
 
