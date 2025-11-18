@@ -3339,6 +3339,12 @@ genX(BeginCommandBuffer)(
          cmd_buffer->state.gfx.n_occlusion_queries = 1;
          cmd_buffer->state.gfx.dirty |= ANV_CMD_DIRTY_OCCLUSION_QUERY_ACTIVE;
       }
+
+      const VkRenderingAttachmentLocationInfoKHR *ral_info =
+         vk_find_struct_const(pBeginInfo->pInheritanceInfo->pNext,
+                              RENDERING_ATTACHMENT_LOCATION_INFO_KHR);
+      if (ral_info != NULL)
+         vk_cmd_set_rendering_attachment_locations(&cmd_buffer->vk, ral_info);
    }
 
    return VK_SUCCESS;
