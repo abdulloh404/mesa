@@ -6070,6 +6070,9 @@ void genX(CmdEndRendering2KHR)(
                                  false /* will_full_fast_clear */);
       }
 
+      if (has_color_resolve || has_depth_resolve || has_stencil_resolve)
+         trace_intel_begin_render_pass_resolve(&cmd_buffer->trace);
+
       for (uint32_t i = 0; i < gfx->color_att_count; i++) {
          const struct anv_attachment *att = &gfx->color_att[i];
          if (att->resolve_mode ==
@@ -6103,6 +6106,12 @@ void genX(CmdEndRendering2KHR)(
                                  VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                                  gfx->depth_att.layout,
                                  false /* will_full_fast_clear */);
+      }
+
+      if (has_color_resolve || has_depth_resolve || has_stencil_resolve) {
+         trace_intel_end_render_pass_resolve(
+            &cmd_buffer->trace,
+            (uintptr_t)(vk_command_buffer_to_handle(&cmd_buffer->vk)));
       }
    }
 
