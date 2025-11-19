@@ -107,6 +107,8 @@ struct panvk_common_sysvals_inner {
    /* Address of sysval/push constant buffer used for indirect loads */
    aligned_u64 push_uniforms;
 
+   aligned_u64 zero_addr;
+
    /* Address of the printf buffer */
    aligned_u64 printf_buffer_address;
 } __attribute__((aligned(FAU_WORD_SIZE)));

@@ -194,6 +194,12 @@ lower_sysvals(nir_builder *b, nir_intrinsic_instr *intr, UNUSED void *_data)
          bit_size, num_comps);
       break;
 
+   case nir_intrinsic_load_ro_sink_address_poly:
+      val = load_sysval_from_push_const(
+         b, offsetof(struct bifrost_precompiled_kernel_sysvals, zero_addr),
+         bit_size, num_comps);
+      break;
+
    case nir_intrinsic_load_printf_buffer_address:
       val = load_sysval_from_push_const(
          b,

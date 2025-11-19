@@ -535,13 +535,21 @@ panvk_per_arch(create_device)(struct panvk_physical_device *physical_device,
       goto err_free_priv_bos;
 #endif
 
+   /* Put the zero address after the sample positions since we don't really
+    * needa a whole buffer for it and we need sample positions anyway.
+    */
+   const uint32_t zero_offset =
+      align(pan_sample_positions_buffer_size(), 64);
    result = panvk_priv_bo_create(
-      device, pan_sample_positions_buffer_size(), 0,
+      device, zero_offset + 64, 0,
       VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, &device->sample_positions);
    if (result != VK_SUCCESS)
       goto err_free_priv_bos;
 
    pan_upload_sample_positions(device->sample_positions->addr.host);
+
+   memset(device->sample_positions->addr.host + zero_offset, 0, 64);
+   device->zero_addr = device->sample_positions->addr.dev + zero_offset;
 
 #if PAN_ARCH <= 9
    result = panvk_per_arch(device_init_poly_heap)(device);
