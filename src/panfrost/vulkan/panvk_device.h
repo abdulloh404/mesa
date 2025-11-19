@@ -75,11 +75,6 @@ struct panvk_device {
    struct panvk_priv_bo *poly_heap_buffer;
    struct panvk_priv_bo *sample_positions;
 
-   /* Address at which a shader can always read at least 64B worth of zero.
-    * This address MUST not be written.
-    */
-   uint64_t zero_addr;
-
    struct {
       struct panvk_priv_bo *handlers_bo;
       uint32_t handler_stride;

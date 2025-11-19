@@ -28,7 +28,6 @@ prepare_push_uniforms(struct panvk_cmd_buffer *cmdbuf,
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
    struct panvk_common_sysvals_inner common_inner = {
-      .zero_addr = dev->zero_addr,
       .printf_buffer_address = dev->printf.bo->addr.dev,
    };
    uint64_t *common = (uint64_t *)&common_inner;
