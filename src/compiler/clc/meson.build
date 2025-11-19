@@ -115,10 +115,16 @@ if _shared_llvm
   _idep_mesaclc_link_args += cc.get_supported_link_arguments('-fPIC')
 endif
 
+_idep_mesaclc_deps = []
+if host_machine.system() == 'darwin'
+  _idep_mesaclc_deps += cpp.find_library('c++', required : true)
+endif
+
 idep_mesaclc = declare_dependency(
   link_with : _libmesaclc,
   include_directories : include_directories('.'),
   link_args : _idep_mesaclc_link_args,
+  dependencies : _idep_mesaclc_deps,
 )
 
 if get_option('mesa-clc') != 'system' and (with_driver_using_cl or \
