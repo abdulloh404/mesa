@@ -22,6 +22,7 @@
 #include "panvk_cmd_draw.h"
 #include "panvk_cmd_fb_preload.h"
 #include "panvk_cmd_meta.h"
+#include "panvk_cmd_precomp.h"
 #include "panvk_cmd_ts.h"
 #include "panvk_device.h"
 #include "panvk_entrypoints.h"
@@ -805,6 +806,14 @@ prepare_poly(struct panvk_cmd_buffer *cmdbuf,
    const bool indirect_draw = draw->indirect.buffer_dev_addr ||
                               draw->index.restart_enable || tes;
 
+   if (indirect_draw || gsi->shape == POLY_GS_SHAPE_DYNAMIC_INDEXED) {
+      VkResult result = panvk_per_arch(cmd_init_poly_heap)(cmdbuf);
+      if (result != VK_SUCCESS) {
+         vk_command_buffer_set_error(&cmdbuf->vk, result);
+         return result;
+      }
+   }
+
    enum mesa_prim prim = draw->prim;
    if (draw->index.restart_enable)
       prim = u_decomposed_prim(prim);
@@ -814,7 +823,7 @@ prepare_poly(struct panvk_cmd_buffer *cmdbuf,
 
    if (indirect_draw) {
       if (gsi->shape == POLY_GS_SHAPE_DYNAMIC_INDEXED) {
-         UNREACHABLE("TODO");
+         /* Nothing for us to do here */
       } else {
          gp->draw.index_count =
             poly_gs_rast_vertices(gsi->shape, gsi->max_indices, 1, 0);
@@ -2697,9 +2706,40 @@ launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
    struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
    const struct panvk_shader_variant *vs =
       panvk_sw_vs_variant(cmdbuf->state.gfx.vs.shader);
-   const struct poly_vertex_params *vp = &cmdbuf->state.gfx.poly.vp;
+   const struct panvk_shader *gs = cmdbuf->state.gfx.gs.shader;
+   const struct poly_gs_info *gsi = &gs->gs_info;
+
+   assert(!cmdbuf->state.gfx.tes.shader);
+   const struct panvk_shader_variant *tes = NULL;
+
+   if (draw.indirect.buffer_dev_addr) {
+      struct panlib_gs_setup_indirect_args setup = {
+         .vp = cmdbuf->state.gfx.poly.vp_addr,
+         .gp = cmdbuf->state.gfx.poly.gp_addr,
+         .heap = dev->poly_heap.state_addr,
+         .draw = draw.indirect.buffer_dev_addr,
+         .vs_outputs = tes ? tes->info.outputs_written
+                           : vs->info.outputs_written,
+         .prim = draw.prim,
+         .is_prefix_summing = gsi->prefix_sum,
+         .max_indices = gsi->max_indices,
+         .shape = gsi->shape,
+      };
+
+      if (draw.index.index_size) {
+         setup.index_buffer = draw.index.buffer_dev_addr;
+         setup.index_size_B = draw.index.index_size;
+         setup.index_buffer_range_el =
+            draw.index.buffer_size / draw.index.index_size;
+      }
+
+      struct panvk_precomp_ctx ctx = panvk_per_arch(precomp_cs)(cmdbuf);
+      panlib_gs_setup_indirect_struct(&ctx, panlib_1d(1),
+                                      PANLIB_BARRIER_CSF_WAIT, setup);
+   }
 
    if (vs->bin_size) {
+      const struct poly_vertex_params *vp = &cmdbuf->state.gfx.poly.vp;
       struct panvk_dispatch_info vs_disp;
       if (draw.indirect.buffer_dev_addr) {
          vs_disp = (struct panvk_dispatch_info) {
@@ -2719,9 +2759,7 @@ launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
       launch_gfx_cs(cmdbuf, vs, &cmdbuf->state.gfx.vs.desc, &vs_disp);
    }
 
-   const struct panvk_shader *gs = cmdbuf->state.gfx.gs.shader;
    const struct poly_geometry_params *gp = &cmdbuf->state.gfx.poly.gp;
-   const struct poly_gs_info *gsi = &gs->gs_info;
    const struct panvk_shader_variant *main = panvk_main_gs_variant(gs);
    const struct panvk_shader_variant *count = panvk_count_gs_variant(gs);
    const struct panvk_shader_variant *pre = panvk_pre_gs_variant(gs);
@@ -2758,7 +2796,21 @@ launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
 
    if (poly_gs_indexed(gsi->shape)) {
       if (draw.indirect.buffer_dev_addr) {
-         UNREACHABLE("TODO");
+         return (struct panvk_draw_info) {
+            /* Poly will use first_index to specify the offset into the heap
+             * buffer.  We just need to provide the buffer here.
+             */
+            .index.buffer_dev_addr = dev->poly_heap_buffer->addr.dev,
+            .index.buffer_size = dev->poly_heap_buffer->bo->size,
+            .index.index_size = poly_gs_index_size(gsi->shape),
+            .index.restart_enable = true,
+            .indirect.buffer_dev_addr =
+               cmdbuf->state.gfx.poly.gp_addr +
+               offsetof(struct poly_geometry_params, draw),
+            .indirect.draw_count = 1,
+            .prim = gs->gs_info.mode,
+            .need_cs_sync = true,
+         };
       } else {
          return (struct panvk_draw_info) {
             .index.buffer_dev_addr = gp->output_index_buffer,
@@ -2774,7 +2826,14 @@ launch_gs(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
       }
    } else {
       if (draw.indirect.buffer_dev_addr) {
-         UNREACHABLE("TODO");
+         return (struct panvk_draw_info) {
+            .indirect.buffer_dev_addr =
+               cmdbuf->state.gfx.poly.gp_addr +
+               offsetof(struct poly_geometry_params, draw),
+            .indirect.draw_count = 1,
+            .prim = gs->gs_info.mode,
+            .need_cs_sync = true,
+         };
       } else {
          return (struct panvk_draw_info) {
             .vertex.count = gp->draw.vertex_count,
