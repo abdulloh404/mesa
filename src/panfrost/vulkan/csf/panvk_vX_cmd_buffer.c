@@ -780,9 +780,13 @@ panvk_per_arch(cmd_init_poly_heap)(struct panvk_cmd_buffer *cmdbuf)
     * For secondary command buffers, the heap may already have been
     * initialized in the primary, so we don't want to reset it again. If not,
     * it will be initialized in the primary before executing the secondary. */
-   if (cmdbuf->state.uses_poly_heap ||
-       cmdbuf->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY)
+   if (cmdbuf->state.uses_poly_heap)
       return VK_SUCCESS;
+
+   if (cmdbuf->vk.level == VK_COMMAND_BUFFER_LEVEL_SECONDARY) {
+      cmdbuf->state.uses_poly_heap = true;
+      return VK_SUCCESS;
+   }
 
    VkResult result = panvk_per_arch(device_init_poly_heap)(dev);
    if (result != VK_SUCCESS)
@@ -1065,8 +1069,13 @@ panvk_per_arch(CmdExecuteCommands)(VkCommandBuffer commandBuffer,
    for (uint32_t i = 0; i < commandBufferCount; i++) {
       VK_FROM_HANDLE(panvk_cmd_buffer, secondary, pCommandBuffers[i]);
 
-      if (secondary->state.uses_poly_heap)
-         assert(panvk_per_arch(cmd_init_poly_heap)(primary) == VK_SUCCESS);
+      if (secondary->state.uses_poly_heap) {
+         VkResult result = panvk_per_arch(cmd_init_poly_heap)(primary);
+         if (result != VK_SUCCESS) {
+            vk_command_buffer_set_error(&primary->vk, result);
+            break;
+         }
+      }
 
       /* make sure the CS context is setup properly
        * to inherit the primary command buffer state
