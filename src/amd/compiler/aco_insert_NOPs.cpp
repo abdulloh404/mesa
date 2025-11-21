@@ -1816,7 +1816,6 @@ resolve_all_gfx11(State& state, NOP_ctx_gfx11& ctx,
    Builder bld(state.program, &new_instructions);
 
    unsigned waitcnt_depctr = 0xffff;
-   bool valu_read_sgpr = false;
 
    /* LdsDirectVALUHazard/VALUPartialForwardingHazard/VALUTransUseHazard */
    bool has_vdst0_since_valu = true;
@@ -1852,10 +1851,6 @@ resolve_all_gfx11(State& state, NOP_ctx_gfx11& ctx,
          waitcnt_depctr &= 0xf1ff;
          ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_valu.reset();
       }
-      if (ctx.sgpr_read_by_valu_as_lanemask.any()) {
-         valu_read_sgpr = true;
-         ctx.sgpr_read_by_valu_as_lanemask.reset();
-      }
    }
 
    /* VALUReadSGPRHazard */
@@ -1890,16 +1885,6 @@ resolve_all_gfx11(State& state, NOP_ctx_gfx11& ctx,
 
    if (waitcnt_depctr != 0xffff)
       bld.sopp(aco_opcode::s_waitcnt_depctr, waitcnt_depctr);
-
-   if (valu_read_sgpr) {
-      /* This has to be after the s_waitcnt_depctr so that the instruction is not involved in any
-       * other hazards. */
-      bld.vop3(aco_opcode::v_xor3_b32, Definition(PhysReg(256), v1), Operand(PhysReg(256), v1),
-               Operand(PhysReg(0), s1), Operand(PhysReg(0), s1));
-
-      /* workaround possible LdsDirectVALUHazard/VALUPartialForwardingHazard */
-      bld.sopp(aco_opcode::s_waitcnt_depctr, 0x0fff);
-   }
 }
 
 template <typename Ctx>
@@ -2086,8 +2071,9 @@ insert_NOPs(Program* program)
           */
          initial_ctx.force_valu_read_sgpr_wait = true;
       } else if (program->gfx_level >= GFX11 && has_previous_part) {
-         /* Assume that every SGPR was previously written by a VALU. */
+         /* Assume that every SGPR was previously written by a VALU and used as lanemask. */
          initial_ctx.sgpr_written_by_valu.flip();
+         initial_ctx.sgpr_read_by_valu_as_lanemask.flip();
       }
 
       mitigate_hazards<NOP_ctx_gfx11, handle_instruction_gfx11, resolve_all_gfx11>(program,
