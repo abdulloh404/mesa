@@ -840,7 +840,7 @@ VALU_writes_sgpr(aco_ptr<Instruction>& instr)
 {
    if (instr->isVOPC())
       return true;
-   if (instr->isVOP3() && instr->definitions.size() == 2)
+   if ((instr->isVOP2() || instr->isVOP3()) && instr->definitions.size() == 2)
       return true;
    if (instr->opcode == aco_opcode::v_readfirstlane_b32 ||
        instr->opcode == aco_opcode::v_readlane_b32 ||
