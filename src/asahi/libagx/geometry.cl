@@ -98,7 +98,7 @@ libagx_unroll_restart(global struct poly_heap *heap, uint64_t index_buffer,
    POLY_DECL_UNROLL_RESTART_SCRATCH(scratch, 1024);
    poly_unroll_restart(out_draw, heap, in_draw, index_buffer,
                        index_buffer_size_el, index_size_B, restart_index,
-                       flatshade_first, mode, scratch);
+                       flatshade_first, mode, false, scratch);
 }
 
 KERNEL(1)

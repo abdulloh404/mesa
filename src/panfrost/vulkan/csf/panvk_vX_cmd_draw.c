@@ -2703,7 +2703,73 @@ launch_gfx_cs(struct panvk_cmd_buffer *cmdbuf,
 }
 
 static struct panvk_draw_info
-unroll_restart(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
+unroll_adjacency(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
+{
+   struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
+
+   assert(!draw.index.index_size);
+
+   uint32_t index_size_B = 4;
+   if (!draw.indirect.buffer_dev_addr) {
+      if (draw.vertex.count <= (1u << 8))
+         index_size_B = 1;
+      else if (draw.vertex.count <= (1u << 16))
+         index_size_B = 2;
+
+      /* If it's not indirect yet, make it indirect */
+      const VkDrawIndirectCommand cmd = {
+         .vertexCount = draw.vertex.count,
+         .instanceCount = draw.instance.count,
+         .firstVertex = draw.vertex.base,
+         .firstInstance = draw.instance.base,
+      };
+
+      draw.indirect.buffer_dev_addr =
+         panvk_cmd_upload_dev_mem(cmdbuf, desc, &cmd, sizeof(cmd), 4).gpu;
+      draw.indirect.draw_count = 1;
+      draw.indirect.stride = 0;
+   }
+
+   const uint32_t max_draws = draw.indirect.draw_count;
+   struct pan_ptr indirect = panvk_cmd_alloc_dev_mem(
+      cmdbuf, desc, max_draws * sizeof(VkDrawIndexedIndirectCommand), 4);
+   if (!indirect.gpu)
+      return (struct panvk_draw_info) { .vertex.count = 0 };
+
+   const struct vk_dynamic_graphics_state *dyns =
+      &cmdbuf->vk.dynamic_graphics_state;
+
+   struct panlib_unroll_adjacency_args unroll = {
+      .out_draw = indirect.gpu,
+      .heap = dev->poly_heap.state_addr,
+      .in_draw = draw.indirect.buffer_dev_addr,
+      .in_draw_stride_dw = draw.indirect.stride / 4,
+      .in_draw_count = draw.indirect.count_buffer_dev_addr,
+      .index_size_log2 = util_logbase2(index_size_B),
+      .flatshade_first =
+         dyns->rs.provoking_vertex == VK_PROVOKING_VERTEX_MODE_FIRST_VERTEX_EXT,
+   };
+
+   struct panvk_precomp_ctx ctx = panvk_per_arch(precomp_cs)(cmdbuf);
+   panlib_unroll_adjacency_struct(&ctx, panlib_1d(max_draws),
+                                  PANLIB_BARRIER_CSF_SYNC, unroll,
+                                  poly_compact_prim(draw.prim));
+
+   return (struct panvk_draw_info) {
+      .index.index_size = index_size_B,
+      .index.buffer_dev_addr = dev->poly_heap_buffer->addr.dev,
+      .index.buffer_size = dev->poly_heap_buffer->bo->size,
+      .indirect.buffer_dev_addr = indirect.gpu,
+      .indirect.stride = sizeof(VkDrawIndexedIndirectCommand),
+      .indirect.draw_count = draw.indirect.draw_count,
+      .prim = u_reduced_prim(draw.prim),
+      .need_cs_sync = true,
+   };
+}
+
+static struct panvk_draw_info
+unroll_restart(struct panvk_cmd_buffer *cmdbuf,
+               struct panvk_draw_info draw, bool reduce)
 {
    struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
 
@@ -2750,8 +2816,8 @@ unroll_restart(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
 
    struct panvk_precomp_ctx ctx = panvk_per_arch(precomp_cs)(cmdbuf);
    panlib_unroll_restart_struct(&ctx, panlib_1d(max_draws),
-                                PANLIB_BARRIER_CSF_WAIT, unroll,
-                                poly_compact_prim(draw.prim));
+                                PANLIB_BARRIER_CSF_SYNC, unroll,
+                                poly_compact_prim(draw.prim), reduce);
 
    return (struct panvk_draw_info) {
       .index.index_size = draw.index.index_size,
@@ -2761,7 +2827,8 @@ unroll_restart(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
       .indirect.stride = sizeof(VkDrawIndexedIndirectCommand),
       .indirect.draw_count = draw.indirect.draw_count,
       .indirect.count_buffer_dev_addr = draw.indirect.count_buffer_dev_addr,
-      .prim = u_decomposed_prim(draw.prim),
+      .prim = reduce ? u_reduced_prim(draw.prim)
+                     : u_decomposed_prim(draw.prim),
       .need_cs_sync = true,
    };
 }
@@ -3259,10 +3326,23 @@ panvk_cmd_draw(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
    const struct panvk_shader *gs = cmdbuf->state.gfx.gs.shader;
    assert(cmdbuf->state.gfx.tcs.shader == NULL);
 
+   if (!gs && mesa_prim_has_adjacency(draw.prim)) {
+      VkResult result = panvk_per_arch(cmd_init_poly_heap)(cmdbuf);
+      if (result != VK_SUCCESS) {
+         vk_command_buffer_set_error(&cmdbuf->vk, result);
+         return;
+      }
+
+      if (draw.index.index_size)
+         draw = unroll_restart(cmdbuf, draw, true);
+      else
+         draw = unroll_adjacency(cmdbuf, draw);
+   }
+
    if (gs) {
       /* The polygon pipeline requires restarts to be unrolled first */
       if (draw.index.restart_enable)
-         draw = unroll_restart(cmdbuf, draw);
+         draw = unroll_restart(cmdbuf, draw, false);
 
       draw = launch_gs(cmdbuf, draw);
    }

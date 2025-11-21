@@ -145,3 +145,32 @@ poly_vertex_id_for_topology(enum mesa_prim mode, bool flatshade_first,
       return 0;
    }
 }
+
+static inline uint
+poly_map_reduced_vertex(enum mesa_prim mode, uint vtx)
+{
+   switch (mode) {
+   case MESA_PRIM_LINES_ADJACENCY:
+   case MESA_PRIM_LINE_STRIP_ADJACENCY:
+      /* From the Vulkan 1.4.333 spec:
+       *
+       *    "A line primitive is described by the second and third vertices
+       *    of the total primitive, with the remaining two vertices only
+       *    accessible in a geometry shader."
+       */
+      return vtx + 1;
+
+   case MESA_PRIM_TRIANGLES_ADJACENCY:
+   case MESA_PRIM_TRIANGLE_STRIP_ADJACENCY:
+      /* From the Vulkan 1.4.333 spec:
+       *
+       *    "A triangle primitive is described by the first, third, and fifth
+       *    vertices of the total primitive, with the remaining three vertices
+       *    only accessible in a geometry shader."
+       */
+      return vtx * 2;
+
+   default:
+      return vtx;
+   }
+}

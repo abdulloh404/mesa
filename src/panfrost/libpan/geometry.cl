@@ -38,6 +38,27 @@ panlib_get_draws(global uint32_t **out_draw,
 }
 
 KERNEL(16)
+panlib_unroll_adjacency(global uint32_t *out_draw,
+                        global struct poly_heap *heap,
+                        constant uint *in_draw,
+                        uint32_t in_draw_stride_dw,
+                        constant uint *in_draw_count,
+                        uint32_t index_size_log2,
+                        uint32_t flatshade_first,
+                        uint mode__11)
+{
+   const uint index_size_B = 1 << index_size_log2;
+   const enum mesa_prim mode = poly_uncompact_prim(mode__11);
+
+   if (!panlib_get_draws(&out_draw, 5, &in_draw, in_draw_stride_dw,
+                         in_draw_count, mode))
+      return;
+
+   poly_unroll_adjacency(out_draw, heap, in_draw, index_size_B,
+                         flatshade_first, mode, NULL);
+}
+
+KERNEL(16)
 panlib_unroll_restart(global uint32_t *out_draw,
                       global struct poly_heap *heap,
                       constant uint *in_draw,
@@ -48,7 +69,8 @@ panlib_unroll_restart(global uint32_t *out_draw,
                       uint32_t index_size_log2,
                       uint32_t restart_index,
                       uint32_t flatshade_first,
-                      uint mode__11)
+                      uint mode__11,
+                      uint reduce__2)
 {
    const uint32_t index_size_B = 1 << index_size_log2;
    const enum mesa_prim mode = poly_uncompact_prim(mode__11);
@@ -59,7 +81,7 @@ panlib_unroll_restart(global uint32_t *out_draw,
 
    poly_unroll_restart(out_draw, heap, in_draw, index_buffer,
                        index_buffer_range_el, index_size_B, restart_index,
-                       flatshade_first, mode, NULL);
+                       flatshade_first, mode, reduce__2, NULL);
 }
 
 KERNEL(1)

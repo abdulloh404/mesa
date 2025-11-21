@@ -134,15 +134,15 @@ poly_work_group_first_true(bool cond, local void *scratch)
 static inline global void *
 poly_setup_unroll_for_draw(global struct poly_heap *heap,
                            constant uint *in_draw, global uint *out_draw,
-                           enum mesa_prim mode, uint index_size_B)
+                           enum mesa_prim in_mode, uint per_prim,
+                           uint index_size_B)
 {
    /* Determine an upper bound on the memory required for the index buffer.
     * Restarts only decrease the unrolled index buffer size, so the maximum size
     * is the unrolled size when the input has no restarts.
     */
-   uint max_prims = u_decomposed_prims_for_vertices(mode, in_draw[0]);
-   uint max_verts = max_prims * mesa_vertices_per_prim(mode);
-   uint alloc_size = max_verts * index_size_B;
+   uint max_prims = u_decomposed_prims_for_vertices(in_mode, in_draw[0]);
+   uint alloc_size = max_prims * per_prim * index_size_B;
 
    /* Allocate unrolled index buffer.
     *
@@ -170,16 +170,20 @@ poly_unroll_restart(global uint32_t *out_draw,
                     uint32_t index_size_B,
                     uint32_t restart_index,
                     uint32_t flatshade_first,
-                    enum mesa_prim mode,
+                    enum mesa_prim in_mode,
+                    bool reduce,
                     local void *scratch)
 {
+   enum mesa_prim out_mode = reduce ? u_reduced_prim(in_mode) : in_mode;
+   uint per_prim = mesa_vertices_per_prim(out_mode);
    uint tid = cl_local_id.x;
    uint count = in_draw[0];
 
    uintptr_t out_ptr;
    if (tid == 0) {
       out_ptr = (uintptr_t)poly_setup_unroll_for_draw(heap, in_draw, out_draw,
-                                                      mode, index_size_B);
+                                                      in_mode, per_prim,
+                                                      index_size_B);
       if (get_num_sub_groups() > 1)
          *(uintptr_t *)scratch = out_ptr;
    }
@@ -196,7 +200,6 @@ poly_unroll_restart(global uint32_t *out_draw,
 
    uint out_prims = 0;
    uint needle = 0;
-   uint per_prim = mesa_vertices_per_prim(mode);
    while (needle < count) {
       /* Search for next restart or the end. Lanes load in parallel. */
       uint next_restart = needle;
@@ -215,15 +218,16 @@ poly_unroll_restart(global uint32_t *out_draw,
 
       /* Emit up to the next restart. Lanes output in parallel */
       uint subcount = next_restart - needle;
-      uint subprims = u_decomposed_prims_for_vertices(mode, subcount);
+      uint subprims = u_decomposed_prims_for_vertices(in_mode, subcount);
       uint out_prims_base = out_prims;
       for (uint i = tid; i < subprims; i += cl_local_size.x) {
-         for (uint vtx = 0; vtx < per_prim; ++vtx) {
-            uint id = poly_vertex_id_for_topology(mode, flatshade_first, i,
+         for (uint j = 0; j < per_prim; ++j) {
+            uint vtx = reduce ? poly_map_reduced_vertex(in_mode, j) : j;
+            uint id = poly_vertex_id_for_topology(in_mode, flatshade_first, i,
                                                   vtx, subprims);
             uint offset = needle + id;
 
-            uint x = ((out_prims_base + i) * per_prim) + vtx;
+            uint x = ((out_prims_base + i) * per_prim) + j;
             uint y = poly_load_index(in_ptr, index_buffer_range_el, offset,
                                      index_size_B);
 
@@ -237,4 +241,53 @@ poly_unroll_restart(global uint32_t *out_draw,
 
    if (tid == 0)
       out_draw[0] = out_prims * per_prim;
+}
+
+#define POLY_DECL_UNROLL_ADJACENCY_SCRATCH(__scratch, __wg_size) \
+   local uintptr_t __scratch[1]
+
+static inline void
+poly_unroll_adjacency(global uint32_t *out_draw,
+                      global struct poly_heap *heap,
+                      constant uint *in_draw,
+                      uint32_t index_size_B,
+                      uint32_t flatshade_first,
+                      const enum mesa_prim mode,
+                      uintptr_t *scratch)
+{
+   const uint prims = u_decomposed_prims_for_vertices(mode, in_draw[0]);
+   const uint per_prim = mesa_vertices_per_prim(u_reduced_prim(mode));
+
+   uintptr_t out_ptr = 0;
+   if (cl_local_id.x == 0) {
+      uint verts = prims * per_prim;
+      uint alloc_size = verts * index_size_B;
+      uint heap_offset_B = poly_heap_alloc_offs(heap, alloc_size);
+
+      out_draw[0] = verts;
+      out_draw[1] = in_draw[1];
+      out_draw[2] = heap_offset_B / index_size_B; /* index offset */
+      out_draw[3] = in_draw[2];                   /* vertex bias */
+      out_draw[4] = in_draw[3];                   /* base instance */
+
+      out_ptr = (uintptr_t)((global uchar *)heap->base + heap_offset_B);
+      if (get_num_sub_groups() > 1)
+         *scratch = out_ptr;
+   }
+
+   if (get_num_sub_groups() > 1) {
+      barrier(CLK_LOCAL_MEM_FENCE);
+      out_ptr = *(uintptr_t *)scratch;
+   } else {
+      out_ptr = sub_group_broadcast(out_ptr, 0);
+   }
+
+   for (uint prim = cl_local_id.x; prim < prims; prim += cl_local_size.x) {
+      for (uint i = 0; i < per_prim; i++) {
+         uint vtx = poly_map_reduced_vertex(mode, i);
+         uint idx = poly_vertex_id_for_topology(mode, flatshade_first,
+                                                prim, vtx, prims);
+         poly_store_index(out_ptr, index_size_B, (prim * per_prim) + i, idx);
+      }
+   }
 }
