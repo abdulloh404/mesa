@@ -2400,6 +2400,8 @@ prepare_dcd(struct panvk_cmd_buffer *cmdbuf,
             cfg.pixel_kill_operation = (enum mali_pixel_kill)earlyzs->kill;
             cfg.zs_update_operation = (enum mali_pixel_kill)earlyzs->update;
 
+            cfg.primitive_barrier = true;
+
             /* Use per-sample shading if required by API. Also use it when a
              * blend shader is used with multisampling, as this is handled by a
              * single ST_TILE in the blend shader with the current sample ID,
