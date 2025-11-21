@@ -403,9 +403,11 @@ SALU or VALU writing then SALU or VALU reading a SGPR that was previously used a
 VALU when using wave64.
 
 Mitigated by:
-A VALU instruction reading a non-exec SGPR before the SGPR write, or a wait after the
-write: `s_waitcnt_depctr 0xfffe` for SALU, `s_waitcnt_depctr 0xf1ff` for non-VCC VALU and
-`s_waitcnt_depctr 0xfffd` for VCC VALU.
+A VALU instruction reading a regular SGPR (that was not written by VALU) before the SGPR write.
+Or a wait after the write:
+ - `s_waitcnt_depctr 0xfffe` for SALU
+ - `s_waitcnt_depctr 0xf1ff` for non-VCC VALU
+ - `s_waitcnt_depctr 0xfffd` for VCC VALU
 
 ## RDNA4 / GFX12 hazards
 

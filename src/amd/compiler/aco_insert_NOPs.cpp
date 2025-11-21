@@ -262,6 +262,7 @@ struct NOP_ctx_gfx11 {
    RegCounterMap<2> trans_since_wr_by_trans;
 
    /* VALUMaskWriteHazard */
+   std::bitset<128> sgpr_written_by_valu;
    std::bitset<128> sgpr_read_by_valu_as_lanemask;
    std::bitset<128> sgpr_read_by_valu_as_lanemask_then_wr_by_salu;
    std::bitset<128> sgpr_read_by_valu_as_lanemask_then_wr_by_valu;
@@ -286,6 +287,7 @@ struct NOP_ctx_gfx11 {
       vgpr_used_by_ds |= other.vgpr_used_by_ds;
       valu_since_wr_by_trans.join_min(other.valu_since_wr_by_trans);
       trans_since_wr_by_trans.join_min(other.trans_since_wr_by_trans);
+      sgpr_written_by_valu |= other.sgpr_written_by_valu;
       sgpr_read_by_valu_as_lanemask |= other.sgpr_read_by_valu_as_lanemask;
       sgpr_read_by_valu_as_lanemask_then_wr_by_salu |=
          other.sgpr_read_by_valu_as_lanemask_then_wr_by_salu;
@@ -308,6 +310,7 @@ struct NOP_ctx_gfx11 {
              vgpr_used_by_ds == other.vgpr_used_by_ds &&
              valu_since_wr_by_trans == other.valu_since_wr_by_trans &&
              trans_since_wr_by_trans == other.trans_since_wr_by_trans &&
+             sgpr_written_by_valu == other.sgpr_written_by_valu &&
              sgpr_read_by_valu_as_lanemask == other.sgpr_read_by_valu_as_lanemask &&
              sgpr_read_by_valu_as_lanemask_then_wr_by_salu ==
                 other.sgpr_read_by_valu_as_lanemask_then_wr_by_salu &&
@@ -1540,11 +1543,18 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
          ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_valu[vcc_hi] = false;
       }
 
-      if (state.program->wave_size == 64 && instr->isSALU() &&
-          check_written_regs(instr, ctx.sgpr_read_by_valu_as_lanemask)) {
-         unsigned reg = instr->definitions[0].physReg().reg();
-         for (unsigned i = 0; i < instr->definitions[0].size(); i++)
-            ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_salu[reg + i] = 1;
+      if (state.program->wave_size == 64 && (instr->isSALU() || instr->isSMEM())) {
+         for (Definition def : instr->definitions) {
+            unsigned reg = def.physReg().reg();
+            if (reg <= vcc_hi) {
+               for (unsigned i = 0; i < def.size(); i++) {
+                  ctx.sgpr_written_by_valu[reg + i] = 0;
+
+                  if (instr->isSALU() && ctx.sgpr_read_by_valu_as_lanemask[reg + i])
+                     ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_salu[reg + i] = 1;
+               }
+            }
+         }
       }
 
       if (instr->isVALU()) {
@@ -1567,16 +1577,19 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
          if (state.program->wave_size == 64) {
             for (Operand& op : instr->operands) {
                /* This should ignore exec reads */
-               if (!op.isConstant() && op.physReg().reg() < 126)
+               if (op.physReg().reg() <= vcc_hi && !ctx.sgpr_written_by_valu[op.physReg()])
                   ctx.sgpr_read_by_valu_as_lanemask.reset();
             }
 
-            if (!instr->definitions.empty() &&
-                instr->definitions.back().getTemp().type() == RegType::sgpr &&
-                check_written_regs(instr, ctx.sgpr_read_by_valu_as_lanemask)) {
+            if (VALU_writes_sgpr(instr)) {
                unsigned reg = instr->definitions.back().physReg().reg();
-               for (unsigned i = 0; i < instr->definitions.back().size(); i++)
-                  ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_valu[reg + i] = 1;
+               bool used_as_lm = check_written_regs(instr, ctx.sgpr_read_by_valu_as_lanemask);
+
+               for (unsigned i = 0; i < instr->definitions.back().size(); i++) {
+                  ctx.sgpr_written_by_valu[reg + i] = 1;
+                  if (used_as_lm)
+                     ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_valu[reg + i] = 1;
+               }
             }
 
             switch (instr->opcode) {
@@ -2072,6 +2085,9 @@ insert_NOPs(Program* program)
           * TODO: This hypothesis is not yet conclusively proven. More testing is needed.
           */
          initial_ctx.force_valu_read_sgpr_wait = true;
+      } else if (program->gfx_level >= GFX11 && has_previous_part) {
+         /* Assume that every SGPR was previously written by a VALU. */
+         initial_ctx.sgpr_written_by_valu.flip();
       }
 
       mitigate_hazards<NOP_ctx_gfx11, handle_instruction_gfx11, resolve_all_gfx11>(program,
