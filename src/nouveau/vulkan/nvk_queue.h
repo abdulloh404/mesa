@@ -64,7 +64,7 @@ nvk_queue_engines_from_queue_flags(VkQueueFlags queue_flags)
 {
    enum nvkmd_engines engines = 0;
    if (queue_flags & VK_QUEUE_GRAPHICS_BIT) {
-      engines |= NVKMD_ENGINE_3D;
+      engines |= NVKMD_ENGINE_3D | NVKMD_ENGINE_2D;
       /* We rely on compute shaders for queries */
       engines |= NVKMD_ENGINE_COMPUTE;
    }
@@ -111,6 +111,9 @@ void nvk_queue_destroy(struct nvk_device *dev, struct nvk_queue *queue);
 
 VkResult nvk_push_draw_state_init(struct nvk_queue *queue,
                                   struct nv_push *p);
+
+VkResult nvk_push_2d_state_init(struct nvk_queue *queue,
+                                struct nv_push *p);
 
 VkResult nvk_push_dispatch_state_init(struct nvk_queue *queue,
                                       struct nv_push *p);
