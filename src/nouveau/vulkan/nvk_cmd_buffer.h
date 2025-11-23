@@ -441,6 +441,8 @@ void nvk_cmd_fill_memory(struct nvk_cmd_buffer *cmd,
                          uint64_t dst_addr, uint64_t size,
                          uint32_t data);
 
+void nvk_meta_blit(struct nvk_cmd_buffer *cmd,
+                   const VkBlitImageInfo2 *pBlitImageInfo);
 void nvk_meta_resolve_rendering(struct nvk_cmd_buffer *cmd,
                                 const VkRenderingInfo *pRenderingInfo);
 
