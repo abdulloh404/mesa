@@ -1548,8 +1548,6 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
             unsigned reg = def.physReg().reg();
             if (reg <= vcc_hi) {
                for (unsigned i = 0; i < def.size(); i++) {
-                  ctx.sgpr_written_by_valu[reg + i] = 0;
-
                   if (instr->isSALU() && ctx.sgpr_read_by_valu_as_lanemask[reg + i])
                      ctx.sgpr_read_by_valu_as_lanemask_then_wr_by_salu[reg + i] = 1;
                }
@@ -1576,7 +1574,9 @@ handle_instruction_gfx11(State& state, NOP_ctx_gfx11& ctx, aco_ptr<Instruction>&
 
          if (state.program->wave_size == 64) {
             for (Operand& op : instr->operands) {
-               /* This should ignore exec reads */
+               /* A VALU read of a general purpose SGPR which has never been written
+                * by VALU can mitigate the hazard.
+                */
                if (op.physReg().reg() <= vcc_hi && !ctx.sgpr_written_by_valu[op.physReg()])
                   ctx.sgpr_read_by_valu_as_lanemask.reset();
             }
