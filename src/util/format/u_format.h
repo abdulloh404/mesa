@@ -806,6 +806,9 @@ bool
 util_format_is_luminance_alpha(enum pipe_format format) ATTRIBUTE_CONST;
 
 bool
+util_format_is_red(enum pipe_format format) ATTRIBUTE_CONST;
+
+bool
 util_format_is_red_alpha(enum pipe_format format) ATTRIBUTE_CONST;
 
 bool
