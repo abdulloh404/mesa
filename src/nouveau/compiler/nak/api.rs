@@ -1,4 +1,5 @@
 // Copyright © 2022 Collabora, Ltd.
+// Copyright © 2025 Valve Corporation
 // SPDX-License-Identifier: MIT
 
 use crate::from_nir::*;
@@ -243,6 +244,7 @@ impl ShaderBin {
     pub fn new(
         sm: &dyn ShaderModel,
         info: &ShaderInfo,
+        fs_const_color: &nak_fs_const_color,
         fs_key: Option<&nak_fs_key>,
         code: Vec<u32>,
         asm: &str,
@@ -296,6 +298,7 @@ impl ShaderBin {
                         ShaderIoInfo::Fragment(io) => io,
                         _ => unreachable!(),
                     };
+
                     nak_shader_info__bindgen_ty_1 {
                         fs: nak_shader_info__bindgen_ty_1__bindgen_ty_2 {
                             writes_depth: fs_io_info.writes_depth,
@@ -304,6 +307,7 @@ impl ShaderBin {
                             uses_sample_shading: fs_info.uses_sample_shading,
                             early_fragment_tests: fs_info.early_fragment_tests,
                             _pad: Default::default(),
+                            const_color: *fs_const_color,
                         },
                     }
                 }
@@ -426,7 +430,16 @@ fn nak_compile_shader_internal(
     robust2_modes: nir_variable_mode,
     fs_key: *const nak_fs_key,
 ) -> *mut nak_shader_bin {
-    unsafe { nak_postprocess_nir(nir, nak, robust2_modes, fs_key) };
+    let mut fs_const_color = nak_fs_const_color::default();
+    unsafe {
+        nak_postprocess_nir(
+            nir,
+            nak,
+            robust2_modes,
+            &mut fs_const_color,
+            fs_key,
+        )
+    };
     let nak = unsafe { &*nak };
     let nir = unsafe { &*nir };
     let fs_key = if fs_key.is_null() {
@@ -485,8 +498,14 @@ fn nak_compile_shader_internal(
     }
 
     let code = sm.encode_shader(&s);
-    let bin =
-        Box::new(ShaderBin::new(sm.as_ref(), &s.info, fs_key, code, &asm));
+    let bin = Box::new(ShaderBin::new(
+        sm.as_ref(),
+        &s.info,
+        &fs_const_color,
+        fs_key,
+        code,
+        &asm,
+    ));
     Box::into_raw(bin) as *mut nak_shader_bin
 }
 

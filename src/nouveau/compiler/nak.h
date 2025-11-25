@@ -84,9 +84,19 @@ struct nak_fs_key {
 PRAGMA_DIAGNOSTIC_POP
 static_assert(sizeof(struct nak_fs_key) == 8, "This struct has no holes");
 
+PRAGMA_DIAGNOSTIC_PUSH
+PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
+struct nak_fs_const_color {
+   uint32_t data[4];
+   bool is_valid;
+   uint8_t _pad[3];
+};
+PRAGMA_DIAGNOSTIC_POP
+
 
 void nak_postprocess_nir(nir_shader *nir, const struct nak_compiler *nak,
                          nir_variable_mode robust2_modes,
+                         struct nak_fs_const_color *fs_const_color,
                          const struct nak_fs_key *fs_key);
 
 enum ENUM_PACKED nak_ts_domain {
@@ -175,7 +185,7 @@ struct nak_shader_info {
          /* Shared memory size */
          uint16_t smem_size;
 
-         uint8_t _pad[4];
+         uint8_t _pad[20];
       } cs;
 
       struct {
@@ -185,7 +195,9 @@ struct nak_shader_info {
          bool uses_sample_shading;
          bool early_fragment_tests;
 
-         uint8_t _pad[7];
+         uint8_t _pad[3];
+
+         struct nak_fs_const_color const_color;
       } fs;
 
       struct {
@@ -193,11 +205,11 @@ struct nak_shader_info {
          enum nak_ts_spacing spacing;
          enum nak_ts_prims prims;
 
-         uint8_t _pad[9];
+         uint8_t _pad[25];
       } ts;
 
       /* Used to initialize the union for other stages */
-      uint8_t _pad[12];
+      uint8_t _pad[28];
    };
 
    struct {

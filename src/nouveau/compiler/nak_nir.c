@@ -1,5 +1,6 @@
 /*
  * Copyright © 2022 Collabora, Ltd.
+ * Copyright © 2025 Valve Corporation
  * SPDX-License-Identifier: MIT
  */
 
@@ -737,6 +738,14 @@ nak_xfb_from_nir(const struct nak_compiler *nak,
 static bool
 lower_fs_output_intrin(nir_builder *b, nir_intrinsic_instr *intrin, void *_data)
 {
+   struct nak_fs_const_color *fs_const_color = _data;
+
+   /* Ensure we have no sideeffects */
+   const nir_intrinsic_info *info = &nir_intrinsic_infos[intrin->intrinsic];
+   if (!(info->flags & NIR_INTRINSIC_CAN_ELIMINATE) &&
+       intrin->intrinsic != nir_intrinsic_store_output)
+      fs_const_color->is_valid = false;
+
    if (intrin->intrinsic != nir_intrinsic_store_output)
       return false;
 
@@ -749,12 +758,31 @@ lower_fs_output_intrin(nir_builder *b, nir_intrinsic_instr *intrin, void *_data)
 
    nir_def *data = intrin->src[0].ssa;
 
+   /* To enable constant color we need no divergence and constant data */
+   fs_const_color->is_valid &= nir_src_is_const(intrin->src[0]) &&
+                               !intrin->instr.block->divergent &&
+                               intrin->instr.block->cf_node.parent->type == nir_cf_node_function;
+
    /* The fs_out_nv intrinsic is always scalar */
    u_foreach_bit(c, nir_intrinsic_write_mask(intrin)) {
       if (nir_scalar_is_undef(nir_scalar_resolved(data, c)))
          continue;
 
-      nir_fs_out_nv(b, nir_channel(b, data, c), .base = addr + c * 4);
+      uint16_t base = addr + c * 4;
+
+      /* Constant color only work with color written */
+      fs_const_color->is_valid &= base < NAK_FS_OUT_SAMPLE_MASK;
+
+      /* We only record the constant color of the first color slot */
+      if (fs_const_color->is_valid && base < NAK_FS_OUT_COLOR1) {
+         uint16_t const_idx = base / 4;
+         assert(const_idx < ARRAY_SIZE(fs_const_color->data));
+
+         nir_load_const_instr *const_val = nir_instr_as_load_const(nir_def_instr(data));
+         fs_const_color->data[const_idx] = const_val->value[c].u32;
+      }
+
+      nir_fs_out_nv(b, nir_channel(b, data, c), .base = base);
    }
 
    nir_instr_remove(&intrin->instr);
@@ -763,14 +791,23 @@ lower_fs_output_intrin(nir_builder *b, nir_intrinsic_instr *intrin, void *_data)
 }
 
 static bool
-nak_nir_lower_fs_outputs(nir_shader *nir)
+nak_nir_lower_fs_outputs(nir_shader *nir, const struct nak_compiler *nak,
+                         struct nak_fs_const_color *fs_const_color)
 {
+   fs_const_color->is_valid =
+      nak->sm >= 37 &&
+      nir->info.outputs_written & BITFIELD_BIT(FRAG_RESULT_DATA0);
+
    if (nir->info.outputs_written == 0)
       return false;
 
    bool progress = nir_shader_intrinsics_pass(nir, lower_fs_output_intrin,
                                               nir_metadata_control_flow,
-                                              NULL);
+                                              fs_const_color);
+
+   /* If constant color cannot be enabled, ensure the data is clean */
+   if (!fs_const_color->is_valid)
+      memset(fs_const_color->data, 0, sizeof(fs_const_color->data));
 
    if (progress) {
       /* We need a copy_fs_outputs_nv intrinsic so NAK knows where to place
@@ -970,6 +1007,7 @@ void
 nak_postprocess_nir(nir_shader *nir,
                     const struct nak_compiler *nak,
                     nir_variable_mode robust2_modes,
+                    struct nak_fs_const_color *fs_const_color,
                     const struct nak_fs_key *fs_key)
 {
    UNUSED bool progress = false;
@@ -1090,7 +1128,7 @@ nak_postprocess_nir(nir_shader *nir,
           nir_lower_io_use_interpolated_input_intrinsics);
       OPT(nir, nir_opt_constant_folding);
       OPT(nir, nak_nir_lower_fs_inputs, nak, fs_key);
-      OPT(nir, nak_nir_lower_fs_outputs);
+      OPT(nir, nak_nir_lower_fs_outputs, nak, fs_const_color);
       break;
 
    case MESA_SHADER_COMPUTE:

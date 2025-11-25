@@ -260,7 +260,15 @@ impl<'a> TestShaderBuilder<'a> {
         s.remove_annotations();
 
         let code = self.sm.encode_shader(&s);
-        Box::new(ShaderBin::new(self.sm, &s.info, None, code, ""))
+        let fs_const_color = nak_fs_const_color::default();
+        Box::new(ShaderBin::new(
+            self.sm,
+            &s.info,
+            &fs_const_color,
+            None,
+            code,
+            "",
+        ))
     }
 }
 
