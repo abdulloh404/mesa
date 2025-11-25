@@ -2704,6 +2704,60 @@ launch_gfx_cs(struct panvk_cmd_buffer *cmdbuf,
 }
 
 static struct panvk_draw_info
+adjust_draw_for_line_strip_with_adjacency(struct panvk_cmd_buffer *cmdbuf,
+                                          struct panvk_draw_info draw)
+{
+   assert(!draw.index.restart_enable);
+   assert(draw.prim == MESA_PRIM_LINE_STRIP_ADJACENCY);
+
+   if (draw.indirect.buffer_dev_addr) {
+      const uint32_t max_draws = draw.indirect.draw_count;
+      const uint32_t draw_size =
+         draw.index.index_size ? sizeof(VkDrawIndexedIndirectCommand)
+                               : sizeof(VkDrawIndirectCommand);
+
+      struct pan_ptr indirect = panvk_cmd_alloc_dev_mem(
+         cmdbuf, desc, max_draws * draw_size, 4);
+      if (!indirect.gpu)
+         return (struct panvk_draw_info) { .vertex.count = 0 };
+
+      struct panlib_adjust_draws_for_line_strip_with_adjacency_args args = {
+         .out_draw = indirect.gpu,
+         .out_draw_stride_dw = draw_size / 4,
+         .in_draw = draw.indirect.buffer_dev_addr,
+         .in_draw_stride_dw = draw.indirect.stride / 4,
+         .in_draw_count = draw.indirect.count_buffer_dev_addr,
+      };
+
+      struct panvk_precomp_ctx ctx = panvk_per_arch(precomp_cs)(cmdbuf);
+      panlib_adjust_draws_for_line_strip_with_adjacency_struct(
+         &ctx, panlib_1d(max_draws), PANLIB_BARRIER_CSF_SYNC, args);
+
+      return (struct panvk_draw_info) {
+         .index = draw.index,
+         .indirect.buffer_dev_addr = indirect.gpu,
+         .indirect.stride = draw_size,
+         .indirect.draw_count = draw.indirect.draw_count,
+         .indirect.count_buffer_dev_addr = draw.indirect.count_buffer_dev_addr,
+         .prim = MESA_PRIM_LINE_STRIP,
+         .need_cs_sync = true,
+      };
+   } else {
+      if (draw.vertex.count < 4)
+         return (struct panvk_draw_info) { .vertex.count = 0 };
+
+      if (draw.index.index_size)
+         draw.index.offset += 1;
+      else
+         draw.vertex.base += 1;
+      draw.vertex.count -= 2;
+      draw.prim = MESA_PRIM_LINE_STRIP;
+
+      return draw;
+   }
+}
+
+static struct panvk_draw_info
 unroll_adjacency(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
 {
    struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
@@ -3340,16 +3394,21 @@ panvk_cmd_draw(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
    assert(cmdbuf->state.gfx.tcs.shader == NULL);
 
    if (!gs && mesa_prim_has_adjacency(draw.prim)) {
-      VkResult result = panvk_per_arch(cmd_init_poly_heap)(cmdbuf);
-      if (result != VK_SUCCESS) {
-         vk_command_buffer_set_error(&cmdbuf->vk, result);
-         return;
-      }
+      if (draw.prim == MESA_PRIM_LINE_STRIP_ADJACENCY &&
+          !draw.index.restart_enable) {
+         draw = adjust_draw_for_line_strip_with_adjacency(cmdbuf, draw);
+      } else {
+         VkResult result = panvk_per_arch(cmd_init_poly_heap)(cmdbuf);
+         if (result != VK_SUCCESS) {
+            vk_command_buffer_set_error(&cmdbuf->vk, result);
+            return;
+         }
 
-      if (draw.index.index_size)
-         draw = unroll_restart(cmdbuf, draw, true);
-      else
-         draw = unroll_adjacency(cmdbuf, draw);
+         if (draw.index.index_size)
+            draw = unroll_restart(cmdbuf, draw, true);
+         else
+            draw = unroll_adjacency(cmdbuf, draw);
+      }
    }
 
    if (gs) {

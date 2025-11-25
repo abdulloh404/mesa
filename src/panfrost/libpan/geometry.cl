@@ -37,6 +37,26 @@ panlib_get_draws(global uint32_t **out_draw,
    }
 }
 
+KERNEL(1)
+panlib_adjust_draws_for_line_strip_with_adjacency(global uint32_t *out_draw,
+                                                  uint32_t out_draw_stride_dw,
+                                                  constant uint *in_draw,
+                                                  uint32_t in_draw_stride_dw,
+                                                  constant uint *in_draw_count)
+{
+   if (!panlib_get_draws(&out_draw, out_draw_stride_dw,
+                         &in_draw, in_draw_stride_dw, in_draw_count,
+                         MESA_PRIM_LINE_STRIP_ADJACENCY))
+      return;
+
+   out_draw[0] = in_draw[0] - 2;
+   out_draw[1] = in_draw[1];
+   /* firstVertex and firstInstance are at draw[2] */
+   out_draw[2] = in_draw[2] + 1;
+   for (uint i = 3; i < out_draw_stride_dw; i++)
+      out_draw[i] = in_draw[i];
+}
+
 KERNEL(16)
 panlib_unroll_adjacency(global uint32_t *out_draw,
                         global struct poly_heap *heap,
