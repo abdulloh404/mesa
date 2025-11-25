@@ -76,6 +76,17 @@ struct cond_state {
    }
 };
 
+struct loop_state {
+   bool looping;
+   uint64_t begin_iova;
+   uint32_t *cond_exec_dwords;
+
+   ~loop_state()
+   {
+      assert(!looping);
+   }
+};
+
 struct rmv_dst
 rmv_dst_scratch(uint32_t offset)
 {
@@ -552,6 +563,57 @@ cond_end(struct cond_state *state, const struct tu_cs *cs)
    } else {
       *state->stack[state->stack_depth] = cond_len;
    }
+}
+
+static inline void
+loop_cond_exec_start(struct loop_state *state,
+                     struct tu_cs *cs,
+                     uint64_t bool_address,
+                     uint32_t active_timestamp,
+                     uint64_t timestamp_address)
+{
+   assert(!state->looping);
+
+   state->begin_iova = tu_cs_get_cur_iova(cs);
+
+   tu_cs_emit_pkt7(cs, CP_COND_EXEC, 6);
+   tu_cs_emit_qw(cs, bool_address);
+   tu_cs_emit_qw(cs, timestamp_address);
+   tu_cs_emit(cs, active_timestamp);
+
+   state->cond_exec_dwords = cs->cur;
+
+   /* Emit dummy DWORD field here */
+   tu_cs_emit(cs, 0);
+
+   state->looping = true;
+}
+
+/* Note: this must be placed at the end of an IB. Not sure if there's a way
+ * to work around this restriction.
+ */
+static inline void
+loop_end(struct loop_state *state, struct tu_cs *cs)
+{
+   assert(state->looping);
+
+   tu_cs_emit_pkt7(cs, CP_INDIRECT_BUFFER_CHAIN, 3);
+   tu_cs_emit_qw(cs, state->begin_iova);
+
+   /* Add 1 to include the IB_SIZE dword. Subtract 6 to include the
+    * CP_COND_EXEC dwords prior to the DWORD field.
+    */
+   uint32_t loop_size_in_dwords = cs->cur + 1 - (state->cond_exec_dwords - 6);
+
+   tu_cs_emit(cs, A5XX_CP_INDIRECT_BUFFER_2_IB_SIZE(loop_size_in_dwords));
+
+   /* `7` is the size of the CP_COND_EXEC itself, so it shouldn't be included
+    * in the DWORD field.
+    */
+   assert(cs->cur - state->cond_exec_dwords - 1 == loop_size_in_dwords - 7);
+   *state->cond_exec_dwords = loop_size_in_dwords - 7;
+
+   state->looping = false;
 }
 
 } /* namespace tu_cs_op */
