@@ -44,6 +44,7 @@
 #include "pan_samples.h"
 #include "pan_shader.h"
 
+#include "poly/adjacency.h"
 #include "util/bitscan.h"
 #include "vk_format.h"
 #include "vk_meta.h"
@@ -2709,63 +2710,74 @@ unroll_adjacency(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
 
    assert(!draw.index.index_size);
 
-   uint32_t index_size_B = 4;
-   if (!draw.indirect.buffer_dev_addr) {
+   const struct vk_dynamic_graphics_state *dyns =
+      &cmdbuf->vk.dynamic_graphics_state;
+   const bool flatshade_first =
+      dyns->rs.provoking_vertex == VK_PROVOKING_VERTEX_MODE_FIRST_VERTEX_EXT;
+
+   if (draw.indirect.buffer_dev_addr) {
+      /* For an indirect draw, we don't know the index bound */
+      const uint32_t index_size_B = 4;
+
+      const uint32_t max_draws = draw.indirect.draw_count;
+      struct pan_ptr indirect = panvk_cmd_alloc_dev_mem(
+         cmdbuf, desc, max_draws * sizeof(VkDrawIndexedIndirectCommand), 4);
+      if (!indirect.gpu)
+         return (struct panvk_draw_info) { .vertex.count = 0 };
+
+      struct panlib_unroll_adjacency_args unroll = {
+         .out_draw = indirect.gpu,
+         .heap = dev->poly_heap.state_addr,
+         .in_draw = draw.indirect.buffer_dev_addr,
+         .in_draw_stride_dw = draw.indirect.stride / 4,
+         .in_draw_count = draw.indirect.count_buffer_dev_addr,
+         .index_size_log2 = util_logbase2(index_size_B),
+         .flatshade_first = flatshade_first,
+      };
+
+      struct panvk_precomp_ctx ctx = panvk_per_arch(precomp_cs)(cmdbuf);
+      panlib_unroll_adjacency_struct(&ctx, panlib_1d(max_draws),
+                                     PANLIB_BARRIER_CSF_SYNC, unroll,
+                                     poly_compact_prim(draw.prim));
+
+      return (struct panvk_draw_info) {
+         .index.index_size = index_size_B,
+         .index.buffer_dev_addr = dev->poly_heap_buffer->addr.dev,
+         .index.buffer_size = dev->poly_heap_buffer->bo->size,
+         .indirect.buffer_dev_addr = indirect.gpu,
+         .indirect.stride = sizeof(VkDrawIndexedIndirectCommand),
+         .indirect.draw_count = draw.indirect.draw_count,
+         .indirect.count_buffer_dev_addr = draw.indirect.count_buffer_dev_addr,
+         .prim = u_reduced_prim(draw.prim),
+         .need_cs_sync = true,
+      };
+   } else {
+      uint32_t index_size_B = 4;
       if (draw.vertex.count <= (1u << 8))
          index_size_B = 1;
       else if (draw.vertex.count <= (1u << 16))
          index_size_B = 2;
 
-      /* If it's not indirect yet, make it indirect */
-      const VkDrawIndirectCommand cmd = {
-         .vertexCount = draw.vertex.count,
-         .instanceCount = draw.instance.count,
-         .firstVertex = draw.vertex.base,
-         .firstInstance = draw.instance.base,
+      const uint32_t index_count =
+         poly_reduced_index_count(draw.prim, draw.vertex.count);
+      struct pan_ptr ib = panvk_cmd_alloc_dev_mem(
+         cmdbuf, desc, index_count * index_size_B, index_size_B);
+      if (!ib.gpu)
+         return (struct panvk_draw_info) { .vertex.count = 0 };
+
+      poly_write_reduced_indices(ib.cpu, index_size_B, draw.prim,
+                                 flatshade_first, draw.vertex.count);
+
+      return (struct panvk_draw_info) {
+         .index.buffer_dev_addr = ib.gpu,
+         .index.buffer_size = index_count * index_size_B,
+         .index.index_size = index_size_B,
+         .vertex.count = index_count,
+         .vertex.base = draw.vertex.base,
+         .instance = draw.instance,
+         .prim = u_reduced_prim(draw.prim),
       };
-
-      draw.indirect.buffer_dev_addr =
-         panvk_cmd_upload_dev_mem(cmdbuf, desc, &cmd, sizeof(cmd), 4).gpu;
-      draw.indirect.draw_count = 1;
-      draw.indirect.stride = 0;
    }
-
-   const uint32_t max_draws = draw.indirect.draw_count;
-   struct pan_ptr indirect = panvk_cmd_alloc_dev_mem(
-      cmdbuf, desc, max_draws * sizeof(VkDrawIndexedIndirectCommand), 4);
-   if (!indirect.gpu)
-      return (struct panvk_draw_info) { .vertex.count = 0 };
-
-   const struct vk_dynamic_graphics_state *dyns =
-      &cmdbuf->vk.dynamic_graphics_state;
-
-   struct panlib_unroll_adjacency_args unroll = {
-      .out_draw = indirect.gpu,
-      .heap = dev->poly_heap.state_addr,
-      .in_draw = draw.indirect.buffer_dev_addr,
-      .in_draw_stride_dw = draw.indirect.stride / 4,
-      .in_draw_count = draw.indirect.count_buffer_dev_addr,
-      .index_size_log2 = util_logbase2(index_size_B),
-      .flatshade_first =
-         dyns->rs.provoking_vertex == VK_PROVOKING_VERTEX_MODE_FIRST_VERTEX_EXT,
-   };
-
-   struct panvk_precomp_ctx ctx = panvk_per_arch(precomp_cs)(cmdbuf);
-   panlib_unroll_adjacency_struct(&ctx, panlib_1d(max_draws),
-                                  PANLIB_BARRIER_CSF_SYNC, unroll,
-                                  poly_compact_prim(draw.prim));
-
-   return (struct panvk_draw_info) {
-      .index.index_size = index_size_B,
-      .index.buffer_dev_addr = dev->poly_heap_buffer->addr.dev,
-      .index.buffer_size = dev->poly_heap_buffer->bo->size,
-      .indirect.buffer_dev_addr = indirect.gpu,
-      .indirect.stride = sizeof(VkDrawIndexedIndirectCommand),
-      .indirect.draw_count = draw.indirect.draw_count,
-      .indirect.count_buffer_dev_addr = draw.indirect.count_buffer_dev_addr,
-      .prim = u_reduced_prim(draw.prim),
-      .need_cs_sync = true,
-   };
 }
 
 static struct panvk_draw_info
