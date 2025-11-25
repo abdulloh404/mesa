@@ -366,10 +366,10 @@ static void
 svga_init_screen_caps(struct svga_screen *svgascreen)
 {
    struct pipe_caps *caps = (struct pipe_caps *)&svgascreen->screen.caps;
-
-   u_init_pipe_screen_caps(&svgascreen->screen, 0);
-
    struct svga_winsys_screen *sws = svgascreen->sws;
+
+   u_init_pipe_screen_caps(&svgascreen->screen, sws->have_sm5);
+
    SVGA3dDevCapResult result;
 
    caps->npot_textures = true;
