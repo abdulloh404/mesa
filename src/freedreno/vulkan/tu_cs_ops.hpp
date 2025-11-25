@@ -87,73 +87,73 @@ struct loop_state {
    }
 };
 
-struct rmv_dst
+static struct rmv_dst
 rmv_dst_scratch(uint32_t offset)
 {
    return { offset, rmv_dst::type::scratch };
 }
 
-struct rmv_dst
+static struct rmv_dst
 rmv_dst_reg(uint32_t offset)
 {
    return { offset, rmv_dst::type::reg };
 }
 
-struct rmv_src
+static struct rmv_src
 rmv_src_scratch(uint32_t imm)
 {
    return { imm, rmv_src::type::scratch };
 }
 
-struct rmv_src
+static struct rmv_src
 rmv_src_reg(uint32_t offset)
 {
    return { offset, rmv_src::type::reg };
 }
 
-struct rmv_src
+static struct rmv_src
 rmv_src_imm(uint32_t imm)
 {
    return { imm, rmv_src::type::imm };
 }
 
-struct mem_src
+static struct mem_src
 mem_src_mem(uint64_t offset)
 {
    return { offset, mem_src::type::mem };
 }
 
-struct mem_src
+static struct mem_src
 mem_src_reg(uint32_t offset)
 {
    return { offset, mem_src::type::reg };
 }
 
-struct mem_dst
+static struct mem_dst
 mem_dst_mem(uint64_t offset)
 {
    return { offset, mem_dst::type::mem };
 }
 
-struct mem_dst
+static struct mem_dst
 mem_dst_reg(uint32_t offset)
 {
    return { offset, mem_dst::type::reg };
 }
 
-struct mem_op_src
+static struct mem_op_src
 mem_op_src_mem(uint64_t offset)
 {
    return { offset, mem_op_src::type::mem };
 }
 
-struct mem_op_src
+static struct mem_op_src
 mem_op_src_mem_neg(uint64_t offset)
 {
    return { offset, mem_op_src::type::mem, true };
 }
 
-struct mem_op_dst
+static struct mem_op_dst
 mem_op_dst_mem(uint64_t offset)
 {
    return { offset, mem_op_dst::type::mem };
@@ -380,7 +380,7 @@ mem_copy(struct tu_cs *cs,
          tu_cs_emit(cs, CP_REG_TO_MEM_0(
             .reg = src.value,
             .cnt = count,
-            ._64b = count % 2 == 0,
+            .is_64b = count % 2 == 0,
          ).value);
          tu_cs_emit_qw(cs, dst.value);
       } else {
@@ -413,7 +413,7 @@ mem_add_reg(struct tu_cs *cs,
    tu_cs_emit(cs, CP_REG_TO_MEM_0(
       .reg = src.value,
       .cnt = count,
-      ._64b = count % 2 == 0,
+      .is_64b = count % 2 == 0,
       .accumulate = true,
    ).value);
    tu_cs_emit_qw(cs, dst.value);

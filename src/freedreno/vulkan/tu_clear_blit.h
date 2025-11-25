@@ -24,6 +24,10 @@ void tu_destroy_clear_blit_shaders(struct tu_device *dev);
 
 template <chip CHIP>
 void
+tu_copy_memory_indirect_emit_core_cs(struct tu_cs *cs);
+
+template <chip CHIP>
+void
 tu6_clear_lrz(struct tu_cmd_buffer *cmd, struct tu_cs *cs, struct tu_image* image, const VkClearValue *value);
 
 template <chip CHIP>

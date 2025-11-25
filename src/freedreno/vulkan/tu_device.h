@@ -40,6 +40,8 @@
 
 #define TU_BLIT_SHADER_SIZE 4096
 
+#define TU_MAX_BUFFER_SIZE (1ull << 32)
+
 /* extra space in vsc draw/prim streams */
 #define VSC_PAD 0x40
 
@@ -214,6 +216,24 @@ struct tu_instance
 VK_DEFINE_HANDLE_CASTS(tu_instance, vk.base, VkInstance,
                        VK_OBJECT_TYPE_INSTANCE)
 
+struct PACKED tu_copy_indirect_scratch {
+   /* Some constants to make some CP operations easier. */
+   uint32_t max_width;
+   uint32_t zero;
+
+   uint32_t neg_blocks;
+   uint32_t blocks;
+   /* CP doesn't seem to be capable of subtraction of register but it can
+    * be done with the values in memory, so these are general purpose memory
+    * slot to use with CP_MEM_TO_MEM.
+    */
+   uint32_t a;
+   uint32_t b;
+
+   uint64_t src_addr;
+   uint64_t dst_addr;
+};
+
 /* This struct defines the layout of the global_bo */
 struct tu6_global
 {
@@ -291,6 +311,9 @@ struct tu6_global
    uint64_t zero_64b;
 
    struct bcolor_entry bcolor_builtin[TU_BORDER_COLOR_BUILTIN];
+
+   struct tu_copy_indirect_scratch copy_indirect_scratch;
+
    struct bcolor_entry bcolor[];
 };
 #define gb_offset(member) offsetof(struct tu6_global, member)
@@ -444,6 +467,8 @@ struct tu_device
 
    struct tu_bo *vis_stream_bo;
    mtx_t vis_stream_mtx;
+
+   struct tu_cs_entry copy_memory_indirect_entry;
 
    struct util_dynarray dynamic_rendering_pending;
    VkCommandPool dynamic_rendering_pool;

@@ -13,13 +13,17 @@
 #include "util/format_rgb9e5.h"
 #include "util/format_srgb.h"
 #include "util/half_float.h"
+#include "util/macros.h"
 
+#include "fd6_hw.h"
 #include "common/freedreno_gpu_event.h"
 #include "common/freedreno_lrz.h"
 #include "ir3/ir3_nir.h"
 #include "tu_buffer.h"
 #include "tu_cmd_buffer.h"
 #include "tu_cs.h"
+#include "tu_cs_ops.hpp"
+#include "tu_device.h"
 #include "tu_descriptor_set.h"
 #include "tu_formats.h"
 #include "tu_image.h"
@@ -28,6 +32,33 @@
 #include "tu_tracepoints.h"
 
 static const VkOffset2D blt_no_coord = { ~0, ~0 };
+
+/* These registers are used as GPRs in copy_memory_indirect operations.
+ * Since we're doing a copy, they aren't used by the A2D. These have been
+ * carefully selected as they are located sequentially allowing reading and
+ * writing in bursts, and they provide the full range of a 32b register.
+ * This last point is important as not all registers have that property.
+ *
+ * Results of writing `~0` to some of the registers we could have used:
+ *    REG_A7XX_TPL1_A2D_SRC_TEXTURE_BASE  = 0x0001FFFFFFFFFFF0
+ *    REG_A6XX_RB_A2D_DEST_BUFFER_BASE    = 0x0001FFFFFFFFFFC0
+ *    REG_A6XX_GRAS_A2D_SRC_XMIN          = 0x01FFFFFF
+ *    REG_A6XX_GRAS_A2D_SRC_XMAX          = 0x01FFFFFF
+ *    REG_A6XX_GRAS_A2D_SRC_YMIN          = 0x01FFFFFF
+ *    REG_A6XX_GRAS_A2D_SRC_YMAX          = 0x01FFFFFF
+ *    REG_A6XX_GRAS_A2D_DEST_TL           = 0x3FFF3FFF
+ *    REG_A6XX_GRAS_A2D_DEST_BR           = 0x3FFF3FFF
+ */
+static constexpr uint32_t copy_indirect_regs[] = {
+   REG_A6XX_RB_A2D_CLEAR_COLOR_DW0,
+   REG_A6XX_RB_A2D_CLEAR_COLOR_DW1,
+   REG_A6XX_RB_A2D_CLEAR_COLOR_DW2,
+   REG_A6XX_RB_A2D_CLEAR_COLOR_DW3,
+};
+#if defined(RB_A2D_CLEAR_COLOR_DW0) || defined(RB_A2D_CLEAR_COLOR_DW1) || \
+    defined(RB_A2D_CLEAR_COLOR_DW2) || defined(RB_A2D_CLEAR_COLOR_DW3)
+#error "RB_A2D_CLEAR_COLOR_DW are now gen specific. Make adjustments."
+#endif
 
 /* The helpers below quantize floats to match shader export behavior and avoid
  * rounding mismatches between hardware paths (R2D blit engine, 3D pipeline,
@@ -672,33 +703,39 @@ r2d_teardown(struct tu_cmd_buffer *cmd,
 }
 
 static void
-r2d_run(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+_r2d_run(struct tu_device *device, struct tu_cs *cs)
 {
-   if (cmd->device->physical_device->info->magic.RB_DBG_ECO_CNTL_blit !=
-       cmd->device->physical_device->info->magic.RB_DBG_ECO_CNTL) {
+   if (device->physical_device->info->magic.RB_DBG_ECO_CNTL_blit !=
+       device->physical_device->info->magic.RB_DBG_ECO_CNTL) {
       /* This a non-context register, so we have to WFI before changing. */
       tu_cs_emit_wfi(cs);
       tu_cs_emit_write_reg(
          cs, REG_A6XX_RB_DBG_ECO_CNTL,
-         cmd->device->physical_device->info->magic.RB_DBG_ECO_CNTL_blit);
+         device->physical_device->info->magic.RB_DBG_ECO_CNTL_blit);
    }
 
    /* TODO: try to track when there has been a draw without any intervening
     * WFI or CP_EVENT_WRITE and only WFI then.
     */
-   if (cmd->device->physical_device->info->props.blit_wfi_quirk)
+   if (device->physical_device->info->props.blit_wfi_quirk)
       tu_cs_emit_wfi(cs);
 
    tu_cs_emit_pkt7(cs, CP_BLIT, 1);
    tu_cs_emit(cs, CP_BLIT_0_OP(BLIT_OP_SCALE));
 
-   if (cmd->device->physical_device->info->magic.RB_DBG_ECO_CNTL_blit !=
-       cmd->device->physical_device->info->magic.RB_DBG_ECO_CNTL) {
+   if (device->physical_device->info->magic.RB_DBG_ECO_CNTL_blit !=
+       device->physical_device->info->magic.RB_DBG_ECO_CNTL) {
       tu_cs_emit_wfi(cs);
       tu_cs_emit_write_reg(
          cs, REG_A6XX_RB_DBG_ECO_CNTL,
-         cmd->device->physical_device->info->magic.RB_DBG_ECO_CNTL);
+         device->physical_device->info->magic.RB_DBG_ECO_CNTL);
    }
+}
+
+static void
+r2d_run(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+{
+   _r2d_run(cmd->device, cs);
 }
 
 /* r3d_ = shader path operations */
@@ -2254,6 +2291,50 @@ handle_buffer_unaligned_store(struct tu_cmd_buffer *cmd,
    }
 }
 
+/* Equivalent to handle_buffer_unaligned_store() but for indirect copies.
+ *
+ * Caller should pass arguments to this as follows:
+ *    copy_indirect_regs[1..0] = dstAddress
+ *    copy_indirect_regs[2]    = size
+ */
+template <chip CHIP>
+static void
+handle_buffer_unaligned_store_indirect(struct tu_cs *cs)
+{
+   using namespace tu_cs_op;
+
+   constexpr const uint32_t *regs = copy_indirect_regs;
+   struct cond_state cond_state {};
+
+   /* regs[0] = (low32(dstAddress) | low32(size)) & 63
+    *         = (regs[0] | regs[2]) & 63
+    */
+   reg_logic_or(cs, rmv_dst_reg(regs[0]), rmv_src_reg(regs[2]));
+   reg_logic_and(cs, rmv_dst_reg(regs[0]), rmv_src_imm(63));
+
+   /* if (regs[0] == 0) */
+   cond_reg_exec_cmp_imm_start(&cond_state, cs, regs[0], 0);
+   {
+      /* dstAddress and size are aligned. */
+   }
+   cond_else(&cond_state, cs);
+   {
+      const struct fd_gpu_event_info clean_color_info =
+         fd_gpu_events<CHIP>[FD_CCU_CLEAN_COLOR];
+      const struct fd_gpu_event_info invalidate_color_info =
+         fd_gpu_events<CHIP>[FD_CCU_INVALIDATE_COLOR];
+
+      tu_emit_raw_event_write<CHIP>(cs->device, cs,
+                                    clean_color_info.raw_event,
+                                    clean_color_info.needs_seqno);
+      tu_emit_raw_event_write<CHIP>(cs->device, cs,
+                                    invalidate_color_info.raw_event,
+                                    invalidate_color_info.needs_seqno);
+      tu_cs_emit_wfi(cs);
+   }
+   cond_end(&cond_state, cs);
+}
+
 template <chip CHIP>
 static void
 after_buffer_unaligned_buffer_store(struct tu_cmd_buffer *cmd,
@@ -3698,6 +3779,532 @@ tu_CmdCopyBuffer2(VkCommandBuffer commandBuffer,
 }
 TU_GENX(tu_CmdCopyBuffer2);
 
+/* TODO: Maybe we should generate these instead. */
+template <chip CHIP>
+static constexpr uint32_t
+TPL1_A2D_SRC_TEXTURE_SIZE_HEIGHT(uint32_t val)
+{
+   static_assert(CHIP == A6XX || CHIP == A7XX || CHIP == A8XX);
+   switch (CHIP) {
+   case A6XX:
+      return A6XX_TPL1_A2D_SRC_TEXTURE_SIZE_HEIGHT(val);
+   case A7XX:
+   case A8XX:
+      return A7XX_TPL1_A2D_SRC_TEXTURE_SIZE_HEIGHT(val);
+   default:
+      UNREACHABLE("");
+   }
+}
+
+template <chip CHIP>
+static constexpr uint32_t
+TPL1_A2D_SRC_TEXTURE_SIZE_HEIGHT_MASK(void)
+{
+   static_assert(CHIP == A6XX || CHIP == A7XX || CHIP == A8XX);
+   switch (CHIP) {
+   case A6XX:
+      return A6XX_TPL1_A2D_SRC_TEXTURE_SIZE_HEIGHT__MASK;
+   case A7XX:
+   case A8XX:
+      return A7XX_TPL1_A2D_SRC_TEXTURE_SIZE_HEIGHT__MASK;
+   default:
+      UNREACHABLE("");
+   }
+}
+
+template <chip CHIP>
+static constexpr uint32_t
+TPL1_A2D_SRC_TEXTURE_SIZE_WIDTH_SHIFT(void)
+{
+   static_assert(CHIP == A6XX || CHIP == A7XX || CHIP == A8XX);
+   switch (CHIP) {
+   case A6XX:
+      return A6XX_TPL1_A2D_SRC_TEXTURE_SIZE_WIDTH__SHIFT;
+   case A7XX:
+   case A8XX:
+      return A7XX_TPL1_A2D_SRC_TEXTURE_SIZE_WIDTH__SHIFT;
+   default:
+      UNREACHABLE("");
+   }
+}
+
+template <chip CHIP>
+static constexpr uint32_t
+GRAS_A2D_SRC_XMIN_SHIFT(void)
+{
+   static_assert(CHIP == A6XX || CHIP == A7XX || CHIP == A8XX);
+   switch (CHIP) {
+   case A6XX:
+   case A7XX:
+      return A6XX_GRAS_A2D_SRC_XMIN__SHIFT;
+   case A8XX:
+      return A8XX_GRAS_A2D_SRC_XMAX__SHIFT;
+   default:
+      UNREACHABLE("");
+   }
+}
+
+template <chip CHIP>
+static constexpr uint32_t
+GRAS_A2D_DEST_TL_X_SHIFT(void)
+{
+   static_assert(CHIP == A6XX || CHIP == A7XX || CHIP == A8XX);
+   switch (CHIP) {
+   case A6XX:
+   case A7XX:
+      return A6XX_GRAS_A2D_DEST_TL_X__SHIFT;
+   case A8XX:
+      return A8XX_GRAS_A2D_DEST_TL_X__SHIFT;
+   default:
+      UNREACHABLE("");
+   }
+}
+
+/* The spec. specifies that the src and dst address must be 4 byte aligned, so
+ * we can always safely use R32.
+ * VUID-VkCopyMemoryIndirectCommandKHR-srcAddress-10958
+ * VUID-VkCopyMemoryIndirectCommandKHR-srcAddress-10959
+ * VUID-VkCopyMemoryIndirectCommandKHR-size-10960
+ */
+/* TODO: Add support for PIPE_FORMAT_R32G32B32A32_UINT. */
+constexpr static enum pipe_format copy_indirect_format = PIPE_FORMAT_R32_UINT;
+
+#define COPY_INDIRECT_SCRATCH(mem, field)                                    \
+   ((mem) + offsetof(struct tu_copy_indirect_scratch, field))
+
+/* Setup the core CS used to perform indirect memory to memory copies.
+ *
+ * Caller should pass arguments to this IB as follows:
+ *    copy_indirect_regs[1..0] = dstAddress
+ *    copy_indirect_regs[2]    = size
+ *
+ * Caller must also setup the scratch memory located in the global_iova:
+ *    COPY_INDIRECT_SCRATCH(mem, src_addr) = srcAddress
+ *    COPY_INDIRECT_SCRATCH(mem, dst_addr) = dstAddress
+ *
+ * This IB will calculate and setup the following registers:
+ *    TPL1_A2D_SRC_TEXTURE_BASE
+ *    TPL1_A2D_SRC_TEXTURE_SIZE
+ *    RB_A2D_DEST_BUFFER_BASE
+ *    GRAS_A2D_SRC_XMIN
+ *    GRAS_A2D_SRC_XMAX
+ *    GRAS_A2D_DEST_TL
+ *    GRAS_A2D_DEST_BR
+ *
+ * All other registers required for the copy, must be setup prior to calling
+ * this as this will perform the CP_BLIT.
+ */
+template <chip CHIP>
+void
+tu_copy_memory_indirect_emit_core_cs(struct tu_cs *cs)
+{
+   using namespace tu_cs_op;
+
+   constexpr const uint32_t *regs = copy_indirect_regs;
+   struct cond_state cond_state {};
+
+   constexpr uint32_t src_reg = __TPL1_A2D_SRC_TEXTURE_BASE<CHIP>({}).reg;
+   constexpr uint32_t src_size_reg = __TPL1_A2D_SRC_TEXTURE_SIZE<CHIP>({}).reg;
+   constexpr uint32_t src_xmin = __GRAS_A2D_SRC_XMIN<CHIP>({}).reg;
+   constexpr uint32_t src_xmax = __GRAS_A2D_SRC_XMAX<CHIP>({}).reg;
+   constexpr uint32_t dst_tl = __GRAS_A2D_DEST_TL<CHIP>({}).reg;
+   constexpr uint32_t dst_br = __GRAS_A2D_DEST_BR<CHIP>({}).reg;
+
+   constexpr uint32_t dst_reg = REG_A6XX_RB_A2D_DEST_BUFFER_BASE;
+#if defined(RB_A2D_DEST_BUFFER_BASE)
+#error "RB_A2D_DEST_BUFFER_BASE is gen specific now. Make adjustments."
+#endif
+
+   constexpr uint32_t block_size_log2 = 2;
+   static_assert(copy_indirect_format == PIPE_FORMAT_R32_UINT);
+
+   const uint64_t mem =
+      cs->device->global_bo->iova + gb_offset(copy_indirect_scratch);
+
+   handle_buffer_unaligned_store_indirect<CHIP>(cs);
+
+   /* regs[2] >>= block_size_log2 */
+   reg_shift_right(cs, rmv_dst_reg(regs[2]), block_size_log2);
+
+   /* mem[blocks] = regs[2] */
+   mem_copy(cs,
+            mem_dst_mem(COPY_INDIRECT_SCRATCH(mem, blocks)),
+            mem_src_reg(regs[2]));
+
+   /* TODO: To negate a value we could CP_REG_TEST+COND_REG_EXEC and then
+    * RMW to add 1. Even though it's more CP operations, they would likely all
+    * have SKIP_WAIT_FOR_ME and we'd avoid some memory ops so it's probably
+    * better.
+    */
+
+   /* mem[neg_blocks] = - mem[blocks]; */
+   mem_op_32b(cs,
+              mem_op_dst_mem    (COPY_INDIRECT_SCRATCH(mem, neg_blocks)),
+              mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, zero)),
+              mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, zero)),
+              mem_op_src_mem_neg(COPY_INDIRECT_SCRATCH(mem, blocks)),
+              true);
+
+   /* Without the CP_WAIT_FOR_ME the CP_COND_EXEC below ends up reading the
+    * previous in memory value. We suspect that the CP_WAIT_MEM_WRITES might
+    * be executed instantly so the above MEM_TO_MEM might not have yet been
+    * issued yet.
+    */
+   tu_cs_emit_pkt7(cs, CP_WAIT_FOR_ME, 0);
+   tu_cs_emit_pkt7(cs, CP_WAIT_MEM_WRITES, 0);
+
+   /* if (mem[neg_blocks] != 0) */
+   struct loop_state loop_state {};
+   loop_cond_exec_start(&loop_state,
+                        cs,
+                        COPY_INDIRECT_SCRATCH(mem, neg_blocks),
+                        0,
+                        COPY_INDIRECT_SCRATCH(mem, zero));
+   {
+      /* regs[0..3] = mem[src_addr], mem[dst_addr] */
+      mem_copy(cs,
+               mem_dst_reg(regs[0]),
+               mem_src_mem(COPY_INDIRECT_SCRATCH(mem, src_addr)),
+               4);
+
+      /* wait(mem->regs[0..3]) */
+      tu_cs_emit_pkt7(cs, CP_WAIT_FOR_ME, 0);
+
+      /* scratch[2..5] = regs[0..3] */
+      reg_copy(cs, rmv_dst_scratch(2), rmv_src_reg(regs[0]), 4);
+
+      /* Setup src and dst registers ────────────────────────────────────── */
+      /*
+       *    regs[1,0] = srcAddress
+       *    regs[3,2] = dstAddress
+       *    scratch[3,2] = srcAddress
+       *    scratch[5,4] = dstAddress
+       */
+
+      /* src_reg, dst_reg = scratch[3,2], scratch[5,4] */
+      reg_copy(cs, rmv_dst_reg(src_reg), rmv_src_scratch(2), 2);
+      reg_copy(cs, rmv_dst_reg(dst_reg), rmv_src_scratch(4), 2);
+
+      /* dst_reg, src_reg &= ~63 */
+      reg_logic_and(cs, rmv_dst_reg(src_reg), rmv_src_imm(~63));
+      reg_logic_and(cs, rmv_dst_reg(dst_reg), rmv_src_imm(~63));
+
+      /* Calculate values ───────────────────────────────────────────────── */
+      /* From before:
+       *    regs[1,0] = srcAddress
+       *    regs[3,2] = dstAddress
+       *    scratch[3,2] = srcAddress
+       *    scratch[5,4] = dstAddress
+       */
+
+      /* Note: it's important that we're copying from `regs[]`. There's no way
+       * to copy scratch to scratch directly, and if we were to copy from
+       * dst_reg, we'd have an invalid value as through testing it was found
+       * that its lower bits are hard wired to 0, and we do need those bits.
+       */
+      /* scratch[3] = low(dstAddress) = regs[2] */
+      reg_copy(cs, rmv_dst_scratch(3), rmv_src_reg(regs[2]));
+
+      /* scratch[2], scratch[3] &= 63 */
+      reg_logic_and(cs, rmv_dst_scratch(2), rmv_src_imm(63));
+      reg_logic_and(cs, rmv_dst_scratch(3), rmv_src_imm(63));
+
+      /* scratch[2] <- src_x
+       * scratch[3] <- dst_x
+       *
+       * scratch[2], scratch[3] >>= block_size_log2
+       */
+      reg_shift_right(cs, rmv_dst_scratch(2), block_size_log2);
+      reg_shift_right(cs, rmv_dst_scratch(3), block_size_log2);
+
+      /* regs[0, 1] = scratch[2, 3] = src_x, dst_x */
+      reg_copy(cs, rmv_dst_reg(regs[0]), rmv_src_scratch(2), 2);
+
+      /* mem[a, b] = regs[0, 1] = src_x, dst_x */
+      mem_copy(cs,
+               mem_dst_mem(COPY_INDIRECT_SCRATCH(mem, a)),
+               mem_src_reg(regs[0]),
+               2);
+
+      /* mem[a] = mem[a] - mem[b] = src_x - dst_x */
+      mem_op_32b(cs,
+                 mem_op_dst_mem    (COPY_INDIRECT_SCRATCH(mem, a)),
+                 mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, zero)),
+                 mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, a)),
+                 mem_op_src_mem_neg(COPY_INDIRECT_SCRATCH(mem, b)),
+                 true);
+
+      /* wait(mem[a]) */
+      tu_cs_emit_pkt7(cs, CP_WAIT_MEM_WRITES, 0);
+
+      /* regs[0] = mem[a] = src_x - dst_x */
+      mem_copy(cs,
+               mem_dst_reg(regs[0]),
+               mem_src_mem(COPY_INDIRECT_SCRATCH(mem, a)));
+
+      /* wait(regs[0]) */
+      tu_cs_emit_pkt7(cs, CP_WAIT_FOR_ME, 0);
+
+      /* if (dst_x > src_x) */
+      reg_tst(cs, rmv_src_reg(regs[0]), 31);
+      cond_reg_exec_pred_start(&cond_state, cs, 0);
+      {
+         /* mem[a] = max_width      - dst_x
+          *        = mem[max_width] - mem[b]
+          */
+         mem_op_32b(cs,
+                    mem_op_dst_mem    (COPY_INDIRECT_SCRATCH(mem, a)),
+                    mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, max_width)),
+                    mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, zero)),
+                    mem_op_src_mem_neg(COPY_INDIRECT_SCRATCH(mem, b)),
+                    false);
+      }
+      cond_else(&cond_state, cs);
+      {
+         /* mem[a] = max_width      - src_x
+          *        = max_width      - ((src_x - dst_x) + dst_x)
+          *        = max_width      - (src_x - dst_x)  - dst_x
+          *        = mem[max_width] - mem[a]           - mem[b]
+          */
+         mem_op_32b(cs,
+                    mem_op_dst_mem    (COPY_INDIRECT_SCRATCH(mem, a)),
+                    mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, max_width)),
+                    mem_op_src_mem_neg(COPY_INDIRECT_SCRATCH(mem, a)),
+                    mem_op_src_mem_neg(COPY_INDIRECT_SCRATCH(mem, b)),
+                    false);
+      }
+      cond_end(&cond_state, cs);
+      /* mem[a] = max_width - MAX2(src_x, dst_x) */
+
+      /* mem[b] = mem[a] - mem[blocks] */
+      mem_op_32b(cs,
+                 mem_op_dst_mem    (COPY_INDIRECT_SCRATCH(mem, b)),
+                 mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, zero)),
+                 mem_op_src_mem_neg(COPY_INDIRECT_SCRATCH(mem, blocks)),
+                 mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, a)),
+                 true);
+
+      /* wait(mem[b]) */
+      tu_cs_emit_pkt7(cs, CP_WAIT_MEM_WRITES, 0);
+
+      /* regs[0] = mem[blocks] = blocks
+       * regs[1] = mem[a]      = max_width - MAX2(src_x, dst_x)
+       * regs[2] = mem[b]      = max_width - MAX2(src_x, dst_x) - blocks
+       */
+      mem_copy(cs,
+               mem_dst_reg(regs[0]),
+               mem_src_mem(COPY_INDIRECT_SCRATCH(mem, blocks)),
+               3);
+
+      static_assert(COPY_INDIRECT_SCRATCH(0, blocks) + sizeof(uint32_t) ==
+                       COPY_INDIRECT_SCRATCH(0, a),
+                    "Above copy assumes 'a' to follow 'blocks'");
+
+      /* wait(mem->regs[0..2]) */
+      tu_cs_emit_pkt7(cs, CP_WAIT_FOR_ME, 0);
+
+      /* if (blocks > (max_width - MAX2(src_x, dst_x)))*/
+      reg_tst(cs, rmv_src_reg(regs[2]), 31);
+      cond_reg_exec_pred_start(&cond_state, cs, 0);
+      {
+         /* regs[0] = regs[1] */
+         reg_copy(cs, rmv_dst_reg(regs[0]), rmv_src_reg(regs[1]), 1);
+      }
+      cond_end(&cond_state, cs);
+      /* regs[0] = width
+       *         = MIN2(blocks, max_width - MAX2(src_x, dst_x))
+       */
+
+      /* Adjust src_addr/dst_addr/blocks for the next copy ──────────────── */
+      /* From before:
+       *    regs[0] = width
+       */
+
+      /* mem[neg_blocks] = mem[neg_blocks] + width */
+      mem_add_reg(cs,
+                  mem_dst_mem(COPY_INDIRECT_SCRATCH(mem, neg_blocks)),
+                  mem_src_reg(regs[0]));
+
+      /* mem[blocks] = - mem[neg_blocks] */
+      mem_op_32b(cs,
+                 mem_op_dst_mem    (COPY_INDIRECT_SCRATCH(mem, blocks)),
+                 mem_op_src_mem_neg(COPY_INDIRECT_SCRATCH(mem, neg_blocks)),
+                 mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, zero)),
+                 mem_op_src_mem    (COPY_INDIRECT_SCRATCH(mem, zero)),
+                 true);
+
+      /* regs[0] <<= block_size_log2 */
+      reg_shift_left(cs, rmv_dst_reg(regs[0]), block_size_log2);
+
+      /* regs[1,3] = 0 */
+      tu_cs_emit_regs(cs, A6XX_RB_A2D_CLEAR_COLOR_DW1(.dword = 0));
+      tu_cs_emit_regs(cs, A6XX_RB_A2D_CLEAR_COLOR_DW3(.dword = 0));
+      static_assert(regs[1] == REG_A6XX_RB_A2D_CLEAR_COLOR_DW1 &&
+                    regs[3] == REG_A6XX_RB_A2D_CLEAR_COLOR_DW3);
+
+      /* Note: We could have done this earlier before the PKT4s but we would
+       * have needed to wait for the regs[0] value to stabilize with a
+       * WAIT_FOR_ME otherwise the old unshifted value was being used, so we
+       * intentionally place this after the PKT4s. By now the value should
+       * have landed.
+       */
+      /* regs[2] = regs[0] */
+      reg_copy(cs, rmv_dst_reg(regs[2]), rmv_src_reg(regs[0]));
+
+      /* mem[src_addr] += regs[1,0]
+       * mem[dst_addr] += regs[3,2]
+       */
+      mem_add_reg(cs,
+                  mem_dst_mem(COPY_INDIRECT_SCRATCH(mem, src_addr)),
+                  mem_src_reg(regs[0]),
+                  4);
+
+      /* regs[0] >>= block_size_log2 */
+      reg_shift_right(cs, rmv_dst_reg(regs[0]), block_size_log2);
+
+      /* GRAS_A2D_SRC_XMIN ──────────────────────────────────────────────── */
+      /* From before:
+       *    scratch[2] = src_x
+       */
+
+      reg_shift_left(cs, rmv_dst_scratch(2), GRAS_A2D_SRC_XMIN_SHIFT<CHIP>());
+      reg_copy(cs, rmv_dst_reg(src_xmin), rmv_src_scratch(2));
+      reg_shift_right(cs, rmv_dst_scratch(2),
+                      GRAS_A2D_SRC_XMIN_SHIFT<CHIP>());
+
+      /* GRAS_A2D_SRC_XMAX ──────────────────────────────────────────────── */
+      /* From before:
+       *    regs[0] = width
+       *    scratch[2] = src_x
+       */
+
+      reg_add(cs, rmv_dst_scratch(2), rmv_src_reg(regs[0]));
+      /* Note: width is always greater than 0 here as otherwise the COND_EXEC
+       * would have skipped this, so we don't have to worry about `0 - 1`.
+       */
+      reg_add(cs, rmv_dst_scratch(2), rmv_src_imm(UINT32_C(-1)));
+
+      reg_shift_left(cs, rmv_dst_scratch(2), A6XX_GRAS_A2D_SRC_XMAX__SHIFT);
+
+      reg_copy(cs, rmv_dst_reg(src_xmax), rmv_src_scratch(2));
+
+      reg_shift_right(cs, rmv_dst_scratch(2), A6XX_GRAS_A2D_SRC_XMAX__SHIFT);
+      reg_add(cs, rmv_dst_scratch(2), rmv_src_imm(1));
+
+      reg_copy(cs, rmv_dst_reg(regs[1]), rmv_src_scratch(2));
+
+      /* TPL1_A2D_SRC_TEXTURE_SIZE ──────────────────────────────────────── */
+      /* From before:
+       *    regs[0] = width
+       *    scratch[2] = src_x + width
+       */
+
+      static_assert(TPL1_A2D_SRC_TEXTURE_SIZE_WIDTH_SHIFT<CHIP>() == 0,
+                    "No shift needed to put WIDTH in place.");
+
+      constexpr uint32_t HEIGHT_MASK =
+         TPL1_A2D_SRC_TEXTURE_SIZE_HEIGHT_MASK<CHIP>();
+      constexpr uint32_t HEIGHT_1 = TPL1_A2D_SRC_TEXTURE_SIZE_HEIGHT<CHIP>(1);
+
+      /* scratch[2].HEIGHT = 1 */
+      reg_masked_write(cs,
+                       rmv_dst_scratch(2),
+                       rmv_src_imm(~HEIGHT_MASK),
+                       rmv_src_imm(HEIGHT_1));
+
+      reg_copy(cs, rmv_dst_reg(src_size_reg), rmv_src_scratch(2));
+
+      /* GRAS_A2D_DEST_TL ───────────────────────────────────────────────── */
+      /* From before:
+       *    regs[0] = width
+       *    scratch[3] = dst_x
+       */
+
+      reg_copy(cs, rmv_dst_reg(dst_tl), rmv_src_scratch(3));
+      static_assert(GRAS_A2D_DEST_TL_X_SHIFT<CHIP>() == 0, "No shift.");
+
+      /* GRAS_A2D_DEST_BR ───────────────────────────────────────────────── */
+      /* From before:
+       *    regs[0] = width
+       *    scratch[3] = dst_x
+       */
+
+      reg_add(cs, rmv_dst_scratch(3), rmv_src_reg(regs[0]));
+      reg_add(cs, rmv_dst_scratch(3), rmv_src_imm(UINT32_C(-1)));
+
+      reg_copy(cs, rmv_dst_reg(dst_br), rmv_src_scratch(3));
+
+      /* Execute CP_BLIT ────────────────────────────────────────────────── */
+      _r2d_run(cs->device, cs);
+   }
+   loop_end(&loop_state, cs);
+}
+TU_GENX(tu_copy_memory_indirect_emit_core_cs);
+
+#define VK_COPY_MEM_INDIRECT(mem, field)                                     \
+   ((mem) + offsetof(VkCopyMemoryIndirectCommandKHR, field))
+
+template <chip CHIP>
+VKAPI_ATTR void VKAPI_CALL
+tu_CmdCopyMemoryIndirectKHR(
+   VkCommandBuffer commandBuffer,
+   const VkCopyMemoryIndirectInfoKHR *pCopyMemoryIndirectInfo)
+{
+   VK_FROM_HANDLE(tu_cmd_buffer, cmd_buffer, commandBuffer);
+
+   /* TODO: Do we need to do anything for VK_ADDRESS_COPY_SPARSE_BIT_KHR ? */
+
+   if (pCopyMemoryIndirectInfo->copyCount == 0)
+      return;
+
+   const enum pipe_format format = copy_indirect_format;
+   const uint64_t scratch_mem =
+      global_iova(cmd_buffer, copy_indirect_scratch);
+
+   /* TODO: Use REG BUNCH and emit all these in one go? */
+   /* va and width are calculated on the GPU. Using 0 here. */
+   r2d_setup<CHIP>(cmd_buffer, &cmd_buffer->cs, format, format,
+                   VK_IMAGE_ASPECT_COLOR_BIT, 0, false, false,
+                   VK_SAMPLE_COUNT_1_BIT, VK_SAMPLE_COUNT_1_BIT);
+   r2d_src_buffer<CHIP>(cmd_buffer, &cmd_buffer->cs, format, 0, 0, 0, 0,
+                        format);
+   r2d_dst_buffer(&cmd_buffer->cs, format, 0, 0, format);
+
+   uint64_t cmd_addr = pCopyMemoryIndirectInfo->copyAddressRange.address;
+   for (uint32_t i = 0; i < pCopyMemoryIndirectInfo->copyCount; i++) {
+      using namespace tu_cs_op;
+
+      /* mem[src_addr, dst_addr] = mem[srcAddress, dstAddress] */
+      mem_copy(&cmd_buffer->cs,
+               mem_dst_mem(COPY_INDIRECT_SCRATCH(scratch_mem, src_addr)),
+               mem_src_mem(VK_COPY_MEM_INDIRECT(cmd_addr, srcAddress)),
+               4);
+
+      static_assert(COPY_INDIRECT_SCRATCH(0, src_addr) + sizeof(uint64_t) ==
+                       COPY_INDIRECT_SCRATCH(0, dst_addr),
+                    "The copy above assumes dst_addr follows src_addr.");
+
+      /* regs[0,1], regs[2] = mem[dstAddress], (u32) mem[size] */
+      mem_copy(&cmd_buffer->cs,
+               mem_dst_reg(copy_indirect_regs[0]),
+               mem_src_mem(VK_COPY_MEM_INDIRECT(cmd_addr, dstAddress)),
+               3);
+
+      static_assert(TU_MAX_BUFFER_SIZE == (1ull << 32),
+                    "Only 32b size is supported for the copy size");
+
+      /* Do the indirect copy */
+      tu_cs_emit_ib(&cmd_buffer->cs,
+                    &cmd_buffer->device->copy_memory_indirect_entry);
+
+      cmd_addr += pCopyMemoryIndirectInfo->copyAddressRange.stride;
+   }
+}
+TU_GENX(tu_CmdCopyMemoryIndirectKHR);
+
+#undef VK_COPY_MEM_INDIRECT
+#undef COPY_INDIRECT_SCRATCH
+
 template <chip CHIP>
 VKAPI_ATTR void VKAPI_CALL
 tu_CmdUpdateBuffer(VkCommandBuffer commandBuffer,
@@ -4031,7 +4638,8 @@ tu_emit_resolve_group(struct tu_cmd_buffer *cmd,
    resolve_group->color_buffer_id = 0;
    resolve_group->pending_resolves = false;
 
-   tu_emit_raw_event_write<CHIP>(cmd, cs, CCU_END_RESOLVE_GROUP, false);
+   tu_emit_raw_event_write<CHIP>(cmd->device, cs, CCU_END_RESOLVE_GROUP,
+                                 false);
 }
 TU_GENX(tu_emit_resolve_group);
 

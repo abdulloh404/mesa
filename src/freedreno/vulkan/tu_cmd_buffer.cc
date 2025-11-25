@@ -165,7 +165,7 @@ tu_clone_trace(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
 
 template <chip CHIP>
 void
-tu_emit_raw_event_write(struct tu_cmd_buffer *cmd,
+tu_emit_raw_event_write(struct tu_device *device,
                         struct tu_cs *cs,
                         enum vgt_event_type event,
                         bool needs_seqno)
@@ -183,7 +183,7 @@ tu_emit_raw_event_write(struct tu_cmd_buffer *cmd,
    }
 
    if (needs_seqno) {
-      tu_cs_emit_qw(cs, global_iova(cmd, seqno_dummy));
+      tu_cs_emit_qw(cs, device->global_bo->iova + gb_offset(seqno_dummy));
       tu_cs_emit(cs, 0);
    }
 }
@@ -197,7 +197,7 @@ tu_emit_event_write(struct tu_cmd_buffer *cmd,
 {
    struct fd_gpu_event_info event_info = fd_gpu_events<CHIP>[event];
    assert(event_info.raw_event);
-   tu_emit_raw_event_write<CHIP>(cmd, cs, event_info.raw_event,
+   tu_emit_raw_event_write<CHIP>(cmd->device, cs, event_info.raw_event,
                                  event_info.needs_seqno);
 }
 TU_GENX(tu_emit_event_write);
@@ -6951,8 +6951,8 @@ tu7_emit_subpass_shading_rate(struct tu_cmd_buffer *cmd,
        * only once.
        */
       if (!cmd->prev_fsr_is_null) {
-         tu_emit_raw_event_write<A7XX>(cmd, cs, LRZ_Q_CACHE_INVALIDATE,
-                                       false);
+         tu_emit_raw_event_write<A7XX>(cmd->device, cs,
+                                       LRZ_Q_CACHE_INVALIDATE, false);
          cmd->prev_fsr_is_null = true;
       }
       return;
@@ -6975,7 +6975,8 @@ tu7_emit_subpass_shading_rate(struct tu_cmd_buffer *cmd,
    tu_cs_emit_regs(
       cs, GRAS_QUALITY_BUFFER_BASE(CHIP, .qword = iview->view.base_addr));
 
-   tu_emit_raw_event_write<A7XX>(cmd, cs, LRZ_Q_CACHE_INVALIDATE, false);
+   tu_emit_raw_event_write<A7XX>(cmd->device, cs, LRZ_Q_CACHE_INVALIDATE,
+                                 false);
    cmd->prev_fsr_is_null = false;
 }
 

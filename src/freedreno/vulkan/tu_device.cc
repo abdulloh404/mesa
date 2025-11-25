@@ -224,6 +224,7 @@ get_device_extensions(const struct tu_physical_device *device,
       .KHR_calibrated_timestamps = device->info->props.has_persistent_counter,
       .KHR_compute_shader_derivatives = true,
       .KHR_copy_commands2 = true,
+      .KHR_copy_memory_indirect = true,
       .KHR_create_renderpass2 = true,
       .KHR_dedicated_allocation = true,
       .KHR_deferred_host_operations = true,
@@ -473,6 +474,9 @@ tu_get_features(struct tu_physical_device *pdevice,
    features->pipelineStatisticsQuery = true;
    features->vertexPipelineStoresAndAtomics = true;
    features->fragmentStoresAndAtomics = true;
+   features->indirectMemoryCopy = true;
+   features->indirectMemoryToImageCopy = false; /* TODO */
+   features->indirectCopy = false;              /* TODO */
    features->shaderTessellationAndGeometryPointSize = !pdevice->info->props.is_a702;
    features->shaderImageGatherExtended = true;
    features->shaderStorageImageExtendedFormats = true;
@@ -1173,7 +1177,7 @@ tu_get_physical_device_properties_1_3(struct tu_physical_device *pdevice,
     * GetBufferDeviceRequirements won't fall over if someone actually creates
     * a 4GB buffer.
     */
-   p->maxBufferSize = 1ull << 32;
+   p->maxBufferSize = TU_MAX_BUFFER_SIZE;
 }
 
 /* CP_ALWAYS_ON_COUNTER is fixed 19.2 MHz */
@@ -1658,6 +1662,10 @@ tu_get_properties(struct tu_physical_device *pdevice,
     * larger alignments anyway.
     */
    props->maxBufferDeviceAddressAllocationAlignment = 1 << 20;
+
+   /* VK_KHR_copy_memory_indirect */
+   props->supportedQueues =
+      VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT;
 }
 
 static const struct vk_pipeline_cache_object_ops *const cache_import_ops[] = {
@@ -3122,6 +3130,10 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
 
    global->zero_64b = 0;
 
+   /* This comes from a6xx_reg_xy where A6XX has 14 bits. */
+   global->copy_indirect_scratch.max_width = (1 << 14);
+   global->copy_indirect_scratch.zero = 0;
+
    for (int i = 0; i < TU_BORDER_COLOR_BUILTIN; i++) {
       VkClearColorValue border_color = vk_border_color_value((VkBorderColor) i);
       tu6_pack_border_color(&global->bcolor_builtin[i], &border_color,
@@ -3189,6 +3201,22 @@ tu_CreateDevice(VkPhysicalDevice physicalDevice,
 
    if (autotune_disable_preempt_optimize)
       device->autotune->disable_preempt_optimize();
+
+   if (device->vk.enabled_features.indirectMemoryCopy) {
+      struct tu_cs sub_cs;
+
+      result = tu_cs_begin_sub_stream(&device->sub_cs, 247, &sub_cs);
+      if (result != VK_SUCCESS) {
+         vk_startup_errorf(device->instance, result,
+                           "failed to allocate commands streams");
+         goto fail_prepare_copy_memory_indirect_cs;
+      }
+
+      TU_CALLX(device, tu_copy_memory_indirect_emit_core_cs)(&sub_cs);
+
+      device->copy_memory_indirect_entry =
+         tu_cs_end_sub_stream(&device->sub_cs, &sub_cs);
+   }
 
    result = tu_init_bin_preamble(device);
    if (result != VK_SUCCESS)
@@ -3286,6 +3314,7 @@ fail_bin_preamble:
 fail_autotune:
    delete device->autotune;
    fd_perfcntr_state_free(device->perfcntrs);
+fail_prepare_copy_memory_indirect_cs:
 fail_prepare_perfcntrs_pass_cs:
    free(device->perfcntrs_pass_cs_entries);
 fail_perfcntrs_pass_entries_alloc:
