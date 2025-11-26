@@ -105,6 +105,47 @@ panlib_unroll_restart(global uint32_t *out_draw,
 }
 
 KERNEL(1)
+panlib_print_indexed_draw(constant uint *draw,
+                          uint32_t draw_stride_dw,
+                          uint32_t max_draws,
+                          constant uint *draw_count,
+                          uint64_t index_buffer,
+                          uint32_t index_buffer_range_el,
+                          uint32_t index_size_log2,
+                          uint32_t restart_index)
+{
+   const uint32_t draws = draw_count ? *draw_count : max_draws;
+   uint32_t index_size_B = 1 << index_size_log2;
+
+   for (uint32_t d = 0; d < draws; d++) {
+      const uint32_t index_count = draw[0];
+      const uint32_t first_index = draw[2];
+
+      uintptr_t in_ptr = (uintptr_t)(poly_index_buffer(
+         index_buffer, index_buffer_range_el, first_index, index_size_B));
+
+      printf("draw[%d] = VkDrawIndexedIndirectCommand {\n", d);
+      printf("    indexCount     = %d,\n", index_count);
+      printf("    instanceCount  = %d,\n", draw[1]);
+      printf("    firstIndex     = %d,\n", first_index);
+      printf("    vertexOffset   = %d,\n", draw[3]);
+      printf("    firstInstance  = %d,\n", draw[4]);
+      printf("};\n\nIndex buffer (first = 0x%lx):\n", in_ptr);
+
+      for (uint32_t i = 0; i < index_count; i++) {
+         const uint32_t idx = poly_load_index(in_ptr, index_buffer_range_el,
+                                              i, index_size_B);
+         if (idx == restart_index)
+            printf("    [%d]: restart\n", i);
+         else
+            printf("    [%d]: %d\n", i, idx);
+      }
+
+      draw += draw_stride_dw;
+   }
+}
+
+KERNEL(1)
 panlib_gs_setup_indirect(global struct poly_vertex_params *vp /* output */,
                          global struct poly_geometry_params *gp /* output */,
                          global struct poly_heap *heap,

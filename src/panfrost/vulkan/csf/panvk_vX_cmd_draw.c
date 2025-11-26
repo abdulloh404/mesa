@@ -3419,6 +3419,32 @@ panvk_cmd_draw(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
       draw = launch_gs(cmdbuf, draw);
    }
 
+   if (draw.index.index_size > 0 && 0) {
+      const struct panvk_cs_deps deps = {
+         .src[PANVK_SUBQUEUE_COMPUTE].wait_sb_mask =
+            dev->csf.sb.all_iters_mask,
+         .dst[PANVK_SUBQUEUE_COMPUTE].wait_subqueue_mask =
+            BITFIELD_BIT(PANVK_SUBQUEUE_COMPUTE),
+      };
+      panvk_per_arch(emit_barrier)(cmdbuf, deps);
+
+      struct panlib_print_indexed_draw_args print = {
+         .draw = draw.indirect.buffer_dev_addr,
+         .draw_stride_dw = draw.indirect.stride / 4,
+         .max_draws = draw.indirect.draw_count,
+         .draw_count = draw.indirect.count_buffer_dev_addr,
+         .index_buffer = draw.index.buffer_dev_addr,
+         .index_buffer_range_el =
+            draw.index.buffer_size / draw.index.index_size,
+         .index_size_log2 = util_logbase2(draw.index.index_size),
+         .restart_index = u_uintN_max(draw.index.index_size * 8),
+      };
+
+      struct panvk_precomp_ctx ctx = panvk_per_arch(precomp_cs)(cmdbuf);
+      panlib_print_indexed_draw_struct(&ctx, panlib_1d(1),
+                                       PANLIB_BARRIER_CSF_WAIT, print);
+   }
+
    if (draw.need_cs_sync) {
       const struct panvk_cs_deps deps = {
          .src[PANVK_SUBQUEUE_COMPUTE].wait_sb_mask =
