@@ -2762,6 +2762,7 @@ unroll_adjacency(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info draw)
       .indirect.buffer_dev_addr = indirect.gpu,
       .indirect.stride = sizeof(VkDrawIndexedIndirectCommand),
       .indirect.draw_count = draw.indirect.draw_count,
+      .indirect.count_buffer_dev_addr = draw.indirect.count_buffer_dev_addr,
       .prim = u_reduced_prim(draw.prim),
       .need_cs_sync = true,
    };
