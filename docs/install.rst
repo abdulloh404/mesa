@@ -168,6 +168,13 @@ where ``my_icd.json`` is replaced with the actual ICD json file name.  This
 will depend on your driver.  For instance, the 64-bit Lavapipe driver ICD file
 is named ``lvp_icd.x86_64.json``.
 
+If you compiled Mesa with ``-Dvulkan-manifest-per-architecture=false``, then
+you should also set ``$LD_LIBRARY_PATH``:
+
+.. code-block:: sh
+
+   LD_LIBRARY_PATH="$MESA_INSTALLDIR/lib64" VK_DRIVER_FILES="$MESA_INSTALLDIR/share/vulkan/icd.d/my_icd.json" vulkaninfo
+
 OpenCL
 ~~~~~~
 
