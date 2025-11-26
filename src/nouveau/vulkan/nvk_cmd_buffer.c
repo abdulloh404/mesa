@@ -581,7 +581,8 @@ nvk_cmd_flush_wait_dep(struct nvk_cmd_buffer *cmd,
       struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
 
       /* This is also implicitly a WFI */
-      if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
+      if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV902D) {
+      } else if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
          P_IMMD(p, NVA097, INVALIDATE_SHADER_CACHES, {
             .data = DATA_TRUE,
             .flush_data = FLUSH_DATA_TRUE,
@@ -691,7 +692,8 @@ nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
 
    if (barriers & NVK_BARRIER_INVALIDATE_TEX_DATA) {
       if (pdev->info.cls_eng3d >= MAXWELL_A) {
-         if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
+         if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV902D) {
+         } else if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
             P_IMMD(p, NVA097, INVALIDATE_TEXTURE_DATA_CACHE_NO_WFI, {
                .lines = LINES_ALL,
             });
@@ -724,7 +726,8 @@ nvk_cmd_invalidate_deps(struct nvk_cmd_buffer *cmd,
 
    if (barriers & (NVK_BARRIER_INVALIDATE_SHADER_DATA |
                    NVK_BARRIER_INVALIDATE_CONSTANT)) {
-      if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
+      if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV902D) {
+      } else if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NVA097) {
          P_IMMD(p, NVA097, INVALIDATE_SHADER_CACHES_NO_WFI, {
             .global_data = (barriers & NVK_BARRIER_INVALIDATE_SHADER_DATA) != 0,
             .constant = (barriers & NVK_BARRIER_INVALIDATE_CONSTANT) != 0,
