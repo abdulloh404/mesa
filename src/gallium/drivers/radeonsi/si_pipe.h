@@ -1879,7 +1879,7 @@ static inline bool si_htile_enabled(struct si_texture *tex, unsigned level, unsi
    struct si_screen *sscreen = si_screen(tex->buffer.b.b.screen);
 
    /* Gfx12 should never call this. */
-   assert(sscreen->info.gfx_level < GFX12);
+   assert(sscreen->info.gfx_level < GFX12 || sscreen->info.gfx_level >= GFX13);
 
    if (zs_mask == PIPE_MASK_S && (tex->htile_stencil_disabled || !tex->surface.has_stencil))
       return false;

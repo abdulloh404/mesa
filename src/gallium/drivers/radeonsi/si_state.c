@@ -2454,8 +2454,9 @@ static void si_init_depth_surface(struct si_context *sctx)
       .first_layer = sctx->framebuffer.state.zsbuf.first_layer,
       .last_layer = sctx->framebuffer.state.zsbuf.last_layer,
       .allow_expclear = sctx->gfx_level <= GFX11_7,
-      .htile_enabled = sctx->gfx_level < GFX12 && si_htile_enabled(tex, level, PIPE_MASK_ZS),
-      .htile_stencil_disabled = tex->htile_stencil_disabled,
+      .htile_enabled = (sctx->gfx_level < GFX12 || sctx->gfx_level >= GFX13) &&
+                       si_htile_enabled(tex, level, PIPE_MASK_ZS),
+      .htile_stencil_disabled = sctx->gfx_level >= GFX13 || tex->htile_stencil_disabled,
    };
 
    ac_init_ds_surface(&sctx->screen->info, &ds_state, &zs->ds);
