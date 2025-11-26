@@ -193,7 +193,8 @@ here are a few things to check:
 
  1. Double-check your paths and try with the simplest app you can.  Before
     banging your head on a Steam game, make sure your path works with
-    ``glxgears`` first.
+    ``glxgears`` first (for OpenGL) or ``vulkaninfo | grep "driverVersion"``
+    (for Vulkan).
 
  2. Watch out for wrapper scripts.  Some more complex apps such as games have
     big start-up scripts.  Sometimes those scripts scrub the environment or set
