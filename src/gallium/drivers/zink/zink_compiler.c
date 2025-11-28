@@ -3921,6 +3921,25 @@ lower_st_key_sysvals_instr(nir_builder *b, nir_instr *instr, void *data)
    case nir_intrinsic_load_clamp_color_enabled:
       key_mask = ST_VARIANT_KEY_MASK(clamp_color);
       break;
+   case nir_intrinsic_load_clip_plane_enable:
+      /* offset and size of ucp_enables bitfield */
+      offset = 16;
+      bitsize = 8;
+      break;
+   case nir_intrinsic_load_user_clip_plane:
+   {
+      uint32_t offset_bytes = offsetof(struct zink_st_variant_key, ucp_state);
+      offset_bytes += nir_intrinsic_ucp_id(intrin) * sizeof(float) * 4;
+      nir_def *components[4];
+      for (unsigned i = 0; i < 4; i++)
+         components[i] = state->push_consts[offset_bytes / 4 + i];
+      nir_def *new_dest_def = nir_vec4(b, components[0], components[1],
+                                           components[2], components[3]);
+      nir_def_rewrite_uses(&intrin->def, new_dest_def);
+      nir_instr_remove(instr);
+      return true;
+      break;
+   }
    default:
       return false;
    }
@@ -3961,6 +3980,56 @@ lower_st_key_sysvals(nir_shader *shader)
 }
 
 static void
+create_clipdist_vars(nir_shader *shader)
+{
+   unsigned array_size = 8;//shader->info.clip_distance_array_size;
+
+   nir_variable *var = rzalloc(shader, nir_variable);
+   var->data.driver_location = shader->num_outputs;
+   var->data.mode = nir_var_shader_out;
+   shader->num_outputs += MAX2(1, DIV_ROUND_UP(array_size, 4));
+
+   var->name = ralloc_asprintf(var, "clipdist");
+   var->data.index = 0;
+   var->data.location = VARYING_SLOT_CLIP_DIST0;
+
+   if (array_size > 0) {
+      var->type = glsl_array_type(glsl_float_type(), array_size,
+                                  sizeof(float));
+      var->data.compact = 1;
+   } else
+      var->type = glsl_vec4_type();
+
+   nir_shader_add_variable(shader, var);
+}
+
+static void
+lower_ucp(struct zink_shader *za,
+          struct nir_shader *nir)
+{
+   /* Cull and Clip distance seem to be interacting in undesiderable ways
+    * TODO verify this is by spec and not a driver bug */
+   if (nir->info.outputs_written & VARYING_BIT_CULL_DIST0)
+      return;
+   if (nir->info.outputs_written & VARYING_BIT_CLIP_DIST0)
+      NIR_PASS(_, nir, nir_lower_clip_disable, NULL);
+   else {
+      bool can_compact = true;
+
+      if (nir->info.stage == MESA_SHADER_VERTEX ||
+          nir->info.stage == MESA_SHADER_TESS_EVAL) {
+         create_clipdist_vars(nir);
+         NIR_PASS(_, nir, nir_lower_clip_vs, NULL,
+                    false, can_compact, NULL);
+      } else if (nir->info.stage == MESA_SHADER_GEOMETRY) {
+         create_clipdist_vars(nir);
+         NIR_PASS(_, nir, nir_lower_clip_gs, NULL ,
+                    can_compact, NULL);
+      }
+   }
+}
+
+static void
 zink_optimized_st_emulation_passes(nir_shader *nir, struct zink_shader *zs,
                                    const struct zink_st_variant_key *key)
 {
@@ -3977,6 +4046,15 @@ zink_optimized_st_emulation_passes(nir_shader *nir, struct zink_shader *zs,
          NIR_PASS(_, nir, nir_lower_clamp_color_outputs);
       break;
 
+   default: break;
+   }
+   switch (zs->info.stage) {
+   case MESA_SHADER_VERTEX:
+   case MESA_SHADER_TESS_EVAL:
+   case MESA_SHADER_GEOMETRY:
+      if (key->small_key.lower_ucp)
+         lower_ucp(zs, nir);
+      break;
    default: break;
    }
    NIR_PASS(_, nir, lower_st_key_sysvals);
@@ -3997,6 +4075,14 @@ zink_emulation_passes(nir_shader *nir, struct zink_shader *zs)
       NIR_PASS(_, nir, nir_lower_clamp_color_outputs_enable);
       break;
 
+   default: break;
+   }
+   switch (zs->info.stage) {
+   case MESA_SHADER_VERTEX:
+   case MESA_SHADER_TESS_EVAL:
+   case MESA_SHADER_GEOMETRY:
+      lower_ucp(zs, nir);
+      break;
    default: break;
    }
    NIR_PASS(_, nir, lower_st_key_sysvals);
