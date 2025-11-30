@@ -473,7 +473,7 @@ static void print_token(FILE *file, int type, YYSTYPE value)
 %type <unum> const_val cat6_src_shift
 %type <num> buf_type
 
-%define parse.error verbose
+%error-verbose
 
 %start shader
 
