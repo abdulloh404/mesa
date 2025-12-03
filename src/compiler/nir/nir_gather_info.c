@@ -1126,7 +1126,6 @@ nir_shader_gather_info(nir_shader *shader, nir_function_impl *entrypoint)
    }
 
    if (shader->info.stage == MESA_SHADER_GEOMETRY) {
-      shader->info.gs.uses_passthrough_nv = false;
       nir_foreach_shader_in_variable(var, shader) {
          if (var->data.passthrough_nv) {
             shader->info.gs.uses_passthrough_nv = true;
