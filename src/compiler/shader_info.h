@@ -389,6 +389,9 @@ typedef struct shader_info {
 
          /** The streams used in this shaders (max. 4) */
          uint8_t active_stream_mask:4;
+
+         /** Whether or not this shader uses PassthroughNV */
+         bool uses_passthrough_nv:1;
       } gs;
 
       struct {
