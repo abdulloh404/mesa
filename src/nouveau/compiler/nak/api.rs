@@ -316,6 +316,14 @@ impl ShaderBin {
                         },
                     }
                 }
+                ShaderStageInfo::Geometry(gs_info) => {
+                    nak_shader_info__bindgen_ty_1 {
+                        gs: nak_shader_info__bindgen_ty_1__bindgen_ty_4 {
+                            passthrough_enable: gs_info.passthrough_enable,
+                            _pad: Default::default(),
+                        },
+                    }
+                }
                 _ => nak_shader_info__bindgen_ty_1 {
                     _pad: Default::default(),
                 },

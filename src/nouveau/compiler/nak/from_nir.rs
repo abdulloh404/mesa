@@ -73,8 +73,7 @@ fn init_info_from_nir(nak: &nak_compiler, nir: &nir_shader) -> ShaderInfo {
                 };
 
                 ShaderStageInfo::Geometry(GeometryShaderInfo {
-                    // TODO: Should be set if VK_NV_geometry_shader_passthrough is in use.
-                    passthrough_enable: false,
+                    passthrough_enable: info_gs.uses_passthrough_nv(),
                     stream_out_mask: info_gs.active_stream_mask(),
                     threads_per_input_primitive: info_gs.invocations,
                     output_topology: output_topology,
