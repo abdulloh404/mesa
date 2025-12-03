@@ -273,6 +273,7 @@ static const struct vk_device_extension_table lvp_device_extensions_supported = 
    .EXT_shader_image_atomic_int64         = true,
    .EXT_shader_object                     = true,
    .EXT_shader_replicated_composites      = true,
+   .EXT_custom_resolve                    = true,
    .EXT_shader_stencil_export             = true,
    .EXT_shader_subgroup_ballot            = true,
    .EXT_shader_subgroup_vote              = true,
@@ -857,6 +858,9 @@ lvp_get_features(const struct lvp_physical_device *pdevice,
       /* VK_KHR_unified_image_layouts */
       .unifiedImageLayouts = true,
       .unifiedImageLayoutsVideo = true,
+
+      /* VK_EXT_custom_resolve */
+      .customResolve = true,
    };
 }
 

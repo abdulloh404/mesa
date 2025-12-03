@@ -346,8 +346,10 @@ emit_fb_state(struct rendering_state *state)
       struct pipe_framebuffer_state fb = state->framebuffer;
       memset(fb.cbufs, 0, sizeof(fb.cbufs));
       for (unsigned i = 0; i < fb.nr_cbufs; i++) {
-         if (state->fb_map[i] < PIPE_MAX_COLOR_BUFS)
+         if (state->fb_map[i] < PIPE_MAX_COLOR_BUFS) {
             fb.cbufs[state->fb_map[i]] = state->framebuffer.cbufs[i];
+            fb.nr_cbufs = MAX2(fb.nr_cbufs, state->fb_map[i] + 1);
+         }
       }
       state->pctx->set_framebuffer_state(state->pctx, &fb);
    } else {
@@ -1525,10 +1527,10 @@ resolve_ds(struct rendering_state *state, bool multi)
       num_blits = 2;
 
    for (unsigned i = 0; i < num_blits; i++) {
-      if (i == 0 && depth_resolve_mode == VK_RESOLVE_MODE_NONE)
+      if (i == 0 && (depth_resolve_mode == VK_RESOLVE_MODE_NONE || depth_resolve_mode == VK_RESOLVE_MODE_CUSTOM_BIT_EXT))
          continue;
 
-      if (i == 1 && stencil_resolve_mode == VK_RESOLVE_MODE_NONE)
+      if (i == 1 && (stencil_resolve_mode == VK_RESOLVE_MODE_NONE || depth_resolve_mode == VK_RESOLVE_MODE_CUSTOM_BIT_EXT))
          continue;
 
       struct pipe_blit_info info = {0};
@@ -1571,6 +1573,9 @@ resolve_color(struct rendering_state *state, bool multi)
    for (uint32_t i = 0; i < state->color_att_count; i++) {
       if (!state->color_att[i].resolve_mode &&
           !(multi && state->forced_sample_count && state->color_att[i].imgv))
+         continue;
+
+      if (state->color_att[i].resolve_mode == VK_RESOLVE_MODE_CUSTOM_BIT_EXT)
          continue;
 
       struct lvp_image_view *src_imgv = state->color_att[i].imgv;
@@ -1730,6 +1735,80 @@ render_att_init(struct lvp_render_attachment* att,
    }
 }
 
+static void
+set_framebuffer_state(struct rendering_state *state, bool custom_resolve)
+{
+   for (unsigned i = 0; i < state->framebuffer.nr_cbufs; i++) {
+      if (!state->color_att[i].imgv) {
+         memset(&state->framebuffer.cbufs[i], 0, sizeof(state->framebuffer.cbufs[i]));
+         continue;
+      }
+
+      struct lvp_image_view *imgv = state->color_att[i].imgv;
+      if (custom_resolve && state->color_att[i].resolve_mode == VK_RESOLVE_MODE_CUSTOM_BIT_EXT) {
+         if (state->forced_sample_count && imgv->vk.image->samples == 1)
+            destroy_multisample_surface(state, imgv);
+         imgv = state->color_att[i].resolve_imgv;
+      }
+
+      add_img_view_surface(state, imgv,
+                           state->framebuffer.layers);
+      if (state->forced_sample_count && imgv->vk.image->samples == 1)
+         imgv = create_multisample_surface(state, imgv, state->forced_sample_count,
+                                           att_needs_replicate(state, imgv, state->color_att[i].load_op));
+      state->framebuffer.cbufs[i] = imgv->surface;
+      assert(state->render_area.offset.x + state->render_area.extent.width <= state->framebuffer.cbufs[i].texture->width0);
+      assert(state->render_area.offset.y + state->render_area.extent.height <= state->framebuffer.cbufs[i].texture->height0);
+   }
+
+   state->dsa_no_stencil = !state->stencil_att.imgv;
+   state->dsa_dirty = true;
+   if (state->depth_att.imgv || state->stencil_att.imgv) {
+      assert(state->depth_att.imgv == NULL ||
+             state->stencil_att.imgv == NULL ||
+             state->depth_att.imgv == state->stencil_att.imgv);
+      struct lvp_image_view *imgv = state->depth_att.imgv ? state->depth_att.imgv :
+                                                            state->stencil_att.imgv;
+      
+      if (custom_resolve) {
+         if (state->depth_att.resolve_mode == VK_RESOLVE_MODE_CUSTOM_BIT_EXT && state->depth_att.resolve_imgv) {
+            if (state->forced_sample_count && imgv->vk.image->samples == 1)
+               destroy_multisample_surface(state, imgv);
+            imgv = state->depth_att.resolve_imgv;
+         } else if (state->stencil_att.resolve_mode == VK_RESOLVE_MODE_CUSTOM_BIT_EXT && state->stencil_att.resolve_imgv) {
+            if (state->forced_sample_count && imgv->vk.image->samples == 1)
+               destroy_multisample_surface(state, imgv);
+            imgv = state->stencil_att.resolve_imgv;
+         }
+      }
+
+      state->ds_imgv = imgv;
+      add_img_view_surface(state, imgv,
+                           state->framebuffer.layers);
+      if (state->forced_sample_count && imgv->vk.image->samples == 1) {
+         VkAttachmentLoadOp load_op;
+         if (state->depth_att.load_op == VK_ATTACHMENT_LOAD_OP_CLEAR ||
+             state->stencil_att.load_op == VK_ATTACHMENT_LOAD_OP_CLEAR)
+            load_op = VK_ATTACHMENT_LOAD_OP_CLEAR;
+         else if (state->depth_att.load_op == VK_ATTACHMENT_LOAD_OP_LOAD ||
+                  state->stencil_att.load_op == VK_ATTACHMENT_LOAD_OP_LOAD)
+            load_op = VK_ATTACHMENT_LOAD_OP_LOAD;
+         else
+            load_op = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+         state->ds_imgv = create_multisample_surface(state, imgv, state->forced_sample_count,
+                                                     att_needs_replicate(state, imgv, load_op));
+      }
+      state->framebuffer.zsbuf = state->ds_imgv->surface;
+      assert(state->render_area.offset.x + state->render_area.extent.width <= state->framebuffer.zsbuf.texture->width0);
+      assert(state->render_area.offset.y + state->render_area.extent.height <= state->framebuffer.zsbuf.texture->height0);
+   } else {
+      state->ds_imgv = NULL;
+      memset(&state->framebuffer.zsbuf, 0, sizeof(state->framebuffer.zsbuf));
+   }
+
+   state->pctx->set_framebuffer_state(state->pctx,
+                                      &state->framebuffer);
+}
 
 static void
 handle_begin_rendering(struct vk_cmd_queue_entry *cmd,
@@ -1768,59 +1847,13 @@ handle_begin_rendering(struct vk_cmd_queue_entry *cmd,
 
    state->color_att_count = info->colorAttachmentCount;
    memset(state->framebuffer.cbufs, 0, sizeof(state->framebuffer.cbufs));
-   for (unsigned i = 0; i < info->colorAttachmentCount; i++) {
+   for (unsigned i = 0; i < info->colorAttachmentCount; i++)
       render_att_init(&state->color_att[i], &info->pColorAttachments[i], state->poison_mem, false);
-      if (state->color_att[i].imgv) {
-         struct lvp_image_view *imgv = state->color_att[i].imgv;
-         add_img_view_surface(state, imgv,
-                              state->framebuffer.layers);
-         if (state->forced_sample_count && imgv->vk.image->samples == 1)
-            state->color_att[i].imgv = create_multisample_surface(state, imgv, state->forced_sample_count,
-                                                                  att_needs_replicate(state, imgv, state->color_att[i].load_op));
-         state->framebuffer.cbufs[i] = state->color_att[i].imgv->surface;
-         assert(state->render_area.offset.x + state->render_area.extent.width <= state->framebuffer.cbufs[i].texture->width0);
-         assert(state->render_area.offset.y + state->render_area.extent.height <= state->framebuffer.cbufs[i].texture->height0);
-      } else {
-         memset(&state->framebuffer.cbufs[i], 0, sizeof(state->framebuffer.cbufs[i]));
-      }
-   }
 
    render_att_init(&state->depth_att, info->pDepthAttachment, state->poison_mem, false);
    render_att_init(&state->stencil_att, info->pStencilAttachment, state->poison_mem, true);
-   state->dsa_no_stencil = !state->stencil_att.imgv;
-   state->dsa_dirty = true;
-   if (state->depth_att.imgv || state->stencil_att.imgv) {
-      assert(state->depth_att.imgv == NULL ||
-             state->stencil_att.imgv == NULL ||
-             state->depth_att.imgv == state->stencil_att.imgv);
-      state->ds_imgv = state->depth_att.imgv ? state->depth_att.imgv :
-                                               state->stencil_att.imgv;
-      struct lvp_image_view *imgv = state->ds_imgv;
-      add_img_view_surface(state, imgv,
-                           state->framebuffer.layers);
-      if (state->forced_sample_count && imgv->vk.image->samples == 1) {
-         VkAttachmentLoadOp load_op;
-         if (state->depth_att.load_op == VK_ATTACHMENT_LOAD_OP_CLEAR ||
-             state->stencil_att.load_op == VK_ATTACHMENT_LOAD_OP_CLEAR)
-            load_op = VK_ATTACHMENT_LOAD_OP_CLEAR;
-         else if (state->depth_att.load_op == VK_ATTACHMENT_LOAD_OP_LOAD ||
-                  state->stencil_att.load_op == VK_ATTACHMENT_LOAD_OP_LOAD)
-            load_op = VK_ATTACHMENT_LOAD_OP_LOAD;
-         else
-            load_op = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-         state->ds_imgv = create_multisample_surface(state, imgv, state->forced_sample_count,
-                                                     att_needs_replicate(state, imgv, load_op));
-      }
-      state->framebuffer.zsbuf = state->ds_imgv->surface;
-      assert(state->render_area.offset.x + state->render_area.extent.width <= state->framebuffer.zsbuf.texture->width0);
-      assert(state->render_area.offset.y + state->render_area.extent.height <= state->framebuffer.zsbuf.texture->height0);
-   } else {
-      state->ds_imgv = NULL;
-      memset(&state->framebuffer.zsbuf, 0, sizeof(state->framebuffer.zsbuf));
-   }
 
-   state->pctx->set_framebuffer_state(state->pctx,
-                                      &state->framebuffer);
+   set_framebuffer_state(state, false);
 
    if (!resuming && render_needs_clear(state))
       render_clear_fast(state);
@@ -1907,6 +1940,12 @@ static void
 handle_rendering_input_attachment_indices(struct vk_cmd_queue_entry *cmd, struct rendering_state *state)
 {
    /* do nothing */
+}
+
+static void
+handle_begin_custom_resolve(struct vk_cmd_queue_entry *cmd, struct rendering_state *state)
+{
+   set_framebuffer_state(state, true);
 }
 
 static void handle_draw(struct vk_cmd_queue_entry *cmd,
@@ -4945,6 +4984,8 @@ void lvp_add_enqueue_cmd_entrypoints(struct vk_device_dispatch_table *disp)
    ENQUEUE_CMD(CmdSetSampleLocationsEnableEXT)
    ENQUEUE_CMD(CmdSetSampleLocationsEXT)
 
+   ENQUEUE_CMD(CmdBeginCustomResolveEXT)
+
 #undef ENQUEUE_CMD
 }
 
@@ -5366,6 +5407,9 @@ static void lvp_execute_cmd_buffer(struct list_head *cmds,
          break;
       case VK_CMD_SET_SAMPLE_LOCATIONS_EXT:
          handle_set_sample_locations(cmd, state);
+         break;
+      case VK_CMD_BEGIN_CUSTOM_RESOLVE_EXT:
+         handle_begin_custom_resolve(cmd, state);
          break;
       default:
          fprintf(stderr, "Unsupported command %s\n", vk_cmd_queue_type_names[cmd->type]);
