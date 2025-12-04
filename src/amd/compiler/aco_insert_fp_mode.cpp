@@ -50,19 +50,21 @@ struct fp_mode_state {
       }
    }
 
-   bool require(mode_field field, uint8_t val)
+   unsigned require(mode_field field, uint8_t val)
    {
       if (fields[field] == val && !(dirty & BITFIELD_BIT(field)))
-         return false;
+         return 0;
 
       fields[field] = val;
       dirty |= BITFIELD_BIT(field);
-      return true;
+      return BITFIELD_BIT(field);
    }
 
    uint8_t round() const { return fields[mode_round32] | (fields[mode_round16_64] << 2); }
 
    uint8_t denorm() const { return fields[mode_denorm32] | (fields[mode_denorm16_64] << 2); }
+
+   uint8_t round_denorm() const { return round() | (denorm() << 4); }
 };
 
 struct fp_mode_ctx {
@@ -84,7 +86,7 @@ emit_set_mode(Builder& bld, const fp_mode_state& state)
          bld.sopp(aco_opcode::s_denorm_mode, state.denorm());
    } else if (set_round || set_denorm) {
       /* "((size - 1) << 11) | register" (MODE is encoded as register 1) */
-      uint8_t val = state.round() | (state.denorm() << 4);
+      uint8_t val = state.round_denorm();
       bld.sopk(aco_opcode::s_setreg_imm32_b32, Operand::literal32(val), (7 << 11) | 1);
    }
 
@@ -98,7 +100,7 @@ emit_set_mode(Builder& bld, const fp_mode_state& state)
 }
 
 mode_mask
-vmem_default_needs(Instruction* instr)
+vmem_default_needs(const Instruction* instr)
 {
    switch (instr->opcode) {
    case aco_opcode::buffer_atomic_fcmpswap:
@@ -139,7 +141,7 @@ vmem_default_needs(Instruction* instr)
 }
 
 bool
-instr_does_not_use_round(Instruction* instr)
+instr_does_not_use_round(const Instruction* instr)
 {
    switch (instr->opcode) {
    case aco_opcode::v_min_f64_e64:
@@ -221,7 +223,7 @@ instr_does_not_use_round(Instruction* instr)
 }
 
 mode_mask
-instr_default_needs(fp_mode_ctx* ctx, Block* block, Instruction* instr)
+instr_default_needs(const fp_mode_ctx* ctx, const Block* block, const Instruction* instr)
 {
    if ((instr->isVMEM() || instr->isFlatLike()) && ctx->program->gfx_level < GFX12)
       return vmem_default_needs(instr);
@@ -312,6 +314,34 @@ instr_default_needs(fp_mode_ctx* ctx, Block* block, Instruction* instr)
    return res;
 }
 
+unsigned
+instr_needs_fields_set(const fp_mode_ctx* ctx, const Block* block, const Instruction* instr,
+                       fp_mode_state& fp_state, const fp_mode_state& default_state)
+{
+   unsigned set_fields = 0;
+
+   if (instr->opcode == aco_opcode::p_v_cvt_f16_f32_rtne ||
+       instr->opcode == aco_opcode::p_s_cvt_f16_f32_rtne) {
+      set_fields |= fp_state.require(mode_round16_64, fp_round_ne);
+      set_fields |= fp_state.require(mode_fp16_ovfl, default_state.fields[mode_fp16_ovfl]);
+      set_fields |= fp_state.require(mode_denorm16_64, default_state.fields[mode_denorm16_64]);
+   } else if (instr->opcode == aco_opcode::p_v_cvt_pk_fp8_f32_ovfl) {
+      set_fields |= fp_state.require(mode_fp16_ovfl, 1);
+   } else if (instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz ||
+              instr->opcode == aco_opcode::p_v_fma_mixhi_f16_rtz) {
+      set_fields |= fp_state.require(mode_round16_64, fp_round_tz);
+      set_fields |= fp_state.require(mode_round32, default_state.fields[mode_round32]);
+      set_fields |= fp_state.require(mode_denorm16_64, default_state.fields[mode_denorm16_64]);
+      set_fields |= fp_state.require(mode_denorm32, default_state.fields[mode_denorm32]);
+   } else {
+      mode_mask default_needs = instr_default_needs(ctx, block, instr);
+      u_foreach_bit (i, default_needs)
+         set_fields |= fp_state.require((mode_field)i, default_state.fields[i]);
+   }
+
+   return set_fields;
+}
+
 void
 emit_set_mode_block(fp_mode_ctx* ctx, Block* block)
 {
@@ -352,44 +382,23 @@ emit_set_mode_block(fp_mode_ctx* ctx, Block* block)
 
    for (std::vector<aco_ptr<Instruction>>::iterator it = block->instructions.begin();
         it < block->instructions.end(); ++it) {
-      bool set_mode = false;
 
       Instruction* instr = it->get();
-
-      if (instr->opcode == aco_opcode::p_v_cvt_f16_f32_rtne ||
-          instr->opcode == aco_opcode::p_s_cvt_f16_f32_rtne) {
-         set_mode |= fp_state.require(mode_round16_64, fp_round_ne);
-         set_mode |= fp_state.require(mode_fp16_ovfl, default_state.fields[mode_fp16_ovfl]);
-         set_mode |= fp_state.require(mode_denorm16_64, default_state.fields[mode_denorm16_64]);
-         if (instr->opcode == aco_opcode::p_v_cvt_f16_f32_rtne)
-            instr->opcode = aco_opcode::v_cvt_f16_f32;
-         else
-            instr->opcode = aco_opcode::s_cvt_f16_f32;
-      } else if (instr->opcode == aco_opcode::p_v_cvt_pk_fp8_f32_ovfl) {
-         set_mode |= fp_state.require(mode_fp16_ovfl, 1);
-         instr->opcode = aco_opcode::v_cvt_pk_fp8_f32;
-      } else if (instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz ||
-                 instr->opcode == aco_opcode::p_v_fma_mixhi_f16_rtz) {
-         set_mode |= fp_state.require(mode_round16_64, fp_round_tz);
-         set_mode |= fp_state.require(mode_round32, default_state.fields[mode_round32]);
-         set_mode |= fp_state.require(mode_denorm16_64, default_state.fields[mode_denorm16_64]);
-         set_mode |= fp_state.require(mode_denorm32, default_state.fields[mode_denorm32]);
-         if (instr->opcode == aco_opcode::p_v_fma_mixlo_f16_rtz)
-            instr->opcode = aco_opcode::v_fma_mixlo_f16;
-         else
-            instr->opcode = aco_opcode::v_fma_mixhi_f16;
-      } else {
-         mode_mask default_needs = instr_default_needs(ctx, block, instr);
-         u_foreach_bit (i, default_needs)
-            set_mode |= fp_state.require((mode_field)i, default_state.fields[i]);
-      }
-
-      if (set_mode) {
+      if (instr_needs_fields_set(ctx, block, instr, fp_state, default_state)) {
          bld.reset(&block->instructions, it);
          emit_set_mode(bld, fp_state);
          fp_state.dirty = 0;
          /* Update the iterator if it was invalidated */
          it = bld.it;
+      }
+
+      switch (instr->opcode) {
+      case aco_opcode::p_v_cvt_f16_f32_rtne: instr->opcode = aco_opcode::v_cvt_f16_f32; break;
+      case aco_opcode::p_s_cvt_f16_f32_rtne: instr->opcode = aco_opcode::s_cvt_f16_f32; break;
+      case aco_opcode::p_v_cvt_pk_fp8_f32_ovfl: instr->opcode = aco_opcode::v_cvt_pk_fp8_f32; break;
+      case aco_opcode::p_v_fma_mixlo_f16_rtz: instr->opcode = aco_opcode::v_fma_mixlo_f16; break;
+      case aco_opcode::p_v_fma_mixhi_f16_rtz: instr->opcode = aco_opcode::v_fma_mixhi_f16; break;
+      default: break;
       }
    }
 
@@ -407,6 +416,69 @@ emit_set_mode_block(fp_mode_ctx* ctx, Block* block)
    ctx->block_states[block->index] = fp_state;
 }
 
+void
+try_opt_default_fp_mode(const fp_mode_ctx* ctx)
+{
+   float_mode program_mode;
+   program_mode.val = ctx->program->config->float_mode;
+   const fp_mode_state old_state = fp_mode_state(program_mode);
+
+   unsigned new_fixed = 0;
+   fp_mode_state new_state = old_state;
+
+   unsigned default_unused = BITFIELD_MASK(mode_field_count);
+
+   for (const Block& block : ctx->program->blocks) {
+      const fp_mode_state default_state(block.fp_mode);
+
+      if (block.kind & block_kind_end_with_regs)
+         return;
+
+      for (const aco_ptr<Instruction>& instr : block.instructions) {
+         /* We can ignore branches here because they are local to the program. */
+         if (instr->isSOPP())
+            continue;
+
+         fp_mode_state instr_state;
+         instr_state.dirty = BITFIELD_MASK(mode_field_count);
+         unsigned required_fields =
+            instr_needs_fields_set(ctx, &block, instr.get(), instr_state, default_state);
+
+         /* FP16_OVFL can be set in the command stream, but drivers do not support that. */
+         required_fields &= ~BITFIELD_BIT(mode_fp16_ovfl);
+
+         if (!required_fields)
+            continue;
+
+         u_foreach_bit (i, required_fields) {
+            /* Prefer not to change the state if something needs the default. */
+            if (old_state.fields[i] == instr_state.fields[i] || !(new_fixed & BITFIELD_BIT(i))) {
+               new_state.fields[i] = instr_state.fields[i];
+               new_fixed |= BITFIELD_BIT(i);
+            }
+
+            if (default_state.fields[i] == instr_state.fields[i])
+               default_unused &= ~BITFIELD_BIT(i);
+         }
+      }
+   }
+
+   if (new_state.round_denorm() == ctx->program->config->float_mode)
+      return;
+
+   ctx->program->config->float_mode = new_state.round_denorm();
+
+   /* Update unused block fields to avoid mode sets on back edges. */
+   for (Block& block : ctx->program->blocks) {
+      fp_mode_state block_state(block.fp_mode);
+
+      u_foreach_bit (i, default_unused)
+         block_state.fields[i] = new_state.fields[i];
+
+      block.fp_mode.val = block_state.round_denorm();
+   }
+}
+
 } // namespace
 
 bool
@@ -421,6 +493,10 @@ insert_fp_mode(Program* program)
    fp_mode_ctx ctx;
    ctx.program = program;
    ctx.block_states.resize(program->blocks.size());
+
+   /* RT needs the mode to match between separately compiled stages. */
+   if (program->stage != raytracing_cs)
+      try_opt_default_fp_mode(&ctx);
 
    for (Block& block : program->blocks)
       emit_set_mode_block(&ctx, &block);
