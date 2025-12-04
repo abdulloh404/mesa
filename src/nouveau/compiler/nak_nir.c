@@ -838,6 +838,230 @@ nak_nir_remove_barriers(nir_shader *nir)
                                      NULL);
 }
 
+static enum mesa_prim
+gs_out_prim_for_in_prim(enum mesa_prim prim)
+{
+   switch (prim) {
+   case MESA_PRIM_POINTS:
+      return MESA_PRIM_POINTS;
+   case MESA_PRIM_LINES:
+      return MESA_PRIM_LINE_STRIP;
+   case MESA_PRIM_TRIANGLES:
+      return MESA_PRIM_TRIANGLE_STRIP;
+   default:
+      return MESA_PRIM_UNKNOWN;
+   }
+}
+
+static unsigned int
+vertices_for_in_prim(enum mesa_prim prim)
+{
+   switch (prim) {
+   case MESA_PRIM_POINTS:
+      return 1;
+   case MESA_PRIM_LINES:
+      return 2;
+   case MESA_PRIM_TRIANGLES:
+      return 3;
+   default:
+      UNREACHABLE("unsupported primitive for gs input");
+   }
+}
+
+static bool
+can_opt_gs_passthrough(nir_shader *nir, const struct nak_compiler *nak)
+{
+   /* This is a Maxwell B+ feature, bail out if older */
+   if (nak->sm < 52 || nir->info.stage != MESA_SHADER_GEOMETRY)
+      return false;
+
+   nir_function_impl *entrypoint = nir_shader_get_entrypoint(nir);
+
+   /* Ensure infos are up to date */
+   nir_shader_gather_info(nir, entrypoint);
+
+   /* Pasthrough is already enabled, ignore */
+   if (nir->info.gs.uses_passthrough_nv)
+      return false;
+
+   /**
+    * The following condition should be true for pasthrough to be allowed:
+    * - The input and output primitive type must match
+    * - The topology must match (matching number of vertices)
+    * - Only one invocation and primitive should be used
+    * - Invocation and primitive id should not be used as inputs
+    * - Per vertex attributes must be copied 1:1
+    * - There is no sideffects (XFB, memory writes,...)
+    */
+   if (nir->info.has_transform_feedback_varyings || nir->info.writes_memory)
+      return false;
+
+   if (nir->info.gs.active_stream_mask != 1)
+      return false;
+
+   if (nir->info.gs.output_primitive !=
+       gs_out_prim_for_in_prim(nir->info.gs.input_primitive))
+      return false;
+
+   if (nir->info.gs.vertices_in != nir->info.gs.vertices_out ||
+       nir->info.gs.vertices_in !=
+          vertices_for_in_prim(nir->info.gs.input_primitive))
+      return false;
+
+   if (nir->info.gs.invocations != 1 && nir->info.gs.active_stream_mask != 1)
+      return false;
+
+   if (BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_INVOCATION_ID) ||
+       BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID))
+      return false;
+
+   /* Before attempting to ensure 1:1 copies of vertex attributes, let's check
+    * if the I/O is matching */
+   const uint64_t per_vertex_mask =
+      ~(VARYING_BIT_PRIMITIVE_ID | VARYING_BIT_LAYER | VARYING_BIT_VIEWPORT);
+   uint64_t inputs_read = nir->info.inputs_read & per_vertex_mask;
+   uint64_t outputs_written = nir->info.outputs_written & per_vertex_mask;
+
+   if (inputs_read != outputs_written)
+      return false;
+
+   uint32_t verices_written = 0;
+   uint32_t primitives_written = 0;
+   uint64_t io_passthrough = 0;
+
+   /* Validate this is truly a passthrough */
+   nir_foreach_block(block, entrypoint) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+
+         nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+
+         switch (intrin->intrinsic) {
+         case nir_intrinsic_emit_vertex:
+            verices_written++;
+            if (verices_written > nir->info.gs.vertices_in)
+               return false;
+
+            /* Ensure all per vertex outputs were written */
+            if (io_passthrough != outputs_written)
+               return false;
+
+            io_passthrough = 0;
+            continue;
+         case nir_intrinsic_end_primitive:
+            primitives_written++;
+            if (primitives_written > 1)
+               return false;
+            continue;
+         case nir_intrinsic_store_output:
+            break;
+         default:
+            continue;
+         }
+
+         nir_src *out_data = &intrin->src[0];
+         nir_src *out_offset = &intrin->src[1];
+         const nir_io_semantics out_sem = nir_intrinsic_io_semantics(intrin);
+
+         /* Ignore non per vertex outputs */
+         if ((BITFIELD64_BIT(out_sem.location) & per_vertex_mask) == 0)
+            continue;
+
+         if (nir_def_instr(out_data->ssa)->type != nir_instr_type_intrinsic)
+            return false;
+
+         nir_intrinsic_instr *in_intrin =
+            nir_instr_as_intrinsic(nir_def_instr(out_data->ssa));
+
+         if (in_intrin->intrinsic != nir_intrinsic_load_per_vertex_input)
+            return false;
+
+         nir_src *in_vtx = &in_intrin->src[0];
+         nir_src *in_offset = &in_intrin->src[1];
+         const nir_io_semantics in_sem = nir_intrinsic_io_semantics(in_intrin);
+
+         /* VTX should match current vertice being emit */
+         if (!nir_src_is_const(*in_vtx) ||
+             nir_src_as_uint(*in_vtx) != verices_written)
+            return false;
+
+         if (!nir_src_is_const(*in_offset) || !nir_src_is_const(*out_offset))
+            return false;
+
+         if (nir_src_as_uint(*in_offset) != nir_src_as_uint(*out_offset))
+            return false;
+
+         if (out_sem.location != in_sem.location ||
+             out_sem.num_slots != in_sem.num_slots)
+            return false;
+
+         if (nir_intrinsic_write_mask(intrin) !=
+             nir_component_mask(in_intrin->num_components))
+            return false;
+
+         if (nir_intrinsic_component(intrin) !=
+             nir_intrinsic_component(in_intrin))
+            return false;
+
+         /* We validated that this is a passthrough for the given location, mark
+          * it as such */
+         io_passthrough |= BITFIELD64_BIT(out_sem.location);
+      }
+   }
+
+   /* Ensure that we have the same amout of vertices written */
+   if (verices_written != nir->info.gs.vertices_in)
+      return false;
+
+   return true;
+}
+
+static bool
+nak_nir_remove_gs_passthrough_intrin(nir_builder *b,
+                                     nir_intrinsic_instr *intrin,
+                                     UNUSED void *_data)
+{
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_emit_vertex:
+   case nir_intrinsic_end_primitive:
+      break;
+
+   case nir_intrinsic_store_output: {
+      const nir_io_semantics sem = nir_intrinsic_io_semantics(intrin);
+      const uint64_t per_vertex_mask =
+         ~(VARYING_BIT_PRIMITIVE_ID | VARYING_BIT_LAYER | VARYING_BIT_VIEWPORT);
+      /* Ignore non per vertex outputs */
+      if ((BITFIELD64_BIT(sem.location) & per_vertex_mask) == 0)
+         return false;
+      break;
+   }
+   default:
+      return false;
+   }
+
+   nir_instr_remove(&intrin->instr);
+   return true;
+}
+
+
+static bool
+nak_nir_opt_gs_passthrough(nir_shader *nir, const void *_data)
+{
+   const struct nak_compiler *nak = _data;
+
+   if (!can_opt_gs_passthrough(nir, nak))
+      return false;
+
+   nir_shader_intrinsics_pass(
+      nir, nak_nir_remove_gs_passthrough_intrin,
+      nir_metadata_control_flow | nir_metadata_divergence, NULL);
+
+   /* Force passthrough flag (in case we have no I/O) */
+   nir->info.gs.uses_passthrough_nv = true;
+   return true;
+}
+
 static bool
 nak_mem_vectorize_cb(unsigned align_mul, unsigned align_offset,
                      unsigned bit_size, unsigned num_components,
@@ -1080,6 +1304,21 @@ nak_postprocess_nir(nir_shader *nir,
       OPT(nir, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
           type_size_vec4, nir_lower_io_lower_64bit_to_32_new);
       OPT(nir, nir_opt_constant_folding);
+
+      /* Attempt to detect and apply GS passthrough */
+      if (nir->info.stage == MESA_SHADER_GEOMETRY) {
+         progress = false;
+         OPT(nir, nak_nir_opt_gs_passthrough, nak);
+
+         if (progress) {
+            OPT(nir, nir_opt_constant_folding);
+            OPT(nir, nir_opt_dce);
+
+            /* Recollect new details */
+            nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
+         }
+      }
+
       OPT(nir, nak_nir_lower_vtg_io, nak);
       if (nir->info.stage == MESA_SHADER_GEOMETRY)
          OPT(nir, nak_nir_lower_gs_intrinsics);
