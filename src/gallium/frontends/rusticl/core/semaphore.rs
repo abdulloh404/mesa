@@ -6,7 +6,7 @@ use {
         api::icd::{CLObjectBase, CLResult, RusticlTypes},
         core::{
             context::Context,
-            device::{Device, HelperContextWrapper},
+            device::{Device, HelperContextWrapperExclusive as _},
             event::EventSig,
             queue::Queue,
         },
@@ -163,7 +163,7 @@ impl Semaphore {
                     // successful import.
                     let fence_fd = FenceFd { fd: fd };
                     let fence = dev
-                        .helper_ctx()
+                        .helper_ctx_exclusive()
                         .import_fence(&fence_fd, pipe_fd_type::PIPE_FD_TYPE_NATIVE_SYNC)?;
                     Fence::from_fence(fence)
                 }

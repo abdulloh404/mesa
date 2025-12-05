@@ -190,7 +190,7 @@ impl Context {
             res.iter()
                 .filter(|(_, r)| copy || !r.is_user())
                 .map(|(d, r)| {
-                    d.helper_ctx()
+                    d.helper_ctx_exclusive()
                         .exec(|ctx| ctx.buffer_subdata(r, 0, user_ptr, size.try_into().unwrap()))
                 })
                 .for_each(|f| {
@@ -264,7 +264,7 @@ impl Context {
             res.iter()
                 .filter(|(_, r)| copy || !r.is_user())
                 .map(|(d, r)| {
-                    d.helper_ctx()
+                    d.helper_ctx_exclusive()
                         .exec(|ctx| ctx.texture_subdata(r, &bx, user_ptr, stride, layer_stride))
                 })
                 .for_each(|f| {

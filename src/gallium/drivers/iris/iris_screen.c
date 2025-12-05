@@ -514,6 +514,8 @@ iris_init_screen_caps(struct iris_screen *screen)
                                      PIPE_SHADER_SUBGROUP_FEATURE_QUAD);
       caps->shader_subgroup_quad_all_stages = true;
    }
+
+   caps->threaded_context_compatible = true;
 }
 
 static uint64_t

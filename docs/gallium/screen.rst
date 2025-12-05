@@ -674,6 +674,7 @@ Capability about the features and limits of the driver/GPU.
   dilation.
 * ``pipe_caps.conservative_raster_dilate_granularity``: The conservative rasterization
   dilation granularity for values relative to the minimum dilation.
+* ``pipe_caps.threaded_context_compatible``: Whether the thread-safety requirements for context functions are met. See ``u_threaded_context.h`` for details.
 
 
 .. _pipe_shader_caps:

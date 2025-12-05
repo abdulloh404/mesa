@@ -235,7 +235,7 @@ impl ResourceAllocation {
             // valid_on is a vec with at least one element, so this call won't panic.
             let entity = Self::get_best_valid_entity_for_transfer(&valid_on);
 
-            let helper_ctx;
+            let mut helper_ctx;
             let map;
             let flush;
 
@@ -254,7 +254,7 @@ impl ResourceAllocation {
                         flush = true;
 
                         let from_res = &self.res[dev];
-                        helper_ctx = dev.helper_ctx();
+                        helper_ctx = dev.helper_ctx_exclusive();
 
                         // update the resource and wait for the operation to finish. We also map the resources
                         // unsynchronized as we can't block or flush any other contexts here as this might cause
@@ -282,7 +282,7 @@ impl ResourceAllocation {
 
                 flush = true;
                 let from_res = &self.res[dev];
-                helper_ctx = dev.helper_ctx();
+                helper_ctx = dev.helper_ctx_exclusive();
 
                 // update the resource and wait for the operation to finish. We also map the resources
                 // unsynchronized as we can't block or flush any other contexts here as this might cause
@@ -366,7 +366,7 @@ impl ResourceAllocation {
                 unreachable!();
             };
 
-            let helper_ctx;
+            let mut helper_ctx;
             let map;
             let from_res = &self.res[from_dev];
 
@@ -380,7 +380,7 @@ impl ResourceAllocation {
                     .buffer_map(from_res, 0, from_res.width() as i32, RWFlags::RD)
                     .ok_or(CL_OUT_OF_HOST_MEMORY)?;
             } else {
-                helper_ctx = from_dev.helper_ctx();
+                helper_ctx = from_dev.helper_ctx_exclusive();
                 // update the resource and wait for the operation to finish. We also map the resources
                 // unsynchronized as we can't block or flush any other contexts here as this might cause
                 // deadlocks.
