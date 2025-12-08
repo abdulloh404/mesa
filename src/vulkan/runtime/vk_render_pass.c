@@ -689,11 +689,19 @@ vk_common_CreateRenderPass2(VkDevice _device,
          for (uint32_t a = 0; a < desc->colorAttachmentCount; a++) {
             const VkAttachmentReference2 *ref = &desc->pColorAttachments[a];
             if (ref->attachment >= pCreateInfo->attachmentCount) {
+               subpass->ial.colors[a] = VK_ATTACHMENT_UNUSED;
                subpass->color_attachment_formats[a] = VK_FORMAT_UNDEFINED;
                subpass->sample_count_amd.samples[a] = VK_SAMPLE_COUNT_1_BIT;
             } else {
                const VkAttachmentDescription2 *att =
                   &pCreateInfo->pAttachments[ref->attachment];
+
+               for (uint32_t j = 0; j < subpass->input_count; j++) {
+                  if (subpass->input_attachments[j].attachment ==
+                         subpass->color_attachments[a].attachment) {
+                     subpass->ial.colors[a] = j;
+                  }
+               }
 
                subpass->color_attachment_formats[a] = att->format;
                subpass->sample_count_amd.samples[a] = att->samples;
@@ -767,21 +775,6 @@ vk_common_CreateRenderPass2(VkDevice _device,
          .pDepthInputAttachmentIndex = &subpass->ial.depth,
          .pStencilInputAttachmentIndex = &subpass->ial.stencil,
       };
-
-      /* Build the color -> input attachment map. */
-      for (uint32_t i = 0; i < subpass->color_count; i++) {
-         subpass->ial.colors[i] = VK_ATTACHMENT_UNUSED;
-
-         if (subpass->color_attachments[i].attachment == VK_ATTACHMENT_UNUSED)
-            continue;
-
-         for (uint32_t j = 0; j < subpass->input_count; j++) {
-            if (subpass->input_attachments[j].attachment ==
-                   subpass->color_attachments[i].attachment) {
-               subpass->ial.colors[i] = j;
-            }
-         }
-      }
 
       subpass->pipeline_info = (VkPipelineRenderingCreateInfo) {
          .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
