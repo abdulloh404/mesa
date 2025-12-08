@@ -467,6 +467,30 @@ resolve_mode_for_format(VkFormat format)
       return VK_RESOLVE_MODE_AVERAGE_BIT;
 }
 
+static uint32_t
+vk_render_pass_find_merge_begin(const struct vk_render_pass *pass,
+                                uint32_t subpass_idx)
+{
+   while (!(pass->subpasses[subpass_idx].merge & MESA_VK_SUBPASS_MERGE_BEGIN)) {
+      /* The first subpass is always a begin */
+      assert(subpass_idx > 0);
+      subpass_idx--;
+   }
+   return subpass_idx;
+}
+
+static uint32_t
+vk_render_pass_find_merge_end(const struct vk_render_pass *pass,
+                              uint32_t subpass_idx)
+{
+   while (!(pass->subpasses[subpass_idx].merge & MESA_VK_SUBPASS_MERGE_END)) {
+      /* The last subpass is always an end */
+      assert(subpass_idx < pass->subpass_count - 1);
+      subpass_idx++;
+   }
+   return subpass_idx;
+}
+
 struct vk_render {
    uint32_t view_mask;
    VkSampleCountFlagBits mrtss_samples;
@@ -1210,6 +1234,7 @@ vk_common_CreateRenderPass2(VkDevice _device,
       const VkSubpassDescription2 *desc = &pCreateInfo->pSubpasses[s];
       struct vk_subpass *subpass = &pass->subpasses[s];
 
+      subpass->merge = MESA_VK_SUBPASS_MERGE_SINGLE;
       subpass->attachment_count = num_subpass_attachments2(desc);
       subpass->attachments = next_subpass_attachment;
 

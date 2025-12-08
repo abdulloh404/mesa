@@ -81,7 +81,25 @@ struct vk_subpass_attachment {
 };
 
 /***/
+enum vk_subpass_merge {
+   /* This subpass is in the middle of a merged subpass group */
+   MESA_VK_SUBPASS_MERGE_MID = 0,
+
+   /* This subpass begins a merged subpass group */
+   MESA_VK_SUBPASS_MERGE_BEGIN = 1,
+
+   /* This subpass ends a merged subpass group */
+   MESA_VK_SUBPASS_MERGE_END = 2,
+
+   /** This subpass is in its own subpass group */
+   MESA_VK_SUBPASS_MERGE_SINGLE = MESA_VK_SUBPASS_MERGE_BEGIN |
+                                  MESA_VK_SUBPASS_MERGE_END,
+};
+
+/***/
 struct vk_subpass {
+   enum vk_subpass_merge merge;
+
    /** Count of all attachments referenced by this subpass */
    uint32_t attachment_count;
 
