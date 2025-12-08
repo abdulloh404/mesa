@@ -27,6 +27,7 @@
 #include "vulkan/vulkan_core.h"
 
 #include "vk_limits.h"
+#include "vk_internal_exts.h"
 
 #include "util/bitset.h"
 #include "util/enum_operators.h"
@@ -105,6 +106,7 @@ enum mesa_vk_dynamic_graphics_state {
    MESA_VK_DYNAMIC_CB_WRITE_MASKS,
    MESA_VK_DYNAMIC_CB_BLEND_CONSTANTS,
    MESA_VK_DYNAMIC_RP_ATTACHMENTS,
+   MESA_VK_DYNAMIC_RP_REMAP,
    MESA_VK_DYNAMIC_ATTACHMENT_FEEDBACK_LOOP_ENABLE,
    MESA_VK_DYNAMIC_COLOR_ATTACHMENT_MAP,
    MESA_VK_DYNAMIC_INPUT_ATTACHMENT_MAP,
@@ -781,6 +783,10 @@ struct vk_color_attachment_location_state {
 struct vk_render_pass_state {
    /** Set of image aspects bound as color/depth/stencil attachments
     *
+    * If VkRenderingDepthStencilOutputEnableInfoMESA is included in the pNext
+    * chain of VkPipelineRenderingCreateInfo, the depth and stencil bits will
+    * only be included in attachments if they are enabled.
+    *
     * Set to MESA_VK_RP_ATTACHMENT_INFO_INVALID to indicate that attachment
     * info is invalid.
     */
@@ -809,6 +815,12 @@ struct vk_render_pass_state {
 
    /** VkCustomResolveCreateInfoEXT::customResolve */
    bool custom_resolve;
+
+   /** VkRenderingAttachmentRemapInfoMESA::colorAttachmentRemap */
+   uint8_t color_attachment_remap[MESA_VK_MAX_COLOR_ATTACHMENTS];
+
+   /** VkRenderingAttachmentRemapInfoMESA::depthStencilAttachmentEnable */
+   bool depth_stencil_attachment_enable;
 };
 
 static inline bool
@@ -955,7 +967,14 @@ struct vk_dynamic_graphics_state {
    struct vk_color_blend_state cb;
 
    struct {
+      /** MESA_VK_DYNAMIC_RP_ATTACHMENTS */
       enum vk_rp_attachment_flags attachments;
+
+      /** MESA_VK_DYNAMIC_RP_REMAP */
+      uint8_t color_attachment_remap[MESA_VK_MAX_COLOR_ATTACHMENTS];
+
+      /** MESA_VK_DYNAMIC_RP_REMAP */
+      bool depth_stencil_attachment_enable;
    } rp;
 
    /** MESA_VK_DYNAMIC_ATTACHMENT_FEEDBACK_LOOP_ENABLE */
@@ -1325,6 +1344,10 @@ vk_cmd_set_rp_attachments(struct vk_command_buffer *cmd,
 void
 vk_cmd_set_rendering_attachment_locations(struct vk_command_buffer *cmd,
                                           const VkRenderingAttachmentLocationInfoKHR *info);
+
+void
+vk_cmd_set_rendering_attachment_remap(struct vk_command_buffer *cmd,
+                                      const VkRenderingAttachmentRemapInfoMESA *info);
 
 const char *
 vk_dynamic_graphic_state_to_str(enum mesa_vk_dynamic_graphics_state state);
