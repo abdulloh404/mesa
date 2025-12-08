@@ -956,32 +956,35 @@ vk_subpass_get_input_attachment_index(const struct vk_subpass *subpass,
 
 static void
 vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
-                               uint32_t subpass_idx)
+                               uint32_t subpass_idx,
+                               const struct vk_render *render)
 {
    struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
 
-   VkSampleCountFlagBits samples = 0;
-   for (uint32_t a = 0; a < subpass->color_count; a++) {
-      const struct vk_subpass_attachment *sp_att =
-         &subpass->color_attachments[a];
+   STATIC_ASSERT(VK_ATTACHMENT_UNUSED == (uint32_t)-1);
+   memset(subpass->ial.colors, -1, sizeof(subpass->ial.colors));
 
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED) {
-         subpass->ial.colors[a] = VK_ATTACHMENT_UNUSED;
-         subpass->color_attachment_formats[a] = VK_FORMAT_UNDEFINED;
-         subpass->sample_count_amd.samples[a] = VK_SAMPLE_COUNT_1_BIT;
-      } else {
-         assert(sp_att->attachment < pass->attachment_count);
-         const struct vk_render_pass_attachment *rp_att =
-            &pass->attachments[sp_att->attachment];
+   STATIC_ASSERT(VK_FORMAT_UNDEFINED == 0);
+   memset(subpass->color_attachment_formats, 0,
+          sizeof(subpass->color_attachment_formats));
 
-         subpass->ial.colors[a] =
-            vk_subpass_get_input_attachment_index(subpass, sp_att->attachment);
+   memset(subpass->sample_count_amd.samples, 0,
+          sizeof(subpass->sample_count_amd.samples));
 
-         subpass->color_attachment_formats[a] = rp_att->format;
-         subpass->sample_count_amd.samples[a] = rp_att->samples;
+   for (uint32_t c = 0; c < render->color_count; c++) {
+      const struct vk_subpass_attachment *r_att = &render->color_attachments[c];
+      if (r_att->attachment == VK_ATTACHMENT_UNUSED)
+         continue;
 
-         samples |= rp_att->samples;
-      }
+      assert(r_att->attachment < pass->attachment_count);
+      const struct vk_render_pass_attachment *rp_att =
+         &pass->attachments[r_att->attachment];
+
+      subpass->ial.colors[c] =
+         vk_subpass_get_input_attachment_index(subpass, r_att->attachment);
+
+      subpass->color_attachment_formats[c] = rp_att->format;
+      subpass->sample_count_amd.samples[c] = rp_att->samples;
    }
 
    subpass->ial.depth = VK_ATTACHMENT_UNUSED;
@@ -990,15 +993,15 @@ vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
    VkFormat depth_format = VK_FORMAT_UNDEFINED;
    VkFormat stencil_format = VK_FORMAT_UNDEFINED;
    VkSampleCountFlagBits depth_stencil_samples = VK_SAMPLE_COUNT_1_BIT;
-   if (subpass->depth_stencil_attachment != NULL) {
-      const struct vk_subpass_attachment *sp_att =
-         subpass->depth_stencil_attachment;
-      assert(sp_att->attachment < pass->attachment_count);
+   if (render->depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED) {
+      const struct vk_subpass_attachment *r_att =
+         &render->depth_stencil_attachment;
+      assert(r_att->attachment < pass->attachment_count);
       const struct vk_render_pass_attachment *rp_att =
-         &pass->attachments[sp_att->attachment];
+         &pass->attachments[r_att->attachment];
 
       const uint32_t ia_idx =
-         vk_subpass_get_input_attachment_index(subpass, sp_att->attachment);
+         vk_subpass_get_input_attachment_index(subpass, r_att->attachment);
 
       if (rp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
          depth_format = rp_att->format;
@@ -1011,14 +1014,12 @@ vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
       }
 
       depth_stencil_samples = rp_att->samples;
-
-      samples |= rp_att->samples;
    }
 
    subpass->sample_count_amd.info = (VkAttachmentSampleCountInfoAMD) {
       .sType = VK_STRUCTURE_TYPE_ATTACHMENT_SAMPLE_COUNT_INFO_AMD,
       .pNext = NULL,
-      .colorAttachmentCount = subpass->color_count,
+      .colorAttachmentCount = render->color_count,
       .pColorAttachmentSamples = subpass->sample_count_amd.samples,
       .depthStencilAttachmentSamples = depth_stencil_samples,
    };
@@ -1026,7 +1027,7 @@ vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
    subpass->ial.info = (VkRenderingInputAttachmentIndexInfo) {
       .sType = VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
       .pNext = &subpass->sample_count_amd.info,
-      .colorAttachmentCount = subpass->color_count,
+      .colorAttachmentCount = render->color_count,
       .pColorAttachmentInputIndices = subpass->ial.colors,
       /* From the Vulkan 1.3.204 spec:
        *
@@ -1049,8 +1050,8 @@ vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
    subpass->pipeline_info = (VkPipelineRenderingCreateInfo) {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
       .pNext = &subpass->ial.info,
-      .viewMask = pass->is_multiview ? subpass->view_mask : 0,
-      .colorAttachmentCount = subpass->color_count,
+      .viewMask = pass->is_multiview ? render->view_mask : 0,
+      .colorAttachmentCount = render->color_count,
       .pColorAttachmentFormats = subpass->color_attachment_formats,
       .depthAttachmentFormat = depth_format,
       .stencilAttachmentFormat = stencil_format,
@@ -1061,12 +1062,12 @@ vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
       .pNext = &subpass->ial.info,
       /* If we're inheriting, the contents are clearly in secondaries */
       .flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT,
-      .viewMask = pass->is_multiview ? subpass->view_mask : 0,
-      .colorAttachmentCount = subpass->color_count,
+      .viewMask = pass->is_multiview ? render->view_mask : 0,
+      .colorAttachmentCount = render->color_count,
       .pColorAttachmentFormats = subpass->color_attachment_formats,
       .depthAttachmentFormat = depth_format,
       .stencilAttachmentFormat = stencil_format,
-      .rasterizationSamples = samples,
+      .rasterizationSamples = render->attachment_samples,
    };
 }
 
@@ -1370,7 +1371,9 @@ vk_common_CreateRenderPass2(VkDevice _device,
          }
       }
 
-      vk_subpass_init_pipeline_infos(pass, s);
+      struct vk_render render;
+      vk_render_init_for_single_subpass(&render, pass, subpass);
+      vk_subpass_init_pipeline_infos(pass, s, &render);
    }
    assert(next_subpass_attachment ==
           subpass_attachments + subpass_attachment_count);
