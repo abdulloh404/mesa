@@ -104,27 +104,31 @@ rusticl_lower_intrinsics(nir_shader *nir, struct rusticl_lower_state* state)
 static bool
 rusticl_lower_input_instr(struct nir_builder *b, nir_intrinsic_instr *intrins, void *_)
 {
-   if (intrins->intrinsic != nir_intrinsic_load_kernel_input)
+   switch (intrins->intrinsic) {
+   case nir_intrinsic_load_kernel_input: {
+      b->cursor = nir_after_instr(&intrins->instr);
+
+      nir_def *ubo_idx = nir_imm_int(b, 0);
+      nir_def *uniform_offset = intrins->src[0].ssa;
+
+      assert(intrins->def.bit_size >= 8);
+      nir_def *load_result =
+         nir_load_ubo(b, intrins->num_components, intrins->def.bit_size,
+                         ubo_idx, nir_iadd_imm(b, uniform_offset, nir_intrinsic_base(intrins)));
+
+      nir_intrinsic_instr *load = nir_def_as_intrinsic(load_result);
+
+      nir_intrinsic_set_align_mul(load, nir_intrinsic_align_mul(intrins));
+      nir_intrinsic_set_align_offset(load, nir_intrinsic_align_offset(intrins));
+      nir_intrinsic_set_range_base(load, nir_intrinsic_base(intrins));
+      nir_intrinsic_set_range(load, nir_intrinsic_range(intrins));
+
+      nir_def_replace(&intrins->def, load_result);
+      return true;
+   }
+   default:
       return false;
-
-   b->cursor = nir_after_instr(&intrins->instr);
-   nir_def *ubo_idx = nir_imm_int(b, 0);
-   nir_def *uniform_offset = intrins->src[0].ssa;
-
-   assert(intrins->def.bit_size >= 8);
-   nir_def *load_result =
-      nir_load_ubo(b, intrins->num_components, intrins->def.bit_size,
-                   ubo_idx, nir_iadd_imm(b, uniform_offset, nir_intrinsic_base(intrins)));
-
-   nir_intrinsic_instr *load = nir_def_as_intrinsic(load_result);
-
-   nir_intrinsic_set_align_mul(load, nir_intrinsic_align_mul(intrins));
-   nir_intrinsic_set_align_offset(load, nir_intrinsic_align_offset(intrins));
-   nir_intrinsic_set_range_base(load, nir_intrinsic_base(intrins));
-   nir_intrinsic_set_range(load, nir_intrinsic_range(intrins));
-
-   nir_def_replace(&intrins->def, load_result);
-   return true;
+   }
 }
 
 bool
