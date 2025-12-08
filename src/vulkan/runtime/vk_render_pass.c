@@ -940,6 +940,136 @@ vk_render_add_subpass(struct vk_render *render,
    }
 }
 
+static uint32_t
+vk_subpass_get_input_attachment_index(const struct vk_subpass *subpass,
+                                      uint32_t attachment)
+{
+   uint32_t input_index = VK_ATTACHMENT_UNUSED;
+   for (uint32_t i = 0; i < subpass->input_count; i++) {
+      if (subpass->input_attachments[i].attachment == attachment) {
+         assert(input_index == VK_ATTACHMENT_UNUSED);
+         input_index = i;
+      }
+   }
+   return input_index;
+}
+
+static void
+vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
+                               uint32_t subpass_idx)
+{
+   struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
+
+   VkSampleCountFlagBits samples = 0;
+   for (uint32_t a = 0; a < subpass->color_count; a++) {
+      const struct vk_subpass_attachment *sp_att =
+         &subpass->color_attachments[a];
+
+      if (sp_att->attachment == VK_ATTACHMENT_UNUSED) {
+         subpass->ial.colors[a] = VK_ATTACHMENT_UNUSED;
+         subpass->color_attachment_formats[a] = VK_FORMAT_UNDEFINED;
+         subpass->sample_count_amd.samples[a] = VK_SAMPLE_COUNT_1_BIT;
+      } else {
+         assert(sp_att->attachment < pass->attachment_count);
+         const struct vk_render_pass_attachment *rp_att =
+            &pass->attachments[sp_att->attachment];
+
+         subpass->ial.colors[a] =
+            vk_subpass_get_input_attachment_index(subpass, sp_att->attachment);
+
+         subpass->color_attachment_formats[a] = rp_att->format;
+         subpass->sample_count_amd.samples[a] = rp_att->samples;
+
+         samples |= rp_att->samples;
+      }
+   }
+
+   subpass->ial.depth = VK_ATTACHMENT_UNUSED;
+   subpass->ial.stencil = VK_ATTACHMENT_UNUSED;
+
+   VkFormat depth_format = VK_FORMAT_UNDEFINED;
+   VkFormat stencil_format = VK_FORMAT_UNDEFINED;
+   VkSampleCountFlagBits depth_stencil_samples = VK_SAMPLE_COUNT_1_BIT;
+   if (subpass->depth_stencil_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->depth_stencil_attachment;
+      assert(sp_att->attachment < pass->attachment_count);
+      const struct vk_render_pass_attachment *rp_att =
+         &pass->attachments[sp_att->attachment];
+
+      const uint32_t ia_idx =
+         vk_subpass_get_input_attachment_index(subpass, sp_att->attachment);
+
+      if (rp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
+         depth_format = rp_att->format;
+         subpass->ial.depth = ia_idx;
+      }
+
+      if (rp_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
+         stencil_format = rp_att->format;
+         subpass->ial.stencil = ia_idx;
+      }
+
+      depth_stencil_samples = rp_att->samples;
+
+      samples |= rp_att->samples;
+   }
+
+   subpass->sample_count_amd.info = (VkAttachmentSampleCountInfoAMD) {
+      .sType = VK_STRUCTURE_TYPE_ATTACHMENT_SAMPLE_COUNT_INFO_AMD,
+      .pNext = NULL,
+      .colorAttachmentCount = subpass->color_count,
+      .pColorAttachmentSamples = subpass->sample_count_amd.samples,
+      .depthStencilAttachmentSamples = depth_stencil_samples,
+   };
+
+   subpass->ial.info = (VkRenderingInputAttachmentIndexInfo) {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
+      .pNext = &subpass->sample_count_amd.info,
+      .colorAttachmentCount = subpass->color_count,
+      .pColorAttachmentInputIndices = subpass->ial.colors,
+      /* From the Vulkan 1.3.204 spec:
+       *
+       *    VUID-vkCmdDraw-OpTypeImage-07468
+       *
+       *    "If any shader executed by this pipeline accesses an OpTypeImage
+       *     variable with a Dim operand of SubpassData, it must be decorated
+       *     with an InputAttachmentIndex that corresponds to a valid input
+       *     attachment in the current subpass."
+       *
+       * So we don't have to worry about the missing InputAttachmentIndex
+       * decoration (AKA NO_INDEX) here, the depth/stencil attachment is
+       * either not used as an input attachment, or it has an explicit
+       * index.
+       */
+      .pDepthInputAttachmentIndex = &subpass->ial.depth,
+      .pStencilInputAttachmentIndex = &subpass->ial.stencil,
+   };
+
+   subpass->pipeline_info = (VkPipelineRenderingCreateInfo) {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+      .pNext = &subpass->ial.info,
+      .viewMask = pass->is_multiview ? subpass->view_mask : 0,
+      .colorAttachmentCount = subpass->color_count,
+      .pColorAttachmentFormats = subpass->color_attachment_formats,
+      .depthAttachmentFormat = depth_format,
+      .stencilAttachmentFormat = stencil_format,
+   };
+
+   subpass->inheritance_info = (VkCommandBufferInheritanceRenderingInfo) {
+      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO,
+      .pNext = &subpass->ial.info,
+      /* If we're inheriting, the contents are clearly in secondaries */
+      .flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT,
+      .viewMask = pass->is_multiview ? subpass->view_mask : 0,
+      .colorAttachmentCount = subpass->color_count,
+      .pColorAttachmentFormats = subpass->color_attachment_formats,
+      .depthAttachmentFormat = depth_format,
+      .stencilAttachmentFormat = stencil_format,
+      .rasterizationSamples = samples,
+   };
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL
 vk_common_CreateRenderPass2(VkDevice _device,
                             const VkRenderPassCreateInfo2 *pCreateInfo,
@@ -1240,120 +1370,7 @@ vk_common_CreateRenderPass2(VkDevice _device,
          }
       }
 
-      VkSampleCountFlagBits samples = 0;
-      if (desc->colorAttachmentCount > 0) {
-         for (uint32_t a = 0; a < desc->colorAttachmentCount; a++) {
-            const VkAttachmentReference2 *ref = &desc->pColorAttachments[a];
-            if (ref->attachment >= pCreateInfo->attachmentCount) {
-               subpass->ial.colors[a] = VK_ATTACHMENT_UNUSED;
-               subpass->color_attachment_formats[a] = VK_FORMAT_UNDEFINED;
-               subpass->sample_count_amd.samples[a] = VK_SAMPLE_COUNT_1_BIT;
-            } else {
-               const VkAttachmentDescription2 *att =
-                  &pCreateInfo->pAttachments[ref->attachment];
-
-               for (uint32_t j = 0; j < subpass->input_count; j++) {
-                  if (subpass->input_attachments[j].attachment ==
-                         subpass->color_attachments[a].attachment) {
-                     subpass->ial.colors[a] = j;
-                  }
-               }
-
-               subpass->color_attachment_formats[a] = att->format;
-               subpass->sample_count_amd.samples[a] = att->samples;
-
-               samples |= att->samples;
-            }
-         }
-      }
-
-      subpass->ial.depth = VK_ATTACHMENT_UNUSED;
-      subpass->ial.stencil = VK_ATTACHMENT_UNUSED;
-
-      VkFormat depth_format = VK_FORMAT_UNDEFINED;
-      VkFormat stencil_format = VK_FORMAT_UNDEFINED;
-      VkSampleCountFlagBits depth_stencil_samples = VK_SAMPLE_COUNT_1_BIT;
-      if (desc->pDepthStencilAttachment != NULL) {
-         const VkAttachmentReference2 *ref = desc->pDepthStencilAttachment;
-         if (ref->attachment < pCreateInfo->attachmentCount) {
-            const VkAttachmentDescription2 *att =
-               &pCreateInfo->pAttachments[ref->attachment];
-            uint32_t ia_idx = VK_ATTACHMENT_UNUSED;
-
-            for (uint32_t j = 0; j < subpass->input_count; j++) {
-               if (subpass->input_attachments[j].attachment == ref->attachment)
-                  ia_idx = j;
-            }
-
-            if (vk_format_has_depth(att->format)) {
-               depth_format = att->format;
-               subpass->ial.depth = ia_idx;
-            }
-
-            if (vk_format_has_stencil(att->format)) {
-               stencil_format = att->format;
-               subpass->ial.stencil = ia_idx;
-            }
-
-            depth_stencil_samples = att->samples;
-
-            samples |= att->samples;
-         }
-      }
-
-      subpass->sample_count_amd.info = (VkAttachmentSampleCountInfoAMD) {
-         .sType = VK_STRUCTURE_TYPE_ATTACHMENT_SAMPLE_COUNT_INFO_AMD,
-         .pNext = NULL,
-         .colorAttachmentCount = desc->colorAttachmentCount,
-         .pColorAttachmentSamples = subpass->sample_count_amd.samples,
-         .depthStencilAttachmentSamples = depth_stencil_samples,
-      };
-
-      subpass->ial.info = (VkRenderingInputAttachmentIndexInfo) {
-         .sType = VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
-         .pNext = &subpass->sample_count_amd.info,
-         .colorAttachmentCount = subpass->color_count,
-         .pColorAttachmentInputIndices = subpass->ial.colors,
-         /* From the Vulkan 1.3.204 spec:
-          *
-          *    VUID-vkCmdDraw-OpTypeImage-07468
-          *
-          *    "If any shader executed by this pipeline accesses an OpTypeImage
-          *     variable with a Dim operand of SubpassData, it must be decorated
-          *     with an InputAttachmentIndex that corresponds to a valid input
-          *     attachment in the current subpass."
-          *
-          * So we don't have to worry about the missing InputAttachmentIndex
-          * decoration (AKA NO_INDEX) here, the depth/stencil attachment is
-          * either not used as an input attachment, or it has an explicit
-          * index.
-          */
-         .pDepthInputAttachmentIndex = &subpass->ial.depth,
-         .pStencilInputAttachmentIndex = &subpass->ial.stencil,
-      };
-
-      subpass->pipeline_info = (VkPipelineRenderingCreateInfo) {
-         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-         .pNext = &subpass->ial.info,
-         .viewMask = desc->viewMask,
-         .colorAttachmentCount = desc->colorAttachmentCount,
-         .pColorAttachmentFormats = subpass->color_attachment_formats,
-         .depthAttachmentFormat = depth_format,
-         .stencilAttachmentFormat = stencil_format,
-      };
-
-      subpass->inheritance_info = (VkCommandBufferInheritanceRenderingInfo) {
-         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO,
-         .pNext = &subpass->ial.info,
-         /* If we're inheriting, the contents are clearly in secondaries */
-         .flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT,
-         .viewMask = desc->viewMask,
-         .colorAttachmentCount = desc->colorAttachmentCount,
-         .pColorAttachmentFormats = subpass->color_attachment_formats,
-         .depthAttachmentFormat = depth_format,
-         .stencilAttachmentFormat = stencil_format,
-         .rasterizationSamples = samples,
-      };
+      vk_subpass_init_pipeline_infos(pass, s);
    }
    assert(next_subpass_attachment ==
           subpass_attachments + subpass_attachment_count);
