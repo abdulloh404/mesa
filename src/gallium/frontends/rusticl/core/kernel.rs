@@ -251,6 +251,10 @@ impl CompiledKernelArg {
         for var in nir.variables_with_mode(
             nir_variable_mode::nir_var_uniform | nir_variable_mode::nir_var_image,
         ) {
+            if var.data.location == -1 {
+                continue;
+            }
+
             let arg = &mut compiled_args[var.data.location as usize];
             let t = var.type_;
 

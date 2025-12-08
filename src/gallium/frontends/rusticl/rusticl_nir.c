@@ -149,6 +149,8 @@ rusticl_lower_inputs(nir_shader *shader)
    if (shader->num_uniforms > 0) {
       const struct glsl_type *type = glsl_array_type(glsl_uint8_t_type(), shader->num_uniforms, 1);
       nir_variable *ubo = nir_variable_create(shader, nir_var_mem_ubo, type, "kernel_input");
+      ubo->data.location = -1;
+      ubo->data.driver_location = 0;
       ubo->data.binding = 0;
       ubo->data.explicit_binding = 1;
    }
