@@ -323,7 +323,7 @@ impl PipeResource {
         this.as_mut_ptr().cast()
     }
 
-    fn as_mut_ptr(&self) -> *mut pipe_resource {
+    pub(super) fn as_mut_ptr(&self) -> *mut pipe_resource {
         (&self.0 as *const pipe_resource).cast_mut()
     }
 
@@ -331,6 +331,10 @@ impl PipeResource {
         // SAFETY: `PipeResource` is transparent over `pipe_resource`, so we can simply transmute
         //         a ref as we don't impose any further restrictions on the type.
         unsafe { mem::transmute(res) }
+    }
+
+    pub fn width(&self) -> u32 {
+        self.0.width0
     }
 }
 
