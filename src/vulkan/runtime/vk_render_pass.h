@@ -120,6 +120,9 @@ struct vk_subpass {
     */
    uint32_t view_mask;
 
+   bool has_external_src_dependency;
+   bool has_external_dst_dependency;
+
    /** VkSubpassDescriptionDepthStencilResolve::depthResolveMode */
    VkResolveModeFlagBits depth_resolve_mode;
 

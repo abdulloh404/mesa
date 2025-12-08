@@ -908,6 +908,16 @@ vk_common_CreateRenderPass2(VkDevice _device,
          .view_offset = dep->viewOffset,
       };
 
+      if (dep->srcSubpass == VK_SUBPASS_EXTERNAL) {
+         assert(dep->dstSubpass < pass->subpass_count);
+         pass->subpasses[dep->dstSubpass].has_external_src_dependency = true;
+      }
+
+      if (dep->dstSubpass == VK_SUBPASS_EXTERNAL) {
+         assert(dep->srcSubpass < pass->subpass_count);
+         pass->subpasses[dep->srcSubpass].has_external_dst_dependency = true;
+      }
+
       /* From the Vulkan 1.3.204 spec:
        *
        *    "If a VkMemoryBarrier2 is included in the pNext chain,
@@ -2217,7 +2227,6 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
     * implicit one. */
    STACK_ARRAY(VkMemoryBarrier2, mem_barriers, pass->dependency_count + 1);
    uint32_t mem_barrier_count = 0;
-   bool external_dependency = false;
    for (uint32_t d = 0; d < pass->dependency_count; d++) {
       const struct vk_subpass_dependency *dep = &pass->dependencies[d];
       if (dep->dst_subpass != subpass_idx)
@@ -2265,7 +2274,6 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          .dstStageMask = dep->dst_stage_mask,
          .dstAccessMask = dep->dst_access_mask,
       };
-      external_dependency |= (dep->src_subpass == VK_SUBPASS_EXTERNAL);
    }
 
    uint32_t max_image_barrier_count = 0;
@@ -2316,7 +2324,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
    }
    assert(image_barrier_count <= max_image_barrier_count);
 
-   if (has_layout_transition && !external_dependency) {
+   if (has_layout_transition && !subpass->has_external_src_dependency) {
       /* From the Vulkan 1.3.232 spec:
        *
        *    "If there is no subpass dependency from VK_SUBPASS_EXTERNAL to the
@@ -2540,10 +2548,7 @@ end_subpass(struct vk_command_buffer *cmd_buffer,
       };
    }
 
-   /* If we have a barrier, we have an external dependency */
-   bool external_dependency = mem_barrier_count > 0;
-
-   if (!external_dependency) {
+   if (!subpass->has_external_dst_dependency) {
       bool has_layout_transition = false;
       for (uint32_t a = 0; a < subpass->attachment_count; a++) {
          const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
