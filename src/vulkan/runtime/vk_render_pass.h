@@ -136,7 +136,10 @@ struct vk_subpass {
     *
     * This is in the pNext chain of pipeline_info and inheritance_info.
     */
-   VkAttachmentSampleCountInfoAMD sample_count_info_amd;
+   struct {
+      VkAttachmentSampleCountInfoAMD info;
+      VkSampleCountFlagBits samples[MESA_VK_MAX_COLOR_ATTACHMENTS];
+   } sample_count_amd;
 
    /** VkRenderingInputAttachmentIndexInfo for this subpass
     *
@@ -151,6 +154,8 @@ struct vk_subpass {
       uint32_t depth;
       uint32_t stencil;
    } ial;
+
+   VkFormat color_attachment_formats[MESA_VK_MAX_COLOR_ATTACHMENTS];
 
    /** VkPipelineRenderingCreateInfo for this subpass
     *

@@ -476,19 +476,12 @@ vk_common_CreateRenderPass2(VkDevice _device,
                            pCreateInfo->dependencyCount);
 
    uint32_t subpass_attachment_count = 0;
-   uint32_t subpass_color_attachment_count = 0;
    for (uint32_t i = 0; i < pCreateInfo->subpassCount; i++) {
       subpass_attachment_count +=
          num_subpass_attachments2(&pCreateInfo->pSubpasses[i]);
-      subpass_color_attachment_count +=
-         pCreateInfo->pSubpasses[i].colorAttachmentCount;
    }
    VK_MULTIALLOC_DECL(&ma, struct vk_subpass_attachment, subpass_attachments,
                       subpass_attachment_count);
-   VK_MULTIALLOC_DECL(&ma, VkFormat, subpass_color_formats,
-                      subpass_color_attachment_count);
-   VK_MULTIALLOC_DECL(&ma, VkSampleCountFlagBits, subpass_color_samples,
-                      subpass_color_attachment_count);
 
    if (!vk_object_multizalloc(device, &ma, pAllocator,
                               VK_OBJECT_TYPE_RENDER_PASS))
@@ -507,8 +500,6 @@ vk_common_CreateRenderPass2(VkDevice _device,
    }
 
    struct vk_subpass_attachment *next_subpass_attachment = subpass_attachments;
-   VkFormat *next_subpass_color_format = subpass_color_formats;
-   VkSampleCountFlagBits *next_subpass_color_samples = subpass_color_samples;
    for (uint32_t s = 0; s < pCreateInfo->subpassCount; s++) {
       const VkSubpassDescription2 *desc = &pCreateInfo->pSubpasses[s];
       struct vk_subpass *subpass = &pass->subpasses[s];
@@ -693,29 +684,23 @@ vk_common_CreateRenderPass2(VkDevice _device,
          }
       }
 
-      VkFormat *color_formats = NULL;
-      VkSampleCountFlagBits *color_samples = NULL;
       VkSampleCountFlagBits samples = 0;
       if (desc->colorAttachmentCount > 0) {
-         color_formats = next_subpass_color_format;
-         color_samples = next_subpass_color_samples;
          for (uint32_t a = 0; a < desc->colorAttachmentCount; a++) {
             const VkAttachmentReference2 *ref = &desc->pColorAttachments[a];
             if (ref->attachment >= pCreateInfo->attachmentCount) {
-               color_formats[a] = VK_FORMAT_UNDEFINED;
-               color_samples[a] = VK_SAMPLE_COUNT_1_BIT;
+               subpass->color_attachment_formats[a] = VK_FORMAT_UNDEFINED;
+               subpass->sample_count_amd.samples[a] = VK_SAMPLE_COUNT_1_BIT;
             } else {
                const VkAttachmentDescription2 *att =
                   &pCreateInfo->pAttachments[ref->attachment];
 
-               color_formats[a] = att->format;
-               color_samples[a] = att->samples;
+               subpass->color_attachment_formats[a] = att->format;
+               subpass->sample_count_amd.samples[a] = att->samples;
 
                samples |= att->samples;
             }
          }
-         next_subpass_color_format += desc->colorAttachmentCount;
-         next_subpass_color_samples += desc->colorAttachmentCount;
       }
 
       subpass->ial.depth = VK_ATTACHMENT_UNUSED;
@@ -752,17 +737,17 @@ vk_common_CreateRenderPass2(VkDevice _device,
          }
       }
 
-      subpass->sample_count_info_amd = (VkAttachmentSampleCountInfoAMD) {
+      subpass->sample_count_amd.info = (VkAttachmentSampleCountInfoAMD) {
          .sType = VK_STRUCTURE_TYPE_ATTACHMENT_SAMPLE_COUNT_INFO_AMD,
          .pNext = NULL,
          .colorAttachmentCount = desc->colorAttachmentCount,
-         .pColorAttachmentSamples = color_samples,
+         .pColorAttachmentSamples = subpass->sample_count_amd.samples,
          .depthStencilAttachmentSamples = depth_stencil_samples,
       };
 
       subpass->ial.info = (VkRenderingInputAttachmentIndexInfo) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
-         .pNext = &subpass->sample_count_info_amd,
+         .pNext = &subpass->sample_count_amd.info,
          .colorAttachmentCount = subpass->color_count,
          .pColorAttachmentInputIndices = subpass->ial.colors,
          /* From the Vulkan 1.3.204 spec:
@@ -803,7 +788,7 @@ vk_common_CreateRenderPass2(VkDevice _device,
          .pNext = &subpass->ial.info,
          .viewMask = desc->viewMask,
          .colorAttachmentCount = desc->colorAttachmentCount,
-         .pColorAttachmentFormats = color_formats,
+         .pColorAttachmentFormats = subpass->color_attachment_formats,
          .depthAttachmentFormat = depth_format,
          .stencilAttachmentFormat = stencil_format,
       };
@@ -815,7 +800,7 @@ vk_common_CreateRenderPass2(VkDevice _device,
          .flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT,
          .viewMask = desc->viewMask,
          .colorAttachmentCount = desc->colorAttachmentCount,
-         .pColorAttachmentFormats = color_formats,
+         .pColorAttachmentFormats = subpass->color_attachment_formats,
          .depthAttachmentFormat = depth_format,
          .stencilAttachmentFormat = stencil_format,
          .rasterizationSamples = samples,
@@ -832,10 +817,6 @@ vk_common_CreateRenderPass2(VkDevice _device,
    }
    assert(next_subpass_attachment ==
           subpass_attachments + subpass_attachment_count);
-   assert(next_subpass_color_format ==
-          subpass_color_formats + subpass_color_attachment_count);
-   assert(next_subpass_color_samples ==
-          subpass_color_samples + subpass_color_attachment_count);
 
    /* Walk forwards over the subpasses to compute first_subpass masks for all
     * attachments.
@@ -1013,7 +994,7 @@ vk_get_pipeline_sample_count_info_amd(const VkGraphicsPipelineCreateInfo *info)
    VK_FROM_HANDLE(vk_render_pass, render_pass, info->renderPass);
    if (render_pass != NULL) {
       assert(info->subpass < render_pass->subpass_count);
-      return &render_pass->subpasses[info->subpass].sample_count_info_amd;
+      return &render_pass->subpasses[info->subpass].sample_count_amd.info;
    }
 
    return vk_find_struct_const(info->pNext, ATTACHMENT_SAMPLE_COUNT_INFO_AMD);
