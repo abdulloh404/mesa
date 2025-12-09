@@ -594,7 +594,7 @@ vk_common_CreateRenderPass2(VkDevice _device,
          vk_find_struct_const(desc->pNext,
                               SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE);
 
-      if (ds_resolve) {
+      if (ds_resolve && subpass->depth_stencil_attachment) {
          if (ds_resolve->pDepthStencilResolveAttachment &&
              ds_resolve->pDepthStencilResolveAttachment->attachment != VK_ATTACHMENT_UNUSED) {
             subpass->depth_stencil_resolve_attachment = next_subpass_attachment++;
