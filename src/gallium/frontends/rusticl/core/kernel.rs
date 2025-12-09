@@ -993,7 +993,6 @@ fn compile_nir_variant(
         nir_variable_mode::nir_var_mem_shared
             | nir_variable_mode::nir_var_function_temp
             | nir_variable_mode::nir_var_shader_temp
-            | nir_variable_mode::nir_var_uniform
             | nir_variable_mode::nir_var_mem_global
             | nir_variable_mode::nir_var_mem_generic,
         Some(glsl_get_cl_type_size_align),
@@ -1033,6 +1032,23 @@ fn compile_nir_variant(
     );
 
     nir_pass!(nir, rusticl_lower_intrinsics, &mut lower_state);
+
+    // We can only dce uniform variables _after_ lowering intrinsics
+    nir_pass!(
+        nir,
+        nir_remove_dead_variables,
+        nir_variable_mode::nir_var_uniform,
+        &dv_opts,
+    );
+
+    // This calculates uniform usage, which we'll need for lowering it to an UBO
+    nir_pass!(
+        nir,
+        nir_lower_vars_to_explicit_types,
+        nir_variable_mode::nir_var_uniform,
+        Some(glsl_get_cl_type_size_align),
+    );
+
     nir_pass!(
         nir,
         nir_lower_explicit_io,
