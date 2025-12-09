@@ -101,13 +101,13 @@ rusticl_lower_intrinsics(nir_shader *nir, struct rusticl_lower_state* state)
    );
 }
 
-static nir_def*
-rusticl_lower_input_instr(struct nir_builder *b, nir_instr *instr, void *_)
+static bool
+rusticl_lower_input_instr(struct nir_builder *b, nir_intrinsic_instr *intrins, void *_)
 {
-   nir_intrinsic_instr *intrins = nir_instr_as_intrinsic(instr);
    if (intrins->intrinsic != nir_intrinsic_load_kernel_input)
-      return NULL;
+      return false;
 
+   b->cursor = nir_after_instr(&intrins->instr);
    nir_def *ubo_idx = nir_imm_int(b, 0);
    nir_def *uniform_offset = intrins->src[0].ssa;
 
@@ -123,7 +123,8 @@ rusticl_lower_input_instr(struct nir_builder *b, nir_instr *instr, void *_)
    nir_intrinsic_set_range_base(load, nir_intrinsic_base(intrins));
    nir_intrinsic_set_range(load, nir_intrinsic_range(intrins));
 
-   return load_result;
+   nir_def_replace(&intrins->def, load_result);
+   return true;
 }
 
 bool
@@ -133,10 +134,10 @@ rusticl_lower_inputs(nir_shader *shader)
 
    assert(!shader->info.first_ubo_is_default_ubo);
 
-   progress = nir_shader_lower_instructions(
+   progress = nir_shader_intrinsics_pass(
       shader,
-      rusticl_lower_intrinsics_filter,
       rusticl_lower_input_instr,
+      nir_metadata_control_flow,
       NULL
    );
 
