@@ -456,6 +456,15 @@ vk_subpass_attachment_link_resolve(struct vk_subpass_attachment *att,
    att->resolve = resolve;
 }
 
+static VkResolveModeFlagBits
+resolve_mode_for_format(VkFormat format)
+{
+   if (vk_format_is_int(format))
+      return VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+   else
+      return VK_RESOLVE_MODE_AVERAGE_BIT;
+}
+
 VKAPI_ATTR VkResult VKAPI_CALL
 vk_common_CreateRenderPass2(VkDevice _device,
                             const VkRenderPassCreateInfo2 *pCreateInfo,
@@ -579,6 +588,35 @@ vk_common_CreateRenderPass2(VkDevice _device,
          }
       }
 
+      for (uint32_t a = 0; a < desc->colorAttachmentCount; a++) {
+         struct vk_subpass_attachment *sp_att = &subpass->color_attachments[a];
+         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+            continue;
+
+         assert(sp_att->attachment < pass->attachment_count);
+         const struct vk_render_pass_attachment *rp_att =
+            &pass->attachments[sp_att->attachment];
+
+         if (sp_att->resolve != NULL) {
+            assert(rp_att->samples > 1);
+
+            assert(sp_att->resolve->attachment < pass->attachment_count);
+            const struct vk_render_pass_attachment *resolve_rp_att =
+               &pass->attachments[sp_att->resolve->attachment];
+
+            if (resolve_rp_att->has_external_format) {
+               sp_att->resolve_mode =
+                  VK_RESOLVE_MODE_EXTERNAL_FORMAT_DOWNSAMPLE_BIT_ANDROID;
+            } else {
+               assert(resolve_rp_att->format == rp_att->format);
+               sp_att->resolve_mode = resolve_mode_for_format(rp_att->format);
+            }
+         } else if (subpass->mrtss_samples != 0 &&
+                    rp_att->samples == VK_SAMPLE_COUNT_1_BIT) {
+            sp_att->resolve_mode = resolve_mode_for_format(rp_att->format);
+         }
+      }
+
       if (desc->pDepthStencilAttachment &&
           desc->pDepthStencilAttachment->attachment != VK_ATTACHMENT_UNUSED) {
          subpass->depth_stencil_attachment = next_subpass_attachment++;
@@ -608,8 +646,39 @@ vk_common_CreateRenderPass2(VkDevice _device,
                                                subpass->depth_stencil_resolve_attachment,
                                                pCreateInfo);
          }
+
+         struct vk_subpass_attachment *sp_att =
+            subpass->depth_stencil_attachment;
+         assert(sp_att->attachment < pass->attachment_count);
+         const struct vk_render_pass_attachment *rp_att =
+            &pass->attachments[sp_att->attachment];
+
+         if (subpass->depth_stencil_resolve_attachment)
+            assert(rp_att->samples > 1);
+
+         VkImageAspectFlags resolve_aspects = rp_att->aspects;
+         if (subpass->depth_stencil_resolve_attachment) {
+            struct vk_subpass_attachment *resolve_sp_att =
+               subpass->depth_stencil_resolve_attachment;
+            assert(resolve_sp_att->attachment < pass->attachment_count);
+            const struct vk_render_pass_attachment *resolve_rp_att =
+               &pass->attachments[resolve_sp_att->attachment];
+
+            /* From the Vulkan 1.3.204 spec:
+             *
+             *    "VkSubpassDescriptionDepthStencilResolve::depthResolveMode is
+             *    ignored if the VkFormat of the pDepthStencilResolveAttachment
+             *    does not have a depth component. Similarly,
+             *    VkSubpassDescriptionDepthStencilResolve::stencilResolveMode is
+             *    ignored if the VkFormat of the pDepthStencilResolveAttachment
+             *    does not have a stencil component."
+             */
+            resolve_aspects &= resolve_rp_att->aspects;
+         }
+
          if (subpass->depth_stencil_resolve_attachment ||
-             subpass->mrtss_samples != 0) {
+             (subpass->mrtss_samples != 0 &&
+              rp_att->samples == VK_SAMPLE_COUNT_1_BIT)) {
             /* From the Vulkan 1.3.204 spec:
              *
              *    VUID-VkSubpassDescriptionDepthStencilResolve-pDepthStencilResolveAttachment-03178
@@ -621,9 +690,19 @@ vk_common_CreateRenderPass2(VkDevice _device,
             assert(ds_resolve->depthResolveMode != VK_RESOLVE_MODE_NONE ||
                    ds_resolve->stencilResolveMode != VK_RESOLVE_MODE_NONE);
 
-            subpass->depth_resolve_mode = ds_resolve->depthResolveMode;
-            subpass->stencil_resolve_mode = ds_resolve->stencilResolveMode;
+            if (resolve_aspects & VK_IMAGE_ASPECT_DEPTH_BIT)
+               sp_att->resolve_mode = ds_resolve->depthResolveMode;
+            if (resolve_aspects & VK_IMAGE_ASPECT_STENCIL_BIT)
+               sp_att->stencil_resolve_mode = ds_resolve->stencilResolveMode;
          }
+
+         /* Technicaly, I don't think this is supposed to happen but there's
+          * enough crazy around resolves and depth/stencil aspects that we may
+          * as well do one final check just to be sure.
+          */
+         if (sp_att->resolve_mode == VK_RESOLVE_MODE_NONE &&
+             sp_att->stencil_resolve_mode == VK_RESOLVE_MODE_NONE)
+            sp_att->resolve = NULL;
       }
 
       const VkFragmentShadingRateAttachmentInfoKHR *fsr_att_info =
@@ -1969,6 +2048,11 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          color_attachment->storeOp = VK_ATTACHMENT_STORE_OP_STORE;
       }
 
+      /* With multisample render to single sample, we may have a resolve even
+       * if we don't have a resolve attachment.
+       */
+      color_attachment->resolveMode = sp_att->resolve_mode;
+
       if (sp_att->resolve != NULL) {
          assert(sp_att->resolve->attachment < pass->attachment_count);
          struct vk_attachment_state *res_att_state =
@@ -1982,12 +2066,6 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
 
          const struct vk_render_pass_attachment *resolve_att =
             &pass->attachments[sp_att->resolve->attachment];
-         if (resolve_att->has_external_format)
-            color_attachment->resolveMode = VK_RESOLVE_MODE_EXTERNAL_FORMAT_DOWNSAMPLE_BIT_ANDROID;
-         else if (vk_format_is_int(res_att_state->image_view->format))
-            color_attachment->resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-         else
-            color_attachment->resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
 
          color_attachment->resolveImageView =
             vk_image_view_to_handle(res_att_state->image_view);
@@ -1995,12 +2073,6 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
 
          color_attachment_flags->flags =
             vk_attachment_description_flags_to_rendering_flags(resolve_att->flags);
-      } else if (subpass->mrtss_samples != 0 &&
-                 rp_att->samples == VK_SAMPLE_COUNT_1_BIT) {
-         if (vk_format_is_int(att_state->image_view->format))
-            color_attachment->resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-         else
-            color_attachment->resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
       }
    }
 
@@ -2146,65 +2218,36 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             att_state->views[view].sample_locations = sample_locations;
       }
 
-      if (sp_att->resolve != NULL ||
-          (subpass->mrtss_samples != 0 &&
-           rp_att->samples == VK_SAMPLE_COUNT_1_BIT)) {
-         const struct vk_subpass_attachment *res_sp_att = sp_att->resolve ? sp_att->resolve : sp_att;
-         assert(res_sp_att->attachment < pass->attachment_count);
-         const struct vk_render_pass_attachment *res_rp_att =
-            &pass->attachments[res_sp_att->attachment];
+      /* With multisample render to single sample, we may have a resolve even
+       * if we don't have a resolve attachment.
+       */
+      depth_attachment.resolveMode = sp_att->resolve_mode;
+      stencil_attachment.resolveMode = sp_att->stencil_resolve_mode;
+
+      if (sp_att->resolve != NULL) {
+         assert(sp_att->resolve->attachment < pass->attachment_count);
          struct vk_attachment_state *res_att_state =
-            &cmd_buffer->attachments[res_sp_att->attachment];
-
-         /* From the Vulkan 1.3.204 spec:
-          *
-          *    "VkSubpassDescriptionDepthStencilResolve::depthResolveMode is
-          *    ignored if the VkFormat of the pDepthStencilResolveAttachment
-          *    does not have a depth component. Similarly,
-          *    VkSubpassDescriptionDepthStencilResolve::stencilResolveMode is
-          *    ignored if the VkFormat of the pDepthStencilResolveAttachment
-          *    does not have a stencil component."
-          *
-          * TODO: Should we handle this here or when we create the render
-          * pass?  Handling it here makes load ops "correct" in the sense
-          * that, if we resolve to the wrong aspect, we will still consider
-          * it bound and clear it if requested.
-          */
-         VkResolveModeFlagBits depth_resolve_mode = VK_RESOLVE_MODE_NONE;
-         if (res_rp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT)
-            depth_resolve_mode = subpass->depth_resolve_mode;
-
-         VkResolveModeFlagBits stencil_resolve_mode = VK_RESOLVE_MODE_NONE;
-         if (res_rp_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT)
-            stencil_resolve_mode = subpass->stencil_resolve_mode;
+            &cmd_buffer->attachments[sp_att->resolve->attachment];
 
          VkImageAspectFlags resolved_aspects = 0;
 
-         if (depth_resolve_mode != VK_RESOLVE_MODE_NONE) {
-            depth_attachment.resolveMode = depth_resolve_mode;
-            if (sp_att->resolve) {
-               depth_attachment.resolveImageView =
-                  vk_image_view_to_handle(res_att_state->image_view);
-               depth_attachment.resolveImageLayout =
-                  sp_att->resolve->layout;
-            }
-
+         if (depth_attachment.resolveMode != VK_RESOLVE_MODE_NONE) {
+            depth_attachment.resolveImageView =
+               vk_image_view_to_handle(res_att_state->image_view);
+            depth_attachment.resolveImageLayout =
+               sp_att->resolve->layout;
             resolved_aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
          }
 
-         if (stencil_resolve_mode != VK_RESOLVE_MODE_NONE) {
-            stencil_attachment.resolveMode = stencil_resolve_mode;
-            if (sp_att->resolve) {
-               stencil_attachment.resolveImageView =
-                  vk_image_view_to_handle(res_att_state->image_view);
-               stencil_attachment.resolveImageLayout =
-                  sp_att->resolve->stencil_layout;
-            }
-
+         if (stencil_attachment.resolveMode != VK_RESOLVE_MODE_NONE) {
+            stencil_attachment.resolveImageView =
+               vk_image_view_to_handle(res_att_state->image_view);
+            stencil_attachment.resolveImageLayout =
+               sp_att->resolve->stencil_layout;
             resolved_aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
          }
 
-         if (sp_att->resolve && resolved_aspects == rp_att->aspects) {
+         if (resolved_aspects == rp_att->aspects) {
             /* The resolve attachment is entirely overwritten by the
              * resolve operation so the load op really doesn't matter.
              * We can consider the resolve as being the load.

@@ -75,6 +75,9 @@ struct vk_subpass_attachment {
 
    /** Resolve attachment, if any */
    struct vk_subpass_attachment *resolve;
+
+   VkResolveModeFlagBits resolve_mode;
+   VkResolveModeFlagBits stencil_resolve_mode;
 };
 
 /***/
@@ -124,12 +127,6 @@ struct vk_subpass {
 
    bool has_external_src_dependency;
    bool has_external_dst_dependency;
-
-   /** VkSubpassDescriptionDepthStencilResolve::depthResolveMode */
-   VkResolveModeFlagBits depth_resolve_mode;
-
-   /** VkSubpassDescriptionDepthStencilResolve::stencilResolveMode */
-   VkResolveModeFlagBits stencil_resolve_mode;
 
    /** VkFragmentShadingRateAttachmentInfoKHR::shadingRateAttachmentTexelSize */
    VkExtent2D fragment_shading_rate_attachment_texel_size;
