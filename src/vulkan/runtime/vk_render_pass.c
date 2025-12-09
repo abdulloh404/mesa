@@ -31,6 +31,7 @@
 #include "vk_format.h"
 #include "vk_framebuffer.h"
 #include "vk_image.h"
+#include "vk_physical_device.h"
 #include "vk_util.h"
 #include "vk_android.h"
 
@@ -463,6 +464,480 @@ resolve_mode_for_format(VkFormat format)
       return VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
    else
       return VK_RESOLVE_MODE_AVERAGE_BIT;
+}
+
+struct vk_render {
+   uint32_t view_mask;
+   VkSampleCountFlagBits mrtss_samples;
+   VkSampleCountFlagBits attachment_samples;
+   bool legacy_dithering_enabled;
+
+   uint32_t color_count;
+   struct vk_subpass_attachment color_attachments[MESA_VK_MAX_COLOR_ATTACHMENTS];
+   struct vk_subpass_attachment depth_stencil_attachment;
+
+   VkExtent2D fragment_shading_rate_attachment_texel_size;
+   struct vk_subpass_attachment fragment_shading_rate_attachment;
+};
+
+static void
+vk_render_init_empty(struct vk_render *render)
+{
+   *render = (struct vk_render) {
+      .color_count = 0,
+      .depth_stencil_attachment = {
+         .attachment = VK_ATTACHMENT_UNUSED,
+      },
+      .fragment_shading_rate_attachment = {
+         .attachment = VK_ATTACHMENT_UNUSED,
+      },
+   };
+}
+
+#ifndef NDEBUG
+static bool
+vk_render_has_used_attachment(const struct vk_render *render)
+{
+   for (uint32_t c = 0; c < render->color_count; c++) {
+      if (render->color_attachments[c].attachment != VK_ATTACHMENT_UNUSED)
+         return true;
+   }
+
+   if (render->depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED)
+      return true;
+
+   return false;
+}
+#endif
+
+static bool
+vk_render_has_attachments(const struct vk_render *render)
+{
+   assert(vk_render_has_used_attachment(render) ==
+          (render->attachment_samples != 0));
+   return render->attachment_samples != 0;
+}
+
+static bool
+vk_render_is_empty(const struct vk_render *render)
+{
+   if (render->view_mask == 0)
+      assert(!vk_render_has_attachments(render));
+
+   return render->view_mask == 0;
+}
+
+static uint32_t
+vk_subpass_attachment_samples(const struct vk_render_pass *pass,
+                              const struct vk_subpass_attachment *sp_att)
+{
+   if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+      return 0;
+
+   assert(sp_att->attachment < pass->attachment_count);
+   return pass->attachments[sp_att->attachment].samples;
+}
+
+static void
+vk_render_init_for_single_subpass(struct vk_render *render,
+                                  const struct vk_render_pass *pass,
+                                  const struct vk_subpass *subpass)
+{
+   vk_render_init_empty(render);
+
+   render->view_mask = subpass->view_mask;
+   render->mrtss_samples = subpass->mrtss_samples;
+   render->legacy_dithering_enabled = subpass->legacy_dithering_enabled;
+
+   render->color_count = subpass->color_count;
+   for (uint32_t a = 0; a < subpass->color_count; a++) {
+      const struct vk_subpass_attachment *sp_att =
+         &subpass->color_attachments[a];
+      render->color_attachments[a] = *sp_att;
+      render->attachment_samples |= vk_subpass_attachment_samples(pass, sp_att);
+   }
+
+   if (subpass->depth_stencil_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->depth_stencil_attachment;
+      render->depth_stencil_attachment = *sp_att;
+      render->attachment_samples |= vk_subpass_attachment_samples(pass, sp_att);
+   }
+
+   if (subpass->fragment_shading_rate_attachment != NULL) {
+      render->fragment_shading_rate_attachment_texel_size =
+         subpass->fragment_shading_rate_attachment_texel_size;
+      render->fragment_shading_rate_attachment =
+         *subpass->fragment_shading_rate_attachment;
+   }
+}
+
+static bool
+vk_render_can_add_subpass(const struct vk_render *render,
+                          const struct vk_render_pass *pass,
+                          const struct vk_subpass *subpass)
+{
+   const struct vk_physical_device *device = pass->base.device->physical;
+
+   /* We can always add to an empty render */
+   if (vk_render_is_empty(render))
+      return true;
+
+   /* If the subpass has no attachments, then the sample count is determined
+    * based on dynamic state and/or pipelines.  Merging two of those is
+    * probably safe if variableMultisampleRate is supported but there also
+    * doesn't seem to be much point in doing so since there's no tile memory
+    * to share anyway.  We definitely can't merge one with attachments into
+    * one without.
+    */
+   if (!vk_render_has_attachments(render) ||
+       (subpass->color_count == 0 && subpass->depth_stencil_attachment == NULL))
+      return false;
+
+   /* View mask is per-render */
+   if (render->view_mask != subpass->view_mask)
+      return false;
+
+   /* Multisample render to single sample does a multisampled render and then
+    * immediately resolves the results, leaving no multisampling at the end of
+    * the subpass.  If the previous subpass did MRTSS then it makes no sense
+    * to merge something into the end of it because that subpass would have
+    * access to the per-sample values, not the resolved values.
+    *
+    * However, if the sample counts otheriwse match, then it's fine to have a
+    * regular multisampled subpass merged with a MRTSS subpass right after it.
+    */
+   if (render->mrtss_samples != 0)
+      return false;
+
+   if (subpass->mrtss_samples != 0 &&
+       subpass->mrtss_samples != render->attachment_samples)
+      return false;
+
+   if (subpass->legacy_dithering_enabled != render->legacy_dithering_enabled)
+      return false;
+
+   /* For the purposes of vk_render_[can_]add_subpass(), we assume that color
+    * attachments are always tightly packed.  This means you can't use
+    * vk_render_init_single_subpass() and then vk_render_add_subpass() to it
+    * later.
+    */
+   for (uint32_t c = 0; c < render->color_count; c++)
+      assert(render->color_attachments[c].attachment != VK_ATTACHMENT_UNUSED);
+
+   uint32_t new_color_count = render->color_count;
+   for (uint32_t a = 0; a < subpass->color_count; a++) {
+      const struct vk_subpass_attachment *sp_att =
+         &subpass->color_attachments[a];
+      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+         continue;
+
+      /* We could theoretically merge subpasses with different sample counts
+       * if we have VK_AMD_mixed_attachment_samples or
+       * VK_NV_framebuffer_mixed_samples but the rules are weird and hard to
+       * follow and those drivers aren't going to benefit much from subpass
+       * merging anyway.  Just reject merges with differing sample counts.
+       */
+      if (vk_subpass_attachment_samples(pass, sp_att) !=
+          render->attachment_samples)
+         return false;
+
+      bool found = false;
+      for (uint32_t c = 0; c < render->color_count; c++) {
+         const struct vk_subpass_attachment *r_att =
+            &render->color_attachments[c];
+         if (r_att->attachment == sp_att->attachment) {
+            /* If a previous subpass resolves this attachment then we need to
+             * do that resolve BEFORE this subpass writes anything.  We can't
+             * merge them.
+             */
+            if (r_att->resolve != NULL)
+               return false;
+
+            found = true;
+            break;
+         }
+      }
+
+      /* If we didn't find it, we'll need a new attachment */
+      if (!found)
+         new_color_count++;
+   }
+
+   if (new_color_count > device->properties.maxColorAttachments)
+      return false;
+
+   if (subpass->depth_stencil_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->depth_stencil_attachment;
+      const struct vk_subpass_attachment *r_att =
+         &render->depth_stencil_attachment;
+
+      /* We can only have one depth/stencil attachment bound and can't switch
+       * it mid-rendering.  If there's a mismatch, we can't merge.
+       */
+      assert(sp_att->attachment != VK_ATTACHMENT_UNUSED);
+      if (r_att->attachment != VK_ATTACHMENT_UNUSED &&
+          r_att->attachment != sp_att->attachment)
+         return false;
+
+      /* See the similar check for color above */
+      if (vk_subpass_attachment_samples(pass, sp_att) !=
+          render->attachment_samples)
+         return false;
+
+      /* If a previous subpass resolves depth/stencil then we need to do that
+       * resolve BEFORE this subpass writes anything.  We can't merge them
+       * unless this subpass treats the depth/stencil atachment as read-only.
+       */
+      if (r_att->resolve != NULL) {
+         if ((sp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
+             !vk_image_layout_is_read_only(sp_att->layout,
+                                           VK_IMAGE_ASPECT_DEPTH_BIT))
+            return false;
+
+         if ((sp_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT) &&
+             !vk_image_layout_is_read_only(sp_att->stencil_layout,
+                                           VK_IMAGE_ASPECT_STENCIL_BIT))
+            return false;
+
+         /* Or if we also have a resolve attachment.  We can't resolve twice
+          * with a single CmdBegin/EndRendering().
+          */
+         if (r_att->resolve != NULL)
+            return false;
+      }
+   }
+
+   if (subpass->fragment_shading_rate_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->fragment_shading_rate_attachment;
+      const struct vk_subpass_attachment *r_att =
+         &render->fragment_shading_rate_attachment;
+
+      /* We can't use a fragment shading rate attachment that was written as a
+       * color attachment in a previous subpass.  This shouldn't even really
+       * be possible given size and other constraints but it doesn't hurt to
+       * check.
+       */
+      for (uint32_t c = 0; c < render->color_count; c++) {
+         if (render->color_attachments[c].attachment == sp_att->attachment)
+            return false;
+      }
+
+      /* We can only have one fragment shading rate attachment bound and can't
+       * switch it mid-rendering.  If there's a mismatch, we can't merge.
+       */
+      assert(r_att->attachment != VK_ATTACHMENT_UNUSED);
+      if (r_att->attachment != VK_ATTACHMENT_UNUSED &&
+          r_att->attachment != sp_att->attachment)
+         return false;
+
+      if (subpass->fragment_shading_rate_attachment_texel_size.width !=
+             render->fragment_shading_rate_attachment_texel_size.width ||
+          subpass->fragment_shading_rate_attachment_texel_size.height !=
+             render->fragment_shading_rate_attachment_texel_size.height)
+         return false;
+   }
+
+   return true;
+}
+
+/* Earlier layouts win.  We prefer We prefer read/write over read-only and
+ * GENERAL over specific layouts because, presumably, the client had a
+ * reason for specifying GENERAL.
+ */
+static const VkImageLayout color_layout_ranking[] = {
+   VK_IMAGE_LAYOUT_GENERAL,
+   VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL,
+   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+   VK_IMAGE_LAYOUT_MAX_ENUM,
+};
+
+static const VkImageLayout depth_layout_ranking[] = {
+   VK_IMAGE_LAYOUT_GENERAL,
+   VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+   VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
+   VK_IMAGE_LAYOUT_MAX_ENUM,
+};
+
+static const VkImageLayout stencil_layout_ranking[] = {
+   VK_IMAGE_LAYOUT_GENERAL,
+   VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL,
+   VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL,
+   VK_IMAGE_LAYOUT_MAX_ENUM,
+};
+
+static const VkImageLayout fsr_layout_ranking[] = {
+   VK_IMAGE_LAYOUT_GENERAL,
+   VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
+   VK_IMAGE_LAYOUT_MAX_ENUM,
+};
+
+static VkImageLayout
+choose_best_layout(VkImageLayout a, VkImageLayout b,
+                   const VkImageLayout *ranking)
+{
+   if (a == b)
+      return a;
+
+   for (uint32_t i = 0; ranking[i] != VK_IMAGE_LAYOUT_MAX_ENUM; i++) {
+      if (ranking[i] == a)
+         return a;
+      if (ranking[i] == b)
+         return b;
+   }
+
+   UNREACHABLE("Invalid layout for aspect");
+   return VK_IMAGE_LAYOUT_GENERAL;
+}
+
+static void
+vk_subpass_attachment_merge(struct vk_subpass_attachment *r_att,
+                            const struct vk_subpass_attachment *sp_att,
+                            const VkImageLayout *layout_ranking)
+{
+   assert(r_att->aspects == sp_att->aspects);
+   r_att->usage |= sp_att->usage;
+
+   r_att->layout = choose_best_layout(r_att->layout, sp_att->layout,
+                                      layout_ranking);
+   if (r_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
+      r_att->stencil_layout = choose_best_layout(r_att->stencil_layout,
+                                                 sp_att->stencil_layout,
+                                                 stencil_layout_ranking);
+   } else {
+      assert(r_att->stencil_layout == VK_IMAGE_LAYOUT_UNDEFINED);
+   }
+
+   r_att->first_subpass |= sp_att->first_subpass;
+   r_att->last_subpass |= sp_att->last_subpass;
+
+   assert(r_att->resolve_mode == VK_RESOLVE_MODE_NONE);
+   assert(r_att->stencil_resolve_mode == VK_RESOLVE_MODE_NONE);
+   r_att->resolve_mode = sp_att->resolve_mode;
+   r_att->stencil_resolve_mode = sp_att->stencil_resolve_mode;
+
+   if (sp_att->resolve != NULL) {
+      assert(r_att->resolve == NULL);
+      r_att->resolve = sp_att->resolve;
+   }
+}
+
+static void
+vk_render_add_subpass(struct vk_render *render,
+                      const struct vk_render_pass *pass,
+                      const struct vk_subpass *subpass)
+{
+   assert(vk_render_can_add_subpass(render, pass, subpass));
+
+   if (render->view_mask == 0)
+      render->view_mask = subpass->view_mask;
+   else
+      assert(render->view_mask == subpass->view_mask);
+
+   if (subpass->mrtss_samples != 0) {
+      assert(render->mrtss_samples == 0);
+      render->mrtss_samples = subpass->mrtss_samples;
+   }
+
+   render->legacy_dithering_enabled |= subpass->legacy_dithering_enabled;
+
+   for (uint32_t a = 0; a < subpass->color_count; a++) {
+      const struct vk_subpass_attachment *sp_att =
+         &subpass->color_attachments[a];
+      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+         continue;
+
+      bool found = false;
+      for (uint32_t c = 0; c < render->color_count; c++) {
+         struct vk_subpass_attachment *r_att = &render->color_attachments[c];
+         assert(r_att->attachment != VK_ATTACHMENT_UNUSED);
+         if (r_att->attachment == sp_att->attachment) {
+            vk_subpass_attachment_merge(r_att, sp_att, color_layout_ranking);
+            found = true;
+            break;
+         }
+      }
+
+      if (!found) {
+         assert(render->color_count < MESA_VK_MAX_COLOR_ATTACHMENTS);
+         render->color_attachments[render->color_count++] = *sp_att;
+         render->attachment_samples |=
+            vk_subpass_attachment_samples(pass, sp_att);
+      }
+   }
+
+   if (subpass->depth_stencil_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->depth_stencil_attachment;
+      struct vk_subpass_attachment *r_att =
+         &render->depth_stencil_attachment;
+
+      if (r_att->attachment == VK_ATTACHMENT_UNUSED) {
+         *r_att = *sp_att;
+         render->attachment_samples |=
+            vk_subpass_attachment_samples(pass, sp_att);
+      } else {
+         vk_subpass_attachment_merge(r_att, sp_att, depth_layout_ranking);
+      }
+   }
+
+   if (subpass->fragment_shading_rate_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->fragment_shading_rate_attachment;
+      struct vk_subpass_attachment *r_att =
+         &render->fragment_shading_rate_attachment;
+
+      if (r_att->attachment == VK_ATTACHMENT_UNUSED) {
+         render->fragment_shading_rate_attachment_texel_size =
+            subpass->fragment_shading_rate_attachment_texel_size;
+         *r_att = *sp_att;
+      } else {
+         assert(subpass->fragment_shading_rate_attachment_texel_size.width ==
+                render->fragment_shading_rate_attachment_texel_size.width);
+         assert(subpass->fragment_shading_rate_attachment_texel_size.height ==
+                render->fragment_shading_rate_attachment_texel_size.height);
+         vk_subpass_attachment_merge(r_att, sp_att, fsr_layout_ranking);
+      }
+   }
+
+   /* We don't actually bind input attachments directly here.  However, since
+    * we extend the lifeteims of subpass attachments, we need to take input
+    * attachments into account in the first/last_subpass flags so they
+    * accurately represent the entire range described by the render.
+    */
+   for (uint32_t a = 0; a < subpass->input_count; a++) {
+      const struct vk_subpass_attachment *sp_att =
+         &subpass->input_attachments[a];
+      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+         continue;
+
+      if (sp_att->first_subpass == 0 && sp_att->last_subpass == 0)
+         continue;
+
+      struct vk_subpass_attachment *r_att;
+      for (uint32_t c = 0; c < render->color_count; c++) {
+         r_att = &render->color_attachments[c];
+         if (r_att->attachment == sp_att->attachment) {
+            r_att->first_subpass |= sp_att->first_subpass;
+            r_att->last_subpass |= sp_att->last_subpass;
+            break;
+         }
+      }
+
+      r_att = &render->depth_stencil_attachment;
+      if (r_att->attachment == sp_att->attachment) {
+         r_att->first_subpass |= sp_att->first_subpass;
+         r_att->last_subpass |= sp_att->last_subpass;
+      }
+
+      r_att = &render->fragment_shading_rate_attachment;
+      if (r_att->attachment == sp_att->attachment) {
+         r_att->first_subpass |= sp_att->first_subpass;
+         r_att->last_subpass |= sp_att->last_subpass;
+      }
+   }
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
