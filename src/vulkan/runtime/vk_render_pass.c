@@ -1767,12 +1767,24 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
    if (pass == NULL)
       return NULL;
 
-   assert(inheritance->subpass < pass->subpass_count);
-   const struct vk_subpass *subpass = &pass->subpasses[inheritance->subpass];
+   const uint32_t subpass_idx = inheritance->subpass;
+   assert(subpass_idx < pass->subpass_count);
 
    VK_FROM_HANDLE(vk_framebuffer, fb, inheritance->framebuffer);
    if (fb == NULL || (fb->flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT))
       return NULL;
+
+   struct vk_render render;
+   vk_render_init_for_single_subpass(&render, pass,
+                                     &pass->subpasses[subpass_idx]);
+
+   uint32_t color_count = 0;
+   for (uint32_t c = 0; c < MESA_VK_MAX_COLOR_ATTACHMENTS; c++) {
+      if (render.color_attachments[c].attachment != VK_ATTACHMENT_UNUSED)
+         color_count = MAX2(color_count, c + 1);
+   }
+   const bool has_ds =
+      render.depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED;
 
    data->rendering = (VkRenderingInfo) {
       .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -1782,57 +1794,57 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
          .extent = { fb->width, fb->height },
       },
       .layerCount = fb->layers,
-      .viewMask = pass->is_multiview ? subpass->view_mask : 0,
+      .viewMask = pass->is_multiview ? render.view_mask : 0,
    };
 
    VkRenderingAttachmentInfo *attachments = data->attachments;
-   VkRenderingAttachmentFlagsInfoKHR *attachments_flags = (VkRenderingAttachmentFlagsInfoKHR *)
-      (data->attachments + subpass->color_count +
-       2 * (subpass->depth_stencil_attachment != NULL));
+   VkRenderingAttachmentFlagsInfoKHR *attachments_flags =
+      (VkRenderingAttachmentFlagsInfoKHR *)
+      (data->attachments + color_count + 2 * has_ds);
 
-   for (unsigned i = 0; i < subpass->color_count; i++) {
-      const struct vk_subpass_attachment *sp_att =
-         &subpass->color_attachments[i];
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED) {
-         attachments[i] = (VkRenderingAttachmentInfo) {
+   for (unsigned c = 0; c < color_count; c++) {
+      const struct vk_subpass_attachment *r_att = &render.color_attachments[c];
+      if (r_att->attachment == VK_ATTACHMENT_UNUSED) {
+         attachments[c] = (VkRenderingAttachmentInfo) {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = VK_NULL_HANDLE,
          };
          continue;
       }
 
-      assert(sp_att->attachment < pass->attachment_count);
+      assert(r_att->attachment < pass->attachment_count);
+      const struct vk_render_pass_attachment *rp_att = &pass->attachments[c];
 
-      attachments_flags[i] = (VkRenderingAttachmentFlagsInfoKHR) {
+      attachments_flags[c] = (VkRenderingAttachmentFlagsInfoKHR) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_FLAGS_INFO_KHR,
          .flags = vk_attachment_description_flags_to_rendering_flags(
-            pass->attachments[sp_att->attachment].flags),
+            rp_att->flags),
       };
 
-      attachments[i] = (VkRenderingAttachmentInfo) {
+      attachments[c] = (VkRenderingAttachmentInfo) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-         .pNext = &attachments_flags[i],
-         .imageView = fb->attachments[sp_att->attachment],
-         .imageLayout = sp_att->layout,
+         .pNext = &attachments_flags[c],
+         .imageView = fb->attachments[r_att->attachment],
+         .imageLayout = r_att->layout,
          .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
          .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
       };
    }
-   data->rendering.colorAttachmentCount = subpass->color_count;
+   data->rendering.colorAttachmentCount = color_count;
    data->rendering.pColorAttachments = attachments;
-   attachments += subpass->color_count;
+   attachments += color_count;
 
-   if (subpass->depth_stencil_attachment) {
-      const struct vk_subpass_attachment *sp_att =
-         subpass->depth_stencil_attachment;
-      assert(sp_att->attachment < pass->attachment_count);
+   if (render.depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED) {
+      const struct vk_subpass_attachment *r_att =
+         &render.depth_stencil_attachment;
+      assert(r_att->attachment < pass->attachment_count);
 
-      VK_FROM_HANDLE(vk_image_view, iview, fb->attachments[sp_att->attachment]);
+      VK_FROM_HANDLE(vk_image_view, iview, fb->attachments[r_att->attachment]);
       if (iview->image->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
          *attachments = (VkRenderingAttachmentInfo) {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = vk_image_view_to_handle(iview),
-            .imageLayout = sp_att->layout,
+            .imageLayout = r_att->layout,
             .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
             .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
          };
@@ -1843,7 +1855,7 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
          *attachments = (VkRenderingAttachmentInfo) {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = vk_image_view_to_handle(iview),
-            .imageLayout = sp_att->stencil_layout,
+            .imageLayout = r_att->stencil_layout,
             .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
             .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
          };
@@ -1851,26 +1863,26 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
       }
    }
 
-   if (subpass->fragment_shading_rate_attachment) {
-      const struct vk_subpass_attachment *sp_att =
-         subpass->fragment_shading_rate_attachment;
-      assert(sp_att->attachment < pass->attachment_count);
+   if (render.fragment_shading_rate_attachment.attachment != VK_ATTACHMENT_UNUSED) {
+      const struct vk_subpass_attachment *r_att =
+         &render.fragment_shading_rate_attachment;
+      assert(r_att->attachment < pass->attachment_count);
 
       data->fsr_att = (VkRenderingFragmentShadingRateAttachmentInfoKHR) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR,
-         .imageView = fb->attachments[sp_att->attachment],
-         .imageLayout = sp_att->layout,
+         .imageView = fb->attachments[r_att->attachment],
+         .imageLayout = r_att->layout,
          .shadingRateAttachmentTexelSize =
-            subpass->fragment_shading_rate_attachment_texel_size,
+            render.fragment_shading_rate_attachment_texel_size,
       };
       __vk_append_struct(&data->rendering, &data->fsr_att);
    }
 
-   if (subpass->mrtss_samples != 0) {
+   if (render.mrtss_samples != 0) {
       data->mrtss = (VkMultisampledRenderToSingleSampledInfoEXT) {
          .sType = VK_STRUCTURE_TYPE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT,
          .multisampledRenderToSingleSampledEnable = true,
-         .rasterizationSamples = subpass->mrtss_samples,
+         .rasterizationSamples = render.mrtss_samples,
       };
       __vk_append_struct(&data->rendering, (void *)&data->mrtss);
    }
@@ -2919,9 +2931,12 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
    const struct vk_framebuffer *framebuffer = cmd_buffer->framebuffer;
    const uint32_t subpass_idx = cmd_buffer->subpass_idx;
    assert(subpass_idx < pass->subpass_count);
-   const struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
    struct vk_device_dispatch_table *disp =
       &cmd_buffer->base.device->dispatch_table;
+
+   struct vk_render render;
+   vk_render_init_for_single_subpass(&render, pass,
+                                     &pass->subpasses[subpass_idx]);
 
    /* First, we figure out all our attachments and attempt to handle image
     * layout transitions and load ops as part of vkCmdBeginRendering if we
@@ -2929,22 +2944,18 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
     * or quick vkCmdBegin/EndRendering to do the load op.
     */
 
-   STACK_ARRAY(VkRenderingAttachmentFlagsInfoKHR, color_attachments_flags,
-               subpass->color_count);
-   STACK_ARRAY(VkRenderingAttachmentInfo, color_attachments,
-               subpass->color_count);
-   STACK_ARRAY(VkRenderingAttachmentInitialLayoutInfoMESA,
-               color_attachment_initial_layouts,
-               subpass->color_count);
+   VkRenderingAttachmentInfo color_attachments[MESA_VK_MAX_COLOR_ATTACHMENTS];
+   VkRenderingAttachmentFlagsInfoKHR color_attachments_flags[MESA_VK_MAX_COLOR_ATTACHMENTS];
+   VkRenderingAttachmentInitialLayoutInfoMESA color_attachment_initial_layouts[MESA_VK_MAX_COLOR_ATTACHMENTS];
 
-   for (uint32_t i = 0; i < subpass->color_count; i++) {
-      const struct vk_subpass_attachment *sp_att =
-         &subpass->color_attachments[i];
+   uint32_t color_count = 0;
+   for (uint32_t c = 0; c < MESA_VK_MAX_COLOR_ATTACHMENTS; c++) {
+      const struct vk_subpass_attachment *r_att = &render.color_attachments[c];
+      VkRenderingAttachmentInfo *color_attachment = &color_attachments[c];
       VkRenderingAttachmentFlagsInfoKHR *color_attachment_flags =
-         &color_attachments_flags[i];
-      VkRenderingAttachmentInfo *color_attachment = &color_attachments[i];
+         &color_attachments_flags[c];
 
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED) {
+      if (r_att->attachment == VK_ATTACHMENT_UNUSED) {
          *color_attachment = (VkRenderingAttachmentInfo) {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = VK_NULL_HANDLE,
@@ -2952,11 +2963,13 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          continue;
       }
 
-      assert(sp_att->attachment < pass->attachment_count);
+      color_count = MAX2(color_count, c + 1);
+
+      assert(r_att->attachment < pass->attachment_count);
       const struct vk_render_pass_attachment *rp_att =
-         &pass->attachments[sp_att->attachment];
+         &pass->attachments[r_att->attachment];
       struct vk_attachment_state *att_state =
-         &cmd_buffer->attachments[sp_att->attachment];
+         &cmd_buffer->attachments[r_att->attachment];
 
       *color_attachment_flags = (VkRenderingAttachmentFlagsInfoKHR) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_FLAGS_INFO_KHR,
@@ -2966,25 +2979,25 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
          .pNext = color_attachment_flags,
          .imageView = vk_image_view_to_handle(att_state->image_view),
-         .imageLayout = sp_att->layout,
+         .imageLayout = r_att->layout,
       };
 
-      if (!(subpass->view_mask & att_state->views_loaded)) {
+      if (!(render.view_mask & att_state->views_loaded)) {
          /* None of these views have been used before */
          color_attachment->loadOp = rp_att->load_op;
          color_attachment->clearValue = att_state->clear_value;
-         att_state->views_loaded |= subpass->view_mask;
+         att_state->views_loaded |= render.view_mask;
 
          VkImageLayout initial_layout;
          if (can_use_attachment_initial_layout(cmd_buffer,
-                                               sp_att->attachment,
-                                               subpass->view_mask,
+                                               r_att->attachment,
+                                               render.view_mask,
                                                &initial_layout, NULL) &&
-             sp_att->layout != initial_layout) {
+             r_att->layout != initial_layout) {
             assert(color_attachment->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
 
             VkRenderingAttachmentInitialLayoutInfoMESA *color_initial_layout =
-               &color_attachment_initial_layouts[i];
+               &color_attachment_initial_layouts[c];
             *color_initial_layout = (VkRenderingAttachmentInitialLayoutInfoMESA) {
                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INITIAL_LAYOUT_INFO_MESA,
                .initialLayout = initial_layout,
@@ -2992,8 +3005,8 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             __vk_append_struct(color_attachment, color_initial_layout);
 
             vk_command_buffer_set_attachment_layout(cmd_buffer,
-                                                    sp_att->attachment,
-                                                    sp_att->layout,
+                                                    r_att->attachment,
+                                                    r_att->layout,
                                                     VK_IMAGE_LAYOUT_UNDEFINED);
          }
       } else {
@@ -3003,7 +3016,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          color_attachment->loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
       }
 
-      if (!(subpass->view_mask & ~sp_att->last_subpass)) {
+      if (!(render.view_mask & ~r_att->last_subpass)) {
          /* This is the last subpass for every view */
          color_attachment->storeOp = rp_att->store_op;
       } else {
@@ -3020,25 +3033,25 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       /* With multisample render to single sample, we may have a resolve even
        * if we don't have a resolve attachment.
        */
-      color_attachment->resolveMode = sp_att->resolve_mode;
+      color_attachment->resolveMode = r_att->resolve_mode;
 
-      if (sp_att->resolve != NULL) {
-         assert(sp_att->resolve->attachment < pass->attachment_count);
+      if (r_att->resolve != NULL) {
+         assert(r_att->resolve->attachment < pass->attachment_count);
          struct vk_attachment_state *res_att_state =
-            &cmd_buffer->attachments[sp_att->resolve->attachment];
+            &cmd_buffer->attachments[r_att->resolve->attachment];
 
          /* Resolve attachments are entirely overwritten by the resolve
           * operation so the load op really doesn't matter.  We can consider
           * the resolve as being the load.
           */
-         res_att_state->views_loaded |= subpass->view_mask;
+         res_att_state->views_loaded |= render.view_mask;
 
          const struct vk_render_pass_attachment *resolve_att =
-            &pass->attachments[sp_att->resolve->attachment];
+            &pass->attachments[r_att->resolve->attachment];
 
          color_attachment->resolveImageView =
             vk_image_view_to_handle(res_att_state->image_view);
-         color_attachment->resolveImageLayout = sp_att->resolve->layout;
+         color_attachment->resolveImageLayout = r_att->resolve->layout;
 
          color_attachment_flags->flags =
             vk_attachment_description_flags_to_rendering_flags(resolve_att->flags);
@@ -3065,21 +3078,21 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
    };
 
    const VkSampleLocationsInfoEXT *sample_locations = NULL;
-   if (subpass->depth_stencil_attachment != NULL) {
-      const struct vk_subpass_attachment *sp_att =
-         subpass->depth_stencil_attachment;
+   if (render.depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED) {
+      const struct vk_subpass_attachment *r_att =
+         &render.depth_stencil_attachment;
 
-      assert(sp_att->attachment < pass->attachment_count);
+      assert(r_att->attachment < pass->attachment_count);
       const struct vk_render_pass_attachment *rp_att =
-         &pass->attachments[sp_att->attachment];
+         &pass->attachments[r_att->attachment];
       struct vk_attachment_state *att_state =
-         &cmd_buffer->attachments[sp_att->attachment];
+         &cmd_buffer->attachments[r_att->attachment];
 
-      assert(sp_att->aspects == rp_att->aspects);
+      assert(r_att->aspects == rp_att->aspects);
       if (rp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
          depth_attachment.imageView =
             vk_image_view_to_handle(att_state->image_view);
-         depth_attachment.imageLayout = sp_att->layout;
+         depth_attachment.imageLayout = r_att->layout;
          depth_attachment_flags.flags =
             vk_attachment_description_flags_to_rendering_flags(rp_att->flags);
       }
@@ -3087,7 +3100,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       if (rp_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
          stencil_attachment.imageView =
             vk_image_view_to_handle(att_state->image_view);
-         stencil_attachment.imageLayout = sp_att->stencil_layout;
+         stencil_attachment.imageLayout = r_att->stencil_layout;
          stencil_attachment_flags.flags =
             vk_attachment_description_flags_to_rendering_flags(rp_att->flags);
       }
@@ -3097,22 +3110,22 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       __vk_append_struct(&stencil_attachment,
                          &stencil_attachment_flags);
 
-      if (!(subpass->view_mask & att_state->views_loaded)) {
+      if (!(render.view_mask & att_state->views_loaded)) {
          /* None of these views have been used before */
          depth_attachment.loadOp = rp_att->load_op;
          depth_attachment.clearValue = att_state->clear_value;
          stencil_attachment.loadOp = rp_att->stencil_load_op;
          stencil_attachment.clearValue = att_state->clear_value;
-         att_state->views_loaded |= subpass->view_mask;
+         att_state->views_loaded |= render.view_mask;
 
          VkImageLayout initial_layout, initial_stencil_layout;
          if (can_use_attachment_initial_layout(cmd_buffer,
-                                               sp_att->attachment,
-                                               subpass->view_mask,
+                                               r_att->attachment,
+                                               render.view_mask,
                                                &initial_layout,
                                                &initial_stencil_layout)) {
             if ((rp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
-                sp_att->layout != initial_layout) {
+                r_att->layout != initial_layout) {
                assert(depth_attachment.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
                depth_initial_layout.initialLayout = initial_layout;
                __vk_append_struct(&depth_attachment,
@@ -3120,7 +3133,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             }
 
             if ((rp_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT) &&
-                sp_att->stencil_layout != initial_stencil_layout) {
+                r_att->stencil_layout != initial_stencil_layout) {
                assert(stencil_attachment.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
                stencil_initial_layout.initialLayout = initial_stencil_layout;
                __vk_append_struct(&stencil_attachment,
@@ -3128,9 +3141,9 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             }
 
             vk_command_buffer_set_attachment_layout(cmd_buffer,
-                                                    sp_att->attachment,
-                                                    sp_att->layout,
-                                                    sp_att->stencil_layout);
+                                                    r_att->attachment,
+                                                    r_att->layout,
+                                                    r_att->stencil_layout);
          }
       } else {
          /* We've seen at least one of the views of this attachment before so
@@ -3140,7 +3153,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          stencil_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
       }
 
-      if (!(subpass->view_mask & ~sp_att->last_subpass)) {
+      if (!(render.view_mask & ~r_att->last_subpass)) {
          /* This is the last subpass for every view */
          depth_attachment.storeOp = rp_att->store_op;
          stencil_attachment.storeOp = rp_att->stencil_store_op;
@@ -3184,20 +3197,20 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             get_subpass_sample_locations(cmd_buffer->pass_sample_locations,
                                          subpass_idx);
 
-         u_foreach_bit(view, subpass->view_mask)
+         u_foreach_bit(view, render.view_mask)
             att_state->views[view].sample_locations = sample_locations;
       }
 
       /* With multisample render to single sample, we may have a resolve even
        * if we don't have a resolve attachment.
        */
-      depth_attachment.resolveMode = sp_att->resolve_mode;
-      stencil_attachment.resolveMode = sp_att->stencil_resolve_mode;
+      depth_attachment.resolveMode = r_att->resolve_mode;
+      stencil_attachment.resolveMode = r_att->stencil_resolve_mode;
 
-      if (sp_att->resolve != NULL) {
-         assert(sp_att->resolve->attachment < pass->attachment_count);
+      if (r_att->resolve != NULL) {
+         assert(r_att->resolve->attachment < pass->attachment_count);
          struct vk_attachment_state *res_att_state =
-            &cmd_buffer->attachments[sp_att->resolve->attachment];
+            &cmd_buffer->attachments[r_att->resolve->attachment];
 
          VkImageAspectFlags resolved_aspects = 0;
 
@@ -3205,7 +3218,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             depth_attachment.resolveImageView =
                vk_image_view_to_handle(res_att_state->image_view);
             depth_attachment.resolveImageLayout =
-               sp_att->resolve->layout;
+               r_att->resolve->layout;
             resolved_aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
          }
 
@@ -3213,7 +3226,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             stencil_attachment.resolveImageView =
                vk_image_view_to_handle(res_att_state->image_view);
             stencil_attachment.resolveImageLayout =
-               sp_att->resolve->stencil_layout;
+               r_att->resolve->stencil_layout;
             resolved_aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
          }
 
@@ -3222,7 +3235,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
              * resolve operation so the load op really doesn't matter.
              * We can consider the resolve as being the load.
              */
-            res_att_state->views_loaded |= subpass->view_mask;
+            res_att_state->views_loaded |= render.view_mask;
          }
       }
    }
@@ -3236,6 +3249,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
    /* Next, handle any VK_ATTACHMENT_LOAD_OP_CLEAR that we couldn't handle
     * directly by emitting a quick vkCmdBegin/EndRendering to do the load.
     */
+   struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
    for (uint32_t a = 0; a < subpass->attachment_count; a++) {
       const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
       if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
@@ -3258,33 +3272,33 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       .flags = VK_RENDERING_LOCAL_READ_CONCURRENT_ACCESS_CONTROL_BIT_KHR,
       .renderArea = cmd_buffer->render_area,
       .layerCount = pass->is_multiview ? 1 : framebuffer->layers,
-      .viewMask = pass->is_multiview ? subpass->view_mask : 0,
-      .colorAttachmentCount = subpass->color_count,
-      .pColorAttachments = subpass->color_count > 0 ? color_attachments : NULL,
+      .viewMask = pass->is_multiview ? render.view_mask : 0,
+      .colorAttachmentCount = color_count,
+      .pColorAttachments = color_count > 0 ? color_attachments : NULL,
       .pDepthAttachment = depth_attachment.imageView != VK_NULL_HANDLE ?
                           &depth_attachment : NULL,
       .pStencilAttachment = stencil_attachment.imageView != VK_NULL_HANDLE ?
                             &stencil_attachment : NULL,
    };
 
-   if (subpass->legacy_dithering_enabled)
+   if (render.legacy_dithering_enabled)
       rendering.flags |= VK_RENDERING_ENABLE_LEGACY_DITHERING_BIT_EXT;
 
    VkRenderingFragmentShadingRateAttachmentInfoKHR fsr_attachment;
-   if (subpass->fragment_shading_rate_attachment) {
-      const struct vk_subpass_attachment *sp_att =
-         subpass->fragment_shading_rate_attachment;
+   if (render.fragment_shading_rate_attachment.attachment != VK_ATTACHMENT_UNUSED) {
+      const struct vk_subpass_attachment *r_att =
+         &render.fragment_shading_rate_attachment;
 
-      assert(sp_att->attachment < pass->attachment_count);
+      assert(r_att->attachment < pass->attachment_count);
       struct vk_attachment_state *att_state =
-         &cmd_buffer->attachments[sp_att->attachment];
+         &cmd_buffer->attachments[r_att->attachment];
 
       fsr_attachment = (VkRenderingFragmentShadingRateAttachmentInfoKHR) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR,
          .imageView = vk_image_view_to_handle(att_state->image_view),
-         .imageLayout = sp_att->layout,
+         .imageLayout = r_att->layout,
          .shadingRateAttachmentTexelSize =
-            subpass->fragment_shading_rate_attachment_texel_size,
+            render.fragment_shading_rate_attachment_texel_size,
       };
       __vk_append_struct(&rendering, &fsr_attachment);
    }
@@ -3325,11 +3339,11 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
     * to be changed by appending other structures later.
     */
    VkMultisampledRenderToSingleSampledInfoEXT mrtss;
-   if (subpass->mrtss_samples != 0) {
+   if (render.mrtss_samples != 0) {
       mrtss = (VkMultisampledRenderToSingleSampledInfoEXT) {
          .sType = VK_STRUCTURE_TYPE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT,
          .multisampledRenderToSingleSampledEnable = true,
-         .rasterizationSamples = subpass->mrtss_samples,
+         .rasterizationSamples = render.mrtss_samples,
       };
       __vk_append_struct(&rendering, (void *)&mrtss);
    }
@@ -3362,14 +3376,12 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
        * So I'm not sure this CmdSetRenderingInputAttachmentIndices() is
        * really needed, but let's keep it to play by the rules.
        */
-      VkRenderingInputAttachmentIndexInfo ial_tmp = subpass->ial.info;
+      VkRenderingInputAttachmentIndexInfo ial_tmp =
+         pass->subpasses[subpass_idx].ial.info;
       ial_tmp.pNext = NULL;
       disp->CmdSetRenderingInputAttachmentIndices(vk_command_buffer_to_handle(cmd_buffer),
                                                   &ial_tmp);
    }
-
-   STACK_ARRAY_FINISH(color_attachments);
-   STACK_ARRAY_FINISH(color_attachment_initial_layouts);
 }
 
 static void
