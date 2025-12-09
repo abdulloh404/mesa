@@ -3049,8 +3049,10 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
        * So I'm not sure this CmdSetRenderingInputAttachmentIndices() is
        * really needed, but let's keep it to play by the rules.
        */
+      VkRenderingInputAttachmentIndexInfo ial_tmp = subpass->ial.info;
+      ial_tmp.pNext = NULL;
       disp->CmdSetRenderingInputAttachmentIndices(vk_command_buffer_to_handle(cmd_buffer),
-                                                  &subpass->ial.info);
+                                                  &ial_tmp);
    }
 
    STACK_ARRAY_FINISH(color_attachments);
