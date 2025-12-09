@@ -120,6 +120,8 @@ struct vk_subpass {
     */
    uint32_t view_mask;
 
+   VkSampleCountFlagBits mrtss_samples;
+
    bool has_external_src_dependency;
    bool has_external_dst_dependency;
 
@@ -173,9 +175,6 @@ struct vk_subpass {
     * VkCommandBufferInheritanceInfo::renderPass != VK_NULL_HANDLE.
     */
    VkCommandBufferInheritanceRenderingInfo inheritance_info;
-
-   /** VkMultisampledRenderToSingleSampledInfoEXT for this subpass */
-   VkMultisampledRenderToSingleSampledInfoEXT mrtss;
 
    /** True if legacy dithering is enabled for this subpass. */
    bool legacy_dithering_enabled;
@@ -396,6 +395,7 @@ vk_get_rendering_attachment_flags(const VkRenderingAttachmentInfo *att);
 struct vk_gcbiarr_data {
    VkRenderingInfo rendering;
    VkRenderingFragmentShadingRateAttachmentInfoKHR fsr_att;
+   VkMultisampledRenderToSingleSampledInfoEXT mrtss;
    VkRenderingAttachmentInfo attachments[];
 };
 

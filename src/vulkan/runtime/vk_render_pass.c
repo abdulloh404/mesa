@@ -503,10 +503,6 @@ vk_common_CreateRenderPass2(VkDevice _device,
    for (uint32_t s = 0; s < pCreateInfo->subpassCount; s++) {
       const VkSubpassDescription2 *desc = &pCreateInfo->pSubpasses[s];
       struct vk_subpass *subpass = &pass->subpasses[s];
-      const VkMultisampledRenderToSingleSampledInfoEXT *mrtss =
-            vk_find_struct_const(desc->pNext, MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT);
-      if (mrtss && !mrtss->multisampledRenderToSingleSampledEnable)
-         mrtss = NULL;
 
       subpass->attachment_count = num_subpass_attachments2(desc);
       subpass->attachments = next_subpass_attachment;
@@ -532,6 +528,11 @@ vk_common_CreateRenderPass2(VkDevice _device,
        */
       subpass->view_mask = desc->viewMask ? desc->viewMask : 1;
       pass->view_mask |= subpass->view_mask;
+
+      const VkMultisampledRenderToSingleSampledInfoEXT *mrtss_info =
+            vk_find_struct_const(desc->pNext, MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT);
+      if (mrtss_info && mrtss_info->multisampledRenderToSingleSampledEnable)
+         subpass->mrtss_samples = mrtss_info->rasterizationSamples;
 
       subpass->input_count = desc->inputAttachmentCount;
       if (desc->inputAttachmentCount > 0) {
@@ -607,7 +608,8 @@ vk_common_CreateRenderPass2(VkDevice _device,
                                                subpass->depth_stencil_resolve_attachment,
                                                pCreateInfo);
          }
-         if (subpass->depth_stencil_resolve_attachment || mrtss) {
+         if (subpass->depth_stencil_resolve_attachment ||
+             subpass->mrtss_samples != 0) {
             /* From the Vulkan 1.3.204 spec:
              *
              *    VUID-VkSubpassDescriptionDepthStencilResolve-pDepthStencilResolveAttachment-03178
@@ -798,15 +800,6 @@ vk_common_CreateRenderPass2(VkDevice _device,
          .stencilAttachmentFormat = stencil_format,
          .rasterizationSamples = samples,
       };
-
-      if (mrtss) {
-         assert(mrtss->multisampledRenderToSingleSampledEnable);
-         subpass->mrtss = (VkMultisampledRenderToSingleSampledInfoEXT) {
-            .sType = VK_STRUCTURE_TYPE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT,
-            .multisampledRenderToSingleSampledEnable = VK_TRUE,
-            .rasterizationSamples = mrtss->rasterizationSamples,
-         };
-      }
    }
    assert(next_subpass_attachment ==
           subpass_attachments + subpass_attachment_count);
@@ -1196,11 +1189,14 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
       __vk_append_struct(&data->rendering, &data->fsr_att);
    }
 
-   /* Append this one last because it lives in the subpass and we don't want
-    * to be changed by appending other structures later.
-    */
-   if (subpass->mrtss.multisampledRenderToSingleSampledEnable)
-      __vk_append_struct(&data->rendering, (void *)&subpass->mrtss);
+   if (subpass->mrtss_samples != 0) {
+      data->mrtss = (VkMultisampledRenderToSingleSampledInfoEXT) {
+         .sType = VK_STRUCTURE_TYPE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT,
+         .multisampledRenderToSingleSampledEnable = true,
+         .rasterizationSamples = subpass->mrtss_samples,
+      };
+      __vk_append_struct(&data->rendering, (void *)&data->mrtss);
+   }
 
    return &data->rendering;
 }
@@ -1999,7 +1995,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
 
          color_attachment_flags->flags =
             vk_attachment_description_flags_to_rendering_flags(resolve_att->flags);
-      } else if (subpass->mrtss.multisampledRenderToSingleSampledEnable &&
+      } else if (subpass->mrtss_samples != 0 &&
                  rp_att->samples == VK_SAMPLE_COUNT_1_BIT) {
          if (vk_format_is_int(att_state->image_view->format))
             color_attachment->resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
@@ -2151,7 +2147,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       }
 
       if (sp_att->resolve != NULL ||
-          (subpass->mrtss.multisampledRenderToSingleSampledEnable &&
+          (subpass->mrtss_samples != 0 &&
            rp_att->samples == VK_SAMPLE_COUNT_1_BIT)) {
          const struct vk_subpass_attachment *res_sp_att = sp_att->resolve ? sp_att->resolve : sp_att;
          assert(res_sp_att->attachment < pass->attachment_count);
@@ -2475,8 +2471,15 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
    /* Append this one last because it lives in the subpass and we don't want
     * to be changed by appending other structures later.
     */
-   if (subpass->mrtss.multisampledRenderToSingleSampledEnable)
-      __vk_append_struct(&rendering, (void *)&subpass->mrtss);
+   VkMultisampledRenderToSingleSampledInfoEXT mrtss;
+   if (subpass->mrtss_samples != 0) {
+      mrtss = (VkMultisampledRenderToSingleSampledInfoEXT) {
+         .sType = VK_STRUCTURE_TYPE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT,
+         .multisampledRenderToSingleSampledEnable = true,
+         .rasterizationSamples = subpass->mrtss_samples,
+      };
+      __vk_append_struct(&rendering, (void *)&mrtss);
+   }
 
    disp->CmdBeginRendering(vk_command_buffer_to_handle(cmd_buffer),
                            &rendering);
