@@ -2446,9 +2446,11 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       .layerCount = pass->is_multiview ? 1 : framebuffer->layers,
       .viewMask = pass->is_multiview ? subpass->view_mask : 0,
       .colorAttachmentCount = subpass->color_count,
-      .pColorAttachments = color_attachments,
-      .pDepthAttachment = &depth_attachment,
-      .pStencilAttachment = &stencil_attachment,
+      .pColorAttachments = subpass->color_count > 0 ? color_attachments : NULL,
+      .pDepthAttachment = depth_attachment.imageView != VK_NULL_HANDLE ?
+                          &depth_attachment : NULL,
+      .pStencilAttachment = stencil_attachment.imageView != VK_NULL_HANDLE ?
+                            &stencil_attachment : NULL,
    };
 
    if (subpass->legacy_dithering_enabled)
