@@ -31,6 +31,7 @@ use std::convert::TryInto;
 use std::ffi::CStr;
 use std::fmt::Debug;
 use std::fmt::Display;
+use std::mem;
 use std::ops::Index;
 use std::ops::Not;
 use std::os::raw::c_void;
@@ -496,6 +497,7 @@ pub struct NirKernelBuild {
     constant_buffer: Option<PipeResourceOwned>,
     shared_size: u64,
     input_size: u32,
+    num_ubos: u32,
     printf_info: Option<NirPrintfInfo>,
     compiled_args: Vec<CompiledKernelArg>,
 }
@@ -510,6 +512,8 @@ impl NirKernelBuild {
         let cb = Self::create_nir_constant_buffer(dev, &out.nir);
         let shared_size = out.nir.shared_size() as u64;
         let printf_info = out.nir.take_printf_info();
+        // Need to substract one to exclude the kernel input buffer
+        let num_ubos = out.nir.info().num_ubos - 1;
 
         let nir_or_cso = if dev.shareable_shaders() {
             // SAFETY: The device supports shareable shaders, upholding the
@@ -528,6 +532,7 @@ impl NirKernelBuild {
             input_size: out.input_size,
             printf_info: printf_info,
             compiled_args: out.compiled_args,
+            num_ubos: num_ubos.into(),
         }
     }
 
@@ -1304,16 +1309,18 @@ struct KernelExecBuilder<'a> {
     resources: Vec<&'a PipeResource>,
     resource_offsets: Vec<usize>,
     workgroup_id_offset_loc: Option<usize>,
+    ubos: Vec<QueueContextUboBind>,
 }
 
 impl<'a> KernelExecBuilder<'a> {
-    fn new(dev: &'static Device, input_size: u32, num_globals: usize) -> Self {
+    fn new(dev: &'static Device, input_size: u32, num_globals: usize, num_ubos: u32) -> Self {
         Self {
             dev: dev,
             input: Vec::with_capacity(input_size as usize),
             resources: Vec::with_capacity(num_globals),
             resource_offsets: Vec::with_capacity(num_globals),
             workgroup_id_offset_loc: None,
+            ubos: Vec::with_capacity(num_ubos as usize),
         }
     }
 
@@ -1341,6 +1348,14 @@ impl<'a> KernelExecBuilder<'a> {
             self.input
                 .extend_from_slice(unsafe { as_byte_slice(&vals.map(|v| v as u32)) });
         }
+    }
+
+    fn add_ubo(&mut self, res: Option<PipeResourceOwned>, size: u32, offset: u32) {
+        self.ubos.push(QueueContextUboBind {
+            res: res,
+            size: size,
+            offset: offset,
+        });
     }
 
     fn add_values(&mut self, value: &[u8]) {
@@ -1390,6 +1405,10 @@ impl<'a> KernelExecBuilder<'a> {
                     .copy_from_slice(unsafe { as_byte_slice(&val) });
             }
         }
+    }
+
+    fn ubos(&mut self) -> Vec<QueueContextUboBind> {
+        mem::take(&mut self.ubos)
     }
 }
 
@@ -1591,8 +1610,12 @@ impl Kernel {
             };
 
             let nir_kernel_build = &nir_kernel_builds[variant];
-            let mut exec_builder =
-                KernelExecBuilder::new(ctx.dev, nir_kernel_build.input_size, buffer_arcs.len() + 2);
+            let mut exec_builder = KernelExecBuilder::new(
+                ctx.dev,
+                nir_kernel_build.input_size,
+                buffer_arcs.len() + 2,
+                nir_kernel_build.num_ubos,
+            );
             // Set it once so we get the alignment padding right
             let static_local_size: u64 = nir_kernel_build.shared_size;
             let mut variable_local_size: u64 = static_local_size;
@@ -1823,6 +1846,7 @@ impl Kernel {
             ctx.bind_sampler_views(sviews);
             ctx.bind_shader_images(iviews);
             ctx.set_global_binding(resources, &mut globals);
+            ctx.bind_ubos(exec_builder.ubos());
 
             for z in 0..grid[2].div_ceil(hw_max_grid[2]) {
                 for y in 0..grid[1].div_ceil(hw_max_grid[1]) {
