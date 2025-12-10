@@ -3278,12 +3278,6 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       struct vk_attachment_state *att_state =
          &cmd_buffer->attachments[sp_att->attachment];
 
-      /* Fragment shading rate attachments have no loadOp (it's implicitly
-       * LOAD_OP_LOAD) so we need to ensure the load op happens.
-       */
-      load_attachment(cmd_buffer, sp_att->attachment, subpass->view_mask,
-                      sp_att->layout, sp_att->stencil_layout);
-
       fsr_attachment = (VkRenderingFragmentShadingRateAttachmentInfoKHR) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR,
          .imageView = vk_image_view_to_handle(att_state->image_view),
