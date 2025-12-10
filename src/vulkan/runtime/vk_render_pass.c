@@ -1186,14 +1186,69 @@ vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
    };
 }
 
-VKAPI_ATTR VkResult VKAPI_CALL
-vk_common_CreateRenderPass2(VkDevice _device,
-                            const VkRenderPassCreateInfo2 *pCreateInfo,
-                            const VkAllocationCallbacks *pAllocator,
-                            VkRenderPass *pRenderPass)
+bool
+vk_render_pass_try_merge_subpass(struct vk_render_pass *pass,
+                                 uint32_t subpass_idx)
 {
-   VK_FROM_HANDLE(vk_device, device, _device);
+   assert(subpass_idx > 0);
+   assert(pass->subpasses[subpass_idx].merge == MESA_VK_SUBPASS_MERGE_SINGLE);
 
+   const uint32_t merge_begin =
+      vk_render_pass_find_merge_begin(pass, subpass_idx - 1);
+
+   for (uint32_t d = 0; d < pass->dependency_count; d++) {
+      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
+      if (dep->src_subpass == VK_SUBPASS_EXTERNAL ||
+          dep->dst_subpass == VK_SUBPASS_EXTERNAL)
+         continue;
+
+      assert(dep->src_subpass <= dep->dst_subpass);
+
+      if (dep->src_subpass < merge_begin || subpass_idx < dep->dst_subpass)
+         continue;
+
+      if (dep->src_subpass == dep->dst_subpass)
+         continue;
+
+      /* We won't merge them unless the view masks match anyway, so it doesn't
+       * matter which one we choose.
+       */
+      const uint32_t view_mask =
+         pass->subpasses[dep->dst_subpass].view_mask;
+      if (!vk_subpass_dependency_allowed_mid_subpass(dep, view_mask))
+         return false;
+   }
+
+   struct vk_render render;
+   vk_render_init_empty(&render);
+   for (uint32_t s = merge_begin; s < subpass_idx; s++)
+      vk_render_add_subpass(&render, pass, &pass->subpasses[s]);
+
+   if (!vk_render_can_add_subpass(&render, pass,
+                                  &pass->subpasses[subpass_idx]))
+      return false;
+
+   vk_render_add_subpass(&render, pass, &pass->subpasses[subpass_idx]);
+
+   /* Adjust the merge flags */
+   assert(pass->subpasses[subpass_idx - 1].merge & MESA_VK_SUBPASS_MERGE_END);
+   assert(pass->subpasses[subpass_idx].merge == MESA_VK_SUBPASS_MERGE_SINGLE);
+
+   pass->subpasses[subpass_idx - 1].merge &= ~MESA_VK_SUBPASS_MERGE_END;
+   pass->subpasses[subpass_idx].merge = MESA_VK_SUBPASS_MERGE_END;
+
+   /* Regenerate pipeline info */
+   for (uint32_t s = merge_begin; s <= subpass_idx; s++)
+      vk_subpass_init_pipeline_infos(pass, s, &render);
+
+   return true;
+}
+
+struct vk_render_pass *
+vk_render_pass_create(struct vk_device *device,
+                      const VkRenderPassCreateInfo2 *pCreateInfo,
+                      const VkAllocationCallbacks *alloc)
+{
    assert(pCreateInfo->sType == VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2);
 
    VK_MULTIALLOC(ma);
@@ -1213,9 +1268,8 @@ vk_common_CreateRenderPass2(VkDevice _device,
    VK_MULTIALLOC_DECL(&ma, struct vk_subpass_attachment, subpass_attachments,
                       subpass_attachment_count);
 
-   if (!vk_object_multizalloc(device, &ma, pAllocator,
-                              VK_OBJECT_TYPE_RENDER_PASS))
-      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   if (!vk_object_multizalloc(device, &ma, alloc, VK_OBJECT_TYPE_RENDER_PASS))
+      return NULL;
 
    pass->attachment_count = pCreateInfo->attachmentCount;
    pass->attachments = attachments;
@@ -1627,6 +1681,22 @@ vk_common_CreateRenderPass2(VkDevice _device,
       pass->fragment_density_map.attachment = VK_ATTACHMENT_UNUSED;
       pass->fragment_density_map.layout = VK_IMAGE_LAYOUT_UNDEFINED;
    }
+
+   return pass;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+vk_common_CreateRenderPass2(VkDevice _device,
+                            const VkRenderPassCreateInfo2 *pCreateInfo,
+                            const VkAllocationCallbacks *pAllocator,
+                            VkRenderPass *pRenderPass)
+{
+   VK_FROM_HANDLE(vk_device, device, _device);
+
+   struct vk_render_pass *pass =
+      vk_render_pass_create(device, pCreateInfo, pAllocator);
+   if (pass == NULL)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
 
    *pRenderPass = vk_render_pass_to_handle(pass);
 

@@ -324,6 +324,19 @@ struct vk_render_pass {
 VK_DEFINE_NONDISP_HANDLE_CASTS(vk_render_pass, base, VkRenderPass,
                                VK_OBJECT_TYPE_RENDER_PASS);
 
+struct vk_render_pass *
+vk_render_pass_create(struct vk_device *device,
+                      const VkRenderPassCreateInfo2 *pCreateInfo,
+                      const VkAllocationCallbacks *alloc);
+
+/** Attempts to merge the given subpass index into the previous subpass
+ *
+ * Returns true if the merge succeeded.
+ */
+bool
+vk_render_pass_try_merge_subpass(struct vk_render_pass *pass,
+                                 uint32_t subpass_idx);
+
 /** Returns the VkPipelineRenderingCreateInfo for a graphics pipeline
  *
  * For render-pass-free drivers, this can be used in the implementation of
