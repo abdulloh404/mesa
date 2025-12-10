@@ -126,6 +126,12 @@ rusticl_lower_input_instr(struct nir_builder *b, nir_intrinsic_instr *intrins, v
       nir_def_replace(&intrins->def, load_result);
       return true;
    }
+   case nir_intrinsic_load_ubo: {
+      b->cursor = nir_before_instr(&intrins->instr);
+      nir_def *new_index = nir_iadd_imm(b, intrins->src[0].ssa, 1);
+      nir_src_rewrite(&intrins->src[0], new_index);
+      return true;
+   }
    default:
       return false;
    }
@@ -162,4 +168,131 @@ rusticl_lower_inputs(nir_shader *shader)
 
    shader->info.first_ubo_is_default_ubo = true;
    return progress;
+}
+
+struct promote_constant_state
+{
+   uint32_t max_ubos;
+   uint32_t max_ubo_size;
+   uint32_t curr_ubo;
+};
+
+typedef struct ubo_ref
+{
+   nir_def *index;
+   nir_def *address;
+} ubo_ref;
+
+static struct ubo_ref
+try_promote_and_fix_address(nir_builder *b, struct promote_constant_state *state, nir_instr *use)
+{
+   struct ubo_ref ref = {};
+
+   switch (use->type) {
+   case nir_instr_type_alu: {
+      nir_alu_instr *alu = nir_instr_as_alu(use);
+      if (alu->op != nir_op_iadd)
+         return ref;
+
+      /* It should be impossible to get vectored addresses? */
+      if (alu->def.num_components != 1)
+         return ref;
+
+      int src = 1;
+      ubo_ref new_ref = try_promote_and_fix_address(b, state, nir_def_instr(alu->src[0].src.ssa));
+      if (!new_ref.index) {
+         src = 0;
+         new_ref = try_promote_and_fix_address(b, state, nir_def_instr(alu->src[1].src.ssa));
+      }
+      if (!new_ref.index)
+         return ref;
+
+      b->cursor = nir_after_instr(use);
+      ref.index = new_ref.index;
+      ref.address = nir_iadd(b, new_ref.address, nir_u2u32(b, alu->src[src].src.ssa));
+      return ref;
+   }
+   case nir_instr_type_intrinsic: {
+      nir_intrinsic_instr *intrins = nir_instr_as_intrinsic(use);
+      if (intrins->intrinsic != nir_intrinsic_load_deref)
+         return ref;
+
+      nir_deref_instr *deref = nir_src_as_deref(intrins->src[0]);
+      if (deref->deref_type != nir_deref_type_var)
+         return ref;
+
+      nir_variable *var = deref->var;
+      if (var->data.mode != nir_var_uniform)
+         return ref;
+
+      nir_variable *ubo = nir_find_variable_with_location(
+         b->shader, nir_var_mem_ubo, var->data.location
+      );
+
+      if (!ubo) {
+         if (state->curr_ubo >= state->max_ubos)
+            return ref;
+
+         const glsl_type *type = glsl_array_type(glsl_uint8_t_type(), state->max_ubo_size, 1);
+         ubo = nir_variable_create(b->shader, nir_var_mem_ubo, type, NULL);
+         ubo->data.location = var->data.location;
+         ubo->data.binding = state->curr_ubo++;
+         ubo->data.driver_location = ubo->data.binding;
+         b->shader->info.num_ubos++;
+      }
+
+      b->cursor = nir_after_instr(use);
+      ref.index = nir_imm_int(b, ubo->data.binding);
+      ref.address = nir_imm_zero(b, 1, 32);
+      return ref;
+   }
+   default:
+      return ref;
+   }
+}
+
+static bool
+rusticl_promote_constant_cb(struct nir_builder *b, nir_intrinsic_instr *intrins, void *_state)
+{
+   if (intrins->intrinsic != nir_intrinsic_load_global_constant)
+      return false;
+
+   struct promote_constant_state *state = _state;
+   ubo_ref new_ref = try_promote_and_fix_address(b, state, nir_def_instr(intrins->src[0].ssa));
+   if (!new_ref.index)
+      return false;
+
+   b->cursor = nir_before_instr(&intrins->instr);
+   nir_def *new_load = nir_load_ubo(b,
+      intrins->def.num_components, intrins->def.bit_size,
+      new_ref.index, new_ref.address
+   );
+
+   nir_intrinsic_instr *load_ubo = nir_def_as_intrinsic(new_load);
+   nir_intrinsic_copy_const_indices(load_ubo, intrins);
+   nir_intrinsic_set_range(load_ubo, state->max_ubo_size);
+
+   nir_def_rewrite_uses(&intrins->def, new_load);
+
+   /* Let's clean up here so we don't have to go through opt loops and the entire chains should be
+    * dead anyway in most cases */
+   nir_instr_free_and_dce(&intrins->instr);
+   return true;
+}
+
+bool
+rusticl_promote_constant_to_ubo(nir_shader *nir, uint32_t max_ubos, uint32_t max_ubo_size)
+{
+   struct promote_constant_state state = {
+      .max_ubos = max_ubos,
+      .max_ubo_size = max_ubo_size,
+      .curr_ubo = 0,
+   };
+
+   return nir_shader_intrinsics_pass(
+      nir,
+      rusticl_promote_constant_cb,
+      nir_metadata_control_flow,
+      &state
+   );
 }

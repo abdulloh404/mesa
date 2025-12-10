@@ -20,3 +20,4 @@ struct rusticl_lower_state {
 
 bool rusticl_lower_intrinsics(nir_shader *nir, struct rusticl_lower_state *state);
 bool rusticl_lower_inputs(nir_shader *nir);
+bool rusticl_promote_constant_to_ubo(nir_shader *nir, uint32_t max_ubos, uint32_t max_ubo_size);
