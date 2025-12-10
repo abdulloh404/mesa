@@ -18,6 +18,7 @@ use mesa_rust::pipe::context::RWFlags;
 use mesa_rust::pipe::resource::*;
 use mesa_rust::pipe::screen::ResourceType;
 use mesa_rust_gen::*;
+use mesa_rust_util::conversion::TryIntoWithErr;
 use mesa_rust_util::math::*;
 use mesa_rust_util::serialize::*;
 use rusticl_opencl_gen::*;
@@ -141,6 +142,7 @@ enum CompiledKernelArgType {
     WorkDim,
     WorkGroupOffsets,
     NumWorkgroups,
+    Ubo { api_arg: u32 },
 }
 
 #[derive(Hash, PartialEq, Eq, Clone)]
@@ -270,6 +272,14 @@ impl CompiledKernelArg {
         }
     }
 
+    fn is_opaque(&self, api_args: &[KernelArg]) -> bool {
+        match &self.kind {
+            CompiledKernelArgType::APIArg(idx) => api_args[*idx].kind.is_opaque(),
+            CompiledKernelArgType::Ubo { .. } => true,
+            _ => false,
+        }
+    }
+
     fn serialize(args: &[Self], blob: &mut blob) {
         unsafe {
             blob_write_uint16(blob, args.len() as u16);
@@ -295,6 +305,10 @@ impl CompiledKernelArg {
                     CompiledKernelArgType::APIArg(idx) => {
                         blob_write_uint8(blob, 10);
                         blob_write_uint32(blob, idx as u32)
+                    }
+                    CompiledKernelArgType::Ubo { api_arg } => {
+                        blob_write_uint8(blob, 11);
+                        blob_write_uint32(blob, api_arg)
                     }
                 };
             }
@@ -329,6 +343,10 @@ impl CompiledKernelArg {
                     10 => {
                         let idx = blob_read_uint32(blob) as usize;
                         CompiledKernelArgType::APIArg(idx)
+                    }
+                    11 => {
+                        let api_arg = blob_read_uint32(blob);
+                        CompiledKernelArgType::Ubo { api_arg: api_arg }
                     }
                     _ => return None,
                 };
@@ -1036,6 +1054,26 @@ fn compile_nir_variant(
         global_address_format,
     );
 
+    // promote constant to ubo
+    nir_pass!(
+        nir,
+        rusticl_promote_constant_to_ubo,
+        // We reserve one ubo slot for the kernel input buffer
+        dev.const_max_count() - 1,
+        dev.const_max_size()
+    );
+
+    compiled_args.extend(
+        nir.variables_with_mode(nir_variable_mode::nir_var_mem_ubo)
+            .map(|ubo| CompiledKernelArg {
+                kind: CompiledKernelArgType::Ubo {
+                    api_arg: ubo.data.location as u32,
+                },
+                offset: ubo.data.binding as usize,
+                dead: false,
+            }),
+    );
+
     nir_pass!(nir, rusticl_lower_intrinsics, &mut lower_state);
 
     // We can only dce uniform variables _after_ lowering intrinsics
@@ -1659,12 +1697,7 @@ impl Kernel {
                 .collect();
 
             for arg in &nir_kernel_build.compiled_args {
-                let is_opaque = if let CompiledKernelArgType::APIArg(idx) = arg.kind {
-                    args[idx].kind.is_opaque()
-                } else {
-                    false
-                };
-
+                let is_opaque = arg.is_opaque(&args);
                 if !is_opaque {
                     exec_builder.add_zero_padding(arg.offset);
                 }
@@ -1770,6 +1803,38 @@ impl Kernel {
                                     exec_builder.add_values(null_ptr);
                                 }
                             }
+                        }
+                    }
+                    CompiledKernelArgType::Ubo { api_arg } => {
+                        let value = &arg_values[api_arg as usize];
+                        match value {
+                            Some(KernelArgValue::Buffer(buffer)) => {
+                                let buffer = &buffer_arcs[&(buffer.as_ptr() as usize)];
+                                let res = buffer.get_res_for_access(ctx, RWFlags::RD)?;
+                                exec_builder.add_ubo(
+                                    Some(res.new_ref()),
+                                    buffer.size.try_into_with_err(CL_OUT_OF_RESOURCES)?,
+                                    buffer.offset().try_into_with_err(CL_OUT_OF_RESOURCES)?,
+                                );
+                            }
+                            Some(KernelArgValue::SVM(handle)) => {
+                                if let Some((base, size)) = cl_ctx.find_svm_alloc(*handle) {
+                                    let base = base as usize;
+                                    if let Some(res) = cl_ctx.copy_svm_to_dev(ctx, base)? {
+                                        let offset = *handle - base;
+                                        exec_builder.add_ubo(
+                                            Some(res),
+                                            (size - offset)
+                                                .try_into_with_err(CL_OUT_OF_RESOURCES)?,
+                                            offset.try_into_with_err(CL_OUT_OF_RESOURCES)?,
+                                        );
+                                    }
+                                }
+                            }
+                            Some(KernelArgValue::None) | None => {
+                                continue;
+                            }
+                            _ => panic!("uhh"),
                         }
                     }
                     CompiledKernelArgType::ConstantBuffer => {
