@@ -2807,6 +2807,13 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       if (dep->dst_subpass != subpass_idx)
          continue;
 
+      /* Self-dependencies just exist to inform the driver that the app might
+       * do a vkCmdPipelineBarrier() mid-subpass.  There's nothing for us to
+       * emit between subpasses.
+       */
+      if (dep->src_subpass == subpass_idx)
+         continue;
+
       if (dep->flags & VK_DEPENDENCY_VIEW_LOCAL_BIT) {
          /* From the Vulkan 1.3.204 spec:
           *
