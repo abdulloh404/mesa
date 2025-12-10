@@ -3152,6 +3152,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
           * some places where it may have wanted STORE_OP_NONE but that should
           * be harmless.
           */
+         assert(subpass_idx < pass->subpass_count - 1);
          depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
          stencil_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
       }
