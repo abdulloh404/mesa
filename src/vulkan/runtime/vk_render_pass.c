@@ -32,6 +32,7 @@
 #include "vk_framebuffer.h"
 #include "vk_image.h"
 #include "vk_physical_device.h"
+#include "vk_synchronization.h"
 #include "vk_util.h"
 #include "vk_android.h"
 
@@ -938,6 +939,67 @@ vk_render_add_subpass(struct vk_render *render,
          r_att->last_subpass |= sp_att->last_subpass;
       }
    }
+}
+
+static bool
+vk_subpass_dependency_allowed_mid_subpass(const struct vk_subpass_dependency *dep,
+                                          uint32_t view_mask)
+{
+   /* From the Vulkan 1.4.335 spec:
+    *
+    *    "If srcSubpass is equal to dstSubpass then the VkSubpassDependency
+    *    does not directly define a dependency. Instead, it enables pipeline
+    *    barriers to be used in a render pass instance within the identified
+    *    subpass, where the scopes of one pipeline barrier must be a subset of
+    *    those described by one subpass dependency. Subpass dependencies
+    *    specified in this way that include framebuffer-space stages in the
+    *    srcStageMask must only include framebuffer-space stages in
+    *    dstStageMask, and must include VK_DEPENDENCY_BY_REGION_BIT."
+    */
+
+   const VkPipelineStageFlags2 src_stage_mask =
+      vk_expand_src_stage_flags2(dep->src_stage_mask);
+
+   const VkPipelineStageFlags2 framebuffer_stage_mask =
+      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+      VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+      VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+
+   if (!(src_stage_mask & framebuffer_stage_mask))
+      return true;
+
+   const VkPipelineStageFlags2 dst_stage_mask =
+      vk_expand_dst_stage_flags2(dep->dst_stage_mask);
+
+   if (dst_stage_mask & ~framebuffer_stage_mask)
+      return false;
+
+   if (!(dep->flags & VK_DEPENDENCY_BY_REGION_BIT))
+      return false;
+
+   /* From the Vulkan 1.4.335 spec:
+    *
+    *    "When a subpass dependency is specified in this way for a subpass
+    *    that has more than one view in its view mask, its dependencyFlags
+    *    must include VK_DEPENDENCY_VIEW_LOCAL_BIT."
+    */
+   if (util_bitcount(view_mask) > 1) {
+      if (!(dep->flags & VK_DEPENDENCY_VIEW_LOCAL_BIT))
+         return false;
+
+      /* This is a bit conservative because Vulkan technically allows you to
+       * thread subpasses together that have different view masks but where
+       * views in one subpass map to views in another.  We really don't want
+       * to deal with that shenanigans so we just disallow subpass merging
+       * whenever viewOffset != 0.  This is safe to do (and even assert!)
+       * because this is required when srcSubpass == dstSubpass.
+       */
+      if (dep->view_offset != 0)
+         return false;
+   }
+
+   return true;
 }
 
 static uint32_t
@@ -2398,6 +2460,377 @@ transition_attachment(struct vk_command_buffer *cmd_buffer,
 }
 
 static void
+barrier_before_subpass_range(struct vk_command_buffer *cmd_buffer,
+                             uint32_t first_subpass, uint32_t last_subpass)
+{
+   const struct vk_render_pass *pass = cmd_buffer->render_pass;
+   struct vk_device_dispatch_table *disp =
+      &cmd_buffer->base.device->dispatch_table;
+
+   assert(first_subpass <= last_subpass);
+
+   /* At most all dependencies will need a barrier, and we might have an
+    * implicit one per subpass.
+    */
+   const uint32_t max_mem_barrier_count =
+      pass->dependency_count + last_subpass - first_subpass + 1;
+   STACK_ARRAY(VkMemoryBarrier2, mem_barriers, max_mem_barrier_count);
+   uint32_t mem_barrier_count = 0;
+
+   for (uint32_t d = 0; d < pass->dependency_count; d++) {
+      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
+      if (dep->dst_subpass < first_subpass || last_subpass < dep->dst_subpass)
+         continue;
+
+      const struct vk_subpass *dst_subpass =
+         &pass->subpasses[dep->dst_subpass];
+
+      assert(dep->src_subpass == VK_SUBPASS_EXTERNAL ||
+             dep->src_subpass <= dep->dst_subpass);
+
+      if (dep->src_subpass != VK_SUBPASS_EXTERNAL &&
+          first_subpass <= dep->src_subpass) {
+         /* These get handled by barrier_mid_subpass_range() */
+         assert(dep->view_offset == 0);
+         continue;
+      }
+
+      if (dep->flags & VK_DEPENDENCY_VIEW_LOCAL_BIT) {
+         /* From the Vulkan 1.3.204 spec:
+          *
+          *    VUID-VkSubpassDependency2-dependencyFlags-03091
+          *
+          *    "If dependencyFlags includes VK_DEPENDENCY_VIEW_LOCAL_BIT,
+          *    dstSubpass must not be equal to VK_SUBPASS_EXTERNAL"
+          */
+         assert(dep->src_subpass != VK_SUBPASS_EXTERNAL);
+
+         assert(dep->src_subpass < pass->subpass_count);
+         const struct vk_subpass *src_subpass =
+            &pass->subpasses[dep->src_subpass];
+
+         /* Figure out the set of views in the source subpass affected by this
+          * dependency.
+          */
+         uint32_t src_dep_view_mask = dst_subpass->view_mask;
+         if (dep->view_offset >= 0)
+            src_dep_view_mask <<= dep->view_offset;
+         else
+            src_dep_view_mask >>= -dep->view_offset;
+
+         /* From the Vulkan 1.3.204 spec:
+          *
+          *    "If the dependency is view-local, then each view (dstView) in
+          *    the destination subpass depends on the view dstView +
+          *    pViewOffsets[dependency] in the source subpass. If there is not
+          *    such a view in the source subpass, then this dependency does
+          *    not affect that view in the destination subpass."
+          */
+         if (!(src_subpass->view_mask & src_dep_view_mask))
+            continue;
+      }
+
+      assert(mem_barrier_count < max_mem_barrier_count);
+      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+         .srcStageMask = dep->src_stage_mask,
+         .srcAccessMask = dep->src_access_mask,
+         .dstStageMask = dep->dst_stage_mask,
+         .dstAccessMask = dep->dst_access_mask,
+      };
+   }
+
+   uint32_t max_image_barrier_count = 0;
+   for (uint32_t s = first_subpass; s <= last_subpass; s++) {
+      const struct vk_subpass *subpass = &pass->subpasses[s];
+      for (uint32_t a = 0; a < subpass->attachment_count; a++) {
+         const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
+         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+            continue;
+
+         assert(sp_att->attachment < pass->attachment_count);
+         const struct vk_render_pass_attachment *rp_att =
+            &pass->attachments[sp_att->attachment];
+
+         max_image_barrier_count += util_bitcount(subpass->view_mask) *
+                                    util_bitcount(rp_att->aspects);
+      }
+      if (pass->fragment_density_map.attachment != VK_ATTACHMENT_UNUSED)
+         max_image_barrier_count += util_bitcount(subpass->view_mask);
+   }
+   STACK_ARRAY(VkImageMemoryBarrier2, image_barriers, max_image_barrier_count);
+   uint32_t image_barrier_count = 0;
+
+   for (uint32_t s = first_subpass; s <= last_subpass; s++) {
+      const struct vk_subpass *subpass = &pass->subpasses[s];
+
+      bool has_layout_transition = false;
+      for (uint32_t a = 0; a < subpass->attachment_count; a++) {
+         const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
+         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+            continue;
+
+         /* If we're using an initial layout, the attachment will already be
+          * marked as transitioned and this will be a no-op.
+          */
+         uint32_t transitioned_views =
+            transition_attachment(cmd_buffer, sp_att->attachment,
+                                  subpass->view_mask,
+                                  sp_att->layout, sp_att->stencil_layout,
+                                  &image_barrier_count,
+                                  max_image_barrier_count,
+                                  image_barriers);
+
+         has_layout_transition |= (sp_att->first_subpass & transitioned_views) != 0;
+      }
+
+      if (pass->fragment_density_map.attachment != VK_ATTACHMENT_UNUSED) {
+         transition_attachment(cmd_buffer,
+                               pass->fragment_density_map.attachment,
+                               subpass->view_mask,
+                               pass->fragment_density_map.layout,
+                               VK_IMAGE_LAYOUT_UNDEFINED,
+                               &image_barrier_count,
+                               max_image_barrier_count,
+                               image_barriers);
+      }
+
+      if (has_layout_transition && !subpass->has_external_src_dependency) {
+         /* From the Vulkan 1.3.232 spec:
+          *
+          *    "If there is no subpass dependency from VK_SUBPASS_EXTERNAL to
+          *    the first subpass that uses an attachment, then an implicit
+          *    subpass dependency exists from VK_SUBPASS_EXTERNAL to the first
+          *    subpass it is used in. The implicit subpass dependency only
+          *    exists if there exists an automatic layout transition away from
+          *    initialLayout. The subpass dependency operates as if defined
+          *    with the following parameters:
+          *
+          *    VkSubpassDependency implicitDependency = {
+          *        .srcSubpass = VK_SUBPASS_EXTERNAL;
+          *        .dstSubpass = firstSubpass; // First subpass attachment is used in
+          *        .srcStageMask = VK_PIPELINE_STAGE_NONE;
+          *        .dstStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+          *        .srcAccessMask = 0;
+          *        .dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT |
+          *                         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+          *                         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+          *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+          *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+          *        .dependencyFlags = 0;
+          *    };"
+          */
+         mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
+            .srcAccessMask = VK_ACCESS_2_NONE,
+            .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            .dstAccessMask = VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT |
+                             VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+                             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
+                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+         };
+      }
+   }
+   assert(image_barrier_count <= max_image_barrier_count);
+
+   if (mem_barrier_count > 0 || image_barrier_count > 0) {
+      const VkDependencyInfo dependency_info = {
+         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+         .dependencyFlags = 0,
+         .memoryBarrierCount = mem_barrier_count,
+         .pMemoryBarriers = mem_barrier_count > 0 ? mem_barriers : NULL,
+         .imageMemoryBarrierCount = image_barrier_count,
+         .pImageMemoryBarriers = image_barrier_count > 0 ? image_barriers : NULL,
+      };
+      cmd_buffer->runtime_rp_barrier = true;
+      disp->CmdPipelineBarrier2(vk_command_buffer_to_handle(cmd_buffer),
+                                &dependency_info);
+      cmd_buffer->runtime_rp_barrier = false;
+   }
+
+   STACK_ARRAY_FINISH(image_barriers);
+   STACK_ARRAY_FINISH(mem_barriers);
+}
+
+static void
+barrier_mid_subpass_range(struct vk_command_buffer *cmd_buffer,
+                          uint32_t first_subpass, uint32_t subpass_idx,
+                          uint32_t last_subpass, uint32_t view_mask)
+{
+   const struct vk_render_pass *pass = cmd_buffer->render_pass;
+   struct vk_device_dispatch_table *disp =
+      &cmd_buffer->base.device->dispatch_table;
+
+   assert(first_subpass <= subpass_idx);
+   assert(subpass_idx <= last_subpass);
+
+   /* At most all dependencies will need a barrier, and we might have an
+    * implicit one per subpass.
+    */
+   const uint32_t max_mem_barrier_count =
+      pass->dependency_count + last_subpass - first_subpass + 1;
+   STACK_ARRAY(VkMemoryBarrier2, mem_barriers, max_mem_barrier_count);
+   uint32_t mem_barrier_count = 0;
+
+   for (uint32_t d = 0; d < pass->dependency_count; d++) {
+      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
+      if (dep->dst_subpass != subpass_idx)
+         continue;
+
+      assert(dep->src_subpass == VK_SUBPASS_EXTERNAL ||
+             dep->src_subpass <= dep->dst_subpass);
+
+      /* This case is handled by barrier_before_subpass_range() */
+      if (dep->src_subpass == VK_SUBPASS_EXTERNAL ||
+          dep->src_subpass < first_subpass)
+         continue;
+
+      assert(vk_subpass_dependency_allowed_mid_subpass(dep, view_mask));
+
+      /* These dependendies aren't real memory barriers.  They just exist to
+       * say that the client is allowed to insert a barrer.
+       */
+      if (dep->src_subpass == subpass_idx)
+         continue;
+
+      assert(mem_barrier_count < max_mem_barrier_count);
+      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+         .srcStageMask = dep->src_stage_mask,
+         .srcAccessMask = dep->src_access_mask,
+         .dstStageMask = dep->dst_stage_mask,
+         .dstAccessMask = dep->dst_access_mask,
+      };
+   }
+
+   if (mem_barrier_count > 0) {
+      const VkDependencyInfo dependency_info = {
+         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+         /* vk_subpass_dependency_allowed_mid_subpass() ensures that every
+          * mid-subpass dependency is a valid by-region dependency so we can
+          * unconditionally set the bit here.
+          */
+         .dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT,
+         .memoryBarrierCount = mem_barrier_count,
+         .pMemoryBarriers = mem_barrier_count > 0 ? mem_barriers : NULL,
+      };
+      cmd_buffer->runtime_rp_barrier = true;
+      disp->CmdPipelineBarrier2(vk_command_buffer_to_handle(cmd_buffer),
+                                &dependency_info);
+      cmd_buffer->runtime_rp_barrier = false;
+   }
+
+   STACK_ARRAY_FINISH(mem_barriers);
+}
+
+static void
+barrier_after_subpass_range(struct vk_command_buffer *cmd_buffer,
+                            uint32_t first_subpass, uint32_t last_subpass)
+{
+   const struct vk_render_pass *pass = cmd_buffer->render_pass;
+   struct vk_device_dispatch_table *disp =
+      &cmd_buffer->base.device->dispatch_table;
+
+   assert(first_subpass <= last_subpass);
+
+   /* At most all dependencies will need a barrier, and we might have an
+    * implicit one per subpass.
+    */
+   const uint32_t max_mem_barrier_count =
+      pass->dependency_count + last_subpass - first_subpass + 1;
+   STACK_ARRAY(VkMemoryBarrier2, mem_barriers, max_mem_barrier_count);
+   uint32_t mem_barrier_count = 0;
+
+   for (uint32_t d = 0; d < pass->dependency_count; d++) {
+      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
+      if (dep->src_subpass < first_subpass || last_subpass < dep->src_subpass)
+         continue;
+
+      if (dep->dst_subpass != VK_SUBPASS_EXTERNAL)
+         continue;
+
+      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+         .srcStageMask = dep->src_stage_mask,
+         .srcAccessMask = dep->src_access_mask,
+         .dstStageMask = dep->dst_stage_mask,
+         .dstAccessMask = dep->dst_access_mask,
+      };
+   }
+
+   for (uint32_t s = first_subpass; s <= last_subpass; s++) {
+      const struct vk_subpass *subpass = &pass->subpasses[s];
+      if (subpass->has_external_dst_dependency)
+         continue;
+
+      bool has_layout_transition = false;
+      for (uint32_t a = 0; a < subpass->attachment_count; a++) {
+         const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
+         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+            continue;
+
+         const struct vk_render_pass_attachment *rp_att =
+            &pass->attachments[sp_att->attachment];
+         uint32_t view_mask = transition_view_mask(cmd_buffer, sp_att->attachment,
+                                                   subpass->view_mask,
+                                                   rp_att->final_layout,
+                                                   rp_att->final_stencil_layout);
+
+         has_layout_transition |= (sp_att->last_subpass & view_mask) != 0;
+      }
+
+      /* From the Vulkan 1.3.232 spec:
+       *
+       *    "Similarly, if there is no subpass dependency from the last
+       *    subpass that uses an attachment to VK_SUBPASS_EXTERNAL, then an
+       *    implicit subpass dependency exists from the last subpass it is
+       *    used in to VK_SUBPASS_EXTERNAL. The implicit subpass dependency
+       *    only exists if there exists an automatic layout transition into
+       *    finalLayout. The subpass dependency operates as if defined with
+       *    the following parameters:
+       *
+       *    VkSubpassDependency implicitDependency = {
+       *        .srcSubpass = lastSubpass; // Last subpass attachment is used in
+       *        .dstSubpass = VK_SUBPASS_EXTERNAL;
+       *        .srcStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+       *        .dstStageMask = VK_PIPELINE_STAGE_NONE;
+       *        .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+       *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+       *        .dstAccessMask = 0;
+       *        .dependencyFlags = 0;
+       *    };"
+       */
+      if (has_layout_transition) {
+         mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            .srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
+                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_2_NONE,
+            .dstAccessMask = VK_ACCESS_2_NONE,
+         };
+      }
+   }
+
+   if (mem_barrier_count > 0) {
+      const VkDependencyInfo dependency_info = {
+         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+         .dependencyFlags = 0,
+         .memoryBarrierCount = mem_barrier_count,
+         .pMemoryBarriers = mem_barriers,
+      };
+      cmd_buffer->runtime_rp_barrier = true;
+      disp->CmdPipelineBarrier2(vk_command_buffer_to_handle(cmd_buffer),
+                                &dependency_info);
+      cmd_buffer->runtime_rp_barrier = false;
+   }
+
+   STACK_ARRAY_FINISH(mem_barriers);
+}
+
+static void
 load_attachment(struct vk_command_buffer *cmd_buffer,
                 uint32_t att_idx, uint32_t view_mask,
                 VkImageLayout layout, VkImageLayout stencil_layout)
@@ -2797,170 +3230,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
     * VkMemoryBarriers for subpass dependencies and it may include some
     * number of VkImageMemoryBarriers for layout transitions.
     */
-
-   /* At most all dependencies will need a barrier, and we might have an
-    * implicit one. */
-   STACK_ARRAY(VkMemoryBarrier2, mem_barriers, pass->dependency_count + 1);
-   uint32_t mem_barrier_count = 0;
-   for (uint32_t d = 0; d < pass->dependency_count; d++) {
-      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
-      if (dep->dst_subpass != subpass_idx)
-         continue;
-
-      /* Self-dependencies just exist to inform the driver that the app might
-       * do a vkCmdPipelineBarrier() mid-subpass.  There's nothing for us to
-       * emit between subpasses.
-       */
-      if (dep->src_subpass == subpass_idx)
-         continue;
-
-      if (dep->flags & VK_DEPENDENCY_VIEW_LOCAL_BIT) {
-         /* From the Vulkan 1.3.204 spec:
-          *
-          *    VUID-VkSubpassDependency2-dependencyFlags-03091
-          *
-          *    "If dependencyFlags includes VK_DEPENDENCY_VIEW_LOCAL_BIT,
-          *    dstSubpass must not be equal to VK_SUBPASS_EXTERNAL"
-          */
-         assert(dep->src_subpass != VK_SUBPASS_EXTERNAL);
-
-         assert(dep->src_subpass < pass->subpass_count);
-         const struct vk_subpass *src_subpass =
-            &pass->subpasses[dep->src_subpass];
-
-         /* Figure out the set of views in the source subpass affected by this
-          * dependency.
-          */
-         uint32_t src_dep_view_mask = subpass->view_mask;
-         if (dep->view_offset >= 0)
-            src_dep_view_mask <<= dep->view_offset;
-         else
-            src_dep_view_mask >>= -dep->view_offset;
-
-         /* From the Vulkan 1.3.204 spec:
-          *
-          *    "If the dependency is view-local, then each view (dstView) in
-          *    the destination subpass depends on the view dstView +
-          *    pViewOffsets[dependency] in the source subpass. If there is not
-          *    such a view in the source subpass, then this dependency does
-          *    not affect that view in the destination subpass."
-          */
-         if (!(src_subpass->view_mask & src_dep_view_mask))
-            continue;
-      }
-
-      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
-         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-         .srcStageMask = dep->src_stage_mask,
-         .srcAccessMask = dep->src_access_mask,
-         .dstStageMask = dep->dst_stage_mask,
-         .dstAccessMask = dep->dst_access_mask,
-      };
-   }
-
-   uint32_t max_image_barrier_count = 0;
-   for (uint32_t a = 0; a < subpass->attachment_count; a++) {
-      const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
-         continue;
-
-      assert(sp_att->attachment < pass->attachment_count);
-      const struct vk_render_pass_attachment *rp_att =
-         &pass->attachments[sp_att->attachment];
-
-      max_image_barrier_count += util_bitcount(subpass->view_mask) *
-                                 util_bitcount(rp_att->aspects);
-   }
-   if (pass->fragment_density_map.attachment != VK_ATTACHMENT_UNUSED)
-      max_image_barrier_count += util_bitcount(subpass->view_mask);
-   STACK_ARRAY(VkImageMemoryBarrier2, image_barriers, max_image_barrier_count);
-   uint32_t image_barrier_count = 0;
-   bool has_layout_transition = false;
-
-   for (uint32_t a = 0; a < subpass->attachment_count; a++) {
-      const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
-         continue;
-
-      /* If we're using an initial layout, the attachment will already be
-       * marked as transitioned and this will be a no-op.
-       */
-      uint32_t transitioned_views =
-         transition_attachment(cmd_buffer, sp_att->attachment,
-                               subpass->view_mask,
-                               sp_att->layout, sp_att->stencil_layout,
-                               &image_barrier_count,
-                               max_image_barrier_count,
-                               image_barriers);
-
-      has_layout_transition |= (sp_att->first_subpass & transitioned_views) != 0;
-   }
-   if (pass->fragment_density_map.attachment != VK_ATTACHMENT_UNUSED) {
-      transition_attachment(cmd_buffer, pass->fragment_density_map.attachment,
-                            subpass->view_mask,
-                            pass->fragment_density_map.layout,
-                            VK_IMAGE_LAYOUT_UNDEFINED,
-                            &image_barrier_count,
-                            max_image_barrier_count,
-                            image_barriers);
-   }
-   assert(image_barrier_count <= max_image_barrier_count);
-
-   if (has_layout_transition && !subpass->has_external_src_dependency) {
-      /* From the Vulkan 1.3.232 spec:
-       *
-       *    "If there is no subpass dependency from VK_SUBPASS_EXTERNAL to the
-       *    first subpass that uses an attachment, then an implicit subpass
-       *    dependency exists from VK_SUBPASS_EXTERNAL to the first subpass it
-       *    is used in. The implicit subpass dependency only exists if there
-       *    exists an automatic layout transition away from initialLayout. The
-       *    subpass dependency operates as if defined with the following
-       *    parameters:
-       *
-       *    VkSubpassDependency implicitDependency = {
-       *        .srcSubpass = VK_SUBPASS_EXTERNAL;
-       *        .dstSubpass = firstSubpass; // First subpass attachment is used in
-       *        .srcStageMask = VK_PIPELINE_STAGE_NONE;
-       *        .dstStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-       *        .srcAccessMask = 0;
-       *        .dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT |
-       *                         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
-       *                         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-       *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-       *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-       *        .dependencyFlags = 0;
-       *    };"
-       */
-      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
-         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-         .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
-         .srcAccessMask = VK_ACCESS_2_NONE,
-         .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-         .dstAccessMask = VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT |
-                          VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
-                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
-                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-      };
-   }
-
-   if (mem_barrier_count > 0 || image_barrier_count > 0) {
-      const VkDependencyInfo dependency_info = {
-         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-         .dependencyFlags = 0,
-         .memoryBarrierCount = mem_barrier_count,
-         .pMemoryBarriers = mem_barrier_count > 0 ? mem_barriers : NULL,
-         .imageMemoryBarrierCount = image_barrier_count,
-         .pImageMemoryBarriers = image_barrier_count > 0 ? image_barriers : NULL,
-      };
-      cmd_buffer->runtime_rp_barrier = true;
-      disp->CmdPipelineBarrier2(vk_command_buffer_to_handle(cmd_buffer),
-                                &dependency_info);
-      cmd_buffer->runtime_rp_barrier = false;
-   }
-
-   STACK_ARRAY_FINISH(image_barriers);
-   STACK_ARRAY_FINISH(mem_barriers);
+   barrier_before_subpass_range(cmd_buffer, subpass_idx, subpass_idx);
 
    /* Next, handle any VK_ATTACHMENT_LOAD_OP_CLEAR that we couldn't handle
     * directly by emitting a quick vkCmdBegin/EndRendering to do the load.
@@ -3114,97 +3384,12 @@ end_subpass(struct vk_command_buffer *cmd_buffer,
    const struct vk_render_pass *pass = cmd_buffer->render_pass;
    const uint32_t subpass_idx = cmd_buffer->subpass_idx;
    assert(subpass_idx < pass->subpass_count);
-   const struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
    struct vk_device_dispatch_table *disp =
       &cmd_buffer->base.device->dispatch_table;
 
    disp->CmdEndRendering(vk_command_buffer_to_handle(cmd_buffer));
 
-   /* At most all dependencies will need a barrier, and we might have an
-    * implicit one. */
-   STACK_ARRAY(VkMemoryBarrier2, mem_barriers, pass->dependency_count + 1);
-   uint32_t mem_barrier_count = 0;
-   for (uint32_t d = 0; d < pass->dependency_count; d++) {
-      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
-      if (dep->src_subpass != subpass_idx)
-         continue;
-
-      if (dep->dst_subpass != VK_SUBPASS_EXTERNAL)
-         continue;
-
-      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
-         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-         .srcStageMask = dep->src_stage_mask,
-         .srcAccessMask = dep->src_access_mask,
-         .dstStageMask = dep->dst_stage_mask,
-         .dstAccessMask = dep->dst_access_mask,
-      };
-   }
-
-   if (!subpass->has_external_dst_dependency) {
-      bool has_layout_transition = false;
-      for (uint32_t a = 0; a < subpass->attachment_count; a++) {
-         const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
-         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
-            continue;
-
-         const struct vk_render_pass_attachment *rp_att =
-            &pass->attachments[sp_att->attachment];
-         uint32_t view_mask = transition_view_mask(cmd_buffer, sp_att->attachment,
-                                                   subpass->view_mask,
-                                                   rp_att->final_layout,
-                                                   rp_att->final_stencil_layout);
-
-         has_layout_transition |= (sp_att->last_subpass & view_mask) != 0;
-      }
-
-      /* From the Vulkan 1.3.232 spec:
-       *
-       *    "Similarly, if there is no subpass dependency from the last
-       *    subpass that uses an attachment to VK_SUBPASS_EXTERNAL, then an
-       *    implicit subpass dependency exists from the last subpass it is
-       *    used in to VK_SUBPASS_EXTERNAL. The implicit subpass dependency
-       *    only exists if there exists an automatic layout transition into
-       *    finalLayout. The subpass dependency operates as if defined with
-       *    the following parameters:
-       *
-       *    VkSubpassDependency implicitDependency = {
-       *        .srcSubpass = lastSubpass; // Last subpass attachment is used in
-       *        .dstSubpass = VK_SUBPASS_EXTERNAL;
-       *        .srcStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-       *        .dstStageMask = VK_PIPELINE_STAGE_NONE;
-       *        .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-       *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-       *        .dstAccessMask = 0;
-       *        .dependencyFlags = 0;
-       *    };"
-       */
-      if (has_layout_transition) {
-         mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
-            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-            .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            .srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
-                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-            .dstStageMask = VK_PIPELINE_STAGE_2_NONE,
-            .dstAccessMask = VK_ACCESS_2_NONE,
-         };
-      }
-   }
-
-   if (mem_barrier_count > 0) {
-      const VkDependencyInfo dependency_info = {
-         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-         .dependencyFlags = 0,
-         .memoryBarrierCount = mem_barrier_count,
-         .pMemoryBarriers = mem_barriers,
-      };
-      cmd_buffer->runtime_rp_barrier = true;
-      disp->CmdPipelineBarrier2(vk_command_buffer_to_handle(cmd_buffer),
-                                &dependency_info);
-      cmd_buffer->runtime_rp_barrier = false;
-   }
-
-   STACK_ARRAY_FINISH(mem_barriers);
+   barrier_after_subpass_range(cmd_buffer, subpass_idx, subpass_idx);
 }
 
 VKAPI_ATTR void VKAPI_CALL
