@@ -1799,15 +1799,25 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
    if (fb == NULL || (fb->flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT))
       return NULL;
 
-   struct vk_render render;
-   vk_render_init_for_single_subpass(&render, pass,
-                                     &pass->subpasses[subpass_idx]);
+   const uint32_t merge_begin =
+      vk_render_pass_find_merge_begin(pass, subpass_idx);
+   const uint32_t merge_end =
+      vk_render_pass_find_merge_end(pass, subpass_idx);
 
-   uint32_t color_count = 0;
-   for (uint32_t c = 0; c < MESA_VK_MAX_COLOR_ATTACHMENTS; c++) {
-      if (render.color_attachments[c].attachment != VK_ATTACHMENT_UNUSED)
-         color_count = MAX2(color_count, c + 1);
+   struct vk_render render;
+   if (pass->subpasses[subpass_idx].merge == MESA_VK_SUBPASS_MERGE_SINGLE) {
+      /* For singular subpasses, we use init_for_single_subpass, which doesn't
+       * re-arrange anything so we avoid requiring DRLR and
+       * CmdSetRenderingAttachmentLocationInfo().
+       */
+      vk_render_init_for_single_subpass(&render, pass,
+                                        &pass->subpasses[subpass_idx]);
+   } else {
+      vk_render_init_empty(&render);
+      for (uint32_t s = merge_begin; s <= merge_end; s++)
+         vk_render_add_subpass(&render, pass, &pass->subpasses[s]);
    }
+
    const bool has_ds =
       render.depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED;
 
@@ -1825,9 +1835,9 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
    VkRenderingAttachmentInfo *attachments = data->attachments;
    VkRenderingAttachmentFlagsInfoKHR *attachments_flags =
       (VkRenderingAttachmentFlagsInfoKHR *)
-      (data->attachments + color_count + 2 * has_ds);
+      (data->attachments + render.color_count + 2 * has_ds);
 
-   for (unsigned c = 0; c < color_count; c++) {
+   for (unsigned c = 0; c < render.color_count; c++) {
       const struct vk_subpass_attachment *r_att = &render.color_attachments[c];
       if (r_att->attachment == VK_ATTACHMENT_UNUSED) {
          attachments[c] = (VkRenderingAttachmentInfo) {
@@ -1855,9 +1865,9 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
          .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
       };
    }
-   data->rendering.colorAttachmentCount = color_count;
+   data->rendering.colorAttachmentCount = render.color_count;
    data->rendering.pColorAttachments = attachments;
-   attachments += color_count;
+   attachments += render.color_count;
 
    if (render.depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED) {
       const struct vk_subpass_attachment *r_att =
@@ -1910,6 +1920,13 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
          .rasterizationSamples = render.mrtss_samples,
       };
       __vk_append_struct(&data->rendering, (void *)&data->mrtss);
+   }
+
+   const struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
+   if (subpass->merge != MESA_VK_SUBPASS_MERGE_SINGLE) {
+      data->rar = subpass->rar_info;
+      data->rar.pNext = NULL;
+      __vk_append_struct(&data->rendering, (void *)&data->rar);
    }
 
    return &data->rendering;
@@ -2952,6 +2969,7 @@ static void
 begin_subpass(struct vk_command_buffer *cmd_buffer,
               const VkSubpassBeginInfo *begin_info)
 {
+   VkCommandBuffer cmd_buffer_h = vk_command_buffer_to_handle(cmd_buffer);
    const struct vk_render_pass *pass = cmd_buffer->render_pass;
    const struct vk_framebuffer *framebuffer = cmd_buffer->framebuffer;
    const uint32_t subpass_idx = cmd_buffer->subpass_idx;
@@ -2959,9 +2977,44 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
    struct vk_device_dispatch_table *disp =
       &cmd_buffer->base.device->dispatch_table;
 
+   const uint32_t merge_begin =
+      vk_render_pass_find_merge_begin(pass, subpass_idx);
+   const uint32_t merge_end =
+      vk_render_pass_find_merge_end(pass, subpass_idx);
+
+   if (!(pass->subpasses[subpass_idx].merge & MESA_VK_SUBPASS_MERGE_BEGIN)) {
+      const struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
+
+      /* If this isn't a begin, just do mid-subpass barriers */
+      barrier_mid_subpass_range(cmd_buffer, merge_begin, subpass_idx,
+                                merge_end, subpass->view_mask);
+
+      /* And update input indices and color locations */
+      VkRenderingInputAttachmentIndexInfo ial_tmp = subpass->ial.info;
+      ial_tmp.pNext = NULL;
+      disp->CmdSetRenderingInputAttachmentIndices(cmd_buffer_h, &ial_tmp);
+
+      VkRenderingAttachmentRemapInfoMESA rar_tmp = subpass->rar_info;
+      rar_tmp.pNext = NULL;
+      vk_cmd_set_rendering_attachment_remap(cmd_buffer, &rar_tmp);
+
+      /* And that's it! */
+      return;
+   }
+
    struct vk_render render;
-   vk_render_init_for_single_subpass(&render, pass,
-                                     &pass->subpasses[subpass_idx]);
+   if (pass->subpasses[subpass_idx].merge == MESA_VK_SUBPASS_MERGE_SINGLE) {
+      /* For singular subpasses, we use init_for_single_subpass, which doesn't
+       * re-arrange anything so we avoid requiring DRLR and
+       * CmdSetRenderingAttachmentLocationInfo().
+       */
+      vk_render_init_for_single_subpass(&render, pass,
+                                        &pass->subpasses[subpass_idx]);
+   } else {
+      vk_render_init_empty(&render);
+      for (uint32_t s = merge_begin; s <= merge_end; s++)
+         vk_render_add_subpass(&render, pass, &pass->subpasses[s]);
+   }
 
    /* First, we figure out all our attachments and attempt to handle image
     * layout transitions and load ops as part of vkCmdBeginRendering if we
@@ -2973,8 +3026,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
    VkRenderingAttachmentFlagsInfoKHR color_attachments_flags[MESA_VK_MAX_COLOR_ATTACHMENTS];
    VkRenderingAttachmentInitialLayoutInfoMESA color_attachment_initial_layouts[MESA_VK_MAX_COLOR_ATTACHMENTS];
 
-   uint32_t color_count = 0;
-   for (uint32_t c = 0; c < MESA_VK_MAX_COLOR_ATTACHMENTS; c++) {
+   for (uint32_t c = 0; c < render.color_count; c++) {
       const struct vk_subpass_attachment *r_att = &render.color_attachments[c];
       VkRenderingAttachmentInfo *color_attachment = &color_attachments[c];
       VkRenderingAttachmentFlagsInfoKHR *color_attachment_flags =
@@ -2987,8 +3039,6 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          };
          continue;
       }
-
-      color_count = MAX2(color_count, c + 1);
 
       assert(r_att->attachment < pass->attachment_count);
       const struct vk_render_pass_attachment *rp_att =
@@ -3269,19 +3319,21 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
     * VkMemoryBarriers for subpass dependencies and it may include some
     * number of VkImageMemoryBarriers for layout transitions.
     */
-   barrier_before_subpass_range(cmd_buffer, subpass_idx, subpass_idx);
+   barrier_before_subpass_range(cmd_buffer, merge_begin, merge_end);
 
    /* Next, handle any VK_ATTACHMENT_LOAD_OP_CLEAR that we couldn't handle
     * directly by emitting a quick vkCmdBegin/EndRendering to do the load.
     */
-   struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
-   for (uint32_t a = 0; a < subpass->attachment_count; a++) {
-      const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
-         continue;
+   for (uint32_t s = merge_begin; s <= merge_end; s++) {
+      struct vk_subpass *subpass = &pass->subpasses[s];
+      for (uint32_t a = 0; a < subpass->attachment_count; a++) {
+         const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
+         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+            continue;
 
-      load_attachment(cmd_buffer, sp_att->attachment, subpass->view_mask,
-                      sp_att->layout, sp_att->stencil_layout);
+         load_attachment(cmd_buffer, sp_att->attachment, subpass->view_mask,
+                         sp_att->layout, sp_att->stencil_layout);
+      }
    }
 
    /* TODO: Handle preserve attachments
@@ -3298,8 +3350,8 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       .renderArea = cmd_buffer->render_area,
       .layerCount = pass->is_multiview ? 1 : framebuffer->layers,
       .viewMask = pass->is_multiview ? render.view_mask : 0,
-      .colorAttachmentCount = color_count,
-      .pColorAttachments = color_count > 0 ? color_attachments : NULL,
+      .colorAttachmentCount = render.color_count,
+      .pColorAttachments = render.color_count > 0 ? color_attachments : NULL,
       .pDepthAttachment = depth_attachment.imageView != VK_NULL_HANDLE ?
                           &depth_attachment : NULL,
       .pStencilAttachment = stencil_attachment.imageView != VK_NULL_HANDLE ?
@@ -3373,39 +3425,21 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       __vk_append_struct(&rendering, (void *)&mrtss);
    }
 
-   disp->CmdBeginRendering(vk_command_buffer_to_handle(cmd_buffer),
-                           &rendering);
+   const struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
+
+   VkRenderingAttachmentRemapInfoMESA rar_tmp;
+   if (subpass->merge != MESA_VK_SUBPASS_MERGE_SINGLE) {
+      rar_tmp = subpass->rar_info;
+      rar_tmp.pNext = NULL;
+      __vk_append_struct(&rendering, (void *)&rar_tmp);
+   }
+
+   disp->CmdBeginRendering(cmd_buffer_h, &rendering);
 
    if (disp->CmdSetRenderingInputAttachmentIndices) {
-      /* From the Vulkan 1.4.312 spec:
-       * "
-       * Until this command is called, mappings in the command buffer state
-       * are treated as each color attachment specified in vkCmdBeginRendering
-       * mapping to subpass inputs with a InputAttachmentIndex equal to its
-       * index in VkRenderingInfo::pColorAttachments, and depth/stencil
-       * attachments mapping to input attachments without these decorations.
-       * This state is reset whenever vkCmdBeginRendering is called.
-       * "
-       *
-       * In practice, CmdBindPipeline() should apply exactly the same
-       * state to the vk_command_buffer dynamic state, and that's exactly
-       * what the Vulkan spec wants:
-       *
-       * "
-       * This command sets the input attachment index mappings for subsequent
-       * drawing commands, and must match the mappings provided to the bound
-       * pipeline, if one is bound, which can be set by chaining
-       * VkRenderingInputAttachmentIndexInfo to VkGraphicsPipelineCreateInfo.
-       * "
-       *
-       * So I'm not sure this CmdSetRenderingInputAttachmentIndices() is
-       * really needed, but let's keep it to play by the rules.
-       */
-      VkRenderingInputAttachmentIndexInfo ial_tmp =
-         pass->subpasses[subpass_idx].ial.info;
+      VkRenderingInputAttachmentIndexInfo ial_tmp = subpass->ial.info;
       ial_tmp.pNext = NULL;
-      disp->CmdSetRenderingInputAttachmentIndices(vk_command_buffer_to_handle(cmd_buffer),
-                                                  &ial_tmp);
+      disp->CmdSetRenderingInputAttachmentIndices(cmd_buffer_h, &ial_tmp);
    }
 }
 
@@ -3419,9 +3453,17 @@ end_subpass(struct vk_command_buffer *cmd_buffer,
    struct vk_device_dispatch_table *disp =
       &cmd_buffer->base.device->dispatch_table;
 
+   if (!(pass->subpasses[subpass_idx].merge & MESA_VK_SUBPASS_MERGE_END))
+      return;
+
    disp->CmdEndRendering(vk_command_buffer_to_handle(cmd_buffer));
 
-   barrier_after_subpass_range(cmd_buffer, subpass_idx, subpass_idx);
+   const uint32_t merge_begin =
+      vk_render_pass_find_merge_begin(pass, subpass_idx);
+   const uint32_t merge_end =
+      vk_render_pass_find_merge_end(pass, subpass_idx);
+
+   barrier_after_subpass_range(cmd_buffer, merge_begin, merge_end);
 }
 
 VKAPI_ATTR void VKAPI_CALL

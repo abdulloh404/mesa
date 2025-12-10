@@ -431,6 +431,7 @@ struct vk_gcbiarr_data {
    VkRenderingInfo rendering;
    VkRenderingFragmentShadingRateAttachmentInfoKHR fsr_att;
    VkMultisampledRenderToSingleSampledInfoEXT mrtss;
+   VkRenderingAttachmentRemapInfoMESA rar;
    VkRenderingAttachmentInfo attachments[];
 };
 
