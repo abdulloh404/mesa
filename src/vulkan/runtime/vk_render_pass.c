@@ -941,6 +941,20 @@ vk_render_add_subpass(struct vk_render *render,
 }
 
 static uint32_t
+vk_subpass_get_color_attachment_index(const struct vk_subpass *subpass,
+                                      uint32_t attachment)
+{
+   uint32_t color_index = VK_ATTACHMENT_UNUSED;
+   for (uint32_t i = 0; i < subpass->color_count; i++) {
+      if (subpass->color_attachments[i].attachment == attachment) {
+         assert(color_index == VK_ATTACHMENT_UNUSED);
+         color_index = i;
+      }
+   }
+   return color_index;
+}
+
+static uint32_t
 vk_subpass_get_input_attachment_index(const struct vk_subpass *subpass,
                                       uint32_t attachment)
 {
@@ -960,9 +974,11 @@ vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
                                const struct vk_render *render)
 {
    struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
+   uint32_t rar_colors[MESA_VK_MAX_COLOR_ATTACHMENTS];
 
    STATIC_ASSERT(VK_ATTACHMENT_UNUSED == (uint32_t)-1);
    memset(subpass->ial.colors, -1, sizeof(subpass->ial.colors));
+   memset(rar_colors, -1, sizeof(rar_colors));
 
    STATIC_ASSERT(VK_FORMAT_UNDEFINED == 0);
    memset(subpass->color_attachment_formats, 0,
@@ -980,6 +996,8 @@ vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
       const struct vk_render_pass_attachment *rp_att =
          &pass->attachments[r_att->attachment];
 
+      rar_colors[c] =
+         vk_subpass_get_color_attachment_index(subpass, r_att->attachment);
       subpass->ial.colors[c] =
          vk_subpass_get_input_attachment_index(subpass, r_att->attachment);
 
@@ -1024,9 +1042,20 @@ vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
       .depthStencilAttachmentSamples = depth_stencil_samples,
    };
 
+   subpass->rar_info = (VkRenderingAttachmentRemapInfoMESA) {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_REMAP_INFO_MESA,
+      .pNext = &subpass->sample_count_amd.info,
+      .depthStencilAttachmentEnable =
+         subpass->depth_stencil_attachment != NULL,
+   };
+   STATIC_ASSERT(sizeof(subpass->rar_info.colorAttachmentRemap) ==
+                 sizeof(rar_colors));
+   memcpy(subpass->rar_info.colorAttachmentRemap,
+          rar_colors, sizeof(rar_colors));
+
    subpass->ial.info = (VkRenderingInputAttachmentIndexInfo) {
       .sType = VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
-      .pNext = &subpass->sample_count_amd.info,
+      .pNext = &subpass->rar_info,
       .colorAttachmentCount = render->color_count,
       .pColorAttachmentInputIndices = subpass->ial.colors,
       /* From the Vulkan 1.3.204 spec:
@@ -1527,6 +1556,18 @@ vk_get_pipeline_rendering_create_info(const VkGraphicsPipelineCreateInfo *info)
    }
 
    return vk_find_struct_const(info->pNext, PIPELINE_RENDERING_CREATE_INFO);
+}
+
+const VkRenderingAttachmentRemapInfoMESA *
+vk_get_pipeline_rendering_ar_info(const VkGraphicsPipelineCreateInfo *info)
+{
+   VK_FROM_HANDLE(vk_render_pass, render_pass, info->renderPass);
+   if (render_pass != NULL) {
+      assert(info->subpass < render_pass->subpass_count);
+      return &render_pass->subpasses[info->subpass].rar_info;
+   }
+
+   return NULL;
 }
 
 const VkRenderingInputAttachmentIndexInfo *

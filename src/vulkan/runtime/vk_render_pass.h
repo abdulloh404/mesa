@@ -143,6 +143,12 @@ struct vk_subpass {
       VkSampleCountFlagBits samples[MESA_VK_MAX_COLOR_ATTACHMENTS];
    } sample_count_amd;
 
+   /** VkRenderingAttachmentRemapInfoMESA for this subpass
+    *
+    * This is in the pNext chain of pipeline_info and inheritance_info.
+    */
+   VkRenderingAttachmentRemapInfoMESA rar_info;
+
    /** VkRenderingInputAttachmentIndexInfo for this subpass
     *
     * This is in the pNext chain of pipeline_info and inheritance_info.
@@ -314,6 +320,20 @@ VK_DEFINE_NONDISP_HANDLE_CASTS(vk_render_pass, base, VkRenderPass,
  */
 const VkPipelineRenderingCreateInfo *
 vk_get_pipeline_rendering_create_info(const VkGraphicsPipelineCreateInfo *info);
+
+/** Returns the VkRenderingAttachmentRemapInfoMESA for a graphics pipeline
+ *
+ * For render-pass-free drivers, this can be used in the implementation of
+ * vkCreateGraphicsPipelines to get the VkRenderingAttachmentRemapInfoMESA.
+ * If VkGraphicsPipelineCreateInfo::renderPass is not VK_NULL_HANDLE, it will
+ * return the VkRenderingAttachmentRemapInfoMESA for the specified subpass.
+ * VkGraphicsPipelineCreateInfo::renderPass is VK_NULL_HANDLE, it will return
+ * NULL.
+ *
+ * :param info: |in|  One of the pCreateInfos from vkCreateGraphicsPipelines
+ */
+const VkRenderingAttachmentRemapInfoMESA *
+vk_get_pipeline_rendering_ar_info(const VkGraphicsPipelineCreateInfo *info);
 
 /** Returns the VkRenderingInputAttachmentIndexInfo for a graphics pipeline
  *
