@@ -6,6 +6,7 @@
  */
 
 #include "panvk_buffer.h"
+#include "panvk_cmd_alloc.h"
 #include "panvk_cmd_buffer.h"
 #include "panvk_cmd_meta.h"
 #include "panvk_device_memory.h"
@@ -13,6 +14,7 @@
 
 #include "pan_desc.h"
 #include "pan_util.h"
+#include "poly/geometry.h"
 
 static void
 att_set_clear_preload(const VkRenderingAttachmentInfo *att, bool *clear, bool *preload)
@@ -812,8 +814,27 @@ panvk_per_arch(cmd_prepare_draw_sysvals)(struct panvk_cmd_buffer *cmdbuf,
    if (dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP))
       prepare_iam_sysvals(cmdbuf, dirty_sysvals);
 
-   const struct panvk_shader_variant *vs =
-      panvk_shader_hw_variant(cmdbuf->state.gfx.vs.shader);
+    set_gfx_sysval(cmdbuf, dirty_sysvals, poly.vertex_params,
+                   cmdbuf->state.gfx.poly.vp_addr);
+    set_gfx_sysval(cmdbuf, dirty_sysvals, poly.geometry_params,
+                   cmdbuf->state.gfx.poly.gp_addr);
+
+   if (dyn_gfx_state_dirty(cmdbuf, IA_PRIMITIVE_TOPOLOGY) ||
+       dyn_gfx_state_dirty(cmdbuf, RS_PROVOKING_VERTEX)) {
+      const struct vk_input_assembly_state *ia =
+         &cmdbuf->vk.dynamic_graphics_state.ia;
+      const struct vk_rasterization_state *rs =
+         &cmdbuf->vk.dynamic_graphics_state.rs;
+
+      unsigned provoking;
+      if (rs->provoking_vertex == VK_PROVOKING_VERTEX_MODE_LAST_VERTEX_EXT)
+         provoking = 2;
+      else if (ia->primitive_topology == VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN)
+         provoking = 1;
+      else
+         provoking = 0;
+      set_gfx_sysval(cmdbuf, dirty_sysvals, poly.provoking_vertex, provoking);
+   }
 
 #if PAN_ARCH < 9
    struct panvk_descriptor_state *desc_state = &cmdbuf->state.gfx.desc_state;
@@ -832,10 +853,12 @@ panvk_per_arch(cmd_prepare_draw_sysvals)(struct panvk_cmd_buffer *cmdbuf,
                      fs_desc_state->dyn_ssbos);
    }
 
-   for (uint32_t i = 0; i < MAX_SETS; i++) {
-      uint32_t used_set_mask =
-         vs->desc_info.used_set_mask | (fs ? fs->desc_info.used_set_mask : 0);
+   uint32_t used_set_mask = 0;
+   used_set_mask |= cmdbuf->state.gfx.vs.shader->desc_info.used_set_mask;
+   if (fs)
+      used_set_mask |= cmdbuf->state.gfx.fs.shader->desc_info.used_set_mask;
 
+   for (uint32_t i = 0; i < MAX_SETS; i++) {
       if (used_set_mask & BITFIELD_BIT(i)) {
          set_gfx_sysval(cmdbuf, dirty_sysvals, desc.sets[i],
                         desc_state->sets[i]->descs.dev);
@@ -846,9 +869,30 @@ panvk_per_arch(cmd_prepare_draw_sysvals)(struct panvk_cmd_buffer *cmdbuf,
    /* We mask the dirty sysvals by the shader usage, and only flag
     * the push uniforms dirty if those intersect. */
    BITSET_DECLARE(dirty_shader_sysvals, MAX_SYSVAL_FAUS);
-   BITSET_AND(dirty_shader_sysvals, dirty_sysvals, vs->fau.used_sysvals);
-   if (!BITSET_IS_EMPTY(dirty_shader_sysvals))
-      gfx_state_set_dirty(cmdbuf, VS_PUSH_UNIFORMS);
+
+   panvk_shader_foreach_variant_const(cmdbuf->state.gfx.vs.shader, vs) {
+      BITSET_AND(dirty_shader_sysvals, dirty_sysvals, vs->fau.used_sysvals);
+      if (!BITSET_IS_EMPTY(dirty_shader_sysvals))
+         gfx_state_set_dirty(cmdbuf, VS_PUSH_UNIFORMS);
+   }
+
+   panvk_shader_foreach_variant_const(cmdbuf->state.gfx.tcs.shader, tcs) {
+      BITSET_AND(dirty_shader_sysvals, dirty_sysvals, tcs->fau.used_sysvals);
+      if (!BITSET_IS_EMPTY(dirty_shader_sysvals))
+         gfx_state_set_dirty(cmdbuf, TCS_PUSH_UNIFORMS);
+   }
+
+   panvk_shader_foreach_variant_const(cmdbuf->state.gfx.tes.shader, tes) {
+      BITSET_AND(dirty_shader_sysvals, dirty_sysvals, tes->fau.used_sysvals);
+      if (!BITSET_IS_EMPTY(dirty_shader_sysvals))
+         gfx_state_set_dirty(cmdbuf, TES_PUSH_UNIFORMS);
+   }
+
+   panvk_shader_foreach_variant_const(cmdbuf->state.gfx.gs.shader, gs) {
+      BITSET_AND(dirty_shader_sysvals, dirty_sysvals, gs->fau.used_sysvals);
+      if (!BITSET_IS_EMPTY(dirty_shader_sysvals))
+         gfx_state_set_dirty(cmdbuf, GS_PUSH_UNIFORMS);
+   }
 
    if (fs) {
       BITSET_AND(dirty_shader_sysvals, dirty_sysvals, fs->fau.used_sysvals);
@@ -922,6 +966,4 @@ panvk_per_arch(CmdBindIndexBuffer2)(VkCommandBuffer commandBuffer,
       cmdbuf->state.gfx.ib.dev_addr = PAN_ARCH >= 10 ? 0x1000 : 0;
    }
    cmdbuf->state.gfx.ib.index_size = vk_index_type_to_bytes(indexType);
-
-   gfx_state_set_dirty(cmdbuf, IB);
 }
