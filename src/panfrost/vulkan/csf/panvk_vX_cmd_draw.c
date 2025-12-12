@@ -653,6 +653,7 @@ prepare_blend(struct panvk_cmd_buffer *cmdbuf)
                 dyn_gfx_state_dirty(cmdbuf, CB_BLEND_EQUATIONS) ||
                 dyn_gfx_state_dirty(cmdbuf, CB_WRITE_MASKS) ||
                 dyn_gfx_state_dirty(cmdbuf, CB_BLEND_CONSTANTS) ||
+                dyn_gfx_state_dirty(cmdbuf, RP_REMAP) ||
                 dyn_gfx_state_dirty(cmdbuf, COLOR_ATTACHMENT_MAP) ||
                 fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, RENDER_STATE);
 
@@ -1977,7 +1978,8 @@ prepare_dcd(struct panvk_cmd_buffer *cmdbuf,
    uint8_t rt_written = 0, rt_read = 0;
 
    if (fs) {
-      rt_written = color_attachment_written_mask(fs, &dyns->cal);
+      rt_written = color_attachment_written_mask(
+         fs, dyns->rp.color_attachment_remap, &dyns->cal);
       rt_read = color_attachment_read_mask(fs, &dyns->ial, rt_mask);
       shader_modifies_coverage = fs->info.fs.writes_coverage ||
                                  fs->info.fs.can_discard || alpha_to_coverage;

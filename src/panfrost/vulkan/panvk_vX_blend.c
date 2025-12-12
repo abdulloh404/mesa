@@ -302,10 +302,24 @@ panvk_per_arch(blend_emit_descs)(struct panvk_cmd_buffer *cmdbuf,
    memset(rt_loc, MESA_VK_ATTACHMENT_UNUSED, sizeof(rt_loc));
 
    memset(blend_info, 0, sizeof(*blend_info));
-   for (uint8_t i = 0; i < bs.rt_count; i++) {
-      struct pan_blend_rt_state *rt = &bs.rts[i];
 
-      uint8_t loc = cal->color_map[i];
+   for (uint8_t rt_idx = 0; rt_idx < bs.rt_count; rt_idx++) {
+      struct pan_blend_rt_state *rt = &bs.rts[rt_idx];
+
+      /* This is the API-level attachment for things other than the bound
+       * render targets.  In particular, we use this index for blend
+       * attachments and color write enables.
+       */
+      const uint8_t att = dyns->rp.color_attachment_remap[rt_idx];
+      if (att == MESA_VK_ATTACHMENT_UNUSED)
+         continue;
+
+      assert(att < MAX_RTS);
+
+      /* This is the location inside the shader where this color attachment
+       * will be bound.
+       */
+      const uint8_t loc = cal->color_map[att];
       if (loc == MESA_VK_ATTACHMENT_UNUSED)
          continue;
 
@@ -314,19 +328,20 @@ panvk_per_arch(blend_emit_descs)(struct panvk_cmd_buffer *cmdbuf,
 
       /* At this point, we know it's mapped to a shader location. */
       assert(loc < MAX_RTS && loc_rt[loc] == MESA_VK_ATTACHMENT_UNUSED);
-      rt_loc[i] = loc;
-      loc_rt[loc] = i;
+      rt_loc[rt_idx] = loc;
+      loc_rt[loc] = rt_idx;
 
-      if (!(cb->color_write_enables & BITFIELD_BIT(i)))
+      if (!(cb->color_write_enables & BITFIELD_BIT(att)))
          continue;
 
-      if (color_attachment_formats[i] == VK_FORMAT_UNDEFINED)
+      if (color_attachment_formats[rt_idx] == VK_FORMAT_UNDEFINED)
          continue;
 
-      if (!cb->attachments[i].write_mask)
+      if (!cb->attachments[att].write_mask)
          continue;
 
-      rt->format = vk_format_to_pipe_format(color_attachment_formats[i]);
+      rt->format = vk_format_to_pipe_format(color_attachment_formats[rt_idx]);
+      rt->nr_samples = color_attachment_samples[rt_idx];
 
       /* Disable blending for LOGICOP_NOOP unless the format is float/srgb */
       bool is_float = util_format_is_float(rt->format);
@@ -334,23 +349,21 @@ panvk_per_arch(blend_emit_descs)(struct panvk_cmd_buffer *cmdbuf,
           !(is_float || util_format_is_srgb(rt->format)))
          continue;
 
-      rt->nr_samples = color_attachment_samples[i];
-      rt->equation.blend_enable = cb->attachments[i].blend_enable;
+      rt->equation.blend_enable = cb->attachments[att].blend_enable;
       rt->equation.is_float = is_float;
-      rt->equation.color_mask = cb->attachments[i].write_mask;
-
+      rt->equation.color_mask = cb->attachments[att].write_mask;
       rt->equation.rgb_func =
-         vk_blend_op_to_pipe(cb->attachments[i].color_blend_op);
+         vk_blend_op_to_pipe(cb->attachments[att].color_blend_op);
       rt->equation.rgb_src_factor =
-         vk_blend_factor_to_pipe(cb->attachments[i].src_color_blend_factor);
+         vk_blend_factor_to_pipe(cb->attachments[att].src_color_blend_factor);
       rt->equation.rgb_dst_factor =
-         vk_blend_factor_to_pipe(cb->attachments[i].dst_color_blend_factor);
+         vk_blend_factor_to_pipe(cb->attachments[att].dst_color_blend_factor);
       rt->equation.alpha_func =
-         vk_blend_op_to_pipe(cb->attachments[i].alpha_blend_op);
+         vk_blend_op_to_pipe(cb->attachments[att].alpha_blend_op);
       rt->equation.alpha_src_factor =
-         vk_blend_factor_to_pipe(cb->attachments[i].src_alpha_blend_factor);
+         vk_blend_factor_to_pipe(cb->attachments[att].src_alpha_blend_factor);
       rt->equation.alpha_dst_factor =
-         vk_blend_factor_to_pipe(cb->attachments[i].dst_alpha_blend_factor);
+         vk_blend_factor_to_pipe(cb->attachments[att].dst_alpha_blend_factor);
 
       /* We have the format and the constants so we can optimize the blend
        * equation before we decide if we actually need a blend shader.
@@ -359,12 +372,12 @@ panvk_per_arch(blend_emit_descs)(struct panvk_cmd_buffer *cmdbuf,
 
       blend_info->any_dest_read |= pan_blend_reads_dest(rt->equation);
 
-      if (blend_needs_shader(&bs, i, &ff_blend_constant)) {
+      if (blend_needs_shader(&bs, rt_idx, &ff_blend_constant)) {
          nir_alu_type src0_type = fs_info->bifrost.blend[loc].type;
          nir_alu_type src1_type = fs_info->bifrost.blend_src1_type;
 
          VkResult result = get_blend_shader(dev, &bs, src0_type, src1_type,
-                                            i, &blend_shaders[i]);
+                                            rt_idx, &blend_shaders[rt_idx]);
          if (result != VK_SUCCESS)
             return result;
 
