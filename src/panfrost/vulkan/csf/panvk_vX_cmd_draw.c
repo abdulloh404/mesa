@@ -455,6 +455,8 @@ prepare_fs_driver_set(struct panvk_cmd_buffer *cmdbuf)
 static bool
 has_depth_att(struct panvk_cmd_buffer *cmdbuf)
 {
+   if (!cmdbuf->vk.dynamic_graphics_state.rp.depth_stencil_attachment_enable)
+      return false;
    return (cmdbuf->state.gfx.render.bound_attachments &
            MESA_VK_RP_ATTACHMENT_DEPTH_BIT) != 0;
 }
@@ -462,6 +464,8 @@ has_depth_att(struct panvk_cmd_buffer *cmdbuf)
 static bool
 has_stencil_att(struct panvk_cmd_buffer *cmdbuf)
 {
+   if (!cmdbuf->vk.dynamic_graphics_state.rp.depth_stencil_attachment_enable)
+      return false;
    return (cmdbuf->state.gfx.render.bound_attachments &
            MESA_VK_RP_ATTACHMENT_STENCIL_BIT) != 0;
 }
@@ -1763,6 +1767,7 @@ prepare_ds(struct panvk_cmd_buffer *cmdbuf, struct pan_earlyzs_state earlyzs)
                 dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_BIAS_ENABLE) ||
                 dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_BIAS_FACTORS) ||
                 dyn_gfx_state_dirty(cmdbuf, MS_ALPHA_TO_COVERAGE_ENABLE) ||
+                dyn_gfx_state_dirty(cmdbuf, RP_REMAP) ||
                 dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP) ||
                 fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, OQ);
 
@@ -1936,6 +1941,7 @@ prepare_dcd(struct panvk_cmd_buffer *cmdbuf,
       dyn_gfx_state_dirty(cmdbuf, MS_SAMPLE_MASK) ||
       dyn_gfx_state_dirty(cmdbuf, MS_ALPHA_TO_COVERAGE_ENABLE) ||
       dyn_gfx_state_dirty(cmdbuf, MS_ALPHA_TO_ONE_ENABLE) ||
+      dyn_gfx_state_dirty(cmdbuf, RP_REMAP) ||
       /* writes_depth() uses vk_depth_stencil_state */
       dyn_gfx_state_dirty(cmdbuf, DS_DEPTH_TEST_ENABLE) ||
       dyn_gfx_state_dirty(cmdbuf, DS_DEPTH_WRITE_ENABLE) ||
