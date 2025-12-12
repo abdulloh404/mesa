@@ -3039,6 +3039,11 @@ panvk_per_arch(cmd_inherit_render_state)(
       att_loc_info = &att_loc_info_default;
 
    vk_cmd_set_rendering_attachment_locations(&cmdbuf->vk, att_loc_info);
+
+   const VkRenderingAttachmentRemapInfoMESA *rar_info =
+      vk_find_struct_const(inheritance_info->pNext,
+                           RENDERING_ATTACHMENT_REMAP_INFO_MESA);
+   vk_cmd_set_rendering_attachment_remap(&cmdbuf->vk, rar_info);
 }
 
 VKAPI_ATTR void VKAPI_CALL
