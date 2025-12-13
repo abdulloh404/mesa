@@ -2411,9 +2411,6 @@ brw_postprocess_nir_opts(nir_shader *nir, const struct brw_compiler *compiler,
 
    OPT(intel_nir_lower_sparse_intrinsics);
 
-   /* Needs to happen before the backend opcode selection */
-   OPT(brw_nir_pre_lower_texture);
-
    OPT(brw_nir_lower_texture, devinfo);
 
    OPT(nir_lower_bit_size, lower_bit_size_callback, (void *)compiler);
