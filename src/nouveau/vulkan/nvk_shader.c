@@ -1,5 +1,6 @@
 /*
  * Copyright © 2022 Collabora Ltd. and Red Hat Inc.
+ * Copyright © 2025 Valve Corporation
  * SPDX-License-Identifier: MIT
  */
 #include "nvk_shader.h"
@@ -151,6 +152,9 @@ nvk_populate_fs_key(struct nak_fs_key *key,
                     const struct vk_graphics_pipeline_state *state)
 {
    memset(key, 0, sizeof(*key));
+
+   STATIC_ASSERT(nvk_root_descriptor_offset(draw.sample_locations) <= UINT16_MAX);
+   STATIC_ASSERT(nvk_root_descriptor_offset(draw.sample_masks) <= UINT16_MAX);
 
    key->sample_info_cb = 0;
    key->sample_locations_offset = nvk_root_descriptor_offset(draw.sample_locations);

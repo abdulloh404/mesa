@@ -1,5 +1,6 @@
 /*
  * Copyright © 2022 Collabora, Ltd.
+ * Copyright © 2025 Valve Corporation
  * SPDX-License-Identifier: MIT
  */
 
@@ -70,7 +71,7 @@ struct nak_fs_key {
     * sample location is two 4-bit unorm values packed into an 8-bit value
     * with the bottom 4 bits for x and the top 4 bits for y.
     */
-   uint32_t sample_locations_offset;
+   uint16_t sample_locations_offset;
 
    /**
     * The offset into sample_info_cb at which the sample masks table lives.
@@ -78,10 +79,10 @@ struct nak_fs_key {
     * represents the set of samples covered by that pass corresponding to that
     * sample in a multi-pass fragment shader invocaiton.
     */
-   uint32_t sample_masks_offset;
+   uint16_t sample_masks_offset;
 };
 PRAGMA_DIAGNOSTIC_POP
-static_assert(sizeof(struct nak_fs_key) == 12, "This struct has no holes");
+static_assert(sizeof(struct nak_fs_key) == 8, "This struct has no holes");
 
 
 void nak_postprocess_nir(nir_shader *nir, const struct nak_compiler *nak,
