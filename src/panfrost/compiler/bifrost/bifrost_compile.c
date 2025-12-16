@@ -6675,7 +6675,7 @@ bi_compile_variant_nir(nir_shader *nir,
 
       qsort(sorted, const_amount, sizeof(uint32_t), compare_u32);
       uint32_t max_amount = MIN2(const_amount, ctx->inputs->fau_consts.max_amount);
-      uint32_t min_count_for_fau = max_amount > 0 ? sorted[max_amount - 1] : 0; 
+      uint32_t min_count_for_fau = max_amount > 0 ? sorted[max_amount - 1] : 0;
       ralloc_free(sorted);
 
       bi_foreach_instr_global_safe(ctx, I) {
@@ -6837,7 +6837,7 @@ bi_compile_variant(nir_shader *nir,
 
    /* Software invariant: Only a secondary shader can appear at a nonzero
     * offset, to keep the ABI simple. */
-   assert((offset == 0) ^ (idvs == BI_IDVS_VARYING));
+   assert((offset == 0) ^ (idvs == BI_IDVS_VARYING || idvs == BI_IDVS_PILOT));
 
    struct pan_stats *stats =
       idvs == BI_IDVS_VARYING ? &info->stats_idvs_varying : &info->stats;
@@ -6874,6 +6874,11 @@ bi_compile_variant(nir_shader *nir,
       info->vs.secondary_offset = offset;
       info->vs.secondary_preload = preload;
       info->vs.secondary_work_reg_count = ctx->info.work_reg_count;
+   } else if (idvs == BI_IDVS_PILOT) {
+      info->pilot.enable = (binary->size > offset);
+      info->pilot.offset = offset;
+      info->pilot.preload = preload;
+      info->pilot.work_reg_count = ctx->info.work_reg_count;
    } else {
       info->preload = preload;
       info->work_reg_count = ctx->info.work_reg_count;
@@ -6996,6 +7001,22 @@ bifrost_compile_shader_nir(nir_shader *nir,
 
    info->tls_size = nir->scratch_size;
 
+   nir_shader *pilot = NULL;
+   nir_function_impl *entrypoint = nir_shader_get_entrypoint(nir);
+   if (entrypoint->preamble) {
+      pilot = nir_shader_create(nir, MESA_SHADER_COMPUTE, nir->options);
+      pilot->info.workgroup_size[0] = 1;
+      pilot->info.workgroup_size[1] = 1;
+      pilot->info.workgroup_size[2] = 1;
+
+      nir_function *pilot_main = entrypoint->preamble;
+      nir_steal_function(pilot, pilot_main);
+      entrypoint->preamble = NULL;
+
+      pilot_main->is_preamble = false;
+      pilot_main->is_entrypoint = true;
+   }
+
    pan_nir_collect_varyings(nir, info, PAN_MEDIUMP_VARY_32BIT);
 
    if (nir->info.stage == MESA_SHADER_VERTEX && info->vs.idvs) {
@@ -7009,6 +7030,9 @@ bifrost_compile_shader_nir(nir_shader *nir,
    } else {
       bi_compile_variant(nir, inputs, binary, info, BI_IDVS_NONE);
    }
+
+   if (pilot)
+      bi_compile_variant(pilot, inputs, binary, info, BI_IDVS_PILOT);
 
    if (mesa_shader_stage_is_compute(nir->info.stage)) {
       /* Workgroups may be merged if the structure of the workgroup is

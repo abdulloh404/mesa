@@ -315,6 +315,23 @@ struct pan_shader_info {
       } cs;
    };
 
+   struct {
+      /* True if a pilot shader is used */
+      bool enable;
+      /* If the pilot shader is enabled, number of work registers used by
+       * the pilot shader
+       */
+      uint16_t work_reg_count;
+      /* If the pilot shader is enabled, the pilot shader's offset in the
+       * program binary.
+       */
+      uint32_t offset;
+      /* If the pilot shader is enabled, bit mask of preloaded registers
+       * used by the varying shader
+       */
+      uint64_t preload;
+   } pilot;
+
    /* Does the shader contains a barrier? or (for fragment shaders) does it
     * require helper invocations, which demand the same ordering guarantees
     * of the hardware? These notions are unified in the hardware, so we
