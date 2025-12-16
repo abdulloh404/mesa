@@ -6504,7 +6504,7 @@ bifrost_lower_texture_late_nir(nir_shader *nir, unsigned gpu_id)
 }
 
 static int
-compare_u32(const void* a, const void* b, void* _)
+compare_u32(const void* a, const void* b)
 {
    const uint32_t va = (uintptr_t)a;
    const uint32_t vb = (uintptr_t)b;
@@ -6673,7 +6673,7 @@ bi_compile_variant_nir(nir_shader *nir,
          sorted[idx++] = (uintptr_t)entry.data;
       }
 
-      util_qsort_r(sorted, const_amount, sizeof(uint32_t), compare_u32, NULL);
+      qsort(sorted, const_amount, sizeof(uint32_t), compare_u32);
       uint32_t max_amount = MIN2(const_amount, ctx->inputs->fau_consts.max_amount);
       uint32_t min_count_for_fau = max_amount > 0 ? sorted[max_amount - 1] : 0; 
       ralloc_free(sorted);
