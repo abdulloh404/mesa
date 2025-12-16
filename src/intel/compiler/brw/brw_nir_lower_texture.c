@@ -36,9 +36,7 @@
  *      to sample_po_c_l instead.
  */
 static bool
-pre_lower_texture_instr(nir_builder *b,
-                        nir_tex_instr *tex,
-                        void *data)
+pre_lower_texture_instr(nir_builder *b, nir_tex_instr *tex)
 {
    switch (tex->op) {
    case nir_texop_txb: {
@@ -85,15 +83,6 @@ pre_lower_texture_instr(nir_builder *b,
    default:
       return false;
    }
-}
-
-bool
-brw_nir_pre_lower_texture(nir_shader *shader)
-{
-   return nir_shader_tex_pass(shader,
-                              pre_lower_texture_instr,
-                              nir_metadata_control_flow,
-                              NULL);
 }
 
 /**
@@ -344,8 +333,15 @@ pack_header_offset(nir_builder *b, nir_tex_instr *tex)
 static bool
 brw_nir_lower_texture_instr(nir_builder *b, nir_tex_instr *tex, void *cb_data)
 {
-   enum brw_sampler_opcode sampler_opcode = tex->backend_flags;
+   const struct intel_device_info *devinfo = cb_data;
    bool progress = false;
+
+   progress |= pre_lower_texture_instr(b, tex);
+
+   enum brw_sampler_opcode sampler_opcode =
+      brw_get_sampler_opcode_from_tex(devinfo, tex);
+
+   tex->backend_flags = sampler_opcode;
 
    const struct brw_sampler_payload_desc *payload_desc =
       brw_get_sampler_payload_desc(sampler_opcode);
@@ -417,28 +413,11 @@ brw_nir_lower_texture_instr(nir_builder *b, nir_tex_instr *tex, void *cb_data)
 }
 
 bool
-brw_nir_lower_texture(nir_shader *shader)
+brw_nir_lower_texture(nir_shader *shader,
+                      const struct intel_device_info *devinfo)
 {
    return nir_shader_tex_pass(shader, brw_nir_lower_texture_instr,
-                              nir_metadata_none, NULL);
-}
-
-static bool
-brw_nir_lower_texture_opcode_instr(nir_builder *b, nir_tex_instr *tex, void *cb_data)
-{
-   const struct intel_device_info *devinfo = cb_data;
-
-   tex->backend_flags = brw_get_sampler_opcode_from_tex(devinfo, tex);
-
-   return true;
-}
-
-bool
-brw_nir_texture_backend_opcode(nir_shader *shader,
-                               const struct intel_device_info *devinfo)
-{
-   return nir_shader_tex_pass(shader, brw_nir_lower_texture_opcode_instr,
-                              nir_metadata_all, (void *)devinfo);
+                              nir_metadata_none, (void *)devinfo);
 }
 
 static bool
