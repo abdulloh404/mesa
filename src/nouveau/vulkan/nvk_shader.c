@@ -1,5 +1,6 @@
 /*
  * Copyright © 2022 Collabora Ltd. and Red Hat Inc.
+ * Copyright © 2025 Valve Corporation
  * SPDX-License-Identifier: MIT
  */
 #include "nvk_shader.h"
@@ -30,6 +31,7 @@
 #include "clb097.h"
 #include "clc597.h"
 #include "nv_push_cl9097.h"
+#include "nv_push_cla297.h"
 #include "nv_push_clb197.h"
 #include "nv_push_clc397.h"
 #include "nv_push_clc797.h"
@@ -151,6 +153,9 @@ nvk_populate_fs_key(struct nak_fs_key *key,
                     const struct vk_graphics_pipeline_state *state)
 {
    memset(key, 0, sizeof(*key));
+
+   STATIC_ASSERT(nvk_root_descriptor_offset(draw.sample_locations) <= UINT16_MAX);
+   STATIC_ASSERT(nvk_root_descriptor_offset(draw.sample_masks) <= UINT16_MAX);
 
    key->sample_info_cb = 0;
    key->sample_locations_offset = nvk_root_descriptor_offset(draw.sample_locations);
@@ -635,7 +640,7 @@ nvk_max_shader_push_dw(const struct nvk_physical_device *pdev,
       max_dw_count += 2;
 
    if (stage == MESA_SHADER_FRAGMENT)
-      max_dw_count += 13;
+      max_dw_count += 19;
 
    if (last_vtgm) {
       max_dw_count += 8;
@@ -695,7 +700,7 @@ nvk_shader_fill_push(struct nvk_device *dev,
    }
 
    if (shader->info.stage == MESA_SHADER_FRAGMENT) {
-      max_dw_count += 13;
+      max_dw_count += 19;
 
       P_MTHD(p, NVC397, SET_SUBTILING_PERF_KNOB_A);
       P_NV9097_SET_SUBTILING_PERF_KNOB_A(p, {
@@ -705,6 +710,23 @@ nvk_shader_fill_push(struct nvk_device *dev,
          .fraction_of_max_quads_per_subtile                 = 0x20,
       });
       P_NV9097_SET_SUBTILING_PERF_KNOB_B(p, 0x20);
+
+      if (pdev->info.cls_eng3d >= KEPLER_C) {
+         P_MTHD(p, NVA297, SET_CONSTANT_COLOR_RENDERING);
+         P_NVA297_SET_CONSTANT_COLOR_RENDERING(
+            p, shader->info.fs.const_color.is_valid);
+
+         if (shader->info.fs.const_color.is_valid) {
+            P_NVA297_SET_CONSTANT_COLOR_RENDERING_RED(
+               p, shader->info.fs.const_color.data[0]);
+            P_NVA297_SET_CONSTANT_COLOR_RENDERING_GREEN(
+               p, shader->info.fs.const_color.data[1]);
+            P_NVA297_SET_CONSTANT_COLOR_RENDERING_BLUE(
+               p, shader->info.fs.const_color.data[2]);
+            P_NVA297_SET_CONSTANT_COLOR_RENDERING_ALPHA(
+               p, shader->info.fs.const_color.data[3]);
+         }
+      }
 
       P_IMMD(p, NV9097, SET_API_MANDATED_EARLY_Z,
              shader->info.fs.early_fragment_tests);
