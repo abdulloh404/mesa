@@ -348,6 +348,7 @@ struct panvk_shader_fau_info {
    BITSET_DECLARE(used_sysvals, MAX_SYSVAL_FAUS);
    BITSET_DECLARE(used_push_consts, MAX_PUSH_CONST_FAUS);
    uint32_t sysval_count;
+   uint32_t push_count;
    uint32_t total_count;
 };
 

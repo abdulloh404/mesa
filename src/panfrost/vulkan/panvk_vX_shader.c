@@ -717,8 +717,8 @@ lower_load_push_consts(nir_shader *nir, struct panvk_shader_variant *shader)
    /* 32 FAUs (256 bytes) are reserved for API push constants */
    assert(shader->fau.sysval_count <= FAU_WORD_COUNT - 32 &&
           "too many sysval FAUs");
-   shader->fau.total_count =
-      shader->fau.sysval_count + BITSET_COUNT(shader->fau.used_push_consts);
+   shader->fau.push_count = BITSET_COUNT(shader->fau.used_push_consts);
+   shader->fau.total_count = shader->fau.sysval_count + shader->fau.push_count;
    assert(shader->fau.total_count <= FAU_WORD_COUNT &&
           "asking for more FAUs than the hardware has to offer");
 
