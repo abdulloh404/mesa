@@ -82,6 +82,13 @@ algebraic_late = [
     # On v11+, because FROUND.v2f16 is gone we end up with precision issues.
     # We lower ffract here instead to ensure lower_bit_size has been performed.
     (('ffract', a), ('fadd', a, ('fneg', ('ffloor', a))), 'gpu_arch >= 11'),
+
+    # Fuse SHIFT and bitwise AND
+    (('iand', ('ushr', 'a@32', 'b@32'), 'c@32'), ('ushr_and_pan', a, b, c)),
+    (('iand', ('ushr', 'a@16', 'b@32'), 'c@16'), ('ushr_and_pan', a, ('u2u16', b), c)),
+    (('iand', ('extract_u8', 'a@16', 1), 'c@16'), ('ushr_and_pan', a, 8, c)),
+    (('iand', 'a@16', 15), ('ushr_and_pan', a, 0, 15)),
+    (('ushr', 'a@16', 12), ('ushr_and_pan', a, 12, 15)),
 ]
 
 # nir_lower_bool_to_bitsize can generate needless conversions.

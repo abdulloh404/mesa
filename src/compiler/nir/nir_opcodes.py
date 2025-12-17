@@ -1617,6 +1617,10 @@ if (!isnormal(dst))
    dst = copysignf(0.0f, src0);
 """)
 
+opcode("ushr_and_pan", 0, tuint, [0, 0, 0], [tuint, tuint, tuint], False, "",
+       "(src0 >> (src1 & (sizeof(src0) * 8 - 1))) & src2",
+       description = "Unsigned right-shift followed by a bitwise AND." + shift_note)
+
 # vc4-specific opcodes
 
 # Saturated vector add for 4 8bit ints.
