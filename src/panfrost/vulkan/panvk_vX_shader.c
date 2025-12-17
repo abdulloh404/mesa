@@ -68,7 +68,7 @@
 static inline bool
 panvk_wants_pilot_shader(mesa_shader_stage stage, unsigned arch)
 {
-   return false;
+   return arch >= 9 && stage == MESA_SHADER_FRAGMENT;
 }
 
 #define FAU_WORD_COUNT 64
