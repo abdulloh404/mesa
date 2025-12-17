@@ -280,8 +280,12 @@ va_lower_constants(bi_context *ctx, bi_instr *I, struct hash_table_u64 *counts, 
          struct va_src_info info = va_src_info(I->op, s);
          const uint32_t value = va_resolve_swizzles(ctx, I, s);
 
-         const uint32_t count = (uintptr_t)_mesa_hash_table_u64_search(counts, value);
-         const bool move_to_fau = count >= min_fau_count;
+         bool move_to_fau = false;
+         if (counts) {
+            const uint32_t count =
+               (uintptr_t)_mesa_hash_table_u64_search(counts, value);
+            move_to_fau = count >= min_fau_count;
+         }
 
          bi_index cons =
             va_resolve_constant(&b, value, info, is_signed, staging, move_to_fau);

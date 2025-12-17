@@ -6654,29 +6654,38 @@ bi_compile_variant_nir(nir_shader *nir,
       va_lower_isel(ctx);
       va_optimize(ctx);
 
-      /* Count how often a specific constant appears. */
-      struct hash_table_u64 *const_hist = _mesa_hash_table_u64_create(ctx);
-      bi_foreach_instr_global_safe(ctx, I) {
-         /* Phis become single moves so shouldn't be affected */
-         if (I->op == BI_OPCODE_PHI)
-            continue;
+      /* Don't bother pushing constants for the pilot shader.  It's only going
+       * to run once per draw/dispatch so extracting constants isn't likely to
+       * help much.
+       */
+      uint32_t min_count_for_fau = 0;
+      struct hash_table_u64 *const_hist = NULL;
+      if (idvs != BI_IDVS_PILOT) {
+         /* Count how often a specific constant appears. */
+         const_hist = _mesa_hash_table_u64_create(ctx);
+         bi_foreach_instr_global_safe(ctx, I) {
+            /* Phis become single moves so shouldn't be affected */
+            if (I->op == BI_OPCODE_PHI)
+               continue;
 
-         va_count_constants(ctx, I, const_hist);
+            va_count_constants(ctx, I, const_hist);
+         }
+
+         uint32_t const_amount = _mesa_hash_table_u64_num_entries(const_hist);
+         uint32_t *sorted = rzalloc_array(ctx, uint32_t, const_amount);
+
+         uint32_t idx = 0;
+         hash_table_u64_foreach(const_hist, entry)
+         {
+            sorted[idx++] = (uintptr_t)entry.data;
+         }
+
+         qsort(sorted, const_amount, sizeof(uint32_t), compare_u32);
+         uint32_t max_amount =
+            MIN2(const_amount, ctx->inputs->fau_consts.max_amount);
+         min_count_for_fau = max_amount > 0 ? sorted[max_amount - 1] : 0;
+         ralloc_free(sorted);
       }
-
-      uint32_t const_amount = _mesa_hash_table_u64_num_entries(const_hist);
-      uint32_t *sorted = rzalloc_array(ctx, uint32_t, const_amount);
-
-      uint32_t idx = 0;
-      hash_table_u64_foreach(const_hist, entry)
-      {
-         sorted[idx++] = (uintptr_t)entry.data;
-      }
-
-      qsort(sorted, const_amount, sizeof(uint32_t), compare_u32);
-      uint32_t max_amount = MIN2(const_amount, ctx->inputs->fau_consts.max_amount);
-      uint32_t min_count_for_fau = max_amount > 0 ? sorted[max_amount - 1] : 0;
-      ralloc_free(sorted);
 
       bi_foreach_instr_global_safe(ctx, I) {
          /* Phis become single moves so shouldn't be affected */
@@ -6689,7 +6698,8 @@ bi_compile_variant_nir(nir_shader *nir,
          va_repair_fau(&b, I);
       }
 
-      _mesa_hash_table_u64_destroy(const_hist);
+      if (const_hist)
+         _mesa_hash_table_u64_destroy(const_hist);
 
       /* We need to clean up after constant lowering */
       if (likely(optimize)) {
