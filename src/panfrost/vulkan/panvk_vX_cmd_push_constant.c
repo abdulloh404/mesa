@@ -17,18 +17,12 @@ panvk_per_arch(cmd_prepare_push_uniforms)(
 
    switch (shader->info.stage) {
    case MESA_SHADER_COMPUTE:
-      if (!compute_state_dirty(cmdbuf, PUSH_UNIFORMS))
-         return VK_SUCCESS;
       push_ptr = &cmdbuf->state.compute.push_uniforms;
       break;
    case MESA_SHADER_VERTEX:
-      if (!gfx_state_dirty(cmdbuf, VS_PUSH_UNIFORMS))
-         return VK_SUCCESS;
       push_ptr = &cmdbuf->state.gfx.vs.push_uniforms;
       break;
    case MESA_SHADER_FRAGMENT:
-      if (!gfx_state_dirty(cmdbuf, FS_PUSH_UNIFORMS))
-         return VK_SUCCESS;
       push_ptr = &cmdbuf->state.gfx.fs.push_uniforms;
       break;
    default:
