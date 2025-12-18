@@ -2310,15 +2310,15 @@ prepare_draw(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_info *draw)
 
    panvk_per_arch(cmd_prepare_draw_sysvals)(cmdbuf, draw);
 
-   result = prepare_push_uniforms(cmdbuf, draw);
-   if (result != VK_SUCCESS)
-      return result;
-
    result = prepare_vs(cmdbuf, draw);
    if (result != VK_SUCCESS)
       return result;
 
    result = prepare_fs(cmdbuf);
+   if (result != VK_SUCCESS)
+      return result;
+
+   result = prepare_push_uniforms(cmdbuf, draw);
    if (result != VK_SUCCESS)
       return result;
 
