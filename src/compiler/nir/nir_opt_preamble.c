@@ -813,7 +813,7 @@ nir_opt_preamble(nir_shader *shader, const nir_opt_preamble_options *options,
 
    if (num_candidates == 0) {
       free(ctx.states);
-      return false;
+      return nir_no_progress(impl);
    }
 
    def_state **candidates = malloc(sizeof(*candidates) * num_candidates);
@@ -880,7 +880,7 @@ nir_opt_preamble(nir_shader *shader, const nir_opt_preamble_options *options,
    if (num_candidates == 0) {
       free(ctx.states);
       free(candidates);
-      return false;
+      return nir_no_progress(impl);
    }
 
    /* Step 4: Figure out which candidates we're going to replace and assign an
@@ -980,11 +980,10 @@ nir_opt_preamble(nir_shader *shader, const nir_opt_preamble_options *options,
       }
    }
 
-   nir_progress(true, impl, nir_metadata_control_flow);
-
    ralloc_free(remap_table);
    free(ctx.states);
    free(ctx.reconstructed_defs);
    _mesa_set_destroy(ctx.reconstructed_ifs, NULL);
-   return true;
+
+   return nir_progress(true, impl, nir_metadata_control_flow);
 }
