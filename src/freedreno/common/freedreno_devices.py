@@ -1259,7 +1259,7 @@ add_gpus([
         GPUId(chip_id=0xffff43050c01, name="Adreno X1-85"),
     ], A6xxGPUInfo(
         CHIP.A7XX,
-        [a7xx_base, a7xx_gen2],
+        [a7xx_base, a7xx_gen2, GPUProps(raw_copy_quirk = True)],
         num_ccu = 6,
         tile_align_w = 96,
         tile_align_h = 32,
@@ -1343,7 +1343,12 @@ add_gpus([
         GPUId(chip_id=0xffff43050b00, name="FD740v3"),
     ], A6xxGPUInfo(
         CHIP.A7XX,
-        [a7xx_base, a7xx_gen2, GPUProps(enable_tp_ubwc_flag_hint = True)],
+        [
+            a7xx_base,
+            a7xx_gen2,
+            GPUProps(enable_tp_ubwc_flag_hint = True),
+            GPUProps(raw_copy_quirk = True),
+        ],
         num_ccu = 6,
         tile_align_w = 96,
         tile_align_h = 32,
@@ -1366,7 +1371,7 @@ add_gpus([
         GPUId(chip_id=0xffff43051401, name="FD750"), # Default no-speedbin fallback
     ], A6xxGPUInfo(
         CHIP.A7XX,
-        [a7xx_base, a7xx_gen3],
+        [a7xx_base, a7xx_gen3, GPUProps(raw_copy_quirk = True)],
         num_ccu = 6,
         tile_align_w = 96,
         tile_align_h = 32,
