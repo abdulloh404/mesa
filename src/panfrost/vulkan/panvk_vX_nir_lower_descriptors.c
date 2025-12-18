@@ -629,7 +629,7 @@ load_resource_deref_desc(nir_builder *b, nir_deref_instr *deref,
       b, num_components, bit_size,
       pan_nir_res_handle(b, VALHALL_RESOURCE_TABLE_IDX, set + 1, NULL),
       set_offset, .range = ~0u, .align_mul = PANVK_DESCRIPTOR_SIZE,
-      .align_offset = desc_offset);
+      .align_offset = desc_offset, .access = ACCESS_CAN_SPECULATE);
 #endif
 }
 
@@ -1365,6 +1365,9 @@ static bool
 collect_tex_desc_access(nir_builder *b, nir_tex_instr *tex,
                         struct lower_desc_ctx *ctx)
 {
+   /* We'll also set can_speculate here. */
+   tex->can_speculate = true;
+
    bool recorded = false;
    uint32_t plane = 0;
    int sampler_src_idx =
@@ -1387,6 +1390,9 @@ collect_tex_desc_access(nir_builder *b, nir_tex_instr *tex,
       struct panvk_subdesc_info subdesc =
          get_sampler_subdesc_info(binding_layout->type, plane);
 
+      if (binding_layout->flags & VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT)
+         tex->can_speculate = false;
+
       record_binding(ctx, set, binding, subdesc, max_idx);
       recorded = true;
    }
@@ -1406,6 +1412,9 @@ collect_tex_desc_access(nir_builder *b, nir_tex_instr *tex,
       struct panvk_subdesc_info subdesc =
          get_tex_subdesc_info(binding_layout->type, plane);
 
+      if (binding_layout->flags & VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT)
+         tex->can_speculate = false;
+
       record_binding(ctx, set, binding, subdesc, max_idx);
       recorded = true;
    }
@@ -1414,10 +1423,65 @@ collect_tex_desc_access(nir_builder *b, nir_tex_instr *tex,
 }
 
 static bool
+mark_load_can_speculate(nir_intrinsic_instr *load,
+                        const struct lower_desc_ctx *ctx)
+{
+   assert(load->intrinsic == nir_intrinsic_load_deref);
+
+   /* If it's already marked CAN_SPECULATE, there's nothing to do */
+   enum gl_access_qualifier access = nir_intrinsic_access(load);
+   if (access & ACCESS_CAN_SPECULATE)
+      return false;
+
+   nir_deref_instr *deref = nir_src_as_deref(load->src[0]);
+   if (!nir_deref_mode_is_one_of(deref, nir_var_mem_ubo | nir_var_mem_ssbo))
+      return false;
+
+   if (nir_deref_mode_is(deref, nir_var_mem_ssbo) &&
+       ((access & ACCESS_VOLATILE) || !(access & ACCESS_CAN_REORDER)))
+      return false;
+
+   while (true) {
+      nir_deref_instr *parent = nir_deref_instr_parent(deref);
+      if (parent == NULL)
+         break;
+      deref = parent;
+   }
+   assert(deref->deref_type == nir_deref_type_cast);
+
+   nir_intrinsic_instr *desc_load = nir_src_as_intrinsic(deref->parent);
+   if (desc_load == NULL ||
+       desc_load->intrinsic != nir_intrinsic_load_vulkan_descriptor)
+      return false;
+
+   nir_intrinsic_instr *desc_index = nir_src_as_intrinsic(desc_load->src[0]);
+   if (desc_index == NULL ||
+       desc_index->intrinsic != nir_intrinsic_vulkan_resource_index)
+      return false;
+
+   unsigned set = nir_intrinsic_desc_set(desc_index);
+   unsigned binding = nir_intrinsic_binding(desc_index);
+   const struct panvk_descriptor_set_layout *set_layout =
+      get_set_layout(set, ctx);
+   const struct panvk_descriptor_set_binding_layout *bind_layout =
+      &set_layout->bindings[binding];
+
+   if (bind_layout->flags & VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT)
+      return false;
+
+   access |= ACCESS_CAN_SPECULATE;
+   nir_intrinsic_set_access(load, access);
+   return true;
+}
+
+static bool
 collect_intr_desc_access(nir_builder *b, nir_intrinsic_instr *intrin,
                          struct lower_desc_ctx *ctx)
 {
    switch (intrin->intrinsic) {
+   case nir_intrinsic_load_deref:
+      return mark_load_can_speculate(intrin, ctx);
+
    case nir_intrinsic_vulkan_resource_index: {
       unsigned set, binding;
 
@@ -1585,6 +1649,9 @@ panvk_per_arch(nir_lower_descriptors)(
    for (uint32_t i = 0; i < set_layout_count; i++)
       ctx.set_layouts[i] = to_panvk_descriptor_set_layout(set_layouts[i]);
 
+   /* Collect descriptor access.  This also marks texture and UBO/SSBO loads
+    * as can_speculate based on descriptor binding flags.
+    */
    NIR_PASS(progress, nir, nir_shader_instructions_pass,
             collect_instr_desc_access, nir_metadata_all, &ctx);
    if (!progress)
