@@ -138,12 +138,12 @@ device_select_CreateInstance(const VkInstanceCreateInfo *pCreateInfo,
 #ifdef VK_USE_PLATFORM_WAYLAND_KHR
       if (!strcmp(pCreateInfo->ppEnabledExtensionNames[i], VK_KHR_WAYLAND_SURFACE_EXTENSION_NAME) &&
           has_wayland)
-         info->has_wayland = true;
+         info->has_wayland = !info->zink;
 #endif
 #ifdef VK_USE_PLATFORM_XCB_KHR
       if (!strcmp(pCreateInfo->ppEnabledExtensionNames[i], VK_KHR_XCB_SURFACE_EXTENSION_NAME) &&
           has_xcb)
-         info->has_xcb = !info->xserver || !info->zink;
+         info->has_xcb = !info->zink;
 #endif
    }
 
