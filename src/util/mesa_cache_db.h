@@ -73,8 +73,6 @@ mesa_db_wipe_path(const char *cache_path);
 bool
 mesa_cache_db_has_space(struct mesa_cache_db *db, size_t blob_size);
 
-double
-mesa_cache_db_eviction_score(struct mesa_cache_db *db);
 #else
 static inline bool
 mesa_cache_db_open(struct mesa_cache_db *db, const char *cache_path)
@@ -134,11 +132,6 @@ mesa_cache_db_has_space(struct mesa_cache_db *db, size_t blob_size)
    return false;
 }
 
-static inline double
-mesa_cache_db_eviction_score(struct mesa_cache_db *db)
-{
-   return 0;
-}
 #endif /* DETECT_OS_WINDOWS */
 
 #ifdef __cplusplus

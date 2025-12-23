@@ -815,7 +815,7 @@ mesa_cache_db_has_space_locked(struct mesa_cache_db *db, size_t blob_size)
 static size_t
 mesa_cache_db_eviction_size(struct mesa_cache_db *db)
 {
-   return db->max_cache_size / 2;
+   return db->max_cache_size / 4;
 }
 
 bool
@@ -974,87 +974,6 @@ fail_fatal:
    mesa_db_unlock(db);
 
    return false;
-}
-
-static uint64_t
-mesa_cache_db_eviction_2x_score_period(void)
-{
-   const uint64_t nsec_per_sec = 1000000000ull;
-   static uint64_t period = 0;
-
-   if (period)
-      return period;
-
-   period = debug_get_num_option("MESA_DISK_CACHE_DATABASE_EVICTION_SCORE_2X_PERIOD",
-                                 30 * 24 * 60 * 60) * nsec_per_sec;
-
-   return period;
-}
-
-double
-mesa_cache_db_eviction_score(struct mesa_cache_db *db)
-{
-   int64_t eviction_size = mesa_cache_db_eviction_size(db);
-   const size_t new_cache_size =
-      db->max_cache_size - eviction_size + sizeof(struct mesa_db_file_header);
-   struct mesa_index_db_hash_entry **entries;
-   unsigned num_entries, i = 0;
-   double eviction_score = 0;
-
-   if (!mesa_db_lock(db))
-      return 0;
-
-   if (!db->alive)
-      goto fail;
-
-   if (!mesa_db_reload(db))
-      goto fail_fatal;
-
-   num_entries = _mesa_hash_table_num_entries(&db->index_db->table);
-   entries = calloc(num_entries, sizeof(*entries));
-   if (!entries)
-      goto fail;
-
-   hash_table_foreach(&db->index_db->table, entry)
-      entries[i++] = entry->data;
-
-   util_qsort_r(entries, num_entries, sizeof(*entries),
-                entry_sort_lru, db);
-
-   size_t cache_size = 0;
-   for (i = 0; i < num_entries; i++) {
-      unsigned entry_size = blob_file_size(entries[i]->size);
-      /* Skip over the entries we'd keep. */
-      if (cache_size + entry_size <= new_cache_size) {
-         cache_size += entry_size;
-         continue;
-      }
-
-      uint64_t entry_age = os_time_get_nano() - entries[i]->last_access_time;
-
-      /* Eviction score is a sum of weighted cache entry sizes,
-       * where weight doubles for each month of entry's age.
-       */
-      uint64_t period = mesa_cache_db_eviction_2x_score_period();
-      double entry_scale = 1 + (double)entry_age / period;
-      double entry_score = entry_size * entry_scale;
-
-      eviction_score += entry_score;
-      eviction_size -= entry_size;
-   }
-
-   free(entries);
-
-   mesa_db_unlock(db);
-
-   return eviction_score;
-
-fail_fatal:
-   mesa_db_zap(db);
-fail:
-   mesa_db_unlock(db);
-
-   return 0;
 }
 
 #endif /* DETECT_OS_WINDOWS */

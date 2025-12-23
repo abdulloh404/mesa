@@ -128,44 +128,12 @@ mesa_cache_db_multipart_read_entry(struct mesa_cache_db_multipart *db,
                                    const uint8_t *cache_key_160bit,
                                    size_t *size)
 {
-   unsigned last_read_part = db->last_read_part;
+   unsigned part = cache_key_160bit[0] % db->num_parts;
 
-   for (unsigned int i = 0; i < db->num_parts; i++) {
-      unsigned int part = (last_read_part + i) % db->num_parts;
+   if (!mesa_cache_db_multipart_init_part(db, part))
+      return NULL;
 
-      if (!mesa_cache_db_multipart_init_part(db, part))
-         break;
-
-      void *cache_item = mesa_cache_db_read_entry(db->parts[part],
-                                                  cache_key_160bit, size);
-      if (cache_item) {
-         /* Likely that the next entry lookup will hit the same DB part. */
-         db->last_read_part = part;
-         return cache_item;
-      }
-   }
-
-   return NULL;
-}
-
-static unsigned
-mesa_cache_db_multipart_select_victim_part(struct mesa_cache_db_multipart *db)
-{
-   double best_score = 0, score;
-   unsigned victim = 0;
-
-   for (unsigned int i = 0; i < db->num_parts; i++) {
-      if (!mesa_cache_db_multipart_init_part(db, i))
-         continue;
-
-      score = mesa_cache_db_eviction_score(db->parts[i]);
-      if (score > best_score) {
-         best_score = score;
-         victim = i;
-      }
-   }
-
-   return victim;
+   return mesa_cache_db_read_entry(db->parts[part], cache_key_160bit, size);
 }
 
 bool
@@ -173,33 +141,10 @@ mesa_cache_db_multipart_entry_write(struct mesa_cache_db_multipart *db,
                                     const uint8_t *cache_key_160bit,
                                     const void *blob, size_t blob_size)
 {
-   unsigned last_written_part = db->last_written_part;
-   int wpart = -1;
-
-   for (unsigned int i = 0; i < db->num_parts; i++) {
-      unsigned int part = (last_written_part + i) % db->num_parts;
-
-      if (!mesa_cache_db_multipart_init_part(db, part))
-         break;
-
-      /* Note that each DB part has own locking. */
-      if (mesa_cache_db_has_space(db->parts[part], blob_size)) {
-         wpart = part;
-         break;
-      }
-   }
-
-   /* All DB parts are full. Writing to a full DB part will auto-trigger
-    * eviction of LRU cache entries from the part. Select DB part that
-    * contains majority of LRU cache entries.
-    */
-   if (wpart < 0)
-      wpart = mesa_cache_db_multipart_select_victim_part(db);
+   unsigned wpart = cache_key_160bit[0] % db->num_parts;
 
    if (!mesa_cache_db_multipart_init_part(db, wpart))
       return false;
-
-   db->last_written_part = wpart;
 
    return mesa_cache_db_entry_write(db->parts[wpart], cache_key_160bit,
                                     blob, blob_size);
