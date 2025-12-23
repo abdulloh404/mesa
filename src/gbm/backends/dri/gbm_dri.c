@@ -650,6 +650,30 @@ gbm_dri_bo_get_modifier(struct gbm_bo *_bo)
    return bo->modifier;
 }
 
+static bool
+gbm_dri_bo_pre_compute_modifier(struct gbm_dri_bo *bo, const uint64_t *modifiers,
+                                unsigned int count)
+{
+   if (!modifiers)
+      bo->modifier = DRM_FORMAT_MOD_INVALID;
+   else if (count == 1)
+      bo->modifier = modifiers[0];
+   else {
+      bo->modifier = gbm_dri_bo_query_modifier(bo);
+      bool valid = false;
+      for (unsigned int i = 0; i < count; i++) {
+         if (modifiers[i] == bo->modifier) {
+            valid = true;
+            break;
+         }
+      }
+      if (!valid) {
+         return false;
+      }
+   }
+   return true;
+}
+
 static void
 gbm_dri_bo_destroy(struct gbm_bo *_bo)
 {
@@ -845,7 +869,9 @@ gbm_dri_bo_import(struct gbm_device *gbm,
 static struct gbm_bo *
 create_dumb(struct gbm_device *gbm,
                   uint32_t width, uint32_t height,
-                  uint32_t format, uint32_t usage)
+                  uint32_t format, uint32_t usage,
+                  const uint64_t *modifiers,
+                  unsigned int count)
 {
    struct gbm_dri_device *dri = gbm_dri_device(gbm);
    struct drm_mode_create_dumb create_arg;
@@ -888,7 +914,10 @@ create_dumb(struct gbm_device *gbm,
    if (gbm_dri_bo_map_dumb(bo) == NULL)
       goto destroy_dumb;
 
-   bo->modifier = gbm_dri_bo_query_modifier(bo);
+   if (!gbm_dri_bo_pre_compute_modifier(bo, modifiers, count)) {
+      gbm_dri_bo_destroy(&bo->base);
+      return NULL;
+   }
 
    return &bo->base;
 
@@ -920,7 +949,7 @@ gbm_dri_bo_create(struct gbm_device *gbm,
    format = core->v0.format_canonicalize(format);
 
    if (usage & GBM_BO_USE_WRITE || !dri->has_dmabuf_export)
-      return create_dumb(gbm, width, height, format, usage);
+      return create_dumb(gbm, width, height, format, usage, modifiers, count);
 
    bo = calloc(1, sizeof *bo);
    if (bo == NULL)
@@ -1048,7 +1077,10 @@ gbm_dri_bo_create(struct gbm_device *gbm,
    dri2_query_image(bo->image, __DRI_IMAGE_ATTRIB_STRIDE,
                           (int *) &bo->base.v0.stride);
 
-   bo->modifier = gbm_dri_bo_query_modifier(bo);
+   if (!gbm_dri_bo_pre_compute_modifier(bo, modifiers, count)) {
+      gbm_dri_bo_destroy(&bo->base);
+      return NULL;
+   }
 
    return &bo->base;
 
