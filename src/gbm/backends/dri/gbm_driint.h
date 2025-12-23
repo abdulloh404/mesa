@@ -101,6 +101,7 @@ struct gbm_dri_bo {
    struct gbm_bo base;
 
    struct dri_image *image;
+   uint64_t modifier;
 
    /* Used for cursors and the swrast front BO */
    uint32_t handle, size;

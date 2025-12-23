@@ -620,10 +620,8 @@ gbm_dri_bo_get_offset(struct gbm_bo *_bo, int plane)
 }
 
 static uint64_t
-gbm_dri_bo_get_modifier(struct gbm_bo *_bo)
+gbm_dri_bo_query_modifier(struct gbm_dri_bo *bo)
 {
-   struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
-
    /* Dumb buffers have no modifiers */
    if (!bo->image)
       return DRM_FORMAT_MOD_LINEAR;
@@ -643,6 +641,13 @@ gbm_dri_bo_get_modifier(struct gbm_bo *_bo)
    ret |= (uint64_t)(mod & 0xffffffff);
 
    return ret;
+}
+
+static uint64_t
+gbm_dri_bo_get_modifier(struct gbm_bo *_bo)
+{
+   struct gbm_dri_bo *bo = gbm_dri_bo(_bo);
+   return bo->modifier;
 }
 
 static void
@@ -673,6 +678,8 @@ gbm_dri_bo_import(struct gbm_device *gbm,
    struct dri_image *image;
    unsigned dri_use = 0;
    int gbm_format;
+   uint64_t modifier;
+   bool have_modifier = false;
 
    if (!dri->has_dmabuf_import) {
       errno = ENOSYS;
@@ -701,6 +708,8 @@ gbm_dri_bo_import(struct gbm_device *gbm,
       /* GBM_FORMAT_* is identical to WL_DRM_FORMAT_*, so no conversion
        * required. */
       gbm_format = wb->format;
+      modifier = DRM_FORMAT_MOD_INVALID;
+      have_modifier = true;
       break;
    }
 #endif
@@ -752,6 +761,8 @@ gbm_dri_bo_import(struct gbm_device *gbm,
          return NULL;
       }
       gbm_format = fd_data->format;
+      modifier = DRM_FORMAT_MOD_INVALID;
+      have_modifier = true;
       break;
    }
 
@@ -781,6 +792,8 @@ gbm_dri_bo_import(struct gbm_device *gbm,
       }
 
       gbm_format = fourcc;
+      modifier = fd_data->modifier;
+      have_modifier = true;
       break;
    }
 
@@ -820,6 +833,11 @@ gbm_dri_bo_import(struct gbm_device *gbm,
                           (int*)&bo->base.v0.stride);
    dri2_query_image(bo->image, __DRI_IMAGE_ATTRIB_HANDLE,
                           &bo->base.v0.handle.s32);
+
+   if (have_modifier)
+      bo->modifier = modifier;
+   else
+      bo->modifier = gbm_dri_bo_query_modifier(bo);
 
    return &bo->base;
 }
@@ -869,6 +887,8 @@ create_dumb(struct gbm_device *gbm,
 
    if (gbm_dri_bo_map_dumb(bo) == NULL)
       goto destroy_dumb;
+
+   bo->modifier = gbm_dri_bo_query_modifier(bo);
 
    return &bo->base;
 
@@ -1027,6 +1047,8 @@ gbm_dri_bo_create(struct gbm_device *gbm,
                           &bo->base.v0.handle.s32);
    dri2_query_image(bo->image, __DRI_IMAGE_ATTRIB_STRIDE,
                           (int *) &bo->base.v0.stride);
+
+   bo->modifier = gbm_dri_bo_query_modifier(bo);
 
    return &bo->base;
 
