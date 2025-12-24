@@ -275,35 +275,46 @@ mesa_db_cache_entry_valid(struct mesa_cache_db_file_entry *entry)
    return entry->size && entry->crc;
 }
 
+static struct mesa_index_db_file_entry *
+mesa_db_read_index_entries(struct mesa_cache_db *db, int *num_entries)
+{
+   if (!mesa_db_seek_end(db->index.file))
+      return NULL;
+
+   size_t file_length = ftell(db->index.file);
+   *num_entries = (file_length - db->index.offset) / sizeof(struct mesa_index_db_file_entry);
+
+   if (file_length <= db->index.offset)
+      return NULL;
+
+   if (!mesa_db_seek(db->index.file, db->index.offset))
+      return NULL;
+
+   size_t size = *num_entries * sizeof(struct mesa_index_db_file_entry);
+   struct mesa_index_db_file_entry *index_entries = malloc(size);
+
+   if (!mesa_db_read_data(db->index.file, index_entries, size)) {
+      free(index_entries);
+      return NULL;
+   }
+
+   return index_entries;
+}
+
 static bool
 mesa_db_update_index(struct mesa_cache_db *db)
 {
    struct mesa_index_db_hash_entry *hash_entry;
    struct mesa_index_db_file_entry *index_entries, *index_entry;
-   size_t file_length;
-   size_t old_entries, new_entries;
-   size_t new_index_size;
-   bool ret = false;
+   int old_entries, new_entries;
    int i;
 
-   if (!mesa_db_seek_end(db->index.file))
-      return false;
-
-   file_length = ftell(db->index.file);
-   if (file_length < db->index.offset)
-      return false;
-
-   if (!mesa_db_seek(db->index.file, db->index.offset))
-      return false;
+   index_entries = mesa_db_read_index_entries(db, &new_entries);
+   if (!index_entries)
+      goto done;
 
    old_entries = _mesa_hash_table_num_entries(&db->index_db->table);
-   new_entries = (file_length - db->index.offset) / sizeof(*index_entries);
    _mesa_hash_table_reserve(&db->index_db->table, old_entries + new_entries);
-
-   new_index_size = new_entries * sizeof(*index_entries);
-   index_entries = malloc(new_index_size);
-   if (!mesa_db_read_data(db->index.file, index_entries, new_index_size))
-      goto error;
 
    hash_entry = ralloc_array(db->mem_ctx, struct mesa_index_db_hash_entry, new_entries);
    if (hash_entry) {
@@ -323,13 +334,9 @@ mesa_db_update_index(struct mesa_cache_db *db)
       }
    }
 
-   if (mesa_db_seek(db->index.file, db->index.offset) &&
-       db->index.offset == file_length)
-      ret = true;
-
-error:
+done:
    free(index_entries);
-   return ret;
+   return db->index.offset == ftell(db->index.file);
 }
 
 static void
