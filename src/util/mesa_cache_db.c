@@ -305,23 +305,22 @@ mesa_db_update_index(struct mesa_cache_db *db)
    if (!mesa_db_read_data(db->index.file, index_entries, new_index_size))
       goto error;
 
-   for (i = 0, index_entry = index_entries; i < new_entries; i++, index_entry++) {
-      /* Check whether the index entry looks valid or we have a corrupted DB */
-      if (!mesa_db_index_entry_valid(index_entry))
-         break;
+   hash_entry = ralloc_array(db->mem_ctx, struct mesa_index_db_hash_entry, new_entries);
+   if (hash_entry) {
+      for (i = 0, index_entry = index_entries; i < new_entries; i++, hash_entry++, index_entry++) {
+         /* Check whether the index entry looks valid or we have a corrupted DB */
+         if (!mesa_db_index_entry_valid(index_entry))
+            break;
 
-      hash_entry = ralloc(db->mem_ctx, struct mesa_index_db_hash_entry);
-      if (!hash_entry)
-         break;
+         hash_entry->cache_db_file_offset = index_entry->cache_db_file_offset;
+         hash_entry->index_db_file_offset = db->index.offset;
+         hash_entry->last_access_time = index_entry->last_access_time;
+         hash_entry->size = index_entry->size;
 
-      hash_entry->cache_db_file_offset = index_entry->cache_db_file_offset;
-      hash_entry->index_db_file_offset = db->index.offset;
-      hash_entry->last_access_time = index_entry->last_access_time;
-      hash_entry->size = index_entry->size;
+         _mesa_hash_table_u64_insert(db->index_db, index_entry->hash, hash_entry);
 
-      _mesa_hash_table_u64_insert(db->index_db, index_entry->hash, hash_entry);
-
-      db->index.offset += sizeof(*index_entry);
+         db->index.offset += sizeof(*index_entry);
+      }
    }
 
    if (mesa_db_seek(db->index.file, db->index.offset) &&
