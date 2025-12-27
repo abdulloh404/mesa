@@ -355,12 +355,22 @@ void GpuDataSource::trace_callback(TraceContext ctx)
 void GpuDataSource::register_data_source(const std::string &driver_name)
 {
    // Create drivers for all supported devices
+   const char *dri_prime = getenv("DRI_PRIME");
+   int prime = 0;
+
+   if (dri_prime)
+      prime = atoi(strdup(dri_prime));
+
    auto drm_devices = DrmDevice::create_all();
    for (auto &drm_device : drm_devices) {
       if (drm_device.name != driver_name)
          continue;
 
       if (auto _driver = Driver::get_driver(std::move(drm_device))) {
+         if (prime) {
+            prime--;
+            continue;
+	 }
          if (!_driver->init_perfcnt()) {
             // Skip failing driver
             PPS_LOG_ERROR("Failed to initialize %s driver", _driver->drm_device.name.c_str());
