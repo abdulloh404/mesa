@@ -3193,7 +3193,11 @@ wsi_wl_swapchain_queue_present(struct wsi_swapchain *wsi_chain,
                                         wsi_wl_surface->display->queue);
    }
 
-   return VK_SUCCESS;
+   /* Suboptimal images can be presented successfully, but we need to tell the
+    * application the truth. This will increase the probability of the app
+    * having to rebuild the swapchain.
+    */
+   return chain->suboptimal ? VK_SUBOPTIMAL_KHR : VK_SUCCESS;
 }
 
 static void
