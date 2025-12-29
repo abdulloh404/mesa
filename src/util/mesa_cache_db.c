@@ -55,7 +55,6 @@ struct mesa_index_db_hash_entry {
    uint64_t index_db_file_offset;
    uint64_t last_access_time;
    uint32_t size;
-   bool evicted;
 };
 
 static inline bool mesa_db_seek_end(FILE *file)
@@ -263,7 +262,7 @@ mesa_db_zap(struct mesa_cache_db *db)
 }
 
 static bool
-mesa_db_index_entry_valid(struct mesa_index_db_file_entry *entry)
+mesa_db_index_entry_valid(const struct mesa_index_db_file_entry *entry)
 {
    return entry->size && entry->hash &&
           (int64_t)entry->cache_db_file_offset >= sizeof(struct mesa_db_file_header);
@@ -499,8 +498,11 @@ mesa_db_remove_file(struct mesa_cache_db_file *db_file,
 static int
 entry_sort_lru(const void *_a, const void *_b, void *arg)
 {
-   const struct mesa_index_db_hash_entry *a = *((const struct mesa_index_db_hash_entry **)_a);
-   const struct mesa_index_db_hash_entry *b = *((const struct mesa_index_db_hash_entry **)_b);
+   const struct mesa_index_db_file_entry *a = _a;
+   const struct mesa_index_db_file_entry *b = _b;
+
+   if (!mesa_db_index_entry_valid(a))
+      return -1;
 
    /* In practice it's unlikely that we will get two entries with the
     * same timestamp, but technically it's possible to happen if OS
@@ -509,21 +511,6 @@ entry_sort_lru(const void *_a, const void *_b, void *arg)
       return 0;
 
    return a->last_access_time < b->last_access_time ? 1 : -1;
-}
-
-static int
-entry_sort_offset(const void *_a, const void *_b, void *arg)
-{
-   const struct mesa_index_db_hash_entry *a = *((const struct mesa_index_db_hash_entry **)_a);
-   const struct mesa_index_db_hash_entry *b = *((const struct mesa_index_db_hash_entry **)_b);
-   struct mesa_cache_db *db = arg;
-
-   /* Two entries will never have the identical offset, otherwise DB is
-    * corrupted. */
-   if (a->cache_db_file_offset == b->cache_db_file_offset)
-      mesa_db_zap(db);
-
-   return a->cache_db_file_offset > b->cache_db_file_offset ? 1 : -1;
 }
 
 static uint32_t blob_file_size(uint32_t blob_size)
@@ -535,28 +522,16 @@ static bool
 mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
                 struct mesa_index_db_hash_entry *remove_entry)
 {
-   uint32_t num_entries, buffer_size = sizeof(struct mesa_index_db_file_entry);
    struct mesa_db_file_header cache_header, index_header;
    FILE *compacted_cache = NULL, *compacted_index = NULL;
-   struct mesa_index_db_file_entry index_entry;
-   struct mesa_index_db_hash_entry **entries;
-   bool success = false, compact = false;
-   void *buffer = NULL;
+   struct mesa_index_db_file_entry *index_entries = NULL;
+   size_t entry_size;
+   int32_t num_entries;
+   bool success = false;
+   uint8_t *buffer = NULL;
    unsigned int i = 0;
    const size_t new_cache_size =
       MAX2(0, (int64_t) db->max_cache_size - blob_size) + sizeof(struct mesa_db_file_header);
-
-   /* reload index to sync the last access times */
-   if (!remove_entry && !mesa_db_reload(db))
-      return false;
-
-   num_entries = _mesa_hash_table_num_entries(&db->index_db->table);
-   if (!num_entries)
-      return true;
-
-   entries = calloc(num_entries, sizeof(*entries));
-   if (!entries)
-      return false;
 
    compacted_cache = mesa_db_fopen(db->cache.path);
    compacted_index = mesa_db_fopen(db->index.path);
@@ -571,98 +546,72 @@ mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
        index_header.uuid != db->uuid)
       goto cleanup;
 
-   hash_table_foreach(&db->index_db->table, entry) {
-      entries[i] = entry->data;
-      entries[i]->evicted = (entries[i] != remove_entry);
-      buffer_size = MAX2(buffer_size, blob_file_size(entries[i]->size));
-      i++;
-   }
-
-   util_qsort_r(entries, num_entries, sizeof(*entries),
-                entry_sort_lru, db);
-
-   size_t cache_size = 0;
-   for (i = 0; i < num_entries; i++) {
-      blob_size = blob_file_size(entries[i]->size);
-      if (cache_size + blob_size > new_cache_size)
-         break;
-
-      entries[i]->evicted = false;
-      cache_size += blob_size;
-   }
-
-   util_qsort_r(entries, num_entries, sizeof(*entries),
-                entry_sort_offset, db);
-
-   /* entry_sort_offset() may zap the database */
-   if (!db->alive)
-      goto cleanup;
-
-   buffer = malloc(buffer_size);
-   if (!buffer)
-      goto cleanup;
-
    /* Mark cache file invalid by writing zero-UUID header. If compaction will
     * fail, then the file will remain to be invalid since we can't repair it. */
    if (!mesa_db_write_header(&db->cache, 0, false) ||
        !mesa_db_write_header(&db->index, 0, false))
       goto cleanup;
 
-   /* Sync the file pointers */
-   if (!mesa_db_seek(compacted_cache, ftell(db->cache.file)) ||
-       !mesa_db_seek(compacted_index, ftell(db->index.file)))
+   assert(ftell(db->cache.file) == ftell(compacted_cache));
+   assert(ftell(db->index.file) == ftell(compacted_index));
+
+   if (remove_entry) {
+      /* Seek past the entry we are going to remove. */
+      off_t index_offset =
+         remove_entry->index_db_file_offset + sizeof(struct mesa_index_db_file_entry);
+      off_t cache_offset =
+         remove_entry->cache_db_file_offset + blob_file_size(remove_entry->size);
+
+      if (!mesa_db_seek(compacted_index, index_offset) ||
+          !mesa_db_seek(compacted_cache, cache_offset))
+         goto cleanup;
+   }
+
+   /* Read index entries */
+   db->index.offset = ftell(compacted_index);
+   index_entries = mesa_db_read_index_entries(db, &num_entries);
+   if (!index_entries)
+      goto done;
+
+   util_qsort_r(index_entries, num_entries, sizeof(*index_entries),
+               entry_sort_lru, db);
+
+   if (!mesa_db_seek_end(db->cache.file))
+      goto cleanup;
+
+   const off_t base_offset = ftell(compacted_cache);
+   const size_t file_size = ftell(db->cache.file) - base_offset;
+
+   buffer = malloc(file_size);
+   if (!buffer)
+      goto cleanup;
+
+   /* Read the remaining cache file into buffer. */
+   if (!mesa_db_seek(db->cache.file, base_offset) ||
+       !mesa_db_read_data(db->cache.file, buffer, file_size))
       goto cleanup;
 
    /* Do the compaction */
    for (i = 0; i < num_entries; i++) {
-      blob_size = blob_file_size(entries[i]->size);
+      entry_size = blob_file_size(index_entries[i].size);
 
-      /* Sanity-check the cache-read offset */
-      if (ftell(db->cache.file) != entries[i]->cache_db_file_offset)
+      /* Break if the next entry would exceed the compacted cache size. */
+      off_t new_offset = ftell(compacted_cache);
+      if (new_offset + entry_size > new_cache_size)
+         break;
+
+      off_t old_offset = index_entries[i].cache_db_file_offset - base_offset;
+      if (!mesa_db_write_data(compacted_cache, buffer + old_offset, entry_size))
          goto cleanup;
 
-      if (entries[i]->evicted) {
-         /* Jump over the evicted entry */
-         if (!mesa_db_seek_cur(db->cache.file, blob_size) ||
-             !mesa_db_seek_cur(db->index.file, sizeof(index_entry)))
-            goto cleanup;
-
-         compact = true;
-         continue;
-      }
-
-      if (compact) {
-         /* Compact the cache file */
-         if (!mesa_db_read_data(db->cache.file,   buffer, blob_size) ||
-             !mesa_db_cache_entry_valid(buffer) ||
-             !mesa_db_write_data(compacted_cache, buffer, blob_size))
-            goto cleanup;
-
-         /* Compact the index file */
-         if (!mesa_db_read(db->index.file, &index_entry) ||
-             !mesa_db_index_entry_valid(&index_entry) ||
-             index_entry.cache_db_file_offset != entries[i]->cache_db_file_offset ||
-             index_entry.size != entries[i]->size)
-            goto cleanup;
-
-         index_entry.cache_db_file_offset = ftell(compacted_cache) - blob_size;
-
-         if (!mesa_db_write(compacted_index, &index_entry))
-            goto cleanup;
-      } else {
-         /* Sanity-check the cache-write offset */
-         if (ftell(compacted_cache) != entries[i]->cache_db_file_offset)
-            goto cleanup;
-
-         /* Jump over the unchanged entry */
-         if (!mesa_db_seek_cur(db->index.file,  sizeof(index_entry)) ||
-             !mesa_db_seek_cur(compacted_index, sizeof(index_entry)) ||
-             !mesa_db_seek_cur(db->cache.file,  blob_size) ||
-             !mesa_db_seek_cur(compacted_cache, blob_size))
-            goto cleanup;
-      }
+      index_entries[i].cache_db_file_offset = new_offset;
    }
 
+   /* Write back index. */
+   if (!mesa_db_write_data(compacted_index, index_entries, i * sizeof(*index_entries)))
+      goto cleanup;
+
+done:
    fflush(compacted_cache);
    fflush(compacted_index);
 
@@ -682,11 +631,11 @@ mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
 
 cleanup:
    free(buffer);
+   free(index_entries);
    if (compacted_index)
       fclose(compacted_index);
    if (compacted_cache)
       fclose(compacted_cache);
-   free(entries);
 
    /* reload compacted index */
    if (success && !mesa_db_reload(db))
