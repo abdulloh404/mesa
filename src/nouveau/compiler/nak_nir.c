@@ -1029,6 +1029,9 @@ nak_postprocess_nir(nir_shader *nir,
 
    OPT(nir, nir_opt_combine_barriers, NULL, NULL);
 
+   OPT(nir, nir_opt_reassociate_loop,
+            nir_reassociate_scalar_int_math);
+
    OPT(nir, nir_convert_to_lcssa, true, true);
    nir_divergence_analysis(nir);
 
