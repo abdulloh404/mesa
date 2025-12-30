@@ -220,18 +220,11 @@ radv_cp_dma_prepare(struct radv_cmd_buffer *cmd_buffer, uint64_t byte_count, uin
 static void
 radv_cp_dma_realign_engine(struct radv_cmd_buffer *cmd_buffer, unsigned size)
 {
-   uint64_t va;
-   uint32_t offset;
+   const struct radv_device *const device = radv_cmd_buffer_device(cmd_buffer);
+   const uint64_t va = radv_buffer_get_va(device->cp_dma_scratch_bo);
    unsigned dma_flags = 0;
-   unsigned buf_size = SI_CPDMA_ALIGNMENT * 2;
-   void *ptr;
 
    assert(size < SI_CPDMA_ALIGNMENT);
-
-   radv_cmd_buffer_upload_alloc(cmd_buffer, buf_size, &offset, &ptr);
-
-   va = radv_buffer_get_va(cmd_buffer->upload.upload_bo);
-   va += offset;
 
    radv_cp_dma_prepare(cmd_buffer, size, size, &dma_flags);
 

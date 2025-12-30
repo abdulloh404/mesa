@@ -1270,6 +1270,11 @@ radv_destroy_device(struct radv_device *device, const VkAllocationCallbacks *pAl
       radv_bo_destroy(device, NULL, device->zero_bo);
    }
 
+   if (device->cp_dma_scratch_bo) {
+      device->ws->buffer_make_resident(device->ws, device->cp_dma_scratch_bo, false);
+      radv_bo_destroy(device, NULL, device->cp_dma_scratch_bo);
+   }
+
    if (device->gfx_init)
       radv_bo_destroy(device, NULL, device->gfx_init);
 
@@ -1582,6 +1587,19 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
          goto fail;
 
       result = device->ws->buffer_make_resident(device->ws, device->zero_bo, true);
+      if (result != VK_SUCCESS)
+         goto fail;
+   }
+
+   if (pdev->info.cp_dma_needs_realign) {
+      result = radv_bo_create(device, NULL, 4096, 4096, RADEON_DOMAIN_VRAM,
+                              RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING |
+                              RADEON_FLAG_DISCARDABLE,
+                              RADV_BO_PRIORITY_SCRATCH, 0, true, &device->cp_dma_scratch_bo);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      result = device->ws->buffer_make_resident(device->ws, device->cp_dma_scratch_bo, true);
       if (result != VK_SUCCESS)
          goto fail;
    }
