@@ -785,6 +785,7 @@ init_dispatch_tables(struct radv_device *device, struct radv_physical_device *pd
    b.tables[RADV_RRA_DISPATCH_TABLE] = &device->layer_dispatch.rra;
    b.tables[RADV_RMV_DISPATCH_TABLE] = &device->layer_dispatch.rmv;
    b.tables[RADV_CTX_ROLL_DISPATCH_TABLE] = &device->layer_dispatch.ctx_roll;
+   b.tables[RADV_HUD_DISPATCH_TABLE] = &device->layer_dispatch.hud;
 
    bool gather_ctx_rolls = instance->vk.trace_mode & RADV_TRACE_MODE_CTX_ROLLS;
    if (radv_device_fault_detection_enabled(device) || gather_ctx_rolls)
@@ -805,6 +806,9 @@ init_dispatch_tables(struct radv_device *device, struct radv_physical_device *pd
 
    if (gather_ctx_rolls)
       add_entrypoints(&b, &ctx_roll_device_entrypoints, RADV_CTX_ROLL_DISPATCH_TABLE);
+
+   if (debug_get_bool_option("RADV_HUD", false))
+      add_entrypoints(&b, &hud_device_entrypoints, RADV_HUD_DISPATCH_TABLE);
 
    add_entrypoints(&b, &radv_device_entrypoints, RADV_DISPATCH_TABLE_COUNT);
    add_entrypoints(&b, &wsi_device_entrypoints, RADV_DISPATCH_TABLE_COUNT);

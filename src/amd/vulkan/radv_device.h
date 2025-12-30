@@ -42,6 +42,7 @@ enum radv_dispatch_table {
    RADV_RRA_DISPATCH_TABLE,
    RADV_RMV_DISPATCH_TABLE,
    RADV_CTX_ROLL_DISPATCH_TABLE,
+   RADV_HUD_DISPATCH_TABLE,
    RADV_DISPATCH_TABLE_COUNT,
 };
 
@@ -52,6 +53,7 @@ struct radv_layer_dispatch_tables {
    struct vk_device_dispatch_table rra;
    struct vk_device_dispatch_table rmv;
    struct vk_device_dispatch_table ctx_roll;
+   struct vk_device_dispatch_table hud;
 };
 
 struct radv_device_cache_key {

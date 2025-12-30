@@ -1702,6 +1702,10 @@ RADV driver environment variables
    ``peak``
       force GPU clocks to their maximum level, this is the default value
 
+.. envvar:: RADV_HUD
+
+   enable the RADV HUD to display various stuff (experimental)
+
 .. envvar:: ACO_DEBUG
 
    a comma-separated list of named flags, which do various things:
