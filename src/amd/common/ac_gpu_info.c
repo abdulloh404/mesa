@@ -1015,6 +1015,11 @@ void ac_fill_bug_info(struct radeon_info *info)
 
    info->has_export_conflict_bug = info->gfx_level == GFX11;
 
+   /* On GFX6-7 and a few GFX8 chips, CP DMA suffers a significant perf loss
+    * when the copies aren't 32 byte aligned. See waAlignCpDma in PAL.
+    */
+   info->cp_dma_needs_realign = info->family <= CHIP_CARRIZO || info->family == CHIP_STONEY;
+
    /* When LLVM is fixed to handle multiparts shaders, this value will depend
     * on the known good versions of LLVM. Until then, enable the equivalent WA
     * in the nir -> llvm backend.
