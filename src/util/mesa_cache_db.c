@@ -231,6 +231,7 @@ mesa_db_write_header(struct mesa_cache_db_file *db_file,
    }
 
    fflush(db_file->file);
+   db_file->uuid = uuid;
 
    return true;
 }
@@ -300,24 +301,21 @@ mesa_db_read_index_entries(struct mesa_cache_db *db, int *num_entries)
    return index_entries;
 }
 
-static bool
-mesa_db_update_index(struct mesa_cache_db *db)
+static void
+mesa_db_update_hash_table(struct mesa_cache_db *db,
+                          struct mesa_index_db_file_entry *index_entries,
+                          int num_entries)
 {
    struct mesa_index_db_hash_entry *hash_entry;
-   struct mesa_index_db_file_entry *index_entries, *index_entry;
-   int old_entries, new_entries;
-   int i;
-
-   index_entries = mesa_db_read_index_entries(db, &new_entries);
-   if (!index_entries)
-      goto done;
+   struct mesa_index_db_file_entry *index_entry;
+   int i, old_entries;
 
    old_entries = _mesa_hash_table_num_entries(&db->index_db->table);
-   _mesa_hash_table_reserve(&db->index_db->table, old_entries + new_entries);
+   _mesa_hash_table_reserve(&db->index_db->table, old_entries + num_entries);
 
-   hash_entry = ralloc_array(db->mem_ctx, struct mesa_index_db_hash_entry, new_entries);
+   hash_entry = ralloc_array(db->mem_ctx, struct mesa_index_db_hash_entry, num_entries);
    if (hash_entry) {
-      for (i = 0, index_entry = index_entries; i < new_entries; i++, hash_entry++, index_entry++) {
+      for (i = 0, index_entry = index_entries; i < num_entries; i++, hash_entry++, index_entry++) {
          /* Check whether the index entry looks valid or we have a corrupted DB */
          if (!mesa_db_index_entry_valid(index_entry))
             break;
@@ -332,8 +330,18 @@ mesa_db_update_index(struct mesa_cache_db *db)
          db->index.offset += sizeof(*index_entry);
       }
    }
+}
 
-done:
+static bool
+mesa_db_update_index(struct mesa_cache_db *db)
+{
+   struct mesa_index_db_file_entry *index_entries;
+   int new_entries;
+
+   index_entries = mesa_db_read_index_entries(db, &new_entries);
+   if (index_entries)
+      mesa_db_update_hash_table(db, index_entries,new_entries);
+
    free(index_entries);
    return db->index.offset == ftell(db->index.file);
 }
@@ -627,7 +635,11 @@ done:
        !mesa_db_write_header(&db->index, db->uuid, false))
       goto cleanup;
 
-   success = true;
+   /* Re-create hash table. */
+   if (!remove_entry)
+      mesa_db_hash_table_reset(db);
+   mesa_db_update_hash_table(db, index_entries, i);
+   success = db->index.offset == ftell(compacted_index);
 
 cleanup:
    free(buffer);
@@ -636,10 +648,6 @@ cleanup:
       fclose(compacted_index);
    if (compacted_cache)
       fclose(compacted_cache);
-
-   /* reload compacted index */
-   if (success && !mesa_db_reload(db))
-      success = false;
 
    return success;
 }
@@ -918,6 +926,8 @@ mesa_cache_db_entry_remove(struct mesa_cache_db *db,
    hash_entry = _mesa_hash_table_u64_search(db->index_db, hash);
    if (!hash_entry)
       goto fail;
+
+   _mesa_hash_table_u64_remove(db->index_db, hash);
 
    if (!mesa_db_seek(db->cache.file, hash_entry->cache_db_file_offset) ||
        !mesa_db_read(db->cache.file, &cache_entry) ||
