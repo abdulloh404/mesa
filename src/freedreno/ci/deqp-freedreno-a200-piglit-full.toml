@@ -1,0 +1,34 @@
+[[piglit]]
+piglit_folder = "/piglit"
+profile = "gpu"
+process_isolation = true
+timeout = 180.0
+  [piglit.env]
+  PIGLIT_NO_WINDOW = "1"
+  PIGLIT_PLATFORM = "gbm"
+  WAFFLE_PLATFORM = "gbm"
+
+# advertised ES extensions that only the "all" profile reaches
+[[piglit]]
+piglit_folder = "/piglit"
+profile = "all"
+process_isolation = true
+timeout = 180.0
+include = [
+  "spec@amd_compressed_atc_texture@.*",
+  "spec@oes_compressed_etc1_rgb8_texture@.*",
+  "spec@ext_texture_format_bgra8888@.*",
+  "spec@ext_texture_storage@.*",
+  "spec@ext_unpack_subimage@.*",
+  "spec@oes_required_internalformat@.*",
+  "spec@oes_texture_float@.*",
+  "spec@oes_draw_elements_base_vertex@.*",
+  "spec@apple_sync@.*",
+  "spec@khr_debug@.*",
+  "spec@ext_debug_label@.*",
+  "spec@khr_parallel_shader_compile@.*",
+]
+  [piglit.env]
+  PIGLIT_NO_WINDOW = "1"
+  PIGLIT_PLATFORM = "gbm"
+  WAFFLE_PLATFORM = "gbm"

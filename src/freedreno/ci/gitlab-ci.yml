@@ -12,6 +12,21 @@ a200-gl:
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 180
     DEQP_SUITE: freedreno-a200
 
+a200-piglit-full:
+  extends:
+    - .ci-tron-arm32-test-gl
+    - .a200
+    - .test-piglit
+    - .lumag-freedreno-manual-rules
+  timeout: 300m
+  parallel: 3
+  variables:
+    HWCI_START_WESTON: 1
+    # FIXME: a hang resets the GPU under its neighbour, so run one at a time
+    FDO_CI_CONCURRENT: 1
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 280
+    DEQP_SUITE: freedreno-a200-piglit-full
+
 a306-gl:
   extends:
     - .lava-arm64-test-gl
