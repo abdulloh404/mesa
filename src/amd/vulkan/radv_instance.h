@@ -12,6 +12,7 @@
 #define RADV_INSTANCE_H
 
 #include "util/simple_mtx.h"
+#include "util/u_dynarray.h"
 #include "util/xmlconfig.h"
 #include "radv_radeon_winsys.h"
 #include "vk_instance.h"
@@ -34,9 +35,18 @@ enum radv_trace_mode {
    RADV_TRACE_MODE_CTX_ROLLS = 1 << (VK_TRACE_MODE_COUNT + 2),
 };
 
+struct radv_drirc_option {
+   char *name;
+   driOptionType type;
+   driOptionValue value;
+   bool env_overridden;
+};
+
 struct radv_drirc {
    struct driOptionCache options;
    struct driOptionCache available_options;
+
+   struct util_dynarray enabled_options;
 
    struct {
       bool disable_aniso_single_level;

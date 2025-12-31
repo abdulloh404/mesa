@@ -228,6 +228,58 @@ static const driOptionDescription radv_dri_options[] = {
 // clang-format on
 
 static void
+radv_query_enabled_dri_options(struct radv_instance *instance)
+{
+   struct radv_drirc *drirc = &instance->drirc;
+   driOptionCache *available_options = &drirc->available_options;
+   driOptionCache *options = &drirc->options;
+   uint32_t size = 1 << options->tableSize;
+
+   util_dynarray_init(&drirc->enabled_options, NULL);
+
+   for (uint32_t i = 0; i < size; i++) {
+      if (!options->info[i].name)
+         continue;
+
+      bool is_set = false;
+
+      switch (options->info[i].type) {
+      case DRI_BOOL:
+         is_set = options->values[i]._bool != available_options->values[i]._bool;
+         break;
+      case DRI_ENUM:
+      case DRI_INT:
+         is_set = options->values[i]._int != available_options->values[i]._int;
+         break;
+      case DRI_UINT64:
+         is_set = options->values[i]._uint64 != available_options->values[i]._uint64;
+         break;
+      case DRI_FLOAT:
+         is_set = options->values[i]._float != available_options->values[i]._float;
+         break;
+      case DRI_STRING:
+         is_set = strcmp(options->values[i]._string, available_options->values[i]._string);
+         break;
+      default:
+         UNREACHABLE("Invalid type of dri option");
+      }
+
+      const bool env_overridden = os_get_option(options->info[i].name);
+      if (!is_set && !env_overridden)
+         continue;
+
+      struct radv_drirc_option option = {
+         .name = options->info[i].name,
+         .type = options->info[i].type,
+         .value = options->values[i],
+         .env_overridden = env_overridden,
+      };
+
+      util_dynarray_append(&drirc->enabled_options, option);
+   }
+}
+
+static void
 radv_init_dri_debug_options(struct radv_instance *instance)
 {
    struct radv_drirc *drirc = &instance->drirc;
@@ -322,6 +374,8 @@ radv_init_dri_options(struct radv_instance *instance)
    driParseConfigFiles(&drirc->options, &drirc->available_options, 0, "radv", NULL, NULL,
                        instance->vk.app_info.app_name, instance->vk.app_info.app_version,
                        instance->vk.app_info.engine_name, instance->vk.app_info.engine_version);
+
+   radv_query_enabled_dri_options(instance);
 
    radv_init_dri_debug_options(instance);
    radv_init_dri_performance_options(instance);
@@ -514,6 +568,7 @@ radv_DestroyInstance(VkInstance _instance, const VkAllocationCallbacks *pAllocat
 
    driDestroyOptionCache(&instance->drirc.options);
    driDestroyOptionInfo(&instance->drirc.available_options);
+   util_dynarray_fini(&instance->drirc.enabled_options);
 
    vk_instance_finish(&instance->vk);
    vk_free(&instance->vk.alloc, instance);
