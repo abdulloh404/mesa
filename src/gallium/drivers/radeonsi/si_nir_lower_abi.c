@@ -561,7 +561,7 @@ static bool lower_intrinsic(nir_builder *b, nir_instr *instr, struct lower_abi_s
       replacement = nir_vector_insert_imm(b, s->tess_offchip_ring, addr, 0);
       break;
    }
-   case nir_intrinsic_load_alpha_reference_amd:
+   case nir_intrinsic_load_alpha_reference:
       replacement = ac_nir_load_arg(b, &args->ac, args->alpha_reference);
       break;
    case nir_intrinsic_load_color0:

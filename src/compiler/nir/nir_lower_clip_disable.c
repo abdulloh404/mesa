@@ -40,7 +40,7 @@ static bool
 lower_clip_plane_store_io(nir_builder *b, nir_intrinsic_instr *intr,
                           void *cb_data)
 {
-   unsigned clip_plane_enable = *(unsigned *)cb_data;
+   unsigned *clip_plane_enable = (unsigned *)cb_data;
 
    switch (intr->intrinsic) {
    case nir_intrinsic_store_output:
@@ -68,8 +68,21 @@ lower_clip_plane_store_io(nir_builder *b, nir_intrinsic_instr *intr,
       base_index += nir_src_as_uint(*src_offset) * 4;
 
       u_foreach_bit(bit, wrmask) {
-         if (!(clip_plane_enable & BITFIELD_BIT(base_index + bit))) {
-            nir_def *vec = nir_vector_insert_imm(b, intr->src[0].ssa, zero, bit);
+         if (clip_plane_enable) {
+            if (!(*clip_plane_enable & BITFIELD_BIT(base_index + bit))) {
+               nir_def *vec = nir_vector_insert_imm(b, intr->src[0].ssa, zero, bit);
+               nir_src_rewrite(&intr->src[0], vec);
+            }
+         } else {
+            nir_def *clip_plane_enable_def = nir_load_clip_plane_enable(b);
+            clip_plane_enable_def = nir_bcsel(b, nir_ine_imm(b, clip_plane_enable_def, 0),
+                                              clip_plane_enable_def, nir_imm_int(b, 0xff));
+            nir_def *old_component = nir_vector_extract(b, intr->src[0].ssa, nir_imm_int(b, bit));
+            nir_def *new_component = nir_bcsel(b,
+                                               nir_b2b1(b, nir_iand_imm(b, clip_plane_enable_def,
+                                                                        BITFIELD_BIT(base_index + bit))),
+                                               old_component, zero);
+            nir_def *vec = nir_vector_insert_imm(b, intr->src[0].ssa, new_component, bit);
             nir_src_rewrite(&intr->src[0], vec);
          }
       }
@@ -77,8 +90,19 @@ lower_clip_plane_store_io(nir_builder *b, nir_intrinsic_instr *intr,
       u_foreach_bit(bit, wrmask) {
          unsigned index = base_index + bit;
          nir_def *chan = nir_channel(b, intr->src[0].ssa, bit);
-         nir_def *dist0 = clip_plane_enable & BITFIELD_BIT(index) ? chan : zero;
-         nir_def *dist1 = clip_plane_enable & BITFIELD_BIT(index + 4) ? chan : zero;
+         nir_def *clip_plane_enable_def;
+         if (clip_plane_enable)
+            clip_plane_enable_def = nir_imm_int(b, *clip_plane_enable);
+         else
+            clip_plane_enable_def = nir_load_clip_plane_enable(b);
+         clip_plane_enable_def = nir_bcsel(b, nir_ine_imm(b, clip_plane_enable_def, 0),
+                                           clip_plane_enable_def, nir_imm_int(b, 0xff));
+         nir_def *dist0 = nir_bcsel(b, nir_b2b1(b, nir_iand_imm(b, clip_plane_enable_def,
+                                                                BITFIELD_BIT(index))),
+                                    chan, zero);
+         nir_def *dist1 = nir_bcsel(b, nir_iand_imm(b, clip_plane_enable_def,
+                                                    BITFIELD_BIT(index + 4)),
+                                    chan, zero);
          chan = nir_bcsel(b, nir_ieq_imm(b, src_offset->ssa, 0), dist0, dist1);
          nir_def *vec = nir_vector_insert_imm(b, intr->src[0].ssa, chan, bit);
          nir_src_rewrite(&intr->src[0], vec);
@@ -88,17 +112,17 @@ lower_clip_plane_store_io(nir_builder *b, nir_intrinsic_instr *intr,
 }
 
 bool
-nir_lower_clip_disable(nir_shader *shader, unsigned clip_plane_enable)
+nir_lower_clip_disable(nir_shader *shader, unsigned *clip_plane_enable)
 {
    assert(shader->info.io_lowered);
 
    /* if all user planes are enabled in API that are written in the array, always ignore;
     * this explicitly covers the 2x vec4 case
     */
-   if (clip_plane_enable == u_bit_consecutive(0, shader->info.clip_distance_array_size))
+   if (clip_plane_enable && *clip_plane_enable == u_bit_consecutive(0, shader->info.clip_distance_array_size))
       return false;
 
    return nir_shader_intrinsics_pass(shader, lower_clip_plane_store_io,
                                      nir_metadata_control_flow,
-                                     &clip_plane_enable);
+                                     clip_plane_enable);
 }

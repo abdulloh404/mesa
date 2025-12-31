@@ -14,6 +14,8 @@
 #define NOWAIT_CHECK_THRESHOLD 10 //prevent spinning
 
 #define ZINK_QUERY_RENDER_PASSES (PIPE_QUERY_DRIVER_SPECIFIC + 0)
+#define ZINK_QUERY_UBER_DRAWS (PIPE_QUERY_DRIVER_SPECIFIC + 1)
+#define ZINK_QUERY_STUTTER_DRAWS (PIPE_QUERY_DRIVER_SPECIFIC + 2)
 
 struct zink_query_pool {
    struct list_head list;
@@ -93,6 +95,8 @@ struct zink_query {
 
 static const struct pipe_driver_query_info zink_specific_queries[] = {
    {"render-passes", ZINK_QUERY_RENDER_PASSES, { 0 }},
+   {"uber-draws", ZINK_QUERY_UBER_DRAWS, { 0 }},
+   {"stutter-draws", ZINK_QUERY_STUTTER_DRAWS, { 0 }},
 };
 
 static inline int
@@ -1140,6 +1144,18 @@ zink_get_query_result(struct pipe_context *pctx,
    if (query->type == ZINK_QUERY_RENDER_PASSES) {
       result->u64 = ctx->hud.render_passes;
       ctx->hud.render_passes = 0;
+      return true;
+   }
+
+   if (query->type == ZINK_QUERY_UBER_DRAWS) {
+      result->u64 = ctx->hud.uber_draws;
+      ctx->hud.uber_draws = 0;
+      return true;
+   }
+
+   if (query->type == ZINK_QUERY_STUTTER_DRAWS) {
+      result->u64 = ctx->hud.stutter_draws;
+      ctx->hud.stutter_draws = 0;
       return true;
    }
 

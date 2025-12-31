@@ -1115,8 +1115,8 @@ zink_init_screen_caps(struct zink_screen *screen)
       screen->info.have_KHR_maintenance5 ?
       PIPE_POINT_SIZE_LOWER_USER_ONLY : PIPE_POINT_SIZE_LOWER_ALWAYS;
    caps->flatshade = false;
-   caps->alpha_test = false;
-   caps->clip_planes = 0;
+   caps->alpha_test = screen->optimal_keys;
+   caps->clip_planes = screen->optimal_keys;
    caps->two_sided_color = false;
 
    caps->max_shader_patch_varyings =
@@ -1154,6 +1154,8 @@ zink_init_screen_caps(struct zink_screen *screen)
    caps->linear_image_base_address_alignment = 1;
 
    caps->string_marker = screen->instance_info->have_EXT_debug_utils;
+
+   caps->fragment_color_clamped = screen->optimal_keys;
 
    caps->min_line_width =
    caps->min_line_width_aa =

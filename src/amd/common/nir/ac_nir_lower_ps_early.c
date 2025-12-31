@@ -170,7 +170,7 @@ optimize_lower_ps_outputs(nir_builder *b, nir_intrinsic_instr *intrin, lower_ps_
       if (s->options->alpha_func == COMPARE_FUNC_NEVER) {
          nir_discard(b);
       } else {
-         nir_def *ref = nir_load_alpha_reference_amd(b);
+         nir_def *ref = nir_load_alpha_reference(b);
          ref = nir_convert_to_bit_size(b, ref, nir_type_float, value->bit_size);
          nir_def *alpha = s->options->alpha_test_alpha_to_one ?
                              nir_imm_floatN_t(b, 1, value->bit_size) :

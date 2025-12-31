@@ -182,7 +182,8 @@ panfrost_shader_compile(struct panfrost_screen *screen, const nir_shader *ir,
       }
 
       if (key->fs.clip_plane_enable) {
-         NIR_PASS(_, s, nir_lower_clip_fs, key->fs.clip_plane_enable,
+         unsigned ucp_enables = key->fs.clip_plane_enable;
+         NIR_PASS(_, s, nir_lower_clip_fs, &ucp_enables,
                   false, true);
          inputs.fixed_varying_mask =
             pan_get_fixed_varying_mask(s->info.inputs_read);

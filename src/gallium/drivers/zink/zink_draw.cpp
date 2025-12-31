@@ -263,13 +263,14 @@ update_gfx_pipeline(struct zink_context *ctx, struct zink_batch_state *bs, enum 
       zink_gfx_program_update_optimal(ctx);
    else
       zink_gfx_program_update(ctx);
+   ctx->hud.uber_draws += ctx->gfx_pipeline_state.uber_required;
    bool pipeline_changed = false;
    VkPipeline pipeline = VK_NULL_HANDLE;
-   if (!ctx->curr_program->base.uses_shobj) {
+   if (!(ctx->gfx_pipeline_state.uber_required ? ctx->curr_program_uber : ctx->curr_program)->base.uses_shobj) {
       if (screen->info.have_EXT_graphics_pipeline_library)
-         pipeline = zink_get_gfx_pipeline<DYNAMIC_STATE, true, false>(ctx, ctx->curr_program, &ctx->gfx_pipeline_state, mode);
+         pipeline = zink_get_gfx_pipeline<DYNAMIC_STATE, true, false>(ctx, ctx->curr_program_uber, ctx->curr_program, &ctx->gfx_pipeline_state, mode);
       else
-         pipeline = zink_get_gfx_pipeline<DYNAMIC_STATE, false, false>(ctx, ctx->curr_program, &ctx->gfx_pipeline_state, mode);
+         pipeline = zink_get_gfx_pipeline<DYNAMIC_STATE, false, false>(ctx, ctx->curr_program, ctx->curr_program, &ctx->gfx_pipeline_state, mode);
       assert(pipeline);
       pipeline_changed = prev_pipeline != pipeline || ctx->shobj_draw;
       if (BATCH_CHANGED || pipeline_changed)
@@ -285,7 +286,8 @@ update_gfx_pipeline(struct zink_context *ctx, struct zink_batch_state *bs, enum 
             VK_SHADER_STAGE_FRAGMENT_BIT,
          };
          /* always rebind all stages */
-         VKCTX(CmdBindShadersEXT)(bs->cmdbuf, ZINK_GFX_SHADER_COUNT, stages, ctx->curr_program->objects);
+         VKCTX(CmdBindShadersEXT)(bs->cmdbuf, ZINK_GFX_SHADER_COUNT, stages,
+                                  ctx->gfx_pipeline_state.uber_required ? ctx->curr_program_uber->objects : ctx->curr_program->objects);
          if (screen->info.have_EXT_mesh_shader) {
             /* must always unbind mesh stages */
             VkShaderStageFlagBits mesh_stages[] = {
@@ -799,6 +801,25 @@ zink_draw(struct pipe_context *pctx,
                         &ctx->tess_levels[0]);
    }
 
+   if (ctx->curr_program->shaders[MESA_SHADER_GEOMETRY] &&
+       ctx->curr_program->shaders[MESA_SHADER_GEOMETRY]->non_fs.is_generated) {
+      uint64_t flat_flags = ctx->curr_program->shaders[MESA_SHADER_FRAGMENT]->flat_flags;
+      VKCTX(CmdPushConstants)(bs->cmdbuf, ctx->curr_program->base.layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                         offsetof(struct zink_gfx_push_constant, flat_mask), sizeof(uint64_t),
+                         &flat_flags);
+      uint32_t pv_last_last = ctx->gfx_pipeline_state.dyn_state3.pv_last;
+      VKCTX(CmdPushConstants)(bs->cmdbuf, ctx->curr_program->base.layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                         offsetof(struct zink_gfx_push_constant, pv_last_vert), sizeof(uint32_t),
+                         &pv_last_last);
+   }
+   uint32_t st_key_push[5 + 8 * 4];
+   STATIC_ASSERT(sizeof(st_key_push) == sizeof(zink_st_variant_key));
+   memcpy(&st_key_push, &ctx->gfx_pipeline_state.st_key, sizeof(st_key_push));
+   VKCTX(CmdPushConstants)(bs->cmdbuf, ctx->curr_program->base.layout, VK_SHADER_STAGE_ALL_GRAPHICS,
+                           offsetof(struct zink_gfx_push_constant, st_variant_key), sizeof(zink_st_variant_key),
+                           &st_key_push);
+
+
    if (!screen->optimal_keys) {
       if (zink_get_fs_key(ctx)->lower_line_stipple ||
           zink_get_gs_key(ctx)->lower_gl_point ||
@@ -982,9 +1003,9 @@ update_mesh_pipeline(struct zink_context *ctx, struct zink_batch_state *bs)
    VkPipeline pipeline = VK_NULL_HANDLE;
    if (!ctx->mesh_program->base.uses_shobj) {
       if (screen->info.have_EXT_graphics_pipeline_library)
-         pipeline = zink_get_gfx_pipeline<ZINK_DYNAMIC_STATE3, true, true>(ctx, ctx->mesh_program, &ctx->gfx_pipeline_state, MESA_PRIM_COUNT);
+         pipeline = zink_get_gfx_pipeline<ZINK_DYNAMIC_STATE3, true, true>(ctx, ctx->mesh_program, ctx->mesh_program, &ctx->gfx_pipeline_state, MESA_PRIM_COUNT);
       else
-         pipeline = zink_get_gfx_pipeline<ZINK_DYNAMIC_STATE3, false, true>(ctx, ctx->mesh_program, &ctx->gfx_pipeline_state, MESA_PRIM_COUNT);
+         pipeline = zink_get_gfx_pipeline<ZINK_DYNAMIC_STATE3, false, true>(ctx, ctx->mesh_program, ctx->mesh_program, &ctx->gfx_pipeline_state, MESA_PRIM_COUNT);
       assert(pipeline);
       pipeline_changed = prev_pipeline != pipeline || ctx->shobj_draw;
       if (BATCH_CHANGED || pipeline_changed)

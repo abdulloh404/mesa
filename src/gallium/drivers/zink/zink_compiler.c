@@ -107,6 +107,9 @@ fields[member_idx].offset = offsetof(struct zink_gfx_push_constant, field);
    PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_LINE_STIPPLE_PATTERN, line_stipple_pattern);
    PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_VIEWPORT_SCALE, viewport_scale);
    PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_LINE_WIDTH, line_width);
+   PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_FLAT_MASK, flat_mask);
+   PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_PV_LAST_VERT, pv_last_vert);
+   PUSHCONST_MEMBER(ZINK_GFX_PUSHCONST_ST_VARIANT_KEY, st_variant_key);
 
    pushconst = nir_variable_create(nir, nir_var_mem_push_const,
                                    glsl_struct_type(fields, ZINK_GFX_PUSHCONST_MAX, "struct", false),
@@ -315,15 +318,15 @@ lower_pv_mode_gs_ring_index(nir_builder *b,
 static nir_deref_instr*
 replicate_derefs(nir_builder *b, nir_deref_instr *old, nir_deref_instr *new)
 {
-   nir_deref_instr *parent = nir_deref_instr_parent(old);
-   if (!parent)
-      return new;
+   nir_deref_instr *parent;
    switch(old->deref_type) {
    case nir_deref_type_var:
       return new;
    case nir_deref_type_array:
+      parent = nir_deref_instr_parent(old);
       return nir_build_deref_array(b, replicate_derefs(b, parent, new), old->arr.index.ssa);
    case nir_deref_type_struct:
+      parent = nir_deref_instr_parent(old);
       return nir_build_deref_struct(b, replicate_derefs(b, parent, new), old->strct.index);
    case nir_deref_type_array_wildcard:
    case nir_deref_type_ptr_as_array:
@@ -1187,52 +1190,6 @@ zink_create_quads_emulation_gs(const nir_shader_compiler_options *options,
    return nir;
 }
 
-static bool
-lower_system_values_to_inlined_uniforms_instr(nir_builder *b,
-                                              nir_intrinsic_instr *intrin,
-                                              void *data)
-{
-   int inlined_uniform_offset;
-   switch (intrin->intrinsic) {
-   case nir_intrinsic_load_flat_mask:
-      inlined_uniform_offset = ZINK_INLINE_VAL_FLAT_MASK * sizeof(uint32_t);
-      break;
-   case nir_intrinsic_load_provoking_last:
-      inlined_uniform_offset = ZINK_INLINE_VAL_PV_LAST_VERT * sizeof(uint32_t);
-      break;
-   default:
-      return false;
-   }
-
-   b->cursor = nir_before_instr(&intrin->instr);
-   assert(intrin->def.bit_size == 32 || intrin->def.bit_size == 64);
-   /* nir_inline_uniforms can't handle bit_size != 32 (it will silently ignore
-    * anything with a different bit_size) so we need to split the load. */
-   int num_dwords = intrin->def.bit_size / 32;
-   nir_def *dwords[2] = {NULL};
-   for (unsigned i = 0; i < num_dwords; i++)
-      dwords[i] = nir_load_ubo(b, 1, 32, nir_imm_int(b, 0),
-                                   nir_imm_int(b, inlined_uniform_offset + i),
-                                   .align_mul = intrin->def.bit_size / 8,
-                                   .align_offset = 0,
-                                   .range_base = 0, .range = ~0);
-   nir_def *new_dest_def;
-   if (intrin->def.bit_size == 32)
-      new_dest_def = dwords[0];
-   else
-      new_dest_def = nir_pack_64_2x32_split(b, dwords[0], dwords[1]);
-   nir_def_replace(&intrin->def, new_dest_def);
-   return true;
-}
-
-bool
-zink_lower_system_values_to_inlined_uniforms(nir_shader *nir)
-{
-   return nir_shader_intrinsics_pass(nir,
-                                       lower_system_values_to_inlined_uniforms_instr,
-                                       nir_metadata_control_flow, NULL);
-}
-
 /* from radeonsi */
 static unsigned
 amd_varying_expression_max_cost(nir_shader *producer, nir_shader *consumer)
@@ -1258,6 +1215,44 @@ amd_varying_expression_max_cost(nir_shader *producer, nir_shader *consumer)
    default:
       UNREACHABLE("unexpected shader stage");
    }
+}
+
+static bool
+lower_system_values_to_push_constants(nir_builder *b, nir_intrinsic_instr *intrin, void *data)
+{
+   int push_constant_index;
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_load_flat_mask:
+      push_constant_index = ZINK_GFX_PUSHCONST_FLAT_MASK;
+      break;
+   case nir_intrinsic_load_provoking_last:
+      push_constant_index = ZINK_GFX_PUSHCONST_PV_LAST_VERT;
+      break;
+   default:
+      return false;
+   }
+
+   b->cursor = nir_instr_remove(&intrin->instr);
+
+   int num_dwords = intrin->def.bit_size / 32;
+   nir_def *dwords = NULL;
+   for (unsigned i = 0; i < num_dwords; i++)
+      dwords = nir_load_push_constant_zink(b, 2, 32,
+                                           nir_imm_int(b, push_constant_index));
+   nir_def *new_dest_def;
+   if (intrin->def.bit_size == 32)
+      new_dest_def = dwords;
+   else
+      new_dest_def = nir_pack_64_2x32_split(b, nir_channel(b, dwords, 0), nir_channel(b, dwords, 1));
+   nir_def_rewrite_uses(&intrin->def, new_dest_def);
+   return true;
+}
+
+bool
+zink_lower_system_values_to_push_constants(nir_shader *nir)
+{
+   return nir_shader_intrinsics_pass(nir, lower_system_values_to_push_constants,
+                                     nir_metadata_control_flow, NULL);
 }
 
 void
@@ -3885,9 +3880,234 @@ remove_interpolate_at_sample(struct nir_builder *b, nir_intrinsic_instr *interp,
    return true;
 }
 
+static nir_def *
+push_constant_bool_key(nir_builder *b, nir_def *push_consts, uint32_t key_mask)
+{
+   return nir_b2b1(b, nir_iand_imm(b, nir_channel(b, push_consts, 0), key_mask));
+}
+
+static nir_def *
+push_constant_integer_key(nir_builder *b, nir_def *push_consts, uint32_t offset, uint8_t bitsize)
+{
+   return nir_iand_imm(b, nir_ishr_imm(b, push_consts, offset), ~(-1 << bitsize));
+}
+
+#define ST_VARIANT_KEY_MASK(field)                      \
+   *(uint32_t*)&(struct zink_st_variant_key){           \
+      .small_key = (union zink_st_small_key) {          \
+         .field = 1,                                    \
+      }                                                 \
+}
+
+struct lower_st_key_sysvals_instr_state {
+   nir_def *push_consts[37];
+   nir_variable *ucp_state_var;
+};
+
+static bool
+lower_st_key_sysvals_instr(nir_builder *b, nir_instr *instr, void *data)
+{
+   if (instr->type != nir_instr_type_intrinsic)
+      return false;
+
+   struct lower_st_key_sysvals_instr_state *state = data;
+
+   b->cursor = nir_before_instr(instr);
+
+   nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+
+   uint32_t key_mask = 0, offset, bitsize, component = 0;
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_load_clamp_color_enabled:
+      key_mask = ST_VARIANT_KEY_MASK(clamp_color);
+      break;
+   case nir_intrinsic_load_clip_plane_enable:
+      /* offset and size of ucp_enables bitfield */
+      offset = 16;
+      bitsize = 8;
+      break;
+   case nir_intrinsic_load_user_clip_plane:
+   {
+      uint32_t offset_bytes = offsetof(struct zink_st_variant_key, ucp_state);
+      offset_bytes += nir_intrinsic_ucp_id(intrin) * sizeof(float) * 4;
+      nir_def *components[4];
+      for (unsigned i = 0; i < 4; i++)
+         components[i] = state->push_consts[offset_bytes / 4 + i];
+      nir_def *new_dest_def = nir_vec4(b, components[0], components[1],
+                                           components[2], components[3]);
+      nir_def_rewrite_uses(&intrin->def, new_dest_def);
+      nir_instr_remove(instr);
+      return true;
+      break;
+   }
+   case nir_intrinsic_load_alpha_reference:
+      component = offsetof(struct zink_st_variant_key, alpha_test_reference) / 4;
+      break;
+   case nir_intrinsic_load_alpha_compare_func:
+      /* offset and size of lower_alpha_func bitfield */
+      offset = 24;
+      bitsize = 3;
+      break;
+   default:
+      return false;
+   }
+
+   b->cursor = nir_before_instr(&intrin->instr);
+   nir_def *new_dest_def;
+   if (key_mask) {
+      new_dest_def = push_constant_bool_key(b, state->push_consts[0], key_mask);
+   } else if (component == 0) {
+      new_dest_def = push_constant_integer_key(b, state->push_consts[0], offset, bitsize);
+   } else {
+      new_dest_def = state->push_consts[component];
+   }
+   nir_def_rewrite_uses(&intrin->def, new_dest_def);
+
+   nir_instr_remove(instr);
+   return true;
+}
+
+static bool
+lower_st_key_sysvals(nir_shader *shader)
+{
+   nir_builder b;
+   nir_function_impl *entry = nir_shader_get_entrypoint(shader);
+   b = nir_builder_at(nir_before_cf_list(&entry->body));
+
+   nir_variable *ucp_state_var = NULL;
+   struct lower_st_key_sysvals_instr_state state = {
+      .ucp_state_var = ucp_state_var,
+   };
+   for (unsigned i = 0; i < ARRAY_SIZE(state.push_consts); i++) {
+      state.push_consts[i] = nir_load_push_constant_zink(&b, 1, 32,
+                                                    nir_imm_int(&b, ZINK_GFX_PUSHCONST_ST_VARIANT_KEY),
+                                                    .component = i);;
+   }
+   return nir_shader_instructions_pass(shader, lower_st_key_sysvals_instr,
+                                       nir_metadata_control_flow, &state);
+}
+
+static void
+create_clipdist_vars(nir_shader *shader)
+{
+   unsigned array_size = 8;//shader->info.clip_distance_array_size;
+
+   nir_variable *var = rzalloc(shader, nir_variable);
+   var->data.driver_location = shader->num_outputs;
+   var->data.mode = nir_var_shader_out;
+   shader->num_outputs += MAX2(1, DIV_ROUND_UP(array_size, 4));
+
+   var->name = ralloc_asprintf(var, "clipdist");
+   var->data.index = 0;
+   var->data.location = VARYING_SLOT_CLIP_DIST0;
+
+   if (array_size > 0) {
+      var->type = glsl_array_type(glsl_float_type(), array_size,
+                                  sizeof(float));
+      var->data.compact = 1;
+   } else
+      var->type = glsl_vec4_type();
+
+   nir_shader_add_variable(shader, var);
+}
+
+static void
+lower_ucp(struct zink_shader *za,
+          struct nir_shader *nir)
+{
+   /* Cull and Clip distance seem to be interacting in undesiderable ways
+    * TODO verify this is by spec and not a driver bug */
+   if (nir->info.outputs_written & VARYING_BIT_CULL_DIST0)
+      return;
+   if (nir->info.outputs_written & VARYING_BIT_CLIP_DIST0)
+      NIR_PASS(_, nir, nir_lower_clip_disable, NULL);
+   else {
+      bool can_compact = true;
+
+      if (nir->info.stage == MESA_SHADER_VERTEX ||
+          nir->info.stage == MESA_SHADER_TESS_EVAL) {
+         create_clipdist_vars(nir);
+         NIR_PASS(_, nir, nir_lower_clip_vs, NULL,
+                    false, can_compact, NULL);
+      } else if (nir->info.stage == MESA_SHADER_GEOMETRY) {
+         create_clipdist_vars(nir);
+         NIR_PASS(_, nir, nir_lower_clip_gs, NULL ,
+                    can_compact, NULL);
+      }
+   }
+}
+
+static void
+zink_optimized_st_emulation_passes(nir_shader *nir, struct zink_shader *zs,
+                                   const struct zink_st_variant_key *key)
+{
+   if (!nir->info.io_lowered)
+      return;
+   switch (zs->info.stage) {
+   case MESA_SHADER_VERTEX:
+      break;
+   case MESA_SHADER_TESS_EVAL:
+   case MESA_SHADER_GEOMETRY:
+      break;
+   case MESA_SHADER_FRAGMENT:
+      if (key->small_key.clamp_color)
+         NIR_PASS(_, nir, nir_lower_clamp_color_outputs);
+      if (key->small_key.lower_alpha_test) {
+         NIR_PASS(_, nir, nir_lower_alpha_test, NULL,
+                    false, NULL);
+         NIR_PASS(_, nir, nir_lower_discard_if, nir_lower_demote_if_to_cf | nir_lower_terminate_if_to_cf);
+      }
+      break;
+
+   default: break;
+   }
+   switch (zs->info.stage) {
+   case MESA_SHADER_VERTEX:
+   case MESA_SHADER_TESS_EVAL:
+   case MESA_SHADER_GEOMETRY:
+      if (key->small_key.lower_ucp)
+         lower_ucp(zs, nir);
+      break;
+   default: break;
+   }
+   NIR_PASS(_, nir, lower_st_key_sysvals);
+}
+
+static void
+zink_emulation_passes(nir_shader *nir, struct zink_shader *zs)
+{
+   if (!nir->info.io_lowered)
+      return;
+   switch (zs->info.stage) {
+   case MESA_SHADER_VERTEX:
+      break;
+   case MESA_SHADER_TESS_EVAL:
+   case MESA_SHADER_GEOMETRY:
+      break;
+   case MESA_SHADER_FRAGMENT:
+      NIR_PASS(_, nir, nir_lower_clamp_color_outputs_enable);
+      NIR_PASS(_, nir, nir_lower_alpha_test, NULL,
+                 false, NULL);
+      NIR_PASS(_, nir, nir_lower_discard_if, nir_lower_demote_if_to_cf | nir_lower_terminate_if_to_cf);
+      break;
+
+   default: break;
+   }
+   switch (zs->info.stage) {
+   case MESA_SHADER_VERTEX:
+   case MESA_SHADER_TESS_EVAL:
+   case MESA_SHADER_GEOMETRY:
+      lower_ucp(zs, nir);
+      break;
+   default: break;
+   }
+   NIR_PASS(_, nir, lower_st_key_sysvals);
+}
+
 struct zink_shader_object
-zink_shader_compile(struct zink_screen *screen, bool can_shobj, struct zink_shader *zs,
-                    nir_shader *nir, const struct zink_shader_key *key, const void *extra_data, struct zink_program *pg)
+zink_shader_compile(struct zink_screen *screen, bool can_shobj, struct zink_shader *zs, nir_shader *nir,
+                    const struct zink_shader_key *key, const struct zink_st_variant_key *st_key,
+                    bool compile_uber, const void *extra_data, struct zink_program *pg)
 {
    bool need_optimize = true;
    bool inlined_uniforms = false;
@@ -3897,8 +4117,18 @@ zink_shader_compile(struct zink_screen *screen, bool can_shobj, struct zink_shad
       NIR_PASS(_, nir, nir_lower_sample_shading);
    }
 
+   if (compile_uber) {
+      zink_emulation_passes(nir, zs);
+      need_optimize = true;
+   }
+   else if (st_key) {
+      zink_optimized_st_emulation_passes(nir, zs, st_key);
+      need_optimize = true;
+   }
+
    NIR_PASS(_, nir, add_derefs);
    NIR_PASS(_, nir, nir_lower_fragcolor, nir->info.fs.color_is_dual_source ? 1 : 8);
+
    if (key) {
       if (key->inline_uniforms) {
          NIR_PASS(_, nir, nir_inline_uniforms,
@@ -4083,7 +4313,7 @@ zink_shader_compile(struct zink_screen *screen, bool can_shobj, struct zink_shad
 }
 
 struct zink_shader_object
-zink_shader_compile_separate(struct zink_screen *screen, struct zink_shader *zs)
+zink_shader_compile_separate(struct zink_screen *screen, struct zink_shader *zs, bool compile_uber)
 {
    nir_shader *nir = zs->nir;
    /* TODO: maybe compile multiple variants for different set counts for compact mode? */
@@ -4113,6 +4343,10 @@ zink_shader_compile_separate(struct zink_screen *screen, struct zink_shader *zs)
       default: break;
       }
    }
+
+   if (compile_uber)
+      zink_emulation_passes(nir, zs);
+
    NIR_PASS(_, nir, add_derefs);
    NIR_PASS(_, nir, nir_lower_fragcolor, nir->info.fs.color_is_dual_source ? 1 : 8);
    if (screen->driconf.inline_uniforms) {
@@ -4120,6 +4354,7 @@ zink_shader_compile_separate(struct zink_screen *screen, struct zink_shader *zs)
       NIR_PASS(_, nir, rewrite_bo_access, screen);
       NIR_PASS(_, nir, remove_bo_access, zs);
    }
+
    optimize_nir(nir, zs, true);
    zink_descriptor_shader_init(screen, zs);
    nir_shader *nir_clone = NULL;
@@ -4134,7 +4369,7 @@ zink_shader_compile_separate(struct zink_screen *screen, struct zink_shader *zs)
          zs->non_fs.generated_tcs = zink_shader_tcs_create(screen, 32);
          zink_shader_tcs_init(screen, zs->non_fs.generated_tcs, nir_clone, &nir_tcs);
          nir_tcs->info.separate_shader = true;
-         zs->non_fs.generated_tcs->precompile.obj = zink_shader_compile_separate(screen, zs->non_fs.generated_tcs);
+         zs->non_fs.generated_tcs->precompile.obj = zink_shader_compile_separate(screen, zs->non_fs.generated_tcs, compile_uber);
          ralloc_free(nir_tcs);
          zs->non_fs.generated_tcs->nir = NULL;
       }
@@ -6455,11 +6690,13 @@ gfx_shader_prune(struct zink_screen *screen, struct zink_shader *shader)
       prog->base.removed = true;
       simple_mtx_unlock(lock);
 
-      for (int i = 0; i < ARRAY_SIZE(prog->pipelines); ++i) {
-         hash_table_foreach(&prog->pipelines[i], table_entry) {
-            struct zink_gfx_pipeline_cache_entry *pc_entry = table_entry->data;
+      for (int r = 0; r < ARRAY_SIZE(prog->pipelines); ++r) {
+         for (int i = 0; i < ARRAY_SIZE(prog->pipelines[0]); ++i) {
+            hash_table_foreach(&prog->pipelines[r][i], table_entry) {
+               struct zink_gfx_pipeline_cache_entry *pc_entry = table_entry->data;
 
-            util_queue_fence_wait(&pc_entry->fence);
+               util_queue_fence_wait(&pc_entry->fence);
+            }
          }
       }
    }
@@ -6475,7 +6712,10 @@ gfx_shader_prune(struct zink_screen *screen, struct zink_shader *shader)
       prog->shaders[MESA_SHADER_GEOMETRY]->non_fs.parent == shader) {
       prog->shaders[MESA_SHADER_GEOMETRY] = NULL;
    }
-   zink_gfx_program_reference(screen, &prog, NULL);
+
+   /* variant programs are owned and destroyed by their parent */
+   if (!prog->is_variant_program)
+      zink_gfx_program_reference(screen, &prog, NULL);
    return true;
 }
 

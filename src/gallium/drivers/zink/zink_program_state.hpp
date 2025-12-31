@@ -102,6 +102,7 @@ template <zink_dynamic_state DYNAMIC_STATE, bool HAVE_LIB, bool IS_MESH>
 VkPipeline
 zink_get_gfx_pipeline(struct zink_context *ctx,
                       struct zink_gfx_program *prog,
+                      struct zink_gfx_program *variant_prog,
                       struct zink_gfx_pipeline_state *state,
                       enum mesa_prim mode)
 {
@@ -113,7 +114,7 @@ zink_get_gfx_pipeline(struct zink_context *ctx,
    const unsigned idx = IS_MESH || screen->info.dynamic_state3_props.dynamicPrimitiveTopologyUnrestricted ?
                         0 :
                         get_pipeline_idx<DYNAMIC_STATE >= ZINK_DYNAMIC_STATE>(mode, vkmode);
-   assert(idx <= ARRAY_SIZE(prog->pipelines));
+   assert(idx <= ARRAY_SIZE(prog->pipelines[0]));
    if (IS_MESH) {
       if (!state->mesh_dirty && !state->mesh_modules_changed)
          return state->mesh_pipeline;
@@ -144,27 +145,28 @@ zink_get_gfx_pipeline(struct zink_context *ctx,
       }
    }
    /* extra safety asserts for optimal path to catch refactoring bugs */
-   if (prog->optimal_keys) {
+   if (variant_prog->optimal_keys) {
       ASSERTED const union zink_shader_key_optimal *opt = (union zink_shader_key_optimal*)&prog->last_variant_hash;
       ASSERTED union zink_shader_key_optimal sanitized = {};
       if (IS_MESH) {
          sanitized.val = zink_sanitize_optimal_key_mesh(ctx->gfx_stages, ctx->gfx_pipeline_state.shader_keys_optimal.key.val);
+         assert(opt->val == sanitized.val);
          assert(state->mesh_optimal_key == sanitized.val);
-      } else {
+      } else if (!state->uber_required) {
          sanitized.val = zink_sanitize_optimal_key(ctx->gfx_stages, ctx->gfx_pipeline_state.shader_keys_optimal.key.val);
+         assert(opt->val == sanitized.val);
          assert(state->optimal_key == sanitized.val);
       }
-      assert(opt->val == sanitized.val);
    }
 
    if (IS_MESH) {
       state->mesh_modules_changed = false;
 
-      if (prog->last_finalized_hash[idx] == state->mesh_final_hash &&
-         !prog->inline_variants && likely(prog->last_pipeline[idx]) &&
+      if (prog->last_finalized_hash[0][idx] == state->mesh_final_hash &&
+         !prog->inline_variants && likely(prog->last_pipeline[0][idx]) &&
          /* this data is too big to compare in the fast-path */
          likely(!prog->shaders[MESA_SHADER_FRAGMENT]->fs.legacy_shadow_mask)) {
-         state->mesh_pipeline = prog->last_pipeline[idx]->pipeline;
+         state->mesh_pipeline = prog->last_pipeline[0][idx]->pipeline;
          return state->mesh_pipeline;
       }
    } else {
@@ -202,23 +204,22 @@ zink_get_gfx_pipeline(struct zink_context *ctx,
 
       /* shortcut for reusing previous pipeline across program changes */
       if (DYNAMIC_STATE == ZINK_DYNAMIC_VERTEX_INPUT || DYNAMIC_STATE == ZINK_DYNAMIC_VERTEX_INPUT2) {
-         if (prog->last_finalized_hash[idx] == state->final_hash &&
-            !prog->inline_variants && likely(prog->last_pipeline[idx]) &&
-            /* this data is too big to compare in the fast-path */
-            likely(!prog->shaders[MESA_SHADER_FRAGMENT]->fs.legacy_shadow_mask)) {
-            state->pipeline = prog->last_pipeline[idx]->pipeline;
+         if (variant_prog->last_finalized_hash[state->uber_required][idx] == state->final_hash &&
+             !variant_prog->inline_variants && likely(variant_prog->last_pipeline[state->uber_required][idx]) &&
+             /* this data is too big to compare in the fast-path */
+             likely(!variant_prog->shaders[MESA_SHADER_FRAGMENT]->fs.legacy_shadow_mask)) {
+            state->pipeline = variant_prog->last_pipeline[state->uber_required][idx]->pipeline;
             return state->pipeline;
          }
       }
    }
-
    unsigned final_hash = IS_MESH ? state->mesh_final_hash : state->final_hash;
-   entry = _mesa_hash_table_search_pre_hashed(&prog->pipelines[idx], final_hash, state);
+   entry = _mesa_hash_table_search_pre_hashed(&variant_prog->pipelines[state->uber_required][idx], final_hash, state);
 
    if (!entry) {
       bool can_gpl = IS_MESH ? zink_can_use_pipeline_libs_mesh(ctx) : zink_can_use_pipeline_libs(ctx);
       /* always wait on async precompile/cache fence */
-      util_queue_fence_wait(&prog->base.cache_fence);
+      util_queue_fence_wait(&variant_prog->base.cache_fence);
       struct zink_gfx_pipeline_cache_entry *pc_entry = CALLOC_STRUCT(zink_gfx_pipeline_cache_entry);
       if (!pc_entry)
          return VK_NULL_HANDLE;
@@ -227,28 +228,47 @@ zink_get_gfx_pipeline(struct zink_context *ctx,
        */
       memcpy(&pc_entry->state, state, sizeof(*state));
       pc_entry->state.rendering_info.pColorAttachmentFormats = pc_entry->state.rendering_formats;
-      pc_entry->prog = prog;
+      pc_entry->prog = state->uber_required ? prog : variant_prog;
       /* init the optimized background compile fence */
       util_queue_fence_init(&pc_entry->fence);
-      entry = _mesa_hash_table_insert_pre_hashed(&prog->pipelines[idx], final_hash, pc_entry, pc_entry);
-      if (prog->base.uses_shobj && !prog->is_separable) {
-         memcpy(pc_entry->shobjs, prog->objs, sizeof(prog->objs));
+      entry = _mesa_hash_table_insert_pre_hashed(&variant_prog->pipelines[state->uber_required][idx], final_hash, pc_entry, pc_entry);
+      if (variant_prog->base.uses_shobj && !variant_prog->is_separable) {
+         memcpy(pc_entry->shobjs, variant_prog->objs, sizeof(variant_prog->objs));
          zink_gfx_program_compile_queue(ctx, pc_entry);
       } else if (HAVE_LIB && can_gpl) {
          uint32_t optimal_key = IS_MESH ? ctx->gfx_pipeline_state.mesh_optimal_key : ctx->gfx_pipeline_state.optimal_key;
          /* this is the graphics pipeline library path: find/construct all partial pipelines */
-         simple_mtx_lock(&prog->libs->lock);
-         struct set_entry *he = _mesa_set_search(&prog->libs->libs, &optimal_key);
          struct zink_gfx_library_key *gkey;
-         if (he) {
-            gkey = (struct zink_gfx_library_key *)he->key;
+         if (IS_MESH) {
+            simple_mtx_lock(&prog->libs->lock);
+            struct set_entry *he = _mesa_set_search(&prog->libs->libs, &optimal_key);
+            if (he) {
+               gkey = (struct zink_gfx_library_key *)he->key;
+            } else {
+               assert(!prog->is_separable);
+               gkey = zink_create_pipeline_lib(screen, prog, &ctx->gfx_pipeline_state, false);
+            }
+            simple_mtx_unlock(&prog->libs->lock);
          } else {
-            assert(!prog->is_separable);
-            gkey = zink_create_pipeline_lib(screen, prog, &ctx->gfx_pipeline_state);
+            if (state->uber_required) {
+               simple_mtx_lock(&prog->libs->lock);
+               assert(prog->libs->lib);
+               gkey = prog->libs->lib;
+               simple_mtx_unlock(&prog->libs->lock);
+            } else {
+               simple_mtx_lock(&variant_prog->libs->lock);
+               if (variant_prog->libs->lib) {
+                  gkey = variant_prog->libs->lib;
+                  assert(gkey->optimal_key == optimal_key);
+                  assert(gkey->st_key == state->st_key.small_key.val);
+               } else {
+                  assert(!variant_prog->is_separable);
+                  gkey = zink_create_pipeline_lib(screen, variant_prog, &ctx->gfx_pipeline_state, false);
+               }
+               simple_mtx_unlock(&variant_prog->libs->lock);
+            }
          }
-         simple_mtx_unlock(&prog->libs->lock);
-         struct zink_gfx_input_key *ikey = IS_MESH ? NULL :
-                                             DYNAMIC_STATE == ZINK_DYNAMIC_VERTEX_INPUT ?
+         struct zink_gfx_input_key *ikey = DYNAMIC_STATE == ZINK_DYNAMIC_VERTEX_INPUT ?
                                              zink_find_or_create_input_dynamic(ctx, vkmode) :
                                              zink_find_or_create_input(ctx, vkmode);
          struct zink_gfx_output_key *okey = DYNAMIC_STATE >= ZINK_DYNAMIC_STATE3 && screen->have_full_ds3 ?
@@ -259,29 +279,30 @@ zink_get_gfx_pipeline(struct zink_context *ctx,
          pc_entry->gpl.gkey = gkey;
          pc_entry->gpl.okey = okey;
          /* try to hit optimized compile cache first if possible */
-         if (!prog->is_separable)
-            pc_entry->pipeline = zink_create_gfx_pipeline_combined(screen, prog, ikey ? ikey->pipeline : VK_NULL_HANDLE, &gkey->pipeline, 1, okey->pipeline, true, true);
+         if (!variant_prog->is_separable)
+            pc_entry->pipeline = zink_create_gfx_pipeline_combined(screen, variant_prog, ikey ? ikey->pipeline : VK_NULL_HANDLE, &gkey->pipeline, 1, okey->pipeline, true, true);
          if (!pc_entry->pipeline) {
             /* create the non-optimized pipeline first using fast-linking to avoid stuttering */
-            pc_entry->pipeline = zink_create_gfx_pipeline_combined(screen, prog, ikey ? ikey->pipeline : VK_NULL_HANDLE, &gkey->pipeline, 1, okey->pipeline, false, false);
-            if (!prog->is_separable)
+            pc_entry->pipeline = zink_create_gfx_pipeline_combined(screen, variant_prog, ikey ? ikey->pipeline : VK_NULL_HANDLE, &gkey->pipeline, 1, okey->pipeline, false, false);
+            if (!variant_prog->is_separable)
                /* trigger async optimized pipeline compile if this was the fast-linked unoptimized pipeline */
                zink_gfx_program_compile_queue(ctx, pc_entry);
          }
       } else {
+         struct zink_shader_object *objs = state->uber_required ? prog->objs : variant_prog->objs;
          /* optimize by default only when expecting precompiles in order to reduce stuttering */
          if (DYNAMIC_STATE != ZINK_DYNAMIC_VERTEX_INPUT2 && DYNAMIC_STATE != ZINK_DYNAMIC_VERTEX_INPUT && !IS_MESH)
-            pc_entry->pipeline = zink_create_gfx_pipeline(screen, prog, prog->objs, state, state->element_state->binding_map, vkmode, !HAVE_LIB);
+            pc_entry->pipeline = zink_create_gfx_pipeline(screen, variant_prog, objs, state, state->element_state->binding_map, vkmode, !HAVE_LIB);
          else
-            pc_entry->pipeline = zink_create_gfx_pipeline(screen, prog, prog->objs, state, NULL, vkmode, !HAVE_LIB);
-         if (HAVE_LIB && !prog->is_separable)
+            pc_entry->pipeline = zink_create_gfx_pipeline(screen, variant_prog, objs, state, NULL, vkmode, !HAVE_LIB);
+         if (HAVE_LIB && !variant_prog->is_separable)
             /* trigger async optimized pipeline compile if this was an unoptimized pipeline */
             zink_gfx_program_compile_queue(ctx, pc_entry);
       }
       if (pc_entry->pipeline == VK_NULL_HANDLE)
          return VK_NULL_HANDLE;
 
-      zink_screen_update_pipeline_cache(screen, &prog->base, false);
+      zink_screen_update_pipeline_cache(screen, &variant_prog->base, false);
    }
 
    struct zink_gfx_pipeline_cache_entry *cache_entry = (struct zink_gfx_pipeline_cache_entry *)entry->data;
@@ -291,8 +312,8 @@ zink_get_gfx_pipeline(struct zink_context *ctx,
       state->pipeline = cache_entry->pipeline;
    /* update states for fastpath */
    if (DYNAMIC_STATE >= ZINK_DYNAMIC_VERTEX_INPUT) {
-      prog->last_finalized_hash[idx] = final_hash;
-      prog->last_pipeline[idx] = cache_entry;
+      variant_prog->last_finalized_hash[state->uber_required][idx] = final_hash;
+      variant_prog->last_pipeline[state->uber_required][idx] = cache_entry;
    }
    return IS_MESH ? state->mesh_pipeline : state->pipeline;
 }
@@ -354,6 +375,8 @@ equals_gfx_pipeline_state(const void *a, const void *b)
    /* optimal keys are the fastest path: only a single uint32_t comparison for all shader module variants */
    if (STAGE_MASK & STAGE_MASK_OPTIMAL) {
       if (sa->optimal_key != sb->optimal_key)
+         return false;
+      if (sa->st_key.small_key.val != sb->st_key.small_key.val)
          return false;
       if (STAGE_MASK & STAGE_MASK_OPTIMAL_SHADOW) {
          if (sa->shadow != sb->shadow)

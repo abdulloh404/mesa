@@ -795,6 +795,7 @@ struct zink_shader_object {
       VkShaderModule mod;
    };
    struct spirv_shader *spirv;
+   VkPipeline gpl;
 };
 
 struct zink_shader {
@@ -824,6 +825,7 @@ struct zink_shader {
    bool has_uniforms;
    bool has_edgeflags;
    bool needs_inlining;
+   bool is_uber;
    struct spirv_shader *spirv;
 
    struct {
@@ -932,6 +934,8 @@ struct zink_gfx_pipeline_state {
    uint32_t vertex_strides[PIPE_MAX_ATTRIBS];
    struct zink_vertex_elements_hw_state *element_state;
    struct zink_zs_swizzle_key *shadow;
+   bool uber_required; // emulation needed && !async compilation done
+   unsigned st_emulation_lowering_counter;
    enum mesa_prim shader_rast_prim, rast_prim; /* reduced type or max for unknown */
    union {
       struct {
@@ -942,6 +946,7 @@ struct zink_gfx_pipeline_state {
          union zink_shader_key_optimal key;
       } shader_keys_optimal;
    };
+   struct zink_st_variant_key st_key;
    struct zink_blend_state *blend_state;
    VkFormat rendering_formats[PIPE_MAX_COLOR_BUFS];
    VkPipelineRenderingCreateInfo rendering_info;
@@ -981,6 +986,9 @@ struct zink_gfx_push_constant {
    uint32_t line_stipple_pattern;
    float viewport_scale[2];
    float line_width;
+   uint32_t flat_mask[2];
+   uint32_t pv_last_vert;
+   uint32_t st_variant_key[5 + 8 * 4];
 };
 
 /* The order of the enums MUST match the order of the zink_gfx_push_constant
@@ -995,6 +1003,9 @@ enum zink_gfx_push_constant_member {
    ZINK_GFX_PUSHCONST_LINE_STIPPLE_PATTERN,
    ZINK_GFX_PUSHCONST_VIEWPORT_SCALE,
    ZINK_GFX_PUSHCONST_LINE_WIDTH,
+   ZINK_GFX_PUSHCONST_FLAT_MASK,
+   ZINK_GFX_PUSHCONST_PV_LAST_VERT,
+   ZINK_GFX_PUSHCONST_ST_VARIANT_KEY,
    ZINK_GFX_PUSHCONST_MAX
 };
 
@@ -1004,6 +1015,7 @@ enum zink_gfx_push_constant_member {
  */
 struct zink_shader_module {
    struct zink_shader_object obj;
+   struct util_queue_fence fence;
    uint32_t hash;
    bool shobj;
    bool default_variant;
@@ -1045,6 +1057,7 @@ typedef bool (*equals_gfx_pipeline_state_func)(const void *a, const void *b);
 
 struct zink_gfx_library_key {
    uint32_t optimal_key; //equals_pipeline_lib_optimal
+   uint32_t st_key;
    VkShaderModule modules[MESA_SHADER_MESH_STAGES];
    VkPipeline pipeline;
 };
@@ -1111,12 +1124,21 @@ struct zink_gfx_lib_cache {
 
    simple_mtx_t lock;
    struct set libs; //zink_gfx_library_key -> VkPipeline
+   struct zink_gfx_library_key *lib; //zink_gfx_library_key -> VkPipeline
+};
+
+struct zink_gfx_program_variant_key {
+   uint32_t optimal_key; //equals_pipeline_lib_optimal
+   uint32_t st_key;
+   struct zink_gfx_program *prog;
 };
 
 struct zink_gfx_program {
    struct zink_program base;
 
+   bool is_initialized;
    bool is_separable; //not a full program
+   bool needs_tcs_init;
 
    uint32_t stages_present; //mask of stages present in this program
    uint32_t stages_remaining; //mask of zink_shader remaining in this program
@@ -1131,21 +1153,29 @@ struct zink_gfx_program {
    uint32_t module_hash[MESA_SHADER_MESH_STAGES];
    struct blob blobs[MESA_SHADER_MESH_STAGES];
    struct util_dynarray shader_cache[MESA_SHADER_MESH_STAGES][2][2]; //normal, nonseamless cubes, inline uniforms
+   struct util_dynarray uber_modules;
+   struct set variants;
+   struct zink_gfx_program *base_variant; //quick access to base varitant (only !NULL when done compiling)
+   struct zink_gfx_program *uber_variant;
    unsigned inlined_variant_count[MESA_SHADER_MESH_STAGES];
    uint32_t default_variant_hash;
    uint8_t inline_variants; //which stages are using inlined uniforms
    bool needs_inlining; // whether this program requires some uniforms to be inlined
    bool has_edgeflags;
    bool optimal_keys;
+   bool started_compiling;
+   bool is_uber_program;
+   bool is_variant_program;
 
    /* separable */
    struct zink_gfx_program *full_prog;
 
-   struct hash_table pipelines[11]; // [number of draw modes we support]
+   struct hash_table pipelines[2][11]; // [uber_emulation][number of draw modes we support]
    uint32_t last_variant_hash;
+   uint32_t st_key;
 
-   uint32_t last_finalized_hash[4]; //[primtype idx]
-   struct zink_gfx_pipeline_cache_entry *last_pipeline[4]; //[primtype idx]
+   uint32_t last_finalized_hash[2][4]; //[uber_emulation][primtype idx]
+   struct zink_gfx_pipeline_cache_entry *last_pipeline[2][4]; //[uber_emulation][primtype idx]
 
    struct zink_gfx_lib_cache *libs;
 };
@@ -1783,6 +1813,7 @@ struct zink_context {
    simple_mtx_t program_lock[8];
    uint32_t gfx_hash;
    struct zink_gfx_program *curr_program;
+   struct zink_gfx_program *curr_program_uber;
    struct set gfx_inputs;
    struct set gfx_outputs;
 
@@ -1882,6 +1913,8 @@ struct zink_context {
    } render_condition;
    struct {
       uint64_t render_passes;
+      uint64_t uber_draws;
+      uint64_t stutter_draws;
    } hud;
 
    struct pipe_resource *dummy_xfb_buffer;

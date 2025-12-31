@@ -2264,7 +2264,8 @@ vc4_shader_ntq(struct vc4_context *vc4, enum qstage stage,
         NIR_PASS(_, c->s, nir_lower_tex, &tex_options);
 
         if (c->fs_key && c->fs_key->ucp_enables) {
-                NIR_PASS(_, c->s, nir_lower_clip_fs, c->fs_key->ucp_enables, false, false);
+                unsigned ucp_enables = c->fs_key->ucp_enables;
+                NIR_PASS(_, c->s, nir_lower_clip_fs, &ucp_enables, false, false);
         }
 
         if (c->stage == QSTAGE_FRAG)

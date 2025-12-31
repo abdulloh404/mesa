@@ -981,6 +981,7 @@ system_value("workgroup_index", 1)
 # API specific base added to the workgroup_id, e.g. baseGroup* of vkCmdDispatchBase
 system_value("base_workgroup_id", 3, bit_sizes=[32, 64])
 system_value("user_clip_plane", 4, indices=[UCP_ID])
+system_value("clip_plane_enable", 1)
 system_value("num_workgroups", 3)
 system_value("num_vertices", 1)
 # This can't be reordered because it's undefined after an invocation is demoted.
@@ -1048,6 +1049,8 @@ system_value("frag_invocation_count", 1)
 # Whether smooth lines or polygon smoothing is enabled
 system_value("poly_line_smooth_enabled", 1, bit_sizes=[1])
 
+system_value("clamp_color_enabled", 1)
+
 # System values for ray tracing.
 system_value("ray_launch_id", 3)
 system_value("ray_launch_size", 3)
@@ -1097,6 +1100,12 @@ system_value("blend_const_color_a_float", 1)
 system_value("blend_const_color_rgba", 4)
 system_value("blend_const_color_rgba8888_unorm", 1)
 system_value("blend_const_color_aaaa8888_unorm", 1)
+
+# Alpha test reference value
+system_value("alpha_reference", 1)
+
+# Alpha compare function
+system_value("alpha_compare_func", 1);
 
 # System values for gl_Color, for radeonsi which interpolates these in the
 # shader prolog to handle two-sided color without recompiles and therefore
@@ -2100,9 +2109,6 @@ intrinsic("export_row_amd", [0, 1], indices=[BASE, WRITE_MASK, FLAGS])
 # Export dual source blend outputs with swizzle operation
 # src[] = { mrt0, mrt1 }
 intrinsic("export_dual_src_blend_amd", [0, 0], indices=[WRITE_MASK])
-
-# Alpha test reference value
-system_value("alpha_reference_amd", 1)
 
 # Whether to enable barycentric optimization
 system_value("barycentric_optimize_amd", dest_comp=1, bit_sizes=[1])
