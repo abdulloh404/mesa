@@ -284,7 +284,8 @@ kk_CmdClearAttachments(VkCommandBuffer commandBuffer, uint32_t attachmentCount,
    struct kk_meta_save save;
    kk_meta_begin(cmd, &save, VK_PIPELINE_BIND_POINT_GRAPHICS);
    vk_meta_clear_attachments(&cmd->vk, &dev->meta, &render_info,
-                             attachmentCount, pAttachments, rectCount, pRects);
+                             attachmentCount, pAttachments, true,
+                             rectCount, pRects);
    kk_meta_end(cmd, &save, VK_PIPELINE_BIND_POINT_GRAPHICS);
 
    uint32_t count = 0u;

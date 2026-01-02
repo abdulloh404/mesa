@@ -254,8 +254,9 @@ panvk_per_arch(CmdClearAttachments)(VkCommandBuffer commandBuffer,
    }
 
    meta_gfx_start(cmdbuf, &save);
-   vk_meta_clear_attachments(&cmdbuf->vk, &dev->meta, &render, attachmentCount,
-                             pAttachments, rectCount, pRects);
+   vk_meta_clear_attachments(&cmdbuf->vk, &dev->meta, &render,
+                             attachmentCount, pAttachments, true,
+                             rectCount, pRects);
    meta_gfx_end(cmdbuf, &save);
 }
 
