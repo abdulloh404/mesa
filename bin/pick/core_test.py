@@ -223,6 +223,34 @@ class TestRE:
             assert cc_to.group(1) == '20.0'
             assert cc_to.group(2) == '20.1'
 
+        def test_three_versions_only_captures_two(self):
+            """Tests that regex only captures first two versions (edge case)"""
+            message = textwrap.dedent("""
+                 radeonsi: fix something
+
+                 Cc: 19.1 19.2 19.3 <mesa-stable@lists.freedesktop.org>
+                 Reviewed-by: Someone
+            """)
+
+            cc_to = core.IS_CC.search(message)
+            assert cc_to is not None
+            assert cc_to.group(1) == '19.1'
+            assert cc_to.group(2) == '19.2'
+
+        def test_mixed_quotes(self):
+            """Tests commit with mixed quote styles"""
+            message = textwrap.dedent("""
+                 radeonsi: fix something
+
+                 Cc: '19.1' "19.2" <mesa-stable@lists.freedesktop.org>
+                 Reviewed-by: Someone
+            """)
+
+            cc_to = core.IS_CC.search(message)
+            assert cc_to is not None
+            assert cc_to.group(1) == '19.1'
+            assert cc_to.group(2) == '19.2'
+
     class TestRevert:
 
         def test_simple(self):
