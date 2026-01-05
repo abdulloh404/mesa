@@ -508,7 +508,7 @@ entry_sort_lru(const void *_a, const void *_b, void *arg)
    if (a->last_access_time == b->last_access_time)
       return 0;
 
-   return a->last_access_time > b->last_access_time ? 1 : -1;
+   return a->last_access_time < b->last_access_time ? 1 : -1;
 }
 
 static int
@@ -543,6 +543,8 @@ mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
    bool success = false, compact = false;
    void *buffer = NULL;
    unsigned int i = 0;
+   const size_t new_cache_size =
+      MAX2(0, (int64_t) db->max_cache_size - blob_size) + sizeof(struct mesa_db_file_header);
 
    /* reload index to sync the last access times */
    if (!remove_entry && !mesa_db_reload(db))
@@ -571,7 +573,7 @@ mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
 
    hash_table_foreach(&db->index_db->table, entry) {
       entries[i] = entry->data;
-      entries[i]->evicted = (entries[i] == remove_entry);
+      entries[i]->evicted = (entries[i] != remove_entry);
       buffer_size = MAX2(buffer_size, blob_file_size(entries[i]->size));
       i++;
    }
@@ -579,9 +581,14 @@ mesa_db_compact(struct mesa_cache_db *db, int64_t blob_size,
    util_qsort_r(entries, num_entries, sizeof(*entries),
                 entry_sort_lru, db);
 
-   for (i = 0; blob_size > 0 && i < num_entries; i++) {
-      blob_size -= blob_file_size(entries[i]->size);
-      entries[i]->evicted = true;
+   size_t cache_size = 0;
+   for (i = 0; i < num_entries; i++) {
+      blob_size = blob_file_size(entries[i]->size);
+      if (cache_size + blob_size > new_cache_size)
+         break;
+
+      entries[i]->evicted = false;
+      cache_size += blob_size;
    }
 
    util_qsort_r(entries, num_entries, sizeof(*entries),
@@ -851,7 +858,7 @@ mesa_cache_db_has_space_locked(struct mesa_cache_db *db, size_t blob_size)
 static size_t
 mesa_cache_db_eviction_size(struct mesa_cache_db *db)
 {
-   return db->max_cache_size / 2 - sizeof(struct mesa_db_file_header);
+   return db->max_cache_size / 2;
 }
 
 bool
@@ -1029,6 +1036,8 @@ double
 mesa_cache_db_eviction_score(struct mesa_cache_db *db)
 {
    int64_t eviction_size = mesa_cache_db_eviction_size(db);
+   const size_t new_cache_size =
+      db->max_cache_size - eviction_size + sizeof(struct mesa_db_file_header);
    struct mesa_index_db_hash_entry **entries;
    unsigned num_entries, i = 0;
    double eviction_score = 0;
@@ -1053,9 +1062,16 @@ mesa_cache_db_eviction_score(struct mesa_cache_db *db)
    util_qsort_r(entries, num_entries, sizeof(*entries),
                 entry_sort_lru, db);
 
-   for (i = 0; eviction_size > 0 && i < num_entries; i++) {
-      uint64_t entry_age = os_time_get_nano() - entries[i]->last_access_time;
+   size_t cache_size = 0;
+   for (i = 0; i < num_entries; i++) {
       unsigned entry_size = blob_file_size(entries[i]->size);
+      /* Skip over the entries we'd keep. */
+      if (cache_size + entry_size <= new_cache_size) {
+         cache_size += entry_size;
+         continue;
+      }
+
+      uint64_t entry_age = os_time_get_nano() - entries[i]->last_access_time;
 
       /* Eviction score is a sum of weighted cache entry sizes,
        * where weight doubles for each month of entry's age.
