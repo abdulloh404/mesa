@@ -1472,13 +1472,14 @@ zink_is_format_supported(struct pipe_screen *pscreen,
           !(props->optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT))
          return false;
 
-      if (bind & PIPE_BIND_SHADER_IMAGE &&
-          !(props->optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
-         return false;
+      if (bind & PIPE_BIND_SHADER_IMAGE) {
+         if (!(props->optimalTilingFeatures & VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
+            return false;
 
-      /* Can't swizzle storage images. */
-      if (bind & PIPE_BIND_SHADER_IMAGE && util_format_is_intensity(format))
-         return false;
+         /* Can't swizzle storage images. */
+         if (util_format_is_intensity(format))
+            return false;
+      }
    }
 
    return true;
