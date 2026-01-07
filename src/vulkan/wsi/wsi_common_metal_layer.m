@@ -8,6 +8,7 @@
 
 #import <QuartzCore/CAMetalLayer.h>
 #import <Metal/Metal.h>
+#import <TargetConditionals.h>
 
 void
 wsi_metal_layer_size(const CAMetalLayer *metal_layer,
@@ -142,7 +143,9 @@ wsi_metal_layer_configure(const CAMetalLayer *metal_layer,
       metal_layer.maximumDrawableCount = image_count;
       metal_layer.drawableSize = (CGSize){.width = width, .height = height};
       metal_layer.opaque = enable_opaque;
+#if TARGET_OS_OSX
       metal_layer.displaySyncEnabled = !enable_immediate;
+#endif
       metal_layer.pixelFormat = metal_format;
 
       metal_layer.colorspace = cg_color_space;
