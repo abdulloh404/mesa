@@ -110,6 +110,8 @@ debug_backtrace_capture(struct debug_stack_frame *backtrace,
       unw_get_proc_info(&cursor, &pip);
 
       backtrace[i].start_ip = pip.start_ip;
+      if (!pip.start_ip)
+         continue;
       backtrace[i].off      = ip - pip.start_ip;
       backtrace[i].procname = symbol_name_cached(&cursor, &pip);
 
