@@ -631,13 +631,14 @@ def find_dependencies(
 
 
 def print_monitor_summary(
+    pipeline_url: str,
     execution_collection: Dict[str, Dict[int, Tuple[float, str, str]]],
     t_start: float,
 ) -> None:
     """Summary of the test execution"""
     t_end = time.perf_counter()
     spend_minutes = (t_end - t_start) / 60
-    print(f"⏲ Duration of script execution: {spend_minutes:0.1f} minutes")  # U+23F2 Timer clock
+    print(f"⏲ Duration of script execution: {spend_minutes:0.1f} minutes on pipeline {pipeline_url}")  # U+23F2 Timer clock
     if len(execution_collection) == 0:
         return
     print(f"⏲ Jobs execution times:")  # U+23F2 Timer clock
@@ -805,7 +806,7 @@ def main() -> None:
         if target_job_id:
             print_log(cur_project, target_job_id)
 
-        print_monitor_summary(exec_t, t_start)
+        print_monitor_summary(pipe.web_url,exec_t, t_start)
 
         sys.exit(ret)
     except KeyboardInterrupt:
