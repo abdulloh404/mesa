@@ -42,13 +42,14 @@
 #define PAN_CCMD_STRUCT(backend, cmd, suffix)                                \
    CONCAT4(struct backend, _ccmd_, cmd, suffix)
 
-#define PAN_KMOD_VDRM_SEND_REQ(BACKEND, backend, dev, CMD, cmd, rsp, ...)    \
+#define PAN_KMOD_VDRM_SEND_REQ_VAR_RSP(BACKEND, backend, dev, CMD, cmd, rsp, payload_len, ...) \
    ({                                                                        \
       MESA_TRACE_FUNC();                                                     \
       struct CONCAT2(backend, _vdrm_device) *__vdrm_dev =                    \
          pan_dev_to_backend_vdrm_dev(backend, dev);                          \
       unsigned __req_len = sizeof(PAN_CCMD_STRUCT(backend, cmd, _req));      \
-      unsigned __rsp_len = sizeof(PAN_CCMD_STRUCT(backend, cmd, _rsp));      \
+      unsigned __rsp_len = sizeof(PAN_CCMD_STRUCT(backend, cmd, _rsp))       \
+                         + payload_len;                                      \
       PAN_CCMD_STRUCT(backend, cmd, _req) __req = {                          \
          .hdr = PAN_CCMD(BACKEND, CMD, __req_len),                           \
          __VA_ARGS__                                                         \
@@ -56,6 +57,12 @@
       rsp = vdrm_alloc_rsp(__vdrm_dev->vdrm_conn->vdrm, &__req.hdr,          \
                            __rsp_len);                                       \
       vdrm_send_req(__vdrm_dev->vdrm_conn->vdrm, &__req.hdr, true);          \
+   })
+
+#define PAN_KMOD_VDRM_SEND_REQ(BACKEND, backend, dev, CMD, cmd, rsp, ...)    \
+   ({                                                                        \
+      PAN_KMOD_VDRM_SEND_REQ_VAR_RSP(BACKEND, backend, dev, CMD, cmd, rsp, 0,\
+                                     __VA_ARGS__ );                          \
    })
 
 #define PAN_KMOD_VDRM_DEFINE_CONNECTION_LIST(conn_list)                      \
