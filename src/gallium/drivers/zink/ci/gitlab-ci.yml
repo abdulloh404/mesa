@@ -52,6 +52,14 @@ zink-venus-lavapipe:
     section_end weston
     $CI_PROJECT_DIR/install/crosvm-runner.sh $CI_PROJECT_DIR/install/deqp-runner.sh
 
+zink-lvp-gl46_baseline:
+  extends:
+    - zink-lavapipe
+  variables:
+    VK_INSTANCE_LAYERS: VK_LAYER_KHRONOS_profiles
+    VK_KHRONOS_PROFILES_PROFILE_FILE: ${CI_PROJECT_DIR}/install/VP_ZINK_requirements.json
+    VK_KHRONOS_PROFILES_PROFILE_NAME: "VP_ZINK_gl46_baseline"
+
 zink-venus-lavapipe-full:
   extends:
     - zink-venus-lavapipe
