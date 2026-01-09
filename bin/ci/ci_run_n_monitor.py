@@ -55,7 +55,15 @@ STATUS_COLORS = defaultdict(lambda: "", {
 })
 
 COMPLETED_STATUSES = frozenset({"success", "failed"})
-RUNNING_STATUSES = frozenset({"created", "pending", "running"})
+RUNNING_STATUSES = frozenset({"created", "running"})
+WAITING_STATUSES = frozenset({
+    "created",
+    "pending",
+    "preparing",
+    "scheduled",
+    "waiting_for_callback",
+    "waiting_for_resource",
+})
 
 if is_gitlab_job():
     console = Console(highlight=False, no_color=False, color_system="truecolor", width=120)
@@ -299,7 +307,7 @@ def enable_job(
     """
     # We want to run this job, but it is not ready to run yet, so let's try again in the next
     # iteration.
-    if job.status == "created":
+    if job.status in WAITING_STATUSES:
         jobs_waiting.append(job.name)
         return False
 
