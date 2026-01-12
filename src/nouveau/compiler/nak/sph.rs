@@ -525,7 +525,7 @@ pub fn encode_header(
 
             // This isn't so much a "Do we write multiple render targets?" bit
             // as a "Should color0 be broadcast to all render targets?" bit. In
-            // other words, it's the gl_FragCoord behavior, not gl_FragData.
+            // other words, it's the gl_FragColor behavior, not gl_FragData.
             //
             // For now, we always set it to true because Vulkan requires
             // explicit fragment output locations.
