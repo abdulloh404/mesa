@@ -17,18 +17,12 @@ panvk_per_arch(cmd_prepare_push_uniforms)(
 
    switch (shader->info.stage) {
    case MESA_SHADER_COMPUTE:
-      if (!compute_state_dirty(cmdbuf, PUSH_UNIFORMS))
-         return VK_SUCCESS;
       push_ptr = &cmdbuf->state.compute.push_uniforms;
       break;
    case MESA_SHADER_VERTEX:
-      if (!gfx_state_dirty(cmdbuf, VS_PUSH_UNIFORMS))
-         return VK_SUCCESS;
       push_ptr = &cmdbuf->state.gfx.vs.push_uniforms;
       break;
    case MESA_SHADER_FRAGMENT:
-      if (!gfx_state_dirty(cmdbuf, FS_PUSH_UNIFORMS))
-         return VK_SUCCESS;
       push_ptr = &cmdbuf->state.gfx.fs.push_uniforms;
       break;
    default:
@@ -77,6 +71,9 @@ panvk_per_arch(cmd_prepare_push_uniforms)(
 
       BITSET_FOREACH_SET(w, shader->fau.used_push_consts, MAX_PUSH_CONST_FAUS)
          faus[fau++] = push_consts[w];
+
+      /* These are populated by the pilot shader */
+      fau += shader->fau.pilot_count;
 
       for (uint32_t i = 0; i < shader->info.fau_consts_count; i += 2) {
          faus[fau++] = (uint64_t)shader->info.fau_consts[i + 1] << 32 |

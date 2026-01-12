@@ -16,6 +16,7 @@ libpanfrost_compiler_files = files(
   'pan_nir_lower_vertex_id.c',
   'pan_nir_lower_writeout.c',
   'pan_nir_lower_xfb.c',
+  'pan_nir_opt_pilot.c',
 )
 
 subdir('bifrost')

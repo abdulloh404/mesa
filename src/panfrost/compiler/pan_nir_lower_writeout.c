@@ -93,144 +93,151 @@ kill_depth_stencil_writes(nir_builder *b, nir_intrinsic_instr *intr,
    return true;
 }
 
+static bool
+lower_zs_store_impl(nir_function_impl *impl)
+{
+   nir_intrinsic_instr *stores[3] = {NULL};
+   nir_intrinsic_instr *last_mask_store = NULL;
+   nir_block *mask_block = NULL;
+   unsigned writeout = 0;
+
+   nir_foreach_block(block, impl) {
+      nir_foreach_instr_safe(instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+
+         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+         if (intr->intrinsic != nir_intrinsic_store_output)
+            continue;
+
+         nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+         if (sem.location == FRAG_RESULT_DEPTH) {
+            stores[0] = intr;
+            writeout |= PAN_WRITEOUT_Z;
+         } else if (sem.location == FRAG_RESULT_STENCIL) {
+            stores[1] = intr;
+            writeout |= PAN_WRITEOUT_S;
+         } else if (sem.dual_source_blend_index) {
+            assert(!stores[2]); /* there should be only 1 source for dual blending */
+            stores[2] = intr;
+            writeout |= PAN_WRITEOUT_2;
+         } else if (sem.location == FRAG_RESULT_SAMPLE_MASK) {
+            last_mask_store = intr;
+            mask_block = intr->instr.block;
+         }
+      }
+   }
+
+   if (!writeout && !last_mask_store)
+      return nir_no_progress(impl);
+
+   nir_block *common_block = mask_block;
+
+   /* Ensure all stores are in the same block */
+   for (unsigned i = 0; i < ARRAY_SIZE(stores); ++i) {
+      if (!stores[i])
+         continue;
+
+      nir_block *block = stores[i]->instr.block;
+
+      if (common_block)
+         assert(common_block == block);
+      else
+         common_block = block;
+   }
+
+   /* move data stores in the common block to after the last mask store */
+   if (last_mask_store) {
+      nir_cursor insert_point = nir_after_instr(&last_mask_store->instr);
+      nir_foreach_instr_safe(instr, mask_block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+
+         /* stop when we've reached the last store to mask */
+         if (intr == last_mask_store)
+            break;
+         if (intr->intrinsic != nir_intrinsic_store_output)
+            continue;
+         nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+         if (sem.location >= FRAG_RESULT_DATA0 &&
+             sem.location <= FRAG_RESULT_DATA7) {
+            nir_instr_move(insert_point, instr);
+            insert_point = nir_after_instr(instr);
+         }
+      }
+   }
+
+   bool replaced = false;
+
+   nir_foreach_block(block, impl) {
+      nir_foreach_instr_safe(instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+
+         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+         if (intr->intrinsic != nir_intrinsic_store_output)
+            continue;
+
+         nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+
+         if (sem.location < FRAG_RESULT_DATA0)
+            continue;
+
+         if (sem.dual_source_blend_index)
+            continue;
+
+         assert(nir_src_is_const(intr->src[1]) && "no indirect outputs");
+
+         nir_builder b =
+            nir_builder_at(nir_after_block_before_jump(instr->block));
+
+         /* Trying to write depth twice results in the
+          * wrong blend shader being executed on
+          * Midgard */
+         unsigned this_store = PAN_WRITEOUT_C | (replaced ? 0 : writeout);
+
+         pan_nir_emit_combined_store(&b, intr, this_store, stores);
+
+         nir_instr_remove(instr);
+
+         replaced = true;
+      }
+   }
+
+   /* Insert a store to the depth RT (0xff) if needed */
+   if (!replaced) {
+      nir_builder b =
+         nir_builder_at(nir_after_block_before_jump(common_block));
+
+      pan_nir_emit_combined_store(&b, NULL, writeout, stores);
+   }
+
+   for (unsigned i = 0; i < ARRAY_SIZE(stores); ++i) {
+      if (stores[i])
+         nir_instr_remove(&stores[i]->instr);
+   }
+
+   return nir_progress(true, impl, nir_metadata_control_flow);
+}
+
 bool
 pan_nir_lower_zs_store(nir_shader *nir)
 {
    bool progress = false;
 
-   if (nir->info.stage != MESA_SHADER_FRAGMENT)
+   if (nir->info.stage != MESA_SHADER_FRAGMENT) {
+      nir_shader_preserve_all_metadata(nir);
       return false;
+   }
 
    /* Remove all stencil/depth writes if early fragment test is forced. */
    if (nir->info.fs.early_fragment_tests)
       progress |= nir_shader_intrinsics_pass(nir, kill_depth_stencil_writes,
                                              nir_metadata_control_flow, NULL);
 
-   nir_foreach_function_impl(impl, nir) {
-      nir_intrinsic_instr *stores[3] = {NULL};
-      nir_intrinsic_instr *last_mask_store = NULL;
-      nir_block *mask_block = NULL;
-      unsigned writeout = 0;
-
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr_safe(instr, block) {
-            if (instr->type != nir_instr_type_intrinsic)
-               continue;
-
-            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
-            if (intr->intrinsic != nir_intrinsic_store_output)
-               continue;
-
-            nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
-            if (sem.location == FRAG_RESULT_DEPTH) {
-               stores[0] = intr;
-               writeout |= PAN_WRITEOUT_Z;
-            } else if (sem.location == FRAG_RESULT_STENCIL) {
-               stores[1] = intr;
-               writeout |= PAN_WRITEOUT_S;
-            } else if (sem.dual_source_blend_index) {
-               assert(!stores[2]); /* there should be only 1 source for dual blending */
-               stores[2] = intr;
-               writeout |= PAN_WRITEOUT_2;
-            } else if (sem.location == FRAG_RESULT_SAMPLE_MASK) {
-               last_mask_store = intr;
-               mask_block = intr->instr.block;
-            }
-         }
-      }
-
-      if (!writeout && !last_mask_store)
-         continue;
-
-      nir_block *common_block = mask_block;
-
-      /* Ensure all stores are in the same block */
-      for (unsigned i = 0; i < ARRAY_SIZE(stores); ++i) {
-         if (!stores[i])
-            continue;
-
-         nir_block *block = stores[i]->instr.block;
-
-         if (common_block)
-            assert(common_block == block);
-         else
-            common_block = block;
-      }
-
-      /* move data stores in the common block to after the last mask store */
-      if (last_mask_store) {
-         nir_cursor insert_point = nir_after_instr(&last_mask_store->instr);
-         nir_foreach_instr_safe(instr, mask_block) {
-            if (instr->type != nir_instr_type_intrinsic)
-               continue;
-            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
-
-            /* stop when we've reached the last store to mask */
-            if (intr == last_mask_store)
-               break;
-            if (intr->intrinsic != nir_intrinsic_store_output)
-               continue;
-            nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
-            if (sem.location >= FRAG_RESULT_DATA0 &&
-                sem.location <= FRAG_RESULT_DATA7) {
-               nir_instr_move(insert_point, instr);
-               insert_point = nir_after_instr(instr);
-            }
-         }
-      }
-
-      bool replaced = false;
-
-      nir_foreach_block(block, impl) {
-         nir_foreach_instr_safe(instr, block) {
-            if (instr->type != nir_instr_type_intrinsic)
-               continue;
-
-            nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
-            if (intr->intrinsic != nir_intrinsic_store_output)
-               continue;
-
-            nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
-
-            if (sem.location < FRAG_RESULT_DATA0)
-               continue;
-
-            if (sem.dual_source_blend_index)
-               continue;
-
-            assert(nir_src_is_const(intr->src[1]) && "no indirect outputs");
-
-            nir_builder b =
-               nir_builder_at(nir_after_block_before_jump(instr->block));
-
-            /* Trying to write depth twice results in the
-             * wrong blend shader being executed on
-             * Midgard */
-            unsigned this_store = PAN_WRITEOUT_C | (replaced ? 0 : writeout);
-
-            pan_nir_emit_combined_store(&b, intr, this_store, stores);
-
-            nir_instr_remove(instr);
-
-            replaced = true;
-         }
-      }
-
-      /* Insert a store to the depth RT (0xff) if needed */
-      if (!replaced) {
-         nir_builder b =
-            nir_builder_at(nir_after_block_before_jump(common_block));
-
-         pan_nir_emit_combined_store(&b, NULL, writeout, stores);
-      }
-
-      for (unsigned i = 0; i < ARRAY_SIZE(stores); ++i) {
-         if (stores[i])
-            nir_instr_remove(&stores[i]->instr);
-      }
-
-      progress = nir_progress(true, impl, nir_metadata_control_flow);
-   }
+   nir_foreach_function_impl(impl, nir)
+      progress |= lower_zs_store_impl(impl);
 
    return progress;
 }

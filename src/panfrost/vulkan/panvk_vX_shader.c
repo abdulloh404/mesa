@@ -65,6 +65,12 @@
 #include "vk_shader.h"
 #include "vk_util.h"
 
+static inline bool
+panvk_wants_pilot_shader(mesa_shader_stage stage, unsigned arch)
+{
+   return arch >= 9 && stage == MESA_SHADER_FRAGMENT;
+}
+
 #define FAU_WORD_COUNT 64
 
 struct panvk_lower_sysvals_context {
@@ -700,6 +706,9 @@ lower_load_push_consts(nir_shader *nir, struct panvk_shader_variant *shader)
       shader_use_sysval(shader, graphics, blend.constants);
    }
 
+   if (panvk_wants_pilot_shader(nir->info.stage, PAN_ARCH))
+      shader_use_sysval(shader, common, push_uniforms);
+
    progress = false;
    NIR_PASS(progress, nir, nir_shader_intrinsics_pass, collect_push_constant,
             nir_metadata_all, shader);
@@ -717,8 +726,8 @@ lower_load_push_consts(nir_shader *nir, struct panvk_shader_variant *shader)
    /* 32 FAUs (256 bytes) are reserved for API push constants */
    assert(shader->fau.sysval_count <= FAU_WORD_COUNT - 32 &&
           "too many sysval FAUs");
-   shader->fau.total_count =
-      shader->fau.sysval_count + BITSET_COUNT(shader->fau.used_push_consts);
+   shader->fau.push_count = BITSET_COUNT(shader->fau.used_push_consts);
+   shader->fau.total_count = shader->fau.sysval_count + shader->fau.push_count;
    assert(shader->fau.total_count <= FAU_WORD_COUNT &&
           "asking for more FAUs than the hardware has to offer");
 
@@ -924,6 +933,26 @@ panvk_compile_nir(struct panvk_device *dev, nir_shader *nir,
             nir_metadata_control_flow, &lower_sysvals_ctx);
 
    lower_load_push_consts(nir, shader);
+
+   if (panvk_wants_pilot_shader(nir->info.stage, PAN_ARCH)) {
+      /* Our pilots will be more efficient if we optimize first. */
+      pan_optimize_nir(nir, input.gpu_id);
+
+      struct pan_nir_opt_pilot_params pilot = {
+         .gpu_id = input.gpu_id,
+         .fau_addr_offset_B = shader_remapped_sysval_offset(
+            shader, sysval_offset(common, push_uniforms)),
+         .fau_pilot_data_offset_B =
+            FAU_WORD_SIZE * shader->fau.total_count,
+         .fau_pilot_data_space_B =
+            FAU_WORD_SIZE * (FAU_WORD_COUNT - shader->fau.total_count),
+      };
+      pan_nir_opt_pilot(nir, &pilot);
+
+      shader->fau.pilot_count =
+         DIV_ROUND_UP(pilot.pilot_data_size_B, FAU_WORD_SIZE);
+      shader->fau.total_count += shader->fau.pilot_count;
+   }
 
    /* Allow the remaining FAU space to be filled with constants. */
    input.fau_consts.max_amount =
@@ -1208,6 +1237,23 @@ panvk_shader_upload(struct panvk_device *dev,
       }
 #endif
    }
+
+   if (shader->info.pilot.enable) {
+      shader->pilot_spd =
+         panvk_pool_alloc_desc(&dev->mempools.rw, SHADER_PROGRAM);
+      if (!panvk_priv_mem_check_alloc(shader->pilot_spd))
+         return panvk_error(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+
+      panvk_priv_mem_write_desc(shader->pilot_spd, 0, SHADER_PROGRAM, cfg) {
+         cfg.stage = MALI_SHADER_STAGE_COMPUTE,
+         cfg.register_allocation =
+            pan_register_allocation(shader->info.pilot.work_reg_count);
+         cfg.binary = panvk_shader_variant_get_dev_addr(shader) +
+                      shader->info.pilot.offset;
+         cfg.preload.r48_r63 = (shader->info.pilot.preload >> 48);
+         cfg.flush_to_zero_mode = shader_ftz_mode(shader);
+      }
+   }
 #endif
 
    return VK_SUCCESS;
@@ -1237,6 +1283,7 @@ panvk_shader_variant_destroy(struct panvk_shader_variant *shader)
       panvk_pool_free_mem(&shader->spds.pos_triangles);
 #endif
    }
+   panvk_pool_free_mem(&shader->pilot_spd);
 #endif
 
    if (shader->own_bin)

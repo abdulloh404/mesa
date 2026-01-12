@@ -103,9 +103,11 @@ cmd_dispatch(struct panvk_cmd_buffer *cmdbuf, struct panvk_dispatch_info *info)
 
    panvk_per_arch(cmd_prepare_dispatch_sysvals)(cmdbuf, info);
 
-   result = panvk_per_arch(cmd_prepare_push_uniforms)(cmdbuf, cs, 1);
-   if (result != VK_SUCCESS)
-      return;
+   if (compute_state_dirty(cmdbuf, PUSH_UNIFORMS)) {
+      result = panvk_per_arch(cmd_prepare_push_uniforms)(cmdbuf, cs, 1);
+      if (result != VK_SUCCESS)
+         return;
+   }
 
    struct pan_ptr copy_desc_job = {0};
 
