@@ -29,7 +29,7 @@
 
 /**
  * This pass splits gl_FragColor into gl_FragData[0-7] for drivers which handle
- * the former but not the latter, e.g., zink.
+ * gl_FragData but not gl_FragColor, e.g., zink.
  */
 
 /*
