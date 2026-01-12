@@ -267,6 +267,7 @@ else
   'nir_opt_dead_write_vars.c',
   'nir_opt_find_array_copies.c',
   'nir_opt_frag_coord_to_pixel_coord.c',
+  'nir_opt_fragdata_to_fragcolor.c',
   'nir_opt_fragdepth.c',
   'nir_opt_gcm.c',
   'nir_opt_generate_bfi.c',
