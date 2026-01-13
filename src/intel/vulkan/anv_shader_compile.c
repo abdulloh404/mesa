@@ -505,8 +505,12 @@ populate_mesh_prog_key(struct brw_mesh_prog_key *key,
 }
 
 static bool
-pipeline_has_coarse_pixel(const struct vk_graphics_pipeline_state *state)
+pipeline_has_coarse_pixel(const struct anv_physical_device *device,
+                          const struct vk_graphics_pipeline_state *state)
 {
+   if (device->drirc.debug.disable_vrs)
+      return false;
+
    if (state == NULL)
       return true;
 
@@ -688,7 +692,7 @@ populate_fs_prog_key(struct brw_fs_prog_key *key,
       (link_stages & VK_SHADER_STAGE_MESH_BIT_EXT) ? INTEL_ALWAYS :
       pdevice->info.has_mesh_shading ? INTEL_SOMETIMES : INTEL_NEVER;
 
-   key->coarse_pixel = pipeline_has_coarse_pixel(state);
+   key->coarse_pixel = pipeline_has_coarse_pixel(pdevice, state);
 }
 
 static void

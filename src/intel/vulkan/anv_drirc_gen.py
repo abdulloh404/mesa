@@ -122,6 +122,9 @@ def declare_options(android_version):
         B("anv_disable_hiz", False,
           "Disable HiZ (equivalent to INTEL_DEBUG=nohiz). Should only be used as a temporary solution",
           c_name="disable_hiz"),
+        B("anv_disable_vrs", False,
+          "Disable VRS (variable shading rate, ignoring VK_KHR_fragment_shading_rate)",
+          c_name="disable_vrs"),
 
         # Workaround command emission
         B("anv_barrier_post_untyped_clear_shader", False,
