@@ -62,6 +62,8 @@ struct intel_device_info;
  */
 #define ISL_GFX_VER(__dev) ((__dev)->info->ver)
 #define ISL_GFX_VERX10(__dev) ((__dev)->info->verx10)
+#define ISL_GFX_VERX10_RANGE(__dev, low, high) \
+   ((__dev)->info->verx10 >= (low) && (__dev)->info->verx10 <= (high))
 #define ISL_GFX_VER_SANITIZE(__dev)
 #else
 #define ISL_GFX_VER_SANITIZE(__dev) \

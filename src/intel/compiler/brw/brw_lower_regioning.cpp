@@ -258,8 +258,9 @@ namespace {
           *    integer DWord multiply, indirect addressing must not be
           *    used."
           *
-          * For MTL (verx10 == 125), float64 is supported, but int64 is not.
-          * Therefore we need to lower cluster broadcast using 32-bit int ops.
+          * For MTL/ARL (verx10 == 127/129), float64 is supported, but int64
+          * is not. Therefore we need to lower cluster broadcast using 32-bit
+          * int ops.
           *
           * For gfx12.5+ platforms that support int64, the register regions
           * used by cluster broadcast aren't supported by the 64-bit pipeline.

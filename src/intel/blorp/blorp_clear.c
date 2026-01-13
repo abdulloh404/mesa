@@ -560,7 +560,7 @@ blorp_fast_clear(struct blorp_batch *batch,
    int unaligned_top_rows = 0;
    int unaligned_bottom_rows = 0;
    struct blorp_address addr = surf->addr;
-   if (ISL_GFX_VERX10(batch->blorp->isl_dev) == 125 &&
+   if (ISL_GFX_VERX10_RANGE(batch->blorp->isl_dev, 125, 129) &&
        surf->surf->samples == 1) {
       uint64_t start_tile_B, end_tile_B;
       if (isl_surf_image_has_unique_tiles(surf->surf, level,
@@ -635,7 +635,7 @@ blorp_fast_clear(struct blorp_batch *batch,
       }
    }
 
-   if (ISL_GFX_VERX10(batch->blorp->isl_dev) == 125 && size_B > 0) {
+   if (ISL_GFX_VERX10_RANGE(batch->blorp->isl_dev, 125, 129) && size_B > 0) {
       /* According to HSD 1407682962 and its simulator implementation, CCS
        * fast-clears will operate at a slower rate if any of the following are
        * true:

@@ -753,7 +753,7 @@ iris_hiz_exec(struct iris_context *ice,
     * https://gitlab.freedesktop.org/mesa/mesa/-/issues/10530
     * https://gitlab.freedesktop.org/mesa/mesa/-/issues/11315
     */
-   if (devinfo->verx10 == 125 &&
+   if (devinfo->verx10 >= 125 && devinfo->verx10 < 200 &&
        res->aux.usage == ISL_AUX_USAGE_HIZ_CCS &&
        op == ISL_AUX_OP_FULL_RESOLVE) {
       iris_emit_pipe_control_flush(batch,

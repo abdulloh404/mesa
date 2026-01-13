@@ -42,7 +42,7 @@ isl_gfx125_filter_tiling(const struct isl_device *dev,
                          isl_tiling_flags_t *flags)
 {
    /* Clear flags unsupported on this hardware */
-   assert(ISL_GFX_VERX10(dev) == 125);
+   assert(ISL_GFX_VERX10(dev) >= 125 && ISL_GFX_VERX10(dev) < 200);
 
    *flags &= isl_device_get_supported_tilings(dev);
 

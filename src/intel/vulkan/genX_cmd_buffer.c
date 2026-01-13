@@ -642,7 +642,8 @@ transition_depth_buffer(struct anv_cmd_buffer *cmd_buffer,
     * https://gitlab.freedesktop.org/mesa/mesa/-/issues/10530
     * https://gitlab.freedesktop.org/mesa/mesa/-/issues/11315
     */
-   if (cmd_buffer->device->info->verx10 == 125 &&
+   if (cmd_buffer->device->info->verx10 >= 125 &&
+       cmd_buffer->device->info->verx10 < 200 &&
        image->planes[depth_plane].aux_usage == ISL_AUX_USAGE_HIZ_CCS &&
        hiz_op == ISL_AUX_OP_FULL_RESOLVE) {
       anv_add_pending_pipe_bits(cmd_buffer,

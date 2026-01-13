@@ -283,7 +283,8 @@ private:
          (const uint64_t *)((const uint8_t *)bo->map + (table_addr - bo->offset));
 
       if (level == 1) {
-         uint32_t n_entries = context.devinfo.verx10 == 125 ? 16 : 256;
+         uint32_t n_entries = (context.devinfo.verx10 >= 125 &&
+                               context.devinfo.verx10 < 200) ? 16 : 256;
          for (uint32_t i = 0; i < n_entries; i++) {
             uint64_t addr = entries[i] & 0xffffffffff00ull;
             ImGui::Text("entry%04u: addr=0x%012" PRIx64 " entry=0x%012" PRIx64
