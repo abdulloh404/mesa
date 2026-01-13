@@ -325,7 +325,7 @@ radv_meta_resolve_compute_image(struct radv_cmd_buffer *cmd_buffer, struct radv_
                               .pNext = &dst_iview_usage_info,
                               .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
                               .image = radv_image_to_handle(dst_image),
-                              .viewType = radv_meta_get_view_type(dst_image),
+                              .viewType = VK_IMAGE_VIEW_TYPE_2D,
                               .format = vk_format_no_srgb(dst_format),
                               .subresourceRange =
                                  {
@@ -425,7 +425,7 @@ radv_meta_resolve_depth_stencil_cs(struct radv_cmd_buffer *cmd_buffer, struct ra
                            .pNext = &dst_iview_usage_info,
                            .flags = VK_IMAGE_VIEW_CREATE_DRIVER_INTERNAL_BIT_MESA,
                            .image = radv_image_to_handle(dst_image),
-                           .viewType = radv_meta_get_view_type(dst_image),
+                           .viewType = VK_IMAGE_VIEW_TYPE_2D,
                            .format = dst_format,
                            .subresourceRange =
                               {
