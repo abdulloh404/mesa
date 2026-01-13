@@ -146,14 +146,16 @@ radv_meta_nir_build_fill_memory_shader(struct radv_device *dev, uint32_t bytes_p
 }
 
 nir_shader *
-radv_meta_nir_build_copy_memory_shader(struct radv_device *dev, uint32_t bytes_per_invocation)
+radv_meta_nir_build_copy_memory_shader(struct radv_device *dev, uint32_t bytes_per_invocation, uint32_t dst_stride)
 {
    assert(bytes_per_invocation == 1 || bytes_per_invocation == 16);
+   assert(util_is_power_of_two_nonzero(dst_stride));
 
    const uint32_t num_components = bytes_per_invocation == 1 ? 1 : 4;
    const uint32_t bit_size = bytes_per_invocation == 1 ? 8 : 32;
 
-   nir_builder b = radv_meta_nir_init_shader(dev, MESA_SHADER_COMPUTE, "meta_copy_memory_%dB", bytes_per_invocation);
+   nir_builder b = radv_meta_nir_init_shader(dev, MESA_SHADER_COMPUTE, "meta_copy_memory_%dB_stride%u",
+                                             bytes_per_invocation, dst_stride);
    b.shader->info.workgroup_size[0] = 64;
 
    nir_def *pconst = nir_load_push_constant(&b, 4, 32, nir_imm_int(&b, 0), .range = 16);
@@ -169,7 +171,25 @@ radv_meta_nir_build_copy_memory_shader(struct radv_device *dev, uint32_t bytes_p
 
    nir_def *data =
       nir_load_global(&b, num_components, bit_size, nir_iadd(&b, src_addr, offset), .align_mul = bit_size / 8);
-   nir_store_global(&b, data, nir_iadd(&b, dst_addr, offset), .align_mul = bit_size / 8);
+   if (dst_stride != 1) {
+      if (bit_size == 32) {
+         nir_def *elements[16] = {0};
+
+         for (uint32_t i = 0; i < num_components; ++i) {
+            nir_def *dw = nir_unpack_32_4x8(&b, nir_channel(&b, data, i));
+            for (uint32_t c = 0; c < 4; ++c)
+               elements[i * 4 + c] = nir_u2uN(&b, nir_channel(&b, dw, c), 8 * dst_stride);
+         }
+
+         data = nir_vec(&b, elements, 16);
+      } else if (bit_size == 8) {
+         data = nir_u2uN(&b, data, 8 * dst_stride);
+      }
+
+      offset = nir_imul_imm(&b, offset, dst_stride);
+   }
+
+   nir_store_global(&b, data, nir_iadd(&b, dst_addr, offset), .align_mul = dst_stride * bit_size / 8);
 
    return b.shader;
 }

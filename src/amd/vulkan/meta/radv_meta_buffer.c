@@ -86,7 +86,8 @@ struct copy_constants {
 
 struct radv_copy_memory_key {
    enum radv_meta_object_key_type type;
-   bool use_16B_copy;
+   uint8_t use_16B_copy : 1;
+   uint8_t dst_stride : 2;
 };
 
 static bool
@@ -97,15 +98,16 @@ radv_is_copy_memory_4B_aligned(uint64_t src_va, uint64_t dst_va, uint64_t size)
 
 static VkResult
 get_copy_memory_pipeline(struct radv_device *device, uint64_t src_va, uint64_t dst_va, uint64_t size,
-                         VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
+                         uint8_t dst_stride, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
-   const bool use_16B_copy = size >= 16 && radv_is_copy_memory_4B_aligned(src_va, dst_va, size);
+   const bool use_16B_copy = dst_stride == 1 && size >= 16 && radv_is_copy_memory_4B_aligned(src_va, dst_va, size);
    struct radv_copy_memory_key key;
    VkResult result;
 
    memset(&key, 0, sizeof(key));
    key.type = RADV_META_OBJECT_KEY_COPY_MEMORY;
    key.use_16B_copy = use_16B_copy;
+   key.dst_stride = dst_stride;
 
    const VkPushConstantRange pc_range = {
       .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
@@ -123,7 +125,7 @@ get_copy_memory_pipeline(struct radv_device *device, uint64_t src_va, uint64_t d
       return VK_SUCCESS;
    }
 
-   nir_shader *cs = radv_meta_nir_build_copy_memory_shader(device, use_16B_copy ? 16 : 1);
+   nir_shader *cs = radv_meta_nir_build_copy_memory_shader(device, use_16B_copy ? 16 : 1, dst_stride);
 
    const VkPipelineShaderStageCreateInfo stage_info = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,
@@ -198,17 +200,18 @@ radv_compute_fill_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t va, uint64
    radv_meta_restore(&saved_state, cmd_buffer);
 }
 
-static void
-radv_compute_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dst_va, uint64_t size)
+void
+radv_compute_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dst_va, uint64_t size,
+                         uint32_t dst_stride)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   const bool use_16B_copy = size >= 16 && radv_is_copy_memory_4B_aligned(src_va, dst_va, size);
+   const bool use_16B_copy = dst_stride == 1 && size >= 16 && radv_is_copy_memory_4B_aligned(src_va, dst_va, size);
    struct radv_meta_saved_state saved_state;
    VkPipelineLayout layout;
    VkPipeline pipeline;
    VkResult result;
 
-   result = get_copy_memory_pipeline(device, src_va, dst_va, size, &pipeline, &layout);
+   result = get_copy_memory_pipeline(device, src_va, dst_va, size, dst_stride, &pipeline, &layout);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
       return;
@@ -367,7 +370,7 @@ radv_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t d
    if (cmd_buffer->qf == RADV_QUEUE_TRANSFER) {
       radv_sdma_copy_memory(device, cmd_buffer->cs, src_va, dst_va, size);
    } else if (use_compute) {
-      radv_compute_copy_memory(cmd_buffer, src_va, dst_va, size);
+      radv_compute_copy_memory(cmd_buffer, src_va, dst_va, size, 1);
    } else if (size) {
       radv_cp_dma_copy_memory(cmd_buffer, src_va, dst_va, size);
    }
