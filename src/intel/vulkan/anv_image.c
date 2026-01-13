@@ -305,7 +305,7 @@ anv_image_choose_isl_surf_usage(struct anv_physical_device *device,
    switch (aspect) {
    case VK_IMAGE_ASPECT_DEPTH_BIT:
       isl_usage |= ISL_SURF_USAGE_DEPTH_BIT;
-      if (device->instance->drirc.debug.disable_hiz) {
+      if (device->drirc.debug.disable_hiz) {
          anv_perf_warn(VK_LOG_OBJS(&device->vk.base),
                        "Disabling aux: HiZ disabled via drirc");
          isl_usage |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
@@ -2079,7 +2079,7 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
       /* Workaround to disable XE2 CCS modifiers from drirc. */
       if (device->info->ver >= 20 &&
           image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
-          device->physical->instance->drirc.debug.disable_xe2_ccs_modifiers) {
+          device->physical->drirc.debug.disable_xe2_ccs_modifiers) {
          anv_perf_warn(VK_LOG_OBJS(&image->vk.base),
                        "Disabling aux: "
                        "drirc disable_xe2_drm_ccs_modifiers");

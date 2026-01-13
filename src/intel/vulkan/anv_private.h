@@ -1453,6 +1453,9 @@ enum anv_timestamp_capture_type {
 struct anv_physical_device {
     struct vk_physical_device                   vk;
 
+    struct driOptionCache                       dri_options;
+    struct driOptionCache                       available_dri_options;
+
     /* Link in anv_instance::physical_devices */
     struct list_head                            link;
 
@@ -1570,6 +1573,12 @@ struct anv_physical_device {
     bool                                        has_compression_control;
     /** Whether the device expose support for compression control */
     bool                                        expose_compression_control;
+
+    struct anv_drirc                            drirc;
+
+    struct hash_table_u64                      *shader_workarounds;
+
+    VkResult                                    drirc_status;
 
     struct {
       uint32_t                                  family_count;
@@ -1842,12 +1851,6 @@ static inline bool anv_needs_printf_buffer(void)
 
 struct anv_instance {
     struct vk_instance                          vk;
-
-    struct anv_drirc                            drirc;
-
-    struct hash_table_u64                      *shader_workarounds;
-
-    VkResult                                    drirc_status;
 };
 
 VkResult anv_init_wsi(struct anv_physical_device *physical_device);
