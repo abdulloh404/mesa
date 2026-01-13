@@ -660,6 +660,7 @@ struct OptConfData {
    } shaderHash;
    uint32_t shaderHashSize;
 
+   uint32_t deviceVersion;
    uint32_t engineVersion;
    uint32_t applicationVersion;
    uint32_t ignoringDevice;
@@ -721,11 +722,13 @@ parseDeviceAttr(struct OptConfData *data, const char **attr)
 {
    uint32_t i;
    const char *driver = NULL, *screen = NULL, *kernel = NULL, *device = NULL;
+   const char *versions = NULL;
    for (i = 0; attr[i]; i += 2) {
       if (!strcmp(attr[i], "driver")) driver = attr[i+1];
       else if (!strcmp(attr[i], "screen")) screen = attr[i+1];
       else if (!strcmp(attr[i], "kernel_driver")) kernel = attr[i+1];
       else if (!strcmp(attr[i], "device")) device = attr[i+1];
+      else if (!strcmp(attr[i], "device_versions")) versions = attr[i+1];
       else XML_WARNING("unknown device attribute: %s.", attr[i]);
    }
    if (driver && strcmp(driver, data->driverName))
@@ -743,6 +746,21 @@ parseDeviceAttr(struct OptConfData *data, const char **attr)
       else if (screenNum._int != data->screenNum)
          data->ignoringDevice = data->inDevice;
    }
+
+   if (versions) {
+      driOptionInfo version_range = {
+         .type = DRI_INT,
+      };
+      driOptionValue v = { ._int = data->deviceVersion };
+      if (parseRange(&version_range, versions)) {
+         if (!checkValue(&v, &version_range))
+            data->ignoringDevice = data->inDevice;
+      } else {
+         XML_WARNING("Failed to parse device_versions range=\"%s\".",
+                     versions);
+      }
+   }
+
 }
 
 /** \brief Parse attributes of an application element. */
@@ -1349,6 +1367,7 @@ driParseConfigFiles(driOptionCache *cache, const driOptionCache *info,
    userData.driverName = params->driverName;
    userData.kernelDriverName = params->kernelDriverName;
    userData.deviceName = params->deviceName;
+   userData.deviceVersion = params->deviceVersion;
    userData.applicationName = params->applicationName ? params->applicationName : "";
    userData.applicationVersion = params->applicationVersion;
    userData.engineName = params->engineName ? params->engineName : "";
