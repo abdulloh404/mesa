@@ -720,6 +720,12 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
                                              &wsi_device_entrypoints,
                                              false);
 
+#if PVR_BUILD_ARCH_ROGUE
+   vk_device_dispatch_table_from_entrypoints(&dispatch_table,
+                                             &pvr_rogue_nometa_device_entrypoints,
+                                             true);
+#endif
+
    result = vk_device_init(&device->vk,
                            &pdevice->vk,
                            &dispatch_table,
