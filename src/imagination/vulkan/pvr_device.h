@@ -19,6 +19,7 @@
 #include "vk_debug_utils.h"
 #include "vk_device.h"
 #include "vk_device_memory.h"
+#include "vk_meta.h"
 #include "vk_physical_device.h"
 
 #include "wsi_common.h"
@@ -58,6 +59,8 @@ struct pvr_device {
 
    struct pvr_winsys *ws;
    struct pvr_winsys_heaps heaps;
+
+   struct vk_meta_device meta;
 
    struct pvr_free_list *global_free_list;
 

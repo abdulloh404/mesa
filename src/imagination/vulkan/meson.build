@@ -93,6 +93,7 @@ common_per_arch_files += files(
   'pvr_arch_border.c',
   'pvr_arch_cmd_buffer.c',
   'pvr_arch_cmd_query.c',
+  'pvr_arch_cmd_meta.c',
   'pvr_arch_csb.c',
   'pvr_arch_descriptor_set.c',
   'pvr_arch_device.c',
