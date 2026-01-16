@@ -477,10 +477,11 @@ pan_cbuf_bytes_per_pixel(const struct pan_fb_info *fb)
       sum = MAX2(sum, 4 * fb->nr_samples);
    }
 
-   if (fb->pls_enabled) {
-      /* need at least 16 bytes per pixel for pixel local storage */
-      sum = MAX2(sum, 16);
-   }
+   /* PLS is allowed to overlap the render targets.  We just need to ensure
+    * that enough tile memory gets allocated and that the tile size is small
+    * enough that it fits.
+    */
+   sum = MAX2(sum, fb->pls_size);
 
    return sum;
 }
