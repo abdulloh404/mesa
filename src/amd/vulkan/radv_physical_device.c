@@ -649,7 +649,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
 #ifdef RADV_USE_WSI_PLATFORM
       .KHR_incremental_present = true,
 #endif
-      .KHR_index_type_uint8 = pdev->info.gfx_level >= GFX8,
+      .KHR_index_type_uint8 = true,
       .KHR_line_rasterization = true,
       .KHR_load_store_op_none = true,
       .KHR_maintenance1 = true,
@@ -783,7 +783,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .EXT_image_robustness = true,
       .EXT_image_sliced_view_of_3d = pdev->info.gfx_level >= GFX10,
       .EXT_image_view_min_lod = true,
-      .EXT_index_type_uint8 = pdev->info.gfx_level >= GFX8,
+      .EXT_index_type_uint8 = true,
       .EXT_inline_uniform_block = true,
       .EXT_legacy_vertex_attributes = !pdev->use_llvm,
       .EXT_line_rasterization = true,
@@ -1037,7 +1037,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
       .stippledSmoothLines = false,
       .vertexAttributeInstanceRateDivisor = true,
       .vertexAttributeInstanceRateZeroDivisor = true,
-      .indexTypeUint8 = pdev->info.gfx_level >= GFX8,
+      .indexTypeUint8 = true,
       .dynamicRenderingLocalRead = true,
       .maintenance5 = true,
       .maintenance6 = true,
@@ -1072,7 +1072,7 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
       .ycbcrImageArrays = true,
 
       /* VK_KHR_index_type_uint8 */
-      .indexTypeUint8 = pdev->info.gfx_level >= GFX8,
+      .indexTypeUint8 = true,
 
       /* VK_KHR_pipeline_executable_properties */
       .pipelineExecutableInfo = true,

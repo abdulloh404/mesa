@@ -5778,6 +5778,34 @@ radv_handle_zero_index_buffer_bug(struct radv_cmd_buffer *cmd_buffer, uint64_t *
 }
 
 static void
+radv_emit_emulated_index_buffer(struct radv_cmd_buffer *cmd_buffer)
+{
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const uint64_t index_count = cmd_buffer->state.max_index_count;
+   const uint32_t dst_stride = 2;
+   const uint64_t ibo_size_needed = index_count * dst_stride;
+   const uint64_t src_va = cmd_buffer->state.index_va;
+   const uint64_t emu_ibo_va = radv_buffer_get_va(device->emu_ibo_sparse);
+
+   /* Reuse pre-existing emulated IBO space. */
+   cmd_buffer->emu_ibo_size_needed = MAX2(cmd_buffer->emu_ibo_size_needed, ibo_size_needed);
+   /* Wait until previous draws using the emulated IBO are finished. */
+   cmd_buffer->state.flush_bits |= RADV_CMD_FLAG_VS_PARTIAL_FLUSH;
+
+   /* Copy the contents of the index buffer into the emulated IBO. */
+   for (uint64_t copied = 0; copied < index_count;) {
+      const uint64_t bytes = MIN2(UINT32_MAX, index_count - copied);
+      radv_compute_copy_memory(cmd_buffer, src_va + copied, emu_ibo_va + copied * dst_stride, bytes, dst_stride);
+      copied += bytes;
+   }
+
+   /* Before the draw, wait for the copy to finish. */
+   cmd_buffer->state.flush_bits |= RADV_CMD_FLAG_CS_PARTIAL_FLUSH | RADV_CMD_FLAG_INV_L2;
+
+   cmd_buffer->state.index_va = emu_ibo_va;
+}
+
+static void
 radv_emit_index_buffer(struct radv_cmd_buffer *cmd_buffer)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
@@ -7210,7 +7238,11 @@ radv_emit_draw_registers(struct radv_cmd_buffer *cmd_buffer, const struct radv_d
          radeon_set_uconfig_reg_idx(&pdev->info, R_03090C_VGT_INDEX_TYPE, 2, index_type);
       } else {
          radeon_emit(PKT3(PKT3_INDEX_TYPE, 0, 0));
-         radeon_emit(index_type);
+
+         if (pdev->info.gfx_level <= GFX7 && index_type == V_028A7C_VGT_INDEX_8)
+            radeon_emit(V_028A7C_VGT_INDEX_16);
+         else
+            radeon_emit(index_type);
       }
 
       radeon_end();
@@ -7876,20 +7908,25 @@ radv_CmdBindIndexBuffer2(VkCommandBuffer commandBuffer, VkBuffer buffer, VkDevic
    VK_FROM_HANDLE(radv_cmd_buffer, cmd_buffer, commandBuffer);
    VK_FROM_HANDLE(radv_buffer, index_buffer, buffer);
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
+   const uint32_t index_type = vk_to_index_type(indexType);
 
-   cmd_buffer->state.index_type = vk_to_index_type(indexType);
+   cmd_buffer->state.index_type = index_type;
 
    if (index_buffer) {
       cmd_buffer->state.index_va = vk_buffer_address(&index_buffer->vk, offset);
 
-      int index_size = radv_get_vgt_index_size(vk_to_index_type(indexType));
+      int index_size = radv_get_vgt_index_size(index_type);
       cmd_buffer->state.max_index_count = (vk_buffer_range(&index_buffer->vk, offset, size)) / index_size;
       radv_cs_add_buffer(device->ws, cs->b, index_buffer->bo);
    } else {
       cmd_buffer->state.index_va = 0;
       cmd_buffer->state.max_index_count = 0;
    }
+
+   if (pdev->info.gfx_level <= GFX7 && index_type == V_028A7C_VGT_INDEX_8)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY_EMULATED_INDEX_BUFFER;
 
    cmd_buffer->state.dirty |= RADV_CMD_DIRTY_INDEX_BUFFER;
 }
@@ -10761,7 +10798,9 @@ radv_emit_draw_packets_indexed(struct radv_cmd_buffer *cmd_buffer, const struct 
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_state *state = &cmd_buffer->state;
    struct radv_cmd_stream *cs = cmd_buffer->cs;
-   const int index_size = radv_get_vgt_index_size(state->index_type);
+   const int index_size = state->index_type == V_028A7C_VGT_INDEX_8 && pdev->info.gfx_level <= GFX7
+                             ? 2
+                             : radv_get_vgt_index_size(state->index_type);
    unsigned i = 0;
    const bool uses_drawid = state->uses_drawid;
    const bool can_eop = !uses_drawid && pdev->info.gfx_level >= GFX10 && pdev->info.gfx_level < GFX12;
@@ -12561,6 +12600,11 @@ radv_emit_all_graphics_states(struct radv_cmd_buffer *cmd_buffer, const struct r
    if (cmd_buffer->state.dirty & RADV_CMD_DIRTY_DB_SHADER_CONTROL) {
       radv_emit_db_shader_control(cmd_buffer);
       cmd_buffer->state.dirty &= ~RADV_CMD_DIRTY_DB_SHADER_CONTROL;
+   }
+
+   if (info->indexed && cmd_buffer->state.dirty & RADV_CMD_DIRTY_EMULATED_INDEX_BUFFER) {
+      radv_emit_emulated_index_buffer(cmd_buffer);
+      cmd_buffer->state.dirty &= ~RADV_CMD_DIRTY_EMULATED_INDEX_BUFFER;
    }
 
    if (info->indexed && info->indirect_va && cmd_buffer->state.dirty & RADV_CMD_DIRTY_INDEX_BUFFER) {

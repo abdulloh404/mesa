@@ -273,6 +273,9 @@ uint32_t radv_fill_image(struct radv_cmd_buffer *cmd_buffer, const struct radv_i
 void radv_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dst_va, uint64_t size,
                       enum radv_copy_flags src_copy_flags, enum radv_copy_flags dst_copy_flags);
 
+void radv_compute_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dst_va, uint64_t size,
+                              uint32_t dst_stride);
+
 void radv_cmd_buffer_clear_attachment(struct radv_cmd_buffer *cmd_buffer, const VkClearAttachment *attachment);
 
 void radv_cmd_buffer_clear_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRenderingInfo *render_info);

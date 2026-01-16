@@ -124,7 +124,8 @@ enum radv_cmd_dirty_bits {
    RADV_CMD_DIRTY_PS_EPILOG_SHADER = 1ull << 37,
    RADV_CMD_DIRTY_PS_EPILOG_STATE = 1ull << 38,
    RADV_CMD_DIRTY_FSR_SURFACE_STATE = 1ull << 39,
-   RADV_CMD_DIRTY_ALL = (1ull << 40) - 1,
+   RADV_CMD_DIRTY_EMULATED_INDEX_BUFFER = 1ull << 40,
+   RADV_CMD_DIRTY_ALL = (1ull << 41) - 1,
 
    RADV_CMD_DIRTY_SHADER_QUERY = RADV_CMD_DIRTY_NGG_STATE | RADV_CMD_DIRTY_TASK_STATE,
 };
@@ -501,6 +502,7 @@ struct radv_cmd_buffer {
    uint32_t compute_scratch_waves_wanted;
    uint32_t esgs_ring_size_needed;
    uint32_t gsvs_ring_size_needed;
+   uint64_t emu_ibo_size_needed;
    bool tess_rings_needed;
    bool task_rings_needed;
    bool mesh_scratch_ring_needed;

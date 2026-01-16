@@ -870,6 +870,7 @@ radv_update_preamble_cs(struct radv_queue_state *queue, struct radv_device *devi
    struct radeon_winsys_bo *compute_scratch_bo = queue->compute_scratch_bo;
    struct radeon_winsys_bo *esgs_ring_bo = queue->esgs_ring_bo;
    struct radeon_winsys_bo *gsvs_ring_bo = queue->gsvs_ring_bo;
+   struct radeon_winsys_bo *emu_ibo_storage = queue->emu_ibo_storage;
    struct radeon_winsys_bo *tess_rings_bo = queue->tess_rings_bo;
    struct radeon_winsys_bo *task_rings_bo = queue->task_rings_bo;
    struct radeon_winsys_bo *mesh_scratch_ring_bo = queue->mesh_scratch_ring_bo;
@@ -917,6 +918,14 @@ radv_update_preamble_cs(struct radv_queue_state *queue, struct radv_device *devi
       if (result != VK_SUCCESS)
          goto fail;
       radv_rmv_log_command_buffer_bo_create(device, gsvs_ring_bo, 0, 0, needs->gsvs_ring_size);
+   }
+
+   if (needs->emu_ibo_size > queue->ring_info.emu_ibo_size) {
+      result = radv_bo_create(device, NULL, needs->emu_ibo_size, 4096, RADEON_DOMAIN_VRAM, ring_bo_flags,
+                              RADV_BO_PRIORITY_SCRATCH, 0, true, &emu_ibo_storage);
+      if (result != VK_SUCCESS)
+         goto fail;
+      radv_rmv_log_command_buffer_bo_create(device, emu_ibo_storage, 0, 0, needs->emu_ibo_size);
    }
 
    if (!queue->ring_info.tess_rings && needs->tess_rings) {
@@ -1058,6 +1067,10 @@ radv_update_preamble_cs(struct radv_queue_state *queue, struct radv_device *devi
       case RADV_QUEUE_GENERAL:
          if (queue->uses_shadow_regs)
             radv_emit_shadow_regs_preamble(cs, device, queue);
+
+         if (queue->emu_ibo_storage)
+            radv_cs_add_buffer(ws, cs->b, device->emu_ibo_sparse);
+
          radv_init_graphics_state(cs, device);
 
          if (esgs_ring_bo || gsvs_ring_bo || tess_rings_bo || task_rings_bo) {
@@ -1161,6 +1174,23 @@ radv_update_preamble_cs(struct radv_queue_state *queue, struct radv_device *devi
       queue->gsvs_ring_bo = gsvs_ring_bo;
    }
 
+   if (emu_ibo_storage != queue->emu_ibo_storage) {
+      if (queue->emu_ibo_storage) {
+         result = ws->buffer_virtual_bind(ws, device->emu_ibo_sparse, 0, queue->emu_ibo_storage->size, NULL, 0);
+         if (result != VK_SUCCESS)
+            goto fail;
+
+         radv_rmv_log_command_buffer_bo_destroy(device, queue->emu_ibo_storage);
+         radv_bo_destroy(device, NULL, queue->emu_ibo_storage);
+      }
+
+      result = ws->buffer_virtual_bind(ws, device->emu_ibo_sparse, 0, emu_ibo_storage->size, emu_ibo_storage, 0);
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      queue->emu_ibo_storage = emu_ibo_storage;
+   }
+
    if (descriptor_bo != queue->descriptor_bo) {
       if (queue->descriptor_bo)
          radv_bo_destroy(device, NULL, queue->descriptor_bo);
@@ -1189,6 +1219,8 @@ fail:
       radv_bo_destroy(device, NULL, esgs_ring_bo);
    if (gsvs_ring_bo && gsvs_ring_bo != queue->gsvs_ring_bo)
       radv_bo_destroy(device, NULL, gsvs_ring_bo);
+   if (emu_ibo_storage && emu_ibo_storage != queue->emu_ibo_storage)
+      radv_bo_destroy(device, NULL, emu_ibo_storage);
    if (tess_rings_bo && tess_rings_bo != queue->tess_rings_bo)
       radv_bo_destroy(device, NULL, tess_rings_bo);
    if (task_rings_bo && task_rings_bo != queue->task_rings_bo)
@@ -1244,6 +1276,7 @@ radv_update_preambles(struct radv_queue_state *queue, struct radv_device *device
       needs.compute_scratch_waves = MAX2(needs.compute_scratch_waves, cmd_buffer->compute_scratch_waves_wanted);
       needs.esgs_ring_size = MAX2(needs.esgs_ring_size, cmd_buffer->esgs_ring_size_needed);
       needs.gsvs_ring_size = MAX2(needs.gsvs_ring_size, cmd_buffer->gsvs_ring_size_needed);
+      needs.emu_ibo_size = MAX2(needs.emu_ibo_size, cmd_buffer->emu_ibo_size_needed);
       needs.tess_rings |= cmd_buffer->tess_rings_needed;
       needs.task_rings |= cmd_buffer->task_rings_needed;
       needs.mesh_scratch_ring |= cmd_buffer->mesh_scratch_ring_needed;
@@ -1279,8 +1312,8 @@ radv_update_preambles(struct radv_queue_state *queue, struct radv_device *device
        queue->ring_info.compute_scratch_size_per_wave == needs.compute_scratch_size_per_wave &&
        queue->ring_info.compute_scratch_waves == needs.compute_scratch_waves &&
        queue->ring_info.esgs_ring_size == needs.esgs_ring_size &&
-       queue->ring_info.gsvs_ring_size == needs.gsvs_ring_size && queue->ring_info.tess_rings == needs.tess_rings &&
-       queue->ring_info.task_rings == needs.task_rings &&
+       queue->ring_info.gsvs_ring_size == needs.gsvs_ring_size && queue->ring_info.emu_ibo_size == needs.emu_ibo_size &&
+       queue->ring_info.tess_rings == needs.tess_rings && queue->ring_info.task_rings == needs.task_rings &&
        queue->ring_info.mesh_scratch_ring == needs.mesh_scratch_ring && queue->ring_info.ge_rings == needs.ge_rings &&
        queue->ring_info.gds == needs.gds && queue->ring_info.gds_oa == needs.gds_oa &&
        queue->ring_info.sample_positions == needs.sample_positions)
@@ -1991,6 +2024,10 @@ radv_queue_state_finish(struct radv_queue_state *queue, struct radv_device *devi
    if (queue->gsvs_ring_bo) {
       radv_rmv_log_command_buffer_bo_destroy(device, queue->gsvs_ring_bo);
       radv_bo_destroy(device, NULL, queue->gsvs_ring_bo);
+   }
+   if (queue->emu_ibo_storage) {
+      radv_rmv_log_command_buffer_bo_destroy(device, queue->emu_ibo_storage);
+      radv_bo_destroy(device, NULL, queue->emu_ibo_storage);
    }
    if (queue->tess_rings_bo) {
       radv_rmv_log_command_buffer_bo_destroy(device, queue->tess_rings_bo);

@@ -1089,6 +1089,9 @@ radv_destroy_device(struct radv_device *device, const VkAllocationCallbacks *pAl
       radv_bo_destroy(device, NULL, device->zero_bo);
    }
 
+   if (device->emu_ibo_sparse)
+      radv_bo_destroy(device, NULL, device->emu_ibo_sparse);
+
    if (device->gfx_init)
       radv_bo_destroy(device, NULL, device->gfx_init);
 
@@ -1411,6 +1414,17 @@ radv_CreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreateInfo *pCr
          goto fail;
 
       result = device->ws->buffer_make_resident(device->ws, device->zero_bo, true);
+      if (result != VK_SUCCESS)
+         goto fail;
+   }
+
+   if (pdev->info.gfx_level <= GFX7 && device->vk.enabled_features.indexTypeUint8) {
+      /* Create a sparse BO that can hold the largest possible 16-bit index buffer.
+       * We use this to emulate 8-bit index buffers on GFX6-7.
+       */
+      result = radv_bo_create(device, NULL, UINT32_MAX * 2ul, 4096, RADEON_DOMAIN_VRAM,
+                              RADEON_FLAG_NO_CPU_ACCESS | RADEON_FLAG_NO_INTERPROCESS_SHARING | RADEON_FLAG_VIRTUAL,
+                              RADV_BO_PRIORITY_VIRTUAL, 0, true, &device->emu_ibo_sparse);
       if (result != VK_SUCCESS)
          goto fail;
    }

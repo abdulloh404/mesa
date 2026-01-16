@@ -330,6 +330,8 @@ struct radv_device {
 
    simple_mtx_t blit_queue_mtx;
 
+   struct radeon_winsys_bo *emu_ibo_sparse;
+
    struct radv_address_binding_tracker *addr_binding_tracker;
 };
 
