@@ -290,6 +290,7 @@ get_device_extensions(const struct anv_physical_device *device,
        */
       .EXT_conservative_rasterization        = device->info.platform != INTEL_PLATFORM_SKL,
       .EXT_custom_border_color               = true,
+      .EXT_custom_resolve                    = true,
       .EXT_depth_bias_control                = true,
       .EXT_depth_clamp_control               = true,
       .EXT_depth_clamp_zero_one              = true,
@@ -1006,6 +1007,9 @@ get_features(const struct anv_physical_device *pdevice,
 
       /* VK_KHR_pipeline_binary */
       .pipelineBinaries = true,
+
+      /* VK_EXT_custom_resolve */
+      .customResolve = true,
    };
 
    /* The new DOOM and Wolfenstein games require depthBounds without
@@ -1175,11 +1179,13 @@ get_properties_1_2(const struct anv_physical_device *pdevice,
    p->supportedDepthResolveModes    = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT |
                                       VK_RESOLVE_MODE_AVERAGE_BIT |
                                       VK_RESOLVE_MODE_MIN_BIT |
-                                      VK_RESOLVE_MODE_MAX_BIT;
+                                      VK_RESOLVE_MODE_MAX_BIT |
+                                      VK_RESOLVE_MODE_CUSTOM_BIT_EXT;
    /* Average doesn't make sense for stencil so we don't support that */
    p->supportedStencilResolveModes  = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT |
                                       VK_RESOLVE_MODE_MIN_BIT |
-                                      VK_RESOLVE_MODE_MAX_BIT;
+                                      VK_RESOLVE_MODE_MAX_BIT |
+                                      VK_RESOLVE_MODE_CUSTOM_BIT_EXT;
    p->independentResolveNone  = true;
    p->independentResolve      = true;
 

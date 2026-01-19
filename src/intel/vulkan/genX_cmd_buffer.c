@@ -1522,6 +1522,8 @@ anv_cmd_buffer_reset_rendering(struct anv_cmd_buffer *cmd_buffer)
    gfx->depth_att = (struct anv_attachment) { };
    gfx->stencil_att = (struct anv_attachment) { };
    gfx->null_surface_state = ANV_STATE_NULL;
+
+   gfx->pre_resolved_depth_iview = NULL;
 }
 
 /**
@@ -3974,6 +3976,12 @@ genX(BeginCommandBuffer)(
          cmd_buffer->state.gfx.n_occlusion_queries = 1;
          cmd_buffer->state.gfx.dirty |= ANV_CMD_DIRTY_OCCLUSION_QUERY_ACTIVE;
       }
+
+      const VkRenderingAttachmentLocationInfoKHR *ral_info =
+         vk_find_struct_const(pBeginInfo->pInheritanceInfo->pNext,
+                              RENDERING_ATTACHMENT_LOCATION_INFO_KHR);
+      if (ral_info != NULL)
+         vk_cmd_set_rendering_attachment_locations(&cmd_buffer->vk, ral_info);
    }
 
    return VK_SUCCESS;
@@ -6297,7 +6305,7 @@ void genX(CmdBeginRendering)(
    const VkRenderingAttachmentInfo *s_att = pRenderingInfo->pStencilAttachment;
    if ((d_att != NULL && d_att->imageView != VK_NULL_HANDLE) ||
        (s_att != NULL && s_att->imageView != VK_NULL_HANDLE)) {
-      const struct anv_image_view *d_iview = NULL, *s_iview = NULL;
+      struct anv_image_view *d_iview = NULL, *s_iview = NULL;
       VkImageLayout depth_layout = VK_IMAGE_LAYOUT_UNDEFINED;
       VkImageLayout stencil_layout = VK_IMAGE_LAYOUT_UNDEFINED;
       VkImageLayout initial_depth_layout = VK_IMAGE_LAYOUT_UNDEFINED;
@@ -6581,6 +6589,79 @@ cmd_buffer_mark_attachment_written(struct anv_cmd_buffer *cmd_buffer,
 #endif
 }
 
+void genX(CmdBeginCustomResolveEXT)(
+    VkCommandBuffer                             commandBuffer,
+    const VkBeginCustomResolveInfoEXT*          pBeginCustomResolveInfo)
+{
+   ANV_FROM_HANDLE(anv_cmd_buffer, cmd_buffer, commandBuffer);
+   struct anv_cmd_graphics_state *gfx = &cmd_buffer->state.gfx;
+
+   STACK_ARRAY(VkRenderingAttachmentInfo, color_atts, gfx->color_att_count);
+   struct VkRenderingAttachmentInfo depth_att = {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+   };
+   struct VkRenderingAttachmentInfo stencil_att = {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+   };
+
+   for (uint32_t i = 0; i < gfx->color_att_count; i++) {
+      color_atts[i] = (VkRenderingAttachmentInfo){
+         .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+      };
+
+      if (gfx->color_att[i].resolve_mode != VK_RESOLVE_MODE_CUSTOM_BIT_EXT)
+         continue;
+
+      struct anv_image_view *iview = gfx->color_att[i].resolve_iview;
+
+      color_atts[i].imageView = anv_image_view_to_handle(iview);
+      color_atts[i].imageLayout = gfx->color_att[i].resolve_layout;
+   }
+
+   if (gfx->depth_att.resolve_mode == VK_RESOLVE_MODE_CUSTOM_BIT_EXT) {
+      struct anv_image_view *iview = gfx->depth_att.resolve_iview;
+
+      depth_att.imageView = anv_image_view_to_handle(iview);
+      depth_att.imageLayout = gfx->depth_att.resolve_layout;
+   }
+
+   if (gfx->stencil_att.resolve_mode == VK_RESOLVE_MODE_CUSTOM_BIT_EXT) {
+      struct anv_image_view *iview = gfx->stencil_att.resolve_iview;
+
+      stencil_att.imageView = anv_image_view_to_handle(iview);
+      stencil_att.imageLayout = gfx->stencil_att.resolve_layout;
+   }
+
+   VkRenderingInfo rendering_info = {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+      .flags = VK_RENDERING_RESUMING_BIT | VK_RENDERING_LOCAL_READ_CONCURRENT_ACCESS_CONTROL_BIT_KHR,
+      .renderArea = gfx->render_area,
+      .layerCount = gfx->layer_count,
+      .viewMask = gfx->view_mask,
+      .colorAttachmentCount = gfx->color_att_count,
+      .pColorAttachments = color_atts,
+      .pDepthAttachment = &depth_att,
+      .pStencilAttachment = &stencil_att,
+   };
+
+   const VkRenderingEndInfoKHR end_info = {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_END_INFO_KHR,
+   };
+
+   struct anv_image_view *pre_resolved_depth_iview =
+      gfx->depth_att.resolve_mode == VK_RESOLVE_MODE_CUSTOM_BIT_EXT ?
+      gfx->depth_att.iview : NULL;
+   VkImageLayout pre_resolved_depth_layout = gfx->depth_att.layout;
+
+   genX(CmdEndRendering2KHR)(anv_cmd_buffer_to_handle(cmd_buffer), &end_info);
+   genX(CmdBeginRendering)(anv_cmd_buffer_to_handle(cmd_buffer), &rendering_info);
+
+   gfx->pre_resolved_depth_iview = pre_resolved_depth_iview;
+   gfx->pre_resolved_depth_layout = pre_resolved_depth_layout;
+
+   STACK_ARRAY_FINISH(color_atts);
+}
+
 void genX(CmdEndRendering2KHR)(
    VkCommandBuffer                             commandBuffer,
    const VkRenderingEndInfoKHR*                pRenderingEndInfo)
@@ -6637,6 +6718,7 @@ void genX(CmdEndRendering2KHR)(
          gfx->stencil_att.resolve_mode != VK_RESOLVE_MODE_NONE;
 
       if (has_depth_resolve || has_stencil_resolve) {
+
          /* We are about to do some MSAA resolves.  We need to flush so that
           * the result of writes to the MSAA depth attachments show up in the
           * sampler when we blit to the single-sampled resolve target.
@@ -6683,50 +6765,91 @@ void genX(CmdEndRendering2KHR)(
       }
 #endif
 
-      for (uint32_t i = 0; i < gfx->color_att_count; i++) {
-         const struct anv_attachment *att = &gfx->color_att[i];
-         if (att->resolve_mode ==
-             VK_RESOLVE_MODE_EXTERNAL_FORMAT_DOWNSAMPLE_BIT_ANDROID)
-            anv_attachment_external_resolve(cmd_buffer, att);
-         else if (att->resolve_mode != VK_RESOLVE_MODE_NONE)
-            anv_attachment_msaa_resolve(cmd_buffer, att, att->layout,
-                                        VK_IMAGE_ASPECT_COLOR_BIT);
-      }
-
+      /* MSAA resolves sample from the source attachment. Transition the
+       * depth attachment first to get rid of any HiZ that we may not be
+       * able to handle.
+       */
+      struct anv_image_view *src_depth_iview = gfx->depth_att.iview;
       if (has_depth_resolve) {
-         const struct anv_image_view *src_iview = gfx->depth_att.iview;
-
-         /* MSAA resolves sample from the source attachment.  Transition the
-          * depth attachment first to get rid of any HiZ that we may not be
-          * able to handle.
-          */
-         transition_depth_buffer(cmd_buffer, src_iview->image, 0, 1,
-                                 src_iview->planes[0].isl.base_array_layer,
+         transition_depth_buffer(cmd_buffer,
+                                 src_depth_iview->image, 0, 1,
+                                 src_depth_iview->planes[0].isl.base_array_layer,
                                  layers,
                                  gfx->depth_att.layout,
+                                 gfx->depth_att.resolve_mode == VK_RESOLVE_MODE_CUSTOM_BIT_EXT ?
+                                 VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ :
                                  VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                 false /* will_full_fast_clear */);
-
-         anv_attachment_msaa_resolve(cmd_buffer, &gfx->depth_att,
-                                     VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                     VK_IMAGE_ASPECT_DEPTH_BIT);
-
-         /* Transition the source back to the original layout.  This seems a
-          * bit inefficient but, since HiZ resolves aren't destructive, going
-          * from less HiZ to more is generally a no-op.
-          */
-         transition_depth_buffer(cmd_buffer, src_iview->image, 0, 1,
-                                 src_iview->planes[0].isl.base_array_layer,
-                                 layers,
-                                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                                 gfx->depth_att.layout,
                                  false /* will_full_fast_clear */);
       }
 
-      if (has_stencil_resolve) {
-         anv_attachment_msaa_resolve(cmd_buffer, &gfx->stencil_att,
-                                     gfx->stencil_att.layout,
-                                     VK_IMAGE_ASPECT_STENCIL_BIT);
+      if (!(gfx->rendering_flags & VK_RENDERING_CUSTOM_RESOLVE_BIT_EXT)) {
+         if (has_color_resolve || has_depth_resolve || has_stencil_resolve ||
+             gfx->pre_resolved_depth_iview)
+            trace_intel_begin_render_pass_resolve(&cmd_buffer->trace);
+
+         for (uint32_t i = 0; i < gfx->color_att_count; i++) {
+            const struct anv_attachment *att = &gfx->color_att[i];
+
+            if (att->resolve_mode ==
+                VK_RESOLVE_MODE_EXTERNAL_FORMAT_DOWNSAMPLE_BIT_ANDROID)
+               anv_attachment_external_resolve(cmd_buffer, att);
+            else if (att->resolve_mode != VK_RESOLVE_MODE_NONE)
+               anv_attachment_msaa_resolve(cmd_buffer, att, att->layout,
+                                           VK_IMAGE_ASPECT_COLOR_BIT);
+         }
+
+         if (has_depth_resolve) {
+            assert(gfx->pre_resolved_depth_iview == NULL);
+            anv_attachment_msaa_resolve(cmd_buffer, &gfx->depth_att,
+                                        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                        VK_IMAGE_ASPECT_DEPTH_BIT);
+         }
+
+         if (has_stencil_resolve) {
+            anv_attachment_msaa_resolve(cmd_buffer, &gfx->stencil_att,
+                                        gfx->stencil_att.layout,
+                                        VK_IMAGE_ASPECT_STENCIL_BIT);
+         }
+
+         if (has_depth_resolve) {
+            /* Transition the source back to the original layout. This seems a
+             * bit inefficient but, since HiZ resolves aren't destructive,
+             * going from less HiZ to more is generally a no-op.
+             */
+            transition_depth_buffer(cmd_buffer, src_depth_iview->image, 0, 1,
+                                    src_depth_iview->planes[0].isl.base_array_layer,
+                                    layers,
+                                    VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                    gfx->depth_att.layout,
+                                    false /* will_full_fast_clear */);
+         }
+
+         /* When ending a rendering in a sequence like this :
+          *    vkCmdBeginRendering()
+          *    ...
+          *    vkCmdBeginCustomResolveEXT()
+          *    vkCmdEndRendering()
+          *
+          * We might have put the MSAA depth image into
+          * VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ layout. Transition the image
+          * back to the original layout.
+          */
+         if (gfx->pre_resolved_depth_iview) {
+            transition_depth_buffer(cmd_buffer,
+                                    gfx->pre_resolved_depth_iview->image, 0, 1,
+                                    gfx->pre_resolved_depth_iview->planes[0].isl.base_array_layer,
+                                    layers,
+                                    VK_IMAGE_LAYOUT_RENDERING_LOCAL_READ,
+                                    gfx->pre_resolved_depth_layout,
+                                    false /* will_full_fast_clear */);
+         }
+
+         if (has_color_resolve || has_depth_resolve || has_stencil_resolve ||
+             gfx->pre_resolved_depth_iview) {
+            trace_intel_end_render_pass_resolve(
+               &cmd_buffer->trace,
+            (uintptr_t)(vk_command_buffer_to_handle(&cmd_buffer->vk)));
+         }
       }
    }
 

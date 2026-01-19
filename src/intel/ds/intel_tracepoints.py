@@ -139,6 +139,9 @@ def define_tracepoints(args):
                           Arg(type='uint8_t', var='att_count', c_format='%hhu'),
                           Arg(type='uint8_t', var='msaa', c_format='%hhu'),])
 
+    begin_end_tp('render_pass_resolve',
+                 tp_args=[Arg(type='uint64_t', var='command_buffer_handle', c_format='%" PRIu64 "',  perfetto_field=True),])
+
     # Blorp operations, Anv & Iris
     begin_end_tp('blorp',
                  tp_args=[Arg(type='enum blorp_op', var='op', c_format='%s', to_prim_type='blorp_op_to_name({})'),
