@@ -177,6 +177,9 @@ struct pvr_device {
 
       pdsc_program *draw_indexed_indirect[4];
       struct pvr_pds_upload draw_indexed_indirect_code[4];
+
+      pdsc_program *kick_usc;
+      struct pvr_pds_upload kick_usc_code;
    } pdsc_precomp_programs;
 
    struct pvr_border_color_table *border_color_table;

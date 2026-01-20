@@ -9,6 +9,7 @@
 #include <vulkan/vulkan_core.h>
 
 #include "hwdef/rogue_hw_utils.h"
+#include "pvr_csb.h"
 #include "pvr_bo.h"
 #include "pvr_csb.h"
 #include "pvr_csb_enum_helpers.h"
@@ -33,6 +34,7 @@
 #include "pdsc/pdsc.h"
 #include "pdsc/pdsc_isa_pack.h"
 #include "pdsc/programs/pdsc_pixel_event.h"
+#include "pdsc/programs/pdsc_kick_usc.h"
 
 struct pvr_spm_scratch_buffer {
    uint32_t ref_count;
@@ -91,6 +93,7 @@ VkResult pvr_arch_device_init_spm_load_state(struct pvr_device *device)
    struct pvr_suballoc_bo *usc_bo;
    uint8_t *mem_ptr;
    VkResult result;
+   pdsc_program *kick_usc = device->pdsc_precomp_programs.kick_usc;
 
    /* TODO: We don't need to upload all the programs since the set contains
     * programs for devices with 8 output regs as well. We can save some memory
@@ -159,7 +162,6 @@ VkResult pvr_arch_device_init_spm_load_state(struct pvr_device *device)
          /* DMA for clear colors and tile buffer address parts. */
          .num_texture_dma_kicks = 1,
       };
-      struct pvr_pds_kickusc_program pds_kick_program = { 0 };
 
       /* TODO: This looks a bit odd and isn't consistent with other code where
        * we're getting the size of the PDS program. Can we improve this?
@@ -180,14 +182,12 @@ VkResult pvr_arch_device_init_spm_load_state(struct pvr_device *device)
       pds_allocation_size +=
          ALIGN_POT(PVR_DW_TO_BYTES(pds_texture_program.code_size), 16);
 
-      pvr_pds_set_sizes_pixel_shader(&pds_kick_program);
-
       pds_kick_aligned_offsets[u] = pds_allocation_size;
-      /* FIXME: Figure out the define for alignment of 16. */
       pds_allocation_size +=
-         ALIGN_POT(PVR_DW_TO_BYTES(pds_kick_program.code_size +
-                                   pds_kick_program.data_size),
-                   16);
+         ALIGN_POT(pdsc_program_linked_size(
+                      kick_usc,
+                      ROGUE_TA_STATE_PDS_SHADERBASE_ADDR_CODE_OFFSET),
+                   ROGUE_TA_STATE_PDS_SHADERBASE_ADDR_ALIGNMENT);
    }
 
    /* FIXME: Figure out the define for alignment of 16. */
@@ -226,10 +226,20 @@ VkResult pvr_arch_device_init_spm_load_state(struct pvr_device *device)
                              : ROGUE_PDSINST_DOUTU_SAMPLE_RATE_INSTANCE,
                           false);
 
-      /* Generated both code and data. */
-      pvr_pds_generate_pixel_shader_program(
-         &pds_kick_program,
-         (uint32_t *)(mem_ptr + pds_kick_aligned_offsets[u]));
+      struct pdsc_doutu_src0 doutu = {
+         .exe_off = usc_program_dev_addr.addr,
+         .temps = shader_data->common.temps,
+         .sample_rate = shader_data->fs.uses.sample_shading
+                           ? PDSC_DOUTU_SAMPLE_RATE_FULL
+                           : PDSC_DOUTU_SAMPLE_RATE_INSTANCE,
+      };
+
+      void *patch_addr = pdsc_program_write_linked(
+         kick_usc,
+         mem_ptr + pds_kick_aligned_offsets[u],
+         ROGUE_TA_STATE_PDS_SHADERBASE_ADDR_CODE_OFFSET);
+
+      pdsc_patch_kick_usc(kick_usc, &doutu, patch_addr);
 
       device->spm_load_state.load_program[u].pds_pixel_program_offset =
          PVR_DEV_ADDR_OFFSET(pds_bo->dev_addr, pds_kick_aligned_offsets[u]);
