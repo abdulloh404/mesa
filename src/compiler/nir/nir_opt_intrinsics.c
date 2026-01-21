@@ -776,6 +776,8 @@ opt_intrinsics_intrin(nir_builder *b, nir_intrinsic_instr *intrin)
       progress |= try_opt_atomic_to_load(b, intrin);
       return progress;
    case nir_intrinsic_ballot:
+   case nir_intrinsic_partition_feq_ext:
+   case nir_intrinsic_partition_ieq_ext:
       return try_opt_ballot(intrin);
    default:
       return false;
