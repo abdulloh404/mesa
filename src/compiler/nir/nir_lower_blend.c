@@ -507,7 +507,22 @@ nir_lower_blend_instr(nir_builder *b, nir_intrinsic_instr *store, void *data)
    /* Grab the input color.  We always want 4 channels during blend.  Dead
     * code will clean up any channels we don't need.
     */
-   nir_def *src = nir_pad_vector(b, store->src[0].ssa, 4);
+   uint32_t component = nir_intrinsic_component(store);
+   nir_def *src = store->src[0].ssa;
+   if (src->num_components != 4) {
+      nir_scalar components[4];
+      nir_scalar undef = nir_get_scalar(nir_undef(b, 1, src->bit_size), 0);
+      uint32_t i = 0;
+      assert(component + src->num_components <= 4 && "store_output has more than 4 components");
+      for (; i < component; i++)
+         components[i] = undef;
+      for (uint32_t j = 0u; j < src->num_components; j++, i++)
+         components[i] = nir_get_scalar(src, j);
+      for (; i < 4; i++)
+         components[i] = undef;
+
+      src = nir_vec_scalars(b, components, 4);
+   }
 
    assert(nir_src_as_uint(store->src[1]) == 0 && "store_output invariant");
 
@@ -558,8 +573,9 @@ nir_lower_blend_instr(nir_builder *b, nir_intrinsic_instr *store, void *data)
 
    /* Grow or shrink the store destination as needed */
    store->num_components = num_components;
-   nir_intrinsic_set_write_mask(store, nir_intrinsic_write_mask(store) &
+   nir_intrinsic_set_write_mask(store, (nir_intrinsic_write_mask(store) << component) &
                                           nir_component_mask(num_components));
+   nir_intrinsic_set_component(store, 0u);
 
    /* Write out the final color instead of the input */
    nir_src_rewrite(&store->src[0], blended);
