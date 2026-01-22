@@ -16,6 +16,8 @@
 #include "util/u_debug.h"
 
 bool drm_shim_driver_prefers_first_render_node = true;
+bool drm_shim_driver_prefers_first_display_node = true;
+bool drm_shim_enable_display_node = true;
 
 
 #define DEFAULT_DEVICE_BVNC PVR_BVNC_PACK(36, 53, 104, 796)
@@ -562,6 +564,14 @@ void drm_shim_driver_init(void)
                           "/sys/dev/char/%d:%d/device/uevent",
                           DRM_MAJOR,
                           render_node_minor);
+
+   drm_shim_override_file("DRIVER=display\n"
+                          "OF_FULLNAME=/soc/dis\n"
+                          "OF_COMPATIBLE_0=pvr-shim,dis\n"
+                          "OF_COMPATIBLE_N=1\n",
+                          "/sys/dev/char/%d:%d/device/uevent",
+                          DRM_MAJOR,
+                          display_node_minor);
 
    atexit(drm_shim_driver_fini);
 }
