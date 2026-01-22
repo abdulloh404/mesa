@@ -454,6 +454,11 @@ static ioctl_fn_t driver_ioctls[] = {
    [PVR_IOC_NR(SUBMIT_JOBS)] = pvr_ioctl_noop,
 };
 
+static ioctl_fn_t override_core_ioctls[] = {
+   [_IOC_NR(DRM_IOCTL_AUTH_MAGIC)] = pvr_ioctl_noop,
+   [_IOC_NR(DRM_IOCTL_SET_CLIENT_CAP)] = pvr_ioctl_noop,
+};
+
 static unsigned count_elems(const char *str, const char *delims)
 {
    if (!str || !strlen(str))
@@ -550,6 +555,8 @@ void drm_shim_driver_init(void)
    shim_device.driver_name = "powervr";
    shim_device.driver_ioctls = driver_ioctls;
    shim_device.driver_ioctl_count = ARRAY_SIZE(driver_ioctls);
+   shim_device.override_core_ioctls = override_core_ioctls;
+   shim_device.override_core_ioctl_count = ARRAY_SIZE(override_core_ioctls);
 
    shim_device.version_major = 1;
    shim_device.version_minor = 0;
