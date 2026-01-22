@@ -814,6 +814,11 @@ fn compile_nir_prepare_for_variants(
     // has to run before adding internal kernel arguments
     nir.extract_constant_initializers();
 
+    // Lower byte-offset accesses to system values (e.g., SYCL accessing
+    // GlobalInvocationId components via pointer arithmetic). Must run before
+    // nir_lower_system_values which removes the system value variables.
+    nir_pass!(nir, nir_lower_sysval_to_mem);
+
     // needed to convert variables to load intrinsics
     nir_pass!(nir, nir_lower_system_values);
 
