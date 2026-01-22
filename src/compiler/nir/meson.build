@@ -225,6 +225,7 @@ else
   'nir_lower_ssbo.c',
   'nir_lower_subgroups.c',
   'nir_lower_system_values.c',
+  'nir_lower_sysval_to_mem.c',
   'nir_lower_task_shader.c',
   'nir_lower_terminate_to_demote.c',
   'nir_lower_tess_coord_z.c',

@@ -332,8 +332,17 @@ validate_deref_instr(nir_deref_instr *instr, validate_state *state)
       if (parent) {
          /* Casts can change the mode but it can't change completely.  The new
           * mode must have some bits in common with the old.
+          *
+          * Exception: In OpenCL kernels with generic address space support,
+          * system variables (like GlobalInvocationId) can be cast to generic
+          * pointer modes. The parent mode is system_value but the cast goes
+          * to a generic mode.
           */
-         validate_assert(state, instr->modes & parent->modes);
+         bool modes_overlap = instr->modes & parent->modes;
+         bool system_to_generic =
+            (parent->modes == nir_var_system_value) &&
+            (instr->modes & nir_var_mem_generic);
+         validate_assert(state, modes_overlap || system_to_generic);
       } else {
          /* If our parent isn't a deref, just assert the mode is there */
          validate_assert(state, instr->modes != 0);
