@@ -195,6 +195,12 @@ struct nak_shader_info {
          uint8_t _pad[9];
       } ts;
 
+      struct {
+         bool passthrough_enable;
+
+         uint8_t _pad[11];
+      } gs;
+
       /* Used to initialize the union for other stages */
       uint8_t _pad[12];
    };

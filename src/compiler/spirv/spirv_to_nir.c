@@ -104,6 +104,7 @@ static const struct spirv_capabilities implemented_capabilities = {
    .GenericPointer = true,
    .Geometry = true,
    .GeometryPointSize = true,
+   .GeometryShaderPassthroughNV = true,
    .GeometryStreams = true,
    .GroupNonUniform = true,
    .GroupNonUniformArithmetic = true,

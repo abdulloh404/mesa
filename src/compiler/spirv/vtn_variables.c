@@ -1561,6 +1561,12 @@ apply_var_decoration(struct vtn_builder *b,
                   "NodeMaxPayloadsAMDX decoration only allowed in compute shaders");
       break;
 
+   case SpvDecorationPassthroughNV:
+      vtn_fail_if(b->shader->info.stage != MESA_SHADER_GEOMETRY,
+                  "PassthroughNV decoration only allowed in Geometry shaders");
+      var_data->passthrough_nv = true;
+      break;
+
    default:
       vtn_fail_with_decoration("Unhandled decoration", dec->decoration);
    }

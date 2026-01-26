@@ -115,6 +115,15 @@ nir_vk_is_not_xfb_output(nir_variable *var, void *data)
    }
 }
 
+static bool
+is_not_xfb_output_or_passthrough(nir_variable *var, void *data)
+{
+   if (var->data.mode == nir_var_shader_in && var->data.passthrough_nv)
+      return false;
+
+   return nir_vk_is_not_xfb_output(var, data);
+}
+
 nir_shader *
 vk_spirv_to_nir(struct vk_device *device,
                 const uint32_t *spirv_data, size_t spirv_size_B,
@@ -184,7 +193,7 @@ vk_spirv_to_nir(struct vk_device *device,
    NIR_PASS(_, nir, nir_split_per_member_structs);
 
    nir_remove_dead_variables_options dead_vars_opts = {
-      .can_remove_var = nir_vk_is_not_xfb_output,
+      .can_remove_var = is_not_xfb_output_or_passthrough,
    };
    NIR_PASS(_, nir, nir_remove_dead_variables,
               nir_var_shader_in | nir_var_shader_out | nir_var_system_value |

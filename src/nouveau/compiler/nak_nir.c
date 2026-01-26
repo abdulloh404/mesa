@@ -331,6 +331,9 @@ nak_preprocess_nir(nir_shader *nir, const struct nak_compiler *nak)
 
    nir_validate_ssa_dominance(nir, "before nak_preprocess_nir");
 
+   if (nir->info.stage == MESA_SHADER_GEOMETRY)
+      NIR_PASS(_, nir, nir_lower_passthrough_gs);
+
    OPT(nir, nir_lower_io_vars_to_temporaries,
        nir_shader_get_entrypoint(nir),
        nir_var_shader_out);
