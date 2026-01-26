@@ -2,4 +2,4 @@
 
 arch=ppc64el
 
-. .gitlab-ci/container/cross_build.sh
+. .gitlab-ci/container/debian/cross_build.sh

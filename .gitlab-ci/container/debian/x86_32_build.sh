@@ -2,4 +2,4 @@
 
 arch=i386
 
-. .gitlab-ci/container/cross_build.sh
+. .gitlab-ci/container/debian/cross_build.sh

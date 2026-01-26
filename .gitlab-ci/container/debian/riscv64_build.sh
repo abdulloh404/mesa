@@ -17,4 +17,4 @@ apt-get -y install "${EPHEMERAL[@]}"
 
 apt-get purge -y "${EPHEMERAL[@]}"
 
-. .gitlab-ci/container/cross_build.sh
+. .gitlab-ci/container/debian/cross_build.sh
