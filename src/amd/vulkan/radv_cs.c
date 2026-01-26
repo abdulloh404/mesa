@@ -452,6 +452,7 @@ radv_init_cmd_stream(const struct radv_device *device, struct radv_cmd_stream *c
 
    cs->buffered_sh_regs.num = 0;
    cs->hw_ip = ip_type;
+   cs->independent = true;
 
    ac_init_tracked_regs(&cs->tracked_regs, &pdev->info, false);
 }
@@ -474,6 +475,8 @@ radv_create_cmd_stream(const struct radv_device *device, const enum amd_ip_type 
       free(cs);
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
    }
+
+   memset(&cs->link, 0, sizeof(struct list_head));
 
    *cs_out = cs;
    return VK_SUCCESS;

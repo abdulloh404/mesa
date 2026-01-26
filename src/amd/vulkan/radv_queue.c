@@ -17,6 +17,7 @@
 #include "radv_device_memory.h"
 #include "radv_image.h"
 #include "radv_rmv.h"
+#include "vk_common_entrypoints.h"
 #include "vk_semaphore.h"
 #include "vk_sync.h"
 
@@ -1861,6 +1862,136 @@ fail:
    return result;
 }
 
+static inline VkResult
+radv_queue_get_multi_submit_sync(struct radv_queue *queue, enum amd_ip_type hw_ip, struct vk_sync **sync)
+{
+   VkResult result = VK_SUCCESS;
+
+   if (!queue->multi_submit.ip_sems[hw_ip]) {
+      struct vk_device *dev = &radv_queue_device(queue)->vk;
+      VkSemaphore sem;
+      const VkSemaphoreTypeCreateInfo sem_type = {
+         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_TYPE_CREATE_INFO,
+         .semaphoreType = VK_SEMAPHORE_TYPE_TIMELINE,
+      };
+      const VkSemaphoreCreateInfo sem_create = {
+         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+         .pNext = &sem_type,
+      };
+      result = vk_common_CreateSemaphore(vk_device_to_handle(dev), &sem_create, &dev->alloc, &sem);
+
+      if (result != VK_SUCCESS)
+         goto fail;
+
+      queue->multi_submit.ip_sems[hw_ip] = vk_semaphore_from_handle(sem);
+   }
+
+   *sync = vk_semaphore_get_active_sync(queue->multi_submit.ip_sems[hw_ip]);
+fail:
+   return result;
+}
+
+static VkResult
+radv_queue_submit_multi_empty(struct radv_queue *queue, struct vk_queue_submit *submission)
+{
+   struct vk_queue_submit new_submission = *submission;
+   unsigned wait_cnt = 0;
+   struct vk_sync_wait *new_waits = NULL;
+
+   /* Need to sync the empty submission to all previously submitted jobs. */
+   for (unsigned i = 0; i < AMD_NUM_IP_TYPES; ++i) {
+      if (queue->multi_submit.ip_sems[i])
+         wait_cnt++;
+   }
+
+   new_waits = malloc(sizeof(struct vk_sync_wait) * (submission->wait_count + wait_cnt));
+   if (!new_waits)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   memcpy(new_waits, submission->waits, sizeof(struct vk_sync_wait) * submission->wait_count);
+
+   new_submission.waits = new_waits;
+
+   for (unsigned i = 0; i < AMD_NUM_IP_TYPES; ++i) {
+      if (queue->multi_submit.ip_sems[i]) {
+         new_submission.waits[new_submission.wait_count].sync =
+            vk_semaphore_get_active_sync(queue->multi_submit.ip_sems[i]);
+         new_submission.waits[new_submission.wait_count].wait_value = queue->multi_submit.ip_points[i];
+         new_submission.wait_count++;
+      }
+   }
+
+   VkResult result = radv_queue_submit_empty(queue, &new_submission);
+   free(new_waits);
+   return result;
+}
+
+static VkResult
+radv_queue_submit_multi_normal(struct radv_queue *queue, struct vk_queue_submit *submission)
+{
+   struct vk_queue_submit new_submission = *submission;
+   struct vk_sync_wait internal_wait;
+   struct vk_sync_signal *internal_signal = NULL;
+   struct vk_sync_signal *new_signals = malloc(sizeof(struct vk_sync_signal) * (submission->signal_count + 1));
+   VkResult result = VK_SUCCESS;
+
+   if (!new_signals)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   memcpy(new_signals, submission->signals, sizeof(struct vk_sync_signal) * submission->signal_count);
+   internal_signal = &new_signals[submission->signal_count];
+
+   /* Submit each CS to the appropriate engine and sync between them. */
+   for (uint32_t i = 0; i < submission->command_buffer_count; ++i) {
+      struct radv_cmd_buffer *cmd_buffer = (struct radv_cmd_buffer *)submission->command_buffers[i];
+      enum amd_ip_type last_ip = AMD_NUM_IP_TYPES;
+
+      new_submission.command_buffer_count = 1;
+      new_submission.command_buffers = &submission->command_buffers[i];
+
+      /* All but the last submission will signal internally */
+      new_submission.signal_count = 1;
+      new_submission.signals = internal_signal;
+
+      list_for_each_entry (struct radv_cmd_stream, cs, &cmd_buffer->cs_list, link) {
+         cmd_buffer->cs = cs;
+
+         /* The first CS or independent CS need to wait on user */
+         if (last_ip == AMD_NUM_IP_TYPES || cs->independent) {
+            new_submission.wait_count = submission->wait_count;
+            new_submission.waits = submission->waits;
+         } else {
+            result = radv_queue_get_multi_submit_sync(queue, last_ip, &internal_wait.sync);
+            if (result != VK_SUCCESS)
+               goto fail;
+            internal_wait.wait_value = queue->multi_submit.ip_points[last_ip];
+
+            new_submission.wait_count = 1;
+            new_submission.waits = &internal_wait;
+         }
+
+         result = radv_queue_get_multi_submit_sync(queue, cs->hw_ip, &internal_signal->sync);
+         if (result != VK_SUCCESS)
+            goto fail;
+         internal_signal->signal_value = ++queue->multi_submit.ip_points[cs->hw_ip];
+
+         /* Last submission needs to signal user and internal */
+         if (i == submission->command_buffer_count - 1 && cs->link.next == &cmd_buffer->cs_list) {
+            new_submission.signal_count = submission->signal_count + 1;
+            new_submission.signals = new_signals;
+         }
+         last_ip = cs->hw_ip;
+
+         result = radv_queue_submit_normal(queue, &new_submission);
+         if (result != VK_SUCCESS)
+            goto fail;
+      }
+   }
+
+fail:
+   free(new_signals);
+
+   return result;
+}
+
 static VkResult
 radv_queue_submit(struct vk_queue *vqueue, struct vk_queue_submit *submission)
 {
@@ -1874,10 +2005,16 @@ radv_queue_submit(struct vk_queue *vqueue, struct vk_queue_submit *submission)
    if (!submission->command_buffer_count && !submission->wait_count && !submission->signal_count)
       return VK_SUCCESS;
 
-   if (!submission->command_buffer_count) {
-      result = radv_queue_submit_empty(queue, submission);
+   if (!queue->uses_multi_submit) {
+      if (!submission->command_buffer_count)
+         result = radv_queue_submit_empty(queue, submission);
+      else
+         result = radv_queue_submit_normal(queue, submission);
    } else {
-      result = radv_queue_submit_normal(queue, submission);
+      if (!submission->command_buffer_count)
+         result = radv_queue_submit_multi_empty(queue, submission);
+      else
+         result = radv_queue_submit_multi_normal(queue, submission);
    }
 
 fail:
@@ -2039,6 +2176,13 @@ radv_queue_finish(struct radv_queue *queue)
    if (queue->gang_sem_bo)
       radv_bo_destroy(device, &queue->vk.base, queue->gang_sem_bo);
 
+   for (unsigned i = 0; i < AMD_NUM_IP_TYPES; ++i) {
+      struct vk_device *dev = &radv_queue_device(queue)->vk;
+      if (queue->multi_submit.ip_sems[i])
+         vk_common_DestroySemaphore(vk_device_to_handle(dev), vk_semaphore_to_handle(queue->multi_submit.ip_sems[i]),
+                                    &dev->alloc);
+   }
+
    radv_queue_state_finish(&queue->state, device);
    vk_queue_finish(&queue->vk);
 }
@@ -2068,4 +2212,14 @@ radv_queue_family_to_ring(const struct radv_physical_device *pdev, enum radv_que
    default:
       UNREACHABLE("Unknown queue family");
    }
+}
+
+bool
+radv_queue_family_needs_multi_submit(const struct radv_physical_device *dev, enum radv_queue_family f)
+{
+   /* Multi-submit requires timeline syncobjs */
+   if (!dev->info.has_timeline_syncobj)
+      return false;
+
+   return false;
 }

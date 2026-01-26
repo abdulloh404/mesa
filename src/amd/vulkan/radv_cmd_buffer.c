@@ -1170,8 +1170,14 @@ radv_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
          radv_bo_destroy(device, &cmd_buffer->vk.base, cmd_buffer->upload.upload_bo);
       }
 
-      if (cmd_buffer->cs)
+      if (cmd_buffer->uses_multi_submit) {
+         list_for_each_entry_safe (struct radv_cmd_stream, cs, &cmd_buffer->cs_list, link) {
+            list_del(&cs->link);
+            radv_destroy_cmd_stream(device, cs);
+         }
+      } else
          radv_destroy_cmd_stream(device, cmd_buffer->cs);
+
       if (cmd_buffer->gang.cs)
          radv_destroy_cmd_stream(device, cmd_buffer->gang.cs);
 
@@ -1225,6 +1231,13 @@ radv_create_cmd_buffer(struct vk_command_pool *pool, VkCommandBufferLevel level,
          return vk_error(device, VK_ERROR_OUT_OF_DEVICE_MEMORY);
       }
 
+      cmd_buffer->uses_multi_submit = radv_queue_family_needs_multi_submit(pdev, cmd_buffer->qf);
+
+      if (cmd_buffer->uses_multi_submit) {
+         list_inithead(&cmd_buffer->cs_list);
+         list_addtail(&cmd_buffer->cs->link, &cmd_buffer->cs_list);
+      }
+
       for (unsigned i = 0; i < MAX_BIND_POINTS; i++)
          vk_object_base_init(&device->vk, &cmd_buffer->descriptors[i].push_set.set.base, VK_OBJECT_TYPE_DESCRIPTOR_SET);
 
@@ -1255,9 +1268,19 @@ radv_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer, UNUSED VkCommandB
    if (cmd_buffer->qf == RADV_QUEUE_SPARSE)
       return;
 
-   radv_reset_cmd_stream(device, cs);
-   if (cmd_buffer->gang.cs)
-      radv_reset_cmd_stream(device, cmd_buffer->gang.cs);
+   if (cmd_buffer->uses_multi_submit) {
+      list_for_each_entry_safe (struct radv_cmd_stream, ncs, &cmd_buffer->cs_list, link) {
+         radv_reset_cmd_stream(device, ncs);
+      }
+
+      assert(list_length(&cmd_buffer->cs_list));
+      cs = cmd_buffer->cs = list_entry(cmd_buffer->cs_list.next, struct radv_cmd_stream, link);
+   } else {
+      radv_reset_cmd_stream(device, cs);
+
+      if (cmd_buffer->gang.cs)
+         radv_reset_cmd_stream(device, cmd_buffer->gang.cs);
+   }
 
    list_for_each_entry_safe (struct radv_cmd_buffer_upload, up, &cmd_buffer->upload.list, list) {
       radv_rmv_log_command_buffer_bo_destroy(device, up->upload_bo);
@@ -1772,6 +1795,56 @@ radv_set_descriptor_set(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoint 
 
    descriptors_state->valid |= (1u << idx); /* active descriptors */
    descriptors_state->dirty |= (1u << idx);
+}
+
+bool
+radv_cmd_buffer_check_queue(struct radv_cmd_buffer *cmd_buffer, enum radv_queue_family qf, bool is_independent)
+{
+   VkResult result;
+   struct radv_device *dev = radv_cmd_buffer_device(cmd_buffer);
+   struct radv_physical_device *pdev = radv_device_physical(dev);
+   enum amd_ip_type hw_ip = radv_queue_family_to_ring(pdev, qf);
+
+   if (hw_ip == cmd_buffer->cs->hw_ip)
+      return true;
+
+   assert(cmd_buffer->uses_multi_submit);
+
+   struct radv_cmd_stream *cs;
+   /* Get next cs if it exists. */
+   struct radv_cmd_stream *ncs = cmd_buffer->cs->link.next != &cmd_buffer->cs_list
+                                    ? list_entry(cmd_buffer->cs->link.next, struct radv_cmd_stream, link)
+                                    : NULL;
+   if (ncs && ncs->hw_ip == hw_ip) {
+      /* If the next cs is the correct IP, reuse it */
+      cs = ncs;
+   } else {
+      result = radv_create_cmd_stream(dev, hw_ip, false, &cs);
+      if (result != VK_SUCCESS)
+         return false;
+
+      if (ncs) {
+         list_replace(&ncs->link, &cs->link);
+         radv_destroy_cmd_stream(dev, ncs);
+      } else {
+         list_addtail(&cs->link, &cmd_buffer->cs_list);
+      }
+   }
+
+   if (cmd_buffer->cs->b->cdw != 0) {
+      /* If current cs has commands, finalize it before moving on. */
+      result = radv_finalize_cmd_stream(dev, cmd_buffer->cs);
+      if (result != VK_SUCCESS)
+         return false;
+   } else {
+      list_del(&cmd_buffer->cs->link);
+      radv_destroy_cmd_stream(dev, cmd_buffer->cs);
+   }
+
+   cs->independent = is_independent;
+   cmd_buffer->cs = cs;
+
+   return true;
 }
 
 static void
