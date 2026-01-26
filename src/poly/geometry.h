@@ -503,41 +503,64 @@ poly_decomposed_prims_for_vertices_with_tess(enum mesa_prim prim, int vertices,
 }
 
 #ifdef __OPENCL_VERSION__
+
+#define POLY_DECL_PREFIX_SUM_SCRATCH(__scratch, __wg_size, __sg_size)          \
+   local uint __scratch[__wg_size / __sg_size];
+
 /*
  * Returns (work_group_scan_inclusive_add(x), work_group_sum(x)). Implemented
  * manually with subgroup ops and local memory since Mesa doesn't do those
  * lowerings yet.
+ *
+ * Requires that workgroup size is a multiple of subgroup size.
  */
 static inline uint2
 poly_work_group_scan_inclusive_add(uint x, local uint *scratch)
 {
-   uint sg_id = get_sub_group_id();
+   const uint sg_size = get_sub_group_size();
+   const uint num_sg = get_num_sub_groups();
+   const uint sg_id = get_sub_group_id();
+   const uint sg_local_id = get_sub_group_local_id();
 
    /* Partial prefix sum of the subgroup */
    uint sg = sub_group_scan_inclusive_add(x);
 
-   /* Reduction (sum) for the subgroup */
-   uint sg_sum = sub_group_broadcast(sg, 31);
+   if (num_sg == 1) {
+      uint reduction = sub_group_broadcast(sg, sg_size - 1);
+      return (uint2)(sg, reduction);
+   }
 
    /* Write out all the subgroups sums */
    barrier(CLK_LOCAL_MEM_FENCE);
-   scratch[sg_id] = sg_sum;
+   if (sg_local_id == sg_size - 1)
+      scratch[sg_id] = sg;
    barrier(CLK_LOCAL_MEM_FENCE);
 
-   /* Read all the subgroup sums. Thread T in subgroup G reads the sum of all
-    * threads in subgroup T.
-    */
-   uint other_sum = scratch[get_sub_group_local_id()];
+   uint reduction = 0;
+   uint prefix;
+   /* Work in blocks of sg_size subgroups (sg_size^2 threads) */
+   for (uint32_t i = 0; i < num_sg; i += sg_size) {
+      uint src_sg_id = i + sg_local_id;
+      /* Read all the subgroup sums. Thread T in subgroup G reads the sum of
+       * all threads in subgroup T.
+       */
+      uint other_sum = src_sg_id < num_sg ? scratch[src_sg_id] : 0;
 
-   /* Exclusive sum the subgroup sums to get the total before the current group,
-    * which can be added to the total for the current group.
-    */
-   uint other_sums = sub_group_scan_exclusive_add(other_sum);
-   uint base = sub_group_broadcast(other_sums, sg_id);
-   uint prefix = base + sg;
+      /* Exclusive sum the subgroup sums to get the total before the current
+       * group, which can be added to the total for the current group.
+       */
+      uint other_sums = sub_group_scan_exclusive_add(other_sum);
 
-   /* Reduce the workgroup using the prefix sum we already did */
-   uint reduction = sub_group_broadcast(other_sums + other_sum, 31);
+      if (i == (sg_id / sg_size) * sg_size) {
+         uint base = (i > 0 ? sub_group_broadcast(reduction, sg_size - 1) : 0) +
+                     sub_group_broadcast(other_sums, sg_id - i);
+         prefix = base + sg;
+      }
+
+      /* Reduce the workgroup using the prefix sum we already did */
+      reduction += other_sums + other_sum;
+   }
+   reduction = sub_group_broadcast(reduction, sg_size - 1);
 
    return (uint2)(prefix, reduction);
 }
