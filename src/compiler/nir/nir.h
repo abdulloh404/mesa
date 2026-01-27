@@ -687,6 +687,14 @@ typedef struct nir_variable {
       unsigned aliased_shared_memory : 1;
 
       /**
+       * Whether the input block that this variable represent is
+       * passed through a shader stage unmodified.
+       *
+       * See SPV_NV_geometry_shader_passthrough for details.
+       */
+      unsigned passthrough_nv : 1;
+
+      /**
        * Layout qualifier for gl_FragDepth. See nir_depth_layout.
        *
        * This is not equal to ``ir_depth_layout_none`` if and only if this
@@ -5687,6 +5695,7 @@ nir_shader *nir_create_passthrough_gs(const nir_shader_compiler_options *options
                                       bool force_line_strip_out,
                                       bool passthrough_prim_id);
 
+bool nir_lower_passthrough_gs(nir_shader *shader);
 bool nir_lower_fragcolor(nir_shader *shader, unsigned max_cbufs);
 bool nir_lower_fragcoord_wtrans(nir_shader *shader);
 bool nir_opt_frag_coord_to_pixel_coord(nir_shader *shader);

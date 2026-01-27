@@ -1120,6 +1120,15 @@ nir_shader_gather_info(nir_shader *shader, nir_function_impl *entrypoint)
       }
    }
 
+   if (shader->info.stage == MESA_SHADER_GEOMETRY) {
+      nir_foreach_shader_in_variable(var, shader) {
+         if (var->data.passthrough_nv) {
+            shader->info.gs.uses_passthrough_nv = true;
+            break;
+         }
+      }
+   }
+
    shader->info.ray_queries = 0;
    nir_foreach_variable_in_shader(var, shader) {
       if (!var->data.ray_query)

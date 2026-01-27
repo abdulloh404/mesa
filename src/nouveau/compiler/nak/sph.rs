@@ -553,13 +553,19 @@ pub fn encode_header(
             sph.set_does_interlock(stage.does_interlock);
         }
         ShaderStageInfo::Geometry(stage) => {
-            sph.set_gs_passthrough_enable(stage.passthrough_enable);
+            /* In case of passthrough, the hardware expects max_output_vertex_count to be 1 */
+            if stage.passthrough_enable {
+                sph.set_gs_passthrough_enable(true);
+                sph.set_max_output_vertex_count(1);
+            } else {
+                sph.set_max_output_vertex_count(stage.max_output_vertex_count);
+            }
+
             sph.set_stream_out_mask(stage.stream_out_mask);
             sph.set_threads_per_input_primitive(
                 stage.threads_per_input_primitive,
             );
             sph.set_output_topology(stage.output_topology);
-            sph.set_max_output_vertex_count(stage.max_output_vertex_count);
         }
         ShaderStageInfo::TessellationInit(stage) => {
             sph.set_per_patch_attribute_count(stage.per_patch_attribute_count);

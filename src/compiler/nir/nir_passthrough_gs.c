@@ -295,3 +295,96 @@ nir_create_passthrough_gs(const nir_shader_compiler_options *options,
 
    return nir;
 }
+
+static bool
+should_lower_passthrough_gs(nir_shader *nir)
+{
+   nir_function_impl *entrypoint = nir_shader_get_entrypoint(nir);
+   nir_shader_gather_info(nir, entrypoint);
+
+   if (!nir->info.gs.uses_passthrough_nv)
+      return false;
+
+   if (nir->info.gs.uses_end_primitive || nir->info.gs.active_stream_mask != 0 ||
+       nir->info.writes_memory || nir->info.has_transform_feedback_varyings ||
+       nir->info.gs.invocations != 1 || nir->info.gs.vertices_in != nir->info.gs.vertices_out)
+      return true;
+
+   if (BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_INVOCATION_ID) ||
+       BITSET_TEST(nir->info.system_values_read, SYSTEM_VALUE_PRIMITIVE_ID))
+      return true;
+
+   nir_foreach_block(block, entrypoint) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_intrinsic)
+            continue;
+
+         nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+
+         if (intr->intrinsic == nir_intrinsic_emit_vertex)
+            return true;
+      }
+   }
+
+   return false;
+}
+
+bool
+nir_lower_passthrough_gs(nir_shader *nir)
+{
+   if (nir->info.stage != MESA_SHADER_GEOMETRY)
+      return false;
+
+   if (!should_lower_passthrough_gs(nir))
+      return false;
+
+   nir_variable *in_vars[VARYING_SLOT_MAX * 4];
+   nir_variable *out_vars[VARYING_SLOT_MAX * 4];
+   unsigned num_inputs = 0, num_outputs = 0;
+   nir_foreach_shader_in_variable_safe(var, nir) {
+      if (!var->data.passthrough_nv)
+         continue;
+
+      in_vars[num_inputs++] = var;
+      var->data.passthrough_nv = false;
+
+      nir_variable *out = nir_variable_clone(var, nir);
+
+      char name[100];
+      if (var->name) {
+         snprintf(name, sizeof(name), "out_%s", var->name);
+         nir_variable_set_name(nir, out, name);
+      }
+
+      out->data.mode = nir_var_shader_out;
+      out->type = glsl_get_array_element(var->type);
+      nir_shader_add_variable(nir, out);
+      out_vars[num_outputs++] = out;
+   }
+
+   if (num_inputs == 0)
+      return false;
+
+   nir_function_impl *entrypoint = nir_shader_get_entrypoint(nir);
+   nir_builder b = nir_builder_at(nir_before_impl(entrypoint));
+
+   for (unsigned i = 0; i < nir->info.gs.vertices_out; i++) {
+      for (unsigned j = 0; j < num_inputs; ++j) {
+         nir_deref_instr *value = nir_build_deref_var(&b, in_vars[j]);
+         if (in_vars[j]->data.location != VARYING_SLOT_PRIMITIVE_ID)
+            value = nir_build_deref_array(&b, value, nir_imm_int(&b, i));
+
+         copy_vars(&b, nir_build_deref_var(&b, out_vars[j]), value);
+      }
+
+      nir_emit_vertex(&b, 0);
+   }
+
+   nir_end_primitive(&b, 0);
+
+   nir_progress(true, entrypoint, nir_metadata_none);
+   nir->info.gs.uses_passthrough_nv = false;
+
+   nir_shader_gather_info(nir, entrypoint);
+   return true;
+}

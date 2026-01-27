@@ -914,9 +914,10 @@ print_var_decl(nir_variable *var, print_state *state)
    const char *const per_primitive = (var->data.per_primitive) ? "per_primitive " : "";
    const char *const ray_query = (var->data.ray_query) ? "ray_query " : "";
    const char *const fb_fetch = var->data.fb_fetch_output ? "fb_fetch_output " : "";
-   fprintf(fp, "%s%s%s%s%s%s%s%s%s%s %s ",
+   const char *const passthrough_nv = var->data.passthrough_nv ? "passthrough_nv " : "";
+   fprintf(fp, "%s%s%s%s%s%s%s%s%s%s%s %s ",
            bindless, cent, samp, patch, inv, per_view, per_primitive,
-           ray_query, fb_fetch,
+           ray_query, fb_fetch, passthrough_nv,
            get_variable_mode_str(var->data.mode, false),
            glsl_interp_mode_name(var->data.interpolation));
 
@@ -2865,6 +2866,7 @@ print_shader_info(const struct shader_info *info, FILE *fp)
       fprintf(fp, "invocations: %u\n", info->gs.invocations);
       fprintf(fp, "vertices_in: %u\n", info->gs.vertices_in);
       print_nz_bool(fp, "uses_end_primitive", info->gs.uses_end_primitive);
+      print_nz_bool(fp, "uses_passthrough_nv", info->gs.uses_passthrough_nv);
       fprintf(fp, "active_stream_mask: 0x%02x\n", info->gs.active_stream_mask);
       break;
 

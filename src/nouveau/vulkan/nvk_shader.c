@@ -31,6 +31,7 @@
 #include "clc597.h"
 #include "nv_push_cl9097.h"
 #include "nv_push_clb197.h"
+#include "nv_push_clc197.h"
 #include "nv_push_clc397.h"
 #include "nv_push_clc797.h"
 
@@ -634,6 +635,9 @@ nvk_max_shader_push_dw(const struct nvk_physical_device *pdev,
    if (stage == MESA_SHADER_TESS_EVAL)
       max_dw_count += 2;
 
+   if (stage == MESA_SHADER_GEOMETRY && pdev->info.cls_eng3d >= PASCAL_B)
+      max_dw_count += 2;
+
    if (stage == MESA_SHADER_FRAGMENT)
       max_dw_count += 13;
 
@@ -692,6 +696,13 @@ nvk_shader_fill_push(struct nvk_device *dev,
       P_INLINE_DATA(p, nvk_mme_tess_params(shader->info.ts.domain,
                                            shader->info.ts.spacing,
                                            shader->info.ts.prims));
+   }
+
+   /* On Pascal B and later, we need to specify if GS passthrough is enabled */
+   if (shader->info.stage == MESA_SHADER_GEOMETRY &&
+       pdev->info.cls_eng3d >= PASCAL_B) {
+      max_dw_count += 2;
+      P_IMMD(p, NVC197, SET_GS_MODE, shader->info.gs.passthrough_enable);
    }
 
    if (shader->info.stage == MESA_SHADER_FRAGMENT) {
