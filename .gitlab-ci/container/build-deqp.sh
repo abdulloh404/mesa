@@ -52,6 +52,7 @@ vk_cts_commits_to_backport=(
 
 # shellcheck disable=SC2034
 vk_cts_patch_files=(
+  build-deqp-vk_untyped-pointers-fix.patch
 )
 
 # shellcheck disable=SC2034
