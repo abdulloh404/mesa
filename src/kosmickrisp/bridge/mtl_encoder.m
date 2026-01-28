@@ -10,6 +10,10 @@
 #include <Metal/MTLComputeCommandEncoder.h>
 #include <Metal/MTLRenderCommandEncoder.h>
 
+@protocol MTLRenderCommandEncoderPrivate <MTLRenderCommandEncoder>
+- (void)setPrimitiveRestartEnabled:(BOOL)enabled;
+@end
+
 /* Common encoder utils */
 void
 mtl_end_encoding(void *encoder)
@@ -372,6 +376,16 @@ mtl_set_depth_clip_mode(mtl_render_encoder *encoder,
    @autoreleasepool {
       id<MTLRenderCommandEncoder> enc = (id<MTLRenderCommandEncoder>)encoder;
       [enc setDepthClipMode:(MTLDepthClipMode)mode];
+   }
+}
+
+void
+mtl_set_primitive_restart_enabled(mtl_render_encoder *encoder, bool enabled)
+{
+   @autoreleasepool {
+      id<MTLRenderCommandEncoderPrivate> enc =
+         (id<MTLRenderCommandEncoderPrivate>)encoder;
+      [enc setPrimitiveRestartEnabled:enabled];
    }
 }
 

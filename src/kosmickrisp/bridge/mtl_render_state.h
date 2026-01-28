@@ -61,6 +61,9 @@ void mtl_render_pass_attachment_descriptor_set_clear_depth(
 void mtl_render_pass_attachment_descriptor_set_clear_stencil(
    mtl_render_pass_attachment_descriptor *descriptor, uint32_t stencil);
 
+void mtl_render_pass_descriptor_set_opengl_mode(
+   mtl_render_pass_descriptor *descriptor, bool enabled);
+
 void mtl_render_pass_descriptor_set_render_target_array_length(
    mtl_render_pass_descriptor *descriptor, uint32_t length);
 

@@ -101,6 +101,7 @@ enum mtl_primitive_type {
    MTL_PRIMITIVE_TYPE_LINE_STRIP = 2,
    MTL_PRIMITIVE_TYPE_TRIANGLE = 3,
    MTL_PRIMITIVE_TYPE_TRIANGLE_STRIP = 4,
+   MTL_PRIMITIVE_TYPE_TRIANGLE_FAN = 6,
 };
 
 enum mtl_primitive_topology_class {

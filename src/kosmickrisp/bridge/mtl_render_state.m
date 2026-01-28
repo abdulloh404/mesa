@@ -18,6 +18,10 @@
 #include <Metal/MTLRenderPipeline.h>
 #include <Metal/MTLDepthStencil.h>
 
+@protocol MTLRenderPassDescriptorPrivate
+@property (nonatomic) BOOL openGLModeEnabled;
+@end
+
 /* Render pass descriptor */
 mtl_render_pass_descriptor *
 mtl_new_render_pass_descriptor(void)
@@ -138,6 +142,17 @@ mtl_render_pass_attachment_descriptor_set_clear_stencil(mtl_render_pass_attachme
    @autoreleasepool {
       MTLRenderPassStencilAttachmentDescriptor *desc = (MTLRenderPassStencilAttachmentDescriptor *)descriptor;
       desc.clearStencil = stencil;
+   }
+}
+
+void
+mtl_render_pass_descriptor_set_opengl_mode(mtl_render_pass_descriptor *descriptor,
+                                           bool enabled)
+{
+   @autoreleasepool {
+      id<MTLRenderPassDescriptorPrivate> desc =
+         (id<MTLRenderPassDescriptorPrivate>)descriptor;
+      desc.openGLModeEnabled = enabled;
    }
 }
 

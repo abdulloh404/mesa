@@ -9,6 +9,7 @@
 
 #include "mtl_types.h"
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Common encoder utils */
@@ -98,6 +99,9 @@ void mtl_set_depth_bias(mtl_render_encoder *encoder, float depth_bias,
 
 void mtl_set_depth_clip_mode(mtl_render_encoder *encoder,
                              enum mtl_depth_clip_mode mode);
+
+void mtl_set_primitive_restart_enabled(mtl_render_encoder *encoder,
+                                       bool enabled);
 
 void mtl_set_vertex_amplification_count(mtl_render_encoder *encoder,
                                         uint32_t *layer_ids, uint32_t id_count);
