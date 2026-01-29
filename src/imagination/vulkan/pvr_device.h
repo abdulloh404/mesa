@@ -148,6 +148,9 @@ struct pvr_device {
       pdsc_program *set_view_index;
       struct pvr_pds_upload set_view_index_code;
       struct pvr_pds_upload set_view_index_data[PVR_MAX_MULTIVIEW];
+
+      pdsc_program *compute_shader;
+      struct pvr_pds_upload compute_shader_code;
    } pdsc_precomp_programs;
 
    struct pvr_border_color_table *border_color_table;
