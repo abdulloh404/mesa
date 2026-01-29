@@ -24,6 +24,7 @@
 
 #include "util/mesa-blake3.h"
 
+#include "pdsc/pdsc.h"
 #include "pvr_bo.h"
 #include "pvr_common.h"
 #include "pvr_macros.h"
@@ -93,10 +94,6 @@ struct pvr_device {
       struct pvr_suballoc_bo *usc;
    } nop_program;
 
-   struct pvr_pds_view_index_init_program
-      view_index_init_info[PVR_MAX_MULTIVIEW];
-   struct pvr_pds_upload view_index_init_programs[PVR_MAX_MULTIVIEW];
-
    /* Issue Data Fence, Wait for Data Fence state. */
    struct {
       uint32_t usc_shareds;
@@ -146,6 +143,12 @@ struct pvr_device {
       struct pvr_bo *zero_bo;
       struct pvr_bo *null_bo;
    } null_state;
+
+   struct {
+      pdsc_program *set_view_index;
+      struct pvr_pds_upload set_view_index_code;
+      struct pvr_pds_upload set_view_index_data[PVR_MAX_MULTIVIEW];
+   } pdsc_precomp_programs;
 
    struct pvr_border_color_table *border_color_table;
 

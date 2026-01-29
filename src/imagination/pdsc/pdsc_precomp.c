@@ -28,13 +28,17 @@ struct pdsc_precomp_info {
    enum pdsc_feature feature_variants;
 };
 
+#include "programs/pdsc_set_view_index.h"
+
 #define PRECOMP(_name, _feature_variants)    \
    {                                         \
       .name = #_name,                        \
       .fn = pdsc_##_name##_gen,              \
       .feature_variants = _feature_variants, \
    }
-static const struct pdsc_precomp_info pdsc_precomp_infos[] = {};
+static const struct pdsc_precomp_info pdsc_precomp_infos[] = {
+   PRECOMP(set_view_index, 0),
+};
 #undef PRECOMP
 
 static void pdsc_precomp_print_header(FILE *fp, const char *filename, bool hdr)
