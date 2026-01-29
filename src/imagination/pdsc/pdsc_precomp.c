@@ -28,6 +28,7 @@ struct pdsc_precomp_info {
    enum pdsc_feature feature_variants;
 };
 
+#include "programs/pdsc_compute.h"
 #include "programs/pdsc_set_view_index.h"
 
 #define PRECOMP(_name, _feature_variants)    \
@@ -38,6 +39,7 @@ struct pdsc_precomp_info {
    }
 static const struct pdsc_precomp_info pdsc_precomp_infos[] = {
    PRECOMP(set_view_index, 0),
+   PRECOMP(compute_shader, 0),
 };
 #undef PRECOMP
 
