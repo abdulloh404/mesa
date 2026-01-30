@@ -38,6 +38,7 @@ struct panvk_shader_desc_state {
       uint32_t size;
    } driver_set;
    uint64_t res_table;
+   void *res_table_cpu;
 #endif
 };
 
