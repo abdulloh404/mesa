@@ -41,6 +41,8 @@ extern "C" {
 /* Driver limits */
 #define PAN_MAX_CONST_BUFFERS 16
 
+#define PAN_MAX_PLS_SIZE 16
+
 /* TODO: Mali hardware can texture up to 64k textures, but the
  * Gallium interface limits us to 32k at the moment
  * Also dEQP-GLES31.functional.fbo.no_attachments.maximums.all crashes with

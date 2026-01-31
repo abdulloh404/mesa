@@ -723,8 +723,9 @@ panfrost_init_screen_caps(struct panfrost_screen *screen)
       dev->kmod.dev->props.timestamp_device_coherent;
 
    /* pixel_local_storage is initially for valhall and bifrost only */
-   caps->shader_pixel_local_storage_fast_size =
-      caps->shader_pixel_local_storage_size = (dev->arch >= 6) ? 16 : 0;
+   const unsigned pls_size = (dev->arch >= 6) ? PAN_MAX_PLS_SIZE : 0;
+   caps->shader_pixel_local_storage_fast_size = pls_size;
+   caps->shader_pixel_local_storage_size = pls_size;
 
    caps->vs_instanceid = true;
    caps->texture_multisample = true;
