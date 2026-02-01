@@ -970,6 +970,7 @@ lima_gp_vertex_format_out(enum lima_varying_type type)
    case LIMA_VARYING_TYPE_VEC4_UNORM8:
    default:
       assert(0);
+      return 0;
    }
 }
 
