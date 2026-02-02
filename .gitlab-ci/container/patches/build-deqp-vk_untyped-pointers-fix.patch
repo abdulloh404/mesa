@@ -1,0 +1,243 @@
+From f64493043fd40e041ef0310daee56dee6792b552 Mon Sep 17 00:00:00 2001
+From: Mateusz Bahyrycz <mateusz.bahyrycz@cognizant.com>
+Date: Fri, 5 Dec 2025 10:58:22 +0100
+Subject: [PATCH] Fix issues in untyped pointers cooperative matrix tests
+
+Cooperative martix operands are now dynamically uniform within the scope. Proper check support for type punning tests. Adds tests to the tree that were accidentally omitted.
+
+VK-GL-CTS public issue: 546
+VK-GL-CTS public issue: 553
+
+Affects:
+dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.*
+
+Components: Vulkan
+
+Change-Id: Ia23d3f9cfd33e240ccb4ec906e9fb70d53608386
+---
+ .../vk-main-2024-03-01/spirv-assembly.txt     | 66 +++++++++++++++++++
+ .../vktSpvAsmUntypedPointersTests.cpp         | 30 ++++-----
+ .../main/vk-default/spirv-assembly.txt        | 66 +++++++++++++++++++
+ 3 files changed, 146 insertions(+), 16 deletions(-)
+
+diff --git a/android/cts/main/vk-main-2024-03-01/spirv-assembly.txt b/android/cts/main/vk-main-2024-03-01/spirv-assembly.txt
+index a38d44b60..bd413046e 100644
+--- a/android/cts/main/vk-main-2024-03-01/spirv-assembly.txt
++++ b/android/cts/main/vk-main-2024-03-01/spirv-assembly.txt
+@@ -7552,6 +7552,72 @@ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.load.b.row_major.uint32
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.load.b.row_major.uint64
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.load.b.row_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.uint8
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.type_punning.load.a.col_major.float16_to_int16
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.type_punning.load.a.col_major.float16_to_uint16
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.type_punning.load.a.col_major.float32_to_int32
+diff --git a/external/vulkancts/modules/vulkan/spirv_assembly/vktSpvAsmUntypedPointersTests.cpp b/external/vulkancts/modules/vulkan/spirv_assembly/vktSpvAsmUntypedPointersTests.cpp
+index 95b7e4605..dc4b235c4 100644
+--- a/external/vulkancts/modules/vulkan/spirv_assembly/vktSpvAsmUntypedPointersTests.cpp
++++ b/external/vulkancts/modules/vulkan/spirv_assembly/vktSpvAsmUntypedPointersTests.cpp
+@@ -6810,13 +6810,10 @@ std::string createShaderMain(COOPERATIVE_MATRIX_TEST_CASE testCase)
+     }
+     case CooperativeMatrixTestCases::MIXED_LOAD:
+     {
+-        main += std::string("%id_loc = OpAccessChain %uint32_input_ptr %id %c_uint32_0\n"
+-                            "%x      = OpLoad        %uint32           %id_loc\n"
+-
+-                            "%input_loc  = OpUntypedAccessChainKHR %storage_buffer_untyped_ptr"
+-                            "              %input_buffer           %input_data_untyped_var %c_uint32_0 %x\n"
++        main += std::string("%input_loc  = OpUntypedAccessChainKHR %storage_buffer_untyped_ptr"
++                            "              %input_buffer           %input_data_untyped_var %c_uint32_0 %c_uint32_0\n"
+                             "%output_loc = OpAccessChain           %${baseType}_storage_buffer_ptr"
+-                            "              %output_data_var        %c_uint32_0 %x\n"
++                            "              %output_data_var        %c_uint32_0 %c_uint32_0\n"
+ 
+                             "%loaded_matrix = OpCooperativeMatrixLoadKHR  %${baseType}_matrix %input_loc"
+                             "                 %c_matrix_layout            %stride             None\n"
+@@ -6826,13 +6823,10 @@ std::string createShaderMain(COOPERATIVE_MATRIX_TEST_CASE testCase)
+     }
+     case CooperativeMatrixTestCases::MIXED_STORE:
+     {
+-        main += std::string("%id_loc = OpAccessChain %uint32_input_ptr %id %c_uint32_0\n"
+-                            "%x      = OpLoad        %uint32           %id_loc\n"
+-
+-                            "%input_loc  = OpAccessChain           %${baseType}_storage_buffer_ptr"
+-                            "              %input_data_var         %c_uint32_0 %x\n"
++        main += std::string("%input_loc  = OpAccessChain           %${baseType}_storage_buffer_ptr"
++                            "              %input_data_var         %c_uint32_0 %c_uint32_0\n"
+                             "%output_loc = OpUntypedAccessChainKHR %storage_buffer_untyped_ptr"
+-                            "              %output_buffer          %output_data_untyped_var %c_uint32_0 %x\n"
++                            "              %output_buffer          %output_data_untyped_var %c_uint32_0 %c_uint32_0\n"
+ 
+                             "%loaded_matrix = OpCooperativeMatrixLoadKHR  %${baseType}_matrix %input_loc"
+                             "                 %c_matrix_layout            %stride             None\n"
+@@ -12207,10 +12201,12 @@ tcu::TestStatus CooperativeMatrixInteractionTestInstance::iterate(void)
+     const uint32_t queueNdx                = m_context.getUniversalQueueFamilyIndex();
+     Allocator &allocator                   = m_context.getDefaultAllocator();
+ 
+-    MatrixSize matrixSize         = getMatrixSize(ivk, physicalDevice, m_params.matType, m_params.dataType);
+-    const VkDeviceSize bufferSize = matrixSize.rows * matrixSize.cols * getSizeInBytes(m_params.dataType);
+-    if (bufferSize == 0)
+-        TCU_THROW(NotSupportedError, "Cooperative matrix feature is not supported");
++    DATA_TYPE matrixDataType = m_params.testCase != CooperativeMatrixTestCases::TYPE_PUNNING_LOAD ?
++                                   m_params.dataType :
++                                   m_params.sameSizeDataType;
++
++    MatrixSize matrixSize         = getMatrixSize(ivk, physicalDevice, m_params.matType, matrixDataType);
++    const VkDeviceSize bufferSize = matrixSize.rows * matrixSize.cols * getSizeInBytes(matrixDataType);
+ 
+     // Gen input and expected data
+     FilledResourceDesc desc;
+@@ -12686,6 +12682,8 @@ void addCooperativeMatrixInteractionMixedTests(tcu::TestCaseGroup *testGroup, ME
+ 
+             storeGroup->addChild(useCaseGroup.release());
+         }
++
++        testGroup->addChild(storeGroup.release());
+     }
+ }
+ 
+diff --git a/external/vulkancts/mustpass/main/vk-default/spirv-assembly.txt b/external/vulkancts/mustpass/main/vk-default/spirv-assembly.txt
+index 778c08d6f..fac99552d 100644
+--- a/external/vulkancts/mustpass/main/vk-default/spirv-assembly.txt
++++ b/external/vulkancts/mustpass/main/vk-default/spirv-assembly.txt
+@@ -14445,6 +14445,72 @@ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.load.b.row_major.uint32
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.load.b.row_major.uint64
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.load.b.row_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.col_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.a.row_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.col_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.accumulator.row_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.col_major.uint8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.float16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.float32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.float64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.int16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.int32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.int64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.int8
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.uint16
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.uint32
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.uint64
++dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.mixed.store.b.row_major.uint8
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.type_punning.load.a.col_major.float16_to_int16
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.type_punning.load.a.col_major.float16_to_uint16
+ dEQP-VK.spirv_assembly.instruction.compute.untyped_pointers.vulkan_memory_model.cooperative_matrix.type_punning.load.a.col_major.float32_to_int32
+-- 
+2.52.0
+
