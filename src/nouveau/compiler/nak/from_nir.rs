@@ -3626,6 +3626,34 @@ impl<'a> ShaderFromNir<'a> {
                 }
                 self.set_dst(&intrin.def, dst);
             }
+            nir_intrinsic_ldc_global_nv => {
+                let size_B =
+                    (intrin.def.bit_size() / 8) * intrin.def.num_components();
+
+                assert!(size_B <= 64);
+
+                let addr = self.get_src(&srcs[0]);
+                let pred = self.get_src(&srcs[1]);
+
+                // we case the base to the appropiate type according to the
+                // source to get the correct sign extension going.
+                let offset = if srcs[0].is_zero() {
+                    (intrin.base() as u32).into()
+                } else {
+                    (intrin.base() as i32).into()
+                };
+
+                let dst = b.alloc_ssa_vec(RegFile::UGPR, size_B.div_ceil(4));
+
+                b.push_op(OpLdcg {
+                    dst: dst.clone().into(),
+                    addr: addr,
+                    pred: pred,
+                    offset: offset,
+                    mem_type: MemType::from_size(size_B, false),
+                });
+                self.set_dst(&intrin.def, dst);
+            }
             nir_intrinsic_pin_cx_handle_nv => {
                 let handle = self.get_ssa_ref(&srcs[0]);
                 b.push_op(OpPin {

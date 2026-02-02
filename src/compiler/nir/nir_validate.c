@@ -850,6 +850,10 @@ validate_intrinsic_instr(nir_intrinsic_instr *instr, validate_state *state)
       break;
    }
 
+   case nir_intrinsic_ldc_global_nv:
+      validate_assert(state, instr->src[1].ssa->bit_size == 1);
+      break;
+
    default:
       break;
    }
