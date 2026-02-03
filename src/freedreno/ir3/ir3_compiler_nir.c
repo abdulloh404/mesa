@@ -1417,19 +1417,17 @@ emit_intrinsic_store_shared(struct ir3_context *ctx, nir_intrinsic_instr *intr)
    struct ir3_builder *b = &ctx->build;
    struct ir3_instruction *stl, *offset;
    struct ir3_instruction *const *value;
-   unsigned base, wrmask, ncomp;
+   unsigned base;
 
    value = ir3_get_src(ctx, &intr->src[0]);
    offset = ir3_get_src(ctx, &intr->src[1])[0];
 
    base = nir_intrinsic_base(intr);
-   wrmask = nir_intrinsic_write_mask(intr);
-   ncomp = ffs(~wrmask) - 1;
 
-   assert(wrmask == BITFIELD_MASK(intr->num_components));
+   assert(nir_intrinsic_write_mask(intr) == BITFIELD_MASK(intr->num_components));
 
-   stl = ir3_STL(b, offset, 0, ir3_create_collect(b, value, ncomp), 0,
-                 create_immed(b, ncomp), 0);
+   stl = ir3_STL(b, offset, 0, ir3_create_collect(b, value, intr->num_components), 0,
+                 create_immed(b, intr->num_components), 0);
    stl->cat6.dst_offset = base;
    stl->cat6.type = utype_src(intr->src[0]);
    stl->barrier_class = IR3_BARRIER_SHARED_W;
@@ -1573,27 +1571,6 @@ emit_intrinsic_atomic_shared(struct ir3_context *ctx, nir_intrinsic_instr *intr)
    return atomic;
 }
 
-static void
-stp_ldp_offset(struct ir3_context *ctx, nir_src *src,
-               struct ir3_instruction **offset, int32_t *base)
-{
-   struct ir3_builder *b = &ctx->build;
-
-   if (nir_src_is_const(*src)) {
-      unsigned src_offset = nir_src_as_uint(*src);
-      /* The base offset field is only 13 bits, and it's signed. Try to make the
-       * offset constant whenever the original offsets are similar, to avoid
-       * creating too many constants in the final shader.
-       */
-      *base = ((int32_t) src_offset << (32 - 13)) >> (32 - 13);
-      uint32_t offset_val = src_offset - *base;
-      *offset = create_immed(b, offset_val);
-   } else {
-      /* TODO: match on nir_iadd with a constant that fits */
-      *base = 0;
-      *offset = ir3_get_src(ctx, src)[0];
-   }
-}
 
 /* src[] = { offset }. */
 static void
@@ -1601,12 +1578,10 @@ emit_intrinsic_load_scratch(struct ir3_context *ctx, nir_intrinsic_instr *intr,
                             struct ir3_instruction **dst)
 {
    struct ir3_builder *b = &ctx->build;
-   struct ir3_instruction *ldp, *offset;
-   int32_t base;
+   struct ir3_instruction *ldp;
+   struct ir3_instruction *offset = ir3_get_src(ctx, &intr->src[0])[0];
 
-   stp_ldp_offset(ctx, &intr->src[0], &offset, &base);
-
-   ldp = ir3_LDP(b, offset, 0, create_immed(b, base), 0,
+   ldp = ir3_LDP(b, offset, 0, create_immed(b, nir_intrinsic_base(intr)), 0,
                  create_immed(b, intr->num_components), 0);
 
    ldp->cat6.type = utype_def(&intr->def);
@@ -1618,28 +1593,22 @@ emit_intrinsic_load_scratch(struct ir3_context *ctx, nir_intrinsic_instr *intr,
    ir3_split_dest(b, dst, ldp, 0, intr->num_components);
 }
 
+
 /* src[] = { value, offset }. const_index[] = { write_mask } */
 static void
 emit_intrinsic_store_scratch(struct ir3_context *ctx, nir_intrinsic_instr *intr)
 {
    struct ir3_builder *b = &ctx->build;
-   struct ir3_instruction *stp, *offset;
-   struct ir3_instruction *const *value;
-   unsigned wrmask, ncomp;
-   int32_t base;
+   struct ir3_instruction *stp;
+   struct ir3_instruction *offset = ir3_get_src(ctx, &intr->src[1])[0];
+   struct ir3_instruction *const *value = ir3_get_src(ctx, &intr->src[0]);
 
-   value = ir3_get_src(ctx, &intr->src[0]);
+   assert(nir_intrinsic_write_mask(intr) == BITFIELD_MASK(intr->num_components));
 
-   stp_ldp_offset(ctx, &intr->src[1], &offset, &base);
-
-   wrmask = nir_intrinsic_write_mask(intr);
-   ncomp = ffs(~wrmask) - 1;
-
-   assert(wrmask == BITFIELD_MASK(intr->num_components));
-
-   stp = ir3_STP(b, offset, 0, ir3_create_collect(b, value, ncomp), 0,
-                 create_immed(b, ncomp), 0);
-   stp->cat6.dst_offset = base;
+   stp =
+      ir3_STP(b, offset, 0, ir3_create_collect(b, value, intr->num_components),
+              0, create_immed(b, intr->num_components), 0);
+   stp->cat6.dst_offset = nir_intrinsic_base(intr);
    stp->cat6.type = utype_src(intr->src[0]);
    stp->barrier_class = IR3_BARRIER_PRIVATE_W;
    stp->barrier_conflict = IR3_BARRIER_PRIVATE_R | IR3_BARRIER_PRIVATE_W;
