@@ -38,6 +38,10 @@
 #include "util/u_atomic.h"
 #include "vk_log.h"
 
+#include "pdsc/pdsc.h"
+#include "common/pvr_iface.h"
+#include "pdsc/pdsc_precomp_programs.h"
+
 VkResult pvr_winsys_helper_display_buffer_create(struct pvr_winsys *const ws,
                                                  uint64_t size,
                                                  uint32_t *const handle_out)
@@ -308,12 +312,12 @@ static void
 pvr_setup_static_pixel_event_program(uint8_t *const pds_ptr,
                                      uint64_t pds_eot_offset_in_bytes)
 {
-   struct pvr_pds_event_program pixel_event_program = { 0 };
+   /* we pass 0 to pdsc_features to avoid a circular dependency */
+   pdsc_program *p = pdsc_precomp_pixel_event_eor_variant(NULL, 0);
 
-   pvr_pds_generate_pixel_event(&pixel_event_program,
-                                (uint32_t *)&pds_ptr[pds_eot_offset_in_bytes],
-                                PDS_GENERATE_CODE_SEGMENT,
-                                NULL);
+   memcpy(&pds_ptr[pds_eot_offset_in_bytes],
+          pdsc_program_code(p),
+          pdsc_program_code_size(p));
 }
 
 VkResult

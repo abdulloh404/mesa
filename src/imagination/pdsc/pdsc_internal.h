@@ -735,7 +735,7 @@ pdsc_get_assigned_const(const pdsc_program *p, uint8_t index, bool is_64bit)
    assert(!is_64bit || BITSET_TEST(p->consts_assigned, index + 1));
 
    assert(util_dynarray_num_elements(&p->const_data, uint32_t) >
-          (index + is_64bit ? 1 : 0));
+          (index + (is_64bit ? 1 : 0)));
 
    uint64_t value = *util_dynarray_element(&p->const_data, uint32_t, index);
 

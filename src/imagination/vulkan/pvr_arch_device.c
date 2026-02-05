@@ -499,23 +499,6 @@ static void pvr_device_finish_compute_idfwdf_state(struct pvr_device *device)
    pvr_bo_suballoc_free(device->idfwdf_state.usc);
 }
 
-/* FIXME: We should be calculating the size when we upload the code in
- * pvr_srv_setup_static_pixel_event_program().
- */
-static void pvr_device_get_pixel_event_pds_program_data_size(
-   const struct pvr_device_info *dev_info,
-   uint32_t *const data_size_in_dwords_out)
-{
-   struct pvr_pds_event_program program = {
-      /* No data to DMA, just a DOUTU needed. */
-      .num_emit_word_pairs = 0,
-   };
-
-   pvr_pds_set_sizes_pixel_event(&program, dev_info);
-
-   *data_size_in_dwords_out = program.data_size;
-}
-
 static VkResult pvr_device_init_nop_program(struct pvr_device *device)
 {
    const uint32_t cache_line_size =
@@ -681,6 +664,8 @@ pvr_device_finish_pdsc_precomp_programs(struct pvr_device *device)
       device->pdsc_precomp_programs.p = NULL;                              \
    } while (0)
 
+   finish(pixel_event_eor);
+   finish(pixel_event);
    finish(compute_shader);
 
    pvr_bo_suballoc_free(
@@ -765,6 +750,8 @@ static VkResult pvr_device_init_pdsc_precomp_programs(struct pvr_device *device)
    }
 
    upload(compute_shader);
+   upload(pixel_event);
+   upload(pixel_event_eor);
 #undef upload
    return result;
 
@@ -935,14 +922,6 @@ VkResult PVR_PER_ARCH(create_device)(struct pvr_physical_device *pdevice,
    result = pvr_arch_border_color_table_init(device);
    if (result != VK_SUCCESS)
       goto err_pvr_robustness_buffer_finish;
-
-   /* FIXME: Move this to a later stage and possibly somewhere other than
-    * pvr_device. The purpose of this is so that we don't have to get the size
-    * on each kick.
-    */
-   pvr_device_get_pixel_event_pds_program_data_size(
-      &pdevice->dev_info,
-      &device->pixel_event_data_size_in_dwords);
 
    device->global_cmd_buffer_submit_count = 0;
    device->global_queue_present_count = 0;

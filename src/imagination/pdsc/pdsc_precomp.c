@@ -30,6 +30,7 @@ struct pdsc_precomp_info {
 
 #include "programs/pdsc_compute.h"
 #include "programs/pdsc_set_view_index.h"
+#include "programs/pdsc_pixel_event.h"
 
 #define PRECOMP(_name, _feature_variants)    \
    {                                         \
@@ -40,6 +41,8 @@ struct pdsc_precomp_info {
 static const struct pdsc_precomp_info pdsc_precomp_infos[] = {
    PRECOMP(set_view_index, 0),
    PRECOMP(compute_shader, 0),
+   PRECOMP(pixel_event, 0),
+   PRECOMP(pixel_event_eor, 0),
 };
 #undef PRECOMP
 
