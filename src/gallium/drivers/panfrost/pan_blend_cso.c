@@ -74,9 +74,10 @@ GENX(pan_blend_get_shader_locked)(struct pan_blend_shader_cache *cache,
       .alpha_to_one = state->alpha_to_one,
    };
    /* Blend shaders should only be used for blending on Bifrost onwards */
-   assert(PAN_ARCH <= 5 || state->logicop_enable || state->alpha_to_one ||
-          !pan_blend_is_opaque(state->rts[rt].equation));
-   assert(state->rts[rt].equation.color_mask != 0);
+   assert(
+      PAN_ARCH <= 5 || state->logicop_enable || state->alpha_to_one ||
+      !pan_blend_is_opaque(state->rts[rt].equation, state->rts[rt].color_mask));
+   assert(state->rts[rt].color_mask != 0);
 
    struct hash_entry *he =
       _mesa_hash_table_search(cache->shaders, &key);

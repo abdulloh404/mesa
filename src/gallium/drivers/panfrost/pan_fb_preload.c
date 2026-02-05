@@ -308,10 +308,10 @@ pan_preload_get_blend_shaders(struct pan_fb_preload_cache *cache,
       blend_state.rts[i] = (struct pan_blend_rt_state){
          .format = rts[i]->format,
          .nr_samples = pan_image_view_get_nr_samples(rts[i]),
+         .color_mask = 0xf,
          .equation =
             {
                .blend_enable = false,
-               .color_mask = 0xf,
             },
       };
 

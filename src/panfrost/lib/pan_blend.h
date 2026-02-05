@@ -24,7 +24,6 @@ struct pan_blend_equation {
    enum pipe_blend_func alpha_func        : 3;
    enum pipe_blendfactor alpha_src_factor : 5;
    enum pipe_blendfactor alpha_dst_factor : 5;
-   unsigned color_mask                    : 4;
 };
 
 struct pan_blend_rt_state {
@@ -33,6 +32,8 @@ struct pan_blend_rt_state {
 
    /* Number of samples */
    unsigned nr_samples;
+
+   unsigned color_mask;
 
    struct pan_blend_equation equation;
 };
@@ -58,22 +59,26 @@ struct pan_blend_shader_key {
    struct pan_blend_equation equation;
 };
 
-bool pan_blend_reads_dest(const struct pan_blend_equation eq);
+bool pan_blend_reads_dest(const struct pan_blend_equation eq,
+                          unsigned color_mask);
 
 bool pan_blend_can_fixed_function(unsigned arch,
                                   const struct pan_blend_equation equation,
                                   bool supports_2src);
 
-bool pan_blend_is_opaque(const struct pan_blend_equation eq);
+bool pan_blend_is_opaque(const struct pan_blend_equation eq,
+                         unsigned color_mask);
 
-bool pan_blend_alpha_zero_nop(const struct pan_blend_equation eq);
+bool pan_blend_alpha_zero_nop(const struct pan_blend_equation eq,
+                              unsigned color_mask);
 
-bool pan_blend_alpha_one_store(const struct pan_blend_equation eq);
+bool pan_blend_alpha_one_store(const struct pan_blend_equation eq,
+                               unsigned color_mask);
 
 unsigned pan_blend_constant_mask(const struct pan_blend_equation eq);
 
 void pan_blend_optimize_equation(struct pan_blend_equation *eq,
-                                 enum pipe_format format,
+                                 unsigned *color_mask, enum pipe_format format,
                                  const float *constants);
 
 /* Fixed-function blending only supports a single constant, so if multiple bits
@@ -109,10 +114,12 @@ bool pan_blend_is_homogenous_constant(unsigned mask, const float *constants);
 uint16_t pan_pack_blend_constant(enum pipe_format format, float cons);
 
 void pan_blend_to_fixed_function_equation(const struct pan_blend_equation eq,
+                                          unsigned color_mask,
                                           struct MALI_BLEND_EQUATION *equation);
 
 enum mali_register_file_format pan_blend_type_from_nir(nir_alu_type nir_type);
-uint32_t pan_pack_blend(const struct pan_blend_equation equation);
+uint32_t pan_pack_blend(const struct pan_blend_equation equation,
+                        unsigned color_mask);
 
 #ifdef PAN_ARCH
 

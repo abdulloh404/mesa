@@ -70,9 +70,10 @@ get_blend_shader(struct panvk_device *dev,
    };
    struct panvk_internal_shader *shader;
 
-   assert(state->logicop_enable || state->alpha_to_one ||
-          !pan_blend_is_opaque(state->rts[rt].equation));
-   assert(state->rts[rt].equation.color_mask != 0);
+   assert(
+      state->logicop_enable || state->alpha_to_one ||
+      !pan_blend_is_opaque(state->rts[rt].equation, state->rts[rt].color_mask));
+   assert(state->rts[rt].color_mask != 0);
 
    VkShaderEXT shader_handle = (VkShaderEXT)vk_meta_lookup_object(
       &dev->meta, VK_OBJECT_TYPE_SHADER_EXT, &key, sizeof(key));
@@ -122,14 +123,14 @@ emit_blend_desc(const struct pan_blend_state *state, uint8_t rt_idx,
    const struct pan_blend_rt_state *rt = &state->rts[rt_idx];
 
    pan_pack(bd, BLEND, cfg) {
-      if (loc == MESA_VK_ATTACHMENT_UNUSED || !rt->equation.color_mask) {
+      if (loc == MESA_VK_ATTACHMENT_UNUSED || !rt->color_mask) {
          cfg.enable = false;
          cfg.internal.mode = MALI_BLEND_MODE_OFF;
          continue;
       }
 
       cfg.srgb = util_format_is_srgb(rt->format);
-      cfg.load_destination = pan_blend_reads_dest(rt->equation);
+      cfg.load_destination = pan_blend_reads_dest(rt->equation, rt->color_mask);
       cfg.round_to_fb_precision = true;
       cfg.blend_constant = constant;
 
@@ -156,12 +157,13 @@ emit_blend_desc(const struct pan_blend_state *state, uint8_t rt_idx,
             ret_offset ? fs_code + ret_offset : 0;
 #endif
       } else {
-         bool opaque = pan_blend_is_opaque(rt->equation);
+         bool opaque = pan_blend_is_opaque(rt->equation, rt->color_mask);
 
          cfg.internal.mode =
             opaque ? MALI_BLEND_MODE_OPAQUE : MALI_BLEND_MODE_FIXED_FUNCTION;
 
-         pan_blend_to_fixed_function_equation(rt->equation, &cfg.equation);
+         pan_blend_to_fixed_function_equation(rt->equation, rt->color_mask,
+                                              &cfg.equation);
 
          /* If we want the conversion to work properly, num_comps must be set to
           * 4.
@@ -196,9 +198,9 @@ emit_blend_desc(const struct pan_blend_state *state, uint8_t rt_idx,
 
          if (!opaque) {
             cfg.internal.fixed_function.alpha_zero_nop =
-               pan_blend_alpha_zero_nop(rt->equation);
+               pan_blend_alpha_zero_nop(rt->equation, rt->color_mask);
             cfg.internal.fixed_function.alpha_one_store =
-               pan_blend_alpha_one_store(rt->equation);
+               pan_blend_alpha_one_store(rt->equation, rt->color_mask);
          }
 #endif
       }
@@ -222,7 +224,7 @@ blend_needs_shader(const struct pan_blend_state *state, unsigned rt_idx,
    /* If the output is opaque, we don't need a blend shader, no matter the
     * format.
     */
-   if (pan_blend_is_opaque(rt->equation))
+   if (pan_blend_is_opaque(rt->equation, rt->color_mask))
       return false;
 
    /* Not all formats can be blended by fixed-function hardware */
@@ -337,7 +339,7 @@ panvk_per_arch(blend_emit_descs)(struct panvk_cmd_buffer *cmdbuf,
       rt->nr_samples = color_attachment_samples[i];
       rt->equation.blend_enable = cb->attachments[i].blend_enable;
       rt->equation.is_float = is_float;
-      rt->equation.color_mask = cb->attachments[i].write_mask;
+      rt->color_mask = cb->attachments[i].write_mask;
 
       rt->equation.rgb_func =
          vk_blend_op_to_pipe(cb->attachments[i].color_blend_op);
@@ -355,9 +357,11 @@ panvk_per_arch(blend_emit_descs)(struct panvk_cmd_buffer *cmdbuf,
       /* We have the format and the constants so we can optimize the blend
        * equation before we decide if we actually need a blend shader.
        */
-      pan_blend_optimize_equation(&rt->equation, rt->format, bs.constants);
+      pan_blend_optimize_equation(&rt->equation, &rt->color_mask, rt->format,
+                                  bs.constants);
 
-      blend_info->any_dest_read |= pan_blend_reads_dest(rt->equation);
+      blend_info->any_dest_read |=
+         pan_blend_reads_dest(rt->equation, rt->color_mask);
 
       if (blend_needs_shader(&bs, i, &ff_blend_constant)) {
          nir_alu_type src0_type = fs_info->bifrost.blend[loc].type;
