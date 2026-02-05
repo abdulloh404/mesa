@@ -57,6 +57,7 @@
 
 uint64_t agx_best_modifiers[] = {
    DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED,
+   DRM_FORMAT_MOD_APPLE_INTERCHANGE,
    DRM_FORMAT_MOD_APPLE_GPU_TILED,
    DRM_FORMAT_MOD_LINEAR,
 };
@@ -84,6 +85,7 @@ void agx_init_state_functions(struct pipe_context *ctx);
 const static char *s_tiling[] = {
    [AIL_TILING_LINEAR] = "LINR",
    [AIL_TILING_GPU] = "GPU",
+   [AIL_TILING_INTERCHANGE] = "XCHG",
 };
 
 #define rsrc_debug(res, ...)                                                   \
@@ -428,14 +430,31 @@ agx_compression_allowed(const struct agx_resource *pres)
    return true;
 }
 
+/* Limit Interchange to shared and scanout buffers only */
+static bool
+agx_interchange_allowed(const struct agx_resource *pres)
+{
+   return ail_can_interchange(pres->base.format, pres->layout.depth_px > 1) &&
+      (pres->base.bind & (PIPE_BIND_SCANOUT | PIPE_BIND_SHARED));
+}
+
 static uint64_t
 agx_select_modifier_from_list(const struct agx_resource *pres,
                               const uint64_t *modifiers, int count)
 {
-   if (agx_twiddled_allowed(pres) && agx_compression_allowed(pres) &&
-       drm_find_modifier(DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED, modifiers,
-                         count))
-      return DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED;
+   if (agx_twiddled_allowed(pres) && agx_compression_allowed(pres)) {
+      if (drm_find_modifier(DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED,
+                            modifiers, count)) {
+         return DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED;
+      }
+
+      if (agx_interchange_allowed(pres) &&
+          drm_find_modifier(DRM_FORMAT_MOD_APPLE_INTERCHANGE,
+                            modifiers, count)) {
+
+         return DRM_FORMAT_MOD_APPLE_INTERCHANGE;
+      }
+   }
 
    if (agx_twiddled_allowed(pres) &&
        drm_find_modifier(DRM_FORMAT_MOD_APPLE_GPU_TILED, modifiers, count))
@@ -467,6 +486,10 @@ agx_select_best_modifier(const struct agx_resource *pres)
       return DRM_FORMAT_MOD_LINEAR;
    }
 
+   /* We only care about AGX tiling/compression here. We should only
+    * ever select Interchange when the client has explicitly asked
+    * for it.
+    */
    if (agx_twiddled_allowed(pres)) {
       if (agx_compression_allowed(pres))
          return DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED;
