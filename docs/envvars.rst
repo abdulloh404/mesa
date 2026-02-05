@@ -1137,6 +1137,12 @@ Gallium environment variables
    useful in combination with :envvar:`LIBGL_ALWAYS_SOFTWARE` = ``true`` for
    choosing one of the software renderers ``softpipe`` or ``llvmpipe``.
 
+.. envvar:: GALLIUM_DDEBUG
+
+   Dump context and driver information of draw calls into ``$HOME/ddebug_dumps/``.
+   By default, watch for GPU hangs and only dump information about draw calls
+   related to the hang. Use :envvar:`GALLIUM_DDEBUG` = ``help`` for more info.
+
 .. envvar:: GALLIUM_LOG_FILE
 
    specifies a file for logging all errors, warnings, etc. rather than
