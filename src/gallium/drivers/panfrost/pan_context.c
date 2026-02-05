@@ -9,6 +9,7 @@
 #include <errno.h>
 #include <poll.h>
 
+#include "pan_blend.h"
 #include "pan_bo.h"
 #include "pan_context.h"
 #include "pan_minmax_cache.h"
@@ -193,7 +194,12 @@ panfrost_get_blend(struct panfrost_batch *batch, unsigned rti)
 
    pan_blend.rts[rti].format = fmt;
    pan_blend.rts[rti].nr_samples = nr_samples;
-   pan_blend.rts[rti].equation.is_float = is_float;
+
+   struct pan_blend_equation equation =
+      pan_unpack_blend_equation(pan_blend.rts[rti].mode);
+   equation.is_float = is_float;
+   pan_blend.rts[rti].mode = pan_pack_blend_equation(&equation);
+
    memcpy(pan_blend.constants, ctx->blend_color.color,
           sizeof(pan_blend.constants));
 

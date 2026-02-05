@@ -8,10 +8,11 @@
 
 #include "compiler/nir/nir.h"
 #include "compiler/nir/nir_builder.h"
-#include "pan_shader.h"
 #include "panfrost/compiler/pan_compiler.h"
 #include "panfrost/compiler/pan_nir.h"
+#include "pan_blend.h"
 #include "pan_context.h"
+#include "pan_shader.h"
 
 #ifndef PAN_ARCH
 
@@ -62,6 +63,8 @@ GENX(pan_blend_get_shader_locked)(struct pan_blend_shader_cache *cache,
                                   nir_alu_type src0_type,
                                   nir_alu_type src1_type, unsigned rt)
 {
+   const struct pan_blend_equation equation =
+      pan_unpack_blend_equation(state->rts[rt].mode);
    struct pan_blend_shader_key key = {
       .format = state->rts[rt].format,
       .src0_type = src0_type,
@@ -70,13 +73,12 @@ GENX(pan_blend_get_shader_locked)(struct pan_blend_shader_cache *cache,
       .logicop_enable = state->logicop_enable,
       .logicop_func = state->logicop_func,
       .nr_samples = state->rts[rt].nr_samples,
-      .equation = state->rts[rt].equation,
+      .equation = equation,
       .alpha_to_one = state->alpha_to_one,
    };
    /* Blend shaders should only be used for blending on Bifrost onwards */
-   assert(
-      PAN_ARCH <= 5 || state->logicop_enable || state->alpha_to_one ||
-      !pan_blend_is_opaque(state->rts[rt].equation, state->rts[rt].color_mask));
+   assert(PAN_ARCH <= 5 || state->logicop_enable || state->alpha_to_one ||
+          !pan_blend_is_opaque(equation, state->rts[rt].color_mask));
    assert(state->rts[rt].color_mask != 0);
 
    struct hash_entry *he =

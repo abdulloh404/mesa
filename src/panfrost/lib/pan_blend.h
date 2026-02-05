@@ -26,6 +26,22 @@ struct pan_blend_equation {
    enum pipe_blendfactor alpha_dst_factor : 5;
 };
 
+static inline unsigned
+pan_pack_blend_equation(struct pan_blend_equation *blend)
+{
+   unsigned val;
+   typed_memcpy(&val, blend, 1);
+   return val;
+}
+
+static inline struct pan_blend_equation
+pan_unpack_blend_equation(unsigned mode)
+{
+   struct pan_blend_equation blend;
+   typed_memcpy(&blend, &mode, 1);
+   return blend;
+}
+
 struct pan_blend_rt_state {
    /* RT format */
    enum pipe_format format;
@@ -34,8 +50,7 @@ struct pan_blend_rt_state {
    unsigned nr_samples;
 
    unsigned color_mask;
-
-   struct pan_blend_equation equation;
+   unsigned mode;
 };
 
 struct pan_blend_state {

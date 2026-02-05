@@ -4347,7 +4347,7 @@ panfrost_create_blend_state(struct pipe_context *pipe,
       };
 
       so->pan.rts[c].color_mask = color_mask;
-      so->pan.rts[c].equation = equation;
+      so->pan.rts[c].mode = pan_pack_blend_equation(&equation);
 
       /* Bifrost needs to know if any render target loads its
        * destination in the hot draw path, so precompute this */

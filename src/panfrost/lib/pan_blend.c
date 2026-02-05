@@ -727,7 +727,10 @@ get_equation_str(const struct pan_blend_rt_state *rt_state, char *str,
    };
    int ret;
 
-   if (!rt_state->equation.blend_enable) {
+   const struct pan_blend_equation equation =
+      pan_unpack_blend_equation(rt_state->mode);
+
+   if (!equation.blend_enable) {
       ret = snprintf(str, len, "replace(%s%s%s%s)",
                      (rt_state->color_mask & 1) ? "R" : "",
                      (rt_state->color_mask & 2) ? "G" : "",
@@ -738,21 +741,16 @@ get_equation_str(const struct pan_blend_rt_state *rt_state, char *str,
    }
 
    if (rt_state->color_mask & 7) {
-      assert(rt_state->equation.rgb_func < ARRAY_SIZE(funcs));
+      assert(equation.rgb_func < ARRAY_SIZE(funcs));
       ret = snprintf(
          str, len, "%s%s%s(func=%s,src_factor=%s%s,dst_factor=%s%s)%s",
          (rt_state->color_mask & 1) ? "R" : "",
          (rt_state->color_mask & 2) ? "G" : "",
-         (rt_state->color_mask & 4) ? "B" : "",
-         funcs[rt_state->equation.rgb_func],
-         util_blendfactor_is_inverted(rt_state->equation.rgb_src_factor) ? "-"
-                                                                         : "",
-         factors[util_blendfactor_without_invert(
-            rt_state->equation.rgb_src_factor)],
-         util_blendfactor_is_inverted(rt_state->equation.rgb_dst_factor) ? "-"
-                                                                         : "",
-         factors[util_blendfactor_without_invert(
-            rt_state->equation.rgb_dst_factor)],
+         (rt_state->color_mask & 4) ? "B" : "", funcs[equation.rgb_func],
+         util_blendfactor_is_inverted(equation.rgb_src_factor) ? "-" : "",
+         factors[util_blendfactor_without_invert(equation.rgb_src_factor)],
+         util_blendfactor_is_inverted(equation.rgb_dst_factor) ? "-" : "",
+         factors[util_blendfactor_without_invert(equation.rgb_dst_factor)],
          rt_state->color_mask & 8 ? ";" : "");
       assert(ret > 0);
       str += ret;
@@ -760,18 +758,14 @@ get_equation_str(const struct pan_blend_rt_state *rt_state, char *str,
    }
 
    if (rt_state->color_mask & 8) {
-      assert(rt_state->equation.alpha_func < ARRAY_SIZE(funcs));
+      assert(equation.alpha_func < ARRAY_SIZE(funcs));
       ret = snprintf(
          str, len, "A(func=%s,src_factor=%s%s,dst_factor=%s%s)",
-         funcs[rt_state->equation.alpha_func],
-         util_blendfactor_is_inverted(rt_state->equation.alpha_src_factor) ? "-"
-                                                                           : "",
-         factors[util_blendfactor_without_invert(
-            rt_state->equation.alpha_src_factor)],
-         util_blendfactor_is_inverted(rt_state->equation.alpha_dst_factor) ? "-"
-                                                                           : "",
-         factors[util_blendfactor_without_invert(
-            rt_state->equation.alpha_dst_factor)]);
+         funcs[equation.alpha_func],
+         util_blendfactor_is_inverted(equation.alpha_src_factor) ? "-" : "",
+         factors[util_blendfactor_without_invert(equation.alpha_src_factor)],
+         util_blendfactor_is_inverted(equation.alpha_dst_factor) ? "-" : "",
+         factors[util_blendfactor_without_invert(equation.alpha_dst_factor)]);
       assert(ret > 0);
       str += ret;
       len -= ret;
@@ -901,18 +895,23 @@ GENX(pan_blend_create_shader)(const struct pan_blend_state *state,
    nir_def *color = src0;
    if (state->logicop_enable) {
       color = nir_color_logicop(b, src0, dest, state->logicop_func, format);
-   } else if (rt_state->equation.blend_enable) {
-      const nir_lower_blend_rt nir_rt = {
-         .format = format,
-         .rgb.func = rt_state->equation.rgb_func,
-         .rgb.src_factor = rt_state->equation.rgb_src_factor,
-         .rgb.dst_factor = rt_state->equation.rgb_dst_factor,
-         .alpha.func = rt_state->equation.alpha_func,
-         .alpha.src_factor = rt_state->equation.alpha_src_factor,
-         .alpha.dst_factor = rt_state->equation.alpha_dst_factor,
-         .colormask = rt_state->color_mask,
-      };
-      color = nir_color_blend(b, src0, src1, dest, &nir_rt, false);
+   } else {
+      const struct pan_blend_equation equation =
+         pan_unpack_blend_equation(rt_state->mode);
+
+      if (equation.blend_enable) {
+         const nir_lower_blend_rt nir_rt = {
+            .format = format,
+            .rgb.func = equation.rgb_func,
+            .rgb.src_factor = equation.rgb_src_factor,
+            .rgb.dst_factor = equation.rgb_dst_factor,
+            .alpha.func = equation.alpha_func,
+            .alpha.src_factor = equation.alpha_src_factor,
+            .alpha.dst_factor = equation.alpha_dst_factor,
+            .colormask = rt_state->color_mask,
+         };
+         color = nir_color_blend(b, src0, src1, dest, &nir_rt, false);
+      }
    }
 
    color = nir_color_mask(b, color, dest, rt_state->color_mask);
