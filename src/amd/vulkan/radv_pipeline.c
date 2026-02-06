@@ -322,7 +322,7 @@ radv_postprocess_nir(const struct radv_compiler_info *compiler_info, const struc
 
    enum nir_lower_non_uniform_access_type lower_non_uniform_access_types =
       nir_lower_non_uniform_ubo_access | nir_lower_non_uniform_ssbo_access | nir_lower_non_uniform_texture_access |
-      nir_lower_non_uniform_image_access | nir_lower_non_uniform_texture_query | nir_lower_non_uniform_image_query;
+      nir_lower_non_uniform_image_access;
 
    /* In practice, most shaders do not have non-uniform-qualified
     * accesses (see
