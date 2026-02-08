@@ -20,6 +20,7 @@
 
 uint64_t agx_best_modifiers[] = {
    DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED,
+   DRM_FORMAT_MOD_APPLE_INTERCHANGE,
    DRM_FORMAT_MOD_APPLE_GPU_TILED,
    DRM_FORMAT_MOD_LINEAR,
 };
@@ -35,8 +36,12 @@ hk_modifier_features(const struct agx_device *dev, uint64_t mod,
    }
 
    /* Don't advertise compression for the uncompressable */
-   if (mod == DRM_FORMAT_MOD_APPLE_GPU_TILED_COMPRESSED &&
+   if (ail_is_drm_modifier_compressed(mod) &&
        !hk_can_compress_format(dev, vk_format))
+      return 0;
+
+   if (mod == DRM_FORMAT_MOD_APPLE_INTERCHANGE &&
+       !ail_can_interchange(vk_format_to_pipe_format(vk_format), false))
       return 0;
 
    if (mod == DRM_FORMAT_MOD_LINEAR)
