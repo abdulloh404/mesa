@@ -9,8 +9,9 @@ deqp_args = [
     "--deqp-visibility=hidden",
 ]
 version_check = "GL ES 3.1.*git"
-renderer_check = "V3D 4.2.14"
-prefix = "arm32-"
+tests_per_group = 500
+renderer_check = "V3D"
+prefix = "asan-"
 
 [[deqp]]
 deqp = "/deqp-gles/external/openglcts/modules/glcts"
@@ -24,7 +25,8 @@ deqp_args = [
     "--deqp-surface-width=256",
     "--deqp-visibility=hidden",
 ]
-prefix = "arm32-"
+tests_per_group = 500
+prefix = "asan-"
 
 # CTS enables GPU reset detection by default, which requires
 # KHR_robustness support.
@@ -41,4 +43,5 @@ deqp_args = [
     "--deqp-terminate-on-device-lost=disable",
     "--deqp-visibility=hidden",
 ]
-prefix = "arm32-"
+tests_per_group = 500
+prefix = "asan-"

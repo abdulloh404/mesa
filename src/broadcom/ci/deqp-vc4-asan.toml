@@ -10,8 +10,8 @@ deqp_args = [
     "--deqp-visibility=hidden",
 ]
 version_check = "GL ES 2.0.*git"
-renderer_check = "VC4 V3D 2.1"
-prefix = "arm32-"
+renderer_check = "VC4"
+prefix = "asan-"
 
 [[deqp]]
 deqp = "/deqp-gles/external/openglcts/modules/glcts"
@@ -24,4 +24,4 @@ deqp_args = [
     "--deqp-surface-width=256",
     "--deqp-visibility=hidden",
 ]
-prefix = "arm32-"
+prefix = "asan-"
