@@ -30,12 +30,9 @@ foreach major : ['5', '6']
         'fd' + major + '_layout_test.c',
         freedreno_xml_header_files,
       ],
-      link_with: libfreedreno_layout,
+      link_with : libfreedreno_layout,
       dependencies : [idep_mesautil, idep_libfreedreno_common],
-      include_directories: [
-        inc_include,
-        inc_src,
-        inc_freedreno],
+      include_directories : [inc_include, inc_src, inc_freedreno],
     ),
     suite : ['freedreno'],
   )

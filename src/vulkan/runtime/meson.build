@@ -71,9 +71,16 @@ vk_common_entrypoints = custom_target(
   input : [vk_entrypoints_gen, vk_api_xml],
   output : ['vk_common_entrypoints.h', 'vk_common_entrypoints.c'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--proto', '--weak',
-    '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@', '--prefix', 'vk_common',
-    '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--proto',
+    '--weak',
+    '--out-h', '@OUTPUT0@',
+    '--out-c', '@OUTPUT1@',
+    '--prefix', 'vk_common',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_entrypoints_gen_depend_files,
 )
@@ -83,9 +90,13 @@ vk_cmd_queue = custom_target(
   input : [vk_cmd_queue_gen, vk_api_xml],
   output : ['vk_cmd_queue.c', 'vk_cmd_queue.h'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@',
-    '--out-c', '@OUTPUT0@', '--out-h', '@OUTPUT1@',
-    '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--out-c', '@OUTPUT0@',
+    '--out-h', '@OUTPUT1@',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_cmd_queue_gen_depend_files,
 )
@@ -95,10 +106,17 @@ vk_cmd_enqueue_entrypoints = custom_target(
   input : [vk_entrypoints_gen, vk_api_xml],
   output : ['vk_cmd_enqueue_entrypoints.h', 'vk_cmd_enqueue_entrypoints.c'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--proto', '--weak',
-    '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@',
-    '--prefix', 'vk_cmd_enqueue', '--prefix', 'vk_cmd_enqueue_unless_primary',
-    '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--proto',
+    '--weak',
+    '--out-h', '@OUTPUT0@',
+    '--out-c', '@OUTPUT1@',
+    '--prefix', 'vk_cmd_enqueue',
+    '--prefix', 'vk_cmd_enqueue_unless_primary',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_entrypoints_gen_depend_files,
 )
@@ -108,9 +126,13 @@ vk_dispatch_trampolines = custom_target(
   input : [vk_dispatch_trampolines_gen, vk_api_xml],
   output : ['vk_dispatch_trampolines.c', 'vk_dispatch_trampolines.h'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@',
-    '--out-c', '@OUTPUT0@', '--out-h', '@OUTPUT1@',
-    '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--out-c', '@OUTPUT0@',
+    '--out-h', '@OUTPUT1@',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_dispatch_trampolines_gen_depend_files,
 )
@@ -120,9 +142,13 @@ vk_physical_device_features = custom_target(
   input : [vk_physical_device_features_gen, vk_api_xml],
   output : ['vk_physical_device_features.c', 'vk_physical_device_features.h'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@',
-    '--out-c', '@OUTPUT0@', '--out-h', '@OUTPUT1@',
-    '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--out-c', '@OUTPUT0@',
+    '--out-h', '@OUTPUT1@',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_physical_device_features_gen_depend_files,
 )
@@ -132,9 +158,13 @@ vk_physical_device_properties = custom_target(
   input : [vk_physical_device_properties_gen, vk_api_xml],
   output : ['vk_physical_device_properties.c', 'vk_physical_device_properties.h'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@',
-    '--out-c', '@OUTPUT0@', '--out-h', '@OUTPUT1@',
-    '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--out-c', '@OUTPUT0@',
+    '--out-h', '@OUTPUT1@',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_physical_device_properties_gen_depend_files,
 )
@@ -144,8 +174,12 @@ vk_physical_device_spirv_caps = custom_target(
   input : [vk_physical_device_spirv_caps_gen, vk_api_xml],
   output : 'vk_physical_device_spirv_caps.c',
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@',
-    '--out-c', '@OUTPUT0@', '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--out-c', '@OUTPUT0@',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_physical_device_spirv_caps_gen_depend_files,
 )
@@ -155,9 +189,12 @@ vk_synchronization_helpers = custom_target(
   input : [vk_synchronization_helpers_gen, vk_api_xml],
   output : 'vk_synchronization_helpers.c',
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@',
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
     '--out-c', '@OUTPUT0@',
-    '--beta', with_vulkan_beta.to_string()
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_synchronization_helpers_gen_depend_files,
 )
@@ -166,10 +203,7 @@ vk_format_info = custom_target(
   'vk_format_info',
   input : ['vk_format_info_gen.py', vk_api_xml],
   output : ['vk_format_info.c', 'vk_format_info.h'],
-  command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@',
-    '--out-c', '@OUTPUT0@', '--out-h', '@OUTPUT1@'
-  ],
+  command : [prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--out-c', '@OUTPUT0@', '--out-h', '@OUTPUT1@'],
 )
 
 vulkan_lite_runtime_files += [
@@ -229,7 +263,7 @@ libvulkan_lite_instance = static_library(
 # - idep_vulkan_runtime
 idep_vulkan_lite_runtime_headers = declare_dependency(
   include_directories : include_directories('.'),
-  dependencies : [vulkan_lite_runtime_header_gen_deps]
+  dependencies : [vulkan_lite_runtime_header_gen_deps],
 )
 
 # This is likely a bug in the Meson VS backend, as MSVC with ninja works fine.
@@ -238,14 +272,14 @@ idep_vulkan_lite_runtime_headers = declare_dependency(
 if get_option('backend').startswith('vs')
   idep_vulkan_lite_runtime = declare_dependency(
     link_with : [libvulkan_lite_runtime, libvulkan_lite_instance],
-    dependencies : [idep_vulkan_lite_runtime_headers, vulkan_lite_runtime_deps]
+    dependencies : [idep_vulkan_lite_runtime_headers, vulkan_lite_runtime_deps],
   )
 else
   idep_vulkan_lite_runtime = declare_dependency(
     # Instruct users of this library to link with --whole-archive.  Otherwise,
     # our weak function overloads may not resolve properly.
     link_whole : [libvulkan_lite_runtime, libvulkan_lite_instance],
-    dependencies : [idep_vulkan_lite_runtime_headers, vulkan_lite_runtime_deps]
+    dependencies : [idep_vulkan_lite_runtime_headers, vulkan_lite_runtime_deps],
   )
 endif
 
@@ -283,8 +317,16 @@ if prog_glslang.found()
     input : astc_decoder_glsl_file,
     output : 'astc_spv.h',
     command : [
-      prog_glslang, '-V', '-S', 'comp', '-x', '-o', '@OUTPUT@', '@INPUT@',
-      glslang_quiet, glslang_depfile,
+      prog_glslang,
+      '-V',
+      '-S',
+      'comp',
+      '-x',
+      '-o',
+      '@OUTPUT@',
+      '@INPUT@',
+      glslang_quiet,
+      glslang_depfile,
     ],
     depfile : 'astc_spv.h.d',
   )
@@ -331,5 +373,5 @@ idep_vulkan_runtime = declare_dependency(
   dependencies : [
     idep_vulkan_runtime_headers,
     idep_vulkan_runtime_body,
-  ]
+  ],
 )

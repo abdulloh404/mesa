@@ -36,11 +36,7 @@ bvh_shaders = [
     'leaf.comp',
     'leaf',
   ],
-  [
-    'morton_sort.comp',
-    'morton_sort_64',
-    [ 'MORTON_SORT_KEY64=1' ]
-  ],
+  ['morton_sort.comp', 'morton_sort_64', ['MORTON_SORT_KEY64=1']],
   [
     'morton_sort.comp',
     'morton_sort_32',
@@ -102,13 +98,25 @@ endforeach
 bvh_spv = []
 foreach s : bvh_shaders
   command = [
-    prog_glslang, '-V', '-I' + vk_bvh_include_dir, '-I' + spirv_include_dir, '--target-env', 'spirv1.5', '-x', '-o', '@OUTPUT@', '@INPUT@'
-  ] + (with_mesa_debug ? ['-g'] : [])
+    prog_glslang,
+    '-V',
+    '-I' + vk_bvh_include_dir,
+    '-I' + spirv_include_dir,
+    '--target-env', 'spirv1.5',
+    '-x',
+    '-o',
+    '@OUTPUT@',
+    '@INPUT@',
+  ] + (
+    with_mesa_debug ? [
+        '-g',
+      ] : []
+  )
   command += glslang_quiet
   command += vk_glsl_shader_preamble
   if s.length() > 2
     foreach def : s[2]
-      command += [ '-D' + def ]
+      command += ['-D' + def]
     endforeach
   endif
 
@@ -117,6 +125,6 @@ foreach s : bvh_shaders
     input : s[0],
     output : s[1] + '.spv.h',
     command : command,
-    depend_files: vk_bvh_includes
+    depend_files : vk_bvh_includes,
   )
 endforeach

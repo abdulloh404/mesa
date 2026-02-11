@@ -5,7 +5,6 @@
 libpanfrost_shared_files = files(
   'pan_minmax_cache.c',
   'pan_tiling.c',
-
   'pan_minmax_cache.h',
   'pan_tiling.h',
 )
@@ -31,7 +30,7 @@ if with_tests
       cpp_args : cpp_msvc_compat_args,
       gnu_symbol_visibility : 'hidden',
       include_directories : [inc_include, inc_src, inc_panfrost],
-      dependencies: [idep_gtest, idep_mesautil],
+      dependencies : [idep_gtest, idep_mesautil],
       link_with : [libpanfrost_shared],
     ),
     suite : ['panfrost'],

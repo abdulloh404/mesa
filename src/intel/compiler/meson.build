@@ -4,7 +4,6 @@
 libintel_compiler_nir_files = files(
   'intel_nir.h',
   'intel_nir.c',
-
   'intel_nir_blockify_uniform_loads.c',
   'intel_nir_clamp_image_1d_2d_array_sizes.c',
   'intel_nir_clamp_per_vertex_loads.c',
@@ -32,25 +31,21 @@ libintel_compiler_nir = static_library(
   build_by_default : false,
 )
 
-brw_device_sha1_gen_src = custom_target('brw_device_sha1_gen.c',
-                                        input : ['brw_device_sha1_gen_c.py', '../dev/intel_device_info.py'],
-                                        output : ['brw_device_sha1_gen.c'],
-                                        command : [prog_python, '@INPUT0@', '--out', '@OUTPUT@'])
+brw_device_sha1_gen_src = custom_target(
+  'brw_device_sha1_gen.c',
+  input : ['brw_device_sha1_gen_c.py', '../dev/intel_device_info.py'],
+  output : ['brw_device_sha1_gen.c'],
+  command : [prog_python, '@INPUT0@', '--out', '@OUTPUT@'],
+)
 
 if with_intel_tools
 
-bison_command = []
-if yacc_is_bison
-  bison_command = [
-    prog_bison, '@INPUT@', '--defines=@OUTPUT1@',
-    '--output=@OUTPUT0@'
-  ]
-else
-  bison_command = [
-    prog_bison, '-H', '@OUTPUT1@',
-    '-o', '@OUTPUT0@', '@INPUT@'
-  ]
-endif
+  bison_command = []
+  if yacc_is_bison
+    bison_command = [prog_bison, '@INPUT@', '--defines=@OUTPUT1@', '--output=@OUTPUT0@']
+  else
+    bison_command = [prog_bison, '-H', '@OUTPUT1@', '-o', '@OUTPUT0@', '@INPUT@']
+  endif
 
 endif
 

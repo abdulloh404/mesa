@@ -19,6 +19,6 @@ libpanfrost_model_lib = static_library(
 )
 
 libpanfrost_model_dep = declare_dependency(
-  link_with: [libpanfrost_model_lib],
-  include_directories: [inc_include, inc_src, inc_panfrost],
+  link_with : [libpanfrost_model_lib],
+  include_directories : [inc_include, inc_src, inc_panfrost],
 )

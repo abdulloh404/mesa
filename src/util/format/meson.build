@@ -43,6 +43,8 @@ u_format_table_c = custom_target(
   capture : true,
 )
 
-idep_mesautilformat = declare_dependency(sources: u_format_gen_h)
+idep_mesautilformat = declare_dependency(
+  sources : u_format_gen_h,
+)
 
 files_mesa_format += [u_format_gen_h, u_format_pack_h, u_format_table_c]

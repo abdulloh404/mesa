@@ -7,7 +7,9 @@ if with_intel_vk
     input : [glsl2spirv, float64_glsl_file],
     output : 'float64_spv.h',
     command : [
-      prog_python, '@INPUT@', '@OUTPUT@',
+      prog_python,
+      '@INPUT@',
+      '@OUTPUT@',
       prog_glslang,
       '--vn', 'float64_spv_source',
       '--glsl-version', '450',
@@ -29,15 +31,16 @@ intel_shader_files = files(
   'util.cl',
 )
 
-intel_shaders_gens = [ [ 80,   8],
-                       [ 90,   9],
-                       [110,  11],
-                       [120,  12],
-                       [125, 125],
-                       [200,  20],
-                       [300,  30],
-                       [350,  35],
-                     ]
+intel_shaders_gens = [
+  [80, 8],
+  [90, 9],
+  [110, 11],
+  [120, 12],
+  [125, 125],
+  [200, 20],
+  [300, 30],
+  [350, 35],
+]
 intel_shaders = []
 intel_shaders_headers = []
 foreach gen : intel_shaders_gens
@@ -46,7 +49,11 @@ foreach gen : intel_shaders_gens
     output : 'intel_gfx@0@_shaders.spv'.format(gen[0]),
     command : [
       prog_mesa_clc,
-      intel_shader_files, '-o', '@OUTPUT@', '--depfile', '@DEPFILE@', '--',
+      intel_shader_files,
+      '-o',
+      '@OUTPUT@',
+      '--depfile', '@DEPFILE@',
+      '--',
       '-Wno-initializer-overrides',
       '-DGFX_VERx10=@0@'.format(gen[0]),
       '-I' + join_paths(meson.project_source_root(), 'include'),
@@ -64,8 +71,7 @@ foreach gen : intel_shaders_gens
 
   _intel_shaders = custom_target(
     input : intel_shaders_spv,
-    output : ['intel_gfx@0@_shaders_binding.cpp'.format(gen[0]),
-              'intel_gfx@0@_shaders_binding.h'.format(gen[0])],
+    output : ['intel_gfx@0@_shaders_binding.cpp'.format(gen[0]), 'intel_gfx@0@_shaders_binding.h'.format(gen[0])],
     command : [prog_vtn_bindgen2, intel_shaders_spv, '@OUTPUT0@', '@OUTPUT1@'],
   )
 

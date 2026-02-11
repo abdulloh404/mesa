@@ -70,7 +70,4 @@ configure_file(
 )
 
 # .so is hardcoded in the icd as well
-devenv.prepend(
-  'OCL_ICD_VENDORS',
-  meson.current_build_dir() / ''
-)
+devenv.prepend('OCL_ICD_VENDORS', meson.current_build_dir() / '')

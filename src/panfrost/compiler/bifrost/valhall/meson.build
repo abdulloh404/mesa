@@ -54,7 +54,7 @@ if with_tests and with_panfrost_disassemble
       c_args : [c_msvc_compat_args, no_override_init_args, soong_compat_c_args],
       gnu_symbol_visibility : 'hidden',
       include_directories : [inc_include, inc_src],
-      dependencies: [idep_valhall_enums_h],
+      dependencies : [idep_valhall_enums_h],
       link_with : [libpanfrost_valhall_disasm],
     ),
     suite : ['panfrost'],

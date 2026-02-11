@@ -120,7 +120,10 @@ elk_nir_trig = custom_target(
   input : 'elk_nir_trig_workarounds.py',
   output : 'elk_nir_trig_workarounds.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   depend_files : nir_algebraic_depends,
   capture : true,
@@ -169,11 +172,8 @@ if with_tests
       ir_expression_operation_h,
       include_directories : [inc_include, inc_src, inc_intel],
       cpp_args : ['-Werror=vla'],
-      link_with : [
-        libintel_common, libisl
-      ],
-      dependencies : [idep_gtest, idep_nir, idep_mesautil, idep_intel_dev,
-                      idep_intel_compiler_elk],
+      link_with : [libintel_common, libisl],
+      dependencies : [idep_gtest, idep_nir, idep_mesautil, idep_intel_dev, idep_intel_compiler_elk],
     ),
     suite : ['intel'],
     protocol : 'gtest',
@@ -182,67 +182,70 @@ endif
 
 if with_intel_tools
 
-elk_gram_tab = custom_target(
-  'elk_gram.tab.[ch]',
-  input : 'elk_gram.y',
-  output : ['elk_gram.tab.c', 'elk_gram.tab.h'],
-  command : bison_command
-)
-
-elk_lex_yy_c = custom_target(
-  'elk_lex.yy.c',
-  input : 'elk_lex.l',
-  output : 'elk_lex.yy.c',
-  command : [prog_flex, '-o', '@OUTPUT@', '@INPUT@']
-)
-
-elk_asm_tool = executable(
-  'elk_asm',
-  ['elk_asm_tool.c', elk_gram_tab[0], elk_gram_tab[1], elk_lex_yy_c],
-  dependencies : [idep_mesautil, dep_thread, idep_intel_dev, idep_intel_compiler_elk],
-  include_directories : [inc_include, inc_src, inc_intel],
-  link_with : [libintel_common],
-  c_args : [no_override_init_args],
-  gnu_symbol_visibility : 'hidden',
-  install : true
-)
-
-asm_testcases = [
-  ['brw', 'gfx4'],
-  ['g4x', 'gfx4.5'],
-  ['ilk', 'gfx5'],
-  ['snb', 'gfx6'],
-  ['ivb', 'gfx7'],
-  ['hsw', 'gfx7.5'],
-  ['bdw', 'gfx8'],
-]
-
-test_runner = find_program('tests/run-test.py')
-foreach testcase : asm_testcases
-  _gen_name = testcase[0]
-  _gen_num = testcase[1]
-  _gen_folder = join_paths(meson.current_source_dir(), 'tests',
-                           _gen_num.replace('gfx', 'gen'))
-  test(
-    'elk_asm_' + _gen_num, test_runner,
-    args : [
-      '--elk_asm', elk_asm_tool,
-      '--gen_name', _gen_name,
-      '--gen_folder', _gen_folder,
-    ],
-    suite : 'intel',
+  elk_gram_tab = custom_target(
+    'elk_gram.tab.[ch]',
+    input : 'elk_gram.y',
+    output : ['elk_gram.tab.c', 'elk_gram.tab.h'],
+    command : bison_command,
   )
-endforeach
 
-elk_disasm_tool = executable(
-  'elk_disasm',
-  files('elk_disasm_tool.c'),
-  dependencies : [idep_mesautil, dep_thread, idep_intel_dev, idep_intel_compiler_elk],
-  include_directories : [inc_include, inc_src, inc_intel],
-  link_with : [libintel_common],
-  c_args : [no_override_init_args],
-  gnu_symbol_visibility : 'hidden',
-  install : true
-)
+  elk_lex_yy_c = custom_target(
+    'elk_lex.yy.c',
+    input : 'elk_lex.l',
+    output : 'elk_lex.yy.c',
+    command : [prog_flex, '-o', '@OUTPUT@', '@INPUT@'],
+  )
+
+  elk_asm_tool = executable(
+    'elk_asm',
+    ['elk_asm_tool.c', elk_gram_tab[0], elk_gram_tab[1], elk_lex_yy_c],
+    dependencies : [idep_mesautil, dep_thread, idep_intel_dev, idep_intel_compiler_elk],
+    include_directories : [inc_include, inc_src, inc_intel],
+    link_with : [libintel_common],
+    c_args : [no_override_init_args],
+    gnu_symbol_visibility : 'hidden',
+    install : true,
+  )
+
+  asm_testcases = [
+    ['brw', 'gfx4'],
+    ['g4x', 'gfx4.5'],
+    ['ilk', 'gfx5'],
+    ['snb', 'gfx6'],
+    ['ivb', 'gfx7'],
+    ['hsw', 'gfx7.5'],
+    ['bdw', 'gfx8'],
+  ]
+
+  test_runner = find_program('tests/run-test.py')
+  foreach testcase : asm_testcases
+    _gen_name = testcase[0]
+    _gen_num = testcase[1]
+    _gen_folder = join_paths(meson.current_source_dir(), 'tests', _gen_num.replace('gfx', 'gen'))
+    test(
+      'elk_asm_' + _gen_num,
+      test_runner,
+      args : [
+        '--elk_asm',
+        elk_asm_tool,
+        '--gen_name',
+        _gen_name,
+        '--gen_folder',
+        _gen_folder,
+      ],
+      suite : 'intel',
+    )
+  endforeach
+
+  elk_disasm_tool = executable(
+    'elk_disasm',
+    files('elk_disasm_tool.c'),
+    dependencies : [idep_mesautil, dep_thread, idep_intel_dev, idep_intel_compiler_elk],
+    include_directories : [inc_include, inc_src, inc_intel],
+    link_with : [libintel_common],
+    c_args : [no_override_init_args],
+    gnu_symbol_visibility : 'hidden',
+    install : true,
+  )
 
 endif

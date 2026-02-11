@@ -12,7 +12,10 @@ endif
 
 if not with_glvnd and host_machine.system() != 'windows'
   if with_gles1 or with_gles2 or with_opengl or with_egl
-    install_headers('KHR/khrplatform.h', subdir : 'KHR')
+    install_headers(
+      'KHR/khrplatform.h',
+      subdir : 'KHR',
+    )
   endif
 
   if with_gles1
@@ -55,7 +58,8 @@ if not with_glvnd and host_machine.system() != 'windows'
     install_headers(
       'GL/glx.h',
       'GL/glxext.h',
-      subdir : 'GL')
+      subdir : 'GL',
+    )
   endif
 
   if with_egl
@@ -78,7 +82,10 @@ if with_egl
 endif
 
 if with_dri
-  install_headers('GL/internal/dri_interface.h', subdir : 'GL/internal')
+  install_headers(
+    'GL/internal/dri_interface.h',
+    subdir : 'GL/internal',
+  )
 endif
 
 opencl_headers = files(

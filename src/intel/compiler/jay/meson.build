@@ -41,7 +41,7 @@ jay_nir_algebraic = custom_target(
   'jay_nir_algebraic.c',
   input : ['jay_nir_algebraic.py'],
   output : 'jay_nir_algebraic.c',
-  command : [prog_python, '@INPUT@', '@OUTPUT@', '-p', dir_compiler_nir] ,
+  command : [prog_python, '@INPUT@', '@OUTPUT@', '-p', dir_compiler_nir],
   depend_files : nir_algebraic_depends,
 )
 
@@ -86,7 +86,16 @@ libintel_compiler_jay = static_library(
   include_directories : [inc_include, inc_src, inc_intel],
   c_args : [no_override_init_args, soong_compat_c_args, '-Wno-c23-extensions', '-Wno-array-bounds'],
   gnu_symbol_visibility : 'hidden',
-  dependencies : [idep_nir_headers, idep_jay_opcodes_h, idep_jay_builder_opcodes_h, idep_jay_extra_info_h, idep_mesautil, idep_intel_dev, idep_intel_compiler_gen, idep_mda],
+  dependencies : [
+    idep_nir_headers,
+    idep_jay_opcodes_h,
+    idep_jay_builder_opcodes_h,
+    idep_jay_extra_info_h,
+    idep_mesautil,
+    idep_intel_dev,
+    idep_intel_compiler_gen,
+    idep_mda,
+  ],
   build_by_default : false,
 )
 
@@ -105,13 +114,22 @@ if with_tests
     executable(
       'jay_tests',
       files(
-         'test/test-lower-post-ra.cpp',
-         'test/test-optimizer.cpp',
+        'test/test-lower-post-ra.cpp',
+        'test/test-optimizer.cpp',
       ),
       c_args : [c_msvc_compat_args, no_override_init_args, soong_compat_c_args],
       gnu_symbol_visibility : 'hidden',
       include_directories : [inc_include, inc_src, inc_intel],
-      dependencies: [idep_gtest, idep_nir, idep_jay_opcodes_h, idep_jay_builder_opcodes_h, idep_jay_extra_info_h, idep_mesautil, idep_intel_dev, idep_intel_compiler_gen],
+      dependencies : [
+        idep_gtest,
+        idep_nir,
+        idep_jay_opcodes_h,
+        idep_jay_builder_opcodes_h,
+        idep_jay_extra_info_h,
+        idep_mesautil,
+        idep_intel_dev,
+        idep_intel_compiler_gen,
+      ],
       link_with : [libintel_compiler_jay],
     ),
     suite : ['intel'],

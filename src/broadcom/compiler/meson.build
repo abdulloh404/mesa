@@ -37,7 +37,10 @@ v3d_nir_lower_algebraic_c = custom_target(
   input : 'v3d_nir_lower_algebraic.py',
   output : 'v3d_nir_lower_algebraic.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   capture : true,
   depend_files : nir_algebraic_depends,

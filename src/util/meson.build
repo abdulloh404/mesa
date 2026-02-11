@@ -7,7 +7,7 @@
 inc_util = [inc_include, include_directories('..')]
 
 if with_platform_android
-subdir('u_gralloc')
+  subdir('u_gralloc')
 endif
 
 subdir('blake3')
@@ -257,7 +257,11 @@ endforeach
 drirc_gen = files('drirc_gen.py')
 
 if with_tests
-  prog_xmllint = find_program('xmllint', required : false, native : true)
+  prog_xmllint = find_program(
+    'xmllint',
+    required : false,
+    native : true,
+  )
   if prog_xmllint.found()
     test(
       'drirc xml validation',
@@ -275,10 +279,12 @@ files_xmlconfig = files(
 
 files_xmlconfig += custom_target(
   'driconf_static.h',
-  input: ['driconf_static.py'] + files_drirc,
-  output: 'driconf_static.h',
-  command: [
-    prog_python, '@INPUT@', '@OUTPUT@',
+  input : ['driconf_static.py'] + files_drirc,
+  output : 'driconf_static.h',
+  command : [
+    prog_python,
+    '@INPUT@',
+    '@OUTPUT@',
   ],
 )
 
@@ -379,10 +385,10 @@ _libmesa_util = static_library(
   [files_mesa_util, files_debug_stack, format_srgb],
   include_directories : [inc_util, include_directories('format')],
   dependencies : deps_for_libmesa_util,
-  link_with: libmesa_util_links,
+  link_with : libmesa_util_links,
   c_args : [c_msvc_compat_args, soong_compat_c_args],
   gnu_symbol_visibility : 'hidden',
-  build_by_default : false
+  build_by_default : false,
 )
 
 # Mesa leaves strict aliasing on in the compiler, and xxhash code likes to
@@ -393,14 +399,18 @@ _libmesa_util = static_library(
 idep_mesautil = declare_dependency(
   sources : [shader_stats_h],
   link_with : _libmesa_util,
-  compile_args : [ '-DXXH_FORCE_ALIGN_CHECK=0', '-DXXH_FORCE_MEMORY_ACCESS=0' ],
+  compile_args : ['-DXXH_FORCE_ALIGN_CHECK=0', '-DXXH_FORCE_MEMORY_ACCESS=0'],
   include_directories : [inc_util],
   dependencies : deps_for_libmesa_util,
 )
 
 # Only install the drirc file if we build with support for parsing drirc files
 if use_xmlconfig
-   install_data(files_drirc, install_dir : join_paths(get_option('datadir'), 'drirc.d'), install_tag : 'runtime')
+  install_data(
+    files_drirc,
+    install_dir : join_paths(get_option('datadir'), 'drirc.d'),
+    install_tag : 'runtime',
+  )
 endif
 
 xmlconfig_deps = []
@@ -419,12 +429,8 @@ _libxmlconfig = static_library(
     c_msvc_compat_args,
     soong_compat_c_args,
     c_xmlconfig_arg,
-    '-DSYSCONFDIR="@0@"'.format(
-      join_paths(get_option('prefix'), get_option('sysconfdir'))
-    ),
-    '-DDATADIR="@0@"'.format(
-      join_paths(get_option('prefix'), get_option('datadir'))
-    ),
+    '-DSYSCONFDIR="@0@"'.format(join_paths(get_option('prefix'), get_option('sysconfdir'))),
+    '-DDATADIR="@0@"'.format(join_paths(get_option('prefix'), get_option('datadir'))),
   ],
   gnu_symbol_visibility : 'hidden',
   build_by_default : false,
@@ -446,7 +452,7 @@ _libparson = static_library(
 )
 
 idep_parson = declare_dependency(
-  link_with :  _libparson,
+  link_with : _libparson,
 )
 
 if with_any_rust
@@ -457,18 +463,20 @@ if with_tests
   # DRI_CONF macros use designated initializers (required for union
   # initializaiton), so we need c++2a since gtest forces us to use c++
   if host_machine.system() != 'windows' and cpp.has_argument('-std=c++2a')
-    test('xmlconfig',
-      executable('xmlconfig_test',
+    test(
+      'xmlconfig',
+      executable(
+        'xmlconfig_test',
         files('tests/xmlconfig.cpp'),
         dependencies : [idep_mesautil, idep_xmlconfig, idep_gtest],
         override_options : ['cpp_std=c++2a'],
-        cpp_args: ['-Wno-write-strings', c_xmlconfig_arg]
+        cpp_args : ['-Wno-write-strings', c_xmlconfig_arg],
       ),
       suite : ['util'],
-      env: ['HOME=' + join_paths(meson.current_source_dir(),
-                                 'tests', 'drirc_home'),
-            'DRIRC_CONFIGDIR=' + join_paths(meson.current_source_dir(),
-                                            'tests', 'drirc_configdir')],
+      env : [
+        'HOME=' + join_paths(meson.current_source_dir(), 'tests', 'drirc_home'),
+        'DRIRC_CONFIGDIR=' + join_paths(meson.current_source_dir(), 'tests', 'drirc_configdir'),
+      ],
       protocol : 'gtest',
     )
   endif
@@ -549,8 +557,10 @@ if with_tests
     # https://gitlab.freedesktop.org/mesa/mesa/-/issues/2788
     prog_winepath = find_program('winepath')
     process_test_exe_full_path = run_command(
-      prog_winepath, '-w', process_test_exe.full_path(),
-      check : true
+      prog_winepath,
+      '-w',
+      process_test_exe.full_path(),
+      check : true,
     ).stdout().strip()
   else
     process_test_exe_full_path = process_test_exe.full_path()
@@ -560,17 +570,17 @@ if with_tests
     'process',
     process_test_exe,
     suite : ['util'],
-    env: ['BUILD_FULL_PATH='+process_test_exe_full_path]
+    env : ['BUILD_FULL_PATH=' + process_test_exe_full_path],
   )
 
   test(
     'process_with_overrides',
     process_test_exe,
     suite : ['util'],
-    env: [
-      'BUILD_FULL_PATH='+process_test_exe_full_path,
+    env : [
+      'BUILD_FULL_PATH=' + process_test_exe_full_path,
       'MESA_PROCESS_NAME=hello',
-    ]
+    ],
   )
 
   subdir('tests/hash_table')

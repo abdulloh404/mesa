@@ -25,10 +25,10 @@ gamma_includes = [
 gamma_lib = static_library(
   'gamma',
   [libgamma_files],
-  cpp_args: [cpp_msvc_compat_args],
-  link_with: [],
-  include_directories: gamma_includes,
-  dependencies: [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan],
+  cpp_args : [cpp_msvc_compat_args],
+  link_with : [],
+  include_directories : gamma_includes,
+  dependencies : [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan],
 )
 
 executable(
@@ -42,19 +42,19 @@ executable(
     'gamma_file_view.cpp',
     spv_shaders,
   ],
-  cpp_args: cpp_msvc_compat_args,
-  gnu_symbol_visibility: 'hidden',
-  link_with: [gamma_lib],
-  include_directories: gamma_includes,
-  dependencies: [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan],
+  cpp_args : cpp_msvc_compat_args,
+  gnu_symbol_visibility : 'hidden',
+  link_with : [gamma_lib],
+  include_directories : gamma_includes,
+  dependencies : [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan],
 )
 
 executable(
   'gamma_replay',
-  [ 'main_replay.cpp', 'gamma_replayer.cpp' ],
-  cpp_args: cpp_msvc_compat_args,
-  gnu_symbol_visibility: 'hidden',
-  link_with: [gamma_lib],
-  include_directories: gamma_includes,
-  dependencies: [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan],
+  ['main_replay.cpp', 'gamma_replayer.cpp'],
+  cpp_args : cpp_msvc_compat_args,
+  gnu_symbol_visibility : 'hidden',
+  link_with : [gamma_lib],
+  include_directories : gamma_includes,
+  dependencies : [idep_mesautil, libimgui_sdl3_vulkan_dep, dep_sdl3, dep_vulkan],
 )

@@ -4,7 +4,10 @@
 # SPDX-License-Identifier: MIT
 
 if get_option('precomp-compiler') == 'system'
-  prog_pco_clc = find_program('pco_clc', native : true)
+  prog_pco_clc = find_program(
+    'pco_clc',
+    native : true,
+  )
 else
   prog_pco_clc = executable(
     'pco_clc',
@@ -28,7 +31,7 @@ uscgen_devices = get_option('imagination-uscgen-devices')
 foreach uscgen_device : uscgen_devices
   device_info_path = join_paths(pvr_device_info_dir, uscgen_device + '.h')
   if not fs.is_file(device_info_path)
-     error('Missing device info for ' + uscgen_device)
+    error('Missing device info for ' + uscgen_device)
   endif
 endforeach
 
@@ -37,7 +40,7 @@ pco_uscgen_programs = custom_target(
   input : pco_usclib_spv,
   output : ['pco_uscgen_programs.h', 'pco_uscgen_programs.c'],
   command : [prog_pco_clc, pco_usclib_spv, '@OUTPUT@', uscgen_devices],
-  env: ['PCO_DEBUG=no_pred_cf'],
+  env : ['PCO_DEBUG=no_pred_cf'],
 )
 
 idep_pco_uscgen_programs_headers = declare_dependency(
@@ -58,5 +61,5 @@ libpowervr_uscgen = static_library(
   include_directories : [inc_imagination],
   c_args : [no_override_init_args],
   gnu_symbol_visibility : 'hidden',
-  dependencies: [idep_nir, idep_mesautil],
+  dependencies : [idep_nir, idep_mesautil],
 )

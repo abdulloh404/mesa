@@ -69,5 +69,5 @@ libsoftpipe = static_library(
 
 driver_softpipe = declare_dependency(
   compile_args : '-DGALLIUM_SOFTPIPE',
-  link_with : libsoftpipe
+  link_with : libsoftpipe,
 )

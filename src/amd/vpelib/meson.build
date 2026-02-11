@@ -1,23 +1,25 @@
 # Copyright 2022 Advanced Micro Devices, Inc.
 # SPDX-License-Identifier: MIT
 
-c_args_vpe = cc.get_supported_arguments([
-  '-Wall',
-  '-Wextra',
-  '-Wno-unused',
-  '-Wno-unused-parameter',
-  '-Wno-unused-command-line-argument',
-  '-Wno-ignored-qualifiers',
-  '-Wno-missing-field-initializers',
-  '-Wno-self-assign',
-  '-Wno-implicit-fallthrough',
-  '-Werror=comment',
-  '-Werror=missing-braces',
-  '-Werror=override-init',
-  '-Werror=enum-conversion',
-  '-Werror=enum-compare',
-  '-Werror=parentheses',
-])
+c_args_vpe = cc.get_supported_arguments(
+  [
+    '-Wall',
+    '-Wextra',
+    '-Wno-unused',
+    '-Wno-unused-parameter',
+    '-Wno-unused-command-line-argument',
+    '-Wno-ignored-qualifiers',
+    '-Wno-missing-field-initializers',
+    '-Wno-self-assign',
+    '-Wno-implicit-fallthrough',
+    '-Werror=comment',
+    '-Werror=missing-braces',
+    '-Werror=override-init',
+    '-Werror=enum-conversion',
+    '-Werror=enum-compare',
+    '-Werror=parentheses',
+  ],
+)
 
 c_args_vpe += [
   '-DLITTLEENDIAN_CPU',
@@ -174,5 +176,5 @@ libvpe = static_library(
   vpe_files,
   install : false,
   c_args : c_args_vpe,
-  include_directories : inc_amd_vpe
+  include_directories : inc_amd_vpe,
 )

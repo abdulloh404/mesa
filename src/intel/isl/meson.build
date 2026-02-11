@@ -49,21 +49,28 @@ isl_gfx20_files = files(
 )
 
 isl_per_hw_ver_libs = []
-foreach g : [['40', isl_gfx4_files], ['50', []], ['60', isl_gfx6_files],
-             ['70', isl_gfx7_files], ['75', []], ['80', isl_gfx8_files],
-             ['90', isl_gfx9_files], ['110', []], ['120', isl_gfx12_files],
-             ['125', isl_gfx12_files], ['200', isl_gfx20_files],
-             ['300', isl_gfx20_files], ['350', isl_gfx20_files]]
+foreach g : [
+  ['40', isl_gfx4_files],
+  ['50', []],
+  ['60', isl_gfx6_files],
+  ['70', isl_gfx7_files],
+  ['75', []],
+  ['80', isl_gfx8_files],
+  ['90', isl_gfx9_files],
+  ['110', []],
+  ['120', isl_gfx12_files],
+  ['125', isl_gfx12_files],
+  ['200', isl_gfx20_files],
+  ['300', isl_gfx20_files],
+  ['350', isl_gfx20_files],
+]
   _gfx_ver = g[0]
   isl_per_hw_ver_libs += static_library(
     'isl_per_hw_ver@0@'.format(_gfx_ver),
     [g[1], isl_per_hw_ver_files],
     include_directories : [inc_include, inc_src, inc_intel],
     dependencies : [idep_mesautil, idep_intel_dev, idep_genxml],
-    c_args : [
-      no_override_init_args,
-      '-DGFX_VERx10=@0@'.format(_gfx_ver)
-    ],
+    c_args : [no_override_init_args, '-DGFX_VERx10=@0@'.format(_gfx_ver)],
     gnu_symbol_visibility : 'hidden',
   )
 endforeach
@@ -75,9 +82,7 @@ isl_format_layout_c = custom_target(
   command : [prog_python, '@INPUT0@', '--csv', '@INPUT1@', '--out', '@OUTPUT@'],
 )
 
-files_isl_tiled_memcpy = files(
-  'isl_tiled_memcpy_normal.c'
-)
+files_isl_tiled_memcpy = files('isl_tiled_memcpy_normal.c')
 
 files_isl_tiled_memcpy_sse41 = files(
   'isl_tiled_memcpy_sse41.c',
@@ -87,13 +92,14 @@ isl_tiled_memcpy = static_library(
   'isl_tiled_memcpy',
   [files_isl_tiled_memcpy],
   include_directories : [
-    inc_include, inc_src, inc_intel,
+    inc_include,
+    inc_src,
+    inc_intel,
   ],
-
   dependencies : [idep_mesautil, idep_intel_dev],
   c_args : [no_override_init_args, soong_compat_c_args, sse2_arg],
   gnu_symbol_visibility : 'hidden',
-  extra_files : ['isl_tiled_memcpy.c']
+  extra_files : ['isl_tiled_memcpy.c'],
 )
 
 if with_sse41
@@ -101,13 +107,15 @@ if with_sse41
     'isl_tiled_memcpy_sse41',
     [files_isl_tiled_memcpy_sse41],
     include_directories : [
-      inc_include, inc_src, inc_intel,
+      inc_include,
+      inc_src,
+      inc_intel,
     ],
     dependencies : [idep_mesautil, idep_intel_dev],
     link_args : ['-Wl,--exclude-libs=ALL'],
     c_args : [no_override_init_args, sse2_arg, sse41_args],
     gnu_symbol_visibility : 'hidden',
-    extra_files : ['isl_tiled_memcpy.c']
+    extra_files : ['isl_tiled_memcpy.c'],
   )
 else
   isl_tiled_memcpy_sse41 = []
@@ -135,16 +143,16 @@ libisl = static_library(
 )
 
 if with_intel_tools
-isl_query = executable(
-  'isl_query',
-  files('isl_query.c'),
-  dependencies : [idep_mesautil, dep_m, idep_intel_dev],
-  include_directories : [inc_include, inc_src, inc_intel],
-  link_with : [libisl],
-  c_args : [no_override_init_args],
-  gnu_symbol_visibility : 'hidden',
-  install : false
-)
+  isl_query = executable(
+    'isl_query',
+    files('isl_query.c'),
+    dependencies : [idep_mesautil, dep_m, idep_intel_dev],
+    include_directories : [inc_include, inc_src, inc_intel],
+    link_with : [libisl],
+    c_args : [no_override_init_args],
+    gnu_symbol_visibility : 'hidden',
+    install : false,
+  )
 endif
 
 if with_tests
@@ -154,7 +162,7 @@ if with_tests
       'isl_surf_get_image_offset_test',
       'tests/isl_surf_get_image_offset_test.c',
       dependencies : [dep_m, idep_mesautil, idep_intel_dev],
-      link_with:  libisl,
+      link_with : libisl,
       include_directories : [inc_include, inc_src, inc_intel],
     ),
     suite : ['intel'],
@@ -207,7 +215,7 @@ if with_tests
       'isl_surf_get_image_range_B_tile_test',
       'tests/isl_surf_get_image_range_B_tile_test.c',
       dependencies : [dep_m, idep_mesautil, idep_intel_dev],
-      link_with:  libisl,
+      link_with : libisl,
       include_directories : [inc_include, inc_src, inc_intel],
     ),
     suite : ['intel'],

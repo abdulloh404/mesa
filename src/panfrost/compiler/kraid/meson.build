@@ -2,29 +2,33 @@
 # Copyright © 2026 Arm Ltd.
 # SPDX-License-Identifier: MIT
 
-dep_bitflags = dependency('bitflags',
+dep_bitflags = dependency(
+  'bitflags',
   version : '>= 2.9.1',
   fallback : ['bitflags-2-rs', 'dep_bitflags'],
   required : true,
 )
 
-dep_paste = dependency('paste',
+dep_paste = dependency(
+  'paste',
   version : '>= 1.0.14',
   fallback : ['paste-1-rs', 'dep_paste'],
   required : true,
 )
 
-dep_rustc_hash = dependency('rustc-hash',
-  version: '>= 2.0',
-  fallback: ['rustc-hash-2-rs', 'dep_rustc_hash'],
-  required: true,
+dep_rustc_hash = dependency(
+  'rustc-hash',
+  version : '>= 2.0',
+  fallback : ['rustc-hash-2-rs', 'dep_rustc_hash'],
+  required : true,
 )
 
-dep_xml_rs = dependency('xml',
-  version: '>= 1.2.1',
-  fallback: ['xml-rs', 'dep_xml_rs'],
-  required: true,
-  native: true,
+dep_xml_rs = dependency(
+  'xml',
+  version : '>= 1.2.1',
+  fallback : ['xml-rs', 'dep_xml_rs'],
+  required : true,
+  native : true,
 )
 
 _kraid_bindings_deps = [
@@ -102,21 +106,20 @@ _libkraid_proc_macros_rs = rust.proc_macro(
     idep_compiler_proc_rs,
     dep_syn,
   ],
-  link_with : [
-    _libkraid_proc_rs
-  ],
+  link_with : [_libkraid_proc_rs],
   rust_args : rust_global_args,
 )
 
 _libkraid_rust_args = [
   panfrost_rust_args,
-  '--cfg', 'kraid_isa_xml_path="' + meson.current_source_dir() / 'isa-v9-v14.xml"',
+  '--cfg',
+  'kraid_isa_xml_path="' + meson.current_source_dir() / 'isa-v9-v14.xml"',
   # Otherwise, rustc trips up on -pthread
   '-Clink-arg=-Wno-unused-command-line-argument',
 ]
 
 if with_panfrost_disassemble
-  _libkraid_rust_args += [ '--cfg', 'kraid_disasm' ]
+  _libkraid_rust_args += ['--cfg', 'kraid_disasm']
 endif
 
 libpanfrost_kraid = static_library(
@@ -192,10 +195,11 @@ if with_tests and get_option('b_sanitize') == 'none' and not with_platform_andro
       '--skip', 'hw_tests::',
     ],
     suite : ['panfrost'],
-    rust_args: [
+    rust_args : [
       # This is needed to ensure we link against glibc
       # See also https://gitlab.freedesktop.org/mesa/mesa/-/issues/11632
-      '-C', 'default-linker-libraries',
+      '-C',
+      'default-linker-libraries',
       # Meson adds --test but no --cfg test, do it manually to help rust-analyzer
       '--cfg', 'test',
     ],

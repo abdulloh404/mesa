@@ -1,16 +1,9 @@
 # Copyright © 2017-2019 Intel Corporation
 # SPDX-License-Identifier: MIT
 
-libva_c_args = [
-    '-DVA_DRIVER_INIT_FUNC=__vaDriverInit_@0@_@1@'.format(
-        libva_version[0], libva_version[1]
-    )
-]
+libva_c_args = ['-DVA_DRIVER_INIT_FUNC=__vaDriverInit_@0@_@1@'.format(libva_version[0], libva_version[1])]
 
-libva_files = files(
-    'buffer.c', 'config.c', 'context.c', 'display.c',
-    'picture.c', 'surface.c', 'decode.c', 'image.c'
-)
+libva_files = files('buffer.c', 'config.c', 'context.c', 'display.c', 'picture.c', 'surface.c', 'decode.c', 'image.c')
 
 if with_gfx_compute
   libva_files += files('postproc.c', 'subpicture.c')
@@ -61,7 +54,12 @@ libva_st = static_library(
   gnu_symbol_visibility : 'hidden',
   include_directories : [inc_include, inc_src, inc_gallium, inc_gallium_aux],
   dependencies : [
-    dep_va_headers_sources, dep_x11_xcb, dep_xcb, dep_xcb_dri3,
-    dep_libdrm, idep_mesautil, driver_zink,
+    dep_va_headers_sources,
+    dep_x11_xcb,
+    dep_xcb,
+    dep_xcb_dri3,
+    dep_libdrm,
+    idep_mesautil,
+    driver_zink,
   ],
 )

@@ -3,41 +3,47 @@
 
 radv_tracepoints = custom_target(
   'radv_tracepoints.[ch]',
-  input: ['radv_tracepoints.py', vk_api_xml],
-  output: ['radv_tracepoints.c', 'radv_entrypoint_tracepoints.c', 'radv_tracepoints_perfetto.h', 'radv_tracepoints.h'],
-  command: [
-    prog_python, '@INPUT0@',
-    '--import-path', mesa_python_path,
-    '--src','@OUTPUT0@',
+  input : ['radv_tracepoints.py', vk_api_xml],
+  output : ['radv_tracepoints.c', 'radv_entrypoint_tracepoints.c', 'radv_tracepoints_perfetto.h', 'radv_tracepoints.h'],
+  command : [
+    prog_python,
+    '@INPUT0@',
+    '--import-path',
+    mesa_python_path,
+    '--src', '@OUTPUT0@',
     '--entrypoints-src', '@OUTPUT1@',
     '--perfetto-hdr', '@OUTPUT2@',
     '--hdr', '@OUTPUT3@',
     '--xml', '@INPUT1@',
   ],
-  depend_files: u_trace_py,
+  depend_files : u_trace_py,
 )
 
 idep_radv_tracepoints = declare_dependency(
-  sources: radv_tracepoints,
+  sources : radv_tracepoints,
 )
 
 radv_entrypoints_gen_command = [
-  prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--proto', '--weak',
-  '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@',
-  '--beta', with_vulkan_beta.to_string()
+  prog_python,
+  '@INPUT0@',
+  '--xml', '@INPUT1@',
+  '--proto',
+  '--weak',
+  '--out-h', '@OUTPUT0@',
+  '--out-c', '@OUTPUT1@',
+  '--beta',
+  with_vulkan_beta.to_string(),
 ]
 
 radv_entrypoints_gen_command += [
   # RADV entrypooints
   '--prefix', 'radv',
-
   # Tracing layer entrypoints
   '--device-prefix', 'sqtt',
   '--device-prefix', 'rra',
   '--device-prefix', 'rmv',
   '--device-prefix', 'ctx_roll',
   '--device-prefix', 'utrace',
-
   # Command buffer annotation layer entrypoints
   '--device-prefix', 'annotate',
 ]
@@ -52,14 +58,17 @@ radv_entrypoints = custom_target(
 
 radv_drirc = custom_target(
   'radv_drirc',
-  input  : [files('radv_drirc_gen.py'), drirc_gen, '00-radv-defaults.conf', '01-radv-performance.conf'],
+  input : [files('radv_drirc_gen.py'), drirc_gen, '00-radv-defaults.conf', '01-radv-performance.conf'],
   output : ['radv_drirc.c', 'radv_drirc.h'],
   command : [
-    prog_python, '@INPUT0@',
-    '--import-path', join_paths(dir_source_root, 'src/util'),
+    prog_python,
+    '@INPUT0@',
+    '--import-path',
+    join_paths(dir_source_root, 'src/util'),
     '--drirc-src', '@OUTPUT0@',
     '--drirc-hdr', '@OUTPUT1@',
-    '--validate', '@INPUT2@', '@INPUT3@',
+    '--validate', '@INPUT2@',
+    '@INPUT3@',
   ],
 )
 
@@ -281,24 +290,38 @@ libvulkan_radeon = shared_library(
   'vulkan_radeon',
   [libradv_files, radv_entrypoints, radv_drirc, sha1_h, bvh_spv, radv_annotate_layer],
   vs_module_defs : vulkan_api_def,
-  include_directories : [
-    inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm,
-    inc_util, inc_virtio_gpu
-  ],
+  include_directories : [inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm, inc_util, inc_virtio_gpu],
   link_with : [
-    libamd_common, libamd_common_llvm, libamdgpu_addrlib,
+    libamd_common,
+    libamd_common_llvm,
+    libamdgpu_addrlib,
   ],
   dependencies : [
-    dep_llvm, dep_libdrm_amdgpu, dep_thread, dep_elf, dep_dl, dep_m,
-    dep_valgrind, radv_deps, idep_aco,
-    idep_mesautil, idep_nir, idep_vulkan_util, idep_vulkan_wsi,
-    idep_vulkan_runtime, idep_amd_generated_headers, idep_xmlconfig,
+    dep_llvm,
+    dep_libdrm_amdgpu,
+    dep_thread,
+    dep_elf,
+    dep_dl,
+    dep_m,
+    dep_valgrind,
+    radv_deps,
+    idep_aco,
+    idep_mesautil,
+    idep_nir,
+    idep_vulkan_util,
+    idep_vulkan_wsi,
+    idep_vulkan_runtime,
+    idep_amd_generated_headers,
+    idep_xmlconfig,
     idep_radv_tracepoints,
   ],
   c_args : [no_override_init_args, radv_flags, c_msvc_compat_args],
   cpp_args : [radv_flags, cpp_msvc_compat_args],
   link_args : [
-    ld_args_build_id, ld_args_bsymbolic, ld_args_gc_sections, vulkan_icd_link_args,
+    ld_args_build_id,
+    ld_args_bsymbolic,
+    ld_args_gc_sections,
+    vulkan_icd_link_args,
   ],
   link_depends : vulkan_icd_link_depends,
   gnu_symbol_visibility : 'hidden',
@@ -311,8 +334,10 @@ if with_symbols_check
     'radv symbols check',
     symbols_check,
     args : [
-      '--lib', libvulkan_radeon,
-      '--symbols-file', vulkan_icd_symbols,
+      '--lib',
+      libvulkan_radeon,
+      '--symbols-file',
+      vulkan_icd_symbols,
       '--ignore-symbol', 'ac_init_shared_llvm_once',
       symbols_check_args,
     ],
@@ -323,11 +348,16 @@ endif
 icd_file_name = libname_prefix + 'vulkan_radeon.' + libname_suffix
 
 icd_command = [
-  prog_python, '@INPUT0@',
-  '--api-version', '1.4', '--xml', '@INPUT1@',
-  '--sizeof-pointer', sizeof_pointer,
-  '--icd-lib-path', vulkan_icd_lib_path,
-  '--icd-filename', icd_file_name,
+  prog_python,
+  '@INPUT0@',
+  '--api-version', '1.4',
+  '--xml', '@INPUT1@',
+  '--sizeof-pointer',
+  sizeof_pointer,
+  '--icd-lib-path',
+  vulkan_icd_lib_path,
+  '--icd-filename',
+  icd_file_name,
   '--out', '@OUTPUT@',
 ]
 if with_platform_windows
@@ -351,11 +381,16 @@ _dev_icd = custom_target(
   input : [vk_icd_gen, vk_api_xml],
   output : _dev_icdname,
   command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--sizeof-pointer', sizeof_pointer,
-    '--icd-lib-path', meson.current_build_dir(),
-    '--icd-filename', icd_file_name,
+    prog_python,
+    '@INPUT0@',
+    '--api-version', '1.4',
+    '--xml', '@INPUT1@',
+    '--sizeof-pointer',
+    sizeof_pointer,
+    '--icd-lib-path',
+    meson.current_build_dir(),
+    '--icd-filename',
+    icd_file_name,
     '--out', '@OUTPUT@',
   ],
   build_by_default : true,
@@ -387,7 +422,7 @@ if with_radv_tests
         inc_util,
         include_directories('.'),
       ],
-      link_with  : [ libamd_common, libvulkan_radeon, libamdgpu_noop_drm_shim ],
+      link_with : [libamd_common, libvulkan_radeon, libamdgpu_noop_drm_shim],
       dependencies : [dep_llvm, dep_thread, idep_gtest, idep_nir, idep_mesautil, idep_vulkan_util_headers],
     ),
     suite : ['compiler', 'nir'],

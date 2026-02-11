@@ -3,11 +3,9 @@
 
 libintel_decoder_files = files(
   'intel_decoder.h',
-  )
+)
 
-libintel_decoder_deps = [
-  idep_intel_dev
-]
+libintel_decoder_deps = [idep_intel_dev]
 
 if not dep_expat.found()
   libintel_decoder_files += files(
@@ -83,22 +81,17 @@ if with_tests and not with_platform_android
     output : _name,
     command : [prog_python, '@INPUT@', '--pack'],
     capture : true,
-    depend_files: gen_pack_header_deps
+    depend_files : gen_pack_header_deps,
   )
 
-  genxml_path = join_paths(meson.current_source_dir(),
-                           '@0@'.format(gentest_xml))
+  genxml_path = join_paths(meson.current_source_dir(), '@0@'.format(gentest_xml))
 
   test(
     'genxml_test',
     executable(
       'genxml_test',
       ['tests/genxml_test.c', gentest_pack],
-      include_directories : [
-        inc_include,
-        inc_src,
-        inc_intel
-      ],
+      include_directories : [inc_include, inc_src, inc_intel],
       dependencies : [
         idep_libintel_common,
         idep_intel_decoder_gen,

@@ -3,15 +3,12 @@
 
 freedreno_devices_h = custom_target(
   'freedreno_devices.h',
-  input: 'freedreno_devices.py',
-  output: 'freedreno_devices.h',
-  command: [
-    prog_python, '@INPUT@',
-    '-p', join_paths(meson.project_build_root(), 'src/freedreno/registers/adreno/')
-  ],
-  depends: freedreno_py_header_files,
-  depend_files: [files('freedreno_dev_info.py')],
-  capture: true,
+  input : 'freedreno_devices.py',
+  output : 'freedreno_devices.h',
+  command : [prog_python, '@INPUT@', '-p', join_paths(meson.project_build_root(), 'src/freedreno/registers/adreno/')],
+  depends : freedreno_py_header_files,
+  depend_files : [files('freedreno_dev_info.py')],
+  capture : true,
 )
 
 libfreedreno_common = static_library(
@@ -31,16 +28,16 @@ libfreedreno_common = static_library(
     freedreno_devices_h,
     freedreno_pm4_xml_header_file,
     sha1_h,
-    'redump.h'
+    'redump.h',
   ],
   include_directories : [inc_freedreno, inc_include, inc_src],
   c_args : [no_override_init_args, soong_compat_c_args],
   build_by_default : false,
-  dependencies: [idep_mesautil],
+  dependencies : [idep_mesautil],
   gnu_symbol_visibility : 'hidden',
 )
 
 idep_libfreedreno_common = declare_dependency(
-  link_with: [libfreedreno_common],
+  link_with : [libfreedreno_common],
   include_directories : [inc_freedreno, inc_include, inc_src],
 )

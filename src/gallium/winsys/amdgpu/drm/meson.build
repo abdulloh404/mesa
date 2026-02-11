@@ -9,16 +9,19 @@ endif
 libamdgpuwinsys = static_library(
   'amdgpuwinsys',
   files(
-    'amdgpu_bo.c', 'amdgpu_bo.h', 'amdgpu_cs.cpp', 'amdgpu_cs.h',
-    'amdgpu_surface.c', 'amdgpu_userq.c', 'amdgpu_userq.h', 'amdgpu_winsys.c',
+    'amdgpu_bo.c',
+    'amdgpu_bo.h',
+    'amdgpu_cs.cpp',
+    'amdgpu_cs.h',
+    'amdgpu_surface.c',
+    'amdgpu_userq.c',
+    'amdgpu_userq.h',
+    'amdgpu_winsys.c',
     'amdgpu_winsys.h',
   ),
-  include_directories : [
-    inc_amd, inc_gallium, inc_gallium_aux, inc_include, inc_src,
-    inc_amd_common, inc_virtio_gpu
-  ],
+  include_directories : [inc_amd, inc_gallium, inc_gallium_aux, inc_include, inc_src, inc_amd_common, inc_virtio_gpu],
   gnu_symbol_visibility : 'hidden',
   link_with : libamdgpu_addrlib,
   dependencies : [dep_libdrm_amdgpu, idep_amd_generated_headers, idep_mesautil],
-  c_args : c_args
+  c_args : c_args,
 )

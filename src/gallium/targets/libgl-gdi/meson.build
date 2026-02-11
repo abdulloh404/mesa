@@ -5,7 +5,7 @@ opengl32_link_args = []
 
 opengl32_def = custom_target(
   'opengl32.def',
-  input: 'opengl32.def.in',
+  input : 'opengl32.def.in',
   output : 'opengl32.def',
   command : gen_vs_module_defs_normal_command,
 )
@@ -15,14 +15,13 @@ libopengl32 = shared_library(
   ['stw_wgl.c'],
   vs_module_defs : opengl32_def,
   include_directories : [
-    inc_include, inc_wgl, inc_src, inc_gallium,
+    inc_include,
+    inc_wgl,
+    inc_src,
+    inc_gallium,
   ],
-  link_with : [
-    libgallium_wgl, libglapi_bridge
-  ],
-  dependencies : [
-    idep_mesautil
-  ],
+  link_with : [libgallium_wgl, libglapi_bridge],
+  dependencies : [idep_mesautil],
   c_args : ['-D_GDI32_'],
   link_args : opengl32_link_args,
   name_prefix : '',  # otherwise mingw will create libopengl32.dll

@@ -2,10 +2,10 @@
 # SPDX-License-Identifier: MIT
 
 files_mlw_codec = files(
-   'source/mlw_encode.cpp',
-   'source/mlw_encode_fwd.cpp',
-   'source/ml_ethosu_encode.cpp',
-   'source/mlw_decode.cpp',
+  'source/mlw_encode.cpp',
+  'source/mlw_encode_fwd.cpp',
+  'source/ml_ethosu_encode.cpp',
+  'source/mlw_decode.cpp',
 )
 
 # mlw_codec is vendored verbatim from Arm's Regor compiler (Ethos-U Vela).

@@ -28,13 +28,20 @@ anv_bvh_includes = files(
 )
 
 foreach shader : bvh_shaders
-  foreach gfx: gfx_versions
+  foreach gfx : gfx_versions
     file_name_ver = gfx[0]
     define_ver = gfx[1]
     command = [
-      prog_glslang, '-V', '-I' + vk_bvh_include_dir, '-I' + anv_bvh_include_dir,
-      '--target-env', 'spirv1.5', '-x', '-o', '@OUTPUT@', '@INPUT@',
-      '-DGFX_VERx10=' + define_ver # so that we can use this macro inside shaders
+      prog_glslang,
+      '-V',
+      '-I' + vk_bvh_include_dir,
+      '-I' + anv_bvh_include_dir,
+      '--target-env', 'spirv1.5',
+      '-x',
+      '-o',
+      '@OUTPUT@',
+      '@INPUT@',
+      '-DGFX_VERx10=' + define_ver,  # so that we can use this macro inside shaders
     ] + (with_mesa_debug ? ['-g'] : [])
     command += glslang_quiet
     command += vk_glsl_shader_preamble
@@ -49,7 +56,7 @@ foreach shader : bvh_shaders
       input : shader,
       output : output_name,
       command : command,
-      depend_files: [vk_bvh_includes, anv_bvh_includes],
+      depend_files : [vk_bvh_includes, anv_bvh_includes],
     )
-   endforeach
+  endforeach
 endforeach

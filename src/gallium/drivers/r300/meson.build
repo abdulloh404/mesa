@@ -97,16 +97,25 @@ r300_nir_algebraic_c = custom_target(
   input : 'compiler/r300_nir_algebraic.py',
   output : 'r300_nir_algebraic.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir, '@OUTPUT@',
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
+    '@OUTPUT@',
   ],
   depend_files : nir_algebraic_depends,
 )
 
 libr300 = static_library(
   'r300',
-  files_r300, r300_nir_algebraic_c,
+  files_r300,
+  r300_nir_algebraic_c,
   include_directories : [
-    inc_src, inc_include, inc_gallium, inc_gallium_aux, inc_gallium_drivers,
+    inc_src,
+    inc_include,
+    inc_gallium,
+    inc_gallium_aux,
+    inc_gallium_drivers,
   ],
   gnu_symbol_visibility : 'hidden',
   dependencies : [dep_llvm, idep_mesautil, idep_nir, idep_xmlconfig],

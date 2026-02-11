@@ -6,7 +6,10 @@ ir3_nir_trig_c = custom_target(
   input : 'ir3_nir_trig.py',
   output : 'ir3_nir_trig.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   capture : true,
   depend_files : nir_algebraic_depends,
@@ -17,7 +20,10 @@ ir3_nir_imul_c = custom_target(
   input : 'ir3_nir_imul.py',
   output : 'ir3_nir_imul.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   capture : true,
   depend_files : nir_algebraic_depends,
@@ -28,7 +34,10 @@ ir3_nir_branch_and_or_not_c = custom_target(
   input : 'ir3_nir_branch_and_or_not.py',
   output : 'ir3_nir_branch_and_or_not.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   capture : true,
   depend_files : nir_algebraic_depends,
@@ -39,7 +48,10 @@ ir3_nir_triop_bitwise_c = custom_target(
   input : 'ir3_nir_triop_bitwise.py',
   output : 'ir3_nir_triop_bitwise.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   capture : true,
   depend_files : nir_algebraic_depends,
@@ -47,20 +59,23 @@ ir3_nir_triop_bitwise_c = custom_target(
 
 ir3_parser = custom_target(
   'ir3_parser.[ch]',
-  input: 'ir3_parser.y',
-  output: ['ir3_parser.c', 'ir3_parser.h'],
-  command: [
-    prog_bison, '@INPUT@', '--name-prefix=ir3_yy', '--defines=@OUTPUT1@', '--output=@OUTPUT0@', '-Werror', '-Wcounterexamples'
-  ]
+  input : 'ir3_parser.y',
+  output : ['ir3_parser.c', 'ir3_parser.h'],
+  command : [
+    prog_bison,
+    '@INPUT@',
+    '--name-prefix=ir3_yy',
+    '--defines=@OUTPUT1@',
+    '--output=@OUTPUT0@', '-Werror',
+    '-Wcounterexamples',
+  ],
 )
 
 ir3_lexer = custom_target(
   'ir3_lexer.c',
-  input: 'ir3_lexer.l',
-  output: 'ir3_lexer.c',
-  command: [
-    prog_flex, '-o', '@OUTPUT@', '@INPUT@'
-  ]
+  input : 'ir3_lexer.l',
+  output : 'ir3_lexer.c',
+  command : [prog_flex, '-o', '@OUTPUT@', '@INPUT@'],
 )
 
 libfreedreno_ir3_files = files(
@@ -134,43 +149,47 @@ libfreedreno_ir3_files = files(
 
 libfreedreno_ir3 = static_library(
   'freedreno_ir3',
-  [libfreedreno_ir3_files,
+  [
+    libfreedreno_ir3_files,
     ir3_nir_trig_c,
     ir3_nir_imul_c,
     ir3_nir_branch_and_or_not_c,
     ir3_nir_triop_bitwise_c,
-    ir3_parser[0], ir3_parser[1],
+    ir3_parser[0],
+    ir3_parser[1],
     ir3_lexer,
   ],
   include_directories : [inc_freedreno, inc_include, inc_src],
   c_args : [no_override_init_args, soong_compat_c_args],
   cpp_args : [soong_compat_cpp_args],
   gnu_symbol_visibility : 'hidden',
-  link_with: [libir3encode, libfreedreno_common],
+  link_with : [libir3encode, libfreedreno_common],
   dependencies : [idep_libir3decode, idep_nir_headers, dep_dl, idep_mesautil],
   build_by_default : false,
 )
 
-test('ir3_disasm',
+test(
+  'ir3_disasm',
   executable(
     'ir3_disasm',
     'tests/disasm.c',
     link_args : [ld_args_build_id],
-    link_with: [libfreedreno_ir3],
-    dependencies: [idep_libir3decode, idep_mesautil, idep_nir],
-    include_directories: [inc_freedreno, inc_include, inc_src],
+    link_with : [libfreedreno_ir3],
+    dependencies : [idep_libir3decode, idep_mesautil, idep_nir],
+    include_directories : [inc_freedreno, inc_include, inc_src],
   ),
-  suite: ['freedreno'],
+  suite : ['freedreno'],
 )
 
-test('ir3_delay_test',
+test(
+  'ir3_delay_test',
   executable(
     'ir3_delay_test',
     'tests/delay.c',
-    link_with: libfreedreno_ir3,
-    link_args: ld_args_build_id,
-    dependencies: [idep_mesautil, idep_nir],
-    include_directories: [inc_freedreno, inc_include, inc_src],
+    link_with : libfreedreno_ir3,
+    link_args : ld_args_build_id,
+    dependencies : [idep_mesautil, idep_nir],
+    include_directories : [inc_freedreno, inc_include, inc_src],
   ),
-  suite: ['freedreno'],
+  suite : ['freedreno'],
 )

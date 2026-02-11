@@ -11,8 +11,13 @@ if with_apitrace and not with_glvnd and not with_platform_windows
     input : [apitrace_gen_py, 'gles1-symbols.txt'],
     output : 'es1_apitrace_aliases.txt',
     command : [
-      prog_python, '@INPUT0@', apitrace_source_dir, 'aliases',
-      '--mesa-xml', apitrace_mesa_xml, '--symbols', '@INPUT1@',
+      prog_python,
+      '@INPUT0@',
+      apitrace_source_dir,
+      'aliases',
+      '--mesa-xml',
+      apitrace_mesa_xml,
+      '--symbols', '@INPUT1@',
     ],
     depend_files : glapi_xml_py_deps,
     capture : true,
@@ -22,8 +27,14 @@ if with_apitrace and not with_glvnd and not with_platform_windows
     input : [apitrace_gen_py, 'gles1-symbols.txt'],
     output : 'es1_apitrace_wrap.cpp',
     command : [
-      prog_python, '@INPUT0@', apitrace_source_dir, 'wrap', '--gl-aliases',
-      '--mesa-xml', apitrace_mesa_xml, '--symbols', '@INPUT1@',
+      prog_python,
+      '@INPUT0@',
+      apitrace_source_dir,
+      'wrap',
+      '--gl-aliases',
+      '--mesa-xml',
+      apitrace_mesa_xml,
+      '--symbols', '@INPUT1@',
     ],
     depend_files : glapi_xml_py_deps,
     capture : true,
@@ -57,7 +68,7 @@ endif
 
 gles1_def = custom_target(
   'gles1.def',
-  input: 'gles1.def.in',
+  input : 'gles1.def.in',
   output : 'gles1.def',
   command : gen_vs_module_defs_normal_command,
 )
@@ -79,7 +90,7 @@ libglesv1_cm = shared_library(
   dependencies : [dep_thread, dep_libdrm, dep_m, dep_dl, idep_mesautilc11],
   soversion : host_machine.system() == 'windows' ? '' : '1',
   version : '1.1.0',
-  darwin_versions  : '3.0.0',
+  darwin_versions : '3.0.0',
   name_prefix : host_machine.system() == 'windows' ? 'lib' : [],  # always use lib, but avoid warnings on !windows
   install : true,
 )
@@ -98,8 +109,10 @@ if with_symbols_check
     'es1-ABI-check',
     symbols_check,
     args : [
-      '--lib', libglesv1_cm,
-      '--symbols-file', files('gles1-symbols.txt'),
+      '--lib',
+      libglesv1_cm,
+      '--symbols-file',
+      files('gles1-symbols.txt'),
       symbols_check_args,
     ],
     suite : ['glapi'],

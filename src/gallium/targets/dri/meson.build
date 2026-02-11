@@ -22,7 +22,11 @@ if host_machine.cpu_family() == 'x86' and not with_glx_read_only_text
   gallium_dri_ld_args += [cc.get_supported_link_arguments('-Wl,--no-error-rwx-segments')]
 endif
 
-dri_sym = configure_file(input : 'dri.sym.in', output : 'dri.sym', configuration : sym_config)
+dri_sym = configure_file(
+  input : 'dri.sym.in',
+  output : 'dri.sym',
+  configuration : sym_config,
+)
 
 if with_ld_version_script
   gallium_dri_ld_args += ['-Wl,--version-script', join_paths(meson.current_build_dir(), 'dri.sym')]
@@ -43,25 +47,61 @@ libgallium_dri = shared_library(
   libgallium_name,
   files('dri_target.c'),
   include_directories : [
-    inc_include, inc_src, inc_mesa, inc_gallium, inc_gallium_aux, inc_util, inc_gallium_drivers,
-    inc_gallium_winsys, include_directories('../../frontends/dri'),
+    inc_include,
+    inc_src,
+    inc_mesa,
+    inc_gallium,
+    inc_gallium_aux,
+    inc_util,
+    inc_gallium_drivers,
+    inc_gallium_winsys,
+    include_directories('../../frontends/dri'),
   ],
   gnu_symbol_visibility : 'hidden',
   link_args : [ld_args_build_id, ld_args_gc_sections, gallium_dri_ld_args],
   link_depends : gallium_dri_link_depends,
   link_with : [
-    libmesa, libgalliumvl,
-    libgallium, libglapi, libpipe_loader_static, libws_null, libwsw, libswdri,
-    libswkmsdri, gallium_dri_link_with
+    libmesa,
+    libgalliumvl,
+    libgallium,
+    libglapi,
+    libpipe_loader_static,
+    libws_null,
+    libwsw,
+    libswdri,
+    libswkmsdri,
+    gallium_dri_link_with,
   ],
   link_whole : [libdri, gallium_dri_link_whole],
   dependencies : [
-    dep_libdrm, dep_llvm, dep_thread, idep_xmlconfig, idep_mesautil,
-    driver_swrast, driver_r300, driver_r600, driver_radeonsi, driver_nouveau,
-    driver_kmsro, driver_v3d, driver_vc4, driver_freedreno, driver_etnaviv,
-    driver_tegra, driver_i915, driver_svga, driver_virgl,
-    driver_panfrost, driver_iris, driver_lima, driver_zink, driver_d3d12,
-    driver_asahi, driver_crocus, driver_rocket, driver_ethosu
+    dep_libdrm,
+    dep_llvm,
+    dep_thread,
+    idep_xmlconfig,
+    idep_mesautil,
+    driver_swrast,
+    driver_r300,
+    driver_r600,
+    driver_radeonsi,
+    driver_nouveau,
+    driver_kmsro,
+    driver_v3d,
+    driver_vc4,
+    driver_freedreno,
+    driver_etnaviv,
+    driver_tegra,
+    driver_i915,
+    driver_svga,
+    driver_virgl,
+    driver_panfrost,
+    driver_iris,
+    driver_lima,
+    driver_zink,
+    driver_d3d12,
+    driver_asahi,
+    driver_crocus,
+    driver_rocket,
+    driver_ethosu,
   ],
   install : true,
   name_suffix : libname_suffix,
@@ -71,12 +111,14 @@ shared_glapi_lib = libgallium_dri
 
 if with_gallium_va
   va_drivers = []
-  foreach d : [[with_gallium_r600, 'r600'],
-              [with_gallium_radeonsi, 'radeonsi'],
-              [with_gallium_nouveau, 'nouveau'],
-              [with_gallium_virgl, 'virtio_gpu'],
-              [with_gallium_d3d12_video, 'd3d12'],
-              [with_gallium_zink, 'zink']]
+  foreach d : [
+    [with_gallium_r600, 'r600'],
+    [with_gallium_radeonsi, 'radeonsi'],
+    [with_gallium_nouveau, 'nouveau'],
+    [with_gallium_virgl, 'virtio_gpu'],
+    [with_gallium_d3d12_video, 'd3d12'],
+    [with_gallium_zink, 'zink'],
+  ]
     if d[0]
       name = '@0@_drv_video.@1@'.format(d[1], libname_suffix)
       va_drivers += name
@@ -100,7 +142,8 @@ if with_gallium_va
       libgallium_dri.full_path(),
       va_drivers_path,
       va_drivers,
-      '--megadriver-libdir', get_option('libdir'),
+      '--megadriver-libdir',
+      get_option('libdir'),
       install_tag : 'runtime',
     )
   endif

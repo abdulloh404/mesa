@@ -4,11 +4,12 @@
 pvr_tracepoint_files = custom_target(
   'pvr_tracepoints.[ch]',
   input : 'pvr_tracepoints.py',
-  output : ['pvr_tracepoints.h',
-            'pvr_tracepoints.c'],
+  output : ['pvr_tracepoints.h', 'pvr_tracepoints.c'],
   command : [
-    prog_python, '@INPUT@',
-    '-p', join_paths(dir_source_root, 'src/util/perf/'),
+    prog_python,
+    '@INPUT@',
+    '-p',
+    join_paths(dir_source_root, 'src/util/perf/'),
     '--utrace-hdr', '@OUTPUT0@',
     '--utrace-src', '@OUTPUT1@',
   ],

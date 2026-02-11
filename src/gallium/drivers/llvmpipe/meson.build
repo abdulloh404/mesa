@@ -102,7 +102,7 @@ libllvmpipe = static_library(
   cpp_args : [cpp_msvc_compat_args],
   gnu_symbol_visibility : 'hidden',
   include_directories : [inc_gallium, inc_gallium_aux, inc_include, inc_src],
-  dependencies : [ dep_llvm, idep_nir_headers, idep_mesautil, dep_libdrm],
+  dependencies : [dep_llvm, idep_nir_headers, idep_mesautil, dep_libdrm],
 )
 
 driver_llvmpipe = declare_dependency(
@@ -112,9 +112,15 @@ driver_llvmpipe = declare_dependency(
 )
 
 if with_tests
-  foreach t : ['lp_test_format', 'lp_test_arit', 'lp_test_blend',
-               'lp_test_lerp', 'lp_test_conv', 'lp_test_printf',
-               'lp_test_lookup_multiple']
+  foreach t : [
+    'lp_test_format',
+    'lp_test_arit',
+    'lp_test_blend',
+    'lp_test_lerp',
+    'lp_test_conv',
+    'lp_test_printf',
+    'lp_test_lookup_multiple',
+  ]
     test(
       t,
       executable(
@@ -126,7 +132,7 @@ if with_tests
       ),
       suite : ['llvmpipe'],
       should_fail : meson.get_external_property('xfail', '').contains(t),
-      timeout: 240,
+      timeout : 240,
     )
   endforeach
 endif

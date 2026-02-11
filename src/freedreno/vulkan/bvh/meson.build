@@ -30,11 +30,7 @@ bvh_shaders = [
     'header',
     [],
   ],
-  [
-    'copy.comp',
-    'copy',
-    []
-  ],
+  ['copy.comp', 'copy', []],
 ]
 
 tu_bvh_include_dir = dir_source_root + '/src/freedreno/vulkan/bvh'
@@ -46,7 +42,15 @@ tu_bvh_includes = files(
 bvh_spv = []
 foreach s : bvh_shaders
   command = [
-    prog_glslang, '-V', '-I' + vk_bvh_include_dir, '-I' + tu_bvh_include_dir, '--target-env', 'spirv1.5', '-x', '-o', '@OUTPUT@', '@INPUT@'
+    prog_glslang,
+    '-V',
+    '-I' + vk_bvh_include_dir,
+    '-I' + tu_bvh_include_dir,
+    '--target-env', 'spirv1.5',
+    '-x',
+    '-o',
+    '@OUTPUT@',
+    '@INPUT@',
   ]
   command += glslang_quiet
   command += vk_glsl_shader_preamble
@@ -60,6 +64,6 @@ foreach s : bvh_shaders
     input : s[0],
     output : s[1] + '.spv.h',
     command : command,
-    depend_files: [vk_bvh_includes, tu_bvh_includes], 
+    depend_files : [vk_bvh_includes, tu_bvh_includes],
   )
 endforeach

@@ -28,8 +28,14 @@ libfreedreno_perfcntrs = static_library(
   build_by_default : false,
 )
 
-dep_libconfig = dependency('libconfig', required : false)
-dep_curses = dependency('curses', required : false)
+dep_libconfig = dependency(
+  'libconfig',
+  required : false,
+)
+dep_curses = dependency(
+  'curses',
+  required : false,
+)
 
 if dep_libconfig.found() and dep_curses.found()
   fdperf = executable(

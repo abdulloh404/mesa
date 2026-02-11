@@ -17,8 +17,12 @@ libagx_spv = custom_target(
   input : libagx_shader_files,
   output : 'libagx.spv',
   command : [
-    prog_mesa_clc, '-o', '@OUTPUT@', '--depfile', '@DEPFILE@',
-    libagx_shader_files, '--',
+    prog_mesa_clc,
+    '-o',
+    '@OUTPUT@',
+    '--depfile', '@DEPFILE@',
+    libagx_shader_files,
+    '--',
     '-I' + join_paths(meson.project_source_root(), 'include'),
     '-I' + join_paths(meson.project_source_root(), 'src/compiler/libcl'),
     '-I' + join_paths(meson.project_source_root(), 'src/poly/cl'),
@@ -27,7 +31,7 @@ libagx_spv = custom_target(
     '-I' + join_paths(meson.current_source_dir(), 'shaders'),
     '-I' + join_paths(meson.current_build_dir(), '../genxml'),
     cl_args,
-    ],
+  ],
   depends : [agx_pack],
   depfile : 'libagx_shaders.h.d',
 )

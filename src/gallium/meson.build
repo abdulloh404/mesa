@@ -5,17 +5,18 @@
 sym_config = configuration_data()
 
 if with_apitrace
-  sym_config.set('apitrace_symbols',
-                 '_mesa_apitrace_winsys_init; _mesa_apitrace_winsys_wrap;')
+  sym_config.set('apitrace_symbols', '_mesa_apitrace_winsys_init; _mesa_apitrace_winsys_wrap;')
 else
   sym_config.set('apitrace_symbols', '')
 endif
 
-foreach d : [[with_gallium_r300 or with_gallium_radeonsi or with_gallium_r600, 'radeon_drm_winsys_create'],
-             [with_gallium_radeonsi, 'amdgpu_winsys_create'],
-             [with_gallium_nouveau, 'nouveau_drm_screen_create'],
-             [with_gallium_freedreno, 'fd_drm_screen_create_renderonly'],
-             [amd_with_llvm and with_gallium_radeonsi, 'ac_init_shared_llvm_once']]
+foreach d : [
+  [with_gallium_r300 or with_gallium_radeonsi or with_gallium_r600, 'radeon_drm_winsys_create'],
+  [with_gallium_radeonsi, 'amdgpu_winsys_create'],
+  [with_gallium_nouveau, 'nouveau_drm_screen_create'],
+  [with_gallium_freedreno, 'fd_drm_screen_create_renderonly'],
+  [amd_with_llvm and with_gallium_radeonsi, 'ac_init_shared_llvm_once'],
+]
   if d[0]
     sym_config.set(d[1], d[1] + ';')
   else
@@ -67,7 +68,7 @@ else
 endif
 if with_any_llvmpipe and with_gallium_softpipe
   driver_swrast = declare_dependency(
-    dependencies : [ driver_softpipe, driver_llvmpipe ],
+    dependencies : [driver_softpipe, driver_llvmpipe],
   )
 elif with_any_llvmpipe
   driver_swrast = driver_llvmpipe
@@ -169,7 +170,7 @@ else
 endif
 if with_gallium_svga
   if not with_platform_windows
-     subdir('winsys/svga/drm')
+    subdir('winsys/svga/drm')
   endif
   subdir('drivers/svga')
 else

@@ -1,15 +1,30 @@
 intel_hw_metrics = [
   'hsw',
-  'bdw', 'chv',
-  'sklgt2', 'sklgt3', 'sklgt4',
-  'kblgt2', 'kblgt3',
-  'cflgt2', 'cflgt3',
-  'bxt', 'glk',
-  'icl', 'ehl',
-  'tglgt1', 'tglgt2', 'rkl', 'dg1', 'adl',
-  'acmgt1', 'acmgt2', 'acmgt3',
-  'mtlgt2', 'mtlgt3',
-  'arlgt1', 'arlgt2',
+  'bdw',
+  'chv',
+  'sklgt2',
+  'sklgt3',
+  'sklgt4',
+  'kblgt2',
+  'kblgt3',
+  'cflgt2',
+  'cflgt3',
+  'bxt',
+  'glk',
+  'icl',
+  'ehl',
+  'tglgt1',
+  'tglgt2',
+  'rkl',
+  'dg1',
+  'adl',
+  'acmgt1',
+  'acmgt2',
+  'acmgt3',
+  'mtlgt2',
+  'mtlgt3',
+  'arlgt1',
+  'arlgt2',
   'lnl',
   'bmg',
   'ptl',
@@ -36,10 +51,12 @@ intel_perf_sources = [
 intel_perf_gen_sources = custom_target(
   'intel-perf-sources',
   input : intel_hw_metrics_xml_files,
-  output : [ 'intel_perf_metrics.c', 'intel_perf_metrics.h' ],
+  output : ['intel_perf_metrics.c', 'intel_perf_metrics.h'],
   command : [
-    prog_python, files('gen_perf.py'),
-    '--code', '@OUTPUT0@', '--header', '@OUTPUT1@',
+    prog_python,
+    files('gen_perf.py'),
+    '--code', '@OUTPUT0@',
+    '--header', '@OUTPUT1@',
     '@INPUT@',
   ],
 )
@@ -49,7 +66,9 @@ libintel_perf = static_library(
   'intel_perf',
   intel_perf_sources,
   include_directories : [
-    inc_include, inc_src, inc_intel,
+    inc_include,
+    inc_src,
+    inc_intel,
   ],
   c_args : [no_override_init_args, soong_compat_c_args, sse2_arg],
   cpp_args : [sse2_arg],
@@ -60,7 +79,7 @@ libintel_perf = static_library(
 idep_intel_perf = declare_dependency(
   link_with : libintel_perf,
   dependencies : [idep_intel_dev, idep_libintel_common],
-  sources : intel_perf_gen_sources[1]
+  sources : intel_perf_gen_sources[1],
 )
 
 if with_intel_tools
@@ -72,6 +91,6 @@ if with_intel_tools
     link_with : [libintel_common, libintel_perf],
     c_args : [no_override_init_args, soong_compat_c_args],
     gnu_symbol_visibility : 'hidden',
-    install : false
+    install : false,
   )
 endif

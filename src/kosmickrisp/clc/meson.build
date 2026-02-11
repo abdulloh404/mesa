@@ -3,7 +3,10 @@
 # SPDX-License-Identifier: MIT
 
 if get_option('precomp-compiler') == 'system'
-  prog_kk_clc = find_program('kk_clc', native : true)
+  prog_kk_clc = find_program(
+    'kk_clc',
+    native : true,
+  )
 else
   prog_kk_clc = executable(
     'kk_clc',

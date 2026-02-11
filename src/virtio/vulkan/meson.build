@@ -6,11 +6,13 @@
 
 vn_drirc = custom_target(
   'vn_drirc',
-  input  : [files('vn_drirc_gen.py'), drirc_gen, '00-venus-defaults.conf'],
+  input : [files('vn_drirc_gen.py'), drirc_gen, '00-venus-defaults.conf'],
   output : ['vn_drirc.c', 'vn_drirc.h'],
   command : [
-    prog_python, '@INPUT0@',
-    '--import-path', join_paths(dir_source_root, 'src/util'),
+    prog_python,
+    '@INPUT0@',
+    '--import-path',
+    join_paths(dir_source_root, 'src/util'),
     '--drirc-src', '@OUTPUT0@',
     '--drirc-hdr', '@OUTPUT1@',
     '--validate', '@INPUT2@',
@@ -22,9 +24,16 @@ vn_entrypoints = custom_target(
   input : [vk_entrypoints_gen, vk_api_xml],
   output : ['vn_entrypoints.h', 'vn_entrypoints.c'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--proto', '--weak',
-    '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@', '--prefix', 'vn',
-    '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--proto',
+    '--weak',
+    '--out-h', '@OUTPUT0@',
+    '--out-c', '@OUTPUT1@',
+    '--prefix', 'vn',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
 )
 
@@ -35,11 +44,16 @@ virtio_icd = custom_target(
   input : [vk_icd_gen, vk_api_xml],
   output : 'virtio_icd.' + vulkan_manifest_suffix,
   command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--sizeof-pointer', sizeof_pointer,
-    '--icd-lib-path', vulkan_icd_lib_path,
-    '--icd-filename', icd_file_name,
+    prog_python,
+    '@INPUT0@',
+    '--api-version', '1.4',
+    '--xml', '@INPUT1@',
+    '--sizeof-pointer',
+    sizeof_pointer,
+    '--icd-lib-path',
+    vulkan_icd_lib_path,
+    '--icd-filename',
+    icd_file_name,
     '--out', '@OUTPUT@',
   ],
   build_by_default : true,
@@ -54,11 +68,16 @@ _dev_icd = custom_target(
   input : [vk_icd_gen, vk_api_xml],
   output : _dev_icdname,
   command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--sizeof-pointer', sizeof_pointer,
-    '--icd-lib-path', meson.current_build_dir(),
-    '--icd-filename', icd_file_name,
+    prog_python,
+    '@INPUT0@',
+    '--api-version', '1.4',
+    '--xml', '@INPUT1@',
+    '--sizeof-pointer',
+    sizeof_pointer,
+    '--icd-lib-path',
+    meson.current_build_dir(),
+    '--icd-filename',
+    icd_file_name,
     '--out', '@OUTPUT@',
   ],
   build_by_default : true,
@@ -111,10 +130,12 @@ vn_deps = [
 vn_c_args = [
   no_override_init_args,
   soong_compat_c_args,
-] + cc.get_supported_arguments([
-  '-Werror=gnu-pointer-arith',
-  '-Werror=switch',
-])
+] + cc.get_supported_arguments(
+  [
+    '-Werror=gnu-pointer-arith',
+    '-Werror=switch',
+  ],
+)
 
 vn_link_args = [
   ld_args_bsymbolic,
@@ -136,9 +157,7 @@ if system_has_kms_drm
   vn_deps += dep_libdrm
 endif
 
-if with_platform_wayland or with_platform_x11 or \
-   (system_has_kms_drm and not with_platform_android) or \
-   with_platform_windows
+if with_platform_wayland or with_platform_x11 or (system_has_kms_drm and not with_platform_android) or with_platform_windows
   libvn_files += files('vn_wsi.c')
   vn_c_args += '-DVN_USE_WSI_PLATFORM'
 endif

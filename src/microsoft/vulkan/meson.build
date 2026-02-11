@@ -6,20 +6,29 @@ dzn_entrypoints = custom_target(
   input : [vk_entrypoints_gen, vk_api_xml],
   output : ['dzn_entrypoints.h', 'dzn_entrypoints.c'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--proto', '--weak',
-    '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@', '--prefix', 'dzn',
-    '--beta', with_vulkan_beta.to_string()
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--proto',
+    '--weak',
+    '--out-h', '@OUTPUT0@',
+    '--out-c', '@OUTPUT1@',
+    '--prefix', 'dzn',
+    '--beta',
+    with_vulkan_beta.to_string(),
   ],
   depend_files : vk_entrypoints_gen_depend_files,
 )
 
 dzn_drirc = custom_target(
   'dzn_drirc',
-  input  : [files('dzn_drirc_gen.py'), drirc_gen, '00-dzn-defaults.conf'],
+  input : [files('dzn_drirc_gen.py'), drirc_gen, '00-dzn-defaults.conf'],
   output : ['dzn_drirc.c', 'dzn_drirc.h'],
   command : [
-    prog_python, '@INPUT0@',
-    '--import-path', join_paths(dir_source_root, 'src/util'),
+    prog_python,
+    '@INPUT0@',
+    '--import-path',
+    join_paths(dir_source_root, 'src/util'),
     '--drirc-src', '@OUTPUT0@',
     '--drirc-hdr', '@OUTPUT1@',
     '--validate', '@INPUT2@',
@@ -53,8 +62,8 @@ dzn_deps = [
   dep_dxheaders,
 ]
 
-dzn_flags = [ ]
-dzn_cpp_flags = [ ]
+dzn_flags = []
+dzn_cpp_flags = []
 
 if with_platform_windows
   libdzn_files += files('dzn_dxgi.c')
@@ -90,21 +99,31 @@ icd_file_name = libname_prefix + 'vulkan_dzn.' + libname_suffix
 
 
 icd_command = [
-   prog_python, '@INPUT0@',
-   '--api-version', '1.1', '--xml', '@INPUT1@',
-   '--sizeof-pointer', sizeof_pointer,
-   '--icd-lib-path', vulkan_icd_lib_path,
-   '--icd-filename', icd_file_name,
-   '--out', '@OUTPUT@',
+  prog_python,
+  '@INPUT0@',
+  '--api-version', '1.1',
+  '--xml', '@INPUT1@',
+  '--sizeof-pointer',
+  sizeof_pointer,
+  '--icd-lib-path',
+  vulkan_icd_lib_path,
+  '--icd-filename',
+  icd_file_name,
+  '--out', '@OUTPUT@',
 ]
 
 icd_dev_command = [
-   prog_python, '@INPUT0@',
-   '--api-version', '1.1', '--xml', '@INPUT1@',
-   '--sizeof-pointer', sizeof_pointer,
-   '--icd-lib-path', meson.current_build_dir(),
-   '--icd-filename', icd_file_name,
-   '--out', '@OUTPUT@',
+  prog_python,
+  '@INPUT0@',
+  '--api-version', '1.1',
+  '--xml', '@INPUT1@',
+  '--sizeof-pointer',
+  sizeof_pointer,
+  '--icd-lib-path',
+  meson.current_build_dir(),
+  '--icd-filename',
+  icd_file_name,
+  '--out', '@OUTPUT@',
 ]
 
 if with_platform_windows

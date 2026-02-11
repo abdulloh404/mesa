@@ -2,13 +2,15 @@
 # Copyright © 2021 Google, Inc
 # SPDX-License-Identifier: MIT
 
-pps_freedreno_args = cpp.get_supported_arguments([
-  '-Wno-vla-cxx-extension',
-])
+pps_freedreno_args = cpp.get_supported_arguments(
+  [
+    '-Wno-vla-cxx-extension',
+  ],
+)
 
 pps_freedreno_lib = static_library(
   'freedreno-gpu',
-  sources: [
+  sources : [
     'fd_pps_a6xx.cc',
     'fd_pps_a7xx.cc',
     'fd_pps_a8xx.cc',
@@ -16,35 +18,35 @@ pps_freedreno_lib = static_library(
     'fd_pps_driver.h',
     freedreno_xml_header_files,
   ],
-  include_directories: [
+  include_directories : [
     inc_tool,
     inc_src,
     inc_freedreno,
     inc_include,
   ],
-  dependencies: [
+  dependencies : [
     dep_libdrm,
     dep_perfetto,
     dep_valgrind,
   ],
-  cpp_args: pps_freedreno_args,
+  cpp_args : pps_freedreno_args,
 )
 
 pps_freedreno_dep = declare_dependency(
-  link_with: [
+  link_with : [
     pps_freedreno_lib,
     libfreedreno_common,
     libfreedreno_drm,
     libfreedreno_perfcntrs,
   ],
-  dependencies: [
+  dependencies : [
     idep_mesautil,
   ],
-  include_directories: [
+  include_directories : [
     inc_tool,
     inc_src,
   ],
-  compile_args: [
+  compile_args : [
     '-DPPS_FREEDRENO',
   ],
 )

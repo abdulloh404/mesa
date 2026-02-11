@@ -25,17 +25,20 @@ vklayer_files = files(
 
 vklayer_mesa_screenshot = shared_library(
   'VkLayer_MESA_screenshot',
-  vklayer_files, sha1_h,
+  vklayer_files,
+  sha1_h,
   c_args : [no_override_init_args],
   gnu_symbol_visibility : 'hidden',
   dependencies : [idep_vulkan_util, idep_mesautil, vulkan_wsi_deps, dep_dl, dependency('libpng')],
   include_directories : [inc_include, inc_src],
   link_args : cc.get_supported_link_arguments(['-Wl,-Bsymbolic-functions', '-Wl,-z,relro']),
-  install : true
+  install : true,
 )
 
 configure_file(
-  configuration : {'library_path' : 'libVkLayer_MESA_screenshot.so'},
+  configuration : {
+    'library_path' : 'libVkLayer_MESA_screenshot.so',
+  },
   input : 'VkLayer_MESA_screenshot.json.in',
   output : '@BASENAME@',
   install : true,
@@ -44,7 +47,9 @@ configure_file(
 )
 
 configure_file(
-  configuration : {'library_path' : vklayer_mesa_screenshot.full_path()},
+  configuration : {
+    'library_path' : vklayer_mesa_screenshot.full_path(),
+  },
   input : 'VkLayer_MESA_screenshot.json.in',
   output : '@PLAINNAME@_dev.json',
 )

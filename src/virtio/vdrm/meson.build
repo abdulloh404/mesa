@@ -6,9 +6,11 @@ inc_virtio_vdrm = include_directories('.')
 libvdrm_c_args = [
   no_override_init_args,
   soong_compat_c_args,
-] + cc.get_supported_arguments([
-  '-Werror=gnu-pointer-arith',
-])
+] + cc.get_supported_arguments(
+  [
+    '-Werror=gnu-pointer-arith',
+  ],
+)
 if with_amdgpu_virtio
   libvdrm_c_args += ['-DENABLE_DRM_AMDGPU']
 endif
@@ -27,14 +29,14 @@ libvdrm = static_library(
     inc_virtio_gpu,
   ],
   c_args : libvdrm_c_args,
-  gnu_symbol_visibility: 'hidden',
-  dependencies: [
+  gnu_symbol_visibility : 'hidden',
+  dependencies : [
     dep_libdrm,
     dep_valgrind,
     idep_mesautil,
   ],
-  link_with: [
+  link_with : [
     _libmesa_util,
   ],
-  build_by_default: false,
+  build_by_default : false,
 )

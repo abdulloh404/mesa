@@ -26,7 +26,10 @@ dxil_nir_algebraic_c = custom_target(
   input : 'dxil_nir_algebraic.py',
   output : 'dxil_nir_algebraic.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    prog_python,
+    '@INPUT@',
+    '-p',
+    dir_compiler_nir,
   ],
   capture : true,
   depend_files : nir_algebraic_depends,
@@ -36,14 +39,14 @@ libdxil_compiler = static_library(
   'dxil_compiler',
   [files_libdxil_compiler, dxil_nir_algebraic_c, sha1_h],
   include_directories : [inc_include, inc_src],
-  dependencies: [idep_nir_headers, dep_valgrind],
+  dependencies : [idep_nir_headers, dep_valgrind],
   gnu_symbol_visibility : 'hidden',
 )
 
 idep_libdxil_compiler = declare_dependency(
   link_with : libdxil_compiler,
   dependencies : [idep_mesautil, dep_version],
-  include_directories : include_directories('.')
+  include_directories : include_directories('.'),
 )
 
 if with_tests
@@ -53,8 +56,8 @@ if with_tests
       'dxil_buffer_test',
       files('dxil_buffer_test.c'),
       include_directories : [inc_src],
-      dependencies : [idep_libdxil_compiler]
+      dependencies : [idep_libdxil_compiler],
     ),
-    suite: 'd3d12'
+    suite : 'd3d12',
   )
 endif

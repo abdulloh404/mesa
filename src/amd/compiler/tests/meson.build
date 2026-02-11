@@ -35,7 +35,11 @@ gen_spirv = generator(
   output : '@BASENAME@-spirv.h',
   arguments : [
     join_paths(meson.current_source_dir(), 'glsl_scraper.py'),
-    '@INPUT@', '--with-glslang', prog_glslang.full_path(), '-o', '@OUTPUT@',
+    '@INPUT@',
+    '--with-glslang',
+    prog_glslang.full_path(),
+    '-o',
+    '@OUTPUT@',
   ],
 )
 gen_spirv_files = gen_spirv.process(spirv_files)
@@ -45,18 +49,32 @@ test(
   executable(
     'aco_tests',
     [aco_tests_files, gen_spirv_files],
-    cpp_args : ['-DACO_TEST_SOURCE_DIR="@0@"'.format(meson.current_source_dir()),
-                '-DACO_TEST_BUILD_ROOT="@0@"'.format(meson.project_build_root()),
-                '-DACO_TEST_PYTHON_BIN="@0@"'.format(prog_python.full_path())] +
-               cpp_args_aco,
+    cpp_args : [
+      '-DACO_TEST_SOURCE_DIR="@0@"'.format(meson.current_source_dir()),
+      '-DACO_TEST_BUILD_ROOT="@0@"'.format(meson.project_build_root()),
+      '-DACO_TEST_PYTHON_BIN="@0@"'.format(prog_python.full_path()),
+    ] + cpp_args_aco,
     include_directories : [
-      inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm,
+      inc_include,
+      inc_src,
+      inc_amd,
+      inc_amd_common,
+      inc_amd_common_llvm,
     ],
     link_with : [
-      libamd_common, libamd_common_llvm, libvulkan_radeon, libamdgpu_noop_drm_shim,
+      libamd_common,
+      libamd_common_llvm,
+      libvulkan_radeon,
+      libamdgpu_noop_drm_shim,
     ],
     dependencies : [
-      dep_llvm, dep_thread, idep_aco, idep_nir, idep_mesautil, idep_vulkan_util_headers, idep_amd_generated_headers,
+      dep_llvm,
+      dep_thread,
+      idep_aco,
+      idep_nir,
+      idep_mesautil,
+      idep_vulkan_util_headers,
+      idep_amd_generated_headers,
     ],
     gnu_symbol_visibility : 'hidden',
     build_by_default : true,

@@ -79,7 +79,7 @@ _compiler_bindgen_args = [
   '--allowlist-type', 'u_memstream',
   '--no-prepend-enum-name',
   '--with-derive-default',
-  '--wrap-static-fns-suffix', '_compiler_rs_extern'
+  '--wrap-static-fns-suffix', '_compiler_rs_extern',
 ]
 
 foreach type : _compiler_binding_types
@@ -97,7 +97,7 @@ _libcompiler_c = static_library(
 )
 
 _idep_libcompiler_c = declare_dependency(
-  include_directories: include_directories('.'),
+  include_directories : include_directories('.'),
   link_with : _libcompiler_c,
 )
 
@@ -138,21 +138,23 @@ foreach type : _compiler_binding_types
   compiler_rs_bindgen_blocklist += ['--blocklist-type', type]
 endforeach
 
-_compiler_rs_sources = structured_sources([
-  # lib.rs has to go first
-  'lib.rs',
-  _compiler_bindings_rs,
-  _compiler_rs_sources,
-])
+_compiler_rs_sources = structured_sources(
+  [
+    # lib.rs has to go first
+    'lib.rs',
+    _compiler_bindings_rs,
+    _compiler_rs_sources,
+  ],
+)
 
 _libcompiler_rs = static_library(
   'compiler',
   _compiler_rs_sources,
   gnu_symbol_visibility : 'hidden',
   rust_abi : 'rust',
-  dependencies: [_idep_libcompiler_c],
-  link_with: [_libcompiler_bindings],
-  rust_args: _compiler_rust_args,
+  dependencies : [_idep_libcompiler_c],
+  link_with : [_libcompiler_bindings],
+  rust_args : _compiler_rust_args,
 )
 
 # TODO: Linking Rust executables (such as unit tests) doesn't play nicely
@@ -164,13 +166,17 @@ if with_tests and get_option('b_sanitize') == 'none'
     _libcompiler_rs,
     suite : ['compiler', 'rs'],
     dependencies : [
-      idep_mesautil.partial_dependency(link_args : true, links : true),
+      idep_mesautil.partial_dependency(
+        link_args : true,
+        links : true,
+      ),
     ],
     # This is needed to ensure we link against glibc
     # See also https://gitlab.freedesktop.org/mesa/mesa/-/issues/11632
-    rust_args: [
+    rust_args : [
       _compiler_rust_args,
-      '-C', 'default-linker-libraries',
+      '-C',
+      'default-linker-libraries',
     ],
   )
 endif
@@ -191,7 +197,8 @@ idep_compiler_rs = declare_dependency(
   link_with : _libcompiler_rs,
 )
 
-dep_syn = dependency('syn',
+dep_syn = dependency(
+  'syn',
   version : '>= 2.0.15',
   fallback : ['syn-2-rs', 'dep_syn'],
   required : true,

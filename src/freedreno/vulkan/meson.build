@@ -6,12 +6,22 @@ tu_entrypoints = custom_target(
   input : [vk_entrypoints_gen, vk_api_xml],
   output : ['tu_entrypoints.h', 'tu_entrypoints.cc'],
   command : [
-    prog_python, '@INPUT0@', '--xml', '@INPUT1@', '--proto', '--weak',
-    '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@', '--prefix', 'tu',
+    prog_python,
+    '@INPUT0@',
+    '--xml', '@INPUT1@',
+    '--proto',
+    '--weak',
+    '--out-h', '@OUTPUT0@',
+    '--out-c', '@OUTPUT1@',
+    '--prefix', 'tu',
     '--include', 'adreno_common.xml.h',
-    '--tmpl-prefix', 'tu', '--tmpl-param', 'chip CHIP',
-    '--tmpl-variants', '<A6XX>', '<A7XX>', '<A8XX>',
-    '--beta', with_vulkan_beta.to_string(),
+    '--tmpl-prefix', 'tu',
+    '--tmpl-param', 'chip CHIP',
+    '--tmpl-variants', '<A6XX>',
+    '<A7XX>',
+    '<A8XX>',
+    '--beta',
+    with_vulkan_beta.to_string(),
     '--device-prefix', 'tu_rmv',
   ],
   depend_files : vk_entrypoints_gen_depend_files,
@@ -19,11 +29,13 @@ tu_entrypoints = custom_target(
 
 tu_drirc = custom_target(
   'tu_drirc',
-  input  : [files('tu_drirc_gen.py'), drirc_gen, '00-turnip-defaults.conf'],
+  input : [files('tu_drirc_gen.py'), drirc_gen, '00-turnip-defaults.conf'],
   output : ['tu_drirc.c', 'tu_drirc.h'],
   command : [
-    prog_python, '@INPUT0@',
-    '--import-path', join_paths(dir_source_root, 'src/util'),
+    prog_python,
+    '@INPUT0@',
+    '--import-path',
+    join_paths(dir_source_root, 'src/util'),
     '--drirc-src', '@OUTPUT0@',
     '--drirc-hdr', '@OUTPUT1@',
     '--validate', '@INPUT2@',
@@ -70,8 +82,16 @@ libtu_files += custom_target(
   input : float32_glsl_file,
   output : 'float32_spv.h',
   command : [
-    prog_glslang, '--no-link', '-V', '-S', 'comp', '-x', '-o', '@OUTPUT@', '@INPUT@',
-    glslang_quiet, glslang_depfile,
+    prog_glslang,
+    '--no-link', '-V',
+    '-S',
+    'comp',
+    '-x',
+    '-o',
+    '@OUTPUT@',
+    '@INPUT@',
+    glslang_quiet,
+    glslang_depfile,
   ],
   depfile : 'float32_spv.h.d',
 )
@@ -81,7 +101,9 @@ libtu_files += custom_target(
   input : [glsl2spirv, float64_glsl_file],
   output : 'float64_spv.h',
   command : [
-    prog_python, '@INPUT@', '@OUTPUT@',
+    prog_python,
+    '@INPUT@',
+    '@OUTPUT@',
     prog_glslang,
     '--vn', 'float64_spv_source',
     '--glsl-version', '450',
@@ -94,9 +116,9 @@ libtu_files += custom_target(
 subdir('bvh')
 
 libtu_includes = [
-    inc_include,
-    inc_src,
-    inc_freedreno,
+  inc_include,
+  inc_src,
+  inc_freedreno,
 ]
 
 tu_link_with = []
@@ -156,16 +178,18 @@ endif
 
 tu_tracepoints = custom_target(
   'tu_tracepoints.[ch]',
-  input: 'tu_tracepoints.py',
-  output: ['tu_tracepoints.cc', 'tu_tracepoints.h', 'tu_tracepoints_perfetto.h'],
-  command: [
-    prog_python, '@INPUT@',
-    '-p', join_paths(dir_source_root, 'src/util/perf/'),
+  input : 'tu_tracepoints.py',
+  output : ['tu_tracepoints.cc', 'tu_tracepoints.h', 'tu_tracepoints_perfetto.h'],
+  command : [
+    prog_python,
+    '@INPUT@',
+    '-p',
+    join_paths(dir_source_root, 'src/util/perf/'),
     '--utrace-src', '@OUTPUT0@',
     '--utrace-hdr', '@OUTPUT1@',
     '--perfetto-hdr', '@OUTPUT2@',
   ],
-  depend_files: u_trace_py,
+  depend_files : u_trace_py,
 )
 
 if with_perfetto
@@ -175,25 +199,27 @@ if with_perfetto
 endif
 
 tu_cpp_args = []
-tu_cpp_args += cpp.get_supported_arguments([
-  '-fno-exceptions',
-  '-fno-rtti',
-  '-Wno-address-of-temporary',
-  '-Wno-array-bounds',
-  '-Wno-c++11-narrowing',
-  '-Wno-c99-designator',
-  '-Wno-class-memaccess',
-  '-Wno-missing-braces',
-  '-Wno-narrowing',
-  '-Wno-pointer-arith',
-  '-Wno-reorder-init-list',
-  '-Wno-sign-compare',
-  '-Wno-switch',
-  '-Wno-unused-function',
-  '-Wno-vla-cxx-extension',
-  '-Wno-writable-strings',
-  '-Wno-write-strings',
-])
+tu_cpp_args += cpp.get_supported_arguments(
+  [
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-Wno-address-of-temporary',
+    '-Wno-array-bounds',
+    '-Wno-c++11-narrowing',
+    '-Wno-c99-designator',
+    '-Wno-class-memaccess',
+    '-Wno-missing-braces',
+    '-Wno-narrowing',
+    '-Wno-pointer-arith',
+    '-Wno-reorder-init-list',
+    '-Wno-sign-compare',
+    '-Wno-switch',
+    '-Wno-unused-function',
+    '-Wno-vla-cxx-extension',
+    '-Wno-writable-strings',
+    '-Wno-write-strings',
+  ],
+)
 
 if cpp.get_id() == 'gcc'
   tu_cpp_args += cpp.get_supported_arguments(['-Wno-misleading-indentation'])
@@ -236,8 +262,10 @@ if with_symbols_check
     'tu symbols check',
     symbols_check,
     args : [
-      '--lib', libvulkan_freedreno,
-      '--symbols-file', vulkan_icd_symbols,
+      '--lib',
+      libvulkan_freedreno,
+      '--symbols-file',
+      vulkan_icd_symbols,
       symbols_check_args,
     ],
     suite : ['freedreno'],
@@ -251,11 +279,16 @@ freedreno_icd = custom_target(
   input : [vk_icd_gen, vk_api_xml],
   output : 'freedreno_icd.' + vulkan_manifest_suffix,
   command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--sizeof-pointer', sizeof_pointer,
-    '--icd-lib-path', vulkan_icd_lib_path,
-    '--icd-filename', icd_file_name,
+    prog_python,
+    '@INPUT0@',
+    '--api-version', '1.4',
+    '--xml', '@INPUT1@',
+    '--sizeof-pointer',
+    sizeof_pointer,
+    '--icd-lib-path',
+    vulkan_icd_lib_path,
+    '--icd-filename',
+    icd_file_name,
     '--out', '@OUTPUT@',
   ],
   build_by_default : true,
@@ -270,11 +303,16 @@ _dev_icd = custom_target(
   input : [vk_icd_gen, vk_api_xml],
   output : _dev_icdname,
   command : [
-    prog_python, '@INPUT0@',
-    '--api-version', '1.4', '--xml', '@INPUT1@',
-    '--sizeof-pointer', sizeof_pointer,
-    '--icd-lib-path', meson.current_build_dir(),
-    '--icd-filename', icd_file_name,
+    prog_python,
+    '@INPUT0@',
+    '--api-version', '1.4',
+    '--xml', '@INPUT1@',
+    '--sizeof-pointer',
+    sizeof_pointer,
+    '--icd-lib-path',
+    meson.current_build_dir(),
+    '--icd-filename',
+    icd_file_name,
     '--out', '@OUTPUT@',
   ],
   build_by_default : true,

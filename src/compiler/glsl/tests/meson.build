@@ -64,13 +64,13 @@ if meson.can_run_host_binaries()
     prog_python,
     args : [
       files('warnings_test.py'),
-      '--glsl-compiler', glsl_compiler,
-      '--test-directory', join_paths(
-        dir_source_root, 'src', 'compiler', 'glsl', 'tests', 'warnings'
-      ),
+      '--glsl-compiler',
+      glsl_compiler,
+      '--test-directory',
+      join_paths(dir_source_root, 'src', 'compiler', 'glsl', 'tests', 'warnings'),
     ],
     suite : ['compiler', 'glsl'],
-    timeout: 60,
+    timeout : 60,
   )
 endif
 
@@ -79,11 +79,9 @@ if with_tools.contains('glsl')
     test(
       'glsl lower-precision test',
       prog_python,
-      args : [files('lower_precision_test.py'),
-              glsl_compiler
-            ],
+      args : [files('lower_precision_test.py'), glsl_compiler],
       suite : ['compiler', 'glsl'],
-      timeout: 60,
+      timeout : 60,
     )
   endif
 endif

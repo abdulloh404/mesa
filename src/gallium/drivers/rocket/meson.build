@@ -27,12 +27,13 @@ librocket = static_library(
 
 driver_rocket = declare_dependency(
   compile_args : '-DGALLIUM_ROCKET',
-  link_with : [librocketwinsys, librocket]
+  link_with : [librocketwinsys, librocket],
 )
 
-shared_library('intercept',
-   [files('intercept.c'), rocket_registers],
-   include_directories : [inc_include],
-   dependencies : [dep_libdrm],
-   c_args: ['-Wno-error=missing-prototypes', '-g', '-O0']
+shared_library(
+  'intercept',
+  [files('intercept.c'), rocket_registers],
+  include_directories : [inc_include],
+  dependencies : [dep_libdrm],
+  c_args : ['-Wno-error=missing-prototypes', '-g', '-O0'],
 )

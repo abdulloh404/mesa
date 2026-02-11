@@ -378,9 +378,9 @@ files_libmesa = files(
 if _shader_replacement != ''
   files_libmesa += custom_target(
     'shader_replacement.h',
-    input: [files(_shader_replacement + '/process_shaders.py')],
-    output: 'shader_replacement.h',
-    command: [prog_python, '@INPUT0@', _shader_replacement, '@OUTPUT@'],
+    input : [files(_shader_replacement + '/process_shaders.py')],
+    output : 'shader_replacement.h',
+    command : [prog_python, '@INPUT0@', _shader_replacement, '@OUTPUT@'],
     build_by_default : false,
     build_always_stale : true,
   )
@@ -451,7 +451,7 @@ endif
 _mesa_windows_args = []
 if with_platform_windows
   _mesa_windows_args += [
-    '-D_GDI32_',    # prevent gl* being declared __declspec(dllimport) in MS headers
+    '-D_GDI32_',  # prevent gl* being declared __declspec(dllimport) in MS headers
   ]
 endif
 
@@ -463,8 +463,13 @@ if with_apitrace
     input : apitrace_gen_py,
     output : 'apitrace_gen.cpp',
     command : [
-      prog_python, '@INPUT@', apitrace_source_dir, 'trace', apitrace_gen_args,
-      '--mesa-xml', apitrace_mesa_xml,
+      prog_python,
+      '@INPUT@',
+      apitrace_source_dir,
+      'trace',
+      apitrace_gen_args,
+      '--mesa-xml',
+      apitrace_mesa_xml,
     ],
     depend_files : glapi_xml_py_deps,
     capture : true,
@@ -481,8 +486,13 @@ if with_apitrace
     input : [apitrace_gen_py, 'glapi/glapi/gen/gl_and_es_API.xml'],
     output : 'apitrace_check.cpp',
     command : [
-      prog_python, '@INPUT0@', apitrace_source_dir, 'check', apitrace_gen_args,
-      '--mesa-xml', '@INPUT1@', apitrace_check_symbols,
+      prog_python,
+      '@INPUT0@',
+      apitrace_source_dir,
+      'check',
+      apitrace_gen_args,
+      '--mesa-xml', '@INPUT1@',
+      apitrace_check_symbols,
     ],
     depend_files : glapi_xml_py_deps,
     capture : true,
@@ -517,8 +527,13 @@ libmesa = static_library(
   cpp_args : [cpp_msvc_compat_args, _mesa_windows_args],
   gnu_symbol_visibility : 'hidden',
   include_directories : [
-    inc_include, inc_src, inc_mesa, inc_gallium, inc_gallium_aux,
-    inc_libmesa_asm, include_directories('main'),
+    inc_include,
+    inc_src,
+    inc_mesa,
+    inc_gallium,
+    inc_gallium_aux,
+    inc_libmesa_asm,
+    include_directories('main'),
   ],
   link_with : [libmesa_sse41, libmesa_apitrace],
   dependencies : [idep_libglsl, idep_nir, idep_vtn, idep_mesautil],

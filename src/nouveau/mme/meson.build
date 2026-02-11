@@ -33,20 +33,14 @@ idep_nouveau_mme = declare_dependency(
 )
 
 if with_tests and not with_platform_android
-  test('mme_builder',
+  test(
+    'mme_builder',
     executable(
       'mme_builder_test',
       files('tests/mme_runner.cpp', 'tests/mme_builder_test.cpp'),
       gnu_symbol_visibility : 'hidden',
       include_directories : [inc_include, inc_src],
-      dependencies : [
-        dep_libdrm,
-        idep_gtest,
-        idep_mesautil,
-        idep_nvidia_headers,
-        idep_nouveau_mme,
-        idep_nouveau_ws
-      ],
+      dependencies : [dep_libdrm, idep_gtest, idep_mesautil, idep_nvidia_headers, idep_nouveau_mme, idep_nouveau_ws],
     ),
     suite : ['nouveau'],
   )
@@ -56,14 +50,7 @@ if with_tests and not with_platform_android
     files('tests/mme_runner.cpp', 'tests/mme_fermi_sim_hw_test.cpp'),
     gnu_symbol_visibility : 'hidden',
     include_directories : [inc_include, inc_src],
-    dependencies : [
-      dep_libdrm,
-      idep_gtest,
-      idep_mesautil,
-      idep_nvidia_headers,
-      idep_nouveau_mme,
-      idep_nouveau_ws
-    ],
+    dependencies : [dep_libdrm, idep_gtest, idep_mesautil, idep_nvidia_headers, idep_nouveau_mme, idep_nouveau_ws],
     install : false,
   )
 
@@ -72,14 +59,7 @@ if with_tests and not with_platform_android
     files('tests/mme_runner.cpp', 'tests/mme_common_hw_test.cpp'),
     gnu_symbol_visibility : 'hidden',
     include_directories : [inc_include, inc_src],
-    dependencies : [
-      dep_libdrm,
-      idep_gtest,
-      idep_mesautil,
-      idep_nvidia_headers,
-      idep_nouveau_mme,
-      idep_nouveau_ws
-    ],
+    dependencies : [dep_libdrm, idep_gtest, idep_mesautil, idep_nvidia_headers, idep_nouveau_mme, idep_nouveau_ws],
     install : false,
   )
 
@@ -88,14 +68,7 @@ if with_tests and not with_platform_android
     files('tests/mme_runner.cpp', 'tests/mme_tu104_sim_hw_test.cpp'),
     gnu_symbol_visibility : 'hidden',
     include_directories : [inc_include, inc_src],
-    dependencies : [
-      dep_libdrm,
-      idep_gtest,
-      idep_mesautil,
-      idep_nvidia_headers,
-      idep_nouveau_mme,
-      idep_nouveau_ws
-    ],
+    dependencies : [dep_libdrm, idep_gtest, idep_mesautil, idep_nvidia_headers, idep_nouveau_mme, idep_nouveau_ws],
     install : false,
   )
 endif
@@ -103,7 +76,7 @@ endif
 executable(
   'nv_mme_dump',
   'nv_mme_dump.c',
-  dependencies : [ idep_mesautil, idep_nouveau_mme, idep_nvidia_headers ],
+  dependencies : [idep_mesautil, idep_nouveau_mme, idep_nvidia_headers],
   build_by_default : with_tools.contains('nouveau'),
   install : with_tools.contains('nouveau'),
 )
@@ -112,13 +85,7 @@ executable(
   'nv_mme_method_dumper',
   'nv_mme_method_dumper.c',
   include_directories : [inc_include, inc_src],
-  dependencies : [
-    dep_libdrm,
-    idep_mesautil,
-    idep_nvidia_headers,
-    idep_nouveau_mme,
-    idep_nouveau_ws
-  ],
+  dependencies : [dep_libdrm, idep_mesautil, idep_nvidia_headers, idep_nouveau_mme, idep_nouveau_ws],
   build_by_default : with_tools.contains('nouveau'),
   install : with_tools.contains('nouveau'),
 )

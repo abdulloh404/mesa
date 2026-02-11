@@ -1,5 +1,6 @@
 foreach t : ['srgb', 'u_format_test', 'u_format_compatible_test']
-  test(t,
+  test(
+    t,
     executable(
       t,
       '@0@.c'.format(t),

@@ -36,10 +36,10 @@ inc_radv_tools = include_directories('amd/vulkan/tools')
 inc_vulkan_bvh = include_directories('vulkan/runtime/bvh')
 
 glsl_util_files = files(
-    'mesa/main/extensions_table.c',
-    'mesa/program/prog_parameter.c',
-    'mesa/program/symbol_table.c',
-    'mesa/program/dummy_errors.c',
+  'mesa/main/extensions_table.c',
+  'mesa/program/prog_parameter.c',
+  'mesa/program/symbol_table.c',
+  'mesa/program/dummy_errors.c',
 )
 
 sha1_h = custom_target(
@@ -47,7 +47,7 @@ sha1_h = custom_target(
   output : 'git_sha1.h',
   command : [prog_python, git_sha1_gen_py, '--output', '@OUTPUT@'],
   build_by_default : true,
-  build_always_stale : true, # commit sha1 can change without having touched these files
+  build_always_stale : true,  # commit sha1 can change without having touched these files
 )
 
 if cc.get_argument_syntax() == 'msvc'
@@ -185,9 +185,6 @@ if with_glx != 'disabled' and not with_glvnd
 endif
 
 # Used by bin/drm-shim.py to calculate paths
-devenv.prepend(
-  'DRM_SHIM_PATH',
-  meson.project_build_root()
-)
+devenv.prepend('DRM_SHIM_PATH', meson.project_build_root())
 
 subdir('tool')

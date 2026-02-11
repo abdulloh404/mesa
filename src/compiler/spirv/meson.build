@@ -12,8 +12,7 @@ spirv_info = custom_target(
   'spirv_info',
   input : files('spirv_info_gen.py', 'spirv.core.grammar.json'),
   output : ['spirv_info.h', 'spirv_info.c'],
-  command : [prog_python, '@INPUT0@', '--json', '@INPUT1@',
-             '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@'],
+  command : [prog_python, '@INPUT0@', '--json', '@INPUT1@', '--out-h', '@OUTPUT0@', '--out-c', '@OUTPUT1@'],
 )
 spirv_info_h = spirv_info[0]
 
@@ -48,10 +47,11 @@ files_libvtn = files(
 
 libvtn = static_library(
   'vtn',
-  [files_libvtn,
-   spirv_info,
-   vtn_gather_types_c,
-   vtn_generator_ids_h,
+  [
+    files_libvtn,
+    spirv_info,
+    vtn_gather_types_c,
+    vtn_generator_ids_h,
   ],
   include_directories : [inc_include, inc_src],
   c_args : [c_msvc_compat_args, soong_compat_c_args, no_override_init_args],
@@ -69,7 +69,7 @@ idep_vtn = declare_dependency(
 spirv2nir = executable(
   'spirv2nir',
   files('spirv2nir.c') + [
-   vtn_generator_ids_h,
+    vtn_generator_ids_h,
   ],
   dependencies : [dep_m, idep_vtn, idep_mesautil],
   include_directories : [inc_include, inc_src],
@@ -79,20 +79,19 @@ spirv2nir = executable(
   install : with_tools.contains('nir'),
 )
 
-if get_option('mesa-clc') != 'system' and (with_driver_using_cl or \
-                                           get_option('install-mesa-clc'))
-   prog_vtn_bindgen2 = executable(
-     'vtn_bindgen2',
-     ['vtn_bindgen2.c'],
-     include_directories : [inc_include, inc_src],
-     c_args : [c_msvc_compat_args, no_override_init_args],
-     dependencies : [idep_vtn, idep_mesautil, idep_nir],
-     # If we can run host binaries directly, just build vtn_bindgen for the host.
-     # Most commonly this happens when doing a cross compile from an x86_64 build
-     # machine to an x86 host
-     native : not meson.can_run_host_binaries(),
-     install : get_option('install-mesa-clc'),
-   )
+if get_option('mesa-clc') != 'system' and (with_driver_using_cl or get_option('install-mesa-clc'))
+  prog_vtn_bindgen2 = executable(
+    'vtn_bindgen2',
+    ['vtn_bindgen2.c'],
+    include_directories : [inc_include, inc_src],
+    c_args : [c_msvc_compat_args, no_override_init_args],
+    dependencies : [idep_vtn, idep_mesautil, idep_nir],
+    # If we can run host binaries directly, just build vtn_bindgen for the host.
+    # Most commonly this happens when doing a cross compile from an x86_64 build
+    # machine to an x86 host
+    native : not meson.can_run_host_binaries(),
+    install : get_option('install-mesa-clc'),
+  )
 endif
 
 if with_tests and not with_nir_headers_only

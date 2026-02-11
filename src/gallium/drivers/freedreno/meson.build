@@ -207,49 +207,61 @@ files_libfreedreno = files(
 
 freedreno_tracepoints = custom_target(
   'freedreno_tracepoints.[ch]',
-  input: 'freedreno_tracepoints.py',
-  output: ['freedreno_tracepoints.c', 'freedreno_tracepoints.h'],
-  command: [
-    prog_python, '@INPUT@',
-    '-p', join_paths(dir_source_root, 'src/util/perf/'),
-    '-C', '@OUTPUT0@',
-    '-H', '@OUTPUT1@',
+  input : 'freedreno_tracepoints.py',
+  output : ['freedreno_tracepoints.c', 'freedreno_tracepoints.h'],
+  command : [
+    prog_python,
+    '@INPUT@',
+    '-p',
+    join_paths(dir_source_root, 'src/util/perf/'),
+    '-C',
+    '@OUTPUT0@',
+    '-H',
+    '@OUTPUT1@',
   ],
-  depend_files: u_trace_py,
+  depend_files : u_trace_py,
 )
 
 files_libfreedreno += freedreno_tracepoints
 
 freedreno_includes = [
-  inc_src, inc_include, inc_gallium, inc_gallium_aux,
-  inc_freedreno, include_directories('ir3'),
+  inc_src,
+  inc_include,
+  inc_gallium,
+  inc_gallium_aux,
+  inc_freedreno,
+  include_directories('ir3'),
 ]
 
 freedreno_c_args = [no_override_init_args]
-freedreno_c_args += cc.get_supported_arguments([
-  '-Wno-array-bounds',
-  '-Wno-packed-bitfield-compat',
-])
+freedreno_c_args += cc.get_supported_arguments(
+  [
+    '-Wno-array-bounds',
+    '-Wno-packed-bitfield-compat',
+  ],
+)
 
 freedreno_cpp_args = []
-freedreno_cpp_args += cpp.get_supported_arguments([
-  '-DFD_BO_NO_HARDPIN=1',
-  '-fno-exceptions',
-  '-fno-rtti',
-  '-Wno-address-of-packed-member',
-  '-Wno-address-of-temporary',
-  '-Wno-array-bounds',
-  '-Wno-c++11-narrowing',
-  '-Wno-c99-designator',
-  '-Wno-missing-field-initializers',
-  '-Wno-narrowing',
-  '-Wno-overflow',
-  '-Wno-packed-bitfield-compat',
-  '-Wno-reorder',
-  '-Wno-reorder-init-list',
-  '-Wno-sign-compare',
-  '-Wno-vla-cxx-extension',
-])
+freedreno_cpp_args += cpp.get_supported_arguments(
+  [
+    '-DFD_BO_NO_HARDPIN=1',
+    '-fno-exceptions',
+    '-fno-rtti',
+    '-Wno-address-of-packed-member',
+    '-Wno-address-of-temporary',
+    '-Wno-array-bounds',
+    '-Wno-c++11-narrowing',
+    '-Wno-c99-designator',
+    '-Wno-missing-field-initializers',
+    '-Wno-narrowing',
+    '-Wno-overflow',
+    '-Wno-packed-bitfield-compat',
+    '-Wno-reorder',
+    '-Wno-reorder-init-list',
+    '-Wno-sign-compare',
+    '-Wno-vla-cxx-extension',
+  ],
+)
 
 libfreedreno_dependencies = [
   dep_libdrm,
@@ -287,7 +299,7 @@ driver_freedreno = declare_dependency(
     libfreedreno_ir2,
     libfreedreno_ir3,
     libfreedreno_layout,
-    libfreedreno_perfcntrs
+    libfreedreno_perfcntrs,
   ],
   dependencies : [
     idep_nir,
