@@ -14857,10 +14857,17 @@ write_event(struct radv_cmd_buffer *cmd_buffer, struct radv_event *event, VkPipe
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
    uint64_t va = radv_buffer_get_va(event->bo);
+   bool video_queue = cmd_buffer->qf == RADV_QUEUE_VIDEO_DEC || cmd_buffer->qf == RADV_QUEUE_VIDEO_ENC;
+
+   if (video_queue && !radv_video_write_memory_supported(pdev)) {
+      if (!radv_cmd_buffer_check_queue(cmd_buffer, RADV_QUEUE_COMPUTE, false))
+         return;
+      cs = cmd_buffer->cs;
+   }
 
    radv_cs_add_buffer(device->ws, cs->b, event->bo);
 
-   if (cmd_buffer->qf == RADV_QUEUE_VIDEO_DEC || cmd_buffer->qf == RADV_QUEUE_VIDEO_ENC) {
+   if (video_queue && radv_video_write_memory_supported(pdev)) {
       radv_vcn_write_memory(cmd_buffer, va, value);
       return;
    }

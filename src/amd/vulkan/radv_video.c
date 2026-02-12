@@ -1354,6 +1354,10 @@ radv_CmdBeginVideoCodingKHR(VkCommandBuffer commandBuffer, const VkVideoBeginCod
    cmd_buffer->video.vid = vid;
    cmd_buffer->video.params = params;
 
+   if (!radv_cmd_buffer_check_queue(cmd_buffer,
+                                    cmd_buffer->video.vid->encode ? RADV_QUEUE_VIDEO_ENC : RADV_QUEUE_VIDEO_DEC, true))
+      return;
+
    if (cmd_buffer->video.vid->encode)
       radv_video_enc_begin_video_coding(cmd_buffer, pBeginInfo);
 }

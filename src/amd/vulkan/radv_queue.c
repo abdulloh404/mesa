@@ -2061,6 +2061,8 @@ radv_queue_init(struct radv_device *device, struct radv_queue *queue, int idx,
    queue->priority = radv_get_queue_global_priority(global_priority);
    queue->state.qf = vk_queue_to_radv(pdev, create_info->queueFamilyIndex);
 
+   queue->uses_multi_submit = radv_queue_family_needs_multi_submit(pdev, queue->state.qf);
+
    if (queue->state.qf == RADV_QUEUE_VIDEO_ENC && device->hw_vcn_enc_ctx)
       queue->hw_ctx = device->hw_vcn_enc_ctx;
    else
@@ -2220,6 +2222,9 @@ radv_queue_family_needs_multi_submit(const struct radv_physical_device *dev, enu
    /* Multi-submit requires timeline syncobjs */
    if (!dev->info.has_timeline_syncobj)
       return false;
+
+   if (f == RADV_QUEUE_VIDEO_DEC || f == RADV_QUEUE_VIDEO_ENC)
+      return !radv_video_write_memory_supported(dev);
 
    return false;
 }
