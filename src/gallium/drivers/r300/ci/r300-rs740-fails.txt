@@ -235,8 +235,6 @@ spec@ext_framebuffer_object@fbo-depth-sample-compare,Fail
 spec@ext_framebuffer_object@getteximage-formats init-by-clear-and-render,Fail
 spec@ext_framebuffer_object@getteximage-formats init-by-rendering,Fail
 
-spec@ext_texture_format_bgra8888@api-errors,Fail
-
 spec@ext_texture_snorm@fbo-alphatest-formats,Fail
 spec@ext_texture_snorm@fbo-alphatest-formats@GL_INTENSITY16_SNORM,Fail
 spec@ext_texture_snorm@fbo-alphatest-formats@GL_INTENSITY8_SNORM,Fail
