@@ -48,8 +48,7 @@ if typing.TYPE_CHECKING:
         notes: typing.Optional[str] = attr.ib(None)
 
 IS_FIX = re.compile(r'^\s*fixes:\s*([a-f0-9]{6,40})', flags=re.MULTILINE | re.IGNORECASE)
-# FIXME: I dislike the duplication in this regex, but I couldn't get it to work otherwise
-IS_CC = re.compile(r'^\s*cc:\s*["\']?([0-9]{2}\.[0-9])?["\']?\s*["\']?([0-9]{2}\.[0-9])?["\']?\s*\<?mesa-stable',
+IS_CC = re.compile(r'^\s*cc:\s*(?:["\']?(\d{2}\.\d)["\']?\s*)?(?:["\']?(\d{2}\.\d)["\']?\s*)?\<?mesa-stable',
                    flags=re.MULTILINE | re.IGNORECASE)
 IS_REVERT = re.compile(r'This reverts commit ([0-9a-f]{40})')
 IS_BACKPORT = re.compile(r'^\s*backport-to:\s*(?:(\d{2}\.\d),?\s*(\d{2}\.\d)?|(\*))',
