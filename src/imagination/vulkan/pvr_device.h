@@ -103,7 +103,6 @@ struct pvr_device {
       struct pvr_bo *shareds_bo;
 
       struct pvr_pds_upload pds;
-      struct pvr_pds_upload sw_compute_barrier_pds;
    } idfwdf_state;
 
    struct pvr_device_static_clear_state *static_clear_state;
@@ -155,6 +154,12 @@ struct pvr_device {
 
       pdsc_program *pixel_event_eor;
       struct pvr_pds_upload pixel_event_eor_code;
+
+      pdsc_program *vertex_shader;
+      struct pvr_pds_upload vertex_shader_code;
+
+      pdsc_program *vertex_shader_sa;
+      struct pvr_pds_upload vertex_shader_sa_code;
    } pdsc_precomp_programs;
 
    struct pvr_border_color_table *border_color_table;
