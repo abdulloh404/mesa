@@ -2141,7 +2141,6 @@ dep_xcb_keysyms = null_dep
 dep_xcb_glx = null_dep
 dep_xcb_dri3 = null_dep
 dep_glproto = null_dep
-dep_xxf86vm = null_dep
 dep_xcb_present = null_dep
 dep_xcb_sync = null_dep
 dep_xcb_xfixes = null_dep
@@ -2205,7 +2204,7 @@ if with_platform_x11
   if with_glx == 'dri'
     if with_dri_platform == 'drm'
       if with_glx_direct
-        dep_xxf86vm = dependency('xxf86vm')
+        dep_xlib_xrandr = dependency('xrandr', version : dep_xlib_xrandr_version)
       endif
     endif
   endif
@@ -2316,7 +2315,7 @@ elif with_glx == 'dri'
   if with_dri_platform == 'drm'
     gl_priv_reqs += 'xcb-dri2 >= 1.8'
     if with_glx_direct
-      gl_priv_reqs += 'xxf86vm'
+      gl_priv_reqs += 'xrandr >= 1.3'
     endif
   endif
 endif
