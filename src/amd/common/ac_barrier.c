@@ -126,6 +126,10 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
                 AC_BARRIER_SYNC_BOTTOM_OF_PIPE)) {
       unsigned eop_event = 0;
 
+      /* If DB/BOP TS event is already required, we should also flush CB for gfx13 render fast clear. */
+      if (gfx_level >= GFX13 && flags & AC_BARRIER_FLUSH_CB_FOR_RENDER_FAST_CLEAR)
+         flags |= AC_BARRIER_SYNC_AND_INV_CB;
+
       /* Determine the TS event that we'll use to flush CB/DB. */
       if ((flags & AC_BARRIER_SYNC_AND_INV_CB && flags & AC_BARRIER_SYNC_AND_INV_DB) ||
           /* GFX11 can't use the DB_META event and must use a full flush to flush DB_META. */
@@ -289,6 +293,14 @@ ac_gfx10_emit_barrier(struct ac_cmdbuf *cs, enum amd_gfx_level gfx_level,
       if (flags & AC_BARRIER_SYNC_CS) {
          ac_cmdbuf_event_write(V_028A90_CS_PARTIAL_FLUSH);
          *rgp_flush_bits |= AC_RGP_FLUSH_CS_PARTIAL_FLUSH;
+      }
+
+      if (gfx_level >= GFX13 && flags & AC_BARRIER_FLUSH_CB_FOR_RENDER_FAST_CLEAR) {
+         /* Either FLUSH_AND_INV_CB_DATA_TS or FLUSH_AND_INV_CB_PIXEL_DATA is needed.
+          * Since we don't want to use a TS event, we choose the latter.
+          */
+         ac_cmdbuf_event_write(V_028A90_FLUSH_AND_INV_CB_META);
+         ac_cmdbuf_event_write(V_028A90_FLUSH_AND_INV_CB_PIXEL_DATA);
       }
 
       ac_cmdbuf_end();

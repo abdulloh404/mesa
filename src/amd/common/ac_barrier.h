@@ -79,6 +79,8 @@ enum ac_barrier_flags {
    /* Pipeline stats events */
    AC_BARRIER_PIPELINESTAT_START = 1u << 18,
    AC_BARRIER_PIPELINESTAT_STOP = 1u << 19,
+
+   AC_BARRIER_FLUSH_CB_FOR_RENDER_FAST_CLEAR = 1u << 20,
 };
 
 #define AC_BARRIER_ALL_COMPUTE \
