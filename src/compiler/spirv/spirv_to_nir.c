@@ -6847,6 +6847,7 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpUSubSatINTEL:
    case SpvOpIMul32x16INTEL:
    case SpvOpUMul32x16INTEL:
+   case SpvOpFmaKHR:
       vtn_handle_alu(b, opcode, w, count);
       break;
 
