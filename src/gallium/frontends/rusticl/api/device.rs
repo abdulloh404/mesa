@@ -347,6 +347,9 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
             ),
             CL_DRIVER_VERSION => v.write::<&CStr>(unsafe { CStr::from_ptr(mesa_version_string()) }),
             CL_DEVICE_WORK_GROUP_COLLECTIVE_FUNCTIONS_SUPPORT => v.write::<bool>(false),
+            CL_DEVICE_IP_VERSION_INTEL if dev.intel_device_attribute_query_supported() => {
+                v.write::<cl_uint>(dev.screen().caps().cl_intel_ip_version)
+            }
             // CL_INVALID_VALUE if param_name is not one of the supported values
             // CL_INVALID_VALUE [...] if param_name is a value that is available as an extension and the corresponding extension is not supported by the device.
             _ => Err(CL_INVALID_VALUE),
