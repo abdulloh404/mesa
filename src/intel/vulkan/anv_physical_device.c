@@ -224,6 +224,7 @@ get_device_extensions(const struct anv_physical_device *device,
       .KHR_shader_float16_int8               = !device->instance->no_16bit,
       .KHR_shader_float_controls             = true,
       .KHR_shader_float_controls2            = true,
+      .KHR_shader_fma                        = true,
       .KHR_shader_integer_dot_product        = true,
       .KHR_shader_maximal_reconvergence      = true,
       .KHR_shader_non_semantic_info          = true,
@@ -932,6 +933,12 @@ get_features(const struct anv_physical_device *pdevice,
 
       /* VK_KHR_shader_float_controls2 */
       .shaderFloatControls2 = true,
+
+      /* VK_KHR_shader_fma */
+      .shaderFmaFloat16 = !pdevice->instance->no_16bit,
+      .shaderFmaFloat32 = true,
+      .shaderFmaFloat64 = pdevice->info.has_64bit_float ||
+                          pdevice->info.has_64bit_float_via_math_pipe,
 
       /* VK_EXT_legacy_vertex_attributes */
       .legacyVertexAttributes = true,
