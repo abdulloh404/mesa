@@ -408,6 +408,7 @@ iris_init_screen_caps(struct iris_screen *screen)
    caps->max_vertex_streams = 4;
    caps->vendor_id = 0x8086;
    caps->device_id = screen->devinfo->pci_device_id;
+   caps->cl_intel_ip_version = intel_device_info_get_cl_ip_version(devinfo);
    caps->video_memory = iris_get_video_memory(screen);
    caps->max_shader_patch_varyings =
    caps->max_varyings = 32;
