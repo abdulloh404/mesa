@@ -206,6 +206,8 @@ iris_init_shader_caps(struct iris_screen *screen)
       caps->indirect_const_addr = true;
 
       caps->integers = true;
+      caps->fp16 = i == MESA_SHADER_COMPUTE;
+      caps->int16 = i == MESA_SHADER_COMPUTE;
       caps->max_texture_samplers = IRIS_MAX_SAMPLERS;
       caps->max_sampler_views = IRIS_MAX_TEXTURES;
       caps->max_shader_images = IRIS_MAX_IMAGES;
