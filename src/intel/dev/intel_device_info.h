@@ -214,6 +214,13 @@ enum intel_wa_steppings intel_device_info_wa_stepping(struct intel_device_info *
 uint32_t intel_device_info_get_max_slm_size(const struct intel_device_info *devinfo);
 uint32_t intel_device_info_get_max_preferred_slm_size(const struct intel_device_info *devinfo);
 
+/**
+ * Returns the CL_DEVICE_IP_VERSION_INTEL value for this device.
+ * Format: (arch << 22) | (release << 14) | revision
+ * Returns 0 if the device is not supported.
+ */
+uint32_t intel_device_info_get_cl_ip_version(const struct intel_device_info *devinfo);
+
 #ifdef __cplusplus
 }
 #endif
