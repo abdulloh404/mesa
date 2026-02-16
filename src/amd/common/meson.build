@@ -167,6 +167,8 @@ amd_common_files = files(
   'ac_video_dec.c',
   'ac_mmlib.h',
   'ac_mmlib.c',
+  'ac_mmlib_dec.h',
+  'ac_mmlib_dec.c',
 ) + amd_ib_parsers
 
 if with_gfx_compute
