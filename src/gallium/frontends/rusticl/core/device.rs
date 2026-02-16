@@ -764,6 +764,10 @@ impl DeviceBase {
                 add_ext(1, 0, 0, "cl_intel_subgroups");
                 add_spirv(c"SPV_INTEL_subgroups");
             }
+
+            if self.intel_device_attribute_query_supported() {
+                add_ext(1, 0, 0, "cl_intel_device_attribute_query");
+            }
         }
 
         if self.svm_supported() {
@@ -888,6 +892,10 @@ impl DeviceBase {
 
     pub fn intel_subgroups_supported(&self) -> bool {
         Platform::features().intel && self.subgroups_supported()
+    }
+
+    pub fn intel_device_attribute_query_supported(&self) -> bool {
+        Platform::features().intel && self.screen.caps().cl_intel_ip_version != 0
     }
 
     pub fn is_gl_sharing_supported(&self) -> bool {

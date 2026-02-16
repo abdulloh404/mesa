@@ -1142,6 +1142,8 @@ struct pipe_caps {
    unsigned shader_pixel_local_storage_fast_size;
    unsigned multiview;
    unsigned max_label_length;
+   /** CL_DEVICE_IP_VERSION_INTEL for cl_intel_device_attribute_query, 0 if unsupported */
+   unsigned cl_intel_ip_version;
    uint64_t max_timeline_semaphore_difference;
 
    /** for CL SVM */

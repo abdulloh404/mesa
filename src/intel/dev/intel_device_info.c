@@ -2077,3 +2077,77 @@ intel_device_info_get_max_preferred_slm_size(const struct intel_device_info *dev
 
    return k_bytes * 1024;
 }
+
+/**
+ * Compute the CL_DEVICE_IP_VERSION_INTEL value.
+ *
+ * Format: (arch << 22) | (release << 14) | revision
+ *
+ * Mapping derived from intel-compute-runtime/third_party/aot_config_headers/platforms.h
+ */
+uint32_t
+intel_device_info_get_cl_ip_version(const struct intel_device_info *devinfo)
+{
+   uint32_t arch, release, rev;
+
+   /* Use hardware revision, clamped to 6 bits */
+   rev = devinfo->revision & 0x3f;
+
+   switch (devinfo->platform) {
+   /* Gen12LP */
+   case INTEL_PLATFORM_TGL:
+      arch = 12; release = 0; break;
+   case INTEL_PLATFORM_RKL:
+      arch = 12; release = 1; break;
+   case INTEL_PLATFORM_ADL:
+   case INTEL_PLATFORM_RPL:
+      /* ADL-S = 12.2, ADL-P = 12.3, ADL-N = 12.4; use 12.2 as common base */
+      arch = 12; release = 2; break;
+   case INTEL_PLATFORM_DG1:
+      arch = 12; release = 10; break;
+
+   /* DG2 / XeHPG */
+   case INTEL_PLATFORM_DG2_G10:
+   case INTEL_PLATFORM_ATSM_G10:
+      arch = 12; release = 55; break;
+   case INTEL_PLATFORM_DG2_G11:
+   case INTEL_PLATFORM_ATSM_G11:
+      arch = 12; release = 56; break;
+   case INTEL_PLATFORM_DG2_G12:
+      arch = 12; release = 57; break;
+
+   /* MTL / XeLPG */
+   case INTEL_PLATFORM_MTL_U:
+      arch = 12; release = 70; break;
+   case INTEL_PLATFORM_MTL_H:
+      arch = 12; release = 71; break;
+
+   /* ARL / XeLPG+ */
+   case INTEL_PLATFORM_ARL_U:
+      arch = 12; release = 73; break;
+   case INTEL_PLATFORM_ARL_H:
+      arch = 12; release = 74; break;
+
+   /* Xe2 */
+   case INTEL_PLATFORM_BMG:
+      /* BMG G21 = 20.1, G31 = 20.2; use gfx_ip_ver minor */
+      arch = 20;
+      release = devinfo->gfx_ip_ver & 0xffff;
+      break;
+   case INTEL_PLATFORM_LNL:
+      arch = 20; release = 4; break;
+
+   /* Xe3 */
+   case INTEL_PLATFORM_PTL:
+      arch = 30;
+      /* PTL-H = 30.0, PTL-U = 30.1; use gfx_ip_ver minor */
+      release = devinfo->gfx_ip_ver & 0xffff;
+      break;
+
+   default:
+      /* Unsupported platform */
+      return 0;
+   }
+
+   return (arch << 22) | (release << 14) | rev;
+}
