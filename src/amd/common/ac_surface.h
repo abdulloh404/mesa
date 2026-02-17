@@ -336,6 +336,9 @@ struct gfx9_surf_layout {
 
          /* For FCE compute. */
          struct gfx9_meta_equation cmask_equation; /* 2D only */
+
+         /* TODO: Fill the value with real requirements. */
+         bool gfx13_render_fast_clear_allowed;
       } color;
 
       /* Z/S */

@@ -4203,6 +4203,7 @@ static bool gfx12_compute_miptree(struct ac_addrlib *addrlib, const struct radeo
       out.pitch = align(in->width, w_align);
    }
 
+   /* Set only stencil fields and exit. (no PRT) */
    if (in->flags.stencil) {
       surf->u.gfx9.zs.stencil_swizzle_mode = in->swizzleMode;
       surf->u.gfx9.zs.stencil_offset = align(surf->surf_size, out.baseAlign);
@@ -4217,6 +4218,7 @@ static bool gfx12_compute_miptree(struct ac_addrlib *addrlib, const struct radeo
       return true;
    }
 
+   /* Set surface fields. */
    surf->u.gfx9.surf_slice_size = out.sliceSize;
    surf->u.gfx9.surf_pitch = out.pitch;
    surf->u.gfx9.surf_height = out.height;
@@ -4236,6 +4238,7 @@ static bool gfx12_compute_miptree(struct ac_addrlib *addrlib, const struct radeo
       }
    }
 
+   /* Set fields for LINEAR. */
    if (surf->blk_w == 2 && out.pitch == out.pixelPitch &&
        surf->u.gfx9.swizzle_mode == ADDR3_LINEAR) {
       const unsigned linear_byte_alignment = 128;
@@ -4287,6 +4290,7 @@ static bool gfx12_compute_miptree(struct ac_addrlib *addrlib, const struct radeo
       surf->block256B_extent.depth = 1;
    }
 
+   /* Depth just needs HTILE/HiZ and exit. */
    if (in->flags.depth) {
       assert(in->swizzleMode != ADDR3_LINEAR);
 
