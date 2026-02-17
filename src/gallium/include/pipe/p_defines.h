@@ -1058,6 +1058,7 @@ struct pipe_caps {
    bool mesh_shader;
    bool representative_fragment_test;
    bool prefer_persp;
+   bool intel_subgroup_matrix_multiply_accumulate;
 
    int accelerated;
    int min_texel_offset;

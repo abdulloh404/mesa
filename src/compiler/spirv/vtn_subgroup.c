@@ -525,6 +525,88 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
       break;
    }
 
+   case SpvOpSubgroupMatrixMultiplyAccumulateINTEL: {
+      /* OpSubgroupMatrixMultiplyAccumulateINTEL layout:
+       * w[1] = result type id
+       * w[2] = result id
+       * w[3] = K dimension (must be constant)
+       * w[4] = Matrix A
+       * w[5] = Matrix B
+       * w[6] = Matrix C (accumulator)
+       * w[7] = operands (optional bitmask, default 0)
+       */
+      uint32_t k_dim = vtn_constant_uint(b, w[3]);
+      nir_def *mat_a = vtn_get_nir_ssa(b, w[4]);
+      nir_def *mat_b = vtn_get_nir_ssa(b, w[5]);
+      nir_def *mat_c = vtn_get_nir_ssa(b, w[6]);
+      uint32_t operands = count > 7 ? w[7] : 0;
+
+      (void)k_dim; /* k_dim encodes element packing, validated by operands */
+
+      /* M = number of result components (repeat count) */
+      unsigned m = glsl_get_vector_elements(dest_type->type);
+      if (m == 0)
+         m = 1; /* scalar */
+
+      /* determine src element type from operands bitmask */
+      enum glsl_base_type src_type;
+      bool a_signed = operands & SpvMatrixMultiplyAccumulateOperandsMatrixASignedComponentsINTELMask;
+
+      if (operands & SpvMatrixMultiplyAccumulateOperandsMatrixAPackedInt8INTELMask) {
+         src_type = a_signed ? GLSL_TYPE_INT8 : GLSL_TYPE_UINT8;
+      } else if (operands & SpvMatrixMultiplyAccumulateOperandsMatrixAPackedInt4INTELMask) {
+         /* 4-bit packed in int8 container, signedness matters */
+         src_type = a_signed ? GLSL_TYPE_INT8 : GLSL_TYPE_UINT8;
+      } else if (operands & SpvMatrixMultiplyAccumulateOperandsMatrixAPackedFloat16INTELMask) {
+         src_type = GLSL_TYPE_FLOAT16;
+      } else if (operands & SpvMatrixMultiplyAccumulateOperandsMatrixAPackedBFloat16INTELMask) {
+         src_type = GLSL_TYPE_BFLOAT16;
+      } else if (operands & SpvMatrixMultiplyAccumulateOperandsMatrixATF32INTELMask) {
+         src_type = GLSL_TYPE_FLOAT; /* tf32 uses float container */
+      } else {
+         /* default to int8 if no packed flags - shouldn't happen in valid spirv */
+         src_type = GLSL_TYPE_INT8;
+      }
+
+      /* determine dest element type from result type and operands */
+      enum glsl_base_type dest_base_type;
+      bool result_bf16 = operands & SpvMatrixMultiplyAccumulateOperandsMatrixResultBFloat16INTELMask;
+
+      if (result_bf16) {
+         dest_base_type = GLSL_TYPE_BFLOAT16;
+      } else if (glsl_base_type_is_integer(src_type)) {
+         dest_base_type = a_signed ? GLSL_TYPE_INT : GLSL_TYPE_UINT;
+      } else if (glsl_get_bit_size(dest_type->type) == 16) {
+         dest_base_type = GLSL_TYPE_FLOAT16;
+      } else {
+         dest_base_type = GLSL_TYPE_FLOAT;
+      }
+
+      unsigned dest_bit_size = glsl_base_type_get_bit_size(dest_base_type);
+
+      nir_intrinsic_instr *dpas =
+         nir_intrinsic_instr_create(b->nb.shader, nir_intrinsic_dpas_intel);
+
+      nir_def_init(&dpas->instr, &dpas->def, m, dest_bit_size);
+      dpas->num_components = m;
+
+      /* dpas_intel source order: accumulator, A, B */
+      dpas->src[0] = nir_src_for_ssa(mat_c);
+      dpas->src[1] = nir_src_for_ssa(mat_a);
+      dpas->src[2] = nir_src_for_ssa(mat_b);
+
+      nir_intrinsic_set_dest_base_type(dpas, dest_base_type);
+      nir_intrinsic_set_src_base_type(dpas, src_type);
+      nir_intrinsic_set_saturate(dpas, false);
+      nir_intrinsic_set_systolic_depth(dpas, 8);
+      nir_intrinsic_set_repeat_count(dpas, m);
+      nir_intrinsic_set_is_wide(dpas, false);
+
+      nir_builder_instr_insert(&b->nb, &dpas->instr);
+      vtn_push_nir_ssa(b, w[2], &dpas->def);
+      break;
+   }
+
    default:
       UNREACHABLE("Invalid SPIR-V opcode");
    }
