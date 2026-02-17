@@ -762,6 +762,10 @@ impl DeviceBase {
                 add_cap(SpvCapability::SpvCapabilitySubgroupShuffleINTEL);
                 add_ext(1, 0, 0, "cl_intel_required_subgroup_size");
                 add_ext(1, 0, 0, "cl_intel_subgroups");
+                add_ext(1, 0, 0, "cl_intel_subgroups_short");
+                add_ext(1, 0, 0, "cl_intel_subgroups_char");
+                add_ext(1, 0, 0, "cl_intel_subgroups_long");
+                add_ext(1, 0, 0, "cl_intel_spirv_subgroups");
                 add_ext(1, 0, 0, "cl_intel_subgroup_local_block_io");
                 add_spirv(c"SPV_INTEL_subgroups");
 

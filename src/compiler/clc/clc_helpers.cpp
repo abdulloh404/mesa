@@ -1034,6 +1034,9 @@ clc_compile_to_llvm_module(LLVMContext &llvm_ctx,
    }
    if (args->features.intel_subgroups) {
       c->getTargetOpts().OpenCLExtensionsAsWritten.push_back("+cl_intel_subgroups");
+      c->getTargetOpts().OpenCLExtensionsAsWritten.push_back("+cl_intel_subgroups_short");
+      c->getTargetOpts().OpenCLExtensionsAsWritten.push_back("+cl_intel_subgroups_char");
+      c->getTargetOpts().OpenCLExtensionsAsWritten.push_back("+cl_intel_subgroups_long");
       c->getTargetOpts().OpenCLExtensionsAsWritten.push_back("+cl_intel_subgroup_local_block_io");
       needs_opencl_c_h = true;
    }
