@@ -1037,6 +1037,10 @@ clc_compile_to_llvm_module(LLVMContext &llvm_ctx,
       c->getTargetOpts().OpenCLExtensionsAsWritten.push_back("+cl_intel_subgroup_local_block_io");
       needs_opencl_c_h = true;
    }
+   if (args->features.intel_subgroup_matrix_multiply_accumulate) {
+      c->getTargetOpts().OpenCLExtensionsAsWritten.push_back("+cl_intel_subgroup_matrix_multiply_accumulate");
+      needs_opencl_c_h = true;
+   }
    if (args->features.kernel_clock && LLVM_VERSION_MAJOR >= 19) {
       c->getPreprocessorOpts().addMacroDef("cl_khr_kernel_clock=1");
       c->getPreprocessorOpts().addMacroDef("__opencl_c_kernel_clock_scope_device=1");

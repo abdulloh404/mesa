@@ -764,6 +764,12 @@ impl DeviceBase {
                 add_ext(1, 0, 0, "cl_intel_subgroups");
                 add_ext(1, 0, 0, "cl_intel_subgroup_local_block_io");
                 add_spirv(c"SPV_INTEL_subgroups");
+
+                if self.intel_subgroup_matrix_multiply_accumulate_supported() {
+                    add_cap(SpvCapability::SpvCapabilitySubgroupMatrixMultiplyAccumulateINTEL);
+                    add_ext(1, 0, 0, "cl_intel_subgroup_matrix_multiply_accumulate");
+                    add_spirv(c"SPV_INTEL_subgroup_matrix_multiply_accumulate");
+                }
             }
         }
 
@@ -889,6 +895,11 @@ impl DeviceBase {
 
     pub fn intel_subgroups_supported(&self) -> bool {
         Platform::features().intel && self.subgroups_supported()
+    }
+
+    pub fn intel_subgroup_matrix_multiply_accumulate_supported(&self) -> bool {
+        self.intel_subgroups_supported()
+            && self.screen.caps().intel_subgroup_matrix_multiply_accumulate
     }
 
     pub fn is_gl_sharing_supported(&self) -> bool {
@@ -1276,6 +1287,7 @@ impl DeviceBase {
             images_write_3d: self.caps.has_3d_image_writes,
             integer_dot_product: true,
             intel_subgroups: self.intel_subgroups_supported(),
+            intel_subgroup_matrix_multiply_accumulate: self.intel_subgroup_matrix_multiply_accumulate_supported(),
             kernel_clock: self.kernel_clock_supported(),
             subgroups: subgroups_supported,
             subgroups_shuffle: self.subgroup_shuffle_supported(),
