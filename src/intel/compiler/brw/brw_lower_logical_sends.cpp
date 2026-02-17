@@ -1227,7 +1227,8 @@ lower_lsc_memory_logical_send(const brw_builder &bld, brw_mem_inst *mem)
          assert(data1.file == BAD_FILE);
 
          payload2 = data0;
-         ex_mlen = DIV_ROUND_UP(components, 8);
+         /* For D64 transpose, each component is 8 bytes, not 4 */
+         ex_mlen = DIV_ROUND_UP(components * data_size_B, REG_SIZE);
       } else {
          brw_reg data[8];
          unsigned size = 0;
@@ -1515,7 +1516,8 @@ lower_hdc_memory_logical_send(const brw_builder &bld, brw_mem_inst *mem)
 
       if (data0.file != BAD_FILE) {
          payload2 = bld.move_to_vgrf(data0, components);
-         ex_mlen = components * sizeof(uint32_t) / REG_SIZE;
+         /* Use actual data size, not hardcoded 32-bit, for D64 support */
+         ex_mlen = components * lsc_data_size_bytes(data_size) / REG_SIZE;
       }
    }
 
@@ -1547,7 +1549,9 @@ lower_hdc_memory_logical_send(const brw_builder &bld, brw_mem_inst *mem)
       assert(block); /* non-block loads not yet handled */
 
       sfid = BRW_SFID_HDC_READ_ONLY;
-      desc = brw_dp_oword_block_rw_desc(devinfo, false, components, !has_dest);
+      /* components is in data_size units (D32 or D64). Convert to dwords. */
+      unsigned num_dwords = components * lsc_data_size_bytes(data_size) / 4;
+      desc = brw_dp_oword_block_rw_desc(devinfo, false, num_dwords, !has_dest);
    } else if (addr_size == LSC_ADDR_SIZE_A64) {
       assert(binding_type == LSC_ADDR_SURFTYPE_FLAT);
       assert(!dword_scattered);
@@ -1566,8 +1570,10 @@ lower_hdc_memory_logical_send(const brw_builder &bld, brw_mem_inst *mem)
                                                   has_dest);
          }
       } else if (block) {
+         /* components is in data_size units (D32 or D64). Convert to dwords. */
+         unsigned num_dwords = components * lsc_data_size_bytes(data_size) / 4;
          desc = brw_dp_a64_oword_block_rw_desc(devinfo, oword_aligned,
-                                               components, !has_dest);
+                                               num_dwords, !has_dest);
       } else if (byte_scattered) {
          desc = brw_dp_a64_byte_scattered_rw_desc(devinfo, mem->exec_size,
                                                   data_bit_size, !has_dest);
@@ -1590,8 +1596,10 @@ lower_hdc_memory_logical_send(const brw_builder &bld, brw_mem_inst *mem)
                                               aop, has_dest);
          }
       } else if (block) {
+         /* components is in data_size units (D32 or D64). Convert to dwords. */
+         unsigned num_dwords = components * lsc_data_size_bytes(data_size) / 4;
          desc = brw_dp_oword_block_rw_desc(devinfo, oword_aligned,
-                                           components, !has_dest);
+                                           num_dwords, !has_dest);
       } else if (byte_scattered) {
          desc = brw_dp_byte_scattered_rw_desc(devinfo, mem->exec_size,
                                               data_bit_size, !has_dest);

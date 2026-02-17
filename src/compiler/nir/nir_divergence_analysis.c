@@ -397,6 +397,8 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
     * successive SIMD lanes.
     */
    case nir_intrinsic_load_global_block_intel:
+   case nir_intrinsic_load_shared_block_intel:
+   case nir_intrinsic_load_ssbo_block_intel:
    case nir_intrinsic_load_urb_input_handle_indexed_intel:
       is_divergent = true;
       break;
