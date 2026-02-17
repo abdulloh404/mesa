@@ -1145,6 +1145,96 @@ spirv_version_to_llvm_spirv_translator_version(enum clc_spirv_version version)
    }
 }
 
+/*
+ * The cl_intel_subgroups_short/char extensions define builtins like
+ * intel_sub_group_broadcast(short, uint), intel_sub_group_reduce_add(short),
+ * etc.  These map to the same SPIR-V group operations (OpGroupBroadcast,
+ * OpGroupIAdd, ...) as the standard sub_group_broadcast/sub_group_reduce_add,
+ * but the LLVM-SPIRV-Translator only recognizes the "sub_group_" prefix for
+ * group operations.  It has explicit mappings for intel_sub_group_shuffle*
+ * and intel_sub_group_block_{read,write}*, but not for broadcast/reduce/scan.
+ *
+ * Fix this by renaming the intel_sub_group_ functions to sub_group_ in the
+ * LLVM IR before passing it to the translator.  The Itanium mangled names
+ * look like _Z<len>intel_sub_group_<op><args>; we just strip the "intel_"
+ * prefix and adjust the length.
+ */
+static void
+rewrite_intel_sub_group_builtins(::llvm::Module &mod)
+{
+   static const char *ops[] = {
+      "broadcast",
+      "reduce_add",
+      "reduce_min",
+      "reduce_max",
+      "scan_exclusive_add",
+      "scan_exclusive_min",
+      "scan_exclusive_max",
+      "scan_inclusive_add",
+      "scan_inclusive_min",
+      "scan_inclusive_max",
+   };
+
+   llvm::SmallVector<Function *, 8> to_rename;
+   for (auto &F : mod) {
+      llvm::StringRef name = F.getName();
+      if (!name.starts_with("_Z"))
+         continue;
+
+      /* parse the length prefix: _Z<decimal>intel_sub_group_<op><args> */
+      size_t i = 2;
+      while (i < name.size() && name[i] >= '0' && name[i] <= '9')
+         i++;
+      if (i == 2)
+         continue;
+      unsigned len = 0;
+      for (size_t j = 2; j < i; j++)
+         len = len * 10 + (name[j] - '0');
+
+      llvm::StringRef demangled = name.substr(i, len);
+      if (!demangled.starts_with("intel_sub_group_"))
+         continue;
+
+      llvm::StringRef op = demangled.substr(strlen("intel_sub_group_"));
+      bool match = false;
+      for (const char *o : ops) {
+         if (op.starts_with(o)) {
+            match = true;
+            break;
+         }
+      }
+      if (!match)
+         continue;
+
+      to_rename.push_back(&F);
+   }
+
+   for (auto *F : to_rename) {
+      llvm::StringRef name = F->getName();
+
+      /* find where the mangled name portion starts after _Z<len> */
+      size_t i = 2;
+      while (i < name.size() && name[i] >= '0' && name[i] <= '9')
+         i++;
+
+      llvm::StringRef prefix = name.substr(0, 2);   /* "_Z" */
+      llvm::StringRef len_str = name.substr(2, i-2); /* decimal length */
+      llvm::StringRef body = name.substr(i);         /* name + args */
+
+      unsigned old_len = 0;
+      for (char c : len_str)
+         old_len = old_len * 10 + (c - '0');
+
+      /* strip "intel_" (6 chars) from "intel_sub_group_<op>" */
+      unsigned new_len = old_len - 6;
+      llvm::StringRef new_body = body.substr(6); /* skip "intel_" */
+
+      std::string new_name = (prefix + llvm::Twine(new_len) +
+                              new_body).str();
+      F->setName(new_name);
+   }
+}
+
 static int
 llvm_mod_to_spirv(std::unique_ptr<::llvm::Module> mod,
                   LLVMContext &context,
@@ -1289,6 +1379,8 @@ clc_c_to_spirv(const struct clc_compile_args *args,
    if (!mod)
       return -1;
 
+   rewrite_intel_sub_group_builtins(*mod);
+
    return llvm_mod_to_spirv(std::move(mod), llvm_ctx, args, logger, out_spirv);
 }
 
@@ -1307,6 +1399,8 @@ clc_spir_to_spirv(const struct clc_binary *in_spir,
    auto mod = ::llvm::parseBitcodeFile(::llvm::MemoryBufferRef(spir_ref, "<spir>"), llvm_ctx);
    if (!mod)
       return -1;
+
+   rewrite_intel_sub_group_builtins(*mod.get());
 
    return llvm_mod_to_spirv(std::move(mod.get()), llvm_ctx, NULL, logger, out_spirv);
 }
