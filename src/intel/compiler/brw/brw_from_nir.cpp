@@ -6320,16 +6320,11 @@ brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
              */
             total = util_next_power_of_two(MAX2(needed, 8u));
          } else {
-            /* Stores write exactly what's needed, rounded up to valid vector size.
-             * Valid LSC vector sizes are 1, 2, 3, 4, 8, 16, 32, 64.
+            /* Stores write exactly what's needed. The while loop below
+             * will break this into chunks of valid LSC vector sizes
+             * (1, 2, 3, 4, 8, 16, 32, 64).
              */
-            if (needed <= 1) total = 1;
-            else if (needed <= 2) total = 2;
-            else if (needed <= 4) total = 4;
-            else if (needed <= 8) total = 8;
-            else if (needed <= 16) total = 16;
-            else if (needed <= 32) total = 32;
-            else total = 64;
+            total = needed;
          }
 
          /* Allocate dest for the raw dwords/qwords. For sub-dword types,
@@ -6342,14 +6337,28 @@ brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
 
       brw_reg src = srcs[MEMORY_LOGICAL_DATA0];
 
+      /* The extended message length field is 4 bits on pre-Xe2 (max 15 GRFs)
+       * and 5 bits on Xe2+ (max 31 GRFs). Limit the per-message block size
+       * so the payload fits.  The max block is also limited to 64 elements
+       * by the LSC vector size field.
+       */
+      const unsigned max_ex_mlen = devinfo->ver >= 20 ? 31 : 15;
+      const unsigned max_block = MIN2(64u, max_ex_mlen * REG_SIZE / block_elem_bytes);
+
       unsigned done = 0;
       while (done < total) {
-         /* For stores with sub-dword types, total might be < 8, so don't use
-          * choose_block_size_dwords which clamps to min 8. Just use total directly
-          * since we already rounded to a valid vector size above.
-          */
-         unsigned block_comps = is_store ? MIN2(total - done, 64u)
-                                         : choose_block_size_dwords(devinfo, total - done);
+         unsigned remaining = total - done;
+         unsigned block_comps;
+         if (is_store) {
+            /* Round down to largest valid vector size that fits in the
+             * message payload.  Valid sizes: 1, 2, 3, 4, 8, 16, 32, 64.
+             */
+            block_comps = MIN2(remaining, max_block);
+            if (block_comps > 4)
+               block_comps = 1u << util_logbase2(block_comps);
+         } else {
+            block_comps = choose_block_size_dwords(devinfo, remaining);
+         }
          const unsigned block_bytes = block_comps * block_elem_bytes;
 
          brw_reg dst_offset = is_store ? brw_reg() :
