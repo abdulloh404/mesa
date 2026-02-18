@@ -501,7 +501,7 @@ iris_resource_alloc_flags(const struct iris_screen *screen,
       flags |= BO_ALLOC_SCANOUT;
 
    if (templ->flags & PIPE_RESOURCE_FLAG_FRONTEND_VM)
-      flags |= BO_ALLOC_NO_SUBALLOC | BO_ALLOC_NO_VMA;
+      flags |= BO_ALLOC_NO_SUBALLOC | BO_ALLOC_NO_VMA | BO_ALLOC_SMEM;
 
    if (templ->flags & (PIPE_RESOURCE_FLAG_MAP_COHERENT |
                        PIPE_RESOURCE_FLAG_MAP_PERSISTENT))
