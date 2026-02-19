@@ -552,6 +552,7 @@ struct panvk_cmd_buffer {
    struct panvk_pool cs_pool;
    struct panvk_pool desc_pool;
    struct panvk_pool tls_pool;
+   struct panvk_pool protected_tls_pool;
    struct list_head push_sets;
 
    struct {
@@ -563,7 +564,8 @@ struct panvk_cmd_buffer {
       struct panvk_cmd_compute_state compute;
       struct panvk_push_constant_state push_constants;
       struct panvk_cs_state cs[PANVK_SUBQUEUE_COUNT];
-      struct panvk_tls_state tls;
+      struct panvk_tls_state tls_normal;
+      struct panvk_tls_state tls_protected;
       bool contains_timestamp_queries;
       bool uses_poly_heap;
 

@@ -49,22 +49,40 @@ emit_tls(struct panvk_cmd_buffer *cmdbuf)
    struct panvk_physical_device *phys_dev =
       to_panvk_physical_device(dev->vk.physical);
    unsigned core_id_range = pan_query_core_id_range(&phys_dev->kmod.dev->props);
+   unsigned thread_tls_alloc =
+      pan_query_thread_tls_alloc(&phys_dev->kmod.dev->props);
 
-   if (cmdbuf->state.tls.info.tls.size) {
-      unsigned thread_tls_alloc =
-         pan_query_thread_tls_alloc(&phys_dev->kmod.dev->props);
-      unsigned size = pan_get_total_stack_size(cmdbuf->state.tls.info.tls.size,
-                                               thread_tls_alloc, core_id_range);
-
-      cmdbuf->state.tls.info.tls.ptr =
+   /* Normal TLS memory */
+   if (cmdbuf->state.tls_normal.info.tls.size) {
+      unsigned size =
+         pan_get_total_stack_size(cmdbuf->state.tls_normal.info.tls.size,
+                                  thread_tls_alloc, core_id_range);
+      cmdbuf->state.tls_normal.info.tls.ptr =
          panvk_cmd_alloc_dev_mem(cmdbuf, tls, size, 4096).gpu;
    }
 
-   assert(!cmdbuf->state.tls.info.wls.size);
+   /* Protected TLS memory */
+   if (cmdbuf->state.tls_protected.info.tls.size) {
+      unsigned size =
+         pan_get_total_stack_size(cmdbuf->state.tls_protected.info.tls.size,
+                                  thread_tls_alloc, core_id_range);
 
-   if (cmdbuf->state.tls.desc.cpu) {
-      GENX(pan_emit_tls)(&cmdbuf->state.tls.info, cmdbuf->state.tls.desc.cpu);
+      assert(cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT);
+
+      cmdbuf->state.tls_protected.info.tls.ptr =
+         panvk_cmd_alloc_dev_mem(cmdbuf, protected_tls, size, 4096).gpu;
    }
+
+   assert(!cmdbuf->state.tls_normal.info.wls.size);
+   assert(!cmdbuf->state.tls_protected.info.wls.size);
+
+   if (cmdbuf->state.tls_normal.desc.cpu)
+      GENX(pan_emit_tls)(&cmdbuf->state.tls_normal.info,
+                         cmdbuf->state.tls_normal.desc.cpu);
+
+   if (cmdbuf->state.tls_protected.desc.cpu)
+      GENX(pan_emit_tls)(&cmdbuf->state.tls_protected.info,
+                         cmdbuf->state.tls_protected.desc.cpu);
 }
 
 /**
@@ -878,6 +896,7 @@ panvk_reset_cmdbuf(struct vk_command_buffer *vk_cmdbuf,
    panvk_pool_reset(&cmdbuf->cs_pool);
    panvk_pool_reset(&cmdbuf->desc_pool);
    panvk_pool_reset(&cmdbuf->tls_pool);
+   panvk_pool_reset(&cmdbuf->protected_tls_pool);
    list_splicetail(&cmdbuf->push_sets, &pool->push_sets);
    list_inithead(&cmdbuf->push_sets);
 
@@ -912,6 +931,7 @@ panvk_destroy_cmdbuf(struct vk_command_buffer *vk_cmdbuf)
    panvk_pool_cleanup(&cmdbuf->cs_pool);
    panvk_pool_cleanup(&cmdbuf->desc_pool);
    panvk_pool_cleanup(&cmdbuf->tls_pool);
+   panvk_pool_cleanup(&cmdbuf->protected_tls_pool);
    list_splicetail(&cmdbuf->push_sets, &pool->push_sets);
    vk_command_buffer_finish(&cmdbuf->vk);
    vk_free(&dev->vk.alloc, cmdbuf);
@@ -978,6 +998,19 @@ panvk_create_cmdbuf(struct vk_command_pool *vk_pool, VkCommandBufferLevel level,
    };
    panvk_pool_init(&cmdbuf->tls_pool, device, &pool->tls_bo_pool, &pool->tls_big_bo_pool,
                    &tls_pool_props);
+
+   struct panvk_pool_properties protected_tls_pool_props = {
+      .create_flags =
+         panvk_device_adjust_bo_flags(device,
+            PAN_KMOD_BO_FLAG_NO_MMAP | PAN_KMOD_BO_FLAG_PROTECTED),
+      .slab_size = 64 * 1024,
+      .label = "Protected TLS pool",
+      .prealloc = false,
+      .owns_bos = true,
+      .needs_locking = false,
+   };
+   panvk_pool_init(&cmdbuf->protected_tls_pool, device, NULL, NULL,
+                   &protected_tls_pool_props);
 
    for (uint32_t i = 0; i < ARRAY_SIZE(cmdbuf->utrace.uts); i++)
       u_trace_init(&cmdbuf->utrace.uts[i], &device->utrace.utctx);
@@ -1074,9 +1107,12 @@ panvk_per_arch(CmdExecuteCommands)(VkCommandBuffer commandBuffer,
       /* make sure the CS context is setup properly
        * to inherit the primary command buffer state
        */
-      primary->state.tls.info.tls.size =
-         MAX2(primary->state.tls.info.tls.size,
-              secondary->state.tls.info.tls.size);
+      primary->state.tls_normal.info.tls.size =
+         MAX2(primary->state.tls_normal.info.tls.size,
+              secondary->state.tls_normal.info.tls.size);
+      primary->state.tls_protected.info.tls.size =
+         MAX2(primary->state.tls_protected.info.tls.size,
+              secondary->state.tls_protected.info.tls.size);
       panvk_per_arch(cmd_prepare_exec_cmd_for_draws)(primary, secondary);
 
       /* Write the conditional rendering flag into the subqueue context

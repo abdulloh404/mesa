@@ -751,37 +751,63 @@ translate_prim(enum mesa_prim prim)
 static VkResult
 update_tls(struct panvk_cmd_buffer *cmdbuf)
 {
-   struct panvk_tls_state *state = &cmdbuf->state.tls;
+   struct panvk_tls_state *state_normal = &cmdbuf->state.tls_normal;
+   struct panvk_tls_state *state_protected = &cmdbuf->state.tls_protected;
    const struct panvk_shader_variant *vs =
       panvk_shader_hw_variant(cmdbuf->state.gfx.vs.shader);
    const struct panvk_shader_variant *fs =
       panvk_shader_only_variant(get_fs(cmdbuf));
    struct cs_builder *b =
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
+   bool protm = cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
 
-   if (!cmdbuf->state.gfx.tsd) {
-      if (!state->desc.gpu) {
-         state->desc = panvk_cmd_alloc_desc(cmdbuf, LOCAL_STORAGE);
-         if (!state->desc.gpu)
+   if (!cmdbuf->state.gfx.normal_tsd) {
+      assert(!cmdbuf->state.gfx.protm_tsd);
+
+      if (!state_normal->desc.gpu) {
+         state_normal->desc = panvk_cmd_alloc_desc(cmdbuf, LOCAL_STORAGE);
+         if (!state_normal->desc.gpu)
             return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+
+         cmdbuf->state.gfx.normal_tsd = state_normal->desc.gpu;
       }
 
-      cmdbuf->state.gfx.tsd = state->desc.gpu;
+      if (protm && !state_protected->desc.gpu) {
+         state_protected->desc = panvk_cmd_alloc_desc(cmdbuf, LOCAL_STORAGE);
+         if (!state_protected->desc.gpu)
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+
+         cmdbuf->state.gfx.protm_tsd = state_protected->desc.gpu;
+      }
 
       cs_update_vt_ctx(b) {
 #if PAN_ARCH >= 12
          cs_move64_to(b, cs_sr_reg64(b, IDVS, VERTEX_TSD),
-                      state->desc.gpu);
+                      state_normal->desc.gpu);
          cs_move64_to(b, cs_sr_reg64(b, IDVS, FRAGMENT_TSD),
-                      state->desc.gpu);
+                      protm ?
+                        state_protected->desc.gpu : state_normal->desc.gpu);
 #else
-         cs_move64_to(b, cs_sr_reg64(b, IDVS, TSD_0), state->desc.gpu);
+         cs_move64_to(b, cs_sr_reg64(b, IDVS, TSD_0), state_normal->desc.gpu);
+         cs_move64_to(b, cs_sr_reg64(b, IDVS, TSD_2),
+                      protm ?
+                        state_protected->desc.gpu : state_normal->desc.gpu);
 #endif
       }
    }
 
-   state->info.tls.size =
-      MAX3(vs->info.tls_size, fs ? fs->info.tls_size : 0, state->info.tls.size);
+   /* VS is never executed in protected mode. */
+   state_normal->info.tls.size =
+      MAX2(vs->info.tls_size, state_normal->info.tls.size);
+
+   if (protm) {
+      state_protected->info.tls.size =
+         MAX2(fs ? fs->info.tls_size : 0, state_protected->info.tls.size);
+   } else {
+      state_normal->info.tls.size =
+         MAX2(fs ? fs->info.tls_size : 0, state_normal->info.tls.size);
+   }
+
    return VK_SUCCESS;
 }
 
@@ -3072,9 +3098,9 @@ launch_gfx_cs(struct panvk_cmd_buffer *cmdbuf,
    compute_state_set_dirty(cmdbuf, DESC_STATE);
    compute_state_set_dirty(cmdbuf, PUSH_UNIFORMS);
 
-   panvk_per_arch(cmd_dispatch_shader)(cmdbuf, cs, cs_desc_state,
-                                       push_uniforms, cmdbuf->state.gfx.tsd,
-                                       info);
+   /* GS/XFB shaders are never executed in protected mode, use the normal TSD. */
+   panvk_per_arch(cmd_dispatch_shader)(cmdbuf, cs, cs_desc_state, push_uniforms,
+                                       cmdbuf->state.gfx.normal_tsd, info);
 
    /* Dirty everything */
    compute_state_set_dirty(cmdbuf, CS);
@@ -3154,7 +3180,7 @@ launch_draw(struct panvk_cmd_buffer *cmdbuf,
             cs_trace_run_idvs(b, tracing_ctx, tracing_scratch_regs,
                               flags_override.opaque[0], true,
                               cs_shader_res_sel(0, 0, 1, 0),
-                              cs_shader_res_sel(2, 2, 2, 0), cs_undef());
+                              cs_shader_res_sel(2, 2, 2, 2), cs_undef());
 #endif
 
             cs_add_imm32(b, counter_reg, counter_reg, -1);
@@ -3180,7 +3206,7 @@ launch_draw(struct panvk_cmd_buffer *cmdbuf,
          cs_trace_run_idvs(b, tracing_ctx, tracing_scratch_regs,
                            flags_override.opaque[0], true,
                            cs_shader_res_sel(0, 0, 1, 0),
-                           cs_shader_res_sel(2, 2, 2, 0), cs_undef());
+                           cs_shader_res_sel(2, 2, 2, 2), cs_undef());
 #endif
       }
    }
@@ -3400,7 +3426,7 @@ launch_indirect_draw(struct panvk_cmd_buffer *cmdbuf,
             cs_trace_run_idvs(
                b, tracing_ctx, tracing_scratch_regs, flags_override.opaque[0],
                true, cs_shader_res_sel(0, 0, 1, 0),
-               cs_shader_res_sel(2, 2, 2, 0), draw_id);
+               cs_shader_res_sel(2, 2, 2, 2), draw_id);
 #endif
 
             cs_add_imm32(b, idvs_count_reg, idvs_count_reg, -1);
@@ -3426,7 +3452,7 @@ launch_indirect_draw(struct panvk_cmd_buffer *cmdbuf,
          cs_trace_run_idvs(
             b, tracing_ctx, tracing_scratch_regs, flags_override.opaque[0],
             true, cs_shader_res_sel(0, 0, 1, 0),
-            cs_shader_res_sel(2, 2, 2, 0), draw_id);
+            cs_shader_res_sel(2, 2, 2, 2), draw_id);
 #endif
       }
 
@@ -4931,6 +4957,7 @@ panvk_per_arch(cmd_draw_fullscreen)(struct vk_command_buffer *cmd,
       depth_write_enable && !(fs && fs->info.fs.writes_depth);
    struct cs_builder *b =
       panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_VERTEX_TILER);
+   bool protm = cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
 
    set_provoking_vertex_mode(cmdbuf, U_TRISTATE_UNSET);
    result = update_tls(cmdbuf);
@@ -5012,7 +5039,8 @@ panvk_per_arch(cmd_draw_fullscreen)(struct vk_command_buffer *cmd,
          if (fs) {
             cfg.fragment_resources = cmdbuf->state.gfx.fs.desc.res_table;
             cfg.fragment_shader = panvk_priv_mem_dev_addr(fs->spd);
-            cfg.thread_storage = cmdbuf->state.gfx.tsd;
+            cfg.thread_storage = protm ? cmdbuf->state.gfx.protm_tsd
+                                       : cmdbuf->state.gfx.normal_tsd;
             cfg.fragment_fau.pointer = cmdbuf->state.gfx.fs.push_uniforms;
             cfg.fragment_fau.count = fs->fau.total_count;
          }
@@ -5022,7 +5050,8 @@ panvk_per_arch(cmd_draw_fullscreen)(struct vk_command_buffer *cmd,
          if (fs) {
             cfg.shader.resources = cmdbuf->state.gfx.fs.desc.res_table;
             cfg.shader.shader = panvk_priv_mem_dev_addr(fs->spd);
-            cfg.shader.thread_storage = cmdbuf->state.gfx.tsd;
+            cfg.shader.thread_storage = protm ? cmdbuf->state.gfx.protm_tsd
+                                              : cmdbuf->state.gfx.normal_tsd;
             cfg.shader.fau = cmdbuf->state.gfx.fs.push_uniforms;
             cfg.shader.fau_count = fs->fau.total_count;
          }
