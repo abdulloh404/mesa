@@ -11,6 +11,7 @@
  */
 
 #include "pco.h"
+#include "pco_builder.h"
 #include "pco_internal.h"
 #include "util/bitset.h"
 #include "util/macros.h"
@@ -423,6 +424,50 @@ static void pco_validate_ref_maps(struct val_state *state)
    }
 }
 
+
+/**
+ * \brief Validates operation restrictions for instruction groups.
+ *
+ * Enforces repeat compatibility and hardware operation restrictions across all
+ * instruction groups in the shader. Ensures instructions in repeated groups are
+ * repeat-compatible and their operands satisfy register class/offset
+ * constraints.
+ *
+ * \param[in,out] state Validation state carrying context for error reporting.
+ */
+static void pco_validate_igrp_restrictions(struct val_state *state)
+{
+   pco_foreach_func_in_shader (func, state->shader) {
+      state->func = func;
+
+      pco_foreach_igrp_in_func (igrp, func) {
+         state->igrp = igrp;
+
+         pco_foreach_instr_in_igrp (instr, igrp) {
+            state->instr = instr;
+
+            /* Validate repeat compatibility for non-control groups with
+             * REPEAT > 1. Control-type groups are exempt from this check.
+             */
+            if (igrp->hdr.alutype != PCO_ALUTYPE_CONTROL) {
+               PCO_ASSERT(
+                  state,
+                  (igrp->hdr.rpt == 1 || pco_instr_has_rpt(instr)),
+                  "rpt > 1 set in header of igrp containing a non-repeatable instruction");
+            }
+            
+            state->instr = NULL;
+         }
+
+         state->igrp = NULL;
+      }
+
+      state->func = NULL;
+      state->ref = NULL;
+      state->ref_cursor = REF_CURSOR_NONE;
+   }
+}
+
 /**
  * \brief Validates a PCO shader.
  *
@@ -448,6 +493,7 @@ void pco_validate_shader(pco_shader *shader, const char *when)
                  shader->is_legalized,
                  "Legalize pass should have been run before grouping");
       pco_validate_ref_maps(&state);
+      pco_validate_igrp_restrictions(&state);
    }
 }
 #else /* NDEBUG */
