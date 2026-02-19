@@ -237,8 +237,9 @@ radv_probe_video_decode(struct radv_physical_device *pdev)
    if (instance->debug_flags & RADV_DEBUG_NO_VIDEO)
       return;
 
-   /* WRITE_MEMORY is needed for SetEvent and is required to pass CTS */
-   pdev->video_decode_enabled = radv_video_write_memory_supported(pdev);
+   /* Either WRITE_MEMORY or multi-submit needs to be supported for SetEvent. */
+   pdev->video_decode_enabled = radv_video_write_memory_supported(pdev) ||
+                                pdev->info.has_timeline_syncobj;
 
    if (instance->perftest_flags & RADV_PERFTEST_VIDEO_DECODE) {
       pdev->video_decode_enabled = true;
