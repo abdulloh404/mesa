@@ -633,14 +633,18 @@ panvk_GetPhysicalDeviceQueueFamilyProperties2(
    VK_OUTARRAY_MAKE_TYPED(VkQueueFamilyProperties2, out, pQueueFamilyProperties,
                           pQueueFamilyPropertyCount);
    unsigned arch = pan_arch(physical_device->kmod.dev->props.gpu_id);
+   VkQueueFlags gpu_queue_flags =
+      VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT;
+
+   if (physical_device->vk.supported_features.sparseBinding)
+      gpu_queue_flags |= VK_QUEUE_SPARSE_BINDING_BIT;
+
+   if (physical_device->vk.supported_features.protectedMemory)
+      gpu_queue_flags |= VK_QUEUE_PROTECTED_BIT;
 
    const VkQueueFamilyProperties qfamily_props[PANVK_QUEUE_FAMILY_COUNT] = {
       [PANVK_QUEUE_FAMILY_GPU] = {
-         .queueFlags =
-            VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT |
-            (physical_device->vk.supported_features.sparseBinding
-                ? VK_QUEUE_SPARSE_BINDING_BIT
-                : 0),
+         .queueFlags = gpu_queue_flags,
          /* On v10+ we can support up to 127 queues but this causes timeout on
             some CTS tests */
          .queueCount = arch >= 10 ? 2 : 1,

@@ -673,6 +673,17 @@ create_group(struct panvk_gpu_queue *queue,
       max_fragment_cores = MIN2(shader_core_count, max_fragment_cores);
    }
 
+   if (queue->vk.flags & VK_DEVICE_QUEUE_CREATE_PROTECTED_BIT) {
+      uint32_t size = panthor_kmod_protm_suspend_buf_size(dev->kmod.dev);
+      queue->protm_suspend_buf = pan_kmod_bo_alloc(
+         dev->kmod.dev, NULL, size,
+         PAN_KMOD_BO_FLAG_PROTECTED | PAN_KMOD_BO_FLAG_NO_MMAP);
+      if (!queue->protm_suspend_buf)
+         return panvk_errorf(
+            dev, VK_ERROR_INITIALIZATION_FAILED,
+            "Failed to alloc protected suspend buffer for scheduling group");
+   }
+
    struct drm_panthor_group_create gc = {
       .compute_core_mask = phys_dev->compute_core_mask,
       .fragment_core_mask = phys_dev->fragment_core_mask,
@@ -683,15 +694,24 @@ create_group(struct panvk_gpu_queue *queue,
       .priority = group_priority,
       .queues = DRM_PANTHOR_OBJ_ARRAY(ARRAY_SIZE(qc), qc),
       .vm_id = pan_kmod_vm_handle(dev->kmod.vm),
+      .protected_suspend_bo_handle =
+         queue->protm_suspend_buf ? pan_kmod_bo_handle(queue->protm_suspend_buf)
+                                  : 0
    };
 
    int ret = pan_kmod_ioctl(dev->drm_fd, DRM_IOCTL_PANTHOR_GROUP_CREATE, &gc);
    if (ret)
-      return panvk_errorf(dev, VK_ERROR_INITIALIZATION_FAILED,
-                          "Failed to create a scheduling group");
+      goto err_cleanup_protm;
 
    queue->group_handle = gc.group_handle;
    return VK_SUCCESS;
+
+err_cleanup_protm:
+   pan_kmod_bo_put(queue->protm_suspend_buf);
+   queue->protm_suspend_buf = NULL;
+
+   return panvk_errorf(dev, VK_ERROR_INITIALIZATION_FAILED,
+                       "Failed to create a scheduling group");
 }
 
 static void
@@ -705,6 +725,8 @@ destroy_group(struct panvk_gpu_queue *queue)
    ASSERTED int ret =
       pan_kmod_ioctl(dev->drm_fd, DRM_IOCTL_PANTHOR_GROUP_DESTROY, &gd);
    assert(!ret);
+
+   pan_kmod_bo_put(queue->protm_suspend_buf);
 }
 
 static VkResult
