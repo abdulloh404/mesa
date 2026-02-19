@@ -291,6 +291,7 @@ get_device_heaps(struct panvk_physical_device *device,
     * prevent imported dma-bufs that come from other drivers/subsystems from
     * being CPU-mapped.
     */
+   device->memory.normal_type_bits |= BITFIELD_BIT(device->memory.type_count);
    device->memory.types[device->memory.type_count++] = (VkMemoryType) {
       .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,
       .heapIndex = 0,
@@ -300,6 +301,8 @@ get_device_heaps(struct panvk_physical_device *device,
       assert(device->memory.type_count < ARRAY_SIZE(device->memory.types));
       /* If the device is coherent, we just have one memory type that's both
        * host-cached and host-coherent. */
+      device->memory.normal_type_bits |=
+         BITFIELD_BIT(device->memory.type_count);
       device->memory.types[device->memory.type_count++] = (VkMemoryType) {
          .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
@@ -311,6 +314,7 @@ get_device_heaps(struct panvk_physical_device *device,
 
    assert(device->memory.type_count < ARRAY_SIZE(device->memory.types));
    host_coherent_not_cached_idx = device->memory.type_count;
+   device->memory.normal_type_bits |= BITFIELD_BIT(device->memory.type_count);
    device->memory.types[device->memory.type_count++] = (VkMemoryType){
       .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
                        VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
@@ -322,6 +326,8 @@ get_device_heaps(struct panvk_physical_device *device,
        (device->kmod.dev->props.supported_bo_flags & PAN_KMOD_BO_FLAG_WB_MMAP)) {
       assert(device->memory.type_count < ARRAY_SIZE(device->memory.types));
       host_cached_not_coherent_idx = device->memory.type_count;
+      device->memory.normal_type_bits |=
+         BITFIELD_BIT(device->memory.type_count);
       device->memory.types[device->memory.type_count++] = (VkMemoryType) {
          .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
@@ -349,6 +355,25 @@ get_device_heaps(struct panvk_physical_device *device,
          device->memory.types[host_coherent_not_cached_idx];
       device->memory.types[host_coherent_not_cached_idx] =
          host_cached_not_coherent_type;
+   }
+
+   if (pan_kmod_protm_supported(device->kmod.dev)) {
+      uint32_t protected_heap_index = device->memory.heap_count++;
+
+      device->memory.heaps[protected_heap_index] = (VkMemoryHeap){
+         .size = pan_kmod_protm_heap_size(device->kmod.dev),
+         .flags = VK_MEMORY_HEAP_DEVICE_LOCAL_BIT,
+      };
+
+      /* Protected memory, using a different heap */
+      assert(device->memory.type_count < ARRAY_SIZE(device->memory.types));
+      device->memory.protected_type_bits =
+         BITFIELD_BIT(device->memory.type_count);
+      device->memory.types[device->memory.type_count++] = (VkMemoryType) {
+         .propertyFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT |
+                          VK_MEMORY_PROPERTY_PROTECTED_BIT,
+         .heapIndex = protected_heap_index,
+      };
    }
 
    const uint64_t request_va =
