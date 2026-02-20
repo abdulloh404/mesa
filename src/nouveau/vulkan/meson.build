@@ -65,6 +65,8 @@ nvk_files = files(
   'nvk_shader.h',
   'nvk_upload_queue.c',
   'nvk_upload_queue.h',
+  'nvk_utrace.c',
+  'nvk_utrace.h',
   'nvk_wsi.c',
   'nvk_wsi.h',
   'layers/nvk_app_workarounds.c',
@@ -94,6 +96,18 @@ nvk_entrypoints = custom_target(
     '--beta', with_vulkan_beta.to_string(),
   ],
   depend_files : vk_entrypoints_gen_depend_files,
+)
+
+nvk_tracepoints = custom_target(
+  'nvk_tracepoints.[ch]',
+  input : 'nvk_tracepoints.py',
+  output : ['nvk_tracepoints.h', 'nvk_tracepoints.c'],
+  command : [
+    prog_python, '@INPUT0@',
+    '--import-path', join_paths(dir_source_root, 'src/util/perf/'),
+    '--utrace-hdr', '@OUTPUT0@', '--utrace-src', '@OUTPUT1@',
+  ],
+  depend_files : u_trace_py,
 )
 
 nvkcl_spv = custom_target(
@@ -143,6 +157,7 @@ libnvk = static_library(
   'nvk',
   [
     nvk_entrypoints,
+    nvk_tracepoints,
     cl_generated,
     nvk_files,
     nvkcl,

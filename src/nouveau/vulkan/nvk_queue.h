@@ -51,6 +51,11 @@ struct nvk_queue {
 
    /* CB0 for all draw commands on this queue */
    struct nvkmd_mem *draw_cb0;
+
+   struct {
+      struct vk_sync *sync;
+      uint64_t next_value;
+   } utrace;
 };
 
 static inline struct nvk_device *

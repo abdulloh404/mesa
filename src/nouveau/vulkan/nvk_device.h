@@ -15,6 +15,7 @@
 #include "vk_device.h"
 #include "vk_meta.h"
 #include "vk_queue.h"
+#include "util/perf/u_trace.h"
 
 struct nvk_physical_device;
 struct nvkmd_dev;
@@ -67,6 +68,10 @@ struct nvk_device {
 
    struct nvk_shader *copy_queries;
    struct nvk_shader *copy_indirect;
+   struct {
+      struct u_trace_context utrace_ctx;
+      struct nvk_heap utrace_heap;
+   } utrace;
 };
 
 VK_DEFINE_HANDLE_CASTS(nvk_device, vk.base, VkDevice, VK_OBJECT_TYPE_DEVICE)

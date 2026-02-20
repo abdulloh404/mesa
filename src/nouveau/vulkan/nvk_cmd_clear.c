@@ -11,6 +11,7 @@
 #include "nvk_image_view.h"
 #include "nvk_mme.h"
 #include "nvk_physical_device.h"
+#include "nvk_tracepoints.h"
 
 #include "vk_format.h"
 
@@ -360,6 +361,8 @@ nvk_CmdClearColorImage(VkCommandBuffer commandBuffer,
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
    VK_FROM_HANDLE(nvk_image, image, _image);
 
+   trace_begin_clear_color_image(&cmd->utrace.ut, NULL, cmd, image->vk.format);
+
    VkClearValue clear_value = {
       .color = *pColor,
    };
@@ -382,6 +385,8 @@ nvk_CmdClearColorImage(VkCommandBuffer commandBuffer,
 
    clear_image(cmd, image, imageLayout, vk_format,
                &clear_value, rangeCount, pRanges);
+
+   trace_end_clear_color_image(&cmd->utrace.ut, NULL);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -395,10 +400,15 @@ nvk_CmdClearDepthStencilImage(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(nvk_image, image, _image);
 
+   trace_begin_clear_depth_stencil_image(&cmd->utrace.ut, NULL, cmd,
+                                         image->vk.format);
+
    const VkClearValue clear_value = {
       .depthStencil = *pDepthStencil,
    };
 
    clear_image(cmd, image, imageLayout, image->vk.format,
                &clear_value, rangeCount, pRanges);
+
+   trace_end_clear_depth_stencil_image(&cmd->utrace.ut, NULL);
 }

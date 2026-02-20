@@ -9,6 +9,7 @@
 #include "nvk_mme.h"
 #include "nvk_physical_device.h"
 #include "nvk_shader.h"
+#include "nvk_tracepoints.h"
 
 #include "cl906f.h"
 #include "cla0b5.h"
@@ -300,6 +301,10 @@ nvk_CmdDispatchBase(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
 
+   trace_begin_dispatch(&cmd->utrace.ut, NULL, cmd, baseGroupX, baseGroupY,
+                        baseGroupZ, groupCountX, groupCountY, groupCountZ,
+                        nvk_shader_source_hash(cmd->state.cs.shader));
+
    uint32_t base_workgroup[3] = { baseGroupX, baseGroupY, baseGroupZ };
    uint32_t global_size[3] = { groupCountX, groupCountY, groupCountZ };
    nvk_flush_compute_state(cmd, base_workgroup, global_size);
@@ -309,6 +314,7 @@ nvk_CmdDispatchBase(VkCommandBuffer commandBuffer,
                                           &qmd_addr, NULL);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd->vk, result);
+      trace_end_dispatch(&cmd->utrace.ut, cmd);
       return;
    }
 
@@ -338,6 +344,8 @@ nvk_CmdDispatchBase(VkCommandBuffer commandBuffer,
       P_IMMD(p, NVC6C0, SEND_SIGNALING_PCAS2_B,
              PCAS_ACTION_INVALIDATE_COPY_SCHEDULE);
    }
+
+   trace_end_dispatch(&cmd->utrace.ut, NULL);
 }
 
 void
@@ -556,6 +564,12 @@ nvk_CmdDispatchIndirect(VkCommandBuffer commandBuffer,
 
    uint64_t dispatch_addr = vk_buffer_address(&buffer->vk, offset);
 
+   trace_begin_dispatch_indirect(&cmd->utrace.ut, NULL, cmd,
+                                 (struct u_trace_address){.bo = NULL,
+                                                          .offset =
+                                                            dispatch_addr},
+                                 nvk_shader_source_hash(cmd->state.cs.shader));
+
    /* We set these through the MME */
    uint32_t base_workgroup[3] = { 0, 0, 0 };
    uint32_t global_size[3] = { 0, 0, 0 };
@@ -566,6 +580,7 @@ nvk_CmdDispatchIndirect(VkCommandBuffer commandBuffer,
                                           &qmd_addr, &root_desc_addr);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd->vk, result);
+      trace_end_dispatch_indirect(&cmd->utrace.ut, cmd);
       return;
    }
 
@@ -626,4 +641,6 @@ nvk_CmdDispatchIndirect(VkCommandBuffer commandBuffer,
       P_IMMD(p, NVC6C0, SEND_SIGNALING_PCAS2_B,
              PCAS_ACTION_INVALIDATE_COPY_SCHEDULE);
    }
+
+   trace_end_dispatch_indirect(&cmd->utrace.ut, NULL);
 }

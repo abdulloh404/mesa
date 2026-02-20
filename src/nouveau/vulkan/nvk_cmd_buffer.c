@@ -15,6 +15,8 @@
 #include "nvk_physical_device.h"
 #include "nvk_shader.h"
 #include "nvkmd/nvkmd.h"
+#include "nvk_utrace.h"
+#include "nvk_tracepoints.h"
 
 #include "vk_pipeline_layout.h"
 #include "vk_synchronization.h"
@@ -59,6 +61,8 @@ nvk_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
    nvk_descriptor_state_fini(cmd, &cmd->state.gfx.descriptors);
    nvk_descriptor_state_fini(cmd, &cmd->state.cs.descriptors);
 
+   u_trace_fini(&cmd->utrace.ut);
+
    nvk_cmd_pool_free_mem_list(pool, &cmd->owned_mem);
    nvk_cmd_pool_free_gart_mem_list(pool, &cmd->owned_gart_mem);
    nvk_cmd_pool_free_qmd_list(pool, &cmd->owned_qmd);
@@ -101,6 +105,8 @@ nvk_create_cmd_buffer(struct vk_command_pool *vk_pool,
 
    cmd->prev_subc = ffs(nvk_cmd_buffer_subchannel_mask(cmd)) - 1;
 
+   u_trace_init(&cmd->utrace.ut, &dev->utrace.utrace_ctx);
+
    *cmd_buffer_out = &cmd->vk;
 
    return VK_SUCCESS;
@@ -113,8 +119,12 @@ nvk_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer,
    struct nvk_cmd_buffer *cmd =
       container_of(vk_cmd_buffer, struct nvk_cmd_buffer, vk);
    struct nvk_cmd_pool *pool = nvk_cmd_buffer_pool(cmd);
+   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
 
    vk_command_buffer_reset(&cmd->vk);
+
+   u_trace_fini(&cmd->utrace.ut);
+   u_trace_init(&cmd->utrace.ut, &dev->utrace.utrace_ctx);
 
    nvk_descriptor_state_fini(cmd, &cmd->state.gfx.descriptors);
    nvk_descriptor_state_fini(cmd, &cmd->state.cs.descriptors);
@@ -360,6 +370,9 @@ nvk_BeginCommandBuffer(VkCommandBuffer commandBuffer,
 
    nvk_reset_cmd_buffer(&cmd->vk, 0);
 
+   cmd->flags = pBeginInfo->flags;
+   trace_begin_cmdbuf(&cmd->utrace.ut, NULL, cmd);
+
    /* Start with a nop so we have at least something to submit */
    struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
    P_MTHD(p, NV90B5, NOP);
@@ -385,6 +398,8 @@ VKAPI_ATTR VkResult VKAPI_CALL
 nvk_EndCommandBuffer(VkCommandBuffer commandBuffer)
 {
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+
+   trace_end_cmdbuf(&cmd->utrace.ut, NULL);
 
    nvk_cmd_buffer_flush_push(cmd, false);
 
@@ -427,6 +442,29 @@ nvk_CmdExecuteCommands(VkCommandBuffer commandBuffer,
        * do with it is reset it.  vkResetCommandPool() has similar language.
        */
       util_dynarray_append_dynarray(&cmd->pushes, &other->pushes);
+
+      /* We have to clone the secondary's trace points into the primary so that
+       * they get flushed together at queue submit time. Secondaries can be
+       * executed multiple times, so we clone rather than directly move.
+       */
+      if (u_trace_has_points(&other->utrace.ut)) {
+         const uint32_t n_chunks = list_length(&other->utrace.ut.trace_chunks);
+         /* Worst-case dword count: u_trace_clone_append emits up to 2 copies
+          * per source chunk (timestamps + indirects), 10 dw each, in up to
+          * 2 iterations.
+          * TODO: NVK_CMD_BUFFER_MAX_PUSH effectively limits us to 12 chunks
+          * here, each chunk contains TRACES_PER_CHUNK (512) events, and each
+          * draw/begin combo is 2 events, so 12 chunks is 6144 events. Is this
+          * enough?
+          */
+         const uint32_t push_dw = n_chunks * 40;
+         assert(push_dw <= NVK_CMD_BUFFER_MAX_PUSH);
+         u_trace_clone_append(u_trace_begin_iterator(&other->utrace.ut),
+                              u_trace_end_iterator(&other->utrace.ut),
+                              &cmd->utrace.ut,
+                              nvk_cmd_buffer_push(cmd, push_dw),
+                              nvk_utrace_copy_buffer);
+      }
 
       cmd->prev_subc = nvk_cmd_buffer_last_subchannel(other);
    }
