@@ -571,7 +571,7 @@ main()
    for (;;) {
       /* Make changes to the current node's BVH offset value visible. */
       memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
-                    gl_SemanticsAcquire | gl_SemanticsMakeVisible);
+                    gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable | gl_SemanticsMakeVisible);
 
       /* Indicate where this internal node should be encoded. Offset measured
        * in number of 64B blocks and started from output_bvh.
@@ -624,7 +624,7 @@ main()
          }
          /* Make changes to the children's BVH offset value available to child threads. */
          memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
-                       gl_SemanticsRelease | gl_SemanticsMakeAvailable);
+                       gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable | gl_SemanticsMakeVisible);
       }
 
       /* While all work prior was performed with each simd lane working on
