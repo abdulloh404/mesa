@@ -39,6 +39,7 @@
 #include "vk_pipeline_cache.h"
 
 #include "util/u_debug.h"
+#include "compiler/glsl_types.h"
 
 #define d3d12_pipeline_state_stream_new_desc(__stream, __maxstreamsz, __id, __type, __desc) \
    __type *__desc; \
@@ -337,6 +338,149 @@ adjust_to_bindless_cb(struct dxil_spirv_binding_remapping *inout, void *context)
       break;
    default:
       UNREACHABLE("Invalid binding type");
+   }
+}
+
+static void
+glsl_dim_to_d3d12_dims(enum glsl_sampler_dim dim, bool is_array, bool is_ms,
+                        D3D12_SRV_DIMENSION *srv_dim, D3D12_UAV_DIMENSION *uav_dim)
+{
+   switch (dim) {
+   case GLSL_SAMPLER_DIM_1D:
+      *srv_dim = is_array ? D3D12_SRV_DIMENSION_TEXTURE1DARRAY : D3D12_SRV_DIMENSION_TEXTURE1D;
+      *uav_dim = is_array ? D3D12_UAV_DIMENSION_TEXTURE1DARRAY : D3D12_UAV_DIMENSION_TEXTURE1D;
+      break;
+   case GLSL_SAMPLER_DIM_2D:
+      *srv_dim = is_ms ? (is_array ? D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY : D3D12_SRV_DIMENSION_TEXTURE2DMS)
+                       : (is_array ? D3D12_SRV_DIMENSION_TEXTURE2DARRAY   : D3D12_SRV_DIMENSION_TEXTURE2D);
+      *uav_dim = is_ms ? D3D12_UAV_DIMENSION_UNKNOWN  /* MSAA UAV not supported */
+                       : (is_array ? D3D12_UAV_DIMENSION_TEXTURE2DARRAY : D3D12_UAV_DIMENSION_TEXTURE2D);
+      break;
+   case GLSL_SAMPLER_DIM_3D:
+      *srv_dim = D3D12_SRV_DIMENSION_TEXTURE3D;
+      *uav_dim = D3D12_UAV_DIMENSION_TEXTURE3D;
+      break;
+   case GLSL_SAMPLER_DIM_CUBE:
+      *srv_dim = is_array ? D3D12_SRV_DIMENSION_TEXTURECUBEARRAY : D3D12_SRV_DIMENSION_TEXTURECUBE;
+      /* D3D12 has no UAV for cube textures; use 2DArray fallback (same as dxil_spirv_nir_passes) */
+      *uav_dim = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+      break;
+   case GLSL_SAMPLER_DIM_MS:
+      *srv_dim = is_array ? D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY : D3D12_SRV_DIMENSION_TEXTURE2DMS;
+      *uav_dim = D3D12_UAV_DIMENSION_UNKNOWN;  /* MSAA UAV not supported */
+      break;
+   default:
+      *srv_dim = D3D12_SRV_DIMENSION_TEXTURE2D;
+      *uav_dim = D3D12_UAV_DIMENSION_TEXTURE2D;
+      break;
+   }
+}
+
+static void
+dzn_pipeline_collect_image_dims(struct dzn_pipeline *pipeline,
+                                const struct dzn_pipeline_layout *layout,
+                                nir_shader *nir)
+{
+   /* bindless uses texture_idx=0 for null descriptors; no fixup needed */
+   if (pipeline->device->bindless)
+      return;
+
+   nir_foreach_variable_with_modes(var, nir, nir_var_image | nir_var_uniform) {
+      /* For nir_var_uniform, only texture/sampler variables have image dims */
+      if (var->data.mode == nir_var_uniform) {
+         const struct glsl_type *base = glsl_without_array(var->type);
+         if (!glsl_type_is_sampler(base) && !glsl_type_is_texture(base))
+            continue;
+      }
+
+      uint32_t s = var->data.descriptor_set;
+      uint32_t b = var->data.binding; /* original Vulkan binding, before remapping */
+
+      if (s >= layout->set_count || !layout->vk.set_layouts[s])
+         continue;
+
+      const struct dzn_descriptor_set_layout *set_layout =
+         container_of(layout->vk.set_layouts[s],
+                      struct dzn_descriptor_set_layout, vk);
+
+      if (b >= set_layout->binding_count)
+         continue;
+
+      VkDescriptorType desc_type = set_layout->bindings[b].type;
+
+      /* Only handle image descriptor types (not buffers or pure samplers) */
+      if (desc_type != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE &&
+          desc_type != VK_DESCRIPTOR_TYPE_STORAGE_IMAGE &&
+          desc_type != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER &&
+          desc_type != VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)
+         continue;
+
+      const struct glsl_type *base = glsl_without_array(var->type);
+      enum glsl_sampler_dim dim = glsl_get_sampler_dim(base);
+
+      /* Buffer/external image dimensions don't need fixup */
+      if (dim == GLSL_SAMPLER_DIM_BUF || dim == GLSL_SAMPLER_DIM_EXTERNAL)
+         continue;
+
+      uint32_t heap_offset =
+         dzn_descriptor_set_layout_get_heap_offset(set_layout, b,
+                                                    D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                                                    false, false);
+      if (heap_offset == ~0)
+         continue;
+
+      uint32_t alt_heap_offset =
+         dzn_descriptor_set_layout_get_heap_offset(set_layout, b,
+                                                    D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+                                                    true, false);
+
+      bool is_array = glsl_sampler_type_is_array(base);
+      bool is_ms = (dim == GLSL_SAMPLER_DIM_MS);
+
+      D3D12_SRV_DIMENSION srv_dim;
+      D3D12_UAV_DIMENSION uav_dim;
+      glsl_dim_to_d3d12_dims(dim, is_array, is_ms, &srv_dim, &uav_dim);
+
+      /* For descriptor arrays, glsl_get_length returns the static array size.
+       * Runtime-sized arrays (VK_EXT_descriptor_indexing variable-count bindings)
+       * may return 0; in that case we skip the fixup — the bitmap bounds check in
+       * dzn_cmd_buffer_update_heaps will guard against any over-iteration. */
+      uint32_t count = glsl_type_is_array(var->type) ? glsl_get_length(var->type) : 1;
+      if (!count)
+         continue;
+
+      /* Dedup: (set, heap_offset) uniquely identifies a binding across shader stages */
+      bool found = false;
+      for (uint32_t i = 0; i < pipeline->image_binding_count; i++) {
+         if (pipeline->image_bindings[i].set == s &&
+             pipeline->image_bindings[i].heap_offset_in_set == heap_offset) {
+            found = true;
+            break;
+         }
+      }
+      if (found)
+         continue;
+
+      uint32_t new_count = pipeline->image_binding_count + 1;
+      struct dzn_pipeline_image_binding *bindings =
+         vk_realloc(&pipeline->device->vk.alloc,
+                    pipeline->image_bindings,
+                    new_count * sizeof(*bindings),
+                    alignof(struct dzn_pipeline_image_binding),
+                    VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+      if (!bindings)
+         continue; /* skip on OOM rather than fail pipeline compilation */
+
+      pipeline->image_bindings = bindings;
+      pipeline->image_bindings[pipeline->image_binding_count++] =
+         (struct dzn_pipeline_image_binding){
+            .set = s,
+            .heap_offset_in_set = heap_offset,
+            .alt_heap_offset_in_set = alt_heap_offset,
+            .count = count,
+            .srv_dim = srv_dim,
+            .uav_dim = (alt_heap_offset != ~0) ? uav_dim : D3D12_UAV_DIMENSION_UNKNOWN,
+         };
    }
 }
 
@@ -1003,6 +1147,11 @@ dzn_graphics_pipeline_compile_shaders(struct dzn_device *device,
          memcpy(stages[prev_stage].link_hashes[1], stages[stage].spirv_hash, SHA1_DIGEST_LENGTH);
       }
    }
+
+   /* Collect image binding dimensions before adjust_var_bindings remaps binding numbers */
+   u_foreach_bit(stage, active_stage_mask)
+      dzn_pipeline_collect_image_dims(&pipeline->base, layout,
+                                      pipeline->templates.shaders[stage].nir);
 
    u_foreach_bit(stage, active_stage_mask) {
       uint8_t bindings_hash[SHA1_DIGEST_LENGTH];
@@ -1797,6 +1946,8 @@ dzn_pipeline_finish(struct dzn_pipeline *pipeline)
    if (pipeline->root.sig)
       ID3D12RootSignature_Release(pipeline->root.sig);
 
+   vk_free(&pipeline->device->vk.alloc, pipeline->image_bindings);
+   pipeline->image_bindings = NULL;
    vk_object_base_finish(&pipeline->base);
 }
 
@@ -2537,6 +2688,7 @@ dzn_compute_pipeline_compile_shader(struct dzn_device *device,
 
    uint8_t bindings_hash[SHA1_DIGEST_LENGTH], dxil_hash[SHA1_DIGEST_LENGTH];
 
+   dzn_pipeline_collect_image_dims(&pipeline->base, layout, nir);
    NIR_PASS(_, nir, adjust_var_bindings, device, layout, cache ? bindings_hash : NULL);
 
    if (cache) {

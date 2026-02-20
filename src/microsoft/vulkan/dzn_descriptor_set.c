@@ -450,7 +450,7 @@ dzn_descriptor_set_layout_create(struct dzn_device *device,
    return VK_SUCCESS;
 }
 
-static uint32_t
+uint32_t
 dzn_descriptor_set_layout_get_heap_offset(const struct dzn_descriptor_set_layout *layout,
                                           uint32_t b,
                                           D3D12_DESCRIPTOR_HEAP_TYPE type,
@@ -1568,6 +1568,17 @@ dzn_descriptor_set_write_image_view_desc(struct dzn_device *device,
                                                 false, cube_as_2darray,
                                                 iview);
    }
+
+   /* Clear null image bits when a real image descriptor is written */
+   if (!device->bindless && set->null_image_bitmap &&
+       (desc_type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
+        desc_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
+        desc_type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+        desc_type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) {
+      set->null_image_bitmap[heap_offset / 32] &= ~(1u << (heap_offset % 32));
+      if (alt_heap_offset != ~0)
+         set->null_image_bitmap[alt_heap_offset / 32] &= ~(1u << (alt_heap_offset % 32));
+   }
 }
 
 static void
@@ -1731,6 +1742,17 @@ dzn_descriptor_set_write_null_desc(struct dzn_device *device,
                                           set->heap_offsets[type] + alt_heap_offset,
                                           false, desc_type);
    }
+
+   /* Track null image slots so draw-time fixup can write dimension-correct null descriptors */
+   if (!device->bindless && set->null_image_bitmap &&
+       (desc_type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
+        desc_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
+        desc_type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+        desc_type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) {
+      set->null_image_bitmap[heap_offset / 32] |= (1u << (heap_offset % 32));
+      if (alt_heap_offset != ~0)
+         set->null_image_bitmap[alt_heap_offset / 32] |= (1u << (alt_heap_offset % 32));
+   }
 }
 
 static void
@@ -1794,6 +1816,22 @@ dzn_descriptor_set_init(struct dzn_descriptor_set *set,
       }
    }
 
+   /* Allocate (or zero) the null image bitmap for non-bindless mode */
+   if (!device->bindless) {
+      uint32_t srv_uav_size = set->heap_sizes[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV];
+      if (srv_uav_size > 0) {
+         uint32_t words = DIV_ROUND_UP(srv_uav_size, 32);
+         if (!set->null_image_bitmap) {
+            set->null_image_bitmap = vk_zalloc(&pool->alloc,
+                                               words * sizeof(uint32_t),
+                                               sizeof(uint32_t),
+                                               VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+         } else {
+            memset(set->null_image_bitmap, 0, words * sizeof(uint32_t));
+         }
+      }
+   }
+
    /* Pre-fill the immutable samplers */
    if (layout->immutable_sampler_count) {
       for (uint32_t b = 0; b < layout->binding_count; b++) {
@@ -1822,6 +1860,10 @@ dzn_descriptor_set_init(struct dzn_descriptor_set *set,
 static void
 dzn_descriptor_set_finish(struct dzn_descriptor_set *set)
 {
+   if (set->null_image_bitmap) {
+      vk_free(&set->pool->alloc, set->null_image_bitmap);
+      set->null_image_bitmap = NULL;
+   }
    vk_object_base_finish(&set->base);
    set->pool = NULL;
    set->layout = NULL;
@@ -1843,6 +1885,14 @@ dzn_descriptor_pool_destroy(struct dzn_descriptor_pool *pool,
       dzn_foreach_pool_type(type) {
          if (pool->desc_count[type])
             dzn_descriptor_heap_finish(&pool->heaps[type]);
+      }
+   }
+
+   /* Free null_image_bitmaps for any sets not yet explicitly freed/reset */
+   for (uint32_t s = 0; s < pool->set_count; s++) {
+      if (pool->sets[s].null_image_bitmap) {
+         vk_free(&pool->alloc, pool->sets[s].null_image_bitmap);
+         pool->sets[s].null_image_bitmap = NULL;
       }
    }
 
@@ -2438,6 +2488,39 @@ dzn_descriptor_set_copy(struct dzn_device *device,
                                         &src_set->pool->heaps[type],
                                         src_heap_offset,
                                         count, type);
+            }
+         }
+
+         /* Sync null_image_bitmap bits for image descriptor types */
+         if (!device->bindless && src_set->null_image_bitmap && dst_set->null_image_bitmap &&
+             (src_type == VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE ||
+              src_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE ||
+              src_type == VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER ||
+              src_type == VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT)) {
+            D3D12_DESCRIPTOR_HEAP_TYPE t = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+            uint32_t src_rel =
+               dzn_descriptor_set_ptr_get_heap_offset(src_set->layout, t, &src_ptr, false, false);
+            uint32_t dst_rel =
+               dzn_descriptor_set_ptr_get_heap_offset(dst_set->layout, t, &dst_ptr, false, false);
+            for (uint32_t j = 0; j < count; j++) {
+               uint32_t s = src_rel + j, d = dst_rel + j;
+               uint32_t bit = (src_set->null_image_bitmap[s / 32] >> (s % 32)) & 1u;
+               dst_set->null_image_bitmap[d / 32] =
+                  (dst_set->null_image_bitmap[d / 32] & ~(1u << (d % 32))) | (bit << (d % 32));
+            }
+            if (src_type == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) {
+               uint32_t src_alt =
+                  dzn_descriptor_set_ptr_get_heap_offset(src_set->layout, t, &src_ptr, true, false);
+               uint32_t dst_alt =
+                  dzn_descriptor_set_ptr_get_heap_offset(dst_set->layout, t, &dst_ptr, true, false);
+               if (src_alt != ~0 && dst_alt != ~0) {
+                  for (uint32_t j = 0; j < count; j++) {
+                     uint32_t s = src_alt + j, d = dst_alt + j;
+                     uint32_t bit = (src_set->null_image_bitmap[s / 32] >> (s % 32)) & 1u;
+                     dst_set->null_image_bitmap[d / 32] =
+                        (dst_set->null_image_bitmap[d / 32] & ~(1u << (d % 32))) | (bit << (d % 32));
+                  }
+               }
             }
          }
       }

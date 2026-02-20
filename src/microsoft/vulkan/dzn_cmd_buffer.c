@@ -22,6 +22,7 @@
  */
 
 #include "dzn_private.h"
+#include "dzn_null_desc.h"
 
 #include "vk_alloc.h"
 #include "vk_debug_report.h"
@@ -3333,6 +3334,58 @@ dzn_cmd_buffer_update_heaps(struct dzn_cmd_buffer *cmdbuf, uint32_t bindpoint)
                      dzn_descriptor_heap_write_buffer_desc(device, dst_heap,
                                                            dst_heap_offset + set_heap_offset + desc_heap_offset,
                                                            false, &bdesc);
+                  }
+               }
+
+               /* Fix null image descriptors with dimension-correct null views.
+                * pipeline->image_bindings has the D3D12 dimension per binding (from NIR).
+                * set->null_image_bitmap tracks which heap slots have null images. */
+               if (set->null_image_bitmap && pipeline->image_binding_count) {
+                  for (uint32_t i = 0; i < pipeline->image_binding_count; i++) {
+                     const struct dzn_pipeline_image_binding *ib = &pipeline->image_bindings[i];
+                     if (ib->set != s)
+                        continue;
+
+                     bool writable = (ib->uav_dim != D3D12_UAV_DIMENSION_UNKNOWN);
+                     for (uint32_t j = 0; j < ib->count; j++) {
+                        uint32_t slot = ib->heap_offset_in_set + j;
+                        if (slot >= set->heap_sizes[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV])
+                           continue;
+                        if (!(set->null_image_bitmap[slot / 32] & (1u << (slot % 32))))
+                           continue;
+
+                        struct dzn_null_desc null_desc;
+                        D3D12_CPU_DESCRIPTOR_HANDLE handle =
+                           dzn_descriptor_heap_get_cpu_handle(dst_heap,
+                              dst_heap_offset + set_heap_offset + slot);
+                        if (writable) {
+                           dzn_null_desc_init_image(&null_desc, true,
+                                                    ib->srv_dim, ib->uav_dim);
+                           ID3D12Device1_CreateUnorderedAccessView(device->dev,
+                              NULL, NULL, &null_desc.uav, handle);
+                        } else {
+                           dzn_null_desc_init_image(&null_desc, false,
+                                                    ib->srv_dim, ib->uav_dim);
+                           ID3D12Device1_CreateShaderResourceView(device->dev,
+                              NULL, &null_desc.srv, handle);
+                        }
+
+                        /* Fix the alt slot (SRV copy of STORAGE_IMAGE) if present */
+                        if (ib->alt_heap_offset_in_set != ~0) {
+                           uint32_t alt_slot = ib->alt_heap_offset_in_set + j;
+                           if (alt_slot < set->heap_sizes[D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV] &&
+                               (set->null_image_bitmap[alt_slot / 32] & (1u << (alt_slot % 32)))) {
+                              D3D12_CPU_DESCRIPTOR_HANDLE alt_handle =
+                                 dzn_descriptor_heap_get_cpu_handle(dst_heap,
+                                    dst_heap_offset + set_heap_offset + alt_slot);
+                              dzn_null_desc_init_image(&null_desc, false,
+                                                       ib->srv_dim,
+                                                       D3D12_UAV_DIMENSION_UNKNOWN);
+                              ID3D12Device1_CreateShaderResourceView(device->dev,
+                                 NULL, &null_desc.srv, alt_handle);
+                           }
+                        }
+                     }
                   }
                }
             }

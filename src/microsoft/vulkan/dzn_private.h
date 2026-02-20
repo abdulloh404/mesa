@@ -792,6 +792,13 @@ struct dzn_descriptor_set_layout {
    const struct dzn_descriptor_set_layout_binding *bindings;
 };
 
+uint32_t
+dzn_descriptor_set_layout_get_heap_offset(const struct dzn_descriptor_set_layout *layout,
+                                          uint32_t b,
+                                          D3D12_DESCRIPTOR_HEAP_TYPE type,
+                                          bool alt,
+                                          bool bindless);
+
 struct dzn_descriptor_set {
    struct vk_object_base base;
    struct dzn_buffer_desc dynamic_buffers[MAX_DYNAMIC_BUFFERS];
@@ -802,6 +809,10 @@ struct dzn_descriptor_set {
    uint32_t heap_sizes[NUM_POOL_TYPES];
    /* Layout (and pool) is null for a freed descriptor set */
    const struct dzn_descriptor_set_layout *layout;
+   /* Bitmap of CBV_SRV_UAV slots that contain null image descriptors (non-bindless only).
+    * Set when a null image is written; cleared when a real image view is written.
+    * Used at draw time to write dimension-correct null descriptors per pipeline. */
+   uint32_t *null_image_bitmap;
 };
 
 struct dzn_pipeline_layout_set {
@@ -910,6 +921,17 @@ static_assert(sizeof(D3D12_RASTERIZER_DESC) >= sizeof(D3D12_RASTERIZER_DESC1) &&
    D3D12_PIPELINE_STATE_STREAM_DESC_SIZE(D3D12_SHADER_BYTECODE) + \
    D3D12_PIPELINE_STATE_STREAM_DESC_SIZE(D3D12_CACHED_PIPELINE_STATE)
 
+/* Per-binding image dimension info collected from NIR at pipeline compile time.
+ * Used at draw time to write dimension-correct null image descriptors. */
+struct dzn_pipeline_image_binding {
+   uint32_t set;                     /* Vulkan descriptor set index */
+   uint32_t heap_offset_in_set;     /* Primary heap slot offset (UAV for STORAGE, SRV otherwise) */
+   uint32_t alt_heap_offset_in_set; /* Alt slot offset for STORAGE_IMAGE (SRV), or ~0 if none */
+   uint32_t count;                   /* Array element count (1 for non-arrays) */
+   D3D12_SRV_DIMENSION srv_dim;
+   D3D12_UAV_DIMENSION uav_dim;     /* D3D12_UAV_DIMENSION_UNKNOWN for read-only bindings */
+};
+
 struct dzn_pipeline {
    struct vk_object_base base;
    VkPipelineBindPoint type;
@@ -928,6 +950,9 @@ struct dzn_pipeline {
    uint32_t desc_count[NUM_POOL_TYPES];
    uint32_t dynamic_buffer_count;
    ID3D12PipelineState *state;
+   /* Image bindings with dimension info for null descriptor fixup at draw time */
+   struct dzn_pipeline_image_binding *image_bindings;
+   uint32_t image_binding_count;
 };
 
 extern const struct vk_pipeline_cache_object_ops dzn_cached_blob_ops;
