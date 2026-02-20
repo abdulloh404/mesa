@@ -80,3 +80,22 @@ dzn_null_desc_init(struct dzn_null_desc *desc,
       }
    }
 }
+
+void
+dzn_null_desc_init_image(struct dzn_null_desc *desc,
+                         bool writeable,
+                         D3D12_SRV_DIMENSION srv_dim,
+                         D3D12_UAV_DIMENSION uav_dim)
+{
+   memset(desc, 0, sizeof(*desc));
+   if (writeable) {
+      desc->kind = DZN_NULL_DESC_UAV;
+      desc->uav.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+      desc->uav.ViewDimension = uav_dim;
+   } else {
+      desc->kind = DZN_NULL_DESC_SRV;
+      desc->srv.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+      desc->srv.ViewDimension = srv_dim;
+      desc->srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+   }
+}

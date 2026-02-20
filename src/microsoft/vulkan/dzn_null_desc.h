@@ -51,4 +51,10 @@ dzn_null_desc_init(struct dzn_null_desc *desc,
                    bool writeable,
                    VkDescriptorType type);
 
+void
+dzn_null_desc_init_image(struct dzn_null_desc *desc,
+                         bool writeable,
+                         D3D12_SRV_DIMENSION srv_dim,
+                         D3D12_UAV_DIMENSION uav_dim);
+
 #endif /* DZN_NULL_DESC_H */

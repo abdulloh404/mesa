@@ -153,6 +153,105 @@ test_image_readonly(void)
    assert(desc.srv.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2D);
 }
 
+static void
+test_image_init_1d(void)
+{
+   struct dzn_null_desc desc;
+
+   /* 1D read-only */
+   dzn_null_desc_init_image(&desc, false,
+                             D3D12_SRV_DIMENSION_TEXTURE1D,
+                             D3D12_UAV_DIMENSION_UNKNOWN);
+   assert(desc.kind == DZN_NULL_DESC_SRV);
+   assert(desc.srv.Format == DXGI_FORMAT_R8G8B8A8_UNORM);
+   assert(desc.srv.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE1D);
+   assert(desc.srv.Shader4ComponentMapping == D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+
+   /* 1D read-write */
+   dzn_null_desc_init_image(&desc, true,
+                             D3D12_SRV_DIMENSION_TEXTURE1D,
+                             D3D12_UAV_DIMENSION_TEXTURE1D);
+   assert(desc.kind == DZN_NULL_DESC_UAV);
+   assert(desc.uav.Format == DXGI_FORMAT_R8G8B8A8_UNORM);
+   assert(desc.uav.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE1D);
+}
+
+static void
+test_image_init_2darray(void)
+{
+   struct dzn_null_desc desc;
+
+   /* 2D array read-only */
+   dzn_null_desc_init_image(&desc, false,
+                             D3D12_SRV_DIMENSION_TEXTURE2DARRAY,
+                             D3D12_UAV_DIMENSION_UNKNOWN);
+   assert(desc.kind == DZN_NULL_DESC_SRV);
+   assert(desc.srv.Format == DXGI_FORMAT_R8G8B8A8_UNORM);
+   assert(desc.srv.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2DARRAY);
+   assert(desc.srv.Shader4ComponentMapping == D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+
+   /* 2D array read-write */
+   dzn_null_desc_init_image(&desc, true,
+                             D3D12_SRV_DIMENSION_TEXTURE2DARRAY,
+                             D3D12_UAV_DIMENSION_TEXTURE2DARRAY);
+   assert(desc.kind == DZN_NULL_DESC_UAV);
+   assert(desc.uav.Format == DXGI_FORMAT_R8G8B8A8_UNORM);
+   assert(desc.uav.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE2DARRAY);
+}
+
+static void
+test_image_init_3d(void)
+{
+   struct dzn_null_desc desc;
+
+   /* 3D read-only */
+   dzn_null_desc_init_image(&desc, false,
+                             D3D12_SRV_DIMENSION_TEXTURE3D,
+                             D3D12_UAV_DIMENSION_UNKNOWN);
+   assert(desc.kind == DZN_NULL_DESC_SRV);
+   assert(desc.srv.Format == DXGI_FORMAT_R8G8B8A8_UNORM);
+   assert(desc.srv.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE3D);
+   assert(desc.srv.Shader4ComponentMapping == D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+
+   /* 3D read-write */
+   dzn_null_desc_init_image(&desc, true,
+                             D3D12_SRV_DIMENSION_TEXTURE3D,
+                             D3D12_UAV_DIMENSION_TEXTURE3D);
+   assert(desc.kind == DZN_NULL_DESC_UAV);
+   assert(desc.uav.Format == DXGI_FORMAT_R8G8B8A8_UNORM);
+   assert(desc.uav.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE3D);
+}
+
+static void
+test_image_init_cube(void)
+{
+   struct dzn_null_desc desc;
+
+   /* Cube read-only */
+   dzn_null_desc_init_image(&desc, false,
+                             D3D12_SRV_DIMENSION_TEXTURECUBE,
+                             D3D12_UAV_DIMENSION_UNKNOWN);
+   assert(desc.kind == DZN_NULL_DESC_SRV);
+   assert(desc.srv.Format == DXGI_FORMAT_R8G8B8A8_UNORM);
+   assert(desc.srv.ViewDimension == D3D12_SRV_DIMENSION_TEXTURECUBE);
+   assert(desc.srv.Shader4ComponentMapping == D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+
+   /* CubeArray read-only */
+   dzn_null_desc_init_image(&desc, false,
+                             D3D12_SRV_DIMENSION_TEXTURECUBEARRAY,
+                             D3D12_UAV_DIMENSION_UNKNOWN);
+   assert(desc.kind == DZN_NULL_DESC_SRV);
+   assert(desc.srv.ViewDimension == D3D12_SRV_DIMENSION_TEXTURECUBEARRAY);
+
+   /* Cube writable falls back to TEXTURE2DARRAY for UAV */
+   dzn_null_desc_init_image(&desc, true,
+                             D3D12_SRV_DIMENSION_TEXTURECUBE,
+                             D3D12_UAV_DIMENSION_TEXTURE2DARRAY);
+   assert(desc.kind == DZN_NULL_DESC_UAV);
+   assert(desc.uav.Format == DXGI_FORMAT_R8G8B8A8_UNORM);
+   assert(desc.uav.ViewDimension == D3D12_UAV_DIMENSION_TEXTURE2DARRAY);
+}
+
 int
 main(void)
 {
@@ -163,5 +262,9 @@ main(void)
    test_texel_buffer_readonly();
    test_image_writeable();
    test_image_readonly();
+   test_image_init_1d();
+   test_image_init_2darray();
+   test_image_init_3d();
+   test_image_init_cube();
    return 0;
 }
