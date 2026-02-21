@@ -456,5 +456,8 @@ ir3_get_compiler_options(struct ir3_compiler *compiler)
 const char *
 ir3_shader_debug_as_string()
 {
-   return debug_dump_flags(shader_debug_options, ir3_shader_debug);
+   static thread_local char debug_string[96];
+   debug_dump_flags(shader_debug_options, ir3_shader_debug, debug_string,
+                    sizeof(debug_string));
+   return debug_string;
 }

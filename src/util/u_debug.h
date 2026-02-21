@@ -321,9 +321,9 @@ debug_dump_enum(const struct debug_named_value *names,
 /**
  * Convert binary flags value to a string.
  */
-const char *
+void
 debug_dump_flags(const struct debug_named_value *names,
-                 uint64_t value);
+                 uint64_t value, char *output, size_t output_size);
 
 
 struct debug_control {

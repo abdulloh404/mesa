@@ -375,24 +375,24 @@ debug_dump_enum(const struct debug_named_value *names,
    return rest;
 }
 
-
-const char *
-debug_dump_flags(const struct debug_named_value *names, uint64_t value)
+void
+debug_dump_flags(const struct debug_named_value *names, uint64_t value, char *output, size_t output_size)
 {
-   static thread_local char output[4096];
-   static thread_local char rest[256];
    int first = 1;
 
+   if (output_size == 0) {
+      return;
+   }
    output[0] = '\0';
 
    while (names->name) {
       if ((names->value & value) == names->value) {
          if (!first)
-            strncat(output, "|", sizeof(output) - strlen(output) - 1);
+            strncat(output, "|", output_size - strlen(output) - 1);
          else
             first = 0;
-         strncat(output, names->name, sizeof(output) - strlen(output) - 1);
-         output[sizeof(output) - 1] = '\0';
+         strncat(output, names->name, output_size - strlen(output) - 1);
+         output[output_size - 1] = '\0';
          value &= ~names->value;
       }
       ++names;
@@ -400,19 +400,17 @@ debug_dump_flags(const struct debug_named_value *names, uint64_t value)
 
    if (value) {
       if (!first)
-         strncat(output, "|", sizeof(output) - strlen(output) - 1);
+         strncat(output, "|", output_size - strlen(output) - 1);
       else
          first = 0;
 
-      snprintf(rest, sizeof(rest), "0x%08"PRIx64, value);
-      strncat(output, rest, sizeof(output) - strlen(output) - 1);
-      output[sizeof(output) - 1] = '\0';
+      size_t l = strlen(output);
+      snprintf(output + l, output_size - l, "0x%08"PRIx64, value);
    }
 
-   if (first)
-      return "0";
-
-   return output;
+   if (first) {
+      snprintf(output, output_size, "0");
+   }
 }
 
 
