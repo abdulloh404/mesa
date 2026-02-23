@@ -534,6 +534,7 @@ panvk_per_arch(cmd_init_render_state)(struct panvk_cmd_buffer *cmdbuf,
    memset(&render->z_attachment, 0, sizeof(render->z_attachment));
    memset(&render->s_attachment, 0, sizeof(render->s_attachment));
    memset(&render->fb, 0, sizeof(render->fb));
+   render->fdm_iview = NULL;
    render->bound_attachments = 0;
 
    const VkMultisampledRenderToSingleSampledInfoEXT *ms2ss_info =
@@ -607,6 +608,14 @@ panvk_per_arch(cmd_init_render_state)(struct panvk_cmd_buffer *cmdbuf,
 
    if (z_att || s_att)
       render_state_set_zs_attachments(cmdbuf, z_att, s_att);
+
+   const VkRenderingFragmentDensityMapAttachmentInfoEXT *fdm_info =
+      vk_find_struct_const(pRenderingInfo->pNext,
+                           RENDERING_FRAGMENT_DENSITY_MAP_ATTACHMENT_INFO_EXT);
+   if (fdm_info && fdm_info->imageView != VK_NULL_HANDLE) {
+      VK_FROM_HANDLE(panvk_image_view, fdm_iview, fdm_info->imageView);
+      render->fdm_iview = fdm_iview;
+   }
 
    const struct pan_fb_bbox ra_px =
       pan_fb_bbox_from_xywh(pRenderingInfo->renderArea.offset.x,

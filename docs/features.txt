@@ -634,7 +634,7 @@ Khronos extensions that are not part of any Vulkan version:
   VK_EXT_external_memory_host                           DONE (anv, dzn, hasvk, lvp, radv)
   VK_EXT_external_memory_metal                          DONE (kk)
   VK_EXT_filter_cubic                                   DONE (tu/a650+, vn)
-  VK_EXT_fragment_density_map                           DONE (tu)
+  VK_EXT_fragment_density_map                           DONE (panvk/v12+, tu)
   VK_EXT_fragment_density_map_offset                    DONE (tu)
   VK_EXT_fragment_shader_interlock                      DONE (anv, lvp, radv/gfx9+, vn)
   VK_EXT_global_priority                                DONE (anv, hasvk, panvk, radv, tu, vn, hk, lvp)

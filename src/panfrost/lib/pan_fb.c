@@ -595,6 +595,13 @@ GENX(pan_emit_fb_desc)(const struct pan_fb_desc_info *info, void *out)
       cfg.hsr_hierarchical_optimizations_enable = true;
 #endif
 
+#if PAN_ARCH >= 12
+      if (info->vrs.base) {
+         cfg.vrs_image_rate = info->vrs.rate;
+         cfg.vrs_image_plane = info->vrs.base;
+      }
+#endif
+
 #if PAN_ARCH >= 9
       /* internal_layer_index is used to select the right primitive list in
        * the tiler context, and frame_arg is the value that's passed to the

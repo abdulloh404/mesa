@@ -707,7 +707,8 @@ get_image_plane_format_features(struct panvk_physical_device *physical_device,
    if (fmt.bind & PAN_BIND_SAMPLER_VIEW) {
       features |= VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT |
                   VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT |
-                  VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT;
+                  VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT |
+                  VK_FORMAT_FEATURE_2_FRAGMENT_DENSITY_MAP_BIT_EXT;
 
       if (arch >= 10)
          features |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_MINMAX_BIT;
@@ -791,7 +792,8 @@ get_image_format_features(struct panvk_physical_device *physical_device,
                  VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BLEND_BIT |
                  VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT |
                  VK_FORMAT_FEATURE_2_STORAGE_READ_WITHOUT_FORMAT_BIT |
-                 VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT);
+                 VK_FORMAT_FEATURE_2_STORAGE_WRITE_WITHOUT_FORMAT_BIT |
+                 VK_FORMAT_FEATURE_2_FRAGMENT_DENSITY_MAP_BIT_EXT);
 
    /* This is supported on all YCbCr formats */
    features |=

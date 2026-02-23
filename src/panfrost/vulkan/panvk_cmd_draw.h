@@ -64,6 +64,8 @@ struct panvk_rendering_state {
       struct panvk_resolve_attachment resolve;
    } z_attachment, s_attachment;
 
+   struct panvk_image_view *fdm_iview;
+
    /* Used for separate Z/S images */
    struct {
       struct pan_image_view load, spill, store, resolve;

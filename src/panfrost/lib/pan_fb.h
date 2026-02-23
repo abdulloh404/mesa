@@ -470,6 +470,12 @@ struct pan_fb_desc_info {
    bool provoking_vertex_first;
    bool allow_hsr_prepass;
 
+   /* VRS image for fragment density map (v12+) */
+   struct {
+      uint64_t base;
+      uint8_t rate;
+   } vrs;
+
    uint16_t layer;
 
    const struct pan_tls_info *tls;
