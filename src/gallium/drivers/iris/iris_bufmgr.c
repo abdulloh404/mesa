@@ -1142,8 +1142,12 @@ alloc_fresh_bo(struct iris_bufmgr *bufmgr, uint64_t bo_size, enum bo_alloc_flags
     * than 64MB should hit the BO cache or slab allocations anyway, so this
     * shouldn't waste too much memory.  We do exclude small (< 1MB) sizes to
     * be defensive in case any of those bypass the caches and end up here.
+    *
+    * Skip rounding for BO_ALLOC_NO_VMA buffers: their virtual address space
+    * is managed externally (e.g. by rusticl's SVM allocator), and the BO
+    * size must match the external VMA reservation to avoid overlaps.
     */
-   if (bo_size >= 1024 * 1024)
+   if (bo_size >= 1024 * 1024 && !(flags & BO_ALLOC_NO_VMA))
       bo_size = align64(bo_size, 2 * 1024 * 1024);
 
    bo->real.heap = flags_to_heap(bufmgr, flags);
