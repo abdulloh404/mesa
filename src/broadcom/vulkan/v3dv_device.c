@@ -181,6 +181,7 @@ get_device_extensions(const struct v3dv_physical_device *device,
       .KHR_separate_depth_stencil_layouts   = true,
       .KHR_shader_expect_assume             = true,
       .KHR_shader_float_controls            = true,
+      .KHR_shader_fma                       = true,
       .KHR_shader_non_semantic_info         = true,
       .KHR_shader_relaxed_extended_instruction = true,
       .KHR_sampler_mirror_clamp_to_edge     = true,
@@ -506,6 +507,9 @@ get_features(const struct v3dv_physical_device *physical_device,
 
       /* VK_KHR_shader_expect_assume */
       .shaderExpectAssume = true,
+
+      /* VK_KHR_shader_fma */
+      .shaderFmaFloat32 = true,
 
       /* VK_KHR_dynamic_rendering */
       .dynamicRendering = true,
