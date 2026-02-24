@@ -62,7 +62,8 @@ panvk_image_can_use_afbc(
     */
    return !PANVK_DEBUG(NO_AFBC) &&
           !(usage &
-            (VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_HOST_TRANSFER_BIT)) &&
+            (VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_HOST_TRANSFER_BIT |
+             VK_IMAGE_USAGE_FRAGMENT_DENSITY_MAP_BIT_EXT)) &&
           pan_query_afbc(&phys_dev->kmod.dev->props) &&
           pan_afbc_supports_format(arch, pfmt) &&
           tiling != VK_IMAGE_TILING_LINEAR && type != VK_IMAGE_TYPE_1D &&
@@ -95,7 +96,8 @@ get_iusage(struct panvk_image *image, const VkImageCreateInfo *create_info)
 
    if (image->vk.usage &
        (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
-        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT))
+        VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
+        VK_IMAGE_USAGE_FRAGMENT_DENSITY_MAP_BIT_EXT))
       iusage.bind |= PAN_BIND_SAMPLER_VIEW;
 
    if (image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT)

@@ -145,6 +145,7 @@ panvk_per_arch(get_physical_device_extensions)(
       .EXT_display_control = true,
 #endif
       .EXT_descriptor_indexing = PAN_ARCH >= 9,
+      .EXT_fragment_density_map = PAN_ARCH >= 12,
       .EXT_extended_dynamic_state = true,
       .EXT_extended_dynamic_state2 = true,
       .EXT_external_memory_acquire_unmodified = true,
@@ -586,6 +587,11 @@ panvk_per_arch(get_physical_device_features)(
 
       /* VK_ARM_shader_core_builtins */
       .shaderCoreBuiltins = PAN_ARCH >= 9,
+
+      /* VK_EXT_fragment_density_map */
+      .fragmentDensityMap = PAN_ARCH >= 12,
+      .fragmentDensityMapDynamic = false,
+      .fragmentDensityMapNonSubsampledImages = true,
 
       /* VK_EXT_multisampled_render_to_single_sampled */
       .multisampledRenderToSingleSampled = true,
@@ -1093,6 +1099,11 @@ panvk_per_arch(get_physical_device_properties)(
 
       /* VK_EXT_custom_border_color */
       .maxCustomBorderColorSamplers = 32768,
+
+      /* VK_EXT_fragment_density_map */
+      .minFragmentDensityTexelSize = {8, 8},
+      .maxFragmentDensityTexelSize = {32, 32},
+      .fragmentDensityInvocations = false,
 
       /* VK_EXT_graphics_pipeline_library */
       .graphicsPipelineLibraryFastLinking = true,

@@ -223,20 +223,35 @@ static bool
 panvk_lower_load_fs_input(nir_builder *b, nir_intrinsic_instr *intrin,
                           UNUSED void *data)
 {
-   if (intrin->intrinsic != nir_intrinsic_load_input)
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_load_input:
+      /* Lower PrimitiveID varying loads to the equivalent intrinsic. This only
+       * works since v6 and will require additional changes if PrimitiveID is
+       * explicitly written to (for example by a geometry shader). */
+      if (nir_intrinsic_io_semantics(intrin).location ==
+          VARYING_SLOT_PRIMITIVE_ID) {
+         b->cursor = nir_before_instr(&intrin->instr);
+         nir_def_replace(&intrin->def, nir_load_primitive_id(b));
+         return true;
+      }
       return false;
 
-   /* Lower PrimitiveID varying loads to the equivalent intrinsic. This only
-    * works since v6 and will require additional changes if PrimitiveID is
-    * explicitly written to (for example by a geometry shader). */
-   if (nir_intrinsic_io_semantics(intrin).location ==
-       VARYING_SLOT_PRIMITIVE_ID) {
+   case nir_intrinsic_load_frag_size:
+      /* VK_EXT_fragment_density_map: hardware VRS handles coarse
+       * rasterization, but there is no way to query the fragment size
+       * from the shader on Mali, so lower to (1, 1). */
       b->cursor = nir_before_instr(&intrin->instr);
-      nir_def_replace(&intrin->def, nir_load_primitive_id(b));
+      nir_def_replace(&intrin->def, nir_imm_ivec2(b, 1, 1));
       return true;
-   }
 
-   return false;
+   case nir_intrinsic_load_frag_invocation_count:
+      b->cursor = nir_before_instr(&intrin->instr);
+      nir_def_replace(&intrin->def, nir_imm_int(b, 1));
+      return true;
+
+   default:
+      return false;
+   }
 }
 
 #if PAN_ARCH < 9

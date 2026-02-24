@@ -25,6 +25,7 @@
 #include "panvk_cmd_precomp.h"
 #include "panvk_cmd_ts.h"
 #include "panvk_device.h"
+#include "panvk_device_memory.h"
 #include "panvk_entrypoints.h"
 #include "panvk_image.h"
 #include "panvk_image_view.h"
@@ -1232,6 +1233,104 @@ get_tiler_context(struct panvk_cmd_buffer *cmdbuf, uint32_t layer)
    return tiler_ctx;
 }
 
+#if PAN_ARCH >= 12
+static uint8_t
+fdm_density_to_vrs_rate(float density_x, float density_y)
+{
+   /* Convert density to fragment size: frag_size = ceil(1.0 / density) */
+   unsigned frag_w = density_x > 0.0f ? (unsigned)ceilf(1.0f / density_x) : 4;
+   unsigned frag_h = density_y > 0.0f ? (unsigned)ceilf(1.0f / density_y) : 4;
+
+   frag_w = CLAMP(frag_w, 1, 4);
+   frag_h = CLAMP(frag_h, 1, 4);
+
+   /* Encode as MALI_VRS_DRAW_RATE: bits [3:2] = log2(width), [1:0] = log2(height).
+    * util_logbase2 rounds down to the nearest power of two implicitly. */
+   return (util_logbase2(frag_w) << 2) | util_logbase2(frag_h);
+}
+
+static void
+panvk_fdm_to_vrs(struct panvk_cmd_buffer *cmdbuf,
+                  struct pan_fb_desc_info *fbd_info)
+{
+   struct panvk_rendering_state *render = &cmdbuf->state.gfx.render;
+   struct panvk_image_view *fdm_iview = render->fdm_iview;
+
+   if (!fdm_iview)
+      return;
+
+   struct panvk_image *fdm_image =
+      container_of(fdm_iview->vk.image, struct panvk_image, vk);
+   struct panvk_image_plane *fdm_plane = &fdm_image->planes[0];
+
+   /* FDM image memory must be host-visible for CPU-side conversion */
+   if (!fdm_plane->mem || !fdm_plane->mem->addr.host)
+      return;
+
+   unsigned fdm_width = fdm_iview->vk.extent.width;
+   unsigned fdm_height = fdm_iview->vk.extent.height;
+   unsigned fb_width = fbd_info->fb->width_px;
+   unsigned fb_height = fbd_info->fb->height_px;
+
+   /* Determine the best matching granule size.
+    * granule = fb_size / fdm_size, rounded up to power of two,
+    * clamped to supported range [8, 32]. */
+   unsigned granule_w =
+      CLAMP(util_next_power_of_two(DIV_ROUND_UP(fb_width, fdm_width)), 8, 32);
+   unsigned granule_h =
+      CLAMP(util_next_power_of_two(DIV_ROUND_UP(fb_height, fdm_height)), 8, 32);
+
+   /* The hardware only supports square granules, so use the larger dimension */
+   unsigned granule = MAX2(granule_w, granule_h);
+
+   /* VRS Image Rate enum: 0=8x8, 1=16x16, 2=32x32 */
+   uint8_t rate = util_logbase2(granule) - 3;
+
+   /* Compute VRS image dimensions */
+   unsigned vrs_width = DIV_ROUND_UP(fb_width, granule);
+   unsigned vrs_height = DIV_ROUND_UP(fb_height, granule);
+
+   /* Allocate VRS image buffer: 1 byte per texel */
+   unsigned vrs_stride = ALIGN_POT(vrs_width, 64);
+   unsigned vrs_size = vrs_stride * vrs_height;
+
+   struct pan_ptr vrs_buf = panvk_cmd_alloc_dev_mem(cmdbuf, desc, vrs_size, 64);
+   if (!vrs_buf.gpu)
+      return;
+
+   /* Read FDM image and convert to VRS rates.
+    * FDM format is expected to be R8G8_UNORM. */
+   const struct pan_image_slice_layout *fdm_slice =
+      &fdm_plane->plane.layout.slices[0];
+   const uint8_t *fdm_data =
+      (const uint8_t *)fdm_plane->mem->addr.host +
+      fdm_plane->mem_offset + fdm_slice->offset_B;
+   unsigned fdm_row_stride = fdm_slice->tiled_or_linear.row_stride_B;
+   uint8_t *vrs_data = (uint8_t *)vrs_buf.cpu;
+
+   /* Scale factor from VRS texel coordinates to FDM texel coordinates */
+   unsigned fdm_scale_x = DIV_ROUND_UP(fb_width, fdm_width);
+   unsigned fdm_scale_y = DIV_ROUND_UP(fb_height, fdm_height);
+
+   for (unsigned y = 0; y < vrs_height; y++) {
+      for (unsigned x = 0; x < vrs_width; x++) {
+         /* Map VRS texel back to FDM texel */
+         unsigned fdm_x = MIN2(x * granule / fdm_scale_x, fdm_width - 1);
+         unsigned fdm_y = MIN2(y * granule / fdm_scale_y, fdm_height - 1);
+
+         const uint8_t *texel = fdm_data + fdm_y * fdm_row_stride + fdm_x * 2;
+         float density_x = texel[0] / 255.0f;
+         float density_y = texel[1] / 255.0f;
+
+         vrs_data[y * vrs_stride + x] = fdm_density_to_vrs_rate(density_x, density_y);
+      }
+   }
+
+   fbd_info->vrs.base = vrs_buf.gpu;
+   fbd_info->vrs.rate = rate;
+}
+#endif
+
 static VkResult
 get_fb_descs(struct panvk_cmd_buffer *cmdbuf)
 {
@@ -1306,6 +1405,10 @@ get_fb_descs(struct panvk_cmd_buffer *cmdbuf)
       .allow_hsr_prepass = PAN_ARCH >= 13 && PANVK_DEBUG(HSR_PREPASS),
       .tiler_ctx = &tiler_ctx,
    };
+
+#if PAN_ARCH >= 12
+   panvk_fdm_to_vrs(cmdbuf, &fbd_info);
+#endif
 
    VkResult result = panvk_per_arch(cmd_get_frame_shaders)(
       cmdbuf, fbd_info.fb, fbd_info.load, &render->fb.resolve,
