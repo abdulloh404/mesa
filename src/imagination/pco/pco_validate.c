@@ -22,6 +22,16 @@
 
 #ifndef NDEBUG
 
+/* To extend with other restrictions as needed. */
+/* Register alignment restriction for 4-byte alignment. */
+#   define RESTR_REG_ALIGN4 (_PCO_REG_CLASS_COUNT + 0)
+
+/** Instruction restrictions */
+struct pco_op_restrictions {
+   uint16_t src_restr[ROGUE_MAX_ALU_INPUTS];
+   uint16_t dst_restr[ROGUE_MAX_ALU_OUTPUTS];
+};
+
 enum ref_cursor {
    REF_CURSOR_NONE,
    REF_CURSOR_INSTR_DEST,
@@ -29,6 +39,24 @@ enum ref_cursor {
    REF_CURSOR_IGRP_SRC,
    REF_CURSOR_IGRP_ISS,
    REF_CURSOR_IGRP_DEST,
+};
+
+/**
+ * pco_op_restrictions_table - per-operation hardware register restrictions
+ *
+ * Table of per-operation restrictions evaluated by the PCO validator. Each
+ * entry contains optional masks of allowed register classes and fixed
+ * register offsets for source and destination operands.
+ * To be extended as needed for additional operations and restrictions.
+ */
+static const struct pco_op_restrictions pco_op_restrictions_table[_PCO_OP_COUNT] = {
+   [PCO_OP_FITRP] = {
+      .src_restr = {
+         [2] = BITFIELD_BIT(PCO_REG_CLASS_COEFF) | 
+               BITFIELD_BIT(PCO_REG_CLASS_SHARED) |
+               BITFIELD_BIT(RESTR_REG_ALIGN4),
+      },
+   },
 };
 
 /** Validation state. */
@@ -424,6 +452,71 @@ static void pco_validate_ref_maps(struct val_state *state)
    }
 }
 
+/**
+ * \brief Validates operation restrictions for instruction operands.
+ *
+ * Validates that source and destination operands comply with hardware register
+ * class and offset restrictions for the given instruction operation.
+ *
+ * \param[in,out] state Validation state containing the current instruction
+ * group. 
+ * \param[in] res Operation restrictions to validate against.
+ */
+static void pco_validate_igrp_srcs_dests(struct val_state *state,
+                                         const struct pco_op_restrictions *res)
+{
+   unsigned reg_off;
+   uint16_t reg_class, class_restr;
+   pco_igrp *igrp = state->igrp;
+
+   /* Validate source operand restrictions. */
+   state->ref_cursor = REF_CURSOR_IGRP_SRC;
+   for (unsigned i = 0; i < ARRAY_SIZE(igrp->srcs.s); i++) {
+      state->ref = &igrp->srcs.s[i];
+      if (res->src_restr[i] & BITFIELD_MASK(_PCO_REG_CLASS_COUNT)) {
+         PCO_ASSERT(state,
+                    (pco_ref_is_reg(igrp->srcs.s[i]) ||
+                     pco_ref_is_idx_reg(igrp->srcs.s[i])),
+                    "Source must be a hardware register");
+         reg_class = BITFIELD_BIT(pco_ref_get_reg_class(igrp->srcs.s[i]));
+         class_restr = res->src_restr[i] & BITFIELD_MASK(_PCO_REG_CLASS_COUNT);
+         PCO_ASSERT(state,
+                    (reg_class & class_restr),
+                    "Invalid register class for source");
+      }
+
+      if (res->src_restr[i] & BITFIELD_BIT(RESTR_REG_ALIGN4)) {
+         reg_off = pco_ref_get_reg_index(igrp->srcs.s[i]);
+         PCO_ASSERT(state, !(reg_off % 4), "Source is not 128-bit aligned");
+      }
+   }
+
+   /* Validate destination operand restrictions. */
+   state->ref_cursor = REF_CURSOR_IGRP_DEST;
+   for (unsigned j = 0; j < ARRAY_SIZE(igrp->dests.w); j++) {
+      state->ref = &igrp->dests.w[j];
+      if (res->dst_restr[j] & BITFIELD_MASK(_PCO_REG_CLASS_COUNT)) {
+         PCO_ASSERT(state,
+                    (pco_ref_is_reg(igrp->dests.w[j]) ||
+                     pco_ref_is_idx_reg(igrp->dests.w[j])),
+                    "Destination must be a hardware register");
+         reg_class = BITFIELD_BIT(pco_ref_get_reg_class(igrp->dests.w[j]));
+         class_restr = res->dst_restr[j] & BITFIELD_MASK(_PCO_REG_CLASS_COUNT);
+         PCO_ASSERT(state,
+                    (reg_class & class_restr),
+                    "Invalid register class for destination");
+      }
+
+      if (res->dst_restr[j] & BITFIELD_BIT(RESTR_REG_ALIGN4)) {
+         reg_off = pco_ref_get_reg_index(igrp->dests.w[j]);
+         PCO_ASSERT(state,
+                    !(reg_off % 4),
+                    "Destination is not 128-bit aligned");
+      }
+   }
+   state->ref = NULL;
+   state->ref_cursor = REF_CURSOR_NONE;
+}
 
 /**
  * \brief Validates operation restrictions for instruction groups.
@@ -455,7 +548,8 @@ static void pco_validate_igrp_restrictions(struct val_state *state)
                   (igrp->hdr.rpt == 1 || pco_instr_has_rpt(instr)),
                   "rpt > 1 set in header of igrp containing a non-repeatable instruction");
             }
-            
+            pco_validate_igrp_srcs_dests(state,
+                                         &pco_op_restrictions_table[instr->op]);
             state->instr = NULL;
          }
 
