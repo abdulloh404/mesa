@@ -31,13 +31,13 @@ static void pan_stats_verbose(FILE *f, const char *prefix, bi_context *ctx,
 
 /* clang-format off */
 static const struct debug_named_value bifrost_debug_options[] = {
-   {"shaders",    BIFROST_DBG_SHADERS,	   "Dump shaders in NIR and MIR"},
-   {"shaderdb",   BIFROST_DBG_SHADERDB,	"Print statistics"},
-   {"verbose",    BIFROST_DBG_VERBOSE,	   "Disassemble verbosely"},
-   {"internal",   BIFROST_DBG_INTERNAL,	"Dump even internal shaders"},
-   {"nosched",    BIFROST_DBG_NOSCHED, 	"Force trivial bundling"},
+   {"shaders",    BIFROST_DBG_SHADERS,    "Dump shaders in NIR and MIR"},
+   {"shaderdb",   BIFROST_DBG_SHADERDB,   "Print statistics"},
+   {"verbose",    BIFROST_DBG_VERBOSE,    "Disassemble verbosely"},
+   {"internal",   BIFROST_DBG_INTERNAL,   "Dump even internal shaders"},
+   {"nosched",    BIFROST_DBG_NOSCHED,    "Force trivial bundling"},
    {"nopsched",   BIFROST_DBG_NOPSCHED,   "Disable scheduling for pressure"},
-   {"inorder",    BIFROST_DBG_INORDER, 	"Force in-order bundling"},
+   {"inorder",    BIFROST_DBG_INORDER,    "Force in-order bundling"},
    {"novalidate", BIFROST_DBG_NOVALIDATE, "Skip IR validation"},
    {"noopt",      BIFROST_DBG_NOOPT,      "Skip optimization passes"},
    {"noidvs",     BIFROST_DBG_NOIDVS,     "Disable IDVS"},
@@ -2492,8 +2492,8 @@ bi_emit_intrinsic(bi_builder *b, nir_intrinsic_instr *instr)
       break;
 
    default:
-      fprintf(stderr, "Unhandled intrinsic %s\n",
-              nir_intrinsic_infos[instr->intrinsic].name);
+      mesa_loge("Unhandled intrinsic %s",
+                nir_intrinsic_infos[instr->intrinsic].name);
       assert(0);
    }
 }
@@ -3815,7 +3815,7 @@ bi_emit_alu(bi_builder *b, nir_alu_instr *instr)
    }
 
    default:
-      fprintf(stderr, "Unhandled ALU op %s\n", nir_op_infos[instr->op].name);
+      mesa_loge("Unhandled ALU op %s", nir_op_infos[instr->op].name);
       UNREACHABLE("Unknown ALU op");
    }
 

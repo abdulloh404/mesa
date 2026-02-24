@@ -1998,8 +1998,8 @@ emit_intrinsic(compiler_context *ctx, nir_intrinsic_instr *instr)
       break;
 
    default:
-      fprintf(stderr, "Unhandled intrinsic %s\n",
-              nir_intrinsic_infos[instr->intrinsic].name);
+      mesa_loge("Unhandled intrinsic %s",
+                nir_intrinsic_infos[instr->intrinsic].name);
       assert(0);
       break;
    }
@@ -2303,8 +2303,7 @@ emit_texop_native(compiler_context *ctx, nir_tex_instr *instr,
          break;
 
       default: {
-         fprintf(stderr, "Unknown texture source type: %d\n",
-                 instr->src[i].src_type);
+         mesa_loge("Unknown texture source type: %d", instr->src[i].src_type);
          assert(0);
       }
       }
@@ -2330,7 +2329,7 @@ emit_tex(compiler_context *ctx, nir_tex_instr *instr)
       emit_texop_native(ctx, instr, midgard_tex_op_fetch);
       break;
    default: {
-      fprintf(stderr, "Unhandled texture op: %d\n", instr->op);
+      mesa_loge("Unhandled texture op: %d", instr->op);
       assert(0);
    }
    }

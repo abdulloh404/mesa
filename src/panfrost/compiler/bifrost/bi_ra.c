@@ -1225,7 +1225,7 @@ bi_register_allocate(bi_context *ctx)
          if (ctx->arch >= 9)
             spill_count = ALIGN_POT(spill_count, 16);
          if (verbose) {
-            printf("\nspill_registers=%d\n", spill_count);
+            mesa_logi("\nspill_registers=%d", spill_count);
             bi_print_shader(ctx, stdout);
          }
       }

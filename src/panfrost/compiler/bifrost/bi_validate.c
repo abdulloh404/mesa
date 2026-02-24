@@ -26,7 +26,7 @@ bi_validate_initialization(bi_context *ctx)
    /* Validate that the live set is indeed empty */
    for (unsigned i = 0; i < ctx->ssa_alloc; ++i) {
       if (BITSET_TEST(entry->ssa_live_in, i)) {
-         fprintf(stderr, "%u\n", i);
+         mesa_loge("%u", i);
          success = false;
       }
    }
@@ -113,8 +113,8 @@ bi_validate_width(bi_context *ctx)
 
          if (width[v] != n) {
             succ = false;
-            fprintf(stderr, "source %u, expected width %u, got width %u\n", s,
-                    n, width[v]);
+            mesa_loge("source %u, expected width %u, got width %u", s, n,
+                      width[v]);
             bi_print_instr(I, stderr);
             fprintf(stderr, "\n");
          }
@@ -137,7 +137,7 @@ bi_validate_dest(bi_context *ctx)
       bi_foreach_dest(I, d) {
          if (bi_is_null(I->dest[d])) {
             succ = false;
-            fprintf(stderr, "expected dest %u", d);
+            mesa_loge("expected dest %u", d);
             bi_print_instr(I, stderr);
             fprintf(stderr, "\n");
          }
@@ -176,27 +176,27 @@ bi_validate(bi_context *ctx, const char *after)
       return;
 
    if (!bi_validate_initialization(ctx)) {
-      fprintf(stderr, "Uninitialized data read after %s\n", after);
+      mesa_loge("Uninitialized data read after %s", after);
       fail = true;
    }
 
    if (!bi_validate_preload(ctx)) {
-      fprintf(stderr, "Unexpected preload after %s\n", after);
+      mesa_loge("Unexpected preload after %s", after);
       fail = true;
    }
 
    if (!bi_validate_width(ctx)) {
-      fprintf(stderr, "Unexpected vector width after %s\n", after);
+      mesa_loge("Unexpected vector width after %s", after);
       fail = true;
    }
 
    if (!bi_validate_dest(ctx)) {
-      fprintf(stderr, "Unexpected source/dest after %s\n", after);
+      mesa_loge("Unexpected source/dest after %s", after);
       fail = true;
    }
 
    if (!bi_validate_phi_ordering(ctx)) {
-      fprintf(stderr, "Unexpected phi ordering after %s\n", after);
+      mesa_loge("Unexpected phi ordering after %s", after);
       fail = true;
    }
 

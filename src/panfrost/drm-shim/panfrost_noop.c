@@ -12,6 +12,7 @@
 #include "drm-uapi/panfrost_drm.h"
 #include "drm-uapi/panthor_drm.h"
 
+#include "util/log.h"
 #include "util/os_misc.h"
 #include "util/os_mman.h"
 #include "util/u_math.h"
@@ -97,7 +98,7 @@ panfrost_ioctl_get_param(int fd, unsigned long request, void *arg)
       gp->value = 256;
       return 0;
    default:
-      fprintf(stderr, "Unknown DRM_IOCTL_PANFROST_GET_PARAM %d\n", gp->param);
+      mesa_loge("Unknown DRM_IOCTL_PANFROST_GET_PARAM %d", gp->param);
       return -1;
    }
 }
@@ -225,8 +226,7 @@ panthor_ioctl_dev_query(int fd, unsigned long request, void *arg)
       return 0;
    }
    default:
-      fprintf(stderr, "Unknown DRM_IOCTL_PANTHOR_DEV_QUERY %d\n",
-              dev_query->type);
+      fprintf(stderr, "Unknown DRM_IOCTL_PANFROST_GET_PARAM %d\n", gp->param);
       return -1;
    }
 

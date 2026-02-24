@@ -9,6 +9,7 @@
 #include <xf86drm.h>
 
 #include "util/hash_table.h"
+#include "util/log.h"
 #include "util/macros.h"
 #include "util/simple_mtx.h"
 #include "util/stack_array.h"
@@ -373,7 +374,7 @@ panfrost_kmod_bo_get_mmap_offset(struct pan_kmod_bo *bo)
    int ret = pan_kmod_ioctl(bo->dev->fd, DRM_IOCTL_PANFROST_MMAP_BO,
                             &mmap_bo);
    if (ret) {
-      fprintf(stderr, "DRM_IOCTL_PANFROST_MMAP_BO failed: %m\n");
+      mesa_loge("DRM_IOCTL_PANFROST_MMAP_BO failed: %m");
       assert(0);
    }
 
