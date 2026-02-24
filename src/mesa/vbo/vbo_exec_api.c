@@ -699,7 +699,7 @@ vbo_exec_FlushVertices_internal(struct vbo_exec_context *exec, unsigned flags)
    } else {
       assert(flags == FLUSH_UPDATE_CURRENT);
       /* Only FLUSH_UPDATE_CURRENT is done. */
-      ctx->Driver.NeedFlush = ~FLUSH_UPDATE_CURRENT;
+      ctx->Driver.NeedFlush &= ~FLUSH_UPDATE_CURRENT;
 
       /* Note that the vertex size is unchanged.
        * (vbo_reset_all_attr isn't called)
