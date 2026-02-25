@@ -500,6 +500,8 @@ iris_init_screen_caps(struct iris_screen *screen)
                                      PIPE_SHADER_SUBGROUP_FEATURE_QUAD);
       caps->shader_subgroup_quad_all_stages = true;
    }
+
+   caps->intel_subgroup_matrix_multiply_accumulate = devinfo->has_systolic;
 }
 
 static uint64_t

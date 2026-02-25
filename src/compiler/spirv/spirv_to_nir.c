@@ -203,6 +203,7 @@ static const struct spirv_capabilities implemented_capabilities = {
    .StorageUniformBufferBlock16 = true,
    .SubgroupBallotKHR = true,
    .SubgroupBufferBlockIOINTEL = true,
+   .SubgroupMatrixMultiplyAccumulateINTEL = true,
    .SubgroupShuffleINTEL = true,
    .SubgroupVoteKHR = true,
    .Tessellation = true,
@@ -6973,6 +6974,7 @@ vtn_handle_body_instruction(struct vtn_builder *b, SpvOp opcode,
    case SpvOpSubgroupShuffleUpINTEL:
    case SpvOpSubgroupShuffleXorINTEL:
    case SpvOpGroupNonUniformRotateKHR:
+   case SpvOpSubgroupMatrixMultiplyAccumulateINTEL:
       vtn_handle_subgroup(b, opcode, w, count);
       break;
 

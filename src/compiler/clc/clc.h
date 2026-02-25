@@ -68,6 +68,7 @@ struct clc_optional_features {
    bool images_write_3d;
    bool integer_dot_product;
    bool intel_subgroups;
+   bool intel_subgroup_matrix_multiply_accumulate;
    bool kernel_clock;
    /* OpenCL core subgroups */
    bool subgroups;
