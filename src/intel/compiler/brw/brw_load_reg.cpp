@@ -56,7 +56,7 @@ brw_insert_load_reg(brw_shader &s)
 
       bool bad_source = false;
       for (int i = 0; i < inst->sources; i++) {
-         if (brw_reg_is_arf(inst->src[i], BRW_ARF_ADDRESS) ||
+         if (inst->src[i].is_address() ||
              brw_reg_is_arf(inst->src[i], BRW_ARF_ACCUMULATOR) ||
              brw_reg_is_arf(inst->src[i], BRW_ARF_FLAG)) {
             bad_source = true;

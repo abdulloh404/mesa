@@ -819,8 +819,7 @@ namespace {
          assert(i < XE3_MAX_GRF);
          return intel_eu_dependency_id(EU_DEPENDENCY_ID_GRF0 + i);
 
-      } else if (r.file == ARF && r.nr >= BRW_ARF_ADDRESS &&
-                 r.nr < BRW_ARF_ACCUMULATOR) {
+      } else if (r.is_address()) {
          assert(delta == 0);
          return EU_DEPENDENCY_ID_ADDR0;
 
