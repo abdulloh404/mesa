@@ -103,6 +103,7 @@ struct panthor_kmod_vm {
 struct panthor_kmod_ops {
    int (*ioctl)(const struct panthor_kmod_dev *dev,
                 unsigned long cmd, void *args);
+   int (*get_dmabuf_fd)(struct pan_kmod_bo *bo);
 };
 
 struct panthor_kmod_dev {
@@ -155,6 +156,15 @@ panthor_kmod_native_ioctl(const struct panthor_kmod_dev *dev,
                           unsigned long cmd, void *args)
 {
     return drmIoctl(dev->base.fd, cmd, args);
+}
+
+static int
+panthor_kmod_native_get_dmabuf_fd(struct pan_kmod_bo *bo)
+{
+   int dmabuf_fd = -1;
+   drmPrimeHandleToFD(bo->dev->fd, bo->handle,
+                      DRM_CLOEXEC | DRM_RDWR, &dmabuf_fd);
+   return dmabuf_fd;
 }
 
 static uint32_t
@@ -392,6 +402,7 @@ panthor_kmod_dev_create(int fd, uint32_t flags,
    panthor_dev->base.fd = fd;
    panthor_dev->ops = (struct panthor_kmod_ops) {
       .ioctl = panthor_kmod_native_ioctl,
+      .get_dmabuf_fd = panthor_kmod_native_get_dmabuf_fd,
    };
 
    if (panthor_kmod_dev_info_query(panthor_dev, &drv_info))
@@ -743,6 +754,7 @@ static bool
 panthor_kmod_bo_wait(struct pan_kmod_bo *bo, int64_t timeout_ns,
                      bool for_read_only_access)
 {
+   struct panthor_kmod_dev *panthor_dev = pan_dev_to_panthor_dev(bo->dev);
    struct panthor_kmod_bo *panthor_bo = pan_bo_to_panthor_bo(bo);
    bool shared =
       bo->flags & (PAN_KMOD_BO_FLAG_EXPORTED | PAN_KMOD_BO_FLAG_IMPORTED);
@@ -753,11 +765,9 @@ panthor_kmod_bo_wait(struct pan_kmod_bo *bo, int64_t timeout_ns,
        * our GEM object as a dma-buf and closing it right after the
        * EXPORT_SYNC_FILE, unfortunately.
        */
-      int dmabuf_fd;
-      int ret =
-         drmPrimeHandleToFD(bo->dev->fd, bo->handle, DRM_CLOEXEC | DRM_RDWR, &dmabuf_fd);
-
-      if (ret) {
+      int ret;
+      int dmabuf_fd = panthor_dev->ops.get_dmabuf_fd(bo);
+      if (dmabuf_fd < 0) {
          mesa_loge("drmPrimeHandleToFD() failed (err=%d)", errno);
          return false;
       }
@@ -843,6 +853,7 @@ int
 panthor_kmod_bo_attach_sync_point(struct pan_kmod_bo *bo, uint32_t sync_handle,
                                   uint64_t sync_point, bool written)
 {
+   struct panthor_kmod_dev *panthor_dev = pan_dev_to_panthor_dev(bo->dev);
    struct panthor_kmod_bo *panthor_bo = pan_bo_to_panthor_bo(bo);
    struct panthor_kmod_vm *panthor_vm =
       bo->exclusive_vm ? pan_vm_to_panthor_vm(bo->exclusive_vm) : NULL;
@@ -864,9 +875,8 @@ panthor_kmod_bo_attach_sync_point(struct pan_kmod_bo *bo, uint32_t sync_handle,
          return -1;
       }
 
-      ret =
-         drmPrimeHandleToFD(bo->dev->fd, bo->handle, DRM_CLOEXEC | DRM_RDWR, &dmabuf_fd);
-      if (ret) {
+      dmabuf_fd = panthor_dev->ops.get_dmabuf_fd(bo);
+      if (dmabuf_fd < 0) {
          mesa_loge("drmPrimeHandleToFD() failed (err=%d)", errno);
          close(isync.fd);
          return -1;
@@ -916,6 +926,7 @@ int
 panthor_kmod_bo_get_sync_point(struct pan_kmod_bo *bo, uint32_t *sync_handle,
                                uint64_t *sync_point, bool for_read_only_access)
 {
+   struct panthor_kmod_dev *panthor_dev = pan_dev_to_panthor_dev(bo->dev);
    struct panthor_kmod_bo *panthor_bo = pan_bo_to_panthor_bo(bo);
    bool shared =
       bo->flags & (PAN_KMOD_BO_FLAG_EXPORTED | PAN_KMOD_BO_FLAG_IMPORTED);
@@ -924,10 +935,9 @@ panthor_kmod_bo_get_sync_point(struct pan_kmod_bo *bo, uint32_t *sync_handle,
       /* Explicit/implicit sync reconciliation point. We need to export
        * a sync-file from the dmabuf and make it a syncobj.
        */
-      int dmabuf_fd;
-      int ret =
-         drmPrimeHandleToFD(bo->dev->fd, bo->handle, DRM_CLOEXEC | DRM_RDWR, &dmabuf_fd);
-      if (ret) {
+      int ret;
+      int dmabuf_fd = panthor_dev->ops.get_dmabuf_fd(bo);
+      if (dmabuf_fd < 0) {
          mesa_loge("drmPrimeHandleToFD() failed (err=%d)\n", errno);
          return -1;
       }
