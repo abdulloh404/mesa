@@ -90,7 +90,7 @@ files_etnaviv = files(
 
 libetnaviv = static_library(
   'etnaviv',
-  files_etnaviv, etnaviv_enums_h,
+  files_etnaviv, etnaviv_enums_h, etnaviv_xml_header_files,
   gnu_symbol_visibility : 'hidden',
   include_directories : [
     inc_include, inc_src, inc_gallium, inc_gallium_aux, inc_etnaviv,
