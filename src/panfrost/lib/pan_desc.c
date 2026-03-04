@@ -194,7 +194,6 @@ translate_s_format(enum pipe_format in)
       return MALI_S_FORMAT_X24S8;
 
 #if PAN_ARCH < 9
-   case PIPE_FORMAT_S8_UINT_Z24_UNORM:
    case PIPE_FORMAT_S8X24_UINT:
       return MALI_S_FORMAT_S8X24;
    case PIPE_FORMAT_Z32_FLOAT_S8X24_UINT:
