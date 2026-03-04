@@ -77,6 +77,10 @@
 #elif DETECT_OS_FUCHSIA
 #include <unistd.h>
 #include <zircon/syscalls.h>
+#elif DETECT_OS_QNX
+#  include <unistd.h>
+#  include <sys/stat.h>
+#  include <sys/syspage.h>
 #else
 #error unexpected platform in os_sysinfo.c
 #endif
@@ -403,6 +407,22 @@ os_get_total_physical_memory(uint64_t *size)
 #elif DETECT_OS_FUCHSIA
    *size = zx_system_get_physmem();
    return true;
+#elif DETECT_OS_QNX
+   struct asinfo_entry *entries = SYSPAGE_ENTRY(asinfo);
+   size_t count = SYSPAGE_ENTRY_SIZE(asinfo) / sizeof(struct asinfo_entry);
+   char *strings = SYSPAGE_ENTRY(strings)->data;
+
+   uint64_t total = 0;
+   size_t i;
+   for (i = 0; i < count; i++) {
+      struct asinfo_entry *entry = &entries[i];
+      if (strcmp(strings + entry->name, "ram") == 0) {
+         total += entry->end - entry->start + 1;
+      }
+   }
+
+   *size = total;
+   return true;
 #else
 #error unexpected platform in os_misc.c
    return false;
@@ -470,6 +490,16 @@ os_get_available_system_memory(uint64_t *size)
 
    *size = ((uint64_t)vm_stats.free_count + (uint64_t)vm_stats.inactive_count) * PAGE_SIZE;
    return true;
+#elif DETECT_OS_QNX
+   struct stat statbuf;
+   int ret;
+
+   memset(&statbuf, 0x00, sizeof(statbuf));
+   ret = stat("/proc", &statbuf);
+   if (ret == 0) {
+      *size = (uint64_t)statbuf.st_size;
+   }
+   return (ret == 0);
 #else
    return false;
 #endif
