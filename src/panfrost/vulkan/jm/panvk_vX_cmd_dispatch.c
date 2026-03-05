@@ -197,8 +197,6 @@ cmd_dispatch(struct panvk_cmd_buffer *cmdbuf, struct panvk_dispatch_info *info)
       indirect_dep = batch->vtc_jc.job_index;
    }
 
-   util_dynarray_append(&batch->jobs, job.cpu);
-
    unsigned copy_desc_dep =
       copy_desc_job.gpu
          ? pan_jc_add_job(&batch->vtc_jc, MALI_JOB_TYPE_COMPUTE, false,
