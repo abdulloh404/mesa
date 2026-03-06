@@ -57,38 +57,35 @@ static void open_protected_dma_buf_heap(struct pan_kmod_dev *dev)
    if (dev->props.supported_bo_flags & PAN_KMOD_BO_FLAG_PROTECTED) {
       /* Backend supports protected, prepare the protected DMA-buf heap */
 
-      char* protm_heap = getenv("PAN_MESA_PROTM_HEAP");
-      char *protm_size = getenv("PAN_MESA_PROTM_SIZE");
+      char *protm_heap = getenv("PAN_MESA_PROTECTED_HEAP");
+      if (!protm_heap)
+         protm_heap = "/dev/dma_heap/protected";
 
-      if (!protm_heap && !protm_size)
-         goto fail;
-
-      if (!protm_heap != !protm_size) {
-         mesa_loge("specify both PAN_MESA_PROTM_HEAP and PAN_MESA_PROTM_SIZE");
-         goto fail;
-      }
-
-      errno = 0;
-      char *endptr;
-      dev->protected_heap.size = (uint64_t)strtoull(protm_size, &endptr, 0);
-      if (errno != 0 || *endptr != '\0') {
-         mesa_loge("invalid protected memory heap size: %s", protm_size);
-         goto fail;
+      char *protm_size = getenv("PAN_MESA_PROTECTED_SIZE");
+      if (!protm_size) {
+         dev->protected_heap.size = 128ULL * 1024ULL * 1024ULL;
+      } else {
+         errno = 0;
+         char *endptr;
+         dev->protected_heap.size = (uint64_t)strtoull(protm_size, &endptr, 0);
+         if (errno != 0 || *endptr != '\0') {
+            mesa_loge("invalid protected memory heap size: %s", protm_size);
+            goto fail;
+         }
       }
 
       dev->protected_heap.fd = open(protm_heap, O_RDWR);
       if (dev->protected_heap.fd < 0) {
-         mesa_loge("failed to open protected memory heap %s", protm_heap);
+         mesa_logd("failed to open protected memory heap %s", protm_heap);
          goto fail;
       }
-
-      goto success;
    }
+
+   return;
 
 fail:
    /* Failure, ensure supported protected BO flag is cleared */
    dev->props.supported_bo_flags &= ~PAN_KMOD_BO_FLAG_PROTECTED;
-success:
 }
 
 struct pan_kmod_dev *
