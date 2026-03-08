@@ -40,15 +40,6 @@ struct pvr_compute_shader_state {
    uint32_t coeff_update_shader_temps;
 };
 
-struct pvr_pds_attrib_program {
-   struct pvr_pds_info info;
-   /* The uploaded PDS program stored here only contains the code segment,
-    * meaning the data size will be 0, unlike the data size stored in the
-    * 'info' member above.
-    */
-   struct pvr_pds_upload program;
-};
-
 struct pvr_stage_allocation_descriptor_state {
    struct pvr_pds_upload pds_code;
    /* Since we upload the code segment separately from the data segment
@@ -65,9 +56,6 @@ struct pvr_stage_allocation_descriptor_state {
 struct pvr_vertex_shader_state {
    /* Pointer to a buffer object that contains the shader binary. */
    struct pvr_suballoc_bo *shader_bo;
-
-   struct pvr_pds_attrib_program
-      pds_attrib_programs[PVR_PDS_VERTEX_ATTRIB_PROGRAM_COUNT];
 
    struct pvr_pipeline_stage_state stage_state;
    /* FIXME: Move this into stage_state? */
@@ -126,6 +114,7 @@ struct pvr_graphics_pipeline {
    struct pvr_pipeline base;
 
    struct vk_dynamic_graphics_state dynamic_state;
+   struct vk_vertex_input_state _dynamic_vi;
 
    /* Derived and other state */
    size_t stage_indices[MESA_SHADER_STAGES];

@@ -935,7 +935,7 @@ static bool pvr_physical_device_get_properties(
       .nonStrictWideLinesUseParallelogram = true,
 
       /* Vulkan 1.4 / VK_EXT_vertex_attribute_divisor / VK_KHR_vertex_attribute_divisor */
-      .maxVertexAttribDivisor = UINT32_MAX,
+      .maxVertexAttribDivisor = INT32_MAX,
       .supportsNonZeroFirstInstance = true,
 
       /* VK_EXT_custom_border_color */

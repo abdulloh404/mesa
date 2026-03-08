@@ -814,28 +814,6 @@ struct pvr_pds_vertex_dma {
    uint16_t robustness_buffer_offset;
 };
 
-struct pvr_pds_vertex_primary_program_input {
-   /* Control for the DOUTU that kicks the vertex USC shader. */
-   struct pvr_pds_usc_task_control usc_task_control;
-   /* List of DMAs (of size dma_count). */
-   const struct pvr_pds_vertex_dma *dma_list;
-   uint32_t dma_count;
-
-   /* ORd bitfield of PVR_PDS_VERTEX_FLAGS_* */
-   uint32_t flags;
-
-   uint16_t vertex_id_register;
-   uint16_t instance_id_register;
-
-   /* API provided baseInstance (i.e. not from drawIndirect). */
-   uint32_t base_instance;
-
-   uint16_t base_instance_register;
-   uint16_t base_vertex_register;
-   uint16_t draw_index_register;
-   uint16_t view_index_register;
-};
-
 #define PVR_PDS_CONST_MAP_ENTRY_TYPE_NULL (0)
 #define PVR_PDS_CONST_MAP_ENTRY_TYPE_LITERAL64 (1)
 #define PVR_PDS_CONST_MAP_ENTRY_TYPE_LITERAL32 (2)
@@ -1019,12 +997,6 @@ void pvr_pds_generate_descriptor_upload_program(
    struct pvr_pds_descriptor_program_input *input_program,
    uint32_t *code_section,
    struct pvr_pds_info *info);
-void pvr_pds_generate_vertex_primary_program(
-   struct pvr_pds_vertex_primary_program_input *input_program,
-   uint32_t *code,
-   struct pvr_pds_info *info,
-   bool use_robust_vertex_fetch,
-   const struct pvr_device_info *dev_info);
 
 /**
  * Generate USC address.

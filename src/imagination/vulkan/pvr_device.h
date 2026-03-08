@@ -160,6 +160,9 @@ struct pvr_device {
 
       pdsc_program *vertex_shader_sa;
       struct pvr_pds_upload vertex_shader_sa_code;
+
+      pdsc_program *vertex_input;
+      struct pvr_pds_upload vertex_input_code;
    } pdsc_precomp_programs;
 
    struct pvr_border_color_table *border_color_table;

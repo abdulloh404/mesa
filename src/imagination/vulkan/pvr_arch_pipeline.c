@@ -201,232 +201,6 @@ pvr_pds_free_pds_info_map_entries(struct pvr_device *const device,
    }
 }
 
-static VkResult pvr_pds_vertex_attrib_program_create_and_upload(
-   struct pvr_device *const device,
-   const VkAllocationCallbacks *const allocator,
-   struct pvr_pds_vertex_primary_program_input *const input,
-   struct pvr_pds_attrib_program *const program_out)
-{
-   const size_t const_entries_size_in_bytes =
-      pvr_pds_get_max_vertex_program_const_map_size_in_bytes(
-         &device->pdevice->dev_info,
-         device->vk.enabled_features.robustBufferAccess);
-   struct pvr_pds_upload *const program = &program_out->program;
-   struct pvr_pds_info *const info = &program_out->info;
-   struct pvr_const_map_entry *new_entries;
-   ASSERTED uint32_t code_size_in_dwords;
-   size_t staging_buffer_size;
-   uint32_t *staging_buffer;
-   VkResult result;
-
-   memset(info, 0, sizeof(*info));
-
-   info->entries = vk_alloc2(&device->vk.alloc,
-                             allocator,
-                             const_entries_size_in_bytes,
-                             8,
-                             VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
-   if (!info->entries) {
-      result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
-      goto err_out;
-   }
-
-   info->entries_size_in_bytes = const_entries_size_in_bytes;
-
-   pvr_pds_generate_vertex_primary_program(
-      input,
-      NULL,
-      info,
-      device->vk.enabled_features.robustBufferAccess,
-      &device->pdevice->dev_info);
-
-   code_size_in_dwords = info->code_size_in_dwords;
-   staging_buffer_size = PVR_DW_TO_BYTES(info->code_size_in_dwords);
-
-   staging_buffer = vk_alloc2(&device->vk.alloc,
-                              allocator,
-                              staging_buffer_size,
-                              8,
-                              VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
-   if (!staging_buffer) {
-      result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
-      goto err_free_entries;
-   }
-
-   /* This also fills in info->entries. */
-   pvr_pds_generate_vertex_primary_program(
-      input,
-      staging_buffer,
-      info,
-      device->vk.enabled_features.robustBufferAccess,
-      &device->pdevice->dev_info);
-
-   assert(info->code_size_in_dwords <= code_size_in_dwords);
-
-   new_entries = vk_realloc2(&device->vk.alloc,
-                             allocator,
-                             info->entries,
-                             info->entries_written_size_in_bytes,
-                             8,
-                             VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
-   if (!new_entries) {
-      result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
-      goto err_free_staging_buffer;
-   }
-
-   info->entries = new_entries;
-   info->entries_size_in_bytes = info->entries_written_size_in_bytes;
-
-   /* FIXME: Figure out the define for alignment of 16. */
-   result = pvr_gpu_upload_pds(device,
-                               NULL,
-                               0,
-                               0,
-                               staging_buffer,
-                               info->code_size_in_dwords,
-                               16,
-                               16,
-                               program);
-   if (result != VK_SUCCESS)
-      goto err_free_staging_buffer;
-
-   vk_free2(&device->vk.alloc, allocator, staging_buffer);
-
-   return VK_SUCCESS;
-
-err_free_staging_buffer:
-   vk_free2(&device->vk.alloc, allocator, staging_buffer);
-
-err_free_entries:
-   pvr_pds_free_pds_info_map_entries(device, allocator, &info->entries);
-
-err_out:
-   return result;
-}
-
-static inline void pvr_pds_vertex_attrib_program_destroy(
-   struct pvr_device *const device,
-   const struct VkAllocationCallbacks *const allocator,
-   struct pvr_pds_attrib_program *const program)
-{
-   pvr_bo_suballoc_free(program->program.pvr_bo);
-   pvr_pds_free_pds_info_map_entries(device, allocator, &program->info.entries);
-}
-
-/* This is a const pointer to an array of pvr_pds_attrib_program structs.
- * The array being pointed to is of PVR_PDS_VERTEX_ATTRIB_PROGRAM_COUNT size.
- */
-typedef struct pvr_pds_attrib_program (*const pvr_pds_attrib_programs_array_ptr)
-   [PVR_PDS_VERTEX_ATTRIB_PROGRAM_COUNT];
-
-/* Generate and uploads a PDS program for DMAing vertex attribs into USC vertex
- * inputs. This will bake the code segment and create a template of the data
- * segment for the command buffer to fill in.
- */
-/* If allocator == NULL, the internal one will be used.
- *
- * programs_out_ptr is a pointer to the array where the outputs will be placed.
- */
-static VkResult pvr_pds_vertex_attrib_programs_create_and_upload(
-   struct pvr_device *device,
-   const VkAllocationCallbacks *const allocator,
-   pco_data *shader_data,
-   const struct pvr_pds_vertex_dma
-      dma_descriptions[static const PVR_MAX_VERTEX_ATTRIB_DMAS],
-   uint32_t dma_count,
-   pvr_pds_attrib_programs_array_ptr programs_out_ptr)
-{
-   struct pvr_pds_vertex_primary_program_input input = {
-      .dma_list = dma_descriptions,
-      .dma_count = dma_count,
-   };
-   uint32_t usc_temp_count = shader_data->common.temps;
-   struct pvr_pds_attrib_program *const programs_out = *programs_out_ptr;
-   VkResult result;
-
-   pco_range *sys_vals = shader_data->common.sys_vals;
-   if (sys_vals[SYSTEM_VALUE_VERTEX_ID].count > 0) {
-      input.flags |= PVR_PDS_VERTEX_FLAGS_VERTEX_ID_REQUIRED;
-      input.vertex_id_register = sys_vals[SYSTEM_VALUE_VERTEX_ID].start;
-   }
-
-   if (sys_vals[SYSTEM_VALUE_INSTANCE_ID].count > 0) {
-      input.flags |= PVR_PDS_VERTEX_FLAGS_INSTANCE_ID_REQUIRED;
-      input.instance_id_register = sys_vals[SYSTEM_VALUE_INSTANCE_ID].start;
-   }
-
-   if (sys_vals[SYSTEM_VALUE_BASE_INSTANCE].count > 0) {
-      input.flags |= PVR_PDS_VERTEX_FLAGS_BASE_INSTANCE_REQUIRED;
-      input.base_instance_register = sys_vals[SYSTEM_VALUE_BASE_INSTANCE].start;
-   }
-
-   if (sys_vals[SYSTEM_VALUE_BASE_VERTEX].count > 0) {
-      input.flags |= PVR_PDS_VERTEX_FLAGS_BASE_VERTEX_REQUIRED;
-      input.base_vertex_register = sys_vals[SYSTEM_VALUE_BASE_VERTEX].start;
-   }
-
-   if (sys_vals[SYSTEM_VALUE_DRAW_ID].count > 0) {
-      input.flags |= PVR_PDS_VERTEX_FLAGS_DRAW_INDEX_REQUIRED;
-      input.draw_index_register = sys_vals[SYSTEM_VALUE_DRAW_ID].start;
-   }
-
-   if (sys_vals[SYSTEM_VALUE_VIEW_INDEX].count > 0) {
-      input.flags |= PVR_PDS_VERTEX_FLAGS_VIEW_INDEX_REQUIRED;
-      input.view_index_register = sys_vals[SYSTEM_VALUE_VIEW_INDEX].start;
-   }
-
-   pvr_pds_setup_doutu(&input.usc_task_control,
-                       0,
-                       usc_temp_count,
-                       ROGUE_PDSINST_DOUTU_SAMPLE_RATE_INSTANCE,
-                       false);
-
-   /* Note: programs_out_ptr is a pointer to an array so this is fine. See the
-    * typedef.
-    */
-   for (uint32_t i = 0; i < ARRAY_SIZE(*programs_out_ptr); i++) {
-      uint32_t extra_flags;
-
-      switch (i) {
-      case PVR_PDS_VERTEX_ATTRIB_PROGRAM_BASIC:
-         extra_flags = 0;
-         break;
-
-      case PVR_PDS_VERTEX_ATTRIB_PROGRAM_BASE_INSTANCE:
-         extra_flags = PVR_PDS_VERTEX_FLAGS_BASE_INSTANCE_VARIANT;
-         break;
-
-      case PVR_PDS_VERTEX_ATTRIB_PROGRAM_DRAW_INDIRECT:
-         extra_flags = PVR_PDS_VERTEX_FLAGS_DRAW_INDIRECT_VARIANT;
-         break;
-
-      default:
-         UNREACHABLE("Invalid vertex attrib program type.");
-      }
-
-      input.flags |= extra_flags;
-
-      result =
-         pvr_pds_vertex_attrib_program_create_and_upload(device,
-                                                         allocator,
-                                                         &input,
-                                                         &programs_out[i]);
-      if (result != VK_SUCCESS) {
-         for (uint32_t j = 0; j < i; j++) {
-            pvr_pds_vertex_attrib_program_destroy(device,
-                                                  allocator,
-                                                  &programs_out[j]);
-         }
-
-         return result;
-      }
-
-      input.flags &= ~extra_flags;
-   }
-
-   return VK_SUCCESS;
-}
-
 static VkResult pvr_pds_descriptor_program_create_and_upload(
    struct pvr_device *const device,
    const VkAllocationCallbacks *const allocator,
@@ -1003,8 +777,6 @@ pvr_graphics_pipeline_destroy(struct pvr_device *const device,
                               const VkAllocationCallbacks *const allocator,
                               struct pvr_graphics_pipeline *const gfx_pipeline)
 {
-   const uint32_t num_vertex_attrib_programs =
-      ARRAY_SIZE(gfx_pipeline->shader_state.vertex.pds_attrib_programs);
    struct pvr_fragment_shader_state *fragment_state =
       &gfx_pipeline->shader_state.fragment;
 
@@ -1017,13 +789,6 @@ pvr_graphics_pipeline_destroy(struct pvr_device *const device,
       device,
       allocator,
       &gfx_pipeline->shader_state.vertex.descriptor_state);
-
-   for (uint32_t i = 0; i < num_vertex_attrib_programs; i++) {
-      struct pvr_pds_attrib_program *const attrib_program =
-         &gfx_pipeline->shader_state.vertex.pds_attrib_programs[i];
-
-      pvr_pds_vertex_attrib_program_destroy(device, allocator, attrib_program);
-   }
 
    vk_free2(&device->vk.alloc,
             allocator,
@@ -1087,127 +852,6 @@ static void pvr_fragment_state_save(struct pvr_graphics_pipeline *gfx_pipeline,
     * programs so set it to `~0` to make sure that we set this up later on.
     */
    fragment_state->stage_state.pds_temps_count = ~0;
-}
-
-static void pvr_graphics_pipeline_setup_vertex_dma(
-   struct pvr_graphics_pipeline *gfx_pipeline,
-   const VkPipelineVertexInputStateCreateInfo *const vertex_input_state,
-   const struct vk_vertex_input_state *vi,
-   struct pvr_pds_vertex_dma *const dma_descriptions,
-   uint32_t *const dma_count)
-{
-   pco_vs_data *vs_data = &gfx_pipeline->vs_data.vs;
-
-   const VkVertexInputBindingDescription
-      *sorted_bindings[PVR_MAX_VERTEX_INPUT_BINDINGS] = { 0 };
-
-   /* Vertex attributes map to the `layout(location = x)` annotation in the
-    * shader where `x` is the attribute's location.
-    * Vertex bindings have NO relation to the shader. They have nothing to do
-    * with the `layout(set = x, binding = y)` notation. They instead indicate
-    * where the data for a collection of vertex attributes comes from. The
-    * application binds a VkBuffer with vkCmdBindVertexBuffers() to a specific
-    * binding number and based on that we'll know which buffer to DMA the data
-    * from, to fill in the collection of vertex attributes.
-    */
-
-   for (uint32_t i = 0; i < vertex_input_state->vertexBindingDescriptionCount;
-        i++) {
-      const VkVertexInputBindingDescription *binding_desc =
-         &vertex_input_state->pVertexBindingDescriptions[i];
-
-      sorted_bindings[binding_desc->binding] = binding_desc;
-   }
-
-   for (uint32_t i = 0; i < vertex_input_state->vertexAttributeDescriptionCount;
-        i++) {
-      const VkVertexInputAttributeDescription *attribute =
-         &vertex_input_state->pVertexAttributeDescriptions[i];
-
-      gl_vert_attrib location = attribute->location + VERT_ATTRIB_GENERIC0;
-      const VkVertexInputBindingDescription *binding =
-         sorted_bindings[attribute->binding];
-      struct pvr_pds_vertex_dma *dma_desc = &dma_descriptions[*dma_count];
-      const struct util_format_description *fmt_description =
-         vk_format_description(attribute->format);
-
-      const pco_range *attrib_range = &vs_data->attribs[location];
-
-      /* Skip unused attributes. */
-      if (!attrib_range->count)
-         continue;
-
-      /* DMA setup. */
-
-      /* The PDS program sets up DDMADs to DMA attributes into vtxin regs.
-       *
-       * DDMAD -> Multiply, add, and DOUTD (i.e. DMA from that address).
-       *          DMA source addr = src0 * src1 + src2
-       *          DMA params = src3
-       *
-       * In the PDS program we setup src0 with the binding's stride and src1
-       * with either the instance id or vertex id (both of which get filled by
-       * the hardware). We setup src2 later on once we know which VkBuffer to
-       * DMA the data from so it's saved for later when we patch the data
-       * section.
-       */
-
-      /* TODO: Right now we're setting up a DMA per attribute. In a case where
-       * there are multiple attributes packed into a single binding with
-       * adjacent locations we'd still be DMAing them separately. This is not
-       * great so the DMA setup should be smarter and could do with some
-       * optimization.
-       */
-
-      *dma_desc = (struct pvr_pds_vertex_dma){ 0 };
-
-      /* In relation to the Vulkan spec. 22.4. Vertex Input Address Calculation
-       * this corresponds to `attribDesc.offset`.
-       * The PDS program doesn't do anything with it but just save it in the
-       * PDS program entry.
-       */
-      dma_desc->offset = attribute->offset;
-
-      /* In relation to the Vulkan spec. 22.4. Vertex Input Address Calculation
-       * this corresponds to `bindingDesc.stride`.
-       * The PDS program will calculate the `effectiveVertexOffset` with this
-       * and add it to the address provided in the patched data segment.
-       */
-      dma_desc->stride = binding->stride;
-
-      dma_desc->flags = 0;
-      if (binding->inputRate == VK_VERTEX_INPUT_RATE_INSTANCE)
-         dma_desc->flags |= PVR_PDS_VERTEX_DMA_FLAGS_INSTANCE_RATE;
-
-      /* Size to DMA per vertex attribute. Used to setup src3 in the DDMAD. */
-      dma_desc->size_in_dwords = attrib_range->count;
-
-      /* Vtxin reg offset to start DMAing into. */
-      dma_desc->destination = attrib_range->start;
-
-      /* Will be used by the driver to figure out buffer address to patch in the
-       * data section. I.e. which binding we should DMA from.
-       */
-      dma_desc->binding_index = attribute->binding;
-
-      dma_desc->divisor = 1;
-      if (binding->inputRate == VK_VERTEX_INPUT_RATE_INSTANCE)
-         dma_desc->divisor = vi->bindings[attribute->binding].divisor;
-
-      /* Will be used to generate PDS code that takes care of robust buffer
-       * access, and later on by the driver to write the correct robustness
-       * buffer address to DMA the fallback values from.
-       */
-      dma_desc->robustness_buffer_offset =
-         pvr_get_robustness_buffer_format_offset(attribute->format);
-
-      /* Used by later on by the driver to figure out if the buffer is being
-       * accessed out of bounds, for robust buffer access.
-       */
-      dma_desc->attrib_size_in_bytes = fmt_description->block.bits / 8;
-
-      ++*dma_count;
-   }
 }
 
 static void pvr_graphics_pipeline_setup_fragment_coeff_program(
@@ -2618,8 +2262,6 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
    pco_shader **fs = &pco_shaders[MESA_SHADER_FRAGMENT];
    void *shader_mem_ctx = ralloc_context(NULL);
 
-   struct pvr_pds_vertex_dma vtx_dma_descriptions[PVR_MAX_VERTEX_ATTRIB_DMAS];
-   uint32_t vtx_dma_count = 0;
    bool build_fs_passthrough = false;
 
    for (mesa_shader_stage stage = 0; stage < MESA_SHADER_STAGES; ++stage) {
@@ -2758,12 +2400,6 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
          nir_shader_as_str(nir_shaders[MESA_SHADER_VERTEX], NULL);
    }
 
-   pvr_graphics_pipeline_setup_vertex_dma(gfx_pipeline,
-                                          pCreateInfo->pVertexInputState,
-                                          state->vi,
-                                          vtx_dma_descriptions,
-                                          &vtx_dma_count);
-
    result = pvr_gpu_upload_usc(device,
                                pco_shader_binary_data(*vs),
                                pco_shader_binary_size(*vs),
@@ -2831,16 +2467,6 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
       assert(fragment_state->descriptor_state.pds_info.temps_required == 0);
    }
 
-   result = pvr_pds_vertex_attrib_programs_create_and_upload(
-      device,
-      allocator,
-      &gfx_pipeline->vs_data,
-      vtx_dma_descriptions,
-      vtx_dma_count,
-      &vertex_state->pds_attrib_programs);
-   if (result != VK_SUCCESS)
-      goto err_free_frag_descriptor_program;
-
    result = pvr_pds_descriptor_program_create_and_upload(
       device,
       allocator,
@@ -2849,7 +2475,7 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
       &gfx_pipeline->vs_data,
       &vertex_state->descriptor_state);
    if (result != VK_SUCCESS)
-      goto err_free_vertex_attrib_program;
+      goto err_free_frag_descriptor_program;
 
    /* FIXME: When the temp_buffer_total_size is non-zero we need to allocate a
     * scratch buffer for both vertex and fragment stage.
@@ -2862,14 +2488,6 @@ pvr_graphics_pipeline_compile(struct pvr_device *const device,
 
    return VK_SUCCESS;
 
-err_free_vertex_attrib_program:
-   for (uint32_t i = 0; i < ARRAY_SIZE(vertex_state->pds_attrib_programs);
-        i++) {
-      struct pvr_pds_attrib_program *const attrib_program =
-         &vertex_state->pds_attrib_programs[i];
-
-      pvr_pds_vertex_attrib_program_destroy(device, allocator, attrib_program);
-   }
 err_free_frag_descriptor_program:
    pvr_pds_descriptor_program_destroy(device,
                                       allocator,
@@ -3009,10 +2627,13 @@ pvr_graphics_pipeline_init(struct pvr_device *device,
                                             NULL,
                                             0,
                                             NULL);
+
    if (result != VK_SUCCESS)
       goto err_pipeline_finish;
 
    vk_dynamic_graphics_state_init(dynamic_state);
+
+   dynamic_state->vi = &gfx_pipeline->_dynamic_vi;
 
    /* Load static state into base dynamic state holder. */
    vk_dynamic_graphics_state_fill(dynamic_state, &state);

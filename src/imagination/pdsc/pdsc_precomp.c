@@ -32,6 +32,7 @@ struct pdsc_precomp_info {
 #include "programs/pdsc_set_view_index.h"
 #include "programs/pdsc_pixel_event.h"
 #include "programs/pdsc_vertex.h"
+#include "programs/pdsc_vertex_input.h"
 
 #define PRECOMP(_name, _feature_variants)    \
    {                                         \
@@ -46,6 +47,7 @@ static const struct pdsc_precomp_info pdsc_precomp_infos[] = {
    PRECOMP(pixel_event_eor, 0),
    PRECOMP(vertex_shader, 0),
    PRECOMP(vertex_shader_sa, 0),
+   PRECOMP(vertex_input, 0),
 };
 #undef PRECOMP
 
