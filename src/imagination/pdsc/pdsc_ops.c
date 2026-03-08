@@ -965,6 +965,7 @@ pdsc_instr_t _pdsc_mov32(pdsc_program *p,
                              pdsc_ref_null(),
                              .cc = mods.cc);
 
+      const_zero_src = pdsc_find_or_alloc_const_value(p, false, 0);
       return pdsc_add32(p, dst, src, const_zero_src, .cc = mods.cc);
 
    case PDSC_REF_TYPE_GLOBAL_REG:

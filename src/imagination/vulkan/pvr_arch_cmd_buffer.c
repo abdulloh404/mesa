@@ -47,6 +47,7 @@
 #include "pvr_formats.h"
 #include "pvr_framebuffer.h"
 #include "pvr_hw_pass.h"
+#include "pvr_iface.h"
 #include "pvr_image.h"
 #include "pvr_job_common.h"
 #include "pvr_job_render.h"
@@ -57,11 +58,13 @@
 #include "pvr_physical_device.h"
 #include "pvr_pipeline.h"
 #include "pvr_query.h"
+#include "pvr_robustness.h"
 #include "pvr_rt_dataset.h"
 #include "pvr_tex_state.h"
 #include "pvr_types.h"
 #include "pvr_usc.h"
 #include "pvr_winsys.h"
+#include "shader_enums.h"
 #include "util/bitscan.h"
 #include "util/bitset.h"
 #include "util/compiler.h"
@@ -85,6 +88,7 @@
 #include "pdsc/programs/pdsc_compute.h"
 #include "pdsc/programs/pdsc_pixel_event.h"
 #include "pdsc/programs/pdsc_coeff.h"
+#include "pdsc/programs/pdsc_vertex_input.h"
 
 /* Structure used to pass data into pvr_compute_generate_control_stream()
  * function.
@@ -286,6 +290,8 @@ static VkResult pvr_cmd_buffer_create(struct pvr_device *device,
 
    cmd_buffer->state.cond_render_buffer_addr = 0;
    cmd_buffer->state.cond_render_invert = true;
+
+   cmd_buffer->vk.dynamic_graphics_state.vi = &cmd_buffer->_dynamic_vi;
 
    *pCommandBuffer = pvr_cmd_buffer_to_handle(cmd_buffer);
 
@@ -5182,282 +5188,111 @@ pvr_setup_vertex_buffers(struct pvr_cmd_buffer *cmd_buffer,
    const struct pvr_vertex_shader_state *const vertex_state =
       &gfx_pipeline->shader_state.vertex;
    struct pvr_cmd_buffer_state *const state = &cmd_buffer->state;
-   const struct pvr_pds_info *const pds_info = state->pds_shader.info;
-   struct pvr_suballoc_bo *pvr_bo;
-   const uint8_t *entries;
-   uint32_t *dword_buffer;
-   uint64_t *qword_buffer;
-   VkResult result;
 
-   result = pvr_arch_cmd_buffer_alloc_mem(
-      cmd_buffer,
-      cmd_buffer->device->heaps.pds_heap,
-      PVR_DW_TO_BYTES(pds_info->data_size_in_dwords),
-      &pvr_bo);
-   if (result != VK_SUCCESS)
-      return result;
+   pdsc_program *p = cmd_buffer->device->pdsc_precomp_programs.vertex_input;
 
-   dword_buffer = (uint32_t *)pvr_bo_suballoc_get_map_addr(pvr_bo);
-   qword_buffer = (uint64_t *)pvr_bo_suballoc_get_map_addr(pvr_bo);
+   /* write out core system values */
+   const pco_data *const vs_data = &state->gfx_pipeline->vs_data;
+   const pco_range *sys_vals = vs_data->common.sys_vals;
+   const pco_range *vertex_id = &sys_vals[SYSTEM_VALUE_VERTEX_ID];
+   const pco_range *instance_id = &sys_vals[SYSTEM_VALUE_INSTANCE_ID];
+   const pco_range *base_vertex = &sys_vals[SYSTEM_VALUE_BASE_VERTEX];
+   const pco_range *base_instance = &sys_vals[SYSTEM_VALUE_BASE_INSTANCE];
+   const pco_range *draw_id = &sys_vals[SYSTEM_VALUE_DRAW_ID];
+   const pco_range *view_index = &sys_vals[SYSTEM_VALUE_VIEW_INDEX];
 
-   entries = (uint8_t *)pds_info->entries;
+   struct pdsc_vertex_input_arguments args = {
+      .vertex_id_start = vertex_id->start,
+      .vertex_id_count = vertex_id->count,
+      .instance_id_start = instance_id->start,
+      .instance_id_count = instance_id->count,
+      .base_vertex_start = base_vertex->start,
+      .base_vertex_count = base_vertex->count,
+      .base_instance_start = base_instance->start,
+      .base_instance_count = base_instance->count,
+      .draw_id_start = draw_id->start,
+      .draw_id_count = draw_id->count,
+      .view_index_start = view_index->start,
+      .view_index_count = view_index->count,
+      .draw_indirect = state->draw_state.draw_indirect,
+      .base_vertex = state->draw_state.base_vertex,
+      .base_instance = state->draw_state.base_instance,
+      .robustness_addr =
+         cmd_buffer->device->robustness_buffer->vma->dev_addr.addr,
+   };
 
-   for (uint32_t i = 0; i < pds_info->entry_count; i++) {
-      const struct pvr_const_map_entry *const entry_header =
-         (struct pvr_const_map_entry *)entries;
+   struct vk_vertex_input_state *vi = cmd_buffer->vk.dynamic_graphics_state.vi;
+   uint16_t *strides = cmd_buffer->vk.dynamic_graphics_state.vi_binding_strides;
+   unsigned u = 0;
+   u_foreach_bit (i, vi->attributes_valid) {
+      struct vk_vertex_attribute_state *attrib = &vi->attributes[i];
+      gl_vert_attrib location = VERT_ATTRIB_GENERIC(i);
+      pco_range range = vs_data->vs.attribs[location];
+      struct vk_vertex_binding_state *binding = &vi->bindings[attrib->binding];
 
-      switch (entry_header->type) {
-      case PVR_PDS_CONST_MAP_ENTRY_TYPE_LITERAL32: {
-         const struct pvr_const_map_entry_literal32 *const literal =
-            (struct pvr_const_map_entry_literal32 *)entries;
+      args.attrib[u].divisor = binding->divisor;
+      args.attrib[u].input_rate_vertex = binding->input_rate ==
+                                         VK_VERTEX_INPUT_RATE_VERTEX;
+      args.attrib[u].format_offset =
+         pvr_get_robustness_buffer_format_offset(attrib->format);
+      args.attrib[u].stride = strides[attrib->binding];
 
-         PVR_WRITE(dword_buffer,
-                   literal->literal_value,
-                   literal->const_offset,
-                   pds_info->data_size_in_dwords);
+      /* In relation to the Vulkan spec. 22.4. Vertex Input Address
+       * Calculation:
+       *    Adding binding->offset corresponds to calculating the
+       *    `bufferBindingAddress`. Adding attribute->offset corresponds to
+       *    adding the `attribDesc.offset`. The `effectiveVertexOffset` is
+       *    taken care by the PDS program itself with a DDMAD which will
+       *    multiply the vertex/instance idx with the binding's stride and
+       *    add that to the address provided here.
+       */
+      const pvr_dev_addr_t addr = PVR_DEV_ADDR_OFFSET(
+         cmd_buffer->state.vertex_bindings[attrib->binding].buffer->dev_addr,
+         cmd_buffer->state.vertex_bindings[attrib->binding].offset +
+            attrib->offset);
 
-         entries += sizeof(*literal);
-         break;
-      }
+      args.attrib[u].addr = addr.addr;
 
-      case PVR_PDS_CONST_MAP_ENTRY_TYPE_DOUTU_ADDRESS: {
-         const struct pvr_const_map_entry_doutu_address *const doutu_addr =
-            (struct pvr_const_map_entry_doutu_address *)entries;
+      uint32_t size = cmd_buffer->state.vertex_bindings[attrib->binding].size;
+      uint32_t attrib_end =
+         vk_format_get_blocksize(attrib->format) + attrib->offset;
 
-         const pco_data *const vs_data = &state->gfx_pipeline->vs_data;
-         const pvr_dev_addr_t exec_addr =
-            PVR_DEV_ADDR_OFFSET(vertex_state->shader_bo->dev_addr,
-                                vs_data->common.entry_offset);
-         uint64_t addr = 0ULL;
+      uint32_t max_index = 0;
+      if (binding->stride) {
+         max_index = size / args.attrib[u].stride;
 
-         pvr_set_usc_execution_address64(&addr, exec_addr.addr);
-
-         PVR_WRITE(qword_buffer,
-                   addr | doutu_addr->doutu_control,
-                   doutu_addr->const_offset,
-                   pds_info->data_size_in_dwords);
-
-         entries += sizeof(*doutu_addr);
-         break;
-      }
-
-      case PVR_PDS_CONST_MAP_ENTRY_TYPE_BASE_INSTANCE: {
-         const struct pvr_const_map_entry_base_instance *const base_instance =
-            (struct pvr_const_map_entry_base_instance *)entries;
-
-         PVR_WRITE(dword_buffer,
-                   state->draw_state.base_instance,
-                   base_instance->const_offset,
-                   pds_info->data_size_in_dwords);
-
-         entries += sizeof(*base_instance);
-         break;
-      }
-
-      case PVR_PDS_CONST_MAP_ENTRY_TYPE_BASE_VERTEX: {
-         const struct pvr_const_map_entry_base_instance *const base_instance =
-            (struct pvr_const_map_entry_base_instance *)entries;
-
-         PVR_WRITE(dword_buffer,
-                   state->draw_state.base_vertex,
-                   base_instance->const_offset,
-                   pds_info->data_size_in_dwords);
-
-         entries += sizeof(*base_instance);
-         break;
-      }
-
-      case PVR_PDS_CONST_MAP_ENTRY_TYPE_VERTEX_ATTRIBUTE_ADDRESS: {
-         const struct pvr_const_map_entry_vertex_attribute_address
-            *const attribute =
-               (struct pvr_const_map_entry_vertex_attribute_address *)entries;
-         const struct pvr_vertex_binding *const binding =
-            &state->vertex_bindings[attribute->binding_index];
-         /* In relation to the Vulkan spec. 22.4. Vertex Input Address
-          * Calculation:
-          *    Adding binding->offset corresponds to calculating the
-          *    `bufferBindingAddress`. Adding attribute->offset corresponds to
-          *    adding the `attribDesc.offset`. The `effectiveVertexOffset` is
-          *    taken care by the PDS program itself with a DDMAD which will
-          *    multiply the vertex/instance idx with the binding's stride and
-          *    add that to the address provided here.
-          */
-         const pvr_dev_addr_t addr =
-            PVR_DEV_ADDR_OFFSET(binding->buffer->dev_addr,
-                                binding->offset + attribute->offset);
-
-         PVR_WRITE(qword_buffer,
-                   addr.addr,
-                   attribute->const_offset,
-                   pds_info->data_size_in_dwords);
-
-         entries += sizeof(*attribute);
-         break;
-      }
-
-      case PVR_PDS_CONST_MAP_ENTRY_TYPE_ROBUST_VERTEX_ATTRIBUTE_ADDRESS: {
-         const struct pvr_const_map_entry_robust_vertex_attribute_address
-            *const attribute =
-               (struct pvr_const_map_entry_robust_vertex_attribute_address *)
-                  entries;
-         const struct pvr_vertex_binding *const binding =
-            &state->vertex_bindings[attribute->binding_index];
-         pvr_dev_addr_t addr;
-
-         if (binding->size <
-             (attribute->offset + attribute->attrib_size_in_bytes)) {
-            /* Replace with load from robustness buffer when no attribute is in
-             * range
-             */
-            addr = PVR_DEV_ADDR_OFFSET(
-               cmd_buffer->device->robustness_buffer->vma->dev_addr,
-               attribute->robustness_buffer_offset);
-         } else {
-            addr = PVR_DEV_ADDR_OFFSET(binding->buffer->dev_addr,
-                                       binding->offset + attribute->offset);
+         if ((size % binding->stride) >= (attrib_end)) {
+            max_index++;
          }
-
-         PVR_WRITE(qword_buffer,
-                   addr.addr,
-                   attribute->const_offset,
-                   pds_info->data_size_in_dwords);
-
-         entries += sizeof(*attribute);
-         break;
       }
 
-      case PVR_PDS_CONST_MAP_ENTRY_TYPE_VERTEX_ATTR_DDMADT_OOB_BUFFER_SIZE: {
-         const struct pvr_pds_const_map_entry_vertex_attr_ddmadt_oob_buffer_size
-            *ddmadt_src3 =
-               (struct pvr_pds_const_map_entry_vertex_attr_ddmadt_oob_buffer_size
-                   *)entries;
-         const struct pvr_vertex_binding *const binding =
-            &state->vertex_bindings[ddmadt_src3->binding_index];
+      args.attrib[u].max_index = max_index;
+      args.attrib[u].start = range.start;
+      args.attrib[u].count = range.count;
+      u++;
+   };
+   args.attrib_count = u;
 
-         const struct vk_dynamic_graphics_state *dynamic_state =
-            &cmd_buffer->vk.dynamic_graphics_state;
-         uint32_t stride =
-            dynamic_state->vi_binding_strides[ddmadt_src3->binding_index];
-         uint32_t valid_buffer_size =
-            binding->buffer->vk.size - binding->offset - ddmadt_src3->offset;
-         uint32_t attrib_size = ddmadt_src3->attrib_size_in_bytes;
-         uint32_t dma_size = ddmadt_src3->size_in_dwords * 4;
-         uint64_t control_qword;
-         uint32_t control_dword;
+   const pvr_dev_addr_t exec_addr =
+      PVR_DEV_ADDR_OFFSET(vertex_state->shader_bo->dev_addr,
+                          vs_data->common.entry_offset);
 
-         assert(PVR_HAS_FEATURE(&cmd_buffer->device->pdevice->dev_info,
-                                pds_ddmadt));
+   args.addr = exec_addr.addr;
+   args.temps = vs_data->common.temps;
 
-         /* The DMA should cover the whole attribute, but do not overread
-          * more than the headroom when allocating memory for buffers.
-          */
-         assert(dma_size >= attrib_size);
-         assert(dma_size <= attrib_size + PVR_BUFFER_MEMORY_PADDING_SIZE);
+   struct pvr_pds_upload pds_upload;
 
-         /* DDMADT checks whether the whole DMA request (size indicated by
-          * the sizes_in_dwords field) is out of the regions set by msize.
-          * Set the buffer size to the last valid vertex DMA address plus
-          * the size of one DMA request.
-          *
-          * This also ensures at least one valid inbound DDMAD is possible.
-          * In case the original buffer isn't big enough for one DMA, the
-          * DDMADT source_address should have been already redirected to the
-          * robust buffer when setting up ROBUST_VERTEX_ATTRIBUTE_ADDRESS.
-          *
-          * See also the pseudocode in pvr_pds_generate_vertex_primary_program()
-          * before the "LAST DDMAD" mark, which explains how DDMAD(T) works.
-          */
-         if (stride == 0) {
-            /* All DMA requests happen on the same address */
-            valid_buffer_size = 0;
-         } else {
-            uint32_t buffer_tail_size = valid_buffer_size % stride;
-            valid_buffer_size -= buffer_tail_size;
-            if (buffer_tail_size < attrib_size && valid_buffer_size != 0) {
-               /* The buffer tail isn't big enough for a vertex attribute fetch
-                * operation so the last valid DMA happens on the last whole
-                * stride.
-                */
-               valid_buffer_size -= stride;
-            }
-         }
-         valid_buffer_size += dma_size;
+   pvr_cmd_buffer_upload_pds_data(cmd_buffer,
+                                  pdsc_program_data(p),
+                                  pdsc_program_data_size(p) / sizeof(uint32_t),
+                                  16,
+                                  &pds_upload);
 
-         pvr_csb_pack (&control_qword, PDSINST_DDMAD_FIELDS_SRC3, src3) {
-            src3.test = true;
-            src3.msize = valid_buffer_size;
-         }
-         control_dword = (uint32_t)(control_qword >> 32);
-
-         PVR_WRITE(dword_buffer,
-                   control_dword,
-                   ddmadt_src3->const_offset,
-                   pds_info->data_size_in_dwords);
-
-         entries += sizeof(*ddmadt_src3);
-         break;
-      }
-      case PVR_PDS_CONST_MAP_ENTRY_TYPE_VERTEX_ATTRIBUTE_MAX_INDEX: {
-         const struct pvr_const_map_entry_vertex_attribute_max_index *attribute =
-            (struct pvr_const_map_entry_vertex_attribute_max_index *)entries;
-         const struct pvr_vertex_binding *const binding =
-            &state->vertex_bindings[attribute->binding_index];
-         const uint64_t bound_size = binding->buffer->vk.size - binding->offset;
-         const uint32_t attribute_end =
-            attribute->offset + attribute->attrib_size_in_bytes;
-         const struct vk_dynamic_graphics_state *dynamic_state =
-            &cmd_buffer->vk.dynamic_graphics_state;
-         const uint32_t stride =
-            dynamic_state->vi_binding_strides[attribute->binding_index];
-         uint32_t max_index;
-
-         /* If the stride is 0 then all attributes use the same single
-          * element from the binding so the index can only be up to 0.
-          */
-         if (bound_size < attribute_end || stride == 0) {
-            max_index = 0;
-         } else {
-            max_index = (uint32_t)(bound_size / stride) - 1;
-
-            /* There's one last attribute that can fit in. */
-            if (bound_size % stride >= attribute_end)
-               max_index++;
-         }
-
-         PVR_WRITE(dword_buffer,
-                   max_index,
-                   attribute->const_offset,
-                   pds_info->data_size_in_dwords);
-
-         entries += sizeof(*attribute);
-         break;
-      }
-
-      case PVR_PDS_CONST_MAP_ENTRY_TYPE_VERTEX_ATTRIBUTE_STRIDE: {
-         const struct pvr_const_map_entry_vertex_attribute_stride *attribute =
-            (const struct pvr_const_map_entry_vertex_attribute_stride *)entries;
-         const struct vk_dynamic_graphics_state *dynamic_state =
-            &cmd_buffer->vk.dynamic_graphics_state;
-         const uint32_t stride =
-            dynamic_state->vi_binding_strides[attribute->binding_index];
-
-         PVR_WRITE(dword_buffer,
-                   stride,
-                   attribute->const_offset,
-                   pds_info->data_size_in_dwords);
-
-         entries += sizeof(*attribute);
-         break;
-      }
-
-      default:
-         UNREACHABLE("Unsupported data section map");
-         break;
-      }
-   }
+   uint32_t *pds_data = pvr_bo_suballoc_get_map_addr(pds_upload.pvr_bo);
+   pdsc_patch_vertex_input(p, &args, pds_data);
 
    state->pds_vertex_attrib_offset =
-      pvr_bo->dev_addr.addr -
+      pds_upload.pvr_bo->dev_addr.addr -
       cmd_buffer->device->heaps.pds_heap->base_addr.addr;
 
    return VK_SUCCESS;
@@ -8188,10 +8023,12 @@ static void pvr_emit_dirty_vdm_state(struct pvr_cmd_buffer *const cmd_buffer,
    if (header.vs_other_present) {
       const uint32_t usc_unified_store_size_in_bytes = vs_data->common.vtxins
                                                        << 2;
+      pdsc_program *p = cmd_buffer->device->pdsc_precomp_programs.vertex_input;
 
       pvr_csb_emit (csb, VDMCTRL_VDM_STATE3, state3) {
          state3.vs_pds_code_base_addr =
-            PVR_DEV_ADDR(state->pds_shader.code_offset);
+            PVR_DEV_ADDR(cmd_buffer->device->pdsc_precomp_programs
+                            .vertex_input_code.code_offset);
       }
 
       pvr_csb_emit (csb, VDMCTRL_VDM_STATE4, state4) {
@@ -8205,11 +8042,11 @@ static void pvr_emit_dirty_vdm_state(struct pvr_cmd_buffer *const cmd_buffer,
             usc_unified_store_size_in_bytes,
             ROGUE_VDMCTRL_VDM_STATE5_VS_USC_UNIFIED_SIZE_UNIT_SIZE);
          state5.vs_pds_temp_size =
-            DIV_ROUND_UP(state->pds_shader.info->temps_required << 2,
+            DIV_ROUND_UP(pdsc_program_temps_used(p) << 2,
                          ROGUE_VDMCTRL_VDM_STATE5_VS_PDS_TEMP_SIZE_UNIT_SIZE);
-         state5.vs_pds_data_size = DIV_ROUND_UP(
-            PVR_DW_TO_BYTES(state->pds_shader.info->data_size_in_dwords),
-            ROGUE_VDMCTRL_VDM_STATE5_VS_PDS_DATA_SIZE_UNIT_SIZE);
+         state5.vs_pds_data_size =
+            DIV_ROUND_UP(pdsc_program_data_size(p),
+                         ROGUE_VDMCTRL_VDM_STATE5_VS_PDS_DATA_SIZE_UNIT_SIZE);
       }
    }
 
@@ -8301,21 +8138,6 @@ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
     */
    if (state->dirty.vertex_bindings || state->dirty.gfx_pipeline_binding ||
        state->dirty.draw_variant || state->dirty.draw_base_instance) {
-      enum pvr_pds_vertex_attrib_program_type prog_type;
-      const struct pvr_pds_attrib_program *program;
-
-      if (state->draw_state.draw_indirect)
-         prog_type = PVR_PDS_VERTEX_ATTRIB_PROGRAM_DRAW_INDIRECT;
-      else if (state->draw_state.base_instance)
-         prog_type = PVR_PDS_VERTEX_ATTRIB_PROGRAM_BASE_INSTANCE;
-      else
-         prog_type = PVR_PDS_VERTEX_ATTRIB_PROGRAM_BASIC;
-
-      program =
-         &gfx_pipeline->shader_state.vertex.pds_attrib_programs[prog_type];
-      state->pds_shader.info = &program->info;
-      state->pds_shader.code_offset = program->program.code_offset;
-
       state->max_shared_regs =
          MAX2(state->max_shared_regs, pvr_calc_shared_regs_count(gfx_pipeline));
 

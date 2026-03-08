@@ -568,6 +568,7 @@ pvr_device_finish_pdsc_precomp_programs(struct pvr_device *device)
       device->pdsc_precomp_programs.p = NULL;                              \
    } while (0)
 
+   finish(vertex_input);
    finish(vertex_shader_sa);
    finish(vertex_shader);
    finish(pixel_event_eor);
@@ -660,7 +661,7 @@ static VkResult pvr_device_init_pdsc_precomp_programs(struct pvr_device *device)
    upload(pixel_event_eor);
    upload(vertex_shader);
    upload(vertex_shader_sa);
-
+   upload(vertex_input);
 #undef upload
    return result;
 

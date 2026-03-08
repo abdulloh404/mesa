@@ -14,6 +14,7 @@ libpowervr_pdsc_files = files(
   'programs/pdsc_pixel_event.c',
   'programs/pdsc_set_view_index.c',
   'programs/pdsc_vertex.c',
+  'programs/pdsc_vertex_input.c',
 )
 
 libpowervr_pdsc = static_library(
