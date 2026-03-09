@@ -146,7 +146,7 @@ u_init_pipe_screen_caps(struct pipe_screen *pscreen, int accel)
 
    caps->flatshade = true;
    caps->alpha_test = true;
-   caps->point_size_fixed = true;
+   caps->point_size_fixed = PIPE_POINT_SIZE_LOWER_NEVER;
    caps->two_sided_color = true;
    caps->clip_planes = 1;
 
