@@ -385,12 +385,12 @@ dri2_initialize_surfaceless(_EGLDisplay *disp)
    struct dri2_egl_display *dri2_dpy = dri2_egl_display(disp);
 
    /* When ForceSoftware is false, we try the HW driver.  When ForceSoftware
-    * is true, we try kms_swrast and swrast in order.
+    * or Zink is true, we try kms_swrast and swrast/zink in order.
     */
    driver_loaded = surfaceless_probe_device(disp, disp->Options.ForceSoftware,
                                             disp->Options.Zink);
-   if (!driver_loaded && disp->Options.ForceSoftware) {
-      _eglLog(_EGL_DEBUG, "Falling back to surfaceless swrast without DRM.");
+   if (!driver_loaded && (disp->Options.ForceSoftware || disp->Options.Zink)) {
+      _eglLog(_EGL_DEBUG, "Falling back to surfaceless without DRM.");
       driver_loaded = surfaceless_probe_device_sw(disp);
    }
 
