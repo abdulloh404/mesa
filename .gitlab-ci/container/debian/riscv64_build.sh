@@ -6,6 +6,10 @@ set -e
 
 arch=riscv64
 
+DEPS=(
+    "spirv-tools:$arch"
+)
+
 # Ephemeral packages (installed for this script and removed again at the end)
 EPHEMERAL=(
     libssl-dev
@@ -18,3 +22,5 @@ apt-get -y install "${EPHEMERAL[@]}"
 apt-get purge -y "${EPHEMERAL[@]}"
 
 . .gitlab-ci/container/cross_build.sh
+
+apt-get -y install "${DEPS[@]}"

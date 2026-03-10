@@ -726,7 +726,7 @@ debian-riscv64:
     BUILDTYPE: debug
     CROSS: riscv64
     GALLIUM_DRIVERS: "llvmpipe,zink"
-    VULKAN_DRIVERS: "swrast"
+    VULKAN_DRIVERS: "imagination,swrast"
     # See https://gitlab.freedesktop.org/mesa/mesa/-/issues/14123
     MESON_TEST_ARGS: "--no-suite mesa:llvmpipe"
 
