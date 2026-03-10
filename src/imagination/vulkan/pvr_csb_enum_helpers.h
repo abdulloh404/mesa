@@ -29,6 +29,7 @@
 
 #include "pvr_csb.h"
 #include "pvr_common.h"
+#include "vulkan/util/vk_internal_exts.h"
 #include "util/macros.h"
 
 static const char *
@@ -172,6 +173,12 @@ static inline enum ROGUE_TA_OBJTYPE
 pvr_ta_objtype(VkPrimitiveTopology topology)
 /* clang-format on */
 {
+   /* Test VK_PRIMITIVE_TOPOLOGY_META_RECT_LIST_MESA separately, as it's not
+    * part of the VkPrimitiveTopology enum.
+    */
+   if (topology == VK_PRIMITIVE_TOPOLOGY_META_RECT_LIST_MESA)
+      return ROGUE_TA_OBJTYPE_TRIANGLE;
+
    switch (topology) {
    case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:
       return ROGUE_TA_OBJTYPE_SPRITE_01UV;

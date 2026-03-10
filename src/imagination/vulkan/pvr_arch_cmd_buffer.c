@@ -8832,6 +8832,12 @@ static VkResult pvr_validate_draw_state(struct pvr_cmd_buffer *cmd_buffer)
 
 static uint32_t pvr_get_hw_primitive_topology(VkPrimitiveTopology topology)
 {
+   /* VK_PRIMITIVE_TOPOLOGY_META_RECT_LIST_MESA is not part of the enum, so
+    * handle it here outside of the switch
+    */
+   if (topology == VK_PRIMITIVE_TOPOLOGY_META_RECT_LIST_MESA)
+      return ROGUE_VDMCTRL_PRIMITIVE_TOPOLOGY_TRI_LIST;
+
    switch (topology) {
    case VK_PRIMITIVE_TOPOLOGY_POINT_LIST:
       return ROGUE_VDMCTRL_PRIMITIVE_TOPOLOGY_POINT_LIST;
