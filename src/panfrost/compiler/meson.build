@@ -4,6 +4,8 @@
 libpanfrost_compiler_files = files(
   'pan_compiler.c',
   'pan_compiler.h',
+  'pan_fast_link.c',
+  'pan_fast_link.h',
   'pan_nir_collect_varyings.c',
   'pan_nir_fuse_io_cvt.c',
   'pan_nir_lower_bool_to_bitsize.c',
