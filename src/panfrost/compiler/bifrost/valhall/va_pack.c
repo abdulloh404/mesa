@@ -1222,6 +1222,8 @@ bi_pack_valhall(bi_context *ctx, struct util_dynarray *emission)
       }
    }
 
+   ctx->info.code_size = emission->size - orig_size;
+
    /* Pad with zeroes, but keep empty programs empty so they may be omitted
     * altogether. Failing to do this would result in a program containing only
     * zeroes, which is invalid and will raise an encoding fault.

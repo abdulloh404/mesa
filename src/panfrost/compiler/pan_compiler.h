@@ -426,6 +426,7 @@ struct midgard_shader_info {
 struct pan_shader_info {
    mesa_shader_stage stage;
    unsigned work_reg_count;
+   unsigned code_size;
    unsigned tls_size;
    unsigned wls_size;
 

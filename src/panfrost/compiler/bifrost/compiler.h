@@ -1093,6 +1093,7 @@ struct bi_shader_info {
    struct pan_stats stats;
    unsigned tls_size;
    unsigned work_reg_count;
+   unsigned code_size;
    bool has_ld_gclk_instr;
 };
 

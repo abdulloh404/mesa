@@ -4712,6 +4712,7 @@ bi_compile_variant(nir_shader *nir,
    } else {
       info->preload = preload;
       info->work_reg_count = ctx->info.work_reg_count;
+      info->code_size = ctx->info.code_size;
 
       if (idvs == BI_IDVS_ALL) {
          /* Varying shader is only enabled if we can have any kind of varying
