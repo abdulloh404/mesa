@@ -8,6 +8,7 @@ test(
     files(
       'test-add-imm.cpp',
       'test-validate-fau.cpp',
+      'test-fast-link.cpp',
       'test-insert-flow.cpp',
       'test-lower-isel.cpp',
       'test-lower-constants.cpp',
@@ -17,7 +18,7 @@ test(
     ),
     cpp_args : [cpp_msvc_compat_args],
     gnu_symbol_visibility : 'hidden',
-    include_directories : [inc_include, inc_src, inc_valhall],
+    include_directories : [inc_include, inc_src, inc_valhall, inc_panfrost],
     dependencies: [idep_gtest, idep_nir, idep_bi_opcodes_h, idep_bi_builder_h, idep_valhall_enums_h],
     link_with : [libpanfrost_compiler],
   ),
