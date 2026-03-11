@@ -859,7 +859,8 @@ bifrost_postprocess_nir(nir_shader *nir,
       const bool emit_zs =
          nir->info.outputs_written & (BITFIELD_BIT(FRAG_RESULT_DEPTH) |
                                       BITFIELD_BIT(FRAG_RESULT_STENCIL));
-      const bool skip_atest = inputs->is_blit && !emit_zs;
+      const bool skip_atest =
+         inputs->skip_atest || (inputs->is_blit && !emit_zs);
       NIR_PASS(_, nir, pan_nir_lower_fs_outputs, skip_atest,
                inputs->fragcolor_nr_cbufs);
    } else if (nir->info.stage == MESA_SHADER_VERTEX) {
