@@ -31,7 +31,7 @@
 #include "util/ralloc.h"
 #include "util/u_debug.h"
 
-#if DETECT_OS_POSIX
+#if DETECT_OS_POSIX | DETECT_OS_POSIX_LITE
 #include <syslog.h>
 #include "util/u_process.h"
 #endif
