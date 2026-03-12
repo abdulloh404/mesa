@@ -1148,6 +1148,10 @@ guess_and_alloc_texture(struct st_context *st,
       st_QueryInternalFormat(st->ctx, 0, stImage->InternalFormat, GL_SAMPLES, samples);
       nr_samples = samples[0];
    }
+
+   if (stObj->IsProtected)
+      bindings |= PIPE_BIND_PROTECTED;
+
    stObj->pt = st_texture_create(st,
                                  target,
                                  fmt,
@@ -1241,6 +1245,9 @@ st_AllocTextureImageBuffer(struct gl_context *ctx,
       GLuint bindings = default_bindings(st, format);
       unsigned ptWidth, ptHeight;
       uint16_t ptDepth, ptLayers;
+
+      if (stObj->IsProtected)
+         bindings |= PIPE_BIND_PROTECTED;
 
       st_gl_texture_dims_to_pipe_dims(stObj->Target,
                                       width, height, depth,
