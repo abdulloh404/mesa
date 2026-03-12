@@ -31,6 +31,7 @@
 #include "panvk_image_view.h"
 #include "panvk_instance.h"
 #include "panvk_instr.h"
+#include "panvk_linked_shader_cache.h"
 #include "panvk_priv_bo.h"
 #include "panvk_query_pool.h"
 #include "panvk_shader.h"
@@ -39,6 +40,7 @@
 #include "pan_desc.h"
 #include "pan_earlyzs.h"
 #include "pan_encoder.h"
+#include "pan_fast_link.h"
 #include "pan_format.h"
 #include "pan_jc.h"
 #include "pan_props.h"
@@ -1859,6 +1861,137 @@ prepare_vs(struct panvk_cmd_buffer *cmdbuf,
    }
 }
 
+/* Returns the linked-shader cache entry for the clip-distance prolog + this
+ * draw's main FS, or a standalone prolog entry when fs is NULL. Returns NULL
+ * when no prolog is needed, or on failure, in which case the command buffer
+ * error is set and the caller falls back to the unprologued main FS.
+ */
+static struct panvk_linked_shader_entry *
+link_fs_prolog(struct panvk_cmd_buffer *cmdbuf,
+               const struct panvk_shader_variant *fs)
+{
+   const struct panvk_shader_variant *vs =
+      panvk_shader_hw_variant(cmdbuf->state.gfx.vs.shader);
+
+   if (!vs || vs->info.vs.clip_distance_array_size == 0)
+      return NULL;
+
+   /* The cache key only holds the clip distance count, which is enough
+    * because clip distances always pack first in the varying buffer. */
+   ASSERTED const struct pan_varying_slot *clip_slot =
+      pan_varying_layout_find_slot(&vs->info.varyings.formats,
+                                   VARYING_SLOT_CLIP_DIST0);
+   assert(clip_slot && clip_slot->offset == 0);
+
+   struct panvk_device *dev = to_panvk_device(cmdbuf->vk.base.device);
+   struct panvk_linked_shader_key key = {
+      .main_binary = fs ? fs->bin_ptr : NULL,
+      .fs_prolog = {
+         .clip_distance_array_size = vs->info.vs.clip_distance_array_size,
+      },
+   };
+
+   struct panvk_linked_shader_entry *entry =
+      panvk_linked_shader_cache_lookup(&dev->linked_shader_cache, &key);
+   if (entry)
+      return entry;
+
+   struct panvk_physical_device *phys_dev =
+      to_panvk_physical_device(dev->vk.physical);
+   unsigned gpu_id = phys_dev->kmod.dev->props.gpu_id;
+   const nir_shader_compiler_options *nir_options =
+      pan_get_nir_shader_compiler_options(PAN_ARCH, MESA_SHADER_FRAGMENT,
+                                          false);
+
+   nir_shader *prolog_nir =
+      pan_nir_build_fs_prolog(&key.fs_prolog, nir_options);
+
+   struct pan_compile_inputs prolog_inputs = {
+      .gpu_id = gpu_id,
+      .gpu_variant = phys_dev->kmod.dev->props.gpu_variant,
+      /* When linked, the main FS emits the ATEST. A standalone prolog needs
+       * its own to commit the coverage result. */
+      .skip_atest = fs != NULL,
+      /* Must match the VS layout so LD_VAR_BUF offsets align after linking. */
+      .varying_layout = &vs->info.varyings.formats,
+   };
+
+   struct util_dynarray prolog_binary = UTIL_DYNARRAY_INIT;
+   struct pan_shader_info prolog_info = {0};
+
+   panvk_per_arch(compiler_lock)();
+   pan_postprocess_nir(prolog_nir, &prolog_inputs, &prolog_info);
+   pan_shader_compile(prolog_nir, &prolog_inputs, &prolog_binary, &prolog_info);
+   panvk_per_arch(compiler_unlock)();
+
+   struct pan_shader_part prolog_part = {
+      .binary = util_dynarray_element(&prolog_binary, uint8_t, 0),
+      .size = util_dynarray_num_elements(&prolog_binary, uint8_t),
+      .code_size = prolog_info.code_size,
+      .work_reg_count = prolog_info.work_reg_count,
+      .preload = prolog_info.preload,
+   };
+
+   struct pan_linked_shader linked = {0};
+   bool ok;
+
+   if (fs) {
+      struct pan_shader_part main_part = {
+         .binary = fs->bin_ptr,
+         .size = fs->bin_size,
+         .code_size = fs->info.code_size,
+         .work_reg_count = fs->info.work_reg_count,
+         .preload = fs->info.preload,
+      };
+      ok = pan_fast_link(&linked, &prolog_part, &main_part, NULL);
+   } else {
+      ok = pan_fast_link(&linked, NULL, &prolog_part, NULL);
+   }
+
+   ralloc_free(prolog_nir);
+   util_dynarray_fini(&prolog_binary);
+
+   if (!ok) {
+      vk_command_buffer_set_error(&cmdbuf->vk, VK_ERROR_OUT_OF_HOST_MEMORY);
+      return NULL;
+   }
+
+   struct panvk_priv_mem code_mem = panvk_pool_upload_aligned(
+      &dev->mempools.exec, linked.binary, linked.size, 128);
+   if (!panvk_priv_mem_check_alloc(code_mem)) {
+      pan_fast_link_cleanup(&linked);
+      vk_command_buffer_set_error(&cmdbuf->vk, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      return NULL;
+   }
+
+   struct panvk_priv_mem spd =
+      panvk_pool_alloc_desc(&dev->mempools.rw, SHADER_PROGRAM);
+   if (!panvk_priv_mem_check_alloc(spd)) {
+      panvk_pool_free_mem(&code_mem);
+      pan_fast_link_cleanup(&linked);
+      vk_command_buffer_set_error(&cmdbuf->vk, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+      return NULL;
+   }
+
+   const struct pan_shader_info *main_info = fs ? &fs->info : &prolog_info;
+
+   panvk_priv_mem_write_desc(spd, 0, SHADER_PROGRAM, cfg) {
+      panvk_per_arch(prepare_fs_spd)(main_info,
+                                     panvk_priv_mem_dev_addr(code_mem),
+                                     linked.work_reg_count, linked.preload,
+                                     &cfg);
+   }
+
+   entry = panvk_linked_shader_cache_insert(&dev->linked_shader_cache, &key,
+                                            code_mem, spd);
+   pan_fast_link_cleanup(&linked);
+
+   if (!entry)
+      vk_command_buffer_set_error(&cmdbuf->vk, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   return entry;
+}
+
 static void
 prepare_fs(struct panvk_cmd_buffer *cmdbuf,
            const struct panvk_shader_variant *fs)
@@ -1871,9 +2004,22 @@ prepare_fs(struct panvk_cmd_buffer *cmdbuf,
       if (fs_desc_dirty(cmdbuf))
          cs_move64_to(b, cs_sr_reg64(b, IDVS, FRAGMENT_SRT),
                       fs ? fs_desc_state->res_table : 0);
-      if (fs_user_dirty(cmdbuf))
-         cs_move64_to(b, cs_sr_reg64(b, IDVS, FRAGMENT_SPD),
-                      fs ? panvk_priv_mem_dev_addr(fs->spd) : 0);
+      if (fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, VS)) {
+         const struct vk_rasterization_state *rs =
+            &cmdbuf->vk.dynamic_graphics_state.rs;
+         struct panvk_linked_shader_entry *linked = NULL;
+         uint64_t fs_spd = 0;
+
+         if (fs || !rs->rasterizer_discard_enable)
+            linked = link_fs_prolog(cmdbuf, fs);
+
+         if (linked)
+            fs_spd = panvk_priv_mem_dev_addr(linked->spd);
+         else if (fs)
+            fs_spd = panvk_priv_mem_dev_addr(fs->spd);
+
+         cs_move64_to(b, cs_sr_reg64(b, IDVS, FRAGMENT_SPD), fs_spd);
+      }
    }
 }
 
@@ -2135,11 +2281,21 @@ build_dcd_flags(struct panvk_cmd_buffer *cmdbuf,
    uint8_t rt_mask = cmdbuf->state.gfx.render.bound_attachments &
                      MESA_VK_RP_ATTACHMENT_ANY_COLOR_BITS;
 
+   /* The clip distance FS prolog uses nir_demote_if (DISCARD_B32) to clip
+    * fragments. This modifies coverage and must be accounted for in the
+    * hardware descriptor even though the main FS itself doesn't discard.
+    */
+   const struct panvk_shader_variant *vs =
+      panvk_shader_hw_variant(cmdbuf->state.gfx.vs.shader);
+   bool has_fs_prolog = vs && vs->info.vs.clip_distance_array_size > 0 &&
+                           !rs->rasterizer_discard_enable;
+
    if (fs) {
       out->rt_written = color_attachment_written_mask(fs, &dyns->cal);
       out->rt_read = color_attachment_read_mask(fs, &dyns->ial, rt_mask);
       shader_modifies_coverage = fs->info.fs.writes_coverage ||
-                                 fs->info.fs.can_discard || alpha_to_coverage;
+                                 fs->info.fs.can_discard || has_fs_prolog ||
+                                 alpha_to_coverage;
    }
 
    bool msaa = dyns->ms.rasterization_samples > 1;
@@ -2177,7 +2333,8 @@ build_dcd_flags(struct panvk_cmd_buffer *cmdbuf,
          cfg.allow_forward_pixel_to_kill =
             fs->info.fs.can_fpk && !(rt_mask & ~out->rt_written) &&
             !(out->rt_read & out->rt_written) && !alpha_to_coverage &&
-            !cmdbuf->state.gfx.cb.info.any_dest_read && !roa_color;
+            !cmdbuf->state.gfx.cb.info.any_dest_read && !roa_color &&
+            !has_fs_prolog;
 
          cfg.allow_forward_pixel_to_be_killed = !fs->info.writes_global;
 
@@ -2197,6 +2354,13 @@ build_dcd_flags(struct panvk_cmd_buffer *cmdbuf,
             pan_earlyzs_get(fs->fs.earlyzs_lut, writes_zs || oq,
                             alpha_to_coverage, zs_always_passes, zs_read);
 
+         /* The clip prolog's discard modifies coverage late. If we're
+          * writing Z/S or using OQ, force late Z/S update so the
+          * coverage change is visible to the depth/stencil write.
+          */
+         if (has_fs_prolog && (writes_zs || oq))
+            out->earlyzs.update = MALI_PIXEL_KILL_FORCE_LATE;
+
          cfg.pixel_kill_operation = (enum mali_pixel_kill)out->earlyzs.kill;
          cfg.zs_update_operation = (enum mali_pixel_kill)out->earlyzs.update;
 
@@ -2210,6 +2374,16 @@ build_dcd_flags(struct panvk_cmd_buffer *cmdbuf,
                                    (dyns->ms.rasterization_samples > 1);
 
          cfg.shader_modifies_coverage = shader_modifies_coverage;
+      } else if (has_fs_prolog) {
+         /* No main FS, but the clip prolog runs and demotes fragments,
+          * so Z/S updates must wait for the shader coverage result. */
+         cfg.allow_forward_pixel_to_kill = false;
+         cfg.allow_forward_pixel_to_be_killed = true;
+         out->earlyzs.kill = MALI_PIXEL_KILL_FORCE_EARLY;
+         out->earlyzs.update = MALI_PIXEL_KILL_FORCE_LATE;
+         cfg.pixel_kill_operation = (enum mali_pixel_kill)out->earlyzs.kill;
+         cfg.zs_update_operation = (enum mali_pixel_kill)out->earlyzs.update;
+         cfg.shader_modifies_coverage = true;
       } else {
          cfg.allow_forward_pixel_to_kill = true;
          cfg.allow_forward_pixel_to_be_killed = true;
@@ -2313,6 +2487,17 @@ build_dcd_flags(struct panvk_cmd_buffer *cmdbuf,
             &cmdbuf->vk.dynamic_graphics_state.ds;
          cfg.z_write_or_stencil =
             writes_z || (has_stencil_att(cmdbuf) && ds->stencil.test_enable);
+      } else if (has_fs_prolog) {
+         cfg.hsr_can_cull = false;
+         cfg.hsr_can_be_culled = false;
+         cfg.z_write_or_stencil =
+            writes_z || (has_stencil_att(cmdbuf) &&
+                         dyns->ds.stencil.test_enable);
+         /* The prolog reads the clip distance varyings before demoting */
+         cfg.enable_varying_shading_in_pre_pass = true;
+         cfg.hsr_update_operation = MALI_HSR_UPDATE_LATE;
+         cfg.hsr_prepass_kill_operation =
+            MALI_HSR_PREPASS_KILL_FOLLOW_HSR_UPDATE;
       } else {
          cfg.hsr_can_cull = false;
          cfg.hsr_can_be_culled = false;
@@ -2346,7 +2531,9 @@ prepare_dcd(struct panvk_cmd_buffer *cmdbuf,
                  dyn_gfx_state_dirty(cmdbuf, DS_STENCIL_WRITE_MASK) ||
                  dyn_gfx_state_dirty(cmdbuf, CB_BLEND_ENABLES) ||
                  dyn_gfx_state_dirty(cmdbuf, CB_BLEND_EQUATIONS) ||
-                 dyn_gfx_state_dirty(cmdbuf, CB_WRITE_MASKS);
+                 dyn_gfx_state_dirty(cmdbuf, CB_WRITE_MASKS) ||
+                 /* The HSR fields depend on the VS clip distance config */
+                 gfx_state_dirty(cmdbuf, VS);
 #endif
    bool dcd0_dirty =
       dyn_gfx_state_dirty(cmdbuf, RS_RASTERIZER_DISCARD_ENABLE) ||
@@ -2377,7 +2564,9 @@ prepare_dcd(struct panvk_cmd_buffer *cmdbuf,
       dyn_gfx_state_dirty(cmdbuf, INPUT_ATTACHMENT_MAP) ||
       fs_user_dirty(cmdbuf) || gfx_state_dirty(cmdbuf, RENDER_STATE) ||
       gfx_state_dirty(cmdbuf, IDVS) ||
-      gfx_state_dirty(cmdbuf, OQ) || dcd2_dirty;
+      gfx_state_dirty(cmdbuf, OQ) ||
+      /* has_fs_prolog depends on the VS clip distance config */
+      gfx_state_dirty(cmdbuf, VS) || dcd2_dirty;
    bool dcd1_dirty = dyn_gfx_state_dirty(cmdbuf, MS_RASTERIZATION_SAMPLES) ||
                      dyn_gfx_state_dirty(cmdbuf, MS_SAMPLE_MASK) ||
                      /* line mode needs primitive topology */
@@ -2446,6 +2635,10 @@ set_tiler_idvs_flags(struct cs_builder *b, struct panvk_cmd_buffer *cmdbuf,
    bool extended_fifo = writes_point_size || vs->info.vs.needs_extended_fifo;
    bool writes_prim_id = vs->info.outputs_written & VARYING_BIT_PRIMITIVE_ID;
    bool fs_reads_prim_id = fs ? fs->info.fs.reads_primitive_id : false;
+   /* The clip prolog reads the clip distance varyings even without a main FS */
+   bool needs_varyings =
+      fs != NULL || (vs->info.vs.clip_distance_array_size > 0 &&
+                     !rs->rasterizer_discard_enable);
 
    bool dirty = gfx_state_dirty(cmdbuf, VS) || fs_user_dirty(cmdbuf) ||
                 gfx_state_dirty(cmdbuf, IDVS) ||
@@ -2473,7 +2666,7 @@ set_tiler_idvs_flags(struct cs_builder *b, struct panvk_cmd_buffer *cmdbuf,
          cfg.low_depth_cull = cfg.high_depth_cull =
             vk_rasterization_state_depth_clip_enable(rs);
 
-         cfg.secondary_shader = vs->info.vs.secondary_enable && fs != NULL;
+         cfg.secondary_shader = vs->info.vs.secondary_enable && needs_varyings;
          cfg.primitive_restart = cmdbuf->state.gfx.idvs.restart;
 #if PAN_ARCH < 14
          cfg.view_mask = cmdbuf->state.gfx.render.view_mask;
