@@ -273,4 +273,6 @@ bool pan_nir_resize_varying_io(nir_shader *nir,
 bool pan_nir_fuse_io_cvt(nir_shader *nir, uint64_t gpu_id,
                          const struct pan_varying_layout *layout);
 
+nir_def *pan_nir_get_pos_w(nir_builder *b, nir_shader *shader);
+
 #endif /* __PAN_NIR_H__ */
