@@ -42,6 +42,31 @@ pan_unpack_blend_equation(unsigned mode)
    return blend;
 }
 
+struct pan_blend_advanced {
+   enum pipe_advanced_blend_mode op     : 8;
+   enum pipe_blend_overlap_mode overlap : 2;
+   unsigned src_premultiplied           : 1;
+   unsigned dst_premultiplied           : 1;
+   unsigned clamp_results               : 1;
+   unsigned pad                         : 19;
+};
+
+static inline unsigned
+pan_pack_blend_advanced(const struct pan_blend_advanced *adv)
+{
+   unsigned mode;
+   typed_memcpy(&mode, adv, 1);
+   return mode;
+}
+
+static inline struct pan_blend_advanced
+pan_unpack_blend_advanced(unsigned mode)
+{
+   struct pan_blend_advanced blend;
+   typed_memcpy(&blend, &mode, 1);
+   return blend;
+}
+
 struct pan_blend_rt_state {
    /* RT format */
    enum pipe_format format;
@@ -50,6 +75,7 @@ struct pan_blend_rt_state {
    unsigned nr_samples;
 
    unsigned color_mask;
+   unsigned advanced_blend;
    unsigned mode;
 };
 
@@ -70,8 +96,11 @@ struct pan_blend_shader_key {
    uint32_t logicop_func   : 4;
    uint32_t nr_samples     : 5;
    uint32_t alpha_to_one   : 1;
-   uint32_t padding        : 17;
+   uint32_t color_mask     : 4;
+   uint32_t padding        : 12;
+   uint32_t advanced_blend : 1;
    struct pan_blend_equation equation;
+   struct pan_blend_advanced adv;
 };
 
 bool pan_blend_reads_dest(const struct pan_blend_equation eq,

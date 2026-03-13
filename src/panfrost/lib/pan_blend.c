@@ -727,6 +727,15 @@ get_equation_str(const struct pan_blend_rt_state *rt_state, char *str,
    };
    int ret;
 
+   if (rt_state->advanced_blend) {
+      const struct pan_blend_advanced adv =
+         pan_unpack_blend_advanced(rt_state->mode);
+      ret =
+         snprintf(str, len, "advanced(op=%d,overlap=%d)", adv.op, adv.overlap);
+      assert(ret > 0);
+      return;
+   }
+
    const struct pan_blend_equation equation =
       pan_unpack_blend_equation(rt_state->mode);
 
@@ -895,6 +904,21 @@ GENX(pan_blend_create_shader)(const struct pan_blend_state *state,
    nir_def *color = src0;
    if (state->logicop_enable) {
       color = nir_color_logicop(b, src0, dest, state->logicop_func, format);
+   } else if (rt_state->advanced_blend) {
+      const struct pan_blend_advanced adv =
+         pan_unpack_blend_advanced(rt_state->mode);
+
+      if (adv.op != PIPE_ADVANCED_BLEND_NONE) {
+         const nir_lower_blend_rt nir_rt = {
+            .format = format,
+            .colormask = rt_state->color_mask,
+            .blend_mode = adv.op,
+            .overlap = adv.overlap,
+            .dst_premultiplied = adv.dst_premultiplied,
+            .src_premultiplied = adv.src_premultiplied,
+         };
+         color = nir_color_blend_advanced(b, src0, dest, &nir_rt);
+      }
    } else {
       const struct pan_blend_equation equation =
          pan_unpack_blend_equation(rt_state->mode);

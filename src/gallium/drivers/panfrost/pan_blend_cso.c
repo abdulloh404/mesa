@@ -63,6 +63,7 @@ GENX(pan_blend_get_shader_locked)(struct pan_blend_shader_cache *cache,
                                   nir_alu_type src0_type,
                                   nir_alu_type src1_type, unsigned rt)
 {
+   assert(!state->rts[rt].advanced_blend);
    const struct pan_blend_equation equation =
       pan_unpack_blend_equation(state->rts[rt].mode);
    struct pan_blend_shader_key key = {
@@ -74,6 +75,7 @@ GENX(pan_blend_get_shader_locked)(struct pan_blend_shader_cache *cache,
       .logicop_func = state->logicop_func,
       .nr_samples = state->rts[rt].nr_samples,
       .equation = equation,
+      .color_mask = state->rts[rt].color_mask,
       .alpha_to_one = state->alpha_to_one,
    };
    /* Blend shaders should only be used for blending on Bifrost onwards */
