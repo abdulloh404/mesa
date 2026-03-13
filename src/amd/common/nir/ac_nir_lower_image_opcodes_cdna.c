@@ -325,7 +325,8 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
             desc = intr->src[0].ssa;
          else
             desc = nir_image_descriptor_amd(b, num_desc_components,
-                                            32, intr->src[0].ssa);
+                                            32, intr->src[0].ssa,
+                                            .access = access & ACCESS_NON_UNIFORM);
          break;
 
       case nir_intrinsic_image_deref_load:
@@ -343,7 +344,8 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
             desc = intr->src[0].ssa;
          else
             desc = nir_image_deref_descriptor_amd(b, num_desc_components,
-                                                  32, intr->src[0].ssa);
+                                                  32, intr->src[0].ssa,
+                                                  .access = access & ACCESS_NON_UNIFORM);
          break;
 
       case nir_intrinsic_bindless_image_load:
@@ -360,7 +362,8 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
             desc = intr->src[0].ssa;
          else
             desc = nir_bindless_image_descriptor_amd(b, num_desc_components,
-                                                     32, intr->src[0].ssa);
+                                                     32, intr->src[0].ssa,
+                                                     .access = access & ACCESS_NON_UNIFORM);
          break;
 
       /* These don't need any lowering. */
@@ -430,6 +433,7 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
                new_tex->is_array = tex->is_array;
                new_tex->texture_index = tex->texture_index;
                new_tex->sampler_index = tex->sampler_index;
+               new_tex->texture_non_uniform = tex->texture_non_uniform;
                new_tex->can_speculate = tex->can_speculate;
                new_tex->dest_type = nir_type_int32;
                new_tex->src[0].src = nir_src_for_ssa(tex->src[i].src.ssa);
@@ -450,6 +454,7 @@ static bool lower_image_opcodes(nir_builder *b, nir_instr *instr, void *data)
                new_tex->is_array = tex->is_array;
                new_tex->texture_index = tex->texture_index;
                new_tex->sampler_index = tex->sampler_index;
+               new_tex->sampler_non_uniform = tex->sampler_non_uniform;
                new_tex->can_speculate = tex->can_speculate;
                new_tex->dest_type = nir_type_int32;
                new_tex->src[0].src = nir_src_for_ssa(tex->src[i].src.ssa);
