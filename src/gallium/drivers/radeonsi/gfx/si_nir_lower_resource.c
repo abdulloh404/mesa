@@ -60,8 +60,8 @@ static nir_def *clamp_index(nir_builder *b, nir_def *index, unsigned max)
    }
 }
 
-static nir_def *load_ubo_desc(nir_builder *b, nir_def *index,
-                                  struct lower_resource_state *s)
+static nir_def *load_ubo_desc(nir_builder *b, nir_def *index, struct lower_resource_state *s,
+                              enum gl_access_qualifier access)
 {
    struct si_shader_selector *sel = s->shader->selector;
 
@@ -77,11 +77,11 @@ static nir_def *load_ubo_desc(nir_builder *b, nir_def *index,
    index = nir_iadd_imm(b, index, SI_NUM_SHADER_BUFFERS);
 
    nir_def *offset = nir_ishl_imm(b, index, 4);
-   return ac_nir_load_smem(b, 4, addr, offset, 16, ACCESS_CAN_SPECULATE);
+   return ac_nir_load_smem(b, 4, addr, offset, 16, access | ACCESS_CAN_SPECULATE);
 }
 
-static nir_def *load_ssbo_desc(nir_builder *b, nir_src *index,
-                                   struct lower_resource_state *s)
+static nir_def *load_ssbo_desc(nir_builder *b, nir_src *index, struct lower_resource_state *s,
+                               enum gl_access_qualifier access)
 {
    /* Fast path if the shader buffer is in user SGPRs. */
    if (nir_src_is_const(*index)) {
@@ -96,7 +96,7 @@ static nir_def *load_ssbo_desc(nir_builder *b, nir_src *index,
    slot = nir_isub_imm(b, SI_NUM_SHADER_BUFFERS - 1, slot);
 
    nir_def *offset = nir_ishl_imm(b, slot, 4);
-   return ac_nir_load_smem(b, 4, addr, offset, 16, ACCESS_CAN_SPECULATE);
+   return ac_nir_load_smem(b, 4, addr, offset, 16, access | ACCESS_CAN_SPECULATE);
 }
 
 static nir_def *fixup_image_desc(nir_builder *b, nir_def *rsrc, bool uses_store,
@@ -139,8 +139,9 @@ static nir_def *fixup_image_desc(nir_builder *b, nir_def *rsrc, bool uses_store,
  * adjust "index" to point to FMASK.
  */
 static nir_def *load_image_desc(nir_builder *b, nir_def *list, nir_def *index,
-                                    enum ac_descriptor_type desc_type, bool uses_store,
-                                    bool bindless, struct lower_resource_state *s)
+                                enum ac_descriptor_type desc_type, bool uses_store,
+                                bool bindless, struct lower_resource_state *s,
+                                enum gl_access_qualifier access)
 {
    /* index is in uvec8 unit, convert to offset in bytes */
    nir_def *offset = nir_ishl_imm(b, index, 5);
@@ -154,7 +155,7 @@ static nir_def *load_image_desc(nir_builder *b, nir_def *list, nir_def *index,
    }
 
    nir_def *rsrc = ac_nir_load_smem(b, num_channels, list, offset, 16,
-                                    bindless ? 0 : ACCESS_CAN_SPECULATE);
+                                    access | (bindless ? 0 : ACCESS_CAN_SPECULATE));
 
    if (desc_type == AC_DESC_IMAGE)
       rsrc = fixup_image_desc(b, rsrc, uses_store, s);
@@ -216,8 +217,9 @@ static nir_def *deref_to_index(nir_builder *b,
 }
 
 static nir_def *load_deref_image_desc(nir_builder *b, nir_deref_instr *deref,
-                                          enum ac_descriptor_type desc_type, bool is_load,
-                                          struct lower_resource_state *s)
+                                      enum ac_descriptor_type desc_type, bool is_load,
+                                      struct lower_resource_state *s,
+                                      enum gl_access_qualifier access)
 {
    unsigned const_index;
    nir_def *dynamic_index;
@@ -241,15 +243,16 @@ static nir_def *load_deref_image_desc(nir_builder *b, nir_deref_instr *deref,
 
       nir_def *list = si_nir_load_addr32_arg(s->shader->selector->screen, s->args,
                                              b, s->args->samplers_and_images);
-      desc = load_image_desc(b, list, index, desc_type, !is_load, false, s);
+      desc = load_image_desc(b, list, index, desc_type, !is_load, false, s, access);
    }
 
    return desc;
 }
 
 static nir_def *load_bindless_image_desc(nir_builder *b, nir_def *index,
-                                             enum ac_descriptor_type desc_type, bool is_load,
-                                             struct lower_resource_state *s)
+                                         enum ac_descriptor_type desc_type, bool is_load,
+                                         struct lower_resource_state *s,
+                                         enum gl_access_qualifier access)
 {
    /* Bindless image descriptors use 16-dword slots. */
    index = nir_ishl_imm(b, index, 1);
@@ -260,7 +263,7 @@ static nir_def *load_bindless_image_desc(nir_builder *b, nir_def *index,
 
    nir_def *list = si_nir_load_addr32_arg(s->shader->selector->screen, s->args,
                                           b, s->args->bindless_samplers_and_images);
-   return load_image_desc(b, list, index, desc_type, !is_load, true, s);
+   return load_image_desc(b, list, index, desc_type, !is_load, true, s, access);
 }
 
 static bool lower_resource_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
@@ -274,7 +277,7 @@ static bool lower_resource_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin
       if (intrin->src[0].ssa->num_components == 4 && intrin->src[0].ssa->bit_size == 32)
          return false;
 
-      nir_def *desc = load_ubo_desc(b, intrin->src[0].ssa, s);
+      nir_def *desc = load_ubo_desc(b, intrin->src[0].ssa, s, nir_intrinsic_access(intrin));
       nir_src_rewrite(&intrin->src[0], desc);
       break;
    }
@@ -287,7 +290,7 @@ static bool lower_resource_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin
       if (intrin->src[0].ssa->num_components == 4 && intrin->src[0].ssa->bit_size == 32)
          return false;
 
-      nir_def *desc = load_ssbo_desc(b, &intrin->src[0], s);
+      nir_def *desc = load_ssbo_desc(b, &intrin->src[0], s, nir_intrinsic_access(intrin));
       nir_src_rewrite(&intrin->src[0], desc);
       break;
    }
@@ -298,13 +301,13 @@ static bool lower_resource_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin
       if (intrin->src[1].ssa->num_components == 4 && intrin->src[1].ssa->bit_size == 32)
          return false;
 
-      nir_def *desc = load_ssbo_desc(b, &intrin->src[1], s);
+      nir_def *desc = load_ssbo_desc(b, &intrin->src[1], s, nir_intrinsic_access(intrin));
       nir_src_rewrite(&intrin->src[1], desc);
       break;
    }
    case nir_intrinsic_load_ssbo_address: {
       assert(nir_src_as_uint(intrin->src[1]) == 0);
-      nir_def *desc = load_ssbo_desc(b, &intrin->src[0], s);
+      nir_def *desc = load_ssbo_desc(b, &intrin->src[0], s, nir_intrinsic_access(intrin));
       nir_def *lo = nir_channel(b, desc, 0);
       nir_def *hi = nir_i2i32(b, nir_u2u16(b, nir_channel(b, desc, 1)));
       nir_def_rewrite_uses(&intrin->def, nir_pack_64_2x32_split(b, lo, hi));
@@ -313,7 +316,8 @@ static bool lower_resource_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin
    }
    case nir_intrinsic_ssbo_descriptor_amd: {
       assert(!(nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM));
-      nir_def_replace(&intrin->def, load_ssbo_desc(b, &intrin->src[0], s));
+      nir_def_replace(&intrin->def, load_ssbo_desc(b, &intrin->src[0], s,
+                                                   nir_intrinsic_access(intrin)));
       break;
    }
    case nir_intrinsic_image_deref_load:
@@ -341,7 +345,8 @@ static bool lower_resource_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin
          intrin->intrinsic == nir_intrinsic_image_deref_fragment_mask_load_amd ||
          intrin->intrinsic == nir_intrinsic_image_deref_descriptor_amd;
 
-      nir_def *desc = load_deref_image_desc(b, deref, desc_type, is_load, s);
+      nir_def *desc = load_deref_image_desc(b, deref, desc_type, is_load, s,
+                                            nir_intrinsic_access(intrin));
 
       if (intrin->intrinsic == nir_intrinsic_image_deref_descriptor_amd) {
          nir_def_replace(&intrin->def, desc);
@@ -381,7 +386,8 @@ static bool lower_resource_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin
          intrin->intrinsic == nir_intrinsic_bindless_image_descriptor_amd;
 
       nir_def *index = intrin->src[0].ssa;
-      nir_def *desc = load_bindless_image_desc(b, index, desc_type, is_load, s);
+      nir_def *desc = load_bindless_image_desc(b, index, desc_type, is_load, s,
+                                               nir_intrinsic_access(intrin));
 
       if (intrin->intrinsic == nir_intrinsic_bindless_image_descriptor_amd) {
          nir_def_replace(&intrin->def, desc);
@@ -398,7 +404,8 @@ static bool lower_resource_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin
 }
 
 static nir_def *load_sampler_desc(nir_builder *b, nir_def *list, nir_def *index,
-                                  enum ac_descriptor_type desc_type, bool bindless)
+                                  enum ac_descriptor_type desc_type, bool bindless,
+                                  enum gl_access_qualifier access)
 {
    /* index is in 16 dword unit, convert to offset in bytes */
    nir_def *offset = nir_ishl_imm(b, index, 6);
@@ -429,13 +436,13 @@ static nir_def *load_sampler_desc(nir_builder *b, nir_def *list, nir_def *index,
    }
 
    return ac_nir_load_smem(b, num_channels, list, offset, 16,
-                           bindless ? 0 : ACCESS_CAN_SPECULATE);
+                           access | (bindless ? 0 : ACCESS_CAN_SPECULATE));
 }
 
 static nir_def *load_deref_sampler_desc(nir_builder *b, nir_deref_instr *deref,
-                                            enum ac_descriptor_type desc_type,
-                                            struct lower_resource_state *s,
-                                            bool return_descriptor)
+                                        enum ac_descriptor_type desc_type,
+                                        struct lower_resource_state *s,
+                                        bool return_descriptor, enum gl_access_qualifier access)
 {
    unsigned max_slots = BITSET_LAST_BIT(b->shader->info.textures_used);
    nir_def *index = deref_to_index(b, deref, max_slots, NULL, NULL);
@@ -445,7 +452,7 @@ static nir_def *load_deref_sampler_desc(nir_builder *b, nir_deref_instr *deref,
    if (return_descriptor) {
       nir_def *list = si_nir_load_addr32_arg(s->shader->selector->screen, s->args,
                                              b, s->args->samplers_and_images);
-      return load_sampler_desc(b, list, index, desc_type, false);
+      return load_sampler_desc(b, list, index, desc_type, false, access);
    }
 
    /* Just use index here and let nir-to-llvm backend to translate to actual
@@ -456,30 +463,31 @@ static nir_def *load_deref_sampler_desc(nir_builder *b, nir_deref_instr *deref,
 }
 
 static nir_def *load_bindless_sampler_desc(nir_builder *b, nir_def *index,
-                                               enum ac_descriptor_type desc_type,
-                                               struct lower_resource_state *s)
+                                           enum ac_descriptor_type desc_type,
+                                           struct lower_resource_state *s,
+                                           enum gl_access_qualifier access)
 {
    nir_def *list = si_nir_load_addr32_arg(s->shader->selector->screen, s->args,
                                           b, s->args->bindless_samplers_and_images);
 
-   return load_sampler_desc(b, list, index, desc_type, true);
+   return load_sampler_desc(b, list, index, desc_type, true, access);
 }
 
 static nir_def *load_tex_descriptor(nir_builder *b, nir_deref_instr *texture_deref,
                                     nir_def *texture_handle, enum ac_descriptor_type desc_type,
                                     struct lower_resource_state *s, bool return_descriptor,
-                                    unsigned backend_flags)
+                                    unsigned backend_flags, enum gl_access_qualifier access)
 {
    if (backend_flags & AC_NIR_TEX_BACKEND_FLAG_IS_IMAGE) {
       if (texture_deref)
-         return load_deref_image_desc(b, texture_deref, desc_type, true, s);
+         return load_deref_image_desc(b, texture_deref, desc_type, true, s, access);
       else
-         return load_bindless_image_desc(b, texture_handle, desc_type, true, s);
+         return load_bindless_image_desc(b, texture_handle, desc_type, true, s, access);
    } else {
       if (texture_deref)
-         return load_deref_sampler_desc(b, texture_deref, desc_type, s, return_descriptor);
+         return load_deref_sampler_desc(b, texture_deref, desc_type, s, return_descriptor, access);
       else
-         return load_bindless_sampler_desc(b, texture_handle, desc_type, s);
+         return load_bindless_sampler_desc(b, texture_handle, desc_type, s, access);
    }
 }
 
@@ -545,9 +553,15 @@ static bool lower_resource_tex(nir_builder *b, nir_tex_instr *tex,
    else
       desc_type = tex->sampler_dim == GLSL_SAMPLER_DIM_BUF ? AC_DESC_BUFFER : AC_DESC_IMAGE;
 
+   bool is_query = tex->op == nir_texop_txs ||
+                   tex->op == nir_texop_query_levels ||
+                   tex->op == nir_texop_texture_samples ||
+                   tex->op == nir_texop_descriptor_amd ||
+                   tex->op == nir_texop_sampler_descriptor_amd;
+
    if (tex->op == nir_texop_descriptor_amd) {
       nir_def *image = load_tex_descriptor(b, texture_deref, texture_handle, desc_type, s, true,
-                                           tex->backend_flags);
+                                           tex->backend_flags, tex->texture_non_uniform);
       nir_def_replace(&tex->def, image);
       return true;
    }
@@ -555,17 +569,19 @@ static bool lower_resource_tex(nir_builder *b, nir_tex_instr *tex,
    if (tex->op == nir_texop_sampler_descriptor_amd) {
       assert(has_sampler);
       nir_def *sampler = load_tex_descriptor(b, sampler_deref, sampler_handle, AC_DESC_SAMPLER, s,
-                                             true, tex->backend_flags);
+                                             true, tex->backend_flags, tex->sampler_non_uniform);
       nir_def_replace(&tex->def, sampler);
       return true;
    }
 
    nir_def *image = load_tex_descriptor(b, texture_deref, texture_handle, desc_type, s,
-                                        !tex->texture_non_uniform, tex->backend_flags);
+                                        is_query || !tex->texture_non_uniform, tex->backend_flags,
+                                        tex->texture_non_uniform);
    nir_def *sampler = NULL;
    if (sampler_deref || sampler_handle) {
       sampler = load_tex_descriptor(b, sampler_deref, sampler_handle, AC_DESC_SAMPLER, s,
-                                    !tex->sampler_non_uniform, tex->backend_flags);
+                                    is_query || !tex->sampler_non_uniform, tex->backend_flags,
+                                    tex->sampler_non_uniform);
    }
 
    if (sampler && sampler->num_components > 1)
