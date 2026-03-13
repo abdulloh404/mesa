@@ -926,57 +926,24 @@ lower_gradient(nir_builder *b, nir_tex_instr *tex)
    replace_gradient_with_lod(b, lod, tex);
 }
 
-/* tex(s, coord) = txd(s, coord, dfdx(coord), dfdy(coord)) */
+/*
+ * tex(s, coord) = txd(s, coord, dfdx(coord), dfdy(coord))
+ * txb(s, coord) = txd(s, coord, dfdx(coord) * exp2(bias),
+ *                               dfdy(coord) * exp2(bias))
+ */
 static nir_tex_instr *
 lower_tex_to_txd(nir_builder *b, nir_tex_instr *tex)
 {
    b->cursor = nir_after_instr(&tex->instr);
-   nir_tex_instr *txd = nir_tex_instr_create(b->shader, tex->num_srcs + 2);
+   unsigned additional_srcs = 0;
+   if (tex->op == nir_texop_tex)
+      additional_srcs = 2;
+   else if (tex->op == nir_texop_txb)
+      additional_srcs = 1;
+   nir_tex_instr *txl = nir_tex_instr_create(b->shader,
+                                             tex->num_srcs + additional_srcs);
 
-   txd->op = nir_texop_txd;
-   txd->sampler_dim = tex->sampler_dim;
-   txd->dest_type = tex->dest_type;
-   txd->coord_components = tex->coord_components;
-   txd->texture_index = tex->texture_index;
-   txd->sampler_index = tex->sampler_index;
-   txd->is_array = tex->is_array;
-   txd->is_shadow = tex->is_shadow;
-   txd->is_new_style_shadow = tex->is_new_style_shadow;
-   txd->is_sparse = tex->is_sparse;
-   txd->can_speculate = tex->can_speculate;
-
-   /* reuse existing srcs */
-   for (unsigned i = 0; i < tex->num_srcs; i++) {
-      txd->src[i].src = nir_src_for_ssa(tex->src[i].src.ssa);
-      txd->src[i].src_type = tex->src[i].src_type;
-   }
-   int coord_idx = nir_tex_instr_src_index(tex, nir_tex_src_coord);
-   assert(coord_idx >= 0);
-   nir_def *coord = tex->src[coord_idx].src.ssa;
-   /* don't take the derivative of the array index */
-   if (tex->is_array)
-      coord = nir_channels(b, coord, nir_component_mask(coord->num_components - 1));
-   nir_def *dfdx = nir_ddx(b, coord);
-   nir_def *dfdy = nir_ddy(b, coord);
-   txd->src[tex->num_srcs] = nir_tex_src_for_ssa(nir_tex_src_ddx, dfdx);
-   txd->src[tex->num_srcs + 1] = nir_tex_src_for_ssa(nir_tex_src_ddy, dfdy);
-
-   nir_def_init(&txd->instr, &txd->def,
-                tex->def.num_components,
-                tex->def.bit_size);
-   nir_builder_instr_insert(b, &txd->instr);
-   nir_def_replace(&tex->def, &txd->def);
-   return txd;
-}
-
-/* txb(s, coord, bias) = txl(s, coord, lod(s, coord).y + bias) */
-static nir_tex_instr *
-lower_txb_to_txl(nir_builder *b, nir_tex_instr *tex)
-{
-   b->cursor = nir_after_instr(&tex->instr);
-   nir_tex_instr *txl = nir_tex_instr_create(b->shader, tex->num_srcs);
-
-   txl->op = nir_texop_txl;
+   txl->op = nir_texop_txd;
    txl->sampler_dim = tex->sampler_dim;
    txl->dest_type = tex->dest_type;
    txl->coord_components = tex->coord_components;
@@ -988,35 +955,52 @@ lower_txb_to_txl(nir_builder *b, nir_tex_instr *tex)
    txl->is_sparse = tex->is_sparse;
    txl->can_speculate = tex->can_speculate;
 
+   nir_def *coord = NULL, *bias = NULL;
    /* reuse all but bias src */
    for (int i = 0; i < tex->num_srcs; i++) {
       if (tex->src[i].src_type != nir_tex_src_bias) {
          txl->src[i].src = nir_src_for_ssa(tex->src[i].src.ssa);
          txl->src[i].src_type = tex->src[i].src_type;
       }
+      if (tex->src[i].src_type == nir_tex_src_coord) {
+         coord = tex->src[i].src.ssa;
+      }
+      if (tex->src[i].src_type == nir_tex_src_bias) {
+         bias = tex->src[i].src.ssa;
+      }
    }
-   nir_def *lod = nir_get_texture_lod(b, tex);
+   assert(coord);
 
-   int bias_idx = nir_tex_instr_src_index(tex, nir_tex_src_bias);
-   assert(bias_idx >= 0);
-   lod = nir_fadd(b, lod, tex->src[bias_idx].src.ssa);
-   txl->src[tex->num_srcs - 1] = nir_tex_src_for_ssa(nir_tex_src_lod, lod);
+   /* don't take the derivative of the array index */
+   if (tex->is_array)
+      coord = nir_channels(b, coord, coord->num_components - 1);
+   nir_def *dfdx = nir_ddx(b, coord);
+   nir_def *dfdy = nir_ddy(b, coord);
+
+   if (tex->op == nir_texop_txb) {
+      assert(bias);
+      nir_def *dfscale = nir_fexp2(b, bias);
+      dfdx = nir_fmul(b, dfdx, dfscale);
+      dfdy = nir_fmul(b, dfdy, dfscale);
+   }
+
+   txl->src[txl->num_srcs - 2] = nir_tex_src_for_ssa(nir_tex_src_ddx, dfdx);
+   txl->src[txl->num_srcs - 1] = nir_tex_src_for_ssa(nir_tex_src_ddy, dfdy);
 
    nir_def_init(&txl->instr, &txl->def,
                 tex->def.num_components,
                 tex->def.bit_size);
    nir_builder_instr_insert(b, &txl->instr);
    nir_def_replace(&tex->def, &txl->def);
+   nir_print_shader(b->shader, stdout);
    return txl;
 }
 
 static nir_tex_instr *
 saturate_src(nir_builder *b, nir_tex_instr *tex, unsigned sat_mask)
 {
-   if (tex->op == nir_texop_tex)
+   if (tex->op == nir_texop_tex || tex->op == nir_texop_txb)
       tex = lower_tex_to_txd(b, tex);
-   else if (tex->op == nir_texop_txb)
-      tex = lower_txb_to_txl(b, tex);
 
    b->cursor = nir_before_instr(&tex->instr);
    int coord_index = nir_tex_instr_src_index(tex, nir_tex_src_coord);
