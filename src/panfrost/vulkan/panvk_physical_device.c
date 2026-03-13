@@ -111,6 +111,13 @@ create_kmod_dev(struct panvk_physical_device *device,
                           "cannot create device");
    }
 
+   device->kmod.path = strdup(path);
+   if (!device->kmod.path) {
+      close(fd);
+      return panvk_errorf(instance, VK_ERROR_OUT_OF_HOST_MEMORY,
+                          "cannot create device");
+   }
+
    return VK_SUCCESS;
 }
 
@@ -378,6 +385,7 @@ panvk_physical_device_finish(struct panvk_physical_device *device)
 
    free_disk_cache(device);
 
+   free(device->kmod.path);
    pan_kmod_dev_destroy(device->kmod.dev);
 
    vk_physical_device_finish(&device->vk);
