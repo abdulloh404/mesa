@@ -80,6 +80,12 @@ pan_postprocess_nir(nir_shader *nir, unsigned gpu_id)
       midgard_postprocess_nir(nir, gpu_id);
 }
 
+bool
+pan_opt_bcsel_to_if(nir_shader *shader)
+{
+   return bi_opt_bcsel_to_if(shader);
+}
+
 void
 pan_nir_lower_texture_early(nir_shader *nir, unsigned gpu_id)
 {
