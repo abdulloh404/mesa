@@ -216,7 +216,7 @@ load_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *
       return nir_iadd(b, nir_channel(b, rsrc, 0), nir_channel(b, rsrc, 1));
 
    nir_def *desc_set = convert_pointer_to_64_bit(b, state, nir_channel(b, rsrc, 0));
-   return ac_nir_load_smem(b, 4, desc_set, nir_channel(b, rsrc, 1), 4, 0);
+   return ac_nir_load_smem(b, 4, desc_set, nir_channel(b, rsrc, 1), 4, access);
 }
 
 static void
@@ -232,7 +232,7 @@ visit_ssbo_descriptor_amd(nir_builder *b, lower_descriptors_state *state, nir_in
    } else {
       /* load the entire descriptor so it can be CSE'd */
       nir_def *ptr = convert_pointer_to_64_bit(b, state, nir_channel(b, rsrc, 0));
-      desc = ac_nir_load_smem(b, 4, ptr, nir_channel(b, rsrc, 1), 4, 0);
+      desc = ac_nir_load_smem(b, 4, ptr, nir_channel(b, rsrc, 1), 4, nir_intrinsic_access(intrin));
    }
 
    nir_def_replace(&intrin->def, desc);
@@ -240,7 +240,8 @@ visit_ssbo_descriptor_amd(nir_builder *b, lower_descriptors_state *state, nir_in
 
 static nir_def *
 get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr *deref, nir_def *index,
-                 enum ac_descriptor_type desc_type, bool non_uniform, nir_tex_instr *tex, bool write)
+                 enum ac_descriptor_type desc_type, bool return_desc_pointer, bool non_uniform, nir_tex_instr *tex,
+                 bool write)
 {
    nir_def *desc_ptr = NULL;
    uint32_t offset = 0;
@@ -313,11 +314,11 @@ get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr
 
    nir_def *index_offset = index ? nir_iadd_imm_nuw(b, index, offset) : nir_imm_int(b, offset);
 
-   if (non_uniform)
+   if (return_desc_pointer)
       return nir_iadd(b, desc_ptr, index_offset);
 
    nir_def *addr = convert_pointer_to_64_bit(b, state, desc_ptr);
-   nir_def *desc = ac_nir_load_smem(b, size, addr, index_offset, size * 4u, 0);
+   nir_def *desc = ac_nir_load_smem(b, size, addr, index_offset, size * 4u, non_uniform ? ACCESS_NON_UNIFORM : 0);
 
    if (desc_type == AC_DESC_IMAGE && state->has_image_load_dcc_bug && !tex && !write) {
       nir_def *comp[8];
@@ -353,9 +354,17 @@ update_image_intrinsic(nir_builder *b, lower_descriptors_state *state, nir_intri
    const enum glsl_sampler_dim dim = glsl_get_sampler_dim(deref->type);
    bool is_load =
       intrin->intrinsic == nir_intrinsic_image_deref_load || intrin->intrinsic == nir_intrinsic_image_deref_sparse_load;
+   bool is_query = intrin->intrinsic == nir_intrinsic_image_deref_size ||
+                   intrin->intrinsic == nir_intrinsic_image_deref_samples ||
+                   intrin->intrinsic == nir_intrinsic_image_deref_levels ||
+                   intrin->intrinsic == nir_intrinsic_image_deref_descriptor_amd;
+   bool non_uniform = nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM;
 
+   /* For non-uniform opcodes, we return the pointer to the descriptor instead of the descriptor, so that we execute
+    * the waterfall loop using the pointer, except queries, which don't need any waterfall loops because they use ALU.
+    */
    nir_def *desc = get_sampler_desc(b, state, deref, NULL, dim == GLSL_SAMPLER_DIM_BUF ? AC_DESC_BUFFER : AC_DESC_IMAGE,
-                                    nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM, NULL, !is_load);
+                                    !is_query && non_uniform, non_uniform, NULL, !is_load);
 
    if (intrin->intrinsic == nir_intrinsic_image_deref_descriptor_amd) {
       nir_def_replace(&intrin->def, desc);
@@ -402,10 +411,15 @@ lower_image_heap_intrinsic(nir_builder *b, lower_descriptors_state *state, nir_i
    const bool is_load =
       intrin->intrinsic == nir_intrinsic_image_heap_load || intrin->intrinsic == nir_intrinsic_image_heap_sparse_load;
    enum glsl_sampler_dim dim = nir_intrinsic_image_dim(intrin);
+   bool is_query = intrin->intrinsic == nir_intrinsic_image_heap_size ||
+                   intrin->intrinsic == nir_intrinsic_image_heap_samples ||
+                   intrin->intrinsic == nir_intrinsic_image_heap_levels ||
+                   intrin->intrinsic == nir_intrinsic_image_heap_descriptor_amd;
+   bool non_uniform = nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM;
 
    nir_def *desc =
       get_sampler_desc(b, state, NULL, intrin->src[0].ssa, dim == GLSL_SAMPLER_DIM_BUF ? AC_DESC_BUFFER : AC_DESC_IMAGE,
-                       nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM, NULL, !is_load);
+                       !is_query && non_uniform, non_uniform, NULL, !is_load);
 
    if (intrin->intrinsic == nir_intrinsic_image_heap_descriptor_amd) {
       nir_def_replace(&intrin->def, desc);
@@ -596,26 +610,30 @@ lower_descriptors_tex(nir_builder *b, lower_descriptors_state *state, nir_tex_in
       }
    }
 
+   bool is_query = tex->op == nir_texop_txs || tex->op == nir_texop_query_levels ||
+                   tex->op == nir_texop_texture_samples || tex->op == nir_texop_descriptor_amd ||
+                   tex->op == nir_texop_sampler_descriptor_amd;
+
    if (plane >= 0) {
       assert(tex->op != nir_texop_txf_ms && tex->op != nir_texop_samples_identical);
       assert(tex->sampler_dim != GLSL_SAMPLER_DIM_BUF);
       image = get_sampler_desc(b, state, texture_deref_instr, texture_heap_offset, AC_DESC_PLANE_0 + plane,
-                               tex->texture_non_uniform, tex, false);
+                               !is_query && tex->texture_non_uniform, tex->texture_non_uniform, tex, false);
    } else if (tex->sampler_dim == GLSL_SAMPLER_DIM_BUF) {
       image = get_sampler_desc(b, state, texture_deref_instr, texture_heap_offset, AC_DESC_BUFFER,
-                               tex->texture_non_uniform, tex, false);
+                               !is_query && tex->texture_non_uniform, tex->texture_non_uniform, tex, false);
    } else if (tex->op == nir_texop_fragment_mask_fetch_amd) {
       image = get_sampler_desc(b, state, texture_deref_instr, texture_heap_offset, AC_DESC_FMASK,
-                               tex->texture_non_uniform, tex, false);
+                               !is_query && tex->texture_non_uniform, tex->texture_non_uniform, tex, false);
    } else {
       image = get_sampler_desc(b, state, texture_deref_instr, texture_heap_offset, AC_DESC_IMAGE,
-                               tex->texture_non_uniform, tex, false);
+                               !is_query && tex->texture_non_uniform, tex->texture_non_uniform, tex, false);
    }
 
    if (sampler_deref_instr || sampler_heap_offset) {
       assert(!sampler);
       sampler = get_sampler_desc(b, state, sampler_deref_instr, sampler_heap_offset, AC_DESC_SAMPLER,
-                                 tex->sampler_non_uniform, tex, false);
+                                 !is_query && tex->sampler_non_uniform, tex->sampler_non_uniform, tex, false);
    }
 
    if (sampler && state->disable_aniso_single_level && tex->sampler_dim < GLSL_SAMPLER_DIM_RECT) {
