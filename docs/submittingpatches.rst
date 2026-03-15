@@ -22,6 +22,14 @@ different rules and conventions. It is up to the maintainers of
 each specific part to decide what is acceptable for them and
 to direct the development of that part.
 
+It is forbidden to make contributions either directly or indirectly through the
+use of autonomously acting tools that haven't been collectively approved by the
+community or maintainers. This includes interactions with GitLab issues or
+MRs in an autonomous way through such tools. It will be decided by the
+community and maintainers which and how such tooling will be used within the
+Mesa project and might be made available for other contributors to use through
+our gitlab instance.
+
 .. _expectations_on_contributors:
 
 Expectations on contributors
