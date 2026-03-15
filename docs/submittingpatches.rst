@@ -62,6 +62,28 @@ what the change does, and justify that change in the commit messages.
 Using coding assistants or "AI" or other tools does not grant additional
 privileges or reduce our expectations.
 
+The use of "AI" tool within the creative development process of the submitted
+patches has to be disclosed. We won't require a detailed disclosure, but if you
+you can add more details in the commit message or split commits to make it more
+apparent which parts you wrote or "AI" tooling.
+
+We suggest the following scheme to disclose the level "AI" tooling was
+involved:
+
+-  ``Assisted-by: TOOL (OPTIONAL: MODEL)`` for when "AI" was involved in making
+   decisions or also generated parts of the code.
+-  ``Generated-by: TOOL (OPTIONAL: MODEL)`` for when almost all the code was
+   generated through "AI".
+
+Do not use the ``Co-authored-by`` tag as this one is reserved for human
+co-authors.
+
+For trivial and mechanical changes that disclosure isn't required, the key
+question here is whether "AI" was involved in the creative process of coming
+up with the code. However it would ease code review if the tool and recipe used
+for a big but mechanical change (e.g. tree-wide renames) would be disclosed in
+the commit message and is therefore encouraged.
+
 If you don't know programming (and don't want to learn), but you are
 interested in the Mesa project, there are plenty of other ways to
 contribute besides writing code, for example reporting bugs, benchmarking,
