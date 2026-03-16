@@ -5343,6 +5343,21 @@ static void cayman_write_count_to_gds(struct r600_context *rctx,
 	radeon_emit(cs, reloc);
 }
 
+static int evergreen_atomic_qsort_cmp(const void *p1, const void *p2)
+{
+	const struct r600_shader_atomic *const a1 = p1;
+	const struct r600_shader_atomic *const a2 = p2;
+
+	assert(a1->resource_id != a2->resource_id ||
+	       a1->start != a2->start);
+
+	if (a1->resource_id == a2->resource_id) {
+		return a1->start > a2->start ? 1 : -1;
+	}
+
+	return a1->resource_id > a2->resource_id ? 1 : -1;
+}
+
 /* The evergreen_emit_atomic_buffer_setup_count() implementation is designed to map one atomic counter
  * per R_02872C_GDS_APPEND_COUNT_x register which limits the total number of atomic counters to 12. */
 unsigned evergreen_emit_atomic_buffer_setup_count(struct r600_context *rctx,
@@ -5386,6 +5401,61 @@ unsigned evergreen_emit_atomic_buffer_setup_count(struct r600_context *rctx,
 				atomic_used_mask |= (1u << hw_index);
 				global_atomic_count++;
 			}
+		}
+	}
+
+	/* The PKT3_EVENT_WRITE_EOS used for APPEND_CNT generates a 64-bits
+	 * output this could lead to an unwanted overwrite. The code below
+	 * mitigates this issue. It uses the remaining atomic counters to
+	 * do it. */
+	qsort(combined_atomics, global_atomic_count,
+	      sizeof(combined_atomics[0]), evergreen_atomic_qsort_cmp);
+
+	if (likely(global_atomic_count < EG_MAX_ATOMIC_BUFFERS)) {
+		const struct r600_atomic_buffer_state *const astate = &rctx->atomic_buffer_state;
+	        unsigned short fix[EG_MAX_ATOMIC_BUFFERS];
+	        unsigned short fix_count[EG_MAX_ATOMIC_BUFFERS];
+		unsigned count = 0;
+
+		combined_atomics[global_atomic_count].resource_id = ~0;
+
+		for (unsigned k = 0; k < global_atomic_count; k++) {
+			const struct r600_shader_atomic *const a1 = &combined_atomics[k];
+			const struct r600_shader_atomic *const a2 = &combined_atomics[k + 1];
+
+			if (a1->resource_id != a2->resource_id) {
+				const struct pipe_resource *const resource = &r600_as_resource(astate->buffer[a1->resource_id].buffer)->b.b;
+				if (a1->start + 1 != resource->width0 / 4) {
+					fix[count] = k;
+					fix_count[count] = resource->width0 / 4 - a1->start - 1;
+					count++;
+				}
+			} else if (a1->start + 1 != a2->start) {
+				fix[count] = k;
+				fix_count[count] = a2->start - a1->start - 1;
+				count++;
+			}
+		}
+
+		for (unsigned i = 0, offset = 0; i < count && global_atomic_count < EG_MAX_ATOMIC_BUFFERS; i++) {
+			if (fix_count[i] >= 8)
+				continue;
+
+			const unsigned k = fix[i] + offset, j = k + 1;
+			const unsigned n = MIN2(EG_MAX_ATOMIC_BUFFERS - global_atomic_count, fix_count[i]);
+
+			memmove(&combined_atomics[j + n], &combined_atomics[j],
+				(global_atomic_count - j) * sizeof(combined_atomics[0]));
+
+			for (unsigned p = 0; p < n; p++) {
+				memcpy(&combined_atomics[j + p], &combined_atomics[k], sizeof(combined_atomics[0]));
+				combined_atomics[j + p].start = combined_atomics[k].start + p + 1;
+				combined_atomics[j + p].hw_idx = ffs(~atomic_used_mask) - 1;
+				atomic_used_mask |= (1u << combined_atomics[j + p].hw_idx);
+			}
+
+			global_atomic_count += n;
+			offset += n;
 		}
 	}
 
