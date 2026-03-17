@@ -35,7 +35,9 @@
 struct vk_meta_clear_key {
    enum vk_meta_object_key_type key_type;
    struct vk_meta_rendering_info render;
+   VkFormat remapped_color_formats[MESA_VK_MAX_COLOR_ATTACHMENTS];
    uint8_t color_attachments_cleared;
+   bool remap_attachments;
    bool clear_depth;
    bool clear_stencil;
 };
@@ -71,9 +73,9 @@ build_clear_shader(const struct vk_meta_clear_key *key)
          nir_load_deref(b, nir_build_deref_array_imm(b, push_arr, a));
 
       const struct glsl_type *out_type;
-      if (vk_format_is_sint(key->render.color_attachment_formats[a]))
+      if (vk_format_is_sint(key->remapped_color_formats[a]))
          out_type = glsl_ivec4_type();
-      else if (vk_format_is_uint(key->render.color_attachment_formats[a]))
+      else if (vk_format_is_uint(key->remapped_color_formats[a]))
          out_type = glsl_uvec4_type();
       else
          out_type = glsl_vec4_type();
@@ -145,12 +147,20 @@ get_clear_pipeline(struct vk_device *device,
       .pName = "main",
    };
 
-   VkPipelineDepthStencilStateCreateInfo ds_info = {
-      .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-   };
-   const VkDynamicState dyn_stencil_ref = VK_DYNAMIC_STATE_STENCIL_REFERENCE;
+   VkDynamicState dyn_states[2];
    VkPipelineDynamicStateCreateInfo dyn_info = {
       .sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+      .pDynamicStates = dyn_states,
+   };
+
+   if (key->remap_attachments) {
+      assert(dyn_info.dynamicStateCount < ARRAY_SIZE(dyn_states));
+      dyn_states[dyn_info.dynamicStateCount++] =
+         VK_DYNAMIC_STATE_RENDERING_ATTACHMENT_REMAP_ENABLE_MESA;
+   }
+
+   VkPipelineDepthStencilStateCreateInfo ds_info = {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
    };
    if (key->clear_depth) {
       ds_info.depthTestEnable = VK_TRUE;
@@ -164,8 +174,10 @@ get_clear_pipeline(struct vk_device *device,
       ds_info.front.compareMask = ~0u;
       ds_info.front.writeMask = ~0u;
       ds_info.back = ds_info.front;
-      dyn_info.dynamicStateCount = 1;
-      dyn_info.pDynamicStates = &dyn_stencil_ref;
+
+      assert(dyn_info.dynamicStateCount < ARRAY_SIZE(dyn_states));
+      dyn_states[dyn_info.dynamicStateCount++] =
+         VK_DYNAMIC_STATE_STENCIL_REFERENCE;
    }
 
    const VkGraphicsPipelineCreateInfo info = {
@@ -200,17 +212,32 @@ vk_meta_clear_attachments(struct vk_command_buffer *cmd,
                           const struct vk_meta_rendering_info *render,
                           uint32_t attachment_count,
                           const VkClearAttachment *attachments,
+                          bool remap_attachments,
                           uint32_t clear_rect_count,
                           const VkClearRect *clear_rects)
 {
    struct vk_device *device = cmd->base.device;
    const struct vk_device_dispatch_table *disp = &device->dispatch_table;
+   const struct vk_dynamic_graphics_state *dyns = &cmd->dynamic_graphics_state;
    VkResult result;
 
    struct vk_meta_clear_key key;
    memset(&key, 0, sizeof(key));
    key.key_type = VK_META_OBJECT_KEY_CLEAR;
    vk_meta_rendering_info_copy(&key.render, render);
+   key.remap_attachments = remap_attachments;
+
+   if (remap_attachments) {
+      for (uint32_t i = 0; i < MESA_VK_MAX_COLOR_ATTACHMENTS; i++) {
+         const uint8_t a = dyns->rp.color_attachment_remap[i];
+         /* This also catches MESA_VK_ATTACHMENT_UNUSED */
+         if (a != MESA_VK_ATTACHMENT_UNUSED)
+            key.remapped_color_formats[a] = render->color_attachment_formats[i];
+      }
+   } else {
+      for (uint32_t i = 0; i < render->color_attachment_count; i++)
+         key.remapped_color_formats[i] = render->color_attachment_formats[i];
+   }
 
    struct vk_meta_clear_push_data push = {0};
    float depth_value = 1.0f;
@@ -222,20 +249,18 @@ vk_meta_clear_attachments(struct vk_command_buffer *cmd,
          if (a == VK_ATTACHMENT_UNUSED)
             continue;
 
-         assert(a < MESA_VK_MAX_COLOR_ATTACHMENTS);
-         if (render->color_attachment_formats[a] == VK_FORMAT_UNDEFINED)
-            continue;
-
          key.color_attachments_cleared |= BITFIELD_BIT(a);
          push.color_values[a] = attachments[i].clearValue.color;
       }
-      if (attachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) {
-         key.clear_depth = true;
-         depth_value = attachments[i].clearValue.depthStencil.depth;
-      }
-      if (attachments[i].aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) {
-         key.clear_stencil = true;
-         stencil_value = attachments[i].clearValue.depthStencil.stencil;
+      if (!remap_attachments || dyns->rp.depth_stencil_attachment_enable) {
+         if (attachments[i].aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT) {
+            key.clear_depth = true;
+            depth_value = attachments[i].clearValue.depthStencil.depth;
+         }
+         if (attachments[i].aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT) {
+            key.clear_stencil = true;
+            stencil_value = attachments[i].clearValue.depthStencil.stencil;
+         }
       }
    }
 
@@ -420,7 +445,7 @@ vk_meta_clear_rendering(struct vk_meta_device *meta,
                        1 : pRenderingInfo->layerCount,
       };
       vk_meta_clear_attachments(cmd, meta, &render,
-                                clear_count, clear_att,
+                                clear_count, clear_att, false,
                                 1, &clear_rect);
    }
 }
@@ -532,7 +557,8 @@ clear_image_level_layers(struct vk_command_buffer *cmd,
    disp->CmdBeginRendering(_cmd, &vk_render);
 
    vk_meta_clear_attachments(cmd, meta, &meta_render,
-                             1, &clear_att, 1, &clear_rect);
+                             1, &clear_att, false,
+                             1, &clear_rect);
 
    disp->CmdEndRendering(_cmd);
 }

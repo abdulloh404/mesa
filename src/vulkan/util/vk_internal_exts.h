@@ -15,6 +15,8 @@
 #ifndef VK_INTERNAL_EXTS_H
 #define VK_INTERNAL_EXTS_H
 
+#include "vulkan/runtime/vk_limits.h"
+
 #include <vulkan/vulkan_core.h>
 
 #include <stdbool.h>
@@ -123,6 +125,46 @@ typedef struct VkRenderingAttachmentInitialLayoutInfoMESA {
 #define VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INITIAL_LAYOUT_INFO_MESA_cast \
    VkRenderingAttachmentInitialLayoutInfoMESA
 
+/* Can extend any of the following:
+ *
+ *    - VkPipelineCreateInfo
+ *    - VkRenderingInfo
+ *    - VkCommandBufferInheritanceRenderingInfo
+ *
+ * When chained into VkRenderingInfo, the driver must first begin the render,
+ * including any attachment loads, and then set the remap.  The remap does not
+ * apply to the VkRenderingInfo itself.
+ */
+typedef struct VkRenderingAttachmentRemapInfoMESA {
+    VkStructureType    sType;
+    const void*        pNext;
+
+    /** A mapping from attachments (as per the vkBeginRendering() numbering)
+     * to logical attachments used by other Vulkan commands such
+     * CmdClearAttachments() or CmdSetColorBlendEquationEXT().
+     *
+     * Unlike VkRenderingAttachmentLocationInfo, this applies to all Vulkan
+     * commands and structs other than CmdBeginRendering() and
+     * VkCommandBufferInheritanceRenderingInfo, into which it can be chained.
+     */
+    uint32_t           colorAttachmentRemap[MESA_VK_MAX_COLOR_ATTACHMENTS];
+
+    /** True if the depth/stencil attachment should be enabled.
+     *
+     * If false, the driver will behave as if the depth attachment is not
+     * present, even though it may still be bound.  This implies disabling the
+     * depth and stencil tests as well as depth writes.
+     */
+    VkBool32           depthStencilAttachmentEnable;
+} VkRenderingAttachmentRemapInfoMESA;
+
+#define VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_REMAP_INFO_MESA \
+   (VkStructureType)1000044902
+#define VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_REMAP_INFO_MESA_cast \
+   VkRenderingAttachmentRemapInfoMESA
+
+#define VK_DYNAMIC_STATE_RENDERING_ATTACHMENT_REMAP_ENABLE_MESA \
+   (VkDynamicState)1000044903
 
 struct nir_shader;
 

@@ -8,9 +8,31 @@
 #include "panvk_cmd_buffer.h"
 #include "panvk_device_memory.h"
 #include "panvk_entrypoints.h"
+#include "vk_render_pass.h"
 
 #include "pan_desc.h"
 #include "pan_util.h"
+
+VKAPI_ATTR VkResult VKAPI_CALL
+panvk_per_arch(CreateRenderPass2)(VkDevice _device,
+                                  const VkRenderPassCreateInfo2 *pCreateInfo,
+                                  const VkAllocationCallbacks *pAllocator,
+                                  VkRenderPass *pRenderPass)
+{
+   VK_FROM_HANDLE(panvk_device, device, _device);
+
+   struct vk_render_pass *pass =
+      vk_render_pass_create(&device->vk, pCreateInfo, pAllocator);
+   if (pass == NULL)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+
+   for (uint32_t s = 1; s < pass->subpass_count; s++)
+      vk_render_pass_try_merge_subpass(pass, s);
+
+   *pRenderPass = vk_render_pass_to_handle(pass);
+
+   return VK_SUCCESS;
+}
 
 static enum pan_fb_load_op
 get_att_fb_load_op(const VkRenderingAttachmentInfo *att)
@@ -695,6 +717,11 @@ panvk_per_arch(cmd_init_render_state)(struct panvk_cmd_buffer *cmdbuf,
       panvk_per_arch(CmdPipelineBarrier2)(panvk_cmd_buffer_to_handle(cmdbuf),
                                           &dep_info);
    }
+
+   const VkRenderingAttachmentRemapInfoMESA *rar_info =
+      vk_find_struct_const(pRenderingInfo->pNext,
+                           RENDERING_ATTACHMENT_REMAP_INFO_MESA);
+   vk_cmd_set_rendering_attachment_remap(&cmdbuf->vk, rar_info);
 }
 
 void

@@ -138,6 +138,7 @@ get_dynamic_state_groups(BITSET_WORD *dynamic,
 
    if (groups & MESA_VK_GRAPHICS_STATE_RENDER_PASS_BIT) {
       BITSET_SET(dynamic, MESA_VK_DYNAMIC_RP_ATTACHMENTS);
+      BITSET_SET(dynamic, MESA_VK_DYNAMIC_RP_REMAP);
       BITSET_SET(dynamic, MESA_VK_DYNAMIC_ATTACHMENT_FEEDBACK_LOOP_ENABLE);
    }
 }
@@ -299,6 +300,11 @@ vk_get_dynamic_graphics_states(BITSET_WORD *dynamic,
       CASE( ATTACHMENT_FEEDBACK_LOOP_ENABLE_EXT, ATTACHMENT_FEEDBACK_LOOP_ENABLE)
       CASE( DEPTH_CLAMP_RANGE_EXT,        VP_DEPTH_CLAMP_RANGE)
       CASE( COLOR_BLEND_ADVANCED_EXT,     CB_BLEND_ADVANCED)
+
+PRAGMA_DIAGNOSTIC_PUSH
+PRAGMA_DIAGNOSTIC_IGNORED(-Wswitch)
+      CASE( RENDERING_ATTACHMENT_REMAP_ENABLE_MESA, RP_REMAP)
+PRAGMA_DIAGNOSTIC_POP
       default:
          UNREACHABLE("Unsupported dynamic graphics state");
       }
@@ -1335,6 +1341,17 @@ vk_render_pass_state_init(struct vk_render_pass_state *rp,
       rp->depth_stencil_attachment_samples = asc_info->depthStencilAttachmentSamples;
    }
 
+   const VkRenderingAttachmentRemapInfoMESA *rar_info =
+      !driver_rp ? vk_get_pipeline_rendering_ar_info(info) : NULL;
+   for (uint32_t i = 0; i < MESA_VK_MAX_COLOR_ATTACHMENTS; i++) {
+      rp->color_attachment_remap[i] =
+         rar_info == NULL ? i :
+         rar_info->colorAttachmentRemap[i] == VK_ATTACHMENT_UNUSED ?
+         MESA_VK_ATTACHMENT_UNUSED : rar_info->colorAttachmentRemap[i];
+   }
+   rp->depth_stencil_attachment_enable =
+      rar_info == NULL || rar_info->depthStencilAttachmentEnable;
+
    for (uint32_t i = 0; i < r_info->colorAttachmentCount; i++) {
       if (rp->color_attachment_formats[i] != VK_FORMAT_UNDEFINED)
          rp->attachments |= MESA_VK_RP_ATTACHMENT_COLOR_BIT(i);
@@ -1352,6 +1369,14 @@ vk_dynamic_graphics_state_init_rp(struct vk_dynamic_graphics_state *dst,
                                   const struct vk_render_pass_state *rp)
 {
    dst->rp.attachments = rp->attachments;
+
+   STATIC_ASSERT(sizeof(dst->rp.color_attachment_remap) ==
+                 sizeof(rp->color_attachment_remap));
+   memcpy(dst->rp.color_attachment_remap, rp->color_attachment_remap,
+          sizeof(rp->color_attachment_remap));
+
+   dst->rp.depth_stencil_attachment_enable =
+      rp->depth_stencil_attachment_enable;
 }
 
 #define FOREACH_STATE_GROUP(f)                           \
@@ -1579,7 +1604,7 @@ vk_graphics_pipeline_state_fill(const struct vk_device *device,
        */
       if (state->rp != NULL &&
           !vk_render_pass_state_has_attachment_info(state->rp) &&
-          !vk_render_pass_state_has_attachment_info(&rp))
+          vk_render_pass_state_has_attachment_info(&rp))
          state->rp = NULL;
    }
 
@@ -2307,6 +2332,11 @@ vk_dynamic_graphics_state_copy(struct vk_dynamic_graphics_state *dst,
    }
 
    COPY_IF_SET(RP_ATTACHMENTS, rp.attachments);
+   if (IS_SET_IN_SRC(RP_REMAP)) {
+      COPY_ARRAY(RP_REMAP, rp.color_attachment_remap,
+                 MESA_VK_MAX_COLOR_ATTACHMENTS);
+      COPY_MEMBER(RP_REMAP, rp.depth_stencil_attachment_enable);
+   }
 
    if (IS_SET_IN_SRC(INPUT_ATTACHMENT_MAP)) {
       COPY_MEMBER(INPUT_ATTACHMENT_MAP, ial.color_attachment_count);
@@ -3279,6 +3309,23 @@ vk_common_CmdSetRenderingAttachmentLocationsKHR(
    VK_FROM_HANDLE(vk_command_buffer, cmd, commandBuffer);
 
    vk_cmd_set_rendering_attachment_locations(cmd, pLocationInfo);
+}
+
+void
+vk_cmd_set_rendering_attachment_remap(struct vk_command_buffer *cmd,
+                                      const VkRenderingAttachmentRemapInfoMESA *info)
+{
+   struct vk_dynamic_graphics_state *dyn = &cmd->dynamic_graphics_state;
+
+   for (uint32_t i = 0; i < MESA_VK_MAX_COLOR_ATTACHMENTS; i++) {
+      const uint8_t remap =
+         info == NULL ? i :
+         info->colorAttachmentRemap[i] == VK_ATTACHMENT_UNUSED ?
+         MESA_VK_ATTACHMENT_UNUSED : info->colorAttachmentRemap[i];
+      SET_DYN_VALUE(dyn, RP_REMAP, rp.color_attachment_remap[i], remap);
+   }
+   SET_DYN_VALUE(dyn, RP_REMAP, rp.depth_stencil_attachment_enable,
+                 info == NULL || info->depthStencilAttachmentEnable);
 }
 
 VKAPI_ATTR void VKAPI_CALL

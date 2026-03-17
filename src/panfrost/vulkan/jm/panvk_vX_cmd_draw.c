@@ -92,6 +92,8 @@ is_indirect_draw(const struct panvk_draw_data *draw)
 static bool
 has_depth_att(struct panvk_cmd_buffer *cmdbuf)
 {
+   if (!cmdbuf->vk.dynamic_graphics_state.rp.depth_stencil_attachment_enable)
+      return false;
    return (cmdbuf->state.gfx.render.bound_attachments &
            MESA_VK_RP_ATTACHMENT_DEPTH_BIT) != 0;
 }
@@ -99,6 +101,8 @@ has_depth_att(struct panvk_cmd_buffer *cmdbuf)
 static bool
 has_stencil_att(struct panvk_cmd_buffer *cmdbuf)
 {
+   if (!cmdbuf->vk.dynamic_graphics_state.rp.depth_stencil_attachment_enable)
+      return false;
    return (cmdbuf->state.gfx.render.bound_attachments &
            MESA_VK_RP_ATTACHMENT_STENCIL_BIT) != 0;
 }
@@ -225,6 +229,7 @@ panvk_draw_prepare_fs_rsd(struct panvk_cmd_buffer *cmdbuf,
                 dyn_gfx_state_dirty(cmdbuf, MS_SAMPLE_MASK) ||
                 dyn_gfx_state_dirty(cmdbuf, MS_ALPHA_TO_COVERAGE_ENABLE) ||
                 dyn_gfx_state_dirty(cmdbuf, MS_ALPHA_TO_ONE_ENABLE) ||
+                dyn_gfx_state_dirty(cmdbuf, RP_REMAP) ||
                 gfx_state_dirty(cmdbuf, FS) || gfx_state_dirty(cmdbuf, OQ) ||
                 gfx_state_dirty(cmdbuf, RENDER_STATE);
 
@@ -292,7 +297,7 @@ panvk_draw_prepare_fs_rsd(struct panvk_cmd_buffer *cmdbuf,
          uint8_t rt_mask = cmdbuf->state.gfx.render.bound_attachments &
                            MESA_VK_RP_ATTACHMENT_ANY_COLOR_BITS;
          uint8_t rt_written = color_attachment_written_mask(
-            fs, &cmdbuf->vk.dynamic_graphics_state.cal);
+            fs, dyns->rp.color_attachment_remap, &dyns->cal);
          uint8_t rt_read = color_attachment_read_mask(fs, &dyns->ial, rt_mask);
          enum pan_earlyzs_zs_tilebuf_read zs_read =
             (z_attachment_read(fs, &dyns->ial) ||

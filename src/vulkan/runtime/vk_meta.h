@@ -314,6 +314,7 @@ void vk_meta_clear_attachments(struct vk_command_buffer *cmd,
                                const struct vk_meta_rendering_info *render,
                                uint32_t attachment_count,
                                const VkClearAttachment *attachments,
+                               bool remap_attachments,
                                uint32_t rect_count,
                                const VkClearRect *rects);
 

@@ -31,6 +31,8 @@
 #include "vk_format.h"
 #include "vk_framebuffer.h"
 #include "vk_image.h"
+#include "vk_physical_device.h"
+#include "vk_synchronization.h"
 #include "vk_util.h"
 #include "vk_android.h"
 
@@ -456,14 +458,797 @@ vk_subpass_attachment_link_resolve(struct vk_subpass_attachment *att,
    att->resolve = resolve;
 }
 
-VKAPI_ATTR VkResult VKAPI_CALL
-vk_common_CreateRenderPass2(VkDevice _device,
-                            const VkRenderPassCreateInfo2 *pCreateInfo,
-                            const VkAllocationCallbacks *pAllocator,
-                            VkRenderPass *pRenderPass)
+static VkResolveModeFlagBits
+resolve_mode_for_format(VkFormat format)
 {
-   VK_FROM_HANDLE(vk_device, device, _device);
+   if (vk_format_is_int(format))
+      return VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
+   else
+      return VK_RESOLVE_MODE_AVERAGE_BIT;
+}
 
+static uint32_t
+vk_render_pass_find_merge_begin(const struct vk_render_pass *pass,
+                                uint32_t subpass_idx)
+{
+   while (!(pass->subpasses[subpass_idx].merge & MESA_VK_SUBPASS_MERGE_BEGIN)) {
+      /* The first subpass is always a begin */
+      assert(subpass_idx > 0);
+      subpass_idx--;
+   }
+   return subpass_idx;
+}
+
+static uint32_t
+vk_render_pass_find_merge_end(const struct vk_render_pass *pass,
+                              uint32_t subpass_idx)
+{
+   while (!(pass->subpasses[subpass_idx].merge & MESA_VK_SUBPASS_MERGE_END)) {
+      /* The last subpass is always an end */
+      assert(subpass_idx < pass->subpass_count - 1);
+      subpass_idx++;
+   }
+   return subpass_idx;
+}
+
+struct vk_render {
+   uint32_t view_mask;
+   VkSampleCountFlagBits mrtss_samples;
+   VkSampleCountFlagBits attachment_samples;
+   bool legacy_dithering_enabled;
+
+   uint32_t color_count;
+   struct vk_subpass_attachment color_attachments[MESA_VK_MAX_COLOR_ATTACHMENTS];
+   struct vk_subpass_attachment depth_stencil_attachment;
+
+   VkExtent2D fragment_shading_rate_attachment_texel_size;
+   struct vk_subpass_attachment fragment_shading_rate_attachment;
+};
+
+static void
+vk_render_init_empty(struct vk_render *render)
+{
+   *render = (struct vk_render) {
+      .color_count = 0,
+      .depth_stencil_attachment = {
+         .attachment = VK_ATTACHMENT_UNUSED,
+      },
+      .fragment_shading_rate_attachment = {
+         .attachment = VK_ATTACHMENT_UNUSED,
+      },
+   };
+}
+
+#ifndef NDEBUG
+static bool
+vk_render_has_used_attachment(const struct vk_render *render)
+{
+   for (uint32_t c = 0; c < render->color_count; c++) {
+      if (render->color_attachments[c].attachment != VK_ATTACHMENT_UNUSED)
+         return true;
+   }
+
+   if (render->depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED)
+      return true;
+
+   return false;
+}
+#endif
+
+static bool
+vk_render_has_attachments(const struct vk_render *render)
+{
+   assert(vk_render_has_used_attachment(render) ==
+          (render->attachment_samples != 0));
+   return render->attachment_samples != 0;
+}
+
+static bool
+vk_render_is_empty(const struct vk_render *render)
+{
+   if (render->view_mask == 0)
+      assert(!vk_render_has_attachments(render));
+
+   return render->view_mask == 0;
+}
+
+static uint32_t
+vk_subpass_attachment_samples(const struct vk_render_pass *pass,
+                              const struct vk_subpass_attachment *sp_att)
+{
+   if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+      return 0;
+
+   assert(sp_att->attachment < pass->attachment_count);
+   return pass->attachments[sp_att->attachment].samples;
+}
+
+static void
+vk_render_init_for_single_subpass(struct vk_render *render,
+                                  const struct vk_render_pass *pass,
+                                  const struct vk_subpass *subpass)
+{
+   vk_render_init_empty(render);
+
+   render->view_mask = subpass->view_mask;
+   render->mrtss_samples = subpass->mrtss_samples;
+   render->legacy_dithering_enabled = subpass->legacy_dithering_enabled;
+
+   render->color_count = subpass->color_count;
+   for (uint32_t a = 0; a < subpass->color_count; a++) {
+      const struct vk_subpass_attachment *sp_att =
+         &subpass->color_attachments[a];
+      render->color_attachments[a] = *sp_att;
+      render->attachment_samples |= vk_subpass_attachment_samples(pass, sp_att);
+   }
+
+   if (subpass->depth_stencil_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->depth_stencil_attachment;
+      render->depth_stencil_attachment = *sp_att;
+      render->attachment_samples |= vk_subpass_attachment_samples(pass, sp_att);
+   }
+
+   if (subpass->fragment_shading_rate_attachment != NULL) {
+      render->fragment_shading_rate_attachment_texel_size =
+         subpass->fragment_shading_rate_attachment_texel_size;
+      render->fragment_shading_rate_attachment =
+         *subpass->fragment_shading_rate_attachment;
+   }
+}
+
+static bool
+vk_render_can_add_subpass(const struct vk_render *render,
+                          const struct vk_render_pass *pass,
+                          const struct vk_subpass *subpass)
+{
+   const struct vk_physical_device *device = pass->base.device->physical;
+
+   /* We can always add to an empty render */
+   if (vk_render_is_empty(render))
+      return true;
+
+   /* If the subpass has no attachments, then the sample count is determined
+    * based on dynamic state and/or pipelines.  Merging two of those is
+    * probably safe if variableMultisampleRate is supported but there also
+    * doesn't seem to be much point in doing so since there's no tile memory
+    * to share anyway.  We definitely can't merge one with attachments into
+    * one without.
+    */
+   if (!vk_render_has_attachments(render) ||
+       (subpass->color_count == 0 && subpass->depth_stencil_attachment == NULL))
+      return false;
+
+   /* View mask is per-render */
+   if (render->view_mask != subpass->view_mask)
+      return false;
+
+   /* Multisample render to single sample does a multisampled render and then
+    * immediately resolves the results, leaving no multisampling at the end of
+    * the subpass.  If the previous subpass did MRTSS then it makes no sense
+    * to merge something into the end of it because that subpass would have
+    * access to the per-sample values, not the resolved values.
+    *
+    * However, if the sample counts otheriwse match, then it's fine to have a
+    * regular multisampled subpass merged with a MRTSS subpass right after it.
+    */
+   if (render->mrtss_samples != 0)
+      return false;
+
+   if (subpass->mrtss_samples != 0 &&
+       subpass->mrtss_samples != render->attachment_samples)
+      return false;
+
+   if (subpass->legacy_dithering_enabled != render->legacy_dithering_enabled)
+      return false;
+
+   /* For the purposes of vk_render_[can_]add_subpass(), we assume that color
+    * attachments are always tightly packed.  This means you can't use
+    * vk_render_init_single_subpass() and then vk_render_add_subpass() to it
+    * later.
+    */
+   for (uint32_t c = 0; c < render->color_count; c++)
+      assert(render->color_attachments[c].attachment != VK_ATTACHMENT_UNUSED);
+
+   uint32_t new_color_count = render->color_count;
+   for (uint32_t a = 0; a < subpass->color_count; a++) {
+      const struct vk_subpass_attachment *sp_att =
+         &subpass->color_attachments[a];
+      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+         continue;
+
+      /* We could theoretically merge subpasses with different sample counts
+       * if we have VK_AMD_mixed_attachment_samples or
+       * VK_NV_framebuffer_mixed_samples but the rules are weird and hard to
+       * follow and those drivers aren't going to benefit much from subpass
+       * merging anyway.  Just reject merges with differing sample counts.
+       */
+      if (vk_subpass_attachment_samples(pass, sp_att) !=
+          render->attachment_samples)
+         return false;
+
+      bool found = false;
+      for (uint32_t c = 0; c < render->color_count; c++) {
+         const struct vk_subpass_attachment *r_att =
+            &render->color_attachments[c];
+         if (r_att->attachment == sp_att->attachment) {
+            /* If a previous subpass resolves this attachment then we need to
+             * do that resolve BEFORE this subpass writes anything.  We can't
+             * merge them.
+             */
+            if (r_att->resolve != NULL)
+               return false;
+
+            found = true;
+            break;
+         }
+      }
+
+      /* If we didn't find it, we'll need a new attachment */
+      if (!found)
+         new_color_count++;
+   }
+
+   if (new_color_count > device->properties.maxColorAttachments)
+      return false;
+
+   if (subpass->depth_stencil_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->depth_stencil_attachment;
+      const struct vk_subpass_attachment *r_att =
+         &render->depth_stencil_attachment;
+
+      /* We can only have one depth/stencil attachment bound and can't switch
+       * it mid-rendering.  If there's a mismatch, we can't merge.
+       */
+      assert(sp_att->attachment != VK_ATTACHMENT_UNUSED);
+      if (r_att->attachment != VK_ATTACHMENT_UNUSED &&
+          r_att->attachment != sp_att->attachment)
+         return false;
+
+      /* See the similar check for color above */
+      if (vk_subpass_attachment_samples(pass, sp_att) !=
+          render->attachment_samples)
+         return false;
+
+      /* If a previous subpass resolves depth/stencil then we need to do that
+       * resolve BEFORE this subpass writes anything.  We can't merge them
+       * unless this subpass treats the depth/stencil atachment as read-only.
+       */
+      if (r_att->resolve != NULL) {
+         if ((sp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
+             !vk_image_layout_is_read_only(sp_att->layout,
+                                           VK_IMAGE_ASPECT_DEPTH_BIT))
+            return false;
+
+         if ((sp_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT) &&
+             !vk_image_layout_is_read_only(sp_att->stencil_layout,
+                                           VK_IMAGE_ASPECT_STENCIL_BIT))
+            return false;
+
+         /* Or if we also have a resolve attachment.  We can't resolve twice
+          * with a single CmdBegin/EndRendering().
+          */
+         if (r_att->resolve != NULL)
+            return false;
+      }
+   }
+
+   if (subpass->fragment_shading_rate_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->fragment_shading_rate_attachment;
+      const struct vk_subpass_attachment *r_att =
+         &render->fragment_shading_rate_attachment;
+
+      /* We can't use a fragment shading rate attachment that was written as a
+       * color attachment in a previous subpass.  This shouldn't even really
+       * be possible given size and other constraints but it doesn't hurt to
+       * check.
+       */
+      for (uint32_t c = 0; c < render->color_count; c++) {
+         if (render->color_attachments[c].attachment == sp_att->attachment)
+            return false;
+      }
+
+      /* We can only have one fragment shading rate attachment bound and can't
+       * switch it mid-rendering.  If there's a mismatch, we can't merge.
+       */
+      assert(r_att->attachment != VK_ATTACHMENT_UNUSED);
+      if (r_att->attachment != VK_ATTACHMENT_UNUSED &&
+          r_att->attachment != sp_att->attachment)
+         return false;
+
+      if (subpass->fragment_shading_rate_attachment_texel_size.width !=
+             render->fragment_shading_rate_attachment_texel_size.width ||
+          subpass->fragment_shading_rate_attachment_texel_size.height !=
+             render->fragment_shading_rate_attachment_texel_size.height)
+         return false;
+   }
+
+   return true;
+}
+
+/* Earlier layouts win.  We prefer We prefer read/write over read-only and
+ * GENERAL over specific layouts because, presumably, the client had a
+ * reason for specifying GENERAL.
+ */
+static const VkImageLayout color_layout_ranking[] = {
+   VK_IMAGE_LAYOUT_GENERAL,
+   VK_IMAGE_LAYOUT_ATTACHMENT_OPTIMAL,
+   VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+   VK_IMAGE_LAYOUT_MAX_ENUM,
+};
+
+static const VkImageLayout depth_layout_ranking[] = {
+   VK_IMAGE_LAYOUT_GENERAL,
+   VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+   VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL,
+   VK_IMAGE_LAYOUT_MAX_ENUM,
+};
+
+static const VkImageLayout stencil_layout_ranking[] = {
+   VK_IMAGE_LAYOUT_GENERAL,
+   VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL,
+   VK_IMAGE_LAYOUT_STENCIL_READ_ONLY_OPTIMAL,
+   VK_IMAGE_LAYOUT_MAX_ENUM,
+};
+
+static const VkImageLayout fsr_layout_ranking[] = {
+   VK_IMAGE_LAYOUT_GENERAL,
+   VK_IMAGE_LAYOUT_FRAGMENT_SHADING_RATE_ATTACHMENT_OPTIMAL_KHR,
+   VK_IMAGE_LAYOUT_MAX_ENUM,
+};
+
+static VkImageLayout
+choose_best_layout(VkImageLayout a, VkImageLayout b,
+                   const VkImageLayout *ranking)
+{
+   if (a == b)
+      return a;
+
+   for (uint32_t i = 0; ranking[i] != VK_IMAGE_LAYOUT_MAX_ENUM; i++) {
+      if (ranking[i] == a)
+         return a;
+      if (ranking[i] == b)
+         return b;
+   }
+
+   UNREACHABLE("Invalid layout for aspect");
+   return VK_IMAGE_LAYOUT_GENERAL;
+}
+
+static void
+vk_subpass_attachment_merge(struct vk_subpass_attachment *r_att,
+                            const struct vk_subpass_attachment *sp_att,
+                            const VkImageLayout *layout_ranking)
+{
+   assert(r_att->aspects == sp_att->aspects);
+   r_att->usage |= sp_att->usage;
+
+   r_att->layout = choose_best_layout(r_att->layout, sp_att->layout,
+                                      layout_ranking);
+   if (r_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
+      r_att->stencil_layout = choose_best_layout(r_att->stencil_layout,
+                                                 sp_att->stencil_layout,
+                                                 stencil_layout_ranking);
+   } else {
+      assert(r_att->stencil_layout == VK_IMAGE_LAYOUT_UNDEFINED);
+   }
+
+   r_att->first_subpass |= sp_att->first_subpass;
+   r_att->last_subpass |= sp_att->last_subpass;
+
+   assert(r_att->resolve_mode == VK_RESOLVE_MODE_NONE);
+   assert(r_att->stencil_resolve_mode == VK_RESOLVE_MODE_NONE);
+   r_att->resolve_mode = sp_att->resolve_mode;
+   r_att->stencil_resolve_mode = sp_att->stencil_resolve_mode;
+
+   if (sp_att->resolve != NULL) {
+      assert(r_att->resolve == NULL);
+      r_att->resolve = sp_att->resolve;
+   }
+}
+
+static void
+vk_render_add_subpass(struct vk_render *render,
+                      const struct vk_render_pass *pass,
+                      const struct vk_subpass *subpass)
+{
+   assert(vk_render_can_add_subpass(render, pass, subpass));
+
+   if (render->view_mask == 0)
+      render->view_mask = subpass->view_mask;
+   else
+      assert(render->view_mask == subpass->view_mask);
+
+   if (subpass->mrtss_samples != 0) {
+      assert(render->mrtss_samples == 0);
+      render->mrtss_samples = subpass->mrtss_samples;
+   }
+
+   render->legacy_dithering_enabled |= subpass->legacy_dithering_enabled;
+
+   for (uint32_t a = 0; a < subpass->color_count; a++) {
+      const struct vk_subpass_attachment *sp_att =
+         &subpass->color_attachments[a];
+      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+         continue;
+
+      bool found = false;
+      for (uint32_t c = 0; c < render->color_count; c++) {
+         struct vk_subpass_attachment *r_att = &render->color_attachments[c];
+         assert(r_att->attachment != VK_ATTACHMENT_UNUSED);
+         if (r_att->attachment == sp_att->attachment) {
+            vk_subpass_attachment_merge(r_att, sp_att, color_layout_ranking);
+            found = true;
+            break;
+         }
+      }
+
+      if (!found) {
+         assert(render->color_count < MESA_VK_MAX_COLOR_ATTACHMENTS);
+         render->color_attachments[render->color_count++] = *sp_att;
+         render->attachment_samples |=
+            vk_subpass_attachment_samples(pass, sp_att);
+      }
+   }
+
+   if (subpass->depth_stencil_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->depth_stencil_attachment;
+      struct vk_subpass_attachment *r_att =
+         &render->depth_stencil_attachment;
+
+      if (r_att->attachment == VK_ATTACHMENT_UNUSED) {
+         *r_att = *sp_att;
+         render->attachment_samples |=
+            vk_subpass_attachment_samples(pass, sp_att);
+      } else {
+         vk_subpass_attachment_merge(r_att, sp_att, depth_layout_ranking);
+      }
+   }
+
+   if (subpass->fragment_shading_rate_attachment != NULL) {
+      const struct vk_subpass_attachment *sp_att =
+         subpass->fragment_shading_rate_attachment;
+      struct vk_subpass_attachment *r_att =
+         &render->fragment_shading_rate_attachment;
+
+      if (r_att->attachment == VK_ATTACHMENT_UNUSED) {
+         render->fragment_shading_rate_attachment_texel_size =
+            subpass->fragment_shading_rate_attachment_texel_size;
+         *r_att = *sp_att;
+      } else {
+         assert(subpass->fragment_shading_rate_attachment_texel_size.width ==
+                render->fragment_shading_rate_attachment_texel_size.width);
+         assert(subpass->fragment_shading_rate_attachment_texel_size.height ==
+                render->fragment_shading_rate_attachment_texel_size.height);
+         vk_subpass_attachment_merge(r_att, sp_att, fsr_layout_ranking);
+      }
+   }
+
+   /* We don't actually bind input attachments directly here.  However, since
+    * we extend the lifeteims of subpass attachments, we need to take input
+    * attachments into account in the first/last_subpass flags so they
+    * accurately represent the entire range described by the render.
+    */
+   for (uint32_t a = 0; a < subpass->input_count; a++) {
+      const struct vk_subpass_attachment *sp_att =
+         &subpass->input_attachments[a];
+      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+         continue;
+
+      if (sp_att->first_subpass == 0 && sp_att->last_subpass == 0)
+         continue;
+
+      struct vk_subpass_attachment *r_att;
+      for (uint32_t c = 0; c < render->color_count; c++) {
+         r_att = &render->color_attachments[c];
+         if (r_att->attachment == sp_att->attachment) {
+            r_att->first_subpass |= sp_att->first_subpass;
+            r_att->last_subpass |= sp_att->last_subpass;
+            break;
+         }
+      }
+
+      r_att = &render->depth_stencil_attachment;
+      if (r_att->attachment == sp_att->attachment) {
+         r_att->first_subpass |= sp_att->first_subpass;
+         r_att->last_subpass |= sp_att->last_subpass;
+      }
+
+      r_att = &render->fragment_shading_rate_attachment;
+      if (r_att->attachment == sp_att->attachment) {
+         r_att->first_subpass |= sp_att->first_subpass;
+         r_att->last_subpass |= sp_att->last_subpass;
+      }
+   }
+}
+
+static bool
+vk_subpass_dependency_allowed_mid_subpass(const struct vk_subpass_dependency *dep,
+                                          uint32_t view_mask)
+{
+   /* From the Vulkan 1.4.335 spec:
+    *
+    *    "If srcSubpass is equal to dstSubpass then the VkSubpassDependency
+    *    does not directly define a dependency. Instead, it enables pipeline
+    *    barriers to be used in a render pass instance within the identified
+    *    subpass, where the scopes of one pipeline barrier must be a subset of
+    *    those described by one subpass dependency. Subpass dependencies
+    *    specified in this way that include framebuffer-space stages in the
+    *    srcStageMask must only include framebuffer-space stages in
+    *    dstStageMask, and must include VK_DEPENDENCY_BY_REGION_BIT."
+    */
+
+   const VkPipelineStageFlags2 src_stage_mask =
+      vk_expand_src_stage_flags2(dep->src_stage_mask);
+
+   const VkPipelineStageFlags2 framebuffer_stage_mask =
+      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+      VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+      VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT |
+      VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
+
+   if (!(src_stage_mask & framebuffer_stage_mask))
+      return true;
+
+   const VkPipelineStageFlags2 dst_stage_mask =
+      vk_expand_dst_stage_flags2(dep->dst_stage_mask);
+
+   if (dst_stage_mask & ~framebuffer_stage_mask)
+      return false;
+
+   if (!(dep->flags & VK_DEPENDENCY_BY_REGION_BIT))
+      return false;
+
+   /* From the Vulkan 1.4.335 spec:
+    *
+    *    "When a subpass dependency is specified in this way for a subpass
+    *    that has more than one view in its view mask, its dependencyFlags
+    *    must include VK_DEPENDENCY_VIEW_LOCAL_BIT."
+    */
+   if (util_bitcount(view_mask) > 1) {
+      if (!(dep->flags & VK_DEPENDENCY_VIEW_LOCAL_BIT))
+         return false;
+
+      /* This is a bit conservative because Vulkan technically allows you to
+       * thread subpasses together that have different view masks but where
+       * views in one subpass map to views in another.  We really don't want
+       * to deal with that shenanigans so we just disallow subpass merging
+       * whenever viewOffset != 0.  This is safe to do (and even assert!)
+       * because this is required when srcSubpass == dstSubpass.
+       */
+      if (dep->view_offset != 0)
+         return false;
+   }
+
+   return true;
+}
+
+static uint32_t
+vk_subpass_get_color_attachment_index(const struct vk_subpass *subpass,
+                                      uint32_t attachment)
+{
+   uint32_t color_index = VK_ATTACHMENT_UNUSED;
+   for (uint32_t i = 0; i < subpass->color_count; i++) {
+      if (subpass->color_attachments[i].attachment == attachment) {
+         assert(color_index == VK_ATTACHMENT_UNUSED);
+         color_index = i;
+      }
+   }
+   return color_index;
+}
+
+static uint32_t
+vk_subpass_get_input_attachment_index(const struct vk_subpass *subpass,
+                                      uint32_t attachment)
+{
+   uint32_t input_index = VK_ATTACHMENT_UNUSED;
+   for (uint32_t i = 0; i < subpass->input_count; i++) {
+      if (subpass->input_attachments[i].attachment == attachment) {
+         assert(input_index == VK_ATTACHMENT_UNUSED);
+         input_index = i;
+      }
+   }
+   return input_index;
+}
+
+static void
+vk_subpass_init_pipeline_infos(struct vk_render_pass *pass,
+                               uint32_t subpass_idx,
+                               const struct vk_render *render)
+{
+   struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
+   uint32_t rar_colors[MESA_VK_MAX_COLOR_ATTACHMENTS];
+
+   STATIC_ASSERT(VK_ATTACHMENT_UNUSED == (uint32_t)-1);
+   memset(subpass->ial.colors, -1, sizeof(subpass->ial.colors));
+   memset(rar_colors, -1, sizeof(rar_colors));
+
+   STATIC_ASSERT(VK_FORMAT_UNDEFINED == 0);
+   memset(subpass->color_attachment_formats, 0,
+          sizeof(subpass->color_attachment_formats));
+
+   memset(subpass->sample_count_amd.samples, 0,
+          sizeof(subpass->sample_count_amd.samples));
+
+   for (uint32_t c = 0; c < render->color_count; c++) {
+      const struct vk_subpass_attachment *r_att = &render->color_attachments[c];
+      if (r_att->attachment == VK_ATTACHMENT_UNUSED)
+         continue;
+
+      assert(r_att->attachment < pass->attachment_count);
+      const struct vk_render_pass_attachment *rp_att =
+         &pass->attachments[r_att->attachment];
+
+      rar_colors[c] =
+         vk_subpass_get_color_attachment_index(subpass, r_att->attachment);
+      subpass->ial.colors[c] =
+         vk_subpass_get_input_attachment_index(subpass, r_att->attachment);
+
+      subpass->color_attachment_formats[c] = rp_att->format;
+      subpass->sample_count_amd.samples[c] = rp_att->samples;
+   }
+
+   subpass->ial.depth = VK_ATTACHMENT_UNUSED;
+   subpass->ial.stencil = VK_ATTACHMENT_UNUSED;
+
+   VkFormat depth_format = VK_FORMAT_UNDEFINED;
+   VkFormat stencil_format = VK_FORMAT_UNDEFINED;
+   VkSampleCountFlagBits depth_stencil_samples = VK_SAMPLE_COUNT_1_BIT;
+   if (render->depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED) {
+      const struct vk_subpass_attachment *r_att =
+         &render->depth_stencil_attachment;
+      assert(r_att->attachment < pass->attachment_count);
+      const struct vk_render_pass_attachment *rp_att =
+         &pass->attachments[r_att->attachment];
+
+      const uint32_t ia_idx =
+         vk_subpass_get_input_attachment_index(subpass, r_att->attachment);
+
+      if (rp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
+         depth_format = rp_att->format;
+         subpass->ial.depth = ia_idx;
+      }
+
+      if (rp_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
+         stencil_format = rp_att->format;
+         subpass->ial.stencil = ia_idx;
+      }
+
+      depth_stencil_samples = rp_att->samples;
+   }
+
+   subpass->sample_count_amd.info = (VkAttachmentSampleCountInfoAMD) {
+      .sType = VK_STRUCTURE_TYPE_ATTACHMENT_SAMPLE_COUNT_INFO_AMD,
+      .pNext = NULL,
+      .colorAttachmentCount = render->color_count,
+      .pColorAttachmentSamples = subpass->sample_count_amd.samples,
+      .depthStencilAttachmentSamples = depth_stencil_samples,
+   };
+
+   subpass->rar_info = (VkRenderingAttachmentRemapInfoMESA) {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_REMAP_INFO_MESA,
+      .pNext = &subpass->sample_count_amd.info,
+      .depthStencilAttachmentEnable =
+         subpass->depth_stencil_attachment != NULL,
+   };
+   STATIC_ASSERT(sizeof(subpass->rar_info.colorAttachmentRemap) ==
+                 sizeof(rar_colors));
+   memcpy(subpass->rar_info.colorAttachmentRemap,
+          rar_colors, sizeof(rar_colors));
+
+   subpass->ial.info = (VkRenderingInputAttachmentIndexInfo) {
+      .sType = VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
+      .pNext = &subpass->rar_info,
+      .colorAttachmentCount = render->color_count,
+      .pColorAttachmentInputIndices = subpass->ial.colors,
+      /* From the Vulkan 1.3.204 spec:
+       *
+       *    VUID-vkCmdDraw-OpTypeImage-07468
+       *
+       *    "If any shader executed by this pipeline accesses an OpTypeImage
+       *     variable with a Dim operand of SubpassData, it must be decorated
+       *     with an InputAttachmentIndex that corresponds to a valid input
+       *     attachment in the current subpass."
+       *
+       * So we don't have to worry about the missing InputAttachmentIndex
+       * decoration (AKA NO_INDEX) here, the depth/stencil attachment is
+       * either not used as an input attachment, or it has an explicit
+       * index.
+       */
+      .pDepthInputAttachmentIndex = &subpass->ial.depth,
+      .pStencilInputAttachmentIndex = &subpass->ial.stencil,
+   };
+
+   subpass->pipeline_info = (VkPipelineRenderingCreateInfo) {
+      .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+      .pNext = &subpass->ial.info,
+      .viewMask = pass->is_multiview ? render->view_mask : 0,
+      .colorAttachmentCount = render->color_count,
+      .pColorAttachmentFormats = subpass->color_attachment_formats,
+      .depthAttachmentFormat = depth_format,
+      .stencilAttachmentFormat = stencil_format,
+   };
+
+   subpass->inheritance_info = (VkCommandBufferInheritanceRenderingInfo) {
+      .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO,
+      .pNext = &subpass->ial.info,
+      /* If we're inheriting, the contents are clearly in secondaries */
+      .flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT,
+      .viewMask = pass->is_multiview ? render->view_mask : 0,
+      .colorAttachmentCount = render->color_count,
+      .pColorAttachmentFormats = subpass->color_attachment_formats,
+      .depthAttachmentFormat = depth_format,
+      .stencilAttachmentFormat = stencil_format,
+      .rasterizationSamples = render->attachment_samples,
+   };
+}
+
+bool
+vk_render_pass_try_merge_subpass(struct vk_render_pass *pass,
+                                 uint32_t subpass_idx)
+{
+   assert(subpass_idx > 0);
+   assert(pass->subpasses[subpass_idx].merge == MESA_VK_SUBPASS_MERGE_SINGLE);
+
+   const uint32_t merge_begin =
+      vk_render_pass_find_merge_begin(pass, subpass_idx - 1);
+
+   for (uint32_t d = 0; d < pass->dependency_count; d++) {
+      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
+      if (dep->src_subpass == VK_SUBPASS_EXTERNAL ||
+          dep->dst_subpass == VK_SUBPASS_EXTERNAL)
+         continue;
+
+      assert(dep->src_subpass <= dep->dst_subpass);
+
+      if (dep->src_subpass < merge_begin || subpass_idx < dep->dst_subpass)
+         continue;
+
+      if (dep->src_subpass == dep->dst_subpass)
+         continue;
+
+      /* We won't merge them unless the view masks match anyway, so it doesn't
+       * matter which one we choose.
+       */
+      const uint32_t view_mask =
+         pass->subpasses[dep->dst_subpass].view_mask;
+      if (!vk_subpass_dependency_allowed_mid_subpass(dep, view_mask))
+         return false;
+   }
+
+   struct vk_render render;
+   vk_render_init_empty(&render);
+   for (uint32_t s = merge_begin; s < subpass_idx; s++)
+      vk_render_add_subpass(&render, pass, &pass->subpasses[s]);
+
+   if (!vk_render_can_add_subpass(&render, pass,
+                                  &pass->subpasses[subpass_idx]))
+      return false;
+
+   vk_render_add_subpass(&render, pass, &pass->subpasses[subpass_idx]);
+
+   /* Adjust the merge flags */
+   assert(pass->subpasses[subpass_idx - 1].merge & MESA_VK_SUBPASS_MERGE_END);
+   assert(pass->subpasses[subpass_idx].merge == MESA_VK_SUBPASS_MERGE_SINGLE);
+
+   pass->subpasses[subpass_idx - 1].merge &= ~MESA_VK_SUBPASS_MERGE_END;
+   pass->subpasses[subpass_idx].merge = MESA_VK_SUBPASS_MERGE_END;
+
+   /* Regenerate pipeline info */
+   for (uint32_t s = merge_begin; s <= subpass_idx; s++)
+      vk_subpass_init_pipeline_infos(pass, s, &render);
+
+   return true;
+}
+
+struct vk_render_pass *
+vk_render_pass_create(struct vk_device *device,
+                      const VkRenderPassCreateInfo2 *pCreateInfo,
+                      const VkAllocationCallbacks *alloc)
+{
    assert(pCreateInfo->sType == VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO_2);
 
    VK_MULTIALLOC(ma);
@@ -476,23 +1261,15 @@ vk_common_CreateRenderPass2(VkDevice _device,
                            pCreateInfo->dependencyCount);
 
    uint32_t subpass_attachment_count = 0;
-   uint32_t subpass_color_attachment_count = 0;
    for (uint32_t i = 0; i < pCreateInfo->subpassCount; i++) {
       subpass_attachment_count +=
          num_subpass_attachments2(&pCreateInfo->pSubpasses[i]);
-      subpass_color_attachment_count +=
-         pCreateInfo->pSubpasses[i].colorAttachmentCount;
    }
    VK_MULTIALLOC_DECL(&ma, struct vk_subpass_attachment, subpass_attachments,
                       subpass_attachment_count);
-   VK_MULTIALLOC_DECL(&ma, VkFormat, subpass_color_formats,
-                      subpass_color_attachment_count);
-   VK_MULTIALLOC_DECL(&ma, VkSampleCountFlagBits, subpass_color_samples,
-                      subpass_color_attachment_count);
 
-   if (!vk_object_multizalloc(device, &ma, pAllocator,
-                              VK_OBJECT_TYPE_RENDER_PASS))
-      return VK_ERROR_OUT_OF_HOST_MEMORY;
+   if (!vk_object_multizalloc(device, &ma, alloc, VK_OBJECT_TYPE_RENDER_PASS))
+      return NULL;
 
    pass->attachment_count = pCreateInfo->attachmentCount;
    pass->attachments = attachments;
@@ -507,16 +1284,11 @@ vk_common_CreateRenderPass2(VkDevice _device,
    }
 
    struct vk_subpass_attachment *next_subpass_attachment = subpass_attachments;
-   VkFormat *next_subpass_color_format = subpass_color_formats;
-   VkSampleCountFlagBits *next_subpass_color_samples = subpass_color_samples;
    for (uint32_t s = 0; s < pCreateInfo->subpassCount; s++) {
       const VkSubpassDescription2 *desc = &pCreateInfo->pSubpasses[s];
       struct vk_subpass *subpass = &pass->subpasses[s];
-      const VkMultisampledRenderToSingleSampledInfoEXT *mrtss =
-            vk_find_struct_const(desc->pNext, MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT);
-      if (mrtss && !mrtss->multisampledRenderToSingleSampledEnable)
-         mrtss = NULL;
 
+      subpass->merge = MESA_VK_SUBPASS_MERGE_SINGLE;
       subpass->attachment_count = num_subpass_attachments2(desc);
       subpass->attachments = next_subpass_attachment;
 
@@ -541,6 +1313,11 @@ vk_common_CreateRenderPass2(VkDevice _device,
        */
       subpass->view_mask = desc->viewMask ? desc->viewMask : 1;
       pass->view_mask |= subpass->view_mask;
+
+      const VkMultisampledRenderToSingleSampledInfoEXT *mrtss_info =
+            vk_find_struct_const(desc->pNext, MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT);
+      if (mrtss_info && mrtss_info->multisampledRenderToSingleSampledEnable)
+         subpass->mrtss_samples = mrtss_info->rasterizationSamples;
 
       subpass->input_count = desc->inputAttachmentCount;
       if (desc->inputAttachmentCount > 0) {
@@ -587,6 +1364,35 @@ vk_common_CreateRenderPass2(VkDevice _device,
          }
       }
 
+      for (uint32_t a = 0; a < desc->colorAttachmentCount; a++) {
+         struct vk_subpass_attachment *sp_att = &subpass->color_attachments[a];
+         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+            continue;
+
+         assert(sp_att->attachment < pass->attachment_count);
+         const struct vk_render_pass_attachment *rp_att =
+            &pass->attachments[sp_att->attachment];
+
+         if (sp_att->resolve != NULL) {
+            assert(rp_att->samples > 1);
+
+            assert(sp_att->resolve->attachment < pass->attachment_count);
+            const struct vk_render_pass_attachment *resolve_rp_att =
+               &pass->attachments[sp_att->resolve->attachment];
+
+            if (resolve_rp_att->has_external_format) {
+               sp_att->resolve_mode =
+                  VK_RESOLVE_MODE_EXTERNAL_FORMAT_DOWNSAMPLE_BIT_ANDROID;
+            } else {
+               assert(resolve_rp_att->format == rp_att->format);
+               sp_att->resolve_mode = resolve_mode_for_format(rp_att->format);
+            }
+         } else if (subpass->mrtss_samples != 0 &&
+                    rp_att->samples == VK_SAMPLE_COUNT_1_BIT) {
+            sp_att->resolve_mode = resolve_mode_for_format(rp_att->format);
+         }
+      }
+
       if (desc->pDepthStencilAttachment &&
           desc->pDepthStencilAttachment->attachment != VK_ATTACHMENT_UNUSED) {
          subpass->depth_stencil_attachment = next_subpass_attachment++;
@@ -602,7 +1408,7 @@ vk_common_CreateRenderPass2(VkDevice _device,
          vk_find_struct_const(desc->pNext,
                               SUBPASS_DESCRIPTION_DEPTH_STENCIL_RESOLVE);
 
-      if (ds_resolve) {
+      if (ds_resolve && subpass->depth_stencil_attachment) {
          if (ds_resolve->pDepthStencilResolveAttachment &&
              ds_resolve->pDepthStencilResolveAttachment->attachment != VK_ATTACHMENT_UNUSED) {
             subpass->depth_stencil_resolve_attachment = next_subpass_attachment++;
@@ -616,7 +1422,39 @@ vk_common_CreateRenderPass2(VkDevice _device,
                                                subpass->depth_stencil_resolve_attachment,
                                                pCreateInfo);
          }
-         if (subpass->depth_stencil_resolve_attachment || mrtss) {
+
+         struct vk_subpass_attachment *sp_att =
+            subpass->depth_stencil_attachment;
+         assert(sp_att->attachment < pass->attachment_count);
+         const struct vk_render_pass_attachment *rp_att =
+            &pass->attachments[sp_att->attachment];
+
+         if (subpass->depth_stencil_resolve_attachment)
+            assert(rp_att->samples > 1);
+
+         VkImageAspectFlags resolve_aspects = rp_att->aspects;
+         if (subpass->depth_stencil_resolve_attachment) {
+            struct vk_subpass_attachment *resolve_sp_att =
+               subpass->depth_stencil_resolve_attachment;
+            assert(resolve_sp_att->attachment < pass->attachment_count);
+            const struct vk_render_pass_attachment *resolve_rp_att =
+               &pass->attachments[resolve_sp_att->attachment];
+
+            /* From the Vulkan 1.3.204 spec:
+             *
+             *    "VkSubpassDescriptionDepthStencilResolve::depthResolveMode is
+             *    ignored if the VkFormat of the pDepthStencilResolveAttachment
+             *    does not have a depth component. Similarly,
+             *    VkSubpassDescriptionDepthStencilResolve::stencilResolveMode is
+             *    ignored if the VkFormat of the pDepthStencilResolveAttachment
+             *    does not have a stencil component."
+             */
+            resolve_aspects &= resolve_rp_att->aspects;
+         }
+
+         if (subpass->depth_stencil_resolve_attachment ||
+             (subpass->mrtss_samples != 0 &&
+              rp_att->samples == VK_SAMPLE_COUNT_1_BIT)) {
             /* From the Vulkan 1.3.204 spec:
              *
              *    VUID-VkSubpassDescriptionDepthStencilResolve-pDepthStencilResolveAttachment-03178
@@ -628,9 +1466,19 @@ vk_common_CreateRenderPass2(VkDevice _device,
             assert(ds_resolve->depthResolveMode != VK_RESOLVE_MODE_NONE ||
                    ds_resolve->stencilResolveMode != VK_RESOLVE_MODE_NONE);
 
-            subpass->depth_resolve_mode = ds_resolve->depthResolveMode;
-            subpass->stencil_resolve_mode = ds_resolve->stencilResolveMode;
+            if (resolve_aspects & VK_IMAGE_ASPECT_DEPTH_BIT)
+               sp_att->resolve_mode = ds_resolve->depthResolveMode;
+            if (resolve_aspects & VK_IMAGE_ASPECT_STENCIL_BIT)
+               sp_att->stencil_resolve_mode = ds_resolve->stencilResolveMode;
          }
+
+         /* Technicaly, I don't think this is supposed to happen but there's
+          * enough crazy around resolves and depth/stencil aspects that we may
+          * as well do one final check just to be sure.
+          */
+         if (sp_att->resolve_mode == VK_RESOLVE_MODE_NONE &&
+             sp_att->stencil_resolve_mode == VK_RESOLVE_MODE_NONE)
+            sp_att->resolve = NULL;
       }
 
       const VkFragmentShadingRateAttachmentInfoKHR *fsr_att_info =
@@ -693,149 +1541,12 @@ vk_common_CreateRenderPass2(VkDevice _device,
          }
       }
 
-      VkFormat *color_formats = NULL;
-      VkSampleCountFlagBits *color_samples = NULL;
-      VkSampleCountFlagBits samples = 0;
-      if (desc->colorAttachmentCount > 0) {
-         color_formats = next_subpass_color_format;
-         color_samples = next_subpass_color_samples;
-         for (uint32_t a = 0; a < desc->colorAttachmentCount; a++) {
-            const VkAttachmentReference2 *ref = &desc->pColorAttachments[a];
-            if (ref->attachment >= pCreateInfo->attachmentCount) {
-               color_formats[a] = VK_FORMAT_UNDEFINED;
-               color_samples[a] = VK_SAMPLE_COUNT_1_BIT;
-            } else {
-               const VkAttachmentDescription2 *att =
-                  &pCreateInfo->pAttachments[ref->attachment];
-
-               color_formats[a] = att->format;
-               color_samples[a] = att->samples;
-
-               samples |= att->samples;
-            }
-         }
-         next_subpass_color_format += desc->colorAttachmentCount;
-         next_subpass_color_samples += desc->colorAttachmentCount;
-      }
-
-      subpass->ial.depth = VK_ATTACHMENT_UNUSED;
-      subpass->ial.stencil = VK_ATTACHMENT_UNUSED;
-
-      VkFormat depth_format = VK_FORMAT_UNDEFINED;
-      VkFormat stencil_format = VK_FORMAT_UNDEFINED;
-      VkSampleCountFlagBits depth_stencil_samples = VK_SAMPLE_COUNT_1_BIT;
-      if (desc->pDepthStencilAttachment != NULL) {
-         const VkAttachmentReference2 *ref = desc->pDepthStencilAttachment;
-         if (ref->attachment < pCreateInfo->attachmentCount) {
-            const VkAttachmentDescription2 *att =
-               &pCreateInfo->pAttachments[ref->attachment];
-            uint32_t ia_idx = VK_ATTACHMENT_UNUSED;
-
-            for (uint32_t j = 0; j < subpass->input_count; j++) {
-               if (subpass->input_attachments[j].attachment == ref->attachment)
-                  ia_idx = j;
-            }
-
-            if (vk_format_has_depth(att->format)) {
-               depth_format = att->format;
-               subpass->ial.depth = ia_idx;
-            }
-
-            if (vk_format_has_stencil(att->format)) {
-               stencil_format = att->format;
-               subpass->ial.stencil = ia_idx;
-            }
-
-            depth_stencil_samples = att->samples;
-
-            samples |= att->samples;
-         }
-      }
-
-      subpass->sample_count_info_amd = (VkAttachmentSampleCountInfoAMD) {
-         .sType = VK_STRUCTURE_TYPE_ATTACHMENT_SAMPLE_COUNT_INFO_AMD,
-         .pNext = NULL,
-         .colorAttachmentCount = desc->colorAttachmentCount,
-         .pColorAttachmentSamples = color_samples,
-         .depthStencilAttachmentSamples = depth_stencil_samples,
-      };
-
-      subpass->ial.info = (VkRenderingInputAttachmentIndexInfo) {
-         .sType = VK_STRUCTURE_TYPE_RENDERING_INPUT_ATTACHMENT_INDEX_INFO,
-         .pNext = &subpass->sample_count_info_amd,
-         .colorAttachmentCount = subpass->color_count,
-         .pColorAttachmentInputIndices = subpass->ial.colors,
-         /* From the Vulkan 1.3.204 spec:
-          *
-          *    VUID-vkCmdDraw-OpTypeImage-07468
-          *
-          *    "If any shader executed by this pipeline accesses an OpTypeImage
-          *     variable with a Dim operand of SubpassData, it must be decorated
-          *     with an InputAttachmentIndex that corresponds to a valid input
-          *     attachment in the current subpass."
-          *
-          * So we don't have to worry about the missing InputAttachmentIndex
-          * decoration (AKA NO_INDEX) here, the depth/stencil attachment is
-          * either not used as an input attachment, or it has an explicit
-          * index.
-          */
-         .pDepthInputAttachmentIndex = &subpass->ial.depth,
-         .pStencilInputAttachmentIndex = &subpass->ial.stencil,
-      };
-
-      /* Build the color -> input attachment map. */
-      for (uint32_t i = 0; i < subpass->color_count; i++) {
-         subpass->ial.colors[i] = VK_ATTACHMENT_UNUSED;
-
-         if (subpass->color_attachments[i].attachment == VK_ATTACHMENT_UNUSED)
-            continue;
-
-         for (uint32_t j = 0; j < subpass->input_count; j++) {
-            if (subpass->input_attachments[j].attachment ==
-                   subpass->color_attachments[i].attachment) {
-               subpass->ial.colors[i] = j;
-            }
-         }
-      }
-
-      subpass->pipeline_info = (VkPipelineRenderingCreateInfo) {
-         .sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-         .pNext = &subpass->ial.info,
-         .viewMask = desc->viewMask,
-         .colorAttachmentCount = desc->colorAttachmentCount,
-         .pColorAttachmentFormats = color_formats,
-         .depthAttachmentFormat = depth_format,
-         .stencilAttachmentFormat = stencil_format,
-      };
-
-      subpass->inheritance_info = (VkCommandBufferInheritanceRenderingInfo) {
-         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_INHERITANCE_RENDERING_INFO,
-         .pNext = &subpass->ial.info,
-         /* If we're inheriting, the contents are clearly in secondaries */
-         .flags = VK_RENDERING_CONTENTS_SECONDARY_COMMAND_BUFFERS_BIT,
-         .viewMask = desc->viewMask,
-         .colorAttachmentCount = desc->colorAttachmentCount,
-         .pColorAttachmentFormats = color_formats,
-         .depthAttachmentFormat = depth_format,
-         .stencilAttachmentFormat = stencil_format,
-         .rasterizationSamples = samples,
-      };
-
-      if (mrtss) {
-         assert(mrtss->multisampledRenderToSingleSampledEnable);
-         subpass->mrtss = (VkMultisampledRenderToSingleSampledInfoEXT) {
-            .sType = VK_STRUCTURE_TYPE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT,
-            .multisampledRenderToSingleSampledEnable = VK_TRUE,
-            .rasterizationSamples = mrtss->rasterizationSamples,
-         };
-      }
+      struct vk_render render;
+      vk_render_init_for_single_subpass(&render, pass, subpass);
+      vk_subpass_init_pipeline_infos(pass, s, &render);
    }
    assert(next_subpass_attachment ==
           subpass_attachments + subpass_attachment_count);
-   assert(next_subpass_color_format ==
-          subpass_color_formats + subpass_color_attachment_count);
-   assert(next_subpass_color_samples ==
-          subpass_color_samples + subpass_color_attachment_count);
 
    /* Walk forwards over the subpasses to compute first_subpass masks for all
     * attachments.
@@ -934,6 +1645,16 @@ vk_common_CreateRenderPass2(VkDevice _device,
          .view_offset = dep->viewOffset,
       };
 
+      if (dep->srcSubpass == VK_SUBPASS_EXTERNAL) {
+         assert(dep->dstSubpass < pass->subpass_count);
+         pass->subpasses[dep->dstSubpass].has_external_src_dependency = true;
+      }
+
+      if (dep->dstSubpass == VK_SUBPASS_EXTERNAL) {
+         assert(dep->srcSubpass < pass->subpass_count);
+         pass->subpasses[dep->srcSubpass].has_external_dst_dependency = true;
+      }
+
       /* From the Vulkan 1.3.204 spec:
        *
        *    "If a VkMemoryBarrier2 is included in the pNext chain,
@@ -961,6 +1682,22 @@ vk_common_CreateRenderPass2(VkDevice _device,
       pass->fragment_density_map.layout = VK_IMAGE_LAYOUT_UNDEFINED;
    }
 
+   return pass;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL
+vk_common_CreateRenderPass2(VkDevice _device,
+                            const VkRenderPassCreateInfo2 *pCreateInfo,
+                            const VkAllocationCallbacks *pAllocator,
+                            VkRenderPass *pRenderPass)
+{
+   VK_FROM_HANDLE(vk_device, device, _device);
+
+   struct vk_render_pass *pass =
+      vk_render_pass_create(device, pCreateInfo, pAllocator);
+   if (pass == NULL)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+
    *pRenderPass = vk_render_pass_to_handle(pass);
 
    return VK_SUCCESS;
@@ -976,6 +1713,18 @@ vk_get_pipeline_rendering_create_info(const VkGraphicsPipelineCreateInfo *info)
    }
 
    return vk_find_struct_const(info->pNext, PIPELINE_RENDERING_CREATE_INFO);
+}
+
+const VkRenderingAttachmentRemapInfoMESA *
+vk_get_pipeline_rendering_ar_info(const VkGraphicsPipelineCreateInfo *info)
+{
+   VK_FROM_HANDLE(vk_render_pass, render_pass, info->renderPass);
+   if (render_pass != NULL) {
+      assert(info->subpass < render_pass->subpass_count);
+      return &render_pass->subpasses[info->subpass].rar_info;
+   }
+
+   return NULL;
 }
 
 const VkRenderingInputAttachmentIndexInfo *
@@ -1013,7 +1762,7 @@ vk_get_pipeline_sample_count_info_amd(const VkGraphicsPipelineCreateInfo *info)
    VK_FROM_HANDLE(vk_render_pass, render_pass, info->renderPass);
    if (render_pass != NULL) {
       assert(info->subpass < render_pass->subpass_count);
-      return &render_pass->subpasses[info->subpass].sample_count_info_amd;
+      return &render_pass->subpasses[info->subpass].sample_count_amd.info;
    }
 
    return vk_find_struct_const(info->pNext, ATTACHMENT_SAMPLE_COUNT_INFO_AMD);
@@ -1113,12 +1862,34 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
    if (pass == NULL)
       return NULL;
 
-   assert(inheritance->subpass < pass->subpass_count);
-   const struct vk_subpass *subpass = &pass->subpasses[inheritance->subpass];
+   const uint32_t subpass_idx = inheritance->subpass;
+   assert(subpass_idx < pass->subpass_count);
 
    VK_FROM_HANDLE(vk_framebuffer, fb, inheritance->framebuffer);
    if (fb == NULL || (fb->flags & VK_FRAMEBUFFER_CREATE_IMAGELESS_BIT))
       return NULL;
+
+   const uint32_t merge_begin =
+      vk_render_pass_find_merge_begin(pass, subpass_idx);
+   const uint32_t merge_end =
+      vk_render_pass_find_merge_end(pass, subpass_idx);
+
+   struct vk_render render;
+   if (pass->subpasses[subpass_idx].merge == MESA_VK_SUBPASS_MERGE_SINGLE) {
+      /* For singular subpasses, we use init_for_single_subpass, which doesn't
+       * re-arrange anything so we avoid requiring DRLR and
+       * CmdSetRenderingAttachmentLocationInfo().
+       */
+      vk_render_init_for_single_subpass(&render, pass,
+                                        &pass->subpasses[subpass_idx]);
+   } else {
+      vk_render_init_empty(&render);
+      for (uint32_t s = merge_begin; s <= merge_end; s++)
+         vk_render_add_subpass(&render, pass, &pass->subpasses[s]);
+   }
+
+   const bool has_ds =
+      render.depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED;
 
    data->rendering = (VkRenderingInfo) {
       .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
@@ -1128,57 +1899,57 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
          .extent = { fb->width, fb->height },
       },
       .layerCount = fb->layers,
-      .viewMask = pass->is_multiview ? subpass->view_mask : 0,
+      .viewMask = pass->is_multiview ? render.view_mask : 0,
    };
 
    VkRenderingAttachmentInfo *attachments = data->attachments;
-   VkRenderingAttachmentFlagsInfoKHR *attachments_flags = (VkRenderingAttachmentFlagsInfoKHR *)
-      (data->attachments + subpass->color_count +
-       2 * (subpass->depth_stencil_attachment != NULL));
+   VkRenderingAttachmentFlagsInfoKHR *attachments_flags =
+      (VkRenderingAttachmentFlagsInfoKHR *)
+      (data->attachments + render.color_count + 2 * has_ds);
 
-   for (unsigned i = 0; i < subpass->color_count; i++) {
-      const struct vk_subpass_attachment *sp_att =
-         &subpass->color_attachments[i];
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED) {
-         attachments[i] = (VkRenderingAttachmentInfo) {
+   for (unsigned c = 0; c < render.color_count; c++) {
+      const struct vk_subpass_attachment *r_att = &render.color_attachments[c];
+      if (r_att->attachment == VK_ATTACHMENT_UNUSED) {
+         attachments[c] = (VkRenderingAttachmentInfo) {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = VK_NULL_HANDLE,
          };
          continue;
       }
 
-      assert(sp_att->attachment < pass->attachment_count);
+      assert(r_att->attachment < pass->attachment_count);
+      const struct vk_render_pass_attachment *rp_att = &pass->attachments[c];
 
-      attachments_flags[i] = (VkRenderingAttachmentFlagsInfoKHR) {
+      attachments_flags[c] = (VkRenderingAttachmentFlagsInfoKHR) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_FLAGS_INFO_KHR,
          .flags = vk_attachment_description_flags_to_rendering_flags(
-            pass->attachments[sp_att->attachment].flags),
+            rp_att->flags),
       };
 
-      attachments[i] = (VkRenderingAttachmentInfo) {
+      attachments[c] = (VkRenderingAttachmentInfo) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-         .pNext = &attachments_flags[i],
-         .imageView = fb->attachments[sp_att->attachment],
-         .imageLayout = sp_att->layout,
+         .pNext = &attachments_flags[c],
+         .imageView = fb->attachments[r_att->attachment],
+         .imageLayout = r_att->layout,
          .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
          .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
       };
    }
-   data->rendering.colorAttachmentCount = subpass->color_count;
+   data->rendering.colorAttachmentCount = render.color_count;
    data->rendering.pColorAttachments = attachments;
-   attachments += subpass->color_count;
+   attachments += render.color_count;
 
-   if (subpass->depth_stencil_attachment) {
-      const struct vk_subpass_attachment *sp_att =
-         subpass->depth_stencil_attachment;
-      assert(sp_att->attachment < pass->attachment_count);
+   if (render.depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED) {
+      const struct vk_subpass_attachment *r_att =
+         &render.depth_stencil_attachment;
+      assert(r_att->attachment < pass->attachment_count);
 
-      VK_FROM_HANDLE(vk_image_view, iview, fb->attachments[sp_att->attachment]);
+      VK_FROM_HANDLE(vk_image_view, iview, fb->attachments[r_att->attachment]);
       if (iview->image->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
          *attachments = (VkRenderingAttachmentInfo) {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = vk_image_view_to_handle(iview),
-            .imageLayout = sp_att->layout,
+            .imageLayout = r_att->layout,
             .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
             .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
          };
@@ -1189,7 +1960,7 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
          *attachments = (VkRenderingAttachmentInfo) {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = vk_image_view_to_handle(iview),
-            .imageLayout = sp_att->stencil_layout,
+            .imageLayout = r_att->stencil_layout,
             .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
             .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
          };
@@ -1197,26 +1968,36 @@ vk_get_command_buffer_inheritance_as_rendering_resume(
       }
    }
 
-   if (subpass->fragment_shading_rate_attachment) {
-      const struct vk_subpass_attachment *sp_att =
-         subpass->fragment_shading_rate_attachment;
-      assert(sp_att->attachment < pass->attachment_count);
+   if (render.fragment_shading_rate_attachment.attachment != VK_ATTACHMENT_UNUSED) {
+      const struct vk_subpass_attachment *r_att =
+         &render.fragment_shading_rate_attachment;
+      assert(r_att->attachment < pass->attachment_count);
 
       data->fsr_att = (VkRenderingFragmentShadingRateAttachmentInfoKHR) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR,
-         .imageView = fb->attachments[sp_att->attachment],
-         .imageLayout = sp_att->layout,
+         .imageView = fb->attachments[r_att->attachment],
+         .imageLayout = r_att->layout,
          .shadingRateAttachmentTexelSize =
-            subpass->fragment_shading_rate_attachment_texel_size,
+            render.fragment_shading_rate_attachment_texel_size,
       };
       __vk_append_struct(&data->rendering, &data->fsr_att);
    }
 
-   /* Append this one last because it lives in the subpass and we don't want
-    * to be changed by appending other structures later.
-    */
-   if (subpass->mrtss.multisampledRenderToSingleSampledEnable)
-      __vk_append_struct(&data->rendering, (void *)&subpass->mrtss);
+   if (render.mrtss_samples != 0) {
+      data->mrtss = (VkMultisampledRenderToSingleSampledInfoEXT) {
+         .sType = VK_STRUCTURE_TYPE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT,
+         .multisampledRenderToSingleSampledEnable = true,
+         .rasterizationSamples = render.mrtss_samples,
+      };
+      __vk_append_struct(&data->rendering, (void *)&data->mrtss);
+   }
+
+   const struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
+   if (subpass->merge != MESA_VK_SUBPASS_MERGE_SINGLE) {
+      data->rar = subpass->rar_info;
+      data->rar.pNext = NULL;
+      __vk_append_struct(&data->rendering, (void *)&data->rar);
+   }
 
    return &data->rendering;
 }
@@ -1803,6 +2584,377 @@ transition_attachment(struct vk_command_buffer *cmd_buffer,
 }
 
 static void
+barrier_before_subpass_range(struct vk_command_buffer *cmd_buffer,
+                             uint32_t first_subpass, uint32_t last_subpass)
+{
+   const struct vk_render_pass *pass = cmd_buffer->render_pass;
+   struct vk_device_dispatch_table *disp =
+      &cmd_buffer->base.device->dispatch_table;
+
+   assert(first_subpass <= last_subpass);
+
+   /* At most all dependencies will need a barrier, and we might have an
+    * implicit one per subpass.
+    */
+   const uint32_t max_mem_barrier_count =
+      pass->dependency_count + last_subpass - first_subpass + 1;
+   STACK_ARRAY(VkMemoryBarrier2, mem_barriers, max_mem_barrier_count);
+   uint32_t mem_barrier_count = 0;
+
+   for (uint32_t d = 0; d < pass->dependency_count; d++) {
+      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
+      if (dep->dst_subpass < first_subpass || last_subpass < dep->dst_subpass)
+         continue;
+
+      const struct vk_subpass *dst_subpass =
+         &pass->subpasses[dep->dst_subpass];
+
+      assert(dep->src_subpass == VK_SUBPASS_EXTERNAL ||
+             dep->src_subpass <= dep->dst_subpass);
+
+      if (dep->src_subpass != VK_SUBPASS_EXTERNAL &&
+          first_subpass <= dep->src_subpass) {
+         /* These get handled by barrier_mid_subpass_range() */
+         assert(dep->view_offset == 0);
+         continue;
+      }
+
+      if (dep->flags & VK_DEPENDENCY_VIEW_LOCAL_BIT) {
+         /* From the Vulkan 1.3.204 spec:
+          *
+          *    VUID-VkSubpassDependency2-dependencyFlags-03091
+          *
+          *    "If dependencyFlags includes VK_DEPENDENCY_VIEW_LOCAL_BIT,
+          *    dstSubpass must not be equal to VK_SUBPASS_EXTERNAL"
+          */
+         assert(dep->src_subpass != VK_SUBPASS_EXTERNAL);
+
+         assert(dep->src_subpass < pass->subpass_count);
+         const struct vk_subpass *src_subpass =
+            &pass->subpasses[dep->src_subpass];
+
+         /* Figure out the set of views in the source subpass affected by this
+          * dependency.
+          */
+         uint32_t src_dep_view_mask = dst_subpass->view_mask;
+         if (dep->view_offset >= 0)
+            src_dep_view_mask <<= dep->view_offset;
+         else
+            src_dep_view_mask >>= -dep->view_offset;
+
+         /* From the Vulkan 1.3.204 spec:
+          *
+          *    "If the dependency is view-local, then each view (dstView) in
+          *    the destination subpass depends on the view dstView +
+          *    pViewOffsets[dependency] in the source subpass. If there is not
+          *    such a view in the source subpass, then this dependency does
+          *    not affect that view in the destination subpass."
+          */
+         if (!(src_subpass->view_mask & src_dep_view_mask))
+            continue;
+      }
+
+      assert(mem_barrier_count < max_mem_barrier_count);
+      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+         .srcStageMask = dep->src_stage_mask,
+         .srcAccessMask = dep->src_access_mask,
+         .dstStageMask = dep->dst_stage_mask,
+         .dstAccessMask = dep->dst_access_mask,
+      };
+   }
+
+   uint32_t max_image_barrier_count = 0;
+   for (uint32_t s = first_subpass; s <= last_subpass; s++) {
+      const struct vk_subpass *subpass = &pass->subpasses[s];
+      for (uint32_t a = 0; a < subpass->attachment_count; a++) {
+         const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
+         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+            continue;
+
+         assert(sp_att->attachment < pass->attachment_count);
+         const struct vk_render_pass_attachment *rp_att =
+            &pass->attachments[sp_att->attachment];
+
+         max_image_barrier_count += util_bitcount(subpass->view_mask) *
+                                    util_bitcount(rp_att->aspects);
+      }
+      if (pass->fragment_density_map.attachment != VK_ATTACHMENT_UNUSED)
+         max_image_barrier_count += util_bitcount(subpass->view_mask);
+   }
+   STACK_ARRAY(VkImageMemoryBarrier2, image_barriers, max_image_barrier_count);
+   uint32_t image_barrier_count = 0;
+
+   for (uint32_t s = first_subpass; s <= last_subpass; s++) {
+      const struct vk_subpass *subpass = &pass->subpasses[s];
+
+      bool has_layout_transition = false;
+      for (uint32_t a = 0; a < subpass->attachment_count; a++) {
+         const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
+         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+            continue;
+
+         /* If we're using an initial layout, the attachment will already be
+          * marked as transitioned and this will be a no-op.
+          */
+         uint32_t transitioned_views =
+            transition_attachment(cmd_buffer, sp_att->attachment,
+                                  subpass->view_mask,
+                                  sp_att->layout, sp_att->stencil_layout,
+                                  &image_barrier_count,
+                                  max_image_barrier_count,
+                                  image_barriers);
+
+         has_layout_transition |= (sp_att->first_subpass & transitioned_views) != 0;
+      }
+
+      if (pass->fragment_density_map.attachment != VK_ATTACHMENT_UNUSED) {
+         transition_attachment(cmd_buffer,
+                               pass->fragment_density_map.attachment,
+                               subpass->view_mask,
+                               pass->fragment_density_map.layout,
+                               VK_IMAGE_LAYOUT_UNDEFINED,
+                               &image_barrier_count,
+                               max_image_barrier_count,
+                               image_barriers);
+      }
+
+      if (has_layout_transition && !subpass->has_external_src_dependency) {
+         /* From the Vulkan 1.3.232 spec:
+          *
+          *    "If there is no subpass dependency from VK_SUBPASS_EXTERNAL to
+          *    the first subpass that uses an attachment, then an implicit
+          *    subpass dependency exists from VK_SUBPASS_EXTERNAL to the first
+          *    subpass it is used in. The implicit subpass dependency only
+          *    exists if there exists an automatic layout transition away from
+          *    initialLayout. The subpass dependency operates as if defined
+          *    with the following parameters:
+          *
+          *    VkSubpassDependency implicitDependency = {
+          *        .srcSubpass = VK_SUBPASS_EXTERNAL;
+          *        .dstSubpass = firstSubpass; // First subpass attachment is used in
+          *        .srcStageMask = VK_PIPELINE_STAGE_NONE;
+          *        .dstStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+          *        .srcAccessMask = 0;
+          *        .dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT |
+          *                         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
+          *                         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+          *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+          *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+          *        .dependencyFlags = 0;
+          *    };"
+          */
+         mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
+            .srcAccessMask = VK_ACCESS_2_NONE,
+            .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            .dstAccessMask = VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT |
+                             VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+                             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
+                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+         };
+      }
+   }
+   assert(image_barrier_count <= max_image_barrier_count);
+
+   if (mem_barrier_count > 0 || image_barrier_count > 0) {
+      const VkDependencyInfo dependency_info = {
+         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+         .dependencyFlags = 0,
+         .memoryBarrierCount = mem_barrier_count,
+         .pMemoryBarriers = mem_barrier_count > 0 ? mem_barriers : NULL,
+         .imageMemoryBarrierCount = image_barrier_count,
+         .pImageMemoryBarriers = image_barrier_count > 0 ? image_barriers : NULL,
+      };
+      cmd_buffer->runtime_rp_barrier = true;
+      disp->CmdPipelineBarrier2(vk_command_buffer_to_handle(cmd_buffer),
+                                &dependency_info);
+      cmd_buffer->runtime_rp_barrier = false;
+   }
+
+   STACK_ARRAY_FINISH(image_barriers);
+   STACK_ARRAY_FINISH(mem_barriers);
+}
+
+static void
+barrier_mid_subpass_range(struct vk_command_buffer *cmd_buffer,
+                          uint32_t first_subpass, uint32_t subpass_idx,
+                          uint32_t last_subpass, uint32_t view_mask)
+{
+   const struct vk_render_pass *pass = cmd_buffer->render_pass;
+   struct vk_device_dispatch_table *disp =
+      &cmd_buffer->base.device->dispatch_table;
+
+   assert(first_subpass <= subpass_idx);
+   assert(subpass_idx <= last_subpass);
+
+   /* At most all dependencies will need a barrier, and we might have an
+    * implicit one per subpass.
+    */
+   const uint32_t max_mem_barrier_count =
+      pass->dependency_count + last_subpass - first_subpass + 1;
+   STACK_ARRAY(VkMemoryBarrier2, mem_barriers, max_mem_barrier_count);
+   uint32_t mem_barrier_count = 0;
+
+   for (uint32_t d = 0; d < pass->dependency_count; d++) {
+      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
+      if (dep->dst_subpass != subpass_idx)
+         continue;
+
+      assert(dep->src_subpass == VK_SUBPASS_EXTERNAL ||
+             dep->src_subpass <= dep->dst_subpass);
+
+      /* This case is handled by barrier_before_subpass_range() */
+      if (dep->src_subpass == VK_SUBPASS_EXTERNAL ||
+          dep->src_subpass < first_subpass)
+         continue;
+
+      assert(vk_subpass_dependency_allowed_mid_subpass(dep, view_mask));
+
+      /* These dependendies aren't real memory barriers.  They just exist to
+       * say that the client is allowed to insert a barrer.
+       */
+      if (dep->src_subpass == subpass_idx)
+         continue;
+
+      assert(mem_barrier_count < max_mem_barrier_count);
+      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+         .srcStageMask = dep->src_stage_mask,
+         .srcAccessMask = dep->src_access_mask,
+         .dstStageMask = dep->dst_stage_mask,
+         .dstAccessMask = dep->dst_access_mask,
+      };
+   }
+
+   if (mem_barrier_count > 0) {
+      const VkDependencyInfo dependency_info = {
+         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+         /* vk_subpass_dependency_allowed_mid_subpass() ensures that every
+          * mid-subpass dependency is a valid by-region dependency so we can
+          * unconditionally set the bit here.
+          */
+         .dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT,
+         .memoryBarrierCount = mem_barrier_count,
+         .pMemoryBarriers = mem_barrier_count > 0 ? mem_barriers : NULL,
+      };
+      cmd_buffer->runtime_rp_barrier = true;
+      disp->CmdPipelineBarrier2(vk_command_buffer_to_handle(cmd_buffer),
+                                &dependency_info);
+      cmd_buffer->runtime_rp_barrier = false;
+   }
+
+   STACK_ARRAY_FINISH(mem_barriers);
+}
+
+static void
+barrier_after_subpass_range(struct vk_command_buffer *cmd_buffer,
+                            uint32_t first_subpass, uint32_t last_subpass)
+{
+   const struct vk_render_pass *pass = cmd_buffer->render_pass;
+   struct vk_device_dispatch_table *disp =
+      &cmd_buffer->base.device->dispatch_table;
+
+   assert(first_subpass <= last_subpass);
+
+   /* At most all dependencies will need a barrier, and we might have an
+    * implicit one per subpass.
+    */
+   const uint32_t max_mem_barrier_count =
+      pass->dependency_count + last_subpass - first_subpass + 1;
+   STACK_ARRAY(VkMemoryBarrier2, mem_barriers, max_mem_barrier_count);
+   uint32_t mem_barrier_count = 0;
+
+   for (uint32_t d = 0; d < pass->dependency_count; d++) {
+      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
+      if (dep->src_subpass < first_subpass || last_subpass < dep->src_subpass)
+         continue;
+
+      if (dep->dst_subpass != VK_SUBPASS_EXTERNAL)
+         continue;
+
+      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+         .srcStageMask = dep->src_stage_mask,
+         .srcAccessMask = dep->src_access_mask,
+         .dstStageMask = dep->dst_stage_mask,
+         .dstAccessMask = dep->dst_access_mask,
+      };
+   }
+
+   for (uint32_t s = first_subpass; s <= last_subpass; s++) {
+      const struct vk_subpass *subpass = &pass->subpasses[s];
+      if (subpass->has_external_dst_dependency)
+         continue;
+
+      bool has_layout_transition = false;
+      for (uint32_t a = 0; a < subpass->attachment_count; a++) {
+         const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
+         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+            continue;
+
+         const struct vk_render_pass_attachment *rp_att =
+            &pass->attachments[sp_att->attachment];
+         uint32_t view_mask = transition_view_mask(cmd_buffer, sp_att->attachment,
+                                                   subpass->view_mask,
+                                                   rp_att->final_layout,
+                                                   rp_att->final_stencil_layout);
+
+         has_layout_transition |= (sp_att->last_subpass & view_mask) != 0;
+      }
+
+      /* From the Vulkan 1.3.232 spec:
+       *
+       *    "Similarly, if there is no subpass dependency from the last
+       *    subpass that uses an attachment to VK_SUBPASS_EXTERNAL, then an
+       *    implicit subpass dependency exists from the last subpass it is
+       *    used in to VK_SUBPASS_EXTERNAL. The implicit subpass dependency
+       *    only exists if there exists an automatic layout transition into
+       *    finalLayout. The subpass dependency operates as if defined with
+       *    the following parameters:
+       *
+       *    VkSubpassDependency implicitDependency = {
+       *        .srcSubpass = lastSubpass; // Last subpass attachment is used in
+       *        .dstSubpass = VK_SUBPASS_EXTERNAL;
+       *        .srcStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+       *        .dstStageMask = VK_PIPELINE_STAGE_NONE;
+       *        .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+       *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+       *        .dstAccessMask = 0;
+       *        .dependencyFlags = 0;
+       *    };"
+       */
+      if (has_layout_transition) {
+         mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
+            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+            .srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
+                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+            .dstStageMask = VK_PIPELINE_STAGE_2_NONE,
+            .dstAccessMask = VK_ACCESS_2_NONE,
+         };
+      }
+   }
+
+   if (mem_barrier_count > 0) {
+      const VkDependencyInfo dependency_info = {
+         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+         .dependencyFlags = 0,
+         .memoryBarrierCount = mem_barrier_count,
+         .pMemoryBarriers = mem_barriers,
+      };
+      cmd_buffer->runtime_rp_barrier = true;
+      disp->CmdPipelineBarrier2(vk_command_buffer_to_handle(cmd_buffer),
+                                &dependency_info);
+      cmd_buffer->runtime_rp_barrier = false;
+   }
+
+   STACK_ARRAY_FINISH(mem_barriers);
+}
+
+static void
 load_attachment(struct vk_command_buffer *cmd_buffer,
                 uint32_t att_idx, uint32_t view_mask,
                 VkImageLayout layout, VkImageLayout stencil_layout)
@@ -1887,13 +3039,52 @@ static void
 begin_subpass(struct vk_command_buffer *cmd_buffer,
               const VkSubpassBeginInfo *begin_info)
 {
+   VkCommandBuffer cmd_buffer_h = vk_command_buffer_to_handle(cmd_buffer);
    const struct vk_render_pass *pass = cmd_buffer->render_pass;
    const struct vk_framebuffer *framebuffer = cmd_buffer->framebuffer;
    const uint32_t subpass_idx = cmd_buffer->subpass_idx;
    assert(subpass_idx < pass->subpass_count);
-   const struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
    struct vk_device_dispatch_table *disp =
       &cmd_buffer->base.device->dispatch_table;
+
+   const uint32_t merge_begin =
+      vk_render_pass_find_merge_begin(pass, subpass_idx);
+   const uint32_t merge_end =
+      vk_render_pass_find_merge_end(pass, subpass_idx);
+
+   if (!(pass->subpasses[subpass_idx].merge & MESA_VK_SUBPASS_MERGE_BEGIN)) {
+      const struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
+
+      /* If this isn't a begin, just do mid-subpass barriers */
+      barrier_mid_subpass_range(cmd_buffer, merge_begin, subpass_idx,
+                                merge_end, subpass->view_mask);
+
+      /* And update input indices and color locations */
+      VkRenderingInputAttachmentIndexInfo ial_tmp = subpass->ial.info;
+      ial_tmp.pNext = NULL;
+      disp->CmdSetRenderingInputAttachmentIndices(cmd_buffer_h, &ial_tmp);
+
+      VkRenderingAttachmentRemapInfoMESA rar_tmp = subpass->rar_info;
+      rar_tmp.pNext = NULL;
+      vk_cmd_set_rendering_attachment_remap(cmd_buffer, &rar_tmp);
+
+      /* And that's it! */
+      return;
+   }
+
+   struct vk_render render;
+   if (pass->subpasses[subpass_idx].merge == MESA_VK_SUBPASS_MERGE_SINGLE) {
+      /* For singular subpasses, we use init_for_single_subpass, which doesn't
+       * re-arrange anything so we avoid requiring DRLR and
+       * CmdSetRenderingAttachmentLocationInfo().
+       */
+      vk_render_init_for_single_subpass(&render, pass,
+                                        &pass->subpasses[subpass_idx]);
+   } else {
+      vk_render_init_empty(&render);
+      for (uint32_t s = merge_begin; s <= merge_end; s++)
+         vk_render_add_subpass(&render, pass, &pass->subpasses[s]);
+   }
 
    /* First, we figure out all our attachments and attempt to handle image
     * layout transitions and load ops as part of vkCmdBeginRendering if we
@@ -1901,22 +3092,17 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
     * or quick vkCmdBegin/EndRendering to do the load op.
     */
 
-   STACK_ARRAY(VkRenderingAttachmentFlagsInfoKHR, color_attachments_flags,
-               subpass->color_count);
-   STACK_ARRAY(VkRenderingAttachmentInfo, color_attachments,
-               subpass->color_count);
-   STACK_ARRAY(VkRenderingAttachmentInitialLayoutInfoMESA,
-               color_attachment_initial_layouts,
-               subpass->color_count);
+   VkRenderingAttachmentInfo color_attachments[MESA_VK_MAX_COLOR_ATTACHMENTS];
+   VkRenderingAttachmentFlagsInfoKHR color_attachments_flags[MESA_VK_MAX_COLOR_ATTACHMENTS];
+   VkRenderingAttachmentInitialLayoutInfoMESA color_attachment_initial_layouts[MESA_VK_MAX_COLOR_ATTACHMENTS];
 
-   for (uint32_t i = 0; i < subpass->color_count; i++) {
-      const struct vk_subpass_attachment *sp_att =
-         &subpass->color_attachments[i];
+   for (uint32_t c = 0; c < render.color_count; c++) {
+      const struct vk_subpass_attachment *r_att = &render.color_attachments[c];
+      VkRenderingAttachmentInfo *color_attachment = &color_attachments[c];
       VkRenderingAttachmentFlagsInfoKHR *color_attachment_flags =
-         &color_attachments_flags[i];
-      VkRenderingAttachmentInfo *color_attachment = &color_attachments[i];
+         &color_attachments_flags[c];
 
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED) {
+      if (r_att->attachment == VK_ATTACHMENT_UNUSED) {
          *color_attachment = (VkRenderingAttachmentInfo) {
             .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
             .imageView = VK_NULL_HANDLE,
@@ -1924,11 +3110,11 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          continue;
       }
 
-      assert(sp_att->attachment < pass->attachment_count);
+      assert(r_att->attachment < pass->attachment_count);
       const struct vk_render_pass_attachment *rp_att =
-         &pass->attachments[sp_att->attachment];
+         &pass->attachments[r_att->attachment];
       struct vk_attachment_state *att_state =
-         &cmd_buffer->attachments[sp_att->attachment];
+         &cmd_buffer->attachments[r_att->attachment];
 
       *color_attachment_flags = (VkRenderingAttachmentFlagsInfoKHR) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_FLAGS_INFO_KHR,
@@ -1938,25 +3124,25 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
          .pNext = color_attachment_flags,
          .imageView = vk_image_view_to_handle(att_state->image_view),
-         .imageLayout = sp_att->layout,
+         .imageLayout = r_att->layout,
       };
 
-      if (!(subpass->view_mask & att_state->views_loaded)) {
+      if (!(render.view_mask & att_state->views_loaded)) {
          /* None of these views have been used before */
          color_attachment->loadOp = rp_att->load_op;
          color_attachment->clearValue = att_state->clear_value;
-         att_state->views_loaded |= subpass->view_mask;
+         att_state->views_loaded |= render.view_mask;
 
          VkImageLayout initial_layout;
          if (can_use_attachment_initial_layout(cmd_buffer,
-                                               sp_att->attachment,
-                                               subpass->view_mask,
+                                               r_att->attachment,
+                                               render.view_mask,
                                                &initial_layout, NULL) &&
-             sp_att->layout != initial_layout) {
+             r_att->layout != initial_layout) {
             assert(color_attachment->loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
 
             VkRenderingAttachmentInitialLayoutInfoMESA *color_initial_layout =
-               &color_attachment_initial_layouts[i];
+               &color_attachment_initial_layouts[c];
             *color_initial_layout = (VkRenderingAttachmentInitialLayoutInfoMESA) {
                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INITIAL_LAYOUT_INFO_MESA,
                .initialLayout = initial_layout,
@@ -1964,8 +3150,8 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             __vk_append_struct(color_attachment, color_initial_layout);
 
             vk_command_buffer_set_attachment_layout(cmd_buffer,
-                                                    sp_att->attachment,
-                                                    sp_att->layout,
+                                                    r_att->attachment,
+                                                    r_att->layout,
                                                     VK_IMAGE_LAYOUT_UNDEFINED);
          }
       } else {
@@ -1975,7 +3161,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          color_attachment->loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
       }
 
-      if (!(subpass->view_mask & ~sp_att->last_subpass)) {
+      if (!(render.view_mask & ~r_att->last_subpass)) {
          /* This is the last subpass for every view */
          color_attachment->storeOp = rp_att->store_op;
       } else {
@@ -1989,38 +3175,31 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          color_attachment->storeOp = VK_ATTACHMENT_STORE_OP_STORE;
       }
 
-      if (sp_att->resolve != NULL) {
-         assert(sp_att->resolve->attachment < pass->attachment_count);
+      /* With multisample render to single sample, we may have a resolve even
+       * if we don't have a resolve attachment.
+       */
+      color_attachment->resolveMode = r_att->resolve_mode;
+
+      if (r_att->resolve != NULL) {
+         assert(r_att->resolve->attachment < pass->attachment_count);
          struct vk_attachment_state *res_att_state =
-            &cmd_buffer->attachments[sp_att->resolve->attachment];
+            &cmd_buffer->attachments[r_att->resolve->attachment];
 
          /* Resolve attachments are entirely overwritten by the resolve
           * operation so the load op really doesn't matter.  We can consider
           * the resolve as being the load.
           */
-         res_att_state->views_loaded |= subpass->view_mask;
+         res_att_state->views_loaded |= render.view_mask;
 
          const struct vk_render_pass_attachment *resolve_att =
-            &pass->attachments[sp_att->resolve->attachment];
-         if (resolve_att->has_external_format)
-            color_attachment->resolveMode = VK_RESOLVE_MODE_EXTERNAL_FORMAT_DOWNSAMPLE_BIT_ANDROID;
-         else if (vk_format_is_int(res_att_state->image_view->format))
-            color_attachment->resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-         else
-            color_attachment->resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
+            &pass->attachments[r_att->resolve->attachment];
 
          color_attachment->resolveImageView =
             vk_image_view_to_handle(res_att_state->image_view);
-         color_attachment->resolveImageLayout = sp_att->resolve->layout;
+         color_attachment->resolveImageLayout = r_att->resolve->layout;
 
          color_attachment_flags->flags =
             vk_attachment_description_flags_to_rendering_flags(resolve_att->flags);
-      } else if (subpass->mrtss.multisampledRenderToSingleSampledEnable &&
-                 rp_att->samples == VK_SAMPLE_COUNT_1_BIT) {
-         if (vk_format_is_int(att_state->image_view->format))
-            color_attachment->resolveMode = VK_RESOLVE_MODE_SAMPLE_ZERO_BIT;
-         else
-            color_attachment->resolveMode = VK_RESOLVE_MODE_AVERAGE_BIT;
       }
    }
 
@@ -2044,21 +3223,21 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
    };
 
    const VkSampleLocationsInfoEXT *sample_locations = NULL;
-   if (subpass->depth_stencil_attachment != NULL) {
-      const struct vk_subpass_attachment *sp_att =
-         subpass->depth_stencil_attachment;
+   if (render.depth_stencil_attachment.attachment != VK_ATTACHMENT_UNUSED) {
+      const struct vk_subpass_attachment *r_att =
+         &render.depth_stencil_attachment;
 
-      assert(sp_att->attachment < pass->attachment_count);
+      assert(r_att->attachment < pass->attachment_count);
       const struct vk_render_pass_attachment *rp_att =
-         &pass->attachments[sp_att->attachment];
+         &pass->attachments[r_att->attachment];
       struct vk_attachment_state *att_state =
-         &cmd_buffer->attachments[sp_att->attachment];
+         &cmd_buffer->attachments[r_att->attachment];
 
-      assert(sp_att->aspects == rp_att->aspects);
+      assert(r_att->aspects == rp_att->aspects);
       if (rp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
          depth_attachment.imageView =
             vk_image_view_to_handle(att_state->image_view);
-         depth_attachment.imageLayout = sp_att->layout;
+         depth_attachment.imageLayout = r_att->layout;
          depth_attachment_flags.flags =
             vk_attachment_description_flags_to_rendering_flags(rp_att->flags);
       }
@@ -2066,7 +3245,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       if (rp_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
          stencil_attachment.imageView =
             vk_image_view_to_handle(att_state->image_view);
-         stencil_attachment.imageLayout = sp_att->stencil_layout;
+         stencil_attachment.imageLayout = r_att->stencil_layout;
          stencil_attachment_flags.flags =
             vk_attachment_description_flags_to_rendering_flags(rp_att->flags);
       }
@@ -2076,22 +3255,22 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       __vk_append_struct(&stencil_attachment,
                          &stencil_attachment_flags);
 
-      if (!(subpass->view_mask & att_state->views_loaded)) {
+      if (!(render.view_mask & att_state->views_loaded)) {
          /* None of these views have been used before */
          depth_attachment.loadOp = rp_att->load_op;
          depth_attachment.clearValue = att_state->clear_value;
          stencil_attachment.loadOp = rp_att->stencil_load_op;
          stencil_attachment.clearValue = att_state->clear_value;
-         att_state->views_loaded |= subpass->view_mask;
+         att_state->views_loaded |= render.view_mask;
 
          VkImageLayout initial_layout, initial_stencil_layout;
          if (can_use_attachment_initial_layout(cmd_buffer,
-                                               sp_att->attachment,
-                                               subpass->view_mask,
+                                               r_att->attachment,
+                                               render.view_mask,
                                                &initial_layout,
                                                &initial_stencil_layout)) {
             if ((rp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
-                sp_att->layout != initial_layout) {
+                r_att->layout != initial_layout) {
                assert(depth_attachment.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
                depth_initial_layout.initialLayout = initial_layout;
                __vk_append_struct(&depth_attachment,
@@ -2099,7 +3278,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             }
 
             if ((rp_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT) &&
-                sp_att->stencil_layout != initial_stencil_layout) {
+                r_att->stencil_layout != initial_stencil_layout) {
                assert(stencil_attachment.loadOp == VK_ATTACHMENT_LOAD_OP_CLEAR);
                stencil_initial_layout.initialLayout = initial_stencil_layout;
                __vk_append_struct(&stencil_attachment,
@@ -2107,9 +3286,9 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             }
 
             vk_command_buffer_set_attachment_layout(cmd_buffer,
-                                                    sp_att->attachment,
-                                                    sp_att->layout,
-                                                    sp_att->stencil_layout);
+                                                    r_att->attachment,
+                                                    r_att->layout,
+                                                    r_att->stencil_layout);
          }
       } else {
          /* We've seen at least one of the views of this attachment before so
@@ -2119,7 +3298,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
          stencil_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
       }
 
-      if (!(subpass->view_mask & ~sp_att->last_subpass)) {
+      if (!(render.view_mask & ~r_att->last_subpass)) {
          /* This is the last subpass for every view */
          depth_attachment.storeOp = rp_att->store_op;
          stencil_attachment.storeOp = rp_att->stencil_store_op;
@@ -2131,6 +3310,7 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
           * some places where it may have wanted STORE_OP_NONE but that should
           * be harmless.
           */
+         assert(subpass_idx < pass->subpass_count - 1);
          depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
          stencil_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
       }
@@ -2162,74 +3342,45 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
             get_subpass_sample_locations(cmd_buffer->pass_sample_locations,
                                          subpass_idx);
 
-         u_foreach_bit(view, subpass->view_mask)
+         u_foreach_bit(view, render.view_mask)
             att_state->views[view].sample_locations = sample_locations;
       }
 
-      if (sp_att->resolve != NULL ||
-          (subpass->mrtss.multisampledRenderToSingleSampledEnable &&
-           rp_att->samples == VK_SAMPLE_COUNT_1_BIT)) {
-         const struct vk_subpass_attachment *res_sp_att = sp_att->resolve ? sp_att->resolve : sp_att;
-         assert(res_sp_att->attachment < pass->attachment_count);
-         const struct vk_render_pass_attachment *res_rp_att =
-            &pass->attachments[res_sp_att->attachment];
+      /* With multisample render to single sample, we may have a resolve even
+       * if we don't have a resolve attachment.
+       */
+      depth_attachment.resolveMode = r_att->resolve_mode;
+      stencil_attachment.resolveMode = r_att->stencil_resolve_mode;
+
+      if (r_att->resolve != NULL) {
+         assert(r_att->resolve->attachment < pass->attachment_count);
          struct vk_attachment_state *res_att_state =
-            &cmd_buffer->attachments[res_sp_att->attachment];
-
-         /* From the Vulkan 1.3.204 spec:
-          *
-          *    "VkSubpassDescriptionDepthStencilResolve::depthResolveMode is
-          *    ignored if the VkFormat of the pDepthStencilResolveAttachment
-          *    does not have a depth component. Similarly,
-          *    VkSubpassDescriptionDepthStencilResolve::stencilResolveMode is
-          *    ignored if the VkFormat of the pDepthStencilResolveAttachment
-          *    does not have a stencil component."
-          *
-          * TODO: Should we handle this here or when we create the render
-          * pass?  Handling it here makes load ops "correct" in the sense
-          * that, if we resolve to the wrong aspect, we will still consider
-          * it bound and clear it if requested.
-          */
-         VkResolveModeFlagBits depth_resolve_mode = VK_RESOLVE_MODE_NONE;
-         if (res_rp_att->aspects & VK_IMAGE_ASPECT_DEPTH_BIT)
-            depth_resolve_mode = subpass->depth_resolve_mode;
-
-         VkResolveModeFlagBits stencil_resolve_mode = VK_RESOLVE_MODE_NONE;
-         if (res_rp_att->aspects & VK_IMAGE_ASPECT_STENCIL_BIT)
-            stencil_resolve_mode = subpass->stencil_resolve_mode;
+            &cmd_buffer->attachments[r_att->resolve->attachment];
 
          VkImageAspectFlags resolved_aspects = 0;
 
-         if (depth_resolve_mode != VK_RESOLVE_MODE_NONE) {
-            depth_attachment.resolveMode = depth_resolve_mode;
-            if (sp_att->resolve) {
-               depth_attachment.resolveImageView =
-                  vk_image_view_to_handle(res_att_state->image_view);
-               depth_attachment.resolveImageLayout =
-                  sp_att->resolve->layout;
-            }
-
+         if (depth_attachment.resolveMode != VK_RESOLVE_MODE_NONE) {
+            depth_attachment.resolveImageView =
+               vk_image_view_to_handle(res_att_state->image_view);
+            depth_attachment.resolveImageLayout =
+               r_att->resolve->layout;
             resolved_aspects |= VK_IMAGE_ASPECT_DEPTH_BIT;
          }
 
-         if (stencil_resolve_mode != VK_RESOLVE_MODE_NONE) {
-            stencil_attachment.resolveMode = stencil_resolve_mode;
-            if (sp_att->resolve) {
-               stencil_attachment.resolveImageView =
-                  vk_image_view_to_handle(res_att_state->image_view);
-               stencil_attachment.resolveImageLayout =
-                  sp_att->resolve->stencil_layout;
-            }
-
+         if (stencil_attachment.resolveMode != VK_RESOLVE_MODE_NONE) {
+            stencil_attachment.resolveImageView =
+               vk_image_view_to_handle(res_att_state->image_view);
+            stencil_attachment.resolveImageLayout =
+               r_att->resolve->stencil_layout;
             resolved_aspects |= VK_IMAGE_ASPECT_STENCIL_BIT;
          }
 
-         if (sp_att->resolve && resolved_aspects == rp_att->aspects) {
+         if (resolved_aspects == rp_att->aspects) {
             /* The resolve attachment is entirely overwritten by the
              * resolve operation so the load op really doesn't matter.
              * We can consider the resolve as being the load.
              */
-            res_att_state->views_loaded |= subpass->view_mask;
+            res_att_state->views_loaded |= render.view_mask;
          }
       }
    }
@@ -2238,176 +3389,21 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
     * VkMemoryBarriers for subpass dependencies and it may include some
     * number of VkImageMemoryBarriers for layout transitions.
     */
-
-   /* At most all dependencies will need a barrier, and we might have an
-    * implicit one. */
-   STACK_ARRAY(VkMemoryBarrier2, mem_barriers, pass->dependency_count + 1);
-   uint32_t mem_barrier_count = 0;
-   bool external_dependency = false;
-   for (uint32_t d = 0; d < pass->dependency_count; d++) {
-      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
-      if (dep->dst_subpass != subpass_idx)
-         continue;
-
-      if (dep->flags & VK_DEPENDENCY_VIEW_LOCAL_BIT) {
-         /* From the Vulkan 1.3.204 spec:
-          *
-          *    VUID-VkSubpassDependency2-dependencyFlags-03091
-          *
-          *    "If dependencyFlags includes VK_DEPENDENCY_VIEW_LOCAL_BIT,
-          *    dstSubpass must not be equal to VK_SUBPASS_EXTERNAL"
-          */
-         assert(dep->src_subpass != VK_SUBPASS_EXTERNAL);
-
-         assert(dep->src_subpass < pass->subpass_count);
-         const struct vk_subpass *src_subpass =
-            &pass->subpasses[dep->src_subpass];
-
-         /* Figure out the set of views in the source subpass affected by this
-          * dependency.
-          */
-         uint32_t src_dep_view_mask = subpass->view_mask;
-         if (dep->view_offset >= 0)
-            src_dep_view_mask <<= dep->view_offset;
-         else
-            src_dep_view_mask >>= -dep->view_offset;
-
-         /* From the Vulkan 1.3.204 spec:
-          *
-          *    "If the dependency is view-local, then each view (dstView) in
-          *    the destination subpass depends on the view dstView +
-          *    pViewOffsets[dependency] in the source subpass. If there is not
-          *    such a view in the source subpass, then this dependency does
-          *    not affect that view in the destination subpass."
-          */
-         if (!(src_subpass->view_mask & src_dep_view_mask))
-            continue;
-      }
-
-      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
-         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-         .srcStageMask = dep->src_stage_mask,
-         .srcAccessMask = dep->src_access_mask,
-         .dstStageMask = dep->dst_stage_mask,
-         .dstAccessMask = dep->dst_access_mask,
-      };
-      external_dependency |= (dep->src_subpass == VK_SUBPASS_EXTERNAL);
-   }
-
-   uint32_t max_image_barrier_count = 0;
-   for (uint32_t a = 0; a < subpass->attachment_count; a++) {
-      const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
-         continue;
-
-      assert(sp_att->attachment < pass->attachment_count);
-      const struct vk_render_pass_attachment *rp_att =
-         &pass->attachments[sp_att->attachment];
-
-      max_image_barrier_count += util_bitcount(subpass->view_mask) *
-                                 util_bitcount(rp_att->aspects);
-   }
-   if (pass->fragment_density_map.attachment != VK_ATTACHMENT_UNUSED)
-      max_image_barrier_count += util_bitcount(subpass->view_mask);
-   STACK_ARRAY(VkImageMemoryBarrier2, image_barriers, max_image_barrier_count);
-   uint32_t image_barrier_count = 0;
-   bool has_layout_transition = false;
-
-   for (uint32_t a = 0; a < subpass->attachment_count; a++) {
-      const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
-         continue;
-
-      /* If we're using an initial layout, the attachment will already be
-       * marked as transitioned and this will be a no-op.
-       */
-      uint32_t transitioned_views =
-         transition_attachment(cmd_buffer, sp_att->attachment,
-                               subpass->view_mask,
-                               sp_att->layout, sp_att->stencil_layout,
-                               &image_barrier_count,
-                               max_image_barrier_count,
-                               image_barriers);
-
-      has_layout_transition |= (sp_att->first_subpass & transitioned_views) != 0;
-   }
-   if (pass->fragment_density_map.attachment != VK_ATTACHMENT_UNUSED) {
-      transition_attachment(cmd_buffer, pass->fragment_density_map.attachment,
-                            subpass->view_mask,
-                            pass->fragment_density_map.layout,
-                            VK_IMAGE_LAYOUT_UNDEFINED,
-                            &image_barrier_count,
-                            max_image_barrier_count,
-                            image_barriers);
-   }
-   assert(image_barrier_count <= max_image_barrier_count);
-
-   if (has_layout_transition && !external_dependency) {
-      /* From the Vulkan 1.3.232 spec:
-       *
-       *    "If there is no subpass dependency from VK_SUBPASS_EXTERNAL to the
-       *    first subpass that uses an attachment, then an implicit subpass
-       *    dependency exists from VK_SUBPASS_EXTERNAL to the first subpass it
-       *    is used in. The implicit subpass dependency only exists if there
-       *    exists an automatic layout transition away from initialLayout. The
-       *    subpass dependency operates as if defined with the following
-       *    parameters:
-       *
-       *    VkSubpassDependency implicitDependency = {
-       *        .srcSubpass = VK_SUBPASS_EXTERNAL;
-       *        .dstSubpass = firstSubpass; // First subpass attachment is used in
-       *        .srcStageMask = VK_PIPELINE_STAGE_NONE;
-       *        .dstStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-       *        .srcAccessMask = 0;
-       *        .dstAccessMask = VK_ACCESS_INPUT_ATTACHMENT_READ_BIT |
-       *                         VK_ACCESS_COLOR_ATTACHMENT_READ_BIT |
-       *                         VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-       *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-       *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-       *        .dependencyFlags = 0;
-       *    };"
-       */
-      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
-         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-         .srcStageMask = VK_PIPELINE_STAGE_2_NONE,
-         .srcAccessMask = VK_ACCESS_2_NONE,
-         .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-         .dstAccessMask = VK_ACCESS_2_INPUT_ATTACHMENT_READ_BIT |
-                          VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
-                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
-                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-      };
-   }
-
-   if (mem_barrier_count > 0 || image_barrier_count > 0) {
-      const VkDependencyInfo dependency_info = {
-         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-         .dependencyFlags = 0,
-         .memoryBarrierCount = mem_barrier_count,
-         .pMemoryBarriers = mem_barrier_count > 0 ? mem_barriers : NULL,
-         .imageMemoryBarrierCount = image_barrier_count,
-         .pImageMemoryBarriers = image_barrier_count > 0 ? image_barriers : NULL,
-      };
-      cmd_buffer->runtime_rp_barrier = true;
-      disp->CmdPipelineBarrier2(vk_command_buffer_to_handle(cmd_buffer),
-                                &dependency_info);
-      cmd_buffer->runtime_rp_barrier = false;
-   }
-
-   STACK_ARRAY_FINISH(image_barriers);
-   STACK_ARRAY_FINISH(mem_barriers);
+   barrier_before_subpass_range(cmd_buffer, merge_begin, merge_end);
 
    /* Next, handle any VK_ATTACHMENT_LOAD_OP_CLEAR that we couldn't handle
     * directly by emitting a quick vkCmdBegin/EndRendering to do the load.
     */
-   for (uint32_t a = 0; a < subpass->attachment_count; a++) {
-      const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
-      if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
-         continue;
+   for (uint32_t s = merge_begin; s <= merge_end; s++) {
+      struct vk_subpass *subpass = &pass->subpasses[s];
+      for (uint32_t a = 0; a < subpass->attachment_count; a++) {
+         const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
+         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
+            continue;
 
-      load_attachment(cmd_buffer, sp_att->attachment, subpass->view_mask,
-                      sp_att->layout, sp_att->stencil_layout);
+         load_attachment(cmd_buffer, sp_att->attachment, subpass->view_mask,
+                         sp_att->layout, sp_att->stencil_layout);
+      }
    }
 
    /* TODO: Handle preserve attachments
@@ -2423,37 +3419,33 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
       .flags = VK_RENDERING_LOCAL_READ_CONCURRENT_ACCESS_CONTROL_BIT_KHR,
       .renderArea = cmd_buffer->render_area,
       .layerCount = pass->is_multiview ? 1 : framebuffer->layers,
-      .viewMask = pass->is_multiview ? subpass->view_mask : 0,
-      .colorAttachmentCount = subpass->color_count,
-      .pColorAttachments = color_attachments,
-      .pDepthAttachment = &depth_attachment,
-      .pStencilAttachment = &stencil_attachment,
+      .viewMask = pass->is_multiview ? render.view_mask : 0,
+      .colorAttachmentCount = render.color_count,
+      .pColorAttachments = render.color_count > 0 ? color_attachments : NULL,
+      .pDepthAttachment = depth_attachment.imageView != VK_NULL_HANDLE ?
+                          &depth_attachment : NULL,
+      .pStencilAttachment = stencil_attachment.imageView != VK_NULL_HANDLE ?
+                            &stencil_attachment : NULL,
    };
 
-   if (subpass->legacy_dithering_enabled)
+   if (render.legacy_dithering_enabled)
       rendering.flags |= VK_RENDERING_ENABLE_LEGACY_DITHERING_BIT_EXT;
 
    VkRenderingFragmentShadingRateAttachmentInfoKHR fsr_attachment;
-   if (subpass->fragment_shading_rate_attachment) {
-      const struct vk_subpass_attachment *sp_att =
-         subpass->fragment_shading_rate_attachment;
+   if (render.fragment_shading_rate_attachment.attachment != VK_ATTACHMENT_UNUSED) {
+      const struct vk_subpass_attachment *r_att =
+         &render.fragment_shading_rate_attachment;
 
-      assert(sp_att->attachment < pass->attachment_count);
+      assert(r_att->attachment < pass->attachment_count);
       struct vk_attachment_state *att_state =
-         &cmd_buffer->attachments[sp_att->attachment];
-
-      /* Fragment shading rate attachments have no loadOp (it's implicitly
-       * LOAD_OP_LOAD) so we need to ensure the load op happens.
-       */
-      load_attachment(cmd_buffer, sp_att->attachment, subpass->view_mask,
-                      sp_att->layout, sp_att->stencil_layout);
+         &cmd_buffer->attachments[r_att->attachment];
 
       fsr_attachment = (VkRenderingFragmentShadingRateAttachmentInfoKHR) {
          .sType = VK_STRUCTURE_TYPE_RENDERING_FRAGMENT_SHADING_RATE_ATTACHMENT_INFO_KHR,
          .imageView = vk_image_view_to_handle(att_state->image_view),
-         .imageLayout = sp_att->layout,
+         .imageLayout = r_att->layout,
          .shadingRateAttachmentTexelSize =
-            subpass->fragment_shading_rate_attachment_texel_size,
+            render.fragment_shading_rate_attachment_texel_size,
       };
       __vk_append_struct(&rendering, &fsr_attachment);
    }
@@ -2493,43 +3485,32 @@ begin_subpass(struct vk_command_buffer *cmd_buffer,
    /* Append this one last because it lives in the subpass and we don't want
     * to be changed by appending other structures later.
     */
-   if (subpass->mrtss.multisampledRenderToSingleSampledEnable)
-      __vk_append_struct(&rendering, (void *)&subpass->mrtss);
-
-   disp->CmdBeginRendering(vk_command_buffer_to_handle(cmd_buffer),
-                           &rendering);
-
-   if (disp->CmdSetRenderingInputAttachmentIndices) {
-      /* From the Vulkan 1.4.312 spec:
-       * "
-       * Until this command is called, mappings in the command buffer state
-       * are treated as each color attachment specified in vkCmdBeginRendering
-       * mapping to subpass inputs with a InputAttachmentIndex equal to its
-       * index in VkRenderingInfo::pColorAttachments, and depth/stencil
-       * attachments mapping to input attachments without these decorations.
-       * This state is reset whenever vkCmdBeginRendering is called.
-       * "
-       *
-       * In practice, CmdBindPipeline() should apply exactly the same
-       * state to the vk_command_buffer dynamic state, and that's exactly
-       * what the Vulkan spec wants:
-       *
-       * "
-       * This command sets the input attachment index mappings for subsequent
-       * drawing commands, and must match the mappings provided to the bound
-       * pipeline, if one is bound, which can be set by chaining
-       * VkRenderingInputAttachmentIndexInfo to VkGraphicsPipelineCreateInfo.
-       * "
-       *
-       * So I'm not sure this CmdSetRenderingInputAttachmentIndices() is
-       * really needed, but let's keep it to play by the rules.
-       */
-      disp->CmdSetRenderingInputAttachmentIndices(vk_command_buffer_to_handle(cmd_buffer),
-                                                  &subpass->ial.info);
+   VkMultisampledRenderToSingleSampledInfoEXT mrtss;
+   if (render.mrtss_samples != 0) {
+      mrtss = (VkMultisampledRenderToSingleSampledInfoEXT) {
+         .sType = VK_STRUCTURE_TYPE_MULTISAMPLED_RENDER_TO_SINGLE_SAMPLED_INFO_EXT,
+         .multisampledRenderToSingleSampledEnable = true,
+         .rasterizationSamples = render.mrtss_samples,
+      };
+      __vk_append_struct(&rendering, (void *)&mrtss);
    }
 
-   STACK_ARRAY_FINISH(color_attachments);
-   STACK_ARRAY_FINISH(color_attachment_initial_layouts);
+   const struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
+
+   VkRenderingAttachmentRemapInfoMESA rar_tmp;
+   if (subpass->merge != MESA_VK_SUBPASS_MERGE_SINGLE) {
+      rar_tmp = subpass->rar_info;
+      rar_tmp.pNext = NULL;
+      __vk_append_struct(&rendering, (void *)&rar_tmp);
+   }
+
+   disp->CmdBeginRendering(cmd_buffer_h, &rendering);
+
+   if (disp->CmdSetRenderingInputAttachmentIndices) {
+      VkRenderingInputAttachmentIndexInfo ial_tmp = subpass->ial.info;
+      ial_tmp.pNext = NULL;
+      disp->CmdSetRenderingInputAttachmentIndices(cmd_buffer_h, &ial_tmp);
+   }
 }
 
 static void
@@ -2539,100 +3520,20 @@ end_subpass(struct vk_command_buffer *cmd_buffer,
    const struct vk_render_pass *pass = cmd_buffer->render_pass;
    const uint32_t subpass_idx = cmd_buffer->subpass_idx;
    assert(subpass_idx < pass->subpass_count);
-   const struct vk_subpass *subpass = &pass->subpasses[subpass_idx];
    struct vk_device_dispatch_table *disp =
       &cmd_buffer->base.device->dispatch_table;
 
+   if (!(pass->subpasses[subpass_idx].merge & MESA_VK_SUBPASS_MERGE_END))
+      return;
+
    disp->CmdEndRendering(vk_command_buffer_to_handle(cmd_buffer));
 
-   /* At most all dependencies will need a barrier, and we might have an
-    * implicit one. */
-   STACK_ARRAY(VkMemoryBarrier2, mem_barriers, pass->dependency_count + 1);
-   uint32_t mem_barrier_count = 0;
-   for (uint32_t d = 0; d < pass->dependency_count; d++) {
-      const struct vk_subpass_dependency *dep = &pass->dependencies[d];
-      if (dep->src_subpass != subpass_idx)
-         continue;
+   const uint32_t merge_begin =
+      vk_render_pass_find_merge_begin(pass, subpass_idx);
+   const uint32_t merge_end =
+      vk_render_pass_find_merge_end(pass, subpass_idx);
 
-      if (dep->dst_subpass != VK_SUBPASS_EXTERNAL)
-         continue;
-
-      mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
-         .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-         .srcStageMask = dep->src_stage_mask,
-         .srcAccessMask = dep->src_access_mask,
-         .dstStageMask = dep->dst_stage_mask,
-         .dstAccessMask = dep->dst_access_mask,
-      };
-   }
-
-   /* If we have a barrier, we have an external dependency */
-   bool external_dependency = mem_barrier_count > 0;
-
-   if (!external_dependency) {
-      bool has_layout_transition = false;
-      for (uint32_t a = 0; a < subpass->attachment_count; a++) {
-         const struct vk_subpass_attachment *sp_att = &subpass->attachments[a];
-         if (sp_att->attachment == VK_ATTACHMENT_UNUSED)
-            continue;
-
-         const struct vk_render_pass_attachment *rp_att =
-            &pass->attachments[sp_att->attachment];
-         uint32_t view_mask = transition_view_mask(cmd_buffer, sp_att->attachment,
-                                                   subpass->view_mask,
-                                                   rp_att->final_layout,
-                                                   rp_att->final_stencil_layout);
-
-         has_layout_transition |= (sp_att->last_subpass & view_mask) != 0;
-      }
-
-      /* From the Vulkan 1.3.232 spec:
-       *
-       *    "Similarly, if there is no subpass dependency from the last
-       *    subpass that uses an attachment to VK_SUBPASS_EXTERNAL, then an
-       *    implicit subpass dependency exists from the last subpass it is
-       *    used in to VK_SUBPASS_EXTERNAL. The implicit subpass dependency
-       *    only exists if there exists an automatic layout transition into
-       *    finalLayout. The subpass dependency operates as if defined with
-       *    the following parameters:
-       *
-       *    VkSubpassDependency implicitDependency = {
-       *        .srcSubpass = lastSubpass; // Last subpass attachment is used in
-       *        .dstSubpass = VK_SUBPASS_EXTERNAL;
-       *        .srcStageMask = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
-       *        .dstStageMask = VK_PIPELINE_STAGE_NONE;
-       *        .srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
-       *                         VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-       *        .dstAccessMask = 0;
-       *        .dependencyFlags = 0;
-       *    };"
-       */
-      if (has_layout_transition) {
-         mem_barriers[mem_barrier_count++] = (VkMemoryBarrier2){
-            .sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-            .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-            .srcAccessMask = VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
-                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-            .dstStageMask = VK_PIPELINE_STAGE_2_NONE,
-            .dstAccessMask = VK_ACCESS_2_NONE,
-         };
-      }
-   }
-
-   if (mem_barrier_count > 0) {
-      const VkDependencyInfo dependency_info = {
-         .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-         .dependencyFlags = 0,
-         .memoryBarrierCount = mem_barrier_count,
-         .pMemoryBarriers = mem_barriers,
-      };
-      cmd_buffer->runtime_rp_barrier = true;
-      disp->CmdPipelineBarrier2(vk_command_buffer_to_handle(cmd_buffer),
-                                &dependency_info);
-      cmd_buffer->runtime_rp_barrier = false;
-   }
-
-   STACK_ARRAY_FINISH(mem_barriers);
+   barrier_after_subpass_range(cmd_buffer, merge_begin, merge_end);
 }
 
 VKAPI_ATTR void VKAPI_CALL

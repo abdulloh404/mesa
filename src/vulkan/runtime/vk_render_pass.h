@@ -75,10 +75,31 @@ struct vk_subpass_attachment {
 
    /** Resolve attachment, if any */
    struct vk_subpass_attachment *resolve;
+
+   VkResolveModeFlagBits resolve_mode;
+   VkResolveModeFlagBits stencil_resolve_mode;
+};
+
+/***/
+enum vk_subpass_merge {
+   /* This subpass is in the middle of a merged subpass group */
+   MESA_VK_SUBPASS_MERGE_MID = 0,
+
+   /* This subpass begins a merged subpass group */
+   MESA_VK_SUBPASS_MERGE_BEGIN = 1,
+
+   /* This subpass ends a merged subpass group */
+   MESA_VK_SUBPASS_MERGE_END = 2,
+
+   /** This subpass is in its own subpass group */
+   MESA_VK_SUBPASS_MERGE_SINGLE = MESA_VK_SUBPASS_MERGE_BEGIN |
+                                  MESA_VK_SUBPASS_MERGE_END,
 };
 
 /***/
 struct vk_subpass {
+   enum vk_subpass_merge merge;
+
    /** Count of all attachments referenced by this subpass */
    uint32_t attachment_count;
 
@@ -120,11 +141,10 @@ struct vk_subpass {
     */
    uint32_t view_mask;
 
-   /** VkSubpassDescriptionDepthStencilResolve::depthResolveMode */
-   VkResolveModeFlagBits depth_resolve_mode;
+   VkSampleCountFlagBits mrtss_samples;
 
-   /** VkSubpassDescriptionDepthStencilResolve::stencilResolveMode */
-   VkResolveModeFlagBits stencil_resolve_mode;
+   bool has_external_src_dependency;
+   bool has_external_dst_dependency;
 
    /** VkFragmentShadingRateAttachmentInfoKHR::shadingRateAttachmentTexelSize */
    VkExtent2D fragment_shading_rate_attachment_texel_size;
@@ -136,7 +156,16 @@ struct vk_subpass {
     *
     * This is in the pNext chain of pipeline_info and inheritance_info.
     */
-   VkAttachmentSampleCountInfoAMD sample_count_info_amd;
+   struct {
+      VkAttachmentSampleCountInfoAMD info;
+      VkSampleCountFlagBits samples[MESA_VK_MAX_COLOR_ATTACHMENTS];
+   } sample_count_amd;
+
+   /** VkRenderingAttachmentRemapInfoMESA for this subpass
+    *
+    * This is in the pNext chain of pipeline_info and inheritance_info.
+    */
+   VkRenderingAttachmentRemapInfoMESA rar_info;
 
    /** VkRenderingInputAttachmentIndexInfo for this subpass
     *
@@ -152,6 +181,8 @@ struct vk_subpass {
       uint32_t stencil;
    } ial;
 
+   VkFormat color_attachment_formats[MESA_VK_MAX_COLOR_ATTACHMENTS];
+
    /** VkPipelineRenderingCreateInfo for this subpass
     *
     * Returned by vk_get_pipeline_rendering_create_info() if
@@ -165,9 +196,6 @@ struct vk_subpass {
     * VkCommandBufferInheritanceInfo::renderPass != VK_NULL_HANDLE.
     */
    VkCommandBufferInheritanceRenderingInfo inheritance_info;
-
-   /** VkMultisampledRenderToSingleSampledInfoEXT for this subpass */
-   VkMultisampledRenderToSingleSampledInfoEXT mrtss;
 
    /** True if legacy dithering is enabled for this subpass. */
    bool legacy_dithering_enabled;
@@ -296,6 +324,19 @@ struct vk_render_pass {
 VK_DEFINE_NONDISP_HANDLE_CASTS(vk_render_pass, base, VkRenderPass,
                                VK_OBJECT_TYPE_RENDER_PASS);
 
+struct vk_render_pass *
+vk_render_pass_create(struct vk_device *device,
+                      const VkRenderPassCreateInfo2 *pCreateInfo,
+                      const VkAllocationCallbacks *alloc);
+
+/** Attempts to merge the given subpass index into the previous subpass
+ *
+ * Returns true if the merge succeeded.
+ */
+bool
+vk_render_pass_try_merge_subpass(struct vk_render_pass *pass,
+                                 uint32_t subpass_idx);
+
 /** Returns the VkPipelineRenderingCreateInfo for a graphics pipeline
  *
  * For render-pass-free drivers, this can be used in the implementation of
@@ -310,6 +351,20 @@ VK_DEFINE_NONDISP_HANDLE_CASTS(vk_render_pass, base, VkRenderPass,
  */
 const VkPipelineRenderingCreateInfo *
 vk_get_pipeline_rendering_create_info(const VkGraphicsPipelineCreateInfo *info);
+
+/** Returns the VkRenderingAttachmentRemapInfoMESA for a graphics pipeline
+ *
+ * For render-pass-free drivers, this can be used in the implementation of
+ * vkCreateGraphicsPipelines to get the VkRenderingAttachmentRemapInfoMESA.
+ * If VkGraphicsPipelineCreateInfo::renderPass is not VK_NULL_HANDLE, it will
+ * return the VkRenderingAttachmentRemapInfoMESA for the specified subpass.
+ * VkGraphicsPipelineCreateInfo::renderPass is VK_NULL_HANDLE, it will return
+ * NULL.
+ *
+ * :param info: |in|  One of the pCreateInfos from vkCreateGraphicsPipelines
+ */
+const VkRenderingAttachmentRemapInfoMESA *
+vk_get_pipeline_rendering_ar_info(const VkGraphicsPipelineCreateInfo *info);
 
 /** Returns the VkRenderingInputAttachmentIndexInfo for a graphics pipeline
  *
@@ -388,6 +443,8 @@ vk_get_rendering_attachment_flags(const VkRenderingAttachmentInfo *att);
 struct vk_gcbiarr_data {
    VkRenderingInfo rendering;
    VkRenderingFragmentShadingRateAttachmentInfoKHR fsr_att;
+   VkMultisampledRenderToSingleSampledInfoEXT mrtss;
+   VkRenderingAttachmentRemapInfoMESA rar;
    VkRenderingAttachmentInfo attachments[];
 };
 
