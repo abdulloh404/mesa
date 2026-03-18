@@ -308,6 +308,7 @@ nvk_get_device_extensions(const struct nvk_instance *instance,
       .GOOGLE_user_type = true,
       .MESA_image_alignment_control = true,
       .NV_compute_shader_derivatives = info->cls_eng3d >= TURING_A,
+      .NV_representative_fragment_test = info->cls_eng3d >= TURING_A,
       .NV_shader_sm_builtins = true,
       .NVX_image_view_handle = info->cls_eng3d >= MAXWELL_A, /* needs true bindless descriptors */
       .VALVE_mutable_descriptor_type = true,
@@ -654,7 +655,7 @@ nvk_get_device_features(const struct nv_device_info *info,
       .extendedDynamicState3CoverageModulationTableEnable = false,
       .extendedDynamicState3CoverageModulationTable = false,
       .extendedDynamicState3CoverageReductionMode = false,
-      .extendedDynamicState3RepresentativeFragmentTestEnable = false,
+      .extendedDynamicState3RepresentativeFragmentTestEnable = info->cls_eng3d >= TURING_A,
       .extendedDynamicState3ShadingRateImageEnable = false,
 
       /* VK_EXT_graphics_pipeline_library */
@@ -755,6 +756,9 @@ nvk_get_device_features(const struct nv_device_info *info,
 
       /* VK_NV_shader_sm_builtins */
       .shaderSMBuiltins = true,
+
+      /* VK_NV_representative_fragment_test */
+      .representativeFragmentTest = info->cls_eng3d >= TURING_A,
 
 #ifdef NVK_USE_WSI_PLATFORM
       /* VK_KHR_present_id2 */

@@ -3559,6 +3559,14 @@ nvk_flush_ms_state(struct nvk_cmd_buffer *cmd)
       P_NV9097_SET_SAMPLE_MASK_X0_Y1(p, dyn->ms.sample_mask & 0xffff);
       P_NV9097_SET_SAMPLE_MASK_X1_Y1(p, dyn->ms.sample_mask & 0xffff);
    }
+   if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_MS_REPRESENTATIVE_FRAGMENT_TEST_ENABLE)) {
+      assert(nvk_cmd_buffer_3d_cls(cmd) >= TURING_A);
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 2);
+      P_IMMD(p, NVC597, SET_ZCULL_VISIBLE_PRIM_OPTIMIZATION,
+            dyn->ms.representative_fragment_test_enable
+            ? V_TRUE : V_FALSE);
+      
+   }
 }
 
 static uint32_t
