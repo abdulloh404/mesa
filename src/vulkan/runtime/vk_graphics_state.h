@@ -86,6 +86,7 @@ enum mesa_vk_dynamic_graphics_state {
    MESA_VK_DYNAMIC_MS_ALPHA_TO_ONE_ENABLE,
    MESA_VK_DYNAMIC_MS_SAMPLE_LOCATIONS_ENABLE,
    MESA_VK_DYNAMIC_MS_SAMPLE_LOCATIONS,
+   MESA_VK_DYNAMIC_MS_REPRESENTATIVE_FRAGMENT_TEST_ENABLE,
    MESA_VK_DYNAMIC_DS_DEPTH_TEST_ENABLE,
    MESA_VK_DYNAMIC_DS_DEPTH_WRITE_ENABLE,
    MESA_VK_DYNAMIC_DS_DEPTH_COMPARE_OP,
@@ -488,6 +489,11 @@ struct vk_multisample_state {
     * May be NULL for dynamic sample locations.
     */
    const struct vk_sample_locations_state *sample_locations;
+
+   /** VkPipelineRepresentativeFragmentTestStateCreateInfoNV::representativeFragmentTestEnable
+    * MESA_VK_DYNAMIC_MS_REPRESENTATIVE_FRAGMENT_TEST_ENABLE 
+    */
+   bool representative_fragment_test_enable;
 };
 
 /** Represents the stencil test state for a face */
@@ -950,6 +956,11 @@ struct vk_dynamic_graphics_state {
        * MESA_VK_DYNAMIC_MS_SAMPLE_LOCATIONS
        */
       struct vk_sample_locations_state *sample_locations;
+      /** Representative fragment test enable
+       *
+       *  MESA_VK_DYNAMIC_MS_REPRESENTATIVE_FRAGMENT_TEST_ENABLE
+       */
+      bool representative_fragment_test_enable;
    } ms;
 
    /** Depth stencil state */

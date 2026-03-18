@@ -104,6 +104,7 @@ get_dynamic_state_groups(BITSET_WORD *dynamic,
       BITSET_SET(dynamic, MESA_VK_DYNAMIC_MS_ALPHA_TO_ONE_ENABLE);
       BITSET_SET(dynamic, MESA_VK_DYNAMIC_MS_SAMPLE_LOCATIONS_ENABLE);
       BITSET_SET(dynamic, MESA_VK_DYNAMIC_MS_SAMPLE_LOCATIONS);
+      BITSET_SET(dynamic, MESA_VK_DYNAMIC_MS_REPRESENTATIVE_FRAGMENT_TEST_ENABLE);
    }
 
    if (groups & MESA_VK_GRAPHICS_STATE_DEPTH_STENCIL_BIT) {
@@ -287,6 +288,7 @@ vk_get_dynamic_graphics_states(BITSET_WORD *dynamic,
       CASE( SAMPLE_MASK_EXT,              MS_SAMPLE_MASK)
       CASE( ALPHA_TO_COVERAGE_ENABLE_EXT, MS_ALPHA_TO_COVERAGE_ENABLE)
       CASE( ALPHA_TO_ONE_ENABLE_EXT,      MS_ALPHA_TO_ONE_ENABLE)
+      CASE( REPRESENTATIVE_FRAGMENT_TEST_ENABLE_NV, MS_REPRESENTATIVE_FRAGMENT_TEST_ENABLE)
       CASE( LOGIC_OP_ENABLE_EXT,          CB_LOGIC_OP_ENABLE)
       CASE( COLOR_BLEND_ENABLE_EXT,       CB_BLEND_ENABLES)
       CASE( COLOR_BLEND_EQUATION_EXT,     CB_BLEND_EQUATIONS)
@@ -844,6 +846,8 @@ vk_dynamic_graphics_state_init_ms(struct vk_dynamic_graphics_state *dst,
 
    if (IS_NEEDED(MS_SAMPLE_LOCATIONS) && ms->sample_locations)
       *dst->ms.sample_locations = *ms->sample_locations;
+   
+   dst->ms.representative_fragment_test_enable = ms->representative_fragment_test_enable;
 }
 
 static void
@@ -1870,6 +1874,14 @@ vk_graphics_pipeline_state_fill(const struct vk_device *device,
    if (needs & MESA_VK_GRAPHICS_STATE_MULTISAMPLE_BIT) {
        vk_multisample_sample_locations_state_init(new_ms, new_sl, dynamic,
                                                   ms_info, sl_info);
+      if (!IS_DYNAMIC(MS_REPRESENTATIVE_FRAGMENT_TEST_ENABLE)) {
+          const VkPipelineRepresentativeFragmentTestStateCreateInfoNV *rft_info =
+             vk_find_struct_const(info->pNext,
+                                 PIPELINE_REPRESENTATIVE_FRAGMENT_TEST_STATE_CREATE_INFO_NV);
+          if (rft_info != NULL)
+             new_ms->representative_fragment_test_enable =
+                rft_info->representativeFragmentTestEnable;
+       }
    }
 
    return VK_SUCCESS;
@@ -2265,7 +2277,7 @@ vk_dynamic_graphics_state_copy(struct vk_dynamic_graphics_state *dst,
    COPY_IF_SET(MS_ALPHA_TO_COVERAGE_ENABLE, ms.alpha_to_coverage_enable);
    COPY_IF_SET(MS_ALPHA_TO_ONE_ENABLE, ms.alpha_to_one_enable);
    COPY_IF_SET(MS_SAMPLE_LOCATIONS_ENABLE, ms.sample_locations_enable);
-
+   COPY_IF_SET(MS_REPRESENTATIVE_FRAGMENT_TEST_ENABLE, ms.representative_fragment_test_enable);
    if (IS_SET_IN_SRC(MS_SAMPLE_LOCATIONS)) {
       assert(dst->ms.sample_locations != NULL);
       COPY_MEMBER(MS_SAMPLE_LOCATIONS, ms.sample_locations->per_pixel);
@@ -3431,6 +3443,12 @@ vk_common_CmdSetRepresentativeFragmentTestEnableNV(
     VkCommandBuffer                             commandBuffer,
     VkBool32                                    representativeFragmentTestEnable)
 {
+   VK_FROM_HANDLE(vk_command_buffer, cmd, commandBuffer);
+   struct vk_dynamic_graphics_state *dyn = &cmd->dynamic_graphics_state;
+
+   SET_DYN_BOOL(dyn, MS_REPRESENTATIVE_FRAGMENT_TEST_ENABLE,
+                ms.representative_fragment_test_enable,
+                representativeFragmentTestEnable);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -3496,6 +3514,7 @@ vk_dynamic_graphic_state_to_str(enum mesa_vk_dynamic_graphics_state state)
       NAME(MS_ALPHA_TO_ONE_ENABLE);
       NAME(MS_SAMPLE_LOCATIONS_ENABLE);
       NAME(MS_SAMPLE_LOCATIONS);
+      NAME(MS_REPRESENTATIVE_FRAGMENT_TEST_ENABLE);
       NAME(DS_DEPTH_TEST_ENABLE);
       NAME(DS_DEPTH_WRITE_ENABLE);
       NAME(DS_DEPTH_COMPARE_OP);
