@@ -221,10 +221,10 @@ class Format(IntEnum):
       return res
 
 
-Opcode = namedtuple('Opcode', ['gfx6', 'gfx7', 'gfx8', 'gfx9', 'gfx10', 'gfx11', 'gfx12'])
+Opcode = namedtuple('Opcode', ['gfx6', 'gfx7', 'gfx8', 'gfx9', 'gfx10', 'gfx11', 'gfx12', 'gfx13'])
 # namedtuple 'defaults' keyword requires python 3.7+. Use an equivalent construct
 # to support older versions.
-Opcode.__new__.__defaults__=(-1, -1, -1, -1, -1, -1, -1)
+Opcode.__new__.__defaults__=(-1, -1, -1, -1, -1, -1, -1, -1)
 
 class AcoBaseType(IntEnum):
    aco_base_type_none = 0
@@ -2094,7 +2094,7 @@ for ver in Opcode._fields:
         if key in op_to_name:
             # exceptions
             names = set([op_to_name[key], inst.name])
-            if ver in ['gfx8', 'gfx9', 'gfx11', 'gfx12'] and names == set(['v_mul_lo_i32', 'v_mul_lo_u32']):
+            if ver in ['gfx8', 'gfx9', 'gfx11', 'gfx12', 'gfx13'] and names == set(['v_mul_lo_i32', 'v_mul_lo_u32']):
                 continue
             # v_mad_legacy_f32 is replaced with v_fma_legacy_f32 on GFX10.3
             if ver == 'gfx10' and names == set(['v_mad_legacy_f32', 'v_fma_legacy_f32']):
