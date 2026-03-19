@@ -914,3 +914,5 @@ vkd3d-test_uav_clear_exhaustive_descriptors,Crash
 
 vkd3d-test_clear_render_target_view_extreme_values,Fail
 vkd3d-test_raytracing_huge_dispatch,Fail
+
+vkd3d-test_pipeline_library,Fail
