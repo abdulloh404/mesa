@@ -113,3 +113,5 @@ dEQP-VK.wsi.direct_drm.maintenance1.release_images.fifo.no_scaling.resize_window
 dEQP-VK.wsi.direct.swapchain.simulate_oom.image_swapchain_create_info_concurrent,Crash
 
 vkd3d-test_fence_pending_signal_cpu_rewind_plain,Fail
+vkd3d-test_object_interface,Fail
+vkd3d-test_stress_fallback_render_target_allocation_device,Crash

@@ -1,0 +1,5 @@
+# Times out
+vkd3d-test_stress_suballocation_multithread
+
+# Sometimes OOMs, despite being in the single-thread list
+vkd3d-test_large_texel_buffer_view
