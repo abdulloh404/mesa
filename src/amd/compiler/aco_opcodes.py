@@ -832,27 +832,27 @@ for (name, defs, ops, num, cls) in default_class(SOPP, InstrClass.Salu):
 SMEM = {
    ("s_load_dword",               op(0x00)), #s_load_b32 in GFX11
    ("s_load_dwordx2",             op(0x01)), #s_load_b64 in GFX11
-   ("s_load_dwordx3",             op(gfx12=0x05)), #s_load_b96 in GFX12
+   ("s_load_dwordx3",             op(gfx12=0x05, gfx13=0x0e)), #s_load_b96 in GFX12
    ("s_load_dwordx4",             op(0x02)), #s_load_b128 in GFX11
    ("s_load_dwordx8",             op(0x03)), #s_load_b256 in GFX11
    ("s_load_dwordx16",            op(0x04)), #s_load_b512 in GFX11
-   ("s_load_sbyte",               op(gfx12=0x08)), #s_load_i8 in GFX12
-   ("s_load_ubyte",               op(gfx12=0x09)), #s_load_u8 in GFX12
-   ("s_load_sshort",              op(gfx12=0x0a)), #s_load_i16 in GFX12
-   ("s_load_ushort",              op(gfx12=0x0b)), #s_load_u16 in GFX12
+   ("s_load_sbyte",               op(gfx12=0x08, gfx13=0x30)), #s_load_i8 in GFX12
+   ("s_load_ubyte",               op(gfx12=0x09, gfx13=0x31)), #s_load_u8 in GFX12
+   ("s_load_sshort",              op(gfx12=0x0a, gfx13=0x32)), #s_load_i16 in GFX12
+   ("s_load_ushort",              op(gfx12=0x0b, gfx13=0x33)), #s_load_u16 in GFX12
    ("s_scratch_load_dword",       op(gfx9=0x05, gfx11=-1)),
    ("s_scratch_load_dwordx2",     op(gfx9=0x06, gfx11=-1)),
    ("s_scratch_load_dwordx4",     op(gfx9=0x07, gfx11=-1)),
-   ("s_buffer_load_dword",        op(0x08, gfx12=0x10)), #s_buffer_load_b32 in GFX11
-   ("s_buffer_load_dwordx2",      op(0x09, gfx12=0x11)), #s_buffer_load_b64 in GFX11
-   ("s_buffer_load_dwordx3",      op(gfx12=0x15)), #s_buffer_load_b96 in GFX12
-   ("s_buffer_load_dwordx4",      op(0x0a, gfx12=0x12)), #s_buffer_load_b128 in GFX11
-   ("s_buffer_load_dwordx8",      op(0x0b, gfx12=0x13)), #s_buffer_load_b256 in GFX11
-   ("s_buffer_load_dwordx16",     op(0x0c, gfx12=0x14)), #s_buffer_load_b512 in GFX11
-   ("s_buffer_load_sbyte",        op(gfx12=0x18)), #s_buffer_load_i8 in GFX12
-   ("s_buffer_load_ubyte",        op(gfx12=0x19)), #s_buffer_load_u8 in GFX12
-   ("s_buffer_load_sshort",       op(gfx12=0x1a)), #s_buffer_load_i16 in GFX12
-   ("s_buffer_load_ushort",       op(gfx12=0x1b)), #s_buffer_load_u16 in GFX12
+   ("s_buffer_load_dword",        op(0x08, gfx12=0x10, gfx13=0x08)), #s_buffer_load_b32 in GFX11
+   ("s_buffer_load_dwordx2",      op(0x09, gfx12=0x11, gfx13=0x09)), #s_buffer_load_b64 in GFX11
+   ("s_buffer_load_dwordx3",      op(gfx12=0x15, gfx13=0x0d)), #s_buffer_load_b96 in GFX12
+   ("s_buffer_load_dwordx4",      op(0x0a, gfx12=0x12, gfx13=0x0a)), #s_buffer_load_b128 in GFX11
+   ("s_buffer_load_dwordx8",      op(0x0b, gfx12=0x13, gfx13=0x0b)), #s_buffer_load_b256 in GFX11
+   ("s_buffer_load_dwordx16",     op(0x0c, gfx12=0x14, gfx13=0x0c)), #s_buffer_load_b512 in GFX11
+   ("s_buffer_load_sbyte",        op(gfx12=0x18, gfx13=0x34)), #s_buffer_load_i8 in GFX12
+   ("s_buffer_load_ubyte",        op(gfx12=0x19, gfx13=0x35)), #s_buffer_load_u8 in GFX12
+   ("s_buffer_load_sshort",       op(gfx12=0x1a, gfx13=0x36)), #s_buffer_load_i16 in GFX12
+   ("s_buffer_load_ushort",       op(gfx12=0x1b, gfx13=0x37)), #s_buffer_load_u16 in GFX12
    ("s_store_dword",              op(gfx8=0x10, gfx11=-1)),
    ("s_store_dwordx2",            op(gfx8=0x11, gfx11=-1)),
    ("s_store_dwordx4",            op(gfx8=0x12, gfx11=-1)),
@@ -863,14 +863,14 @@ SMEM = {
    ("s_buffer_store_dwordx2",     op(gfx8=0x19, gfx11=-1)),
    ("s_buffer_store_dwordx4",     op(gfx8=0x1a, gfx11=-1)),
    ("s_gl1_inv",                  op(gfx8=0x1f, gfx11=0x20, gfx12=-1)),
-   ("s_dcache_inv",               op(0x1f, gfx8=0x20, gfx11=0x21)),
+   ("s_dcache_inv",               op(0x1f, gfx8=0x20, gfx11=0x21, gfx13=0x20)),
    ("s_dcache_wb",                op(gfx8=0x21, gfx11=-1)),
    ("s_dcache_inv_vol",           op(gfx7=0x1d, gfx8=0x22, gfx10=-1)),
    ("s_dcache_wb_vol",            op(gfx8=0x23, gfx10=-1)),
    ("s_memtime",                  op(0x1e, gfx8=0x24, gfx11=-1)), #GFX6-GFX10
    ("s_memrealtime",              op(gfx8=0x25, gfx11=-1)),
-   ("s_atc_probe",                op(gfx8=0x26, gfx11=0x22)),
-   ("s_atc_probe_buffer",         op(gfx8=0x27, gfx11=0x23)),
+   ("s_atc_probe",                op(gfx8=0x26, gfx11=0x22, gfx13=0x26)),
+   ("s_atc_probe_buffer",         op(gfx8=0x27, gfx11=0x23, gfx13=0x27)),
    ("s_dcache_discard",           op(gfx9=0x28, gfx11=-1)),
    ("s_dcache_discard_x2",        op(gfx9=0x29, gfx11=-1)),
    ("s_get_waveid_in_workgroup",  op(gfx10=0x2a, gfx11=-1)),
@@ -926,11 +926,11 @@ SMEM = {
    ("s_atomic_xor_x2",            op(gfx9=0xaa, gfx11=-1)),
    ("s_atomic_inc_x2",            op(gfx9=0xab, gfx11=-1)),
    ("s_atomic_dec_x2",            op(gfx9=0xac, gfx11=-1)),
-   ("s_prefetch_inst",            op(gfx12=0x24)),
-   ("s_prefetch_inst_pc_rel",     op(gfx12=0x25)),
-   ("s_prefetch_data",            op(gfx12=0x26)),
-   ("s_buffer_prefetch_data",     op(gfx12=0x27)),
-   ("s_prefetch_data_pc_rel",     op(gfx12=0x28)),
+   ("s_prefetch_inst",            op(gfx12=0x24, gfx13=0x22)),
+   ("s_prefetch_inst_pc_rel",     op(gfx12=0x25, gfx13=0x23)),
+   ("s_prefetch_data",            op(gfx12=0x26, gfx13=0x2c)),
+   ("s_buffer_prefetch_data",     op(gfx12=0x27, gfx13=0x2d)),
+   ("s_prefetch_data_pc_rel",     op(gfx12=0x28, gfx13=0x2e)),
 }
 for (name, num) in SMEM:
    insn(name, num, Format.SMEM, InstrClass.SMem, is_atomic = "atomic" in name)
