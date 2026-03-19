@@ -430,15 +430,14 @@ metadata in ``/usr/X11R6`` before the standard directories.
 Options
 ^^^^^^^
 
-One of the oddities of Meson is that some options are different when
-passed to :program:`meson` than to ``meson configure``. These options are
-passed as --option=foo to :program:`meson`, but -Doption=foo to
-``meson configure``. Mesa defined options are always passed as
--Doption=foo.
+Meson's own options are usually passed as ``--option=foo``, but some options
+(like ``b_ndebug`` below) are passed as ``-D option=foo``.
+On the other hand, project-defined (e.g. Mesa) options are always passed as
+``-D option=foo``.
 
 For those coming from Autotools be aware of the following:
 
-``--buildtype/-Dbuildtype``
+``--buildtype``
    This option will set the compiler debug/optimization levels to aid
    debugging the Mesa libraries.
 
