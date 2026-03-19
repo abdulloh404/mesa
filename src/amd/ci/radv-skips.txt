@@ -53,3 +53,6 @@ dEQP-VK.sparse_resources.buffer.misc.null_address_read*
 
 # These tests require PCIe atomics, causing random hangs
 dEQP-VK.video.synchronization.*.basic.event.*
+
+# Times out
+vkd3d-test_fence_pending_signal_cpu_rewind_plain
