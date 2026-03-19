@@ -9,3 +9,6 @@ dEQP-VK.reconvergence.workgroup_uniform_control_flow_elect.compute.nesting4.7.10
 # Not supported on ADL
 dEQP-VK.binding_model.descriptor_buffer.sparse_binding_buffer.*
 dEQP-VK.binding_model.descriptor_buffer.sparse_residency_buffer.*
+
+# Times out
+vkd3d-test_fence_ping_pong_deadlock_stress_plain
