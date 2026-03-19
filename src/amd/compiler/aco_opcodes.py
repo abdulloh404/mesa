@@ -956,8 +956,8 @@ VOP2 = {
    ("v_dot4c_i32_i8",      dst(U32),      src(PkU16, PkU16, U32), op(gfx9=0x39, gfx10=0x0d, gfx11=-1)),
    ("v_min_legacy_f32",    dst(F32),      src(F32, F32), op(0x0d, gfx8=-1)),
    ("v_max_legacy_f32",    dst(F32),      src(F32, F32), op(0x0e, gfx8=-1)),
-   ("v_min_f32",           dst(F32),      src(F32, F32), op(0x0f, gfx8=0x0a, gfx10=0x0f, gfx12=0x15)), #called v_min_num_f32 in GFX12
-   ("v_max_f32",           dst(F32),      src(F32, F32), op(0x10, gfx8=0x0b, gfx10=0x10, gfx12=0x16)), #called v_max_num_f32 in GFX12
+   ("v_min_f32",           dst(F32),      src(F32, F32), op(0x0f, gfx8=0x0a, gfx10=0x0f, gfx12=0x15, gfx13=0x0f)), #called v_min_num_f32 in GFX12
+   ("v_max_f32",           dst(F32),      src(F32, F32), op(0x10, gfx8=0x0b, gfx10=0x10, gfx12=0x16, gfx13=0x10)), #called v_max_num_f32 in GFX12
    ("v_min_i32",           dst(U32),      src(U32, U32), op(0x11, gfx8=0x0c, gfx10=0x11)),
    ("v_max_i32",           dst(U32),      src(U32, U32), op(0x12, gfx8=0x0d, gfx10=0x12)),
    ("v_min_u32",           dst(U32),      src(U32, U32), op(0x13, gfx8=0x0e, gfx10=0x13)),
@@ -979,9 +979,9 @@ VOP2 = {
    ("v_add_co_u32",        dst(U32, VCC), src(U32, U32), op(0x25, gfx8=0x19, gfx10=-1)), # VOP3B only in RDNA
    ("v_sub_co_u32",        dst(U32, VCC), src(U32, U32), op(0x26, gfx8=0x1a, gfx10=-1)), # VOP3B only in RDNA
    ("v_subrev_co_u32",     dst(U32, VCC), src(U32, U32), op(0x27, gfx8=0x1b, gfx10=-1)), # VOP3B only in RDNA
-   ("v_addc_co_u32",       dst(U32, VCC), src(U32, U32, VCC), op(0x28, gfx8=0x1c, gfx10=0x28, gfx11=0x20)), # v_add_co_ci_u32 in RDNA
-   ("v_subb_co_u32",       dst(U32, VCC), src(U32, U32, VCC), op(0x29, gfx8=0x1d, gfx10=0x29, gfx11=0x21)), # v_sub_co_ci_u32 in RDNA
-   ("v_subbrev_co_u32",    dst(U32, VCC), src(U32, U32, VCC), op(0x2a, gfx8=0x1e, gfx10=0x2a, gfx11=0x22)), # v_subrev_co_ci_u32 in RDNA
+   ("v_addc_co_u32",       dst(U32, VCC), src(U32, U32, VCC), op(0x28, gfx8=0x1c, gfx10=0x28, gfx11=0x20, gfx13=0x28)), # v_add_co_ci_u32 in RDNA
+   ("v_subb_co_u32",       dst(U32, VCC), src(U32, U32, VCC), op(0x29, gfx8=0x1d, gfx10=0x29, gfx11=0x21, gfx13=0x29)), # v_sub_co_ci_u32 in RDNA
+   ("v_subbrev_co_u32",    dst(U32, VCC), src(U32, U32, VCC), op(0x2a, gfx8=0x1e, gfx10=0x2a, gfx11=0x22, gfx13=0x2a)), # v_subrev_co_ci_u32 in RDNA
    ("v_fmac_f32",          dst(F32),      src(F32, F32, F32), op(gfx10=0x2b)),
    ("v_fmamk_f32",         dst(noMods(F32)), noMods(src(F32, F32, IMM)), op(gfx10=0x2c)),
    ("v_fmaak_f32",         dst(noMods(F32)), noMods(src(F32, F32, IMM)), op(gfx10=0x2d)),
@@ -1000,8 +1000,8 @@ VOP2 = {
    ("v_lshlrev_b16",       dst(U16),      src(U16, U16), op(gfx8=0x2a, gfx10=-1)),
    ("v_lshrrev_b16",       dst(U16),      src(U16, U16), op(gfx8=0x2b, gfx10=-1)),
    ("v_ashrrev_i16",       dst(U16),      src(U16, U16), op(gfx8=0x2c, gfx10=-1)),
-   ("v_max_f16",           dst(F16),      src(F16, F16), op(gfx8=0x2d, gfx10=0x39, gfx12=0x31)), #called v_max_num_f16 in GFX12
-   ("v_min_f16",           dst(F16),      src(F16, F16), op(gfx8=0x2e, gfx10=0x3a, gfx12=0x30)), #called v_min_num_f16 in GFX12
+   ("v_max_f16",           dst(F16),      src(F16, F16), op(gfx8=0x2d, gfx10=0x39, gfx12=0x31, gfx13=0x39)), #called v_max_num_f16 in GFX12
+   ("v_min_f16",           dst(F16),      src(F16, F16), op(gfx8=0x2e, gfx10=0x3a, gfx12=0x30, gfx13=0x3a)), #called v_min_num_f16 in GFX12
    ("v_max_u16",           dst(U16),      src(U16, U16), op(gfx8=0x2f, gfx10=-1)),
    ("v_max_i16",           dst(U16),      src(U16, U16), op(gfx8=0x30, gfx10=-1)),
    ("v_min_u16",           dst(U16),      src(U16, U16), op(gfx8=0x31, gfx10=-1)),
@@ -1017,9 +1017,14 @@ VOP2 = {
    ("v_dot2c_f32_f16",     dst(noMods(F32)), noMods(src(PkF16, PkF16, F32)), op(gfx9=0x37, gfx10=0x02, gfx12=-1)), #v_dot2acc_f32_f16 in GFX11
    ("v_add_f64",           dst(F64),      src(F64, F64), op(gfx12=0x02), InstrClass.ValuDoubleAdd),
    ("v_mul_f64",           dst(F64),      src(F64, F64), op(gfx12=0x06), InstrClass.ValuDoubleAdd),
-   ("v_lshlrev_b64",       dst(U64),      src(U32, U64), op(gfx12=0x1f), InstrClass.Valu64),
+   ("v_lshlrev_b64",       dst(U64),      src(U32, U64), op(gfx12=0x1f, gfx13=0x22), InstrClass.Valu64),
    ("v_min_f64",           dst(F64),      src(F64, F64), op(gfx12=0x0d), InstrClass.ValuDoubleAdd),
    ("v_max_f64",           dst(F64),      src(F64, F64), op(gfx12=0x0e), InstrClass.ValuDoubleAdd),
+   ("v_fmac_f64",          dst(F64),      src(F64, F64, F64), op(gfx13=0x1f), InstrClass.ValuDouble),
+   ("v_fmamk_f64",         dst(noMods(F64)), noMods(src(F64, F64, IMM)), op(gfx13=0x20), InstrClass.ValuDouble),
+   ("v_fmaak_f64",         dst(noMods(F64)), noMods(src(F64, F64, IMM)), op(gfx13=0x21), InstrClass.ValuDouble),
+   ("v_add_u64",           dst(U64),      src(U64, U64), op(gfx13=0x23), InstrClass.Valu64),
+   ("v_sub_u64",           dst(U64),      src(U64, U64), op(gfx13=0x24), InstrClass.Valu64),
 }
 for (name, defs, ops, num, cls) in default_class(VOP2, InstrClass.Valu32):
    insn(name, num, Format.VOP2, cls, definitions = defs, operands = ops)
@@ -1397,21 +1402,21 @@ VOP3 = {
    ("v_interp_p2_legacy_f16",  dst(F16), src(F32, M0, F32), op(gfx8=0x276, gfx10=-1)),
    ("v_interp_p2_f16",         dst(F16), src(F32, M0, F32), op(gfx9=0x277, gfx10=0x35a, gfx11=-1)),
    ("v_interp_p2_hi_f16",      dst(F16), src(F32, M0, F32), op(gfx9=0x277, gfx10=0x35a, gfx11=-1)),
-   ("v_ldexp_f32",             dst(F32), src(F32, U32), op(0x12b, gfx8=0x288, gfx10=0x362, gfx11=0x31c)),
+   ("v_ldexp_f32",             dst(F32), src(F32, U32), op(0x12b, gfx8=0x288, gfx10=0x362, gfx11=0x31c, gfx13=-1)),
    ("v_readlane_b32_e64",      dst(U32), src(U32, U32), op(gfx8=0x289, gfx10=0x360)),
    ("v_writelane_b32_e64",     dst(U32), src(U32, U32, U32), op(gfx8=0x28a, gfx10=0x361)),
-   ("v_bcnt_u32_b32",          dst(U32), src(U32, U32), op(0x122, gfx8=0x28b, gfx10=0x364, gfx11=0x31e)),
-   ("v_mbcnt_lo_u32_b32",      dst(U32), src(U32, U32), op(0x123, gfx8=0x28c, gfx10=0x365, gfx11=0x31f)),
-   ("v_mbcnt_hi_u32_b32_e64",  dst(U32), src(U32, U32), op(gfx8=0x28d, gfx10=0x366, gfx11=0x320)),
+   ("v_bcnt_u32_b32",          dst(U32), src(U32, U32), op(0x122, gfx8=0x28b, gfx10=0x364, gfx11=0x31e, gfx13=-1)),
+   ("v_mbcnt_lo_u32_b32",      dst(U32), src(U32, U32), op(0x123, gfx8=0x28c, gfx10=0x365, gfx11=0x31f, gfx13=-1)),
+   ("v_mbcnt_hi_u32_b32_e64",  dst(U32), src(U32, U32), op(gfx8=0x28d, gfx10=0x366, gfx11=0x320, gfx13=-1)),
    ("v_lshlrev_b64_e64",       dst(U64), src(U32, U64), op(gfx8=0x28f, gfx10=0x2ff, gfx11=0x33c, gfx12=-1), InstrClass.Valu64), # GFX12 is VOP2
    ("v_lshrrev_b64",           dst(U64), src(U32, U64), op(gfx8=0x290, gfx10=0x300, gfx11=0x33d), InstrClass.Valu64),
    ("v_ashrrev_i64",           dst(I64), src(U32, I64), op(gfx8=0x291, gfx10=0x301, gfx11=0x33e), InstrClass.Valu64),
-   ("v_bfm_b32",               dst(U32), src(U32, U32), op(0x11e, gfx8=0x293, gfx10=0x363, gfx11=0x31d)),
-   ("v_cvt_pknorm_i16_f32",    dst(PkU16), src(F32, F32), op(0x12d, gfx8=0x294, gfx10=0x368, gfx11=0x321)),
-   ("v_cvt_pknorm_u16_f32",    dst(PkU16), src(F32, F32), op(0x12e, gfx8=0x295, gfx10=0x369, gfx11=0x322)),
+   ("v_bfm_b32",               dst(U32), src(U32, U32), op(0x11e, gfx8=0x293, gfx10=0x363, gfx11=0x31d, gfx13=-1)),
+   ("v_cvt_pknorm_i16_f32",    dst(PkU16), src(F32, F32), op(0x12d, gfx8=0x294, gfx10=0x368, gfx11=0x321, gfx13=-1)),
+   ("v_cvt_pknorm_u16_f32",    dst(PkU16), src(F32, F32), op(0x12e, gfx8=0x295, gfx10=0x369, gfx11=0x322, gfx13=-1)),
    ("v_cvt_pkrtz_f16_f32_e64", dst(noMods(PkF16)), src(F32, F32), op(gfx8=0x296, gfx10=-1)),
-   ("v_cvt_pk_u16_u32",        dst(PkU16), src(U32, U32), op(0x130, gfx8=0x297, gfx10=0x36a, gfx11=0x323)),
-   ("v_cvt_pk_i16_i32",        dst(PkU16), src(U32, U32), op(0x131, gfx8=0x298, gfx10=0x36b, gfx11=0x324)),
+   ("v_cvt_pk_u16_u32",        dst(PkU16), src(U32, U32), op(0x130, gfx8=0x297, gfx10=0x36a, gfx11=0x323, gfx13=-1)),
+   ("v_cvt_pk_i16_i32",        dst(PkU16), src(U32, U32), op(0x131, gfx8=0x298, gfx10=0x36b, gfx11=0x324, gfx13=-1)),
    ("v_cvt_pknorm_i16_f16",    dst(PkU16), src(F16, F16), op(gfx9=0x299, gfx10=0x312)), #v_cvt_pk_norm_i16_f32 in GFX11
    ("v_cvt_pknorm_u16_f16",    dst(PkU16), src(F16, F16), op(gfx9=0x29a, gfx10=0x313)), #v_cvt_pk_norm_u16_f32 in GFX11
    ("v_add_i32",               dst(U32), src(U32, U32), op(gfx9=0x29c, gfx10=0x37f, gfx11=0x326)),
@@ -1422,9 +1427,9 @@ VOP3 = {
    ("v_xor3_b32",              dst(U32), src(U32, U32, U32), op(gfx10=0x178, gfx11=0x240)),
    ("v_permlane16_b32",        dst(U32), src(U32, U32, U32), op(gfx10=0x377, gfx11=0x25b)),
    ("v_permlanex16_b32",       dst(U32), src(U32, U32, U32), op(gfx10=0x378, gfx11=0x25c)),
-   ("v_add_co_u32_e64",        dst(U32, VCC), src(U32, U32), op(gfx10=0x30f, gfx11=0x300)),
-   ("v_sub_co_u32_e64",        dst(U32, VCC), src(U32, U32), op(gfx10=0x310, gfx11=0x301)),
-   ("v_subrev_co_u32_e64",     dst(U32, VCC), src(U32, U32), op(gfx10=0x319, gfx11=0x302)),
+   ("v_add_co_u32_e64",        dst(U32, VCC), src(U32, U32), op(gfx10=0x30f, gfx11=0x300, gfx13=-1)),
+   ("v_sub_co_u32_e64",        dst(U32, VCC), src(U32, U32), op(gfx10=0x310, gfx11=0x301, gfx13=-1)),
+   ("v_subrev_co_u32_e64",     dst(U32, VCC), src(U32, U32), op(gfx10=0x319, gfx11=0x302, gfx13=-1)),
    ("v_add_u16_e64",           dst(U16), src(U16, U16), op(gfx10=0x303)),
    ("v_sub_u16_e64",           dst(U16), src(U16, U16), op(gfx10=0x304)),
    ("v_mul_lo_u16_e64",        dst(U16), src(U16, U16), op(gfx10=0x305)),
@@ -1451,7 +1456,7 @@ VOP3 = {
    ("v_and_b16",               dst(U16), src(U16, U16), op(gfx11=0x362)),
    ("v_or_b16",                dst(U16), src(U16, U16), op(gfx11=0x363)),
    ("v_xor_b16",               dst(U16), src(U16, U16), op(gfx11=0x364)),
-   ("v_cndmask_b16",           dst(U16), src(mods(U16), mods(U16), VCC), op(gfx11=0x25d)),
+   ("v_cndmask_b16",           dst(U16), src(mods(U16), mods(U16), VCC), op(gfx11=0x25d, gfx13=-1)),
    ("v_minimum3_f32",          dst(F32), src(F32, F32, F32), op(gfx12=0x22d)),
    ("v_maximum3_f32",          dst(F32), src(F32, F32, F32), op(gfx12=0x22e)),
    ("v_minimum3_f16",          dst(F16), src(F16, F16, F16), op(gfx12=0x22f)),
