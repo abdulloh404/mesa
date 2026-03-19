@@ -371,6 +371,11 @@
   variables:
     DEQP_SUITE: radv
 
+.ci-tron-test-radv-vkd3d:
+  extends:
+    - .ci-tron-test-radv-vk
+    - .test-vkd3d-proton
+
 
 .tahiti-test-valve:
   variables:

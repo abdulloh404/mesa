@@ -377,8 +377,7 @@ radv-raven-vkd3d:
 
 radv-tahiti-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .tahiti-test-valve
     - .radv-valve-manual-rules
   timeout: 10m
@@ -389,8 +388,7 @@ radv-tahiti-vkd3d:
 
 radv-hawaii-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .hawaii-test-valve
     - .radv-valve-manual-rules
   timeout: 10m
@@ -401,8 +399,7 @@ radv-hawaii-vkd3d:
 
 radv-polaris10-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .polaris10-test-valve-kws
     - .radv-valve-manual-rules
   timeout: 10m
@@ -413,8 +410,7 @@ radv-polaris10-vkd3d:
 
 radv-vega10-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .vega10-test-valve
     - .radv-valve-manual-rules
   timeout: 10m
@@ -425,8 +421,7 @@ radv-vega10-vkd3d:
 
 radv-renoir-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .renoir-test-valve
     - .radv-valve-manual-rules
   timeout: 10m
@@ -437,8 +432,7 @@ radv-renoir-vkd3d:
 
 radv-navi10-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .navi10-test-valve-mupuf
     - .radv-valve-manual-rules
   timeout: 10m
@@ -449,8 +443,7 @@ radv-navi10-vkd3d:
 
 radv-navi21-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .navi21-test-valve
     - .radv-valve-manual-rules
   timeout: 10m
@@ -461,8 +454,7 @@ radv-navi21-vkd3d:
 
 radv-vangogh-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .vangogh-test-valve
     - .radv-valve-manual-rules
   timeout: 10m
@@ -473,8 +465,7 @@ radv-vangogh-vkd3d:
 
 radv-raphael-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .raphael-test-valve
     - .radv-valve-manual-rules
   timeout: 10m
@@ -485,8 +476,7 @@ radv-raphael-vkd3d:
 
 radv-navi31-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .navi31-test-valve
     - .radv-valve-manual-rules
   timeout: 10m
@@ -497,8 +487,7 @@ radv-navi31-vkd3d:
 
 radv-gfx1201-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .gfx1201-test-valve
     - .radv-valve-manual-rules
   timeout: 10m
@@ -509,8 +498,7 @@ radv-gfx1201-vkd3d:
 
 .radv-kabini-vkd3d:
   extends:
-    - .ci-tron-test-radv-vk
-    - .test-vkd3d-proton
+    - .ci-tron-test-radv-vkd3d
     - .kabini-test-valve
     - .radv-valve-manual-rules
   timeout: 10m
