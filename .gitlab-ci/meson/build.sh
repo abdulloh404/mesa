@@ -80,8 +80,8 @@ if [ -n "$HOST_BUILD_OPTIONS" ]; then
     rm -rf _host_build
     meson setup _host_build \
           --native-file=native.file \
-          -D prefix=/usr \
-          -D libdir=lib \
+          --prefix=/usr \
+          --libdir=lib \
           ${HOST_BUILD_OPTIONS}
 
     pushd _host_build
@@ -189,9 +189,9 @@ meson setup _build \
       --force-fallback-for "$(comma_separated "${meson_subprojects[@]}")" \
       $(no_werror "${meson_subprojects[@]}") \
       ${CROSS+--cross "$CROSS_FILE"} \
-      -D prefix=$PWD/install \
-      -D libdir=lib \
-      -D buildtype=${BUILDTYPE:?} \
+      --prefix=$PWD/install \
+      --libdir=lib \
+      --buildtype=${BUILDTYPE:?} \
       -D build-tests=${RUN_MESON_TESTS} \
       -D c_args="$(echo -n $C_ARGS)" \
       -D c_link_args="$(echo -n $C_LINK_ARGS) -Wl,--fatal-warnings" \

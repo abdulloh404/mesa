@@ -176,7 +176,7 @@ to this command are in the form ``-D "option"="value"``. For example:
 
 .. code-block:: sh
 
-   meson configure build/ -Dprefix=/tmp/install -Dglx=true
+   meson configure build/ --prefix=/tmp/install -Dglx=true
 
 Note that options taking lists (such as ``platforms``) are `a bit more
 complicated <https://mesonbuild.com/Build-options.html#using-build-options>`__,
