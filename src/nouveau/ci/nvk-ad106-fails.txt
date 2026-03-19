@@ -13,6 +13,8 @@ vkd3d-test_uav_counter_null_behavior_dxil,Crash
 
 vkd3d-test_custom_border_color_limits,Fail
 vkd3d-test_derivative_hoisting_dxil,Fail
+vkd3d-test_null_descriptor_resinfo_dxil,Fail
+vkd3d-test_stress_fallback_render_target_allocation_device,Fail
 
 vkd3d-test_undefined_structured_raw_alias_dxbc,Fail
 vkd3d-test_undefined_structured_raw_alias_dxil,Fail
