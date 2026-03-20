@@ -2,6 +2,7 @@
  * Copyright © 2026 NXP
  *
  * Copyright © 2023 Collabora, Ltd.
+ * Copyright © 2026 Arm, Ltd.
  * SPDX-License-Identifier: MIT
  */
 
@@ -9,6 +10,7 @@
 #include <fcntl.h>
 #include <string.h>
 #include <xf86drm.h>
+#include <sys/eventfd.h>
 
 #include "util/hash_table.h"
 #include "util/libsync.h"
@@ -23,6 +25,8 @@
 
 #include "drm-uapi/dma-buf.h"
 #include "drm-uapi/panthor_drm.h"
+
+#include "util/timespec.h"
 
 #include "pan_kmod_backend.h"
 #include "pan_props.h"
@@ -117,6 +121,39 @@ struct panthor_kmod_bo {
       /* BO write sync point. Zero when the object is shared. */
       uint64_t write_point;
    } sync;
+};
+
+struct panthor_kmod_perf_session {
+   struct pan_kmod_perf_session base;
+
+   struct {
+      int event;
+   } fds;
+   int session_handle;
+
+   struct {
+      struct pan_kmod_bo *ringbuf;
+      struct pan_kmod_bo *control;
+   } bos;
+
+   struct {
+      size_t sample;
+      size_t ringbuf;
+      size_t control;
+   } sizes;
+
+   /* Whether the kernel session is set up. */
+   bool initialized;
+   /* Whether the kernel session is enabled. */
+   bool active;
+   uint8_t set;
+   uint64_t sample_idx;
+   uint8_t *ringbuffer;
+   struct drm_panthor_perf_ringbuf_control *ctrl;
+
+   struct pan_kmod_perf_sample_layout sample_layout;
+   struct pan_kmod_perf_consolidated_sample consolidated_sample;
+   struct pan_kmod_perf_dumped_sample dumped_sample;
 };
 
 static uint32_t
@@ -1480,6 +1517,474 @@ panthor_kmod_bo_label(struct pan_kmod_dev *dev, struct pan_kmod_bo *bo, const ch
       mesa_loge("DRM_IOCTL_PANTHOR_BO_SET_LABEL failed (err=%d)", errno);
 }
 
+/* ================ PERF COUNTERS ================= */
+
+#define PANTHOR_SAMPLE_SLOTS (32)
+#define PANTHOR_POLL_TIMEOUT_SEC (10)
+#define PTR_TO_U64(ptr) ((uint64_t)(uintptr_t)(ptr))
+
+struct panthor_perf_sample {
+   struct drm_panthor_perf_sample_header sample_header;
+   uint8_t bytes[];
+};
+
+static int
+perf_cmd_setup(int fd, int eventfd, int ringbuf_handle, int control_handle, uint8_t set)
+{
+   struct drm_panthor_perf_session_create create = {
+      .fd = eventfd,
+      .block_set = set,
+      .ringbuf_handle = ringbuf_handle,
+      .control_handle = control_handle,
+      .sample_slots = PANTHOR_SAMPLE_SLOTS,
+      .cshw_enable_mask = { UINT64_MAX, UINT64_MAX },
+      .tiler_enable_mask = { UINT64_MAX, UINT64_MAX },
+      .memsys_enable_mask = { UINT64_MAX, UINT64_MAX },
+      .shader_enable_mask = { UINT64_MAX, UINT64_MAX },
+   };
+
+   return drmIoctl(fd, DRM_IOCTL_PANTHOR_PERF_SESSION_CREATE, &create);
+}
+
+static int
+perf_cmd_start(int fd, int sid, uint64_t user_data)
+{
+   struct drm_panthor_perf_session_start start = {
+      .handle = sid,
+      .user_data = user_data,
+   };
+   return drmIoctl(fd, DRM_IOCTL_PANTHOR_PERF_SESSION_START, &start);
+}
+
+static int
+perf_cmd_stop(int fd, int sid, uint64_t user_data)
+{
+   struct drm_panthor_perf_session_stop stop = {
+      .handle = sid,
+      .user_data = user_data,
+   };
+   return drmIoctl(fd, DRM_IOCTL_PANTHOR_PERF_SESSION_STOP, &stop);
+}
+
+static int
+perf_cmd_sample(int fd, int sid, uint64_t user_data)
+{
+   struct drm_panthor_perf_session_sample sample = {
+      .handle = sid,
+      .user_data = user_data,
+   };
+   return drmIoctl(fd, DRM_IOCTL_PANTHOR_PERF_SESSION_SAMPLE, &sample);
+}
+
+#define DUMMY_PTR ((uint8_t *)1)
+
+static int
+perf_cmd_teardown(int fd, int sid)
+{
+   struct drm_panthor_perf_session_destroy destroy = {
+      .handle = sid,
+   };
+
+   int ret = drmIoctl(fd, DRM_IOCTL_PANTHOR_PERF_SESSION_DESTROY, &destroy);
+
+   return ret;
+}
+
+static void
+unmap_and_teardown_bo(struct pan_kmod_bo *bo, void *addr)
+{
+   if (!bo)
+      return;
+
+   if (addr) {
+      int ret = munmap(addr, bo->size);
+      if (ret)
+         mesa_loge("munmap of %p failed: %m", addr);
+   }
+
+   panthor_kmod_bo_free(bo);
+}
+
+static bool
+create_and_map_bo(struct pan_kmod_dev *dev, size_t size,
+                  struct pan_kmod_bo **bo, void **mapping, uint32_t flags)
+{
+   *bo = panthor_kmod_bo_alloc(dev, NULL, size, flags);
+   if (*bo == NULL)
+      return false;
+
+   void *addr =
+      panthor_kmod_bo_mmap(*bo, PROT_READ | PROT_WRITE, MAP_SHARED, NULL);
+   if (addr == MAP_FAILED) {
+      panthor_kmod_bo_free(*bo);
+      *bo = NULL;
+      return false;
+   }
+
+   *mapping = addr;
+   return true;
+}
+
+static int
+poll_for_sample(int poll_fd)
+{
+   int ret;
+   eventfd_t tmp;
+   struct pollfd pfd[1] = {
+      {
+         .fd = poll_fd,
+         .events = POLLIN
+      }
+   };
+   struct timespec timeout = {
+      .tv_sec = PANTHOR_POLL_TIMEOUT_SEC,
+   };
+   struct timespec now, result, deadline;
+
+   clock_gettime(CLOCK_MONOTONIC, &now);
+   timespec_add(&deadline, &now, &timeout);
+
+   do {
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      timespec_sub_saturate(&result, &deadline, &now);
+      ret = ppoll(pfd, 1, &result, NULL);
+   } while (ret == -1 && errno == EINTR);
+
+   if (ret < 0)
+      return ret;
+   if (ret == 0)
+      return -ETIMEDOUT;
+
+   return eventfd_read(poll_fd, &tmp);
+}
+
+static uint64_t
+read_extract_idx(struct panthor_kmod_perf_session *perf)
+{
+   return p_atomic_read(&perf->ctrl->extract_idx);
+}
+
+static void
+write_extract_idx(struct panthor_kmod_perf_session *perf, uint64_t idx)
+{
+   p_atomic_set(&perf->ctrl->extract_idx, idx);
+}
+
+static uint64_t
+read_insert_idx(struct panthor_kmod_perf_session *perf)
+{
+   return p_atomic_read(&perf->ctrl->insert_idx);
+}
+
+static int
+panthor_perf_stop(struct panthor_kmod_perf_session *perf)
+{
+   /* If the session is stopped already, the kernel does not issue a sample
+    * for us to wait on. Stopping a stopped session is considered a no-op so
+    * don't do it.
+    */
+   if (!perf->active)
+      return 0;
+
+   int ret = perf_cmd_stop(perf->base.dev->fd, perf->session_handle,
+                           perf->sample_idx++);
+   if (ret)
+      return ret;
+
+   perf->active = false;
+
+   ret = poll_for_sample(perf->fds.event);
+   if (ret)
+      return ret;
+
+   return 0;
+}
+
+static void
+panthor_kmod_perf_destroy(struct pan_kmod_perf_session *session)
+{
+   struct panthor_kmod_perf_session *psess =
+      container_of(session, struct panthor_kmod_perf_session, base);
+   struct pan_kmod_dev *dev = session->dev;
+
+   int ret;
+
+   if (psess->active) {
+      ret = panthor_perf_stop(psess);
+      assert(ret == 0);
+      psess->active = false;
+   }
+
+   if (psess->initialized) {
+      ret = perf_cmd_teardown(dev->fd, psess->session_handle);
+      assert(ret == 0);
+      psess->initialized = false;
+   }
+
+   unmap_and_teardown_bo(psess->bos.ringbuf, psess->ringbuffer);
+   unmap_and_teardown_bo(psess->bos.control, psess->ctrl);
+
+   if (psess->fds.event >= 0)
+      close(psess->fds.event);
+
+   pan_kmod_perf_consolidated_sample_cleanup(dev, &psess->consolidated_sample);
+   pan_kmod_perf_dumped_sample_cleanup(dev, &psess->dumped_sample);
+   pan_kmod_perf_sample_layout_cleanup(dev, &psess->sample_layout);
+
+   pan_kmod_dev_free(dev, psess);
+}
+
+static int
+panthor_kmod_perf_init_sample_layout(
+   struct panthor_kmod_perf_session *session,
+   const struct drm_panthor_perf_info *perf_info)
+{
+   struct pan_kmod_dev *dev = session->base.dev;
+   uint32_t hw_blk_cnt =
+      2 + pan_query_core_count(&dev->props) + pan_query_l2_slices(&dev->props);
+   int ret;
+
+   uint32_t counters_per_block = pan_query_perf_counter_per_block(&dev->props);
+   if (perf_info->counters_per_block != counters_per_block) {
+      mesa_loge("counters_per_block mismatch");
+      return -1;
+   }
+
+   ret = pan_kmod_perf_sample_layout_init(
+      dev, &session->sample_layout, hw_blk_cnt, perf_info->block_header_size);
+   if (ret)
+      return ret;
+
+   uint32_t hw_sample_offset = perf_info->sample_header_size;
+
+   /* Skip FW blocks, we don't have those yet. */
+   hw_sample_offset +=
+      perf_info->fw_blocks *
+      (perf_info->block_header_size +
+       (counters_per_block * pan_query_perf_counter_size(&dev->props)));
+
+   pan_kmod_perf_sample_layout_add_section(dev, &session->sample_layout,
+                                           MALI_PERF_BLOCK_GPU_FRONT_END, 0,
+                                           &hw_sample_offset);
+   pan_kmod_perf_sample_layout_add_section(dev, &session->sample_layout,
+                                           MALI_PERF_BLOCK_TILER, 0,
+                                           &hw_sample_offset);
+
+   ASSERTED uint32_t memsys_sections = session->sample_layout.section_count;
+   pan_kmod_perf_sample_layout_add_memsys_sections(dev, &session->sample_layout,
+                                                   &hw_sample_offset);
+   memsys_sections = session->sample_layout.section_count - memsys_sections;
+   assert(memsys_sections == perf_info->memsys_blocks);
+
+   ASSERTED uint32_t shader_sections = session->sample_layout.section_count;
+   pan_kmod_perf_sample_layout_add_shader_core_sections(
+      dev, &session->sample_layout, &hw_sample_offset, true);
+   shader_sections = session->sample_layout.section_count - shader_sections;
+   assert(shader_sections == perf_info->shader_blocks);
+
+   return 0;
+}
+
+static int64_t
+panthor_kmod_perf_get_hw_counter_value(struct mali_perf_backend *backend,
+                                       struct mali_perf_hw_counter_id id)
+{
+   struct panthor_kmod_perf_session *session = container_of(
+      backend, struct panthor_kmod_perf_session, base.mali_perf_backend);
+   uint32_t counters_per_block =
+      pan_query_perf_counter_per_block(&session->base.dev->props);
+   int64_t *base = session->dumped_sample.data +
+                   session->sample_layout.block_type_offset[id.block.type];
+
+   base += counters_per_block * id.block.index;
+   return base[id.index];
+}
+
+static inline struct pan_kmod_perf_session *
+panthor_kmod_perf_create(struct pan_kmod_dev *dev)
+{
+   UNUSED struct panthor_kmod_dev *panthor_dev =
+      container_of(dev, struct panthor_kmod_dev, base);
+
+   struct panthor_kmod_perf_session *sess =
+      pan_kmod_dev_alloc(dev, sizeof(*sess));
+   if (!sess) {
+      mesa_loge("failed to allocate a panthor_kmod_perf_session object");
+      return NULL;
+   }
+
+   sess->base.dev = dev;
+   sess->bos.control = NULL;
+   sess->bos.ringbuf = NULL;
+   sess->fds.event = -1;
+
+   struct pan_kmod_perf_caps caps = {
+      .min_sampling_period_ns = 500000,
+   };
+   struct mali_perf_backend backend = {
+      .get_hw_counter_value = panthor_kmod_perf_get_hw_counter_value,
+   };
+
+   pan_kmod_perf_session_init(&sess->base, dev, caps, backend);
+
+   struct drm_panthor_perf_info perf_info = {};
+   struct drm_panthor_dev_query query = {
+      .type = DRM_PANTHOR_DEV_QUERY_PERF_INFO,
+      .size = sizeof(perf_info),
+      .pointer = (uint64_t)(uintptr_t)&perf_info,
+   };
+
+   int ret = drmIoctl(dev->fd, DRM_IOCTL_PANTHOR_DEV_QUERY, &query);
+   if (ret)
+      goto err_cleanup_session;
+
+   ret = panthor_kmod_perf_init_sample_layout(sess, &perf_info);
+   if (ret)
+      goto err_cleanup_session;
+
+   sess->fds.event = eventfd(0, EFD_CLOEXEC | EFD_SEMAPHORE);
+   if (sess->fds.event < 0)
+      goto err_cleanup_session;
+
+   sess->sizes.sample = perf_info.sample_size;
+   sess->sizes.ringbuf = perf_info.sample_size * PANTHOR_SAMPLE_SLOTS;
+   sess->sizes.control = sizeof(*sess->ctrl);
+
+   ret = pan_kmod_perf_consolidated_sample_init(dev, &sess->sample_layout,
+                                                &sess->consolidated_sample);
+   ret |= pan_kmod_perf_dumped_sample_init(dev, &sess->sample_layout,
+                                           &sess->dumped_sample);
+   if (ret) {
+      mesa_loge("failed to allocate the consolidated sample buffer");
+      goto err_cleanup_session;
+   }
+
+   void *ringbuf_map;
+   if (!create_and_map_bo(dev, sess->sizes.ringbuf, &sess->bos.ringbuf,
+                          &ringbuf_map, 0))
+      goto err_cleanup_session;
+
+   sess->ringbuffer = ringbuf_map;
+
+   void *control_map;
+   /* WB_MMAP required for atomics on 32bit. */
+   if (!create_and_map_bo(dev, sess->sizes.control, &sess->bos.control,
+                          &control_map, PAN_KMOD_BO_FLAG_WB_MMAP))
+      goto err_cleanup_session;
+
+   sess->ctrl = (struct drm_panthor_perf_ringbuf_control *)control_map;
+
+   /* Only block set 0 supported at the moment. */
+   sess->set = 0;
+   sess->active = false;
+   sess->initialized = false;
+
+   return &(sess->base);
+
+err_cleanup_session:
+   panthor_kmod_perf_destroy(&sess->base);
+
+   return NULL;
+}
+
+static int
+panthor_kmod_perf_enable(struct pan_kmod_perf_session *session,
+                         UNUSED const struct pan_kmod_perf_config *cfg)
+{
+   struct pan_kmod_dev *dev = session->dev;
+   struct panthor_kmod_perf_session *psess =
+      container_of(session, struct panthor_kmod_perf_session, base);
+
+   if (!psess->initialized) {
+      int session_handle =
+         perf_cmd_setup(dev->fd, psess->fds.event, psess->bos.ringbuf->handle,
+                        psess->bos.control->handle, psess->set);
+
+      if (session_handle < 0)
+         return -errno;
+
+      psess->session_handle = session_handle;
+      psess->initialized = true;
+   }
+
+   int ret =
+      perf_cmd_start(dev->fd, psess->session_handle, psess->sample_idx++);
+   if (ret)
+      return ret;
+
+   psess->active = true;
+
+   return 0;
+}
+
+static int
+panthor_kmod_perf_disable(struct pan_kmod_perf_session *session)
+{
+   struct panthor_kmod_perf_session *sess =
+      container_of(session, struct panthor_kmod_perf_session, base);
+   return panthor_perf_stop(sess);
+}
+
+static uint8_t *
+get_base_addr(uint8_t *buf, size_t idx, size_t stride)
+{
+   return buf + idx * stride;
+}
+
+static inline struct panthor_perf_sample *
+perf_current_read_sample(struct panthor_kmod_perf_session *perf)
+{
+   uint64_t idx = read_extract_idx(perf);
+   return (struct panthor_perf_sample *)get_base_addr(
+      perf->ringbuffer, idx % PANTHOR_SAMPLE_SLOTS, perf->sizes.sample);
+}
+
+static int
+panthor_perf_sample(struct panthor_kmod_perf_session *perf)
+{
+   const uint64_t insert_idx = read_insert_idx(perf);
+   const uint64_t extract_idx = read_extract_idx(perf);
+
+   // If there's an outstanding sample, discard it
+   if (insert_idx != extract_idx)
+      write_extract_idx(perf, insert_idx);
+
+   // Otherwise, request a new sample which will increment the insert idx
+   int ret = perf_cmd_sample(perf->base.dev->fd, perf->session_handle, perf->sample_idx++);
+   if (ret)
+      return ret;
+
+   ret = poll_for_sample(perf->fds.event);
+   if (ret)
+      return ret;
+
+   return 0;
+}
+
+static int
+panthor_kmod_perf_dump(struct pan_kmod_perf_session *session,
+                       struct mali_perf_dump_info *info)
+{
+   struct panthor_kmod_perf_session *panthor_session =
+      container_of(session, struct panthor_kmod_perf_session, base);
+   struct pan_kmod_dev *dev = session->dev;
+
+   int ret = panthor_perf_sample(panthor_session);
+   if (ret)
+      return ret;
+
+   void *hw_sample = perf_current_read_sample(panthor_session);
+   pan_kmod_perf_consolidate_sample64(dev, &panthor_session->sample_layout,
+                                      hw_sample,
+                                      &panthor_session->consolidated_sample);
+
+   *info = pan_kmod_perf_dump_sample(dev, &panthor_session->sample_layout,
+                                     &panthor_session->consolidated_sample,
+                                     &panthor_session->dumped_sample);
+
+   return 0;
+}
+
 const struct pan_kmod_ops panthor_kmod_ops = {
    .dev_create = panthor_kmod_dev_create,
    .dev_destroy = panthor_kmod_dev_destroy,
@@ -1497,4 +2002,9 @@ const struct pan_kmod_ops panthor_kmod_ops = {
    .vm_query_state = panthor_kmod_vm_query_state,
    .query_timestamp = panthor_kmod_query_timestamp,
    .bo_set_label = panthor_kmod_bo_label,
+   .perf_create = panthor_kmod_perf_create,
+   .perf_enable = panthor_kmod_perf_enable,
+   .perf_disable = panthor_kmod_perf_disable,
+   .perf_dump = panthor_kmod_perf_dump,
+   .perf_destroy = panthor_kmod_perf_destroy,
 };
