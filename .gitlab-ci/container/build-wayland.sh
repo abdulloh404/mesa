@@ -17,6 +17,14 @@ git clone https://gitlab.freedesktop.org/wayland/wayland
 cd wayland
 git checkout "$LIBWAYLAND_VERSION"
 
+git clone https://gitlab.freedesktop.org/wayland/wayland-protocols
+cd wayland-protocols
+git checkout "$WAYLAND_PROTOCOLS_VERSION"
+meson setup -Dtests=false _build ${EXTRA_MESON_ARGS:-}
+meson install -C _build
+cd ..
+rm -rf wayland-protocols
+
 # Build the native library and scanner first in case we're a cross build.
 # Note the lack of EXTRA_MESON_ARGS here.
 meson setup -Dtests=false -Ddocumentation=false -Ddtd_validation=false -Dlibraries=true -Dscanner=true _build
@@ -27,13 +35,5 @@ meson setup -Dtests=false -Ddocumentation=false -Ddtd_validation=false -Dlibrari
 meson install -C _cross
 cd ..
 rm -rf wayland
-
-git clone https://gitlab.freedesktop.org/wayland/wayland-protocols
-cd wayland-protocols
-git checkout "$WAYLAND_PROTOCOLS_VERSION"
-meson setup -Dtests=false _build ${EXTRA_MESON_ARGS:-}
-meson install -C _build
-cd ..
-rm -rf wayland-protocols
 
 section_end wayland
