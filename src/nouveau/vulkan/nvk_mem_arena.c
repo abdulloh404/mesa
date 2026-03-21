@@ -5,6 +5,9 @@
 #include "nvk_mem_arena.h"
 
 #include "nvk_device.h"
+#include "nvk_instance.h"
+#include "nvk_physical_device.h"
+#include "vk_debug_utils.h"
 
 #include "util/u_atomic.h"
 
@@ -38,6 +41,14 @@ nvk_mem_arena_init(struct nvk_device *dev, struct nvk_mem_arena *arena,
                                   &arena->contig_va);
       if (result != VK_SUCCESS)
          return result;
+
+      const struct nvk_instance *instance =
+         nvk_physical_device_instance(nvk_device_physical(dev));
+      vk_address_binding_report(
+         &((struct nvk_instance *)instance)->vk,
+         &dev->vk.base,
+         arena->contig_va->addr, max_size_B,
+         VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
    }
 
    simple_mtx_init(&arena->mutex, mtx_plain);
@@ -48,9 +59,27 @@ nvk_mem_arena_init(struct nvk_device *dev, struct nvk_mem_arena *arena,
 void
 nvk_mem_arena_finish(struct nvk_device *dev, struct nvk_mem_arena *arena)
 {
+   const struct nvk_instance *instance =
+      nvk_physical_device_instance(nvk_device_physical(dev));
+
    /* Freeing the VA will unbind all the memory */
-   if (nvk_mem_arena_is_contiguous(arena))
+   if (nvk_mem_arena_is_contiguous(arena)) {
+      vk_address_binding_report(
+         &((struct nvk_instance *)instance)->vk,
+         &dev->vk.base,
+         arena->contig_va->addr, arena->contig_va->size_B,
+         VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
       nvkmd_va_free(arena->contig_va);
+   } else {
+      for (uint32_t mem_idx = 0; mem_idx < arena->mem_count; mem_idx++) {
+         const uint64_t mem_size_B = nvk_mem_arena_mem_size_B(mem_idx);
+         vk_address_binding_report(
+            &((struct nvk_instance *)instance)->vk,
+            &dev->vk.base,
+            arena->mem[mem_idx].addr, mem_size_B,
+            VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
+      }
+   }
 
    for (uint32_t mem_idx = 0; mem_idx < arena->mem_count; mem_idx++)
       nvkmd_mem_unref(arena->mem[mem_idx].mem);
@@ -108,7 +137,15 @@ nvk_mem_arena_grow_locked(struct nvk_device *dev, struct nvk_mem_arena *arena,
                        "Raced in arena grow.  This is an internal driver bug "
                        "and things are now in an unknown state.");
    }
-
+   if (!nvk_mem_arena_is_contiguous(arena)) {
+      const struct nvk_instance *instance =
+      nvk_physical_device_instance(nvk_device_physical(dev));
+      vk_address_binding_report(
+      &((struct nvk_instance *)instance)->vk,
+      &dev->vk.base,
+      addr, mem_size_B,
+      VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
+   }
    if (addr_out != NULL)
       *addr_out = addr;
    if (new_mem_size_B_out != NULL)

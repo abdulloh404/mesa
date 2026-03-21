@@ -127,6 +127,7 @@ nvk_get_device_extensions(const struct nvk_instance *instance,
       .KHR_depth_stencil_resolve = true,
       .KHR_descriptor_update_template = true,
       .KHR_device_group = true,
+      .EXT_device_address_binding_report = true,
       .KHR_draw_indirect_count = info->cls_eng3d >= TURING_A,
       .KHR_driver_properties = true,
       .KHR_dynamic_rendering = true,
@@ -656,6 +657,9 @@ nvk_get_device_features(const struct nv_device_info *info,
       .extendedDynamicState3CoverageReductionMode = false,
       .extendedDynamicState3RepresentativeFragmentTestEnable = false,
       .extendedDynamicState3ShadingRateImageEnable = false,
+
+      /* VK_EXT_device_address_binding_report */
+      .reportAddressBinding = true,
 
       /* VK_EXT_graphics_pipeline_library */
       .graphicsPipelineLibrary = true,

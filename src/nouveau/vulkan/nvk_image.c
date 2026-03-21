@@ -11,12 +11,14 @@
 #include "nvk_physical_device.h"
 #include "nvkmd/nvkmd.h"
 
+#include "nvk_instance.h"
 #include "util/detect_os.h"
 #include "vk_android.h"
 #include "vk_enum_to_str.h"
 #include "vk_format.h"
 #include "nil.h"
 #include "vk_enum_defines.h"
+ #include "vk_debug_utils.h"
 
 #include "clb097.h"
 #include "clb197.h"
@@ -74,7 +76,7 @@ nvk_get_image_plane_format_features(const struct nvk_physical_device *pdev,
       features |= VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_DEPTH_COMPARISON_BIT;
    }
 
-   if (nil_format_supports_color_targets(&pdev->info, p_format) && 
+   if (nil_format_supports_color_targets(&pdev->info, p_format) &&
        tiling != VK_IMAGE_TILING_LINEAR) {
       features |= VK_FORMAT_FEATURE_2_COLOR_ATTACHMENT_BIT;
       if (nil_format_supports_blending(&pdev->info, p_format))
@@ -919,7 +921,7 @@ nvk_image_init(struct nvk_device *dev,
          /* Normally with explicit modifiers, the client specifies all strides,
           * however in our case, we can only really make use of this in the linear
           * case, and we can only create 2D non-array linear images, so ultimately
-          * we only care about the row stride. 
+          * we only care about the row stride.
           */
          explicit_row_stride_B = mod_explicit_info->pPlaneLayouts->rowPitch;
       } else {
@@ -1118,29 +1120,67 @@ nvk_image_plane_alloc_va(struct nvk_device *dev,
 
 static void
 nvk_image_plane_finish(struct nvk_device *dev,
+                       const struct nvk_image *image,
                        struct nvk_image_plane *plane,
-                       VkImageCreateFlags create_flags,
+                       struct vk_object_base *base,
                        const VkAllocationCallbacks *pAllocator)
 {
-   if (plane->va != NULL)
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+   const struct nvk_instance *instance = nvk_physical_device_instance(pdev);
+
+   if (plane->va != NULL) {
+      vk_address_binding_report(
+         &((struct nvk_instance *)instance)->vk, base,
+         plane->va->addr, plane->va->size_B,
+         VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
       nvkmd_va_free(plane->va);
+   } else if (plane->addr != 0) {
+      uint64_t plane_size_B, plane_align_B;
+      nvk_image_plane_size_align_B(dev, image, plane,
+                                   &plane_size_B, &plane_align_B);
+      vk_address_binding_report(
+         &((struct nvk_instance *)instance)->vk, base,
+         plane->addr, plane_size_B,
+         VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
+   }
 }
 
 static void
 nvk_image_finish(struct nvk_device *dev, struct nvk_image *image,
                  const VkAllocationCallbacks *pAllocator)
 {
+   const struct nvk_instance *instance =
+      nvk_physical_device_instance(nvk_device_physical(dev));
+
    for (uint8_t plane = 0; plane < image->plane_count; plane++) {
-      nvk_image_plane_finish(dev, &image->planes[plane],
-                             image->vk.create_flags, pAllocator);
+      nvk_image_plane_finish(dev, image, &image->planes[plane],
+                             &image->vk.base, pAllocator);
    }
 
    if (image->stencil_copy_temp.nil.size_B > 0) {
-      nvk_image_plane_finish(dev, &image->stencil_copy_temp,
-                             image->vk.create_flags, pAllocator);
+      nvk_image_plane_finish(dev, image, &image->stencil_copy_temp,
+                             &image->vk.base, pAllocator);
+   }
+
+   if (image->zcull.addr != 0) {
+      vk_address_binding_report(
+         &((struct nvk_instance *)instance)->vk,
+         &image->vk.base,
+         image->zcull.addr,
+         image->zcull.nil.size_B,
+         VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
    }
 
    assert(image->linear_tiled_shadow.va == NULL);
+   if (image->linear_tiled_shadow.addr != 0) {
+      vk_address_binding_report(
+         &((struct nvk_instance *)instance)->vk,
+         &image->vk.base,
+         image->linear_tiled_shadow.addr,
+         image->linear_tiled_shadow.nil.size_B,
+         VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
+   }
+
    if (image->linear_tiled_shadow_mem != NULL)
       nvkmd_mem_unref(image->linear_tiled_shadow_mem);
 
@@ -1188,6 +1228,28 @@ nvk_CreateImage(VkDevice _device,
          if (result != VK_SUCCESS)
             goto fail;
       }
+      {
+         const struct nvk_instance *instance =
+         nvk_physical_device_instance(nvk_device_physical(dev));
+         for (uint8_t plane = 0; plane < image->plane_count; plane++) {
+            if (image->planes[plane].addr != 0) {
+               vk_address_binding_report(
+                  &((struct nvk_instance *)instance)->vk,
+                  &image->vk.base,
+                  image->planes[plane].addr,
+                  image->planes[plane].va->size_B,
+                  VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
+            }
+         }
+         if (image->stencil_copy_temp.addr != 0) {
+            vk_address_binding_report(
+               &((struct nvk_instance *)instance)->vk,
+               &image->vk.base,
+               image->stencil_copy_temp.addr,
+               image->stencil_copy_temp.va->size_B,
+               VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
+         }
+      }
    }
 
    if (image->linear_tiled_shadow.nil.size_B > 0) {
@@ -1201,6 +1263,16 @@ nvk_CreateImage(VkDevice _device,
          goto fail;
 
       shadow->addr = image->linear_tiled_shadow_mem->va->addr;
+      {
+         const struct nvk_instance *instance =
+         nvk_physical_device_instance(nvk_device_physical(dev));
+         vk_address_binding_report(
+            &((struct nvk_instance *)instance)->vk,
+            &image->vk.base,
+            shadow->addr,
+            shadow->nil.size_B,
+            VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
+      }
    }
 
    /* This section is removed by the optimizer for non-ANDROID builds */
@@ -1565,6 +1637,8 @@ nvk_image_plane_bind(struct nvk_device *dev,
                      struct nvk_device_memory *mem,
                      uint64_t *offset_B)
 {
+   const struct nvk_instance *instance =
+      nvk_physical_device_instance(nvk_device_physical(dev));
    uint64_t plane_size_B, plane_align_B;
    nvk_image_plane_size_align_B(dev, image, plane,
                                 &plane_size_B, &plane_align_B);
@@ -1576,6 +1650,13 @@ nvk_image_plane_bind(struct nvk_device *dev,
       if (mem->dedicated_image == image && image->can_compress && not_shared) {
          image->is_compressed = true;
          plane->addr = mem->mem->va->addr + *offset_B;
+
+         vk_address_binding_report(
+            &((struct nvk_instance *)instance)->vk,
+            &image->vk.base,
+            plane->addr,
+            plane_size_B,
+            VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
       } else {
          VkResult result = nvk_image_plane_alloc_va(dev, image, plane);
          if (result != VK_SUCCESS)
@@ -1585,9 +1666,23 @@ nvk_image_plane_bind(struct nvk_device *dev,
                                     plane->va->size_B);
          if (result != VK_SUCCESS)
             return result;
+
+         vk_address_binding_report(
+            &((struct nvk_instance *)instance)->vk,
+            &image->vk.base,
+            plane->va->addr,
+            plane->va->size_B,
+            VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
       }
    } else {
       plane->addr = mem->mem->va->addr + *offset_B;
+
+      vk_address_binding_report(
+         &((struct nvk_instance *)instance)->vk,
+         &image->vk.base,
+         plane->addr,
+         plane_size_B,
+         VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
    }
 
    if (image->vk.usage & VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT) {
@@ -1665,7 +1760,16 @@ nvk_bind_image_memory(struct nvk_device *dev,
       result = nvk_image_zcull_bind(&image->zcull, mem, &offset_B);
       if (result != VK_SUCCESS)
          return result;
-
+      {
+         const struct nvk_instance *instance =
+         nvk_physical_device_instance(nvk_device_physical(dev));
+         vk_address_binding_report(
+         &((struct nvk_instance *)instance)->vk,
+         &image->vk.base,
+         image->zcull.addr,
+         image->zcull.nil.size_B,
+         VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
+      }
       /*
        * zcull hardware kills the context if we try to LOAD_ZCULL on garbage
        * data. Work around this by always initializing the zcull data to zero.
