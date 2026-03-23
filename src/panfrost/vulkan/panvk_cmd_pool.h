@@ -17,6 +17,8 @@ struct panvk_cmd_pool {
    struct panvk_bo_pool varying_bo_pool;
    struct panvk_bo_pool tls_bo_pool;
    struct panvk_bo_pool tls_big_bo_pool;
+   struct panvk_bo_pool indirect_bo_pool;
+   struct panvk_bo_pool indirect_big_bo_pool;
    struct list_head push_sets;
 };
 
