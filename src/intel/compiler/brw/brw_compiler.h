@@ -498,6 +498,9 @@ struct brw_stage_prog_data {
    unsigned grf_used;
 
    uint32_t source_hash;
+
+   /* Shader contains stores to typed global memory. */
+   bool uses_tgm_stores;
 };
 
 /**

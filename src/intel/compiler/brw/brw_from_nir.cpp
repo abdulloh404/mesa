@@ -6152,6 +6152,9 @@ brw_from_nir_emit_memory_access(nir_to_brw_state &ntb,
       instr->intrinsic == nir_intrinsic_store_shared_block_intel ||
       instr->intrinsic == nir_intrinsic_store_ssbo_block_intel;
 
+   if (*mode == MEMORY_MODE_TYPED && is_store)
+      s.prog_data->uses_tgm_stores = true;
+
    brw_mem_inst *mem;
 
    if (!block) {

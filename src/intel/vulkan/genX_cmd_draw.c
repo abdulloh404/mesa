@@ -1196,6 +1196,23 @@ cmd_buffer_post_draw_wa(struct anv_cmd_buffer *cmd_buffer,
                         uint32_t vertex_count,
                         uint32_t access_type)
 {
+   struct anv_device *device = cmd_buffer->device;
+   struct anv_cmd_graphics_state *gfx = &cmd_buffer->state.gfx;
+
+   if (device->physical->tgm_store_policy ==
+       ANV_TGM_STORE_POLICY_POST_SHADER_FLUSH_ALL ||
+       device->physical->tgm_store_policy ==
+       ANV_TGM_STORE_POLICY_POST_SHADER_FLUSH_GRAPHICS) {
+      for (unsigned s = 0; s < ANV_GRAPHICS_SHADER_STAGE_COUNT; s++) {
+         if (gfx->shaders[s] && gfx->shaders[s]->prog_data->uses_tgm_stores) {
+            VkPipelineStageFlags2 stage = mesa_to_vk_shader_stage(s);
+            anv_add_pending_pipe_bits(cmd_buffer, stage, stage,
+                                      ANV_PIPE_HDC_PIPELINE_FLUSH_BIT,
+                                      "TGM store flushes (graphics)");
+         }
+      }
+   }
+
    batch_post_draw_wa(&cmd_buffer->batch, cmd_buffer->device,
                       cmd_buffer->state.gfx.dyn_state.vft.PrimitiveTopologyType,
                       vertex_count);
