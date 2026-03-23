@@ -15,6 +15,7 @@
 #include "util/u_queue.h"
 #include "ac_linux_drm.h"
 #include "amdgpu_userq.h"
+#include "ac_gpu_info.h"
 
 struct amdgpu_cs;
 

@@ -7,19 +7,11 @@
 #include "radeon_drm_cs.h"
 
 #include "util/u_hash_table.h"
-#include "util/u_memory.h"
-#include "util/u_thread.h"
 #include "util/os_mman.h"
-#include "util/os_time.h"
-
-#include "frontend/drm_driver.h"
 
 #include <sys/ioctl.h>
 #include <xf86drm.h>
-#include <errno.h>
 #include <fcntl.h>
-#include <stdio.h>
-#include <inttypes.h>
 
 static struct pb_buffer_lean *
 radeon_winsys_bo_create(struct radeon_winsys *rws,
@@ -931,11 +923,7 @@ static void radeon_bo_get_metadata(struct radeon_winsys *rws,
       surf->u.legacy.tile_split = (args.tiling_flags >> RADEON_TILING_EG_TILE_SPLIT_SHIFT) & RADEON_TILING_EG_TILE_SPLIT_MASK;
       surf->u.legacy.tile_split = eg_tile_split(surf->u.legacy.tile_split);
       surf->u.legacy.mtilea = (args.tiling_flags >> RADEON_TILING_EG_MACRO_TILE_ASPECT_SHIFT) & RADEON_TILING_EG_MACRO_TILE_ASPECT_MASK;
-
-      if (bo->rws->gen >= DRV_SI && !(args.tiling_flags & RADEON_TILING_R600_NO_SCANOUT))
-         surf->flags |= RADEON_SURF_SCANOUT;
-      else
-         surf->flags &= ~RADEON_SURF_SCANOUT;
+      surf->flags &= ~RADEON_SURF_SCANOUT;
       return;
    }
 
@@ -954,7 +942,7 @@ static void radeon_bo_get_metadata(struct radeon_winsys *rws,
    md->u.legacy.tile_split = (args.tiling_flags >> RADEON_TILING_EG_TILE_SPLIT_SHIFT) & RADEON_TILING_EG_TILE_SPLIT_MASK;
    md->u.legacy.mtilea = (args.tiling_flags >> RADEON_TILING_EG_MACRO_TILE_ASPECT_SHIFT) & RADEON_TILING_EG_MACRO_TILE_ASPECT_MASK;
    md->u.legacy.tile_split = eg_tile_split(md->u.legacy.tile_split);
-   md->u.legacy.scanout = bo->rws->gen >= DRV_SI && !(args.tiling_flags & RADEON_TILING_R600_NO_SCANOUT);
+   md->u.legacy.scanout = false;
 }
 
 static void radeon_bo_set_metadata(struct radeon_winsys *rws,
@@ -988,10 +976,6 @@ static void radeon_bo_set_metadata(struct radeon_winsys *rws,
       }
       args.tiling_flags |= (surf->u.legacy.mtilea & RADEON_TILING_EG_MACRO_TILE_ASPECT_MASK) <<
                            RADEON_TILING_EG_MACRO_TILE_ASPECT_SHIFT;
-
-      if (bo->rws->gen >= DRV_SI && !(surf->flags & RADEON_SURF_SCANOUT))
-         args.tiling_flags |= RADEON_TILING_R600_NO_SCANOUT;
-
       args.pitch = surf->u.legacy.level[0].nblk_x * surf->bpe;
    } else {
       if (md->u.legacy.microtile == RADEON_LAYOUT_TILED)
@@ -1013,10 +997,6 @@ static void radeon_bo_set_metadata(struct radeon_winsys *rws,
       }
       args.tiling_flags |= (md->u.legacy.mtilea & RADEON_TILING_EG_MACRO_TILE_ASPECT_MASK) <<
                            RADEON_TILING_EG_MACRO_TILE_ASPECT_SHIFT;
-
-      if (bo->rws->gen >= DRV_SI && !md->u.legacy.scanout)
-         args.tiling_flags |= RADEON_TILING_R600_NO_SCANOUT;
-
       args.pitch = md->u.legacy.stride;
    }
 

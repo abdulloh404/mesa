@@ -35,12 +35,6 @@
 
 #include "radeon_drm_cs.h"
 
-#include "util/u_memory.h"
-#include "util/os_time.h"
-
-#include <stdio.h>
-#include <stdlib.h>
-#include <stdint.h>
 #include <xf86drm.h>
 
 
@@ -581,13 +575,8 @@ static int radeon_drm_cs_flush(struct radeon_cmdbuf *rcs,
    switch (cs->ip_type) {
    case AMD_IP_SDMA:
       /* pad DMA ring to 8 DWs */
-      if (cs->ws->info.gfx_level <= GFX6) {
-         while (rcs->current.cdw & 7)
-            radeon_emit(rcs, 0xf0000000); /* NOP packet */
-      } else {
-         while (rcs->current.cdw & 7)
-            radeon_emit(rcs, 0x00000000); /* NOP packet */
-      }
+      while (rcs->current.cdw & 7)
+         radeon_emit(rcs, 0xf0000000); /* NOP packet */
       break;
    case AMD_IP_GFX:
       /* pad GFX ring to 8 DWs to meet CP fetch alignment requirements

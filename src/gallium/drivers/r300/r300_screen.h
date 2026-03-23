@@ -13,6 +13,7 @@
 #include "util/disk_cache.h"
 #include "util/slab.h"
 #include "util/u_thread.h"
+#include "amd/common/ac_gpu_info.h"
 #include <stdio.h>
 
 struct r300_screen {

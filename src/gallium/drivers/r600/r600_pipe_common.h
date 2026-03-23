@@ -15,6 +15,7 @@
 #include <stdio.h>
 
 #include "winsys/radeon_winsys.h"
+#include "amd/common/ac_gpu_info.h"
 
 #include "util/disk_cache.h"
 #include "util/u_blitter.h"
