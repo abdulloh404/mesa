@@ -237,7 +237,8 @@ tu_lrz_init_state(struct tu_cmd_buffer *cmd,
     * enabled and there will be a NULL/garbage LRZ buffer.
     */
    cmd->state.lrz.image_view = view;
-   cmd->state.lrz.store = att->store;
+   if (!cmd->state.suspending)
+      cmd->state.lrz.store = att->store;
 
    if (!cmd->state.resuming) {
       /* Reusing previous state doesn't work with FDM offset because the LRZ
@@ -253,7 +254,8 @@ tu_lrz_init_state(struct tu_cmd_buffer *cmd,
    }
 
    cmd->state.lrz.valid = true;
-   cmd->state.lrz.valid_at_start = true;
+   if (!cmd->state.resuming)
+      cmd->state.rp.lrz_valid_at_start = true;
    cmd->state.lrz.disable_write_for_rp = false;
    /* We have to assume previous draws may have set color_written_with_z_test */
    cmd->state.lrz.color_written_with_z_test = cmd->state.resuming;
@@ -265,7 +267,8 @@ tu_lrz_init_state(struct tu_cmd_buffer *cmd,
    cmd->state.lrz.fast_clear =
       view->image->lrz_layout.lrz_fc_size > 0 && !TU_DEBUG(NOLRZFC);
 
-   cmd->state.lrz.reuse_previous_state = !clears_depth;
+   if (!cmd->state.resuming)
+      cmd->state.rp.reuse_previous_lrz_state = !clears_depth;
 }
 
 /* Note: if we enable LRZ here, then tu_lrz_init_state() must at least set
@@ -290,7 +293,7 @@ tu_lrz_init_secondary(struct tu_cmd_buffer *cmd,
       return;
 
    cmd->state.lrz.valid = true;
-   cmd->state.lrz.valid_at_start = true;
+   cmd->state.rp.lrz_valid_at_start = true;
    cmd->state.lrz.disable_write_for_rp = false;
    /* We will disable LRZ via tu_lrz_flush_valid_at_secondary_rp_boundary
     * if assumption about color_written_with_z_test is wrong.
@@ -309,7 +312,6 @@ tu_lrz_init_secondary(struct tu_cmd_buffer *cmd,
 
    /* These are not used inside secondaries */
    cmd->state.lrz.image_view = NULL;
-   cmd->state.lrz.reuse_previous_state = false;
 }
 
 template <chip CHIP>
@@ -398,7 +400,7 @@ tu_lrz_begin_renderpass(struct tu_cmd_buffer *cmd)
     /* Track LRZ valid state */
    tu_lrz_begin_resumed_renderpass<CHIP>(cmd);
 
-   if (!cmd->state.lrz.valid_at_start) {
+   if (!cmd->state.rp.lrz_valid_at_start) {
       tu6_write_lrz_cntl<CHIP>(cmd, &cmd->cs, {});
       tu6_emit_lrz_buffer<CHIP>(&cmd->cs, NULL);
    }
@@ -452,14 +454,14 @@ tu_lrz_cb_begin(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
       cmd->state.lrz.image_view->image->iova +
       cmd->state.lrz.image_view->image->lrz_layout.lrz_fc_offset;
 
-   if (cmd->state.lrz.reuse_previous_state) {
+   if (cmd->state.rp.reuse_previous_lrz_state) {
       tu_cs_emit_pkt7(cs, CP_RESOURCE_LIST, 4);
       tu_cs_emit(cs, 1); /* BV count */
       tu_cs_emit_qw(cs, iova | CP_BV_RESOURCE_0_WRITE);
       tu_cs_emit(cs, 0); /* BR count */
    }
 
-   if (cmd->state.lrz.store) {
+   if (cmd->state.rp.lrz_store) {
       tu_cs_emit_pkt7(cs, CP_RESOURCE_LIST, 4);
       tu_cs_emit(cs, 0); /* BV count */
       tu_cs_emit(cs, CP_RESOURCE_LIST_BR_0_BR_COUNT(1) |
@@ -491,7 +493,7 @@ tu_lrz_tiling_begin(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
 
    tu6_emit_lrz_buffer<CHIP>(cs, lrz->image_view->image);
 
-   if (lrz->reuse_previous_state) {
+   if (cmd->state.rp.reuse_previous_lrz_state) {
       /* Reuse previous LRZ state, LRZ cache is assumed to be
        * already invalidated by previous renderpass.
        */
@@ -512,7 +514,7 @@ tu_lrz_tiling_begin(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
       tu_cond_exec_end(cs);
    }
 
-   if (!lrz->valid_at_start) {
+   if (!cmd->state.rp.lrz_valid_at_start) {
       /* If LRZ was never valid so disable it manually here.
        * This is accomplished by making later GRAS_LRZ_CNTL (in binning pass)
        * to fail the comparison of depth views.
@@ -643,7 +645,7 @@ tu_lrz_emit_view_info(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
    struct tu_lrz_state *lrz = &cmd->state.lrz;
 
    if (lrz->gpu_dir_tracking) {
-      if (!lrz->valid_at_start) {
+      if (!cmd->state.rp.lrz_valid_at_start) {
          /* Make sure we fail the comparison of depth views */
          tu6_write_lrz_reg(cmd, cs, A6XX_GRAS_LRZ_VIEW_INFO(.dword = 0));
       } else {
@@ -671,7 +673,7 @@ tu_lrz_before_tile(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
           * This pairs with the LRZ flip in tu_lrz_tiling_begin. FIRST_TILE is
           * cleared in tu_lrz_before_tiles().
           */
-         if (!lrz->reuse_previous_state) {
+         if (!cmd->state.rp.lrz_valid_at_start) {
             tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
                                    CP_COND_REG_EXEC_0_PRED_BIT(TU_PREDICATE_CB_ENABLED));
             tu_cond_exec_start(cs, CP_COND_REG_EXEC_0_MODE(PRED_TEST) |
@@ -707,7 +709,7 @@ tu_lrz_before_sysmem_br(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
       /* If CB is dynamically enabled, then flip the buffer BR is using.
        * This pairs with the LRZ flip in tu_lrz_sysmem_begin.
        */
-      if (!lrz->reuse_previous_state) {
+      if (!cmd->state.rp.lrz_valid_at_start) {
          tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLIP);
 
          /* This shouldn't be necessary, because we should be able to clear
@@ -789,8 +791,8 @@ tu_lrz_tiling_end(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
    /* If we haven't disabled LRZ during renderpass, we need to disable it here
     * for next renderpass to not use invalid LRZ values.
     */
-   bool disable_for_next_rp = cmd->state.lrz.valid_at_start &&
-       !cmd->state.lrz.valid;
+   bool disable_for_next_rp = cmd->state.rp.lrz_valid_at_start &&
+       !cmd->state.rp.lrz_valid_at_end;
    /* If the render pass writes depth (with direction) but doesn't set
     * direction on the GPU, the LRZ buffer cannot be used in subsequent
     * render passes because the direction information is lost.

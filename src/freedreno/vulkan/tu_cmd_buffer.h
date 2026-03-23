@@ -343,6 +343,22 @@ struct tu_render_pass_state
     */
    uint32_t drawcall_bandwidth_per_sample_sum;
 
+   /* Continue using LRZ state from before the renderpass (LOAD_OP_LOAD of
+    * depth).
+    */
+   bool reuse_previous_lrz_state;
+   /* Whether LRZ state was valid at the start of the renderpass.
+    * Being invalid at the very start means ew could e.g. skip the clearing.
+    */
+   bool lrz_valid_at_start;
+   /* Whether LRZ state was valid at the end of the renderpass.
+    */
+   bool lrz_valid_at_end;
+   /* Whether LRZ state is written by this renderpass (STORE_OP_STORE of
+    * depth).
+    */
+   bool lrz_store;
+
    const char *lrz_disable_reason;
    uint32_t lrz_disabled_at_draw;
    const char *lrz_write_disable_reason;
