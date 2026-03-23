@@ -189,7 +189,7 @@ libradeonsi = static_library(
 driver_radeonsi = declare_dependency(
   compile_args : ['-DGALLIUM_RADEONSI'] + libradeonsi_cflags,
   link_with : radeonsi_gfx_libs + [
-    libradeonsi, libradeonwinsys, libamdgpuwinsys, amd_common_libs, libvpe, libgm, liblanczos
+    libradeonsi, libamdgpuwinsys, amd_common_libs, libvpe, libgm, liblanczos
   ],
   dependencies : idep_nir,
 )
