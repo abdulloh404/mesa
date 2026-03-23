@@ -1495,6 +1495,11 @@ enum anv_timestamp_capture_type {
     ANV_TIMESTAMP_REPEAT_LAST,
 };
 
+enum anv_tgm_store_policy {
+   ANV_TGM_STORE_POLICY_DO_NOTHING,
+   ANV_TGM_STORE_POLICY_STORAGE_WT,
+};
+
 struct anv_physical_device {
     struct vk_physical_device                   vk;
 
@@ -1558,6 +1563,8 @@ struct anv_physical_device {
     bool                                        brw_disable_subgroup_size_control;
 
     bool                                        always_flush_cache;
+
+    enum anv_tgm_store_policy                   tgm_store_policy;
 
     /** True if application memory is allocated with extra AUX memory
      *

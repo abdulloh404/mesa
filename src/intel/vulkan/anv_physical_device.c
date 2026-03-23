@@ -2844,6 +2844,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
 
    device->always_flush_cache = INTEL_DEBUG(DEBUG_STALL) ||
       driQueryOptionb(&instance->dri_options, "always_flush_cache");
+   device->tgm_store_policy = ANV_TGM_STORE_POLICY_DO_NOTHING;
 
    device->compiler = brw_compiler_create(NULL, &device->info);
    if (device->compiler == NULL) {
@@ -2860,7 +2861,12 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    device->isl_dev.sampler_route_to_lsc =
       driQueryOptionb(&instance->dri_options, "intel_sampler_route_to_lsc");
    device->isl_dev.l1_storage_wt =
-      driQueryOptionb(&instance->dri_options, "intel_storage_cache_policy_wt");
+      driQueryOptionb(&instance->dri_options, "intel_storage_cache_policy_wt") ||
+      device->tgm_store_policy == ANV_TGM_STORE_POLICY_STORAGE_WT;
+
+   /* These options interact, let's try to not double-dip the workarounds. */
+   if (device->isl_dev.l1_storage_wt)
+      device->tgm_store_policy = ANV_TGM_STORE_POLICY_STORAGE_WT;
 
    result = anv_physical_device_init_uuids(device);
    if (result != VK_SUCCESS)
