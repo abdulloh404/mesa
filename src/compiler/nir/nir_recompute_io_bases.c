@@ -73,6 +73,7 @@ nir_recompute_io_bases(nir_shader *nir, nir_variable_mode modes)
 
    BITSET_DECLARE(inputs, NUM_TOTAL_VARYING_SLOTS);
    BITSET_DECLARE(per_prim_inputs, NUM_TOTAL_VARYING_SLOTS);  /* FS only */
+   BITSET_DECLARE(per_prim_outputs, NUM_TOTAL_VARYING_SLOTS);  /* MESH only */
    /* radeonsi prefers color inputs to be last. */
    BITSET_DECLARE(color_inputs, 2); /* VARYING_SLOT_COL{0,1}, FS only */
    BITSET_DECLARE(dual_slot_inputs, NUM_TOTAL_VARYING_SLOTS); /* VS only */
@@ -81,6 +82,7 @@ nir_recompute_io_bases(nir_shader *nir, nir_variable_mode modes)
 
    BITSET_ZERO(inputs);
    BITSET_ZERO(per_prim_inputs);
+   BITSET_ZERO(per_prim_outputs);
    BITSET_ZERO(color_inputs);
    BITSET_ZERO(dual_slot_inputs);
    BITSET_ZERO(outputs);
@@ -135,7 +137,18 @@ nir_recompute_io_bases(nir_shader *nir, nir_variable_mode modes)
          } else if (sem.dual_source_blend_index) {
             BITSET_SET_COUNT(dual_source_outputs, sem.location, num_slots);
          } else {
-            BITSET_SET_COUNT(outputs, sem.location, num_slots);
+            for (unsigned i = 0; i < num_slots; i++) {
+               unsigned location = sem.location + i;
+               /* llvmpipe requires requires per primitive outputs come after per
+                * vertex outputs;
+                */
+               if (intr->intrinsic == nir_intrinsic_store_per_primitive_output ||
+                   (nir->info.stage == MESA_SHADER_MESH &&
+                    (location == VARYING_SLOT_PRIMITIVE_INDICES)))
+                  BITSET_SET(per_prim_outputs, location);
+               else
+                  BITSET_SET(outputs, location);
+            }
          }
       }
    }
@@ -143,6 +156,9 @@ nir_recompute_io_bases(nir_shader *nir, nir_variable_mode modes)
    const unsigned num_normal_inputs = BITSET_COUNT(inputs) +
                                       BITSET_COUNT(dual_slot_inputs) +
                                       BITSET_COUNT(color_inputs);
+   const unsigned num_normal_outputs = BITSET_COUNT(outputs) +
+      BITSET_COUNT(dual_source_outputs);
+
    assert(nir->info.stage == MESA_SHADER_FRAGMENT ||
           BITSET_COUNT(color_inputs) == 0);
 
@@ -182,8 +198,12 @@ nir_recompute_io_bases(nir_shader *nir, nir_variable_mode modes)
          } else if (sem.dual_source_blend_index) {
             new_base = BITSET_PREFIX_SUM(outputs, NUM_TOTAL_VARYING_SLOTS) +
                BITSET_PREFIX_SUM(dual_source_outputs, sem.location);
-         } else {
-            new_base = BITSET_PREFIX_SUM(outputs, sem.location);
+         } else if (mode == nir_var_shader_out) {
+            if (BITSET_TEST(per_prim_outputs, sem.location)) {
+               new_base = num_normal_outputs + BITSET_PREFIX_SUM(per_prim_outputs, sem.location);
+            } else {
+               new_base = BITSET_PREFIX_SUM(outputs, sem.location);
+            }
          }
 
          if (nir_intrinsic_base(intr) != new_base) {
