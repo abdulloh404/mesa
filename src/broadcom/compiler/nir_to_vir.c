@@ -2142,7 +2142,7 @@ v3d_optimize_nir(struct v3d_compile *c, struct nir_shader *s)
                 NIR_PASS(progress, s, nir_shrink_vec_array_vars, nir_var_function_temp);
                 NIR_PASS(progress, s, nir_opt_deref);
 
-                NIR_PASS(progress, s, nir_lower_vars_to_ssa);
+                NIR_PASS(progress, s, nir_opt_vars_to_ssa);
                 if (!s->info.var_copies_lowered) {
                         /* Only run this pass if nir_lower_var_copies was not called
                          * yet. That would lower away any copy_deref instructions and we

@@ -658,7 +658,7 @@ radv_nir_lower_rt_abi_cps(nir_shader *shader, const struct radv_shader_info *inf
 
    /* cleanup passes */
    NIR_PASS(_, shader, nir_lower_global_vars_to_local);
-   NIR_PASS(_, shader, nir_lower_vars_to_ssa);
+   NIR_PASS(_, shader, nir_opt_vars_to_ssa);
 
    if (shader->info.stage == MESA_SHADER_CLOSEST_HIT || shader->info.stage == MESA_SHADER_INTERSECTION)
       NIR_PASS(_, shader, radv_nir_lower_rt_storage, NULL, NULL, NULL, info->wave_size);

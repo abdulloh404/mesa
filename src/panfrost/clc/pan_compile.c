@@ -63,7 +63,7 @@ optimize(nir_shader *nir)
       NIR_PASS(progress, nir, nir_split_var_copies);
       NIR_PASS(progress, nir, nir_split_struct_vars, nir_var_function_temp);
       NIR_PASS(progress, nir, nir_lower_var_copies);
-      NIR_PASS(progress, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(progress, nir, nir_opt_vars_to_ssa);
 
       NIR_PASS(progress, nir, nir_opt_copy_prop);
       NIR_PASS(progress, nir, nir_opt_remove_phis);
@@ -364,7 +364,7 @@ main(int argc, const char **argv)
          NIR_PASS(_, s, nir_inline_functions);
          nir_remove_non_entrypoints(s);
          NIR_PASS(_, s, nir_opt_deref);
-         NIR_PASS(_, s, nir_lower_vars_to_ssa);
+         NIR_PASS(_, s, nir_opt_vars_to_ssa);
          NIR_PASS(_, s, nir_remove_dead_derefs);
          NIR_PASS(_, s, nir_remove_dead_variables,
                   nir_var_function_temp | nir_var_shader_temp, NULL);
@@ -404,7 +404,7 @@ main(int argc, const char **argv)
          /* Lower explicit IO here to ensure that we will not clash with
           * different address formats inside shaders */
          NIR_PASS(_, s, nir_opt_deref);
-         NIR_PASS(_, s, nir_lower_vars_to_ssa);
+         NIR_PASS(_, s, nir_opt_vars_to_ssa);
          NIR_PASS(_, s, nir_lower_explicit_io,
                   nir_var_shader_temp | nir_var_function_temp |
                      nir_var_mem_shared | nir_var_mem_global,
@@ -425,7 +425,7 @@ main(int argc, const char **argv)
          pan_nir_lower_texture_late(s, inputs.gpu_id);
 
          NIR_PASS(_, s, nir_opt_deref);
-         NIR_PASS(_, s, nir_lower_vars_to_ssa);
+         NIR_PASS(_, s, nir_opt_vars_to_ssa);
          NIR_PASS(_, s, nir_lower_explicit_io,
                   nir_var_shader_temp | nir_var_function_temp |
                      nir_var_mem_shared | nir_var_mem_global,

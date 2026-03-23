@@ -76,7 +76,7 @@ compile_shader(struct anv_device *device,
 
    nir_shader *nir = b.shader;
 
-   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+   NIR_PASS(_, nir, nir_opt_vars_to_ssa);
    NIR_PASS(_, nir, nir_opt_cse);
    NIR_PASS(_, nir, nir_opt_gcm, true);
 

@@ -52,7 +52,7 @@ gl_nir_opts(nir_shader *nir)
    do {
       progress = false;
 
-      NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(_, nir, nir_opt_vars_to_ssa);
 
       /* Linking deals with unused inputs/outputs, but here we can remove
        * things local to the shader in the hopes that we can cleanup other

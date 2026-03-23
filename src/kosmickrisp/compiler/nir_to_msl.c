@@ -1962,14 +1962,14 @@ msl_preprocess_nir(struct nir_shader *nir)
 
    NIR_PASS(_, nir, nir_lower_frexp);
 
-   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+   NIR_PASS(_, nir, nir_opt_vars_to_ssa);
    NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_function_temp, NULL);
 
    /* lower_system_values needs to go before is_helper_invocation since it will
     * generate discards. */
    NIR_PASS(_, nir, nir_lower_system_values);
 
-   /* nir_lower_vars_to_ssa may remove instructions due to undef values such as
+   /* nir_opt_vars_to_ssa may remove instructions due to undef values such as
     * store from an undef image sample. Fixes VVL test
     * PositiveShaderImageAccess.UndefImage */
    NIR_PASS(_, nir, nir_opt_dce);
@@ -2012,7 +2012,7 @@ msl_optimize_nir(struct nir_shader *nir)
       NIR_PASS(progress, nir, nir_split_var_copies);
       NIR_PASS(progress, nir, nir_split_struct_vars, nir_var_function_temp);
       NIR_PASS(progress, nir, nir_lower_var_copies);
-      NIR_PASS(progress, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(progress, nir, nir_opt_vars_to_ssa);
       NIR_PASS(progress, nir, nir_opt_undef);
       NIR_PASS(progress, nir, nir_opt_dce);
       NIR_PASS(progress, nir, nir_opt_cse);

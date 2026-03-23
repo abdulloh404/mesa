@@ -2808,7 +2808,7 @@ radv_graphics_shaders_compile(struct radv_device *device, struct vk_pipeline_cac
       }
 
       NIR_PASS(_, stages[MESA_SHADER_GEOMETRY].nir, nir_lower_gs_intrinsics, nir_gs_flags);
-      NIR_PASS(_, stages[MESA_SHADER_GEOMETRY].nir, nir_lower_vars_to_ssa);
+      NIR_PASS(_, stages[MESA_SHADER_GEOMETRY].nir, nir_opt_vars_to_ssa);
    }
 
    radv_graphics_shaders_link(device, gfx_state, stages);

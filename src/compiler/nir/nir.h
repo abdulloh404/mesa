@@ -2963,7 +2963,7 @@ typedef struct nir_instr_debug_info {
    uint32_t nir_line;
 
    /* Contains the name of the variable/input/... that was lowered to this
-    * def by a pass like nir_lower_vars_to_ssa.
+    * def by a pass like nir_opt_vars_to_ssa.
     */
    char *variable_name;
 
@@ -5658,7 +5658,7 @@ void nir_add_io_offset(nir_builder *b, nir_intrinsic_instr *intr,
 
 bool nir_lower_reg_intrinsics_to_ssa_impl(nir_function_impl *impl);
 bool nir_lower_reg_intrinsics_to_ssa(nir_shader *shader);
-bool nir_lower_vars_to_ssa(nir_shader *shader);
+bool nir_opt_vars_to_ssa(nir_shader *shader);
 
 bool nir_remove_dead_derefs(nir_shader *shader);
 bool nir_remove_dead_derefs_impl(nir_function_impl *impl);

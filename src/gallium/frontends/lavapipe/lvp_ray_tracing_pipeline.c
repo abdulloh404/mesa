@@ -1089,7 +1089,7 @@ lvp_compile_ray_tracing_pipeline(struct lvp_pipeline *pipeline,
    const struct nir_lower_compute_system_values_options compute_system_values = {0};
    NIR_PASS(_, b->shader, nir_lower_compute_system_values, &compute_system_values);
    NIR_PASS(_, b->shader, nir_lower_global_vars_to_local);
-   NIR_PASS(_, b->shader, nir_lower_vars_to_ssa);
+   NIR_PASS(_, b->shader, nir_opt_vars_to_ssa);
 
    lvp_shader_optimize(b->shader);
 

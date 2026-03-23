@@ -545,7 +545,7 @@ st_link_glsl_to_nir(struct gl_context *ctx,
             nir_lower_indirect_derefs_to_if_else_trees(nir, mode, UINT32_MAX);
       }
 
-      /* This needs to run after the initial pass of nir_lower_vars_to_ssa, so
+      /* This needs to run after the initial pass of nir_opt_vars_to_ssa, so
        * that the buffer indices are constants in nir where they where
        * constants in GLSL. */
       NIR_PASS(_, nir, gl_nir_lower_buffers, shader_program);

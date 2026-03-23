@@ -931,7 +931,7 @@ ac_nir_lower_ngg_gs(nir_shader *shader, const ac_nir_lower_ngg_options *options,
    /* Cleanup */
    if (state.streamout_enabled)
       nir_lower_continue_constructs(shader);
-   nir_lower_vars_to_ssa(shader);
+   nir_opt_vars_to_ssa(shader);
    nir_remove_dead_variables(shader, nir_var_function_temp, NULL);
 
    *out_lds_vertex_size = state.lds_bytes_per_gs_out_vertex;

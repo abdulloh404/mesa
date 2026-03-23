@@ -3421,7 +3421,7 @@ Converter::run()
    /* prepare for IO lowering */
    NIR_PASS(_, nir, nir_lower_flrp, lower_flrp, false);
    NIR_PASS(_, nir, nir_opt_deref);
-   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+   NIR_PASS(_, nir, nir_opt_vars_to_ssa);
 
    NIR_PASS(_, nir, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
                type_size, nir_lower_io_use_interpolated_input_intrinsics);

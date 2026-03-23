@@ -1379,7 +1379,7 @@ radv_build_traversal_shader(struct radv_device *device, struct radv_ray_tracing_
 
    /* Lower and cleanup variables */
    NIR_PASS(_, b.shader, nir_lower_global_vars_to_local);
-   NIR_PASS(_, b.shader, nir_lower_vars_to_ssa);
+   NIR_PASS(_, b.shader, nir_opt_vars_to_ssa);
 
    return b.shader;
 }

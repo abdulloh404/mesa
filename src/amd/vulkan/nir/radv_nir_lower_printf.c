@@ -47,7 +47,7 @@ radv_nir_lower_printf(nir_shader *shader, struct radv_debug_nir *debug_nir)
    /* cleanup */
    if (progress) {
       nir_split_struct_vars(shader, nir_var_function_temp);
-      nir_lower_vars_to_ssa(shader);
+      nir_opt_vars_to_ssa(shader);
    }
 
    return progress;

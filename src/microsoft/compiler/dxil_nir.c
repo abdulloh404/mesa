@@ -599,7 +599,7 @@ dxil_nir_lower_shared_to_var(nir_shader *nir)
    bool progress;
    do {
       progress = false;
-      NIR_PASS(progress, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(progress, nir, nir_opt_vars_to_ssa);
       NIR_PASS(progress, nir, nir_opt_constant_folding);
       NIR_PASS(progress, nir, nir_opt_algebraic);
       NIR_PASS(progress, nir, nir_opt_copy_prop);

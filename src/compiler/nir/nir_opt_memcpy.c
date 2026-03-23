@@ -174,7 +174,7 @@ try_lower_memcpy(nir_builder *b, nir_intrinsic_instr *cpy,
     * However, if we blindly apply this logic, we may end up with extra casts
     * where we don't want them. The whole point of converting memcpy to
     * copy_deref is in the hopes that nir_opt_copy_prop_vars or
-    * nir_lower_vars_to_ssa will get rid of the copy and those passes don't
+    * nir_opt_vars_to_ssa will get rid of the copy and those passes don't
     * handle casts well. Heuristically, only do this optimization if the
     * tightly packed type is on a deref with nir_var_function_temp so we stick
     * the cast on the other mode.

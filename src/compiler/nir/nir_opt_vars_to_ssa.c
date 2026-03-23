@@ -791,7 +791,7 @@ rename_variables(struct lower_variables_state *state)
  *     with SSA definitions and SSA uses.
  */
 static bool
-nir_lower_vars_to_ssa_impl(nir_function_impl *impl)
+nir_opt_vars_to_ssa_impl(nir_function_impl *impl)
 {
    /* Nothing to do... */
    if (exec_list_is_empty(&impl->locals))
@@ -893,12 +893,12 @@ nir_lower_vars_to_ssa_impl(nir_function_impl *impl)
 }
 
 bool
-nir_lower_vars_to_ssa(nir_shader *shader)
+nir_opt_vars_to_ssa(nir_shader *shader)
 {
    bool progress = false;
 
    nir_foreach_function_impl(impl, shader) {
-      progress |= nir_lower_vars_to_ssa_impl(impl);
+      progress |= nir_opt_vars_to_ssa_impl(impl);
    }
 
    return progress;

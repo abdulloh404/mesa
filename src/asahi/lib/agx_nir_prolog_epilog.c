@@ -705,7 +705,7 @@ agx_nir_lower_fs_output_to_epilog(nir_shader *s,
       bool progress;
       do {
          progress = false;
-         NIR_PASS(progress, s, nir_lower_vars_to_ssa);
+         NIR_PASS(progress, s, nir_opt_vars_to_ssa);
          NIR_PASS(progress, s, nir_opt_dce);
       } while (progress);
    }

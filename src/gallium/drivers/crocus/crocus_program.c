@@ -1183,7 +1183,7 @@ crocus_compile_vs(struct crocus_context *ice,
                             true, false, NULL)) {
          nir_lower_io_vars_to_temporaries(nir, impl, nir_var_shader_out);
          nir_lower_global_vars_to_local(nir);
-         nir_lower_vars_to_ssa(nir);
+         nir_opt_vars_to_ssa(nir);
          nir_shader_gather_info(nir, impl);
       }
    }
@@ -1543,7 +1543,7 @@ crocus_compile_tes(struct crocus_context *ice,
                         false, NULL);
       nir_lower_io_vars_to_temporaries(nir, impl, nir_var_shader_out);
       nir_lower_global_vars_to_local(nir);
-      nir_lower_vars_to_ssa(nir);
+      nir_opt_vars_to_ssa(nir);
       nir_shader_gather_info(nir, impl);
    }
 
@@ -1686,7 +1686,7 @@ crocus_compile_gs(struct crocus_context *ice,
                         NULL);
       nir_lower_io_vars_to_temporaries(nir, impl, nir_var_shader_out);
       nir_lower_global_vars_to_local(nir);
-      nir_lower_vars_to_ssa(nir);
+      nir_opt_vars_to_ssa(nir);
       nir_shader_gather_info(nir, impl);
    }
 

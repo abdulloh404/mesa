@@ -301,7 +301,7 @@ ir3_optimize_loop(struct ir3_compiler *compiler,
    do {
       progress = false;
 
-      OPT(s, nir_lower_vars_to_ssa);
+      OPT(s, nir_opt_vars_to_ssa);
       progress |= OPT(s, nir_lower_alu_to_scalar, NULL, NULL);
       progress |= OPT(s, nir_lower_phis_to_scalar, NULL, NULL);
 

@@ -1490,7 +1490,7 @@ vc4_optimize_nir(struct nir_shader *s)
         do {
                 progress = false;
 
-                NIR_PASS(_, s, nir_lower_vars_to_ssa);
+                NIR_PASS(_, s, nir_opt_vars_to_ssa);
                 NIR_PASS(progress, s, nir_lower_alu_to_scalar, NULL, NULL);
                 NIR_PASS(progress, s, nir_lower_phis_to_scalar, NULL, NULL);
                 NIR_PASS(progress, s, nir_opt_copy_prop);

@@ -167,7 +167,7 @@ lvp_lower_exec_graph(struct lvp_pipeline *pipeline, nir_shader *nir)
 
    /* Cleanup passes */
    NIR_PASS(_, nir, nir_lower_global_vars_to_local);
-   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+   NIR_PASS(_, nir, nir_opt_vars_to_ssa);
    NIR_PASS(_, nir, nir_opt_constant_folding);
    NIR_PASS(_, nir, nir_opt_dce);
 

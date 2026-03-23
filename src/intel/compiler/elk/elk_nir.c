@@ -661,7 +661,7 @@ elk_nir_optimize(nir_shader *nir, bool is_scalar,
       OPT(nir_opt_deref);
       if (OPT(nir_opt_memcpy))
          OPT(nir_split_var_copies);
-      OPT(nir_lower_vars_to_ssa);
+      OPT(nir_opt_vars_to_ssa);
       if (!nir->info.var_copies_lowered) {
          /* Only run this pass if nir_lower_var_copies was not called
           * yet. That would lower away any copy_deref instructions and we

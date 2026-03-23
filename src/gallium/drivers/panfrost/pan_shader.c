@@ -510,7 +510,7 @@ panfrost_create_shader_state(struct pipe_context *pctx,
                0);
 
       /* Lower and remove dead derefs and variables to clean up the IR. */
-      NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(_, nir, nir_opt_vars_to_ssa);
       NIR_PASS(_, nir, nir_opt_dce);
       NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_function_temp, NULL);
 
