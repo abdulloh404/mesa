@@ -233,7 +233,10 @@ struct brw_base_prog_key {
 
    enum brw_divergent_atomics_flags divergent_atomics_flags:2;
 
-   uint32_t padding:24;
+   /* Force TGM stores to bypass L1. */
+   bool force_l1uc_for_tgm_stores:1;
+
+   uint32_t padding:23;
 };
 
 /**

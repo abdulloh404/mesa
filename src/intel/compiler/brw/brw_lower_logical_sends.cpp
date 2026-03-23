@@ -1169,7 +1169,9 @@ lsc_addr_size_for_type(enum brw_reg_type type)
 }
 
 static void
-lower_lsc_memory_logical_send(const brw_builder &bld, brw_mem_inst *mem)
+lower_lsc_memory_logical_send(const brw_builder &bld,
+                              const brw_base_prog_key *key,
+                              brw_mem_inst *mem)
 {
    const intel_device_info *devinfo = bld.shader->devinfo;
    assert(devinfo->has_lsc);
@@ -1330,6 +1332,10 @@ lower_lsc_memory_logical_send(const brw_builder &bld, brw_mem_inst *mem)
          cache_mode = (unsigned) LSC_CACHE(devinfo, LOAD, L1UC_L3C);
       }
    }
+
+   if (send->sfid == BRW_SFID_TGM && lsc_opcode_is_store(op) &&
+       key->force_l1uc_for_tgm_stores)
+      cache_mode = LSC_CACHE(devinfo, STORE, L1UC_L3WB);
 
    send->desc = lsc_msg_desc(devinfo, op, binding_type, addr_size, data_size,
                              lsc_opcode_has_cmask(op) ?
@@ -2295,7 +2301,7 @@ brw_lower_logical_sends(brw_shader &s)
          brw_mem_inst *mem = inst->as_mem();
          if (devinfo->ver >= 20 ||
              (devinfo->has_lsc && mem->mode != MEMORY_MODE_TYPED))
-            lower_lsc_memory_logical_send(ibld, mem);
+            lower_lsc_memory_logical_send(ibld, s.key, mem);
          else
             lower_hdc_memory_logical_send(ibld, mem);
          break;
