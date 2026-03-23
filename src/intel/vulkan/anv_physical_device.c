@@ -2844,7 +2844,27 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
 
    device->always_flush_cache = INTEL_DEBUG(DEBUG_STALL) ||
       driQueryOptionb(&instance->dri_options, "always_flush_cache");
+
    device->tgm_store_policy = ANV_TGM_STORE_POLICY_DO_NOTHING;
+   if (device->info.ver >= 20) {
+      const char *xe2_tgm_store_policy_str =
+         driQueryOptionstr(&instance->dri_options, "anv_xe2_tgm_store_policy");
+      if (strcmp(xe2_tgm_store_policy_str, "nothing") == 0)
+         device->tgm_store_policy = ANV_TGM_STORE_POLICY_DO_NOTHING;
+      else if (strcmp(xe2_tgm_store_policy_str, "post_shader_flush_all") == 0)
+         device->tgm_store_policy = ANV_TGM_STORE_POLICY_POST_SHADER_FLUSH_ALL;
+      else if (strcmp(xe2_tgm_store_policy_str, "post_shader_flush_compute") == 0)
+         device->tgm_store_policy = ANV_TGM_STORE_POLICY_POST_SHADER_FLUSH_COMPUTE;
+      else if (strcmp(xe2_tgm_store_policy_str, "post_shader_flush_graphics") == 0)
+         device->tgm_store_policy = ANV_TGM_STORE_POLICY_POST_SHADER_FLUSH_GRAPHICS;
+      else if (strcmp(xe2_tgm_store_policy_str, "store_l1uc") == 0)
+         device->tgm_store_policy = ANV_TGM_STORE_POLICY_STORE_L1UC;
+      else if (strcmp(xe2_tgm_store_policy_str, "storage_wt") == 0)
+         device->tgm_store_policy = ANV_TGM_STORE_POLICY_STORAGE_WT;
+      else
+         mesa_loge("unrecognized option for xe2_tgm_store_policy: %s",
+                   xe2_tgm_store_policy_str);
+   }
 
    device->compiler = brw_compiler_create(NULL, &device->info);
    if (device->compiler == NULL) {
