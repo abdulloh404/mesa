@@ -238,16 +238,18 @@ tu_lrz_init_state(struct tu_cmd_buffer *cmd,
    cmd->state.lrz.image_view = view;
    cmd->state.lrz.store = att->store;
 
-   /* Reusing previous state doesn't work with FDM offset because the LRZ
-    * image is offsetted.
-    */
-   if ((view->image->vk.create_flags &
-        VK_IMAGE_CREATE_FRAGMENT_DENSITY_MAP_OFFSET_BIT_EXT) &&
-       !clears_depth)
-      return;
+   if (!cmd->state.resuming) {
+      /* Reusing previous state doesn't work with FDM offset because the LRZ
+       * image is offsetted.
+       */
+      if ((view->image->vk.create_flags &
+           VK_IMAGE_CREATE_FRAGMENT_DENSITY_MAP_OFFSET_BIT_EXT) &&
+          !clears_depth)
+         return;
 
-   if (!clears_depth && !att->load)
-      return;
+      if (!clears_depth && !att->load)
+         return;
+   }
 
    cmd->state.lrz.valid = true;
    cmd->state.lrz.valid_at_start = true;
