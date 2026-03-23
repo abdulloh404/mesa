@@ -99,12 +99,6 @@ static void si_dump_debug_registers(struct si_context *sctx, FILE *f)
    fprintf(f, "Memory-mapped registers:\n");
    si_dump_mmapped_reg(sctx, f, R_008010_GRBM_STATUS);
 
-   /* No other registers can be read on radeon. */
-   if (!sctx->screen->info.is_amdgpu) {
-      fprintf(f, "\n");
-      return;
-   }
-
    si_dump_mmapped_reg(sctx, f, R_008008_GRBM_STATUS2);
    si_dump_mmapped_reg(sctx, f, R_008014_GRBM_STATUS_SE0);
    si_dump_mmapped_reg(sctx, f, R_008018_GRBM_STATUS_SE1);

@@ -118,16 +118,8 @@ static int si_dec_flush(struct si_video_dec *vid, unsigned flags, struct pipe_fe
 static uint64_t si_dec_buf_address(struct si_video_dec *vid, struct si_resource *buf,
                                    unsigned usage, enum radeon_bo_domain domains)
 {
-   struct si_screen *sscreen = (struct si_screen *)vid->screen;
-
-   if (sscreen->info.is_amdgpu) {
-      vid->ws->cs_add_buffer(&vid->cs, buf->buf, usage | RADEON_USAGE_SYNCHRONIZED, 0);
-      return buf->gpu_address;
-   }
-
-   uint64_t reloc_idx =
-      vid->ws->cs_add_buffer(&vid->cs, buf->buf, usage | RADEON_USAGE_SYNCHRONIZED, domains);
-   return vid->ws->buffer_get_reloc_offset(buf->buf) | (reloc_idx * 4) << 32;
+   vid->ws->cs_add_buffer(&vid->cs, buf->buf, usage | RADEON_USAGE_SYNCHRONIZED, 0);
+   return buf->gpu_address;
 }
 
 static void si_dec_fill_surface(struct si_video_dec *vid, struct pipe_resource *res,
@@ -147,13 +139,7 @@ static void si_dec_fill_surface(struct si_video_dec *vid, struct pipe_resource *
          surf->planes[i].va += tex->surface.u.gfx9.surf_offset;
       } else {
          uint64_t offset = (uint64_t)tex->surface.u.legacy.level[0].offset_256B * 256;
-         if (sscreen->info.is_amdgpu) {
-            surf->planes[i].va += offset;
-         } else {
-            assert(i != 0 || offset == 0);
-            if (i != 0)
-               surf->planes[i].va = offset;
-         }
+         surf->planes[i].va += offset;
       }
       surf->planes[i].surf = &tex->surface;
       tex = (struct si_texture *)tex->buffer.b.b.next;

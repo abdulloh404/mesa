@@ -75,12 +75,7 @@ static void si_query_memory_info(struct pipe_screen *screen, struct pipe_memory_
       gtt_usage <= info->total_staging_memory ? info->total_staging_memory - gtt_usage : 0;
 
    info->device_memory_evicted = ws->query_value(ws, RADEON_NUM_BYTES_MOVED) / 1024;
-
-   if (sscreen->info.is_amdgpu)
-      info->nr_device_memory_evictions = ws->query_value(ws, RADEON_NUM_EVICTIONS);
-   else
-      /* Just return the number of evicted 64KB pages. */
-      info->nr_device_memory_evictions = info->device_memory_evicted / 64;
+   info->nr_device_memory_evictions = ws->query_value(ws, RADEON_NUM_EVICTIONS);
 }
 
 void si_init_renderer_string(struct si_screen *sscreen)
@@ -154,8 +149,9 @@ void si_init_screen_caps(struct si_screen *sscreen)
 
    caps->uma = !sscreen->info.has_dedicated_vram;
 
-   caps->context_priority_mask = sscreen->info.is_amdgpu ?
-      PIPE_CONTEXT_PRIORITY_LOW | PIPE_CONTEXT_PRIORITY_MEDIUM | PIPE_CONTEXT_PRIORITY_HIGH | PIPE_CONTEXT_PRIORITY_REALTIME: 0;
+   caps->context_priority_mask =
+      PIPE_CONTEXT_PRIORITY_LOW | PIPE_CONTEXT_PRIORITY_MEDIUM | PIPE_CONTEXT_PRIORITY_HIGH |
+      PIPE_CONTEXT_PRIORITY_REALTIME;
 
    caps->fence_signal = sscreen->info.has_syncobj;
 

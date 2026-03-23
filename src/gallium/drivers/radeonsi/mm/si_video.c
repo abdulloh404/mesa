@@ -257,4 +257,3 @@ struct pipe_video_codec *si_video_codec_create(struct pipe_context *context,
 
    return si_create_video_decoder(context, templ);
 }
-

@@ -28,7 +28,6 @@ struct ac_uvd_decoder {
 
    enum radeon_family family;
    enum amd_gfx_level gfx_level;
-   bool is_amdgpu;
    uint32_t stream_type;
    uint32_t stream_handle;
    uint32_t dpb_alignment;
@@ -610,10 +609,7 @@ uvd_build_decode_cmd(struct ac_video_dec *decoder, struct ac_video_dec_decode_cm
       dt_pitch = surf_y->u.legacy.level[0].nblk_x * surf_y->blk_w;
       dt_uv_pitch = surf_uv ? surf_uv->u.legacy.level[0].nblk_x * surf_uv->blk_w : 0;
       msg->body.decode.dt_luma_top_offset = 0;
-      if (dec->is_amdgpu)
-         msg->body.decode.dt_chroma_top_offset = cmd->decode_surface.planes[1].va - cmd->decode_surface.planes[0].va;
-      else
-         msg->body.decode.dt_chroma_top_offset = cmd->decode_surface.planes[1].va;
+      msg->body.decode.dt_chroma_top_offset = cmd->decode_surface.planes[1].va - cmd->decode_surface.planes[0].va;
 
       uvd_msg_apply_tiling_gfx6(msg, dec, surf_y, surf_uv);
    }
@@ -722,7 +718,7 @@ ac_uvd_dec_dpb_size(const struct radeon_info *info, struct ac_video_dec_session_
    switch (param->codec) {
    case AC_VIDEO_CODEC_AVC:
       /* Old kernel requires max size allocation */
-      if (!info->is_amdgpu || info->drm_minor < 65)
+      if (info->drm_minor < 65)
          max_references = 17;
       dpb_size = image_size * max_references;
       if (info->family < CHIP_POLARIS10) {
@@ -775,7 +771,6 @@ ac_uvd_create_video_decoder(const struct radeon_info *info, struct ac_video_dec_
 
    dec->family = info->family;
    dec->gfx_level = info->gfx_level;
-   dec->is_amdgpu = info->is_amdgpu;
    dec->stream_handle = get_stream_handle();
 
    if (dec->family >= CHIP_VEGA10) {

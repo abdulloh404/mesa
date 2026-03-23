@@ -1054,8 +1054,7 @@ struct pipe_video_codec *si_vce_create_encoder(struct pipe_context *context,
    if (!enc)
       return NULL;
 
-   if (sscreen->info.is_amdgpu)
-      enc->use_vm = true;
+   enc->use_vm = true;
 
    if (sscreen->info.family >= CHIP_TONGA && sscreen->info.family != CHIP_STONEY &&
        sscreen->info.family != CHIP_POLARIS11 && sscreen->info.family != CHIP_POLARIS12 &&
