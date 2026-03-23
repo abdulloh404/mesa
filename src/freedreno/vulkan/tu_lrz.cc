@@ -229,6 +229,7 @@ tu_lrz_init_state(struct tu_cmd_buffer *cmd,
    if (!has_gpu_tracking && (!clears_depth || cmd->state.resuming))
       return;
 
+   cmd->state.lrz.gpu_dir_tracking = has_gpu_tracking;
    /* We need to always have an LRZ view just to disable it if there is a
     * depth attachment, there are any secondaries, and GPU tracking is
     * enabled, in order not to rely on loadOp state which doesn't exist with
@@ -264,7 +265,6 @@ tu_lrz_init_state(struct tu_cmd_buffer *cmd,
    cmd->state.lrz.fast_clear =
       view->image->lrz_layout.lrz_fc_size > 0 && !TU_DEBUG(NOLRZFC);
 
-   cmd->state.lrz.gpu_dir_tracking = has_gpu_tracking;
    cmd->state.lrz.reuse_previous_state = !clears_depth;
 }
 
