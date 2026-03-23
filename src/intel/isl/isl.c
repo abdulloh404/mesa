@@ -2335,6 +2335,54 @@ isl_choose_miptail_start_level(const struct isl_device *dev,
    return info->levels;
 }
 
+static void
+align_layer_to_64kb(const struct isl_device *dev,
+                    const struct isl_surf_init_info *restrict info,
+                    const struct isl_tile_info *tile_info,
+                    uint32_t *out_row_pitch_B,
+                    uint32_t *out_array_pitch_el_rows)
+{
+   /* Assert the assumptions we make about the surface layout. */
+   assert(dev->info->verx10 == 125);
+   assert(tile_info->tiling == ISL_TILING_4);
+   assert(info->levels == 1 && info->row_pitch_B == 0);
+
+   uint32_t valign;
+   if (info->array_len > 1) {
+      /* Use the value from isl_gfx125_choose_image_alignment_el(). */
+      valign = 4;
+   } else {
+      assert(info->usage & ISL_SURF_USAGE_2D_3D_COMPATIBLE_BIT);
+      /* Use the value from isl_calc_array_pitch_el_rows_gfx4_2d(). */
+      valign = 32;
+   }
+
+   const struct isl_format_layout *fmtl = isl_format_get_layout(info->format);
+   uint32_t min_row_pitch_B = align(fmtl->bpb / 8 * info->width, 128);
+   uint32_t max_row_pitch_B = align(min_row_pitch_B, 64 * 1024 / valign);
+   uint32_t min_array_pitch = align(info->height, valign);
+   uint32_t max_array_pitch = align(info->height, 64 * 1024 / 128);
+
+   const uint32_t slices = MAX2(info->array_len, info->depth);
+   uint64_t surf_size = UINT64_MAX;
+
+   /* Check potential row pitches from largest to smallest in order to
+    * minimize the row pitch. This should result in better usage of the page
+    * tables and compression blocks.
+    */
+   for (uint32_t rp = max_row_pitch_B; rp >= min_row_pitch_B; rp -= 128)
+      for (uint32_t qp = max_array_pitch; qp >= min_array_pitch; qp -= valign)
+         if (util_is_aligned(rp * qp, 64 * 1024) &&
+             rp * align(qp * slices, 32) <= surf_size) {
+            surf_size = rp * align(qp * slices, 32);
+            if (out_row_pitch_B)
+              *out_row_pitch_B = rp;
+            if (out_array_pitch_el_rows)
+              *out_array_pitch_el_rows = qp;
+         }
+}
+
+
 /**
  * Calculate the pitch between physical array slices, in units of rows of
  * surface elements.
@@ -2461,6 +2509,24 @@ isl_calc_array_pitch_el_rows_gfx4_2d(
        * array pitch to 8 in order to increase the number of aligned LODs.
        */
       pitch_el_rows = isl_align(pitch_el_rows, 8);
+   }
+
+   if (intel_needs_workaround(dev->info, 22015614752) &&
+       (info->usage & ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT) &&
+       _isl_surf_info_supports_ccs(dev, info->format, info->usage) &&
+       info->levels == 1 && tile_info->tiling == ISL_TILING_4 &&
+       info->row_pitch_B == 0 && (info->array_len > 1 ||
+        (info->usage & ISL_SURF_USAGE_2D_3D_COMPATIBLE_BIT))) {
+      /* There are issues with multiple engines accessing the same CCS
+       * cacheline in parallel. If we're here, Tile4 is use, and there's a
+       * chance the resulting surface can satisfy the conditions in
+       * isl_surf_images_64K_aligned(). Align the array pitch to maintain the
+       * necessary alignment between layers.
+       */
+      uint32_t aligned_qpitch;
+      align_layer_to_64kb(dev, info, tile_info, NULL, &aligned_qpitch);
+      assert(aligned_qpitch >= pitch_el_rows);
+      pitch_el_rows = aligned_qpitch;
    }
 
    return pitch_el_rows;
@@ -2951,6 +3017,26 @@ isl_calc_tiled_min_row_pitch(const struct isl_device *dev,
    const uint32_t total_w_tl =
       isl_align_div(phys_total_el->w * tile_el_scale,
                     tile_info->logical_extent_el.width);
+
+   if (intel_needs_workaround(dev->info, 22015614752) &&
+       (surf_info->usage & ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT) &&
+       _isl_surf_info_supports_ccs(dev, surf_info->format,
+                                   surf_info->usage) &&
+       surf_info->levels == 1 && tile_info->tiling == ISL_TILING_4 &&
+       surf_info->row_pitch_B == 0 && (surf_info->array_len > 1 ||
+        (surf_info->usage & ISL_SURF_USAGE_2D_3D_COMPATIBLE_BIT))) {
+      /* There are issues with multiple engines accessing the same CCS
+       * cacheline in parallel. If we're here, Tile4 is use, and there's a
+       * chance the resulting surface can satisfy the conditions in
+       * isl_surf_images_64K_aligned(). Align the row pitch to maintain the
+       * necessary alignment between layers.
+       */
+      uint32_t pitch_B;
+      align_layer_to_64kb(dev, surf_info, tile_info, &pitch_B, NULL);
+      assert(util_is_aligned(pitch_B, alignment_B));
+      assert(tile_el_scale == 1);
+      return pitch_B;
+   }
 
    /* In some cases the alignment of the pitch might be > to the tile size
     * (for example Gfx12 CCS requires 512B alignment while the tile's width
