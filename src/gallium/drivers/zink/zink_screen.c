@@ -718,12 +718,14 @@ zink_init_compute_caps(struct zink_screen *screen)
    } else {
       caps->subgroup_sizes = screen->info.props11.subgroupSize;
    }
-
    caps->max_mem_alloc_size = screen->clamp_video_mem;
    caps->max_global_size = screen->total_video_mem;
    /* no way in vulkan to retrieve this information. */
    caps->max_compute_units = 1;
    caps->max_subgroups = screen->info.props13.maxComputeWorkgroupSubgroups;
+   if (!caps->max_subgroups && screen->info.subgroup.subgroupSize)
+      caps->max_subgroups = screen->info.props.limits.maxComputeWorkGroupInvocations /
+                            screen->info.subgroup.subgroupSize;
 }
 
 static void
