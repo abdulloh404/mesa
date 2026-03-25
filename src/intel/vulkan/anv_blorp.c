@@ -565,6 +565,41 @@ is_image_emulated(const struct anv_image *image)
    return image->emu_plane_format != VK_FORMAT_UNDEFINED;
 }
 
+/* Wa_22015614752 requires that we prevent multiple engines from
+ * simultaneously writing to the same CCS cacheline (64K main surface page).
+ * Map commands to a single engine (RCS) when the problematic scenario may
+ * occur.
+ */
+static bool
+image_needs_rcs_for_wa_22015614752(const struct anv_image *image)
+{
+   /* We avoid writing to depth/stencil on non-RCS queues when they're
+    * compressed (see anv_blorp_execute_on_companion()). Assume such images
+    * are uncompressed.
+    */
+   if (!(image->vk.aspects & VK_IMAGE_ASPECT_COLOR_BIT))
+      return false;
+
+   /* Uncompressed images don't need the RCS. */
+   uint32_t p = anv_image_aspect_to_plane(image, VK_IMAGE_ASPECT_COLOR_BIT);
+   const struct anv_image_plane *plane = &image->planes[p];
+   if (plane->aux_usage == ISL_AUX_USAGE_NONE)
+      return false;
+
+   /* Images with subresources which won't be accessed by multiple engines
+    * within the same 64KB page don't need the RCS. The size of this image
+    * needn't be checked for alignment because all compressed images are 64KB
+    * aligned (see anv_image_init()).
+    */
+   enum anv_image_memory_binding binding = ANV_IMAGE_MEMORY_BINDING_MAIN + p;
+   uint64_t address64 = image->bindings[binding].address64;
+   if (image->vk.sharing_mode == VK_SHARING_MODE_EXCLUSIVE &&
+       isl_surf_images_64K_aligned(&plane->primary_surface.isl, address64))
+      return false;
+
+   return true;
+}
+
 static bool
 is_image_hiz_compressed(const struct anv_image *image)
 {
@@ -681,6 +716,11 @@ anv_blorp_execute_on_companion(struct anv_cmd_buffer *cmd_buffer,
 
    /* Blitter & compute engine cannot generate HiZ data */
    if (dst_image && is_image_hiz_compressed(dst_image))
+      return true;
+
+   /* Wa_22015614752 only applies to writes. */
+   if (intel_needs_workaround(devinfo, 22015614752) &&
+       dst_image && image_needs_rcs_for_wa_22015614752(dst_image))
       return true;
 
    return false;
