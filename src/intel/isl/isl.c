@@ -3471,6 +3471,51 @@ isl_surf_init_s_with_tiling(const struct isl_device *dev,
 }
 
 bool
+isl_surf_images_64K_aligned(const struct isl_surf *surf, uint64_t address)
+{
+   struct isl_tile_info tile_info;
+   isl_surf_get_tile_info(surf, &tile_info);
+   if (tile_info.swiz_count == 16) {
+
+      /* Depth slices are interleaved less than 64K apart. This tiling doesn't
+       * support this flag any ways.
+       */
+      assert(!(surf->usage & ISL_SURF_USAGE_2D_3D_COMPATIBLE_BIT));
+
+      /* Reject miptails. */
+      if (surf->miptail_start_level < surf->levels)
+         return false;
+   } else {
+      /* Reject mipmaps. */
+      if (surf->levels > 1)
+         return false;
+
+      /* Reject layered with unaligned QPitch. */
+      if (surf->logical_level0_px.array_len > 1 &&
+          isl_surf_get_array_pitch(surf) % (64 * 1024))
+         return false;
+
+      /* Reject volumetric with unaligned QPitch if each slice is accessed
+       * independently (as indicated by 2d-3d-compat usage).
+       */
+      if (surf->logical_level0_px.depth > 1 &&
+          (surf->usage & ISL_SURF_USAGE_2D_3D_COMPATIBLE_BIT) &&
+          isl_surf_get_array_pitch(surf) % (64 * 1024))
+         return false;
+
+      /* Reject unaligned base address. */
+      if (surf->alignment_B % (64 * 1024)) {
+         if (address == 0)
+            return false;
+         if (address % (64 * 1024))
+            return false;
+      }
+   }
+
+   return true;
+}
+
+bool
 isl_surf_init_s(const struct isl_device *dev,
                 struct isl_surf *surf,
                 const struct isl_surf_init_info *restrict info)
@@ -4055,15 +4100,8 @@ isl_surf_supports_ccs(const struct isl_device *dev,
     */
    if (intel_needs_workaround(dev->info, 22015614752) &&
        (surf->usage & ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT) &&
-       (surf->levels > 1 ||
-        surf->logical_level0_px.depth > 1 ||
-        surf->logical_level0_px.array_len > 1)) {
-      assert(surf->miptail_start_level >= surf->levels);
-      if (surf->tiling != ISL_TILING_64) {
-         assert(surf->tiling == ISL_TILING_4);
-         return false;
-      }
-   }
+       !isl_surf_images_64K_aligned(surf, 0))
+      return false;
 
    if (ISL_GFX_VER(dev) == 12) {
       /* Multi-sampled stencil cannot have CCS */
