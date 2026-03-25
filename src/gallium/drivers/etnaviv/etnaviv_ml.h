@@ -48,7 +48,6 @@ enum etna_ml_tensor_layout {
 };
 
 struct etna_ml_tensor {
-   struct pipe_resource *resource;
    unsigned offset;
    unsigned size;
    enum etna_ml_tensor_layout exp_layout; /* expected */
@@ -63,6 +62,9 @@ struct etna_ml_subgraph {
 
    /* Indexed by tensor index */
    struct util_dynarray tensors; /* Contains struct etna_ml_tensor */
+
+   struct pipe_resource *io_rsrc;
+   unsigned io_used;
 };
 
 struct etna_vip_instruction {
@@ -149,7 +151,6 @@ struct etna_operation {
 unsigned etna_ml_allocate_tensor(struct etna_ml_subgraph *subgraph);
 void etna_ml_create_tensor(struct etna_ml_subgraph *subgraph, unsigned idx, unsigned size);
 struct etna_ml_tensor *etna_ml_get_tensor(struct etna_ml_subgraph *subgraph, unsigned idx);
-struct pipe_resource *etna_ml_get_resource(struct etna_ml_subgraph *subgraph, unsigned idx);
 unsigned etna_ml_get_offset(struct etna_ml_subgraph *subgraph, unsigned idx);
 unsigned etna_ml_get_size(struct etna_ml_subgraph *subgraph, unsigned idx);
 

@@ -265,11 +265,11 @@ create_transpose_config(struct etna_ml_subgraph *subgraph, const struct etna_ope
    map->in_tile_y_size = operation->input_height;
    map->in_tile_y_inc = operation->input_height;
 
-   struct pipe_resource *input = etna_ml_get_resource(subgraph, operation->input_tensors[0]);
+   struct pipe_resource *input = subgraph->io_rsrc;
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
    map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(input)->bo) + offset;
 
-   struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
+   struct pipe_resource *output = subgraph->io_rsrc;
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
    map->out_image_base_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
 
@@ -315,11 +315,11 @@ create_detranspose_config(struct etna_ml_subgraph *subgraph, const struct etna_o
    map->in_tile_y_size = 0x1;
    map->in_tile_y_inc = 0x1;
 
-   struct pipe_resource *input = etna_ml_get_resource(subgraph, operation->input_tensors[0]);
+   struct pipe_resource *input = subgraph->io_rsrc;
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
    map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(input)->bo) + offset;
 
-   struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
+   struct pipe_resource *output = subgraph->io_rsrc;
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
    map->out_image_base_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
 
@@ -467,11 +467,11 @@ create_reshuffle_config(struct etna_ml_subgraph *subgraph, const struct etna_ope
    map->in_tile_y_size = out_dims[1] * 2;
    map->in_tile_y_inc = out_dims[1] * 2;
 
-   struct pipe_resource *input = etna_ml_get_resource(subgraph, operation->input_tensors[0]);
+   struct pipe_resource *input = subgraph->io_rsrc;
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
    map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(input)->bo) + offset;
 
-   struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
+   struct pipe_resource *output = subgraph->io_rsrc;
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
    map->out_image_base_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
 
@@ -644,9 +644,9 @@ create_pad_config(struct etna_ml_subgraph *subgraph, const struct etna_operation
    map->in_tile_y_inc = out_dims[1];
 
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
-   map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(input->resource)->bo) + offset;
+   map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(subgraph->io_rsrc)->bo) + offset;
 
-   struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
+   struct pipe_resource *output = subgraph->io_rsrc;
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
    map->out_image_base_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
 
@@ -799,11 +799,11 @@ create_pwl_lut_config(struct etna_ml_subgraph *subgraph, const struct etna_opera
    map->alu_load_pwl_lut_address = etna_bo_gpu_va(pwl_lut);
    map->alu_pwl_sign_support = 0x1;
 
-   struct pipe_resource *input = etna_ml_get_resource(subgraph, operation->input_tensors[0]);
+   struct pipe_resource *input = subgraph->io_rsrc;
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
    map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(input)->bo) + offset;
 
-   struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
+   struct pipe_resource *output = subgraph->io_rsrc;
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
    map->out_image_base_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
 
@@ -1323,11 +1323,11 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
                              const struct etna_operation *operation,
                              struct etna_vip_instruction *instruction)
 {
-   struct pipe_resource *input = etna_ml_get_resource(subgraph, operation->input_tensors[0]);
+   struct pipe_resource *input = subgraph->io_rsrc;
    assert(input);
    pipe_resource_reference(&instruction->input, input);
 
-   struct pipe_resource *output = etna_ml_get_resource(subgraph, operation->output_tensors[0]);
+   struct pipe_resource *output = subgraph->io_rsrc;
    assert(output);
    pipe_resource_reference(&instruction->output, output);
 
