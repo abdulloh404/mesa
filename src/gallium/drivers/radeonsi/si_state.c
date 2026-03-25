@@ -2636,6 +2636,7 @@ static void si_set_framebuffer_state(struct pipe_context *ctx,
       if (cb->color_is_int10)
          sctx->framebuffer.color_is_int10 |= 1 << i;
 
+      /* GFX13+ has FMASK, but doesn't need any decompression. */
       if (sctx->gfx_level < GFX11 && tex->surface.fmask_offset)
          sctx->framebuffer.compressed_cb_mask |= 1 << i;
       else
@@ -3858,7 +3859,7 @@ static void gfx10_make_texture_descriptor(
    ac_build_texture_descriptor(&screen->info, &tex_state, &state[0]);
 
    /* Initialize the sampler view for FMASK. */
-   if (tex->surface.fmask_offset) {
+   if (tex->surface.fmask_offset && fmask_state) {
       const struct ac_fmask_state ac_state = {
          .surf = &tex->surface,
          .va = tex->buffer.gpu_address,
@@ -3993,7 +3994,7 @@ void si_make_texture_descriptor(struct si_screen *screen, struct si_texture *tex
    ac_build_texture_descriptor(&screen->info, &tex_state, &state[0]);
 
    /* Initialize the sampler view for FMASK. */
-   if (tex->surface.fmask_offset) {
+   if (tex->surface.fmask_offset && fmask_state) {
       const struct ac_fmask_state ac_state = {
          .surf = &tex->surface,
          .va = tex->buffer.gpu_address,
@@ -4917,6 +4918,7 @@ void si_init_state_functions(struct si_context *sctx)
 
    sctx->custom_dsa_flush = si_create_db_flush_dsa(sctx);
 
+   /* Note: GFX13+ has FMASK, but doesn't need any decompression. */
    if (sctx->gfx_level < GFX11) {
       sctx->custom_blend_fmask_decompress = si_create_blend_custom(sctx, V_028808_CB_FMASK_DECOMPRESS);
       sctx->custom_blend_eliminate_fastclear =

@@ -359,6 +359,7 @@ static bool color_needs_decompression(struct si_texture *tex)
 {
    struct si_screen *sscreen = si_screen(tex->buffer.b.b.screen);
 
+   /* FMASK decompression is not needed on GFX13+. */
    if (sscreen->info.gfx_level >= GFX11 || tex->is_depth)
       return false;
 

@@ -709,7 +709,8 @@ bool si_compute_blit(struct si_context *sctx, const struct pipe_blit_info *info,
     * AMD_DEBUG=nofmask fixes them. EQAA image stores are also unimplemented.
     * MSAA image stores work fine on Gfx11 (it has neither FMASK nor EQAA).
     */
-   if (sctx->screen->info.compiler_info.has_fmask && !(sctx->screen->debug_flags & DBG(NO_FMASK)) && dst_samples > 1)
+   if (sctx->screen->info.compiler_info.has_fmask &&
+       !(sctx->screen->debug_flags & DBG(NO_FMASK)) && dst_samples > 1)
       return false;
 
    if (sctx->is_gfx_queue && sctx->screen->debug_flags & DBG(FORCE_GFX_BLIT) &&
