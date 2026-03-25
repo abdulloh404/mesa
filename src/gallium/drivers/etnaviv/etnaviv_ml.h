@@ -11,6 +11,22 @@
 #include "util/macros.h"
 #include "etnaviv_context.h"
 
+enum etna_ml_reloc_type {
+   ETNA_ML_RELOC_INPUT,
+   ETNA_ML_RELOC_OUTPUT,
+   ETNA_ML_RELOC_COEFFICIENTS,
+   ETNA_ML_RELOC_PWL_LUT,
+};
+
+struct etna_ml_relocation {
+   uint16_t config_idx;
+   uint16_t word_offset;
+   uint8_t type;       /* enum etna_ml_reloc_type */
+   uint8_t shift;
+   uint8_t mask_bits;
+   uint32_t addend;
+};
+
 #define MAX_CONFIG_BOS 4
 
 struct etna_ml_device {
@@ -71,15 +87,23 @@ struct etna_vip_instruction {
    enum etna_job_type type;
    enum etna_ml_tp_type tp_type;
 
+   /* Heap buffers populated during compilation */
+   uint8_t *config_data[MAX_CONFIG_BOS];
+   uint32_t config_sizes[MAX_CONFIG_BOS];
+   uint8_t *coefficients_data;
+   uint32_t coefficients_size;
+   uint8_t *pwl_lut_data;
+   uint32_t pwl_lut_size;
+
+   unsigned input_offset;
+   unsigned output_offset;
+
+   struct util_dynarray relocations; /* struct etna_ml_relocation */
+
+   /* BOs populated by prepare_submission(), NULL until then */
    struct etna_bo *configs[MAX_CONFIG_BOS];
    struct etna_bo *coefficients;
    struct etna_bo *pwl_lut;
-   struct pipe_resource *input;
-   unsigned input_offset;
-   struct pipe_resource *output;
-   unsigned output_offset;
-
-   struct etna_bo *kernel;
 };
 
 #define MAX_TENSORS 10
@@ -155,8 +179,6 @@ unsigned etna_ml_get_offset(struct etna_ml_subgraph *subgraph, unsigned idx);
 unsigned etna_ml_get_size(struct etna_ml_subgraph *subgraph, unsigned idx);
 
 struct etna_bo *etna_ml_create_bo(struct etna_screen *screen, size_t size);
-
-struct pipe_resource *etna_ml_create_resource(struct pipe_screen *pscreen, size_t size);
 
 struct etna_core_npu_info *etna_ml_get_core_info(struct etna_screen *screen);
 

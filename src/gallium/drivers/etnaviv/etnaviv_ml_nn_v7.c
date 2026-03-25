@@ -510,8 +510,8 @@ calculate_zrl_bits(struct etna_ml_subgraph *subgraph, const struct etna_operatio
    return best_zrl_bits;
 }
 
-struct etna_bo *
-etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size)
+void *
+etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size, unsigned *out_size)
 {
    struct etna_screen *screen = subgraph->screen;
    unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
@@ -526,11 +526,9 @@ etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_op
    bo_size = calculate_weight_bo_size(subgraph, operation);
    zrl_bits = calculate_zrl_bits(subgraph, operation);
 
-   struct etna_bo *compressed = etna_ml_create_bo(screen, bo_size);
+   uint8_t *compressed = calloc(1, bo_size);
 
-   etna_bo_cpu_prep(compressed, DRM_ETNA_PREP_WRITE);
-
-   uint32_t *map = etna_bo_map(compressed);
+   uint32_t *map = (uint32_t *)compressed;
 
    uint32_t *header = map;
    map += header_size / 4;
@@ -553,9 +551,8 @@ etna_ml_create_coeffs_v7(struct etna_ml_subgraph *subgraph, const struct etna_op
       map += actual_size / 4;
    }
 
-   etna_bo_cpu_fini(compressed);
-
    *cache_size = max_core_size * cores_used;
+   *out_size = bo_size;
 
    return compressed;
 }

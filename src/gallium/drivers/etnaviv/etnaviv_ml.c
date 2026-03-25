@@ -103,16 +103,6 @@ etna_ml_create_bo(struct etna_screen *screen, size_t size)
    return bo;
 }
 
-struct pipe_resource *
-etna_ml_create_resource(struct pipe_screen *pscreen, size_t size)
-{
-   struct pipe_resource *res = pipe_buffer_create(pscreen, 0, PIPE_USAGE_DEFAULT, size);
-   void *ptr = etna_bo_map(etna_buffer_resource(res)->bo);
-   memset(ptr, 0, pipe_buffer_size(res));
-
-   return res;
-}
-
 struct etna_core_npu_info *
 etna_ml_get_core_info(struct etna_screen *screen)
 {
@@ -733,10 +723,6 @@ etna_ml_subgraph_create(struct pipe_ml_device *pdevice,
 
    lower_operations(subgraph, poperations, count, &operations);
 
-   /* Create the single arena resource for all tensors */
-   if (subgraph->io_used > 0)
-      subgraph->io_rsrc = etna_ml_create_resource(&subgraph->screen->base, subgraph->io_used);
-
    list_for_each_entry(struct etna_operation, operation, &operations, link) {
       struct etna_vip_instruction instruction = {0};
 
@@ -763,6 +749,94 @@ etna_ml_subgraph_create(struct pipe_ml_device *pdevice,
    }
 
    return &subgraph->base;
+}
+
+static void
+etna_ml_apply_relocations(struct etna_ml_subgraph *subgraph,
+                          struct etna_vip_instruction *instr)
+{
+   struct etna_bo *io_bo = etna_buffer_resource(subgraph->io_rsrc)->bo;
+
+   util_dynarray_foreach(&instr->relocations, struct etna_ml_relocation, reloc) {
+      uint32_t *config_words = (uint32_t *)instr->config_data[reloc->config_idx];
+      uint32_t new_addr;
+
+      switch (reloc->type) {
+      case ETNA_ML_RELOC_INPUT:
+      case ETNA_ML_RELOC_OUTPUT:
+         new_addr = etna_bo_gpu_va(io_bo) + reloc->addend;
+         break;
+      case ETNA_ML_RELOC_COEFFICIENTS:
+         new_addr = etna_bo_gpu_va(instr->coefficients) + reloc->addend;
+         break;
+      case ETNA_ML_RELOC_PWL_LUT:
+         new_addr = etna_bo_gpu_va(instr->pwl_lut) + reloc->addend;
+         break;
+      default:
+         UNREACHABLE("Unknown relocation type");
+         return;
+      }
+
+      new_addr >>= reloc->shift;
+
+      if (reloc->mask_bits == 32)
+         config_words[reloc->word_offset] = new_addr;
+      else {
+         uint32_t mask = (1u << reloc->mask_bits) - 1;
+         config_words[reloc->word_offset] =
+            (config_words[reloc->word_offset] & ~mask) | (new_addr & mask);
+      }
+   }
+}
+
+static void
+prepare_submission(struct etna_ml_subgraph *subgraph)
+{
+   struct pipe_screen *pscreen = &subgraph->screen->base;
+
+   /* Create the IO arena resource */
+   subgraph->io_rsrc = pipe_buffer_create(pscreen, 0, PIPE_USAGE_DEFAULT, subgraph->io_used);
+   void *ptr = etna_bo_map(etna_buffer_resource(subgraph->io_rsrc)->bo);
+   memset(ptr, 0, pipe_buffer_size(subgraph->io_rsrc));
+
+   /* Upload per-instruction data to BOs and apply relocations */
+   util_dynarray_foreach(&subgraph->operations, struct etna_vip_instruction, instr) {
+      /* Upload coefficients to BO */
+      if (instr->coefficients_data) {
+         instr->coefficients = etna_ml_create_bo(subgraph->screen, instr->coefficients_size);
+         etna_bo_cpu_prep(instr->coefficients, DRM_ETNA_PREP_WRITE);
+         memcpy(etna_bo_map(instr->coefficients), instr->coefficients_data, instr->coefficients_size);
+         etna_bo_cpu_fini(instr->coefficients);
+      }
+
+      /* Upload PWL LUT to BO */
+      if (instr->pwl_lut_data) {
+         instr->pwl_lut = etna_ml_create_bo(subgraph->screen, instr->pwl_lut_size);
+         etna_bo_cpu_prep(instr->pwl_lut, DRM_ETNA_PREP_WRITE);
+         memcpy(etna_bo_map(instr->pwl_lut), instr->pwl_lut_data, instr->pwl_lut_size);
+         etna_bo_cpu_fini(instr->pwl_lut);
+      }
+
+      /* Apply relocations: patch config data with actual GPU addresses */
+      etna_ml_apply_relocations(subgraph, instr);
+
+      /* Upload config data to BOs */
+      for (unsigned j = 0; j < MAX_CONFIG_BOS && instr->config_data[j]; j++) {
+         instr->configs[j] = etna_ml_create_bo(subgraph->screen, instr->config_sizes[j]);
+         etna_bo_cpu_prep(instr->configs[j], DRM_ETNA_PREP_WRITE);
+         memcpy(etna_bo_map(instr->configs[j]), instr->config_data[j], instr->config_sizes[j]);
+         etna_bo_cpu_fini(instr->configs[j]);
+      }
+
+      /* Free heap copies */
+      for (unsigned j = 0; j < MAX_CONFIG_BOS; j++)
+         free(instr->config_data[j]);
+      free(instr->coefficients_data);
+      free(instr->pwl_lut_data);
+      instr->coefficients_data = NULL;
+      instr->pwl_lut_data = NULL;
+      memset(instr->config_data, 0, sizeof(instr->config_data));
+   }
 }
 
 static void
@@ -854,6 +928,9 @@ etna_ml_subgraph_invoke(struct pipe_context *pctx, struct pipe_ml_subgraph *psub
       is_initialized = true;
    }
 
+   if (subgraph->io_rsrc == NULL)
+      prepare_submission(subgraph);
+
    if (!DBG_ENABLED(ETNA_DBG_NPU_NO_BATCHING)) {
       /* These zeroes match the blob's cmdstream. They are here to make diff'ing easier.*/
       etna_cmd_stream_emit(stream, 0x0);
@@ -888,8 +965,8 @@ etna_ml_subgraph_invoke(struct pipe_context *pctx, struct pipe_ml_subgraph *psub
 
       if (DBG_ENABLED(ETNA_DBG_DUMP_SHADERS)) {
          struct pipe_transfer *transfer = NULL;
-         pipe_buffer_map(pctx, operation->input, PIPE_MAP_READ, &transfer);
-         dump_bo(etna_buffer_resource(operation->input)->bo, "input", i, 0, operation->input_offset, 0);
+         pipe_buffer_map(pctx, subgraph->io_rsrc, PIPE_MAP_READ, &transfer);
+         dump_bo(etna_buffer_resource(subgraph->io_rsrc)->bo, "input", i, 0, operation->input_offset, 0);
          pipe_buffer_unmap(pctx, transfer);
 
          switch (operation->type) {
@@ -927,8 +1004,8 @@ etna_ml_subgraph_invoke(struct pipe_context *pctx, struct pipe_ml_subgraph *psub
          etna_cmd_stream_ref_bo(stream, operation->coefficients, ETNA_RELOC_READ);
       if (operation->pwl_lut)
          etna_cmd_stream_ref_bo(stream, operation->pwl_lut, ETNA_RELOC_READ);
-      etna_cmd_stream_ref_bo(stream, etna_buffer_resource(operation->input)->bo, ETNA_RELOC_READ);
-      etna_cmd_stream_ref_bo(stream, etna_buffer_resource(operation->output)->bo, ETNA_RELOC_WRITE);
+      etna_cmd_stream_ref_bo(stream, etna_buffer_resource(subgraph->io_rsrc)->bo, ETNA_RELOC_READ);
+      etna_cmd_stream_ref_bo(stream, etna_buffer_resource(subgraph->io_rsrc)->bo, ETNA_RELOC_WRITE);
 
       switch (operation->type) {
          case ETNA_JOB_TYPE_TP:
@@ -953,8 +1030,8 @@ etna_ml_subgraph_invoke(struct pipe_context *pctx, struct pipe_ml_subgraph *psub
          if (DBG_ENABLED(ETNA_DBG_DUMP_SHADERS)) {
             struct pipe_transfer *transfer = NULL;
 
-            pipe_buffer_map(pctx, operation->output, PIPE_MAP_READ, &transfer);
-            dump_bo(etna_buffer_resource(operation->output)->bo, "output", i, 0, operation->output_offset, 0);
+            pipe_buffer_map(pctx, subgraph->io_rsrc, PIPE_MAP_READ, &transfer);
+            dump_bo(etna_buffer_resource(subgraph->io_rsrc)->bo, "output", i, 0, operation->output_offset, 0);
             pipe_buffer_unmap(pctx, transfer);
          }
 
@@ -978,13 +1055,8 @@ etna_ml_subgraph_read_outputs(struct pipe_context *context, struct pipe_ml_subgr
 {
    struct etna_ml_subgraph *subgraph = (struct etna_ml_subgraph *)(psubgraph);
    unsigned operation_count = util_dynarray_num_elements(&subgraph->operations, struct etna_vip_instruction);
-   struct etna_vip_instruction *last_operation;
 
    if (operation_count > 0) {
-      last_operation = util_dynarray_element(&subgraph->operations,
-                                             struct etna_vip_instruction,
-                                             operation_count - 1);
-
       if (DBG_ENABLED(ETNA_DBG_ML_MSGS)) {
          long start, end;
          struct timespec time;
@@ -995,7 +1067,7 @@ etna_ml_subgraph_read_outputs(struct pipe_context *context, struct pipe_ml_subgr
          context->flush(context, NULL, 0);
 
          struct pipe_transfer *transfer = NULL;
-         pipe_buffer_map(context, last_operation->output, PIPE_MAP_READ, &transfer);
+         pipe_buffer_map(context, subgraph->io_rsrc, PIPE_MAP_READ, &transfer);
          pipe_buffer_unmap(context, transfer);
 
          clock_gettime(CLOCK_MONOTONIC, &time);
@@ -1033,12 +1105,20 @@ etna_ml_subgraph_destroy(struct pipe_ml_device *pdevice, struct pipe_ml_subgraph
    struct etna_ml_subgraph *subgraph = (struct etna_ml_subgraph *)(psubgraph);
 
    util_dynarray_foreach(&subgraph->operations, struct etna_vip_instruction, operation) {
-      for (unsigned j = 0; j < MAX_CONFIG_BOS && operation->configs[j]; j++)
-         etna_bo_del(operation->configs[j]);
-      etna_bo_del(operation->coefficients);
-      etna_bo_del(operation->pwl_lut);
-      pipe_resource_reference(&operation->input, NULL);
-      pipe_resource_reference(&operation->output, NULL);
+      if (subgraph->io_rsrc) {
+         /* BOs were created by prepare_submission */
+         for (unsigned j = 0; j < MAX_CONFIG_BOS && operation->configs[j]; j++)
+            etna_bo_del(operation->configs[j]);
+         etna_bo_del(operation->coefficients);
+         etna_bo_del(operation->pwl_lut);
+      } else {
+         /* Still in heap-only state */
+         for (unsigned j = 0; j < MAX_CONFIG_BOS; j++)
+            free(operation->config_data[j]);
+         free(operation->coefficients_data);
+         free(operation->pwl_lut_data);
+      }
+      util_dynarray_fini(&operation->relocations);
    }
    util_dynarray_fini(&subgraph->operations);
 

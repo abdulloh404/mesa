@@ -244,14 +244,10 @@ set_default_tp_config(struct etna_tp_params *map)
    map->unused9 = 0x0;
 }
 
-static struct etna_bo *
+static void *
 create_transpose_config(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation)
 {
-   struct etna_bo *bo = etna_ml_create_bo(subgraph->screen, sizeof(struct etna_tp_params));
-
-   etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
-
-   struct etna_tp_params *map = etna_bo_map(bo);
+   struct etna_tp_params *map = calloc(1, sizeof(struct etna_tp_params));
 
    set_default_tp_config(map);
 
@@ -265,13 +261,11 @@ create_transpose_config(struct etna_ml_subgraph *subgraph, const struct etna_ope
    map->in_tile_y_size = operation->input_height;
    map->in_tile_y_inc = operation->input_height;
 
-   struct pipe_resource *input = subgraph->io_rsrc;
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
-   map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(input)->bo) + offset;
+   map->in_image_base_address = offset;
 
-   struct pipe_resource *output = subgraph->io_rsrc;
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
-   map->out_image_base_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
+   map->out_image_base_address = offset;
 
    map->out_loop_1_inc = operation->input_width * operation->input_height;
    map->out_loop_0_count = operation->input_height;
@@ -286,22 +280,16 @@ create_transpose_config(struct etna_ml_subgraph *subgraph, const struct etna_ope
    map->out_zp = operation->input_zero_point;
    map->no_flush = 0x0;
 
-   etna_bo_cpu_fini(bo);
-
-   return bo;
+   return map;
 }
 
-static struct etna_bo *
+static void *
 create_detranspose_config(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation)
 {
    unsigned input_width = operation->input_width;
    unsigned input_height = operation->input_height;
    unsigned input_channels = operation->input_channels;
-   struct etna_bo *bo = etna_ml_create_bo(subgraph->screen, sizeof(struct etna_tp_params));
-
-   etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
-
-   struct etna_tp_params *map = etna_bo_map(bo);
+   struct etna_tp_params *map = calloc(1, sizeof(struct etna_tp_params));
 
    set_default_tp_config(map);
 
@@ -315,13 +303,11 @@ create_detranspose_config(struct etna_ml_subgraph *subgraph, const struct etna_o
    map->in_tile_y_size = 0x1;
    map->in_tile_y_inc = 0x1;
 
-   struct pipe_resource *input = subgraph->io_rsrc;
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
-   map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(input)->bo) + offset;
+   map->in_image_base_address = offset;
 
-   struct pipe_resource *output = subgraph->io_rsrc;
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
-   map->out_image_base_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
+   map->out_image_base_address = offset;
 
    map->out_loop_0_inc = input_channels;
    map->out_loop_1_inc = 0x0;
@@ -339,9 +325,7 @@ create_detranspose_config(struct etna_ml_subgraph *subgraph, const struct etna_o
    map->in_zp = operation->input_zero_point;
    map->out_zp = operation->input_zero_point;
 
-   etna_bo_cpu_fini(bo);
-
-   return bo;
+   return map;
 }
 
 static unsigned
@@ -414,21 +398,17 @@ split_reshuffle(struct etna_ml_subgraph *subgraph, const struct etna_operation *
    return dim_to_split;
 }
 
-static struct etna_bo *
+static void *
 create_reshuffle_config(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation,
                         unsigned tp_core, unsigned tp_cores_used)
 {
-   struct etna_bo *bo = etna_ml_create_bo(subgraph->screen, sizeof(struct etna_tp_params));
+   struct etna_tp_params *map = calloc(1, sizeof(struct etna_tp_params));
    unsigned input_width = operation->input_width;
    unsigned input_height = operation->input_height;
    unsigned output_width = operation->output_width;
    unsigned output_height = operation->output_height;
    unsigned in_dims[3];
    unsigned out_dims[3];
-
-   etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
-
-   struct etna_tp_params *map = etna_bo_map(bo);
 
    set_default_tp_config(map);
 
@@ -467,13 +447,11 @@ create_reshuffle_config(struct etna_ml_subgraph *subgraph, const struct etna_ope
    map->in_tile_y_size = out_dims[1] * 2;
    map->in_tile_y_inc = out_dims[1] * 2;
 
-   struct pipe_resource *input = subgraph->io_rsrc;
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
-   map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(input)->bo) + offset;
+   map->in_image_base_address = offset;
 
-   struct pipe_resource *output = subgraph->io_rsrc;
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
-   map->out_image_base_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
+   map->out_image_base_address = offset;
 
    for (unsigned i = 0; i < tp_core; i++) {
       unsigned in_dims[3];
@@ -536,9 +514,7 @@ create_reshuffle_config(struct etna_ml_subgraph *subgraph, const struct etna_ope
    map->out_image_circular_buf_size = 0x0;
    map->out_image_circular_buf_end_address_plus_1 = 0xFFFFFFFF >> 6;
 
-   etna_bo_cpu_fini(bo);
-
-   return bo;
+   return map;
 }
 
 
@@ -568,11 +544,11 @@ split_pad(struct etna_ml_subgraph *subgraph, const struct etna_operation *operat
    }
 }
 
-static struct etna_bo *
+static void *
 create_pad_config(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation,
                   unsigned tp_core, unsigned tp_cores_used)
 {
-   struct etna_bo *bo = etna_ml_create_bo(subgraph->screen, sizeof(struct etna_tp_params));
+   struct etna_tp_params *map = calloc(1, sizeof(struct etna_tp_params));
    unsigned input_width = operation->input_width;
    unsigned input_height = operation->input_height;
    unsigned input_channels = operation->input_channels;
@@ -601,10 +577,6 @@ create_pad_config(struct etna_ml_subgraph *subgraph, const struct etna_operation
       SWAP(pad_before_x, pad_before_z);
       SWAP(pad_after_x, pad_after_z);
    }
-
-   etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
-
-   struct etna_tp_params *map = etna_bo_map(bo);
 
    set_default_tp_config(map);
 
@@ -644,11 +616,10 @@ create_pad_config(struct etna_ml_subgraph *subgraph, const struct etna_operation
    map->in_tile_y_inc = out_dims[1];
 
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
-   map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(subgraph->io_rsrc)->bo) + offset;
+   map->in_image_base_address = offset;
 
-   struct pipe_resource *output = subgraph->io_rsrc;
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
-   map->out_image_base_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
+   map->out_image_base_address = offset;
 
    for (unsigned i = 0; i < tp_core; i++) {
       unsigned in_dims[3];
@@ -703,9 +674,7 @@ create_pad_config(struct etna_ml_subgraph *subgraph, const struct etna_operation
    map->out_image_circular_buf_size = 0x0;
    map->out_image_circular_buf_end_address_plus_1 = 0xFFFFFFFF >> 6;
 
-   etna_bo_cpu_fini(bo);
-
-   return bo;
+   return map;
 }
 
 static inline uint8_t
@@ -742,11 +711,11 @@ split_pwl_lut(struct etna_ml_subgraph *subgraph, const struct etna_operation *op
    }
 }
 
-static struct etna_bo *
+static void *
 create_pwl_lut_config(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation,
-                   unsigned tp_core, unsigned tp_cores_used, struct etna_bo *pwl_lut)
+                   unsigned tp_core, unsigned tp_cores_used)
 {
-   struct etna_bo *bo = etna_ml_create_bo(subgraph->screen, sizeof(struct etna_tp_params));
+   struct etna_tp_params *map = calloc(1, sizeof(struct etna_tp_params));
    unsigned input_width = operation->input_width;
    unsigned input_height = operation->input_height;
    unsigned input_channels = operation->input_channels;
@@ -758,10 +727,6 @@ create_pwl_lut_config(struct etna_ml_subgraph *subgraph, const struct etna_opera
 
    SWAP(input_width, input_channels);
    SWAP(output_width, output_channels);
-
-   etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
-
-   struct etna_tp_params *map = etna_bo_map(bo);
 
    set_default_tp_config(map);
 
@@ -796,16 +761,14 @@ create_pwl_lut_config(struct etna_ml_subgraph *subgraph, const struct etna_opera
    map->alu_pwl_enable = 0x1;
    map->alu_load_pwl_lut = 0x1;
    map->alu_load_pwl_lut_global_mem = 0x1;
-   map->alu_load_pwl_lut_address = etna_bo_gpu_va(pwl_lut);
+   map->alu_load_pwl_lut_address = 0;
    map->alu_pwl_sign_support = 0x1;
 
-   struct pipe_resource *input = subgraph->io_rsrc;
    unsigned offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
-   map->in_image_base_address = etna_bo_gpu_va(etna_buffer_resource(input)->bo) + offset;
+   map->in_image_base_address = offset;
 
-   struct pipe_resource *output = subgraph->io_rsrc;
    offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
-   map->out_image_base_address = etna_bo_gpu_va(etna_buffer_resource(output)->bo) + offset;
+   map->out_image_base_address = offset;
 
    for (unsigned i = 0; i < tp_core; i++) {
       unsigned in_dims[3];
@@ -877,9 +840,7 @@ create_pwl_lut_config(struct etna_ml_subgraph *subgraph, const struct etna_opera
    map->out_image_circular_buf_size = 0x0;
    map->out_image_circular_buf_end_address_plus_1 = 0xFFFFFFFF >> 6;
 
-   etna_bo_cpu_fini(bo);
-
-   return bo;
+   return map;
 }
 
 void
@@ -1118,18 +1079,14 @@ etna_ml_lower_logistic(struct etna_ml_subgraph *subgraph,
                                        operation->output_channels;
 }
 
-static struct etna_bo *
-create_relu_lut_bo(struct etna_ml_subgraph *subgraph,
-                   const struct etna_operation *operation)
+static void *
+create_relu_lut(struct etna_ml_subgraph *subgraph,
+               const struct etna_operation *operation,
+               unsigned *out_size)
 {
    const unsigned lut_length = 1024;
-   struct etna_bo *pwl_lut = etna_bo_new(subgraph->screen->dev,
-                                         lut_length * sizeof(uint32_t),
-                                         DRM_ETNA_GEM_CACHE_WC);
-
-   etna_bo_cpu_prep(pwl_lut, DRM_ETNA_PREP_WRITE);
-
-   uint32_t *map = etna_bo_map(pwl_lut);
+   *out_size = lut_length * sizeof(uint32_t);
+   uint32_t *map = calloc(lut_length, sizeof(uint32_t));
 
    for (int i = 0; i < lut_length; i++) {
       if (i < 16)
@@ -1142,23 +1099,17 @@ create_relu_lut_bo(struct etna_ml_subgraph *subgraph,
          map[i] = 0x100000;
    }
 
-   etna_bo_cpu_fini(pwl_lut);
-
-   return pwl_lut;
+   return map;
 }
 
-static struct etna_bo *
-create_abs_lut_bo(struct etna_ml_subgraph *subgraph,
-                  const struct etna_operation *operation)
+static void *
+create_abs_lut(struct etna_ml_subgraph *subgraph,
+               const struct etna_operation *operation,
+               unsigned *out_size)
 {
    unsigned lut_length = 1024;
-   struct etna_bo *pwl_lut = etna_bo_new(subgraph->screen->dev,
-                                         lut_length * sizeof(uint32_t),
-                                         DRM_ETNA_GEM_CACHE_WC);
-
-   etna_bo_cpu_prep(pwl_lut, DRM_ETNA_PREP_WRITE);
-
-   uint32_t *map = etna_bo_map(pwl_lut);
+   *out_size = lut_length * sizeof(uint32_t);
+   uint32_t *map = calloc(lut_length, sizeof(uint32_t));
 
    for (int i = 0; i < lut_length; i++) {
       if (i < 16)
@@ -1175,9 +1126,7 @@ create_abs_lut_bo(struct etna_ml_subgraph *subgraph,
          map[i] = 0xf7fff;
    }
 
-   etna_bo_cpu_fini(pwl_lut);
-
-   return pwl_lut;
+   return map;
 }
 
 /* Based on code from src/util/half_float.c in Mesa itself. */
@@ -1264,19 +1213,15 @@ fp32(uint32_t val)
    return f32.f;
 }
 
-static struct etna_bo *
-create_log_lut_bo(struct etna_ml_subgraph *subgraph,
-                  const struct etna_operation *operation)
+static void *
+create_log_lut(struct etna_ml_subgraph *subgraph,
+               const struct etna_operation *operation,
+               unsigned *out_size)
 {
    unsigned lut_table_len = 1024;
+   *out_size = lut_table_len * sizeof(uint32_t);
 
-   struct etna_bo *pwl_lut = etna_bo_new(subgraph->screen->dev,
-                                         lut_table_len * sizeof(uint32_t),
-                                         DRM_ETNA_GEM_CACHE_WC);
-
-   etna_bo_cpu_prep(pwl_lut, DRM_ETNA_PREP_WRITE);
-
-   uint32_t *map = etna_bo_map(pwl_lut);
+   uint32_t *map = calloc(lut_table_len, sizeof(uint32_t));
    unsigned pos = 0;
 
    uint32_t initial_val = fp21(0.5);
@@ -1313,9 +1258,7 @@ create_log_lut_bo(struct etna_ml_subgraph *subgraph,
    for (int i = 0; i < 16; i++)
          map[pos++] = final_val;
 
-   etna_bo_cpu_fini(pwl_lut);
-
-   return pwl_lut;
+   return map;
 }
 
 void
@@ -1323,23 +1266,21 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
                              const struct etna_operation *operation,
                              struct etna_vip_instruction *instruction)
 {
-   struct pipe_resource *input = subgraph->io_rsrc;
-   assert(input);
-   pipe_resource_reference(&instruction->input, input);
-
-   struct pipe_resource *output = subgraph->io_rsrc;
-   assert(output);
-   pipe_resource_reference(&instruction->output, output);
-
    instruction->input_offset = etna_ml_get_offset(subgraph, operation->input_tensors[0]);
    instruction->output_offset = etna_ml_get_offset(subgraph, operation->output_tensors[0]);
 
+   unsigned num_configs = 0;
+
    switch (operation->tp_type) {
    case ETNA_ML_TP_TRANSPOSE:
-      instruction->configs[0] = create_transpose_config(subgraph, operation);
+      instruction->config_data[0] = create_transpose_config(subgraph, operation);
+      instruction->config_sizes[0] = sizeof(struct etna_tp_params);
+      num_configs = 1;
       break;
    case ETNA_ML_TP_DETRANSPOSE:
-      instruction->configs[0] = create_detranspose_config(subgraph, operation);
+      instruction->config_data[0] = create_detranspose_config(subgraph, operation);
+      instruction->config_sizes[0] = sizeof(struct etna_tp_params);
+      num_configs = 1;
       break;
    case ETNA_ML_TP_RESHUFFLE: {
       unsigned tp_core_count = etna_ml_get_core_info(subgraph->screen)->tp_core_count;
@@ -1354,8 +1295,10 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
 
       ML_DBG("reshuffle: input_width %d tp_cores_used %d\n", operation->input_width, tp_cores_used);
       for (unsigned i = 0; i < tp_cores_used; i++) {
-         instruction->configs[i] = create_reshuffle_config(subgraph, operation, i, tp_cores_used);
+         instruction->config_data[i] = create_reshuffle_config(subgraph, operation, i, tp_cores_used);
+         instruction->config_sizes[i] = sizeof(struct etna_tp_params);
       }
+      num_configs = tp_cores_used;
       break;
    }
    case ETNA_ML_TP_PAD: {
@@ -1366,8 +1309,10 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
 
       ML_DBG("pad: input_width %d tp_cores_used %d\n", operation->input_width, tp_cores_used);
       for (unsigned i = 0; i < tp_cores_used; i++) {
-         instruction->configs[i] = create_pad_config(subgraph, operation, i, tp_cores_used);
+         instruction->config_data[i] = create_pad_config(subgraph, operation, i, tp_cores_used);
+         instruction->config_sizes[i] = sizeof(struct etna_tp_params);
       }
+      num_configs = tp_cores_used;
       break;
    }
    case ETNA_ML_TP_RELU: {
@@ -1377,20 +1322,24 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
          tp_cores_used = 1;
 
       ML_DBG("relu: input_width %d tp_cores_used %d\n", operation->input_width, tp_cores_used);
-      instruction->pwl_lut = create_relu_lut_bo(subgraph, operation);
+      instruction->pwl_lut_data = create_relu_lut(subgraph, operation, &instruction->pwl_lut_size);
       for (unsigned i = 0; i < tp_cores_used; i++) {
-         instruction->configs[i] = create_pwl_lut_config(subgraph, operation, i, tp_cores_used, instruction->pwl_lut);
+         instruction->config_data[i] = create_pwl_lut_config(subgraph, operation, i, tp_cores_used);
+         instruction->config_sizes[i] = sizeof(struct etna_tp_params);
       }
+      num_configs = tp_cores_used;
       break;
    }
    case ETNA_ML_TP_ABSOLUTE: {
       unsigned tp_cores_used = etna_ml_get_core_info(subgraph->screen)->tp_core_count;
 
       ML_DBG("absolute: input_width %d tp_cores_used %d\n", operation->input_width, tp_cores_used);
-      instruction->pwl_lut = create_abs_lut_bo(subgraph, operation);
+      instruction->pwl_lut_data = create_abs_lut(subgraph, operation, &instruction->pwl_lut_size);
       for (unsigned i = 0; i < tp_cores_used; i++) {
-         instruction->configs[i] = create_pwl_lut_config(subgraph, operation, i, tp_cores_used, instruction->pwl_lut);
+         instruction->config_data[i] = create_pwl_lut_config(subgraph, operation, i, tp_cores_used);
+         instruction->config_sizes[i] = sizeof(struct etna_tp_params);
       }
+      num_configs = tp_cores_used;
       break;
    }
    case ETNA_ML_TP_LOGISTIC: {
@@ -1400,15 +1349,50 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
          tp_cores_used = 1;
 
       ML_DBG("logistic: input_width %d tp_cores_used %d\n", operation->input_width, tp_cores_used);
-      instruction->pwl_lut = create_log_lut_bo(subgraph, operation);
+      instruction->pwl_lut_data = create_log_lut(subgraph, operation, &instruction->pwl_lut_size);
       for (unsigned i = 0; i < tp_cores_used; i++) {
-         instruction->configs[i] = create_pwl_lut_config(subgraph, operation, i, tp_cores_used, instruction->pwl_lut);
+         instruction->config_data[i] = create_pwl_lut_config(subgraph, operation, i, tp_cores_used);
+         instruction->config_sizes[i] = sizeof(struct etna_tp_params);
       }
+      num_configs = tp_cores_used;
       break;
    }
    }
    instruction->type = ETNA_JOB_TYPE_TP;
    instruction->tp_type = operation->tp_type;
+
+   /* Add relocations for all configs */
+   util_dynarray_init(&instruction->relocations, NULL);
+   for (unsigned i = 0; i < num_configs; i++) {
+      uint32_t *words = (uint32_t *)instruction->config_data[i];
+      struct etna_ml_relocation reloc;
+
+      /* in_image_base_address: word 10 */
+      reloc = (struct etna_ml_relocation) {
+         .config_idx = i, .word_offset = 10,
+         .type = ETNA_ML_RELOC_INPUT, .shift = 0, .mask_bits = 32,
+         .addend = words[10],
+      };
+      util_dynarray_append(&instruction->relocations, reloc);
+
+      /* out_image_base_address: word 13 */
+      reloc = (struct etna_ml_relocation) {
+         .config_idx = i, .word_offset = 13,
+         .type = ETNA_ML_RELOC_OUTPUT, .shift = 0, .mask_bits = 32,
+         .addend = words[13],
+      };
+      util_dynarray_append(&instruction->relocations, reloc);
+
+      /* alu_load_pwl_lut_address: word 11 (only for PWL configs) */
+      if (instruction->pwl_lut_data) {
+         reloc = (struct etna_ml_relocation) {
+            .config_idx = i, .word_offset = 11,
+            .type = ETNA_ML_RELOC_PWL_LUT, .shift = 0, .mask_bits = 32,
+            .addend = 0,
+         };
+         util_dynarray_append(&instruction->relocations, reloc);
+      }
+   }
 }
 
 void

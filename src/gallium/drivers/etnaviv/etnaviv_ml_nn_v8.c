@@ -665,8 +665,8 @@ static uint32_t pack_symbol_map(uint8_t map[8])
    return ret;
 }
 
-static struct etna_bo *
-create_bo(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation)
+static void *
+create_buf(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *buf_size)
 {
    struct etna_screen *screen = subgraph->screen;
    unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
@@ -685,7 +685,8 @@ create_bo(struct etna_ml_subgraph *subgraph, const struct etna_operation *operat
    unsigned tail_size = 64;
    max_size = header_size + cores_used * body_size + tail_size;
 
-   return etna_ml_create_bo(screen, max_size);
+   *buf_size = max_size;
+   return calloc(1, max_size);
 }
 
 static void
@@ -783,16 +784,15 @@ fill_biases(struct etna_ml_subgraph *subgraph, const struct etna_operation *oper
    return map;
 }
 
-struct etna_bo *
-etna_ml_create_coeffs_v8(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size)
+void *
+etna_ml_create_coeffs_v8(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *cache_size, unsigned *out_size)
 {
-   struct etna_bo *bo = create_bo(subgraph, operation);
-   uint32_t *map = etna_bo_map(bo);
+   unsigned buf_size;
+   uint8_t *buf = create_buf(subgraph, operation, &buf_size);
+   uint32_t *map = (uint32_t *)buf;
    struct etna_nn_header_v8 *header = (struct etna_nn_header_v8 *)map;
    struct encoder encoder;
    uint8_t symbol_map[8];
-
-   etna_bo_cpu_prep(bo, DRM_ETNA_PREP_WRITE);
 
    calculate_symbol_map(subgraph, operation, symbol_map);
    header->symbol_map = pack_symbol_map(symbol_map);
@@ -806,9 +806,8 @@ etna_ml_create_coeffs_v8(struct etna_ml_subgraph *subgraph, const struct etna_op
    map = fill_biases(subgraph, operation, encoder.dest);
 
    /* Size of the data that will go into the SRAM cache, header included */
-   *cache_size = (uint8_t*)map - (uint8_t*)etna_bo_map(bo);
+   *cache_size = (uint8_t*)map - buf;
+   *out_size = buf_size;
 
-   etna_bo_cpu_fini(bo);
-
-   return bo;
+   return buf;
 }
