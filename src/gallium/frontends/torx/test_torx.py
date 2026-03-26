@@ -9,12 +9,23 @@
 
 import argparse
 import logging
+import os
+import sys
 import warnings
 from collections.abc import Iterator
 from pathlib import Path
 
 warnings.filterwarnings("ignore")
 logging.basicConfig(level=logging.WARNING)
+
+# Load the ExecuTorch runtime with RTLD_GLOBAL so that when libtorx.so is
+# loaded later (via the torx/gallium.py ctypesgen bindings), its TorxBackend
+# global constructor resolves register_backend() to the same symbol in
+# _portable_lib, sharing a single backend registry.
+_old_dlflags = sys.getdlopenflags()
+sys.setdlopenflags(os.RTLD_GLOBAL | os.RTLD_NOW)
+from executorch.runtime import Verification, Runtime, Program, Method  # noqa: E402
+sys.setdlopenflags(_old_dlflags)
 
 import torch
 from executorch.exir import (
@@ -186,7 +197,6 @@ if __name__ == "__main__":  # noqa C901
     )
 
     from executorch.extension.export_util import save_pte_program
-    from executorch.runtime import Verification, Runtime, Program, Method
 
     # 6. Export to ExecuTorch program
     exec_prog = edge_program.to_executorch(

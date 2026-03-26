@@ -2325,6 +2325,10 @@ if with_teflon and with_tests
 endif
 
 with_torx = get_option('torx')
+dep_executorch = null_dep
+if with_torx
+  dep_executorch = dependency('executorch', required : with_torx)
+endif
 
 with_gpuvis = get_option('gpuvis')
 if with_gpuvis
