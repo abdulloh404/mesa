@@ -818,6 +818,7 @@ panvk_reset_cmdbuf(struct vk_command_buffer *vk_cmdbuf,
    panvk_pool_reset(&cmdbuf->cs_pool);
    panvk_pool_reset(&cmdbuf->desc_pool);
    panvk_pool_reset(&cmdbuf->tls_pool);
+   panvk_pool_reset(&cmdbuf->indirect_pool);
    list_splicetail(&cmdbuf->push_sets, &pool->push_sets);
    list_inithead(&cmdbuf->push_sets);
 
@@ -852,6 +853,7 @@ panvk_destroy_cmdbuf(struct vk_command_buffer *vk_cmdbuf)
    panvk_pool_cleanup(&cmdbuf->cs_pool);
    panvk_pool_cleanup(&cmdbuf->desc_pool);
    panvk_pool_cleanup(&cmdbuf->tls_pool);
+   panvk_pool_cleanup(&cmdbuf->indirect_pool);
    list_splicetail(&cmdbuf->push_sets, &pool->push_sets);
    vk_command_buffer_finish(&cmdbuf->vk);
    vk_free(&dev->vk.alloc, cmdbuf);
@@ -918,6 +920,19 @@ panvk_create_cmdbuf(struct vk_command_pool *vk_pool, VkCommandBufferLevel level,
    };
    panvk_pool_init(&cmdbuf->tls_pool, device, &pool->tls_bo_pool, &pool->tls_big_bo_pool,
                    &tls_pool_props);
+
+   struct panvk_pool_properties indirect_pool_props = {
+      .create_flags =
+         panvk_device_adjust_bo_flags(device, PAN_KMOD_BO_FLAG_WB_MMAP),
+      .slab_size = 64 * 1024,
+      .label = "Command buffer indirect draw pool",
+      .prealloc = false,
+      .owns_bos = true,
+      .needs_locking = false,
+      .va_heap = device->as.extended_range ? &device->as.heap : NULL,
+   };
+   panvk_pool_init(&cmdbuf->indirect_pool, device, &pool->indirect_bo_pool,
+                   &pool->indirect_big_bo_pool, &indirect_pool_props);
 
    for (uint32_t i = 0; i < ARRAY_SIZE(cmdbuf->utrace.uts); i++)
       u_trace_init(&cmdbuf->utrace.uts[i], &device->utrace.utctx);

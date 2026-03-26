@@ -12,6 +12,7 @@
 #include "util/u_atomic.h"
 
 struct panvk_kmod_bo;
+struct util_vma_heap;
 
 /* Used for internal object allocation. */
 struct panvk_priv_bo {
@@ -23,10 +24,13 @@ struct panvk_priv_bo {
       uint64_t dev;
       void *host;
    } addr;
+   /* VA heap this BO was allocated from (NULL means priv_heap). */
+   struct util_vma_heap *va_heap;
 };
 
 VkResult panvk_priv_bo_create(struct panvk_device *dev, uint64_t size,
                               uint32_t flags, VkSystemAllocationScope scope,
+                              struct util_vma_heap *va_heap,
                               struct panvk_priv_bo **out);
 
 static inline struct panvk_priv_bo *

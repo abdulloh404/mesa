@@ -44,6 +44,10 @@ struct panvk_pool_properties {
    bool needs_locking;
 
    bool prealloc;
+
+   /* VA heap to allocate from. NULL means use the default priv_heap.
+    * Set to &device->as.heap to avoid competing for the lower 32-bit range. */
+   struct util_vma_heap *va_heap;
 };
 
 /* Represents grow-only memory. It may be owned by the batch (OpenGL), or may

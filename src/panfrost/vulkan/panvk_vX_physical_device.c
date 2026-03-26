@@ -169,6 +169,7 @@ panvk_per_arch(get_physical_device_extensions)(
       .EXT_map_memory_placed = true,
       .EXT_nested_command_buffer = PAN_ARCH >= 10,
       .EXT_memory_budget = true,
+      .EXT_multi_draw = PAN_ARCH >= 10,
       .EXT_non_seamless_cube_map = true,
       .EXT_mutable_descriptor_type = PAN_ARCH >= 9,
       .EXT_multisampled_render_to_single_sampled = true,
@@ -512,6 +513,9 @@ panvk_per_arch(get_physical_device_features)(
 
       /* VK_EXT_image_view_min_lod */
       .minLod = true,
+
+      /* VK_EXT_multi_draw */
+      .multiDraw = PAN_ARCH >= 10,
 
       /* VK_EXT_primitive_topology_list_restart */
       .primitiveTopologyListRestart = true,
@@ -1133,6 +1137,9 @@ panvk_per_arch(get_physical_device_properties)(
       /* VK_EXT_graphics_pipeline_library */
       .graphicsPipelineLibraryFastLinking = true,
       .graphicsPipelineLibraryIndependentInterpolationDecoration = true,
+
+      /* VK_EXT_multi_draw */
+      .maxMultiDrawCount = 2048,
 
       /* VK_EXT_nested_command_buffer */
       .maxCommandBufferNestingLevel = 5,

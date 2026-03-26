@@ -49,6 +49,7 @@
 #include "vk_meta.h"
 #include "vk_pipeline_layout.h"
 #include "vk_render_pass.h"
+#include "vk_util.h"
 #include "poly/geometry.h"
 
 static enum cs_reg_perm
@@ -151,7 +152,7 @@ panvk_per_arch(device_draw_context_init)(struct panvk_device *dev)
    VkResult result = panvk_priv_bo_create(
       dev, fns_bo_size,
       panvk_device_adjust_bo_flags(dev, PAN_KMOD_BO_FLAG_WB_MMAP),
-      VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, &dev->draw_ctx->fns_bo);
+      VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, NULL, &dev->draw_ctx->fns_bo);
    if (result != VK_SUCCESS)
       goto free_draw_ctx;
 
@@ -2692,8 +2693,11 @@ panvk_cmd_draw_indirect(struct panvk_cmd_buffer *cmdbuf,
    struct mali_primitive_flags_packed flags_override =
       get_tiler_flags_override(draw);
 
-   uint32_t patch_attribs =
-      cmdbuf->state.gfx.vi.attribs_changing_on_base_instance;
+   /* When instance.base is set (e.g. multi_draw), attribute offsets are
+    * already baked into the driver set by prepare_draw, so skip GPU-side
+    * patching. */
+   uint32_t patch_attribs = draw->instance.base
+      ? 0 : cmdbuf->state.gfx.vi.attribs_changing_on_base_instance;
    uint32_t vs_res_table_size =
       panvk_shader_res_table_count(&cmdbuf->state.gfx.vs.desc) *
       pan_size(RESOURCE);
@@ -2943,6 +2947,99 @@ panvk_per_arch(CmdDrawIndexedIndirectCount)(VkCommandBuffer commandBuffer,
    };
 
    panvk_cmd_draw_indirect(cmdbuf, &draw);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+panvk_per_arch(CmdDrawMultiEXT)(VkCommandBuffer commandBuffer,
+                                uint32_t drawCount,
+                                const VkMultiDrawInfoEXT *pVertexInfo,
+                                uint32_t instanceCount,
+                                uint32_t firstInstance,
+                                uint32_t stride)
+{
+   VK_FROM_HANDLE(panvk_cmd_buffer, cmdbuf, commandBuffer);
+
+   if (drawCount == 0 || instanceCount == 0)
+      return;
+
+   /* gl_BaseInstance is a signed integer, and it should expose the value of
+    * firstInstance. */
+   assert(firstInstance < INT32_MAX);
+
+   struct pan_ptr buf = panvk_cmd_alloc_dev_mem(
+      cmdbuf, indirect, drawCount * sizeof(VkDrawIndirectCommand), 64);
+   if (!buf.gpu)
+      return;
+
+   VkDrawIndirectCommand *cmds = buf.cpu;
+   uint32_t i = 0;
+   vk_foreach_multi_draw(draw, i, pVertexInfo, drawCount, stride) {
+      cmds[i] = (VkDrawIndirectCommand){
+         .vertexCount = draw->vertexCount,
+         .instanceCount = instanceCount,
+         .firstVertex = draw->firstVertex,
+         .firstInstance = firstInstance,
+      };
+   }
+
+   STATIC_ASSERT(sizeof(VkDrawIndirectCommand) % 4 == 0);
+
+   struct panvk_draw_info info = {
+      .instance.base = firstInstance,
+      .indirect.buffer_dev_addr = buf.gpu,
+      .indirect.draw_count = drawCount,
+      .indirect.stride = sizeof(VkDrawIndirectCommand),
+   };
+
+   panvk_cmd_draw_indirect(cmdbuf, &info);
+}
+
+VKAPI_ATTR void VKAPI_CALL
+panvk_per_arch(CmdDrawMultiIndexedEXT)(VkCommandBuffer commandBuffer,
+                                       uint32_t drawCount,
+                                       const VkMultiDrawIndexedInfoEXT *pIndexInfo,
+                                       uint32_t instanceCount,
+                                       uint32_t firstInstance,
+                                       uint32_t stride,
+                                       const int32_t *pVertexOffset)
+{
+   VK_FROM_HANDLE(panvk_cmd_buffer, cmdbuf, commandBuffer);
+
+   if (drawCount == 0 || instanceCount == 0)
+      return;
+
+   /* gl_BaseInstance is a signed integer, and it should expose the value of
+    * firstInstance. */
+   assert(firstInstance < INT32_MAX);
+
+   struct pan_ptr buf = panvk_cmd_alloc_dev_mem(
+      cmdbuf, indirect, drawCount * sizeof(VkDrawIndexedIndirectCommand), 64);
+   if (!buf.gpu)
+      return;
+
+   VkDrawIndexedIndirectCommand *cmds = buf.cpu;
+   uint32_t i = 0;
+   vk_foreach_multi_draw_indexed(draw, i, pIndexInfo, drawCount, stride) {
+      cmds[i] = (VkDrawIndexedIndirectCommand){
+         .indexCount = draw->indexCount,
+         .instanceCount = instanceCount,
+         .firstIndex = draw->firstIndex,
+         .vertexOffset = pVertexOffset ? *pVertexOffset : draw->vertexOffset,
+         .firstInstance = firstInstance,
+      };
+   }
+
+   STATIC_ASSERT(sizeof(VkDrawIndexedIndirectCommand) % 4 == 0);
+
+   struct panvk_draw_info info = {
+      .instance.base = firstInstance,
+      .index.size = cmdbuf->state.gfx.ib.index_size,
+      .indirect.buffer_dev_addr = buf.gpu,
+      .indirect.draw_count = drawCount,
+      .indirect.stride = sizeof(VkDrawIndexedIndirectCommand),
+   };
+
+   panvk_cmd_draw_indirect(cmdbuf, &info);
 }
 
 void

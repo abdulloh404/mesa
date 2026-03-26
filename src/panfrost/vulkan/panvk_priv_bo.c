@@ -18,7 +18,9 @@
 
 VkResult
 panvk_priv_bo_create(struct panvk_device *dev, uint64_t size, uint32_t flags,
-                     VkSystemAllocationScope scope, struct panvk_priv_bo **out)
+                     VkSystemAllocationScope scope,
+                     struct util_vma_heap *va_heap,
+                     struct panvk_priv_bo **out)
 {
    VkResult result;
    int ret;
@@ -37,6 +39,7 @@ panvk_priv_bo_create(struct panvk_device *dev, uint64_t size, uint32_t flags,
 
    priv_bo->bo = bo;
    priv_bo->dev = dev;
+   priv_bo->va_heap = va_heap;
 
    if (!(flags & PAN_KMOD_BO_FLAG_NO_MMAP)) {
       priv_bo->addr.host =
@@ -60,8 +63,9 @@ panvk_priv_bo_create(struct panvk_device *dev, uint64_t size, uint32_t flags,
    };
 
    if (!(dev->kmod.vm->flags & PAN_KMOD_VM_FLAG_AUTO_VA)) {
+      struct util_vma_heap *heap = va_heap ? va_heap : dev->as.priv_heap;
       op.va.start =
-         panvk_as_alloc(dev, dev->as.priv_heap, op.va.size,
+         panvk_as_alloc(dev, heap, op.va.size,
                         pan_choose_gpu_va_alignment(dev->kmod.vm, op.va.size));
       if (!op.va.start) {
          result = panvk_error(dev, VK_ERROR_OUT_OF_DEVICE_MEMORY);
@@ -90,7 +94,8 @@ panvk_priv_bo_create(struct panvk_device *dev, uint64_t size, uint32_t flags,
 
 err_return_va:
    if (!(dev->kmod.vm->flags & PAN_KMOD_VM_FLAG_AUTO_VA)) {
-      panvk_as_free(dev, dev->as.priv_heap, op.va.start, op.va.size);
+      struct util_vma_heap *heap = va_heap ? va_heap : dev->as.priv_heap;
+      panvk_as_free(dev, heap, op.va.start, op.va.size);
    }
 
 err_munmap_bo:
@@ -147,7 +152,9 @@ panvk_priv_bo_destroy(struct panvk_priv_bo *priv_bo)
    assert(!ret);
 
    if (!(dev->kmod.vm->flags & PAN_KMOD_VM_FLAG_AUTO_VA)) {
-      panvk_as_free(dev, dev->as.priv_heap, op.va.start, op.va.size);
+      struct util_vma_heap *heap =
+         priv_bo->va_heap ? priv_bo->va_heap : dev->as.priv_heap;
+      panvk_as_free(dev, heap, op.va.start, op.va.size);
    }
 
    if (priv_bo->addr.host) {
