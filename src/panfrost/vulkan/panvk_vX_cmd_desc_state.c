@@ -330,7 +330,6 @@ panvk_per_arch(cmd_prepare_shader_res_table)(
    }
 
    shader_desc_state->res_table = ptr.gpu | res_count;
-   shader_desc_state->res_table_cpu = ptr.cpu;
    return VK_SUCCESS;
 }
 #endif

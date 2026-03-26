@@ -132,8 +132,8 @@ prepare_driver_set_vs(struct panvk_cmd_buffer *cmdbuf)
          cfg.frequency = per_instance ? MALI_ATTRIBUTE_FREQUENCY_INSTANCE
                                       : MALI_ATTRIBUTE_FREQUENCY_VERTEX;
          cfg.format = pan_pipe_format_v9[pfmt].hw;
-         cfg.table = vb_offset;
-         cfg.buffer_index = attrib->binding;
+         cfg.table = 0;
+         cfg.buffer_index = vb_offset + attrib->binding;
          cfg.offset_enable = true;
          cfg.offset = attrib->offset;
          cfg.stride = dyns->vi_binding_strides[attrib->binding];
@@ -161,6 +161,9 @@ prepare_driver_set_vs(struct panvk_cmd_buffer *cmdbuf)
       const bool nulldesc = (vb->address == 0 && vb->size == 0);
 
       if ((vi->bindings_valid & BITFIELD_BIT(i)) && !nulldesc) {
+         printf("VB address=0x%"PRIx64" size=%u stride=%u\n",
+        vb->address, vb->size, dyns->vi_binding_strides[i]);
+
          pan_cast_and_pack(&descs[vb_offset + i], BUFFER, cfg) {
             cfg.address = vb->address;
             cfg.size    = vb->size;
@@ -191,7 +194,9 @@ struct panvk_draw_data {
       uint64_t attribute_bufs;
    } vs;
    struct {
+#if PAN_ARCH != 9
       uint64_t rsd;
+#endif
       uint64_t varyings;
    } fs;
    uint64_t varying_bufs;
@@ -348,7 +353,6 @@ static VkResult
 panvk_draw_prepare_fs_rsd(struct panvk_cmd_buffer *cmdbuf,
                           struct panvk_draw_data *draw)
 {
-#if PAN_ARCH != 9
    bool dirty = dyn_gfx_state_dirty(cmdbuf, RS_RASTERIZER_DISCARD_ENABLE) ||
                 dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_CLAMP_ENABLE) ||
                 dyn_gfx_state_dirty(cmdbuf, RS_DEPTH_CLIP_ENABLE) ||
@@ -382,11 +386,16 @@ panvk_draw_prepare_fs_rsd(struct panvk_cmd_buffer *cmdbuf,
                 gfx_state_dirty(cmdbuf, FS) || gfx_state_dirty(cmdbuf, OQ) ||
                 gfx_state_dirty(cmdbuf, RENDER_STATE);
 
+
    if (!dirty) {
+#if PAN_ARCH != 9
       draw->fs.rsd = cmdbuf->state.gfx.fs.rsd;
+#endif
+      printf("panvk_draw_prepare_fs_rsd !dirty, skipping\n");
       return VK_SUCCESS;
    }
 
+#if PAN_ARCH != 9
    const struct vk_dynamic_graphics_state *dyns =
       &cmdbuf->vk.dynamic_graphics_state;
    const struct vk_rasterization_state *rs = &dyns->rs;
@@ -1275,6 +1284,12 @@ panvk_draw_prepare_vertex_job(struct panvk_cmd_buffer *cmdbuf,
       &cmdbuf->state.gfx.vs.desc;
    const struct panvk_shader_variant *vs =
       panvk_shader_hw_variant(cmdbuf->state.gfx.vs.shader);
+   const struct vk_dynamic_graphics_state *dyns =
+      &cmdbuf->vk.dynamic_graphics_state;
+   const struct vk_input_assembly_state *ia = &dyns->ia;
+   bool writes_point_size =
+      vs->info.vs.writes_point_size &&
+      ia->primitive_topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
 
    memcpy(pan_section_ptr(ptr.cpu, COMPUTE_JOB, PAYLOAD), &draw->compute_payload,
           pan_size(COMPUTE_PAYLOAD));
@@ -1282,10 +1297,10 @@ panvk_draw_prepare_vertex_job(struct panvk_cmd_buffer *cmdbuf,
    pan_section_pack(ptr.cpu, COMPUTE_JOB, PAYLOAD, cfg) {
       cfg.compute.resources = vs_desc_state->res_table;
       cfg.compute.thread_storage = draw->tls;
-      cfg.compute.shader = panvk_priv_mem_dev_addr(vs->spd);
+      cfg.compute.shader = panvk_priv_mem_dev_addr(writes_point_size ? vs->spds.pos_points : vs->spds.pos_triangles);
 
       /* Each entry of FAU is 64-bits */
-      cfg.compute.fau = cmdbuf->state.compute.push_uniforms;
+      cfg.compute.fau = cmdbuf->state.gfx.vs.push_uniforms;
       cfg.compute.fau_count = vs->fau.total_count;
 
       cfg.task_increment = 1;
@@ -1354,7 +1369,7 @@ panvk_emit_tiler_primitive(struct panvk_cmd_buffer *cmdbuf,
    bool writes_point_size =
       vs->info.vs.writes_point_size &&
       ia->primitive_topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
-   bool secondary_shader = vs->info.vs.secondary_enable && fs != NULL;
+   bool secondary_shader = vs->info.vs.secondary_enable && fs != NULL && cmdbuf->state.gfx.fs.required;
    assert(!(vs->info.outputs_written & VARYING_BIT_PRIMITIVE_ID));
    bool fs_reads_primitive_id = fs ? fs->info.fs.reads_primitive_id : false;
 
@@ -1423,7 +1438,7 @@ panvk_emit_tiler_primitive_size(struct panvk_cmd_buffer *cmdbuf,
       if (writes_point_size) {
          cfg.size_array = draw->psiz;
       } else {
-         cfg.fixed_sized = draw->line_width;
+         cfg.fixed_sized = ia->primitive_topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST ? draw->psiz : draw->line_width;
       }
    }
 }
@@ -1687,22 +1702,33 @@ panvk_draw_prepare_idvs_job(struct panvk_cmd_buffer *cmdbuf,
                             struct panvk_draw_data *draw)
 {
    struct panvk_batch *batch = cmdbuf->cur_batch;
+   UNUSED const struct vk_input_assembly_state *ia =
+      &cmdbuf->vk.dynamic_graphics_state.ia;
+   UNUSED const struct panvk_shader_variant *vs =
+      panvk_shader_hw_variant(cmdbuf->state.gfx.vs.shader);
 #if PAN_ARCH == 9
    struct pan_ptr ptr = panvk_cmd_alloc_desc(cmdbuf, MALLOC_VERTEX_JOB);
+
+   memset(pan_section_ptr(ptr.cpu, MALLOC_VERTEX_JOB, DRAW), 0,
+          pan_size(DRAW));
+
 #else
    struct pan_ptr ptr = panvk_cmd_alloc_desc(cmdbuf, INDEXED_VERTEX_JOB);
 #endif
    if (!ptr.gpu)
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
+   UNUSED const struct panvk_shader_variant *fs =
+      panvk_shader_only_variant(get_fs(cmdbuf));
+
    util_dynarray_append(&batch->jobs, ptr.cpu);
    draw->jobs.idvs = ptr;
 
 #if PAN_ARCH == 9
-   const struct panvk_shader_variant *vs =
-      panvk_shader_hw_variant(cmdbuf->state.gfx.vs.shader);
-   const struct panvk_shader_variant *fs =
-      panvk_shader_only_variant(get_fs(cmdbuf));
+   bool writes_point_size =
+      vs->info.vs.writes_point_size &&
+      ia->primitive_topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+   bool secondary_shader = vs->info.vs.secondary_enable && fs != NULL && cmdbuf->state.gfx.fs.required;
    struct panvk_shader_desc_state *vs_desc_state = &cmdbuf->state.gfx.vs.desc;
 
    panvk_emit_tiler_primitive(
@@ -1714,7 +1740,6 @@ panvk_draw_prepare_idvs_job(struct panvk_cmd_buffer *cmdbuf,
    }
 
    pan_section_pack(ptr.cpu, MALLOC_VERTEX_JOB, ALLOCATION, cfg) {
-      bool secondary_shader = vs->info.vs.secondary_enable && fs != NULL;
       if (secondary_shader) {
          unsigned sz = panfrost_vertex_attribute_stride(vs, fs);
          cfg.vertex_packet_stride   = sz + 16;
@@ -1754,13 +1779,16 @@ panvk_draw_prepare_idvs_job(struct panvk_cmd_buffer *cmdbuf,
    pan_section_pack(ptr.cpu, MALLOC_VERTEX_JOB, POSITION, cfg) {
       cfg.resources      = vs_desc_state->res_table;
       cfg.thread_storage = draw->tls;
-      cfg.shader         = panvk_priv_mem_dev_addr(vs->spd);
+
+   cfg.shader = panvk_priv_mem_dev_addr(
+      writes_point_size ? vs->spds.pos_points : vs->spds.pos_triangles);
+
       cfg.fau            = cmdbuf->state.gfx.vs.push_uniforms;
       cfg.fau_count      = vs->fau.total_count;
    }
 
+
    pan_section_pack(ptr.cpu, MALLOC_VERTEX_JOB, VARYING, cfg) {
-      bool secondary_shader = vs->info.vs.secondary_enable && fs != NULL;
       if (!secondary_shader)
          continue;
 
@@ -1770,6 +1798,7 @@ panvk_draw_prepare_idvs_job(struct panvk_cmd_buffer *cmdbuf,
       cfg.fau            = cmdbuf->state.gfx.vs.push_uniforms;
       cfg.fau_count      = vs->fau.total_count;
    }
+
 #else
    memcpy(pan_section_ptr(ptr.cpu, INDEXED_VERTEX_JOB, INVOCATION),
           &draw->invocation, pan_size(INVOCATION));
@@ -1796,6 +1825,7 @@ panvk_draw_prepare_idvs_job(struct panvk_cmd_buffer *cmdbuf,
    panvk_emit_vertex_dcd(
       cmdbuf, draw, pan_section_ptr(ptr.cpu, INDEXED_VERTEX_JOB, VERTEX_DRAW));
 #endif
+
    return VK_SUCCESS;
 }
 
@@ -1895,9 +1925,6 @@ prepare_draw(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_data *draw)
       return result;
    draw->tls = batch->tls.gpu;
 
-   result = panvk_draw_prepare_fs_rsd(cmdbuf, draw);
-   if (result != VK_SUCCESS)
-      return result;
 
    /* There are only 16 bits in the descriptor for the job ID. Each job has a
     * pilot shader dealing with descriptor copies, and we need one
@@ -2070,7 +2097,12 @@ panvk_cmd_draw(struct panvk_cmd_buffer *cmdbuf, struct panvk_draw_data *draw)
 
    /* If there's no vertex shader, we can skip the draw. */
 #if PAN_ARCH == 9
-   if (!panvk_priv_mem_check_alloc(vs->spd))
+   const struct vk_input_assembly_state *ia =
+      &cmdbuf->vk.dynamic_graphics_state.ia;
+   bool writes_point_size =
+      vs->info.vs.writes_point_size &&
+      ia->primitive_topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+   if (!panvk_priv_mem_check_alloc(writes_point_size ? vs->spds.pos_points : vs->spds.pos_triangles))
       return;
 #else
    if (!panvk_priv_mem_check_alloc(vs->rsd))
@@ -2219,7 +2251,12 @@ panvk_cmd_draw_indirect(struct panvk_cmd_buffer *cmdbuf,
 
    /* If there's no vertex shader, we can skip the draw. */
 #if PAN_ARCH == 9
-   if (!panvk_priv_mem_check_alloc(vs->spd))
+   const struct vk_input_assembly_state *ia =
+      &cmdbuf->vk.dynamic_graphics_state.ia;
+   bool writes_point_size =
+      vs->info.vs.writes_point_size &&
+      ia->primitive_topology == VK_PRIMITIVE_TOPOLOGY_POINT_LIST;
+   if (!panvk_priv_mem_check_alloc(writes_point_size ? vs->spds.pos_points : vs->spds.pos_triangles))
       return;
 #else
    if (!panvk_priv_mem_check_alloc(vs->rsd))

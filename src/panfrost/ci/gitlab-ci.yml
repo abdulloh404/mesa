@@ -158,7 +158,7 @@ panfrost-g57-vk:arm64:
     DRIVER_NAME: panvk
     MESA_VK_IGNORE_CONFORMANCE_WARNING: 1
     PAN_I_WANT_A_BROKEN_VULKAN_DRIVER: 1
-    PANVK_DEBUG: "no_known_warn,sync,cs,coherent_before_cached"
+    PANVK_DEBUG: "sync,cs,coherent_before_cached"
     DEQP_SUITE: panfrost-g57-vk
     HWCI_START_WESTON: 1
 
