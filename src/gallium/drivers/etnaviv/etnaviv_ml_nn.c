@@ -602,8 +602,9 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
                         poperation->conv.bias_tensor->dims[2] *
                         poperation->conv.bias_tensor->dims[3] *
                         sizeof(int32_t);
-   operation->bias_tensor = malloc(bias_size);
-   memcpy(operation->bias_tensor, poperation->conv.bias_tensor->data, bias_size);
+   operation->bias_tensor = calloc(1, bias_size);
+   if (poperation->conv.bias_tensor->data)
+      memcpy(operation->bias_tensor, poperation->conv.bias_tensor->data, bias_size);
    operation->bias_tensor_size = bias_size;
 
    if (operation->pointwise && operation->input_channels == 1)
