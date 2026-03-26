@@ -130,6 +130,7 @@ panvk_per_arch(get_physical_device_extensions)(
       .KHR_vulkan_memory_model = true,
       .KHR_zero_initialize_workgroup_memory = true,
       .EXT_4444_formats = true,
+      .EXT_blend_operation_advanced = true,
       .EXT_border_color_swizzle = true,
       .EXT_buffer_device_address = true,
       .EXT_calibrated_timestamps =
@@ -491,6 +492,9 @@ panvk_per_arch(get_physical_device_features)(
       /* VK_EXT_4444_formats */
       .formatA4R4G4B4 = true,
       .formatA4B4G4R4 = true,
+
+      /* VK_EXT_blend_operation_advanced */
+      .advancedBlendCoherentOperations = true,
 
       /* VK_EXT_color_write_enable */
       .colorWriteEnable = true,
@@ -1126,6 +1130,14 @@ panvk_per_arch(get_physical_device_properties)(
       /* Sparse binding not supported yet. */
       .image2DViewOf3DSparse = false,
       .defaultVertexAttributeValue = VK_DEFAULT_VERTEX_ATTRIBUTE_VALUE_ZERO_ZERO_ZERO_ZERO_KHR,
+
+      /* VK_EXT_blend_operation_advanced */
+      .advancedBlendMaxColorAttachments = max_cbuf_atts,
+      .advancedBlendIndependentBlend = false,
+      .advancedBlendNonPremultipliedSrcColor = false,
+      .advancedBlendNonPremultipliedDstColor = true,
+      .advancedBlendCorrelatedOverlap = false,
+      .advancedBlendAllOperations = true,
 
       /* VK_EXT_custom_border_color */
       .maxCustomBorderColorSamplers = 32768,

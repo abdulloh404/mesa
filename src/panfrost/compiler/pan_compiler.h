@@ -27,6 +27,8 @@ void pan_preprocess_nir(nir_shader *nir, unsigned gpu_id);
 void pan_optimize_nir(nir_shader *nir, unsigned gpu_id);
 void pan_postprocess_nir(nir_shader *nir, unsigned gpu_id);
 
+bool pan_opt_bcsel_to_if(nir_shader *shader);
+
 #define PAN_PRINTF_BUFFER_SIZE 16384
 
 /* Any address with the top bit set is treated OOB by the hardware when

@@ -3,22 +3,23 @@
  * SPDX-License-Identifier: MIT
  */
 
+#include "pan_fb_preload.h"
 #include <math.h>
 #include <stdio.h>
 #include "compiler/nir/nir_builder.h"
+#include "compiler/pan_compiler.h"
+#include "compiler/pan_nir.h"
 #include "util/u_math.h"
 #include "pan_afbc.h"
+#include "pan_blend.h"
 #include "pan_blend_cso.h"
 #include "pan_desc.h"
 #include "pan_encoder.h"
-#include "pan_fb_preload.h"
 #include "pan_jc.h"
 #include "pan_pool.h"
 #include "pan_shader.h"
 #include "pan_texture.h"
 #include "pan_trace.h"
-#include "compiler/pan_compiler.h"
-#include "compiler/pan_nir.h"
 
 #if PAN_ARCH >= 6
 /* On Midgard, the native preload infrastructure (via MFBD preloads) is broken
@@ -308,11 +309,9 @@ pan_preload_get_blend_shaders(struct pan_fb_preload_cache *cache,
       blend_state.rts[i] = (struct pan_blend_rt_state){
          .format = rts[i]->format,
          .nr_samples = pan_image_view_get_nr_samples(rts[i]),
-         .equation =
-            {
-               .blend_enable = false,
-               .color_mask = 0xf,
-            },
+         .color_mask = 0xf,
+         .mode = pan_pack_blend_equation(
+            &(struct pan_blend_equation){.blend_enable = false}),
       };
 
       pthread_mutex_lock(&cache->blend_shader_cache->lock);

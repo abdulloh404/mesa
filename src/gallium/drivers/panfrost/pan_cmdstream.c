@@ -4299,8 +4299,8 @@ panfrost_create_blend_state(struct pipe_context *pipe,
       unsigned g = blend->independent_blend_enable ? c : 0;
       const struct pipe_rt_blend_state pipe = blend->rt[g];
       struct pan_blend_equation equation = {0};
+      unsigned color_mask = pipe.colormask;
 
-      equation.color_mask = pipe.colormask;
       equation.blend_enable = pipe.blend_enable;
 
       if (pipe.blend_enable) {
@@ -4319,14 +4319,16 @@ panfrost_create_blend_state(struct pipe_context *pipe,
       unsigned constant_mask = pan_blend_constant_mask(equation);
       const bool supports_2src = pan_blend_supports_2src(PAN_ARCH);
       so->info[c] = (struct pan_blend_info){
-         .enabled = (equation.color_mask != 0) &&
-                    !(blend->logicop_enable &&
-                      blend->logicop_func == PIPE_LOGICOP_NOOP),
-         .opaque = !blend->logicop_enable && pan_blend_is_opaque(equation),
+         .enabled =
+            (color_mask != 0) && !(blend->logicop_enable &&
+                                   blend->logicop_func == PIPE_LOGICOP_NOOP),
+         .opaque =
+            !blend->logicop_enable && pan_blend_is_opaque(equation, color_mask),
          .constant_mask = constant_mask,
 
          /* TODO: check the dest for the logicop */
-         .load_dest = blend->logicop_enable || pan_blend_reads_dest(equation),
+         .load_dest =
+            blend->logicop_enable || pan_blend_reads_dest(equation, color_mask),
 
          /* Could this possibly be fixed-function? */
          .fixed_function =
@@ -4336,14 +4338,16 @@ panfrost_create_blend_state(struct pipe_context *pipe,
 
          .fixed_function_float =
             !blend->logicop_enable &&
-            pan_blend_can_fixed_function(PAN_ARCH, float_equation, supports_2src) &&
+            pan_blend_can_fixed_function(PAN_ARCH, float_equation,
+                                         supports_2src) &&
             (!constant_mask || pan_blend_supports_constant(PAN_ARCH, c)),
 
-         .alpha_zero_nop = pan_blend_alpha_zero_nop(equation),
-         .alpha_one_store = pan_blend_alpha_one_store(equation),
+         .alpha_zero_nop = pan_blend_alpha_zero_nop(equation, color_mask),
+         .alpha_one_store = pan_blend_alpha_one_store(equation, color_mask),
       };
 
-      so->pan.rts[c].equation = equation;
+      so->pan.rts[c].color_mask = color_mask;
+      so->pan.rts[c].mode = pan_pack_blend_equation(&equation);
 
       /* Bifrost needs to know if any render target loads its
        * destination in the hot draw path, so precompute this */
@@ -4358,9 +4362,9 @@ panfrost_create_blend_state(struct pipe_context *pipe,
       /* Converting equations to Mali style is expensive, do it at
        * CSO create time instead of draw-time */
       if (so->info[c].fixed_function)
-         so->equation[c] = pan_pack_blend(equation);
+         so->equation[c] = pan_pack_blend(equation, color_mask);
       if (so->info[c].fixed_function_float)
-         so->float_equation[c] = pan_pack_blend(float_equation);
+         so->float_equation[c] = pan_pack_blend(float_equation, color_mask);
    }
 
    return so;

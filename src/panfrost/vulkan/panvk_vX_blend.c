@@ -7,6 +7,7 @@
 
 #include "nir_builder.h"
 
+#include "pan_blend.h"
 #include "vk_blend.h"
 #include "vk_format.h"
 #include "vk_graphics_state.h"
@@ -54,9 +55,37 @@ get_blend_shader(struct panvk_device *dev,
 {
    struct panvk_physical_device *pdev =
       to_panvk_physical_device(dev->vk.physical);
+   struct panvk_internal_shader *shader;
+
+   assert(state->logicop_enable || state->alpha_to_one ||
+          state->rts[rt].advanced_blend ||
+          !pan_blend_is_opaque(pan_unpack_blend_equation(state->rts[rt].mode),
+                               state->rts[rt].color_mask));
+   assert(state->rts[rt].color_mask != 0);
+
    struct panvk_blend_shader_key key = {
       .type = PANVK_META_OBJECT_KEY_BLEND_SHADER,
-      .info = {
+   };
+
+   if (state->rts[rt].advanced_blend) {
+      const struct pan_blend_advanced adv =
+         pan_unpack_blend_advanced(state->rts[rt].mode);
+
+      key.info = (struct pan_blend_shader_key){
+         .format = state->rts[rt].format,
+         .src0_type = src0_type,
+         .src1_type = src1_type,
+         .rt = rt,
+         .nr_samples = state->rts[rt].nr_samples,
+         .color_mask = state->rts[rt].color_mask,
+         .advanced_blend = true,
+         .adv = adv,
+      };
+   } else {
+      const struct pan_blend_equation equation =
+         pan_unpack_blend_equation(state->rts[rt].mode);
+
+      key.info = (struct pan_blend_shader_key){
          .format = state->rts[rt].format,
          .src0_type = src0_type,
          .src1_type = src1_type,
@@ -64,15 +93,14 @@ get_blend_shader(struct panvk_device *dev,
          .logicop_enable = state->logicop_enable,
          .logicop_func = state->logicop_func,
          .nr_samples = state->rts[rt].nr_samples,
-         .equation = state->rts[rt].equation,
+         .equation = equation,
+         .color_mask = state->rts[rt].color_mask,
          .alpha_to_one = state->alpha_to_one,
-      },
-   };
-   struct panvk_internal_shader *shader;
+      };
 
-   assert(state->logicop_enable || state->alpha_to_one ||
-          !pan_blend_is_opaque(state->rts[rt].equation));
-   assert(state->rts[rt].equation.color_mask != 0);
+      assert(state->logicop_enable || state->alpha_to_one ||
+             !pan_blend_is_opaque(equation, state->rts[rt].color_mask));
+   }
 
    VkShaderEXT shader_handle = (VkShaderEXT)vk_meta_lookup_object(
       &dev->meta, VK_OBJECT_TYPE_SHADER_EXT, &key, sizeof(key));
@@ -84,6 +112,14 @@ get_blend_shader(struct panvk_device *dev,
 
    NIR_PASS(_, nir, nir_shader_instructions_pass, lower_load_blend_const,
             nir_metadata_control_flow, NULL);
+
+   /* Convert expensive bcsel operations to structured if/else control flow
+    * before the optimization loop runs. This must happen before CSE merges
+    * the dependency chains of the then/else branches, making them impossible
+    * to separate later. The created if/else nodes are marked dont_flatten
+    * so the optimization loop's peephole_select won't convert them back.
+    */
+   NIR_PASS(_, nir, pan_opt_bcsel_to_if);
 
    /* Compile the NIR shader */
    struct pan_compile_inputs inputs = {
@@ -122,18 +158,31 @@ emit_blend_desc(const struct pan_blend_state *state, uint8_t rt_idx,
    const struct pan_blend_rt_state *rt = &state->rts[rt_idx];
 
    pan_pack(bd, BLEND, cfg) {
-      if (loc == MESA_VK_ATTACHMENT_UNUSED || !rt->equation.color_mask) {
+      if (loc == MESA_VK_ATTACHMENT_UNUSED || !rt->color_mask) {
          cfg.enable = false;
          cfg.internal.mode = MALI_BLEND_MODE_OFF;
          continue;
       }
 
       cfg.srgb = util_format_is_srgb(rt->format);
-      cfg.load_destination = pan_blend_reads_dest(rt->equation);
       cfg.round_to_fb_precision = true;
       cfg.blend_constant = constant;
 
+      /* Advanced blend always reads destination and uses a shader */
+      if (rt->advanced_blend) {
+         cfg.load_destination = true;
+         assert(blend_shader);
+      }
+
       if (blend_shader) {
+         /* For non-advanced blend with shader, check if we read dest */
+         if (!rt->advanced_blend) {
+            const struct pan_blend_equation equation =
+               pan_unpack_blend_equation(rt->mode);
+            cfg.load_destination =
+               pan_blend_reads_dest(equation, rt->color_mask);
+         }
+
          /* Blend and fragment shaders must be in the same 4G region. */
          assert((blend_shader >> 32) == (fs_code >> 32));
          /* Blend shader must be 16-byte aligned. */
@@ -156,12 +205,19 @@ emit_blend_desc(const struct pan_blend_state *state, uint8_t rt_idx,
             ret_offset ? fs_code + ret_offset : 0;
 #endif
       } else {
-         bool opaque = pan_blend_is_opaque(rt->equation);
+         /* Fixed function path - never used for advanced blend */
+         const struct pan_blend_equation equation =
+            pan_unpack_blend_equation(rt->mode);
+
+         cfg.load_destination = pan_blend_reads_dest(equation, rt->color_mask);
+
+         bool opaque = pan_blend_is_opaque(equation, rt->color_mask);
 
          cfg.internal.mode =
             opaque ? MALI_BLEND_MODE_OPAQUE : MALI_BLEND_MODE_FIXED_FUNCTION;
 
-         pan_blend_to_fixed_function_equation(rt->equation, &cfg.equation);
+         pan_blend_to_fixed_function_equation(equation, rt->color_mask,
+                                              &cfg.equation);
 
          /* If we want the conversion to work properly, num_comps must be set to
           * 4.
@@ -196,9 +252,9 @@ emit_blend_desc(const struct pan_blend_state *state, uint8_t rt_idx,
 
          if (!opaque) {
             cfg.internal.fixed_function.alpha_zero_nop =
-               pan_blend_alpha_zero_nop(rt->equation);
+               pan_blend_alpha_zero_nop(equation, rt->color_mask);
             cfg.internal.fixed_function.alpha_one_store =
-               pan_blend_alpha_one_store(rt->equation);
+               pan_blend_alpha_one_store(equation, rt->color_mask);
          }
 #endif
       }
@@ -219,10 +275,17 @@ blend_needs_shader(const struct pan_blend_state *state, unsigned rt_idx,
    if (state->alpha_to_one)
       return true;
 
+   /* advanced_blend always requires a blend shader */
+   if (rt->advanced_blend)
+      return true;
+
+   const struct pan_blend_equation equation =
+      pan_unpack_blend_equation(rt->mode);
+
    /* If the output is opaque, we don't need a blend shader, no matter the
     * format.
     */
-   if (pan_blend_is_opaque(rt->equation))
+   if (pan_blend_is_opaque(equation, rt->color_mask))
       return false;
 
    /* Not all formats can be blended by fixed-function hardware */
@@ -230,10 +293,10 @@ blend_needs_shader(const struct pan_blend_state *state, unsigned rt_idx,
       return true;
 
    bool supports_2src = pan_blend_supports_2src(PAN_ARCH);
-   if (!pan_blend_can_fixed_function(PAN_ARCH, rt->equation, supports_2src))
+   if (!pan_blend_can_fixed_function(PAN_ARCH, equation, supports_2src))
       return true;
 
-   unsigned constant_mask = pan_blend_constant_mask(rt->equation);
+   unsigned constant_mask = pan_blend_constant_mask(equation);
 
    /* v6 doesn't support blend constants in FF blend equations. */
    if (constant_mask && PAN_ARCH == 6)
@@ -335,29 +398,54 @@ panvk_per_arch(blend_emit_descs)(struct panvk_cmd_buffer *cmdbuf,
          continue;
 
       rt->nr_samples = color_attachment_samples[i];
-      rt->equation.blend_enable = cb->attachments[i].blend_enable;
-      rt->equation.is_float = is_float;
-      rt->equation.color_mask = cb->attachments[i].write_mask;
+      rt->color_mask = cb->attachments[i].write_mask;
 
-      rt->equation.rgb_func =
-         vk_blend_op_to_pipe(cb->attachments[i].color_blend_op);
-      rt->equation.rgb_src_factor =
-         vk_blend_factor_to_pipe(cb->attachments[i].src_color_blend_factor);
-      rt->equation.rgb_dst_factor =
-         vk_blend_factor_to_pipe(cb->attachments[i].dst_color_blend_factor);
-      rt->equation.alpha_func =
-         vk_blend_op_to_pipe(cb->attachments[i].alpha_blend_op);
-      rt->equation.alpha_src_factor =
-         vk_blend_factor_to_pipe(cb->attachments[i].src_alpha_blend_factor);
-      rt->equation.alpha_dst_factor =
-         vk_blend_factor_to_pipe(cb->attachments[i].dst_alpha_blend_factor);
+      /* Check for advanced blend mode */
+      if (cb->attachments[i].color_blend_op >= VK_BLEND_OP_ZERO_EXT) {
+         rt->advanced_blend = true;
 
-      /* We have the format and the constants so we can optimize the blend
-       * equation before we decide if we actually need a blend shader.
-       */
-      pan_blend_optimize_equation(&rt->equation, rt->format, bs.constants);
+         struct pan_blend_advanced adv = {
+            .op =
+               vk_advanced_blend_op_to_pipe(cb->attachments[i].color_blend_op),
+            .overlap =
+               vk_blend_overlap_to_pipe(cb->attachments[i].blend_overlap),
+            .src_premultiplied = cb->attachments[i].src_premultiplied,
+            .dst_premultiplied = cb->attachments[i].dst_premultiplied,
+            .clamp_results = cb->attachments[i].clamp_results,
+         };
+         rt->mode = pan_pack_blend_advanced(&adv);
 
-      blend_info->any_dest_read |= pan_blend_reads_dest(rt->equation);
+         /* Advanced blend always reads destination */
+         blend_info->any_dest_read = true;
+      } else {
+
+         struct pan_blend_equation equation = {
+            .blend_enable = cb->attachments[i].blend_enable,
+            .is_float = is_float,
+            .rgb_func = vk_blend_op_to_pipe(cb->attachments[i].color_blend_op),
+            .rgb_src_factor = vk_blend_factor_to_pipe(
+               cb->attachments[i].src_color_blend_factor),
+            .rgb_dst_factor = vk_blend_factor_to_pipe(
+               cb->attachments[i].dst_color_blend_factor),
+            .alpha_func =
+               vk_blend_op_to_pipe(cb->attachments[i].alpha_blend_op),
+            .alpha_src_factor = vk_blend_factor_to_pipe(
+               cb->attachments[i].src_alpha_blend_factor),
+            .alpha_dst_factor = vk_blend_factor_to_pipe(
+               cb->attachments[i].dst_alpha_blend_factor),
+         };
+
+         /* We have the format and the constants so we can optimize the blend
+          * equation before we decide if we actually need a blend shader.
+          */
+         pan_blend_optimize_equation(&equation, &rt->color_mask, rt->format,
+                                     bs.constants);
+
+         rt->mode = pan_pack_blend_equation(&equation);
+
+         blend_info->any_dest_read |=
+            pan_blend_reads_dest(equation, rt->color_mask);
+      }
 
       if (blend_needs_shader(&bs, i, &ff_blend_constant)) {
          nir_alu_type src0_type = fs_info->bifrost.blend[loc].type;
@@ -368,8 +456,12 @@ panvk_per_arch(blend_emit_descs)(struct panvk_cmd_buffer *cmdbuf,
          if (result != VK_SUCCESS)
             return result;
 
-         blend_info->shader_loads_blend_const |=
-            pan_blend_constant_mask(rt->equation) != 0;
+         /* Advanced blend doesn't use blend constants */
+         if (!rt->advanced_blend) {
+            blend_info->shader_loads_blend_const |=
+               pan_blend_constant_mask(pan_unpack_blend_equation(rt->mode)) !=
+               0;
+         }
          blend_info->needs_shader = true;
       }
    }

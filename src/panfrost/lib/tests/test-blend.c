@@ -9,6 +9,7 @@
 struct test {
    const char *label;
    struct pan_blend_equation eq;
+   unsigned color_mask;
    unsigned constant_mask;
    bool reads_dest;
    bool opaque;
@@ -28,8 +29,8 @@ static const struct test blend_tests[] = {
       "Replace",
       {
          .blend_enable = false,
-         .color_mask = 0xF,
       },
+      .color_mask = 0xF,
       .constant_mask = 0x0,
       .reads_dest = false,
       .opaque = true,
@@ -42,12 +43,12 @@ static const struct test blend_tests[] = {
       "Alpha",
       {
          .blend_enable = true,
-         .color_mask = 0xF,
 
          RGBA(func, PIPE_BLEND_ADD),
          RGBA(src_factor, PIPE_BLENDFACTOR_SRC_ALPHA),
          RGBA(dst_factor, PIPE_BLENDFACTOR_INV_SRC_ALPHA),
       },
+      .color_mask = 0xF,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -60,12 +61,12 @@ static const struct test blend_tests[] = {
       "Additive",
       {
          .blend_enable = true,
-         .color_mask = 0xF,
 
          RGBA(func, PIPE_BLEND_ADD),
          RGBA(src_factor, PIPE_BLENDFACTOR_ONE),
          RGBA(dst_factor, PIPE_BLENDFACTOR_ONE),
       },
+      .color_mask = 0xF,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -78,12 +79,12 @@ static const struct test blend_tests[] = {
       "Additive-Alpha",
       {
          .blend_enable = true,
-         .color_mask = 0xF,
 
          RGBA(func, PIPE_BLEND_ADD),
          RGBA(src_factor, PIPE_BLENDFACTOR_SRC_ALPHA),
          RGBA(dst_factor, PIPE_BLENDFACTOR_ONE),
       },
+      .color_mask = 0xF,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -96,12 +97,12 @@ static const struct test blend_tests[] = {
       "Subtractive",
       {
          .blend_enable = true,
-         .color_mask = 0xF,
 
          RGBA(func, PIPE_BLEND_SUBTRACT),
          RGBA(src_factor, PIPE_BLENDFACTOR_ONE),
          RGBA(dst_factor, PIPE_BLENDFACTOR_ONE),
       },
+      .color_mask = 0xF,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -114,12 +115,12 @@ static const struct test blend_tests[] = {
       "Subtractive-Alpha",
       {
          .blend_enable = true,
-         .color_mask = 0xF,
 
          RGBA(func, PIPE_BLEND_SUBTRACT),
          RGBA(src_factor, PIPE_BLENDFACTOR_SRC_ALPHA),
          RGBA(dst_factor, PIPE_BLENDFACTOR_ONE),
       },
+      .color_mask = 0xF,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -132,12 +133,12 @@ static const struct test blend_tests[] = {
       "Modulate",
       {
          .blend_enable = true,
-         .color_mask = 0xF,
 
          RGBA(func, PIPE_BLEND_ADD),
          RGBA(src_factor, PIPE_BLENDFACTOR_ZERO),
          RGBA(dst_factor, PIPE_BLENDFACTOR_SRC_COLOR),
       },
+      .color_mask = 0xF,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -150,8 +151,8 @@ static const struct test blend_tests[] = {
       "Replace masked",
       {
          .blend_enable = false,
-         .color_mask = 0x3,
       },
+      .color_mask = 0x3,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -164,12 +165,12 @@ static const struct test blend_tests[] = {
       "Modulate masked",
       {
          .blend_enable = true,
-         .color_mask = 0xA,
 
          RGBA(func, PIPE_BLEND_ADD),
          RGBA(src_factor, PIPE_BLENDFACTOR_ZERO),
          RGBA(dst_factor, PIPE_BLENDFACTOR_SRC_COLOR),
       },
+      .color_mask = 0xA,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -182,12 +183,12 @@ static const struct test blend_tests[] = {
       "src*dst + dst*src",
       {
          .blend_enable = true,
-         .color_mask = 0xF,
 
          RGBA(func, PIPE_BLEND_ADD),
          RGBA(src_factor, PIPE_BLENDFACTOR_DST_COLOR),
          RGBA(dst_factor, PIPE_BLENDFACTOR_SRC_COLOR),
       },
+      .color_mask = 0xF,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -200,7 +201,6 @@ static const struct test blend_tests[] = {
       "Mixed src*dst + dst*src masked I",
       {
          .blend_enable = true,
-         .color_mask = 0xC,
 
          .rgb_func = PIPE_BLEND_ADD,
          .rgb_src_factor = PIPE_BLENDFACTOR_ONE,
@@ -210,6 +210,7 @@ static const struct test blend_tests[] = {
          .alpha_src_factor = PIPE_BLENDFACTOR_DST_COLOR,
          .alpha_dst_factor= PIPE_BLENDFACTOR_SRC_COLOR,
       },
+      .color_mask = 0xC,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -222,7 +223,6 @@ static const struct test blend_tests[] = {
       "Mixed src*dst + dst*src masked II",
       {
          .blend_enable = true,
-         .color_mask = 0xC,
 
          .rgb_func = PIPE_BLEND_ADD,
          .rgb_src_factor = PIPE_BLENDFACTOR_ONE,
@@ -232,6 +232,7 @@ static const struct test blend_tests[] = {
          .alpha_src_factor = PIPE_BLENDFACTOR_DST_ALPHA,
          .alpha_dst_factor= PIPE_BLENDFACTOR_SRC_COLOR,
       },
+      .color_mask = 0xC,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -244,7 +245,6 @@ static const struct test blend_tests[] = {
       "Mixed src*dst + dst*src masked III",
       {
          .blend_enable = true,
-         .color_mask = 0xC,
 
          .rgb_func = PIPE_BLEND_ADD,
          .rgb_src_factor = PIPE_BLENDFACTOR_ONE,
@@ -254,6 +254,7 @@ static const struct test blend_tests[] = {
          .alpha_src_factor = PIPE_BLENDFACTOR_DST_ALPHA,
          .alpha_dst_factor= PIPE_BLENDFACTOR_SRC_ALPHA,
       },
+      .color_mask = 0xC,
       .constant_mask = 0x0,
       .reads_dest = true,
       .opaque = false,
@@ -292,14 +293,15 @@ main(int argc, const char **argv)
    for (unsigned i = 0; i < ARRAY_SIZE(blend_tests); ++i) {
       struct test T = blend_tests[i];
       ASSERT_EQ(T.constant_mask, pan_blend_constant_mask(T.eq));
-      ASSERT_EQ(T.reads_dest, pan_blend_reads_dest(T.eq));
-      ASSERT_EQ(T.opaque, pan_blend_is_opaque(T.eq));
-      ASSERT_EQ(T.fixed_function, pan_blend_can_fixed_function(arch, T.eq, true));
-      ASSERT_EQ(T.alpha_zero_nop, pan_blend_alpha_zero_nop(T.eq));
-      ASSERT_EQ(T.alpha_one_store, pan_blend_alpha_one_store(T.eq));
+      ASSERT_EQ(T.reads_dest, pan_blend_reads_dest(T.eq, T.color_mask));
+      ASSERT_EQ(T.opaque, pan_blend_is_opaque(T.eq, T.color_mask));
+      ASSERT_EQ(T.fixed_function, pan_blend_can_fixed_function(T.eq, true));
+      ASSERT_EQ(T.alpha_zero_nop, pan_blend_alpha_zero_nop(T.eq, T.color_mask));
+      ASSERT_EQ(T.alpha_one_store,
+                pan_blend_alpha_one_store(T.eq, T.color_mask));
 
-      if (pan_blend_can_fixed_function(arch, T.eq, true)) {
-         ASSERT_EQ(T.hardware, pan_pack_blend(T.eq));
+      if (pan_blend_can_fixed_function(T.eq, true)) {
+         ASSERT_EQ(T.hardware, pan_pack_blend(T.eq, T.color_mask));
       }
    }
 

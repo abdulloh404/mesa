@@ -371,7 +371,11 @@ maxv3(nir_builder *b, nir_def *v)
 static nir_def *
 lumv3(nir_builder *b, nir_def *c)
 {
-   return nir_fdot(b, c, nir_imm_vec3(b, 0.30, 0.59, 0.11));
+   unsigned bit_size = c->bit_size;
+   nir_def *weights = nir_vec3(b, nir_imm_floatN_t(b, 0.30, bit_size),
+                               nir_imm_floatN_t(b, 0.59, bit_size),
+                               nir_imm_floatN_t(b, 0.11, bit_size));
+   return nir_fdot(b, c, weights);
 }
 
 static nir_def *
@@ -428,10 +432,11 @@ set_lum_sat(nir_builder *b, nir_def *cbase, nir_def *csat, nir_def *clum)
    nir_def *minbase = minv3(b, cbase);
 
    /* Scale saturation: (cbase - min) * ssat / sbase */
+   unsigned bit_size = cbase->bit_size;
    nir_def *scaled = nir_bcsel(b,
                                nir_fgt_imm(b, sbase, 0.0),
                                nir_fdiv(b, nir_fmul(b, nir_fsub(b, cbase, minbase), ssat), sbase),
-                               imm3(b, 0.0));
+                               imm3(b, 0.0, bit_size));
 
    return set_lum(b, scaled, clum);
 }
@@ -480,14 +485,14 @@ static nir_def *
 blend_lineardodge(nir_builder *b, nir_def *src, nir_def *dst)
 {
    /* min(1, src + dst) */
-   return nir_fmin(b, imm3(b, 1.0), nir_fadd(b, src, dst));
+   return nir_fmin(b, imm3(b, 1.0, src->bit_size), nir_fadd(b, src, dst));
 }
 
 static nir_def *
 blend_linearburn(nir_builder *b, nir_def *src, nir_def *dst)
 {
    /* max(0, src + dst - 1) */
-   return nir_fmax(b, nir_imm_float(b, 0.0),
+   return nir_fmax(b, nir_imm_floatN_t(b, 0.0, src->bit_size),
                    nir_fadd(b, src, nir_fadd_imm(b, dst, -1.0)));
 }
 
@@ -500,19 +505,20 @@ blend_vividlight(nir_builder *b, nir_def *src, nir_def *dst)
     * if src < 1: min(1, dst / (2*(1-src)))
     * else: 1
     */
+   unsigned bit_size = src->bit_size;
    nir_def *two_src = nir_fmul_imm(b, src, 2.0);
    nir_def *one_minus_dst = nir_fsub_imm(b, 1.0, dst);
    nir_def *one_minus_src = nir_fsub_imm(b, 1.0, src);
 
    nir_def *case_lt_half = nir_fsub_imm(b, 1.0,
-                                        nir_fmin(b, imm3(b, 1.0), nir_fdiv(b, one_minus_dst, two_src)));
-   nir_def *case_lt_one = nir_fmin(b, imm3(b, 1.0),
+                                        nir_fmin(b, imm3(b, 1.0, bit_size), nir_fdiv(b, one_minus_dst, two_src)));
+   nir_def *case_lt_one = nir_fmin(b, imm3(b, 1.0, bit_size),
                                    nir_fdiv(b, dst, nir_fmul_imm(b, one_minus_src, 2.0)));
 
-   return nir_bcsel(b, nir_fle_imm(b, src, 0.0), imm3(b, 0.0),
+   return nir_bcsel(b, nir_fle_imm(b, src, 0.0), imm3(b, 0.0, bit_size),
                     nir_bcsel(b, nir_flt_imm(b, src, 0.5), case_lt_half,
                               nir_bcsel(b, nir_flt_imm(b, src, 1.0), case_lt_one,
-                                        imm3(b, 1.0))));
+                                        imm3(b, 1.0, bit_size))));
 }
 
 static nir_def *
@@ -523,12 +529,13 @@ blend_linearlight(nir_builder *b, nir_def *src, nir_def *dst)
     * if 2*src + dst <= 1: 0
     * else: 2*src + dst - 1
     */
+   unsigned bit_size = src->bit_size;
    nir_def *two_src = nir_fmul_imm(b, src, 2.0);
    nir_def *sum = nir_fadd(b, two_src, dst);
-   nir_def *result = nir_fsub(b, sum, imm3(b, 1.0));
+   nir_def *result = nir_fsub(b, sum, imm3(b, 1.0, bit_size));
 
-   return nir_bcsel(b, nir_fgt_imm(b, sum, 2.0), imm3(b, 1.0),
-                    nir_bcsel(b, nir_fge(b, imm3(b, 1.0), sum), imm3(b, 0.0),
+   return nir_bcsel(b, nir_fgt_imm(b, sum, 2.0), imm3(b, 1.0, bit_size),
+                    nir_bcsel(b, nir_fge(b, imm3(b, 1.0, bit_size), sum), imm3(b, 0.0, bit_size),
                               result));
 }
 
@@ -541,8 +548,9 @@ blend_pinlight(nir_builder *b, nir_def *src, nir_def *dst)
     * if (2*src - 1 <= dst) && src < 0.5*dst: 2*src
     * if (2*src - 1 <= dst) && src >= 0.5*dst: dst
     */
+   unsigned bit_size = src->bit_size;
    nir_def *two_src = nir_fmul_imm(b, src, 2.0);
-   nir_def *two_src_minus_1 = nir_fsub(b, two_src, imm3(b, 1.0));
+   nir_def *two_src_minus_1 = nir_fsub(b, two_src, imm3(b, 1.0, bit_size));
    nir_def *half_dst = nir_fmul_imm(b, dst, 0.5);
 
    nir_def *cond1 = nir_flt(b, dst, two_src_minus_1);
@@ -550,7 +558,7 @@ blend_pinlight(nir_builder *b, nir_def *src, nir_def *dst)
    nir_def *cond3 = nir_flt(b, src, half_dst);
 
    return nir_bcsel(b, cond1,
-                    nir_bcsel(b, cond2, imm3(b, 0.0), two_src_minus_1),
+                    nir_bcsel(b, cond2, imm3(b, 0.0, bit_size), two_src_minus_1),
                     nir_bcsel(b, cond3, two_src, dst));
 }
 
@@ -560,10 +568,11 @@ blend_hardmix(nir_builder *b, nir_def *src, nir_def *dst)
    /* if src + dst >= 1: 1, else 0.
     * Use small epsilon to handle 8-bit quantization.
     */
+   unsigned bit_size = src->bit_size;
    nir_def *sum = nir_fadd(b, src, dst);
-   nir_def *threshold = nir_imm_float(b, 1.0 - 0.5 / 255.0); /* ~0.998039 */
+   nir_def *threshold = nir_imm_floatN_t(b, 1.0 - 0.5 / 255.0, bit_size);
    return nir_bcsel(b, nir_fge(b, sum, threshold),
-                    imm3(b, 1.0), imm3(b, 0.0));
+                    imm3(b, 1.0, bit_size), imm3(b, 0.0, bit_size));
 }
 
 /*
@@ -650,9 +659,7 @@ calc_blend_factor(nir_builder *b, enum pipe_advanced_blend_mode blend_op, nir_de
 }
 
 static nir_def *
-calc_additional_rgb_blend(nir_builder *b, const nir_lower_blend_options *options,
-                          unsigned rt,
-                          nir_def *src, nir_def *dst)
+calc_additional_rgb_blend(nir_builder *b, nir_def *src, nir_def *dst, const nir_lower_blend_rt *rt)
 {
    nir_def *src_rgb = nir_trim_vector(b, src, 3);
    nir_def *dst_rgb = nir_trim_vector(b, dst, 3);
@@ -660,34 +667,35 @@ calc_additional_rgb_blend(nir_builder *b, const nir_lower_blend_options *options
    nir_def *dst_a = nir_channel(b, dst, 3);
 
    /* Premultiply if non-premultiplied */
-   if (!options->rt[rt].src_premultiplied)
+   if (!rt->src_premultiplied)
       src_rgb = nir_fmul(b, src_rgb, src_a);
-   if (!options->rt[rt].dst_premultiplied)
+   if (!rt->dst_premultiplied)
       dst_rgb = nir_fmul(b, dst_rgb, dst_a);
 
+   unsigned bit_size = src->bit_size;
    nir_def *rgb, *a;
 
-   switch (options->rt[rt].blend_mode) {
+   switch (rt->blend_mode) {
    case PIPE_ADVANCED_BLEND_PLUS:
       rgb = nir_fadd(b, src_rgb, dst_rgb);
       a = nir_fadd(b, src_a, dst_a);
       break;
    case PIPE_ADVANCED_BLEND_PLUS_CLAMPED:
-      rgb = nir_fmin(b, imm3(b, 1.0), nir_fadd(b, src_rgb, dst_rgb));
-      a = nir_fmin(b, nir_imm_float(b, 1.0), nir_fadd(b, src_a, dst_a));
+      rgb = nir_fmin(b, imm3(b, 1.0, bit_size), nir_fadd(b, src_rgb, dst_rgb));
+      a = nir_fmin(b, nir_imm_floatN_t(b, 1.0, bit_size), nir_fadd(b, src_a, dst_a));
       break;
    case PIPE_ADVANCED_BLEND_PLUS_CLAMPED_ALPHA: {
-      nir_def *max_a = nir_fmin(b, nir_imm_float(b, 1.0), nir_fadd(b, src_a, dst_a));
+      nir_def *max_a = nir_fmin(b, nir_imm_floatN_t(b, 1.0, bit_size), nir_fadd(b, src_a, dst_a));
       rgb = nir_fmin(b, max_a, nir_fadd(b, src_rgb, dst_rgb));
       a = max_a;
       break;
    }
    case PIPE_ADVANCED_BLEND_PLUS_DARKER: {
-      nir_def *max_a = nir_fmin(b, nir_imm_float(b, 1.0), nir_fadd(b, src_a, dst_a));
+      nir_def *max_a = nir_fmin(b, nir_imm_floatN_t(b, 1.0, bit_size), nir_fadd(b, src_a, dst_a));
       /* max(0, max_a - ((src_a - src_rgb) + (dst_a - dst_rgb))) */
       nir_def *src_diff = nir_fsub(b, src_a, src_rgb);
       nir_def *dst_diff = nir_fsub(b, dst_a, dst_rgb);
-      rgb = nir_fmax(b, imm3(b, 0.0), nir_fsub(b, max_a, nir_fadd(b, src_diff, dst_diff)));
+      rgb = nir_fmax(b, imm3(b, 0.0, bit_size), nir_fsub(b, max_a, nir_fadd(b, src_diff, dst_diff)));
       a = max_a;
       break;
    }
@@ -696,8 +704,8 @@ calc_additional_rgb_blend(nir_builder *b, const nir_lower_blend_options *options
       a = nir_fsub(b, dst_a, src_a);
       break;
    case PIPE_ADVANCED_BLEND_MINUS_CLAMPED:
-      rgb = nir_fmax(b, imm3(b, 0.0), nir_fsub(b, dst_rgb, src_rgb));
-      a = nir_fmax(b, nir_imm_float(b, 0.0), nir_fsub(b, dst_a, src_a));
+      rgb = nir_fmax(b, imm3(b, 0.0, bit_size), nir_fsub(b, dst_rgb, src_rgb));
+      a = nir_fmax(b, nir_imm_floatN_t(b, 0.0, bit_size), nir_fsub(b, dst_a, src_a));
       break;
    case PIPE_ADVANCED_BLEND_CONTRAST: {
       /* res.rgb = (dst_a / 2) + 2 * (dst_rgb - dst_a/2) * (src_rgb - src_a/2) */
@@ -736,11 +744,11 @@ calc_additional_rgb_blend(nir_builder *b, const nir_lower_blend_options *options
    }
 
    /* If dst is non-premultiplied, the output should also be non-premultiplied */
-   if (!options->rt[rt].dst_premultiplied) {
+   if (!rt->dst_premultiplied) {
       rgb = nir_bcsel(b,
                       nir_fgt_imm(b, a, 0.0),
                       nir_fdiv(b, rgb, a),
-                      imm3(b, 0.0));
+                      imm3(b, 0.0, bit_size));
    }
 
    return nir_vec4(b, nir_channel(b, rgb, 0), nir_channel(b, rgb, 1),
@@ -793,25 +801,21 @@ static const float blend_xyz[][3] = {
    [PIPE_ADVANCED_BLEND_HARDMIX] = { 1, 1, 1 },
 };
 
-static nir_def *
-nir_blend_advanced(
-   nir_builder *b,
-   const nir_lower_blend_options *options,
-   unsigned rt,
-   nir_def *src, nir_def *dst)
+nir_def *
+nir_color_blend_advanced(nir_builder *b, nir_def *src, nir_def *dst,
+                         const nir_lower_blend_rt *rt)
 {
-   /* Advanced blend uses hardcoded 32-bit constants. Convert inputs to f32
-    * and convert back at the end.
+   /* All constants are created at the input bit size, so blend math runs in
+    * the native precision of the caller. This avoids unnecessary f16->f32
+    * conversion which can cause register pressure issues in blend shaders
+    * that are not allowed to spill.
     */
    const unsigned bit_size = src->bit_size;
-   src = nir_f2f32(b, src);
-   dst = nir_f2f32(b, dst);
 
    /* Check if this is an additional RGB blend op */
-   if (options->rt[rt].blend_mode >= PIPE_ADVANCED_BLEND_PLUS &&
-       options->rt[rt].blend_mode <= PIPE_ADVANCED_BLEND_BLUE) {
-      nir_def *result = calc_additional_rgb_blend(b, options, rt, src, dst);
-      return nir_f2fN(b, result, bit_size);
+   if (rt->blend_mode >= PIPE_ADVANCED_BLEND_PLUS &&
+       rt->blend_mode <= PIPE_ADVANCED_BLEND_BLUE) {
+      return calc_additional_rgb_blend(b, src, dst, rt);
    }
 
    nir_def *src_rgb = nir_trim_vector(b, src, 3);
@@ -821,31 +825,31 @@ nir_blend_advanced(
 
    /* Unpremultiply */
    nir_def *src_rgb_unpre;
-   if (options->rt[rt].src_premultiplied) {
+   if (rt->src_premultiplied) {
       src_rgb_unpre = nir_bcsel(b,
                                 nir_feq_imm(b, src_a, 0.0),
-                                imm3(b, 0.0),
+                                imm3(b, 0.0, bit_size),
                                 nir_fdiv(b, src_rgb, src_a));
    } else {
       src_rgb_unpre = src_rgb;
    }
 
    nir_def *dst_rgb_unpre;
-   if (options->rt[rt].dst_premultiplied) {
+   if (rt->dst_premultiplied) {
       dst_rgb_unpre = nir_bcsel(b,
                                 nir_feq_imm(b, dst_a, 0.0),
-                                imm3(b, 0.0),
+                                imm3(b, 0.0, bit_size),
                                 nir_fdiv(b, dst_rgb, dst_a));
    } else {
       dst_rgb_unpre = dst_rgb;
    }
 
    /* f(Cs', Cd') - may be NULL if X=0 (result unused) */
-   nir_def *factor = calc_blend_factor(b, options->rt[rt].blend_mode, src_rgb_unpre, dst_rgb_unpre);
+   nir_def *factor = calc_blend_factor(b, rt->blend_mode, src_rgb_unpre, dst_rgb_unpre);
 
    nir_def *p0, *p1, *p2;
 
-   switch (options->rt[rt].overlap) {
+   switch (rt->overlap) {
    case PIPE_BLEND_OVERLAP_UNCORRELATED:
       /* p0 = As * Ad, p1 = As * (1 - Ad), p2 = Ad * (1 - As) */
       p0 = nir_fmul(b, src_a, dst_a);
@@ -855,12 +859,12 @@ nir_blend_advanced(
    case PIPE_BLEND_OVERLAP_CONJOINT:
       /* p0 = min(As, Ad), p1 = max(As - Ad, 0), p2 = max(Ad - As, 0) */
       p0 = nir_fmin(b, src_a, dst_a);
-      p1 = nir_fmax(b, nir_fsub(b, src_a, dst_a), nir_imm_float(b, 0.0));
-      p2 = nir_fmax(b, nir_fsub(b, dst_a, src_a), nir_imm_float(b, 0.0));
+      p1 = nir_fmax(b, nir_fsub(b, src_a, dst_a), nir_imm_floatN_t(b, 0.0, bit_size));
+      p2 = nir_fmax(b, nir_fsub(b, dst_a, src_a), nir_imm_floatN_t(b, 0.0, bit_size));
       break;
    case PIPE_BLEND_OVERLAP_DISJOINT:
       /* p0 = max(As + Ad - 1, 0), p1 = min(As, 1 - Ad), p2 = min(Ad, 1 - As) */
-      p0 = nir_fmax(b, nir_fadd_imm(b, nir_fadd(b, src_a, dst_a), -1.0), nir_imm_float(b, 0.0));
+      p0 = nir_fmax(b, nir_fadd_imm(b, nir_fadd(b, src_a, dst_a), -1.0), nir_imm_floatN_t(b, 0.0, bit_size));
       p1 = nir_fmin(b, src_a, nir_fsub_imm(b, 1.0, dst_a));
       p2 = nir_fmin(b, dst_a, nir_fsub_imm(b, 1.0, src_a));
       break;
@@ -868,12 +872,12 @@ nir_blend_advanced(
       UNREACHABLE("invalid overlap");
    }
 
-   const float x = blend_xyz[options->rt[rt].blend_mode][0];
-   const float y = blend_xyz[options->rt[rt].blend_mode][1];
-   const float z = blend_xyz[options->rt[rt].blend_mode][2];
+   const float x = blend_xyz[rt->blend_mode][0];
+   const float y = blend_xyz[rt->blend_mode][1];
+   const float z = blend_xyz[rt->blend_mode][2];
 
    /* RGB = f * X * p0 + Cs' * Y * p1 + Cd' * Z * p2 */
-   nir_def *rgb = imm3(b, 0.0);
+   nir_def *rgb = imm3(b, 0.0, bit_size);
    if (factor)
       rgb = nir_fmul(b, factor, nir_fmul_imm(b, p0, x));
    if (y != 0.0)
@@ -882,7 +886,7 @@ nir_blend_advanced(
       rgb = nir_fadd(b, rgb, nir_fmul(b, dst_rgb_unpre, nir_fmul_imm(b, p2, z)));
 
    /* A = X * p0 + Y * p1 + Z * p2 */
-   nir_def *a = nir_imm_float(b, 0.0);
+   nir_def *a = nir_imm_floatN_t(b, 0.0, bit_size);
    if (x != 0.0)
       a = nir_fmul_imm(b, p0, x);
    if (y != 0.0)
@@ -891,16 +895,15 @@ nir_blend_advanced(
       a = nir_fadd(b, a, nir_fmul_imm(b, p2, z));
 
    /* If dst is non-premultiplied, the output should also be non-premultiplied */
-   if (!options->rt[rt].dst_premultiplied) {
+   if (!rt->dst_premultiplied) {
       rgb = nir_bcsel(b,
                       nir_fgt_imm(b, a, 0.0),
                       nir_fdiv(b, rgb, a),
-                      imm3(b, 0.0));
+                      imm3(b, 0.0, bit_size));
    }
 
-   nir_def *result = nir_vec4(b, nir_channel(b, rgb, 0), nir_channel(b, rgb, 1),
-                              nir_channel(b, rgb, 2), a);
-   return nir_f2fN(b, result, bit_size);
+   return nir_vec4(b, nir_channel(b, rgb, 0), nir_channel(b, rgb, 1),
+                   nir_channel(b, rgb, 2), a);
 }
 
 /* Given a blend state, the source color, and the destination color,
@@ -1100,7 +1103,7 @@ nir_lower_blend_instr(nir_builder *b, nir_intrinsic_instr *store, void *data)
    if (options->logicop_enable) {
       blended = nir_color_logicop(b, src, dst, options->logicop_func, format);
    } else if (options->rt[rt].advanced_blend) {
-      blended = nir_blend_advanced(b, options, rt, src, dst);
+      blended = nir_color_blend_advanced(b, src, dst, &options->rt[rt]);
    } else if (!util_format_is_pure_integer(format) &&
               !nir_blend_replace_rt(&options->rt[rt])) {
       assert(!util_format_is_scaled(format));
