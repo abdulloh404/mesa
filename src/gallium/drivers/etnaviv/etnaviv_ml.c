@@ -103,17 +103,10 @@ etna_ml_create_bo(struct etna_screen *screen, size_t size)
    return bo;
 }
 
-struct etna_core_npu_info *
-etna_ml_get_core_info(struct etna_screen *screen)
-{
-   struct etna_core_info *info = etna_gpu_get_core_info(screen->npu);
-   return &info->npu;
-}
-
 static bool
 needs_reshuffle(struct etna_ml_subgraph *subgraph, const struct pipe_ml_operation *poperation)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
    bool has_stride = poperation->conv.stride_x > 1 || poperation->conv.stride_y > 1;
    bool pointwise = poperation->conv.pointwise;
    bool has_padding = poperation->conv.padding_top > 0 ||
@@ -694,8 +687,8 @@ etna_ml_subgraph_create(struct pipe_ml_device *pdevice,
                         const struct pipe_ml_operation *poperations,
                         unsigned count)
 {
-   struct etna_screen *screen = etna_ml_device_screen(pdevice);
-   unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
+   struct etna_ml_device *device = etna_ml_device(pdevice);
+   unsigned nn_core_count = device->info->npu.nn_core_count;
    struct etna_ml_subgraph *subgraph;
    struct list_head operations;
    unsigned tensor_count;
@@ -711,7 +704,6 @@ etna_ml_subgraph_create(struct pipe_ml_device *pdevice,
    list_inithead(&operations);
 
    subgraph->base.device = pdevice;
-   subgraph->screen = screen;
    subgraph->operations = UTIL_DYNARRAY_INIT;
 
    subgraph->tensors = UTIL_DYNARRAY_INIT;
@@ -790,9 +782,9 @@ etna_ml_apply_relocations(struct etna_ml_subgraph *subgraph,
 }
 
 static void
-prepare_submission(struct etna_ml_subgraph *subgraph)
+prepare_submission(struct etna_ml_subgraph *subgraph, struct etna_screen *screen)
 {
-   struct pipe_screen *pscreen = &subgraph->screen->base;
+   struct pipe_screen *pscreen = &screen->base;
 
    /* Create the IO arena resource */
    subgraph->io_rsrc = pipe_buffer_create(pscreen, 0, PIPE_USAGE_DEFAULT, subgraph->io_used);
@@ -803,7 +795,7 @@ prepare_submission(struct etna_ml_subgraph *subgraph)
    util_dynarray_foreach(&subgraph->operations, struct etna_vip_instruction, instr) {
       /* Upload coefficients to BO */
       if (instr->coefficients_data) {
-         instr->coefficients = etna_ml_create_bo(subgraph->screen, instr->coefficients_size);
+         instr->coefficients = etna_ml_create_bo(screen, instr->coefficients_size);
          etna_bo_cpu_prep(instr->coefficients, DRM_ETNA_PREP_WRITE);
          memcpy(etna_bo_map(instr->coefficients), instr->coefficients_data, instr->coefficients_size);
          etna_bo_cpu_fini(instr->coefficients);
@@ -811,7 +803,7 @@ prepare_submission(struct etna_ml_subgraph *subgraph)
 
       /* Upload PWL LUT to BO */
       if (instr->pwl_lut_data) {
-         instr->pwl_lut = etna_ml_create_bo(subgraph->screen, instr->pwl_lut_size);
+         instr->pwl_lut = etna_ml_create_bo(screen, instr->pwl_lut_size);
          etna_bo_cpu_prep(instr->pwl_lut, DRM_ETNA_PREP_WRITE);
          memcpy(etna_bo_map(instr->pwl_lut), instr->pwl_lut_data, instr->pwl_lut_size);
          etna_bo_cpu_fini(instr->pwl_lut);
@@ -822,7 +814,7 @@ prepare_submission(struct etna_ml_subgraph *subgraph)
 
       /* Upload config data to BOs */
       for (unsigned j = 0; j < MAX_CONFIG_BOS && instr->config_data[j]; j++) {
-         instr->configs[j] = etna_ml_create_bo(subgraph->screen, instr->config_sizes[j]);
+         instr->configs[j] = etna_ml_create_bo(screen, instr->config_sizes[j]);
          etna_bo_cpu_prep(instr->configs[j], DRM_ETNA_PREP_WRITE);
          memcpy(etna_bo_map(instr->configs[j]), instr->config_data[j], instr->config_sizes[j]);
          etna_bo_cpu_fini(instr->configs[j]);
@@ -918,7 +910,8 @@ etna_ml_subgraph_invoke(struct pipe_context *pctx, struct pipe_ml_subgraph *psub
                         bool is_signed[])
 {
    struct etna_context *ctx = etna_context(pctx);
-   unsigned tp_core_count = etna_ml_get_core_info(ctx->screen)->tp_core_count;
+   struct etna_ml_device *device = etna_ml_device(psubgraph->device);
+   unsigned tp_core_count = device->info->npu.tp_core_count;
    struct etna_ml_subgraph *subgraph = (struct etna_ml_subgraph *)(psubgraph);
    struct etna_cmd_stream *stream = ctx->stream;
    static bool is_initialized = false;
@@ -929,7 +922,7 @@ etna_ml_subgraph_invoke(struct pipe_context *pctx, struct pipe_ml_subgraph *psub
    }
 
    if (subgraph->io_rsrc == NULL)
-      prepare_submission(subgraph);
+      prepare_submission(subgraph, ctx->screen);
 
    if (!DBG_ENABLED(ETNA_DBG_NPU_NO_BATCHING)) {
       /* These zeroes match the blob's cmdstream. They are here to make diff'ing easier.*/

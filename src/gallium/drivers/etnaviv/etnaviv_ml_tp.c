@@ -1283,7 +1283,7 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
       num_configs = 1;
       break;
    case ETNA_ML_TP_RESHUFFLE: {
-      unsigned tp_core_count = etna_ml_get_core_info(subgraph->screen)->tp_core_count;
+      unsigned tp_core_count = etna_ml_dev(subgraph)->info->npu.tp_core_count;
       unsigned tp_cores_used;
 
       tp_cores_used = (operation->input_width > 8 || operation->input_channels > 1) ? tp_core_count : 1;
@@ -1302,7 +1302,7 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
       break;
    }
    case ETNA_ML_TP_PAD: {
-      unsigned tp_cores_used = etna_ml_get_core_info(subgraph->screen)->tp_core_count;
+      unsigned tp_cores_used = etna_ml_dev(subgraph)->info->npu.tp_core_count;
 
       if (operation->input_width == 1)
          tp_cores_used = 1;
@@ -1316,7 +1316,7 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
       break;
    }
    case ETNA_ML_TP_RELU: {
-      unsigned tp_cores_used = etna_ml_get_core_info(subgraph->screen)->tp_core_count;
+      unsigned tp_cores_used = etna_ml_dev(subgraph)->info->npu.tp_core_count;
 
       if (operation->input_width < 6)
          tp_cores_used = 1;
@@ -1331,7 +1331,7 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
       break;
    }
    case ETNA_ML_TP_ABSOLUTE: {
-      unsigned tp_cores_used = etna_ml_get_core_info(subgraph->screen)->tp_core_count;
+      unsigned tp_cores_used = etna_ml_dev(subgraph)->info->npu.tp_core_count;
 
       ML_DBG("absolute: input_width %d tp_cores_used %d\n", operation->input_width, tp_cores_used);
       instruction->pwl_lut_data = create_abs_lut(subgraph, operation, &instruction->pwl_lut_size);
@@ -1343,7 +1343,7 @@ etna_ml_compile_operation_tp(struct etna_ml_subgraph *subgraph,
       break;
    }
    case ETNA_ML_TP_LOGISTIC: {
-      unsigned tp_cores_used = etna_ml_get_core_info(subgraph->screen)->tp_core_count;
+      unsigned tp_cores_used = etna_ml_dev(subgraph)->info->npu.tp_core_count;
 
       if (operation->input_width < 6)
          tp_cores_used = 1;
@@ -1402,7 +1402,7 @@ etna_ml_emit_operation_tp(struct pipe_context *pctx,
                           unsigned idx)
 {
    struct etna_context *ctx = etna_context(pctx);
-   unsigned tp_core_count = etna_ml_get_core_info(subgraph->screen)->tp_core_count;
+   unsigned tp_core_count = etna_ml_dev(subgraph)->info->npu.tp_core_count;
    struct etna_cmd_stream *stream = ctx->stream;
    bool more_than_one_tp_job = operation->configs[1] != NULL;
    bool parallel = DBG_ENABLED(ETNA_DBG_NPU_PARALLEL);

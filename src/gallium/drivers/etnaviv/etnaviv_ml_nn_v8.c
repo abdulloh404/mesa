@@ -11,7 +11,6 @@
 #include "etnaviv_debug.h"
 #include "etnaviv_ml.h"
 #include "etnaviv_ml_nn.h"
-#include "etnaviv_screen.h"
 
 static void *
 map_resource(struct pipe_resource *resource)
@@ -39,11 +38,10 @@ struct etna_nn_header_v8 {
 #define MAX_TILE_WIDTH 64
 
 static unsigned
-calc_superblocks(struct etna_screen *screen, const struct etna_operation *operation, unsigned tile_x, unsigned tile_y, unsigned interleave_mode)
+calc_superblocks(struct etna_ml_device *device, const struct etna_operation *operation, unsigned tile_x, unsigned tile_y, unsigned interleave_mode)
 {
-   unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
-   struct etna_core_info *info = etna_gpu_get_core_info(screen->npu);
-   unsigned nn_accum_buffer_depth = info->npu.nn_accum_buffer_depth;
+   unsigned nn_core_count = device->info->npu.nn_core_count;
+   unsigned nn_accum_buffer_depth = device->info->npu.nn_accum_buffer_depth;
    unsigned output_channels = operation->output_channels;
    unsigned kernels_per_core = DIV_ROUND_UP(output_channels, nn_core_count);
    unsigned tiles_per_core;
@@ -103,10 +101,10 @@ calc_interleave_mode(unsigned tile_width, unsigned weight_height)
 }
 
 unsigned
-etna_ml_calculate_tiling_v8(struct etna_screen *screen, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out)
+etna_ml_calculate_tiling_v8(struct etna_ml_device *device, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out)
 {
-   unsigned nn_input_buffer_depth = etna_ml_get_core_info(screen)->nn_input_buffer_depth;
-   unsigned nn_accum_buffer_depth = etna_ml_get_core_info(screen)->nn_accum_buffer_depth;
+   unsigned nn_input_buffer_depth = device->info->npu.nn_input_buffer_depth;
+   unsigned nn_accum_buffer_depth = device->info->npu.nn_accum_buffer_depth;
    unsigned input_width = operation->input_width;
    unsigned input_height = operation->input_height;
    unsigned input_channels = operation->input_channels;
@@ -143,7 +141,7 @@ etna_ml_calculate_tiling_v8(struct etna_screen *screen, const struct etna_operat
 
    tile_height = MAX2(tile_height, 1);
 
-   superblocks = calc_superblocks(screen, operation, tile_width, tile_height, interleave_mode);
+   superblocks = calc_superblocks(device, operation, tile_width, tile_height, interleave_mode);
 
    if (tile_width_out)
       *tile_width_out = tile_width;
@@ -437,7 +435,7 @@ static void encode_byte(struct encoder *encoder, uint8_t byte)
 static void
 encode_value(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, struct encoder *encoder, uint8_t value)
 {
-   unsigned customer_id = subgraph->screen->info->customer_id;
+   unsigned customer_id = etna_ml_dev(subgraph)->info->customer_id;
    uint8_t zero_point = operation->weight_zero_point;
 
    value -= encoder->avg_bias;
@@ -598,8 +596,8 @@ static void encoder_reset(struct etna_ml_subgraph *subgraph, const struct etna_o
 
 static void encode_superblock(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, struct encoder *encoder, unsigned kernels_in_superblock, unsigned first_channel)
 {
-   struct etna_screen *screen = subgraph->screen;
-   unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
+   struct etna_ml_device *device = etna_ml_dev(subgraph);
+   unsigned nn_core_count = device->info->npu.nn_core_count;
    unsigned input_channels = operation->input_channels;
    unsigned output_channels = operation->output_channels;
    unsigned kernel_size;
@@ -668,8 +666,8 @@ static uint32_t pack_symbol_map(uint8_t map[8])
 static void *
 create_buf(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned *buf_size)
 {
-   struct etna_screen *screen = subgraph->screen;
-   unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
+   struct etna_ml_device *device = etna_ml_dev(subgraph);
+   unsigned nn_core_count = device->info->npu.nn_core_count;
    unsigned input_channels = operation->input_channels;
    unsigned output_channels = operation->output_channels;
    unsigned cores_used = MIN2(output_channels, nn_core_count);
@@ -715,11 +713,11 @@ calculate_symbol_map(struct etna_ml_subgraph *subgraph, const struct etna_operat
 static void
 fill_weights(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, struct encoder *encoder, struct etna_nn_header_v8 *header)
 {
-   struct etna_screen *screen = subgraph->screen;
+   struct etna_ml_device *device = etna_ml_dev(subgraph);
    unsigned output_channels = operation->output_channels;
-   unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
+   unsigned nn_core_count = device->info->npu.nn_core_count;
    unsigned cores_used = MIN2(output_channels, nn_core_count);
-   unsigned superblocks = etna_ml_calculate_tiling_v8(screen, operation, NULL, NULL);
+   unsigned superblocks = etna_ml_calculate_tiling_v8(device, operation, NULL, NULL);
    unsigned full_superblock = DIV_ROUND_UP(output_channels, nn_core_count * superblocks);
 
    unsigned channel_per_superblock[superblocks];

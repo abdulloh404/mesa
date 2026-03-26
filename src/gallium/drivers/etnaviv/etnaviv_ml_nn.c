@@ -376,7 +376,7 @@ reorder_for_hw_depthwise(struct etna_ml_subgraph *subgraph, struct etna_operatio
 static void
 transpose(struct etna_ml_subgraph *subgraph, struct etna_operation *operation)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
    void *map = operation->weight_tensor;
    unsigned new_size;
    uint8_t *output;
@@ -502,7 +502,7 @@ static bool
 calc_pooling_first_pixel(struct etna_ml_subgraph *subgraph,
                          const struct pipe_ml_operation *poperation)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
    unsigned input_width = poperation->input_tensors[0]->dims[1];
    unsigned input_channels = poperation->input_tensors[0]->dims[3];
 
@@ -552,7 +552,7 @@ etna_ml_lower_convolution(struct etna_ml_subgraph *subgraph,
                           const struct pipe_ml_operation *poperation,
                           struct etna_operation *operation)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
 
    /* TODO: Support stride_x != stride_y */
    assert(poperation->conv.stride_x == poperation->conv.stride_y);
@@ -882,7 +882,7 @@ etna_ml_lower_add(struct etna_ml_subgraph *subgraph,
                   const struct pipe_ml_operation *poperation,
                   struct etna_operation *operation)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
 
    if (nn_core_version < 8)
       etna_ml_lower_add_v7(subgraph, poperation, operation);
@@ -982,22 +982,22 @@ etna_ml_calc_addition_sizes(unsigned *input_width, unsigned *input_height, unsig
 }
 
 static unsigned
-etna_ml_calculate_tiling(struct etna_screen *screen, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out)
+etna_ml_calculate_tiling(struct etna_ml_device *device, const struct etna_operation *operation, unsigned *tile_width_out, unsigned *tile_height_out)
 {
-   unsigned nn_core_version = screen->specs.nn_core_version;
+   unsigned nn_core_version = device->specs->nn_core_version;
    if (nn_core_version == 7)
-      return etna_ml_calculate_tiling_v7(screen, operation, tile_width_out, tile_height_out);
+      return etna_ml_calculate_tiling_v7(device, operation, tile_width_out, tile_height_out);
    else
-      return etna_ml_calculate_tiling_v8(screen, operation, tile_width_out, tile_height_out);
+      return etna_ml_calculate_tiling_v8(device, operation, tile_width_out, tile_height_out);
 }
 
 static void *
 create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation, unsigned coef_cache_size)
 {
-   struct etna_screen *screen = subgraph->screen;
-   unsigned nn_core_count = etna_ml_get_core_info(screen)->nn_core_count;
-   unsigned nn_core_version = screen->specs.nn_core_version;
-   unsigned oc_sram_size = etna_ml_get_core_info(screen)->on_chip_sram_size;
+   struct etna_ml_device *device = etna_ml_dev(subgraph);
+   unsigned nn_core_count = device->info->npu.nn_core_count;
+   unsigned nn_core_version = device->specs->nn_core_version;
+   unsigned oc_sram_size = device->info->npu.on_chip_sram_size;
    struct etna_nn_params *map = calloc(1, sizeof(struct etna_nn_params));
    unsigned input_width = operation->input_width;
    unsigned input_height = operation->input_height;
@@ -1150,7 +1150,7 @@ create_nn_config(struct etna_ml_subgraph *subgraph, const struct etna_operation 
    }
 
    unsigned tile_x, tile_y;
-   unsigned superblocks = etna_ml_calculate_tiling(screen, operation, &tile_x, &tile_y);
+   unsigned superblocks = etna_ml_calculate_tiling(device, operation, &tile_x, &tile_y);
    map->out_image_tile_x_size = tile_x;
    map->out_image_tile_y_size = tile_y;
 
@@ -1280,7 +1280,7 @@ void
 etna_ml_compile_operation_nn(struct etna_ml_subgraph *subgraph, const struct etna_operation *operation,
                              struct etna_vip_instruction *instruction)
 {
-   unsigned nn_core_version = subgraph->screen->specs.nn_core_version;
+   unsigned nn_core_version = etna_ml_dev(subgraph)->specs->nn_core_version;
    unsigned coef_cache_size;
 
    instruction->type = ETNA_JOB_TYPE_NN;

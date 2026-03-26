@@ -10,6 +10,7 @@
 #include "util/u_dynarray.h"
 #include "util/macros.h"
 #include "etnaviv_context.h"
+#include "common/etna_core_info.h"
 
 enum etna_ml_reloc_type {
    ETNA_ML_RELOC_INPUT,
@@ -31,6 +32,9 @@ struct etna_ml_relocation {
 
 struct etna_ml_device {
    struct pipe_ml_device base;
+
+   const struct etna_core_info *info;
+   const struct etna_specs *specs;
 };
 
 static inline struct etna_ml_device *
@@ -72,7 +76,6 @@ struct etna_ml_tensor {
 
 struct etna_ml_subgraph {
    struct pipe_ml_subgraph base;
-   struct etna_screen *screen;
 
    struct util_dynarray operations;
 
@@ -82,6 +85,12 @@ struct etna_ml_subgraph {
    struct pipe_resource *io_rsrc;
    unsigned io_used;
 };
+
+static inline struct etna_ml_device *
+etna_ml_dev(struct etna_ml_subgraph *subgraph)
+{
+   return etna_ml_device(subgraph->base.device);
+}
 
 struct etna_vip_instruction {
    enum etna_job_type type;
@@ -179,8 +188,6 @@ unsigned etna_ml_get_offset(struct etna_ml_subgraph *subgraph, unsigned idx);
 unsigned etna_ml_get_size(struct etna_ml_subgraph *subgraph, unsigned idx);
 
 struct etna_bo *etna_ml_create_bo(struct etna_screen *screen, size_t size);
-
-struct etna_core_npu_info *etna_ml_get_core_info(struct etna_screen *screen);
 
 bool
 etna_ml_operation_supported(struct pipe_ml_device *pdevice,
