@@ -888,3 +888,31 @@ dEQP-VK.renderpasses.dynamic_rendering.primary_cmd_buff.suballocation.formats.r8
 dEQP-VK.renderpasses.dynamic_rendering.primary_cmd_buff.suballocation.formats.r8g8b8a8_unorm.input.load.store.self_dep_clear_draw,Fail
 dEQP-VK.sparse_resources.image_block_shapes.2d.b8g8r8g8_422_unorm.samples_1,Fail
 dEQP-VK.sparse_resources.image_block_shapes.2d_array.b8g8r8g8_422_unorm.samples_1,Fail
+
+# The tests assumes a dubgroup size >= 16
+vkd3d-test_shader_waveop_maximal_convergence,Fail
+
+# The test uses multiplanar formats for render targets which is unsupported
+vkd3d-test_planar_video_formats,Fail
+
+# The test expect lod=0.5 to load level 1 with nearest sampling
+vkd3d-test_sample_instructions,Fail
+
+vkd3d-test_sampler_rounding,Fail
+vkd3d-test_view_min_lod,Fail
+
+vkd3d-test_null_descriptor_resinfo_dxbc,Fail
+vkd3d-test_null_descriptor_resinfo_dxil,Fail
+
+vkd3d-test_undefined_structured_raw_alias_dxbc,Fail
+vkd3d-test_undefined_structured_raw_alias_dxil,Fail
+vkd3d-test_undefined_structured_raw_read_typed_dxbc,Fail
+vkd3d-test_undefined_structured_raw_read_typed_dxil,Fail
+
+vkd3d-test_copy_subresource_depth_stencil_batch,Fail
+vkd3d-test_uav_clear_exhaustive_descriptors,Crash
+
+vkd3d-test_clear_render_target_view_extreme_values,Fail
+vkd3d-test_raytracing_huge_dispatch,Fail
+
+vkd3d-test_pipeline_library,Fail

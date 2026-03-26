@@ -44,8 +44,6 @@ for file in \
   strip build/"$file"
   install -Dm755 -t "${VKD3D_PROTON_DST_DIR}/$(dirname "$file")" build/"$file"
 done
-
-install -m755 -t "${VKD3D_PROTON_DST_DIR}/tests" tests/test-runner.sh
 popd
 
 # Archive and upload vkd3d-proton for use as a LAVA overlay, if the archive doesn't exist yet

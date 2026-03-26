@@ -111,3 +111,7 @@ dEQP-VK.wsi.direct_drm.maintenance1.release_images.fifo.no_scaling.resize_window
 
 # deqp-vk: ../src/vulkan/wsi/wsi_common.c:2579: wsi_common_create_swapchain_image: Assertion `pCreateInfo->extent.width == swcInfo->extent.width' failed.
 dEQP-VK.wsi.direct.swapchain.simulate_oom.image_swapchain_create_info_concurrent,Crash
+
+vkd3d-test_fence_pending_signal_cpu_rewind_plain,Fail
+vkd3d-test_object_interface,Fail
+vkd3d-test_stress_fallback_render_target_allocation_device,Crash

@@ -186,3 +186,5 @@ dEQP-VK.texture.shadow.cube_array.linear_mipmap_nearest.non_seamless_less_or_equ
 dEQP-VK.ycbcr.conversion.g8_b8r8_2plane_444_unorm.sampler_array.nearest_tiling_linear_binding_7
 
 dEQP-VK.wsi.direct_drm.*
+
+vkd3d-test_uav_counter_null_behavior_dxil

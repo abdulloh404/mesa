@@ -1,0 +1,2 @@
+vkd3d-test_vbv_stride_edge_cases,Fail
+vkd3d-test_custom_border_color_srgb,Fail

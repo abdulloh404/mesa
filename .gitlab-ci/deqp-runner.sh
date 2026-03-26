@@ -57,6 +57,8 @@ if [ -n "$VKD3D_PROTON_TAG" ]; then
   export WINEDEBUG="-all"
   export WINEPREFIX="/vkd3d-proton-wine64"
   export WINEESYNC=1
+else
+  rm -rf /vkd3d-proton-tests
 fi
 
 

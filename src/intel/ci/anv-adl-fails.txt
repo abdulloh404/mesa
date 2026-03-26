@@ -515,3 +515,21 @@ GStreamer-H.265-Vulkan-Gst1.0@cip_B_NEC_3,Fail
 GStreamer-H.265-Vulkan-Gst1.0@ipcm_A_NEC_3,Fail
 GStreamer-H.265-Vulkan-Gst1.0@ipcm_B_NEC_3,Fail
 GStreamer-H.265-Vulkan-Gst1.0@ipcm_E_NEC_2,Fail
+
+vkd3d-test_fence_wait_robustness,Crash
+
+# Undefined behavior not supported unless EXT_descriptor_buffer is
+# used or running on Gfx12.5+ where we don't do descriptor indirection
+# (prior generations have a descriptor heap too small 64MB)
+vkd3d-test_undefined_read_typed_buffer_as_untyped_simple_dxbc,Fail
+vkd3d-test_undefined_read_typed_buffer_as_untyped_simple_dxil,Fail
+vkd3d-test_undefined_structured_raw_read_typed_dxbc,Fail
+vkd3d-test_undefined_structured_raw_read_typed_dxil,Fail
+vkd3d-test_undefined_typed_read_structured_raw_dxbc,Fail
+vkd3d-test_undefined_typed_read_structured_raw_dxil,Fail
+
+# xe 0000:00:02.0: [drm] GT0: Timedout job: seqno=4294967172, lrc_seqno=4294967172, guc_id=2, flags=0x0 in d3d12 [871]
+vkd3d-test_fence_pending_signal_cpu_rewind_plain,Crash
+
+vkd3d-test_object_interface,Fail
+vkd3d-test_stress_fallback_render_target_allocation_device,Fail

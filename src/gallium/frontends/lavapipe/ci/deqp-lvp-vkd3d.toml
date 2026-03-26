@@ -1,0 +1,3 @@
+[[vkd3d]]
+vkd3d_folder = "/vkd3d-proton-tests"
+prefix = "vkd3d-"

@@ -90,3 +90,7 @@ dEQP-VK.tessellation.tesscoord.triangles_equal_spacing_execution_mode_in_tesc
 dEQP-VK.texture.explicit_lod.2d.sizes.128x128_linear_linear_mipmap_linear_clamp
 dEQP-VK.texture.explicit_lod.2d.sizes.128x128_linear_linear_mipmap_linear_repeat
 nir-stress=dEQP-VK.ray_query.builtin.instanceid.tese.triangles
+
+vkd3d-test_execute_indirect_state_predication
+vkd3d-test_fence_pending_signal_cpu_rewind_plain
+vkd3d-test_unused_attachments_mix_and_match
