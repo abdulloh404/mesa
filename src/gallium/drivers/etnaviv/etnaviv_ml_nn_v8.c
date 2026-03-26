@@ -120,6 +120,10 @@ etna_ml_calculate_tiling_v8(struct etna_ml_device *device, const struct etna_ope
       etna_ml_calc_addition_sizes(&input_width, &input_height, &input_channels,
                                  &output_width, &output_height, &output_channels);
 
+   /* Match the SWAP(output_width, output_height) done in create_nn_config() */
+   if (!operation->fully_connected)
+      SWAP(output_width, output_height);
+
    if (operation->pooling_first_pixel) {
       output_width *= 2;
       output_height *= 2;
