@@ -2640,4 +2640,63 @@ TEST_F(nir_remove_dead_variables_test, pointer_initializer_dead)
    ASSERT_EQ(count, 0);
 }
 
+class nir_vars_debug_info_test : public nir_test {
+protected:
+   nir_vars_debug_info_test()
+      : nir_test::nir_test("nir_vars_debug_info_test")
+   {
+      b->shader->has_debug_info = true;
+   }
+
+   char *print_shader()
+   {
+      char *result = NULL;
+      size_t size = 0;
+      struct u_memstream mem;
+      u_memstream_open(&mem, &result, &size);
+      nir_print_shader(b->shader, u_memstream_get(&mem));
+      u_memstream_close(&mem);
+      return result;
+   }
+};
+
+TEST_F(nir_vars_debug_info_test, access_chain)
+{
+   /* struct Light { vec4 color; vec4 position; }; Light lights[4]; */
+   glsl_struct_field fields[2] = {};
+   fields[0].type = glsl_vec4_type();
+   fields[0].name = "color";
+   fields[1].type = glsl_vec4_type();
+   fields[1].name = "position";
+   const glsl_type *light_type = glsl_struct_type(fields, 2, "Light", false);
+   const glsl_type *light_array = glsl_array_type(light_type, 4, 0);
+
+   nir_variable *lights = nir_local_variable_create(b->impl, light_array, "lights");
+
+   /* Load lights[2].color */
+   nir_deref_instr *d = nir_build_deref_var(b, lights);
+   d = nir_build_deref_array_imm(b, d, 2);
+   d = nir_build_deref_struct(b, d, 0);
+   nir_def *color = nir_load_deref(b, d);
+
+   /* Load lights[0].position */
+   d = nir_build_deref_var(b, lights);
+   d = nir_build_deref_array_imm(b, d, 0);
+   d = nir_build_deref_struct(b, d, 1);
+   nir_def *pos = nir_load_deref(b, d);
+
+   nir_variable *out = nir_variable_create(b->shader, nir_var_shader_out,
+                                           glsl_vec4_type(), "out_color");
+   nir_store_var(b, out, nir_fadd(b, color, pos), 0xf);
+
+   nir_lower_vars_to_ssa(b->shader);
+   nir_validate_shader(b->shader, NULL);
+
+   char *str = print_shader();
+
+   EXPECT_NE(strstr(str, "(Light[4])lights[2].color"), nullptr);
+   EXPECT_NE(strstr(str, "(Light[4])lights[0].position"), nullptr);
+
+   free(str);
+}
 
