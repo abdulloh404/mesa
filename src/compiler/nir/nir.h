@@ -4948,6 +4948,34 @@ nir_instr_get_gc_pointer(nir_instr *instr)
    return instr;
 }
 
+/**
+ * Copy variable debug info from one instruction to another.
+ * Does NOT overwrite if the destination already has variable info.
+ * This is the correct behavior for optimization passes: the first
+ * variable info attached to a def wins (closer to the source).
+ */
+static inline void
+nir_instr_copy_variable_debug_info(nir_instr *old_instr, nir_instr *new_instr)
+{
+   if (likely(!old_instr->has_debug_info || !new_instr->has_debug_info))
+      return;
+
+   nir_instr_debug_info *old_debug = nir_instr_get_debug_info(old_instr);
+   nir_instr_debug_info *new_debug = nir_instr_get_debug_info(new_instr);
+
+   /* Don't overwrite existing variable info */
+   if (new_debug->variable_name)
+      return;
+
+   if (!old_debug->variable_name)
+      return;
+
+   new_debug->variable_name = old_debug->variable_name;
+   new_debug->variable_type = old_debug->variable_type;
+   new_debug->access_chain_length = old_debug->access_chain_length;
+   new_debug->access_chain = old_debug->access_chain;
+}
+
 typedef bool (*nir_foreach_def_cb)(nir_def *def, void *state);
 typedef bool (*nir_foreach_src_cb)(nir_src *src, void *state);
 static inline bool nir_foreach_src(nir_instr *instr, nir_foreach_src_cb cb, void *state);
@@ -5049,6 +5077,18 @@ nir_def_replace(nir_def *def, nir_def *new_ssa)
 {
    nir_def_rewrite_uses(def, new_ssa);
    nir_instr_remove_v(nir_def_instr(def));
+}
+
+/**
+ * Like nir_def_replace, but copies variable debug info from the old
+ * instruction to the replacement before removing the old instruction.
+ */
+static inline void
+nir_def_replace_keep_debug_info(nir_def *def, nir_def *new_ssa)
+{
+   nir_instr_copy_variable_debug_info(nir_def_instr(def), nir_def_instr(new_ssa));
+   nir_def_rewrite_uses(def, new_ssa);
+   nir_instr_remove(nir_def_instr(def));
 }
 
 nir_component_mask_t nir_src_components_read(const nir_src *src);
