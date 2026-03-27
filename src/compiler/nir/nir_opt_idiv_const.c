@@ -215,7 +215,7 @@ nir_opt_idiv_const_instr(nir_builder *b, nir_alu_instr *alu, void *user_data)
    }
 
    nir_def *qvec = nir_vec(b, q, alu->def.num_components);
-   nir_def_replace(&alu->def, qvec);
+   nir_def_replace_keep_debug_info(&alu->def, qvec);
 
    return true;
 }

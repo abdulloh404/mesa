@@ -727,6 +727,12 @@ nir_replace_instr(nir_builder *build, nir_alu_instr *instr,
                                      instr->def.bit_size,
                                      &state, &instr->instr);
 
+   /* Propagate variable debug info from the matched instruction to its
+    * algebraic replacement.
+    */
+   nir_instr_copy_variable_debug_info(&instr->instr,
+                                      nir_def_instr(val.src.ssa));
+
    /* Note that NIR builder will elide the MOV if it's a no-op, which may
     * allow more work to be done in a single pass through algebraic.
     */

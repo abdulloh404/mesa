@@ -37,6 +37,7 @@ opt_frag_pos(nir_builder *b, nir_intrinsic_instr *intr, UNUSED void *data)
    b->cursor = nir_before_instr(&intr->instr);
    nir_def *pixel_coord = nir_load_pixel_coord(b);
 
+   nir_instr_copy_variable_debug_info(&intr->instr, nir_def_instr(pixel_coord));
    nir_foreach_use_safe(use, &intr->def) {
       assert(nir_src_components_read(use) & 0x3);
 

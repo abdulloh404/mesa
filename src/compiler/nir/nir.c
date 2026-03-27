@@ -2354,6 +2354,12 @@ nir_function_impl_lower_instructions(nir_function_impl *impl,
          if (nir_def_block(new_def) != instr->block)
             preserved = nir_metadata_none;
 
+         /* Propagate variable debug info from the original instruction to
+          * its replacement. This ensures that optimization passes using this
+          * framework (e.g., constant folding) don't lose variable names.
+          */
+         nir_instr_copy_variable_debug_info(instr, nir_def_instr(new_def));
+
          list_for_each_entry_safe(nir_src, use_src, &old_uses, use_link)
             nir_src_rewrite(use_src, new_def);
 
