@@ -3,6 +3,7 @@
 #include "util/u_inlines.h"
 #include "util/u_transfer.h"
 #include "util/u_memory.h"
+#include "util/u_memset.h"
 
 void u_default_buffer_subdata(struct pipe_context *pipe,
                               struct pipe_resource *resource,
@@ -66,8 +67,18 @@ void u_default_clear_buffer(struct pipe_context *pipe,
       return;
 
    assert(clear_value_size > 0);
-   for (unsigned off = 0; off < size; off += clear_value_size)
-      memcpy(map + off, clear_value, MIN2(clear_value_size, size - off));
+   switch (clear_value_size) {
+   case 1:
+      memset(map, *(uint8_t *)clear_value, size);
+      break;
+   case 4:
+      util_memset32(map, *(uint32_t *)clear_value, size / 4);
+      break;
+   default:
+      for (unsigned i = 0; i < size; i += clear_value_size)
+         memcpy(&map[i], clear_value, clear_value_size);
+      break;
+   }
    pipe_buffer_unmap(pipe, transfer);
 }
 
