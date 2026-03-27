@@ -7237,6 +7237,8 @@ typedef struct nir_opt_load_skip_helpers_options {
 
 bool nir_opt_load_skip_helpers(nir_shader *shader, nir_opt_load_skip_helpers_options *options);
 
+bool nir_propagate_variable_info(nir_shader *shader);
+
 void nir_sweep(nir_shader *shader);
 
 nir_intrinsic_op nir_intrinsic_from_system_value(gl_system_value val);

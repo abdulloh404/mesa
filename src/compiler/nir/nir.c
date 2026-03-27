@@ -4095,3 +4095,34 @@ nir_def_instr_noninline(const nir_def *def)
    /* Wrapper for Rust bindgen */
    return nir_def_instr_const(def);
 }
+
+bool
+nir_propagate_variable_info(nir_shader *shader)
+{
+   if (!shader->has_debug_info)
+      return false;
+
+   bool progress = false;
+
+   nir_foreach_function_impl(impl, shader) {
+      nir_foreach_block_reverse(block, impl) {
+         nir_foreach_instr_reverse(instr, block) {
+            nir_def *def = nir_instr_def(instr);
+            if (!def || !instr->has_debug_info)
+               continue;
+
+            nir_instr_debug_info *debug_info = nir_instr_get_debug_info(instr);
+            if (!debug_info->variable_name)
+               continue;
+
+            nir_foreach_use(use, def) {
+               nir_instr *use_instr = nir_src_parent_instr(use);
+               nir_instr_copy_variable_debug_info(instr, use_instr);
+            }
+            progress = true;
+         }
+      }
+   }
+
+   return progress;
+}
