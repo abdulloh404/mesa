@@ -74,6 +74,9 @@ void u_default_clear_buffer(struct pipe_context *pipe,
    case 4:
       util_memset32(map, *(uint32_t *)clear_value, size / 4);
       break;
+   case 8:
+      util_memset64(map, *(uint64_t *)clear_value, size / 8);
+      break;
    default:
       for (unsigned i = 0; i < size; i += clear_value_size)
          memcpy(&map[i], clear_value, clear_value_size);
