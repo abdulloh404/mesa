@@ -87,6 +87,7 @@ sweep_block(nir_shader *nir, nir_block *block)
          nir_instr_debug_info *debug_info = nir_instr_get_debug_info(instr);
          ralloc_steal(nir, debug_info->filename);
          ralloc_steal(nir, debug_info->variable_name);
+         ralloc_steal(nir, debug_info->access_chain);
       }
 
       switch (instr->type) {

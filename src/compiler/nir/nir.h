@@ -3200,6 +3200,27 @@ typedef struct nir_instr_debug_info {
     */
    char *variable_name;
 
+   /* The GLSL type of the source variable. Together with access_chain, this
+    * allows reconstructing the full path from the variable root to this
+    * particular def (e.g., "lights[2].color"). The type is used to interpret
+    * the access chain entries: struct types use field indices, array types
+    * use element indices.
+    * NULL if no variable info is available (variable_name may still be set
+    * independently by passes that only know the name).
+    */
+   const struct glsl_type *variable_type;
+
+   /* Access chain describing the path from the variable root to this def.
+    * Each entry is interpreted according to the corresponding level of
+    * variable_type:
+    *   - For struct types: the entry is a field index (>= 0).
+    *   - For array/matrix types: non-negative values are constant indices;
+    *     -1 indicates a dynamic (non-constant) index.
+    * NULL if access_chain_length == 0.
+    */
+   uint16_t access_chain_length;
+   int16_t *access_chain;
+
    /* The nir_instr has to be the last field since it has a varying size. */
    nir_instr instr;
 } nir_instr_debug_info;
