@@ -30,10 +30,15 @@ struct mesa_trace_flow {
          util_perfetto_trace_begin(name);                                    \
    } while (0)
 
-#define _MESA_TRACE_FLOW_BEGIN(name, id)                                     \
+#define _MESA_TRACE_FLOW_BEGIN(name, flow)                                   \
    do {                                                                      \
-      if (unlikely(util_perfetto_is_tracing_enabled()))                      \
-         util_perfetto_trace_begin_flow(name, id);                           \
+      if (unlikely(util_perfetto_is_tracing_enabled())) {                    \
+         if (flow->id == 0) {                                                \
+            flow->id = util_perfetto_next_id();                              \
+            flow->start_time = os_time_get_nano();                           \
+         }                                                                   \
+         util_perfetto_trace_begin_flow(name, flow->id);                     \
+      }                                                                      \
    } while (0)
 
 #define _MESA_TRACE_END()                                                    \
@@ -72,7 +77,7 @@ struct mesa_trace_flow {
 #define _MESA_TRACE_BEGIN(name)                                              \
    atrace_begin(ATRACE_TAG_GRAPHICS, name)
 #define _MESA_TRACE_END() atrace_end(ATRACE_TAG_GRAPHICS)
-#define _MESA_TRACE_FLOW_BEGIN(name, id)                                     \
+#define _MESA_TRACE_FLOW_BEGIN(name, flow)                                   \
    atrace_begin(ATRACE_TAG_GRAPHICS, name)
 #define _MESA_TRACE_SET_COUNTER(name, value)
 #define _MESA_TRACE_TIMESTAMP_BEGIN(name, track_id, flow_id, clock, timestamp)
@@ -81,7 +86,7 @@ struct mesa_trace_flow {
 
 #define _MESA_TRACE_BEGIN(name)
 #define _MESA_TRACE_END()
-#define _MESA_TRACE_FLOW_BEGIN(name, id)
+#define _MESA_TRACE_FLOW_BEGIN(name, flow)
 #define _MESA_TRACE_SET_COUNTER(name, value)
 #define _MESA_TRACE_TIMESTAMP_BEGIN(name, track_id, flow_id, clock, timestamp)
 #define _MESA_TRACE_TIMESTAMP_END(name, track_id, clock, timestamp)
@@ -198,12 +203,7 @@ _mesa_trace_scope_flow_begin(bool cond,
    struct _mesa_trace_scope scope = { .cond = cond };
 
    if (unlikely(cond)) {
-      if (flow->id == 0) {
-         flow->id = util_perfetto_next_id();
-         flow->start_time = os_time_get_nano();
-      }
-
-      _MESA_TRACE_FLOW_BEGIN(name, flow->id);
+      _MESA_TRACE_FLOW_BEGIN(name, flow);
       _MESA_GPUVIS_TRACE_BEGIN(name);
       _MESA_SYSPROF_TRACE_BEGIN(scope.sysprof_trace, name);
    }
