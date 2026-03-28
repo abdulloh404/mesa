@@ -1308,6 +1308,9 @@ nak_postprocess_nir(nir_shader *nir,
    OPT(nir, nir_lower_doubles, NULL, nak->nir_options.lower_doubles_options);
    OPT(nir, nir_lower_int64);
 
+   /* Run this before the last optimization loop before algebraic_late */
+   do {} while (OPT(nir, nir_opt_algebraic_before_ffma));
+
    nak_optimize_nir(nir, nak);
 
    do {
