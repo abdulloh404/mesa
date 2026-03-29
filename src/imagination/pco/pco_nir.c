@@ -859,8 +859,8 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
    if (data->common.null_descriptor) {
       NIR_PASS(_,
                nir,
-               pco_nir_lower_null_descriptors,
-               pco_nir_lower_null_descriptor_all);
+               nir_lower_null_descriptors,
+               nir_lower_null_descriptor_all);
    }
 
    NIR_PASS(_, nir, pco_nir_lower_vk, data);

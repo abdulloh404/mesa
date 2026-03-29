@@ -7045,6 +7045,18 @@ bool nir_unlower_io_to_vars(nir_shader *nir, bool keep_intrinsics);
 
 bool nir_opt_barycentric(nir_shader *shader, bool lower_sample_to_pos);
 
+typedef enum {
+   nir_lower_null_descriptor_ubo = BITFIELD_BIT(0),
+   nir_lower_null_descriptor_ssbo = BITFIELD_BIT(1),
+   nir_lower_null_descriptor_global = BITFIELD_BIT(2),
+   nir_lower_null_descriptor_texture = BITFIELD_BIT(3),
+   nir_lower_null_descriptor_image = BITFIELD_BIT(4),
+
+   nir_lower_null_descriptor_all = BITFIELD_MASK(5),
+} nir_lower_null_descriptor_options;
+
+bool nir_lower_null_descriptors(nir_shader *shader, nir_lower_null_descriptor_options options);
+
 #include "nir_inline_helpers.h"
 
 static inline bool
