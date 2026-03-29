@@ -89,6 +89,14 @@ struct radv_queue {
    struct radv_queue_state *follower_state;
    struct radeon_winsys_bo *gang_sem_bo;
 
+   /* The queue needs multi-engine submit.
+    * Gang submit is not supported on this queue. */
+   bool uses_multi_submit;
+   struct {
+      struct vk_semaphore *ip_sems[AMD_NUM_IP_TYPES];
+      uint64_t ip_points[AMD_NUM_IP_TYPES];
+   } multi_submit;
+
    uint64_t last_shader_upload_seq;
    bool sqtt_present;
 };
@@ -116,6 +124,8 @@ bool radv_queue_internal_submit(struct radv_queue *queue, struct ac_cmdbuf *cs);
 enum amd_ip_type radv_queue_ring(const struct radv_queue *queue);
 
 enum amd_ip_type radv_queue_family_to_ring(const struct radv_physical_device *dev, enum radv_queue_family f);
+
+bool radv_queue_family_needs_multi_submit(const struct radv_physical_device *dev, enum radv_queue_family f);
 
 static inline enum radeon_ctx_priority
 vk_to_radeon_priority(VkQueueGlobalPriority priority)

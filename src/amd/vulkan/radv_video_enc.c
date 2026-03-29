@@ -73,13 +73,14 @@ radv_probe_video_encode(struct radv_physical_device *pdev)
    if (instance->debug_flags & RADV_DEBUG_NO_VIDEO)
       return;
 
-   /* WRITE_MEMORY is needed for SetEvent and is required to pass CTS */
-   if (radv_video_write_memory_supported(pdev)) {
-      pdev->video_encode_enabled = true;
-      return;
-   }
+   /* Either WRITE_MEMORY or multi-submit needs to be supported for SetEvent. */
+   pdev->video_encode_enabled = pdev->info.vcn_ip_version &&
+                                (radv_video_write_memory_supported(pdev) ||
+                                 pdev->info.has_timeline_syncobj);
 
-   pdev->video_encode_enabled = !!(instance->perftest_flags & RADV_PERFTEST_VIDEO_ENCODE);
+   if (instance->perftest_flags & RADV_PERFTEST_VIDEO_ENCODE) {
+      pdev->video_encode_enabled = true;
+   }
 }
 
 void

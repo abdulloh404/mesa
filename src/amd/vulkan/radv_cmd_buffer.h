@@ -504,6 +504,13 @@ struct radv_cmd_stream {
    enum amd_ip_type hw_ip;
 
    struct ac_buffered_sh_regs buffered_sh_regs;
+
+   /* Some command buffers (i.e. video) require coordination between multiple
+    * independent engines, but gang submit is not possible.
+    * When a list of command streams are submitted, they are synced to the
+    * previous command stream, except when independent is set. */
+   bool independent;
+   struct list_head link;
 };
 
 struct radv_cmd_buffer {
@@ -578,6 +585,9 @@ struct radv_cmd_buffer {
          uint32_t emitted_follower_value; /* Last value emitted by the follower. */
       } sem;
    } gang;
+
+   bool uses_multi_submit;
+   struct list_head cs_list;
 
    /**
     * Whether a query pool has been reset and we have to flush caches.
@@ -659,6 +669,8 @@ radv_get_num_pipeline_stat_queries(struct radv_cmd_buffer *cmd_buffer)
    return cmd_buffer->state.active_pipeline_queries + cmd_buffer->state.active_prims_gen_queries +
           cmd_buffer->state.active_prims_xfb_queries;
 }
+
+bool radv_cmd_buffer_check_queue(struct radv_cmd_buffer *cmd_buffer, enum radv_queue_family qf, bool is_independent);
 
 bool radv_cmd_buffer_uses_mec(struct radv_cmd_buffer *cmd_buffer);
 
