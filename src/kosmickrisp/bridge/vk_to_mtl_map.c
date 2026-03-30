@@ -50,10 +50,9 @@ vk_primitive_topology_to_mtl_primitive_type(enum VkPrimitiveTopology topology)
 #pragma GCC diagnostic ignored "-Wswitch"
    case VK_PRIMITIVE_TOPOLOGY_META_RECT_LIST_MESA:
 #pragma GCC diagnostic pop
-      /* Triangle fans are emulated meaning we'll translate the index buffer to
-       * triangle list or generate a index buffer if there's none */
-   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:
       return MTL_PRIMITIVE_TYPE_TRIANGLE;
+   case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_FAN:
+      return MTL_PRIMITIVE_TYPE_TRIANGLE_FAN;
    case VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP:
       return MTL_PRIMITIVE_TYPE_TRIANGLE_STRIP;
    default:

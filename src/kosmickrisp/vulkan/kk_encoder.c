@@ -52,6 +52,8 @@ kk_encoder_start_render(struct kk_cmd_buffer *cmd,
                         uint32_t view_mask)
 {
    struct kk_encoder *encoder = cmd->encoder;
+   struct kk_device *dev = kk_cmd_buffer_device(cmd);
+
    /* We must not already be in a render encoder */
    assert(encoder->main.last_used != KK_ENC_RENDER ||
           encoder->main.encoder == NULL);
@@ -72,6 +74,12 @@ kk_encoder_start_render(struct kk_cmd_buffer *cmd,
       encoder->wait_value_pre_gfx = encoder->event_value;
       mtl_encode_wait_for_event(encoder->main.cmd_buffer, encoder->event,
                                 ++encoder->event_value);
+
+      /* KK_WORKAROUND_7: Enable OpenGL mode for triangle fans and primitive
+       * restart support via SPI.
+       */
+      if (!(dev->disabled_workarounds & BITFIELD64_BIT(7)))
+         mtl_render_pass_descriptor_set_opengl_mode(descriptor, true);
 
       encoder->main.encoder = mtl_new_render_command_encoder_with_descriptor(
          encoder->main.cmd_buffer, descriptor);
@@ -94,7 +102,6 @@ kk_encoder_start_render(struct kk_cmd_buffer *cmd,
       encoder->main.user_heap_hash = UINT32_MAX;
 
       /* Bind read only data aka samplers' argument buffer. */
-      struct kk_device *dev = kk_cmd_buffer_device(cmd);
       mtl_set_vertex_buffer(encoder->main.encoder, dev->samplers.table.bo->map,
                             0u, 1u);
       mtl_set_fragment_buffer(encoder->main.encoder,

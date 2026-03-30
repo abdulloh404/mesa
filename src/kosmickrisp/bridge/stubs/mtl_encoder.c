@@ -117,6 +117,12 @@ mtl_new_render_command_encoder_with_descriptor(
 }
 
 void
+mtl_render_pass_descriptor_set_opengl_mode(mtl_render_pass_descriptor *descriptor,
+                                           bool enabled)
+{
+}
+
+void
 mtl_render_update_fence(mtl_render_encoder *encoder, mtl_fence *fence)
 {
 }
@@ -183,6 +189,11 @@ mtl_set_depth_bias(mtl_render_encoder *encoder, float depth_bias,
 void
 mtl_set_depth_clip_mode(mtl_render_encoder *encoder,
                         enum mtl_depth_clip_mode mode)
+{
+}
+
+void
+mtl_set_primitive_restart_enabled(mtl_render_encoder *encoder, bool enabled)
 {
 }
 

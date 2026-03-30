@@ -725,7 +725,7 @@ kk_flush_draw_state(struct kk_cmd_buffer *cmd)
    }
 
    if (BITSET_TEST(dyn->dirty, MESA_VK_DYNAMIC_IA_PRIMITIVE_RESTART_ENABLE)) {
-      gfx->restart_disabled = !dyn->ia.primitive_restart_enable;
+      mtl_set_primitive_restart_enabled(enc, dyn->ia.primitive_restart_enable);
    }
 
    /* We enable raster discard by setting scissor to size (0, 0) */
@@ -862,37 +862,9 @@ kk_CmdDraw(VkCommandBuffer commandBuffer, uint32_t vertexCount,
 
    kk_flush_draw_state(cmd);
 
-   /* Metal does not support triangle fans */
-   bool requires_unroll = cmd->state.gfx.prim == MESA_PRIM_TRIANGLE_FAN;
-   if (requires_unroll) {
-      VkDrawIndirectCommand draw = {
-         .vertexCount = vertexCount,
-         .instanceCount = instanceCount,
-         .firstVertex = firstVertex,
-         .firstInstance = firstInstance,
-      };
-      struct kk_pool pool = kk_pool_upload(cmd, &draw, sizeof(draw), 4u);
-      kk_encoder_render_triangle_fan_indirect(cmd, pool.handle, 0u);
-   } else {
-      mtl_render_encoder *enc = kk_render_encoder(cmd);
-      mtl_draw_primitives(enc, cmd->state.gfx.primitive_type, firstVertex,
-                          vertexCount, instanceCount, firstInstance);
-   }
-}
-
-static bool
-requires_increasing_index_el_size(struct kk_cmd_buffer *cmd)
-{
-   enum mesa_prim prim = cmd->state.gfx.prim;
-   switch (prim) {
-   case MESA_PRIM_LINE_STRIP:
-   case MESA_PRIM_TRIANGLE_STRIP:
-   case MESA_PRIM_TRIANGLE_FAN:
-      return (cmd->state.gfx.restart_disabled &&
-              cmd->state.gfx.index.bytes_per_index < sizeof(uint32_t));
-   default:
-      return false;
-   }
+   mtl_render_encoder *enc = kk_render_encoder(cmd);
+   mtl_draw_primitives(enc, cmd->state.gfx.primitive_type, firstVertex,
+                       vertexCount, instanceCount, firstInstance);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -908,39 +880,17 @@ kk_CmdDrawIndexed(VkCommandBuffer commandBuffer, uint32_t indexCount,
 
    kk_flush_draw_state(cmd);
 
-   /* Metal does not support triangle fans */
-   bool requires_triangle_fan_unroll =
-      cmd->state.gfx.prim == MESA_PRIM_TRIANGLE_FAN;
+   uint32_t bytes_per_index = cmd->state.gfx.index.bytes_per_index;
+   enum mtl_index_type index_type =
+      index_size_in_bytes_to_mtl_index_type(bytes_per_index);
+   uint32_t index_buffer_offset_B =
+      firstIndex * bytes_per_index + cmd->state.gfx.index.offset;
 
-   /* Metal does not support disabling primitive restart. We need to create a
-    * new index buffer for primitives that allow restart (line strip, triangle
-    * strip and triangle fan). Never ever support
-    * VK_EXT_primitive_topology_list_restart since it'll just add overhead */
-   bool increase_index_el_size = requires_increasing_index_el_size(cmd);
-   if (requires_triangle_fan_unroll || increase_index_el_size) {
-      VkDrawIndexedIndirectCommand draw = {
-         .indexCount = indexCount,
-         .instanceCount = instanceCount,
-         .firstIndex = firstIndex,
-         .vertexOffset = vertexOffset,
-         .firstInstance = firstInstance,
-      };
-      struct kk_pool pool = kk_pool_upload(cmd, &draw, sizeof(draw), 4u);
-      kk_encoder_render_triangle_fan_indexed_indirect(cmd, pool.handle, 0u,
-                                                      increase_index_el_size);
-   } else {
-      uint32_t bytes_per_index = cmd->state.gfx.index.bytes_per_index;
-      enum mtl_index_type index_type =
-         index_size_in_bytes_to_mtl_index_type(bytes_per_index);
-      uint32_t index_buffer_offset_B =
-         firstIndex * bytes_per_index + cmd->state.gfx.index.offset;
-
-      mtl_render_encoder *enc = kk_render_encoder(cmd);
-      mtl_draw_indexed_primitives(
-         enc, cmd->state.gfx.primitive_type, indexCount, index_type,
-         cmd->state.gfx.index.handle, index_buffer_offset_B, instanceCount,
-         vertexOffset, firstInstance);
-   }
+   mtl_render_encoder *enc = kk_render_encoder(cmd);
+   mtl_draw_indexed_primitives(
+      enc, cmd->state.gfx.primitive_type, indexCount, index_type,
+      cmd->state.gfx.index.handle, index_buffer_offset_B, instanceCount,
+      vertexOffset, firstInstance);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -958,16 +908,8 @@ kk_CmdDrawIndirect(VkCommandBuffer commandBuffer, VkBuffer _buffer,
 
       kk_flush_draw_state(cmd);
 
-      /* Metal does not support triangle fans */
-      bool requires_unroll = cmd->state.gfx.prim == MESA_PRIM_TRIANGLE_FAN;
-
-      if (requires_unroll) {
-         kk_encoder_render_triangle_fan_indirect(cmd, buffer->mtl_handle,
-                                                 offset);
-      } else {
-         mtl_draw_primitives_indirect(enc, cmd->state.gfx.primitive_type,
-                                      buffer->mtl_handle, offset);
-      }
+      mtl_draw_primitives_indirect(enc, cmd->state.gfx.primitive_type,
+                                   buffer->mtl_handle, offset);
    }
    cmd->state.gfx.descriptors.root_dirty = true;
    cmd->state.gfx.descriptors.root.draw.draw_id = 0;
@@ -990,35 +932,22 @@ kk_CmdDrawIndexedIndirect(VkCommandBuffer commandBuffer, VkBuffer _buffer,
    VK_FROM_HANDLE(kk_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(kk_buffer, buffer, _buffer);
 
-   /* Metal does not support disabling primitive restart. We need to create a
-    * new index buffer for primitives that allow restart (line strip, triangle
-    * strip and triangle fan). Never ever support
-    * VK_EXT_primitive_topology_list_restart since it'll just add overhead */
-   bool increase_index_el_size = requires_increasing_index_el_size(cmd);
+   uint32_t bytes_per_index = cmd->state.gfx.index.bytes_per_index;
+   enum mtl_index_type index_type =
+      index_size_in_bytes_to_mtl_index_type(bytes_per_index);
+   uint32_t index_buffer_offset = cmd->state.gfx.index.offset;
+
    for (uint32_t i = 0u; i < drawCount; ++i, offset += stride) {
       cmd->state.gfx.descriptors.root_dirty = true;
       cmd->state.gfx.descriptors.root.draw.draw_id = i;
 
       kk_flush_draw_state(cmd);
 
-      /* Metal does not support triangle fans */
-      bool requires_unroll = cmd->state.gfx.prim == MESA_PRIM_TRIANGLE_FAN;
-
-      if (requires_unroll || increase_index_el_size) {
-         kk_encoder_render_triangle_fan_indexed_indirect(
-            cmd, buffer->mtl_handle, offset, increase_index_el_size);
-      } else {
-         uint32_t bytes_per_index = cmd->state.gfx.index.bytes_per_index;
-         enum mtl_index_type index_type =
-            index_size_in_bytes_to_mtl_index_type(bytes_per_index);
-         uint32_t index_buffer_offset = cmd->state.gfx.index.offset;
-
-         mtl_render_encoder *enc = kk_render_encoder(cmd);
-         mtl_draw_indexed_primitives_indirect(
-            enc, cmd->state.gfx.primitive_type, index_type,
-            cmd->state.gfx.index.handle, index_buffer_offset,
-            buffer->mtl_handle, offset);
-      }
+      mtl_render_encoder *enc = kk_render_encoder(cmd);
+      mtl_draw_indexed_primitives_indirect(
+         enc, cmd->state.gfx.primitive_type, index_type,
+         cmd->state.gfx.index.handle, index_buffer_offset,
+         buffer->mtl_handle, offset);
    }
    cmd->state.gfx.descriptors.root_dirty = true;
    cmd->state.gfx.descriptors.root.draw.draw_id = 0;

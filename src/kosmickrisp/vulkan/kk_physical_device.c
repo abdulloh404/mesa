@@ -139,6 +139,7 @@ kk_get_device_extensions(const struct kk_instance *instance,
       .EXT_image_2d_view_of_3d = true,
       .EXT_load_store_op_none = true,
       .EXT_mutable_descriptor_type = true,
+      .EXT_primitive_topology_list_restart = true,
       .EXT_shader_atomic_float = true,
       .EXT_shader_replicated_composites = true,
 
@@ -317,6 +318,9 @@ kk_get_device_features(
 
       /* EXT_ycbcr_2plane_444_formats */
       .ycbcr2plane444Formats = true,
+
+      /* EXT_primitive_topology_list_restart */
+      .primitiveTopologyListRestart = true,
    };
 }
 
