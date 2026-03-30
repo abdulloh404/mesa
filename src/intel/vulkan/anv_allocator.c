@@ -1572,7 +1572,11 @@ anv_bo_vma_calc_alignment_requirement(struct anv_device *device,
     */
    const uint64_t image_alignment =
       (size >= 64 * 1024 ||
+#if 0
        (device->queue_count > 1 &&
+#else
+       (device->queue_count > 0 &&
+#endif
         intel_needs_workaround(device->info, 22015614752))) ?
       64 * 1024 : 4 * 1024;
    if (size >= 4 * 1024 && !is_small_heap)
