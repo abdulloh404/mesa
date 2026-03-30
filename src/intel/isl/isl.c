@@ -3329,10 +3329,14 @@ isl_calc_base_alignment(const struct isl_device *dev,
           *    "This field indicates size of the Control Surface or CCS copy.
           *     It is expressed in terms of number of 256B block of CCS, where
           *     each 256B block of CCS corresponds to 64KB of main surface."
+          *
+          * Align compressible images unless they're mipmapped (see
+          * isl_surf_images_64K_aligned()).
           */
          if (intel_needs_workaround(dev->info, 22015614752) &&
-             (info->usage & (ISL_SURF_USAGE_MULTI_ENGINE_SEQ_BIT |
-                             ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT))) {
+             ((info->usage & ISL_SURF_USAGE_MULTI_ENGINE_SEQ_BIT) ||
+              ((info->usage & ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT) &&
+               info->levels == 1))) {
             base_alignment_B = MAX(base_alignment_B,
                                    256 /* cacheline */ * 256 /* AUX ratio */);
          }
