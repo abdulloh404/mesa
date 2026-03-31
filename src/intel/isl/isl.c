@@ -4835,18 +4835,15 @@ isl_surf_get_image_surf(const struct isl_device *dev,
    isl_surf_usage_flags_t usage =
       surf->usage & (~ISL_SURF_USAGE_CUBE_BIT);
 
-   if (!util_is_aligned(*offset_B, surf->alignment_B)) {
-      /* Aux-tt alignment only applies to the beginning of the resource. */
-      usage |= ISL_SURF_USAGE_NO_AUX_TT_ALIGNMENT_BIT;
+   /* Aux-tt alignment only applies to the beginning of the resource. */
+   usage |= ISL_SURF_USAGE_NO_AUX_TT_ALIGNMENT_BIT;
 
-      /* The sparse flag can be dropped if only opaque binds are supported. */
-      usage &= ~ISL_SURF_USAGE_SPARSE_BIT;
+   /* The sparse flag can be dropped if only opaque binds are supported. */
+   usage &= ~ISL_SURF_USAGE_SPARSE_BIT;
 
-      /* Sequential use by multiple engines comes with alignment requirements
-       * that should be ignored.
-       */
-      usage &= ~ISL_SURF_USAGE_MULTI_ENGINE_SEQ_BIT;
-   }
+   /* Multi-engine usage has alignment requirements that should be ignored. */
+   usage &= ~ISL_SURF_USAGE_MULTI_ENGINE_SEQ_BIT;
+   usage &= ~ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT;
 
    bool ok UNUSED;
    ok = isl_surf_init(dev, image_surf,
