@@ -6,6 +6,7 @@
 #pragma once
 
 #include "util/log.h"
+#include "util/list.h"
 
 #include "pan_kmod.h"
 
@@ -52,25 +53,120 @@
          .hdr = PAN_CCMD(BACKEND, CMD, __req_len),                           \
          __VA_ARGS__                                                         \
       };                                                                     \
-                                                                             \
-      rsp = vdrm_alloc_rsp(__vdrm_dev->vdrm, &__req.hdr, __rsp_len);         \
-      vdrm_send_req(__vdrm_dev->vdrm, &__req.hdr, true);                     \
+      rsp = vdrm_alloc_rsp(__vdrm_dev->vdrm_conn->vdrm, &__req.hdr,          \
+                           __rsp_len);                                       \
+      vdrm_send_req(__vdrm_dev->vdrm_conn->vdrm, &__req.hdr, true);          \
    })
 
-static struct vdrm_device *
-pan_kmod_vdrm_virtio_gpu_connect(int fd, uint32_t context_type)
+#define PAN_KMOD_VDRM_DEFINE_CONNECTION_LIST(conn_list)                      \
+   static struct pan_kmod_vdrm_connections_list conn_list = {                \
+      .lock = SIMPLE_MTX_INITIALIZER,                                        \
+      .list = {                                                              \
+         .next = &conn_list.list,                                            \
+         .prev = &conn_list.list,                                            \
+      }                                                                      \
+   }
+
+struct pan_kmod_vdrm_connection {
+   struct list_head node;
+   struct vdrm_device *vdrm;
+   uint32_t next_blob_id;
+   uint32_t context_type;
+   int32_t refcnt;
+   int fd;
+};
+
+struct pan_kmod_vdrm_connections_list {
+   struct list_head list;
+   simple_mtx_t lock;
+};
+
+static inline void *
+pan_kmod_alloc(const struct pan_kmod_allocator *allocator, size_t size);
+
+static inline void
+pan_kmod_free(const struct pan_kmod_allocator *allocator, void *data);
+
+static void
+pan_kmod_unref_vdrm_conn(const struct pan_kmod_allocator *allocator,
+                         struct pan_kmod_vdrm_connection *vdrm_conn,
+                         struct pan_kmod_vdrm_connections_list *list)
 {
+   if (!vdrm_conn)
+      return;
+
+   simple_mtx_lock(&list->lock);
+   assert(vdrm_conn->refcnt > 0);
+   if (!--vdrm_conn->refcnt) {
+      list_del(&vdrm_conn->node);
+
+      vdrm_device_close(vdrm_conn->vdrm);
+      pan_kmod_free(allocator, vdrm_conn);
+   }
+   simple_mtx_unlock(&list->lock);
+}
+
+static struct pan_kmod_vdrm_connection *
+pan_kmod_find_vdrm_connection_locked(int fd, uint32_t context_type,
+                                     struct pan_kmod_vdrm_connections_list *list)
+{
+   simple_mtx_assert_locked(&list->lock);
+
+   list_for_each_entry(struct pan_kmod_vdrm_connection, conn, &list->list,
+                       node) {
+      int err = os_same_file_description(conn->fd, fd);
+      if (!err && conn->context_type == context_type) {
+         assert(conn->refcnt > 0);
+         conn->refcnt++;
+         return conn;
+      }
+   }
+
+   return NULL;
+}
+
+static struct pan_kmod_vdrm_connection *
+pan_kmod_vdrm_virtio_gpu_connect(int fd, uint32_t context_type,
+                                 struct pan_kmod_vdrm_connections_list *list,
+                                 const struct pan_kmod_allocator *allocator)
+{
+   struct pan_kmod_vdrm_connection *vdrm_conn;
+
+   simple_mtx_lock(&list->lock);
+   vdrm_conn = pan_kmod_find_vdrm_connection_locked(fd, context_type, list);
+   if (vdrm_conn)
+      goto out_mtx_unlock;
+
    drmVersionPtr version = drmGetVersion(fd);
    if (!version)
-      return NULL;
+      goto out_mtx_unlock;
 
    bool is_vdrm = !strcmp(version->name, "virtio_gpu");
    drmFreeVersion(version);
 
    if (!is_vdrm)
-      return NULL;
+      goto out_mtx_unlock;
 
-   return vdrm_device_connect(fd, context_type);
+   vdrm_conn = pan_kmod_alloc(allocator, sizeof(*vdrm_conn));
+   if (!vdrm_conn)
+      goto out_mtx_unlock;
+
+   vdrm_conn->vdrm = vdrm_device_connect(fd, context_type);
+   if (!vdrm_conn->vdrm) {
+      pan_kmod_free(allocator, vdrm_conn);
+      vdrm_conn = NULL;
+      goto out_mtx_unlock;
+   }
+
+   list_add(&vdrm_conn->node, &list->list);
+   vdrm_conn->context_type = context_type;
+   vdrm_conn->next_blob_id = 0;
+   vdrm_conn->refcnt = 1;
+   vdrm_conn->fd = fd;
+
+out_mtx_unlock:
+   simple_mtx_unlock(&list->lock);
+   return vdrm_conn;
 }
 #endif /* HAVE_PANFROST_VDRM */
 
