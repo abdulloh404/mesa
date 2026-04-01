@@ -462,7 +462,7 @@ static void pco_nir_opt(pco_ctx *ctx, nir_shader *nir, bool algebraic)
       if (progress_opt_memcpy)
          NIR_PASS(progress, nir, nir_split_var_copies);
 
-      NIR_PASS(progress, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(progress, nir, nir_opt_vars_to_ssa);
 
       if (!nir->info.var_copies_lowered)
          NIR_PASS(progress, nir, nir_opt_find_array_copies);
@@ -589,7 +589,7 @@ void pco_preprocess_nir(pco_ctx *ctx, nir_shader *nir)
             nir_var_shader_in | nir_var_shader_out,
             UINT32_MAX);
 
-   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+   NIR_PASS(_, nir, nir_opt_vars_to_ssa);
 
    if (!nir->info.internal) {
       /* TODO: test with different size_threshold values. */
@@ -939,7 +939,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
       NIR_PASS(_, nir, nir_inline_functions);
       nir_remove_non_entrypoints(nir);
       NIR_PASS(_, nir, nir_opt_deref);
-      NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(_, nir, nir_opt_vars_to_ssa);
       NIR_PASS(_, nir, nir_remove_dead_derefs);
       NIR_PASS(_,
                nir,
@@ -968,7 +968,7 @@ void pco_lower_nir(pco_ctx *ctx, nir_shader *nir, pco_data *data)
             NULL,
             NULL);
 
-   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+   NIR_PASS(_, nir, nir_opt_vars_to_ssa);
    NIR_PASS(_, nir, nir_opt_copy_prop_vars);
    NIR_PASS(_, nir, nir_opt_dead_write_vars);
    NIR_PASS(_, nir, nir_opt_combine_stores, nir_var_all);

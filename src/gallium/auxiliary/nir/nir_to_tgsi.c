@@ -3327,7 +3327,7 @@ ntt_optimize_nir(struct nir_shader *s, struct pipe_screen *screen,
    do {
       progress = false;
 
-      NIR_PASS(progress, s, nir_lower_vars_to_ssa);
+      NIR_PASS(progress, s, nir_opt_vars_to_ssa);
       NIR_PASS(progress, s, nir_split_64bit_vec3_and_vec4);
 
       NIR_PASS(progress, s, nir_opt_copy_prop);

@@ -6142,7 +6142,7 @@ lp_build_nir_soa_prepasses(struct nir_shader *nir)
 {
    lp_build_opt_nir(nir);
 
-   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+   NIR_PASS(_, nir, nir_opt_vars_to_ssa);
    NIR_PASS(_, nir, nir_remove_dead_derefs);
    NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_function_temp, NULL);
 

@@ -874,5 +874,5 @@ radv_nir_lower_rt_abi_functions(nir_shader *shader, const struct radv_shader_inf
    NIR_PASS(_, shader, nir_remove_dead_derefs);
    NIR_PASS(_, shader, nir_remove_dead_variables, nir_var_function_temp | nir_var_shader_call_data, NULL);
    NIR_PASS(_, shader, nir_lower_global_vars_to_local);
-   NIR_PASS(_, shader, nir_lower_vars_to_ssa);
+   NIR_PASS(_, shader, nir_opt_vars_to_ssa);
 }

@@ -162,7 +162,7 @@ optimize_nir(nir_shader *nir, const struct nak_compiler *nak, bool allow_copies)
       if (OPT(nir, nir_opt_memcpy))
          OPT(nir, nir_split_var_copies);
 
-      OPT(nir, nir_lower_vars_to_ssa);
+      OPT(nir, nir_opt_vars_to_ssa);
 
       if (allow_copies) {
          /* Only run this pass in the first call to brw_nir_optimize.  Later

@@ -1075,7 +1075,7 @@ nlwgs_lower_shader(nir_shader *shader, uint32_t factor, const uint32_t target_wg
  * certain minimum.
  *
  * Only applicable to shader stages that use workgroups.
- * Creates local variables, lower them with nir_lower_vars_to_ssa.
+ * Creates local variables, lower them with nir_opt_vars_to_ssa.
  * Always flattens workgroup size to 1D.
  * Does not change subgroup size.
  * Does not support variable workgroup size.

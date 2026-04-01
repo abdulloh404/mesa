@@ -657,7 +657,7 @@ lvp_nir_lower_ray_queries(struct nir_shader *shader)
    if (progress) {
       NIR_PASS(_, shader, nir_lower_continue_constructs);
       NIR_PASS(_, shader, nir_lower_global_vars_to_local);
-      NIR_PASS(_, shader, nir_lower_vars_to_ssa);
+      NIR_PASS(_, shader, nir_opt_vars_to_ssa);
 
       NIR_PASS(_, shader, nir_opt_constant_folding);
       NIR_PASS(_, shader, nir_opt_cse);

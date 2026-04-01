@@ -194,7 +194,7 @@ r300_optimize_nir(struct nir_shader *s, struct r300_screen *screen)
    bool progress;
    do {
       progress = false;
-      NIR_PASS(_, s, nir_lower_vars_to_ssa);
+      NIR_PASS(_, s, nir_opt_vars_to_ssa);
 
       NIR_PASS(progress, s, nir_lower_alu_to_scalar, r300_alu_to_scalar_filter_cb, NULL);
       NIR_PASS(progress, s, nir_opt_copy_prop);

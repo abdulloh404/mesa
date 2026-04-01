@@ -111,7 +111,7 @@ tu_spirv_to_nir_library(struct tu_device *dev,
     * time we inline a copy of a function.  Reducing basic blocks also helps
     * with compile times.
     */
-   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+   NIR_PASS(_, nir, nir_opt_vars_to_ssa);
    NIR_PASS(_, nir, nir_remove_dead_variables, nir_var_function_temp, NULL);
    NIR_PASS(_, nir, nir_opt_copy_prop);
    NIR_PASS(_, nir, nir_opt_dce);

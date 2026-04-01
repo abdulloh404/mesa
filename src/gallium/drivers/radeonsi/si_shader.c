@@ -734,7 +734,7 @@ static void si_preprocess_nir(struct si_nir_shader_ctx *ctx)
                    nir_lower_gs_intrinsics_count_primitives |
                    nir_lower_gs_intrinsics_count_vertices_per_primitive |
                    nir_lower_gs_intrinsics_overwrite_incomplete : 0));
-      NIR_PASS(progress, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(progress, nir, nir_opt_vars_to_ssa);
    }
 
    /* nir_opt_clip_cull_const, si_nir_kill_outputs, and ac_nir_optimize_outputs require outputs

@@ -623,7 +623,7 @@ ac_nir_lower_ps_early(nir_shader *nir, const ac_nir_lower_ps_early_options *opti
       init_interp_param(b, &state);
 
       /* Cleanup local variables, as RADV won't do this. */
-      NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(_, nir, nir_opt_vars_to_ssa);
    }
 
    return progress;

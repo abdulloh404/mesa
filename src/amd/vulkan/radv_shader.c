@@ -603,7 +603,7 @@ radv_shader_spirv_to_nir(struct radv_device *device, const struct radv_shader_st
        */
       NIR_PASS(_, nir, nir_lower_global_vars_to_local);
 
-      NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(_, nir, nir_opt_vars_to_ssa);
 
       NIR_PASS(_, nir, nir_propagate_invariant, pdev->cache_key.invariant_geom);
 
@@ -756,7 +756,7 @@ radv_shader_spirv_to_nir(struct radv_device *device, const struct radv_shader_st
       * so that we don't introduce any new copy_deref instructions later.
       */
       NIR_PASS(_, nir, nir_opt_find_array_copies);
-      NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+      NIR_PASS(_, nir, nir_opt_vars_to_ssa);
 
       radv_optimize_nir(nir, false);
 
@@ -823,7 +823,7 @@ radv_shader_spirv_to_nir(struct radv_device *device, const struct radv_shader_st
     */
    bool indirect_derefs_lowered = false;
    NIR_PASS(indirect_derefs_lowered, nir, ac_nir_lower_indirect_derefs);
-   NIR_PASS(_, nir, nir_lower_vars_to_ssa);
+   NIR_PASS(_, nir, nir_opt_vars_to_ssa);
 
    if (indirect_derefs_lowered && !stage->key.optimisations_disabled &&
        nir->info.stage != MESA_SHADER_COMPUTE) {

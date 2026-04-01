@@ -57,7 +57,7 @@ ir2_optimize_loop(nir_shader *s)
    do {
       progress = false;
 
-      OPT_V(s, nir_lower_vars_to_ssa);
+      OPT_V(s, nir_opt_vars_to_ssa);
       progress |= OPT(s, nir_opt_copy_prop_vars);
       progress |= OPT(s, nir_opt_copy_prop);
       progress |= OPT(s, nir_opt_dce);
@@ -108,7 +108,7 @@ ir2_optimize_nir(nir_shader *s, bool lower)
       debug_printf("----------------------\n");
    }
 
-   OPT_V(s, nir_lower_vars_to_ssa);
+   OPT_V(s, nir_opt_vars_to_ssa);
    OPT_V(s, nir_lower_indirect_derefs_to_if_else_trees,
          nir_var_shader_in | nir_var_shader_out, UINT32_MAX);
 

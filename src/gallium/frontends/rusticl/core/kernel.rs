@@ -643,7 +643,7 @@ fn opt_nir(nir: &mut NirShader, dev: &Device, has_explicit_types: bool) {
         progress |= nir_pass!(nir, nir_opt_cse);
         nir_pass!(nir, nir_split_var_copies);
         progress |= nir_pass!(nir, nir_lower_var_copies);
-        progress |= nir_pass!(nir, nir_lower_vars_to_ssa);
+        progress |= nir_pass!(nir, nir_opt_vars_to_ssa);
         nir_pass!(nir, nir_lower_alu);
         progress |= nir_pass!(nir, nir_opt_phi_precision);
         progress |= nir_pass!(nir, nir_opt_algebraic);
@@ -724,7 +724,7 @@ fn compile_nir_to_args(
         progress |= nir_pass!(nir, nir_opt_undef);
         progress |= nir_pass!(nir, nir_opt_constant_folding);
         progress |= nir_pass!(nir, nir_opt_cse);
-        progress |= nir_pass!(nir, nir_lower_vars_to_ssa);
+        progress |= nir_pass!(nir, nir_opt_vars_to_ssa);
         progress |= nir_pass!(nir, nir_opt_algebraic);
         progress
     } {}

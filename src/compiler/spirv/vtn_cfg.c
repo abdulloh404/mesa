@@ -544,7 +544,7 @@ vtn_handle_phis_first_pass(struct vtn_builder *b, SpvOp opcode,
     * handle loops and things properly, we really need dominance
     * information.  It would end up basically being the into-SSA
     * algorithm all over again.  It's easier if we just let
-    * lower_vars_to_ssa do that for us instead of repeating it here.
+    * opt_vars_to_ssa do that for us instead of repeating it here.
     */
    struct vtn_type *type = vtn_get_type(b, w[1]);
    nir_variable *phi_var =

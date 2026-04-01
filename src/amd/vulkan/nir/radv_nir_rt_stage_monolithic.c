@@ -508,7 +508,7 @@ radv_nir_lower_rt_abi_monolithic(nir_shader *shader, struct radv_device *device,
    /* cleanup passes */
    NIR_PASS(_, shader, nir_lower_returns);
    NIR_PASS(_, shader, nir_lower_global_vars_to_local);
-   NIR_PASS(_, shader, nir_lower_vars_to_ssa);
+   NIR_PASS(_, shader, nir_opt_vars_to_ssa);
 
    STACK_ARRAY_FINISH(hit_attrib_derefs);
    STACK_ARRAY_FINISH(payload_vars);
