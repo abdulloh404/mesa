@@ -16614,7 +16614,7 @@ radv_init_depth_image_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_i
       radv_src_access_flush(cmd_buffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, 0, image, range);
 
-   if (pdev->info.gfx_level >= GFX12) {
+   if (pdev->info.gfx_level >= GFX12 && pdev->info.gfx_level < GFX13) {
       assert(radv_image_has_hiz(image));
 
       flush_bits |= radv_init_hiz(cmd_buffer, image, range);

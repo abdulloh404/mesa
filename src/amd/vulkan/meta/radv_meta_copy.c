@@ -235,7 +235,15 @@ radv_meta_fixup_dst_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_ima
       return;
    }
 
-   if (pdev->info.gfx_level >= GFX12) {
+   if (pdev->info.gfx_level >= GFX13) {
+      if (radv_htile_enabled(image, subresource->mipLevel) && !before) {
+         if (cmd_buffer->qf == RADV_QUEUE_TRANSFER) {
+            radv_transfer_clear_htile(cmd_buffer, image, &range, radv_get_htile_initial_value(device, image), 0);
+         } else {
+            cmd_buffer->state.flush_bits |= radv_clear_htile_rmw_to_uncompressed(cmd_buffer, image, &range, 0);
+         }
+      }
+   } else if (pdev->info.gfx_level >= GFX12) {
       /* Expand HiZ to [0,1] because image stores to the Z image have no access to HiZ data. This
        * executes in parallel with the caller's dispatch.
        */

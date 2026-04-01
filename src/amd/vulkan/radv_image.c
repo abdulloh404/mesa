@@ -1638,6 +1638,10 @@ radv_layout_is_htile_compressed(const struct radv_device *device, const struct r
    if (queue_mask == BITFIELD_BIT(RADV_QUEUE_TRANSFER) && !pdev->info.sdma_supports_compression)
       return false;
 
+   /* On GFX13, Zmask and Smem are ignored. */
+   if (pdev->info.gfx_level >= GFX13)
+      return false;
+
    switch (layout) {
    case VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL:
    case VK_IMAGE_LAYOUT_STENCIL_ATTACHMENT_OPTIMAL:

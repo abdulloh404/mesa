@@ -994,7 +994,7 @@ radv_transfer_init_depth_image_metadata(struct radv_cmd_buffer *cmd_buffer, stru
 
    radv_cs_add_buffer(device->ws, cs->b, image->bindings[0].bo);
 
-   if (pdev->info.gfx_level >= GFX12) {
+   if (pdev->info.gfx_level >= GFX12 && pdev->info.gfx_level < GFX13) {
       const uint32_t hiz_initial_value = radv_gfx12_get_hiz_initial_value();
 
       assert(radv_image_has_hiz(image));
