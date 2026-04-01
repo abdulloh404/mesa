@@ -21,6 +21,7 @@ use mesa_rust::pipe::screen::ResourceType;
 use mesa_rust::pipe::transfer::*;
 use mesa_rust_gen::*;
 use mesa_rust_util::conversion::*;
+use mesa_rust_util::math::intersect;
 use mesa_rust_util::properties::Properties;
 use mesa_rust_util::ptr::AllocSize;
 use mesa_rust_util::ptr::TrackedPointers;
@@ -1448,6 +1449,22 @@ impl Buffer {
         let mut maps = self.maps.lock().unwrap();
         let entry = maps.entry(ptr as usize);
         matches!(entry, Entry::Occupied(entry) if entry.get().count > 0)
+    }
+
+    pub fn has_overlapping_write_map(&self, offset: usize, size: usize, writes: bool) -> bool {
+        if !writes {
+            return false;
+        }
+
+        self.maps.lock().unwrap().values().any(|mapping| {
+            if mapping.count == 0 || !mapping.writes {
+                return false;
+            }
+
+            let range = offset..offset + size;
+            let mapping_range = mapping.offset..mapping.offset + mapping.size();
+            intersect(range, mapping_range).is_some()
+        })
     }
 
     pub fn map(&self, size: usize, offset: usize, writes: bool) -> CLResult<MutMemoryPtr> {

@@ -1812,7 +1812,13 @@ fn enqueue_map_buffer(
         return Err(CL_INVALID_CONTEXT);
     }
 
-    let ptr = b.map(size, offset, map_flags != CL_MAP_READ.into())?;
+    // CL_INVALID_OPERATION if mapping would lead to overlapping regions being mapped for writing.
+    let writes = map_flags != CL_MAP_READ.into();
+    if b.has_overlapping_write_map(offset, size, writes) {
+        return Err(CL_INVALID_OPERATION);
+    }
+
+    let ptr = b.map(size, offset, writes)?;
     create_and_queue(
         q,
         CL_COMMAND_MAP_BUFFER,
@@ -1833,7 +1839,6 @@ fn enqueue_map_buffer(
     // TODO
     // CL_MISALIGNED_SUB_BUFFER_OFFSET if buffer is a sub-buffer object and offset specified when the sub-buffer object is created is not aligned to CL_DEVICE_MEM_BASE_ADDR_ALIGN value for the device associated with queue. This error code is missing before version 1.1.
     // CL_MAP_FAILURE if there is a failure to map the requested region into the host address space. This error cannot occur for buffer objects created with CL_MEM_USE_HOST_PTR or CL_MEM_ALLOC_HOST_PTR.
-    // CL_INVALID_OPERATION if mapping would lead to overlapping regions being mapped for writing.
 }
 
 #[cl_entrypoint(clEnqueueReadImage)]
