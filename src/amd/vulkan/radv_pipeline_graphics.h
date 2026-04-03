@@ -29,6 +29,8 @@
 typedef struct VkGraphicsPipelineCreateInfoRADV {
    VkStructureType sType;
    const void *pNext;
+   VkBool32 db_depth_clear;
+   VkBool32 db_stencil_clear;
    uint32_t custom_blend_mode;
 } VkGraphicsPipelineCreateInfoRADV;
 
@@ -43,6 +45,7 @@ struct radv_graphics_pipeline {
    struct radv_dynamic_state dynamic_state;
 
    struct radv_ia_multi_vgt_param_helpers ia_multi_vgt_param;
+   uint32_t db_render_control;
 
    /* Last pre-PS API stage */
    mesa_shader_stage last_vgt_api_stage;

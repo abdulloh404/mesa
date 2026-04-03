@@ -5528,27 +5528,40 @@ radv_gfx6_emit_null_ds_state(struct radv_cmd_buffer *cmd_buffer)
  * Update the fast clear depth/stencil values if the image is bound as a
  * depth/stencil buffer.
  */
-static void
+void
 radv_update_bound_fast_clear_ds(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                                 VkClearDepthStencilValue ds_clear_value, VkImageAspectFlags aspects)
 {
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_image *image = iview->image;
    struct radv_cmd_stream *cs = cmd_buffer->cs;
 
    if (cmd_buffer->state.render.ds_att.iview == NULL || cmd_buffer->state.render.ds_att.iview->image != image)
       return;
 
+   ASSERTED unsigned cdw_max = radeon_check_space(device->ws, cs->b, 7);
+
    radeon_begin_predicate(cs, cmd_buffer->state.cond_render.enabled);
 
-   if (aspects == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
-      radeon_set_context_reg_seq(R_028028_DB_STENCIL_CLEAR, 2);
-      radeon_emit(ds_clear_value.stencil);
-      radeon_emit(fui(ds_clear_value.depth));
-   } else if (aspects == VK_IMAGE_ASPECT_DEPTH_BIT) {
-      radeon_set_context_reg(R_02802C_DB_DEPTH_CLEAR, fui(ds_clear_value.depth));
+   if (pdev->info.gfx_level >= GFX13) {
+      gfx12_begin_context_regs();
+      if (aspects & VK_IMAGE_ASPECT_DEPTH_BIT)
+         gfx12_set_context_reg(R_0280A0_DB_DEPTH_CLEAR, fui(ds_clear_value.depth));
+      if (aspects & VK_IMAGE_ASPECT_STENCIL_BIT)
+         gfx12_set_context_reg(R_0280A4_DB_STENCIL_CLEAR, ds_clear_value.stencil);
+      gfx12_end_context_regs();
    } else {
-      assert(aspects == VK_IMAGE_ASPECT_STENCIL_BIT);
-      radeon_set_context_reg(R_028028_DB_STENCIL_CLEAR, ds_clear_value.stencil);
+      if (aspects == (VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT)) {
+         radeon_set_context_reg_seq(R_028028_DB_STENCIL_CLEAR, 2);
+         radeon_emit(ds_clear_value.stencil);
+         radeon_emit(fui(ds_clear_value.depth));
+      } else if (aspects == VK_IMAGE_ASPECT_DEPTH_BIT) {
+         radeon_set_context_reg(R_02802C_DB_DEPTH_CLEAR, fui(ds_clear_value.depth));
+      } else {
+         assert(aspects == VK_IMAGE_ASPECT_STENCIL_BIT);
+         radeon_set_context_reg(R_028028_DB_STENCIL_CLEAR, ds_clear_value.stencil);
+      }
    }
 
    radeon_end();
@@ -5558,6 +5571,8 @@ radv_update_bound_fast_clear_ds(struct radv_cmd_buffer *cmd_buffer, const struct
       radv_update_zrange_precision(cmd_buffer, &cmd_buffer->state.render.ds_att.ds, iview, false,
                                    ds_clear_value.depth != 0);
    }
+
+   assert(cs->b->cdw <= cdw_max);
 
    cmd_buffer->cs->b->context_roll = true;
 }
@@ -6383,6 +6398,26 @@ radv_get_guardband_clip_discard_distance(struct radv_cmd_buffer *cmd_buffer)
          MIN2(distance, pdev->drirc.performance.max_clip_discard_watermark);
 
    return MAX2(distance, cmd_buffer->state.guardband_clip_discard_distance_watermark);
+}
+
+static void
+radv_gfx13_emit_db_render_control(struct radv_cmd_buffer *cmd_buffer)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   const struct radv_rendering_state *render = &cmd_buffer->state.render;
+   struct radv_cmd_stream *cs = cmd_buffer->cs;
+
+   if (pdev->info.gfx_level < GFX13)
+      return;
+
+   uint32_t db_render_control = render->ds_att.format != VK_FORMAT_UNDEFINED ? cmd_buffer->state.db_render_control : 0;
+
+   radeon_begin(cs);
+   gfx12_begin_context_regs();
+   gfx12_opt_set_context_reg(R_028000_DB_RENDER_CONTROL, AC_TRACKED_DB_RENDER_CONTROL, db_render_control);
+   gfx12_end_context_regs();
+   radeon_end();
 }
 
 static void
@@ -8507,6 +8542,8 @@ radv_init_default_state(struct radv_cmd_buffer *cmd_buffer)
                                  RADV_CMD_DIRTY(DB_SHADER_CONTROL) | RADV_CMD_DIRTY(FRAGMENT_OUTPUT);
       if (pdev->info.rbplus_allowed)
          cmd_buffer->state.dirty |= RADV_CMD_DIRTY(RBPLUS);
+      if (pdev->info.gfx_level >= GFX13)
+         cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GFX13_DB_RENDER_CONTROL);
 
       cmd_buffer->state.dirty_dynamic |= RADV_DYNAMIC_ALL;
    }
@@ -9815,6 +9852,22 @@ radv_reset_shader_object_state(struct radv_cmd_buffer *cmd_buffer, VkPipelineBin
    cmd_buffer->state.dirty &= ~RADV_CMD_DIRTY(GRAPHICS_SHADERS);
 }
 
+static void
+radv_gfx13_bind_db_render_control(struct radv_cmd_buffer *cmd_buffer, unsigned db_render_control)
+{
+   struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+
+   if (pdev->info.gfx_level < GFX13)
+      return;
+
+   /* Re-emit DB_RENDER_CONTROL for depth/stencil fast clear. */
+   if (cmd_buffer->state.db_render_control != db_render_control)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GFX13_DB_RENDER_CONTROL);
+
+   cmd_buffer->state.db_render_control = db_render_control;
+}
+
 static ALWAYS_INLINE void
 radv_bind_compute_pipeline(struct radv_cmd_buffer *cmd_buffer, struct radv_compute_pipeline *compute_pipeline)
 {
@@ -9925,6 +9978,8 @@ radv_bind_graphics_pipeline(struct radv_cmd_buffer *cmd_buffer, struct radv_grap
 
    radv_bind_ignore_ds_state(cmd_buffer, graphics_pipeline->ignore_ds_state);
    radv_bind_vrs_attachment(cmd_buffer, graphics_pipeline->uses_vrs_attachment);
+
+   radv_gfx13_bind_db_render_control(cmd_buffer, graphics_pipeline->db_render_control);
 
    if (cmd_buffer->state.uses_out_of_order_rast != graphics_pipeline->uses_out_of_order_rast) {
       cmd_buffer->state.uses_out_of_order_rast = graphics_pipeline->uses_out_of_order_rast;
@@ -11649,6 +11704,8 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(FSR_STATE);
    if (pdev->info.gfx_level >= GFX12)
       cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GFX12_HIZ_WA_STATE) | RADV_CMD_DIRTY(RAST_SAMPLES_STATE);
+   if (pdev->info.gfx_level >= GFX13)
+      cmd_buffer->state.dirty |= RADV_CMD_DIRTY(GFX13_DB_RENDER_CONTROL);
 
    radv_emit_fb_mip_change_flush(cmd_buffer);
 
@@ -14837,6 +14894,11 @@ radv_emit_all_graphics_states(struct radv_cmd_buffer *cmd_buffer, bool indexed_d
    if (cmd_buffer->state.dirty & RADV_CMD_DIRTY(OVERRIDE_VRS_STATE)) {
       radv_emit_override_vrs_state(cmd_buffer);
       cmd_buffer->state.dirty &= ~RADV_CMD_DIRTY(OVERRIDE_VRS_STATE);
+   }
+
+   if (cmd_buffer->state.dirty & RADV_CMD_DIRTY(GFX13_DB_RENDER_CONTROL)) {
+      radv_gfx13_emit_db_render_control(cmd_buffer);
+      cmd_buffer->state.dirty &= ~RADV_CMD_DIRTY(GFX13_DB_RENDER_CONTROL);
    }
 
    radv_emit_shaders_state(cmd_buffer);
@@ -18111,6 +18173,8 @@ radv_reset_pipeline_state(struct radv_cmd_buffer *cmd_buffer, VkPipelineBindPoin
 
          radv_bind_custom_blend_mode(cmd_buffer, 0);
          radv_bind_ignore_ds_state(cmd_buffer, false);
+
+         radv_gfx13_bind_db_render_control(cmd_buffer, 0);
 
          if (cmd_buffer->state.spi_shader_col_format || cmd_buffer->state.spi_shader_z_format ||
              cmd_buffer->state.cb_shader_mask) {

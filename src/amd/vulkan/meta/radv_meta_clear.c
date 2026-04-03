@@ -605,11 +605,12 @@ struct radv_clear_ds_key {
    VkImageAspectFlags aspects;
    uint8_t samples;
    bool multiview;
+   bool fast;
 };
 
 static VkResult
 get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspectFlags aspects, uint32_t view_mask,
-                           VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
+                           bool fast_clear, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
    struct radv_clear_ds_key key;
    VkResult result;
@@ -623,6 +624,7 @@ get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspec
    key.aspects = aspects;
    key.samples = samples;
    key.multiview = view_mask != 0;
+   key.fast = fast_clear;
 
    VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
@@ -636,6 +638,13 @@ get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspec
    VkGraphicsPipelineCreateInfoRADV radv_info = {
       .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO_RADV,
    };
+
+   if (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) {
+      radv_info.db_depth_clear = fast_clear;
+   }
+   if (aspects & VK_IMAGE_ASPECT_STENCIL_BIT) {
+      radv_info.db_stencil_clear = fast_clear;
+   }
 
    const VkGraphicsPipelineCreateInfo pipeline_create_info = {
       .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
@@ -757,6 +766,28 @@ get_depth_stencil_pipeline(struct radv_device *device, int samples, VkImageAspec
    return result;
 }
 
+static bool
+radv_can_render_fast_clear_depth(const struct radv_device *device, const struct radv_image_view *iview,
+                                 VkImageAspectFlags aspects, VkClearDepthStencilValue clear_value)
+{
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   const struct radv_instance *instance = radv_physical_device_instance(pdev);
+
+   /* GFX13 supports depth/stencil render fast clear. */
+   if (pdev->info.gfx_level < GFX13 || !iview)
+      return false;
+
+   if (RADV_DEBUG(instance, NO_FAST_CLEARS))
+      return false;
+
+   /* DB_DEPTH_CLEAR only supports values in [0, 1]. */
+   if (device->vk.enabled_extensions.EXT_depth_range_unrestricted && (aspects & VK_IMAGE_ASPECT_DEPTH_BIT) &&
+       (clear_value.depth < 0.0 || clear_value.depth > 1.0))
+      return false;
+
+   return true;
+}
+
 static void
 emit_render_ds_clear(struct radv_cmd_buffer *cmd_buffer, VkClearDepthStencilValue clear_value,
                      VkImageAspectFlags aspects, const VkClearRect *clear_rect, uint32_t view_mask)
@@ -783,7 +814,9 @@ emit_render_ds_clear(struct radv_cmd_buffer *cmd_buffer, VkClearDepthStencilValu
 
    assert(util_is_power_of_two_nonzero(samples));
 
-   result = get_depth_stencil_pipeline(device, samples, aspects, view_mask, &pipeline, &layout);
+   const bool fast_clear = radv_can_render_fast_clear_depth(device, iview, aspects, clear_value);
+
+   result = get_depth_stencil_pipeline(device, samples, aspects, view_mask, fast_clear, &pipeline, &layout);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
       return;
@@ -799,6 +832,9 @@ emit_render_ds_clear(struct radv_cmd_buffer *cmd_buffer, VkClearDepthStencilValu
    }
 
    radv_meta_bind_graphics_pipeline(cmd_buffer, pipeline);
+
+   if (fast_clear)
+      radv_update_bound_fast_clear_ds(cmd_buffer, iview, clear_value, aspects);
 
    radv_meta_set_viewport_and_scissor(cmd_buffer, clear_rect->rect.offset.x, clear_rect->rect.offset.y,
                                       clear_rect->rect.extent.width, clear_rect->rect.extent.height);
