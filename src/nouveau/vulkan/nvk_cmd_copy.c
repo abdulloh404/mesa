@@ -1067,26 +1067,15 @@ nvk_CmdUpdateBuffer(VkCommandBuffer commandBuffer,
 
    uint64_t dst_addr = vk_buffer_address(&dst->vk, dstOffset);
 
-   uint64_t data_addr;
-   nvk_cmd_buffer_upload_data(cmd, pData, dataSize, 64, &data_addr);
-
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 10);
-
-   P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
-   P_NV90B5_OFFSET_IN_UPPER(p, data_addr >> 32);
-   P_NV90B5_OFFSET_IN_LOWER(p, data_addr & 0xffffffff);
-   P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
-   P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
-
-   P_MTHD(p, NV90B5, LINE_LENGTH_IN);
-   P_NV90B5_LINE_LENGTH_IN(p, dataSize);
-   P_NV90B5_LINE_COUNT(p, 1);
-
-   P_IMMD(p, NV90B5, LAUNCH_DMA, {
-      .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
-      .multi_line_enable = MULTI_LINE_ENABLE_TRUE,
-      .flush_enable = FLUSH_ENABLE_TRUE,
-      .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
-      .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
-   });
+   /* First check that we can use I2M when possible.
+    * DMA setup is costy while I2M happens on the front-end.
+    */
+   if (nvk_transfer_can_do_inline_copy(nvk_cmd_buffer_subchannel_mask(cmd))) {
+      nvk_cmd_buffer_upload_inline_memory(cmd, dst_addr, pData, dataSize,
+                                          false);
+   } else {
+      uint64_t data_addr;
+      nvk_cmd_buffer_upload_data(cmd, pData, dataSize, 64, &data_addr);
+      nvk_cmd_buffer_copy_memory(cmd, dst_addr, data_addr, dataSize, true);
+   }
 }
