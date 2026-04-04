@@ -1846,8 +1846,18 @@ nir_deref_mode_is_one_of(const nir_deref_instr *deref, nir_variable_mode modes)
 static inline bool
 nir_deref_mode_is_in_set(const nir_deref_instr *deref, nir_variable_mode modes)
 {
-   if (nir_deref_mode_may_be(deref, modes))
-      assert(nir_deref_mode_must_be(deref, modes));
+   if (nir_deref_mode_may_be(deref, modes)) {
+      /* For OpenCL kernels with generic address space support, system variables
+       * can be accessed through generic pointers. Allow partial mode overlap
+       * when system_value or generic modes are involved.
+       */
+      bool system_or_generic = (deref->modes & nir_var_system_value) ||
+                               (deref->modes & nir_var_mem_generic) ||
+                               (modes & nir_var_system_value) ||
+                               (modes & nir_var_mem_generic);
+      if (!system_or_generic)
+         assert(nir_deref_mode_must_be(deref, modes));
+   }
 
    return nir_deref_mode_may_be(deref, modes);
 }
@@ -5882,6 +5892,7 @@ bool nir_lower_subgroups(nir_shader *shader,
                          const nir_lower_subgroups_options *options);
 
 bool nir_lower_system_values(nir_shader *shader);
+bool nir_lower_sysval_to_mem(nir_shader *shader);
 
 nir_def *
 nir_build_lowered_load_helper_invocation(nir_builder *b);

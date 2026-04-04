@@ -653,6 +653,7 @@ impl DeviceBase {
         add_cap(SpvCapability::SpvCapabilityKernel);
         add_cap(SpvCapability::SpvCapabilityUniformDecoration);
         add_cap(SpvCapability::SpvCapabilityVector16);
+        add_cap(SpvCapability::SpvCapabilityGenericPointer);
 
         if self.linkonce_supported() {
             add_ext(1, 0, 0, "cl_khr_spirv_linkonce_odr");

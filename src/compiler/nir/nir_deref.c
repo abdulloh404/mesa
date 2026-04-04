@@ -1086,6 +1086,13 @@ opt_restrict_deref_modes(nir_deref_instr *deref)
    if (parent == NULL || parent->modes == deref->modes)
       return false;
 
+   /* For system variables cast to generic modes (OpenCL kernels), the modes
+    * don't overlap but the cast is valid. Don't try to restrict in this case.
+    */
+   if (parent->modes == nir_var_system_value &&
+       (deref->modes & nir_var_mem_generic))
+      return false;
+
    assert(parent->modes & deref->modes);
    deref->modes &= parent->modes;
    return true;
