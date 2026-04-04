@@ -5587,6 +5587,9 @@ nvk_cmd_begin_cond_render_copy_engine(struct nvk_cmd_buffer *cmd,
    /* Frustratingly, the u64s are not packed together */
    const uint64_t operand_a_addr = tmp_addr + 0;
 
+   /* Record the last subchannel before the copy operation */
+   const uint8_t sub_channel = nvk_cmd_buffer_last_subchannel(cmd);
+
    struct nv_push *p = nvk_cmd_buffer_push(cmd, 15);
 
    /* Copy value into operand A */
@@ -5610,7 +5613,7 @@ nvk_cmd_begin_cond_render_copy_engine(struct nvk_cmd_buffer *cmd,
    });
 
    /* Compare the operands */
-   if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV9097) {
+   if (sub_channel == SUBC_NV9097) {
       P_MTHD(p, NV9097, SET_GLOBAL_RENDER_ENABLE_A);
       P_NV9097_SET_GLOBAL_RENDER_ENABLE_A(p, tmp_addr >> 32);
       P_NV9097_SET_GLOBAL_RENDER_ENABLE_B(p, tmp_addr & 0xfffffff0);
