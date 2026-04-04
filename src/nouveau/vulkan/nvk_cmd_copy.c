@@ -13,6 +13,7 @@
 #include "nvk_image_view.h"
 #include "nvk_physical_device.h"
 
+#include "nvk_transfer.h"
 #include "vk_format.h"
 
 #include "nvtypes.h"
@@ -366,6 +367,28 @@ nouveau_copy_rect(struct nvk_cmd_buffer *cmd,
          .dst_memory_layout = dst_layout,
          .remap_enable = copy->remap.comp_size > 0,
       });
+   }
+}
+
+void
+nvk_cmd_buffer_copy_memory(struct nvk_cmd_buffer *cmd, uint64_t dst_addr,
+                           uint64_t src_addr, uint64_t size, bool flush_enable)
+{
+   /* In case the copy size outrun our command buffer, adjust the transfer size. */
+   size_t max_transfer_size = size;
+   while (nvk_transfer_copy_memory_dw_count(max_transfer_size) >
+          NVK_CMD_BUFFER_MAX_PUSH)
+      max_transfer_size /= 2;
+
+   while (size > 0) {
+      const uint32_t data_size = MIN2(size, max_transfer_size);
+      struct nv_push *p =
+         nvk_cmd_buffer_push(cmd, nvk_transfer_copy_memory_dw_count(data_size));
+
+      size -= max_transfer_size;
+      nvk_transfer_copy_memory(p, dst_addr, src_addr, data_size, flush_enable);
+      src_addr += max_transfer_size;
+      dst_addr += max_transfer_size;
    }
 }
 
@@ -893,6 +916,31 @@ nvk_CmdCopyImage2(VkCommandBuffer commandBuffer,
    }
 }
 
+void
+nvk_cmd_buffer_fill_memory(struct nvk_cmd_buffer *cmd, uint64_t gpu_addr,
+                           uint32_t value, uint64_t size, bool flush_enable)
+{
+   assert(size % 4 == 0);
+
+   /* In case the fill size outrun our command buffer, adjust the transfer size.
+    * We also make sure the size stays aligned to 4.
+    */
+   size_t max_transfer_size = size;
+   while (nvk_transfer_fill_memory_dw_count(max_transfer_size) >
+          NVK_CMD_BUFFER_MAX_PUSH)
+      max_transfer_size = DIV_ROUND_UP(max_transfer_size / 2, 4) * 4;
+
+   while (size > 0) {
+      const uint32_t data_size = MIN2(size, max_transfer_size);
+      struct nv_push *p =
+         nvk_cmd_buffer_push(cmd, nvk_transfer_fill_memory_dw_count(data_size));
+
+      size -= max_transfer_size;
+      nvk_transfer_fill_memory(p, gpu_addr, value, data_size, flush_enable);
+      gpu_addr += max_transfer_size;
+   }
+}
+
 VKAPI_ATTR void VKAPI_CALL
 nvk_CmdFillBuffer(VkCommandBuffer commandBuffer,
                   VkBuffer dstBuffer,
@@ -962,6 +1010,49 @@ nvk_CmdFillBuffer(VkCommandBuffer commandBuffer,
       dst_addr += dma_size;
       size -= dma_size;
    }
+}
+
+void
+nvk_cmd_buffer_upload_inline_memory(struct nvk_cmd_buffer *cmd,
+                                    uint64_t gpu_addr, const char *data,
+                                    uint64_t size, bool flush_enable)
+{
+   assert(size % 4 == 0);
+   assert(nvk_transfer_can_do_inline_copy(nvk_cmd_buffer_subchannel_mask(cmd)));
+
+   /* Select the first compatible I2M channel */
+   uint8_t subc = nvk_cmd_buffer_last_subchannel(cmd);
+   if (!nvk_transfer_can_do_inline_copy(BITFIELD_BIT(subc)))
+      subc = ffs(nvk_cmd_buffer_subchannel_mask(cmd)) - 1;
+
+   /* I2M transfers are affected by conditional rendering */
+   struct nvk_render_enable_override_section_state render_override_state;
+   nvk_cmd_enter_render_enable_override_section(cmd, BITFIELD_BIT(subc),
+                                                &render_override_state);
+
+   /* In case the fill size outrun our command buffer, adjust the transfer size.
+    * We also make sure the size stays aligned to 4.
+    */
+   size_t max_transfer_size = size;
+   while (nvk_transfer_upload_inline_memory_dw_count(max_transfer_size) >
+          NVK_CMD_BUFFER_MAX_PUSH)
+      max_transfer_size = DIV_ROUND_UP(max_transfer_size / 2, 4) * 4;
+
+   while (size > 0) {
+      const uint64_t transfer_size = MIN2(size, max_transfer_size);
+      struct nv_push *p = nvk_cmd_buffer_push(
+         cmd, nvk_transfer_upload_inline_memory_dw_count(transfer_size));
+
+      nvk_transfer_upload_inline_memory(p, subc, gpu_addr, data, transfer_size,
+                                        flush_enable);
+
+      size -= transfer_size;
+      gpu_addr += transfer_size;
+      data += transfer_size;
+   }
+
+   /* Restore conditional rendering setup. */
+   nvk_cmd_leave_render_enable_override_section(cmd, &render_override_state);
 }
 
 VKAPI_ATTR void VKAPI_CALL

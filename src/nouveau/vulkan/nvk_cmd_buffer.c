@@ -33,9 +33,6 @@
 #include "nv_push_clc597.h"
 #include "nv_push_clc86f.h"
 
-static uint8_t
-nvk_cmd_buffer_subchannel_mask(struct nvk_cmd_buffer *cmd);
-
 static void
 nvk_descriptor_state_fini(struct nvk_cmd_buffer *cmd,
                           struct nvk_descriptor_state *desc)
@@ -148,7 +145,7 @@ nvk_cmd_buffer_queue_flags(struct nvk_cmd_buffer *cmd)
    return queue_family->queue_flags;
 }
 
-static uint8_t
+uint8_t
 nvk_cmd_buffer_subchannel_mask(struct nvk_cmd_buffer *cmd)
 {
    VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);

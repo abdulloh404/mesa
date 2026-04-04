@@ -378,6 +378,8 @@ nvk_cmd_buffer_last_subchannel(const struct nvk_cmd_buffer *cmd)
    }
 }
 
+uint8_t nvk_cmd_buffer_subchannel_mask(struct nvk_cmd_buffer *cmd);
+
 VkResult nvk_cmd_buffer_alloc_mem(struct nvk_cmd_buffer *cmd,
                                   bool force_gart,
                                   struct nvk_cmd_mem **mem_out);
@@ -389,6 +391,18 @@ VkResult nvk_cmd_buffer_upload_alloc(struct nvk_cmd_buffer *cmd,
 VkResult nvk_cmd_buffer_upload_data(struct nvk_cmd_buffer *cmd,
                                     const void *data, uint32_t size,
                                     uint32_t alignment, uint64_t *addr);
+
+void nvk_cmd_buffer_fill_memory(struct nvk_cmd_buffer *cmd, uint64_t gpu_addr,
+                                uint32_t value, uint64_t size,
+                                bool flush_enable);
+
+void nvk_cmd_buffer_copy_memory(struct nvk_cmd_buffer *cmd, uint64_t dst_addr,
+                                uint64_t src_addr, uint64_t size,
+                                bool flush_enable);
+
+void nvk_cmd_buffer_upload_inline_memory(struct nvk_cmd_buffer *cmd,
+                                         uint64_t gpu_addr, const char *data,
+                                         uint64_t size, bool flush_enable);
 
 VkResult nvk_cmd_buffer_alloc_qmd(struct nvk_cmd_buffer *cmd,
                                   uint32_t size, uint32_t alignment,
