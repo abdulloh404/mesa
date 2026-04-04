@@ -111,10 +111,10 @@ vk_stage_flags_to_nv9097_pipeline_location(VkPipelineStageFlags2 flags)
                             VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT |
                             VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT |
                             VK_PIPELINE_STAGE_2_ALL_GRAPHICS_BIT |
-                            VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT|
-                            VK_PIPELINE_STAGE_2_COPY_BIT|
-                            VK_PIPELINE_STAGE_2_RESOLVE_BIT|
-                            VK_PIPELINE_STAGE_2_BLIT_BIT|
+                            VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT |
+                            VK_PIPELINE_STAGE_2_COPY_BIT |
+                            VK_PIPELINE_STAGE_2_RESOLVE_BIT |
+                            VK_PIPELINE_STAGE_2_BLIT_BIT |
                             VK_PIPELINE_STAGE_2_CLEAR_BIT))
       return NV9097_SET_REPORT_SEMAPHORE_D_PIPELINE_LOCATION_ALL;
 
