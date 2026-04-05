@@ -329,7 +329,9 @@ xe_vm_bind_op(struct anv_device *device,
     * them shouldn't happen in the real world. Here we list the interesting
     * error case:
     *
-    * - EINVAL: shouldn't happen. This is most likely a bug in our driver.
+    * - EINVAL: likely we attempted to P2P map memory but
+    *   CONFIG_DMABUF_MOVE_NOTIFY was not set or the PCIe topology doesn't
+    *   allow for it.
     * - ENOMEM: generic out-of-memory error.
     * - ENOBUFS: an out-of-memory error that is related to having too many
     *   bind operations in the same ioctl, so the recommendation here is to
@@ -339,8 +341,9 @@ xe_vm_bind_op(struct anv_device *device,
     * vs lack of host memory in the future.
     */
    if (ret) {
-      assert(errno_ != EINVAL);
-      if (errno_ == ENOMEM || errno_ == ENOBUFS)
+      if (errno_ == EINVAL)
+         result = VK_ERROR_MEMORY_MAP_FAILED;
+      else if (errno_ == ENOMEM || errno_ == ENOBUFS)
          result = VK_ERROR_OUT_OF_HOST_MEMORY;
       else
          result = vk_device_set_lost(&device->vk,
