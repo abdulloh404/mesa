@@ -1869,7 +1869,7 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
        image->vk.tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT)
       isl_extra_usage_flags |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
 
-#if 0
+#if 1
    if (device->queue_count > 1) {
 #else
    if (device->queue_count > 0) {
