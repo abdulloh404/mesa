@@ -1880,19 +1880,6 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
       if (vk_format_is_color(image->vk.format) &&
           image->vk.sharing_mode == VK_SHARING_MODE_EXCLUSIVE)
          isl_extra_usage_flags |= ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT;
-
-      /* Wa_22015614752 requires that we prevent multiple engines from writing
-       * to the same 256B CCS cacheline (64K main surface page). If the
-       * resource is created with the CONCURRENT sharing mode and has the
-       * storage usage, we can't force the use of the companion queue for
-       * writes. So disable compression for this case.
-       */
-      if (intel_needs_workaround(device->info, 22015614752) &&
-#if 0
-          image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
-#endif
-          (image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT))
-         isl_extra_usage_flags |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
    }
 
    /* Aux is pointless if it will never be used as an attachment. */
@@ -3546,8 +3533,9 @@ anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
    const VkImageUsageFlags image_aspect_usage =
       anv_image_flags_filter_for_queue(
          vk_image_usage(&image->vk, aspect), queue_flags);
-   const VkImageUsageFlags usage =
-      vk_image_layout_to_usage_flags(layout, aspect) & image_aspect_usage;
+   const VkImageUsageFlags any_queue_usage =
+      vk_image_layout_to_usage_flags(layout, aspect);
+   const VkImageUsageFlags usage = any_queue_usage & image_aspect_usage;
 
    bool aux_supported = true;
    bool hiz_supported = isl_aux_usage_has_hiz(aux_usage);
@@ -3559,6 +3547,48 @@ anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
    bool clear_supported = isl_aux_usage_has_fast_clears(aux_usage) &&
                           (devinfo->ver < 20 ||
                            isl_aux_usage_has_mcs(aux_usage));
+
+   /* Wa_22015614752 requires that we prevent multiple engines from
+    * simultaneously writing to the same 256B CCS cacheline (64K main surface
+    * page). We can avoid this in most situations except for storage images
+    * created with the CONCURRENT sharing mode.
+    *
+    * TODO: We could restrict this to only when the compute queue is enabled.
+    */
+   if (intel_needs_workaround(devinfo, 22015614752) &&
+#if 0
+       image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
+#endif
+       (any_queue_usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
+      assert(isl_aux_usage_has_ccs_e(aux_usage));
+      aux_supported = false;
+      clear_supported = false;
+   }
+
+   /* vk_common_CreateRenderPass2() overrides the application's image layout
+    * to LOOP_OPTIMAL if it detects a subpass self-dependency. This happens
+    * even if an image is created without the usage bit which allows this
+    * layout.
+    *
+    * This override is problematic for storage images because an input
+    * descriptor and color attachment can be created in the GENERAL layout.
+    * This would cause CCS to be disabled for the descriptor, but enabled for
+    * the attachment (after the override to LOOP_OPTIMAL). Disable attachment
+    * compression to work around this. Note that if the input attachment was
+    * compressed, we'd have no issue regardless of the color attachment's
+    * aux-usage.
+    */
+   if (devinfo->ver <= 12 &&
+       layout == VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT &&
+       !(any_queue_usage & VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT) &&
+#if 0
+       image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
+#endif
+       (image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
+      assert(isl_aux_usage_has_ccs_e(aux_usage));
+      aux_supported = false;
+      clear_supported = false;
+   }
 
    if ((usage & (VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
                  VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT)) &&
@@ -3654,6 +3684,14 @@ anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
 
    case ISL_AUX_USAGE_CCS_E:
    case ISL_AUX_USAGE_FCV_CCS_E:
+      if (clear_supported) {
+         return ISL_AUX_STATE_COMPRESSED_CLEAR;
+      } else if (aux_supported) {
+         return ISL_AUX_STATE_COMPRESSED_NO_CLEAR;
+      } else {
+         return ISL_AUX_STATE_PASS_THROUGH;
+      }
+
    case ISL_AUX_USAGE_MCS:
    case ISL_AUX_USAGE_MCS_CCS:
       assert(aux_supported);

@@ -1217,6 +1217,32 @@ transition_color_buffer(struct anv_cmd_buffer *cmd_buffer,
        */
       must_init_fast_clear_state = devinfo->ver < 20;
       must_init_aux_surface = initial_aux_usage == ISL_AUX_USAGE_NONE;
+
+      /* Wa_22015614752 requires that we prevent multiple engines from
+       * simultaneously writing to the same 256B CCS cacheline (64K main
+       * surface page). We can avoid this in most situations except for
+       * storage images created with the CONCURRENT sharing mode.
+       *
+       * For those images, we toggle compression depending on the layout.
+       * Given this, we choose to initialize the CCS prior to the first
+       * access. The default, non-zeroed state of CCS is compressed, so
+       * technically we don't need to initialize the aux surface. However, we
+       * want to ignore the existing garbage compression so that we'll perform
+       * the faster ambiguate operation instead of the full resolve operation
+       * when entering a layout which lacks compression.
+       *
+       * TODO: We could restrict this to only when the compute queue is
+       * enabled.
+       */
+      if (intel_needs_workaround(devinfo, 22015614752) &&
+#if 0
+          image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
+#endif
+          (image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT) &&
+          final_aux_usage == ISL_AUX_USAGE_NONE) {
+         assert(initial_aux_usage != ISL_AUX_USAGE_NONE);
+         must_init_aux_surface = true;
+      }
    } else if (private_binding_acquire && !acquire_unmodified) {
       /* The fast clear state lives in a driver-private bo, and therefore the
        * external/foreign queue is unaware of it.
@@ -1366,9 +1392,17 @@ transition_color_buffer(struct anv_cmd_buffer *cmd_buffer,
           final_aux_usage == ISL_AUX_USAGE_NONE ||
           initial_aux_usage == final_aux_usage);
 
-   /* If initial aux usage is NONE, there is nothing to resolve */
-   if (initial_aux_usage == ISL_AUX_USAGE_NONE)
+   /* If initial aux usage is NONE, there is nothing to resolve. However, we
+    * need to ensure uncompressed cachelines don't interfere with compressed
+    * cachelines which may be generated in the final layout.
+    */
+   if (initial_aux_usage == ISL_AUX_USAGE_NONE) {
+      if (final_aux_usage != ISL_AUX_USAGE_NONE) {
+         genX(cmd_buffer_update_color_aux_op)(cmd_buffer,
+               ANV_COLOR_AUX_OP_CLASS_HW_AMBIGUATE);
+      }
       return;
+   }
 
    enum isl_aux_op resolve_op = ISL_AUX_OP_NONE;
 
