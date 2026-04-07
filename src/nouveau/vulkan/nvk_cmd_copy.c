@@ -407,33 +407,7 @@ nvk_CmdCopyBuffer2(VkCommandBuffer commandBuffer,
       uint64_t dst_addr = vk_buffer_address(&dst->vk, region->dstOffset);
       uint64_t size = region->size;
 
-      while (size) {
-         struct nv_push *p = nvk_cmd_buffer_push(cmd, 10);
-
-         P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
-         P_NV90B5_OFFSET_IN_UPPER(p, src_addr >> 32);
-         P_NV90B5_OFFSET_IN_LOWER(p, src_addr & 0xffffffff);
-         P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
-         P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
-
-         unsigned bytes = MIN2(size, 1 << 17);
-
-         P_MTHD(p, NV90B5, LINE_LENGTH_IN);
-         P_NV90B5_LINE_LENGTH_IN(p, bytes);
-         P_NV90B5_LINE_COUNT(p, 1);
-
-         P_IMMD(p, NV90B5, LAUNCH_DMA, {
-                .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
-                .multi_line_enable = MULTI_LINE_ENABLE_TRUE,
-                .flush_enable = FLUSH_ENABLE_TRUE,
-                .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
-                .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
-         });
-
-         src_addr += bytes;
-         dst_addr += bytes;
-         size -= bytes;
-      }
+      nvk_cmd_buffer_copy_memory(cmd, dst_addr, src_addr, size, true);
    }
 }
 
