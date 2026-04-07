@@ -928,62 +928,14 @@ nvk_CmdFillBuffer(VkCommandBuffer commandBuffer,
    uint64_t dst_addr = vk_buffer_address(&dst_buffer->vk, dstOffset);
    size = vk_buffer_range(&dst_buffer->vk, dstOffset, size);
 
-   uint32_t max_dim = 1 << 15;
+   /* From the Vulkan spec:
+    *
+    *   "If VK_WHOLE_SIZE is used and the remaining size of the buffer is not a
+    *    multiple of 4, then the nearest smaller multiple is used."
+    */
+   size = (size / 4) * 4;
 
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 7);
-
-   P_IMMD(p, NV90B5, SET_REMAP_CONST_A, data);
-   P_IMMD(p, NV90B5, SET_REMAP_COMPONENTS, {
-      .dst_x = DST_X_CONST_A,
-      .dst_y = DST_Y_CONST_A,
-      .dst_z = DST_Z_CONST_A,
-      .dst_w = DST_W_CONST_A,
-      .component_size = COMPONENT_SIZE_FOUR,
-      .num_src_components = NUM_SRC_COMPONENTS_ONE,
-      .num_dst_components = NUM_DST_COMPONENTS_ONE,
-   });
-
-   P_MTHD(p, NV90B5, PITCH_IN);
-   P_NV90B5_PITCH_IN(p, max_dim * 4);
-   P_NV90B5_PITCH_OUT(p, max_dim * 4);
-
-   while (size >= 4) {
-      struct nv_push *p = nvk_cmd_buffer_push(cmd, 8);
-
-      P_MTHD(p, NV90B5, OFFSET_OUT_UPPER);
-      P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
-      P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
-
-      uint64_t width, height;
-      if (size >= (uint64_t)max_dim * (uint64_t)max_dim * 4) {
-         width = height = max_dim;
-      } else if (size >= max_dim * 4) {
-         width = max_dim;
-         height = size / (max_dim * 4);
-      } else {
-         width = size / 4;
-         height = 1;
-      }
-
-      uint64_t dma_size = (uint64_t)width * (uint64_t)height * 4;
-      assert(dma_size <= size);
-
-      P_MTHD(p, NV90B5, LINE_LENGTH_IN);
-      P_NV90B5_LINE_LENGTH_IN(p, width);
-      P_NV90B5_LINE_COUNT(p, height);
-
-      P_IMMD(p, NV90B5, LAUNCH_DMA, {
-         .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
-         .multi_line_enable = height > 1,
-         .flush_enable = FLUSH_ENABLE_TRUE,
-         .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
-         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
-         .remap_enable = REMAP_ENABLE_TRUE,
-      });
-
-      dst_addr += dma_size;
-      size -= dma_size;
-   }
+   nvk_cmd_buffer_fill_memory(cmd, dst_addr, data, size, true);
 }
 
 void
