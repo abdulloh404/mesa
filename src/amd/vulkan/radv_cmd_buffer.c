@@ -5846,9 +5846,9 @@ radv_update_dcc_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image *
 /**
  * Update the fast clear color values if the image is bound as a color buffer.
  */
-static void
-radv_update_bound_fast_clear_color(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image, int cb_idx,
-                                   uint32_t color_values[2])
+void
+radv_update_bound_fast_clear_color(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image, int cb_idx,
+                                   const uint32_t color_values[2])
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    struct radv_cmd_stream *cs = cmd_buffer->cs;

@@ -236,11 +236,12 @@ struct radv_clear_color_key {
    uint8_t samples;
    uint8_t frag_output;
    bool multiview;
+   bool fast;
 };
 
 static VkResult
 get_color_pipeline(struct radv_device *device, uint32_t samples, uint32_t frag_output, VkFormat format,
-                   uint32_t view_mask, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
+                   uint32_t view_mask, bool fast_clear, VkPipeline *pipeline_out, VkPipelineLayout *layout_out)
 {
    struct radv_clear_color_key key;
    VkResult result;
@@ -255,6 +256,7 @@ get_color_pipeline(struct radv_device *device, uint32_t samples, uint32_t frag_o
    key.samples = samples;
    key.frag_output = frag_output;
    key.multiview = view_mask != 0;
+   key.fast = fast_clear;
 
    VkPipeline pipeline_from_cache = vk_meta_lookup_pipeline(&device->meta_state.device, &key, sizeof(key));
    if (pipeline_from_cache != VK_NULL_HANDLE) {
@@ -263,7 +265,7 @@ get_color_pipeline(struct radv_device *device, uint32_t samples, uint32_t frag_o
    }
 
    nir_shader *vs_module, *fs_module;
-   radv_meta_nir_build_clear_color_shaders(&vs_module, &fs_module, frag_output, view_mask != 0);
+   radv_meta_nir_build_clear_color_shaders(&vs_module, &fs_module, frag_output, view_mask != 0, fast_clear);
 
    VkPipelineColorBlendAttachmentState blend_attachment_state[MAX_RTS] = {0};
    blend_attachment_state[frag_output] = (VkPipelineColorBlendAttachmentState){
@@ -272,8 +274,14 @@ get_color_pipeline(struct radv_device *device, uint32_t samples, uint32_t frag_o
          VK_COLOR_COMPONENT_A_BIT | VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT,
    };
 
+   const VkGraphicsPipelineCreateInfoRADV radv_info = {
+      .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO_RADV,
+      .custom_blend_mode = V_028858_CB_RENDER_FAST_CLEAR,
+   };
+
    const VkGraphicsPipelineCreateInfo pipeline_create_info = {
       .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+      .pNext = fast_clear ? &radv_info : NULL,
       .stageCount = fs_module ? 2 : 1,
       .pStages =
          (VkPipelineShaderStageCreateInfo[]){
@@ -368,11 +376,60 @@ get_color_pipeline(struct radv_device *device, uint32_t samples, uint32_t frag_o
    return result;
 }
 
+static bool
+radv_can_render_fast_clear_color(const struct radv_cmd_buffer *cmd_buffer, uint32_t color_attachment,
+                                 const VkClearRect *clear_rect)
+{
+   const struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
+   const struct radv_instance *instance = radv_physical_device_instance(pdev);
+   const struct radv_attachment *color_att = &cmd_buffer->state.render.color_att[color_attachment];
+   const struct radv_image_view *iview = color_att->iview;
+
+   /* GFX13 supports color render fast clear for mrt0 only. */
+   if (pdev->info.gfx_level < GFX13 || !iview || color_attachment != 0)
+      return false;
+
+   if (RADV_DEBUG(instance, NO_FAST_CLEARS))
+      return false;
+
+   const struct radv_image *image = iview->image;
+   const struct radeon_surf *surf = &image->planes[0].surface;
+
+   if (image->plane_count > 1)
+      return false;
+
+   if (!surf->u.gfx9.color.gfx13_render_fast_clear_allowed)
+      return false;
+
+   /* GFX13 color render fast clear requires 8x8 tile alignment. */
+   if (!util_is_aligned(clear_rect->rect.offset.x, 8) || !util_is_aligned(clear_rect->rect.offset.y, 8))
+      return false;
+
+   assert(clear_rect->rect.offset.x + clear_rect->rect.extent.width <= iview->vk.extent.width &&
+          clear_rect->rect.offset.y + clear_rect->rect.extent.height <= iview->vk.extent.height);
+
+   /* Unaligned extent is allowed if it reaches the edge and mip extent is 8x8 aligned. */
+   const uint32_t level_mask = BITFIELD_BIT(iview->vk.base_mip_level);
+   if (!util_is_aligned(clear_rect->rect.extent.width, 8) &&
+       (!(surf->u.gfx9.color.gfx13_tile_aligned_width_mask & level_mask) ||
+        clear_rect->rect.offset.x + clear_rect->rect.extent.width < iview->vk.extent.width))
+      return false;
+
+   if (!util_is_aligned(clear_rect->rect.extent.height, 8) &&
+       (!(surf->u.gfx9.color.gfx13_tile_aligned_height_mask & level_mask) ||
+        clear_rect->rect.offset.y + clear_rect->rect.extent.height < iview->vk.extent.height))
+      return false;
+
+   return true;
+}
+
 static void
 emit_render_color_clear(struct radv_cmd_buffer *cmd_buffer, const VkClearAttachment *clear_att,
                         const VkClearRect *clear_rect, uint32_t view_mask)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
+   const struct radv_physical_device *pdev = radv_device_physical(device);
    const struct radv_rendering_state *render = &cmd_buffer->state.render;
    uint32_t samples;
    VkFormat format;
@@ -415,16 +472,26 @@ emit_render_color_clear(struct radv_cmd_buffer *cmd_buffer, const VkClearAttachm
 
    assert(util_is_power_of_two_nonzero(samples));
 
-   result = get_color_pipeline(device, samples, clear_att->colorAttachment, format, view_mask, &pipeline, &layout);
+   uint32_t clear_color[2];
+   const bool fast_clear = radv_can_render_fast_clear_color(cmd_buffer, clear_att->colorAttachment, clear_rect) &&
+                           radv_format_pack_clear_color(pdev->info.gfx_level, format, clear_color, &clear_value);
+
+   result = get_color_pipeline(device, samples, clear_att->colorAttachment, format, view_mask, fast_clear, &pipeline,
+                               &layout);
    if (result != VK_SUCCESS) {
       vk_command_buffer_set_error(&cmd_buffer->vk, result);
       return;
    }
 
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16, &clear_value);
+   if (fast_clear) {
+      /* GFX13 requires to flush CB before and after color render fast clear */
+      cmd_buffer->state.flush_bits |= AC_BARRIER_FLUSH_CB_FOR_RENDER_FAST_CLEAR;
+      radv_update_bound_fast_clear_color(cmd_buffer, color_att->iview->image, clear_att->colorAttachment, clear_color);
+   } else {
+      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, 16, &clear_value);
+   }
 
    radv_meta_bind_graphics_pipeline(cmd_buffer, pipeline);
-
    radv_meta_set_viewport_and_scissor(cmd_buffer, clear_rect->rect.offset.x, clear_rect->rect.offset.y,
                                       clear_rect->rect.extent.width, clear_rect->rect.extent.height);
 
@@ -433,6 +500,9 @@ emit_render_color_clear(struct radv_cmd_buffer *cmd_buffer, const VkClearAttachm
    } else {
       radv_CmdDraw(cmd_buffer_h, 3, clear_rect->layerCount, 0, clear_rect->baseArrayLayer);
    }
+
+   if (fast_clear)
+      cmd_buffer->state.flush_bits |= AC_BARRIER_FLUSH_CB_FOR_RENDER_FAST_CLEAR;
 }
 
 /* Parameters passed to the radv_meta_cs_blit_info::barrier_before callback. */
@@ -1784,7 +1854,7 @@ radv_can_fast_clear_color(struct radv_cmd_buffer *cmd_buffer, const struct radv_
 
    /* Images that support comp-to-single clears don't have clear values. */
    if (!iview->image->support_comp_to_single) {
-      if (!radv_format_pack_clear_color(iview->vk.format, clear_color, &clear_value))
+      if (!radv_format_pack_clear_color(pdev->info.gfx_level, iview->vk.format, clear_color, &clear_value))
          return FAST_CLEAR_INVALID_OTHER;
 
       if (!radv_image_has_clear_value(iview->image) && (clear_color[0] != 0 || clear_color[1] != 0))
@@ -1866,7 +1936,7 @@ radv_fast_clear_color(struct radv_cmd_buffer *cmd_buffer, const struct radv_imag
       sync_for_clears(cmd_buffer, sync_info, att_id, false, clear_rect->baseArrayLayer, range.layerCount);
 
    /* DCC */
-   radv_format_pack_clear_color(iview->vk.format, clear_color, &clear_value);
+   radv_format_pack_clear_color(pdev->info.gfx_level, iview->vk.format, clear_color, &clear_value);
 
    cmask_clear_value = radv_get_cmask_fast_clear_value(iview->image);
 

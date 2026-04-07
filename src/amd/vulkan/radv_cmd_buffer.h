@@ -836,6 +836,9 @@ void radv_update_fce_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_im
 void radv_update_dcc_metadata(struct radv_cmd_buffer *cmd_buffer, struct radv_image *image,
                               const VkImageSubresourceRange *range, bool value);
 
+void radv_update_bound_fast_clear_color(struct radv_cmd_buffer *cmd_buffer, const struct radv_image *image, int cb_idx,
+                                        const uint32_t color_values[2]);
+
 void radv_update_color_clear_metadata(struct radv_cmd_buffer *cmd_buffer, const struct radv_image_view *iview,
                                       int cb_idx, uint32_t color_values[2]);
 

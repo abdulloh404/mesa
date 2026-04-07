@@ -540,7 +540,8 @@ radv_physical_device_get_format_properties(struct radv_physical_device *pdev, Vk
 }
 
 bool
-radv_format_pack_clear_color(VkFormat format, uint32_t clear_vals[2], VkClearColorValue *value)
+radv_format_pack_clear_color(enum amd_gfx_level gfx_level, VkFormat format, uint32_t clear_vals[2],
+                             VkClearColorValue *value)
 {
    const struct util_format_description *desc = radv_format_description(format);
 
@@ -565,21 +566,34 @@ radv_format_pack_clear_color(VkFormat format, uint32_t clear_vals[2], VkClearCol
    }
 
    if (desc->block.bits > 64) {
-      /*
-       * We have a 128 bits format, check if the first 3 components are the same.
-       * Every elements has to be 32 bits since we don't support 64-bit formats,
-       * and we can skip swizzling checks as alpha always comes last for these and
-       * we do not care about the rest as they have to be the same.
-       */
-      if (desc->channel[0].type == UTIL_FORMAT_TYPE_FLOAT) {
-         if (value->float32[0] != value->float32[1] || value->float32[0] != value->float32[2])
+      if (gfx_level >= GFX13) {
+         /* 128bpp CB clear words store a repeated 64-bit pattern, so they can only
+          * represent packed values where B == R and A == G.
+          */
+         if (value->uint32[2] != value->uint32[0] || value->uint32[3] != value->uint32[1])
             return false;
+
+         clear_vals[0] = value->uint32[0];
+         clear_vals[1] = value->uint32[1];
       } else {
-         if (value->uint32[0] != value->uint32[1] || value->uint32[0] != value->uint32[2])
-            return false;
+         /*
+          * We have a 128 bits format, check if the first 3 components are the same.
+          * Every elements has to be 32 bits since we don't support 64-bit formats,
+          * and we can skip swizzling checks as alpha always comes last for these and
+          * we do not care about the rest as they have to be the same.
+          */
+         if (desc->channel[0].type == UTIL_FORMAT_TYPE_FLOAT) {
+            if (value->float32[0] != value->float32[1] || value->float32[0] != value->float32[2])
+               return false;
+         } else {
+            if (value->uint32[0] != value->uint32[1] || value->uint32[0] != value->uint32[2])
+               return false;
+         }
+
+         clear_vals[0] = value->uint32[0];
+         clear_vals[1] = value->uint32[3];
       }
-      clear_vals[0] = value->uint32[0];
-      clear_vals[1] = value->uint32[3];
+
       return true;
    }
    uint64_t clear_val = 0;
