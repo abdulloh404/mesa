@@ -1888,7 +1888,9 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
        * writes. So disable compression for this case.
        */
       if (intel_needs_workaround(device->info, 22015614752) &&
+#if 0
           image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
+#endif
           (image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT))
          isl_extra_usage_flags |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
    }
