@@ -2787,10 +2787,23 @@ bi_emit_alu(bi_builder *b, nir_alu_instr *instr)
       /* Starting with v11, we don't have V2XXX_TO_V2F16, this should have been
        * lowered before if there is more than one components */
       assert(b->shader->arch < 11 || comps == 1);
-      assert(src_sz == 32);
-      bi_index idx = bi_src_index(&instr->src[0].src);
-      bi_index s0 = bi_extract(b, idx, instr->src[0].swizzle[0]);
+      assert(src_sz == 32 || src_sz == 16);
 
+      bi_index idx = bi_src_index(&instr->src[0].src);
+
+      if (src_sz == 16) {
+         /* no-op conversion */
+         assert(comps <= 2);
+         bi_index srcs[4] = {idx, idx};
+         unsigned channels[4] = {
+            comps > 0 ? instr->src[0].swizzle[0] : 0,
+            comps > 1 ? instr->src[0].swizzle[1] : 0,
+         };
+         bi_make_vec_to(b, dst, srcs, channels, comps, src_sz);
+         return;
+      }
+
+      bi_index s0 = bi_extract(b, idx, instr->src[0].swizzle[0]);
       bi_instr *I;
 
       /* Use V2F32_TO_V2F16 if vectorized */
@@ -3088,9 +3101,19 @@ bi_emit_alu(bi_builder *b, nir_alu_instr *instr)
                  s1, BI_CMPF_GT);
       break;
 
-   case nir_op_f2f32:
-      bi_f16_to_f32_to(b, dst, s0);
+   case nir_op_f2f32: {
+      assert(src_sz == 16 || src_sz == 32);
+
+      if (src_sz == 16) {
+         bi_f16_to_f32_to(b, dst, s0);
+      } else if (src_sz == 32) {
+         /* no-op conversion */
+         assert(comps == 1);
+         bi_mov_i32_to(b, dst, s0);
+      }
+
       break;
+   }
 
    case nir_op_fquantize2f16: {
       bi_instr *f16 =
@@ -3231,22 +3254,31 @@ bi_emit_alu(bi_builder *b, nir_alu_instr *instr)
 
       break;
 
-   case nir_op_i2i16:
-      assert(src_sz == 8 || src_sz == 32);
-
-      if (src_sz == 8)
-         bi_v2s8_to_v2s16_to(b, dst, bi_swiz_b01(s0));
-      else
-         bi_mov_i32_to(b, dst, s0);
-      break;
-
    case nir_op_u2u16:
-      assert(src_sz == 8 || src_sz == 32);
+   case nir_op_i2i16:
+      assert(src_sz == 8 || src_sz == 16 || src_sz == 32);
 
-      if (src_sz == 8)
-         bi_v2u8_to_v2u16_to(b, dst, bi_swiz_b01(s0));
-      else
-         bi_mov_i32_to(b, dst, s0);
+      if (src_sz == 16) {
+         /* no-op conversion */
+         assert(comps <= 2);
+         bi_index srcs[4] = {s0, s0};
+         unsigned channels[4] = {0};
+         bi_make_vec_to(b, dst, srcs, channels, comps, src_sz);
+         break;
+      }
+
+      if (instr->op == nir_op_u2u16) {
+         if (src_sz == 8)
+            bi_v2s8_to_v2s16_to(b, dst, bi_swiz_b01(s0));
+         else
+            bi_mov_i32_to(b, dst, s0);
+      } else {
+         if (src_sz == 8)
+            bi_v2u8_to_v2u16_to(b, dst, bi_swiz_b01(s0));
+         else
+            bi_mov_i32_to(b, dst, s0);
+      }
+
       break;
 
    case nir_op_b2i8:
