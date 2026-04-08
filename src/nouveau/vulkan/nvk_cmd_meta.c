@@ -70,6 +70,7 @@ struct nvk_meta_save {
    struct nvk_push_descriptor_set push_desc0;
    uint8_t set_dynamic_buffer_start[NVK_MAX_SETS];
    uint8_t push[NVK_MAX_PUSH_SIZE];
+   struct nvk_render_enable_override_section_state render_override_state;
 };
 
 static void
@@ -78,10 +79,11 @@ nvk_meta_begin(struct nvk_cmd_buffer *cmd,
 {
    const struct nvk_descriptor_state *desc = &cmd->state.gfx.descriptors;
 
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 6);
+   nvk_cmd_enter_render_enable_override_section(cmd,
+                                                BITFIELD_BIT(SUBC_NV9097),
+                                                &save->render_override_state);
 
-   P_IMMD(p, NV9097, SET_RENDER_ENABLE_OVERRIDE, MODE_ALWAYS_RENDER);
-
+   struct nv_push *p = nvk_cmd_buffer_push(cmd, 4);
    P_IMMD(p, NV9097, SET_STATISTICS_COUNTER, {
       .da_vertices_generated_enable = false,
       .da_primitives_generated_enable = false,
@@ -189,7 +191,7 @@ nvk_meta_end(struct nvk_cmd_buffer *cmd,
    nvk_descriptor_state_set_root_array(cmd, desc, push, 0, sizeof(save->push),
                                        save->push);
 
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 6);
+   struct nv_push *p = nvk_cmd_buffer_push(cmd, 4);
 
    P_IMMD(p, NV9097, SET_ZPASS_PIXEL_COUNT, true);
 
@@ -211,7 +213,8 @@ nvk_meta_end(struct nvk_cmd_buffer *cmd,
       .vtg_primitives_out_enable = true,
    });
 
-   P_IMMD(p, NV9097, SET_RENDER_ENABLE_OVERRIDE, MODE_USE_RENDER_ENABLE);
+   nvk_cmd_leave_render_enable_override_section(cmd,
+                                                &save->render_override_state);
 }
 
 VKAPI_ATTR void VKAPI_CALL

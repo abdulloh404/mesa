@@ -263,6 +263,7 @@ struct nvk_cmd_buffer {
    struct util_dynarray pushes;
 
    uint8_t prev_subc;
+   bool always_rendering;
 };
 
 VK_DEFINE_HANDLE_CASTS(nvk_cmd_buffer, vk.base, VkCommandBuffer,
@@ -429,6 +430,19 @@ VkResult nvk_cmd_flush_cs_qmd(struct nvk_cmd_buffer *cmd,
 void nvk_cmd_flush_gfx_dynamic_state(struct nvk_cmd_buffer *cmd);
 void nvk_cmd_flush_gfx_shaders(struct nvk_cmd_buffer *cmd);
 void nvk_cmd_flush_gfx_cbufs(struct nvk_cmd_buffer *cmd);
+
+struct nvk_render_enable_override_section_state {
+   bool was_changed;
+   uint8_t subc;
+};
+
+void nvk_cmd_enter_render_enable_override_section(
+   struct nvk_cmd_buffer *cmd,
+   uint8_t preferred_subc_mask,
+   struct nvk_render_enable_override_section_state *state);
+void nvk_cmd_leave_render_enable_override_section(
+   struct nvk_cmd_buffer *cmd,
+   const struct nvk_render_enable_override_section_state *state);
 
 void nvk_cmd_dispatch_shader(struct nvk_cmd_buffer *cmd,
                              struct nvk_shader *shader,
