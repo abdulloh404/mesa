@@ -102,6 +102,7 @@ panvk_afbc_reswizzle_border_color(VkClearColorValue *border_color, VkFormat fmt)
 
 static void
 panvk_sampler_fill_desc(const struct VkSamplerCreateInfo *info,
+                        const struct panvk_instance *instance,
                         struct mali_sampler_packed *desc,
                         VkClearColorValue border_color,
                         VkFilter min_filter, VkFilter mag_filter,
@@ -113,7 +114,9 @@ panvk_sampler_fill_desc(const struct VkSamplerCreateInfo *info,
       cfg.magnify_nearest = mag_filter == VK_FILTER_NEAREST;
       cfg.minify_nearest = min_filter == VK_FILTER_NEAREST;
       cfg.mipmap_mode =
-         panvk_translate_sampler_mipmap_mode(info->mipmapMode, use_aniso);
+         panvk_translate_sampler_mipmap_mode(info->mipmapMode,
+                                             use_aniso ||
+                                             instance->perf_trilinear);
       cfg.normalized_coordinates = !info->unnormalizedCoordinates;
       cfg.clamp_integer_array_indices = false;
 
@@ -186,6 +189,8 @@ panvk_per_arch(CreateSampler)(VkDevice _device,
                               VkSampler *pSampler)
 {
    VK_FROM_HANDLE(panvk_device, device, _device);
+   struct panvk_instance *instance =
+      to_panvk_instance(device->vk.physical->instance);
    struct panvk_sampler *sampler;
 
    assert(pCreateInfo->sType == VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO);
@@ -206,7 +211,8 @@ panvk_per_arch(CreateSampler)(VkDevice _device,
 #endif
 
    sampler->desc_count = 1;
-   panvk_sampler_fill_desc(pCreateInfo, &sampler->descs[0], border_color,
+   panvk_sampler_fill_desc(pCreateInfo, instance,
+                           &sampler->descs[0], border_color,
                            pCreateInfo->minFilter, pCreateInfo->magFilter,
                            sampler->vk.reduction_mode, pCreateInfo->flags);
 
@@ -220,8 +226,9 @@ panvk_per_arch(CreateSampler)(VkDevice _device,
       if (pCreateInfo->magFilter != chroma_filter ||
           pCreateInfo->minFilter != chroma_filter) {
          sampler->desc_count = 2;
-         panvk_sampler_fill_desc(pCreateInfo, &sampler->descs[1],
-                                 border_color, chroma_filter, chroma_filter,
+         panvk_sampler_fill_desc(pCreateInfo, instance,
+                                 &sampler->descs[1], border_color,
+                                 chroma_filter, chroma_filter,
                                  sampler->vk.reduction_mode,
                                  pCreateInfo->flags);
       }

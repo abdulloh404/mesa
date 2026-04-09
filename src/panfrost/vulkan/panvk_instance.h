@@ -58,6 +58,7 @@ struct panvk_instance {
 
    bool enable_vertex_pipeline_stores_atomics;
    bool force_enable_shader_atomics;
+   bool perf_trilinear;
 
    struct {
       struct pan_kmod_allocator allocator;
