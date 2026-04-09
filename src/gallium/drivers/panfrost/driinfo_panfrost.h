@@ -19,6 +19,10 @@ DRI_CONF_SECTION_PERFORMANCE
     * panfrost_open_device() for pre-v10 HW.
     */
    DRI_CONF_OPT_I(pan_csf_max_chunks, 64, 1, 65535, "CSF Tiler Max Chunks")
+
+   /* Performance trilinear */
+   DRI_CONF_PAN_PERF_TRILINEAR(false)
+
 DRI_CONF_SECTION_END
 
 DRI_CONF_SECTION_MISCELLANEOUS

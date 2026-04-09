@@ -1105,6 +1105,8 @@ panfrost_create_screen(int fd, const struct pipe_screen_config *config,
    screen->csf_tiler_heap.max_chunks = driQueryOptioni(config->options,
                                                        "pan_csf_max_chunks");
 
+   screen->perf_trilinear = driQueryOptionb(config->options, "pan_perf_trilinear");
+
    dev->ro = ro;
 
    screen->base.destroy = panfrost_destroy_screen;

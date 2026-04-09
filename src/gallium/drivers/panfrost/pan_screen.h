@@ -130,6 +130,9 @@ struct panfrost_screen {
       unsigned initial_chunks;
       unsigned max_chunks;
    } csf_tiler_heap;
+
+   /* Use performance trilinear */
+   bool perf_trilinear;
 };
 
 static inline struct panfrost_screen *
