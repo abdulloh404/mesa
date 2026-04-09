@@ -161,10 +161,10 @@ nvk_upload_queue_upload_locked(struct nvk_device *dev,
 
       memcpy(data_map, src, data_size);
 
-      nvk_transfer_copy_memory(p, dst_addr, data_addr, data_size, true);
+      size -= data_size;
+      nvk_transfer_copy_memory(p, dst_addr, data_addr, data_size, size == 0);
       dst_addr += data_size;
       src += data_size;
-      size -= data_size;
    }
 
    return VK_SUCCESS;
@@ -211,9 +211,9 @@ nvk_upload_queue_fill_locked(struct nvk_device *dev,
       }
       struct nv_push *p = &queue->push;
 
-      nvk_transfer_fill_memory(p, dst_addr, data, data_size, true);
-      dst_addr += max_transfer_size;
       size -= max_transfer_size;
+      nvk_transfer_fill_memory(p, dst_addr, data, data_size, size == 0);
+      dst_addr += max_transfer_size;
    }
 
    return VK_SUCCESS;

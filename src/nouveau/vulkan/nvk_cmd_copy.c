@@ -386,7 +386,8 @@ nvk_cmd_buffer_copy_memory(struct nvk_cmd_buffer *cmd, uint64_t dst_addr,
          nvk_cmd_buffer_push(cmd, nvk_transfer_copy_memory_dw_count(data_size));
 
       size -= max_transfer_size;
-      nvk_transfer_copy_memory(p, dst_addr, src_addr, data_size, flush_enable);
+      nvk_transfer_copy_memory(p, dst_addr, src_addr, data_size,
+                               flush_enable && size == 0);
       src_addr += max_transfer_size;
       dst_addr += max_transfer_size;
    }
@@ -910,7 +911,8 @@ nvk_cmd_buffer_fill_memory(struct nvk_cmd_buffer *cmd, uint64_t gpu_addr,
          nvk_cmd_buffer_push(cmd, nvk_transfer_fill_memory_dw_count(data_size));
 
       size -= max_transfer_size;
-      nvk_transfer_fill_memory(p, gpu_addr, value, data_size, flush_enable);
+      nvk_transfer_fill_memory(p, gpu_addr, value, data_size,
+                               flush_enable && size == 0);
       gpu_addr += max_transfer_size;
    }
 }

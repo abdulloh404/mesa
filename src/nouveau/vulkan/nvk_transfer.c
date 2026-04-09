@@ -62,7 +62,7 @@ nvk_transfer_fill_memory(struct nv_push *p, uint64_t gpu_addr, uint32_t value,
 
       P_IMMD(p, NV90B5, LAUNCH_DMA, {
          .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
-         .flush_enable = flush_enable,
+         .flush_enable = flush_enable && size == 0,
          .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
          .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
          .remap_enable = REMAP_ENABLE_TRUE,
@@ -106,7 +106,7 @@ nvk_transfer_copy_memory(struct nv_push *p, uint64_t dst_addr,
 
       P_IMMD(p, NV90B5, LAUNCH_DMA, {
          .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
-         .flush_enable = flush_enable,
+         .flush_enable = flush_enable && size == 0,
          .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
          .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
       });
