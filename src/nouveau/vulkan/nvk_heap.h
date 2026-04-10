@@ -25,15 +25,15 @@ VkResult nvk_heap_init(struct nvk_device *dev, struct nvk_heap *heap,
 void nvk_heap_finish(struct nvk_device *dev, struct nvk_heap *heap);
 
 VkResult nvk_heap_alloc(struct nvk_device *dev, struct nvk_heap *heap,
-                        uint64_t size, uint32_t alignment,
+                        uint64_t size_B, uint32_t align_B,
                         uint64_t *addr_out, void **map_out);
 
 VkResult nvk_heap_upload(struct nvk_device *dev, struct nvk_heap *heap,
-                         const void *data, size_t size, uint32_t alignment,
+                         const void *data, size_t size_B, uint32_t align_B,
                          uint64_t *addr_out);
 
 void nvk_heap_free(struct nvk_device *dev, struct nvk_heap *heap,
-                   uint64_t addr, uint64_t size);
+                   uint64_t addr, uint64_t size_B);
 
 static void
 nvk_heap_flush_maps(struct nvk_device *dev, struct nvk_heap *heap)
