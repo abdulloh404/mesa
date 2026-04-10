@@ -1235,7 +1235,7 @@ transition_color_buffer(struct anv_cmd_buffer *cmd_buffer,
        * enabled.
        */
       if (intel_needs_workaround(devinfo, 22015614752) &&
-#if 0
+#if 1
           image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
 #endif
           (image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT) &&
