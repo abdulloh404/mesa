@@ -3556,7 +3556,7 @@ anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
     * TODO: We could restrict this to only when the compute queue is enabled.
     */
    if (intel_needs_workaround(devinfo, 22015614752) &&
-#if 0
+#if 1
        image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
 #endif
        (any_queue_usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
@@ -3581,7 +3581,7 @@ anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
    if (devinfo->ver <= 12 &&
        layout == VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT &&
        !(any_queue_usage & VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT) &&
-#if 0
+#if 1
        image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
 #endif
        (image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
