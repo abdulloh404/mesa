@@ -335,7 +335,7 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
          shader_map_flags = NVKMD_MEM_MAP_WR;
       result = nvk_heap_init(dev, &dev->shader_heap,
                              NVKMD_MEM_LOCAL, shader_map_flags,
-                             2048 /* overalloc */,
+                             2048 /* align_B */, 2048 /* overalloc */,
                              pdev->info.cls_eng3d < VOLTA_A);
       if (result != VK_SUCCESS)
          goto fail_edb_bview_cache;
@@ -343,14 +343,16 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
       result = nvk_heap_init(dev, &dev->event_heap,
                              NVKMD_MEM_LOCAL | NVKMD_MEM_COHERENT,
                              NVKMD_MEM_MAP_WR,
-                             0 /* overalloc */, false /* contiguous */);
+                             16 /* align_B */, 0 /* overalloc */,
+                             false /* contiguous */);
       if (result != VK_SUCCESS)
          goto fail_shader_heap;
 
       if (pdev->info.cls_eng3d < MAXWELL_B) {
          result = nvk_heap_init(dev, &dev->qmd_heap,
                                 NVKMD_MEM_LOCAL, NVKMD_MEM_MAP_WR,
-                                0 /* overalloc */, false /* contiguous */);
+                                256 /* align_B */, 0 /* overalloc */,
+                                false /* contiguous */);
          if (result != VK_SUCCESS)
             goto fail_event_heap;
       }

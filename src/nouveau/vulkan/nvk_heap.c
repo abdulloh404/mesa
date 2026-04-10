@@ -17,10 +17,11 @@ VkResult
 nvk_heap_init(struct nvk_device *dev, struct nvk_heap *heap,
               enum nvkmd_mem_flags mem_flags,
               enum nvkmd_mem_map_flags map_flags,
-              uint32_t overalloc, bool contiguous)
+              uint64_t align_B, uint32_t overalloc, bool contiguous)
 {
-   VkResult result = nvk_mem_arena_init(dev, &heap->arena, mem_flags, map_flags,
-                                        contiguous, NVK_MEM_ARENA_MAX_SIZE);
+   VkResult result = nvk_mem_arena_init(dev, &heap->arena, mem_flags,
+                                        map_flags, align_B, contiguous,
+                                        NVK_MEM_ARENA_MAX_SIZE);
    if (result != VK_SUCCESS)
       return result;
 
@@ -68,6 +69,12 @@ nvk_heap_alloc_locked(struct nvk_device *dev, struct nvk_heap *heap,
       assert(size_B <= NVK_MEM_ARENA_MIN_SIZE);
       align_B = MAX2(align_B, util_next_power_of_two(size_B));
    }
+
+   /* While `util_vma_heap_alloc()` will happily grab an address at whatever
+    * alignment, there isn't much point unless we've also asked the arena to
+    * align accordingly.  This is doubly true in the mapped case above.
+    */
+   assert(align_B <= heap->arena.align_B);
 
    while (1) {
       uint64_t addr = util_vma_heap_alloc(&heap->heap, size_B, align_B);

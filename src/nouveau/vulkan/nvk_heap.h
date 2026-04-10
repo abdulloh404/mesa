@@ -20,7 +20,8 @@ struct nvk_heap {
 VkResult nvk_heap_init(struct nvk_device *dev, struct nvk_heap *heap,
                        enum nvkmd_mem_flags mem_flags,
                        enum nvkmd_mem_map_flags map_flags,
-                       uint32_t overalloc, bool contiguous);
+                       uint64_t align_B, uint32_t overalloc,
+                       bool contiguous);
 
 void nvk_heap_finish(struct nvk_device *dev, struct nvk_heap *heap);
 
