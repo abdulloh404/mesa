@@ -1504,7 +1504,7 @@ anv_h265_encode_video(struct anv_cmd_buffer *cmd, const VkVideoEncodeInfoKHR *en
    }
 
    anv_batch_emit(&cmd->batch, GENX(VD_CONTROL_STATE), v) {
-      v.PipelineInitialization = true;
+      v.VDControlState.PipelineInitialization = true;
    }
 
    anv_batch_emit(&cmd->batch, GENX(MFX_WAIT), mfx) {

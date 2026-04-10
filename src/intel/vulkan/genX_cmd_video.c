@@ -199,7 +199,7 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
    }
 
    anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs) {
-      cs.PipelineInitialization = true;
+      cs.VDControlState.PipelineInitialization = true;
    }
 
    anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx) {
@@ -877,7 +877,7 @@ anv_h265_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
 #if GFX_VER >= 12
    anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs) {
-      cs.MemoryImplicitFlush = true;
+      cs.VDControlState.MemoryImplicitFlush = true;
    }
 #endif
 
@@ -3464,7 +3464,7 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
    }
 
    anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs) {
-      cs.PipelineInitialization = true;
+      cs.VDControlState.PipelineInitialization = true;
    }
 
    anv_batch_emit(&cmd_buffer->batch, GENX(MFX_WAIT), mfx) {
@@ -4013,7 +4013,7 @@ anv_vp9_decode_video(struct anv_cmd_buffer *cmd_buffer,
 
 #if GFX_VER >= 12
    anv_batch_emit(&cmd_buffer->batch, GENX(VD_CONTROL_STATE), cs) {
-      cs.MemoryImplicitFlush = true;
+      cs.VDControlState.MemoryImplicitFlush = true;
    }
 #endif
 
