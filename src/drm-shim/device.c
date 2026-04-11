@@ -130,12 +130,14 @@ drm_shim_file_create(int fd)
  * Called when the libc shims have interposed an open or dup of our simulated
  * DRM device.
  */
-void drm_shim_fd_register(int fd, struct shim_fd *shim_fd)
+void drm_shim_fd_register(int fd, struct shim_fd *shim_fd, bool display)
 {
    if (!shim_fd)
       shim_fd = drm_shim_file_create(fd);
    else
       p_atomic_inc(&shim_fd->refcount);
+
+   shim_fd->display = display;
 
    _mesa_hash_table_insert(shim_device.fd_map, (void *)(uintptr_t)(fd + 1), shim_fd);
 }

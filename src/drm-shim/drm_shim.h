@@ -78,6 +78,7 @@ struct shim_fd {
    int fd;
    int refcount;
    mtx_t handle_lock;
+   bool display;
    /* mapping from int gem handle to struct shim_bo *. */
    struct hash_table *handles;
 };
@@ -91,10 +92,11 @@ struct shim_bo {
 
 /* Core support. */
 extern int render_node_minor;
+extern int display_node_minor;
 void drm_shim_device_init(void);
 void drm_shim_override_file(const char *contents,
                             const char *path_format, ...) PRINTFLIKE(2, 3);
-void drm_shim_fd_register(int fd, struct shim_fd *shim_fd);
+void drm_shim_fd_register(int fd, struct shim_fd *shim_fd, bool display);
 void drm_shim_fd_unregister(int fd);
 struct shim_fd *drm_shim_fd_lookup(int fd);
 int drm_shim_ioctl(int fd, unsigned long request, void *arg);
