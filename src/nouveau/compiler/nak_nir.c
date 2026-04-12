@@ -1814,6 +1814,8 @@ nak_postprocess_nir(nir_shader *nir,
       UNREACHABLE("Unsupported shader stage");
    }
 
+   /* sink memory loads once before we add our own bound checking */
+   OPT(nir, nir_opt_sink, nir_move_load_ssbo | nir_move_load_ubo);
    if (OPT(nir, nak_nir_lower_load_store, nak))
       OPT(nir, nir_opt_constant_folding);
 
