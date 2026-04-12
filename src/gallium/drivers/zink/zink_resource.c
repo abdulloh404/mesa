@@ -60,11 +60,11 @@
 #define DRM_FORMAT_MOD_LINEAR 0
 #endif
 
-#ifdef __APPLE__
+#ifdef ZINK_HAVE_MOLTENVK
 #include "MoltenVK/mvk_vulkan.h"
 // Source of MVK_VERSION
 #include "MoltenVK/mvk_config.h"
-#endif /* __APPLE__ */
+#endif
 
 #define ZINK_EXTERNAL_MEMORY_HANDLE 999
 
@@ -385,7 +385,7 @@ check_ici(struct zink_screen *screen, VkImageCreateInfo *ici, uint64_t modifier)
       image_props = props2.imageFormatProperties;
       if (screen->info.have_EXT_host_image_copy && ici->usage & VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT)
          optimalDeviceAccess = hic.optimalDeviceAccess;
-#if defined(MVK_VERSION)
+#ifdef ZINK_HAVE_MOLTENVK
       // MoltenVK cannot allocate a depth buffer with VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT
       // As hic.identicalMemoryLayout is set, it is not needed?
       if (screen->info.have_EXT_host_image_copy && ici->usage & VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT && hic.identicalMemoryLayout)
@@ -2572,7 +2572,7 @@ overwrite:
    }
 
    if (!res->obj->coherent
-#if defined(MVK_VERSION)
+#ifdef ZINK_HAVE_MOLTENVK
       // Work around for MoltenVk limitation specifically on coherent memory
       // MoltenVk returns blank memory ranges when there should be data present
       // This is a known limitation of MoltenVK.

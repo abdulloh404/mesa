@@ -80,11 +80,11 @@ header_code = """
 
 #include <vulkan/vulkan_core.h>
 
-#ifdef __APPLE__
+#ifdef ZINK_HAVE_MOLTENVK
 #include "MoltenVK/mvk_vulkan.h"
 // Source of MVK_VERSION
 #include "MoltenVK/mvk_config.h"
-#endif /* __APPLE__ */
+#endif
 
 struct pipe_screen;
 struct zink_screen;
@@ -151,7 +151,7 @@ zink_create_instance(struct zink_screen *screen, struct zink_instance_info *inst
    bool have_layer_${layer.pure_name()} = false;
 %endfor
 
-#if defined(MVK_VERSION)
+#ifdef ZINK_HAVE_MOLTENVK
    bool have_moltenvk_layer = false;
 #endif
 
@@ -204,7 +204,7 @@ zink_create_instance(struct zink_screen *screen, struct zink_instance_info *inst
                      have_layer_${layer.pure_name()} = true;
                   }
 %endfor
-#if defined(MVK_VERSION)
+#ifdef ZINK_HAVE_MOLTENVK
                   if (!strcmp(layer_props[i].layerName, "MoltenVK")) {
                      have_moltenvk_layer = true;
                      layers[num_layers++] = "MoltenVK";

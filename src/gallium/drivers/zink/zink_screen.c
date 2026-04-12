@@ -79,14 +79,14 @@ bool zink_tracing = false;
 #endif
 #endif
 
-#ifdef __APPLE__
+#ifdef ZINK_HAVE_MOLTENVK
 #include "MoltenVK/mvk_vulkan.h"
 // Source of MVK_VERSION
 #include "MoltenVK/mvk_config.h"
 #define VK_NO_PROTOTYPES
 #include "MoltenVK/mvk_deprecated_api.h"
 #include "MoltenVK/mvk_private_api.h"
-#endif /* __APPLE__ */
+#endif
 
 #ifdef HAVE_LIBDRM
 #include "drm-uapi/dma-buf.h"
@@ -761,7 +761,7 @@ zink_init_screen_caps(struct zink_screen *screen)
          modes &= ~BITFIELD_BIT(MESA_PRIM_TRIANGLE_FAN);
       caps->supported_prim_modes = modes;
    }
-#if defined(MVK_VERSION)
+#ifdef ZINK_HAVE_MOLTENVK
    caps->fbfetch = 0;
 #else
    caps->fbfetch = screen->info.have_KHR_dynamic_rendering_local_read;
@@ -2122,7 +2122,7 @@ create_debug(struct zink_screen *screen)
 static bool
 zink_internal_setup_moltenvk(struct zink_screen *screen)
 {
-#if defined(MVK_VERSION)
+#ifdef ZINK_HAVE_MOLTENVK
    // MoltenVK only supports VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE in newer Metal versions
    // disable unless we can get MoltenVK to confirm it is supported
    screen->have_dynamic_state_vertex_input_binding_stride = false;
@@ -2166,7 +2166,7 @@ zink_internal_setup_moltenvk(struct zink_screen *screen)
         screen->have_dynamic_state_vertex_input_binding_stride = metal_features.dynamicVertexStride;
       }
    }
-#endif // MVK_VERSION
+#endif // ZINK_HAVE_MOLTENVK
 
    return true;
 }

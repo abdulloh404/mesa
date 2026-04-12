@@ -1,6 +1,8 @@
 # Copyright © 2018 Collabora Ltd
 # SPDX-License-Identifier: MIT
 
+fs = import('fs')
+
 files_libzink = files(
   'zink_lower_cubemap_to_array.c',
   'zink_batch.c',
@@ -56,10 +58,10 @@ zink_nir_algebraic_c = custom_target(
 
 zink_c_args = []
 inc_zink_vk = []
+zink_have_moltenvk = false
 
 if host_machine.system() == 'darwin'
-
-  # MoltenVK options
+  # MoltenVK options - optional, only needed if using MoltenVK instead of KosmicKrisp
   if with_moltenvk_dir != ''
     # Vulkan SDK 1.3.250 to 1.3.268 support
     moltenvk_includes = join_paths(with_moltenvk_dir, 'MoltenVK', 'include')
@@ -74,14 +76,23 @@ if host_machine.system() == 'darwin'
         endif
       endif
     endif
-    inc_zink_vk += include_directories(moltenvk_includes)
-  else
-    error('moltenvk-dir is required but not set.')
+
+    # Verify the header actually exists and is usable
+    moltenvk_include_dir = include_directories(moltenvk_includes)
+    if cc.has_header('MoltenVK/mvk_vulkan.h', include_directories: moltenvk_include_dir)
+      inc_zink_vk += [moltenvk_include_dir]
+      zink_have_moltenvk = true
+    else
+      warning('MoltenVK headers found but not usable, continuing without MoltenVK support')
+    endif
   endif
 
   zink_c_args += ['-x','objective-c'] # Put compiler into objective-C mode to allow for MacOS types, like IOSurface and CAMetalLayer
   zink_c_args += ['-iframework' , 'Foundation']
 
+  if zink_have_moltenvk
+    zink_c_args += '-DZINK_HAVE_MOLTENVK'
+  endif
 endif
 
 subdir('nir_to_spirv')
