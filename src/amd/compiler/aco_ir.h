@@ -435,8 +435,8 @@ struct PhysReg {
 
 /* helper expressions for special registers */
 static constexpr PhysReg m0{124};
-static constexpr PhysReg flat_scr_lo{102}; /* GFX8-GFX9, encoded differently on GFX6-7 */
-static constexpr PhysReg flat_scr_hi{103}; /* GFX8-GFX9, encoded differently on GFX6-7 */
+static constexpr PhysReg flat_scr_lo{104}; /* GFX7, encoded differently on GFX8-9 */
+static constexpr PhysReg flat_scr_hi{105}; /* GFX7, encoded differently on GFX8-9 */
 static constexpr PhysReg vcc{106};
 static constexpr PhysReg vcc_hi{107};
 static constexpr PhysReg tba_lo{108}; /* GFX6-GFX8 */

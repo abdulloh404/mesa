@@ -93,10 +93,15 @@ get_vopd_opy_start(const Instruction* instr)
 uint32_t
 reg(asm_context& ctx, PhysReg reg)
 {
-   if (ctx.gfx_level >= GFX11) {
+   if (ctx.gfx_level >= GFX8 && ctx.gfx_level < GFX10) {
+      if (reg == flat_scr_lo)
+         return 102;
+      if (reg == flat_scr_hi)
+         return 103;
+   } else if (ctx.gfx_level >= GFX11) {
       if (reg == m0)
          return sgpr_null.reg();
-      else if (reg == sgpr_null)
+      if (reg == sgpr_null)
          return m0.reg();
    }
    return reg.reg();

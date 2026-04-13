@@ -590,17 +590,6 @@ print_regs(ra_ctx& ctx, PhysRegInterval regs, const RegisterFile& reg_file)
    }
 }
 
-bool
-is_sgpr_writable_without_side_effects(amd_gfx_level gfx_level, PhysReg reg)
-{
-   assert(reg < 256);
-   bool has_flat_scr_lo_gfx89 = gfx_level >= GFX8 && gfx_level <= GFX9;
-   bool has_flat_scr_lo_gfx7_or_xnack_mask = gfx_level <= GFX9;
-   return (reg <= vcc_hi || reg == m0) &&
-          (!has_flat_scr_lo_gfx89 || (reg != flat_scr_lo && reg != flat_scr_hi)) &&
-          (!has_flat_scr_lo_gfx7_or_xnack_mask || (reg != 104 || reg != 105));
-}
-
 static bool
 convert_bitwise_to_16bit(Instruction* instr)
 {
@@ -2399,10 +2388,11 @@ operand_can_use_reg(amd_gfx_level gfx_level, aco_ptr<Instruction>& instr, unsign
       FALLTHROUGH;
    case Format::SOP2:
    case Format::SOP1: {
+      /* Tied definitions overwrite the operand: make sure the reg is writeable. */
       auto tied_defs = get_tied_defs(instr.get());
       return std::all_of(tied_defs.begin(), tied_defs.end(),
                          [idx](auto op_idx) { return op_idx != idx; }) ||
-             is_sgpr_writable_without_side_effects(gfx_level, reg);
+             reg != scc;
    }
    default:
       // TODO: there are more instructions with restrictions on registers
@@ -3591,7 +3581,8 @@ optimize_encoding_sopk(ra_ctx& ctx, RegisterFile& register_file, aco_ptr<Instruc
    unsigned literal_idx = instr->operands[1].isLiteral();
 
    PhysReg op_reg = instr->operands[!literal_idx].physReg();
-   if (!is_sgpr_writable_without_side_effects(ctx.program->gfx_level, op_reg))
+   /* Can't use SCC as dst register. */
+   if (op_reg == scc)
       return;
 
    if (affinity_blocks_tied_def0(ctx, register_file, instr.get(), !literal_idx))
