@@ -2335,6 +2335,54 @@ isl_choose_miptail_start_level(const struct isl_device *dev,
    return info->levels;
 }
 
+static void
+align_layer_to_64kb(const struct isl_device *dev,
+                    const struct isl_surf_init_info *restrict info,
+                    const struct isl_tile_info *tile_info,
+                    uint32_t *out_row_pitch_B,
+                    uint32_t *out_array_pitch_el_rows)
+{
+   /* Assert the assumptions we make about the surface layout. */
+   assert(dev->info->verx10 == 125);
+   assert(tile_info->tiling == ISL_TILING_4);
+   assert(info->levels == 1 && info->row_pitch_B == 0);
+
+   uint32_t valign;
+   if (info->array_len > 1) {
+      /* Use the value from isl_gfx125_choose_image_alignment_el(). */
+      valign = 4;
+   } else {
+      assert(info->usage & ISL_SURF_USAGE_2D_3D_COMPATIBLE_BIT);
+      /* Use the value from isl_calc_array_pitch_el_rows_gfx4_2d(). */
+      valign = 32;
+   }
+
+   const struct isl_format_layout *fmtl = isl_format_get_layout(info->format);
+   uint32_t min_row_pitch_B = align(fmtl->bpb / 8 * info->width, 128);
+   uint32_t max_row_pitch_B = align(min_row_pitch_B, 64 * 1024 / valign);
+   uint32_t min_array_pitch = align(info->height, valign);
+   uint32_t max_array_pitch = align(info->height, 64 * 1024 / 128);
+
+   const uint32_t slices = MAX2(info->array_len, info->depth);
+   uint64_t surf_size = UINT64_MAX;
+
+   /* Check potential row pitches from largest to smallest in order to
+    * minimize the row pitch. This should result in better usage of the page
+    * tables and compression blocks.
+    */
+   for (uint32_t rp = max_row_pitch_B; rp >= min_row_pitch_B; rp -= 128)
+      for (uint32_t qp = max_array_pitch; qp >= min_array_pitch; qp -= valign)
+         if (util_is_aligned(rp * qp, 64 * 1024) &&
+             rp * align(qp * slices, 32) <= surf_size) {
+            surf_size = rp * align(qp * slices, 32);
+            if (out_row_pitch_B)
+              *out_row_pitch_B = rp;
+            if (out_array_pitch_el_rows)
+              *out_array_pitch_el_rows = qp;
+         }
+}
+
+
 /**
  * Calculate the pitch between physical array slices, in units of rows of
  * surface elements.
@@ -2461,6 +2509,24 @@ isl_calc_array_pitch_el_rows_gfx4_2d(
        * array pitch to 8 in order to increase the number of aligned LODs.
        */
       pitch_el_rows = isl_align(pitch_el_rows, 8);
+   }
+
+   if (intel_needs_workaround(dev->info, 22015614752) &&
+       (info->usage & ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT) &&
+       _isl_surf_info_supports_ccs(dev, info->format, info->usage) &&
+       info->levels == 1 && tile_info->tiling == ISL_TILING_4 &&
+       info->row_pitch_B == 0 && (info->array_len > 1 ||
+        (info->usage & ISL_SURF_USAGE_2D_3D_COMPATIBLE_BIT))) {
+      /* There are issues with multiple engines accessing the same CCS
+       * cacheline in parallel. If we're here, Tile4 is use, and there's a
+       * chance the resulting surface can satisfy the conditions in
+       * isl_surf_images_64K_aligned(). Align the array pitch to maintain the
+       * necessary alignment between layers.
+       */
+      uint32_t aligned_qpitch;
+      align_layer_to_64kb(dev, info, tile_info, NULL, &aligned_qpitch);
+      assert(aligned_qpitch >= pitch_el_rows);
+      pitch_el_rows = aligned_qpitch;
    }
 
    return pitch_el_rows;
@@ -2952,6 +3018,26 @@ isl_calc_tiled_min_row_pitch(const struct isl_device *dev,
       isl_align_div(phys_total_el->w * tile_el_scale,
                     tile_info->logical_extent_el.width);
 
+   if (intel_needs_workaround(dev->info, 22015614752) &&
+       (surf_info->usage & ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT) &&
+       _isl_surf_info_supports_ccs(dev, surf_info->format,
+                                   surf_info->usage) &&
+       surf_info->levels == 1 && tile_info->tiling == ISL_TILING_4 &&
+       surf_info->row_pitch_B == 0 && (surf_info->array_len > 1 ||
+        (surf_info->usage & ISL_SURF_USAGE_2D_3D_COMPATIBLE_BIT))) {
+      /* There are issues with multiple engines accessing the same CCS
+       * cacheline in parallel. If we're here, Tile4 is use, and there's a
+       * chance the resulting surface can satisfy the conditions in
+       * isl_surf_images_64K_aligned(). Align the row pitch to maintain the
+       * necessary alignment between layers.
+       */
+      uint32_t pitch_B;
+      align_layer_to_64kb(dev, surf_info, tile_info, &pitch_B, NULL);
+      assert(util_is_aligned(pitch_B, alignment_B));
+      assert(tile_el_scale == 1);
+      return pitch_B;
+   }
+
    /* In some cases the alignment of the pitch might be > to the tile size
     * (for example Gfx12 CCS requires 512B alignment while the tile's width
     * can be 128B), so align the row pitch to the alignment.
@@ -3013,7 +3099,7 @@ _isl_notify_failure(const struct isl_surf_init_info *surf_info,
 
    snprintf(msg + ret, sizeof(msg) - ret,
             " extent=%ux%ux%u dim=%s msaa=%ux levels=%u rpitch=%u fmt=%s "
-            "usages=%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s "
+            "usages=%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s%s "
             "tiling_flags=%s%s%s%s%s%s%s%s%s%s%s%s",
             surf_info->width, surf_info->height,
             surf_info->dim == ISL_SURF_DIM_3D ?
@@ -3031,6 +3117,7 @@ _isl_notify_failure(const struct isl_surf_init_info *surf_info,
             PRINT_USAGE(CUBE,                "cube"),
             PRINT_USAGE(DISABLE_AUX,         "noaux"),
             PRINT_USAGE(DISPLAY,             "disp"),
+            PRINT_USAGE(STORAGE,             "storage"),
             PRINT_USAGE(HIZ,                 "hiz"),
             PRINT_USAGE(MCS,                 "mcs"),
             PRINT_USAGE(CCS,                 "ccs"),
@@ -3038,6 +3125,7 @@ _isl_notify_failure(const struct isl_surf_init_info *surf_info,
             PRINT_USAGE(INDEX_BUFFER,        "ib"),
             PRINT_USAGE(CONSTANT_BUFFER,     "const"),
             PRINT_USAGE(STAGING,             "stage"),
+            PRINT_USAGE(2D_3D_COMPATIBLE,    "2d-3d-compat"),
             PRINT_USAGE(SPARSE,              "sparse"),
             PRINT_USAGE(NO_AUX_TT_ALIGNMENT, "no-aux-align"),
 
@@ -3327,10 +3415,14 @@ isl_calc_base_alignment(const struct isl_device *dev,
           *    "This field indicates size of the Control Surface or CCS copy.
           *     It is expressed in terms of number of 256B block of CCS, where
           *     each 256B block of CCS corresponds to 64KB of main surface."
+          *
+          * Align compressible images unless they're mipmapped (see
+          * isl_surf_images_64K_aligned()).
           */
          if (intel_needs_workaround(dev->info, 22015614752) &&
-             (info->usage & (ISL_SURF_USAGE_MULTI_ENGINE_SEQ_BIT |
-                             ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT))) {
+             ((info->usage & ISL_SURF_USAGE_MULTI_ENGINE_SEQ_BIT) ||
+              ((info->usage & ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT) &&
+               info->levels == 1))) {
             base_alignment_B = MAX(base_alignment_B,
                                    256 /* cacheline */ * 256 /* AUX ratio */);
          }
@@ -3464,6 +3556,51 @@ isl_surf_init_s_with_tiling(const struct isl_device *dev,
 
       .usage = info->usage,
    };
+
+   return true;
+}
+
+bool
+isl_surf_images_64K_aligned(const struct isl_surf *surf, uint64_t address)
+{
+   struct isl_tile_info tile_info;
+   isl_surf_get_tile_info(surf, &tile_info);
+   if (tile_info.swiz_count == 16) {
+
+      /* Depth slices are interleaved less than 64K apart. This tiling doesn't
+       * support this flag any ways.
+       */
+      assert(!(surf->usage & ISL_SURF_USAGE_2D_3D_COMPATIBLE_BIT));
+
+      /* Reject miptails. */
+      if (surf->miptail_start_level < surf->levels)
+         return false;
+   } else {
+      /* Reject mipmaps. */
+      if (surf->levels > 1)
+         return false;
+
+      /* Reject layered with unaligned QPitch. */
+      if (surf->logical_level0_px.array_len > 1 &&
+          isl_surf_get_array_pitch(surf) % (64 * 1024))
+         return false;
+
+      /* Reject volumetric with unaligned QPitch if each slice is accessed
+       * independently (as indicated by 2d-3d-compat usage).
+       */
+      if (surf->logical_level0_px.depth > 1 &&
+          (surf->usage & ISL_SURF_USAGE_2D_3D_COMPATIBLE_BIT) &&
+          isl_surf_get_array_pitch(surf) % (64 * 1024))
+         return false;
+
+      /* Reject unaligned base address. */
+      if (surf->alignment_B % (64 * 1024)) {
+         if (address == 0)
+            return false;
+         if (address % (64 * 1024))
+            return false;
+      }
+   }
 
    return true;
 }
@@ -4053,15 +4190,8 @@ isl_surf_supports_ccs(const struct isl_device *dev,
     */
    if (intel_needs_workaround(dev->info, 22015614752) &&
        (surf->usage & ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT) &&
-       (surf->levels > 1 ||
-        surf->logical_level0_px.depth > 1 ||
-        surf->logical_level0_px.array_len > 1)) {
-      assert(surf->miptail_start_level >= surf->levels);
-      if (surf->tiling != ISL_TILING_64) {
-         assert(surf->tiling == ISL_TILING_4);
-         return false;
-      }
-   }
+       !isl_surf_images_64K_aligned(surf, 0))
+      return false;
 
    if (ISL_GFX_VER(dev) == 12) {
       /* Multi-sampled stencil cannot have CCS */
@@ -4795,18 +4925,15 @@ isl_surf_get_image_surf(const struct isl_device *dev,
    isl_surf_usage_flags_t usage =
       surf->usage & (~ISL_SURF_USAGE_CUBE_BIT);
 
-   if (!util_is_aligned(*offset_B, surf->alignment_B)) {
-      /* Aux-tt alignment only applies to the beginning of the resource. */
-      usage |= ISL_SURF_USAGE_NO_AUX_TT_ALIGNMENT_BIT;
+   /* Aux-tt alignment only applies to the beginning of the resource. */
+   usage |= ISL_SURF_USAGE_NO_AUX_TT_ALIGNMENT_BIT;
 
-      /* The sparse flag can be dropped if only opaque binds are supported. */
-      usage &= ~ISL_SURF_USAGE_SPARSE_BIT;
+   /* The sparse flag can be dropped if only opaque binds are supported. */
+   usage &= ~ISL_SURF_USAGE_SPARSE_BIT;
 
-      /* Sequential use by multiple engines comes with alignment requirements
-       * that should be ignored.
-       */
-      usage &= ~ISL_SURF_USAGE_MULTI_ENGINE_SEQ_BIT;
-   }
+   /* Multi-engine usage has alignment requirements that should be ignored. */
+   usage &= ~ISL_SURF_USAGE_MULTI_ENGINE_SEQ_BIT;
+   usage &= ~ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT;
 
    bool ok UNUSED;
    ok = isl_surf_init(dev, image_surf,

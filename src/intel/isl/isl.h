@@ -3120,6 +3120,11 @@ isl_surf_image_has_unique_tiles(const struct isl_surf *surf,
                                 uint64_t *start_tile_B,
                                 uint64_t *end_tile_B);
 
+/* Returns whether or not each image within the surface is aligned to 64KB.
+ */
+bool
+isl_surf_images_64K_aligned(const struct isl_surf *surf, uint64_t address);
+
 /**
  * Calculate the range in bytes occupied by a subimage, to the nearest tile.
  *

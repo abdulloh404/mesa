@@ -954,21 +954,15 @@ iris_resource_configure_main(const struct iris_screen *screen,
                ISL_SURF_USAGE_STENCIL_BIT : ISL_SURF_USAGE_DEPTH_BIT;
    }
 
-   if ((usage & ISL_SURF_USAGE_TEXTURE_BIT) ||
-       !isl_surf_usage_is_depth_or_stencil(usage)) {
-      /* Notify ISL that iris may access this image from different engines.
-       * The reads and writes performed by the engines are guaranteed to be
-       * sequential with respect to each other. This is due to the
-       * implementation of flush_for_cross_batch_dependencies().
+   const struct intel_device_info *devinfo = screen->devinfo;
+   if (devinfo->engine_class_supported_count[INTEL_ENGINE_CLASS_COPY] ||
+       devinfo->engine_class_supported_count[INTEL_ENGINE_CLASS_COMPUTE]) {
+      /* iris may allocate this image from a heap which may be written by
+       * different engines. Per-BO, the writes performed by the engines are
+       * guaranteed to be sequential with respect to each other. This is due
+       * to the implementation of flush_for_cross_batch_dependencies().
        */
       usage |= ISL_SURF_USAGE_MULTI_ENGINE_SEQ_BIT;
-   } else {
-      /* Depth/stencil render buffers are the only surfaces which are not
-       * accessed by compute shaders. Also, iris does not use the blitter on
-       * such surfaces.
-       */
-     assert(!(templ->bind & PIPE_BIND_SHADER_IMAGE));
-     assert(!(templ->bind & PIPE_BIND_PRIME_BLIT_DST));
    }
 
    const enum isl_format format =

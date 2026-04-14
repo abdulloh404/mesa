@@ -1869,25 +1869,17 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
        image->vk.tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT)
       isl_extra_usage_flags |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
 
+#if 1
    if (device->queue_count > 1) {
-      /* Notify ISL that the app may access this image from different engines.
-       * Note that parallel access to the surface will occur regardless of the
-       * sharing mode.
-       */
-      isl_extra_usage_flags |= ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT;
+#else
+   if (device->queue_count > 0) {
+#endif
+      isl_extra_usage_flags |= ISL_SURF_USAGE_MULTI_ENGINE_SEQ_BIT;
 
-      /* If the resource is created with the CONCURRENT sharing mode, we can't
-       * support compression because we aren't allowed barriers in order to
-       * construct the main surface data with FULL_RESOLVE/PARTIAL_RESOLVE.
-       *
-       * Only applies pre-Xe2, first there is no resolve going on color images
-       * on that platform (only for HIZ_CCS we need a partial resolve, but it
-       * would be handled with layout transitions), second we don't have
-       * restriction on the cache not being coherent between engines.
-       */
-      if (image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
-          device->info->ver < 20)
-         isl_extra_usage_flags |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
+      /* Try to fail image_needs_rcs_for_wa_22015614752(). */
+      if (vk_format_is_color(image->vk.format) &&
+          image->vk.sharing_mode == VK_SHARING_MODE_EXCLUSIVE)
+         isl_extra_usage_flags |= ISL_SURF_USAGE_MULTI_ENGINE_PAR_BIT;
    }
 
    /* Aux is pointless if it will never be used as an attachment. */
@@ -3541,8 +3533,9 @@ anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
    const VkImageUsageFlags image_aspect_usage =
       anv_image_flags_filter_for_queue(
          vk_image_usage(&image->vk, aspect), queue_flags);
-   const VkImageUsageFlags usage =
-      vk_image_layout_to_usage_flags(layout, aspect) & image_aspect_usage;
+   const VkImageUsageFlags any_queue_usage =
+      vk_image_layout_to_usage_flags(layout, aspect);
+   const VkImageUsageFlags usage = any_queue_usage & image_aspect_usage;
 
    bool aux_supported = true;
    bool hiz_supported = isl_aux_usage_has_hiz(aux_usage);
@@ -3554,6 +3547,48 @@ anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
    bool clear_supported = isl_aux_usage_has_fast_clears(aux_usage) &&
                           (devinfo->ver < 20 ||
                            isl_aux_usage_has_mcs(aux_usage));
+
+   /* Wa_22015614752 requires that we prevent multiple engines from
+    * simultaneously writing to the same 256B CCS cacheline (64K main surface
+    * page). We can avoid this in most situations except for storage images
+    * created with the CONCURRENT sharing mode.
+    *
+    * TODO: We could restrict this to only when the compute queue is enabled.
+    */
+   if (intel_needs_workaround(devinfo, 22015614752) &&
+#if 1
+       image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
+#endif
+       (any_queue_usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
+      assert(isl_aux_usage_has_ccs_e(aux_usage));
+      aux_supported = false;
+      clear_supported = false;
+   }
+
+   /* vk_common_CreateRenderPass2() overrides the application's image layout
+    * to LOOP_OPTIMAL if it detects a subpass self-dependency. This happens
+    * even if an image is created without the usage bit which allows this
+    * layout.
+    *
+    * This override is problematic for storage images because an input
+    * descriptor and color attachment can be created in the GENERAL layout.
+    * This would cause CCS to be disabled for the descriptor, but enabled for
+    * the attachment (after the override to LOOP_OPTIMAL). Disable attachment
+    * compression to work around this. Note that if the input attachment was
+    * compressed, we'd have no issue regardless of the color attachment's
+    * aux-usage.
+    */
+   if (devinfo->ver <= 12 &&
+       layout == VK_IMAGE_LAYOUT_ATTACHMENT_FEEDBACK_LOOP_OPTIMAL_EXT &&
+       !(any_queue_usage & VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT) &&
+#if 1
+       image->vk.sharing_mode == VK_SHARING_MODE_CONCURRENT &&
+#endif
+       (image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT)) {
+      assert(isl_aux_usage_has_ccs_e(aux_usage));
+      aux_supported = false;
+      clear_supported = false;
+   }
 
    if ((usage & (VK_IMAGE_USAGE_INPUT_ATTACHMENT_BIT |
                  VK_IMAGE_USAGE_ATTACHMENT_FEEDBACK_LOOP_BIT_EXT)) &&
@@ -3649,6 +3684,14 @@ anv_layout_to_aux_state(const struct intel_device_info * const devinfo,
 
    case ISL_AUX_USAGE_CCS_E:
    case ISL_AUX_USAGE_FCV_CCS_E:
+      if (clear_supported) {
+         return ISL_AUX_STATE_COMPRESSED_CLEAR;
+      } else if (aux_supported) {
+         return ISL_AUX_STATE_COMPRESSED_NO_CLEAR;
+      } else {
+         return ISL_AUX_STATE_PASS_THROUGH;
+      }
+
    case ISL_AUX_USAGE_MCS:
    case ISL_AUX_USAGE_MCS_CCS:
       assert(aux_supported);
