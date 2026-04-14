@@ -52,8 +52,10 @@ struct asm_context {
          opcode = &instr_info.opcode_gfx10[0];
       else if (gfx_level <= GFX11_5)
          opcode = &instr_info.opcode_gfx11[0];
-      else
+      else if (gfx_level <= GFX12)
          opcode = &instr_info.opcode_gfx12[0];
+      else
+         opcode = &instr_info.opcode_gfx13[0];
    }
 
    int subvector_begin_pos = -1;
