@@ -64,3 +64,21 @@ if [ -n "${CI_BUILD_COMPONENTS:-}" ]; then
 
     ci_tag_early_checks
 fi
+
+# Path to give to `meson setup --libdir` to install libs in the correct path for
+# the distro.
+# FIXME: this should be auto-detected by meson, something's wrong, but until
+# it's been investigated and fixed, work around it locally.
+case "$(. /etc/os-release; echo "$ID")" in
+  alpine) export MESON_LIBDIR=lib;;
+  fedora) export MESON_LIBDIR=lib64;;
+  debian)
+    case "${DEBIAN_ARCH:-}" in
+      "") debian_arch_triple=$(uname -m)-linux-gnu;;
+      amd64) debian_arch_triple=x86_64-linux-gnu;;
+      arm64) debian_arch_triple=aarch64-linux-gnu;;
+      armhf) debian_arch_triple=arm-linux-gnueabihf;;
+    esac
+    export MESON_LIBDIR="lib/$debian_arch_triple";;
+  *) echo "Unsupported distribution"; exit 1;;
+esac

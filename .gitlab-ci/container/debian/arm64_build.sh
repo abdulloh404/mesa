@@ -105,7 +105,7 @@ pip3 install --break-system-packages -r bin/ci/test/requirements.txt
 
 arch=armhf
 
-. .gitlab-ci/container/cross_build.sh
+. .gitlab-ci/container/debian/cross_build.sh
 
 . .gitlab-ci/container/container_pre_build.sh
 

@@ -129,7 +129,7 @@ First, configure Mesa and install in the temporary location:
 
 .. code-block:: sh
 
-   meson setup builddir/ -Dprefix="$MESA_INSTALLDIR" OTHER_OPTIONS
+   meson setup builddir/ --prefix="$MESA_INSTALLDIR" OTHER_OPTIONS
    meson install -C builddir/
 
 where ``OTHER_OPTIONS`` is replaced by any meson configuration options you may
@@ -138,7 +138,7 @@ like this:
 
 .. code-block:: sh
 
-   meson setup builddir/ -Dprefix="$MESA_INSTALLDIR" \
+   meson setup builddir/ --prefix="$MESA_INSTALLDIR" \
       -Dgallium-drivers=llvmpipe -Dvulkan-drivers=swrast
    meson install -C builddir/
 

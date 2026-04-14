@@ -24,9 +24,9 @@ prepared first:
 .. code-block:: sh
 
     meson setup build-compiler \
-        -Dprefix=/tmp/mesa-compiler \
-        -Dbuildtype=release \
-        -Dstrip=true \
+        --prefix=/tmp/mesa-compiler \
+        --buildtype=release \
+        --strip=true \
         -Dplatforms= \
         -Dgallium-drivers= \
         -Dvulkan-drivers= \
