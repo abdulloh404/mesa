@@ -158,6 +158,7 @@ reset_batch_state_internal(struct zink_screen *screen, struct zink_batch_state *
    bs->has_work = false;
    bs->has_reordered_work = false;
    bs->has_unsync = false;
+   bs->rp_count = 0;
 }
 
 static void

@@ -683,6 +683,8 @@ struct zink_batch_state {
    bool has_work;
    bool has_reordered_work;
    bool has_unsync;
+
+   unsigned rp_count;
 };
 
 static inline struct zink_batch_state *
@@ -1827,6 +1829,7 @@ struct zink_context {
    bool awaiting_resolve; //from tc info
    bool in_rp; //renderpass is currently active
    bool rp_draw; //renderpass has draws
+   bool rpflush_pending; //deferred per-RP flush
    bool rp_changed; //force renderpass restart
    bool rp_layout_changed; //renderpass changed, maybe restart
    bool rp_loadop_changed; //renderpass changed, don't restart
