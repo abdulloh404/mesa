@@ -1864,10 +1864,26 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
          VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT;
    }
 
-   /* Disable aux if image supports export without modifiers. */
-   if (image->vk.external_handle_types != 0 &&
-       image->vk.tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT)
-      isl_extra_usage_flags |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
+   if (image->vk.external_handle_types != 0) {
+      /* Disable aux if image supports export without modifiers. */
+      if (image->vk.tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT) {
+         isl_extra_usage_flags |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
+      } else if (device->info->ver >= 20 &&
+                 (image->vk.external_handle_types &
+                  (VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT |
+                   VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_MAPPED_FOREIGN_MEMORY_BIT_EXT))) {
+         /* Xe KMD in xe_drm.h:
+          *  drm_xe_vm_bind_op::pat_index
+          *   Note: For userptr and externally imported dma-buf the kernel
+          *   expects either 1WAY or 2WAY for the @pat_index.
+          *
+          * No compression-eanbled PAT entries supports coherent mode on Xe2.
+          * We cannot enable Xe2 modifiers under such condition. Disable AUX
+          * here will exclude them from modifier selection at a later step.
+          */
+         isl_extra_usage_flags |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
+      }
+   }
 
    if (device->queue_count > 1) {
       /* Notify ISL that the app may access this image from different engines.
