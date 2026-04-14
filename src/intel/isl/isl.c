@@ -2360,6 +2360,8 @@ align_layer_to_64kb(const struct isl_device *dev,
    const struct isl_format_layout *fmtl = isl_format_get_layout(info->format);
    uint32_t min_row_pitch_B = align(fmtl->bpb / 8 * info->width, 128);
    uint32_t max_row_pitch_B = align(min_row_pitch_B, 64 * 1024 / valign);
+   min_row_pitch_B =
+      max_row_pitch_B = align(fmtl->bpb / 8 * info->width, 16 * 128);
    uint32_t min_array_pitch = align(info->height, valign);
    uint32_t max_array_pitch = align(info->height, 64 * 1024 / 128);
 
@@ -2915,6 +2917,11 @@ isl_calc_row_pitch_alignment(const struct isl_device *dev,
             assert(tile_info->phys_extent_B.width == 128);
             return 512;
          }
+
+         if (ISL_GFX_VERX10(dev) == 125 &&
+             tile_info->tiling == ISL_TILING_4 &&
+             (surf_info->usage & ISL_SURF_USAGE_STORAGE_BIT))
+            return 16 * 128;
 
          /* On gfx12.0, CCS fast clears don't seem to cover the correct
           * portion of the aux buffer when the pitch is not 512B-aligned. Pad
