@@ -64,6 +64,7 @@ const struct nir_shader_compiler_options brw_scalar_nir_options = {
    .lower_unpack_unorm_4x8 = true,
    .lower_usub_borrow = true,
    .max_unroll_iterations = 32,
+   .optimize_load_front_face_fsign = true,
    .support_16bit_alu = true,
    .vectorize_tess_levels = true,
    .vertex_id_zero_based = true,
