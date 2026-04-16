@@ -291,8 +291,6 @@ variable:
   ``spirv``
     Write the binary SPIR-V form of all compiled shaders to a file in the
     current directory, and print a message with the filename to stderr.
-  ``tgsi``
-    Print the TGSI form of TGSI shaders to stderr.
   ``validation``
     Dump Validation layer output.
   ``sync``
