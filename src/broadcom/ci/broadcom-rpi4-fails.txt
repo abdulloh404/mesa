@@ -244,9 +244,6 @@ spec@nv_image_formats@compiler@declaration-disallow-rgba16-unorm-cube.vert,Fail
 spec@oes_point_sprite@arb_point_sprite-checkerboard_gles1,Fail
 spec@oes_shader_io_blocks@compiler@layout-location-aliasing.vert,Fail
 
-# https://gitlab.freedesktop.org/mesa/piglit/-/merge_requests/1109
-spec@nv_read_depth@read_depth_gles3,Fail
-
 # A sub-case involving polygon stipple fails because driver doesn't implement
 # stipple
 spec@!opengl 1.0@gl-1.0-no-op-paths,Fail
@@ -660,6 +657,7 @@ TransferPixelsTest,Fail
 
 # uprev Piglit in Mesa
 spec@arb_texture_view@tex-view,Fail
+spec@glsl-1.30@execution@glsl-packed-back-color,Fail
 
 # VKCTS 1.4.4.2 -> 1.4.5.3 uprev
 dEQP-VK.api.copy_and_blit.copy_commands2.image_to_image.all_formats.color.2d_to_2d.b10g11r11_ufloat_pack32.r8g8b8a8_unorm.general_general,Fail

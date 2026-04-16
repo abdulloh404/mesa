@@ -210,9 +210,6 @@ spec@nv_image_formats@compiler@declaration-disallow-rgba16-unorm-cube.vert,Fail
 spec@oes_point_sprite@arb_point_sprite-checkerboard_gles1,Fail
 spec@oes_shader_io_blocks@compiler@layout-location-aliasing.vert,Fail
 
-# https://gitlab.freedesktop.org/mesa/piglit/-/merge_requests/1109
-spec@nv_read_depth@read_depth_gles3,Fail
-
 # A sub-case involving polygon stipple fails because driver doesn't implement
 # stipple
 spec@!opengl 1.0@gl-1.0-no-op-paths,Fail
@@ -814,3 +811,7 @@ dEQP-VK.api.copy_and_blit.dedicated_allocation.image_to_image.all_formats.color.
 dEQP-VK.api.copy_and_blit.dedicated_allocation.image_to_image.all_formats.color.2d_to_3d.r8g8b8a8_unorm.b10g11r11_ufloat_pack32.general_optimal,Fail
 dEQP-VK.api.copy_and_blit.dedicated_allocation.image_to_image.all_formats.color.2d_to_3d.r8g8b8a8_unorm.b10g11r11_ufloat_pack32.optimal_general,Fail
 dEQP-VK.api.copy_and_blit.dedicated_allocation.image_to_image.all_formats.color.2d_to_3d.r8g8b8a8_unorm.b10g11r11_ufloat_pack32.optimal_optimal,Fail
+
+# uprev Piglit in Mesa
+spec@glsl-1.30@execution@glsl-packed-back-color,Fail
+
