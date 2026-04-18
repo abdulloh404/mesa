@@ -4,7 +4,7 @@
 use crate::ir::*;
 
 use rustc_hash::FxHashMap;
-use std::slice;
+use std::{ops::Not, slice};
 
 struct LopEntry {
     op: LogicOp3,
@@ -256,11 +256,92 @@ impl LopPass {
     }
 }
 
+struct LopDstPass {}
+
+impl LopDstPass {
+    fn new() -> Self {
+        LopDstPass {}
+    }
+
+    /// This pass tries to fill unused Dst slots in (P)Lop3 instructions.
+    ///
+    /// This runs per BasicBlock in order to not increase register pressure.
+    fn run(&mut self, b: &mut BasicBlock, builder: &mut impl SSABuilder) {
+        let mut free_plops: FxHashMap<_, &mut OpPLop3> = FxHashMap::default();
+
+        'next_instr: for instr in &mut b.instrs {
+            match &mut instr.op {
+                Op::PLop3(plop) => {
+                    for dst in 0..1 {
+                        let other = dst ^ 1;
+                        if plop.dsts[other].is_some() {
+                            continue;
+                        }
+
+                        for src_idx in 0..2 {
+                            if !plop.ops[dst].is_not(src_idx) {
+                                continue;
+                            }
+
+                            let ssa = match &plop.srcs[src_idx].src_ref {
+                                SrcRef::SSA(vec) => vec,
+                                _ => continue,
+                            };
+
+                            let Some(parent) = free_plops.get_mut(ssa) else {
+                                continue;
+                            };
+
+                            let dst_idx = if parent.dsts[0].is_none() {
+                                0
+                            } else {
+                                assert!(parent.dsts[1].is_none());
+                                1
+                            };
+
+                            let new_pred = builder.alloc_ssa(RegFile::Pred);
+
+                            parent.dsts[dst_idx] = new_pred.into();
+                            parent.ops[dst_idx] = parent.ops[dst_idx ^ 1].not();
+
+                            free_plops.remove(ssa);
+
+                            plop.ops[dst] = LogicOp3::new_copy(src_idx);
+                            plop.srcs[src_idx] = new_pred.into();
+
+                            continue 'next_instr;
+                        }
+                    }
+
+                    if plop.dsts[0].is_none() && plop.dsts[1].is_some() {
+                        free_plops.insert(
+                            plop.dsts[1].as_ssa().unwrap().clone(),
+                            plop,
+                        );
+                    } else if plop.dsts[1].is_none() && plop.dsts[0].is_some() {
+                        free_plops.insert(
+                            plop.dsts[0].as_ssa().unwrap().clone(),
+                            plop,
+                        );
+                    }
+                }
+                _ => continue,
+            }
+        }
+    }
+}
+
 impl Shader<'_> {
     pub fn opt_lop(&mut self) {
         for f in &mut self.functions {
             let mut pass = LopPass::new(f);
             pass.run(f);
+
+            let mut builder = SSAInstrBuilder::new(self.sm, &mut f.ssa_alloc);
+            for b in &mut f.blocks {
+                let mut pass = LopDstPass::new();
+                pass.run(b, &mut builder);
+            }
         }
     }
 }
