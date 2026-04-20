@@ -303,12 +303,14 @@ static int process_i915_dmp_file(int file_fd, int drm_fd, struct util_dynarray *
    uint32_t ctx_id = gem_context_create(drm_fd);
    if (ctx_id == 0) {
       fprintf(stderr, "fail to create context: %s\n", strerror(errno));
+      free(hw_img);
       return EXIT_FAILURE;
    }
 
    if (hw_img != NULL) {
       if (!gem_context_set_hw_image(drm_fd, ctx_id, hw_img, hw_img_size)) {
          fprintf(stderr, "fail to set context hw img: %s\n", strerror(errno));
+         free(hw_img);
          return EXIT_FAILURE;
       }
    }
