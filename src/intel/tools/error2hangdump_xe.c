@@ -71,6 +71,7 @@ read_xe_data_file(FILE *dump_file, FILE *hang_dump_file, bool verbose)
                   printf("Failed to parse HWCTX data\n");
                break;
             case XE_VM_TOPIC_TYPE_LENGTH: {
+               free(vm_entry_data);
                vm_entry_len = strtoul(value_ptr, NULL, 0);
                vm_entry_data = calloc(1, vm_entry_len);
                if (!vm_entry_data) {
