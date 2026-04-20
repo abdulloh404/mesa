@@ -1669,6 +1669,20 @@ enum brw_topology_id
    BRW_TOPOLOGY_ID_EU_THREAD_SIMD,
 };
 
+/**
+ * Some platforms have an "Early EOT" optimization that requires the final
+ * SEND with EOT to be issued from high registers (r112-r127).  This allows
+ * the the next thread's payload registers to be set up while the previous
+ * thread is finishing up.
+ *
+ * Xe3 drops this optimization to simplify things with VRT.
+ */
+static inline bool
+brw_has_early_eot(const struct intel_device_info *devinfo)
+{
+   return devinfo->ver < 30;
+}
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

@@ -629,7 +629,7 @@ brw_reg_alloc::setup_inst_interference(const brw_inst *inst)
     * We could just do "something high".  Instead, we just pick the highest
     * register that works.
     */
-   if (inst->eot && devinfo->ver < 30) {
+   if (inst->eot && brw_has_early_eot(devinfo)) {
       assert(inst->opcode == SHADER_OPCODE_SEND);
       const brw_reg srcs[2] = {
          inst->src[SEND_SRC_PAYLOAD1],
