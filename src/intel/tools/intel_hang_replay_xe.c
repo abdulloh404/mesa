@@ -317,6 +317,7 @@ process_xe_dmp_file(int file_fd, int drm_fd, const struct intel_device_info *dev
       lseek(file_fd, bo->file_offset, SEEK_SET);
 
       if (bo->hw_img) {
+         assert(hw_img == NULL);
          hw_img = malloc(bo->size);
          write_malloc_data(hw_img, file_fd, bo->size);
          hw_img_size = bo->size;
@@ -334,6 +335,7 @@ process_xe_dmp_file(int file_fd, int drm_fd, const struct intel_device_info *dev
                    (unsigned long long)bo->offset, (unsigned long long)bo->size, ret);
             syncobj_destroy(drm_fd, sync.handle);
             xe_vm_destroy(drm_fd, vm);
+            free(hw_img);
             return EXIT_FAILURE;
          }
          write_xe_bo_data(drm_fd, bo->gem_handle, file_fd, bo->size, bo->props.pat_index, devinfo);
@@ -357,6 +359,7 @@ process_xe_dmp_file(int file_fd, int drm_fd, const struct intel_device_info *dev
                    (unsigned long long)bo->offset, (unsigned long long)bo->size, ret);
             syncobj_destroy(drm_fd, sync.handle);
             xe_vm_destroy(drm_fd, vm);
+            free(hw_img);
             return EXIT_FAILURE;
          }
          write_xe_bo_data(drm_fd, bo->gem_handle, file_fd, bo->size, bo->props.pat_index, devinfo);
@@ -369,6 +372,7 @@ process_xe_dmp_file(int file_fd, int drm_fd, const struct intel_device_info *dev
                  (unsigned long long)bo->offset, ret);
          syncobj_destroy(drm_fd, sync.handle);
          xe_vm_destroy(drm_fd, vm);
+         free(hw_img);
          return EXIT_FAILURE;
       }
    }
@@ -377,7 +381,8 @@ process_xe_dmp_file(int file_fd, int drm_fd, const struct intel_device_info *dev
       exec_queue = xe_create_exec_queue_and_set_hw_image(drm_fd, vm, hw_img, hw_img_size);
       if (exec_queue == 0) {
          fprintf(stderr, "error: dump file didn't include a hw image context, exiting... %s\n", strerror(errno));
-            return EXIT_FAILURE;
+         free(hw_img);
+         return EXIT_FAILURE;
       }
    }
 
