@@ -1675,12 +1675,16 @@ enum brw_topology_id
  * the the next thread's payload registers to be set up while the previous
  * thread is finishing up.
  *
+ * On Xe2, xe.ko sets ROW_CHICKEN (0xE4F0) bit 1 (Early EOT Disable),
+ * which disables this optimization, as it interacts poorly with large
+ * GRF mode switching, and wasn't observed to be that helpful anyway.
+ *
  * Xe3 drops this optimization to simplify things with VRT.
  */
 static inline bool
 brw_has_early_eot(const struct intel_device_info *devinfo)
 {
-   return devinfo->ver < 30;
+   return devinfo->ver < 20;
 }
 
 #ifdef __cplusplus
