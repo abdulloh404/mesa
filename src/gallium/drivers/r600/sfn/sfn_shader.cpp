@@ -575,7 +575,8 @@ bool
 Shader::scan_uniforms(nir_variable *uniform)
 {
    if (glsl_contains_atomic(uniform->type)) {
-      int natomics = glsl_atomic_size(uniform->type) / 4; /* ATOMIC_COUNTER_SIZE */
+      const unsigned natomics =
+         glsl_atomic_size(uniform->type) / 4; /* ATOMIC_COUNTER_SIZE */
       m_nhwatomic += natomics;
 
       if (glsl_type_is_array(uniform->type))
@@ -586,17 +587,44 @@ Shader::scan_uniforms(nir_variable *uniform)
       r600_shader_atomic atom = {0};
 
       atom.resource_id = uniform->data.binding;
-      atom.hw_idx = m_next_hwatomic_loc;
+
+      const bool binding_free =
+         m_atomic_base_map.find(uniform->data.binding) == m_atomic_base_map.end();
+
+      if (natomics > 1 || !binding_free)
+         m_atomic_mapping_legacy_flag = true;
+
+      STATIC_ASSERT(EG_MAX_ATOMIC_BUFFERS < sizeof(m_atomic_binding_mask) * 8);
+
+      unsigned local_binding;
+
+      if (m_atomic_mapping_legacy_flag) {
+         if (m_atomic_mapping_legacy_base < EG_MAX_ATOMIC_BUFFERS) {
+            const unsigned cover = (1U << natomics) - 1U;
+            unsigned offset = ffs(~m_atomic_binding_mask) - 1;
+            if (unlikely((cover << offset) & m_atomic_binding_mask)) {
+               for (offset++; offset < EG_MAX_ATOMIC_BUFFERS; offset++)
+                  if (!((cover << offset) & m_atomic_binding_mask))
+                     break;
+            }
+            m_atomic_mapping_legacy_base = offset;
+            m_atomic_binding_mask |= cover << offset;
+         }
+         local_binding = m_atomic_mapping_legacy_base;
+         m_atomic_mapping_legacy_base += natomics;
+      } else {
+         local_binding = uniform->data.binding;
+         m_atomic_binding_mask |= 1U << uniform->data.binding;
+      }
+
+      atom.hw_idx = local_binding;
 
       atom.start = uniform->data.offset >> 2;
       atom.count = natomics;
+      m_atomic_file_count += natomics;
 
-      if (m_atomic_base_map.find(uniform->data.binding) == m_atomic_base_map.end())
-         m_atomic_base_map[uniform->data.binding] = m_next_hwatomic_loc;
-
-      m_next_hwatomic_loc += natomics;
-
-      m_atomic_file_count += atom.count;
+      if (binding_free)
+         m_atomic_base_map[uniform->data.binding] = local_binding;
 
       sfn_log << SfnLog::io << "HW_ATOMIC file count: " << m_atomic_file_count << "\n";
 

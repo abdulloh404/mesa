@@ -357,7 +357,9 @@ private:
    std::vector<r600_shader_atomic, Allocator<r600_shader_atomic>> m_atomics;
 
    uint32_t m_nhwatomic{0};
-   uint32_t m_next_hwatomic_loc{0};
+   bool m_atomic_mapping_legacy_flag{false};
+   uint32_t m_atomic_mapping_legacy_base{0};
+   uint32_t m_atomic_binding_mask{0};
    std::unordered_map<int, int,
                       std::hash<int>,  std::equal_to<int>,
                       Allocator<std::pair<const int, int>>> m_atomic_base_map;
