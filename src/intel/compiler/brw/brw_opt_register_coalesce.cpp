@@ -180,6 +180,9 @@ would_violate_eot_restriction(brw_shader &s,
                               const cfg_t *cfg,
                               unsigned dst_reg, unsigned src_reg)
 {
+   if (!brw_has_early_eot(s.devinfo))
+      return false;
+
    if (s.alloc.sizes[dst_reg] > s.alloc.sizes[src_reg]) {
       foreach_block_reverse(block, cfg) {
          bool done = false;

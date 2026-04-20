@@ -653,6 +653,9 @@ eot_send_has_constraint(brw_shader &s, brw_inst *inst, brw_reg val, int arg)
 {
    const struct intel_device_info *devinfo = s.devinfo;
 
+   if (!brw_has_early_eot(devinfo))
+      return false;
+
    /* Don't propagate things that are already pinned. */
    if (val.file != VGRF)
       return true;
