@@ -43,4 +43,6 @@ if install_fd_decode_tools
   endforeach
 endif
 
+devenv.set('RNN_PATH', meson.current_source_dir())
+
 subdir('adreno')
