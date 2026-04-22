@@ -6090,6 +6090,10 @@ tu_render_pass_state_merge(struct tu_render_pass_state *dst,
    if (!dst->gmem_disable_reason && src->gmem_disable_reason) {
       dst->gmem_disable_reason = src->gmem_disable_reason;
    }
+
+   /* These states always come from the last renderpass in a chain */
+   dst->lrz_store = src->lrz_store;
+   dst->lrz_valid_at_end = src->lrz_valid_at_end;
 }
 
 void
@@ -9530,6 +9534,8 @@ tu_CmdEndRenderPass2(VkCommandBuffer commandBuffer,
 
    tu_cs_end(&cmd_buffer->draw_cs);
    tu_cs_end(&cmd_buffer->draw_epilogue_cs);
+   cmd_buffer->state.rp.lrz_valid_at_end = cmd_buffer->state.lrz.valid;
+   cmd_buffer->state.rp.lrz_store = cmd_buffer->state.lrz.store;
    TU_CALLX(cmd_buffer->device, tu_cmd_render)(cmd_buffer, fdm_offsets);
 
    cmd_buffer->state.cache.pending_flush_bits |=
@@ -9578,6 +9584,9 @@ tu_CmdEndRendering2EXT(VkCommandBuffer commandBuffer,
    if (!cmd_buffer->state.suspending) {
       tu_cs_end(&cmd_buffer->draw_cs);
       tu_cs_end(&cmd_buffer->draw_epilogue_cs);
+
+      cmd_buffer->state.rp.lrz_valid_at_end = cmd_buffer->state.lrz.valid;
+      cmd_buffer->state.rp.lrz_store = cmd_buffer->state.lrz.store;
 
       if (cmd_buffer->state.suspend_resume == SR_IN_PRE_CHAIN) {
          tu_save_pre_chain(cmd_buffer);
