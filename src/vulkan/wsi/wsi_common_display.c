@@ -3402,6 +3402,37 @@ wsi_display_surface_create_swapchain(
 
    p_atomic_inc(&display_mode->connector->refcount);
 
+   /* If using modifiers, first check if the atomic commit for the selected modifier
+    * actually works. If it fails, try other modifiers from the list. */
+   if (image_params.num_modifier_lists) {
+      struct VkImageDrmFormatModifierListCreateInfoEXT *drm_mod_list =
+         vk_find_struct(&chain->base.image_info.create, IMAGE_DRM_FORMAT_MODIFIER_LIST_CREATE_INFO_EXT);
+
+      while (drm_mod_list && drm_mod_list->drmFormatModifierCount > 1) {
+         struct wsi_display_image image;
+
+         result = wsi_display_image_init(&chain->base, create_info, drm_format, &image);
+         if (result == VK_SUCCESS) {
+            ret = drm_atomic_commit(display_mode->connector, &image, true);
+            wsi_display_image_finish(&chain->base, &image);
+            if (ret != 0) {
+               uint64_t *modifiers = (uint64_t *)drm_mod_list->pDrmFormatModifiers;
+
+               wsi_display_debug("Atomic commit check for mod 0x%"PRIx64" failed: %s\n",
+                  modifiers[0], strerror(-ret));
+
+               /* Try again with next modifier. */
+               drm_mod_list->drmFormatModifierCount--;
+               for (uint32_t i = 0; i < drm_mod_list->drmFormatModifierCount; i++)
+                  modifiers[i] = modifiers[i + 1];
+
+               continue;
+            }
+         }
+         break;
+      }
+   }
+
    for (uint32_t image = 0; image < chain->base.image_count; image++) {
       result = wsi_display_image_init(&chain->base,
                                       create_info,
