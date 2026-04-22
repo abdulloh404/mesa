@@ -290,6 +290,8 @@ enum bi_index_type {
    BI_INDEX_FAU = 5
 };
 
+PRAGMA_DIAGNOSTIC_PUSH
+PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
 typedef struct {
    uint32_t value;
 
@@ -298,6 +300,7 @@ typedef struct {
     * applicable, neg plays the role of not */
    bool abs : 1;
    bool neg : 1;
+   bool bnot : 1;
 
    /* The last use of a value, should be purged from the register cache.
     * Set by liveness analysis. */
@@ -319,8 +322,10 @@ typedef struct {
    bool memory : 1;
 
    /* Must be zeroed so we can hash the whole 64-bits at a time */
-   unsigned padding : (32 - 16);
+   unsigned padding : (32 - 17);
 } bi_index;
+PRAGMA_DIAGNOSTIC_POP
+static_assert(sizeof(bi_index) == 8, "bi_index has no holes");
 
 static inline bi_index
 bi_get_index(unsigned value)
@@ -469,6 +474,7 @@ bi_replace_index(bi_index old, bi_index replacement)
 {
    replacement.abs = old.abs;
    replacement.neg = old.neg;
+   replacement.bnot = old.bnot;
    replacement.swizzle = old.swizzle;
    replacement.discard = false; /* needs liveness analysis to set */
    return replacement;
@@ -483,13 +489,17 @@ bi_replace_index(bi_index old, bi_index replacement)
 static inline bi_index
 bi_strip_index(bi_index index)
 {
-   index.abs = index.neg = false;
+   index.abs = index.neg = index.bnot = false;
    index.swizzle = BI_SWIZZLE_H01;
    return index;
 }
 
-/* For bitwise instructions */
-#define bi_not(x) bi_neg(x)
+static inline bi_index
+bi_not(bi_index idx)
+{
+   idx.bnot = !idx.bnot;
+   return idx;
+}
 
 static inline bi_index
 bi_imm_u8(uint8_t imm)
@@ -533,7 +543,8 @@ bi_is_ssa(bi_index idx)
 static inline bool
 bi_is_zero(const bi_index idx)
 {
-   return idx.type == BI_INDEX_CONSTANT && idx.value == 0;
+   return idx.type == BI_INDEX_CONSTANT && idx.value == 0 &&
+          !idx.neg && !idx.bnot;
 }
 
 /* Compares equivalence as references. Does not compare offsets, swizzles, or
@@ -543,7 +554,8 @@ bi_is_zero(const bi_index idx)
 static inline bool
 bi_is_equiv(bi_index left, bi_index right)
 {
-   return (left.type == right.type) && (left.value == right.value);
+   return (left.type == right.type) && (left.memory == right.memory) &&
+          (left.value == right.value);
 }
 
 /* A stronger equivalence relation that requires the indices access the
@@ -562,15 +574,20 @@ bi_is_word_equiv(bi_index left, bi_index right)
 static inline bool
 bi_is_value_equiv(bi_index left, bi_index right)
 {
-   if (left.type == BI_INDEX_CONSTANT && right.type == BI_INDEX_CONSTANT) {
-      return (bi_apply_swizzle(left.value, left.swizzle) ==
-              bi_apply_swizzle(right.value, right.swizzle)) &&
-             (left.abs == right.abs) && (left.neg == right.neg);
+   if (left.type != right.type)
+      return false;
+
+   if (left.type == BI_INDEX_CONSTANT) {
+      if (bi_apply_swizzle(left.value, left.swizzle) !=
+          bi_apply_swizzle(right.value, right.swizzle))
+         return false;
    } else {
-      return (left.value == right.value) && (left.abs == right.abs) &&
-             (left.neg == right.neg) && (left.swizzle == right.swizzle) &&
-             (left.offset == right.offset) && (left.type == right.type);
+      if (!bi_is_word_equiv(left, right))
+         return false;
    }
+
+   return (left.abs == right.abs) && (left.neg == right.neg) &&
+          (left.bnot == right.bnot);
 }
 
 #define BI_MAX_VEC   16
@@ -1412,6 +1429,7 @@ bi_temp_like(bi_context *ctx, bi_index idx)
     */
    idx.abs = false;
    idx.neg = false;
+   idx.bnot = false;
    idx.swizzle = BI_SWIZZLE_H01;
    idx.discard = false;
    return idx;
