@@ -1072,6 +1072,7 @@ enum pipe_ml_operation_type {
    PIPE_ML_OPERATION_TYPE_QUANTIZE,
    PIPE_ML_OPERATION_TYPE_MAXIMUM,
    PIPE_ML_OPERATION_TYPE_MINIMUM,
+   PIPE_ML_OPERATION_TYPE_CUSTOM,
 };
 
 enum pipe_ml_pooling_type {
@@ -1276,6 +1277,9 @@ struct pipe_ml_operation
       struct {
          float alpha;
       } leakyrelu;
+      struct {
+         char *name;
+      } custom;
    };
 };
 
