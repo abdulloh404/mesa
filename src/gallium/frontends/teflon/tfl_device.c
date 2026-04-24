@@ -408,6 +408,8 @@ fill_tensor(struct teflon_delegate *delegate, TfLiteContext *tf_context, struct 
          tensor->dims[out_dim] = 1;
    }
 
+   tensor->name = strdup(tf_tensor.name);
+
    if (tf_tensor.quantization.type == kTfLiteAffineQuantization) {
       const TfLiteAffineQuantization *quant = (const TfLiteAffineQuantization *)tf_tensor.quantization.params;
       tensor->scale = quant->scale->data[0];
