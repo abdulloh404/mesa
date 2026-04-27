@@ -553,6 +553,10 @@
    DRI_CONF_OPT_B(vk_zero_vram, def, \
                   "Initialize to zero all VRAM allocations")
 
+#define DRI_CONF_VK_HEAP_BUDGET_PERCENT(def) \
+   DRI_CONF_OPT_F(vk_heap_budget_percent, def, 0.01f, 1.0f, \
+                  "Percentage applied to the heap budget")
+
 /**
  * \brief Initialization configuration options
  */
