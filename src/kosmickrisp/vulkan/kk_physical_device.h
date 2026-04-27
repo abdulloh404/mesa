@@ -32,7 +32,6 @@ struct kk_memory_heap {
    uint64_t size;
    uint64_t used;
    VkMemoryHeapFlags flags;
-   uint64_t (*available)(struct kk_physical_device *pdev);
 };
 
 struct kk_device_info {
