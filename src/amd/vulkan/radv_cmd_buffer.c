@@ -16955,7 +16955,7 @@ radv_get_image_transition(const struct radv_device *device, const struct radv_im
          t.color.fce = true;
 
       /* FMASK_DECOMPRESS is only required for color images that don't support TC-compatible CMASK. */
-      if (radv_image_has_fmask(image) && !image->tc_compatible_cmask)
+      if (pdev->info.gfx_level < GFX13 && radv_image_has_fmask(image) && !image->tc_compatible_cmask)
          t.color.fmask_decompress = true;
    }
 
@@ -16971,8 +16971,8 @@ radv_get_image_transition(const struct radv_device *device, const struct radv_im
              * avoid being in a state where DCC is compressed and the main surface is uncompressed.
              */
             t.color.dcc_decompress = true;
-         } else {
-            /* FMASK_DECOMPRESS is always required before expanding FMASK. */
+         } else if (pdev->info.gfx_level < GFX13) {
+            /* FMASK_DECOMPRESS is always required before expanding FMASK on pre-GFX13. */
             t.color.fmask_decompress = true;
          }
       }
@@ -16980,6 +16980,9 @@ radv_get_image_transition(const struct radv_device *device, const struct radv_im
       if (dst_fmask_comp == RADV_FMASK_COMPRESSION_NONE)
          t.color.fmask_color_expand = true;
    }
+
+   /* On GFX13, no need to decompress FMASK but only need to expand it. */
+   assert(pdev->info.gfx_level < GFX13 || !t.color.fmask_decompress);
 
    return t;
 }

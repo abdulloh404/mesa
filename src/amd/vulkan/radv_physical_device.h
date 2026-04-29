@@ -100,7 +100,7 @@ struct radv_physical_device {
    /* Whether DCC should be enabled for MSAA textures. */
    bool dcc_msaa_allowed;
 
-   /* Whether to enable FMASK compression for MSAA textures (GFX6-GFX10.3) */
+   /* Whether to enable FMASK compression for MSAA textures (GFX6-GFX10.3, GFX13) */
    bool use_fmask;
 
    /* Whether to use space for 2 descriptors for sampled image descriptors, even when fmask is disabled. */
