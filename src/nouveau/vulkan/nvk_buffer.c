@@ -10,6 +10,8 @@
 #include "nvk_physical_device.h"
 #include "nvk_queue.h"
 #include "nvkmd/nvkmd.h"
+#include "vk_debug_utils.h"
+#include "nvk_instance.h"
 
 #define NVK_BUFFER_CREATE_CAPTURE_REPLAY_BITS \
    (VK_BUFFER_CREATE_DEVICE_ADDRESS_CAPTURE_REPLAY_BIT | \
@@ -149,6 +151,15 @@ nvk_CreateBuffer(VkDevice device,
       }
 
       buffer->vk.device_address = buffer->va->addr;
+      {
+         const struct nvk_instance *instance =
+         nvk_physical_device_instance(nvk_device_physical(dev));
+         vk_address_binding_report(&((struct nvk_instance *)instance)->vk,
+                                    &buffer->vk.base,
+                                    buffer->vk.device_address,
+                                    buffer->va->size_B,
+                                    VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
+      }
    }
 
    *pBuffer = nvk_buffer_to_handle(buffer);
@@ -166,7 +177,15 @@ nvk_DestroyBuffer(VkDevice device,
 
    if (!buffer)
       return;
-
+   if (buffer->vk.device_address != 0) {
+      const struct nvk_instance *instance =
+      nvk_physical_device_instance(nvk_device_physical(dev));
+      vk_address_binding_report(&((struct nvk_instance *)instance)->vk,
+                                 &buffer->vk.base,
+                                 buffer->vk.device_address,
+                                 buffer->va ? buffer->va->size_B : buffer->vk.size,
+                                 VK_DEVICE_ADDRESS_BINDING_TYPE_UNBIND_EXT);
+   }
    if (buffer->va != NULL)
       nvkmd_va_free(buffer->va);
 
@@ -269,6 +288,14 @@ nvk_bind_buffer_memory(struct nvk_device *dev,
    } else {
       assert(buffer->vk.device_address == 0);
       buffer->vk.device_address = mem->mem->va->addr + info->memoryOffset;
+
+      const struct nvk_instance *instance =
+      nvk_physical_device_instance(nvk_device_physical(dev));
+      vk_address_binding_report(&((struct nvk_instance *)instance)->vk,
+                                 &buffer->vk.base,
+                                 buffer->vk.device_address,
+                                 buffer->vk.size,
+                                 VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT);
    }
 
    return result;
