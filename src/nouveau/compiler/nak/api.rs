@@ -205,6 +205,7 @@ pub extern "C" fn nak_compiler_create(
     let nak = Box::new(nak_compiler {
         sm: dev.sm,
         warps_per_sm: dev.max_warps_per_mp,
+        blocks_per_sm: dev.max_blocks_per_mp,
         max_shared_mem: u32::from(
             dev.sm_smem_sizes_kB[usize::from(dev.sm_smem_size_count) - 1],
         ) * 1024,
@@ -241,7 +242,12 @@ pub extern "C" fn nak_max_warps_per_sm(
     nak: *const nak_compiler,
 ) -> u32 {
     let nak = unsafe { &*nak };
-    let sm = ShaderModelInfo::new(nak.sm, nak.warps_per_sm, shared_mem_per_sm);
+    let sm = ShaderModelInfo::new(
+        nak.sm,
+        nak.warps_per_sm,
+        nak.blocks_per_sm,
+        shared_mem_per_sm,
+    );
     max_warps_per_sm(&sm, num_gprs, shared_mem_per_sm, workgroup_size)
 }
 
@@ -520,7 +526,12 @@ fn nak_compile_shader_internal(
         Some(unsafe { &*fs_key })
     };
 
-    let sm = ShaderModelInfo::new(nak.sm, nak.warps_per_sm, nak.max_shared_mem);
+    let sm = ShaderModelInfo::new(
+        nak.sm,
+        nak.warps_per_sm,
+        nak.blocks_per_sm,
+        nak.max_shared_mem,
+    );
     let mut s = nak_shader_from_nir(nak, nir, &sm, has_task_shader);
 
     if DEBUG.print() {
