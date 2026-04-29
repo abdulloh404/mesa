@@ -774,86 +774,6 @@ nvk_cmd_flush_gfx_root_desc(struct nvk_cmd_buffer *cmd,
 }
 
 void
-nvk_cmd_buffer_begin_graphics(struct nvk_cmd_buffer *cmd,
-                              const VkCommandBufferBeginInfo *pBeginInfo)
-{
-   const struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
-   if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
-      struct nv_push *p = nvk_cmd_buffer_push(cmd, 9);
-      P_MTHD(p, NV9097, INVALIDATE_SAMPLER_CACHE_NO_WFI);
-      P_NV9097_INVALIDATE_SAMPLER_CACHE_NO_WFI(p, {
-         .lines = LINES_ALL,
-      });
-      P_NV9097_INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI(p, {
-         .lines = LINES_ALL,
-      });
-
-      P_IMMD(p, NVA097, INVALIDATE_SHADER_CACHES_NO_WFI, {
-         .constant = CONSTANT_TRUE,
-      });
-      if (dev->vk.enabled_extensions.EXT_discard_rectangles) {
-         P_IMMD(p, NV9097,
-                SET_MME_SHADOW_SCRATCH(NVK_MME_SCRATCH_WINDOW_CLIP_ENABLED),
-                0);
-         P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_UPDATE_WINDOW_CLIP));
-         P_INLINE_DATA(p, 1);
-      }
-   }
-
-   cmd->state.gfx.descriptors.flush_root = nvk_cmd_flush_gfx_root_desc;
-
-   if (cmd->vk.level != VK_COMMAND_BUFFER_LEVEL_PRIMARY &&
-       (pBeginInfo->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT)) {
-      char gcbiar_data[VK_GCBIARR_DATA_SIZE(NVK_MAX_RTS)];
-      const VkRenderingInfo *resume_info =
-         vk_get_command_buffer_inheritance_as_rendering_resume(cmd->vk.level,
-                                                               pBeginInfo,
-                                                               gcbiar_data);
-      if (resume_info) {
-         nvk_CmdBeginRendering(nvk_cmd_buffer_to_handle(cmd), resume_info);
-      } else {
-         const VkCommandBufferInheritanceRenderingInfo *inheritance_info =
-            vk_get_command_buffer_inheritance_rendering_info(cmd->vk.level,
-                                                             pBeginInfo);
-         assert(inheritance_info);
-
-         struct nvk_rendering_state *render = &cmd->state.gfx.render;
-         render->flags = inheritance_info->flags;
-         render->area = (VkRect2D) { };
-         render->layer_count = 0;
-         render->view_mask = inheritance_info->viewMask;
-         render->samples = inheritance_info->rasterizationSamples;
-
-         render->color_att_count = inheritance_info->colorAttachmentCount;
-         for (uint32_t i = 0; i < render->color_att_count; i++) {
-            render->color_att[i].vk_format =
-               inheritance_info->pColorAttachmentFormats[i];
-         }
-         render->depth_att.vk_format =
-            inheritance_info->depthAttachmentFormat;
-         render->stencil_att.vk_format =
-            inheritance_info->stencilAttachmentFormat;
-
-         const VkRenderingAttachmentLocationInfoKHR att_loc_info_default = {
-            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_LOCATION_INFO_KHR,
-            .colorAttachmentCount = inheritance_info->colorAttachmentCount,
-         };
-         const VkRenderingAttachmentLocationInfoKHR *att_loc_info =
-            vk_get_command_buffer_rendering_attachment_location_info(
-               cmd->vk.level, pBeginInfo);
-         if (att_loc_info == NULL)
-            att_loc_info = &att_loc_info_default;
-
-         vk_cmd_set_rendering_attachment_locations(&cmd->vk, att_loc_info);
-
-         nvk_cmd_buffer_dirty_render_pass(cmd);
-      }
-   }
-
-   cmd->state.gfx.shaders_dirty = ~0;
-}
-
-void
 nvk_cmd_invalidate_graphics_state(struct nvk_cmd_buffer *cmd)
 {
    vk_dynamic_graphics_state_dirty_all(&cmd->vk.dynamic_graphics_state);
@@ -1153,11 +1073,10 @@ nvk_vk_format_to_zcull_format(VkFormat format) {
    }
 }
 
-VKAPI_ATTR void VKAPI_CALL
-nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
-                      const VkRenderingInfo *pRenderingInfo)
+static void
+nvk_cmd_begin_rendering(struct nvk_cmd_buffer *cmd,
+                        const VkRenderingInfo *pRenderingInfo)
 {
-   VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
    struct nvk_rendering_state *render = &cmd->state.gfx.render;
@@ -1766,6 +1685,95 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
    }
 
    /* TODO: Attachment clears */
+}
+
+void
+nvk_cmd_buffer_begin_graphics(struct nvk_cmd_buffer *cmd,
+                              const VkCommandBufferBeginInfo *pBeginInfo)
+{
+   const struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+   if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 9);
+      P_MTHD(p, NV9097, INVALIDATE_SAMPLER_CACHE_NO_WFI);
+      P_NV9097_INVALIDATE_SAMPLER_CACHE_NO_WFI(p, {
+         .lines = LINES_ALL,
+      });
+      P_NV9097_INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI(p, {
+         .lines = LINES_ALL,
+      });
+
+      P_IMMD(p, NVA097, INVALIDATE_SHADER_CACHES_NO_WFI, {
+         .constant = CONSTANT_TRUE,
+      });
+      if (dev->vk.enabled_extensions.EXT_discard_rectangles) {
+         P_IMMD(p, NV9097,
+                SET_MME_SHADOW_SCRATCH(NVK_MME_SCRATCH_WINDOW_CLIP_ENABLED),
+                0);
+         P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_UPDATE_WINDOW_CLIP));
+         P_INLINE_DATA(p, 1);
+      }
+   }
+
+   cmd->state.gfx.descriptors.flush_root = nvk_cmd_flush_gfx_root_desc;
+
+   if (cmd->vk.level != VK_COMMAND_BUFFER_LEVEL_PRIMARY &&
+       (pBeginInfo->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT)) {
+      char gcbiar_data[VK_GCBIARR_DATA_SIZE(NVK_MAX_RTS)];
+      const VkRenderingInfo *resume_info =
+         vk_get_command_buffer_inheritance_as_rendering_resume(cmd->vk.level,
+                                                               pBeginInfo,
+                                                               gcbiar_data);
+      if (resume_info) {
+         nvk_cmd_begin_rendering(cmd, resume_info);
+      } else {
+         const VkCommandBufferInheritanceRenderingInfo *inheritance_info =
+            vk_get_command_buffer_inheritance_rendering_info(cmd->vk.level,
+                                                             pBeginInfo);
+         assert(inheritance_info);
+
+         struct nvk_rendering_state *render = &cmd->state.gfx.render;
+         render->flags = inheritance_info->flags;
+         render->area = (VkRect2D) { };
+         render->layer_count = 0;
+         render->view_mask = inheritance_info->viewMask;
+         render->samples = inheritance_info->rasterizationSamples;
+
+         render->color_att_count = inheritance_info->colorAttachmentCount;
+         for (uint32_t i = 0; i < render->color_att_count; i++) {
+            render->color_att[i].vk_format =
+               inheritance_info->pColorAttachmentFormats[i];
+         }
+         render->depth_att.vk_format =
+            inheritance_info->depthAttachmentFormat;
+         render->stencil_att.vk_format =
+            inheritance_info->stencilAttachmentFormat;
+
+         const VkRenderingAttachmentLocationInfoKHR att_loc_info_default = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_LOCATION_INFO_KHR,
+            .colorAttachmentCount = inheritance_info->colorAttachmentCount,
+         };
+         const VkRenderingAttachmentLocationInfoKHR *att_loc_info =
+            vk_get_command_buffer_rendering_attachment_location_info(
+               cmd->vk.level, pBeginInfo);
+         if (att_loc_info == NULL)
+            att_loc_info = &att_loc_info_default;
+
+         vk_cmd_set_rendering_attachment_locations(&cmd->vk, att_loc_info);
+
+         nvk_cmd_buffer_dirty_render_pass(cmd);
+      }
+   }
+
+   cmd->state.gfx.shaders_dirty = ~0;
+}
+
+VKAPI_ATTR void VKAPI_CALL
+nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
+                      const VkRenderingInfo *pRenderingInfo)
+{
+   VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+
+   nvk_cmd_begin_rendering(cmd, pRenderingInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
