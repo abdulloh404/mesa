@@ -181,59 +181,97 @@ nvk_mem_stream_alloc(struct nvk_device *dev,
 }
 
 VkResult
-nvk_mem_stream_flush(struct nvk_device *dev,
-                     struct nvk_mem_stream *stream,
-                     struct nvkmd_ctx *ctx,
-                     uint64_t *time_point_out)
+nvk_mem_stream_flush_signal(struct nvk_device *dev,
+                            struct nvk_mem_stream *stream,
+                            struct nvkmd_ctx *ctx,
+                            uint32_t app_signal_count,
+                            const struct vk_sync_signal *app_signals,
+                            uint32_t extra_signal_count,
+                            const struct vk_sync_signal *extra_signals,
+                            uint64_t *time_point_out)
 {
-   if (!stream->needs_flush) {
+   const uint32_t total_signal_count =
+      app_signal_count + extra_signal_count + (stream->needs_flush ? 1 : 0);
+
+   if (total_signal_count == 0) {
       if (time_point_out != NULL)
          *time_point_out = stream->next_time_point - 1;
       return VK_SUCCESS;
    }
 
-   if (stream->next_time_point == UINT64_MAX)
-      abort();
+   if (stream->needs_flush) {
+      if (stream->next_time_point == UINT64_MAX)
+         abort();
 
-   /* Flush any chunks with idle_time_point == next_time_point, including
-    * those on the recycle list.  We can assume that anything with
-    * idle_time_point < next_time_point is already flushed by a previous call
-    * to nvk_mem_stream_flush().
-    */
-   if (stream->chunk != NULL) {
-      struct nvk_mem_stream_chunk *chunk = stream->chunk;
-      assert(chunk->idle_time_point <= stream->next_time_point);
-      if (chunk->idle_time_point == stream->next_time_point) {
-         nvkmd_mem_sync_map_to_gpu(stream->chunk->mem, 0,
-                                   NVK_MEM_STREAM_MAX_ALLOC_SIZE);
+      /* Flush any chunks with idle_time_point == next_time_point, including
+       * those on the recycle list.  We can assume that anything with
+       * idle_time_point < next_time_point is already flushed by a previous call
+       * to nvk_mem_stream_flush().
+       */
+      if (stream->chunk != NULL) {
+         struct nvk_mem_stream_chunk *chunk = stream->chunk;
+         assert(chunk->idle_time_point <= stream->next_time_point);
+         if (chunk->idle_time_point == stream->next_time_point) {
+            nvkmd_mem_sync_map_to_gpu(stream->chunk->mem, 0,
+                                      NVK_MEM_STREAM_MAX_ALLOC_SIZE);
+         }
+      }
+
+      list_for_each_entry_rev(struct nvk_mem_stream_chunk, chunk,
+                              &stream->recycle, link) {
+         assert(chunk->idle_time_point <= stream->next_time_point);
+         if (chunk->idle_time_point < stream->next_time_point)
+            break;
+
+         nvkmd_mem_sync_map_to_gpu(chunk->mem, 0, NVK_MEM_STREAM_MAX_ALLOC_SIZE);
       }
    }
 
-   list_for_each_entry_rev(struct nvk_mem_stream_chunk, chunk,
-                           &stream->recycle, link) {
-      assert(chunk->idle_time_point <= stream->next_time_point);
-      if (chunk->idle_time_point < stream->next_time_point)
-         break;
-
-      nvkmd_mem_sync_map_to_gpu(chunk->mem, 0, NVK_MEM_STREAM_MAX_ALLOC_SIZE);
+   STACK_ARRAY(struct vk_sync_signal, signals, total_signal_count);
+   uint32_t n = 0;
+   if (app_signal_count > 0) {
+      memcpy(&signals[n], app_signals, app_signal_count * sizeof(*signals));
+      n += app_signal_count;
    }
+   if (extra_signal_count > 0) {
+      memcpy(&signals[n], extra_signals, extra_signal_count * sizeof(*signals));
+      n += extra_signal_count;
+   }
+   if (stream->needs_flush) {
+      signals[n++] = (struct vk_sync_signal) {
+         .sync = stream->sync,
+         .stage_mask = ~0,
+         .signal_value = stream->next_time_point,
+      };
+   }
+   assert(n == total_signal_count);
 
-   const struct vk_sync_signal signal = {
-      .sync = stream->sync,
-      .stage_mask = ~0,
-      .signal_value = stream->next_time_point,
-   };
-   VkResult result = nvkmd_ctx_signal(ctx, &dev->vk.base, 1, &signal);
+   VkResult result = nvkmd_ctx_signal(ctx, &dev->vk.base, n, signals);
+   STACK_ARRAY_FINISH(signals);
    if (result != VK_SUCCESS)
       return result;
 
-   if (time_point_out != NULL)
-      *time_point_out = stream->next_time_point;
+   if (stream->needs_flush) {
+      if (time_point_out != NULL)
+         *time_point_out = stream->next_time_point;
 
-   stream->needs_flush = false;
-   stream->next_time_point++;
+      stream->needs_flush = false;
+      stream->next_time_point++;
+   } else if (time_point_out != NULL) {
+      *time_point_out = stream->next_time_point - 1;
+   }
 
    return VK_SUCCESS;
+}
+
+VkResult
+nvk_mem_stream_flush(struct nvk_device *dev,
+                     struct nvk_mem_stream *stream,
+                     struct nvkmd_ctx *ctx,
+                     uint64_t *time_point_out)
+{
+   return nvk_mem_stream_flush_signal(dev, stream, ctx, 0, NULL, 0, NULL,
+                                      time_point_out);
 }
 
 VkResult

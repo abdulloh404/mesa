@@ -14,6 +14,7 @@ struct nvk_mem_stream_chunk;
 struct nvkmd_ctx;
 struct vk_sync;
 struct vk_sync_wait;
+struct vk_sync_signal;
 
 #define NVK_MEM_STREAM_MAX_ALLOC_SIZE (64*1024)
 
@@ -60,6 +61,20 @@ VkResult nvk_mem_stream_flush(struct nvk_device *dev,
                               struct nvk_mem_stream *stream,
                               struct nvkmd_ctx *ctx,
                               uint64_t *time_point_out);
+
+/* Same as nvk_mem_stream_flush() but lets the caller piggy-back an external
+ * signal onto the app's signal in the same nvkmd_ctx_signal() call. The helper
+ * concatenates them with its own time_point signal if the stream needs
+ * flushing, and submits a single combined signal list.
+ */
+VkResult nvk_mem_stream_flush_signal(struct nvk_device *dev,
+                                     struct nvk_mem_stream *stream,
+                                     struct nvkmd_ctx *ctx,
+                                     uint32_t app_signal_count,
+                                     const struct vk_sync_signal *app_signals,
+                                     uint32_t extra_signal_count,
+                                     const struct vk_sync_signal *extra_signals,
+                                     uint64_t *time_point_out);
 
 /* An alloc, memcpy(), push, and flush, all wrapped up into one */
 VkResult nvk_mem_stream_push(struct nvk_device *dev,
