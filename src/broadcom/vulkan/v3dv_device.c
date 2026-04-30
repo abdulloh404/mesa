@@ -594,6 +594,10 @@ static const driOptionDescription v3dv_dri_options[] = {
 
    DRI_CONF_SECTION_MISCELLANEOUS
       DRI_CONF_HEAP_MEMORY_PERCENT(OS_GPU_HEAP_SIZE_HEURISTIC)
+      /* Let's not incite the app to starve the system: report at most 90% of
+       * available system memory.
+       */
+      DRI_CONF_VK_HEAP_BUDGET_PERCENT(0.9f)
    DRI_CONF_SECTION_END
 };
 
@@ -608,6 +612,8 @@ v3dv_init_dri_options(struct v3dv_instance *instance)
 
    instance->heap_memory_percent =
             driQueryOptionf(&instance->dri_options, "heap_memory_percent");
+   instance->heap_budget_percent =
+            driQueryOptionf(&instance->dri_options, "vk_heap_budget_percent");
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL
@@ -784,11 +790,7 @@ compute_memory_budget(struct v3dv_physical_device *device)
 
    uint64_t heap_size = device->memory.memoryHeaps[0].size;
    uint64_t heap_used = p_atomic_read(&device->heap_used);
-
-   /* Let's not incite the app to starve the system: report at most 90% of
-    * available system memory.
-    */
-   const float percentage = 0.9f;
+   const float percentage = instance->heap_budget_percent;
 
 #if !USE_V3D_SIMULATOR
    return vk_physical_device_heap_budget_from_system(

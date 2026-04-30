@@ -159,6 +159,7 @@ struct v3dv_instance {
    struct driOptionCache available_dri_options;
 
    float heap_memory_percent;
+   float heap_budget_percent;
 
    bool pipeline_cache_enabled;
    bool default_pipeline_cache_enabled;
