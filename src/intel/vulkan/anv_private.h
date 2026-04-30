@@ -1496,6 +1496,15 @@ enum anv_timestamp_capture_type {
     ANV_TIMESTAMP_REPEAT_LAST,
 };
 
+enum anv_tgm_store_policy {
+   ANV_TGM_STORE_POLICY_DO_NOTHING,
+   ANV_TGM_STORE_POLICY_POST_SHADER_FLUSH_ALL,
+   ANV_TGM_STORE_POLICY_POST_SHADER_FLUSH_COMPUTE,
+   ANV_TGM_STORE_POLICY_POST_SHADER_FLUSH_GRAPHICS,
+   ANV_TGM_STORE_POLICY_STORE_L1UC,
+   ANV_TGM_STORE_POLICY_STORAGE_WT,
+};
+
 struct anv_physical_device {
     struct vk_physical_device                   vk;
 
@@ -1559,6 +1568,8 @@ struct anv_physical_device {
     bool                                        brw_disable_subgroup_size_control;
 
     bool                                        always_flush_cache;
+
+    enum anv_tgm_store_policy                   tgm_store_policy;
 
     /** True if application memory is allocated with extra AUX memory
      *

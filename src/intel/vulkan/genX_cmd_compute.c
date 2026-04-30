@@ -459,9 +459,11 @@ fill_inline_params(uint32_t *compute_walker_inline_data,
 static inline void
 cmd_buffer_post_dispatch_wa(struct anv_cmd_buffer *cmd_buffer)
 {
-   genX(cmd_buffer_post_dispatch_wa)(cmd_buffer);
-
+   struct anv_device *device = cmd_buffer->device;
    struct anv_cmd_compute_state *comp_state = &cmd_buffer->state.compute;
+   const struct brw_cs_prog_data *prog_data = get_cs_prog_data(comp_state);
+
+   genX(cmd_buffer_post_dispatch_wa)(cmd_buffer);
 
    /* Workaround WaW hazards in applications that clear a buffer and start
     * writing to it immediately without a barrier between the clear & write
@@ -483,6 +485,18 @@ cmd_buffer_post_dispatch_wa(struct anv_cmd_buffer *cmd_buffer)
                                 ANV_PIPE_UNTYPED_DATAPORT_CACHE_FLUSH_BIT |
                                 ANV_PIPE_HDC_PIPELINE_FLUSH_BIT,
                                 "clear shader untyped L1 flush app wa");
+   }
+
+   if (prog_data->base.uses_tgm_stores &&
+       (device->physical->tgm_store_policy ==
+        ANV_TGM_STORE_POLICY_POST_SHADER_FLUSH_ALL ||
+        device->physical->tgm_store_policy ==
+        ANV_TGM_STORE_POLICY_POST_SHADER_FLUSH_COMPUTE)) {
+      anv_add_pending_pipe_bits(cmd_buffer,
+                                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                                ANV_PIPE_HDC_PIPELINE_FLUSH_BIT,
+                                "TGM store flushes (compute)");
    }
 }
 

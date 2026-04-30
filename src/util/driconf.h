@@ -968,6 +968,10 @@
    DRI_CONF_OPT_B(anv_brw_disable_subgroup_size_control, def, \
                   "Disable EXT_subgroup_size_control support when using brw compiler.")
 
+#define DRI_CONF_ANV_XE2_TGM_STORE_POLICY(def) \
+   DRI_CONF_OPT_S(anv_xe2_tgm_store_policy, nothing, \
+         "TGM store policy for Xe2 and Xe3")
+
 /**
  * \brief HASVK specific configuration options
  */
