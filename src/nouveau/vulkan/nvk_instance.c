@@ -119,6 +119,8 @@ static const driOptionDescription nvk_dri_options[] = {
 
    DRI_CONF_SECTION_MISCELLANEOUS
       DRI_CONF_HEAP_MEMORY_PERCENT(NVK_HEAP_MEMORY_PERCENT)
+      /* Set the budget at 90% to avoid thrashing */
+      DRI_CONF_VK_HEAP_BUDGET_PERCENT(0.9f)
    DRI_CONF_SECTION_END
 };
 
@@ -137,6 +139,9 @@ nvk_init_dri_options(struct nvk_instance *instance)
       driQueryOptionf(&instance->dri_options, "heap_memory_percent");
    if (instance->heap_memory_percent == OS_GPU_HEAP_SIZE_HEURISTIC)
       instance->heap_memory_percent = NVK_HEAP_MEMORY_PERCENT;
+
+   instance->heap_budget_percent =
+      driQueryOptionf(&instance->dri_options, "vk_heap_budget_percent");
 
    if (driQueryOptionb(&instance->dri_options, "vk_zero_vram"))
       instance->debug_flags |= NVK_DEBUG_ZERO_MEMORY;

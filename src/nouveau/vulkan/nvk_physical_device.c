@@ -1687,8 +1687,7 @@ nvk_GetPhysicalDeviceMemoryProperties2(
              */
             p->heapUsage[i] = used;
 
-            /* Set the budget at 90% to avoid thrashing */
-            float percent = 0.9f;
+            float percent = instance->heap_budget_percent;
 
             uint64_t available = heap->size;
             if (heap->available) {
