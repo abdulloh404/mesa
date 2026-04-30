@@ -1775,6 +1775,7 @@ struct anv_instance {
     bool                                        emulate_read_without_format;
     bool                                        promote_cbv_to_push_buffers;
     bool                                        enable_fully_covered;
+    float                                       heap_budget_percent;
 
     /**
      * Workarounds for game bugs.
