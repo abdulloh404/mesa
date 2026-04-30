@@ -1852,6 +1852,11 @@ static const driOptionDescription tu_dri_options[] = {
 
    DRI_CONF_SECTION_MISCELLANEOUS
       DRI_CONF_HEAP_MEMORY_PERCENT(OS_GPU_HEAP_SIZE_HEURISTIC)
+      /*
+       * Let's not incite the app to starve the system: report at most 90% of
+       * available system memory.
+       */
+      DRI_CONF_VK_HEAP_BUDGET_PERCENT(0.9f)
       DRI_CONF_DISABLE_CONSERVATIVE_LRZ(false)
       DRI_CONF_TU_DONT_RESERVE_DESCRIPTOR_SET(false)
       DRI_CONF_TU_ALLOW_OOB_INDIRECT_UBO_LOADS(false)
@@ -1881,6 +1886,8 @@ tu_init_dri_options(struct tu_instance *instance)
 
    instance->heap_memory_percent =
          driQueryOptionf(&instance->dri_options, "heap_memory_percent");
+   instance->heap_budget_percent =
+         driQueryOptionf(&instance->dri_options, "vk_heap_budget_percent");
    instance->conservative_lrz =
          !driQueryOptionb(&instance->dri_options, "disable_conservative_lrz");
    instance->reserve_descriptor_set =
@@ -2086,12 +2093,7 @@ tu_get_budget_memory(struct tu_physical_device *physical_device)
 
    uint64_t heap_size = physical_device->heap.size;
    uint64_t heap_used = p_atomic_read(&physical_device->heap.used);
-
-   /*
-    * Let's not incite the app to starve the system: report at most 90% of
-    * available system memory.
-    */
-   const float percent = 0.9f;
+   const float percent = instance->heap_budget_percent;
 
    return vk_physical_device_heap_budget_from_system(&physical_device->vk,
                                                      percent, heap_size,
