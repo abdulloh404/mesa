@@ -625,9 +625,10 @@ panvk_GetPhysicalDeviceMemoryProperties2(
           */
          p->heapUsage[0] = used;
 
-         /* Set the budget at 90% of available to avoid thrashing */
+         const float percentage = instance->heap_budget_percent;
+
          p->heapBudget[0] = vk_physical_device_heap_budget_from_system(
-            &physical_device->vk, 0.9f, heap_size, used);
+            &physical_device->vk, percentage, heap_size, used);
 
          /* From the Vulkan 1.3.278 spec:
           *

@@ -205,6 +205,8 @@ static const driOptionDescription panvk_dri_options[] = {
 
    DRI_CONF_SECTION_MISCELLANEOUS
       DRI_CONF_HEAP_MEMORY_PERCENT(OS_GPU_HEAP_SIZE_HEURISTIC)
+      /* Set the budget at 90% of available to avoid thrashing */
+      DRI_CONF_VK_HEAP_BUDGET_PERCENT(0.9f)
       DRI_CONF_PAN_COMPUTE_CORE_MASK(~0ull)
       DRI_CONF_PAN_FRAGMENT_CORE_MASK(~0ull)
       DRI_CONF_PAN_ENABLE_VERTEX_PIPELINE_STORES_ATOMICS(false)
@@ -224,6 +226,8 @@ panvk_init_dri_options(struct panvk_instance *instance)
       driQueryOptioni(&instance->dri_options, "force_vk_vendor");
    instance->heap_memory_percent =
       driQueryOptionf(&instance->dri_options, "heap_memory_percent");
+   instance->heap_budget_percent =
+      driQueryOptionf(&instance->dri_options, "vk_heap_budget_percent");
 
    instance->enable_vertex_pipeline_stores_atomics = driQueryOptionb(
       &instance->dri_options, "pan_enable_vertex_pipeline_stores_atomics");
