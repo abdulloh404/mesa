@@ -65,11 +65,13 @@ nvk_queue_engines_from_queue_flags(VkQueueFlags queue_flags)
    enum nvkmd_engines engines = 0;
    if (queue_flags & VK_QUEUE_GRAPHICS_BIT) {
       engines |= NVKMD_ENGINE_3D;
+      engines |= NVKMD_ENGINE_M2MF;
       /* We rely on compute shaders for queries */
       engines |= NVKMD_ENGINE_COMPUTE;
    }
    if (queue_flags & VK_QUEUE_COMPUTE_BIT) {
       engines |= NVKMD_ENGINE_COMPUTE;
+      engines |= NVKMD_ENGINE_M2MF;
       /* We currently rely on 3D engine MMEs for indirect dispatch */
       engines |= NVKMD_ENGINE_3D;
    }

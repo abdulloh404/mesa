@@ -263,6 +263,7 @@ struct nvk_cmd_buffer {
    struct util_dynarray pushes;
 
    uint8_t prev_subc;
+   bool always_rendering;
 };
 
 VK_DEFINE_HANDLE_CASTS(nvk_cmd_buffer, vk.base, VkCommandBuffer,
@@ -377,6 +378,8 @@ nvk_cmd_buffer_last_subchannel(const struct nvk_cmd_buffer *cmd)
    }
 }
 
+uint8_t nvk_cmd_buffer_subchannel_mask(struct nvk_cmd_buffer *cmd);
+
 VkResult nvk_cmd_buffer_alloc_mem(struct nvk_cmd_buffer *cmd,
                                   bool force_gart,
                                   struct nvk_cmd_mem **mem_out);
@@ -388,6 +391,18 @@ VkResult nvk_cmd_buffer_upload_alloc(struct nvk_cmd_buffer *cmd,
 VkResult nvk_cmd_buffer_upload_data(struct nvk_cmd_buffer *cmd,
                                     const void *data, uint32_t size,
                                     uint32_t alignment, uint64_t *addr);
+
+void nvk_cmd_buffer_fill_memory(struct nvk_cmd_buffer *cmd, uint64_t gpu_addr,
+                                uint32_t value, uint64_t size,
+                                bool flush_enable);
+
+void nvk_cmd_buffer_copy_memory(struct nvk_cmd_buffer *cmd, uint64_t dst_addr,
+                                uint64_t src_addr, uint64_t size,
+                                bool flush_enable);
+
+void nvk_cmd_buffer_upload_inline_memory(struct nvk_cmd_buffer *cmd,
+                                         uint64_t gpu_addr, const char *data,
+                                         uint64_t size, bool flush_enable);
 
 VkResult nvk_cmd_buffer_alloc_qmd(struct nvk_cmd_buffer *cmd,
                                   uint32_t size, uint32_t alignment,
@@ -429,6 +444,19 @@ VkResult nvk_cmd_flush_cs_qmd(struct nvk_cmd_buffer *cmd,
 void nvk_cmd_flush_gfx_dynamic_state(struct nvk_cmd_buffer *cmd);
 void nvk_cmd_flush_gfx_shaders(struct nvk_cmd_buffer *cmd);
 void nvk_cmd_flush_gfx_cbufs(struct nvk_cmd_buffer *cmd);
+
+struct nvk_render_enable_override_section_state {
+   bool was_changed;
+   uint8_t subc;
+};
+
+void nvk_cmd_enter_render_enable_override_section(
+   struct nvk_cmd_buffer *cmd,
+   uint8_t preferred_subc_mask,
+   struct nvk_render_enable_override_section_state *state);
+void nvk_cmd_leave_render_enable_override_section(
+   struct nvk_cmd_buffer *cmd,
+   const struct nvk_render_enable_override_section_state *state);
 
 void nvk_cmd_dispatch_shader(struct nvk_cmd_buffer *cmd,
                              struct nvk_shader *shader,

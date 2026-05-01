@@ -13,6 +13,7 @@
 #include "nvk_image_view.h"
 #include "nvk_physical_device.h"
 
+#include "nvk_transfer.h"
 #include "vk_format.h"
 
 #include "nvtypes.h"
@@ -369,6 +370,29 @@ nouveau_copy_rect(struct nvk_cmd_buffer *cmd,
    }
 }
 
+void
+nvk_cmd_buffer_copy_memory(struct nvk_cmd_buffer *cmd, uint64_t dst_addr,
+                           uint64_t src_addr, uint64_t size, bool flush_enable)
+{
+   /* In case the copy size outrun our command buffer, adjust the transfer size. */
+   size_t max_transfer_size = size;
+   while (nvk_transfer_copy_memory_dw_count(max_transfer_size) >
+          NVK_CMD_BUFFER_MAX_PUSH)
+      max_transfer_size /= 2;
+
+   while (size > 0) {
+      const uint32_t data_size = MIN2(size, max_transfer_size);
+      struct nv_push *p =
+         nvk_cmd_buffer_push(cmd, nvk_transfer_copy_memory_dw_count(data_size));
+
+      size -= max_transfer_size;
+      nvk_transfer_copy_memory(p, dst_addr, src_addr, data_size,
+                               flush_enable && size == 0);
+      src_addr += max_transfer_size;
+      dst_addr += max_transfer_size;
+   }
+}
+
 VKAPI_ATTR void VKAPI_CALL
 nvk_CmdCopyBuffer2(VkCommandBuffer commandBuffer,
                    const VkCopyBufferInfo2 *pCopyBufferInfo)
@@ -384,33 +408,7 @@ nvk_CmdCopyBuffer2(VkCommandBuffer commandBuffer,
       uint64_t dst_addr = vk_buffer_address(&dst->vk, region->dstOffset);
       uint64_t size = region->size;
 
-      while (size) {
-         struct nv_push *p = nvk_cmd_buffer_push(cmd, 10);
-
-         P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
-         P_NV90B5_OFFSET_IN_UPPER(p, src_addr >> 32);
-         P_NV90B5_OFFSET_IN_LOWER(p, src_addr & 0xffffffff);
-         P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
-         P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
-
-         unsigned bytes = MIN2(size, 1 << 17);
-
-         P_MTHD(p, NV90B5, LINE_LENGTH_IN);
-         P_NV90B5_LINE_LENGTH_IN(p, bytes);
-         P_NV90B5_LINE_COUNT(p, 1);
-
-         P_IMMD(p, NV90B5, LAUNCH_DMA, {
-                .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
-                .multi_line_enable = MULTI_LINE_ENABLE_TRUE,
-                .flush_enable = FLUSH_ENABLE_TRUE,
-                .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
-                .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
-         });
-
-         src_addr += bytes;
-         dst_addr += bytes;
-         size -= bytes;
-      }
+      nvk_cmd_buffer_copy_memory(cmd, dst_addr, src_addr, size, true);
    }
 }
 
@@ -893,6 +891,32 @@ nvk_CmdCopyImage2(VkCommandBuffer commandBuffer,
    }
 }
 
+void
+nvk_cmd_buffer_fill_memory(struct nvk_cmd_buffer *cmd, uint64_t gpu_addr,
+                           uint32_t value, uint64_t size, bool flush_enable)
+{
+   assert(size % 4 == 0);
+
+   /* In case the fill size outrun our command buffer, adjust the transfer size.
+    * We also make sure the size stays aligned to 4.
+    */
+   size_t max_transfer_size = size;
+   while (nvk_transfer_fill_memory_dw_count(max_transfer_size) >
+          NVK_CMD_BUFFER_MAX_PUSH)
+      max_transfer_size = DIV_ROUND_UP(max_transfer_size / 2, 4) * 4;
+
+   while (size > 0) {
+      const uint32_t data_size = MIN2(size, max_transfer_size);
+      struct nv_push *p =
+         nvk_cmd_buffer_push(cmd, nvk_transfer_fill_memory_dw_count(data_size));
+
+      size -= max_transfer_size;
+      nvk_transfer_fill_memory(p, gpu_addr, value, data_size,
+                               flush_enable && size == 0);
+      gpu_addr += max_transfer_size;
+   }
+}
+
 VKAPI_ATTR void VKAPI_CALL
 nvk_CmdFillBuffer(VkCommandBuffer commandBuffer,
                   VkBuffer dstBuffer,
@@ -906,62 +930,57 @@ nvk_CmdFillBuffer(VkCommandBuffer commandBuffer,
    uint64_t dst_addr = vk_buffer_address(&dst_buffer->vk, dstOffset);
    size = vk_buffer_range(&dst_buffer->vk, dstOffset, size);
 
-   uint32_t max_dim = 1 << 15;
+   /* From the Vulkan spec:
+    *
+    *   "If VK_WHOLE_SIZE is used and the remaining size of the buffer is not a
+    *    multiple of 4, then the nearest smaller multiple is used."
+    */
+   size = (size / 4) * 4;
 
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 7);
+   nvk_cmd_buffer_fill_memory(cmd, dst_addr, data, size, true);
+}
 
-   P_IMMD(p, NV90B5, SET_REMAP_CONST_A, data);
-   P_IMMD(p, NV90B5, SET_REMAP_COMPONENTS, {
-      .dst_x = DST_X_CONST_A,
-      .dst_y = DST_Y_CONST_A,
-      .dst_z = DST_Z_CONST_A,
-      .dst_w = DST_W_CONST_A,
-      .component_size = COMPONENT_SIZE_FOUR,
-      .num_src_components = NUM_SRC_COMPONENTS_ONE,
-      .num_dst_components = NUM_DST_COMPONENTS_ONE,
-   });
+void
+nvk_cmd_buffer_upload_inline_memory(struct nvk_cmd_buffer *cmd,
+                                    uint64_t gpu_addr, const char *data,
+                                    uint64_t size, bool flush_enable)
+{
+   assert(size % 4 == 0);
+   assert(nvk_transfer_can_do_inline_copy(nvk_cmd_buffer_subchannel_mask(cmd)));
 
-   P_MTHD(p, NV90B5, PITCH_IN);
-   P_NV90B5_PITCH_IN(p, max_dim * 4);
-   P_NV90B5_PITCH_OUT(p, max_dim * 4);
+   /* Select the first compatible I2M channel */
+   uint8_t subc = nvk_cmd_buffer_last_subchannel(cmd);
+   if (!nvk_transfer_can_do_inline_copy(BITFIELD_BIT(subc)))
+      subc = ffs(nvk_cmd_buffer_subchannel_mask(cmd)) - 1;
 
-   while (size >= 4) {
-      struct nv_push *p = nvk_cmd_buffer_push(cmd, 8);
+   /* I2M transfers are affected by conditional rendering */
+   struct nvk_render_enable_override_section_state render_override_state;
+   nvk_cmd_enter_render_enable_override_section(cmd, BITFIELD_BIT(subc),
+                                                &render_override_state);
 
-      P_MTHD(p, NV90B5, OFFSET_OUT_UPPER);
-      P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
-      P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
+   /* In case the fill size outrun our command buffer, adjust the transfer size.
+    * We also make sure the size stays aligned to 4.
+    */
+   size_t max_transfer_size = size;
+   while (nvk_transfer_upload_inline_memory_dw_count(max_transfer_size) >
+          NVK_CMD_BUFFER_MAX_PUSH)
+      max_transfer_size = DIV_ROUND_UP(max_transfer_size / 2, 4) * 4;
 
-      uint64_t width, height;
-      if (size >= (uint64_t)max_dim * (uint64_t)max_dim * 4) {
-         width = height = max_dim;
-      } else if (size >= max_dim * 4) {
-         width = max_dim;
-         height = size / (max_dim * 4);
-      } else {
-         width = size / 4;
-         height = 1;
-      }
+   while (size > 0) {
+      const uint64_t transfer_size = MIN2(size, max_transfer_size);
+      struct nv_push *p = nvk_cmd_buffer_push(
+         cmd, nvk_transfer_upload_inline_memory_dw_count(transfer_size));
 
-      uint64_t dma_size = (uint64_t)width * (uint64_t)height * 4;
-      assert(dma_size <= size);
+      nvk_transfer_upload_inline_memory(p, subc, gpu_addr, data, transfer_size,
+                                        flush_enable);
 
-      P_MTHD(p, NV90B5, LINE_LENGTH_IN);
-      P_NV90B5_LINE_LENGTH_IN(p, width);
-      P_NV90B5_LINE_COUNT(p, height);
-
-      P_IMMD(p, NV90B5, LAUNCH_DMA, {
-         .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
-         .multi_line_enable = height > 1,
-         .flush_enable = FLUSH_ENABLE_TRUE,
-         .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
-         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
-         .remap_enable = REMAP_ENABLE_TRUE,
-      });
-
-      dst_addr += dma_size;
-      size -= dma_size;
+      size -= transfer_size;
+      gpu_addr += transfer_size;
+      data += transfer_size;
    }
+
+   /* Restore conditional rendering setup. */
+   nvk_cmd_leave_render_enable_override_section(cmd, &render_override_state);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -976,26 +995,15 @@ nvk_CmdUpdateBuffer(VkCommandBuffer commandBuffer,
 
    uint64_t dst_addr = vk_buffer_address(&dst->vk, dstOffset);
 
-   uint64_t data_addr;
-   nvk_cmd_buffer_upload_data(cmd, pData, dataSize, 64, &data_addr);
-
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 10);
-
-   P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
-   P_NV90B5_OFFSET_IN_UPPER(p, data_addr >> 32);
-   P_NV90B5_OFFSET_IN_LOWER(p, data_addr & 0xffffffff);
-   P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
-   P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
-
-   P_MTHD(p, NV90B5, LINE_LENGTH_IN);
-   P_NV90B5_LINE_LENGTH_IN(p, dataSize);
-   P_NV90B5_LINE_COUNT(p, 1);
-
-   P_IMMD(p, NV90B5, LAUNCH_DMA, {
-      .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
-      .multi_line_enable = MULTI_LINE_ENABLE_TRUE,
-      .flush_enable = FLUSH_ENABLE_TRUE,
-      .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
-      .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
-   });
+   /* First check that we can use I2M when possible.
+    * DMA setup is costy while I2M happens on the front-end.
+    */
+   if (nvk_transfer_can_do_inline_copy(nvk_cmd_buffer_subchannel_mask(cmd))) {
+      nvk_cmd_buffer_upload_inline_memory(cmd, dst_addr, pData, dataSize,
+                                          false);
+   } else {
+      uint64_t data_addr;
+      nvk_cmd_buffer_upload_data(cmd, pData, dataSize, 64, &data_addr);
+      nvk_cmd_buffer_copy_memory(cmd, dst_addr, data_addr, dataSize, true);
+   }
 }

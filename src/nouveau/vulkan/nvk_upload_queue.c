@@ -5,13 +5,13 @@
 
 #include "nvk_upload_queue.h"
 
+#include "nvkmd/nvkmd.h"
 #include "nvk_device.h"
 #include "nvk_physical_device.h"
-#include "nvkmd/nvkmd.h"
+#include "nvk_transfer.h"
 #include "vk_alloc.h"
 
 #include "nv_push.h"
-#include "nv_push_cl90b5.h"
 
 VkResult
 nvk_upload_queue_init(struct nvk_device *dev,
@@ -143,15 +143,14 @@ nvk_upload_queue_upload_locked(struct nvk_device *dev,
    assert(size % 4 == 0);
 
    while (size > 0) {
-      const uint32_t cmd_size_dw = 12;
+      const uint32_t data_size = MIN2(size, NVK_MEM_STREAM_MAX_ALLOC_SIZE);
+      const uint32_t cmd_size_dw = nvk_transfer_copy_memory_dw_count(data_size);
       if (queue->push.end + cmd_size_dw > queue->push.limit) {
          result = nvk_upload_queue_flush_locked(dev, queue, NULL);
          if (result != VK_SUCCESS)
             return result;
       }
       struct nv_push *p = &queue->push;
-
-      const uint32_t data_size = MIN2(size, NVK_MEM_STREAM_MAX_ALLOC_SIZE);
 
       uint64_t data_addr;
       void *data_map;
@@ -162,29 +161,10 @@ nvk_upload_queue_upload_locked(struct nvk_device *dev,
 
       memcpy(data_map, src, data_size);
 
-      assert(data_size <= (1 << 17));
-
-      P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
-      P_NV90B5_OFFSET_IN_UPPER(p, data_addr >> 32);
-      P_NV90B5_OFFSET_IN_LOWER(p, data_addr & 0xffffffff);
-      P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
-      P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
-      P_NV90B5_PITCH_IN(p, data_size);
-      P_NV90B5_PITCH_OUT(p, data_size);
-      P_NV90B5_LINE_LENGTH_IN(p, data_size);
-      P_NV90B5_LINE_COUNT(p, 1);
-
-      P_IMMD(p, NV90B5, LAUNCH_DMA, {
-         .data_transfer_type = DATA_TRANSFER_TYPE_NON_PIPELINED,
-         .multi_line_enable = MULTI_LINE_ENABLE_FALSE,
-         .flush_enable = FLUSH_ENABLE_TRUE,
-         .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
-         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
-      });
-
+      size -= data_size;
+      nvk_transfer_copy_memory(p, dst_addr, data_addr, data_size, size == 0);
       dst_addr += data_size;
       src += data_size;
-      size -= data_size;
    }
 
    return VK_SUCCESS;
@@ -215,8 +195,15 @@ nvk_upload_queue_fill_locked(struct nvk_device *dev,
    assert(dst_addr % 4 == 0);
    assert(size % 4 == 0);
 
+   /* In case the fill size outrun our command buffer, adjust the transfer size */
+   size_t max_transfer_size = size;
+   while (nvk_transfer_fill_memory_dw_count(max_transfer_size) >
+          ARRAY_SIZE(queue->push_data))
+      max_transfer_size /= 2;
+
    while (size > 0) {
-      const uint32_t cmd_size_dw = 14;
+      const uint32_t data_size = MIN2(size, max_transfer_size);
+      const uint32_t cmd_size_dw = nvk_transfer_fill_memory_dw_count(data_size);
       if (queue->push.end + cmd_size_dw > queue->push.limit) {
          result = nvk_upload_queue_flush_locked(dev, queue, NULL);
          if (result != VK_SUCCESS)
@@ -224,47 +211,9 @@ nvk_upload_queue_fill_locked(struct nvk_device *dev,
       }
       struct nv_push *p = &queue->push;
 
-      const uint32_t max_dim = 1 << 17;
-      uint32_t width_B, height;
-      if (size > max_dim) {
-         width_B = max_dim;
-         height = MIN2(max_dim, size / width_B);
-      } else {
-         width_B = size;
-         height = 1;
-      }
-      assert(width_B * height <= size);
-
-      P_MTHD(p, NV90B5, OFFSET_OUT_UPPER);
-      P_NV90B5_OFFSET_OUT_UPPER(p, dst_addr >> 32);
-      P_NV90B5_OFFSET_OUT_LOWER(p, dst_addr & 0xffffffff);
-      P_NV90B5_PITCH_IN(p, width_B);
-      P_NV90B5_PITCH_OUT(p, width_B);
-      P_NV90B5_LINE_LENGTH_IN(p, width_B / 4);
-      P_NV90B5_LINE_COUNT(p, height);
-
-      P_IMMD(p, NV90B5, SET_REMAP_CONST_A, data);
-      P_IMMD(p, NV90B5, SET_REMAP_COMPONENTS, {
-         .dst_x = DST_X_CONST_A,
-         .dst_y = DST_Y_CONST_A,
-         .dst_z = DST_Z_CONST_A,
-         .dst_w = DST_W_CONST_A,
-         .component_size = COMPONENT_SIZE_FOUR,
-         .num_src_components = NUM_SRC_COMPONENTS_ONE,
-         .num_dst_components = NUM_DST_COMPONENTS_ONE,
-      });
-
-      P_IMMD(p, NV90B5, LAUNCH_DMA, {
-         .data_transfer_type = DATA_TRANSFER_TYPE_NON_PIPELINED,
-         .multi_line_enable = height > 1,
-         .flush_enable = FLUSH_ENABLE_TRUE,
-         .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
-         .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
-         .remap_enable = REMAP_ENABLE_TRUE,
-      });
-
-      dst_addr += width_B * height;
-      size -= width_B * height;
+      size -= max_transfer_size;
+      nvk_transfer_fill_memory(p, dst_addr, data, data_size, size == 0);
+      dst_addr += max_transfer_size;
    }
 
    return VK_SUCCESS;

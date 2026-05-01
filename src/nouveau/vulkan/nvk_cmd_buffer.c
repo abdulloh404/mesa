@@ -27,13 +27,11 @@
 #include "nv_push_cl9097.h"
 #include "nv_push_cl90b5.h"
 #include "nv_push_cla097.h"
+#include "nv_push_cla040.h"
 #include "nv_push_cla0c0.h"
 #include "nv_push_clb1c0.h"
 #include "nv_push_clc597.h"
 #include "nv_push_clc86f.h"
-
-static uint8_t
-nvk_cmd_buffer_subchannel_mask(struct nvk_cmd_buffer *cmd);
 
 static void
 nvk_descriptor_state_fini(struct nvk_cmd_buffer *cmd,
@@ -98,6 +96,7 @@ nvk_create_cmd_buffer(struct vk_command_pool *vk_pool,
    cmd->copy_memory_indirect_temps = UTIL_DYNARRAY_INIT;
 
    cmd->prev_subc = ffs(nvk_cmd_buffer_subchannel_mask(cmd)) - 1;
+   cmd->always_rendering = false;
 
    *cmd_buffer_out = &cmd->vk;
 
@@ -146,7 +145,7 @@ nvk_cmd_buffer_queue_flags(struct nvk_cmd_buffer *cmd)
    return queue_family->queue_flags;
 }
 
-static uint8_t
+uint8_t
 nvk_cmd_buffer_subchannel_mask(struct nvk_cmd_buffer *cmd)
 {
    VkQueueFlags queue_flags = nvk_cmd_buffer_queue_flags(cmd);
@@ -427,6 +426,9 @@ nvk_CmdExecuteCommands(VkCommandBuffer commandBuffer,
       util_dynarray_append_dynarray(&cmd->pushes, &other->pushes);
 
       cmd->prev_subc = nvk_cmd_buffer_last_subchannel(other);
+
+      /* In no cases this should happen */
+      assert(!other->always_rendering);
    }
 
    /* From the Vulkan 1.3.275 spec:
@@ -1272,6 +1274,62 @@ nvk_cmd_buffer_get_cbuf_descriptor_addr(struct nvk_cmd_buffer *cmd,
    default:
       UNREACHABLE("Unknown descriptor set type");
    }
+}
+
+static uint8_t
+select_render_override_subchannel(struct nvk_cmd_buffer *cmd,
+                                  uint8_t preferred_subc_mask)
+{
+   const uint8_t supported_subc_mask = BITFIELD_BIT(SUBC_NV9097) |
+                                       BITFIELD_BIT(SUBC_NV90C0) |
+                                       BITFIELD_BIT(SUBC_NVA140);
+
+   uint8_t subc = nvk_cmd_buffer_last_subchannel(cmd);
+
+   /* Assume all subchannels if the mask is empty */
+   if (preferred_subc_mask == 0)
+      preferred_subc_mask = SUBC_MASK_ALL;
+
+   /* Select the first subchannel supported */
+   if ((BITFIELD_BIT(subc) & preferred_subc_mask & supported_subc_mask) == 0)
+      subc = ffs(nvk_cmd_buffer_subchannel_mask(cmd) & preferred_subc_mask) - 1;
+   assert(BITFIELD_BIT(subc) & supported_subc_mask);
+
+   return subc;
+}
+
+void
+nvk_cmd_enter_render_enable_override_section(
+   struct nvk_cmd_buffer *cmd,
+   uint8_t preferred_subc_mask,
+   struct nvk_render_enable_override_section_state *state)
+{
+   state->was_changed = false;
+
+   if (cmd->always_rendering)
+      return;
+
+   state->subc = select_render_override_subchannel(cmd, preferred_subc_mask);
+   state->was_changed = true;
+
+   struct nv_push *p = nvk_cmd_buffer_push(cmd, 1);
+   __push_immd(p, state->subc, NVA040_SET_RENDER_ENABLE_OVERRIDE,
+               NVA040_SET_RENDER_ENABLE_OVERRIDE_MODE_ALWAYS_RENDER);
+   cmd->always_rendering = true;
+}
+
+void
+nvk_cmd_leave_render_enable_override_section(
+   struct nvk_cmd_buffer *cmd,
+   const struct nvk_render_enable_override_section_state *state)
+{
+   if (!state->was_changed)
+      return;
+
+   struct nv_push *p = nvk_cmd_buffer_push(cmd, 1);
+   __push_immd(p, state->subc, NVA040_SET_RENDER_ENABLE_OVERRIDE,
+               NVA040_SET_RENDER_ENABLE_OVERRIDE_MODE_USE_RENDER_ENABLE);
+   cmd->always_rendering = false;
 }
 
 VKAPI_ATTR void VKAPI_CALL

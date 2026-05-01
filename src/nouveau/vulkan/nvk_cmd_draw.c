@@ -12,6 +12,7 @@
 #include "nvk_mme.h"
 #include "nvk_physical_device.h"
 #include "nvk_shader.h"
+#include "nvk_transfer.h"
 
 #include "util/bitpack_helpers.h"
 #include "util/compiler.h"
@@ -22,7 +23,6 @@
 #include "nv_push_cl902d.h"
 #include "nv_push_cl9097.h"
 #include "nv_push_cl9297.h"
-#include "nv_push_cl90b5.h"
 #include "nv_push_cl90c0.h"
 #include "nv_push_cla097.h"
 #include "nv_push_clb097.h"
@@ -5630,30 +5630,15 @@ nvk_cmd_begin_cond_render_copy_engine(struct nvk_cmd_buffer *cmd,
    /* Frustratingly, the u64s are not packed together */
    const uint64_t operand_a_addr = tmp_addr + 0;
 
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 15);
+   /* Record the last subchannel before the copy operation */
+   const uint8_t sub_channel = nvk_cmd_buffer_last_subchannel(cmd);
 
    /* Copy value into operand A */
-   P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
-   P_NV90B5_OFFSET_IN_UPPER(p, addr >> 32);
-   P_NV90B5_OFFSET_IN_LOWER(p, addr & 0xffffffff);
-   P_NV90B5_OFFSET_OUT_UPPER(p, operand_a_addr >> 32);
-   P_NV90B5_OFFSET_OUT_LOWER(p, operand_a_addr & 0xffffffff);
-   P_NV90B5_PITCH_IN(p, 1);
-   P_NV90B5_PITCH_OUT(p, 1);
-   P_NV90B5_LINE_LENGTH_IN(p, 4);
-   P_NV90B5_LINE_COUNT(p, 1);
-
-   P_IMMD(p, NV90B5, LAUNCH_DMA, {
-      .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
-      .multi_line_enable = MULTI_LINE_ENABLE_FALSE,
-      .flush_enable = FLUSH_ENABLE_TRUE,
-      .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
-      .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
-      .remap_enable = REMAP_ENABLE_FALSE,
-   });
+   nvk_cmd_buffer_copy_memory(cmd, operand_a_addr, addr, 4, true);
 
    /* Compare the operands */
-   if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV9097) {
+   struct nv_push *p = nvk_cmd_buffer_push(cmd, 4);
+   if (sub_channel == SUBC_NV9097) {
       P_MTHD(p, NV9097, SET_GLOBAL_RENDER_ENABLE_A);
       P_NV9097_SET_GLOBAL_RENDER_ENABLE_A(p, tmp_addr >> 32);
       P_NV9097_SET_GLOBAL_RENDER_ENABLE_B(p, tmp_addr & 0xfffffff0);

@@ -88,6 +88,7 @@ void vk_push_print(FILE *fp, const struct nv_push *push,
 #define SUBC_NVC7C0 1
 
 #define SUBC_NV9039 2
+#define SUBC_NVA140 2
 
 #define SUBC_NV902D 3
 

@@ -379,11 +379,12 @@ nvk_cmd_dispatch_shader(struct nvk_cmd_buffer *cmd,
                                  shader->info.crs_size);
    }
 
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 8);
-
    /* Internal shaders don't want conditional rendering */
-   P_IMMD(p, NVA0C0, SET_RENDER_ENABLE_OVERRIDE, MODE_ALWAYS_RENDER);
+   struct nvk_render_enable_override_section_state render_override_state;
+   nvk_cmd_enter_render_enable_override_section(cmd, BITFIELD_BIT(SUBC_NV90C0),
+                                                &render_override_state);
 
+   struct nv_push *p = nvk_cmd_buffer_push(cmd, 4);
    P_MTHD(p, NVA0C0, SEND_PCAS_A);
    P_NVA0C0_SEND_PCAS_A(p, qmd_addr >> 8);
 
@@ -397,7 +398,7 @@ nvk_cmd_dispatch_shader(struct nvk_cmd_buffer *cmd,
              PCAS_ACTION_INVALIDATE_COPY_SCHEDULE);
    }
 
-   P_IMMD(p, NVA0C0, SET_RENDER_ENABLE_OVERRIDE, MODE_USE_RENDER_ENABLE);
+   nvk_cmd_leave_render_enable_override_section(cmd, &render_override_state);
 }
 
 static void
