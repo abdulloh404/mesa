@@ -117,68 +117,6 @@ vmw_ioctl_context_destroy(struct vmw_winsys_screen *vws, uint32 cid)
 }
 
 uint32
-vmw_ioctl_surface_create(struct vmw_winsys_screen *vws,
-                         SVGA3dSurface1Flags flags,
-                         SVGA3dSurfaceFormat format,
-                         unsigned usage,
-                         SVGA3dSize size,
-                         uint32_t numFaces, uint32_t numMipLevels,
-                         unsigned sampleCount)
-{
-   union drm_vmw_surface_create_arg s_arg;
-   struct drm_vmw_surface_create_req *req = &s_arg.req;
-   struct drm_vmw_surface_arg *rep = &s_arg.rep;
-   struct drm_vmw_size sizes[DRM_VMW_MAX_SURFACE_FACES*
-                             DRM_VMW_MAX_MIP_LEVELS];
-   struct drm_vmw_size *cur_size;
-   uint32_t iFace;
-   uint32_t iMipLevel;
-   int ret;
-
-   vmw_printf("%s flags %d format %d\n", __func__, flags, format);
-
-   memset(&s_arg, 0, sizeof(s_arg));
-   req->flags = (uint32_t) flags;
-   req->scanout = !!(usage & SVGA_SURFACE_USAGE_SCANOUT);
-   req->format = (uint32_t) format;
-   req->shareable = true;
-
-   assert(numFaces * numMipLevels < DRM_VMW_MAX_SURFACE_FACES*
-          DRM_VMW_MAX_MIP_LEVELS);
-   cur_size = sizes;
-   for (iFace = 0; iFace < numFaces; ++iFace) {
-      SVGA3dSize mipSize = size;
-
-      req->mip_levels[iFace] = numMipLevels;
-      for (iMipLevel = 0; iMipLevel < numMipLevels; ++iMipLevel) {
-         cur_size->width = mipSize.width;
-         cur_size->height = mipSize.height;
-         cur_size->depth = mipSize.depth;
-         mipSize.width = MAX2(mipSize.width >> 1, 1);
-         mipSize.height = MAX2(mipSize.height >> 1, 1);
-         mipSize.depth = MAX2(mipSize.depth >> 1, 1);
-         cur_size++;
-      }
-   }
-   for (iFace = numFaces; iFace < SVGA3D_MAX_SURFACE_FACES; ++iFace) {
-      req->mip_levels[iFace] = 0;
-   }
-
-   req->size_addr = (unsigned long)&sizes;
-
-   ret = drmCommandWriteRead(vws->ioctl.drm_fd, DRM_VMW_CREATE_SURFACE,
-                             &s_arg, sizeof(s_arg));
-
-   if (ret)
-      return -1;
-
-   vmw_printf("Surface id is %d\n", rep->sid);
-
-   return rep->sid;
-}
-
-
-uint32
 vmw_ioctl_gb_surface_create(struct vmw_winsys_screen *vws,
                             SVGA3dSurfaceAllFlags flags,
                             SVGA3dSurfaceFormat format,
@@ -911,55 +849,9 @@ static int
 vmw_ioctl_parse_caps(struct vmw_winsys_screen *vws,
                      const uint32_t *cap_buffer)
 {
-   int i;
-
-   if (vws->base.have_gb_objects) {
-      for (i = 0; i < vws->ioctl.num_cap_3d; ++i) {
-         vws->ioctl.cap_3d[i].has_cap = true;
-         vws->ioctl.cap_3d[i].result.u = cap_buffer[i];
-      }
-      return 0;
-   } else {
-      const uint32 *capsBlock;
-      const struct svga_3d_compat_cap *capsRecord = NULL;
-      uint32 offset;
-      const SVGA3dFifoCapPair *capArray;
-      int numCaps, index;
-
-      /*
-       * Search linearly through the caps block records for the specified type.
-       */
-      capsBlock = cap_buffer;
-      for (offset = 0; capsBlock[offset] != 0; offset += capsBlock[offset]) {
-         const struct svga_3d_compat_cap *record;
-         assert(offset < SVGA_FIFO_3D_CAPS_SIZE);
-         record = (const struct svga_3d_compat_cap *) (capsBlock + offset);
-         if ((record->header.type >= 0) &&
-             (record->header.type <= SVGA3D_DEVCAP_MAX) &&
-             (!capsRecord || (record->header.type > capsRecord->header.type))) {
-            capsRecord = record;
-         }
-      }
-
-      if (!capsRecord)
-         return -1;
-
-      /*
-       * Calculate the number of caps from the size of the record.
-       */
-      capArray = (const SVGA3dFifoCapPair *) capsRecord->pairs;
-      numCaps = (int) ((capsRecord->header.length * sizeof(uint32) -
-                        sizeof capsRecord->header) / (2 * sizeof(uint32)));
-
-      for (i = 0; i < numCaps; i++) {
-         index = capArray[i][0];
-         if (index < vws->ioctl.num_cap_3d) {
-            vws->ioctl.cap_3d[index].has_cap = true;
-            vws->ioctl.cap_3d[index].result.u = capArray[i][1];
-         } else {
-            debug_printf("Unknown devcaps seen: %d\n", index);
-         }
-      }
+   for (int i = 0; i < vws->ioctl.num_cap_3d; ++i) {
+      vws->ioctl.cap_3d[i].has_cap = true;
+      vws->ioctl.cap_3d[i].result.u = cap_buffer[i];
    }
    return 0;
 }
@@ -973,7 +865,6 @@ vmw_ioctl_init(struct vmw_winsys_screen *vws)
    int ret;
    uint32_t *cap_buffer;
    drmVersionPtr version;
-   bool drm_gb_capable;
    bool have_drm_2_5;
    const char *getenv_val;
 
@@ -1004,8 +895,6 @@ vmw_ioctl_init(struct vmw_winsys_screen *vws)
 
    vws->ioctl.drm_execbuf_version = vws->ioctl.have_drm_2_9 ? 2 : 1;
 
-   drm_gb_capable = have_drm_2_5;
-
    memset(&gp_arg, 0, sizeof(gp_arg));
    gp_arg.param = DRM_VMW_PARAM_3D;
    ret = drmCommandWriteRead(vws->ioctl.drm_fd, DRM_VMW_GET_PARAM,
@@ -1025,23 +914,26 @@ vmw_ioctl_init(struct vmw_winsys_screen *vws)
       goto out_no_3d;
    }
    vws->ioctl.hwversion = gp_arg.value;
-   getenv_val = os_get_option("SVGA_FORCE_HOST_BACKED");
-   if (!getenv_val || strcmp(getenv_val, "0") == 0) {
-      memset(&gp_arg, 0, sizeof(gp_arg));
-      gp_arg.param = DRM_VMW_PARAM_HW_CAPS;
-      ret = drmCommandWriteRead(vws->ioctl.drm_fd, DRM_VMW_GET_PARAM,
+
+   memset(&gp_arg, 0, sizeof(gp_arg));
+   gp_arg.param = DRM_VMW_PARAM_HW_CAPS;
+   ret = drmCommandWriteRead(vws->ioctl.drm_fd, DRM_VMW_GET_PARAM,
                                 &gp_arg, sizeof(gp_arg));
-   } else {
-      ret = -EINVAL;
-   }
    if (ret)
       vws->base.have_gb_objects = false;
    else
       vws->base.have_gb_objects =
          !!(gp_arg.value & (uint64_t) SVGA_CAP_GBOBJECTS);
 
-   if (vws->base.have_gb_objects && !drm_gb_capable)
+   if (!have_drm_2_5) {
+      vmw_error("SVGA requires a vmwgfx kernel driver >= 2.5! 3D will be disabled.\n");
       goto out_no_3d;
+   }
+
+   if (!vws->base.have_gb_objects) {
+      vmw_error("No GB Objects! 3D will be disabled.\n");
+      goto out_no_3d;
+   }
 
    vws->base.have_vgpu10 = false;
    vws->base.have_sm4_1 = false;
@@ -1057,7 +949,7 @@ vmw_ioctl_init(struct vmw_winsys_screen *vws)
       vws->base.device_id = gp_arg.value;
    }
 
-   if (vws->base.have_gb_objects) {
+   {
       memset(&gp_arg, 0, sizeof(gp_arg));
       gp_arg.param = DRM_VMW_PARAM_MAX_MOB_MEMORY;
       ret = drmCommandWriteRead(vws->ioctl.drm_fd, DRM_VMW_GET_PARAM,
@@ -1150,10 +1042,7 @@ vmw_ioctl_init(struct vmw_winsys_screen *vws)
       else
          size = gp_arg.value;
 
-      if (vws->base.have_gb_objects)
-         vws->ioctl.num_cap_3d = size / sizeof(uint32_t);
-      else
-         vws->ioctl.num_cap_3d = SVGA3D_DEVCAP_MAX;
+      vws->ioctl.num_cap_3d = size / sizeof(uint32_t);
 
       if (vws->ioctl.have_drm_2_16) {
          vws->base.have_coherent = true;
@@ -1161,31 +1050,12 @@ vmw_ioctl_init(struct vmw_winsys_screen *vws)
          if (getenv_val && strcmp(getenv_val, "0") != 0)
             vws->force_coherent = true;
       }
-   } else {
-      vws->ioctl.num_cap_3d = SVGA3D_DEVCAP_MAX;
-
-      memset(&gp_arg, 0, sizeof(gp_arg));
-      gp_arg.param = DRM_VMW_PARAM_MAX_SURF_MEMORY;
-      if (have_drm_2_5)
-         ret = drmCommandWriteRead(vws->ioctl.drm_fd, DRM_VMW_GET_PARAM,
-                                   &gp_arg, sizeof(gp_arg));
-      if (!have_drm_2_5 || ret) {
-         /* Just guess a large enough value, around 800mb. */
-         vws->ioctl.max_surface_memory = 0x30000000;
-      } else {
-         vws->ioctl.max_surface_memory = gp_arg.value;
-      }
-
-      vws->ioctl.max_texture_size = VMW_MAX_DEFAULT_TEXTURE_SIZE;
-
-      size = SVGA_FIFO_3D_CAPS_SIZE * sizeof(uint32_t);
    }
 
    /* Userspace surfaces are only supported on guest-backed hardware */
    vws->userspace_surface = false;
    getenv_val = os_get_option("VMW_SVGA_USERSPACE_SURFACE");
    if (getenv_val && atoi(getenv_val)) {
-      assert(vws->base.have_gb_objects);
       assert(vws->base.have_vgpu10);
       memset(&gp_arg, 0, sizeof(gp_arg));
       gp_arg.param = DRM_VMW_PARAM_USER_SRF;

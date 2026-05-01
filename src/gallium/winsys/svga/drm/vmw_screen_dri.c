@@ -33,11 +33,6 @@ struct dri1_api_version {
 };
 
 static struct svga_winsys_surface *
-vmw_drm_surface_from_handle(struct svga_winsys_screen *sws,
-                            struct winsys_handle *whandle,
-                            SVGA3dSurfaceFormat *format);
-
-static struct svga_winsys_surface *
 vmw_drm_gb_surface_from_handle(struct svga_winsys_screen *sws,
                                struct winsys_handle *whandle,
                                SVGA3dSurfaceFormat *format);
@@ -97,9 +92,7 @@ svga_drm_winsys_screen_create(int fd)
    if (!vws)
       goto out_no_vws;
 
-   /* XXX do this properly */
-   vws->base.surface_from_handle = vws->base.have_gb_objects ?
-      vmw_drm_gb_surface_from_handle : vmw_drm_surface_from_handle;
+   vws->base.surface_from_handle = vmw_drm_gb_surface_from_handle;
    vws->base.surface_get_handle = vmw_drm_surface_get_handle;
 
    return &vws->base;
@@ -189,117 +182,6 @@ out_no_buf:
 out_mip:
     vmw_ioctl_region_destroy(desc.region);
     vmw_ioctl_surface_destroy(vws, whandle->handle);
-    return NULL;
-}
-
-static struct svga_winsys_surface *
-vmw_drm_surface_from_handle(struct svga_winsys_screen *sws,
-                            struct winsys_handle *whandle,
-                            SVGA3dSurfaceFormat *format)
-{
-    struct vmw_svga_winsys_surface *vsrf;
-    struct svga_winsys_surface *ssrf;
-    struct vmw_winsys_screen *vws = vmw_winsys_screen(sws);
-    union drm_vmw_surface_reference_arg arg;
-    struct drm_vmw_surface_arg *req = &arg.req;
-    struct drm_vmw_surface_create_req *rep = &arg.rep;
-    uint32_t handle = 0;
-    struct drm_vmw_size size;
-    SVGA3dSize base_size;
-    int ret;
-    int i;
-
-    if (whandle->offset != 0) {
-       fprintf(stderr, "Attempt to import unsupported winsys offset %u\n",
-               whandle->offset);
-       return NULL;
-    }
-
-    switch (whandle->type) {
-    case WINSYS_HANDLE_TYPE_SHARED:
-    case WINSYS_HANDLE_TYPE_KMS:
-       handle = whandle->handle;
-       break;
-    case WINSYS_HANDLE_TYPE_FD:
-       ret = drmPrimeFDToHandle(vws->ioctl.drm_fd, whandle->handle,
-                                &handle);
-       if (ret) {
-          vmw_error("Failed to get handle from prime fd %d.\n",
-                    (int) whandle->handle);
-          return NULL;
-       }
-       break;
-    default:
-       vmw_error("Attempt to import unsupported handle type %d.\n",
-                 whandle->type);
-       return NULL;
-    }
-
-    memset(&arg, 0, sizeof(arg));
-    req->sid = handle;
-    rep->size_addr = (unsigned long)&size;
-
-    ret = drmCommandWriteRead(vws->ioctl.drm_fd, DRM_VMW_REF_SURFACE,
-                              &arg, sizeof(arg));
-
-    /*
-     * Need to close the handle we got from prime.
-     */
-    if (whandle->type == WINSYS_HANDLE_TYPE_FD)
-       vmw_ioctl_surface_destroy(vws, handle);
-
-    if (ret) {
-       /*
-        * Any attempt to share something other than a surface, like a dumb
-        * kms buffer, should fail here.
-        */
-       vmw_error("Failed referencing shared surface. SID %d.\n"
-                 "Error %d (%s).\n",
-                 handle, ret, strerror(-ret));
-       return NULL;
-    }
-
-    if (rep->mip_levels[0] != 1) {
-        vmw_error("Incorrect number of mipmap levels on shared surface."
-                  " SID %d, levels %d\n",
-                  handle, rep->mip_levels[0]);
-        goto out_mip;
-    }
-
-    for (i=1; i < DRM_VMW_MAX_SURFACE_FACES; ++i) {
-        if (rep->mip_levels[i] != 0) {
-            vmw_error("Incorrect number of faces levels on shared surface."
-                      " SID %d, face %d present.\n",
-                      handle, i);
-            goto out_mip;
-        }
-   }
-
-    vsrf = CALLOC_STRUCT(vmw_svga_winsys_surface);
-    if (!vsrf)
-        goto out_mip;
-
-    pipe_reference_init(&vsrf->refcnt, 1);
-    p_atomic_set(&vsrf->validated, 0);
-    vsrf->screen = vws;
-    vsrf->sid = handle;
-    ssrf = svga_winsys_surface(vsrf);
-    *format = rep->format;
-
-    /* Estimate usage, for early flushing. */
-
-    base_size.width = size.width;
-    base_size.height = size.height;
-    base_size.depth = size.depth;
-    vsrf->size = vmw_surf_get_serialized_size(rep->format, base_size,
-                                              rep->mip_levels[0],
-                                              false);
-
-    return ssrf;
-
-out_mip:
-    vmw_ioctl_surface_destroy(vws, handle);
-
     return NULL;
 }
 

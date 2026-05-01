@@ -118,7 +118,7 @@ vmw_winsys_screen(struct svga_winsys_screen *base)
 static inline bool
 vmw_has_userspace_surface(struct vmw_winsys_screen *vws)
 {
-   if (!vws->base.have_gb_objects || !vws->base.have_vgpu10)
+   if (!vws->base.have_vgpu10)
       return false;
    return vws->userspace_surface;
 }
@@ -138,15 +138,6 @@ void
 vmw_ioctl_context_destroy(struct vmw_winsys_screen *vws,
                           uint32 cid);
 
-uint32
-vmw_ioctl_surface_create(struct vmw_winsys_screen *vws,
-                         SVGA3dSurface1Flags flags,
-                         SVGA3dSurfaceFormat format,
-                         unsigned usage,
-                         SVGA3dSize size,
-                         uint32 numFaces,
-                         uint32 numMipLevels,
-                         unsigned sampleCount);
 uint32
 vmw_ioctl_gb_surface_create(struct vmw_winsys_screen *vws,
                             SVGA3dSurfaceAllFlags flags,

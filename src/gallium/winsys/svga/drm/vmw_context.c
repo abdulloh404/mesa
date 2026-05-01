@@ -524,8 +524,6 @@ vmw_swc_surface_relocation(struct svga_winsys_context *swc,
 {
    struct vmw_svga_winsys_surface *vsurf;
 
-   assert(swc->have_gb_objects || mobid == NULL);
-
    if (!surface) {
       *where = SVGA3D_INVALID_ID;
       if (mobid)
@@ -536,7 +534,7 @@ vmw_swc_surface_relocation(struct svga_winsys_context *swc,
    vsurf = vmw_svga_winsys_surface(surface);
    vmw_swc_surface_only_relocation(swc, where, vsurf, flags);
 
-   if (swc->have_gb_objects && vsurf->buf != NULL) {
+   if (vsurf->buf != NULL) {
 
       /*
        * Make sure backup buffer ends up fenced.
