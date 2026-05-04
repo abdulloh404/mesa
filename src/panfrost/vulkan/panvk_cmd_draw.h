@@ -82,12 +82,10 @@ struct panvk_rendering_state {
       /* nr_samples to be used before framebuffer / tiler descriptor are emitted */
       uint32_t nr_samples;
 
-#if PAN_ARCH < 9
       uint32_t bo_count;
       struct pan_kmod_bo *bos[(MAX_RTS * PANVK_MAX_PLANES) + 2];
       bool needs_load;
       bool needs_store;
-#endif
    } fb;
 
 #if PAN_ARCH >= 10
@@ -161,6 +159,10 @@ struct panvk_cmd_graphics_state {
       bool required;
 #if PAN_ARCH < 9
       uint64_t rsd;
+#else
+      uint64_t depth_stencil;
+      uint64_t blend;
+      uint32_t bd_count;
 #endif
    } fs;
 
@@ -175,6 +177,11 @@ struct panvk_cmd_graphics_state {
       uint64_t indirect_attrib_bufs_infos;
       uint64_t indirect_varying_bufs_infos;
       bool previous_draw_was_indirect;
+#else
+      uint64_t attrib_bufs;
+      uint32_t attrib_buf_count;
+      uint64_t buf_descs;
+      uint32_t buf_desc_count;
 #endif
    } vs;
 
@@ -206,6 +213,10 @@ struct panvk_cmd_graphics_state {
 
 #if PAN_ARCH < 9
    uint64_t vpd;
+#else
+   struct mali_scissor_packed scissor;
+   float z_min;
+   float z_max;
 #endif
 
 #if PAN_ARCH >= 10
@@ -417,9 +428,7 @@ struct panvk_draw_info {
       uint32_t stride;
    } indirect;
 
-#if PAN_ARCH < 9
    uint32_t layer_id;
-#endif
 };
 
 void
