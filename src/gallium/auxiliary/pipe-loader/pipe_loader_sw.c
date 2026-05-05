@@ -333,18 +333,32 @@ pipe_loader_sw_release(struct pipe_loader_device **dev)
    pipe_loader_base_release(dev);
 }
 
-static const struct driOptionDescription *
-pipe_loader_sw_get_driconf(struct pipe_loader_device *dev, unsigned *count)
-{
-   *count = 0;
-   return NULL;
-}
-
-#if defined(HAVE_DRI) && defined(HAVE_ZINK)
+#ifdef HAVE_ZINK
 static const driOptionDescription zink_driconf[] = {
       #include "gallium/drivers/zink/driinfo_zink.h"
 };
+#endif
 
+static const struct driOptionDescription *
+pipe_loader_sw_get_driconf(struct pipe_loader_device *dev, unsigned *count)
+{
+#ifdef HAVE_ZINK
+   /* When zink is built and the SW pipe_loader is loading it (e.g. EGL
+    * surfaceless on macOS, or any embedder that goes through the SW path),
+    * propagate zink's driconf options so driParseConfigFiles populates the
+    * cache and zink_internal_create_screen's driQueryOptionb calls find them.
+    * Harmless when the SW loader ends up bringing up another driver: those
+    * drivers ignore unknown keys.
+    */
+   *count = ARRAY_SIZE(zink_driconf);
+   return zink_driconf;
+#else
+   *count = 0;
+   return NULL;
+#endif
+}
+
+#if defined(HAVE_DRI) && defined(HAVE_ZINK)
 static const struct driOptionDescription *
 pipe_loader_vk_get_driconf(struct pipe_loader_device *dev, unsigned *count)
 {
