@@ -22,6 +22,12 @@
 #include "radv_amdgpu_winsys_public.h"
 #include "vk_drm_syncobj.h"
 
+static struct radeon_info *
+radv_amdgpu_winsys_get_info(struct radeon_winsys *rws)
+{
+   return &((struct radv_amdgpu_winsys *)rws)->info;
+}
+
 static uint64_t
 radv_amdgpu_winsys_query_value(struct radeon_winsys *rws, enum radeon_value_id value)
 {
@@ -280,6 +286,7 @@ radv_amdgpu_winsys_create(int fd, const struct radeon_info *info, const struct r
    u_rwlock_init(&ws->global_bo_list.lock);
    list_inithead(&ws->log_bo_list);
    u_rwlock_init(&ws->log_bo_list_lock);
+   ws->base.get_info = radv_amdgpu_winsys_get_info;
    ws->base.query_value = radv_amdgpu_winsys_query_value;
    ws->base.read_registers = radv_amdgpu_winsys_read_registers;
    ws->base.query_gpuvm_fault = radv_amdgpu_winsys_query_gpuvm_fault;
