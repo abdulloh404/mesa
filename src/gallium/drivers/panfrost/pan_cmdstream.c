@@ -3526,7 +3526,8 @@ get_batch(struct panfrost_context *ctx)
     * soft limit here instead. This might not always be ideal, but it avoids
     * real problems.
     */
-   if (unlikely(batch->draw_count * 3 + batch->compute_count > 30000)) {
+   if (unlikely(batch->draw_count * 3 + batch->compute_count > 30000 ||
+                batch->compute_count > 20)) {
       batch = panfrost_get_fresh_batch_for_fbo(ctx, "Too many draws");
       if (!batch)
          return NULL;
