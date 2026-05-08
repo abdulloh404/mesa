@@ -3753,14 +3753,13 @@ panfrost_launch_grid(struct pipe_context *pipe,
 {
    struct panfrost_context *ctx = pan_context(pipe);
 
-   /* XXX - shouldn't be necessary with working memory barriers. Affected
-    * test: KHR-GLES31.core.compute_shader.pipeline-post-xfb */
-   panfrost_flush_all_batches(ctx, "Launch grid pre-barrier");
+   struct panfrost_batch *batch = get_batch(ctx);
+   if (!batch) {
+      mesa_loge("get_batch failed");
+      return;
+   }
 
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
    panfrost_launch_grid_on_batch(pipe, batch, info);
-
-   panfrost_flush_all_batches(ctx, "Launch grid post-barrier");
 }
 
 #define AFBC_BLOCK_ALIGN 16
