@@ -2966,7 +2966,7 @@ intrinsic("ssa_bar_nv", src_comp=[1])
 # NVIDIA-specific muladd intrinsics.
 # src[] = { a, b, c}
 intrinsic("cmat_muladd_nv", src_comp=[-1, -1, -1], dest_comp=0, bit_sizes=src2,
-          indices=[FLAGS], flags=[CAN_ELIMINATE])
+          indices=[FLAGS], flags=[CAN_ELIMINATE, SUBGROUP])
 
 intrinsic("cmat_load_shared_nv", src_comp=[1], dest_comp=0, indices=[NUM_MATRICES, MATRIX_LAYOUT, BASE], flags=[CAN_ELIMINATE, SUBGROUP])
 
