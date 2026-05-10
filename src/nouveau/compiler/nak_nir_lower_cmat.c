@@ -40,11 +40,6 @@ get_nak_cmat_type_for_muladd(struct glsl_cmat_description a_desc,
        k == 32 && c_is_int32)
       return NAK_CMAT_TYPE_M16N8K32_INT;
 
-   if (m == 16 && a_is_int8 &&
-       n == 16 && b_is_int8 &&
-       k == 32 && c_is_int32)
-      return NAK_CMAT_TYPE_M16N16K32_INT_SW;
-
    if (m == 16 && a_desc.element_type == GLSL_TYPE_FLOAT16 &&
        n ==  8 && b_desc.element_type == GLSL_TYPE_FLOAT16 &&
        k ==  8 && glsl_base_type_is_float(c_desc.element_type))
@@ -54,11 +49,6 @@ get_nak_cmat_type_for_muladd(struct glsl_cmat_description a_desc,
        n ==  8 && b_desc.element_type == GLSL_TYPE_FLOAT16 &&
        k == 16 && glsl_base_type_is_float(c_desc.element_type))
        return NAK_CMAT_TYPE_M16N8K16_FLOAT;
-
-   if (m == 16 && a_desc.element_type == GLSL_TYPE_FLOAT16 &&
-       n == 16 && b_desc.element_type == GLSL_TYPE_FLOAT16 &&
-       k == 16 && glsl_base_type_is_float(c_desc.element_type))
-      return NAK_CMAT_TYPE_M16N16K16_FLOAT_SW;
 
    UNREACHABLE("Unable to determine matrix muladd layout!");
 }
@@ -377,31 +367,6 @@ compute_matrix_offsets(struct nir_builder *b, struct glsl_cmat_description desc,
    }
 }
 
-/* Returns the hw native Matrix muladd operation */
-static enum nak_cmat_type
-get_hw_nak_cmat_type(enum nak_cmat_type cmat_type, uint8_t sm)
-{
-   switch (cmat_type) {
-   case NAK_CMAT_TYPE_M8N8K16_INT:
-      return NAK_CMAT_TYPE_M8N8K16_INT;
-   case NAK_CMAT_TYPE_M16N8K16_INT:
-      return sm >= 80 ? NAK_CMAT_TYPE_M16N8K16_INT
-                      : NAK_CMAT_TYPE_M8N8K16_INT; /* no lowering code yet */
-   case NAK_CMAT_TYPE_M16N8K32_INT:
-   case NAK_CMAT_TYPE_M16N16K32_INT_SW:
-      /* On Turing we only have 8x8x16 */
-      return sm >= 80 ? NAK_CMAT_TYPE_M16N8K32_INT
-                      : NAK_CMAT_TYPE_M8N8K16_INT;
-   case NAK_CMAT_TYPE_M16N8K8_FLOAT:
-      return NAK_CMAT_TYPE_M16N8K8_FLOAT;
-   case NAK_CMAT_TYPE_M16N8K16_FLOAT:
-   case NAK_CMAT_TYPE_M16N16K16_FLOAT_SW:
-      return NAK_CMAT_TYPE_M16N8K16_FLOAT;
-   default:
-      UNREACHABLE("Unknown Matrix muladd type.");
-   }
-}
-
 static nir_def *
 lower_cmat_muladd(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat_a,
                   nir_def *cmat_b, nir_def *cmat_c,
@@ -414,104 +379,20 @@ lower_cmat_muladd(nir_builder *b, nir_intrinsic_instr *intr, nir_def *cmat_a,
 
    enum nak_cmat_type cmat_type =
       get_nak_cmat_type_for_muladd(a_desc, b_desc, c_desc);
-   enum nak_cmat_type hw_cmat_type = get_hw_nak_cmat_type(cmat_type, sm);
 
    nir_cmat_signed cmat_signed = nir_intrinsic_cmat_signed_mask(intr);
    bool a_signed = cmat_signed & NIR_CMAT_A_SIGNED;
    bool b_signed = cmat_signed & NIR_CMAT_B_SIGNED;
 
    const struct nak_nir_cmat_mul_add_flags flags = {
-      .cmat_type = hw_cmat_type,
+      .cmat_type = cmat_type,
       .a_type = glsl_apply_signedness_to_base_type(a_desc.element_type, a_signed),
       .b_type = glsl_apply_signedness_to_base_type(b_desc.element_type, b_signed),
       .sat = nir_intrinsic_saturate(intr),
    };
 
-   /* Simple case: we can execute the MMA in one instruction */
-   if (cmat_type == hw_cmat_type) {
-      return nir_cmat_muladd_nv(b, dst_length, cmat_a, cmat_b, cmat_c,
+   return nir_cmat_muladd_nv(b, dst_length, cmat_a, cmat_b, cmat_c,
                                 .flags = NAK_AS_U32(flags));
-   }
-
-   unsigned a_length = get_cmat_length(a_desc);
-   unsigned b_length = get_cmat_length(b_desc);
-   unsigned c_length = get_cmat_length(c_desc);
-
-   nir_def *a_comps[NIR_MAX_VEC_COMPONENTS];
-   nir_def *b_comps[NIR_MAX_VEC_COMPONENTS];
-   nir_def *c_comps[NIR_MAX_VEC_COMPONENTS];
-   nir_def *d_comps[NIR_MAX_VEC_COMPONENTS];
-
-   for (unsigned i = 0; i < a_length; i++)
-      a_comps[i] = nir_channel(b, cmat_a, i);
-
-   for (unsigned i = 0; i < b_length; i++)
-      b_comps[i] = nir_channel(b, cmat_b, i);
-
-   for (unsigned i = 0; i < c_length; i++)
-      c_comps[i] = nir_channel(b, cmat_c, i);
-
-   if (hw_cmat_type == NAK_CMAT_TYPE_M8N8K16_INT &&
-         (cmat_type == NAK_CMAT_TYPE_M16N8K32_INT ||
-          cmat_type == NAK_CMAT_TYPE_M16N16K32_INT_SW)) {
-      const unsigned a_hw_length = 4;
-      const unsigned b_hw_length = 4;
-      const unsigned c_hw_length = 2;
-      const unsigned d_hw_length = 2;
-
-      for (unsigned i = 0; i < dst_length / d_hw_length; i++) {
-         unsigned cmat_a_lo_offset = (i % 2) * a_hw_length;
-         unsigned cmat_a_hi_offset = cmat_a_lo_offset + 8;
-
-         unsigned cmat_b_lo_offset = (i / 2) * b_hw_length;
-         if (cmat_type == NAK_CMAT_TYPE_M16N16K32_INT_SW)
-            cmat_b_lo_offset *= 2;
-         unsigned cmat_b_hi_offset = cmat_b_lo_offset + 4;
-
-         unsigned cmat_c_offset = i * c_hw_length;
-
-         nir_def *cmat_a_lo = nir_vec(b, &a_comps[cmat_a_lo_offset], a_hw_length);
-         nir_def *cmat_a_hi = nir_vec(b, &a_comps[cmat_a_hi_offset], a_hw_length);
-         nir_def *cmat_b_lo = nir_vec(b, &b_comps[cmat_b_lo_offset], b_hw_length);
-         nir_def *cmat_b_hi = nir_vec(b, &b_comps[cmat_b_hi_offset], b_hw_length);
-         nir_def *c_part = nir_vec(b, &c_comps[cmat_c_offset], c_hw_length);
-
-         nir_def *new_c = nir_cmat_muladd_nv(b, d_hw_length, cmat_a_lo,
-                                             cmat_b_lo, c_part,
-                                             .flags = NAK_AS_U32(flags));
-         nir_def *tmp_d = nir_cmat_muladd_nv(b, d_hw_length, cmat_a_hi,
-                                             cmat_b_hi, new_c,
-                                             .flags = NAK_AS_U32(flags));
-
-         for (unsigned c = 0; c < d_hw_length; c++)
-            d_comps[i * d_hw_length + c] = nir_channel(b, tmp_d, c);
-      }
-   } else if ((cmat_type == NAK_CMAT_TYPE_M16N16K32_INT_SW &&
-               hw_cmat_type == NAK_CMAT_TYPE_M16N8K32_INT) ||
-              (cmat_type == NAK_CMAT_TYPE_M16N16K16_FLOAT_SW &&
-               hw_cmat_type == NAK_CMAT_TYPE_M16N8K16_FLOAT))  {
-      nir_def *cmat_b_lo = nir_vec(b,  b_comps,               b_length / 2);
-      nir_def *cmat_b_hi = nir_vec(b, &b_comps[b_length / 2], b_length / 2);
-
-      nir_def *cmat_c_lo = nir_vec(b,  c_comps,               c_length / 2);
-      nir_def *cmat_c_hi = nir_vec(b, &c_comps[c_length / 2], c_length / 2);
-
-      nir_def *cmat_d_lo = nir_cmat_muladd_nv(b, dst_length / 2, cmat_a,
-                                              cmat_b_lo, cmat_c_lo,
-                                              .flags = NAK_AS_U32(flags));
-      nir_def *cmat_d_hi = nir_cmat_muladd_nv(b, dst_length / 2, cmat_a,
-                                              cmat_b_hi, cmat_c_hi,
-                                              .flags = NAK_AS_U32(flags));
-
-      for (unsigned i = 0; i < dst_length / 2; i++) {
-         d_comps[i]                  = nir_channel(b, cmat_d_lo, i);
-         d_comps[i + dst_length / 2] = nir_channel(b, cmat_d_hi, i);
-      }
-   } else {
-      assert(0 && "lowering not implemented");
-   }
-
-   return nir_vec(b, d_comps, dst_length);
 }
 
 static nir_def *

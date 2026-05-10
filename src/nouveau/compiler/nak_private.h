@@ -306,15 +306,6 @@ enum nak_cmat_type {
 
    NAK_CMAT_TYPE_M16N8K8_FLOAT,
    NAK_CMAT_TYPE_M16N8K16_FLOAT,
-
-   /* Software emulated cmat layouts
-    *
-    * Those aren't supported as a single native *MMA invocation on any hardware,
-    * so in order to support those we execute multiple *MMA instructions with a
-    * register layout defined by us.
-    */
-   NAK_CMAT_TYPE_M16N16K32_INT_SW,
-   NAK_CMAT_TYPE_M16N16K16_FLOAT_SW,
 };
 
 struct nak_nir_cmat_mul_add_flags {

@@ -302,6 +302,12 @@ enum glsl_cmat_use {
    GLSL_CMAT_USE_ACCUMULATOR,
 };
 
+enum glsl_cmat_dim {
+   GLSL_CMAT_DIM_M = 'M',
+   GLSL_CMAT_DIM_N = 'N',
+   GLSL_CMAT_DIM_K = 'K',
+};
+
 struct glsl_cmat_description {
    /* MSVC can't merge bitfields of different types and also sign extend enums,
     * so use uint8_t for those cases.

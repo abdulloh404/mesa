@@ -456,6 +456,13 @@ ycbcr_conversion_lookup(const void *data, uint32_t set, uint32_t binding, uint32
    }
 }
 
+static unsigned
+radv_flexible_dim_cb(struct glsl_cmat_description desc, enum glsl_cmat_dim dim, unsigned input,
+                     const void *data)
+{
+   return 16;
+}
+
 nir_shader *
 radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage,
                          const struct radv_spirv_to_nir_options *options, bool is_internal)
@@ -569,7 +576,7 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
       radv_shader_choose_subgroup_size(compiler_info, nir, &stage->key, vk_spirv_version(spirv, stage->spirv.size));
 
       progress = false;
-      NIR_PASS(progress, nir, nir_lower_cooperative_matrix_flexible_dimensions, 16, 16, 16);
+      NIR_PASS(progress, nir, nir_lower_cooperative_matrix_flexible_dimensions, radv_flexible_dim_cb, NULL);
       if (progress) {
          NIR_PASS(_, nir, nir_opt_deref);
          NIR_PASS(_, nir, nir_opt_dce);

@@ -18,9 +18,8 @@ struct split_mat {
 
 struct split_info {
    struct hash_table *split_mats;
-   unsigned m_gran;
-   unsigned n_gran;
-   unsigned k_gran;
+   nir_lower_cmat_flexible_dimensions_cb cb;
+   const void *cb_data;
 };
 
 static struct split_mat *find_split(struct hash_table *split_mats,
@@ -63,37 +62,37 @@ static struct nir_deref_instr *recreate_derefs(nir_builder *b, nir_src *src,
 }
 
 static void
-get_rowcol_gran(struct glsl_cmat_description desc, unsigned m_gran,
-                unsigned n_gran, unsigned k_gran,
+get_rowcol_gran(struct glsl_cmat_description desc,
+                struct split_info *split_info,
                 unsigned *row_gran, unsigned *col_gran)
 {
    switch (desc.use) {
    case GLSL_CMAT_USE_A:
    default:
-      *row_gran = m_gran;
-      *col_gran = k_gran;
+      *row_gran = split_info->cb(desc, GLSL_CMAT_DIM_M, desc.rows, split_info->cb_data);
+      *col_gran = split_info->cb(desc, GLSL_CMAT_DIM_K, desc.cols, split_info->cb_data);
       break;
    case GLSL_CMAT_USE_B:
-      *row_gran = k_gran;
-      *col_gran = n_gran;
+      *row_gran = split_info->cb(desc, GLSL_CMAT_DIM_K, desc.rows, split_info->cb_data);
+      *col_gran = split_info->cb(desc, GLSL_CMAT_DIM_N, desc.cols, split_info->cb_data);
       break;
    case GLSL_CMAT_USE_ACCUMULATOR:
-      *row_gran = m_gran;
-      *col_gran = n_gran;
+      *row_gran = split_info->cb(desc, GLSL_CMAT_DIM_M, desc.rows, split_info->cb_data);
+      *col_gran = split_info->cb(desc, GLSL_CMAT_DIM_N, desc.cols, split_info->cb_data);
       break;
    }
 }
 
 static void
-get_lower_sizes(struct glsl_cmat_description desc, unsigned m_gran,
-                unsigned n_gran, unsigned k_gran,
+get_lower_sizes(struct glsl_cmat_description desc,
+                struct split_info *split_info,
                 unsigned *split_rows_out, unsigned *split_cols_out)
 {
    unsigned split_rows = 0, split_cols = 0;
 
    unsigned row_gran, col_gran;
 
-   get_rowcol_gran(desc, m_gran, n_gran, k_gran, &row_gran, &col_gran);
+   get_rowcol_gran(desc, split_info, &row_gran, &col_gran);
 
    if (desc.rows && desc.rows != row_gran) {
       split_rows = row_gran;
@@ -162,7 +161,7 @@ split_cmat_copy(nir_builder *b,
 static bool
 split_cmat_length(nir_builder *b,
                   nir_intrinsic_instr *intr,
-                  struct split_info *info)
+                  struct split_info *split_info)
 {
    nir_instr *instr = &intr->instr;
    struct glsl_cmat_description desc = nir_intrinsic_cmat_desc(intr);
@@ -170,13 +169,13 @@ split_cmat_length(nir_builder *b,
    unsigned split_rows = 0, split_cols = 0;
    unsigned splits = 1;
 
-   get_rowcol_gran(desc, info->m_gran, info->n_gran, info->k_gran, &row_gran, &col_gran);
+   get_rowcol_gran(desc, split_info, &row_gran, &col_gran);
 
    if (desc.rows == row_gran &&
        desc.cols == col_gran)
       return false;
 
-   get_lower_sizes(desc, info->m_gran, info->n_gran, info->k_gran, &split_rows, &split_cols);
+   get_lower_sizes(desc, split_info, &split_rows, &split_cols);
 
    if (split_rows) {
       splits = desc.rows / split_rows;
@@ -858,9 +857,7 @@ split_var(nir_shader *shader,
           nir_function_impl *impl,
           void *mem_ctx,
           nir_variable *var,
-          unsigned m_gran,
-          unsigned n_gran,
-          unsigned k_gran)
+          struct split_info *split_info)
 {
    if (!glsl_type_is_cmat(glsl_without_array(var->type)))
       return NULL;
@@ -873,7 +870,7 @@ split_var(nir_shader *shader,
    struct glsl_cmat_description desc = *glsl_get_cmat_description(type);
    unsigned split_rows = 0, split_cols = 0;
 
-   get_lower_sizes(desc, m_gran, n_gran, k_gran, &split_rows, &split_cols);
+   get_lower_sizes(desc, split_info, &split_rows, &split_cols);
 
    unsigned num_row_split = 1, num_col_split = 1;
 
@@ -913,29 +910,29 @@ split_var(nir_shader *shader,
 
 static bool
 lower_dimensions(nir_shader *shader, nir_function_impl *impl,
-                 unsigned m_gran, unsigned n_gran, unsigned k_gran)
+                 nir_lower_cmat_flexible_dimensions_cb cb, const void *data)
 {
    struct hash_table *split_mats = _mesa_pointer_hash_table_create(NULL);
    void *mem_ctx = ralloc_context(NULL);
    bool progress = false;
 
+   struct split_info split_info = {
+      .split_mats = split_mats,
+      .cb = cb,
+      .cb_data = data,
+   };
+
    nir_foreach_variable_in_shader(var, shader) {
-      struct split_mat *split_mat = split_var(shader, NULL, mem_ctx, var, m_gran, n_gran, k_gran);
+      struct split_mat *split_mat = split_var(shader, NULL, mem_ctx, var, &split_info);
       if (split_mat)
          _mesa_hash_table_insert(split_mats, var, split_mat);
    }
    nir_foreach_function_temp_variable (var, impl) {
-      struct split_mat *split_mat = split_var(shader, impl, mem_ctx, var, m_gran, n_gran, k_gran);
+      struct split_mat *split_mat = split_var(shader, impl, mem_ctx, var, &split_info);
       if (split_mat)
          _mesa_hash_table_insert(split_mats, var, split_mat);
    }
 
-   struct split_info split_info = {
-      .split_mats = split_mats,
-      .m_gran = m_gran,
-      .n_gran = n_gran,
-      .k_gran = k_gran,
-   };
    progress = split_matrix_impl(impl, &split_info);
    _mesa_hash_table_destroy(split_mats, NULL);
    ralloc_free(mem_ctx);
@@ -943,7 +940,9 @@ lower_dimensions(nir_shader *shader, nir_function_impl *impl,
 }
 
 bool
-nir_lower_cooperative_matrix_flexible_dimensions(nir_shader *shader, unsigned m_gran, unsigned n_gran, unsigned k_gran)
+nir_lower_cooperative_matrix_flexible_dimensions(nir_shader *shader,
+                                                 nir_lower_cmat_flexible_dimensions_cb cb,
+                                                 const void *data)
 {
    bool progress = false;
 
@@ -952,7 +951,7 @@ nir_lower_cooperative_matrix_flexible_dimensions(nir_shader *shader, unsigned m_
 
    struct nir_function *func = (struct nir_function *)exec_list_get_head_const(&shader->functions);
 
-   progress |= lower_dimensions(shader, func->impl, m_gran, n_gran, k_gran);
+   progress |= lower_dimensions(shader, func->impl, cb, data);
 
    nir_foreach_function_impl(fnim, shader)
       nir_progress(progress, fnim, 0);
