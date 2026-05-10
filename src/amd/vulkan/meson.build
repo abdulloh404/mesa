@@ -138,6 +138,8 @@ libradv_files = files(
   'tools/radv_sqtt.h',
   'winsys/common/radv_winsys_bo.c',
   'winsys/common/radv_winsys_bo.h',
+  'winsys/common/radv_winsys_cs.c',
+  'winsys/common/radv_winsys_cs.h',
   'radv_acceleration_structure.c',
   'radv_android.c',
   'radv_android.h',
