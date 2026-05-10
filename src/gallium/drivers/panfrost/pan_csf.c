@@ -1390,9 +1390,20 @@ GENX(csf_launch_draw)(struct panfrost_batch *batch,
     * non-indexed draws, in a simple way for either. Handle both cases.
     */
    if (info->index_size) {
+      /* the address being used in the draw is offset from the
+       * start of the buffer (e.g. see the setting of the `address`
+       * register in csf_launch_draw_indirect)
+       */
+      unsigned offset = info->index_size * draw->start;
+      unsigned buf_limit = info->index_size * draw->count;
+      if (info->index.resource) {
+         if (offset > info->index.resource->width0)
+            buf_limit = 0;
+         else
+            buf_limit = MIN2(buf_limit, info->index.resource->width0 - offset);
+      }
       cs_move32_to(b, cs_sr_reg32(b, IDVS, VERTEX_OFFSET), draw->index_bias);
-      cs_move32_to(b, cs_sr_reg32(b, IDVS, INDEX_BUFFER_SIZE),
-                   info->index_size * draw->count);
+      cs_move32_to(b, cs_sr_reg32(b, IDVS, INDEX_BUFFER_SIZE), buf_limit);
    } else {
       cs_move32_to(b, cs_sr_reg32(b, IDVS, VERTEX_OFFSET), draw->start);
       cs_move32_to(b, cs_sr_reg32(b, IDVS, INDEX_BUFFER_SIZE), 0);
@@ -1429,7 +1440,7 @@ GENX(csf_launch_draw_indirect)(struct panfrost_batch *batch,
 
    cs_while(b, MALI_CS_CONDITION_GREATER, counter) {
       if (info->index_size) {
-         /* loads vertex count, instance count, index offset, vertex offset */
+         /* loads index count, instance count, index offset, vertex offset */
          cs_load_to(b, cs_sr_reg_tuple(b, IDVS, INDEX_COUNT, 4), address,
                     BITFIELD_MASK(4), 0);
          cs_move32_to(b, cs_sr_reg32(b, IDVS, INDEX_BUFFER_SIZE),
