@@ -579,6 +579,8 @@ static void r600_init_screen_caps(struct r600_screen *rscreen)
 	caps->rasterizer_subpixel_bits = 8;
 
 	caps->framebuffer_msaa_constraints = 2;
+	caps->max_atomic_buffer_binding_size = family >= CHIP_CEDAR ?
+		CM_MAX_ATOMIC_COUNTERS : 0;
 
 	/* Timer queries, present when the clock frequency is non zero. */
 	caps->query_time_elapsed =
