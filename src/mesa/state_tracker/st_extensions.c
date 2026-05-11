@@ -490,8 +490,9 @@ void st_init_limits(struct pipe_screen *screen,
       MAX2(c->Program[MESA_SHADER_FRAGMENT].MaxAtomicBuffers,
            c->Program[MESA_SHADER_COMPUTE].MaxAtomicBuffers);
    c->MaxAtomicBufferSize = ATOMIC_COUNTER_SIZE *
-      MAX2(c->Program[MESA_SHADER_FRAGMENT].MaxAtomicCounters,
-           c->Program[MESA_SHADER_COMPUTE].MaxAtomicCounters);
+      MAX3(c->Program[MESA_SHADER_FRAGMENT].MaxAtomicCounters,
+           c->Program[MESA_SHADER_COMPUTE].MaxAtomicCounters,
+         screen->caps.max_atomic_buffer_binding_size);
 
    c->MaxCombinedAtomicBuffers =
       MIN2(screen->caps.max_combined_hw_atomic_counter_buffers,

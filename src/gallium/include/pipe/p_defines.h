@@ -1124,6 +1124,7 @@ struct pipe_caps {
    unsigned max_combined_shader_buffers;
    unsigned max_combined_hw_atomic_counters;
    unsigned max_combined_hw_atomic_counter_buffers;
+   unsigned max_atomic_buffer_binding_size;
    unsigned max_texture_upload_memory_budget;
    unsigned max_vertex_element_src_offset;
    unsigned max_varyings;

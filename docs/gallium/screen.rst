@@ -521,6 +521,8 @@ Capability about the features and limits of the driver/GPU.
 * ``pipe_caps.max_combined_hw_atomic_counter_buffers``: Maximum total number of
   atomic counter buffers. A value of 0 means the sum of all per-shader stage
   maximums (see ``pipe_shader_caps.max_hw_atomic_counter_buffers``).
+* ``pipe_caps.max_atomic_buffer_binding_size``: Maximum total size of the atomic
+  binding buffer. A value of 0 sets the default calculation.
 * ``pipe_caps.max_texture_upload_memory_budget``: Maximum recommend memory size
   for all active texture uploads combined. This is a performance hint.
   0 means no limit.
