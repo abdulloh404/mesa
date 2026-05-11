@@ -346,6 +346,23 @@ bi_optimizer_result_type(bi_instr *I, bi_instr *mux)
    }
 
    I->dest[0] = mux->dest[0];
+
+   /* The MUX condition may have a non-identity swizzle (e.g. H10 = swap).
+    * Compose that swizzle into the CMP sources so the fused CMP.f1/i1 compares
+    * the right lane pairs.
+    */
+   enum bi_swizzle swizzle = mux->src[2].swizzle;
+   if (swizzle != BI_SWIZZLE_H01) {
+      if (bi_get_opcode_props(I)->size != BI_SIZE_16)
+         return false;
+      /* Check if swizzles are composable */
+      if (swizzle > BI_SWIZZLE_H11)
+         return false;
+
+      I->src[0].swizzle = bi_compose_swizzle_16(swizzle, I->src[0].swizzle);
+      I->src[1].swizzle = bi_compose_swizzle_16(swizzle, I->src[1].swizzle);
+   }
+
    return true;
 }
 
