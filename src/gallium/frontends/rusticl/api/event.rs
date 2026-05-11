@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 use crate::api::icd::*;
+use crate::api::queue::enqueue_marker_with_wait_list;
 use crate::api::types::*;
 use crate::api::util::*;
 use crate::core::context::*;
@@ -190,5 +191,80 @@ pub fn create_and_queue(
     } else {
         q.queue(e);
     }
+    Ok(())
+}
+
+/// Track USM usage by enqueuing markers on USM service queues.
+/// This ensures that USM allocations won't be freed while operations are still using them.
+///
+/// For each USM pointer, this enqueues a marker on the USM's service queue that depends on
+/// the completion event. When usm_free flushes the service queue, it will wait for these
+/// markers (and thus the actual operations) to complete before freeing.
+///
+/// If completion_event is null but usm_ptrs is not empty, this function returns None,
+/// signaling that the caller needs to create an internal event.
+pub fn track_usm_usage_internal(
+    context: &Arc<Context>,
+    completion_event: *const cl_event,
+    usm_ptrs: &[usize],
+) -> CLResult<Option<()>> {
+    // If no USM pointers, nothing to track
+    if usm_ptrs.is_empty() {
+        return Ok(Some(()));
+    }
+
+    // If no event was provided, signal that caller needs to create one
+    if completion_event.is_null() {
+        return Ok(None);
+    }
+
+    // For each USM pointer, enqueue a marker on its service queue
+    for &ptr in usm_ptrs {
+        if let Some(usm_queue) = context.get_usm_queue(ptr) {
+            // Enqueue a marker that depends on the completion event
+            // This creates a dependency chain: operation -> marker on USM queue
+            // When the USM is freed, flushing its queue will wait for this marker
+            enqueue_marker_with_wait_list(
+                usm_queue.into_cl(),
+                1,
+                completion_event,
+                ptr::null_mut(),
+            )?;
+        }
+    }
+
+    Ok(Some(()))
+}
+
+/// Helper to create an event, queue work, and track USM usage even when the app doesn't request an event.
+pub fn create_and_queue_with_usm(
+    q: Arc<Queue>,
+    cmd_type: cl_command_type,
+    deps: Vec<Arc<Event>>,
+    event: *mut cl_event,
+    block: bool,
+    work: EventSig,
+    usm_ptrs: &[usize],
+) -> CLResult<()> {
+    // If no USM pointers, just do the normal thing
+    if usm_ptrs.is_empty() {
+        return create_and_queue(q, cmd_type, deps, event, block, work);
+    }
+
+    // Check if we need an internal event for USM tracking
+    let need_internal_event = event.is_null();
+
+    if need_internal_event {
+        // Create internal event for tracking
+        let mut temp_event: cl_event = ptr::null_mut();
+        create_and_queue(q.clone(), cmd_type, deps, &mut temp_event, block, work)?;
+        track_usm_usage_internal(&q.context, &temp_event as *const cl_event, usm_ptrs)?;
+        Event::release(temp_event)?;
+    } else {
+        // Normal path - create the event first, then track it
+        create_and_queue(q.clone(), cmd_type, deps, event, block, work)?;
+        track_usm_usage_internal(&q.context, event as *const cl_event, usm_ptrs)?;
+    }
+
     Ok(())
 }

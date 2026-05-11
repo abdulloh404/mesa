@@ -593,6 +593,19 @@ pub extern "C" fn clGetExtensionFunctionAddress(
         "clSVMAllocARM" => cl_ext_func!(clSVMAlloc: clSVMAllocARM_fn),
         "clSVMFreeARM" => cl_ext_func!(clSVMFree: clSVMFreeARM_fn),
 
+        // cl_intel_unified_shared_memory
+        "clHostMemAllocINTEL" => cl_ext_func!(clHostMemAllocINTEL: clHostMemAllocINTEL_fn),
+        "clDeviceMemAllocINTEL" => cl_ext_func!(clDeviceMemAllocINTEL: clDeviceMemAllocINTEL_fn),
+        "clSharedMemAllocINTEL" => cl_ext_func!(clSharedMemAllocINTEL: clSharedMemAllocINTEL_fn),
+        "clMemFreeINTEL" => cl_ext_func!(clMemFreeINTEL: clMemFreeINTEL_fn),
+        "clMemBlockingFreeINTEL" => cl_ext_func!(clMemBlockingFreeINTEL: clMemBlockingFreeINTEL_fn),
+        "clGetMemAllocInfoINTEL" => cl_ext_func!(clGetMemAllocInfoINTEL: clGetMemAllocInfoINTEL_fn),
+        "clSetKernelArgMemPointerINTEL" => cl_ext_func!(clSetKernelArgSVMPointer: clSetKernelArgMemPointerINTEL_fn),
+        "clEnqueueMemFillINTEL" => cl_ext_func!(clEnqueueMemFillINTEL: clEnqueueMemFillINTEL_fn),
+        "clEnqueueMemcpyINTEL" => cl_ext_func!(clEnqueueMemcpyINTEL: clEnqueueMemcpyINTEL_fn),
+        "clEnqueueMigrateMemINTEL" => cl_ext_func!(clEnqueueMigrateMemINTEL: clEnqueueMigrateMemINTEL_fn),
+        "clEnqueueMemAdviseINTEL" => cl_ext_func!(clEnqueueMemAdviseINTEL: clEnqueueMemAdviseINTEL_fn),
+
         // DPCPP bug https://github.com/intel/llvm/issues/9964
         "clSetProgramSpecializationConstant" => cl_ext_func!(clSetProgramSpecializationConstant: clSetProgramSpecializationConstant_fn),
 
@@ -667,6 +680,28 @@ unsafe extern "C" fn clGetKernelSubGroupInfo(
     match unsafe {
         kernel.get_info_obj(
             (device, input_value_size, input_value, param_value_size),
+            param_name,
+            param_value_size,
+            param_value,
+            param_value_size_ret,
+        )
+    } {
+        Ok(_) => CL_SUCCESS as cl_int,
+        Err(e) => e,
+    }
+}
+
+unsafe extern "C" fn clGetMemAllocInfoINTEL(
+    context: cl_context,
+    ptr: *const ::std::os::raw::c_void,
+    param_name: cl_mem_info_intel,
+    param_value_size: usize,
+    param_value: *mut ::std::os::raw::c_void,
+    param_value_size_ret: *mut usize,
+) -> cl_int {
+    match unsafe {
+        context.get_info_obj(
+            ptr,
             param_name,
             param_value_size,
             param_value,

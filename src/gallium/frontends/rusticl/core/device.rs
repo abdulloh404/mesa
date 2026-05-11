@@ -800,6 +800,7 @@ impl DeviceBase {
 
         if self.bda_supported() {
             add_ext(1, 0, 2, "cl_ext_buffer_device_address");
+            add_ext(1, 0, 0, "cl_intel_unified_shared_memory");
         }
 
         if self.are_semaphores_supported() {

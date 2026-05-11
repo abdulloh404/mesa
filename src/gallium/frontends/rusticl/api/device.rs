@@ -37,6 +37,22 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
     fn query(&self, q: cl_device_info, v: CLInfoValue) -> CLResult<CLInfoRes> {
         let dev = Device::ref_from_raw(*self)?;
 
+        let usm_caps = |q: cl_device_info| -> cl_device_unified_shared_memory_capabilities_intel {
+            if !dev.bda_supported() {
+                return 0;
+            }
+            match q {
+                CL_DEVICE_HOST_MEM_CAPABILITIES_INTEL =>
+                    CL_UNIFIED_SHARED_MEMORY_ACCESS_INTEL.into(),
+                CL_DEVICE_DEVICE_MEM_CAPABILITIES_INTEL =>
+                    (CL_UNIFIED_SHARED_MEMORY_ACCESS_INTEL |
+                     CL_UNIFIED_SHARED_MEMORY_ATOMIC_ACCESS_INTEL).into(),
+                CL_DEVICE_SINGLE_DEVICE_SHARED_MEM_CAPABILITIES_INTEL =>
+                    CL_UNIFIED_SHARED_MEMORY_ACCESS_INTEL.into(),
+                _ => 0,
+            }
+        };
+
         // curses you CL_DEVICE_INTEGER_DOT_PRODUCT_ACCELERATION_PROPERTIES_4x8BIT_PACKED_KHR
         #[allow(non_upper_case_globals)]
         match q {
@@ -55,15 +71,13 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
             CL_DEVICE_BUILT_IN_KERNELS => v.write::<&CStr>(c""),
             CL_DEVICE_BUILT_IN_KERNELS_WITH_VERSION => v.write::<&[cl_name_version]>(&[]),
             CL_DEVICE_COMPILER_AVAILABLE => v.write::<bool>(true),
-            CL_DEVICE_CROSS_DEVICE_SHARED_MEM_CAPABILITIES_INTEL => {
-                v.write::<cl_device_device_enqueue_capabilities>(0)
-            }
+            CL_DEVICE_CROSS_DEVICE_SHARED_MEM_CAPABILITIES_INTEL =>
+                v.write::<cl_device_unified_shared_memory_capabilities_intel>(usm_caps(q)),
             CL_DEVICE_DEVICE_ENQUEUE_CAPABILITIES => {
                 v.write::<cl_device_device_enqueue_capabilities>(0)
             }
-            CL_DEVICE_DEVICE_MEM_CAPABILITIES_INTEL => {
-                v.write::<cl_device_unified_shared_memory_capabilities_intel>(0)
-            }
+            CL_DEVICE_DEVICE_MEM_CAPABILITIES_INTEL =>
+                v.write::<cl_device_unified_shared_memory_capabilities_intel>(usm_caps(q)),
             CL_DEVICE_DOUBLE_FP_CONFIG => v.write::<cl_device_fp_config>(
                 if dev.fp64_supported() {
                     let mut fp64_config = CL_FP_FMA
@@ -98,9 +112,8 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
             CL_DEVICE_HALF_FP_CONFIG if dev.fp16_supported() => {
                 v.write::<cl_device_fp_config>((CL_FP_ROUND_TO_NEAREST | CL_FP_INF_NAN).into())
             }
-            CL_DEVICE_HOST_MEM_CAPABILITIES_INTEL => {
-                v.write::<cl_device_unified_shared_memory_capabilities_intel>(0)
-            }
+            CL_DEVICE_HOST_MEM_CAPABILITIES_INTEL =>
+                v.write::<cl_device_unified_shared_memory_capabilities_intel>(usm_caps(q)),
             CL_DEVICE_HOST_UNIFIED_MEMORY => v.write::<bool>(dev.unified_memory()),
             CL_DEVICE_IL_VERSION => v.write::<&CStr>(SPIRV_SUPPORT_STRING),
             CL_DEVICE_ILS_WITH_VERSION => v.write::<&[cl_name_version]>(&SPIRV_SUPPORT),
@@ -289,12 +302,10 @@ unsafe impl CLInfo<cl_device_info> for cl_device_id {
             CL_DEVICE_SEMAPHORE_TYPES_KHR if dev.are_semaphores_supported() => {
                 v.write::<&[cl_semaphore_type_khr]>(&[CL_SEMAPHORE_TYPE_BINARY_KHR])
             }
-            CL_DEVICE_SHARED_SYSTEM_MEM_CAPABILITIES_INTEL => {
-                v.write::<cl_device_unified_shared_memory_capabilities_intel>(0)
-            }
-            CL_DEVICE_SINGLE_DEVICE_SHARED_MEM_CAPABILITIES_INTEL => {
-                v.write::<cl_device_unified_shared_memory_capabilities_intel>(0)
-            }
+            CL_DEVICE_SHARED_SYSTEM_MEM_CAPABILITIES_INTEL =>
+                v.write::<cl_device_unified_shared_memory_capabilities_intel>(usm_caps(q)),
+            CL_DEVICE_SINGLE_DEVICE_SHARED_MEM_CAPABILITIES_INTEL =>
+                v.write::<cl_device_unified_shared_memory_capabilities_intel>(usm_caps(q)),
             CL_DEVICE_SINGLE_FP_CONFIG => v.write::<cl_device_fp_config>(
                 (CL_FP_ROUND_TO_NEAREST | CL_FP_INF_NAN) as cl_device_fp_config,
             ),

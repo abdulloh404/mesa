@@ -529,6 +529,23 @@ impl Allocation {
         self.get_real_resource().migrate_to_hostptr(ctx, rw)
     }
 
+    /// Invalidate device copies so the next get_res_for_access will
+    /// migrate from the host.  Used for USM host allocations on dGPU
+    /// where CPU stores to the host pointer are invisible to the
+    /// device resource.
+    pub fn invalidate_device_copies(&self) {
+        let real = self.get_real_resource();
+        if real.can_skip_migration() || real.host_ptr == 0 {
+            return;
+        }
+        if let Ok(mut valid_on) = real.valid_on.lock() {
+            valid_on.retain(|e| matches!(e, ResourceValidityEntity::Host));
+            if valid_on.is_empty() {
+                valid_on.push(ResourceValidityEntity::Host);
+            }
+        }
+    }
+
     pub fn host_ptr(&self) -> *mut c_void {
         let mut host_ptr = self.get_real_resource().host_ptr;
 

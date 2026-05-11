@@ -28,6 +28,7 @@ use std::alloc;
 use std::alloc::Layout;
 use std::cmp;
 use std::collections::HashMap;
+use std::sync::OnceLock;
 use std::convert::TryInto;
 use std::ffi::c_int;
 use std::mem;
@@ -56,6 +57,9 @@ struct SVMAlloc {
     layout: Layout,
     vma: Option<NonZeroU64>,
     alloc: Arc<Allocation>,
+    usm_type: cl_unified_shared_memory_type_intel,
+    device: Option<usize>,
+    usm_flags: cl_mem_alloc_flags_intel,
 }
 
 impl SVMAlloc {
@@ -118,6 +122,8 @@ pub struct Context {
     svm: Mutex<SVMContext>,
     pub gl_ctx_manager: Option<GLCtxManager>,
     pub worker_queue: util::queue::Queue,
+    // Service queue for tracking USM operations to ensure proper synchronization on free
+    usm_service_queue: OnceLock<Arc<Queue>>,
 }
 
 impl_cl_type_trait!(cl_context, Context, CL_INVALID_CONTEXT);
@@ -131,18 +137,33 @@ impl Context {
         let worker_count = u32::max(util::cpu_count() / 2, 1);
         let max_job_count = worker_count * 8;
 
-        Arc::new(Self {
+        let ctx = Arc::new(Context {
             base: CLObjectBase::new(RusticlTypes::Context),
-            devs: devs,
-            properties: properties,
+            devs,
+            properties,
             dtors: Mutex::new(Vec::new()),
             bda_ptrs: Mutex::new(HashMap::new()),
             svm: Mutex::new(SVMContext {
                 svm_ptrs: TrackedPointers::new(),
             }),
-            gl_ctx_manager: gl_ctx_manager,
+            gl_ctx_manager,
             worker_queue: util::queue::Queue::new(c"clctxworker", max_job_count, worker_count),
-        })
+            usm_service_queue: OnceLock::new(),
+        });
+
+        if ctx.devs.len() == 1 {
+            let usm_service_queue = Queue::new(
+                Arc::clone(&ctx),
+                ctx.devs[0],
+                0,
+                Properties::default(),
+            )
+            .unwrap();
+
+            ctx.usm_service_queue.set(usm_service_queue).ok();
+        }
+
+        ctx
     }
 
     pub fn create_buffer(
@@ -410,6 +431,9 @@ impl Context {
                 layout: layout,
                 vma,
                 alloc: Arc::new(Allocation::new(buffers, 0, ptr)),
+                usm_type: CL_MEM_TYPE_UNKNOWN_INTEL,
+                device: None,
+                usm_flags: 0,
             },
         );
 
@@ -426,6 +450,16 @@ impl Context {
         let Some(alloc) = svm.svm_ptrs.find_alloc_precise(ptr) else {
             return Ok(None);
         };
+
+        // USM host and shared memory on non-system-SVM devices has
+        // separate host and device storage.  CPU stores to the host
+        // pointer aren't visible to the device resource, so force a
+        // host-to-device migration before kernel dispatch.
+        let host_accessible = alloc.usm_type == CL_MEM_TYPE_HOST_INTEL
+            || alloc.usm_type == CL_MEM_TYPE_SHARED_INTEL;
+        if host_accessible && !ctx.dev.system_svm_supported() {
+            alloc.alloc.invalidate_device_copies();
+        }
 
         Ok(Some(
             alloc.alloc.get_res_for_access(ctx, RWFlags::RW)?.new_ref(),
@@ -462,6 +496,17 @@ impl Context {
         let src = svm.svm_ptrs.find_alloc(src_addr);
         let dst = svm.svm_ptrs.find_alloc(dst_addr);
 
+        if let Some((_, src_alloc)) = &src {
+            // Same coherence fix as copy_svm_to_dev: CPU stores to
+            // USM host/shared pointers aren't visible to the device
+            // resource, so force migration before reading.
+            let host_accessible = src_alloc.usm_type == CL_MEM_TYPE_HOST_INTEL
+                || src_alloc.usm_type == CL_MEM_TYPE_SHARED_INTEL;
+            if host_accessible && !ctx.dev.system_svm_supported() {
+                src_alloc.alloc.invalidate_device_copies();
+            }
+        }
+
         if let Some((src_base, src_alloc)) = src {
             let src_res = src_alloc.alloc.get_res_for_access(ctx, RWFlags::RD)?;
             let src_offset = src_addr - src_base;
@@ -477,6 +522,11 @@ impl Context {
                     dst_offset as u32,
                     size as i32,
                 );
+
+                // For non-system-SVM allocations the host_ptr and GPU resource
+                // are backed by different memory.  Sync the host_ptr so the
+                // application can read it after clFinish.
+                dst_alloc.alloc.migrate_to_hostptr(ctx, RWFlags::RD)?;
             } else {
                 let map = ctx
                     .buffer_map(src_res, src_offset as i32, size as i32, RWFlags::RD)
@@ -496,6 +546,8 @@ impl Context {
                     src_addr as *const c_void,
                     size as u32,
                 );
+
+                dst_alloc.alloc.migrate_to_hostptr(ctx, RWFlags::RD)?;
             } else {
                 unsafe {
                     ptr::copy(src_addr as *const c_void, dst_addr as *mut c_void, size);
@@ -519,6 +571,8 @@ impl Context {
             let res = alloc.alloc.get_res_for_access(ctx, RWFlags::WR)?;
             let offset = svm_ptr - base;
             ctx.clear_buffer(res, &pattern, offset as u32, size as u32);
+
+            alloc.alloc.migrate_to_hostptr(ctx, RWFlags::RD)?;
         } else {
             let slice = unsafe {
                 slice::from_raw_parts_mut(svm_ptr as *mut _, size / size_of_val(&pattern))
@@ -580,6 +634,67 @@ impl Context {
 
     pub fn remove_svm_ptr(&self, ptr: usize) {
         self.svm.lock().unwrap().svm_ptrs.remove(ptr);
+    }
+
+    pub fn set_usm(
+        &self,
+        ptr: *mut c_void,
+        device: cl_device_id,
+        usm_type: cl_unified_shared_memory_type_intel,
+        flags: cl_mem_alloc_flags_intel,
+    ) -> Option<*mut c_void> {
+        self.svm
+            .lock()
+            .unwrap()
+            .svm_ptrs
+            .find_alloc_mut(ptr as usize)
+            .map(|(_, alloc): (_, &mut SVMAlloc)| -> *mut c_void {
+                alloc.usm_type = usm_type;
+                alloc.device = Some(device as usize);
+                alloc.usm_flags = flags;
+                ptr
+            })
+    }
+
+    pub fn clear_usm(&self, ptr: usize) {
+        if let Some((_, alloc)) = self.svm.lock().unwrap().svm_ptrs.find_alloc_mut(ptr) {
+            alloc.usm_type = CL_MEM_TYPE_UNKNOWN_INTEL;
+            alloc.device = None;
+            alloc.usm_flags = 0;
+        }
+    }
+
+    pub fn find_usm(
+        &self,
+        ptr: usize
+    ) -> Option<(cl_unified_shared_memory_type_intel, usize, cl_mem_alloc_flags_intel)> {
+        self.svm
+            .lock()
+            .unwrap()
+            .svm_ptrs
+            .find_alloc(ptr)
+            .map(|(_, alloc)| (alloc.usm_type, alloc.device.unwrap_or(0), alloc.usm_flags))
+    }
+
+    pub fn usm_ptrs_of_type(&self, usm_type: cl_unified_shared_memory_type_intel) -> Vec<usize> {
+        self.svm
+            .lock()
+            .unwrap()
+            .svm_ptrs
+            .iter()
+            .filter(|(_, alloc)| alloc.usm_type == usm_type)
+            .map(|(&base, _)| base)
+            .collect()
+    }
+
+    pub fn get_usm_queue(&self, ptr: usize) -> Option<Arc<Queue>> {
+        let q = self.usm_service_queue.get()?;
+        self.svm
+            .lock()
+            .unwrap()
+            .svm_ptrs
+            .find_alloc(ptr)
+            .map(|_| Arc::clone(q))
     }
 
     pub fn add_bda_ptr(&self, buffer: &Arc<Buffer>) {
