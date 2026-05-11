@@ -2507,8 +2507,8 @@ get_mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
       /* The offset is constant so we can use a 32-bit load and just shift it
        * around as needed.
        */
-      if (align < 4 && offset_is_const) {
-         assert(util_is_power_of_two_nonzero(align_mul) && align_mul >= 4);
+      if (align < 4 && offset_is_const && align_mul >= 4) {
+         assert(util_is_power_of_two_nonzero(align_mul));
          const unsigned pad = align_offset % 4;
          const unsigned comps32 = MIN2(DIV_ROUND_UP(bytes + pad, 4), 4);
          return (nir_mem_access_size_align) {
