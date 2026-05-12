@@ -1197,6 +1197,34 @@ compute_spill_cost(bi_context *ctx)
    return cost;
 }
 
+static void
+bi_eliminate_trivial_collects(bi_context *ctx)
+{
+   if (ctx->inputs->is_blend)
+      return;
+
+   bi_foreach_instr_global(ctx, I) {
+      if (I->op != BI_OPCODE_COLLECT_I32)
+         continue;
+
+      /* Bypass any MOV sources */
+      bi_foreach_src(I, s) {
+         if (!bi_is_ssa(I->src[s]))
+            continue;
+
+         /* Look for MOV defining this source reversely */
+         bi_foreach_instr_global_rev(ctx, M) {
+            if (M->op == BI_OPCODE_MOV_I32 &&
+                bi_is_equiv(M->dest[0], I->src[s]) &&
+                bi_is_ssa(M->src[0])) {
+               I->src[s] = M->src[0];
+               break;
+            }
+         }
+      }
+   }
+}
+
 void
 bi_register_allocate(bi_context *ctx)
 {
@@ -1210,6 +1238,8 @@ bi_register_allocate(bi_context *ctx)
 
    if (ctx->arch >= 9)
       va_lower_split_64bit(ctx);
+
+   bi_eliminate_trivial_collects(ctx);
 
    /* get estimate of register demand (must be done in SSA form)
     * and do a preliminary spill; this doesn't have to be perfect,
