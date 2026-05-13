@@ -947,6 +947,8 @@ panvk_lower_nir_io(nir_shader *nir)
     * instructions.
     */
    NIR_PASS(_, nir, nir_opt_constant_folding);
+
+   pan_nir_lower_mediump_io(nir);
 }
 
 static VkResult

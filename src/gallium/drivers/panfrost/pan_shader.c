@@ -582,7 +582,7 @@ panfrost_create_shader_state(struct pipe_context *pctx,
       struct pan_varying_layout *varying_layout = &so->vs_varying_layout;
       pan_varying_collect_formats(varying_layout, nir,
                                   panfrost_device_gpu_id(dev),
-                                  false /* lower_mediump */);
+                                  true /* lower_mediump */);
       pan_build_varying_layout_compact(varying_layout, nir,
                                        panfrost_device_gpu_id(dev));
    }

@@ -9,6 +9,7 @@
 
 #include "compiler/nir/nir.h"
 #include "panfrost/compiler/pan_compiler.h"
+#include "panfrost/compiler/pan_nir.h"
 #include "util/u_dynarray.h"
 
 void midgard_preprocess_nir(nir_shader *nir, uint64_t gpu_id);
@@ -89,6 +90,7 @@ static const nir_shader_compiler_options midgard_nir_options = {
       (nir_var_shader_in | nir_var_shader_out | nir_var_function_temp),
    .force_indirect_unrolling_sampler = true,
    .support_indirect_inputs = 0 /* TODO support indirect varyings */,
+   .lower_mediump_io = pan_nir_lower_mediump_io,
 };
 
 #endif
