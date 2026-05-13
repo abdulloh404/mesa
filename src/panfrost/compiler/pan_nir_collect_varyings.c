@@ -159,8 +159,7 @@ walk_varyings(UNUSED nir_builder *b, nir_instr *instr, void *data)
    unsigned size = nir_alu_type_get_type_size(type);
    assert(base_type & (nir_type_int | nir_type_uint | nir_type_float));
 
-   bool untrusted_type = sem.location >= VARYING_SLOT_VAR0 &&
-                         !sem.medium_precision;
+   bool untrusted_type = sem.location >= VARYING_SLOT_VAR0;
    if (untrusted_type) {
       /* Don't trust the type, varying_opts might have smashed everything
        * onto floats.  Replace all flat varyings with ints and smooth varyings
@@ -388,22 +387,6 @@ pan_varying_collect_formats(struct pan_varying_layout *layout, nir_shader *nir,
       } else {
          nir_alu_type type = nir_alu_type_get_base_type(slots[i].type);
          unsigned bit_size = nir_alu_type_get_type_size(slots[i].type);
-
-         /* The Vulkan spec requires types to match across all uses of a
-          * location but doesn't actually require RelaxedPrecision to match
-          * for the whole location.  So we can only apply mediump if every use
-          * of the location is mediump.
-          * Don't lower mediump integers, it has no measured impact and causes
-          * lots of bugs due to gallium shenanigans.
-          * Also allow the client to remove mediump lowering and keep the
-          * original types
-          */
-         bool can_lower_size = lower_mediump &&
-                               bit_size == 32 &&
-                               type == nir_type_float &&
-                               !slots[i].any_highp;
-         if (can_lower_size)
-            bit_size = 16;
 
          layout->slots[idx] = (struct pan_varying_slot){
             .location = i,
