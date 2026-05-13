@@ -29,10 +29,20 @@ libintel_compiler_nir = static_library(
   build_by_default : false,
 )
 
-brw_device_sha1_gen_src = custom_target('brw_device_sha1_gen.c',
-                                        input : ['brw_device_sha1_gen_c.py', '../dev/intel_device_info.py'],
-                                        output : ['brw_device_sha1_gen.c'],
-                                        command : [prog_python, '@INPUT0@', '--out', '@OUTPUT@'])
+brw_device_sha1_gen_src = custom_target(
+  'brw_device_sha1_gen.c',
+  input : ['brw_device_sha1_gen_c.py'],
+  output : ['brw_device_sha1_gen.c'],
+  command : [
+    python_runner,
+    '--python-path', 'src/intel/dev',
+    '--depfile', '@DEPFILE@',
+    '@INPUT0@',
+    '--',
+    '--out', '@OUTPUT0@'
+  ],
+  depfile : '@PLAINNAME@.d',
+)
 
 subdir('brw')
 subdir('jay')

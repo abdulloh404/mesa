@@ -117,10 +117,13 @@ brw_nir_lower_fsign = custom_target(
   input : 'brw_nir_lower_fsign.py',
   output : 'brw_nir_lower_fsign.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    python_runner,
+    '--python-path', dir_compiler_nir,
+    '@INPUT0@',
+    '--',
+    '@OUTPUT0@'
   ],
-  depend_files : nir_algebraic_depends,
-  capture : true,
+  depfile : '@PLAINNAME@.d',
 )
 
 brw_nir_workarounds = custom_target(
@@ -128,10 +131,13 @@ brw_nir_workarounds = custom_target(
   input : 'brw_nir_workarounds.py',
   output : 'brw_nir_workarounds.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    python_runner,
+    '--python-path', dir_compiler_nir,
+    '@INPUT0@',
+    '--',
+    '@OUTPUT0@'
   ],
-  depend_files : nir_algebraic_depends,
-  capture : true,
+  depfile : '@PLAINNAME@.d',
 )
 
 libintel_compiler_brw = static_library(

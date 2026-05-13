@@ -4,8 +4,11 @@
 jay_opcodes = custom_target(
   input : ['jay_opcodes_gen.py'],
   output : ['jay_opcodes.c', 'jay_opcodes.h'],
-  command : [prog_python, '@INPUT@', '--code', '@OUTPUT0@', '--header', '@OUTPUT1@'],
-  depend_files : files('jay_opcodes.py'),
+  command : [
+    python_runner, '@INPUT0@', '--',
+    '--code', '@OUTPUT0@', '--header', '@OUTPUT1@',
+  ],
+  depfile : 'jay_opecodes_gen.py.d',
 )
 
 idep_jay_opcodes_h = declare_dependency(
@@ -16,8 +19,8 @@ idep_jay_opcodes_h = declare_dependency(
 jay_extra_info_h = custom_target(
   input : ['jay_extra_info.h.py'],
   output : 'jay_extra_info.h',
-  command : [prog_python, '@INPUT@', '@OUTPUT@'],
-  depend_files : files('jay_opcodes.py'),
+  command : [python_runner, '@INPUT0@', '--', '@OUTPUT0@'],
+  depfile : '@PLAINNAME@.d',
 )
 
 idep_jay_extra_info_h = declare_dependency(
@@ -28,8 +31,8 @@ idep_jay_extra_info_h = declare_dependency(
 jay_builder_opcodes_h = custom_target(
   input : 'jay_builder_opcodes.h.py',
   output : 'jay_builder_opcodes.h',
-  command : [prog_python, '@INPUT@', '@OUTPUT@'],
-  depend_files : files('jay_opcodes.py'),
+  command : [python_runner, '@INPUT0@', '--', '@OUTPUT0@'],
+  depfile : '@PLAINNAME@.d',
 )
 
 idep_jay_builder_opcodes_h = declare_dependency(
@@ -41,8 +44,14 @@ jay_nir_algebraic = custom_target(
   'jay_nir_algebraic.c',
   input : ['jay_nir_algebraic.py'],
   output : 'jay_nir_algebraic.c',
-  command : [prog_python, '@INPUT@', '@OUTPUT@', '-p', dir_compiler_nir] ,
-  depend_files : nir_algebraic_depends,
+  command : [
+    python_runner,
+    '--python-path', dir_compiler_nir,
+    '@INPUT0@',
+    '--',
+    '@OUTPUT0@'
+  ],
+  depfile : '@PLAINNAME@.d',
 )
 
 libintel_compiler_jay_files = files(
