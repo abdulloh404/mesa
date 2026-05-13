@@ -10,18 +10,22 @@ endif
 intel_tracepoint_files = custom_target(
   'intel_tracepoints.[ch]',
   input : 'intel_tracepoints.py',
-  output : ['intel_tracepoints.h',
-            'intel_tracepoints_perfetto.h',
-            'intel_tracepoints.c'],
+  output : [
+    'intel_tracepoints.h',
+    'intel_tracepoints_perfetto.h',
+    'intel_tracepoints.c',
+  ],
   command : [
-    prog_python, '@INPUT@',
-    '-p', join_paths(dir_source_root, 'src/util/perf/'),
+    python_runner,
+    '--python-path', 'src/util/perf',
+    '@INPUT0@',
+    '--',
     '--utrace-hdr', '@OUTPUT0@',
     '--perfetto-hdr', '@OUTPUT1@',
     '--utrace-src', '@OUTPUT2@',
     intel_tracepoint_android_opts,
   ],
-  depend_files : u_trace_py,
+  depfile : 'intel_tracepoints.py.d',
 )
 
 libintel_driver_ds_deps = [

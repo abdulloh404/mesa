@@ -22,7 +22,11 @@
 #
 
 import argparse
-import sys
+
+from u_trace import Header, HeaderScope
+from u_trace import Tracepoint
+from u_trace import TracepointArg as Arg
+from u_trace import TracepointArgStruct as ArgStruct
 
 # List of the default tracepoints enabled. By default most tracepoints are
 # enabled, set tp_default=False to disable them by default.
@@ -34,12 +38,6 @@ intel_default_tps = []
 # Tracepoint definitions:
 #
 def define_tracepoints(args):
-    from u_trace import Header, HeaderScope
-    from u_trace import ForwardDecl
-    from u_trace import Tracepoint
-    from u_trace import TracepointArg as Arg
-    from u_trace import TracepointArgStruct as ArgStruct
-
     Header('intel_driver_ds.h', scope=HeaderScope.SOURCE)
     Header('vulkan/vulkan_core.h', scope=HeaderScope.SOURCE|HeaderScope.PERFETTO)
     Header('blorp/blorp_priv.h', scope=HeaderScope.HEADER)
@@ -417,13 +415,11 @@ def generate_code(args):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('-p', '--import-path', required=True)
     parser.add_argument('--utrace-src', required=True)
     parser.add_argument('--utrace-hdr', required=True)
     parser.add_argument('--perfetto-hdr', required=True)
     parser.add_argument('--android', action="store_true")
     args = parser.parse_args()
-    sys.path.insert(0, args.import_path)
     define_tracepoints(args)
     generate_code(args)
 
