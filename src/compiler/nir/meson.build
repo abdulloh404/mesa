@@ -1,53 +1,49 @@
 # Copyright © 2017 Intel Corporation
 # SPDX-License-Identifier: MIT
 
-nir_depends = files('nir_opcodes.py', 'nir_intrinsics.py')
-
 nir_algebraic_depends = files('nir_opcodes.py', 'nir_algebraic.py')
 
 nir_builder_opcodes_h = custom_target(
   'nir_builder_opcodes.h',
   input : 'nir_builder_opcodes_h.py',
   output : 'nir_builder_opcodes.h',
-  command : [prog_python, '@INPUT@'],
-  capture : true,
-  depend_files : nir_depends,
+  command : [python_runner, '@INPUT0@', '--', '@OUTPUT@'],
+  depfile : '@PLAINNAME@.d,'
 )
 
 nir_constant_expressions_c = custom_target(
   'nir_constant_expressions.c',
   input : 'nir_constant_expressions.py',
   output : 'nir_constant_expressions.c',
-  command : [prog_python, '@INPUT@'],
-  capture : true,
-  depend_files : nir_depends,
+  command : [python_runner, '@INPUT0@', '--', '@OUTPUT@'],
+  depfile : '@PLAINNAME@.d,'
 )
 
 nir_opcodes_h = custom_target(
   'nir_opcodes.h',
   input : 'nir_opcodes_h.py',
   output : 'nir_opcodes.h',
-  command : [prog_python, '@INPUT@'],
-  capture : true,
-  depend_files : nir_depends,
+  command : [python_runner, '@INPUT0@', '--', '@OUTPUT@'],
+  depfile : '@PLAINNAME@.d,'
 )
 
 nir_opcodes_c = custom_target(
   'nir_opcodes.c',
   input : 'nir_opcodes_c.py',
   output : 'nir_opcodes.c',
-  command : [prog_python, '@INPUT@'],
-  capture : true,
-  depend_files : nir_depends,
+  command : [python_runner, '@INPUT0@', '--', '@OUTPUT@'],
+  depfile : '@PLAINNAME@.d,'
 )
 
 nir_opt_algebraic = custom_target(
   'nir_opt_algebraic',
   input : 'nir_opt_algebraic.py',
   output : ['nir_opt_algebraic.c'] + (with_tests ? ['nir_opt_algebraic_pattern_test.cpp'] : []),
-  command : [prog_python, '@INPUT@', '--out', '@OUTPUT0@'] +
-            (with_tests ? ['--out-tests', '@OUTPUT1@'] : []),
-  depend_files : nir_algebraic_depends,
+  command : [
+    python_runner, '@INPUT0@', '--', '--out', '@OUTPUT@',
+    (with_tests ? ['--out-tests', '@OUTPUT1@'] : []),
+  ],
+  depfile : 'nir_opt_algebraic.py.d,'
 )
 nir_opt_algebraic_c = nir_opt_algebraic[0]
 
@@ -55,27 +51,24 @@ nir_intrinsics_h = custom_target(
   'nir_intrinsics.h',
   input : 'nir_intrinsics_h.py',
   output : 'nir_intrinsics.h',
-  command : [prog_python, '@INPUT@', '--out', '@OUTPUT@'],
-  capture : false,
-  depend_files : files('nir_intrinsics.py'),
+  command : [python_runner, '@INPUT0@', '--', '--out', '@OUTPUT@'],
+  depfile : '@PLAINNAME@.d,'
 )
 
 nir_intrinsics_indices_h = custom_target(
   'nir_intrinsics_indices.h',
   input : 'nir_intrinsics_indices_h.py',
   output : 'nir_intrinsics_indices.h',
-  command : [prog_python, '@INPUT@', '--out', '@OUTPUT@'],
-  capture : false,
-  depend_files : files('nir_intrinsics.py'),
+  command : [python_runner, '@INPUT0@', '--', '--out', '@OUTPUT@'],
+  depfile : '@PLAINNAME@.d,'
 )
 
 nir_intrinsics_c = custom_target(
   'nir_intrinsic.c',
   input : 'nir_intrinsics_c.py',
   output : 'nir_intrinsics.c',
-  command : [prog_python, '@INPUT@', '--out', '@OUTPUT@'],
-  capture: false,
-  depend_files : files('nir_intrinsics.py'),
+  command : [python_runner, '@INPUT0@', '--', '--out', '@OUTPUT@'],
+  depfile : '@PLAINNAME@.d,'
 )
 
 with_nir_headers_only = (

@@ -39,7 +39,20 @@ typedef enum {
 
 #endif /* _NIR_OPCODES_ */"""
 
-from nir_opcodes import opcodes
+import argparse
+
 from mako.template import Template
 
-print(Template(template).render(opcodes=opcodes))
+from nir_opcodes import opcodes
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('output')
+    args = parser.parse_args()
+
+    with open(args.output, 'w', encoding='utf-8') as f:
+        f.write(Template(template).render(opcodes=opcodes))
+
+
+if __name__ == '__main__':
+    main()

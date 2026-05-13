@@ -21,15 +21,16 @@
 # FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 # IN THE SOFTWARE.
 
-import argparse
 from collections import OrderedDict
-import nir_algebraic
+from math import pi
+import argparse
+import itertools
+import math
+import struct
+
 from nir_algebraic import TestStatus
 from nir_opcodes import type_sizes
-import itertools
-import struct
-from math import pi
-import math
+import nir_algebraic
 
 # Convenience variables
 a = 'a'
@@ -4289,68 +4290,73 @@ for s in [8, 16]:
             ((u2u, (op, ('i2i32', aN), ('i2i32', bN))), (op, a, b)),
         ])
 
-parser = argparse.ArgumentParser()
-parser.add_argument('--out', required=True)
-parser.add_argument('--out-tests')
-args = parser.parse_args()
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--out', required=True)
+    parser.add_argument('--out-tests')
+    args = parser.parse_args()
 
-build_tests = args.out_tests is not None
+    build_tests = args.out_tests is not None
 
-passes = []
+    passes = []
 
-passes.append(nir_algebraic.AlgebraicPass(
-    "nir_opt_algebraic",
-    optimizations,
-    build_tests=build_tests
-))
+    passes.append(nir_algebraic.AlgebraicPass(
+        "nir_opt_algebraic",
+        optimizations,
+        build_tests=build_tests
+    ))
 
-passes.append(nir_algebraic.AlgebraicPass(
-    "nir_opt_algebraic_before_ffma",
-    before_ffma_optimizations,
-    build_tests=build_tests
-))
+    passes.append(nir_algebraic.AlgebraicPass(
+        "nir_opt_algebraic_before_ffma",
+        before_ffma_optimizations,
+        build_tests=build_tests
+    ))
 
-passes.append(nir_algebraic.AlgebraicPass(
-    "nir_opt_algebraic_before_lower_int64",
-    before_lower_int64_optimizations,
-    build_tests=build_tests
-))
+    passes.append(nir_algebraic.AlgebraicPass(
+        "nir_opt_algebraic_before_lower_int64",
+        before_lower_int64_optimizations,
+        build_tests=build_tests
+    ))
 
-passes.append(nir_algebraic.AlgebraicPass(
-    "nir_opt_algebraic_late",
-    late_optimizations,
-    build_tests=build_tests
-))
+    passes.append(nir_algebraic.AlgebraicPass(
+        "nir_opt_algebraic_late",
+        late_optimizations,
+        build_tests=build_tests
+    ))
 
-passes.append(nir_algebraic.AlgebraicPass(
-    "nir_opt_algebraic_distribute_src_mods",
-    distribute_src_mods,
-    build_tests=build_tests
-))
+    passes.append(nir_algebraic.AlgebraicPass(
+        "nir_opt_algebraic_distribute_src_mods",
+        distribute_src_mods,
+        build_tests=build_tests
+    ))
 
-passes.append(nir_algebraic.AlgebraicPass(
-    "nir_opt_algebraic_integer_promotion",
-    integer_promotion_optimizations,
-    build_tests=build_tests
-))
+    passes.append(nir_algebraic.AlgebraicPass(
+        "nir_opt_algebraic_integer_promotion",
+        integer_promotion_optimizations,
+        build_tests=build_tests
+    ))
 
-passes.append(nir_algebraic.AlgebraicPass(
-    "nir_opt_reassociate_matrix_mul",
-    mat_mul_optimizations,
-    build_tests=build_tests
-))
+    passes.append(nir_algebraic.AlgebraicPass(
+        "nir_opt_reassociate_matrix_mul",
+        mat_mul_optimizations,
+        build_tests=build_tests
+    ))
 
-passes.append(nir_algebraic.AlgebraicPass(
-    "nir_opt_reassociate_for_fma",
-    reassoc_fma_optimizations,
-    build_tests=build_tests
-))
+    passes.append(nir_algebraic.AlgebraicPass(
+        "nir_opt_reassociate_for_fma",
+        reassoc_fma_optimizations,
+        build_tests=build_tests
+    ))
 
-if build_tests:
-    with open(args.out_tests, "w", encoding='utf-8') as f:
+    if build_tests:
+        with open(args.out_tests, "w", encoding='utf-8') as f:
+            for p in passes:
+                f.write(p.render_tests())
+
+    with open(args.out, "w", encoding='utf-8') as f:
         for p in passes:
-            f.write(p.render_tests())
+            f.write(p.render())
 
-with open(args.out, "w", encoding='utf-8') as f:
-    for p in passes:
-        f.write(p.render())
+
+if __name__ == '__main__':
+    main()

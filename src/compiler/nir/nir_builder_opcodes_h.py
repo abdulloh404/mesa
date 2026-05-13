@@ -225,9 +225,12 @@ nir_${prefix}le_imm(nir_builder *build, nir_def *src1, uint64_t src2)
 
 #endif /* _NIR_BUILDER_OPCODES_ */"""
 
+import argparse
+
+from mako.template import Template
+
 from nir_opcodes import opcodes, type_size, type_base_type
 from nir_intrinsics import INTR_OPCODES, WRITE_MASK, ALIGN_MUL, IO_SEMANTICS, DEST_TYPE, SRC_TYPE
-from mako.template import Template
 
 # List of intrinsics that also need a nir_build_ prefixed factory macro.
 build_prefixed_intrinsics = [
@@ -248,13 +251,23 @@ build_prefixed_intrinsics = [
    "deref_mode_is",
 ]
 
-print(Template(template).render(opcodes=opcodes,
-                                type_size=type_size,
-                                type_base_type=type_base_type,
-                                INTR_OPCODES=INTR_OPCODES,
-                                WRITE_MASK=WRITE_MASK,
-                                ALIGN_MUL=ALIGN_MUL,
-                                IO_SEMANTICS=IO_SEMANTICS,
-                                DEST_TYPE=DEST_TYPE,
-                                SRC_TYPE=SRC_TYPE,
-                                build_prefixed_intrinsics=build_prefixed_intrinsics))
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('output')
+    args = parser.parse_args()
+
+    with open(args.output, 'w', encoding='utf-8') as f:
+        f.write(Template(template).render(opcodes=opcodes,
+                                          type_size=type_size,
+                                          type_base_type=type_base_type,
+                                          INTR_OPCODES=INTR_OPCODES,
+                                          WRITE_MASK=WRITE_MASK,
+                                          ALIGN_MUL=ALIGN_MUL,
+                                          IO_SEMANTICS=IO_SEMANTICS,
+                                          DEST_TYPE=DEST_TYPE,
+                                          SRC_TYPE=SRC_TYPE,
+                                          build_prefixed_intrinsics=build_prefixed_intrinsics))
+
+
+if __name__ == '__main__':
+    main()

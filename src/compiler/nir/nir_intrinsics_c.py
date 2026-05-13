@@ -66,10 +66,9 @@ const char *nir_intrinsic_index_names[NIR_INTRINSIC_NUM_INDEX_FLAGS] = {
 };
 """
 
-from nir_intrinsics import INTR_OPCODES, INTR_INDICES
 from mako.template import Template
 import argparse
-import os
+from nir_intrinsics import INTR_OPCODES, INTR_INDICES
 
 def main():
     parser = argparse.ArgumentParser()
