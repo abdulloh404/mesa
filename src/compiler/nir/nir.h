@@ -1463,6 +1463,13 @@ typedef enum {
     * iff the operation's nir_fp_no_reassoc bit is not set.
     */
    NIR_OP_IS_INEXACT_ASSOCIATIVE = (1 << 3),
+
+   /**
+    * Operation where the dest bit_size is determined by src[0] and other
+    * sources may have a different bit_size.
+    */
+   NIR_OP_IS_VARIABLE_SRC_BIT_SIZE = (1 << 4),
+
 } nir_op_algebraic_property;
 
 /* vec16 is the widest ALU op in NIR, making the max number of input of ALU

@@ -525,15 +525,16 @@ class BitSizeValidator(object):
     assigned a type and that type may or may not specify a bit size.  Sources
     and destinations whose type does not specify a bit size are considered
     "unsized" and automatically take on the bit size of the corresponding
-    register or SSA value.  NIR has two simple rules for bit sizes that are
+    register or SSA value.  NIR has three simple rules for bit sizes that are
     validated by nir_validator:
 
      1) A given SSA def or register has a single bit size that is respected by
         everything that reads from it or writes to it.
 
-     2) The bit sizes of all unsized inputs/outputs on any given ALU
-        instruction must match.  They need not match the sized inputs or
-        outputs but they must match each other.
+     2) The first unsized input determines the bit size of unsized outputs.
+
+     3) Unless "variable_src_bit_size" is specified, the bit sizes of all
+        unsized inputs on any given ALU instruction must match.
 
     In order to keep nir_algebraic relatively simple and easy-to-use,
     nir_search supports a type of bit-size inference based on the two rules
@@ -724,6 +725,10 @@ class BitSizeValidator(object):
         # sources have an incompatible bit-size won't produce an error message
         # involving the destination.
         first_unsized_src = None
+
+        # For variable src bit_sizes, only unify src0 and constant replacement values.
+        flex_size = "variable_src_bit_size" in nir_op.algebraic_properties
+
         for src_type, src in zip(nir_op.input_types, val.sources):
             src_type_bits = type_bits(src_type)
             if src_type_bits == 0:
@@ -731,14 +736,14 @@ class BitSizeValidator(object):
                     first_unsized_src = src
                     continue
 
-                if self.is_search:
+                if self.is_search and not flex_size:
                     self.unify_bit_size(first_unsized_src, src,
                                         lambda first_unsized_src_bit_size, src_bit_size:
                                         'Source {} of {} must have bit size {}, while source {} '
                                         'must have incompatible bit size {}'.format(
                                             first_unsized_src, val, first_unsized_src_bit_size,
                                             src, src_bit_size))
-                else:
+                elif not flex_size or isinstance(val.sources[1], Constant):
                     self.unify_bit_size(first_unsized_src, src,
                                         lambda first_unsized_src_bit_size, src_bit_size:
                                         'Sources {} (bit size of {}) and {} (bit size of {}) '

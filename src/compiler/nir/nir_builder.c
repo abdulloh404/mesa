@@ -95,7 +95,8 @@ nir_builder_alu_instr_finish_and_insert(nir_builder *build, nir_alu_instr *instr
          unsigned src_bit_size = instr->src[i].src.ssa->bit_size;
          if (nir_alu_type_get_type_size(op_info->input_types[i]) == 0) {
             if (bit_size)
-               assert(src_bit_size == bit_size);
+               assert(src_bit_size == bit_size ||
+                      (op_info->algebraic_properties & NIR_OP_IS_VARIABLE_SRC_BIT_SIZE));
             else
                bit_size = src_bit_size;
          } else {
