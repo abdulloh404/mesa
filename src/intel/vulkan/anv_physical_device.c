@@ -3271,11 +3271,8 @@ anv_get_memory_budget(VkPhysicalDevice physicalDevice,
       double heap_proportion = (double) heap_size / total_heaps_size;
       VkDeviceSize available_prop = mem_available * heap_proportion;
 
-      /*
-       * Let's not incite the app to starve the system: report at most 90% of
-       * the available heap memory.
-       */
-      uint64_t heap_available = available_prop * 9 / 10;
+      const float budget_percentage = device->instance->heap_budget_percent;
+      const uint64_t heap_available = available_prop * budget_percentage;
       heap_budget = MIN2(heap_size, heap_used + heap_available);
 
       /*

@@ -926,6 +926,8 @@ struct anv_instance {
     struct driOptionCache                       dri_options;
     struct driOptionCache                       available_dri_options;
 
+    float                                       heap_budget_percent;
+
     /**
      * Workarounds for game bugs.
      */

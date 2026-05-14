@@ -116,6 +116,14 @@ static const driOptionDescription anv_dri_options[] = {
    DRI_CONF_SECTION_QUALITY
       DRI_CONF_PP_LOWER_DEPTH_RANGE_RATE()
    DRI_CONF_SECTION_END
+
+   DRI_CONF_SECTION_MISCELLANEOUS
+      /*
+       * Let's not incite the app to starve the system: report at most 90% of
+       * the available heap memory.
+       */
+      DRI_CONF_VK_HEAP_BUDGET_PERCENT(0.9f)
+   DRI_CONF_SECTION_END
 };
 
 static const struct debug_control debug_control[] = {
@@ -215,6 +223,9 @@ anv_init_dri_options(struct anv_instance *instance)
                        instance->vk.app_info.app_version,
                        instance->vk.app_info.engine_name,
                        instance->vk.app_info.engine_version);
+
+    instance->heap_budget_percent =
+       driQueryOptionf(&instance->dri_options, "vk_heap_budget_percent");
 
     instance->assume_full_subgroups =
        driQueryOptioni(&instance->dri_options, "anv_assume_full_subgroups");

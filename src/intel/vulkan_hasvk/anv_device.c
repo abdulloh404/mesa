@@ -54,6 +54,7 @@
 #include "vk_util.h"
 #include "vk_deferred_operation.h"
 #include "vk_drm_syncobj.h"
+#include "vk_physical_device.h"
 #include "common/i915/intel_defines.h"
 #include "common/i915/intel_gem.h"
 #include "common/intel_debug_identifier.h"
@@ -85,6 +86,10 @@ static const driOptionDescription anv_dri_options[] = {
 
    DRI_CONF_SECTION_QUALITY
       DRI_CONF_PP_LOWER_DEPTH_RANGE_RATE()
+   DRI_CONF_SECTION_END
+
+   DRI_CONF_SECTION_MISCELLANEOUS
+      DRI_CONF_VK_HEAP_BUDGET_PERCENT(0.9f)
    DRI_CONF_SECTION_END
 };
 
@@ -1937,6 +1942,9 @@ anv_init_dri_options(struct anv_instance *instance)
                        instance->vk.app_info.engine_name,
                        instance->vk.app_info.engine_version);
 
+    instance->heap_budget_percent =
+            driQueryOptionf(&instance->dri_options, "vk_heap_budget_percent");
+
     instance->assume_full_subgroups =
             driQueryOptioni(&instance->dri_options, "anv_assume_full_subgroups");
     instance->limit_trig_input_range =
@@ -2118,6 +2126,7 @@ anv_get_memory_budget(VkPhysicalDevice physicalDevice,
                       VkPhysicalDeviceMemoryBudgetPropertiesEXT *memoryBudget)
 {
    ANV_FROM_HANDLE(anv_physical_device, device, physicalDevice);
+   const struct anv_instance *instance = device->instance;
 
    if (!device->vk.supported_extensions.EXT_memory_budget)
       return;
@@ -2137,20 +2146,13 @@ anv_get_memory_budget(VkPhysicalDevice physicalDevice,
       total_heaps_size = total_sys_heaps_size;
       mem_available = device->sys.available;
 
-      double heap_proportion = (double) heap_size / total_heaps_size;
-      VkDeviceSize available_prop = mem_available * heap_proportion;
+      float percentage = instance->heap_budget_percent;
+      /* Scale the budget the same way the heap was scaled. */
+      percentage *= (float)((double)heap_size / total_heaps_size);
 
-      /*
-       * Let's not incite the app to starve the system: report at most 90% of
-       * the available heap memory.
-       */
-      uint64_t heap_available = available_prop * 9 / 10;
-      heap_budget = MIN2(heap_size, heap_used + heap_available);
-
-      /*
-       * Round down to the nearest MB
-       */
-      heap_budget &= ~((1ull << 20) - 1);
+      heap_budget =
+         vk_physical_device_heap_budget(mem_available, percentage, heap_size,
+                                        heap_scale, heap_used);
 
       /*
        * The heapBudget value must be non-zero for array elements less than
