@@ -109,10 +109,6 @@ struct pvr_device {
 
       struct pvr_spm_per_load_program_state {
          pvr_dev_addr_t pds_pixel_program_offset;
-         pvr_dev_addr_t pds_uniform_program_offset;
-
-         uint32_t pds_texture_program_data_size;
-         uint32_t pds_texture_program_temps_count;
       } load_program[PVR_NUM_SPM_LOAD_SHADERS];
    } spm_load_state;
 
@@ -180,6 +176,9 @@ struct pvr_device {
 
       pdsc_program *kick_usc;
       struct pvr_pds_upload kick_usc_code;
+
+      pdsc_program *texture_uniform;
+      struct pvr_pds_upload texture_uniform_code;
    } pdsc_precomp_programs;
 
    struct pvr_border_color_table *border_color_table;
