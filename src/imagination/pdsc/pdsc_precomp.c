@@ -37,6 +37,7 @@ struct pdsc_precomp_info {
 #include "programs/pdsc_fence.h"
 #include "programs/pdsc_draw_indirect.h"
 #include "programs/pdsc_kick_usc.h"
+#include "programs/pdsc_texture_uniform.h"
 
 #define PRECOMP(_name, _feature_variants)    \
    {                                         \
@@ -66,6 +67,7 @@ static const struct pdsc_precomp_info pdsc_precomp_infos[] = {
    PRECOMP_ALIGNS(draw_indirect, 0),
    PRECOMP_ALIGNS(draw_indexed_indirect, 0),
    PRECOMP(kick_usc, 0),
+   PRECOMP(texture_uniform, 0),
 };
 #undef PRECOMP
 

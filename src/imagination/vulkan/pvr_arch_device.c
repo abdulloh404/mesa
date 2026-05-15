@@ -571,6 +571,7 @@ pvr_device_finish_pdsc_precomp_programs(struct pvr_device *device)
    finish_align(draw_indirect, 1);
    finish_align(draw_indirect, 0);
 
+   finish(texture_uniform);
    finish(kick_usc);
    finish(shared_storing);
    finish(fence_terminate);
@@ -686,6 +687,7 @@ static VkResult pvr_device_init_pdsc_precomp_programs(struct pvr_device *device)
    upload(fence_terminate);
    upload(shared_storing);
    upload(kick_usc);
+   upload(texture_uniform);
 
    upload_align(draw_indirect, 0);
    upload_align(draw_indirect, 1);
