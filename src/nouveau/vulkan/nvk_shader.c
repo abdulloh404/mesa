@@ -1012,6 +1012,9 @@ nvk_compile_shader(struct nvk_device *dev,
       }
    }
 
+   memcpy(&shader->source_hash, info->nir->info.source_blake3,
+          sizeof(shader->source_hash));
+
    *shader_out = &shader->vk;
 
    return VK_SUCCESS;

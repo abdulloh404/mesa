@@ -118,6 +118,14 @@ struct nvk_shader {
    uint16_t push_dw_count;
    uint16_t vtgm_push_dw_count;
    uint32_t *push_dw;
+
+   /* The lower 64 bits of the shader's SPIR-V hash. Populated during
+    * compilation and used by u_trace tracepoints to track shaders. We take the
+    * lower 64 bits and not the full hash because u_trace internally has an
+    * internal payload size limit of PAYLOAD_BUFFER_SIZE which is currently
+    * 256B (see util/perf/u_trace.c).
+    */
+   uint64_t source_hash;
 };
 
 VK_DEFINE_NONDISP_HANDLE_CASTS(nvk_shader, vk.base, VkShaderEXT,
@@ -151,5 +159,11 @@ nvk_compile_nir_shader(struct nvk_device *dev, nir_shader *nir,
 
 uint32_t mesa_to_nv9097_shader_type(mesa_shader_stage stage);
 uint32_t nvk_pipeline_bind_group(mesa_shader_stage stage);
+
+static inline uint64_t
+nvk_shader_source_hash(const struct nvk_shader *shader)
+{
+   return shader ? shader->source_hash : 0;
+}
 
 #endif
