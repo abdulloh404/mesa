@@ -1203,7 +1203,7 @@ struct nvk_copy_indirect_push {
 };
 
 static nir_shader *
-build_copy_indierct_shader(void)
+build_copy_indirect_shader(void)
 {
    nir_builder build =
       nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, NULL,
@@ -1258,7 +1258,7 @@ get_copy_indirect_shader(struct nvk_device *dev,
       return VK_SUCCESS;
    }
 
-   nir_shader *nir = build_copy_indierct_shader();
+   nir_shader *nir = build_copy_indirect_shader();
    VkResult result = nvk_compile_nir_shader(dev, nir, &dev->vk.alloc, &shader);
    if (result != VK_SUCCESS)
       return result;
