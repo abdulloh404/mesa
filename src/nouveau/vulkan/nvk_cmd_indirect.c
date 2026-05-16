@@ -784,6 +784,13 @@ build_init_shader(struct nvk_device *dev,
    build.shader->info.workgroup_size[0] = 32;
    nir_builder *b = &build;
 
+   struct mesa_blake3 ctx;
+   _mesa_blake3_init(&ctx);
+   _mesa_blake3_update(&ctx, build.shader->info.name,
+                       strlen(build.shader->info.name));
+   _mesa_blake3_update(&ctx, info, sizeof(*info));
+   _mesa_blake3_final(&ctx, build.shader->info.source_blake3);
+
    struct process_cmd_in in = load_process_cmd_in(b);
 
    if (qmd_size_per_seq_B > 0) {
@@ -812,6 +819,13 @@ build_process_shader(struct nvk_device *dev,
                                      "nvk-process-indirect-commands");
    build.shader->info.workgroup_size[0] = 32;
    nir_builder *b = &build;
+
+   struct mesa_blake3 ctx;
+   _mesa_blake3_init(&ctx);
+   _mesa_blake3_update(&ctx, build.shader->info.name,
+                       strlen(build.shader->info.name));
+   _mesa_blake3_update(&ctx, info, sizeof(*info));
+   _mesa_blake3_final(&ctx, build.shader->info.source_blake3);
 
    struct process_cmd_in in = load_process_cmd_in(b);
 
@@ -1209,6 +1223,12 @@ build_copy_indirect_shader(void)
       nir_builder_init_simple_shader(MESA_SHADER_COMPUTE, NULL,
                                      "nvk-meta-copy-indirect");
    nir_builder *b = &build;
+
+   struct mesa_blake3 ctx;
+   _mesa_blake3_init(&ctx);
+   _mesa_blake3_update(&ctx, build.shader->info.name,
+                       strlen(build.shader->info.name));
+   _mesa_blake3_final(&ctx, build.shader->info.source_blake3);
 
    struct glsl_struct_field push_fields[] = {
       { .type = glsl_uint64_t_type(), .name = "in", .offset = 0 },
