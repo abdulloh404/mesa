@@ -256,7 +256,13 @@ save_glx_visual( Display *dpy, XVisualInfo *vinfo,
                               GLX_NONE_EXT );
    if (xmvis) {
       /* Allocate more space for additional visual */
-      VisualTable = realloc(VisualTable, sizeof(XMesaVisual) * (NumVisuals + 1));
+      XMesaVisual *new_table =
+         realloc(VisualTable, sizeof(XMesaVisual) * (NumVisuals + 1));
+      if (!new_table) {
+         XMesaDestroyVisual(xmvis);
+         return NULL;
+      }
+      VisualTable = new_table;
       /* add xmvis to the list */
       VisualTable[NumVisuals] = xmvis;
       NumVisuals++;
