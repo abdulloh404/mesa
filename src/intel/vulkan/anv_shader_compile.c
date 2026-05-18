@@ -1430,6 +1430,17 @@ anv_shader_lower_nir(struct anv_device *device,
       }
    }
 
+   /* Disable multi polygon when a flat interpolated variable is used to index
+    * a descriptor array. This allows to drop non-uniform peeling loops.
+    */
+   if (devinfo->ver >= 12 &&
+       nir->info.stage == MESA_SHADER_FRAGMENT &&
+       anv_nir_has_flat_interp_descriptor(nir)) {
+      shader_data->key.fs.max_polygons = 1;
+      nir->options = &compiler->fs_options_no_multi_polygons;
+      NIR_PASS(_, nir, nir_opt_non_uniform_access);
+   }
+
    /* Apply the actual layout to UBOs, SSBOs, and textures */
    if (shader_data->info->flags & VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT) {
       NIR_PASS(_, nir, anv_nir_lower_descriptor_heap, device,
