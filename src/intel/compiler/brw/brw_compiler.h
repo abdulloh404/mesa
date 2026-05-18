@@ -366,6 +366,9 @@ struct brw_fs_prog_key {
 
    float min_sample_shading;
 
+   /* Maximum number of polygons allowed */
+   uint8_t max_polygons;
+
    /* Some collection of BRW_WM_IZ_* */
    unsigned nr_color_regions:5;
    bool alpha_test_replicate_alpha:1;
@@ -398,7 +401,8 @@ struct brw_fs_prog_key {
    bool ignore_sample_mask_out:1;
    bool coarse_pixel:1;
    bool api_sample_shading:1;
-   unsigned pad:11;
+
+   unsigned pad:3;
 };
 
 static inline bool
@@ -1396,7 +1400,6 @@ struct brw_compile_fs_params {
 
    bool allow_spilling;
    bool use_rep_send;
-   uint8_t max_polygons;
 
    /** Load per primitive remapping offset for wa_18019110168
     *

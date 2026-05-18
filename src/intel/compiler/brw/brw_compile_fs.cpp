@@ -1468,7 +1468,7 @@ brw_compile_fs(const struct brw_compiler *compiler,
 
    const struct intel_device_info *devinfo = compiler->devinfo;
    const unsigned max_subgroup_size = 32;
-   unsigned max_polygons = MAX2(1, params->max_polygons);
+   unsigned max_polygons = MAX2(1, key->max_polygons);
 
    brw_pass_tracker pt_ = {
       .nir = nir,

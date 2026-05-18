@@ -661,6 +661,8 @@ populate_fs_prog_key(struct brw_fs_prog_key *key,
    }
 
    key->coarse_pixel = pipeline_has_coarse_pixel(state);
+
+   key->max_polygons = UCHAR_MAX;
 }
 
 static void
@@ -1019,7 +1021,6 @@ populate_compile_params_fs(union brw_any_compile_params *params,
    }
 
    params->fs.allow_spilling = true;
-   params->fs.max_polygons = UCHAR_MAX;
 
    params->fs.wa_18019110168_load_per_primitive_remap_table_offset =
       wa_18019110168_load_per_primitive_remap_table;
