@@ -10,6 +10,309 @@
 #include "nir_builder.h"
 #include "nir_builtin_builder.h"
 
+static inline nir_def *
+evergreen_invert_cubemap_coordinate(nir_builder *const b,
+                                    nir_def *const s,
+                                    nir_def *const bias,
+                                    const unsigned channel)
+{
+   return nir_fsub(b,
+                   nir_imm_float(b, 3.0),
+                   nir_fadd(b, s, nir_channel(b, bias, channel)));
+}
+
+static inline void
+evergreen_gather_cubemap_integer_workaround(nir_builder *const b,
+                                            nir_def *const scale,
+                                            nir_tex_instr *const tex,
+                                            const unsigned coord_index)
+{
+   auto half_pixel = nir_fmul_imm(b, scale, 0.5);
+   auto half_biased =
+      nir_fmul_imm(b,
+                   scale,
+                   0.5 + 3.8828125e-06); // 3.8125e-06 < bias_min <= 3.8828125e-06
+   auto s = nir_channel(b, tex->src[coord_index].src.ssa, 0);
+   auto t = nir_channel(b, tex->src[coord_index].src.ssa, 1);
+   auto gather_face_in = nir_channel(b, tex->src[coord_index].src.ssa, 2);
+   auto correction_st = nir_fsub(b, nir_vec2(b, s, t), half_pixel);
+   auto correction_src = nir_vec3(b,
+                                  nir_channel(b, correction_st, 0),
+                                  nir_channel(b, correction_st, 1),
+                                  gather_face_in);
+   nir_def *output_phi;
+   auto guards_min = nir_fadd(b, nir_imm_float(b, 1.0), nir_channel(b, half_pixel, 0));
+   auto guards_max = nir_fsub(b, nir_imm_float(b, 2.0), nir_channel(b, half_pixel, 0));
+   auto guardt_min = nir_fadd(b, nir_imm_float(b, 1.0), nir_channel(b, half_pixel, 1));
+   auto guardt_max = nir_fsub(b, nir_imm_float(b, 2.0), nir_channel(b, half_pixel, 1));
+
+   b->cursor = nir_after_instr(&tex->instr);
+
+   nir_instr *tg4 = nir_instr_clone(b->shader, &tex->instr);
+   nir_tex_instr *base_tex = nir_instr_as_tex(tg4);
+   nir_builder_instr_insert(b, tg4);
+   nir_src_rewrite(&base_tex->src[coord_index].src, correction_src);
+
+   nir_def *condition_side[4] = {
+      nir_flt(b, guards_max, s),
+      nir_flt(b, guardt_max, t),
+      nir_flt(b, s, guards_min),
+      nir_flt(b, t, guardt_min),
+   };
+   nir_def *side = nir_imm_int(b, 4);
+   nir_if *if_exists;
+
+   for (unsigned k = 0; k < ARRAY_SIZE(condition_side); k++) {
+      nir_def *side_local;
+      if (!k)
+         if_exists = nir_push_if(b, condition_side[k]);
+      else
+         nir_push_if(b, condition_side[k]);
+      side_local = nir_imm_int(b, k);
+      nir_push_else(b, nullptr);
+      nir_pop_if(b, nullptr);
+      side = nir_if_phi(b, side_local, side);
+   }
+
+   {
+      nir_def *gather = nir_undef(b, 4, 32);
+
+      nir_push_if(b, nir_ine(b, side, nir_imm_int(b, 4)));
+
+      {
+         /* face_out (0 -> 5)
+          * coordinate transformation index (0 -> 3)
+          * swizzle index (0 -> 13)
+          * comment: { side face_in { swizzles } */
+         static const uint16_t gather_array[] = {
+            5 | (3 << 3) | (4 << 5),  // 0 0 { 0, 4, 7, 3, }
+            3 | (0 << 3) | (12 << 5), // 1 0 { 6, 5, 2, 3, }
+            4 | (3 << 3) | (9 << 5),  // 2 0 { 5, 1, 2, 6, }
+            2 | (1 << 3) | (2 << 5),  // 3 0 { 0, 1, 6, 5, }
+            4 | (3 << 3) | (4 << 5),  // 0 1 { 0, 4, 7, 3, }
+            3 | (1 << 3) | (8 << 5),  // 1 1 { 4, 7, 2, 3, }
+            5 | (3 << 3) | (9 << 5),  // 2 1 { 5, 1, 2, 6, }
+            2 | (0 << 3) | (0 << 5),  // 3 1 { 0, 1, 4, 7, }
+            0 | (1 << 3) | (6 << 5),  // 0 2 { 0, 7, 6, 3, }
+            4 | (2 << 3) | (13 << 5), // 1 2 { 7, 6, 2, 3, }
+            1 | (0 << 3) | (11 << 5), // 2 2 { 6, 1, 2, 7, }
+            5 | (3 << 3) | (3 << 5),  // 3 2 { 0, 1, 7, 6, }
+            0 | (0 << 3) | (5 << 5),  // 0 3 { 0, 5, 4, 3, }
+            5 | (3 << 3) | (10 << 5), // 1 3 { 5, 4, 2, 3, }
+            1 | (1 << 3) | (7 << 5),  // 2 3 { 4, 1, 2, 5, }
+            4 | (2 << 3) | (1 << 5),  // 3 3 { 0, 1, 5, 4, }
+            0 | (3 << 3) | (4 << 5),  // 0 4 { 0, 4, 7, 3, }
+            3 | (2 << 3) | (13 << 5), // 1 4 { 7, 6, 2, 3, }
+            1 | (3 << 3) | (9 << 5),  // 2 4 { 5, 1, 2, 6, }
+            2 | (2 << 3) | (1 << 5),  // 3 4 { 0, 1, 5, 4, }
+            1 | (3 << 3) | (4 << 5),  // 0 5 { 0, 4, 7, 3, }
+            3 | (3 << 3) | (10 << 5), // 1 5 { 5, 4, 2, 3, }
+            0 | (3 << 3) | (9 << 5),  // 2 5 { 5, 1, 2, 6, }
+            2 | (3 << 3) | (3 << 5),  // 3 5 { 0, 1, 7, 6, }
+         };
+         nir_def *gather_array_offset =
+            nir_iadd(b, side, nir_ishl_imm(b, nir_f2i32(b, gather_face_in), 2));
+
+         assert(ARRAY_SIZE(gather_array) == 24);
+
+         nir_variable *gather_value_var = nir_local_variable_create(
+            b->impl,
+            glsl_array_type(glsl_uint_type(), ARRAY_SIZE(gather_array), 0),
+            "gather_cubemap_workaround_array");
+         nir_deref_instr *gather_deref = nir_build_deref_var(b, gather_value_var);
+         for (unsigned k = 0; k < ARRAY_SIZE(gather_array); k += 3)
+            nir_store_deref(b,
+                            nir_build_deref_array_imm(b, gather_deref, k / 3),
+                            nir_imm_int(b,
+                                        (((uint32_t)gather_array[k + 0]) << 0) |
+                                           (((uint32_t)gather_array[k + 1]) << 9) |
+                                           (((uint32_t)gather_array[k + 2]) << 18)),
+                            1);
+         nir_def *gather_array_offset_div3 =
+            nir_umul_high(b,
+                          gather_array_offset,
+                          nir_imm_int(b, (uint32_t)((1UL << 32) / 3UL + 1UL)));
+         nir_def *gather_array_offset_mod3 =
+            nir_isub(b,
+                     gather_array_offset,
+                     nir_imul_imm(b, gather_array_offset_div3, 3));
+         nir_def *gather_value_raw = nir_load_deref(
+            b,
+            nir_build_deref_array(b, gather_deref, gather_array_offset_div3));
+         nir_def *gather_value =
+            nir_ushr(b, gather_value_raw, nir_imul_imm(b, gather_array_offset_mod3, 9));
+
+         nir_def *gather_face_out = nir_i2f32(b, nir_iand_imm(b, gather_value, 7));
+         nir_def *gather_coord_index =
+            nir_iand_imm(b, nir_ushr_imm(b, gather_value, 3), 3);
+         nir_def *gather_swizzle_index =
+            nir_iand_imm(b, nir_ushr_imm(b, gather_value, 5), 15);
+
+         nir_def *new_coord = nir_undef(b, 3, 32);
+         for (unsigned k = 0; k < 4; k++) {
+            nir_def *new_coord_local;
+            nir_push_if(b, nir_ieq(b, gather_coord_index, nir_imm_int(b, k)));
+            switch (k) {
+            case 0:
+               new_coord_local = nir_vec3(b,
+                                          nir_fsub(b, t, nir_channel(b, half_pixel, 0)),
+                                          nir_fsub(b, s, nir_channel(b, half_pixel, 1)),
+                                          gather_face_out);
+               break;
+            case 1:
+               new_coord_local =
+                  nir_vec3(b,
+                           evergreen_invert_cubemap_coordinate(b, t, half_biased, 0),
+                           evergreen_invert_cubemap_coordinate(b, s, half_biased, 1),
+                           gather_face_out);
+               break;
+            case 2:
+               new_coord_local =
+                  nir_vec3(b,
+                           nir_channel(b, correction_src, 0),
+                           evergreen_invert_cubemap_coordinate(b, t, half_biased, 1),
+                           gather_face_out);
+               break;
+            case 3:
+               new_coord_local =
+                  nir_vec3(b,
+                           evergreen_invert_cubemap_coordinate(b, s, half_biased, 0),
+                           nir_channel(b, correction_src, 1),
+                           gather_face_out);
+               break;
+            }
+            nir_push_else(b, nullptr);
+            nir_pop_if(b, nullptr);
+            new_coord = nir_if_phi(b, new_coord_local, new_coord);
+         }
+
+         nir_instr *new_tg4 = nir_instr_clone(b->shader, &tex->instr);
+         nir_tex_instr *new_tex = nir_instr_as_tex(new_tg4);
+         nir_builder_instr_insert(b, new_tg4);
+         nir_src_rewrite(&new_tex->src[coord_index].src, new_coord);
+
+         for (unsigned k = 0; k < 14; k++) {
+            nir_def *gather_local;
+            nir_push_if(b, nir_ieq(b, gather_swizzle_index, nir_imm_int(b, k)));
+            switch (k) {
+            case 0:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &base_tex->def, 0),
+                                       nir_channel(b, &base_tex->def, 1),
+                                       nir_channel(b, &new_tex->def, 0),
+                                       nir_channel(b, &new_tex->def, 3));
+               break;
+            case 1:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &base_tex->def, 0),
+                                       nir_channel(b, &base_tex->def, 1),
+                                       nir_channel(b, &new_tex->def, 1),
+                                       nir_channel(b, &new_tex->def, 0));
+               break;
+            case 2:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &base_tex->def, 0),
+                                       nir_channel(b, &base_tex->def, 1),
+                                       nir_channel(b, &new_tex->def, 2),
+                                       nir_channel(b, &new_tex->def, 1));
+               break;
+            case 3:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &base_tex->def, 0),
+                                       nir_channel(b, &base_tex->def, 1),
+                                       nir_channel(b, &new_tex->def, 3),
+                                       nir_channel(b, &new_tex->def, 2));
+               break;
+            case 4:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &base_tex->def, 0),
+                                       nir_channel(b, &new_tex->def, 0),
+                                       nir_channel(b, &new_tex->def, 3),
+                                       nir_channel(b, &base_tex->def, 3));
+               break;
+            case 5:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &base_tex->def, 0),
+                                       nir_channel(b, &new_tex->def, 1),
+                                       nir_channel(b, &new_tex->def, 0),
+                                       nir_channel(b, &base_tex->def, 3));
+               break;
+            case 6:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &base_tex->def, 0),
+                                       nir_channel(b, &new_tex->def, 3),
+                                       nir_channel(b, &new_tex->def, 2),
+                                       nir_channel(b, &base_tex->def, 3));
+               break;
+            case 7:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &new_tex->def, 0),
+                                       nir_channel(b, &base_tex->def, 1),
+                                       nir_channel(b, &base_tex->def, 2),
+                                       nir_channel(b, &new_tex->def, 1));
+               break;
+            case 8:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &new_tex->def, 0),
+                                       nir_channel(b, &new_tex->def, 3),
+                                       nir_channel(b, &base_tex->def, 2),
+                                       nir_channel(b, &base_tex->def, 3));
+               break;
+            case 9:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &new_tex->def, 1),
+                                       nir_channel(b, &base_tex->def, 1),
+                                       nir_channel(b, &base_tex->def, 2),
+                                       nir_channel(b, &new_tex->def, 2));
+               break;
+            case 10:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &new_tex->def, 1),
+                                       nir_channel(b, &new_tex->def, 0),
+                                       nir_channel(b, &base_tex->def, 2),
+                                       nir_channel(b, &base_tex->def, 3));
+               break;
+            case 11:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &new_tex->def, 2),
+                                       nir_channel(b, &base_tex->def, 1),
+                                       nir_channel(b, &base_tex->def, 2),
+                                       nir_channel(b, &new_tex->def, 3));
+               break;
+            case 12:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &new_tex->def, 2),
+                                       nir_channel(b, &new_tex->def, 1),
+                                       nir_channel(b, &base_tex->def, 2),
+                                       nir_channel(b, &base_tex->def, 3));
+               break;
+            case 13:
+               gather_local = nir_vec4(b,
+                                       nir_channel(b, &new_tex->def, 3),
+                                       nir_channel(b, &new_tex->def, 2),
+                                       nir_channel(b, &base_tex->def, 2),
+                                       nir_channel(b, &base_tex->def, 3));
+               break;
+            }
+            nir_push_else(b, nullptr);
+            nir_pop_if(b, nullptr);
+            gather = nir_if_phi(b, gather_local, gather);
+         }
+      }
+      nir_push_else(b, nullptr);
+      nir_pop_if(b, nullptr);
+      output_phi = nir_if_phi(b, gather, &base_tex->def);
+   }
+
+   nir_def_rewrite_uses(&tex->def, output_phi);
+
+   nir_cf_list cf_list;
+   nir_cf_extract(&cf_list, nir_before_instr(&tex->instr), nir_after_instr(&tex->instr));
+   nir_cf_reinsert(&cf_list, nir_before_block(nir_if_first_then_block(if_exists)));
+
+   nir_instr_remove(&tex->instr);
+}
+
 static bool
 lower_coord_shift_normalized(nir_builder *b, nir_tex_instr *tex)
 {
@@ -19,22 +322,14 @@ lower_coord_shift_normalized(nir_builder *b, nir_tex_instr *tex)
    nir_def *scale = nir_frcp(b, size);
 
    int coord_index = nir_tex_instr_src_index(tex, nir_tex_src_coord);
-   nir_def *corr = nullptr;
    if (unlikely(tex->array_is_lowered_cube)) {
-      auto corr2 = nir_fadd(b,
-                            nir_trim_vector(b, tex->src[coord_index].src.ssa, 2),
-                            nir_fmul_imm(b, scale, -0.5f));
-      corr = nir_vec3(b,
-                      nir_channel(b, corr2, 0),
-                      nir_channel(b, corr2, 1),
-                      nir_channel(b, tex->src[coord_index].src.ssa, 2));
+      evergreen_gather_cubemap_integer_workaround(b, scale, tex, coord_index);
    } else {
-      corr = nir_fadd(b,
-                      nir_fmul_imm(b, scale, -0.5f),
-                      tex->src[coord_index].src.ssa);
+      nir_def *corr =
+         nir_fadd(b, nir_fmul_imm(b, scale, -0.5f), tex->src[coord_index].src.ssa);
+      nir_src_rewrite(&tex->src[coord_index].src, corr);
    }
 
-   nir_src_rewrite(&tex->src[coord_index].src, corr);
    return true;
 }
 
