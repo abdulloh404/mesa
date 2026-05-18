@@ -318,7 +318,6 @@ iris_apply_elk_fs_prog_data(struct iris_compiled_shader *shader,
    iris->flat_inputs          = elk->flat_inputs;
    iris->inputs               = elk->inputs;
    iris->computed_depth_mode  = elk->computed_depth_mode;
-   iris->max_polygons         = 1;
    iris->dispatch_multi       = 0;
    iris->computed_stencil     = elk->computed_stencil;
    iris->early_fragment_tests = elk->early_fragment_tests;
@@ -2856,7 +2855,6 @@ iris_compile_fs(struct iris_screen *screen,
          .prog_data = elk_prog_data,
 
          .allow_spilling = true,
-         .max_polygons = 1,
          .vue_map = vue_map,
       };
 

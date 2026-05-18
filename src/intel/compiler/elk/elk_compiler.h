@@ -1344,7 +1344,6 @@ DEFINE_PROG_DATA_DOWNCAST(sf,    true)
 
 struct elk_compile_stats {
    uint32_t dispatch_width; /**< 0 for vec4 */
-   uint32_t max_polygons;
    uint32_t max_dispatch_width;
    uint32_t instructions;
    uint32_t sends;
@@ -1529,7 +1528,6 @@ struct elk_compile_fs_params {
 
    bool allow_spilling;
    bool use_rep_send;
-   uint8_t max_polygons;
 };
 
 /**
