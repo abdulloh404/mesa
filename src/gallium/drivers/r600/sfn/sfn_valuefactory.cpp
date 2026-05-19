@@ -273,6 +273,20 @@ ValueFactory::dest_vec4(const nir_def& def, Pin pin)
    return RegisterVec4(x, y, z, w, pin);
 }
 
+RegisterVec4
+ValueFactory::dest_vec4_array(const nir_def& def, Pin pin, const unsigned offset)
+{
+   assert((offset & 3) == 0);
+
+   if (pin != pin_group && pin != pin_chgr)
+      pin = pin_chan;
+   PRegister x = dest(def, 0, pin, 0xf, offset);
+   PRegister y = dest(def, 1, pin, 0xf, offset);
+   PRegister z = dest(def, 2, pin, 0xf, offset);
+   PRegister w = dest(def, 3, pin, 0xf, offset);
+   return RegisterVec4(x, y, z, w, pin);
+}
+
 PRegister ValueFactory::addr()
 {
     if (!m_ar)
@@ -334,26 +348,36 @@ ValueFactory::dummy_dest(unsigned chan)
 }
 
 PRegister
-ValueFactory::dest(const nir_def& ssa, int chan, Pin pin_channel, uint8_t chan_mask)
+ValueFactory::dest(const nir_def& ssa,
+                   int chan,
+                   const Pin pin_channel,
+                   const uint8_t chan_mask,
+                   const unsigned key_offset)
 {
-   RegisterKey key(ssa.index, chan, vp_ssa);
+   RegisterKey key(ssa.index, chan + key_offset, vp_ssa);
 
    /* dirty workaround for Cayman trans ops, because we may request
     * the same sa reg more than once, but only write to it once.  */
    auto ireg = m_registers.find(key);
+
+   assert((key_offset & 3) == 0 && chan >= 0 && chan < 4);
+
    if (ireg != m_registers.end())
       return ireg->second;
 
-   auto isel = m_ssa_index_to_sel.find(ssa.index);
+   assert(key_offset < 4 * ARRAY_SIZE(m_ssa_index_to_sel));
+   unordered_map_alloc<uint32_t, uint32_t>& ssa_index_to_sel =
+      m_ssa_index_to_sel[key_offset / 4];
+   auto isel = ssa_index_to_sel.find(ssa.index);
    int sel;
-   if (isel != m_ssa_index_to_sel.end())
+   if (isel != ssa_index_to_sel.end())
       sel = isel->second;
    else {
       sel = m_next_register_index++;
       sfn_log << SfnLog::reg << "Assign " << sel << " to index " << ssa.index << " in "
-              << &m_ssa_index_to_sel << "\n";
+              << &ssa_index_to_sel << " key_offset " << key_offset << "\n";
       if (pin_channel != pin_free)
-         m_ssa_index_to_sel[ssa.index] = sel;
+         ssa_index_to_sel[ssa.index] = sel;
    }
 
    if (pin_channel == pin_free)
@@ -1025,7 +1049,9 @@ ValueFactory::clear()
    m_values.clear();
    m_literal_values.clear();
    m_inline_constants.clear();
-   m_ssa_index_to_sel.clear();
+
+   for (unsigned i = 0; i < ARRAY_SIZE(m_ssa_index_to_sel); i++)
+      m_ssa_index_to_sel[i].clear();
 }
 
 void

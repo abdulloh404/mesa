@@ -315,6 +315,7 @@ private:
    bool emit_load_global(nir_intrinsic_instr *intr);
    bool emit_local_store(nir_intrinsic_instr *intr);
    bool emit_local_load(nir_intrinsic_instr *instr);
+   bool emit_local_store_16_8(nir_intrinsic_instr *intr);
    bool emit_load_tcs_param_base(nir_intrinsic_instr *instr, int offset);
    bool emit_get_lds_info_uint(nir_intrinsic_instr *instr, int offset);
    bool emit_get_lds_info_uint2(nir_intrinsic_instr *instr, int offset);

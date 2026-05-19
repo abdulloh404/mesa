@@ -15,7 +15,8 @@ namespace r600 {
 class LDSReadInstr : public Instr {
 public:
    LDSReadInstr(std::vector<PRegister, Allocator<PRegister>>& value,
-                AluInstr::SrcValues& address);
+                AluInstr::SrcValues& address,
+                unsigned word_size_in_bytes = 4);
 
    unsigned num_values() const { return m_dest_value.size(); }
    auto address(unsigned i) const { return m_address[i]; }
@@ -43,6 +44,7 @@ private:
 
    AluInstr::SrcValues m_address;
    std::vector<PRegister, Allocator<PRegister>> m_dest_value;
+   ESDOp m_opcode;
 };
 
 class LDSAtomicInstr : public Instr {

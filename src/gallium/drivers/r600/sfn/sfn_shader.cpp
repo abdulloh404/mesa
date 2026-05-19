@@ -904,12 +904,14 @@ Shader::process_intrinsic(nir_intrinsic_instr *intr)
       return emit_store_scratch(intr);
    case nir_intrinsic_load_scratch:
       return emit_load_scratch(intr);
-   case nir_intrinsic_store_local_shared_r600:
+   case nir_intrinsic_store_shared:
+      if (unlikely(nir_src_bit_size(intr->src[0]) < 32))
+         return emit_local_store_16_8(intr);
       return emit_local_store(intr);
    case nir_intrinsic_load_global:
    case nir_intrinsic_load_global_constant:
       return emit_load_global(intr);
-   case nir_intrinsic_load_local_shared_r600:
+   case nir_intrinsic_load_shared:
       return emit_local_load(intr);
    case nir_intrinsic_load_tcs_in_param_base_r600:
       return emit_load_tcs_param_base(intr, 0);
@@ -1323,27 +1325,91 @@ bool Shader::emit_load_global(nir_intrinsic_instr *intr)
 }
 
 bool
+Shader::emit_local_store_16_8(nir_intrinsic_instr *instr)
+{
+   const unsigned num_components = nir_src_num_components(instr->src[0]);
+   const unsigned mask = nir_intrinsic_write_mask(instr);
+   const unsigned step = nir_src_bit_size(instr->src[0]) / 8;
+   const nir_const_value *const src1 = nir_src_as_const_value(instr->src[1]);
+   const ESDOp opcode = step == 1 ? DS_OP_BYTE_WRITE : DS_OP_SHORT_WRITE;
+   auto addr0 = value_factory().src(instr->src[1], 0);
+
+   for (unsigned k = 0; k < num_components; k++)
+      if ((mask >> k) & 1) {
+         auto value0 = value_factory().src(instr->src[0], k);
+         auto addr1 = value_factory().temp_register();
+
+         if (k != 0 && !src1)
+            emit_instruction(new AluInstr(op2_add_int,
+                                          addr1,
+                                          addr0,
+                                          value_factory().literal(k * step),
+                                          {alu_write}));
+
+         emit_instruction(new LDSAtomicInstr(
+            opcode,
+            nullptr,
+            k == 0 ? addr0
+                   : (src1 ? value_factory().literal(src1->u32 + k * step) : addr1),
+            {value0}));
+      }
+
+   return true;
+}
+
+bool
 Shader::emit_local_store(nir_intrinsic_instr *instr)
 {
-   unsigned write_mask = nir_intrinsic_write_mask(instr);
+   const bool is64bits = nir_src_bit_size(instr->src[0]) == 64;
+   const unsigned num_components = is64bits ? nir_src_num_components(instr->src[0]) * 2
+                                            : nir_src_num_components(instr->src[0]);
+   const unsigned mask = nir_intrinsic_write_mask(instr);
+   auto addr0 = value_factory().src(instr->src[1], 0);
+   const nir_const_value *const src1 = nir_src_as_const_value(instr->src[1]);
 
-   auto address = value_factory().src(instr->src[1], 0);
-   int swizzle_base = 0;
-   unsigned w = write_mask;
-   while (!(w & 1)) {
-      ++swizzle_base;
-      w >>= 1;
-   }
-   write_mask = write_mask >> swizzle_base;
+   for (unsigned k = 0; k < num_components; k++) {
+      const unsigned local_mask =
+         is64bits ? 3 * ((mask >> (k / 2)) & 1) : ((mask >> k) & 3);
+      switch (local_mask) {
+      case 1: {
+         auto value0 = value_factory().src(instr->src[0], k);
+         auto addr1 = value_factory().temp_register();
 
-   if ((write_mask & 3) != 3) {
-      auto value = value_factory().src(instr->src[0], swizzle_base);
-      emit_instruction(new LDSAtomicInstr(LDS_WRITE, nullptr, address, {value}));
-   } else {
-      auto value = value_factory().src(instr->src[0], swizzle_base);
-      auto value1 = value_factory().src(instr->src[0], swizzle_base + 1);
-      emit_instruction(
-         new LDSAtomicInstr(LDS_WRITE_REL, nullptr, address, {value, value1}));
+         if (k != 0 && !src1)
+            emit_instruction(new AluInstr(op2_add_int,
+                                          addr1,
+                                          addr0,
+                                          value_factory().literal(k * 4),
+                                          {alu_write}));
+
+         emit_instruction(new LDSAtomicInstr(
+            LDS_WRITE,
+            nullptr,
+            k == 0 ? addr0 : (src1 ? value_factory().literal(src1->u32 + k * 4) : addr1),
+            {value0}));
+      } break;
+      case 3: {
+         auto value0 = value_factory().src(instr->src[0], k);
+         auto value1 = value_factory().src(instr->src[0], k + 1);
+         auto addr1 = value_factory().temp_register();
+
+         if (k != 0 && !src1)
+            emit_instruction(new AluInstr(op2_add_int,
+                                          addr1,
+                                          addr0,
+                                          value_factory().literal(k * 4),
+                                          {alu_write}));
+
+         emit_instruction(new LDSAtomicInstr(
+            LDS_WRITE_REL,
+            nullptr,
+            k == 0 ? addr0 : (src1 ? value_factory().literal(src1->u32 + k * 4) : addr1),
+            {value0, value1}));
+         k++;
+      } break;
+      default:
+         break;
+      }
    }
    return true;
 }
@@ -1351,9 +1417,48 @@ Shader::emit_local_store(nir_intrinsic_instr *instr)
 bool
 Shader::emit_local_load(nir_intrinsic_instr *instr)
 {
-   auto address = value_factory().src_vec(instr->src[0], instr->num_components);
-   auto dest_value = value_factory().dest_vec(instr->def, instr->num_components);
-   emit_instruction(new LDSReadInstr(dest_value, address));
+   const unsigned num_components =
+      instr->def.bit_size == 64 ? instr->num_components * 2 : instr->num_components;
+   auto addr0 = value_factory().src(instr->src[0], 0);
+   const nir_const_value *const src0 = nir_src_as_const_value(instr->src[0]);
+   std::vector<PRegister, Allocator<PRegister>> dest;
+   std::vector<PVirtualValue, Allocator<PVirtualValue>> addr;
+   const unsigned step = MIN2(instr->def.bit_size / 8, 4);
+   const Pin pin = num_components > 1 ? pin_none : pin_free;
+   const unsigned max_read = 8;
+
+   dest.reserve(MIN2(num_components, max_read));
+   addr.reserve(MIN2(num_components, max_read));
+
+   for (unsigned k = 0; k < num_components; k++) {
+      dest.push_back(value_factory().dest(instr->def, k & 3, pin, 0xf, k & ~3));
+
+      if (k == 0) {
+         addr.push_back(addr0);
+      } else {
+         if (src0) {
+            addr.push_back(value_factory().literal(src0->u32 + k * step));
+         } else {
+            auto addr1 = value_factory().temp_register();
+            emit_instruction(new AluInstr(op2_add_int,
+                                          addr1,
+                                          addr0,
+                                          value_factory().literal(k * step),
+                                          {alu_write}));
+            addr.push_back(addr1);
+         }
+      }
+
+      if ((k % max_read) == max_read - 1) {
+         emit_instruction(new LDSReadInstr(dest, addr, step));
+         dest.clear();
+         addr.clear();
+      }
+   }
+
+   if (num_components % max_read)
+      emit_instruction(new LDSReadInstr(dest, addr, step));
+
    return true;
 }
 

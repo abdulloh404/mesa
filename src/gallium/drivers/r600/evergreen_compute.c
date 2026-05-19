@@ -216,24 +216,17 @@ static void evergreen_emit_dispatch(struct r600_context *rctx,
 				    const struct pipe_grid_info *info,
 				    uint32_t indirect_grid[3])
 {
-	int i;
-	struct radeon_cmdbuf *cs = &rctx->b.gfx.cs;
-	struct r600_pipe_compute *shader = rctx->cs_shader_state.shader;
-	bool render_cond_bit = rctx->b.render_cond && !rctx->b.render_cond_force_off;
-	unsigned num_waves;
-	unsigned num_pipes = rctx->screen->b.info.r600_max_quad_pipes;
-	unsigned wave_divisor = (16 * num_pipes);
-	int group_size = 1;
-	unsigned lds_size = (shader->local_size + info->variable_shared_mem) / 4;
-
-	/* Calculate group_size */
-	for (i = 0; i < 3; i++) {
-		group_size *= info->block[i];
-	}
+	struct radeon_cmdbuf *const cs = &rctx->b.gfx.cs;
+	struct r600_pipe_compute *const shader = rctx->cs_shader_state.shader;
+	const bool render_cond_bit = rctx->b.render_cond && !rctx->b.render_cond_force_off;
+	const unsigned group_size = info->block[0] * info->block[1] * info->block[2];
+	const unsigned num_pipes = rctx->screen->b.info.r600_max_quad_pipes;
+	const unsigned wave_divisor = 16 * num_pipes;
+	const unsigned lds_size = DIV_ROUND_UP(shader->local_size + info->variable_shared_mem, 4);
+	const uint32_t *const emit_grid = info->indirect ? indirect_grid : info->grid;
 
 	/* num_waves = ceil((tg_size.x * tg_size.y, tg_size.z) / (16 * num_pipes)) */
-	num_waves = (info->block[0] * info->block[1] * info->block[2] +
-			wave_divisor - 1) / wave_divisor;
+	const unsigned num_waves = (group_size + wave_divisor - 1) / wave_divisor;
 
 	COMPUTE_DBG(rctx->screen, "Using %u pipes, "
 				"%u wavefronts per thread block, "
@@ -266,21 +259,13 @@ static void evergreen_emit_dispatch(struct r600_context *rctx,
 	radeon_compute_set_context_reg(cs, R_0288E8_SQ_LDS_ALLOC,
 					lds_size | (num_waves << 14));
 
-	if (info->indirect) {
-		radeon_emit(cs, PKT3C(PKT3_DISPATCH_DIRECT, 3, render_cond_bit));
-		radeon_emit(cs, indirect_grid[0]);
-		radeon_emit(cs, indirect_grid[1]);
-		radeon_emit(cs, indirect_grid[2]);
-		radeon_emit(cs, 1);
-	} else {
-		/* Dispatch packet */
-		radeon_emit(cs, PKT3C(PKT3_DISPATCH_DIRECT, 3, render_cond_bit));
-		radeon_emit(cs, info->grid[0]);
-		radeon_emit(cs, info->grid[1]);
-		radeon_emit(cs, info->grid[2]);
-		/* VGT_DISPATCH_INITIATOR = COMPUTE_SHADER_EN */
-		radeon_emit(cs, 1);
-	}
+	/* Dispatch packet */
+	radeon_emit(cs, PKT3C(PKT3_DISPATCH_DIRECT, 3, render_cond_bit));
+	radeon_emit(cs, emit_grid[0]);
+	radeon_emit(cs, emit_grid[1]);
+	radeon_emit(cs, emit_grid[2]);
+	/* VGT_DISPATCH_INITIATOR = COMPUTE_SHADER_EN */
+	radeon_emit(cs, 1);
 
 	if (rctx->is_debug)
 		eg_trace_emit(rctx);

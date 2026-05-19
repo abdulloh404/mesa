@@ -200,6 +200,20 @@ AssamblerVisitor::emit_lds_op(const AluInstr& lds)
       alu.op = LDS_OP3_LDS_WRITE_REL;
       alu.lds_idx = 1;
       break;
+   case DS_OP_BYTE_WRITE:
+      alu.op = LDS_OP2_LDS_BYTE_WRITE;
+      break;
+   case DS_OP_SHORT_WRITE:
+      alu.op = LDS_OP2_LDS_SHORT_WRITE;
+      break;
+   case DS_OP_UBYTE_READ_RET:
+      alu.op = LDS_OP1_LDS_UBYTE_READ_RET;
+      has_lds_fetch = true;
+      break;
+   case DS_OP_USHORT_READ_RET:
+      alu.op = LDS_OP1_LDS_USHORT_READ_RET;
+      has_lds_fetch = true;
+      break;
    case DS_OP_READ_RET:
       alu.op = LDS_OP1_LDS_READ_RET;
       FALLTHROUGH;
