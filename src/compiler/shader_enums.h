@@ -975,6 +975,9 @@ typedef enum
    SYSTEM_VALUE_COLOR0_AMD,
    SYSTEM_VALUE_COLOR1_AMD,
 
+   /* SPV_MESA_fragment_coverage_mask */
+   SYSTEM_VALUE_FRAGMENT_COVERAGE_MASK_IN_MESA,
+
    SYSTEM_VALUE_MAX             /**< Number of values */
 } gl_system_value;
 

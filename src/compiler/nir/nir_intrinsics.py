@@ -1035,6 +1035,7 @@ system_value("view_index", 1)
 system_value("subgroup_size", 1)
 system_value("subgroup_invocation", 1)
 system_value("amplification_id_kk", 1)
+system_value("fragment_coverage_mask_in", 1);
 
 # These intrinsics provide a bitmask for all invocations, with one bit per
 # invocation starting with the least significant bit, according to the

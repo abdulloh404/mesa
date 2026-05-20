@@ -1326,6 +1326,11 @@ vtn_get_builtin_location(struct vtn_builder *b,
       *location = SYSTEM_VALUE_WARP_MAX_ID_ARM,
       set_mode_system_value(b, mode);
       break;
+   case SpvBuiltInFragmentCoverageMaskMESA:
+      vtn_assert(*mode == nir_var_shader_in);
+      *location = SYSTEM_VALUE_FRAGMENT_COVERAGE_MASK_IN_MESA;
+      set_mode_system_value(b, mode);
+      break;
 
    case SpvBuiltInSamplerHeapEXT:
       *mode = nir_var_sampler_heap;
