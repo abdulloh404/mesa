@@ -8,6 +8,7 @@
 #include "vk_meta.h"
 #include "vk_format.h"
 #include "vk_buffer.h"
+#include "util/format_rgb9e5.h"
 
 #include "pvr_buffer.h"
 #include "pvr_cmd_buffer.h"
@@ -277,13 +278,24 @@ void PVR_PER_ARCH(CmdClearColorImage)(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(pvr_image, img, image);
    struct pvr_device *device = cmd_buffer->device;
    struct pvr_gfx_save_ctx save = { 0 };
+   VkClearColorValue newColor;
+   VkFormat fmt = img->vk.format;
 
+   switch (fmt) {
+   case VK_FORMAT_E5B9G9R9_UFLOAT_PACK32:
+      newColor.uint32[0] = float3_to_rgb9e5(&pColor->float32[0]);
+      pColor = &newColor;
+      fmt = VK_FORMAT_R32_UINT;
+      break;
+   default:
+      break;
+   }
    pvr_meta_gfx_start(cmd_buffer, &save);
    vk_meta_clear_color_image(&cmd_buffer->vk,
                              &device->meta,
                              &img->vk,
                              imageLayout,
-                             img->vk.format,
+                             fmt,
                              pColor,
                              rangeCount,
                              pRanges);
