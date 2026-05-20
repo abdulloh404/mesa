@@ -98,6 +98,10 @@ static void si_emit_cp_dma(struct si_context *sctx, struct radeon_cmdbuf *cs, ui
 
 void si_cp_dma_wait_for_idle(struct si_context *sctx, struct radeon_cmdbuf *cs)
 {
+   /* Only PFP/ME allows the sync flag. MEC always syncs. */
+   if (!sctx->is_gfx_queue && sctx->gfx_level >= GFX7)
+      return;
+
    /* Issue a dummy DMA that copies zero bytes.
     *
     * The DMA engine will see that there's no work to do and skip this
