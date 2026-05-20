@@ -2977,12 +2977,12 @@ intrinsic("ssa_bar_nv", src_comp=[1])
 # NVIDIA-specific muladd intrinsics.
 # src[] = { a, b, c}
 intrinsic("cmat_muladd_nv", src_comp=[-1, -1, -1], dest_comp=0, bit_sizes=src2,
-          indices=[FLAGS], flags=[CAN_ELIMINATE])
+          indices=[FLAGS], flags=[CAN_ELIMINATE, SUBGROUP])
 
-intrinsic("cmat_load_shared_nv", src_comp=[1], dest_comp=0, indices=[NUM_MATRICES, MATRIX_LAYOUT, BASE], flags=[CAN_ELIMINATE])
+intrinsic("cmat_load_shared_nv", src_comp=[1], dest_comp=0, indices=[NUM_MATRICES, MATRIX_LAYOUT, BASE], flags=[CAN_ELIMINATE, SUBGROUP])
 
 # Moves a 8x8 16bit matrix with transposition within a subgroup
-intrinsic("cmat_mov_transpose_nv", src_comp=[2], dest_comp=2, bit_sizes=[16], flags=[CAN_ELIMINATE, CAN_REORDER, SUBGROUP])
+intrinsic("cmat_mov_transpose_nv", src_comp=[2], dest_comp=2, bit_sizes=[16], flags=[CAN_ELIMINATE, SUBGROUP])
 
 # NVIDIA-specific system values
 system_value("warps_per_sm_nv", 1, bit_sizes=[32])
