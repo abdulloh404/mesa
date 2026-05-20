@@ -375,6 +375,10 @@ radv_cp_dma_wait_for_idle(struct radv_cmd_buffer *cmd_buffer)
    if (!cmd_buffer->state.dma_is_busy)
       return;
 
+   /* Only PFP/ME allows the sync flag. MEC always syncs. */
+   if (cmd_buffer->cs->hw_ip != AMD_IP_GFX && pdev->info.gfx_level >= GFX7)
+      return;
+
    /* Issue a dummy DMA that copies zero bytes.
     *
     * The DMA engine will see that there's no work to do and skip this
