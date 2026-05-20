@@ -17,6 +17,9 @@ radv_entrypoints_gen_command += [
   '--device-prefix', 'rmv',
   '--device-prefix', 'ctx_roll',
 
+  # HUD layer entrypoints
+  '--device-prefix', 'hud',
+
   # Command buffer annotation layer entrypoints
   '--device-prefix', 'annotate',
 ]
@@ -33,6 +36,7 @@ libradv_files = files(
   'bvh/bvh.h',
   'layers/radv_app_workarounds.c',
   'layers/radv_ctx_roll_layer.c',
+  'layers/radv_hud_layer.c',
   'layers/radv_rmv_layer.c',
   'layers/radv_rra_layer.c',
   'layers/radv_sqtt_layer.c',
@@ -235,14 +239,14 @@ endif
 
 libvulkan_radeon = shared_library(
   'vulkan_radeon',
-  [libradv_files, radv_entrypoints, sha1_h, radix_sort_spv, bvh_spv, radv_annotate_layer],
+  [libradv_files, radv_entrypoints, sha1_h, radix_sort_spv, bvh_spv, radv_annotate_layer, hud_spv],
   vs_module_defs : vulkan_api_def,
   include_directories : [
     inc_include, inc_src, inc_amd, inc_amd_common, inc_amd_common_llvm,
     inc_util, inc_virtio_gpu
   ],
   link_with : [
-    libamd_common, libamd_common_llvm, libamdgpu_addrlib,
+    libamd_common, libamd_common_llvm, libamdgpu_addrlib, libcimgui,
   ],
   dependencies : [
     dep_llvm, dep_libdrm_amdgpu, dep_thread, dep_elf, dep_dl, dep_m,
