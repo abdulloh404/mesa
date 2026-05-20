@@ -120,7 +120,8 @@ enum pipe_format GENX(pan_blend_shader_fmt)(enum pipe_format format);
 
 nir_shader *GENX(pan_blend_create_shader)(const struct pan_blend_state *state,
                                           nir_alu_type src0_type,
-                                          nir_alu_type src1_type, unsigned rt);
+                                          nir_alu_type src1_type,
+                                          unsigned rt, bool multisampled);
 
 #if PAN_ARCH >= 6
 uint64_t GENX(pan_blend_get_internal_desc)(enum pipe_format fmt, unsigned rt,
