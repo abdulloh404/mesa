@@ -88,9 +88,7 @@ static const nir_shader_compiler_options midgard_nir_options = {
    .force_indirect_unrolling =
       (nir_var_shader_in | nir_var_shader_out | nir_var_function_temp),
    .force_indirect_unrolling_sampler = true,
-   .support_indirect_inputs = BITFIELD_BIT(MESA_SHADER_TESS_CTRL) |
-                              BITFIELD_BIT(MESA_SHADER_TESS_EVAL) |
-                              BITFIELD_BIT(MESA_SHADER_FRAGMENT),
+   .support_indirect_inputs = 0 /* TODO support indirect varyings */,
 };
 
 #endif
