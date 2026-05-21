@@ -245,13 +245,16 @@ validate_alu_instr(nir_alu_instr *instr, validate_state *state)
    validate_assert(state, instr->op < nir_num_opcodes);
 
    unsigned instr_bit_size = 0;
-   for (unsigned i = 0; i < nir_op_infos[instr->op].num_inputs; i++) {
-      nir_alu_type src_type = nir_op_infos[instr->op].input_types[i];
+   const nir_op_info *info = &nir_op_infos[instr->op];
+   bool variable_bit_size = info->algebraic_properties & NIR_OP_IS_VARIABLE_SRC_BIT_SIZE;
+
+   for (unsigned i = 0; i < info->num_inputs; i++) {
+      nir_alu_type src_type = info->input_types[i];
       unsigned src_bit_size = nir_src_bit_size(instr->src[i].src);
       if (nir_alu_type_get_type_size(src_type)) {
          validate_assert(state, src_bit_size == nir_alu_type_get_type_size(src_type));
       } else if (instr_bit_size) {
-         validate_assert(state, src_bit_size == instr_bit_size);
+         validate_assert(state, src_bit_size == instr_bit_size || variable_bit_size);
       } else {
          instr_bit_size = src_bit_size;
       }

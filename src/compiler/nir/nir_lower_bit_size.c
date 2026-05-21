@@ -21,6 +21,7 @@
  * IN THE SOFTWARE.
  */
 
+#include "nir.h"
 #include "nir_builder.h"
 
 /**
@@ -99,7 +100,9 @@ lower_alu_instr(nir_builder *bld, nir_alu_instr *alu, unsigned bit_size)
       nir_def *src = nir_ssa_for_alu_src(bld, alu, i);
 
       nir_alu_type type = nir_op_infos[op].input_types[i];
-      if (nir_alu_type_get_type_size(type) == 0) {
+      if (i > 0 && (nir_op_infos[op].algebraic_properties & NIR_OP_IS_VARIABLE_SRC_BIT_SIZE)) {
+         /* No need to convert variable src bit sizes. */
+      } else if (nir_alu_type_get_type_size(type) == 0) {
          nir_def *src_before_conversion = before_conversion(bld, type, bit_size, src, op);
          if (src_before_conversion) {
             src = src_before_conversion;
@@ -114,7 +117,7 @@ lower_alu_instr(nir_builder *bld, nir_alu_instr *alu, unsigned bit_size)
                      op == nir_op_bitnz16 || op == nir_op_bitnz32)) {
          unsigned src0_bit_size = alu->src[0].src.ssa->bit_size;
          assert(util_is_power_of_two_nonzero(src0_bit_size));
-         src = nir_iand(bld, src, nir_imm_int(bld, src0_bit_size - 1));
+         src = nir_iand_imm(bld, src, src0_bit_size - 1);
       }
 
       srcs[i] = src;

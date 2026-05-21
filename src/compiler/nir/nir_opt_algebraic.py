@@ -608,12 +608,12 @@ for s in [8, 16, 32, 64]:
    in_bounds = ('ult', ('iadd', ('iand', b, mask), ('iand', c, mask)), s)
 
    optimizations.extend([
-       ((ishl, (ishl, a, '#b'), '#c'), ('bcsel', in_bounds, (ishl, a, ('iadd', b, c)), 0)),
-       ((ushr, (ushr, a, '#b'), '#c'), ('bcsel', in_bounds, (ushr, a, ('iadd', b, c)), 0)),
+       ((ishl, (ishl, a, '#b@32'), '#c@32'), ('bcsel', in_bounds, (ishl, a, ('iadd', b, c)), 0)),
+       ((ushr, (ushr, a, '#b@32'), '#c@32'), ('bcsel', in_bounds, (ushr, a, ('iadd', b, c)), 0)),
 
        # To get get -1 for large shifts of negative values, ishr must instead
        # clamp the shift count to the maximum value.
-       ((ishr, (ishr, a, '#b'), '#c'),
+       ((ishr, (ishr, a, '#b@32'), '#c@32'),
         (ishr, a, ('imin', ('iadd', ('iand', b, mask), ('iand', c, mask)), s - 1))),
    ])
 
@@ -651,17 +651,17 @@ def ubfe_ubfe(a, b, c, d, e):
 
 optimizations.extend([
     # Create bitfield extract from right-shift + and pattern.
-    (('iand@32', ('ushr@32(is_used_once)', a, b), '#c(is_const_bitmask)'),
+    (('iand@32', ('ushr@32(is_used_once)', a, 'b@32'), '#c(is_const_bitmask)'),
      ('ubfe', a, b, ('bit_count', c)),
      'options->has_bfe && !options->avoid_ternary_with_two_constants'),
 
-    (('iand@32', ('ushr@32', a, b), ('bfm', c, 0)),
+    (('iand@32', ('ushr@32', a, 'b@32'), ('bfm', c, 0)),
      ('ubfe', a, b, c), 'options->has_bfe'),
 
     (('ushr', ('iand', a, ('bfm', c, b)), b),
      ('ubfe', a, b, c), 'options->has_bfe'),
 
-    (('ushr@32', ('iand(is_used_once)', a, '#b(is_const_bfm)'), '#c'),
+    (('ushr@32', ('iand(is_used_once)', a, '#b(is_const_bfm)'), '#c@32'),
      ('bcsel', ('ilt', ('find_lsb', b), ('iand', c, 0x1f)),
       ('ushr', ('ubfe', a, ('find_lsb', b), ('bit_count', b)), ('isub', c, ('find_lsb', b))),
       ('ishl', ('ubfe', a, ('find_lsb', b), ('bit_count', b)), ('isub', ('find_lsb', b), c))),
@@ -672,7 +672,7 @@ optimizations.extend([
      ubfe_ubfe(a, b, c, d, e)),
 
     # Collapse non-zero right-shift into bitfield extract.
-    (('ushr@32', ('ubfe', a, '#b', '#c'), '#d(is_5lsb_not_zero)'),
+    (('ushr@32', ('ubfe', a, '#b', '#c'), '#d@32(is_5lsb_not_zero)'),
      ubfe_ubfe(a, b, c, d, 31)),
 ])
 
@@ -1406,7 +1406,7 @@ optimizations.extend([
 
    (('b2i', ('ine', 'a@1', 'b@1')), ('b2i', ('ixor', a, b))),
 
-   (('ishl', ('b2i32', ('ine', ('iand', 'a@32', '#b(is_pos_power_of_two)'), 0)), '#c'),
+   (('ishl', ('b2i32', ('ine', ('iand', 'a@32', '#b(is_pos_power_of_two)'), 0)), '#c@32'),
     ('bcsel', ('ige', ('iand', c, 31), ('find_lsb', b)),
               ('ishl', ('iand', a, b), ('iadd', ('iand', c, 31), ('ineg', ('find_lsb', b)))),
               ('ushr', ('iand', a, b), ('iadd', ('ineg', ('iand', c, 31)), ('find_lsb', b)))
@@ -1757,14 +1757,14 @@ optimizations.extend([
    (('bcsel', ('ine', b, 0), ('ushr', a, b), a), ('ushr', a, b)),
    (('bcsel', ('ine', b, 0), ('ishr', a, b), a), ('ishr', a, b)),
    (('bcsel', ('ine', b, 0), ('ishl', a, b), a), ('ishl', a, b)),
-   (('ior', ('ishl@16', a, b), ('ushr@16', a, ('iadd', 16, ('ineg', b)))), ('urol', a, b), 'options->has_rotate16'),
-   (('ior', ('ishl@16', a, b), ('ushr@16', a, ('isub', 16, b))), ('urol', a, b), 'options->has_rotate16'),
-   (('ior', ('ishl@32', a, b), ('ushr@32', a, ('iadd', 32, ('ineg', b)))), ('urol', a, b), 'options->has_rotate32'),
-   (('ior', ('ishl@32', a, b), ('ushr@32', a, ('isub', 32, b))), ('urol', a, b), 'options->has_rotate32'),
-   (('ior', ('ushr@16', a, b), ('ishl@16', a, ('iadd', 16, ('ineg', b)))), ('uror', a, b), 'options->has_rotate16'),
-   (('ior', ('ushr@16', a, b), ('ishl@16', a, ('isub', 16, b))), ('uror', a, b), 'options->has_rotate16'),
-   (('ior', ('ushr@32', a, b), ('ishl@32', a, ('iadd', 32, ('ineg', b)))), ('uror', a, b), 'options->has_rotate32'),
-   (('ior', ('ushr@32', a, b), ('ishl@32', a, ('isub', 32, b))), ('uror', a, b), 'options->has_rotate32'),
+   (('ior', ('ishl@16', a, 'b@32'), ('ushr@16', a, ('iadd', 16, ('ineg', b)))), ('urol', a, b), 'options->has_rotate16'),
+   (('ior', ('ishl@16', a, 'b@32'), ('ushr@16', a, ('isub', 16, b))), ('urol', a, b), 'options->has_rotate16'),
+   (('ior', ('ishl@32', a, 'b@32'), ('ushr@32', a, ('iadd', 32, ('ineg', b)))), ('urol', a, b), 'options->has_rotate32'),
+   (('ior', ('ishl@32', a, 'b@32'), ('ushr@32', a, ('isub', 32, b))), ('urol', a, b), 'options->has_rotate32'),
+   (('ior', ('ushr@16', a, 'b@32'), ('ishl@16', a, ('iadd', 16, ('ineg', b)))), ('uror', a, b), 'options->has_rotate16'),
+   (('ior', ('ushr@16', a, 'b@32'), ('ishl@16', a, ('isub', 16, b))), ('uror', a, b), 'options->has_rotate16'),
+   (('ior', ('ushr@32', a, 'b@32'), ('ishl@32', a, ('iadd', 32, ('ineg', b)))), ('uror', a, b), 'options->has_rotate32'),
+   (('ior', ('ushr@32', a, 'b@32'), ('ishl@32', a, ('isub', 32, b))), ('uror', a, b), 'options->has_rotate32'),
    (('urol@8',  a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub',  8, b))), '!options->has_rotate8'),
    (('urol@16', a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub', 16, b))), '!options->has_rotate16'),
    (('urol@32', a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub', 32, b))), '!options->has_rotate32'),
@@ -1773,6 +1773,9 @@ optimizations.extend([
    (('uror@16', a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub', 16, b))), '!options->has_rotate16'),
    (('uror@32', a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub', 32, b))), '!options->has_rotate32'),
    (('uror@64', a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub', 64, b)))),
+   (('ishl', a, 'b@64'), ('ishl', a, ('u2u32', b))),
+   (('ishr', a, 'b@64'), ('ishr', a, ('u2u32', b))),
+   (('ushr', a, 'b@64'), ('ushr', a, ('u2u32', b))),
 
    (('bitfield_select', 0xff000000, ('ishl', 'b@32', 24), ('ushr', a, 8)), ('shfr', b, a, 8), 'options->has_shfr32'),
    (('bitfield_select', 0xffff0000, ('ishl', 'b@32', 16), ('extract_u16', a, 1)), ('shfr', b, a, 16), 'options->has_shfr32'),
@@ -1780,9 +1783,9 @@ optimizations.extend([
    (('ior', ('ishl', 'b@32', 24), ('ushr', a, 8)), ('shfr', b, a, 8), 'options->has_shfr32'),
    (('ior', ('ishl', 'b@32', 16), ('extract_u16', a, 1)), ('shfr', b, a, 16), 'options->has_shfr32'),
    (('ior', ('ishl', 'b@32', 8), ('extract_u8', a, 3)), ('shfr', b, a, 24), 'options->has_shfr32'),
-   (('bcsel', ('ieq', c, 0), a, ('ior', ('ishl', 'b@32', ('iadd', 32, ('ineg', c))), ('ushr@32', a, c))), ('shfr', b, a, c), 'options->has_shfr32', TestStatus.XFAIL),
-   (('bcsel', ('ine', c, 0), ('ior', ('ishl', 'b@32', ('iadd', 32, ('ineg', c))), ('ushr@32', a, c)), a), ('shfr', b, a, c), 'options->has_shfr32', TestStatus.XFAIL),
-   (('ior', ('ishl', 'a@32', ('iadd', 32, ('ineg', b))), ('ushr@32', a, b)), ('shfr', a, a, b), 'options->has_shfr32 && !options->has_rotate32'),
+   (('bcsel', ('ieq', c, 0), a, ('ior', ('ishl', 'b@32', ('iadd', 32, ('ineg', c))), ('ushr@32', a, 'c@32'))), ('shfr', b, a, c), 'options->has_shfr32', TestStatus.XFAIL),
+   (('bcsel', ('ine', c, 0), ('ior', ('ishl', 'b@32', ('iadd', 32, ('ineg', c))), ('ushr@32', a, 'c@32')), a), ('shfr', b, a, c), 'options->has_shfr32', TestStatus.XFAIL),
+   (('ior', ('ishl', 'a@32', ('iadd', 32, ('ineg', b))), ('ushr@32', a, 'b@32')), ('shfr', a, a, b), 'options->has_shfr32 && !options->has_rotate32'),
 
    # bfi(X, a, b) = (b & ~X) | (a & X)
    # If X = ~0: (b & 0) | (a & 0xffffffff) = a
@@ -2581,8 +2584,8 @@ optimizations.extend([
     ('bfm', 'width', 'offset'), 'true', TestStatus.XFAIL),
 
    # open-coded BFM
-   (('iadd@32', ('ishl', 1, a), -1), ('bfm', a, 0), 'options->has_bfm'),
-   (('ishl', ('bfm', a, 0), b), ('bfm', a, b)),
+   (('iadd@32', ('ishl', 1, 'a@32'), -1), ('bfm', a, 0), 'options->has_bfm'),
+   (('ishl', ('bfm', a, 0), 'b@32'), ('bfm', a, b)),
 
    # Section 8.8 (Integer Functions) of the GLSL 4.60 spec says:
    #
@@ -2865,7 +2868,7 @@ for bit_size in [8, 16, 32]:
          ('ushr', 'value', 'offset'),
          ('bcsel', ('ieq', 'bits', bit_size),
           -1,
-          ('isub', ('ishl', 1, 'bits'), 1))),
+          ('isub', (f'ishl@{bit_size}', 1, 'bits'), 1))),
         extract_opt),
    ]
 
@@ -2888,7 +2891,7 @@ for sz in [8, 16, 32, 64]:
        (('bitfield_insert', base, 'insert', 'offset', 'bits'),
         ('bcsel', ('ult', sz - 1, 'bits'), 'insert',
         (('ior',
-         ('iand', 'base', ('inot', ('ishl', ('isub', ('ishl', 1, 'bits'), 1), 'offset'))),
+         ('iand', 'base', ('inot', ('ishl', ('isub', (f'ishl@{sz}', 1, 'bits'), 1), 'offset'))),
          ('iand', ('ishl', 'insert', 'offset'), ('ishl', ('isub', ('ishl', 1, 'bits'), 1), 'offset'))))),
         'true' if sz == 64 else 'options->lower_bitfield_insert && (!options->has_bfm || (!options->has_bfi && !options->has_bitfield_select))', TestStatus.XFAIL if sz == 64 else TestStatus.PASS),
     ]
@@ -3975,18 +3978,18 @@ late_optimizations.extend([
    (('ieq', ('iand', a, '#b(is_pos_power_of_two)'), 0), ('bitz', a, ('find_lsb', b)), 'options->has_bit_test'),
    (('ine', ('iand', a, '#b(is_pos_power_of_two)'), b), ('bitz', a, ('find_lsb', b)), 'options->has_bit_test'),
    (('ieq', ('iand', a, '#b(is_pos_power_of_two)'), b), ('bitnz', a, ('find_lsb', b)), 'options->has_bit_test'),
-   (('ine', ('iand', a, ('ishl', 1, b)), 0), ('bitnz', a, b), 'options->has_bit_test'),
-   (('ieq', ('iand', a, ('ishl', 1, b)), 0), ('bitz', a, b), 'options->has_bit_test'),
-   (('ine', ('iand', a, ('ishl', 1, b)), ('ishl', 1, b)), ('bitz', a, b), 'options->has_bit_test'),
-   (('ieq', ('iand', a, ('ishl', 1, b)), ('ishl', 1, b)), ('bitnz', a, b), 'options->has_bit_test'),
-   (('bitz', ('ushr', a, b), 0), ('bitz', a, b)),
-   (('bitz', ('ishr', a, b), 0), ('bitz', a, b)),
-   (('bitnz', ('ushr', a, b), 0), ('bitnz', a, b)),
-   (('bitnz', ('ishr', a, b), 0), ('bitnz', a, b)),
-   (('bitz', ('unpack_64_2x32_split_x', ('ushr', a, b)), 0), ('bitz', a, b)),
-   (('bitz', ('unpack_64_2x32_split_x', ('ishr', a, b)), 0), ('bitz', a, b)),
-   (('bitnz', ('unpack_64_2x32_split_x', ('ushr', a, b)), 0), ('bitnz', a, b)),
-   (('bitnz', ('unpack_64_2x32_split_x', ('ishr', a, b)), 0), ('bitnz', a, b)),
+   (('ine', ('iand', a, ('ishl', 1, 'b@32')), 0), ('bitnz', a, b), 'options->has_bit_test'),
+   (('ieq', ('iand', a, ('ishl', 1, 'b@32')), 0), ('bitz', a, b), 'options->has_bit_test'),
+   (('ine', ('iand', a, ('ishl', 1, 'b@32')), ('ishl', 1, b)), ('bitz', a, b), 'options->has_bit_test'),
+   (('ieq', ('iand', a, ('ishl', 1, 'b@32')), ('ishl', 1, b)), ('bitnz', a, b), 'options->has_bit_test'),
+   (('bitz', ('ushr', a, 'b@32'), 0), ('bitz', a, b)),
+   (('bitz', ('ishr', a, 'b@32'), 0), ('bitz', a, b)),
+   (('bitnz', ('ushr', a, 'b@32'), 0), ('bitnz', a, b)),
+   (('bitnz', ('ishr', a, 'b@32'), 0), ('bitnz', a, b)),
+   (('bitz', ('unpack_64_2x32_split_x', ('ushr', a, 'b@32')), 0), ('bitz', a, b)),
+   (('bitz', ('unpack_64_2x32_split_x', ('ishr', a, 'b@32')), 0), ('bitz', a, b)),
+   (('bitnz', ('unpack_64_2x32_split_x', ('ushr', a, 'b@32')), 0), ('bitnz', a, b)),
+   (('bitnz', ('unpack_64_2x32_split_x', ('ishr', a, 'b@32')), 0), ('bitnz', a, b)),
    (('ine', ('ubfe', a, b, 1), 0), ('bitnz', a, b), 'options->has_bit_test'),
    (('ieq', ('ubfe', a, b, 1), 0), ('bitz', a, b), 'options->has_bit_test'),
    (('ine', ('ubfe', a, b, 1), 1), ('bitz', a, b), 'options->has_bit_test'),

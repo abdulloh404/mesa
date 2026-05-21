@@ -181,6 +181,7 @@ _2src_commutative = "2src_commutative "
 associative = "associative "
 inexact_associative = "inexact_associative "
 selection = "selection "
+var_src_bit_size = "variable_src_bit_size "
 
 # global dictionary of opcodes
 opcodes = {}
@@ -979,15 +980,17 @@ shift_note = """
 SPIRV shifts are undefined for shift-operands >= bitsize,
 but SM5 shifts are defined to use only the least significant bits.
 The NIR definition is according to the SM5 specification.
+The shift (src1) is treated as unsigned and may have a different
+bit_size than the base input and result of the operation.
 """
 
-opcode("ishl", 0, tint, [0, 0], [tint, tuint32], False, "",
+opcode("ishl", 0, tint, [0, 0], [tint, tuint], False, var_src_bit_size,
        "(uint64_t)src0 << (src1 & (sizeof(src0) * 8 - 1))",
        description = "Left shift." + shift_note)
-opcode("ishr", 0, tint, [0, 0], [tint, tuint32], False, "",
+opcode("ishr", 0, tint, [0, 0], [tint, tuint], False, var_src_bit_size,
        "src0 >> (src1 & (sizeof(src0) * 8 - 1))",
        description = "Signed right-shift." + shift_note)
-opcode("ushr", 0, tuint, [0, 0], [tuint, tuint32], False, "",
+opcode("ushr", 0, tuint, [0, 0], [tuint, tuint], False, var_src_bit_size,
        "src0 >> (src1 & (sizeof(src0) * 8 - 1))",
        description = "Unsigned right-shift." + shift_note)
 
