@@ -175,10 +175,16 @@ pan_nir_lower_fs_outputs(nir_shader *shader, bool skip_atest)
       coverage = nir_zs_emit_pan(b, coverage, depth, stencil, .flags = flags);
    }
 
+   /* Clear the COLOR output bit if present */
+   if (out.color[0])
+      shader->info.outputs_written &= ~BITFIELD64_BIT(FRAG_RESULT_COLOR);
+
    for (unsigned i = 0; i < 8; i++) {
       nir_variable **color = out.color[0] ? out.color : out.data[i];
       if (!color[0])
          continue;
+
+      shader->info.outputs_written |= BITFIELD64_BIT(FRAG_RESULT_DATA0 + i);
 
       nir_def *color0 = nir_load_var(b, color[0]);
       nir_alu_type color0_type =
@@ -193,6 +199,11 @@ pan_nir_lower_fs_outputs(nir_shader *shader, bool skip_atest)
          nir_blend2_pan(b, coverage, desc, color0, color1,
                         .src_type = color0_type, .dest_type = color1_type,
                         .io_semantics.location = FRAG_RESULT_DATA0 + i);
+         /* gl_FragColor usually broadcasts to all render targets, but if we are
+          * using gl_SecondaryColor we must only write to the first one.
+          */
+         if (out.color[0])
+            break;
       } else {
          nir_blend_pan(b, coverage, desc, color0, .src_type = color0_type,
                        .io_semantics.location = FRAG_RESULT_DATA0 + i);
