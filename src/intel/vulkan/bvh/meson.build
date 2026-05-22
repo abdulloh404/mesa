@@ -51,3 +51,17 @@ foreach shader : bvh_shaders
     )
    endforeach
 endforeach
+
+dumpsets = [ 
+  'dumpset.bvh'
+]
+
+foreach dumpset : dumpsets
+  output_name = dumpset + '.h'
+  bvh_test_data += custom_target(
+    output_name,
+    input : dumpset,
+    output : output_name,
+    command : ['xxd', '-i', '-n', 'dumpset_bin', '@INPUT@', '@OUTPUT@'],
+  )
+endforeach

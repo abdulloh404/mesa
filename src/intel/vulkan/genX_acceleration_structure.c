@@ -156,13 +156,13 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
                             uint32_t leaf_count,
                             VkGeometryTypeKHR geometry_type)
 {
-   if (INTEL_DEBUG(DEBUG_BVH_BLAS) &&
+   if ((INTEL_DEBUG(DEBUG_BVH_BLAS) || INTEL_DEBUG(DEBUG_BVH_VALIDATE)) &&
        geometry_type != VK_GEOMETRY_TYPE_INSTANCES_KHR) {
       add_bvh_dump(cmd_buffer, header_addr, bvh_anv_size, geometry_type,
                    BVH_ANV);
    }
 
-   if (INTEL_DEBUG(DEBUG_BVH_TLAS) &&
+   if ((INTEL_DEBUG(DEBUG_BVH_TLAS) || INTEL_DEBUG(DEBUG_BVH_VALIDATE)) &&
        geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR) {
       add_bvh_dump(cmd_buffer, header_addr, bvh_anv_size, geometry_type,
                    BVH_ANV);
@@ -622,6 +622,41 @@ genX(CmdBuildAccelerationStructuresKHR)(
                                         &device->accel_struct_build.build_args);
 
    anv_cmd_buffer_restore_state(cmd_buffer, &saved);
+   
+   if (INTEL_DEBUG(DEBUG_BVH_VALIDATE)) {
+      for (uint32_t i = 0; i < infoCount; i++) {
+            if (pInfos[i].mode != VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR ||
+             pInfos[i].srcAccelerationStructure == VK_NULL_HANDLE)
+            continue;
+
+         if (pInfos[i].srcAccelerationStructure == pInfos[i].dstAccelerationStructure)
+            continue;
+
+         bool seen = false;
+         for (uint32_t j = 0; j < i; j++) {
+            if (pInfos[j].srcAccelerationStructure == pInfos[i].srcAccelerationStructure) {
+               seen = true;
+               break;
+            }
+         }
+         if (seen)
+            continue;
+
+         VK_FROM_HANDLE(vk_acceleration_structure, src_as,
+                        pInfos[i].srcAccelerationStructure);
+         if (!src_as)
+            continue;
+
+         uint32_t primitive_count = 
+               ppBuildRangeInfos[i]->primitiveCount; 
+
+         add_bvh_dump(cmd_buffer,
+                      vk_acceleration_structure_get_va(src_as),
+                      src_as->size,
+                      BVH_ANV, primitive_count);
+      }
+   }
+
 }
 
 void

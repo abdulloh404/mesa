@@ -1,0 +1,144 @@
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include "anv_private.h"
+
+struct anv_bvh_validation_context {
+   struct list_head *bvh_dumps;
+   bool enable_64b_rt;
+   void *allocator;
+};
+
+struct anv_bvh_resolved_ptr {
+   struct anv_bvh_dump *dump;
+   void *ptr;
+   uint64_t size;
+};
+
+VkDeviceAddress
+anv_bvh_decode_start_node_ptr(const struct anv_bvh_validation_context *ctx,
+                              VkDeviceAddress ptr);
+
+struct anv_bvh_resolved_ptr
+anv_bvh_try_resolve_ptr(const struct anv_bvh_validation_context *ctx,
+                        VkDeviceAddress device_addr);
+
+enum anv_bvh_cputree_base_type { ANV_BVH_CPUTREE_TLAS, ANV_BVH_CPUTREE_BLAS };
+
+/* https://stackoverflow.com/questions/9907160/how-to-convert-enum-names-to-string-in-c */
+#define FOREACH_ANV_BVH_CPUTREE_EC(CB)                                         \
+   /* bad pointers to headers */                                               \
+   CB(ANV_BVH_CPUTREE_EC_POINTER_TO_HEADER_INVALID)                            \
+   CB(ANV_BVH_CPUTREE_EC_POINTER_TO_HEADER_NOT_ENOUGH_SPACE)                   \
+   CB(ANV_BVH_CPUTREE_EC_POINTER_TO_HEADER_NOT_AT_START)                       \
+                                                                               \
+   /* header issues */                                                         \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_SELF_PTR_INVALID)                              \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_OVERLAPS_ROOT_NODE)                            \
+                                                                               \
+   /* bad pointers to nodes */                                                 \
+   CB(ANV_BVH_CPUTREE_EC_POINTER_TO_NODE_INVALID)                              \
+   CB(ANV_BVH_CPUTREE_EC_POINTER_TO_NODE_NOT_ENOUGH_SPACE)                     \
+   CB(ANV_BVH_CPUTREE_EC_POINTER_TO_NODE_NOT_ALIGNED)                          \
+                                                                               \
+   /* node issues */                                                           \
+   CB(ANV_BVH_CPUTREE_EC_NODE_TYPE_INVALID)                                    \
+   CB(ANV_BVH_CPUTREE_EC_NODE_RECURSION_LIMIT_REACHED)                         \
+                                                                               \
+   /* aabb issues */                                                           \
+   CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_INTERNAL_NODE_BOUNDS)        \
+   CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_ROOT_BOUNDS)            \
+   CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_ROOT_BOUNDS)
+
+#define ANV_BVH_CPUTREE_RECURSION_DEPTH_LIMIT 64
+
+#define GENERATE_ANV_BVH_CPUTREE_ENUM(E)   E,
+#define GENERATE_ANV_BVH_CPUTREE_STRING(S) #S,
+
+enum anv_bvh_cputree_error_code {
+   FOREACH_ANV_BVH_CPUTREE_EC(GENERATE_ANV_BVH_CPUTREE_ENUM)
+};
+
+static const char *ANV_BVH_CPUTREE_EC_STRMAP[] = {
+   FOREACH_ANV_BVH_CPUTREE_EC(GENERATE_ANV_BVH_CPUTREE_STRING)};
+
+struct anv_bvh_cputree_error_reason {
+   struct anv_bvh_cputree_error_reason *next;
+   const char *info;
+   enum anv_bvh_cputree_error_code error_code;
+};
+
+struct anv_bvh_cputree_base {
+   enum anv_bvh_cputree_base_type type;
+   struct anv_accel_struct_header *header;
+   struct anv_bvh_cputree_node *root_node;
+   VkDeviceAddress daddr;
+   struct anv_bvh_cputree_error_reason *error;
+   struct list_head link;
+};
+
+enum anv_bvh_cputree_node_type {
+   ANV_BVH_CPUTREE_NODE_TYPE_INTERNAL,
+   ANV_BVH_CPUTREE_NODE_TYPE_LEAF,
+   ANV_BVH_CPUTREE_NODE_TYPE_ERROR
+};
+
+struct anv_bvh_cputree_node_internal {
+   struct anv_internal_node *internal_data;
+   struct anv_bvh_cputree_node *children[6];
+};
+
+struct anv_bvh_cputree_node_leaf {
+   uint32_t leaf_type;
+   uint32_t leaf_count;
+   union {
+      struct anv_quad_leaf *quad_data;
+      struct anv_procedural_leaf *procedural_data;
+      struct anv_instance_leaf *instance_data;
+      void *leaf_data;
+   };
+};
+
+struct anv_bvh_cputree_node {
+   enum anv_bvh_cputree_node_type type;
+   union {
+      struct anv_bvh_cputree_node_internal internal;
+      struct anv_bvh_cputree_node_leaf leaf;
+   };
+   VkDeviceAddress daddr;
+   struct anv_bvh_cputree_error_reason *error;
+};
+
+struct anv_bvh_cputree_base *
+anv_bvh_cputree_create(struct anv_bvh_validation_context *ctx,
+                       struct anv_bvh_dump *dump,
+                       enum anv_bvh_cputree_base_type type);
+
+void
+anv_bvh_cputree_error_attach_reasonf(
+   const struct anv_bvh_validation_context *ctx,
+   struct anv_bvh_cputree_error_reason **reason,
+   enum anv_bvh_cputree_error_code error_code, const char *fmt, ...);
+
+typedef void (*anv_bvh_cputree_error_callback)(
+   struct anv_bvh_cputree_error_reason *error,
+   struct anv_bvh_cputree_base *base, struct anv_bvh_cputree_node *node,
+   void *context);
+
+void
+anv_bvh_cputree_for_each_error(anv_bvh_cputree_error_callback callback,
+                               struct anv_bvh_cputree_base *base,
+                               void *context);
+bool
+anv_bvh_cputree_print_all_errors(struct anv_bvh_cputree_base *base);
+
+size_t
+anv_bvh_get_node_size(uint32_t node_type);
+bool
+anv_bvh_node_type_valid(uint32_t node_type);
+
+#define BITS(hi, lo, x) (((x) >> (lo)) & ((1 << ((hi) - (lo))) - 1))
+
+void
+anv_bvh_validate_get_base_list(struct list_head *list, bool enable_64b_rt,
+                               struct list_head *bvhes, void *allocator);

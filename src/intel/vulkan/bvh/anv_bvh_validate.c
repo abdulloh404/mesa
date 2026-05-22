@@ -1,0 +1,45 @@
+#include "util/list.h"
+#include <vulkan/vulkan.h>
+#include "anv_bvh_validate_private.h"
+
+void
+anv_bvh_validate_get_base_list(struct list_head *list, bool enable_64b_rt,
+                               struct list_head *bvhes, void *allocator)
+{
+   list_inithead(bvhes);
+
+   struct anv_bvh_validation_context ctx = {.bvh_dumps = list,
+                                            .enable_64b_rt = enable_64b_rt,
+                                            .allocator = allocator};
+
+   list_for_each_entry_safe (struct anv_bvh_dump, bvh_dump, ctx.bvh_dumps,
+                             link) {
+      if (bvh_dump->dump_type != BVH_ANV)
+         continue;
+      struct anv_bvh_cputree_base *base = anv_bvh_cputree_create(
+         &ctx, bvh_dump,
+         bvh_dump->geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR
+            ? ANV_BVH_CPUTREE_TLAS
+            : ANV_BVH_CPUTREE_BLAS);
+      list_addtail(&base->link, bvhes);
+   }
+}
+
+void
+anv_bvh_validate(struct list_head *list, bool enable_64b_rt)
+{
+   struct list_head bvhes;
+
+   void *allocator = ralloc_context(NULL);
+
+   anv_bvh_validate_get_base_list(list, enable_64b_rt, &bvhes, allocator);
+
+   list_for_each_entry_safe (struct anv_bvh_cputree_base, bvh, &bvhes, link) {
+      bool has_errors = anv_bvh_cputree_print_all_errors(bvh);
+      if (!has_errors) {
+         printf("BVH %" PRIx64 ": No errors found!\n", bvh->daddr);
+      }
+   }
+
+   ralloc_free(allocator);
+}
