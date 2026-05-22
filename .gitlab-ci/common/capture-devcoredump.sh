@@ -10,6 +10,14 @@ while true; do
     if cp $i $RESULTS_DIR/first.devcore; then
       echo 1 > $i
       echo "Saved to the job artifacts at /first.devcore"
+      # Try to upload immediately in case the job doesn't finish
+      if [ -n "$S3_RESULTS_UPLOAD" ]; then
+        if ci-fairy s3cp --token-file "${S3_JWT_FILE}" "$RESULTS_DIR/first.devcore" "https://$S3_RESULTS_UPLOAD/first.devcore"; then
+          echo "Uploaded first.devcore to https://$S3_RESULTS_UPLOAD/first.devcore"
+        else
+          echo "S3 upload failed for first.devcore" >&2
+        fi
+      fi
       exit 0
     fi
   done
@@ -27,6 +35,14 @@ while true; do
             rm "$tmpfile"
             echo 1 > "$i"
             echo "Saved to the job artifacts at /first.i915_error_state"
+            # Try to upload immediately in case the job doesn't finish
+            if [ -n "$S3_RESULTS_UPLOAD" ]; then
+              if ci-fairy s3cp --token-file "${S3_JWT_FILE}" "$RESULTS_DIR/first.i915_error_state" "https://$S3_RESULTS_UPLOAD/first.i915_error_state"; then
+                echo "Uploaded first.i915_error_state to https://$S3_RESULTS_UPLOAD/first.i915_error_state"
+              else
+                echo "S3 upload failed for first.i915_error_state" >&2
+              fi
+            fi
             exit 0
         fi
     fi
