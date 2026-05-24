@@ -387,6 +387,54 @@ exec_ddy_fine(nir_exec_state *state, nir_intrinsic_instr *instr)
    }
 }
 
+/* Terminate
+ * SPV_KHR_terminate_invocation and
+ * GLSL `discard` after KHR_shader_terminate_invocation):
+ * permanently kill the active lanes.
+ */
+static inline void
+exec_terminate(nir_exec_state *state, nir_intrinsic_instr *instr)
+{
+   nir_exec_cursor *c = &state->cursor;
+   kill_lanes(c, c->exec_mask);
+}
+
+static inline void
+exec_terminate_if(nir_exec_state *state, nir_intrinsic_instr *instr)
+{
+   nir_exec_cursor *c = &state->cursor;
+   nir_exec_mask_t cond = eval_cond_mask(state, instr->src[0].ssa);
+   kill_lanes(c, c->exec_mask & cond);
+}
+
+/* Demote. */
+static inline void
+exec_demote(nir_exec_state *state, nir_intrinsic_instr *instr)
+{
+   nir_exec_cursor *c = &state->cursor;
+   c->current_non_helper_mask &= ~c->exec_mask;
+}
+
+static inline void
+exec_demote_if(nir_exec_state *state, nir_intrinsic_instr *instr)
+{
+   nir_exec_cursor *c = &state->cursor;
+   nir_exec_mask_t cond = eval_cond_mask(state, instr->src[0].ssa);
+   c->current_non_helper_mask &= ~(c->exec_mask & cond);
+}
+
+/*Helper invocation */
+static inline void
+exec_load_helper_invocation(nir_exec_state *state, nir_intrinsic_instr *instr)
+{
+   nir_exec_cursor *c = &state->cursor;
+
+   uint32_t *dst = nir_exec_def_storage(state, &instr->def, 0);
+   for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+      dst[w] = (c->current_non_helper_mask & EXEC_LANE_BIT(w)) ? 0 : ~0u;
+   }
+}
+
 /*Intrinsic dispatch*/
 static void
 exec_intrinsic(nir_exec *exec,
@@ -585,22 +633,22 @@ exec_intrinsic(nir_exec *exec,
 
    /* terminate */
    case nir_intrinsic_terminate:
-      // exec_terminate(state, instr);
+      exec_terminate(state, instr);
       break;
    case nir_intrinsic_terminate_if:
-      // exec_terminate_if(state, instr);
+      exec_terminate_if(state, instr);
       break;
 
-   /*demote*/
+   /* Demote. */
    case nir_intrinsic_demote:
-      // exec_demote(state, instr);
+      exec_demote(state, instr);
       break;
    case nir_intrinsic_demote_if:
-      // exec_demote_if(state, instr);
+      exec_demote_if(state, instr);
       break;
 
    case nir_intrinsic_load_helper_invocation:
-      // exec_load_helper_invocation(state, instr);
+      exec_load_helper_invocation(state, instr);
       break;
 
    /* Stop at barriers so the driver can resume all threads together.
