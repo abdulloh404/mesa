@@ -415,24 +415,19 @@ idep_parson = declare_dependency(
 )
 
 if with_tests
-  # DRI_CONF macros use designated initializers (required for union
-  # initializaiton), so we need c++2a since gtest forces us to use c++
-  if host_machine.system() != 'windows' and cpp.has_argument('-std=c++2a')
-    test('xmlconfig',
-      executable('xmlconfig_test',
-        files('tests/xmlconfig.cpp'),
-        dependencies : [idep_mesautil, idep_xmlconfig, idep_gtest],
-        override_options : ['cpp_std=c++2a'],
-        cpp_args: ['-Wno-write-strings', c_xmlconfig_arg]
-      ),
-      suite : ['util'],
-      env: ['HOME=' + join_paths(meson.current_source_dir(),
-                                 'tests', 'drirc_home'),
-            'DRIRC_CONFIGDIR=' + join_paths(meson.current_source_dir(),
-                                            'tests', 'drirc_configdir')],
-      protocol : 'gtest',
-    )
-  endif
+  test('xmlconfig',
+    executable('xmlconfig_test',
+      files('tests/xmlconfig.cpp'),
+      dependencies : [idep_mesautil, idep_xmlconfig, idep_gtest],
+      cpp_args: ['-Wno-write-strings', c_xmlconfig_arg]
+    ),
+    suite : ['util'],
+    env: ['HOME=' + join_paths(meson.current_source_dir(),
+                               'tests', 'drirc_home'),
+          'DRIRC_CONFIGDIR=' + join_paths(meson.current_source_dir(),
+                                          'tests', 'drirc_configdir')],
+    protocol : 'gtest',
+  )
 
   files_util_tests = files(
     'tests/bitset_test.cpp',

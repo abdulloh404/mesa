@@ -11,7 +11,7 @@ project(
     'buildtype=debugoptimized',
     'b_ndebug=if-release',
     'c_std=c11',
-    'cpp_std=c++17',
+    'cpp_std=c++20,c++latest',
     'rust_std=2021',
     'build.rust_std=2021',
   ],
@@ -33,6 +33,7 @@ endif
 
 cc = meson.get_compiler('c')
 cpp = meson.get_compiler('cpp')
+
 fs = import('fs')
 
 sizeof_pointer = cc.sizeof('void*').to_string()

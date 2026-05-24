@@ -398,12 +398,6 @@ idep_nir = declare_dependency(
 )
 
 if with_tests
-  if cc.get_id() == 'msvc' and cc.version().version_compare('< 19.29')
-    msvc_designated_initializer = 'cpp_std=c++latest'
-  else
-    msvc_designated_initializer = 'cpp_std=c++20'
-  endif
-
   msvc_bigobj = []
   if cc.get_id() == 'msvc'
     msvc_bigobj = '/bigobj'
@@ -417,7 +411,6 @@ if with_tests
     nir_opt_algebraic_pattern_tests += static_library(
       'nir_opt_algebraic_pattern_test_@0@'.format(i),
       nir_opt_algebraic_pattern_test_cpp,
-      override_options: [msvc_designated_initializer],
       gnu_symbol_visibility : 'hidden',
       cpp_args : [cpp_msvc_compat_args, msvc_bigobj, '-DSUBSET=@0@'.format(i)],
       include_directories : [inc_include, inc_src],
@@ -470,7 +463,6 @@ if with_tests
         ),
       ],
       cpp_args : [cpp_msvc_compat_args, msvc_bigobj],
-      override_options: [msvc_designated_initializer],
       gnu_symbol_visibility : 'hidden',
       include_directories : [inc_include, inc_src],
       link_whole: nir_opt_algebraic_pattern_tests,

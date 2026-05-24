@@ -197,7 +197,7 @@ if with_tests
       include_directories : [inc_include, inc_src, inc_intel],
       link_with : libisl,
       c_args : '-DIN_UNIT_TEST',
-      cpp_args : ['-std=c++17', '-DIN_UNIT_TEST'],
+      cpp_args : ['-DIN_UNIT_TEST'],
     ),
     suite : ['intel'],
   )

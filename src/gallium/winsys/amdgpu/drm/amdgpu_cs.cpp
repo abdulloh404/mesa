@@ -1046,7 +1046,8 @@ amdgpu_cs_setup_preemption(struct radeon_cmdbuf *rcs, const uint32_t *preamble_i
       return false;
 
    map = (uint32_t*)amdgpu_bo_map(&aws->dummy_sws.base, preamble_bo, NULL,
-                                  (pipe_map_flags)(PIPE_MAP_WRITE | RADEON_MAP_TEMPORARY));
+                                  static_cast<pipe_map_flags>(static_cast<std::underlying_type_t<pipe_map_flags>>(PIPE_MAP_WRITE) |
+                                                              static_cast<std::underlying_type_t<radeon_map_flags>>(RADEON_MAP_TEMPORARY)));
    if (!map) {
       radeon_bo_reference(&aws->dummy_sws.base, &preamble_bo, NULL);
       return false;
