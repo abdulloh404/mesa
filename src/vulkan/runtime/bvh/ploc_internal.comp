@@ -79,9 +79,13 @@ prefix_scan(uvec4 ballot, REF(ploc_prefix_scan_partition) partitions, uint32_t t
    barrier();
 
    if (PLOC_SUBGROUPS_PER_WORKGROUP <= SUBGROUP_SIZE) {
+      uint32_t delta = 0;
       if (gl_LocalInvocationID.x < PLOC_SUBGROUPS_PER_WORKGROUP) {
-         aggregate_sums[gl_LocalInvocationID.x] =
-            exclusive_prefix_sum + subgroupExclusiveAdd(aggregate_sums[gl_LocalInvocationID.x]);
+         delta = subgroupExclusiveAdd(aggregate_sums[gl_LocalInvocationID.x]);
+      }
+      barrier();
+      if (gl_LocalInvocationID.x < PLOC_SUBGROUPS_PER_WORKGROUP) {
+         aggregate_sums[gl_LocalInvocationID.x] = exclusive_prefix_sum + delta;
       }
    } else {
       /* If the length of aggregate_sums[] is larger than SUBGROUP_SIZE,
@@ -344,13 +348,26 @@ main(void)
                preferred_pair = i + min(right_bound, 1);
 
             if (preferred_pair != i) {
-               uint32_t encoded_min_sah =
-                  nearest_neighbour_indices[i - lds_base] & (~PLOC_OFFSET_MASK);
                float sah = combined_node_cost(lds_base, i, preferred_pair);
                uint32_t encoded_sah = floatBitsToUint(sah) & (~PLOC_OFFSET_MASK);
                uint32_t encoded_offset = encode_neighbour_offset(sah, i, preferred_pair);
-               if (encoded_sah <= encoded_min_sah) {
-                  nearest_neighbour_indices[i - lds_base] = encoded_offset;
+               memoryBarrier(gl_ScopeWorkgroup, gl_StorageSemanticsShared,
+                             gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable | gl_SemanticsMakeVisible);
+               uint32_t prev_encoded_offset = nearest_neighbour_indices[i - lds_base];
+               /* We need to do an atomic operation with operator <=. There's no builtin for that :(
+                * Fall back to a stupid CAS loop.
+                */
+               while (true) {
+                  uint32_t encoded_min_sah = prev_encoded_offset & (~PLOC_OFFSET_MASK);
+                  if (encoded_sah <= encoded_min_sah) {
+                     uint32_t offset_in_mem = atomicCompSwap(nearest_neighbour_indices[i - lds_base], prev_encoded_offset, encoded_offset);
+                     if (offset_in_mem != prev_encoded_offset)
+                        prev_encoded_offset = offset_in_mem;
+                     else
+                        break;
+                  } else {
+                     break;
+                  }
                }
             }
          }
