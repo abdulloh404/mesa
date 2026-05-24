@@ -1414,7 +1414,7 @@ radv_get_winsys_options(const struct radv_physical_device *pdev, struct radv_amd
       .dump_ibs = RADV_DEBUG(instance, DUMP_IBS),
       .dump_bo_history = RADV_DEBUG(instance, DUMP_BO_HISTORY),
       .gtt_spill = !(instance->perftest_flags & RADV_PERFTEST_NO_GTT_SPILL),
-      .always_valid_bos = !!(instance->perftest_flags & RADV_PERFTEST_LOCAL_BOS),
+      .always_valid_bos = instance->perftest_flags & RADV_PERFTEST_LOCAL_BOS || pdev->info.userq_ip_mask,
       .cs_domain_mode = radv_get_cs_domain_mode(pdev),
    };
 }
