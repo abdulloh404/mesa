@@ -766,6 +766,55 @@ exec_intrinsic(nir_exec *exec,
    }
 }
 
+/* Texture dispatch  */
+static void
+exec_tex_instr(nir_exec *exec,
+               nir_exec_state *state,
+               nir_tex_instr *instr)
+{
+   switch (instr->op) {
+   /* Filtered sampling callback. */
+   case nir_texop_tex:
+      exec->callbacks->tex(state, instr);
+      break;
+   case nir_texop_txb:
+      exec->callbacks->txb(state, instr);
+      break;
+   case nir_texop_txl:
+      exec->callbacks->txl(state, instr);
+      break;
+   case nir_texop_txd:
+      exec->callbacks->txd(state, instr);
+      break;
+   case nir_texop_tg4:
+      exec->callbacks->tg4(state, instr);
+      break;
+   /* Unfiltered fetch.*/
+   case nir_texop_txf:
+      exec->callbacks->txf(state, instr);
+      break;
+   case nir_texop_txf_ms:
+      exec->callbacks->txf_ms(state, instr);
+      break;
+   case nir_texop_txs:
+      exec->callbacks->txs(state, instr);
+      break;
+   case nir_texop_query_levels:
+      exec->callbacks->query_levels(state, instr);
+      break;
+   case nir_texop_lod:
+      exec->callbacks->lod(state, instr);
+      break;
+   case nir_texop_texture_samples:
+      exec->callbacks->texture_samples(state, instr);
+      break;
+   default:
+      /* nir_lower_tex / nir_lower_samplers etc. fix. */
+      mesa_loge("nir_exec: unsupported tex op %d", instr->op);
+      break;
+   }
+}
+
 /* Jump */
 static inline void
 exec_break(nir_exec_state *state)
@@ -992,6 +1041,17 @@ step_next_block(nir_exec_state *state)
       exit_parent(state, c->current_block->cf_node.parent);
 }
 
+/* SSA undef: zero is a fine concrete value for an undefined result. */
+static inline void
+exec_undef_instr(nir_exec_state *state, nir_undef_instr *u)
+{
+   for (unsigned c = 0; c < u->def.num_components; c++) {
+      uint32_t *dst = nir_exec_def_storage(state, &u->def, c);
+      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
+         dst[w] = 0;
+   }
+}
+
 static void
 exec_one_instr(nir_exec *exec, nir_exec_state *state)
 {
@@ -1015,18 +1075,21 @@ exec_one_instr(nir_exec *exec, nir_exec_state *state)
       break;
 
    case nir_instr_type_tex:
-      // exec_tex_instr(exec, state, nir_instr_as_tex(instr));
+      exec_tex_instr(exec, state, nir_instr_as_tex(instr));
       break;
 
    case nir_instr_type_jump:
       exec_jump_instr(exec, state, nir_instr_as_jump(instr));
       break;
 
+   case nir_instr_type_undef:
+      exec_undef_instr(state, nir_instr_as_undef(instr));
+      break;
+
    /*  nir_convert_from_ssa -> no phi*/
    case nir_instr_type_phi:
    case nir_instr_type_call:
    case nir_instr_type_deref:
-   case nir_instr_type_undef:
    case nir_instr_type_cmat_call:
       UNREACHABLE("unsupported instr type (should have been lowered)");
    }
@@ -1148,12 +1211,70 @@ exec_create_storage(nir_exec *exec)
    exec->storage_size = state.next;
 }
 
+static int
+type_size(const struct glsl_type *type, bool bindless)
+{
+   return glsl_count_attribute_slots(type, bindless);
+}
+
 nir_exec *
 nir_exec_create(nir_shader *s,
                 nir_exec_callbacks *callbacks,
                 nir_exec_option *option,
                 void *private_data)
 {
+   NIR_PASS(_, s, nir_lower_is_helper_invocation);
+   /* Structured CFG only: remove continue constructs before return lowering,
+    * which only accepts loop bodies without continue constructs.
+    */
+   NIR_PASS(_, s, nir_lower_continue_constructs);
+   /* Turn early returns into control flow. */
+   NIR_PASS(_, s, nir_lower_returns);
+   /* Indirectly-indexed local arrays/vectors stay as derefs that the walker
+    * can't execute; lower them to direct access before vars_to_ssa. */
+   NIR_PASS(_, s, nir_lower_indirect_derefs_to_if_else_trees,
+            nir_var_function_temp | nir_var_shader_temp, UINT32_MAX);
+   NIR_PASS(_, s, nir_lower_vars_to_ssa);
+   /* Turn system-value variable derefs (gl_FrontFacing, gl_FragCoord, ...)
+    * into their load_* intrinsics that the driver callbacks handle. */
+   NIR_PASS(_, s, nir_lower_system_values);
+   /* Resolve sampler/texture derefs to texture_index/sampler_index (+offset),
+    * which the driver tex callbacks consume. */
+   NIR_PASS(_, s, nir_lower_samplers);
+   /* The tex callbacks don't implement projection; lower textureProj to a
+    * coordinate divide + plain texture. */
+   const nir_lower_tex_options tex_options = {
+      .lower_txp = ~0u,
+   };
+   NIR_PASS(_, s, nir_lower_tex, &tex_options);
+   NIR_PASS(_, s, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
+            type_size, nir_lower_io_use_interpolated_input_intrinsics);
+   NIR_PASS(_, s, nir_lower_alu_to_scalar, NULL, NULL);
+   NIR_PASS(_, s, nir_lower_bool_to_int32);
+
+   /* TODO: add
+    *   nir_lower_tex (lower_txp, lower_rect, lower_tg4_offsets)
+    *   nir_lower_returns
+    *   nir_lower_idiv
+    *   nir_lower_subgroups
+    *   nir_lower_phis_to_scalar
+    */
+   bool progress;
+   do {
+      progress = false;
+      NIR_PASS(progress, s, nir_opt_dce);
+      NIR_PASS(progress, s, nir_opt_dead_cf);
+      NIR_PASS(progress, s, nir_opt_cse);
+      NIR_PASS(progress, s, nir_opt_algebraic);
+      NIR_PASS(progress, s, nir_opt_constant_folding);
+      NIR_PASS(progress, s, nir_opt_dce);
+   } while (progress);
+
+   /* Convert out of SSA last: optimization above runs in SSA form, and the
+    * walker requires phis already lowered to register copies.
+    */
+   NIR_PASS(_, s, nir_convert_from_ssa, /*phi_webs_only=*/true, /*consider_divergence=*/false);
+
    nir_exec *exec = ralloc(NULL, nir_exec);
 
    exec->s = s;
