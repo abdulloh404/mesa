@@ -597,6 +597,8 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
       request.preferred_heap |= AMDGPU_GEM_DOMAIN_GDS;
    if (initial_domain & RADEON_DOMAIN_OA)
       request.preferred_heap |= AMDGPU_GEM_DOMAIN_OA;
+   if (initial_domain & RADEON_DOMAIN_DOORBELL)
+      request.preferred_heap |= AMDGPU_GEM_DOMAIN_DOORBELL;
 
    if (flags & RADEON_FLAG_CPU_ACCESS)
       request.flags |= AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED;
@@ -608,7 +610,8 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
       request.flags |= AMDGPU_GEM_CREATE_CPU_GTT_USWC;
    if (!(flags & RADEON_FLAG_IMPLICIT_SYNC))
       request.flags |= AMDGPU_GEM_CREATE_EXPLICIT_SYNC;
-   if ((initial_domain & RADEON_DOMAIN_VRAM_GTT) && (flags & RADEON_FLAG_NO_INTERPROCESS_SHARING) &&
+   if ((initial_domain & (RADEON_DOMAIN_VRAM_GTT | RADEON_DOMAIN_DOORBELL)) &&
+       (flags & RADEON_FLAG_NO_INTERPROCESS_SHARING) &&
        (ws->always_valid_bos || (flags & RADEON_FLAG_PREFER_LOCAL_BO))) {
       bo->base.is_local = true;
       request.flags |= AMDGPU_GEM_CREATE_VM_ALWAYS_VALID;
@@ -1029,6 +1032,8 @@ radv_amdgpu_bo_get_flags_from_fd(struct radeon_winsys *_ws, int fd, enum radeon_
       *domains |= RADEON_DOMAIN_GDS;
    if (info.preferred_heap & AMDGPU_GEM_DOMAIN_OA)
       *domains |= RADEON_DOMAIN_OA;
+   if (info.preferred_heap & AMDGPU_GEM_DOMAIN_DOORBELL)
+      *domains |= RADEON_DOMAIN_DOORBELL;
 
    if (info.alloc_flags & AMDGPU_GEM_CREATE_CPU_ACCESS_REQUIRED)
       *flags |= RADEON_FLAG_CPU_ACCESS;
