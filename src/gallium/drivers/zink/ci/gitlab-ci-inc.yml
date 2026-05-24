@@ -149,6 +149,21 @@
     - !reference [.radv-valve-manual-rules, rules]
     - !reference [.zink-common-manual-rules, rules]
 
+.zink-imagination-rules:
+  stage: layered-backends
+  rules:
+    - !reference [.test, rules]
+    - !reference [.imagination-rules, rules]
+    - !reference [.zink-common-rules, rules]
+
+.zink-imagination-manual-rules:
+  stage: layered-backends-nightly
+  extends: .no-auto-retry
+  rules:
+    - !reference [.test, rules]
+    - !reference [.imagination-manual-rules, rules]
+    - !reference [.zink-common-manual-rules, rules]
+
 .zink-test:
   variables:
     MESA_LOADER_DRIVER_OVERRIDE: "zink"
@@ -262,5 +277,16 @@
   variables:
     DRIVER_NAME: zink-radv
     DEQP_SUITE: zink-radv
+    # Disable reporting, since DUTs don't have internet access
+    FLAKES_CHANNEL: ""
+
+.zink-pvr-test:
+  extends:
+    - .ci-tron-arm64-test-gl
+    - .zink-test
+  variables:
+    VK_DRIVER: powervr_mesa
+    MESA_VK_IGNORE_CONFORMANCE_WARNING: 1
+    PVR_I_WANT_A_BROKEN_VULKAN_DRIVER: 1
     # Disable reporting, since DUTs don't have internet access
     FLAKES_CHANNEL: ""
