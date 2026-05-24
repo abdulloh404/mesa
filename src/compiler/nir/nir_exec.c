@@ -298,6 +298,95 @@ exec_load_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
    }
 }
 
+/* Quad derivatives */
+static void
+exec_ddx_coarse(nir_exec_state *state, nir_intrinsic_instr *instr)
+{
+   const nir_exec_mask_t mask = state->cursor.exec_mask;
+   nir_def *src_def = instr->src[0].ssa;
+   nir_def *dst_def = &instr->def;
+
+   for (unsigned c = 0; c < dst_def->num_components; c++) {
+      const float *src = (float *)nir_exec_def_storage(state, src_def, c);
+      float *dst = (float *)nir_exec_def_storage(state, dst_def, c);
+
+      const float diff = src[EXEC_WAVE_BOTTOM_RIGHT] - src[EXEC_WAVE_BOTTOM_LEFT];
+      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+         if (mask & EXEC_LANE_BIT(w))
+            dst[w] = diff;
+      }
+   }
+}
+
+static void
+exec_ddx_fine(nir_exec_state *state, nir_intrinsic_instr *instr)
+{
+   const nir_exec_mask_t mask = state->cursor.exec_mask;
+   nir_def *src_def = instr->src[0].ssa;
+   nir_def *dst_def = &instr->def;
+
+   for (unsigned c = 0; c < dst_def->num_components; c++) {
+      const float *src = (float *)nir_exec_def_storage(state, src_def, c);
+      float *dst = (float *)nir_exec_def_storage(state, dst_def, c);
+
+      const float top = src[EXEC_WAVE_TOP_RIGHT] - src[EXEC_WAVE_TOP_LEFT];
+      const float bottom = src[EXEC_WAVE_BOTTOM_RIGHT] - src[EXEC_WAVE_BOTTOM_LEFT];
+
+      if (mask & EXEC_LANE_BIT(EXEC_WAVE_TOP_LEFT))
+         dst[EXEC_WAVE_TOP_LEFT] = top;
+      if (mask & EXEC_LANE_BIT(EXEC_WAVE_TOP_RIGHT))
+         dst[EXEC_WAVE_TOP_RIGHT] = top;
+      if (mask & EXEC_LANE_BIT(EXEC_WAVE_BOTTOM_LEFT))
+         dst[EXEC_WAVE_BOTTOM_LEFT] = bottom;
+      if (mask & EXEC_LANE_BIT(EXEC_WAVE_BOTTOM_RIGHT))
+         dst[EXEC_WAVE_BOTTOM_RIGHT] = bottom;
+   }
+}
+
+static void
+exec_ddy_coarse(nir_exec_state *state, nir_intrinsic_instr *instr)
+{
+   const nir_exec_mask_t mask = state->cursor.exec_mask;
+   nir_def *src_def = instr->src[0].ssa;
+   nir_def *dst_def = &instr->def;
+
+   for (unsigned c = 0; c < dst_def->num_components; c++) {
+      const float *src = (float *)nir_exec_def_storage(state, src_def, c);
+      float *dst = (float *)nir_exec_def_storage(state, dst_def, c);
+
+      const float diff = src[EXEC_WAVE_BOTTOM_LEFT] - src[EXEC_WAVE_TOP_LEFT];
+      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+         if (mask & EXEC_LANE_BIT(w))
+            dst[w] = diff;
+      }
+   }
+}
+
+static void
+exec_ddy_fine(nir_exec_state *state, nir_intrinsic_instr *instr)
+{
+   const nir_exec_mask_t mask = state->cursor.exec_mask;
+   nir_def *src_def = instr->src[0].ssa;
+   nir_def *dst_def = &instr->def;
+
+   for (unsigned c = 0; c < dst_def->num_components; c++) {
+      const float *src = (float *)nir_exec_def_storage(state, src_def, c);
+      float *dst = (float *)nir_exec_def_storage(state, dst_def, c);
+
+      const float left = src[EXEC_WAVE_BOTTOM_LEFT] - src[EXEC_WAVE_TOP_LEFT];
+      const float right = src[EXEC_WAVE_BOTTOM_RIGHT] - src[EXEC_WAVE_TOP_RIGHT];
+
+      if (mask & EXEC_LANE_BIT(EXEC_WAVE_TOP_LEFT))
+         dst[EXEC_WAVE_TOP_LEFT] = left;
+      if (mask & EXEC_LANE_BIT(EXEC_WAVE_TOP_RIGHT))
+         dst[EXEC_WAVE_TOP_RIGHT] = right;
+      if (mask & EXEC_LANE_BIT(EXEC_WAVE_BOTTOM_LEFT))
+         dst[EXEC_WAVE_BOTTOM_LEFT] = left;
+      if (mask & EXEC_LANE_BIT(EXEC_WAVE_BOTTOM_RIGHT))
+         dst[EXEC_WAVE_BOTTOM_RIGHT] = right;
+   }
+}
+
 /*Intrinsic dispatch*/
 static void
 exec_intrinsic(nir_exec *exec,
@@ -382,17 +471,17 @@ exec_intrinsic(nir_exec *exec,
    /* quad derivatives*/
    case nir_intrinsic_ddx:
    case nir_intrinsic_ddx_coarse:
-      // exec_ddx_coarse(state, instr);
+      exec_ddx_coarse(state, instr);
       break;
    case nir_intrinsic_ddx_fine:
-      // exec_ddx_fine(state, instr);
+      exec_ddx_fine(state, instr);
       break;
    case nir_intrinsic_ddy:
    case nir_intrinsic_ddy_coarse:
-      // exec_ddy_coarse(state, instr);
+      exec_ddy_coarse(state, instr);
       break;
    case nir_intrinsic_ddy_fine:
-      // exec_ddy_fine(state, instr);
+      exec_ddy_fine(state, instr);
       break;
 
    /* image */
