@@ -33,6 +33,7 @@ enum radeon_bo_domain { /* bitfield */
                         RADEON_DOMAIN_VRAM_GTT = RADEON_DOMAIN_VRAM | RADEON_DOMAIN_GTT,
                         RADEON_DOMAIN_GDS = 8,
                         RADEON_DOMAIN_OA = 16,
+                        RADEON_DOMAIN_DOORBELL = 32,
 };
 
 enum radeon_bo_flag { /* bitfield */
