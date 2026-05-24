@@ -31,6 +31,12 @@ struct storage_mapping_state {
 
 #define EXEC_LANE_BIT(w) ((nir_exec_mask_t)(1u << (w)))
 
+static inline bool
+is_per_component(nir_alu_instr *inst)
+{
+   return nir_op_infos[inst->op].output_size == 0;
+}
+
 /* util functions
  * exec_mask = lanes that are simultaneously
  *   - selected by the current if/else     (cond_mask)
@@ -107,6 +113,126 @@ eval_cond_mask(nir_exec_state *state, nir_def *cond_def)
          out |= EXEC_LANE_BIT(w);
    }
    return out;
+}
+
+/* Fetch */
+static void
+exec_def_fetch(nir_exec_state *state,
+               nir_const_value *val, nir_def *def,
+               int chan)
+{
+   assert(def->bit_size == 32);
+   uint32_t *ssa = nir_exec_def_storage(state, def, chan);
+   for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+      val[w].u32 = ssa[w];
+   }
+}
+
+static void
+exec_fetch_alu_src(nir_exec_state *state,
+                   nir_alu_src *src,
+                   nir_const_value *val, uint32_t num_components)
+{
+   for (int c = 0; c < num_components; c++) {
+      exec_def_fetch(state, val + c * NIR_EXEC_WAVESIZE,
+                     src->src.ssa, src->swizzle[c]);
+   }
+}
+
+static void
+exec_load_const(nir_exec *exec,
+                nir_exec_state *state,
+                nir_load_const_instr *instr)
+{
+   assert(instr->def.bit_size == 32);
+   nir_def *def = &instr->def;
+   for (int c = 0; c < def->num_components; c++) {
+      uint32_t *dst = nir_exec_def_storage(state, def, c);
+      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+         *(dst + w) = instr->value[c].u32;
+      }
+   }
+}
+
+/* Map the 4 executor lanes onto the component dimension expected by
+ * nir_eval_const_opcode(), so one call evaluates all lanes.
+ */
+static void
+exec_scalar_alu(nir_exec *exec,
+                nir_exec_state *state,
+                nir_alu_instr *instr)
+{
+   nir_def *def = &instr->def;
+   nir_const_value src[NIR_ALU_MAX_INPUTS][NIR_MAX_VEC_COMPONENTS][NIR_EXEC_WAVESIZE];
+   assert(def->bit_size == 32);
+
+   for (int input = 0; input < nir_op_infos[instr->op].num_inputs; input++) {
+      nir_def *src_def = instr->src[input].src.ssa;
+      for (int c = 0; c < nir_ssa_alu_instr_src_components(instr, input); c++) {
+         uint32_t *ssa = nir_exec_def_storage(state, src_def, instr->src[input].swizzle[c]);
+         for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+            src[input][c][w].u32 = *(ssa + w);
+         }
+      }
+   }
+
+   /* ALU has no side effects, so write all lanes, including inactive/helper
+    * lanes. Derivatives need valid helper-lane values.
+    */
+   for (int c = 0; c < def->num_components; c++) {
+      nir_const_value *p_src[NIR_ALU_MAX_INPUTS];
+      for (int input = 0; input < nir_op_infos[instr->op].num_inputs; input++) {
+         p_src[input] = src[input][c];
+      }
+      nir_const_value result[NIR_MAX_VEC_COMPONENTS];
+      nir_eval_const_opcode(instr->op, result, NULL, NIR_EXEC_WAVESIZE, def->bit_size, p_src, 0);
+
+      uint32_t *ssa = nir_exec_def_storage(state, def, c);
+      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
+         ssa[w] = result[w].u32;
+   }
+}
+
+/* Fallback. Rarely hit since the pass pipeline scalarizes most things. */
+static void
+exec_vector_alu(nir_exec *exec,
+                nir_exec_state *state,
+                nir_alu_instr *instr)
+{
+   nir_def *def = &instr->def;
+   int num_inputs = nir_op_infos[instr->op].num_inputs;
+   nir_const_value src[NIR_ALU_MAX_INPUTS][NIR_EXEC_WAVESIZE][NIR_MAX_VEC_COMPONENTS];
+
+   for (int input = 0; input < num_inputs; input++) {
+      uint32_t num_components = nir_ssa_alu_instr_src_components(instr, input);
+      nir_const_value tmp[NIR_MAX_VEC_COMPONENTS * NIR_EXEC_WAVESIZE];
+      exec_fetch_alu_src(state, &instr->src[input], tmp, num_components);
+
+      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+         for (int c = 0; c < num_components; c++) {
+            src[input][w][c] = tmp[c * NIR_EXEC_WAVESIZE + w];
+         }
+      }
+   }
+
+   for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+
+      nir_const_value *srcp[NIR_ALU_MAX_INPUTS];
+      for (int input = 0; input < num_inputs; input++) {
+         srcp[input] = src[input][w];
+      }
+      nir_const_value result[NIR_MAX_VEC_COMPONENTS];
+      nir_eval_const_opcode(instr->op, result, NULL,
+                            def->num_components, def->bit_size, srcp, 0);
+
+      /* Write all lanes, including inactive/helper lanes.
+       * Derivatives need helper lane values; see exec_scalar_alu.
+       */
+      for (int c = 0; c < def->num_components; c++) {
+         uint32_t *ssa = nir_exec_def_storage(state, def, c);
+         ssa[w] = result[c].u32;
+      }
+   }
 }
 
 /* Jump */
@@ -343,7 +469,10 @@ exec_one_instr(nir_exec *exec, nir_exec_state *state)
 
    switch (instr->type) {
    case nir_instr_type_alu:
-      // exec_alu(exec, state, nir_instr_as_alu(instr));
+      if (is_per_component(nir_instr_as_alu(instr)))
+         exec_scalar_alu(exec, state, nir_instr_as_alu(instr));
+      else
+         exec_vector_alu(exec, state, nir_instr_as_alu(instr));
       break;
 
    case nir_instr_type_intrinsic:
@@ -351,7 +480,7 @@ exec_one_instr(nir_exec *exec, nir_exec_state *state)
       break;
 
    case nir_instr_type_load_const:
-      // exec_load_const(exec, state, nir_instr_as_load_const(instr));
+      exec_load_const(exec, state, nir_instr_as_load_const(instr));
       break;
 
    case nir_instr_type_tex:
