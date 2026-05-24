@@ -49,15 +49,18 @@ radv_amdgpu_bo_va_op(struct radv_amdgpu_winsys *ws, uint32_t bo_handle, uint64_t
 
    size = align64(size, ws->info.virtual_address_alignment);
 
-   if (ws->info.has_vm_timeline_syncobj_out && (bo_flags & RADEON_FLAG_VM_UPDATE_WAIT)) {
+   if ((ws->info.has_vm_timeline_syncobj_out && (bo_flags & RADEON_FLAG_VM_UPDATE_WAIT)) ||
+       ws->info.userq_ip_mask) {
       /* Wait for VM MAP updates when requested instead of delaying the updates at submit time.
        * This is a workaround to mitigate application bugs like use-before-alloc. Note that there is
        * still a very short period of time where the submit could start before the VM MAP updates
        * are actually done but this is deep UB territory. Also the BO VA will be only visible to the
        * application after VM updates are done, so it should be safe in most scenarios.
+       *
+       * In case of userqueue amdgpu_cs ioctl is not called and kernel gpu scheduler is also not
+       * used. So the vm fence dependency has to be added from radv when submitting the job. Hence
+       * call ac_drm_bo_va_op_raw2 with vm_timeline_seq_num for userqueue.
        */
-      assert(!ws->info.is_virtio && ops == AMDGPU_VA_OP_MAP);
-
       simple_mtx_lock(&ws->vm_ioctl_lock);
 
       uint64_t vm_timeline_point = ++ws->vm_timeline_seq_num;
@@ -70,9 +73,12 @@ radv_amdgpu_bo_va_op(struct radv_amdgpu_winsys *ws, uint32_t bo_handle, uint64_t
       if (r)
          return r;
 
-      r = ac_drm_cs_syncobj_timeline_wait(ws->dev, &ws->vm_timeline_syncobj, &vm_timeline_point, 1, INT64_MAX,
-                                          DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL | DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT,
-                                          NULL);
+      if (bo_flags & RADEON_FLAG_VM_UPDATE_WAIT) {
+         assert(!ws->info.is_virtio && ops == AMDGPU_VA_OP_MAP);
+         r = ac_drm_cs_syncobj_timeline_wait(ws->dev, &ws->vm_timeline_syncobj, &vm_timeline_point, 1, INT64_MAX,
+                                             DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL | DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FOR_SUBMIT,
+                                             NULL);
+      }
    } else {
       r = ac_drm_bo_va_op_raw(ws->dev, bo_handle, offset, size, addr, flags, ops);
    }
