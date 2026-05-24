@@ -612,7 +612,7 @@ radv_amdgpu_winsys_bo_create(struct radeon_winsys *_ws, uint64_t size, unsigned 
       request.flags |= AMDGPU_GEM_CREATE_EXPLICIT_SYNC;
    if ((initial_domain & (RADEON_DOMAIN_VRAM_GTT | RADEON_DOMAIN_DOORBELL)) &&
        (flags & RADEON_FLAG_NO_INTERPROCESS_SHARING) &&
-       (ws->always_valid_bos || (flags & RADEON_FLAG_PREFER_LOCAL_BO))) {
+       (ws->info.userq_ip_mask || ws->always_valid_bos || (flags & RADEON_FLAG_PREFER_LOCAL_BO))) {
       bo->base.is_local = true;
       request.flags |= AMDGPU_GEM_CREATE_VM_ALWAYS_VALID;
    }
