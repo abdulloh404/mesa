@@ -3069,8 +3069,13 @@ void PVR_PER_ARCH(CmdBindIndexBuffer2)(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(pvr_buffer, index_buffer, buffer);
    struct pvr_cmd_buffer_state *const state = &cmd_buffer->state;
 
-   assert(offset < index_buffer->vk.size);
-   assert(size == VK_WHOLE_SIZE || offset + size <= index_buffer->vk.size);
+   if (index_buffer) {
+      assert(offset < index_buffer->vk.size);
+      assert(size == VK_WHOLE_SIZE || offset + size <= index_buffer->vk.size);
+   } else {
+      assert(offset == 0);
+   }
+
    assert(indexType == VK_INDEX_TYPE_UINT32 ||
           indexType == VK_INDEX_TYPE_UINT16 ||
           indexType == VK_INDEX_TYPE_UINT8_KHR);
@@ -8690,9 +8695,18 @@ static void pvr_emit_vdm_index_list(struct pvr_cmd_buffer *cmd_buffer,
          pvr_vdmctrl_index_size_from_type(state->index_buffer_binding.type);
       index_stride = vk_index_type_to_bytes(state->index_buffer_binding.type);
 
-      index_buffer_addr = PVR_DEV_ADDR_OFFSET(
-         state->index_buffer_binding.buffer->dev_addr,
-         state->index_buffer_binding.offset + first_index * index_stride);
+      if (state->index_buffer_binding.buffer) {
+         index_buffer_addr = PVR_DEV_ADDR_OFFSET(
+            state->index_buffer_binding.buffer->dev_addr,
+            state->index_buffer_binding.offset + first_index * index_stride);
+      } else {
+         /* NULL index buffer: use dedicated zero page with zero stride.
+          * Setting stride to zero makes VDM fetch from the same address
+          * repeatedly, returning the same zero value.
+          */
+         index_buffer_addr = cmd_buffer->device->null_state.zero_bo->vma->dev_addr;
+         index_stride = 0;
+      }
 
       list_hdr.index_addr_present = true;
       list_hdr.index_base_addrmsb = index_buffer_addr;

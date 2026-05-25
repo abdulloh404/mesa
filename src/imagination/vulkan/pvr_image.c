@@ -365,13 +365,16 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
                               const VkBindImageMemoryInfo *pBindInfos)
 {
    VK_FROM_HANDLE(pvr_device, device, _device);
-   uint32_t i;
+   VkResult result = VK_SUCCESS;
 
-   for (i = 0; i < bindInfoCount; i++) {
+   for (uint32_t i = 0; i < bindInfoCount; i++) {
+      const VkBindMemoryStatus *bind_status =
+         vk_find_struct_const(pBindInfos[i].pNext, BIND_MEMORY_STATUS);
+
       VK_FROM_HANDLE(pvr_device_memory, mem, pBindInfos[i].memory);
       VK_FROM_HANDLE(pvr_image, image, pBindInfos[i].image);
       VkDeviceSize offset = pBindInfos[i].memoryOffset;
-      VkResult result;
+      VkResult bind_result;
 
 #if defined(PVR_USE_WSI_PLATFORM)
       const VkBindImageMemorySwapchainInfoKHR *swapchain_info =
@@ -389,25 +392,22 @@ VkResult pvr_BindImageMemory2(VkDevice _device,
       }
 #endif
 
-      result = pvr_bind_memory(device,
-                               mem,
-                               offset,
-                               image->total_size,
-                               image->alignment,
-                               &image->vma,
-                               &image->dev_addr);
-      if (result != VK_SUCCESS) {
-         while (i--) {
-            VK_FROM_HANDLE(pvr_image, image, pBindInfos[i].image);
+      bind_result = pvr_bind_memory(device,
+                                    mem,
+                                    offset,
+                                    image->total_size,
+                                    image->alignment,
+                                    &image->vma,
+                                    &image->dev_addr);
 
-            pvr_unbind_memory(device, image->vma);
-         }
+      if (bind_status)
+         *bind_status->pResult = bind_result;
 
-         return result;
-      }
+      if (bind_result != VK_SUCCESS)
+         result = bind_result;
    }
 
-   return VK_SUCCESS;
+   return result;
 }
 
 void pvr_get_image_subresource_layout(const struct pvr_image *image,

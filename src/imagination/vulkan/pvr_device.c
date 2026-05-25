@@ -548,30 +548,31 @@ VkResult pvr_BindBufferMemory2(VkDevice _device,
                                const VkBindBufferMemoryInfo *pBindInfos)
 {
    VK_FROM_HANDLE(pvr_device, device, _device);
-   uint32_t i;
+   VkResult result = VK_SUCCESS;
 
-   for (i = 0; i < bindInfoCount; i++) {
+   for (uint32_t i = 0; i < bindInfoCount; i++) {
+      const VkBindMemoryStatus *bind_status =
+         vk_find_struct_const(pBindInfos[i].pNext, BIND_MEMORY_STATUS);
+
       VK_FROM_HANDLE(pvr_device_memory, mem, pBindInfos[i].memory);
       VK_FROM_HANDLE(pvr_buffer, buffer, pBindInfos[i].buffer);
 
-      VkResult result = pvr_bind_memory(device,
-                                        mem,
-                                        pBindInfos[i].memoryOffset,
-                                        buffer->vk.size,
-                                        buffer->alignment,
-                                        &buffer->vma,
-                                        &buffer->dev_addr);
-      if (result != VK_SUCCESS) {
-         while (i--) {
-            VK_FROM_HANDLE(pvr_buffer, buffer, pBindInfos[i].buffer);
-            pvr_unbind_memory(device, buffer->vma);
-         }
+      VkResult bind_result = pvr_bind_memory(device,
+                                             mem,
+                                             pBindInfos[i].memoryOffset,
+                                             buffer->vk.size,
+                                             buffer->alignment,
+                                             &buffer->vma,
+                                             &buffer->dev_addr);
 
-         return result;
-      }
+      if (bind_status)
+         *bind_status->pResult = bind_result;
+
+      if (bind_result != VK_SUCCESS)
+         result = bind_result;
    }
 
-   return VK_SUCCESS;
+   return result;
 }
 
 /* Event functions. */
