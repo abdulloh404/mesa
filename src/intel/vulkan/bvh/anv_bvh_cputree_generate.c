@@ -119,6 +119,7 @@ anv_bvh_cputree_create(struct anv_bvh_validation_context *ctx,
    base->root_node = NULL;
    base->daddr = dump->device_addr;
    base->error = NULL;
+   base->dump = dump;
    list_inithead(&base->link);
 
    struct anv_accel_struct_header *header = dump->bo->map;
@@ -130,6 +131,13 @@ anv_bvh_cputree_create(struct anv_bvh_validation_context *ctx,
 
    if (is_header_valid) {
       base->header = header;
+
+      /* if rootNodeOffset isn't equal to ANV_RT_BVH_HEADER_SIZE
+         then everything else after that will be nonsense */
+      if (header->rootNodeOffset != ANV_RT_BVH_HEADER_SIZE) {
+         return base;
+      }
+
       base->root_node = anv_bvh_validate_traverse_node(
          ctx, dump->device_addr + header->rootNodeOffset,
          ANV_NODE_TYPE_INTERNAL, sizeof(struct anv_internal_node), 0);

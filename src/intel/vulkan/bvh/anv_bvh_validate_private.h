@@ -42,6 +42,18 @@ enum anv_bvh_cputree_base_type { ANV_BVH_CPUTREE_TLAS, ANV_BVH_CPUTREE_BLAS };
    /* header issues */                                                         \
    CB(ANV_BVH_CPUTREE_EC_HEADER_SELF_PTR_INVALID)                              \
    CB(ANV_BVH_CPUTREE_EC_HEADER_OVERLAPS_ROOT_NODE)                            \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_SIZE_TOO_SMALL)                                \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_SIZE_LARGER_THAN_DUMP)                         \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_COMPACTED_SIZE_LARGER_THAN_REGULAR_SIZE)       \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_SERIALIZATION_SIZE_SMALLER_THAN_REGULAR_SIZE)  \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_INSTANCE_LEAF_OFFSET_TOO_LARGE)                \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_INSTANCE_LEAF_OFFSET_NOT_ALIGNED)              \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_ROOT_NODE_NOT_IMMEDIATELY_AFTER_HEADER)        \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_TLAS_HAS_WRONG_GEO_TYPE)                       \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_BLAS_HAS_WRONG_GEO_TYPE)                       \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_TLAS_HAS_NO_INSTANCE_LEAF_OFFSET)              \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_BLAS_HAS_NONZERO_INSTANCE_COUNT)               \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_64B_RT_MISMATCH)                               \
                                                                                \
    /* bad pointers to nodes */                                                 \
    CB(ANV_BVH_CPUTREE_EC_POINTER_TO_NODE_INVALID)                              \
@@ -86,6 +98,7 @@ struct anv_bvh_cputree_base {
    struct anv_bvh_cputree_node *root_node;
    VkDeviceAddress daddr;
    struct anv_bvh_cputree_error_reason *error;
+   struct anv_bvh_dump *dump;
    struct list_head link;
 };
 
@@ -167,6 +180,11 @@ anv_bvh_validate_pass_node_types(
 
 void
 anv_bvh_validate_pass_aabbs(
+   struct anv_bvh_validation_context *ctx,
+   struct anv_bvh_validation_link_instances_context *lctx);
+
+void
+anv_bvh_validate_pass_header(
    struct anv_bvh_validation_context *ctx,
    struct anv_bvh_validation_link_instances_context *lctx);
 

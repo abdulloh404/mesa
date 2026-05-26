@@ -94,11 +94,14 @@ anv_bvh_validate_test(void)
 
    uint64_t old_rno = tlas_header->rootNodeOffset;
    tlas_header->rootNodeOffset = 1048576;
-   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_POINTER_TO_NODE_INVALID);
+   EXPECT_ERRCODES(
+      1, ANV_BVH_CPUTREE_EC_HEADER_ROOT_NODE_NOT_IMMEDIATELY_AFTER_HEADER);
    tlas_header->rootNodeOffset = old_rno;
 
    tlas_dump->dump_size = 257;
-   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_POINTER_TO_NODE_NOT_ENOUGH_SPACE);
+   EXPECT_ERRCODES(3, ANV_BVH_CPUTREE_EC_POINTER_TO_NODE_NOT_ENOUGH_SPACE,
+                   ANV_BVH_CPUTREE_EC_HEADER_SIZE_LARGER_THAN_DUMP,
+                   ANV_BVH_CPUTREE_EC_HEADER_INSTANCE_LEAF_OFFSET_TOO_LARGE);
    tlas_dump->dump_size = old_dump_size;
 
    struct anv_internal_node *tlas_root_node =
@@ -136,11 +139,13 @@ anv_bvh_validate_test(void)
    /* test node types */
 
    blas_dump->geometry_type = VK_GEOMETRY_TYPE_INSTANCES_KHR;
-   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NON_INSTANCE_LEAF_IN_TLAS);
+   EXPECT_ERRCODES(2, ANV_BVH_CPUTREE_EC_NON_INSTANCE_LEAF_IN_TLAS,
+                   ANV_BVH_CPUTREE_EC_HEADER_TLAS_HAS_NO_INSTANCE_LEAF_OFFSET);
    blas_dump->geometry_type = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
 
    tlas_dump->geometry_type = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_LEAF_IN_BLAS);
+   EXPECT_ERRCODES(2, ANV_BVH_CPUTREE_EC_INSTANCE_LEAF_IN_BLAS,
+                   ANV_BVH_CPUTREE_EC_HEADER_BLAS_HAS_NONZERO_INSTANCE_COUNT);
    tlas_dump->geometry_type = VK_GEOMETRY_TYPE_INSTANCES_KHR;
 
    /* aabb bounds issues */
@@ -216,6 +221,71 @@ anv_bvh_validate_test(void)
    blas_root_node->lower_z[0] = prev_lower_z;
    blas_root_node->upper_z[0] = prev_upper_z;
 
+   /* various assorted header fields */
+
+   /* rootNodeOffset */
+   tlas_header->rootNodeOffset += 1;
+   EXPECT_ERRCODE(
+      ANV_BVH_CPUTREE_EC_HEADER_ROOT_NODE_NOT_IMMEDIATELY_AFTER_HEADER);
+   tlas_header->rootNodeOffset -= 1;
+   tlas_header->rootNodeOffset += 64;
+   EXPECT_ERRCODE(
+      ANV_BVH_CPUTREE_EC_HEADER_ROOT_NODE_NOT_IMMEDIATELY_AFTER_HEADER);
+   tlas_header->rootNodeOffset -= 64;
+
+   /* compacted_size */
+   uint64_t old_comp_size = tlas_header->compacted_size;
+   tlas_header->compacted_size = 999999999;
+   EXPECT_ERRCODE(
+      ANV_BVH_CPUTREE_EC_HEADER_COMPACTED_SIZE_LARGER_THAN_REGULAR_SIZE);
+   tlas_header->compacted_size = old_comp_size;
+
+   /* serialization_size */
+   uint64_t old_ser_size = tlas_header->serialization_size;
+   tlas_header->serialization_size = 1;
+   EXPECT_ERRCODE(
+      ANV_BVH_CPUTREE_EC_HEADER_SERIALIZATION_SIZE_SMALLER_THAN_REGULAR_SIZE)
+   tlas_header->serialization_size = old_ser_size;
+
+   /* size */
+   uint64_t old_size = tlas_header->size;
+   uint64_t old_compacted_size = tlas_header->compacted_size;
+   uint64_t old_serialization_size = tlas_header->serialization_size;
+   tlas_header->size = 255;
+   tlas_header->compacted_size = 255;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_SIZE_TOO_SMALL);
+   tlas_header->size = 99999999;
+   tlas_header->serialization_size = 999999999;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_SIZE_LARGER_THAN_DUMP);
+   tlas_header->size = old_size;
+   tlas_header->compacted_size = old_compacted_size;
+   tlas_header->serialization_size = old_serialization_size;
+
+   /* instance_count */
+   printf("Instances in BLAS (should fail)...\n");
+   blas_header->instance_count = 1;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_BLAS_HAS_NONZERO_INSTANCE_COUNT)
+   blas_header->instance_count = 0;
+
+   /* self_ptr */
+   tlas_header->self_ptr++;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_SELF_PTR_INVALID);
+   tlas_header->self_ptr--;
+
+   /* enable_64b_rt */
+   tlas_header->enable_64b_rt = true;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_64B_RT_MISMATCH)
+   tlas_header->enable_64b_rt = false;
+
+   /* instance leaves offset */
+   uint64_t old_inst_leaf_offset = tlas_header->instance_leaves_offset;
+   tlas_header->instance_leaves_offset += 1;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_INSTANCE_LEAF_OFFSET_NOT_ALIGNED);
+   tlas_header->instance_leaves_offset = 9999999 * 64;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_INSTANCE_LEAF_OFFSET_TOO_LARGE);
+   tlas_header->instance_leaves_offset = old_inst_leaf_offset;
+
+   /* ensure we didnt break the BVH after all that */
    ASSERT(validate_bvhes_and_expect_error_codes(&bvh_dump_list, false, 0));
 
 #undef EXPECT_ERRCODE
