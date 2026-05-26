@@ -661,12 +661,21 @@ lower_varying(struct lower_packed_varyings_state *state,
             NULL;
          const struct glsl_type *field_type = glsl_get_struct_field(type, i);
 
+         /* structs do not have a specifified precision, the packed types should
+          * inherit the default precision of its type.
+          */
+         unsigned saved_precision = unpacked_var->data.precision;
+         if (saved_precision == GLSL_PRECISION_NONE)
+             unpacked_var->data.precision =
+                glsl_get_struct_field_data(type, i)->precision;
+
          nir_deref_instr *unpacked_struct_deref =
             nir_build_deref_struct(&state->b, unpacked_var_deref, i);
          fine_location = lower_varying(state, rhs_swizzle, writemask, field_type,
                                        fine_location, unpacked_var,
                                        unpacked_struct_deref, deref_name,
                                        false, vertex_index);
+         unpacked_var->data.precision = saved_precision;
       }
 
       return fine_location;
