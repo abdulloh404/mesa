@@ -30,6 +30,7 @@
 
 #include <stdint.h>
 #include "amd_family.h"
+#include "ac_video_enc.h"
 
 #define RENCODE_IB_OP_INITIALIZE                                                    0x01000001
 #define RENCODE_IB_OP_CLOSE_SESSION                                                 0x01000002
@@ -781,5 +782,10 @@ typedef struct rvcn_enc_hevc_slice_info_var_s
 
 void ac_vcn_enc_init_cmds(rvcn_enc_cmd_t *cmd, enum vcn_version version);
 bool ac_vcn_enc_variable_slice_mode_supported(const struct radeon_info *info, bool preencode);
+
+uint32_t ac_vcn_enc_dpb_size(const struct radeon_info *info, struct ac_video_enc_session_param *param);
+void ac_vcn_enc_read_feedback(const struct radeon_info *info, struct ac_video_enc_feedback *feedback);
+void ac_vcn_enc_read_statistics(const struct radeon_info *info, struct ac_video_enc_statistics *statistics);
+struct ac_video_enc *ac_vcn_create_video_encoder(const struct radeon_info *info, struct ac_video_enc_session_param *param);
 
 #endif
