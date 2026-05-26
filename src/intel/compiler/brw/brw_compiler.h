@@ -67,6 +67,8 @@ struct brw_compiler {
 
    struct nir_shader_compiler_options nir_options[MESA_ALL_SHADER_STAGES];
 
+   struct nir_shader_compiler_options fs_options_no_multi_polygons;
+
    /**
     * Apply workarounds for SIN and COS output range problems.
     * This can negatively impact performance.
