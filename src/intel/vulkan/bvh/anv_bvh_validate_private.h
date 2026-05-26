@@ -51,6 +51,8 @@ enum anv_bvh_cputree_base_type { ANV_BVH_CPUTREE_TLAS, ANV_BVH_CPUTREE_BLAS };
    /* node issues */                                                           \
    CB(ANV_BVH_CPUTREE_EC_NODE_TYPE_INVALID)                                    \
    CB(ANV_BVH_CPUTREE_EC_NODE_RECURSION_LIMIT_REACHED)                         \
+   CB(ANV_BVH_CPUTREE_EC_INSTANCE_LEAF_IN_BLAS)                                \
+   CB(ANV_BVH_CPUTREE_EC_NON_INSTANCE_LEAF_IN_TLAS)                            \
                                                                                \
    /* aabb issues */                                                           \
    CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_INTERNAL_NODE_BOUNDS)        \
@@ -152,5 +154,10 @@ anv_bvh_validate_get_base_list(struct list_head *list, bool enable_64b_rt,
 
 void
 anv_bvh_validate_pass_link_instances(
+   struct anv_bvh_validation_context *ctx,
+   struct anv_bvh_validation_link_instances_context *lctx);
+
+void
+anv_bvh_validate_pass_node_types(
    struct anv_bvh_validation_context *ctx,
    struct anv_bvh_validation_link_instances_context *lctx);

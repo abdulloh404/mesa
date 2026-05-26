@@ -30,6 +30,8 @@ anv_bvh_validate_get_base_list(struct list_head *list, bool enable_64b_rt,
       .bvhes = bvhes};
 
    anv_bvh_validate_pass_link_instances(&ctx, &lctx);
+
+   anv_bvh_validate_pass_node_types(&ctx, &lctx);
 }
 
 void

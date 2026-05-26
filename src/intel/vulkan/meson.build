@@ -219,7 +219,8 @@ libanv_files = files(
   'bvh/anv_bvh_util.c',
   'bvh/anv_bvh_validate.c',
   'bvh/anv_bvh_dump_serialize.c',
-  'bvh/anv_bvh_validate_pass_link_instances.c'
+  'bvh/anv_bvh_validate_pass_link_instances.c',
+  'bvh/anv_bvh_validate_pass_node_types.c'
 )
 
 anv_deps = [

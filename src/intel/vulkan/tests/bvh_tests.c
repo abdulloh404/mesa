@@ -3,6 +3,7 @@
 #include "bvh/anv_bvh_dump_serialize.h"
 #include "bvh/anv_bvh_validate_private.h"
 #include "bvh/dumpset.bvh.h"
+#include "vulkan/vulkan_core.h"
 #include "test_common.h"
 static void
 get_dumpset(struct list_head *bvh_dump_list, struct anv_bvh_dump **dumpset)
@@ -152,6 +153,9 @@ anv_bvh_validate_test(void)
 {
 #define EXPECT_ERRCODE(err)                                                    \
    ASSERT(validate_bvhes_and_expect_error_codes(&bvh_dump_list, false, 1, err));
+#define EXPECT_ERRCODES(...)                                                   \
+   ASSERT(validate_bvhes_and_expect_error_codes(&bvh_dump_list, false,         \
+                                                __VA_ARGS__));
 
    struct list_head bvh_dump_list;
    struct anv_bvh_dump *dumpset;
@@ -197,6 +201,7 @@ anv_bvh_validate_test(void)
    blas_root_node->child_block_offset = old_rootnode_cbo;
 
    /* Test instance node linking */
+
    struct list_head bvhes;
    void *allocator = ralloc_context(NULL);
    anv_bvh_validate_get_base_list(&bvh_dump_list, false, &bvhes, allocator);
@@ -212,7 +217,18 @@ anv_bvh_validate_test(void)
    EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_POINTER_TO_HEADER_NOT_AT_START);
    inst_node->leaf.instance_data->part1.bvh_ptr = old_bvh_ptr;
 
+   /* test node types */
+
+   blas_dump->geometry_type = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NON_INSTANCE_LEAF_IN_TLAS);
+   blas_dump->geometry_type = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+
+   tlas_dump->geometry_type = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_LEAF_IN_BLAS);
+   tlas_dump->geometry_type = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+
    ASSERT(validate_bvhes_and_expect_error_codes(&bvh_dump_list, false, 0));
 
 #undef EXPECT_ERRCODE
+#undef EXPECT_ERRORCODES
 }
