@@ -108,3 +108,76 @@ anv_bvh_cputree_print_all_errors(struct anv_bvh_cputree_base *base)
                                   &has_errors);
    return has_errors;
 }
+
+void
+collect_error_codes_callback(struct anv_bvh_cputree_error_reason *error,
+                             struct anv_bvh_cputree_base *base,
+                             struct anv_bvh_cputree_node *node, void *context)
+{
+   struct collect_error_codes_callback_context *ctx = context;
+   struct error_code_list_item *ecli =
+      ralloc(ctx->allocator, struct error_code_list_item);
+   ecli->error_code = error->error_code;
+   ecli->accounted_for = false;
+   list_add(&ecli->link, ctx->ec_list);
+}
+
+void
+collect_error_codes(struct list_head *bvhes, struct list_head *ec_list,
+                    void *allocator)
+{
+   struct collect_error_codes_callback_context ctx = {.ec_list = ec_list,
+                                                      .allocator = allocator};
+
+   list_for_each_entry_safe (struct anv_bvh_cputree_base, bvh, bvhes, link) {
+      anv_bvh_cputree_for_each_error(collect_error_codes_callback, bvh, &ctx);
+   }
+}
+
+bool
+validate_bvhes_and_expect_error_codes(struct list_head *dumps,
+                                      bool enable_64b_rt, size_t argc, ...)
+{
+   struct list_head bvhes;
+   void *allocator = ralloc_context(NULL);
+   anv_bvh_validate_get_base_list(dumps, enable_64b_rt, &bvhes, allocator);
+
+   struct list_head error_code_list;
+   list_inithead(&error_code_list);
+   collect_error_codes(&bvhes, &error_code_list, allocator);
+
+   bool ok = true;
+
+   va_list ap;
+   va_start(ap, argc);
+   for (size_t i = 0; i < argc; i++) {
+      enum anv_bvh_cputree_error_code expected_ec =
+         va_arg(ap, enum anv_bvh_cputree_error_code);
+      bool found = false;
+      list_for_each_entry_safe (struct error_code_list_item, ecli,
+                                &error_code_list, link) {
+         if (expected_ec == ecli->error_code) {
+            ecli->accounted_for = true;
+            found = true;
+         }
+      }
+      if (!found) {
+         printf("Cannot find expected error code %s\n",
+                ANV_BVH_CPUTREE_EC_STRMAP[expected_ec]);
+         ok = false;
+      }
+   }
+
+   list_for_each_entry_safe (struct error_code_list_item, ecli,
+                             &error_code_list, link) {
+      if (!ecli->accounted_for) {
+         printf("Found unexpected error code %s\n",
+                ANV_BVH_CPUTREE_EC_STRMAP[ecli->error_code]);
+         ok = false;
+      }
+   }
+
+   va_end(ap);
+   ralloc_free(allocator);
+   return ok;
+}

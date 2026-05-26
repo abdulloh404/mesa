@@ -55,9 +55,12 @@ enum anv_bvh_cputree_base_type { ANV_BVH_CPUTREE_TLAS, ANV_BVH_CPUTREE_BLAS };
    CB(ANV_BVH_CPUTREE_EC_NON_INSTANCE_LEAF_IN_TLAS)                            \
                                                                                \
    /* aabb issues */                                                           \
-   CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_INTERNAL_NODE_BOUNDS)        \
+   CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_NODE_BOUNDS)            \
+   CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_NODE_BOUNDS)            \
    CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_ROOT_BOUNDS)            \
-   CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_ROOT_BOUNDS)
+   CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_ROOT_BOUNDS)            \
+   CB(ANV_BVH_CPUTREE_EC_NODE_AABB_WRONG_MIN_MAX_ORDERING)                     \
+   CB(ANV_BVH_CPUTREE_EC_HEADER_AABB_WRONG_MIN_MAX_ORDERING)
 
 #define ANV_BVH_CPUTREE_RECURSION_DEPTH_LIMIT 64
 
@@ -101,7 +104,7 @@ struct anv_bvh_cputree_node_leaf {
    uint32_t leaf_type;
    uint32_t leaf_count;
    union {
-      struct anv_quad_leaf *quad_data;
+      struct anv_quad_leaf_node *quad_data;
       struct anv_procedural_leaf *procedural_data;
       struct anv_instance_leaf *instance_data;
       void *leaf_data;
@@ -161,3 +164,32 @@ void
 anv_bvh_validate_pass_node_types(
    struct anv_bvh_validation_context *ctx,
    struct anv_bvh_validation_link_instances_context *lctx);
+
+void
+anv_bvh_validate_pass_aabbs(
+   struct anv_bvh_validation_context *ctx,
+   struct anv_bvh_validation_link_instances_context *lctx);
+
+struct error_code_list_item {
+   enum anv_bvh_cputree_error_code error_code;
+   bool accounted_for;
+   struct list_head link;
+};
+
+struct collect_error_codes_callback_context {
+   struct list_head *ec_list;
+   void *allocator;
+};
+
+void
+collect_error_codes_callback(struct anv_bvh_cputree_error_reason *error,
+                             struct anv_bvh_cputree_base *base,
+                             struct anv_bvh_cputree_node *node, void *context);
+
+void
+collect_error_codes(struct list_head *bvhes, struct list_head *ec_list,
+                    void *allocator);
+
+bool
+validate_bvhes_and_expect_error_codes(struct list_head *dumps,
+                                      bool enable_64b_rt, size_t argc, ...);

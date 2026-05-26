@@ -16,90 +16,6 @@ get_dumpset(struct list_head *bvh_dump_list, struct anv_bvh_dump **dumpset)
    }
 }
 
-struct error_code_list_item {
-   enum anv_bvh_cputree_error_code error_code;
-   bool accounted_for;
-   struct list_head link;
-};
-
-struct collect_error_codes_callback_context {
-   struct list_head *ec_list;
-   void *allocator;
-};
-
-static void
-collect_error_codes_callback(struct anv_bvh_cputree_error_reason *error,
-                             struct anv_bvh_cputree_base *base,
-                             struct anv_bvh_cputree_node *node, void *context)
-{
-   struct collect_error_codes_callback_context *ctx = context;
-   struct error_code_list_item *ecli =
-      ralloc(ctx->allocator, struct error_code_list_item);
-   ecli->error_code = error->error_code;
-   ecli->accounted_for = false;
-   list_add(&ecli->link, ctx->ec_list);
-}
-
-static void
-collect_error_codes(struct list_head *bvhes, struct list_head *ec_list,
-                    void *allocator)
-{
-   struct collect_error_codes_callback_context ctx = {.ec_list = ec_list,
-                                                      .allocator = allocator};
-
-   list_for_each_entry_safe (struct anv_bvh_cputree_base, bvh, bvhes, link) {
-      anv_bvh_cputree_for_each_error(collect_error_codes_callback, bvh, &ctx);
-   }
-}
-
-static bool
-validate_bvhes_and_expect_error_codes(struct list_head *dumps,
-                                      bool enable_64b_rt, size_t argc, ...)
-{
-   struct list_head bvhes;
-   void *allocator = ralloc_context(NULL);
-   anv_bvh_validate_get_base_list(dumps, enable_64b_rt, &bvhes, allocator);
-
-   struct list_head error_code_list;
-   list_inithead(&error_code_list);
-   collect_error_codes(&bvhes, &error_code_list, allocator);
-
-   bool ok = true;
-
-   va_list ap;
-   va_start(ap, argc);
-   for (size_t i = 0; i < argc; i++) {
-      enum anv_bvh_cputree_error_code expected_ec =
-         va_arg(ap, enum anv_bvh_cputree_error_code);
-      bool found = false;
-      list_for_each_entry_safe (struct error_code_list_item, ecli,
-                                &error_code_list, link) {
-         if (expected_ec == ecli->error_code) {
-            ecli->accounted_for = true;
-            found = true;
-         }
-      }
-      if (!found) {
-         printf("Cannot find expected error code %s\n",
-                ANV_BVH_CPUTREE_EC_STRMAP[expected_ec]);
-         ok = false;
-      }
-   }
-
-   list_for_each_entry_safe (struct error_code_list_item, ecli,
-                             &error_code_list, link) {
-      if (!ecli->accounted_for) {
-         printf("Found unexpected error code %s\n",
-                ANV_BVH_CPUTREE_EC_STRMAP[ecli->error_code]);
-         ok = false;
-      }
-   }
-
-   va_end(ap);
-   ralloc_free(allocator);
-   return ok;
-}
-
 static struct anv_bvh_cputree_node *
 get_first_node_of_type_helper_node(struct anv_bvh_cputree_node *node,
                                    uint32_t nodetype, uint32_t leaftype)
@@ -227,8 +143,81 @@ anv_bvh_validate_test(void)
    EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_LEAF_IN_BLAS);
    tlas_dump->geometry_type = VK_GEOMETRY_TYPE_INSTANCES_KHR;
 
+   /* aabb bounds issues */
+
+   /* bad header bounds */
+   vk_aabb old_aabb = tlas_header->aabb;
+   vk_aabb bad_aabb = {
+      .min =
+         {
+            .x = 10.0f,
+            .y = 10.0f,
+            .z = 10.0f,
+         },
+      .max =
+         {
+            .x = 10.01f,
+            .y = 10.01f,
+            .z = 10.01f,
+         },
+   };
+   tlas_header->aabb = bad_aabb;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_ROOT_BOUNDS);
+   tlas_header->aabb = old_aabb;
+   old_aabb = blas_header->aabb;
+   blas_header->aabb = bad_aabb;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_ROOT_BOUNDS);
+   blas_header->aabb = old_aabb;
+
+   /* bad node bounds */
+   int8_t old_exp_x = blas_root_node->exp_x;
+   blas_root_node->exp_x = -120;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_NODE_BOUNDS);
+   blas_root_node->exp_x = old_exp_x;
+   old_exp_x = tlas_root_node->exp_x;
+   tlas_root_node->exp_x = -120;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_NODE_BOUNDS);
+   tlas_root_node->exp_x = old_exp_x;
+
+   /* bad quantization grid */
+   float old_lower_x = blas_root_node->lower[0];
+   blas_root_node->lower[0] = 999.0f;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_NODE_BOUNDS)
+   blas_root_node->lower[0] = old_lower_x;
+   old_lower_x = tlas_root_node->lower[0];
+   tlas_root_node->lower[0] = 999.0f;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_NODE_BOUNDS)
+   tlas_root_node->lower[0] = old_lower_x;
+
+   /* make quadleaf triangle too big */
+   struct anv_quad_leaf_node *quadleaf =
+      get_first_node_of_type(&bvhes, ANV_BVH_CPUTREE_NODE_TYPE_LEAF,
+                             ANV_NODE_TYPE_QUAD)
+         ->leaf.quad_data;
+   float old_v0_x = quadleaf->v[0][0];
+   quadleaf->v[0][0] = 999.0f;
+   EXPECT_ERRCODES(
+      4, ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_ROOT_BOUNDS,
+      ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_ROOT_BOUNDS,
+      ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_NODE_BOUNDS,
+      ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_NODE_BOUNDS);
+   quadleaf->v[0][0] = old_v0_x;
+
+   /* aabb min/max ordering */
+   old_aabb = tlas_header->aabb;
+   tlas_header->aabb.min.x = 999.f;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_AABB_WRONG_MIN_MAX_ORDERING);
+   tlas_header->aabb = old_aabb;
+   uint8_t prev_lower_z = blas_root_node->lower_z[0];
+   uint8_t prev_upper_z = blas_root_node->upper_z[0];
+   blas_root_node->lower_z[0] = 100;
+   blas_root_node->upper_z[0] = 99;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NODE_AABB_WRONG_MIN_MAX_ORDERING);
+   blas_root_node->lower_z[0] = prev_lower_z;
+   blas_root_node->upper_z[0] = prev_upper_z;
+
    ASSERT(validate_bvhes_and_expect_error_codes(&bvh_dump_list, false, 0));
 
 #undef EXPECT_ERRCODE
-#undef EXPECT_ERRORCODES
+#undef EXPECT_ERRCODES
 }

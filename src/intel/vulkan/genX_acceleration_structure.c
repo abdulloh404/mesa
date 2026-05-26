@@ -133,6 +133,7 @@ add_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
    bvh_dump->dump_size = dump_size;
    bvh_dump->geometry_type = geometry_type;
    bvh_dump->dump_type = dump_type;
+   bvh_dump->device_addr = src;
 
    struct anv_address dst_addr = { .bo = bvh_dump->bo, .offset = 0 };
    struct anv_address src_addr = anv_address_from_u64(src);
@@ -582,6 +583,14 @@ genX(GetDeviceAccelerationStructureCompatibilityKHR)(
          VK_ACCELERATION_STRUCTURE_COMPATIBILITY_INCOMPATIBLE_KHR;
    }
 }
+static VkGeometryTypeKHR
+as_build_info_get_geometry_type(const VkAccelerationStructureBuildGeometryInfoKHR *info)
+{
+   if (info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
+      return VK_GEOMETRY_TYPE_INSTANCES_KHR;
+
+   return vk_get_as_geometry_type(info);
+}
 
 void
 genX(CmdBuildAccelerationStructuresKHR)(
@@ -653,7 +662,7 @@ genX(CmdBuildAccelerationStructuresKHR)(
          add_bvh_dump(cmd_buffer,
                       vk_acceleration_structure_get_va(src_as),
                       src_as->size,
-                      BVH_ANV, primitive_count);
+                      as_build_info_get_geometry_type(&pInfos[i]), BVH_ANV);
       }
    }
 

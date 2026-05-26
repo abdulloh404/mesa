@@ -31,7 +31,26 @@ anv_bvh_validate_get_base_list(struct list_head *list, bool enable_64b_rt,
 
    anv_bvh_validate_pass_link_instances(&ctx, &lctx);
 
+   struct list_head ec_list;
+   list_inithead(&ec_list);
+   collect_error_codes(bvhes, &ec_list, allocator);
+
+   bool hit_recursion_limit = false;
+
+   list_for_each_entry_safe (struct error_code_list_item, ecli, &ec_list,
+                             link) {
+      if (ecli->error_code == ANV_BVH_CPUTREE_EC_NODE_RECURSION_LIMIT_REACHED) {
+         hit_recursion_limit = true;
+      }
+   }
+
+   if (hit_recursion_limit) {
+      printf("Hit recursion limit; skipping indepth tests.\n");
+      return;
+   }
+
    anv_bvh_validate_pass_node_types(&ctx, &lctx);
+   anv_bvh_validate_pass_aabbs(&ctx, &lctx);
 }
 
 void
@@ -40,6 +59,13 @@ anv_bvh_validate(struct list_head *list, bool enable_64b_rt)
    void *allocator = ralloc_context(NULL);
 
    struct list_head bvhes;
+   anv_bvh_validate_get_base_list(list, enable_64b_rt, &bvhes, allocator);
+
+   printf("Validating BVHes... \n");
+   list_for_each_entry_safe (struct anv_bvh_cputree_base, bvh, &bvhes, link) {
+      printf("Found %s at VkDeviceAddress=0x%" PRIx64 "\n",
+             bvh->type == ANV_BVH_CPUTREE_TLAS ? "TLAS" : "BLAS", bvh->daddr);
+   }
 
    list_for_each_entry_safe (struct anv_bvh_cputree_base, bvh, &bvhes, link) {
       bool has_errors = anv_bvh_cputree_print_all_errors(bvh);
