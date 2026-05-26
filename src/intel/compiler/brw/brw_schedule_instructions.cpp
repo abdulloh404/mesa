@@ -586,6 +586,7 @@ public:
 
    void calculate_deps();
    bool is_compressed(const brw_inst *inst);
+   bool has_cross_lane_access(const brw_inst *inst);
    bool register_needs_barrier(const brw_reg &reg);
    bool address_register_interfere(const schedule_node *n);
    schedule_node *choose_instruction_to_schedule();
@@ -1105,8 +1106,8 @@ is_memory_volatile(const brw_inst *inst)
           (inst->is_send() && inst->as_send()->is_volatile);
 }
 
-static bool
-has_cross_lane_access(const brw_inst *inst)
+bool
+brw_instruction_scheduler::has_cross_lane_access(const brw_inst *inst)
 {
    /* FINISHME:
     *
@@ -1117,10 +1118,33 @@ has_cross_lane_access(const brw_inst *inst)
        inst->opcode == SHADER_OPCODE_CLUSTER_BROADCAST ||
        inst->opcode == SHADER_OPCODE_SHUFFLE ||
        inst->opcode == FS_OPCODE_LOAD_LIVE_CHANNELS ||
-       inst->opcode == SHADER_OPCODE_LOAD_LIVE_CHANNELS ||
-       inst->opcode == SHADER_OPCODE_FIND_LAST_LIVE_CHANNEL ||
-       inst->opcode == SHADER_OPCODE_FIND_LIVE_CHANNEL)
+       inst->opcode == SHADER_OPCODE_QUAD_SWIZZLE ||
+       inst->opcode == SHADER_OPCODE_SEL_EXEC ||
+       inst->opcode == FS_OPCODE_DDX_COARSE ||
+       inst->opcode == FS_OPCODE_DDX_FINE ||
+       inst->opcode == FS_OPCODE_DDY_COARSE ||
+       inst->opcode == FS_OPCODE_DDY_FINE)
       return true;
+
+   /* Samplers with implicit derivatives */
+   if (inst->is_send() && inst->as_send()->sfid == BRW_SFID_SAMPLER) {
+      unsigned sampler_type =
+         brw_sampler_desc_msg_type(s->devinfo, inst->as_send()->desc);
+      if (sampler_type == GFX5_SAMPLER_MESSAGE_SAMPLE ||
+          sampler_type == GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS ||
+          sampler_type == GFX5_SAMPLER_MESSAGE_SAMPLE_COMPARE ||
+          sampler_type == GFX5_SAMPLER_MESSAGE_SAMPLE_BIAS_COMPARE ||
+          sampler_type == GFX5_SAMPLER_MESSAGE_LOD ||
+          (s->devinfo->ver >= 20 &&
+           (sampler_type == XE2_SAMPLER_MESSAGE_SAMPLE_MLOD ||
+            sampler_type == XE2_SAMPLER_MESSAGE_SAMPLE_COMPARE_MLOD ||
+            sampler_type == XE2_SAMPLER_MESSAGE_SAMPLE_PO ||
+            sampler_type == XE2_SAMPLER_MESSAGE_SAMPLE_PO_BIAS ||
+            sampler_type == XE2_SAMPLER_MESSAGE_SAMPLE_PO_COMPARE ||
+            (s->devinfo->ver >= 30 &&
+             sampler_type == XE3_SAMPLER_MESSAGE_SAMPLE_PO_BIAS_COMPARE))))
+         return true;
+   }
 
    for (unsigned s = 0; s < inst->sources; s++) {
       if (inst->src[s].file == VGRF) {
