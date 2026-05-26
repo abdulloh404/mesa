@@ -82,3 +82,34 @@ pan_nir_lower_xfb(nir_shader *nir)
    return nir_shader_intrinsics_pass(
       nir, lower_xfb, nir_metadata_control_flow, NULL);
 }
+
+static bool
+remove_xfb(nir_builder *b, nir_intrinsic_instr *intr, UNUSED void *data)
+{
+   if (intr->intrinsic != nir_intrinsic_store_output)
+      return false;
+
+   b->cursor = nir_before_instr(&intr->instr);
+   nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+
+   if (sem.no_varying) {
+      nir_instr_remove(&intr->instr);
+   } else {
+      nir_io_xfb xfb = {0};
+      nir_intrinsic_set_io_xfb(intr, xfb);
+   }
+
+   return true;
+}
+
+bool pan_nir_remove_xfb(nir_shader *nir)
+{
+   if (!nir->info.has_transform_feedback_varyings)
+      return false;
+
+   nir_shader_intrinsics_pass(
+      nir, remove_xfb, nir_metadata_control_flow, NULL);
+
+   nir->info.has_transform_feedback_varyings = false;
+   return true;
+}
