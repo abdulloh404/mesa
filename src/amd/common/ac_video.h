@@ -122,9 +122,13 @@ struct ac_video_enc_codec_caps {
    uint32_t max_active_refs;
    uint32_t bitstream_size_alignment;
    uint32_t bitstream_address_alignment;
+   uint32_t session_size;
+   uint32_t feedback_size;
+   uint32_t statistics_size;
 
    bool separate_refs;
    uint32_t max_bitrate;
+   uint32_t input_alignment;
    uint32_t width_alignment;
    uint32_t height_alignment;
    uint32_t max_slices;
@@ -132,6 +136,7 @@ struct ac_video_enc_codec_caps {
    uint32_t quality_levels;
    bool efc;
    bool efc_range_bug; /* only bt709/limited and bt2020/full works */
+   bool preencode;
    bool preenc_pitch_wa; /* preenc input pitch uses input pitch */
 
    bool qp_map;
@@ -147,6 +152,11 @@ struct ac_video_enc_codec_caps {
    uint32_t max_qp;
 
    struct {
+      bool rows;
+      bool cols;
+   } intra_refresh;
+
+   struct {
       bool avg_qp;
       bool minmax_qp;
       bool skipped_pixels;
@@ -160,6 +170,12 @@ struct ac_video_enc_codec_caps {
          uint32_t l1_refs;
 
          bool transform_8x8;
+         bool transform_8x8_needs_cabac;
+         bool variable_slice_control;
+         bool log2_max_frame_num_3;
+         bool log2_pic_order_cnt_lsb_0;
+         bool chroma_qp_index_offset_0;
+         bool deblocking_filter_control_present_flag_1;
       } avc;
 
       struct {
@@ -168,10 +184,15 @@ struct ac_video_enc_codec_caps {
          uint32_t l1_refs;
 
          bool main10;
+         bool amp;
          bool sao;
          bool cu_qp_delta;
+         bool diff_cu_qp_delta_depth;
          bool transform_skip;
          bool dependent_slice_segments;
+         bool variable_slice_control;
+         bool temporal_mvp;
+         bool pcm;
          uint8_t log2_min_luma_coding_block_size_minus3;
          uint8_t log2_diff_max_min_luma_coding_block_size;
          uint8_t log2_min_luma_transform_block_size_minus2;
@@ -193,6 +214,7 @@ struct ac_video_enc_codec_caps {
          bool cdef_channel_strength;
          bool delta_q;
          bool skip_mode_present;
+         bool qp_map_rc_div5;
       } av1;
    };
 };
