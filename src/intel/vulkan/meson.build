@@ -218,7 +218,8 @@ libanv_files = files(
   'bvh/anv_bvh_cputree_error.c',
   'bvh/anv_bvh_util.c',
   'bvh/anv_bvh_validate.c',
-  'bvh/anv_bvh_dump_serialize.c'
+  'bvh/anv_bvh_dump_serialize.c',
+  'bvh/anv_bvh_validate_pass_link_instances.c'
 )
 
 anv_deps = [

@@ -1,12 +1,18 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include "util/hash_table.h"
 #include "anv_private.h"
 
 struct anv_bvh_validation_context {
    struct list_head *bvh_dumps;
    bool enable_64b_rt;
    void *allocator;
+};
+
+struct anv_bvh_validation_link_instances_context {
+   struct hash_table *instance_node_to_blas;
+   struct list_head *bvhes;
 };
 
 struct anv_bvh_resolved_ptr {
@@ -25,7 +31,8 @@ anv_bvh_try_resolve_ptr(const struct anv_bvh_validation_context *ctx,
 
 enum anv_bvh_cputree_base_type { ANV_BVH_CPUTREE_TLAS, ANV_BVH_CPUTREE_BLAS };
 
-/* https://stackoverflow.com/questions/9907160/how-to-convert-enum-names-to-string-in-c */
+/* https://stackoverflow.com/questions/9907160/how-to-convert-enum-names-to-string-in-c
+ */
 #define FOREACH_ANV_BVH_CPUTREE_EC(CB)                                         \
    /* bad pointers to headers */                                               \
    CB(ANV_BVH_CPUTREE_EC_POINTER_TO_HEADER_INVALID)                            \
@@ -142,3 +149,8 @@ anv_bvh_node_type_valid(uint32_t node_type);
 void
 anv_bvh_validate_get_base_list(struct list_head *list, bool enable_64b_rt,
                                struct list_head *bvhes, void *allocator);
+
+void
+anv_bvh_validate_pass_link_instances(
+   struct anv_bvh_validation_context *ctx,
+   struct anv_bvh_validation_link_instances_context *lctx);

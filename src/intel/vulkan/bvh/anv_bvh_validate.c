@@ -1,3 +1,4 @@
+#include "util/hash_table.h"
 #include "util/list.h"
 #include <vulkan/vulkan.h>
 #include "anv_bvh_validate_private.h"
@@ -23,16 +24,20 @@ anv_bvh_validate_get_base_list(struct list_head *list, bool enable_64b_rt,
             : ANV_BVH_CPUTREE_BLAS);
       list_addtail(&base->link, bvhes);
    }
+
+   struct anv_bvh_validation_link_instances_context lctx = {
+      .instance_node_to_blas = _mesa_pointer_hash_table_create(allocator),
+      .bvhes = bvhes};
+
+   anv_bvh_validate_pass_link_instances(&ctx, &lctx);
 }
 
 void
 anv_bvh_validate(struct list_head *list, bool enable_64b_rt)
 {
-   struct list_head bvhes;
-
    void *allocator = ralloc_context(NULL);
 
-   anv_bvh_validate_get_base_list(list, enable_64b_rt, &bvhes, allocator);
+   struct list_head bvhes;
 
    list_for_each_entry_safe (struct anv_bvh_cputree_base, bvh, &bvhes, link) {
       bool has_errors = anv_bvh_cputree_print_all_errors(bvh);

@@ -50,7 +50,7 @@ anv_bvh_try_resolve_ptr(const struct anv_bvh_validation_context *ctx,
       VkDeviceAddress start = bvh_dump->device_addr;
       VkDeviceAddress end = start + bvh_dump->dump_size;
       uint64_t offset = device_addr - start;
-      if (device_addr > start && device_addr <= end) {
+      if (device_addr >= start && device_addr < end) {
          out.dump = bvh_dump;
          out.ptr = (uint8_t *)bvh_dump->bo->map + offset;
          out.size = bvh_dump->dump_size - offset;
