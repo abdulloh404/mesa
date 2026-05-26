@@ -16,6 +16,7 @@
 #include "util/u_video.h"
 #include "vl/vl_video_buffer.h"
 #include "si_video_dec.h"
+#include "si_video_enc.h"
 #include "ac_uvd_dec.h"
 
 enum ac_video_codec si_pipe_video_profile_to_codec(enum pipe_video_profile profile)
@@ -241,6 +242,7 @@ struct pipe_video_codec *si_video_codec_create(struct pipe_context *context,
    struct pipe_video_codec *codec = NULL;
 
    if (templ->entrypoint == PIPE_VIDEO_ENTRYPOINT_ENCODE) {
+      return si_create_video_encoder(context, templ);
       if (vcn) {
          codec = radeon_create_encoder(context, templ, ctx->ws, si_vce_get_buffer);
          ctx->vcn_has_ctx = si_vcn_need_context(ctx);
