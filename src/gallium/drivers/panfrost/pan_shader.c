@@ -547,15 +547,6 @@ panfrost_create_shader_state(struct pipe_context *pctx,
       nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
    }
 
-   /* gl_FragColor needs to be lowered before lowering I/O, do that now */
-   if (nir->info.stage == MESA_SHADER_FRAGMENT &&
-       nir->info.outputs_written & BITFIELD_BIT(FRAG_RESULT_COLOR)) {
-
-      NIR_PASS(_, nir, nir_lower_fragcolor,
-               nir->info.fs.color_is_dual_source ? 1 : 8);
-      so->fragcolor_lowered = true;
-   }
-
    /* Then run the suite of lowering and optimization, including I/O lowering */
    struct panfrost_device *dev = pan_device(pctx->screen);
    pan_preprocess_nir(nir, panfrost_device_gpu_id(dev));
