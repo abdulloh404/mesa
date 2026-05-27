@@ -546,6 +546,11 @@ panfrost_destroy(struct pipe_context *pipe)
    if (panfrost->writers)
       _mesa_hash_table_destroy(panfrost->writers, NULL);
 
+   for (unsigned i = 0; i < ARRAY_SIZE(panfrost->staging_blit_fs); i++) {
+      if (panfrost->staging_blit_fs[i])
+         pipe->delete_fs_state(pipe, panfrost->staging_blit_fs[i]);
+   }
+
    if (panfrost->blitter)
       util_blitter_destroy(panfrost->blitter);
 
