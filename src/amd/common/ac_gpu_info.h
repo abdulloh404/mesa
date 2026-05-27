@@ -285,6 +285,7 @@ struct radeon_info {
    bool discardable_allows_big_page;
    bool has_export_conflict_bug;
    bool cp_dma_supports_sparse;
+   bool cp_dma_needs_realign;
    bool has_vrs_ds_export_bug;
    bool has_vrs_export_bug;
    bool has_taskmesh_indirect0_bug;

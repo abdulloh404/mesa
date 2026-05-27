@@ -101,6 +101,8 @@ amd_common_files = files(
   'ac_cmdbuf_base.h',
   'ac_cmdbuf_cp.c',
   'ac_cmdbuf_cp.h',
+  'ac_cmdbuf_cp_dma.c',
+  'ac_cmdbuf_cp_dma.h',
   'ac_cmdbuf_sdma.c',
   'ac_cmdbuf_sdma.h',
   'ac_cmdbuf_video.c',
