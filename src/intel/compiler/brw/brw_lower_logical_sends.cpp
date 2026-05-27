@@ -2132,6 +2132,22 @@ lower_trace_ray_logical_send(const brw_builder &bld, brw_inst *inst)
               stack_id_mask);
    }
 
+   /* Bspec 57508: Structure_SIMD16TraceRayMessage:: RayQuery Enable
+    *
+    *    "When this bit is set in the header, Trace Ray Message behaves like
+    *     a Ray Query. This message requires a write-back message indicating
+    *     RayQuery for all valid Rays (SIMD lanes) have completed."
+    *
+    *    "From any instance of a shader, there must be only one outstanding
+    *     TraceRay message with RayQuery Enable bit set."
+    */
+   if (synchronous) {
+      assert(inst->dst.is_null());
+      inst->dst = ubld.vgrf(BRW_TYPE_UD);
+      ubld.after(inst).emit(FS_OPCODE_SCHEDULING_FENCE,
+                            ubld.null_reg_ud(), inst->dst);
+   }
+
    brw_send_inst *send = brw_transform_inst_to_send(bld, inst);
    inst = NULL;
 
