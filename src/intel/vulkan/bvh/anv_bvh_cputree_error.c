@@ -1,6 +1,9 @@
 #include <stdarg.h>
 #include "anv_bvh_validate_private.h"
 
+const char *ANV_BVH_CPUTREE_EC_STRMAP[] = {
+   FOREACH_ANV_BVH_CPUTREE_EC(GENERATE_ANV_BVH_CPUTREE_STRING)};
+
 volatile enum anv_bvh_cputree_error_code __debug_ec;
 
 static struct anv_bvh_cputree_error_reason *
@@ -119,6 +122,7 @@ collect_error_codes_callback(struct anv_bvh_cputree_error_reason *error,
       ralloc(ctx->allocator, struct error_code_list_item);
    ecli->error_code = error->error_code;
    ecli->accounted_for = false;
+   ecli->error = error;
    list_add(&ecli->link, ctx->ec_list);
 }
 
@@ -140,7 +144,8 @@ validate_bvhes_and_expect_error_codes(struct list_head *dumps,
 {
    struct list_head bvhes;
    void *allocator = ralloc_context(NULL);
-   anv_bvh_validate_get_base_list(dumps, enable_64b_rt, &bvhes, allocator);
+   anv_bvh_validate_get_base_list_and_validate(dumps, enable_64b_rt, &bvhes,
+                                               allocator);
 
    struct list_head error_code_list;
    list_inithead(&error_code_list);
@@ -171,8 +176,8 @@ validate_bvhes_and_expect_error_codes(struct list_head *dumps,
    list_for_each_entry_safe (struct error_code_list_item, ecli,
                              &error_code_list, link) {
       if (!ecli->accounted_for) {
-         printf("Found unexpected error code %s\n",
-                ANV_BVH_CPUTREE_EC_STRMAP[ecli->error_code]);
+         printf("Found unexpected error code %s: %s\n",
+                ANV_BVH_CPUTREE_EC_STRMAP[ecli->error_code], ecli->error->info);
          ok = false;
       }
    }

@@ -60,3 +60,22 @@ anv_bvh_try_resolve_ptr(const struct anv_bvh_validation_context *ctx,
 
    return out;
 }
+
+bool
+quad_node_has_second_tri(struct anv_quad_leaf_node *node)
+{
+   return BITS(18, 16, node->prim_index1_delta) ||
+          BITS(20, 18, node->prim_index1_delta) ||
+          BITS(22, 20, node->prim_index1_delta);
+}
+
+uint32_t
+quad_node_point_count(struct anv_quad_leaf_node *node)
+{
+   if (!quad_node_has_second_tri(node)) {
+      return 3;
+   }
+   return MAX4(3, BITS(18, 16, node->prim_index1_delta),
+               BITS(20, 18, node->prim_index1_delta),
+               BITS(22, 20, node->prim_index1_delta));
+}

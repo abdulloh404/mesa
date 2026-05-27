@@ -3,6 +3,8 @@
 #include "bvh/anv_bvh_dump_serialize.h"
 #include "bvh/anv_bvh_validate_private.h"
 #include "bvh/dumpset.bvh.h"
+#include "util/macros.h"
+#include "util/ralloc.h"
 #include "vulkan/vulkan_core.h"
 #include "test_common.h"
 static void
@@ -61,23 +63,147 @@ get_first_node_of_type(struct list_head *bvhes, uint32_t nodetype,
    return NULL;
 }
 
+static bool
+is_quad(struct anv_bvh_cputree_node *node)
+{
+   return node && node->type == ANV_BVH_CPUTREE_NODE_TYPE_LEAF &&
+          node->leaf.leaf_type == ANV_NODE_TYPE_QUAD;
+}
+
+static struct anv_bvh_cputree_node *
+get_first_internal_node_with_two_quad_children_helper(
+   struct anv_bvh_cputree_node *tree)
+{
+   if (tree->type == ANV_BVH_CPUTREE_NODE_TYPE_INTERNAL) {
+      if (is_quad(tree->internal.children[0]) &&
+          is_quad(tree->internal.children[1])) {
+         return tree;
+      }
+
+      for (size_t i = 0; i < 6; i++) {
+         struct anv_bvh_cputree_node *candidate =
+            get_first_internal_node_with_two_quad_children_helper(
+               tree->internal.children[i]);
+         if (candidate)
+            return candidate;
+      }
+   }
+   return NULL;
+}
+
+static struct anv_bvh_cputree_node *
+get_first_internal_node_with_two_quad_children(
+   struct list_head *bvh_dumps
+   //  struct anv_bvh_validation_context *ctx, VkDeviceAddress daddr
+)
+{
+   struct anv_bvh_validation_context ctx = {.bvh_dumps = bvh_dumps,
+                                            .enable_64b_rt = false,
+                                            .allocator = ralloc_context(NULL)};
+
+   struct list_head bvhes;
+   list_inithead(&bvhes);
+
+   anv_bvh_validate_get_base_list(&ctx, &bvhes);
+
+   list_for_each_entry_safe (struct anv_bvh_cputree_base, bvh, &bvhes, link) {
+      struct anv_bvh_cputree_node *candidate =
+         get_first_internal_node_with_two_quad_children_helper(bvh->root_node);
+      if (candidate)
+         return candidate;
+   }
+
+   UNREACHABLE("Should have found a quad child!");
+
+   //   ctx->mem_ctx = ralloc_context(NULL);
+   //   struct anv_bvh_cputree_node *tree = cputree_from_daddr(ctx, daddr,
+   //   false); uint64_t errors = anv_bvh_cputree_error_code_bits(tree); if
+   //   (errors) {
+   //     anv_bvh_cputree_print_errors_only(ctx, tree, 0);
+   //   }
+   //   ASSERT(errors == 0);
+   //   return get_first_internal_node_with_two_quad_children_helper(tree);
+}
+
+#define EXPECT_ERRCODE(err)                                                    \
+   ASSERT(validate_bvhes_and_expect_error_codes(bvh_dump_list, false, 1, err));
+#define EXPECT_ERRCODES(...)                                                   \
+   ASSERT(validate_bvhes_and_expect_error_codes(bvh_dump_list, false,          \
+                                                __VA_ARGS__));
+
+#define OUT_OF_BOUNDS                                                          \
+   ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_NODE_BOUNDS,               \
+      ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_NODE_BOUNDS,            \
+      ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_ROOT_BOUNDS,            \
+      ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_ROOT_BOUNDS
+
+static void
+anv_bvh_validate_test_quad_leaf(struct list_head *bvh_dump_list,
+                                struct anv_quad_leaf_node *quadleaf)
+{
+   /* ========= Quad Node Fields ========== */
+   ASSERT(quadleaf);
+
+   /* make sure we've actually properly reversed all the
+    * changes to the BVH dump */
+   EXPECT_ERRCODES(0);
+
+   /* prim_index0 */
+   uint32_t old_index0 = quadleaf->prim_index0;
+   quadleaf->prim_index0 = 99999999;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_QUAD_LEAF_OUT_OF_RANGE_PRIMITIVE);
+   quadleaf->prim_index0 = old_index0;
+
+   /* prim_index1_delta */
+   uint32_t old_index1_delta = quadleaf->prim_index1_delta;
+   quadleaf->prim_index1_delta |= 0x39ffff; /*j0=1, j1=2, j2=3*/
+   float old_vert4[3];
+   memcpy(old_vert4, quadleaf->v[3], sizeof(quadleaf->v[3]));
+   memcpy(quadleaf->v[3], quadleaf->v[0], sizeof(quadleaf->v[3]));
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_QUAD_LEAF_OUT_OF_RANGE_PRIMITIVE);
+   memcpy(quadleaf->v[3], old_vert4, sizeof(quadleaf->v[3]));
+   quadleaf->prim_index1_delta &= ~0xffff;
+   EXPECT_ERRCODES(0); /* make sure it works with 2 triangles */
+   quadleaf->prim_index1_delta = old_index1_delta;
+
+   quadleaf->prim_index1_delta |= 0x3f0000; /* j0=j1=j2 = 3 */
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_QUAD_LEAF_DEGENERATE_SECOND_TRIANGLE);
+   quadleaf->prim_index1_delta = old_index1_delta;
+
+   quadleaf->prim_index1_delta &=
+      0xffc0ffff; /* j0=j1=j2 = 0 (single-triangle case) */
+   EXPECT_ERRCODES(0);
+   quadleaf->prim_index1_delta = old_index1_delta;
+
+   /* v */
+   float old_v0_x = quadleaf->v[0][0];
+   quadleaf->v[0][0] = INFINITY;
+   EXPECT_ERRCODES(5, ANV_BVH_CPUTREE_EC_QUAD_LEAF_INFINITY_VERTEX,
+                   OUT_OF_BOUNDS);
+
+   quadleaf->v[0][0] = NAN;
+   EXPECT_ERRCODES(5, ANV_BVH_CPUTREE_EC_QUAD_LEAF_NAN_VERTEX, OUT_OF_BOUNDS);
+   quadleaf->v[0][0] = old_v0_x;
+
+   float old_v3_x = quadleaf->v[3][0];
+   quadleaf->v[3][0] = INFINITY;
+   EXPECT_ERRCODES(0);
+   quadleaf->v[3][0] = old_v3_x;
+}
+
 void
 anv_bvh_validate_test(void);
 
 void
 anv_bvh_validate_test(void)
 {
-#define EXPECT_ERRCODE(err)                                                    \
-   ASSERT(validate_bvhes_and_expect_error_codes(&bvh_dump_list, false, 1, err));
-#define EXPECT_ERRCODES(...)                                                   \
-   ASSERT(validate_bvhes_and_expect_error_codes(&bvh_dump_list, false,         \
-                                                __VA_ARGS__));
 
-   struct list_head bvh_dump_list;
+   struct list_head bvh_dump_list_;
+   struct list_head *bvh_dump_list = &bvh_dump_list_;
    struct anv_bvh_dump *dumpset;
-   get_dumpset(&bvh_dump_list, &dumpset);
+   get_dumpset(bvh_dump_list, &dumpset);
 
-   ASSERT(validate_bvhes_and_expect_error_codes(&bvh_dump_list, false, 0));
+   ASSERT(validate_bvhes_and_expect_error_codes(bvh_dump_list, false, 0));
 
    struct anv_bvh_dump *tlas_dump = &dumpset[3];
    struct anv_bvh_dump *blas_dump = &dumpset[0];
@@ -124,7 +250,8 @@ anv_bvh_validate_test(void)
 
    struct list_head bvhes;
    void *allocator = ralloc_context(NULL);
-   anv_bvh_validate_get_base_list(&bvh_dump_list, false, &bvhes, allocator);
+   anv_bvh_validate_get_base_list_and_validate(bvh_dump_list, false, &bvhes,
+                                               allocator);
    struct anv_bvh_cputree_node *inst_node = get_first_node_of_type(
       &bvhes, ANV_BVH_CPUTREE_NODE_TYPE_LEAF, ANV_NODE_TYPE_INSTANCE);
    uint64_t old_bvh_ptr = inst_node->leaf.instance_data->part1.bvh_ptr;
@@ -309,8 +436,56 @@ anv_bvh_validate_test(void)
    EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_TABLE_POINTER_IN_WRONG_BVH);
    instance_table[0] = old_instance_table0;
 
+   /* quad leaf tests */
+   anv_bvh_validate_test_quad_leaf(bvh_dump_list, quadleaf);
+
+   struct anv_bvh_cputree_node *with_two_quad_children =
+      get_first_internal_node_with_two_quad_children(bvh_dump_list);
+   struct anv_internal_node *with_two_qc_internal =
+      with_two_quad_children->internal.internal_data;
+   struct anv_quad_leaf_node *quadleaf0 =
+      with_two_quad_children->internal.children[0]->leaf.quad_data;
+   struct anv_quad_leaf_node *quadleaf1 =
+      with_two_quad_children->internal.children[1]->leaf.quad_data;
+   ASSERT(quadleaf0->prim_index1_delta & (1 << 22));
+   ASSERT(quadleaf1->prim_index1_delta & (1 << 22));
+
+   /* save old node state */
+   struct anv_quad_leaf_node quadleaf1_temp;
+   memcpy(&quadleaf1_temp, quadleaf1, sizeof(struct anv_quad_leaf_node));
+   struct anv_internal_node with_two_qc_temp;
+   memcpy(&with_two_qc_temp, with_two_qc_internal,
+          sizeof(struct anv_internal_node));
+
+   /* modify nodes to create a two-quad leaf */
+   /* disable 2nd leaf node (since it's now part of the first leaf) */
+   with_two_qc_internal->lower_x[1] = 255;
+   with_two_qc_internal->upper_x[1] = 0;
+   /* change block_incr to fit two leaves */
+   with_two_qc_internal->data[0].block_incr_and_start_prim =
+      (with_two_qc_internal->data[0].block_incr_and_start_prim & ~0x3) | 0x2;
+   /* clone 2nd triangle into 1st triangle data to avoid aabb issues */
+   memcpy(quadleaf1, quadleaf0, sizeof(struct anv_quad_leaf_node));
+   /* disable "last" bit of first quadleaf */
+   quadleaf0->prim_index1_delta &= ~(1 << 22);
+   EXPECT_ERRCODES(0);
+
+   /* ensure that validator works on both individual quads */
+   anv_bvh_validate_test_quad_leaf(bvh_dump_list, quadleaf0);
+   anv_bvh_validate_test_quad_leaf(bvh_dump_list, quadleaf1);
+
+   /* reset changes to nodes */
+   memcpy(quadleaf1, &quadleaf1_temp, sizeof(struct anv_quad_leaf_node));
+   memcpy(with_two_qc_internal, &with_two_qc_temp,
+          sizeof(struct anv_internal_node));
+   quadleaf0->prim_index1_delta |= (1 << 22);
+   with_two_qc_internal->data[0].block_incr_and_start_prim =
+      (with_two_qc_internal->data[0].block_incr_and_start_prim & ~0x3) | 0x1;
+   /* ensure our reversions worked */
+   EXPECT_ERRCODES(0);
+
    /* ensure we didnt break the BVH after all that */
-   ASSERT(validate_bvhes_and_expect_error_codes(&bvh_dump_list, false, 0));
+   ASSERT(validate_bvhes_and_expect_error_codes(bvh_dump_list, false, 0));
 
 #undef EXPECT_ERRCODE
 #undef EXPECT_ERRCODES

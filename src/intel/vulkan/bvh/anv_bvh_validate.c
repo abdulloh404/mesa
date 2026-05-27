@@ -4,8 +4,28 @@
 #include "anv_bvh_validate_private.h"
 
 void
-anv_bvh_validate_get_base_list(struct list_head *list, bool enable_64b_rt,
-                               struct list_head *bvhes, void *allocator)
+anv_bvh_validate_get_base_list(struct anv_bvh_validation_context *ctx,
+                               struct list_head *bvhes)
+{
+
+   list_for_each_entry_safe (struct anv_bvh_dump, bvh_dump, ctx->bvh_dumps,
+                             link) {
+      if (bvh_dump->dump_type != BVH_ANV)
+         continue;
+      struct anv_bvh_cputree_base *base = anv_bvh_cputree_create(
+         ctx, bvh_dump,
+         bvh_dump->geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR
+            ? ANV_BVH_CPUTREE_TLAS
+            : ANV_BVH_CPUTREE_BLAS);
+      list_addtail(&base->link, bvhes);
+   }
+}
+
+void
+anv_bvh_validate_get_base_list_and_validate(struct list_head *list,
+                                            bool enable_64b_rt,
+                                            struct list_head *bvhes,
+                                            void *allocator)
 {
    list_inithead(bvhes);
 
@@ -13,17 +33,7 @@ anv_bvh_validate_get_base_list(struct list_head *list, bool enable_64b_rt,
                                             .enable_64b_rt = enable_64b_rt,
                                             .allocator = allocator};
 
-   list_for_each_entry_safe (struct anv_bvh_dump, bvh_dump, ctx.bvh_dumps,
-                             link) {
-      if (bvh_dump->dump_type != BVH_ANV)
-         continue;
-      struct anv_bvh_cputree_base *base = anv_bvh_cputree_create(
-         &ctx, bvh_dump,
-         bvh_dump->geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR
-            ? ANV_BVH_CPUTREE_TLAS
-            : ANV_BVH_CPUTREE_BLAS);
-      list_addtail(&base->link, bvhes);
-   }
+   anv_bvh_validate_get_base_list(&ctx, bvhes);
 
    struct anv_bvh_validation_link_instances_context lctx = {
       .instance_node_to_blas = _mesa_pointer_hash_table_create(allocator),
@@ -53,6 +63,7 @@ anv_bvh_validate_get_base_list(struct list_head *list, bool enable_64b_rt,
    anv_bvh_validate_pass_node_types(&ctx, &lctx);
    anv_bvh_validate_pass_aabbs(&ctx, &lctx);
    anv_bvh_validate_pass_instance_table(&ctx, &lctx);
+   anv_bvh_validate_pass_quad_leaf(&ctx, &lctx);
 }
 
 void
@@ -61,7 +72,8 @@ anv_bvh_validate(struct list_head *list, bool enable_64b_rt)
    void *allocator = ralloc_context(NULL);
 
    struct list_head bvhes;
-   anv_bvh_validate_get_base_list(list, enable_64b_rt, &bvhes, allocator);
+   anv_bvh_validate_get_base_list_and_validate(list, enable_64b_rt, &bvhes,
+                                               allocator);
 
    printf("Validating BVHes... \n");
    list_for_each_entry_safe (struct anv_bvh_cputree_base, bvh, &bvhes, link) {
