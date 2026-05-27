@@ -111,7 +111,8 @@ anv_bvh_validate_test(void)
 
    uint64_t old_rootnode_type = tlas_root_node->node_type;
    tlas_root_node->node_type = 0xf;
-   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NODE_TYPE_INVALID);
+   EXPECT_ERRCODES(2, ANV_BVH_CPUTREE_EC_NODE_TYPE_INVALID,
+                   ANV_BVH_CPUTREE_EC_INSTANCE_TABLE_SIZE_MISMATCH);
    tlas_root_node->node_type = old_rootnode_type;
 
    uint64_t old_rootnode_cbo = blas_root_node->child_block_offset;
@@ -262,7 +263,6 @@ anv_bvh_validate_test(void)
    tlas_header->serialization_size = old_serialization_size;
 
    /* instance_count */
-   printf("Instances in BLAS (should fail)...\n");
    blas_header->instance_count = 1;
    EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_BLAS_HAS_NONZERO_INSTANCE_COUNT)
    blas_header->instance_count = 0;
@@ -277,6 +277,8 @@ anv_bvh_validate_test(void)
    EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_64B_RT_MISMATCH)
    tlas_header->enable_64b_rt = false;
 
+   /* instance instance tree/table tests */
+
    /* instance leaves offset */
    uint64_t old_inst_leaf_offset = tlas_header->instance_leaves_offset;
    tlas_header->instance_leaves_offset += 1;
@@ -284,6 +286,28 @@ anv_bvh_validate_test(void)
    tlas_header->instance_leaves_offset = 9999999 * 64;
    EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_INSTANCE_LEAF_OFFSET_TOO_LARGE);
    tlas_header->instance_leaves_offset = old_inst_leaf_offset;
+
+   tlas_header->instance_count += 999;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_HEADER_INSTANCE_LEAF_OFFSET_TOO_LARGE);
+   tlas_header->instance_count -= 999;
+   tlas_header->instance_count -= 1;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_TABLE_SIZE_MISMATCH);
+   tlas_header->instance_count += 1;
+
+   uint64_t *instance_table =
+      (void *)tlas_header + tlas_header->instance_leaves_offset;
+   instance_table[0] += 999999 * 64;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_TABLE_POINTER_INVALID);
+   instance_table[0] -= 999999 * 64;
+   instance_table[0] += 64;
+   EXPECT_ERRCODE(
+      ANV_BVH_CPUTREE_EC_INSTANCE_TABLE_POINTER_DEVICE_ADDR_MISMATCH);
+   instance_table[0] -= 64;
+
+   uint64_t old_instance_table0 = instance_table[0];
+   instance_table[0] = blas_dump->device_addr;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_TABLE_POINTER_IN_WRONG_BVH);
+   instance_table[0] = old_instance_table0;
 
    /* ensure we didnt break the BVH after all that */
    ASSERT(validate_bvhes_and_expect_error_codes(&bvh_dump_list, false, 0));

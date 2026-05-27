@@ -72,7 +72,13 @@ enum anv_bvh_cputree_base_type { ANV_BVH_CPUTREE_TLAS, ANV_BVH_CPUTREE_BLAS };
    CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_BLAS_ROOT_BOUNDS)            \
    CB(ANV_BVH_CPUTREE_EC_QUAD_LEAF_EXTENDS_BEYOND_TLAS_ROOT_BOUNDS)            \
    CB(ANV_BVH_CPUTREE_EC_NODE_AABB_WRONG_MIN_MAX_ORDERING)                     \
-   CB(ANV_BVH_CPUTREE_EC_HEADER_AABB_WRONG_MIN_MAX_ORDERING)
+   CB(ANV_BVH_CPUTREE_EC_HEADER_AABB_WRONG_MIN_MAX_ORDERING)                   \
+                                                                               \
+   /* instance table issues */                                                 \
+   CB(ANV_BVH_CPUTREE_EC_INSTANCE_TABLE_POINTER_INVALID)                       \
+   CB(ANV_BVH_CPUTREE_EC_INSTANCE_TABLE_SIZE_MISMATCH)                         \
+   CB(ANV_BVH_CPUTREE_EC_INSTANCE_TABLE_POINTER_DEVICE_ADDR_MISMATCH)          \
+   CB(ANV_BVH_CPUTREE_EC_INSTANCE_TABLE_POINTER_IN_WRONG_BVH)
 
 #define ANV_BVH_CPUTREE_RECURSION_DEPTH_LIMIT 64
 
@@ -185,6 +191,11 @@ anv_bvh_validate_pass_aabbs(
 
 void
 anv_bvh_validate_pass_header(
+   struct anv_bvh_validation_context *ctx,
+   struct anv_bvh_validation_link_instances_context *lctx);
+
+void
+anv_bvh_validate_pass_instance_table(
    struct anv_bvh_validation_context *ctx,
    struct anv_bvh_validation_link_instances_context *lctx);
 
