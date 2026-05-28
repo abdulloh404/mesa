@@ -180,22 +180,6 @@ etna_ml_find_producer(const struct pipe_ml_operation *poperations,
    return NULL;
 }
 
-static const struct pipe_ml_operation *
-etna_ml_find_consumer(const struct pipe_ml_operation *poperations,
-                      unsigned count,
-                      unsigned tensor_idx)
-{
-   for (unsigned i = 0; i < count; i++) {
-      const struct pipe_ml_operation *poperation = &poperations[i];
-
-      for (unsigned j = 0; j < poperation->input_count; j++)
-         if (poperation->input_tensors[j]->index == tensor_idx)
-            return poperation;
-   }
-
-   return NULL;
-}
-
 static void
 reference_tensor_with_offset(struct etna_ml_subgraph *subgraph,
                              unsigned src_tensor,
@@ -518,7 +502,7 @@ lower_operations(struct etna_ml_subgraph *subgraph,
          }
 
          ML_DBG("type %d i %d tensor %d layout %d == %d\n", poperation->type, i, poperation->output_tensors[i]->index, tensor->exp_layout, tensor->act_layout);
-         if (!etna_ml_find_consumer(poperations, count, poperation->output_tensors[i]->index) &&
+         if (poperation->output_tensors[i]->is_external_output &&
              is_3d(poperation->output_tensors[i]) &&
              tensor->exp_layout != tensor->act_layout) {
             ML_DBG("Adding detranspose.\n");
