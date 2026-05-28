@@ -140,6 +140,12 @@ struct etna_operation {
    unsigned pad_after_z;
 };
 
+struct etna_idx_replacement {
+   struct list_head link;
+   unsigned idx_old;
+   unsigned idx_new;
+};
+
 #define ML_DBG(fmt, ...)                                  \
    do {                                                   \
       if (DBG_ENABLED(ETNA_DBG_ML_MSGS))                  \
