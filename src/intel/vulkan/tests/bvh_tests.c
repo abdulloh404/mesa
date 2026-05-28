@@ -533,6 +533,47 @@ anv_bvh_validate_test(void)
 
    /* we already tested bvh_ptr; no point doing it again */
 
+   /* reserved bits */
+
+   /* reserved bits in primitive desc */
+   uint32_t oldflags = quadleaf->leaf_desc.geometry_id_and_flags;
+   quadleaf->leaf_desc.geometry_id_and_flags = oldflags | 0x0f000000;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NONZERO_RESERVED_SECTION);
+
+   quadleaf->leaf_desc.geometry_id_and_flags = oldflags | 0x10000000;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NONZERO_RESERVED_SECTION);
+
+   quadleaf->leaf_desc.geometry_id_and_flags = oldflags | 0x80000000;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NONZERO_RESERVED_SECTION);
+   quadleaf->leaf_desc.geometry_id_and_flags = oldflags;
+
+   /* reserved bits in quad node */
+   uint32_t old_index1_delta = quadleaf->prim_index1_delta;
+   quadleaf->prim_index1_delta =
+      old_index1_delta | 0xff800000; // set all the reserved bits to 1
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NONZERO_RESERVED_SECTION);
+   quadleaf->prim_index1_delta =
+      old_index1_delta | 0x00800000; // set the lsb to 1 only
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NONZERO_RESERVED_SECTION);
+   quadleaf->prim_index1_delta =
+      old_index1_delta | 0x80000000; // set the msb to 1 only
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NONZERO_RESERVED_SECTION);
+   quadleaf->prim_index1_delta = old_index1_delta;
+
+   /* reserved bits in instance node */
+   uint32_t old_dw1 = instance->part0.DW1;
+   instance->part0.DW1 = old_dw1 | 0x1f000000;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NONZERO_RESERVED_SECTION);
+   instance->part0.DW1 = old_dw1 | 0x80000000;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NONZERO_RESERVED_SECTION);
+   instance->part0.DW1 = old_dw1;
+
+   /* reserved bits in internal node */
+   uint32_t old_nodetype = tlas_root_node->node_type;
+   tlas_root_node->node_type = old_nodetype | 0xf0;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_NONZERO_RESERVED_SECTION);
+   tlas_root_node->node_type = old_nodetype;
+
    /* ensure we didnt break the BVH after all that */
    ASSERT(validate_bvhes_and_expect_error_codes(bvh_dump_list, false, 0));
 

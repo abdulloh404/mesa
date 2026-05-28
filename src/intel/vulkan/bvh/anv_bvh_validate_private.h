@@ -91,7 +91,10 @@ enum anv_bvh_cputree_base_type { ANV_BVH_CPUTREE_TLAS, ANV_BVH_CPUTREE_BLAS };
                                                                                \
    /* instance leaf issues*/                                                   \
    CB(ANV_BVH_CPUTREE_EC_INSTANCE_WORLD2OBJ_NOT_INVERSE_OF_OBJ2WORLD)          \
-   CB(ANV_BVH_CPUTREE_EC_INSTANCE_WRONG_START_NODE_POINTER)
+   CB(ANV_BVH_CPUTREE_EC_INSTANCE_WRONG_START_NODE_POINTER)                    \
+                                                                               \
+   /* other */                                                                 \
+   CB(ANV_BVH_CPUTREE_EC_NONZERO_RESERVED_SECTION)
 
 #define ANV_BVH_CPUTREE_RECURSION_DEPTH_LIMIT 64
 
@@ -224,6 +227,11 @@ anv_bvh_validate_pass_quad_leaf(
 
 void
 anv_bvh_validate_pass_instance_leaf(
+   struct anv_bvh_validation_context *ctx,
+   struct anv_bvh_validation_link_instances_context *lctx);
+
+void
+anv_bvh_validate_pass_reserved_fields(
    struct anv_bvh_validation_context *ctx,
    struct anv_bvh_validation_link_instances_context *lctx);
 

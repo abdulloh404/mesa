@@ -226,6 +226,7 @@ libanv_files = files(
   'bvh/anv_bvh_validate_pass_instance_table.c',
   'bvh/anv_bvh_validate_pass_quad_leaf.c',
   'bvh/anv_bvh_validate_pass_instance_leaf.c',
+  'bvh/anv_bvh_validate_pass_reserved_fields.c',
 )
 
 anv_deps = [
