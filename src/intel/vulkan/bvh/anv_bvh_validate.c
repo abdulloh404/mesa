@@ -64,6 +64,7 @@ anv_bvh_validate_get_base_list_and_validate(struct list_head *list,
    anv_bvh_validate_pass_aabbs(&ctx, &lctx);
    anv_bvh_validate_pass_instance_table(&ctx, &lctx);
    anv_bvh_validate_pass_quad_leaf(&ctx, &lctx);
+   anv_bvh_validate_pass_instance_leaf(&ctx, &lctx);
 }
 
 void

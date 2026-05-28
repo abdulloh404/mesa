@@ -484,6 +484,55 @@ anv_bvh_validate_test(void)
    /* ensure our reversions worked */
    EXPECT_ERRCODES(0);
 
+   struct anv_instance_leaf *instance =
+      (void *)tlas_root_node +
+      ANV_RT_BLOCK_SIZE * tlas_root_node->child_block_offset;
+   uint64_t start_node_ptr = instance->part0.QW_startNodePtr;
+
+   /* QW_startNodePtr */
+
+   instance->part0.QW_startNodePtr = 0;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_WRONG_START_NODE_POINTER);
+
+   instance->part0.QW_startNodePtr = 99999999999ull * 64ull;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_WRONG_START_NODE_POINTER);
+
+   instance->part0.QW_startNodePtr =
+      tlas_dump->device_addr + sizeof(struct anv_accel_struct_header);
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_WRONG_START_NODE_POINTER);
+
+   instance->part0.QW_startNodePtr = start_node_ptr + 1;
+   EXPECT_ERRCODE(ANV_BVH_CPUTREE_EC_INSTANCE_WRONG_START_NODE_POINTER);
+   instance->part0.QW_startNodePtr = start_node_ptr;
+
+   /* world2obj_**_* */
+   /* obj2world_**_* */
+
+   float world2obj_00_old = instance->part0.world2obj_vx_x;
+   instance->part0.world2obj_vx_x += 0.01;
+   EXPECT_ERRCODE(
+      ANV_BVH_CPUTREE_EC_INSTANCE_WORLD2OBJ_NOT_INVERSE_OF_OBJ2WORLD);
+   instance->part0.world2obj_vx_x = world2obj_00_old;
+   instance->part0.world2obj_vx_x -= 0.01;
+   EXPECT_ERRCODE(
+      ANV_BVH_CPUTREE_EC_INSTANCE_WORLD2OBJ_NOT_INVERSE_OF_OBJ2WORLD);
+   instance->part0.world2obj_vx_x = world2obj_00_old;
+
+   /* obj2world_p_* */
+   /* world2obj_p_* */
+
+   float world2obj_px_old = instance->part1.world2obj_p_x;
+   instance->part1.world2obj_p_x -= 0.01;
+   EXPECT_ERRCODE(
+      ANV_BVH_CPUTREE_EC_INSTANCE_WORLD2OBJ_NOT_INVERSE_OF_OBJ2WORLD);
+   instance->part1.world2obj_p_x = world2obj_px_old;
+   instance->part1.world2obj_p_x += 0.01;
+   EXPECT_ERRCODE(
+      ANV_BVH_CPUTREE_EC_INSTANCE_WORLD2OBJ_NOT_INVERSE_OF_OBJ2WORLD);
+   instance->part1.world2obj_p_x = world2obj_px_old;
+
+   /* we already tested bvh_ptr; no point doing it again */
+
    /* ensure we didnt break the BVH after all that */
    ASSERT(validate_bvhes_and_expect_error_codes(bvh_dump_list, false, 0));
 
