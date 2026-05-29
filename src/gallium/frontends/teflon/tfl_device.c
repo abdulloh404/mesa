@@ -1387,6 +1387,10 @@ tflite_type_name(TfLiteType type)
       return "u8";
    case kTfLiteInt8:
       return "i8";
+   case kTfLiteUInt64:
+      return "u64";
+   case kTfLiteInt64:
+      return "i64";
    default:
       return "??";
    }
