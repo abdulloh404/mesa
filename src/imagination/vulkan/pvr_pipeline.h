@@ -19,7 +19,6 @@
 
 #include "pvr_common.h"
 #include "pvr_csb.h"
-#include "pvr_pds.h"
 #include "util/shader_stats.h"
 
 #include "pdsc/pdsc.h"
@@ -57,6 +56,9 @@ struct pvr_vertex_shader_state {
 };
 
 typedef struct _pdsc_program pdsc_program;
+
+/* The maxium number of doutis allowed. */
+#define PVR_MAXIMUM_ITERATIONS 128
 
 struct pvr_varying_state {
    pdsc_program *p;
