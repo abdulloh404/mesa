@@ -1512,6 +1512,10 @@ check_op_support(TfLiteDelegate *tf_delegate, TfLiteContext *tf_context, TfLiteN
    struct teflon_delegate *delegate = (struct teflon_delegate *)tf_delegate;
    struct pipe_ml_operation operation = {0};
    bool supported = false;
+   TfLiteType type = tf_context->tensors[node->inputs->data[0]].type;
+
+   if (type == kTfLiteInt64 || type == kTfLiteUInt64)
+      return false;
 
    if (!fill_operation(delegate, tf_context, node, registration, &operation))
       return false;
