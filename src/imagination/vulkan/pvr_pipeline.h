@@ -42,12 +42,6 @@ struct pvr_compute_shader_state {
 
 struct pvr_stage_allocation_descriptor_state {
    struct pvr_pds_upload pds_code;
-   /* Since we upload the code segment separately from the data segment
-    * pds_code->data_size might be 0 whilst
-    * pds_info->data_size_in_dwords might be >0 in the case of this struct
-    * referring to the code upload.
-    */
-   struct pvr_pds_info pds_info;
 
    /* Already setup compile time static consts. */
    struct pvr_suballoc_bo *static_consts;
