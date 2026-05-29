@@ -34,6 +34,7 @@ r300-rv530-deqp-gles2-asan:
     CI_TRON_DUT_SETUP_TAGS: radeon:codename:RV530
     DEQP_SUITE: r300-rv530
     GPU_VERSION: r300-rv530
+    HWCI_START_WESTON: 1
 
 r300-rv380-deqp-gles2-asan:
   extends:

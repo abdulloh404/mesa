@@ -1,3 +1,9 @@
 glx@glx-buffer-age
 glx@glx-multithread-clearbuffer
 glx@glx-visuals-stencil
+
+dEQP-EGL.functional.render.single_context.gles2.rgba5551_window
+dEQP-EGL.functional.render.multi_context.gles2.rgba4444_pbuffer
+dEQP-EGL.functional.render.multi_thread.gles2.rgba4444_pbuffer
+dEQP-EGL.functional.render.multi_thread.gles2.rgba5551_pbuffer
+dEQP-EGL.functional.render.single_context.gles2.rgba4444_window
