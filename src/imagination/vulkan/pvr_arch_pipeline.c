@@ -81,76 +81,6 @@
    PDS functions
 *****************************************************************************/
 
-static inline size_t pvr_pds_get_max_vertex_program_const_map_size_in_bytes(
-   const struct pvr_device_info *dev_info,
-   bool robust_buffer_access)
-{
-   /* FIXME: Use more local variable to improve formatting. */
-
-   /* Maximum memory allocation needed for const map entries in
-    * pvr_pds_generate_vertex_primary_program().
-    * When robustBufferAccess is disabled, it must be >= 410.
-    * When robustBufferAccess is enabled, it must be >= 570.
-    *
-    * 1. Size of entry for base instance
-    *        (pvr_const_map_entry_base_instance)
-    *
-    * 2. Max. number of vertex inputs (PVR_MAX_VERTEX_INPUT_BINDINGS) * (
-    *     if (!robustBufferAccess)
-    *         size of vertex attribute entry
-    *             (pvr_const_map_entry_vertex_attribute_address) +
-    *     else
-    *         size of robust vertex attribute entry
-    *             (pvr_const_map_entry_robust_vertex_attribute_address) +
-    *         size of entry for max attribute index
-    *             (pvr_const_map_entry_vertex_attribute_max_index) +
-    *     fi
-    *     size of Unified Store burst entry
-    *         (pvr_const_map_entry_literal32) +
-    *     size of entry for vertex stride
-    *         (pvr_const_map_entry_literal32) +
-    *     size of entries for DDMAD control word
-    *         (num_ddmad_literals * pvr_const_map_entry_literal32))
-    *
-    * 3. Size of entry for DOUTW vertex/instance control word
-    *     (pvr_const_map_entry_literal32)
-    *
-    * 4. Size of DOUTU entry (pvr_const_map_entry_doutu_address)
-    */
-
-   const size_t attribute_size =
-      (!robust_buffer_access)
-         ? sizeof(struct pvr_const_map_entry_vertex_attribute_address)
-         : sizeof(struct pvr_const_map_entry_robust_vertex_attribute_address) +
-              sizeof(struct pvr_const_map_entry_vertex_attribute_max_index);
-
-   /* If has_pds_ddmadt the DDMAD control word is now a DDMADT control word
-    * and is increased by one DWORD to contain the data for the DDMADT's
-    * out-of-bounds check.
-    */
-   const size_t pvr_pds_const_map_vertex_entry_num_ddmad_literals =
-      1U + (size_t)PVR_HAS_FEATURE(dev_info, pds_ddmadt);
-
-   return (sizeof(struct pvr_const_map_entry_base_instance) +
-           PVR_MAX_VERTEX_INPUT_BINDINGS *
-              (attribute_size +
-               (2 + pvr_pds_const_map_vertex_entry_num_ddmad_literals) *
-                  sizeof(struct pvr_const_map_entry_literal32)) +
-           sizeof(struct pvr_const_map_entry_literal32) +
-           sizeof(struct pvr_const_map_entry_doutu_address));
-}
-
-static inline void
-pvr_pds_free_pds_info_map_entries(struct pvr_device *const device,
-                                  const VkAllocationCallbacks *const allocator,
-                                  struct pvr_const_map_entry **const entries)
-{
-   if (entries && *entries) {
-      vk_free2(&device->vk.alloc, allocator, *entries);
-      *entries = NULL;
-   }
-}
-
 static void pvr_pds_descriptor_program_destroy(
    struct pvr_device *const device,
    const struct VkAllocationCallbacks *const allocator,
@@ -160,9 +90,6 @@ static void pvr_pds_descriptor_program_destroy(
       return;
 
    pvr_bo_suballoc_free(descriptor_state->pds_code.pvr_bo);
-   pvr_pds_free_pds_info_map_entries(device,
-                                     allocator,
-                                     &descriptor_state->pds_info.entries);
    pvr_bo_suballoc_free(descriptor_state->static_consts);
 }
 
