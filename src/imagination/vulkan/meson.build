@@ -1,8 +1,6 @@
 # Copyright © 2022 Imagination Technologies Ltd.
 # SPDX-License-Identifier: MIT
 
-subdir('pds')
-
 pvr_entrypoints = custom_target(
   'pvr_entrypoints',
   input : [vk_entrypoints_gen, vk_api_xml],
@@ -60,7 +58,6 @@ pvr_files = files(
 
 pvr_includes = [
   include_directories('winsys'),
-  libpowervr_pds_includes,
 ]
 
 pvr_deps = [
@@ -185,7 +182,6 @@ libvulkan_powervr_mesa = shared_library(
   link_with : [
     libpowervr_common,
     libpowervr_compiler,
-    libpowervr_pds,
     libpowervr_pdsc,
     libpowervr_pdsc_precomp,
     libpowervr_uscgen,
