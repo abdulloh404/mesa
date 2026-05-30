@@ -10,6 +10,7 @@ def parse_args():
     parser.add_argument('-p', '--import-path', required=True)
     parser.add_argument('--utrace-src', required=True)
     parser.add_argument('--utrace-hdr', required=True)
+    parser.add_argument('--perfetto-hdr', required=True)
     return parser.parse_args()
 
 
@@ -20,12 +21,12 @@ from u_trace import ForwardDecl, Header, HeaderScope
 from u_trace import Tracepoint
 from u_trace import TracepointArg as Arg
 from u_trace import TracepointArgStruct as ArgStruct
-from u_trace import utrace_generate
+from u_trace import utrace_generate, utrace_generate_perfetto_utils
 
-Header('nvk_cmd_buffer.h', scope=HeaderScope.HEADER)
-Header('nvk_device.h', scope=HeaderScope.HEADER)
-Header('nvk_utrace.h', scope=HeaderScope.HEADER)
-Header('vk_format.h')
+Header('nvk_cmd_buffer.h', scope=HeaderScope.SOURCE)
+Header('nvk_device.h', scope=HeaderScope.SOURCE)
+Header('nvk_utrace.h', scope=HeaderScope.SOURCE)
+Header('vk_format.h', scope=HeaderScope.HEADER | HeaderScope.PERFETTO)
 Header('vulkan/vulkan_core.h', scope=HeaderScope.HEADER)
 
 ForwardDecl('struct nvk_cmd_buffer')
@@ -39,7 +40,7 @@ command_buffer_struct = Arg(type='VkCommandBuffer', name='command_buffer_handle'
 
 def begin_end_tp(name, args=[], tp_struct=None, end_args=[],
                  end_tp_struct=None, end_3d=False, end_compute=False,
-                 end_copy=False, toggle_name=None, tp_default_enabled=True):
+                 end_copy=False, toggle_name=None, tp_default_enabled=True, tp_perfetto=True):
     global nvk_default_tps
     
     if toggle_name is None:
@@ -58,6 +59,7 @@ def begin_end_tp(name, args=[], tp_struct=None, end_args=[],
         args=args,
         tp_struct=tp_struct,
         toggle_name=toggle_name,
+        tp_perfetto=f'nvk_utrace_perfetto_begin_{name}' if tp_perfetto else None,
     )
 
     end_flags = []
@@ -73,7 +75,8 @@ def begin_end_tp(name, args=[], tp_struct=None, end_args=[],
         args=end_args,
         tp_struct=end_tp_struct,
         tp_flags=end_flags,
-        toggle_name=toggle_name
+        toggle_name=toggle_name,
+        tp_perfetto=f'nvk_utrace_perfetto_end_{name}' if tp_perfetto else None,
     )
 
 def define_tracepoints():
@@ -539,6 +542,8 @@ def generate_code():
                     ctx_param='struct nvk_device *dev',
                     trace_toggle_name='nvk_gpu_tracepoint',
                     trace_toggle_defaults=nvk_default_tps)
+    utrace_generate_perfetto_utils(hpath=args.perfetto_hdr,
+                                   basename='nvk_tracepoint')
 
 
 def main():

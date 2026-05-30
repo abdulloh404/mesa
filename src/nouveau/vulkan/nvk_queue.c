@@ -306,6 +306,8 @@ nvk_queue_submit_exec(struct nvk_queue *queue,
    bool has_reusable_cmd = false;
    if (u_trace_should_process(&dev->utrace.utrace_ctx)) {
       for (unsigned i = 0; i < submit->command_buffer_count; i++) {
+         nvk_utrace_perfetto_refresh_debug_utils_object_name(
+            dev, &submit->command_buffers[i]->base);
          struct nvk_cmd_buffer *cmd =
             container_of(submit->command_buffers[i], struct nvk_cmd_buffer,
                          vk);
@@ -449,6 +451,9 @@ nvk_queue_submit_exec(struct nvk_queue *queue,
        */
       flush_data->sync = queue->utrace.sync;
       flush_data->wait_value = trace_point;
+      flush_data->queue_id = queue->utrace.perfetto_queue_id;
+
+      simple_mtx_lock(&dev->utrace.trace_context_mutex);
 
       for (unsigned i = 0; i < submit->command_buffer_count; i++) {
          struct nvk_cmd_buffer *cmd =
@@ -479,6 +484,8 @@ nvk_queue_submit_exec(struct nvk_queue *queue,
       }
 
       u_trace_context_process(&dev->utrace.utrace_ctx, false);
+
+      simple_mtx_unlock(&dev->utrace.trace_context_mutex);
    }
 
 fail:
@@ -621,6 +628,8 @@ nvk_queue_create(struct nvk_device *dev,
    if (result != VK_SUCCESS)
       goto fail_alloc;
 
+   queue->utrace.perfetto_queue_id =
+      MIN2(dev->utrace.queue_count++, NVK_UTRACE_PERFETTO_QUEUE_COUNT - 1);
    nvk_queue_state_init(&queue->state);
 
    queue->engines =

@@ -9,12 +9,16 @@
 #include "nvk_utrace.h"
 #include "nvk_physical_device.h"
 #include "nvk_cmd_buffer.h"
+#include "nvkmd/nvkmd.h"
 #include "cl/nvk_query.h"
 #include "nvk_tracepoints.h"
+#include "nvk_entrypoints.h"
 
 #include "nv_push_cl9097.h"
 #include "nv_push_cl90c0.h"
 #include "nv_push_cl90b5.h"
+
+#include "vk_common_entrypoints.h"
 
 void *
 nvk_utrace_create_buffer(struct u_trace_context *utrace_ctx, uint64_t size_B)
@@ -265,4 +269,30 @@ void
 nvk_utrace_context_fini(struct nvk_device *dev)
 {
    u_trace_context_fini(&dev->utrace.utrace_ctx);
+}
+
+#ifdef HAVE_PERFETTO
+struct nvk_utrace_perfetto *
+nvk_utrace_perfetto_state(struct nvk_device *dev)
+{
+   return &dev->utrace.utp;
+}
+
+uint64_t nvk_utrace_gpu_timestamp_ns(struct nvk_device *dev)
+{
+   return nvkmd_dev_get_gpu_timestamp(dev->nvkmd);
+}
+#endif
+
+VKAPI_ATTR VkResult VKAPI_CALL
+nvk_SetDebugUtilsObjectNameEXT(VkDevice device,
+                               const VkDebugUtilsObjectNameInfoEXT *pNameInfo)
+{
+   VK_FROM_HANDLE(nvk_device, dev, device);
+   
+   VkResult result = vk_common_SetDebugUtilsObjectNameEXT(device, pNameInfo);
+   if (result == VK_SUCCESS)
+      nvk_utrace_perfetto_set_debug_utils_object_name(dev, pNameInfo);
+
+   return result;
 }

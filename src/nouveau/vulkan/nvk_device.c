@@ -409,6 +409,8 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
    }
 
    nvk_utrace_context_init(dev);
+   simple_mtx_init(&dev->utrace.trace_context_mutex, mtx_plain);
+   nvk_utrace_perfetto_init(dev, dev->utrace.queue_count);
 
    *pDevice = nvk_device_to_handle(dev);
 
@@ -463,6 +465,7 @@ nvk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
 
    nvk_utrace_context_fini(dev);
+   simple_mtx_destroy(&dev->utrace.trace_context_mutex);
 
    if (dev->nvkmd && NAK_CAN_PRINTF)
       nvk_destroy_printf(dev);

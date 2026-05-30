@@ -12,10 +12,12 @@
 #include "nvk_heap.h"
 #include "nvk_queue.h"
 #include "nvk_upload_queue.h"
+#include "nvk_perfetto.h"
 #include "vk_device.h"
 #include "vk_meta.h"
 #include "vk_queue.h"
 #include "util/perf/u_trace.h"
+#include "util/simple_mtx.h"
 
 struct nvk_physical_device;
 struct nvkmd_dev;
@@ -71,6 +73,9 @@ struct nvk_device {
    struct {
       struct u_trace_context utrace_ctx;
       struct nvk_heap utrace_heap;
+      simple_mtx_t trace_context_mutex;
+      struct nvk_utrace_perfetto utp;
+      uint32_t queue_count;
    } utrace;
 };
 

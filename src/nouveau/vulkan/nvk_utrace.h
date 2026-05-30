@@ -7,6 +7,7 @@
 #define NVK_UTRACE_H
 
 #include "nvk_device.h"
+#include "nvk_perfetto.h"
 
 #include "util/perf/u_trace.h"
 
@@ -23,17 +24,6 @@ struct nvk_utrace_buf {
    uint64_t size;
    void *map;
 };
-
-struct nvk_utrace_flush_data {
-   /* The queue utrace timeline sync. Used to synchronize between GPU timestamp
-    * writes and event processing. Non-NULL means that read_ts has to wait for
-    * wait_value before reading timestamps. Cleared to NULL once the wait has
-    * been performed so that subsequent reads skip the wait.
-    */
-   struct vk_sync *sync;
-   uint64_t wait_value;
-};
-
 
 void *nvk_utrace_create_buffer(struct u_trace_context *utrace_ctx,
                                uint64_t size_B);

@@ -52,6 +52,7 @@ nvk_files = files(
   'nvk_mme.c',
   'nvk_mme.h',
   'nvk_nir_lower_descriptors.c',
+  'nvk_perfetto.h',
   'nvk_physical_device.c',
   'nvk_physical_device.h',
   'nvk_private.h',
@@ -101,11 +102,11 @@ nvk_entrypoints = custom_target(
 nvk_tracepoints = custom_target(
   'nvk_tracepoints.[ch]',
   input : 'nvk_tracepoints.py',
-  output : ['nvk_tracepoints.h', 'nvk_tracepoints.c'],
+  output : ['nvk_tracepoints.h', 'nvk_tracepoints_perfetto.h', 'nvk_tracepoints.c'],
   command : [
     prog_python, '@INPUT0@',
     '--import-path', join_paths(dir_source_root, 'src/util/perf/'),
-    '--utrace-hdr', '@OUTPUT0@', '--utrace-src', '@OUTPUT1@',
+    '--utrace-hdr', '@OUTPUT0@', '--perfetto-hdr', '@OUTPUT1@', '--utrace-src', '@OUTPUT2@',
   ],
   depend_files : u_trace_py,
 )
@@ -146,6 +147,11 @@ nvk_deps = [
   idep_vulkan_wsi,
   idep_vulkan_wsi_headers,
 ]
+
+if with_perfetto
+  nvk_deps += dep_perfetto
+  nvk_files += files('nvk_perfetto.cc')
+endif
 
 nvk_flags = []
 
