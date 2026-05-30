@@ -205,6 +205,10 @@ impl ProgramBuild {
     pub fn log(&self, dev: &Device) -> &CStr {
         &self.dev_build(dev).log
     }
+
+    fn requires_uniform_workgroups(&self, dev: &Device) -> bool {
+        self.dev_build(dev).options.uniform_workgroups
+    }
 }
 
 #[derive(Default)]
@@ -1104,6 +1108,10 @@ impl Program {
     pub fn set_spec_constant(&self, spec_id: u32, data: clc_spirv_const_value) {
         let mut lock = self.build_info();
         lock.spec_constants.insert(spec_id, data);
+    }
+
+    pub fn requires_uniform_workgroups(&self, dev: &Device) -> bool {
+        self.build_info().requires_uniform_workgroups(dev)
     }
 }
 
