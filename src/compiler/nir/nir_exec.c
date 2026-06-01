@@ -161,6 +161,25 @@ exec_load_const(nir_exec *exec,
    }
 }
 
+/* Bit size to hand nir_eval_const_opcode().  Mirrors nir_opt_constant_folding:
+ * it is the destination size only when the output type is size-agnostic; for a
+ * fixed-output conversion (e.g. f2f64, whose output is fixed f64 but whose
+ * input is a smaller agnostic float) it must be the size of an agnostic source
+ * instead, or nir_eval reads the source at the wrong width. */
+static unsigned
+exec_alu_bit_size(const nir_alu_instr *instr)
+{
+   unsigned bit_size = 0;
+   if (!nir_alu_type_get_type_size(nir_op_infos[instr->op].output_type))
+      bit_size = instr->def.bit_size;
+   for (unsigned i = 0;
+        bit_size == 0 && i < nir_op_infos[instr->op].num_inputs; i++) {
+      if (!nir_alu_type_get_type_size(nir_op_infos[instr->op].input_types[i]))
+         bit_size = instr->src[i].src.ssa->bit_size;
+   }
+   return bit_size ? bit_size : 32;
+}
+
 /* Map the 4 executor lanes onto the component dimension expected by
  * nir_eval_const_opcode(), so one call evaluates all lanes.
  */
@@ -200,7 +219,8 @@ exec_scalar_alu(nir_exec *exec,
          p_src[input] = src[input][c];
       }
       nir_const_value result[NIR_MAX_VEC_COMPONENTS];
-      nir_eval_const_opcode(instr->op, result, NULL, NIR_EXEC_WAVESIZE, def->bit_size, p_src, 0);
+      nir_eval_const_opcode(instr->op, result, NULL, NIR_EXEC_WAVESIZE,
+                            exec_alu_bit_size(instr), p_src, 0);
 
       uint32_t *ssa = nir_exec_def_storage(state, def, c);
       if (def->bit_size == 64) {
@@ -244,7 +264,7 @@ exec_vector_alu(nir_exec *exec,
       }
       nir_const_value result[NIR_MAX_VEC_COMPONENTS];
       nir_eval_const_opcode(instr->op, result, NULL,
-                            def->num_components, def->bit_size, srcp, 0);
+                            def->num_components, exec_alu_bit_size(instr), srcp, 0);
 
       /* Write all lanes, including inactive/helper lanes.
        * Derivatives need helper lane values; see exec_scalar_alu.
@@ -1294,6 +1314,11 @@ nir_exec_create(nir_shader *s,
    NIR_PASS(_, s, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
             type_size, nir_lower_io_use_interpolated_input_intrinsics |
                        nir_lower_io_lower_64bit_to_32);
+   /* The 64-bit IO split (and other paths) emit vec2 pack_64_2x32 /
+    * unpack_64_2x32, which combine *components*; exec_scalar_alu maps lanes
+    * onto the component axis and would mis-pair them.  Lower to the scalar
+    * _split forms so the interpreter handles them per lane. */
+   NIR_PASS(_, s, nir_lower_pack);
    NIR_PASS(_, s, nir_lower_alu_to_scalar, NULL, NULL);
    NIR_PASS(_, s, nir_lower_bool_to_int32);
 
