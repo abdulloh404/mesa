@@ -191,15 +191,18 @@ exec_load_interpolated_input(nir_exec_state *state, nir_intrinsic_instr *instr)
    struct softpipe_context *softpipe = state->exec->private_data;
    bool perspective =
       softpipe->setup_info.attrib[base].interp == SP_INTERP_PERSPECTIVE;
+   /* Start channel within the slot (nonzero for ARB_enhanced_layouts component
+    * packing and for split 64-bit inputs). */
+   unsigned comp = nir_intrinsic_component(instr);
 
    for (int c = 0; c < instr->def.num_components; c++) {
       float *dst = (float *)nir_exec_def_storage(state, &instr->def, c);
       nir_exec_foreach_wave(w) {
          float x = (float)quad->input.x0 + (w & 1);
          float y = (float)quad->input.y0 + (w >> 1);
-         float val = quad->coef[base].a0[c] +
-                     quad->coef[base].dadx[c] * x +
-                     quad->coef[base].dady[c] * y;
+         float val = quad->coef[base].a0[comp + c] +
+                     quad->coef[base].dadx[comp + c] * x +
+                     quad->coef[base].dady[comp + c] * y;
 
          if (perspective) {
             float q = quad->posCoef->a0[3] +
@@ -231,10 +234,13 @@ exec_load_input(nir_exec_state *state, nir_intrinsic_instr *instr)
 
    int base = nir_intrinsic_base(instr) +
               *(int *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
+   /* Start channel within the slot (nonzero for ARB_enhanced_layouts component
+    * packing and for the low/high halves of split 64-bit inputs). */
+   unsigned comp = nir_intrinsic_component(instr);
 
    for (int c = 0; c < instr->def.num_components; c++) {
       uint32_t *dst = nir_exec_def_storage(state, &instr->def, c);
-      const uint32_t val = ((const uint32_t *)quad->coef[base].a0)[c];
+      const uint32_t val = ((const uint32_t *)quad->coef[base].a0)[comp + c];
       nir_exec_foreach_wave(w)
          dst[w] = val;
    }
