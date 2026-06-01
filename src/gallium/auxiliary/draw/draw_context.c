@@ -821,6 +821,35 @@ draw_buffer(struct draw_context *draw,
 }
 
 
+/**
+ * Provide the driver's nir_exec resource callbacks (textures / images /
+ * shader buffers) and opaque driver context for VS/GS run through the
+ * nir_exec backend.  The data-plane callbacks (vertex I/O, constants, GS
+ * emit) are draw's own and overlaid on top at shader-create time.  This
+ * state only needs to be set once per context.
+ */
+void
+draw_set_nir_exec_callbacks(struct draw_context *draw,
+                            mesa_shader_stage shader,
+                            const struct nir_exec_callbacks *cb,
+                            void *private_data)
+{
+   switch (shader) {
+   case MESA_SHADER_VERTEX:
+      draw->vs.nir.cb = cb;
+      draw->vs.nir.private_data = private_data;
+      break;
+   case MESA_SHADER_GEOMETRY:
+      draw->gs.nir.cb = cb;
+      draw->gs.nir.private_data = private_data;
+      break;
+   default:
+      assert(0);
+      break;
+   }
+}
+
+
 void
 draw_set_render(struct draw_context *draw,
                 struct vbuf_render *render)

@@ -79,6 +79,13 @@ draw_create_vertex_shader(struct draw_context *draw,
    }
 #endif
 
+   /* softpipe under SP_DBG_NIR_VS hands us NIR (not TGSI); run it through the
+    * nir_exec interpreter backend instead of nir_to_tgsi + tgsi_exec.  LLVM
+    * draw users are unaffected (they take the branch above). */
+   if (!vs && state.type == PIPE_SHADER_IR_NIR && !draw->llvm) {
+      vs = draw_create_vs_nir_exec(draw, &state);
+   }
+
    if (!vs) {
       vs = draw_create_vs_exec(draw, &state);
    }

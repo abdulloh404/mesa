@@ -301,6 +301,15 @@ struct draw_context
          struct tgsi_buffer *buffer;
       } tgsi;
 
+      /* Driver-supplied nir_exec resource callbacks (textures / images /
+       * shader buffers) and opaque driver context for the NIR backend, set
+       * via draw_set_nir_exec_callbacks.  The data-plane callbacks (vertex
+       * I/O, constants) stay draw's own and are overlaid at create time. */
+      struct {
+         const struct nir_exec_callbacks *cb;
+         void *private_data;
+      } nir;
+
       struct translate *fetch;
       struct translate_cache *fetch_cache;
       struct translate *emit;
@@ -322,6 +331,12 @@ struct draw_context
          struct tgsi_image *image;
          struct tgsi_buffer *buffer;
       } tgsi;
+
+      /* nir_exec resource callbacks for the NIR backend (see vs.nir). */
+      struct {
+         const struct nir_exec_callbacks *cb;
+         void *private_data;
+      } nir;
    } gs;
 
    /* Tessellation state */

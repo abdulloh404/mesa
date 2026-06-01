@@ -55,6 +55,7 @@ struct draw_fragment_shader;
 struct tgsi_sampler;
 struct tgsi_image;
 struct tgsi_buffer;
+struct nir_exec_callbacks;
 struct lp_cached_code;
 
 
@@ -204,6 +205,12 @@ void
 draw_buffer(struct draw_context *draw,
            mesa_shader_stage shader_type,
            struct tgsi_buffer *buffer);
+
+void
+draw_set_nir_exec_callbacks(struct draw_context *draw,
+                            mesa_shader_stage shader_type,
+                            const struct nir_exec_callbacks *cb,
+                            void *private_data);
 
 void
 draw_set_sampler_views(struct draw_context *draw,

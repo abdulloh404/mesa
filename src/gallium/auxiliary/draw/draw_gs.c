@@ -734,8 +734,11 @@ draw_geometry_shader_prepare(struct draw_geometry_shader *shader,
                              struct draw_context *draw)
 {
    bool use_llvm = draw->llvm != NULL;
-   if (!use_llvm &&
-       shader && shader->machine->Tokens != shader->state.tokens) {
+   /* The nir_exec GS backend has no tgsi_exec machine (machine == NULL); its
+    * callbacks are bound in its own table at create time, so skip the TGSI
+    * machine bind for it. */
+   if (!use_llvm && shader && shader->machine &&
+       shader->machine->Tokens != shader->state.tokens) {
       tgsi_exec_machine_bind_shader(shader->machine,
                                     shader->state.tokens,
                                     draw->gs.tgsi.sampler,
@@ -808,7 +811,11 @@ draw_create_geometry_shader(struct draw_context *draw,
       list_inithead(&llvm_gs->variants.list);
    } else
 #endif
-   {
+   if (state->type == PIPE_SHADER_IR_NIR) {
+      /* nir_exec GS backend: allocate the wrapper whose first member is
+       * struct draw_geometry_shader so the generic draw_gs code still works. */
+      gs = draw_gs_nir_exec_alloc();
+   } else {
       gs = CALLOC_STRUCT(draw_geometry_shader);
    }
 
@@ -834,7 +841,11 @@ draw_create_geometry_shader(struct draw_context *draw,
    } else {
       nir_tgsi_scan_shader(state->ir.nir, &gs->info, true);
       nir_shader *nir = state->ir.nir;
-      gs->num_vertex_streams = util_last_bit(nir->info.gs.active_stream_mask);
+      /* A GS that emits to no transform-feedback stream has active_stream_mask
+       * == 0; it still writes stream 0, so clamp to at least one stream (the
+       * TGSI path above also defaults to 1).  Otherwise the nir_exec backend
+       * allocates zero per-stream primitive arrays and overruns on emit. */
+      gs->num_vertex_streams = MAX2(util_last_bit(nir->info.gs.active_stream_mask), 1);
    }
 
    /* setup the defaults */
@@ -926,7 +937,16 @@ draw_create_geometry_shader(struct draw_context *draw,
             gs->info.file_max[TGSI_FILE_IMAGE]+1);
    } else
 #endif
-   {
+   if (state->type == PIPE_SHADER_IR_NIR) {
+      /* nir_exec backend: wires fetch_inputs/fetch_outputs/prepare/run and
+       * builds the nir_exec object.  The shared tgsi_exec machine is unused. */
+      gs->machine = NULL;
+      if (!draw_gs_nir_exec_create(draw, gs, state)) {
+         draw_gs_nir_exec_delete(gs);
+         FREE(gs);
+         return NULL;
+      }
+   } else {
       gs->fetch_outputs = tgsi_fetch_gs_outputs;
       gs->fetch_inputs = tgsi_fetch_gs_input;
       gs->prepare = tgsi_gs_prepare;
@@ -994,8 +1014,19 @@ draw_delete_geometry_shader(struct draw_context *draw,
    for (unsigned i = 0; i < TGSI_MAX_VERTEX_STREAMS; i++)
       FREE(dgs->stream[i].primitive_lengths);
 
-   if (dgs->state.type == PIPE_SHADER_IR_NIR && dgs->state.ir.nir)
+   /* A NIR state on a non-LLVM draw is the nir_exec backend (the gated TGSI
+    * path converts GS to tokens, so its state.type would be TGSI).  It owns its
+    * own cloned NIR + staging buffers; free those and leave dgs->state.ir.nir
+    * (owned by softpipe) untouched. */
+   bool is_nir_exec = dgs->state.type == PIPE_SHADER_IR_NIR;
+#if DRAW_LLVM_AVAILABLE
+   is_nir_exec = is_nir_exec && !draw->llvm;
+#endif
+   if (is_nir_exec) {
+      draw_gs_nir_exec_delete(dgs);
+   } else if (dgs->state.type == PIPE_SHADER_IR_NIR && dgs->state.ir.nir) {
       ralloc_free(dgs->state.ir.nir);
+   }
    FREE((void*) dgs->state.tokens);
    FREE(dgs);
 }
