@@ -76,6 +76,9 @@ yaml-toml-shell-py-test:
     - uncollapsed_section_switch shellcheck "shellcheck"
     - .gitlab-ci/run-shellcheck.sh
     - section_end shellcheck
+    - uncollapsed_section_switch cratecdn "crate CDN URL check"
+    - .gitlab-ci/check-crate-cdn-url.sh
+    - section_end cratecdn
     - .gitlab-ci/run-pytest.sh
   rules:
     - !reference [.never-post-merge-rules, rules]
@@ -90,6 +93,7 @@ yaml-toml-shell-py-test:
         - src/**/ci/*.toml
         - .gitlab-ci/lava/tests/**/*
         - bin/ci/**/*
+        - '**/*.wrap'
       when: on_success
     # direct pushes that bypassed the CI
     - if: $CI_PROJECT_NAMESPACE == "mesa" && $CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_REF_NAME == $CI_DEFAULT_BRANCH
