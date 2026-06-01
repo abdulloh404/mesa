@@ -262,13 +262,23 @@ exec_store_output(nir_exec_state *state, nir_intrinsic_instr *instr)
          store_stencil(state, quad, src);
       break;
    case FRAG_RESULT_COLOR:
-      /* gl_FragColor: broadcast to every bound color buffer. */
-      for (unsigned cb = 0; cb < softpipe->framebuffer.nr_cbufs; cb++)
+      /* gl_FragColor: broadcast to every bound color buffer.  Always populate
+       * at least color[0] -- with no color buffer bound (e.g. a depth-only
+       * FBO) the fixed-function alpha test still reads the fragment alpha from
+       * output.color[0], so the broadcast must not be skipped entirely. */
+      store_color(state, quad, src, 0);
+      for (unsigned cb = 1; cb < softpipe->framebuffer.nr_cbufs; cb++)
          store_color(state, quad, src, cb);
       break;
    default:
-      /* FRAG_RESULT_DATA0 + n targets color buffer n. */
-      store_color(state, quad, src, sem.location - FRAG_RESULT_DATA0 + offset);
+      /* FRAG_RESULT_DATA0 + n targets color buffer n.  dual_source_blend_index
+       * is 1 only for the second output of dual-source blending (same
+       * location), which softpipe reads as src1 from output.color[slot+1]
+       * (sp_quad_blend.c); it is 0 for every other output, so this is a no-op
+       * outside dual-source blending. */
+      store_color(state, quad, src,
+                  sem.location - FRAG_RESULT_DATA0 + offset +
+                     sem.dual_source_blend_index);
       break;
    }
 }
