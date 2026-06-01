@@ -31,6 +31,111 @@
 #include "sp_surface.h"
 #include "sp_query.h"
 #include "sp_tile_cache.h"
+#include "util/u_math.h"
+#include "util/u_memory.h"
+#include "util/u_tile.h"
+
+static bool
+sp_blit_is_simple_color_nearest(const struct pipe_blit_info *info)
+{
+   return info->src.resource->nr_samples <= 1 &&
+          info->dst.resource->nr_samples <= 1 &&
+          info->filter == PIPE_TEX_FILTER_NEAREST &&
+          info->mask == PIPE_MASK_RGBA &&
+          !info->sample0_only &&
+          !info->dst_sample &&
+          !info->scissor_enable &&
+          !info->swizzle_enable &&
+          !info->window_rectangle_include &&
+          info->num_window_rectangles == 0 &&
+          !info->alpha_blend &&
+          !util_format_is_depth_or_stencil(info->src.format) &&
+          !util_format_is_depth_or_stencil(info->dst.format) &&
+          !util_format_is_compressed(info->src.format) &&
+          !util_format_is_compressed(info->dst.format) &&
+          info->src.box.width > 0 &&
+          info->src.box.height > 0 &&
+          info->src.box.depth > 0 &&
+          info->src.box.width == info->dst.box.width &&
+          info->src.box.height == info->dst.box.height &&
+          info->src.box.depth == info->dst.box.depth;
+}
+
+static bool
+sp_cpu_blit_color(struct pipe_context *pipe,
+                  const struct pipe_blit_info *info)
+{
+   struct pipe_transfer *src_trans = NULL;
+   struct pipe_transfer *dst_trans = NULL;
+   void *src_map = NULL;
+   void *dst_map = NULL;
+   float *rgba;
+   bool ok = false;
+   const unsigned width = info->src.box.width;
+   const unsigned height = info->src.box.height;
+
+   rgba = MALLOC(TILE_SIZE * TILE_SIZE * 4 * sizeof(float));
+   if (!rgba)
+      return false;
+
+   for (int z = 0; z < info->src.box.depth; z++) {
+      const unsigned src_layer = info->src.box.z + z;
+      const unsigned dst_layer = info->dst.box.z + z;
+      const unsigned src_w = u_minify(info->src.resource->width0,
+                                      info->src.level);
+      const unsigned src_h = u_minify(info->src.resource->height0,
+                                      info->src.level);
+      const unsigned dst_w = u_minify(info->dst.resource->width0,
+                                      info->dst.level);
+      const unsigned dst_h = u_minify(info->dst.resource->height0,
+                                      info->dst.level);
+
+      src_map = pipe_texture_map(pipe, info->src.resource, info->src.level,
+                                 src_layer, PIPE_MAP_READ, 0, 0,
+                                 src_w, src_h, &src_trans);
+      if (!src_map)
+         goto out;
+
+      dst_map = pipe_texture_map(pipe, info->dst.resource, info->dst.level,
+                                 dst_layer, PIPE_MAP_WRITE, 0, 0,
+                                 dst_w, dst_h, &dst_trans);
+      if (!dst_map)
+         goto out;
+
+      for (unsigned y = 0; y < height; y += TILE_SIZE) {
+         const unsigned h = MIN2(TILE_SIZE, height - y);
+         for (unsigned x = 0; x < width; x += TILE_SIZE) {
+            const unsigned w = MIN2(TILE_SIZE, width - x);
+
+            pipe_get_tile_rgba(src_trans, src_map,
+                               info->src.box.x + x,
+                               info->src.box.y + y,
+                               w, h, info->src.format, rgba);
+            pipe_put_tile_rgba(dst_trans, dst_map,
+                               info->dst.box.x + x,
+                               info->dst.box.y + y,
+                               w, h, info->dst.format, rgba);
+         }
+      }
+
+      pipe_texture_unmap(pipe, dst_trans);
+      dst_trans = NULL;
+      dst_map = NULL;
+      pipe_texture_unmap(pipe, src_trans);
+      src_trans = NULL;
+      src_map = NULL;
+   }
+
+   ok = true;
+
+out:
+   if (dst_trans)
+      pipe_texture_unmap(pipe, dst_trans);
+   if (src_trans)
+      pipe_texture_unmap(pipe, src_trans);
+   FREE(rgba);
+   return ok;
+}
 
 static void sp_blit(struct pipe_context *pipe,
                     const struct pipe_blit_info *info)
@@ -38,6 +143,21 @@ static void sp_blit(struct pipe_context *pipe,
    struct softpipe_context *sp = softpipe_context(pipe);
 
    if (info->render_condition_enable && !softpipe_check_render_cond(sp))
+      return;
+
+   if (sp_blit_is_simple_color_nearest(info) &&
+       info->src.format == info->dst.format &&
+       info->src.resource->format != info->dst.resource->format) {
+      util_resource_copy_region(pipe, info->dst.resource, info->dst.level,
+                                info->dst.box.x, info->dst.box.y,
+                                info->dst.box.z, info->src.resource,
+                                info->src.level, &info->src.box);
+      return;
+   }
+
+   if (sp_blit_is_simple_color_nearest(info) &&
+       info->src.resource->format != info->dst.resource->format &&
+       sp_cpu_blit_color(pipe, info))
       return;
 
    if (info->src.resource->nr_samples > 1 &&

@@ -28,6 +28,7 @@
 
 #include "sp_context.h"
 #include "sp_state.h"
+#include "nir.h"
 #include "pipe/p_shader_tokens.h"
 
 
@@ -42,14 +43,15 @@ insert_stage_at_head(struct softpipe_context *sp, struct quad_stage *quad)
 void
 sp_build_quad_pipeline(struct softpipe_context *sp)
 {
+   const struct shader_info *fsi = &sp->fs->nir->info;
    bool early_depth_test =
       (sp->depth_stencil->depth_enabled &&
       sp->framebuffer.zsbuf.texture &&
       !sp->depth_stencil->alpha_enabled &&
-      !sp->fs_variant->info.uses_kill &&
-      !sp->fs_variant->info.writes_z &&
-       !sp->fs_variant->info.writes_stencil) ||
-      sp->fs_variant->info.properties[TGSI_PROPERTY_FS_EARLY_DEPTH_STENCIL];
+      !fsi->fs.uses_discard &&
+      !(fsi->outputs_written & BITFIELD64_BIT(FRAG_RESULT_DEPTH)) &&
+      !(fsi->outputs_written & BITFIELD64_BIT(FRAG_RESULT_STENCIL))) ||
+      fsi->fs.early_fragment_tests;
 
    sp->quad.first = sp->quad.blend;
 

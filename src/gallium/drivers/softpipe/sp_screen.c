@@ -55,6 +55,10 @@ static const struct debug_named_value sp_debug_options[] = {
    {"cs",        SP_DBG_CS,         "dump compute shader assembly to stderr"},
    {"no_rast",   SP_DBG_NO_RAST,    "no-ops rasterization, for profiling purposes"},
    {"use_llvm",  SP_DBG_USE_LLVM,   "Use LLVM if available for shaders"},
+   {"nir_fs",    SP_DBG_NIR_FS,     "run fragment shaders through the nir_exec interpreter"},
+   {"nir_vs",    SP_DBG_NIR_VS,     "run vertex shaders through the nir_exec interpreter (draw)"},
+   {"nir_cs",    SP_DBG_NIR_CS,     "run compute shaders through the nir_exec interpreter"},
+   {"nir_gs",    SP_DBG_NIR_GS,     "run geometry shaders through the nir_exec interpreter (draw)"},
    DEBUG_NAMED_VALUE_END
 };
 

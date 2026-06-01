@@ -23,8 +23,8 @@
 
 #include "sp_context.h"
 #include "sp_state.h"
-#include "sp_image.h"
-#include "sp_buffer.h"
+#include "sp_nir_image.h"
+#include "sp_nir_buffer.h"
 
 static void softpipe_set_shader_images(struct pipe_context *pipe,
                                        mesa_shader_stage shader,
@@ -43,20 +43,20 @@ static void softpipe_set_shader_images(struct pipe_context *pipe,
       int idx = start + i;
 
       if (images) {
-         pipe_resource_reference(&softpipe->tgsi.image[shader]->sp_iview[idx].resource, images[i].resource);
-         softpipe->tgsi.image[shader]->sp_iview[idx] = images[i];
+         pipe_resource_reference(&softpipe->images[shader][idx].resource, images[i].resource);
+         softpipe->images[shader][idx] = images[i];
       }
       else {
-         pipe_resource_reference(&softpipe->tgsi.image[shader]->sp_iview[idx].resource, NULL);
-         memset(&softpipe->tgsi.image[shader]->sp_iview[idx], 0, sizeof(struct pipe_image_view));
+         pipe_resource_reference(&softpipe->images[shader][idx].resource, NULL);
+         memset(&softpipe->images[shader][idx], 0, sizeof(struct pipe_image_view));
       }
    }
 
    for (i = 0; i < unbind_num_trailing_slots; i++) {
       int idx = start + num + i;
 
-      pipe_resource_reference(&softpipe->tgsi.image[shader]->sp_iview[idx].resource, NULL);
-      memset(&softpipe->tgsi.image[shader]->sp_iview[idx], 0, sizeof(struct pipe_image_view));
+      pipe_resource_reference(&softpipe->images[shader][idx].resource, NULL);
+      memset(&softpipe->images[shader][idx], 0, sizeof(struct pipe_image_view));
    }
 }
 
@@ -70,19 +70,20 @@ static void softpipe_set_shader_buffers(struct pipe_context *pipe,
    struct softpipe_context *softpipe = softpipe_context(pipe);
    unsigned i;
    assert(shader < MESA_SHADER_STAGES);
-   assert(start + num <= ARRAY_SIZE(softpipe->buffers[shader]));
+   assert(start + num <= ARRAY_SIZE(softpipe->buffers[shader].sp_bview));
 
-   /* set the new images */
+   /* set the new shader buffers */
    for (i = 0; i < num; i++) {
       int idx = start + i;
+      struct pipe_shader_buffer *bview = &softpipe->buffers[shader].sp_bview[idx];
 
       if (buffers) {
-         pipe_resource_reference(&softpipe->tgsi.buffer[shader]->sp_bview[idx].buffer, buffers[i].buffer);
-         softpipe->tgsi.buffer[shader]->sp_bview[idx] = buffers[i];
+         pipe_resource_reference(&bview->buffer, buffers[i].buffer);
+         *bview = buffers[i];
       }
       else {
-         pipe_resource_reference(&softpipe->tgsi.buffer[shader]->sp_bview[idx].buffer, NULL);
-         memset(&softpipe->tgsi.buffer[shader]->sp_bview[idx], 0, sizeof(struct pipe_shader_buffer));
+         pipe_resource_reference(&bview->buffer, NULL);
+         memset(bview, 0, sizeof(struct pipe_shader_buffer));
       }
    }
 }

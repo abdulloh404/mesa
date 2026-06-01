@@ -63,16 +63,14 @@ static inline bool
 shade_quad(struct quad_stage *qs, struct quad_header *quad)
 {
    struct softpipe_context *softpipe = qs->softpipe;
-   struct tgsi_exec_machine *machine = softpipe->fs_machine;
 
    if (softpipe->active_statistics_queries) {
       softpipe->pipeline_statistics.ps_invocations +=
-         util_bitcount(quad->inout.mask);         
+         util_bitcount(quad->inout.mask);
    }
 
    /* run shader */
-   machine->flatshade_color = softpipe->rasterizer->flatshade ? true : false;
-   return softpipe->fs_variant->run( softpipe->fs_variant, machine, quad, softpipe->early_depth );
+   return softpipe->fs_variant->run(softpipe->fs_variant, quad);
 }
 
 
@@ -105,14 +103,7 @@ shade_quads(struct quad_stage *qs,
             struct quad_header *quads[],
             unsigned nr)
 {
-   struct softpipe_context *softpipe = qs->softpipe;
-   struct tgsi_exec_machine *machine = softpipe->fs_machine;
    unsigned i, nr_quads = 0;
-
-   tgsi_exec_set_constant_buffers(machine, PIPE_MAX_CONSTANT_BUFFERS,
-                                  softpipe->mapped_constants[MESA_SHADER_FRAGMENT]);
-
-   machine->InterpCoefs = quads[0]->coef;
 
    for (i = 0; i < nr; i++) {
       /* Only omit this quad from the output list if all the fragments

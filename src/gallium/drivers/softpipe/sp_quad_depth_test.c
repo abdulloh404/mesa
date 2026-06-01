@@ -40,6 +40,7 @@
 #include "sp_quad_pipe.h"
 #include "sp_tile_cache.h"
 #include "sp_state.h"           /* for sp_fragment_shader */
+#include "nir.h"                /* fs->nir->info (NIR-native shader flags) */
 
 
 struct depth_data {
@@ -847,9 +848,12 @@ depth_test_quads_fallback(struct quad_stage *qs,
                           unsigned nr)
 {
    unsigned i, pass = 0;
-   const struct tgsi_shader_info *fsInfo = &qs->softpipe->fs_variant->info;
-   bool interp_depth = !fsInfo->writes_z || qs->softpipe->early_depth;
-   bool shader_stencil_ref = fsInfo->writes_stencil;
+   const struct shader_info *fsInfo = &qs->softpipe->fs->nir->info;
+   bool interp_depth =
+      !(fsInfo->outputs_written & BITFIELD64_BIT(FRAG_RESULT_DEPTH)) ||
+      qs->softpipe->early_depth;
+   bool shader_stencil_ref =
+      !!(fsInfo->outputs_written & BITFIELD64_BIT(FRAG_RESULT_STENCIL));
    bool have_zs = !!qs->softpipe->framebuffer.zsbuf.texture;
    struct depth_data data;
    unsigned vp_idx = quads[0]->input.viewport_index;
@@ -984,9 +988,11 @@ choose_depth_test(struct quad_stage *qs,
                   struct quad_header *quads[],
                   unsigned nr)
 {
-   const struct tgsi_shader_info *fsInfo = &qs->softpipe->fs_variant->info;
+   const struct shader_info *fsInfo = &qs->softpipe->fs->nir->info;
 
-   bool interp_depth = !fsInfo->writes_z || qs->softpipe->early_depth;
+   bool interp_depth =
+      !(fsInfo->outputs_written & BITFIELD64_BIT(FRAG_RESULT_DEPTH)) ||
+      qs->softpipe->early_depth;
 
    bool alpha = qs->softpipe->depth_stencil->alpha_enabled;
 

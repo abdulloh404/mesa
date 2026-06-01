@@ -35,9 +35,10 @@
 #include "sp_screen.h"
 #include "sp_state.h"
 #include "sp_texture.h"
-#include "sp_tex_sample.h"
+#include "sp_nir_tex_sample.h"
 #include "sp_tex_tile_cache.h"
-
+#include "nir.h"
+#include "tgsi/tgsi_from_mesa.h"
 
 /**
  * Mark the current vertex layout as "invalid".
@@ -64,7 +65,40 @@ softpipe_compute_vertex_info(struct softpipe_context *softpipe)
    struct sp_setup_info *sinfo = &softpipe->setup_info;
 
    if (sinfo->valid == 0) {
-      const struct tgsi_shader_info *fsInfo = &softpipe->fs_variant->info;
+      /* FS input linkage derived straight from the NIR (no stored
+       * tgsi_shader_info): a gl_varying_slot is mapped to a TGSI semantic only
+       * at the draw_find_shader_output boundary below.  Indexed by
+       * driver_location so it lines up with the FS load_input base and the
+       * setup attrib slots. */
+      struct { unsigned name, index, interp; } fs_in[PIPE_MAX_SHADER_OUTPUTS] = {0};
+      unsigned num_inputs = 0;
+      const bool texcoord = softpipe->pipe.screen->caps.tgsi_texcoord;
+      nir_foreach_shader_in_variable(var, softpipe->fs->nir) {
+         const unsigned loc = var->data.location;
+         const unsigned vslot = var->data.driver_location;
+         const unsigned array_len = glsl_count_attribute_slots(var->type, false);
+         unsigned name, idx, interp;
+         /* mirror sp_nir_fs_attach_input / nir_to_tgsi's semantic mapping */
+         if (!texcoord && loc >= VARYING_SLOT_VAR0 && loc < VARYING_SLOT_PATCH0) {
+            name = TGSI_SEMANTIC_GENERIC;
+            idx = loc - VARYING_SLOT_VAR0;
+         } else {
+            tgsi_get_gl_varying_semantic(loc, true, &name, &idx);
+         }
+         interp = tgsi_get_interp_mode(var->data.interpolation,
+                                       loc == VARYING_SLOT_COL0 ||
+                                       loc == VARYING_SLOT_COL1);
+         if (loc == VARYING_SLOT_POS)
+            interp = TGSI_INTERPOLATE_LINEAR;
+         for (unsigned a = 0; a < array_len; a++) {
+            const unsigned s = vslot + a;
+            assert(s < ARRAY_SIZE(fs_in));
+            fs_in[s].name = name;
+            fs_in[s].index = idx + a;
+            fs_in[s].interp = interp;
+            num_inputs = MAX2(num_inputs, s + 1);
+         }
+      }
       struct vertex_info *vinfo = &softpipe->vertex_info;
       uint i;
       int vs_index;
@@ -89,6 +123,7 @@ softpipe_compute_vertex_info(struct softpipe_context *softpipe)
       softpipe->psize_slot = -1;
 
       vinfo->num_attribs = 0;
+      sinfo->num_inputs = num_inputs;
 
       /*
        * Put position always first (setup needs it there).
@@ -102,10 +137,10 @@ softpipe_compute_vertex_info(struct softpipe_context *softpipe)
        * Match FS inputs against VS outputs, emitting the necessary
        * attributes.
        */
-      for (i = 0; i < fsInfo->num_inputs; i++) {
+      for (i = 0; i < num_inputs; i++) {
          enum sp_interp_mode interp = SP_INTERP_LINEAR;
 
-         switch (fsInfo->input_interpolate[i]) {
+         switch (fs_in[i].interp) {
          case TGSI_INTERPOLATE_CONSTANT:
             interp = SP_INTERP_CONSTANT;
             break;
@@ -116,19 +151,19 @@ softpipe_compute_vertex_info(struct softpipe_context *softpipe)
             interp = SP_INTERP_PERSPECTIVE;
             break;
          case TGSI_INTERPOLATE_COLOR:
-            assert(fsInfo->input_semantic_name[i] == TGSI_SEMANTIC_COLOR);
+            assert(fs_in[i].name == TGSI_SEMANTIC_COLOR);
             break;
          default:
             assert(0);
          }
 
-         switch (fsInfo->input_semantic_name[i]) {
+         switch (fs_in[i].name) {
          case TGSI_SEMANTIC_POSITION:
             interp = SP_INTERP_POS;
             break;
 
          case TGSI_SEMANTIC_COLOR:
-            if (fsInfo->input_interpolate[i] == TGSI_INTERPOLATE_COLOR) {
+            if (fs_in[i].interp == TGSI_INTERPOLATE_COLOR) {
                if (softpipe->rasterizer->flatshade)
                   interp = SP_INTERP_CONSTANT;
                else
@@ -141,10 +176,10 @@ softpipe_compute_vertex_info(struct softpipe_context *softpipe)
           * Search for each input in current vs output:
           */
          vs_index = draw_find_shader_output(softpipe->draw,
-                                            fsInfo->input_semantic_name[i],
-                                            fsInfo->input_semantic_index[i]);
+                                            fs_in[i].name,
+                                            fs_in[i].index);
 
-         if (fsInfo->input_semantic_name[i] == TGSI_SEMANTIC_COLOR &&
+         if (fs_in[i].name == TGSI_SEMANTIC_COLOR &&
              vs_index == -1) {
             /*
              * try and find a bcolor.
@@ -153,23 +188,25 @@ softpipe_compute_vertex_info(struct softpipe_context *softpipe)
              */
             vs_index = draw_find_shader_output(softpipe->draw,
                                                TGSI_SEMANTIC_BCOLOR,
-                                               fsInfo->input_semantic_index[i]);
+                                               fs_in[i].index);
          }
 
          sinfo->attrib[i].interp = interp;
          /* extremely pointless index map */
          sinfo->attrib[i].src_index = i + 1;
+         sinfo->attrib[i].face =
+            (fs_in[i].name == TGSI_SEMANTIC_FACE);
          /*
           * For vp index and layer, if the fs requires them but the vs doesn't
           * provide them, draw (vbuf) will give us the required 0 (slot -1).
           * (This means in this case we'll also use those slots in setup, which
           * isn't necessary but they'll contain the correct (0) value.)
           */
-         if (fsInfo->input_semantic_name[i] ==
+         if (fs_in[i].name ==
                     TGSI_SEMANTIC_VIEWPORT_INDEX) {
             softpipe->viewport_index_slot = (int)vinfo->num_attribs;
             draw_emit_vertex_attr(vinfo, EMIT_4F, vs_index);
-         } else if (fsInfo->input_semantic_name[i] == TGSI_SEMANTIC_LAYER) {
+         } else if (fs_in[i].name == TGSI_SEMANTIC_LAYER) {
             softpipe->layer_slot = (int)vinfo->num_attribs;
             draw_emit_vertex_attr(vinfo, EMIT_4F, vs_index);
             /*
@@ -279,37 +316,14 @@ compute_cliprect(struct softpipe_context *sp)
 }
 
 
-static void
-set_shader_sampler(struct softpipe_context *softpipe,
-                   mesa_shader_stage shader,
-                   int max_sampler)
-{
-   int i;
-   for (i = 0; i <= max_sampler; i++) {
-      softpipe->tgsi.sampler[shader]->sp_sampler[i] =
-         (struct sp_sampler *)(softpipe->samplers[shader][i]);
-   }
-}
-
-void
-softpipe_update_compute_samplers(struct softpipe_context *softpipe)
-{
-   set_shader_sampler(softpipe, MESA_SHADER_COMPUTE, softpipe->cs->max_sampler);
-}
-
+/* Refresh the bound textures' tile caches if the backing resource changed
+ * since last use.  The per-stage sampler/view bindings themselves are looked
+ * up directly from softpipe->samplers[]/sampler_views[] at dispatch time
+ * (sp_nir_get_view), so there is no per-stage shadow table to update here. */
 static void
 update_tgsi_samplers( struct softpipe_context *softpipe )
 {
    unsigned i, sh;
-
-   set_shader_sampler(softpipe, MESA_SHADER_VERTEX,
-                      softpipe->vs->max_sampler);
-   set_shader_sampler(softpipe, MESA_SHADER_FRAGMENT,
-                      softpipe->fs_variant->info.file_max[TGSI_FILE_SAMPLER]);
-   if (softpipe->gs) {
-      set_shader_sampler(softpipe, MESA_SHADER_GEOMETRY,
-                         softpipe->gs->max_sampler);
-   }
 
    /* XXX is this really necessary here??? */
    for (sh = 0; sh < ARRAY_SIZE(softpipe->tex_cache); sh++) {
@@ -340,14 +354,7 @@ update_fragment_shader(struct softpipe_context *softpipe, unsigned prim)
    if (softpipe->fs) {
       softpipe->fs_variant = softpipe_find_fs_variant(softpipe,
                                                       softpipe->fs, &key);
-
-      /* prepare the TGSI interpreter for FS execution */
-      softpipe->fs_variant->prepare(softpipe->fs_variant, 
-                                    softpipe->fs_machine,
-                                    (struct tgsi_sampler *) softpipe->
-                                    tgsi.sampler[MESA_SHADER_FRAGMENT],
-                                    (struct tgsi_image *)softpipe->tgsi.image[MESA_SHADER_FRAGMENT],
-                                    (struct tgsi_buffer *)softpipe->tgsi.buffer[MESA_SHADER_FRAGMENT]);
+      softpipe->fs_variant->prepare(softpipe->fs_variant);
    }
    else {
       softpipe->fs_variant = NULL;

@@ -76,6 +76,7 @@ softpipe_draw_vbo(struct pipe_context *pipe,
    struct softpipe_context *sp = softpipe_context(pipe);
    struct draw_context *draw = sp->draw;
    const void *mapped_indices = NULL;
+   bool any_user_buffer = false;
    unsigned i;
 
    if (!softpipe_check_render_cond(sp))
@@ -97,6 +98,8 @@ softpipe_draw_vbo(struct pipe_context *pipe,
       const void *buf = sp->vertex_buffer[i].is_user_buffer ?
                            sp->vertex_buffer[i].buffer.user : NULL;
       size_t size = ~0;
+      if (sp->vertex_buffer[i].is_user_buffer)
+         any_user_buffer = true;
       if (!buf) {
          if (!sp->vertex_buffer[i].buffer.resource) {
             continue;
@@ -130,9 +133,9 @@ softpipe_draw_vbo(struct pipe_context *pipe,
                                          sp->sampler_views[MESA_SHADER_GEOMETRY]);
    }
 
-   if (sp->gs && !sp->gs->shader.tokens) {
-      /* we have an empty geometry shader with stream output, so
-         attach the stream output info to the current vertex shader */
+   if (sp->gs && !sp->gs->shader.ir.nir) {
+      /* an empty (stream-output-only) geometry shader retains no NIR, so
+         attach its stream output info to the current vertex shader */
       if (sp->vs) {
          draw_vs_attach_so(sp->vs->draw_data, &sp->gs->shader.stream_output);
       }
@@ -143,7 +146,7 @@ softpipe_draw_vbo(struct pipe_context *pipe,
    /* draw! */
    draw_vbo(draw, info, drawid_offset, indirect, draws, num_draws, 0);
 
-   /* unmap vertex/index buffers - will cause draw module to flush */
+   /* unmap vertex/index buffers (draw module retains no reference after this) */
    for (i = 0; i < sp->num_vertex_buffers; i++) {
       draw_set_mapped_vertex_buffer(draw, i, NULL, 0);
    }
@@ -157,11 +160,14 @@ softpipe_draw_vbo(struct pipe_context *pipe,
    }
 
    /*
-    * TODO: Flush only when a user vertex/index buffer is present
-    * (or even better, modify draw module to do this
-    * internally when this condition is seen?)
+    * User buffers (CPU pointers) may be modified or freed by the application
+    * right after the draw returns, so force the backend to flush only in that
+    * case. Draws using only resource buffers are flushed at pipe-flush or
+    * state-change time, so we leave them buffered to let consecutive draws
+    * batch in the draw module's vbuf backend.
     */
-   draw_flush(draw);
+   if (any_user_buffer || (info->index_size && info->has_user_indices))
+      draw_flush(draw);
 
    /* Note: leave drawing surfaces mapped */
    sp->dirty_render_cache = true;

@@ -38,7 +38,7 @@
 #include "sp_context.h"
 #include "sp_state.h"
 #include "sp_texture.h"
-#include "sp_tex_sample.h"
+#include "sp_nir_tex_sample.h"
 #include "sp_tex_tile_cache.h"
 #include "sp_screen.h"
 #include "frontend/sw_winsys.h"
@@ -111,30 +111,17 @@ softpipe_set_sampler_views(struct pipe_context *pipe,
 
    draw_flush(softpipe->draw);
 
-   /* set the new sampler views */
+   /* Set the new sampler views.  The stage-specific bits (compute_lambda /
+    * compute_lambda_from_grad / tile cache) are derived per dispatch in
+    * sp_nir_get_view from softpipe->sampler_views[]/tex_cache[], so there is
+    * no per-stage shadow copy to maintain here. */
    for (i = 0; i < num; i++) {
-      struct sp_sampler_view *sp_sviewsrc;
-      struct sp_sampler_view *sp_sviewdst =
-         &softpipe->tgsi.sampler[shader]->sp_sview[start + i];
-      struct pipe_sampler_view **pview = &softpipe->sampler_views[shader][start + i];
+      struct pipe_sampler_view **pview =
+         &softpipe->sampler_views[shader][start + i];
 
       pipe_sampler_view_reference(pview, views[i]);
       sp_tex_tile_cache_set_sampler_view(softpipe->tex_cache[shader][start + i],
                                          views[i]);
-      /*
-       * We don't really have variants, however some bits are different per shader,
-       * so just copy?
-       */
-      sp_sviewsrc = (struct sp_sampler_view *)*pview;
-      if (sp_sviewsrc) {
-         memcpy(sp_sviewdst, sp_sviewsrc, sizeof(*sp_sviewsrc));
-         sp_sviewdst->compute_lambda = softpipe_get_lambda_func(&sp_sviewdst->base, shader);
-         sp_sviewdst->compute_lambda_from_grad = softpipe_get_lambda_from_grad_func(&sp_sviewdst->base, shader);
-         sp_sviewdst->cache = softpipe->tex_cache[shader][start + i];
-      }
-      else {
-         memset(sp_sviewdst, 0,  sizeof(*sp_sviewsrc));
-      }
    }
    for (; i < num + unbind_num_trailing_slots; i++) {
       struct pipe_sampler_view **pview = &softpipe->sampler_views[shader][start + i];

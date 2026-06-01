@@ -41,6 +41,11 @@
 
 #include "tgsi/tgsi_exec.h"
 
+#include "nir_exec.h"
+
+#include "sp_nir_buffer.h"
+#include "sp_nir_image.h"
+
 struct softpipe_vbuf_render;
 struct draw_context;
 struct draw_stage;
@@ -77,8 +82,10 @@ struct softpipe_context {
    struct pipe_scissor_state scissors[PIPE_MAX_VIEWPORTS];
    struct pipe_sampler_view *sampler_views[MESA_SHADER_STAGES][PIPE_MAX_SHADER_SAMPLER_VIEWS];
 
+   /* softpipe-owned image views; the TGSI adapter and nir_exec both read these. */
    struct pipe_image_view images[MESA_SHADER_STAGES][PIPE_MAX_SHADER_IMAGES];
-   struct pipe_shader_buffer buffers[MESA_SHADER_STAGES][PIPE_MAX_SHADER_BUFFERS];
+   /* softpipe-owned SSBO views; the TGSI adapter and nir_exec both read these. */
+   struct sp_buffer buffers[MESA_SHADER_STAGES];
    struct pipe_viewport_state viewports[PIPE_MAX_VIEWPORTS];
    struct pipe_vertex_buffer vertex_buffer[PIPE_MAX_ATTRIBS];
    struct pipe_resource *mapped_vs_tex[PIPE_MAX_SHADER_SAMPLER_VIEWS];
@@ -109,7 +116,7 @@ struct softpipe_context {
    uint8_t *mapped_vbuffer[PIPE_MAX_ATTRIBS];
 
    /** Mapped constant buffers */
-   struct tgsi_exec_consts_info mapped_constants[MESA_SHADER_STAGES][PIPE_MAX_CONSTANT_BUFFERS];
+   struct sp_consts_info mapped_constants[MESA_SHADER_STAGES][PIPE_MAX_CONSTANT_BUFFERS];
 
    /** Vertex format */
    struct sp_setup_info setup_info;
@@ -153,14 +160,10 @@ struct softpipe_context {
       struct quad_stage *first; /**< points to one of the above stages */
    } quad;
 
-   /** TGSI exec things */
-   struct {
-      struct sp_tgsi_sampler *sampler[MESA_SHADER_STAGES];
-      struct sp_tgsi_image *image[MESA_SHADER_STAGES];
-      struct sp_tgsi_buffer *buffer[MESA_SHADER_STAGES];
-   } tgsi;
+   /** NIR exec backend */
+   struct nir_exec_callbacks nir_cb;
+   struct nir_exec_option nir_exec_option;
 
-   struct tgsi_exec_machine *fs_machine;
    /** whether early depth testing is enabled */
    bool early_depth;
 
