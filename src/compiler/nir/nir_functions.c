@@ -37,14 +37,27 @@ nir_function_can_inline(nir_function *function)
 {
    bool can_inline = true;
    if (!function->should_inline) {
+      for (unsigned i = 0; i < function->num_params; i++) {
+         nir_parameter *param = &function->params[i];
+         if (glsl_type_contains_image(param->type))
+            return true;
+      }
+
       if (function->impl) {
          nir_foreach_block(block, function->impl) {
             nir_foreach_instr(instr, block) {
-               if (instr->type != nir_instr_type_intrinsic)
-                  continue;
-               nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
-               if (intr->intrinsic == nir_intrinsic_barrier)
+               switch (instr->type) {
+               case nir_instr_type_tex:
                   return true;
+               case nir_instr_type_intrinsic: {
+                  nir_intrinsic_instr *intr = nir_instr_as_intrinsic(instr);
+                  if (intr->intrinsic == nir_intrinsic_barrier)
+                     return true;
+                  continue;
+               }
+               default:
+                  continue;
+               }
             }
          }
 
