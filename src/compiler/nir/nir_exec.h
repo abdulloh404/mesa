@@ -254,8 +254,12 @@ nir_exec_resume(nir_exec *exec, nir_exec_state *state);
 static inline uint32_t *
 nir_exec_def_storage(nir_exec_state *state, nir_def *def, uint32_t chan)
 {
-   /* Storage is laid out as def -> channel -> lane. */
-   return &state->storage[state->exec->ssa[def->index]] + chan * NIR_EXEC_WAVESIZE;
+   /* Storage is laid out as def -> channel -> lane.  A 64-bit value occupies
+    * two 32-bit words per lane (interleaved: lane w is words [2w, 2w+1], i.e.
+    * ((uint64_t *)channel_base)[w]), so the per-channel stride scales with the
+    * bit size.  32-bit is the common case and its layout is unchanged. */
+   uint32_t words = def->bit_size == 64 ? 2u : 1u;
+   return &state->storage[state->exec->ssa[def->index]] + chan * NIR_EXEC_WAVESIZE * words;
 }
 
 /* Atomic read-modify-write on one 32-bit cell; returns the pre-op value.

@@ -118,10 +118,15 @@ exec_def_fetch(nir_exec_state *state,
                nir_const_value *val, nir_def *def,
                int chan)
 {
-   assert(def->bit_size == 32);
+   assert(def->bit_size == 32 || def->bit_size == 64);
    uint32_t *ssa = nir_exec_def_storage(state, def, chan);
-   nir_exec_foreach_wave(w) {
-      val[w].u32 = ssa[w];
+   if (def->bit_size == 64) {
+      uint64_t *s = (uint64_t *)ssa;
+      nir_exec_foreach_wave(w)
+         val[w].u64 = s[w];
+   } else {
+      nir_exec_foreach_wave(w)
+         val[w].u32 = ssa[w];
    }
 }
 
@@ -141,12 +146,17 @@ exec_load_const(nir_exec *exec,
                 nir_exec_state *state,
                 nir_load_const_instr *instr)
 {
-   assert(instr->def.bit_size == 32);
+   assert(instr->def.bit_size == 32 || instr->def.bit_size == 64);
    nir_def *def = &instr->def;
    for (int c = 0; c < def->num_components; c++) {
       uint32_t *dst = nir_exec_def_storage(state, def, c);
-      nir_exec_foreach_wave(w) {
-         *(dst + w) = instr->value[c].u32;
+      if (def->bit_size == 64) {
+         uint64_t *d = (uint64_t *)dst;
+         nir_exec_foreach_wave(w)
+            d[w] = instr->value[c].u64;
+      } else {
+         nir_exec_foreach_wave(w)
+            *(dst + w) = instr->value[c].u32;
       }
    }
 }
@@ -161,14 +171,22 @@ exec_scalar_alu(nir_exec *exec,
 {
    nir_def *def = &instr->def;
    nir_const_value src[NIR_ALU_MAX_INPUTS][NIR_MAX_VEC_COMPONENTS][NIR_EXEC_WAVESIZE];
-   assert(def->bit_size == 32);
+   assert(def->bit_size == 32 || def->bit_size == 64);
 
+   /* Each source is fetched at its own bit size (conversion ops mix sizes),
+    * stored into the nir_const_value union; the result is written at the
+    * destination bit size. */
    for (int input = 0; input < nir_op_infos[instr->op].num_inputs; input++) {
       nir_def *src_def = instr->src[input].src.ssa;
       for (int c = 0; c < nir_ssa_alu_instr_src_components(instr, input); c++) {
          uint32_t *ssa = nir_exec_def_storage(state, src_def, instr->src[input].swizzle[c]);
-         for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
-            src[input][c][w].u32 = *(ssa + w);
+         if (src_def->bit_size == 64) {
+            uint64_t *s = (uint64_t *)ssa;
+            for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
+               src[input][c][w].u64 = s[w];
+         } else {
+            for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
+               src[input][c][w].u32 = *(ssa + w);
          }
       }
    }
@@ -185,8 +203,14 @@ exec_scalar_alu(nir_exec *exec,
       nir_eval_const_opcode(instr->op, result, NULL, NIR_EXEC_WAVESIZE, def->bit_size, p_src, 0);
 
       uint32_t *ssa = nir_exec_def_storage(state, def, c);
-      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
-         ssa[w] = result[w].u32;
+      if (def->bit_size == 64) {
+         uint64_t *d = (uint64_t *)ssa;
+         for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
+            d[w] = result[w].u64;
+      } else {
+         for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
+            ssa[w] = result[w].u32;
+      }
    }
 }
 
@@ -227,7 +251,10 @@ exec_vector_alu(nir_exec *exec,
        */
       for (int c = 0; c < def->num_components; c++) {
          uint32_t *ssa = nir_exec_def_storage(state, def, c);
-         ssa[w] = result[c].u32;
+         if (def->bit_size == 64)
+            ((uint64_t *)ssa)[w] = result[c].u64;
+         else
+            ssa[w] = result[c].u32;
       }
    }
 }
@@ -236,11 +263,12 @@ exec_vector_alu(nir_exec *exec,
 static void
 exec_decl_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
 {
-   assert(instr->def.bit_size == 32);
+   assert(instr->def.bit_size == 32 || instr->def.bit_size == 64);
+   const unsigned wpc = instr->def.bit_size == 64 ? 2u : 1u;
 
    const unsigned ncomp = nir_intrinsic_num_components(instr);
    const unsigned nelem = MAX2(nir_intrinsic_num_array_elems(instr), 1);
-   const size_t words = (size_t)ncomp * nelem * NIR_EXEC_WAVESIZE;
+   const size_t words = (size_t)ncomp * nelem * NIR_EXEC_WAVESIZE * wpc;
 
    uint32_t *reg = nir_exec_def_storage(state, &instr->def, 0);
    /* Storage prealloc'd by exec_create_storage, here just clear the register.*/
@@ -250,17 +278,17 @@ exec_decl_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
 static void
 exec_store_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
 {
-   assert(instr->src[0].ssa->bit_size == 32);
-
    nir_def *val = instr->src[0].ssa;
    nir_def *handle = instr->src[1].ssa;
+   assert(val->bit_size == 32 || val->bit_size == 64);
+   unsigned wpc = val->bit_size == 64 ? 2u : 1u;
 
    unsigned write_mask = nir_intrinsic_write_mask(instr);
 
    /* fixed array offset */
    unsigned base = nir_intrinsic_base(instr);
    unsigned ncomp = val->num_components;
-   unsigned per_elem_words = ncomp * NIR_EXEC_WAVESIZE;
+   unsigned per_elem_words = ncomp * NIR_EXEC_WAVESIZE * wpc;
 
    uint32_t *reg = nir_exec_def_storage(state, handle, 0);
    nir_exec_mask_t mask = state->cursor.exec_mask;
@@ -269,9 +297,12 @@ exec_store_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
       if (!(write_mask & (1u << c)))
          continue;
       uint32_t *src = nir_exec_def_storage(state, val, c);
-      uint32_t *dst = reg + base * per_elem_words + c * NIR_EXEC_WAVESIZE;
-      nir_exec_foreach_active(w, mask) {
-         dst[w] = src[w];
+      uint32_t *dst = reg + base * per_elem_words + c * NIR_EXEC_WAVESIZE * wpc;
+      if (wpc == 2) {
+         uint64_t *d = (uint64_t *)dst, *s = (uint64_t *)src;
+         nir_exec_foreach_active(w, mask) { d[w] = s[w]; }
+      } else {
+         nir_exec_foreach_active(w, mask) { dst[w] = src[w]; }
       }
    }
 }
@@ -279,18 +310,19 @@ exec_store_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
 static void
 exec_load_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
 {
-   assert(instr->def.bit_size == 32);
+   assert(instr->def.bit_size == 32 || instr->def.bit_size == 64);
+   unsigned wpc = instr->def.bit_size == 64 ? 2u : 1u;
 
    nir_def *handle = instr->src[0].ssa;
    unsigned base = nir_intrinsic_base(instr);
    unsigned ncomp = instr->def.num_components;
-   unsigned per_elem_words = ncomp * NIR_EXEC_WAVESIZE;
+   unsigned per_elem_words = ncomp * NIR_EXEC_WAVESIZE * wpc;
 
    uint32_t *reg = nir_exec_def_storage(state, handle, 0);
    for (unsigned c = 0; c < ncomp; c++) {
-      uint32_t *src = reg + base * per_elem_words + c * NIR_EXEC_WAVESIZE;
+      uint32_t *src = reg + base * per_elem_words + c * NIR_EXEC_WAVESIZE * wpc;
       uint32_t *dst = nir_exec_def_storage(state, &instr->def, c);
-      memcpy(dst, src, sizeof(uint32_t) * NIR_EXEC_WAVESIZE);
+      memcpy(dst, src, sizeof(uint32_t) * NIR_EXEC_WAVESIZE * wpc);
    }
 }
 
@@ -1160,12 +1192,13 @@ nir_exec_resume(nir_exec *exec, nir_exec_state *state)
 static bool
 storage_count_cb(nir_def *def, void *data)
 {
-   assert(def->bit_size == 32);
+   assert(def->bit_size == 32 || def->bit_size == 64);
 
    struct storage_mapping_state *state = data;
    nir_exec *exec = state->exec;
+   uint32_t words = def->bit_size == 64 ? 2u : 1u;
    exec->ssa[def->index] = state->next;
-   state->next += NIR_EXEC_WAVESIZE * def->num_components;
+   state->next += NIR_EXEC_WAVESIZE * def->num_components * words;
    return true;
 }
 
@@ -1194,11 +1227,14 @@ exec_create_storage(nir_exec *exec)
    }
 
    nir_foreach_reg_decl(decl, exec->impl) {
-      assert(nir_intrinsic_bit_size(decl) == 32 && "nir_exec only supports 32bit reg");
+      unsigned bit_size = nir_intrinsic_bit_size(decl);
+      assert((bit_size == 32 || bit_size == 64) &&
+             "nir_exec only supports 32/64-bit reg");
+      unsigned words = bit_size == 64 ? 2u : 1u;
       unsigned ncomp = nir_intrinsic_num_components(decl);
       unsigned nelem = MAX2(nir_intrinsic_num_array_elems(decl), 1);
       exec->ssa[decl->def.index] = state.next;
-      state.next += NIR_EXEC_WAVESIZE * ncomp * nelem;
+      state.next += NIR_EXEC_WAVESIZE * ncomp * nelem * words;
    }
 
    exec->storage_size = state.next;
@@ -1251,8 +1287,13 @@ nir_exec_create(nir_shader *s,
       .lower_txp = ~0u,
    };
    NIR_PASS(_, s, nir_lower_tex, &tex_options);
+   /* Split 64-bit shader in/out (e.g. dvec varyings) into 32-bit pairs: the
+    * driver's per-float interpolation/coef storage only handles 32-bit slots,
+    * while the interpreter recombines the halves (pack_64_2x32) and runs the
+    * 64-bit math natively. */
    NIR_PASS(_, s, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
-            type_size, nir_lower_io_use_interpolated_input_intrinsics);
+            type_size, nir_lower_io_use_interpolated_input_intrinsics |
+                       nir_lower_io_lower_64bit_to_32);
    NIR_PASS(_, s, nir_lower_alu_to_scalar, NULL, NULL);
    NIR_PASS(_, s, nir_lower_bool_to_int32);
 
