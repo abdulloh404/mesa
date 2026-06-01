@@ -28,7 +28,7 @@ extern "C" {
 
 #define NIR_EXEC_WAVESIZE     4
 #define NIR_EXEC_NUM_CHANNELS 4
-#define NIR_EXEC_MAX_NESTING  16
+#define NIR_EXEC_MAX_NESTING  64
 #define NIR_EXEC_LANE_FULL    0b1111
 
 /* Iterate every lane of the wave. */
