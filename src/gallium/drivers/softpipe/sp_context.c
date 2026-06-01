@@ -128,8 +128,28 @@ softpipe_is_resource_referenced( struct pipe_context *pipe,
    struct softpipe_context *softpipe = softpipe_context( pipe );
    unsigned i, sh;
 
-   if (texture->target == PIPE_BUFFER)
+   if (texture->target == PIPE_BUFFER) {
+      /* Vertex/index/constant buffers are GPU read-only, but a buffer can also
+       * be the *write* target of a pending draw through an SSBO or shader-image
+       * store.  A CPU map (softpipe_flush_resource) must flush that draw first
+       * or it would read stale, pre-draw data -- so report such buffers as
+       * referenced for write while rendering is still outstanding. */
+      if (softpipe->dirty_render_cache) {
+         for (sh = 0; sh < ARRAY_SIZE(softpipe->buffers); sh++) {
+            for (i = 0; i < ARRAY_SIZE(softpipe->buffers[sh].sp_bview); i++) {
+               if (softpipe->buffers[sh].sp_bview[i].buffer == texture)
+                  return SP_REFERENCED_FOR_WRITE;
+            }
+         }
+         for (sh = 0; sh < ARRAY_SIZE(softpipe->images); sh++) {
+            for (i = 0; i < ARRAY_SIZE(softpipe->images[sh]); i++) {
+               if (softpipe->images[sh][i].resource == texture)
+                  return SP_REFERENCED_FOR_WRITE;
+            }
+         }
+      }
       return SP_UNREFERENCED;
+   }
 
    /* check if any of the bound drawing surfaces are this texture */
    if (softpipe->dirty_render_cache) {
