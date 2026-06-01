@@ -1,10 +1,7 @@
 /*
  * Copyright © 2016 Broadcom
- *
+ * Copyright © 2026 yserrr <dlwognsdc610@naver.com>
  * SPDX-License-Identifier: MIT
- * Authors:
- *    2016: Emma Anholt <emma@anholt.net>
- *    2026: yserrr <yserrr@naver.com>
  */
 
 /** @file nir_exec.c
@@ -108,7 +105,7 @@ eval_cond_mask(nir_exec_state *state, nir_def *cond_def)
 {
    uint32_t *cond_val = nir_exec_def_storage(state, cond_def, 0);
    nir_exec_mask_t out = 0;
-   for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+   nir_exec_foreach_wave(w) {
       if (cond_val[w])
          out |= EXEC_LANE_BIT(w);
    }
@@ -123,7 +120,7 @@ exec_def_fetch(nir_exec_state *state,
 {
    assert(def->bit_size == 32);
    uint32_t *ssa = nir_exec_def_storage(state, def, chan);
-   for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+   nir_exec_foreach_wave(w) {
       val[w].u32 = ssa[w];
    }
 }
@@ -148,7 +145,7 @@ exec_load_const(nir_exec *exec,
    nir_def *def = &instr->def;
    for (int c = 0; c < def->num_components; c++) {
       uint32_t *dst = nir_exec_def_storage(state, def, c);
-      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+      nir_exec_foreach_wave(w) {
          *(dst + w) = instr->value[c].u32;
       }
    }
@@ -273,9 +270,8 @@ exec_store_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
          continue;
       uint32_t *src = nir_exec_def_storage(state, val, c);
       uint32_t *dst = reg + base * per_elem_words + c * NIR_EXEC_WAVESIZE;
-      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
-         if (mask & EXEC_LANE_BIT(w))
-            dst[w] = src[w];
+      nir_exec_foreach_active(w, mask) {
+         dst[w] = src[w];
       }
    }
 }
@@ -311,9 +307,8 @@ exec_ddx_coarse(nir_exec_state *state, nir_intrinsic_instr *instr)
       float *dst = (float *)nir_exec_def_storage(state, dst_def, c);
 
       const float diff = src[EXEC_WAVE_BOTTOM_RIGHT] - src[EXEC_WAVE_BOTTOM_LEFT];
-      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
-         if (mask & EXEC_LANE_BIT(w))
-            dst[w] = diff;
+      nir_exec_foreach_active(w, mask) {
+         dst[w] = diff;
       }
    }
 }
@@ -355,9 +350,8 @@ exec_ddy_coarse(nir_exec_state *state, nir_intrinsic_instr *instr)
       float *dst = (float *)nir_exec_def_storage(state, dst_def, c);
 
       const float diff = src[EXEC_WAVE_BOTTOM_LEFT] - src[EXEC_WAVE_TOP_LEFT];
-      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
-         if (mask & EXEC_LANE_BIT(w))
-            dst[w] = diff;
+      nir_exec_foreach_active(w, mask) {
+         dst[w] = diff;
       }
    }
 }
@@ -430,9 +424,20 @@ exec_load_helper_invocation(nir_exec_state *state, nir_intrinsic_instr *instr)
    nir_exec_cursor *c = &state->cursor;
 
    uint32_t *dst = nir_exec_def_storage(state, &instr->def, 0);
-   for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) {
+   nir_exec_foreach_wave(w) {
       dst[w] = (c->current_non_helper_mask & EXEC_LANE_BIT(w)) ? 0 : ~0u;
    }
+}
+
+/*Barrier */
+static inline void
+exec_barrier(nir_exec_state *state, nir_intrinsic_instr *instr)
+{
+   /* Stop only at CONTROL barriers (execution_scope != NONE) so the driver can
+    * resume all threads together. A pure MEMORY barrier needs no rendezvous and
+    * is already satisfied by softpipe's direct-to-memory writes, so it is a no-op. */
+   if (nir_intrinsic_execution_scope(instr) != SCOPE_NONE)
+      state->status = NIR_EXEC_STATUS_BARRIER;
 }
 
 /*Intrinsic dispatch*/
@@ -631,6 +636,17 @@ exec_intrinsic(nir_exec *exec,
       exec->callbacks->store_per_vertex_output(state, instr);
       break;
 
+   /* geometry shader emit (counter forms produced by nir_lower_gs_intrinsics) */
+   case nir_intrinsic_emit_vertex_with_counter:
+      exec->callbacks->emit_vertex_with_counter(state, instr);
+      break;
+   case nir_intrinsic_end_primitive_with_counter:
+      exec->callbacks->end_primitive_with_counter(state, instr);
+      break;
+   case nir_intrinsic_set_vertex_and_primitive_count:
+      exec->callbacks->set_vertex_and_primitive_count(state, instr);
+      break;
+
    /* terminate */
    case nir_intrinsic_terminate:
       exec_terminate(state, instr);
@@ -639,7 +655,7 @@ exec_intrinsic(nir_exec *exec,
       exec_terminate_if(state, instr);
       break;
 
-   /* Demote. */
+   /* demote. */
    case nir_intrinsic_demote:
       exec_demote(state, instr);
       break;
@@ -651,44 +667,12 @@ exec_intrinsic(nir_exec *exec,
       exec_load_helper_invocation(state, instr);
       break;
 
-   /* Stop at barriers so the driver can resume all threads together.
-    * exec_one_instr advances past the barrier before returning.
-    */
+   /* barrier */
    case nir_intrinsic_barrier:
-      state->status = NIR_EXEC_STATUS_BARRIER;
+      exec_barrier(state, instr);
       break;
 
-   /* atomic counters */
-   case nir_intrinsic_atomic_counter_post_dec:
-      exec->callbacks->atomic_counter_post_dec(state, instr);
-      break;
-   case nir_intrinsic_atomic_counter_inc:
-      exec->callbacks->atomic_counter_inc(state, instr);
-      break;
-   case nir_intrinsic_atomic_counter_add:
-      exec->callbacks->atomic_counter_add(state, instr);
-      break;
-   case nir_intrinsic_atomic_counter_min:
-      exec->callbacks->atomic_counter_min(state, instr);
-      break;
-   case nir_intrinsic_atomic_counter_max:
-      exec->callbacks->atomic_counter_max(state, instr);
-      break;
-   case nir_intrinsic_atomic_counter_and:
-      exec->callbacks->atomic_counter_and(state, instr);
-      break;
-   case nir_intrinsic_atomic_counter_or:
-      exec->callbacks->atomic_counter_or(state, instr);
-      break;
-   case nir_intrinsic_atomic_counter_xor:
-      exec->callbacks->atomic_counter_xor(state, instr);
-      break;
-   case nir_intrinsic_atomic_counter_exchange:
-      exec->callbacks->atomic_counter_exchange(state, instr);
-      break;
-   case nir_intrinsic_atomic_counter_comp_swap:
-      exec->callbacks->atomic_counter_comp_swap(state, instr);
-      break;
+   /* ssbo */
    case nir_intrinsic_ssbo_atomic:
       exec->callbacks->ssbo_atomic(state, instr);
       break;
@@ -729,6 +713,13 @@ exec_intrinsic(nir_exec *exec,
    case nir_intrinsic_shared_atomic_swap:
       exec->callbacks->shared_atomic_swap(state, instr);
       break;
+   /* GS/VS system values with real callbacks */
+   case nir_intrinsic_load_invocation_id:
+      exec->callbacks->load_invocation_id(state, instr);
+      break;
+   case nir_intrinsic_load_primitive_id:
+      exec->callbacks->load_primitive_id(state, instr);
+      break;
 
    /* subgroup / shared */
    case nir_intrinsic_vote_all:
@@ -738,15 +729,14 @@ exec_intrinsic(nir_exec *exec,
    case nir_intrinsic_read_first_invocation:
    case nir_intrinsic_read_invocation:
       /* TODO: add cb */
+
    /* system values callbacks */
-   case nir_intrinsic_load_invocation_id:
    case nir_intrinsic_load_point_coord:
    case nir_intrinsic_load_sample_id:
    case nir_intrinsic_load_sample_pos:
    case nir_intrinsic_load_sample_mask_in:
    case nir_intrinsic_load_tess_coord:
    case nir_intrinsic_load_patch_vertices_in:
-   case nir_intrinsic_load_primitive_id:
    case nir_intrinsic_load_tess_level_outer:
    case nir_intrinsic_load_tess_level_inner:
    case nir_intrinsic_load_subgroup_size:
@@ -991,40 +981,51 @@ enter_cf_node(nir_exec_state *state, nir_cf_node *node)
 }
 
 static void
-exit_parent(nir_exec_state *state, nir_cf_node *parent)
+exit_if_node(nir_exec_state *state, nir_if *if_node)
 {
    nir_exec_cursor *c = &state->cursor;
 
-   switch (parent->type) {
-   case nir_cf_node_if: {
-      nir_if *if_node = nir_cf_node_as_if(parent);
-      if (c->current_block == nir_if_last_then_block(if_node)) {
-         /* end then  */
-         if (!exec_list_is_empty(&if_node->else_list))
-            enter_else(state, if_node);
-         else
-            exit_if(state, if_node);
-      } else {
-         /* end else */
-         assert(c->current_block == nir_if_last_else_block(if_node));
+   if (c->current_block == nir_if_last_then_block(if_node)) {
+      /* end then  */
+      if (!exec_list_is_empty(&if_node->else_list))
+         enter_else(state, if_node);
+      else
          exit_if(state, if_node);
-      }
-      return;
+   } else {
+      /* end else */
+      assert(c->current_block == nir_if_last_else_block(if_node));
+      exit_if(state, if_node);
    }
-   case nir_cf_node_loop: {
-      /* End of body;
-       * nir_lower_continue_constructs has run, so no continue list.
-       */
-      nir_loop *loop = nir_cf_node_as_loop(parent);
-      assert(!nir_loop_has_continue_construct(loop));
-      assert(c->current_block == nir_loop_last_block(loop));
-      back_edge(state, loop);
-      return;
-   }
+}
+
+static void
+exit_loop_node(nir_exec_state *state, nir_loop *loop)
+{
+   nir_exec_cursor *c = &state->cursor;
+   /*  nir_lower_continue_constructs has run, so no continue list. */
+   assert(!nir_loop_has_continue_construct(loop));
+   assert(c->current_block == nir_loop_last_block(loop));
+   back_edge(state, loop);
+   return;
+}
+
+static inline void
+exit_function(nir_exec_state *state)
+{
+   /* end impl -> HALT set */
+   state->status = NIR_EXEC_STATUS_HALT;
+}
+
+static void
+exit_parent(nir_exec_state *state, nir_cf_node *parent)
+{
+   switch (parent->type) {
+   case nir_cf_node_if:
+      return exit_if_node(state, nir_cf_node_as_if(parent));
+   case nir_cf_node_loop:
+      return exit_loop_node(state, nir_cf_node_as_loop(parent));
    case nir_cf_node_function:
-      /* end impl -> HALT set */
-      state->status = NIR_EXEC_STATUS_HALT;
-      return;
+      return exit_function(state);
    case nir_cf_node_block:
       UNREACHABLE("a block cannot be the parent of another CF node");
    }
@@ -1041,13 +1042,13 @@ step_next_block(nir_exec_state *state)
       exit_parent(state, c->current_block->cf_node.parent);
 }
 
-/* SSA undef: zero is a fine concrete value for an undefined result. */
+/* SSA undef set zero */
 static inline void
 exec_undef_instr(nir_exec_state *state, nir_undef_instr *u)
 {
    for (unsigned c = 0; c < u->def.num_components; c++) {
       uint32_t *dst = nir_exec_def_storage(state, &u->def, c);
-      for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
+      nir_exec_foreach_wave(w)
          dst[w] = 0;
    }
 }
@@ -1094,7 +1095,7 @@ exec_one_instr(nir_exec *exec, nir_exec_state *state)
       UNREACHABLE("unsupported instr type (should have been lowered)");
    }
 
-   /* Advance to next instr in block (NULL if block end → triggers nav next iter) */
+   /* Step to next instr in block (NULL if block end → triggers nav next iter) */
    c->current_instr = nir_instr_next(instr);
 }
 
@@ -1168,17 +1169,9 @@ storage_count_cb(nir_def *def, void *data)
    return true;
 }
 
-/* SSA defs and register declarations share a single buffer
- * indexed by def->index.
- * Layout per entry:
- *   ssa def:  [comp0_lane0..3][comp1_lane0..3]...[compN_lane0..3]
- *   reg decl: same, repeated for each array element
- * The offset of every def is computed in source order
- * (exec->ssa[def->index] = base).
- * Runtime accesses look up that
- * base and add chan*NIR_EXEC_WAVESIZE, keeping load_reg / store_reg
- * uniform with normal SSA fetch paths.
- */
+/* Allocate one buffer keyed by def->index, laid out as comp*lane (regs repeat
+ * the layout per array element). Each base is assigned in source order so
+ * runtime accesses are base + chan*NIR_EXEC_WAVESIZE. */
 static void
 exec_create_storage(nir_exec *exec)
 {
@@ -1230,6 +1223,17 @@ nir_exec_create(nir_shader *s,
    NIR_PASS(_, s, nir_lower_continue_constructs);
    /* Turn early returns into control flow. */
    NIR_PASS(_, s, nir_lower_returns);
+   /* Geometry shaders: rewrite EmitVertex/EndPrimitive into the counter forms
+    * (emit_vertex_with_counter / end_primitive_with_counter) plus a trailing
+    * set_vertex_and_primitive_count, with incomplete-primitive trimming done in
+    * NIR.  Must run before vars_to_ssa so the count variables it creates become
+    * SSA.  The interpreter then only sees the counter intrinsics. */
+   if (s->info.stage == MESA_SHADER_GEOMETRY)
+      NIR_PASS(_, s, nir_lower_gs_intrinsics,
+               nir_lower_gs_intrinsics_count_primitives |
+                  nir_lower_gs_intrinsics_count_vertices_per_primitive |
+                  nir_lower_gs_intrinsics_overwrite_incomplete |
+                  nir_lower_gs_intrinsics_per_stream);
    /* Indirectly-indexed local arrays/vectors stay as derefs that the walker
     * can't execute; lower them to direct access before vars_to_ssa. */
    NIR_PASS(_, s, nir_lower_indirect_derefs_to_if_else_trees,

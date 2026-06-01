@@ -1,10 +1,7 @@
 /*
  * Copyright © 2016 Broadcom
- *
+ * Copyright © 2026 yserrr <dlwognsdc610@naver.com>
  * SPDX-License-Identifier: MIT
- * Authors:
- *    2016: Emma Anholt <emma@anholt.net>
- *    2026: yserrr <yserrr@naver.com>
  */
 
 /**
@@ -33,6 +30,17 @@ extern "C" {
 #define NIR_EXEC_NUM_CHANNELS 4
 #define NIR_EXEC_MAX_NESTING  16
 #define NIR_EXEC_LANE_FULL    0b1111
+
+/* Iterate every lane of the wave. */
+#define nir_exec_foreach_wave(w) \
+   for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
+
+/* Iterate only the lanes set in `mask` (active, side-effecting lanes); others
+ * are skipped.  The trailing else binds the loop body and guards a dangling
+ * else in the caller. */
+#define nir_exec_foreach_active(w, mask) \
+   for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) \
+      if (!((mask) & (1u << (w)))) continue; else
 
 typedef struct nir_exec_state nir_exec_state;
 typedef struct nir_exec nir_exec;
@@ -106,17 +114,12 @@ typedef struct nir_exec_callbacks {
    nir_exec_intrinsic_cb load_interpolated_input;
    nir_exec_intrinsic_cb load_per_vertex_input;
 
-   /* Atomic counters */
-   nir_exec_intrinsic_cb atomic_counter_post_dec;
-   nir_exec_intrinsic_cb atomic_counter_inc;
-   nir_exec_intrinsic_cb atomic_counter_add;
-   nir_exec_intrinsic_cb atomic_counter_min;
-   nir_exec_intrinsic_cb atomic_counter_max;
-   nir_exec_intrinsic_cb atomic_counter_and;
-   nir_exec_intrinsic_cb atomic_counter_or;
-   nir_exec_intrinsic_cb atomic_counter_xor;
-   nir_exec_intrinsic_cb atomic_counter_exchange;
-   nir_exec_intrinsic_cb atomic_counter_comp_swap;
+   /* Geometry shader emit (lowered counter forms from nir_lower_gs_intrinsics) */
+   nir_exec_intrinsic_cb emit_vertex_with_counter;
+   nir_exec_intrinsic_cb end_primitive_with_counter;
+   nir_exec_intrinsic_cb set_vertex_and_primitive_count;
+   nir_exec_intrinsic_cb load_primitive_id;
+   nir_exec_intrinsic_cb load_invocation_id;
 
    /* SSBO atomics */
    nir_exec_intrinsic_cb ssbo_atomic;
