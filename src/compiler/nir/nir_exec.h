@@ -23,6 +23,7 @@
 #define _NIR_EXEC_H
 
 #include "nir.h"
+#include "nir_constant_expressions.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -252,6 +253,42 @@ nir_exec_def_storage(nir_exec_state *state, nir_def *def, uint32_t chan)
 {
    /* Storage is laid out as def -> channel -> lane. */
    return &state->storage[state->exec->ssa[def->index]] + chan * NIR_EXEC_WAVESIZE;
+}
+
+/* Atomic read-modify-write on one 32-bit cell; returns the pre-op value.
+ * Reducible ops go through nir_atomic_op_to_alu + the const-fold evaluator
+ * (floats alias .u32/.f32); only xchg / cmpxchg have no ALU form. */
+static inline uint32_t
+nir_exec_atomic_rmw(nir_atomic_op op, uint32_t *mem, uint32_t data, uint32_t cmp)
+{
+   uint32_t old = *mem;
+   nir_op alu = nir_atomic_op_to_alu(op);
+   if (alu != nir_num_opcodes) {
+      nir_const_value s0 = {.u32 = old}, s1 = {.u32 = data}, res;
+      nir_const_value *srcp[2] = {&s0, &s1};
+      nir_eval_const_opcode(alu, &res, NULL, 1, 32, srcp, 0);
+      *mem = res.u32;
+   } else {
+      switch (op) {
+      case nir_atomic_op_xchg:
+         *mem = data;
+         break;
+      case nir_atomic_op_cmpxchg:
+         if (old == cmp)
+            *mem = data;
+         break;
+      case nir_atomic_op_fcmpxchg: {
+         /* float compare: NaN / -0 differ from a bit compare */
+         nir_const_value o = {.u32 = old}, c = {.u32 = cmp};
+         if (o.f32 == c.f32)
+            *mem = data;
+         break;
+      }
+      default:
+         UNREACHABLE("unsupported nir_atomic_op");
+      }
+   }
+   return old;
 }
 
 #ifdef __cplusplus
