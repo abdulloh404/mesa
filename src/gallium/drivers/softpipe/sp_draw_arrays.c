@@ -76,7 +76,6 @@ softpipe_draw_vbo(struct pipe_context *pipe,
    struct softpipe_context *sp = softpipe_context(pipe);
    struct draw_context *draw = sp->draw;
    const void *mapped_indices = NULL;
-   bool any_user_buffer = false;
    unsigned i;
 
    if (!softpipe_check_render_cond(sp))
@@ -98,8 +97,6 @@ softpipe_draw_vbo(struct pipe_context *pipe,
       const void *buf = sp->vertex_buffer[i].is_user_buffer ?
                            sp->vertex_buffer[i].buffer.user : NULL;
       size_t size = ~0;
-      if (sp->vertex_buffer[i].is_user_buffer)
-         any_user_buffer = true;
       if (!buf) {
          if (!sp->vertex_buffer[i].buffer.resource) {
             continue;
@@ -160,14 +157,19 @@ softpipe_draw_vbo(struct pipe_context *pipe,
    }
 
    /*
-    * User buffers (CPU pointers) may be modified or freed by the application
-    * right after the draw returns, so force the backend to flush only in that
-    * case. Draws using only resource buffers are flushed at pipe-flush or
-    * state-change time, so we leave them buffered to let consecutive draws
-    * batch in the draw module's vbuf backend.
+    * Flush the draw module's vbuf backend after every draw.
+    *
+    * The setup/quad backend reads softpipe context state (stencil reference,
+    * depth/stencil state, blend, etc.) live at rasterization time.  Leaving
+    * geometry buffered across draws lets a later draw's state changes leak
+    * onto earlier, not-yet-rasterized primitives whenever a state setter does
+    * not itself flush the draw module -- e.g. consecutive glStencilFunc()
+    * reference changes between draws, which rasterize with the wrong value.
+    * Flushing here keeps each draw's geometry tied to the state in effect when
+    * it was issued.  (User buffers must flush anyway since the app may free
+    * them right after the draw returns.)
     */
-   if (any_user_buffer || (info->index_size && info->has_user_indices))
-      draw_flush(draw);
+   draw_flush(draw);
 
    /* Note: leave drawing surfaces mapped */
    sp->dirty_render_cache = true;
