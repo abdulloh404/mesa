@@ -14,6 +14,7 @@
 #include "nvk_shader.h"
 
 #include "util/u_dynarray.h"
+#include "util/perf/u_trace.h"
 
 #include "vk_command_buffer.h"
 #include "clc597.h"
@@ -263,6 +264,12 @@ struct nvk_cmd_buffer {
    struct util_dynarray pushes;
 
    uint8_t prev_subc;
+
+   VkCommandBufferUsageFlags flags;
+
+   struct {
+      struct u_trace ut;
+   } utrace;
 };
 
 VK_DEFINE_HANDLE_CASTS(nvk_cmd_buffer, vk.base, VkCommandBuffer,

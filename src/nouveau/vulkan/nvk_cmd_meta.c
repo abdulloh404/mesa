@@ -9,6 +9,7 @@
 #include "nvk_entrypoints.h"
 #include "nvk_image.h"
 #include "nvk_physical_device.h"
+#include "nvk_tracepoints.h"
 
 #include "nv_push_cl9097.h"
 #include "nv_push_clb197.h"
@@ -204,12 +205,16 @@ nvk_CmdBlitImage2(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
 
+   trace_begin_blit_image(&cmd->utrace.ut, NULL, cmd);
+
    struct nvk_meta_save save;
    nvk_meta_begin(cmd, &save);
 
    vk_meta_blit_image2(&cmd->vk, &dev->meta, pBlitImageInfo);
 
    nvk_meta_end(cmd, &save);
+
+   trace_end_blit_image(&cmd->utrace.ut, NULL);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -219,12 +224,16 @@ nvk_CmdResolveImage2(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
 
+   trace_begin_resolve_image(&cmd->utrace.ut, NULL, cmd);
+
    struct nvk_meta_save save;
    nvk_meta_begin(cmd, &save);
 
    vk_meta_resolve_image2(&cmd->vk, &dev->meta, pResolveImageInfo);
 
    nvk_meta_end(cmd, &save);
+
+   trace_end_resolve_image(&cmd->utrace.ut, NULL);
 }
 
 void

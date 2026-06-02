@@ -17,10 +17,11 @@ VkResult
 nvk_heap_init(struct nvk_device *dev, struct nvk_heap *heap,
               enum nvkmd_mem_flags mem_flags,
               enum nvkmd_mem_map_flags map_flags,
-              uint32_t overalloc, bool contiguous)
+              uint64_t align_B, uint32_t overalloc, bool contiguous)
 {
-   VkResult result = nvk_mem_arena_init(dev, &heap->arena, mem_flags, map_flags,
-                                        contiguous, NVK_MEM_ARENA_MAX_SIZE);
+   VkResult result = nvk_mem_arena_init(dev, &heap->arena, mem_flags,
+                                        map_flags, align_B, contiguous,
+                                        NVK_MEM_ARENA_MAX_SIZE);
    if (result != VK_SUCCESS)
       return result;
 
@@ -60,23 +61,29 @@ nvk_heap_grow_locked(struct nvk_device *dev, struct nvk_heap *heap)
 
 static VkResult
 nvk_heap_alloc_locked(struct nvk_device *dev, struct nvk_heap *heap,
-                      uint64_t size, uint32_t alignment,
+                      uint64_t size_B, uint32_t align_B,
                       uint64_t *addr_out, void **map_out)
 {
    /* Make sure we follow the restrictions in nvk_mem_arena_map(). */
    if (map_out != NULL && nvk_mem_arena_is_mapped(&heap->arena)) {
-      assert(size <= NVK_MEM_ARENA_MIN_SIZE);
-      alignment = MAX2(alignment, util_next_power_of_two(size));
+      assert(size_B <= NVK_MEM_ARENA_MIN_SIZE);
+      align_B = MAX2(align_B, util_next_power_of_two(size_B));
    }
 
+   /* While `util_vma_heap_alloc()` will happily grab an address at whatever
+    * alignment, there isn't much point unless we've also asked the arena to
+    * align accordingly.  This is doubly true in the mapped case above.
+    */
+   assert(align_B <= heap->arena.align_B);
+
    while (1) {
-      uint64_t addr = util_vma_heap_alloc(&heap->heap, size, alignment);
+      uint64_t addr = util_vma_heap_alloc(&heap->heap, size_B, align_B);
       if (addr != 0) {
          *addr_out = addr;
 
          if (map_out != NULL) {
             if (nvk_mem_arena_is_mapped(&heap->arena))
-               *map_out = nvk_mem_arena_map(&heap->arena, addr, size);
+               *map_out = nvk_mem_arena_map(&heap->arena, addr, size_B);
             else
                *map_out = NULL;
          }
@@ -92,19 +99,19 @@ nvk_heap_alloc_locked(struct nvk_device *dev, struct nvk_heap *heap,
 
 static void
 nvk_heap_free_locked(struct nvk_device *dev, struct nvk_heap *heap,
-                     uint64_t addr, uint64_t size)
+                     uint64_t addr, uint64_t size_B)
 {
-   assert(addr + size > addr);
-   util_vma_heap_free(&heap->heap, addr, size);
+   assert(addr + size_B > addr);
+   util_vma_heap_free(&heap->heap, addr, size_B);
 }
 
 VkResult
 nvk_heap_alloc(struct nvk_device *dev, struct nvk_heap *heap,
-               uint64_t size, uint32_t alignment,
+               uint64_t size_B, uint32_t align_B,
                uint64_t *addr_out, void **map_out)
 {
    simple_mtx_lock(&heap->arena.mutex);
-   VkResult result = nvk_heap_alloc_locked(dev, heap, size, alignment,
+   VkResult result = nvk_heap_alloc_locked(dev, heap, size_B, align_B,
                                            addr_out, map_out);
    simple_mtx_unlock(&heap->arena.mutex);
 
@@ -113,17 +120,17 @@ nvk_heap_alloc(struct nvk_device *dev, struct nvk_heap *heap,
 
 VkResult
 nvk_heap_upload(struct nvk_device *dev, struct nvk_heap *heap,
-                const void *data, size_t size, uint32_t alignment,
+                const void *data, size_t size_B, uint32_t align_B,
                 uint64_t *addr_out)
 {
    VkResult result;
 
-   result = nvk_heap_alloc(dev, heap, size, alignment, addr_out, NULL);
+   result = nvk_heap_alloc(dev, heap, size_B, align_B, addr_out, NULL);
    if (result != VK_SUCCESS)
       return result;
 
    if (heap->arena.map_flags & NVKMD_MEM_MAP_WR) {
-      nvk_mem_arena_copy_to_gpu(&heap->arena, *addr_out, data, size);
+      nvk_mem_arena_copy_to_gpu(&heap->arena, *addr_out, data, size_B);
    } else {
       /* Otherwise, kick off an upload with the upload queue.
        *
@@ -144,9 +151,10 @@ nvk_heap_upload(struct nvk_device *dev, struct nvk_heap *heap,
        * from under the upload queue, everything will end up in the correct
        * state by the time the client's shaders actually execute.
        */
-      result = nvk_upload_queue_upload(dev, &dev->upload, *addr_out, data, size);
+      result = nvk_upload_queue_upload(dev, &dev->upload, *addr_out,
+                                       data, size_B);
       if (result != VK_SUCCESS) {
-         nvk_heap_free(dev, heap, *addr_out, size);
+         nvk_heap_free(dev, heap, *addr_out, size_B);
          return result;
       }
    }
@@ -156,9 +164,9 @@ nvk_heap_upload(struct nvk_device *dev, struct nvk_heap *heap,
 
 void
 nvk_heap_free(struct nvk_device *dev, struct nvk_heap *heap,
-              uint64_t addr, uint64_t size)
+              uint64_t addr, uint64_t size_B)
 {
    simple_mtx_lock(&heap->arena.mutex);
-   nvk_heap_free_locked(dev, heap, addr, size);
+   nvk_heap_free_locked(dev, heap, addr, size_B);
    simple_mtx_unlock(&heap->arena.mutex);
 }

@@ -10,6 +10,7 @@
 #include "nvk_image.h"
 #include "nvk_physical_device.h"
 #include "nv_push.h"
+#include "nvk_utrace.h"
 
 #include "nv_push_cl9039.h"
 #include "nv_push_cl9097.h"
@@ -18,6 +19,8 @@
 #include "cla1c0.h"
 #include "nv_push_clc3c0.h"
 #include "nv_push_clc397.h"
+
+#include "vk_drm_syncobj.h"
 
 static VkResult
 nvk_queue_push(struct nvk_queue *queue, const struct nv_push *push);
@@ -169,6 +172,28 @@ nvk_queue_state_update(struct nvk_queue *queue,
 }
 
 static VkResult
+init_utrace_sync(struct nvk_queue *queue)
+{
+   struct nvk_device *dev = nvk_queue_device(queue);
+   const struct nvk_physical_device *pdev =
+      nvk_device_physical(dev);
+   VkResult result;
+
+   const struct vk_sync_type *sync_type = pdev->nvkmd->sync_types[0];
+   assert(sync_type && vk_sync_type_is_drm_syncobj(sync_type) &&
+          (sync_type->features & VK_SYNC_FEATURE_TIMELINE));
+
+   result = vk_sync_create(&dev->vk, sync_type, VK_SYNC_IS_TIMELINE, 0,
+                           &queue->utrace.sync);
+   if (result != VK_SUCCESS)
+      return result;
+
+   queue->utrace.next_value = 1;
+
+   return VK_SUCCESS;
+}
+
+static VkResult
 nvk_queue_submit_bind(struct nvk_queue *queue,
                       struct vk_queue_submit *submit)
 {
@@ -274,10 +299,194 @@ nvk_queue_submit_exec(struct nvk_queue *queue,
          goto fail;
    }
 
-   result = nvkmd_ctx_signal(queue->exec_ctx, &queue->vk.base,
-                             submit->signal_count, submit->signals);
-   if (result != VK_SUCCESS)
-      goto fail;
+   /* The last utrace is responsible for freeing the data after flush, so we
+    * calculate it ahead of time and store it for use later.
+    */
+   int last_utrace = -1;
+   bool has_reusable_cmd = false;
+   if (u_trace_should_process(&dev->utrace.utrace_ctx)) {
+      for (unsigned i = 0; i < submit->command_buffer_count; i++) {
+         nvk_utrace_perfetto_refresh_debug_utils_object_name(
+            dev, &submit->command_buffers[i]->base);
+         struct nvk_cmd_buffer *cmd =
+            container_of(submit->command_buffers[i], struct nvk_cmd_buffer,
+                         vk);
+         if (!u_trace_has_points(&cmd->utrace.ut))
+            continue;
+
+         /* We only need to track the last utrace for one time cmdbufs, since
+          * if we clone then the clone utrace will be the last utrace as we put
+          * everything in the clone utrace.
+          */
+         if (cmd->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
+            last_utrace = i;
+         else
+            has_reusable_cmd = true;
+      
+      }
+   }
+
+   if (last_utrace < 0 && !has_reusable_cmd) {
+      result = nvkmd_ctx_signal(queue->exec_ctx, &queue->vk.base,
+                                submit->signal_count, submit->signals);
+      if (result != VK_SUCCESS)
+         goto fail;
+   } else {
+      uint64_t trace_point = queue->utrace.next_value++;
+
+      struct nvk_utrace_flush_data *flush_data =
+         vk_zalloc(&dev->vk.alloc, sizeof(*flush_data), 16,
+                   VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+      if (!flush_data)
+         return vk_error(dev, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+      /* For reusable command buffers, we need to clone the trace data into a
+       * temporary u_trace before flushing, because u_trace_flush() transfers
+       * ownership of the trace chunks. Without cloning, the second submit of a
+       * reusable command buffer would find no trace points. For one-time
+       * command buffers, we flush directly.
+       *
+       * Cloning requires emitting GPU copy commands to copy the data between
+       * buffers, so we have to build a local push buffer for these copies and
+       * submit it via the queue's push_stream. However, we have to be careful
+       * here because we need to ensure that we read the timestamps after the
+       * copies are completed and not before. 
+       *
+       * To do it all correctly, we work in 3 steps; the first step clones all
+       * the utrace objects and adds the copy execs into the queue's exec, the
+       * second step rebuilds the signal list by appending the trace signal to
+       * the old signal list and flushes everything in a single
+       * nvkmd_ctx_signal(), the third step then hands over the chunks to the
+       * trace context and flushes the trace data to the CPU.
+       */
+      struct u_trace clone_ut;
+      if (has_reusable_cmd)
+         u_trace_init(&clone_ut, &dev->utrace.utrace_ctx);
+
+      /* Phase 1: clone every reusable cmd buffer's trace and accumulate
+       * the resulting copy execs into queue->exec_ctx *without* flushing.
+       */
+      if (has_reusable_cmd) {
+         for (unsigned i = 0; i < submit->command_buffer_count; i++) {
+            struct nvk_cmd_buffer *cmd =
+               container_of(submit->command_buffers[i], struct nvk_cmd_buffer, vk);
+            if (!u_trace_has_points(&cmd->utrace.ut))
+               continue;
+            if (cmd->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
+               continue;
+
+            /* Worst-case dword count: u_trace_clone_append emits up to 2 copies
+             * per source chunk (timestamps + indirects), 10 dw each, in up to
+             * 2 iterations.
+             */
+            uint32_t push_dw =
+               list_length(&cmd->utrace.ut.trace_chunks) * 40;
+
+            uint64_t push_addr;
+            void *push_map;
+            result = nvk_mem_stream_alloc(dev, &queue->push_stream,
+                                          push_dw * 4, 4,
+                                          &push_addr, &push_map);
+            if (result != VK_SUCCESS) {
+               u_trace_fini(&clone_ut);
+               vk_free(&dev->vk.alloc, flush_data);
+               goto fail;
+            }
+
+            struct nv_push copy_push;
+            nv_push_init(&copy_push, push_map, push_dw,
+                         nvk_queue_subchannels_from_engines(queue->engines));
+
+            u_trace_clone_append(u_trace_begin_iterator(&cmd->utrace.ut),
+                                 u_trace_end_iterator(&cmd->utrace.ut),
+                                 &clone_ut, &copy_push,
+                                 nvk_utrace_copy_buffer);
+            assert(nv_push_dw_count(&copy_push) <= push_dw);
+
+            const struct nvkmd_ctx_exec exec = {
+               .addr = push_addr,
+               .size_B = nv_push_dw_count(&copy_push) * 4,
+            };
+            result = nvkmd_ctx_exec(queue->exec_ctx, &queue->vk.base, 1, &exec);
+            if (result != VK_SUCCESS) {
+               u_trace_fini(&clone_ut);
+               vk_free(&dev->vk.alloc, flush_data);
+               goto fail;
+            }
+         }
+      }
+
+      /* Phase 2: build the new signals list (app signals + trace_point) and
+       * hand it to the mem_stream helper. The helper appends its own
+       * time_point if there are pending stream allocs, and then issues a
+       * single nvkmd_ctx_signal that flushes everything.
+       *
+       * The trace timeline signal has to be added to the submit's signal list
+       * so that it goes in the same exec ioctl as the push buffers. A separate
+       * nvkmd_ctx_signal would flush an empty exec and the signal would fire
+       * without waiting for GPU completion. So for utrace submits, we create a
+       * new signal list, copy the old into it, and append the trace signal.
+       */
+      const struct vk_sync_signal trace_signal = {
+         .sync = queue->utrace.sync,
+         .stage_mask = ~0,
+         .signal_value = trace_point,
+      };
+
+      result = nvk_mem_stream_flush_signal(dev, &queue->push_stream,
+                                           queue->exec_ctx,
+                                           submit->signal_count,
+                                           submit->signals, 1, &trace_signal,
+                                           NULL);
+      if (result != VK_SUCCESS) {
+         if (has_reusable_cmd)
+            u_trace_fini(&clone_ut);
+         vk_free(&dev->vk.alloc, flush_data);
+         goto fail;
+      }
+
+      /* Phase 3: hand chunks to the trace context. trace_point now fires after
+       * all cmd execs and all copy execs in the same ioctl, which is exactly
+       * what we want.
+       */
+      flush_data->sync = queue->utrace.sync;
+      flush_data->wait_value = trace_point;
+      flush_data->queue_id = queue->utrace.perfetto_queue_id;
+
+      simple_mtx_lock(&dev->utrace.trace_context_mutex);
+
+      for (unsigned i = 0; i < submit->command_buffer_count; i++) {
+         struct nvk_cmd_buffer *cmd =
+            container_of(submit->command_buffers[i], struct nvk_cmd_buffer,
+                         vk);
+
+         if (!u_trace_has_points(&cmd->utrace.ut))
+            continue;
+         if (!(cmd->flags & VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT))
+            continue;
+
+         const bool is_last = !has_reusable_cmd && ((int)i == last_utrace);
+         u_trace_flush(&cmd->utrace.ut, flush_data,
+                       dev->vk.current_frame, is_last);
+      }
+
+      if (has_reusable_cmd) {
+         /* All clones went into clone_ut in phase 1 and it holds chunks from
+          * every non one-time cmdbuf, so we unconditionally free data here.
+          *
+          * u_trace_flush() is a no-op on an empty utrace, so we assert that
+          * the clone utrace isn't empty here otherwise we leak the flush_data.
+          */
+         assert(u_trace_has_points(&clone_ut));
+         u_trace_flush(&clone_ut, flush_data,
+                       dev->vk.current_frame, true);
+         u_trace_fini(&clone_ut);
+      }
+
+      u_trace_context_process(&dev->utrace.utrace_ctx, false);
+
+      simple_mtx_unlock(&dev->utrace.trace_context_mutex);
+   }
 
 fail:
    return result;
@@ -349,6 +558,10 @@ nvk_queue_init_context_state(struct nvk_queue *queue)
       });
    }
 
+   result = init_utrace_sync(queue);
+   if (result != VK_SUCCESS)
+      return result;
+
    if (queue->engines & NVKMD_ENGINE_3D) {
       result = nvk_push_draw_state_init(queue, p);
       if (result != VK_SUCCESS)
@@ -415,6 +628,8 @@ nvk_queue_create(struct nvk_device *dev,
    if (result != VK_SUCCESS)
       goto fail_alloc;
 
+   queue->utrace.perfetto_queue_id =
+      MIN2(dev->utrace.queue_count++, NVK_UTRACE_PERFETTO_QUEUE_COUNT - 1);
    nvk_queue_state_init(&queue->state);
 
    queue->engines =
@@ -455,6 +670,8 @@ nvk_queue_create(struct nvk_device *dev,
 fail_push_stream:
    nvk_mem_stream_sync(dev, &queue->push_stream, queue->exec_ctx);
    nvk_mem_stream_finish(dev, &queue->push_stream);
+   if (queue->utrace.sync != NULL)
+      vk_sync_destroy(&dev->vk, queue->utrace.sync);
 fail_bind_ctx:
    if (queue->bind_ctx != NULL)
       nvkmd_ctx_destroy(queue->bind_ctx);
@@ -487,6 +704,8 @@ nvk_queue_destroy(struct nvk_device *dev, struct nvk_queue *queue)
       nvkmd_ctx_destroy(queue->bind_ctx);
    if (queue->exec_ctx != NULL)
       nvkmd_ctx_destroy(queue->exec_ctx);
+   if (queue->utrace.sync != NULL)
+      vk_sync_destroy(&dev->vk, queue->utrace.sync);
    vk_queue_finish(&queue->vk);
    vk_free(&dev->vk.alloc, queue);
 }

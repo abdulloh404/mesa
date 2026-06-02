@@ -6,6 +6,7 @@
 #define NVK_QUEUE_H 1
 
 #include "nvk_mem_stream.h"
+#include "nvk_perfetto.h"
 #include "nv_push.h"
 
 #include "vk_queue.h"
@@ -51,6 +52,12 @@ struct nvk_queue {
 
    /* CB0 for all draw commands on this queue */
    struct nvkmd_mem *draw_cb0;
+
+   struct {
+      struct vk_sync *sync;
+      uint64_t next_value;
+      uint32_t perfetto_queue_id;
+   } utrace;
 };
 
 static inline struct nvk_device *

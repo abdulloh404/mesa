@@ -10,6 +10,7 @@
 #include "nvk_physical_device.h"
 #include "nvk_sampler.h"
 #include "nvk_shader.h"
+#include "nvk_utrace.h"
 #include "layers/nvk_app_workarounds.h"
 #include "nvkmd/nvkmd.h"
 
@@ -335,7 +336,7 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
          shader_map_flags = NVKMD_MEM_MAP_WR;
       result = nvk_heap_init(dev, &dev->shader_heap,
                              NVKMD_MEM_LOCAL, shader_map_flags,
-                             2048 /* overalloc */,
+                             2048 /* align_B */, 2048 /* overalloc */,
                              pdev->info.cls_eng3d < VOLTA_A);
       if (result != VK_SUCCESS)
          goto fail_edb_bview_cache;
@@ -343,16 +344,26 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
       result = nvk_heap_init(dev, &dev->event_heap,
                              NVKMD_MEM_LOCAL | NVKMD_MEM_COHERENT,
                              NVKMD_MEM_MAP_WR,
-                             0 /* overalloc */, false /* contiguous */);
+                             16 /* align_B */, 0 /* overalloc */,
+                             false /* contiguous */);
       if (result != VK_SUCCESS)
          goto fail_shader_heap;
+
+      result = nvk_heap_init(dev, &dev->utrace.utrace_heap,
+                             NVKMD_MEM_LOCAL | NVKMD_MEM_COHERENT,
+                             NVKMD_MEM_MAP_WR,
+                             1 << 16 /* align_B */, 0 /* overalloc */,
+                             false /* contiguous */);
+      if (result != VK_SUCCESS)
+         goto fail_event_heap;
 
       if (pdev->info.cls_eng3d < MAXWELL_B) {
          result = nvk_heap_init(dev, &dev->qmd_heap,
                                 NVKMD_MEM_LOCAL, NVKMD_MEM_MAP_WR,
-                                0 /* overalloc */, false /* contiguous */);
+                                256 /* align_B */, 0 /* overalloc */,
+                                false /* contiguous */);
          if (result != VK_SUCCESS)
-            goto fail_event_heap;
+            goto fail_utrace_heap;
       }
 
       nvk_slm_area_init(&dev->slm);
@@ -397,6 +408,10 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
          goto fail_mem_cache;
    }
 
+   nvk_utrace_context_init(dev);
+   simple_mtx_init(&dev->utrace.trace_context_mutex, mtx_plain);
+   nvk_utrace_perfetto_init(dev, dev->utrace.queue_count);
+
    *pDevice = nvk_device_to_handle(dev);
 
    return VK_SUCCESS;
@@ -414,6 +429,8 @@ fail_slm:
    nvk_slm_area_finish(&dev->slm);
    if (pdev->info.cls_eng3d < MAXWELL_B)
       nvk_heap_finish(dev, &dev->qmd_heap);
+fail_utrace_heap:
+   nvk_heap_finish(dev, &dev->utrace.utrace_heap);
 fail_event_heap:
    nvk_heap_finish(dev, &dev->event_heap);
 fail_shader_heap:
@@ -447,6 +464,9 @@ nvk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
 
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
 
+   nvk_utrace_context_fini(dev);
+   simple_mtx_destroy(&dev->utrace.trace_context_mutex);
+
    if (dev->nvkmd && NAK_CAN_PRINTF)
       nvk_destroy_printf(dev);
 
@@ -473,6 +493,7 @@ nvk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       nvk_slm_area_finish(&dev->slm);
       if (pdev->info.cls_eng3d < MAXWELL_B)
          nvk_heap_finish(dev, &dev->qmd_heap);
+      nvk_heap_finish(dev, &dev->utrace.utrace_heap);
       nvk_heap_finish(dev, &dev->event_heap);
       nvk_heap_finish(dev, &dev->shader_heap);
       nvk_edb_bview_cache_finish(dev, &dev->edb_bview_cache);

@@ -12,6 +12,7 @@
 #include "nvk_mme.h"
 #include "nvk_physical_device.h"
 #include "nvk_shader.h"
+#include "nvk_tracepoints.h"
 
 #include "util/bitpack_helpers.h"
 #include "util/compiler.h"
@@ -774,86 +775,6 @@ nvk_cmd_flush_gfx_root_desc(struct nvk_cmd_buffer *cmd,
 }
 
 void
-nvk_cmd_buffer_begin_graphics(struct nvk_cmd_buffer *cmd,
-                              const VkCommandBufferBeginInfo *pBeginInfo)
-{
-   const struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
-   if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
-      struct nv_push *p = nvk_cmd_buffer_push(cmd, 9);
-      P_MTHD(p, NV9097, INVALIDATE_SAMPLER_CACHE_NO_WFI);
-      P_NV9097_INVALIDATE_SAMPLER_CACHE_NO_WFI(p, {
-         .lines = LINES_ALL,
-      });
-      P_NV9097_INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI(p, {
-         .lines = LINES_ALL,
-      });
-
-      P_IMMD(p, NVA097, INVALIDATE_SHADER_CACHES_NO_WFI, {
-         .constant = CONSTANT_TRUE,
-      });
-      if (dev->vk.enabled_extensions.EXT_discard_rectangles) {
-         P_IMMD(p, NV9097,
-                SET_MME_SHADOW_SCRATCH(NVK_MME_SCRATCH_WINDOW_CLIP_ENABLED),
-                0);
-         P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_UPDATE_WINDOW_CLIP));
-         P_INLINE_DATA(p, 1);
-      }
-   }
-
-   cmd->state.gfx.descriptors.flush_root = nvk_cmd_flush_gfx_root_desc;
-
-   if (cmd->vk.level != VK_COMMAND_BUFFER_LEVEL_PRIMARY &&
-       (pBeginInfo->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT)) {
-      char gcbiar_data[VK_GCBIARR_DATA_SIZE(NVK_MAX_RTS)];
-      const VkRenderingInfo *resume_info =
-         vk_get_command_buffer_inheritance_as_rendering_resume(cmd->vk.level,
-                                                               pBeginInfo,
-                                                               gcbiar_data);
-      if (resume_info) {
-         nvk_CmdBeginRendering(nvk_cmd_buffer_to_handle(cmd), resume_info);
-      } else {
-         const VkCommandBufferInheritanceRenderingInfo *inheritance_info =
-            vk_get_command_buffer_inheritance_rendering_info(cmd->vk.level,
-                                                             pBeginInfo);
-         assert(inheritance_info);
-
-         struct nvk_rendering_state *render = &cmd->state.gfx.render;
-         render->flags = inheritance_info->flags;
-         render->area = (VkRect2D) { };
-         render->layer_count = 0;
-         render->view_mask = inheritance_info->viewMask;
-         render->samples = inheritance_info->rasterizationSamples;
-
-         render->color_att_count = inheritance_info->colorAttachmentCount;
-         for (uint32_t i = 0; i < render->color_att_count; i++) {
-            render->color_att[i].vk_format =
-               inheritance_info->pColorAttachmentFormats[i];
-         }
-         render->depth_att.vk_format =
-            inheritance_info->depthAttachmentFormat;
-         render->stencil_att.vk_format =
-            inheritance_info->stencilAttachmentFormat;
-
-         const VkRenderingAttachmentLocationInfoKHR att_loc_info_default = {
-            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_LOCATION_INFO_KHR,
-            .colorAttachmentCount = inheritance_info->colorAttachmentCount,
-         };
-         const VkRenderingAttachmentLocationInfoKHR *att_loc_info =
-            vk_get_command_buffer_rendering_attachment_location_info(
-               cmd->vk.level, pBeginInfo);
-         if (att_loc_info == NULL)
-            att_loc_info = &att_loc_info_default;
-
-         vk_cmd_set_rendering_attachment_locations(&cmd->vk, att_loc_info);
-
-         nvk_cmd_buffer_dirty_render_pass(cmd);
-      }
-   }
-
-   cmd->state.gfx.shaders_dirty = ~0;
-}
-
-void
 nvk_cmd_invalidate_graphics_state(struct nvk_cmd_buffer *cmd)
 {
    vk_dynamic_graphics_state_dirty_all(&cmd->vk.dynamic_graphics_state);
@@ -1153,11 +1074,10 @@ nvk_vk_format_to_zcull_format(VkFormat format) {
    }
 }
 
-VKAPI_ATTR void VKAPI_CALL
-nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
-                      const VkRenderingInfo *pRenderingInfo)
+static void
+nvk_cmd_begin_rendering(struct nvk_cmd_buffer *cmd,
+                        const VkRenderingInfo *pRenderingInfo)
 {
-   VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
    struct nvk_rendering_state *render = &cmd->state.gfx.render;
@@ -1768,6 +1688,97 @@ nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
    /* TODO: Attachment clears */
 }
 
+void
+nvk_cmd_buffer_begin_graphics(struct nvk_cmd_buffer *cmd,
+                              const VkCommandBufferBeginInfo *pBeginInfo)
+{
+   const struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+   if (cmd->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY) {
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 9);
+      P_MTHD(p, NV9097, INVALIDATE_SAMPLER_CACHE_NO_WFI);
+      P_NV9097_INVALIDATE_SAMPLER_CACHE_NO_WFI(p, {
+         .lines = LINES_ALL,
+      });
+      P_NV9097_INVALIDATE_TEXTURE_HEADER_CACHE_NO_WFI(p, {
+         .lines = LINES_ALL,
+      });
+
+      P_IMMD(p, NVA097, INVALIDATE_SHADER_CACHES_NO_WFI, {
+         .constant = CONSTANT_TRUE,
+      });
+      if (dev->vk.enabled_extensions.EXT_discard_rectangles) {
+         P_IMMD(p, NV9097,
+                SET_MME_SHADOW_SCRATCH(NVK_MME_SCRATCH_WINDOW_CLIP_ENABLED),
+                0);
+         P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_UPDATE_WINDOW_CLIP));
+         P_INLINE_DATA(p, 1);
+      }
+   }
+
+   cmd->state.gfx.descriptors.flush_root = nvk_cmd_flush_gfx_root_desc;
+
+   if (cmd->vk.level != VK_COMMAND_BUFFER_LEVEL_PRIMARY &&
+       (pBeginInfo->flags & VK_COMMAND_BUFFER_USAGE_RENDER_PASS_CONTINUE_BIT)) {
+      char gcbiar_data[VK_GCBIARR_DATA_SIZE(NVK_MAX_RTS)];
+      const VkRenderingInfo *resume_info =
+         vk_get_command_buffer_inheritance_as_rendering_resume(cmd->vk.level,
+                                                               pBeginInfo,
+                                                               gcbiar_data);
+      if (resume_info) {
+         nvk_cmd_begin_rendering(cmd, resume_info);
+      } else {
+         const VkCommandBufferInheritanceRenderingInfo *inheritance_info =
+            vk_get_command_buffer_inheritance_rendering_info(cmd->vk.level,
+                                                             pBeginInfo);
+         assert(inheritance_info);
+
+         struct nvk_rendering_state *render = &cmd->state.gfx.render;
+         render->flags = inheritance_info->flags;
+         render->area = (VkRect2D) { };
+         render->layer_count = 0;
+         render->view_mask = inheritance_info->viewMask;
+         render->samples = inheritance_info->rasterizationSamples;
+
+         render->color_att_count = inheritance_info->colorAttachmentCount;
+         for (uint32_t i = 0; i < render->color_att_count; i++) {
+            render->color_att[i].vk_format =
+               inheritance_info->pColorAttachmentFormats[i];
+         }
+         render->depth_att.vk_format =
+            inheritance_info->depthAttachmentFormat;
+         render->stencil_att.vk_format =
+            inheritance_info->stencilAttachmentFormat;
+
+         const VkRenderingAttachmentLocationInfoKHR att_loc_info_default = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_LOCATION_INFO_KHR,
+            .colorAttachmentCount = inheritance_info->colorAttachmentCount,
+         };
+         const VkRenderingAttachmentLocationInfoKHR *att_loc_info =
+            vk_get_command_buffer_rendering_attachment_location_info(
+               cmd->vk.level, pBeginInfo);
+         if (att_loc_info == NULL)
+            att_loc_info = &att_loc_info_default;
+
+         vk_cmd_set_rendering_attachment_locations(&cmd->vk, att_loc_info);
+
+         nvk_cmd_buffer_dirty_render_pass(cmd);
+      }
+   }
+
+   cmd->state.gfx.shaders_dirty = ~0;
+}
+
+VKAPI_ATTR void VKAPI_CALL
+nvk_CmdBeginRendering(VkCommandBuffer commandBuffer,
+                      const VkRenderingInfo *pRenderingInfo)
+{
+   VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
+
+   trace_begin_render(&cmd->utrace.ut, NULL, cmd, pRenderingInfo);
+
+   nvk_cmd_begin_rendering(cmd, pRenderingInfo);
+}
+
 VKAPI_ATTR void VKAPI_CALL
 nvk_CmdEndRendering2KHR(VkCommandBuffer commandBuffer,
                         const VkRenderingEndInfoKHR *pRenderingEndInfo)
@@ -1882,6 +1893,8 @@ nvk_CmdEndRendering2KHR(VkCommandBuffer commandBuffer,
 
       nvk_meta_resolve_rendering(cmd, &vk_render);
    }
+
+   trace_end_render(&cmd->utrace.ut, NULL);
 }
 
 void
@@ -2212,8 +2225,13 @@ const struct nvk_mme_test_case nvk_mme_set_tess_params_tests[] = {{
 void
 nvk_cmd_flush_gfx_shaders(struct nvk_cmd_buffer *cmd)
 {
-   if (cmd->state.gfx.shaders_dirty == 0)
+   trace_begin_flush_gfx_shaders(&cmd->utrace.ut, NULL, cmd,
+                                 cmd->state.gfx.shaders_dirty);
+   
+   if (cmd->state.gfx.shaders_dirty == 0) {
+      trace_end_flush_gfx_shaders(&cmd->utrace.ut, NULL);
       return;
+   }
 
    /* Map shader types to shaders */
    struct nvk_shader *type_shader[6] = { NULL, };
@@ -2277,6 +2295,8 @@ nvk_cmd_flush_gfx_shaders(struct nvk_cmd_buffer *cmd)
    }
 
    cmd->state.gfx.shaders_dirty = 0;
+
+   trace_end_flush_gfx_shaders(&cmd->utrace.ut, NULL);
 }
 
 void
@@ -4089,11 +4109,15 @@ nvk_flush_cb_state(struct nvk_cmd_buffer *cmd)
 void
 nvk_cmd_flush_gfx_dynamic_state(struct nvk_cmd_buffer *cmd)
 {
+   trace_begin_flush_dynamic_state(&cmd->utrace.ut, NULL, cmd);
+
    struct vk_dynamic_graphics_state *dyn =
       &cmd->vk.dynamic_graphics_state;
 
-   if (!vk_dynamic_graphics_state_any_dirty(dyn))
+   if (!vk_dynamic_graphics_state_any_dirty(dyn)) {
+      trace_end_flush_dynamic_state(&cmd->utrace.ut, NULL);
       return;
+   }
 
    nvk_flush_vi_state(cmd);
    nvk_flush_ia_state(cmd);
@@ -4107,6 +4131,8 @@ nvk_cmd_flush_gfx_dynamic_state(struct nvk_cmd_buffer *cmd)
    nvk_flush_cb_state(cmd);
 
    vk_dynamic_graphics_state_clear_dirty(dyn);
+
+   trace_end_flush_dynamic_state(&cmd->utrace.ut, NULL);
 }
 
 void
@@ -4199,6 +4225,8 @@ nvk_mme_bind_cbuf_desc(struct mme_builder *b)
 void
 nvk_cmd_flush_gfx_cbufs(struct nvk_cmd_buffer *cmd)
 {
+   trace_begin_flush_gfx_cbufs(&cmd->utrace.ut, NULL, cmd);
+
    struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
    const uint32_t min_cbuf_alignment = nvk_min_cbuf_alignment(&pdev->info);
@@ -4295,18 +4323,28 @@ nvk_cmd_flush_gfx_cbufs(struct nvk_cmd_buffer *cmd)
       P_1INC(p, NV9097, CALL_MME_MACRO(NVK_MME_SELECT_CB0));
       P_INLINE_DATA(p, 0);
    }
+
+   trace_end_flush_gfx_cbufs(&cmd->utrace.ut, NULL);
 }
 
 static void
 nvk_cmd_flush_gfx_state(struct nvk_cmd_buffer *cmd)
 {
+   trace_begin_flush_gfx_state(&cmd->utrace.ut, NULL, cmd);
+
+   trace_begin_flush_descriptors(&cmd->utrace.ut, NULL, cmd,
+                                 cmd->state.gfx.descriptors.push_dirty);
    nvk_cmd_buffer_flush_push_descriptors(cmd, &cmd->state.gfx.descriptors);
+   trace_end_flush_descriptors(&cmd->utrace.ut, NULL);
+
    nvk_cmd_flush_gfx_dynamic_state(cmd);
    nvk_cmd_flush_gfx_shaders(cmd);
    nvk_cmd_flush_gfx_cbufs(cmd);
 
    if (NAK_CAN_PRINTF)
       nvk_cmd_buffer_flush_printf_buffer(cmd, &cmd->state.gfx.descriptors);
+   
+   trace_end_flush_gfx_state(&cmd->utrace.ut, NULL);
 }
 
 void
@@ -4799,6 +4837,13 @@ nvk_CmdDraw(VkCommandBuffer commandBuffer,
    if (unlikely(!vertexCount || !instanceCount))
       return;
 
+   trace_begin_draw(&cmd->utrace.ut, NULL, cmd, vertexCount,
+                    nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_VERTEX]),
+                    nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_CTRL]),
+                    nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_EVAL]),
+                    nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_GEOMETRY]),
+                    nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_FRAGMENT]));   
+
    nvk_cmd_flush_gfx_state(cmd);
 
    struct nv_push *p = nvk_cmd_buffer_push(cmd, 6);
@@ -4808,6 +4853,8 @@ nvk_CmdDraw(VkCommandBuffer commandBuffer,
    P_INLINE_DATA(p, instanceCount);
    P_INLINE_DATA(p, firstVertex);
    P_INLINE_DATA(p, firstInstance);
+
+   trace_end_draw(&cmd->utrace.ut, NULL);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -4977,6 +5024,13 @@ nvk_CmdDrawIndexed(VkCommandBuffer commandBuffer,
    if (unlikely(!indexCount || !instanceCount))
       return;
 
+   trace_begin_draw_indexed(&cmd->utrace.ut, NULL, cmd, indexCount,
+                            nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_VERTEX]),
+                            nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_CTRL]),
+                            nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_EVAL]),
+                            nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_GEOMETRY]),
+                            nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_FRAGMENT]));
+
    nvk_cmd_flush_gfx_state(cmd);
 
    struct nv_push *p = nvk_cmd_buffer_push(cmd, 7);
@@ -4987,6 +5041,8 @@ nvk_CmdDrawIndexed(VkCommandBuffer commandBuffer,
    P_INLINE_DATA(p, firstIndex);
    P_INLINE_DATA(p, vertexOffset);
    P_INLINE_DATA(p, firstInstance);
+
+   trace_end_draw_indexed(&cmd->utrace.ut, NULL);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -5074,6 +5130,13 @@ nvk_CmdDrawIndirect(VkCommandBuffer commandBuffer,
    if (unlikely(!drawCount))
       return;
 
+   trace_begin_draw_indirect(&cmd->utrace.ut, NULL, cmd, drawCount,
+                             nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_VERTEX]),
+                             nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_CTRL]),
+                             nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_EVAL]),
+                             nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_GEOMETRY]),
+                             nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_FRAGMENT]));
+
    /* From the Vulkan 1.3.238 spec:
     *
     *    VUID-vkCmdDrawIndirect-drawCount-00476
@@ -5123,6 +5186,8 @@ nvk_CmdDrawIndirect(VkCommandBuffer commandBuffer,
          drawCount -= count;
       }
    }
+
+   trace_end_draw_indirect(&cmd->utrace.ut, NULL);
 }
 
 void
@@ -5174,6 +5239,13 @@ nvk_CmdDrawIndexedIndirect(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(nvk_buffer, buffer, _buffer);
 
+   trace_begin_draw_indexed_indirect(&cmd->utrace.ut, NULL, cmd, drawCount,
+                                     nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_VERTEX]),
+                                     nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_CTRL]),
+                                     nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_EVAL]),
+                                     nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_GEOMETRY]),
+                                     nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_FRAGMENT]));
+
    /* From the Vulkan 1.3.238 spec:
     *
     *    VUID-vkCmdDrawIndexedIndirect-drawCount-00528
@@ -5223,6 +5295,8 @@ nvk_CmdDrawIndexedIndirect(VkCommandBuffer commandBuffer,
          drawCount -= count;
       }
    }
+
+   trace_end_draw_indirect(&cmd->utrace.ut, NULL);
 }
 
 void
@@ -5269,6 +5343,13 @@ nvk_CmdDrawIndirectCount(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_buffer, buffer, _buffer);
    VK_FROM_HANDLE(nvk_buffer, count_buffer, countBuffer);
 
+   trace_begin_draw_indirect(&cmd->utrace.ut, NULL, cmd, maxDrawCount,
+                             nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_VERTEX]),
+                             nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_CTRL]),
+                             nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_EVAL]),
+                             nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_GEOMETRY]),
+                             nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_FRAGMENT]));
+
    /* TODO: Indirect count draw pre-Turing */
    assert(nvk_cmd_buffer_3d_cls(cmd) >= TURING_A);
 
@@ -5285,6 +5366,8 @@ nvk_CmdDrawIndirectCount(VkCommandBuffer commandBuffer,
    P_INLINE_DATA(p, draw_count_addr);
    P_INLINE_DATA(p, maxDrawCount);
    P_INLINE_DATA(p, stride);
+
+   trace_end_draw_indirect(&cmd->utrace.ut, NULL);
 }
 
 void
@@ -5331,6 +5414,13 @@ nvk_CmdDrawIndexedIndirectCount(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_buffer, buffer, _buffer);
    VK_FROM_HANDLE(nvk_buffer, count_buffer, countBuffer);
 
+   trace_begin_draw_indexed_indirect(&cmd->utrace.ut, NULL, cmd, maxDrawCount,
+                                     nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_VERTEX]),
+                                     nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_CTRL]),
+                                     nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_TESS_EVAL]),
+                                     nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_GEOMETRY]),
+                                     nvk_shader_source_hash(cmd->state.gfx.shaders[MESA_SHADER_FRAGMENT]));
+
    /* TODO: Indexed indirect count draw pre-Turing */
    assert(nvk_cmd_buffer_3d_cls(cmd) >= TURING_A);
 
@@ -5347,6 +5437,8 @@ nvk_CmdDrawIndexedIndirectCount(VkCommandBuffer commandBuffer,
    P_INLINE_DATA(p, draw_count_addr);
    P_INLINE_DATA(p, maxDrawCount);
    P_INLINE_DATA(p, stride);
+
+   trace_end_draw_indirect(&cmd->utrace.ut, NULL);
 }
 
 static void

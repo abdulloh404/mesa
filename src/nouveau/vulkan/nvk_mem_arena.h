@@ -52,6 +52,7 @@ struct nvk_arena_mem {
 struct nvk_mem_arena {
    enum nvkmd_mem_flags mem_flags;
    enum nvkmd_mem_map_flags map_flags;
+   uint64_t align_B;
 
    /** Used to lock this arena
     *
@@ -82,7 +83,8 @@ VkResult nvk_mem_arena_init(struct nvk_device *dev,
                             struct nvk_mem_arena *arena,
                             enum nvkmd_mem_flags mem_flags,
                             enum nvkmd_mem_map_flags map_flags,
-                            bool contiguous, uint64_t max_size_B);
+                            uint64_t align_B, bool contiguous,
+                            uint64_t max_size_B);
 
 void nvk_mem_arena_finish(struct nvk_device *dev,
                           struct nvk_mem_arena *arena);

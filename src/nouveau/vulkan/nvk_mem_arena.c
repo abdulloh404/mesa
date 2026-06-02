@@ -12,7 +12,7 @@ VkResult
 nvk_mem_arena_init(struct nvk_device *dev, struct nvk_mem_arena *arena,
                    enum nvkmd_mem_flags mem_flags,
                    enum nvkmd_mem_map_flags map_flags,
-                   bool contiguous, uint64_t max_size_B)
+                   uint64_t align_B, bool contiguous, uint64_t max_size_B)
 {
    VkResult result;
 
@@ -22,6 +22,7 @@ nvk_mem_arena_init(struct nvk_device *dev, struct nvk_mem_arena *arena,
    if (map_flags)
       arena->mem_flags |= NVKMD_MEM_CAN_MAP;
    arena->map_flags = map_flags;
+   arena->align_B = align_B;
 
    assert(util_is_power_of_two_nonzero64(max_size_B));
    assert(max_size_B >= NVK_MEM_ARENA_MIN_SIZE);
@@ -33,7 +34,7 @@ nvk_mem_arena_init(struct nvk_device *dev, struct nvk_mem_arena *arena,
    if (contiguous) {
       result = nvkmd_dev_alloc_va(dev->nvkmd, &dev->vk.base,
                                   0 /* va_flags */, 0 /* pte_kind */,
-                                  max_size_B, 0 /* align_B */,
+                                  max_size_B, align_B,
                                   0 /* fixed_addr */,
                                   &arena->contig_va);
       if (result != VK_SUCCESS)
@@ -75,11 +76,13 @@ nvk_mem_arena_grow_locked(struct nvk_device *dev, struct nvk_mem_arena *arena,
    struct nvkmd_mem *mem;
    if (nvk_mem_arena_is_mapped(arena)) {
       result = nvkmd_dev_alloc_mapped_mem(dev->nvkmd, &dev->vk.base,
-                                          mem_size_B, 0, arena->mem_flags,
-                                          arena->map_flags, &mem);
+                                          mem_size_B, arena->align_B,
+                                          arena->mem_flags, arena->map_flags,
+                                          &mem);
    } else {
       result = nvkmd_dev_alloc_mem(dev->nvkmd, &dev->vk.base,
-                                   mem_size_B, 0, arena->mem_flags, &mem);
+                                   mem_size_B, arena->align_B,
+                                   arena->mem_flags, &mem);
    }
    if (result != VK_SUCCESS)
       return result;

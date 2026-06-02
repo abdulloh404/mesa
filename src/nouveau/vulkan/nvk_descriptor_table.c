@@ -69,7 +69,8 @@ nvk_descriptor_table_init(struct nvk_device *dev,
    assert(util_is_power_of_two_nonzero(max_descriptor_count));
 
    result = nvk_mem_arena_init(dev, &table->arena, NVKMD_MEM_LOCAL,
-                               NVKMD_MEM_MAP_WR, true /* contiguous */,
+                               NVKMD_MEM_MAP_WR, descriptor_size,
+                               true /* contiguous */,
                                max_descriptor_count * descriptor_size);
    if (result != VK_SUCCESS)
       return result;

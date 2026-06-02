@@ -12,6 +12,7 @@
 #include "nvk_image.h"
 #include "nvk_image_view.h"
 #include "nvk_physical_device.h"
+#include "nvk_tracepoints.h"
 
 #include "vk_format.h"
 
@@ -377,6 +378,8 @@ nvk_CmdCopyBuffer2(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_buffer, src, pCopyBufferInfo->srcBuffer);
    VK_FROM_HANDLE(nvk_buffer, dst, pCopyBufferInfo->dstBuffer);
 
+   trace_begin_copy_buffer(&cmd->utrace.ut, NULL, cmd);
+
    for (unsigned r = 0; r < pCopyBufferInfo->regionCount; r++) {
       const VkBufferCopy2 *region = &pCopyBufferInfo->pRegions[r];
 
@@ -412,6 +415,8 @@ nvk_CmdCopyBuffer2(VkCommandBuffer commandBuffer,
          size -= bytes;
       }
    }
+
+   trace_end_copy_buffer(&cmd->utrace.ut, NULL);
 }
 
 static void
@@ -479,6 +484,9 @@ nvk_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_buffer, src, pCopyBufferToImageInfo->srcBuffer);
    VK_FROM_HANDLE(nvk_image, dst, pCopyBufferToImageInfo->dstImage);
 
+   trace_begin_copy_buffer_to_image(&cmd->utrace.ut, NULL, cmd,
+                                    dst->vk.format);
+
    for (unsigned r = 0; r < pCopyBufferToImageInfo->regionCount; r++) {
       const VkBufferImageCopy2 *region = &pCopyBufferToImageInfo->pRegions[r];
       struct vk_image_buffer_layout buffer_layout =
@@ -539,6 +547,8 @@ nvk_CmdCopyBufferToImage2(VkCommandBuffer commandBuffer,
          break;
       }
    }
+
+   trace_end_copy_buffer_to_image(&cmd->utrace.ut, NULL);
 }
 
 static void
@@ -606,6 +616,9 @@ nvk_CmdCopyImageToBuffer2(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_image, src, pCopyImageToBufferInfo->srcImage);
    VK_FROM_HANDLE(nvk_buffer, dst, pCopyImageToBufferInfo->dstBuffer);
 
+   trace_begin_copy_image_to_buffer(&cmd->utrace.ut, NULL, cmd,
+                                    src->vk.format);
+
    for (unsigned r = 0; r < pCopyImageToBufferInfo->regionCount; r++) {
       const VkBufferImageCopy2 *region = &pCopyImageToBufferInfo->pRegions[r];
       struct vk_image_buffer_layout buffer_layout =
@@ -666,6 +679,8 @@ nvk_CmdCopyImageToBuffer2(VkCommandBuffer commandBuffer,
          break;
       }
    }
+
+   trace_end_copy_image_to_buffer(&cmd->utrace.ut, NULL);
 }
 
 void
@@ -780,6 +795,9 @@ nvk_CmdCopyImage2(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_image, src, pCopyImageInfo->srcImage);
    VK_FROM_HANDLE(nvk_image, dst, pCopyImageInfo->dstImage);
 
+   trace_begin_copy_image(&cmd->utrace.ut, NULL, cmd, src->vk.format,
+                          dst->vk.format);
+
    for (unsigned r = 0; r < pCopyImageInfo->regionCount; r++) {
       const VkImageCopy2 *region = &pCopyImageInfo->pRegions[r];
 
@@ -891,6 +909,8 @@ nvk_CmdCopyImage2(VkCommandBuffer commandBuffer,
                               NV90B5_LAUNCH_DMA_DATA_TRANSFER_TYPE_NON_PIPELINED);
       }
    }
+
+   trace_end_copy_image(&cmd->utrace.ut, NULL);
 }
 
 void
@@ -966,10 +986,14 @@ nvk_CmdFillBuffer(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(nvk_buffer, dst_buffer, dstBuffer);
 
+   trace_begin_fill_buffer(&cmd->utrace.ut, NULL, cmd);
+
    uint64_t dst_addr = vk_buffer_address(&dst_buffer->vk, dstOffset);
    size = vk_buffer_range(&dst_buffer->vk, dstOffset, size);
 
    nvk_cmd_fill_memory(cmd, dst_addr, size, data);
+
+   trace_end_fill_buffer(&cmd->utrace.ut, NULL);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -981,6 +1005,8 @@ nvk_CmdUpdateBuffer(VkCommandBuffer commandBuffer,
 {
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
    VK_FROM_HANDLE(nvk_buffer, dst, dstBuffer);
+
+   trace_begin_update_buffer(&cmd->utrace.ut, NULL, cmd);
 
    uint64_t dst_addr = vk_buffer_address(&dst->vk, dstOffset);
 
@@ -1006,4 +1032,6 @@ nvk_CmdUpdateBuffer(VkCommandBuffer commandBuffer,
       .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
       .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
    });
+
+   trace_end_update_buffer(&cmd->utrace.ut, NULL);
 }

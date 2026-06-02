@@ -52,6 +52,7 @@ nvk_files = files(
   'nvk_mme.c',
   'nvk_mme.h',
   'nvk_nir_lower_descriptors.c',
+  'nvk_perfetto.h',
   'nvk_physical_device.c',
   'nvk_physical_device.h',
   'nvk_private.h',
@@ -65,6 +66,8 @@ nvk_files = files(
   'nvk_shader.h',
   'nvk_upload_queue.c',
   'nvk_upload_queue.h',
+  'nvk_utrace.c',
+  'nvk_utrace.h',
   'nvk_wsi.c',
   'nvk_wsi.h',
   'layers/nvk_app_workarounds.c',
@@ -94,6 +97,18 @@ nvk_entrypoints = custom_target(
     '--beta', with_vulkan_beta.to_string(),
   ],
   depend_files : vk_entrypoints_gen_depend_files,
+)
+
+nvk_tracepoints = custom_target(
+  'nvk_tracepoints.[ch]',
+  input : 'nvk_tracepoints.py',
+  output : ['nvk_tracepoints.h', 'nvk_tracepoints_perfetto.h', 'nvk_tracepoints.c'],
+  command : [
+    prog_python, '@INPUT0@',
+    '--import-path', join_paths(dir_source_root, 'src/util/perf/'),
+    '--utrace-hdr', '@OUTPUT0@', '--perfetto-hdr', '@OUTPUT1@', '--utrace-src', '@OUTPUT2@',
+  ],
+  depend_files : u_trace_py,
 )
 
 nvkcl_spv = custom_target(
@@ -133,6 +148,11 @@ nvk_deps = [
   idep_vulkan_wsi_headers,
 ]
 
+if with_perfetto
+  nvk_deps += dep_perfetto
+  nvk_files += files('nvk_perfetto.cc')
+endif
+
 nvk_flags = []
 
 if with_platform_android
@@ -143,6 +163,7 @@ libnvk = static_library(
   'nvk',
   [
     nvk_entrypoints,
+    nvk_tracepoints,
     cl_generated,
     nvk_files,
     nvkcl,
