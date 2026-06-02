@@ -59,6 +59,8 @@ struct asm_context {
    }
 
    int subvector_begin_pos = -1;
+   unsigned original_num_blocks = 0;
+   unsigned original_num_branches = 0;
 };
 
 unsigned
@@ -1491,16 +1493,33 @@ insert_code(asm_context& ctx, std::vector<uint32_t>& out, unsigned insert_before
 {
    out.insert(out.begin() + insert_before, insert_data, insert_data + insert_count);
 
-   /* Update the offset of each affected block */
-   for (Block& block : ctx.program->blocks) {
-      if (block.offset >= insert_before)
-         block.offset += insert_count;
+   /* Update the offset of each affected block.
+    * Original blocks are sorted by offset, so binary search for the first affected one.
+    * New blocks (appended by chain_branches) are unsorted and scanned linearly.
+    */
+   auto blocks_begin = ctx.program->blocks.begin();
+   auto orig_blocks_end = blocks_begin + ctx.original_num_blocks;
+   for (auto it = std::lower_bound(blocks_begin, orig_blocks_end, insert_before,
+                                   [](const Block& b, unsigned off) { return b.offset < off; });
+        it != orig_blocks_end; ++it)
+      it->offset += insert_count;
+   for (auto it = orig_blocks_end; it != ctx.program->blocks.end(); ++it) {
+      if (it->offset >= insert_before)
+         it->offset += insert_count;
    }
 
-   /* Update the locations of branches */
-   for (branch_info& info : ctx.branches) {
-      if (info.pos >= insert_before)
-         info.pos += insert_count;
+   /* Update the locations of branches.
+    * Same approach: binary search original (sorted by pos), linear scan new.
+    */
+   auto branches_begin = ctx.branches.begin();
+   auto orig_branches_end = branches_begin + ctx.original_num_branches;
+   for (auto it = std::lower_bound(branches_begin, orig_branches_end, insert_before,
+                                   [](const branch_info& b, unsigned pos) { return b.pos < pos; });
+        it != orig_branches_end; ++it)
+      it->pos += insert_count;
+   for (auto it = orig_branches_end; it != ctx.branches.end(); ++it) {
+      if (it->pos >= insert_before)
+         it->pos += insert_count;
    }
 
    /* Update the locations of p_constaddr instructions */
@@ -1576,7 +1595,17 @@ chain_branches(asm_context& ctx, std::vector<uint32_t>& out, branch_info& branch
    const unsigned lower_end = MAX2(ctx.program->blocks[target].offset, branch.pos) - half_dist;
    const unsigned lower_start = lower_end - half_dist;
    unsigned insert_at = 0;
-   for (unsigned i = 0; i < ctx.program->blocks.size() - 1; i++) {
+   /* Original blocks are sorted by offset — skip to the first one in range. */
+   unsigned start_idx = 0;
+   {
+      auto orig_end = ctx.program->blocks.begin() + ctx.original_num_blocks;
+      auto it = std::lower_bound(ctx.program->blocks.begin(), orig_end, upper_start,
+                                 [](const Block& b, unsigned off) { return b.offset < off; });
+      unsigned j = it - ctx.program->blocks.begin();
+      if (j > 0)
+         start_idx = j - 1;
+   }
+   for (unsigned i = start_idx; i < ctx.program->blocks.size() - 1; i++) {
       Block& block = ctx.program->blocks[i];
       Block& next = ctx.program->blocks[i + 1];
       if (next.offset >= lower_end)
@@ -1599,13 +1628,26 @@ chain_branches(asm_context& ctx, std::vector<uint32_t>& out, branch_info& branch
 
    /* If we didn't find a suitable insertion point, split the existing code. */
    if (insert_at == 0) {
-      /* Find the last block that is still within reach. */
-      unsigned insertion_block_idx = 0;
+      /* Find the last block that is still within reach.
+       * Binary search original blocks (sorted by offset) for the boundary.
+       */
       unsigned next_block = 0;
-      while (ctx.program->blocks[next_block + 1].offset < upper_end) {
-         if (!ctx.program->blocks[next_block].instructions.empty())
-            insertion_block_idx = next_block;
-         next_block++;
+      {
+         auto orig_end = ctx.program->blocks.begin() + ctx.original_num_blocks;
+         auto it = std::lower_bound(ctx.program->blocks.begin(), orig_end, upper_end,
+                                    [](const Block& b, unsigned off) { return b.offset < off; });
+         if (it != ctx.program->blocks.begin())
+            next_block = (it - ctx.program->blocks.begin()) - 1;
+         /* Handle any new (unsorted) blocks past the original range. */
+         while (ctx.program->blocks[next_block + 1].offset < upper_end)
+            next_block++;
+      }
+      unsigned insertion_block_idx = 0;
+      for (int k = (int)next_block; k >= 0; k--) {
+         if (!ctx.program->blocks[k].instructions.empty()) {
+            insertion_block_idx = k;
+            break;
+         }
       }
 
       insert_at = ctx.program->blocks[next_block].offset;
@@ -1671,25 +1713,31 @@ chain_branches(asm_context& ctx, std::vector<uint32_t>& out, branch_info& branch
 void
 fix_branches(asm_context& ctx, std::vector<uint32_t>& out)
 {
-   bool repeat = false;
-   do {
-      repeat = false;
+   ctx.original_num_blocks = ctx.program->blocks.size();
+   ctx.original_num_branches = ctx.branches.size();
+
+   bool need_chain = true;
+   while (need_chain) {
+      need_chain = false;
 
       if (ctx.gfx_level == GFX10)
          fix_branches_gfx10(ctx, out);
 
-      for (branch_info& branch : ctx.branches) {
-         int offset = (int)ctx.program->blocks[branch.target].offset - branch.pos - 1;
-         if (offset >= INT16_MIN && offset <= INT16_MAX) {
-            out[branch.pos] &= 0xffff0000u;
-            out[branch.pos] |= (uint16_t)offset;
-         } else {
-            chain_branches(ctx, out, branch);
-            repeat = true;
-            break;
+      for (size_t i = 0; i < ctx.branches.size(); i++) {
+         int offset = (int)ctx.program->blocks[ctx.branches[i].target].offset - ctx.branches[i].pos - 1;
+         if (offset < INT16_MIN || offset > INT16_MAX) {
+            chain_branches(ctx, out, ctx.branches[i]);
+            need_chain = true;
          }
       }
-   } while (repeat);
+   }
+
+   for (auto& branch : ctx.branches) {
+      int offset = (int)ctx.program->blocks[branch.target].offset - branch.pos - 1;
+      assert(offset >= INT16_MIN && offset <= INT16_MAX);
+      out[branch.pos] &= 0xffff0000u;
+      out[branch.pos] |= (uint16_t)offset;
+   }
 }
 
 void
