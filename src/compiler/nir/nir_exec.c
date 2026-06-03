@@ -1294,14 +1294,30 @@ nir_exec_create(nir_shader *s,
     *   nir_lower_subgroups
     *   nir_lower_phis_to_scalar
     */
+   /* Optimize hard: the interpreter's cost is the number of instructions it
+    * executes, so every instruction removed (copy prop, CSE, algebraic, const
+    * fold) and every branch flattened (peephole_select -> bcsel) or loop
+    * simplified (opt_if/opt_loop) is a direct runtime win.  This mirrors the
+    * nir_to_tgsi optimization loop so the nir_exec path is optimized to the same
+    * level the TGSI path already gets. */
+   const nir_opt_peephole_select_options peephole_select_options = {
+      .limit = 8,
+      .indirect_load_ok = true,
+      .expensive_alu_ok = true,
+   };
    bool progress;
    do {
       progress = false;
+      NIR_PASS(progress, s, nir_opt_copy_prop);
+      NIR_PASS(progress, s, nir_opt_remove_phis);
       NIR_PASS(progress, s, nir_opt_dce);
       NIR_PASS(progress, s, nir_opt_dead_cf);
       NIR_PASS(progress, s, nir_opt_cse);
+      NIR_PASS(progress, s, nir_opt_peephole_select, &peephole_select_options);
+      NIR_PASS(progress, s, nir_opt_if, nir_opt_if_optimize_phi_true_false);
       NIR_PASS(progress, s, nir_opt_algebraic);
       NIR_PASS(progress, s, nir_opt_constant_folding);
+      NIR_PASS(progress, s, nir_opt_loop);
       NIR_PASS(progress, s, nir_opt_dce);
    } while (progress);
 
