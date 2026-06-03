@@ -41,6 +41,15 @@ nir_opcodes_c = custom_target(
   depend_files : nir_depends,
 )
 
+nir_exec_alu_c = custom_target(
+  'nir_exec_alu.c',
+  input : 'nir_exec_alu.py',
+  output : 'nir_exec_alu.c',
+  command : [prog_python, '@INPUT@'],
+  capture : true,
+  depend_files : nir_depends,
+)
+
 nir_opt_algebraic = custom_target(
   'nir_opt_algebraic',
   input : 'nir_opt_algebraic.py',
@@ -120,6 +129,7 @@ else
   'nir_downgrade_pls_vars.c',
   'nir_exec.c',
   'nir_exec.h',
+  'nir_exec_alu.h',
   'nir_fixup_is_exported.c',
   'nir_format_convert.c',
   'nir_format_convert.h',
@@ -371,7 +381,8 @@ custom_targets_libnir = []
 if not with_nir_headers_only
   custom_targets_libnir += [nir_opt_algebraic_c, nir_opcodes_c,
     nir_opcodes_h, nir_constant_expressions_c, nir_builder_opcodes_h,
-    nir_intrinsics_c, nir_intrinsics_h, nir_intrinsics_indices_h
+    nir_intrinsics_c, nir_intrinsics_h, nir_intrinsics_indices_h,
+    nir_exec_alu_c
 ]
 endif
 

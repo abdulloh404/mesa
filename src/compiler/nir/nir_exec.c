@@ -14,6 +14,7 @@
 #include "util/macros.h"
 #include "nir.h"
 #include "nir_constant_expressions.h"
+#include "nir_exec_alu.h"
 #include "nir_intrinsics.h"
 
 struct storage_mapping_state {
