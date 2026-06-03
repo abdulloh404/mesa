@@ -46,8 +46,18 @@ typedef struct nir_exec nir_exec;
 
 typedef uint8_t nir_exec_mask_t;
 
-typedef void (*nir_exec_intrinsic_cb)(nir_exec_state *, nir_intrinsic_instr *);
-typedef void (*nir_exec_tex_cb)(nir_exec_state *, nir_tex_instr *);
+/* The one executor handler shape.  Every instruction — ALU, intrinsic,
+ * texture, jump, ... — is bound to one of these, resolved once on the finalized
+ * CFG.  It gets the per-invocation state and its own resolved binding; the
+ * instruction to run is binding->instr, downcast to its concrete type inside
+ * (nir_instr is the base; the typed instrs are the derived forms). */
+struct nir_exec_instr_binding;
+typedef void (*nir_exec_instr_fn)(nir_exec_state *state,
+                                  const struct nir_exec_instr_binding *binding);
+
+/* Driver callbacks share that signature; the two names only document intent. */
+typedef nir_exec_instr_fn nir_exec_intrinsic_cb;
+typedef nir_exec_instr_fn nir_exec_tex_cb;
 
 /* Driver-provided handlers for operations that need external state, such as
  * memory, images, textures, system values, and test-only intrinsics.
@@ -197,12 +207,25 @@ typedef struct nir_exec_option {
    bool todo;
 } nir_exec_option;
 
+/* Per-instruction binding, indexed by nir_instr.index and built once on the
+ * finalized CFG: the instr's type (and op) is resolved to a handler here, so
+ * the hot loop dispatches with a single indirect call and no switch.  Public so
+ * driver callbacks can recover their instruction via binding->instr. */
+struct nir_exec_instr_binding {
+   nir_exec_instr_fn exec;
+   nir_instr *instr;
+};
+
 /* Shared executor object. Per-invocation state lives in nir_exec_state. */
 typedef struct nir_exec {
    uint32_t *ssa;
    unsigned storage_size;
    /* Deepest CFG nesting; sizes the per-state cursor stacks. */
    unsigned max_nesting;
+   /* Per-instruction bindings indexed by nir_instr.index, built once from the
+    * finalized CFG and shared across states. */
+   struct nir_exec_instr_binding *instr_bindings;
+   unsigned num_instrs;
    nir_shader *s;
    nir_function_impl *impl;
    nir_exec_callbacks *callbacks;

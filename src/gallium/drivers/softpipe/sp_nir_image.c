@@ -370,8 +370,9 @@ image_binding(nir_exec_state *state)
 
 /* Load from a bound image; an unbound or incompatible unit reads zero. */
 static void
-exec_image_load(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_image_load(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    uint32_t unit = *(uint32_t *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
    bool is_array;
    enum glsl_sampler_dim dim = image_dim(instr, &is_array);
@@ -396,8 +397,9 @@ exec_image_load(nir_exec_state *state, nir_intrinsic_instr *instr)
 
 /* Store to a bound image; a missing binding is a no-op. */
 static void
-exec_image_store(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_image_store(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    uint32_t unit = *(uint32_t *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
    bool is_array;
    enum glsl_sampler_dim dim = image_dim(instr, &is_array);
@@ -424,8 +426,9 @@ exec_image_store(nir_exec_state *state, nir_intrinsic_instr *instr)
  * data(src[4]) }; nir_exec_atomic_rmw(cmpxchg) writes data when old==cmp, so a
  * swap takes data=src[4], cmp=src[3] (a plain atomic uses src[3] as data). */
 static void
-exec_image_atomic(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_image_atomic(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    uint32_t unit = *(uint32_t *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
    bool is_array;
    enum glsl_sampler_dim dim = image_dim(instr, &is_array);
@@ -465,8 +468,9 @@ exec_image_atomic(nir_exec_state *state, nir_intrinsic_instr *instr)
 
 /* Query imageSize() into the def components. */
 static void
-exec_image_size(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_image_size(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    uint32_t unit = *(uint32_t *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
    bool is_array;
    enum glsl_sampler_dim dim = image_dim(instr, &is_array);
@@ -483,8 +487,9 @@ exec_image_size(nir_exec_state *state, nir_intrinsic_instr *instr)
 
 /* Query imageSamples() (>1 only for multisample resources). */
 static void
-exec_image_samples(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_image_samples(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct pipe_image_view *img = image_binding(state);
    uint32_t unit = *(uint32_t *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
    uint32_t samples = 1;

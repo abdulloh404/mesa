@@ -70,8 +70,9 @@ store_color(nir_exec_state *state, struct quad_header *quad,
 /* Resolve gl_FrontFacing to a NIR bool (~0/0), not the TGSI float face;
  * facing==0 is front (TGSI Face = facing*-2+1 is positive for front). */
 static void
-exec_load_front_face(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_front_face(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct quad_header *quad = state->invocation_slot;
    const uint32_t val = quad->input.facing ? 0u : ~0u;
    uint32_t *dst = nir_exec_def_storage(state, &instr->def, 0);
@@ -82,8 +83,9 @@ exec_load_front_face(nir_exec_state *state, nir_intrinsic_instr *instr)
 /* Build gl_FragCoord (x, y, interpolated z, 1/w).  Softpipe rasterizes in
  * upper-left window coords, so lower-left shaders need a Y flip. */
 static void
-exec_load_frag_coord(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_frag_coord(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct softpipe_context *softpipe = state->exec->private_data;
    struct quad_header *quad = state->invocation_slot;
    const struct shader_info *fs_info = &softpipe->fs->nir->info;
@@ -117,8 +119,9 @@ exec_load_frag_coord(nir_exec_state *state, nir_intrinsic_instr *instr)
 
 /* Evaluate perspective/linear barycentric weights at the pixel center. */
 static void
-exec_load_barycentric_pixel(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_barycentric_pixel(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct quad_header *quad = state->invocation_slot;
    float *dst_u = (float *)nir_exec_def_storage(state, &instr->def, 0);
    float *dst_v = (float *)nir_exec_def_storage(state, &instr->def, 1);
@@ -134,8 +137,9 @@ exec_load_barycentric_pixel(nir_exec_state *state, nir_intrinsic_instr *instr)
 
 /* Evaluate barycentric weights at the pixel center plus a per-lane offset. */
 static void
-exec_load_barycentric_at_offset(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_barycentric_at_offset(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct quad_header *quad = state->invocation_slot;
    float *off_x = (float *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
    float *off_y = (float *)nir_exec_def_storage(state, instr->src[0].ssa, 1);
@@ -153,8 +157,9 @@ exec_load_barycentric_at_offset(nir_exec_state *state, nir_intrinsic_instr *inst
 
 /* Emit the three-component barycentric coords (third weight is 1 - u - v). */
 static void
-exec_load_barycentric_coord_pixel(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_barycentric_coord_pixel(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct quad_header *quad = state->invocation_slot;
    float *dst_u = (float *)nir_exec_def_storage(state, &instr->def, 0);
    float *dst_v = (float *)nir_exec_def_storage(state, &instr->def, 1);
@@ -172,17 +177,19 @@ exec_load_barycentric_coord_pixel(nir_exec_state *state, nir_intrinsic_instr *in
 
 /* Collapse per-sample barycentric to the pixel center (softpipe is single-sample). */
 static void
-exec_load_barycentric_sample(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_barycentric_sample(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
-   exec_load_barycentric_pixel(state, instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   exec_load_barycentric_pixel(state, b);
 }
 
 /* Interpolate a smooth/noperspective varying at the quad's integer pixel coords
  * (setup folds pixel_offset into a0, so +0.5 would double-apply it); perspective
  * coefficients are premultiplied by 1/w, so divide by the interpolated W. */
 static void
-exec_load_interpolated_input(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_interpolated_input(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct quad_header *quad = state->invocation_slot;
    /* base == driver_location (src[1] is the array element offset); setup already
     * resolved interpolation, incl. flatshade for COLOR, into SP_INTERP_*. */
@@ -218,8 +225,9 @@ exec_load_interpolated_input(nir_exec_state *state, nir_intrinsic_instr *instr)
 /* Broadcast a flat (non-interpolated) input; setup stores the constant
  * provoking-vertex value in coef.a0. */
 static void
-exec_load_input(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_input(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct quad_header *quad = state->invocation_slot;
 
    /* gl_FrontFacing arrives as a flat FACE input carrying the TGSI float face;
@@ -250,8 +258,9 @@ exec_load_input(nir_exec_state *state, nir_intrinsic_instr *instr)
  * driver_location) as the cbuf index, since gl_FragDepth/Stencil shift the base;
  * FRAG_RESULT_COLOR broadcasts to all cbufs, DATA0+n targets buffer n. */
 static void
-exec_store_output(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_store_output(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct quad_header *quad = state->invocation_slot;
    struct softpipe_context *softpipe = state->exec->private_data;
    nir_io_semantics sem = nir_intrinsic_io_semantics(instr);

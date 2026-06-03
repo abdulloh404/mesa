@@ -132,8 +132,9 @@ nir_exec_test::divergent_input(nir_const_value *val[NIR_EXEC_WAVESIZE],
 }
 
 static void
-exec_load_input(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_input(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    nir_exec_test *test = (nir_exec_test *)state->exec->private_data;
    nir_const_value *u = &test->inputs[nir_intrinsic_base(instr)];
    for (int c = 0; c < instr->def.num_components; c++) {
@@ -144,8 +145,9 @@ exec_load_input(nir_exec_state *state, nir_intrinsic_instr *instr)
 }
 
 static void
-exec_assert_eq(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_assert_eq(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    assert(instr->intrinsic == nir_intrinsic_unit_test_assert_eq);
    for (int c = 0; c < instr->num_components; c++) {
       uint32_t *ssa0 = nir_exec_def_storage(state, instr->src[0].ssa, c);
@@ -156,8 +158,9 @@ exec_assert_eq(nir_exec_state *state, nir_intrinsic_instr *instr)
 }
 
 static void
-exec_store_output(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_store_output(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    nir_exec_test *test = (nir_exec_test *)state->exec->private_data;
    unsigned base = nir_intrinsic_base(instr);
    unsigned write_mask = nir_intrinsic_write_mask(instr);

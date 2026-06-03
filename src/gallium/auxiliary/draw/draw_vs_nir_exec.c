@@ -67,8 +67,9 @@ static inline float (*vs_out(const struct vs_invoc *iv, unsigned w))[4]
 /* ---- VS-stage nir_exec callbacks (read draw's vertex data directly) ---- */
 
 static void
-exec_load_input(nir_exec_state *s, nir_intrinsic_instr *in)
+exec_load_input(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
    struct vs_invoc *iv = s->invocation_slot;
    const int base = nir_intrinsic_base(in) +
                     *(int *)nir_exec_def_storage(s, in->src[0].ssa, 0);
@@ -80,8 +81,9 @@ exec_load_input(nir_exec_state *s, nir_intrinsic_instr *in)
 }
 
 static void
-exec_store_output(nir_exec_state *s, nir_intrinsic_instr *in)
+exec_store_output(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
    struct vs_invoc *iv = s->invocation_slot;
    nir_def *src = in->src[0].ssa;
    const int base = nir_intrinsic_base(in) +
@@ -107,8 +109,9 @@ exec_store_output(nir_exec_state *s, nir_intrinsic_instr *in)
 
 /* Integer system values, broadcast to all lanes (vertex ids vary per lane). */
 static void
-exec_load_vertex_id(nir_exec_state *s, nir_intrinsic_instr *in)
+exec_load_vertex_id(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
    struct vs_invoc *iv = s->invocation_slot;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
@@ -116,8 +119,9 @@ exec_load_vertex_id(nir_exec_state *s, nir_intrinsic_instr *in)
 }
 
 static void
-exec_load_vertex_id_zero_base(nir_exec_state *s, nir_intrinsic_instr *in)
+exec_load_vertex_id_zero_base(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
    struct vs_invoc *iv = s->invocation_slot;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
@@ -125,8 +129,9 @@ exec_load_vertex_id_zero_base(nir_exec_state *s, nir_intrinsic_instr *in)
 }
 
 static void
-exec_load_base_vertex(nir_exec_state *s, nir_intrinsic_instr *in)
+exec_load_base_vertex(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
    struct vs_invoc *iv = s->invocation_slot;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
@@ -134,8 +139,9 @@ exec_load_base_vertex(nir_exec_state *s, nir_intrinsic_instr *in)
 }
 
 static void
-exec_load_instance_id(nir_exec_state *s, nir_intrinsic_instr *in)
+exec_load_instance_id(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
    struct vs_invoc *iv = s->invocation_slot;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
@@ -143,16 +149,18 @@ exec_load_instance_id(nir_exec_state *s, nir_intrinsic_instr *in)
 }
 
 static void
-exec_load_base_instance(nir_exec_state *s, nir_intrinsic_instr *in)
+exec_load_base_instance(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
       ((int *)dst)[w] = 0;
 }
 
 static void
-exec_load_draw_id(nir_exec_state *s, nir_intrinsic_instr *in)
+exec_load_draw_id(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
       ((int *)dst)[w] = 0;
@@ -161,8 +169,9 @@ exec_load_draw_id(nir_exec_state *s, nir_intrinsic_instr *in)
 /* Constant/UBO reads from draw's constant buffers (vec4-laid-out).  offset is
  * a byte offset; component c is a float within the vec4. */
 static void
-exec_load_ubo(nir_exec_state *s, nir_intrinsic_instr *in)
+exec_load_ubo(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
    struct vs_invoc *iv = s->invocation_slot;
    const unsigned block = *(uint32_t *)nir_exec_def_storage(s, in->src[0].ssa, 0);
    const float *buf = iv->constants ? (const float *)iv->constants[block].ptr : NULL;
@@ -180,8 +189,9 @@ exec_load_ubo(nir_exec_state *s, nir_intrinsic_instr *in)
 }
 
 static void
-exec_load_uniform(nir_exec_state *s, nir_intrinsic_instr *in)
+exec_load_uniform(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
    struct vs_invoc *iv = s->invocation_slot;
    const float *buf = iv->constants ? (const float *)iv->constants[0].ptr : NULL;
    const unsigned words = iv->constants ? iv->constants[0].size / 4 : 0;

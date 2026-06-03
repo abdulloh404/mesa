@@ -44,8 +44,9 @@ sp_buffer_lookup(const struct sp_buffer *buf,
 /* Stage-agnostic (FS/CS) nir_exec buffer/memory callbacks; softpipe is reached
  * via the exec's private_data and the binding stage via the shader info. */
 static void
-exec_load_ubo(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_ubo(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct softpipe_context *softpipe = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    /* The block index is dynamically uniform (read lane 0), but the byte offset
@@ -84,8 +85,9 @@ ssbo_ptr(void *base, uint32_t size, uint32_t offset, uint32_t bytes)
 }
 
 static void
-exec_load_ssbo(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_ssbo(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct softpipe_context *softpipe = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    /* The binding is uniform; the byte offset may be divergent, so it is read
@@ -106,8 +108,9 @@ exec_load_ssbo(nir_exec_state *state, nir_intrinsic_instr *instr)
 }
 
 static void
-exec_store_ssbo(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_store_ssbo(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct softpipe_context *softpipe = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    nir_def *value = instr->src[0].ssa;
@@ -144,8 +147,9 @@ exec_store_ssbo(nir_exec_state *state, nir_intrinsic_instr *instr)
  * "if (old == cmp) *mem = data", so data comes from src[3] and the compare
  * from src[2]. */
 static void
-exec_ssbo_atomic(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_ssbo_atomic(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct softpipe_context *softpipe = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    nir_atomic_op op = nir_intrinsic_atomic_op(instr);
@@ -178,8 +182,9 @@ exec_ssbo_atomic(nir_exec_state *state, nir_intrinsic_instr *instr)
 /* get_ssbo_size: byte size of the bound buffer, used to lower an unsized
  * array's .length().  The binding is uniform, so broadcast to all lanes. */
 static void
-exec_get_ssbo_size(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_get_ssbo_size(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
    struct softpipe_context *softpipe = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    uint32_t binding = *(uint32_t *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
