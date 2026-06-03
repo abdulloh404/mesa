@@ -279,37 +279,41 @@ struct ${type}${width}_vec {
             ${output_type}_t dst = ${expr};
          % endif
 
-         nir_const_value _o;
-         % if output_type == "int1" or output_type == "uint1":
-            _o.b = dst & 1;
-         % elif output_type.startswith("bool"):
-            _o.${get_const_field(output_type)} = -(int)dst;
-         % elif output_type == "float16":
-            if (nir_is_rounding_mode_rtz(execution_mode, 16)) {
-               _o.u16 = _mesa_float_to_float16_rtz(dst);
-            } else {
-               _o.u16 = _mesa_float_to_float16_rtne(dst);
+         % if output_type == "float32":
+            ## Direct bitcast store: no union scratch, no denorm branch (dead at
+            ## execution_mode 0), so the per-lane loop stays vectorizable.
+            _dst_val[_i] = fui(dst);
+         % elif output_type == "float64":
+            {
+               union { double d; uint64_t u; } _w;
+               _w.d = dst;
+               ((uint64_t *)_dst_val)[_i] = _w.u;
             }
          % else:
-            _o.${get_const_field(output_type)} = dst;
-         % endif
-
-         % if type_base_type(output_type) == "float":
-            % if type_has_size(output_type):
-               if (nir_is_denorm_flush_to_zero(execution_mode, ${type_size(output_type)})) {
-                  constant_denorm_flush_to_zero(&_o, ${type_size(output_type)});
+            nir_const_value _o;
+            % if output_type == "int1" or output_type == "uint1":
+               _o.b = dst & 1;
+            % elif output_type.startswith("bool"):
+               _o.${get_const_field(output_type)} = -(int)dst;
+            % elif output_type == "float16":
+               if (nir_is_rounding_mode_rtz(execution_mode, 16)) {
+                  _o.u16 = _mesa_float_to_float16_rtz(dst);
+               } else {
+                  _o.u16 = _mesa_float_to_float16_rtne(dst);
                }
             % else:
-               if (nir_is_denorm_flush_to_zero(execution_mode, ${bit_size})) {
-                  constant_denorm_flush_to_zero(&_o, bit_size);
+               _o.${get_const_field(output_type)} = dst;
+            % endif
+            % if output_type == "float16":
+               if (nir_is_denorm_flush_to_zero(execution_mode, 16)) {
+                  constant_denorm_flush_to_zero(&_o, 16);
                }
-            %endif
-         % endif
-
-         % if type_size(output_type) == 64:
-            ((uint64_t *)_dst_val)[_i] = _o.u64;
-         % else:
-            _dst_val[_i] = _o.u32;
+            % endif
+            % if type_size(output_type) == 64:
+               ((uint64_t *)_dst_val)[_i] = _o.u64;
+            % else:
+               _dst_val[_i] = _o.u32;
+            % endif
          % endif
 
          if (poison)
@@ -388,8 +392,8 @@ evaluate_${fname}(nir_exec_state *state, nir_instr *_ins)
    const uint32_t *_off = state->exec->alu_off + state->exec->alu_off_base[_ins->index];
    const unsigned _nc = _instr->def.num_components;
    for (unsigned _comp = 0; _comp < _nc; _comp++) {
-      uint32_t *_dst_val = state->storage + _off[_comp];
-      uint32_t *_src[NIR_ALU_MAX_INPUTS];
+      uint32_t *restrict _dst_val = state->storage + _off[_comp];
+      const uint32_t *restrict _src[NIR_ALU_MAX_INPUTS];
       % for j in range(op.num_inputs):
       _src[${j}] = state->storage + _off[_nc + ${j} * _nc + _comp];
       % endfor
