@@ -98,6 +98,17 @@ enum mesa_vk_command_buffer_state {
    MESA_VK_COMMAND_BUFFER_STATE_PENDING,
 };
 
+struct vk_debug_buffer_snapshot {
+   const char *label;
+   VkBuffer staging_buffer;
+   VkDeviceAddress addr;
+   VkDeviceMemory mem; 
+   void *data;
+   uint64_t size;
+   struct list_head link;
+   bool spent;
+};
+
 struct vk_command_buffer {
    struct vk_object_base base;
 
@@ -189,6 +200,9 @@ struct vk_command_buffer {
     * Used by the common vk_pipeline implementation
     */
    VkShaderStageFlags pipeline_shader_stages;
+
+   /* list of host-mapped buffer objects for debugging purposes */
+   struct list_head debug_buffer_snapshots;
 };
 
 VK_DEFINE_HANDLE_CASTS(vk_command_buffer, base, VkCommandBuffer,
@@ -264,6 +278,13 @@ vk_upgrade_copy_buffer_to_image2(const VkCopyBufferToImageInfo2* pCopyBufferToIm
 VkCopyDeviceMemoryImageInfoKHR
 vk_upgrade_copy_image_to_buffer2(const VkCopyImageToBufferInfo2* pCopyImageToBufferInfo,
                                  VkDeviceMemoryImageCopyKHR* regions);
+void
+vk_take_buffer_snapshot(struct vk_device *device,
+                        struct vk_command_buffer *commandBuffer,
+                        VkDeviceAddress addr,
+                        uint64_t size,
+                        const char *fmt,
+                        ...);
 
 #ifdef __cplusplus
 }

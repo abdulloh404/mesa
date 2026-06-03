@@ -22,12 +22,14 @@
  */
 
 #include "vk_command_buffer.h"
+#include "vulkan/vulkan_core.h"
 
 #include "vk_alloc.h"
 #include "vk_buffer.h"
 #include "vk_command_pool.h"
 #include "vk_common_entrypoints.h"
 #include "vk_device.h"
+#include "vk_physical_device.h"
 
 #include "vk_util.h"
 
@@ -52,6 +54,7 @@ vk_command_buffer_init_with_params(struct vk_command_buffer *command_buffer,
    command_buffer->region_begin = true;
 
    list_add(&command_buffer->pool_link, &params->pool->command_buffers);
+   list_inithead(&command_buffer->debug_buffer_snapshots);
 
    return VK_SUCCESS;
 }
@@ -86,12 +89,15 @@ vk_command_buffer_reset(struct vk_command_buffer *command_buffer)
       vk_free(&command_buffer->base.device->alloc, (void *)label->pLabelName);
    util_dynarray_clear(&command_buffer->labels);
    command_buffer->region_begin = true;
+   list_inithead(&command_buffer->debug_buffer_snapshots);
 }
 
 void
 vk_command_buffer_begin(struct vk_command_buffer *command_buffer,
                         const VkCommandBufferBeginInfo *pBeginInfo)
 {
+   list_inithead(&command_buffer->debug_buffer_snapshots);
+
    if (command_buffer->state != MESA_VK_COMMAND_BUFFER_STATE_INITIAL &&
        command_buffer->ops->reset != NULL)
       command_buffer->ops->reset(command_buffer, 0);
@@ -1004,4 +1010,127 @@ vk_common_CmdCopyQueryPoolResults(
                                             firstQuery, queryCount,
                                             &addr_range,
                                             buffer->address_flags, flags);
+}
+
+static
+uint32_t find_memory_type_for_buffer_snapshot(
+   struct vk_device *device, 
+   uint32_t type_filter, 
+   VkMemoryPropertyFlags properties) {
+   VkPhysicalDeviceMemoryProperties2 mem_props;
+   mem_props.pNext = NULL;
+   device->physical->dispatch_table.GetPhysicalDeviceMemoryProperties2(
+      (VkPhysicalDevice)device->physical, &mem_props);
+
+   for (uint32_t i = 0; i < mem_props.memoryProperties.memoryTypeCount; i++) {
+      if ((type_filter & (1 << i)) &&
+         (mem_props.memoryProperties.memoryTypes[i].propertyFlags & properties) == properties) {
+         return i;
+      }
+   }
+
+   UNREACHABLE("Memory type not found.\n");
+}
+
+void
+vk_take_buffer_snapshot(
+   struct vk_device *device, 
+   struct vk_command_buffer *commandBuffer, 
+   VkDeviceAddress addr, 
+   uint64_t size, 
+   const char *fmt, 
+   ...) {
+   VkDevice device_handle = vk_device_to_handle(device);
+   VkCommandBuffer commandBuffer_handle = vk_command_buffer_to_handle(commandBuffer);
+   struct vk_debug_buffer_snapshot *dbs = malloc(sizeof(struct vk_debug_buffer_snapshot));
+   dbs->addr = addr;
+   dbs->size = size;
+   dbs->data = malloc(size);
+   dbs->spent = false;
+   va_list ap;
+   va_start(ap, fmt);
+   dbs->label = ralloc_vasprintf(ralloc_context(NULL), fmt, ap);
+   va_end(ap);
+   list_add(&dbs->link, &commandBuffer->debug_buffer_snapshots);
+
+   struct VkBufferCreateInfo buf_ci = {
+      .sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
+      .pNext = NULL,
+      .flags = 0,
+      .size = size,
+      .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+      .sharingMode = VK_SHARING_MODE_EXCLUSIVE
+   };
+
+   device->dispatch_table.CreateBuffer(
+      device_handle, &buf_ci, NULL, &dbs->staging_buffer);
+
+   VkMemoryRequirements mem_reqs = {0};
+   device->dispatch_table.GetBufferMemoryRequirements(
+      device_handle, dbs->staging_buffer, &mem_reqs);
+
+   VkMemoryAllocateInfo alloc_info = {
+      .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+      .allocationSize = mem_reqs.size,
+      .memoryTypeIndex = find_memory_type_for_buffer_snapshot(
+         device, mem_reqs.memoryTypeBits,
+         VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)
+   };
+
+   VkDeviceMemory mem;
+   assert(device->dispatch_table.AllocateMemory(
+      device_handle, &alloc_info, NULL, &mem) == VK_SUCCESS);
+
+   device->dispatch_table.BindBufferMemory(
+      device_handle, dbs->staging_buffer, mem, 0);
+   dbs->mem = mem;
+
+   VkBufferDeviceAddressInfo buffer_dev_addr_info = {
+      .sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
+      .buffer = dbs->staging_buffer
+   };
+
+   VkDeviceAddress dst_addr = device->dispatch_table.GetBufferDeviceAddressKHR(
+      device_handle, &buffer_dev_addr_info);
+
+   VkDeviceMemoryCopyKHR copy_mem_region = {
+      .sType = VK_STRUCTURE_TYPE_COPY_DEVICE_MEMORY_INFO_KHR,
+      .srcRange = {
+         .address = addr,
+         .size = size
+      },
+      .dstRange = {
+         .address = dst_addr,
+         .size = size
+      }
+   };
+
+   VkCopyDeviceMemoryInfoKHR copy_mem_info = {
+      .sType  = VK_STRUCTURE_TYPE_COPY_DEVICE_MEMORY_INFO_KHR,
+      .regionCount = 1,
+      .pRegions = &copy_mem_region
+   };
+
+   VkMemoryBarrier2KHR barrier_all = {
+      .srcStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR,
+      .srcAccessMask = VK_ACCESS_2_MEMORY_READ_BIT_KHR |
+         VK_ACCESS_2_MEMORY_WRITE_BIT_KHR,
+      .dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT_KHR,
+      .dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT_KHR |
+         VK_ACCESS_2_MEMORY_WRITE_BIT_KHR
+   };
+   VkDependencyInfoKHR dependency_info = {
+      .sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO_KHR,
+      .memoryBarrierCount = 1,
+      .pMemoryBarriers = &barrier_all
+   };
+
+   device->dispatch_table.CmdPipelineBarrier2KHR(
+      commandBuffer_handle, &dependency_info);
+   device->dispatch_table.CmdCopyMemoryKHR(
+      commandBuffer_handle,
+      &copy_mem_info
+   );
+   device->dispatch_table.CmdPipelineBarrier2KHR(
+      commandBuffer_handle, &dependency_info);
 }

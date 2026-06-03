@@ -22,7 +22,12 @@
  * IN THE SOFTWARE.
  */
 
+ #include <stdarg.h>
+
 #include "vk_command_pool.h"
+#include "util/macros.h"
+#include "util/ralloc.h"
+#include "vulkan/vulkan_core.h"
 
 #include "vk_alloc.h"
 #include "vk_command_buffer.h"

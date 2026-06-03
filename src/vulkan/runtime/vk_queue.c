@@ -23,6 +23,7 @@
 
 #include "vk_queue.h"
 
+#include "util/list.h"
 #include "util/perf/cpu_trace.h"
 #include "util/u_debug.h"
 #include <inttypes.h>
@@ -36,6 +37,7 @@
 #include "vk_log.h"
 #include "vk_physical_device.h"
 #include "vk_semaphore.h"
+#include "vk_struct_type_cast.h"
 #include "vk_sync.h"
 #include "vk_sync_binary.h"
 #include "vk_sync_dummy.h"
@@ -1281,8 +1283,22 @@ vk_common_QueueSubmit2(VkQueue _queue,
                           VkFence _fence)
 {
    VK_FROM_HANDLE(vk_queue, queue, _queue);
-   VK_FROM_HANDLE(vk_fence, fence, _fence);
    VkResult result;
+
+   struct vk_device *device = queue->base.device;
+   VkDevice device_handle = vk_device_to_handle(device);
+
+   bool needs_fence = false;
+
+   if (_fence == VK_NULL_HANDLE) {
+      VkFenceCreateInfo fence_ci = {
+         .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+      };
+      device->dispatch_table.CreateFence(device_handle, &fence_ci, NULL, &_fence);
+      needs_fence = true;
+   }
+
+   VK_FROM_HANDLE(vk_fence, fence, _fence);
 
    if (vk_device_is_lost(queue->base.device))
       return VK_ERROR_DEVICE_LOST;
@@ -1322,6 +1338,44 @@ vk_common_QueueSubmit2(VkQueue _queue,
       result = vk_queue_submit(queue, last_submit);
       if (unlikely(result != VK_SUCCESS))
          return result;
+   }
+
+   device->dispatch_table.WaitForFences(
+      device_handle, 1, &_fence, true, UINT64_MAX);
+
+   if (needs_fence) {
+      device->dispatch_table.DestroyFence(device_handle, _fence, NULL);
+   }
+
+   for (uint32_t i = 0; i < submitCount; i++) {
+      for (uint32_t j = 0; j < pSubmits[i].commandBufferInfoCount; j++) {
+         VK_FROM_HANDLE(
+            vk_command_buffer, cmdbuf, (pSubmits[i].pCommandBufferInfos[j].commandBuffer));
+         list_for_each_entry_safe(
+            struct vk_debug_buffer_snapshot,
+            dbs,
+            &cmdbuf->debug_buffer_snapshots,
+            link) {
+               if (dbs->spent) continue;
+               void *map;
+               device->dispatch_table.MapMemory(
+               device_handle, dbs->mem, 0, dbs->size, 0, &map);
+               memcpy(dbs->data, map, dbs->size);
+               device->dispatch_table.UnmapMemory(device_handle, dbs->mem);
+               dbs->spent = true;
+
+               char filename[257];
+               snprintf(filename, 256, "%s", dbs->label);
+               printf("Dumping %s...\n", filename);
+               FILE *f = fopen(filename, "w");
+               fwrite(dbs->data, dbs->size, 1, f);
+               fclose(f);
+
+               device->dispatch_table.DestroyBuffer(
+               device_handle, dbs->staging_buffer, NULL);
+               device->dispatch_table.FreeMemory(device_handle, dbs->mem, NULL);
+         }
+      }
    }
 
    return VK_SUCCESS;
