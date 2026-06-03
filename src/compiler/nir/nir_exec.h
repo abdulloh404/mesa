@@ -220,6 +220,14 @@ typedef struct nir_exec {
     * call and no switch. */
    nir_exec_instr_fn *handlers;
    unsigned num_instrs;
+   /* Baked storage word-offsets for per-component ALU, resolved on the frozen
+    * CFG so the ALU evaluator skips the per-component address computation
+    * (def->index lookup + swizzle).  alu_off is a flat pool; alu_off_base
+    * indexes it by nir_instr.index.  Per instr the block is laid out
+    * [dst: num_components][src0: num_components]...[srcN: num_components], each
+    * entry an offset (in uint32 words) into nir_exec_state::storage. */
+   uint32_t *alu_off;
+   uint32_t *alu_off_base;
    nir_shader *s;
    nir_function_impl *impl;
    nir_exec_callbacks *callbacks;

@@ -1187,6 +1187,47 @@ exec_create_bindings(nir_exec *exec)
          exec->handlers[instr->index] = fn;
       }
    }
+
+   /* Bake per-component ALU storage offsets so the evaluator skips the
+    * per-component address math (def->index lookup + swizzle).  The word offset
+    * mirrors nir_exec_def_storage exactly: exec->ssa[def->index] +
+    * chan * NIR_EXEC_WAVESIZE * (64-bit ? 2 : 1). */
+   exec->alu_off_base = rzalloc_array(exec, uint32_t, exec->num_instrs);
+   unsigned total = 0;
+   nir_foreach_block(block, exec->impl) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_alu)
+            continue;
+         nir_alu_instr *a = nir_instr_as_alu(instr);
+         if (!is_per_component(a))
+            continue;
+         exec->alu_off_base[instr->index] = total;
+         total += a->def.num_components * (1 + nir_op_infos[a->op].num_inputs);
+      }
+   }
+   exec->alu_off = rzalloc_array(exec, uint32_t, total ? total : 1);
+   nir_foreach_block(block, exec->impl) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_alu)
+            continue;
+         nir_alu_instr *a = nir_instr_as_alu(instr);
+         if (!is_per_component(a))
+            continue;
+         const unsigned nc = a->def.num_components;
+         const unsigned ni = nir_op_infos[a->op].num_inputs;
+         uint32_t *off = exec->alu_off + exec->alu_off_base[instr->index];
+         const unsigned dwords = a->def.bit_size == 64 ? 2u : 1u;
+         for (unsigned c = 0; c < nc; c++)
+            off[c] = exec->ssa[a->def.index] + c * NIR_EXEC_WAVESIZE * dwords;
+         for (unsigned j = 0; j < ni; j++) {
+            nir_def *sd = a->src[j].src.ssa;
+            const unsigned swords = sd->bit_size == 64 ? 2u : 1u;
+            for (unsigned c = 0; c < nc; c++)
+               off[nc + j * nc + c] =
+                  exec->ssa[sd->index] + a->src[j].swizzle[c] * NIR_EXEC_WAVESIZE * swords;
+         }
+      }
+   }
 }
 
 static int

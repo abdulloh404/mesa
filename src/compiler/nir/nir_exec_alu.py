@@ -137,6 +137,20 @@ get_float_source(nir_const_value value, unsigned execution_mode, unsigned bit_si
 static inline uint32_t nx_ld32(const uint32_t *p, unsigned i) { return p[i]; }
 static inline uint64_t nx_ld64(const uint32_t *p, unsigned i) { return ((const uint64_t *)p)[i]; }
 
+/* Trivial float reads for the monomorphized 32/64-bit hot path: a direct
+ * bitcast of the storage word, no nir_const_value, no helper call, no bit-size
+ * switch -- so the per-lane loop stays inlinable and the compiler vectorizes
+ * it (mulps over the 4-wide quad).  Identical to get_float_source_st at
+ * execution_mode 0, which is what the interpreter always runs with (denorm
+ * flush is a no-op there). */
+static inline float nx_f32(const uint32_t *p, unsigned i) { return uif(nx_ld32(p, i)); }
+static inline double nx_f64(const uint32_t *p, unsigned i)
+{
+   union { uint64_t u; double d; } x;
+   x.u = nx_ld64(p, i);
+   return x.d;
+}
+
 /* Reconstruct the exact nir_const_value get_float_source would have seen, so
  * float fetches (incl. denorm flush) stay identical to the reference. */
 static inline double
@@ -238,6 +252,10 @@ struct ${type}${width}_vec {
                <% continue %>
             % elif input_types[j] == "int1":
                const int1_t src${j} = -(int1_t)(nx_ld32(_src[${j}], _i) & 1);
+            % elif input_types[j] == "float32":
+               const float32_t src${j} = nx_f32(_src[${j}], _i);
+            % elif input_types[j] == "float64":
+               const float64_t src${j} = nx_f64(_src[${j}], _i);
             % elif type_base_type(input_types[j]) == "float":
                const ${input_types[j]}_t src${j} =
                   get_float_source_st(_src[${j}], _i, execution_mode, ${type_size(input_types[j])});
@@ -367,11 +385,13 @@ evaluate_${fname}(nir_exec_state *state, nir_instr *_ins)
    const unsigned bit_size = ${s};
 % endif
 
-   for (unsigned _comp = 0; _comp < _instr->def.num_components; _comp++) {
-      uint32_t *_dst_val = nir_exec_def_storage(state, &_instr->def, _comp);
+   const uint32_t *_off = state->exec->alu_off + state->exec->alu_off_base[_ins->index];
+   const unsigned _nc = _instr->def.num_components;
+   for (unsigned _comp = 0; _comp < _nc; _comp++) {
+      uint32_t *_dst_val = state->storage + _off[_comp];
       uint32_t *_src[NIR_ALU_MAX_INPUTS];
       % for j in range(op.num_inputs):
-      _src[${j}] = nir_exec_def_storage(state, _instr->src[${j}].src.ssa, _instr->src[${j}].swizzle[_comp]);
+      _src[${j}] = state->storage + _off[_nc + ${j} * _nc + _comp];
       % endfor
 % if clean:
 ${evaluate_op(op, bs, None)}
