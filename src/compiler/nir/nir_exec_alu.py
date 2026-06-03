@@ -47,17 +47,27 @@ BLOCKING_HELPERS = [
     'handle_intermediate_float_result',
 ]
 
+# Effective bit sizes to emit a sized evaluator for.  A size-agnostic op
+# (op_bit_sizes None) whose const_expr needs the runtime width has no width to
+# bake from the opcode table -- but bind_alu_func receives the bit_size, so we
+# synthesize the standard integer widths and pick one at bind time.  Without
+# this such ops fell back to a delegate call that passed bit_size 0, which is
+# wrong for width-dependent ops (e.g. ifind_msb's sign-bit scan ran 0 iterations).
+def eff_sizes(op):
+    sizes = op_bit_sizes(op)
+    expr = op.const_expr or ''
+    if sizes is None and re.search(r'\bbit_size\b', expr) \
+       and not re.search(r'(<<|>>)\s*bit_size', expr):
+        return [8, 16, 32, 64]
+    return sizes
+
 def is_native(op):
     expr = op.const_expr or ''
     if any(re.search(r'\b' + re.escape(h) + r'\(', expr) for h in BLOCKING_HELPERS):
         return False
-    # bit_size is baked per sized variant.  A size-agnostic op whose const_expr
-    # needs the runtime width has no single value to bake, so delegate it.
-    if op_bit_sizes(op) is None and re.search(r'\bbit_size\b', expr):
-        return False
-    # Shifting by bit_size is UB at the maximum width.  The const_expr guards it
-    # with a bit_size==64 branch, but with bit_size constant-folded the dead arm
-    # still warns; delegate these (imul_high / umul_high) to the reference.
+    # Width-dependent size-agnostic ops are now baked per size via eff_sizes, so
+    # they evaluate natively.  Only shift-by-bit_size (imul_high / umul_high)
+    # still delegates: its const_expr's bit_size==64 guard warns when folded.
     if re.search(r'(<<|>>)\s*bit_size', expr):
         return False
     return True
@@ -367,7 +377,7 @@ struct ${type}${width}_vec {
 % for name, op in sorted(opcodes.items()):
 % if op.output_size == 0:
 <%
-   sizes = op_bit_sizes(op)
+   sizes = eff_sizes(op)
    clean = is_clean_scalar(op)
    variants = [(name, None)] if sizes is None else \
               [('%s_%d' % (name, s), s) for s in sizes]
@@ -443,12 +453,12 @@ bind_alu_func(nir_op op, unsigned bit_size)
 % for name, op in sorted(opcodes.items()):
 % if op.output_size == 0:
    case nir_op_${name}:
-   % if op_bit_sizes(op) is None:
+   % if eff_sizes(op) is None:
       (void) bit_size;
       return evaluate_${name};
    % else:
       switch (bit_size) {
-      % for s in op_bit_sizes(op):
+      % for s in eff_sizes(op):
       case ${s}: return evaluate_${name}_${s};
       % endfor
       default: return NULL;
@@ -469,6 +479,7 @@ print(Template(template).render(opcodes=opcodes, type_sizes=type_sizes,
                                 type_has_size=type_has_size,
                                 type_add_size=type_add_size,
                                 op_bit_sizes=op_bit_sizes,
+                                eff_sizes=eff_sizes,
                                 get_const_field=get_const_field,
                                 is_native=is_native,
                                 is_clean_scalar=is_clean_scalar))
