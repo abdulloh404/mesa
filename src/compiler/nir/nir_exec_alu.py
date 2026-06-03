@@ -62,6 +62,14 @@ def is_native(op):
         return False
     return True
 
+# A clean scalar op is per-component (output_size 0), reads only per-component
+# scalar inputs (no input_size != 0 vector input), and is natively evaluable.
+# Only these get a storage-native evaluator; everything else (reductions /
+# vector ops with output_size != 0, delegated helpers, replicated dot products
+# with vector inputs) falls back to the union path in exec_scalar/vector_alu.
+def is_clean_scalar(op):
+    return op.output_size == 0 and all(s == 0 for s in op.input_sizes) and is_native(op)
+
 template = """\
 /*
  * Copyright © 2026 yserrr <dlwognsdc610@naver.com>
@@ -89,6 +97,7 @@ template = """\
 #include "util/u_math.h"
 #include "util/u_overflow.h"
 #include "nir_exec_alu.h"
+#include "nir_exec.h"
 #include "nir_constant_expressions.h"
 #include "nir.h"
 
@@ -119,6 +128,26 @@ get_float_source(nir_const_value value, unsigned execution_mode, unsigned bit_si
         constant_denorm_flush_to_zero(&value, bit_size);
 
     return nir_const_value_as_float(value, bit_size);
+}
+
+/* Storage-native accessors.  The interpreter stores one 32-bit word per lane
+ * (a 64-bit value takes two words per lane: lane i is ((uint64_t *)p)[i]).  The
+ * boxed nir_const_value union set .u32/.u64 to exactly this word, so reading a
+ * union field aliases these reinterpretations bit-for-bit. */
+static inline uint32_t nx_ld32(const uint32_t *p, unsigned i) { return p[i]; }
+static inline uint64_t nx_ld64(const uint32_t *p, unsigned i) { return ((const uint64_t *)p)[i]; }
+
+/* Reconstruct the exact nir_const_value get_float_source would have seen, so
+ * float fetches (incl. denorm flush) stay identical to the reference. */
+static inline double
+get_float_source_st(const uint32_t *p, unsigned i, unsigned execution_mode, unsigned bit_size)
+{
+    nir_const_value value;
+    if (bit_size == 64)
+        value.u64 = nx_ld64(p, i);
+    else
+        value.u32 = nx_ld32(p, i);
+    return get_float_source(value, execution_mode, bit_size);
 }
 
 typedef int8_t int1_t;
@@ -208,13 +237,16 @@ struct ${type}${width}_vec {
             % if op.input_sizes[j] != 0:
                <% continue %>
             % elif input_types[j] == "int1":
-               const int1_t src${j} = -(int1_t)_src[${j}][_i].b;
+               const int1_t src${j} = -(int1_t)(nx_ld32(_src[${j}], _i) & 1);
             % elif type_base_type(input_types[j]) == "float":
                const ${input_types[j]}_t src${j} =
-                  get_float_source(_src[${j}][_i], execution_mode, ${type_size(input_types[j])});
+                  get_float_source_st(_src[${j}], _i, execution_mode, ${type_size(input_types[j])});
+            % elif type_size(input_types[j]) == 64:
+               const ${input_types[j]}_t src${j} =
+                  (${input_types[j]}_t)nx_ld64(_src[${j}], _i);
             % else:
                const ${input_types[j]}_t src${j} =
-                  _src[${j}][_i].${get_const_field(input_types[j])};
+                  (${input_types[j]}_t)nx_ld32(_src[${j}], _i);
             % endif
          % endfor
 
@@ -229,30 +261,37 @@ struct ${type}${width}_vec {
             ${output_type}_t dst = ${expr};
          % endif
 
+         nir_const_value _o;
          % if output_type == "int1" or output_type == "uint1":
-            _dst_val[_i].b = dst & 1;
+            _o.b = dst & 1;
          % elif output_type.startswith("bool"):
-            _dst_val[_i].${get_const_field(output_type)} = -(int)dst;
+            _o.${get_const_field(output_type)} = -(int)dst;
          % elif output_type == "float16":
             if (nir_is_rounding_mode_rtz(execution_mode, 16)) {
-               _dst_val[_i].u16 = _mesa_float_to_float16_rtz(dst);
+               _o.u16 = _mesa_float_to_float16_rtz(dst);
             } else {
-               _dst_val[_i].u16 = _mesa_float_to_float16_rtne(dst);
+               _o.u16 = _mesa_float_to_float16_rtne(dst);
             }
          % else:
-            _dst_val[_i].${get_const_field(output_type)} = dst;
+            _o.${get_const_field(output_type)} = dst;
          % endif
 
          % if type_base_type(output_type) == "float":
             % if type_has_size(output_type):
                if (nir_is_denorm_flush_to_zero(execution_mode, ${type_size(output_type)})) {
-                  constant_denorm_flush_to_zero(&_dst_val[_i], ${type_size(output_type)});
+                  constant_denorm_flush_to_zero(&_o, ${type_size(output_type)});
                }
             % else:
                if (nir_is_denorm_flush_to_zero(execution_mode, ${bit_size})) {
-                  constant_denorm_flush_to_zero(&_dst_val[i], bit_size);
+                  constant_denorm_flush_to_zero(&_o, bit_size);
                }
             %endif
+         % endif
+
+         % if type_size(output_type) == 64:
+            ((uint64_t *)_dst_val)[_i] = _o.u64;
+         % else:
+            _dst_val[_i] = _o.u32;
          % endif
 
          if (poison)
@@ -297,42 +336,77 @@ struct ${type}${width}_vec {
    % endif
 </%def>
 
-## One evaluator per (op, bit size).  Native ops inline the const_expr body;
-## the rest delegate to nir_eval_const_opcode with the op and width fixed.
+## One evaluator per (op, bit size) for the per-component (output_size 0) ALU
+## that exec_scalar_alu dispatches.  Clean scalar ops inline the const_expr body
+## directly over storage; the rest stay bound but bounce through
+## nir_eval_const_opcode internally, boxing storage<->union only on this cold
+## path.  output_size != 0 reductions/vector ops are not emitted here:
+## exec_vector_alu evaluates them on its own (separate call shape).
 % for name, op in sorted(opcodes.items()):
+% if op.output_size == 0:
 <%
    sizes = op_bit_sizes(op)
-   native = is_native(op)
+   clean = is_clean_scalar(op)
    variants = [(name, None)] if sizes is None else \
               [('%s_%d' % (name, s), s) for s in sizes]
 %>
 % for fname, s in variants:
+<%
+   bs = 0 if s is None else s
+   input_types = [type_add_size(t, bs) for t in op.input_types]
+   output_type = type_add_size(op.output_type, bs)
+%>
 static nir_component_mask_t
-evaluate_${fname}(nir_const_value *_dst_val, UNUSED unsigned num_components,
-                  UNUSED nir_const_value **_src, UNUSED unsigned execution_mode)
+evaluate_${fname}(uint32_t *_dst_val, UNUSED unsigned num_components,
+                  uint32_t * const *_src, UNUSED unsigned execution_mode)
 {
    nir_component_mask_t poison_mask = 0;
-% if native:
+% if clean:
    % if 'bit_size' in (op.const_expr or ''):
    const unsigned bit_size = ${s};
    % endif
-${evaluate_op(op, 0 if s is None else s, None)}
+${evaluate_op(op, bs, None)}
 % else:
-   nir_eval_const_opcode(nir_op_${name}, _dst_val, &poison_mask,
-                         num_components, ${0 if s is None else s}, _src,
-                         execution_mode);
+   /* Box the storage lanes into the union the reference evaluator expects, run
+    * it, then write the result words back. */
+   nir_const_value _us[${max(op.num_inputs, 1)}][NIR_EXEC_WAVESIZE] = {0};
+   nir_const_value *_ps[${max(op.num_inputs, 1)}];
+   % for j in range(op.num_inputs):
+   for (unsigned _i = 0; _i < num_components; _i++)
+      % if type_size(input_types[j]) == 64:
+      _us[${j}][_i].u64 = nx_ld64(_src[${j}], _i);
+      % else:
+      _us[${j}][_i].u32 = nx_ld32(_src[${j}], _i);
+      % endif
+   _ps[${j}] = _us[${j}];
+   % endfor
+   nir_const_value _ud[NIR_EXEC_WAVESIZE];
+   nir_eval_const_opcode(nir_op_${name}, _ud, &poison_mask,
+                         num_components, ${bs}, _ps, execution_mode);
+   for (unsigned _i = 0; _i < num_components; _i++)
+   % if type_size(output_type) == 64:
+      ((uint64_t *)_dst_val)[_i] = _ud[_i].u64;
+   % else:
+      _dst_val[_i] = _ud[_i].u32;
+   % endif
 % endif
    return poison_mask;
 }
 
 % endfor
+% endif
 % endfor
 
+/* Resolve a per-component (output_size 0) ALU op to its evaluator.  Reductions
+ * and vector ops (output_size != 0) are not bound here; exec_vector_alu runs
+ * them directly, so this is only ever queried for the scalar path and the
+ * default NULL is unreachable from there. */
 nir_exec_alu_func
 bind_alu_func(nir_op op, unsigned bit_size)
 {
    switch (op) {
 % for name, op in sorted(opcodes.items()):
+% if op.output_size == 0:
    case nir_op_${name}:
    % if op_bit_sizes(op) is None:
       (void) bit_size;
@@ -345,6 +419,7 @@ bind_alu_func(nir_op op, unsigned bit_size)
       default: return NULL;
       }
    % endif
+% endif
 % endfor
    default:
       return NULL;
@@ -360,4 +435,5 @@ print(Template(template).render(opcodes=opcodes, type_sizes=type_sizes,
                                 type_add_size=type_add_size,
                                 op_bit_sizes=op_bit_sizes,
                                 get_const_field=get_const_field,
-                                is_native=is_native))
+                                is_native=is_native,
+                                is_clean_scalar=is_clean_scalar))

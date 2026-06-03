@@ -18,10 +18,13 @@ extern "C" {
 #endif
 
 /* A monomorphized ALU evaluator: opcode and bit size are fixed, mirroring one
- * arm of nir_eval_const_opcode. */
-typedef nir_component_mask_t (*nir_exec_alu_func)(nir_const_value *dst,
-                                                  unsigned num_components,
-                                                  nir_const_value **src,
+ * arm of nir_eval_const_opcode.  It works directly on interpreter storage:
+ * dst and each src[i] point at a component's lane-contiguous words (a 64-bit
+ * value occupies two words per lane), and num_lanes lanes are evaluated, so the
+ * hot path needs no nir_const_value boxing. */
+typedef nir_component_mask_t (*nir_exec_alu_func)(uint32_t *dst,
+                                                  unsigned num_lanes,
+                                                  uint32_t * const *src,
                                                   unsigned execution_mode);
 
 /* Resolve (op, bit_size) to its evaluator once, when the instr binding table

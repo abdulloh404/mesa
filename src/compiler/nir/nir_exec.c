@@ -186,48 +186,20 @@ exec_scalar_alu(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 {
    nir_alu_instr *instr = nir_instr_as_alu(b->instr);
    nir_def *def = &instr->def;
-   nir_const_value src[NIR_ALU_MAX_INPUTS][NIR_MAX_VEC_COMPONENTS][NIR_EXEC_WAVESIZE];
+   const unsigned num_inputs = nir_op_infos[instr->op].num_inputs;
    assert(def->bit_size == 32 || def->bit_size == 64);
 
-   /* Each source is fetched at its own bit size (conversion ops mix sizes),
-    * stored into the nir_const_value union; the result is written at the
-    * destination bit size. */
-   for (int input = 0; input < nir_op_infos[instr->op].num_inputs; input++) {
-      nir_def *src_def = instr->src[input].src.ssa;
-      for (int c = 0; c < nir_ssa_alu_instr_src_components(instr, input); c++) {
-         uint32_t *ssa = nir_exec_def_storage(state, src_def, instr->src[input].swizzle[c]);
-         if (src_def->bit_size == 64) {
-            uint64_t *s = (uint64_t *)ssa;
-            for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
-               src[input][c][w].u64 = s[w];
-         } else {
-            for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
-               src[input][c][w].u32 = *(ssa + w);
-         }
-      }
-   }
-
-   /* ALU has no side effects, so write all lanes, including inactive/helper
-    * lanes. Derivatives need valid helper-lane values.
-    */
+   /* ALU has no side effects, so evaluate all lanes, including inactive/helper
+    * lanes (derivatives need valid helper-lane values).  The bound evaluator
+    * has the opcode and bit size baked in and reads/writes storage directly,
+    * with no opcode switch and no nir_const_value boxing: each src[input] is the
+    * lane-contiguous storage for that swizzled component, dst likewise. */
    for (int c = 0; c < def->num_components; c++) {
-      nir_const_value *p_src[NIR_ALU_MAX_INPUTS];
-      for (int input = 0; input < nir_op_infos[instr->op].num_inputs; input++) {
-         p_src[input] = src[input][c];
-      }
-      nir_const_value result[NIR_MAX_VEC_COMPONENTS];
-      nir_eval_const_opcode(instr->op, result, NULL, NIR_EXEC_WAVESIZE,
-                            exec_alu_bit_size(instr), p_src, 0);
-
-      uint32_t *ssa = nir_exec_def_storage(state, def, c);
-      if (def->bit_size == 64) {
-         uint64_t *d = (uint64_t *)ssa;
-         for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
-            d[w] = result[w].u64;
-      } else {
-         for (int w = 0; w < NIR_EXEC_WAVESIZE; w++)
-            ssa[w] = result[w].u32;
-      }
+      uint32_t *srcp[NIR_ALU_MAX_INPUTS];
+      for (unsigned input = 0; input < num_inputs; input++)
+         srcp[input] = nir_exec_def_storage(state, instr->src[input].src.ssa,
+                                            instr->src[input].swizzle[c]);
+      b->alu_fn(nir_exec_def_storage(state, def, c), NIR_EXEC_WAVESIZE, srcp, 0);
    }
 }
 
@@ -1248,11 +1220,18 @@ exec_create_bindings(nir_exec *exec)
    nir_foreach_block(block, exec->impl) {
       nir_foreach_instr(instr, block) {
          nir_exec_instr_fn fn;
+         nir_exec_alu_func alu_fn = NULL;
          switch (instr->type) {
-         case nir_instr_type_alu:
-            fn = is_per_component(nir_instr_as_alu(instr)) ? exec_scalar_alu
-                                                           : exec_vector_alu;
+         case nir_instr_type_alu: {
+            nir_alu_instr *alu = nir_instr_as_alu(instr);
+            if (is_per_component(alu)) {
+               fn = exec_scalar_alu;
+               alu_fn = bind_alu_func(alu->op, exec_alu_bit_size(alu));
+            } else {
+               fn = exec_vector_alu;
+            }
             break;
+         }
          case nir_instr_type_intrinsic:   fn = exec_intrinsic;   break;
          case nir_instr_type_load_const:  fn = exec_load_const;  break;
          case nir_instr_type_tex:         fn = exec_tex_instr;   break;
@@ -1262,6 +1241,7 @@ exec_create_bindings(nir_exec *exec)
          }
          exec->instr_bindings[instr->index].exec = fn;
          exec->instr_bindings[instr->index].instr = instr;
+         exec->instr_bindings[instr->index].alu_fn = alu_fn;
       }
    }
 }

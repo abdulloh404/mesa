@@ -21,6 +21,7 @@
 
 #include "nir.h"
 #include "nir_constant_expressions.h"
+#include "nir_exec_alu.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -214,6 +215,10 @@ typedef struct nir_exec_option {
 struct nir_exec_instr_binding {
    nir_exec_instr_fn exec;
    nir_instr *instr;
+   /* Per-component ALU only: the monomorphized (op, bit size) evaluator that
+    * works directly on storage, so exec_scalar_alu runs no opcode switch and no
+    * nir_const_value boxing.  NULL for everything else. */
+   nir_exec_alu_func alu_fn;
 };
 
 /* Shared executor object. Per-invocation state lives in nir_exec_state. */
