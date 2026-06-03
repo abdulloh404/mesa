@@ -60,7 +60,6 @@ kill_lanes(nir_exec_cursor *c, nir_exec_mask_t lanes)
 static inline void
 push_cond(nir_exec_cursor *c, nir_exec_mask_t m)
 {
-   assert(c->cond_sp < NIR_EXEC_MAX_NESTING);
    c->cond_stack[c->cond_sp++] = m;
 }
 
@@ -83,7 +82,6 @@ push_loop(nir_exec_cursor *c,
           nir_exec_mask_t lm,
           nir_exec_mask_t cm)
 {
-   assert(c->loop_sp < NIR_EXEC_MAX_NESTING);
    c->loop_stack[c->loop_sp] = lm;
    c->cont_stack[c->loop_sp] = cm;
    c->loop_sp++;
@@ -1266,6 +1264,43 @@ type_size(const struct glsl_type *type, bool bindless)
    return glsl_count_attribute_slots(type, bindless);
 }
 
+/* Return the deepest control-flow nesting in a cf list: an if counts one over
+ * the deeper of its branches, a loop one over its body, blocks count nothing.
+ * Recursion depth equals the nesting depth, which is tiny. */
+static unsigned
+cf_list_max_nesting(struct exec_list *list)
+{
+   unsigned max = 0;
+   foreach_list_typed(nir_cf_node, node, node, list) {
+      unsigned depth = 0;
+      switch (node->type) {
+      case nir_cf_node_if: {
+         nir_if *nif = nir_cf_node_as_if(node);
+         depth = 1 + MAX2(cf_list_max_nesting(&nif->then_list),
+                          cf_list_max_nesting(&nif->else_list));
+         break;
+      }
+      case nir_cf_node_loop:
+         depth = 1 + cf_list_max_nesting(&nir_cf_node_as_loop(node)->body);
+         break;
+      case nir_cf_node_block:
+         break;
+      case nir_cf_node_function:
+         UNREACHABLE("function nested in function?");
+      }
+      max = MAX2(max, depth);
+   }
+   return max;
+}
+
+/* Measure the cursor stack depth this shader needs, so the cond/loop/cont
+ * stacks size to the real CFG instead of a fixed cap. */
+static unsigned
+exec_max_nesting(nir_function_impl *impl)
+{
+   return cf_list_max_nesting(&impl->body);
+}
+
 nir_exec *
 nir_exec_create(nir_shader *s,
                 nir_exec_callbacks *callbacks,
@@ -1352,6 +1387,7 @@ nir_exec_create(nir_shader *s,
    exec->callbacks = callbacks;
    exec->private_data = private_data;
    exec->option = option;
+   exec->max_nesting = exec_max_nesting(exec->impl);
 
    exec_create_storage(exec);
    return exec;
@@ -1369,6 +1405,13 @@ nir_exec_create_state(nir_exec *exec)
    nir_exec_state *state = rzalloc(exec, nir_exec_state);
    state->exec = exec;
    state->storage = rzalloc_array(state, uint32_t, exec->storage_size);
+
+   /* Cursor stacks sized to the shader's CFG nesting; clamp to 1 so a
+    * control-flow-free shader still gets a valid (unused) allocation. */
+   unsigned depth = MAX2(exec->max_nesting, 1);
+   state->cursor.cond_stack = rzalloc_array(state, nir_exec_mask_t, depth);
+   state->cursor.loop_stack = rzalloc_array(state, nir_exec_mask_t, depth);
+   state->cursor.cont_stack = rzalloc_array(state, nir_exec_mask_t, depth);
    return state;
 }
 

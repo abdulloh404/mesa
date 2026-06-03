@@ -28,7 +28,6 @@ extern "C" {
 
 #define NIR_EXEC_WAVESIZE     4
 #define NIR_EXEC_NUM_CHANNELS 4
-#define NIR_EXEC_MAX_NESTING  64
 #define NIR_EXEC_LANE_FULL    0b1111
 
 /* Iterate every lane of the wave. */
@@ -185,9 +184,9 @@ typedef struct nir_exec_cursor {
    nir_exec_mask_t current_non_helper_mask;
 
    /* Structured-control stacks */
-   nir_exec_mask_t cond_stack[NIR_EXEC_MAX_NESTING];
-   nir_exec_mask_t loop_stack[NIR_EXEC_MAX_NESTING];
-   nir_exec_mask_t cont_stack[NIR_EXEC_MAX_NESTING];
+   nir_exec_mask_t* cond_stack;
+   nir_exec_mask_t* loop_stack;
+   nir_exec_mask_t* cont_stack;
 
    /* loop_stack and cont_stack share the same depth. */
    int cond_sp;
@@ -202,6 +201,8 @@ typedef struct nir_exec_option {
 typedef struct nir_exec {
    uint32_t *ssa;
    unsigned storage_size;
+   /* Deepest CFG nesting; sizes the per-state cursor stacks. */
+   unsigned max_nesting;
    nir_shader *s;
    nir_function_impl *impl;
    nir_exec_callbacks *callbacks;
