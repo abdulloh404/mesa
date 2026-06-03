@@ -4305,10 +4305,11 @@ wait_finish_tiling(struct panvk_cmd_buffer *cmdbuf)
 static uint32_t
 calc_tiler_oom_handler_idx(struct panvk_cmd_buffer *cmdbuf)
 {
+   bool protm = cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
    const struct pan_fb_layout *fb = &cmdbuf->state.gfx.render.fb.layout;
    const bool has_zs_crc_ext = render_needs_zs_crc_ext(cmdbuf);
 
-   return get_tiler_oom_handler_idx(has_zs_crc_ext, fb->rt_count);
+   return get_tiler_oom_handler_idx(protm, has_zs_crc_ext, fb->rt_count);
 }
 
 static void
@@ -4509,6 +4510,7 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
       &cmdbuf->state.cs[PANVK_SUBQUEUE_FRAGMENT].tracing;
    struct cs_builder *b = panvk_get_cs_builder(cmdbuf, PANVK_SUBQUEUE_FRAGMENT);
    bool has_oq_chain = cmdbuf->state.gfx.render.oq.chain != 0;
+   bool protm = cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
 
    /* Now initialize the fragment bits. */
    cs_update_frag_ctx(b) {
@@ -4598,11 +4600,15 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
 #if PAN_ARCH >= 14
       cs_update_frag_ctx(b)
          cs_emit_layer_fragment_state(b, fbd_pointer);
-      cs_trace_run_fragment2(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
-                             false, MALI_TILE_RENDER_ORDER_Z_ORDER);
+      cs_cond_prot_region(b, protm) {
+         cs_trace_run_fragment2(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
+                                false, MALI_TILE_RENDER_ORDER_Z_ORDER);
+      }
 #else
-      cs_trace_run_fragment(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
-                            false, MALI_TILE_RENDER_ORDER_Z_ORDER);
+      cs_cond_prot_region(b, protm) {
+         cs_trace_run_fragment(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
+                               false, MALI_TILE_RENDER_ORDER_Z_ORDER);
+      }
 #endif
    } else {
       struct cs_index run_fragment_regs = cs_scratch_reg_tuple(b, 0, 4);
@@ -4615,11 +4621,15 @@ issue_fragment_jobs(struct panvk_cmd_buffer *cmdbuf)
 #if PAN_ARCH >= 14
          cs_update_frag_ctx(b)
             cs_emit_layer_fragment_state(b, fbd_pointer);
-         cs_trace_run_fragment2(b, tracing_ctx, run_fragment_regs, false,
-                                MALI_TILE_RENDER_ORDER_Z_ORDER);
+         cs_cond_prot_region(b, protm) {
+            cs_trace_run_fragment2(b, tracing_ctx, run_fragment_regs, false,
+                                   MALI_TILE_RENDER_ORDER_Z_ORDER);
+         }
 #else
-         cs_trace_run_fragment(b, tracing_ctx, run_fragment_regs, false,
-                               MALI_TILE_RENDER_ORDER_Z_ORDER);
+         cs_cond_prot_region(b, protm) {
+            cs_trace_run_fragment(b, tracing_ctx, run_fragment_regs, false,
+                                  MALI_TILE_RENDER_ORDER_Z_ORDER);
+         }
 #endif
 
          cs_update_frag_ctx(b)

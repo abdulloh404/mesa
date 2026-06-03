@@ -37,6 +37,7 @@ panvk_per_arch(dispatch_precomp)(struct panvk_precomp_ctx *ctx,
    const struct panvk_shader_variant *shader =
       panvk_per_arch(precomp_cache_get)(dev->precomp_cache, idx);
    assert(shader);
+   bool protm = cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
 
    struct pan_ptr push_uniforms = panvk_cmd_alloc_dev_mem(
       cmdbuf, desc, BIFROST_PRECOMPILED_KERNEL_SYSVALS_SIZE + data_size, 16);
@@ -166,8 +167,11 @@ panvk_per_arch(dispatch_precomp)(struct panvk_precomp_ctx *ctx,
       panvk_per_arch(calculate_task_axis_and_increment)(
          shader, phys_dev, &dim, &task_axis, &task_increment);
    }
-   cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
-                        task_increment, task_axis, PANVK_PRECOMP_RES_SEL);
+
+   cs_cond_prot_region(b, protm) {
+      cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
+                           task_increment, task_axis, PANVK_PRECOMP_RES_SEL);
+   }
 
    if (barrier & PANLIB_BARRIER_CSF_SYNC)
       panvk_per_arch(cmd_signal_barrier)(cmdbuf, PANVK_CSF_BARRIER_SYNC);

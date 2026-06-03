@@ -104,11 +104,13 @@ struct panvk_fb_layer_state {
 #endif /* PAN_ARCH >= 14 */
 
 static inline uint32_t
-get_tiler_oom_handler_idx(bool has_zs_ext, uint32_t rt_count)
+get_tiler_oom_handler_idx(bool protm, bool has_zs_ext, uint32_t rt_count)
 {
    assert(rt_count >= 1 && rt_count <= MAX_RTS);
-   uint32_t idx = has_zs_ext * MAX_RTS + (rt_count - 1);
-   assert(idx < 2 * MAX_RTS);
+   uint32_t idx =
+      (protm * 2 * MAX_RTS) + (has_zs_ext * MAX_RTS) + (rt_count - 1);
+   assert(idx < (protm ? 2 : 1) * 2 * MAX_RTS);
+
    return idx;
 }
 

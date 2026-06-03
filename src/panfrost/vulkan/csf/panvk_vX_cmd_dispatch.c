@@ -230,6 +230,7 @@ panvk_per_arch(cmd_dispatch_shader)(
       info->direct.wg_count.z,
    };
    bool indirect = info->indirect.buffer_dev_addr != 0;
+   bool protm = cmdbuf->vk.pool->flags & VK_COMMAND_POOL_CREATE_PROTECTED_BIT;
 
    /* Only used for indirect dispatch */
    unsigned wg_per_task = 0;
@@ -338,17 +339,21 @@ panvk_per_arch(cmd_dispatch_shader)(
           * but this is somewhat offset by run_compute being a native
           * instruction. */
          unsigned task_axis = MALI_TASK_AXIS_X;
-         cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
-                              wg_per_task, task_axis,
-                              PANVK_COMPUTE_RES_SEL);
+
+         cs_cond_prot_region(b, protm) {
+            cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
+                                 wg_per_task, task_axis, PANVK_COMPUTE_RES_SEL);
+         }
       } else {
          unsigned task_axis = MALI_TASK_AXIS_X;
          unsigned task_increment = 0;
          panvk_per_arch(calculate_task_axis_and_increment)(
             cs, phys_dev, &dim, &task_axis, &task_increment);
-         cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
-                              task_increment, task_axis,
-                              PANVK_COMPUTE_RES_SEL);
+         cs_cond_prot_region(b, protm) {
+            cs_trace_run_compute(b, tracing_ctx, cs_scratch_reg_tuple(b, 0, 4),
+                                 task_increment, task_axis,
+                                 PANVK_COMPUTE_RES_SEL);
+         }
       }
    }
 

@@ -174,9 +174,9 @@ invalidate_crc_addrs_from_oom_ctx(struct cs_builder *b,
 
 static size_t
 generate_tiler_oom_handler(struct panvk_device *dev,
-                           struct cs_buffer handler_mem, bool has_zs_ext,
-                           uint32_t rt_count, bool tracing_enabled,
-                           uint32_t *dump_region_size)
+                           struct cs_buffer handler_mem, bool protm,
+                           bool has_zs_ext, uint32_t rt_count,
+                           bool tracing_enabled, uint32_t *dump_region_size)
 {
    assert(rt_count >= 1 && rt_count <= MAX_RTS);
 
@@ -274,15 +274,18 @@ generate_tiler_oom_handler(struct panvk_device *dev,
 #if PAN_ARCH >= 14
          /* Emit the scratch fbd layer state. */
          cs_emit_layer_fragment_state(&b, scratch_fbd_ptr_reg);
-
-         cs_trace_run_fragment2(&b, &tracing_ctx, run_fragment_regs, false,
-                                MALI_TILE_RENDER_ORDER_Z_ORDER);
+         cs_cond_prot_region(&b, protm) {
+            cs_trace_run_fragment2(&b, &tracing_ctx, run_fragment_regs, false,
+                                   MALI_TILE_RENDER_ORDER_Z_ORDER);
+         }
 #else
          /* Set FBD pointer to the scratch fbd */
          cs_add_imm64(&b, cs_sr_reg64(&b, FRAGMENT, FBD_POINTER),
                       scratch_fbd_ptr_reg, fb_tag.opaque[0]);
-         cs_trace_run_fragment(&b, &tracing_ctx, run_fragment_regs, false,
-                               MALI_TILE_RENDER_ORDER_Z_ORDER);
+         cs_cond_prot_region(&b, protm) {
+            cs_trace_run_fragment(&b, &tracing_ctx, run_fragment_regs, false,
+                                  MALI_TILE_RENDER_ORDER_Z_ORDER);
+         }
 #endif
 
          /* Serialize run fragments since we reuse FBD for the runs */
@@ -367,40 +370,49 @@ generate_tiler_oom_handler(struct panvk_device *dev,
 VkResult
 panvk_per_arch(init_tiler_oom)(struct panvk_device *device)
 {
+   bool protm_supported = pan_kmod_protm_supported(device->kmod.dev);
    const bool tracing_enabled = PANVK_DEBUG(TRACE);
    VkResult result = panvk_priv_bo_create(
-      device, TILER_OOM_HANDLER_MAX_SIZE * 2 * MAX_RTS,
+      device,
+      TILER_OOM_HANDLER_MAX_SIZE * (protm_supported ? 2 : 1) * 2 * MAX_RTS,
       panvk_device_adjust_bo_flags(device, PAN_KMOD_BO_FLAG_WB_MMAP),
       VK_SYSTEM_ALLOCATION_SCOPE_DEVICE, &device->tiler_oom.handlers_bo);
    if (result != VK_SUCCESS)
       return result;
 
-   for (uint32_t zs_ext = 0; zs_ext <= 1; zs_ext++) {
-      for (uint32_t rt_count = 1; rt_count <= MAX_RTS; rt_count++) {
-         uint32_t idx = get_tiler_oom_handler_idx(zs_ext, rt_count);
-         size_t offset = idx * TILER_OOM_HANDLER_MAX_SIZE;
+   for (uint32_t protm = 0; protm <= 1; protm++) {
+      /* Skip protm OOM handler generation if protm is not supported. */
+      if (protm && !protm_supported)
+         continue;
 
-         struct cs_buffer handler_mem = {
-            .cpu = device->tiler_oom.handlers_bo->addr.host + offset,
-            .gpu = device->tiler_oom.handlers_bo->addr.dev + offset,
-            .capacity = TILER_OOM_HANDLER_MAX_SIZE / sizeof(uint64_t),
-         };
+      for (uint32_t zs_ext = 0; zs_ext <= 1; zs_ext++) {
+         for (uint32_t rt_count = 1; rt_count <= MAX_RTS; rt_count++) {
+            uint32_t idx =
+               get_tiler_oom_handler_idx(protm_supported, zs_ext, rt_count);
+            size_t offset = idx * TILER_OOM_HANDLER_MAX_SIZE;
 
-         uint32_t dump_region_size;
-         size_t handler_length =
-            generate_tiler_oom_handler(device, handler_mem, zs_ext, rt_count,
-                                       tracing_enabled, &dump_region_size);
+            struct cs_buffer handler_mem = {
+               .cpu = device->tiler_oom.handlers_bo->addr.host + offset,
+               .gpu = device->tiler_oom.handlers_bo->addr.dev + offset,
+               .capacity = TILER_OOM_HANDLER_MAX_SIZE / sizeof(uint64_t),
+            };
 
-         /* Use memset(0) to make sure the remaining space is filled with NOP
-          * instructions. */
-         assert(handler_length <= TILER_OOM_HANDLER_MAX_SIZE);
-         memset((uint8_t *)handler_mem.cpu + handler_length, 0,
-                TILER_OOM_HANDLER_MAX_SIZE - handler_length);
-         device->dump_region_size[PANVK_SUBQUEUE_FRAGMENT] =
-            MAX2(device->dump_region_size[PANVK_SUBQUEUE_FRAGMENT],
-                 dump_region_size);
+            uint32_t dump_region_size;
+            size_t handler_length = generate_tiler_oom_handler(
+               device, handler_mem, protm_supported, zs_ext, rt_count,
+               tracing_enabled, &dump_region_size);
+
+            /* Use memset(0) to make sure the remaining space is filled with NOP
+             * instructions. */
+            assert(handler_length <= TILER_OOM_HANDLER_MAX_SIZE);
+            memset((uint8_t *)handler_mem.cpu + handler_length, 0,
+                   TILER_OOM_HANDLER_MAX_SIZE - handler_length);
+            device->dump_region_size[PANVK_SUBQUEUE_FRAGMENT] =
+               MAX2(device->dump_region_size[PANVK_SUBQUEUE_FRAGMENT],
+                    dump_region_size);
+         }
+         device->tiler_oom.handler_stride = TILER_OOM_HANDLER_MAX_SIZE;
       }
-      device->tiler_oom.handler_stride = TILER_OOM_HANDLER_MAX_SIZE;
    }
 
    panvk_priv_bo_flush(device->tiler_oom.handlers_bo, 0,
