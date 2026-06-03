@@ -536,7 +536,8 @@ build_push_write_push_const(nir_builder *b, struct nvk_nir_push *p,
    assert(pc_range->size % 4 == 0);
    const uint32_t dw_count = pc_range->size / 4;
 
-   assert(!(pc_range->stageFlags & VK_SHADER_STAGE_COMPUTE_BIT));
+   assert(!(pc_range->stageFlags != VK_SHADER_STAGE_ALL &&
+            pc_range->stageFlags & VK_SHADER_STAGE_COMPUTE_BIT));
    if (nvk_use_hw_root_table(&pdev->info, true)) {
       const uint32_t table = nvk_hw_root_table_index(push);
       static_assert(nvk_hw_root_table_offset(push) == 0,
@@ -564,7 +565,8 @@ build_push_gfx_const(nir_builder *b, struct nvk_nir_push *p, nir_def *token_addr
    const VkPushConstantRange *pc_range = &token->updateRange;
 
    // TODO: Compute
-   assert(!(pc_range->stageFlags & VK_SHADER_STAGE_COMPUTE_BIT));
+   assert(!(pc_range->stageFlags != VK_SHADER_STAGE_ALL &&
+            pc_range->stageFlags & VK_SHADER_STAGE_COMPUTE_BIT));
 
    assert(pc_range->size % 4 == 0);
    const uint32_t dw_count = pc_range->size / 4;
@@ -583,7 +585,8 @@ build_push_gfx_seq_idx(nir_builder *b, struct nvk_nir_push *p,
    const VkPushConstantRange *pc_range = &token->updateRange;
 
    // TODO: Compute
-   assert(!(pc_range->stageFlags & VK_SHADER_STAGE_COMPUTE_BIT));
+   assert(!(pc_range->stageFlags != VK_SHADER_STAGE_ALL &&
+            pc_range->stageFlags & VK_SHADER_STAGE_COMPUTE_BIT));
    assert(pc_range->size == 4);
 
    build_push_write_push_const(b, p, pdev, pc_range);
