@@ -107,9 +107,9 @@ fill_grid_size(struct pipe_context *context,
 
 /* Load gl_LocalInvocationID; component x varies per lane (x-contiguous quad). */
 static void
-exec_load_local_invocation_id(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_load_local_invocation_id(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const struct cs_thread *t = state->invocation_slot;
    const int n = MIN2((int)instr->def.num_components, 3);
    if (n >= 1) {
@@ -123,9 +123,9 @@ exec_load_local_invocation_id(nir_exec_state *state, const struct nir_exec_instr
 
 /* Load gl_LocalInvocationIndex = (z*H + y)*W + x. */
 static void
-exec_load_local_invocation_index(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_load_local_invocation_index(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const struct cs_thread *t = state->invocation_slot;
    const struct block *blk = t->block;
    uint32_t *dst = nir_exec_def_storage(state, &instr->def, 0);
@@ -136,9 +136,9 @@ exec_load_local_invocation_index(nir_exec_state *state, const struct nir_exec_in
 
 /* Load gl_GlobalInvocationID = wg*size + local; component x varies per lane. */
 static void
-exec_load_global_invocation_id(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_load_global_invocation_id(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const struct cs_thread *t = state->invocation_slot;
    const struct block *blk = t->block;
    const int gx = t->wg.x * blk->size.x + t->local.x;
@@ -156,43 +156,43 @@ exec_load_global_invocation_id(nir_exec_state *state, const struct nir_exec_inst
 
 /* Load gl_WorkGroupID. */
 static void
-exec_load_workgroup_id(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_load_workgroup_id(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const struct cs_thread *t = state->invocation_slot;
    store_uvec(state, instr, t->wg);
 }
 
 /* Load gl_NumWorkGroups. */
 static void
-exec_load_num_workgroups(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_load_num_workgroups(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const struct cs_thread *t = state->invocation_slot;
    store_uvec(state, instr, t->block->grid);
 }
 
 /* Load gl_WorkGroupSize. */
 static void
-exec_load_workgroup_size(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_load_workgroup_size(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const struct cs_thread *t = state->invocation_slot;
    store_uvec(state, instr, t->block->size);
 }
 
 /* Load the base workgroup id -- always 0 (softpipe has no multi-dispatch base). */
 static void
-exec_load_base_workgroup_id(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_load_base_workgroup_id(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    store_uvec(state, instr, (struct uvec3){0, 0, 0});
 }
 
 static void
-exec_load_shared(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_load_shared(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const struct cs_thread *t = state->invocation_slot;
    uint32_t base = nir_intrinsic_has_base(instr) ? nir_intrinsic_base(instr) : 0;
    uint32_t *off = (uint32_t *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
@@ -206,9 +206,9 @@ exec_load_shared(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 }
 
 static void
-exec_store_shared(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_store_shared(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const struct cs_thread *t = state->invocation_slot;
    nir_def *value = instr->src[0].ssa;
    uint32_t base = nir_intrinsic_has_base(instr) ? nir_intrinsic_base(instr) : 0;
@@ -235,9 +235,9 @@ exec_store_shared(nir_exec_state *state, const struct nir_exec_instr_binding *b)
  * src[0]=offset, src[1]=data (compare for swap), src[2]=swap value;
  * nir_exec_atomic_rmw(op, mem, data, cmp) maps swap to data=src[2], cmp=src[1]. */
 static void
-exec_shared_atomic(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_shared_atomic(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const struct cs_thread *t = state->invocation_slot;
    nir_atomic_op op = nir_intrinsic_atomic_op(instr);
 

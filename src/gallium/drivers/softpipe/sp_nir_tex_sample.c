@@ -3942,9 +3942,9 @@ sample_emit(nir_exec_state *state, nir_tex_instr *instr,
 }
 
 static void
-exec_tex(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_tex(nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
    float slot[5][NIR_EXEC_WAVESIZE];
    float compare[NIR_EXEC_WAVESIZE];
    float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
@@ -3957,9 +3957,9 @@ exec_tex(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 }
 
 static void
-exec_txb(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_txb(nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
    float slot[5][NIR_EXEC_WAVESIZE];
    float compare[NIR_EXEC_WAVESIZE];
    float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
@@ -3975,9 +3975,9 @@ exec_txb(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 }
 
 static void
-exec_txl(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_txl(nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
    float slot[5][NIR_EXEC_WAVESIZE];
    float compare[NIR_EXEC_WAVESIZE];
    float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
@@ -3993,9 +3993,9 @@ exec_txl(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 }
 
 static void
-exec_txd(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_txd(nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
    float slot[5][NIR_EXEC_WAVESIZE];
    float compare[NIR_EXEC_WAVESIZE];
    float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
@@ -4016,9 +4016,9 @@ exec_txd(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 }
 
 static void
-exec_tg4(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_tg4(nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
    float slot[5][NIR_EXEC_WAVESIZE];
    float compare[NIR_EXEC_WAVESIZE];
    float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
@@ -4033,9 +4033,9 @@ exec_tg4(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 
 /* txf/txf_ms: integer texel fetch through sp_sampler_texel. */
 static void
-exec_txf(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_txf(nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
    struct softpipe_context *sp = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    unsigned tex_unit, samp_unit;
@@ -4068,9 +4068,9 @@ exec_txf(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 
 /* txs (textureSize): width/height/depth-or-layers from sp_sampler_dims. */
 static void
-exec_txs(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_txs(nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
    struct softpipe_context *sp = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    unsigned tex_unit, samp_unit;
@@ -4093,9 +4093,9 @@ exec_txs(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 
 /* query_levels (textureQueryLevels): mip level count is dims[3]. */
 static void
-exec_query_levels(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_query_levels(nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
    struct softpipe_context *sp = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    unsigned tex_unit, samp_unit;
@@ -4111,9 +4111,9 @@ exec_query_levels(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 
 /* lod (textureQueryLod): vec2(accessed mip level, computed lod). */
 static void
-exec_lod(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_lod(nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
    struct softpipe_context *sp = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    unsigned tex_unit, samp_unit;
@@ -4143,9 +4143,9 @@ exec_lod(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 
 /* texture_samples (textureSamples): sample count from the bound view. */
 static void
-exec_texture_samples(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_texture_samples(nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
    struct softpipe_context *sp = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    unsigned tex_unit, samp_unit;

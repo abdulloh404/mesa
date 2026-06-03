@@ -17,18 +17,18 @@
 extern "C" {
 #endif
 
-/* A monomorphized ALU evaluator: opcode and bit size are fixed, mirroring one
- * arm of nir_eval_const_opcode.  It works directly on interpreter storage:
- * dst and each src[i] point at a component's lane-contiguous words (a 64-bit
- * value occupies two words per lane), and num_lanes lanes are evaluated, so the
- * hot path needs no nir_const_value boxing. */
-typedef nir_component_mask_t (*nir_exec_alu_func)(uint32_t *dst,
-                                                  unsigned num_lanes,
-                                                  uint32_t * const *src,
-                                                  unsigned execution_mode);
+typedef struct nir_exec_state nir_exec_state;
 
-/* Resolve (op, bit_size) to its evaluator once, when the instr binding table
- * is built; the hot path then stores and calls the returned pointer. */
+/* A monomorphized ALU evaluator: one opcode and one bit size baked in.  It is a
+ * self-contained instruction handler — given the per-invocation state and the
+ * ALU instruction, it fetches each source component from storage, evaluates all
+ * lanes, and writes the result back, with no opcode/bit-size switch and no
+ * nir_const_value boxing.  Same shape as nir_exec_instr_fn, so a per-instr
+ * dispatch table can call it directly. */
+typedef void (*nir_exec_alu_func)(nir_exec_state *state, nir_instr *instr);
+
+/* Resolve (op, bit_size) to its evaluator once, when the per-instruction
+ * dispatch table is built; the hot path then calls the returned pointer. */
 nir_exec_alu_func bind_alu_func(nir_op op, unsigned bit_size);
 
 #ifdef __cplusplus

@@ -10,10 +10,10 @@
  * Walks NIR control flow using a per-lane mask
  * cursor and dispatches ALU/intrinsic/tex via callbacks.
  */
-#include "nir_exec.h"
 #include "util/macros.h"
 #include "nir.h"
 #include "nir_constant_expressions.h"
+#include "nir_exec.h"
 #include "nir_exec_alu.h"
 #include "nir_intrinsics.h"
 
@@ -104,7 +104,8 @@ eval_cond_mask(nir_exec_state *state, nir_def *cond_def)
 {
    uint32_t *cond_val = nir_exec_def_storage(state, cond_def, 0);
    nir_exec_mask_t out = 0;
-   nir_exec_foreach_wave(w) {
+   nir_exec_foreach_wave(w)
+   {
       if (cond_val[w])
          out |= EXEC_LANE_BIT(w);
    }
@@ -122,10 +123,12 @@ exec_def_fetch(nir_exec_state *state,
    if (def->bit_size == 64) {
       uint64_t *s = (uint64_t *)ssa;
       nir_exec_foreach_wave(w)
-         val[w].u64 = s[w];
+         val[w]
+            .u64 = s[w];
    } else {
       nir_exec_foreach_wave(w)
-         val[w].u32 = ssa[w];
+         val[w]
+            .u32 = ssa[w];
    }
 }
 
@@ -141,9 +144,9 @@ exec_fetch_alu_src(nir_exec_state *state,
 }
 
 static void
-exec_load_const(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_load_const(nir_exec_state *state, nir_instr *ins)
 {
-   nir_load_const_instr *instr = nir_instr_as_load_const(b->instr);
+   nir_load_const_instr *instr = nir_instr_as_load_const(ins);
    assert(instr->def.bit_size == 32 || instr->def.bit_size == 64);
    nir_def *def = &instr->def;
    for (int c = 0; c < def->num_components; c++) {
@@ -153,8 +156,7 @@ exec_load_const(nir_exec_state *state, const struct nir_exec_instr_binding *b)
          nir_exec_foreach_wave(w)
             d[w] = instr->value[c].u64;
       } else {
-         nir_exec_foreach_wave(w)
-            *(dst + w) = instr->value[c].u32;
+         nir_exec_foreach_wave(w) * (dst + w) = instr->value[c].u32;
       }
    }
 }
@@ -178,36 +180,13 @@ exec_alu_bit_size(const nir_alu_instr *instr)
    return bit_size ? bit_size : 32;
 }
 
-/* Map the 4 executor lanes onto the component dimension expected by
- * nir_eval_const_opcode(), so one call evaluates all lanes.
- */
+/* Fallback for vector (output_size != 0) ALU.  Rarely hit since the pass
+ * pipeline scalarizes most things; per-component ALU is bound directly to its
+ * own monomorphized self-contained evaluator (bind_alu_func). */
 static void
-exec_scalar_alu(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_vector_alu(nir_exec_state *state, nir_instr *ins)
 {
-   nir_alu_instr *instr = nir_instr_as_alu(b->instr);
-   nir_def *def = &instr->def;
-   const unsigned num_inputs = nir_op_infos[instr->op].num_inputs;
-   assert(def->bit_size == 32 || def->bit_size == 64);
-
-   /* ALU has no side effects, so evaluate all lanes, including inactive/helper
-    * lanes (derivatives need valid helper-lane values).  The bound evaluator
-    * has the opcode and bit size baked in and reads/writes storage directly,
-    * with no opcode switch and no nir_const_value boxing: each src[input] is the
-    * lane-contiguous storage for that swizzled component, dst likewise. */
-   for (int c = 0; c < def->num_components; c++) {
-      uint32_t *srcp[NIR_ALU_MAX_INPUTS];
-      for (unsigned input = 0; input < num_inputs; input++)
-         srcp[input] = nir_exec_def_storage(state, instr->src[input].src.ssa,
-                                            instr->src[input].swizzle[c]);
-      b->alu_fn(nir_exec_def_storage(state, def, c), NIR_EXEC_WAVESIZE, srcp, 0);
-   }
-}
-
-/* Fallback. Rarely hit since the pass pipeline scalarizes most things. */
-static void
-exec_vector_alu(nir_exec_state *state, const struct nir_exec_instr_binding *b)
-{
-   nir_alu_instr *instr = nir_instr_as_alu(b->instr);
+   nir_alu_instr *instr = nir_instr_as_alu(ins);
    nir_def *def = &instr->def;
    int num_inputs = nir_op_infos[instr->op].num_inputs;
    nir_const_value src[NIR_ALU_MAX_INPUTS][NIR_EXEC_WAVESIZE][NIR_MAX_VEC_COMPONENTS];
@@ -235,7 +214,7 @@ exec_vector_alu(nir_exec_state *state, const struct nir_exec_instr_binding *b)
                             def->num_components, exec_alu_bit_size(instr), srcp, 0);
 
       /* Write all lanes, including inactive/helper lanes.
-       * Derivatives need helper lane values; see exec_scalar_alu.
+       * Derivatives need helper lane values; see bind_alu_func.
        */
       for (int c = 0; c < def->num_components; c++) {
          uint32_t *ssa = nir_exec_def_storage(state, def, c);
@@ -249,8 +228,9 @@ exec_vector_alu(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 
 /* Reg */
 static void
-exec_decl_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_decl_reg(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    assert(instr->def.bit_size == 32 || instr->def.bit_size == 64);
    const unsigned wpc = instr->def.bit_size == 64 ? 2u : 1u;
 
@@ -264,8 +244,9 @@ exec_decl_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
 }
 
 static void
-exec_store_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_store_reg(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    nir_def *val = instr->src[0].ssa;
    nir_def *handle = instr->src[1].ssa;
    assert(val->bit_size == 32 || val->bit_size == 64);
@@ -288,16 +269,23 @@ exec_store_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
       uint32_t *dst = reg + base * per_elem_words + c * NIR_EXEC_WAVESIZE * wpc;
       if (wpc == 2) {
          uint64_t *d = (uint64_t *)dst, *s = (uint64_t *)src;
-         nir_exec_foreach_active(w, mask) { d[w] = s[w]; }
+         nir_exec_foreach_active(w, mask)
+         {
+            d[w] = s[w];
+         }
       } else {
-         nir_exec_foreach_active(w, mask) { dst[w] = src[w]; }
+         nir_exec_foreach_active(w, mask)
+         {
+            dst[w] = src[w];
+         }
       }
    }
 }
 
 static void
-exec_load_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_reg(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    assert(instr->def.bit_size == 32 || instr->def.bit_size == 64);
    unsigned wpc = instr->def.bit_size == 64 ? 2u : 1u;
 
@@ -316,8 +304,9 @@ exec_load_reg(nir_exec_state *state, nir_intrinsic_instr *instr)
 
 /* Quad derivatives */
 static void
-exec_ddx_coarse(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_ddx_coarse(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const nir_exec_mask_t mask = state->cursor.exec_mask;
    nir_def *src_def = instr->src[0].ssa;
    nir_def *dst_def = &instr->def;
@@ -327,15 +316,17 @@ exec_ddx_coarse(nir_exec_state *state, nir_intrinsic_instr *instr)
       float *dst = (float *)nir_exec_def_storage(state, dst_def, c);
 
       const float diff = src[EXEC_WAVE_BOTTOM_RIGHT] - src[EXEC_WAVE_BOTTOM_LEFT];
-      nir_exec_foreach_active(w, mask) {
+      nir_exec_foreach_active(w, mask)
+      {
          dst[w] = diff;
       }
    }
 }
 
 static void
-exec_ddx_fine(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_ddx_fine(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const nir_exec_mask_t mask = state->cursor.exec_mask;
    nir_def *src_def = instr->src[0].ssa;
    nir_def *dst_def = &instr->def;
@@ -359,8 +350,9 @@ exec_ddx_fine(nir_exec_state *state, nir_intrinsic_instr *instr)
 }
 
 static void
-exec_ddy_coarse(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_ddy_coarse(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const nir_exec_mask_t mask = state->cursor.exec_mask;
    nir_def *src_def = instr->src[0].ssa;
    nir_def *dst_def = &instr->def;
@@ -370,15 +362,17 @@ exec_ddy_coarse(nir_exec_state *state, nir_intrinsic_instr *instr)
       float *dst = (float *)nir_exec_def_storage(state, dst_def, c);
 
       const float diff = src[EXEC_WAVE_BOTTOM_LEFT] - src[EXEC_WAVE_TOP_LEFT];
-      nir_exec_foreach_active(w, mask) {
+      nir_exec_foreach_active(w, mask)
+      {
          dst[w] = diff;
       }
    }
 }
 
 static void
-exec_ddy_fine(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_ddy_fine(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    const nir_exec_mask_t mask = state->cursor.exec_mask;
    nir_def *src_def = instr->src[0].ssa;
    nir_def *dst_def = &instr->def;
@@ -407,15 +401,16 @@ exec_ddy_fine(nir_exec_state *state, nir_intrinsic_instr *instr)
  * permanently kill the active lanes.
  */
 static inline void
-exec_terminate(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_terminate(nir_exec_state *state, UNUSED nir_instr *ins)
 {
    nir_exec_cursor *c = &state->cursor;
    kill_lanes(c, c->exec_mask);
 }
 
 static inline void
-exec_terminate_if(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_terminate_if(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    nir_exec_cursor *c = &state->cursor;
    nir_exec_mask_t cond = eval_cond_mask(state, instr->src[0].ssa);
    kill_lanes(c, c->exec_mask & cond);
@@ -423,15 +418,16 @@ exec_terminate_if(nir_exec_state *state, nir_intrinsic_instr *instr)
 
 /* Demote. */
 static inline void
-exec_demote(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_demote(nir_exec_state *state, UNUSED nir_instr *ins)
 {
    nir_exec_cursor *c = &state->cursor;
    c->current_non_helper_mask &= ~c->exec_mask;
 }
 
 static inline void
-exec_demote_if(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_demote_if(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    nir_exec_cursor *c = &state->cursor;
    nir_exec_mask_t cond = eval_cond_mask(state, instr->src[0].ssa);
    c->current_non_helper_mask &= ~(c->exec_mask & cond);
@@ -439,20 +435,23 @@ exec_demote_if(nir_exec_state *state, nir_intrinsic_instr *instr)
 
 /*Helper invocation */
 static inline void
-exec_load_helper_invocation(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_load_helper_invocation(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    nir_exec_cursor *c = &state->cursor;
 
    uint32_t *dst = nir_exec_def_storage(state, &instr->def, 0);
-   nir_exec_foreach_wave(w) {
+   nir_exec_foreach_wave(w)
+   {
       dst[w] = (c->current_non_helper_mask & EXEC_LANE_BIT(w)) ? 0 : ~0u;
    }
 }
 
 /*Barrier */
 static inline void
-exec_barrier(nir_exec_state *state, nir_intrinsic_instr *instr)
+exec_barrier(nir_exec_state *state, nir_instr *ins)
 {
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    /* Stop only at CONTROL barriers (execution_scope != NONE) so the driver can
     * resume all threads together. A pure MEMORY barrier needs no rendezvous and
     * is already satisfied by softpipe's direct-to-memory writes, so it is a no-op. */
@@ -460,367 +459,21 @@ exec_barrier(nir_exec_state *state, nir_intrinsic_instr *instr)
       state->status = NIR_EXEC_STATUS_BARRIER;
 }
 
-/*Intrinsic dispatch*/
+/* Intrinsic fallback: bound for any intrinsic with no handler/callback. */
 static void
-exec_intrinsic(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_unhandled_intrinsic(UNUSED nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(b->instr);
-   switch (instr->intrinsic) {
-   case nir_intrinsic_unit_test_uniform_input:
-      state->exec->callbacks->unit_test_uniform_input(state, b);
-      break;
-   case nir_intrinsic_unit_test_assert_eq:
-      state->exec->callbacks->unit_test_assert_eq(state, b);
-      break;
-   case nir_intrinsic_unit_test_divergent_input:
-      state->exec->callbacks->unit_test_divergent_input(state, b);
-      break;
-
-   /* load/store */
-   case nir_intrinsic_load_uniform:
-      state->exec->callbacks->load_uniform(state, b);
-      break;
-   case nir_intrinsic_load_ubo:
-      state->exec->callbacks->load_ubo(state, b);
-      break;
-   case nir_intrinsic_load_ssbo:
-      state->exec->callbacks->load_ssbo(state, b);
-      break;
-   case nir_intrinsic_load_deref:
-      state->exec->callbacks->load_deref(state, b);
-      break;
-   case nir_intrinsic_store_deref:
-      state->exec->callbacks->store_deref(state, b);
-      break;
-   case nir_intrinsic_store_ssbo:
-      state->exec->callbacks->store_ssbo(state, b);
-      break;
-   case nir_intrinsic_load_output:
-      state->exec->callbacks->load_output(state, b);
-      break;
-   case nir_intrinsic_load_constant:
-      state->exec->callbacks->load_constant(state, b);
-      break;
-   case nir_intrinsic_load_per_primitive_input:
-      state->exec->callbacks->load_per_primitive_input(state, b);
-      break;
-   case nir_intrinsic_load_per_vertex_output:
-      state->exec->callbacks->load_per_vertex_output(state, b);
-      break;
-   case nir_intrinsic_load_input_vertex:
-      state->exec->callbacks->load_input_vertex(state, b);
-      break;
-   case nir_intrinsic_load_frag_size:
-      state->exec->callbacks->load_frag_size(state, b);
-      break;
-   case nir_intrinsic_load_base_workgroup_id:
-      state->exec->callbacks->load_base_workgroup_id(state, b);
-      break;
-
-   /* barycentrics */
-   case nir_intrinsic_load_barycentric_coord_pixel:
-      state->exec->callbacks->load_barycentric_coord_pixel(state, b);
-      break;
-   case nir_intrinsic_load_barycentric_coord_sample:
-      state->exec->callbacks->load_barycentric_coord_sample(state, b);
-      break;
-   case nir_intrinsic_load_barycentric_pixel:
-      state->exec->callbacks->load_barycentric_pixel(state, b);
-      break;
-   case nir_intrinsic_load_barycentric_centroid:
-      state->exec->callbacks->load_barycentric_centroid(state, b);
-      break;
-   case nir_intrinsic_load_barycentric_sample:
-      state->exec->callbacks->load_barycentric_sample(state, b);
-      break;
-   case nir_intrinsic_load_barycentric_at_sample:
-      state->exec->callbacks->load_barycentric_at_sample(state, b);
-      break;
-   case nir_intrinsic_load_barycentric_at_offset:
-      state->exec->callbacks->load_barycentric_at_offset(state, b);
-      break;
-
-   /* quad derivatives*/
-   case nir_intrinsic_ddx:
-   case nir_intrinsic_ddx_coarse:
-      exec_ddx_coarse(state, instr);
-      break;
-   case nir_intrinsic_ddx_fine:
-      exec_ddx_fine(state, instr);
-      break;
-   case nir_intrinsic_ddy:
-   case nir_intrinsic_ddy_coarse:
-      exec_ddy_coarse(state, instr);
-      break;
-   case nir_intrinsic_ddy_fine:
-      exec_ddy_fine(state, instr);
-      break;
-
-   /* image */
-   case nir_intrinsic_image_load:
-      state->exec->callbacks->image_load(state, b);
-      break;
-   case nir_intrinsic_image_store:
-      state->exec->callbacks->image_store(state, b);
-      break;
-   case nir_intrinsic_image_size:
-      state->exec->callbacks->image_size(state, b);
-      break;
-   case nir_intrinsic_image_samples:
-      state->exec->callbacks->image_samples(state, b);
-      break;
-   case nir_intrinsic_image_atomic:
-      state->exec->callbacks->image_atomic(state, b);
-      break;
-   case nir_intrinsic_image_atomic_swap:
-      state->exec->callbacks->image_atomic_swap(state, b);
-      break;
-
-   /* bindless image */
-   case nir_intrinsic_bindless_image_load:
-      state->exec->callbacks->bindless_image_load(state, b);
-      break;
-   case nir_intrinsic_bindless_image_store:
-      state->exec->callbacks->bindless_image_store(state, b);
-      break;
-   case nir_intrinsic_bindless_image_size:
-      state->exec->callbacks->bindless_image_size(state, b);
-      break;
-   case nir_intrinsic_bindless_image_samples:
-      state->exec->callbacks->bindless_image_samples(state, b);
-      break;
-   case nir_intrinsic_bindless_image_atomic:
-      state->exec->callbacks->bindless_image_atomic(state, b);
-      break;
-   case nir_intrinsic_bindless_image_atomic_swap:
-      state->exec->callbacks->bindless_image_atomic_swap(state, b);
-      break;
-
-   /* Register intrinsics. */
-   case nir_intrinsic_decl_reg:
-      exec_decl_reg(state, instr);
-      break;
-   case nir_intrinsic_load_reg:
-      exec_load_reg(state, instr);
-      break;
-   case nir_intrinsic_store_reg:
-      exec_store_reg(state, instr);
-      break;
-
-   /* system values */
-   case nir_intrinsic_load_vertex_id:
-      state->exec->callbacks->load_vertex_id(state, b);
-      break;
-   case nir_intrinsic_load_vertex_id_zero_base:
-      state->exec->callbacks->load_vertex_id_zero_base(state, b);
-      break;
-   case nir_intrinsic_load_base_vertex:
-      state->exec->callbacks->load_base_vertex(state, b);
-      break;
-   case nir_intrinsic_load_instance_id:
-      state->exec->callbacks->load_instance_id(state, b);
-      break;
-   case nir_intrinsic_load_base_instance:
-      state->exec->callbacks->load_base_instance(state, b);
-      break;
-   case nir_intrinsic_load_draw_id:
-      state->exec->callbacks->load_draw_id(state, b);
-      break;
-   case nir_intrinsic_load_front_face:
-      state->exec->callbacks->load_front_face(state, b);
-      break;
-   case nir_intrinsic_load_frag_coord:
-      state->exec->callbacks->load_frag_coord(state, b);
-      break;
-   case nir_intrinsic_load_num_workgroups:
-      state->exec->callbacks->load_num_workgroups(state, b);
-      break;
-
-   /* input load */
-   case nir_intrinsic_load_input:
-      state->exec->callbacks->load_input(state, b);
-      break;
-   case nir_intrinsic_load_interpolated_input:
-      state->exec->callbacks->load_interpolated_input(state, b);
-      break;
-   case nir_intrinsic_load_per_vertex_input:
-      state->exec->callbacks->load_per_vertex_input(state, b);
-      break;
-
-   /* output store */
-   case nir_intrinsic_store_output:
-      state->exec->callbacks->store_output(state, b);
-      break;
-   case nir_intrinsic_store_per_vertex_output:
-      state->exec->callbacks->store_per_vertex_output(state, b);
-      break;
-
-   /* geometry shader emit (counter forms produced by nir_lower_gs_intrinsics) */
-   case nir_intrinsic_emit_vertex_with_counter:
-      state->exec->callbacks->emit_vertex_with_counter(state, b);
-      break;
-   case nir_intrinsic_end_primitive_with_counter:
-      state->exec->callbacks->end_primitive_with_counter(state, b);
-      break;
-   case nir_intrinsic_set_vertex_and_primitive_count:
-      state->exec->callbacks->set_vertex_and_primitive_count(state, b);
-      break;
-
-   /* terminate */
-   case nir_intrinsic_terminate:
-      exec_terminate(state, instr);
-      break;
-   case nir_intrinsic_terminate_if:
-      exec_terminate_if(state, instr);
-      break;
-
-   /* demote. */
-   case nir_intrinsic_demote:
-      exec_demote(state, instr);
-      break;
-   case nir_intrinsic_demote_if:
-      exec_demote_if(state, instr);
-      break;
-
-   case nir_intrinsic_load_helper_invocation:
-      exec_load_helper_invocation(state, instr);
-      break;
-
-   /* barrier */
-   case nir_intrinsic_barrier:
-      exec_barrier(state, instr);
-      break;
-
-   /* ssbo */
-   case nir_intrinsic_ssbo_atomic:
-      state->exec->callbacks->ssbo_atomic(state, b);
-      break;
-   case nir_intrinsic_ssbo_atomic_swap:
-      state->exec->callbacks->ssbo_atomic_swap(state, b);
-      break;
-   case nir_intrinsic_get_ssbo_size:
-      state->exec->callbacks->get_ssbo_size(state, b);
-      break;
-
-   /* compute system values */
-   case nir_intrinsic_load_local_invocation_id:
-      state->exec->callbacks->load_local_invocation_id(state, b);
-      break;
-   case nir_intrinsic_load_local_invocation_index:
-      state->exec->callbacks->load_local_invocation_index(state, b);
-      break;
-   case nir_intrinsic_load_global_invocation_id:
-      state->exec->callbacks->load_global_invocation_id(state, b);
-      break;
-   case nir_intrinsic_load_workgroup_id:
-      state->exec->callbacks->load_workgroup_id(state, b);
-      break;
-   case nir_intrinsic_load_workgroup_size:
-      state->exec->callbacks->load_workgroup_size(state, b);
-      break;
-
-   /* compute shared memory */
-   case nir_intrinsic_load_shared:
-      state->exec->callbacks->load_shared(state, b);
-      break;
-   case nir_intrinsic_store_shared:
-      state->exec->callbacks->store_shared(state, b);
-      break;
-   case nir_intrinsic_shared_atomic:
-      state->exec->callbacks->shared_atomic(state, b);
-      break;
-   case nir_intrinsic_shared_atomic_swap:
-      state->exec->callbacks->shared_atomic_swap(state, b);
-      break;
-   /* GS/VS system values with real callbacks */
-   case nir_intrinsic_load_invocation_id:
-      state->exec->callbacks->load_invocation_id(state, b);
-      break;
-   case nir_intrinsic_load_primitive_id:
-      state->exec->callbacks->load_primitive_id(state, b);
-      break;
-
-   /* subgroup / shared */
-   case nir_intrinsic_vote_all:
-   case nir_intrinsic_vote_any:
-   case nir_intrinsic_vote_ieq:
-   case nir_intrinsic_ballot:
-   case nir_intrinsic_read_first_invocation:
-   case nir_intrinsic_read_invocation:
-      /* TODO: add cb */
-
-   /* system values callbacks */
-   case nir_intrinsic_load_point_coord:
-   case nir_intrinsic_load_sample_id:
-   case nir_intrinsic_load_sample_pos:
-   case nir_intrinsic_load_sample_mask_in:
-   case nir_intrinsic_load_tess_coord:
-   case nir_intrinsic_load_patch_vertices_in:
-   case nir_intrinsic_load_tess_level_outer:
-   case nir_intrinsic_load_tess_level_inner:
-   case nir_intrinsic_load_subgroup_size:
-   case nir_intrinsic_load_subgroup_invocation:
-   case nir_intrinsic_load_subgroup_eq_mask:
-   case nir_intrinsic_load_subgroup_ge_mask:
-   case nir_intrinsic_load_subgroup_gt_mask:
-   case nir_intrinsic_load_subgroup_lt_mask:
-   case nir_intrinsic_load_subgroup_le_mask:
-      /* TODO: add system value table cb */
-
-   /* unsupported / future */
-   case nir_intrinsic_cmat_load:
-   default:
-      mesa_loge("nir_exec: unhandled intrinsic '%s'", nir_intrinsic_infos[instr->intrinsic].name);
-      break;
-   }
+   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
+   mesa_loge("nir_exec: unhandled intrinsic '%s'", nir_intrinsic_infos[instr->intrinsic].name);
 }
 
-/* Texture dispatch  */
+/* Texture fallback: bound for any tex op with no callback. */
 static void
-exec_tex_instr(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_unhandled_tex(UNUSED nir_exec_state *state, nir_instr *ins)
 {
-   nir_tex_instr *instr = nir_instr_as_tex(b->instr);
-   switch (instr->op) {
-   /* Filtered sampling callback. */
-   case nir_texop_tex:
-      state->exec->callbacks->tex(state, b);
-      break;
-   case nir_texop_txb:
-      state->exec->callbacks->txb(state, b);
-      break;
-   case nir_texop_txl:
-      state->exec->callbacks->txl(state, b);
-      break;
-   case nir_texop_txd:
-      state->exec->callbacks->txd(state, b);
-      break;
-   case nir_texop_tg4:
-      state->exec->callbacks->tg4(state, b);
-      break;
-   /* Unfiltered fetch.*/
-   case nir_texop_txf:
-      state->exec->callbacks->txf(state, b);
-      break;
-   case nir_texop_txf_ms:
-      state->exec->callbacks->txf_ms(state, b);
-      break;
-   case nir_texop_txs:
-      state->exec->callbacks->txs(state, b);
-      break;
-   case nir_texop_query_levels:
-      state->exec->callbacks->query_levels(state, b);
-      break;
-   case nir_texop_lod:
-      state->exec->callbacks->lod(state, b);
-      break;
-   case nir_texop_texture_samples:
-      state->exec->callbacks->texture_samples(state, b);
-      break;
-   default:
-      /* nir_lower_tex / nir_lower_samplers etc. fix. */
-      mesa_loge("nir_exec: unsupported tex op %d", instr->op);
-      break;
-   }
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   /* nir_lower_tex / nir_lower_samplers etc. fix. */
+   mesa_loge("nir_exec: unsupported tex op %d", instr->op);
 }
 
 /* Jump */
@@ -852,27 +505,43 @@ exec_exit(nir_exec_state *state)
    kill_lanes(c, c->exec_mask);
 }
 
+/* Uniform-signature wrappers so jumps bind to a direct handler. */
 static void
-exec_jump_instr(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_jump_break_h(nir_exec_state *state, UNUSED nir_instr *ins)
 {
-   nir_jump_instr *jump = nir_instr_as_jump(b->instr);
-   switch (jump->type) {
+   exec_break(state);
+}
+
+static void
+exec_jump_continue_h(nir_exec_state *state, UNUSED nir_instr *ins)
+{
+   exec_continue(state);
+}
+
+static void
+exec_jump_exit_h(nir_exec_state *state, UNUSED nir_instr *ins)
+{
+   exec_exit(state);
+}
+
+static nir_exec_instr_fn
+resolve_jump(nir_jump_type t)
+{
+   switch (t) {
    case nir_jump_break:
-      exec_break(state);
-      break;
+      return exec_jump_break_h;
    case nir_jump_continue:
-      exec_continue(state);
-      break;
+      return exec_jump_continue_h;
    case nir_jump_return:
    case nir_jump_halt:
-      exec_exit(state);
-      break;
+      return exec_jump_exit_h;
 
    case nir_jump_goto:
    case nir_jump_goto_if:
       /* Only structured CF reaches the executor. */
       UNREACHABLE("structured=true asserted in pre-pass");
    }
+   UNREACHABLE("structured CF only");
 }
 
 /* Cfg navigation */
@@ -1063,9 +732,9 @@ step_next_block(nir_exec_state *state)
 
 /* SSA undef set zero */
 static inline void
-exec_undef_instr(nir_exec_state *state, const struct nir_exec_instr_binding *b)
+exec_undef_instr(nir_exec_state *state, nir_instr *ins)
 {
-   nir_undef_instr *u = nir_instr_as_undef(b->instr);
+   nir_undef_instr *u = nir_instr_as_undef(ins);
    for (unsigned c = 0; c < u->def.num_components; c++) {
       uint32_t *dst = nir_exec_def_storage(state, &u->def, c);
       nir_exec_foreach_wave(w)
@@ -1076,8 +745,7 @@ exec_undef_instr(nir_exec_state *state, const struct nir_exec_instr_binding *b)
 /* Instr types the lowering pipeline must have removed (phi/call/deref/cmat).
  * Binding one keeps exec_one_instr branchless while still trapping a stray. */
 static void
-exec_unreachable_instr(UNUSED nir_exec_state *state,
-                       UNUSED const struct nir_exec_instr_binding *b)
+exec_unreachable_instr(UNUSED nir_exec_state *state, UNUSED nir_instr *ins)
 {
    UNREACHABLE("unsupported instr type (should have been lowered)");
 }
@@ -1087,12 +755,12 @@ exec_one_instr(nir_exec *exec, nir_exec_state *state)
 {
    nir_exec_cursor *c = &state->cursor;
    nir_instr *instr = c->current_instr;
-   const struct nir_exec_instr_binding *b = &exec->instr_bindings[instr->index];
 
    /* The instr's type (and, for ALU, its per-component shape) was resolved to a
     * handler at bind time, so this is a single indirect call with no per-
-    * execution switch.  The handler downcasts b->instr to its own type. */
-   b->exec(state, b);
+    * execution switch.  The handler downcasts the base nir_instr to its own
+    * type. */
+   exec->handlers[instr->index](state, instr);
 
    /* Step to next instr in block (NULL if block end → triggers nav next iter) */
    c->current_instr = nir_instr_next(instr);
@@ -1207,6 +875,277 @@ exec_create_storage(nir_exec *exec)
    exec->storage_size = state.next;
 }
 
+/* Resolve an intrinsic to its direct handler at bind time. A real callback maps
+ * to exec->callbacks->MEMBER; an inline handler maps to itself; anything with no
+ * implementation (subgroup/system-value TODO groups, cmat_load) falls to
+ * exec_unhandled_intrinsic. */
+static nir_exec_instr_fn
+resolve_intrinsic(nir_exec *exec, nir_intrinsic_op op)
+{
+   switch (op) {
+   case nir_intrinsic_unit_test_uniform_input:
+      return exec->callbacks->unit_test_uniform_input;
+   case nir_intrinsic_unit_test_assert_eq:
+      return exec->callbacks->unit_test_assert_eq;
+   case nir_intrinsic_unit_test_divergent_input:
+      return exec->callbacks->unit_test_divergent_input;
+
+   /* load/store */
+   case nir_intrinsic_load_uniform:
+      return exec->callbacks->load_uniform;
+   case nir_intrinsic_load_ubo:
+      return exec->callbacks->load_ubo;
+   case nir_intrinsic_load_ssbo:
+      return exec->callbacks->load_ssbo;
+   case nir_intrinsic_load_deref:
+      return exec->callbacks->load_deref;
+   case nir_intrinsic_store_deref:
+      return exec->callbacks->store_deref;
+   case nir_intrinsic_store_ssbo:
+      return exec->callbacks->store_ssbo;
+   case nir_intrinsic_load_output:
+      return exec->callbacks->load_output;
+   case nir_intrinsic_load_constant:
+      return exec->callbacks->load_constant;
+   case nir_intrinsic_load_per_primitive_input:
+      return exec->callbacks->load_per_primitive_input;
+   case nir_intrinsic_load_per_vertex_output:
+      return exec->callbacks->load_per_vertex_output;
+   case nir_intrinsic_load_input_vertex:
+      return exec->callbacks->load_input_vertex;
+   case nir_intrinsic_load_frag_size:
+      return exec->callbacks->load_frag_size;
+   case nir_intrinsic_load_base_workgroup_id:
+      return exec->callbacks->load_base_workgroup_id;
+
+   /* barycentrics */
+   case nir_intrinsic_load_barycentric_coord_pixel:
+      return exec->callbacks->load_barycentric_coord_pixel;
+   case nir_intrinsic_load_barycentric_coord_sample:
+      return exec->callbacks->load_barycentric_coord_sample;
+   case nir_intrinsic_load_barycentric_pixel:
+      return exec->callbacks->load_barycentric_pixel;
+   case nir_intrinsic_load_barycentric_centroid:
+      return exec->callbacks->load_barycentric_centroid;
+   case nir_intrinsic_load_barycentric_sample:
+      return exec->callbacks->load_barycentric_sample;
+   case nir_intrinsic_load_barycentric_at_sample:
+      return exec->callbacks->load_barycentric_at_sample;
+   case nir_intrinsic_load_barycentric_at_offset:
+      return exec->callbacks->load_barycentric_at_offset;
+
+   /* quad derivatives*/
+   case nir_intrinsic_ddx:
+   case nir_intrinsic_ddx_coarse:
+      return exec_ddx_coarse;
+   case nir_intrinsic_ddx_fine:
+      return exec_ddx_fine;
+   case nir_intrinsic_ddy:
+   case nir_intrinsic_ddy_coarse:
+      return exec_ddy_coarse;
+   case nir_intrinsic_ddy_fine:
+      return exec_ddy_fine;
+
+   /* image */
+   case nir_intrinsic_image_load:
+      return exec->callbacks->image_load;
+   case nir_intrinsic_image_store:
+      return exec->callbacks->image_store;
+   case nir_intrinsic_image_size:
+      return exec->callbacks->image_size;
+   case nir_intrinsic_image_samples:
+      return exec->callbacks->image_samples;
+   case nir_intrinsic_image_atomic:
+      return exec->callbacks->image_atomic;
+   case nir_intrinsic_image_atomic_swap:
+      return exec->callbacks->image_atomic_swap;
+
+   /* bindless image */
+   case nir_intrinsic_bindless_image_load:
+      return exec->callbacks->bindless_image_load;
+   case nir_intrinsic_bindless_image_store:
+      return exec->callbacks->bindless_image_store;
+   case nir_intrinsic_bindless_image_size:
+      return exec->callbacks->bindless_image_size;
+   case nir_intrinsic_bindless_image_samples:
+      return exec->callbacks->bindless_image_samples;
+   case nir_intrinsic_bindless_image_atomic:
+      return exec->callbacks->bindless_image_atomic;
+   case nir_intrinsic_bindless_image_atomic_swap:
+      return exec->callbacks->bindless_image_atomic_swap;
+
+   /* Register intrinsics. */
+   case nir_intrinsic_decl_reg:
+      return exec_decl_reg;
+   case nir_intrinsic_load_reg:
+      return exec_load_reg;
+   case nir_intrinsic_store_reg:
+      return exec_store_reg;
+
+   /* system values */
+   case nir_intrinsic_load_vertex_id:
+      return exec->callbacks->load_vertex_id;
+   case nir_intrinsic_load_vertex_id_zero_base:
+      return exec->callbacks->load_vertex_id_zero_base;
+   case nir_intrinsic_load_base_vertex:
+      return exec->callbacks->load_base_vertex;
+   case nir_intrinsic_load_instance_id:
+      return exec->callbacks->load_instance_id;
+   case nir_intrinsic_load_base_instance:
+      return exec->callbacks->load_base_instance;
+   case nir_intrinsic_load_draw_id:
+      return exec->callbacks->load_draw_id;
+   case nir_intrinsic_load_front_face:
+      return exec->callbacks->load_front_face;
+   case nir_intrinsic_load_frag_coord:
+      return exec->callbacks->load_frag_coord;
+   case nir_intrinsic_load_num_workgroups:
+      return exec->callbacks->load_num_workgroups;
+
+   /* input load */
+   case nir_intrinsic_load_input:
+      return exec->callbacks->load_input;
+   case nir_intrinsic_load_interpolated_input:
+      return exec->callbacks->load_interpolated_input;
+   case nir_intrinsic_load_per_vertex_input:
+      return exec->callbacks->load_per_vertex_input;
+
+   /* output store */
+   case nir_intrinsic_store_output:
+      return exec->callbacks->store_output;
+   case nir_intrinsic_store_per_vertex_output:
+      return exec->callbacks->store_per_vertex_output;
+
+   /* geometry shader emit (counter forms produced by nir_lower_gs_intrinsics) */
+   case nir_intrinsic_emit_vertex_with_counter:
+      return exec->callbacks->emit_vertex_with_counter;
+   case nir_intrinsic_end_primitive_with_counter:
+      return exec->callbacks->end_primitive_with_counter;
+   case nir_intrinsic_set_vertex_and_primitive_count:
+      return exec->callbacks->set_vertex_and_primitive_count;
+
+   /* terminate */
+   case nir_intrinsic_terminate:
+      return exec_terminate;
+   case nir_intrinsic_terminate_if:
+      return exec_terminate_if;
+
+   /* demote. */
+   case nir_intrinsic_demote:
+      return exec_demote;
+   case nir_intrinsic_demote_if:
+      return exec_demote_if;
+
+   case nir_intrinsic_load_helper_invocation:
+      return exec_load_helper_invocation;
+
+   /* barrier */
+   case nir_intrinsic_barrier:
+      return exec_barrier;
+
+   /* ssbo */
+   case nir_intrinsic_ssbo_atomic:
+      return exec->callbacks->ssbo_atomic;
+   case nir_intrinsic_ssbo_atomic_swap:
+      return exec->callbacks->ssbo_atomic_swap;
+   case nir_intrinsic_get_ssbo_size:
+      return exec->callbacks->get_ssbo_size;
+
+   /* compute system values */
+   case nir_intrinsic_load_local_invocation_id:
+      return exec->callbacks->load_local_invocation_id;
+   case nir_intrinsic_load_local_invocation_index:
+      return exec->callbacks->load_local_invocation_index;
+   case nir_intrinsic_load_global_invocation_id:
+      return exec->callbacks->load_global_invocation_id;
+   case nir_intrinsic_load_workgroup_id:
+      return exec->callbacks->load_workgroup_id;
+   case nir_intrinsic_load_workgroup_size:
+      return exec->callbacks->load_workgroup_size;
+
+   /* compute shared memory */
+   case nir_intrinsic_load_shared:
+      return exec->callbacks->load_shared;
+   case nir_intrinsic_store_shared:
+      return exec->callbacks->store_shared;
+   case nir_intrinsic_shared_atomic:
+      return exec->callbacks->shared_atomic;
+   case nir_intrinsic_shared_atomic_swap:
+      return exec->callbacks->shared_atomic_swap;
+   /* GS/VS system values with real callbacks */
+   case nir_intrinsic_load_invocation_id:
+      return exec->callbacks->load_invocation_id;
+   case nir_intrinsic_load_primitive_id:
+      return exec->callbacks->load_primitive_id;
+
+   /* subgroup / shared */
+   case nir_intrinsic_vote_all:
+   case nir_intrinsic_vote_any:
+   case nir_intrinsic_vote_ieq:
+   case nir_intrinsic_ballot:
+   case nir_intrinsic_read_first_invocation:
+   case nir_intrinsic_read_invocation:
+      /* TODO: add cb */
+
+   /* system values callbacks */
+   case nir_intrinsic_load_point_coord:
+   case nir_intrinsic_load_sample_id:
+   case nir_intrinsic_load_sample_pos:
+   case nir_intrinsic_load_sample_mask_in:
+   case nir_intrinsic_load_tess_coord:
+   case nir_intrinsic_load_patch_vertices_in:
+   case nir_intrinsic_load_tess_level_outer:
+   case nir_intrinsic_load_tess_level_inner:
+   case nir_intrinsic_load_subgroup_size:
+   case nir_intrinsic_load_subgroup_invocation:
+   case nir_intrinsic_load_subgroup_eq_mask:
+   case nir_intrinsic_load_subgroup_ge_mask:
+   case nir_intrinsic_load_subgroup_gt_mask:
+   case nir_intrinsic_load_subgroup_lt_mask:
+   case nir_intrinsic_load_subgroup_le_mask:
+      /* TODO: add system value table cb */
+
+   /* unsupported / future */
+   case nir_intrinsic_cmat_load:
+   default:
+      return exec_unhandled_intrinsic;
+   }
+}
+
+/* Resolve a tex op to its direct callback at bind time. */
+static nir_exec_instr_fn
+resolve_tex(nir_exec *exec, nir_texop op)
+{
+   switch (op) {
+   /* Filtered sampling callback. */
+   case nir_texop_tex:
+      return exec->callbacks->tex;
+   case nir_texop_txb:
+      return exec->callbacks->txb;
+   case nir_texop_txl:
+      return exec->callbacks->txl;
+   case nir_texop_txd:
+      return exec->callbacks->txd;
+   case nir_texop_tg4:
+      return exec->callbacks->tg4;
+   /* Unfiltered fetch.*/
+   case nir_texop_txf:
+      return exec->callbacks->txf;
+   case nir_texop_txf_ms:
+      return exec->callbacks->txf_ms;
+   case nir_texop_txs:
+      return exec->callbacks->txs;
+   case nir_texop_query_levels:
+      return exec->callbacks->query_levels;
+   case nir_texop_lod:
+      return exec->callbacks->lod;
+   case nir_texop_texture_samples:
+      return exec->callbacks->texture_samples;
+   default:
+      return exec_unhandled_tex;
+   }
+}
+
 /* Resolve each instr to its execute handler once, keyed by nir_instr.index.
  * The CFG is frozen for the executor's lifetime, so the type switch (and the
  * ALU per-component split) is decided here instead of on every execution. */
@@ -1214,34 +1153,38 @@ static void
 exec_create_bindings(nir_exec *exec)
 {
    exec->num_instrs = nir_index_instrs(exec->impl);
-   exec->instr_bindings =
-      rzalloc_array(exec, struct nir_exec_instr_binding, exec->num_instrs);
+   exec->handlers = rzalloc_array(exec, nir_exec_instr_fn, exec->num_instrs);
 
    nir_foreach_block(block, exec->impl) {
       nir_foreach_instr(instr, block) {
          nir_exec_instr_fn fn;
-         nir_exec_alu_func alu_fn = NULL;
          switch (instr->type) {
          case nir_instr_type_alu: {
-            nir_alu_instr *alu = nir_instr_as_alu(instr);
-            if (is_per_component(alu)) {
-               fn = exec_scalar_alu;
-               alu_fn = bind_alu_func(alu->op, exec_alu_bit_size(alu));
-            } else {
-               fn = exec_vector_alu;
-            }
+            nir_alu_instr *a = nir_instr_as_alu(instr);
+            fn = is_per_component(a) ? bind_alu_func(a->op, exec_alu_bit_size(a))
+                                     : exec_vector_alu;
             break;
          }
-         case nir_instr_type_intrinsic:   fn = exec_intrinsic;   break;
-         case nir_instr_type_load_const:  fn = exec_load_const;  break;
-         case nir_instr_type_tex:         fn = exec_tex_instr;   break;
-         case nir_instr_type_jump:        fn = exec_jump_instr;  break;
-         case nir_instr_type_undef:       fn = exec_undef_instr; break;
-         default:                         fn = exec_unreachable_instr; break;
+         case nir_instr_type_intrinsic:
+            fn = resolve_intrinsic(exec, nir_instr_as_intrinsic(instr)->intrinsic);
+            break;
+         case nir_instr_type_tex:
+            fn = resolve_tex(exec, nir_instr_as_tex(instr)->op);
+            break;
+         case nir_instr_type_jump:
+            fn = resolve_jump(nir_instr_as_jump(instr)->type);
+            break;
+         case nir_instr_type_load_const:
+            fn = exec_load_const;
+            break;
+         case nir_instr_type_undef:
+            fn = exec_undef_instr;
+            break;
+         default:
+            fn = exec_unreachable_instr;
+            break;
          }
-         exec->instr_bindings[instr->index].exec = fn;
-         exec->instr_bindings[instr->index].instr = instr;
-         exec->instr_bindings[instr->index].alu_fn = alu_fn;
+         exec->handlers[instr->index] = fn;
       }
    }
 }
@@ -1335,11 +1278,10 @@ nir_exec_create(nir_shader *s,
     * while the interpreter recombines the halves (pack_64_2x32) and runs the
     * 64-bit math natively. */
    NIR_PASS(_, s, nir_lower_io, nir_var_shader_in | nir_var_shader_out,
-            type_size, nir_lower_io_use_interpolated_input_intrinsics |
-                       nir_lower_io_lower_64bit_to_32);
+            type_size, nir_lower_io_use_interpolated_input_intrinsics | nir_lower_io_lower_64bit_to_32);
    /* The 64-bit IO split (and other paths) emit vec2 pack_64_2x32 /
-    * unpack_64_2x32, which combine *components*; exec_scalar_alu maps lanes
-    * onto the component axis and would mis-pair them.  Lower to the scalar
+    * unpack_64_2x32, which combine *components*; the per-component ALU path maps
+    * lanes onto the component axis and would mis-pair them.  Lower to the scalar
     * _split forms so the interpreter handles them per lane. */
    NIR_PASS(_, s, nir_lower_pack);
    NIR_PASS(_, s, nir_lower_alu_to_scalar, NULL, NULL);

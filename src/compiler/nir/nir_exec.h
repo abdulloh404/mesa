@@ -38,9 +38,11 @@ extern "C" {
 /* Iterate only the lanes set in `mask` (active, side-effecting lanes); others
  * are skipped.  The trailing else binds the loop body and guards a dangling
  * else in the caller. */
-#define nir_exec_foreach_active(w, mask) \
+#define nir_exec_foreach_active(w, mask)       \
    for (int w = 0; w < NIR_EXEC_WAVESIZE; w++) \
-      if (!((mask) & (1u << (w)))) continue; else
+      if (!((mask) & (1u << (w))))             \
+         continue;                             \
+      else
 
 typedef struct nir_exec_state nir_exec_state;
 typedef struct nir_exec nir_exec;
@@ -49,12 +51,9 @@ typedef uint8_t nir_exec_mask_t;
 
 /* The one executor handler shape.  Every instruction — ALU, intrinsic,
  * texture, jump, ... — is bound to one of these, resolved once on the finalized
- * CFG.  It gets the per-invocation state and its own resolved binding; the
- * instruction to run is binding->instr, downcast to its concrete type inside
- * (nir_instr is the base; the typed instrs are the derived forms). */
-struct nir_exec_instr_binding;
-typedef void (*nir_exec_instr_fn)(nir_exec_state *state,
-                                  const struct nir_exec_instr_binding *binding);
+ * CFG.  It takes the per-invocation state and the instruction to run, the base
+ * nir_instr, which it downcasts to its concrete derived type inside. */
+typedef void (*nir_exec_instr_fn)(nir_exec_state *state, nir_instr *instr);
 
 /* Driver callbacks share that signature; the two names only document intent. */
 typedef nir_exec_instr_fn nir_exec_intrinsic_cb;
@@ -134,7 +133,7 @@ typedef struct nir_exec_callbacks {
    /* SSBO atomics */
    nir_exec_intrinsic_cb ssbo_atomic;
    nir_exec_intrinsic_cb ssbo_atomic_swap;
-   nir_exec_intrinsic_cb get_ssbo_size;   /* Unsized array .length() */
+   nir_exec_intrinsic_cb get_ssbo_size; /* Unsized array .length() */
 
    /* Images */
    nir_exec_intrinsic_cb image_load;
@@ -195,9 +194,9 @@ typedef struct nir_exec_cursor {
    nir_exec_mask_t current_non_helper_mask;
 
    /* Structured-control stacks */
-   nir_exec_mask_t* cond_stack;
-   nir_exec_mask_t* loop_stack;
-   nir_exec_mask_t* cont_stack;
+   nir_exec_mask_t *cond_stack;
+   nir_exec_mask_t *loop_stack;
+   nir_exec_mask_t *cont_stack;
 
    /* loop_stack and cont_stack share the same depth. */
    int cond_sp;
@@ -208,28 +207,18 @@ typedef struct nir_exec_option {
    bool todo;
 } nir_exec_option;
 
-/* Per-instruction binding, indexed by nir_instr.index and built once on the
- * finalized CFG: the instr's type (and op) is resolved to a handler here, so
- * the hot loop dispatches with a single indirect call and no switch.  Public so
- * driver callbacks can recover their instruction via binding->instr. */
-struct nir_exec_instr_binding {
-   nir_exec_instr_fn exec;
-   nir_instr *instr;
-   /* Per-component ALU only: the monomorphized (op, bit size) evaluator that
-    * works directly on storage, so exec_scalar_alu runs no opcode switch and no
-    * nir_const_value boxing.  NULL for everything else. */
-   nir_exec_alu_func alu_fn;
-};
-
 /* Shared executor object. Per-invocation state lives in nir_exec_state. */
 typedef struct nir_exec {
    uint32_t *ssa;
    unsigned storage_size;
    /* Deepest CFG nesting; sizes the per-state cursor stacks. */
    unsigned max_nesting;
-   /* Per-instruction bindings indexed by nir_instr.index, built once from the
-    * finalized CFG and shared across states. */
-   struct nir_exec_instr_binding *instr_bindings;
+   /* Per-instruction handler, indexed by nir_instr.index and resolved once on
+    * the finalized CFG: each instruction's type AND op are bound to one direct
+    * function (the monomorphized ALU evaluator, the resolved driver callback,
+    * the jump/CF handler), so the hot loop dispatches with a single indirect
+    * call and no switch. */
+   nir_exec_instr_fn *handlers;
    unsigned num_instrs;
    nir_shader *s;
    nir_function_impl *impl;
@@ -300,8 +289,8 @@ nir_exec_atomic_rmw(nir_atomic_op op, uint32_t *mem, uint32_t data, uint32_t cmp
    uint32_t old = *mem;
    nir_op alu = nir_atomic_op_to_alu(op);
    if (alu != nir_num_opcodes) {
-      nir_const_value s0 = {.u32 = old}, s1 = {.u32 = data}, res;
-      nir_const_value *srcp[2] = {&s0, &s1};
+      nir_const_value s0 = { .u32 = old }, s1 = { .u32 = data }, res;
+      nir_const_value *srcp[2] = { &s0, &s1 };
       nir_eval_const_opcode(alu, &res, NULL, 1, 32, srcp, 0);
       *mem = res.u32;
    } else {
@@ -315,7 +304,7 @@ nir_exec_atomic_rmw(nir_atomic_op op, uint32_t *mem, uint32_t data, uint32_t cmp
          break;
       case nir_atomic_op_fcmpxchg: {
          /* float compare: NaN / -0 differ from a bit compare */
-         nir_const_value o = {.u32 = old}, c = {.u32 = cmp};
+         nir_const_value o = { .u32 = old }, c = { .u32 = cmp };
          if (o.f32 == c.f32)
             *mem = data;
          break;

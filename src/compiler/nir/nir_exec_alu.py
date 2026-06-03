@@ -356,41 +356,52 @@ struct ${type}${width}_vec {
    input_types = [type_add_size(t, bs) for t in op.input_types]
    output_type = type_add_size(op.output_type, bs)
 %>
-static nir_component_mask_t
-evaluate_${fname}(uint32_t *_dst_val, UNUSED unsigned num_components,
-                  uint32_t * const *_src, UNUSED unsigned execution_mode)
+static void
+evaluate_${fname}(nir_exec_state *state, nir_instr *_ins)
 {
+   nir_alu_instr *_instr = nir_instr_as_alu(_ins);
+   const unsigned num_components = NIR_EXEC_WAVESIZE;   /* lanes mapped onto the component axis */
+   const unsigned execution_mode = 0;
    nir_component_mask_t poison_mask = 0;
-% if clean:
-   % if 'bit_size' in (op.const_expr or ''):
+% if clean and 'bit_size' in (op.const_expr or ''):
    const unsigned bit_size = ${s};
-   % endif
+% endif
+
+   for (unsigned _comp = 0; _comp < _instr->def.num_components; _comp++) {
+      uint32_t *_dst_val = nir_exec_def_storage(state, &_instr->def, _comp);
+      uint32_t *_src[NIR_ALU_MAX_INPUTS];
+      % for j in range(op.num_inputs):
+      _src[${j}] = nir_exec_def_storage(state, _instr->src[${j}].src.ssa, _instr->src[${j}].swizzle[_comp]);
+      % endfor
+% if clean:
 ${evaluate_op(op, bs, None)}
 % else:
-   /* Box the storage lanes into the union the reference evaluator expects, run
-    * it, then write the result words back. */
-   nir_const_value _us[${max(op.num_inputs, 1)}][NIR_EXEC_WAVESIZE] = {0};
-   nir_const_value *_ps[${max(op.num_inputs, 1)}];
-   % for j in range(op.num_inputs):
-   for (unsigned _i = 0; _i < num_components; _i++)
-      % if type_size(input_types[j]) == 64:
-      _us[${j}][_i].u64 = nx_ld64(_src[${j}], _i);
+      /* Box the storage lanes into the union the reference evaluator expects,
+       * run it, then write the result words back. */
+      nir_const_value _us[${max(op.num_inputs, 1)}][NIR_EXEC_WAVESIZE] = {0};
+      nir_const_value *_ps[${max(op.num_inputs, 1)}];
+      % for j in range(op.num_inputs):
+      for (unsigned _i = 0; _i < num_components; _i++)
+         % if type_size(input_types[j]) == 64:
+         _us[${j}][_i].u64 = nx_ld64(_src[${j}], _i);
+         % else:
+         _us[${j}][_i].u32 = nx_ld32(_src[${j}], _i);
+         % endif
+      _ps[${j}] = _us[${j}];
+      % endfor
+      nir_const_value _ud[NIR_EXEC_WAVESIZE];
+      nir_eval_const_opcode(nir_op_${name}, _ud, &poison_mask,
+                            num_components, ${bs}, _ps, execution_mode);
+      for (unsigned _i = 0; _i < num_components; _i++)
+      % if type_size(output_type) == 64:
+         ((uint64_t *)_dst_val)[_i] = _ud[_i].u64;
       % else:
-      _us[${j}][_i].u32 = nx_ld32(_src[${j}], _i);
+         _dst_val[_i] = _ud[_i].u32;
       % endif
-   _ps[${j}] = _us[${j}];
-   % endfor
-   nir_const_value _ud[NIR_EXEC_WAVESIZE];
-   nir_eval_const_opcode(nir_op_${name}, _ud, &poison_mask,
-                         num_components, ${bs}, _ps, execution_mode);
-   for (unsigned _i = 0; _i < num_components; _i++)
-   % if type_size(output_type) == 64:
-      ((uint64_t *)_dst_val)[_i] = _ud[_i].u64;
-   % else:
-      _dst_val[_i] = _ud[_i].u32;
-   % endif
 % endif
-   return poison_mask;
+   }
+   (void) poison_mask;
+   (void) execution_mode;
 }
 
 % endfor

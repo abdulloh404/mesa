@@ -96,9 +96,9 @@ gs_input_index(int semantic, int index,
 /* ---- input loads (gl_in[i]) ---- */
 
 static void
-exec_load_per_vertex_input(nir_exec_state *s, const struct nir_exec_instr_binding *b)
+exec_load_per_vertex_input(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    struct gs_invoc *iv = s->invocation_slot;
    /* src[0] = input vertex index (gl_in index); src[1] = element offset. */
    const unsigned vtx = *(uint32_t *)nir_exec_def_storage(s, in->src[0].ssa, 0);
@@ -136,11 +136,11 @@ exec_load_per_vertex_input(nir_exec_state *s, const struct nir_exec_instr_bindin
 
 /* Non-arrayed GS input (rare); route via the per-vertex path at vertex 0. */
 static void
-exec_load_input(nir_exec_state *s, const struct nir_exec_instr_binding *b)
+exec_load_input(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    /* Treat as gl_in[0] of the corresponding slot. */
-   exec_load_per_vertex_input(s, b);
+   exec_load_per_vertex_input(s, ins);
 }
 
 
@@ -150,9 +150,9 @@ exec_load_input(nir_exec_state *s, const struct nir_exec_instr_binding *b)
  * targets the CURRENT emit vertex; stage it in cur_vertex[] and let
  * emit_vertex_with_counter commit it at its vertex index. */
 static void
-exec_store_output(nir_exec_state *s, const struct nir_exec_instr_binding *b)
+exec_store_output(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    struct gs_invoc *iv = s->invocation_slot;
    struct nir_exec_geometry_shader *gs = gs_of(iv);
    if (!(s->cursor.exec_mask & 1u))
@@ -177,9 +177,9 @@ exec_store_output(nir_exec_state *s, const struct nir_exec_instr_binding *b)
  * single-vertex primitive (matches the GL spec: EndPrimitive is a no-op for
  * points and nir_lower_gs_intrinsics counts each vertex as a primitive). */
 static void
-exec_emit_vertex_with_counter(nir_exec_state *s, const struct nir_exec_instr_binding *b)
+exec_emit_vertex_with_counter(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    struct gs_invoc *iv = s->invocation_slot;
    struct nir_exec_geometry_shader *gs = gs_of(iv);
    if (!(s->cursor.exec_mask & 1u))
@@ -220,9 +220,9 @@ exec_emit_vertex_with_counter(nir_exec_state *s, const struct nir_exec_instr_bin
 
 /* end_primitive_with_counter: close the current primitive on this stream. */
 static void
-exec_end_primitive_with_counter(nir_exec_state *s, const struct nir_exec_instr_binding *b)
+exec_end_primitive_with_counter(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    struct gs_invoc *iv = s->invocation_slot;
    struct nir_exec_geometry_shader *gs = gs_of(iv);
    if (!(s->cursor.exec_mask & 1u))
@@ -243,9 +243,9 @@ exec_end_primitive_with_counter(nir_exec_state *s, const struct nir_exec_instr_b
  * emits via a final end_primitive; nothing extra needed here beyond recording
  * the count for run() to return. */
 static void
-exec_set_vertex_and_primitive_count(nir_exec_state *s, const struct nir_exec_instr_binding *b)
+exec_set_vertex_and_primitive_count(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    struct gs_invoc *iv = s->invocation_slot;
    struct nir_exec_geometry_shader *gs = gs_of(iv);
    if (!(s->cursor.exec_mask & 1u))
@@ -270,9 +270,9 @@ exec_set_vertex_and_primitive_count(nir_exec_state *s, const struct nir_exec_ins
 /* ---- system values ---- */
 
 static void
-exec_load_primitive_id(nir_exec_state *s, const struct nir_exec_instr_binding *b)
+exec_load_primitive_id(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    struct gs_invoc *iv = s->invocation_slot;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
@@ -280,9 +280,9 @@ exec_load_primitive_id(nir_exec_state *s, const struct nir_exec_instr_binding *b
 }
 
 static void
-exec_load_invocation_id(nir_exec_state *s, const struct nir_exec_instr_binding *b)
+exec_load_invocation_id(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    struct gs_invoc *iv = s->invocation_slot;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
@@ -293,9 +293,9 @@ exec_load_invocation_id(nir_exec_state *s, const struct nir_exec_instr_binding *
 /* ---- constants / UBO ---- */
 
 static void
-exec_load_ubo(nir_exec_state *s, const struct nir_exec_instr_binding *b)
+exec_load_ubo(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    struct gs_invoc *iv = s->invocation_slot;
    const unsigned block = *(uint32_t *)nir_exec_def_storage(s, in->src[0].ssa, 0);
    const float *buf = iv->constants ? (const float *)iv->constants[block].ptr : NULL;
@@ -311,9 +311,9 @@ exec_load_ubo(nir_exec_state *s, const struct nir_exec_instr_binding *b)
 }
 
 static void
-exec_load_uniform(nir_exec_state *s, const struct nir_exec_instr_binding *b)
+exec_load_uniform(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(b->instr);
+   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    struct gs_invoc *iv = s->invocation_slot;
    const float *buf = iv->constants ? (const float *)iv->constants[0].ptr : NULL;
    const unsigned words = iv->constants ? iv->constants[0].size / 4 : 0;
