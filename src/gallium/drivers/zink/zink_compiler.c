@@ -3610,7 +3610,7 @@ zink_shader_spirv_compile(struct zink_screen *screen, struct zink_shader *zs, st
          .shared_addr_format = nir_address_format_32bit_offset,
       };
       struct nir_spirv_specialization *spec = NULL;
-      if (!zs->info.workgroup_size[0]) {
+      if (zs->info.workgroup_size_variable) {
          uint32_t ids[] = {ZINK_WORKGROUP_SIZE_X, ZINK_WORKGROUP_SIZE_Y, ZINK_WORKGROUP_SIZE_Z};
          spec = vtn_alloc_specialization(ARRAY_SIZE(ids));
          assert(spec);
