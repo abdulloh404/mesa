@@ -163,6 +163,12 @@ nvk_use_bindless_cbuf_2(const struct nv_device_info *info)
    return info->cls_eng3d >= 0xCB97 /* HOPPER_A */;
 }
 
+static inline bool
+nvk_use_heap_ssbo_desc_as_texel(const struct nvk_physical_device *pdev)
+{
+   return nvk_physical_device_instance(pdev)->drirc.misc.heap_ssbo_desc_as_texel;
+}
+
 static inline union nvk_buffer_descriptor
 nvk_ubo_descriptor(const struct nvk_physical_device *pdev,
                    VkDeviceAddressRangeEXT addr_range)
@@ -237,6 +243,37 @@ nvk_ssbo_descriptor(const struct nvk_physical_device *pdev,
       .base_addr = addr_range.address,
       .size = addr_range.size,
    }};
+}
+
+static inline uint32_t
+nvk_texel_descriptor_size(const struct nvk_instance *instance,
+                          const struct nv_device_info *info)
+{
+   uint32_t desc_size = sizeof(union nvk_image_descriptor);
+
+   if (instance->drirc.misc.heap_shrink_resource_desc_size) {
+      /* On Hopper+, 16-bytes at the end are reserved */
+      if (info->cls_eng3d >= 0xcb97)
+         desc_size -= 16;
+      /* On Maxwell+, 12-bytes at the end are reserved */
+      else if (info->cls_eng3d >= 0xb097)
+         desc_size -= 12;
+   } else {
+      /* We don't support this without shrinking */
+      assert(!instance->drirc.misc.heap_ssbo_desc_as_texel);
+   }
+
+   return desc_size;
+}
+
+static inline uint32_t
+nvk_ssbo_descriptor_size(const struct nvk_instance *instance,
+                         const struct nv_device_info *info)
+{
+   if (instance->drirc.misc.heap_ssbo_desc_as_texel)
+      return nvk_texel_descriptor_size(instance, info);
+
+   return sizeof(union nvk_buffer_descriptor);
 }
 
 #endif /* NVK_DESCRIPTOR_TYPES */

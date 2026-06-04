@@ -580,9 +580,35 @@ nvk_WriteResourceDescriptorsEXT(VkDevice device,
          VkDeviceAddressRangeEXT addr_range = {};
          if (pResources[i].data.pAddressRange != NULL)
             addr_range = *pResources[i].data.pAddressRange;
-         union nvk_buffer_descriptor desc = nvk_ssbo_descriptor(pdev, addr_range);
-         assert(pDescriptors[i].size >= sizeof(desc));
-         memcpy(pDescriptors[i].address, &desc, sizeof(desc));
+
+         if (nvk_use_heap_ssbo_desc_as_texel(pdev)) {
+            /* We are entirely in UB territory but we follows the proprietary
+             * driver behavior of only using R32_UINT with descriptor heap in
+             * case of aliasing.
+             *
+             * For details, see the following functions in vkd3d-proton:
+             * - vkd3d_structured_srv_to_texel_buffer_dxgi_format
+             * - test_undefined_structured_raw_read_typed
+             * - test_undefined_typed_read_structured_raw
+             * - test_buffers_oob_behavior_vectorized_structured_16bit
+             *
+             * XXX: If we wanted to properly replicate what is expected by
+             *      vkd3d-proton, we would need a new extension.
+             */
+            VkTexelBufferDescriptorInfoEXT info = {
+               .sType = VK_STRUCTURE_TYPE_TEXEL_BUFFER_DESCRIPTOR_INFO_EXT,
+               .pNext = NULL,
+               .format = VK_FORMAT_R32_UINT,
+               .addressRange = addr_range,
+            };
+
+            nvk_write_texel_buffer_descriptor(dev, &info, pResources[i].type,
+                                              pDescriptors[i]);
+         } else {
+            union nvk_buffer_descriptor desc = nvk_ssbo_descriptor(pdev, addr_range);
+            assert(pDescriptors[i].size >= sizeof(desc));
+            memcpy(pDescriptors[i].address, &desc, sizeof(desc));
+         }
          break;
       }
 

@@ -127,7 +127,9 @@ nvk_write_texel_buffer_descriptor(struct nvk_device *dev,
                                   VkHostAddressRangeEXT desc_out)
 {
    const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+   const struct nvk_instance *instance = nvk_physical_device_instance(pdev);
    const bool is_storage = desc_type == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER;
+   uint64_t size_B = 0;
 
    union nvk_image_descriptor desc;
    if (pTexelBuffer == NULL || pTexelBuffer->addressRange.size == 0) {
@@ -135,7 +137,7 @@ nvk_write_texel_buffer_descriptor(struct nvk_device *dev,
    } else {
       enum pipe_format format = nvk_format_to_pipe_format(pTexelBuffer->format);
       const uint64_t addr = pTexelBuffer->addressRange.address;
-      const uint64_t size_B = pTexelBuffer->addressRange.size;
+      size_B = pTexelBuffer->addressRange.size;
       const uint64_t elements = size_B / util_format_get_blocksize(format);
 
       if (pdev->info.cls_eng3d >= MAXWELL_A || !is_storage) {
@@ -149,6 +151,7 @@ nvk_write_texel_buffer_descriptor(struct nvk_device *dev,
       }
    }
 
-   assert(desc_out.size >= sizeof(desc));
-   memcpy(desc_out.address, &desc, sizeof(desc));
+   const uint32_t desc_size = nvk_texel_descriptor_size(instance, &pdev->info);
+   assert(desc_out.size >= desc_size);
+   memcpy(desc_out.address, &desc, desc_size);
 }

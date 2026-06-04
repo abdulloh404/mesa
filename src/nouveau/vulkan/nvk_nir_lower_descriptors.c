@@ -15,6 +15,7 @@
 #include "clb097.h"
 #include "clc397.h"
 #include "clc597.h"
+#include "clcb97.h"
 
 struct lower_desc_cbuf {
    struct nvk_cbuf key;
@@ -60,6 +61,7 @@ struct lower_descriptors_ctx {
    bool use_edb_buffer_views;
    bool use_heap;
    bool robust_heap;
+   bool use_heap_ssbo_desc_as_texel;
    bool clamp_desc_array_bounds;
    bool indirect_bind;
    bool has_task_shader;
@@ -1202,6 +1204,52 @@ lower_load_heap_descriptor(nir_builder *b, nir_intrinsic_instr *intrin,
       desc = nir_vec3(b, nir_unpack_64_2x32_split_x(b, desc),
                          nir_unpack_64_2x32_split_y(b, desc),
                          nir_imm_int(b, 0));
+   } else if (ctx->use_heap_ssbo_desc_as_texel &&
+              (res_type == nir_resource_type_read_only_storage_buffer ||
+               res_type == nir_resource_type_read_write_storage_buffer)) {
+      /* If the SSBO is a texture header we needs to extract the address from the header */
+
+      nir_def *addr_low, *addr_high, *element_count;
+      if (ctx->dev_info->cls_eng3d >= HOPPER_A) {
+         /* On Hopper+, the address is the first 64-bit of the header followed
+          * by 32-bit of width. */
+         desc = load_resource_heap_data(b, 3, 32, intrin->src[0].ssa, 16, 0,
+                                        ctx, true);
+         addr_low = nir_channel(b, desc, 0);
+         addr_high = nir_channel(b, desc, 1);
+         element_count = nir_channel(b, desc, 2);
+      } else {
+         /* Otherwise on Maxwell format, the address is a 48-bit value starting
+          * after the first 4 bytes. */
+         assert(ctx->dev_info->cls_eng3d >= MAXWELL_A);
+         desc = load_resource_heap_data(
+            b, 2, 32, nir_iadd_imm(b, intrin->src[0].ssa, 4), 4, 0, ctx, true);
+         addr_low = nir_channel(b, desc, 0);
+         addr_high = nir_iand_imm(b, nir_channel(b, desc, 1), 0xffff);
+
+         /* Width is split in two 16-bit values at 0xC and 0x10, do it in one load. */
+         desc = load_resource_heap_data(
+            b, 3, 16, nir_iadd_imm(b, intrin->src[0].ssa, 0xc), 4, 0, ctx,
+            true);
+         nir_def *element_count_high = nir_channel(b, desc, 0);
+         nir_def *element_count_low = nir_channel(b, desc, 2);
+         element_count =
+            nir_pack_32_2x16_split(b, element_count_low, element_count_high);
+      }
+
+      /* Readjust element count */
+      element_count = nir_iadd_imm(b, element_count, 1);
+
+      /* Compute expected size (we behave like the proprietary driver and
+       * always assume R32_UINT) */
+      nir_def *size = nir_imul_imm(b, element_count, 4);
+
+      /* Handle NULL address (required for null descriptor aliasing on Volta+) */
+      nir_def *addr = nir_pack_64_2x32_split(b, addr_low, addr_high);
+      size = nir_bcsel(b, nir_ieq_imm(b, addr, 0), nir_imm_int(b, 0), size);
+
+      /* We know a priori that the the .w compnent (offset) is zero */
+      desc = nir_vec4(b, addr_low, addr_high, size, nir_imm_int(b, 0));
    } else {
       desc = load_resource_heap_data(b, 4, 32, intrin->src[0].ssa, 16, 0, ctx,
                                      true);
@@ -1772,6 +1820,7 @@ nvk_nir_lower_descriptors(nir_shader *nir,
       .robust_heap =
          use_heap && rs->uniform_buffers !=
                         VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT,
+      .use_heap_ssbo_desc_as_texel = nvk_use_heap_ssbo_desc_as_texel(pdev),
       .clamp_desc_array_bounds =
          rs->storage_buffers != VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT ||
          rs->uniform_buffers != VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED_EXT ||

@@ -1238,10 +1238,12 @@ nvk_get_device_properties(const struct nvk_instance *instance,
          NVK_MAX_INTERNAL_RESOURCES * NVK_TEXTURE_HEADER_SIZE,
       .samplerDescriptorSize = NVK_SAMPLER_HEADER_SIZE,
       .imageDescriptorSize = NVK_TEXTURE_HEADER_SIZE,
-      .bufferDescriptorSize = sizeof(union nvk_buffer_descriptor),
+      .bufferDescriptorSize = nvk_ssbo_descriptor_size(instance, info),
       .samplerDescriptorAlignment = NVK_SAMPLER_HEADER_SIZE,
       .imageDescriptorAlignment = NVK_TEXTURE_HEADER_SIZE,
-      .bufferDescriptorAlignment = 8,
+      .bufferDescriptorAlignment = instance->drirc.misc.heap_ssbo_desc_as_texel
+                                      ? NVK_TEXTURE_HEADER_SIZE
+                                      : 8,
       .maxPushDataSize = NVK_MAX_PUSH_SIZE,
       .imageCaptureReplayOpaqueDataSize = NVK_TEXTURE_HEADER_SIZE,
       .maxDescriptorHeapEmbeddedSamplers = NVK_MAX_EMBEDDED_SAMPLERS,
@@ -2220,25 +2222,28 @@ nvk_GetPhysicalDeviceDescriptorSizeEXT(VkPhysicalDevice physicalDevice,
                                        VkDescriptorType descriptorType)
 {
    VK_FROM_HANDLE(nvk_physical_device, pdev, physicalDevice);
+   const struct nvk_instance *instance = nvk_physical_device_instance(pdev);
 
    switch (descriptorType) {
    case VK_DESCRIPTOR_TYPE_SAMPLER:
-      return sizeof(struct nvk_sampler_descriptor);
+      return pdev->vk.properties.samplerDescriptorSize;
 
    case VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE:
    case VK_DESCRIPTOR_TYPE_STORAGE_IMAGE:
    case VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT:
+      return pdev->vk.properties.imageDescriptorSize;
+
    case VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER:
    case VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER:
-      return sizeof(union nvk_image_descriptor);
+      return nvk_texel_descriptor_size(instance, &pdev->info);
 
    case VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER:
       return nvk_ubo_descriptor_size(pdev);
 
    case VK_DESCRIPTOR_TYPE_STORAGE_BUFFER:
-      return sizeof(union nvk_buffer_descriptor);
+      return nvk_ssbo_descriptor_size(instance, &pdev->info);
 
    default:
-      UNREACHABLE("Invalid descriptor type in GetPhysicalDeviceDescriptorSizeEXT");
+      return 0;
    }
 }

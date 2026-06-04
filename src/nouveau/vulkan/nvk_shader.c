@@ -84,6 +84,7 @@ nvk_physical_device_compiler_flags(const struct nvk_physical_device *pdev)
    return (no_cbufs ? 1 << 12 : 0)
       | (use_edb_buffer_views ? 1 << 13 : 0)
       | (instance->drirc.misc.ssbo_align_4b ? 1 << 14 : 0)
+      | (instance->drirc.misc.heap_ssbo_desc_as_texel ? 1 << 15 : 0)
       | (nak_flags << 48);
 }
 
