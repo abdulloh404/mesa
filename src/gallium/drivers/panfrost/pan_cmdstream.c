@@ -199,6 +199,8 @@ panfrost_create_sampler_state(struct pipe_context *pctx,
 {
    PAN_TRACE_FUNC(PAN_TRACE_GL_CMDSTREAM);
 
+   struct panfrost_screen *screen = pan_screen(pctx->screen);
+
    struct panfrost_sampler_state *so = CALLOC_STRUCT(panfrost_sampler_state);
    so->base = *cso;
 
@@ -222,7 +224,8 @@ panfrost_create_sampler_state(struct pipe_context *pctx,
       cfg.wrap_mode_r = translate_tex_wrap(cso->wrap_r, using_nearest);
 
       cfg.mipmap_mode = pan_pipe_to_mipmode(cso->min_mip_filter,
-                                            cso->max_anisotropy > 1);
+                                            cso->max_anisotropy > 1 ||
+                                            screen->perf_trilinear);
 
       cfg.compare_function = panfrost_sampler_compare_func(cso);
       cfg.seamless_cube_map = cso->seamless_cube_map;

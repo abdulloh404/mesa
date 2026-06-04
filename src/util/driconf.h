@@ -600,6 +600,11 @@
    DRI_CONF_OPT_B(pan_force_enable_shader_atomics, def, \
                   "Enable fragmentStoresAndAtomics and vertexPipelineStoresAndAtomics on any architecture. (This may not work reliably and is for debug purposes only!)")
 
+#define DRI_CONF_PAN_PERF_TRILINEAR(def) \
+   DRI_CONF_OPT_B(pan_perf_trilinear, def, \
+                  "Use performance trilinear filtering")
+
+
 /**
  * \brief Honeykrisp specific configuration options
  */
