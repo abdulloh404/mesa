@@ -60,7 +60,9 @@ create_fs_variant(struct softpipe_context *softpipe,
    assert(fs->nir);
    var = sp_nir_create_fs_variant_exec(softpipe);
    if (var) {
-      nir_shader *clone =  fs->nir;
+      /* nir_exec_create lowers in place, so hand it a private clone and
+       * reparent it under the exec so both free together. */
+      nir_shader *clone = nir_shader_clone(NULL, fs->nir);
       if (!clone) {
          var->delete(var);
          return NULL;
@@ -121,7 +123,7 @@ softpipe_create_shader_state(struct pipe_context *pipe,
 
    if (templ->type == PIPE_SHADER_IR_NIR) {
       if (templ->ir.nir)
-         nir = templ->ir.nir;
+         nir = nir_shader_clone(NULL, templ->ir.nir);
    } else {
       assert(templ->type == PIPE_SHADER_IR_TGSI);
       if (templ->tokens)
@@ -413,7 +415,7 @@ softpipe_create_compute_state(struct pipe_context *pipe,
 
       /* Compute always runs through the nir_exec interpreter; retain a private
        * clone (nir_exec_create lowers it in place). */
-      state->nir =  s;
+      state->nir = nir_shader_clone(NULL, s);
       if (!state->nir)
          goto fail;
 
