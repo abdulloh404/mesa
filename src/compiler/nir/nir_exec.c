@@ -689,10 +689,9 @@ exit_if_node(nir_exec_state *state, nir_if *if_node)
 static void
 exit_loop_node(nir_exec_state *state, nir_loop *loop)
 {
-   nir_exec_cursor *c = &state->cursor;
    /*  nir_lower_continue_constructs has run, so no continue list. */
    assert(!nir_loop_has_continue_construct(loop));
-   assert(c->current_block == nir_loop_last_block(loop));
+   assert(state->cursor.current_block == nir_loop_last_block(loop));
    back_edge(state, loop);
    return;
 }

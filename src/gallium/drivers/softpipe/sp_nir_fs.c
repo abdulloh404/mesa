@@ -179,7 +179,6 @@ exec_load_barycentric_coord_pixel(nir_exec_state *state, nir_instr *ins)
 static void
 exec_load_barycentric_sample(nir_exec_state *state, nir_instr *ins)
 {
-   nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    exec_load_barycentric_pixel(state, ins);
 }
 
