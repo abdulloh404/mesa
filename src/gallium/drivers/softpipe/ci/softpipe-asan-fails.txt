@@ -1,5 +1,4 @@
 dEQP-GLES31.functional.geometry_shading.emit.line_strip_emit_1_end_2,Crash
-dEQP-GLES31.functional.geometry_shading.emit.line_strip_emit_2_end_2,Crash
 dEQP-GLES31.functional.geometry_shading.emit.triangle_strip_emit_1_end_2,Crash
 dEQP-GLES31.functional.geometry_shading.emit.triangle_strip_emit_2_end_2,Crash
 dEQP-GLES31.functional.geometry_shading.emit.triangle_strip_emit_3_end_2,Crash
