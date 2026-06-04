@@ -66,6 +66,13 @@ nvk_device_finish_meta(struct nvk_device *dev)
    vk_meta_device_finish(&dev->vk, &dev->meta);
 }
 
+struct nvk_meta_save_heap {
+   enum nvk_cmd_bound_heap bound_image_heap;
+   enum nvk_cmd_bound_heap bound_sampler_heap;
+   struct nvk_cmd_heap_state resource_heap;
+   struct nvk_cmd_heap_state sampler_heap;
+};
+
 struct nvk_meta_save_gfx {
    struct vk_vertex_input_state _dynamic_vi;
    struct vk_sample_locations_state _dynamic_sl;
@@ -78,16 +85,40 @@ struct nvk_meta_save_gfx {
    uint8_t set_dynamic_buffer_start[NVK_MAX_SETS];
    uint8_t gfx_push[NVK_MAX_PUSH_SIZE];
    uint8_t cs_push[NVK_MAX_PUSH_SIZE];
+   struct nvk_meta_save_heap heap;
 };
 
 struct nvk_meta_save_compute {
    struct nvk_compute_state state;
+   struct nvk_meta_save_heap heap;
 };
 
 union nvk_meta_save_generic {
    struct nvk_meta_save_gfx gfx;
    struct nvk_meta_save_compute compute;
 };
+
+static void
+nvk_meta_begin_heap(struct nvk_cmd_buffer *cmd, struct nvk_meta_save_heap *heap)
+{
+   heap->bound_image_heap = cmd->state.bound_image_heap;
+   heap->bound_sampler_heap = cmd->state.bound_sampler_heap;
+
+   heap->resource_heap = cmd->state.resource_heap;
+   heap->sampler_heap = cmd->state.sampler_heap;
+}
+
+static void
+nvk_meta_end_heap(struct nvk_cmd_buffer *cmd, struct nvk_meta_save_heap *heap)
+{
+   cmd->state.bound_image_heap = heap->bound_image_heap;
+   cmd->state.resource_heap = heap->resource_heap;
+   cmd->state.resource_heap.dirty = NVK_CMD_HEAP_DIRTY_GRAPHICS | NVK_CMD_HEAP_DIRTY_COMPUTE;
+
+   cmd->state.bound_sampler_heap = heap->bound_sampler_heap;
+   cmd->state.sampler_heap = heap->sampler_heap;
+   cmd->state.sampler_heap.dirty = NVK_CMD_HEAP_DIRTY_GRAPHICS | NVK_CMD_HEAP_DIRTY_COMPUTE;
+}
 
 static void
 nvk_meta_begin_gfx(struct nvk_cmd_buffer *cmd,
@@ -145,6 +176,11 @@ nvk_meta_begin_gfx(struct nvk_cmd_buffer *cmd,
     */
    nvk_descriptor_state_get_root_array(&cmd->state.cs.descriptors, push,
                                        0, NVK_MAX_PUSH_SIZE, save->cs_push);
+
+   /* Save heap state binding as vk-meta could invalidates all heap descriptor
+    * state in mixed case (for example if only sampler/resource heap is bound by
+    * the user) */
+   nvk_meta_begin_heap(cmd, &save->heap);
 }
 
 static void
@@ -152,6 +188,8 @@ nvk_meta_end_gfx(struct nvk_cmd_buffer *cmd,
                  struct nvk_meta_save_gfx *save)
 {
    struct nvk_descriptor_state *desc = &cmd->state.gfx.descriptors;
+
+   nvk_meta_end_heap(cmd, &save->heap);
 
    switch (save->desc0.type) {
    case NVK_DESCRIPTOR_SET_TYPE_NONE:
@@ -238,12 +276,19 @@ nvk_meta_begin_compute(struct nvk_cmd_buffer *cmd,
 
    struct nv_push *p = nvk_cmd_buffer_push(cmd, 1);
    P_IMMD_WORD(p, NV90C0, SET_RENDER_ENABLE_OVERRIDE, MODE_ALWAYS_RENDER);
+
+   /* Save heap state binding as vk-meta could invalidates all heap descriptor
+    * state in mixed case (for example if only sampler/resource heap is bound by
+    * the user) */
+   nvk_meta_begin_heap(cmd, &save->heap);
 }
 
 static void
 nvk_meta_end_compute(struct nvk_cmd_buffer *cmd,
                      struct nvk_meta_save_compute *save)
 {
+   nvk_meta_end_heap(cmd, &save->heap);
+
    struct nv_push *p = nvk_cmd_buffer_push(cmd, 1);
    P_IMMD_WORD(p, NV90C0, SET_RENDER_ENABLE_OVERRIDE, MODE_USE_RENDER_ENABLE);
 
