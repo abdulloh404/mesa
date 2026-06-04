@@ -138,7 +138,6 @@ exec_load_per_vertex_input(nir_exec_state *s, nir_instr *ins)
 static void
 exec_load_input(nir_exec_state *s, nir_instr *ins)
 {
-   nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
    /* Treat as gl_in[0] of the corresponding slot. */
    exec_load_per_vertex_input(s, ins);
 }
