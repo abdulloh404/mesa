@@ -123,7 +123,7 @@ softpipe_create_shader_state(struct pipe_context *pipe,
 
    if (templ->type == PIPE_SHADER_IR_NIR) {
       if (templ->ir.nir)
-         nir = nir_shader_clone(NULL, templ->ir.nir);
+         nir = templ->ir.nir;
    } else {
       assert(templ->type == PIPE_SHADER_IR_TGSI);
       if (templ->tokens)
@@ -415,7 +415,7 @@ softpipe_create_compute_state(struct pipe_context *pipe,
 
       /* Compute always runs through the nir_exec interpreter; retain a private
        * clone (nir_exec_create lowers it in place). */
-      state->nir = nir_shader_clone(NULL, s);
+      state->nir = s;
       if (!state->nir)
          goto fail;
 
