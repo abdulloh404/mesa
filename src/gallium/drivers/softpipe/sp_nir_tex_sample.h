@@ -89,7 +89,7 @@ enum sp_lod_mode {
 
 struct filter_args {
    enum sp_lod_mode control;
-   const int8_t *offset;
+   const int8_t (*offset)[3];
    const uint *faces;
 };
 

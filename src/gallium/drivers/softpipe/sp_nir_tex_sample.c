@@ -2065,7 +2065,6 @@ mip_filter_linear(const struct sp_sampler_view *sp_sview,
    int j;
    struct img_filter_args args;
 
-   args.offset = filt_args->offset;
    args.gather_only = filt_args->control == SP_LOD_GATHER;
    args.gather_comp = gather_comp;
 
@@ -2076,6 +2075,7 @@ mip_filter_linear(const struct sp_sampler_view *sp_sview,
       args.t = t[j];
       args.p = p[j];
       args.face_id = filt_args->faces[j];
+      args.offset = filt_args->offset[j];
 
       if (lod[j] <= 0.0 && !args.gather_only) {
          args.level = psview->u.tex.first_level;
@@ -2148,7 +2148,6 @@ mip_filter_nearest(const struct sp_sampler_view *sp_sview,
    int j;
    struct img_filter_args args;
 
-   args.offset = filt_args->offset;
    args.gather_only = filt_args->control == SP_LOD_GATHER;
    args.gather_comp = gather_component;
 
@@ -2157,6 +2156,7 @@ mip_filter_nearest(const struct sp_sampler_view *sp_sview,
       args.t = t[j];
       args.p = p[j];
       args.face_id = filt_args->faces[j];
+      args.offset = filt_args->offset[j];
 
       if (lod[j] <= 0.0f && !args.gather_only) {
          args.level = psview->u.tex.first_level;
@@ -2207,7 +2207,6 @@ mip_filter_none(const struct sp_sampler_view *sp_sview,
    struct img_filter_args args;
 
    args.level = sp_sview->base.u.tex.first_level;
-   args.offset = filt_args->offset;
    args.gather_only = filt_args->control == SP_LOD_GATHER;
    args.gather_comp = gather_component;
 
@@ -2216,6 +2215,7 @@ mip_filter_none(const struct sp_sampler_view *sp_sview,
       args.t = t[j];
       args.p = p[j];
       args.face_id = filt_args->faces[j];
+      args.offset = filt_args->offset[j];
       if (lod[j] <= 0.0f && !args.gather_only) {
          mag_filter(sp_sview, sp_samp, &args, &rgba[0][j]);
       }
@@ -2254,7 +2254,6 @@ mip_filter_none_no_filter_select(const struct sp_sampler_view *sp_sview,
    int j;
    struct img_filter_args args;
    args.level = sp_sview->base.u.tex.first_level;
-   args.offset = filt_args->offset;
    args.gather_only = filt_args->control == SP_LOD_GATHER;
    args.gather_comp = gather_comp;
    for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
@@ -2262,6 +2261,7 @@ mip_filter_none_no_filter_select(const struct sp_sampler_view *sp_sview,
       args.t = t[j];
       args.p = p[j];
       args.face_id = filt_args->faces[j];
+      args.offset = filt_args->offset[j];
       mag_filter(sp_sview, sp_samp, &args, &rgba[0][j]);
    }
 }
@@ -2534,7 +2534,7 @@ mip_filter_linear_aniso(const struct sp_sampler_view *sp_sview,
    const float dvdy = (t[QUAD_TOP_LEFT]     - t[QUAD_BOTTOM_LEFT]) * t_to_v;
    struct img_filter_args args;
 
-   args.offset = filt_args->offset;
+   args.offset = filt_args->offset[0];
 
    if (filt_args->control == SP_LOD_BIAS ||
        filt_args->control == SP_LOD_NONE ||
@@ -2613,7 +2613,7 @@ mip_filter_linear_aniso(const struct sp_sampler_view *sp_sview,
        * seem to be worth the extra running time.
        */
       img_filter_2d_ewa(sp_sview, sp_samp, min_filter, mag_filter,
-                        s, t, p, filt_args->faces, filt_args->offset,
+                        s, t, p, filt_args->faces, filt_args->offset[0],
                         level0, dudx, dvdx, dudy, dvdy, rgba);
    }
 
@@ -2665,7 +2665,7 @@ mip_filter_linear_2d_linear_repeat_POT(
       args.t = t[j];
       args.p = p[j];
       args.face_id = filt_args->faces[j];
-      args.offset = filt_args->offset;
+      args.offset = filt_args->offset[j];
       args.gather_only = filt_args->control == SP_LOD_GATHER;
       args.gather_comp = gather_comp;
       if ((unsigned)level0 >= psview->u.tex.last_level) {
@@ -3667,7 +3667,7 @@ sp_sampler_sample(const struct softpipe_context *sp, mesa_shader_stage stage,
                   const unsigned sampler_index,
                   const float slot[5][NIR_EXEC_WAVESIZE],
                   float derivs[3][2][NIR_EXEC_WAVESIZE],
-                  const int8_t offset[3],
+                  const int8_t offset[NIR_EXEC_WAVESIZE][3],
                   enum sp_lod_mode control,
                   const float compare[NIR_EXEC_WAVESIZE],
                   int gather_comp,
@@ -3869,16 +3869,22 @@ tex_units(nir_exec_state *state, nir_tex_instr *instr,
    *samp_unit = s;
 }
 
-/* constant texel offset (GLSL textureOffset), narrowed to int8. */
+/* Per-lane texel offset.  textureOffset/texelFetchOffset require a constant
+ * offset (identical in every lane), but textureGatherOffset permits a dynamic,
+ * per-invocation offset, so read it per lane instead of collapsing to lane 0. */
 static void
-tex_offset(nir_exec_state *state, nir_tex_instr *instr, int8_t offset[3])
+tex_offset(nir_exec_state *state, nir_tex_instr *instr,
+           int8_t offset[NIR_EXEC_WAVESIZE][3])
 {
-   offset[0] = offset[1] = offset[2] = 0;
+   memset(offset, 0, NIR_EXEC_WAVESIZE * 3 * sizeof(int8_t));
    nir_def *off = tex_src(instr, nir_tex_src_offset);
    if (!off)
       return;
-   for (unsigned c = 0; c < off->num_components && c < 3; c++)
-      offset[c] = (int8_t)*(int32_t *)nir_exec_def_storage(state, off, c);
+   for (unsigned c = 0; c < off->num_components && c < 3; c++) {
+      const int32_t *src = (const int32_t *)nir_exec_def_storage(state, off, c);
+      nir_exec_foreach_wave(w)
+         offset[w][c] = (int8_t)src[w];
+   }
 }
 
 static void
@@ -3904,7 +3910,8 @@ store_rgba(nir_exec_state *state, nir_tex_instr *instr,
 static void
 sample_setup(nir_exec_state *state, nir_tex_instr *instr,
                     float slot[5][NIR_EXEC_WAVESIZE], float compare[NIR_EXEC_WAVESIZE],
-                    unsigned *tex_unit, unsigned *samp_unit, int8_t offset[3])
+                    unsigned *tex_unit, unsigned *samp_unit,
+                    int8_t offset[NIR_EXEC_WAVESIZE][3])
 {
    memset(slot, 0, 5 * NIR_EXEC_WAVESIZE * sizeof(float));
    memset(compare, 0, NIR_EXEC_WAVESIZE * sizeof(float));
@@ -3930,7 +3937,7 @@ sample_emit(nir_exec_state *state, nir_tex_instr *instr,
                    float slot[5][NIR_EXEC_WAVESIZE],
                    const float compare[NIR_EXEC_WAVESIZE], int gather_comp,
                    float derivs[3][2][NIR_EXEC_WAVESIZE],
-                   const int8_t offset[3], enum sp_lod_mode control)
+                   const int8_t offset[NIR_EXEC_WAVESIZE][3], enum sp_lod_mode control)
 {
    struct softpipe_context *sp = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
@@ -3949,7 +3956,7 @@ exec_tex(nir_exec_state *state, nir_instr *ins)
    float compare[NIR_EXEC_WAVESIZE];
    float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
    unsigned tex_unit, samp_unit;
-   int8_t offset[3];
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
 
    sample_setup(state, instr, slot, compare, &tex_unit, &samp_unit, offset);
    sample_emit(state, instr, tex_unit, samp_unit, slot, compare, 0,
@@ -3964,7 +3971,7 @@ exec_txb(nir_exec_state *state, nir_instr *ins)
    float compare[NIR_EXEC_WAVESIZE];
    float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
    unsigned tex_unit, samp_unit;
-   int8_t offset[3];
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
 
    sample_setup(state, instr, slot, compare, &tex_unit, &samp_unit, offset);
    nir_def *bias = tex_src(instr, nir_tex_src_bias);
@@ -3982,7 +3989,7 @@ exec_txl(nir_exec_state *state, nir_instr *ins)
    float compare[NIR_EXEC_WAVESIZE];
    float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
    unsigned tex_unit, samp_unit;
-   int8_t offset[3];
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
 
    sample_setup(state, instr, slot, compare, &tex_unit, &samp_unit, offset);
    nir_def *l = tex_src(instr, nir_tex_src_lod);
@@ -4000,7 +4007,7 @@ exec_txd(nir_exec_state *state, nir_instr *ins)
    float compare[NIR_EXEC_WAVESIZE];
    float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
    unsigned tex_unit, samp_unit;
-   int8_t offset[3];
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
 
    sample_setup(state, instr, slot, compare, &tex_unit, &samp_unit, offset);
    nir_def *ddx = tex_src(instr, nir_tex_src_ddx);
@@ -4023,7 +4030,7 @@ exec_tg4(nir_exec_state *state, nir_instr *ins)
    float compare[NIR_EXEC_WAVESIZE];
    float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
    unsigned tex_unit, samp_unit;
-   int8_t offset[3];
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
 
    sample_setup(state, instr, slot, compare, &tex_unit, &samp_unit, offset);
    /* gather component travels as a dedicated arg, not packed into a coord slot. */
@@ -4039,7 +4046,7 @@ exec_txf(nir_exec_state *state, nir_instr *ins)
    struct softpipe_context *sp = state->exec->private_data;
    mesa_shader_stage stage = state->exec->s->info.stage;
    unsigned tex_unit, samp_unit;
-   int8_t offset[3];
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
    int icoord[3][NIR_EXEC_WAVESIZE];
    int lod[NIR_EXEC_WAVESIZE] = {0};
    float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE];
@@ -4062,7 +4069,7 @@ exec_txf(nir_exec_state *state, nir_instr *ins)
       read_i(state, l, 0, lod);
 
    sp_sampler_texel(sp, stage, tex_unit, icoord[0], icoord[1], icoord[2],
-                    lod, offset, rgba);
+                    lod, offset[0], rgba);
    store_rgba(state, instr, rgba);
 }
 
