@@ -1326,7 +1326,6 @@ nir_exec_create(nir_shader *s,
     * _split forms so the interpreter handles them per lane. */
    NIR_PASS(_, s, nir_lower_pack);
    NIR_PASS(_, s, nir_lower_alu_to_scalar, NULL, NULL);
-   NIR_PASS(_, s, nir_lower_bool_to_int32);
 
    /* TODO: add
     *   nir_lower_tex (lower_txp, lower_rect, lower_tg4_offsets)
@@ -1361,6 +1360,11 @@ nir_exec_create(nir_shader *s,
       NIR_PASS(progress, s, nir_opt_loop);
       NIR_PASS(progress, s, nir_opt_dce);
    } while (progress);
+
+   /* Lower bools to int32 after the optimization loop: peephole_select emits
+    * bcsel with a 1-bit bool condition, so bool lowering must run last to
+    * convert those (and every other bool) to 32-bit consistently. */
+   NIR_PASS(_, s, nir_lower_bool_to_int32);
 
    /* Convert out of SSA last: optimization above runs in SSA form, and the
     * walker requires phis already lowered to register copies.
