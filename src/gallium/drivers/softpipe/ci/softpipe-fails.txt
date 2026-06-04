@@ -474,7 +474,6 @@ dEQP-GLES31.functional.fbo.no_attachments.random.14,Fail
 dEQP-GLES31.functional.fbo.no_attachments.random.15,Fail
 dEQP-GLES31.functional.fbo.no_attachments.random.4,Fail
 dEQP-GLES31.functional.fbo.no_attachments.random.9,Fail
-dEQP-GLES31.functional.image_load_store.early_fragment_tests.early_fragment_tests_stencil,Fail
 dEQP-GLES31.functional.image_load_store.early_fragment_tests.early_fragment_tests_stencil_fbo,Fail
 dEQP-GLES31.functional.image_load_store.early_fragment_tests.no_early_fragment_tests_depth,Fail
 dEQP-GLES31.functional.image_load_store.early_fragment_tests.no_early_fragment_tests_depth_fbo,Fail
@@ -1225,8 +1224,6 @@ spec@nv_primitive_restart@primitive-restart-draw-mode-triangles,Fail
 spec@!opengl 1.0@depth-clear-precision-check,Fail
 spec@!opengl 1.0@depth-clear-precision-check@depth32,Fail
 spec@arb_texture_buffer_object@texture-buffer-size-clamp,Fail
-
-spec@nv_shader_atomic_float@execution@ssbo-atomicexchange-float,Fail
 
 spec@arb_texture_buffer_object@texture-buffer-size-clamp@r8ui_texture_buffer_size_via_image,Fail
 spec@arb_texture_buffer_object@texture-buffer-size-clamp@r8ui_texture_buffer_size_via_sampler,Fail
