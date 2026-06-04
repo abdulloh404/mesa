@@ -10,10 +10,10 @@
  * Walks NIR control flow using a per-lane mask
  * cursor and dispatches ALU/intrinsic/tex via callbacks.
  */
+#include "nir_exec.h"
 #include "util/macros.h"
 #include "nir.h"
 #include "nir_constant_expressions.h"
-#include "nir_exec.h"
 #include "nir_exec_alu.h"
 #include "nir_intrinsics.h"
 
@@ -658,11 +658,14 @@ enter_cf_node(nir_exec_state *state, nir_cf_node *node)
 {
    switch (node->type) {
    case nir_cf_node_block:
-      return enter_block(state, nir_cf_node_as_block(node));
+      enter_block(state, nir_cf_node_as_block(node));
+      break;
    case nir_cf_node_if:
-      return enter_if(state, nir_cf_node_as_if(node));
+      enter_if(state, nir_cf_node_as_if(node));
+      break;
    case nir_cf_node_loop:
-      return enter_loop(state, nir_cf_node_as_loop(node));
+      enter_loop(state, nir_cf_node_as_loop(node));
+      break;
    case nir_cf_node_function:
       UNREACHABLE("function nested in function?");
    }
@@ -708,11 +711,14 @@ exit_parent(nir_exec_state *state, nir_cf_node *parent)
 {
    switch (parent->type) {
    case nir_cf_node_if:
-      return exit_if_node(state, nir_cf_node_as_if(parent));
+      exit_if_node(state, nir_cf_node_as_if(parent));
+      break;
    case nir_cf_node_loop:
-      return exit_loop_node(state, nir_cf_node_as_loop(parent));
+      exit_loop_node(state, nir_cf_node_as_loop(parent));
+      break;
    case nir_cf_node_function:
-      return exit_function(state);
+      exit_function(state);
+      break;
    case nir_cf_node_block:
       UNREACHABLE("a block cannot be the parent of another CF node");
    }
