@@ -57,7 +57,7 @@ class nir_exec_test : public nir_test {
  protected:
    nir_def *cond_per_lane(bool b0, bool b1, bool b2, bool b3)
    {
-      nir_const_value v[NIR_EXEC_WAVESIZE] = { { .b = b0 }, { .b = b1 }, { .b = b2 }, { .b = b3 } };
+      nir_const_value v[NIR_EXEC_WAVESIZE] = { { .u32 = b0 }, { .u32 = b1 }, { .u32 = b2 }, { .u32 = b3 } };
       nir_const_value *p[NIR_EXEC_WAVESIZE] = { &v[0], &v[1], &v[2], &v[3] };
       return divergent_input(p, 1, 1);
    }
@@ -78,7 +78,7 @@ class nir_exec_test : public nir_test {
 
    nir_def *f32_uniform(float v)  { return uniform_input(nir_const_value{ .f32 = v }, 32); }
    nir_def *u32_uniform(uint32_t v) { return uniform_input(nir_const_value{ .u32 = v }, 32); }
-   nir_def *bool_uniform(bool v)  { return uniform_input(nir_const_value{ .b = v }, 32); }
+   nir_def *bool_uniform(bool v)  { return uniform_input(nir_const_value{ .u32 = v }, 32); }
 
    nir_variable *new_scalar_var(const char *name)
    {
