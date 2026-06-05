@@ -282,6 +282,7 @@ enum vtn_base_type {
    vtn_base_type_cooperative_matrix,
    vtn_base_type_tensor_layout,
    vtn_base_type_tensor_view,
+   vtn_base_type_cooperative_vector,
    vtn_base_type_buffer,
 };
 
@@ -394,9 +395,12 @@ struct vtn_type {
          struct vtn_type *return_type;
       };
 
-      /* Members for cooperative matrix types. */
+      /* Members for cooperative matrix and cooperative vector types. */
       struct {
-         struct glsl_cmat_description desc;
+         union {
+            struct glsl_cmat_description desc;
+            struct glsl_cvec_description cvec_desc;
+         };
          struct vtn_type *component_type;
       };
 
@@ -1132,6 +1136,22 @@ void vtn_handle_tensor_layout_type(struct vtn_builder *b, struct vtn_value *val,
                                    SpvOp opcode, const uint32_t *w, unsigned count);
 void vtn_handle_tensor_layout_instruction(struct vtn_builder *b, SpvOp opcode,
                                           const uint32_t *w, unsigned count);
+
+void vtn_handle_cooperative_vector_type(struct vtn_builder *b, struct vtn_value *val,
+                                        SpvOp opcode, const uint32_t *w, unsigned count);
+void vtn_handle_cooperative_vector_instruction(struct vtn_builder *b, SpvOp opcode,
+                                               const uint32_t *w, unsigned count);
+void vtn_handle_cooperative_vector_alu(struct vtn_builder *b, struct vtn_value *dest_val,
+                                       const struct glsl_type *dest_type, SpvOp opcode,
+                                       const uint32_t *w, unsigned count);
+struct vtn_ssa_value *vtn_cooperative_vector_extract(struct vtn_builder *b, struct vtn_ssa_value *vec,
+                                                     const uint32_t *indices, unsigned num_indices);
+struct vtn_ssa_value *vtn_cooperative_vector_insert(struct vtn_builder *b, struct vtn_ssa_value *vec,
+                                                    struct vtn_ssa_value *insert,
+                                                    const uint32_t *indices, unsigned num_indices);
+nir_deref_instr *vtn_create_cvec_temporary(struct vtn_builder *b,
+                                           const struct glsl_type *t, const char *name);
+
 mesa_shader_stage vtn_stage_for_execution_model(SpvExecutionModel model);
 
 static inline bool

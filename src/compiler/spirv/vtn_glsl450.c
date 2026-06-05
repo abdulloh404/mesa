@@ -434,6 +434,69 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
 }
 
 static void
+handle_glsl450_cvec(struct vtn_builder *b, enum GLSLstd450 opcode,
+                    const uint32_t *w, unsigned count)
+{
+   struct vtn_type *dst_type = vtn_get_type(b, w[1]);
+   vtn_assert(dst_type->base_type == vtn_base_type_cooperative_vector);
+
+   switch (opcode) {
+   case GLSLstd450Length:
+   case GLSLstd450Distance:
+   case GLSLstd450Normalize:
+   case GLSLstd450Cross:
+   case GLSLstd450FaceForward:
+   case GLSLstd450Reflect:
+   case GLSLstd450Refract:
+      vtn_fail("Unhandled GLSL.std.450 opcode %u for cooperative vector",
+               opcode);
+   default:
+      break;
+   }
+
+   const struct glsl_cvec_description *desc =
+      glsl_get_cvec_description(dst_type->type);
+
+   const unsigned num_inputs = count - 5;
+   vtn_assert(num_inputs <= 3);
+
+   nir_deref_instr *src_deref[3] = { NULL, };
+   nir_def *src_scalar[3] = { NULL, };
+   for (unsigned j = 0; j < num_inputs; j++) {
+      struct vtn_ssa_value *src = vtn_ssa_value(b, w[5 + j]);
+      if (glsl_type_is_cvec(src->type))
+         src_deref[j] = vtn_get_deref_for_ssa_value(b, src);
+      else
+         src_scalar[j] = src->def;
+   }
+
+   nir_deref_instr *dst =
+      vtn_create_cvec_temporary(b, dst_type->type, "cvec_glsl450");
+
+   for (unsigned i = 0; i < desc->components; i++) {
+      nir_def *index = nir_imm_int(&b->nb, i);
+      nir_def *src[3] = { NULL, };
+      for (unsigned j = 0; j < num_inputs; j++) {
+         if (src_deref[j] != NULL) {
+            unsigned src_bits =
+               glsl_get_bit_size(glsl_get_cvec_element(src_deref[j]->type));
+            src[j] = nir_cvec_extract(&b->nb, src_bits, &src_deref[j]->def, index);
+         } else {
+            src[j] = src_scalar[j];
+         }
+      }
+
+      nir_def *elem = build_glsl450_alu_def(b, opcode, src);
+      if (i == 0)
+         nir_cvec_construct(&b->nb, &dst->def, elem);
+      else
+         nir_cvec_insert(&b->nb, &dst->def, elem, &dst->def, index);
+   }
+
+   vtn_push_var_ssa(b, w[2], dst->var);
+}
+
+static void
 handle_glsl450_interpolation(struct vtn_builder *b, enum GLSLstd450 opcode,
                              const uint32_t *w, unsigned count)
 {
@@ -669,6 +732,10 @@ vtn_handle_glsl450_instruction(struct vtn_builder *b, SpvOp ext_opcode,
       break;
 
    default:
+      if (glsl_type_is_cvec(vtn_get_type(b, w[1])->type)) {
+         handle_glsl450_cvec(b, (enum GLSLstd450)ext_opcode, w, count);
+         break;
+      }
       handle_glsl450_alu(b, (enum GLSLstd450)ext_opcode, w, count);
       break;
    }

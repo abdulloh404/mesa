@@ -19,6 +19,7 @@ vtn_null_constant(struct vtn_builder *b, struct vtn_type *type)
    case vtn_base_type_scalar:
    case vtn_base_type_vector:
    case vtn_base_type_cooperative_matrix:
+   case vtn_base_type_cooperative_vector:
       c->is_null_constant = true;
       /* Nothing to do here.  It's already initialized to zero */
       break;
@@ -295,6 +296,12 @@ vtn_handle_spec_constant_op(struct vtn_builder *b, struct vtn_value *val,
             case vtn_base_type_array:
                c = &(*c)->elements[w[i]];
                type = type->array_element;
+               break;
+
+            case vtn_base_type_cooperative_vector:
+               if ((*c)->num_elements)
+                  c = &(*c)->elements[w[i]];
+               type = type->component_type;
                break;
 
             case vtn_base_type_struct:
@@ -644,6 +651,7 @@ vtn_handle_constants(struct vtn_builder *b, SpvOp opcode,
       case vtn_base_type_matrix:
       case vtn_base_type_struct:
       case vtn_base_type_array:
+      case vtn_base_type_cooperative_vector:
          ralloc_steal(val->constant, elems);
          val->constant->num_elements = elem_count;
          val->constant->elements = elems;
