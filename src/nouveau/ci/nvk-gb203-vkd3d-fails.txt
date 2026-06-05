@@ -1,0 +1,18 @@
+# NOTE: This is the reporting with descriptor heap
+
+# traps: d3d12[568328] general protection fault ip:58a4cc sp:7ffd36b096b0 error:0 in d3d12[18a4cc,400000+18f000]
+# Also present on main but only on Blackwell
+test_destruction_notifier_interfaces,Crash
+
+# With 32-bit handles, we only have 12-bit to fit the sampler index so this will break after 4096 border colors.
+# We should start using 64-bit handles to fix this.
+test_custom_border_color_limits,Fail
+
+# New test, needs VK_NV_raw_access_chains implemented
+test_structured_buffer_addressing_wrap,Fail
+
+# New test, unrelated to descriptor heap
+test_open_heap_from_address,Fail
+
+# Needs https://github.com/HansKristian-Work/vkd3d-proton/pull/3178
+test_shader_eval_attribute_dxil,Fail
