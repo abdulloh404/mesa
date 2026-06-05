@@ -1854,7 +1854,7 @@ img_filter_3d_linear(const struct sp_sampler_view *sp_sview,
    int x0, x1, y0, y1, z0, z1;
    float xw, yw, zw; /* interpolation weights */
    union tex_tile_address addr;
-   const float *tx00, *tx01, *tx02, *tx03, *tx10, *tx11, *tx12, *tx13;
+   float v[8][NIR_EXEC_NUM_CHANNELS];
    int c;
 
    addr.value = 0;
@@ -1868,23 +1868,24 @@ img_filter_3d_linear(const struct sp_sampler_view *sp_sview,
    sp_samp->linear_texcoord_t(args->t, height, args->offset[1], &y0, &y1, &yw);
    sp_samp->linear_texcoord_p(args->p, depth,  args->offset[2], &z0, &z1, &zw);
 
-   tx00 = get_texel_3d(sp_sview, sp_samp, addr, x0, y0, z0);
-   tx01 = get_texel_3d(sp_sview, sp_samp, addr, x1, y0, z0);
-   tx02 = get_texel_3d(sp_sview, sp_samp, addr, x0, y1, z0);
-   tx03 = get_texel_3d(sp_sview, sp_samp, addr, x1, y1, z0);
-      
-   tx10 = get_texel_3d(sp_sview, sp_samp, addr, x0, y0, z1);
-   tx11 = get_texel_3d(sp_sview, sp_samp, addr, x1, y0, z1);
-   tx12 = get_texel_3d(sp_sview, sp_samp, addr, x0, y1, z1);
-   tx13 = get_texel_3d(sp_sview, sp_samp, addr, x1, y1, z1);
-      
-      /* interpolate R, G, B, A */
+   /* Copy each texel out immediately after fetch. A linear 3D filter touches
+    * 8 texels spanning up to 8 tiles across two z-layers, which can exceed the
+    * texture tile cache's collision-free set; a later fetch may then evict a
+    * tile already fetched here and leave its pointer dangling. */
+   memcpy(v[0], get_texel_3d(sp_sview, sp_samp, addr, x0, y0, z0), sizeof(v[0]));
+   memcpy(v[1], get_texel_3d(sp_sview, sp_samp, addr, x1, y0, z0), sizeof(v[0]));
+   memcpy(v[2], get_texel_3d(sp_sview, sp_samp, addr, x0, y1, z0), sizeof(v[0]));
+   memcpy(v[3], get_texel_3d(sp_sview, sp_samp, addr, x1, y1, z0), sizeof(v[0]));
+   memcpy(v[4], get_texel_3d(sp_sview, sp_samp, addr, x0, y0, z1), sizeof(v[0]));
+   memcpy(v[5], get_texel_3d(sp_sview, sp_samp, addr, x1, y0, z1), sizeof(v[0]));
+   memcpy(v[6], get_texel_3d(sp_sview, sp_samp, addr, x0, y1, z1), sizeof(v[0]));
+   memcpy(v[7], get_texel_3d(sp_sview, sp_samp, addr, x1, y1, z1), sizeof(v[0]));
+
+   /* interpolate R, G, B, A */
    for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
-      rgba[NIR_EXEC_NUM_CHANNELS*c] =  lerp_3d(xw, yw, zw,
-                                           tx00[c], tx01[c],
-                                           tx02[c], tx03[c],
-                                           tx10[c], tx11[c],
-                                           tx12[c], tx13[c]);
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = lerp_3d(xw, yw, zw,
+                                              v[0][c], v[1][c], v[2][c], v[3][c],
+                                              v[4][c], v[5][c], v[6][c], v[7][c]);
 }
 
 
