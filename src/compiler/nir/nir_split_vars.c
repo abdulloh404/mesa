@@ -102,7 +102,7 @@ num_array_levels_in_array_of_vector_type(const struct glsl_type *type)
          num_levels++;
          type = glsl_get_array_element(type);
       } else if (glsl_type_is_vector_or_scalar(type) &&
-                 !glsl_type_is_cmat(type)) {
+                 !glsl_type_is_cmat(type) && !glsl_type_is_cvec(type)) {
          /* glsl_type_is_vector_or_scalar would more accruately be called "can
           * be an r-value that isn't an array, structure, or matrix. This
           * optimization pass really shouldn't do anything to cooperative

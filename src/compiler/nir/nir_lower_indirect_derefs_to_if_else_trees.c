@@ -152,7 +152,7 @@ lower_indirect_derefs_block(nir_block *block, nir_builder *b,
       if (!has_indirect || !base || indirect_array_len > max_lower_array_len)
          continue;
 
-      if (glsl_type_is_cmat(base->type))
+      if (glsl_type_is_cmat(base->type) || glsl_type_is_cvec(base->type))
          continue;
 
       if (base->var->data.compact) {

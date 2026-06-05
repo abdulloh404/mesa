@@ -345,6 +345,36 @@ struct nir_cmat_tensor_load {
    uint8_t layout_clamp_mode; /* nir_tensor_clamp_mode */
 };
 
+/**
+ * Interpretation of cooperative vector input/matrix/bias data in cvec_matmul
+ * intrinsics.  Values match both SPIR-V 'Component Type' (SpvComponentType)
+ * and VkComponentTypeKHR, which are defined to be identical.
+ */
+typedef enum {
+   NIR_CVEC_TYPE_FLOAT16 = 0,
+   NIR_CVEC_TYPE_FLOAT32 = 1,
+   NIR_CVEC_TYPE_FLOAT64 = 2,
+   NIR_CVEC_TYPE_SINT8 = 3,
+   NIR_CVEC_TYPE_SINT16 = 4,
+   NIR_CVEC_TYPE_SINT32 = 5,
+   NIR_CVEC_TYPE_SINT64 = 6,
+   NIR_CVEC_TYPE_UINT8 = 7,
+   NIR_CVEC_TYPE_UINT16 = 8,
+   NIR_CVEC_TYPE_UINT32 = 9,
+   NIR_CVEC_TYPE_UINT64 = 10,
+   NIR_CVEC_TYPE_SINT8_PACKED = 1000491000,
+   NIR_CVEC_TYPE_UINT8_PACKED = 1000491001,
+   NIR_CVEC_TYPE_FLOAT_E4M3 = 1000491002,
+   NIR_CVEC_TYPE_FLOAT_E5M2 = 1000491003,
+} nir_cvec_type;
+
+typedef enum {
+   NIR_CVEC_MATRIX_LAYOUT_ROW_MAJOR = 0,
+   NIR_CVEC_MATRIX_LAYOUT_COLUMN_MAJOR = 1,
+   NIR_CVEC_MATRIX_LAYOUT_INFERENCING_OPTIMAL = 2,
+   NIR_CVEC_MATRIX_LAYOUT_TRAINING_OPTIMAL = 3,
+} nir_cvec_matrix_layout;
+
 #define nir_const_value_to_array(arr, c, components, m) \
    do {                                                 \
       for (unsigned i = 0; i < components; ++i)         \

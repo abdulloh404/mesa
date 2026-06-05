@@ -563,6 +563,15 @@ opt_find_array_copies_block(nir_builder *b, nir_block *block,
          continue;
       }
 
+      if (intrin->intrinsic == nir_intrinsic_cvec_load ||
+          intrin->intrinsic == nir_intrinsic_cvec_store ||
+          intrin->intrinsic == nir_intrinsic_cvec_matmul ||
+          intrin->intrinsic == nir_intrinsic_cvec_matmuladd) {
+         _mesa_hash_table_clear(&state->var_nodes, NULL);
+         _mesa_hash_table_clear(&state->cast_nodes, NULL);
+         continue;
+      }
+
       if (intrin->intrinsic != nir_intrinsic_copy_deref &&
           intrin->intrinsic != nir_intrinsic_store_deref)
          continue;

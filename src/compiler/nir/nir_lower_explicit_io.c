@@ -2055,7 +2055,8 @@ lower_vars_to_explicit(nir_shader *shader,
          glsl_get_length(explicit_type) == 0;
 
       assert(util_is_power_of_two_nonzero(alignment) || is_empty_struct ||
-             glsl_type_is_cmat(glsl_without_array(explicit_type)));
+             glsl_type_is_cmat(glsl_without_array(explicit_type)) ||
+             glsl_type_is_cvec(glsl_without_array(explicit_type)));
       assert(util_is_power_of_two_or_zero(var->data.alignment));
       alignment = MAX2(alignment, var->data.alignment);
 

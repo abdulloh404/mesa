@@ -33,6 +33,17 @@ build_constant_load(nir_builder *b, nir_deref_instr *deref, nir_constant *c)
       const unsigned bit_size = glsl_get_bit_size(elem_type);
       nir_def *elem = nir_build_imm(b, 1, bit_size, c->values);
       nir_cmat_construct(b, &deref->def, elem);
+   } else if (glsl_type_is_cvec(deref->type)) {
+      const struct glsl_type *elem_type = glsl_get_cvec_element(deref->type);
+      assert(glsl_type_is_scalar(elem_type));
+      const unsigned bit_size = glsl_get_bit_size(elem_type);
+      const nir_constant *first = c->num_elements ? c->elements[0] : c;
+      nir_def *elem = nir_build_imm(b, 1, bit_size, first->values);
+      nir_cvec_construct(b, &deref->def, elem);
+      for (unsigned i = 1; i < c->num_elements; i++) {
+         elem = nir_build_imm(b, 1, bit_size, c->elements[i]->values);
+         nir_cvec_insert(b, &deref->def, elem, &deref->def, nir_imm_int(b, i));
+      }
    } else if (glsl_type_is_vector_or_scalar(deref->type)) {
       const unsigned num_components = glsl_get_vector_elements(deref->type);
       const unsigned bit_size = glsl_get_bit_size(deref->type);

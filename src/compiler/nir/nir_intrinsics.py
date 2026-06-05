@@ -370,6 +370,15 @@ index("struct glsl_cmat_description", "cmat_desc", size = 2)
 index("enum glsl_matrix_layout", "matrix_layout")
 index("nir_cmat_signed", "cmat_signed_mask")
 index("nir_op", "alu_op")
+# For Cooperative Vector intrinsics.
+index("struct glsl_cvec_description", "cvec_desc")
+index("nir_cvec_type", "input_interpretation")
+index("nir_cvec_type", "matrix_interpretation")
+index("nir_cvec_type", "bias_interpretation")
+index("nir_cvec_matrix_layout", "cvec_matrix_layout")
+# The logical input vector size of a cooperative vector matrix multiply.
+index("unsigned", "matmul_k")
+index("bool", "matrix_transpose")
 index("unsigned", "neg_lo_amd")
 index("unsigned", "neg_hi_amd")
 index("unsigned", "submat_a")
@@ -1574,6 +1583,51 @@ intrinsic("cmat_insert", src_comp=[-1, 1, -1, 1])
 intrinsic("cmat_copy", src_comp=[-1, -1])
 intrinsic("cmat_transpose", src_comp=[-1, -1], indices=[SATURATE, CMAT_SIGNED_MASK, FP_MATH_CTRL])
 intrinsic("cmat_get_coordinate", src_comp=[1], dest_comp=2, indices=[CMAT_DESC], bit_sizes=[32])
+
+# SPV_NV_cooperative_vector.
+#
+# Cooperative vectors are referred through derefs to variables,
+# the destination of the operations appears as the first source,
+# ordering follows the SPIR-V operation.
+#
+# Unlike cooperative matrices, cooperative vectors are logically
+# per-invocation values: they do not require a fully occupied subgroup
+# nor uniform control flow.
+#
+# Load/Store/Matmul take a byte offset source relative to the pointer,
+# matching the SPIR-V operations.
+#
+# Length takes a type not a value, that's encoded as a CVEC_DESC.
+intrinsic("cvec_construct", src_comp=[-1, 1])
+intrinsic("cvec_load", src_comp=[-1, -1, 1], indices=[ACCESS])
+intrinsic("cvec_store", src_comp=[-1, -1, 1], indices=[ACCESS])
+intrinsic("cvec_length", src_comp=[], dest_comp=1, indices=[CVEC_DESC], bit_sizes=[32])
+intrinsic("cvec_convert", src_comp=[-1, -1], indices=[SATURATE, CMAT_SIGNED_MASK, ROUNDING_MODE, FP_MATH_CTRL])
+intrinsic("cvec_unary_op", src_comp=[-1, -1], indices=[ALU_OP, FP_MATH_CTRL])
+intrinsic("cvec_binary_op", src_comp=[-1, -1, -1], indices=[ALU_OP, FP_MATH_CTRL])
+intrinsic("cvec_scalar_op", src_comp=[-1, -1, -1], indices=[ALU_OP, FP_MATH_CTRL])
+intrinsic("cvec_bitcast", src_comp=[-1, -1])
+intrinsic("cvec_extract", src_comp=[-1, 1], dest_comp=1)
+intrinsic("cvec_insert", src_comp=[-1, 1, -1, 1])
+intrinsic("cvec_copy", src_comp=[-1, -1])
+# Matrix-vector multiply.  The output vector size M is the component count
+# of the destination cooperative vector and the logical input vector size K
+# is the MATMUL_K index (the input deref component count may differ from K
+# when INPUT_INTERPRETATION is a packed type).
+#
+# cvec_matmul: src[] = { dst cvec deref, input cvec deref, matrix pointer,
+#                        matrix byte offset, matrix stride }
+intrinsic("cvec_matmul", src_comp=[-1, -1, -1, 1, 1],
+          indices=[INPUT_INTERPRETATION, MATRIX_INTERPRETATION,
+                   CVEC_MATRIX_LAYOUT, MATMUL_K, MATRIX_TRANSPOSE,
+                   CMAT_SIGNED_MASK, SATURATE, ACCESS])
+# cvec_matmuladd: src[] = { dst cvec deref, input cvec deref, matrix pointer,
+#                           matrix byte offset, bias pointer, bias byte offset,
+#                           matrix stride }
+intrinsic("cvec_matmuladd", src_comp=[-1, -1, -1, 1, -1, 1, 1],
+          indices=[INPUT_INTERPRETATION, MATRIX_INTERPRETATION,
+                   BIAS_INTERPRETATION, CVEC_MATRIX_LAYOUT, MATMUL_K,
+                   MATRIX_TRANSPOSE, CMAT_SIGNED_MASK, SATURATE, ACCESS])
 
 # src[] = { deref }.
 load("heap_descriptor_deref", [-1], [ACCESS, RESOURCE_TYPE],
