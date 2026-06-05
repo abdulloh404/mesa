@@ -12,15 +12,13 @@
  */
 #include "nir_exec.h"
 #include "util/macros.h"
+#include "util/bitset.h"
+#include "util/u_dynarray.h"
 #include "nir.h"
 #include "nir_constant_expressions.h"
 #include "nir_exec_alu.h"
 #include "nir_intrinsics.h"
-
-struct storage_mapping_state {
-   nir_exec *exec;
-   uint32_t next;
-};
+#include "nir_worklist.h"
 
 #define EXEC_WAVE_TOP_LEFT     0
 #define EXEC_WAVE_TOP_RIGHT    1
@@ -823,56 +821,334 @@ nir_exec_resume(nir_exec *exec, nir_exec_state *state)
    return state->status;
 }
 
-/* Storage mapping */
-static bool
-storage_count_cb(nir_def *def, void *data)
-{
-   assert(def->bit_size == 32 || def->bit_size == 64);
+/* Storage mapping — liveness-based linear-scan reuse of SSA slots.
+ *
+ * Ported from nir_to_tgsi's ntt_live_regs / ntt_allocate_regs: each SSA def
+ * gets an IP-interval [start, end], computed with block livein/liveout
+ * propagation so loop-carried and barrier-spanning values stay allocated for
+ * their whole live range.  A linear scan over the IPs then reuses freed slots
+ * via per-size free lists, shrinking the per-invocation storage buffer.
+ *
+ * Registers (decl_reg) are exempt: they are mutable, may be arrays, and can
+ * live across loops, so they keep unique never-reused slots like before.  The
+ * runtime reads every offset through exec->ssa[def->index] (and the baked
+ * alu_off, derived from it after this runs), so only the offsets assigned here
+ * change — the evaluators and bindings follow automatically. */
 
-   struct storage_mapping_state *state = data;
-   nir_exec *exec = state->exec;
+/* Liveness-analysis scratch.  All bitsets are over impl->ssa_alloc; the
+ * per-block ones are flat [block * words] arrays. */
+struct ssa_live {
+   nir_exec *exec;
+   unsigned num;      /* impl->ssa_alloc */
+   unsigned words;    /* BITSET_WORDS(num) */
+
+   nir_def **defs;    /* def by index, for slot sizing (NULL for regs) */
+   uint32_t *start;   /* interval start IP (~0 == unused) */
+   uint32_t *end;     /* interval end IP */
+   BITSET_WORD *exempt; /* reg handles: never RA'd */
+
+   BITSET_WORD *bdef, *buse, *blivein, *bliveout, *bdefin, *bdefout;
+   uint32_t *bstart, *bend; /* per-block start/end IP */
+
+   unsigned cur_block;
+   unsigned cur_ip;
+};
+
+static inline BITSET_WORD *
+live_blk(BITSET_WORD *base, struct ssa_live *L, unsigned b)
+{
+   return base + (size_t)b * L->words;
+}
+
+/* Words of storage one SSA def occupies: comp * lane * (64-bit ? 2 : 1). */
+static uint32_t
+ssa_slot_size(struct ssa_live *L, unsigned idx)
+{
+   nir_def *def = L->defs[idx];
    uint32_t words = def->bit_size == 64 ? 2u : 1u;
-   exec->ssa[def->index] = state->next;
-   state->next += NIR_EXEC_WAVESIZE * def->num_components * words;
+   return NIR_EXEC_WAVESIZE * def->num_components * words;
+}
+
+static bool
+live_mark_use(nir_src *src, void *data)
+{
+   struct ssa_live *L = data;
+   unsigned idx = src->ssa->index;
+   if (BITSET_TEST(L->exempt, idx))
+      return true;
+   if (!BITSET_TEST(live_blk(L->bdef, L, L->cur_block), idx))
+      BITSET_SET(live_blk(L->buse, L, L->cur_block), idx);
+   L->start[idx] = MIN2(L->start[idx], L->cur_ip);
+   L->end[idx] = MAX2(L->end[idx], L->cur_ip);
    return true;
 }
 
-/* Allocate one buffer keyed by def->index, laid out as comp*lane (regs repeat
- * the layout per array element). Each base is assigned in source order so
- * runtime accesses are base + chan*NIR_EXEC_WAVESIZE. */
-static void
-exec_create_storage(nir_exec *exec)
+static bool
+live_mark_def(nir_def *def, void *data)
 {
-   nir_index_ssa_defs(exec->impl);
+   struct ssa_live *L = data;
+   unsigned idx = def->index;
+   if (BITSET_TEST(L->exempt, idx))
+      return true;
+   assert(def->bit_size == 32 || def->bit_size == 64);
+   L->defs[idx] = def;
+   BITSET_SET(live_blk(L->bdef, L, L->cur_block), idx);
+   BITSET_SET(live_blk(L->bdefout, L, L->cur_block), idx);
+   L->start[idx] = MIN2(L->start[idx], L->cur_ip);
+   L->end[idx] = MAX2(L->end[idx], L->cur_ip);
+   return true;
+}
 
-   exec->ssa = ralloc_array(exec, uint32_t, exec->impl->ssa_alloc);
-   struct storage_mapping_state state = {
-      .exec = exec,
-      .next = 0,
-   };
-
-   nir_foreach_block(block, exec->impl) {
+/* Per-block def/use sets and per-def IP intervals (local extent only). */
+static void
+ssa_live_setup(struct ssa_live *L)
+{
+   unsigned ip = 0;
+   nir_foreach_block(block, L->exec->impl) {
+      L->cur_block = block->index;
+      L->bstart[block->index] = ip;
       nir_foreach_instr(instr, block) {
-         if (instr->type == nir_instr_type_intrinsic &&
-             nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_decl_reg)
-            continue;
+         L->cur_ip = ip;
+         /* decl_reg's def is the exempt reg handle; skip the whole instr. */
+         if (!(instr->type == nir_instr_type_intrinsic &&
+               nir_instr_as_intrinsic(instr)->intrinsic == nir_intrinsic_decl_reg)) {
+            nir_foreach_src(instr, live_mark_use, L);
+            nir_foreach_def(instr, live_mark_def, L);
+         }
+         ip++;
+      }
+      L->bend[block->index] = ip;
 
-         nir_foreach_def(instr, storage_count_cb, &state);
+      /* A structured `if` reads its condition at the end of the block, but the
+       * condition is not an instruction src, so nir_foreach_src misses it.
+       * Mark it live here (mirrors nir_liveness's set_src_live on the
+       * following_if) or its slot could be reused before eval_cond_mask. */
+      nir_if *nif = nir_block_get_following_if(block);
+      if (nif) {
+         L->cur_ip = ip;
+         live_mark_use(&nif->condition, L);
+      }
+   }
+}
+
+/* Dataflow propagation across the CFG (mirrors ntt_live_regs): first push
+ * defin/defout forward so conditional defs don't extend a range to program
+ * start, then propagate livein/liveout backward, extending each def's interval
+ * end to a block's end_ip when it newly becomes liveout there (this is what
+ * captures loop back-edges and barrier-spanning values). */
+static void
+ssa_live_propagate(struct ssa_live *L)
+{
+   nir_function_impl *impl = L->exec->impl;
+   const unsigned nblk = impl->num_blocks;
+
+   nir_block_worklist wl;
+   nir_block_worklist_init(&wl, nblk, NULL);
+   nir_foreach_block(block, impl)
+      nir_block_worklist_push_tail(&wl, block);
+
+   while (!nir_block_worklist_is_empty(&wl)) {
+      nir_block *block = nir_block_worklist_pop_head(&wl);
+      for (int j = 0; j < ARRAY_SIZE(block->successors); j++) {
+         nir_block *succ = block->successors[j];
+         if (!succ || succ->index == nblk)
+            continue;
+         bool changed = false;
+         for (unsigned w = 0; w < L->words; w++) {
+            BITSET_WORD nd = live_blk(L->bdefout, L, block->index)[w] &
+                             ~live_blk(L->bdefin, L, succ->index)[w];
+            if (nd) {
+               live_blk(L->bdefin, L, succ->index)[w] |= nd;
+               live_blk(L->bdefout, L, succ->index)[w] |= nd;
+               changed = true;
+            }
+         }
+         if (changed)
+            nir_block_worklist_push_tail(&wl, succ);
       }
    }
 
-   nir_foreach_reg_decl(decl, exec->impl) {
+   nir_foreach_block(block, impl)
+      nir_block_worklist_push_head(&wl, block);
+
+   while (!nir_block_worklist_is_empty(&wl)) {
+      nir_block *block = nir_block_worklist_pop_head(&wl);
+      const unsigned b = block->index;
+
+      for (unsigned idx = 0; idx < L->num; idx++) {
+         if (BITSET_TEST(L->exempt, idx))
+            continue;
+
+         /* liveout |= succ.livein; extend interval end on new liveout. */
+         for (int j = 0; j < ARRAY_SIZE(block->successors); j++) {
+            nir_block *succ = block->successors[j];
+            if (!succ || succ->index == nblk)
+               continue;
+            bool s_in = BITSET_TEST(live_blk(L->blivein, L, succ->index), idx);
+            bool b_out = BITSET_TEST(live_blk(L->bliveout, L, b), idx);
+            if (s_in && !b_out) {
+               if (BITSET_TEST(live_blk(L->bdefout, L, b), idx))
+                  L->end[idx] = MAX2(L->end[idx], L->bend[b]);
+               BITSET_SET(live_blk(L->bliveout, L, b), idx);
+            }
+         }
+
+         /* livein = use | (liveout & ~def); on new livein, push preds and
+          * extend interval start when the def reaches into this block. */
+         bool use = BITSET_TEST(live_blk(L->buse, L, b), idx);
+         bool lout = BITSET_TEST(live_blk(L->bliveout, L, b), idx);
+         bool def = BITSET_TEST(live_blk(L->bdef, L, b), idx);
+         bool want_in = use || (lout && !def);
+         if (want_in && !BITSET_TEST(live_blk(L->blivein, L, b), idx)) {
+            BITSET_SET(live_blk(L->blivein, L, b), idx);
+            if (BITSET_TEST(live_blk(L->bdefin, L, b), idx))
+               L->start[idx] = MIN2(L->start[idx], L->bstart[b]);
+            nir_foreach_pred(pred, block)
+               nir_block_worklist_push_tail(&wl, pred);
+         }
+      }
+   }
+
+   nir_block_worklist_fini(&wl);
+}
+
+/* Linear scan over the interval IPs assigning a storage offset to each SSA def,
+ * reusing slots through per-size free lists.  Allocation for a given IP happens
+ * before freeing at that IP, so a slot dying on an instruction is never reused
+ * by that same instruction's dst (avoids src/dst aliasing in an evaluator). */
+static uint32_t
+ssa_live_allocate(struct ssa_live *L, uint32_t base, void *ctx)
+{
+   struct free_bucket {
+      uint32_t size;
+      struct util_dynarray offs; /* of uint32_t */
+   };
+   struct util_dynarray buckets;
+   util_dynarray_init(&buckets, ctx);
+
+   uint32_t next = base;
+   uint32_t total_ip = 0;
+   for (unsigned idx = 0; idx < L->num; idx++)
+      if (!BITSET_TEST(L->exempt, idx) && L->start[idx] <= L->end[idx])
+         total_ip = MAX2(total_ip, L->end[idx] + 1);
+
+   for (uint32_t ip = 0; ip < total_ip; ip++) {
+      /* Allocate defs starting at this IP. */
+      for (unsigned idx = 0; idx < L->num; idx++) {
+         if (BITSET_TEST(L->exempt, idx) || L->start[idx] != ip ||
+             L->start[idx] > L->end[idx])
+            continue;
+         uint32_t sz = ssa_slot_size(L, idx);
+         uint32_t off = ~0u;
+         util_dynarray_foreach(&buckets, struct free_bucket, b) {
+            if (b->size == sz && util_dynarray_num_elements(&b->offs, uint32_t)) {
+               off = util_dynarray_pop(&b->offs, uint32_t);
+               break;
+            }
+         }
+         if (off == ~0u) {
+            off = next;
+            next += sz;
+         }
+         L->exec->ssa[idx] = off;
+      }
+      /* Free defs whose interval ends at this IP (after the allocations). */
+      for (unsigned idx = 0; idx < L->num; idx++) {
+         if (BITSET_TEST(L->exempt, idx) || L->end[idx] != ip ||
+             L->start[idx] > L->end[idx])
+            continue;
+         uint32_t sz = ssa_slot_size(L, idx);
+         struct free_bucket *bucket = NULL;
+         util_dynarray_foreach(&buckets, struct free_bucket, b) {
+            if (b->size == sz) {
+               bucket = b;
+               break;
+            }
+         }
+         if (!bucket) {
+            struct free_bucket nb = { .size = sz };
+            util_dynarray_init(&nb.offs, ctx);
+            bucket = util_dynarray_grow(&buckets, struct free_bucket, 1);
+            *bucket = nb;
+         }
+         util_dynarray_append(&bucket->offs, L->exec->ssa[idx]);
+      }
+   }
+
+   return next;
+}
+
+/* Allocate one buffer keyed by def->index, laid out as comp*lane (regs repeat
+ * the layout per array element).  Registers get fixed unique slots first; SSA
+ * defs are then packed by liveness so non-overlapping ranges share storage. */
+static void
+exec_create_storage(nir_exec *exec)
+{
+   nir_function_impl *impl = exec->impl;
+   nir_index_ssa_defs(impl);
+   nir_metadata_require(impl, nir_metadata_block_index);
+
+   exec->ssa = ralloc_array(exec, uint32_t, impl->ssa_alloc);
+
+   /* Registers: fixed unique slots, never reused (mutable / array / loop). */
+   uint32_t next = 0;
+   nir_foreach_reg_decl(decl, impl) {
       unsigned bit_size = nir_intrinsic_bit_size(decl);
       assert((bit_size == 32 || bit_size == 64) &&
              "nir_exec only supports 32/64-bit reg");
       unsigned words = bit_size == 64 ? 2u : 1u;
       unsigned ncomp = nir_intrinsic_num_components(decl);
       unsigned nelem = MAX2(nir_intrinsic_num_array_elems(decl), 1);
-      exec->ssa[decl->def.index] = state.next;
-      state.next += NIR_EXEC_WAVESIZE * ncomp * nelem * words;
+      exec->ssa[decl->def.index] = next;
+      next += NIR_EXEC_WAVESIZE * ncomp * nelem * words;
+   }
+   const uint32_t reg_words = next;
+
+   /* SSA defs: liveness-based linear-scan reuse above the register region. */
+   void *ctx = ralloc_context(NULL);
+   struct ssa_live L = {
+      .exec = exec,
+      .num = impl->ssa_alloc,
+      .words = BITSET_WORDS(impl->ssa_alloc),
+   };
+   L.defs = rzalloc_array(ctx, nir_def *, L.num);
+   L.start = ralloc_array(ctx, uint32_t, L.num);
+   L.end = rzalloc_array(ctx, uint32_t, L.num);
+   for (unsigned i = 0; i < L.num; i++)
+      L.start[i] = ~0u;
+   L.exempt = rzalloc_array(ctx, BITSET_WORD, L.words);
+   nir_foreach_reg_decl(decl, impl)
+      BITSET_SET(L.exempt, decl->def.index);
+
+   const size_t blkbits = (size_t)impl->num_blocks * L.words;
+   L.bdef = rzalloc_array(ctx, BITSET_WORD, blkbits);
+   L.buse = rzalloc_array(ctx, BITSET_WORD, blkbits);
+   L.blivein = rzalloc_array(ctx, BITSET_WORD, blkbits);
+   L.bliveout = rzalloc_array(ctx, BITSET_WORD, blkbits);
+   L.bdefin = rzalloc_array(ctx, BITSET_WORD, blkbits);
+   L.bdefout = rzalloc_array(ctx, BITSET_WORD, blkbits);
+   L.bstart = rzalloc_array(ctx, uint32_t, impl->num_blocks);
+   L.bend = rzalloc_array(ctx, uint32_t, impl->num_blocks);
+
+   ssa_live_setup(&L);
+   ssa_live_propagate(&L);
+   next = ssa_live_allocate(&L, reg_words, ctx);
+
+   exec->storage_size = next;
+
+   if (getenv("NIR_EXEC_RA_STAT")) {
+      uint32_t naive = reg_words;
+      for (unsigned i = 0; i < L.num; i++)
+         if (!BITSET_TEST(L.exempt, i) && L.start[i] <= L.end[i])
+            naive += ssa_slot_size(&L, i);
+      mesa_logi("nir_exec RA: ssa_alloc=%u reg=%u naive=%u packed=%u (%.1f%% of ssa)",
+                L.num, reg_words, naive, exec->storage_size,
+                naive > reg_words
+                   ? 100.0 * (exec->storage_size - reg_words) / (naive - reg_words)
+                   : 100.0);
    }
 
-   exec->storage_size = state.next;
+   ralloc_free(ctx);
 }
 
 /* Resolve an intrinsic to its direct handler at bind time. A real callback maps
