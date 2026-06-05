@@ -841,7 +841,7 @@ static bool
 lower_load_push_constant(nir_builder *b, nir_intrinsic_instr *load,
                          const struct lower_descriptors_ctx *ctx)
 {
-   b->cursor = nir_before_instr(&load->instr);
+   b->cursor = nir_instr_remove(&load->instr);
 
    const uint32_t base = nir_intrinsic_base(load);
    nir_def *offset = nir_iadd_imm(b, load->src[0].ssa, base);
@@ -1085,7 +1085,7 @@ static bool
 lower_load_image_info(nir_builder *b, nir_intrinsic_instr *load,
                       const struct lower_descriptors_ctx *ctx)
 {
-   b->cursor = nir_before_instr(&load->instr);
+   b->cursor = nir_instr_remove(&load->instr);
    nir_deref_instr *deref = nir_src_as_deref(load->src[0]);
    unsigned offset = nir_intrinsic_base(load);
    assert(load->def.bit_size == 32);
@@ -1370,14 +1370,14 @@ lower_edb_buffer_tex_instr(nir_builder *b, nir_tex_instr *tex,
       res = fixup_edb_buffer_view_result(b, desc, in_bounds,
                                          res, tex->dest_type);
 
-      nir_def_rewrite_uses(&tex->def, res);
+      nir_def_replace(&tex->def, res);
       break;
    }
 
    case nir_texop_txs: {
       assert(tex->def.num_components == 1);
       nir_def *size_el = edb_buffer_view_size_el(b, desc);
-      nir_def_rewrite_uses(&tex->def, size_el);
+      nir_def_replace(&tex->def, size_el);
       break;
    }
 
