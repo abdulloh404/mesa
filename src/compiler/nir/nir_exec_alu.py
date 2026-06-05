@@ -255,6 +255,9 @@ struct ${type}${width}_vec {
    % endfor
 
    % if op.output_size == 0:
+      /* Each lane is independent; force the four contiguous lanes into packed
+       * SIMD instructions despite their shared state->storage base. */
+      #pragma omp simd
       for (unsigned _i = 0; _i < num_components; _i++) {
          bool poison = false;
          % for j in range(op.num_inputs):
