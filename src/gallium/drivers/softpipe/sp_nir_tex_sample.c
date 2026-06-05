@@ -1802,7 +1802,8 @@ img_filter_cube_array_linear(const struct sp_sampler_view *sp_sview,
    int x0, y0, x1, y1;
    float xw, yw; /* weights */
    union tex_tile_address addr;
-   const float *tx[4];
+   float tv[4][NIR_EXEC_NUM_CHANNELS];
+   const float *tx[4] = { tv[0], tv[1], tv[2], tv[3] };
    float corner0[NIR_EXEC_WAVESIZE], corner1[NIR_EXEC_WAVESIZE],
          corner2[NIR_EXEC_WAVESIZE], corner3[NIR_EXEC_WAVESIZE];
 
@@ -1826,16 +1827,20 @@ img_filter_cube_array_linear(const struct sp_sampler_view *sp_sview,
       sp_samp->linear_texcoord_t(args->t, height, args->offset[1], &y0, &y1, &yw);
    }
 
+   /* Copy each texel out immediately after fetch: a seamless cube-array edge
+    * sends the 4 texels to different faces (different z = layer+face) and thus
+    * different tiles, which can evict one another in the texture tile cache and
+    * leave a stale pointer (same hazard as img_filter_3d_linear). */
    if (sp_samp->base.seamless_cube_map) {
-      tx[0] = get_texel_cube_seamless(sp_sview, addr, x0, y0, corner0, layer, args->face_id);
-      tx[1] = get_texel_cube_seamless(sp_sview, addr, x1, y0, corner1, layer, args->face_id);
-      tx[2] = get_texel_cube_seamless(sp_sview, addr, x0, y1, corner2, layer, args->face_id);
-      tx[3] = get_texel_cube_seamless(sp_sview, addr, x1, y1, corner3, layer, args->face_id);
+      memcpy(tv[0], get_texel_cube_seamless(sp_sview, addr, x0, y0, corner0, layer, args->face_id), sizeof(tv[0]));
+      memcpy(tv[1], get_texel_cube_seamless(sp_sview, addr, x1, y0, corner1, layer, args->face_id), sizeof(tv[0]));
+      memcpy(tv[2], get_texel_cube_seamless(sp_sview, addr, x0, y1, corner2, layer, args->face_id), sizeof(tv[0]));
+      memcpy(tv[3], get_texel_cube_seamless(sp_sview, addr, x1, y1, corner3, layer, args->face_id), sizeof(tv[0]));
    } else {
-      tx[0] = get_texel_cube_array(sp_sview, sp_samp, addr, x0, y0, layer + args->face_id);
-      tx[1] = get_texel_cube_array(sp_sview, sp_samp, addr, x1, y0, layer + args->face_id);
-      tx[2] = get_texel_cube_array(sp_sview, sp_samp, addr, x0, y1, layer + args->face_id);
-      tx[3] = get_texel_cube_array(sp_sview, sp_samp, addr, x1, y1, layer + args->face_id);
+      memcpy(tv[0], get_texel_cube_array(sp_sview, sp_samp, addr, x0, y0, layer + args->face_id), sizeof(tv[0]));
+      memcpy(tv[1], get_texel_cube_array(sp_sview, sp_samp, addr, x1, y0, layer + args->face_id), sizeof(tv[0]));
+      memcpy(tv[2], get_texel_cube_array(sp_sview, sp_samp, addr, x0, y1, layer + args->face_id), sizeof(tv[0]));
+      memcpy(tv[3], get_texel_cube_array(sp_sview, sp_samp, addr, x1, y1, layer + args->face_id), sizeof(tv[0]));
    }
 
    filter_2x2_finish(sp_sview, args, tx, xw, yw, rgba);
