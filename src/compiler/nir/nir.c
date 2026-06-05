@@ -3288,6 +3288,7 @@ nir_get_nir_type_for_glsl_base_type(enum glsl_base_type base_type)
       /* clang-format on */
 
    case GLSL_TYPE_COOPERATIVE_MATRIX:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
    case GLSL_TYPE_SAMPLER:
    case GLSL_TYPE_TEXTURE:
    case GLSL_TYPE_IMAGE:

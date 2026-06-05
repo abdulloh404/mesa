@@ -1327,6 +1327,7 @@ ir3_get_ra_size_align_bytes(const glsl_type *type, unsigned *size, unsigned *ali
       break;
 
    case GLSL_TYPE_COOPERATIVE_MATRIX:
+   case GLSL_TYPE_COOPERATIVE_VECTOR:
    case GLSL_TYPE_ATOMIC_UINT:
    case GLSL_TYPE_SUBROUTINE:
    case GLSL_TYPE_VOID:
