@@ -399,7 +399,8 @@ evaluate_${fname}(nir_exec_state *state, nir_instr *_ins)
    const unsigned bit_size = ${s};
 % endif
 
-   const uint32_t *_off = state->exec->alu_off + state->exec->alu_off_base[_ins->index];
+   /* Dispatch advances current_op before calling the bound handler. */
+   const uint32_t *_off = state->cursor.current_op[-1].alu_off;
    const unsigned _nc = _instr->def.num_components;
    for (unsigned _comp = 0; _comp < _nc; _comp++) {
       uint32_t *restrict _dst_val = state->storage + _off[_comp];

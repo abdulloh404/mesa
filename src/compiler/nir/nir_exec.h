@@ -55,6 +55,13 @@ typedef uint8_t nir_exec_mask_t;
  * nir_instr, which it downcasts to its concrete derived type inside. */
 typedef void (*nir_exec_instr_fn)(nir_exec_state *state, nir_instr *instr);
 
+struct nir_exec_op {
+   nir_exec_instr_fn handler;
+   nir_instr *instr;
+   /* Direct baked-offset pointer for storage-native per-component ALU. */
+   const uint32_t *alu_off;
+};
+
 /* Driver callbacks share that signature; the two names only document intent. */
 typedef nir_exec_instr_fn nir_exec_intrinsic_cb;
 typedef nir_exec_instr_fn nir_exec_tex_cb;
@@ -182,7 +189,7 @@ typedef struct nir_exec_cursor {
    /* Current position */
    nir_cf_node *current_cf_node;
    nir_block *current_block;
-   nir_instr *current_instr;
+   const struct nir_exec_op *current_op;
 
    /* Active-lane masks */
    nir_exec_mask_t exec_mask;
@@ -213,21 +220,19 @@ typedef struct nir_exec {
    unsigned storage_size;
    /* Deepest CFG nesting; sizes the per-state cursor stacks. */
    unsigned max_nesting;
-   /* Per-instruction handler, indexed by nir_instr.index and resolved once on
-    * the finalized CFG: each instruction's type AND op are bound to one direct
-    * function (the monomorphized ALU evaluator, the resolved driver callback,
-    * the jump/CF handler), so the hot loop dispatches with a single indirect
-    * call and no switch. */
-   nir_exec_instr_fn *handlers;
-   unsigned num_instrs;
+   /* Predecoded per-block operation stream.  Each operation keeps the resolved
+    * handler and baked ALU metadata beside its NIR instruction, and each block
+    * ends with a zero sentinel.  The hot loop walks this contiguous stream
+    * instead of chasing NIR instruction links and indexing separate tables. */
+   struct nir_exec_op *ops;
+   struct nir_exec_op **block_ops;
    /* Baked storage word-offsets for per-component ALU, resolved on the frozen
     * CFG so the ALU evaluator skips the per-component address computation
-    * (def->index lookup + swizzle).  alu_off is a flat pool; alu_off_base
-    * indexes it by nir_instr.index.  Per instr the block is laid out
+    * (def->index lookup + swizzle).  Each operation points into this flat pool;
+    * per instruction the block is laid out
     * [dst: num_components][src0: num_components]...[srcN: num_components], each
     * entry an offset (in uint32 words) into nir_exec_state::storage. */
    uint32_t *alu_off;
-   uint32_t *alu_off_base;
    nir_shader *s;
    nir_function_impl *impl;
    nir_exec_callbacks *callbacks;

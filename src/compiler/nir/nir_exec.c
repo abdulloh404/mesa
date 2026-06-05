@@ -555,7 +555,7 @@ enter_block(nir_exec_state *state, nir_block *block)
 
    c->current_cf_node = &block->cf_node;
    c->current_block = block;
-   c->current_instr = nir_block_first_instr(block);
+   c->current_op = state->exec->block_ops[block->index];
 }
 
 static void
@@ -748,7 +748,7 @@ exec_undef_instr(nir_exec_state *state, nir_instr *ins)
 }
 
 /* Instr types the lowering pipeline must have removed (phi/call/deref/cmat).
- * Binding one keeps exec_one_instr branchless while still trapping a stray. */
+ * Binding one keeps operation dispatch direct while still trapping a stray. */
 static void
 exec_unreachable_instr(UNUSED nir_exec_state *state, UNUSED nir_instr *ins)
 {
@@ -756,33 +756,30 @@ exec_unreachable_instr(UNUSED nir_exec_state *state, UNUSED nir_instr *ins)
 }
 
 static void
-exec_one_instr(nir_exec *exec, nir_exec_state *state)
+exec_one_instr(nir_exec_state *state)
 {
    nir_exec_cursor *c = &state->cursor;
-   nir_instr *instr = c->current_instr;
+   /* Advance before the call so barriers resume at the following operation and
+    * storage-native ALU handlers can read their metadata from current_op[-1]. */
+   const struct nir_exec_op *op = c->current_op++;
 
-   /* The instr's type (and, for ALU, its per-component shape) was resolved to a
-    * handler at bind time, so this is a single indirect call with no per-
-    * execution switch.  The handler downcasts the base nir_instr to its own
-    * type. */
-   exec->handlers[instr->index](state, instr);
-
-   /* Step to next instr in block (NULL if block end → triggers nav next iter) */
-   c->current_instr = nir_instr_next(instr);
+   /* Handler and instruction were predecoded into one contiguous operation, so
+    * this is a single indirect call with no NIR link walk or handler lookup. */
+   op->handler(state, op->instr);
 }
 
 /* The instruction loop, shared by run (fresh start) and resume (barrier).
  * Runs until status leaves CONTINUE (HALT at function end, or BARRIER).
  */
 static void
-nir_exec_loop(nir_exec *exec, nir_exec_state *state)
+nir_exec_loop(nir_exec_state *state)
 {
    nir_exec_cursor *c = &state->cursor;
 
    state->status = NIR_EXEC_STATUS_CONTINUE;
    while (state->status == NIR_EXEC_STATUS_CONTINUE) {
-      if (c->current_instr != NULL)
-         exec_one_instr(exec, state);
+      if (c->current_op->handler != NULL)
+         exec_one_instr(state);
       else
          step_next_block(state);
    }
@@ -809,12 +806,9 @@ nir_exec_run(nir_exec *exec,
 
    update_exec_mask(c);
 
-   nir_block *first = nir_start_block(exec->impl);
-   c->current_cf_node = &first->cf_node;
-   c->current_block = first;
-   c->current_instr = nir_block_first_instr(first);
+   enter_block(state, nir_start_block(exec->impl));
 
-   nir_exec_loop(exec, state);
+   nir_exec_loop(state);
    return state->status;
 }
 
@@ -824,7 +818,8 @@ nir_exec_run(nir_exec *exec,
 nir_exec_status
 nir_exec_resume(nir_exec *exec, nir_exec_state *state)
 {
-   nir_exec_loop(exec, state);
+   assert(state->exec == exec);
+   nir_exec_loop(state);
    return state->status;
 }
 
@@ -1151,16 +1146,23 @@ resolve_tex(nir_exec *exec, nir_texop op)
    }
 }
 
-/* Resolve each instr to its execute handler once, keyed by nir_instr.index.
- * The CFG is frozen for the executor's lifetime, so the type switch (and the
- * ALU per-component split) is decided here instead of on every execution. */
+/* Compile each block into a contiguous operation stream.  The CFG is frozen
+ * for the executor's lifetime, so instruction links and the type/op switch are
+ * consumed here instead of on every execution. */
 static void
-exec_create_bindings(nir_exec *exec)
+exec_create_program(nir_exec *exec)
 {
-   exec->num_instrs = nir_index_instrs(exec->impl);
-   exec->handlers = rzalloc_array(exec, nir_exec_instr_fn, exec->num_instrs);
+   const unsigned num_instrs = nir_index_instrs(exec->impl);
+   nir_index_blocks(exec->impl);
 
+   const unsigned num_ops = num_instrs + exec->impl->num_blocks;
+   exec->ops = rzalloc_array(exec, struct nir_exec_op, num_ops);
+   exec->block_ops =
+      ralloc_array(exec, struct nir_exec_op *, exec->impl->num_blocks);
+
+   struct nir_exec_op *op = exec->ops;
    nir_foreach_block(block, exec->impl) {
+      exec->block_ops[block->index] = op;
       nir_foreach_instr(instr, block) {
          nir_exec_instr_fn fn;
          switch (instr->type) {
@@ -1189,15 +1191,20 @@ exec_create_bindings(nir_exec *exec)
             fn = exec_unreachable_instr;
             break;
          }
-         exec->handlers[instr->index] = fn;
+         op->handler = fn;
+         op->instr = instr;
+         op++;
       }
+      /* Leave one zero sentinel so the hot loop detects block end without
+       * touching the NIR instruction list. */
+      op++;
    }
+   assert(op == exec->ops + num_ops);
 
    /* Bake per-component ALU storage offsets so the evaluator skips the
     * per-component address math (def->index lookup + swizzle).  The word offset
     * mirrors nir_exec_def_storage exactly: exec->ssa[def->index] +
     * chan * NIR_EXEC_WAVESIZE * (64-bit ? 2 : 1). */
-   exec->alu_off_base = rzalloc_array(exec, uint32_t, exec->num_instrs);
    unsigned total = 0;
    nir_foreach_block(block, exec->impl) {
       nir_foreach_instr(instr, block) {
@@ -1206,33 +1213,38 @@ exec_create_bindings(nir_exec *exec)
          nir_alu_instr *a = nir_instr_as_alu(instr);
          if (!is_per_component(a))
             continue;
-         exec->alu_off_base[instr->index] = total;
          total += a->def.num_components * (1 + nir_op_infos[a->op].num_inputs);
       }
    }
    exec->alu_off = rzalloc_array(exec, uint32_t, total ? total : 1);
+   uint32_t *off = exec->alu_off;
    nir_foreach_block(block, exec->impl) {
+      struct nir_exec_op *op = exec->block_ops[block->index];
       nir_foreach_instr(instr, block) {
-         if (instr->type != nir_instr_type_alu)
-            continue;
-         nir_alu_instr *a = nir_instr_as_alu(instr);
-         if (!is_per_component(a))
-            continue;
-         const unsigned nc = a->def.num_components;
-         const unsigned ni = nir_op_infos[a->op].num_inputs;
-         uint32_t *off = exec->alu_off + exec->alu_off_base[instr->index];
-         const unsigned dwords = a->def.bit_size == 64 ? 2u : 1u;
-         for (unsigned c = 0; c < nc; c++)
-            off[c] = exec->ssa[a->def.index] + c * NIR_EXEC_WAVESIZE * dwords;
-         for (unsigned j = 0; j < ni; j++) {
-            nir_def *sd = a->src[j].src.ssa;
-            const unsigned swords = sd->bit_size == 64 ? 2u : 1u;
-            for (unsigned c = 0; c < nc; c++)
-               off[nc + j * nc + c] =
-                  exec->ssa[sd->index] + a->src[j].swizzle[c] * NIR_EXEC_WAVESIZE * swords;
+         if (instr->type == nir_instr_type_alu) {
+            nir_alu_instr *a = nir_instr_as_alu(instr);
+            if (is_per_component(a)) {
+               const unsigned nc = a->def.num_components;
+               const unsigned ni = nir_op_infos[a->op].num_inputs;
+               op->alu_off = off;
+               const unsigned dwords = a->def.bit_size == 64 ? 2u : 1u;
+               for (unsigned c = 0; c < nc; c++)
+                  off[c] = exec->ssa[a->def.index] + c * NIR_EXEC_WAVESIZE * dwords;
+               for (unsigned j = 0; j < ni; j++) {
+                  nir_def *sd = a->src[j].src.ssa;
+                  const unsigned swords = sd->bit_size == 64 ? 2u : 1u;
+                  for (unsigned c = 0; c < nc; c++)
+                     off[nc + j * nc + c] =
+                        exec->ssa[sd->index] +
+                        a->src[j].swizzle[c] * NIR_EXEC_WAVESIZE * swords;
+               }
+               off += nc * (1 + ni);
+            }
          }
+         op++;
       }
    }
+   assert(off == exec->alu_off + total);
 }
 
 static int
@@ -1386,7 +1398,7 @@ nir_exec_create(nir_shader *s,
    exec->max_nesting = exec_max_nesting(exec->impl);
 
    exec_create_storage(exec);
-   exec_create_bindings(exec);
+   exec_create_program(exec);
    return exec;
 }
 
