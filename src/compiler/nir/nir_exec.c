@@ -1428,9 +1428,17 @@ resolve_tex(nir_exec *exec, nir_texop op)
 static void
 exec_create_program(nir_exec *exec)
 {
-   const unsigned num_instrs = nir_index_instrs(exec->impl);
    nir_index_blocks(exec->impl);
 
+   /* Count instructions directly: nir_index_instrs()'s return now includes the
+    * per-block start_ip/end_ip slots (2 * num_blocks), and exec consumes none of
+    * its indexing side effects, so we don't rely on it for the op-stream size. */
+   unsigned num_instrs = 0;
+   nir_foreach_block(block, exec->impl)
+      nir_foreach_instr(instr, block)
+         num_instrs++;
+
+   /* One op per instruction plus a single zero-sentinel op per block. */
    const unsigned num_ops = num_instrs + exec->impl->num_blocks;
    exec->ops = rzalloc_array(exec, struct nir_exec_op, num_ops);
    exec->block_ops =
