@@ -34,6 +34,7 @@
 #include "pipe/p_shader_tokens.h"
 #include "draw_vs.h"
 #include "draw_pipe.h"
+#include "draw_context.h"
 
 struct twoside_stage {
    struct draw_stage stage;
@@ -105,7 +106,10 @@ twoside_first_tri(struct draw_stage *stage,
                   struct prim_header *header)
 {
    struct twoside_stage *twoside = twoside_stage(stage);
-   const struct draw_vertex_shader *vs = stage->draw->vs.vertex_shader;
+   /* Colors are produced by the last vertex-processing stage (GS/TES if
+    * present, else VS); use its output layout, not always the VS's.
+    */
+   const struct tgsi_shader_info *info = draw_get_shader_info(stage->draw);
 
    twoside->attrib_front0 = -1;
    twoside->attrib_front1 = -1;
@@ -113,20 +117,20 @@ twoside_first_tri(struct draw_stage *stage,
    twoside->attrib_back1 = -1;
 
    /*
-    * Find which vertex shader outputs are front/back colors
+    * Find which shader outputs are front/back colors
     * (only first two can be front or back).
     */
-   for (unsigned i = 0; i < vs->info.num_outputs; i++) {
-      if (vs->info.output_semantic_name[i] == TGSI_SEMANTIC_COLOR) {
-         if (vs->info.output_semantic_index[i] == 0)
+   for (unsigned i = 0; i < info->num_outputs; i++) {
+      if (info->output_semantic_name[i] == TGSI_SEMANTIC_COLOR) {
+         if (info->output_semantic_index[i] == 0)
             twoside->attrib_front0 = i;
-         else if (vs->info.output_semantic_index[i] == 1)
+         else if (info->output_semantic_index[i] == 1)
             twoside->attrib_front1 = i;
       }
-      if (vs->info.output_semantic_name[i] == TGSI_SEMANTIC_BCOLOR) {
-         if (vs->info.output_semantic_index[i] == 0)
+      if (info->output_semantic_name[i] == TGSI_SEMANTIC_BCOLOR) {
+         if (info->output_semantic_index[i] == 0)
             twoside->attrib_back0 = i;
-         else if (vs->info.output_semantic_index[i] == 1)
+         else if (info->output_semantic_index[i] == 1)
             twoside->attrib_back1 = i;
       }
    }
