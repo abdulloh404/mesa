@@ -50,6 +50,7 @@ struct nvk_device {
    struct nvk_descriptor_table images;
    struct nvk_descriptor_table samplers;
    struct nvk_descriptor_table internal_images;
+   struct nvk_descriptor_table internal_samplers;
    struct nvk_embedded_sampler_heap embedded_samplers;
    struct nvk_edb_bview_cache edb_bview_cache;
    struct nvk_heap shader_heap;

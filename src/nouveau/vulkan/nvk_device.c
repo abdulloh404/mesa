@@ -305,9 +305,15 @@ nvk_CreateDevice(VkPhysicalDevice physicalDevice,
          assert(result == VK_SUCCESS);
          assert(null_image_index == 0);
 
-         result = nvk_embedded_sampler_heap_init(dev, &dev->embedded_samplers);
+         result = nvk_descriptor_table_init(dev, &dev->internal_samplers,
+                                            NVK_SAMPLER_HEADER_SIZE, 32,
+                                            NVK_MAX_INTERNAL_SAMPLERS + NVK_MAX_EMBEDDED_SAMPLERS);
          if (result != VK_SUCCESS)
             goto fail_internal_images;
+
+         result = nvk_embedded_sampler_heap_init(dev, &dev->embedded_samplers);
+         if (result != VK_SUCCESS)
+            goto fail_internal_samplers;
       }
 
       /* On Kepler and earlier, TXF takes a sampler but SPIR-V defines it as
@@ -441,6 +447,9 @@ fail_edb_bview_cache:
 fail_embedded_samplers:
    if (dev->vk.enabled_features.descriptorHeap)
       nvk_embedded_sampler_heap_finish(dev, &dev->embedded_samplers);
+fail_internal_samplers:
+   if (dev->vk.enabled_features.descriptorHeap)
+      nvk_descriptor_table_finish(dev, &dev->internal_samplers);
 fail_internal_images:
    if (dev->vk.enabled_features.descriptorHeap)
       nvk_descriptor_table_finish(dev, &dev->internal_images);
@@ -508,6 +517,7 @@ nvk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       nvk_edb_bview_cache_finish(dev, &dev->edb_bview_cache);
       if (dev->vk.enabled_features.descriptorHeap) {
          nvk_embedded_sampler_heap_finish(dev, &dev->embedded_samplers);
+         nvk_descriptor_table_finish(dev, &dev->internal_samplers);
          nvk_descriptor_table_finish(dev, &dev->internal_images);
       }
       nvk_descriptor_table_finish(dev, &dev->samplers);
