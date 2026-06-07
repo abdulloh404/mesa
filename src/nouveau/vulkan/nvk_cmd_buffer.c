@@ -1228,6 +1228,58 @@ nvk_cmd_flush_sampler_heap(struct nvk_cmd_buffer *cmd,
    heap_state->dirty &= ~dirty_state;
 }
 
+static void
+nvk_cmd_bind_internal_heaps(struct nvk_cmd_buffer *cmd)
+{
+   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+
+   const bool needs_internal_heap =
+      (cmd->state.bound_image_heap == NVK_CMD_BOUND_HEAP_CLIENT &&
+       cmd->state.bound_sampler_heap != NVK_CMD_BOUND_HEAP_CLIENT) ||
+      (cmd->state.bound_sampler_heap == NVK_CMD_BOUND_HEAP_CLIENT &&
+       cmd->state.bound_image_heap != NVK_CMD_BOUND_HEAP_CLIENT);
+
+   const uint32_t image_count =
+      nvk_descriptor_table_alloc_count(&dev->internal_images);
+   const uint32_t image_heap_size = image_count * NVK_TEXTURE_HEADER_SIZE;
+   const uint32_t sampler_count =
+      nvk_descriptor_table_alloc_count(&dev->internal_samplers);
+   const uint32_t sampler_heap_size = sampler_count * NVK_SAMPLER_HEADER_SIZE;
+
+   if (!needs_internal_heap &&
+       cmd->state.resource_heap.size == image_heap_size &&
+       cmd->state.sampler_heap.size == sampler_heap_size)
+      return;
+
+   if (cmd->state.bound_sampler_heap != NVK_CMD_BOUND_HEAP_CLIENT) {
+      const uint64_t sampler_heap_addr =
+         nvk_descriptor_table_base_address(&dev->internal_samplers);
+
+      cmd->state.bound_sampler_heap = NVK_CMD_BOUND_HEAP_INTERNAL;
+      cmd->state.sampler_heap = (struct nvk_cmd_heap_state) {
+         .addr = sampler_heap_addr,
+         .size = sampler_heap_size,
+         .reserved_offset = 0,
+         .reserved_size = sampler_heap_size,
+         .dirty = NVK_CMD_HEAP_DIRTY_GRAPHICS | NVK_CMD_HEAP_DIRTY_COMPUTE,
+      };
+   }
+
+   if (cmd->state.bound_image_heap != NVK_CMD_BOUND_HEAP_CLIENT) {
+      const uint64_t image_heap_addr =
+         nvk_descriptor_table_base_address(&dev->internal_images);
+
+      cmd->state.bound_image_heap = NVK_CMD_BOUND_HEAP_INTERNAL;
+      cmd->state.resource_heap = (struct nvk_cmd_heap_state) {
+         .addr = image_heap_addr,
+         .size = image_heap_size,
+         .reserved_offset = 0,
+         .reserved_size = image_heap_size,
+         .dirty = NVK_CMD_HEAP_DIRTY_GRAPHICS | NVK_CMD_HEAP_DIRTY_COMPUTE,
+      };
+   }
+}
+
 #define NVK_VK_GRAPHICS_STAGE_BITS (VK_SHADER_STAGE_ALL_GRAPHICS | VK_SHADER_STAGE_TASK_BIT_EXT | VK_SHADER_STAGE_MESH_BIT_EXT)
 
 void
@@ -1784,7 +1836,8 @@ nvk_CmdPushDescriptorSetWithTemplate2KHR(
 }
 
 static void
-nvk_bind_client_heap(struct nvk_cmd_heap_state *state,
+nvk_bind_client_heap(struct nvk_cmd_buffer *cmd,
+                     struct nvk_cmd_heap_state *state,
                      const VkBindHeapInfoEXT *pBindInfo)
 {
    *state = (struct nvk_cmd_heap_state) {
@@ -1794,6 +1847,10 @@ nvk_bind_client_heap(struct nvk_cmd_heap_state *state,
       .reserved_size = pBindInfo->reservedRangeSize,
       .dirty = NVK_CMD_HEAP_DIRTY_GRAPHICS | NVK_CMD_HEAP_DIRTY_COMPUTE,
    };
+
+   /* Ensure that the internal resource/sampler heap is bound if no client
+    * resource/sampler heap is bound. */
+   nvk_cmd_bind_internal_heaps(cmd);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -1803,7 +1860,7 @@ nvk_CmdBindSamplerHeapEXT(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
 
    cmd->state.bound_sampler_heap = NVK_CMD_BOUND_HEAP_CLIENT;
-   nvk_bind_client_heap(&cmd->state.sampler_heap, pBindInfo);
+   nvk_bind_client_heap(cmd, &cmd->state.sampler_heap, pBindInfo);
 }
 
 VKAPI_ATTR void VKAPI_CALL
@@ -1813,5 +1870,5 @@ nvk_CmdBindResourceHeapEXT(VkCommandBuffer commandBuffer,
    VK_FROM_HANDLE(nvk_cmd_buffer, cmd, commandBuffer);
 
    cmd->state.bound_image_heap = NVK_CMD_BOUND_HEAP_CLIENT;
-   nvk_bind_client_heap(&cmd->state.resource_heap, pBindInfo);
+   nvk_bind_client_heap(cmd, &cmd->state.resource_heap, pBindInfo);
 }

@@ -276,6 +276,7 @@ enum ENUM_PACKED nvk_cmd_bound_heap {
    NVK_CMD_BOUND_HEAP_NONE = 0,
    NVK_CMD_BOUND_HEAP_DEVICE,
    NVK_CMD_BOUND_HEAP_CLIENT,
+   NVK_CMD_BOUND_HEAP_INTERNAL,
 };
 
 enum ENUM_PACKED nvk_cmd_heap_dirty {
