@@ -37,7 +37,7 @@ struct block {
 };
 
 /* One quad (WAVESIZE lanes) of x-contiguous invocations; lane w holds local id
- * local.x + w.  Reached by the interpreter via nir_exec_state::invocation_slot. */
+ * local.x + w.  Reached by the interpreter via nir_exec_state::invocation_data. */
 struct cs_thread {
    struct uvec3 local;          /* lane-0 local id within the workgroup */
    struct uvec3 wg;             /* current workgroup id */
@@ -110,7 +110,7 @@ static void
 exec_load_local_invocation_id(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   const struct cs_thread *t = state->invocation_slot;
+   const struct cs_thread *t = state->invocation_data;
    const int n = MIN2((int)instr->def.num_components, 3);
    if (n >= 1) {
       uint32_t *dst = nir_exec_def_storage(state, &instr->def, 0);
@@ -126,7 +126,7 @@ static void
 exec_load_local_invocation_index(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   const struct cs_thread *t = state->invocation_slot;
+   const struct cs_thread *t = state->invocation_data;
    const struct block *blk = t->block;
    uint32_t *dst = nir_exec_def_storage(state, &instr->def, 0);
    const uint32_t row = (t->local.z * blk->size.y + t->local.y) * blk->size.x;
@@ -139,7 +139,7 @@ static void
 exec_load_global_invocation_id(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   const struct cs_thread *t = state->invocation_slot;
+   const struct cs_thread *t = state->invocation_data;
    const struct block *blk = t->block;
    const int gx = t->wg.x * blk->size.x + t->local.x;
    const int gy = t->wg.y * blk->size.y + t->local.y;
@@ -159,7 +159,7 @@ static void
 exec_load_workgroup_id(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   const struct cs_thread *t = state->invocation_slot;
+   const struct cs_thread *t = state->invocation_data;
    store_uvec(state, instr, t->wg);
 }
 
@@ -168,7 +168,7 @@ static void
 exec_load_num_workgroups(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   const struct cs_thread *t = state->invocation_slot;
+   const struct cs_thread *t = state->invocation_data;
    store_uvec(state, instr, t->block->grid);
 }
 
@@ -177,7 +177,7 @@ static void
 exec_load_workgroup_size(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   const struct cs_thread *t = state->invocation_slot;
+   const struct cs_thread *t = state->invocation_data;
    store_uvec(state, instr, t->block->size);
 }
 
@@ -193,7 +193,7 @@ static void
 exec_load_shared(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   const struct cs_thread *t = state->invocation_slot;
+   const struct cs_thread *t = state->invocation_data;
    uint32_t base = nir_intrinsic_has_base(instr) ? nir_intrinsic_base(instr) : 0;
    uint32_t *off = (uint32_t *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
    uint32_t bytes = instr->def.num_components * sizeof(uint32_t);
@@ -209,7 +209,7 @@ static void
 exec_store_shared(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   const struct cs_thread *t = state->invocation_slot;
+   const struct cs_thread *t = state->invocation_data;
    nir_def *value = instr->src[0].ssa;
    uint32_t base = nir_intrinsic_has_base(instr) ? nir_intrinsic_base(instr) : 0;
    uint32_t *off = (uint32_t *)nir_exec_def_storage(state, instr->src[1].ssa, 0);
@@ -238,7 +238,7 @@ static void
 exec_shared_atomic(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   const struct cs_thread *t = state->invocation_slot;
+   const struct cs_thread *t = state->invocation_data;
    nir_atomic_op op = nir_intrinsic_atomic_op(instr);
 
    uint32_t base = nir_intrinsic_has_base(instr) ? nir_intrinsic_base(instr) : 0;
@@ -271,7 +271,7 @@ run_workgroup(struct sp_compute_shader *cs, nir_exec_state **states,
    for (int i = 0; i < num_threads; i++) {
       threads[i].wg = (struct uvec3){wg_x, wg_y, wg_z};
       threads[i].done = false;
-      states[i]->invocation_slot = &threads[i];
+      states[i]->invocation_data = &threads[i];
    }
 
    /* First round starts each thread fresh; later rounds resume past the barrier. */

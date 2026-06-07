@@ -162,7 +162,6 @@ struct softpipe_context {
 
    /** NIR exec backend */
    struct nir_exec_callbacks nir_cb;
-   struct nir_exec_option nir_exec_option;
 
    /** whether early depth testing is enabled */
    bool early_depth;

@@ -36,7 +36,6 @@ struct nir_exec_vertex_shader {
    nir_exec *exec;
    nir_exec_state *state;
    nir_exec_callbacks cb;
-   nir_exec_option opt;
 };
 
 /* Per-run context for the current <=4-vertex batch; lane w == vertex w. */
@@ -70,7 +69,7 @@ static void
 exec_load_input(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct vs_invoc *iv = s->invocation_slot;
+   struct vs_invoc *iv = s->invocation_data;
    const int base = nir_intrinsic_base(in) +
                     *(int *)nir_exec_def_storage(s, in->src[0].ssa, 0);
    for (unsigned c = 0; c < in->def.num_components; c++) {
@@ -84,7 +83,7 @@ static void
 exec_store_output(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct vs_invoc *iv = s->invocation_slot;
+   struct vs_invoc *iv = s->invocation_data;
    nir_def *src = in->src[0].ssa;
    const int base = nir_intrinsic_base(in) +
                     *(int *)nir_exec_def_storage(s, in->src[1].ssa, 0);
@@ -112,7 +111,7 @@ static void
 exec_load_vertex_id(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct vs_invoc *iv = s->invocation_slot;
+   struct vs_invoc *iv = s->invocation_data;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
       ((int *)dst)[w] = iv->vertex_id[w < iv->num_lanes ? w : 0];
@@ -122,7 +121,7 @@ static void
 exec_load_vertex_id_zero_base(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct vs_invoc *iv = s->invocation_slot;
+   struct vs_invoc *iv = s->invocation_data;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
       ((int *)dst)[w] = iv->vertex_id_nobase[w < iv->num_lanes ? w : 0];
@@ -132,7 +131,7 @@ static void
 exec_load_base_vertex(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct vs_invoc *iv = s->invocation_slot;
+   struct vs_invoc *iv = s->invocation_data;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
       ((int *)dst)[w] = iv->basevertex;
@@ -142,7 +141,7 @@ static void
 exec_load_instance_id(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct vs_invoc *iv = s->invocation_slot;
+   struct vs_invoc *iv = s->invocation_data;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
       ((int *)dst)[w] = iv->instance_id;
@@ -172,7 +171,7 @@ static void
 exec_load_ubo(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct vs_invoc *iv = s->invocation_slot;
+   struct vs_invoc *iv = s->invocation_data;
    const unsigned block = *(uint32_t *)nir_exec_def_storage(s, in->src[0].ssa, 0);
    const float *buf = iv->constants ? (const float *)iv->constants[block].ptr : NULL;
    const unsigned words = iv->constants ? iv->constants[block].size / 4 : 0;
@@ -192,7 +191,7 @@ static void
 exec_load_uniform(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct vs_invoc *iv = s->invocation_slot;
+   struct vs_invoc *iv = s->invocation_data;
    const float *buf = iv->constants ? (const float *)iv->constants[0].ptr : NULL;
    const unsigned words = iv->constants ? iv->constants[0].size / 4 : 0;
    const unsigned base = nir_intrinsic_base(in);
@@ -238,7 +237,7 @@ run_linear(struct draw_vertex_shader *shader,
                                                  : shader->draw->start_index;
    iv.input_stride = input_stride;
    iv.output_stride = output_stride;
-   vs->state->invocation_slot = &iv;
+   vs->state->invocation_data = &iv;
 
    for (unsigned i = 0; i < count; i += MAX_TGSI_VERTICES) {
       const unsigned max_v = MIN2(MAX_TGSI_VERTICES, count - i);
@@ -300,7 +299,7 @@ draw_create_vs_nir_exec(struct draw_context *draw,
     * draw_set_nir_exec_callbacks.  They recover the driver from private_data
     * and the stage from the shader info, so VERTEX resources resolve exactly
     * as the driver's FS/CS ones do.  Only the data-plane callbacks below are
-    * draw's own, reading the per-batch vs_invoc from invocation_slot. */
+    * draw's own, reading the per-batch vs_invoc from invocation_data. */
    if (draw->vs.nir.cb)
       vs->cb = *draw->vs.nir.cb;
    vs->cb.load_input = exec_load_input;
@@ -314,7 +313,7 @@ draw_create_vs_nir_exec(struct draw_context *draw,
    vs->cb.load_ubo = exec_load_ubo;
    vs->cb.load_uniform = exec_load_uniform;
 
-   vs->exec = nir_exec_create(vs->nir, &vs->cb, &vs->opt,
+   vs->exec = nir_exec_create(vs->nir, &vs->cb,
                               draw->vs.nir.private_data);
    if (!vs->exec)
       goto fail;

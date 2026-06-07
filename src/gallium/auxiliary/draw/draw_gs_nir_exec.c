@@ -42,7 +42,6 @@ struct nir_exec_geometry_shader {
    nir_exec          *exec;
    nir_exec_state    *state;
    nir_exec_callbacks cb;
-   nir_exec_option    opt;
 
    /* Per-run staging that replaces the shared tgsi_exec_machine arrays.
     * Sized once at create from primitive_boundary / num_outputs / streams. */
@@ -55,7 +54,7 @@ struct nir_exec_geometry_shader {
    unsigned  max_prims;                            /* primitive_boundary */
 };
 
-/* Per-run invocation context hung on state->invocation_slot. */
+/* Per-run invocation context hung on state->invocation_data. */
 struct gs_invoc {
    struct nir_exec_geometry_shader *gs;
    const float (*input)[4];     /* draw VS-output verts, flat [vert*stride] */
@@ -99,7 +98,7 @@ static void
 exec_load_per_vertex_input(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct gs_invoc *iv = s->invocation_slot;
+   struct gs_invoc *iv = s->invocation_data;
    /* src[0] = input vertex index (gl_in index); src[1] = element offset. */
    const unsigned vtx = *(uint32_t *)nir_exec_def_storage(s, in->src[0].ssa, 0);
    const int base = nir_intrinsic_base(in) +
@@ -152,7 +151,7 @@ static void
 exec_store_output(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct gs_invoc *iv = s->invocation_slot;
+   struct gs_invoc *iv = s->invocation_data;
    struct nir_exec_geometry_shader *gs = gs_of(iv);
    if (!(s->cursor.exec_mask & 1u))
       return;
@@ -179,7 +178,7 @@ static void
 exec_emit_vertex_with_counter(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct gs_invoc *iv = s->invocation_slot;
+   struct gs_invoc *iv = s->invocation_data;
    struct nir_exec_geometry_shader *gs = gs_of(iv);
    if (!(s->cursor.exec_mask & 1u))
       return;
@@ -222,7 +221,7 @@ static void
 exec_end_primitive_with_counter(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct gs_invoc *iv = s->invocation_slot;
+   struct gs_invoc *iv = s->invocation_data;
    struct nir_exec_geometry_shader *gs = gs_of(iv);
    if (!(s->cursor.exec_mask & 1u))
       return;
@@ -245,7 +244,7 @@ static void
 exec_set_vertex_and_primitive_count(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct gs_invoc *iv = s->invocation_slot;
+   struct gs_invoc *iv = s->invocation_data;
    struct nir_exec_geometry_shader *gs = gs_of(iv);
    if (!(s->cursor.exec_mask & 1u))
       return;
@@ -272,7 +271,7 @@ static void
 exec_load_primitive_id(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct gs_invoc *iv = s->invocation_slot;
+   struct gs_invoc *iv = s->invocation_data;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
       ((int *)dst)[w] = iv->prim_id;
@@ -282,7 +281,7 @@ static void
 exec_load_invocation_id(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct gs_invoc *iv = s->invocation_slot;
+   struct gs_invoc *iv = s->invocation_data;
    uint32_t *dst = nir_exec_def_storage(s, &in->def, 0);
    nir_exec_foreach_wave(w)
       ((int *)dst)[w] = iv->invocation_id;
@@ -295,7 +294,7 @@ static void
 exec_load_ubo(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct gs_invoc *iv = s->invocation_slot;
+   struct gs_invoc *iv = s->invocation_data;
    const unsigned block = *(uint32_t *)nir_exec_def_storage(s, in->src[0].ssa, 0);
    const float *buf = iv->constants ? (const float *)iv->constants[block].ptr : NULL;
    const unsigned words = iv->constants ? iv->constants[block].size / 4 : 0;
@@ -313,7 +312,7 @@ static void
 exec_load_uniform(nir_exec_state *s, nir_instr *ins)
 {
    nir_intrinsic_instr *in = nir_instr_as_intrinsic(ins);
-   struct gs_invoc *iv = s->invocation_slot;
+   struct gs_invoc *iv = s->invocation_data;
    const float *buf = iv->constants ? (const float *)iv->constants[0].ptr : NULL;
    const unsigned words = iv->constants ? iv->constants[0].size / 4 : 0;
    const unsigned base = nir_intrinsic_base(in);
@@ -339,7 +338,7 @@ gs_prepare(struct draw_geometry_shader *shader,
     * exec_load_uniform can read them (mirrors the VS backend's iv.constants). */
    struct nir_exec_geometry_shader *gs =
       (struct nir_exec_geometry_shader *)shader;
-   struct gs_invoc *iv = gs->state->invocation_slot;
+   struct gs_invoc *iv = gs->state->invocation_data;
    iv->constants = constants;
 }
 
@@ -362,7 +361,7 @@ gs_fetch_inputs(struct draw_geometry_shader *shader,
 {
    struct nir_exec_geometry_shader *gs =
       (struct nir_exec_geometry_shader *)shader;
-   struct gs_invoc *iv = gs->state->invocation_slot;
+   struct gs_invoc *iv = gs->state->invocation_data;
    (void)prim_idx;
    iv->num_in_vertices = MIN2(num_vertices, 6);
    for (unsigned i = 0; i < iv->num_in_vertices; i++)
@@ -379,7 +378,7 @@ gs_run(struct draw_geometry_shader *shader,
 {
    struct nir_exec_geometry_shader *gs =
       (struct nir_exec_geometry_shader *)shader;
-   struct gs_invoc *iv = gs->state->invocation_slot;
+   struct gs_invoc *iv = gs->state->invocation_data;
 
    /* vector_length == 1: exactly one input primitive per run. */
    (void)input_primitives;
@@ -490,7 +489,7 @@ draw_gs_nir_exec_create(struct draw_context *draw,
    gs->cb.load_ubo = exec_load_ubo;
    gs->cb.load_uniform = exec_load_uniform;
 
-   gs->exec = nir_exec_create(gs->nir, &gs->cb, &gs->opt,
+   gs->exec = nir_exec_create(gs->nir, &gs->cb,
                               draw->gs.nir.private_data);
    if (!gs->exec)
       return false;
@@ -504,7 +503,7 @@ draw_gs_nir_exec_create(struct draw_context *draw,
    if (!iv)
       return false;
    iv->gs = gs;
-   gs->state->invocation_slot = iv;
+   gs->state->invocation_data = iv;
 
    base->fetch_inputs = gs_fetch_inputs;
    base->fetch_outputs = gs_fetch_outputs;
@@ -519,7 +518,7 @@ draw_gs_nir_exec_delete(struct draw_geometry_shader *base)
    struct nir_exec_geometry_shader *gs =
       (struct nir_exec_geometry_shader *)base;
    if (gs->state) {
-      FREE(gs->state->invocation_slot);
+      FREE(gs->state->invocation_data);
       nir_exec_destroy_state(gs->state);
    }
    if (gs->exec)

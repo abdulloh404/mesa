@@ -18,7 +18,7 @@
 /*
  * fragment-shader backend.
  * Callbacks register on softpipe->nir_cb;
- * The run hook points nir_exec_state::invocation_slot at the per-quad quad_header,
+ * The run hook points nir_exec_state::invocation_data at the per-quad quad_header,
  * and softpipe is the nir_exec private_data (bound at variant create).
  */
 
@@ -73,7 +73,7 @@ static void
 exec_load_front_face(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   struct quad_header *quad = state->invocation_slot;
+   struct quad_header *quad = state->invocation_data;
    const uint32_t val = quad->input.facing ? 0u : ~0u;
    uint32_t *dst = nir_exec_def_storage(state, &instr->def, 0);
    nir_exec_foreach_wave(w)
@@ -87,7 +87,7 @@ exec_load_frag_coord(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
    struct softpipe_context *softpipe = state->exec->private_data;
-   struct quad_header *quad = state->invocation_slot;
+   struct quad_header *quad = state->invocation_data;
    const struct shader_info *fs_info = &softpipe->fs->nir->info;
    const struct sp_interp_coef *pc = quad->posCoef;
    const bool origin_lower_left = !fs_info->fs.origin_upper_left;
@@ -122,7 +122,7 @@ static void
 exec_load_barycentric_pixel(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   struct quad_header *quad = state->invocation_slot;
+   struct quad_header *quad = state->invocation_data;
    float *dst_u = (float *)nir_exec_def_storage(state, &instr->def, 0);
    float *dst_v = (float *)nir_exec_def_storage(state, &instr->def, 1);
 
@@ -140,7 +140,7 @@ static void
 exec_load_barycentric_at_offset(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   struct quad_header *quad = state->invocation_slot;
+   struct quad_header *quad = state->invocation_data;
    float *off_x = (float *)nir_exec_def_storage(state, instr->src[0].ssa, 0);
    float *off_y = (float *)nir_exec_def_storage(state, instr->src[0].ssa, 1);
    float *dst_u = (float *)nir_exec_def_storage(state, &instr->def, 0);
@@ -160,7 +160,7 @@ static void
 exec_load_barycentric_coord_pixel(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   struct quad_header *quad = state->invocation_slot;
+   struct quad_header *quad = state->invocation_data;
    float *dst_u = (float *)nir_exec_def_storage(state, &instr->def, 0);
    float *dst_v = (float *)nir_exec_def_storage(state, &instr->def, 1);
    float *dst_w = (float *)nir_exec_def_storage(state, &instr->def, 2);
@@ -189,7 +189,7 @@ static void
 exec_load_interpolated_input(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   struct quad_header *quad = state->invocation_slot;
+   struct quad_header *quad = state->invocation_data;
    /* base == driver_location (src[1] is the array element offset); setup already
     * resolved interpolation, incl. flatshade for COLOR, into SP_INTERP_*. */
    int base = nir_intrinsic_base(instr) +
@@ -227,7 +227,7 @@ static void
 exec_load_input(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   struct quad_header *quad = state->invocation_slot;
+   struct quad_header *quad = state->invocation_data;
 
    /* gl_FrontFacing arrives as a flat FACE input carrying the TGSI float face;
     * NIR wants a bool.  facing==0 is front. */
@@ -260,7 +260,7 @@ static void
 exec_store_output(nir_exec_state *state, nir_instr *ins)
 {
    nir_intrinsic_instr *instr = nir_instr_as_intrinsic(ins);
-   struct quad_header *quad = state->invocation_slot;
+   struct quad_header *quad = state->invocation_data;
    struct softpipe_context *softpipe = state->exec->private_data;
    nir_io_semantics sem = nir_intrinsic_io_semantics(instr);
    nir_def *src = instr->src[0].ssa;
@@ -310,7 +310,7 @@ prepare(const struct sp_fragment_shader_variant *var)
 static unsigned
 run(const struct sp_fragment_shader_variant *var, struct quad_header *quad)
 {
-   var->exec_state->invocation_slot = quad;
+   var->exec_state->invocation_data = quad;
 
    nir_exec_mask_t coverage = quad->inout.mask;
    nir_exec_run(var->exec, var->exec_state, NIR_EXEC_LANE_FULL, coverage);

@@ -70,7 +70,7 @@ create_fs_variant(struct softpipe_context *softpipe,
 
       var->key = *key;
       var->exec = nir_exec_create(clone, &softpipe->nir_cb,
-                                  &softpipe->nir_exec_option, softpipe);
+                                  softpipe);
       if (!var->exec) {
          ralloc_free(clone);
          var->delete(var);
@@ -420,7 +420,7 @@ softpipe_create_compute_state(struct pipe_context *pipe,
          goto fail;
 
       state->exec = nir_exec_create(state->nir, &softpipe->nir_cb,
-                                    &softpipe->nir_exec_option, softpipe);
+                                    softpipe);
       if (!state->exec)
          goto fail;
 
