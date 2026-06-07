@@ -95,6 +95,7 @@ template = """\
  * delegated back to nir_eval_const_opcode. */
 
 #include <math.h>
+#include <string.h>
 #include "util/rounding.h"
 #include "util/half_float.h"
 #include "util/double.h"
@@ -255,9 +256,31 @@ struct ${type}${width}_vec {
    % endfor
 
    % if op.output_size == 0:
-      /* Each lane is independent; force the four contiguous lanes into packed
-       * SIMD instructions despite their shared state->storage base. */
-      #pragma omp simd
+<%      _vop = {'fadd':'+','fmul':'*','fsub':'-'}.get(op.name) %>
+%      if _vop and bit_size in (32, 64) and type_base_type(output_type) == 'float':
+#if defined(__GNUC__) || defined(__clang__)
+      /* SIMD experiment: pure binary float op via vector_size (gcc/clang only).
+       * 32-bit = one 4-wide vec16; 64-bit = two 128-bit tiles (gcc+clang robust). */
+      {
+         typedef ${'double' if bit_size == 64 else 'float'} nx_vt __attribute__((vector_size(16)));
+%        if bit_size == 64:
+         for (unsigned _t = 0; _t < NIR_EXEC_WAVESIZE / 2; _t++) {
+            nx_vt _va, _vb, _vr;
+            memcpy(&_va, (const char *)_src[0] + _t * 16, 16);
+            memcpy(&_vb, (const char *)_src[1] + _t * 16, 16);
+            _vr = _va ${_vop} _vb;
+            memcpy((char *)_dst_val + _t * 16, &_vr, 16);
+         }
+%        else:
+         nx_vt _va, _vb, _vr;
+         memcpy(&_va, _src[0], 16);
+         memcpy(&_vb, _src[1], 16);
+         _vr = _va ${_vop} _vb;
+         memcpy(_dst_val, &_vr, 16);
+%        endif
+      }
+#else
+%      endif
       for (unsigned _i = 0; _i < num_components; _i++) {
          bool poison = false;
          % for j in range(op.num_inputs):
@@ -332,6 +355,9 @@ struct ${type}${width}_vec {
          if (poison)
             poison_mask |= (1 << _i);
       }
+%      if {'fadd':'+','fmul':'*','fsub':'-'}.get(op.name) and bit_size in (32, 64) and type_base_type(output_type) == 'float':
+#endif
+%      endif
    % else:
       struct ${output_type}_vec dst;
 

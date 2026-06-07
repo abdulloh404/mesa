@@ -1537,9 +1537,6 @@ type_size(const struct glsl_type *type, bool bindless)
    return glsl_count_attribute_slots(type, bindless);
 }
 
-/* Return the deepest control-flow nesting in a cf list: an if counts one over
- * the deeper of its branches, a loop one over its body, blocks count nothing.
- * Recursion depth equals the nesting depth, which is tiny. */
 static unsigned
 cf_list_max_nesting(struct exec_list *list)
 {
@@ -1628,19 +1625,6 @@ nir_exec_create(nir_shader *s,
    NIR_PASS(_, s, nir_lower_pack);
    NIR_PASS(_, s, nir_lower_alu_to_scalar, NULL, NULL);
 
-   /* TODO: add
-    *   nir_lower_tex (lower_txp, lower_rect, lower_tg4_offsets)
-    *   nir_lower_returns
-    *   nir_lower_idiv
-    *   nir_lower_subgroups
-    *   nir_lower_phis_to_scalar
-    */
-   /* Optimize hard: the interpreter's cost is the number of instructions it
-    * executes, so every instruction removed (copy prop, CSE, algebraic, const
-    * fold) and every branch flattened (peephole_select -> bcsel) or loop
-    * simplified (opt_if/opt_loop) is a direct runtime win.  This mirrors the
-    * nir_to_tgsi optimization loop so the nir_exec path is optimized to the same
-    * level the TGSI path already gets. */
    const nir_opt_peephole_select_options peephole_select_options = {
       .limit = 8,
       .indirect_load_ok = true,
@@ -1699,8 +1683,6 @@ nir_exec_create_state(nir_exec *exec)
    state->exec = exec;
    state->storage = rzalloc_array(state, uint32_t, exec->storage_size);
 
-   /* Cursor stacks sized to the shader's CFG nesting; clamp to 1 so a
-    * control-flow-free shader still gets a valid (unused) allocation. */
    unsigned depth = MAX2(exec->max_nesting, 1);
    state->cursor.cond_stack = rzalloc_array(state, nir_exec_mask_t, depth);
    state->cursor.loop_stack = rzalloc_array(state, nir_exec_mask_t, depth);

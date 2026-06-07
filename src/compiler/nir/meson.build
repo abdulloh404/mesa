@@ -377,11 +377,6 @@ if cc.get_id() == 'gcc'
   no_misleading_indentation += cc.get_supported_arguments('-Wno-misleading-indentation')
 endif
 
-# The generated nir_exec ALU evaluators use OpenMP SIMD pragmas to execute the
-# four lanes as one vector.  -fopenmp-simd enables only those pragmas and does
-# not add an OpenMP runtime dependency.
-nir_exec_simd_args = cc.get_supported_arguments('-fopenmp-simd')
-
 custom_targets_libnir = []
 if not with_nir_headers_only
   custom_targets_libnir += [nir_opt_algebraic_c, nir_opcodes_c,
@@ -395,8 +390,7 @@ _libnir = static_library(
   'nir',
   [files_libnir, custom_targets_libnir],
   include_directories : [inc_include, inc_src],
-  c_args : [c_msvc_compat_args, soong_compat_c_args, no_override_init_args,
-            no_misleading_indentation, nir_exec_simd_args],
+  c_args : [c_msvc_compat_args, soong_compat_c_args, no_override_init_args, no_misleading_indentation],
   gnu_symbol_visibility : 'hidden',
   dependencies : [idep_compiler, dep_valgrind, idep_mesautil],
   build_by_default : false,
