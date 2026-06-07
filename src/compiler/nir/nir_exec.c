@@ -671,11 +671,14 @@ enter_cf_node(nir_exec_state *state, nir_cf_node *node)
 {
    switch (node->type) {
    case nir_cf_node_block:
-      return enter_block(state, nir_cf_node_as_block(node));
+      enter_block(state, nir_cf_node_as_block(node));
+      return;
    case nir_cf_node_if:
-      return enter_if(state, nir_cf_node_as_if(node));
+      enter_if(state, nir_cf_node_as_if(node));
+      return;
    case nir_cf_node_loop:
-      return enter_loop(state, nir_cf_node_as_loop(node));
+      enter_loop(state, nir_cf_node_as_loop(node));
+      return;
    case nir_cf_node_function:
       UNREACHABLE("function nested in function?");
    }
@@ -720,11 +723,14 @@ exit_parent(nir_exec_state *state, nir_cf_node *parent)
 {
    switch (parent->type) {
    case nir_cf_node_if:
-      return exit_if_node(state, nir_cf_node_as_if(parent));
+      exit_if_node(state, nir_cf_node_as_if(parent));
+      return;
    case nir_cf_node_loop:
-      return exit_loop_node(state, nir_cf_node_as_loop(parent));
+      exit_loop_node(state, nir_cf_node_as_loop(parent));
+      return;
    case nir_cf_node_function:
-      return exit_function(state);
+      exit_function(state);
+      return;
    case nir_cf_node_block:
       UNREACHABLE("a block cannot be the parent of another CF node");
    }
