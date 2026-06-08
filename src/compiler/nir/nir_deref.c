@@ -1256,6 +1256,13 @@ opt_deref_ptr_as_array(nir_builder *b, nir_deref_instr *deref)
 {
    assert(deref->deref_type == nir_deref_type_ptr_as_array);
 
+   /* Neither of the optimizations below are worthwhile if they discard
+    * bounds checking info
+    */
+   if (deref->arr.base_bounds_check &&
+       deref->arr.never_bounds_check)
+      return false;
+
    nir_deref_instr *parent = nir_deref_instr_parent(deref);
 
    if (nir_src_is_const(deref->arr.index) &&
@@ -1331,6 +1338,12 @@ is_vector_bitcast_deref(nir_deref_instr *cast,
    unsigned parent_bytes = glsl_get_vector_elements(parent->type) *
                            (parent_bit_size / 8);
    if (bytes_used > parent_bytes)
+      return false;
+
+   /* If it's dead then the above check that the casts are legal will be bogus.
+    * Let DCE clean it up instead.
+    */
+   if (bytes_used == 0)
       return false;
 
    if (is_write && !nir_component_mask_can_reinterpret(mask, cast_bit_size,
