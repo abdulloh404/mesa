@@ -12,6 +12,7 @@
 
 #include <Metal/MTLDevice.h>
 #include <Metal/MTLCaptureManager.h>
+#include <TargetConditionals.h>
 
 /* Device creation */
 mtl_device *
@@ -94,19 +95,27 @@ mtl_device_get_architecture_name(mtl_device *dev, char buffer[256])
 uint64_t
 mtl_device_get_peer_group_id(mtl_device *dev)
 {
+#if TARGET_OS_OSX
    @autoreleasepool {
       id<MTLDevice> device = (id<MTLDevice>)dev;
       return device.peerGroupID;
    }
+#else
+   return 0;
+#endif
 }
 
 uint32_t
 mtl_device_get_peer_index(mtl_device *dev)
 {
+#if TARGET_OS_OSX
    @autoreleasepool {
       id<MTLDevice> device = (id<MTLDevice>)dev;
       return device.peerIndex;
    }
+#else
+   return 0;
+#endif
 }
 
 uint64_t
