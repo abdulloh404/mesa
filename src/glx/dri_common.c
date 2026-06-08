@@ -965,10 +965,11 @@ dri_screen_init(struct glx_screen *psc, struct glx_display *priv, int screen, in
    }
 
    psc->frontend_screen = driCreateNewScreen3(screen, fd,
-                                                 loader_extensions,
-                                                 type,
-                                                 &driver_configs, driver_name_is_inferred,
-                                                 psc->display->has_multibuffer, psc);
+                                                  loader_extensions,
+                                                  type,
+                                                  &driver_configs, psc->driverName,
+                                                  driver_name_is_inferred,
+                                                  psc->display->has_multibuffer, psc);
 
    if (psc->frontend_screen == NULL) {
       goto handle_error;
