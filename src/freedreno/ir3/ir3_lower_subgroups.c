@@ -767,8 +767,9 @@ filter_shuffle(const nir_instr *instr, const void *data)
    }
 }
 
+#define shuffle_to_uniform(...) MESA_CALL_WITH_LTR_ARGS(_shuffle_to_uniform, __VA_ARGS__)
 static nir_def *
-shuffle_to_uniform(nir_builder *b, nir_intrinsic_op op, struct nir_def *val,
+_shuffle_to_uniform(nir_builder *b, nir_intrinsic_op op, struct nir_def *val,
                    struct nir_def *id)
 {
    switch (op) {
@@ -785,6 +786,7 @@ shuffle_to_uniform(nir_builder *b, nir_intrinsic_op op, struct nir_def *val,
    }
 }
 
+#define make_shuffle_uniform(...) MESA_CALL_WITH_LTR_ARGS(_make_shuffle_uniform, __VA_ARGS__)
 /* Transforms a shuffle operation into a loop that only uses shuffles with
  * (dynamically) uniform indices. This is based on the blob's sequence and
  * carefully makes sure that the least amount of iterations are performed (i.e.,
@@ -808,7 +810,7 @@ shuffle_to_uniform(nir_builder *b, nir_intrinsic_op op, struct nir_def *val,
  * }
  */
 static nir_def *
-make_shuffle_uniform(nir_builder *b, nir_def *val, nir_def *index,
+_make_shuffle_uniform(nir_builder *b, nir_def *val, nir_def *index,
                      nir_intrinsic_op op)
 {
    nir_variable *done =

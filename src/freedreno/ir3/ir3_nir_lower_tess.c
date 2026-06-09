@@ -124,8 +124,9 @@ shader_io_get_unique_index(gl_varying_slot slot)
    }
 }
 
+#define build_local_offset(...) MESA_CALL_WITH_LTR_ARGS(_build_local_offset, __VA_ARGS__)
 static nir_def *
-build_local_offset(nir_builder *b, struct state *state, nir_def *vertex,
+_build_local_offset(nir_builder *b, struct state *state, nir_def *vertex,
                    nir_def *view, uint32_t location, uint32_t comp,
                    nir_def *offset)
 {
@@ -162,8 +163,9 @@ build_local_offset(nir_builder *b, struct state *state, nir_def *vertex,
       nir_iadd(b, attr_offset, nir_ishl_imm(b, offset, 4)));
 }
 
+#define replace_intrinsic(...) MESA_CALL_WITH_LTR_ARGS(_replace_intrinsic, __VA_ARGS__)
 static nir_intrinsic_instr *
-replace_intrinsic(nir_builder *b, nir_intrinsic_instr *intr,
+_replace_intrinsic(nir_builder *b, nir_intrinsic_instr *intr,
                   nir_intrinsic_op op, nir_def *src0, nir_def *src1,
                   nir_def *src2)
 {
@@ -191,8 +193,9 @@ replace_intrinsic(nir_builder *b, nir_intrinsic_instr *intr,
    return new_intr;
 }
 
+#define replace_with_load_global(...) MESA_CALL_WITH_LTR_ARGS(_replace_with_load_global, __VA_ARGS__)
 static void
-replace_with_load_global(nir_builder *b, struct ir3_compiler *compiler,
+_replace_with_load_global(nir_builder *b, struct ir3_compiler *compiler,
                          nir_intrinsic_instr *intr, nir_def *addr,
                          nir_def *offset)
 {
@@ -205,8 +208,9 @@ replace_with_load_global(nir_builder *b, struct ir3_compiler *compiler,
    nir_def_replace(&intr->def, load);
 }
 
+#define replace_with_store_global(...) MESA_CALL_WITH_LTR_ARGS(_replace_with_store_global, __VA_ARGS__)
 static void
-replace_with_store_global(nir_builder *b, struct ir3_compiler *compiler,
+_replace_with_store_global(nir_builder *b, struct ir3_compiler *compiler,
                           nir_intrinsic_instr *intr, nir_def *val,
                           nir_def *addr, nir_def *offset)
 {
@@ -311,7 +315,7 @@ lower_block_to_explicit_output(nir_block *block, nir_builder *b,
          nir_def *vertex_id = build_vertex_id(b, state);
          nir_def *offset = build_local_offset(
             b, state, vertex_id, view,
-            nir_intrinsic_io_semantics(intr).location,
+            (uint32_t)nir_intrinsic_io_semantics(intr).location,
             nir_intrinsic_component(intr), intr_offset);
 
          nir_store_shared_ir3(b, intr->src[0].ssa, offset);
@@ -407,7 +411,7 @@ lower_block_to_explicit_input(nir_block *block, nir_builder *b,
             b, state,
             intr->src[0].ssa, // this is typically gl_InvocationID
             view,
-            nir_intrinsic_io_semantics(intr).location,
+            (uint32_t)nir_intrinsic_io_semantics(intr).location,
             nir_intrinsic_component(intr), intr->src[1].ssa);
 
          replace_intrinsic(b, intr, nir_intrinsic_load_shared_ir3, offset, NULL,
@@ -477,8 +481,9 @@ build_tcs_out_vertices(nir_builder *b)
       return nir_load_patch_vertices_in(b);
 }
 
+#define build_per_vertex_offset(...) MESA_CALL_WITH_LTR_ARGS(_build_per_vertex_offset, __VA_ARGS__)
 static nir_def *
-build_per_vertex_offset(nir_builder *b, struct state *state,
+_build_per_vertex_offset(nir_builder *b, struct state *state,
                         nir_def *vertex, uint32_t location, uint32_t comp,
                         nir_def *offset)
 {
@@ -604,7 +609,7 @@ lower_tess_ctrl_block(nir_block *block, nir_builder *b, struct state *state)
          nir_def *address = load_tess_param_base(b);
          nir_def *offset = build_per_vertex_offset(
             b, state, intr->src[0].ssa,
-            nir_intrinsic_io_semantics(intr).location,
+            (uint32_t)nir_intrinsic_io_semantics(intr).location,
             nir_intrinsic_component(intr), intr->src[1].ssa);
 
          replace_with_load_global(b, state->compiler, intr, address, offset);
@@ -624,7 +629,7 @@ lower_tess_ctrl_block(nir_block *block, nir_builder *b, struct state *state)
          nir_def *address = load_tess_param_base(b);
          nir_def *offset = build_per_vertex_offset(
             b, state, intr->src[1].ssa,
-            nir_intrinsic_io_semantics(intr).location,
+            (uint32_t)nir_intrinsic_io_semantics(intr).location,
             nir_intrinsic_component(intr), intr->src[2].ssa);
 
          replace_with_store_global(b, state->compiler, intr, value, address,
@@ -811,7 +816,7 @@ lower_tess_eval_block(nir_block *block, nir_builder *b, struct state *state)
          nir_def *address = load_tess_param_base(b);
          nir_def *offset = build_per_vertex_offset(
             b, state, intr->src[0].ssa,
-            nir_intrinsic_io_semantics(intr).location,
+            (uint32_t)nir_intrinsic_io_semantics(intr).location,
             nir_intrinsic_component(intr), intr->src[1].ssa);
 
          replace_with_load_global(b, state->compiler, intr, address, offset);

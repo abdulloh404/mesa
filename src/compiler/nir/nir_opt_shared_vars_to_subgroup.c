@@ -190,8 +190,9 @@ replace_update_divergence(nir_def *old, nir_def *new)
    nir_def_replace(old, new);
 }
 
+#define reduce_data(...) MESA_CALL_WITH_LTR_ARGS(_reduce_data, __VA_ARGS__)
 static void
-reduce_data(nir_builder *b, nir_op op, nir_def *data,
+_reduce_data(nir_builder *b, nir_op op, nir_def *data,
             nir_def **reduce, nir_def **scan, nir_def *mem)
 {
    if (scan && reduce && (op == nir_op_iadd || op == nir_op_ixor)) {
@@ -215,8 +216,9 @@ reduce_data(nir_builder *b, nir_op op, nir_def *data,
    }
 }
 
+#define read_invocation_cond(...) MESA_CALL_WITH_LTR_ARGS(_read_invocation_cond, __VA_ARGS__)
 static nir_def *
-read_invocation_cond(nir_builder *b,
+_read_invocation_cond(nir_builder *b,
                      nir_def *val,
                      nir_def *cond,
                      unsigned num_ballot_components,

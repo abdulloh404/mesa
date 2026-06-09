@@ -221,12 +221,13 @@ interp_deref(nir_builder *b, nir_intrinsic_instr *old_intrin,
    return &intrin->def;
 }
 
+#define lower_distance_deref(...) MESA_CALL_WITH_LTR_ARGS(_lower_distance_deref, __VA_ARGS__)
 /* Replace any expression that indexes one of the floats in gl_ClipDistance
  * with an expression that indexes into one of the vec4's in
  * gl_ClipDistanceMESA and accesses the appropriate component.
  */
 static void
-lower_distance_deref(struct lower_distance_state *state, nir_builder *b,
+_lower_distance_deref(struct lower_distance_state *state, nir_builder *b,
                      nir_intrinsic_instr *intrin, nir_deref_instr *deref,
                      nir_variable *new_var)
 {
