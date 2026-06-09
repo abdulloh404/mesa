@@ -271,10 +271,31 @@ glx_display_free(struct glx_display *priv)
       __glXSetCurrentContextNull();
    }
 
-   /* destroy leftover contexts before their screens, and drop the ones current elsewhere */
+   /* Detach contexts current on other threads before their screens go
+    * away. They stay alive for their owner thread (which still references
+    * them via TLS), but are marked orphaned (in_display_list = false,
+    * psc = NULL) so later unbind/destroy paths skip display-dependent
+    * teardown. Driver resources are released here while the display is
+    * still intact. The owner frees the struct on its next MakeCurrent
+    * (if zombie) or at thread exit via the pthread_key destructor.
+    */
    list_for_each_entry_safe(struct glx_context, ctx, &priv->contexts, link) {
-      if (ctx->currentDpy)
+      if (ctx->currentDpy) {
+         ctx->vtable->unbind(ctx);
+#if defined(GLX_DIRECT_RENDERING)
+         driReleaseDrawables(ctx);
+         if (ctx->vtable->destroy == dri_destroy_context &&
+             ctx->driContext != NULL) {
+            driDestroyContext(ctx->driContext);
+            ctx->driContext = NULL;
+         }
+#endif
+         ctx->currentDpy = NULL;
+         ctx->currentDrawable = None;
+         ctx->currentReadable = None;
          ctx->in_display_list = false;
+         ctx->psc = NULL;
+      }
       else
          ctx->vtable->destroy(ctx);
    }

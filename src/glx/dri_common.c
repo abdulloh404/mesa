@@ -522,7 +522,15 @@ releaseDrawable(const struct glx_display *priv, GLXDrawable drawable)
 void
 driReleaseDrawables(struct glx_context *gc)
 {
-   const struct glx_display *priv = gc->psc->display;
+   const struct glx_display *priv;
+
+   if (gc->psc == NULL) {
+      gc->currentDrawable = None;
+      gc->currentReadable = None;
+      return;
+   }
+
+   priv = gc->psc->display;
 
    releaseDrawable(priv, gc->currentDrawable);
    releaseDrawable(priv, gc->currentReadable);
@@ -878,11 +886,12 @@ dri_destroy_context(struct glx_context *context)
 {
    glx_display_remove_context(context);
    driReleaseDrawables(context);
- 
+
    free((char *) context->extensions);
- 
-   driDestroyContext(context->driContext);
- 
+
+   if (context->driContext != NULL)
+      driDestroyContext(context->driContext);
+
    free(context);
 }
 

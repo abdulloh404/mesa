@@ -46,6 +46,10 @@ static void
 applegl_destroy_context(struct glx_context *gc)
 {
    glx_display_remove_context(gc);
+   if (gc->psc == NULL) {
+      free(gc);
+      return;
+   }
    apple_glx_destroy_context(&gc->driContext, gc->psc->dpy);
    free(gc);
 }
