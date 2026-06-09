@@ -1521,6 +1521,10 @@ typedef struct nir_op_info {
    /** Whether this represents a numeric conversion opcode */
    bool is_conversion;
 
+   /** Which flags from nir_fp_math_control can be used with this opcode. If a
+    * flag is not present here, it is either always implied or doesn't apply
+    * to the opcode.
+    */
    uint8_t valid_fp_math_ctrl;
 } nir_op_info;
 

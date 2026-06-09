@@ -44,6 +44,23 @@ def src_decl_list(num_srcs):
 
 def to_yn(b):
     return 'Y' if b else 'N'
+
+def valid_fp_math_ctrl(op):
+    ctrl = [v for v in op.valid_fp_math_ctrl.split(' ') if v != '']
+
+    preserve_sz_inf_nan = ['preserve_signed_zero', 'preserve_inf', 'preserve_nan']
+    if all(v in ctrl for v in preserve_sz_inf_nan):
+        for v in preserve_sz_inf_nan:
+            ctrl.remove(v)
+        ctrl.append('preserve_sz_inf_nan')
+
+    exact = ['no_contract', 'no_reassoc', 'no_transform']
+    if all(v in ctrl for v in exact):
+        for v in exact:
+            ctrl.remove(v)
+        ctrl.append('exact')
+
+    return ', '.join(sorted(ctrl))
 %>
 
 **Properties:**
@@ -54,9 +71,15 @@ def to_yn(b):
    * - Per-component
      - Associative
      - 2-src commutative
+%if op.valid_fp_math_ctrl != "":
+     - Valid FP math ctrl
+%endif
    * - ${to_yn(op.output_size == 0)}
      - ${to_yn('associative' in op.algebraic_properties)}
      - ${to_yn('2src_commutative' in op.algebraic_properties)}
+%if op.valid_fp_math_ctrl != "":
+     - ${valid_fp_math_ctrl(op)}
+%endif
 
 ${("**Description:** " + op.description) if op.description != "" else ""}
 
