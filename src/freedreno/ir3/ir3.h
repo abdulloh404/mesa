@@ -16,6 +16,7 @@
 #include "util/macros.h"
 #include "util/set.h"
 #include "util/u_debug.h"
+#include "util/u_func_arg_order.h"
 
 #include "freedreno_common.h"
 
@@ -2636,8 +2637,9 @@ ir3_COV_rpt(struct ir3_builder *build, unsigned nrpt,
    return dst;
 }
 
+#define ir3_MOVS(...) MESA_CALL_WITH_LTR_ARGS(_ir3_MOVS, __VA_ARGS__)
 static inline struct ir3_instruction *
-ir3_MOVS(struct ir3_builder *build, struct ir3_instruction *src,
+_ir3_MOVS(struct ir3_builder *build, struct ir3_instruction *src,
          struct ir3_instruction *invocation, type_t type)
 {
    bool use_a0 = writes_addr0(invocation);
@@ -2703,8 +2705,9 @@ struct ir3_instruction *ir3_split_off_scalar(struct ir3_builder *build,
                                              struct ir3_instruction *src,
                                              unsigned bit_size);
 
+#define ir3_64b(...) MESA_CALL_WITH_LTR_ARGS(_ir3_64b, __VA_ARGS__)
 static inline struct ir3_instruction *
-ir3_64b(struct ir3_builder *build, struct ir3_instruction *lo,
+_ir3_64b(struct ir3_builder *build, struct ir3_instruction *lo,
         struct ir3_instruction *hi)
 {
    assert((lo->dsts[0]->flags & IR3_REG_SHARED) ==
@@ -3077,8 +3080,9 @@ INSTR1FEXTRADST(3D, DSX)
 INSTR1FEXTRADST(3D, DSY)
 INSTR1EXTRADST(RGETPOS)
 
+#define ir3_SAM(...) MESA_CALL_WITH_LTR_ARGS(_ir3_SAM, __VA_ARGS__)
 static inline struct ir3_instruction *
-ir3_SAM(struct ir3_builder *build, opc_t opc, type_t type, unsigned wrmask,
+_ir3_SAM(struct ir3_builder *build, opc_t opc, type_t type, unsigned wrmask,
         ir3_instruction_flags flags, struct ir3_instruction *samp_tex,
         struct ir3_instruction *src0, struct ir3_instruction *src1)
 {
@@ -3121,12 +3125,13 @@ ir3_SAM(struct ir3_builder *build, opc_t opc, type_t type, unsigned wrmask,
    return sam;
 }
 
+#define ir3_BRCST_ACTIVE(...) MESA_CALL_WITH_LTR_ARGS(_ir3_BRCST_ACTIVE, __VA_ARGS__)
 /* brcst.active rx, ry behaves like a conditional move: rx either keeps its
  * value or is set to ry. In order to model this in SSA form, we add an extra
  * argument (the initial value of rx) and tie it to the destination.
  */
 static inline struct ir3_instruction *
-ir3_BRCST_ACTIVE(struct ir3_builder *build, unsigned cluster_size,
+_ir3_BRCST_ACTIVE(struct ir3_builder *build, unsigned cluster_size,
                  struct ir3_instruction *src,
                  struct ir3_instruction *dst_default)
 {
