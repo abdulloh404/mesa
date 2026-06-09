@@ -55,6 +55,11 @@ fi
 if [ -n "$VKD3D_PROTON_TAG" ]; then
   # Are we using the right vkd3d-proton version?
   ci_tag_test_time_check "VKD3D_PROTON_TAG"
+
+  # FIXME: copied from ef9c0f30bb339452a52ec, but why is it needed?
+  if [ -n "$DEQP_FORCE_ASAN" ]; then
+    LD_LIBRARY_PATH="/vkd3d-proton-tests/libs/d3d12:/vkd3d-proton-tests/libs/d3d12core:${LD_LIBRARY_PATH}"
+  fi
 else
   rm -rf /vkd3d-proton-tests
 fi
