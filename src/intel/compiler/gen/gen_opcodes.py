@@ -20,6 +20,60 @@ HwOpcode = dict[str, HwOpcodeValue]
 
 
 @dataclass(frozen=True)
+class CExpr:
+    expr: str
+
+
+UINT_MAX = CExpr('UINT_MAX')
+
+
+def xxx(value: int) -> CExpr:
+    return CExpr(f'{value} /* XXX */')
+
+
+@dataclass(frozen=True)
+class Latency:
+    unit: str
+    df_1: int | CExpr
+    df_sd: int | CExpr
+    df_sc: int | CExpr
+    db_1: int | CExpr
+    db_sx: int | CExpr
+    ls_1: int | CExpr
+    ld_1: int | CExpr
+    la_1: int | CExpr
+    lf_1: int | CExpr
+    l_ss: int | CExpr
+    l_sd: int | CExpr
+
+
+LatencyCases = Latency | dict[str, Latency | None] | None
+
+# Most timing parameters are obtained from the multivariate linear
+# regression of a sample of empirical timings measured using the tm0
+# register (as can be done today by using the shader_time debugging
+# option).
+# Parameters marked XXX shall be considered low-quality, they're possibly
+# high variance or completely guessed in cases where experimental data was
+# unavailable.
+standard_alu_latency = {
+    'devinfo->ver >= 11': Latency('EU_UNIT_FPU', 0, 2, 0, 0, 2, 0, 10, xxx(6), 14, 0, 0),
+    'info->exec_type_size_bytes > 4':
+        Latency('EU_UNIT_FPU', 0, 4, 0, 0, 4, 0, 12, xxx(8), xxx(16), 0, 0),
+    'true': Latency('EU_UNIT_FPU', 0, 2, 0, 0, 2, 0, 8, 4, 12, 0, 0),
+}
+
+three_source_alu_latency = {
+    'devinfo->ver >= 11':
+        Latency('EU_UNIT_FPU', 0, 2, 1, 0, 2, 0, 10, xxx(6), xxx(14), 0, 0),
+    'true':
+        Latency('EU_UNIT_FPU', 0, 2, 1, 0, 2, 0, 8, xxx(4), xxx(12), 0, 0),
+}
+
+branch_latency = Latency('EU_UNIT_NULL', 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+
+
+@dataclass(frozen=True)
 class Opcode:
     name: str
     enum_name: str
@@ -27,6 +81,7 @@ class Opcode:
     hw_opcode: HwOpcode
     num_srcs: int
     props: Props = Props.NONE
+    latency: LatencyCases = None
 
 
 def normalize_hw_opcode(hw_opcode: HwOpcodeInput) -> HwOpcode:
@@ -55,7 +110,8 @@ _opcodes: list[Opcode] = []
 
 
 def op(name: str, format: str, hw_opcode: HwOpcodeInput,
-       props: Props = Props.NONE, *, num_srcs: int) -> None:
+       props: Props = Props.NONE, *, num_srcs: int,
+       latency: LatencyCases = None) -> None:
     _opcodes.append(Opcode(
         name=name,
         enum_name=name.upper(),
@@ -63,37 +119,47 @@ def op(name: str, format: str, hw_opcode: HwOpcodeInput,
         hw_opcode=normalize_hw_opcode(hw_opcode),
         props=props,
         num_srcs=num_srcs,
+        latency=latency,
     ))
 
 
 def basic1(name: str, hw_opcode: HwOpcodeInput,
-           props: Props = Props.NONE) -> None:
-    op(name, 'GEN_FORMAT_BASIC_ONE_SRC', hw_opcode, props, num_srcs=1)
+           props: Props = Props.NONE, *,
+           latency: LatencyCases = None) -> None:
+    op(name, 'GEN_FORMAT_BASIC_ONE_SRC', hw_opcode, props, num_srcs=1,
+       latency=latency or standard_alu_latency)
 
 
 def basic2(name: str, hw_opcode: HwOpcodeInput,
-           props: Props = Props.NONE) -> None:
-    op(name, 'GEN_FORMAT_BASIC_TWO_SRC', hw_opcode, props, num_srcs=2)
+           props: Props = Props.NONE, *,
+           latency: LatencyCases = None) -> None:
+    op(name, 'GEN_FORMAT_BASIC_TWO_SRC', hw_opcode, props, num_srcs=2,
+       latency=latency or standard_alu_latency)
 
 
 def basic3(name: str, hw_opcode: HwOpcodeInput,
-           props: Props = Props.NONE) -> None:
-    op(name, 'GEN_FORMAT_BASIC_THREE_SRC', hw_opcode, props, num_srcs=3)
+           props: Props = Props.NONE, *,
+           latency: LatencyCases = None) -> None:
+    op(name, 'GEN_FORMAT_BASIC_THREE_SRC', hw_opcode, props, num_srcs=3,
+       latency=latency or three_source_alu_latency)
 
 
 def branch1(name: str, hw_opcode: HwOpcodeInput,
-            props: Props = Props.NONE) -> None:
+            props: Props = Props.NONE, *,
+            latency: LatencyCases = None) -> None:
     branch_props = Props.NO_DST
     if name != 'join':
         branch_props |= Props.BRANCH_CTRL
     op(name, 'GEN_FORMAT_BRANCH_ONE_SRC', hw_opcode, branch_props | props,
-       num_srcs=1)
+       num_srcs=1, latency=latency or branch_latency)
 
 
 def branch2(name: str, hw_opcode: HwOpcodeInput,
-            props: Props = Props.NONE) -> None:
+            props: Props = Props.NONE, *,
+            latency: LatencyCases = None) -> None:
     op(name, 'GEN_FORMAT_BRANCH_TWO_SRC', hw_opcode,
-       Props.BRANCH_CTRL | Props.NO_DST | props, num_srcs=2)
+       Props.BRANCH_CTRL | Props.NO_DST | props, num_srcs=2,
+       latency=latency or branch_latency)
 
 
 op('illegal', 'GEN_FORMAT_ILLEGAL', 0, Props.NO_DST, num_srcs=0)
@@ -121,20 +187,35 @@ basic2('avg',   66)
 basic2('bfi1',  {"pre_xe": 25, "xe": 121})
 basic2('cmp',   {"pre_xe": 16, "xe": 112})
 basic2('cmpn',  {"pre_xe": 17, "xe": 113})
-basic2('dp2',   {"pre_xe": 87, "xe": None})
-basic2('dp3',   {"pre_xe": 86, "xe": None})
-basic2('dp4',   {"pre_xe": 84, "xe": None})
-basic2('dph',   {"pre_xe": 85, "xe": None})
+
+
+dp4_latency = Latency('EU_UNIT_FPU', 0, 2, 0, 0, 2, 0, 12, xxx(8), xxx(16), 0, 0)
+
+basic2('dp2',   {"pre_xe": 87, "xe": None}, latency=dp4_latency)
+basic2('dp3',   {"pre_xe": 86, "xe": None}, latency=dp4_latency)
+basic2('dp4',   {"pre_xe": 84, "xe": None}, latency=dp4_latency)
+basic2('dph',   {"pre_xe": 85, "xe": None}, latency=dp4_latency)
+
 basic2('line',  {"pre_xe": 89, "xe": None})
 basic2('mac',   {"pre_xe": 72, "xe3p": None})
 basic2('mach',  {"pre_xe": 73, "xe3p": None})
 basic2('macl',  {"xe2": 83, "xe3p": None})
-basic2('math',  56)
+basic2('math',  56, latency={
+    # TODO: Determine the timing of the combined quotient/remainder operation.
+    'info->math_func == GEN_MATH_INT_DIV_BOTH': None,
+    'info->math_func == GEN_MATH_POW':
+        Latency('EU_UNIT_EM', -2, 4, 0, 0, 8, 0, 24, 0, 0, 0, 0),
+    'info->math_func == GEN_MATH_INT_DIV_QUOTIENT || info->math_func == GEN_MATH_INT_DIV_REMAINDER':
+        Latency('EU_UNIT_EM', 2, 0, 0, 26, 0, 0, xxx(28), 0, 0, 0, 0),
+    'true':
+        Latency('EU_UNIT_EM', -2, 4, 0, 0, 4, 0, 16, 0, 0, 0, 0),
+})
 basic2('movi',  {"pre_xe": 3, "xe": 99})
 basic2('mul',   65)
 basic2('mullh', {"xe3p": 95})
 basic2('or',    {"pre_xe": 6, "xe": 102})
-basic2('pln',   {"pre_xe": 90, "xe": None})
+basic2('pln',   {"pre_xe": 90, "xe": None},
+       latency=Latency('EU_UNIT_FPU', 0, 4, 0, 0, 4, 0, 12, xxx(8), xxx(16), 0, 0))
 basic2('rol',   {"pre_xe": 15, "xe": 111})
 basic2('ror',   {"pre_xe": 14, "xe": 110})
 basic2('sel',   {"pre_xe": 2, "xe": 98})
@@ -145,24 +226,88 @@ basic2('srnd',  {"xe2": 84})
 basic2('subb',  79)
 basic2('xor',   {"pre_xe": 7, "xe": 103})
 
-basic3('add3', {"xe": 82})
+basic3('add3', {"xe": 82}, latency=standard_alu_latency)
 basic3('bfe',  {"pre_xe": 24, "xe": 120})
 basic3('bfi2', {"pre_xe": 26, "xe": 122})
 basic3('bfn',  {"xe": 107})
 basic3('csel', {"pre_xe": 18, "xe": 114})
-basic3('dp4a', {"xe": 88})
-basic3('lrp',  {"pre_xe": 92, "xe": None})
-basic3('mad',  91)
+basic3('dp4a', {"xe": 88}, latency={'devinfo->ver >= 12': Latency('EU_UNIT_FPU', 0, 2, 1, 0, 2, 0, 10, xxx(6), xxx(14), 0, 0)})
+basic3('lrp',  {"pre_xe": 92, "xe": None},
+       latency=Latency('EU_UNIT_FPU', 0, 4, 1, 0, 4, 0, 12, xxx(8), xxx(16), 0, 0))
+basic3('mad',  91, latency={
+    'devinfo->ver >= 11':
+        Latency('EU_UNIT_FPU', 0, 2, 1, 0, 2, 0, 10, xxx(6), xxx(14), 0, 0),
+    'info->exec_type_size_bytes > 4':
+        Latency('EU_UNIT_FPU', 0, 4, 1, 0, 4, 0, 12, xxx(8), xxx(16), 0, 0),
+    'true':
+        Latency('EU_UNIT_FPU', 0, 2, 1, 0, 2, 0, 8, xxx(4), xxx(12), 0, 0),
+})
+
 basic3('madm', 93)
 
-op('dpas', 'GEN_FORMAT_DPAS_THREE_SRC', {"xe": 89}, num_srcs=3)
+# DPAS cannot write the accumulator or the flags, so pass UINT_MAX
+# for la and lf.
+op('dpas', 'GEN_FORMAT_DPAS_THREE_SRC', {"xe": 89}, num_srcs=3, latency={
+    'devinfo->verx10 >= 125':
+        Latency('EU_UNIT_FPU', 0, 2, 1, 0, 2, 0,
+                CExpr('info->dpas_rcount == 1 ? 21 : info->dpas_rcount == 2 ? 22 : 32'),
+                UINT_MAX, UINT_MAX, 0, 0),
+})
 
-op('send',   'GEN_FORMAT_SEND', 49, num_srcs=1)
-op('sendc',  'GEN_FORMAT_SEND', 50, num_srcs=1)
-op('sendg',  'GEN_FORMAT_SEND', {"xe3p_64bit": 51}, num_srcs=1)
-op('sendgc', 'GEN_FORMAT_SEND', {"xe3p_64bit": 52}, num_srcs=1)
-op('sends',  'GEN_FORMAT_SEND', {"pre_xe": 51, "xe": None}, num_srcs=1)
-op('sendsc', 'GEN_FORMAT_SEND', {"pre_xe": 52, "xe": None}, num_srcs=1)
+send_message_latency = {
+    # See FS_OPCODE_UNIFORM_PULL_CONSTANT_LOAD
+    'info->send_class == GEN_PERF_SEND_HDC_READ_ONLY':
+        Latency('EU_UNIT_DP_CC', 2, 0, 0, 0, xxx(16), xxx(10), xxx(100), 0, 0, 0, 0),
+
+    'info->send_class == GEN_PERF_SEND_RENDER_CACHE_TYPED_ATOMIC':
+        Latency('EU_UNIT_DP_RC', 2, 0, 0, xxx(30), xxx(450), xxx(10), xxx(100), 0, 0, 0, xxx(400)),
+    'info->send_class == GEN_PERF_SEND_RENDER_CACHE_MEMORY_FENCE':
+        Latency('EU_UNIT_DP_RC', 2, 0, 0, xxx(30), 0, xxx(10), xxx(300), 0, 0, 0, 0),
+    'info->send_class == GEN_PERF_SEND_RENDER_CACHE_64BIT':
+        Latency('EU_UNIT_DP_RC', 2, 0, 0, 0, xxx(400), xxx(10), xxx(300), 0, 0, 0, 0),
+    'info->send_class == GEN_PERF_SEND_RENDER_CACHE && devinfo->ver >= 20':
+        Latency('EU_UNIT_DP_RC', 2, 0, 0, 0, xxx(300), xxx(10), xxx(300), 0, 0, 0, 0),
+    'info->send_class == GEN_PERF_SEND_RENDER_CACHE':
+        Latency('EU_UNIT_DP_RC', 2, 0, 0, 0, xxx(450), xxx(10), xxx(300), 0, 0, 0, 0),
+
+    'info->send_class == GEN_PERF_SEND_SAMPLER':
+        Latency('EU_UNIT_SAMPLER', 2, 0, 0, 0, 16, 8, 750, 0, 0, 2, 0),
+
+    'info->send_class == GEN_PERF_SEND_HDC0_MEMORY_FENCE':
+        Latency('EU_UNIT_DP_DC', 2, 0, 0, xxx(30), 0, xxx(10), xxx(100), 0, 0, 0, 0),
+    'info->send_class == GEN_PERF_SEND_HDC0':
+        Latency('EU_UNIT_DP_DC', 2, 0, 0, 0, xxx(20), xxx(10), xxx(100), 0, 0, 0, 0),
+
+    'info->send_class == GEN_PERF_SEND_HDC1_ATOMIC':
+        Latency('EU_UNIT_DP_DC', 2, 0, 0, xxx(30), xxx(400), xxx(10), xxx(100), 0, 0, 0, xxx(400)),
+    'info->send_class == GEN_PERF_SEND_HDC1':
+        Latency('EU_UNIT_DP_DC', 2, 0, 0, 0, xxx(20), xxx(10), xxx(100), 0, 0, 0, 0),
+
+    'info->send_class == GEN_PERF_SEND_PIXEL_INTERPOLATOR':
+        Latency('EU_UNIT_PI', 2, 0, 0, xxx(14), 0, 0, xxx(90), 0, 0, 0, 0),
+
+    'info->send_class == GEN_PERF_SEND_LSC_LOAD_STORE':
+        Latency('EU_UNIT_DP_DC', 2, 0, 0, 0, xxx(20), xxx(10), xxx(100), 0, 0, 0, 0),
+    'info->send_class == GEN_PERF_SEND_LSC_FENCE':
+        Latency('EU_UNIT_DP_DC', 2, 0, 0, xxx(30), 0, xxx(10), xxx(100), 0, 0, 0, 0),
+    'info->send_class == GEN_PERF_SEND_LSC_ATOMIC':
+        Latency('EU_UNIT_DP_DC', 2, 0, 0, xxx(1300), xxx(0), xxx(10), xxx(100), 0, 0, 0, xxx(400)),
+
+    'info->send_class == GEN_PERF_SEND_SPAWNER':
+        Latency('EU_UNIT_SPAWNER', 2, 0, 0, xxx(0), 0, xxx(10), 0, 0, 0, 0, 0),
+
+    'info->send_class == GEN_PERF_SEND_URB_FENCE':
+        Latency('EU_UNIT_DP_DC', 2, 0, 0, xxx(30), 0, xxx(10), xxx(100), 0, 0, 0, 0),
+    'info->send_class == GEN_PERF_SEND_URB':
+        Latency('EU_UNIT_URB', 2, 0, 0, 0, xxx(6), xxx(32), xxx(200), 0, 0, 0, 0),
+}
+
+op('send',   'GEN_FORMAT_SEND', 49, num_srcs=1, latency=send_message_latency)
+op('sendc',  'GEN_FORMAT_SEND', 50, num_srcs=1, latency=send_message_latency)
+op('sendg',  'GEN_FORMAT_SEND', {"xe3p_64bit": 51}, num_srcs=1, latency=send_message_latency)
+op('sendgc', 'GEN_FORMAT_SEND', {"xe3p_64bit": 52}, num_srcs=1, latency=send_message_latency)
+op('sends',  'GEN_FORMAT_SEND', {"pre_xe": 51, "xe": None}, num_srcs=1, latency=send_message_latency)
+op('sendsc', 'GEN_FORMAT_SEND', {"pre_xe": 52, "xe": None}, num_srcs=1, latency=send_message_latency)
 
 branch1('brd',   33)
 branch1('call',  44)
@@ -181,7 +326,7 @@ branch2('goto',     46, Props.HAS_JIP | Props.HAS_UIP)
 branch2('halt',     42, Props.HAS_JIP | Props.HAS_UIP)
 branch2('if',       34, Props.HAS_JIP | Props.HAS_UIP)
 
-op('nop', 'GEN_FORMAT_NOP', {"pre_xe": 126, "xe": 96}, Props.NO_DST, num_srcs=0)
+op('nop', 'GEN_FORMAT_NOP', {"pre_xe": 126, "xe": 96}, Props.NO_DST, num_srcs=0, latency=standard_alu_latency)
 
 OPCODES = tuple(_opcodes)
 OPCODES_BY_ENUM_NAME = {op.enum_name: op for op in OPCODES}
