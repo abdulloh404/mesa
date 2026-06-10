@@ -234,6 +234,22 @@ finish_opt_test()
 }
 
 void
+finish_opt_bitop3_test()
+{
+   finish_program(program.get(), true, true);
+   if (!aco::validate_ir(program.get())) {
+      fail_test("Validation before optimization failed");
+      return;
+   }
+   aco::opt_bitop3(program.get());
+   if (!aco::validate_ir(program.get())) {
+      fail_test("Validation after optimization failed");
+      return;
+   }
+   aco_print_program(program.get(), output);
+}
+
+void
 finish_setup_reduce_temp_test()
 {
    finish_program(program.get(), true, true);

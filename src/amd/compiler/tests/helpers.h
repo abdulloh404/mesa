@@ -68,6 +68,7 @@ bool setup_nir_cs(enum amd_gfx_level gfx_level, mesa_shader_stage stage = MESA_S
 void finish_program(aco::Program* program, bool endpgm = true, bool dominance = false);
 void finish_validator_test();
 void finish_opt_test();
+void finish_opt_bitop3_test();
 void finish_setup_reduce_temp_test();
 void finish_lower_subdword_test();
 void finish_ra_test(aco::ra_test_policy);
