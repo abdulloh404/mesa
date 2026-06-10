@@ -321,11 +321,12 @@ input_elem_dpas_imm(nir_builder *b, const struct matmul_info *mm, unsigned k)
 {
    switch (mm->input_interp) {
    case NIR_CVEC_TYPE_FLOAT16:
-      return read_array_element_imm(b, &mm->input, k);
-
    case NIR_CVEC_TYPE_FLOAT_E4M3:
    case NIR_CVEC_TYPE_FLOAT_E5M2:
-      assert(!"TODO: FP8 handling");
+      /* Vulkan allows keeping full FP16 precision for FP16 inputs interpreted
+       * as lower-precision floats (e.g. FP8).
+       */
+      assert(mm->input.element_base_type == GLSL_TYPE_FLOAT16);
       return read_array_element_imm(b, &mm->input, k);
 
    case NIR_CVEC_TYPE_SINT8_PACKED: {
@@ -423,9 +424,15 @@ build_a_operand(nir_builder *b, const struct matmul_info *mm,
     */
    nir_intrinsic_set_align_mul(load, 64);
    nir_intrinsic_set_align_offset(load, 0);
-   load->num_components = 4;
-   nir_def_init(&load->instr, &load->def, 4, 32);
+   const bool fp8 = mm->matrix_interp == NIR_CVEC_TYPE_FLOAT_E4M3 ||
+                    mm->matrix_interp == NIR_CVEC_TYPE_FLOAT_E5M2;
+   load->num_components = fp8 ? 2 : 4;
+   nir_def_init(&load->instr, &load->def, load->num_components, 32);
    nir_builder_instr_insert(b, &load->instr);
+   if (fp8) {
+      return nir_decode_cvec_tile_fp8_intel(
+         b, &load->def, .matrix_interpretation = mm->matrix_interp);
+   }
    return &load->def;
 }
 

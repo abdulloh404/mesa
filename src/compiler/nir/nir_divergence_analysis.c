@@ -412,6 +412,7 @@ visit_intrinsic(nir_intrinsic_instr *instr, struct divergence_state *state)
    case nir_intrinsic_load_cvec_tile_deref_intel:
    case nir_intrinsic_load_cvec_tile_global_intel:
    case nir_intrinsic_load_cvec_tile_ssbo_intel:
+   case nir_intrinsic_decode_cvec_tile_fp8_intel:
    case nir_intrinsic_load_ttmp_register_amd:
    case nir_intrinsic_load_scalar_arg_amd:
    case nir_intrinsic_load_ro_sink_address_poly:

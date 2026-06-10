@@ -3198,7 +3198,7 @@ for dpas_intrinsic in ["dpas_native_intel", "dpas_subgroup_intel"]:
 # src[] = { pointer, byte_offset, stride_bytes } (deref variant), with
 # the pointer replaced by the address-format specific sources by
 # nir_lower_explicit_io for the other variants.
-# dest_comp is 4 for 256-byte tiles (FP16/INT8).
+# dest_comp is 4 for 256-byte tiles (FP16/INT8) and 2 for 128-byte raw FP8 tiles.
 intrinsic("load_cvec_tile_deref_intel", dest_comp=0, bit_sizes=[32],
           src_comp=[-1, 1, 1],
           indices=[MATRIX_INTERPRETATION, MATRIX_LAYOUT, MATMUL_M, MATMUL_K,
@@ -3215,6 +3215,13 @@ intrinsic("load_cvec_tile_ssbo_intel", dest_comp=0, bit_sizes=[32],
           src_comp=[-1, 1, 1],
           indices=[MATRIX_INTERPRETATION, MATRIX_LAYOUT, MATMUL_M, MATMUL_K,
                    TILE_M, TILE_K, ALIGN_MUL, ALIGN_OFFSET],
+          flags=[CAN_ELIMINATE, CAN_REORDER])
+# Decode a packed 128-byte (u32x2) FP8 positional tile into a 256-byte (u32x4)
+# FP16 positional tile.
+# src[] = { raw_tile }
+intrinsic("decode_cvec_tile_fp8_intel", dest_comp=4, bit_sizes=[32],
+          src_comp=[2],
+          indices=[MATRIX_INTERPRETATION],
           flags=[CAN_ELIMINATE, CAN_REORDER])
 
 intrinsic("convert_cmat_intel", dest_comp=0, src_comp=[-1],
