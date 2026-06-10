@@ -87,6 +87,8 @@ aco_postprocess_shader(const struct aco_compiler_options* options,
          value_numbering(program.get());
       if (!(debug_flags & DEBUG_NO_OPT))
          optimize(program.get());
+      if (program->gfx_level >= GFX13 && !(debug_flags & DEBUG_NO_BITOP3))
+         opt_bitop3(program.get());
 
       /* Optimization may move SGPR uses down, requiring further SSA repair. */
       if (program->should_repair_ssa && repair_ssa(program.get()))

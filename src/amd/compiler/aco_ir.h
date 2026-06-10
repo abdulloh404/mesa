@@ -47,6 +47,7 @@ enum {
    DEBUG_NO_SCHED_ILP = 0x800,
    DEBUG_NO_SCHED_VOPD = 0x1000,
    DEBUG_VALIDATE_OPT = 0x2000,
+   DEBUG_NO_BITOP3 = 0x4000,
 };
 
 enum storage_class : uint8_t {
@@ -2480,6 +2481,7 @@ void insert_exec_mask(Program* program);
 void disable_wqm(Program* program);
 void value_numbering(Program* program);
 void optimize(Program* program);
+void opt_bitop3(Program* program);
 void optimize_postRA(Program* program);
 void lower_branches(Program* program);
 void setup_reduce_temp(Program* program);
