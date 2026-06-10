@@ -565,6 +565,7 @@ convert_to_DPP(amd_gfx_level gfx_level, aco_ptr<Instruction>& instr, bool dpp8)
    instr->valu().opsel = tmp->valu().opsel;
    instr->valu().opsel_lo = tmp->valu().opsel_lo;
    instr->valu().opsel_hi = tmp->valu().opsel_hi;
+   instr->valu().bitop3 = tmp->valu().bitop3;
 
    if ((instr->isVOPC() || instr->definitions.size() > 1) && gfx_level < GFX11)
       instr->definitions.back().setPrecolored(vcc);

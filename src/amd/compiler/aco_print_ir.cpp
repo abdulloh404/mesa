@@ -714,6 +714,8 @@ print_instr_format_specific(enum amd_gfx_level gfx_level, const Instruction* ins
          fprintf(output, " clamp");
       if (valu.opsel & (1 << 3))
          fprintf(output, " opsel_hi");
+      if (instr->opcode == aco_opcode::v_bitop3_b32)
+         fprintf(output, " bitop3:0x%x", (unsigned)valu.bitop3);
    }
 
    bool bound_ctrl = false, fetch_inactive = false;

@@ -1594,6 +1594,7 @@ struct VALU_instruction : public Instruction {
       bitfield_array8<uint32_t, 12, 3> opsel_lo; /* VOP3P */
       bitfield_array8<uint32_t, 15, 3> opsel_hi; /* VOP3P */
       bitfield_bool<uint32_t, 18> clamp;         /* VOP3, VOP3P, SDWA, VINTERP_inreg */
+      bitfield_uint8<uint32_t, 19, 8> bitop3;    /* VOP3 v_bitop3_b32 truth table (gfx13+) */
    };
 
    void swapOperands(unsigned idx0, unsigned idx1);

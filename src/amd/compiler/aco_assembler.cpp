@@ -1108,8 +1108,17 @@ emit_vop3_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
       encoding |= (vop3.clamp ? 1 : 0) << 15;
    }
    encoding |= vop3.opsel << 11;
-   for (unsigned i = 0; i < 3; i++)
-      encoding |= vop3.abs[i] << (8 + i);
+   /* v_bitop3_b32 reuses the abs/omod/neg encoding bits for its 8-bit truth
+    * table: bitop3[5:3] -> abs[0..2], bitop3[7:6] -> omod, bitop3[2:0] -> neg.
+    * It never carries abs/omod/neg modifiers, so emit one or the other (not
+    * both) to keep the truth table from being polluted.
+    */
+   if (instr->opcode == aco_opcode::v_bitop3_b32) {
+      encoding |= ((vop3.bitop3 >> 3) & 0x7) << 8;
+   } else {
+      for (unsigned i = 0; i < 3; i++)
+         encoding |= vop3.abs[i] << (8 + i);
+   }
    /* On GFX9 and older, v_cmpx implicitly writes exec besides writing an SGPR pair.
     * On GFX10 and newer, v_cmpx always writes just exec.
     */
@@ -1134,9 +1143,14 @@ emit_vop3_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
       Operand op = i < num_ops ? instr->operands[i] : Operand::zero();
       encoding |= reg(ctx, op) << (i * 9);
    }
-   encoding |= vop3.omod << 27;
-   for (unsigned i = 0; i < 3; i++)
-      encoding |= vop3.neg[i] << (29 + i);
+   if (instr->opcode == aco_opcode::v_bitop3_b32) {
+      encoding |= ((uint32_t)(vop3.bitop3 >> 6) & 0x3) << 27;
+      encoding |= ((uint32_t)vop3.bitop3 & 0x7) << 29;
+   } else {
+      encoding |= vop3.omod << 27;
+      for (unsigned i = 0; i < 3; i++)
+         encoding |= vop3.neg[i] << (29 + i);
+   }
    out.push_back(encoding);
 }
 
