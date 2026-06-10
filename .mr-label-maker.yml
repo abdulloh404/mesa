@@ -85,6 +85,7 @@ issues:
         'vmwgfx': 'vmwgfx'
         'zink': 'zink'
         'mediafoundation': 'mediafoundation'
+        'yacc': 'yacc'
 
     titles: &titles
         'android': 'android'
@@ -308,6 +309,8 @@ merge_requests:
         '^subprojects/packagefiles/.*-rs/': ['Rust']
         '^subprojects/.*-rs\.wrap$': ['Rust']
         '^VERSION$': ['mesa-release']
+        '\.y$': ['yacc']
+        '\.yy$': ['yacc']
 
         'Android': ['android']
         'EGL': ['EGL']
