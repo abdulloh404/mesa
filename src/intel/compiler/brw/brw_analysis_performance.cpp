@@ -7,42 +7,11 @@
 #include "brw_eu.h"
 #include "brw_shader.h"
 #include "brw_cfg.h"
+#include "brw_private.h"
+#include "compiler/gen/gen_performance.h"
 #include <algorithm>
 
 namespace {
-   /**
-    * Enumeration representing the various asynchronous units that can run
-    * computations in parallel on behalf of a shader thread.
-    */
-   enum intel_eu_unit {
-      /** EU front-end. */
-      EU_UNIT_FE,
-      /** EU FPU0 (Note that co-issue to FPU1 is currently not modeled here). */
-      EU_UNIT_FPU,
-      /** Extended Math unit (AKA FPU1 on Gfx8-11, part of the EU on Gfx6+). */
-      EU_UNIT_EM,
-      /** Sampler shared function. */
-      EU_UNIT_SAMPLER,
-      /** Pixel Interpolator shared function. */
-      EU_UNIT_PI,
-      /** Unified Return Buffer shared function. */
-      EU_UNIT_URB,
-      /** Data Port Data Cache shared function. */
-      EU_UNIT_DP_DC,
-      /** Data Port Render Cache shared function. */
-      EU_UNIT_DP_RC,
-      /** Data Port Constant Cache shared function. */
-      EU_UNIT_DP_CC,
-      /** Message Gateway shared function. */
-      EU_UNIT_GATEWAY,
-      /** Thread Spawner shared function. */
-      EU_UNIT_SPAWNER,
-      /** Number of asynchronous units currently tracked. */
-      EU_NUM_UNITS,
-      /** Dummy unit for instructions that don't consume runtime from the above. */
-      EU_UNIT_NULL = EU_NUM_UNITS
-   };
-
    /**
     * Enumeration representing a computation result another computation can
     * potentially depend on.
@@ -109,6 +78,10 @@ namespace {
       float weight;
    };
 
+   struct instruction_info;
+   static enum gen_perf_send_class
+   brw_send_class_for_latency(const instruction_info &info);
+
    /**
     * Information derived from an IR instruction used to compute performance
     * estimates.  Allows the timing calculation to work on both FS and VEC4
@@ -117,39 +90,43 @@ namespace {
    struct instruction_info {
       instruction_info(const struct brw_isa_info *isa, const brw_inst *inst) :
          isa(isa), devinfo(isa->devinfo), op(inst->opcode),
-         td(inst->dst.type), sd(DIV_ROUND_UP(inst->size_written, REG_SIZE)),
-         tx(get_exec_type(inst)), sx(0), ss(0),
-         sc(has_bank_conflict(isa, inst) ? sd : 0),
-         sfid(0), fused_send_disable(false), efficient_64bit(false)
+         td(inst->dst.type), tx(get_exec_type(inst)), perf{},
+         desc(0), sfid(0), efficient_64bit(false)
       {
+         perf.devinfo = devinfo;
+         perf.opcode = GEN_OP_ILLEGAL;
+         perf.sd = DIV_ROUND_UP(inst->size_written, REG_SIZE);
+         perf.sc = has_bank_conflict(isa, inst) ? perf.sd : 0;
+         if (inst->is_math())
+            perf.math_func = brw_math_function_to_gen(inst->opcode);
+
          const brw_send_inst *send = inst->as_send();
          if (send) {
             efficient_64bit = send->efficient_64bit;
             desc = efficient_64bit ? send->combined_desc : send->desc;
-
             sfid = send->sfid;
             /* We typically want the maximum source size, except for split send
              * messages which require the total size.
              */
             if (inst->opcode == SHADER_OPCODE_SEND) {
-               ss = DIV_ROUND_UP(inst->size_read(devinfo, 2), REG_SIZE) +
-                    DIV_ROUND_UP(inst->size_read(devinfo, 3), REG_SIZE);
+               perf.ss = DIV_ROUND_UP(inst->size_read(devinfo, 2), REG_SIZE) +
+                         DIV_ROUND_UP(inst->size_read(devinfo, 3), REG_SIZE);
             } else if (inst->opcode == SHADER_OPCODE_SEND_GATHER) {
-               ss = send->mlen;
+               perf.ss = send->mlen;
                /* If haven't lowered yet, count the sources. */
-               if (!ss) {
+               if (!perf.ss) {
                   for (int i = 3; i < inst->sources; i++)
-                     ss += DIV_ROUND_UP(inst->size_read(devinfo, i), REG_SIZE);
+                     perf.ss += DIV_ROUND_UP(inst->size_read(devinfo, i), REG_SIZE);
                }
             }
-            fused_send_disable = send->fused_eu_disable;
+            perf.fused_send_disable = send->fused_eu_disable;
          } else {
             for (unsigned i = 0; i < inst->sources; i++)
-               ss = MAX2(ss, DIV_ROUND_UP(inst->size_read(devinfo, i), REG_SIZE));
+               perf.ss = MAX2(perf.ss, DIV_ROUND_UP(inst->size_read(devinfo, i), REG_SIZE));
          }
 
          /* Convert the execution size to GRF units. */
-         sx = DIV_ROUND_UP(inst->exec_size * brw_type_size_bytes(tx), REG_SIZE);
+         perf.sx = DIV_ROUND_UP(inst->exec_size * brw_type_size_bytes(tx), REG_SIZE);
 
          /* 32x32 integer multiplication has half the usual ALU throughput.
           * Treat it as double-precision.
@@ -163,7 +140,9 @@ namespace {
          }
 
          const brw_dpas_inst *dpas = inst->as_dpas();
-         rcount = dpas ? dpas->rcount : 0;
+         perf.dpas_rcount = dpas ? dpas->rcount : 0;
+         perf.exec_type_size_bytes = brw_type_size_bytes(tx);
+         perf.send_class = brw_send_class_for_latency(*this);
       }
 
       /** ISA encoding information */
@@ -174,107 +153,138 @@ namespace {
       opcode op;
       /** Destination type. */
       brw_reg_type td;
-      /** Destination size in GRF units. */
-      unsigned sd;
       /** Execution type. */
       brw_reg_type tx;
-      /** Execution size in GRF units. */
-      unsigned sx;
-      /** Source size. */
-      unsigned ss;
-      /** Bank conflict penalty size in GRF units (equal to sd if non-zero). */
-      unsigned sc;
-      /** Send message descriptor (64bit in efficient_64bit mode, 32bit otherwise). */
+      /** Gen-level performance information. */
+      struct gen_perf_info perf;
+      /** Send message descriptor (64-bit for efficient_64bit sends). */
       uint64_t desc;
       /** Send message shared function ID. */
       uint8_t sfid;
-      /** Repeat count for DPAS instructions. */
-      uint8_t rcount;
-      /** Whether SEND message fusion is disabled (Gfx12.x only) */
-      bool fused_send_disable:1;
-      /** Efficient 64bit message (Gfx35+ only) */
-      bool efficient_64bit:1;
+      /** Efficient 64-bit SENDG message (Gfx35+ only). */
+      bool efficient_64bit;
    };
 
-   /**
-    * Timing information of an instruction used to estimate the performance of
-    * the program.
-    */
-   struct perf_desc {
-      perf_desc(enum intel_eu_unit u, int df, int db,
-                int ls, int ld, int la, int lf) :
-         u(u), df(df), db(db), ls(ls), ld(ld), la(la), lf(lf) {}
 
-      /**
-       * Back-end unit its runtime shall be accounted to, in addition to the
-       * EU front-end which is always assumed to be involved.
-       */
-      enum intel_eu_unit u;
-      /**
-       * Overhead cycles from the time that the EU front-end starts executing
-       * the instruction until it's ready to execute the next instruction.
-       */
-      int df;
-      /**
-       * Overhead cycles from the time that the back-end starts executing the
-       * instruction until it's ready to execute the next instruction.
-       */
-      int db;
-      /**
-       * Latency cycles from the time that the back-end starts executing the
-       * instruction until its sources have been read from the register file.
-       */
-      int ls;
-      /**
-       * Latency cycles from the time that the back-end starts executing the
-       * instruction until its regular destination has been written to the
-       * register file.
-       */
-      int ld;
-      /**
-       * Latency cycles from the time that the back-end starts executing the
-       * instruction until its accumulator destination has been written to the
-       * ARF file.
-       *
-       * Note that this is an approximation of the real behavior of
-       * accumulating instructions in the hardware: Instead of modeling a pair
-       * of back-to-back accumulating instructions as a first computation with
-       * latency equal to ld followed by another computation with a
-       * mid-pipeline stall (e.g. after the "M" part of a MAC instruction), we
-       * model the stall as if it occurred at the top of the pipeline, with
-       * the latency of the accumulator computation offset accordingly.
-       */
-      int la;
-      /**
-       * Latency cycles from the time that the back-end starts executing the
-       * instruction until its flag destination has been written to the ARF
-       * file.
-       */
-      int lf;
-   };
-
-   /**
-    * Compute the timing information of an instruction based on any relevant
-    * information from the IR and a number of parameters specifying a linear
-    * approximation: Parameter X_Y specifies the derivative of timing X
-    * relative to info field Y, while X_1 specifies the independent term of
-    * the approximation of timing X.
-    */
-   perf_desc
-   calculate_desc(const instruction_info &info, enum intel_eu_unit u,
-                  int df_1, int df_sd, int df_sc,
-                  int db_1, int db_sx,
-                  int ls_1, int ld_1, int la_1, int lf_1,
-                  int l_ss, int l_sd)
+   static enum gen_perf_send_class
+   brw_send_class_for_latency(const instruction_info &info)
    {
-      /* We fused SEND are disabled double those parameters */
-      ls_1 *= info.fused_send_disable ? 2 : 1;
-      l_ss *= info.fused_send_disable ? 2 : 1;
-      return perf_desc(u, df_1 + df_sd * int(info.sd) + df_sc * int(info.sc),
-                          db_1 + db_sx * int(info.sx),
-                          ls_1 + l_ss * int(info.ss),
-                          ld_1 + l_ss * int(info.ss) + l_sd * int(info.sd),
-                          la_1, lf_1);
+      const struct intel_device_info *devinfo = info.devinfo;
+
+      switch (info.op) {
+      case FS_OPCODE_UNIFORM_PULL_CONSTANT_LOAD:
+         return GEN_PERF_SEND_HDC_READ_ONLY;
+      case FS_OPCODE_INTERPOLATE_AT_SAMPLE:
+      case FS_OPCODE_INTERPOLATE_AT_SHARED_OFFSET:
+      case FS_OPCODE_INTERPOLATE_AT_PER_SLOT_OFFSET:
+         return GEN_PERF_SEND_PIXEL_INTERPOLATOR;
+      default:
+         break;
+      }
+
+      switch (info.sfid) {
+      case GEN_SFID_HDC_READ_ONLY:
+         return GEN_PERF_SEND_HDC_READ_ONLY;
+
+      case GEN_SFID_RENDER_CACHE:
+         if (info.efficient_64bit)
+            return GEN_PERF_SEND_RENDER_CACHE_64BIT;
+         switch (brw_dp_desc_msg_type(devinfo, info.desc)) {
+         case GFX7_DATAPORT_RC_TYPED_ATOMIC_OP:
+            return GEN_PERF_SEND_RENDER_CACHE_TYPED_ATOMIC;
+         case GFX7_DATAPORT_RC_MEMORY_FENCE:
+            return GEN_PERF_SEND_RENDER_CACHE_MEMORY_FENCE;
+         default:
+            return GEN_PERF_SEND_RENDER_CACHE;
+         }
+
+      case GEN_SFID_SAMPLER:
+         return GEN_PERF_SEND_SAMPLER;
+
+      case GEN_SFID_HDC0:
+         return brw_dp_desc_msg_type(devinfo, info.desc) ==
+                GEN_DATAPORT_DC_MEMORY_FENCE ? GEN_PERF_SEND_HDC0_MEMORY_FENCE :
+                                               GEN_PERF_SEND_HDC0;
+
+      case GEN_SFID_HDC1:
+         switch (brw_dp_desc_msg_type(devinfo, info.desc)) {
+         case GEN_DATAPORT_DC_PORT1_UNTYPED_ATOMIC_OP:
+         case GEN_DATAPORT_DC_PORT1_UNTYPED_ATOMIC_OP_SIMD4X2:
+         case GEN_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP_SIMD4X2:
+         case GEN_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP:
+            return GEN_PERF_SEND_HDC1_ATOMIC;
+         default:
+            return GEN_PERF_SEND_HDC1;
+         }
+
+      case GEN_SFID_PIXEL_INTERPOLATOR:
+         return GEN_PERF_SEND_PIXEL_INTERPOLATOR;
+
+      case GEN_SFID_UGM:
+      case GEN_SFID_TGM:
+      case GEN_SFID_SLM:
+         switch (info.efficient_64bit ?
+                 gen_64bit_msg_desc_get_opcode(info.desc) :
+                 lsc_msg_desc_opcode(devinfo, info.desc)) {
+         case LSC_OP_LOAD:
+         case LSC_OP_STORE:
+         case LSC_OP_LOAD_CMASK:
+         case LSC_OP_STORE_CMASK:
+         case LSC_OP_LOAD_CMASK_MSRT:
+         case LSC_OP_STORE_CMASK_MSRT:
+            return GEN_PERF_SEND_LSC_LOAD_STORE;
+         case LSC_OP_FENCE:
+            return GEN_PERF_SEND_LSC_FENCE;
+         case LSC_OP_ATOMIC_INC:
+         case LSC_OP_ATOMIC_DEC:
+         case LSC_OP_ATOMIC_LOAD:
+         case LSC_OP_ATOMIC_STORE:
+         case LSC_OP_ATOMIC_ADD:
+         case LSC_OP_ATOMIC_SUB:
+         case LSC_OP_ATOMIC_MIN:
+         case LSC_OP_ATOMIC_MAX:
+         case LSC_OP_ATOMIC_UMIN:
+         case LSC_OP_ATOMIC_UMAX:
+         case LSC_OP_ATOMIC_CMPXCHG:
+         case LSC_OP_ATOMIC_FADD:
+         case LSC_OP_ATOMIC_FSUB:
+         case LSC_OP_ATOMIC_FMIN:
+         case LSC_OP_ATOMIC_FMAX:
+         case LSC_OP_ATOMIC_FCMPXCHG:
+         case LSC_OP_ATOMIC_AND:
+         case LSC_OP_ATOMIC_OR:
+         case LSC_OP_ATOMIC_XOR:
+            return GEN_PERF_SEND_LSC_ATOMIC;
+         default:
+            return GEN_PERF_SEND_UNKNOWN;
+         }
+
+      case GEN_SFID_MESSAGE_GATEWAY:
+      case GEN_SFID_BINDLESS_THREAD_DISPATCH: /* or THREAD_SPAWNER */
+      case GEN_SFID_RAY_TRACE_ACCELERATOR:
+         return GEN_PERF_SEND_SPAWNER;
+
+      case GEN_SFID_URB:
+         return (info.efficient_64bit ?
+                 gen_64bit_msg_desc_get_opcode(info.desc) :
+                 brw_urb_desc_msg_type(devinfo, info.desc)) ==
+                GEN_GFX125_URB_OPCODE_FENCE ? GEN_PERF_SEND_URB_FENCE :
+                                              GEN_PERF_SEND_URB;
+
+      default:
+         return GEN_PERF_SEND_UNKNOWN;
+      }
+   }
+
+   static struct gen_perf_desc
+   brw_gen_opcode_perf_desc(const instruction_info &info, gen_opcode opcode)
+   {
+      struct gen_perf_info perf = info.perf;
+      perf.opcode = opcode;
+      struct gen_perf_desc desc;
+      ASSERTED const struct gen_perf_desc *ret = gen_opcode_perf_desc(&perf, &desc);
+      assert(ret);
+      return desc;
    }
 
    /**
@@ -285,8 +295,7 @@ namespace {
     * Most timing parameters are obtained from the multivariate linear
     * regression of a sample of empirical timings measured using the tm0
     * register (as can be done today by using the shader_time debugging
-    * option).  The Gfx4-5 math timings are obtained from BSpec Volume 5c.3
-    * "Shared Functions - Extended Math", Section 3.2 "Performance".
+    * option).
     * Parameters marked XXX shall be considered low-quality, they're possibly
     * high variance or completely guessed in cases where experimental data was
     * unavailable.
@@ -296,138 +305,20 @@ namespace {
    {
       const struct intel_device_info *devinfo = info.devinfo;
 
+      if (info.op < NUM_BRW_OPCODES && info.op != BRW_OPCODE_DO)
+         return brw_gen_opcode_perf_desc(
+            info, brw_opcode_to_gen(info.op));
+
       switch (info.op) {
-      case BRW_OPCODE_SYNC:
-      case BRW_OPCODE_SEL:
-      case BRW_OPCODE_NOT:
-      case BRW_OPCODE_AND:
-      case BRW_OPCODE_OR:
-      case BRW_OPCODE_XOR:
-      case BRW_OPCODE_SHR:
-      case BRW_OPCODE_SHL:
-      case BRW_OPCODE_ASR:
-      case BRW_OPCODE_CMPN:
-      case BRW_OPCODE_BFREV:
-      case BRW_OPCODE_BFI1:
-      case BRW_OPCODE_AVG:
-      case BRW_OPCODE_FRC:
-      case BRW_OPCODE_RNDU:
-      case BRW_OPCODE_RNDD:
-      case BRW_OPCODE_RNDE:
-      case BRW_OPCODE_RNDZ:
-      case BRW_OPCODE_MAC:
-      case BRW_OPCODE_MACH:
-      case BRW_OPCODE_LZD:
-      case BRW_OPCODE_FBH:
-      case BRW_OPCODE_FBL:
-      case BRW_OPCODE_CBIT:
-      case BRW_OPCODE_ADDC:
-      case BRW_OPCODE_ROR:
-      case BRW_OPCODE_ROL:
-      case BRW_OPCODE_SUBB:
-      case BRW_OPCODE_LINE:
-      case BRW_OPCODE_NOP:
       case SHADER_OPCODE_CLUSTER_BROADCAST:
       case SHADER_OPCODE_SCRATCH_HEADER:
+      case SHADER_OPCODE_MOV_RELOC_IMM:
       case FS_OPCODE_DDX_COARSE:
       case FS_OPCODE_DDX_FINE:
       case FS_OPCODE_DDY_COARSE:
       case FS_OPCODE_PIXEL_X:
       case FS_OPCODE_PIXEL_Y:
-         if (devinfo->ver >= 11) {
-            return calculate_desc(info, EU_UNIT_FPU, 0, 2, 0, 0, 2,
-                                  0, 10, 6 /* XXX */, 14, 0, 0);
-         } else {
-            if (brw_type_size_bytes(info.tx) > 4)
-               return calculate_desc(info, EU_UNIT_FPU, 0, 4, 0, 0, 4,
-                                     0, 12, 8 /* XXX */, 16 /* XXX */, 0, 0);
-            else
-               return calculate_desc(info, EU_UNIT_FPU, 0, 2, 0, 0, 2,
-                                     0, 8, 4, 12, 0, 0);
-         }
-
-      case BRW_OPCODE_MOV:
-      case BRW_OPCODE_CMP:
-      case BRW_OPCODE_ADD:
-      case BRW_OPCODE_ADD3:
-      case BRW_OPCODE_MUL:
-      case BRW_OPCODE_MULLH:
-      case SHADER_OPCODE_MOV_RELOC_IMM:
-         if (devinfo->ver >= 11) {
-            return calculate_desc(info, EU_UNIT_FPU, 0, 2, 0, 0, 2,
-                                  0, 10, 6, 14, 0, 0);
-         } else {
-            if (brw_type_size_bytes(info.tx) > 4)
-               return calculate_desc(info, EU_UNIT_FPU, 0, 4, 0, 0, 4,
-                                     0, 12, 8 /* XXX */, 16 /* XXX */, 0, 0);
-            else
-               return calculate_desc(info, EU_UNIT_FPU, 0, 2, 0, 0, 2,
-                                     0, 8, 4, 12, 0, 0);
-         }
-
-      case BRW_OPCODE_BFE:
-      case BRW_OPCODE_BFI2:
-      case BRW_OPCODE_CSEL:
-      case BRW_OPCODE_BFN:
-         if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 0, 2, 1, 0, 2,
-                                  0, 10, 6 /* XXX */, 14 /* XXX */, 0, 0);
-         else
-            return calculate_desc(info, EU_UNIT_FPU, 0, 2, 1, 0, 2,
-                                  0, 8, 4 /* XXX */, 12 /* XXX */, 0, 0);
-
-      case BRW_OPCODE_MAD:
-         if (devinfo->ver >= 11) {
-            return calculate_desc(info, EU_UNIT_FPU, 0, 2, 1, 0, 2,
-                                  0, 10, 6 /* XXX */, 14 /* XXX */, 0, 0);
-         } else {
-            if (brw_type_size_bytes(info.tx) > 4)
-               return calculate_desc(info, EU_UNIT_FPU, 0, 4, 1, 0, 4,
-                                     0, 12, 8 /* XXX */, 16 /* XXX */, 0, 0);
-            else
-               return calculate_desc(info, EU_UNIT_FPU, 0, 2, 1, 0, 2,
-                                     0, 8, 4 /* XXX */, 12 /* XXX */, 0, 0);
-         }
-
-      case BRW_OPCODE_DP4:
-      case BRW_OPCODE_DPH:
-      case BRW_OPCODE_DP3:
-      case BRW_OPCODE_DP2:
-         return calculate_desc(info, EU_UNIT_FPU, 0, 2, 0, 0, 2,
-                               0, 12, 8 /* XXX */, 16 /* XXX */, 0, 0);
-
-      case BRW_OPCODE_DP4A:
-         if (devinfo->ver >= 12)
-            return calculate_desc(info, EU_UNIT_FPU, 0, 2, 1, 0, 2,
-                                  0, 10, 6 /* XXX */, 14 /* XXX */, 0, 0);
-         else
-            abort();
-
-      case BRW_OPCODE_DPAS: {
-         unsigned ld;
-
-         switch (info.rcount) {
-         case 1:
-            ld = 21;
-            break;
-         case 2:
-            ld = 22;
-            break;
-         case 8:
-         default:
-            ld = 32;
-            break;
-         }
-
-         /* DPAS cannot write the accumulator or the flags, so pass UINT_MAX
-          * for la and lf.
-          */
-         if (devinfo->verx10 >= 125)
-            return calculate_desc(info, EU_UNIT_FPU, 0, 2, 1, 0, 2,
-                                  0, ld, UINT_MAX, UINT_MAX, 0, 0);
-         else
-            abort();
-      }
+         return brw_gen_opcode_perf_desc(info, GEN_OP_MOV);
 
       case SHADER_OPCODE_RCP:
       case SHADER_OPCODE_RSQ:
@@ -437,325 +328,149 @@ namespace {
       case SHADER_OPCODE_SIN:
       case SHADER_OPCODE_COS:
       case SHADER_OPCODE_TANH:
-         return calculate_desc(info, EU_UNIT_EM, -2, 4, 0, 0, 4,
-                               0, 16, 0, 0, 0, 0);
-
       case SHADER_OPCODE_POW:
-         return calculate_desc(info, EU_UNIT_EM, -2, 4, 0, 0, 8,
-                               0, 24, 0, 0, 0, 0);
-
       case SHADER_OPCODE_INT_QUOTIENT:
       case SHADER_OPCODE_INT_REMAINDER:
-         return calculate_desc(info, EU_UNIT_EM, 2, 0, 0, 26, 0,
-                               0, 28 /* XXX */, 0, 0, 0, 0);
+         return brw_gen_opcode_perf_desc(info, GEN_OP_MATH);
 
       case BRW_OPCODE_DO:
-         return calculate_desc(info, EU_UNIT_NULL, 0, 0, 0, 0, 0,
-                               0, 0, 0, 0, 0, 0);
-
-      case BRW_OPCODE_IF:
-      case BRW_OPCODE_ELSE:
-      case BRW_OPCODE_ENDIF:
-      case BRW_OPCODE_WHILE:
-      case BRW_OPCODE_BREAK:
-      case BRW_OPCODE_CONTINUE:
-      case BRW_OPCODE_HALT:
-         return calculate_desc(info, EU_UNIT_NULL, 8, 0, 0, 0, 0,
-                               0, 0, 0, 0, 0, 0);
-
-      case BRW_OPCODE_PLN:
-         return calculate_desc(info, EU_UNIT_FPU, 0, 4, 0, 0, 4,
-                               0, 12, 8 /* XXX */, 16 /* XXX */, 0, 0);
-
-      case BRW_OPCODE_LRP:
-         return calculate_desc(info, EU_UNIT_FPU, 0, 4, 1, 0, 4,
-                               0, 12, 8 /* XXX */, 16 /* XXX */, 0, 0);
+         return gen_perf_calculate_desc(&info.perf, EU_UNIT_NULL, 0, 0, 0, 0, 0,
+                                        0, 0, 0, 0, 0, 0);
 
       case FS_OPCODE_PACK_HALF_2x16_SPLIT:
          if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 20, 6, 0, 0, 6,
-                                  0, 10 /* XXX */, 6 /* XXX */,
-                                  14 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 20, 6, 0, 0, 6,
+                                           0, 10 /* XXX */, 6 /* XXX */,
+                                           14 /* XXX */, 0, 0);
          else
-            return calculate_desc(info, EU_UNIT_FPU, 16, 6, 0, 0, 6,
-                                  0, 8 /* XXX */, 4 /* XXX */,
-                                  12 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 16, 6, 0, 0, 6,
+                                           0, 8 /* XXX */, 4 /* XXX */,
+                                           12 /* XXX */, 0, 0);
 
       case SHADER_OPCODE_READ_ARCH_REG:
          if (devinfo->ver >= 12) {
-            return calculate_desc(info, EU_UNIT_FPU, 20, 6, 0, 0, 6,
-                                  0, 10, 6 /* XXX */, 14, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 20, 6, 0, 0, 6,
+                                           0, 10, 6 /* XXX */, 14, 0, 0);
          } else {
-            return calculate_desc(info, EU_UNIT_FPU, 0, 2, 0, 0, 2,
-                                  0, 8, 4, 12, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 0, 2, 0, 0, 2,
+                                           0, 8, 4, 12, 0, 0);
          }
 
       case SHADER_OPCODE_MOV_INDIRECT:
          if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 34, 0, 0, 34, 0,
-                                  0, 10 /* XXX */, 6 /* XXX */,
-                                  14 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 34, 0, 0, 34, 0,
+                                           0, 10 /* XXX */, 6 /* XXX */,
+                                           14 /* XXX */, 0, 0);
          else
-            return calculate_desc(info, EU_UNIT_FPU, 34, 0, 0, 34, 0,
-                                  0, 8 /* XXX */, 4 /* XXX */,
-                                  12 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 34, 0, 0, 34, 0,
+                                           0, 8 /* XXX */, 4 /* XXX */,
+                                           12 /* XXX */, 0, 0);
 
       case SHADER_OPCODE_BROADCAST:
          if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 20 /* XXX */, 0, 0, 4, 0,
-                                  0, 10, 6 /* XXX */, 14 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 20 /* XXX */, 0, 0, 4, 0,
+                                           0, 10, 6 /* XXX */, 14 /* XXX */, 0, 0);
          else
-            return calculate_desc(info, EU_UNIT_FPU, 18, 0, 0, 4, 0,
-                                  0, 8, 4 /* XXX */, 12 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 18, 0, 0, 4, 0,
+                                           0, 8, 4 /* XXX */, 12 /* XXX */, 0, 0);
 
       case SHADER_OPCODE_FIND_LIVE_CHANNEL:
       case SHADER_OPCODE_FIND_LAST_LIVE_CHANNEL:
       case SHADER_OPCODE_LOAD_LIVE_CHANNELS:
          if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 2, 0, 0, 2, 0,
-                                  0, 10, 6 /* XXX */, 14 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 2, 0, 0, 2, 0,
+                                           0, 10, 6 /* XXX */, 14 /* XXX */, 0, 0);
          else
-            return calculate_desc(info, EU_UNIT_FPU, 2, 0, 0, 2, 0,
-                                  0, 8, 4 /* XXX */, 12 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 2, 0, 0, 2, 0,
+                                           0, 8, 4 /* XXX */, 12 /* XXX */, 0, 0);
 
       case SHADER_OPCODE_RND_MODE:
       case SHADER_OPCODE_FLOAT_CONTROL_MODE:
          if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 24 /* XXX */, 0, 0,
-                                  4 /* XXX */, 0,
-                                  0, 0, 0, 0, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 24 /* XXX */, 0, 0,
+                                           4 /* XXX */, 0,
+                                           0, 0, 0, 0, 0, 0);
          else
-            return calculate_desc(info, EU_UNIT_FPU, 20 /* XXX */, 0, 0,
-                                  4 /* XXX */, 0,
-                                  0, 0, 0, 0, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 20 /* XXX */, 0, 0,
+                                           4 /* XXX */, 0,
+                                           0, 0, 0, 0, 0, 0);
 
       case SHADER_OPCODE_SHUFFLE:
          if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 44 /* XXX */, 0, 0,
-                                  44 /* XXX */, 0,
-                                  0, 10 /* XXX */, 6 /* XXX */,
-                                  14 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 44 /* XXX */, 0, 0,
+                                           44 /* XXX */, 0,
+                                           0, 10 /* XXX */, 6 /* XXX */,
+                                           14 /* XXX */, 0, 0);
          else
-            return calculate_desc(info, EU_UNIT_FPU, 42 /* XXX */, 0, 0,
-                                  42 /* XXX */, 0,
-                                  0, 8 /* XXX */, 4 /* XXX */,
-                                  12 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 42 /* XXX */, 0, 0,
+                                           42 /* XXX */, 0,
+                                           0, 8 /* XXX */, 4 /* XXX */,
+                                           12 /* XXX */, 0, 0);
 
       case SHADER_OPCODE_SEL_EXEC:
          if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 10 /* XXX */, 4 /* XXX */, 0,
-                                  0, 4 /* XXX */,
-                                  0, 10 /* XXX */, 6 /* XXX */,
-                                  14 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 10 /* XXX */, 4 /* XXX */, 0,
+                                           0, 4 /* XXX */,
+                                           0, 10 /* XXX */, 6 /* XXX */,
+                                           14 /* XXX */, 0, 0);
          else
-            return calculate_desc(info, EU_UNIT_FPU, 8 /* XXX */, 4 /* XXX */, 0,
-                                  0, 4 /* XXX */,
-                                  0, 8 /* XXX */, 4 /* XXX */,
-                                  12 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 8 /* XXX */, 4 /* XXX */, 0,
+                                           0, 4 /* XXX */,
+                                           0, 8 /* XXX */, 4 /* XXX */,
+                                           12 /* XXX */, 0, 0);
 
       case SHADER_OPCODE_QUAD_SWIZZLE:
          if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 0 /* XXX */, 8 /* XXX */, 0,
-                                  0, 8 /* XXX */,
-                                  0, 10 /* XXX */, 6 /* XXX */,
-                                  14 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 0 /* XXX */, 8 /* XXX */, 0,
+                                           0, 8 /* XXX */,
+                                           0, 10 /* XXX */, 6 /* XXX */,
+                                           14 /* XXX */, 0, 0);
          else
-            return calculate_desc(info, EU_UNIT_FPU, 0 /* XXX */, 8 /* XXX */, 0,
-                                  0, 8 /* XXX */,
-                                  0, 8 /* XXX */, 4 /* XXX */,
-                                  12 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 0 /* XXX */, 8 /* XXX */, 0,
+                                           0, 8 /* XXX */,
+                                           0, 8 /* XXX */, 4 /* XXX */,
+                                           12 /* XXX */, 0, 0);
 
       case FS_OPCODE_DDY_FINE:
          if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 0, 14, 0, 0, 4,
-                                  0, 10, 6 /* XXX */, 14 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 0, 14, 0, 0, 4,
+                                           0, 10, 6 /* XXX */, 14 /* XXX */, 0, 0);
          else
-            return calculate_desc(info, EU_UNIT_FPU, 0, 2, 0, 0, 2,
-                                  0, 8, 4 /* XXX */, 12 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 0, 2, 0, 0, 2,
+                                           0, 8, 4 /* XXX */, 12 /* XXX */, 0, 0);
 
       case FS_OPCODE_LOAD_LIVE_CHANNELS:
          if (devinfo->ver >= 11)
-            return calculate_desc(info, EU_UNIT_FPU, 2 /* XXX */, 0, 0,
-                                  2 /* XXX */, 0,
-                                  0, 0, 0, 10 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 2 /* XXX */, 0, 0,
+                                           2 /* XXX */, 0,
+                                           0, 0, 0, 10 /* XXX */, 0, 0);
          else
-            return calculate_desc(info, EU_UNIT_FPU, 0, 2 /* XXX */, 0,
-                                  0, 2 /* XXX */,
-                                  0, 0, 0, 8 /* XXX */, 0, 0);
+            return gen_perf_calculate_desc(&info.perf, EU_UNIT_FPU, 0, 2 /* XXX */, 0,
+                                           0, 2 /* XXX */,
+                                           0, 0, 0, 8 /* XXX */, 0, 0);
 
       case FS_OPCODE_UNIFORM_PULL_CONSTANT_LOAD:
-         return calculate_desc(info, EU_UNIT_DP_CC, 2, 0, 0, 0, 16 /* XXX */,
-                               10 /* XXX */, 100 /* XXX */, 0, 0, 0, 0);
-
       case FS_OPCODE_INTERPOLATE_AT_SAMPLE:
       case FS_OPCODE_INTERPOLATE_AT_SHARED_OFFSET:
       case FS_OPCODE_INTERPOLATE_AT_PER_SLOT_OFFSET:
-         return calculate_desc(info, EU_UNIT_PI, 2, 0, 0, 14 /* XXX */, 0,
-                               0, 90 /* XXX */, 0, 0, 0, 0);
+         return brw_gen_opcode_perf_desc(info, GEN_OP_SEND);
 
       case SHADER_OPCODE_BARRIER:
-         return calculate_desc(info, EU_UNIT_GATEWAY, 90 /* XXX */, 0, 0,
-                               0 /* XXX */, 0,
-                               0, 0, 0, 0, 0, 0);
+         return gen_perf_calculate_desc(&info.perf, EU_UNIT_GATEWAY, 90 /* XXX */, 0, 0,
+                                        0 /* XXX */, 0,
+                                        0, 0, 0, 0, 0, 0);
 
       case SHADER_OPCODE_SEND:
       case SHADER_OPCODE_SEND_GATHER:
-         switch (info.sfid) {
-         case GEN_SFID_HDC_READ_ONLY:
-            /* See FS_OPCODE_UNIFORM_PULL_CONSTANT_LOAD */
-            return calculate_desc(info, EU_UNIT_DP_CC, 2, 0, 0, 0, 16 /* XXX */,
-                                  10 /* XXX */, 100 /* XXX */, 0, 0, 0, 0);
-         case GEN_SFID_RENDER_CACHE:
-            if (info.efficient_64bit) {
-               return calculate_desc(info, EU_UNIT_DP_RC, 2, 0, 0,
-                                     0, 400 /* XXX */,
-                                     10 /* XXX */, 300 /* XXX */, 0, 0,
-                                     0, 0);
-            }
-
-            switch (brw_dp_desc_msg_type(devinfo, info.desc)) {
-            case GFX7_DATAPORT_RC_TYPED_ATOMIC_OP:
-               return calculate_desc(info, EU_UNIT_DP_RC, 2, 0, 0,
-                                     30 /* XXX */, 450 /* XXX */,
-                                     10 /* XXX */, 100 /* XXX */,
-                                     0, 0, 0, 400 /* XXX */);
-            case GFX7_DATAPORT_RC_MEMORY_FENCE:
-               return calculate_desc(info, EU_UNIT_DP_RC, 2, 0, 0,
-                                     30 /* XXX */, 0,
-                                     10 /* XXX */, 300 /* XXX */, 0, 0, 0, 0);
-            default:
-               if (devinfo->ver >= 20)
-                  return calculate_desc(info, EU_UNIT_DP_RC, 2, 0, 0,
-                                        0, 300 /* XXX */,
-                                        10 /* XXX */, 300 /* XXX */, 0, 0,
-                                        0, 0);
-               else
-                  return calculate_desc(info, EU_UNIT_DP_RC, 2, 0, 0,
-                                        0, 450 /* XXX */,
-                                        10 /* XXX */, 300 /* XXX */, 0, 0,
-                                        0, 0);
-            }
-         case GEN_SFID_SAMPLER: {
-            return calculate_desc(info, EU_UNIT_SAMPLER, 2, 0, 0, 0, 16,
-                                  8, 750, 0, 0, 2, 0);
-         }
-         case GEN_SFID_HDC0:
-            switch (brw_dp_desc_msg_type(devinfo, info.desc)) {
-            case GEN_DATAPORT_DC_MEMORY_FENCE:
-               return calculate_desc(info, EU_UNIT_DP_DC, 2, 0, 0,
-                                     30 /* XXX */, 0,
-                                     10 /* XXX */, 100 /* XXX */, 0, 0, 0, 0);
-            default:
-               return calculate_desc(info, EU_UNIT_DP_DC, 2, 0, 0,
-                                     0, 20 /* XXX */,
-                                     10 /* XXX */, 100 /* XXX */, 0, 0,
-                                     0, 0);
-            }
-
-         case GEN_SFID_HDC1:
-            switch (brw_dp_desc_msg_type(devinfo, info.desc)) {
-            case GEN_DATAPORT_DC_PORT1_UNTYPED_ATOMIC_OP:
-            case GEN_DATAPORT_DC_PORT1_UNTYPED_ATOMIC_OP_SIMD4X2:
-            case GEN_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP_SIMD4X2:
-            case GEN_DATAPORT_DC_PORT1_TYPED_ATOMIC_OP:
-               return calculate_desc(info, EU_UNIT_DP_DC, 2, 0, 0,
-                                     30 /* XXX */, 400 /* XXX */,
-                                     10 /* XXX */, 100 /* XXX */, 0, 0,
-                                     0, 400 /* XXX */);
-
-            default:
-               return calculate_desc(info, EU_UNIT_DP_DC, 2, 0, 0,
-                                     0, 20 /* XXX */,
-                                     10 /* XXX */, 100 /* XXX */, 0, 0,
-                                     0, 0);
-            }
-
-         case GEN_SFID_PIXEL_INTERPOLATOR:
-            return calculate_desc(info, EU_UNIT_PI, 2, 0, 0, 14 /* XXX */, 0,
-                                  0, 90 /* XXX */, 0, 0, 0, 0);
-
-         case GEN_SFID_UGM:
-         case GEN_SFID_TGM:
-         case GEN_SFID_SLM: {
-            uint8_t opcode = info.efficient_64bit ?
-                             gen_64bit_msg_desc_get_opcode(info.desc) :
-                             lsc_msg_desc_opcode(devinfo, info.desc);
-            switch (opcode) {
-            case LSC_OP_LOAD:
-            case LSC_OP_STORE:
-            case LSC_OP_LOAD_CMASK:
-            case LSC_OP_STORE_CMASK:
-            case LSC_OP_LOAD_CMASK_MSRT:
-            case LSC_OP_STORE_CMASK_MSRT:
-               return calculate_desc(info, EU_UNIT_DP_DC, 2, 0, 0,
-                                     0, 20 /* XXX */,
-                                     10 /* XXX */, 100 /* XXX */, 0, 0,
-                                     0, 0);
-
-            case LSC_OP_FENCE:
-               return calculate_desc(info, EU_UNIT_DP_DC, 2, 0, 0,
-                                     30 /* XXX */, 0,
-                                     10 /* XXX */, 100 /* XXX */, 0, 0, 0, 0);
-
-            case LSC_OP_ATOMIC_INC:
-            case LSC_OP_ATOMIC_DEC:
-            case LSC_OP_ATOMIC_LOAD:
-            case LSC_OP_ATOMIC_STORE:
-            case LSC_OP_ATOMIC_ADD:
-            case LSC_OP_ATOMIC_SUB:
-            case LSC_OP_ATOMIC_MIN:
-            case LSC_OP_ATOMIC_MAX:
-            case LSC_OP_ATOMIC_UMIN:
-            case LSC_OP_ATOMIC_UMAX:
-            case LSC_OP_ATOMIC_CMPXCHG:
-            case LSC_OP_ATOMIC_FADD:
-            case LSC_OP_ATOMIC_FSUB:
-            case LSC_OP_ATOMIC_FMIN:
-            case LSC_OP_ATOMIC_FMAX:
-            case LSC_OP_ATOMIC_FCMPXCHG:
-            case LSC_OP_ATOMIC_AND:
-            case LSC_OP_ATOMIC_OR:
-            case LSC_OP_ATOMIC_XOR:
-               return calculate_desc(info, EU_UNIT_DP_DC, 2, 0, 0,
-                                     1300 /* XXX */, 0 /* XXX */,
-                                     10 /* XXX */, 100 /* XXX */, 0, 0,
-                                     0, 400 /* XXX */);
-            default:
-               abort();
-            }
-         }
-
-         case GEN_SFID_MESSAGE_GATEWAY:
-         case GEN_SFID_BINDLESS_THREAD_DISPATCH: /* or THREAD_SPAWNER */
-         case GEN_SFID_RAY_TRACE_ACCELERATOR:
-            return calculate_desc(info, EU_UNIT_SPAWNER, 2, 0, 0, 0 /* XXX */, 0,
-                                  10 /* XXX */, 0, 0, 0, 0, 0);
-
-         case GEN_SFID_URB: {
-            uint8_t opcode = info.efficient_64bit ?
-                             gen_64bit_msg_desc_get_opcode(info.desc) :
-                             brw_urb_desc_msg_type(devinfo, info.desc);
-
-            if (opcode == GEN_GFX125_URB_OPCODE_FENCE) {
-               return calculate_desc(info, EU_UNIT_DP_DC, 2, 0, 0,
-                                     30 /* XXX */, 0,
-                                     10 /* XXX */, 100 /* XXX */, 0, 0, 0, 0);
-            }
-
-            return calculate_desc(info, EU_UNIT_URB, 2, 0, 0, 0, 6 /* XXX */,
-                                  32 /* XXX */, 200 /* XXX */, 0, 0, 0, 0);
-         }
-
-         default:
-            abort();
-         }
+         return brw_gen_opcode_perf_desc(info, info.efficient_64bit ?
+                                              GEN_OP_SENDG : GEN_OP_SEND);
 
       case SHADER_OPCODE_UNDEF:
       case SHADER_OPCODE_HALT_TARGET:
       case FS_OPCODE_SCHEDULING_FENCE:
       case SHADER_OPCODE_FLOW:
-         return calculate_desc(info, EU_UNIT_NULL, 0, 0, 0, 0, 0,
-                               0, 0, 0, 0, 0, 0);
+         return gen_perf_calculate_desc(&info.perf, EU_UNIT_NULL, 0, 0, 0, 0, 0,
+                                        0, 0, 0, 0, 0, 0);
 
       default:
          abort();

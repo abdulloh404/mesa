@@ -133,6 +133,7 @@ pass_tracker_new_iteration(brw_pass_tracker *pt)
 #include <variant>
 
 gen_opcode brw_opcode_to_gen(enum opcode op);
+gen_math brw_math_function_to_gen(enum opcode op);
 
 unsigned brw_required_dispatch_width(const struct shader_info *info);
 

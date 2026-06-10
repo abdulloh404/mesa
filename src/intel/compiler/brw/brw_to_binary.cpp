@@ -309,8 +309,8 @@ brw_generator::to_gen(const brw_reg &r, bool align16)
    return o;
 }
 
-static gen_math
-gen_math_func_for_opcode(enum opcode op)
+gen_math
+brw_math_function_to_gen(enum opcode op)
 {
    switch (op) {
    case SHADER_OPCODE_RCP:           return GEN_MATH_INV;
@@ -1746,7 +1746,7 @@ brw_generator::generate_code(const brw_shader &s,
       case SHADER_OPCODE_TANH:
          assert(inst->conditional_mod == BRW_CONDITIONAL_NONE);
          generate_math(dst, src[0], retype(brw_null_reg(), src[0].type),
-                       gen_math_func_for_opcode(inst->opcode));
+                       brw_math_function_to_gen(inst->opcode));
 	 break;
 
       case SHADER_OPCODE_INT_QUOTIENT:
@@ -1755,7 +1755,7 @@ brw_generator::generate_code(const brw_shader &s,
          assert(devinfo->verx10 < 125);
          assert(inst->conditional_mod == BRW_CONDITIONAL_NONE);
          assert(inst->opcode == SHADER_OPCODE_POW || inst->exec_size == 8);
-         generate_math(dst, src[0], src[1], gen_math_func_for_opcode(inst->opcode));
+         generate_math(dst, src[0], src[1], brw_math_function_to_gen(inst->opcode));
 	 break;
 
       case FS_OPCODE_PIXEL_X:
