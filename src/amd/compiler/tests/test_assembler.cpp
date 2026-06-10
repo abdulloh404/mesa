@@ -1462,6 +1462,21 @@ BEGIN_TEST(assembler.pseudo_scalar_trans)
    finish_assembler_test();
 END_TEST
 
+BEGIN_TEST(assembler.bitop3)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      //~gfx13>> v_bitop3_b32 v0, v1, v2, v3 bitop3:0x88                 ; d6340100 140e0501
+      Builder::Result b32 =
+         bld.vop3(aco_opcode::v_bitop3_b32, Definition(PhysReg(256), v1), Operand(PhysReg(257), v1),
+                  Operand(PhysReg(258), v1), Operand(PhysReg(259), v1));
+      b32->valu().bitop3 = 0x88;
+
+      finish_assembler_test();
+   }
+END_TEST
+
 BEGIN_TEST(assembler.vintrp_high_16bits)
    for (unsigned i = GFX8; i <= GFX10; i++) {
       if (!setup_cs(NULL, (amd_gfx_level)i))
