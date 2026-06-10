@@ -378,6 +378,11 @@ index("nir_cvec_type", "bias_interpretation")
 index("nir_cvec_matrix_layout", "cvec_matrix_layout")
 # The logical input vector size of a cooperative vector matrix multiply.
 index("unsigned", "matmul_k")
+# The logical output vector size of a cooperative vector matrix multiply.
+index("unsigned", "matmul_m")
+# Tile coordinates of a cooperative vector matrix multiply A tile load.
+index("unsigned", "tile_m")
+index("unsigned", "tile_k")
 index("bool", "matrix_transpose")
 index("unsigned", "neg_lo_amd")
 index("unsigned", "neg_hi_amd")
@@ -3169,6 +3174,48 @@ for dpas_intrinsic in ["dpas_native_intel", "dpas_subgroup_intel"]:
              indices=[DEST_BASE_TYPE, SRC_BASE_TYPE, SATURATE,
                       SYSTOLIC_DEPTH, REPEAT_COUNT],
              flags=[CAN_ELIMINATE])
+
+# Load one DPAS src2 (A) tile of the matrix of a cooperative vector
+# matrix multiply: the 8 x k_tile_width tile (TILE_M, TILE_K), returned in
+# the DPAS A register layout (component r, lane c = packed tile dword
+# 16r+c, i.e. row 2r + c/8, dword c%8 of the tile).  Rows beyond
+# MATMUL_M and elements beyond MATMUL_K are zero.
+#
+# The load and the assembly of the result are independent of the
+# execution mask and never access bytes outside of the matrix, so the
+# result feeds DPAS correctly under any execution mask (the DPAS reads
+# the A registers positionally, including the lane positions of
+# inactive invocations).  This cannot be expressed with NIR ALU
+# instructions, which execute under the mask; the backend builds the
+# tile with mask-disabled gathers and moves.
+#
+# The matrix pointer, offset and stride must be subgroup uniform.  The
+# memory must not be written while the shader reads it (the SPIR-V
+# environment makes the same guarantee for the source matrix), and the
+# 64-byte matrix base / 16-byte stride alignments of the Vulkan
+# environment are assumed.
+#
+# src[] = { pointer, byte_offset, stride_bytes } (deref variant), with
+# the pointer replaced by the address-format specific sources by
+# nir_lower_explicit_io for the other variants.
+# dest_comp is 4 for 256-byte tiles (FP16/INT8).
+intrinsic("load_cvec_tile_deref_intel", dest_comp=0, bit_sizes=[32],
+          src_comp=[-1, 1, 1],
+          indices=[MATRIX_INTERPRETATION, MATRIX_LAYOUT, MATMUL_M, MATMUL_K,
+                   TILE_M, TILE_K, ALIGN_MUL, ALIGN_OFFSET],
+          flags=[CAN_ELIMINATE])
+# src[] = { address64, stride_bytes64 }
+intrinsic("load_cvec_tile_global_intel", dest_comp=0, bit_sizes=[32],
+          src_comp=[1, 1],
+          indices=[MATRIX_INTERPRETATION, MATRIX_LAYOUT, MATMUL_M, MATMUL_K,
+                   TILE_M, TILE_K, ALIGN_MUL, ALIGN_OFFSET],
+          flags=[CAN_ELIMINATE, CAN_REORDER])
+# src[] = { buffer_index, byte_offset, stride_bytes }
+intrinsic("load_cvec_tile_ssbo_intel", dest_comp=0, bit_sizes=[32],
+          src_comp=[-1, 1, 1],
+          indices=[MATRIX_INTERPRETATION, MATRIX_LAYOUT, MATMUL_M, MATMUL_K,
+                   TILE_M, TILE_K, ALIGN_MUL, ALIGN_OFFSET],
+          flags=[CAN_ELIMINATE, CAN_REORDER])
 
 intrinsic("convert_cmat_intel", dest_comp=0, src_comp=[-1],
           indices=[DST_CMAT_DESC, SRC_CMAT_DESC],

@@ -1569,6 +1569,57 @@ nir_lower_explicit_io_instr(nir_builder *b,
       break;
    }
 
+   case nir_intrinsic_load_cvec_tile_deref_intel: {
+      nir_io_offset addr_shift = build_addr(b, intrin, base_addr, addr_format,
+                                            0, align_mul, align_offset);
+      assert(addr_shift.shift == 0);
+      nir_def *addr = addr_shift.def;
+      nir_def *byte_offset = intrin->src[1].ssa;
+
+      nir_intrinsic_op op;
+      nir_def *base;
+      switch (canonicalize_generic_modes(deref->modes)) {
+      case nir_var_mem_ssbo:
+         if (addr_format_is_global(addr_format, nir_var_mem_ssbo)) {
+            op = nir_intrinsic_load_cvec_tile_global_intel;
+            base = addr_to_global(b, addr, addr_format);
+         } else {
+            /* Fold the buffer offset of the pointer into the byte offset
+             * source, the tile load only takes the buffer index.
+             */
+            op = nir_intrinsic_load_cvec_tile_ssbo_intel;
+            base = addr_to_index(b, addr, addr_format);
+            byte_offset = nir_iadd(b, byte_offset,
+                                   nir_u2uN(b, addr_to_offset(b, addr, addr_format),
+                                            byte_offset->bit_size));
+         }
+         break;
+      case nir_var_mem_global:
+         op = nir_intrinsic_load_cvec_tile_global_intel;
+         base = addr_to_global(b, addr, addr_format);
+         break;
+      default:
+         UNREACHABLE("Unsupported explicit IO variable mode for cvec tile");
+      }
+
+      nir_intrinsic_instr *load = nir_intrinsic_instr_create(b->shader, op);
+      if (op == nir_intrinsic_load_cvec_tile_global_intel) {
+         load->src[0] = nir_src_for_ssa(nir_iadd(b, base, nir_u2u64(b, byte_offset)));
+         load->src[1] = nir_src_for_ssa(nir_u2u64(b, intrin->src[2].ssa));
+      } else {
+         load->src[0] = nir_src_for_ssa(base);
+         load->src[1] = nir_src_for_ssa(nir_u2u32(b, byte_offset));
+         load->src[2] = nir_src_for_ssa(nir_u2u32(b, intrin->src[2].ssa));
+      }
+      nir_intrinsic_copy_const_indices(load, intrin);
+      load->num_components = intrin->def.num_components;
+      nir_def_init(&load->instr, &load->def, intrin->def.num_components,
+                   intrin->def.bit_size);
+      nir_builder_instr_insert(b, &load->instr);
+      nir_def_rewrite_uses(&intrin->def, &load->def);
+      break;
+   }
+
    case nir_intrinsic_store_deref_block_intel: {
       nir_io_offset addr = build_addr(b, intrin, base_addr, addr_format, 0,
                                       align_mul, align_offset);
@@ -1836,6 +1887,7 @@ nir_lower_explicit_io_impl(nir_function_impl *impl, nir_variable_mode modes,
             case nir_intrinsic_store_deref:
             case nir_intrinsic_load_deref_block_intel:
             case nir_intrinsic_store_deref_block_intel:
+            case nir_intrinsic_load_cvec_tile_deref_intel:
             case nir_intrinsic_load_deref_transpose_amd:
             case nir_intrinsic_deref_atomic:
             case nir_intrinsic_deref_atomic_swap:

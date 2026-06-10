@@ -8,31 +8,33 @@
  * Lower cooperative-vector operations.
  *
  * Lower opaque values and element operations to per-invocation scalar arrays,
- * then lower byte-addressed load/store operations.
+ * then lower byte-addressed load/store and matrix-vector operations.
  */
 
 #include "intel_nir.h"
 #include "compiler/nir/nir_builder.h"
 #include "compiler/nir/nir_deref.h"
 
-static bool
-lower_cvec_filter(const nir_instr *instr, const void *data)
-{
-   if (instr->type != nir_instr_type_intrinsic)
-      return false;
+struct cvec_array_info {
+   nir_deref_instr *deref;
+   const glsl_type *element_type;
+   enum glsl_base_type element_base_type;
+   unsigned components;
+};
 
-   const nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
-   return intrin->intrinsic == nir_intrinsic_cvec_load ||
-          intrin->intrinsic == nir_intrinsic_cvec_store;
-}
-
-static const glsl_type *
-cvec_array_element_type(nir_deref_instr *deref)
+static struct cvec_array_info
+cvec_array_info(nir_deref_instr *deref)
 {
-   assert(glsl_type_is_array(deref->type));
-   const glsl_type *element = glsl_get_array_element(deref->type);
-   assert(glsl_type_is_scalar(element));
-   return element;
+   assert(deref != NULL && glsl_type_is_array(deref->type));
+   const glsl_type *element_type = glsl_get_array_element(deref->type);
+   assert(glsl_type_is_scalar(element_type));
+
+   return (struct cvec_array_info) {
+      .deref = deref,
+      .element_type = element_type,
+      .element_base_type = glsl_get_base_type(element_type),
+      .components = glsl_array_size(deref->type),
+   };
 }
 
 static nir_def *
@@ -67,6 +69,43 @@ store_array_element_imm(nir_builder *b, nir_deref_instr *array,
    store_array_element_imm_access(b, array, index, value, 0);
 }
 
+static nir_def *
+read_array_element_imm(nir_builder *b, const struct cvec_array_info *info,
+                       unsigned index)
+{
+   return load_array_element_imm(b, info->deref, index);
+}
+
+static const glsl_type *
+uint_type_for_bits(unsigned bits)
+{
+   switch (bits) {
+   case 8:  return glsl_uint8_t_type();
+   case 16: return glsl_uint16_t_type();
+   case 32: return glsl_uint_type();
+   case 64: return glsl_uint64_t_type();
+   default: UNREACHABLE("invalid cooperative-vector element size");
+   }
+}
+
+static nir_def *
+load_array_element(nir_builder *b, nir_deref_instr *array, nir_def *index)
+{
+   return nir_load_deref(
+      b, nir_build_deref_array(b, array,
+                               nir_i2iN(b, index, array->def.bit_size)));
+}
+
+static void
+store_array_element(nir_builder *b, nir_deref_instr *array, nir_def *index,
+                    nir_def *value)
+{
+   nir_store_deref(
+      b, nir_build_deref_array(b, array,
+                               nir_i2iN(b, index, array->def.bit_size)),
+      value, 0x1);
+}
+
 /* Cast a logical or physical pointer source to an element-typed deref usable
  * with nir_build_deref_ptr_as_array.
  */
@@ -75,6 +114,7 @@ cast_pointer_deref(nir_builder *b, nir_src src, const glsl_type *element_type)
 {
    const unsigned bytes = glsl_get_bit_size(element_type) / 8;
    nir_deref_instr *deref = nir_src_as_deref(src);
+
    if (deref != NULL) {
       return nir_build_deref_cast(b, &deref->def, deref->modes,
                                   element_type, bytes);
@@ -84,14 +124,29 @@ cast_pointer_deref(nir_builder *b, nir_src src, const glsl_type *element_type)
                                element_type, bytes);
 }
 
-static nir_deref_instr *
-pointer_element_deref(nir_builder *b, nir_deref_instr *pointer,
-                      nir_def *byte_offset)
+static nir_def *
+load_element_at(nir_builder *b, nir_deref_instr *pointer,
+                nir_def *byte_offset, enum gl_access_qualifier access)
 {
    const unsigned bytes = glsl_get_bit_size(pointer->type) / 8;
    nir_def *index = nir_udiv_imm(b, byte_offset, bytes);
-   return nir_build_deref_ptr_as_array(
+   nir_deref_instr *element = nir_build_deref_ptr_as_array(
       b, pointer, nir_u2uN(b, index, pointer->def.bit_size));
+
+   return nir_load_deref_with_access(b, element, access);
+}
+
+static void
+store_element_at(nir_builder *b, nir_deref_instr *pointer,
+                 nir_def *byte_offset, nir_def *value,
+                 enum gl_access_qualifier access)
+{
+   const unsigned bytes = glsl_get_bit_size(pointer->type) / 8;
+   nir_def *index = nir_udiv_imm(b, byte_offset, bytes);
+   nir_deref_instr *element = nir_build_deref_ptr_as_array(
+      b, pointer, nir_u2uN(b, index, pointer->def.bit_size));
+
+   nir_store_deref_with_access(b, element, value, 0x1, access);
 }
 
 static void
@@ -101,38 +156,438 @@ lower_cvec_load_store(nir_builder *b, nir_intrinsic_instr *intrin)
    const unsigned vec_src = load ? 0 : 1;
    const unsigned ptr_src = load ? 1 : 0;
 
-   nir_deref_instr *array = nir_src_as_deref(intrin->src[vec_src]);
-   assert(array != NULL && glsl_type_is_array(array->type));
-
-   const glsl_type *element_type = cvec_array_element_type(array);
-   const unsigned components = glsl_array_size(array->type);
-   const unsigned bytes = glsl_get_bit_size(element_type) / 8;
+   struct cvec_array_info array =
+      cvec_array_info(nir_src_as_deref(intrin->src[vec_src]));
+   const unsigned bytes = glsl_get_bit_size(array.element_type) / 8;
    const enum gl_access_qualifier access = nir_intrinsic_access(intrin);
    nir_deref_instr *pointer =
-      cast_pointer_deref(b, intrin->src[ptr_src], element_type);
+      cast_pointer_deref(b, intrin->src[ptr_src], array.element_type);
    nir_def *base_offset = intrin->src[2].ssa;
 
-   for (unsigned i = 0; i < components; i++) {
-      nir_deref_instr *array_element = nir_build_deref_array_imm(b, array, i);
+   for (unsigned i = 0; i < array.components; i++) {
       nir_def *offset = nir_iadd_imm(b, base_offset, i * bytes);
-      nir_deref_instr *memory_element =
-         pointer_element_deref(b, pointer, offset);
-
       if (load) {
-         nir_def *value =
-            nir_load_deref_with_access(b, memory_element, access);
-         nir_store_deref(b, array_element, value, 0x1);
+         store_array_element_imm(
+            b, array.deref, i,
+            load_element_at(b, pointer, offset, access));
       } else {
-         nir_def *value = nir_load_deref(b, array_element);
-         nir_store_deref_with_access(b, memory_element, value, 0x1, access);
+         store_element_at(b, pointer, offset,
+                          read_array_element_imm(b, &array, i), access);
       }
    }
 }
 
 static nir_def *
+f32_to_sint8_rtne_sat(nir_builder *b, nir_def *value)
+{
+   assert(value->bit_size == 32);
+
+   nir_def *rounded = nir_fround_even(b, value);
+   nir_def *clamped =
+      nir_fmin(b, nir_fmax(b, rounded, nir_imm_float(b, -128.0)),
+               nir_imm_float(b, 127.0));
+
+   return nir_f2i32(b, clamped);
+}
+
+static nir_def *
+integer_to_sint8_sat(nir_builder *b, nir_def *value, bool src_signed)
+{
+   nir_def *extended = src_signed ? nir_i2i32(b, value)
+                                  : nir_u2u32(b, value);
+
+   return src_signed ?
+      nir_imin_imm(b, nir_imax_imm(b, extended, -128), 127) :
+      nir_umin_imm(b, extended, 127);
+}
+
+static enum glsl_matrix_layout
+cvec_matrix_layout(nir_cvec_matrix_layout layout)
+{
+   switch (layout) {
+   case NIR_CVEC_MATRIX_LAYOUT_ROW_MAJOR:
+   case NIR_CVEC_MATRIX_LAYOUT_INFERENCING_OPTIMAL:
+   case NIR_CVEC_MATRIX_LAYOUT_TRAINING_OPTIMAL:
+      return GLSL_MATRIX_LAYOUT_ROW_MAJOR;
+
+   case NIR_CVEC_MATRIX_LAYOUT_COLUMN_MAJOR:
+      return GLSL_MATRIX_LAYOUT_COLUMN_MAJOR;
+
+   default:
+      UNREACHABLE("invalid cooperative vector matrix layout");
+   }
+}
+
+struct matmul_info {
+   struct cvec_array_info dst;
+   struct cvec_array_info input;
+
+   nir_deref_instr *matrix_cast32;
+   nir_def *matrix_offset;
+   nir_def *stride;
+
+   nir_deref_instr *bias_cast;
+   nir_def *bias_offset;
+
+   nir_def *matrix_raw_ptr;
+   nir_def *bias_raw_ptr;
+   bool has_bias;
+
+   enum gl_access_qualifier access;
+   nir_cvec_type input_interp;
+   nir_cvec_type matrix_interp;
+   nir_cvec_type bias_interp;
+   enum glsl_matrix_layout layout;
+   unsigned M;
+   unsigned K;
+   bool saturate;
+   bool input_signed;
+   bool result_signed;
+};
+
+static unsigned
+cvec_type_size_B(nir_cvec_type type)
+{
+   switch (type) {
+   case NIR_CVEC_TYPE_SINT8:
+   case NIR_CVEC_TYPE_FLOAT_E4M3:
+   case NIR_CVEC_TYPE_FLOAT_E5M2:
+      return 1;
+
+   case NIR_CVEC_TYPE_FLOAT16:
+      return 2;
+
+   case NIR_CVEC_TYPE_FLOAT32:
+   case NIR_CVEC_TYPE_SINT32:
+      return 4;
+
+   default:
+      UNREACHABLE("unsupported cooperative-vector type");
+   }
+}
+
+static bool
+matmul_is_int8(const struct matmul_info *mm)
+{
+   return mm->matrix_interp == NIR_CVEC_TYPE_SINT8;
+}
+
+static unsigned
+matmul_packing_factor(const struct matmul_info *mm)
+{
+   return matmul_is_int8(mm) ? 4 : 2;
+}
+
+static unsigned
+matmul_k_tile_width(const struct matmul_info *mm)
+{
+   return 8 * matmul_packing_factor(mm);
+}
+
+static nir_def *
+input_elem_dpas_imm(nir_builder *b, const struct matmul_info *mm, unsigned k)
+{
+   switch (mm->input_interp) {
+   case NIR_CVEC_TYPE_FLOAT16:
+      return read_array_element_imm(b, &mm->input, k);
+
+   case NIR_CVEC_TYPE_FLOAT_E4M3:
+   case NIR_CVEC_TYPE_FLOAT_E5M2:
+      assert(!"TODO: FP8 handling");
+      return read_array_element_imm(b, &mm->input, k);
+
+   case NIR_CVEC_TYPE_SINT8_PACKED: {
+      nir_def *dword = read_array_element_imm(b, &mm->input, k / 4);
+      return nir_channel(b, nir_unpack_bits(b, dword, 8), k % 4);
+   }
+
+   case NIR_CVEC_TYPE_SINT8:
+      if (mm->input.element_base_type == GLSL_TYPE_FLOAT) {
+         return nir_i2i8(b, f32_to_sint8_rtne_sat(
+                              b, read_array_element_imm(b, &mm->input, k)));
+      }
+      return nir_i2i8(b, integer_to_sint8_sat(
+                           b, read_array_element_imm(b, &mm->input, k),
+                           mm->input_signed));
+
+   default:
+      UNREACHABLE("invalid input interpretation");
+   }
+}
+
+static nir_def *
+build_b_operand(nir_builder *b, const struct matmul_info *mm, unsigned kt)
+{
+   nir_def *comps[8];
+   const unsigned packing_factor = matmul_packing_factor(mm);
+   const unsigned k_tile_width = matmul_k_tile_width(mm);
+   const unsigned bits = 32 / packing_factor;
+
+   const bool direct_packed_int8 =
+      matmul_is_int8(mm) &&
+      mm->input_interp == NIR_CVEC_TYPE_SINT8_PACKED &&
+      mm->input.element_base_type == GLSL_TYPE_UINT &&
+      mm->input.components == DIV_ROUND_UP(mm->K, 4);
+
+   if (direct_packed_int8) {
+      for (unsigned c = 0; c < ARRAY_SIZE(comps); c++) {
+         const unsigned d = kt * ARRAY_SIZE(comps) + c;
+
+         /* Bytes beyond K in the final packed dword need not be zero: the
+          * A-tile loader zeros the corresponding matrix elements.
+          */
+         comps[c] = d * packing_factor < mm->K ?
+            load_array_element_imm(b, mm->input.deref, d) :
+            nir_imm_int(b, 0);
+      }
+
+      return nir_vec(b, comps, ARRAY_SIZE(comps));
+   }
+
+   for (unsigned c = 0; c < ARRAY_SIZE(comps); c++) {
+      nir_def *elems[4];
+
+      for (unsigned j = 0; j < packing_factor; j++) {
+         const unsigned k = kt * k_tile_width + c * packing_factor + j;
+         elems[j] = k < mm->K ?
+            input_elem_dpas_imm(b, mm, k) : nir_imm_intN_t(b, 0, bits);
+      }
+
+      comps[c] = nir_pack_bits(b, nir_vec(b, elems, packing_factor), 32);
+   }
+
+   return nir_vec(b, comps, ARRAY_SIZE(comps));
+}
+
+static nir_def *
+build_a_operand(nir_builder *b, const struct matmul_info *mm,
+                unsigned mt, unsigned kt)
+{
+   nir_intrinsic_instr *load;
+   if (mm->matrix_raw_ptr != NULL) {
+      load = nir_intrinsic_instr_create(
+         b->shader, nir_intrinsic_load_cvec_tile_global_intel);
+      nir_def *base = nir_iadd(b, mm->matrix_raw_ptr,
+                               nir_u2u64(b, mm->matrix_offset));
+      load->src[0] = nir_src_for_ssa(base);
+      load->src[1] = nir_src_for_ssa(nir_u2u64(b, mm->stride));
+   } else {
+      load = nir_intrinsic_instr_create(
+         b->shader, nir_intrinsic_load_cvec_tile_deref_intel);
+      load->src[0] = nir_src_for_ssa(&mm->matrix_cast32->def);
+      load->src[1] = nir_src_for_ssa(mm->matrix_offset);
+      load->src[2] = nir_src_for_ssa(mm->stride);
+   }
+   nir_intrinsic_set_matrix_interpretation(load, mm->matrix_interp);
+   nir_intrinsic_set_matrix_layout(load, mm->layout);
+   nir_intrinsic_set_matmul_m(load, mm->M);
+   nir_intrinsic_set_matmul_k(load, mm->K);
+   nir_intrinsic_set_tile_m(load, mt);
+   nir_intrinsic_set_tile_k(load, kt);
+   /* Valid Vulkan cooperative-vector matrix operations guarantee 64-byte
+    * alignment for Matrix + MatrixOffset (VUID 10097).  Record the effective
+    * tile origin contract so late message selection need not rediscover it
+    * from descriptor-derived address SSA.
+    */
+   nir_intrinsic_set_align_mul(load, 64);
+   nir_intrinsic_set_align_offset(load, 0);
+   load->num_components = 4;
+   nir_def_init(&load->instr, &load->def, 4, 32);
+   nir_builder_instr_insert(b, &load->instr);
+   return &load->def;
+}
+
+static nir_def *
+load_bias_element(nir_builder *b, const struct matmul_info *mm, nir_def *m)
+{
+   nir_def *off =
+      nir_iadd(b, mm->bias_offset,
+               nir_imul_imm(b, nir_u2uN(b, m, mm->bias_offset->bit_size),
+                            cvec_type_size_B(mm->bias_interp)));
+   nir_def *raw = load_element_at(b, mm->bias_cast, off, mm->access);
+
+   switch (mm->bias_interp) {
+   case NIR_CVEC_TYPE_FLOAT16:
+      return nir_f2f32(b, raw);
+
+   case NIR_CVEC_TYPE_FLOAT32:
+   case NIR_CVEC_TYPE_SINT32:
+      return raw;
+
+   default:
+      UNREACHABLE("invalid bias interpretation");
+   }
+}
+
+static nir_def *
+acc_to_result_elem(nir_builder *b, const struct matmul_info *mm, nir_def *acc)
+{
+   switch (mm->dst.element_base_type) {
+   case GLSL_TYPE_FLOAT16:
+      return nir_f2f16(b, acc);
+
+   case GLSL_TYPE_FLOAT:
+   case GLSL_TYPE_INT:
+   case GLSL_TYPE_UINT:
+      return acc;
+
+   default:
+      UNREACHABLE("invalid cooperative-vector matmul result type");
+   }
+}
+
+static void
+emit_matmul_dpas(nir_builder *b, const struct matmul_info *mm)
+{
+   const unsigned n_m_tiles = DIV_ROUND_UP(mm->M, 8);
+   const unsigned n_k_tiles = DIV_ROUND_UP(mm->K, matmul_k_tile_width(mm));
+   const bool result_is_fp = glsl_base_type_is_float(mm->dst.element_base_type);
+
+   /* Packed SINT8 can represent four logical K values per cooperative-vector
+    * component, so size this from logical K rather than the component limit.
+    */
+   nir_def **b_operand = ralloc_array(b->shader, nir_def *, n_k_tiles);
+   for (unsigned kt = 0; kt < n_k_tiles; kt++)
+      b_operand[kt] = build_b_operand(b, mm, kt);
+
+   /* Don't have unsigned configurations at the moment. */
+   assert(result_is_fp || mm->result_signed);
+   const enum glsl_base_type dpas_dst_type =
+      result_is_fp ? GLSL_TYPE_FLOAT : GLSL_TYPE_INT;
+
+   /* SINT8 matrix data is signed independently of the result type.  B has
+    * already been converted to the signed SINT8 interpretation here.
+    */
+   const enum glsl_base_type dpas_src_type =
+      matmul_is_int8(mm) ? GLSL_TYPE_INT8 : GLSL_TYPE_FLOAT16;
+
+   for (unsigned mt = 0; mt < n_m_tiles; mt++) {
+      nir_def *acc;
+      if (mm->has_bias) {
+         nir_def *comps[8];
+         for (unsigned r = 0; r < ARRAY_SIZE(comps); r++) {
+            const unsigned m = mt * 8 + r;
+            comps[r] = m < mm->M ?
+               load_bias_element(b, mm, nir_imm_int(b, m)) :
+               nir_imm_int(b, 0);
+         }
+         acc = nir_vec(b, comps, ARRAY_SIZE(comps));
+      } else {
+         acc = nir_imm_zero(b, 8, 32);
+      }
+
+      for (unsigned kt = 0; kt < n_k_tiles; kt++) {
+         acc = nir_dpas_subgroup_intel(b, 32, acc, b_operand[kt],
+                              build_a_operand(b, mm, mt, kt),
+                              .dest_base_type = dpas_dst_type,
+                              .src_base_type = dpas_src_type,
+                              .saturate = mm->saturate,
+                              .systolic_depth = 8,
+                              .repeat_count = 8);
+      }
+
+      for (unsigned r = 0; r < 8 && mt * 8 + r < mm->M; r++) {
+         store_array_element_imm(
+            b, mm->dst.deref, mt * 8 + r,
+            acc_to_result_elem(b, mm, nir_channel(b, acc, r)));
+      }
+   }
+}
+
+static void
+lower_cvec_matmul(nir_builder *b, nir_intrinsic_instr *intrin)
+{
+   const bool has_bias = intrin->intrinsic == nir_intrinsic_cvec_matmuladd;
+
+   struct matmul_info mm = {
+      .dst = cvec_array_info(nir_src_as_deref(intrin->src[0])),
+      .input = cvec_array_info(nir_src_as_deref(intrin->src[1])),
+      .matrix_offset = intrin->src[3].ssa,
+      .input_interp = nir_intrinsic_input_interpretation(intrin),
+      .matrix_interp = nir_intrinsic_matrix_interpretation(intrin),
+      .layout = cvec_matrix_layout(
+         nir_intrinsic_cvec_matrix_layout(intrin)),
+      .K = nir_intrinsic_matmul_k(intrin),
+      .saturate = nir_intrinsic_saturate(intrin),
+      .access = nir_intrinsic_access(intrin),
+   };
+
+   assert(!nir_intrinsic_matrix_transpose(intrin));
+   mm.M = mm.dst.components;
+
+   const nir_cmat_signed signed_mask = nir_intrinsic_cmat_signed_mask(intrin);
+   mm.input_signed = (signed_mask & NIR_CMAT_B_SIGNED) != 0;
+   mm.result_signed = (signed_mask & NIR_CMAT_RESULT_SIGNED) != 0;
+
+   mm.matrix_cast32 = cast_pointer_deref(
+      b, intrin->src[2], glsl_uint_type());
+   if (nir_src_as_deref(intrin->src[2]) == NULL)
+      mm.matrix_raw_ptr = intrin->src[2].ssa;
+
+   mm.has_bias = has_bias;
+   if (has_bias) {
+      mm.bias_interp = nir_intrinsic_bias_interpretation(intrin);
+      const unsigned bias_elem_B = cvec_type_size_B(mm.bias_interp);
+      mm.bias_cast = cast_pointer_deref(
+         b, intrin->src[4], uint_type_for_bits(bias_elem_B * 8));
+      mm.bias_offset = intrin->src[5].ssa;
+      if (nir_src_as_deref(intrin->src[4]) == NULL)
+         mm.bias_raw_ptr = intrin->src[4].ssa;
+   }
+
+   nir_src stride_src = intrin->src[has_bias ? 6 : 4];
+   if (nir_src_is_const(stride_src) && nir_src_as_uint(stride_src) == 0) {
+      const unsigned major =
+         mm.layout == GLSL_MATRIX_LAYOUT_ROW_MAJOR ? mm.K : mm.M;
+      mm.stride = nir_imm_int(b, major * cvec_type_size_B(mm.matrix_interp));
+   } else {
+      mm.stride = stride_src.ssa;
+   }
+
+   emit_matmul_dpas(b, &mm);
+}
+
+static bool
+is_cvec_intrinsic(nir_intrinsic_op op)
+{
+   switch (op) {
+   case nir_intrinsic_cvec_load:
+   case nir_intrinsic_cvec_store:
+   case nir_intrinsic_cvec_matmul:
+   case nir_intrinsic_cvec_matmuladd:
+      return true;
+   default:
+      return false;
+   }
+}
+
+static bool
+lower_cvec_filter(const nir_instr *instr, const void *data)
+{
+   if (instr->type != nir_instr_type_intrinsic)
+      return false;
+
+   const nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+   return is_cvec_intrinsic(intrin->intrinsic);
+}
+
+static nir_def *
 lower_cvec_instr(nir_builder *b, nir_instr *instr, void *data)
 {
-   lower_cvec_load_store(b, nir_instr_as_intrinsic(instr));
+   nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_cvec_load:
+   case nir_intrinsic_cvec_store:
+      lower_cvec_load_store(b, intrin);
+      break;
+   case nir_intrinsic_cvec_matmul:
+   case nir_intrinsic_cvec_matmuladd:
+      lower_cvec_matmul(b, intrin);
+      break;
+   default:
+      UNREACHABLE("invalid cooperative-vector intrinsic");
+   }
+
    return NIR_LOWER_INSTR_PROGRESS_REPLACE;
 }
 
@@ -347,7 +802,8 @@ intel_nir_lower_cvec(nir_shader *shader)
       progress |= nir_opt_dce(shader);
    }
 
-   progress |= nir_shader_lower_instructions(shader, lower_cvec_filter,
-                                             lower_cvec_instr, NULL);
+   progress |= nir_shader_lower_instructions(
+      shader, lower_cvec_filter, lower_cvec_instr, NULL);
+
    return progress;
 }
