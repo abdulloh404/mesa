@@ -171,6 +171,12 @@ struct pvr_device {
 
       pdsc_program *shared_storing;
       struct pvr_pds_upload shared_storing_code;
+
+      pdsc_program *draw_indirect[4];
+      struct pvr_pds_upload draw_indirect_code[4];
+
+      pdsc_program *draw_indexed_indirect[4];
+      struct pvr_pds_upload draw_indexed_indirect_code[4];
    } pdsc_precomp_programs;
 
    struct pvr_border_color_table *border_color_table;

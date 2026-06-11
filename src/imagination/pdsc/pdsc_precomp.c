@@ -35,6 +35,7 @@ struct pdsc_precomp_info {
 #include "programs/pdsc_vertex_input.h"
 #include "programs/pdsc_descriptor.h"
 #include "programs/pdsc_fence.h"
+#include "programs/pdsc_draw_indirect.h"
 
 #define PRECOMP(_name, _feature_variants)    \
    {                                         \
@@ -42,6 +43,13 @@ struct pdsc_precomp_info {
       .fn = pdsc_##_name##_gen,              \
       .feature_variants = _feature_variants, \
    }
+
+#define PRECOMP_ALIGNS(_name, _feature_variants) \
+   PRECOMP(_name##_0, _feature_variants),        \
+   PRECOMP(_name##_1, _feature_variants),        \
+   PRECOMP(_name##_2, _feature_variants),        \
+   PRECOMP(_name##_3, _feature_variants)
+
 static const struct pdsc_precomp_info pdsc_precomp_infos[] = {
    PRECOMP(set_view_index, 0),
    PRECOMP(compute_shader, 0),
@@ -54,6 +62,8 @@ static const struct pdsc_precomp_info pdsc_precomp_infos[] = {
    PRECOMP(fence, 0),
    PRECOMP(fence_terminate, 0),
    PRECOMP(shared_storing, 0),
+   PRECOMP_ALIGNS(draw_indirect, 0),
+   PRECOMP_ALIGNS(draw_indexed_indirect, 0),
 };
 #undef PRECOMP
 
