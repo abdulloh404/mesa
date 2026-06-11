@@ -162,6 +162,15 @@ struct pvr_device {
 
       pdsc_program *descriptor;
       struct pvr_pds_upload descriptor_code;
+
+      pdsc_program *fence;
+      struct pvr_pds_upload fence_code;
+
+      pdsc_program *fence_terminate;
+      struct pvr_pds_upload fence_terminate_code;
+
+      pdsc_program *shared_storing;
+      struct pvr_pds_upload shared_storing_code;
    } pdsc_precomp_programs;
 
    struct pvr_border_color_table *border_color_table;
