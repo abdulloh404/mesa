@@ -63,11 +63,13 @@ builddep mesa`` does the same.
 6. llvm-<version>
 7. libllvmspirvlib-<version>
 8. libclang-<version>
-9. byacc (or) bison
+9. bison (or) byacc
 10. flex
 
 .. note::
    You should make sure that all the llvm related packages (libclc, libclc-dev, llvm, libllvmspirvlib, libclang) are of the same version. You can go with the latest version available on your OS if you are not aware of which version to select.
+
+   Support for building Berkeley yacc implementation is provided to improve portability of Mesa but is not recommended for most people.
 
 wayland specific:
 
