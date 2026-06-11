@@ -178,6 +178,12 @@ struct pvr_device {
 
       pdsc_program *texture_uniform;
       struct pvr_pds_upload texture_uniform_code;
+
+      pdsc_program *pt_load;
+      struct pvr_pds_upload pt_load_code;
+
+      pdsc_program *pt_store;
+      struct pvr_pds_upload pt_store_code;
    } pdsc_precomp_programs;
 
    struct pvr_border_color_table *border_color_table;
