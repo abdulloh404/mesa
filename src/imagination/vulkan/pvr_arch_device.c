@@ -20,6 +20,7 @@
 #include "pdsc/pdsc_precomp_programs.h"
 #include "pdsc/programs/pdsc_set_view_index.h"
 #include "pdsc/programs/pdsc_vertex.h"
+#include "pdsc/programs/pdsc_fence.h"
 
 #include "pvr_border.h"
 #include "pvr_clear.h"
@@ -215,17 +216,25 @@ VkResult pvr_arch_pds_compute_shader_create_and_upload(
 
 static VkResult pvr_device_init_compute_fence_program(struct pvr_device *device)
 {
-   struct pvr_pds_compute_shader_program program;
+   VkResult result;
+   pdsc_program *fence = device->pdsc_precomp_programs.fence;
+   struct pvr_pds_upload *upload_out = &device->pds_compute_fence_program;
+   result = pvr_gpu_upload_pds(device,
+                               pdsc_program_data(fence),
+                               pdsc_program_data_size(fence) / sizeof(uint32_t),
+                               4,
+                               NULL,
+                               0,
+                               0,
+                               4,
+                               upload_out);
+   if (result != VK_SUCCESS)
+      return result;
 
-   pvr_pds_compute_shader_program_init(&program);
-   /* Fence kernel. */
-   program.fence = true;
-   program.clear_pds_barrier = true;
+   uint32_t *pds_data = pvr_bo_suballoc_get_map_addr(upload_out->pvr_bo);
+   pdsc_patch_fence(fence, pds_data);
 
-   return pvr_arch_pds_compute_shader_create_and_upload(
-      device,
-      &program,
-      &device->pds_compute_fence_program);
+   return VK_SUCCESS;
 }
 
 static VkResult pvr_pds_idfwdf_programs_create_and_upload(
@@ -555,6 +564,9 @@ pvr_device_finish_pdsc_precomp_programs(struct pvr_device *device)
       device->pdsc_precomp_programs.p = NULL;                              \
    } while (0)
 
+   finish(shared_storing);
+   finish(fence_terminate);
+   finish(fence);
    finish(descriptor);
    finish(vertex_input);
    finish(vertex_shader_sa);
@@ -651,6 +663,9 @@ static VkResult pvr_device_init_pdsc_precomp_programs(struct pvr_device *device)
    upload(vertex_shader_sa);
    upload(vertex_input);
    upload(descriptor);
+   upload(fence);
+   upload(fence_terminate);
+   upload(shared_storing);
 #undef upload
    return result;
 

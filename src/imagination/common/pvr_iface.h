@@ -162,4 +162,9 @@ enum pvr_vdm_ptemp {
    PVR_VDM_PTEMP_VIEW_INDEX_OUT = 4,
 };
 
+/** CDM ptemps. */
+enum pvr_cdm_ptemp {
+   PVR_CDM_PTEMP_FENCE = 0,
+};
+
 #endif /* PVR_IFACE_H */
