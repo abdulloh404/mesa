@@ -154,7 +154,7 @@ private:
 
 } /* anonymous namespace */
 
-static gen_opcode
+gen_opcode
 brw_opcode_to_gen(enum opcode op)
 {
    switch (op) {

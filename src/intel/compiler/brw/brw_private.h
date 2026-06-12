@@ -128,7 +128,11 @@ pass_tracker_new_iteration(brw_pass_tracker *pt)
 
 #ifdef __cplusplus
 
+#include "compiler/gen/gen.h"
+
 #include <variant>
+
+gen_opcode brw_opcode_to_gen(enum opcode op);
 
 unsigned brw_required_dispatch_width(const struct shader_info *info);
 
