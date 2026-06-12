@@ -488,6 +488,10 @@ impl NirShader {
             (*var).data.location = loc.try_into().unwrap();
         }
     }
+
+    pub fn info(&self) -> &shader_info {
+        &unsafe { self.nir.as_ref() }.info
+    }
 }
 
 impl Clone for NirShader {

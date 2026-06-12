@@ -15,11 +15,13 @@ use mesa_rust::pipe::context::PipeContext;
 use mesa_rust::pipe::context::PipeContextPrio;
 use mesa_rust::pipe::fence::PipeFence;
 use mesa_rust::pipe::resource::PipeImageView;
+use mesa_rust::pipe::resource::PipeResourceOwned;
 use mesa_rust::pipe::resource::PipeSamplerView;
 use mesa_rust_gen::*;
 use mesa_rust_util::properties::*;
 use rusticl_opencl_gen::*;
 
+use std::borrow::Borrow;
 use std::cmp;
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -80,6 +82,7 @@ impl<'a> QueueContext<'a> {
             bound_sampler_views: Vec::new(),
             bound_shader_images: Vec::new(),
             samplers: HashMap::new(),
+            bound_ubos: Vec::new(),
         }
     }
 }
@@ -96,6 +99,13 @@ pub struct QueueContextWithState<'a> {
     bound_sampler_views: Vec<PipeSamplerView<'a>>,
     bound_shader_images: Vec<PipeImageView>,
     samplers: HashMap<PipeSamplerState, *mut c_void>,
+    bound_ubos: Vec<QueueContextUboBind>,
+}
+
+pub struct QueueContextUboBind {
+    pub res: Option<PipeResourceOwned>,
+    pub size: u32,
+    pub offset: u32,
 }
 
 impl<'c> QueueContextWithState<'c> {
@@ -177,6 +187,26 @@ impl<'c> QueueContextWithState<'c> {
             }
         }
         Ok(())
+    }
+
+    pub fn bind_ubos(&mut self, ubos: Vec<QueueContextUboBind>) {
+        for (idx, ubo) in ubos.iter().enumerate() {
+            let idx = idx as u32 + 1;
+            if let Some(res) = ubo.res.as_ref() {
+                self.ctx
+                    .bind_constant_buffer(idx, res.borrow(), ubo.size, ubo.offset);
+            } else {
+                self.ctx.set_constant_buffer(idx, &[]);
+            }
+        }
+
+        // unbind trailing slots
+        for idx in ubos.len()..self.bound_ubos.len() {
+            let idx = idx as u32 + 1;
+            self.ctx.set_constant_buffer(idx, &[])
+        }
+
+        self.bound_ubos = ubos;
     }
 }
 

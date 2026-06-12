@@ -426,9 +426,11 @@ impl DeviceBase {
                 return true;
             }
 
-            // TODO
             // CL_DEVICE_MAX_CONSTANT_ARGS
             // The minimum value is 4 for devices that are not of type CL_DEVICE_TYPE_CUSTOM.
+            if self.const_max_count() < 4 {
+                return true;
+            }
 
             // CL_DEVICE_LOCAL_MEM_SIZE
             // The minimum value is 1 KB for devices that are not of type CL_DEVICE_TYPE_CUSTOM.
@@ -449,9 +451,11 @@ impl DeviceBase {
                 return true;
             }
 
-            // TODO
             // CL_DEVICE_MAX_CONSTANT_ARGS
             // The minimum value is 8 for devices that are not of type CL_DEVICE_TYPE_CUSTOM.
+            if self.const_max_count() < 8 {
+                return true;
+            }
 
             // CL 1.0 spec:
             // CL_DEVICE_LOCAL_MEM_SIZE
@@ -843,7 +847,7 @@ impl DeviceBase {
         self.screen.compute_caps().address_bits
     }
 
-    pub fn const_max_size(&self) -> cl_ulong {
+    pub fn const_max_size(&self) -> u32 {
         min(
             // Needed to fix the `api min_max_constant_buffer_size` CL CTS test as it can't really
             // handle arbitrary values here. We might want to reconsider later and figure out how to
@@ -851,10 +855,7 @@ impl DeviceBase {
             // should be at least 1 << 16 (native UBO size on NVidia)
             // advertising more just in case it benefits other hardware
             1 << 26,
-            min(
-                self.max_mem_alloc(),
-                self.screen.caps().max_shader_buffer_size.into(),
-            ),
+            self.screen.caps().max_constant_buffer_size,
         )
     }
 

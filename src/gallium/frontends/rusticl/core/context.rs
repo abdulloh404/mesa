@@ -163,23 +163,18 @@ impl Context {
 
         for &dev in &self.devs {
             let mut resource = None;
+            let bind = PIPE_BIND_GLOBAL | PIPE_BIND_CONSTANT_BUFFER;
 
             if !user_ptr.is_null() && !copy {
-                resource = dev.screen().resource_create_buffer_from_user(
-                    adj_size,
-                    user_ptr,
-                    PIPE_BIND_GLOBAL,
-                    pipe_flags,
-                )
+                resource = dev
+                    .screen()
+                    .resource_create_buffer_from_user(adj_size, user_ptr, bind, pipe_flags)
             }
 
             if resource.is_none() {
-                resource = dev.screen().resource_create_buffer(
-                    adj_size,
-                    res_type,
-                    PIPE_BIND_GLOBAL,
-                    pipe_flags,
-                )
+                resource = dev
+                    .screen()
+                    .resource_create_buffer(adj_size, res_type, bind, pipe_flags)
             }
 
             let resource = resource.ok_or(CL_OUT_OF_RESOURCES);
@@ -376,16 +371,17 @@ impl Context {
         let mut buffers = HashMap::new();
         for &dev in &self.devs {
             let size: u32 = size.get().try_into().map_err(|_| CL_OUT_OF_HOST_MEMORY)?;
+            let bind = PIPE_BIND_GLOBAL | PIPE_BIND_CONSTANT_BUFFER;
 
             // For system SVM devices we simply create a userptr resource.
             let res = if dev.system_svm_supported() {
                 dev.screen()
-                    .resource_create_buffer_from_user(size, ptr, PIPE_BIND_GLOBAL, 0)
+                    .resource_create_buffer_from_user(size, ptr, bind, 0)
             } else {
                 dev.screen().resource_create_buffer(
                     size,
                     ResourceType::Normal,
-                    PIPE_BIND_GLOBAL,
+                    bind,
                     PIPE_RESOURCE_FLAG_FRONTEND_VM,
                 )
             };

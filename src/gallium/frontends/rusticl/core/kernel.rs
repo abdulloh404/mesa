@@ -18,6 +18,7 @@ use mesa_rust::pipe::context::RWFlags;
 use mesa_rust::pipe::resource::*;
 use mesa_rust::pipe::screen::ResourceType;
 use mesa_rust_gen::*;
+use mesa_rust_util::conversion::TryIntoWithErr;
 use mesa_rust_util::math::*;
 use mesa_rust_util::serialize::*;
 use rusticl_opencl_gen::*;
@@ -32,6 +33,7 @@ use std::ffi::CStr;
 use std::ffi::CString;
 use std::fmt::Debug;
 use std::fmt::Display;
+use std::mem;
 use std::ops::Index;
 use std::ops::Not;
 use std::os::raw::c_void;
@@ -141,6 +143,7 @@ enum CompiledKernelArgType {
     WorkDim,
     WorkGroupOffsets,
     NumWorkgroups,
+    Ubo { api_arg: u32 },
 }
 
 #[derive(Hash, PartialEq, Eq, Clone)]
@@ -252,6 +255,10 @@ impl CompiledKernelArg {
         for var in nir.variables_with_mode(
             nir_variable_mode::nir_var_uniform | nir_variable_mode::nir_var_image,
         ) {
+            if var.data.location == -1 {
+                continue;
+            }
+
             let arg = &mut compiled_args[var.data.location as usize];
             let t = var.type_;
 
@@ -263,6 +270,14 @@ impl CompiledKernelArg {
             } else {
                 var.data.driver_location
             } as usize;
+        }
+    }
+
+    fn is_opaque(&self, api_args: &[KernelArg]) -> bool {
+        match &self.kind {
+            CompiledKernelArgType::APIArg(idx) => api_args[*idx].kind.is_opaque(),
+            CompiledKernelArgType::Ubo { .. } => true,
+            _ => false,
         }
     }
 
@@ -291,6 +306,10 @@ impl CompiledKernelArg {
                     CompiledKernelArgType::APIArg(idx) => {
                         blob_write_uint8(blob, 10);
                         blob_write_uint32(blob, idx as u32)
+                    }
+                    CompiledKernelArgType::Ubo { api_arg } => {
+                        blob_write_uint8(blob, 11);
+                        blob_write_uint32(blob, api_arg)
                     }
                 };
             }
@@ -325,6 +344,10 @@ impl CompiledKernelArg {
                     10 => {
                         let idx = blob_read_uint32(blob) as usize;
                         CompiledKernelArgType::APIArg(idx)
+                    }
+                    11 => {
+                        let api_arg = blob_read_uint32(blob);
+                        CompiledKernelArgType::Ubo { api_arg: api_arg }
                     }
                     _ => return None,
                 };
@@ -493,6 +516,7 @@ pub struct NirKernelBuild {
     constant_buffer: Option<PipeResourceOwned>,
     shared_size: u64,
     input_size: u32,
+    num_ubos: u32,
     printf_info: Option<NirPrintfInfo>,
     compiled_args: Vec<CompiledKernelArg>,
 }
@@ -507,6 +531,8 @@ impl NirKernelBuild {
         let cb = Self::create_nir_constant_buffer(dev, &out.nir);
         let shared_size = out.nir.shared_size() as u64;
         let printf_info = out.nir.take_printf_info();
+        // Need to substract one to exclude the kernel input buffer
+        let num_ubos = out.nir.info().num_ubos - 1;
 
         let nir_or_cso = if dev.shareable_shaders() {
             // SAFETY: The device supports shareable shaders, upholding the
@@ -525,6 +551,7 @@ impl NirKernelBuild {
             input_size: out.input_size,
             printf_info: printf_info,
             compiled_args: out.compiled_args,
+            num_ubos: num_ubos.into(),
         }
     }
 
@@ -983,7 +1010,6 @@ fn compile_nir_variant(
         nir_variable_mode::nir_var_mem_shared
             | nir_variable_mode::nir_var_function_temp
             | nir_variable_mode::nir_var_shader_temp
-            | nir_variable_mode::nir_var_uniform
             | nir_variable_mode::nir_var_mem_global
             | nir_variable_mode::nir_var_mem_generic,
         Some(glsl_get_cl_type_size_align),
@@ -1022,7 +1048,44 @@ fn compile_nir_variant(
         global_address_format,
     );
 
+    // promote constant to ubo
+    nir_pass!(
+        nir,
+        rusticl_promote_constant_to_ubo,
+        // We reserve one ubo slot for the kernel input buffer
+        dev.const_max_count() - 1,
+        dev.const_max_size()
+    );
+
+    compiled_args.extend(
+        nir.variables_with_mode(nir_variable_mode::nir_var_mem_ubo)
+            .map(|ubo| CompiledKernelArg {
+                kind: CompiledKernelArgType::Ubo {
+                    api_arg: ubo.data.location as u32,
+                },
+                offset: ubo.data.binding as usize,
+                dead: false,
+            }),
+    );
+
     nir_pass!(nir, rusticl_lower_intrinsics, &mut lower_state);
+
+    // We can only dce uniform variables _after_ lowering intrinsics
+    nir_pass!(
+        nir,
+        nir_remove_dead_variables,
+        nir_variable_mode::nir_var_uniform,
+        &dv_opts,
+    );
+
+    // This calculates uniform usage, which we'll need for lowering it to an UBO
+    nir_pass!(
+        nir,
+        nir_lower_vars_to_explicit_types,
+        nir_variable_mode::nir_var_uniform,
+        Some(glsl_get_cl_type_size_align),
+    );
+
     nir_pass!(
         nir,
         nir_lower_explicit_io,
@@ -1287,16 +1350,18 @@ struct KernelExecBuilder<'a> {
     resources: Vec<&'a PipeResource>,
     resource_offsets: Vec<usize>,
     workgroup_id_offset_loc: Option<usize>,
+    ubos: Vec<QueueContextUboBind>,
 }
 
 impl<'a> KernelExecBuilder<'a> {
-    fn new(dev: &'static Device, input_size: u32, num_globals: usize) -> Self {
+    fn new(dev: &'static Device, input_size: u32, num_globals: usize, num_ubos: u32) -> Self {
         Self {
             dev: dev,
             input: Vec::with_capacity(input_size as usize),
             resources: Vec::with_capacity(num_globals),
             resource_offsets: Vec::with_capacity(num_globals),
             workgroup_id_offset_loc: None,
+            ubos: Vec::with_capacity(num_ubos as usize),
         }
     }
 
@@ -1324,6 +1389,14 @@ impl<'a> KernelExecBuilder<'a> {
             self.input
                 .extend_from_slice(unsafe { as_byte_slice(&vals.map(|v| v as u32)) });
         }
+    }
+
+    fn add_ubo(&mut self, res: Option<PipeResourceOwned>, size: u32, offset: u32) {
+        self.ubos.push(QueueContextUboBind {
+            res: res,
+            size: size,
+            offset: offset,
+        });
     }
 
     fn add_values(&mut self, value: &[u8]) {
@@ -1373,6 +1446,10 @@ impl<'a> KernelExecBuilder<'a> {
                     .copy_from_slice(unsafe { as_byte_slice(&val) });
             }
         }
+    }
+
+    fn ubos(&mut self) -> Vec<QueueContextUboBind> {
+        mem::take(&mut self.ubos)
     }
 }
 
@@ -1576,8 +1653,12 @@ impl Kernel {
             };
 
             let nir_kernel_build = &nir_kernel_builds[variant];
-            let mut exec_builder =
-                KernelExecBuilder::new(ctx.dev, nir_kernel_build.input_size, buffer_arcs.len() + 2);
+            let mut exec_builder = KernelExecBuilder::new(
+                ctx.dev,
+                nir_kernel_build.input_size,
+                buffer_arcs.len() + 2,
+                nir_kernel_build.num_ubos,
+            );
             // Set it once so we get the alignment padding right
             let static_local_size: u64 = nir_kernel_build.shared_size;
             let mut variable_local_size: u64 = static_local_size;
@@ -1621,12 +1702,7 @@ impl Kernel {
                 .collect();
 
             for arg in &nir_kernel_build.compiled_args {
-                let is_opaque = if let CompiledKernelArgType::APIArg(idx) = arg.kind {
-                    args[idx].kind.is_opaque()
-                } else {
-                    false
-                };
-
+                let is_opaque = arg.is_opaque(&args);
                 if !is_opaque {
                     exec_builder.add_zero_padding(arg.offset);
                 }
@@ -1734,6 +1810,38 @@ impl Kernel {
                             }
                         }
                     }
+                    CompiledKernelArgType::Ubo { api_arg } => {
+                        let value = &arg_values[api_arg as usize];
+                        match value {
+                            Some(KernelArgValue::Buffer(buffer)) => {
+                                let buffer = &buffer_arcs[&(buffer.as_ptr() as usize)];
+                                let res = buffer.get_res_for_access(ctx, RWFlags::RD)?;
+                                exec_builder.add_ubo(
+                                    Some(res.new_ref()),
+                                    buffer.size.try_into_with_err(CL_OUT_OF_RESOURCES)?,
+                                    buffer.offset().try_into_with_err(CL_OUT_OF_RESOURCES)?,
+                                );
+                            }
+                            Some(KernelArgValue::SVM(handle)) => {
+                                if let Some((base, size)) = cl_ctx.find_svm_alloc(*handle) {
+                                    let base = base as usize;
+                                    if let Some(res) = cl_ctx.copy_svm_to_dev(ctx, base)? {
+                                        let offset = *handle - base;
+                                        exec_builder.add_ubo(
+                                            Some(res),
+                                            (size - offset)
+                                                .try_into_with_err(CL_OUT_OF_RESOURCES)?,
+                                            offset.try_into_with_err(CL_OUT_OF_RESOURCES)?,
+                                        );
+                                    }
+                                }
+                            }
+                            Some(KernelArgValue::None) | None => {
+                                continue;
+                            }
+                            _ => panic!("uhh"),
+                        }
+                    }
                     CompiledKernelArgType::ConstantBuffer => {
                         assert!(nir_kernel_build.constant_buffer.is_some());
                         let res = nir_kernel_build.constant_buffer.as_ref().unwrap();
@@ -1808,6 +1916,7 @@ impl Kernel {
             ctx.bind_sampler_views(sviews);
             ctx.bind_shader_images(iviews);
             ctx.set_global_binding(resources, &mut globals);
+            ctx.bind_ubos(exec_builder.ubos());
 
             for z in 0..grid[2].div_ceil(hw_max_grid[2]) {
                 for y in 0..grid[1].div_ceil(hw_max_grid[1]) {

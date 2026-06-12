@@ -425,11 +425,12 @@ impl PipeContext {
         unsafe { self.pipe.as_ref().delete_sampler_state.unwrap()(self.pipe.as_ptr(), ptr) }
     }
 
-    pub fn bind_constant_buffer(&self, idx: u32, res: &PipeResourceOwned) {
+    pub fn bind_constant_buffer(&self, idx: u32, res: &PipeResource, size: u32, offset: u32) {
+        assert!(size <= res.width() - offset);
         let cb = pipe_constant_buffer {
-            buffer: res.pipe(),
-            buffer_offset: 0,
-            buffer_size: res.width(),
+            buffer: res.as_mut_ptr(),
+            buffer_offset: offset,
+            buffer_size: size,
             user_buffer: ptr::null(),
         };
         unsafe {
