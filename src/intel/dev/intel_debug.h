@@ -95,6 +95,7 @@ enum intel_debug_flag {
    DEBUG_BVH_BLAS_IR_AS,
    DEBUG_BVH_TLAS_IR_AS,
    DEBUG_BVH_NO_BUILD,
+   DEBUG_BVH_VALIDATE,
    DEBUG_NO_SEND_GATHER,
    DEBUG_NO_VRT,
    DEBUG_RT_NO_TRACE,
@@ -134,7 +135,8 @@ extern BITSET_WORD intel_debug[BITSET_WORDS(INTEL_DEBUG_MAX)];
                                       INTEL_DEBUG(DEBUG_BVH_BLAS_IR_HDR) || \
                                       INTEL_DEBUG(DEBUG_BVH_TLAS_IR_HDR) || \
                                       INTEL_DEBUG(DEBUG_BVH_BLAS_IR_AS) || \
-                                      INTEL_DEBUG(DEBUG_BVH_TLAS_IR_AS)))
+                                      INTEL_DEBUG(DEBUG_BVH_TLAS_IR_AS) || \
+                                      INTEL_DEBUG(DEBUG_BVH_VALIDATE)))
 
 extern uint64_t intel_simd;
 extern uint32_t intel_debug_bkp_before_draw_count;

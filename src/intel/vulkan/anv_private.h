@@ -2544,6 +2544,8 @@ struct anv_bvh_dump {
    uint64_t dump_size;
    VkGeometryTypeKHR geometry_type;
    enum bvh_dump_type dump_type;
+   VkDeviceAddress device_addr;
+   uint32_t primitive_count;
 
    /* Link in the anv_device.bvh_dumps list */
    struct list_head link;
@@ -3097,6 +3099,9 @@ void anv_get_pending_bvh_dumps(struct list_head *list,
                                struct anv_cmd_buffer **cmd_buffers);
 
 void anv_dump_bvh_to_files(struct anv_device *device, struct list_head *list);
+
+void
+anv_bvh_validate(struct list_head *list, bool enable_64b_rt);
 
 void anv_wait_for_attach(void);
 

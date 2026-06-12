@@ -42,6 +42,8 @@ idep_anv_headers = declare_dependency(
   include_directories : inc_anv,
 )
 
+bvh_test_data = []
+
 bvh_spv = []
 if with_intel_vk_rt
   subdir('bvh')
@@ -248,6 +250,20 @@ libanv_files = files(
   'anv_wsi.c',
   'bvh/anv_bvh.h',
   'bvh/anv_build_interface.h',
+  'bvh/anv_bvh_cputree_generate.c',
+  'bvh/anv_bvh_validate_private.h',
+  'bvh/anv_bvh_cputree_error.c',
+  'bvh/anv_bvh_util.c',
+  'bvh/anv_bvh_validate.c',
+  'bvh/anv_bvh_dump_serialize.c',
+  'bvh/anv_bvh_validate_pass_link_instances.c',
+  'bvh/anv_bvh_validate_pass_node_types.c',
+  'bvh/anv_bvh_validate_pass_aabbs.c',
+  'bvh/anv_bvh_validate_pass_header.c',
+  'bvh/anv_bvh_validate_pass_instance_table.c',
+  'bvh/anv_bvh_validate_pass_quad_leaf.c',
+  'bvh/anv_bvh_validate_pass_instance_leaf.c',
+  'bvh/anv_bvh_validate_pass_reserved_fields.c',
 )
 
 anv_deps = [
@@ -374,13 +390,15 @@ if with_tests
     'tests/block_pool_grow_first.c',
     'tests/block_pool_max_size.c',
     'tests/shader_heap_small_allocs.c',
+
+    'tests/bvh_tests.c'
   )
 
   test(
     'anv_tests',
     executable(
       'anv_tests',
-      [files_anv_tests, anv_entrypoints[0]],
+      [files_anv_tests, anv_entrypoints[0], bvh_test_data],
       c_args : [ sse2_args ],
       link_with : libvulkan_intel_test,
       dependencies : [

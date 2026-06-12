@@ -344,7 +344,14 @@ void anv_dump_bvh_to_files(struct anv_device* device, struct list_head *list)
 {
    list_for_each_entry_safe(struct anv_bvh_dump, bvh_dump, list, link) {
       create_bvh_dump_file(bvh_dump);
+   }
 
+   if (INTEL_DEBUG(DEBUG_BVH_VALIDATE)) {
+      bool enable_64b_rt = device->info->verx10 >= 300;
+      anv_bvh_validate(list, enable_64b_rt);
+   }
+
+   list_for_each_entry_safe(struct anv_bvh_dump, bvh_dump, list, link) {
       anv_device_release_bo(device, bvh_dump->bo);
       free(bvh_dump);
    }

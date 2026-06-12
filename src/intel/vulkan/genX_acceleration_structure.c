@@ -107,7 +107,7 @@ add_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
              VkDeviceAddress src,
              uint64_t dump_size,
              VkGeometryTypeKHR geometry_type,
-             enum bvh_dump_type dump_type)
+             enum bvh_dump_type dump_type, uint32_t primitive_count)
 {
    assert(dump_size % 4 == 0);
    assert(cmd_buffer->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY);
@@ -133,6 +133,8 @@ add_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
    bvh_dump->dump_size = dump_size;
    bvh_dump->geometry_type = geometry_type;
    bvh_dump->dump_type = dump_type;
+   bvh_dump->device_addr = src;
+   bvh_dump->primitive_count = primitive_count;
 
    struct anv_address dst_addr = { .bo = bvh_dump->bo, .offset = 0 };
    struct anv_address src_addr = anv_address_from_u64(src);
@@ -154,30 +156,31 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
                             VkDeviceAddress intermediate_header_addr,
                             VkDeviceAddress intermediate_as_addr,
                             uint32_t leaf_count,
-                            VkGeometryTypeKHR geometry_type)
+                            VkGeometryTypeKHR geometry_type,
+                           uint32_t primitive_count)
 {
-   if (INTEL_DEBUG(DEBUG_BVH_BLAS) &&
+   if ((INTEL_DEBUG(DEBUG_BVH_BLAS) || INTEL_DEBUG(DEBUG_BVH_VALIDATE)) &&
        geometry_type != VK_GEOMETRY_TYPE_INSTANCES_KHR) {
       add_bvh_dump(cmd_buffer, header_addr, bvh_anv_size, geometry_type,
-                   BVH_ANV);
+                   BVH_ANV, primitive_count);
    }
 
-   if (INTEL_DEBUG(DEBUG_BVH_TLAS) &&
+   if ((INTEL_DEBUG(DEBUG_BVH_TLAS) || INTEL_DEBUG(DEBUG_BVH_VALIDATE)) &&
        geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR) {
       add_bvh_dump(cmd_buffer, header_addr, bvh_anv_size, geometry_type,
-                   BVH_ANV);
+                   BVH_ANV, primitive_count);
    }
 
    if (INTEL_DEBUG(DEBUG_BVH_BLAS_IR_HDR) &&
        geometry_type != VK_GEOMETRY_TYPE_INSTANCES_KHR) {
       add_bvh_dump(cmd_buffer, intermediate_header_addr,
-                   sizeof(struct vk_ir_header), geometry_type, BVH_IR_HDR);
+                   sizeof(struct vk_ir_header), geometry_type, BVH_IR_HDR, primitive_count);
    }
 
    if (INTEL_DEBUG(DEBUG_BVH_TLAS_IR_HDR) &&
        geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR) {
       add_bvh_dump(cmd_buffer, intermediate_header_addr,
-                   sizeof(struct vk_ir_header), geometry_type, BVH_IR_HDR);
+                   sizeof(struct vk_ir_header), geometry_type, BVH_IR_HDR, primitive_count);
    }
 
    uint32_t internal_node_count = MAX2(leaf_count, 2) - 1;
@@ -200,7 +203,7 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
       }
 
       add_bvh_dump(cmd_buffer, intermediate_as_addr, internal_node_total_size +
-                   leaf_total_size, geometry_type, BVH_IR_AS);
+                   leaf_total_size, geometry_type, BVH_IR_AS, primitive_count);
    }
 
    if (INTEL_DEBUG(DEBUG_BVH_TLAS_IR_AS) &&
@@ -208,7 +211,7 @@ debug_record_as_to_bvh_dump(struct anv_cmd_buffer *cmd_buffer,
       uint64_t leaf_total_size = sizeof(struct vk_ir_instance_node) *
                                  leaf_count;
       add_bvh_dump(cmd_buffer, intermediate_as_addr, internal_node_total_size +
-                   leaf_total_size, geometry_type, BVH_IR_AS);
+                   leaf_total_size, geometry_type, BVH_IR_AS, primitive_count);
    }
 
 
@@ -461,6 +464,8 @@ anv_init_header(VkCommandBuffer commandBuffer, const struct vk_acceleration_stru
    uint32_t instance_count = geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR ?
                              state->leaf_node_count : 0;
 
+   uint32_t primitive_count = state->build_range_infos->primitiveCount;
+
    struct header_args args = {
       .src = intermediate_header_addr,
       .dst = vk_acceleration_structure_get_va(dst),
@@ -477,7 +482,7 @@ anv_init_header(VkCommandBuffer commandBuffer, const struct vk_acceleration_stru
    if (INTEL_DEBUG_BVH_ANY) {
       debug_record_as_to_bvh_dump(cmd_buffer, header_addr, bvh_layout.size,
                                   intermediate_header_addr, intermediate_bvh_addr,
-                                  state->leaf_node_count, geometry_type);
+                                  state->leaf_node_count, geometry_type, primitive_count);
    }
 }
 
@@ -582,6 +587,14 @@ genX(GetDeviceAccelerationStructureCompatibilityKHR)(
          VK_ACCELERATION_STRUCTURE_COMPATIBILITY_INCOMPATIBLE_KHR;
    }
 }
+static VkGeometryTypeKHR
+as_build_info_get_geometry_type(const VkAccelerationStructureBuildGeometryInfoKHR *info)
+{
+   if (info->type == VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR)
+      return VK_GEOMETRY_TYPE_INSTANCES_KHR;
+
+   return vk_get_as_geometry_type(info);
+}
 
 void
 genX(CmdBuildAccelerationStructuresKHR)(
@@ -622,6 +635,41 @@ genX(CmdBuildAccelerationStructuresKHR)(
                                         &device->accel_struct_build.build_args);
 
    anv_cmd_buffer_restore_state(cmd_buffer, &saved);
+   
+   if (INTEL_DEBUG(DEBUG_BVH_VALIDATE)) {
+      for (uint32_t i = 0; i < infoCount; i++) {
+            if (pInfos[i].mode != VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR ||
+             pInfos[i].srcAccelerationStructure == VK_NULL_HANDLE)
+            continue;
+
+         if (pInfos[i].srcAccelerationStructure == pInfos[i].dstAccelerationStructure)
+            continue;
+
+         bool seen = false;
+         for (uint32_t j = 0; j < i; j++) {
+            if (pInfos[j].srcAccelerationStructure == pInfos[i].srcAccelerationStructure) {
+               seen = true;
+               break;
+            }
+         }
+         if (seen)
+            continue;
+
+         VK_FROM_HANDLE(vk_acceleration_structure, src_as,
+                        pInfos[i].srcAccelerationStructure);
+         if (!src_as)
+            continue;
+
+         uint32_t primitive_count = 
+               ppBuildRangeInfos[i]->primitiveCount; 
+
+         add_bvh_dump(cmd_buffer,
+                      vk_acceleration_structure_get_va(src_as),
+                      src_as->size,
+                      as_build_info_get_geometry_type(&pInfos[i]), BVH_ANV, primitive_count);
+      }
+   }
+
 }
 
 void
