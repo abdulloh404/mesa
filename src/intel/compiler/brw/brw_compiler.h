@@ -28,6 +28,7 @@ extern "C" {
 #endif
 
 struct ra_regs;
+struct ra_class;
 struct nir_builder;
 struct nir_def;
 struct nir_shader;
@@ -54,6 +55,10 @@ struct brw_reg_set {
    struct ra_class *classes[REG_CLASS_COUNT];
 };
 
+struct brw_compiler_options {
+   bool large_grf;
+};
+
 struct brw_compiler {
    const struct intel_device_info *devinfo;
 
@@ -66,6 +71,13 @@ struct brw_compiler {
 
    struct brw_reg_set reg_set;
    struct brw_reg_set reg_set_debug;
+
+   bool large_grf;
+
+   /* Extra register set for Large GRF.  This is only initialized when
+    * Large GRF is enabled.
+    */
+   struct brw_reg_set large_reg_set;
 
    void (*shader_debug_log)(void *, unsigned *id, const char *str, ...) PRINTFLIKE(3, 4);
    void (*shader_perf_log)(void *, unsigned *id, const char *str, ...) PRINTFLIKE(3, 4);
@@ -718,7 +730,8 @@ brw_tess_info_output_topology(struct brw_tess_info info)
 /** @} */
 
 struct brw_compiler *
-brw_compiler_create(void *mem_ctx, const struct intel_device_info *devinfo);
+brw_compiler_create(void *mem_ctx, const struct intel_device_info *devinfo,
+                    const struct brw_compiler_options *options);
 
 /**
  * Returns a compiler configuration for use with disk shader cache

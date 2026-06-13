@@ -76,14 +76,13 @@ brw_assign_regs_trivial(brw_shader &s)
    ralloc_free(hw_reg_mapping);
 }
 
-extern "C" void
-brw_alloc_reg_sets(struct brw_compiler *compiler, int debug)
+static void
+brw_alloc_reg_set(struct brw_compiler *compiler,
+                  struct brw_reg_set *reg_set,
+                  int base_reg_count,
+                  unsigned p_threshold)
 {
    const struct intel_device_info *devinfo = compiler->devinfo;
-   int base_reg_count = !intel_has_vrt(devinfo) ?
-                        BRW_MAX_GRF :
-                        MIN2(XE3_MAX_GRF / reg_unit(devinfo),
-                             debug_vrt_max_reg_count(compiler, debug));
 
    /* The registers used to make up almost all values handled in the compiler
     * are a scalar value occupying a single register (or 2 registers in the
@@ -106,7 +105,8 @@ brw_alloc_reg_sets(struct brw_compiler *compiler, int debug)
       class_sizes[i] = i + 1;
 
    struct ra_regs *regs = ra_alloc_reg_set(compiler, base_reg_count, false);
-   if (devinfo->ver < 30)
+   /* Pack registers when high GRFs would reduce occupancy. */
+   if (devinfo->ver < 30 && p_threshold == 0)
       ra_set_allocate_round_robin(regs);
    struct ra_class **classes = ralloc_array(compiler, struct ra_class *,
                                             REG_CLASS_COUNT);
@@ -120,20 +120,38 @@ brw_alloc_reg_sets(struct brw_compiler *compiler, int debug)
       for (int reg = 0; reg <= base_reg_count - class_sizes[i]; reg++)
          ra_class_add_reg(classes[i], reg);
 
-      if (intel_has_vrt(devinfo))
-         ra_class_override_p(classes[i], 96 - class_sizes[i] + 1);
+      if (p_threshold > 0)
+         ra_class_override_p(classes[i], p_threshold - class_sizes[i] + 1);
    }
 
    ra_set_finalize(regs, NULL);
 
-   struct brw_reg_set *reg_set = debug ?
-                                 &compiler->reg_set_debug :
-                                 &compiler->reg_set;
    reg_set->regs = regs;
    for (unsigned i = 0; i < ARRAY_SIZE(reg_set->classes); i++)
       reg_set->classes[i] = NULL;
    for (int i = 0; i < REG_CLASS_COUNT; i++)
       reg_set->classes[class_sizes[i] - 1] = classes[i];
+}
+
+extern "C" void
+brw_alloc_reg_sets(struct brw_compiler *compiler, int debug)
+{
+   const struct intel_device_info *devinfo = compiler->devinfo;
+   const bool enable_vrt = intel_has_vrt(devinfo);
+   const int reg_count = enable_vrt ?
+                         MIN2(XE3_MAX_GRF / reg_unit(devinfo),
+                              debug_vrt_max_reg_count(compiler, debug)) :
+                         BRW_MAX_GRF;
+   const unsigned reg_p_threshold = enable_vrt ? 96 : 0;
+   struct brw_reg_set *reg_set = debug ?
+                                 &compiler->reg_set_debug :
+                                 &compiler->reg_set;
+   brw_alloc_reg_set(compiler, reg_set, reg_count, reg_p_threshold);
+
+   if (!debug && compiler->large_grf) {
+      brw_alloc_reg_set(compiler, &compiler->large_reg_set,
+                        2 * BRW_MAX_GRF, BRW_MAX_GRF);
+   }
 }
 
 static int
@@ -307,6 +325,9 @@ public:
          }
       }
 
+      reg_set = debug_limit_registers ?
+                &compiler->reg_set_debug : &compiler->reg_set;
+
       /* Manually managed scratch space (e.g. NIR scratch) is not used for
        * spilling.
        */
@@ -419,6 +440,7 @@ private:
    brw_shader *fs;
    const intel_device_info *devinfo;
    const brw_compiler *compiler;
+   const brw_reg_set *reg_set;
    const brw_live_variables &live;
    int live_instr_count;
 
@@ -851,9 +873,6 @@ brw_reg_alloc::build_interference_graph(bool allow_spilling)
                                 payload_last_use_ip);
 
    assert(g == NULL);
-   brw_reg_set const *reg_set = debug_limit_registers ?
-                                &compiler->reg_set_debug :
-                                &compiler->reg_set;
    g = ra_alloc_interference_graph(reg_set->regs, node_count);
    ralloc_steal(mem_ctx, g);
 
@@ -1401,10 +1420,7 @@ brw_reg_alloc::alloc_spill_reg(unsigned size, int ip)
 {
    int vgrf = brw_allocate_vgrf_units(*fs, align(size, reg_unit(devinfo))).nr;
    int class_idx = DIV_ROUND_UP(size, reg_unit(devinfo)) - 1;
-   ra_class *c = debug_limit_registers ?
-                 compiler->reg_set_debug.classes[class_idx] :
-                 compiler->reg_set.classes[class_idx];
-   int n = ra_add_node(g, c);
+   int n = ra_add_node(g, reg_set->classes[class_idx]);
    assert(n == first_vgrf_node + vgrf);
    assert(n == first_spill_node + spill_node_count);
 
