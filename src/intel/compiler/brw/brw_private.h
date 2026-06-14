@@ -152,6 +152,7 @@ struct brw_simd_selection_state {
    bool spilled[SIMD_COUNT];
    bool failed[SIMD_COUNT];
    bool beyond_threshold[SIMD_COUNT];
+   bool large_grf_eligible[SIMD_COUNT];
 };
 
 inline int brw_simd_first_compiled(const brw_simd_selection_state &state)

@@ -162,8 +162,18 @@ brw_compile_cs(const struct brw_compiler *compiler,
    brw_nir_quick_pressure_estimate(nir, devinfo, pressure);
 
    for (unsigned i = 0; i < SIMD_COUNT; i++) {
-      simd_state.beyond_threshold[i] =
-         pressure[i] > compiler->register_pressure_threshold;
+      const unsigned dispatch_width = 8u << i;
+      unsigned pressure_threshold = compiler->register_pressure_threshold;
+      /* TODO: A control barrier that does not result in a hardware barrier can
+       * prevent use of the larger register-pressure threshold here.
+       */
+      simd_state.large_grf_eligible[i] =
+         brw_can_use_large_grf(compiler, *params, nir, dispatch_width,
+                               nir->info.uses_control_barrier);
+      if (simd_state.large_grf_eligible[i])
+         pressure_threshold *= 2;
+
+      simd_state.beyond_threshold[i] = pressure[i] > pressure_threshold;
    }
 
    const bool uses_sampler = brw_nir_uses_sampler(params->nir);
@@ -231,6 +241,7 @@ brw_compile_cs(const struct brw_compiler *compiler,
       }
 
       if (run_cs(*v[simd], allow_spilling)) {
+         simd_state.large_grf_eligible[simd] = brw_can_use_large_grf(*v[simd]);
          brw_simd_mark_compiled(simd_state, simd, v[simd]->spilled_any_registers);
 
          if (devinfo->ver >= 30 && !v[simd]->spilled_any_registers &&
@@ -283,6 +294,9 @@ brw_compile_cs(const struct brw_compiler *compiler,
          v[simd]->info.wg.prog_mask = 1u << simd;
          v[simd]->info.wg.prog_spilled = prog_spilled & (1u << simd);
          to_binary_params.shaders[simd] = v[simd].get();
+         if (brw_can_use_large_grf(*v[simd]) &&
+             v[simd]->info.grf_used > BRW_MAX_GRF)
+            v[simd]->info.wg.prog_large_grf = 1u << simd;
       }
    }
 

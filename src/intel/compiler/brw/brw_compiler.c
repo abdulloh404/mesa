@@ -284,6 +284,8 @@ brw_get_compiler_config_value(const struct brw_compiler *compiler)
    bits++;
    insert_u64_bit(&config, compiler->optimistic_simd_heuristic);
    bits++;
+   insert_u64_bit(&config, compiler->large_grf);
+   bits++;
 
    enum intel_debug_flag debug_bits[] = {
       DEBUG_NO_DUAL_OBJECT_GS,

@@ -127,6 +127,7 @@ brw_alloc_reg_set(struct brw_compiler *compiler,
    ra_set_finalize(regs, NULL);
 
    reg_set->regs = regs;
+   reg_set->reg_count = base_reg_count;
    for (unsigned i = 0; i < ARRAY_SIZE(reg_set->classes); i++)
       reg_set->classes[i] = NULL;
    for (int i = 0; i < REG_CLASS_COUNT; i++)
@@ -149,6 +150,7 @@ brw_alloc_reg_sets(struct brw_compiler *compiler, int debug)
    brw_alloc_reg_set(compiler, reg_set, reg_count, reg_p_threshold);
 
    if (!debug && compiler->large_grf) {
+      /* Gfx12.5 and Xe2 Large GRF both expose 256 native GRFs. */
       brw_alloc_reg_set(compiler, &compiler->large_reg_set,
                         2 * BRW_MAX_GRF, BRW_MAX_GRF);
    }
@@ -269,6 +271,9 @@ void brw_shader::calculate_payload_ranges(bool allow_spilling,
  * XXX - Update for xe3p when 512 GRF mode is enabled.
  */
 static const unsigned xe3_grf_region_offsets[] = { 0, 96, 128, 160, 192, 256 };
+static const unsigned large_grf_region_offsets[] = {
+   0, BRW_MAX_GRF, 2 * BRW_MAX_GRF,
+};
 
 class brw_reg_alloc {
 public:
@@ -326,7 +331,9 @@ public:
       }
 
       reg_set = debug_limit_registers ?
-                &compiler->reg_set_debug : &compiler->reg_set;
+                &compiler->reg_set_debug :
+                brw_can_use_large_grf(*fs) ?
+                &compiler->large_reg_set : &compiler->reg_set;
 
       /* Manually managed scratch space (e.g. NIR scratch) is not used for
        * spilling.
@@ -397,6 +404,14 @@ public:
       return select_reg((brw_reg_alloc *)data, n, regs, optimistic,
                         xe3_grf_region_offsets,
                         ARRAY_SIZE(xe3_grf_region_offsets) - 1);
+   }
+
+   static unsigned
+   large_grf_select_reg(unsigned n, BITSET_WORD *regs, void *data, bool optimistic)
+   {
+      return select_reg((brw_reg_alloc *)data, n, regs, optimistic,
+                        large_grf_region_offsets,
+                        ARRAY_SIZE(large_grf_region_offsets) - 1);
    }
 
 private:
@@ -795,6 +810,8 @@ brw_reg_alloc::setup_inst_interference(const brw_inst *inst)
     *
     * We could just do "something high".  Instead, we just pick the highest
     * register that works.
+    *
+    * TODO: See if this can be adjusted for Large GRF.
     */
    if (inst->eot && devinfo->ver < 30) {
       assert(inst->opcode == SHADER_OPCODE_SEND);
@@ -886,6 +903,8 @@ brw_reg_alloc::build_interference_graph(bool allow_spilling)
 
    if (devinfo->ver >= 30)
       ra_set_select_reg_callback(g, xe3_select_reg, this);
+   else if (reg_set == &compiler->large_reg_set)
+      ra_set_select_reg_callback(g, large_grf_select_reg, this);
 
    /* Set up the payload nodes */
    for (int i = 0; i < payload_node_count; i++)
@@ -1832,6 +1851,8 @@ brw_reg_alloc::assign_regs(bool allow_spilling, bool spill_all)
 			       hw_reg_mapping[i] + DIV_ROUND_UP(fs->alloc.sizes[i],
                                                            reg_unit(devinfo)));
    }
+
+   assert(fs->info.grf_used <= reg_set->reg_count);
 
    foreach_block_and_inst(block, brw_inst, inst, fs->cfg) {
       assign_reg(devinfo, hw_reg_mapping, &inst->dst);

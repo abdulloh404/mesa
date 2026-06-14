@@ -869,6 +869,10 @@ brw_opt_bank_conflicts(brw_shader &s)
    if (s.devinfo->ver >= 20)
       return false;
 
+   /* TODO: Re-work this pass for Large GRF. */
+   if (s.info.grf_used > BRW_MAX_GRF)
+      return false;
+
    const partitioning p = shader_reg_partitioning(&s);
    const bool *constrained = shader_reg_constraints(&s, p);
    const weight_vector_type *conflicts =

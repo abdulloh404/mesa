@@ -280,6 +280,23 @@ TEST_F(SIMDSelectionCS, SpillAtSIMD16)
    ASSERT_EQ(brw_simd_select(simd_state), SIMD8);
 }
 
+TEST_F(SIMDSelectionCS, LargeGRFSpillAtSIMD8)
+{
+   devinfo->ver = 12;
+   devinfo->max_cs_workgroup_threads = 128;
+   info->wg.local_size[0] = 1024;
+   simd_state.large_grf_eligible[SIMD16] = true;
+   simd_state.large_grf_eligible[SIMD32] = true;
+
+   ASSERT_TRUE(brw_simd_should_compile(simd_state, SIMD8));
+   brw_simd_mark_compiled(simd_state, SIMD8, spilled);
+   ASSERT_TRUE(brw_simd_should_compile(simd_state, SIMD16));
+   brw_simd_mark_compiled(simd_state, SIMD16, not_spilled);
+   ASSERT_FALSE(brw_simd_should_compile(simd_state, SIMD32));
+
+   ASSERT_EQ(brw_simd_select(simd_state), SIMD16);
+}
+
 TEST_F(SIMDSelectionCS, FailAtSIMD8)
 {
    ASSERT_TRUE(brw_simd_should_compile(simd_state, SIMD8));

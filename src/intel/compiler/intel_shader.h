@@ -721,10 +721,13 @@ struct intel_shader_info {
          /* Bitmask indicating which programs have spilled. */
          uint8_t prog_spilled;
 
+         /* Bitmask indicating which programs require Large GRF mode. */
+         uint8_t prog_large_grf;
+
          bool uses_barrier;
          bool uses_systolic;
 
-         uint8_t pad0[252];
+         uint8_t pad0[251];
       } wg; /* CS, KERNEL, TASK, MESH */
    };
 

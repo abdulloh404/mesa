@@ -271,6 +271,7 @@ blorp_compile_cs_brw(struct blorp_context *blorp, void *mem_ctx,
 
    const intel_shader_bin *bin = brw_compile(compiler, &params);
    assert(bin != NULL);
+   assert(bin->info.wg.prog_large_grf == 0);
    const void *kernel = bin->code;
 
    debug_archiver_close(archiver);

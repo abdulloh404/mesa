@@ -131,7 +131,12 @@ brw_simd_should_compile(brw_simd_selection_state &state, unsigned simd)
        *
        * TODO: Use performance_analysis and drop this rule.
        */
-      if (width == 32 && state.devinfo->ver < 20 &&
+      const bool has_unspilled =
+         (state.compiled[0] && !state.spilled[0]) ||
+         (state.compiled[1] && !state.spilled[1]);
+      const bool retry_with_large_grf =
+         state.large_grf_eligible[simd] && !has_unspilled;
+      if (width == 32 && state.devinfo->ver < 20 && !retry_with_large_grf &&
           (state.compiled[0] || state.compiled[1])) {
          state.error[simd] = "SIMD32 not required (use INTEL_SIMD_DEBUG to force)";
          return false;
@@ -154,10 +159,13 @@ brw_simd_mark_compiled(brw_simd_selection_state &state, unsigned simd, bool spil
 
    state.compiled[simd] = true;
 
-   /* If a SIMD spilled, all the larger ones would spill too. */
+   /* A wider SIMD can still fit if it has more registers. */
    if (spilled) {
-      for (unsigned i = simd; i < SIMD_COUNT; i++)
-         state.spilled[i] = true;
+      for (unsigned i = simd; i < SIMD_COUNT; i++) {
+         if (i == simd || state.large_grf_eligible[simd] ||
+             !state.large_grf_eligible[i])
+            state.spilled[i] = true;
+      }
    }
 }
 

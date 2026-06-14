@@ -2372,7 +2372,8 @@ brw_generator::generate_code(const brw_shader &s,
       stats->scratch_memory_size = s.info.total_scratch;
       stats->max_live_registers = shader_stats.max_register_pressure;
       stats->source_hash = params->source_hash;
-      stats->grf_registers = devinfo->ver >= 30 ? s.info.grf_used : 0;
+      stats->grf_registers = devinfo->ver >= 30 || brw_can_use_large_grf(s) ?
+                             s.info.grf_used : 0;
       stats->vrt_size =
          intel_vrt_register_file_size(devinfo, stats->source_hash, stats->grf_registers);
       stats->vrt_threads =
@@ -2791,6 +2792,7 @@ brw_to_binary(const brw_to_binary_params *p)
                        sizeof(dst->local_size)) == 0);
          dst->prog_mask |= src->prog_mask;
          dst->prog_spilled |= src->prog_spilled;
+         dst->prog_large_grf |= src->prog_large_grf;
          dst->uses_barrier |= src->uses_barrier;
          dst->uses_systolic |= src->uses_systolic;
          u_foreach_bit(simd, src->prog_mask)
