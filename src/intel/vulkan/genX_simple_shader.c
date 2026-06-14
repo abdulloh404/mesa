@@ -666,6 +666,12 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
                                                      &z_pass_async_compute_thread_limit,
                                                      &np_z_async_throttle_settings);
 
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+            const bool large_grf_enabled = device->physical->compiler->large_grf;
+            const uint8_t large_grf = large_grf_enabled &&
+               intel_shader_info_cs_uses_large_grf(&bin->info, dispatch.simd_size);
+#endif
+
             bool state_compute_mode_changed = true;
             if (state->cmd_buffer != NULL) {
                struct anv_cmd_compute_state *compute = &state->cmd_buffer->state.compute;
@@ -673,11 +679,19 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
                   compute->pixel_async_compute_thread_limit != pixel_async_compute_thread_limit ||
                   compute->z_pass_async_compute_thread_limit != z_pass_async_compute_thread_limit ||
                   compute->np_z_async_throttle_settings != np_z_async_throttle_settings;
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+               if (large_grf_enabled)
+                  state_compute_mode_changed |= compute->large_grf_mode != large_grf;
+#endif
 
                if (state_compute_mode_changed) {
                   compute->pixel_async_compute_thread_limit = pixel_async_compute_thread_limit;
                   compute->z_pass_async_compute_thread_limit = z_pass_async_compute_thread_limit;
                   compute->np_z_async_throttle_settings = np_z_async_throttle_settings;
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+                  if (large_grf_enabled)
+                     compute->large_grf_mode = large_grf;
+#endif
                }
             }
 
@@ -694,6 +708,12 @@ genX(emit_simple_shader_dispatch)(struct anv_simple_shader *state,
                }
 
                anv_batch_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+                  if (large_grf_enabled) {
+                     cm.LargeGRFMode = large_grf != 0;
+                     cm.LargeGRFModeMask = true;
+                  }
+#endif
 #if GFX_VER >= 20
                   cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
                   cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;

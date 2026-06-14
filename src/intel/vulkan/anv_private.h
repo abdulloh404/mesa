@@ -4736,6 +4736,7 @@ struct anv_cmd_compute_state {
    uint8_t pixel_async_compute_thread_limit;
    uint8_t z_pass_async_compute_thread_limit;
    uint8_t np_z_async_throttle_settings;
+   uint8_t large_grf_mode;
 };
 
 struct anv_cmd_ray_tracing_state {

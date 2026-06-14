@@ -471,12 +471,22 @@ genX(blorp_emit_state_compute_mode)(
    struct anv_cmd_buffer *cmd_buffer = batch->driver_batch;
    const struct intel_device_info *devinfo = cmd_buffer->device->info;
 
-   if (cmd_buffer->state.compute.pixel_async_compute_thread_limit ==
-       pixel_async_compute_thread_limit &&
-       cmd_buffer->state.compute.z_pass_async_compute_thread_limit ==
-       z_pass_async_compute_thread_limit &&
-       cmd_buffer->state.compute.np_z_async_throttle_settings ==
-       np_z_async_throttle_settings)
+   bool changed =
+      cmd_buffer->state.compute.pixel_async_compute_thread_limit !=
+      pixel_async_compute_thread_limit ||
+      cmd_buffer->state.compute.z_pass_async_compute_thread_limit !=
+      z_pass_async_compute_thread_limit ||
+      cmd_buffer->state.compute.np_z_async_throttle_settings !=
+      np_z_async_throttle_settings;
+
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+   const bool large_grf_enabled =
+      cmd_buffer->device->physical->compiler->large_grf;
+   if (large_grf_enabled)
+      changed |= cmd_buffer->state.compute.large_grf_mode != 0;
+#endif
+
+   if (!changed)
       return;
 
    genX(cmd_buffer_apply_wa_14015782607_before_state_compute_mode)(cmd_buffer);
@@ -487,8 +497,18 @@ genX(blorp_emit_state_compute_mode)(
       z_pass_async_compute_thread_limit;
    cmd_buffer->state.compute.np_z_async_throttle_settings =
       np_z_async_throttle_settings;
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+   if (large_grf_enabled)
+      cmd_buffer->state.compute.large_grf_mode = 0;
+#endif
 
    blorp_emit(batch, GENX(STATE_COMPUTE_MODE), cm) {
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+      if (large_grf_enabled) {
+         cm.LargeGRFMode = false;
+         cm.LargeGRFModeMask = true;
+      }
+#endif
 #if GFX_VER >= 20
       cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
       cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;

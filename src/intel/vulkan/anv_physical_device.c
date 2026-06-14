@@ -3227,7 +3227,11 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
 
    device->info.no_jay = device->drirc.perf.disable_jay;
 
-   device->compiler = brw_compiler_create(NULL, &device->info, NULL);
+   const struct brw_compiler_options compiler_options = {
+      .large_grf = device->drirc.perf.allow_large_grf,
+   };
+   device->compiler = brw_compiler_create(NULL, &device->info,
+                                          &compiler_options);
    if (device->compiler == NULL) {
       result = vk_error(instance, VK_ERROR_OUT_OF_HOST_MEMORY);
       goto fail_drirc;

@@ -889,6 +889,7 @@ invalidate_dgc_compute_mode(struct anv_cmd_buffer *cmd_buffer)
    compute->pixel_async_compute_thread_limit = UINT8_MAX;
    compute->z_pass_async_compute_thread_limit = UINT8_MAX;
    compute->np_z_async_throttle_settings = UINT8_MAX;
+   compute->large_grf_mode = UINT8_MAX;
 }
 
 void genX(CmdExecuteGeneratedCommandsEXT)(
@@ -1174,6 +1175,10 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
       }
 
       genX(cmd_buffer_flush_compute_state)(cmd_buffer, indirect_set);
+#if GFX_VERx10 >= 125
+      genX(cmd_buffer_set_dgc_compute_mode)(cmd_buffer,
+                                            indirect_set ? NULL : comp_state->shader);
+#endif
 
       if (cmd_buffer->state.conditional_render_enabled)
          genX(cmd_emit_conditional_render_predicate)(cmd_buffer);
@@ -1296,6 +1301,8 @@ void genX(CmdExecuteGeneratedCommandsEXT)(
                                       pGeneratedCommandsInfo->maxSequenceCount *
                                       layout->cmd_size / 4);
       }
+
+      genX(cmd_buffer_set_dgc_compute_mode)(cmd_buffer, NULL);
 
       if (cmd_buffer->state.conditional_render_enabled)
          genX(cmd_emit_conditional_render_predicate)(cmd_buffer);

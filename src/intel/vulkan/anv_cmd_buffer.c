@@ -58,6 +58,7 @@ anv_cmd_state_init(struct anv_cmd_buffer *cmd_buffer)
    state->compute.pixel_async_compute_thread_limit = UINT8_MAX;
    state->compute.z_pass_async_compute_thread_limit = UINT8_MAX;
    state->compute.np_z_async_throttle_settings = UINT8_MAX;
+   state->compute.large_grf_mode = UINT8_MAX;
 
    state->descriptor_buffers.surfaces_buffer = -1;
    state->descriptor_buffers.samplers_buffer = -1;

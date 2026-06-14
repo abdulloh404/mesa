@@ -464,69 +464,189 @@ get_interface_descriptor_data_tables(struct anv_cmd_buffer *cmd_buffer)
    };
 }
 
-static void
-compute_update_async_threads_limit(struct anv_cmd_buffer *cmd_buffer,
-                                   const intel_shader_bin *bin,
-                                   const struct intel_cs_dispatch_info *dispatch)
+struct anv_state_compute_mode {
+   uint8_t pixel_async_compute_thread_limit;
+   uint8_t z_pass_async_compute_thread_limit;
+   uint8_t np_z_async_throttle_settings;
+   uint8_t large_grf_mode;
+};
+
+enum anv_state_compute_mode_change {
+   ANV_STATE_COMPUTE_MODE_ASYNC_THREAD_LIMITS = BITFIELD_BIT(0),
+   ANV_STATE_COMPUTE_MODE_LARGE_GRF = BITFIELD_BIT(1),
+};
+
+static uint32_t
+cmd_buffer_state_compute_mode_changed(const struct anv_cmd_buffer *cmd_buffer,
+                                      const struct anv_state_compute_mode *csm,
+                                      uint32_t fields)
 {
-   struct anv_device *device = cmd_buffer->device;
+   uint32_t changed = 0;
+
+   if ((fields & ANV_STATE_COMPUTE_MODE_ASYNC_THREAD_LIMITS) &&
+       (cmd_buffer->state.compute.pixel_async_compute_thread_limit !=
+        csm->pixel_async_compute_thread_limit ||
+        cmd_buffer->state.compute.z_pass_async_compute_thread_limit !=
+        csm->z_pass_async_compute_thread_limit ||
+        cmd_buffer->state.compute.np_z_async_throttle_settings !=
+        csm->np_z_async_throttle_settings))
+      changed |= ANV_STATE_COMPUTE_MODE_ASYNC_THREAD_LIMITS;
+
+   if ((fields & ANV_STATE_COMPUTE_MODE_LARGE_GRF) &&
+       cmd_buffer->state.compute.large_grf_mode != csm->large_grf_mode)
+      changed |= ANV_STATE_COMPUTE_MODE_LARGE_GRF;
+
+   return changed;
+}
+
+static void
+cmd_buffer_set_state_compute_mode(struct anv_cmd_buffer *cmd_buffer,
+                                  const struct anv_state_compute_mode *csm,
+                                  uint32_t emit)
+{
+   if (emit & ANV_STATE_COMPUTE_MODE_ASYNC_THREAD_LIMITS) {
+      cmd_buffer->state.compute.pixel_async_compute_thread_limit =
+         csm->pixel_async_compute_thread_limit;
+      cmd_buffer->state.compute.z_pass_async_compute_thread_limit =
+         csm->z_pass_async_compute_thread_limit;
+      cmd_buffer->state.compute.np_z_async_throttle_settings =
+         csm->np_z_async_throttle_settings;
+   }
+
+   if (emit & ANV_STATE_COMPUTE_MODE_LARGE_GRF)
+      cmd_buffer->state.compute.large_grf_mode = csm->large_grf_mode;
+}
+
+static void
+compute_update_state_compute_mode(struct anv_cmd_buffer *cmd_buffer,
+                                  const intel_shader_bin *bin,
+                                  const struct intel_cs_dispatch_info *dispatch)
+{
+   const struct anv_device *device = cmd_buffer->device;
    const struct intel_device_info *devinfo = device->info;
-   uint8_t pixel_async_compute_thread_limit, z_pass_async_compute_thread_limit,
-           np_z_async_throttle_settings;
-   const bool slm_or_barrier_enabled =
-      bin->info.total_shared != 0 || bin->info.wg.uses_barrier;
+   struct anv_state_compute_mode new_csm = { 0 };
+   uint32_t fields = 0;
+   const bool uses_walker_2 =
+      bin && GFX_VERx10 >= 350 && device->physical->uses_efficient_64bit;
+   const bool has_vrt = intel_has_vrt(devinfo);
+   const bool wa_14014949591 = intel_needs_workaround(devinfo, 14014949591);
 
-   intel_compute_engine_async_threads_limit(devinfo, dispatch->threads,
-                                            slm_or_barrier_enabled,
-                                            bin->info.cs.uses_fence,
-                                            &pixel_async_compute_thread_limit,
-                                            &z_pass_async_compute_thread_limit,
-                                            &np_z_async_throttle_settings);
+   if (bin && (uses_walker_2 ||
+               (cmd_buffer->queue_family->engine_class == INTEL_ENGINE_CLASS_COMPUTE &&
+                !has_vrt)))
+      fields |= ANV_STATE_COMPUTE_MODE_ASYNC_THREAD_LIMITS;
 
-   if (cmd_buffer->state.compute.pixel_async_compute_thread_limit != pixel_async_compute_thread_limit ||
-       cmd_buffer->state.compute.z_pass_async_compute_thread_limit != z_pass_async_compute_thread_limit ||
-       cmd_buffer->state.compute.np_z_async_throttle_settings != np_z_async_throttle_settings) {
-      cmd_buffer->state.compute.pixel_async_compute_thread_limit = pixel_async_compute_thread_limit;
-      cmd_buffer->state.compute.z_pass_async_compute_thread_limit = z_pass_async_compute_thread_limit;
-      cmd_buffer->state.compute.np_z_async_throttle_settings = np_z_async_throttle_settings;
+   if ((GFX_VERx10 == 125 || GFX_VERx10 == 200) &&
+       device->physical->compiler->large_grf)
+      fields |= ANV_STATE_COMPUTE_MODE_LARGE_GRF;
 
-      bool needs_programming = true;
-      /* Efficient 64bit programming goes into the COMPUTE_WALKER_BODY_2 */
-      if (GFX_VERx10 >= 350 && device->physical->uses_efficient_64bit)
-         needs_programming = false;
-      /* VRT or RCS doesn't need it either */
-      const bool has_vrt = devinfo->verx10 >= 300 && !INTEL_DEBUG(DEBUG_NO_VRT);
-      if (cmd_buffer->queue_family->engine_class != INTEL_ENGINE_CLASS_COMPUTE || has_vrt)
-         needs_programming = false;
+   if (fields == 0)
+      return;
 
-      if (needs_programming) {
-         genX(cmd_buffer_apply_wa_14015782607_before_state_compute_mode)(cmd_buffer);
+   const bool async_thread_limits_valid =
+      cmd_buffer->state.compute.pixel_async_compute_thread_limit != UINT8_MAX &&
+      cmd_buffer->state.compute.z_pass_async_compute_thread_limit != UINT8_MAX &&
+      cmd_buffer->state.compute.np_z_async_throttle_settings != UINT8_MAX;
+   assert(async_thread_limits_valid ||
+          (cmd_buffer->state.compute.pixel_async_compute_thread_limit == UINT8_MAX &&
+           cmd_buffer->state.compute.z_pass_async_compute_thread_limit == UINT8_MAX &&
+           cmd_buffer->state.compute.np_z_async_throttle_settings == UINT8_MAX));
 
-         anv_batch_emit(&cmd_buffer->batch, GENX(STATE_COMPUTE_MODE), cm) {
-#if GFX_VER >= 20
-            cm.AsyncComputeThreadLimit = pixel_async_compute_thread_limit;
-            cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
-            cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
-            cm.AsyncComputeThreadLimitMask = 0x7;
-            cm.ZPassAsyncComputeThreadLimitMask = 0x7;
-            cm.ZAsyncThrottlesettingsMask = 0x3;
-#else
-            cm.PixelAsyncComputeThreadLimit = pixel_async_compute_thread_limit;
-            cm.ZPassAsyncComputeThreadLimit = z_pass_async_compute_thread_limit;
-            cm.PixelAsyncComputeThreadLimitMask = 0x7;
-            cm.ZPassAsyncComputeThreadLimitMask = 0x7;
-            if (intel_device_info_is_mtl_or_arl(devinfo)) {
-               cm.ZAsyncThrottlesettings = np_z_async_throttle_settings;
-               cm.ZAsyncThrottlesettingsMask = 0x3;
-            }
+   if (async_thread_limits_valid) {
+      new_csm.pixel_async_compute_thread_limit =
+         cmd_buffer->state.compute.pixel_async_compute_thread_limit;
+      new_csm.z_pass_async_compute_thread_limit =
+         cmd_buffer->state.compute.z_pass_async_compute_thread_limit;
+      new_csm.np_z_async_throttle_settings =
+         cmd_buffer->state.compute.np_z_async_throttle_settings;
+   }
+
+   if (fields & ANV_STATE_COMPUTE_MODE_ASYNC_THREAD_LIMITS) {
+      const bool slm_or_barrier_enabled =
+         bin->info.total_shared != 0 || bin->info.wg.uses_barrier;
+      intel_compute_engine_async_threads_limit(devinfo, dispatch->threads,
+                                               slm_or_barrier_enabled,
+                                               bin->info.cs.uses_fence,
+                                               &new_csm.pixel_async_compute_thread_limit,
+                                               &new_csm.z_pass_async_compute_thread_limit,
+                                               &new_csm.np_z_async_throttle_settings);
+   }
+
+   if (uses_walker_2) {
+      cmd_buffer_set_state_compute_mode(cmd_buffer, &new_csm, fields);
+      return;
+   }
+
+   if (bin && (fields & ANV_STATE_COMPUTE_MODE_LARGE_GRF)) {
+      new_csm.large_grf_mode =
+         intel_shader_info_cs_uses_large_grf(&bin->info, dispatch->simd_size);
+   }
+
+   const uint32_t changed =
+      cmd_buffer_state_compute_mode_changed(cmd_buffer, &new_csm, fields);
+   if (changed == 0)
+      return;
+
+   const uint32_t emit = wa_14014949591 ?
+      ANV_STATE_COMPUTE_MODE_ASYNC_THREAD_LIMITS |
+      ANV_STATE_COMPUTE_MODE_LARGE_GRF : changed;
+
+   genX(cmd_buffer_apply_wa_14015782607_before_state_compute_mode)(cmd_buffer);
+
+   cmd_buffer_set_state_compute_mode(cmd_buffer, &new_csm, emit);
+
+   anv_batch_emit(&cmd_buffer->batch, GENX(STATE_COMPUTE_MODE), cm) {
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+      if (emit & ANV_STATE_COMPUTE_MODE_LARGE_GRF) {
+         cm.LargeGRFMode = new_csm.large_grf_mode != 0;
+         cm.LargeGRFModeMask = true;
+      }
 #endif
-            if (intel_needs_workaround(devinfo, 14014949591)) {
-               /* Wa_14014949591: emit the complete DW1 instead of a partial update. */
-               cm.Mask1 = 0xffff;
-            }
+
+      if (emit & ANV_STATE_COMPUTE_MODE_ASYNC_THREAD_LIMITS) {
+#if GFX_VER >= 20
+         cm.AsyncComputeThreadLimit = new_csm.pixel_async_compute_thread_limit;
+         cm.ZPassAsyncComputeThreadLimit = new_csm.z_pass_async_compute_thread_limit;
+         cm.ZAsyncThrottlesettings = new_csm.np_z_async_throttle_settings;
+         cm.AsyncComputeThreadLimitMask = 0x7;
+         cm.ZPassAsyncComputeThreadLimitMask = 0x7;
+         cm.ZAsyncThrottlesettingsMask = 0x3;
+#else
+         cm.PixelAsyncComputeThreadLimit = new_csm.pixel_async_compute_thread_limit;
+         cm.ZPassAsyncComputeThreadLimit = new_csm.z_pass_async_compute_thread_limit;
+         cm.PixelAsyncComputeThreadLimitMask = 0x7;
+         cm.ZPassAsyncComputeThreadLimitMask = 0x7;
+         if (intel_device_info_is_mtl_or_arl(devinfo)) {
+            cm.ZAsyncThrottlesettings = new_csm.np_z_async_throttle_settings;
+            cm.ZAsyncThrottlesettingsMask = 0x3;
          }
+#endif
+      }
+
+      if (wa_14014949591) {
+         /* Wa_14014949591: emit the complete DW1 instead of a partial update. */
+         cm.Mask1 = 0xffff;
       }
    }
+}
+
+void
+genX(cmd_buffer_set_dgc_compute_mode)(struct anv_cmd_buffer *cmd_buffer,
+                                      const struct anv_shader *shader)
+{
+#if GFX_VERx10 == 125 || GFX_VERx10 == 200
+   if (!cmd_buffer->device->physical->compiler->large_grf)
+      return;
+
+   if (shader) {
+      const struct intel_cs_dispatch_info dispatch =
+         brw_cs_get_dispatch_info(cmd_buffer->device->info, &shader->bin->info, NULL);
+      compute_update_state_compute_mode(cmd_buffer, shader->bin, &dispatch);
+   } else {
+      /* Execution-set compute shaders and RT trampolines use regular GRFs. */
+      compute_update_state_compute_mode(cmd_buffer, NULL, NULL);
+   }
+#endif
 }
 
 struct compute_walker_inline_params_val {
@@ -598,8 +718,8 @@ emit_indirect_compute_walker(struct anv_cmd_buffer *cmd_buffer,
       .unaligned_x_offset = 0,
    };
 
-   compute_update_async_threads_limit(cmd_buffer, comp_state->shader->bin,
-                                      &dispatch);
+   compute_update_state_compute_mode(cmd_buffer, comp_state->shader->bin,
+                                     &dispatch);
 
    if (GFX_VERx10 >= 350 && device->physical->uses_efficient_64bit) {
 #if GFX_VERx10 >= 350
@@ -671,8 +791,8 @@ emit_compute_walker(struct anv_cmd_buffer *cmd_buffer,
    const struct anv_bind_point_state *bind_state = comp_state->base;
    const bool predicate = cmd_buffer->state.conditional_render_enabled;
 
-   compute_update_async_threads_limit(cmd_buffer, comp_state->shader->bin,
-                                      &dispatch);
+   compute_update_state_compute_mode(cmd_buffer, comp_state->shader->bin,
+                                     &dispatch);
 
    uint64_t push_addr64 = anv_address_physical(
       anv_state_pool_state_address(anv_device_get_dynamic_state_pool(device),
@@ -1650,8 +1770,8 @@ cmd_buffer_trace_rays(struct anv_cmd_buffer *cmd_buffer,
 
    assert(threads_per_group <= device->info->max_cs_workgroup_threads);
 
-   compute_update_async_threads_limit(cmd_buffer, device->rt_trampoline->bin,
-                                      &dispatch);
+   compute_update_state_compute_mode(cmd_buffer, device->rt_trampoline->bin,
+                                     &dispatch);
 
    if (GFX_VERx10 >= 350 && device->physical->uses_efficient_64bit) {
 #if GFX_VERx10 >= 350
