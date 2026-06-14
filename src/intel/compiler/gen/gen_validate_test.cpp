@@ -40,6 +40,9 @@ static const struct {
       unsigned le;
       unsigned lt;
 
+      unsigned max_grfs_ge;
+      unsigned max_grfs_le;
+
       bool is_9lp;
       bool is_not_9lp;
 
@@ -153,19 +156,19 @@ static const struct {
 
 
    /* GFX register numbers. */
-   { "mov (4) r127 r127",        VALID,                                                      { .lt = 200 } },
-   { "mov (4) r128 r1",          "Destination GRF register number 128 exceeds maximum 127.", { .lt = 125 } },
-   { "mov (4) r0 r128",          "Source 0 GRF register number 128 exceeds maximum 127.",    { .lt = 125 } },
-   { "mov (4) r256 r1",          "Destination GRF register number 256 exceeds maximum 255.", { .ge = 125 } },
-   { "mov (4) r0 r256",          "Source 0 GRF register number 256 exceeds maximum 255.",    { .ge = 125 } },
-   { "mov (4) r[a0.0 + 128] r1", VALID,                                                      { .lt = 200 } },
-   { "mov (4) r0 r[a0.0 + 128]", VALID,                                                      { .lt = 200 } },
+   { "mov (4) r127 r127",        VALID,                                                 { .max_grfs_ge = 128 } },
+   { "mov (4) r128 r1",          "Destination GRF register number 128 exceeds maximum", { .max_grfs_le = 128 } },
+   { "mov (4) r0 r128",          "Source 0 GRF register number 128 exceeds maximum",    { .max_grfs_le = 128 } },
 
-   { "mov (4) r255 r255",        VALID,                                                      { .ge = 200 } },
-   { "mov (4) r256 r1",          "Destination GRF register number 256 exceeds maximum 255.", { .ge = 200 } },
-   { "mov (4) r0 r256",          "Source 0 GRF register number 256 exceeds maximum 255.",    { .ge = 200 } },
-   { "mov (4) r[a0.0 + 256] r1", VALID,                                                      { .ge = 200 } },
-   { "mov (4) r0 r[a0.0 + 256]", VALID,                                                      { .ge = 200 } },
+   { "mov (4) r255 r255",        VALID,                                                 { .max_grfs_ge = 256 } },
+   { "mov (4) r256 r1",          "Destination GRF register number 256 exceeds maximum", { .max_grfs_le = 256 } },
+   { "mov (4) r0 r256",          "Source 0 GRF register number 256 exceeds maximum",    { .max_grfs_le = 256 } },
+
+   /* "+ 256" is the indirect addr_imm offset, not a GRF number.  It aliases
+    * nr in gen_operand and must not be checked against max_grfs.
+    */
+   { "mov (4) r[a0.0 + 256] r1", VALID },
+   { "mov (4) r0 r[a0.0 + 256]", VALID },
 
 
    /* Conditional modifier not encodable. */
@@ -2272,12 +2275,17 @@ TEST(gen_validate_test, validation_table)
       for (const auto &platform : platforms) {
          const struct intel_device_info *devinfo = &platform.devinfo;
          const unsigned verx10 = devinfo->verx10;
+         const bool has_vrt = verx10 >= 300;
+         const unsigned max_grfs =
+            (has_vrt || devinfo->has_large_grf) ? 256 : 128;
 
          if ((t.eq && verx10 != t.eq) ||
              (t.ge && verx10 < t.ge) ||
              (t.gt && verx10 <= t.gt) ||
              (t.le && verx10 > t.le) ||
              (t.lt && verx10 >= t.lt) ||
+             (t.max_grfs_ge && max_grfs < t.max_grfs_ge) ||
+             (t.max_grfs_le && max_grfs > t.max_grfs_le) ||
              (t.is_9lp && !intel_device_info_is_9lp(devinfo)) ||
              (t.is_not_9lp && intel_device_info_is_9lp(devinfo)) ||
              (t.has_bfloat16 && !devinfo->has_bfloat16) ||
