@@ -662,8 +662,8 @@ pvr_get_image_format_properties(struct pvr_physical_device *pdevice,
    }
 
    if (info->type == VK_IMAGE_TYPE_3D) {
-      const VkImageUsageFlags transfer_usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                                               VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+//      const VkImageUsageFlags transfer_usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+//                                               VK_IMAGE_USAGE_TRANSFER_DST_BIT;
 
       /* We don't support 3D depth/stencil images. */
       if (tiling_features2 & VK_FORMAT_FEATURE_2_DEPTH_STENCIL_ATTACHMENT_BIT) {
@@ -672,9 +672,11 @@ pvr_get_image_format_properties(struct pvr_physical_device *pdevice,
       }
 
       /* Linear tiled 3D images may only be used for transfer or blit
-       * operations.
+       * operations, and then only when vk_meta is not in use. For now,
+       * punt and disable. This only actually affects the e5b9g9r9_ufloat
+       * format, as the others fail the "usage & ~transfer_usage" test.
        */
-      if (tiling == VK_IMAGE_TILING_LINEAR && usage & ~transfer_usage) {
+      if (tiling == VK_IMAGE_TILING_LINEAR /*&& usage & ~transfer_usage*/) {
          result = vk_error(pdevice, VK_ERROR_FORMAT_NOT_SUPPORTED);
          goto err_unsupported_format;
       }
