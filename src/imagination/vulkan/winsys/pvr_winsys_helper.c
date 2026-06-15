@@ -122,6 +122,31 @@ VkResult pvr_winsys_helper_heap_alloc(struct pvr_winsys_heap *const heap,
    return VK_SUCCESS;
 }
 
+VkResult pvr_winsys_helper_heap_alloc_addr(struct pvr_winsys_heap *const heap,
+                                           uint64_t size,
+                                           uint64_t addr,
+                                           struct pvr_winsys_vma *const vma_out)
+{
+   struct pvr_winsys_vma vma = {
+      .heap = heap,
+   };
+   assert(util_is_aligned(addr, heap->page_size));
+   vma.size = ALIGN_POT(size, heap->page_size);
+
+   pthread_mutex_lock(&heap->lock);
+   if (util_vma_heap_alloc_addr(&heap->vma_heap, addr, size))
+       vma.dev_addr = PVR_DEV_ADDR(addr);
+   pthread_mutex_unlock(&heap->lock);
+
+   if (!vma.dev_addr.addr)
+      return vk_error(NULL, VK_ERROR_OUT_OF_DEVICE_MEMORY);
+
+   p_atomic_inc(&heap->ref_count);
+
+   *vma_out = vma;
+   return VK_SUCCESS;
+}
+
 void pvr_winsys_helper_heap_free(struct pvr_winsys_vma *const vma)
 {
    struct pvr_winsys_heap *const heap = vma->heap;

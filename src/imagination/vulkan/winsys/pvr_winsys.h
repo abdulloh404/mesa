@@ -383,6 +383,10 @@ struct pvr_winsys_ops {
                           uint64_t size,
                           uint64_t alignment,
                           struct pvr_winsys_vma **vma_out);
+   VkResult (*heap_alloc_addr)(struct pvr_winsys_heap *heap,
+                               uint64_t size,
+                               uint64_t addr,
+                               struct pvr_winsys_vma **vma_out);
    void (*heap_free)(struct pvr_winsys_vma *vma);
 
    VkResult (*vma_map)(struct pvr_winsys_vma *vma,

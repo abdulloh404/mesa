@@ -60,6 +60,10 @@ VkResult pvr_winsys_helper_heap_alloc(struct pvr_winsys_heap *const heap,
                                       uint64_t size,
                                       uint64_t alignment,
                                       struct pvr_winsys_vma *const vma);
+VkResult pvr_winsys_helper_heap_alloc_addr(struct pvr_winsys_heap *const heap,
+                                           uint64_t size,
+                                           uint64_t addr,
+                                           struct pvr_winsys_vma *const vma);
 void pvr_winsys_helper_heap_free(struct pvr_winsys_vma *const vma);
 
 VkResult pvr_winsys_helper_allocate_static_memory(
