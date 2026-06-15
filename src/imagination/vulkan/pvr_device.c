@@ -515,12 +515,9 @@ VkResult pvr_bind_memory(struct pvr_device *device,
                          VkDeviceSize offset,
                          VkDeviceSize size,
                          VkDeviceSize alignment,
-                         struct pvr_winsys_vma **const vma_out,
+                         struct pvr_winsys_vma *const vma,
                          pvr_dev_addr_t *const dev_addr_out)
 {
-   VkDeviceSize virt_size =
-      size + (offset & (device->heaps.general_heap->page_size - 1));
-   struct pvr_winsys_vma *vma;
    pvr_dev_addr_t dev_addr;
    VkResult result;
 
@@ -537,33 +534,18 @@ VkResult pvr_bind_memory(struct pvr_device *device,
    assert(offset % alignment == 0);
    assert(offset < mem->bo->size);
 
-   result = device->ws->ops->heap_alloc(device->heaps.general_heap,
-                                        virt_size,
-                                        alignment,
-                                        &vma);
-   if (result != VK_SUCCESS)
-      goto err_out;
-
    result = device->ws->ops->vma_map(vma, mem->bo, offset, size, &dev_addr);
    if (result != VK_SUCCESS)
-      goto err_free_vma;
+      return result;
 
    *dev_addr_out = dev_addr;
-   *vma_out = vma;
 
    return VK_SUCCESS;
-
-err_free_vma:
-   device->ws->ops->heap_free(vma);
-
-err_out:
-   return result;
 }
 
 void pvr_unbind_memory(struct pvr_device *device, struct pvr_winsys_vma *vma)
 {
    device->ws->ops->vma_unmap(vma);
-   device->ws->ops->heap_free(vma);
 }
 
 VkResult pvr_BindBufferMemory2(VkDevice _device,
@@ -582,7 +564,7 @@ VkResult pvr_BindBufferMemory2(VkDevice _device,
                                         pBindInfos[i].memoryOffset,
                                         buffer->vk.size,
                                         buffer->alignment,
-                                        &buffer->vma,
+                                        buffer->vma,
                                         &buffer->dev_addr);
       if (result != VK_SUCCESS) {
          while (i--) {
@@ -736,6 +718,16 @@ VkResult pvr_CreateBuffer(VkDevice _device,
    assert(buffer->vk.usage != 0);
    buffer->alignment = alignment;
 
+   uint64_t vma_size_B = align64(buffer->vk.size, alignment);
+   VkResult result;
+
+   result = device->ws->ops->heap_alloc(device->heaps.general_heap,
+                                        vma_size_B,
+                                        alignment,
+                                        &buffer->vma);
+   if (result != VK_SUCCESS)
+      return result;
+
    *pBuffer = pvr_buffer_to_handle(buffer);
 
    return VK_SUCCESS;
@@ -776,8 +768,10 @@ void pvr_DestroyBuffer(VkDevice _device,
    if (!buffer)
       return;
 
-   if (buffer->vma)
+   if (buffer->vma->bo)
       pvr_unbind_memory(device, buffer->vma);
+
+   device->ws->ops->heap_free(buffer->vma);
 
    vk_buffer_destroy(&device->vk, pAllocator, &buffer->vk);
 }

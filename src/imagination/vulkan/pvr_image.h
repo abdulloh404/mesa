@@ -53,7 +53,7 @@ struct pvr_image_plane {
 struct pvr_image {
    struct vk_image vk;
 
-   /* vma this image is bound to */
+   /* vma of this image that memory can be bound to */
    struct pvr_winsys_vma *vma;
 
    /* Device address the image is mapped to in device virtual address space */

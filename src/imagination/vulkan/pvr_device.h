@@ -205,7 +205,7 @@ VkResult pvr_bind_memory(struct pvr_device *device,
                          VkDeviceSize offset,
                          VkDeviceSize size,
                          VkDeviceSize alignment,
-                         struct pvr_winsys_vma **const vma_out,
+                         struct pvr_winsys_vma *const vma,
                          pvr_dev_addr_t *const dev_addr_out);
 void pvr_unbind_memory(struct pvr_device *device, struct pvr_winsys_vma *vma);
 
