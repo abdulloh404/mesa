@@ -358,6 +358,43 @@ anv_xe_dump_pipeline(struct anv_device *device,
       fprintf(f, "(no pipeline was bound at the time of the hang)\n");
 }
 
+/* Query and dump any VM page faults that were recorded by the KMD for this
+ * VM at the time of the hang.  The buffer is allocated by the ioctl and freed
+ * here after printing.
+ */
+static void
+anv_xe_dump_vm_faults(struct anv_device *device, FILE *f)
+{
+   struct intel_pagefault_buffer *faults =
+      anv_xe_device_alloc_get_vm_faults(device);
+
+   if (!faults) {
+      fprintf(f, "(no VM faults recorded or query unsupported)\n");
+      return;
+   }
+
+   if (faults->size == 0) {
+      fprintf(f, "(no VM faults)\n");
+      free(faults);
+      return;
+   }
+
+   for (unsigned i = 0; i < faults->size; i++) {
+      fprintf(f,
+              "[%u] addr=0x%016" PRIx64
+              " page_size=0x%04x"
+              " access=%s type=%s level=%s\n",
+              i,
+              faults->items[i].address,
+              faults->items[i].precision,
+              intel_pagefault_access_to_string(faults->items[i].access),
+              intel_pagefault_type_to_string(faults->items[i].type),
+              intel_pagefault_level_to_string(faults->items[i].level));
+   }
+
+   free(faults);
+}
+
 /* Dump the full VA bind/unbind history from the address binding tracker. */
 static void
 anv_xe_dump_bo_history(struct anv_device *device, FILE *f)
@@ -448,6 +485,9 @@ anv_xe_decode_hang_snapshot(struct anv_device *device, struct anv_queue *queue)
    fprintf(f, "\n========== Queue and pipeline state ==========\n");
    anv_xe_dump_queue_info(queue, f);
    anv_xe_dump_pipeline(device, snap->cmd_buffer, f);
+
+   fprintf(f, "\n========== VM page faults ==========\n");
+   anv_xe_dump_vm_faults(device, f);
 
    fprintf(f, "\n========== BO history ==========\n");
    anv_xe_dump_bo_history(device, f);
