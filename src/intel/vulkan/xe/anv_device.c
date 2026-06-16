@@ -36,6 +36,12 @@
 #include "decoder/intel_decoder.h"
 #include "util/os_time.h"
 #include "util/u_dynarray.h"
+#include "git_sha1.h"
+
+#ifndef _WIN32
+#include <sys/utsname.h>
+#include <unistd.h>
+#endif
 
 bool anv_xe_device_destroy_vm(struct anv_device *device)
 {
@@ -377,6 +383,175 @@ anv_xe_dump_app_info(struct anv_device *device, FILE *f)
            VK_VERSION_PATCH(app->api_version));
 }
 
+/* Read a single integer from a sysfs file; returns -1 on failure. */
+static int
+anv_xe_read_sysfs_int(const char *path)
+{
+   FILE *fp = fopen(path, "r");
+   if (!fp)
+      return -1;
+   int val = -1;
+   if (fscanf(fp, "%d", &val) != 1)
+      val = -1;
+   fclose(fp);
+   return val;
+}
+
+/* Dump GPU and driver identification: Mesa/kernel version, topology,
+ * sysfs frequency, memory regions, PCI info, and Xe engine instances.
+ */
+static void
+anv_xe_dump_gpu_info(struct anv_device *device, FILE *f)
+{
+#ifndef _WIN32
+   const struct intel_device_info *info = device->info;
+   const struct anv_physical_device *pdev = device->physical;
+   char kernel_ver[128] = {0};
+   struct utsname u;
+
+   if (uname(&u) == 0)
+      snprintf(kernel_ver, sizeof(kernel_ver), "%s", u.release);
+
+   fprintf(f, "Mesa version: " PACKAGE_VERSION MESA_GIT_SHA1 "\n");
+   fprintf(f, "Device name:  %s (kernel %s)\n\n", info->name, kernel_ver);
+
+   /* GPU topology */
+   unsigned eu_total = intel_device_info_eu_total(info);
+
+   fprintf(f, "GPU topology:\n");
+   fprintf(f, "    num_slices           = %u\n", info->num_slices);
+   fprintf(f, "    num_subslices        = %u\n", info->subslice_total);
+   fprintf(f, "    max_eus_per_subslice = %u\n", info->max_eus_per_subslice);
+   fprintf(f, "    eu_total             = %u\n", eu_total);
+   fprintf(f, "    num_thread_per_eu    = %u\n", info->num_thread_per_eu);
+   fprintf(f, "    grf_size             = %u bytes\n", info->grf_size);
+   fprintf(f, "    l3_banks             = %u\n", info->l3_banks);
+   fprintf(f, "    max_cs_workgroup_threads = %u\n", info->max_cs_workgroup_threads);
+
+   /* GPU frequency via Xe sysfs (tile0/gt0/freq0/) */
+   {
+      char proc_path[64], dev_node[128];
+      int card_id = -1;
+      snprintf(proc_path, sizeof(proc_path), "/proc/self/fd/%d", pdev->local_fd);
+      ssize_t len = readlink(proc_path, dev_node, sizeof(dev_node) - 1);
+      if (len > 0) {
+         dev_node[len] = '\0';
+         const char *rend = strstr(dev_node, "renderD");
+         if (rend)
+            card_id = atoi(rend + 7) - 128; /* renderD(128+N) → cardN */
+      }
+
+      char freq_base[128];
+      snprintf(freq_base, sizeof(freq_base),
+               "/sys/class/drm/card%d/device/tile0/gt0/freq0",
+               card_id >= 0 ? card_id : 0);
+
+      char path[192];
+      snprintf(path, sizeof(path), "%s/max_freq", freq_base);
+      int max_freq = anv_xe_read_sysfs_int(path);
+      snprintf(path, sizeof(path), "%s/act_freq", freq_base);
+      int act_freq = anv_xe_read_sysfs_int(path);
+      snprintf(path, sizeof(path), "%s/rp0_freq", freq_base);
+      int rp0_freq = anv_xe_read_sysfs_int(path);
+
+      fprintf(f, "\nGPU frequency:\n");
+      if (max_freq >= 0)
+         fprintf(f, "    max_freq    = %d MHz\n", max_freq);
+      if (act_freq >= 0)
+         fprintf(f, "    act_freq    = %d MHz  (actual at hang time)\n", act_freq);
+      if (rp0_freq >= 0)
+         fprintf(f, "    rp0_freq    = %d MHz  (base RP0 freq)\n", rp0_freq);
+
+      int peak_mhz = (max_freq >= 0) ? max_freq : (rp0_freq >= 0 ? rp0_freq : -1);
+      if (peak_mhz > 0 && eu_total > 0) {
+         double gflops = (double)eu_total * info->num_thread_per_eu *
+                         2.0 * 2.0 * peak_mhz / 1000.0;
+         fprintf(f, "    peak_gflops = %.0f GFLOPS  (estimated)\n", gflops);
+      }
+   }
+
+   /* Memory */
+   fprintf(f, "\nMemory:\n");
+   uint64_t sram_total = info->mem.sram.mappable.size + info->mem.sram.unmappable.size;
+   uint64_t vram_total = info->mem.vram.mappable.size + info->mem.vram.unmappable.size;
+
+   if (sram_total > 0)
+      fprintf(f, "    system_ram   = %" PRIu64 " MB (%" PRIu64 " MB free)\n",
+              sram_total >> 20, info->mem.sram.mappable.free >> 20);
+   if (vram_total > 0)
+      fprintf(f, "    device_local = %" PRIu64 " MB  (mappable: %" PRIu64 " MB"
+              "  unmappable: %" PRIu64 " MB)\n",
+              vram_total >> 20,
+              info->mem.vram.mappable.size >> 20,
+              info->mem.vram.unmappable.size >> 20);
+   if (info->gtt_size > 0)
+      fprintf(f, "    gtt_size     = %" PRIu64 " GB\n", info->gtt_size >> 30);
+   if (info->aperture_bytes > 0)
+      fprintf(f, "    aperture     = %" PRIu64 " MB\n", info->aperture_bytes >> 20);
+   fprintf(f, "    has_local_mem = %s\n",
+           info->has_local_mem ? "yes (discrete)" : "no (integrated)");
+   fprintf(f, "    has_llc       = %s\n", info->has_llc ? "yes" : "no");
+
+   /* PCI identification */
+   fprintf(f, "\nIdentification:\n");
+   fprintf(f, "    pci (domain:bus:dev.func) = %04x:%02x:%02x.%x\n",
+           info->pci_domain, info->pci_bus, info->pci_dev, info->pci_func);
+   fprintf(f, "    pci_device_id  = 0x%04x\n", info->pci_device_id);
+   fprintf(f, "    pci_revision   = 0x%02x\n", info->pci_revision_id);
+   fprintf(f, "    platform       = %u\n", (unsigned)info->platform);
+   fprintf(f, "    ver            = %u  verx10 = %u\n", info->ver, info->verx10);
+   fprintf(f, "    gt             = %u\n", info->gt);
+   fprintf(f, "    revision       = %u\n", info->revision);
+
+   /* Xe engine instances */
+   {
+      struct drm_xe_query_engines *qe =
+         xe_device_query_alloc_fetch(pdev->local_fd,
+                                     DRM_XE_DEVICE_QUERY_ENGINES, NULL);
+      if (qe) {
+         uint32_t counts[6] = {0};
+         for (uint32_t i = 0; i < qe->num_engines; i++) {
+            uint16_t cls = qe->engines[i].instance.engine_class;
+            if (cls < ARRAY_SIZE(counts))
+               counts[cls]++;
+         }
+         static const char * const class_names[] = {
+            [DRM_XE_ENGINE_CLASS_RENDER]        = "RENDER",
+            [DRM_XE_ENGINE_CLASS_COPY]          = "COPY",
+            [DRM_XE_ENGINE_CLASS_VIDEO_DECODE]  = "VIDEO_DECODE",
+            [DRM_XE_ENGINE_CLASS_VIDEO_ENHANCE] = "VIDEO_ENHANCE",
+            [DRM_XE_ENGINE_CLASS_COMPUTE]       = "COMPUTE",
+            [DRM_XE_ENGINE_CLASS_VM_BIND]       = "VM_BIND",
+         };
+         fprintf(f, "\nXe engine instances:\n");
+         for (uint32_t c = 0; c < ARRAY_SIZE(counts); c++) {
+            if (counts[c])
+               fprintf(f, "    %-16s  instances: %u\n",
+                       class_names[c], counts[c]);
+         }
+         free(qe);
+      }
+   }
+#endif
+}
+
+/* Append the last 60 lines of dmesg for kernel-side context around the hang. */
+static void
+anv_xe_dump_dmesg(FILE *f)
+{
+#ifndef _WIN32
+   char line[2048];
+   FILE *p = popen("/bin/dmesg | /bin/tail -n60", "r");
+
+   fprintf(f, "\nLast 60 lines of dmesg:\n\n");
+   if (p) {
+      while (fgets(line, sizeof(line), p))
+         fputs(line, f);
+      pclose(p);
+   }
+#endif
+}
+
 /* Query and dump any VM page faults that were recorded by the KMD for this
  * VM at the time of the hang.  The buffer is allocated by the ioctl and freed
  * here after printing.
@@ -508,11 +683,17 @@ anv_xe_decode_hang_snapshot(struct anv_device *device, struct anv_queue *queue)
    fprintf(f, "\n========== Application info ==========\n");
    anv_xe_dump_app_info(device, f);
 
+   fprintf(f, "\n========== GPU info ==========\n");
+   anv_xe_dump_gpu_info(device, f);
+
    fprintf(f, "\n========== VM page faults ==========\n");
    anv_xe_dump_vm_faults(device, f);
 
    fprintf(f, "\n========== BO history ==========\n");
    anv_xe_dump_bo_history(device, f);
+
+   fprintf(f, "\n========== dmesg ==========\n");
+   anv_xe_dump_dmesg(f);
 
    fclose(f);
 
