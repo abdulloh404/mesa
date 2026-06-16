@@ -646,6 +646,7 @@ can_use_opsel(amd_gfx_level gfx_level, aco_opcode op, int idx)
    case aco_opcode::v_and_b16:
    case aco_opcode::v_or_b16:
    case aco_opcode::v_xor_b16:
+   case aco_opcode::v_bitop3_b16:
    case aco_opcode::v_mul_lo_u16_e64: return true;
    case aco_opcode::v_pack_b32_f16:
    case aco_opcode::v_cvt_pknorm_i16_f16:
@@ -918,6 +919,7 @@ get_subdword_operand_stride(Program* program, const Instruction* instr, unsigned
    case aco_opcode::v_or_b32:
    case aco_opcode::v_xor_b32:
    case aco_opcode::v_cndmask_b32:
+   case aco_opcode::v_bitop3_b32:
       return program->gfx_level >= GFX11 && instr->definitions[0].bytes() <= 2 ? 2 : 4;
    case aco_opcode::v_cvt_f32_ubyte0: return 1;
    case aco_opcode::ds_write_b8:
@@ -975,7 +977,8 @@ get_subdword_definition_caps(Program* program, const Instruction* instr, unsigne
 
       if ((instr->opcode == aco_opcode::v_cndmask_b32 || instr->opcode == aco_opcode::v_mov_b32 ||
            instr->opcode == aco_opcode::v_not_b32 || instr->opcode == aco_opcode::v_and_b32 ||
-           instr->opcode == aco_opcode::v_or_b32 || instr->opcode == aco_opcode::v_xor_b32) &&
+           instr->opcode == aco_opcode::v_or_b32 || instr->opcode == aco_opcode::v_xor_b32 ||
+           instr->opcode == aco_opcode::v_bitop3_b32) &&
           program->gfx_level >= GFX11) {
          /* Convert to 16bit opcode on demand. */
          caps.overwrite_bytes = 2;
