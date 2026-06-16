@@ -1288,10 +1288,20 @@ VkResult anv_CreateDevice(
    simple_mtx_init(&device->accel_struct_build.mutex, mtx_plain);
    simple_mtx_init(&device->fp64_mutex, mtx_plain);
 
+   if (device->info->kmd_type == INTEL_KMD_TYPE_XE &&
+       device->vk.enabled_features.deviceFaultVendorBinaryEXT) {
+      if (!anv_xe_init_address_binding_tracker(device)) {
+         result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+         goto fail_accel_struct_mutex;
+      }
+   }
+
    *pDevice = anv_device_to_handle(device);
 
    return VK_SUCCESS;
 
+ fail_accel_struct_mutex:
+   simple_mtx_destroy(&device->accel_struct_build.mutex);
  fail_meta_device:
    vk_meta_device_finish(&device->vk, &device->meta_device);
  fail_utrace:
@@ -1522,6 +1532,9 @@ void anv_DestroyDevice(
 
    simple_mtx_destroy(&device->accel_struct_build.mutex);
    simple_mtx_destroy(&device->fp64_mutex);
+
+   if (device->addr_binding_tracker)
+      anv_xe_finish_address_binding_tracker(device);
 
    ralloc_free(device->gpu_hang_report);
    ralloc_free(device->fp64_nir);

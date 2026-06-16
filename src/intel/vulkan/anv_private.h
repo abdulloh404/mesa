@@ -952,6 +952,27 @@ struct anv_bo_cache {
    pthread_mutex_t mutex;
 };
 
+/** Per-BO-bind/unbind event recorded for VK_EXT_device_address_binding_report. */
+struct anv_address_binding_report {
+   uint64_t                           timestamp;
+   uint64_t                           va;
+   uint64_t                           size;
+   VkDeviceAddressBindingFlagsEXT     flags;
+   VkDeviceAddressBindingTypeEXT      binding_type;
+   uint64_t                           object_handle;
+   VkObjectType                       object_type;
+};
+
+/**
+ * Internal messenger that listens to address-binding events and stores them
+ * in a dynarray so they can be included in hang reports.
+ */
+struct anv_address_binding_tracker {
+   simple_mtx_t                       mtx;
+   struct util_dynarray               reports; /* anv_address_binding_report */
+   VkDebugUtilsMessengerEXT           messenger;
+};
+
 VkResult anv_bo_cache_init(struct anv_bo_cache *cache,
                            struct anv_device *device);
 void anv_bo_cache_finish(struct anv_bo_cache *cache);
@@ -2877,6 +2898,12 @@ struct anv_device {
    struct vk_meta_device meta_device;
 
    struct pb_slabs bo_slabs[3];
+
+   /**
+    * Tracker for VK_EXT_device_address_binding_report events.
+    * Only allocated when deviceFaultVendorBinaryEXT is enabled on Xe.
+    */
+   struct anv_address_binding_tracker *addr_binding_tracker;
 
    struct {
       mtx_t mutex;

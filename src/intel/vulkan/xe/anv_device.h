@@ -53,3 +53,6 @@ void
 anv_xe_snapshot_submit(struct anv_queue *queue,
                        uint32_t cmd_buffer_count,
                        struct anv_cmd_buffer **cmd_buffers);
+
+bool anv_xe_init_address_binding_tracker(struct anv_device *device);
+void anv_xe_finish_address_binding_tracker(struct anv_device *device);

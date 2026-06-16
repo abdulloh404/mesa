@@ -420,8 +420,12 @@ xe_queue_exec_locked(struct anv_queue *queue,
     * gets banned later, anv_xe_get_device_status() will find this snapshot
     * and decode the batch before marking the device lost.
     */
-   if (result == VK_SUCCESS && cmd_buffer_count > 0)
+   if (result == VK_SUCCESS && cmd_buffer_count > 0 &&
+       queue->device->vk.enabled_features.deviceFaultVendorBinaryEXT) {
+      mesa_logi("anv: saving hang snapshot for queue %u (%u cmd_buffers)",
+                queue->vk.index_in_family, cmd_buffer_count);
       anv_xe_snapshot_submit(queue, cmd_buffer_count, cmd_buffers);
+   }
 
    if (result == VK_SUCCESS && utrace_submit) {
       struct vk_sync_signal signal = {

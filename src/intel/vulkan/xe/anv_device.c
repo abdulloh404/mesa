@@ -23,13 +23,19 @@
 #include "xe/anv_device.h"
 #include "anv_private.h"
 #include "vk_debug_utils.h"
+#include "vk_common_entrypoints.h"
+#include "vk_enum_to_str.h"
 
 #include "drm-uapi/gpu_scheduler.h"
 #include "drm-uapi/xe_drm.h"
 
 #include "common/xe/intel_device_query.h"
+#include "common/xe/intel_queue.h"
+#include "common/intel_engine.h"
 #include "common/xe/intel_gem.h"
 #include "decoder/intel_decoder.h"
+#include "util/os_time.h"
+#include "util/u_dynarray.h"
 
 bool anv_xe_device_destroy_vm(struct anv_device *device)
 {
@@ -252,6 +258,34 @@ hang_snapshot_get_bo(void *userdata, bool ppgtt, uint64_t address)
    return anv_decode_get_bo_from_pools(device, address);
 }
 
+/* Dump the full VA bind/unbind history from the address binding tracker. */
+static void
+anv_xe_dump_bo_history(struct anv_device *device, FILE *f)
+{
+   struct anv_address_binding_tracker *tracker = device->addr_binding_tracker;
+
+   if (!tracker) {
+      fprintf(f, "(address binding tracker not enabled)\n");
+      return;
+   }
+
+   simple_mtx_lock(&tracker->mtx);
+   util_dynarray_foreach(&tracker->reports,
+                         struct anv_address_binding_report, report) {
+      fprintf(f,
+              "timestamp=%" PRIu64
+              " VA=0x%016" PRIx64 "-0x%016" PRIx64
+              " %s object_type=%s handle=0x%" PRIx64 "\n",
+              report->timestamp,
+              report->va, report->va + report->size,
+              (report->binding_type ==
+               VK_DEVICE_ADDRESS_BINDING_TYPE_BIND_EXT) ? "bind" : "unbind",
+              vk_ObjectType_to_str(report->object_type),
+              report->object_handle);
+   }
+   simple_mtx_unlock(&tracker->mtx);
+}
+
 /* Decode the last submitted batch on a queue ban and store the output in
  * device->gpu_hang_report for retrieval via vkGetDeviceFaultInfoEXT.
  */
@@ -310,6 +344,10 @@ anv_xe_decode_hang_snapshot(struct anv_device *device, struct anv_queue *queue)
                      false);
 
    intel_batch_decode_ctx_finish(&decoder);
+
+   fprintf(f, "\n========== BO history ==========\n");
+   anv_xe_dump_bo_history(device, f);
+
    fclose(f);
 
    /* Assemble into device->gpu_hang_report (replaces any previous report). */
@@ -388,4 +426,96 @@ struct intel_pagefault_buffer *
 anv_xe_device_alloc_get_vm_faults(struct anv_device *device)
 {
    return xe_gem_alloc_get_vm_faults(device->fd, device->vm_id);
+}
+
+/* Address binding tracker
+ * Registers an internal VkDebugUtilsMessengerEXT that records every
+ * VK_EXT_device_address_binding_report event into a dynarray.  The stored
+ * history is then included in the GPU hang report.
+ */
+static VkBool32 VKAPI_PTR
+anv_xe_address_binding_callback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
+                                VkDebugUtilsMessageTypeFlagsEXT types,
+                                const VkDebugUtilsMessengerCallbackDataEXT *cb_data,
+                                void *userdata)
+{
+   struct anv_address_binding_tracker *tracker = userdata;
+   const VkDeviceAddressBindingCallbackDataEXT *data;
+
+   if (!cb_data)
+      return VK_FALSE;
+
+   data = vk_find_struct_const(cb_data->pNext,
+                               DEVICE_ADDRESS_BINDING_CALLBACK_DATA_EXT);
+   if (!data)
+      return VK_FALSE;
+
+   simple_mtx_lock(&tracker->mtx);
+
+   for (uint32_t i = 0; i < cb_data->objectCount; i++) {
+      struct anv_address_binding_report report = {
+         .timestamp     = os_time_get_nano(),
+         .va            = data->baseAddress & ((1ull << 48) - 1),
+         .size          = data->size,
+         .flags         = data->flags,
+         .binding_type  = data->bindingType,
+         .object_handle = cb_data->pObjects[i].objectHandle,
+         .object_type   = cb_data->pObjects[i].objectType,
+      };
+      util_dynarray_append_typed(&tracker->reports,
+                                 struct anv_address_binding_report, report);
+   }
+
+   simple_mtx_unlock(&tracker->mtx);
+   return VK_FALSE;
+}
+
+bool
+anv_xe_init_address_binding_tracker(struct anv_device *device)
+{
+   struct anv_instance *instance = device->physical->instance;
+
+   device->addr_binding_tracker =
+      calloc(1, sizeof(*device->addr_binding_tracker));
+   if (!device->addr_binding_tracker)
+      return false;
+
+   simple_mtx_init(&device->addr_binding_tracker->mtx, mtx_plain);
+   util_dynarray_init(&device->addr_binding_tracker->reports, NULL);
+
+   VkDebugUtilsMessengerCreateInfoEXT create_info = {
+      .sType           = VK_STRUCTURE_TYPE_DEBUG_UTILS_MESSENGER_CREATE_INFO_EXT,
+      .messageSeverity = VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT,
+      .messageType     = VK_DEBUG_UTILS_MESSAGE_TYPE_DEVICE_ADDRESS_BINDING_BIT_EXT,
+      .pfnUserCallback = anv_xe_address_binding_callback,
+      .pUserData       = device->addr_binding_tracker,
+   };
+
+   VkResult result =
+      vk_common_CreateDebugUtilsMessengerEXT(anv_instance_to_handle(instance),
+                                             &create_info, NULL,
+                                             &device->addr_binding_tracker->messenger);
+   if (result != VK_SUCCESS) {
+      util_dynarray_fini(&device->addr_binding_tracker->reports);
+      simple_mtx_destroy(&device->addr_binding_tracker->mtx);
+      free(device->addr_binding_tracker);
+      device->addr_binding_tracker = NULL;
+      return false;
+   }
+
+   return true;
+}
+
+void
+anv_xe_finish_address_binding_tracker(struct anv_device *device)
+{
+   struct anv_instance *instance = device->physical->instance;
+   struct anv_address_binding_tracker *tracker = device->addr_binding_tracker;
+
+   vk_common_DestroyDebugUtilsMessengerEXT(anv_instance_to_handle(instance),
+                                           tracker->messenger, NULL);
+   util_dynarray_fini(&tracker->reports);
+   simple_mtx_destroy(&tracker->mtx);
+   free(tracker);
+   device->addr_binding_tracker = NULL;
 }
