@@ -31,6 +31,8 @@
 
 struct anv_device;
 struct anv_physical_device;
+struct anv_queue;
+struct anv_cmd_buffer;
 
 bool anv_xe_device_destroy_vm(struct anv_device *device);
 VkResult anv_xe_device_setup_vm(struct anv_device *device);
@@ -41,3 +43,13 @@ VkResult
 anv_xe_physical_device_get_parameters(struct anv_physical_device *device);
 VkResult
 anv_xe_physical_device_init_memory_types(struct anv_physical_device *device);
+
+/**
+ * Capture a snapshot of the BOs from a submission so they can
+ * be decoded if the queue is later found to be banned by the KMD.
+ * Called from xe_queue_exec_locked() after a successful exec ioctl.
+ */
+void
+anv_xe_snapshot_submit(struct anv_queue *queue,
+                       uint32_t cmd_buffer_count,
+                       struct anv_cmd_buffer **cmd_buffers);

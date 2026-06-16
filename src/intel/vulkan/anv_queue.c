@@ -138,6 +138,9 @@ anv_queue_finish(struct anv_queue *queue)
    if (queue->companion_sync)
       vk_sync_destroy(&queue->device->vk, queue->companion_sync);
 
+   /* Release any BO refs held by the last-submit snapshot. */
+   anv_xe_submit_snapshot_reset(queue->device, &queue->last_submit_snapshot);
+
    anv_destroy_engine(queue);
    vk_queue_finish(&queue->vk);
 }

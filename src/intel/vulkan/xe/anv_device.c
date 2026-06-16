@@ -29,6 +29,7 @@
 
 #include "common/xe/intel_device_query.h"
 #include "common/xe/intel_gem.h"
+#include "decoder/intel_decoder.h"
 
 bool anv_xe_device_destroy_vm(struct anv_device *device)
 {
@@ -174,6 +175,157 @@ anv_xe_physical_device_init_memory_types(struct anv_physical_device *device)
    return VK_SUCCESS;
 }
 
+/* Snapshot capture called at submit time.
+ * Takes one atomic refcount bump per BO and stores the GPU address
+ */
+void
+anv_xe_snapshot_submit(struct anv_queue *queue,
+                        uint32_t cmd_buffer_count,
+                        struct anv_cmd_buffer **cmd_buffers)
+{
+   struct anv_device *device = queue->device;
+
+   if (!device->vk.enabled_features.deviceFaultVendorBinaryEXT)
+      return;
+
+   struct anv_xe_submit_snapshot *snap = &queue->last_submit_snapshot;
+
+   /* Release previous snapshot. */
+   anv_xe_submit_snapshot_reset(device, snap);
+
+   /* Count total BBOs across all cmd buffers. */
+   uint32_t total = 0;
+   for (uint32_t c = 0; c < cmd_buffer_count; c++)
+      total += u_vector_length(&cmd_buffers[c]->seen_bbos);
+   if (total == 0)
+      return;
+
+   snap->entries = malloc(total * sizeof(*snap->entries));
+   if (!snap->entries)
+      return;
+
+   for (uint32_t c = 0; c < cmd_buffer_count; c++) {
+      struct anv_batch_bo **bbo;
+      u_vector_foreach(bbo, &cmd_buffers[c]->seen_bbos) {
+         anv_bo_ref((*bbo)->bo);
+         snap->entries[snap->count].bo   = (*bbo)->bo;
+         snap->entries[snap->count].addr = (*bbo)->bo->offset & (~0ull >> 16);
+         snap->count++;
+      }
+   }
+
+   /* Use the same address xe_queue_exec_locked passes as exec.address:
+    * list_first_entry on batch_bos gives the first BBO the command buffer
+    * allocated (i.e. the real batch entry point), which is what the GPU
+    * actually starts executing.
+    */
+   struct anv_batch_bo *root_bbo =
+      list_first_entry(&cmd_buffers[0]->batch_bos, struct anv_batch_bo, link);
+   snap->batch_addr = root_bbo->bo->offset & (~0ull >> 16);
+}
+
+/* get_bo callback for the hang decoder: checks snapshot BOs first, then
+ * falls back to device state pools (shader heap, dynamic state, etc.).
+ */
+static struct intel_batch_decode_bo
+hang_snapshot_get_bo(void *userdata, bool ppgtt, uint64_t address)
+{
+   struct anv_queue *queue   = userdata;
+   struct anv_device *device = queue->device;
+   struct anv_xe_submit_snapshot *snap = &queue->last_submit_snapshot;
+
+   assert(ppgtt);
+
+   for (uint32_t i = 0; i < snap->count; i++) {
+      struct anv_bo *bo    = snap->entries[i].bo;
+      uint64_t      base   = snap->entries[i].addr;
+
+      if (address >= base && address < base + bo->size) {
+         return (struct intel_batch_decode_bo) {
+            .addr = base,
+            .size = bo->size,
+            .map  = bo->map,
+         };
+      }
+   }
+
+   return anv_decode_get_bo_from_pools(device, address);
+}
+
+/* Decode the last submitted batch on a queue ban and store the output in
+ * device->gpu_hang_report for retrieval via vkGetDeviceFaultInfoEXT.
+ */
+static void
+anv_xe_decode_hang_snapshot(struct anv_device *device, struct anv_queue *queue)
+{
+   if (!device->vk.enabled_features.deviceFaultVendorBinaryEXT)
+      return;
+
+   struct anv_xe_submit_snapshot *snap = &queue->last_submit_snapshot;
+
+   if (snap->count == 0 || snap->batch_addr == 0)
+      return;
+
+   /* Find the BO that contains batch_addr to get the CPU-mapped pointer. */
+   void    *batch_map  = NULL;
+   uint32_t batch_size = 0;
+   for (uint32_t i = 0; i < snap->count; i++) {
+      uint64_t base  = snap->entries[i].addr;
+      struct anv_bo *bo = snap->entries[i].bo;
+
+      if (snap->batch_addr >= base && snap->batch_addr < base + bo->size) {
+         batch_map  = (uint8_t *)bo->map + (snap->batch_addr - base);
+         batch_size = (uint32_t)(bo->size  - (snap->batch_addr - base));
+         break;
+      }
+   }
+   if (!batch_map)
+      return;
+
+   /* Capture the batch decode output into memory so it can be returned as the
+    * vendor binary in vkGetDeviceFaultInfoEXT (via device->gpu_hang_report).
+    */
+   char   *report_ptr  = NULL;
+   size_t  report_size = 0;
+   FILE   *f = open_memstream(&report_ptr, &report_size);
+   if (!f)
+      return;
+
+   struct intel_batch_decode_ctx decoder;
+   intel_batch_decode_ctx_init_gen(&decoder,
+                                    device->info,
+                                    f,
+                                    INTEL_BATCH_DECODE_DEFAULT_FLAGS,
+                                    NULL,
+                                    hang_snapshot_get_bo,
+                                    NULL,
+                                    queue);
+
+   decoder.dynamic_base     = device->physical->va.dynamic_state_pool.addr;
+   decoder.surface_base     = device->physical->va.internal_surface_state_pool.addr;
+   decoder.instruction_base = device->physical->va.shader_heap.addr;
+
+   device->cmd_buffer_being_decoded = NULL;
+   intel_print_batch(&decoder, batch_map, batch_size, snap->batch_addr,
+                     false);
+
+   intel_batch_decode_ctx_finish(&decoder);
+   fclose(f);
+
+   /* Assemble into device->gpu_hang_report (replaces any previous report). */
+   ralloc_free(device->gpu_hang_report);
+   device->gpu_hang_report =
+      ralloc_strdup(NULL, "========== ANV/Xe GPU hang report ==========\n\n");
+   if (report_size > 0 && report_ptr)
+      ralloc_asprintf_append(&device->gpu_hang_report,
+                             "Batch buffer decode for hung command buffer:\n\n%.*s",
+                             (int)report_size, report_ptr);
+   free(report_ptr);
+
+   fprintf(stderr, "anv: GPU hang snapshot decoded (%zu bytes in vendor binary).\n",
+           report_size);
+}
+
 static VkResult
 anv_xe_get_device_status(struct anv_device *device,
                          struct anv_queue *queue,
@@ -188,8 +340,11 @@ anv_xe_get_device_status(struct anv_device *device,
    if (ret == -1)
       return anv_queue_set_lost(queue, errno, "exec_queue_get_property failed: %m");
 
-   if (exec_queue_get_property.value)
+   if (exec_queue_get_property.value) {
+      /* Queue was banned, decode the last submitted batch before marking the device lost */
+      anv_xe_decode_hang_snapshot(device, queue);
       return anv_queue_set_lost(queue, ECANCELED, "One or more queues banned");
+   }
 
    return VK_SUCCESS;
 }

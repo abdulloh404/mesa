@@ -1070,6 +1070,7 @@ get_features(const struct anv_physical_device *pdevice,
 
       /* VK_EXT_device_fault */
       .deviceFaultEXT = pdevice->can_get_vm_faults,
+      .deviceFaultVendorBinaryEXT = pdevice->can_get_vm_faults,
 
       /* VK_KHR_device_fault */
       .deviceFault = pdevice->can_get_vm_faults,

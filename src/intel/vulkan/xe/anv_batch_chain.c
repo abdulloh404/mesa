@@ -22,6 +22,7 @@
  */
 
 #include "xe/anv_batch_chain.h"
+#include "xe/anv_device.h"
 
 #include "anv_private.h"
 #include "anv_measure.h"
@@ -413,6 +414,14 @@ xe_queue_exec_locked(struct anv_queue *queue,
    }
 
    result = anv_queue_post_submit(queue, result);
+
+   /*
+    * Snapshot the submitted BOs for hang diagnosis. If the queue
+    * gets banned later, anv_xe_get_device_status() will find this snapshot
+    * and decode the batch before marking the device lost.
+    */
+   if (result == VK_SUCCESS && cmd_buffer_count > 0)
+      anv_xe_snapshot_submit(queue, cmd_buffer_count, cmd_buffers);
 
    if (result == VK_SUCCESS && utrace_submit) {
       struct vk_sync_signal signal = {

@@ -1840,6 +1840,21 @@ struct anv_instance {
 VkResult anv_init_wsi(struct anv_physical_device *physical_device);
 void anv_finish_wsi(struct anv_physical_device *physical_device);
 
+/**
+ * Snapshot of BOs from the most recent submission on an Xe queue.
+ * Captured at submit time (one refcount bump per BO).
+ * Used by anv_xe_decode_hang_snapshot() to decode the batch when a ban is
+ * detected later in anv_xe_get_device_status().
+ */
+struct anv_xe_submit_snapshot {
+   struct {
+      struct anv_bo *bo;
+      uint64_t       addr;
+   } *entries;
+   uint32_t  count;
+   uint64_t  batch_addr;   /* GPU address of the top-level batch start */
+};
+
 struct anv_queue {
    struct vk_queue                           vk;
 
@@ -1848,6 +1863,9 @@ struct anv_queue {
    const struct anv_queue_family *           family;
 
    struct intel_batch_decode_ctx *           decoder;
+
+   /* Snapshot of last submitted BOs for hang diagnosis (Xe) */
+   struct anv_xe_submit_snapshot             last_submit_snapshot;
 
    union {
       uint32_t                               exec_flags; /* i915 */
@@ -1896,6 +1914,13 @@ struct nir_xfb_info;
 struct anv_push_descriptor_info;
 
 extern const struct vk_pipeline_cache_object_ops *const anv_cache_import_ops[2];
+
+/* Walk device state pools looking for a BO covering address.
+ * Used by the Xe hang-snapshot decoder so it can resolve shader heap /
+ * dynamic state / surface state addresses without touching cmd_buffer state.
+ */
+struct intel_batch_decode_bo
+anv_decode_get_bo_from_pools(struct anv_device *device, uint64_t address);
 
 struct anv_shader_internal *
 anv_device_search_for_kernel(struct anv_device *device,
@@ -2753,6 +2778,11 @@ struct anv_device {
     simple_mtx_t                                 fp64_mutex;
     nir_shader                                  *fp64_nir;
 
+   /* GPU hang report text captured by anv_xe_decode_hang_snapshot().
+    * Returned via pVendorBinaryData in vkGetDeviceFaultInfoEXT.
+    */
+   char                                        *gpu_hang_report;
+
     uint32_t                                    draw_call_count;
     uint32_t                                    dispatch_call_count;
     struct anv_state                            breakpoint;
@@ -3074,6 +3104,18 @@ VkResult anv_device_set_bo_tiling(struct anv_device *device,
                                   enum isl_tiling tiling);
 void anv_device_release_bo(struct anv_device *device,
                            struct anv_bo *bo);
+
+static inline void
+anv_xe_submit_snapshot_reset(struct anv_device *device,
+                              struct anv_xe_submit_snapshot *snap)
+{
+   for (uint32_t i = 0; i < snap->count; i++)
+      anv_device_release_bo(device, snap->entries[i].bo);
+   free(snap->entries);
+   snap->entries    = NULL;
+   snap->count      = 0;
+   snap->batch_addr = 0;
+}
 
 static inline void anv_device_set_physical(struct anv_device *device,
                                            struct anv_physical_device *physical_device)
