@@ -63,6 +63,31 @@ BEGIN_TEST(regalloc._32bit_partial_write)
    finish_ra_test(ra_test_policy());
 END_TEST
 
+BEGIN_TEST(regalloc.bitop3_b16)
+   //>> v1: %_:v[0] = p_startpgm
+   if (!setup_cs("v1", GFX13))
+      return;
+
+   /* Split the input so a hi-half v2b is a live operand. */
+   //! v2b: %lo:v[0][0:16], v2b: %hi:v[0][16:32] = p_split_vector %_:v[0]
+   Builder::Result split =
+      bld.pseudo(aco_opcode::p_split_vector, bld.def(v2b), bld.def(v2b), inputs[0]);
+   Temp lo = split.def(0).getTemp();
+   Temp hi = split.def(1).getTemp();
+
+   /* A fused 16-bit bitop3, as opt_bitop3 emits it pre-RA. RA downgrades it to
+    * v_bitop3_b16 and sets opsel for the hi-half operand (hi(...)) and, since the
+    * result also lands in a hi half, for the destination (opsel_hi). */
+   //! v2b: %res:v[0][16:32] = v_bitop3_b16 hi(%hi:v[0][16:32]), %lo:v[0][0:16], %lo:v[0][0:16] opsel_hi bitop3:0x88
+   Builder::Result res = bld.vop3(aco_opcode::v_bitop3_b32, bld.def(v2b), hi, lo, lo);
+   res->valu().bitop3 = 0x88;
+
+   //! p_unit_test 0, %res:v[0][16:32]
+   writeout(0, res);
+
+   finish_ra_test(ra_test_policy());
+END_TEST
+
 BEGIN_TEST(regalloc.precolor.swap)
    //>> s2: %op0:s[0-1] = p_startpgm
    if (!setup_cs("s2", GFX10))

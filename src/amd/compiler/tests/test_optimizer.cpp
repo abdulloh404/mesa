@@ -2536,8 +2536,8 @@ BEGIN_TEST(optimizer.cndmask_invert_cond)
 END_TEST
 
 BEGIN_TEST(optimize.bitop3)
-   //>> v1: %a:v[0], v1: %b:v[1], v1: %c:v[2], v1: %d:v[3], s1: %e:s[0], s1: %f:s[1], s1: %g:s[2] = p_startpgm
-   if (!setup_cs("v1 v1 v1 v1 s1 s1 s1", GFX13))
+   //>> v1: %a:v[0], v1: %b:v[1], v1: %c:v[2], v1: %d:v[3], s1: %e:s[0], s1: %f:s[1], s1: %g:s[2], v2b: %x:v[4][0:16], v2b: %y:v[5][0:16], v2b: %z:v[6][0:16] = p_startpgm
+   if (!setup_cs("v1 v1 v1 v1 s1 s1 s1 v2b v2b v2b", GFX13))
       return;
 
    Temp a = inputs[0];
@@ -2547,6 +2547,9 @@ BEGIN_TEST(optimize.bitop3)
    Temp e = inputs[4]; /* SGPR */
    Temp f = inputs[5]; /* SGPR */
    Temp g = inputs[6]; /* SGPR */
+   Temp x = inputs[7]; /* 16-bit */
+   Temp y = inputs[8]; /* 16-bit */
+   Temp z = inputs[9]; /* 16-bit */
 
    /* (a & b) ^ c folds to a single bitop3 over {a,b,c}. */
    //! v1: %res0 = v_bitop3_b32 %a, %b, %c bitop3:0x6a
@@ -2635,6 +2638,23 @@ BEGIN_TEST(optimize.bitop3)
    Temp t14 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), e, a);
    Temp t15 = bld.vop2(aco_opcode::v_and_b32, bld.def(v1), f, t14);
    writeout(10, bld.vop2(aco_opcode::v_and_b32, bld.def(v1), g, t15));
+
+   /* 16-bit tree: pre-RA the bitwise ops are still v_and_b32/v_xor_b32 on v2b
+    * temps (the _b16 opcode + opsel are assigned later, during RA), so the pass
+    * output is width-agnostic and (h & i) ^ j fuses to v_bitop3_b32. */
+   //! v2b: %res11 = v_bitop3_b32 %x, %y, %z bitop3:0x6a
+   //! p_unit_test 11, %res11
+   Temp t16 = bld.vop2(aco_opcode::v_and_b32, bld.def(v2b), x, y);
+   writeout(11, bld.vop2(aco_opcode::v_xor_b32, bld.def(v2b), t16, z));
+
+   /* 16-bit uniform const: 0xffff is all-ones for a 16-bit result, so it folds
+    * into the truth table (like 0xffffffff does for 32-bit) instead of taking a
+    * leaf slot, leaving {h,i,j} to fuse. */
+   //! v2b: %res12 = v_bitop3_b32 %x, %y, %z bitop3:0x95
+   //! p_unit_test 12, %res12
+   Temp t17 = bld.vop2(aco_opcode::v_and_b32, bld.def(v2b), x, y);
+   Temp t18 = bld.vop2(aco_opcode::v_xor_b32, bld.def(v2b), t17, z);
+   writeout(12, bld.vop2(aco_opcode::v_xor_b32, bld.def(v2b), Operand::c32(0xffffu), t18));
 
    finish_opt_bitop3_test();
 END_TEST
