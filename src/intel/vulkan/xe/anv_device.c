@@ -198,6 +198,7 @@ anv_xe_snapshot_submit(struct anv_queue *queue,
 
    /* Release previous snapshot. */
    anv_xe_submit_snapshot_reset(device, snap);
+   snap->cmd_buffer = NULL;
 
    /* Count total BBOs across all cmd buffers. */
    uint32_t total = 0;
@@ -228,6 +229,11 @@ anv_xe_snapshot_submit(struct anv_queue *queue,
    struct anv_batch_bo *root_bbo =
       list_first_entry(&cmd_buffers[0]->batch_bos, struct anv_batch_bo, link);
    snap->batch_addr = root_bbo->bo->offset & (~0ull >> 16);
+
+   /* Save a weak ref to the first cmd_buffer for pipeline state extraction in
+    * the hang decoder.
+    */
+   snap->cmd_buffer = cmd_buffers[0];
 }
 
 /* get_bo callback for the hang decoder: checks snapshot BOs first, then
@@ -256,6 +262,100 @@ hang_snapshot_get_bo(void *userdata, bool ppgtt, uint64_t address)
    }
 
    return anv_decode_get_bo_from_pools(device, address);
+}
+
+/* Dump queue and engine metadata for the hung queue. */
+static void
+anv_xe_dump_queue_info(struct anv_queue *queue, FILE *f)
+{
+   const struct anv_queue_family *family = queue->family;
+
+   fprintf(f, "Xe engine class: %s\n",
+           intel_engines_class_to_string(family->engine_class));
+   fprintf(f, "Queue index in family: %u\n", queue->vk.index_in_family);
+   fprintf(f, "exec_queue_id: %u\n", queue->exec_queue_id);
+   if (queue->companion_rcs_id != 0)
+      fprintf(f, "companion_rcs_id: %u\n", queue->companion_rcs_id);
+}
+
+/* Dump bound pipeline / shader state from the hung command buffer.
+ * For each shader stage bound at the time of the hang, prints the kernel
+ * start VA, allocation size, GRF count, scratch/shared memory, valid SIMD
+ * widths (compute), and source hash.
+ */
+static void
+anv_xe_dump_pipeline(struct anv_device *device,
+                     struct anv_cmd_buffer *cmd_buffer, FILE *f)
+{
+   if (!cmd_buffer) {
+      fprintf(f, "(no command buffer — pipeline state unavailable)\n");
+      return;
+   }
+
+   const uint64_t heap_base = device->physical->va.shader_heap.addr;
+
+   /* Compute shader */
+   const struct anv_shader *cs = cmd_buffer->state.compute.shader;
+   if (cs && cs->prog_data) {
+      const struct brw_cs_prog_data *cs_pd =
+         (const struct brw_cs_prog_data *)cs->prog_data;
+
+      fprintf(f, "\n--- Compute shader ---\n");
+      fprintf(f, "  Kernel VA:    0x%016" PRIx64 "\n",
+              heap_base + cs->kernel.offset);
+      fprintf(f, "  Kernel size:  0x%" PRIx64 " bytes\n",
+              cs->kernel.alloc_size);
+      fprintf(f, "  Local size:   %ux%ux%u threads\n",
+              cs_pd->local_size[0],
+              cs_pd->local_size[1],
+              cs_pd->local_size[2]);
+
+      fprintf(f, "  SIMD widths: ");
+      static const unsigned simd_widths[] = { 8, 16, 32 };
+      bool first = true;
+      for (int i = 0; i < 3; i++) {
+         if (cs_pd->prog_mask & (1u << i)) {
+            fprintf(f, "%s%u", first ? "" : "/", simd_widths[i]);
+            first = false;
+         }
+      }
+      fprintf(f, "\n");
+
+      fprintf(f, "  GRFs used:    %u\n", cs->prog_data->grf_used);
+      if (cs->prog_data->total_scratch)
+         fprintf(f, "  Scratch:      %u bytes/thread\n",
+                 cs->prog_data->total_scratch);
+      if (cs->prog_data->total_shared)
+         fprintf(f, "  Shared mem:   %u bytes\n",
+                 cs->prog_data->total_shared);
+      fprintf(f, "  Source hash:  0x%08" PRIx64 "\n", cs->prog_data->source_hash);
+   }
+
+   /* Graphics shaders */
+   const struct anv_cmd_graphics_state *gfx = &cmd_buffer->state.gfx;
+   if (gfx->active_stages) {
+      fprintf(f, "\n--- Graphics shaders ---\n");
+      for (uint32_t s = 0; s < ANV_GRAPHICS_SHADER_STAGE_COUNT; s++) {
+         if (!(gfx->active_stages & mesa_to_vk_shader_stage(s)))
+            continue;
+         const struct anv_shader *sh = gfx->shaders[s];
+         if (!sh || !sh->prog_data)
+            continue;
+         fprintf(f, "  [%-8s] kernel=0x%016" PRIx64
+                 "  size=0x%06" PRIx64
+                 "  GRFs=%u  scratch=%u bytes/thread"
+                 "  src_hash=0x%08" PRIx64 "\n",
+                 _mesa_shader_stage_to_string(s),
+                 heap_base + sh->kernel.offset,
+                 sh->kernel.alloc_size,
+                 sh->prog_data->grf_used,
+                 sh->prog_data->total_scratch,
+                 sh->prog_data->source_hash);
+      }
+   }
+
+   if (!cs && !gfx->active_stages)
+      fprintf(f, "(no pipeline was bound at the time of the hang)\n");
 }
 
 /* Dump the full VA bind/unbind history from the address binding tracker. */
@@ -344,6 +444,10 @@ anv_xe_decode_hang_snapshot(struct anv_device *device, struct anv_queue *queue)
                      false);
 
    intel_batch_decode_ctx_finish(&decoder);
+
+   fprintf(f, "\n========== Queue and pipeline state ==========\n");
+   anv_xe_dump_queue_info(queue, f);
+   anv_xe_dump_pipeline(device, snap->cmd_buffer, f);
 
    fprintf(f, "\n========== BO history ==========\n");
    anv_xe_dump_bo_history(device, f);

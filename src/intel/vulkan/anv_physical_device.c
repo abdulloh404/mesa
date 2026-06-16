@@ -2993,7 +2993,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
       instance->drirc.features.scratch_page;
 
    device->can_get_vm_faults =
-      true; /* TEST: was !device->has_scratch_page && xe_gem_supports_get_vm_faults(device->local_fd) */
+      !device->has_scratch_page && xe_gem_supports_get_vm_faults(device->local_fd);
 
    device->compiler = brw_compiler_create(NULL, &device->info);
    if (device->compiler == NULL) {

@@ -1874,6 +1874,7 @@ struct anv_xe_submit_snapshot {
    } *entries;
    uint32_t  count;
    uint64_t  batch_addr;   /* GPU address of the top-level batch start */
+   struct anv_cmd_buffer *cmd_buffer; /* weak ref to first cmd_buffer for hang decode */
 };
 
 struct anv_queue {
