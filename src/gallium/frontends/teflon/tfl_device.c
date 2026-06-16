@@ -304,6 +304,11 @@ fill_operation(struct teflon_delegate *delegate, TfLiteContext *tf_context, TfLi
       operation->type = PIPE_ML_OPERATION_TYPE_QUANTIZE;
       break;
    }
+   case kTfLiteBuiltinCustom: {
+      operation->type = PIPE_ML_OPERATION_TYPE_CUSTOM;
+      operation->custom.name = node_registration->custom_name ? strdup(node_registration->custom_name) : NULL;
+      break;
+   }
    default:
       return false;
    }
@@ -402,6 +407,8 @@ fill_tensor(struct teflon_delegate *delegate, TfLiteContext *tf_context, struct 
       else
          tensor->dims[out_dim] = 1;
    }
+
+   tensor->name = strdup(tf_tensor.name);
 
    if (tf_tensor.quantization.type == kTfLiteAffineQuantization) {
       const TfLiteAffineQuantization *quant = (const TfLiteAffineQuantization *)tf_tensor.quantization.params;
@@ -535,6 +542,9 @@ dump_graph(struct pipe_tensor *tensors, unsigned tensor_count, struct pipe_ml_op
          break;
       case PIPE_ML_OPERATION_TYPE_LEAKY_RELU:
          teflon_debug("%-15s ", "LEAKY_RELU");
+         break;
+      case PIPE_ML_OPERATION_TYPE_CUSTOM:
+         teflon_debug("%-15s ", "CUSTOM");
          break;
       }
 
@@ -775,6 +785,8 @@ tflite_builtin_op_name(TfLiteBuiltinOperator op)
       return "TRANSPOSE";
    case kTfLiteBuiltinLeakyRelu:
       return "LEAKY_RELU";
+   case kTfLiteBuiltinCustom:
+      return "CUSTOM";
    default:
       return "unknown";
    }
@@ -929,8 +941,12 @@ PrepareDelegate(TfLiteContext *tf_context, TfLiteDelegate *tf_delegate)
       }
       teflon_debug("\n");
 
-      if (supported)
+      if (supported) {
          supported_nodes->data[node_count++] = node_index;
+         // If custom node is claimed by teflon delegate, tell other delegates to skip it
+         if (registration->builtin_code == kTfLiteBuiltinCustom)
+            registration->builtin_code = kTfLiteBuiltinDelegate;
+      }
    }
    supported_nodes->size = node_count;
 
@@ -992,7 +1008,8 @@ find_accel_device()
 
    for (int i = 0; i < n; i++) {
       if (strstr("rocket", devs[i]->driver_name) ||
-          strstr("ethosu", devs[i]->driver_name))
+          strstr("ethosu", devs[i]->driver_name) ||
+          strstr("neutron", devs[i]->driver_name))
          device = devs[i];
       else
          pipe_loader_release(&devs[i], 1);

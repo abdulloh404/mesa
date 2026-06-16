@@ -196,6 +196,12 @@ if with_gallium_ethosu
 else
   driver_ethosu = declare_dependency()
 endif
+if with_gallium_neutron
+  subdir('winsys/neutron/drm')
+  subdir('drivers/neutron')
+else
+  driver_neutron = declare_dependency()
+endif
 if with_gallium_zink
   if not with_platform_windows
     subdir('winsys/zink/drm')
