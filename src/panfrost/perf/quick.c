@@ -15,6 +15,9 @@ main(void)
 {
    int fd = drmOpenWithType("panfrost", NULL, DRM_NODE_RENDER);
 
+   if (fd < 0)
+      fd = drmOpenWithType("panthor", NULL, DRM_NODE_RENDER);
+
    if (fd < 0) {
       fprintf(stderr, "No panfrost device\n");
       exit(1);
