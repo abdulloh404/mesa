@@ -358,6 +358,25 @@ anv_xe_dump_pipeline(struct anv_device *device,
       fprintf(f, "(no pipeline was bound at the time of the hang)\n");
 }
 
+/* Dump application and engine identification from VkApplicationInfo. */
+static void
+anv_xe_dump_app_info(struct anv_device *device, FILE *f)
+{
+   const struct vk_app_info *app =
+      &device->physical->instance->vk.app_info;
+
+   fprintf(f, "Application name:    %s\n",
+           app->app_name ? app->app_name : "(none)");
+   fprintf(f, "Application version: %u\n", app->app_version);
+   fprintf(f, "Engine name:         %s\n",
+           app->engine_name ? app->engine_name : "(none)");
+   fprintf(f, "Engine version:      %u\n", app->engine_version);
+   fprintf(f, "API version:         %u.%u.%u\n",
+           VK_VERSION_MAJOR(app->api_version),
+           VK_VERSION_MINOR(app->api_version),
+           VK_VERSION_PATCH(app->api_version));
+}
+
 /* Query and dump any VM page faults that were recorded by the KMD for this
  * VM at the time of the hang.  The buffer is allocated by the ioctl and freed
  * here after printing.
@@ -485,6 +504,9 @@ anv_xe_decode_hang_snapshot(struct anv_device *device, struct anv_queue *queue)
    fprintf(f, "\n========== Queue and pipeline state ==========\n");
    anv_xe_dump_queue_info(queue, f);
    anv_xe_dump_pipeline(device, snap->cmd_buffer, f);
+
+   fprintf(f, "\n========== Application info ==========\n");
+   anv_xe_dump_app_info(device, f);
 
    fprintf(f, "\n========== VM page faults ==========\n");
    anv_xe_dump_vm_faults(device, f);
