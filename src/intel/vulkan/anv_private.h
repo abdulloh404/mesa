@@ -4772,6 +4772,13 @@ enum anv_cmd_buffer_exec_mode {
 
 struct anv_measure_batch;
 
+struct anv_clear_record {
+   VkClearDepthStencilValue value;
+   VkImageSubresourceRange  range;
+   VkRect2D                 area;
+   void                    *batch_next;
+};
+
 struct anv_cmd_buffer {
    struct vk_command_buffer                     vk;
 
@@ -4924,6 +4931,8 @@ struct anv_cmd_buffer {
     */
    bool                                         is_companion_rcs_cmd_buffer;
 
+   struct anv_clear_record               last_DS_clear_record;
+   const struct anv_image                *last_DS_clear_image;
 };
 
 extern const struct vk_command_buffer_ops anv_cmd_buffer_ops;

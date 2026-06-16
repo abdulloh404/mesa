@@ -1708,6 +1708,27 @@ void anv_CmdClearDepthStencilImage(
             .extent.height = level_height,
          };
 
+         /* Only optimize single-level clears since the check is keyed
+          * by image alone and multi-level clears would overwrite the record
+          * on each iteration.
+          */
+         if (level_count == 1) {
+            const struct anv_clear_record *rec = &cmd_buffer->last_DS_clear_record;
+            if (cmd_buffer->last_DS_clear_image == image &&
+               rec->batch_next == cmd_buffer->batch.next &&
+               rec->range.baseMipLevel == level &&
+               rec->range.levelCount == level_count &&
+               rec->range.baseArrayLayer == base_layer &&
+               rec->range.layerCount == layer_count &&
+               rec->value.depth == pDepthStencil->depth &&
+               rec->value.stencil == pDepthStencil->stencil &&
+               memcmp(&rec->area, &area, sizeof(area)) == 0 &&
+               (!clear_depth || (rec->range.aspectMask & VK_IMAGE_ASPECT_DEPTH_BIT)) &&
+               (!clear_stencil || (rec->range.aspectMask & VK_IMAGE_ASPECT_STENCIL_BIT))) {
+               continue; /* identical clear, nothing recorded since: no-op */
+            }
+         }
+
          if (anv_can_hiz_clear_image(cmd_buffer, image, imageLayout,
                                      pRanges[r].aspectMask,
                                      pDepthStencil->depth, area, level)) {
@@ -1715,18 +1736,30 @@ void anv_CmdClearDepthStencilImage(
                                 imageLayout, imageLayout,
                                 level, base_layer, layer_count, area,
                                 pDepthStencil);
-            continue;
+         } else {
+           blorp_clear_depth_stencil(&batch, &depth, &stencil,
+                                     level, base_layer, layer_count,
+                                     0, 0, level_width, level_height,
+                                     clear_depth, pDepthStencil->depth,
+                                     clear_stencil ? 0xff : 0,
+                                     pDepthStencil->stencil);
          }
 
-         blorp_clear_depth_stencil(&batch, &depth, &stencil,
-                                   level, base_layer, layer_count,
-                                   0, 0, level_width, level_height,
-                                   clear_depth, pDepthStencil->depth,
-                                   clear_stencil ? 0xff : 0,
-                                   pDepthStencil->stencil);
+         /* Update the deduplication record after issuing the clear */
+         if (level_count == 1) {
+            struct anv_clear_record *rec = &cmd_buffer->last_DS_clear_record;
+            cmd_buffer->last_DS_clear_image = image;
+            rec->range.aspectMask = pRanges[r].aspectMask;
+            rec->range.baseMipLevel = level;
+            rec->range.levelCount = level_count;
+            rec->range.baseArrayLayer = base_layer;
+            rec->range.layerCount = layer_count;
+            rec->value = *pDepthStencil;
+            rec->area = area;
+            rec->batch_next = cmd_buffer->batch.next;
+         }
       }
    }
-
    anv_blorp_batch_finish(&batch);
 }
 

@@ -229,7 +229,6 @@ destroy_cmd_buffer(struct anv_cmd_buffer *cmd_buffer)
       anv_device_release_bo(cmd_buffer->device, bvh_dump->bo);
       free(bvh_dump);
    }
-
    anv_cmd_state_finish(cmd_buffer);
 
    vk_free(&cmd_buffer->vk.pool->alloc, cmd_buffer->self_mod_locations);
@@ -312,6 +311,8 @@ reset_cmd_buffer(struct anv_cmd_buffer *cmd_buffer,
       free(bvh_dump);
    }
    list_inithead(&cmd_buffer->bvh_dumps);
+   memset(&cmd_buffer->last_DS_clear_record, 0, sizeof(cmd_buffer->last_DS_clear_record));
+   cmd_buffer->last_DS_clear_image = NULL;
 }
 
 void
