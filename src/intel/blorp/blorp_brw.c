@@ -72,6 +72,7 @@ blorp_compile_fs_brw(struct blorp_context *blorp, void *mem_ctx,
    memset(&wm_key, 0, sizeof(wm_key));
    wm_key.multisample_fbo = multisample_fbo ? INTEL_ALWAYS : INTEL_NEVER;
    wm_key.nr_color_regions = 1;
+   wm_key.max_polygons = 1;
 
    debug_archiver *archiver =
       blorp_debug_archiver_open(mem_ctx, nir, key, key_size);
@@ -88,7 +89,6 @@ blorp_compile_fs_brw(struct blorp_context *blorp, void *mem_ctx,
       },
 
       .use_rep_send = use_repclear,
-      .max_polygons = 1,
    };
 
    const unsigned *kernel = brw_compile(compiler, &params.base);

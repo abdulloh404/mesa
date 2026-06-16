@@ -219,6 +219,8 @@ void anv_nir_analyze_push_constants_ranges(nir_shader *nir,
 
 enum anv_pipeline_behavior anv_nir_clear_shader_analysis(nir_shader *shader);
 
+bool anv_nir_has_flat_interp_descriptor(nir_shader *shader);
+
 #ifdef __cplusplus
 }
 #endif

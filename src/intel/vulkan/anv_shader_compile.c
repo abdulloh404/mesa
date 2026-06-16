@@ -664,6 +664,8 @@ populate_fs_prog_key(struct brw_fs_prog_key *key,
    }
 
    key->coarse_pixel = pipeline_has_coarse_pixel(state);
+
+   key->max_polygons = UCHAR_MAX;
 }
 
 static void
@@ -1022,7 +1024,6 @@ populate_compile_params_fs(union brw_any_compile_params *params,
    }
 
    params->fs.allow_spilling = true;
-   params->fs.max_polygons = UCHAR_MAX;
 
    params->fs.wa_18019110168_load_per_primitive_remap_table_offset =
       wa_18019110168_load_per_primitive_remap_table;
@@ -1431,6 +1432,17 @@ anv_shader_lower_nir(struct anv_device *device,
          shader_data->bind_map.dynamic_descriptors[i] = dyn_desc_count;
          dynamic_descriptors_offset += dyn_desc_count;
       }
+   }
+
+   /* Disable multi polygon when a flat interpolated variable is used to index
+    * a descriptor array. This allows to drop non-uniform peeling loops.
+    */
+   if (devinfo->ver >= 12 &&
+       nir->info.stage == MESA_SHADER_FRAGMENT &&
+       anv_nir_has_flat_interp_descriptor(nir)) {
+      shader_data->key.fs.max_polygons = 1;
+      nir->options = &compiler->fs_options_no_multi_polygons;
+      NIR_PASS(_, nir, nir_opt_non_uniform_access);
    }
 
    /* Apply the actual layout to UBOs, SSBOs, and textures */

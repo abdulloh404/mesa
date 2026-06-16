@@ -211,6 +211,13 @@ brw_compiler_create(void *mem_ctx, const struct intel_device_info *devinfo)
       stage_options->avoid_ternary_with_two_constants = !jay;
    }
 
+   /* Make a special copy of fragment options for non-multi polygon fragment
+    * shaders.
+    */
+   compiler->fs_options_no_multi_polygons = compiler->nir_options[MESA_SHADER_FRAGMENT];
+   compiler->fs_options_no_multi_polygons.divergence_analysis_options |= nir_divergence_single_prim_per_subgroup;
+
+
    /* Build a list of storage format compatible in component bit size &
     * isl_base_type. We can apply the same lowering to those.
     */

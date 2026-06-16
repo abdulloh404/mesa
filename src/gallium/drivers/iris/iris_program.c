@@ -319,7 +319,6 @@ iris_apply_elk_fs_prog_data(struct iris_compiled_shader *shader,
    iris->flat_inputs          = elk->flat_inputs;
    iris->inputs               = elk->inputs;
    iris->computed_depth_mode  = elk->computed_depth_mode;
-   iris->max_polygons         = 1;
    iris->dispatch_multi       = 0;
    iris->computed_stencil     = elk->computed_stencil;
    iris->early_fragment_tests = elk->early_fragment_tests;
@@ -582,6 +581,7 @@ iris_to_brw_fs_key(const struct iris_screen *screen,
       .persample_interp = key->persample_interp ? INTEL_ALWAYS : INTEL_NEVER,
       .multisample_fbo = key->multisample_fbo ? INTEL_ALWAYS : INTEL_NEVER,
       .ignore_sample_mask_out = !key->multisample_fbo,
+      .max_polygons = UCHAR_MAX,
    };
 }
 
@@ -2826,7 +2826,6 @@ iris_compile_fs(struct iris_screen *screen,
          },
 
          .allow_spilling = true,
-         .max_polygons = UCHAR_MAX,
          .vue_map = vue_map,
       };
 
@@ -2858,7 +2857,6 @@ iris_compile_fs(struct iris_screen *screen,
          .prog_data = elk_prog_data,
 
          .allow_spilling = true,
-         .max_polygons = UCHAR_MAX,
          .vue_map = vue_map,
       };
 
