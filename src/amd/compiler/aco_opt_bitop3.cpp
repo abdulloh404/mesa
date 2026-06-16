@@ -103,12 +103,14 @@ leaf_matches(const Operand& a, const Operand& b)
 struct tree_builder {
    const std::vector<uint16_t>& uses;
    const std::vector<Instruction*>& defs; /* tempId -> defining instr in this block (or null) */
+   uint32_t all_ones; /* bit mask of the root's result width; constants are folded modulo it */
    std::vector<Operand> leaves;
    std::vector<Instruction*> absorbed;
    unsigned retries = 64; /* bounds the backtracking in eval_node() */
 
-   tree_builder(const std::vector<uint16_t>& uses_, const std::vector<Instruction*>& defs_)
-       : uses(uses_), defs(defs_)
+   tree_builder(const std::vector<uint16_t>& uses_, const std::vector<Instruction*>& defs_,
+                uint32_t all_ones_)
+       : uses(uses_), defs(defs_), all_ones(all_ones_)
    {}
 
    /* The fused VOP3 reads at most two values off the constant bus: each distinct
@@ -160,10 +162,14 @@ struct tree_builder {
    std::optional<uint8_t> eval(const Operand& op, bool expand)
    {
       if (op.isConstant()) {
-         uint32_t v = op.constantValue();
+         /* Bits above the result width are don't-care, so fold modulo all_ones:
+          * a constant that is uniform within the width (all-zero or all-one)
+          * collapses into the truth table for any of the 8/16/32-bit roots.
+          */
+         uint32_t v = op.constantValue() & all_ones;
          if (v == 0)
             return (uint8_t)0x00;
-         if (v == 0xffffffff)
+         if (v == all_ones)
             return (uint8_t)0xff;
          /* Any other constant varies bit-to-bit, so it cannot fold into the
           * truth table and instead occupies a source slot like a temp.
@@ -257,7 +263,8 @@ optimize_block(Program* program, Block& block, std::vector<uint16_t>& uses)
          continue;
 
       if (is_node(root)) {
-         tree_builder tb(uses, defs);
+         uint32_t all_ones = BITFIELD_MASK(root->definitions[0].bytes() * 8);
+         tree_builder tb(uses, defs, all_ones);
          std::optional<uint8_t> table = tb.eval_node(root);
 
          /* The leaf and const-bus budgets are enforced while building, so a
