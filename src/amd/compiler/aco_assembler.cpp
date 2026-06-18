@@ -1108,12 +1108,13 @@ emit_vop3_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
       encoding |= (vop3.clamp ? 1 : 0) << 15;
    }
    encoding |= vop3.opsel << 11;
-   /* v_bitop3_b32 reuses the abs/omod/neg encoding bits for its 8-bit truth
+   /* v_bitop3_b32/b16 reuse the abs/omod/neg encoding bits for their 8-bit truth
     * table: bitop3[5:3] -> abs[0..2], bitop3[7:6] -> omod, bitop3[2:0] -> neg.
-    * It never carries abs/omod/neg modifiers, so emit one or the other (not
-    * both) to keep the truth table from being polluted.
+    * These ops never carry abs/omod/neg modifiers, so emit one or the other (not
+    * both) to keep the truth table from being polluted. opsel (b16 hi/lo
+    * selection) is encoded separately above and is disjoint.
     */
-   if (instr->opcode == aco_opcode::v_bitop3_b32) {
+   if (instr->opcode == aco_opcode::v_bitop3_b32 || instr->opcode == aco_opcode::v_bitop3_b16) {
       encoding |= ((vop3.bitop3 >> 3) & 0x7) << 8;
    } else {
       for (unsigned i = 0; i < 3; i++)
@@ -1143,7 +1144,7 @@ emit_vop3_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
       Operand op = i < num_ops ? instr->operands[i] : Operand::zero();
       encoding |= reg(ctx, op) << (i * 9);
    }
-   if (instr->opcode == aco_opcode::v_bitop3_b32) {
+   if (instr->opcode == aco_opcode::v_bitop3_b32 || instr->opcode == aco_opcode::v_bitop3_b16) {
       encoding |= ((uint32_t)(vop3.bitop3 >> 6) & 0x3) << 27;
       encoding |= ((uint32_t)vop3.bitop3 & 0x7) << 29;
    } else {
