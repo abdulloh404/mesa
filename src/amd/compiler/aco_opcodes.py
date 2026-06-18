@@ -1480,6 +1480,7 @@ VOP3 = {
    ("v_cvt_pk_bf8_f32",        dst(PkBF8), src(F32, F32), op(gfx11_7=0x36a)),
    ("v_cvt_sr_fp8_f32",        dst(F8), src(F32, U32), op(gfx11_7=0x36b)),
    ("v_cvt_sr_bf8_f32",        dst(BF8), src(F32, U32), op(gfx11_7=0x36c)),
+   ("v_bitop3_b16",            dst(U16), src(U16, U16, U16), op(gfx13=0x233)),
    ("v_bitop3_b32",            dst(U32), src(U32, U32, U32), op(gfx13=0x234)),
 }
 for (name, defs, ops, num, cls) in default_class(VOP3, InstrClass.Valu32):
