@@ -188,9 +188,14 @@ sp_flush_tex_tile_cache(struct softpipe_tex_tile_cache *tc)
 static inline uint
 tex_cache_pos( union tex_tile_address addr )
 {
-   uint entry = (addr.bits.x + 
-                 addr.bits.y * 9 + 
-                 addr.bits.z +
+   /* A single texture filter holds pointers into the cache for all of the tiles
+    * it samples at once: up to a 2x2x2 neighbourhood of tiles for a 3D linear
+    * fetch.  Those (up to 8) tiles shouldn't map to the same cache entry, or
+    * we're going to end up evicting excessively.
+    */
+   uint entry = (addr.bits.x +
+                 addr.bits.y * 9 +
+                 addr.bits.z * 3 +
                  addr.bits.level * 7);
 
    return entry % NUM_TEX_TILE_ENTRIES;
