@@ -33,7 +33,7 @@ static nir_def *lower_vri_intrin_vri(struct nir_builder *b,
    const struct lvp_descriptor_set_binding_layout *binding =
       get_binding_layout(data_cb, desc_set_idx, binding_idx);
 
-   return nir_vec3(b, nir_imm_int(b, desc_set_idx + 1),
+   return nir_vec3(b, nir_imm_int(b, desc_set_idx + LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START),
                    nir_iadd_imm(b, nir_imul_imm(b, intrin->src[0].ssa, binding->stride), binding->offset),
                    nir_imm_int(b, 0));
 }
@@ -121,7 +121,7 @@ vulkan_resource_from_deref(nir_builder *b, nir_deref_instr *deref, const struct 
 
    nir_def *offset = nir_iadd_imm(b, nir_imul_imm(b, index, binding->stride), binding_base);
 
-   nir_def *set = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, var->data.descriptor_set + 1));
+   nir_def *set = nir_load_const_buf_base_addr_lvp(b, nir_imm_int(b, var->data.descriptor_set + LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START));
    return nir_iadd(b, set, nir_u2u64(b, offset));
 }
 
@@ -188,7 +188,7 @@ lower_load_ubo(nir_builder *b, nir_intrinsic_instr *intrin, void *data_cb)
 
    b->cursor = nir_before_instr(&intrin->instr);
 
-   nir_src_rewrite(&intrin->src[0], nir_imm_int(b, binding.desc_set + 1));
+   nir_src_rewrite(&intrin->src[0], nir_imm_int(b, binding.desc_set + LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START));
 
    nir_def *offset = nir_iadd_imm(b, intrin->src[1].ssa, bind_layout->uniform_block_offset);
    nir_src_rewrite(&intrin->src[1], offset);

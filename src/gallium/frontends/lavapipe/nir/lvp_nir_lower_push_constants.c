@@ -15,7 +15,7 @@ pass(struct nir_builder *b, nir_intrinsic_instr *intr, void *data)
       return false;
 
    nir_def *load = nir_load_ubo(b, intr->def.num_components, intr->def.bit_size,
-                                nir_imm_int(b, 0), intr->src[0].ssa,
+                                nir_imm_int(b, LVP_CONSTANT_BUFFER_PUSH_CONSTANTS), intr->src[0].ssa,
                                 .range = nir_intrinsic_range(intr));
    nir_def_replace(&intr->def, load);
 
