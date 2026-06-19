@@ -162,6 +162,7 @@ enum lvp_descriptor_heap {
 
 enum lvp_constant_buffer {
    LVP_CONSTANT_BUFFER_PUSH_CONSTANTS,
+   LVP_CONSTANT_BUFFER_DYNAMIC_DESCRIPTORS,
    LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START,
    LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_START = LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START,
    LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_RESOURCE = LVP_CONSTANT_BUFFER_DESCRIPTOR_HEAP_START + LVP_DESCRIPTOR_HEAP_RESOURCE,
@@ -342,8 +343,6 @@ struct lvp_descriptor_set_binding_layout {
    uint32_t array_size;
    bool valid;
 
-   uint32_t dynamic_index;
-
    uint32_t uniform_block_offset;
    uint32_t uniform_block_size;
 
@@ -370,6 +369,8 @@ struct lvp_descriptor_set_layout {
 
    /* Number of dynamic offsets used by this descriptor set */
    uint32_t dynamic_offset_count;
+
+   uint32_t dynamic_descriptors_offset;
 
    /* if this layout is comprised solely of immutable samplers, this will be a bindable set */
    struct lvp_descriptor_set *immutable_set;
@@ -431,6 +432,12 @@ struct lvp_pipeline_layout {
 
    uint32_t push_constant_size;
    VkShaderStageFlags push_constant_stages;
+
+   struct {
+      uint32_t dynamic_descriptors_start;
+   } sets[MAX_SETS];
+
+   uint32_t dynamic_buffer_count;
 };
 
 

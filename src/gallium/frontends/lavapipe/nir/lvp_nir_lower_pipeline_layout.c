@@ -30,11 +30,20 @@ static nir_def *lower_vri_intrin_vri(struct nir_builder *b,
    nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
    unsigned desc_set_idx = nir_intrinsic_desc_set(intrin);
    unsigned binding_idx = nir_intrinsic_binding(intrin);
+   const struct lvp_pipeline_layout *layout = data_cb;
    const struct lvp_descriptor_set_binding_layout *binding =
-      get_binding_layout(data_cb, desc_set_idx, binding_idx);
+      get_binding_layout(layout, desc_set_idx, binding_idx);
 
-   return nir_vec3(b, nir_imm_int(b, desc_set_idx + LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START),
-                   nir_iadd_imm(b, nir_imul_imm(b, intrin->src[0].ssa, binding->stride), binding->offset),
+   uint32_t constant_buffer_idx = desc_set_idx + LVP_CONSTANT_BUFFER_DESCRIPTOR_SETS_START;
+   uint32_t base_offset = binding->offset;
+   if (vk_descriptor_type_is_dynamic(binding->type)) {
+      constant_buffer_idx = LVP_CONSTANT_BUFFER_DYNAMIC_DESCRIPTORS;
+      base_offset -= get_set_layout(layout, desc_set_idx)->dynamic_descriptors_offset;
+      base_offset += layout->sets[desc_set_idx].dynamic_descriptors_start * sizeof(struct lp_buffer_descriptor);
+   }
+
+   return nir_vec3(b, nir_imm_int(b, constant_buffer_idx),
+                   nir_iadd_imm(b, nir_imul_imm(b, intrin->src[0].ssa, binding->stride), base_offset),
                    nir_imm_int(b, 0));
 }
 
