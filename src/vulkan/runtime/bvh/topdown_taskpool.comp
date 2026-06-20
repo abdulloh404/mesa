@@ -1,0 +1,1467 @@
+#version 460
+
+/*
+ * Top-down binned SAH builder, Vinkler 2013-style task pool.
+ *
+ * Based on the GPU task pool of:
+ *   Marek Vinkler, Jiri Bittner, Vlastimil Havran, Michal Hapala.
+ *   "Massively Parallel Hierarchical Scene Processing with Applications
+ *   in Rendering."  Computer Graphics Forum 32(8):13-25, 2013.
+ * Comments below refer to it as "the paper".
+ *
+ * Persistent-warps kernel: a fixed dispatch of WGs (each one subgroup
+ * wide) loops fetching tasks from a global pool until the termination
+ * counter hits zero.  A chunked task runs two heavy phases:
+ *   phase 0 = binning, phase 1 = single-pass partition.
+ * The tiny SAH split evaluation is folded into phase 0's last-finisher,
+ * and box-node creation + child spawn into phase 1's last-finisher.  (A
+ * task's segment + centroid bounds are not reduced in a phase of their
+ * own: the root is seeded from the leaf pass and every other task from
+ * its parent, see below.)
+ *
+ * Distributed header-array pool, faithful to the Vinkler 2013 paper.  A
+ * single shared ready/free FIFO would serialize all workers on its
+ * head/tail CAS; the distributed array avoids that.  Two parallel arrays:
+ *   pool_tasks[slot]   - task descriptor (segment, parent, phase, ...).
+ *   pool_header[slot]  - one int (paper's I): I>0 == active, == chunks
+ *                        claimable for the current phase; TD_POOL_LOCKED
+ *                        (0) == drained/in-progress OR CAS-claimed for
+ *                        write but not yet published (the paper's
+ *                        "locked" state); I <= TD_POOL_EMPTY == free slot
+ *                        (a *range*: stray decrements from late claimers
+ *                        push it further negative, still in the empty
+ *                        range, never corrupting the sentinel).  Work
+ *                        discovery looks for I>0; reuse for I <= EMPTY.
+ *
+ * Work discovery + claim (find_and_claim, hot path, fully distributed):
+ *   *Spreading* retrieval -- each persistent warp sweeps the whole pool
+ *   from a workgroup-ID-scattered start and claims the first active task
+ *   it finds, so the W warps fan out across distinct tasks for maximum
+ *   parallelism rather than converging on one (e.g. the deepest) task.
+ *   Claim a batch with a plain atomicAdd: prev =
+ *   atomicAdd(pool_header[chosen], -N_w), N_w = task_claim_batch().  The
+ *   atomic is on a per-task address (no central contention).  Safe to be
+ *   blind because TD_POOL_EMPTY is BIG_INT-sized (paper's design): a
+ *   stray decrement on a freed slot just pushes it further into the
+ *   empty range, returns prev <= 0, and gets skipped -- the sentinel is
+ *   never corrupted into a fake positive.  prev > 0 => owns chunk range
+ *   [max(prev-N_w, 0), prev); prev <= 0 => benign race (drained or
+ *   freed), keep sweeping.  (Sweeping every slot, vs picking the literal
+ *   i-th active by prefix-sum, is what keeps high-ranked tasks from
+ *   starving when the frontier exceeds W.)
+ *
+ * Slot allocation (store_task, cold path): scan the header array for a
+ * free (TD_POOL_EMPTY) slot, CAS it to TD_POOL_LOCKED, write the task,
+ * fence, publish pool_header[slot].  Completed tasks set their header
+ * back to TD_POOL_EMPTY (free-first, so a parent's slot is reusable by
+ * its children).  Scanning low-to-high compacts the live set toward the
+ * low end.
+ *
+ * No bound, no DFS bias: trivial (<= 2 leaf) children are resolved
+ * inline at spawn time and never stored, so every stored task covers a
+ * disjoint segment of >= 3 leaves of the root range.  At most
+ * leaf_count / 3 such segments exist, so pool_size = leaf_count / 3
+ * always has a free slot when a store is needed and the spreading scan
+ * can use the full frontier without deadlock risk.
+ *
+ * Header value on publish: chunked tasks expose total_chunks (many
+ * claimers each take a batch); inline/trivial tasks expose 1 (a single
+ * warp claims the whole task in one atomic and is its sole owner).
+ *   Worker finish: prev = atomicAdd(unfinished_chunks, -claimed).
+ *     Decrements partition [0, total_chunks) so exactly one worker
+ *     reaches zero; it runs the phase's advance routine (single-warp
+ *     work + reset unfinished_chunks + bump phase + reactivate header
+ *     for the next phase, or spawn children at the end of phase 1).
+ *
+ * Per-task scratch (td_pool_chunk_scratch) carries cross-phase state.
+ * The task's seg/centroid bounds + flags_and are seeded, not reduced: the
+ * root from the leaf pass (header.td_root_*) and every other task from its
+ * parent (parent->child propagation), so a chunked task starts at phase 0.
+ *   - phase 0 atomic-accumulates into bins[] (inited at seed time); its
+ *     last-finisher runs the SAH split evaluation, writes split_axis/
+ *     split_bin + force_median (= no valid split == best_cost INF), inits
+ *     the part_left/part_right cursors and child accumulators, and
+ *     advances to phase 1.
+ *   - phase 1 partitions in a SINGLE pass: each chunk classifies its
+ *     slice and atomic-claims dst offsets -- left from the front via
+ *     part_left, right from the back via part_right -- writing its valid
+ *     brefs, and reduces per-side child AABBs into the accumulators.  Its
+ *     last-finisher creates the box node, writes to parent, spawns left +
+ *     right children (right at the back of the range), and frees self.
+ *
+ * Small tasks bypass chunking entirely: process_task_inline runs all
+ * phases single-warp on the worker's subgroup.  The sub-K shortcut
+ * (fewer than TD_POOL_K_MIN work chunks) and scratch pool exhaustion
+ * gate the decision at spawn time.
+ *
+ * Termination: vk_ir_header.td_pool_in_flight counts in-flight tasks.
+ * Init seeds 1 (root).  Spawn-2-children atomicAdds +1 (2 new, -1
+ * self) BEFORE marking children visible; trivial-task finalize
+ * atomicAdds -1, and a trivial child resolved inline at spawn gives its
+ * +1 back once linked.  Workers exit on in_flight == 0.
+ */
+
+#include "vk_bvh_defines.h"
+#define VK_USED_BUILD_FLAGS VK_TOPDOWN_BUILD_FLAGS
+#include "vk_bvh_helpers.h"
+
+layout(local_size_x_id = SUBGROUP_SIZE_ID, local_size_y = 1, local_size_z = 1) in;
+
+layout(push_constant) uniform CONSTS
+{
+   topdown_pool_args args;
+};
+
+TYPE(td_pool_task, 4);
+TYPE(td_pool_chunk_scratch, 4);
+
+/* Per-task LDS scratch for single-warp small-task processing.  Multi-
+ * chunk tasks accumulate into the per-task chunk scratch slot via
+ * global atomics instead. */
+shared sah_bin bins[TD_POOL_BINS * 3];
+
+uint32_t
+compute_bin_fast(float center, float k0, float k1)
+{
+   precise float t = (center - k0) * k1;
+   return clamp(uint32_t(t), 0u, uint32_t(TD_POOL_BINS - 1));
+}
+
+/* Bin coefficients from a task's centroid bounds (read from the descriptor
+ * seed): bin = clamp((center - k0) * k1).  A zero-extent axis gets k1 = 0,
+ * so every primitive lands in bin 0 on that axis. */
+void
+compute_bin_coeffs(vec3 centroid_min, vec3 centroid_max, out vec3 k0, out vec3 k1)
+{
+   vec3 centroid_extent = centroid_max - centroid_min;
+   k0 = centroid_min;
+   k1 = vec3(0.0);
+   for (uint32_t c = 0u; c < 3u; ++c) {
+      if (centroid_extent[c] > 0.0)
+         k1[c] = float(TD_POOL_BINS) * (1.0 - 1e-6) / centroid_extent[c];
+   }
+}
+
+/* Identity bin: empty AABB (emulated-float INF/-INF for atomic min/max),
+ * zero counts. */
+sah_bin
+sah_bin_identity()
+{
+   sah_bin b;
+   b.aabb_min[0] = to_emulated_float(INFINITY);
+   b.aabb_min[1] = to_emulated_float(INFINITY);
+   b.aabb_min[2] = to_emulated_float(INFINITY);
+   b.aabb_max[0] = to_emulated_float(-INFINITY);
+   b.aabb_max[1] = to_emulated_float(-INFINITY);
+   b.aabb_max[2] = to_emulated_float(-INFINITY);
+   b.count = 0u;
+   b.num_prims = 0u;
+   return b;
+}
+
+/* Identity-init the LDS bins (subgroup-strided) and barrier so the
+ * following binning loop sees them cleared. */
+void
+clear_lds_bins()
+{
+   for (uint32_t i = gl_SubgroupInvocationID; i < TD_POOL_BINS * 3u;
+        i += gl_SubgroupSize)
+      bins[i] = sah_bin_identity();
+   barrier();
+}
+
+/* Accumulate one primitive's AABB into its LDS bin on all 3 axes. */
+void
+bin_prim(vk_aabb b, uint32_t num_prims, vec3 k0, vec3 k1)
+{
+   for (uint32_t ax = 0u; ax < 3u; ++ax) {
+      float center = (b.min[ax] + b.max[ax]) * 0.5;
+      uint32_t bin_idx = compute_bin_fast(center, k0[ax], k1[ax]);
+      uint32_t sb = ax * TD_POOL_BINS + bin_idx;
+      atomicMin(bins[sb].aabb_min[0], to_emulated_float(b.min.x));
+      atomicMin(bins[sb].aabb_min[1], to_emulated_float(b.min.y));
+      atomicMin(bins[sb].aabb_min[2], to_emulated_float(b.min.z));
+      atomicMax(bins[sb].aabb_max[0], to_emulated_float(b.max.x));
+      atomicMax(bins[sb].aabb_max[1], to_emulated_float(b.max.y));
+      atomicMax(bins[sb].aabb_max[2], to_emulated_float(b.max.z));
+      atomicAdd(bins[sb].count, 1u);
+      atomicAdd(bins[sb].num_prims, num_prims);
+   }
+}
+
+bool
+evaluate_sah_axis(uint32_t my_count, uint32_t my_prims, vec3 my_aabb_min, vec3 my_aabb_max,
+                  inout float best_axis_cost, out uint32_t out_split_bin)
+{
+   uint32_t lane = gl_SubgroupInvocationID;
+   bool is_bin = lane < TD_POOL_BINS;
+
+   uint32_t left_count = subgroupInclusiveAdd(my_count);
+   uint32_t left_prims = subgroupInclusiveAdd(my_prims);
+   vec3 left_aabb_min = vec3(subgroupInclusiveMin(my_aabb_min.x),
+                             subgroupInclusiveMin(my_aabb_min.y),
+                             subgroupInclusiveMin(my_aabb_min.z));
+   vec3 left_aabb_max = vec3(subgroupInclusiveMax(my_aabb_max.x),
+                             subgroupInclusiveMax(my_aabb_max.y),
+                             subgroupInclusiveMax(my_aabb_max.z));
+
+   uint32_t total_count = subgroupAdd(my_count);
+   uint32_t total_prims = subgroupAdd(my_prims);
+   uint32_t right_count = total_count - left_count;
+   uint32_t right_prims = total_prims - left_prims;
+
+   uint32_t rev_id = is_bin ? (TD_POOL_BINS - 1u - lane) : lane;
+   vec3 rev_min = vec3(subgroupShuffle(my_aabb_min.x, rev_id),
+                       subgroupShuffle(my_aabb_min.y, rev_id),
+                       subgroupShuffle(my_aabb_min.z, rev_id));
+   vec3 rev_max = vec3(subgroupShuffle(my_aabb_max.x, rev_id),
+                       subgroupShuffle(my_aabb_max.y, rev_id),
+                       subgroupShuffle(my_aabb_max.z, rev_id));
+
+   vec3 fwd_min = vec3(subgroupInclusiveMin(rev_min.x), subgroupInclusiveMin(rev_min.y),
+                       subgroupInclusiveMin(rev_min.z));
+   vec3 fwd_max = vec3(subgroupInclusiveMax(rev_max.x), subgroupInclusiveMax(rev_max.y),
+                       subgroupInclusiveMax(rev_max.z));
+
+   vec3 suf_min = vec3(subgroupShuffle(fwd_min.x, rev_id), subgroupShuffle(fwd_min.y, rev_id),
+                       subgroupShuffle(fwd_min.z, rev_id));
+   vec3 suf_max = vec3(subgroupShuffle(fwd_max.x, rev_id), subgroupShuffle(fwd_max.y, rev_id),
+                       subgroupShuffle(fwd_max.z, rev_id));
+
+   uint32_t next = min(lane + 1u, gl_SubgroupSize - 1u);
+   vec3 right_aabb_min = vec3(subgroupShuffle(suf_min.x, next), subgroupShuffle(suf_min.y, next),
+                              subgroupShuffle(suf_min.z, next));
+   vec3 right_aabb_max = vec3(subgroupShuffle(suf_max.x, next), subgroupShuffle(suf_max.y, next),
+                              subgroupShuffle(suf_max.z, next));
+
+   vk_aabb l_aabb;
+   l_aabb.min = left_aabb_min;
+   l_aabb.max = left_aabb_max;
+   vk_aabb r_aabb;
+   r_aabb.min = right_aabb_min;
+   r_aabb.max = right_aabb_max;
+
+   bool valid = lane < (TD_POOL_BINS - 1u) && left_count > 0u && right_count > 0u;
+   float cost = valid ? aabb_surface_area(l_aabb) * float(left_prims) +
+                        aabb_surface_area(r_aabb) * float(right_prims)
+                      : INFINITY;
+
+   float axis_best = subgroupMin(cost);
+   if (axis_best < best_axis_cost) {
+      best_axis_cost = axis_best;
+      out_split_bin = subgroupBallotFindLSB(subgroupBallot(cost == axis_best));
+      return true;
+   }
+   return false;
+}
+
+/* Pick the best SAH split over all 3 axes from the bins staged in LDS
+ * (bins[]).  Returns subgroup-uniform results.  force_median == "no valid
+ * (non-empty-sided) split exists": every candidate is degenerate, so
+ * best_cost stays INFINITY -- equivalent to a left==0||right==0 test, but
+ * known here from the bins without a separate count pass.
+ *
+ * One lane per bin: a register-only subgroup prefix/suffix scan
+ * (evaluate_sah_axis).  TD_POOL_BINS is capped at the subgroup width
+ * (min(SUBGROUP_SIZE, TD_POOL_MAX_BINS)), so every bin always maps to a
+ * lane and this single path covers every driver. */
+void
+sah_pick_split(out uint32_t split_axis, out uint32_t split_bin, out bool force_median)
+{
+   uint32_t sg_tid = gl_SubgroupInvocationID;
+   uint32_t best_bin = TD_POOL_BINS / 2u - 1u;
+   uint32_t best_axis = 0u;
+   float best_cost = INFINITY;
+
+   for (uint32_t ax = 0u; ax < 3u; ++ax) {
+      bool is_bin = sg_tid < TD_POOL_BINS;
+      uint32_t safe_idx = is_bin ? (ax * TD_POOL_BINS + sg_tid) : 0u;
+      uint32_t my_count = is_bin ? bins[safe_idx].count : 0u;
+      uint32_t my_prims = is_bin ? bins[safe_idx].num_prims : 0u;
+      vec3 my_min, my_max;
+      if (is_bin && my_count > 0u) {
+         my_min = vec3(from_emulated_float(bins[safe_idx].aabb_min[0]),
+                       from_emulated_float(bins[safe_idx].aabb_min[1]),
+                       from_emulated_float(bins[safe_idx].aabb_min[2]));
+         my_max = vec3(from_emulated_float(bins[safe_idx].aabb_max[0]),
+                       from_emulated_float(bins[safe_idx].aabb_max[1]),
+                       from_emulated_float(bins[safe_idx].aabb_max[2]));
+      } else {
+         my_min = vec3(INFINITY);
+         my_max = vec3(-INFINITY);
+      }
+      uint32_t out_bin;
+      if (evaluate_sah_axis(my_count, my_prims, my_min, my_max, best_cost, out_bin)) {
+         best_bin = out_bin;
+         best_axis = ax;
+      }
+   }
+
+   split_axis = subgroupBroadcastFirst(best_axis);
+   split_bin = subgroupBroadcastFirst(best_bin);
+   best_cost = subgroupBroadcastFirst(best_cost);
+   force_median = (best_cost == INFINITY);
+}
+
+uint32_t
+td_push_node(uint32_t children[2], vk_aabb bounds[2])
+{
+   uint32_t creation_idx = atomicAdd(DEREF(args.header).ir_internal_node_count, 1u);
+   uint32_t off = args.internal_node_offset + creation_idx * SIZEOF(vk_ir_box_node);
+   uint32_t id = pack_ir_node_id(off, vk_ir_node_internal);
+   REF(vk_ir_box_node) dst = REF(vk_ir_box_node)(OFFSET(args.bvh, off));
+
+   vk_aabb total;
+   total.min = min(bounds[0].min, bounds[1].min);
+   total.max = max(bounds[0].max, bounds[1].max);
+
+   DEREF(dst).children[0] = children[0];
+   DEREF(dst).children[1] = children[1];
+   DEREF(dst).base.aabb = total;
+   DEREF(dst).bvh_offset = VK_UNKNOWN_BVH_OFFSET;
+
+   if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS) {
+      uint32_t f = 0xffffffff;
+      /* An INVALID child contributes nothing and must not be dereferenced:
+       * ir_id_to_type(INVALID) aliases an aabb node at a bogus offset.  The
+       * trivial-root path below can build a box with an INVALID child. */
+      if (children[0] != VK_BVH_INVALID_NODE)
+         f &= fetch_child_flags(args.bvh, children[0]);
+      if (children[1] != VK_BVH_INVALID_NODE)
+         f &= fetch_child_flags(args.bvh, children[1]);
+      DEREF(dst).flags = f;
+   }
+   return id;
+}
+
+void
+write_to_parent(uint32_t parent_id, uint32_t child_index, uint32_t node_id)
+{
+   if (parent_id == VK_BVH_INVALID_NODE)
+      return;
+   uint32_t off = ir_id_to_offset(parent_id);
+   REF(vk_ir_box_node) p = REF(vk_ir_box_node)(OFFSET(args.bvh, off));
+   DEREF(p).children[child_index] = node_id;
+}
+
+REF(td_pool_task) pool_task_at(uint32_t s) { 
+   return INDEX(td_pool_task, args.pool_tasks, s);
+}
+REF(int32_t) pool_header_at(uint32_t s) {
+   return INDEX(int32_t, args.pool_header, s);
+}
+REF(td_pool_chunk_scratch) chunk_scratch_at(uint32_t s) {
+   return INDEX(td_pool_chunk_scratch, args.pool_chunk_scratch, s);
+}
+
+REF(td_bref) get_src_ids(uint32_t level) {
+   return (level & 1u) == 0u ? args.sort_buffer_0 : args.sort_buffer_1;
+}
+REF(td_bref) get_dst_ids(uint32_t level) {
+   return (level & 1u) == 0u ? args.sort_buffer_1 : args.sort_buffer_0;
+}
+
+/* Resolve a trivial (count <= 2) segment in place: link its single leaf
+ * (or a 2-leaf box) into the parent.  This is the tree's terminal case --
+ * no task is spawned for it.  Single-lane call.  A segment spawned by a
+ * partition holds only valid brefs, but the stored ROOT task spans ALL
+ * leaves (handle_trivial also lands here for a 2-leaf root), so either
+ * bref may be an inactive (INVALID) leaf -- guard the AABB reads;
+ * td_push_node already skips INVALID children for cull flags. */
+void
+link_trivial_child(uint32_t parent_id, uint32_t child_index, uint32_t start,
+                   uint32_t count, uint32_t level)
+{
+   REF(td_bref) src_ids = get_src_ids(level);
+   if (count >= 2u) {
+      td_bref kv0 = DEREF(INDEX(td_bref, src_ids, start));
+      td_bref kv1 = DEREF(INDEX(td_bref, src_ids, start + 1u));
+      uint32_t ch[2] = uint32_t[2](kv0.id, kv1.id);
+      vk_aabb b[2];
+      b[0].min = vec3(INFINITY);
+      b[0].max = vec3(-INFINITY);
+      b[1] = b[0];
+      if (kv0.id != VK_BVH_INVALID_NODE)
+         b[0] = DEREF(REF(vk_ir_node)(OFFSET(args.bvh, ir_id_to_offset(kv0.id)))).aabb;
+      if (kv1.id != VK_BVH_INVALID_NODE)
+         b[1] = DEREF(REF(vk_ir_node)(OFFSET(args.bvh, ir_id_to_offset(kv1.id)))).aabb;
+      uint32_t box_id = td_push_node(ch, b);
+      write_to_parent(parent_id, child_index, box_id);
+   } else if (count == 1u) {
+      /* Single leaf: link it directly, no box needed. */
+      td_bref kv = DEREF(INDEX(td_bref, src_ids, start));
+      write_to_parent(parent_id, child_index, kv.id);
+   } else {
+      /* Empty segment: nothing to link. */
+      write_to_parent(parent_id, child_index, VK_BVH_INVALID_NODE);
+   }
+}
+
+/* Work discovery (find_and_claim) and slot allocation (store_task) live
+ * below task_claim_batch, since they depend on it. */
+
+/* Allocate a per-task chunk scratch slot from the recycling free-list:
+ * scan for a FREE slot and CAS-claim it to BUSY.  Slots are returned to
+ * the pool by free_chunk_scratch_slot once a task's children have copied
+ * out their bounds, so tasks deep in the tree (past the first
+ * TD_POOL_SCRATCH_SLOTS) can still be chunked instead of forced inline.
+ * Returns _NONE if every slot is BUSY (caller falls back to single-warp).
+ *
+ * Single-lane call (spawn_child's elected lane, or gid 0 at init), so the
+ * scan needs no subgroup coordination -- the CAS is the only authority and
+ * makes it safe against concurrent allocs/frees from other workgroups. */
+uint32_t
+alloc_chunk_scratch_slot()
+{
+   uint32_t slot = TD_POOL_SCRATCH_SLOT_NONE;
+   for (uint32_t i = 0u; i < TD_POOL_SCRATCH_SLOTS; ++i) {
+      if (atomicCompSwap(DEREF(chunk_scratch_at(i)).alloc_state,
+                         TD_POOL_SCRATCH_FREE, TD_POOL_SCRATCH_BUSY) ==
+          TD_POOL_SCRATCH_FREE) {
+         slot = i;
+         break;
+      }
+   }
+   /* The slot's seg/centroid/flags live in the task descriptor's seed
+    * fields, not here; bins are inited by spawn_child's init_bins, and
+    * the split, partition-cursor and lc_/rc_ fields in advance_phase_0.
+    * So the claim is all this does. */
+   return slot;
+}
+
+/* Return a chunk scratch slot to the free-list.  Called from
+ * advance_phase_1's last finisher after both children have been spawned
+ * (and have read this slot's lc_/rc_ accumulators into their descriptor
+ * seeds), so the slot's contents are dead and a future task can reuse it. */
+void
+free_chunk_scratch_slot(uint32_t slot)
+{
+   atomicExchange(DEREF(chunk_scratch_at(slot)).alloc_state, TD_POOL_SCRATCH_FREE);
+}
+
+/* Number of work chunks for a task: one chunk per warp pass.  No cap --
+ * a big root yields thousands of chunks so every persistent warp can
+ * work it; a fixed cap would starve most warps on exactly the most
+ * expensive tasks. */
+uint32_t
+task_chunk_count(uint32_t count)
+{
+   return (count + gl_SubgroupSize - 1u) / gl_SubgroupSize;
+}
+
+/* Per-pop claim batch (paper Eq. 1).  total_chunks / W + 1 spreads the
+ * work across all W persistent warps; K_MIN floors it so we don't
+ * fragment into too-small claims. */
+uint32_t
+task_claim_batch(uint32_t total_chunks)
+{
+   /* clamp() with min>max is UB, and inline tasks have total_chunks <
+    * K_MIN, so floor the lower bound at total_chunks: a small task is
+    * claimed whole in one atomic by a single warp. */
+   uint32_t lo = min(TD_POOL_K_MIN, total_chunks);
+   uint32_t b = max(total_chunks / args.persistent_wg_count + 1u, lo);
+   return min(b, total_chunks);
+}
+
+/* Coherent load of a slot's header (I>0 == active, == chunks left). */
+int32_t
+pool_header_load(uint32_t slot)
+{
+   return atomicAdd(DEREF(pool_header_at(slot)), 0);
+}
+
+/* Mark a slot free for reuse (header -> TD_POOL_EMPTY); store_task's
+ * scan-for-empty reclaims it directly.  Free-first (a parent frees its
+ * slot before spawning children) keeps the slot reusable by its own
+ * children. */
+void
+free_slot(uint32_t slot)
+{
+   atomicExchange(DEREF(pool_header_at(slot)), TD_POOL_EMPTY);
+}
+
+/* Allocate a reusable pool slot by scanning the header array for a free
+ * (TD_POOL_EMPTY) slot and CAS-claiming it to TD_POOL_LOCKED, then
+ * publish the task.  The sweep starts at a workgroup-ID-scattered window
+ * (the same scatter find_and_claim uses), so allocations fan out across
+ * the pool and the live frontier stays *spread* rather than compacted at
+ * the low end -- this matches the spreading retrieval, so each persistent
+ * warp tends to find work in its own region instead of all converging on
+ * a low-end cluster.
+ * The storing task and every occupied slot cover disjoint segments of
+ * >= 3 leaves (trivial children resolve inline at spawn and are never
+ * stored), so together they number at most leaf_count / 3 == pool_size
+ * -- a free slot always exists whenever a store is needed, regardless
+ * of where frees land. */
+/* SUBGROUP-COLLECTIVE: every lane must call this with the SAME ct/chunks
+ * (callers broadcast any per-lane inputs first).  The empty-slot search
+ * is subgroup-wide -- each lane probes one slot per step, so a window of
+ * gl_SubgroupSize headers is read per iteration (like find_and_claim),
+ * instead of one slot at a time on a single lane. */
+void
+store_task(td_pool_task ct, uint32_t chunks)
+{
+   uint32_t lane = gl_SubgroupInvocationID;
+   uint32_t start = (gl_WorkGroupID.x % args.pool_size) * gl_SubgroupSize;
+   uint32_t claimed_slot = TD_POOL_SLOT_INVALID;
+   while (claimed_slot == TD_POOL_SLOT_INVALID) {
+      /* Sweep the whole pool a window at a time. */
+      for (uint32_t off = 0u; off < args.pool_size; off += gl_SubgroupSize) {
+         /* s is reduced mod pool_size, so it always lands in range -- the
+          * window wraps instead of running off the end. */
+         uint32_t s = (off + lane + start) % args.pool_size;
+         int32_t cur = pool_header_load(s);
+         /* Empty is a *range* (cur <= TD_POOL_EMPTY), not a single value:
+          * stray decrements from late claimers can push a freed slot
+          * further negative. */
+         bool is_empty = cur <= TD_POOL_EMPTY;
+         if (subgroupAny(is_empty)) {
+            /* Claim the lowest empty slot in the window.  CAS against the
+             * exact value the winner read -- if a stray decrement bumped
+             * it between the load and the CAS, the CAS fails and we
+             * re-sweep. */
+            uvec4 ball = subgroupBallot(is_empty);
+            uint32_t winner = subgroupBallotFindLSB(ball);
+            uint32_t winner_s = subgroupShuffle(s, winner);
+            int32_t winner_cur = subgroupShuffle(cur, winner);
+            uint32_t ok = 0u;
+            if (lane == winner)
+               ok = (atomicCompSwap(DEREF(pool_header_at(winner_s)),
+                                    winner_cur, TD_POOL_LOCKED) == winner_cur)
+                       ? 1u : 0u;
+            ok = subgroupShuffle(ok, winner); /* broadcast result to all */
+            if (ok == 1u)
+               claimed_slot = winner_s;       /* uniform across the subgroup */
+         }
+         if (claimed_slot != TD_POOL_SLOT_INVALID)
+            break;
+      }
+      /* Pool momentarily full: a concurrent completion frees a slot;
+       * re-sweep. */
+   }
+   /* Descriptor write + publish: single lane (ct is subgroup-uniform).
+    * The slot is LOCKED until the exchange below, so no claimer or other
+    * store can touch it in between. */
+   if (subgroupElect()) {
+      DEREF(pool_task_at(claimed_slot)) = ct;
+      memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
+                    gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable);
+      /* Publish: header > 0 makes the task discoverable and gives the
+       * initial claim count for phase 0. */
+      atomicExchange(DEREF(pool_header_at(claimed_slot)), int32_t(chunks));
+   }
+}
+
+/* Find an active task (header > 0) and atomically claim a batch of its
+ * chunks, using *spreading* retrieval: each persistent warp begins its
+ * sweep at a workgroup-ID-scattered slot offset, so the W warps fan out
+ * and tend to claim DISTINCT active tasks rather than converging onto a
+ * single (e.g. deepest) task.  The leaf_count-sized pool needs no bound,
+ * so the sweep can use the full frontier.
+ *
+ * Within each window we apply the paper's prefix-sum pick: choose the
+ * (WG-id mod active-count)-th active slot in the window, not always the
+ * lowest, so warps landing on the same window fan out onto different
+ * tasks.  Crucially this uses the rank *within the window* and the sweep
+ * still visits EVERY window -- unlike a whole-pool i-th-active-by-global-
+ * rank pick, which starves tasks whose global rank is >= W when the
+ * frontier exceeds the warp count (scan-for-empty keeps refilling the low
+ * slots, so a high-slot task never drops below rank W) and hung on large
+ * TLAS.  Here every active task is in some window that every warp sweeps,
+ * and every local rank in [0, active-count) is hit by some warp's WG-id,
+ * so coverage is complete and nothing starves.
+ *
+ * The scan reads are coherent loads; the atomic decrement is the
+ * authority (a stale "active" that was already drained returns
+ * prev <= 0 -> benign, keep sweeping).  out_prev is the header before the
+ * claim, so the owned chunk range is [max(out_prev-out_batch,0),
+ * out_prev). */
+bool
+find_and_claim(out uint32_t out_slot, out int32_t out_prev, out uint32_t out_batch)
+{
+   out_slot = TD_POOL_SLOT_INVALID;
+   out_prev = 0;
+   out_batch = 0u;
+
+   uint32_t lane = gl_SubgroupInvocationID;
+   uint32_t start = (gl_WorkGroupID.x % args.pool_size) * gl_SubgroupSize;
+
+   /* One sweep over all of [0, args.pool_size), rotated to start at `start`. */
+   for (uint32_t off = 0u; off < args.pool_size; off += gl_SubgroupSize) {
+      uint32_t idx = (start + off + lane) % args.pool_size;
+      int32_t h = pool_header_load(idx);
+      bool is_active = h > 0;
+      if (subgroupAny(is_active)) {
+         /* Paper-style pick: among the active slots in this window, choose
+          * the i-th one (i = workgroup ID mod active-count) rather than
+          * always the lowest.  The exclusive ballot bit count is each
+          * active lane's 0-based rank among the window's active lanes
+          * (the "prefix sum on the states"); workgroups landing on the
+          * same window thus fan out onto DIFFERENT active tasks, reducing
+          * atomic contention on any single slot.  Combined with the
+          * scattered start, this spreads warps both across and within
+          * windows. */
+         uvec4 ball = subgroupBallot(is_active);
+         uint32_t n_active = subgroupBallotBitCount(ball);
+         uint32_t pick = gl_WorkGroupID.x % n_active;
+         uint32_t my_rank = subgroupBallotExclusiveBitCount(ball);
+         uvec4 wball = subgroupBallot(is_active && my_rank == pick);
+         uint32_t winner = subgroupBallotFindLSB(wball);
+         uint32_t cidx = subgroupShuffle(idx, winner);
+         int32_t ch = subgroupShuffle(h, winner);
+         uint32_t batch = task_claim_batch(uint32_t(ch));
+         int32_t prev = 0;
+         /* Blind atomicAdd is safe here -- the paper's BIG_INT-sized empty
+          * range absorbs stray decrements without corrupting the sentinel
+          * (see TD_POOL_EMPTY comment in vk_bvh_defines.h).  If the
+          * slot was freed in our scan->atomic window the atomic just
+          * pushes it further into the empty range, returns prev <= 0, and
+          * we skip benignly. */
+         if (lane == winner)
+            prev = atomicAdd(DEREF(pool_header_at(cidx)), -int32_t(batch));
+         prev = subgroupShuffle(prev, winner);
+         if (prev > 0) {
+            out_slot = cidx;
+            out_prev = prev;
+            out_batch = batch;
+            return true;
+         }
+         /* Benign claim race: chosen task drained or freed between the
+          * scan load and the atomic.  Keep sweeping. */
+      }
+   }
+   return false;
+}
+
+/* Identity-init a chunked task's SAH bins for the binning phase
+ * (subgroup-strided).  Shared by the root init and spawn_child (every
+ * chunked task starts at binning, seeded with its bounds). */
+void
+init_bins(uint32_t scratch_slot)
+{
+   REF(td_pool_chunk_scratch) cs = chunk_scratch_at(scratch_slot);
+   for (uint32_t i = gl_SubgroupInvocationID; i < TD_POOL_BINS * 3u;
+        i += gl_SubgroupSize)
+      DEREF(cs).bins[i] = sah_bin_identity();
+}
+
+/* Per-child seeded bounds for the descriptor channel (float; one writer per
+ * slot, no atomics).  A parent fills this from its partition-time per-child
+ * reduction -- registers for an inline parent, scratch lc_/rc_ for a chunked
+ * parent -- and spawn_child writes it into the child's task descriptor.
+ * Every task (chunked or inline) reads its bounds from here, so none reduces
+ * its own. */
+struct td_seed_bounds {
+   vec3 seg_min;
+   vec3 seg_max;
+   vec3 centroid_min;
+   vec3 centroid_max;
+   uint32_t flags;
+};
+
+/* Read a chunked parent's accumulated child bounds out of its scratch
+ * lc_/rc_ accumulators (emulated-float) into a descriptor seed (float).
+ * left == true picks lc_ (the left child), else rc_. */
+td_seed_bounds
+child_seed_from_scratch(REF(td_pool_chunk_scratch) cs, bool left)
+{
+   td_seed_bounds s;
+   s.seg_min = vec3(from_emulated_float(left ? DEREF(cs).lc_seg_min[0] : DEREF(cs).rc_seg_min[0]),
+                    from_emulated_float(left ? DEREF(cs).lc_seg_min[1] : DEREF(cs).rc_seg_min[1]),
+                    from_emulated_float(left ? DEREF(cs).lc_seg_min[2] : DEREF(cs).rc_seg_min[2]));
+   s.seg_max = vec3(from_emulated_float(left ? DEREF(cs).lc_seg_max[0] : DEREF(cs).rc_seg_max[0]),
+                    from_emulated_float(left ? DEREF(cs).lc_seg_max[1] : DEREF(cs).rc_seg_max[1]),
+                    from_emulated_float(left ? DEREF(cs).lc_seg_max[2] : DEREF(cs).rc_seg_max[2]));
+   s.centroid_min = vec3(
+      from_emulated_float(left ? DEREF(cs).lc_centroid_min[0] : DEREF(cs).rc_centroid_min[0]),
+      from_emulated_float(left ? DEREF(cs).lc_centroid_min[1] : DEREF(cs).rc_centroid_min[1]),
+      from_emulated_float(left ? DEREF(cs).lc_centroid_min[2] : DEREF(cs).rc_centroid_min[2]));
+   s.centroid_max = vec3(
+      from_emulated_float(left ? DEREF(cs).lc_centroid_max[0] : DEREF(cs).rc_centroid_max[0]),
+      from_emulated_float(left ? DEREF(cs).lc_centroid_max[1] : DEREF(cs).rc_centroid_max[1]),
+      from_emulated_float(left ? DEREF(cs).lc_centroid_max[2] : DEREF(cs).rc_centroid_max[2]));
+   s.flags = left ? DEREF(cs).lc_flags_and : DEREF(cs).rc_flags_and;
+   return s;
+}
+
+/* `seed` carries this child's segment + centroid AABB and flags (computed
+ * by the parent), written into the child's descriptor so the child -- inline
+ * OR chunked -- reads its bounds from there and never reduces them. */
+void
+spawn_child(uint32_t parent_id, uint32_t child_index, uint32_t start,
+            uint32_t count, uint32_t level, uint32_t parent_scratch_slot,
+            td_seed_bounds seed)
+{
+   /* Trivial children (count <= 2) are resolved right here instead of
+    * round-tripping through the pool: the work is a couple of single-lane
+    * loads and stores, far cheaper than a store_task publish plus a
+    * find_and_claim discovery.  This also means every STORED task covers
+    * a disjoint segment of >= 3 leaves, which is what lets the pool be
+    * sized at leaf_count / 3 (see the sizing comment in
+    * vk_acceleration_structure.c).  in_flight: the parent's split
+    * epilogue counted +1 for this child (net 2 children - 1 self); an
+    * inlined child never becomes an in-flight task, so give the +1 back
+    * once its link is done. */
+   if (count <= 2u) {
+      if (subgroupElect()) {
+         link_trivial_child(parent_id, child_index, start, count, level);
+         atomicAdd(DEREF(args.header).td_pool_in_flight, -1);
+      }
+      return;
+   }
+
+   /* Sub-K shortcut: tasks with fewer than K_MIN work chunks skip the
+    * chunked path and run single-warp (scratch_slot == _NONE) -- they
+    * still go through the pool, but find_and_claim hands the whole task
+    * to one warp.
+    *
+    * A child is CHUNKED only if it is big enough AND the parent has scratch
+    * (parent_scratch_slot != _NONE) -- a chunked task needs a scratch slot
+    * for its bins + partition state.  The child's bounds come from the
+    * descriptor seed either way, so a chunked child only needs its bins
+    * inited. */
+   uint32_t k = task_chunk_count(count);
+   uint32_t scratch_slot = TD_POOL_SCRATCH_SLOT_NONE;
+   if (k >= TD_POOL_K_MIN && parent_scratch_slot != TD_POOL_SCRATCH_SLOT_NONE) {
+      /* Scratch alloc is a single-lane scan; run it on one lane and
+       * broadcast so the rest of spawn_child (incl. the collective
+       * store_task) stays subgroup-uniform. */
+      if (subgroupElect())
+         scratch_slot = alloc_chunk_scratch_slot();
+      scratch_slot = subgroupBroadcastFirst(scratch_slot);
+   }
+
+   /* A chunked child needs its SAH bins inited before it is published. */
+   bool chunked = (scratch_slot != TD_POOL_SCRATCH_SLOT_NONE);
+   if (chunked) {
+      init_bins(scratch_slot);
+      /* Order the bins init (all lanes) before store_task's publish. */
+      controlBarrier(gl_ScopeSubgroup, gl_ScopeDevice, gl_StorageSemanticsBuffer,
+                     gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable);
+   }
+
+   td_pool_task ct;
+   ct.start = start;
+   ct.count = count;
+   ct.parent_id = parent_id;
+   ct.child_index = child_index;
+   ct.level = level;
+   ct.phase = 0u; /* binning; ignored for inline tasks */
+   ct.unfinished_chunks = int32_t(k);
+   ct.scratch_slot = scratch_slot;
+   /* Descriptor seed: the task's own bounds, read by both paths. */
+   ct.seed_seg_min[0] = seed.seg_min.x;
+   ct.seed_seg_min[1] = seed.seg_min.y;
+   ct.seed_seg_min[2] = seed.seg_min.z;
+   ct.seed_seg_max[0] = seed.seg_max.x;
+   ct.seed_seg_max[1] = seed.seg_max.y;
+   ct.seed_seg_max[2] = seed.seg_max.z;
+   ct.seed_centroid_min[0] = seed.centroid_min.x;
+   ct.seed_centroid_min[1] = seed.centroid_min.y;
+   ct.seed_centroid_min[2] = seed.centroid_min.z;
+   ct.seed_centroid_max[0] = seed.centroid_max.x;
+   ct.seed_centroid_max[1] = seed.centroid_max.y;
+   ct.seed_centroid_max[2] = seed.centroid_max.z;
+   ct.seed_flags = seed.flags;
+   /* Chunked tasks expose k claimable chunks; inline tasks (no scratch)
+    * expose 1 so a single warp claims the whole task and owns it. */
+   uint32_t hdr = (scratch_slot == TD_POOL_SCRATCH_SLOT_NONE) ? 1u : k;
+   store_task(ct, hdr);
+}
+
+/* Split epilogue shared by the chunked and inline paths: create this task's
+ * box node from its seeded bounds (children still INVALID -- the spawned
+ * children link themselves in), link it to the parent, +1 in_flight for the
+ * net task-count change of the split (2 children - 1 self), and free this
+ * (drained) pool slot -- free-first, so store_task's scan-for-empty can
+ * hand the slot to this task's own children.  Single-lane body; the box id
+ * is broadcast so the collective spawn_child calls that follow stay
+ * subgroup-uniform. */
+uint32_t
+emit_box_and_free(uint32_t slot, td_pool_task task, vec3 seg_min, vec3 seg_max,
+                  uint32_t seg_flags)
+{
+   uint32_t box_id = 0u;
+   if (subgroupElect()) {
+      uint32_t creation_idx = atomicAdd(DEREF(args.header).ir_internal_node_count, 1u);
+      uint32_t off = args.internal_node_offset + creation_idx * SIZEOF(vk_ir_box_node);
+      box_id = pack_ir_node_id(off, vk_ir_node_internal);
+      REF(vk_ir_box_node) box = REF(vk_ir_box_node)(OFFSET(args.bvh, off));
+      DEREF(box).base.aabb.min = seg_min;
+      DEREF(box).base.aabb.max = seg_max;
+      DEREF(box).children[0] = VK_BVH_INVALID_NODE;
+      DEREF(box).children[1] = VK_BVH_INVALID_NODE;
+      DEREF(box).bvh_offset = VK_UNKNOWN_BVH_OFFSET;
+      if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
+         DEREF(box).flags = seg_flags;
+
+      write_to_parent(task.parent_id, task.child_index, box_id);
+
+      atomicAdd(DEREF(args.header).td_pool_in_flight, 1);
+
+      free_slot(slot);
+   }
+   return subgroupBroadcastFirst(box_id);
+}
+
+/* === Phase 0: SAH binning (chunked) === */
+
+void
+process_phase_0_chunk(td_pool_task task, uint32_t slice_start, uint32_t slice_end)
+{
+   REF(td_bref) src_ids = get_src_ids(task.level);
+   REF(td_pool_chunk_scratch) cs = chunk_scratch_at(task.scratch_slot);
+
+   /* Bin coefficients derived from the task's centroid bounds, read from the
+    * descriptor seed (filled by the parent, or the root init). */
+   vec3 k0, k1;
+   compute_bin_coeffs(vec3(task.seed_centroid_min[0], task.seed_centroid_min[1],
+                           task.seed_centroid_min[2]),
+                      vec3(task.seed_centroid_max[0], task.seed_centroid_max[1],
+                           task.seed_centroid_max[2]),
+                      k0, k1);
+
+   uint32_t sg_tid = gl_SubgroupInvocationID;
+
+   clear_lds_bins();
+
+   for (uint32_t i = slice_start + sg_tid; i < slice_end; i += gl_SubgroupSize) {
+      uint32_t gi = task.start + i;
+      td_bref kv = DEREF(INDEX(td_bref, src_ids, gi));
+      if (kv.id == VK_BVH_INVALID_NODE)
+         continue;
+      vk_aabb b = DEREF(REF(vk_ir_node)(OFFSET(args.bvh, ir_id_to_offset(kv.id)))).aabb;
+      bin_prim(b, kv.num_prims, k0, k1);
+   }
+   barrier();
+
+   for (uint32_t i = sg_tid; i < TD_POOL_BINS * 3u; i += gl_SubgroupSize) {
+      if (bins[i].count == 0u)
+         continue;
+      atomicMin(DEREF(cs).bins[i].aabb_min[0], bins[i].aabb_min[0]);
+      atomicMin(DEREF(cs).bins[i].aabb_min[1], bins[i].aabb_min[1]);
+      atomicMin(DEREF(cs).bins[i].aabb_min[2], bins[i].aabb_min[2]);
+      atomicMax(DEREF(cs).bins[i].aabb_max[0], bins[i].aabb_max[0]);
+      atomicMax(DEREF(cs).bins[i].aabb_max[1], bins[i].aabb_max[1]);
+      atomicMax(DEREF(cs).bins[i].aabb_max[2], bins[i].aabb_max[2]);
+      atomicAdd(DEREF(cs).bins[i].count, bins[i].count);
+      atomicAdd(DEREF(cs).bins[i].num_prims, bins[i].num_prims);
+   }
+}
+
+/* Last finisher of the binning phase: run the SAH split evaluation
+ * inline, write the split decision + force_median, init the single-pass
+ * partition cursors and child-bound accumulators, advance to partition. */
+void
+advance_phase_0(uint32_t slot, td_pool_task task, uint32_t total_chunks)
+{
+   memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
+                 gl_SemanticsAcquireRelease | gl_SemanticsMakeVisible);
+
+   REF(td_pool_chunk_scratch) cs = chunk_scratch_at(task.scratch_slot);
+   uint32_t sg_tid = gl_SubgroupInvocationID;
+
+   /* Stage this task's bins (filled by phase 0 in global scratch) into LDS
+    * so the SAH evaluation runs identically to the inline path. */
+   for (uint32_t i = sg_tid; i < TD_POOL_BINS * 3u; i += gl_SubgroupSize)
+      bins[i] = DEREF(cs).bins[i];
+   barrier();
+
+   uint32_t split_axis, split_bin;
+   bool force_median;
+   sah_pick_split(split_axis, split_bin, force_median);
+
+   /* Uniform scalar state -- the split decision, the partition cursors, and
+    * the per-child flag accumulators -- written once on the elected lane. */
+   if (subgroupElect()) {
+      DEREF(cs).split_axis = split_axis;
+      DEREF(cs).split_bin = split_bin;
+      DEREF(cs).force_median = force_median ? 1u : 0u;
+      /* Single-pass partition cursors: left grows from the front of
+       * [start, start+count), right from the back; the final values are
+       * the child sizes (no pre-count). */
+      DEREF(cs).part_left = 0u;
+      DEREF(cs).part_right = 0u;
+      DEREF(cs).lc_flags_and = 0xffffffff;
+      DEREF(cs).rc_flags_and = 0xffffffff;
+   }
+
+   /* Identity-init the parent->child AABB accumulators the partition phase
+    * merges into.  Spread the per-component init across lanes 0..2 (like
+    * init_bins) rather than serializing all 24 stores on the elected lane;
+    * the controlBarrier below publishes them before the phase-1 republish.
+    * Lanes >= 3 idle. */
+   for (uint32_t c = sg_tid; c < 3u; c += gl_SubgroupSize) {
+      DEREF(cs).lc_seg_min[c] = to_emulated_float(INFINITY);
+      DEREF(cs).lc_seg_max[c] = to_emulated_float(-INFINITY);
+      DEREF(cs).lc_centroid_min[c] = to_emulated_float(INFINITY);
+      DEREF(cs).lc_centroid_max[c] = to_emulated_float(-INFINITY);
+      DEREF(cs).rc_seg_min[c] = to_emulated_float(INFINITY);
+      DEREF(cs).rc_seg_max[c] = to_emulated_float(-INFINITY);
+      DEREF(cs).rc_centroid_min[c] = to_emulated_float(INFINITY);
+      DEREF(cs).rc_centroid_max[c] = to_emulated_float(-INFINITY);
+   }
+
+   controlBarrier(gl_ScopeSubgroup, gl_ScopeDevice, gl_StorageSemanticsBuffer,
+                  gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable);
+
+   if (subgroupElect()) {
+      DEREF(pool_task_at(slot)).unfinished_chunks = int32_t(total_chunks);
+      DEREF(pool_task_at(slot)).phase = 1u; /* advance to partition */
+      memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
+                    gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable);
+      atomicExchange(DEREF(pool_header_at(slot)), int32_t(total_chunks));
+   }
+}
+
+/* === Phase 1: partition write, single pass (chunked) ===
+ *
+ * Each chunk classifies its src slice (SAH bin, or median by index when
+ * force_median), then places valid left brefs from the FRONT of
+ * [start, start+count) via atomicAdd(part_left, ...) and valid right
+ * brefs from the BACK via atomicAdd(part_right, ...).  The two cursors
+ * grow toward each other; their final values are the child sizes.  Any
+ * gap left in the middle (inactive entries, only at the root) is never
+ * referenced -- children get exact valid counts.  Each chunk also reduces
+ * its left/right segment + centroid AABB + flags into the parent's child
+ * accumulators (parent->child propagation). */
+void
+process_phase_1_chunk(td_pool_task task, uint32_t slice_start, uint32_t slice_end)
+{
+   REF(td_bref) src_ids = get_src_ids(task.level);
+   REF(td_bref) dst_ids = get_dst_ids(task.level);
+   REF(td_pool_chunk_scratch) cs = chunk_scratch_at(task.scratch_slot);
+
+   uint32_t split_axis = DEREF(cs).split_axis;
+   uint32_t split_bin = DEREF(cs).split_bin;
+   bool force_median = DEREF(cs).force_median != 0u;
+
+   vec3 k0, k1;
+   compute_bin_coeffs(vec3(task.seed_centroid_min[0], task.seed_centroid_min[1],
+                           task.seed_centroid_min[2]),
+                      vec3(task.seed_centroid_max[0], task.seed_centroid_max[1],
+                           task.seed_centroid_max[2]),
+                      k0, k1);
+   float split_k0 = k0[split_axis];
+   float split_k1 = k1[split_axis];
+
+   /* Per-side child-bound accumulators (parent->child AABB propagation):
+    * the segment + centroid AABB and flags of the left/right subsets, so
+    * a chunked child can be seeded with its bounds and skip its own
+    * reduction. */
+   vec3 lmin = vec3(INFINITY), lmax = vec3(-INFINITY);
+   vec3 lcmin = vec3(INFINITY), lcmax = vec3(-INFINITY);
+   vec3 rmin = vec3(INFINITY), rmax = vec3(-INFINITY);
+   vec3 rcmin = vec3(INFINITY), rcmax = vec3(-INFINITY);
+   uint32_t lflags = 0xffffffff;
+   uint32_t rflags = 0xffffffff;
+
+   uint32_t dst_base = task.start;
+   uint32_t sg_tid = gl_SubgroupInvocationID;
+   for (uint32_t i = slice_start + sg_tid; i < slice_end; i += gl_SubgroupSize) {
+      uint32_t gi = task.start + i;
+      td_bref kv = DEREF(INDEX(td_bref, src_ids, gi));
+      bool is_valid = (kv.id != VK_BVH_INVALID_NODE);
+      bool is_left = false;
+      if (is_valid) {
+         /* Read the AABB unconditionally now (both for classification on
+          * the SAH path and for the child-bound accumulation below). */
+         vk_aabb b = DEREF(REF(vk_ir_node)(OFFSET(args.bvh, ir_id_to_offset(kv.id)))).aabb;
+         if (force_median) {
+            is_left = (i < task.count / 2u);
+         } else {
+            float center = (b.min[split_axis] + b.max[split_axis]) * 0.5;
+            uint32_t bin_idx = compute_bin_fast(center, split_k0, split_k1);
+            is_left = (bin_idx <= split_bin);
+         }
+         vec3 c = (b.min + b.max) * 0.5;
+         if (is_left) {
+            lmin = min(lmin, b.min); lmax = max(lmax, b.max);
+            lcmin = min(lcmin, c);  lcmax = max(lcmax, c);
+            if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
+               lflags &= fetch_child_flags(args.bvh, kv.id);
+         } else {
+            rmin = min(rmin, b.min); rmax = max(rmax, b.max);
+            rcmin = min(rcmin, c);  rcmax = max(rcmax, c);
+            if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
+               rflags &= fetch_child_flags(args.bvh, kv.id);
+         }
+      }
+      uvec4 lball = subgroupBallot(is_valid && is_left);
+      uvec4 rball = subgroupBallot(is_valid && !is_left);
+      uint32_t l_iter = subgroupBallotBitCount(lball);
+      uint32_t r_iter = subgroupBallotBitCount(rball);
+
+      uint32_t sg_left_base = 0u;
+      uint32_t sg_right_base = 0u;
+      if (subgroupElect()) {
+         if (l_iter > 0u) sg_left_base = atomicAdd(DEREF(cs).part_left, l_iter);
+         if (r_iter > 0u) sg_right_base = atomicAdd(DEREF(cs).part_right, r_iter);
+      }
+      sg_left_base = subgroupBroadcastFirst(sg_left_base);
+      sg_right_base = subgroupBroadcastFirst(sg_right_base);
+
+      if (is_valid) {
+         uint32_t dst_slot;
+         if (is_left)
+            /* Left grows from the front. */
+            dst_slot = dst_base + sg_left_base + subgroupBallotExclusiveBitCount(lball);
+         else
+            /* Right grows from the back: the k-th right bref (k counting
+             * from 0) lands at the (count-1-k)-th slot. */
+            dst_slot = dst_base + task.count - 1u -
+                       (sg_right_base + subgroupBallotExclusiveBitCount(rball));
+         DEREF(INDEX(td_bref, dst_ids, dst_slot)) = kv;
+      }
+   }
+
+   /* Reduce per-side bounds across the subgroup and atomic-merge into the
+    * parent's child accumulators (once per chunk). */
+   lmin = vec3(subgroupMin(lmin.x), subgroupMin(lmin.y), subgroupMin(lmin.z));
+   lmax = vec3(subgroupMax(lmax.x), subgroupMax(lmax.y), subgroupMax(lmax.z));
+   lcmin = vec3(subgroupMin(lcmin.x), subgroupMin(lcmin.y), subgroupMin(lcmin.z));
+   lcmax = vec3(subgroupMax(lcmax.x), subgroupMax(lcmax.y), subgroupMax(lcmax.z));
+   rmin = vec3(subgroupMin(rmin.x), subgroupMin(rmin.y), subgroupMin(rmin.z));
+   rmax = vec3(subgroupMax(rmax.x), subgroupMax(rmax.y), subgroupMax(rmax.z));
+   rcmin = vec3(subgroupMin(rcmin.x), subgroupMin(rcmin.y), subgroupMin(rcmin.z));
+   rcmax = vec3(subgroupMax(rcmax.x), subgroupMax(rcmax.y), subgroupMax(rcmax.z));
+   if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS) {
+      lflags = subgroupAnd(lflags);
+      rflags = subgroupAnd(rflags);
+   }
+   if (subgroupElect()) {
+      atomicMin(DEREF(cs).lc_seg_min[0], to_emulated_float(lmin.x));
+      atomicMin(DEREF(cs).lc_seg_min[1], to_emulated_float(lmin.y));
+      atomicMin(DEREF(cs).lc_seg_min[2], to_emulated_float(lmin.z));
+      atomicMax(DEREF(cs).lc_seg_max[0], to_emulated_float(lmax.x));
+      atomicMax(DEREF(cs).lc_seg_max[1], to_emulated_float(lmax.y));
+      atomicMax(DEREF(cs).lc_seg_max[2], to_emulated_float(lmax.z));
+      atomicMin(DEREF(cs).lc_centroid_min[0], to_emulated_float(lcmin.x));
+      atomicMin(DEREF(cs).lc_centroid_min[1], to_emulated_float(lcmin.y));
+      atomicMin(DEREF(cs).lc_centroid_min[2], to_emulated_float(lcmin.z));
+      atomicMax(DEREF(cs).lc_centroid_max[0], to_emulated_float(lcmax.x));
+      atomicMax(DEREF(cs).lc_centroid_max[1], to_emulated_float(lcmax.y));
+      atomicMax(DEREF(cs).lc_centroid_max[2], to_emulated_float(lcmax.z));
+      atomicMin(DEREF(cs).rc_seg_min[0], to_emulated_float(rmin.x));
+      atomicMin(DEREF(cs).rc_seg_min[1], to_emulated_float(rmin.y));
+      atomicMin(DEREF(cs).rc_seg_min[2], to_emulated_float(rmin.z));
+      atomicMax(DEREF(cs).rc_seg_max[0], to_emulated_float(rmax.x));
+      atomicMax(DEREF(cs).rc_seg_max[1], to_emulated_float(rmax.y));
+      atomicMax(DEREF(cs).rc_seg_max[2], to_emulated_float(rmax.z));
+      atomicMin(DEREF(cs).rc_centroid_min[0], to_emulated_float(rcmin.x));
+      atomicMin(DEREF(cs).rc_centroid_min[1], to_emulated_float(rcmin.y));
+      atomicMin(DEREF(cs).rc_centroid_min[2], to_emulated_float(rcmin.z));
+      atomicMax(DEREF(cs).rc_centroid_max[0], to_emulated_float(rcmax.x));
+      atomicMax(DEREF(cs).rc_centroid_max[1], to_emulated_float(rcmax.y));
+      atomicMax(DEREF(cs).rc_centroid_max[2], to_emulated_float(rcmax.z));
+      if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS) {
+         atomicAnd(DEREF(cs).lc_flags_and, lflags);
+         atomicAnd(DEREF(cs).rc_flags_and, rflags);
+      }
+   }
+}
+
+/* Last finisher of the partition phase: build box node, write to
+ * parent, +1 in_flight, free self, spawn left/right children. */
+void
+advance_phase_1(uint32_t slot, td_pool_task task)
+{
+   memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
+                 gl_SemanticsAcquireRelease | gl_SemanticsMakeVisible);
+
+   REF(td_pool_chunk_scratch) cs = chunk_scratch_at(task.scratch_slot);
+
+   /* This task's own segment AABB + flags for the box node come from the
+    * descriptor seed (filled by the parent or the root init). */
+   vec3 seg_min = vec3(task.seed_seg_min[0], task.seed_seg_min[1], task.seed_seg_min[2]);
+   vec3 seg_max = vec3(task.seed_seg_max[0], task.seed_seg_max[1], task.seed_seg_max[2]);
+   uint32_t seg_flags =
+      VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS ? task.seed_flags : 0u;
+   /* Actual placed counts from the single-pass partition: left filled the
+    * front, right filled the back of [task.start, task.start+task.count). */
+   uint32_t left_total = DEREF(cs).part_left;
+   uint32_t right_total = DEREF(cs).part_right;
+   uint32_t dst_base = task.start;
+
+   /* Read each child's accumulated bounds out of this slot's lc_/rc_ into a
+    * descriptor seed BEFORE the children claim slots (and before this slot
+    * is freed/reused), so the children read their bounds from their own
+    * descriptors. */
+   td_seed_bounds left_seed = child_seed_from_scratch(cs, true);
+   td_seed_bounds right_seed = child_seed_from_scratch(cs, false);
+
+   uint32_t box_id = emit_box_and_free(slot, task, seg_min, seg_max, seg_flags);
+
+   /* Collective: the whole subgroup claims the children's slots, passing
+    * each child's bounds (read from this slot's lc_/rc_ above) as its
+    * descriptor seed -- so chunked AND inline children skip their own
+    * reduction.  Left filled the front, right the back, so any
+    * inactive-entry gap sits unused between them. */
+   spawn_child(box_id, 0u, dst_base, left_total, task.level + 1u, task.scratch_slot,
+               left_seed);
+   spawn_child(box_id, 1u, dst_base + task.count - right_total, right_total,
+               task.level + 1u, task.scratch_slot, right_seed);
+
+   /* Children have taken their seeds from this slot's lc_/rc_ (read into
+    * left_seed/right_seed above), so it is now dead -- return it to the
+    * free-list for a deeper task to reuse. */
+   if (subgroupElect())
+      free_chunk_scratch_slot(task.scratch_slot);
+}
+
+/* === Single-warp path for small tasks (count < threshold OR scratch
+ * pool exhausted) === */
+
+void
+process_task_inline(uint32_t slot, td_pool_task task)
+{
+   uint32_t sg_tid = gl_SubgroupInvocationID;
+   REF(td_bref) src_ids = get_src_ids(task.level);
+   REF(td_bref) dst_ids = get_dst_ids(task.level);
+   uint32_t seg_start = task.start;
+   uint32_t seg_count = task.count;
+
+   /* === Stage 1: segment + centroid bounds + flags ===
+    * Read from the descriptor seed -- every task is seeded (the parent fills
+    * it from its partition-time per-child reduction, the root from
+    * td_root_*), so the inline path never reduces.  The seed is exactly the
+    * subgroup min/max a reduction would compute over the same brefs. */
+   vec3 seg_min = vec3(task.seed_seg_min[0], task.seed_seg_min[1], task.seed_seg_min[2]);
+   vec3 seg_max = vec3(task.seed_seg_max[0], task.seed_seg_max[1], task.seed_seg_max[2]);
+   vec3 centroid_min = vec3(task.seed_centroid_min[0], task.seed_centroid_min[1],
+                            task.seed_centroid_min[2]);
+   vec3 centroid_max = vec3(task.seed_centroid_max[0], task.seed_centroid_max[1],
+                            task.seed_centroid_max[2]);
+   uint32_t seg_flags =
+      VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS ? task.seed_flags : 0u;
+
+   vec3 k0, k1;
+   compute_bin_coeffs(centroid_min, centroid_max, k0, k1);
+
+   /* === SAH binning in LDS === */
+   clear_lds_bins();
+   for (uint32_t i = sg_tid; i < seg_count; i += gl_SubgroupSize) {
+      uint32_t gi = seg_start + i;
+      td_bref kv = DEREF(INDEX(td_bref, src_ids, gi));
+      if (kv.id == VK_BVH_INVALID_NODE)
+         continue;
+      vk_aabb b = DEREF(REF(vk_ir_node)(OFFSET(args.bvh, ir_id_to_offset(kv.id)))).aabb;
+      bin_prim(b, kv.num_prims, k0, k1);
+   }
+   barrier();
+
+   /* === SAH split evaluation === */
+   uint32_t split_axis, split_bin;
+   bool force_median;
+   sah_pick_split(split_axis, split_bin, force_median);
+   float split_k0 = k0[split_axis];
+   float split_k1 = k1[split_axis];
+
+   /* === Single-pass partition (front/back placement) ===
+    * Classify each bref once and place valid left brefs from the FRONT and
+    * valid right brefs from the BACK; the cursors' final values are the
+    * child sizes (no pre-count).  Any middle gap from inactive entries
+    * (only at an inline root) is never referenced, so no dst-init is
+    * needed.  Mirrors process_phase_1_chunk.  force_median (no valid SAH
+    * split) falls back to a median-by-index split. */
+   uint32_t left_base = 0u, right_base = 0u;
+   uint32_t dst_base = seg_start;
+   /* Per-side child-bound accumulators (registers): each side's segment +
+    * centroid AABB and cull flags, so each inline child can be seeded via
+    * its descriptor and skip its own Stage-1 reduction.  Identity on lanes
+    * with no bref on that side, so the subgroup reduce after the loop is
+    * exact. */
+   vec3 lmin = vec3(INFINITY), lmax = vec3(-INFINITY);
+   vec3 lcmin = vec3(INFINITY), lcmax = vec3(-INFINITY);
+   vec3 rmin = vec3(INFINITY), rmax = vec3(-INFINITY);
+   vec3 rcmin = vec3(INFINITY), rcmax = vec3(-INFINITY);
+   uint32_t lflags = 0xffffffff;
+   uint32_t rflags = 0xffffffff;
+   for (uint32_t i = sg_tid; i < seg_count; i += gl_SubgroupSize) {
+      uint32_t gi = seg_start + i;
+      td_bref kv = DEREF(INDEX(td_bref, src_ids, gi));
+      bool is_valid = (kv.id != VK_BVH_INVALID_NODE);
+      bool is_left = false;
+      if (is_valid) {
+         /* Load the AABB once: classify (SAH) and accumulate the child's
+          * bounds for descriptor seeding from the same load. */
+         vk_aabb b = DEREF(REF(vk_ir_node)(OFFSET(args.bvh, ir_id_to_offset(kv.id)))).aabb;
+         vec3 c = (b.min + b.max) * 0.5;
+         if (force_median) {
+            is_left = (i < seg_count / 2u);
+         } else {
+            uint32_t bin_idx = compute_bin_fast(c[split_axis], split_k0, split_k1);
+            is_left = (bin_idx <= split_bin);
+         }
+         if (is_left) {
+            lmin = min(lmin, b.min); lmax = max(lmax, b.max);
+            lcmin = min(lcmin, c);   lcmax = max(lcmax, c);
+            if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
+               lflags &= fetch_child_flags(args.bvh, kv.id);
+         } else {
+            rmin = min(rmin, b.min); rmax = max(rmax, b.max);
+            rcmin = min(rcmin, c);   rcmax = max(rcmax, c);
+            if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
+               rflags &= fetch_child_flags(args.bvh, kv.id);
+         }
+      }
+      uvec4 lball = subgroupBallot(is_valid && is_left);
+      uvec4 rball = subgroupBallot(is_valid && !is_left);
+      uint32_t l_iter = subgroupBallotBitCount(lball);
+      uint32_t r_iter = subgroupBallotBitCount(rball);
+      if (is_valid) {
+         uint32_t dst_slot;
+         if (is_left)
+            /* Left grows from the front. */
+            dst_slot = dst_base + left_base + subgroupBallotExclusiveBitCount(lball);
+         else
+            /* Right grows from the back. */
+            dst_slot = dst_base + seg_count - 1u -
+                       (right_base + subgroupBallotExclusiveBitCount(rball));
+         DEREF(INDEX(td_bref, dst_ids, dst_slot)) = kv;
+      }
+      left_base += l_iter;
+      right_base += r_iter;
+   }
+   /* left_base/right_base are per-lane running cursors: a lane stops
+    * iterating the strided loop as soon as its index passes seg_count, so
+    * for seg_count % gl_SubgroupSize != 0 the high lanes miss the last
+    * iteration's ballot counts and their totals are stale-low.  Lane 0
+    * executes every iteration, so its totals are complete -- broadcast
+    * them so downstream consumers (spawn_child's trivial-child check,
+    * the child start/count math) see subgroup-uniform values. */
+   uint32_t left_total = subgroupBroadcastFirst(left_base);
+   uint32_t right_total = subgroupBroadcastFirst(right_base);
+   controlBarrier(gl_ScopeSubgroup, gl_ScopeDevice, gl_StorageSemanticsBuffer,
+                  gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable);
+
+   /* Reduce the per-side accumulators into each child's seed (built in
+    * uniform control flow). */
+   uint32_t identity_flags = 0xffffffff;
+   td_seed_bounds left_seed;
+   left_seed.seg_min = vec3(subgroupMin(lmin.x), subgroupMin(lmin.y), subgroupMin(lmin.z));
+   left_seed.seg_max = vec3(subgroupMax(lmax.x), subgroupMax(lmax.y), subgroupMax(lmax.z));
+   left_seed.centroid_min = vec3(subgroupMin(lcmin.x), subgroupMin(lcmin.y), subgroupMin(lcmin.z));
+   left_seed.centroid_max = vec3(subgroupMax(lcmax.x), subgroupMax(lcmax.y), subgroupMax(lcmax.z));
+   left_seed.flags =
+      VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS ? subgroupAnd(lflags) : identity_flags;
+   td_seed_bounds right_seed;
+   right_seed.seg_min = vec3(subgroupMin(rmin.x), subgroupMin(rmin.y), subgroupMin(rmin.z));
+   right_seed.seg_max = vec3(subgroupMax(rmax.x), subgroupMax(rmax.y), subgroupMax(rmax.z));
+   right_seed.centroid_min = vec3(subgroupMin(rcmin.x), subgroupMin(rcmin.y), subgroupMin(rcmin.z));
+   right_seed.centroid_max = vec3(subgroupMax(rcmax.x), subgroupMax(rcmax.y), subgroupMax(rcmax.z));
+   right_seed.flags =
+      VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS ? subgroupAnd(rflags) : identity_flags;
+
+   /* === Box node + spawn === */
+   uint32_t box_id = emit_box_and_free(slot, task, seg_min, seg_max, seg_flags);
+
+   /* Collective: the whole subgroup claims the children's slots, passing
+    * each child's bounds (reduced from this task's partition) as its
+    * descriptor seed -- the child skips its own reduction.  Left filled the
+    * front, right the back, so any inactive-entry gap sits unused between
+    * them. */
+   spawn_child(box_id, 0u, dst_base, left_total, task.level + 1u,
+               TD_POOL_SCRATCH_SLOT_NONE, left_seed);
+   spawn_child(box_id, 1u, dst_base + seg_count - right_total, right_total,
+               task.level + 1u, TD_POOL_SCRATCH_SLOT_NONE, right_seed);
+}
+
+/* Stored trivial task (count <= 2).  With trivial children resolved
+ * inline at spawn time (spawn_child), only the ROOT can still reach the
+ * pool as a trivial task -- the init dispatch stores it unconditionally.
+ * Handles the root's special <= 1-leaf case, then finalizes: -1
+ * in_flight, free the slot. */
+void
+handle_trivial(uint32_t slot, td_pool_task task)
+{
+   REF(td_bref) src_ids = get_src_ids(task.level);
+   if (subgroupElect()) {
+      bool is_root = task.parent_id == VK_BVH_INVALID_NODE;
+
+      if (task.count >= 2u || !is_root) {
+         link_trivial_child(task.parent_id, task.child_index, task.start,
+                            task.count, task.level);
+      } else {
+         /* Root task with <= 1 leaf.  The encoder needs a root internal node
+          * to initialize the BVH header and root pointer; the bottom-up
+          * builders always emit one in this case (cf. lbvh_main.comp's
+          * active_leaf_count <= 1 path).  Without it the BVH root is left
+          * uninitialized and ray traversal loops on garbage.  Emit a root box
+          * wrapping the single active leaf, or an empty box (both children
+          * INVALID) for an all-inactive/empty TLAS -- the encoder writes a
+          * NaN root AABB when active_leaf_count == 0.  count is the *total*
+          * leaf count, so a single leaf may be inactive (INVALID id); guard
+          * the AABB read accordingly. */
+         uint32_t leaf_id = task.count == 1u
+                               ? DEREF(INDEX(td_bref, src_ids, task.start)).id
+                               : VK_BVH_INVALID_NODE;
+         uint32_t ch[2] = uint32_t[2](leaf_id, VK_BVH_INVALID_NODE);
+         vk_aabb b[2];
+         b[1].min = vec3(INFINITY);
+         b[1].max = vec3(-INFINITY);
+         if (leaf_id != VK_BVH_INVALID_NODE)
+            b[0] = DEREF(REF(vk_ir_node)(OFFSET(args.bvh, ir_id_to_offset(leaf_id)))).aabb;
+         else
+            b[0] = b[1];
+         td_push_node(ch, b); /* root box; no parent to link */
+      }
+
+      atomicAdd(DEREF(args.header).td_pool_in_flight, -1);
+      free_slot(slot); /* mark slot free for reuse */
+   }
+}
+
+void
+main(void)
+{
+   if (args.init_mode == 1u) {
+      uint32_t gid = gl_GlobalInvocationID.x;
+      uint32_t total = gl_NumWorkGroups.x * gl_WorkGroupSize.x;
+
+      /* Mark every slot free (TD_POOL_EMPTY) so store_task's
+       * scan-for-empty can claim any of them; slot 0 is overwritten with
+       * the root below. */
+      for (uint32_t i = gid; i < args.pool_size; i += total)
+         DEREF(pool_header_at(i)) = TD_POOL_EMPTY;
+
+      if (gid == 0u) {
+         /* Mark every chunk-scratch slot FREE for the recycling free-list.
+          * Done single-threaded on gid 0 (no other init invocation touches
+          * scratch state), so the root's alloc scan below sees them all
+          * free; the init->main barrier publishes them to the workers. */
+         for (uint32_t i = 0u; i < TD_POOL_SCRATCH_SLOTS; ++i)
+            DEREF(chunk_scratch_at(i)).alloc_state = TD_POOL_SCRATCH_FREE;
+
+         td_pool_task root;
+         root.start = 0u;
+         root.count = args.original_leaf_count;
+         root.parent_id = VK_BVH_INVALID_NODE;
+         root.child_index = 0u;
+         root.level = 0u;
+         uint32_t k = task_chunk_count(args.original_leaf_count);
+         uint32_t scratch_slot = TD_POOL_SCRATCH_SLOT_NONE;
+         if (k >= TD_POOL_K_MIN)
+            scratch_slot = alloc_chunk_scratch_slot();
+         root.unfinished_chunks = int32_t(k);
+         root.scratch_slot = scratch_slot;
+
+         /* Seed the root descriptor from the leaf pass's active-leaf scene
+          * bounds (td_root_*, emulated-float -> float).  Both paths read
+          * their bounds from the descriptor seed, so the root -- inline or
+          * chunked -- never reduces. */
+         for (uint32_t c = 0u; c < 3u; ++c) {
+            root.seed_seg_min[c] = from_emulated_float(DEREF(args.header).td_root_seg_min[c]);
+            root.seed_seg_max[c] = from_emulated_float(DEREF(args.header).td_root_seg_max[c]);
+            root.seed_centroid_min[c] =
+               from_emulated_float(DEREF(args.header).td_root_centroid_min[c]);
+            root.seed_centroid_max[c] =
+               from_emulated_float(DEREF(args.header).td_root_centroid_max[c]);
+         }
+         root.seed_flags = DEREF(args.header).td_root_flags_and;
+
+         /* The root reads its bounds from the descriptor seed above (both
+          * paths do), so a chunked root only needs its bins inited; an
+          * inline root needs nothing more here. */
+         bool chunked = (scratch_slot != TD_POOL_SCRATCH_SLOT_NONE);
+         root.phase = 0u; /* binning */
+         DEREF(pool_task_at(0u)) = root;
+
+         if (chunked) {
+            REF(td_pool_chunk_scratch) cs = chunk_scratch_at(scratch_slot);
+            /* Init bins single-threaded (gid 0 only -- no subgroup here,
+             * so init_bins' subgroup-strided loop doesn't apply). */
+            for (uint32_t i = 0u; i < TD_POOL_BINS * 3u; ++i)
+               DEREF(cs).bins[i] = sah_bin_identity();
+         }
+
+         DEREF(args.header).td_pool_in_flight = 1u;
+
+         memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
+                       gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable);
+
+         /* Publish root: a chunked root exposes k Phase-1 chunks; an
+          * inline root exposes 1 so a single warp claims the whole task. */
+         uint32_t root_hdr = chunked ? k : 1u;
+         atomicExchange(DEREF(pool_header_at(0u)), int32_t(root_hdr));
+      }
+      return;
+   }
+
+   /* Main build loop. */
+   for (;;) {
+      uint32_t in_flight = atomicAdd(DEREF(args.header).td_pool_in_flight, 0);
+      if (in_flight == 0u)
+         return;
+
+      /* Distributed work discovery + claim: scattered scan of the header
+       * array, atomic claim of a chunk batch on the chosen slot. */
+      uint32_t slot;
+      int32_t prev_claim;
+      uint32_t batch;
+      bool got = find_and_claim(slot, prev_claim, batch);
+      if (!got)
+         continue; /* nothing claimable this sweep; in_flight > 0 -> retry */
+
+      memoryBarrier(gl_ScopeDevice, gl_StorageSemanticsBuffer,
+                    gl_SemanticsAcquireRelease | gl_SemanticsMakeVisible);
+      td_pool_task task = DEREF(pool_task_at(slot));
+
+      /* Only the ROOT can be a stored trivial task (spawn_child resolves
+       * trivial children inline); reachable only for builds with <= 2
+       * leaves. */
+      if (task.count <= 2u) {
+         handle_trivial(slot, task);
+         continue;
+      }
+
+      bool is_multi_chunk = (task.scratch_slot != TD_POOL_SCRATCH_SLOT_NONE);
+      if (!is_multi_chunk) {
+         /* Inline tasks publish header 1, so this warp claimed the whole
+          * task (prev_claim == 1) and is its sole owner. */
+         process_task_inline(slot, task);
+         continue;
+      }
+
+      /* Multi-chunk: find_and_claim already claimed a batch.  Owned chunk
+       * range [lo, hi) -> contiguous BRef slice; tail claim may own
+       * fewer than `batch` chunks. */
+      uint32_t total_chunks = task_chunk_count(task.count);
+      uint32_t hi = uint32_t(prev_claim);
+      uint32_t lo = uint32_t(max(prev_claim - int32_t(batch), 0));
+      uint32_t claimed = hi - lo;
+      uint32_t slice_start = lo * gl_SubgroupSize;
+      uint32_t slice_end = min(hi * gl_SubgroupSize, task.count);
+
+      switch (task.phase) {
+      case 0u:
+         process_phase_0_chunk(task, slice_start, slice_end);
+         break;
+      case 1u:
+         process_phase_1_chunk(task, slice_start, slice_end);
+         break;
+      }
+
+      controlBarrier(gl_ScopeSubgroup, gl_ScopeDevice, gl_StorageSemanticsBuffer,
+                     gl_SemanticsAcquireRelease | gl_SemanticsMakeAvailable);
+
+      int32_t prev_finish = 0;
+      if (subgroupElect())
+         prev_finish = atomicAdd(DEREF(pool_task_at(slot)).unfinished_chunks,
+                                 -int32_t(claimed));
+      prev_finish = subgroupBroadcastFirst(prev_finish);
+
+      /* Decrements sum to total_chunks exactly (claims partition the
+       * chunk range), so the worker reaching zero is unique. */
+      if (prev_finish - int32_t(claimed) == 0) {
+         switch (task.phase) {
+         case 0u:
+            advance_phase_0(slot, task, total_chunks);
+            break;
+         case 1u:
+            advance_phase_1(slot, task);
+            break;
+         }
+      }
+   }
+}

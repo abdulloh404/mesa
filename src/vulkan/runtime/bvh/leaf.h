@@ -235,6 +235,12 @@ main(void)
 
    vk_aabb bounds;
    bool is_active;
+   /* Top-down builds: the BRef's fixed primitive count for SAH cost
+    * weighting, stashed in the sort-buffer slot below.  Triangles and
+    * AABBs count as one primitive; an instance is weighted by the
+    * referenced BLAS's leaf count, read from its AS header (drivers
+    * without a header leaf count keep the weight of 1). */
+   uint32_t td_num_prims = 1u;
    if (args.geom_data.geometry_type == VK_GEOMETRY_TYPE_TRIANGLES_KHR) {
       is_active = build_triangle(bounds, dst_ptr, args.geom_data, global_id);
    } else if (args.geom_data.geometry_type == VK_GEOMETRY_TYPE_AABBS_KHR) {
@@ -248,13 +254,32 @@ main(void)
       }
 
       is_active = build_instance(bounds, src_ptr, dst_ptr, global_id);
+
+      /* is_active-gated: an inactive instance's accelerationStructureReference
+       * must not be dereferenced. */
+      if (is_active && VK_TEST_BUILD_FLAG_TOPDOWN && LEAF_COUNT_OFFSET >= 0) {
+         AccelerationStructureInstance inst = DEREF(REF(AccelerationStructureInstance)(src_ptr));
+         uint32_t leaf_count = DEREF(REF(uint32_t)(inst.accelerationStructureReference + LEAF_COUNT_OFFSET));
+         if (leaf_count != 0)
+            td_num_prims = leaf_count;
+      }
    }
 
    if (VK_TEST_BUILD_FLAG_ALWAYS_ACTIVE)
       is_active = true;
 
    uint32_t id = is_active ? pack_ir_node_id(dst_offset, node_type) : VK_BVH_INVALID_NODE;
-   DEREF(INDEX(uint32_t, args.ids, primitive_id)) = id;
+   if (VK_TEST_BUILD_FLAG_TOPDOWN) {
+      /* Top-down builds skip the morton pass and consume the leaf ids
+       * directly as td_bref records, so write the whole record here.
+       * num_prims is unconditional (not is_active-gated) so an inactive
+       * leaf that VK_BUILD_FLAG_ALWAYS_ACTIVE force-activates still gets
+       * a defined weight instead of uninitialized scratch. */
+      DEREF(INDEX(td_bref, args.ids, primitive_id)).id = id;
+      DEREF(INDEX(td_bref, args.ids, primitive_id)).num_prims = td_num_prims;
+   } else {
+      DEREF(INDEX(uint32_t, args.ids, primitive_id)) = id;
+   }
 
    uvec4 ballot = subgroupBallot(is_active);
    if (subgroupElect())
@@ -267,5 +292,45 @@ main(void)
       atomicMax(DEREF(args.header).max_bounds[0], to_emulated_float(bounds.max.x));
       atomicMax(DEREF(args.header).max_bounds[1], to_emulated_float(bounds.max.y));
       atomicMax(DEREF(args.header).max_bounds[2], to_emulated_float(bounds.max.z));
+   }
+
+   /* Task-pool topdown root scene bounds (active-gated): accumulate the
+    * segment + centroid AABB and cull flags of the ACTIVE leaves so the
+    * root task can be seeded with them and skip its Phase 0 reduction.
+    * Only for topdown builds.  Subgroup-reduced to
+    * keep the header atomics down; gating by is_active matches Phase 0's
+    * active-only semantics. */
+   if (VK_TEST_BUILD_FLAG_TOPDOWN) {
+      vec3 c = (bounds.min + bounds.max) * 0.5;
+      vec3 smin = is_active ? bounds.min : vec3(INFINITY);
+      vec3 smax = is_active ? bounds.max : vec3(-INFINITY);
+      vec3 cmin = is_active ? c : vec3(INFINITY);
+      vec3 cmax = is_active ? c : vec3(-INFINITY);
+      smin = vec3(subgroupMin(smin.x), subgroupMin(smin.y), subgroupMin(smin.z));
+      smax = vec3(subgroupMax(smax.x), subgroupMax(smax.y), subgroupMax(smax.z));
+      cmin = vec3(subgroupMin(cmin.x), subgroupMin(cmin.y), subgroupMin(cmin.z));
+      cmax = vec3(subgroupMax(cmax.x), subgroupMax(cmax.y), subgroupMax(cmax.z));
+      uint32_t fand = 0xffffffff;
+      if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS) {
+         if (is_active)
+            fand = fetch_child_flags(args.bvh, pack_ir_node_id(dst_offset, node_type));
+         fand = subgroupAnd(fand);
+      }
+      if (subgroupElect()) {
+         atomicMin(DEREF(args.header).td_root_seg_min[0], to_emulated_float(smin.x));
+         atomicMin(DEREF(args.header).td_root_seg_min[1], to_emulated_float(smin.y));
+         atomicMin(DEREF(args.header).td_root_seg_min[2], to_emulated_float(smin.z));
+         atomicMax(DEREF(args.header).td_root_seg_max[0], to_emulated_float(smax.x));
+         atomicMax(DEREF(args.header).td_root_seg_max[1], to_emulated_float(smax.y));
+         atomicMax(DEREF(args.header).td_root_seg_max[2], to_emulated_float(smax.z));
+         atomicMin(DEREF(args.header).td_root_centroid_min[0], to_emulated_float(cmin.x));
+         atomicMin(DEREF(args.header).td_root_centroid_min[1], to_emulated_float(cmin.y));
+         atomicMin(DEREF(args.header).td_root_centroid_min[2], to_emulated_float(cmin.z));
+         atomicMax(DEREF(args.header).td_root_centroid_max[0], to_emulated_float(cmax.x));
+         atomicMax(DEREF(args.header).td_root_centroid_max[1], to_emulated_float(cmax.y));
+         atomicMax(DEREF(args.header).td_root_centroid_max[2], to_emulated_float(cmax.z));
+         if (VK_TEST_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
+            atomicAnd(DEREF(args.header).td_root_flags_and, fand);
+      }
    }
 }

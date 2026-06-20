@@ -73,6 +73,10 @@ static const uint32_t hploc_spv[] = {
 #include "bvh/hploc_internal.spv.h"
 };
 
+static const uint32_t topdown_taskpool_spv[] = {
+#include "bvh/topdown_taskpool.spv.h"
+};
+
 void
 vk_bvh_build_barrier_compute_to_compute(VkCommandBuffer commandBuffer, bool indirect_dst)
 {
@@ -253,6 +257,8 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
       state->config.build_flags |= VK_BUILD_FLAG_64BIT_KEYS;
    if (state->config.late_pair_compression)
       state->config.build_flags |= VK_BUILD_FLAG_HAS_QUADS;
+   if (state->config.internal_type == VK_INTERNAL_BUILD_TYPE_TOPDOWN)
+      state->config.build_flags |= VK_BUILD_FLAG_TOPDOWN;
 
    uint32_t keyval_size = state->config.u64_keys ? sizeof(struct key64_id_pair) : sizeof(struct key32_id_pair);
    uint32_t morton_keyvals_per_workgroup = args->morton_sort_workgroup_size * args->morton_sort_kvs_per_thread;
@@ -273,7 +279,7 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
       ploc_scratch_space = DIV_ROUND_UP(leaf_count, PLOC_WORKGROUP_SIZE) * sizeof(struct vk_prefix_scan_partition);
    else if (state->config.internal_type == VK_INTERNAL_BUILD_TYPE_HPLOC)
       hploc_scratch_space = sizeof(uint32_t) * state->internal_node_count;
-   else
+   else if (state->config.internal_type != VK_INTERNAL_BUILD_TYPE_TOPDOWN)
       lbvh_node_space = sizeof(struct lbvh_node_info) * state->internal_node_count;
 
    if (state->config.late_pair_compression) {
@@ -299,10 +305,13 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
 
    state->scratch.sort_internal_offset = offset;
    /* Internal sorting data is not needed when PLOC/LBVH are invoked,
-    * save space by aliasing them */
+    * save space by aliasing them.  Top-down builds never morton-sort at
+    * all, so they skip the internal sorting space entirely. */
    state->scratch.prefix_sum_partition_offset = offset;
    state->scratch.lbvh_node_offset = offset;
-   offset += MAX4(morton_sort_internal_size, ploc_scratch_space, lbvh_node_space, late_pair_compression_scratch_space);
+   uint32_t sort_internal_space =
+      state->config.internal_type == VK_INTERNAL_BUILD_TYPE_TOPDOWN ? 0 : morton_sort_internal_size;
+   offset += MAX4(sort_internal_space, ploc_scratch_space, lbvh_node_space, late_pair_compression_scratch_space);
 
    state->scratch.hploc_ranges_offset = offset;
    offset += hploc_scratch_space;
@@ -315,6 +324,31 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
 
    state->scratch.internal_node_offset = offset;
    offset += sizeof(struct vk_ir_box_node) * state->internal_node_count;
+
+   /* Top-down SAH build additional scratch regions */
+   if (state->config.internal_type == VK_INTERNAL_BUILD_TYPE_TOPDOWN) {
+
+      /* Task-pool topdown: one task descriptor pool + a parallel per-slot
+       * header array (int32, I>0 == active), and a small chunk-scratch
+       * pool for multi-chunk reductions. Slots are reused in place
+       * (store_task scans the header array for a free slot; completed
+       * tasks free theirs), so the pool only holds the live frontier.
+       * Trivial (<= 2 leaf) children are resolved inline at spawn time
+       * and never stored, so every stored task covers a disjoint segment
+       * of >= 3 leaves of the root range -- at most leaf_count / 3 slots
+       * are ever occupied at once, and leaf_count / 3 slots always leave
+       * a free one for a store.  (The init dispatch stores the root
+       * unconditionally, hence the floor of one slot.)  Work discovery
+       * is a distributed spreading scan of the header array. */
+      uint32_t pool_slots = MAX2(leaf_count / 3, 1u);
+      state->scratch.td_pool_size = pool_slots;
+      state->scratch.td_pool_tasks_offset = offset;
+      offset += sizeof(struct td_pool_task) * pool_slots;
+      state->scratch.td_pool_header_offset = offset;
+      offset += sizeof(int32_t) * pool_slots;
+      state->scratch.td_pool_chunk_scratch_offset = offset;
+      offset += sizeof(struct td_pool_chunk_scratch) * TD_POOL_SCRATCH_SLOTS;
+   }
 
    state->scratch.size = offset;
 
@@ -333,6 +367,7 @@ struct bvh_batch_state {
    bool any_hploc;
    bool any_lbvh;
    bool any_update;
+   bool any_topdown;
 };
 
 struct vk_bvh_build_pipeline_layout_key {
@@ -395,7 +430,7 @@ vk_get_bvh_build_pipeline_spv(struct vk_device *device, struct vk_meta_device *m
       .pCode = spv,
    };
 
-   VkSpecializationMapEntry spec_map[6] = {
+   VkSpecializationMapEntry spec_map[7] = {
       {
          .constantID = SUBGROUP_SIZE_ID,
          .offset = 0,
@@ -427,16 +462,24 @@ vk_get_bvh_build_pipeline_spv(struct vk_device *device, struct vk_meta_device *m
          .offset = sizeof(args->subgroup_size) + sizeof(args->bvh_bounds_offset) +
                    sizeof(flags) + sizeof(args->root_flags_offset) + sizeof(args->morton_sort_workgroup_size),
          .size = sizeof(args->morton_sort_kvs_per_thread),
+      },
+      {
+         .constantID = LEAF_COUNT_OFFSET_ID,
+         .offset = sizeof(args->subgroup_size) + sizeof(args->bvh_bounds_offset) +
+                   sizeof(flags) + sizeof(args->root_flags_offset) + sizeof(args->morton_sort_workgroup_size) +
+                   sizeof(args->morton_sort_kvs_per_thread),
+         .size = sizeof(args->leaf_count_offset),
       }
    };
 
-   uint32_t spec_constants[6] = {
+   uint32_t spec_constants[7] = {
       args->subgroup_size,
       args->bvh_bounds_offset,
       flags,
       args->root_flags_offset,
       args->morton_sort_workgroup_size,
       args->morton_sort_kvs_per_thread,
+      args->leaf_count_offset,
    };
 
    VkSpecializationInfo spec_info = {
@@ -598,6 +641,9 @@ vk_accel_struct_cmd_begin_debug_marker(VkCommandBuffer commandBuffer,
    case VK_ACCELERATION_STRUCTURE_BUILD_STEP_HPLOC_BUILD_INTERNAL:
       snprintf(name, sizeof(name), "hploc_build_internal");
       break;
+   case VK_ACCELERATION_STRUCTURE_BUILD_STEP_TOPDOWN_BUILD:
+      snprintf(name, sizeof(name), "topdown_build");
+      break;
    default:
       UNREACHABLE("Invalid build step");
    }
@@ -754,6 +800,8 @@ morton_generate(VkCommandBuffer commandBuffer, struct vk_device *device,
       if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_UPDATE)
          continue;
       if ((states[i].config.build_flags & VK_MORTON_BUILD_FLAGS) != build_flags)
+         continue;
+      if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_TOPDOWN)
          continue;
 
       uint64_t scratch_addr = states[i].build_info->scratchData.deviceAddress;
@@ -1211,6 +1259,107 @@ vk_build_stage(vk_build_stage_cb cb, VkCommandBuffer commandBuffer, struct vk_de
    return VK_SUCCESS;
 }
 
+/* Task-pool top-down SAH builder (Vinkler 2013).
+ * Two dispatches per build:
+ *   1) Init (init_mode=1): clears the pool header array and seeds the
+ *      root task at slot 0.
+ *   2) Main (init_mode=0): persistent-warps build loop.  Each WG is
+ *      one subgroup; WGs fetch ACTIVE slots from the pool, process the
+ *      task end-to-end, spawn 0-2 children back into the pool, and
+ *      loop until the global active counter reaches zero.
+ */
+static VkResult
+topdown_taskpool_build_internal(VkCommandBuffer commandBuffer,
+                                struct vk_device *device, struct vk_meta_device *meta,
+                                const struct vk_acceleration_structure_build_args *args,
+                                struct vk_acceleration_structure_build_state *states,
+                                uint32_t build_count)
+{
+   VkPipeline pipeline;
+   VkPipelineLayout layout;
+
+   uint32_t flags = 0;
+   if (args->propagate_cull_flags)
+      flags |= VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS;
+
+   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_TOPDOWN_TASKPOOL,
+                                                    topdown_taskpool_spv, sizeof(topdown_taskpool_spv),
+                                                    sizeof(struct topdown_pool_args),
+                                                    args, flags, &pipeline,
+                                                    false /* unaligned_dispatch */);
+   if (result != VK_SUCCESS)
+      return result;
+
+   result = vk_get_bvh_build_pipeline_layout(device, meta, sizeof(struct topdown_pool_args), &layout);
+   if (result != VK_SUCCESS)
+      return result;
+
+   if (args->emit_markers) {
+      struct vk_acceleration_structure_build_marker marker = {
+         .step = VK_ACCELERATION_STRUCTURE_BUILD_STEP_TOPDOWN_BUILD,
+      };
+      device->as_build_ops->begin_debug_marker(commandBuffer, &marker);
+   }
+
+   const struct vk_device_dispatch_table *disp = &device->dispatch_table;
+
+   const uint32_t persistent_wg_count = args->topdown_persistent_wg_count ?
+      args->topdown_persistent_wg_count : TD_POOL_PERSISTENT_WG_COUNT_DEFAULT;
+
+   disp->CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+
+   for (uint32_t i = 0; i < build_count; ++i) {
+      if (states[i].config.internal_type != VK_INTERNAL_BUILD_TYPE_TOPDOWN)
+         continue;
+
+      uint64_t scratch_addr = states[i].build_info->scratchData.deviceAddress;
+      uint64_t header_addr = scratch_addr + states[i].scratch.header_offset;
+      uint32_t original_leaf_count = states[i].leaf_node_count;
+
+      struct topdown_pool_args consts = {
+         .header = header_addr,
+         .bvh = scratch_addr + states[i].scratch.ir_offset,
+         .sort_buffer_0 = scratch_addr + states[i].scratch.sort_buffer_offset[0],
+         .sort_buffer_1 = scratch_addr + states[i].scratch.sort_buffer_offset[1],
+         .pool_tasks = scratch_addr + states[i].scratch.td_pool_tasks_offset,
+         .pool_header = scratch_addr + states[i].scratch.td_pool_header_offset,
+         .pool_chunk_scratch = scratch_addr + states[i].scratch.td_pool_chunk_scratch_offset,
+         .internal_node_offset = states[i].scratch.internal_node_offset - states[i].scratch.ir_offset,
+         .original_leaf_count = original_leaf_count,
+         .pool_size = states[i].scratch.td_pool_size,
+         .init_mode = 1,
+         .persistent_wg_count = persistent_wg_count,
+      };
+
+      /* Init dispatch: mark every pool slot free (TD_POOL_EMPTY) so
+       * store_task's scan-for-empty can claim any of them, then thread 0
+       * seeds the root task at slot 0 and publishes its header.  Sized
+       * to cover the whole pool with one strided sweep; subgroup-size
+       * WG × ceil(pool_size / subgroup) WGs. */
+      uint32_t pool_size = states[i].scratch.td_pool_size;
+      uint32_t init_wg_count = MAX2(1u, DIV_ROUND_UP(pool_size, args->subgroup_size));
+      disp->CmdPushConstants(commandBuffer, layout,
+                             VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
+      disp->CmdDispatch(commandBuffer, init_wg_count, 1, 1);
+
+      vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
+
+      /* Main dispatch: persistent workers. */
+      consts.init_mode = 0;
+      disp->CmdPushConstants(commandBuffer, layout,
+                             VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(consts), &consts);
+      disp->CmdDispatch(commandBuffer, persistent_wg_count, 1, 1);
+   }
+
+   if (args->emit_markers) {
+      struct vk_acceleration_structure_build_marker marker = {
+         .step = VK_ACCELERATION_STRUCTURE_BUILD_STEP_TOPDOWN_BUILD,
+      };
+      device->as_build_ops->end_debug_marker(commandBuffer, &marker);
+   }
+   return VK_SUCCESS;
+}
+
 void
 vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
                                      struct vk_device *device,
@@ -1272,6 +1421,8 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
          batch_state.any_hploc = true;
       } else if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_LBVH) {
          batch_state.any_lbvh = true;
+      } else if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_TOPDOWN) {
+         batch_state.any_topdown = true;
       } else if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_UPDATE) {
          batch_state.any_update = true;
          /* For updates, the leaf node pass never runs, so set leaf_node_count here. */
@@ -1286,6 +1437,14 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
          struct vk_ir_header header = {
             .min_bounds = {0x7fffffff, 0x7fffffff, 0x7fffffff},
             .max_bounds = {0x80000000, 0x80000000, 0x80000000},
+            /* Identity for the task-pool topdown root scene bounds
+             * (emulated-float INF/-INF); flags AND-identity = all bits so the
+             * inverted cull mask in the upper bits survives propagation. */
+            .td_root_seg_min = {0x7fffffff, 0x7fffffff, 0x7fffffff},
+            .td_root_seg_max = {0x80000000, 0x80000000, 0x80000000},
+            .td_root_centroid_min = {0x7fffffff, 0x7fffffff, 0x7fffffff},
+            .td_root_centroid_max = {0x80000000, 0x80000000, 0x80000000},
+            .td_root_flags_and = 0xffffffff,
             .dispatch_size_y = 1,
             .dispatch_size_z = 1,
             .sync_data =
@@ -1318,7 +1477,8 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
                                                 .dstAccessMask = VK_ACCESS_SHADER_READ_BIT,
                                              }, 0, NULL, 0, NULL);
 
-   if (batch_state.any_lbvh || batch_state.any_ploc || batch_state.any_hploc) {
+   if (batch_state.any_lbvh || batch_state.any_ploc || batch_state.any_hploc ||
+       batch_state.any_topdown) {
       VkResult result = vk_build_stage(build_leaves, commandBuffer, device, meta, args, states, infoCount,
                                        VK_LEAF_BUILD_FLAGS, false);
       if (result != VK_SUCCESS) {
@@ -1327,41 +1487,36 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
          return;
       }
 
-      for (uint32_t i = 0; i < infoCount; ++i) {
-         if (states[i].config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE) {
-            device->cmd_fill_buffer_addr(commandBuffer, pInfos[i].scratchData.deviceAddress + states[i].scratch.sort_internal_offset,
-                                         sizeof(struct morton_ready_count) * states[i].morton_sort_passes, 0x0);
-         }
-
-         if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_HPLOC) {
-            device->cmd_fill_buffer_addr(commandBuffer, pInfos[i].scratchData.deviceAddress + states[i].scratch.hploc_ranges_offset,
-                                         sizeof(uint32_t) * states[i].internal_node_count, 0xffffffff);
-         }
-      }
-
-      vk_bvh_build_barrier_transfer_to_compute(commandBuffer);
       vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
-      result = vk_build_stage(morton_generate, commandBuffer, device, meta, args, states, infoCount, VK_MORTON_BUILD_FLAGS, false);
-      if (result != VK_SUCCESS) {
-         free(states);
-         vk_command_buffer_set_error(cmd_buffer, result);
-         return;
+      if (batch_state.any_topdown) {
+         result = topdown_taskpool_build_internal(commandBuffer, device, meta, args,
+                                                  states, infoCount);
+         if (result != VK_SUCCESS) {
+            free(states);
+            vk_command_buffer_set_error(cmd_buffer, result);
+            return;
+         }
       }
 
-      vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
+      if (batch_state.any_lbvh || batch_state.any_ploc || batch_state.any_hploc) {
+         for (uint32_t i = 0; i < infoCount; ++i) {
+            if (states[i].config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE &&
+                states[i].config.internal_type != VK_INTERNAL_BUILD_TYPE_TOPDOWN) {
+               device->cmd_fill_buffer_addr(commandBuffer, pInfos[i].scratchData.deviceAddress + states[i].scratch.sort_internal_offset,
+                                            sizeof(struct morton_ready_count) * states[i].morton_sort_passes, 0x0);
+            }
 
+            if (states[i].config.internal_type == VK_INTERNAL_BUILD_TYPE_HPLOC) {
+               device->cmd_fill_buffer_addr(commandBuffer, pInfos[i].scratchData.deviceAddress + states[i].scratch.hploc_ranges_offset,
+                                            sizeof(uint32_t) * states[i].internal_node_count, 0xffffffff);
+            }
+         }
 
-      if (batch_state.any_late_pair_compression) {
-         vk_build_stage(pair_triangles, commandBuffer, device, meta, args, states, infoCount, VK_PAIR_TRIANGLES_BUILD_FLAGS, false);
+         vk_bvh_build_barrier_transfer_to_compute(commandBuffer);
          vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
-         vk_build_stage(id_prefix_sum, commandBuffer, device, meta, args, states, infoCount, VK_ID_PREFIX_SUM_BUILD_FLAGS, false);
-         vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
-      }
 
-      if (batch_state.any_lbvh) {
-         result = vk_build_stage(lbvh_main, commandBuffer, device, meta, args, states, infoCount,
-                                 VK_LBVH_MAIN_BUILD_FLAGS, false);
+         result = vk_build_stage(morton_generate, commandBuffer, device, meta, args, states, infoCount, VK_MORTON_BUILD_FLAGS, false);
          if (result != VK_SUCCESS) {
             free(states);
             vk_command_buffer_set_error(cmd_buffer, result);
@@ -1370,30 +1525,49 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
 
          vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
 
-         result = vk_build_stage(lbvh_generate_ir, commandBuffer, device, meta, args, states, infoCount,
-                                 VK_LBVH_GENERATE_IR_BUILD_FLAGS, false);
-         if (result != VK_SUCCESS) {
-            free(states);
-            vk_command_buffer_set_error(cmd_buffer, result);
-            return;
+         if (batch_state.any_late_pair_compression) {
+            vk_build_stage(pair_triangles, commandBuffer, device, meta, args, states, infoCount, VK_PAIR_TRIANGLES_BUILD_FLAGS, false);
+            vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
+            vk_build_stage(id_prefix_sum, commandBuffer, device, meta, args, states, infoCount, VK_ID_PREFIX_SUM_BUILD_FLAGS, false);
+            vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
          }
-      }
 
-      if (batch_state.any_ploc) {
-         result = vk_build_stage(ploc_build_internal, commandBuffer, device, meta, args, states, infoCount,
-                                 VK_PLOC_BUILD_FLAGS, false);
-         if (result != VK_SUCCESS) {
-            vk_command_buffer_set_error(cmd_buffer, result);
-            return;
+         if (batch_state.any_lbvh) {
+            result = vk_build_stage(lbvh_main, commandBuffer, device, meta, args, states, infoCount,
+                                    VK_LBVH_MAIN_BUILD_FLAGS, false);
+            if (result != VK_SUCCESS) {
+               free(states);
+               vk_command_buffer_set_error(cmd_buffer, result);
+               return;
+            }
+
+            vk_bvh_build_barrier_compute_to_compute(commandBuffer, false);
+
+            result = vk_build_stage(lbvh_generate_ir, commandBuffer, device, meta, args, states, infoCount,
+                                    VK_LBVH_GENERATE_IR_BUILD_FLAGS, false);
+            if (result != VK_SUCCESS) {
+               free(states);
+               vk_command_buffer_set_error(cmd_buffer, result);
+               return;
+            }
          }
-      }
 
-      if (batch_state.any_hploc) {
-         result = vk_build_stage(hploc_build_internal, commandBuffer, device, meta, args, states, infoCount,
-                                 VK_HPLOC_BUILD_FLAGS, false);
-         if (result != VK_SUCCESS) {
-            vk_command_buffer_set_error(cmd_buffer, result);
-            return;
+         if (batch_state.any_ploc) {
+            result = vk_build_stage(ploc_build_internal, commandBuffer, device, meta, args, states, infoCount,
+                                    VK_PLOC_BUILD_FLAGS, false);
+            if (result != VK_SUCCESS) {
+               vk_command_buffer_set_error(cmd_buffer, result);
+               return;
+            }
+         }
+
+         if (batch_state.any_hploc) {
+            result = vk_build_stage(hploc_build_internal, commandBuffer, device, meta, args, states, infoCount,
+                                    VK_HPLOC_BUILD_FLAGS, false);
+            if (result != VK_SUCCESS) {
+               vk_command_buffer_set_error(cmd_buffer, result);
+               return;
+            }
          }
       }
 

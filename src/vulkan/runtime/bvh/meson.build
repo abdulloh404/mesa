@@ -57,6 +57,10 @@ bvh_shaders = [
     'hploc_internal.comp',
     'hploc_internal',
   ],
+  [
+    'topdown_taskpool.comp',
+    'topdown_taskpool',
+  ],
 ]
 
 spirv_include_dir = dir_source_root + '/src/compiler/spirv'

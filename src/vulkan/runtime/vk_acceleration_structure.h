@@ -45,6 +45,7 @@ enum vk_acceleration_structure_build_step {
    VK_ACCELERATION_STRUCTURE_BUILD_STEP_LBVH_GENERATE_IR,
    VK_ACCELERATION_STRUCTURE_BUILD_STEP_PLOC_BUILD_INTERNAL,
    VK_ACCELERATION_STRUCTURE_BUILD_STEP_HPLOC_BUILD_INTERNAL,
+   VK_ACCELERATION_STRUCTURE_BUILD_STEP_TOPDOWN_BUILD,
 };
 
 struct vk_acceleration_structure_build_marker {
@@ -95,6 +96,7 @@ enum vk_internal_build_type {
    VK_INTERNAL_BUILD_TYPE_PLOC,
    VK_INTERNAL_BUILD_TYPE_HPLOC,
    VK_INTERNAL_BUILD_TYPE_UPDATE,
+   VK_INTERNAL_BUILD_TYPE_TOPDOWN,
 };
 
 struct vk_build_config {
@@ -122,6 +124,12 @@ struct vk_scratch_layout {
 
    uint32_t ir_offset;
    uint32_t internal_node_offset;
+
+   /* Top-down SAH build scratch regions */
+   uint32_t td_pool_tasks_offset;
+   uint32_t td_pool_header_offset;      /* int32[pool_size]: per-slot state (I>0 active) */
+   uint32_t td_pool_chunk_scratch_offset;
+   uint32_t td_pool_size;
 };
 
 struct vk_acceleration_structure_build_state {
@@ -149,6 +157,11 @@ struct vk_acceleration_structure_build_args {
    uint32_t morton_sort_workgroup_size;
    uint32_t morton_sort_kvs_per_thread;
    uint32_t leaf_count_offset;
+   /* Workgroup count (one subgroup-sized workgroup per persistent warp)
+    * for the top-down task-pool builder's main dispatch.  Should be sized
+    * by the driver to fill the device, e.g. compute units x target waves
+    * per unit.  0 selects TD_POOL_PERSISTENT_WG_COUNT_DEFAULT. */
+   uint32_t topdown_persistent_wg_count;
    bool propagate_cull_flags;
    bool emit_markers;
    bool has_update;
