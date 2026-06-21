@@ -281,6 +281,26 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
       state->config.u64_keys = true;
    }
 
+   /* PREFER_FAST_TRACE asks for the best-quality tree at the cost of a
+    * slower build: use the top-down binned-SAH builder.  It needs the
+    * 32-bit (non-u64) keyvals and reads each instance's BLAS leaf count,
+    * which RADV stores in the AS header.  The > 4 gate mirrors the
+    * common code's leaf_count <= 4 -> LBVH selection: trivial builds
+    * gain nothing from SAH splits.
+    *
+    * Never override the UPDATE path: an update carries the original
+    * build's flags (incl. PREFER_FAST_TRACE), and turning a BLAS refit
+    * into a full topdown build would both destroy update performance
+    * and overflow the app's update-sized scratch with the full build
+    * layout.  (TLAS updates never reach UPDATE -- RADV services them as
+    * full rebuilds with full-size scratch, where topdown is fine.) */
+   if ((state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR) &&
+       state->leaf_node_count > 4 &&
+       state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE) {
+      state->config.internal_type = VK_INTERNAL_BUILD_TYPE_TOPDOWN;
+      state->config.u64_keys = false;
+   }
+
    state->config.build_flags = radv_default_build_flags(pdev);
    if (state->build_info->mode == VK_BUILD_ACCELERATION_STRUCTURE_MODE_BUILD_KHR) {
       if (radv_use_bvh8(pdev)) {
@@ -1195,6 +1215,9 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
    build_args->bvh_bounds_offset = offsetof(struct radv_accel_struct_header, aabb);
    build_args->root_flags_offset = offsetof(struct radv_accel_struct_header, root_flags);
    build_args->leaf_count_offset = offsetof(struct radv_accel_struct_header, leaf_node_count);
+   /* 16 waves per CU fills the topdown builder's persistent main loop at its
+    * observed occupancy; matches the 1280 waves tuned on an 80-CU Navi 21. */
+   build_args->topdown_persistent_wg_count = pdev->info.num_cu * 16;
    build_args->propagate_cull_flags = pdev->info.gfx_level >= GFX11;
    build_args->emit_markers = device->sqtt.bo || device->utrace.context;
    build_args->has_update = true;
