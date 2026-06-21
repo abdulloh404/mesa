@@ -894,6 +894,7 @@ radv_init_header(VkCommandBuffer commandBuffer, struct vk_device *vk_device, str
       header.size = header.serialization_size - sizeof(struct radv_accel_struct_serialization_header) - blas_addrs_size;
 
       header.build_flags = state->build_info->flags;
+      header.leaf_node_count = state->leaf_node_count;
       header.geometry_type = vk_get_as_geometry_type(state->build_info);
       header.geometry_count = state->build_info->geometryCount;
       header.type = state->build_info->type;
@@ -1193,6 +1194,7 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
    build_args->subgroup_size = 64;
    build_args->bvh_bounds_offset = offsetof(struct radv_accel_struct_header, aabb);
    build_args->root_flags_offset = offsetof(struct radv_accel_struct_header, root_flags);
+   build_args->leaf_count_offset = offsetof(struct radv_accel_struct_header, leaf_node_count);
    build_args->propagate_cull_flags = pdev->info.gfx_level >= GFX11;
    build_args->emit_markers = device->sqtt.bo || device->utrace.context;
    build_args->has_update = true;

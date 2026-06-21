@@ -88,6 +88,7 @@ struct radv_accel_struct_header {
    uint32_t leaf_node_offsets_offset;
    uint32_t build_flags;
    uint32_t type;
+   uint32_t leaf_node_count;
 };
 
 struct radv_bvh_triangle_node {

@@ -338,6 +338,7 @@ tu_CmdBuildAccelerationStructuresKHR(VkCommandBuffer commandBuffer, uint32_t inf
       .bvh_bounds_offset = offsetof(tu_accel_struct_header, aabb),
       .morton_sort_workgroup_size = 512,
       .morton_sort_kvs_per_thread = 2,
+      .leaf_count_offset = UINT32_MAX,
       .emit_markers = false,
    };
 
@@ -491,6 +492,7 @@ tu_GetAccelerationStructureBuildSizesKHR(VkDevice _device, VkAccelerationStructu
                        (device->physical_device->expose_double_threadsize ? 2 : 1),
       .morton_sort_workgroup_size = 512,
       .morton_sort_kvs_per_thread = 2,
+      .leaf_count_offset = UINT32_MAX,
    };
 
    vk_get_as_build_sizes(_device, buildType, pBuildInfo, pMaxPrimitiveCounts,
