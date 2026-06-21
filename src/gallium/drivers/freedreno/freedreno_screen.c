@@ -6,6 +6,8 @@
  *    Rob Clark <robclark@freedesktop.org>
  */
 
+#include "c11/threads.h"
+
 #include "pipe/p_defines.h"
 #include "pipe/p_screen.h"
 #include "pipe/p_state.h"
@@ -911,8 +913,8 @@ __debug_init(void)
 static void
 fd_screen_debug_init(void)
 {
-   static util_once_flag once = UTIL_ONCE_FLAG_INIT;
-   util_call_once(&once, __debug_init);
+   static once_flag once = ONCE_FLAG_INIT;
+   call_once(&once, __debug_init);
 }
 
 struct pipe_screen *

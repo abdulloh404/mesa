@@ -6,7 +6,7 @@
  *    Rob Clark <robclark@freedesktop.org>
  */
 
-#include "util/u_call_once.h"
+#include "c11/threads.h"
 #include "util/ralloc.h"
 
 #include "freedreno_dev_info.h"
@@ -213,8 +213,8 @@ __debug_init(void)
 static void
 ir3_compiler_debug_init(void)
 {
-   static util_once_flag once = UTIL_ONCE_FLAG_INIT;
-   util_call_once(&once, __debug_init);
+   static once_flag once = ONCE_FLAG_INIT;
+   call_once(&once, __debug_init);
 }
 
 struct ir3_compiler *

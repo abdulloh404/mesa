@@ -34,7 +34,7 @@
 #endif
 
 #include "strtod.h"
-#include "util/u_call_once.h"
+#include "c11/threads.h"
 #include "util/macros.h"
 
 #if defined(_GNU_SOURCE) && defined(HAVE_STRTOD_L)
@@ -57,8 +57,8 @@ _mesa_locale_init_once(void)
 static ALWAYS_INLINE locale_t
 _mesa_get_locale(void)
 {
-   static util_once_flag once = UTIL_ONCE_FLAG_INIT;
-   util_call_once(&once, _mesa_locale_init_once);
+   static once_flag once = ONCE_FLAG_INIT;
+   call_once(&once, _mesa_locale_init_once);
    return loc;
 }
 

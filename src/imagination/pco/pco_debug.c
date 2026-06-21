@@ -12,8 +12,8 @@
 
 #include "pco.h"
 #include "pco_internal.h"
+#include "c11/threads.h"
 #include "util/macros.h"
-#include "util/u_call_once.h"
 #include "util/u_debug.h"
 
 #include <stdbool.h>
@@ -95,6 +95,6 @@ static void pco_debug_init_once(void)
 
 void pco_debug_init(void)
 {
-   static util_once_flag flag = UTIL_ONCE_FLAG_INIT;
-   util_call_once(&flag, pco_debug_init_once);
+   static once_flag flag = ONCE_FLAG_INIT;
+   call_once(&flag, pco_debug_init_once);
 }
