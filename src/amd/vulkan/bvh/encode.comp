@@ -95,8 +95,15 @@ main()
    if (gl_GlobalInvocationID.x >= DEREF(args.header).ir_internal_node_count)
       return;
 
-   /* Encode internal nodes. Revert the order so we start at the root */
-   uint32_t global_id = DEREF(args.header).ir_internal_node_count - 1 - gl_GlobalInvocationID.x;
+   /* Encode internal nodes.
+    * For bottom-up builds, revert the order so we start at the root.
+    * For top-down builds with natural order, nodes are already root-first.
+    */
+   bool topdown = VK_TEST_BUILD_FLAG_TOPDOWN;
+   uint32_t ir_internal_node_count = DEREF(args.header).ir_internal_node_count;
+   uint32_t global_id = topdown
+      ? gl_GlobalInvocationID.x
+      : (ir_internal_node_count - 1 - gl_GlobalInvocationID.x);
 
    uint32_t intermediate_leaf_nodes_size = args.leaf_node_count * ir_leaf_node_size;
    uint32_t dst_internal_offset = dst_leaf_offset + args.leaf_node_count * output_leaf_node_size;
@@ -106,7 +113,9 @@ main()
    REF(vk_ir_box_node) src_node = INDEX(vk_ir_box_node, intermediate_internal_nodes, global_id);
    vk_ir_box_node src = DEREF(src_node);
 
-   bool is_root_node = global_id == DEREF(args.header).ir_internal_node_count - 1;
+   bool is_root_node = topdown
+      ? (global_id == 0)
+      : (global_id == ir_internal_node_count - 1);
 
    for (;;) {
       /* Make changes to the current node's BVH offset value visible. */

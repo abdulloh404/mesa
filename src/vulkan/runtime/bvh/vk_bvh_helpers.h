@@ -492,4 +492,8 @@ vk_ir_node_size(uint32_t geometry_type)
 }
 #endif
 
+#if ((VK_USED_BUILD_FLAGS & VK_BUILD_FLAG_TOPDOWN) != 0)
+#define VK_TEST_BUILD_FLAG_TOPDOWN ((BUILD_FLAGS & VK_BUILD_FLAG_TOPDOWN) != 0)
+#endif
+
 #endif

@@ -255,7 +255,8 @@ struct copy_args {
 };
 
 #define RADV_ENCODE_BUILD_FLAGS                                                                                        \
-   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_USE_BOX16 | RADV_BUILD_FLAG_NO_INFS)
+   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_USE_BOX16 |                         \
+    RADV_BUILD_FLAG_NO_INFS | VK_BUILD_FLAG_TOPDOWN)
 
 struct encode_args {
    VOID_REF intermediate_bvh;
@@ -268,7 +269,7 @@ struct encode_args {
 
 #define RADV_ENCODE_GFX12_BUILD_FLAGS                                                                                  \
    (VK_BUILD_FLAG_HAS_QUADS | RADV_BUILD_FLAG_PAIR_COMPRESS_TRIANGLES | RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES |     \
-    RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS)
+    RADV_BUILD_FLAG_WRITE_LEAF_NODE_OFFSETS | VK_BUILD_FLAG_TOPDOWN)
 
 struct encode_gfx12_args {
    VOID_REF intermediate_bvh;

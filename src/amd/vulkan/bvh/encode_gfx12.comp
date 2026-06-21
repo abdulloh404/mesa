@@ -24,7 +24,8 @@ layout(push_constant) uniform CONSTS
 };
 
 void
-encode_gfx12(uint32_t ir_leaf_node_size, REF(vk_ir_box_node) intermediate_internal_nodes, uint32_t node_index)
+encode_gfx12(uint32_t ir_leaf_node_size, REF(vk_ir_box_node) intermediate_internal_nodes,
+             uint32_t node_index, bool topdown)
 {
    /* Each invocation cluster encodes one internal node. */
    radv_invocation_cluster cluster;
@@ -32,7 +33,9 @@ encode_gfx12(uint32_t ir_leaf_node_size, REF(vk_ir_box_node) intermediate_intern
 
    REF(vk_ir_box_node) src_node = INDEX(vk_ir_box_node, intermediate_internal_nodes, node_index);
    vk_ir_box_node src = DEREF(src_node);
-   bool is_root_node = node_index == DEREF(args.header).ir_internal_node_count - 1;
+   bool is_root_node = topdown
+      ? (node_index == 0)
+      : (node_index == DEREF(args.header).ir_internal_node_count - 1);
 
    for (;;) {
       /* Make changes to the current node's BVH offset value visible. */
@@ -386,7 +389,12 @@ main()
    if (global_id >= encode_invocation_count)
       return;
 
-   /* Revert the order so we start at the root */
-   uint32_t node_index = ir_internal_node_count - 1 - global_id / 8;
-   encode_gfx12(ir_leaf_node_size, intermediate_internal_nodes, node_index);
+   /* For bottom-up builds, revert the order so we start at the root.
+    * For top-down builds with natural order, nodes are already root-first.
+    */
+   bool topdown = VK_TEST_BUILD_FLAG_TOPDOWN;
+   uint32_t node_index = topdown
+      ? (global_id / 8)
+      : (ir_internal_node_count - 1 - global_id / 8);
+   encode_gfx12(ir_leaf_node_size, intermediate_internal_nodes, node_index, topdown);
 }
