@@ -35,6 +35,7 @@
 
 #include "strtod.h"
 #include "util/u_call_once.h"
+#include "util/macros.h"
 
 #if defined(_GNU_SOURCE) && defined(HAVE_STRTOD_L)
 
