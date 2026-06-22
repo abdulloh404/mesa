@@ -397,7 +397,7 @@ static nir_def *cs_trc_apply(struct cs_shader *s, nir_def *src, bool in,
 
 static nir_def *cs_prim_trc_conversion(struct cs_shader *s, nir_def *src)
 {
-   nir_push_if(&s->b, nir_ieq_imm(&s->b, nir_channel(&s->b, s->params[17], 3), 0));
+   nir_push_if(&s->b, nir_ieq_imm(&s->b, nir_channel(&s->b, s->params[17], 0), 0));
       nir_def *col[3];
       nir_def *color = cs_trc_apply(s, src, true, cs_trc_to_linear);
 
