@@ -1,7 +1,6 @@
 // Copyright 2020 Red Hat.
 // SPDX-License-Identifier: MIT
 
-use crate::api::event::create_and_queue;
 use crate::api::icd::*;
 use crate::api::util::*;
 use crate::core::device::*;
@@ -682,6 +681,55 @@ fn set_kernel_exec_info(
                 return Err(CL_INVALID_OPERATION);
             }
         }
+        CL_KERNEL_EXEC_INFO_USM_PTRS_INTEL => {
+            // USM pointers work like SVM pointers - look up the base allocation
+            // and store it for residency during kernel execution.
+            if param_value_size == 0 && param_value.is_null() {
+                k.usm_ptrs.clear();
+            } else {
+                let pointers = unsafe {
+                    cl_slice::from_raw_parts_bytes_len::<*const c_void>(
+                        param_value,
+                        param_value_size,
+                    )?
+                };
+
+                k.usm_ptrs.clear();
+                pointers
+                    .iter()
+                    .filter_map(|&handle| k.prog.context.find_svm_alloc(handle as usize))
+                    .for_each(|(base, _)| {
+                        k.usm_ptrs.insert(base as usize);
+                    });
+            }
+        }
+        CL_KERNEL_EXEC_INFO_INDIRECT_HOST_ACCESS_INTEL => {
+            let val = unsafe {
+                cl_slice::from_raw_parts_bytes_len::<cl_bool>(param_value, param_value_size)?
+            };
+            if val.len() != 1 {
+                return Err(CL_INVALID_VALUE);
+            }
+            k.indirect_host_access = val[0] == CL_TRUE;
+        }
+        CL_KERNEL_EXEC_INFO_INDIRECT_DEVICE_ACCESS_INTEL => {
+            let val = unsafe {
+                cl_slice::from_raw_parts_bytes_len::<cl_bool>(param_value, param_value_size)?
+            };
+            if val.len() != 1 {
+                return Err(CL_INVALID_VALUE);
+            }
+            k.indirect_device_access = val[0] == CL_TRUE;
+        }
+        CL_KERNEL_EXEC_INFO_INDIRECT_SHARED_ACCESS_INTEL => {
+            let val = unsafe {
+                cl_slice::from_raw_parts_bytes_len::<cl_bool>(param_value, param_value_size)?
+            };
+            if val.len() != 1 {
+                return Err(CL_INVALID_VALUE);
+            }
+            k.indirect_shared_access = val[0] == CL_TRUE;
+        }
         // CL_INVALID_VALUE if param_name is not valid
         _ => return Err(CL_INVALID_VALUE),
     }
@@ -812,7 +860,25 @@ fn enqueue_ndrange_kernel(
         )?
     };
 
-    create_and_queue(q, CL_COMMAND_NDRANGE_KERNEL, evs, event, false, cb)
+    // Collect USM pointers from kernel arguments for tracking
+    let usm_ptrs: Vec<usize> = k
+        .arg_values()
+        .iter()
+        .filter_map(|arg| match arg {
+            Some(crate::core::kernel::KernelArgValue::SVM(ptr)) => Some(*ptr),
+            _ => None,
+        })
+        .collect();
+
+    crate::api::event::create_and_queue_with_usm(
+        q,
+        CL_COMMAND_NDRANGE_KERNEL,
+        evs,
+        event,
+        false,
+        cb,
+        &usm_ptrs,
+    )
 
     //• CL_INVALID_WORK_GROUP_SIZE if local_work_size is specified and is not consistent with the required number of sub-groups for kernel in the program source.
     //• CL_MISALIGNED_SUB_BUFFER_OFFSET if a sub-buffer object is specified as the value for an argument that is a buffer object and the offset specified when the sub-buffer object is created is not aligned to CL_DEVICE_MEM_BASE_ADDR_ALIGN value for device associated with queue. This error code

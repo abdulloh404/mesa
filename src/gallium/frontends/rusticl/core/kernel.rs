@@ -561,6 +561,10 @@ pub struct Kernel {
     values: Vec<Option<KernelArgValue>>,
     pub bdas: Vec<cl_mem_device_address_ext>,
     pub svms: HashSet<usize>,
+    pub usm_ptrs: HashSet<usize>,
+    pub indirect_host_access: bool,
+    pub indirect_device_access: bool,
+    pub indirect_shared_access: bool,
     builds: HashMap<&'static Device, Arc<NirKernelBuilds>>,
     pub kernel_info: Arc<KernelInfo>,
 }
@@ -1405,6 +1409,10 @@ impl Kernel {
             values,
             bdas: Vec::new(),
             svms: HashSet::new(),
+            usm_ptrs: HashSet::new(),
+            indirect_host_access: false,
+            indirect_device_access: false,
+            indirect_shared_access: false,
             builds,
             kernel_info,
         })
@@ -1528,7 +1536,18 @@ impl Kernel {
         let arg_values = self.values.clone();
         let nir_kernel_builds = Arc::clone(&self.builds[q.device]);
         let mut bdas = self.bdas.clone();
-        let svms = self.svms.clone();
+        let mut svms = self.svms.clone();
+        svms.extend(&self.usm_ptrs);
+
+        if self.indirect_host_access {
+            svms.extend(self.prog.context.usm_ptrs_of_type(CL_MEM_TYPE_HOST_INTEL));
+        }
+        if self.indirect_device_access {
+            svms.extend(self.prog.context.usm_ptrs_of_type(CL_MEM_TYPE_DEVICE_INTEL));
+        }
+        if self.indirect_shared_access {
+            svms.extend(self.prog.context.usm_ptrs_of_type(CL_MEM_TYPE_SHARED_INTEL));
+        }
 
         let mut buffer_arcs = HashMap::new();
         let mut image_arcs = HashMap::new();
@@ -1792,8 +1811,8 @@ impl Kernel {
                 .collect::<CLResult<_>>()?;
 
             let svms_new = svms
-                .into_iter()
-                .filter_map(|svm| cl_ctx.copy_svm_to_dev(ctx, svm).transpose())
+                .iter()
+                .filter_map(|svm| cl_ctx.copy_svm_to_dev(ctx, *svm).transpose())
                 .collect::<CLResult<Vec<_>>>()?;
 
             // uhhh
@@ -1846,6 +1865,17 @@ impl Kernel {
             ctx.clear_global_binding(globals.len() as u32);
 
             ctx.memory_barrier(PIPE_BARRIER_GLOBAL_BUFFER);
+
+            // on non-system-SVM devices, kernel writes go to the GPU
+            // resource but the host_ptr is a separate allocation. sync
+            // them back so the host sees the results after clFinish.
+            if !ctx.dev.system_svm_supported() {
+                for svm_ptr in &svms {
+                    if let Some((_, alloc)) = cl_ctx.get_svm_alloc(*svm_ptr) {
+                        alloc.migrate_to_hostptr(ctx, RWFlags::RD)?;
+                    }
+                }
+            }
 
             if let Some(printf_buf) = &printf_buf {
                 let tx = ctx
@@ -2049,6 +2079,10 @@ impl Clone for Kernel {
             values: self.values.clone(),
             bdas: self.bdas.clone(),
             svms: self.svms.clone(),
+            usm_ptrs: self.usm_ptrs.clone(),
+            indirect_host_access: self.indirect_host_access,
+            indirect_device_access: self.indirect_device_access,
+            indirect_shared_access: self.indirect_shared_access,
             builds: self.builds.clone(),
             kernel_info: Arc::clone(&self.kernel_info),
         }

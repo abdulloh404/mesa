@@ -175,7 +175,7 @@ fn enqueue_marker(command_queue: cl_command_queue, event: *mut cl_event) -> CLRe
 }
 
 #[cl_entrypoint(clEnqueueMarkerWithWaitList)]
-fn enqueue_marker_with_wait_list(
+pub fn enqueue_marker_with_wait_list(
     command_queue: cl_command_queue,
     num_events_in_wait_list: cl_uint,
     event_wait_list: *const cl_event,

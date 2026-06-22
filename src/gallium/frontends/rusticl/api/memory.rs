@@ -2709,13 +2709,14 @@ fn enqueue_svm_memcpy_impl(
         return Err(CL_MEM_COPY_OVERLAP);
     }
 
-    create_and_queue(
+    crate::api::event::create_and_queue_with_usm(
         q,
         cmd_type,
         evs,
         event,
         block,
         Box::new(move |cl_ctx, ctx| cl_ctx.copy_svm(ctx, src_ptr, dst_ptr, size)),
+        &[src_ptr, dst_ptr],
     )
 }
 
@@ -2767,6 +2768,30 @@ fn enqueue_svm_memcpy_arm(
     )
 }
 
+#[cl_entrypoint(clEnqueueMemcpyINTEL)]
+fn enqueue_memcpy_intel(
+    command_queue: cl_command_queue,
+    blocking_copy: cl_bool,
+    dst_ptr: *mut c_void,
+    src_ptr: *const c_void,
+    size: usize,
+    num_events_in_wait_list: cl_uint,
+    event_wait_list: *const cl_event,
+    event: *mut cl_event,
+) -> CLResult<()> {
+    enqueue_svm_memcpy_impl(
+        command_queue,
+        blocking_copy,
+        dst_ptr,
+        src_ptr,
+        size,
+        num_events_in_wait_list,
+        event_wait_list,
+        event, // trace,
+        CL_COMMAND_MEMCPY_INTEL,
+    )
+}
+
 fn enqueue_svm_mem_fill_impl(
     command_queue: cl_command_queue,
     svm_ptr: *mut ::std::os::raw::c_void,
@@ -2805,6 +2830,8 @@ fn enqueue_svm_mem_fill_impl(
     if size % pattern_size != 0 {
         return Err(CL_INVALID_VALUE);
     }
+
+    let svm_ptr_addr = svm_ptr as usize;
 
     // The provided `$bytesize` must equal `pattern_size`.
     macro_rules! generate_fill_closure {
@@ -2880,7 +2907,15 @@ fn enqueue_svm_mem_fill_impl(
         }
     };
 
-    create_and_queue(q, cmd_type, evs, event, false, work)
+    crate::api::event::create_and_queue_with_usm(
+        q,
+        cmd_type,
+        evs,
+        event,
+        false,
+        work,
+        &[svm_ptr_addr],
+    )
 }
 
 #[cl_entrypoint(clEnqueueSVMMemFill)]
@@ -2931,6 +2966,30 @@ fn enqueue_svm_mem_fill_arm(
     )
 }
 
+#[cl_entrypoint(clEnqueueMemFillINTEL)]
+fn enqueue_mem_fill_intel(
+    command_queue: cl_command_queue,
+    svm_ptr: *mut ::std::os::raw::c_void,
+    pattern: *const ::std::os::raw::c_void,
+    pattern_size: usize,
+    size: usize,
+    num_events_in_wait_list: cl_uint,
+    event_wait_list: *const cl_event,
+    event: *mut cl_event,
+) -> CLResult<()> {
+    enqueue_svm_mem_fill_impl(
+        command_queue,
+        svm_ptr,
+        pattern,
+        pattern_size,
+        size,
+        num_events_in_wait_list,
+        event_wait_list,
+        event,
+        CL_COMMAND_MEMFILL_INTEL,
+    )
+}
+
 fn enqueue_svm_map_impl(
     command_queue: cl_command_queue,
     blocking_map: cl_bool,
@@ -2965,13 +3024,14 @@ fn enqueue_svm_map_impl(
     validate_map_flags_common(flags)?;
 
     let svm_ptr = svm_ptr as usize;
-    create_and_queue(
+    crate::api::event::create_and_queue_with_usm(
         q,
         cmd_type,
         evs,
         event,
         block,
         Box::new(move |cl_ctx, ctx| cl_ctx.copy_svm_to_host(ctx, svm_ptr, flags)),
+        &[svm_ptr],
     )
 }
 
@@ -3044,7 +3104,9 @@ fn enqueue_svm_unmap_impl(
         return Err(CL_INVALID_VALUE);
     }
 
-    create_and_queue(
+    let svm_ptr_addr = svm_ptr as usize;
+
+    crate::api::event::create_and_queue_with_usm(
         q,
         cmd_type,
         evs,
@@ -3052,6 +3114,7 @@ fn enqueue_svm_unmap_impl(
         false,
         // TODO: we _could_ migrate the content somewhere, but it's really pointless to do
         Box::new(move |_, _| Ok(())),
+        &[svm_ptr_addr],
     )
 }
 
@@ -3091,8 +3154,7 @@ fn enqueue_svm_unmap_arm(
     )
 }
 
-#[cl_entrypoint(clEnqueueSVMMigrateMem)]
-fn enqueue_svm_migrate_mem(
+fn enqueue_svm_migrate_mem_impl(
     command_queue: cl_command_queue,
     num_svm_pointers: cl_uint,
     svm_pointers: *mut *const ::std::os::raw::c_void,
@@ -3101,6 +3163,7 @@ fn enqueue_svm_migrate_mem(
     num_events_in_wait_list: cl_uint,
     event_wait_list: *const cl_event,
     event: *mut cl_event,
+    cmd_type: cl_command_type,
 ) -> CLResult<()> {
     let q = Queue::arc_from_raw(command_queue)?;
     let evs = event_list_from_cl(&q, num_events_in_wait_list, event_wait_list)?;
@@ -3150,15 +3213,102 @@ fn enqueue_svm_migrate_mem(
     let to_device = !bit_check(flags, CL_MIGRATE_MEM_OBJECT_HOST);
     let content_undefined = bit_check(flags, CL_MIGRATE_MEM_OBJECT_CONTENT_UNDEFINED);
 
-    create_and_queue(
+    // Keep a copy of pointers for USM tracking
+    let usm_ptrs = svm_pointers.clone();
+
+    crate::api::event::create_and_queue_with_usm(
         q,
-        CL_COMMAND_SVM_MIGRATE_MEM,
+        cmd_type,
         evs,
         event,
         false,
         Box::new(move |cl_ctx, ctx| {
             cl_ctx.migrate_svm(ctx, svm_pointers, sizes, to_device, content_undefined)
         }),
+        &usm_ptrs,
+    )
+}
+
+#[cl_entrypoint(clEnqueueSVMMigrateMem)]
+fn enqueue_svm_migrate_mem(
+    command_queue: cl_command_queue,
+    num_svm_pointers: cl_uint,
+    svm_pointers: *mut *const ::std::os::raw::c_void,
+    sizes: *const usize,
+    flags: cl_mem_migration_flags,
+    num_events_in_wait_list: cl_uint,
+    event_wait_list: *const cl_event,
+    event: *mut cl_event,
+) -> CLResult<()> {
+    enqueue_svm_migrate_mem_impl(
+        command_queue,
+        num_svm_pointers,
+        svm_pointers,
+        sizes,
+        flags,
+        num_events_in_wait_list,
+        event_wait_list,
+        event,
+        CL_COMMAND_SVM_MIGRATE_MEM,
+    )
+}
+
+#[cl_entrypoint(clEnqueueMigrateMemINTEL)]
+fn enqueue_migrate_mem_intel(
+    command_queue: cl_command_queue,
+    mut svm_pointer: *const c_void,
+    size: usize,
+    flags: cl_mem_migration_flags,
+    num_events_in_wait_list: cl_uint,
+    event_wait_list: *const cl_event,
+    event: *mut cl_event,
+) -> CLResult<()> {
+    enqueue_svm_migrate_mem_impl(
+        command_queue,
+        1,
+        &mut svm_pointer,
+        &size,
+        flags,
+        num_events_in_wait_list,
+        event_wait_list,
+        event,
+        CL_COMMAND_MIGRATEMEM_INTEL,
+    )
+}
+
+// the extension defines no advice, so this is a no-op with proper event tracking.
+// neo does the same: https://github.com/intel/compute-runtime/blob/0d0a12b0/opencl/source/api/api.cpp#L4421
+#[cl_entrypoint(clEnqueueMemAdviseINTEL)]
+fn enqueue_mem_advise_intel(
+    command_queue: cl_command_queue,
+    ptr: *const c_void,
+    size: usize,
+    _advice: cl_mem_advice_intel,
+    num_events_in_wait_list: cl_uint,
+    event_wait_list: *const cl_event,
+    event: *mut cl_event,
+) -> CLResult<()> {
+    let q = Queue::arc_from_raw(command_queue)?;
+    let evs = event_list_from_cl(&q, num_events_in_wait_list, event_wait_list)?;
+
+    if ptr.is_null() || size == 0 {
+        return Err(CL_INVALID_VALUE);
+    }
+
+    let ptr_addr = ptr as usize;
+
+    if q.context.find_svm_alloc(ptr_addr).is_none() {
+        return Err(CL_INVALID_VALUE);
+    }
+
+    crate::api::event::create_and_queue_with_usm(
+        q,
+        CL_COMMAND_MEMADVISE_INTEL,
+        evs,
+        event,
+        false,
+        Box::new(|_, _| Ok(())),
+        &[ptr_addr],
     )
 }
 
@@ -3424,4 +3574,232 @@ fn enqueue_release_external_mem_objects(
     _event: *mut cl_event,
 ) -> CLResult<()> {
     Err(CL_INVALID_OPERATION)
+}
+
+fn parse_usm_properties(
+    properties: *const cl_mem_properties_intel,
+    mem_type: cl_unified_shared_memory_type_intel,
+) -> CLResult<cl_mem_alloc_flags_intel> {
+    let props = unsafe { Properties::new(properties) }.ok_or(CL_INVALID_PROPERTY)?;
+
+    let mut usm_flags: cl_mem_alloc_flags_intel = 0;
+    for (&key, &val) in props.iter() {
+        match key as u32 {
+            CL_MEM_ALLOC_FLAGS_INTEL => {
+                let placement_bits = val
+                    & (CL_MEM_ALLOC_INITIAL_PLACEMENT_DEVICE_INTEL
+                        | CL_MEM_ALLOC_INITIAL_PLACEMENT_HOST_INTEL) as u64;
+
+                // placement only makes sense for shared allocs
+                if placement_bits != 0 && mem_type != CL_MEM_TYPE_SHARED_INTEL {
+                    return Err(CL_INVALID_PROPERTY);
+                }
+
+                // can't request both placements
+                if placement_bits
+                    == (CL_MEM_ALLOC_INITIAL_PLACEMENT_DEVICE_INTEL
+                        | CL_MEM_ALLOC_INITIAL_PLACEMENT_HOST_INTEL) as u64
+                {
+                    return Err(CL_INVALID_PROPERTY);
+                }
+
+                usm_flags = val;
+            }
+            _ => return Err(CL_INVALID_PROPERTY),
+        }
+    }
+
+    Ok(usm_flags)
+}
+
+fn usm_alloc_intel(
+    context: cl_context,
+    device: cl_device_id,
+    properties: *const cl_mem_properties_intel,
+    mem_type: cl_unified_shared_memory_type_intel,
+    size: usize,
+    alignment: cl_uint,
+) -> CLResult<*mut c_void> {
+    let c = Context::arc_from_raw(context)?;
+
+    if c.devs.len() > 1 {
+        return Err(CL_INVALID_OPERATION);
+    }
+
+    let device = match mem_type {
+        CL_MEM_TYPE_HOST_INTEL => device,
+        CL_MEM_TYPE_SHARED_INTEL if cl_device_id::from_ptr(ptr::null()) == device => {
+            cl_device_id::from_ptr(*c.devs.first().unwrap())
+        }
+        _ => {
+            let _d = Device::ref_from_raw(device)?;
+            device
+        }
+    };
+
+    if size == 0 {
+        return Err(CL_INVALID_BUFFER_SIZE);
+    }
+
+    if size as u64 > c.max_mem_alloc() {
+        return Err(CL_INVALID_BUFFER_SIZE);
+    }
+
+    if alignment != 0 && (alignment & (alignment - 1)) != 0 {
+        return Err(CL_INVALID_VALUE);
+    }
+
+    let usm_flags = parse_usm_properties(properties, mem_type)?;
+
+    let mut svm_flags: u64 = 0;
+    match mem_type {
+        CL_MEM_TYPE_HOST_INTEL => svm_flags |= CL_MEM_ALLOC_HOST_PTR as u64,
+        CL_MEM_TYPE_DEVICE_INTEL => {}
+        CL_MEM_TYPE_SHARED_INTEL => svm_flags |= CL_MEM_ALLOC_HOST_PTR as u64,
+        _ => return Err(CL_INVALID_VALUE),
+    };
+
+    let ptr = svm_alloc(context, svm_flags, size, alignment)?;
+
+    c.set_usm(ptr, device, mem_type, usm_flags)
+        .ok_or(CL_OUT_OF_RESOURCES)
+}
+
+#[cl_entrypoint(clHostMemAllocINTEL)]
+fn host_mem_alloc_intel(
+    context: cl_context,
+    properties: *const cl_mem_properties_intel,
+    size: usize,
+    alignment: cl_uint,
+) -> CLResult<*mut c_void> {
+    let device = cl_device_id::from_ptr(ptr::null());
+    usm_alloc_intel(
+        context,
+        device,
+        properties,
+        CL_MEM_TYPE_HOST_INTEL,
+        size,
+        alignment,
+    )
+}
+
+#[cl_entrypoint(clDeviceMemAllocINTEL)]
+fn device_mem_alloc_intel(
+    context: cl_context,
+    device: cl_device_id,
+    properties: *const cl_mem_properties_intel,
+    size: usize,
+    alignment: cl_uint,
+) -> CLResult<*mut c_void> {
+    usm_alloc_intel(
+        context,
+        device,
+        properties,
+        CL_MEM_TYPE_DEVICE_INTEL,
+        size,
+        alignment,
+    )
+}
+
+#[cl_entrypoint(clSharedMemAllocINTEL)]
+fn shared_mem_alloc_intel(
+    context: cl_context,
+    device: cl_device_id,
+    properties: *const cl_mem_properties_intel,
+    size: usize,
+    alignment: cl_uint,
+) -> CLResult<*mut c_void> {
+    usm_alloc_intel(
+        context,
+        device,
+        properties,
+        CL_MEM_TYPE_SHARED_INTEL,
+        size,
+        alignment,
+    )
+}
+
+unsafe impl CLInfoObj<cl_mem_info_intel, *const c_void> for cl_context {
+    fn query(
+        &self,
+        pointer: *const c_void,
+        q: cl_mem_info_intel,
+        v: CLInfoValue
+    ) -> CLResult<CLInfoRes> {
+        let c = Context::ref_from_raw(*self)?;
+
+        // For unknown pointers, return CL_MEM_TYPE_UNKNOWN_INTEL per spec
+        let (base_ptr, size) = c.find_svm_alloc(pointer as usize)
+            .unwrap_or((ptr::null_mut(), 0));
+        let (alloc_type, device, flags) = c.find_usm(pointer as usize)
+            .unwrap_or((CL_MEM_TYPE_UNKNOWN_INTEL, 0, 0));
+
+        match q {
+            CL_MEM_ALLOC_TYPE_INTEL =>
+                v.write::<cl_unified_shared_memory_type_intel>(alloc_type),
+            CL_MEM_ALLOC_BASE_PTR_INTEL =>
+                v.write::<*mut c_void>(base_ptr),
+            CL_MEM_ALLOC_SIZE_INTEL =>
+                v.write::<cl_ulong>(size as u64),
+            CL_MEM_ALLOC_DEVICE_INTEL =>
+                v.write::<cl_device_id>(device as cl_device_id),
+            CL_MEM_ALLOC_FLAGS_INTEL =>
+                v.write::<cl_mem_alloc_flags_intel>(flags),
+            _ => Err(CL_INVALID_VALUE),
+        }
+    }
+}
+
+// USM operations enqueue markers on the service queue that depend on the
+// operation events. the service queue is in-order, so the free enqueued here
+// won't execute until all tracked operations complete. multi-device contexts
+// will need per-device service queues eventually.
+fn usm_free(
+    context: cl_context,
+    host_ptr: *mut ::std::os::raw::c_void,
+    blocking: bool,
+) -> CLResult<()> {
+    let c = Context::arc_from_raw(context)?;
+
+    // freeing NULL is a valid no-op per spec
+    if host_ptr.is_null() {
+        return Ok(());
+    }
+
+    let q = c.get_usm_queue(host_ptr as usize).ok_or(CL_INVALID_VALUE)?;
+
+    // clear USM metadata immediately so queries return UNKNOWN after free
+    c.clear_usm(host_ptr as usize);
+
+    if blocking {
+        q.flush(true)?;
+    }
+
+    enqueue_svm_free_impl(
+        q.into_cl(),
+        1,
+        host_ptr as *mut *mut c_void,
+        None,
+        std::ptr::null_mut(),
+        0,
+        std::ptr::null(),
+        std::ptr::null_mut() as *mut *mut _cl_event,
+        CL_COMMAND_SVM_FREE,
+    )
+}
+
+#[cl_entrypoint(clMemFreeINTEL)]
+fn mem_free_intel(
+    context: cl_context,
+    host_ptr: *mut ::std::os::raw::c_void,
+) -> CLResult<()> {
+    usm_free(context, host_ptr, false)
+}
+
+#[cl_entrypoint(clMemBlockingFreeINTEL)]
+fn mem_blocking_free_intel(
+    context: cl_context,
+    host_ptr: *mut ::std::os::raw::c_void,
+) -> CLResult<()> {
+    usm_free(context, host_ptr, true)
 }

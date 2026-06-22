@@ -147,6 +147,10 @@ impl<P, T: AllocSize<P>> TrackedPointers<P, T> {
         }
     }
 
+    pub fn iter(&self) -> std::collections::btree_map::Iter<'_, P, T> {
+        self.ptrs.iter()
+    }
+
     pub fn values(&self) -> Values<'_, P, T> {
         self.ptrs.values()
     }
