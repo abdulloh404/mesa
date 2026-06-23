@@ -76,6 +76,7 @@ struct lvp_bvh_header {
    uint32_t serialization_size;
    uint32_t instance_count;
    uint32_t leaf_nodes_offset;
+   uint32_t leaf_node_count;
 };
 
 struct lvp_accel_struct_serialization_header {

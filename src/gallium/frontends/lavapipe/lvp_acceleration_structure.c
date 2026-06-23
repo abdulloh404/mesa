@@ -8,6 +8,7 @@
 #include "lvp_private.h"
 
 #include "bvh/vk_bvh_defines.h"
+#include "util/u_cpu_detect.h"
 
 static uint32_t
 lvp_get_leaf_node_size(VkGeometryTypeKHR geometry_type)
@@ -145,6 +146,7 @@ lvp_enqueue_encode(VkCommandBuffer commandBuffer, struct vk_device *device, stru
       cmd->intermediate_header_addr = intermediate_header_addr;
       cmd->leaf_count = state->leaf_node_count;
       cmd->geometry_type = vk_get_as_geometry_type(state->build_info);
+      cmd->natural_order = state->config.internal_type == VK_INTERNAL_BUILD_TYPE_TOPDOWN;
 
       list_addtail(&entry->cmd_link, &cmd_buffer->vk.cmd_queue.cmds);
    }
@@ -171,12 +173,19 @@ lvp_pack_sbt_offset_and_flags(uint32_t sbt_offset, VkGeometryInstanceFlagsKHR fl
    return ret;
 }
 
+static inline uint32_t
+lvp_ir_output_index(uint32_t index, uint32_t internal_node_count, bool natural_order)
+{
+   return natural_order ? index : (internal_node_count - 1 - index);
+}
+
 static void
 lvp_select_subtrees_to_flatten(const struct vk_ir_header *header, const struct vk_ir_box_node *ir_box_nodes,
                                const uint32_t *node_depth, const uint32_t *child_counts, uint32_t root_offset,
-                               uint32_t index, struct util_dynarray *subtrees, uint32_t *max_subtree_size)
+                               uint32_t index, struct util_dynarray *subtrees, uint32_t *max_subtree_size,
+                               bool natural_order)
 {
-   uint32_t depth = node_depth[header->ir_internal_node_count - index - 1];
+   uint32_t depth = node_depth[lvp_ir_output_index(index, header->ir_internal_node_count, natural_order)];
    uint32_t available_depth = 23 - depth;
    uint32_t allowed_child_count = 1 << available_depth;
    uint32_t child_count = child_counts[index];
@@ -196,7 +205,7 @@ lvp_select_subtrees_to_flatten(const struct vk_ir_header *header, const struct v
       if (!flatten) {
          uint32_t src_index = (ir_child_offset - root_offset) / sizeof(struct vk_ir_box_node);
          lvp_select_subtrees_to_flatten(header, ir_box_nodes, node_depth, child_counts, root_offset,
-                                        src_index, subtrees, max_subtree_size);
+                                        src_index, subtrees, max_subtree_size, natural_order);
       }
 
       has_internal_child = true;
@@ -284,7 +293,7 @@ lvp_rebuild_subtree(const uint8_t *output, uint32_t *leaf_nodes, vk_aabb *leaf_b
 
 static void
 lvp_flatten_as(const struct vk_ir_header *header, const struct vk_ir_box_node *ir_box_nodes,
-               uint32_t root_offset, const uint32_t *node_depth, uint8_t *output)
+               uint32_t root_offset, const uint32_t *node_depth, uint8_t *output, bool natural_order)
 {
    struct util_dynarray subtrees = { 0 };
    uint32_t *child_counts = NULL;
@@ -299,7 +308,8 @@ lvp_flatten_as(const struct vk_ir_header *header, const struct vk_ir_box_node *i
    /* Iterate over the internal nodes in bottom-up order and
     * compute the the number child leafs for each internal node.
     */
-   for (uint32_t i = 0; i < header->ir_internal_node_count; i++) {
+   for (uint32_t j = 0; j < header->ir_internal_node_count; j++) {
+      uint32_t i = natural_order ? header->ir_internal_node_count - 1 - j : j;
       const struct vk_ir_box_node *ir_box = ir_box_nodes + i;
       for (uint32_t child_index = 0; child_index < 2; child_index++) {
          if (ir_box->children[child_index] == VK_BVH_INVALID_NODE)
@@ -321,8 +331,8 @@ lvp_flatten_as(const struct vk_ir_header *header, const struct vk_ir_box_node *i
    subtrees = UTIL_DYNARRAY_INIT;
    uint32_t max_subtree_size = 0;
    lvp_select_subtrees_to_flatten(header, ir_box_nodes, node_depth, child_counts,
-                                  root_offset, header->ir_internal_node_count - 1,
-                                  &subtrees, &max_subtree_size);
+                                  root_offset, natural_order ? 0u : header->ir_internal_node_count - 1,
+                                  &subtrees, &max_subtree_size, natural_order);
 
    leaf_nodes = calloc(max_subtree_size, sizeof(uint32_t));
    leaf_bounds = calloc(max_subtree_size, sizeof(vk_aabb));
@@ -332,7 +342,8 @@ lvp_flatten_as(const struct vk_ir_header *header, const struct vk_ir_box_node *i
 
    util_dynarray_foreach(&subtrees, uint32_t, root_index) {
       uint32_t offset = sizeof(struct lvp_bvh_header) +
-         (header->ir_internal_node_count - 1 - *root_index) * sizeof(struct lvp_bvh_box_node);
+         lvp_ir_output_index(*root_index, header->ir_internal_node_count, natural_order) *
+            sizeof(struct lvp_bvh_box_node);
 
       internal_nodes[0] = offset | lvp_bvh_node_internal;
 
@@ -355,7 +366,7 @@ ret:
 void
 lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediate_as_addr,
               VkDeviceAddress intermediate_header_addr, uint32_t leaf_count,
-              VkGeometryTypeKHR geometry_type)
+              VkGeometryTypeKHR geometry_type, bool natural_order)
 {
    const struct vk_ir_header *header = (const void *)(uintptr_t)intermediate_header_addr;
    const uint8_t *ir_bvh = (const void *)(uintptr_t)intermediate_as_addr;
@@ -369,13 +380,15 @@ lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediat
    uint32_t root_offset = leaf_count * ir_leaf_node_size;
    const struct vk_ir_box_node *ir_box_nodes = (const void *)(ir_bvh + root_offset);
 
-   output_header->bounds = ir_box_nodes[header->ir_internal_node_count - 1].base.aabb;
+   output_header->bounds =
+      ir_box_nodes[natural_order ? 0 : header->ir_internal_node_count - 1].base.aabb;
 
    if (geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR)
       output_header->instance_count = leaf_count;
    else
       output_header->instance_count = 0;
 
+   output_header->leaf_node_count = leaf_count;
    output_header->leaf_nodes_offset = sizeof(struct lvp_bvh_header) + header->ir_internal_node_count * sizeof(struct lvp_bvh_box_node);
 
    uint32_t bvh_size = lvp_get_as_size_internal(geometry_type, leaf_count);
@@ -436,7 +449,8 @@ lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediat
    uint32_t max_node_depth = 0;
 
    for (uint32_t i = 0; i < header->ir_internal_node_count; i++) {
-      const struct vk_ir_box_node *ir_box = ir_box_nodes + (header->ir_internal_node_count - i - 1);
+      const struct vk_ir_box_node *ir_box =
+         ir_box_nodes + lvp_ir_output_index(i, header->ir_internal_node_count, natural_order);
       struct lvp_bvh_box_node *output_box =
          (void *)(output + sizeof(struct lvp_bvh_header) + i * sizeof(struct lvp_bvh_box_node));
 
@@ -484,7 +498,7 @@ lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediat
             }
          } else {
             uint32_t src_index = (ir_child_offset - root_offset) / sizeof(struct vk_ir_box_node);
-            uint32_t dst_index = header->ir_internal_node_count - src_index - 1;
+            uint32_t dst_index = lvp_ir_output_index(src_index, header->ir_internal_node_count, natural_order);
             output_box->children[child_index] =
                sizeof(struct lvp_bvh_header) + dst_index * sizeof(struct lvp_bvh_box_node);
             output_box->children[child_index] |= lvp_bvh_node_internal;
@@ -499,7 +513,7 @@ lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediat
     * flatten the offending parts of the tree.
     */
    if (max_node_depth >= (geometry_type == VK_GEOMETRY_TYPE_INSTANCES_KHR ? LVP_MAX_TLAS_DEPTH : LVP_MAX_BLAS_DEPTH))
-      lvp_flatten_as(header, ir_box_nodes, root_offset, node_depth, output);
+      lvp_flatten_as(header, ir_box_nodes, root_offset, node_depth, output, natural_order);
 
    free(node_depth);
 }
@@ -588,6 +602,10 @@ lvp_device_init_accel_struct_state(struct lvp_device *device)
    device->accel_struct_args.subgroup_size = lp_native_vector_width / 32;
    device->accel_struct_args.morton_sort_workgroup_size = 512;
    device->accel_struct_args.morton_sort_kvs_per_thread = 2;
+   device->accel_struct_args.leaf_count_offset = offsetof(struct lvp_bvh_header, leaf_node_count);
+   /* One persistent workgroup per CPU core (what llvmpipe sizes its compute
+    * thread pool to); more would just multiply the pool-scan spinning. */
+   device->accel_struct_args.topdown_persistent_wg_count = MAX2(util_get_cpu_caps()->nr_cpus, 1);
 
    device->vk.as_build_ops = &accel_struct_ops;
    device->vk.write_buffer_cp = lvp_write_buffer_cp;
