@@ -16,6 +16,10 @@ DONE (<driver>, ...)
     The extension is done for Mesa, all the drivers in the "all DONE" list, and
     all the drivers in the brackets.
 
+SEE (<category>)
+    The extension is defined in another category, see that category, read that
+    extension DONE and category ALL DONE for extension support.
+
 in progress
     The extension is started but not finished yet.
 
@@ -152,7 +156,7 @@ GL 4.1, GLSL 4.10 --- all DONE: freedreno/a6xx, nvc0, r600, radeonsi, llvmpipe, 
 
 GL 4.2, GLSL 4.20 -- all DONE: freedreno/a6xx, nvc0, r600, radeonsi, llvmpipe, virgl, zink, d3d12, iris, crocus/gen7+, asahi
 
-  GL_ARB_texture_compression_bptc                       DONE (all drivers that supports EXT_texture_sRGB and OES_texture_half_float)
+  GL_ARB_texture_compression_bptc                       DONE (all drivers that support GL_EXT_texture_sRGB and GL_OES_texture_half_float)
   GL_ARB_compressed_texture_pixel_storage               DONE (all drivers)
   GL_ARB_shader_atomic_counters                         DONE (freedreno/a5xx+, softpipe, v3d, panfrost)
   GL_ARB_texture_storage                                DONE (all drivers)
@@ -179,7 +183,7 @@ GL 4.3, GLSL 4.30 -- all DONE: freedreno/a6xx, nvc0, r600, radeonsi, llvmpipe, v
   GL_ARB_framebuffer_no_attachments                     DONE (freedreno, softpipe, v3d, panfrost, crocus/gen7+, etnaviv)
   GL_ARB_internalformat_query2                          DONE (all drivers)
   GL_ARB_invalidate_subdata                             DONE (all drivers)
-  GL_ARB_multi_draw_indirect                            DONE (all drivers that supports GL_ARB_draw_indirect)
+  GL_ARB_multi_draw_indirect                            DONE (all drivers that support GL_ARB_draw_indirect)
   GL_ARB_program_interface_query                        DONE (all drivers)
   GL_ARB_robust_buffer_access_behavior                  DONE (freedreno, panfrost)
   GL_ARB_shader_image_size                              DONE (freedreno/a5xx+, softpipe, v3d, panfrost, crocus/gen7+)
@@ -239,6 +243,33 @@ GL 4.6, GLSL 4.60 -- all DONE: radeonsi, virgl, zink, iris, crocus/gen7+, d3d12,
   GL_ARB_texture_filter_anisotropic                     DONE (etnaviv/HALTI0, freedreno, nv50, nvc0, r600, softpipe, v3d, panfrost/v6+, crocus, lima)
   GL_ARB_transform_feedback_overflow_query              DONE (freedreno/a6xx+, nvc0, softpipe, crocus/gen6+, r600/evergreen+)
   GL_KHR_no_error                                       DONE (all drivers)
+
+GLES3.0, GLSL ES 3.0 -- all DONE: freedreno/a5xx+, nvc0, r600, radeonsi, virgl, v3d, softpipe, llvmpipe, zink, panfrost, d3d12, iris, crocus/gen7.5+, asahi
+
+  GL_ARB_depth_buffer_float (Float depth buffers)       SEE (GL 3.0)
+  GL_ARB_draw_instanced (Instanced drawing)             SEE (GL 3.1)
+  GL_ARB_framebuffer_object (Framebuffer objects)       SEE (GL 3.0)
+  GL_ARB_half_float_vertex                              SEE (GL 3.0)
+  GL_ARB_instanced_arrays                               SEE (GL 3.3)
+  GL_ARB_internalformat_query                           SEE (GL 3.0)
+  GL_ARB_map_buffer_range (Map buffer subranges)        SEE (GL 3.0)
+  GL_ARB_shader_texture_lod                             DONE (crocus, etnaviv, freedreno/a3xx+, lima, nv50) /* ???  initialized to true in initialize_context_to_defaults, but also, st_extensions.c maps this to fragment_shader_texture_lod, these should be supported based on which specify true, but some driver could theoretically be missed if not explicitly mapped either way and relying on the default. */
+  GL_ARB_texture_rg                                     SEE (GL 3.0)
+  GL_ARB_uniform_buffer_object (Uniform buffer objs)    SEE (GL 3.1)
+  GL_EXT_packed_float                                   SEE (GL 3.0)
+  GL_EXT_sRGB                                           DONE () /* FIXME: UNKNOWN, requires one of PIPE_FORMAT_A8B8G8R8_SRGB, PIPE_FORMAT_B8G8R8A8_SRGB, PIPE_FORMAT_R8G8B8A8_SRGB */
+  GL_EXT_texture_array                                  SEE (GL 3.0)
+  GL_EXT_texture_shared_exponent                        SEE (GL 3.0)
+  GL_EXT_texture_snorm (Signed normalized textures)     SEE (GL 3.1)
+  GL_EXT_texture_sRGB                                   DONE () /* FIXME: UNKNOWN, requires one of PIPE_FORMAT_A8B8G8R8_SRGB, PIPE_FORMAT_B8G8R8A8_SRGB, PIPE_FORMAT_A8R8G8B8_SRGB, PIPE_FORMAT_R8G8B8A8_SRGB; seems to be same as EXT_texture_sRGB_decode, but that also isn't documented */
+  GL_EXT_texture_type_2_10_10_10_REV                    DONE () /* FIXME: UNKNOWN, requires one of PIPE_FORMAT_R10G10B10A2_UNORM, PIPE_FORMAT_B10G10R10A2_UNORM */
+  GL_EXT_transform_feedback (Transform feedback)        SEE (GL 3.0)
+  GL_OES_depth_texture_cube_map                         DONE (all drivers that support GLSL 1.30+)
+  GL_OES_texture_float                                  DONE (freedreno, r300, nv30, nv50, crocus, etnaviv/HALF_FLOAT)
+  GL_OES_texture_half_float                             DONE (freedreno, r300, nv30, nv50, lima, crocus, etnaviv/HALF_FLOAT)
+  GL_OES_texture_half_float_linear                      DONE (freedreno, r300, nv30, nv50, lima, crocus, etnaviv/HALF_FLOAT)
+  GLES 3.0 Primitive Restart                            DONE (etnaviv/HALTI0, nv30/nv40+, all drivers that support GL_NV_primitive_restart)
+  4 color attachments (draw buffers?)                   DONE (crocus, etnaviv/HALTI2, freedreno/a3xx+, nv30/nv40+, nv50) /* draw buffers? `consts->MaxColorAttachments`, which it seems gets set by number of draw buffers. inited to 8 in _mesa_init_constants, but 1 in u_init_pipe_screen_caps (weird).  basing list on draw buffers >= 4, since color attachments seesm to use the same value. */
 
 These are the extensions cherry-picked to make GLES 3.1
 GLES3.1, GLSL ES 3.1 -- all DONE: freedreno/a5xx+, nvc0, r600, radeonsi, virgl, v3d, softpipe, llvmpipe, zink, panfrost, d3d12, iris, crocus/gen7.5+, asahi
@@ -342,6 +373,7 @@ Khronos, ARB, and OES extensions that are not part of any OpenGL or OpenGL ES ve
   GL_EXT_sRGB_write_control                             DONE (all drivers that support GLES 3.0+)
   GL_EXT_texture_compression_astc_decode_mode           DONE (panfrost)
   GL_EXT_texture_norm16                                 DONE (freedreno, r600, radeonsi, nvc0i, softpipe, llvmpipe, virgl, zink, iris, crocus)
+  GL_EXT_texture_sRGB_decode                            DONE (all drivers that support GL_EXT_texture_sRGB)
   GL_EXT_texture_sRGB_R8                                DONE (all drivers that support GLES 3.0+)
   GL_EXT_texture_shadow_lod                             DONE (asahi, crocus/gen6+, iris, llvmpipe, nvc0, radeonsi, r600/evergreen+, virgl)
   GL_EXT_texture_view                                   DONE (all drivers that support GL_OES_texture_view)
@@ -351,17 +383,13 @@ Khronos, ARB, and OES extensions that are not part of any OpenGL or OpenGL ES ve
   GL_KHR_texture_compression_astc_hdr                   DONE (freedreno, panfrost, zink, asahi)
   GL_KHR_texture_compression_astc_sliced_3d             DONE (freedreno/a4xx+, r600, radeonsi, panfrost, softpipe, llvmpipe, v3d, virgl, zink, lima, asahi, iris/gen9+)
   GL_NV_timeline_semaphore                              DONE (radeonsi, zink)
-  GL_OES_depth_texture_cube_map                         DONE (all drivers that support GLSL 1.30+)
   GL_OES_EGL_image                                      DONE (all drivers)
   GL_OES_EGL_image_external                             DONE (all drivers)
   GL_OES_EGL_image_external_essl3                       DONE (all drivers)
   GL_OES_required_internalformat                        DONE (all drivers)
   GL_OES_surfaceless_context                            DONE (all drivers)
   GL_OES_texture_compression_astc                       DONE (core only)
-  GL_OES_texture_float                                  DONE (freedreno, r300, r600, radeonsi, nv30, nv50, nvc0, softpipe, llvmpipe, panfrost, v3d, virgl, zink, asahi, iris, crocus, etnaviv/HALF_FLOAT)
   GL_OES_texture_float_linear                           DONE (freedreno, r300, r600, radeonsi, nv30, nv50, nvc0, softpipe, llvmpipe, panfrost, virgl, zink, asahi, iris, crocus)
-  GL_OES_texture_half_float                             DONE (freedreno, r300, r600, radeonsi, nv30, nv50, nvc0, softpipe, llvmpipe, panfrost, v3d, virgl, zink, lima, asahi, iris, crocus, etnaviv/HALF_FLOAT)
-  GL_OES_texture_half_float_linear                      DONE (freedreno, r300, r600, radeonsi, nv30, nv50, nvc0, softpipe, llvmpipe, panfrost, v3d, virgl, zink, lima, asahi, iris, crocus, etnaviv/HALF_FLOAT)
   GL_OES_texture_view                                   DONE (freedreno, r600, radeonsi, nv50, nvc0, softpipe, llvmpipe, panfrost, v3d, virgl, zink, iris, crocus/gen7+, d3d12)
   GL_OES_viewport_array                                 DONE (freedreno/a6xx, nvc0, r600, radeonsi, softpipe, llvmpipe, virgl, zink, iris, crocus/gen7.5+, asahi)
   GL_OVR_multiview                                      DONE (llvmpipe, zink)
