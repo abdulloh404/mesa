@@ -422,9 +422,9 @@ BEGIN_TEST(optimize.clamp)
       fprintf(output, "cfg: %s ", instr_info.name[(int)cfg.min]);
       fprintf(output, "%s ", instr_info.name[(int)cfg.max]);
       fprintf(output, "%s ", instr_info.name[(int)cfg.med3]);
-      aco_print_operand(&cfg.lb, output);
+      aco_print_operand(GFX9, &cfg.lb, output);
       fprintf(output, " ");
-      aco_print_operand(&cfg.ub, output);
+      aco_print_operand(GFX9, &cfg.ub, output);
       fprintf(output, "\n");
 
       //>> v1: %a:v[0], v1: %b:v[1], v1: %c:v[2] = p_startpgm
@@ -747,7 +747,7 @@ BEGIN_TEST(optimize.denorm_propagation)
          fprintf(output, "can_propagate: %u\n", can_propagate);
          //! src, dest, op: $src $dest $op
          //! can_propagate: #can_propagate
-         //>> v1: %a:v[0], s2: %b:s[0-1] = p_startpgm
+         //>> v1: %a:v[0], s2: %b:s[0:1] = p_startpgm
 
          //; patterns = {'cndmask': 'v1: %{} = v_cndmask_b32 0, {}, %b',
          //;             'min': 'v1: %{} = v_min_f32 0, {}',
@@ -797,7 +797,7 @@ BEGIN_TEST(optimize.denorm_propagation)
 END_TEST
 
 BEGIN_TEST(optimizer.dpp)
-   //>> v1: %a:v[0], v1: %b:v[1], s2: %c:s[0-1], s1: %d:s[2] = p_startpgm
+   //>> v1: %a:v[0], v1: %b:v[1], s2: %c:s[0:1], s1: %d:s[2] = p_startpgm
    if (!setup_cs("v1 v1 s2 s1", GFX10_3))
       return;
 
@@ -2092,7 +2092,7 @@ BEGIN_TEST(optimizer.pk_clamp_fma_mix)
 END_TEST
 
 BEGIN_TEST(optimizer.fp64_input_modifiers)
-   //>> v2: %a:v[0-1],  v2: %b:v[2-3],  s2: %c:s[0-1] = p_startpgm
+   //>> v2: %a:v[0:1],  v2: %b:v[2:3],  s2: %c:s[0:1] = p_startpgm
    if (!setup_cs("v2 v2 s2", GFX12))
       return;
 
@@ -2116,7 +2116,7 @@ BEGIN_TEST(optimizer.fp64_input_modifiers)
 END_TEST
 
 BEGIN_TEST(optimizer.fp64_input_modifiers_not_applied)
-   //>> v2: %a:v[0-1],  v2: %b:v[2-3],  s2: %c:s[0-1] = p_startpgm
+   //>> v2: %a:v[0:1],  v2: %b:v[2:3],  s2: %c:s[0:1] = p_startpgm
    if (!setup_cs("v2 v2 s2", GFX12))
       return;
 
@@ -2152,7 +2152,7 @@ BEGIN_TEST(optimizer.fp64_input_modifiers_not_applied)
 END_TEST
 
 BEGIN_TEST(optimizer.fp64_omod)
-   //>> v2: %a:v[0-1] = p_startpgm
+   //>> v2: %a:v[0:1] = p_startpgm
    if (!setup_cs("v2", GFX12))
       return;
 
@@ -2174,7 +2174,7 @@ BEGIN_TEST(optimizer.fp64_omod)
 END_TEST
 
 BEGIN_TEST(optimizer.fp64_clamp)
-   //>> v2: %a:v[0-1] = p_startpgm
+   //>> v2: %a:v[0:1] = p_startpgm
    if (!setup_cs("v2", GFX12))
       return;
 
@@ -2190,7 +2190,7 @@ BEGIN_TEST(optimizer.fp64_clamp)
 END_TEST
 
 BEGIN_TEST(optimizer.mul_b2f)
-   //>> v1: %a:v[0], s2: %b:s[0-1] = p_startpgm
+   //>> v1: %a:v[0], s2: %b:s[0:1] = p_startpgm
    if (!setup_cs("v1 s2", GFX11))
       return;
 
