@@ -265,9 +265,9 @@ GLES3.0, GLSL ES 3.0 -- all DONE: freedreno/a5xx+, nvc0, r600, radeonsi, virgl, 
   GL_EXT_texture_type_2_10_10_10_REV                    DONE () /* FIXME: UNKNOWN, requires one of PIPE_FORMAT_R10G10B10A2_UNORM, PIPE_FORMAT_B10G10R10A2_UNORM */
   GL_EXT_transform_feedback (Transform feedback)        SEE (GL 3.0)
   GL_OES_depth_texture_cube_map                         DONE (all drivers that support GLSL 1.30+)
-  GL_OES_texture_float                                  DONE (freedreno, r300, nv30, nv50, crocus, etnaviv/HALF_FLOAT)
-  GL_OES_texture_half_float                             DONE (freedreno, r300, nv30, nv50, lima, crocus, etnaviv/HALF_FLOAT)
-  GL_OES_texture_half_float_linear                      DONE (freedreno, r300, nv30, nv50, lima, crocus, etnaviv/HALF_FLOAT)
+  GL_OES_texture_float                                  DONE (freedreno, nv30, nv50, crocus, etnaviv/HALF_FLOAT)
+  GL_OES_texture_half_float                             DONE (freedreno, nv30, nv50, lima, crocus, etnaviv/HALF_FLOAT)
+  GL_OES_texture_half_float_linear                      DONE (freedreno, nv30, nv50, lima, crocus, etnaviv/HALF_FLOAT)
   GLES 3.0 Primitive Restart                            DONE (etnaviv/HALTI0, nv30/nv40+, all drivers that support GL_NV_primitive_restart)
   4 color attachments (draw buffers?)                   DONE (crocus, etnaviv/HALTI2, freedreno/a3xx+, nv30/nv40+, nv50) /* draw buffers? `consts->MaxColorAttachments`, which it seems gets set by number of draw buffers. inited to 8 in _mesa_init_constants, but 1 in u_init_pipe_screen_caps (weird).  basing list on draw buffers >= 4, since color attachments seesm to use the same value. */
 
@@ -389,7 +389,7 @@ Khronos, ARB, and OES extensions that are not part of any OpenGL or OpenGL ES ve
   GL_OES_required_internalformat                        DONE (all drivers)
   GL_OES_surfaceless_context                            DONE (all drivers)
   GL_OES_texture_compression_astc                       DONE (core only)
-  GL_OES_texture_float_linear                           DONE (freedreno, r300, r600, radeonsi, nv30, nv50, nvc0, softpipe, llvmpipe, panfrost, virgl, zink, asahi, iris, crocus)
+  GL_OES_texture_float_linear                           DONE (freedreno, r600, radeonsi, nv30, nv50, nvc0, softpipe, llvmpipe, panfrost, virgl, zink, asahi, iris, crocus)
   GL_OES_texture_view                                   DONE (freedreno, r600, radeonsi, nv50, nvc0, softpipe, llvmpipe, panfrost, v3d, virgl, zink, iris, crocus/gen7+, d3d12)
   GL_OES_viewport_array                                 DONE (freedreno/a6xx, nvc0, r600, radeonsi, softpipe, llvmpipe, virgl, zink, iris, crocus/gen7.5+, asahi)
   GL_OVR_multiview                                      DONE (llvmpipe, zink)
