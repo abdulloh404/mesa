@@ -101,9 +101,9 @@ bi_lower_bit_size(const nir_instr *instr, void *data)
 }
 
 static bool
-bi_lower_fsqrt(nir_builder *b, nir_alu_instr *alu, UNUSED void *data)
+bi_lower_fopencl_sqrt(nir_builder *b, nir_alu_instr *alu, UNUSED void *data)
 {
-   if (alu->op != nir_op_fsqrt)
+   if (alu->op != nir_op_fopencl_sqrt)
       return false;
 
    b->cursor = nir_before_instr(&alu->instr);
@@ -114,7 +114,7 @@ bi_lower_fsqrt(nir_builder *b, nir_alu_instr *alu, UNUSED void *data)
    nir_def *src = nir_ssa_for_alu_src(b, alu, 0);
    nir_def *lowered;
 
-   if (alu->def.bit_size == 16 && (alu->fp_math_ctrl & nir_fp_no_transform))
+   if (alu->def.bit_size == 16)
       lowered = nir_f2f16(b, nir_frcp(b, nir_frsq(b, nir_f2f32(b, src))));
    else
       lowered = nir_frcp(b, nir_frsq(b, src));
@@ -415,7 +415,7 @@ bi_optimize_late(nir_shader *nir, uint64_t gpu_id,
                pan_subgroup_size(pan_arch(gpu_id)));
    }
 
-   NIR_PASS(_, nir, nir_shader_alu_pass, bi_lower_fsqrt,
+   NIR_PASS(_, nir, nir_shader_alu_pass, bi_lower_fopencl_sqrt,
             nir_metadata_control_flow, NULL);
    NIR_PASS(_, nir, nir_lower_alu_width, bi_vectorize_filter, &gpu_id);
    NIR_PASS(_, nir, nir_opt_dce);

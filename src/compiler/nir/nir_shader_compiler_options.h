@@ -292,7 +292,7 @@ typedef struct nir_shader_compiler_options {
    bool lower_fpow;
    bool lower_fsat;
    bool lower_fsqrt;
-   bool preserve_opencl_f16_sqrt;
+   bool has_fopencl_sqrt;
    bool lower_sincos;
    bool lower_fmod;
    /** Lowers ibitfield_extract/ubitfield_extract for 8, 16 & 32 bits. */

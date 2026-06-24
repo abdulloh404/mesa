@@ -268,6 +268,12 @@ unop("fsat", tfloat, ("util_min_num(util_max_num(src0, 0.0), 1.0)"))
 unop("frcp", tfloat, "bit_size == 64 ? 1.0 / src0 : 1.0f / src0")
 unop("frsq", tfloat, "bit_size == 64 ? 1.0 / sqrt(src0) : 1.0f / sqrtf(src0)")
 unop("fsqrt", tfloat, "bit_size == 64 ? sqrt(src0) : sqrtf(src0)")
+unop("fopencl_sqrt", tfloat, "bit_size == 64 ? sqrt(src0) : sqrtf(src0)",
+     description = """
+OpenCL ``sqrt``.  Unlike ``native_sqrt``, this opcode marks the operation as
+OpenCL's correctly-rounded square root so backends can preserve its source-level
+semantics when needed.
+     """)
 unop("fexp2", tfloat, "exp2f(src0)")
 unop("flog2", tfloat, "log2f(src0)")
 

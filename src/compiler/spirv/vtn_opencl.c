@@ -267,11 +267,6 @@ handle_alu_instr(struct vtn_builder *b, uint32_t opcode,
 
    vtn_handle_fp_fast_math(b, vtn_untyped_value(b, w_dest[2]), vtn_untyped_value(b, w_src[0]));
 
-   struct vtn_type *dest_type = vtn_get_type(b, w_dest[0]);
-   if (b->nb.shader->options->preserve_opencl_f16_sqrt &&
-       opcode == OpenCLstd_Sqrt && glsl_get_bit_size(dest_type->type) == 16)
-      b->nb.fp_math_ctrl |= nir_fp_no_transform;
-
    handle_instr(b, opcode, w_src, num_srcs, w_dest, handler);
 
    b->nb.fp_math_ctrl = nir_fp_fast_math;
@@ -313,7 +308,7 @@ nir_alu_op_for_opencl_opcode(struct vtn_builder *b,
    case OpenCLstd_URhadd: return nir_op_urhadd;
    case OpenCLstd_Rsqrt: return nir_op_frsq;
    case OpenCLstd_Sign: return nir_op_fsign;
-   case OpenCLstd_Sqrt: return nir_op_fsqrt;
+   case OpenCLstd_Sqrt: return nir_op_fopencl_sqrt;
    case OpenCLstd_SSub_sat: return nir_op_isub_sat;
    case OpenCLstd_USub_sat: return nir_op_usub_sat;
    case OpenCLstd_Trunc: return nir_op_ftrunc;
