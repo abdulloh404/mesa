@@ -26,6 +26,7 @@
 #include "clb097.h"
 #include "clb197.h"
 #include "clc397.h"
+#include "clcb97.h"
 
 static void
 nvk_slm_area_init(struct nvk_slm_area *area)
@@ -618,4 +619,32 @@ nvk_WriteResourceDescriptorsEXT(VkDevice device,
    }
 
    return VK_SUCCESS;
+}
+
+VKAPI_ATTR uint64_t VKAPI_CALL
+nvk_GetDeviceCombinedImageSamplerIndexNVX(VkDevice _device,
+                                          uint64_t imageViewIndex,
+                                          uint64_t samplerIndex)
+{
+   VK_FROM_HANDLE(nvk_device, dev, _device);
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   /* By ABI, on Hopper+ the expected format of bindless GPR */
+   if (pdev->info.cls_eng3d >= HOPPER_A) {
+      struct nvk_sampled_image_descriptor_2 desc;
+
+      uint64_t handle = 0;
+      desc.image_index = imageViewIndex;
+      desc.sampler_index = samplerIndex;
+      memcpy(&handle, &desc, sizeof(desc));
+      return handle;
+   } else {
+      uint32_t handle = 0;
+      struct nvk_sampled_image_descriptor desc;
+
+      desc.image_index = imageViewIndex;
+      desc.sampler_index = samplerIndex;
+      memcpy(&handle, &desc, sizeof(desc));
+      return handle;
+   }
 }

@@ -58,6 +58,19 @@ PRAGMA_DIAGNOSTIC_POP
 static_assert(sizeof(struct nvk_sampled_image_descriptor) == 4,
               "nvk_sampled_image_descriptor has no holes");
 
+/** Bindless GPR form required for VK_NVX_image_view_handle with descriptor heap.
+ */
+PRAGMA_DIAGNOSTIC_PUSH
+PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
+struct nvk_sampled_image_descriptor_2 {
+   unsigned image_index:20;
+   unsigned _pad:12;
+   unsigned sampler_index:32;
+};
+PRAGMA_DIAGNOSTIC_POP
+static_assert(sizeof(struct nvk_sampled_image_descriptor_2) == 8,
+              "nvk_sampled_image_descriptor_2 has no holes");
+
 PRAGMA_DIAGNOSTIC_PUSH
 PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
 struct nvk_storage_image_descriptor {
