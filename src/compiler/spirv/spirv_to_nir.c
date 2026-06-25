@@ -7749,12 +7749,18 @@ spirv_to_nir(const uint32_t *words, size_t word_count,
       char blake3_str[BLAKE3_HEX_LEN];
       _mesa_blake3_format(blake3_str, b->shader->info.source_blake3);
 
-      char filename[PATH_MAX];
+      char *filename = malloc(PATH_MAX);
+
+      if (filename == NULL) {
+         vtn_err("Failed to allocate memory for filename");
+         goto no_shader_replace;
+      }
+
       const char *stage_ext = _mesa_shader_stage_to_file_ext(stage);
-      int len = snprintf(filename, sizeof(filename), "%s/0x%s.%s",
+      int len = snprintf(filename, PATH_MAX, "%s/0x%s.%s",
                          read_path, blake3_str, stage_ext);
 
-      if (len < 0 || len >= sizeof(filename)) {
+      if (len < 0 || len >= PATH_MAX) {
          vtn_err("Invalid replacement SPIR-V shader file path length: %s/%s.%s",
                  read_path, blake3_str, stage_ext);
          goto no_shader_replace;
@@ -7763,9 +7769,11 @@ spirv_to_nir(const uint32_t *words, size_t word_count,
       FILE *f = fopen(filename, "rb");
       if (f == NULL) {
          vtn_info("Replacement SPIR-V shader file %s not found.", filename);
+         free(filename);
          goto no_shader_replace;
       }
 
+      free(filename);
       size_t replacement_size = 0;
       fseek(f, 0, SEEK_END);
       replacement_size = ftell(f);
