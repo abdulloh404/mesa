@@ -14,6 +14,8 @@
 
 #include "util/u_process.h"
 
+#include "clcb97.h"
+
 static void
 nvk_cubin_dump(const char *extension, const void *data, size_t size)
 {
@@ -224,8 +226,16 @@ nvk_DestroyCuFunctionNVX(VkDevice _device, VkCuFunctionNVX _function,
 struct nvk_cubin_root_descriptor {
    uint32_t block_dim[3];
    uint32_t grid_dim[3];
-   uint8_t data[4096 - (6 * sizeof(uint32_t))];
+   uint8_t padding[0x348];
+   uint32_t block_dim_gh100[3];
+   uint32_t grid_dim_gh100[3];
+   uint8_t data[3208];
 };
+
+static_assert(offsetof(struct nvk_cubin_root_descriptor, block_dim) == 0);
+static_assert(offsetof(struct nvk_cubin_root_descriptor, grid_dim) == 12);
+static_assert(offsetof(struct nvk_cubin_root_descriptor, block_dim_gh100) == 0x360);
+static_assert(offsetof(struct nvk_cubin_root_descriptor, grid_dim_gh100) == 0x36C);
 
 /* extra launch parameters taken from vkd3d-proton */
 #define CU_LAUNCH_PARAM_BUFFER_POINTER ((const void *)0x01)
@@ -257,12 +267,27 @@ nvk_CmdCuLaunchKernelNVX(VkCommandBuffer commandBuffer,
       root = malloc(root_size);
    }
    memset(root, 0, root_size);
-   root->block_dim[0] = pLaunchInfo->blockDimX;
-   root->block_dim[1] = pLaunchInfo->blockDimY;
-   root->block_dim[2] = pLaunchInfo->blockDimZ;
-   root->grid_dim[0] = pLaunchInfo->gridDimX;
-   root->grid_dim[1] = pLaunchInfo->gridDimY;
-   root->grid_dim[2] = pLaunchInfo->gridDimZ;
+
+   struct nvk_device *dev = nvk_cmd_buffer_device(cmd);
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   /* CUDA compiler ABI changed the position of its internal dimensions on
+    * Hopper+. */
+   if (pdev->info.cls_eng3d >= HOPPER_A) {
+      root->block_dim_gh100[0] = pLaunchInfo->blockDimX;
+      root->block_dim_gh100[1] = pLaunchInfo->blockDimY;
+      root->block_dim_gh100[2] = pLaunchInfo->blockDimZ;
+      root->grid_dim_gh100[0] = pLaunchInfo->gridDimX;
+      root->grid_dim_gh100[1] = pLaunchInfo->gridDimY;
+      root->grid_dim_gh100[2] = pLaunchInfo->gridDimZ;
+   } else {
+      root->block_dim[0] = pLaunchInfo->blockDimX;
+      root->block_dim[1] = pLaunchInfo->blockDimY;
+      root->block_dim[2] = pLaunchInfo->blockDimZ;
+      root->grid_dim[0] = pLaunchInfo->gridDimX;
+      root->grid_dim[1] = pLaunchInfo->gridDimY;
+      root->grid_dim[2] = pLaunchInfo->gridDimZ;
+   }
 
    const void *param_buffer = NULL;
    const uint32_t *param_buffer_size = NULL;
