@@ -14,6 +14,7 @@
 #include "vk_format.h"
 
 #include "clb097.h"
+#include "clcb97.h"
 
 static enum nil_view_type
 vk_image_view_type_to_nil_view_type(VkImageViewType view_type)
@@ -396,9 +397,39 @@ VKAPI_ATTR uint64_t VKAPI_CALL
 nvk_GetImageViewHandle64NVX(VkDevice _device,
                             const VkImageViewHandleInfoNVX *pInfo)
 {
-   /* NVK does not currently support 64-bit texture addressing,
-    * so this is the same as vkGetImageViewHandleNVX. */
+   VK_FROM_HANDLE(nvk_device, dev, _device);
+   VK_FROM_HANDLE(nvk_image_view, view, pInfo->imageView);
+   VK_FROM_HANDLE(nvk_sampler, sampler, pInfo->sampler);
+   assert(view->plane_count == 1);
 
+   const struct nvk_physical_device *pdev = nvk_device_physical(dev);
+
+   /* By ABI, on Hopper+ the expected format is bindless GPR */
+   if (pdev->info.cls_eng3d >= HOPPER_A) {
+      uint64_t handle = 0;
+      if (pInfo->descriptorType == VK_DESCRIPTOR_TYPE_STORAGE_IMAGE) {
+         struct nvk_storage_image_descriptor_2 desc;
+         STATIC_ASSERT(sizeof(desc) == sizeof(handle));
+
+         desc.image_index = view->planes[0].storage_desc_index;
+         memcpy(&handle, &desc, sizeof(desc));
+      } else {
+         struct nvk_sampled_image_descriptor_2 desc;
+         STATIC_ASSERT(sizeof(desc) == sizeof(handle));
+
+         desc.image_index = view->planes[0].sampled_desc_index;
+         if (pInfo->descriptorType ==
+             VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER) {
+            assert(sampler->plane_count == 1);
+            desc.sampler_index = sampler->planes[0].desc_index;
+         }
+         memcpy(&handle, &desc, sizeof(desc));
+      }
+
+      return handle;
+   }
+
+   /* On pre-Hopper, fallback to the 32-bit format */
    return nvk_GetImageViewHandleNVX(_device, pInfo);
 }
 

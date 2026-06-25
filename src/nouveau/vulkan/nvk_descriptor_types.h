@@ -26,12 +26,33 @@ static_assert(sizeof(struct nvk_sampled_image_descriptor) == 4,
 
 PRAGMA_DIAGNOSTIC_PUSH
 PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
+struct nvk_sampled_image_descriptor_2 {
+   unsigned image_index:20;
+   unsigned _pad:12;
+   unsigned sampler_index:32;
+};
+PRAGMA_DIAGNOSTIC_POP
+static_assert(sizeof(struct nvk_sampled_image_descriptor_2) == 8,
+              "nvk_sampled_image_descriptor_2 has no holes");
+
+PRAGMA_DIAGNOSTIC_PUSH
+PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
 struct nvk_storage_image_descriptor {
    unsigned image_index:20;
    unsigned _pad:12;
 };
 PRAGMA_DIAGNOSTIC_POP
 static_assert(sizeof(struct nvk_storage_image_descriptor) == 4,
+              "nvk_storage_image_descriptor has no holes");
+
+PRAGMA_DIAGNOSTIC_PUSH
+PRAGMA_DIAGNOSTIC_ERROR(-Wpadded)
+struct nvk_storage_image_descriptor_2 {
+   unsigned image_index:20;
+   uint64_t _pad:44;
+};
+PRAGMA_DIAGNOSTIC_POP
+static_assert(sizeof(struct nvk_storage_image_descriptor_2) == 8,
               "nvk_storage_image_descriptor has no holes");
 
 struct nvk_kepler_storage_image_descriptor {
