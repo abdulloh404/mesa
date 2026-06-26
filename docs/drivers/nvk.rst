@@ -13,8 +13,9 @@ and including Ada (RTX 4000 series), as well as consumer Blackwell GPUs
 Conformance status:
 -------------------
 
-NVK is a conformant Vulkan 1.4 implementation for all officially supported
-GPUs.
+NVK is a conformant Vulkan implementation for all officially supported
+GPUs. Kepler GPUs support Vulkan 1.2, other pre-Turing GPUs support Vulkan 1.3,
+and Turing and above support Vulkan 1.4.
 
 OpenGL support through Zink:
 ----------------------------
@@ -27,7 +28,7 @@ implementation. The Nouveau GL driver is no longer supported on these cards.
 Kernel requirements
 -------------------
 
-NVK requires at least a Linux 6.6 kernel
+NVK requires at least Linux 6.6.
 
 Debugging
 ---------
