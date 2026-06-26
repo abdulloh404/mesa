@@ -1233,6 +1233,16 @@ Unlike :nir:alu-op:`ffma`, anything (even infinity or NaN) multiplied by +/-0.0 
 ``+0.0 + src2``.
 """)
 
+triop("fmul3_nv", tfloat32, _2src_commutative, """
+double prod = ((double)src0 * (double)src1) * (double)src2;
+if (nir_is_rounding_mode_rtz(execution_mode, bit_size)) {
+   dst = _mesa_double_to_float_rtz(prod);
+} else {
+   dst = _mesa_double_to_float(prod);
+}
+""",
+description = "Floating-point fused multiplication of three operands")
+
 triop("flrp", tfloat, "", "src0 * (1 - src2) + src1 * src2")
 
 triop("iadd3", tint, _2src_commutative, "(uint64_t)src0 + (uint64_t)src1 + (uint64_t)src2",
