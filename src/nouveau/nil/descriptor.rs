@@ -326,6 +326,8 @@ fn nv9097_fill_image_view_desc(
 
         let nv_tex_type = pipe_to_nv_texture_type(view.view_type);
         th.set_field(cl9097::TEXHEADV2_TEXTURE_TYPE, nv_tex_type);
+
+        set_enum!(th, cl9097, TEXHEADV2_SECTOR_PROMOTION, PROMOTE_TO_2_V);
     } else {
         set_enum!(th, cl9097, TEXHEADV2_MEMORY_LAYOUT, PITCH);
 
@@ -339,6 +341,8 @@ fn nv9097_fill_image_view_desc(
         assert!(image.sample_layout == SampleLayout::_1x1);
         assert!(view.num_levels == 1);
         set_enum!(th, cl9097, TEXHEADV2_TEXTURE_TYPE, TWO_D_NO_MIPMAP);
+
+        set_enum!(th, cl9097, TEXHEADV2_SECTOR_PROMOTION, NO_PROMOTION);
     }
 
     set_enum!(th, cl9097, TEXHEADV2_LOD_ANISO_QUALITY, LOD_QUALITY_HIGH);
@@ -454,6 +458,8 @@ fn nvb097_fill_image_view_desc(
 
         let nv_text_type = pipe_to_nv_texture_type(view.view_type);
         th.set_field(clb097::TEXHEAD_BL_TEXTURE_TYPE, nv_text_type);
+
+        set_enum!(th, clb097, TEXHEAD_BL_SECTOR_PROMOTION, PROMOTE_TO_2_V);
     } else {
         set_enum!(th, clb097, TEXHEAD_BL_HEADER_VERSION, SELECT_PITCH);
 
@@ -485,6 +491,8 @@ fn nvb097_fill_image_view_desc(
         assert!(image.sample_layout == SampleLayout::_1x1);
         assert!(view.num_levels == 1);
         set_enum!(th, clb097, TEXHEAD_PITCH_TEXTURE_TYPE, TWO_D_NO_MIPMAP);
+
+        set_enum!(th, clb097, TEXHEAD_PITCH_SECTOR_PROMOTION, NO_PROMOTION);
     }
 
     th.set_field(clb097::TEXHEAD_BL_LOD_ANISO_QUALITY2, true);
@@ -521,7 +529,6 @@ fn nvb097_fill_image_view_desc(
 
     th.set_field(clb097::TEXHEAD_BL_S_R_G_B_CONVERSION, view.format.is_srgb());
 
-    set_enum!(th, clb097, TEXHEAD_BL_SECTOR_PROMOTION, NO_PROMOTION);
     set_enum!(th, clb097, TEXHEAD_BL_BORDER_SIZE, BORDER_SAMPLER_COLOR);
 
     // In the sampler, the two options for FLOAT_COORD_NORMALIZATION are:
@@ -637,6 +644,8 @@ fn nvcb97_fill_image_view_desc(
             TEXHEAD_V2_BL_ANISO_COARSE_SPREAD_MODIFIER,
             SPREAD_MODIFIER_NONE
         );
+
+        set_enum!(th, clcb97, TEXHEAD_V2_BL_SECTOR_PROMOTION, PROMOTE_TO_2_V);
     } else {
         set_enum!(th, clcb97, TEXHEAD_V2_BL_HEADER_VERSION, SELECT_PITCH_V2);
 
@@ -688,6 +697,7 @@ fn nvcb97_fill_image_view_desc(
             TEXHEAD_V2_PITCH_ANISO_COARSE_SPREAD_MODIFIER,
             SPREAD_MODIFIER_NONE
         );
+        set_enum!(th, clcb97, TEXHEAD_V2_PITCH_SECTOR_PROMOTION, NO_PROMOTION);
     }
 
     let extent = normalize_extent(image, view);
@@ -703,7 +713,6 @@ fn nvcb97_fill_image_view_desc(
         view.format.is_srgb(),
     );
 
-    set_enum!(th, clcb97, TEXHEAD_V2_BL_SECTOR_PROMOTION, NO_PROMOTION);
     set_enum!(th, clcb97, TEXHEAD_V2_BL_BORDER_SOURCE, BORDER_COLOR);
 
     // In the sampler, the two options for FLOAT_COORD_NORMALIZATION are:
