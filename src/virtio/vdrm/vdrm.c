@@ -98,6 +98,7 @@ enqueue_req(struct vdrm_device *vdev, struct vdrm_ccmd_req *req)
       int ret = vdev->funcs->flush_locked(vdev, NULL);
       if (ret)
          return ret;
+      assert(vdev->reqbuf_len == 0);
    }
 
    memcpy(&vdev->reqbuf[vdev->reqbuf_len], req, req->len);
