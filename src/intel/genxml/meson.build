@@ -25,7 +25,7 @@ gen_xml_rt_files = [
   'xe3p_rt.xml',
 ]
 
-gen_pack_header_deps = files('intel_genxml.py', 'util.py')
+gen_pack_header_deps = []
 foreach f : gen_xml_files + gen_xml_rt_files
   gen_pack_header_deps += files(f)
 endforeach
@@ -251,10 +251,12 @@ foreach f : gen_xml_files + gen_xml_rt_files
     _name,
     input : ['gen_pack_header.py', f],
     output : _name,
-    command : [prog_python, '@INPUT@', '--engines=render,blitter,compute',
-               '--opencl', '--repack',
-               '--include-symbols', ','.join(genX_cl_included_symbols)],
+    command : [
+      python_runner, '@INPUT0@', '--',
+      '@INPUT1@', '--engines=render,blitter,compute', '--opencl', '--repack',
+      '--include-symbols', ','.join(genX_cl_included_symbols)],
     capture : true,
+    depfile : 'gen_pack_header.py.d',
     depend_files: gen_pack_header_deps
   )
 endforeach

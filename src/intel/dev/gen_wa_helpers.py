@@ -345,4 +345,6 @@ def main():
         impl.write(IMPL_TEMPLATE.render(platform_bugs=platform_was(wa_def),
                                         stepping_bugs=stepping_was(wa_def, steppings)))
 
-main()
+
+if __name__ == '__main__':
+    main()

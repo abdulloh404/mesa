@@ -12,9 +12,10 @@
 # amplitude slightly.  Apparently this also minimizes the error function,
 # reducing the maximum error from 0.00006 to about 0.00003.
 
-import argparse
-import sys
 from math import pi
+import argparse
+
+import nir_algebraic  # pylint: disable=import-error
 
 TRIG_WORKAROUNDS = [
     (('fsin', 'x(is_not_const)'), ('fmul', ('fsin', 'x'), 0.99997)),
@@ -32,22 +33,17 @@ SQRT_WORKAROUND = [
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('-p', '--import-path', required=True)
+    parser.add_argument('output')
     args = parser.parse_args()
-    sys.path.insert(0, args.import_path)
-    run()
 
-
-def run():
-    import nir_algebraic  # pylint: disable=import-error
-
-    print('#include "brw_nir.h"')
-    print(nir_algebraic.AlgebraicPass("brw_nir_apply_trig_workarounds",
-                                      TRIG_WORKAROUNDS).render())
-    print(nir_algebraic.AlgebraicPass("brw_nir_limit_trig_input_range_workaround",
-                                      LIMIT_TRIG_INPUT_RANGE_WORKAROUND).render())
-    print(nir_algebraic.AlgebraicPass("brw_nir_apply_sqrt_workarounds",
-                                      SQRT_WORKAROUND).render())
+    with open(args.output, 'w', encoding='utf-8') as f:
+        f.write('#include "brw_nir.h"')
+        f.write(nir_algebraic.AlgebraicPass("brw_nir_apply_trig_workarounds",
+                                            TRIG_WORKAROUNDS).render())
+        f.write(nir_algebraic.AlgebraicPass("brw_nir_limit_trig_input_range_workaround",
+                                            LIMIT_TRIG_INPUT_RANGE_WORKAROUND).render())
+        f.write(nir_algebraic.AlgebraicPass("brw_nir_apply_sqrt_workarounds",
+                                            SQRT_WORKAROUND).render())
 
 
 if __name__ == '__main__':

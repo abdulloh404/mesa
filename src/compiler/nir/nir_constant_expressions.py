@@ -1,4 +1,7 @@
-import re
+import argparse
+
+from mako.template import Template
+
 from nir_opcodes import opcodes
 from nir_opcodes import type_has_size, type_size, type_sizes, type_base_type
 
@@ -672,12 +675,19 @@ nir_eval_const_opcode(nir_op op, nir_const_value *dest, nir_component_mask_t *ou
       *out_poison = poison;
 }"""
 
-from mako.template import Template
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('output')
+    args = parser.parse_args()
 
-print(Template(template).render(opcodes=opcodes, type_sizes=type_sizes,
-                                type_base_type=type_base_type,
-                                type_size=type_size,
-                                type_has_size=type_has_size,
-                                type_add_size=type_add_size,
-                                op_bit_sizes=op_bit_sizes,
-                                get_const_field=get_const_field))
+    with open(args.output, 'w', encoding='utf-8') as f:
+        f.write(Template(template).render(opcodes=opcodes, type_sizes=type_sizes,
+                                          type_base_type=type_base_type,
+                                          type_size=type_size,
+                                          type_has_size=type_has_size,
+                                          type_add_size=type_add_size,
+                                          op_bit_sizes=op_bit_sizes,
+                                          get_const_field=get_const_field))
+
+if __name__ == '__main__':
+    main()

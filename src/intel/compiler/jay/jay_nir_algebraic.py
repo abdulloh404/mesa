@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 
 import argparse
-import sys
-from math import pi
+
+import nir_algebraic  # pylint: disable=import-error
 
 a = 'a'
 b = 'b'
@@ -77,12 +77,8 @@ lower_bfloat_ops = [
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument('-p', '--import-path', required=True)
     parser.add_argument('output')
     args = parser.parse_args()
-
-    sys.path.insert(0, args.import_path)
-    import nir_algebraic  # pylint: disable=import-error
 
     with open(args.output, 'w', encoding='utf-8') as f:
         f.write('#include "jay_private.h"')

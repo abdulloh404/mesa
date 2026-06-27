@@ -37,22 +37,29 @@ inc_intel_dev_virtio += [
 link_intel_dev_virtio += [ libvdrm ]
 endif
 
-intel_dev_wa_src = custom_target('intel_wa.[ch]',
-                                 input : ['gen_wa_helpers.py', 'mesa_defs.json'],
-                                 output : ['intel_wa.h', 'intel_wa.c'],
-                                 command : [prog_python, '@INPUT@', '@OUTPUT@'])
+intel_dev_wa_src = custom_target(
+  'intel_wa.[ch]',
+  input : ['gen_wa_helpers.py', 'mesa_defs.json'],
+  output : ['intel_wa.h', 'intel_wa.c'],
+  command : [python_runner, '@INPUT0@', '--', '@INPUT1@', '@OUTPUT@'],
+  depfile : 'gen_wa_helpers.py.d',
+)
 
-intel_dev_info_gen_src = custom_target('intel_device_info_gen.h',
-                                       input : 'intel_device_info_gen_h.py',
-                                       depend_files: 'intel_device_info.py',
-                                       output : ['intel_device_info_gen.h'],
-                                       command : [prog_python, '@INPUT@', '@OUTPUT@'])
+intel_dev_info_gen_src = custom_target(
+  'intel_device_info_gen.h',
+  input : 'intel_device_info_gen_h.py',
+  output : ['intel_device_info_gen.h'],
+  command : [python_runner, '@INPUT0@', '--', '@OUTPUT0@'],
+  depfile : '@PLAINNAME@.d',
+)
 
-intel_dev_serialize_src = custom_target('intel_device_info_serialize_gen.c',
-                                        input : 'intel_device_info_serialize_gen_c.py',
-                                        depend_files: 'intel_device_info.py',
-                                        output : ['intel_device_info_serialize_gen.c'],
-                                        command : [prog_python, '@INPUT@', '@OUTPUT@'])
+intel_dev_serialize_src = custom_target(
+  'intel_device_info_serialize_gen.c',
+  input : 'intel_device_info_serialize_gen_c.py',
+  output : ['intel_device_info_serialize_gen.c'],
+  command : [python_runner, '@INPUT0@', '--', '@OUTPUT0@'],
+  depfile : '@PLAINNAME@.d',
+)
 
 # ensures intel_wa.h exists before implementation files are compiled
 idep_intel_dev_wa = declare_dependency(sources : [intel_dev_wa_src[0]])

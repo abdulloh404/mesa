@@ -120,10 +120,13 @@ elk_nir_trig = custom_target(
   input : 'elk_nir_trig_workarounds.py',
   output : 'elk_nir_trig_workarounds.c',
   command : [
-    prog_python, '@INPUT@', '-p', dir_compiler_nir,
+    python_runner,
+    '--python-path', dir_compiler_nir,
+    '@INPUT0@',
+    '--',
+    '@OUTPUT0@'
   ],
-  depend_files : nir_algebraic_depends,
-  capture : true,
+  depfile : '@PLAINNAME@.d',
 )
 
 libintel_compiler_elk = static_library(

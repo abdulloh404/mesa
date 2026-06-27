@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: MIT
 
 import argparse
-import sys
-from math import pi
+
+import nir_algebraic  # pylint: disable=import-error
 
 a = 'a'
 b = 'b'
@@ -45,18 +45,12 @@ lower_fsign = [
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('-p', '--import-path', required=True)
+    parser.add_argument('output')
     args = parser.parse_args()
-    sys.path.insert(0, args.import_path)
-    run()
 
-
-def run():
-    import nir_algebraic  # pylint: disable=import-error
-
-    print('#include "brw_nir.h"')
-
-    print(nir_algebraic.AlgebraicPass("brw_nir_lower_fsign", lower_fsign).render())
+    with open(args.output, 'w', encoding='utf-8') as f:
+        f.write('#include "brw_nir.h"')
+        f.write(nir_algebraic.AlgebraicPass("brw_nir_lower_fsign", lower_fsign).render())
 
 
 if __name__ == '__main__':
