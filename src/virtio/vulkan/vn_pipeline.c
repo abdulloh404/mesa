@@ -427,10 +427,13 @@ vn_CreatePipelineCache(VkDevice device,
    }
 
    VkPipelineCache cache_handle = vn_pipeline_cache_to_handle(cache);
-   vn_async_vkCreatePipelineCache(dev->primary_ring, device, pCreateInfo,
+   VkResult result = vn_call_vkCreatePipelineCache(dev->primary_ring, device, pCreateInfo,
                                   NULL, &cache_handle);
 
    *pPipelineCache = cache_handle;
+
+   if (result != VK_SUCCESS)
+      return vn_error(dev->instance, result);
 
    return VK_SUCCESS;
 }
