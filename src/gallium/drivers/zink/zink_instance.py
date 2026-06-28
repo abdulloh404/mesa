@@ -18,7 +18,7 @@
 # LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 # FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
 # IN THE SOFTWARE.
-# 
+#
 # Authors:
 #    Hoe Hao Cheng <haochengho12907@gmail.com>
 #
@@ -49,6 +49,7 @@ EXTENSIONS = [
     Extension("VK_KHR_xcb_surface"),
     Extension("VK_KHR_win32_surface"),
     Extension("VK_EXT_swapchain_colorspace"),
+    Extension("VK_OHOS_surface"),
 ]
 
 if platform.system() == "Darwin":
@@ -139,7 +140,7 @@ zink_create_instance(struct zink_screen *screen, struct zink_instance_info *inst
    /* reserve one slot for MoltenVK */
    const char *layers[${len(layers) + 1}] = {0};
    uint32_t num_layers = 0;
-   
+
    const char *extensions[${len(extensions) + 1}] = {0};
    uint32_t num_extensions = 0;
 
@@ -361,7 +362,7 @@ zink_verify_instance_extensions(struct zink_screen *screen)
 def replace_code(code: str, replacement: dict):
     for (k, v) in replacement.items():
         code = code.replace(k, v)
-    
+
     return code
 
 
@@ -395,7 +396,7 @@ if __name__ == "__main__":
             error_count += 1
             print("The extension {} is not registered in vk.xml - a typo?".format(ext.name))
             continue
-        
+
         entry = registry.get_registry_entry(ext.name)
 
         if entry.ext_type != "instance":
@@ -407,7 +408,7 @@ if __name__ == "__main__":
             ext.core_since = Version((*entry.promoted_in, 0))
 
         if entry.platform_guard:
-            ext.platform_guard = entry.platform_guard 
+            ext.platform_guard = entry.platform_guard
 
     if error_count > 0:
         print("zink_instance.py: Found {} error(s) in total. Quitting.".format(error_count))
