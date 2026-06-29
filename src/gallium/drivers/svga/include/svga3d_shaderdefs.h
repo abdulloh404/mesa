@@ -53,8 +53,8 @@ extern "C" {
 #define SVGA3D_MAX_SRC_REGS      4
 #define SVGA3D_MAX_NESTING_LEVEL 32
 
-#define SVGA3D_VS_TYPE 0xFFFE
-#define SVGA3D_PS_TYPE 0xFFFF
+#define SVGA3D_VS_TYPE 0xFFFEu
+#define SVGA3D_PS_TYPE 0xFFFFu
 
 typedef struct {
    union {

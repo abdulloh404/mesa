@@ -58,7 +58,7 @@ svga_cleanup_framebuffer(struct svga_context *svga)
 
 #define DEPTH_BIAS_SCALE_FACTOR_D16    ((float)(1<<15))
 #define DEPTH_BIAS_SCALE_FACTOR_D24S8  ((float)(1<<23))
-#define DEPTH_BIAS_SCALE_FACTOR_D32    ((float)(1<<31))
+#define DEPTH_BIAS_SCALE_FACTOR_D32    ((float)(1u<<31))
 
 
 /*
