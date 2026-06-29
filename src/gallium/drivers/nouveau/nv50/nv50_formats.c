@@ -381,7 +381,7 @@ const struct nv50_format nv50_format_table[PIPE_FORMAT_COUNT] =
 
 #define VF_x(pf, type, size, bgra) 0
 #define VF_A(pf, type, size, bgra)                                      \
-      NVXX_3D_VAF_SIZE(size) | NVXX_3D_VAF_TYPE(type) | (bgra << 31)
+      NVXX_3D_VAF_SIZE(size) | NVXX_3D_VAF_TYPE(type) | ((unsigned)(bgra) << 31)
 #define VF(c, pf, type, size, bgra)                                     \
    [PIPE_FORMAT_##pf] = {                                               \
       VF_##c(pf, type, size, bgra),                                     \

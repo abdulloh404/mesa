@@ -1078,7 +1078,7 @@ nvc0_screen_create(struct nouveau_device *dev)
     * eventually by blocking off that area from the VM.
     */
    BEGIN_NVC0(push, NVC0_3D(LOCAL_BASE), 1);
-   PUSH_DATA (push, 0xff << 24);
+   PUSH_DATA (push, 0xffu << 24);
 
    if (screen->eng3d->oclass < GM107_3D_CLASS) {
       ret = nouveau_bo_new(dev, NV_VRAM_DOMAIN(&screen->base), 1 << 17, 1 << 20, NULL,

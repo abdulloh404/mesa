@@ -408,7 +408,7 @@ ImmediateValue::isNegative() const
    case TYPE_S16: return reg.data.s16 < 0;
    case TYPE_S32:
    case TYPE_U32: return reg.data.s32 < 0;
-   case TYPE_F32: return reg.data.u32 & (1 << 31);
+   case TYPE_F32: return reg.data.u32 & (1u << 31);
    case TYPE_F64: return reg.data.u64 & (1ULL << 63);
    default:
       return false;

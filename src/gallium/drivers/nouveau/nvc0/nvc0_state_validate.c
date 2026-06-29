@@ -330,8 +330,8 @@ nvc0_validate_scissor(struct nvc0_context *nvc0)
          PUSH_DATA(push, (s->maxx << 16) | s->minx);
          PUSH_DATA(push, (s->maxy << 16) | s->miny);
       } else {
-         PUSH_DATA(push, (0xffff << 16) | 0);
-         PUSH_DATA(push, (0xffff << 16) | 0);
+         PUSH_DATA(push, (0xffffu << 16) | 0);
+         PUSH_DATA(push, (0xffffu << 16) | 0);
       }
    }
    nvc0->scissors_dirty = 0;

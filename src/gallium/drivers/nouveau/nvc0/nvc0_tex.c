@@ -419,7 +419,7 @@ gf100_create_texture_view(struct pipe_context *pipe,
       height = mt->base.base.height0;
    }
 
-   tic[4] = (1 << 31) | width;
+   tic[4] = (1u << 31) | width;
 
    tic[5] = height & 0xffff;
    tic[5] |= depth << 16;
@@ -1061,7 +1061,7 @@ nve4_set_surface_info(struct nouveau_pushbuf *push,
       info[2]  = (width << mt->ms_x) - 1;
       /* NOTE: this is really important: */
       info[2] |= (0xff & nve4_su_format_aux_map[view->format]) << 22;
-      info[3]  = (0x88 << 24) | (lvl->pitch / 64);
+      info[3]  = (0x88u << 24) | (lvl->pitch / 64);
       info[4]  = (height << mt->ms_y) - 1;
       info[4] |= (lvl->tile_mode & 0x0f0) << 25;
       info[4] |= NVC0_TILE_SHIFT_Y(lvl->tile_mode) << 22;
