@@ -1626,7 +1626,7 @@ lower_fquantize2f16(struct nir_builder *b, nir_instr *instr, void *data)
       nir_fgt_imm(b, src, 65504.0f);
    nir_def *zero_cond =
       nir_flt_imm(b, nir_fabs(b, src), ldexpf(1.0, -14));
-   nir_def *zero = nir_iand_imm(b, src, 1 << 31);
+   nir_def *zero = nir_iand_imm(b, src, 1u << 31);
    nir_def *round = nir_iand_imm(b, src, ~BITFIELD_MASK(13));
 
    nir_def *res =
