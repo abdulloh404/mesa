@@ -287,7 +287,7 @@ struct vcmd_submit_cmd2_batch {
  * If the DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FD flag is set, then
  * first_signaled and status is returned via the eventfd
  */
-#define DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FD (1 << 31)
+#define DRM_SYNCOBJ_WAIT_FLAGS_WAIT_FD (1u << 31)
 
 #define VCMD_DRM_SYNC_WAIT_SIZE 4
 #define VCMD_DRM_SYNC_WAIT_NUM_HANDLES 0
