@@ -117,7 +117,7 @@
  * 5. DST_ADDR_HI [7:0]
  * 6. COMMAND [29:22] | BYTE_COUNT [20:0]
  */
-#define PKT3_CP_DMA_CP_SYNC       (1 << 31)
+#define PKT3_CP_DMA_CP_SYNC       (1u << 31)
 #define PKT3_CP_DMA_SRC_SEL(x)       ((x) << 29)
 /* 0 - SRC_ADDR
  * 1 - GDS (program SAS to 1 as well)

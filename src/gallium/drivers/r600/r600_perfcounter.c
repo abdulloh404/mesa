@@ -68,7 +68,7 @@ struct r600_pc_counter {
 	unsigned stride; /* in uint64s */
 };
 
-#define R600_PC_SHADERS_WINDOWING (1 << 31)
+#define R600_PC_SHADERS_WINDOWING (1u << 31)
 
 struct r600_query_pc {
 	struct r600_query_hw b;
