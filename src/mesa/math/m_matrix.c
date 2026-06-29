@@ -968,7 +968,7 @@ _math_matrix_set_identity( GLmatrix *mat )
 /*@{*/
 
 #define ZERO(x) (1<<x)
-#define ONE(x)  (1<<(x+16))
+#define ONE(x)  (1u<<(x+16))
 
 #define MASK_NO_TRX      (ZERO(12) | ZERO(13) | ZERO(14))
 #define MASK_NO_2D_SCALE ( ONE(0)  | ONE(5))
@@ -1027,7 +1027,7 @@ static void analyse_from_scratch( GLmatrix *mat )
    if (m[0] == 1.0F) mask |= (1<<16);
    if (m[5] == 1.0F) mask |= (1<<21);
    if (m[10] == 1.0F) mask |= (1<<26);
-   if (m[15] == 1.0F) mask |= (1<<31);
+   if (m[15] == 1.0F) mask |= (1u<<31);
 
    mat->flags &= ~MAT_FLAGS_GEOMETRY;
 
