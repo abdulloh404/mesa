@@ -175,6 +175,9 @@ void panfrost_blitter_save(struct panfrost_context *ctx,
 void panfrost_blit(struct pipe_context *pipe,
                    const struct pipe_blit_info *info);
 
+bool panfrost_staging_blit(struct pipe_context *pipe,
+                           const struct pipe_blit_info *info);
+
 void panfrost_resource_set_damage_region(struct pipe_screen *screen,
                                          struct pipe_resource *res,
                                          unsigned int nrects,

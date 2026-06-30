@@ -204,6 +204,7 @@ struct panfrost_context {
    } texture_buffer[MESA_SHADER_STAGES];
 
    struct blitter_context *blitter;
+   void *staging_blit_fs[PIPE_MAX_TEXTURE_TYPES];
 
    struct pan_mod_convert_shaders mod_convert_shaders;
 
