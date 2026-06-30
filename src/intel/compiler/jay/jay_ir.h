@@ -143,13 +143,25 @@ typedef struct jay_def {
 static_assert(sizeof(jay_def) == 8, "packed");
 
 /*
- * Construct an jay_def representing a bare register with no associated SSA
- * index, for use post-RA only.
+ * Construct an jay_def representing contiguous bare registers with no
+ * associated SSA index, for use post-RA only.
  */
+static inline jay_def
+jay_bare_regs(enum jay_file file, uint16_t reg, unsigned count)
+{
+   assert(count > 0);
+   return (jay_def) {
+      ._payload = JAY_SENTINEL,
+      .reg = reg,
+      .file = file,
+      .num_values_m1 = count - 1,
+   };
+}
+
 static inline jay_def
 jay_bare_reg(enum jay_file file, uint16_t reg)
 {
-   return (jay_def) { ._payload = JAY_SENTINEL, .reg = reg, .file = file };
+   return jay_bare_regs(file, reg, 1);
 }
 
 /*
@@ -323,20 +335,6 @@ static inline jay_def
 jay_extract(jay_def def, unsigned chan)
 {
    return jay_extract_range(def, chan, 1);
-}
-
-/**
- * Like jay_extract but working on bare registers. This could be unified to
- * preserve indices and such but meh.
- */
-static inline jay_def
-jay_extract_range_post_ra(jay_def def, unsigned chan, unsigned count)
-{
-   assert(count > 0);
-
-   jay_def x = jay_bare_reg(def.file, def.reg + chan);
-   x.num_values_m1 = count - 1;
-   return x;
 }
 
 /**
@@ -684,8 +682,9 @@ jay_src_type(const jay_inst *I, unsigned s)
    if (I->op == JAY_OPCODE_DP4A_SU && s == 2)
       return JAY_TYPE_U32;
 
-   /* Shuffle lane index distinct from data type */
-   if (I->op == JAY_OPCODE_SHUFFLE && s == 1)
+   /* Indirect offset distinct from data type */
+   if ((I->op == JAY_OPCODE_SHUFFLE || I->op == JAY_OPCODE_VECTOR_EXTRACT) &&
+       s == 1)
       return JAY_TYPE_U32;
 
    /* TODO: *maybe* find a less janky way of handling mixed bfloat op type
@@ -884,8 +883,15 @@ static inline bool
 jay_is_shuffle_like(const jay_inst *I)
 {
    return I->op == JAY_OPCODE_SHUFFLE ||
+          I->op == JAY_OPCODE_VECTOR_EXTRACT ||
           I->op == JAY_OPCODE_QUAD_SWIZZLE ||
           I->op == JAY_OPCODE_BROADCAST_IMM;
+}
+
+static inline bool
+jay_clobbers_address_reg(const jay_inst *I)
+{
+   return I->op == JAY_OPCODE_SHUFFLE || I->op == JAY_OPCODE_VECTOR_EXTRACT;
 }
 
 /*
@@ -1021,6 +1027,7 @@ jay_macro_length(const jay_inst *I)
    switch (I->op) {
    case JAY_OPCODE_MUL_32:
    case JAY_OPCODE_SHUFFLE:
+   case JAY_OPCODE_VECTOR_EXTRACT:
    case JAY_OPCODE_LOOP_ONCE:
       return 2;
 
