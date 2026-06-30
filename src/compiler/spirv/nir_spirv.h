@@ -41,6 +41,14 @@ enum nir_spirv_execution_environment {
    NIR_SPIRV_OPENGL,
 };
 
+enum nir_spirv_native_trig {
+   nir_spirv_native_trig_tan   = BITFIELD_BIT(0),
+   nir_spirv_native_trig_asin  = BITFIELD_BIT(1),
+   nir_spirv_native_trig_acos  = BITFIELD_BIT(2),
+   nir_spirv_native_trig_atan  = BITFIELD_BIT(3),
+   nir_spirv_native_trig_atan2 = BITFIELD_BIT(4),
+};
+
 struct spirv_to_nir_options {
    enum nir_spirv_execution_environment environment;
 
@@ -70,6 +78,11 @@ struct spirv_to_nir_options {
 
    /* Whether or not printf is supported */
    bool printf;
+
+   /* Mask of enum nir_spirv_native_trig bits.  For each set bit, vtn keeps the
+    * corresponding GLSL.std.450 Tan/Asin/Acos/Atan/Atan2 as a native NIR ALU
+    * opcode instead of lowering it to a polynomial approximation. */
+   uint32_t native_trig;
 
    /* Whether or not the driver wants consume debug information (Debugging purposes). */
    bool debug_info;

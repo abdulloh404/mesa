@@ -248,7 +248,7 @@ nir_select(nir_builder *b, nir_def *x, nir_def *y, nir_def *s)
 }
 
 static inline nir_def *
-nir_ftan(nir_builder *b, nir_def *x)
+nir_ftan_lowered(nir_builder *b, nir_def *x)
 {
    return nir_fdiv(b, nir_fsin(b, x), nir_fcos(b, x));
 }

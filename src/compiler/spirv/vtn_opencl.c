@@ -678,7 +678,7 @@ handle_special(struct vtn_builder *b, uint32_t opcode,
    case OpenCLstd_Native_log10:
       return nir_fmul_imm(nb, nir_flog2(nb, srcs[0]), log(2) / log(10));
    case OpenCLstd_Native_tan:
-      return nir_ftan(nb, srcs[0]);
+      return nir_ftan_lowered(nb, srcs[0]);
    case OpenCLstd_Ldexp:
       if (!nb->shader->options->has_ldexp)
          break;

@@ -442,6 +442,18 @@ unop("fquantize2f16", tfloat32, "(fabsf(src0) < ldexpf(1.0, -14)) ? copysignf(0.
 unop("fsin", tfloat, "bit_size == 64 ? sin(src0) : sinf(src0)")
 unop("fcos", tfloat, "bit_size == 64 ? cos(src0) : cosf(src0)")
 
+# Native inverse-trig / tangent opcodes.  These are normally lowered to
+# arithmetic by vtn (see the nir_acos()/nir_asin()/nir_atan()/
+# nir_ftan_lowered() builder helpers).  A backend whose target ISA exposes the corresponding
+# hardware transcendentals (e.g. Metal's <metal_math>) can ask the SPIR-V
+# front-end to keep them as opcodes via
+# spirv_to_nir_options::native_trig and map them directly, which avoids
+# the polynomial approximation and lets the result benefit from the native ones.
+unop("ftan", tfloat, "bit_size == 64 ? tan(src0) : tanf(src0)")
+unop("fasin", tfloat, "bit_size == 64 ? asin(src0) : asinf(src0)")
+unop("facos", tfloat, "bit_size == 64 ? acos(src0) : acosf(src0)")
+unop("fatan", tfloat, "bit_size == 64 ? atan(src0) : atanf(src0)")
+
 # dfrexp
 unop_convert("frexp_exp", tint32, tfloat, "frexp(src0, &dst);", valid_fp_math_ctrl = preserve_inf + preserve_nan + exact)
 unop_convert("frexp_sig", tfloat, tfloat, "int n; dst = frexp(src0, &n);")
@@ -1041,6 +1053,10 @@ binop("imax", tint, _2src_commutative + associative, "MAX2(src0, src1)")
 binop("umax", tuint, _2src_commutative + associative, "MAX2(src0, src1)")
 
 binop("fpow", tfloat, "", "bit_size == 64 ? pow(src0, src1) : powf(src0, src1)")
+
+# Native two-argument arctangent.  See the ftan/fasin/facos/fatan comment in
+# the unop section and spirv_to_nir_options::native_trig.
+binop("fatan2", tfloat, "", "bit_size == 64 ? atan2(src0, src1) : atan2f(src0, src1)")
 
 binop_horiz("pack_half_2x16_split", 1, tuint32, 1, tfloat32, 1, tfloat32,
             "pack_half_1x16(src0.x) | ((uint32_t)pack_half_1x16(src1.x) << 16)")

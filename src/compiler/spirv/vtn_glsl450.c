@@ -263,7 +263,9 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
       dest->def = nir_degrees(nb, src[0]);
       break;
    case GLSLstd450Tan:
-      dest->def = nir_ftan(nb, src[0]);
+      dest->def = (b->options->native_trig & nir_spirv_native_trig_tan)
+                     ? nir_ftan(nb, src[0])
+                     : nir_ftan_lowered(nb, src[0]);
       break;
 
    case GLSLstd450Modf: {
@@ -518,19 +520,27 @@ handle_glsl450_alu(struct vtn_builder *b, enum GLSLstd450 entrypoint,
    }
 
    case GLSLstd450Asin:
-      dest->def = nir_asin(nb, src[0]);
+      dest->def = (b->options->native_trig & nir_spirv_native_trig_asin)
+                     ? nir_fasin(nb, src[0])
+                     : nir_asin(nb, src[0]);
       break;
 
    case GLSLstd450Acos:
-      dest->def = nir_acos(nb, src[0]);
+      dest->def = (b->options->native_trig & nir_spirv_native_trig_acos)
+                     ? nir_facos(nb, src[0])
+                     : nir_acos(nb, src[0]);
       break;
 
    case GLSLstd450Atan:
-      dest->def = nir_atan(nb, src[0]);
+      dest->def = (b->options->native_trig & nir_spirv_native_trig_atan)
+                     ? nir_fatan(nb, src[0])
+                     : nir_atan(nb, src[0]);
       break;
 
    case GLSLstd450Atan2:
-      dest->def = nir_atan2(nb, src[0], src[1]);
+      dest->def = (b->options->native_trig & nir_spirv_native_trig_atan2)
+                     ? nir_fatan2(nb, src[0], src[1])
+                     : nir_atan2(nb, src[0], src[1]);
       break;
 
    case GLSLstd450Ldexp: {
