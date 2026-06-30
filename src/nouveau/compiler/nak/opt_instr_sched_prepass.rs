@@ -27,7 +27,6 @@ const TARGET_FREE: i32 = 4;
 /// many GPRs you can use without costing occupancy, assuming you always need at
 /// least `x` GPRs.
 fn next_occupancy_cliff(sm: &ShaderModelInfo, x: u32) -> u32 {
-    let total_regs: u32 = 65536;
     let threads = max_warps_per_sm(sm, x) * 32;
 
     // This function doesn't actually model the maximum number of registers
@@ -35,7 +34,7 @@ fn next_occupancy_cliff(sm: &ShaderModelInfo, x: u32) -> u32 {
     // however, want to avoid a divide by zero.
     let threads = max(threads, 1);
 
-    prev_multiple_of(total_regs / threads, 8)
+    prev_multiple_of(GPRS_PER_SM / threads, GPR_ALLOCATION_GRANULARITY)
 }
 
 #[cfg(test)]

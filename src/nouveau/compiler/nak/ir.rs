@@ -32,6 +32,20 @@ use std::fmt::Write;
 use std::ops::{BitAnd, BitOr, Deref, DerefMut, Index, IndexMut, Not, Range};
 use std::slice;
 
+/// Maximum amount of GPRs in a SM.
+/// TODO: SM2x has 32768, SM37 has 131072
+pub const GPRS_PER_SM: u32 = 65536;
+
+/// Maximum amount of GPRs in a block.
+/// TODO: SM2x, SM52 and SM53 have 32768
+pub const GPRS_PER_BLOCK: u32 = 65536;
+
+pub const GPR_ALLOCATION_GRANULARITY: u32 = 8;
+
+/// Multiple of which we can allocate warps for.
+/// TODO: for some archs can be dropped to 2.
+pub const WARP_ALLOCATION_GRANULARITY: u16 = 4;
+
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub struct Label {
     idx: u32,
@@ -9890,22 +9904,22 @@ pub fn gpr_limit_from_local_size(local_size: &[u16; 3]) -> u32 {
     let local_size = local_size[0] * local_size[1] * local_size[2];
     // Warps are allocated in multiples of 4
     // Multiply that by 32 threads/warp
-    let local_size = local_size.next_multiple_of(4 * 32) as u32;
-    let total_regs: u32 = 65536;
+    let local_size =
+        local_size.next_multiple_of(WARP_ALLOCATION_GRANULARITY * 32) as u32;
 
-    let out = total_regs / local_size;
-    // GPRs are allocated in multiples of 8
-    let out = prev_multiple_of(out, 8);
+    let out = GPRS_PER_BLOCK / local_size;
+    let out = prev_multiple_of(out, GPR_ALLOCATION_GRANULARITY);
     min(out, 255)
 }
 
 pub fn max_warps_per_sm(sm: &ShaderModelInfo, gprs: u32) -> u32 {
     // TODO: Take local_size and shared mem limit into account for compute
-    let total_regs: u32 = 65536;
-    // GPRs are allocated in multiples of 8
     let gprs = max(gprs, 1);
-    let gprs = gprs.next_multiple_of(8);
-    let max_warps = prev_multiple_of((total_regs / 32) / gprs, 4);
+    let gprs = gprs.next_multiple_of(GPR_ALLOCATION_GRANULARITY);
+    let max_warps = prev_multiple_of(
+        (GPRS_PER_SM / 32) / gprs,
+        WARP_ALLOCATION_GRANULARITY.into(),
+    );
     min(max_warps, sm.warps_per_sm.into())
 }
 
