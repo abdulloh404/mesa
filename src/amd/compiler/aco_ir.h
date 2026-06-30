@@ -14,6 +14,7 @@
 #include "util/aco_util.h"
 #include "util/bitset.h"
 #include "util/compiler.h"
+#include "util/lut.h"
 #include "util/shader_stats.h"
 
 #include "ac_binary.h"
@@ -1976,6 +1977,14 @@ VALU_instruction::swapOperands(unsigned idx0, unsigned idx1)
    this->opsel[idx0].swap(this->opsel[idx1]);
    this->opsel_lo[idx0].swap(this->opsel_lo[idx1]);
    this->opsel_hi[idx0].swap(this->opsel_hi[idx1]);
+
+   /* The v_bitop3 truth table is indexed by (src0 << 2) | (src1 << 1) | src2,
+    * so util_lut3 source a/b/c is our src2/src1/src0.
+    */
+   if ((opcode == aco_opcode::v_bitop3_b32 || opcode == aco_opcode::v_bitop3_b16) && idx0 != idx1) {
+      this->bitop3 =
+         util_lut3_swap_sources(this->bitop3, 2 - MAX2(idx0, idx1), 2 - MIN2(idx0, idx1));
+   }
 }
 
 struct instr_deleter_functor {

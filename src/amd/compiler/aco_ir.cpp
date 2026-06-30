@@ -1339,7 +1339,9 @@ get_swapped_opcode(aco_opcode opcode, unsigned idx0, unsigned idx1)
    case aco_opcode::v_max_i16_e64:
    case aco_opcode::v_min_i16_e64:
    case aco_opcode::v_max_u16_e64:
-   case aco_opcode::v_min_u16_e64: return opcode;
+   case aco_opcode::v_min_u16_e64:
+   case aco_opcode::v_bitop3_b32:
+   case aco_opcode::v_bitop3_b16: return opcode;
    case aco_opcode::v_sub_f16: return aco_opcode::v_subrev_f16;
    case aco_opcode::v_sub_f32: return aco_opcode::v_subrev_f32;
    case aco_opcode::v_sub_co_u32: return aco_opcode::v_subrev_co_u32;
