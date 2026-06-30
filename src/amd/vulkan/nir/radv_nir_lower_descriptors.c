@@ -76,7 +76,7 @@ get_dynamic_descriptors_offset(nir_builder *b, lower_descriptors_state *state, u
    if (state->layout->independent_sets) {
       nir_def *addr = get_scalar_arg(b, 1, state->args->ac.dynamic_descriptors_offset_addr);
       addr = convert_pointer_to_64_bit(b, state, addr);
-      dynamic_offset_start = ac_nir_load_smem(b, 1, addr, nir_imm_int(b, desc_set * 4), 4, 0);
+      dynamic_offset_start = ac_nir_load_readonly(b, 1, addr, nir_imm_int(b, desc_set * 4), 4, 0);
    } else {
       dynamic_offset_start = nir_imm_int(b, state->layout->set[desc_set].dynamic_offset_start);
    }
@@ -94,7 +94,7 @@ load_desc_ptr(nir_builder *b, lower_descriptors_state *state, unsigned set)
        mesa_shader_stage_is_rt(b->shader->info.stage)) {
       nir_def *addr = get_indirect_descriptors_addr(b, state);
       addr = convert_pointer_to_64_bit(b, state, addr);
-      return ac_nir_load_smem(b, 1, addr, nir_imm_int(b, set * 4), 4, 0);
+      return ac_nir_load_readonly(b, 1, addr, nir_imm_int(b, set * 4), 4, 0);
    }
 
    assert(state->args->descriptors[set].used);
@@ -216,7 +216,7 @@ load_buffer_descriptor(nir_builder *b, lower_descriptors_state *state, nir_def *
       return nir_iadd(b, nir_channel(b, rsrc, 0), nir_channel(b, rsrc, 1));
 
    nir_def *desc_set = convert_pointer_to_64_bit(b, state, nir_channel(b, rsrc, 0));
-   return ac_nir_load_smem(b, 4, desc_set, nir_channel(b, rsrc, 1), 4, access);
+   return ac_nir_load_readonly(b, 4, desc_set, nir_channel(b, rsrc, 1), 4, access);
 }
 
 static void
@@ -232,7 +232,7 @@ visit_ssbo_descriptor_amd(nir_builder *b, lower_descriptors_state *state, nir_in
    } else {
       /* load the entire descriptor so it can be CSE'd */
       nir_def *ptr = convert_pointer_to_64_bit(b, state, nir_channel(b, rsrc, 0));
-      desc = ac_nir_load_smem(b, 4, ptr, nir_channel(b, rsrc, 1), 4, nir_intrinsic_access(intrin));
+      desc = ac_nir_load_readonly(b, 4, ptr, nir_channel(b, rsrc, 1), 4, nir_intrinsic_access(intrin));
    }
 
    nir_def_replace(&intrin->def, desc);
@@ -318,7 +318,7 @@ get_sampler_desc(nir_builder *b, lower_descriptors_state *state, nir_deref_instr
       return nir_iadd(b, desc_ptr, index_offset);
 
    nir_def *addr = convert_pointer_to_64_bit(b, state, desc_ptr);
-   nir_def *desc = ac_nir_load_smem(b, size, addr, index_offset, size * 4u, non_uniform ? ACCESS_NON_UNIFORM : 0);
+   nir_def *desc = ac_nir_load_readonly(b, size, addr, index_offset, size * 4u, non_uniform ? ACCESS_NON_UNIFORM : 0);
 
    if (desc_type == AC_DESC_IMAGE && state->has_image_load_dcc_bug && !tex && !write) {
       nir_def *comp[8];
@@ -498,7 +498,7 @@ load_push_constant(nir_builder *b, lower_descriptors_state *state, nir_intrinsic
       if (size < (count - start) && can_increase_load_size(intrin, start * 4, size, size * 2))
          size *= 2;
 
-      data[num_loads++] = ac_nir_load_smem(b, size, addr, nir_iadd_imm_nuw(b, offset, start * 4), 4, 0);
+      data[num_loads++] = ac_nir_load_readonly(b, size, addr, nir_iadd_imm_nuw(b, offset, start * 4), 4, 0);
       start += size;
    }
    return nir_extract_bits(b, data, num_loads, 0, intrin->def.num_components, bit_size);

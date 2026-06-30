@@ -77,7 +77,7 @@ static nir_def *load_ubo_desc(nir_builder *b, nir_def *index, struct lower_resou
    index = nir_iadd_imm(b, index, SI_NUM_SHADER_BUFFERS);
 
    nir_def *offset = nir_ishl_imm(b, index, 4);
-   return ac_nir_load_smem(b, 4, addr, offset, 16, access | ACCESS_CAN_SPECULATE);
+   return ac_nir_load_readonly(b, 4, addr, offset, 16, access | ACCESS_CAN_SPECULATE);
 }
 
 static nir_def *load_ssbo_desc(nir_builder *b, nir_src *index, struct lower_resource_state *s,
@@ -96,7 +96,7 @@ static nir_def *load_ssbo_desc(nir_builder *b, nir_src *index, struct lower_reso
    slot = nir_isub_imm(b, SI_NUM_SHADER_BUFFERS - 1, slot);
 
    nir_def *offset = nir_ishl_imm(b, slot, 4);
-   return ac_nir_load_smem(b, 4, addr, offset, 16, access | ACCESS_CAN_SPECULATE);
+   return ac_nir_load_readonly(b, 4, addr, offset, 16, access | ACCESS_CAN_SPECULATE);
 }
 
 static nir_def *fixup_image_desc(nir_builder *b, nir_def *rsrc, bool uses_store,
@@ -154,7 +154,7 @@ static nir_def *load_image_desc(nir_builder *b, nir_def *list, nir_def *index,
       num_channels = 8;
    }
 
-   nir_def *rsrc = ac_nir_load_smem(b, num_channels, list, offset, 16,
+   nir_def *rsrc = ac_nir_load_readonly(b, num_channels, list, offset, 16,
                                     access | (bindless ? 0 : ACCESS_CAN_SPECULATE));
 
    if (desc_type == AC_DESC_IMAGE)
@@ -435,7 +435,7 @@ static nir_def *load_sampler_desc(nir_builder *b, nir_def *list, nir_def *index,
       break;
    }
 
-   return ac_nir_load_smem(b, num_channels, list, offset, 16,
+   return ac_nir_load_readonly(b, num_channels, list, offset, 16,
                            access | (bindless ? 0 : ACCESS_CAN_SPECULATE));
 }
 

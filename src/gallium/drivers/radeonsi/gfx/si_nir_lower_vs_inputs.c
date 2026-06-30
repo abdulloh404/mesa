@@ -434,7 +434,7 @@ load_vs_input_from_vertex_buffer(nir_builder *b, unsigned input_index,
       unsigned index = input_index - sel->info.num_vbos_in_user_sgprs;
       nir_def *addr = si_nir_load_addr32_arg(s->shader->selector->screen, s->args,
                                              b, s->args->ac.vertex_buffers);
-      vb_desc = ac_nir_load_smem(b, 4, addr, nir_imm_int(b, index * 16), 16,
+      vb_desc = ac_nir_load_readonly(b, 4, addr, nir_imm_int(b, index * 16), 16,
                                  ACCESS_CAN_SPECULATE);
    }
 
