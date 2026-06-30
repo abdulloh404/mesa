@@ -149,6 +149,15 @@ get_gfx12_cpol(const T& instr)
    return scope | (th << 2);
 }
 
+template <typename T>
+bool
+get_gfx13_nv(asm_context& ctx, const T& instr)
+{
+   if (ctx.gfx_level < GFX13)
+      return false;
+   return instr.sync.semantics & semantic_private;
+}
+
 void
 emit_sop2_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instruction* instr)
 {
@@ -289,6 +298,7 @@ emit_smem_instruction(asm_context& ctx, std::vector<uint32_t>& out, const Instru
    } else {
       encoding |= opcode << 13;
       encoding |= get_gfx12_cpol(smem) << 21;
+      encoding |= get_gfx13_nv(ctx, smem) ? 1 << 20 : 0;
    }
 
    if (ctx.gfx_level <= GFX9) {
@@ -620,6 +630,7 @@ emit_mubuf_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out, const
       encoding |= reg(ctx, instr->operands[2]);
    }
    encoding |= (mubuf.tfe ? 1 : 0) << 22;
+   encoding |= get_gfx13_nv(ctx, mubuf) ? 1 << 7 : 0;
    out.push_back(encoding);
 
    encoding = 0;
@@ -718,6 +729,7 @@ emit_mtbuf_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out, const
       encoding |= reg(ctx, instr->operands[2]);
    }
    encoding |= (mtbuf.tfe ? 1 : 0) << 22;
+   encoding |= get_gfx13_nv(ctx, mtbuf) ? 1 << 7 : 0;
    out.push_back(encoding);
 
    encoding = 0;
@@ -847,6 +859,7 @@ emit_mimg_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out, const 
    encoding |= mimg.r128 << 4;
    encoding |= mimg.d16 << 5;
    encoding |= mimg.a16 << 6;
+   encoding |= get_gfx13_nv(ctx, mimg) ? 1 << 7 : 0;
    encoding |= (mimg.dmask & 0xf) << 22;
    out.push_back(encoding);
 
@@ -971,6 +984,7 @@ emit_flatlike_instruction_gfx12(asm_context& ctx, std::vector<uint32_t>& out,
       encoding |= 1 << 24;
    else if (instr->isGlobal())
       encoding |= 2 << 24;
+   encoding |= get_gfx13_nv(ctx, flat) ? 1 << 7 : 0;
    out.push_back(encoding);
 
    encoding = 0;
