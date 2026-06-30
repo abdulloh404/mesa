@@ -9923,6 +9923,17 @@ pub fn max_warps_per_sm(sm: &ShaderModelInfo, gprs: u32) -> u32 {
     min(max_warps, sm.warps_per_sm.into())
 }
 
+/// Calculates how many registers can be used without decreasing occupancy
+pub fn max_gprs_for_usage(threads: u32) -> u32 {
+    let threads = threads.next_multiple_of(32);
+    let warps_per_sm =
+        (threads / 32).next_multiple_of(WARP_ALLOCATION_GRANULARITY.into());
+    prev_multiple_of(
+        GPRS_PER_SM / (warps_per_sm * 32),
+        GPR_ALLOCATION_GRANULARITY,
+    )
+}
+
 pub struct Shader<'a> {
     pub sm: &'a ShaderModelInfo,
     pub info: ShaderInfo,
