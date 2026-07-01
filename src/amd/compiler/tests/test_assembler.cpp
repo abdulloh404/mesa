@@ -1462,6 +1462,19 @@ BEGIN_TEST(assembler.pseudo_scalar_trans)
    finish_assembler_test();
 END_TEST
 
+BEGIN_TEST(assembler.literal64)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      //~gfx13>> s_mov_b64 s[0:1], 0x123456789abcdef0                        ; be8004fe 9abcdef0 12345678
+      bld.sop1(aco_opcode::s_mov_b64, Definition(PhysReg(0), s2),
+               Operand::literal64(0x123456789abcdef0ull));
+
+      finish_assembler_test();
+   }
+END_TEST
+
 BEGIN_TEST(assembler.vintrp_high_16bits)
    for (unsigned i = GFX8; i <= GFX10; i++) {
       if (!setup_cs(NULL, (amd_gfx_level)i))
