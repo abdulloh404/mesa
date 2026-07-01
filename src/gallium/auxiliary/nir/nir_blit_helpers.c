@@ -1,0 +1,153 @@
+/*
+ * Copyright 2026 Collabora Ltd.
+ * Copyright 2026 Arm Ltd.
+ *
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "nir_blit_helpers.h"
+
+#include "pipe/p_context.h"
+#include "pipe/p_screen.h"
+
+#include "nir/nir_builder.h"
+#include "nir/pipe_nir.h"
+
+#include "util/u_resource.h"
+
+void *
+nir_make_color_blit_frag_shader(struct pipe_context *pipe,
+                                enum pipe_texture_target target,
+                                nir_alu_type stype,
+                                nir_alu_type dtype,
+                                bool use_txf,
+                                enum glsl_interp_mode interpolation)
+{
+   assert((stype == nir_type_float32) == (dtype == nir_type_float32));
+
+   static const enum glsl_sampler_dim dim[] = {
+      [PIPE_BUFFER]             = GLSL_SAMPLER_DIM_BUF,
+      [PIPE_TEXTURE_1D]         = GLSL_SAMPLER_DIM_1D,
+      [PIPE_TEXTURE_2D]         = GLSL_SAMPLER_DIM_2D,
+      [PIPE_TEXTURE_3D]         = GLSL_SAMPLER_DIM_3D,
+      [PIPE_TEXTURE_CUBE]       = GLSL_SAMPLER_DIM_CUBE,
+      [PIPE_TEXTURE_RECT]       = GLSL_SAMPLER_DIM_RECT,
+      [PIPE_TEXTURE_1D_ARRAY]   = GLSL_SAMPLER_DIM_1D,
+      [PIPE_TEXTURE_2D_ARRAY]   = GLSL_SAMPLER_DIM_2D,
+      [PIPE_TEXTURE_CUBE_ARRAY] = GLSL_SAMPLER_DIM_CUBE,
+   };
+
+   const nir_shader_compiler_options *options =
+      pipe->screen->nir_options[MESA_SHADER_FRAGMENT];
+
+   nir_builder b =
+      nir_builder_init_simple_shader(MESA_SHADER_FRAGMENT, options,
+                                     "blit_frag");
+
+   b.shader->info.separate_shader = true;
+   b.shader->info.fs.untyped_color_outputs = true;
+
+   // TODO: handle PIPE_BUFFER ??
+   assert(target != PIPE_BUFFER);
+
+   unsigned dim_components =
+      glsl_get_sampler_dim_coordinate_components(dim[target]);
+   unsigned coord_components =
+      dim_components + util_texture_is_array(target);
+
+   nir_variable *in_var =
+      nir_create_variable_with_location(b.shader, nir_var_shader_in,
+                                        VARYING_SLOT_VAR0, glsl_vec4_type());
+   in_var->data.interpolation = interpolation;
+
+   b.shader->info.inputs_read = VARYING_BIT_VAR(0);
+
+   nir_deref_instr *in_deref = nir_build_deref_var(&b, in_var);
+   nir_def *coord = nir_load_deref(&b, in_deref);
+
+   const struct glsl_type *sampler_type =
+      glsl_sampler_type(dim[target], false,
+                        util_texture_is_array(target),
+                        nir_get_glsl_base_type_for_nir_type(stype));
+
+   nir_variable *tex_var = nir_variable_create(b.shader, nir_var_uniform,
+                                               sampler_type, "sampler");
+   tex_var->data.binding = 0;
+   tex_var->data.explicit_binding = true;
+
+   BITSET_SET(b.shader->info.textures_used, 0);
+   BITSET_SET(b.shader->info.samplers_used, 0);
+   b.shader->info.num_textures = 1;
+
+   nir_deref_instr *tex_deref = nir_build_deref_var(&b, tex_var);
+
+   nir_def *result;
+   if (use_txf) {
+      BITSET_SET(b.shader->info.textures_used_by_txf, 0);
+
+      /* truncate all but the array-component */
+      nir_def *new_coord = nir_ftrunc(&b, coord);
+      if (dim_components != coord_components) {
+         assert(coord_components == dim_components + 1);
+         new_coord =
+            nir_vector_insert_imm(&b, new_coord,
+                                  nir_channel(&b, coord, dim_components),
+                                  dim_components);
+      }
+      coord = nir_f2i32(&b, new_coord);
+      nir_def *lod = nir_channel(&b, coord, 3);
+      coord = nir_channels(&b, coord, BITFIELD_MASK(coord_components));
+      result = nir_txf(&b, coord, .texture_deref = tex_deref,
+                                  .lod = lod,
+                                  .dim = dim[target],
+                                  .is_array = util_texture_is_array(target),
+                                  .dest_type = stype);
+   } else {
+      coord = nir_channels(&b, coord, BITFIELD_MASK(coord_components));
+      result = nir_tex(&b, coord, .texture_deref = tex_deref,
+                                  .sampler_deref = tex_deref,
+                                  .dim = dim[target],
+                                  .is_array = util_texture_is_array(target),
+                                  .dest_type = stype);
+   }
+
+   if (stype != dtype) {
+      if (stype == nir_type_int32) {
+         assert(dtype == nir_type_uint32);
+         result = nir_imax_imm(&b, result, 0);
+      } else {
+         assert(stype == nir_type_uint32);
+         assert(dtype == nir_type_int32);
+
+         result = nir_umin_imm(&b, result, (1u << 31) - 1);
+      }
+   }
+
+   nir_variable *out_var =
+      nir_create_variable_with_location(b.shader, nir_var_shader_out,
+                                        FRAG_RESULT_DATA0, glsl_vec4_type());
+   b.shader->info.outputs_written = BITFIELD64_BIT(FRAG_RESULT_DATA0);
+
+   nir_deref_instr *out_deref = nir_build_deref_var(&b, out_var);
+   nir_store_deref(&b, out_deref, result,
+                   nir_component_mask(result->num_components));
+
+   nir_validate_shader(b.shader, "after generating blit-shader");
+
+   if (options->lower_uniforms_to_ubo)
+      NIR_PASS(_, b.shader, nir_lower_uniforms_to_ubo, false,
+               !pipe->screen->shader_caps[MESA_SHADER_FRAGMENT].integers);
+
+   if (target == PIPE_TEXTURE_RECT && !pipe->screen->caps.texrect) {
+      const struct nir_lower_tex_options opts = { .lower_rect = true, };
+      NIR_PASS(_, b.shader, nir_lower_tex, &opts);
+   }
+
+   if (!pipe->screen->caps.nir_samplers_as_deref)
+      NIR_PASS(_, b.shader, nir_lower_samplers);
+
+   if (pipe->screen->finalize_nir)
+      pipe->screen->finalize_nir(pipe->screen, b.shader, true);
+
+   return pipe_shader_from_nir(pipe, b.shader);
+}
