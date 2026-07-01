@@ -489,8 +489,14 @@ validate_ir(Program* program)
                         (!instr->isVOP3P() || program->gfx_level >= GFX10),
                      "Literal applied on wrong instruction format", instr.get());
 
+               check(!op.isLiteral64() || program->gfx_level >= GFX13,
+                     "64-bit literal requires GFX13+", instr.get());
+
+               check(!op.isLiteral64() || (!instr->isVOP3() && !instr->isVOP3P()),
+                     "64-bit literal not allowed on VOP3/VOP3P", instr.get());
+
                check(literal.isUndefined() || (literal.size() == op.size() &&
-                                               literal.constantValue() == op.constantValue()),
+                                               literal.constantValue64() == op.constantValue64()),
                      "Only 1 Literal allowed", instr.get());
                literal = op;
                check(instr->isSALU() || instr->isVOP3() || instr->isVOP3P() || i == 0 || i == 2,
