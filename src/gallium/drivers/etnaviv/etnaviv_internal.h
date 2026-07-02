@@ -228,6 +228,7 @@ struct compiled_vertex_elements_state {
 /* Compiled context->set_vertex_buffer result */
 struct compiled_set_vertex_buffer {
    struct etna_reloc FE_VERTEX_STREAM_BASE_ADDR;
+   struct etna_reloc FE_VERTEX_STREAM_ROBUSTNESS;
 };
 
 /* Compiled linked VS+PS shader state */

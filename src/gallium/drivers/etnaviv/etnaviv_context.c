@@ -422,6 +422,11 @@ etna_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
       ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.flags = ETNA_RELOC_READ;
       ctx->index_buffer.FE_INDEX_STREAM_CONTROL = translate_index_size(info->index_size);
 
+      /* bound the fetch to the last valid byte of the buffer */
+      ctx->index_buffer.FE_INDEX_STREAM_ROBUSTNESS.bo = etna_buffer_resource(indexbuf)->bo;
+      ctx->index_buffer.FE_INDEX_STREAM_ROBUSTNESS.offset = indexbuf->width0 - 1;
+      ctx->index_buffer.FE_INDEX_STREAM_ROBUSTNESS.flags = ETNA_RELOC_READ;
+
       if (!ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.bo) {
          BUG("Unsupported or no index buffer");
          return;
@@ -430,6 +435,7 @@ etna_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
       ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.bo = 0;
       ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.offset = 0;
       ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.flags = 0;
+      ctx->index_buffer.FE_INDEX_STREAM_ROBUSTNESS.bo = 0;
       ctx->index_buffer.FE_INDEX_STREAM_CONTROL = 0;
    }
    ctx->dirty |= ETNA_DIRTY_INDEX_BUFFER;
@@ -804,6 +810,8 @@ etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
                                               &ctx->context_reset_count);
       assert(!ret);
    }
+
+   ctx->is_robust = flags & PIPE_CONTEXT_ROBUST_BUFFER_ACCESS;
 
    pctx->destroy = etna_context_destroy;
    pctx->draw_vbo = etna_draw_vbo;

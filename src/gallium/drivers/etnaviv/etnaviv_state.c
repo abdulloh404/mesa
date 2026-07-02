@@ -630,8 +630,14 @@ etna_set_vertex_buffers(struct pipe_context *pctx, unsigned num_buffers,
          cs->FE_VERTEX_STREAM_BASE_ADDR.bo = etna_buffer_resource(vbi->buffer.resource)->bo;
          cs->FE_VERTEX_STREAM_BASE_ADDR.offset = vbi->buffer_offset;
          cs->FE_VERTEX_STREAM_BASE_ADDR.flags = ETNA_RELOC_READ;
+
+         /* bound the fetch to the last valid byte of the buffer */
+         cs->FE_VERTEX_STREAM_ROBUSTNESS.bo = cs->FE_VERTEX_STREAM_BASE_ADDR.bo;
+         cs->FE_VERTEX_STREAM_ROBUSTNESS.offset = vbi->buffer.resource->width0 - 1;
+         cs->FE_VERTEX_STREAM_ROBUSTNESS.flags = ETNA_RELOC_READ;
       } else {
          cs->FE_VERTEX_STREAM_BASE_ADDR.bo = NULL;
+         cs->FE_VERTEX_STREAM_ROBUSTNESS.bo = NULL;
       }
    }
 

@@ -49,6 +49,7 @@ struct etna_sampler_ts;
 
 struct etna_index_buffer {
    struct etna_reloc FE_INDEX_STREAM_BASE_ADDR;
+   struct etna_reloc FE_INDEX_STREAM_ROBUSTNESS;
    uint32_t FE_INDEX_STREAM_CONTROL;
    uint32_t FE_PRIMITIVE_RESTART_INDEX;
 };
@@ -279,6 +280,7 @@ struct etna_context {
     */
    uint32_t context_reset_count;
    uint32_t global_reset_count;
+   bool is_robust;
 };
 
 static inline struct etna_context *
