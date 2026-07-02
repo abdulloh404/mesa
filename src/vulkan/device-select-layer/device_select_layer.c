@@ -362,6 +362,7 @@ device_select_EnumeratePhysicalDeviceGroups(VkInstance instance,
    struct instance_info *info = device_select_layer_get_instance(instance);
    uint32_t physical_device_group_count = 0;
    uint32_t selected_physical_device_group_count = 0;
+   VkPhysicalDevice *selected_physical_devices = NULL;
    if (info->bypass_device_select)
       return info->EnumeratePhysicalDeviceGroups(instance, pPhysicalDeviceGroupCount,
                                                  pPhysicalDeviceGroups);
@@ -392,6 +393,62 @@ device_select_EnumeratePhysicalDeviceGroups(VkInstance instance,
                                                 physical_device_groups);
    if (result != VK_SUCCESS)
       goto out;
+
+   /* filter groups to only contain physical devices visible to the
+    * application - otherwise things get super confusing
+    */
+   uint32_t selected_physical_device_count = 0;
+   result = device_select_EnumeratePhysicalDevices(instance, &selected_physical_device_count, NULL);
+   if (result != VK_SUCCESS)
+      return result;
+
+   selected_physical_devices =
+      (VkPhysicalDevice *)calloc(sizeof(VkPhysicalDevice), selected_physical_device_count);
+
+   if (!selected_physical_devices) {
+      result = VK_ERROR_OUT_OF_HOST_MEMORY;
+      goto out;
+   }
+
+   result = device_select_EnumeratePhysicalDevices(instance, &selected_physical_device_count,
+                                                   selected_physical_devices);
+   if (result != VK_SUCCESS) {
+      goto out;
+   }
+
+   for (unsigned i = 0; i < physical_device_group_count; i++) {
+      bool group_has_unknown_device = false;
+      uint32_t group_device_count = physical_device_groups[i].physicalDeviceCount;
+      for (int j = group_device_count - 1; j >= 0; j--) {
+         bool has_device = false;
+         for (unsigned k = 0; k < selected_physical_device_count; k++) {
+            if (selected_physical_devices[k] != physical_device_groups[i].physicalDevices[j])
+               continue;
+            has_device = true;
+            break;
+         }
+
+         if (has_device)
+            continue;
+         /* if we can chop off unknown devices off the end, just do that */
+         if (j == group_device_count - 1) {
+            group_device_count--;
+            continue;
+         }
+         /* if we reach this, we'd need to reorder the list of devices in the
+          * group to remove unknown devices - we can't do that, so delete the
+          * group
+          */
+         group_has_unknown_device = true;
+         break;
+      }
+      if (group_device_count == 0 || group_has_unknown_device) {
+         for (unsigned j = i; j < physical_device_group_count - 1; j++)
+            physical_device_groups[j] = physical_device_groups[j + 1];
+         physical_device_group_count--;
+         i--;
+      }
+   }
 
    /* just sort groups with CPU devices to the end? - assume nobody will mix these */
    int num_gpu_groups = 0;
@@ -428,6 +485,7 @@ device_select_EnumeratePhysicalDeviceGroups(VkInstance instance,
    }
    result = vk_outarray_status(&out);
 out:
+   free(selected_physical_devices);
    free(physical_device_groups);
    free(selected_physical_device_groups);
    return result;
