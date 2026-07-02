@@ -277,6 +277,10 @@ etna_set_framebuffer_state(struct pipe_context *pctx,
       cs->PE_RT_PIPE_COLOR_ADDR[rt][0].offset += rt_offset[i];
       cs->PE_RT_PIPE_COLOR_ADDR[rt][1].offset += rt_offset[i];
 
+      cs->PE_RT_ROBUSTNESS[rt].bo = res->bo;
+      cs->PE_RT_ROBUSTNESS[rt].offset = level->offset + level->size - 1;
+      cs->PE_RT_ROBUSTNESS[rt].flags = ETNA_RELOC_READ;
+
       if (rt == 0) {
          if (fmt >= PE_FORMAT_R16F)
             cs->PE_COLOR_FORMAT = VIVS_PE_COLOR_FORMAT_FORMAT_EXT(fmt) |
@@ -404,6 +408,12 @@ etna_set_framebuffer_state(struct pipe_context *pctx,
 
       for (int i = 0; i < screen->specs.pixel_pipes; i++)
          cs->PE_RT_PIPE_COLOR_ADDR[0][i] = screen->dummy_rt_reloc;
+
+      /* The PE can't fully disable RT0, so bound its writes to the
+       * dummy RT. */
+      cs->PE_RT_ROBUSTNESS[0].bo = screen->dummy_bo;
+      cs->PE_RT_ROBUSTNESS[0].offset = etna_bo_size(screen->dummy_bo) - 1;
+      cs->PE_RT_ROBUSTNESS[0].flags = ETNA_RELOC_READ;
    }
 
    if (fb->zsbuf.texture != NULL) {
@@ -444,6 +454,10 @@ etna_set_framebuffer_state(struct pipe_context *pctx,
          cs->PE_PIPE_DEPTH_ADDR[i].flags = ETNA_RELOC_READ | ETNA_RELOC_WRITE;
       }
 
+      cs->PE_DEPTH_ROBUSTNESS.bo = res->bo;
+      cs->PE_DEPTH_ROBUSTNESS.offset = level->offset + level->size - 1;
+      cs->PE_DEPTH_ROBUSTNESS.flags = ETNA_RELOC_READ;
+
       cs->PE_DEPTH_STRIDE = level->stride;
       cs->PE_HDEPTH_CONTROL = VIVS_PE_HDEPTH_CONTROL_FORMAT_DISABLED;
       cs->PE_DEPTH_NORMALIZE = fui(exp2f(depth_bits) - 1.0f);
@@ -473,6 +487,7 @@ etna_set_framebuffer_state(struct pipe_context *pctx,
       cs->PE_DEPTH_CONFIG = VIVS_PE_DEPTH_CONFIG_DEPTH_MODE_NONE;
       cs->PE_DEPTH_STRIDE = 0;
       cs->TS_DEPTH_STATUS_BASE.bo = NULL;
+      cs->PE_DEPTH_ROBUSTNESS.bo = NULL;
 
       for (int i = 0; i < ETNA_MAX_PIXELPIPES; i++)
          cs->PE_PIPE_DEPTH_ADDR[i].bo = NULL;

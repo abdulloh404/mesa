@@ -557,6 +557,10 @@ etna_emit_state(struct etna_context *ctx)
          /*01464*/ EMIT_STATE_RELOC(PE_PIPE_COLOR_ADDR(1), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[0][1]);
          /*01480*/ EMIT_STATE_RELOC(PE_PIPE_DEPTH_ADDR(0), &ctx->framebuffer.PE_PIPE_DEPTH_ADDR[0]);
          /*01484*/ EMIT_STATE_RELOC(PE_PIPE_DEPTH_ADDR(1), &ctx->framebuffer.PE_PIPE_DEPTH_ADDR[1]);
+         if (ctx->is_robust) {
+            /*149C0*/ EMIT_STATE_RELOC(PE_RT_ROBUSTNESS(0), &ctx->framebuffer.PE_RT_ROBUSTNESS[0]);
+            /*014C4*/ EMIT_STATE_RELOC(PE_DEPTH_ROBUSTNESS, &ctx->framebuffer.PE_DEPTH_ROBUSTNESS);
+         }
       } else {
          /*01430*/ EMIT_STATE_RELOC(PE_COLOR_ADDR, &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[0][0]);
          /*01434*/ EMIT_STATE(PE_COLOR_STRIDE, ctx->framebuffer.PE_COLOR_STRIDE);
@@ -611,6 +615,8 @@ etna_emit_state(struct etna_context *ctx)
             /*01500*/ EMIT_STATE_RELOC(PE_RT_ADDR_4_PIPE(rt, 0), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[i][0]);
             /*01520*/ EMIT_STATE_RELOC(PE_RT_ADDR_4_PIPE(rt, 1), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[i][1]);
             /*01580*/ EMIT_STATE(PE_RT_CONFIG_4(rt), ctx->framebuffer.PE_RT_CONFIG[rt]);
+            if (ctx->is_robust)
+               /*149C0*/ EMIT_STATE_RELOC(PE_RT_ROBUSTNESS(i), &ctx->framebuffer.PE_RT_ROBUSTNESS[i]);
          }
       } else if (screen->specs.num_rts == 8) {
          for (int i = 1; i < ctx->framebuffer.num_rt; i++) {
@@ -618,6 +624,8 @@ etna_emit_state(struct etna_context *ctx)
             /*14800*/ EMIT_STATE_RELOC(PE_RT_ADDR_8_PIPE(rt, 0), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[i][0]);
             /*14800*/ EMIT_STATE_RELOC(PE_RT_ADDR_8_PIPE(rt, 1), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[i][1]);
             /*14900*/ EMIT_STATE(PE_RT_CONFIG_8(rt), ctx->framebuffer.PE_RT_CONFIG[rt]);
+            if (ctx->is_robust)
+               /*149C0*/ EMIT_STATE_RELOC(PE_RT_ROBUSTNESS(i), &ctx->framebuffer.PE_RT_ROBUSTNESS[i]);
          }
       }
    }
