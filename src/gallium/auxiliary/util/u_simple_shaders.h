@@ -69,14 +69,6 @@ extern void *
 util_make_layered_clear_geometry_shader(struct pipe_context *pipe);
 
 extern void *
-util_make_fragment_tex_shader(struct pipe_context *pipe,
-                              enum tgsi_texture_type tex_target,
-                              enum tgsi_return_type stype,
-                              enum tgsi_return_type dtype,
-                              bool use_txf,
-                              bool use_persp);
-
-extern void *
 util_make_fs_blit_zs(struct pipe_context *pipe, unsigned zs_mask,
                      enum tgsi_texture_type tex_target,
                      bool use_txf, bool use_persp);
