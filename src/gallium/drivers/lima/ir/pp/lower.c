@@ -687,11 +687,18 @@ static bool ppir_lower_fold_const_scalar_mul(ppir_block *block, ppir_node *node)
    if (!ppir_node_has_single_succ(&alu_node->node))
       return false;
 
+   if (!ppir_node_has_single_succ(&const_node->node))
+      return false;
+
    // ppir_outmod_clamp_positive should be fine: max(x*n,0) == max(x,0)*n; for n >= 0
    if (alu_node->dest.modifier == ppir_outmod_clamp_fraction || alu_node->dest.modifier == ppir_outmod_round)
       return false;
 
    if (const_node->constant.num != 1)
+      return false;
+
+   ppir_dest *mul_dest = ppir_node_get_dest(node);
+   if (util_bitcount(mul_dest->write_mask) != 1)
       return false;
 
    float scalar = const_node->constant.value[0].f;
@@ -715,9 +722,11 @@ static bool ppir_lower_fold_const_scalar_mul(ppir_block *block, ppir_node *node)
 
    alu_node->node.is_out |= node->is_out;
 
+   int shift = alu_node->dest.shift;
    ppir_dest dest = ppir_node_to_alu(node)->dest;
    if (!(alu_node->node.op == ppir_op_add && dest.type == ppir_target_pipeline)) 
       alu_node->dest = dest;
+   alu_node->dest.shift = shift;
    
    ppir_node_replace_all_succ(&alu_node->node, node);
 
