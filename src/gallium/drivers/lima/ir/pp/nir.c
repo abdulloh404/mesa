@@ -585,6 +585,8 @@ static bool ppir_emit_tex(ppir_block *block, nir_instr *ni)
 
    node->sampler = instr->texture_index;
    node->sampler_dim = instr->sampler_dim;
+   if (instr->sampler_dim == GLSL_SAMPLER_DIM_CUBE)
+      node->constant_lod_bias = -1.0f;
 
    for (int i = 0; i < instr->coord_components; i++)
          node->src[0].swizzle[i] = i;
@@ -625,9 +627,6 @@ static bool ppir_emit_tex(ppir_block *block, nir_instr *ni)
                node->lod_bias_register = true;
                ppir_node_add_src(block->comp, &node->node, &node->src[1], &instr->src[i].src, 1);
                node->num_src++;
-               // for whatever reason, the blob biases cubemaps
-               if (instr->sampler_dim == GLSL_SAMPLER_DIM_CUBE && instr->src[i].src_type == nir_tex_src_bias)
-                  node->constant_lod_bias = -1.0f;
             }
             break;
       default:
