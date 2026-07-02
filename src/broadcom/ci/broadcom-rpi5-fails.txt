@@ -460,3 +460,6 @@ TransferPixelsTest,Fail
 # uprev Piglit in Mesa
 spec@glsl-1.30@execution@glsl-packed-back-color,Fail
 
+# VKCTS 1.4.5.3 -> 1.4.6.1 uprev
+# Extension VK_KHR_shader_quad_control is missing dependency
+dEQP-VK.info.device_extension_dependencies,Fail
