@@ -146,6 +146,9 @@ query_features_from_kernel(struct etna_gpu *gpu)
 	ETNA_FEATURE(chipMinorFeatures7, RS_NEW_BASEADDR);
 	ETNA_FEATURE(chipMinorFeatures7, PE_NO_ALPHA_TEST);
 
+	if (VIV_FEATURE(chipMinorFeatures7, BIT_ROBUSTNESS))
+		etna_core_enable_feature(&gpu->info, ETNA_FEATURE_ROBUSTNESS);
+
 	ETNA_FEATURE(chipMinorFeatures8, SH_NO_ONECONST_LIMIT);
 
 	ETNA_FEATURE(chipMinorFeatures10, DEC400);
