@@ -67,6 +67,7 @@ struct etna_screen {
    struct etna_specs specs;
 
    uint32_t drm_version;
+   bool has_reset_counter;
 
    struct etna_compiler *compiler;
    struct util_queue shader_compiler_queue;

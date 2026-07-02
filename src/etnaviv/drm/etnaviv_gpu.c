@@ -394,6 +394,27 @@ int etna_gpu_get_param(struct etna_gpu *gpu, enum etna_param_id param,
 	return 0;
 }
 
+int etna_gpu_reset_query(struct etna_gpu *gpu, uint32_t *global_counter,
+		uint32_t *context_counter)
+{
+	struct drm_etnaviv_reset_query req = {
+		.pipe = gpu->core,
+	};
+	int ret;
+
+	ret = drmCommandWriteRead(gpu->dev->fd, DRM_ETNAVIV_RESET_QUERY,
+				  &req, sizeof(req));
+	if (ret) {
+		ERROR_MSG("reset-query failed! %d (%s)", ret, strerror(errno));
+		return ret;
+	}
+
+	*global_counter = req.global_reset_counter;
+	*context_counter = req.context_reset_counter;
+
+	return 0;
+}
+
 struct etna_core_info *etna_gpu_get_core_info(struct etna_gpu *gpu)
 {
 	return &gpu->info;

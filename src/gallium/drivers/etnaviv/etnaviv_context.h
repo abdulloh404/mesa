@@ -270,6 +270,15 @@ struct etna_context {
 
    unsigned sampler_companion[MESA_SHADER_STAGES][PIPE_MAX_SAMPLERS / 2];
    uint16_t tex_is_128bit[MESA_SHADER_STAGES];
+
+   /* Track last known reset status globally and per-context to
+    * determine if more resets occurred since then. If global reset
+    * count increases, it means some other context crashed. If
+    * per-context reset count increases, it means we crashed the
+    * gpu.
+    */
+   uint32_t context_reset_count;
+   uint32_t global_reset_count;
 };
 
 static inline struct etna_context *

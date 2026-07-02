@@ -115,6 +115,8 @@ struct etna_gpu *etna_gpu_new(struct etna_device *dev, unsigned int core);
 void etna_gpu_del(struct etna_gpu *gpu);
 int etna_gpu_get_param(struct etna_gpu *gpu, enum etna_param_id param,
 		uint64_t *value);
+int etna_gpu_reset_query(struct etna_gpu *gpu, uint32_t *global_counter,
+		uint32_t *context_counter);
 struct etna_core_info *etna_gpu_get_core_info(struct etna_gpu *gpu);
 
 
