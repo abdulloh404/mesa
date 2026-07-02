@@ -244,6 +244,7 @@ etna_init_screen_caps(struct etna_screen *screen)
    caps->clear_masked = screen->specs.use_blt &&
                         VIV_FEATURE(screen, ETNA_FEATURE_BLT_64BPP_MASKED_CLEAR_FIX);
    caps->device_reset_status_query = screen->has_reset_counter;
+   caps->robust_buffer_access_behavior = VIV_FEATURE(screen, ETNA_FEATURE_ROBUSTNESS);
 
    /* Memory */
    caps->constant_buffer_offset_alignment = 256;

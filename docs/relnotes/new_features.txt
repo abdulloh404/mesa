@@ -68,3 +68,4 @@ VK_EXT_acquire_drm_display on pvr
 VK_KHR_unified_image_layouts on pvr
 VK_KHR_shader_quad_control on v3dv
 VK_KHR_shader_subgroup_rotate on v3dv
+GL_ARB_robust_buffer_access_behavior, GL_KHR_robust_buffer_access_behavior and GL_KHR_robustness on etnaviv/ROBUSTNESS
