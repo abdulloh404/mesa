@@ -149,11 +149,9 @@ lp_setup_is_blit(const struct lp_setup_context *setup,
       const struct lp_jit_texture *texture =
          &setup->fs.current.jit_resources.textures[0];
 
-      /* XXX: dadx vs dady confusion below?
-       */
       const float dsdx = GET_DADX(inputs)[1][0] * texture->width;
-      const float dsdy = GET_DADX(inputs)[1][1] * texture->width;
-      const float dtdx = GET_DADY(inputs)[1][0] * texture->height;
+      const float dsdy = GET_DADY(inputs)[1][0] * texture->width;
+      const float dtdx = GET_DADX(inputs)[1][1] * texture->height;
       const float dtdy = GET_DADY(inputs)[1][1] * texture->height;
 
       /*
@@ -344,6 +342,13 @@ try_rect_cw(struct lp_setup_context *setup,
    rect->inputs.layer = layer;
    rect->inputs.viewport_index = viewport_index;
    rect->inputs.view_index = setup->view_index;
+
+   /* Store reference point for interpolation (vertex 0 position minus pixel center offset) */
+   {
+      float pixel_center = setup->setup.variant->key.pixel_center_half ? 0.5f : 0.0f;
+      rect->inputs.x_ref = v0[0][0] - pixel_center;
+      rect->inputs.y_ref = v0[0][1] - pixel_center;
+   }
 
    return lp_setup_bin_rectangle(setup, rect, variant->opaque);
 }
