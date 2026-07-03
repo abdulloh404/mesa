@@ -585,6 +585,9 @@ def parse_args() -> argparse.Namespace:
             )
         if args.stress is None:
             args.stress = profile.get("stress", 0)
+        if not args.job_tags:
+            args.job_tags = profile.get("job_tags", [])
+
     elif not args.target:
         parser.error("one of --target or --profile is required")
 
