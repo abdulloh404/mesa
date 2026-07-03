@@ -67,6 +67,12 @@ PROFILES: dict[str, dict] = {
     "uprev_vkcts_main": {
         "target": ["radv-.*-vkcts(-asan|-full)?"],
         "stress": 25
+    },
+    "uprev_b2c": {
+        "target": [".*"],
+        "exclude_stage": [],
+        "job_tags": ["farm:.*"],
+        "stress": 5
     }
 }
 
