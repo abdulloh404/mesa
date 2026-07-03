@@ -96,7 +96,7 @@ gamma_file_view_radv::bvh4_traverse(gamma_acceleration_structure_radv *accelerat
 
       if (child_type == radv_bvh_node_box32 || child_type == radv_bvh_node_box16) {
          bvh4_traverse(acceleration_structure, ray, node.children[i], tmax, path_copy, select);
-      } else if (child_type == radv_bvh_node_triangle) {
+      } else if (child_type == radv_bvh_node_triangle || child_type == radv_bvh_node_triangle + 1) {
          const radv_bvh_triangle_node *triangle_node =
             (const radv_bvh_triangle_node *)(acceleration_structure->bvh + child_offset);
 
@@ -107,6 +107,16 @@ gamma_file_view_radv::bvh4_traverse(gamma_acceleration_structure_radv *accelerat
          }
 
          t = gamma_triangle::intersect_ray(triangle, ray);
+
+         if (t >= *tmax && child_type == radv_bvh_node_triangle + 1) {
+            uint32_t vertex_indices[] = {1, 3, 2};
+            for (uint32_t j = 0; j < 3; j++) {
+               triangle.vertices[j] = {triangle_node->coords[vertex_indices[j]][0], triangle_node->coords[vertex_indices[j]][1],
+                                       triangle_node->coords[vertex_indices[j]][2]};
+            }
+
+            t = gamma_triangle::intersect_ray(triangle, ray);
+         }
 
          if (t < *tmax) {
             *tmax = t;
@@ -187,19 +197,30 @@ gamma_file_view_radv::bvh4_get_vertices(gamma_acceleration_structure_radv *accel
       uint32_t child_type = box_node.children[i] & 0x7;
       if (child_type == radv_bvh_node_box32 || child_type == radv_bvh_node_box16) {
          bvh4_get_vertices(acceleration_structure, box_node.children[i], vertices, wireframe_vertices);
-      } else if (child_type == radv_bvh_node_triangle) {
+      } else if (child_type == radv_bvh_node_triangle || child_type == radv_bvh_node_triangle + 1) {
          const radv_bvh_triangle_node *node =
             (const radv_bvh_triangle_node *)(acceleration_structure->bvh + child_offset);
 
          uint32_t geometry_index = node->geometry_id_and_flags & 0xffffff;
 
          uint32_t dst_index =
-            acceleration_structure->primitive_counts_exclusive_sum[node->geometry_id_and_flags & 0xfffffff] +
-            node->triangle_id;
+            acceleration_structure->primitive_counts_exclusive_sum[geometry_index] + node->triangle_ids[0];
          for (uint32_t j = 0; j < 3; j++) {
             vertices[dst_index * 3 + j].position = {node->coords[j][0], node->coords[j][1], node->coords[j][2]};
             vertices[dst_index * 3 + j].geometry_index = geometry_index;
-            vertices[dst_index * 3 + j].primitive_index = node->triangle_id;
+            vertices[dst_index * 3 + j].primitive_index = node->triangle_ids[0];
+         }
+
+         if (child_type == radv_bvh_node_triangle + 1) {
+            dst_index = acceleration_structure->primitive_counts_exclusive_sum[geometry_index] + node->triangle_ids[1];
+            uint32_t vertex_indices[] = {1, 3, 2};
+            for (uint32_t j = 0; j < 3; j++) {
+               vertices[dst_index * 3 + j].position = {node->coords[vertex_indices[j]][0],
+                                                       node->coords[vertex_indices[j]][1],
+                                                       node->coords[vertex_indices[j]][2]};
+               vertices[dst_index * 3 + j].geometry_index = geometry_index;
+               vertices[dst_index * 3 + j].primitive_index = node->triangle_ids[1];
+            }
          }
       } else if (child_type == radv_bvh_node_aabb) {
          const radv_bvh_aabb_node *node = (const radv_bvh_aabb_node *)(acceleration_structure->bvh + child_offset);
@@ -381,7 +402,7 @@ gamma_file_view_radv::bvh4_draw_node_info(const gamma_acceleration_structure_rad
 
          ImGui::EndTable();
       }
-   } else if (type == radv_bvh_node_triangle) {
+   } else if (type == radv_bvh_node_triangle || type == radv_bvh_node_triangle + 1) {
       const radv_bvh_triangle_node *node = (const radv_bvh_triangle_node *)(acceleration_structure->bvh + offset);
 
       char tmp[64];
@@ -390,13 +411,18 @@ gamma_file_view_radv::bvh4_draw_node_info(const gamma_acceleration_structure_rad
       ImGui::SeparatorText(tmp);
 
       if (ImGui::BeginTable("triangle node properties", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit)) {
-         for (uint32_t i = 0; i < 3; i++) {
+         for (uint32_t i = 0; i < (type == radv_bvh_node_triangle + 1 ? 4 : 3); i++) {
             ImGui::TableNextColumnText("v%u", i);
             ImGui::TableNextColumnText("(%f, %f, %f)", node->coords[i][0], node->coords[i][1], node->coords[i][2]);
          }
 
-         ImGui::TableNextColumnText("triangle_id");
-         ImGui::TableNextColumnText("%u", node->triangle_id);
+         ImGui::TableNextColumnText("triangle_ids[0]");
+         ImGui::TableNextColumnText("%u", node->triangle_ids[0]);
+
+         if (type == radv_bvh_node_triangle + 1) {
+            ImGui::TableNextColumnText("triangle_ids[1]");
+            ImGui::TableNextColumnText("%u", node->triangle_ids[1]);
+         }
 
          ImGui::TableNextColumnText("geometry_id");
          ImGui::TableNextColumnText("%u", node->geometry_id_and_flags & 0xfffffff);
@@ -456,13 +482,20 @@ gamma_file_view_radv::bvh4_render_selection(gamma_acceleration_structure_radv *a
             selection_task.wait_for_prev = false;
          }
       }
-   } else if (type == radv_bvh_node_triangle) {
+   } else if (type == radv_bvh_node_triangle || type == radv_bvh_node_triangle + 1) {
       const radv_bvh_triangle_node *node = (const radv_bvh_triangle_node *)(acceleration_structure->bvh + offset);
       uint32_t index = acceleration_structure->primitive_counts_exclusive_sum[node->geometry_id_and_flags & 0xfffffff] +
-                       node->triangle_id;
+                       node->triangle_ids[0];
       selection_task.first_vertex = acceleration_structure->wireframe_first_vertex + index * 3;
       render(selection_task);
       selection_task.wait_for_prev = false;
+      if (type == radv_bvh_node_triangle + 1) {
+         uint32_t index =
+            acceleration_structure->primitive_counts_exclusive_sum[node->geometry_id_and_flags & 0xfffffff] +
+            node->triangle_ids[1];
+         selection_task.first_vertex = acceleration_structure->wireframe_first_vertex + index * 3;
+         render(selection_task);
+      }
    } else if (type == radv_bvh_node_aabb) {
       const radv_bvh_aabb_node *node = (const radv_bvh_aabb_node *)(acceleration_structure->bvh + offset);
       uint32_t index = acceleration_structure->primitive_counts_exclusive_sum[node->geometry_id_and_flags & 0xfffffff] +

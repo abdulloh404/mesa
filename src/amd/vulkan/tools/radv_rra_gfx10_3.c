@@ -58,12 +58,10 @@ struct rra_aabb_node {
 static_assert(sizeof(struct rra_aabb_node) == 64, "rra_aabb_node does not match RRA spec!");
 
 struct rra_triangle_node {
-   float coords[3][3];
-   uint32_t reserved[3];
+   float coords[4][3];
    uint32_t geometry_id : 28;
    uint32_t flags : 4;
-   uint32_t triangle_id;
-   uint32_t reserved2;
+   uint32_t triangle_ids[2];
    uint32_t id;
 };
 
@@ -156,7 +154,7 @@ rra_validate_node_gfx10_3(struct hash_table_u64 *accel_struct_vas, uint8_t *data
 static uint32_t
 get_geometry_id(const void *node, uint32_t node_type)
 {
-   if (node_type == radv_bvh_node_triangle) {
+   if (node_type == radv_bvh_node_triangle + 0 || node_type == radv_bvh_node_triangle + 1) {
       const struct radv_bvh_triangle_node *triangle = node;
       return triangle->geometry_id_and_flags & 0xFFFFFFF;
    }
@@ -186,7 +184,8 @@ rra_gather_bvh_info_gfx10_3(const uint8_t *bvh, uint32_t node_id, struct rra_bvh
    case radv_bvh_node_instance:
       dst->leaf_nodes_size += sizeof(struct rra_instance_node);
       break;
-   case radv_bvh_node_triangle:
+   case radv_bvh_node_triangle + 0:
+   case radv_bvh_node_triangle + 1:
       dst->leaf_nodes_size += sizeof(struct rra_triangle_node);
       break;
    case radv_bvh_node_aabb:
@@ -214,13 +213,14 @@ rra_transcode_triangle_node(struct rra_transcoding_context *ctx, const struct ra
    struct rra_triangle_node *dst = (struct rra_triangle_node *)(ctx->dst + ctx->dst_leaf_offset);
    ctx->dst_leaf_offset += sizeof(struct rra_triangle_node);
 
-   for (int i = 0; i < 3; ++i)
+   for (int i = 0; i < 4; ++i)
       for (int j = 0; j < 3; ++j)
          dst->coords[i][j] = src->coords[i][j];
-   dst->triangle_id = src->triangle_id;
+   dst->triangle_ids[0] = src->triangle_ids[0];
+   dst->triangle_ids[1] = src->triangle_ids[1];
    dst->geometry_id = src->geometry_id_and_flags & 0xfffffff;
    dst->flags = src->geometry_id_and_flags >> 28;
-   dst->id = src->id;
+   dst->id = src->barycentrics_control;
 }
 
 static void
@@ -340,7 +340,7 @@ rra_transcode_node_gfx10_3(struct rra_transcoding_context *ctx, uint32_t parent_
    } else {
       dst_offset = ctx->dst_leaf_offset;
 
-      if (node_type == radv_bvh_node_triangle)
+      if (node_type == radv_bvh_node_triangle + 0 || node_type == radv_bvh_node_triangle + 1)
          rra_transcode_triangle_node(ctx, src_child_node);
       else if (node_type == radv_bvh_node_aabb)
          rra_transcode_aabb_node(ctx, src_child_node, bounds);

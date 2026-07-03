@@ -660,11 +660,14 @@ insert_traversal_triangle_case(const struct radv_compiler_info *compiler_info, n
                               nir_flt(b, args->tmin, intersection.t), not_cull));
       {
          intersection.base.node_addr = build_node_to_addr(compiler_info, b, bvh_node, false);
-         nir_def *triangle_info = nir_load_global(
-            b, 2, 32,
-            nir_iadd_imm(b, intersection.base.node_addr, offsetof(struct radv_bvh_triangle_node, triangle_id)));
-         intersection.base.primitive_id = nir_channel(b, triangle_info, 0);
-         intersection.base.geometry_id_and_flags = nir_channel(b, triangle_info, 1);
+         nir_def *triangle_index = nir_iand_imm(b, nir_unpack_64_2x32_split_x(b, bvh_node), 1);
+         nir_def *triangle_info =
+            nir_load_global(b, 3, 32,
+                            nir_iadd_imm(b, intersection.base.node_addr,
+                                         offsetof(struct radv_bvh_triangle_node, geometry_id_and_flags)));
+         intersection.base.geometry_id_and_flags = nir_channel(b, triangle_info, 0);
+         intersection.base.primitive_id = nir_bcsel(b, nir_ieq_imm(b, triangle_index, 0),
+                                                    nir_channel(b, triangle_info, 1), nir_channel(b, triangle_info, 2));
          intersection.base.opaque = hit_is_opaque(b, nir_load_deref(b, args->vars.sbt_offset_and_flags), ray_flags,
                                                   intersection.base.geometry_id_and_flags);
 
@@ -1157,6 +1160,20 @@ radv_build_ray_traversal(const struct radv_compiler_info *compiler_info, nir_bui
          nir_def *result;
          if (has_result) {
             result = nir_load_var(b, intrinsic_result);
+            nir_push_if(b, nir_test_mask(b, bvh_node, radv_bvh_node_triangle + 1));
+            {
+               /* Visit the second triangle node next. */
+               nir_def *next_node = nir_iand_imm(b, bvh_node, ~1u);
+               if (args->use_bvh_stack_rtn) {
+                  nir_def *invalid_node = nir_imm_int(b, RADV_BVH_INVALID_NODE);
+                  nir_store_var(b, last_visited_node, invalid_node, 0x1);
+                  nir_store_var(b, intrinsic_result, nir_vec4(b, next_node, invalid_node, invalid_node, invalid_node),
+                                0xf);
+               } else {
+                  nir_store_deref(b, args->vars.current_node, next_node, 0x1);
+               }
+            }
+            nir_pop_if(b, NULL);
          } else {
             /* If we didn't run the intrinsic cause the hardware didn't support it,
              * emulate ray/tri intersection here */
