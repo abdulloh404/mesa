@@ -923,11 +923,11 @@ select_instruction_vopd(const SchedILPContext& ctx, unsigned* vopd_compat)
    *vopd_compat = 0;
 
    mask_t mask = ctx.active_mask;
-   if (ctx.next_non_reorderable != UINT8_MAX)
+   if (ctx.next_non_reorderable != UINT8_MAX) {
       mask = ctx.nodes[ctx.next_non_reorderable].dependency_mask;
-
-   if (mask == 0)
-      return ctx.next_non_reorderable;
+      if (mask == 0)
+         return ctx.next_non_reorderable;
+   }
 
    int num_vopd_odd_minus_even =
       (int)util_bitcount(ctx.vopd_odd_mask & mask) - (int)util_bitcount(ctx.vopd_even_mask & mask);
