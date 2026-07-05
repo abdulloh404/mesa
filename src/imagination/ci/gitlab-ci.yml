@@ -19,6 +19,7 @@ bxs-4-64-vk:
     - .ci-tron-arm64-test-vk
     - .imagination-ti-am68-sk:arm64
     - .imagination-manual-rules
+  parallel: 12
   timeout: 50m
   variables:
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 45

@@ -317,3 +317,17 @@ zink-radv-gfx1201-traces:
   variables:
     CI_TRON_TIMEOUT__OVERALL__MINUTES: 5  # normal runtime = 30-40 sec
     PIGLIT_TRACES_FILE: traces-zink.yml
+
+zink-pvr-bxs-4-64:
+  extends:
+    - .zink-pvr-test
+    - .imagination-ti-am68-sk:arm64
+    - .zink-imagination-rules
+  parallel: 4
+  timeout: 20m
+  variables:
+    HWCI_START_WESTON: 1
+    CI_TRON_TIMEOUT__OVERALL__MINUTES: 15 # normal runtime ~ 11 min
+    ZINK_DEBUG: validation
+    DEQP_SUITE: zink-pvr
+    GPU_VERSION: zink-pvr-bxs-4-64
