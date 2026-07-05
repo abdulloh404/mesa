@@ -290,6 +290,8 @@ add_might_overflow(isel_context* ctx, nir_src* offset, uint32_t const_offset)
                                       const_offset);
 }
 
+Temp add64_const64(Builder& bld, Temp addr, uint64_t offset);
+
 void
 emit_load(isel_context* ctx, Builder& bld, const LoadEmitInfo& info,
           const EmitLoadParameters& params)
@@ -300,7 +302,10 @@ emit_load(isel_context* ctx, Builder& bld, const LoadEmitInfo& info,
    unsigned num_vals = 0;
    Temp* const vals = (Temp*)alloca(info.dst.bytes() * sizeof(Temp));
 
-   unsigned const_offset = info.const_offset;
+   /* Track the constant offset in 64 bits: with 64-bit SSBO indexing, split accesses can cross
+    * the 4 GiB boundary, so the offset can exceed 32 bits.
+    */
+   uint64_t const_offset = info.const_offset;
 
    const unsigned align_mul = info.align_mul ? info.align_mul : component_size;
    unsigned align_offset = info.align_offset % align_mul;
@@ -320,24 +325,29 @@ emit_load(isel_context* ctx, Builder& bld, const LoadEmitInfo& info,
       LoadEmitInfo new_info = info;
       new_info.ctx = ctx;
       Operand offset = info.offset;
-      unsigned reduced_const_offset = const_offset;
+      const uint64_t max_const_offset_plus_one = params.max_const_offset + UINT64_C(1);
+      unsigned reduced_const_offset = const_offset % max_const_offset_plus_one;
       if (const_offset > params.max_const_offset) {
-         uint32_t max_const_offset_plus_one = params.max_const_offset + 1;
-         unsigned to_add = const_offset / max_const_offset_plus_one * max_const_offset_plus_one;
-         reduced_const_offset %= max_const_offset_plus_one;
+         uint64_t to_add = const_offset / max_const_offset_plus_one * max_const_offset_plus_one;
 
          /* For global loads with a 32-bit offset, the resource is the 64-bit address. */
-         if (offset.isConstant()) {
+         if (!offset.isUndefined() && !offset.isConstant() && offset.size() == 2) {
+            offset =
+               Operand(to_add > UINT32_MAX ? add64_const64(bld, offset.getTemp(), to_add)
+                                           : add64_32(bld, offset.getTemp(), Operand::c32(to_add)));
+         } else if (offset.isConstant()) {
+            assert(offset.constantValue() + to_add <= UINT32_MAX);
             offset = Operand::c32(offset.constantValue() + to_add);
          } else if (offset.isUndefined()) {
+            assert(to_add <= UINT32_MAX);
             offset = Operand::c32(to_add);
          } else if (offset.regClass() == s1) {
+            assert(to_add <= UINT32_MAX);
             offset = bld.sop2(aco_opcode::s_add_i32, bld.def(s1), bld.def(s1, scc), offset,
                               Operand::c32(to_add));
-         } else if (offset.regClass() == v1) {
-            offset = bld.vadd32(bld.def(v1), offset, Operand::c32(to_add));
          } else {
-            offset = Operand(add64_32(bld, offset.getTemp(), Operand::c32(to_add)));
+            assert(offset.regClass() == v1 && to_add <= UINT32_MAX);
+            offset = bld.vadd32(bld.def(v1), offset, Operand::c32(to_add));
          }
          new_info.offset_src = NULL;
       }
@@ -806,7 +816,10 @@ lower_global_address(isel_context* ctx, Builder& bld, uint32_t payload_size, uin
                      nir_src* offset_src)
 {
    Temp address = *address_inout;
-   uint64_t const_offset = *const_offset_inout + offset_in;
+   /* Perform the addition in 64 bits: with 64-bit SSBO indexing, split sub-dword accesses can
+    * cross the 4 GiB boundary, so the sum can exceed 32 bits even though both addends fit.
+    */
+   uint64_t const_offset = (uint64_t)*const_offset_inout + offset_in;
    Temp offset = *offset_inout;
 
    Format format = Format::MUBUF;
