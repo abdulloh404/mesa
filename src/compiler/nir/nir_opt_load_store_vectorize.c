@@ -394,9 +394,15 @@ parse_alu(nir_scalar *def, nir_op op, uint64_t *c, bool require_nuw)
    return true;
 }
 
-/* Parses an offset expression such as "a * 16 + 4" and "(a * 16 + 4) * 64 + 32". */
+/* Parses an offset expression such as "a * 16 + 4" and "(a * 16 + 4) * 64 + 32".
+ *
+ * "has_resource" says whether the entry identifies the buffer through a separate resource (or
+ * variable) key; only then can a load_vulkan_descriptor term be dropped from the offset key, since
+ * otherwise nothing would distinguish accesses through different descriptors (e.g. global accesses
+ * whose address is built from the descriptor with VK_EXT_shader_64bit_indexing).
+ */
 static struct offset_term
-parse_offset(nir_scalar base, uint64_t *offset)
+parse_offset(nir_scalar base, uint64_t *offset, bool has_resource)
 {
    struct offset_term term;
    if (nir_scalar_is_const(base)) {
@@ -480,7 +486,7 @@ parse_offset(nir_scalar base, uint64_t *offset)
       }
    }
 
-   if (nir_def_is_intrinsic(base.def)) {
+   if (has_resource && nir_def_is_intrinsic(base.def)) {
       nir_intrinsic_instr *intrin = nir_def_as_intrinsic(base.def);
       if (intrin->intrinsic == nir_intrinsic_load_vulkan_descriptor)
          base.def = NULL;
@@ -590,7 +596,7 @@ create_entry_key_from_deref(struct vectorize_ctx *ctx, struct entry *entry,
          uint32_t stride = nir_deref_instr_array_stride(deref);
 
          uint64_t offset = 0;
-         struct offset_term term = parse_offset(nir_get_scalar(index, 0), &offset);
+         struct offset_term term = parse_offset(nir_get_scalar(index, 0), &offset, true);
          offset = util_mask_sign_extend(offset, index->bit_size);
 
          entry->offset += offset * stride;
@@ -626,10 +632,11 @@ create_entry_key_from_deref(struct vectorize_ctx *ctx, struct entry *entry,
 
 static unsigned
 parse_entry_key_from_offset(struct offset_term *terms, unsigned size, unsigned left,
-                            nir_scalar base, uint64_t base_mul, uint64_t *offset)
+                            nir_scalar base, uint64_t base_mul, uint64_t *offset,
+                            bool has_resource)
 {
    uint64_t new_offset;
-   struct offset_term term = parse_offset(base, &new_offset);
+   struct offset_term term = parse_offset(base, &new_offset, has_resource);
    *offset += new_offset * base_mul;
 
    if (!term.s.def)
@@ -643,8 +650,10 @@ parse_entry_key_from_offset(struct offset_term *terms, unsigned size, unsigned l
       if (nir_scalar_is_alu(term.s) && nir_scalar_alu_op(term.s) == nir_op_iadd) {
          nir_scalar src0 = nir_scalar_chase_alu_src(term.s, 0);
          nir_scalar src1 = nir_scalar_chase_alu_src(term.s, 1);
-         unsigned amount = parse_entry_key_from_offset(terms, size, left - 1, src0, term.mul, offset);
-         amount += parse_entry_key_from_offset(terms, size + amount, left - amount, src1, term.mul, offset);
+         unsigned amount =
+            parse_entry_key_from_offset(terms, size, left - 1, src0, term.mul, offset, has_resource);
+         amount += parse_entry_key_from_offset(terms, size + amount, left - amount, src1, term.mul,
+                                               offset, has_resource);
          return amount;
       }
    }
@@ -655,7 +664,7 @@ parse_entry_key_from_offset(struct offset_term *terms, unsigned size, unsigned l
 
 static void
 create_entry_key_from_offset(struct vectorize_ctx *ctx, struct entry *entry,
-                             nir_def *base, uint64_t base_mul)
+                             nir_def *base, uint64_t base_mul, bool has_resource)
 {
    struct entry_key *key = linear_alloc(ctx->linear_mem_ctx, struct entry_key);
    key->resource = NULL;
@@ -669,7 +678,8 @@ create_entry_key_from_offset(struct vectorize_ctx *ctx, struct entry *entry,
    if (base) {
       nir_scalar scalar = { .def = base, .comp = 0 };
       uint64_t offset = 0;
-      key->offset_def_count = parse_entry_key_from_offset(terms, 0, 32, scalar, base_mul, &offset);
+      key->offset_def_count =
+         parse_entry_key_from_offset(terms, 0, 32, scalar, base_mul, &offset, has_resource);
       entry->offset += offset;
    }
 
@@ -780,7 +790,7 @@ create_entry(struct vectorize_ctx *ctx,
       unsigned offset_scale = get_offset_scale(entry);
       if (nir_intrinsic_has_base(intrin))
          entry->offset = nir_intrinsic_base(intrin) * offset_scale;
-      create_entry_key_from_offset(ctx, entry, base, offset_scale);
+      create_entry_key_from_offset(ctx, entry, base, offset_scale, entry->info->resource_src >= 0);
 
       if (base)
          entry->offset = util_mask_sign_extend(entry->offset, base->bit_size);
