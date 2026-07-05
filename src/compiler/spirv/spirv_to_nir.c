@@ -159,6 +159,7 @@ static const struct spirv_capabilities implemented_capabilities = {
    .SampleMaskPostDepthCoverage = true,
    .SampleRateShading = true,
    .Shader = true,
+   .Shader64BitIndexingEXT = true,
    .ShaderClockKHR = true,
    .ShaderEnqueueAMDX = true,
    .ShaderLayer = true,
@@ -6195,6 +6196,10 @@ vtn_handle_execution_mode(struct vtn_builder *b, struct vtn_value *entry_point,
       b->shader->info.cs.workgroup_count[2] = 1;
       break;
 
+   case SpvExecutionModeShader64BitIndexingEXT:
+      b->shader->info.uses_shader_64bit_indexing = true;
+      break;
+
    default:
       vtn_fail("Unhandled execution mode: %s (%u)",
                spirv_executionmode_to_string(mode->exec_mode),
@@ -7742,6 +7747,7 @@ spirv_to_nir(const uint32_t *words, size_t word_count,
 
    b->shader = nir_shader_create(b, stage, nir_options);
    b->shader->info.float_controls_execution_mode = options->float_controls_execution_mode;
+   b->shader->info.uses_shader_64bit_indexing = options->shader_64bit_indexing;
    if (mesa_shader_stage_uses_workgroup(stage))
       b->shader->info.workgroup_size_variable = true;
    b->shader->info.cs.shader_index = options->shader_index;
