@@ -62,6 +62,12 @@ struct spirv_to_nir_options {
     */
    bool mediump_16bit_derivatives;
 
+   /* Whether the shader was opted in to 64-bit SSBO indexing through the API
+    * (VK_EXT_shader_64bit_indexing create flags).  The Shader64BitIndexingEXT
+    * execution mode opts in from inside the module instead.
+    */
+   bool shader_64bit_indexing;
+
    /* These really early AMD extensions don't have capabilities */
    bool amd_gcn_shader;
    bool amd_shader_ballot;
