@@ -136,6 +136,12 @@ visit_vulkan_resource_index(nir_builder *b, lower_descriptors_state *state, nir_
    if (layout->binding[binding].type == VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR) {
       assert(stride == 16);
       nir_def_rewrite_uses(&intrin->def, nir_pack_64_2x32_split(b, set_ptr, binding_ptr));
+   } else if (intrin->def.bit_size == 64) {
+      /* 64-bit SSBO indexing: the resource index is carried as a uint64_t vec3 to match the
+       * address format, but the components are still the 32-bit (set_ptr, binding_ptr, stride).
+       */
+      nir_def_rewrite_uses(&intrin->def, nir_vec3(b, nir_u2u64(b, set_ptr), nir_u2u64(b, binding_ptr),
+                                                  nir_imm_int64(b, stride)));
    } else {
       nir_def_rewrite_uses(&intrin->def, nir_vec3(b, set_ptr, binding_ptr, nir_imm_int(b, stride)));
    }
@@ -161,7 +167,11 @@ visit_vulkan_resource_reindex(nir_builder *b, lower_descriptors_state *state, ni
       nir_def *binding_ptr = nir_channel(b, intrin->src[0].ssa, 1);
       nir_def *stride = nir_channel(b, intrin->src[0].ssa, 2);
 
-      nir_def *index = nir_imul_nuw(b, intrin->src[1].ssa, stride);
+      nir_def *index = intrin->src[1].ssa;
+      if (index->bit_size != binding_ptr->bit_size)
+         index = nir_u2uN(b, index, binding_ptr->bit_size);
+
+      index = nir_imul_nuw(b, index, stride);
       binding_ptr = nir_iadd_nuw(b, binding_ptr, index);
 
       nir_def_rewrite_uses(&intrin->def, nir_vector_insert_imm(b, intrin->src[0].ssa, binding_ptr, 1));
@@ -179,6 +189,29 @@ visit_load_vulkan_descriptor(nir_builder *b, lower_descriptors_state *state, nir
       nir_def *desc = nir_load_global(b, 1, 64, addr, .access = ACCESS_NON_WRITEABLE);
 
       nir_def_rewrite_uses(&intrin->def, desc);
+   } else if (intrin->def.bit_size == 64) {
+      /* 64-bit SSBO indexing: fetch the whole buffer descriptor and convert it to a
+       * (base address, size, offset) uint64_t vec3.  Uniform descriptor loads are turned into
+       * SMEM by ac_nir_flag_smem_for_loads.
+       */
+      nir_def *rsrc = intrin->src[0].ssa;
+      nir_def *set_ptr = nir_u2u32(b, nir_channel(b, rsrc, 0));
+      nir_def *binding_ptr = nir_u2u32(b, nir_channel(b, rsrc, 1));
+      nir_def *addr = convert_pointer_to_64_bit(b, state, nir_iadd_nuw(b, set_ptr, binding_ptr));
+      nir_def *desc = nir_load_global(b, 4, 32, addr,
+                                      .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER, .align_mul = 16);
+
+      /* The 48-bit VA in the descriptor has to be sign-extended into a canonical FLAT address. */
+      nir_def *va = nir_pack_64_2x32_split(b, nir_channel(b, desc, 0),
+                                           nir_extract_i16(b, nir_channel(b, desc, 1), nir_imm_int(b, 0)));
+
+      /* The buffer size is num_records with bits 45:32 stored in the (otherwise unused) stride
+       * field, see radv_write_buffer_descriptor.
+       */
+      nir_def *size_hi = nir_ubfe_imm(b, nir_channel(b, desc, 1), 16, 14);
+      nir_def *size = nir_pack_64_2x32_split(b, nir_channel(b, desc, 2), size_hi);
+
+      nir_def_rewrite_uses(&intrin->def, nir_vec3(b, va, size, nir_imm_int64(b, 0)));
    } else {
       nir_def_rewrite_uses(&intrin->def, nir_vector_insert_imm(b, intrin->src[0].ssa, nir_imm_int(b, 0), 2));
    }
@@ -224,6 +257,26 @@ visit_ssbo_descriptor_amd(nir_builder *b, lower_descriptors_state *state, nir_in
 {
    nir_def *rsrc = intrin->src[0].ssa;
    nir_def *desc;
+
+   if (rsrc->bit_size == 64) {
+      /* 64-bit SSBO indexing: the source is a (base address, size, offset) uint64_t vec3 instead
+       * of a descriptor location, so reconstruct a buffer descriptor from it.  The number of
+       * records saturates at UINT32_MAX.
+       */
+      uint32_t desc_template[4];
+      ac_build_raw_buffer_descriptor(state->gfx_level, state->has_desc_resource_level, 0, 0xffffffff, desc_template);
+
+      nir_def *va = nir_channel(b, rsrc, 0);
+      nir_def *size = nir_umin(b, nir_channel(b, rsrc, 1), nir_imm_int64(b, 0xffffffff));
+
+      desc = nir_vec4(b, nir_unpack_64_2x32_split_x(b, va),
+                      nir_ior_imm(b, nir_iand_imm(b, nir_unpack_64_2x32_split_y(b, va), 0xffff),
+                                  desc_template[1] & ~0xffffu),
+                      nir_u2u32(b, size), nir_imm_int(b, desc_template[3]));
+
+      nir_def_replace(&intrin->def, desc);
+      return;
+   }
 
    if (nir_intrinsic_access(intrin) & ACCESS_NON_UNIFORM) {
       nir_def *ptr = nir_iadd(b, nir_channel(b, rsrc, 0), nir_channel(b, rsrc, 1));

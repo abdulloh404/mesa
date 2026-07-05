@@ -78,7 +78,7 @@ VK_DEFINE_NONDISP_HANDLE_CASTS(radv_descriptor_set_layout, vk.base, VkDescriptor
 
 struct radv_descriptor_range {
    uint64_t va;
-   uint32_t size;
+   uint64_t size;
 };
 
 struct radv_descriptor_set_header {

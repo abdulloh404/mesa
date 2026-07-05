@@ -16,6 +16,7 @@
 #include "nir/radv_meta_nir.h"
 #include "nir/radv_nir.h"
 #include "spirv/nir_spirv.h"
+#include "spirv/spirv.h"
 #include "tools/radv_debug_hang.h"
 #include "tools/radv_debug_nir.h"
 #include "util/memstream.h"
@@ -465,6 +466,20 @@ ycbcr_conversion_lookup(const void *data, uint32_t set, uint32_t binding, uint32
    }
 }
 
+static nir_address_format
+radv_ssbo_addr_format(const struct radv_shader_stage_key *key)
+{
+   if (key->shader_64bit_indexing) {
+      /* 64-bit SSBO indexing bypasses the buffer descriptor's num_records bound, so any robustness
+       * guarantee has to be enforced with explicit bounds checking.
+       */
+      return key->storage_robustness1 ? nir_address_format_64bit_bounded_global_64bit_offset
+                                      : nir_address_format_64bit_global_64bit_offset;
+   }
+
+   return nir_address_format_vec2_index_32bit_offset;
+}
+
 nir_shader *
 radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage,
                          const struct radv_spirv_to_nir_options *options, bool is_internal)
@@ -506,8 +521,9 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
          .amd_shader_explicit_vertex_parameter = true,
          .amd_trinary_minmax = true,
          .capabilities = &compiler_info->spirv_caps,
+         .shader_64bit_indexing = stage->key.shader_64bit_indexing,
          .ubo_addr_format = nir_address_format_vec2_index_32bit_offset,
-         .ssbo_addr_format = nir_address_format_vec2_index_32bit_offset,
+         .ssbo_addr_format = radv_ssbo_addr_format(&stage->key),
          .phys_ssbo_addr_format = nir_address_format_64bit_global,
          .push_const_addr_format = nir_address_format_logical,
          .shared_addr_format = nir_address_format_32bit_offset,
@@ -812,8 +828,8 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
 
    NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_push_const, nir_address_format_32bit_offset);
 
-   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ubo | nir_var_mem_ssbo,
-            nir_address_format_vec2_index_32bit_offset);
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ubo, nir_address_format_vec2_index_32bit_offset);
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ssbo, radv_ssbo_addr_format(&stage->key));
 
    NIR_PASS(_, nir, radv_nir_lower_intrinsics_early, options && options->lower_view_index_to_zero);
 
@@ -3419,6 +3435,9 @@ void
 radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mesa_shader_stage stage,
                               struct radv_shader_stage_key *key)
 {
+   if (rs->storage_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS ||
+       rs->storage_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2)
+      key->storage_robustness1 = 1;
    if (rs->storage_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2)
       key->storage_robustness2 = 1;
    if (rs->uniform_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2)
