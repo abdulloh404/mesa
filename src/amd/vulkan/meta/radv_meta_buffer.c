@@ -159,73 +159,96 @@ radv_compute_fill_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t va, uint64
    VkPipeline pipeline;
    VkResult result;
 
-   result = get_fill_memory_pipeline(device, size, &pipeline, &layout);
-   if (result != VK_SUCCESS) {
-      vk_command_buffer_set_error(&cmd_buffer->vk, result);
-      return;
+   /* The fill shader addresses the memory with a 32-bit offset, so larger fills (possible since
+    * buffers can exceed 4 GiB) are split into chunks.  Chunks are 16-byte aligned to stay on the
+    * 16-byte path.
+    */
+   const uint64_t max_chunk_size = UINT32_MAX & ~15ull;
+
+   while (size) {
+      const uint64_t chunk_size = MIN2(size, max_chunk_size);
+
+      result = get_fill_memory_pipeline(device, chunk_size, &pipeline, &layout);
+      if (result != VK_SUCCESS) {
+         vk_command_buffer_set_error(&cmd_buffer->vk, result);
+         return;
+      }
+
+      radv_meta_bind_compute_pipeline(cmd_buffer, pipeline);
+
+      struct fill_constants fill_consts = {
+         .addr = va,
+         .data = data,
+      };
+      uint32_t dim_x;
+
+      if (chunk_size >= 16) {
+         fill_consts.max_offset = chunk_size - 16;
+         dim_x = DIV_ROUND_UP(chunk_size, 16);
+      } else {
+         fill_consts.max_offset = chunk_size - 4;
+         dim_x = DIV_ROUND_UP(chunk_size, 4);
+      }
+
+      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(fill_consts), &fill_consts);
+
+      radv_unaligned_dispatch(cmd_buffer, dim_x, 1, 1);
+
+      va += chunk_size;
+      size -= chunk_size;
    }
-
-   radv_meta_bind_compute_pipeline(cmd_buffer, pipeline);
-
-   assert(size <= UINT32_MAX);
-
-   struct fill_constants fill_consts = {
-      .addr = va,
-      .data = data,
-   };
-   uint32_t dim_x;
-
-   if (size >= 16) {
-      fill_consts.max_offset = size - 16;
-      dim_x = DIV_ROUND_UP(size, 16);
-   } else {
-      fill_consts.max_offset = size - 4;
-      dim_x = DIV_ROUND_UP(size, 4);
-   }
-
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(fill_consts), &fill_consts);
-
-   radv_unaligned_dispatch(cmd_buffer, dim_x, 1, 1);
 }
 
 static void
 radv_compute_copy_memory(struct radv_cmd_buffer *cmd_buffer, uint64_t src_va, uint64_t dst_va, uint64_t size)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
-   const bool use_16B_copy = size >= 16 && radv_is_copy_memory_4B_aligned(src_va, dst_va, size);
    VkPipelineLayout layout;
    VkPipeline pipeline;
    VkResult result;
 
-   result = get_copy_memory_pipeline(device, src_va, dst_va, size, &pipeline, &layout);
-   if (result != VK_SUCCESS) {
-      vk_command_buffer_set_error(&cmd_buffer->vk, result);
-      return;
-   }
-
    radv_utrace_begin_compute_copy_memory(cmd_buffer, size);
 
-   radv_meta_bind_compute_pipeline(cmd_buffer, pipeline);
+   /* The copy shader addresses the memory with a 32-bit offset, so larger copies (possible since
+    * buffers can exceed 4 GiB) are split into chunks.  Chunks are 16-byte aligned so the relative
+    * alignment of the addresses doesn't change.
+    */
+   const uint64_t max_chunk_size = UINT32_MAX & ~15ull;
 
-   assert(size <= UINT32_MAX);
+   while (size) {
+      const uint64_t chunk_size = MIN2(size, max_chunk_size);
+      const bool use_16B_copy = chunk_size >= 16 && radv_is_copy_memory_4B_aligned(src_va, dst_va, chunk_size);
 
-   struct copy_constants copy_consts = {
-      .src_addr = src_va,
-      .dst_addr = dst_va,
-   };
-   uint32_t dim_x;
+      result = get_copy_memory_pipeline(device, src_va, dst_va, chunk_size, &pipeline, &layout);
+      if (result != VK_SUCCESS) {
+         vk_command_buffer_set_error(&cmd_buffer->vk, result);
+         return;
+      }
 
-   if (use_16B_copy) {
-      copy_consts.max_offset = size - 16;
-      dim_x = DIV_ROUND_UP(size, 16);
-   } else {
-      copy_consts.max_offset = size;
-      dim_x = size;
+      radv_meta_bind_compute_pipeline(cmd_buffer, pipeline);
+
+      struct copy_constants copy_consts = {
+         .src_addr = src_va,
+         .dst_addr = dst_va,
+      };
+      uint32_t dim_x;
+
+      if (use_16B_copy) {
+         copy_consts.max_offset = chunk_size - 16;
+         dim_x = DIV_ROUND_UP(chunk_size, 16);
+      } else {
+         copy_consts.max_offset = chunk_size;
+         dim_x = chunk_size;
+      }
+
+      radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(copy_consts), &copy_consts);
+
+      radv_unaligned_dispatch(cmd_buffer, dim_x, 1, 1);
+
+      src_va += chunk_size;
+      dst_va += chunk_size;
+      size -= chunk_size;
    }
-
-   radv_meta_push_constants(cmd_buffer, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(copy_consts), &copy_consts);
-
-   radv_unaligned_dispatch(cmd_buffer, dim_x, 1, 1);
 
    radv_utrace_end_compute_copy_memory(cmd_buffer);
 }
