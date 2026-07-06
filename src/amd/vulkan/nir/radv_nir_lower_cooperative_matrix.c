@@ -319,7 +319,7 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
       nir_def *row, *col;
       get_load_tr_row_col(b, elem_bits, &row, &col);
       col = nir_u2uN(b, col, idx_bits);
-      row = nir_u2uN(b, nir_imul(b, row, stride), idx_bits);
+      row = nir_imul(b, nir_u2uN(b, row, idx_bits), nir_u2uN(b, stride, idx_bits));
 
       deref = nir_build_deref_ptr_as_array(b, deref, row);
       deref = nir_build_deref_cast(b, &deref->def, deref->modes, glsl_scalar_type(desc.element_type), elem_bits / 8);
@@ -398,10 +398,13 @@ lower_cmat_load_store(nir_builder *b, nir_intrinsic_instr *intr, const lower_cma
          SWAP(col_offset, row_offset);
       }
 
-      col_offset = nir_imul(b, col_offset, stride);
-
+      /* With 64-bit indexing the row * stride multiply has to be done at the index bit size to
+       * not wrap at 4 GiB.
+       */
       col_offset = nir_u2uN(b, col_offset, idx_bits);
       row_offset = nir_u2uN(b, row_offset, idx_bits);
+
+      col_offset = nir_imul(b, col_offset, nir_u2uN(b, stride, idx_bits));
 
       nir_deref_instr *iter_deref = nir_build_deref_ptr_as_array(b, deref, col_offset);
       iter_deref = nir_build_deref_cast(b, &iter_deref->def, deref->modes, glsl_scalar_type(desc.element_type),

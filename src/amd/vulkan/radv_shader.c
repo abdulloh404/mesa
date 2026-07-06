@@ -16,6 +16,7 @@
 #include "nir/radv_meta_nir.h"
 #include "nir/radv_nir.h"
 #include "spirv/nir_spirv.h"
+#include "spirv/spirv.h"
 #include "tools/radv_debug_hang.h"
 #include "tools/radv_debug_nir.h"
 #include "util/memstream.h"
@@ -465,6 +466,20 @@ ycbcr_conversion_lookup(const void *data, uint32_t set, uint32_t binding, uint32
    }
 }
 
+static nir_address_format
+radv_ssbo_addr_format(const struct radv_shader_stage_key *key)
+{
+   if (key->shader_64bit_indexing) {
+      /* 64-bit SSBO indexing bypasses the buffer descriptor's num_records bound, so any robustness
+       * guarantee has to be enforced with explicit bounds checking.
+       */
+      return key->storage_robustness1 ? nir_address_format_64bit_bounded_global_64bit_offset
+                                      : nir_address_format_64bit_global_64bit_offset;
+   }
+
+   return nir_address_format_vec2_index_32bit_offset;
+}
+
 nir_shader *
 radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct radv_shader_stage *stage,
                          const struct radv_spirv_to_nir_options *options, bool is_internal)
@@ -506,8 +521,9 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
          .amd_shader_explicit_vertex_parameter = true,
          .amd_trinary_minmax = true,
          .capabilities = &compiler_info->spirv_caps,
+         .shader_64bit_indexing = stage->key.shader_64bit_indexing,
          .ubo_addr_format = nir_address_format_vec2_index_32bit_offset,
-         .ssbo_addr_format = nir_address_format_vec2_index_32bit_offset,
+         .ssbo_addr_format = radv_ssbo_addr_format(&stage->key),
          .phys_ssbo_addr_format = nir_address_format_64bit_global,
          .push_const_addr_format = nir_address_format_logical,
          .shared_addr_format = nir_address_format_32bit_offset,
@@ -812,8 +828,8 @@ radv_shader_spirv_to_nir(const struct radv_compiler_info *compiler_info, struct 
 
    NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_push_const, nir_address_format_32bit_offset);
 
-   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ubo | nir_var_mem_ssbo,
-            nir_address_format_vec2_index_32bit_offset);
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ubo, nir_address_format_vec2_index_32bit_offset);
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_ssbo, radv_ssbo_addr_format(&stage->key));
 
    NIR_PASS(_, nir, radv_nir_lower_intrinsics_early, options && options->lower_view_index_to_zero);
 
@@ -3415,10 +3431,44 @@ radv_aco_fill_compiler_options(struct aco_compiler_options *aco_info, const stru
    aco_info->address32_hi = compiler_info->hw.address32_hi;
 }
 
+bool
+radv_spirv_uses_64bit_indexing(const uint32_t *spirv, size_t word_count)
+{
+   /* Execution modes are declared in the preamble of a SPIR-V module, always before any
+    * annotation, type or function instructions, so this only has to scan a prefix of the module.
+    *
+    * Note that execution modes are per entry point while this scan is per module; a module where
+    * only some entry points opt in conservatively enables 64-bit indexing for all of them.
+    */
+   for (size_t i = 5; i + 1 < word_count;) {
+      const uint16_t opcode = spirv[i] & 0xffffu;
+      const uint16_t count = spirv[i] >> 16;
+
+      if (count == 0 || i + count > word_count)
+         break; /* Malformed module, let spirv_to_nir report it. */
+
+      if ((opcode == SpvOpExecutionMode || opcode == SpvOpExecutionModeId) && count >= 3 &&
+          spirv[i + 2] == SpvExecutionModeShader64BitIndexingEXT)
+         return true;
+
+      /* Stop once we're past the execution mode section. */
+      if (opcode == SpvOpFunction || opcode == SpvOpDecorate || opcode == SpvOpMemberDecorate ||
+          opcode == SpvOpVariable || (opcode >= SpvOpTypeVoid && opcode <= SpvOpTypeForwardPointer))
+         break;
+
+      i += count;
+   }
+
+   return false;
+}
+
 void
 radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mesa_shader_stage stage,
                               struct radv_shader_stage_key *key)
 {
+   if (rs->storage_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS ||
+       rs->storage_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2)
+      key->storage_robustness1 = 1;
    if (rs->storage_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2)
       key->storage_robustness2 = 1;
    if (rs->uniform_buffers == VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_ROBUST_BUFFER_ACCESS_2)

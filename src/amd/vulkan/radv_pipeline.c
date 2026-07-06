@@ -116,6 +116,30 @@ radv_pipeline_get_shader_key(const struct radv_compiler_info *compiler_info,
    if (flags & VK_PIPELINE_CREATE_2_DESCRIPTOR_HEAP_BIT_EXT)
       key.descriptor_heap = 1;
 
+   if (flags & VK_PIPELINE_CREATE_2_64_BIT_INDEXING_BIT_EXT) {
+      key.shader_64bit_indexing = 1;
+   } else {
+      /* The shader can also opt in with an execution mode, which has to be known before
+       * spirv_to_nir to pick the SSBO address format.  With module identifiers there is no SPIR-V
+       * to scan; such pipelines miss the cache and get VK_PIPELINE_COMPILE_REQUIRED instead.
+       */
+      const VkShaderModuleCreateInfo *minfo = vk_find_struct_const(stage->pNext, SHADER_MODULE_CREATE_INFO);
+      const uint32_t *code = NULL;
+      size_t code_size = 0;
+
+      if (stage->module != VK_NULL_HANDLE) {
+         struct vk_shader_module *module = vk_shader_module_from_handle(stage->module);
+         code = (const uint32_t *)module->data;
+         code_size = module->size;
+      } else if (minfo) {
+         code = minfo->pCode;
+         code_size = minfo->codeSize;
+      }
+
+      if (code && code_size)
+         key.shader_64bit_indexing = radv_spirv_uses_64bit_indexing(code, code_size / 4);
+   }
+
    if (stage->stage & RADV_GRAPHICS_STAGE_BITS) {
       key.version = compiler_info->override_graphics_shader_version;
    } else if (stage->stage & RADV_RT_STAGE_BITS) {
@@ -169,9 +193,11 @@ radv_merge_shader_stage_key(struct radv_shader_stage_key *dst, const struct radv
    dst->subgroup_require_full |= src->subgroup_require_full;
    dst->subgroup_allow_varying &= src->subgroup_allow_varying;
 
+   dst->storage_robustness1 |= src->storage_robustness1;
    dst->storage_robustness2 |= src->storage_robustness2;
    dst->uniform_robustness2 |= src->uniform_robustness2;
    dst->vertex_robustness1 |= src->vertex_robustness1;
+   dst->shader_64bit_indexing |= src->shader_64bit_indexing;
    dst->coop_matrix_storage_robustness |= src->coop_matrix_storage_robustness;
    dst->coop_matrix_uniform_robustness |= src->coop_matrix_uniform_robustness;
 

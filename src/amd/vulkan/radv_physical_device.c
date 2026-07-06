@@ -928,6 +928,7 @@ radv_physical_device_get_supported_extensions(const struct radv_physical_device 
       .EXT_sampler_filter_minmax = radv_filter_minmax_enabled(pdev),
       .EXT_scalar_block_layout = true,
       .EXT_separate_stencil_usage = true,
+      .EXT_shader_64bit_indexing = pdev->info.gfx_level >= GFX9,
       .EXT_shader_atomic_float = true,
       .EXT_shader_atomic_float2 = true,
       .EXT_shader_demote_to_helper_invocation = true,
@@ -1228,6 +1229,9 @@ radv_physical_device_get_features(const struct radv_physical_device *pdev, struc
 
       /* VK_EXT_extended_dynamic_state */
       .extendedDynamicState = true,
+
+      /* VK_EXT_shader_64bit_indexing */
+      .shader64BitIndexing = pdev->info.gfx_level >= GFX9,
 
       /* VK_EXT_shader_atomic_float */
       .shaderBufferFloat32Atomics = true,
@@ -1769,6 +1773,22 @@ radv_init_image_properties(struct radv_physical_device *pdev)
    pdev->image_props.max_array_layers = pdev->info.gfx_level >= GFX10 ? 8192 : 2048;
 }
 
+static uint64_t
+radv_max_alloc_size(const struct radv_physical_device *pdev)
+{
+   /* With VK_EXT_shader_64bit_indexing, storage buffers larger than 4 GiB are usable, so report
+    * limits that allow creating them.  The buffer descriptor size encoding covers 46 bits.
+    */
+   if (pdev->info.gfx_level < GFX9)
+      return RADV_MAX_MEMORY_ALLOCATION_SIZE;
+
+   uint64_t max_heap_size = 0;
+   for (unsigned i = 0; i < pdev->memory_properties.memoryHeapCount; i++)
+      max_heap_size = MAX2(max_heap_size, pdev->memory_properties.memoryHeaps[i].size);
+
+   return CLAMP(max_heap_size, RADV_MAX_MEMORY_ALLOCATION_SIZE, 1ull << 46);
+}
+
 static void
 radv_get_physical_device_properties(struct radv_physical_device *pdev)
 {
@@ -1947,7 +1967,7 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
       .maxMultiviewInstanceIndex = INT_MAX,
       .protectedNoFault = false,
       .maxPerSetDescriptors = RADV_MAX_PER_SET_DESCRIPTORS,
-      .maxMemoryAllocationSize = RADV_MAX_MEMORY_ALLOCATION_SIZE,
+      .maxMemoryAllocationSize = radv_max_alloc_size(pdev),
 
       /* Vulkan 1.2 */
       /* On AMD hardware, denormals and rounding modes for fp16/fp64 are
@@ -2063,7 +2083,7 @@ radv_get_physical_device_properties(struct radv_physical_device *pdev)
       .storageTexelBufferOffsetSingleTexelAlignment = true,
       .uniformTexelBufferOffsetAlignmentBytes = 4,
       .uniformTexelBufferOffsetSingleTexelAlignment = true,
-      .maxBufferSize = RADV_MAX_MEMORY_ALLOCATION_SIZE,
+      .maxBufferSize = radv_max_alloc_size(pdev),
 
       /* Vulkan 1.4 */
       .lineSubPixelPrecisionBits = 4,

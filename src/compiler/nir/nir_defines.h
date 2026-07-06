@@ -192,6 +192,30 @@ typedef enum {
    nir_address_format_64bit_bounded_global,
 
    /**
+    * An address format which is a 64-bit global base address, a 64-bit size,
+    * and a 64-bit offset, stored as a uint64_t vec3.
+    *
+    * This is identical to 64bit_bounded_global_64bit_offset except that
+    * bounds checking is not applied when lowering to global access.  Even
+    * though the size is never used for an actual bounds check, it needs to
+    * be valid so we can lower deref_buffer_array_length properly.
+    */
+   nir_address_format_64bit_global_64bit_offset,
+
+   /**
+    * An address format which is a bounds-checked 64-bit global GPU address
+    * with a 64-bit offset.
+    *
+    * The address is comprised as a uint64_t vec3 where .x is a base address,
+    * .y is a size, and .z is an offset.  When the final I/O operation is
+    * lowered, .z is checked against .y and the operation is predicated on
+    * the result.  Unlike 64bit_bounded_global, offset arithmetic is done at
+    * 64 bits so buffers larger than 4 GiB can be indexed
+    * (SPV_EXT_shader_64bit_indexing).
+    */
+   nir_address_format_64bit_bounded_global_64bit_offset,
+
+   /**
     * An address format which is comprised of a vec2 where the first
     * component is a buffer index and the second is an offset.
     */

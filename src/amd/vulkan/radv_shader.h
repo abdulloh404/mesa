@@ -79,11 +79,17 @@ struct radv_shader_stage_key {
    uint8_t subgroup_require_full : 1;  /* whether full subgroups are required */
    uint8_t subgroup_allow_varying : 1; /* whether subgroup size can differ from the api constant */
 
+   uint8_t storage_robustness1 : 1;
    uint8_t storage_robustness2 : 1;
    uint8_t uniform_robustness2 : 1;
    uint8_t vertex_robustness1 : 1;
    uint8_t coop_matrix_storage_robustness : 1;
    uint8_t coop_matrix_uniform_robustness : 1;
+
+   /* Whether the shader uses 64-bit SSBO indexing (VK_EXT_shader_64bit_indexing), either from a
+    * pipeline/shader create flag or the SPIR-V execution mode.
+    */
+   uint8_t shader_64bit_indexing : 1;
 
    uint8_t optimisations_disabled : 1;
    uint8_t keep_statistic_info : 1;
@@ -101,7 +107,7 @@ struct radv_shader_stage_key {
    /* Whether the shader is used with indirect pipeline binds. */
    uint8_t indirect_bindable : 1;
 
-   uint32_t reserved : 14;
+   uint32_t reserved : 12;
 };
 
 struct radv_ps_epilog_key {
@@ -853,6 +859,8 @@ void radv_precompute_registers_hw_gs(struct radv_device *device, const struct ra
                                      struct radv_shader *shader);
 
 void radv_precompute_registers_hw_ngg(struct radv_device *device, struct radv_shader *shader);
+
+bool radv_spirv_uses_64bit_indexing(const uint32_t *spirv, size_t word_count);
 
 void radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mesa_shader_stage stage,
                                    struct radv_shader_stage_key *key);
