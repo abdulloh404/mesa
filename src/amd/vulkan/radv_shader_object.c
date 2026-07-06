@@ -112,7 +112,8 @@ radv_merge_shader_layout(const struct radv_shader_layout *src, struct radv_shade
 }
 
 static void
-radv_shader_stage_init(const VkShaderCreateInfoEXT *sinfo, struct radv_shader_stage *out_stage)
+radv_shader_stage_init(const struct radv_device *device, const VkShaderCreateInfoEXT *sinfo,
+                       struct radv_shader_stage *out_stage)
 {
    memset(out_stage, 0, sizeof(*out_stage));
 
@@ -156,6 +157,23 @@ radv_shader_stage_init(const VkShaderCreateInfoEXT *sinfo, struct radv_shader_st
    if (sinfo->flags & VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT)
       out_stage->key.descriptor_heap = 1;
 
+   if (sinfo->flags & VK_SHADER_CREATE_64_BIT_INDEXING_BIT_EXT) {
+      out_stage->key.shader_64bit_indexing = 1;
+   } else if (out_stage->spirv.size) {
+      out_stage->key.shader_64bit_indexing =
+         radv_spirv_uses_64bit_indexing((const uint32_t *)out_stage->spirv.data, out_stage->spirv.size / 4);
+   }
+
+   if (out_stage->key.shader_64bit_indexing) {
+      /* Robustness can't be delegated to the buffer descriptor with 64-bit indexing, so it needs
+       * to be known at compile time.
+       */
+      struct vk_pipeline_robustness_state rs;
+      vk_pipeline_robustness_state_fill(&device->vk.robustness_state, &rs, NULL, sinfo->pNext);
+      if (rs.storage_buffers != VK_PIPELINE_ROBUSTNESS_BUFFER_BEHAVIOR_DISABLED)
+         out_stage->key.storage_robustness1 = 1;
+   }
+
    if (out_stage->stage == MESA_SHADER_MESH) {
       out_stage->key.has_task_shader = !(sinfo->flags & VK_SHADER_CREATE_NO_TASK_SHADER_BIT_EXT);
    }
@@ -176,7 +194,7 @@ radv_shader_object_init_graphics(struct radv_shader_object *shader_obj, struct r
       stages[i].next_stage = MESA_SHADER_NONE;
    }
 
-   radv_shader_stage_init(pCreateInfo, &stages[stage]);
+   radv_shader_stage_init(device, pCreateInfo, &stages[stage]);
 
    struct radv_graphics_state_key gfx_state = {0};
 
@@ -229,7 +247,7 @@ radv_shader_object_init_graphics(struct radv_shader_object *shader_obj, struct r
          struct radv_shader_debug_info debug[MESA_VULKAN_SHADER_STAGES] = {0};
          struct radv_shader_debug_info gs_copy_debug = {0};
 
-         radv_shader_stage_init(pCreateInfo, &stages[stage]);
+         radv_shader_stage_init(device, pCreateInfo, &stages[stage]);
          stages[stage].next_stage = next_stage;
 
          radv_graphics_shaders_compile(&device->compiler_info, NULL, stages, &gfx_state, false, NULL, false, debug,
@@ -278,7 +296,7 @@ radv_shader_object_init_compute(struct radv_shader_object *shader_obj, struct ra
 {
    struct radv_shader_stage stage = {0};
 
-   radv_shader_stage_init(pCreateInfo, &stage);
+   radv_shader_stage_init(device, pCreateInfo, &stage);
 
    struct radv_shader_debug_info cs_dbg = {0};
    struct radv_shader_binary *cs_binary = radv_compile_cs(&device->compiler_info, &stage, false, &cs_dbg);
@@ -459,7 +477,7 @@ radv_shader_object_create_linked(VkDevice _device, uint32_t createInfoCount, con
       const VkShaderCreateInfoEXT *pCreateInfo = &pCreateInfos[i];
       mesa_shader_stage s = vk_to_mesa_shader_stage(pCreateInfo->stage);
 
-      radv_shader_stage_init(pCreateInfo, &stages[s]);
+      radv_shader_stage_init(device, pCreateInfo, &stages[s]);
    }
 
    /* Determine next stage. */

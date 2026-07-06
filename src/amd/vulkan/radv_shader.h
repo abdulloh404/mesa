@@ -860,6 +860,8 @@ void radv_precompute_registers_hw_gs(struct radv_device *device, const struct ra
 
 void radv_precompute_registers_hw_ngg(struct radv_device *device, struct radv_shader *shader);
 
+bool radv_spirv_uses_64bit_indexing(const uint32_t *spirv, size_t word_count);
+
 void radv_set_stage_key_robustness(const struct vk_pipeline_robustness_state *rs, mesa_shader_stage stage,
                                    struct radv_shader_stage_key *key);
 
