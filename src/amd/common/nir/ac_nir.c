@@ -387,11 +387,9 @@ ac_get_global_ids(nir_builder *b, unsigned num_components, unsigned bit_size)
 }
 
 nir_def *
-ac_nir_load_smem(nir_builder *b, unsigned num_components, nir_def *addr, nir_def *offset,
-                 unsigned align_mul, enum gl_access_qualifier access)
+ac_nir_load_readonly(nir_builder *b, unsigned num_components, nir_def *addr, nir_def *offset,
+                     unsigned align_mul, enum gl_access_qualifier access)
 {
-   /* Only 1 flag is allowed. */
-   assert(!(access & ~ACCESS_CAN_SPECULATE));
    assert(align_mul >= 4 && util_is_power_of_two_nonzero(align_mul));
    if (addr->bit_size == 32)
       addr = nir_iadd_nuw(b, addr, offset);
@@ -400,7 +398,9 @@ ac_nir_load_smem(nir_builder *b, unsigned num_components, nir_def *addr, nir_def
 
    return nir_load_global(b, num_components, 32, addr,
                             .align_mul = align_mul,
-                            .access = access | ACCESS_CAN_REORDER | ACCESS_NON_WRITEABLE | ACCESS_SMEM_AMD);
+                            .access = ACCESS_NON_WRITEABLE | ACCESS_CAN_REORDER |
+                                      (access & ACCESS_CAN_SPECULATE) |
+                                      (access & ACCESS_NON_UNIFORM ? 0 : ACCESS_SMEM_AMD));
 }
 
 unsigned

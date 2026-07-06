@@ -189,7 +189,7 @@ lower_intrinsic_to_arg(nir_builder *b, nir_intrinsic_instr *intrin, void *state)
          replacement = ac_nir_load_arg(b, s->args, s->args->num_work_groups);
       } else {
          nir_def *addr = nir_pack_64_2x32(b, ac_nir_load_arg(b, s->args, s->args->num_work_groups));
-         replacement = ac_nir_load_smem(b, 3, addr, nir_imm_int(b, 0), 4, ACCESS_CAN_SPECULATE);
+         replacement = ac_nir_load_readonly(b, 3, addr, nir_imm_int(b, 0), 4, ACCESS_CAN_SPECULATE);
       }
       break;
    case nir_intrinsic_load_pixel_coord:

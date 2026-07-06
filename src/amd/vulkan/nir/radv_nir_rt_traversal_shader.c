@@ -768,8 +768,8 @@ radv_build_trace_ray_token(nir_builder *b, struct traversal_data *data)
       dst_addr = nir_iadd_imm(b, dst_addr, 8);
 
       nir_def *dispatch_indices =
-         ac_nir_load_smem(b, 2, nir_imm_int64(b, data->compiler_info->rra_trace->ray_history_addr),
-                          nir_imm_int(b, offsetof(struct radv_ray_history_header, dispatch_index)), 4, 0);
+         ac_nir_load_readonly(b, 2, nir_imm_int64(b, data->compiler_info->rra_trace->ray_history_addr),
+                              nir_imm_int(b, offsetof(struct radv_ray_history_header, dispatch_index)), 4, 0);
       nir_def *dispatch_index = nir_iadd(b, nir_channel(b, dispatch_indices, 0), nir_channel(b, dispatch_indices, 1));
       nir_def *dispatch_and_flags = nir_iand_imm(b, data->params->cull_mask_and_flags, 0xFFFF);
       dispatch_and_flags = nir_ior(b, dispatch_and_flags, nir_ishl_imm(b, dispatch_index, 16));
@@ -808,8 +808,8 @@ radv_build_trace_ray_hit_token(nir_builder *b, struct traversal_data *data, nir_
                                               sizeof(struct radv_packed_trace_ray_end_token));
    {
       nir_def *dispatch_indices =
-         ac_nir_load_smem(b, 2, nir_imm_int64(b, data->compiler_info->rra_trace->ray_history_addr),
-                          nir_imm_int(b, offsetof(struct radv_ray_history_header, dispatch_index)), 4, 0);
+         ac_nir_load_readonly(b, 2, nir_imm_int64(b, data->compiler_info->rra_trace->ray_history_addr),
+                              nir_imm_int(b, offsetof(struct radv_ray_history_header, dispatch_index)), 4, 0);
       nir_def *dispatch_index = nir_iadd(b, nir_channel(b, dispatch_indices, 0), nir_channel(b, dispatch_indices, 1));
       nir_store_global(b, dispatch_index, dst_addr, .align_mul = 4);
       dst_addr = nir_iadd_imm(b, dst_addr, 4);
@@ -849,8 +849,8 @@ radv_build_trace_ray_miss_token(nir_builder *b, struct traversal_data *data, nir
                                               offsetof(struct radv_packed_trace_ray_end_token, primitive_id));
    {
       nir_def *dispatch_indices =
-         ac_nir_load_smem(b, 2, nir_imm_int64(b, data->compiler_info->rra_trace->ray_history_addr),
-                          nir_imm_int(b, offsetof(struct radv_ray_history_header, dispatch_index)), 4, 0);
+         ac_nir_load_readonly(b, 2, nir_imm_int64(b, data->compiler_info->rra_trace->ray_history_addr),
+                              nir_imm_int(b, offsetof(struct radv_ray_history_header, dispatch_index)), 4, 0);
       nir_def *dispatch_index = nir_iadd(b, nir_channel(b, dispatch_indices, 0), nir_channel(b, dispatch_indices, 1));
       nir_store_global(b, dispatch_index, dst_addr, .align_mul = 4);
       dst_addr = nir_iadd_imm(b, dst_addr, 4);

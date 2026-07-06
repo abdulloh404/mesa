@@ -88,8 +88,8 @@ ac_nir_unpack_arg(nir_builder *b, const struct ac_shader_args *ac_args, struct a
                   unsigned rshift, unsigned bitwidth);
 
 nir_def *
-ac_nir_load_smem(nir_builder *b, unsigned num_components, nir_def *addr, nir_def *offset,
-                 unsigned align_mul, enum gl_access_qualifier access);
+ac_nir_load_readonly(nir_builder *b, unsigned num_components, nir_def *addr, nir_def *offset,
+                     unsigned align_mul, enum gl_access_qualifier access);
 
 typedef struct {
    enum amd_gfx_level gfx_level;

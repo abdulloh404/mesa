@@ -20,10 +20,10 @@ radv_nir_load_sbt_entry(nir_builder *b, nir_def *base, nir_def *idx, enum radv_n
 {
    struct radv_nir_sbt_data data;
 
-   nir_def *desc = nir_pack_64_2x32(b, ac_nir_load_smem(b, 2, base, nir_imm_int(b, binding), 4, 0));
+   nir_def *desc = nir_pack_64_2x32(b, ac_nir_load_readonly(b, 2, base, nir_imm_int(b, binding), 4, 0));
 
    nir_def *stride_offset = nir_imm_int(b, binding + (binding == SBT_RAYGEN ? 8 : 16));
-   nir_def *stride = ac_nir_load_smem(b, 1, base, stride_offset, 4, 0);
+   nir_def *stride = ac_nir_load_readonly(b, 1, base, stride_offset, 4, 0);
 
    nir_def *addr = nir_iadd(b, desc, nir_u2u64(b, nir_iadd_imm(b, nir_imul(b, idx, stride), offset)));
 
@@ -306,8 +306,8 @@ radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv
       nir_pack_64_2x32_split(&b, ac_nir_load_arg(&b, &stage->args.ac, stage->args.ac.rt.traversal_shader_addr),
                              nir_imm_int(&b, compiler_info->hw.address32_hi));
 
-   nir_def *raygen_sbt = nir_pack_64_2x32(&b, ac_nir_load_smem(&b, 2, sbt_desc, nir_imm_int(&b, 0), 4, 0));
-   nir_def *launch_sizes = ac_nir_load_smem(&b, 3, launch_size_addr, nir_imm_int(&b, 0), 4, 0);
+   nir_def *raygen_sbt = nir_pack_64_2x32(&b, ac_nir_load_readonly(&b, 2, sbt_desc, nir_imm_int(&b, 0), 4, 0));
+   nir_def *launch_sizes = ac_nir_load_readonly(&b, 3, launch_size_addr, nir_imm_int(&b, 0), 4, 0);
 
    nir_def *wg_id_vec = nir_load_workgroup_id(&b);
    nir_def *wg_ids[3] = {
@@ -400,7 +400,8 @@ radv_build_rt_prolog(const struct radv_compiler_info *compiler_info, struct radv
    nir_def *id_y = nir_bcsel(&b, partial_oob, unswizzled_id_y, swizzled_id_y);
 
    /* shaderGroupBaseAlignment is RADV_RT_HANDLE_SIZE */
-   nir_def *raygen_addr = nir_pack_64_2x32(&b, ac_nir_load_smem(&b, 2, raygen_sbt, nir_imm_int(&b, 0), RADV_RT_HANDLE_SIZE, 0));
+   nir_def *raygen_addr =
+      nir_pack_64_2x32(&b, ac_nir_load_readonly(&b, 2, raygen_sbt, nir_imm_int(&b, 0), RADV_RT_HANDLE_SIZE, 0));
    nir_def *shader_record_ptr = nir_iadd_imm(&b, raygen_sbt, RADV_RT_HANDLE_SIZE);
 
    nir_def *params[RAYGEN_ARG_COUNT];
