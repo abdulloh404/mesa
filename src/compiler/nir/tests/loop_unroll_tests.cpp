@@ -244,6 +244,62 @@ loop_unroll_test_helper(nir_builder *bld, nir_def *init,
    nir_validate_shader(bld->shader, NULL);
 }
 
+static void
+unnecessary_phi_construction_helper(nir_builder* bld)
+{
+   nir_def *c0 = nir_imm_intN_t(bld, 0, 16);
+
+   nir_loop *l1 = nir_push_loop(bld);
+
+   nir_phi_instr *phi1_instr = nir_phi_instr_create(bld->shader);
+   nir_def_init(&phi1_instr->instr, &phi1_instr->def, 1, 16);
+   nir_phi_instr_add_src(phi1_instr, nir_loop_predecessor_block(l1), c0);
+
+   nir_def *c1 = &phi1_instr->def;
+   nir_def *c2 = nir_load_sample_mask_in(bld);
+   nir_def *c3 = nir_imm_int(bld, 0xAAAAAAAA);
+
+   nir_def *cond1 = nir_ine(bld, c2, c3);
+
+   nir_break_if(bld, cond1);
+
+   nir_def *c5 = nir_imm_intN_t(bld, 1, 16);
+   nir_def *c6 = nir_iadd(bld, c1, c5);
+   nir_def *c7 = nir_imm_intN_t(bld, 4, 16);
+   nir_def *cond2 = nir_ige(bld, c6, c7);
+
+   nir_break_if(bld, cond2);
+   nir_block *b4 = nir_loop_last_block(l1);
+   nir_block *b1 = nir_loop_first_block(l1);
+
+   nir_pop_loop(bld, l1);
+
+   nir_phi_instr_add_src(phi1_instr, b4, c6);
+   bld->cursor = nir_after_phis(b1);
+   nir_builder_instr_insert(bld, &phi1_instr->instr);
+
+   bld->cursor = nir_after_cf_node(&l1->cf_node);
+
+   nir_def *c9 = nir_iadd_imm(bld, c3, 1);
+   (void) c9;
+}
+
+static unsigned int
+count_load_const_matching(nir_function_impl *impl, uint32_t value)
+{
+   unsigned int count = 0;
+   nir_foreach_block(block, impl) {
+      nir_foreach_instr(instr, block) {
+         if (instr->type != nir_instr_type_load_const)
+            continue;
+         nir_load_const_instr *load_const = nir_instr_as_load_const(instr);
+         if (load_const->def.bit_size == 32 && load_const->value[0].u32 == value)
+            count++;
+      }
+   }
+   return count;
+}
+
 UNROLL_TEST_INSERT(iadd,     int,   0,     24,   4,
                    ige,      iadd,  false, TRUE, 6, 0)
 UNROLL_TEST_INSERT(iadd_rev, int,   0,     24,   4,
@@ -309,4 +365,17 @@ TEST_F(nir_loop_unroll_test, partial_unroll_oob_load_zero_init)
    ASSERT_TRUE(nir_opt_loop_unroll(bld.shader));
    EXPECT_EQ(4, count_used_instr(nir_op_flt));
    EXPECT_EQ(1, count_unused_instr(nir_op_flt));
+}
+
+/* If there is a load_const defined inside a loop and used outside of it,
+ * loop unrolling creates a chain of unnecessary phis.
+ */
+TEST_F(nir_loop_unroll_test, unnecessary_phi_after_unroll)
+{
+   unnecessary_phi_construction_helper(&bld);
+
+   nir_validate_shader(bld.shader, NULL);
+
+   ASSERT_TRUE(nir_opt_loop_unroll(bld.shader));
+   EXPECT_EQ(1, count_load_const_matching(bld.impl, 0xAAAAAAAA));
 }

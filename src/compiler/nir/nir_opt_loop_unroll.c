@@ -35,6 +35,25 @@
  */
 #define LOOP_UNROLL_LIMIT 26
 
+static bool
+rematerialize_constants_above_loop(nir_loop *loop)
+{
+   nir_block *top = nir_cf_node_as_block(nir_cf_node_prev(&loop->cf_node));
+   bool progress = false;
+
+   nir_foreach_block_in_cf_node(block, &loop->cf_node) {
+      nir_foreach_instr_safe(instr, block) {
+         if (instr->type != nir_instr_type_load_const)
+            continue;
+
+         nir_instr_move(nir_after_block(top), instr);
+         progress = true;
+      }
+   }
+
+   return progress;
+}
+
 /* Prepare this loop for unrolling by first converting to lcssa and then
  * converting the phis from the top level of the loop body to regs.
  * Partially converting out of SSA allows us to unroll the loop without having
@@ -48,6 +67,7 @@
 static void
 loop_prepare_for_unroll(nir_loop *loop)
 {
+   rematerialize_constants_above_loop(loop);
    nir_rematerialize_derefs_in_use_blocks_impl(
       nir_cf_node_get_function(&loop->cf_node));
 
