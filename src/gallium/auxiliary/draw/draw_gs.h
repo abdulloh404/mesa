@@ -133,6 +133,26 @@ void
 draw_geometry_shader_new_instance(struct draw_geometry_shader *gs);
 
 
+/* nir_exec geometry-shader backend (draw_gs_nir_exec.c).  Wires the gs vtable
+ * (prepare/run/fetch_inputs/fetch_outputs) to run NIR through the nir_exec
+ * interpreter instead of nir_to_tgsi + tgsi_exec. */
+
+/* Allocate the nir_exec GS wrapper (struct draw_geometry_shader is its first
+ * member) zero-initialized; returns &wrapper->base. */
+struct draw_geometry_shader *
+draw_gs_nir_exec_alloc(void);
+
+/* Build the nir_exec object + callbacks and wire the vtable on an already
+ * info-scanned base.  Returns false on failure. */
+bool
+draw_gs_nir_exec_create(struct draw_context *draw,
+                        struct draw_geometry_shader *gs,
+                        const struct pipe_shader_state *state);
+
+void
+draw_gs_nir_exec_delete(struct draw_geometry_shader *gs);
+
+
 /*
  * Returns the number of vertices emitted.
  * The vertex shader can emit any number of vertices as long as it's

@@ -42,14 +42,16 @@
 #include "util/u_memory.h"
 #include "util/u_inlines.h"
 #include "sp_quad.h"   /* only for #define QUAD_* tokens */
-#include "sp_tex_sample.h"
+#include "sp_context.h"
+#include "sp_nir_tex_sample.h"
 #include "sp_texture.h"
 #include "sp_tex_tile_cache.h"
+#include "nir.h"
+#include "nir_exec.h"
 
 
 /** Set to one to help debug texture sampling */
 #define DEBUG_TEX 0
-
 
 /*
  * Return fractional part of 'f'.  Used for computing interpolation weights.
@@ -499,19 +501,19 @@ coord_to_layer(float coord, unsigned first_layer, unsigned last_layer)
 }
 
 static void
-compute_gradient_1d(const float s[TGSI_QUAD_SIZE],
-                    const float t[TGSI_QUAD_SIZE],
-                    const float p[TGSI_QUAD_SIZE],
-                    float derivs[3][2][TGSI_QUAD_SIZE])
+compute_gradient_1d(const float s[NIR_EXEC_WAVESIZE],
+                    const float t[NIR_EXEC_WAVESIZE],
+                    const float p[NIR_EXEC_WAVESIZE],
+                    float derivs[3][2][NIR_EXEC_WAVESIZE])
 {
-   memset(derivs, 0, 6 * TGSI_QUAD_SIZE * sizeof(float));
+   memset(derivs, 0, 6 * NIR_EXEC_WAVESIZE * sizeof(float));
    derivs[0][0][0] = s[QUAD_BOTTOM_RIGHT] - s[QUAD_BOTTOM_LEFT];
    derivs[0][1][0] = s[QUAD_TOP_LEFT]     - s[QUAD_BOTTOM_LEFT];
 }
 
 static float
 compute_lambda_1d_explicit_gradients(const struct sp_sampler_view *sview,
-                                     const float derivs[3][2][TGSI_QUAD_SIZE],
+                                     const float derivs[3][2][NIR_EXEC_WAVESIZE],
                                      uint quad)
 {
    const struct pipe_resource *texture = sview->base.texture;
@@ -528,23 +530,23 @@ compute_lambda_1d_explicit_gradients(const struct sp_sampler_view *sview,
  */
 static float
 compute_lambda_1d(const struct sp_sampler_view *sview,
-                  const float s[TGSI_QUAD_SIZE],
-                  const float t[TGSI_QUAD_SIZE],
-                  const float p[TGSI_QUAD_SIZE])
+                  const float s[NIR_EXEC_WAVESIZE],
+                  const float t[NIR_EXEC_WAVESIZE],
+                  const float p[NIR_EXEC_WAVESIZE])
 {
-   float derivs[3][2][TGSI_QUAD_SIZE];
+   float derivs[3][2][NIR_EXEC_WAVESIZE];
    compute_gradient_1d(s, t, p, derivs);
    return compute_lambda_1d_explicit_gradients(sview, derivs, 0);
 }
 
 
 static void
-compute_gradient_2d(const float s[TGSI_QUAD_SIZE],
-                    const float t[TGSI_QUAD_SIZE],
-                    const float p[TGSI_QUAD_SIZE],
-                    float derivs[3][2][TGSI_QUAD_SIZE])
+compute_gradient_2d(const float s[NIR_EXEC_WAVESIZE],
+                    const float t[NIR_EXEC_WAVESIZE],
+                    const float p[NIR_EXEC_WAVESIZE],
+                    float derivs[3][2][NIR_EXEC_WAVESIZE])
 {
-   memset(derivs, 0, 6 * TGSI_QUAD_SIZE * sizeof(float));
+   memset(derivs, 0, 6 * NIR_EXEC_WAVESIZE * sizeof(float));
    derivs[0][0][0] = s[QUAD_BOTTOM_RIGHT] - s[QUAD_BOTTOM_LEFT];
    derivs[0][1][0] = s[QUAD_TOP_LEFT]     - s[QUAD_BOTTOM_LEFT];
    derivs[1][0][0] = t[QUAD_BOTTOM_RIGHT] - t[QUAD_BOTTOM_LEFT];
@@ -553,7 +555,7 @@ compute_gradient_2d(const float s[TGSI_QUAD_SIZE],
 
 static float
 compute_lambda_2d_explicit_gradients(const struct sp_sampler_view *sview,
-                                     const float derivs[3][2][TGSI_QUAD_SIZE],
+                                     const float derivs[3][2][NIR_EXEC_WAVESIZE],
                                      uint quad)
 {
    const struct pipe_resource *texture = sview->base.texture;
@@ -570,23 +572,23 @@ compute_lambda_2d_explicit_gradients(const struct sp_sampler_view *sview,
 
 static float
 compute_lambda_2d(const struct sp_sampler_view *sview,
-                  const float s[TGSI_QUAD_SIZE],
-                  const float t[TGSI_QUAD_SIZE],
-                  const float p[TGSI_QUAD_SIZE])
+                  const float s[NIR_EXEC_WAVESIZE],
+                  const float t[NIR_EXEC_WAVESIZE],
+                  const float p[NIR_EXEC_WAVESIZE])
 {
-   float derivs[3][2][TGSI_QUAD_SIZE];
+   float derivs[3][2][NIR_EXEC_WAVESIZE];
    compute_gradient_2d(s, t, p, derivs);
    return compute_lambda_2d_explicit_gradients(sview, derivs, 0);
 }
 
 
 static void
-compute_gradient_3d(const float s[TGSI_QUAD_SIZE],
-                    const float t[TGSI_QUAD_SIZE],
-                    const float p[TGSI_QUAD_SIZE],
-                    float derivs[3][2][TGSI_QUAD_SIZE])
+compute_gradient_3d(const float s[NIR_EXEC_WAVESIZE],
+                    const float t[NIR_EXEC_WAVESIZE],
+                    const float p[NIR_EXEC_WAVESIZE],
+                    float derivs[3][2][NIR_EXEC_WAVESIZE])
 {
-   memset(derivs, 0, 6 * TGSI_QUAD_SIZE * sizeof(float));
+   memset(derivs, 0, 6 * NIR_EXEC_WAVESIZE * sizeof(float));
    derivs[0][0][0] = fabsf(s[QUAD_BOTTOM_RIGHT] - s[QUAD_BOTTOM_LEFT]);
    derivs[0][1][0] = fabsf(s[QUAD_TOP_LEFT]     - s[QUAD_BOTTOM_LEFT]);
    derivs[1][0][0] = fabsf(t[QUAD_BOTTOM_RIGHT] - t[QUAD_BOTTOM_LEFT]);
@@ -597,7 +599,7 @@ compute_gradient_3d(const float s[TGSI_QUAD_SIZE],
 
 static float
 compute_lambda_3d_explicit_gradients(const struct sp_sampler_view *sview,
-                                     const float derivs[3][2][TGSI_QUAD_SIZE],
+                                     const float derivs[3][2][NIR_EXEC_WAVESIZE],
                                      uint quad)
 {
    const struct pipe_resource *texture = sview->base.texture;
@@ -618,11 +620,11 @@ compute_lambda_3d_explicit_gradients(const struct sp_sampler_view *sview,
 
 static float
 compute_lambda_3d(const struct sp_sampler_view *sview,
-                  const float s[TGSI_QUAD_SIZE],
-                  const float t[TGSI_QUAD_SIZE],
-                  const float p[TGSI_QUAD_SIZE])
+                  const float s[NIR_EXEC_WAVESIZE],
+                  const float t[NIR_EXEC_WAVESIZE],
+                  const float p[NIR_EXEC_WAVESIZE])
 {
-   float derivs[3][2][TGSI_QUAD_SIZE];
+   float derivs[3][2][NIR_EXEC_WAVESIZE];
    compute_gradient_3d(s, t, p, derivs);
    return compute_lambda_3d_explicit_gradients(sview, derivs, 0);
 }
@@ -630,7 +632,7 @@ compute_lambda_3d(const struct sp_sampler_view *sview,
 
 static float
 compute_lambda_cube_explicit_gradients(const struct sp_sampler_view *sview,
-                                       const float derivs[3][2][TGSI_QUAD_SIZE],
+                                       const float derivs[3][2][NIR_EXEC_WAVESIZE],
                                        uint quad)
 {
    const struct pipe_resource *texture = sview->base.texture;
@@ -650,11 +652,11 @@ compute_lambda_cube_explicit_gradients(const struct sp_sampler_view *sview,
 
 static float
 compute_lambda_cube(const struct sp_sampler_view *sview,
-                    const float s[TGSI_QUAD_SIZE],
-                    const float t[TGSI_QUAD_SIZE],
-                    const float p[TGSI_QUAD_SIZE])
+                    const float s[NIR_EXEC_WAVESIZE],
+                    const float t[NIR_EXEC_WAVESIZE],
+                    const float p[NIR_EXEC_WAVESIZE])
 {
-   float derivs[3][2][TGSI_QUAD_SIZE];
+   float derivs[3][2][NIR_EXEC_WAVESIZE];
    compute_gradient_3d(s, t, p, derivs);
    return compute_lambda_cube_explicit_gradients(sview, derivs, 0);
 }
@@ -665,9 +667,9 @@ compute_lambda_cube(const struct sp_sampler_view *sview,
  */
 static float
 compute_lambda_vert(const struct sp_sampler_view *sview,
-                    const float s[TGSI_QUAD_SIZE],
-                    const float t[TGSI_QUAD_SIZE],
-                    const float p[TGSI_QUAD_SIZE])
+                    const float s[NIR_EXEC_WAVESIZE],
+                    const float t[NIR_EXEC_WAVESIZE],
+                    const float p[NIR_EXEC_WAVESIZE])
 {
    return 0.0f;
 }
@@ -1122,12 +1124,12 @@ print_sample(const char *function, const float *rgba)
 {
    debug_printf("%s %g %g %g %g\n",
                 function,
-                rgba[0], rgba[TGSI_NUM_CHANNELS], rgba[2*TGSI_NUM_CHANNELS], rgba[3*TGSI_NUM_CHANNELS]);
+                rgba[0], rgba[NIR_EXEC_NUM_CHANNELS], rgba[2*NIR_EXEC_NUM_CHANNELS], rgba[3*NIR_EXEC_NUM_CHANNELS]);
 }
 
 
 static void
-print_sample_4(const char *function, float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+print_sample_4(const char *function, float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    debug_printf("%s %g %g %g %g, %g %g %g %g, %g %g %g %g, %g %g %g %g\n",
                 function,
@@ -1183,9 +1185,9 @@ img_filter_2d_linear_repeat_POT(const struct sp_sampler_view *sp_sview,
    }
 
    /* interpolate R, G, B, A */
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++) {
-      rgba[TGSI_NUM_CHANNELS*c] = lerp_2d(xw, yw, 
-                                       tx[0][c], tx[1][c], 
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++) {
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = lerp_2d(xw, yw,
+                                       tx[0][c], tx[1][c],
                                        tx[2][c], tx[3][c]);
    }
 
@@ -1221,8 +1223,8 @@ img_filter_2d_nearest_repeat_POT(const struct sp_sampler_view *sp_sview,
    addr.bits.z = sp_sview->base.u.tex.first_layer;
 
    out = get_texel_2d_no_border(sp_sview, addr, x0, y0);
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = out[c];
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = out[c];
 
    if (DEBUG_TEX) {
       print_sample(__func__, rgba);
@@ -1264,8 +1266,8 @@ img_filter_2d_nearest_clamp_POT(const struct sp_sampler_view *sp_sview,
       y0 = ypot - 1;
    
    out = get_texel_2d_no_border(sp_sview, addr, x0, y0);
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = out[c];
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = out[c];
 
    if (DEBUG_TEX) {
       print_sample(__func__, rgba);
@@ -1295,8 +1297,8 @@ img_filter_1d_nearest(const struct sp_sampler_view *sp_sview,
 
    out = get_texel_1d_array(sp_sview, sp_samp, addr, x,
                             sp_sview->base.u.tex.first_layer);
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = out[c];
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = out[c];
 
    if (DEBUG_TEX) {
       print_sample(__func__, rgba);
@@ -1327,8 +1329,8 @@ img_filter_1d_array_nearest(const struct sp_sampler_view *sp_sview,
    sp_samp->nearest_texcoord_s(args->s, width, args->offset[0], &x);
 
    out = get_texel_1d_array(sp_sview, sp_samp, addr, x, layer);
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = out[c];
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = out[c];
 
    if (DEBUG_TEX) {
       print_sample(__func__, rgba);
@@ -1361,8 +1363,8 @@ img_filter_2d_nearest(const struct sp_sampler_view *sp_sview,
    sp_samp->nearest_texcoord_t(args->t, height, args->offset[1], &y);
 
    out = get_texel_2d(sp_sview, sp_samp, addr, x, y);
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = out[c];
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = out[c];
 
    if (DEBUG_TEX) {
       print_sample(__func__, rgba);
@@ -1396,8 +1398,8 @@ img_filter_2d_array_nearest(const struct sp_sampler_view *sp_sview,
    sp_samp->nearest_texcoord_t(args->t, height, args->offset[1], &y);
 
    out = get_texel_2d_array(sp_sview, sp_samp, addr, x, y, layer);
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = out[c];
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = out[c];
 
    if (DEBUG_TEX) {
       print_sample(__func__, rgba);
@@ -1440,8 +1442,8 @@ img_filter_cube_nearest(const struct sp_sampler_view *sp_sview,
    }
 
    out = get_texel_cube_array(sp_sview, sp_samp, addr, x, y, layerface);
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = out[c];
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = out[c];
 
    if (DEBUG_TEX) {
       print_sample(__func__, rgba);
@@ -1475,8 +1477,8 @@ img_filter_cube_array_nearest(const struct sp_sampler_view *sp_sview,
    sp_samp->nearest_texcoord_t(args->t, height, args->offset[1], &y);
 
    out = get_texel_cube_array(sp_sview, sp_samp, addr, x, y, layerface);
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = out[c];
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = out[c];
 
    if (DEBUG_TEX) {
       print_sample(__func__, rgba);
@@ -1510,8 +1512,8 @@ img_filter_3d_nearest(const struct sp_sampler_view *sp_sview,
    addr.bits.level = args->level;
 
    out = get_texel_3d(sp_sview, sp_samp, addr, x, y, z);
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = out[c];
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = out[c];
 }
 
 
@@ -1542,8 +1544,8 @@ img_filter_1d_linear(const struct sp_sampler_view *sp_sview,
                             sp_sview->base.u.tex.first_layer);
 
    /* interpolate R, G, B, A */
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = lerp(xw, tx0[c], tx1[c]);
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = lerp(xw, tx0[c], tx1[c]);
 }
 
 
@@ -1574,8 +1576,8 @@ img_filter_1d_array_linear(const struct sp_sampler_view *sp_sview,
    tx1 = get_texel_1d_array(sp_sview, sp_samp, addr, x1, layer);
 
    /* interpolate R, G, B, A */
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] = lerp(xw, tx0[c], tx1[c]);
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = lerp(xw, tx0[c], tx1[c]);
 }
 
 /*
@@ -1645,6 +1647,24 @@ get_gather_value(const struct sp_sampler_view *sp_sview,
 }
 
 
+/* Shared tail of the 2x2 (bilinear) image filters: gather one component, or
+ * interpolate RGBA from the four taps tx[]. */
+static inline void
+filter_2x2_finish(const struct sp_sampler_view *sp_sview,
+                  const struct img_filter_args *args,
+                  const float *tx[4], float xw, float yw, float *rgba)
+{
+   if (args->gather_only) {
+      for (int c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+         rgba[NIR_EXEC_NUM_CHANNELS * c] =
+            get_gather_value(sp_sview, c, args->gather_comp, tx);
+   } else {
+      for (int c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+         rgba[NIR_EXEC_NUM_CHANNELS * c] =
+            lerp_2d(xw, yw, tx[0][c], tx[1][c], tx[2][c], tx[3][c]);
+   }
+}
+
 static void
 img_filter_2d_linear(const struct sp_sampler_view *sp_sview,
                      const struct sp_sampler *sp_samp,
@@ -1658,7 +1678,6 @@ img_filter_2d_linear(const struct sp_sampler_view *sp_sview,
    float xw, yw; /* weights */
    union tex_tile_address addr;
    const float *tx[4];
-   int c;
 
    assert(width > 0);
    assert(height > 0);
@@ -1675,18 +1694,7 @@ img_filter_2d_linear(const struct sp_sampler_view *sp_sview,
    tx[2] = get_texel_2d(sp_sview, sp_samp, addr, x0, y1);
    tx[3] = get_texel_2d(sp_sview, sp_samp, addr, x1, y1);
 
-   if (args->gather_only) {
-      for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-         rgba[TGSI_NUM_CHANNELS*c] = get_gather_value(sp_sview, c,
-                                                      args->gather_comp,
-                                                      tx);
-   } else {
-      /* interpolate R, G, B, A */
-      for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-         rgba[TGSI_NUM_CHANNELS*c] = lerp_2d(xw, yw,
-                                             tx[0][c], tx[1][c],
-                                             tx[2][c], tx[3][c]);
-   }
+   filter_2x2_finish(sp_sview, args, tx, xw, yw, rgba);
 }
 
 
@@ -1705,7 +1713,6 @@ img_filter_2d_array_linear(const struct sp_sampler_view *sp_sview,
    float xw, yw; /* weights */
    union tex_tile_address addr;
    const float *tx[4];
-   int c;
 
    assert(width > 0);
    assert(height > 0);
@@ -1721,18 +1728,7 @@ img_filter_2d_array_linear(const struct sp_sampler_view *sp_sview,
    tx[2] = get_texel_2d_array(sp_sview, sp_samp, addr, x0, y1, layer);
    tx[3] = get_texel_2d_array(sp_sview, sp_samp, addr, x1, y1, layer);
 
-   if (args->gather_only) {
-      for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-         rgba[TGSI_NUM_CHANNELS*c] = get_gather_value(sp_sview, c,
-                                                      args->gather_comp,
-                                                      tx);
-   } else {
-      /* interpolate R, G, B, A */
-      for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-         rgba[TGSI_NUM_CHANNELS*c] = lerp_2d(xw, yw,
-                                             tx[0][c], tx[1][c],
-                                             tx[2][c], tx[3][c]);
-   }
+   filter_2x2_finish(sp_sview, args, tx, xw, yw, rgba);
 }
 
 
@@ -1750,9 +1746,8 @@ img_filter_cube_linear(const struct sp_sampler_view *sp_sview,
    float xw, yw; /* weights */
    union tex_tile_address addr;
    const float *tx[4];
-   float corner0[TGSI_QUAD_SIZE], corner1[TGSI_QUAD_SIZE],
-         corner2[TGSI_QUAD_SIZE], corner3[TGSI_QUAD_SIZE];
-   int c;
+   float corner0[NIR_EXEC_WAVESIZE], corner1[NIR_EXEC_WAVESIZE],
+         corner2[NIR_EXEC_WAVESIZE], corner3[NIR_EXEC_WAVESIZE];
 
    assert(width > 0);
    assert(height > 0);
@@ -1786,18 +1781,7 @@ img_filter_cube_linear(const struct sp_sampler_view *sp_sview,
       tx[3] = get_texel_cube_array(sp_sview, sp_samp, addr, x1, y1, layer + args->face_id);
    }
 
-   if (args->gather_only) {
-      for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-         rgba[TGSI_NUM_CHANNELS*c] = get_gather_value(sp_sview, c,
-                                                      args->gather_comp,
-                                                      tx);
-   } else {
-      /* interpolate R, G, B, A */
-      for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-         rgba[TGSI_NUM_CHANNELS*c] = lerp_2d(xw, yw,
-                                             tx[0][c], tx[1][c],
-                                             tx[2][c], tx[3][c]);
-   }
+   filter_2x2_finish(sp_sview, args, tx, xw, yw, rgba);
 }
 
 
@@ -1818,10 +1802,10 @@ img_filter_cube_array_linear(const struct sp_sampler_view *sp_sview,
    int x0, y0, x1, y1;
    float xw, yw; /* weights */
    union tex_tile_address addr;
-   const float *tx[4];
-   float corner0[TGSI_QUAD_SIZE], corner1[TGSI_QUAD_SIZE],
-         corner2[TGSI_QUAD_SIZE], corner3[TGSI_QUAD_SIZE];
-   int c;
+   float tv[4][NIR_EXEC_NUM_CHANNELS];
+   const float *tx[4] = { tv[0], tv[1], tv[2], tv[3] };
+   float corner0[NIR_EXEC_WAVESIZE], corner1[NIR_EXEC_WAVESIZE],
+         corner2[NIR_EXEC_WAVESIZE], corner3[NIR_EXEC_WAVESIZE];
 
    assert(width > 0);
    assert(height > 0);
@@ -1843,30 +1827,23 @@ img_filter_cube_array_linear(const struct sp_sampler_view *sp_sview,
       sp_samp->linear_texcoord_t(args->t, height, args->offset[1], &y0, &y1, &yw);
    }
 
+   /* Copy each texel out immediately after fetch: a seamless cube-array edge
+    * sends the 4 texels to different faces (different z = layer+face) and thus
+    * different tiles, which can evict one another in the texture tile cache and
+    * leave a stale pointer (same hazard as img_filter_3d_linear). */
    if (sp_samp->base.seamless_cube_map) {
-      tx[0] = get_texel_cube_seamless(sp_sview, addr, x0, y0, corner0, layer, args->face_id);
-      tx[1] = get_texel_cube_seamless(sp_sview, addr, x1, y0, corner1, layer, args->face_id);
-      tx[2] = get_texel_cube_seamless(sp_sview, addr, x0, y1, corner2, layer, args->face_id);
-      tx[3] = get_texel_cube_seamless(sp_sview, addr, x1, y1, corner3, layer, args->face_id);
+      memcpy(tv[0], get_texel_cube_seamless(sp_sview, addr, x0, y0, corner0, layer, args->face_id), sizeof(tv[0]));
+      memcpy(tv[1], get_texel_cube_seamless(sp_sview, addr, x1, y0, corner1, layer, args->face_id), sizeof(tv[0]));
+      memcpy(tv[2], get_texel_cube_seamless(sp_sview, addr, x0, y1, corner2, layer, args->face_id), sizeof(tv[0]));
+      memcpy(tv[3], get_texel_cube_seamless(sp_sview, addr, x1, y1, corner3, layer, args->face_id), sizeof(tv[0]));
    } else {
-      tx[0] = get_texel_cube_array(sp_sview, sp_samp, addr, x0, y0, layer + args->face_id);
-      tx[1] = get_texel_cube_array(sp_sview, sp_samp, addr, x1, y0, layer + args->face_id);
-      tx[2] = get_texel_cube_array(sp_sview, sp_samp, addr, x0, y1, layer + args->face_id);
-      tx[3] = get_texel_cube_array(sp_sview, sp_samp, addr, x1, y1, layer + args->face_id);
+      memcpy(tv[0], get_texel_cube_array(sp_sview, sp_samp, addr, x0, y0, layer + args->face_id), sizeof(tv[0]));
+      memcpy(tv[1], get_texel_cube_array(sp_sview, sp_samp, addr, x1, y0, layer + args->face_id), sizeof(tv[0]));
+      memcpy(tv[2], get_texel_cube_array(sp_sview, sp_samp, addr, x0, y1, layer + args->face_id), sizeof(tv[0]));
+      memcpy(tv[3], get_texel_cube_array(sp_sview, sp_samp, addr, x1, y1, layer + args->face_id), sizeof(tv[0]));
    }
 
-   if (args->gather_only) {
-      for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-         rgba[TGSI_NUM_CHANNELS*c] = get_gather_value(sp_sview, c,
-                                                      args->gather_comp,
-                                                      tx);
-   } else {
-      /* interpolate R, G, B, A */
-      for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-         rgba[TGSI_NUM_CHANNELS*c] = lerp_2d(xw, yw,
-                                             tx[0][c], tx[1][c],
-                                             tx[2][c], tx[3][c]);
-   }
+   filter_2x2_finish(sp_sview, args, tx, xw, yw, rgba);
 }
 
 static void
@@ -1882,7 +1859,7 @@ img_filter_3d_linear(const struct sp_sampler_view *sp_sview,
    int x0, x1, y0, y1, z0, z1;
    float xw, yw, zw; /* interpolation weights */
    union tex_tile_address addr;
-   const float *tx00, *tx01, *tx02, *tx03, *tx10, *tx11, *tx12, *tx13;
+   float v[8][NIR_EXEC_NUM_CHANNELS];
    int c;
 
    addr.value = 0;
@@ -1896,23 +1873,24 @@ img_filter_3d_linear(const struct sp_sampler_view *sp_sview,
    sp_samp->linear_texcoord_t(args->t, height, args->offset[1], &y0, &y1, &yw);
    sp_samp->linear_texcoord_p(args->p, depth,  args->offset[2], &z0, &z1, &zw);
 
-   tx00 = get_texel_3d(sp_sview, sp_samp, addr, x0, y0, z0);
-   tx01 = get_texel_3d(sp_sview, sp_samp, addr, x1, y0, z0);
-   tx02 = get_texel_3d(sp_sview, sp_samp, addr, x0, y1, z0);
-   tx03 = get_texel_3d(sp_sview, sp_samp, addr, x1, y1, z0);
-      
-   tx10 = get_texel_3d(sp_sview, sp_samp, addr, x0, y0, z1);
-   tx11 = get_texel_3d(sp_sview, sp_samp, addr, x1, y0, z1);
-   tx12 = get_texel_3d(sp_sview, sp_samp, addr, x0, y1, z1);
-   tx13 = get_texel_3d(sp_sview, sp_samp, addr, x1, y1, z1);
-      
-      /* interpolate R, G, B, A */
-   for (c = 0; c < TGSI_NUM_CHANNELS; c++)
-      rgba[TGSI_NUM_CHANNELS*c] =  lerp_3d(xw, yw, zw,
-                                           tx00[c], tx01[c],
-                                           tx02[c], tx03[c],
-                                           tx10[c], tx11[c],
-                                           tx12[c], tx13[c]);
+   /* Copy each texel out immediately after fetch. A linear 3D filter touches
+    * 8 texels spanning up to 8 tiles across two z-layers, which can exceed the
+    * texture tile cache's collision-free set; a later fetch may then evict a
+    * tile already fetched here and leave its pointer dangling. */
+   memcpy(v[0], get_texel_3d(sp_sview, sp_samp, addr, x0, y0, z0), sizeof(v[0]));
+   memcpy(v[1], get_texel_3d(sp_sview, sp_samp, addr, x1, y0, z0), sizeof(v[0]));
+   memcpy(v[2], get_texel_3d(sp_sview, sp_samp, addr, x0, y1, z0), sizeof(v[0]));
+   memcpy(v[3], get_texel_3d(sp_sview, sp_samp, addr, x1, y1, z0), sizeof(v[0]));
+   memcpy(v[4], get_texel_3d(sp_sview, sp_samp, addr, x0, y0, z1), sizeof(v[0]));
+   memcpy(v[5], get_texel_3d(sp_sview, sp_samp, addr, x1, y0, z1), sizeof(v[0]));
+   memcpy(v[6], get_texel_3d(sp_sview, sp_samp, addr, x0, y1, z1), sizeof(v[0]));
+   memcpy(v[7], get_texel_3d(sp_sview, sp_samp, addr, x1, y1, z1), sizeof(v[0]));
+
+   /* interpolate R, G, B, A */
+   for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
+      rgba[NIR_EXEC_NUM_CHANNELS*c] = lerp_3d(xw, yw, zw,
+                                              v[0][c], v[1][c], v[2][c], v[3][c],
+                                              v[4][c], v[5][c], v[6][c], v[7][c]);
 }
 
 
@@ -1925,32 +1903,32 @@ img_filter_3d_linear(const struct sp_sampler_view *sp_sview,
  */
 static inline void
 compute_lod(const struct pipe_sampler_state *sampler,
-            enum tgsi_sampler_control control,
+            enum sp_lod_mode control,
             const float biased_lambda,
-            const float lod_in[TGSI_QUAD_SIZE],
-            float lod[TGSI_QUAD_SIZE])
+            const float lod_in[NIR_EXEC_WAVESIZE],
+            float lod[NIR_EXEC_WAVESIZE])
 {
    const float min_lod = sampler->min_lod;
    const float max_lod = sampler->max_lod;
    uint i;
 
    switch (control) {
-   case TGSI_SAMPLER_LOD_NONE:
-   case TGSI_SAMPLER_LOD_ZERO:
+   case SP_LOD_NONE:
+   case SP_LOD_ZERO:
       lod[0] = lod[1] = lod[2] = lod[3] = CLAMP(biased_lambda, min_lod, max_lod);
       break;
-   case TGSI_SAMPLER_DERIVS_EXPLICIT:
-      for (i = 0; i < TGSI_QUAD_SIZE; i++)
+   case SP_LOD_DERIVS:
+      for (i = 0; i < NIR_EXEC_WAVESIZE; i++)
          lod[i] = lod_in[i];
       break;
-   case TGSI_SAMPLER_LOD_BIAS:
-      for (i = 0; i < TGSI_QUAD_SIZE; i++) {
+   case SP_LOD_BIAS:
+      for (i = 0; i < NIR_EXEC_WAVESIZE; i++) {
          lod[i] = biased_lambda + lod_in[i];
          lod[i] = CLAMP(lod[i], min_lod, max_lod);
       }
       break;
-   case TGSI_SAMPLER_LOD_EXPLICIT:
-      for (i = 0; i < TGSI_QUAD_SIZE; i++) {
+   case SP_LOD_EXPLICIT:
+      for (i = 0; i < NIR_EXEC_WAVESIZE; i++) {
          lod[i] = CLAMP(lod_in[i], min_lod, max_lod);
       }
       break;
@@ -1969,13 +1947,13 @@ compute_lod(const struct pipe_sampler_state *sampler,
 static inline void
 compute_lambda_lod_unclamped(const struct sp_sampler_view *sp_sview,
                              const struct sp_sampler *sp_samp,
-                             const float s[TGSI_QUAD_SIZE],
-                             const float t[TGSI_QUAD_SIZE],
-                             const float p[TGSI_QUAD_SIZE],
-                             const float derivs[3][2][TGSI_QUAD_SIZE],
-                             const float lod_in[TGSI_QUAD_SIZE],
-                             enum tgsi_sampler_control control,
-                             float lod[TGSI_QUAD_SIZE])
+                             const float s[NIR_EXEC_WAVESIZE],
+                             const float t[NIR_EXEC_WAVESIZE],
+                             const float p[NIR_EXEC_WAVESIZE],
+                             const float derivs[3][2][NIR_EXEC_WAVESIZE],
+                             const float lod_in[NIR_EXEC_WAVESIZE],
+                             enum sp_lod_mode control,
+                             float lod[NIR_EXEC_WAVESIZE])
 {
    const struct pipe_sampler_state *sampler = &sp_samp->base;
    const float lod_bias = sampler->lod_bias;
@@ -1983,27 +1961,27 @@ compute_lambda_lod_unclamped(const struct sp_sampler_view *sp_sview,
    uint i;
 
    switch (control) {
-   case TGSI_SAMPLER_LOD_NONE:
+   case SP_LOD_NONE:
       lambda = sp_sview->compute_lambda(sp_sview, s, t, p) + lod_bias;
       lod[0] = lod[1] = lod[2] = lod[3] = lambda;
       break;
-   case TGSI_SAMPLER_DERIVS_EXPLICIT:
-      for (i = 0; i < TGSI_QUAD_SIZE; i++)
+   case SP_LOD_DERIVS:
+      for (i = 0; i < NIR_EXEC_WAVESIZE; i++)
          lod[i] = sp_sview->compute_lambda_from_grad(sp_sview, derivs, i);
       break;
-   case TGSI_SAMPLER_LOD_BIAS:
+   case SP_LOD_BIAS:
       lambda = sp_sview->compute_lambda(sp_sview, s, t, p) + lod_bias;
-      for (i = 0; i < TGSI_QUAD_SIZE; i++) {
+      for (i = 0; i < NIR_EXEC_WAVESIZE; i++) {
          lod[i] = lambda + lod_in[i];
       }
       break;
-   case TGSI_SAMPLER_LOD_EXPLICIT:
-      for (i = 0; i < TGSI_QUAD_SIZE; i++) {
+   case SP_LOD_EXPLICIT:
+      for (i = 0; i < NIR_EXEC_WAVESIZE; i++) {
          lod[i] = lod_in[i] + lod_bias;
       }
       break;
-   case TGSI_SAMPLER_LOD_ZERO:
-   case TGSI_SAMPLER_GATHER:
+   case SP_LOD_ZERO:
+   case SP_LOD_GATHER:
       lod[0] = lod[1] = lod[2] = lod[3] = lod_bias;
       break;
    default:
@@ -2019,13 +1997,13 @@ compute_lambda_lod_unclamped(const struct sp_sampler_view *sp_sview,
 static inline void
 compute_lambda_lod(const struct sp_sampler_view *sp_sview,
                    const struct sp_sampler *sp_samp,
-                   const float s[TGSI_QUAD_SIZE],
-                   const float t[TGSI_QUAD_SIZE],
-                   const float p[TGSI_QUAD_SIZE],
-                   float derivs[3][2][TGSI_QUAD_SIZE],
-                   const float lod_in[TGSI_QUAD_SIZE],
-                   enum tgsi_sampler_control control,
-                   float lod[TGSI_QUAD_SIZE])
+                   const float s[NIR_EXEC_WAVESIZE],
+                   const float t[NIR_EXEC_WAVESIZE],
+                   const float p[NIR_EXEC_WAVESIZE],
+                   float derivs[3][2][NIR_EXEC_WAVESIZE],
+                   const float lod_in[NIR_EXEC_WAVESIZE],
+                   enum sp_lod_mode control,
+                   float lod[NIR_EXEC_WAVESIZE])
 {
    const struct pipe_sampler_state *sampler = &sp_samp->base;
    const float min_lod = sampler->min_lod;
@@ -2034,16 +2012,9 @@ compute_lambda_lod(const struct sp_sampler_view *sp_sview,
 
    compute_lambda_lod_unclamped(sp_sview, sp_samp,
                                 s, t, p, derivs, lod_in, control, lod);
-   for (i = 0; i < TGSI_QUAD_SIZE; i++) {
+   for (i = 0; i < NIR_EXEC_WAVESIZE; i++) {
       lod[i] = CLAMP(lod[i], min_lod, max_lod);
    }
-}
-
-static inline unsigned
-get_gather_component(const float lod_in[TGSI_QUAD_SIZE])
-{
-   /* gather component is stored in lod_in slot as unsigned */
-   return (*(unsigned int *)lod_in) & 0x3;
 }
 
 /**
@@ -2053,8 +2024,8 @@ get_gather_component(const float lod_in[TGSI_QUAD_SIZE])
 static void
 clamp_lod(const struct sp_sampler_view *sp_sview,
           const struct sp_sampler *sp_samp,
-          const float lod[TGSI_QUAD_SIZE],
-          float clamped[TGSI_QUAD_SIZE])
+          const float lod[NIR_EXEC_WAVESIZE],
+          float clamped[NIR_EXEC_WAVESIZE])
 {
    const float min_lod = sp_samp->base.min_lod;
    const float max_lod = sp_samp->base.max_lod;
@@ -2062,7 +2033,7 @@ clamp_lod(const struct sp_sampler_view *sp_sview,
    const float max_level = sp_sview->base.u.tex.last_level;
    int i;
 
-   for (i = 0; i < TGSI_QUAD_SIZE; i++) {
+   for (i = 0; i < NIR_EXEC_WAVESIZE; i++) {
       float cl = lod[i];
 
       cl = CLAMP(cl, min_lod, max_lod);
@@ -2077,8 +2048,8 @@ clamp_lod(const struct sp_sampler_view *sp_sview,
 static void
 mip_rel_level_linear(const struct sp_sampler_view *sp_sview,
                      const struct sp_sampler *sp_samp,
-                     const float lod[TGSI_QUAD_SIZE],
-                     float level[TGSI_QUAD_SIZE])
+                     const float lod[NIR_EXEC_WAVESIZE],
+                     float level[NIR_EXEC_WAVESIZE])
 {
    clamp_lod(sp_sview, sp_samp, lod, level);
 }
@@ -2088,29 +2059,29 @@ mip_filter_linear(const struct sp_sampler_view *sp_sview,
                   const struct sp_sampler *sp_samp,
                   img_filter_func min_filter,
                   img_filter_func mag_filter,
-                  const float s[TGSI_QUAD_SIZE],
-                  const float t[TGSI_QUAD_SIZE],
-                  const float p[TGSI_QUAD_SIZE],
+                  const float s[NIR_EXEC_WAVESIZE],
+                  const float t[NIR_EXEC_WAVESIZE],
+                  const float p[NIR_EXEC_WAVESIZE],
                   int gather_comp,
-                  const float lod[TGSI_QUAD_SIZE],
+                  const float lod[NIR_EXEC_WAVESIZE],
                   const struct filter_args *filt_args,
-                  float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+                  float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    const struct pipe_sampler_view *psview = &sp_sview->base;
    int j;
    struct img_filter_args args;
 
-   args.offset = filt_args->offset;
-   args.gather_only = filt_args->control == TGSI_SAMPLER_GATHER;
+   args.gather_only = filt_args->control == SP_LOD_GATHER;
    args.gather_comp = gather_comp;
 
-   for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+   for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
       const int level0 = psview->u.tex.first_level + (int)lod[j];
 
       args.s = s[j];
       args.t = t[j];
       args.p = p[j];
       args.face_id = filt_args->faces[j];
+      args.offset = filt_args->offset[j];
 
       if (lod[j] <= 0.0 && !args.gather_only) {
          args.level = psview->u.tex.first_level;
@@ -2122,7 +2093,7 @@ mip_filter_linear(const struct sp_sampler_view *sp_sview,
       }
       else {
          float levelBlend = frac(lod[j]);
-         float rgbax[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE];
+         float rgbax[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE];
          int c;
 
          args.level = level0;
@@ -2148,13 +2119,13 @@ mip_filter_linear(const struct sp_sampler_view *sp_sview,
 static void
 mip_rel_level_nearest(const struct sp_sampler_view *sp_sview,
                       const struct sp_sampler *sp_samp,
-                      const float lod[TGSI_QUAD_SIZE],
-                      float level[TGSI_QUAD_SIZE])
+                      const float lod[NIR_EXEC_WAVESIZE],
+                      float level[NIR_EXEC_WAVESIZE])
 {
    int j;
 
    clamp_lod(sp_sview, sp_samp, lod, level);
-   for (j = 0; j < TGSI_QUAD_SIZE; j++)
+   for (j = 0; j < NIR_EXEC_WAVESIZE; j++)
       /* TODO: It should rather be:
        * level[j] = ceil(level[j] + 0.5F) - 1.0F;
        */
@@ -2171,27 +2142,27 @@ mip_filter_nearest(const struct sp_sampler_view *sp_sview,
                    const struct sp_sampler *sp_samp,
                    img_filter_func min_filter,
                    img_filter_func mag_filter,
-                   const float s[TGSI_QUAD_SIZE],
-                   const float t[TGSI_QUAD_SIZE],
-                   const float p[TGSI_QUAD_SIZE],
+                   const float s[NIR_EXEC_WAVESIZE],
+                   const float t[NIR_EXEC_WAVESIZE],
+                   const float p[NIR_EXEC_WAVESIZE],
                    int gather_component,
-                   const float lod[TGSI_QUAD_SIZE],
+                   const float lod[NIR_EXEC_WAVESIZE],
                    const struct filter_args *filt_args,
-                   float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+                   float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    const struct pipe_sampler_view *psview = &sp_sview->base;
    int j;
    struct img_filter_args args;
 
-   args.offset = filt_args->offset;
-   args.gather_only = filt_args->control == TGSI_SAMPLER_GATHER;
+   args.gather_only = filt_args->control == SP_LOD_GATHER;
    args.gather_comp = gather_component;
 
-   for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+   for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
       args.s = s[j];
       args.t = t[j];
       args.p = p[j];
       args.face_id = filt_args->faces[j];
+      args.offset = filt_args->offset[j];
 
       if (lod[j] <= 0.0f && !args.gather_only) {
          args.level = psview->u.tex.first_level;
@@ -2215,12 +2186,12 @@ mip_filter_nearest(const struct sp_sampler_view *sp_sview,
 static void
 mip_rel_level_none(const struct sp_sampler_view *sp_sview,
                    const struct sp_sampler *sp_samp,
-                   const float lod[TGSI_QUAD_SIZE],
-                   float level[TGSI_QUAD_SIZE])
+                   const float lod[NIR_EXEC_WAVESIZE],
+                   float level[NIR_EXEC_WAVESIZE])
 {
    int j;
 
-   for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+   for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
       level[j] = 0;
    }
 }
@@ -2230,27 +2201,27 @@ mip_filter_none(const struct sp_sampler_view *sp_sview,
                 const struct sp_sampler *sp_samp,
                 img_filter_func min_filter,
                 img_filter_func mag_filter,
-                const float s[TGSI_QUAD_SIZE],
-                const float t[TGSI_QUAD_SIZE],
-                const float p[TGSI_QUAD_SIZE],
+                const float s[NIR_EXEC_WAVESIZE],
+                const float t[NIR_EXEC_WAVESIZE],
+                const float p[NIR_EXEC_WAVESIZE],
                 int gather_component,
-                const float lod[TGSI_QUAD_SIZE],
+                const float lod[NIR_EXEC_WAVESIZE],
                 const struct filter_args *filt_args,
-                float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+                float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    int j;
    struct img_filter_args args;
 
    args.level = sp_sview->base.u.tex.first_level;
-   args.offset = filt_args->offset;
-   args.gather_only = filt_args->control == TGSI_SAMPLER_GATHER;
+   args.gather_only = filt_args->control == SP_LOD_GATHER;
    args.gather_comp = gather_component;
 
-   for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+   for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
       args.s = s[j];
       args.t = t[j];
       args.p = p[j];
       args.face_id = filt_args->faces[j];
+      args.offset = filt_args->offset[j];
       if (lod[j] <= 0.0f && !args.gather_only) {
          mag_filter(sp_sview, sp_samp, &args, &rgba[0][j]);
       }
@@ -2267,8 +2238,8 @@ mip_filter_none(const struct sp_sampler_view *sp_sview,
 static void
 mip_rel_level_none_no_filter_select(const struct sp_sampler_view *sp_sview,
                                     const struct sp_sampler *sp_samp,
-                                    const float lod[TGSI_QUAD_SIZE],
-                                    float level[TGSI_QUAD_SIZE])
+                                    const float lod[NIR_EXEC_WAVESIZE],
+                                    float level[NIR_EXEC_WAVESIZE])
 {
    mip_rel_level_none(sp_sview, sp_samp, lod, level);
 }
@@ -2278,25 +2249,25 @@ mip_filter_none_no_filter_select(const struct sp_sampler_view *sp_sview,
                                  const struct sp_sampler *sp_samp,
                                  img_filter_func min_filter,
                                  img_filter_func mag_filter,
-                                 const float s[TGSI_QUAD_SIZE],
-                                 const float t[TGSI_QUAD_SIZE],
-                                 const float p[TGSI_QUAD_SIZE],
+                                 const float s[NIR_EXEC_WAVESIZE],
+                                 const float t[NIR_EXEC_WAVESIZE],
+                                 const float p[NIR_EXEC_WAVESIZE],
                                  int gather_comp,
-                                 const float lod_in[TGSI_QUAD_SIZE],
+                                 const float lod_in[NIR_EXEC_WAVESIZE],
                                  const struct filter_args *filt_args,
-                                 float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+                                 float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    int j;
    struct img_filter_args args;
    args.level = sp_sview->base.u.tex.first_level;
-   args.offset = filt_args->offset;
-   args.gather_only = filt_args->control == TGSI_SAMPLER_GATHER;
+   args.gather_only = filt_args->control == SP_LOD_GATHER;
    args.gather_comp = gather_comp;
-   for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+   for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
       args.s = s[j];
       args.t = t[j];
       args.p = p[j];
       args.face_id = filt_args->faces[j];
+      args.offset = filt_args->offset[j];
       mag_filter(sp_sview, sp_samp, &args, &rgba[0][j]);
    }
 }
@@ -2340,15 +2311,15 @@ img_filter_2d_ewa(const struct sp_sampler_view *sp_sview,
                   const struct sp_sampler *sp_samp,
                   img_filter_func min_filter,
                   img_filter_func mag_filter,
-                  const float s[TGSI_QUAD_SIZE],
-                  const float t[TGSI_QUAD_SIZE],
-                  const float p[TGSI_QUAD_SIZE],
-                  const uint faces[TGSI_QUAD_SIZE],
+                  const float s[NIR_EXEC_WAVESIZE],
+                  const float t[NIR_EXEC_WAVESIZE],
+                  const float p[NIR_EXEC_WAVESIZE],
+                  const uint faces[NIR_EXEC_WAVESIZE],
                   const int8_t *offset,
                   unsigned level,
                   const float dudx, const float dvdx,
                   const float dudy, const float dvdy,
-                  float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+                  float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    const struct pipe_resource *texture = sp_sview->base.texture;
 
@@ -2379,10 +2350,10 @@ img_filter_2d_ewa(const struct sp_sampler_view *sp_sview,
    const float box_u = 2.0f / d * sqrtf(d*C*F); /* box_u -> half of bbox with   */
    const float box_v = 2.0f / d * sqrtf(A*d*F); /* box_v -> half of bbox height */
 
-   float rgba_temp[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE];
-   float s_buffer[TGSI_QUAD_SIZE];
-   float t_buffer[TGSI_QUAD_SIZE];
-   float weight_buffer[TGSI_QUAD_SIZE];
+   float rgba_temp[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE];
+   float s_buffer[NIR_EXEC_WAVESIZE];
+   float t_buffer[NIR_EXEC_WAVESIZE];
+   float weight_buffer[NIR_EXEC_WAVESIZE];
    int j;
 
    /* Scale ellipse formula to directly index the Filter Lookup Table.
@@ -2406,7 +2377,7 @@ img_filter_2d_ewa(const struct sp_sampler_view *sp_sview,
    args.level = level;
    args.offset = offset;
 
-   for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+   for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
       /* Heckbert MS thesis, p. 59; scan over the bounding box of the ellipse
        * and incrementally update the value of Ax^2+Bxy*Cy^2; when this
        * value, q, is less than F, we're inside the ellipse
@@ -2448,7 +2419,7 @@ img_filter_2d_ewa(const struct sp_sampler_view *sp_sview,
                t_buffer[buffer_next] = (v + 0.5f) / height;
             
                buffer_next++;
-               if (buffer_next == TGSI_QUAD_SIZE) {
+               if (buffer_next == NIR_EXEC_WAVESIZE) {
                   /* 4 texel coords are in the buffer -> read it now */
                   unsigned jj;
                   /* it is assumed that samp->min_img_filter is set to
@@ -2533,8 +2504,8 @@ img_filter_2d_ewa(const struct sp_sampler_view *sp_sview,
 static void
 mip_rel_level_linear_aniso(const struct sp_sampler_view *sp_sview,
                            const struct sp_sampler *sp_samp,
-                           const float lod[TGSI_QUAD_SIZE],
-                           float level[TGSI_QUAD_SIZE])
+                           const float lod[NIR_EXEC_WAVESIZE],
+                           float level[NIR_EXEC_WAVESIZE])
 {
    mip_rel_level_linear(sp_sview, sp_samp, lod, level);
 }
@@ -2547,19 +2518,19 @@ mip_filter_linear_aniso(const struct sp_sampler_view *sp_sview,
                         const struct sp_sampler *sp_samp,
                         img_filter_func min_filter,
                         img_filter_func mag_filter,
-                        const float s[TGSI_QUAD_SIZE],
-                        const float t[TGSI_QUAD_SIZE],
-                        const float p[TGSI_QUAD_SIZE],
+                        const float s[NIR_EXEC_WAVESIZE],
+                        const float t[NIR_EXEC_WAVESIZE],
+                        const float p[NIR_EXEC_WAVESIZE],
                         UNUSED int gather_comp,
-                        const float lod_in[TGSI_QUAD_SIZE],
+                        const float lod_in[NIR_EXEC_WAVESIZE],
                         const struct filter_args *filt_args,
-                        float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+                        float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    const struct pipe_resource *texture = sp_sview->base.texture;
    const struct pipe_sampler_view *psview = &sp_sview->base;
    int level0;
    float lambda;
-   float lod[TGSI_QUAD_SIZE];
+   float lod[NIR_EXEC_WAVESIZE];
 
    const float s_to_u = u_minify(texture->width0, psview->u.tex.first_level);
    const float t_to_v = u_minify(texture->height0, psview->u.tex.first_level);
@@ -2569,12 +2540,12 @@ mip_filter_linear_aniso(const struct sp_sampler_view *sp_sview,
    const float dvdy = (t[QUAD_TOP_LEFT]     - t[QUAD_BOTTOM_LEFT]) * t_to_v;
    struct img_filter_args args;
 
-   args.offset = filt_args->offset;
+   args.offset = filt_args->offset[0];
 
-   if (filt_args->control == TGSI_SAMPLER_LOD_BIAS ||
-       filt_args->control == TGSI_SAMPLER_LOD_NONE ||
+   if (filt_args->control == SP_LOD_BIAS ||
+       filt_args->control == SP_LOD_NONE ||
        /* XXX FIXME */
-       filt_args->control == TGSI_SAMPLER_DERIVS_EXPLICIT) {
+       filt_args->control == SP_LOD_DERIVS) {
       /* note: instead of working with Px and Py, we will use the 
        * squared length instead, to avoid sqrt.
        */
@@ -2614,8 +2585,8 @@ mip_filter_linear_aniso(const struct sp_sampler_view *sp_sview,
       compute_lod(&sp_samp->base, filt_args->control, lambda, lod_in, lod);
    }
    else {
-      assert(filt_args->control == TGSI_SAMPLER_LOD_EXPLICIT ||
-             filt_args->control == TGSI_SAMPLER_LOD_ZERO);
+      assert(filt_args->control == SP_LOD_EXPLICIT ||
+             filt_args->control == SP_LOD_ZERO);
       compute_lod(&sp_samp->base, filt_args->control, sp_samp->base.lod_bias, lod_in, lod);
    }
    
@@ -2629,7 +2600,7 @@ mip_filter_linear_aniso(const struct sp_sampler_view *sp_sview,
     */
    if (level0 >= (int) psview->u.tex.last_level) {
       int j;
-      for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+      for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
          args.s = s[j];
          args.t = t[j];
          args.p = p[j];
@@ -2648,7 +2619,7 @@ mip_filter_linear_aniso(const struct sp_sampler_view *sp_sview,
        * seem to be worth the extra running time.
        */
       img_filter_2d_ewa(sp_sview, sp_samp, min_filter, mag_filter,
-                        s, t, p, filt_args->faces, filt_args->offset,
+                        s, t, p, filt_args->faces, filt_args->offset[0],
                         level0, dudx, dvdx, dudy, dvdy, rgba);
    }
 
@@ -2664,8 +2635,8 @@ static void
 mip_rel_level_linear_2d_linear_repeat_POT(
    const struct sp_sampler_view *sp_sview,
    const struct sp_sampler *sp_samp,
-   const float lod[TGSI_QUAD_SIZE],
-   float level[TGSI_QUAD_SIZE])
+   const float lod[NIR_EXEC_WAVESIZE],
+   float level[NIR_EXEC_WAVESIZE])
 {
    mip_rel_level_linear(sp_sview, sp_samp, lod, level);
 }
@@ -2680,18 +2651,18 @@ mip_filter_linear_2d_linear_repeat_POT(
    const struct sp_sampler *sp_samp,
    img_filter_func min_filter,
    img_filter_func mag_filter,
-   const float s[TGSI_QUAD_SIZE],
-   const float t[TGSI_QUAD_SIZE],
-   const float p[TGSI_QUAD_SIZE],
+   const float s[NIR_EXEC_WAVESIZE],
+   const float t[NIR_EXEC_WAVESIZE],
+   const float p[NIR_EXEC_WAVESIZE],
    int gather_comp,
-   const float lod[TGSI_QUAD_SIZE],
+   const float lod[NIR_EXEC_WAVESIZE],
    const struct filter_args *filt_args,
-   float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+   float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    const struct pipe_sampler_view *psview = &sp_sview->base;
    int j;
 
-   for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+   for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
       const int level0 = psview->u.tex.first_level + (int)lod[j];
       struct img_filter_args args;
       /* Catches both negative and large values of level0:
@@ -2700,8 +2671,8 @@ mip_filter_linear_2d_linear_repeat_POT(
       args.t = t[j];
       args.p = p[j];
       args.face_id = filt_args->faces[j];
-      args.offset = filt_args->offset;
-      args.gather_only = filt_args->control == TGSI_SAMPLER_GATHER;
+      args.offset = filt_args->offset[j];
+      args.gather_only = filt_args->control == SP_LOD_GATHER;
       args.gather_comp = gather_comp;
       if ((unsigned)level0 >= psview->u.tex.last_level) {
          if (level0 < 0)
@@ -2714,7 +2685,7 @@ mip_filter_linear_2d_linear_repeat_POT(
       }
       else {
          const float levelBlend = frac(lod[j]);
-         float rgbax[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE];
+         float rgbax[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE];
          int c;
 
          args.level = level0;
@@ -2722,7 +2693,7 @@ mip_filter_linear_2d_linear_repeat_POT(
          args.level = level0+1;
          img_filter_2d_linear_repeat_POT(sp_sview, sp_samp, &args, &rgbax[0][1]);
 
-         for (c = 0; c < TGSI_NUM_CHANNELS; c++)
+         for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
             rgba[c][j] = lerp(levelBlend, rgbax[c][0], rgbax[c][1]);
       }
    }
@@ -2768,13 +2739,13 @@ static const struct sp_filter_funcs funcs_linear_2d_linear_repeat_POT = {
 static void
 sample_compare(const struct sp_sampler_view *sp_sview,
                const struct sp_sampler *sp_samp,
-               const float c0[TGSI_QUAD_SIZE],
-               enum tgsi_sampler_control control,
-               float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+               const float c0[NIR_EXEC_WAVESIZE],
+               enum sp_lod_mode control,
+               float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    const struct pipe_sampler_state *sampler = &sp_samp->base;
    int j, v;
-   int k[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE];
+   int k[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE];
    float pc[4];
    const struct util_format_description *format_desc =
       util_format_description(sp_sview->base.format);
@@ -2783,7 +2754,7 @@ sample_compare(const struct sp_sampler_view *sp_sview,
       format_desc->swizzle[0] <= PIPE_SWIZZLE_W ?
       format_desc->channel[format_desc->swizzle[0]].type :
       UTIL_FORMAT_TYPE_FLOAT;
-   const bool is_gather = (control == TGSI_SAMPLER_GATHER);
+   const bool is_gather = (control == SP_LOD_GATHER);
 
    /**
     * Compare texcoord 'p' (aka R) against texture value 'rgba[0]'
@@ -2811,7 +2782,7 @@ sample_compare(const struct sp_sampler_view *sp_sview,
       pc[3] = c0[3];
    }
 
-   for (v = 0; v < (is_gather ? TGSI_NUM_CHANNELS : 1); v++) {
+   for (v = 0; v < (is_gather ? NIR_EXEC_NUM_CHANNELS : 1); v++) {
       /* compare four texcoords vs. four texture samples */
       switch (sampler->compare_func) {
       case PIPE_FUNC_LESS:
@@ -2864,13 +2835,13 @@ sample_compare(const struct sp_sampler_view *sp_sview,
    }
 
    if (is_gather) {
-      for (j = 0; j < TGSI_QUAD_SIZE; j++) {
-         for (v = 0; v < TGSI_NUM_CHANNELS; v++) {
+      for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
+         for (v = 0; v < NIR_EXEC_NUM_CHANNELS; v++) {
             rgba[v][j] = k[v][j];
          }
       }
    } else {
-      for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+      for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
          rgba[0][j] = k[0][j];
          rgba[1][j] = k[0][j];
          rgba[2][j] = k[0][j];
@@ -2881,8 +2852,8 @@ sample_compare(const struct sp_sampler_view *sp_sview,
 
 static void
 do_swizzling(const struct pipe_sampler_view *sview,
-             float in[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE],
-             float out[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+             float in[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE],
+             float out[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    struct sp_sampler_view *sp_sview = (struct sp_sampler_view *)sview;
    int j;
@@ -3146,13 +3117,13 @@ get_img_filter(const struct sp_sampler_view *sp_sview,
 static void
 get_filters(const struct sp_sampler_view *sp_sview,
             const struct sp_sampler *sp_samp,
-            const enum tgsi_sampler_control control,
+            const enum sp_lod_mode control,
             const struct sp_filter_funcs **funcs,
             img_filter_func *min,
             img_filter_func *mag)
 {
    assert(funcs);
-   if (control == TGSI_SAMPLER_GATHER) {
+   if (control == SP_LOD_GATHER) {
       *funcs = &funcs_nearest;
       if (min) {
          *min = get_img_filter(sp_sview, &sp_samp->base,
@@ -3179,14 +3150,14 @@ get_filters(const struct sp_sampler_view *sp_sview,
 static void
 sample_mip(const struct sp_sampler_view *sp_sview,
            const struct sp_sampler *sp_samp,
-           const float s[TGSI_QUAD_SIZE],
-           const float t[TGSI_QUAD_SIZE],
-           const float p[TGSI_QUAD_SIZE],
-           const float c0[TGSI_QUAD_SIZE],
+           const float s[NIR_EXEC_WAVESIZE],
+           const float t[NIR_EXEC_WAVESIZE],
+           const float p[NIR_EXEC_WAVESIZE],
+           const float c0[NIR_EXEC_WAVESIZE],
            int gather_comp,
-           const float lod[TGSI_QUAD_SIZE],
+           const float lod[NIR_EXEC_WAVESIZE],
            const struct filter_args *filt_args,
-           float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+           float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    const struct sp_filter_funcs *funcs = NULL;
    img_filter_func min_img_filter = NULL;
@@ -3202,8 +3173,8 @@ sample_mip(const struct sp_sampler_view *sp_sview,
       sample_compare(sp_sview, sp_samp, c0, filt_args->control, rgba);
    }
 
-   if (sp_sview->need_swizzle && filt_args->control != TGSI_SAMPLER_GATHER) {
-      float rgba_temp[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE];
+   if (sp_sview->need_swizzle && filt_args->control != SP_LOD_GATHER) {
+      float rgba_temp[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE];
       memcpy(rgba_temp, rgba, sizeof(rgba_temp));
       do_swizzling(&sp_sview->base, rgba_temp, rgba);
    }
@@ -3219,14 +3190,14 @@ sample_mip(const struct sp_sampler_view *sp_sview,
 static void
 convert_cube(const struct sp_sampler_view *sp_sview,
              const struct sp_sampler *sp_samp,
-             const float s[TGSI_QUAD_SIZE],
-             const float t[TGSI_QUAD_SIZE],
-             const float p[TGSI_QUAD_SIZE],
-             const float c0[TGSI_QUAD_SIZE],
-             float ssss[TGSI_QUAD_SIZE],
-             float tttt[TGSI_QUAD_SIZE],
-             float pppp[TGSI_QUAD_SIZE],
-             uint faces[TGSI_QUAD_SIZE])
+             const float s[NIR_EXEC_WAVESIZE],
+             const float t[NIR_EXEC_WAVESIZE],
+             const float p[NIR_EXEC_WAVESIZE],
+             const float c0[NIR_EXEC_WAVESIZE],
+             float ssss[NIR_EXEC_WAVESIZE],
+             float tttt[NIR_EXEC_WAVESIZE],
+             float pppp[NIR_EXEC_WAVESIZE],
+             uint faces[NIR_EXEC_WAVESIZE])
 {
    unsigned j;
 
@@ -3258,7 +3229,7 @@ convert_cube(const struct sp_sampler_view *sp_sview,
     * deriviates to compute the LOD.  Doing so (near cube edges
     * anyway) gives us pretty much random values.
     */
-   for (j = 0; j < TGSI_QUAD_SIZE; j++)  {
+   for (j = 0; j < NIR_EXEC_WAVESIZE; j++)  {
       const float rx = s[j], ry = t[j], rz = p[j];
       const float arx = fabsf(rx), ary = fabsf(ry), arz = fabsf(rz);
 
@@ -3354,12 +3325,12 @@ sp_get_dims(const struct sp_sampler_view *sp_sview,
  */
 static void
 sp_get_texels(const struct sp_sampler_view *sp_sview,
-              const int v_i[TGSI_QUAD_SIZE],
-              const int v_j[TGSI_QUAD_SIZE],
-              const int v_k[TGSI_QUAD_SIZE],
-              const int lod[TGSI_QUAD_SIZE],
+              const int v_i[NIR_EXEC_WAVESIZE],
+              const int v_j[NIR_EXEC_WAVESIZE],
+              const int v_k[NIR_EXEC_WAVESIZE],
+              const int lod[NIR_EXEC_WAVESIZE],
               const int8_t offset[3],
-              float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+              float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
    union tex_tile_address addr;
    const struct pipe_resource *texture = sp_sview->base.texture;
@@ -3385,7 +3356,7 @@ sp_get_texels(const struct sp_sampler_view *sp_sview,
       first_element = sp_sview->base.u.buf.offset / elem_size;
       last_element = (sp_sview->base.u.buf.offset +
                       sp_sview->base.u.buf.size) / elem_size - 1;
-      for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+      for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
          const int x = CLAMP(v_i[j] + offset[0] +
                              first_element,
                              first_element,
@@ -3397,7 +3368,7 @@ sp_get_texels(const struct sp_sampler_view *sp_sview,
       }
       break;
    case PIPE_TEXTURE_1D:
-      for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+      for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
          const int x = CLAMP(v_i[j] + offset[0], 0, width - 1);
          tx = get_texel_2d_no_border(sp_sview, addr, x,
                                      sp_sview->base.u.tex.first_layer);
@@ -3407,7 +3378,7 @@ sp_get_texels(const struct sp_sampler_view *sp_sview,
       }
       break;
    case PIPE_TEXTURE_1D_ARRAY:
-      for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+      for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
          const int x = CLAMP(v_i[j] + offset[0], 0, width - 1);
          const int y = CLAMP(v_j[j], sp_sview->base.u.tex.first_layer,
                              sp_sview->base.u.tex.last_layer);
@@ -3419,7 +3390,7 @@ sp_get_texels(const struct sp_sampler_view *sp_sview,
       break;
    case PIPE_TEXTURE_2D:
    case PIPE_TEXTURE_RECT:
-      for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+      for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
          const int x = CLAMP(v_i[j] + offset[0], 0, width - 1);
          const int y = CLAMP(v_j[j] + offset[1], 0, height - 1);
          tx = get_texel_3d_no_border(sp_sview, addr, x, y,
@@ -3430,7 +3401,7 @@ sp_get_texels(const struct sp_sampler_view *sp_sview,
       }
       break;
    case PIPE_TEXTURE_2D_ARRAY:
-      for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+      for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
          const int x = CLAMP(v_i[j] + offset[0], 0, width - 1);
          const int y = CLAMP(v_j[j] + offset[1], 0, height - 1);
          const int layer = CLAMP(v_k[j], sp_sview->base.u.tex.first_layer,
@@ -3442,7 +3413,7 @@ sp_get_texels(const struct sp_sampler_view *sp_sview,
       }
       break;
    case PIPE_TEXTURE_3D:
-      for (j = 0; j < TGSI_QUAD_SIZE; j++) {
+      for (j = 0; j < NIR_EXEC_WAVESIZE; j++) {
          int x = CLAMP(v_i[j] + offset[0], 0, width - 1);
          int y = CLAMP(v_j[j] + offset[1], 0, height - 1);
          int z = CLAMP(v_k[j] + offset[2], 0, depth - 1);
@@ -3460,7 +3431,7 @@ sp_get_texels(const struct sp_sampler_view *sp_sview,
    }
 
    if (sp_sview->need_swizzle) {
-      float rgba_temp[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE];
+      float rgba_temp[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE];
       memcpy(rgba_temp, rgba, sizeof(rgba_temp));
       do_swizzling(&sp_sview->base, rgba_temp, rgba);
    }
@@ -3646,132 +3617,138 @@ softpipe_create_sampler_view(struct pipe_context *pipe,
 }
 
 
-static inline const struct sp_tgsi_sampler *
-sp_tgsi_sampler_cast_c(const struct tgsi_sampler *sampler)
+/* Build the per-dispatch sp_sampler_view for (stage, unit) directly from the
+ * bound softpipe context.  A bound sampler_views[] entry IS an sp_sampler_view
+ * (softpipe_create_sampler_view returns one); only the lambda functions and
+ * the tile cache are stage-specific, so they are derived here at dispatch
+ * time rather than shadowed into a per-stage array.  An unbound unit yields a
+ * zeroed view (base.texture == NULL), which callers treat as "no texture". */
+static void
+sp_nir_get_view(const struct softpipe_context *sp, mesa_shader_stage stage,
+                unsigned unit, struct sp_sampler_view *out)
 {
-   return (const struct sp_tgsi_sampler *)sampler;
+   const struct sp_sampler_view *src =
+      unit < PIPE_MAX_SHADER_SAMPLER_VIEWS
+         ? (const struct sp_sampler_view *)sp->sampler_views[stage][unit] : NULL;
+   if (!src) {
+      memset(out, 0, sizeof(*out));
+      return;
+   }
+   *out = *src;
+   out->compute_lambda = softpipe_get_lambda_func(&out->base, stage);
+   out->compute_lambda_from_grad =
+      softpipe_get_lambda_from_grad_func(&out->base, stage);
+   out->cache = sp->tex_cache[stage][unit];
+}
+
+static inline const struct sp_sampler *
+sp_nir_get_samp(const struct softpipe_context *sp, mesa_shader_stage stage,
+                unsigned unit)
+{
+   return unit < PIPE_MAX_SAMPLERS
+      ? (const struct sp_sampler *)sp->samplers[stage][unit] : NULL;
 }
 
 
 static void
-sp_tgsi_get_dims(struct tgsi_sampler *tgsi_sampler,
-                 const unsigned sview_index,
-                 int level, int dims[4])
+sp_sampler_dims(const struct softpipe_context *sp, mesa_shader_stage stage,
+                const unsigned sview_index,
+                int level, int dims[4])
 {
-   const struct sp_tgsi_sampler *sp_samp =
-      sp_tgsi_sampler_cast_c(tgsi_sampler);
-
+   struct sp_sampler_view view;
    assert(sview_index < PIPE_MAX_SHADER_SAMPLER_VIEWS);
-   /* always have a view here but texture is NULL if no sampler view was set. */
-   if (!sp_samp->sp_sview[sview_index].base.texture) {
+   sp_nir_get_view(sp, stage, sview_index, &view);
+   /* texture is NULL if no sampler view was set. */
+   if (!view.base.texture) {
       dims[0] = dims[1] = dims[2] = dims[3] = 0;
       return;
    }
-   sp_get_dims(&sp_samp->sp_sview[sview_index], level, dims);
+   sp_get_dims(&view, level, dims);
 }
 
-
-static void prepare_compare_values(enum pipe_texture_target target,
-                                   const float p[TGSI_QUAD_SIZE],
-                                   const float c0[TGSI_QUAD_SIZE],
-                                   const float c1[TGSI_QUAD_SIZE],
-                                   float pc[TGSI_QUAD_SIZE])
-{
-   if (target == PIPE_TEXTURE_2D_ARRAY ||
-       target == PIPE_TEXTURE_CUBE) {
-      pc[0] = c0[0];
-      pc[1] = c0[1];
-      pc[2] = c0[2];
-      pc[3] = c0[3];
-   } else if (target == PIPE_TEXTURE_CUBE_ARRAY) {
-      pc[0] = c1[0];
-      pc[1] = c1[1];
-      pc[2] = c1[2];
-      pc[3] = c1[3];
-   } else {
-      pc[0] = p[0];
-      pc[1] = p[1];
-      pc[2] = p[2];
-      pc[3] = p[3];
-   }
-}
 
 static void
-sp_tgsi_get_samples(struct tgsi_sampler *tgsi_sampler,
-                    const unsigned sview_index,
-                    const unsigned sampler_index,
-                    const float s[TGSI_QUAD_SIZE],
-                    const float t[TGSI_QUAD_SIZE],
-                    const float p[TGSI_QUAD_SIZE],
-                    const float c0[TGSI_QUAD_SIZE],
-                    const float lod_in[TGSI_QUAD_SIZE],
-                    float derivs[3][2][TGSI_QUAD_SIZE],
-                    const int8_t offset[3],
-                    enum tgsi_sampler_control control,
-                    float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+sp_sampler_sample(const struct softpipe_context *sp, mesa_shader_stage stage,
+                  const unsigned sview_index,
+                  const unsigned sampler_index,
+                  const float slot[5][NIR_EXEC_WAVESIZE],
+                  float derivs[3][2][NIR_EXEC_WAVESIZE],
+                  const int8_t offset[NIR_EXEC_WAVESIZE][3],
+                  enum sp_lod_mode control,
+                  const float compare[NIR_EXEC_WAVESIZE],
+                  int gather_comp,
+                  float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
-   const struct sp_tgsi_sampler *sp_tgsi_samp =
-      sp_tgsi_sampler_cast_c(tgsi_sampler);
+   /* coordinate slots: 0=s 1=t 2=p 3=c0(layer) 4=lod modifier */
+   const float *s = slot[0], *t = slot[1], *p = slot[2];
+   const float *c0 = slot[3], *lod_in = slot[4];
    struct sp_sampler_view sp_sview;
    const struct sp_sampler *sp_samp;
    struct filter_args filt_args;
-   float compare_values[TGSI_QUAD_SIZE];
-   float lod[TGSI_QUAD_SIZE];
+   float compare_values[NIR_EXEC_WAVESIZE];
+   float lod[NIR_EXEC_WAVESIZE];
    int c;
 
    assert(sview_index < PIPE_MAX_SHADER_SAMPLER_VIEWS);
    assert(sampler_index < PIPE_MAX_SAMPLERS);
-   assert(sp_tgsi_samp->sp_sampler[sampler_index]);
 
-   memcpy(&sp_sview, &sp_tgsi_samp->sp_sview[sview_index],
-          sizeof(struct sp_sampler_view));
-   sp_samp = sp_tgsi_samp->sp_sampler[sampler_index];
+   sp_nir_get_view(sp, stage, sview_index, &sp_sview);
+   sp_samp = sp_nir_get_samp(sp, stage, sampler_index);
+   /* No sampler bound -> nothing meaningful to sample; return zeros. */
+   if (!sp_samp) {
+      for (int j = 0; j < NIR_EXEC_NUM_CHANNELS; j++)
+         nir_exec_foreach_wave(w)
+            rgba[j][w] = 0.0f;
+      return;
+   }
 
    if (util_format_is_unorm(sp_sview.base.format)) {
-      for (c = 0; c < TGSI_NUM_CHANNELS; c++)
+      for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
           sp_sview.border_color.f[c] = CLAMP(sp_samp->base.border_color.f[c],
                                               0.0f, 1.0f);
    } else if (util_format_is_snorm(sp_sview.base.format)) {
-      for (c = 0; c < TGSI_NUM_CHANNELS; c++)
+      for (c = 0; c < NIR_EXEC_NUM_CHANNELS; c++)
           sp_sview.border_color.f[c] = CLAMP(sp_samp->base.border_color.f[c],
                                               -1.0f, 1.0f);
    } else {
       memcpy(sp_sview.border_color.f, sp_samp->base.border_color.f,
-             TGSI_NUM_CHANNELS * sizeof(float));
+             NIR_EXEC_NUM_CHANNELS * sizeof(float));
    }
 
    /* always have a view here but texture is NULL if no sampler view was set. */
    if (!sp_sview.base.texture) {
-      int i, j;
-      for (j = 0; j < TGSI_NUM_CHANNELS; j++) {
-         for (i = 0; i < TGSI_QUAD_SIZE; i++) {
-            rgba[j][i] = 0.0f;
+      int j;
+      for (j = 0; j < NIR_EXEC_NUM_CHANNELS; j++) {
+         nir_exec_foreach_wave(w) {
+            rgba[j][w] = 0.0f;
          }
       }
       return;
    }
 
+   /* The shadow comparator arrives as a dedicated argument (NIR carries it in
+    * nir_tex_src_comparator), not smuggled through a target-specific coord
+    * slot the way tgsi_exec packs it. */
    if (sp_samp->base.compare_mode != PIPE_TEX_COMPARE_NONE)
-      prepare_compare_values(sp_sview.base.target, p, c0, lod_in, compare_values);
+      memcpy(compare_values, compare, NIR_EXEC_WAVESIZE * sizeof(float));
 
    filt_args.control = control;
    filt_args.offset = offset;
-   int gather_comp = get_gather_component(lod_in);
 
    compute_lambda_lod(&sp_sview, sp_samp, s, t, p, derivs, lod_in, control, lod);
 
    if (sp_sview.need_cube_convert) {
-      float cs[TGSI_QUAD_SIZE];
-      float ct[TGSI_QUAD_SIZE];
-      float cp[TGSI_QUAD_SIZE];
-      uint faces[TGSI_QUAD_SIZE];
+      float cs[NIR_EXEC_WAVESIZE];
+      float ct[NIR_EXEC_WAVESIZE];
+      float cp[NIR_EXEC_WAVESIZE];
+      uint faces[NIR_EXEC_WAVESIZE];
 
       convert_cube(&sp_sview, sp_samp, s, t, p, c0, cs, ct, cp, faces);
 
       filt_args.faces = faces;
       sample_mip(&sp_sview, sp_samp, cs, ct, cp, compare_values, gather_comp, lod, &filt_args, rgba);
    } else {
-      static const uint zero_faces[TGSI_QUAD_SIZE] = {0, 0, 0, 0};
+      static const uint zero_faces[NIR_EXEC_WAVESIZE] = {0, 0, 0, 0};
 
       filt_args.faces = zero_faces;
       sample_mip(&sp_sview, sp_samp, s, t, p, compare_values, gather_comp, lod, &filt_args, rgba);
@@ -3779,86 +3756,439 @@ sp_tgsi_get_samples(struct tgsi_sampler *tgsi_sampler,
 }
 
 static void
-sp_tgsi_query_lod(const struct tgsi_sampler *tgsi_sampler,
-                  const unsigned sview_index,
-                  const unsigned sampler_index,
-                  const float s[TGSI_QUAD_SIZE],
-                  const float t[TGSI_QUAD_SIZE],
-                  const float p[TGSI_QUAD_SIZE],
-                  const float c0[TGSI_QUAD_SIZE],
-                  const enum tgsi_sampler_control control,
-                  float mipmap[TGSI_QUAD_SIZE],
-                  float lod[TGSI_QUAD_SIZE])
+sp_sampler_lod(const struct softpipe_context *sp, mesa_shader_stage stage,
+               const unsigned sview_index,
+               const unsigned sampler_index,
+               const float s[NIR_EXEC_WAVESIZE],
+               const float t[NIR_EXEC_WAVESIZE],
+               const float p[NIR_EXEC_WAVESIZE],
+               const float c0[NIR_EXEC_WAVESIZE],
+               const enum sp_lod_mode control,
+               float mipmap[NIR_EXEC_WAVESIZE],
+               float lod[NIR_EXEC_WAVESIZE])
 {
-   static const float lod_in[TGSI_QUAD_SIZE] = { 0.0, 0.0, 0.0, 0.0 };
-   static const float dummy_grad[3][2][TGSI_QUAD_SIZE];
+   static const float lod_in[NIR_EXEC_WAVESIZE] = { 0.0, 0.0, 0.0, 0.0 };
+   static const float dummy_grad[3][2][NIR_EXEC_WAVESIZE];
 
-   const struct sp_tgsi_sampler *sp_tgsi_samp =
-      sp_tgsi_sampler_cast_c(tgsi_sampler);
-   const struct sp_sampler_view *sp_sview;
+   struct sp_sampler_view view;
    const struct sp_sampler *sp_samp;
    const struct sp_filter_funcs *funcs;
-   int i;
 
    assert(sview_index < PIPE_MAX_SHADER_SAMPLER_VIEWS);
    assert(sampler_index < PIPE_MAX_SAMPLERS);
-   assert(sp_tgsi_samp->sp_sampler[sampler_index]);
 
-   sp_sview = &sp_tgsi_samp->sp_sview[sview_index];
-   sp_samp = sp_tgsi_samp->sp_sampler[sampler_index];
-   /* always have a view here but texture is NULL if no sampler view was
-    * set. */
-   if (!sp_sview->base.texture) {
-      for (i = 0; i < TGSI_QUAD_SIZE; i++) {
-         mipmap[i] = 0.0f;
-         lod[i] = 0.0f;
+   sp_nir_get_view(sp, stage, sview_index, &view);
+   sp_samp = sp_nir_get_samp(sp, stage, sampler_index);
+   /* texture is NULL if no sampler view was set. */
+   if (!sp_samp || !view.base.texture) {
+      nir_exec_foreach_wave(w) {
+         mipmap[w] = 0.0f;
+         lod[w] = 0.0f;
       }
       return;
    }
-   compute_lambda_lod_unclamped(sp_sview, sp_samp,
+   compute_lambda_lod_unclamped(&view, sp_samp,
                                 s, t, p, dummy_grad, lod_in, control, lod);
 
-   get_filters(sp_sview, sp_samp, control, &funcs, NULL, NULL);
-   funcs->relative_level(sp_sview, sp_samp, lod, mipmap);
+   get_filters(&view, sp_samp, control, &funcs, NULL, NULL);
+   funcs->relative_level(&view, sp_samp, lod, mipmap);
 }
 
 static void
-sp_tgsi_get_texel(struct tgsi_sampler *tgsi_sampler,
-                  const unsigned sview_index,
-                  const int i[TGSI_QUAD_SIZE],
-                  const int j[TGSI_QUAD_SIZE], const int k[TGSI_QUAD_SIZE],
-                  const int lod[TGSI_QUAD_SIZE], const int8_t offset[3],
-                  float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE])
+sp_sampler_texel(const struct softpipe_context *sp, mesa_shader_stage stage,
+                 const unsigned sview_index,
+                 const int i[NIR_EXEC_WAVESIZE],
+                 const int j[NIR_EXEC_WAVESIZE], const int k[NIR_EXEC_WAVESIZE],
+                 const int lod[NIR_EXEC_WAVESIZE], const int8_t offset[3],
+                 float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
 {
-   const struct sp_tgsi_sampler *sp_samp =
-      sp_tgsi_sampler_cast_c(tgsi_sampler);
-
+   struct sp_sampler_view view;
    assert(sview_index < PIPE_MAX_SHADER_SAMPLER_VIEWS);
-   /* always have a view here but texture is NULL if no sampler view was set. */
-   if (!sp_samp->sp_sview[sview_index].base.texture) {
-      int i, j;
-      for (j = 0; j < TGSI_NUM_CHANNELS; j++) {
-         for (i = 0; i < TGSI_QUAD_SIZE; i++) {
-            rgba[j][i] = 0.0f;
+   sp_nir_get_view(sp, stage, sview_index, &view);
+   /* texture is NULL if no sampler view was set. */
+   if (!view.base.texture) {
+      int cj;
+      for (cj = 0; cj < NIR_EXEC_NUM_CHANNELS; cj++) {
+         nir_exec_foreach_wave(w) {
+            rgba[cj][w] = 0.0f;
          }
       }
       return;
    }
-   sp_get_texels(&sp_samp->sp_sview[sview_index], i, j, k, lod, offset, rgba);
+   sp_get_texels(&view, i, j, k, lod, offset, rgba);
 }
 
 
-struct sp_tgsi_sampler *
-sp_create_tgsi_sampler(void)
+/*
+ * nir_exec sampler callbacks.  Each reads the NIR tex sources directly --
+ * coords into the slot array, shadow comparator / gather as dedicated args --
+ * then dispatches to the shared sp_sampler_* cores (softpipe via private_data).
+ */
+
+static nir_def *
+tex_src(nir_tex_instr *instr, nir_tex_src_type type)
 {
-   struct sp_tgsi_sampler *samp = CALLOC_STRUCT(sp_tgsi_sampler);
-   if (!samp)
-      return NULL;
+   int idx = nir_tex_instr_src_index(instr, type);
+   return idx < 0 ? NULL : instr->src[idx].src.ssa;
+}
 
-   samp->base.get_dims = sp_tgsi_get_dims;
-   samp->base.get_samples = sp_tgsi_get_samples;
-   samp->base.get_texel = sp_tgsi_get_texel;
-   samp->base.query_lod = sp_tgsi_query_lod;
+/* per-lane float read of one component. */
+static void
+read_f(nir_exec_state *state, nir_def *def, unsigned comp,
+              float out[NIR_EXEC_WAVESIZE])
+{
+   const float *src = (const float *)nir_exec_def_storage(state, def, comp);
+   nir_exec_foreach_wave(w)
+      out[w] = src[w];
+}
 
-   return samp;
+/* per-lane int read of one component. */
+static void
+read_i(nir_exec_state *state, nir_def *def, unsigned comp,
+              int out[NIR_EXEC_WAVESIZE])
+{
+   const int32_t *src = (const int32_t *)nir_exec_def_storage(state, def, comp);
+   nir_exec_foreach_wave(w)
+      out[w] = src[w];
+}
+
+/* texture_index/sampler_index plus any dynamic offset source. */
+static void
+tex_units(nir_exec_state *state, nir_tex_instr *instr,
+                 unsigned *tex_unit, unsigned *samp_unit)
+{
+   unsigned t = instr->texture_index;
+   unsigned s = instr->sampler_index;
+   nir_def *to = tex_src(instr, nir_tex_src_texture_offset);
+   nir_def *so = tex_src(instr, nir_tex_src_sampler_offset);
+   /* A divergent dynamic sampler/texture index must be resolved from the first
+    * active lane (lane 0 may be a helper or exited loop lane holding a stale
+    * index), mirroring tgsi_exec.c's fetch_sampler_unit. */
+   unsigned lane = state->cursor.exec_mask ? (ffs(state->cursor.exec_mask) - 1) : 0;
+   /* nir_exec_def_storage(state, def, chan) returns &storage[chan*WAVESIZE];
+    * the dynamic offset is one component (chan 0), indexed per lane by [lane]. */
+   if (to)
+      t += ((const uint32_t *)nir_exec_def_storage(state, to, 0))[lane];
+   if (so)
+      s += ((const uint32_t *)nir_exec_def_storage(state, so, 0))[lane];
+   *tex_unit = t;
+   *samp_unit = s;
+}
+
+/* Per-lane texel offset.  textureOffset/texelFetchOffset require a constant
+ * offset (identical in every lane), but textureGatherOffset permits a dynamic,
+ * per-invocation offset, so read it per lane instead of collapsing to lane 0. */
+static void
+tex_offset(nir_exec_state *state, nir_tex_instr *instr,
+           int8_t offset[NIR_EXEC_WAVESIZE][3])
+{
+   memset(offset, 0, NIR_EXEC_WAVESIZE * 3 * sizeof(int8_t));
+   nir_def *off = tex_src(instr, nir_tex_src_offset);
+   if (!off)
+      return;
+   for (unsigned c = 0; c < off->num_components && c < 3; c++) {
+      const int32_t *src = (const int32_t *)nir_exec_def_storage(state, off, c);
+      nir_exec_foreach_wave(w)
+         offset[w][c] = (int8_t)src[w];
+   }
+}
+
+static void
+store_rgba(nir_exec_state *state, nir_tex_instr *instr,
+                  float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE])
+{
+   for (int c = 0; c < instr->def.num_components; c++) {
+      uint32_t *dst = nir_exec_def_storage(state, &instr->def, c);
+      nir_exec_foreach_wave(w)
+         dst[w] = ((uint32_t *)rgba[c])[w];
+   }
+}
+
+/*
+ * Filtered texture ops (tex/txb/txl/txd/tg4): one callback per texop (the
+ * backend already dispatches), each extracting only the sources it needs and
+ * sharing the common coordinate/unit setup and the sp_sampler_sample core.
+ */
+
+/* slots 0..3 = coordinate components (x, y, z/array, cube-array layer); slot 4
+ * = lod modifier, filled by the per-op caller.  Shadow comparator and gather
+ * component are dedicated args, not packed into coord slots. */
+static void
+sample_setup(nir_exec_state *state, nir_tex_instr *instr,
+                    float slot[5][NIR_EXEC_WAVESIZE], float compare[NIR_EXEC_WAVESIZE],
+                    unsigned *tex_unit, unsigned *samp_unit,
+                    int8_t offset[NIR_EXEC_WAVESIZE][3])
+{
+   memset(slot, 0, 5 * NIR_EXEC_WAVESIZE * sizeof(float));
+   memset(compare, 0, NIR_EXEC_WAVESIZE * sizeof(float));
+   tex_units(state, instr, tex_unit, samp_unit);
+   tex_offset(state, instr, offset);
+
+   nir_def *coord = tex_src(instr, nir_tex_src_coord);
+   if (coord) {
+      /* coord_components already counts the array layer (the shadow comparator
+       * is a separate NIR source, so it is not in this count). */
+      for (int i = 0; i < instr->coord_components && i < 4; i++)
+         read_f(state, coord, i, slot[i]);
+   }
+
+   nir_def *cmp = tex_src(instr, nir_tex_src_comparator);
+   if (cmp)
+      read_f(state, cmp, 0, compare);
+}
+
+static void
+sample_emit(nir_exec_state *state, nir_tex_instr *instr,
+                   unsigned tex_unit, unsigned samp_unit,
+                   float slot[5][NIR_EXEC_WAVESIZE],
+                   const float compare[NIR_EXEC_WAVESIZE], int gather_comp,
+                   float derivs[3][2][NIR_EXEC_WAVESIZE],
+                   const int8_t offset[NIR_EXEC_WAVESIZE][3], enum sp_lod_mode control)
+{
+   struct softpipe_context *sp = state->exec->private_data;
+   mesa_shader_stage stage = state->exec->s->info.stage;
+   float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE];
+
+   sp_sampler_sample(sp, stage, tex_unit, samp_unit, slot,
+                     derivs, offset, control, compare, gather_comp, rgba);
+   store_rgba(state, instr, rgba);
+}
+
+static void
+exec_tex(nir_exec_state *state, nir_instr *ins)
+{
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   float slot[5][NIR_EXEC_WAVESIZE];
+   float compare[NIR_EXEC_WAVESIZE];
+   float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
+   unsigned tex_unit, samp_unit;
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
+
+   sample_setup(state, instr, slot, compare, &tex_unit, &samp_unit, offset);
+   sample_emit(state, instr, tex_unit, samp_unit, slot, compare, 0,
+                      derivs, offset, SP_LOD_NONE);
+}
+
+static void
+exec_txb(nir_exec_state *state, nir_instr *ins)
+{
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   float slot[5][NIR_EXEC_WAVESIZE];
+   float compare[NIR_EXEC_WAVESIZE];
+   float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
+   unsigned tex_unit, samp_unit;
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
+
+   sample_setup(state, instr, slot, compare, &tex_unit, &samp_unit, offset);
+   nir_def *bias = tex_src(instr, nir_tex_src_bias);
+   if (bias)
+      read_f(state, bias, 0, slot[4]);
+   sample_emit(state, instr, tex_unit, samp_unit, slot, compare, 0,
+                      derivs, offset, SP_LOD_BIAS);
+}
+
+static void
+exec_txl(nir_exec_state *state, nir_instr *ins)
+{
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   float slot[5][NIR_EXEC_WAVESIZE];
+   float compare[NIR_EXEC_WAVESIZE];
+   float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
+   unsigned tex_unit, samp_unit;
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
+
+   sample_setup(state, instr, slot, compare, &tex_unit, &samp_unit, offset);
+   nir_def *l = tex_src(instr, nir_tex_src_lod);
+   if (l)
+      read_f(state, l, 0, slot[4]);
+   sample_emit(state, instr, tex_unit, samp_unit, slot, compare, 0,
+                      derivs, offset, SP_LOD_EXPLICIT);
+}
+
+static void
+exec_txd(nir_exec_state *state, nir_instr *ins)
+{
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   float slot[5][NIR_EXEC_WAVESIZE];
+   float compare[NIR_EXEC_WAVESIZE];
+   float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
+   unsigned tex_unit, samp_unit;
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
+
+   sample_setup(state, instr, slot, compare, &tex_unit, &samp_unit, offset);
+   nir_def *ddx = tex_src(instr, nir_tex_src_ddx);
+   nir_def *ddy = tex_src(instr, nir_tex_src_ddy);
+   int n = ddx ? (int)ddx->num_components : 0;
+   for (int i = 0; i < n && i < 3; i++) {
+      read_f(state, ddx, i, derivs[i][0]);
+      if (ddy)
+         read_f(state, ddy, i, derivs[i][1]);
+   }
+   sample_emit(state, instr, tex_unit, samp_unit, slot, compare, 0,
+                      derivs, offset, SP_LOD_DERIVS);
+}
+
+static void
+exec_tg4(nir_exec_state *state, nir_instr *ins)
+{
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   float slot[5][NIR_EXEC_WAVESIZE];
+   float compare[NIR_EXEC_WAVESIZE];
+   float derivs[3][2][NIR_EXEC_WAVESIZE] = {0};
+   unsigned tex_unit, samp_unit;
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
+
+   sample_setup(state, instr, slot, compare, &tex_unit, &samp_unit, offset);
+   /* gather component travels as a dedicated arg, not packed into a coord slot. */
+   sample_emit(state, instr, tex_unit, samp_unit, slot, compare,
+                      instr->component, derivs, offset, SP_LOD_GATHER);
+}
+
+/* txf/txf_ms: integer texel fetch through sp_sampler_texel. */
+static void
+exec_txf(nir_exec_state *state, nir_instr *ins)
+{
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   struct softpipe_context *sp = state->exec->private_data;
+   mesa_shader_stage stage = state->exec->s->info.stage;
+   unsigned tex_unit, samp_unit;
+   int8_t offset[NIR_EXEC_WAVESIZE][3];
+   int icoord[3][NIR_EXEC_WAVESIZE];
+   int lod[NIR_EXEC_WAVESIZE] = {0};
+   float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE];
+
+   memset(icoord, 0, sizeof(icoord));
+   tex_units(state, instr, &tex_unit, &samp_unit);
+   tex_offset(state, instr, offset);
+
+   nir_def *coord = tex_src(instr, nir_tex_src_coord);
+   if (coord) {
+      for (int i = 0; i < 3 && i < (int)coord->num_components; i++)
+         read_i(state, coord, i, icoord[i]);
+   }
+
+   /* txf carries an integer lod; txf_ms a sample index.  softpipe folds either
+    * into the texel level slot (MS textures clamp it to their single level). */
+   nir_def *l = tex_src(instr, instr->op == nir_texop_txf_ms
+                               ? nir_tex_src_ms_index : nir_tex_src_lod);
+   if (l)
+      read_i(state, l, 0, lod);
+
+   sp_sampler_texel(sp, stage, tex_unit, icoord[0], icoord[1], icoord[2],
+                    lod, offset[0], rgba);
+   store_rgba(state, instr, rgba);
+}
+
+/* txs (textureSize): width/height/depth-or-layers from sp_sampler_dims. */
+static void
+exec_txs(nir_exec_state *state, nir_instr *ins)
+{
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   struct softpipe_context *sp = state->exec->private_data;
+   mesa_shader_stage stage = state->exec->s->info.stage;
+   unsigned tex_unit, samp_unit;
+   int dims[4] = {0, 0, 0, 0};
+   int level = 0;
+
+   tex_units(state, instr, &tex_unit, &samp_unit);
+   nir_def *l = tex_src(instr, nir_tex_src_lod);
+   if (l)
+      level = *(int32_t *)nir_exec_def_storage(state, l, 0);
+
+   sp_sampler_dims(sp, stage, tex_unit, level, dims);
+
+   for (int c = 0; c < instr->def.num_components; c++) {
+      uint32_t *dst = nir_exec_def_storage(state, &instr->def, c);
+      nir_exec_foreach_wave(w)
+         ((int32_t *)dst)[w] = dims[c];
+   }
+}
+
+/* query_levels (textureQueryLevels): mip level count is dims[3]. */
+static void
+exec_query_levels(nir_exec_state *state, nir_instr *ins)
+{
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   struct softpipe_context *sp = state->exec->private_data;
+   mesa_shader_stage stage = state->exec->s->info.stage;
+   unsigned tex_unit, samp_unit;
+   int dims[4] = {0, 0, 0, 0};
+
+   tex_units(state, instr, &tex_unit, &samp_unit);
+   sp_sampler_dims(sp, stage, tex_unit, 0, dims);
+
+   uint32_t *dst = nir_exec_def_storage(state, &instr->def, 0);
+   nir_exec_foreach_wave(w)
+      ((int32_t *)dst)[w] = dims[3];
+}
+
+/* lod (textureQueryLod): vec2(accessed mip level, computed lod). */
+static void
+exec_lod(nir_exec_state *state, nir_instr *ins)
+{
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   struct softpipe_context *sp = state->exec->private_data;
+   mesa_shader_stage stage = state->exec->s->info.stage;
+   unsigned tex_unit, samp_unit;
+   float slot[4][NIR_EXEC_WAVESIZE];
+   float mipmap[NIR_EXEC_WAVESIZE], lod[NIR_EXEC_WAVESIZE];
+
+   memset(slot, 0, sizeof(slot));
+   tex_units(state, instr, &tex_unit, &samp_unit);
+
+   nir_def *coord = tex_src(instr, nir_tex_src_coord);
+   if (coord) {
+      for (int i = 0; i < instr->coord_components && i < 4; i++)
+         read_f(state, coord, i, slot[i]);
+   }
+
+   sp_sampler_lod(sp, stage, tex_unit, samp_unit,
+                  slot[0], slot[1], slot[2], slot[3],
+                  SP_LOD_NONE, mipmap, lod);
+
+   uint32_t *x = nir_exec_def_storage(state, &instr->def, 0);
+   uint32_t *y = nir_exec_def_storage(state, &instr->def, 1);
+   nir_exec_foreach_wave(w) {
+      ((float *)x)[w] = mipmap[w];
+      ((float *)y)[w] = lod[w];
+   }
+}
+
+/* texture_samples (textureSamples): sample count from the bound view. */
+static void
+exec_texture_samples(nir_exec_state *state, nir_instr *ins)
+{
+   nir_tex_instr *instr = nir_instr_as_tex(ins);
+   struct softpipe_context *sp = state->exec->private_data;
+   mesa_shader_stage stage = state->exec->s->info.stage;
+   unsigned tex_unit, samp_unit;
+   uint32_t samples = 1;
+
+   tex_units(state, instr, &tex_unit, &samp_unit);
+   if (tex_unit < PIPE_MAX_SHADER_SAMPLER_VIEWS) {
+      const struct pipe_sampler_view *view = sp->sampler_views[stage][tex_unit];
+      const struct pipe_resource *res = view ? view->texture : NULL;
+      if (res && res->nr_samples > 1)
+         samples = res->nr_samples;
+   }
+
+   uint32_t *dst = nir_exec_def_storage(state, &instr->def, 0);
+   nir_exec_foreach_wave(w)
+      ((int32_t *)dst)[w] = samples;
+}
+
+void
+sp_nir_init_sampler_funcs(struct softpipe_context *softpipe)
+{
+   softpipe->nir_cb.tex = exec_tex;
+   softpipe->nir_cb.txb = exec_txb;
+   softpipe->nir_cb.txl = exec_txl;
+   softpipe->nir_cb.txd = exec_txd;
+   softpipe->nir_cb.tg4 = exec_tg4;
+   softpipe->nir_cb.txf = exec_txf;
+   softpipe->nir_cb.txf_ms = exec_txf;
+   softpipe->nir_cb.txs = exec_txs;
+   softpipe->nir_cb.query_levels = exec_query_levels;
+   softpipe->nir_cb.lod = exec_lod;
+   softpipe->nir_cb.texture_samples = exec_texture_samples;
 }

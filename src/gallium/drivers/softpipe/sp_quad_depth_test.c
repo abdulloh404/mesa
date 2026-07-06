@@ -40,6 +40,7 @@
 #include "sp_quad_pipe.h"
 #include "sp_tile_cache.h"
 #include "sp_state.h"           /* for sp_fragment_shader */
+#include "nir.h"                /* fs->nir->info (NIR-native shader flags) */
 
 
 struct depth_data {
@@ -847,9 +848,12 @@ depth_test_quads_fallback(struct quad_stage *qs,
                           unsigned nr)
 {
    unsigned i, pass = 0;
-   const struct tgsi_shader_info *fsInfo = &qs->softpipe->fs_variant->info;
-   bool interp_depth = !fsInfo->writes_z || qs->softpipe->early_depth;
-   bool shader_stencil_ref = fsInfo->writes_stencil;
+   const struct shader_info *fsInfo = &qs->softpipe->fs->nir->info;
+   bool interp_depth =
+      !(fsInfo->outputs_written & BITFIELD64_BIT(FRAG_RESULT_DEPTH)) ||
+      qs->softpipe->early_depth;
+   bool shader_stencil_ref =
+      !!(fsInfo->outputs_written & BITFIELD64_BIT(FRAG_RESULT_STENCIL));
    bool have_zs = !!qs->softpipe->framebuffer.zsbuf.texture;
    struct depth_data data;
    unsigned vp_idx = quads[0]->input.viewport_index;
@@ -859,18 +863,34 @@ depth_test_quads_fallback(struct quad_stage *qs,
    if (have_zs && (qs->softpipe->depth_stencil->depth_enabled ||
                    qs->softpipe->depth_stencil->stencil[0].enabled ||
                    qs->softpipe->depth_stencil->depth_bounds_test)) {
-      float near_val, far_val;
+      const struct pipe_rasterizer_state *rast = qs->softpipe->rasterizer;
 
       data.format = qs->softpipe->framebuffer.zsbuf.format;
-      data.tile = sp_get_cached_tile(qs->softpipe->zsbuf_cache, 
-                                     quads[0]->input.x0, 
+      data.tile = sp_get_cached_tile(qs->softpipe->zsbuf_cache,
+                                     quads[0]->input.x0,
                                      quads[0]->input.y0, quads[0]->input.layer);
-      data.clamp = !qs->softpipe->rasterizer->depth_clip_near;
+      data.clamp = false;
 
-      near_val = qs->softpipe->viewports[vp_idx].translate[2] - qs->softpipe->viewports[vp_idx].scale[2];
-      far_val = near_val + (qs->softpipe->viewports[vp_idx].scale[2] * 2.0);
-      data.minval = MIN2(near_val, far_val);
-      data.maxval = MAX2(near_val, far_val);
+      /* Two independent reasons to clamp the fragment depth, mirroring
+       * llvmpipe's lp_build_depth_clamp():
+       *   - ARB_depth_clamp (depth_clip_near off): clamp to the viewport
+       *     [near, far] depth range instead of clipping.
+       *   - the default GL rule (unclamped_fragment_depth_values off): clamp
+       *     to [0, 1] so e.g. polygon-offset can't push depth out of range.
+       */
+      if (!rast->depth_clip_near) {
+         float near_val = qs->softpipe->viewports[vp_idx].translate[2] -
+                          qs->softpipe->viewports[vp_idx].scale[2];
+         float far_val = near_val +
+                         (qs->softpipe->viewports[vp_idx].scale[2] * 2.0);
+         data.clamp = true;
+         data.minval = MIN2(near_val, far_val);
+         data.maxval = MAX2(near_val, far_val);
+      } else if (!rast->unclamped_fragment_depth_values) {
+         data.clamp = true;
+         data.minval = 0.0f;
+         data.maxval = 1.0f;
+      }
    }
 
    /* EXT_depth_bounds_test says:
@@ -984,9 +1004,11 @@ choose_depth_test(struct quad_stage *qs,
                   struct quad_header *quads[],
                   unsigned nr)
 {
-   const struct tgsi_shader_info *fsInfo = &qs->softpipe->fs_variant->info;
+   const struct shader_info *fsInfo = &qs->softpipe->fs->nir->info;
 
-   bool interp_depth = !fsInfo->writes_z || qs->softpipe->early_depth;
+   bool interp_depth =
+      !(fsInfo->outputs_written & BITFIELD64_BIT(FRAG_RESULT_DEPTH)) ||
+      qs->softpipe->early_depth;
 
    bool alpha = qs->softpipe->depth_stencil->alpha_enabled;
 
@@ -1000,7 +1022,12 @@ choose_depth_test(struct quad_stage *qs,
 
    bool occlusion = qs->softpipe->active_query_count;
 
-   bool clipped = !qs->softpipe->rasterizer->depth_clip_near;
+   /* True whenever the fragment depth must be clamped (ARB_depth_clamp, or the
+    * default [0,1] restrict): such quads must take the general path that runs
+    * convert_quad_depth() rather than a clamp-free fast path.
+    */
+   bool clipped = !qs->softpipe->rasterizer->depth_clip_near ||
+                  !qs->softpipe->rasterizer->unclamped_fragment_depth_values;
 
    bool depth_bounds = qs->softpipe->depth_stencil->depth_bounds_test;
 

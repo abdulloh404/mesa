@@ -21,17 +21,15 @@
  * USE OR OTHER DEALINGS IN THE SOFTWARE.
  */
 
-#ifndef SP_BUFFER_H
-#define SP_BUFFER_H
-#include "tgsi/tgsi_exec.h"
+#ifndef SP_NIR_IMAGE_H
+#define SP_NIR_IMAGE_H
 
-struct sp_tgsi_buffer
-{
-   struct tgsi_buffer base;
-   struct pipe_shader_buffer sp_bview[PIPE_MAX_SHADER_BUFFERS];
-};
+/* Image bindings are stored directly as pipe_image_view[] per stage in
+ * softpipe_context (softpipe->images[stage][unit]); no wrapper struct. */
 
-struct sp_tgsi_buffer *
-sp_create_tgsi_buffer(void);
+struct softpipe_context;
 
+/* Register the nir_exec image driver callbacks on softpipe->nir_cb. */
+void
+sp_nir_init_image_funcs(struct softpipe_context *softpipe);
 #endif

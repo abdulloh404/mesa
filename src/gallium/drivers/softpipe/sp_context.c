@@ -39,10 +39,12 @@
 #include "util/u_upload_mgr.h"
 #include "util/u_debug_cb.h"
 #include "tgsi/tgsi_exec.h"
-#include "sp_buffer.h"
+#include "sp_nir_buffer.h"
 #include "sp_clear.h"
 #include "sp_context.h"
 #include "sp_flush.h"
+#include "sp_nir_cs.h"
+#include "sp_nir_fs.h"
 #include "sp_prim_vbuf.h"
 #include "sp_state.h"
 #include "sp_surface.h"
@@ -51,11 +53,10 @@
 #include "sp_texture.h"
 #include "sp_query.h"
 #include "sp_screen.h"
-#include "sp_tex_sample.h"
-#include "sp_image.h"
+#include "sp_nir_tex_sample.h"
+#include "sp_nir_image.h"
 
 #include "nir.h"
-
 static void
 softpipe_destroy( struct pipe_context *pipe )
 {
@@ -107,14 +108,6 @@ softpipe_destroy( struct pipe_context *pipe )
       pipe_vertex_buffer_unreference(&softpipe->vertex_buffer[i]);
    }
 
-   tgsi_exec_machine_destroy(softpipe->fs_machine);
-
-   for (i = 0; i < MESA_SHADER_STAGES; i++) {
-      FREE(softpipe->tgsi.sampler[i]);
-      FREE(softpipe->tgsi.image[i]);
-      FREE(softpipe->tgsi.buffer[i]);
-   }
-
    FREE( softpipe );
 }
 
@@ -135,8 +128,28 @@ softpipe_is_resource_referenced( struct pipe_context *pipe,
    struct softpipe_context *softpipe = softpipe_context( pipe );
    unsigned i, sh;
 
-   if (texture->target == PIPE_BUFFER)
+   if (texture->target == PIPE_BUFFER) {
+      /* Vertex/index/constant buffers are GPU read-only, but a buffer can also
+       * be the *write* target of a pending draw through an SSBO or shader-image
+       * store.  A CPU map (softpipe_flush_resource) must flush that draw first
+       * or it would read stale, pre-draw data -- so report such buffers as
+       * referenced for write while rendering is still outstanding. */
+      if (softpipe->dirty_render_cache) {
+         for (sh = 0; sh < ARRAY_SIZE(softpipe->buffers); sh++) {
+            for (i = 0; i < ARRAY_SIZE(softpipe->buffers[sh].sp_bview); i++) {
+               if (softpipe->buffers[sh].sp_bview[i].buffer == texture)
+                  return SP_REFERENCED_FOR_WRITE;
+            }
+         }
+         for (sh = 0; sh < ARRAY_SIZE(softpipe->images); sh++) {
+            for (i = 0; i < ARRAY_SIZE(softpipe->images[sh]); i++) {
+               if (softpipe->images[sh][i].resource == texture)
+                  return SP_REFERENCED_FOR_WRITE;
+            }
+         }
+      }
       return SP_UNREFERENCED;
+   }
 
    /* check if any of the bound drawing surfaces are this texture */
    if (softpipe->dirty_render_cache) {
@@ -189,17 +202,9 @@ softpipe_create_context(struct pipe_screen *screen,
 
    util_init_math();
 
-   for (i = 0; i < MESA_SHADER_STAGES; i++) {
-      softpipe->tgsi.sampler[i] = sp_create_tgsi_sampler();
-   }
-
-   for (i = 0; i < MESA_SHADER_STAGES; i++) {
-      softpipe->tgsi.image[i] = sp_create_tgsi_image();
-   }
-
-   for (i = 0; i < MESA_SHADER_STAGES; i++) {
-      softpipe->tgsi.buffer[i] = sp_create_tgsi_buffer();
-   }
+   /* All shader resources (textures, images, shader buffers) are reached
+    * through softpipe->nir_cb: FS/CS directly, and VS/GS via the draw module
+    * (draw_set_nir_exec_callbacks below) -- no per-stage TGSI adapters. */
 
    softpipe->pipe.screen = screen;
    softpipe->pipe.destroy = softpipe_destroy;
@@ -216,6 +221,11 @@ softpipe_create_context(struct pipe_screen *screen,
    softpipe_init_texture_funcs( &softpipe->pipe );
    softpipe_init_vertex_funcs(&softpipe->pipe);
    softpipe_init_image_funcs(&softpipe->pipe);
+   sp_nir_init_buffer_funcs(softpipe);
+   sp_nir_init_image_funcs(softpipe);
+   sp_nir_init_sampler_funcs(softpipe);
+   sp_nir_init_compute_funcs(softpipe);
+   sp_nir_init_fragment_funcs(softpipe);
 
    softpipe->pipe.set_framebuffer_state = softpipe_set_framebuffer_state;
    softpipe->pipe.set_debug_callback = u_default_set_debug_callback;
@@ -247,8 +257,6 @@ softpipe_create_context(struct pipe_screen *screen,
       }
    }
 
-   softpipe->fs_machine = tgsi_exec_machine_create(MESA_SHADER_FRAGMENT);
-
    /* setup quad rendering stages */
    softpipe->quad.shade = sp_quad_shade_stage(softpipe);
    softpipe->quad.depth_test = sp_quad_depth_test_stage(softpipe);
@@ -269,35 +277,14 @@ softpipe_create_context(struct pipe_screen *screen,
    if (!softpipe->draw) 
       goto fail;
 
-   draw_texture_sampler(softpipe->draw,
-                        MESA_SHADER_VERTEX,
-                        (struct tgsi_sampler *)
-                           softpipe->tgsi.sampler[MESA_SHADER_VERTEX]);
-
-   draw_texture_sampler(softpipe->draw,
-                        MESA_SHADER_GEOMETRY,
-                        (struct tgsi_sampler *)
-                           softpipe->tgsi.sampler[MESA_SHADER_GEOMETRY]);
-
-   draw_image(softpipe->draw,
-              MESA_SHADER_VERTEX,
-              (struct tgsi_image *)
-              softpipe->tgsi.image[MESA_SHADER_VERTEX]);
-
-   draw_image(softpipe->draw,
-              MESA_SHADER_GEOMETRY,
-              (struct tgsi_image *)
-              softpipe->tgsi.image[MESA_SHADER_GEOMETRY]);
-
-   draw_buffer(softpipe->draw,
-              MESA_SHADER_VERTEX,
-              (struct tgsi_buffer *)
-              softpipe->tgsi.buffer[MESA_SHADER_VERTEX]);
-
-   draw_buffer(softpipe->draw,
-              MESA_SHADER_GEOMETRY,
-              (struct tgsi_buffer *)
-              softpipe->tgsi.buffer[MESA_SHADER_GEOMETRY]);
+   /* Hand the draw module softpipe's shared nir_exec resource callbacks so
+    * VS/GS texture / image / SSBO ops resolve against the same softpipe
+    * context (private_data) and per-stage bindings as FS/CS.  sp_nir_init_*
+    * above already filled softpipe->nir_cb. */
+   draw_set_nir_exec_callbacks(softpipe->draw, MESA_SHADER_VERTEX,
+                               &softpipe->nir_cb, softpipe);
+   draw_set_nir_exec_callbacks(softpipe->draw, MESA_SHADER_GEOMETRY,
+                               &softpipe->nir_cb, softpipe);
 
    softpipe->vbuf_backend = sp_create_vbuf_backend(softpipe);
    if (!softpipe->vbuf_backend)

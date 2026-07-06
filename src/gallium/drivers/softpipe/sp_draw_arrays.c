@@ -130,9 +130,9 @@ softpipe_draw_vbo(struct pipe_context *pipe,
                                          sp->sampler_views[MESA_SHADER_GEOMETRY]);
    }
 
-   if (sp->gs && !sp->gs->shader.tokens) {
-      /* we have an empty geometry shader with stream output, so
-         attach the stream output info to the current vertex shader */
+   if (sp->gs && !sp->gs->shader.ir.nir) {
+      /* an empty (stream-output-only) geometry shader retains no NIR, so
+         attach its stream output info to the current vertex shader */
       if (sp->vs) {
          draw_vs_attach_so(sp->vs->draw_data, &sp->gs->shader.stream_output);
       }
@@ -143,7 +143,7 @@ softpipe_draw_vbo(struct pipe_context *pipe,
    /* draw! */
    draw_vbo(draw, info, drawid_offset, indirect, draws, num_draws, 0);
 
-   /* unmap vertex/index buffers - will cause draw module to flush */
+   /* unmap vertex/index buffers (draw module retains no reference after this) */
    for (i = 0; i < sp->num_vertex_buffers; i++) {
       draw_set_mapped_vertex_buffer(draw, i, NULL, 0);
    }
@@ -157,9 +157,17 @@ softpipe_draw_vbo(struct pipe_context *pipe,
    }
 
    /*
-    * TODO: Flush only when a user vertex/index buffer is present
-    * (or even better, modify draw module to do this
-    * internally when this condition is seen?)
+    * Flush the draw module's vbuf backend after every draw.
+    *
+    * The setup/quad backend reads softpipe context state (stencil reference,
+    * depth/stencil state, blend, etc.) live at rasterization time.  Leaving
+    * geometry buffered across draws lets a later draw's state changes leak
+    * onto earlier, not-yet-rasterized primitives whenever a state setter does
+    * not itself flush the draw module -- e.g. consecutive glStencilFunc()
+    * reference changes between draws, which rasterize with the wrong value.
+    * Flushing here keeps each draw's geometry tied to the state in effect when
+    * it was issued.  (User buffers must flush anyway since the app may free
+    * them right after the draw returns.)
     */
    draw_flush(draw);
 

@@ -26,11 +26,12 @@
  * 
  **************************************************************************/
 
-#ifndef SP_TEX_SAMPLE_H
-#define SP_TEX_SAMPLE_H
+#ifndef SP_NIR_TEX_SAMPLE_H
+#define SP_NIR_TEX_SAMPLE_H
 
 
-#include "tgsi/tgsi_exec.h"
+#include "pipe/p_state.h"
+#include "nir_exec.h"
 
 
 struct sp_sampler_view;
@@ -49,12 +50,12 @@ typedef void (*wrap_linear_func)(float s,
                                  float *w);
 
 typedef float (*compute_lambda_func)(const struct sp_sampler_view *sp_sview,
-                                     const float s[TGSI_QUAD_SIZE],
-                                     const float t[TGSI_QUAD_SIZE],
-                                     const float p[TGSI_QUAD_SIZE]);
+                                     const float s[NIR_EXEC_WAVESIZE],
+                                     const float t[NIR_EXEC_WAVESIZE],
+                                     const float p[NIR_EXEC_WAVESIZE]);
 
 typedef float (*compute_lambda_from_grad_func)(const struct sp_sampler_view *sp_sview,
-                                               const float derivs[3][2][TGSI_QUAD_SIZE],
+                                               const float derivs[3][2][NIR_EXEC_WAVESIZE],
                                                uint quad);
 
 struct img_filter_args {
@@ -73,9 +74,22 @@ typedef void (*img_filter_func)(const struct sp_sampler_view *sp_sview,
                                 const struct img_filter_args *args,
                                 float *rgba);
 
+/* How a texture op derives its LOD.  softpipe-native: the nir_exec backend
+ * dispatches per texop and selects the mode directly, so the sampler core does
+ * not re-group on TGSI's sampler-control enum.  The TGSI image/GS adapter maps
+ * tgsi_sampler_control onto this. */
+enum sp_lod_mode {
+   SP_LOD_NONE,       /* implicit lambda from coordinate derivatives */
+   SP_LOD_ZERO,       /* lambda forced to 0 */
+   SP_LOD_BIAS,       /* implicit lambda + bias */
+   SP_LOD_EXPLICIT,   /* explicit lod */
+   SP_LOD_DERIVS,     /* lambda from explicit ddx/ddy */
+   SP_LOD_GATHER,     /* textureGather (tg4) */
+};
+
 struct filter_args {
-   enum tgsi_sampler_control control;
-   const int8_t *offset;
+   enum sp_lod_mode control;
+   const int8_t (*offset)[3];
    const uint *faces;
 };
 
@@ -83,25 +97,25 @@ typedef void (*mip_filter_func)(const struct sp_sampler_view *sp_sview,
                                 const struct sp_sampler *sp_samp,
                                 img_filter_func min_filter,
                                 img_filter_func mag_filter,
-                                const float s[TGSI_QUAD_SIZE],
-                                const float t[TGSI_QUAD_SIZE],
-                                const float p[TGSI_QUAD_SIZE],
+                                const float s[NIR_EXEC_WAVESIZE],
+                                const float t[NIR_EXEC_WAVESIZE],
+                                const float p[NIR_EXEC_WAVESIZE],
                                 int gather_comp,
-                                const float lod[TGSI_QUAD_SIZE],
+                                const float lod[NIR_EXEC_WAVESIZE],
                                 const struct filter_args *args,
-                                float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE]);
+                                float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE]);
 
 
 typedef void (*mip_level_func)(const struct sp_sampler_view *sp_sview,
                                const struct sp_sampler *sp_samp,
-                               const float lod[TGSI_QUAD_SIZE],
-                               float level[TGSI_QUAD_SIZE]);
+                               const float lod[NIR_EXEC_WAVESIZE],
+                               float level[NIR_EXEC_WAVESIZE]);
 
 typedef void (*fetch_func)(struct sp_sampler_view *sp_sview,
-                           const int i[TGSI_QUAD_SIZE],
-                           const int j[TGSI_QUAD_SIZE], const int k[TGSI_QUAD_SIZE],
-                           const int lod[TGSI_QUAD_SIZE], const int8_t offset[3],
-                           float rgba[TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE]);
+                           const int i[NIR_EXEC_WAVESIZE],
+                           const int j[NIR_EXEC_WAVESIZE], const int k[NIR_EXEC_WAVESIZE],
+                           const int lod[NIR_EXEC_WAVESIZE], const int8_t offset[3],
+                           float rgba[NIR_EXEC_NUM_CHANNELS][NIR_EXEC_WAVESIZE]);
 
 
 struct sp_sampler_view
@@ -150,17 +164,6 @@ struct sp_sampler {
 };
 
 
-/**
- * Subclass of tgsi_sampler
- */
-struct sp_tgsi_sampler
-{
-   struct tgsi_sampler base;  /**< base class */
-   struct sp_sampler *sp_sampler[PIPE_MAX_SAMPLERS];
-   struct sp_sampler_view sp_sview[PIPE_MAX_SHADER_SAMPLER_VIEWS];
-
-};
-
 compute_lambda_func
 softpipe_get_lambda_func(const struct pipe_sampler_view *view,
                          mesa_shader_stage shader);
@@ -180,8 +183,8 @@ softpipe_create_sampler_view(struct pipe_context *pipe,
                              const struct pipe_sampler_view *templ);
 
 
-struct sp_tgsi_sampler *
-sp_create_tgsi_sampler(void);
+void
+sp_nir_init_sampler_funcs(struct softpipe_context *softpipe);
 
 
-#endif /* SP_TEX_SAMPLE_H */
+#endif /* SP_NIR_TEX_SAMPLE_H */

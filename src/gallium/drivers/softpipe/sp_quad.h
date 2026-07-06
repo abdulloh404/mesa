@@ -1,38 +1,28 @@
-/**************************************************************************
- * 
+/*
  * Copyright 2007 VMware, Inc.
- * All Rights Reserved.
- *
- * Permission is hereby granted, free of charge, to any person obtaining a
- * copy of this software and associated documentation files (the
- * "Software"), to deal in the Software without restriction, including
- * without limitation the rights to use, copy, modify, merge, publish,
- * distribute, sub license, and/or sell copies of the Software, and to
- * permit persons to whom the Software is furnished to do so, subject to
- * the following conditions:
- * 
- * The above copyright notice and this permission notice (including the
- * next paragraph) shall be included in all copies or substantial portions
- * of the Software.
- * 
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
- * OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
- * MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NON-INFRINGEMENT.
- * IN NO EVENT SHALL VMWARE AND/OR ITS SUPPLIERS BE LIABLE FOR
- * ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
- * TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
- * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
- * 
- **************************************************************************/
-
-/* Authors:  Keith Whitwell <keithw@vmware.com>
+ * SPDX-License-Identifier: MIT
  */
 
 #ifndef SP_QUAD_H
 #define SP_QUAD_H
 
 #include "pipe/p_state.h"
-#include "tgsi/tgsi_exec.h"
+
+
+/* softpipe quad geometry: a 2x2 pixel block, RGBA channels. */
+
+#define SP_QUAD_SIZE    4  /* 4 pixels/quad */
+#define SP_NUM_CHANNELS 4  /* R,G,B,A */
+
+/* Per-attribute interpolation coefficients the rasterizer setup hands the
+ * fragment stage (a0 + dadx*x + dady*y), in xyzw layout.  Layout-compatible
+ * with the former tgsi_interp_coef. */
+struct sp_interp_coef
+{
+   float a0[SP_NUM_CHANNELS];
+   float dadx[SP_NUM_CHANNELS];
+   float dady[SP_NUM_CHANNELS];
+};
 
 
 #define QUAD_PRIM_POINT 1
@@ -64,7 +54,7 @@ struct quad_header_input
    int x0, y0;                /**< quad window pos, always even */
    unsigned layer;
    unsigned viewport_index;
-   float coverage[TGSI_QUAD_SIZE]; /**< fragment coverage for antialiasing */
+   float coverage[SP_QUAD_SIZE]; /**< fragment coverage for antialiasing */
    unsigned facing:1;         /**< Front (0) or back (1) facing? */
    unsigned prim:2;           /**< QUAD_PRIM_POINT, LINE, TRI */
 };
@@ -85,9 +75,9 @@ struct quad_header_inout
 struct quad_header_output
 {
    /** colors in SOA format (rrrr, gggg, bbbb, aaaa) */
-   float color[PIPE_MAX_COLOR_BUFS][TGSI_NUM_CHANNELS][TGSI_QUAD_SIZE];
-   float depth[TGSI_QUAD_SIZE];
-   uint8_t stencil[TGSI_QUAD_SIZE];
+   float color[PIPE_MAX_COLOR_BUFS][SP_NUM_CHANNELS][SP_QUAD_SIZE];
+   float depth[SP_QUAD_SIZE];
+   uint8_t stencil[SP_QUAD_SIZE];
 };
 
 
@@ -100,10 +90,9 @@ struct quad_header {
    struct quad_header_inout inout;
    struct quad_header_output output;
 
-   /* Redundant/duplicated:
-    */
-   const struct tgsi_interp_coef *posCoef;
-   const struct tgsi_interp_coef *coef;
+   /* Redundant/duplicated:*/
+   const struct sp_interp_coef *posCoef;
+   const struct sp_interp_coef *coef;
 };
 
 #endif /* SP_QUAD_H */

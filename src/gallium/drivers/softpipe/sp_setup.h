@@ -43,9 +43,11 @@ enum sp_interp_mode {
 
 struct sp_setup_info {
    unsigned valid;
+   unsigned num_inputs;       /**< number of FS input attribs below */
    struct {
       unsigned interp:8;      /**< SP_INTERP_X */
       int src_index:8;
+      unsigned face:1;        /**< this FS input is gl_FrontFacing */
    } attrib[PIPE_MAX_SHADER_OUTPUTS];
 };
 

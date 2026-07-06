@@ -34,6 +34,9 @@
 #include "pipe/p_state.h"
 #include "tgsi/tgsi_scan.h"
 
+struct nir_shader;
+struct nir_exec;
+
 
 #define SP_NEW_VIEWPORT      0x1
 #define SP_NEW_RASTERIZER    0x2
@@ -60,6 +63,10 @@ struct tgsi_image;
 struct tgsi_buffer;
 struct tgsi_exec_machine;
 struct vertex_info;
+struct nir_shader;
+struct nir_exec;
+struct nir_exec_state;
+struct softpipe_context;
 
 
 struct sp_fragment_shader_variant_key
@@ -73,27 +80,20 @@ struct sp_fragment_shader_variant
 {
    const struct tgsi_token *tokens;
    struct sp_fragment_shader_variant_key key;
-   struct tgsi_shader_info info;
 
-   /* See comments about this elsewhere */
-#if 0
-   struct draw_fragment_shader *draw_shader;
-#endif
+   /* NIR exec backend (gate SP_DBG_NIR_FS); NULL on the TGSI path. */
+   struct nir_exec *exec;
+   struct nir_exec_state *exec_state;
 
-   void (*prepare)(const struct sp_fragment_shader_variant *shader,
-		   struct tgsi_exec_machine *machine,
-		   struct tgsi_sampler *sampler,
-		   struct tgsi_image *image,
-		   struct tgsi_buffer *buffer);
+   /* Per-draw interface hook; the nir_exec FS binds its callbacks at context
+    * create, so its prepare is a no-op. */
+   void (*prepare)(const struct sp_fragment_shader_variant *shader);
 
    unsigned (*run)(const struct sp_fragment_shader_variant *shader,
-		   struct tgsi_exec_machine *machine,
-		   struct quad_header *quad,
-		   bool early_depth_test);
+		   struct quad_header *quad);
 
    /* Deletes this instance of the object */
-   void (*delete)(struct sp_fragment_shader_variant *shader,
-                  struct tgsi_exec_machine *machine);
+   void (*delete)(struct sp_fragment_shader_variant *shader);
 
    struct sp_fragment_shader_variant *next;
 };
@@ -104,6 +104,10 @@ struct sp_fragment_shader {
    struct pipe_shader_state shader;
    struct sp_fragment_shader_variant *variants;
    struct draw_fragment_shader *draw_shader;
+
+   /* Retained NIR for the nir_exec backend (gate SP_DBG_NIR_FS); NULL on
+    * the TGSI path. */
+   struct nir_shader *nir;
 };
 
 
@@ -133,9 +137,13 @@ struct sp_so_state {
 /** Subclass of pipe_compute_state */
 struct sp_compute_shader {
    struct pipe_compute_state shader;
-   struct tgsi_token *tokens;
-   struct tgsi_shader_info info;
    int max_sampler;             /* -1 if no samplers */
+
+   /* nir_exec backend (SP_DBG_NIR_CS): retained NIR + interpreter (one per
+    * shader; per-thread state is created in softpipe_launch_grid).  NULL on
+    * the TGSI path. */
+   struct nir_shader *nir;
+   struct nir_exec *exec;
 };
 
 void
@@ -218,10 +226,6 @@ void
 softpipe_cleanup_geometry_sampling(struct softpipe_context *ctx);
 
 
-void
-softpipe_launch_grid(struct pipe_context *context,
-                     const struct pipe_grid_info *info);
+/* softpipe_launch_grid moved to sp_nir_cs.h (CS-specific public API). */
 
-void
-softpipe_update_compute_samplers(struct softpipe_context *softpipe);
 #endif

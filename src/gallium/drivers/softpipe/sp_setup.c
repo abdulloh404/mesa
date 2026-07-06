@@ -38,6 +38,7 @@
 #include "sp_quad_pipe.h"
 #include "sp_setup.h"
 #include "sp_state.h"
+#include "nir.h"                /* fs->nir->info (NIR-native FS coord flags) */
 #include "draw/draw_context.h"
 #include "pipe/p_shader_tokens.h"
 #include "util/u_math.h"
@@ -98,8 +99,8 @@ struct setup_context {
    struct quad_header *quad_ptrs[MAX_QUADS];
    unsigned count;
 
-   struct tgsi_interp_coef coef[PIPE_MAX_SHADER_INPUTS];
-   struct tgsi_interp_coef posCoef;  /* For Z, W */
+   struct sp_interp_coef coef[PIPE_MAX_SHADER_INPUTS];
+   struct sp_interp_coef posCoef;  /* For Z, W */
 
    struct {
       int left[2];   /**< [0] = row0, [1] = row1 */
@@ -404,7 +405,7 @@ setup_sort_vertices(struct setup_context *setup,
  */
 static void
 const_coeff(struct setup_context *setup,
-            struct tgsi_interp_coef *coef,
+            struct sp_interp_coef *coef,
             uint vertSlot, uint i)
 {
    assert(i <= 3);
@@ -425,7 +426,7 @@ const_coeff(struct setup_context *setup,
  */
 static void
 tri_linear_coeff(struct setup_context *setup,
-                 struct tgsi_interp_coef *coef,
+                 struct sp_interp_coef *coef,
                  uint i,
                  const float v[3])
 {
@@ -470,7 +471,7 @@ tri_linear_coeff(struct setup_context *setup,
  */
 static void
 tri_persp_coeff(struct setup_context *setup,
-                struct tgsi_interp_coef *coef,
+                struct sp_interp_coef *coef,
                 uint i,
                 const float v[3])
 {
@@ -505,11 +506,9 @@ tri_persp_coeff(struct setup_context *setup,
 static void
 setup_fragcoord_coeff(struct setup_context *setup, uint slot)
 {
-   const struct tgsi_shader_info *fsInfo = &setup->softpipe->fs_variant->info;
-   bool origin_lower_left =
-         fsInfo->properties[TGSI_PROPERTY_FS_COORD_ORIGIN];
-   bool pixel_center_integer =
-         fsInfo->properties[TGSI_PROPERTY_FS_COORD_PIXEL_CENTER];
+   const struct shader_info *fsInfo = &setup->softpipe->fs->nir->info;
+   bool origin_lower_left = !fsInfo->fs.origin_upper_left;
+   bool pixel_center_integer = fsInfo->fs.pixel_center_integer;
 
    /*X*/
    setup->coef[slot].a0[0] = pixel_center_integer ? 0.0f : 0.5f;
@@ -541,7 +540,6 @@ static void
 setup_tri_coefficients(struct setup_context *setup)
 {
    struct softpipe_context *softpipe = setup->softpipe;
-   const struct tgsi_shader_info *fsInfo = &setup->softpipe->fs_variant->info;
    const struct sp_setup_info *sinfo = &softpipe->setup_info;
    uint fragSlot;
    float v[3];
@@ -562,7 +560,7 @@ setup_tri_coefficients(struct setup_context *setup)
 
    /* setup interpolation for all the remaining attributes:
     */
-   for (fragSlot = 0; fragSlot < fsInfo->num_inputs; fragSlot++) {
+   for (fragSlot = 0; fragSlot < sinfo->num_inputs; fragSlot++) {
       const uint vertSlot = sinfo->attrib[fragSlot].src_index;
       uint j;
 
@@ -595,7 +593,7 @@ setup_tri_coefficients(struct setup_context *setup)
          assert(0);
       }
 
-      if (fsInfo->input_semantic_name[fragSlot] == TGSI_SEMANTIC_FACE) {
+      if (sinfo->attrib[fragSlot].face) {
          /* convert 0 to 1.0 and 1 to -1.0 */
          setup->coef[fragSlot].a0[0] = setup->facing * -2.0f + 1.0f;
          setup->coef[fragSlot].dadx[0] = 0.0;
@@ -791,7 +789,7 @@ sp_setup_tri(struct setup_context *setup,
    }
    setup->quad[0].input.layer = layer;
 
-   if (setup->softpipe->viewport_index_slot > 0) {
+  if (setup->softpipe->viewport_index_slot > 0) {
       unsigned *udata = (unsigned*)v0[setup->softpipe->viewport_index_slot];
       viewport_index = sp_clamp_viewport_idx(*udata);
    }
@@ -833,7 +831,7 @@ sp_setup_tri(struct setup_context *setup,
  */
 static void
 line_linear_coeff(const struct setup_context *setup,
-                  struct tgsi_interp_coef *coef,
+                  struct sp_interp_coef *coef,
                   uint i,
                   const float v[2])
 {
@@ -855,7 +853,7 @@ line_linear_coeff(const struct setup_context *setup,
  */
 static void
 line_persp_coeff(const struct setup_context *setup,
-                 struct tgsi_interp_coef *coef,
+                 struct sp_interp_coef *coef,
                  uint i,
                  const float v[2])
 {
@@ -882,7 +880,6 @@ setup_line_coefficients(struct setup_context *setup,
                         const float (*v1)[4])
 {
    struct softpipe_context *softpipe = setup->softpipe;
-   const struct tgsi_shader_info *fsInfo = &setup->softpipe->fs_variant->info;
    const struct sp_setup_info *sinfo = &softpipe->setup_info;
    uint fragSlot;
    float area;
@@ -919,7 +916,7 @@ setup_line_coefficients(struct setup_context *setup,
 
    /* setup interpolation for all the remaining attributes:
     */
-   for (fragSlot = 0; fragSlot < fsInfo->num_inputs; fragSlot++) {
+   for (fragSlot = 0; fragSlot < sinfo->num_inputs; fragSlot++) {
       const uint vertSlot = sinfo->attrib[fragSlot].src_index;
       uint j;
 
@@ -949,7 +946,7 @@ setup_line_coefficients(struct setup_context *setup,
          assert(0);
       }
 
-      if (fsInfo->input_semantic_name[fragSlot] == TGSI_SEMANTIC_FACE) {
+      if (sinfo->attrib[fragSlot].face) {
          /* convert 0 to 1.0 and 1 to -1.0 */
          setup->coef[fragSlot].a0[0] = setup->facing * -2.0f + 1.0f;
          setup->coef[fragSlot].dadx[0] = 0.0;
@@ -1123,7 +1120,7 @@ sp_setup_line(struct setup_context *setup,
 static void
 point_persp_coeff(const struct setup_context *setup,
                   const float (*vert)[4],
-                  struct tgsi_interp_coef *coef,
+                  struct sp_interp_coef *coef,
                   uint vertSlot, uint i)
 {
    assert(i <= 3);
@@ -1143,7 +1140,6 @@ sp_setup_point(struct setup_context *setup,
                const float (*v0)[4])
 {
    struct softpipe_context *softpipe = setup->softpipe;
-   const struct tgsi_shader_info *fsInfo = &setup->softpipe->fs_variant->info;
    const int sizeAttr = setup->softpipe->psize_slot;
    const float size
       = sizeAttr > 0 ? v0[sizeAttr][0]
@@ -1203,7 +1199,7 @@ sp_setup_point(struct setup_context *setup,
    const_coeff(setup, &setup->posCoef, 0, 2);
    const_coeff(setup, &setup->posCoef, 0, 3);
 
-   for (fragSlot = 0; fragSlot < fsInfo->num_inputs; fragSlot++) {
+   for (fragSlot = 0; fragSlot < sinfo->num_inputs; fragSlot++) {
       const uint vertSlot = sinfo->attrib[fragSlot].src_index;
       uint j;
 
@@ -1226,7 +1222,7 @@ sp_setup_point(struct setup_context *setup,
          assert(0);
       }
 
-      if (fsInfo->input_semantic_name[fragSlot] == TGSI_SEMANTIC_FACE) {
+      if (sinfo->attrib[fragSlot].face) {
          /* convert 0 to 1.0 and 1 to -1.0 */
          setup->coef[fragSlot].a0[0] = setup->facing * -2.0f + 1.0f;
          setup->coef[fragSlot].dadx[0] = 0.0;

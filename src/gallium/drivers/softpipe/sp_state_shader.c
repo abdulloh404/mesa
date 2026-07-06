@@ -28,22 +28,20 @@
 #include "sp_context.h"
 #include "sp_screen.h"
 #include "sp_state.h"
-#include "sp_fs.h"
+#include "sp_nir_fs.h"
 #include "sp_texture.h"
 
 #include "nir.h"
-#include "nir/nir_to_tgsi.h"
+#include "nir_exec.h"
 #include "pipe/p_defines.h"
+#include "util/bitset.h"
 #include "util/ralloc.h"
 #include "util/u_memory.h"
 #include "util/u_inlines.h"
 #include "draw/draw_context.h"
 #include "draw/draw_vs.h"
 #include "draw/draw_gs.h"
-#include "tgsi/tgsi_dump.h"
-#include "tgsi/tgsi_from_mesa.h"
-#include "tgsi/tgsi_scan.h"
-#include "tgsi/tgsi_parse.h"
+#include "nir/tgsi_to_nir.h"
 #include "compiler/shader_enums.h"
 
 
@@ -56,35 +54,38 @@ create_fs_variant(struct softpipe_context *softpipe,
                   const struct sp_fragment_shader_variant_key *key)
 {
    struct sp_fragment_shader_variant *var;
-   struct pipe_shader_state *curfs = &fs->shader;
 
-   /* codegen, create variant object */
-   var = softpipe_create_fs_variant_exec(softpipe);
-
+   /* Fragment shaders always run through the nir_exec interpreter; fs->nir
+    * holds the retained NIR. */
+   assert(fs->nir);
+   var = sp_nir_create_fs_variant_exec(softpipe);
    if (var) {
-      var->key = *key;
-
-      var->tokens = tgsi_dup_tokens(curfs->tokens);
-
-      tgsi_scan_shader(var->tokens, &var->info);
-
-      /* See comments elsewhere about draw fragment shaders */
-#if 0
-      /* draw's fs state */
-      var->draw_shader = draw_create_fragment_shader(softpipe->draw,
-                                                     &fs->shader);
-      if (!var->draw_shader) {
+      /* nir_exec_create lowers in place, so hand it a private clone and
+       * reparent it under the exec so both free together. */
+      nir_shader *clone = nir_shader_clone(NULL, fs->nir);
+      if (!clone) {
          var->delete(var);
-         FREE((void *) var->tokens);
          return NULL;
       }
-#endif
 
-      /* insert variant into linked list */
+      var->key = *key;
+      var->exec = nir_exec_create(clone, &softpipe->nir_cb,
+                                  softpipe);
+      if (!var->exec) {
+         ralloc_free(clone);
+         var->delete(var);
+         return NULL;
+      }
+      ralloc_steal(var->exec, clone);
+      var->exec_state = nir_exec_create_state(var->exec);
+      if (!var->exec_state) {
+         var->delete(var);
+         return NULL;
+      }
+
       var->next = fs->variants;
       fs->variants = var;
    }
-
    return var;
 }
 
@@ -107,44 +108,35 @@ softpipe_find_fs_variant(struct softpipe_context *sp,
 }
 
 static void
-softpipe_shader_db(struct pipe_context *pipe, const struct tgsi_token *tokens)
-{
-   struct tgsi_shader_info info;
-   tgsi_scan_shader(tokens, &info);
-   util_debug_message(&pipe->debug, SHADER_INFO, "%s shader: %d inst, %d loops, %d temps, %d const, %d imm",
-                      _mesa_shader_stage_to_abbrev(info.processor),
-                      info.num_instructions,
-                      info.opcode_count[TGSI_OPCODE_BGNLOOP],
-                      info.file_max[TGSI_FILE_TEMPORARY] + 1,
-                      info.file_max[TGSI_FILE_CONSTANT] + 1,
-                      info.immediate_count);
-}
-
-static void
 softpipe_create_shader_state(struct pipe_context *pipe,
                              struct pipe_shader_state *shader,
                              const struct pipe_shader_state *templ,
                              bool debug)
 {
-   if (templ->type == PIPE_SHADER_IR_NIR) {
-      if (debug)
-         nir_print_shader(templ->ir.nir, stderr);
+   /* softpipe executes every stage through the nir_exec interpreter (FS
+    * directly; VS/GS via the draw module's nir_exec backends), so it always
+    * retains NIR and never keeps TGSI tokens.  TGSI only enters through
+    * u_blitter's internal shaders (passthrough VS / blit FS); those are
+    * converted to NIR up front by tgsi_to_nir.  An empty stream-output-only
+    * GS carries no shader body and yields no NIR. */
+   nir_shader *nir = NULL;
 
-      shader->tokens = nir_to_tgsi(templ->ir.nir, pipe->screen);
+   if (templ->type == PIPE_SHADER_IR_NIR) {
+      if (templ->ir.nir)
+         nir = templ->ir.nir;
    } else {
       assert(templ->type == PIPE_SHADER_IR_TGSI);
-      /* we need to keep a local copy of the tokens */
-      shader->tokens = tgsi_dup_tokens(templ->tokens);
+      if (templ->tokens)
+         nir = tgsi_to_nir(templ->tokens, pipe->screen, false);
    }
 
-   shader->type = PIPE_SHADER_IR_TGSI;
+   if (nir && debug)
+      nir_print_shader(nir, stderr);
 
+   shader->type = nir ? PIPE_SHADER_IR_NIR : templ->type;
+   shader->ir.nir = nir;
+   shader->tokens = NULL;
    shader->stream_output = templ->stream_output;
-
-   if (debug)
-      tgsi_dump(shader->tokens, 0);
-
-   softpipe_shader_db(pipe, shader->tokens);
 }
 
 static void *
@@ -157,11 +149,14 @@ softpipe_create_fs_state(struct pipe_context *pipe,
    softpipe_create_shader_state(pipe, &state->shader, templ,
                                 sp_debug & SP_DBG_FS);
 
+   /* softpipe FS always runs through nir_exec; the retained NIR lives here. */
+   state->nir = state->shader.ir.nir;
+
    /* draw's fs state */
    state->draw_shader = draw_create_fragment_shader(softpipe->draw,
                                                     &state->shader);
    if (!state->draw_shader) {
-      tgsi_free_tokens(state->shader.tokens);
+      ralloc_free(state->nir);
       FREE(state);
       return NULL;
    }
@@ -218,12 +213,12 @@ softpipe_delete_fs_state(struct pipe_context *pipe, void *fs)
       draw_delete_fragment_shader(softpipe->draw, var->draw_shader);
 #endif
 
-      var->delete(var, softpipe->fs_machine);
+      var->delete(var);
    }
 
    draw_delete_fragment_shader(softpipe->draw, state->draw_shader);
 
-   tgsi_free_tokens(state->shader.tokens);
+   ralloc_free(state->nir);
    FREE(state);
 }
 
@@ -241,20 +236,20 @@ softpipe_create_vs_state(struct pipe_context *pipe,
 
    softpipe_create_shader_state(pipe, &state->shader, templ,
                                 sp_debug & SP_DBG_VS);
-   if (!state->shader.tokens)
-      goto fail;
 
    state->draw_data = draw_create_vertex_shader(softpipe->draw, &state->shader);
-   if (state->draw_data == NULL) 
+   if (state->draw_data == NULL)
       goto fail;
 
-   state->max_sampler = state->draw_data->info.file_max[TGSI_FILE_SAMPLER];
+   /* Highest sampler unit used, derived from the NIR (no tgsi_shader_info). */
+   state->max_sampler = state->shader.ir.nir ?
+      (int)BITSET_LAST_BIT(state->shader.ir.nir->info.textures_used) - 1 : -1;
 
    return state;
 
 fail:
    if (state) {
-      tgsi_free_tokens(state->shader.tokens);
+      ralloc_free(state->shader.ir.nir);
       FREE( state->draw_data );
       FREE( state );
    }
@@ -284,7 +279,7 @@ softpipe_delete_vs_state(struct pipe_context *pipe, void *vs)
    struct sp_vertex_shader *state = (struct sp_vertex_shader *) vs;
 
    draw_delete_vertex_shader(softpipe->draw, state->draw_data);
-   tgsi_free_tokens(state->shader.tokens);
+   ralloc_free(state->shader.ir.nir);
    FREE( state );
 }
 
@@ -303,20 +298,25 @@ softpipe_create_gs_state(struct pipe_context *pipe,
    softpipe_create_shader_state(pipe, &state->shader, templ,
                                 sp_debug & SP_DBG_GS);
 
-   if (state->shader.tokens) {
+   /* A non-empty GS holds retained NIR; an empty stream-output-only GS yields
+    * no NIR, so we leave draw_data NULL (its SO info is attached to the VS at
+    * draw time). */
+   if (state->shader.ir.nir) {
       state->draw_data = draw_create_geometry_shader(softpipe->draw,
                                                      &state->shader);
       if (state->draw_data == NULL)
          goto fail;
 
-      state->max_sampler = state->draw_data->info.file_max[TGSI_FILE_SAMPLER];
+      /* Highest sampler unit used, derived from the NIR. */
+      state->max_sampler =
+         (int)BITSET_LAST_BIT(state->shader.ir.nir->info.textures_used) - 1;
    }
 
    return state;
 
 fail:
    if (state) {
-      tgsi_free_tokens(state->shader.tokens);
+      ralloc_free(state->shader.ir.nir);
       FREE( state->draw_data );
       FREE( state );
    }
@@ -349,7 +349,7 @@ softpipe_delete_gs_state(struct pipe_context *pipe, void *gs)
    draw_delete_geometry_shader(softpipe->draw,
                                (state) ? state->draw_data : 0);
 
-   tgsi_free_tokens(state->shader.tokens);
+   ralloc_free(state->shader.ir.nir);
    FREE(state);
 }
 
@@ -400,7 +400,10 @@ static void *
 softpipe_create_compute_state(struct pipe_context *pipe,
                               const struct pipe_compute_state *templ)
 {
+   struct softpipe_context *softpipe = softpipe_context(pipe);
    struct sp_compute_shader *state = CALLOC_STRUCT(sp_compute_shader);
+   if (!state)
+      return NULL;
 
    state->shader = *templ;
 
@@ -410,23 +413,37 @@ softpipe_create_compute_state(struct pipe_context *pipe,
       if (sp_debug & SP_DBG_CS)
          nir_print_shader(s, stderr);
 
-      state->tokens = (void *)nir_to_tgsi(s, pipe->screen);
+      /* Compute always runs through the nir_exec interpreter; retain a private
+       * clone (nir_exec_create lowers it in place). */
+      state->nir = s;
+      if (!state->nir)
+         goto fail;
+
+      state->exec = nir_exec_create(state->nir, &softpipe->nir_cb,
+                                    softpipe);
+      if (!state->exec)
+         goto fail;
+
+      ralloc_steal(state->exec, state->nir);
    } else {
-      assert(templ->ir_type == PIPE_SHADER_IR_TGSI);
-      /* we need to keep a local copy of the tokens */
-      state->tokens = tgsi_dup_tokens(templ->prog);
+      /* softpipe compute runs only through nir_exec (no TGSI tokens). */
+      assert(templ->ir_type == PIPE_SHADER_IR_NIR);
+      goto fail;
    }
 
-   if (sp_debug & SP_DBG_CS)
-      tgsi_dump(state->tokens, 0);
-
-   softpipe_shader_db(pipe, state->tokens);
-
-   tgsi_scan_shader(state->tokens, &state->info);
-
-   state->max_sampler = state->info.file_max[TGSI_FILE_SAMPLER];
+   /* Highest sampler unit used, derived from the NIR (no tgsi_shader_info). */
+   state->max_sampler = state->nir ?
+      (int)BITSET_LAST_BIT(state->nir->info.textures_used) - 1 : -1;
 
    return state;
+
+fail:
+   if (state->exec)
+      nir_exec_destroy(state->exec);
+   else
+      ralloc_free(state->nir);
+   FREE(state);
+   return NULL;
 }
 
 static void
@@ -449,7 +466,9 @@ softpipe_delete_compute_state(struct pipe_context *pipe,
    struct sp_compute_shader *state = (struct sp_compute_shader *)cs;
 
    assert(softpipe->cs != state);
-   tgsi_free_tokens(state->tokens);
+   /* nir_exec owns its retained NIR clone via ralloc_steal. */
+   if (state->exec)
+      nir_exec_destroy(state->exec);
    FREE(state);
 }
 

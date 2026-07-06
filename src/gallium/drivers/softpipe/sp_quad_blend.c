@@ -37,6 +37,7 @@
 #include "util/u_dual_blend.h"
 #include "sp_context.h"
 #include "sp_state.h"
+#include "nir.h"
 #include "sp_quad.h"
 #include "sp_tile_cache.h"
 #include "sp_quad_pipe.h"
@@ -926,7 +927,8 @@ blend_fallback(struct quad_stage *qs,
    const struct pipe_blend_state *blend = softpipe->blend;
    unsigned cbuf;
    bool write_all =
-      softpipe->fs_variant->info.properties[TGSI_PROPERTY_FS_COLOR0_WRITES_ALL_CBUFS];
+      !!(softpipe->fs->nir->info.outputs_written &
+         BITFIELD64_BIT(FRAG_RESULT_COLOR));
 
    for (cbuf = 0; cbuf < softpipe->framebuffer.nr_cbufs; cbuf++) {
       if (softpipe->framebuffer.cbufs[cbuf].texture) {
