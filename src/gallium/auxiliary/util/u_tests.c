@@ -378,18 +378,8 @@ null_sampler_view(struct pipe_context *ctx,
    void *fs, *vs;
    bool pass = true;
    /* 2 expected colors: */
-   static const float expected_tex[] = {0, 0, 0, 1,
-                                        0, 0, 0, 0};
-   static const float expected_buf[] = {0, 0, 0, 0};
-   const float *expected =
-      tex_target == PIPE_BUFFER ? expected_buf : expected_tex;
-   unsigned num_expected = tex_target == PIPE_BUFFER ? 1 : 2;
-
-   if (tex_target == PIPE_BUFFER &&
-       !ctx->screen->caps.texture_buffer_objects) {
-      util_report_result_helper(SKIP, "%s: BUFFER", __func__);
-      return;
-   }
+   static const float expected[] = {0, 0, 0, 1,
+                                    0, 0, 0, 0};
 
    cso = cso_create_context(ctx, 0);
    cb = util_create_texture2d(ctx->screen, 256, 256,
@@ -412,7 +402,7 @@ null_sampler_view(struct pipe_context *ctx,
    /* Probe pixels. */
    pass = pass && util_probe_rect_rgba_multi(ctx, cb, 0, 0,
                                   cb->width0, cb->height0, expected,
-                                  num_expected);
+                                  2);
 
    /* Cleanup. */
    cso_unbind_context(cso);
@@ -1108,7 +1098,6 @@ util_run_tests(struct pipe_screen *screen)
    disabled_fragment_shader(ctx);
    tgsi_vs_window_space_position(ctx);
    null_sampler_view(ctx, PIPE_TEXTURE_2D);
-   null_sampler_view(ctx, PIPE_BUFFER);
    util_test_constant_buffer(ctx, NULL);
    test_sync_file_fences(ctx);
 

@@ -25,8 +25,10 @@ nir_make_color_blit_frag_shader(struct pipe_context *pipe,
 {
    assert((stype == nir_type_float32) == (dtype == nir_type_float32));
 
+   /* seems no driver uses this for PIPE_BUFFER */
+   assert(target != PIPE_BUFFER);
+
    static const enum glsl_sampler_dim dim[] = {
-      [PIPE_BUFFER]             = GLSL_SAMPLER_DIM_BUF,
       [PIPE_TEXTURE_1D]         = GLSL_SAMPLER_DIM_1D,
       [PIPE_TEXTURE_2D]         = GLSL_SAMPLER_DIM_2D,
       [PIPE_TEXTURE_3D]         = GLSL_SAMPLER_DIM_3D,
@@ -46,9 +48,6 @@ nir_make_color_blit_frag_shader(struct pipe_context *pipe,
 
    b.shader->info.separate_shader = true;
    b.shader->info.fs.untyped_color_outputs = true;
-
-   // TODO: handle PIPE_BUFFER ??
-   assert(target != PIPE_BUFFER);
 
    unsigned dim_components =
       glsl_get_sampler_dim_coordinate_components(dim[target]);
