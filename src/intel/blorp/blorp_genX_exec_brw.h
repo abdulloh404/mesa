@@ -1595,6 +1595,20 @@ blorp_emit_gfx8_hiz_op(struct blorp_batch *batch,
       blorp_emit_depth_stencil_config(batch, params);
    }
 
+#if GFX_VER >= 30
+   /* Bspec 55844: fast-clearing D16 may be faster with the 32x32 hashing
+    * mode. So, switch to this mode where we've found a benefit.
+    *
+    * TODO: Evaluate the alternative fix for Gfx35+ (HSD 14010786296).
+    */
+   if (params->depth.surf.format == ISL_FORMAT_R16_UNORM) {
+      blorp_emit(batch, GENX(3DSTATE_3D_MODE), mode) {
+         mode.CrossSliceHashingMode = hashing32x32;
+         mode.CrossSliceHashingModeMask = -1;
+      }
+   }
+#endif
+
    /* TODO - If we ever start using 3DSTATE_WM_HZ_OP::StencilBufferResolveEnable
     * we need to implement required steps, flushes documented in Wa_1605967699.
     */
@@ -1664,6 +1678,16 @@ blorp_emit_gfx8_hiz_op(struct blorp_batch *batch,
       pc.PostSyncOperation = WriteImmediateData;
       pc.Address = blorp_get_workaround_address(batch);
    }
+
+#if GFX_VER >= 30
+   /* Undo the hashing mode change from above. */
+   if (params->depth.surf.format == ISL_FORMAT_R16_UNORM) {
+      blorp_emit(batch, GENX(3DSTATE_3D_MODE), mode) {
+         mode.CrossSliceHashingMode = NormalMode;
+         mode.CrossSliceHashingModeMask = -1;
+      }
+   }
+#endif
 
    blorp_emit(batch, GENX(3DSTATE_WM_HZ_OP), hzp);
 
