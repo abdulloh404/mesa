@@ -1117,11 +1117,8 @@ v3d_get_compute_state_info(struct pipe_context *pctx,
 {
         struct v3d_context *v3d = v3d_context(pctx);
 
-        /* this API requires compiled shaders */
-        v3d_compute_state_bind(pctx, cso);
-        v3d_update_compiled_cs(v3d);
-
-        info->max_threads = V3D_CHANNELS * v3d->prog.compute->prog_data.base->threads;
+        /* It's always safe to dispatch with the max available threads */
+        info->max_threads = V3D_MAX_CSD_WG_SIZE;
         info->preferred_simd_size = V3D_CHANNELS;
         info->private_memory = 0;
 }
