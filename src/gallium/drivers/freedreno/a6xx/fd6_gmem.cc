@@ -825,7 +825,7 @@ emit_common_fini(fd_cs &cs, struct fd_batch *batch)
    struct fd_autotune *at = &batch->ctx->autotune;
    struct fd_batch_result *result = batch->autotune_result;
 
-   fd6_emit_flushes<CHIP>(batch->ctx, cs, batch->barrier);
+   fd6_emit_flushes<CHIP>(batch->ctx, cs, batch->flushes);
 
    if (!result)
       return;
@@ -2207,14 +2207,14 @@ fd6_emit_sysmem_fini(struct fd_batch *batch) assert_dt
 {
    fd_cs cs(batch->gmem);
 
-   batch->barrier |= FD6_FLUSH_CCU_COLOR |
+   batch->flushes |= FD6_FLUSH_CCU_COLOR |
                      FD6_INVALIDATE_CCU_COLOR |
                      FD6_INVALIDATE_CCHE |
                      FD6_FLUSH_CACHE |
                      FD6_WAIT_FOR_IDLE;
 
    if (!batch->nondraw)
-      batch->barrier |= FD6_FLUSH_CCU_DEPTH | FD6_INVALIDATE_CCU_DEPTH;
+      batch->flushes |= FD6_FLUSH_CCU_DEPTH | FD6_INVALIDATE_CCU_DEPTH;
 
    emit_common_fini<CHIP>(cs, batch);
 

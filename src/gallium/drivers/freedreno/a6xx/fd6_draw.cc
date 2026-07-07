@@ -478,7 +478,7 @@ draw_vbos(struct fd_context *ctx, const struct pipe_draw_info *info,
    if (DRAW == DRAW_INDIRECT_OP_XFB ||
        DRAW == DRAW_INDIRECT_OP_INDIRECT_COUNT_INDEXED ||
        DRAW == DRAW_INDIRECT_OP_INDIRECT_COUNT)
-      ctx->batch->barrier |= FD6_WAIT_FOR_ME;
+      ctx->batch->flushes |= FD6_WAIT_FOR_ME;
 
    fd6_barrier_flush<CHIP>(cs, ctx->batch);
 

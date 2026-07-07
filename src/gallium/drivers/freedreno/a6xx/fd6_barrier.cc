@@ -80,7 +80,7 @@ add_flushes(struct pipe_context *pctx, unsigned flushes)
    if (!batch)
       return;
 
-   batch->barrier |= flushes;
+   batch->flushes |= flushes;
 
    fd_batch_reference(&batch, NULL);
 }

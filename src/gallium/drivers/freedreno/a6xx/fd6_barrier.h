@@ -35,10 +35,10 @@ template <chip CHIP>
 static inline void
 fd6_barrier_flush(fd_cs &cs, struct fd_batch *batch)
 {
-   if (!batch->barrier)
+   if (!batch->flushes)
       return;
-   fd6_emit_flushes<CHIP>(batch->ctx, cs, batch->barrier);
-   batch->barrier = 0;
+   fd6_emit_flushes<CHIP>(batch->ctx, cs, batch->flushes);
+   batch->flushes = 0;
 }
 
 void fd6_barrier_init(struct pipe_context *pctx);
