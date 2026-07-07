@@ -997,12 +997,23 @@ __glXInitialize(Display * dpy)
 #if !defined(GLX_USE_APPLEGL)
    Bool glx_accel = !debug_get_bool_option("LIBGL_ALWAYS_SOFTWARE", false);
 #endif
-#if defined(GLX_USE_DRM)
+#if defined(GLX_USE_DRM) || defined(HAVE_ZINK)
    Bool kopper = !debug_get_bool_option("LIBGL_KOPPER_DISABLE", false);
 #endif
 
    if (env && !strcmp(env, "zink"))
       glx_driver |= GLX_DRIVER_ZINK_YES;
+
+#if defined(HAVE_ZINK) && !defined(GLX_USE_DRM)
+   /* Without a DRM loader (e.g. on macOS), zink is only reachable through
+    * drisw/kopper. Elect it explicitly when requested via GALLIUM_DRIVER so
+    * screen creation uses kopper instead of falling through to plain swrast.
+    */
+   const char *gallium_driver = os_get_option("GALLIUM_DRIVER");
+   if (glx_direct && kopper && !env && gallium_driver &&
+       !strcmp(gallium_driver, "zink"))
+      glx_driver |= GLX_DRIVER_ZINK_YES;
+#endif
 
    dpyPriv->drawHash = __glxHashCreate();
 
