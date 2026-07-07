@@ -2283,6 +2283,48 @@ BEGIN_TEST(insert_nops.setpc_gfx12)
    finish_insert_nops_test(true);
 END_TEST
 
+BEGIN_TEST(insert_nops.depctr_wait_before_getreg)
+   if (!setup_cs(NULL, GFX13))
+      return;
+
+   /* s_wait_alu 0 is required before s_getreg_b32 on GFX13 with:
+    * STATUS - 2
+    * STATE_PRIV - 3
+    * EXCP_FLAG_PRIV - 17
+    * EXCP_FLAG_USER - 18
+    */
+   //>> p_unit_test 0
+   //! s_waitcnt_depctr va_vdst(0) va_sdst(0) va_ssrc(0) holt_cnt(0) vm_vsrc(0) va_vcc(0) sa_sdst(0)
+   //! s1: %0:s[0] = s_getreg_b32 imm:-2046
+   bld.pseudo(aco_opcode::p_unit_test, Operand::c32(0));
+   bld.sopk(aco_opcode::s_getreg_b32, Definition(PhysReg(0), s1), ((32 - 1) << 11) | 2);
+
+   //! p_unit_test 1
+   //! s_waitcnt_depctr va_vdst(0) va_sdst(0) va_ssrc(0) holt_cnt(0) vm_vsrc(0) va_vcc(0) sa_sdst(0)
+   //! s1: %0:s[1] = s_getreg_b32 imm:-2045
+   bld.pseudo(aco_opcode::p_unit_test, Operand::c32(1));
+   bld.sopk(aco_opcode::s_getreg_b32, Definition(PhysReg(1), s1), ((32 - 1) << 11) | 3);
+
+   //! p_unit_test 2
+   //! s_waitcnt_depctr va_vdst(0) va_sdst(0) va_ssrc(0) holt_cnt(0) vm_vsrc(0) va_vcc(0) sa_sdst(0)
+   //! s1: %0:s[2] = s_getreg_b32 imm:-2031
+   bld.pseudo(aco_opcode::p_unit_test, Operand::c32(2));
+   bld.sopk(aco_opcode::s_getreg_b32, Definition(PhysReg(2), s1), ((32 - 1) << 11) | 17);
+
+   //! p_unit_test 3
+   //! s_waitcnt_depctr va_vdst(0) va_sdst(0) va_ssrc(0) holt_cnt(0) vm_vsrc(0) va_vcc(0) sa_sdst(0)
+   //! s1: %0:s[3] = s_getreg_b32 imm:-2030
+   bld.pseudo(aco_opcode::p_unit_test, Operand::c32(3));
+   bld.sopk(aco_opcode::s_getreg_b32, Definition(PhysReg(3), s1), ((32 - 1) << 11) | 18);
+
+   //! p_unit_test 4
+   //! s1: %0:s[4] = s_getreg_b32 imm:-2047
+   bld.pseudo(aco_opcode::p_unit_test, Operand::c32(4));
+   bld.sopk(aco_opcode::s_getreg_b32, Definition(PhysReg(4), s1), ((32 - 1) << 11) | 1);
+
+   finish_insert_nops_test(true);
+END_TEST
+
 BEGIN_TEST(insert_nops.fpatomic_to_denorm_mode)
    for (amd_gfx_level lvl : {GFX10, GFX10_3}) {
       if (!setup_cs(NULL, lvl))
