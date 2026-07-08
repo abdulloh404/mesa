@@ -280,8 +280,13 @@ static bool si_alu_to_scalar_packed_math_filter(const nir_instr *instr, const vo
    if (instr->type == nir_instr_type_alu) {
       nir_alu_instr *alu = nir_instr_as_alu(instr);
 
+      /* gfx_level arrives through options->cb_data, which every pass that runs
+       * this as options->lower_to_scalar_filter passes along.
+       */
+      enum amd_gfx_level gfx_level = *(const enum amd_gfx_level *)data;
+
       if (alu->def.bit_size == 16 && alu->def.num_components == 2 &&
-          ac_nir_op_supports_packed_math_16bit(alu)) {
+          ac_nir_op_supports_packed_math_16bit(alu, gfx_level)) {
          /* ACO requires that all but the first bit of swizzle must be equal. */
          for (unsigned i = 0; i < nir_op_infos[alu->op].num_inputs; i++) {
             if ((alu->src[i].swizzle[0] >> 1) != (alu->src[i].swizzle[1] >> 1))
@@ -339,6 +344,7 @@ static void si_init_screen_nir_options(struct si_screen *sscreen)
    options->lower_to_scalar = true;
    options->lower_to_scalar_filter =
       sscreen->info.compiler_info.has_packed_math_16bit ? si_alu_to_scalar_packed_math_filter : NULL;
+   options->cb_data = &sscreen->info.gfx_level;
    options->max_unroll_iterations = 128;
    options->max_unroll_iterations_aggressive = 128;
    options->frag_coord_form = nir_frag_coord_xy_z_w_separate | nir_frag_coord_use_w_rcp |
