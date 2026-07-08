@@ -1106,8 +1106,9 @@ static const struct intel_device_info intel_device_info_atsm_g11 = {
    DG2_CONFIG(ATSM_G11),
 };
 
-#define MTL_CONFIG(platform_suffix)                             \
+#define MTL_CONFIG(platform_suffix, _verx10)                    \
    XEHP_FEATURES, XEHP_PLACEHOLDER_THREADS_AND_URB,             \
+   .verx10 = _verx10,                                           \
    .platform = INTEL_PLATFORM_ ## platform_suffix,              \
    .has_64bit_float = true,                                     \
    .has_64bit_float_via_math_pipe = true,                       \
@@ -1127,19 +1128,19 @@ static const struct intel_device_info intel_device_info_atsm_g11 = {
    }
 
 static const struct intel_device_info intel_device_info_mtl_u = {
-   MTL_CONFIG(MTL_U),
+   MTL_CONFIG(MTL_U, 127),
 };
 
 static const struct intel_device_info intel_device_info_mtl_h = {
-   MTL_CONFIG(MTL_H),
+   MTL_CONFIG(MTL_H, 127),
 };
 
 static const struct intel_device_info intel_device_info_arl_u = {
-   MTL_CONFIG(ARL_U),
+   MTL_CONFIG(ARL_U, 129),
 };
 
 static const struct intel_device_info intel_device_info_arl_h = {
-   MTL_CONFIG(ARL_H),
+   MTL_CONFIG(ARL_H, 129),
    .has_bfloat16 = true,
    .has_indirect_unroll = true,
    /* BSpec 55414 (r53716). */

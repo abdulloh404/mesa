@@ -195,7 +195,8 @@ get_l3_list(const struct intel_device_info *devinfo)
           *       we have no way to identify them right now.
           */
          return &dg2_l3_list;
-      } else if (devinfo->platform == INTEL_PLATFORM_DG1 || devinfo->verx10 == 125)
+      } else if (devinfo->platform == INTEL_PLATFORM_DG1 ||
+                 (devinfo->verx10 >= 125 && devinfo->verx10 < 200))
          return &empty_l3_list;
       else
          return &tgl_l3_list;

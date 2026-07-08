@@ -769,7 +769,7 @@ oa_metrics_available(struct intel_perf_config *perf, int fd,
     * Looks like Xe2 platforms don't need it but don't have a spec quote to
     * back it.
     */
-   if (devinfo->verx10 == 125)
+   if (devinfo->verx10 >= 125 && devinfo->verx10 < 200)
       perf->oa_timestamp_shift = 1;
 
    perf->oa_timestamp_mask =
@@ -1552,7 +1552,7 @@ intel_perf_init_query_fields(struct intel_perf_config *perf_cfg,
                add_query_register(perf_cfg, INTEL_PERF_QUERY_FIELD_TYPE_SRM_OA_C,
                                   GFX12_OAG_PERF_C32(i), 4, i);
             }
-         } else if (devinfo->verx10 == 125) {
+         } else if (devinfo->verx10 >= 125 && devinfo->verx10 < 200) {
             add_query_register(perf_cfg, INTEL_PERF_QUERY_FIELD_TYPE_SRM_OA_A,
                                GFX125_OAG_PERF_A36, 4, 36);
             add_query_register(perf_cfg, INTEL_PERF_QUERY_FIELD_TYPE_SRM_OA_A,

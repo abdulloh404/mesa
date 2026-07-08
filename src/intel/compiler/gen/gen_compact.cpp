@@ -1729,7 +1729,7 @@ private:
          uncompacted = is_dpas ?
             uc_get(E::UNCOMP_DPAS_CONTROL) : uc_get(E::UNCOMP_3SRC_CONTROL);
       } else if constexpr (E::TYPE == GEN_ENCODING_XE) {
-         if (devinfo->verx10 == 125) {
+         if (devinfo->verx10 >= 125 && devinfo->verx10 < 200) {
             uncompacted = uc_get(E::UNCOMP_3SRC_CONTROL_125);
          } else {
             uncompacted = uc_get(E::UNCOMP_3SRC_CONTROL);
@@ -2464,7 +2464,7 @@ private:
       auto uncompacted = table.read(compacted);
 
       if constexpr (E::TYPE == GEN_ENCODING_XE) {
-         if (devinfo->verx10 == 125) {
+         if (devinfo->verx10 >= 125 && devinfo->verx10 < 200) {
             uc_set(E::UNCOMP_3SRC_CONTROL_125, uncompacted);
          } else {
             uc_set(E::UNCOMP_3SRC_CONTROL, uncompacted);

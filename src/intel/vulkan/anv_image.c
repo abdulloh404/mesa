@@ -259,7 +259,7 @@ anv_image_choose_isl_surf_usage(struct anv_physical_device *device,
        * compression for BLORP writes, but not for general rendering
        * nor image stores.
        */
-      if (devinfo->verx10 == 125 &&
+      if (devinfo->verx10 >= 125 && devinfo->verx10 <= 129 &&
           vk_usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                       VK_IMAGE_USAGE_STORAGE_BIT)) {
          anv_perf_warn(VK_LOG_OBJS(&device->vk.base),
@@ -305,7 +305,7 @@ anv_image_choose_isl_surf_usage(struct anv_physical_device *device,
    switch (aspect) {
    case VK_IMAGE_ASPECT_DEPTH_BIT:
       isl_usage |= ISL_SURF_USAGE_DEPTH_BIT;
-      if (device->instance->drirc.debug.disable_hiz) {
+      if (device->drirc.debug.disable_hiz) {
          anv_perf_warn(VK_LOG_OBJS(&device->vk.base),
                        "Disabling aux: HiZ disabled via drirc");
          isl_usage |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
@@ -788,7 +788,8 @@ add_aux_surface_if_supported(struct anv_device *device,
 
       if ((device->info->verx10 == 120 &&
            image->planes[plane].aux_usage == ISL_AUX_USAGE_HIZ_CCS_WT) ||
-          (device->info->verx10 == 125 &&
+          (device->info->verx10 >= 125 &&
+           device->info->verx10 < 200 &&
            isl_aux_usage_has_ccs(image->planes[plane].aux_usage))) {
          return add_aux_state_tracking_buffer(device, image, aux_state_offset,
                                               plane);
@@ -830,7 +831,9 @@ add_aux_surface_if_supported(struct anv_device *device,
       }
 
       /* Choose aux usage. */
-      if (device->info->verx10 == 125 && !device->physical->disable_fcv) {
+      if (device->info->verx10 >= 125 &&
+          device->info->verx10 < 200 &&
+          !device->physical->disable_fcv) {
          /* FCV is enabled via 3DSTATE_3D_MODE. We'd expect plain CCS_E to
           * perform better because it allows for non-zero fast clear colors,
           * but we've run into regressions in several benchmarks (F1 22 and
@@ -2014,7 +2017,7 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
          isl_extra_usage_flags |= ISL_SURF_USAGE_DISABLE_AUX_BIT;
       }
 
-      if (device->info->verx10 == 125 &&
+      if (device->info->verx10 >= 125 && device->info->verx10 < 200 &&
           image->vk.tiling != VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
           (image->vk.usage & VK_IMAGE_USAGE_STORAGE_BIT) &&
           (image->vk.format == VK_FORMAT_R32_UINT ||
@@ -2076,7 +2079,7 @@ anv_image_init(struct anv_device *device, struct anv_image *image,
       /* Workaround to disable XE2 CCS modifiers from drirc. */
       if (device->info->ver >= 20 &&
           image->vk.tiling == VK_IMAGE_TILING_DRM_FORMAT_MODIFIER_EXT &&
-          device->physical->instance->drirc.debug.disable_xe2_ccs_modifiers) {
+          device->physical->drirc.debug.disable_xe2_ccs_modifiers) {
          anv_perf_warn(VK_LOG_OBJS(&image->vk.base),
                        "Disabling aux: "
                        "drirc disable_xe2_drm_ccs_modifiers");
