@@ -18,7 +18,8 @@ void si_nir_opts(struct si_screen *sscreen, struct nir_shader *nir, bool has_arr
       bool lower_phis_to_scalar = false;
 
       NIR_PASS(progress, nir, nir_lower_vars_to_ssa);
-      NIR_PASS(progress, nir, nir_lower_alu_to_scalar, nir->options->lower_to_scalar_filter, NULL);
+      NIR_PASS(progress, nir, nir_lower_alu_to_scalar, nir->options->lower_to_scalar_filter,
+               nir->options->cb_data);
       NIR_PASS(progress, nir, nir_lower_phis_to_scalar, NULL, NULL);
 
       if (has_array_temps) {
@@ -40,7 +41,8 @@ void si_nir_opts(struct si_screen *sscreen, struct nir_shader *nir, bool has_arr
       NIR_PASS(progress, nir, nir_opt_dead_cf);
 
       if (lower_alu_to_scalar) {
-         NIR_PASS(_, nir, nir_lower_alu_to_scalar, nir->options->lower_to_scalar_filter, NULL);
+         NIR_PASS(_, nir, nir_lower_alu_to_scalar, nir->options->lower_to_scalar_filter,
+               nir->options->cb_data);
       }
       if (lower_phis_to_scalar)
          NIR_PASS(_, nir, nir_lower_phis_to_scalar, NULL, NULL);
@@ -130,7 +132,8 @@ void si_finalize_nir(struct pipe_screen *screen, struct nir_shader *nir,
       si_nir_late_opts(nir);
    } else {
       /* These are needed to prevent regressing Max Waves 16 -> 8 for alien_isolation/832.shader_test. */
-      NIR_PASS(_, nir, nir_lower_alu_to_scalar, nir->options->lower_to_scalar_filter, NULL);
+      NIR_PASS(_, nir, nir_lower_alu_to_scalar, nir->options->lower_to_scalar_filter,
+               nir->options->cb_data);
       NIR_PASS(_, nir, nir_opt_copy_prop);
       /* nir_find_inlinable_uniforms can't find anything without these. */
       NIR_PASS(_, nir, nir_opt_algebraic);
