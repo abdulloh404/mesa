@@ -1407,6 +1407,7 @@ VOP3 = {
    ("v_cvt_pknorm_i16_f32",    dst(PkU16), src(F32, F32), op(0x12d, gfx8=0x294, gfx10=0x368, gfx11=0x321)),
    ("v_cvt_pknorm_u16_f32",    dst(PkU16), src(F32, F32), op(0x12e, gfx8=0x295, gfx10=0x369, gfx11=0x322)),
    ("v_cvt_pkrtz_f16_f32_e64", dst(noMods(PkF16)), src(F32, F32), op(gfx8=0x296, gfx10=-1)),
+   ("v_cvt_pk_f16_f32",        dst(PkF16), src(F32, F32), op(gfx13=0x374)),
    ("v_cvt_pk_u16_u32",        dst(PkU16), src(U32, U32), op(0x130, gfx8=0x297, gfx10=0x36a, gfx11=0x323)),
    ("v_cvt_pk_i16_i32",        dst(PkU16), src(U32, U32), op(0x131, gfx8=0x298, gfx10=0x36b, gfx11=0x324)),
    ("v_cvt_pknorm_i16_f16",    dst(PkU16), src(F16, F16), op(gfx9=0x299, gfx10=0x312)), #v_cvt_pk_norm_i16_f32 in GFX11

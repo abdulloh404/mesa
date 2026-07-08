@@ -3230,6 +3230,7 @@ backpropagate_input_modifiers(opt_ctx& ctx, alu_opt_info& info, const alu_opt_op
          /* noop */
       } else if (info.opcode == aco_opcode::v_cvt_pkrtz_f16_f32 ||
                  info.opcode == aco_opcode::v_cvt_pkrtz_f16_f32_e64 ||
+                 info.opcode == aco_opcode::v_cvt_pk_f16_f32 ||
                  info.opcode == aco_opcode::s_cvt_pk_rtz_f16_f32 ||
                  info.opcode == aco_opcode::v_pack_b32_f16) {
          if (swizzle == 0b01) {
@@ -3418,6 +3419,7 @@ backpropagate_input_modifiers(opt_ctx& ctx, alu_opt_info& info, const alu_opt_op
       break;
    case aco_opcode::v_cvt_pkrtz_f16_f32:
    case aco_opcode::v_cvt_pkrtz_f16_f32_e64:
+   case aco_opcode::v_cvt_pk_f16_f32:
    case aco_opcode::s_cvt_pk_rtz_f16_f32:
    case aco_opcode::v_pack_b32_f16:
       for (unsigned comp = 0; comp < type.num_components; comp++) {
