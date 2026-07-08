@@ -3,6 +3,7 @@
  */
 
 #include <errno.h>
+#include <stdlib.h>
 
 #include "anv_private.h"
 
@@ -417,11 +418,97 @@ unlock:
    return VK_TIMEOUT;
 }
 
+/* Called with fault.mutex held. Snapshot once, so later completed optional
+ * records cannot change the size between an application's query and copy.
+ */
+static VkResult
+anv_snapshot_shader_abort(struct anv_device *device)
+{
+   if (device->shader_abort.snapshot_taken)
+      return VK_SUCCESS;
+
+   const uint32_t first = sizeof(struct intel_shader_abort_header);
+   const struct intel_shader_abort_header *header = device->shader_abort.bo ?
+      device->shader_abort.bo->map : NULL;
+   const uint32_t completed = header ? p_atomic_read(&header->completed_offset) : first;
+   if (completed == first) {
+      device->shader_abort.snapshot_taken = true;
+      return VK_SUCCESS;
+   }
+   if (completed < first || completed > device->shader_abort.size || completed % 8)
+      return VK_ERROR_UNKNOWN;
+
+   uint8_t *messages = vk_zalloc(&device->vk.alloc, completed - first, 8,
+                                 VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+   if (!messages)
+      return VK_ERROR_OUT_OF_HOST_MEMORY;
+
+   /* The prefix is already in API order and format. Validate its lengths
+    * and copy without exposing uninitialized inter-record alignment padding.
+    * Never inspect reservations beyond the captured completion offset.
+    */
+   uint32_t messages_size = 0;
+   for (uint32_t offset = first; offset < completed;) {
+      const struct intel_shader_abort_record *record =
+         (const void *)((const uint8_t *)header + offset);
+      if (completed - offset < sizeof(*record)) {
+         vk_free(&device->vk.alloc, messages);
+         return VK_ERROR_UNKNOWN;
+      }
+
+      const uint64_t message_size = p_atomic_read(&record->message_size);
+      if (message_size > completed - offset - sizeof(*record)) {
+         vk_free(&device->vk.alloc, messages);
+         return VK_ERROR_UNKNOWN;
+      }
+
+      const uint32_t record_size = sizeof(*record) + message_size;
+      struct intel_shader_abort_record *dst =
+         (void *)(messages + offset - first);
+      dst->message_size = message_size;
+      if (message_size > 0)
+         memcpy(dst + 1, record + 1, message_size);
+      messages_size = offset - first + record_size;
+      offset += align(record_size, 8);
+   }
+   device->shader_abort.messages = messages;
+   device->shader_abort.messages_size = messages_size;
+   device->shader_abort.snapshot_taken = true;
+   return VK_SUCCESS;
+}
+
 VkResult
 anv_GetDeviceFaultDebugInfoKHR(VkDevice _device,
                                VkDeviceFaultDebugInfoKHR *pDebugInfo)
 {
+   VK_FROM_HANDLE(anv_device, device, _device);
+
    pDebugInfo->vendorBinarySize = 0;
+
+   VkDeviceFaultShaderAbortMessageInfoKHR *abort_msg_info =
+      vk_find_struct(pDebugInfo->pNext, DEVICE_FAULT_SHADER_ABORT_MESSAGE_INFO_KHR);
+   if (abort_msg_info) {
+      mtx_lock(&device->fault.mutex);
+      VkResult result = anv_snapshot_shader_abort(device);
+      const uint64_t msg_data_size = device->shader_abort.messages_size;
+      const uint8_t *msg_data = device->shader_abort.messages;
+      mtx_unlock(&device->fault.mutex);
+      if (result != VK_SUCCESS)
+         return result;
+
+      if (abort_msg_info->pMessageData == NULL) {
+         abort_msg_info->messageDataSize = msg_data_size;
+      } else {
+         const uint64_t copy_size =
+            MIN2(abort_msg_info->messageDataSize, msg_data_size);
+         if (copy_size > 0)
+            memcpy(abort_msg_info->pMessageData, msg_data, copy_size);
+         abort_msg_info->messageDataSize = copy_size;
+         if (copy_size < msg_data_size)
+            return VK_INCOMPLETE;
+      }
+   }
+
    return VK_SUCCESS;
 }
 

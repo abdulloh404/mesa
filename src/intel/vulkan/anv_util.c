@@ -258,6 +258,45 @@ anv_device_print_fini(struct anv_device *device)
    u_printf_destroy(&device->printf);
 }
 
+VkResult
+anv_device_shader_abort_init(struct anv_device *device)
+{
+   struct anv_bo *bo;
+   const uint32_t size = anv_shader_abort_buffer_size();
+   VkResult result =
+      anv_device_alloc_bo(device, "shader-abort",
+                          size,
+                          ANV_BO_ALLOC_CAPTURE |
+                          ANV_BO_ALLOC_MAPPED |
+                          ANV_BO_ALLOC_HOST_COHERENT |
+                          ANV_BO_ALLOC_NO_LOCAL_MEM,
+                          0 /* explicit_address */,
+                          &bo);
+   if (result != VK_SUCCESS)
+      return result;
+
+   struct intel_shader_abort_header *header = bo->map;
+   header->reservation_offset = sizeof(*header);
+   header->completed_offset = sizeof(*header);
+
+   device->shader_abort.bo = bo;
+   device->shader_abort.size = size;
+   return VK_SUCCESS;
+}
+
+void
+anv_device_shader_abort_fini(struct anv_device *device)
+{
+   if (device->shader_abort.bo)
+      anv_device_release_bo(device, device->shader_abort.bo);
+   device->shader_abort.bo = NULL;
+   device->shader_abort.size = 0;
+   vk_free(&device->vk.alloc, device->shader_abort.messages);
+   device->shader_abort.messages = NULL;
+   device->shader_abort.messages_size = 0;
+   device->shader_abort.snapshot_taken = false;
+}
+
 static void
 create_directory(const char *dir, const char *sub_dir)
 {
