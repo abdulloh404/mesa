@@ -3862,8 +3862,20 @@ struct anv_push_descriptor_set {
    struct anv_descriptor_set set;
 
    /* Put this field right behind anv_descriptor_set so it fills up the
-    * descriptors[0] field. */
+    * descriptors[0] field.
+    */
    struct anv_descriptor descriptors[MAX_PUSH_DESCRIPTORS];
+
+   /* Host copies of the data */
+   void *surface_data;
+   uint32_t surface_size;
+
+   void *sampler_data;
+   uint32_t sampler_size;
+
+   /* Device visible data */
+   struct anv_state surface_state;
+   struct anv_state sampler_state;
 
    /** True if the descriptor set buffer has been referenced by a draw or
     * dispatch command.
@@ -3936,6 +3948,9 @@ bool
 anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
                              struct anv_push_descriptor_set *push_set,
                              struct anv_descriptor_set_layout *layout);
+
+void
+anv_push_descriptor_flush(struct anv_push_descriptor_set *push_set);
 
 void
 anv_push_descriptor_set_finish(struct anv_push_descriptor_set *push_set);

@@ -1812,20 +1812,8 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
                              struct anv_push_descriptor_set *push_set,
                              struct anv_descriptor_set_layout *layout)
 {
+   struct anv_device *device = cmd_buffer->device;
    struct anv_descriptor_set *set = &push_set->set;
-   /* Only copy the old descriptor data if needed :
-    *    - not if there was no previous layout
-    *    - not if the layout is different (descriptor set data becomes
-    *      undefined)
-    *    - not if there is only one descriptor, we know the entire data will
-    *      be replaced
-    *
-    * TODO: we could optimizer further, try to keep a copy of the old data on
-    *       the host, try to copy only the non newly written bits, ...
-    */
-   const bool copy_old_descriptors = set->layout != NULL &&
-                                     set->layout == layout &&
-                                     layout->descriptor_count > 1;
 
    if (set->layout != layout) {
       if (set->layout) {
@@ -1843,14 +1831,41 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
       set->generate_surface_states = 0;
    }
 
+   if (push_set->set_used_on_gpu) {
+      push_set->surface_state = ANV_STATE_NULL;
+      push_set->sampler_state = ANV_STATE_NULL;
+   }
+
    assert(set->is_push && set->buffer_views);
-   set->size = anv_descriptor_set_layout_size(layout, false /* host_only */, 0);
    set->buffer_view_count = layout->buffer_view_count;
    set->descriptor_count = layout->descriptor_count;
 
-   if (layout->descriptor_buffer_surface_size &&
-       (push_set->set_used_on_gpu ||
-        set->desc_surface_mem.alloc_size < layout->descriptor_buffer_surface_size)) {
+   const uint32_t surface_size = layout->descriptor_buffer_surface_size;
+   const uint32_t sampler_size = layout->descriptor_buffer_sampler_size;
+
+   if (surface_size > push_set->surface_size) {
+      void *data = vk_realloc(&device->vk.alloc, push_set->surface_data,
+                              surface_size, 8, VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+      if (data == NULL) {
+         anv_batch_set_error(&cmd_buffer->batch, VK_ERROR_OUT_OF_HOST_MEMORY);
+         return false;
+      }
+      push_set->surface_data = data;
+      push_set->surface_size = surface_size;
+   }
+
+   if (sampler_size > push_set->sampler_size) {
+      void *data = vk_realloc(&device->vk.alloc, push_set->sampler_data,
+                              sampler_size, 8, VK_SYSTEM_ALLOCATION_SCOPE_DEVICE);
+      if (data == NULL) {
+         anv_batch_set_error(&cmd_buffer->batch, VK_ERROR_OUT_OF_HOST_MEMORY);
+         return false;
+      }
+      push_set->sampler_data = data;
+      push_set->sampler_size = sampler_size;
+   }
+
+   if (push_set->surface_state.alloc_size < surface_size) {
       struct anv_physical_device *pdevice = cmd_buffer->device->physical;
       struct anv_state_stream *push_stream;
       uint64_t push_base_address;
@@ -1871,80 +1886,78 @@ anv_push_descriptor_set_init(struct anv_cmd_buffer *cmd_buffer,
             anv_physical_device_get_internal_surface_state_pool_va(pdevice)->addr;
       }
 
-      uint32_t surface_size, sampler_size;
-      anv_descriptor_set_layout_descriptor_buffer_size(layout, 0,
-                                                       &surface_size,
-                                                       &sampler_size);
-
-      /* The previous buffer is either actively used by some GPU command (so
-       * we can't modify it) or is too small.  Allocate a new one.
-       */
-      struct anv_state desc_surface_mem =
-         anv_state_stream_alloc(push_stream, surface_size, ANV_UBO_ALIGNMENT);
-      if (desc_surface_mem.map == NULL)
+      push_set->surface_state = anv_state_stream_alloc(
+         push_stream, surface_size, ANV_UBO_ALIGNMENT);
+      if (push_set->surface_state.map == NULL)
          return false;
 
-      if (copy_old_descriptors) {
-         memcpy(desc_surface_mem.map, set->desc_surface_mem.map,
-                MIN2(desc_surface_mem.alloc_size,
-                     set->desc_surface_mem.alloc_size));
-      }
-      set->desc_surface_mem = desc_surface_mem;
-
+      set->desc_surface_mem = push_set->surface_state;
       set->desc_surface_addr = anv_state_pool_state_address(
-         push_stream->state_pool,
-         set->desc_surface_mem);
+         push_stream->state_pool, push_set->surface_state);
       set->desc_offset = anv_address_physical(set->desc_surface_addr) -
                          push_base_address;
    }
 
-   if (layout->descriptor_buffer_sampler_size &&
-       (push_set->set_used_on_gpu ||
-        set->desc_sampler_mem.alloc_size < layout->descriptor_buffer_sampler_size)) {
+   if (push_set->sampler_state.alloc_size < sampler_size) {
       struct anv_physical_device *pdevice = cmd_buffer->device->physical;
       assert(!pdevice->indirect_descriptors);
       struct anv_state_stream *push_stream = &cmd_buffer->dynamic_state_stream;
 
-      uint32_t surface_size, sampler_size;
-      anv_descriptor_set_layout_descriptor_buffer_size(layout, 0,
-                                                       &surface_size,
-                                                       &sampler_size);
-
       /* The previous buffer is either actively used by some GPU command (so
        * we can't modify it) or is too small.  Allocate a new one.
        */
-      struct anv_state desc_sampler_mem =
-         anv_state_stream_alloc(push_stream, sampler_size, ANV_SAMPLER_STATE_SIZE);
-      if (desc_sampler_mem.map == NULL)
+      push_set->sampler_state = anv_state_stream_alloc(
+         push_stream, sampler_size, ANV_SAMPLER_STATE_SIZE);
+      if (push_set->sampler_state.map == NULL)
          return false;
 
-      if (copy_old_descriptors) {
-         memcpy(desc_sampler_mem.map, set->desc_sampler_mem.map,
-                MIN2(desc_sampler_mem.alloc_size,
-                     set->desc_sampler_mem.alloc_size));
-      }
-      set->desc_sampler_mem = desc_sampler_mem;
-
+      set->desc_sampler_mem = push_set->sampler_state;
       set->desc_sampler_addr = anv_state_pool_state_address(
-         push_stream->state_pool,
-         set->desc_sampler_mem);
+         push_stream->state_pool, push_set->sampler_state);
    }
 
    if (push_set->set_used_on_gpu) {
+      /* The push descriptor surface state to read the data from the shaders
+       * is lazily allocated in genX(cmd_buffer_flush_push_descriptors), we
+       * need to reset it here.
+       */
       set->desc_surface_state = ANV_STATE_NULL;
       push_set->set_used_on_gpu = false;
    }
 
+   set->desc_surface_mem.map = push_set->surface_data;
+   set->desc_sampler_mem.map = push_set->sampler_data;
+
    return true;
+}
+
+/**
+ * Flush the host data into the device allocated memory.
+ */
+void
+anv_push_descriptor_flush(struct anv_push_descriptor_set *push_set)
+{
+   if (push_set->set.layout->descriptor_buffer_surface_size > 0) {
+      memcpy(push_set->surface_state.map, push_set->surface_data,
+             push_set->set.layout->descriptor_buffer_surface_size);
+   }
+   if (push_set->set.layout->descriptor_buffer_sampler_size > 0) {
+      memcpy(push_set->sampler_state.map, push_set->sampler_data,
+             push_set->set.layout->descriptor_buffer_sampler_size);
+   }
 }
 
 void
 anv_push_descriptor_set_finish(struct anv_push_descriptor_set *push_set)
 {
    struct anv_descriptor_set *set = &push_set->set;
-   if (set->layout) {
-      vk_descriptor_set_layout_unref(set->base.device, &set->layout->vk);
-   }
+   struct vk_device *device = set->base.device;
+   if (set->layout)
+      vk_descriptor_set_layout_unref(device, &set->layout->vk);
+   if (push_set->surface_data)
+      vk_free(&device->alloc, push_set->surface_data);
+   if (push_set->sampler_data)
+      vk_free(&device->alloc, push_set->sampler_data);
 }
 
 static const void *
