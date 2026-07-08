@@ -2432,6 +2432,44 @@ BEGIN_TEST(optimizer.pk_mul_pk_cvt)
    }
 END_TEST
 
+BEGIN_TEST(optimizer.pk_mul_pk_cvt_rtne)
+   //>> v1: %a:v[0],  v1: %b:v[1] = p_startpgm
+   if (!setup_cs("v1 v1", GFX13))
+      return;
+
+   Temp a = inputs[0];
+   Temp b = inputs[1];
+
+   //! v1: %res0 = v_cvt_pk_f16_f32 %a, %b
+   //! p_unit_test 0, %res0
+   Builder::Result cvt = bld.vop3(aco_opcode::v_cvt_pk_f16_f32, bld.def(v1), a, b);
+   Builder::Result mul =
+      bld.vop3p(aco_opcode::v_pk_mul_f16, bld.def(v1), cvt, Operand::c16(0x3c00), 0x0, 0x1);
+   writeout(0, mul);
+
+   //! v1: %res1 = v_cvt_pk_f16_f32 -%b, %b
+   //! p_unit_test 1, %res1
+   cvt = bld.vop3(aco_opcode::v_cvt_pk_f16_f32, bld.def(v1), a, b);
+   mul = bld.vop3p(aco_opcode::v_pk_mul_f16, bld.def(v1), cvt, Operand::c16(0x3c00), 0x1, 0x1);
+   mul->valu().neg_lo[1] = true;
+   writeout(1, mul);
+
+   //! v1: %res2 = v_cvt_pk_f16_f32 %a, %b clamp
+   //! p_unit_test 2, %res2
+   cvt = bld.vop3(aco_opcode::v_cvt_pk_f16_f32, bld.def(v1), a, b);
+   mul = bld.vop3p(aco_opcode::v_pk_mul_f16, bld.def(v1), cvt, Operand::c16(0x3c00), 0x0, 0x1);
+   mul->valu().clamp = true;
+   writeout(2, mul);
+
+   //! v1: %res3 = v_cvt_pk_f16_f32 %b, %a
+   //! p_unit_test 3, %res3
+   cvt = bld.vop3(aco_opcode::v_cvt_pk_f16_f32, bld.def(v1), a, b);
+   mul = bld.vop3p(aco_opcode::v_pk_mul_f16, bld.def(v1), cvt, Operand::c16(0x3c00), 0x1, 0x0);
+   writeout(3, mul);
+
+   finish_opt_test();
+END_TEST
+
 BEGIN_TEST(optimizer.dotc_dpp)
    //>>  v1: %a:v[0],  v1: %b:v[1],  v1: %c:v[2],  v1: %d:v[3] = p_startpgm
    if (!setup_cs("v1 v1 v1 v1", GFX10_3))

@@ -382,6 +382,14 @@ finish_insert_nops_test(bool endpgm)
 }
 
 void
+finish_insert_fp_mode_test()
+{
+   finish_program(program.get());
+   aco::insert_fp_mode(program.get());
+   aco_print_program(program.get(), output);
+}
+
+void
 finish_form_hard_clause_test()
 {
    finish_program(program.get());

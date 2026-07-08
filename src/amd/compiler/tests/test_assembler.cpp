@@ -1462,6 +1462,25 @@ BEGIN_TEST(assembler.pseudo_scalar_trans)
    finish_assembler_test();
 END_TEST
 
+BEGIN_TEST(assembler.v_cvt_pk_f16_f32)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      Definition dst_v0 = Definition(PhysReg(256), v1);
+      Operand op_v1 = Operand(PhysReg(257), v1);
+      Operand op_v2 = Operand(PhysReg(258), v1);
+
+      //~gfx13>> v_cvt_pk_f16_f32 v0, v1, v2                                 ; d7740000 02020501
+      bld.vop3(aco_opcode::v_cvt_pk_f16_f32, dst_v0, op_v1, op_v2);
+
+      //~gfx13! v_cvt_pk_f16_f32 v0, -v1, v2                                ; d7740000 22020501
+      bld.vop3(aco_opcode::v_cvt_pk_f16_f32, dst_v0, op_v1, op_v2)->valu().neg[0] = true;
+
+      finish_assembler_test();
+   }
+END_TEST
+
 BEGIN_TEST(assembler.vintrp_high_16bits)
    for (unsigned i = GFX8; i <= GFX10; i++) {
       if (!setup_cs(NULL, (amd_gfx_level)i))

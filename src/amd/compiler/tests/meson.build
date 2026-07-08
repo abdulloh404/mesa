@@ -10,6 +10,7 @@ aco_tests_files = files(
   'test_builder.cpp',
   'test_d3d11_derivs.cpp',
   'test_hard_clause.cpp',
+  'test_insert_fp_mode.cpp',
   'test_insert_nops.cpp',
   'test_insert_waitcnt.cpp',
   'test_isel.cpp',
