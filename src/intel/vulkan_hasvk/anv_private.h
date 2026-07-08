@@ -2479,12 +2479,6 @@ struct anv_cmd_state {
    bool                                         hiz_enabled;
 
    bool                                         conditional_render_enabled;
-
-   /**
-    * Last rendering scale argument provided to
-    * genX(cmd_buffer_emit_hashing_mode)().
-    */
-   unsigned                                     current_hash_scale;
 };
 
 #define ANV_MIN_CMD_BUFFER_BATCH_SIZE 8192

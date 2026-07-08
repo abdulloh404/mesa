@@ -1615,7 +1615,6 @@ genX(CmdExecuteCommands)(
     */
    primary->state.current_pipeline = UINT32_MAX;
    primary->state.current_l3_config = NULL;
-   primary->state.current_hash_scale = 0;
    primary->state.gfx.push_constant_stages = 0;
    vk_dynamic_graphics_state_dirty_all(&primary->vk.dynamic_graphics_state);
 
