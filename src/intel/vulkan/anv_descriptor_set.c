@@ -2077,9 +2077,7 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
       assert(bind_layout->max_plane_count <= ARRAY_SIZE(desc_data));
       memcpy(desc_surface_map, desc_data,
              bind_layout->max_plane_count * sizeof(desc_data[0]));
-   }
-
-   if (data & ANV_DESCRIPTOR_INDIRECT_STORAGE_IMAGE) {
+   } else if (data & ANV_DESCRIPTOR_INDIRECT_STORAGE_IMAGE) {
       if (image_view) {
          assert(image_view->n_planes == 1);
          struct anv_storage_image_descriptor desc_data = {
@@ -2099,43 +2097,7 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
       } else {
          memset(desc_surface_map, 0, bind_layout->descriptor_surface_stride);
       }
-   }
-
-   if (data & ANV_DESCRIPTOR_SAMPLER) {
-      void *sampler_map =
-         set->layout->type == ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_DIRECT ?
-         (set->desc_sampler_mem.map +
-          bind_layout->descriptor_sampler_offset +
-          element * bind_layout->descriptor_sampler_stride) : desc_surface_map;
-      if (sampler) {
-         for (unsigned p = 0; p < sampler->state.n_planes; p++) {
-            memcpy(sampler_map + p * ANV_SAMPLER_STATE_SIZE,
-                   anv_sampler_state_for_descriptor_set(sampler, set, p),
-                   ANV_SAMPLER_STATE_SIZE);
-         }
-      } else {
-         memset(sampler_map, 0, bind_layout->descriptor_sampler_stride);
-      }
-   }
-
-   if (data & ANV_DESCRIPTOR_SURFACE) {
-      unsigned max_plane_count = image_view ? image_view->n_planes : 1;
-
-      for (unsigned p = 0; p < max_plane_count; p++) {
-         void *plane_map = desc_surface_map + p * ANV_SURFACE_STATE_SIZE;
-
-         if (image_view) {
-            memcpy(plane_map,
-                   anv_image_view_surface_data_for_plane_layout(image_view, type,
-                                                                p, desc->layout),
-                   ANV_SURFACE_STATE_SIZE);
-         } else {
-            memcpy(plane_map, &device->host_null_surface_state, ANV_SURFACE_STATE_SIZE);
-         }
-      }
-   }
-
-   if (data & ANV_DESCRIPTOR_SURFACE_SAMPLER) {
+   } else if (data & ANV_DESCRIPTOR_SURFACE_SAMPLER) {
       unsigned max_plane_count =
          MAX2(image_view ? image_view->n_planes : 1,
               sampler ? sampler->state.n_planes : 1);
@@ -2159,6 +2121,40 @@ anv_descriptor_set_write_image_view(struct anv_device *device,
          } else {
             memset(plane_map + ANV_SURFACE_STATE_SIZE, 0,
                    ANV_SAMPLER_STATE_SIZE);
+         }
+      }
+   } else {
+      if (data & ANV_DESCRIPTOR_SAMPLER) {
+         void *sampler_map =
+            set->layout->type == ANV_PIPELINE_DESCRIPTOR_SET_LAYOUT_TYPE_DIRECT ?
+            (set->desc_sampler_mem.map +
+             bind_layout->descriptor_sampler_offset +
+             element * bind_layout->descriptor_sampler_stride) : desc_surface_map;
+         if (sampler) {
+            for (unsigned p = 0; p < sampler->state.n_planes; p++) {
+               memcpy(sampler_map + p * ANV_SAMPLER_STATE_SIZE,
+                      anv_sampler_state_for_descriptor_set(sampler, set, p),
+                   ANV_SAMPLER_STATE_SIZE);
+            }
+         } else {
+            memset(sampler_map, 0, bind_layout->descriptor_sampler_stride);
+         }
+      }
+
+      if (data & ANV_DESCRIPTOR_SURFACE) {
+         unsigned max_plane_count = image_view ? image_view->n_planes : 1;
+
+         for (unsigned p = 0; p < max_plane_count; p++) {
+            void *plane_map = desc_surface_map + p * ANV_SURFACE_STATE_SIZE;
+
+            if (image_view) {
+               memcpy(plane_map,
+                      anv_image_view_surface_data_for_plane_layout(image_view, type,
+                                                                   p, desc->layout),
+                      ANV_SURFACE_STATE_SIZE);
+            } else {
+               memcpy(plane_map, &device->host_null_surface_state, ANV_SURFACE_STATE_SIZE);
+            }
          }
       }
    }
@@ -2222,9 +2218,7 @@ anv_descriptor_set_write_buffer_view(struct anv_device *device,
             device->physical, buffer_view->general.state),
       };
       memcpy(desc_map, &desc_data, sizeof(desc_data));
-   }
-
-   if (data & ANV_DESCRIPTOR_INDIRECT_STORAGE_IMAGE) {
+   } else if (data & ANV_DESCRIPTOR_INDIRECT_STORAGE_IMAGE) {
       struct anv_storage_image_descriptor desc_data = {
          .vanilla = anv_surface_state_to_handle(
             device->physical, buffer_view->storage.state),
@@ -2233,9 +2227,7 @@ anv_descriptor_set_write_buffer_view(struct anv_device *device,
          .format = buffer_view->format,
       };
       memcpy(desc_map, &desc_data, sizeof(desc_data));
-   }
-
-   if (data & ANV_DESCRIPTOR_SURFACE) {
+   } else if (data & ANV_DESCRIPTOR_SURFACE) {
       memcpy(desc_map,
              anv_buffer_view_surface_data(buffer_view, type),
              ANV_SURFACE_STATE_SIZE);
