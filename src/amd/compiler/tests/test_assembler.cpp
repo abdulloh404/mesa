@@ -1481,6 +1481,33 @@ BEGIN_TEST(assembler.v_cvt_pk_f16_f32)
    }
 END_TEST
 
+BEGIN_TEST(assembler.v_tanh)
+   for (amd_gfx_level gfx : filter_gfx_levels({GFX13})) {
+      if (!setup_cs(NULL, gfx))
+         continue;
+
+      Definition dst_v0 = Definition(PhysReg(256), v1);
+      Definition dst_v128 = Definition(PhysReg(256 + 128), v1);
+      Operand op_v1 = Operand(PhysReg(257), v1);
+      Operand op_v129 = Operand(PhysReg(256 + 129), v1);
+
+      //>> v_tanh_f32_e32 v0, v1                                       ; 7e003d01
+      bld.vop1(aco_opcode::v_tanh_f32, dst_v0, op_v1);
+
+      //! v_tanh_f16_e32 v0.l, v1.l                                   ; 7e003f01
+      bld.vop1(aco_opcode::v_tanh_f16, dst_v0, op_v1);
+
+      /* A high VGPR (v128+) on the true16 dst or src0 forces VOP3 promotion. */
+      //! v_tanh_f16_e64 v128.l, v1.l                                 ; d59f0080 02010101
+      bld.vop1(aco_opcode::v_tanh_f16, dst_v128, op_v1);
+
+      //! v_tanh_f16_e64 v0.l, v129.l                                 ; d59f0000 02010181
+      bld.vop1(aco_opcode::v_tanh_f16, dst_v0, op_v129);
+
+      finish_assembler_test();
+   }
+END_TEST
+
 BEGIN_TEST(assembler.vintrp_high_16bits)
    for (unsigned i = GFX8; i <= GFX10; i++) {
       if (!setup_cs(NULL, (amd_gfx_level)i))

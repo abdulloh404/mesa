@@ -2470,6 +2470,37 @@ BEGIN_TEST(optimizer.pk_mul_pk_cvt_rtne)
    finish_opt_test();
 END_TEST
 
+BEGIN_TEST(optimizer.tanh_input_mods)
+   //>> v1: %a:v[0],  v2b: %b:v[1][0:16] = p_startpgm
+   if (!setup_cs("v1 v2b", GFX13))
+      return;
+
+   Temp a = inputs[0];
+   Temp b = inputs[1];
+
+   //! v1: %res0 = v_tanh_f32 -%a
+   //! p_unit_test 0, %res0
+   Temp tanh = bld.vop1(aco_opcode::v_tanh_f32, bld.def(v1), a);
+   writeout(0, fneg(tanh));
+
+   //! v1: %res1 = v_tanh_f32 |%a|
+   //! p_unit_test 1, %res1
+   tanh = bld.vop1(aco_opcode::v_tanh_f32, bld.def(v1), a);
+   writeout(1, fabs(tanh));
+
+   //! v1: %res2 = v_tanh_f32 -|%a|
+   //! p_unit_test 2, %res2
+   tanh = bld.vop1(aco_opcode::v_tanh_f32, bld.def(v1), a);
+   writeout(2, fneg(fabs(tanh)));
+
+   //! v2b: %res3 = v_tanh_f16 -%b
+   //! p_unit_test 3, %res3
+   tanh = bld.vop1(aco_opcode::v_tanh_f16, bld.def(v2b), b);
+   writeout(3, fneg(tanh));
+
+   finish_opt_test();
+END_TEST
+
 BEGIN_TEST(optimizer.dotc_dpp)
    //>>  v1: %a:v[0],  v1: %b:v[1],  v1: %c:v[2],  v1: %d:v[3] = p_startpgm
    if (!setup_cs("v1 v1 v1 v1", GFX10_3))
