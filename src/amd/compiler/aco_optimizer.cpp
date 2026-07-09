@@ -3299,6 +3299,8 @@ backpropagate_input_modifiers(opt_ctx& ctx, alu_opt_info& info, const alu_opt_op
    case aco_opcode::v_rndne_f16:
    case aco_opcode::s_rndne_f32:
    case aco_opcode::s_rndne_f16:
+   case aco_opcode::v_tanh_f32:
+   case aco_opcode::v_tanh_f16:
       for (alu_opt_op& op : info.operands) {
          op.neg &= ~op_info.abs;
          op.abs |= op_info.abs;

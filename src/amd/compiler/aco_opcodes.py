@@ -1050,6 +1050,8 @@ VOP1 = {
    ("v_rndne_f64",                dst(F64), src(F64), op(gfx7=0x19), InstrClass.ValuDouble),
    ("v_floor_f64",                dst(F64), src(F64), op(gfx7=0x1a), InstrClass.ValuDouble),
    ("v_pipeflush",                dst(),    src(), op(gfx10=0x1b)),
+   ("v_tanh_f32",                 dst(F32), src(F32), op(gfx13=0x1e), InstrClass.ValuTranscendental32),
+   ("v_tanh_f16",                 dst(F16), src(F16), op(gfx13=0x1f), InstrClass.ValuTranscendental32),
    ("v_fract_f32",                dst(F32), src(F32), op(0x20, gfx8=0x1b, gfx10=0x20)),
    ("v_trunc_f32",                dst(F32), src(F32), op(0x21, gfx8=0x1c, gfx10=0x21)),
    ("v_ceil_f32",                 dst(F32), src(F32), op(0x22, gfx8=0x1d, gfx10=0x22)),

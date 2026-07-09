@@ -2429,6 +2429,16 @@ visit_alu_instr(isel_context* ctx, nir_alu_instr* instr)
       }
       break;
    }
+   case nir_op_ftanh: {
+      if (instr->def.bit_size == 16) {
+         emit_vop1_instruction(ctx, instr, aco_opcode::v_tanh_f16, dst);
+      } else if (instr->def.bit_size == 32) {
+         emit_vop1_instruction(ctx, instr, aco_opcode::v_tanh_f32, dst);
+      } else {
+         isel_err(&instr->instr, "Unimplemented NIR instr bit size");
+      }
+      break;
+   }
    case nir_op_fsqrt: {
       if (instr->def.bit_size == 16) {
          if (dst.regClass() == s1 && ctx->program->gfx_level >= GFX12)
