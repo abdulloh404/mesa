@@ -45,6 +45,13 @@
 
 #define MAX_SETS 16
 
+/* Maximum number of descriptors that can be pushed to a descriptor set
+ * with vkCmdPushDescriptorSet (VK_KHR_push_descriptor). 32 is the minimum
+ * required by the extension and the de-facto standard value advertised by
+ * most implementations.
+ */
+#define MAX_PUSH_DESCRIPTORS 32
+
 #define MAX_PUSH_CONSTANTS_SIZE 256
 
 #define MAX_SAMPLED_IMAGES 16
