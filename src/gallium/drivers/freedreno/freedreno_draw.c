@@ -292,6 +292,15 @@ update_draw_stats(struct fd_context *ctx, const struct pipe_draw_info *info,
    }
 }
 
+static bool
+needs_indirect_barrier(struct fd_batch *batch, struct pipe_resource *prsc)
+{
+   if (!prsc)
+      return false;
+
+   return fd_resource(prsc)->track->write_batch == batch;
+}
+
 static void
 fd_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
             unsigned drawid_offset,
@@ -343,6 +352,22 @@ fd_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
    }
 
    struct fd_batch *batch = fd_context_batch_draw(ctx);
+
+   /* We won't necessarily get a memory barrier for indirect buffer usage,
+    * Eg. if xfb is used to write the indirect buffer.  Detect this and
+    * insert the needed barrier.  If the buffer writes happen in a different
+    * batch, there should already be sufficient barriers.
+    */
+   if (indirect &&
+       (needs_indirect_barrier(batch, indirect->buffer) ||
+        needs_indirect_barrier(batch, indirect->indirect_draw_count) ||
+        (indirect->count_from_stream_output &&
+         needs_indirect_barrier(
+            batch,
+            fd_stream_output_target(indirect->count_from_stream_output)->offset_buf
+         )))) {
+      pctx->memory_barrier(pctx, PIPE_BARRIER_INDIRECT_BUFFER);
+   }
 
    batch_draw_tracking(batch, info, indirect);
 
