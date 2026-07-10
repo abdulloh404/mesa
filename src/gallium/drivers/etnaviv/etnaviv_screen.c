@@ -54,6 +54,7 @@
 
 #define ETNA_DRM_VERSION_FENCE_FD      ETNA_DRM_VERSION(1, 1)
 #define ETNA_DRM_VERSION_PERFMON       ETNA_DRM_VERSION(1, 2)
+#define ETNA_DRM_VERSION_RESET_COUNTER ETNA_DRM_VERSION(1, 5)
 
 static const struct debug_named_value etna_debug_options[] = {
    {"dbg_msgs",       ETNA_DBG_MSGS, "Print debug messages"},
@@ -242,6 +243,8 @@ etna_init_screen_caps(struct etna_screen *screen)
    caps->clear_scissored = screen->specs.use_blt;
    caps->clear_masked = screen->specs.use_blt &&
                         VIV_FEATURE(screen, ETNA_FEATURE_BLT_64BPP_MASKED_CLEAR_FIX);
+   caps->device_reset_status_query = screen->has_reset_counter;
+   caps->robust_buffer_access_behavior = VIV_FEATURE(screen, ETNA_FEATURE_ROBUSTNESS);
 
    /* Memory */
    caps->constant_buffer_offset_alignment = 256;
@@ -1128,6 +1131,9 @@ etna_screen_create(struct etna_device *dev, struct etna_gpu *gpu,
    etna_fence_screen_init(pscreen);
    etna_query_screen_init(pscreen);
    etna_resource_screen_init(pscreen);
+
+   if (screen->drm_version >= ETNA_DRM_VERSION_RESET_COUNTER)
+      screen->has_reset_counter = true;
 
    etna_init_shader_caps(screen);
    etna_init_screen_caps(screen);

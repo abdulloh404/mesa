@@ -185,6 +185,7 @@ struct compiled_framebuffer_state {
    uint32_t PE_COLOR_FORMAT;
    uint32_t PE_DEPTH_CONFIG;
    struct etna_reloc PE_PIPE_DEPTH_ADDR[ETNA_MAX_PIXELPIPES];
+   struct etna_reloc PE_DEPTH_ROBUSTNESS;
    uint32_t PE_DEPTH_STRIDE;
    uint32_t PE_HDEPTH_CONTROL;
    uint32_t PE_DEPTH_NORMALIZE;
@@ -205,6 +206,7 @@ struct compiled_framebuffer_state {
    uint32_t PS_CONTROL_EXT;
    uint32_t PS_OUTPUT_REG2;
    struct etna_reloc PE_RT_PIPE_COLOR_ADDR[PIPE_MAX_COLOR_BUFS][ETNA_MAX_PIXELPIPES];
+   struct etna_reloc PE_RT_ROBUSTNESS[PIPE_MAX_COLOR_BUFS];
    uint32_t PE_RT_CONFIG[7];
    uint32_t RT_TS_MEM_CONFIG[7];
    uint32_t RT_TS_COLOR_CLEAR_VALUE[7];
@@ -228,6 +230,7 @@ struct compiled_vertex_elements_state {
 /* Compiled context->set_vertex_buffer result */
 struct compiled_set_vertex_buffer {
    struct etna_reloc FE_VERTEX_STREAM_BASE_ADDR;
+   struct etna_reloc FE_VERTEX_STREAM_ROBUSTNESS;
 };
 
 /* Compiled linked VS+PS shader state */

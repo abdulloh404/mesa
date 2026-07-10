@@ -146,6 +146,9 @@ query_features_from_kernel(struct etna_gpu *gpu)
 	ETNA_FEATURE(chipMinorFeatures7, RS_NEW_BASEADDR);
 	ETNA_FEATURE(chipMinorFeatures7, PE_NO_ALPHA_TEST);
 
+	if (VIV_FEATURE(chipMinorFeatures7, BIT_ROBUSTNESS))
+		etna_core_enable_feature(&gpu->info, ETNA_FEATURE_ROBUSTNESS);
+
 	ETNA_FEATURE(chipMinorFeatures8, SH_NO_ONECONST_LIMIT);
 
 	ETNA_FEATURE(chipMinorFeatures10, DEC400);
@@ -390,6 +393,27 @@ int etna_gpu_get_param(struct etna_gpu *gpu, enum etna_param_id param,
 		ERROR_MSG("invalid param id: %d", param);
 		return -1;
 	}
+
+	return 0;
+}
+
+int etna_gpu_reset_query(struct etna_gpu *gpu, uint32_t *global_counter,
+		uint32_t *context_counter)
+{
+	struct drm_etnaviv_reset_query req = {
+		.pipe = gpu->core,
+	};
+	int ret;
+
+	ret = drmCommandWriteRead(gpu->dev->fd, DRM_ETNAVIV_RESET_QUERY,
+				  &req, sizeof(req));
+	if (ret) {
+		ERROR_MSG("reset-query failed! %d (%s)", ret, strerror(errno));
+		return ret;
+	}
+
+	*global_counter = req.global_reset_counter;
+	*context_counter = req.context_reset_counter;
 
 	return 0;
 }

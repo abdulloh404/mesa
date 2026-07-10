@@ -43,6 +43,7 @@ struct blt_imginfo
    unsigned use_ts:1;
    unsigned srgb : 1;
    struct etna_reloc addr;
+   struct etna_reloc end;
    struct etna_reloc ts_addr;
    uint32_t format; /* BLT_FORMAT_* */
    uint32_t stride;

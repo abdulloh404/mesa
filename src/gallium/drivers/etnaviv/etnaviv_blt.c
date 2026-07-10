@@ -194,8 +194,10 @@ blt_compute_swizzle_bits(const struct blt_imginfo *img, bool for_dest)
 
 /* Clear (part of) an image */
 static void
-emit_blt_clearimage(struct etna_cmd_stream *stream, const struct blt_clear_op *op)
+emit_blt_clearimage(struct etna_context *ctx, const struct blt_clear_op *op)
 {
+   struct etna_cmd_stream *stream = ctx->stream;
+
    etna_cmd_stream_reserve(stream, 64*2); /* Make sure BLT op doesn't get broken up */
 
    etna_set_state(stream, VIVS_BLT_ENABLE, 0x00000001);
@@ -215,6 +217,10 @@ emit_blt_clearimage(struct etna_cmd_stream *stream, const struct blt_clear_op *o
            blt_compute_src_img_config_bits(&op->dest) |
            COND(op->dest.bpp == 8, BLT_SRC_IMAGE_CONFIG_64BPP_FORMAT));
    etna_set_state_reloc(stream, VIVS_BLT_SRC_ADDR, &op->dest.addr);
+   if (ctx->is_robust) {
+      etna_set_state_reloc(stream, VIVS_BLT_DEST_END, &op->dest.end);
+      etna_set_state_reloc(stream, VIVS_BLT_SRC_END, &op->dest.end);
+   }
    etna_set_state(stream, VIVS_BLT_DEST_POS, VIVS_BLT_DEST_POS_X(op->rect_x) | VIVS_BLT_DEST_POS_Y(op->rect_y));
    etna_set_state(stream, VIVS_BLT_IMAGE_SIZE, VIVS_BLT_IMAGE_SIZE_WIDTH(op->rect_w) | VIVS_BLT_IMAGE_SIZE_HEIGHT(op->rect_h));
    etna_set_state(stream, VIVS_BLT_CLEAR_COLOR0, op->clear_value[0]);
@@ -240,8 +246,10 @@ emit_blt_clearimage(struct etna_cmd_stream *stream, const struct blt_clear_op *o
 
 /* Copy (a subset of) an image to another image. */
 static void
-emit_blt_copyimage(struct etna_cmd_stream *stream, const struct blt_imgcopy_op *op)
+emit_blt_copyimage(struct etna_context *ctx, const struct blt_imgcopy_op *op)
 {
+   struct etna_cmd_stream *stream = ctx->stream;
+
    etna_cmd_stream_reserve(stream, 64*2); /* Never allow BLT sequences to be broken up */
 
    etna_set_state(stream, VIVS_BLT_ENABLE, 0x00000001);
@@ -263,6 +271,8 @@ emit_blt_copyimage(struct etna_cmd_stream *stream, const struct blt_imgcopy_op *
       etna_set_state(stream, VIVS_BLT_SRC_TS_CLEAR_VALUE1, op->src.ts_clear_value[1]);
    }
    etna_set_state_reloc(stream, VIVS_BLT_SRC_ADDR, &op->src.addr);
+   if (ctx->is_robust)
+      etna_set_state_reloc(stream, VIVS_BLT_SRC_END, &op->src.end);
    etna_set_state(stream, VIVS_BLT_DEST_STRIDE, blt_compute_stride_bits(&op->dest));
    etna_set_state(stream, VIVS_BLT_DEST_CONFIG,
          blt_compute_dest_img_config_bits(&op->dest) |
@@ -274,6 +284,8 @@ emit_blt_copyimage(struct etna_cmd_stream *stream, const struct blt_imgcopy_op *
       etna_set_state(stream, VIVS_BLT_DEST_TS_CLEAR_VALUE1, op->dest.ts_clear_value[1]);
    }
    etna_set_state_reloc(stream, VIVS_BLT_DEST_ADDR, &op->dest.addr);
+   if (ctx->is_robust)
+      etna_set_state_reloc(stream, VIVS_BLT_DEST_END, &op->dest.end);
    etna_set_state(stream, VIVS_BLT_SRC_POS, VIVS_BLT_DEST_POS_X(op->src_x) | VIVS_BLT_DEST_POS_Y(op->src_y));
    etna_set_state(stream, VIVS_BLT_DEST_POS, VIVS_BLT_DEST_POS_X(op->dest_x) | VIVS_BLT_DEST_POS_Y(op->dest_y));
    etna_set_state(stream, VIVS_BLT_IMAGE_SIZE, VIVS_BLT_IMAGE_SIZE_WIDTH(op->rect_w) | VIVS_BLT_IMAGE_SIZE_HEIGHT(op->rect_h));
@@ -418,6 +430,9 @@ etna_blit_clear_color_blt(struct pipe_context *pctx, unsigned idx,
    clr.dest.addr.offset = dst_level->offset + dst->first_layer * dst_level->layer_stride;
    clr.dest.addr.flags = ETNA_RELOC_WRITE;
    clr.dest.bpp = util_format_get_blocksize(dst_res->internal_format);
+   clr.dest.end = clr.dest.addr;
+   clr.dest.end.offset = dst_level->offset + dst_level->size - 1;
+   clr.dest.end.flags = ETNA_RELOC_READ;
    clr.dest.stride = dst_level->stride;
    clr.dest.tiling = dst_res->layout;
 
@@ -454,14 +469,14 @@ etna_blit_clear_color_blt(struct pipe_context *pctx, unsigned idx,
       clr.clear_value[1] = color->ui[1];
    }
 
-   emit_blt_clearimage(ctx->stream, &clr);
+   emit_blt_clearimage(ctx, &clr);
 
    if (is_128bit_format) {
       clr.clear_value[0] = color->ui[2];
       clr.clear_value[1] = color->ui[3];
       clr.dest.addr.offset += etna_resource_level_second_plane_offset(dst_level);
 
-      emit_blt_clearimage(ctx->stream, &clr);
+      emit_blt_clearimage(ctx, &clr);
    }
 
    /* This made the TS valid */
@@ -537,6 +552,9 @@ etna_blit_clear_zs_blt(struct pipe_context *pctx, struct pipe_surface *dst,
    clr.dest.addr.offset = dst_level->offset + dst->first_layer * dst_level->layer_stride;
    clr.dest.addr.flags = ETNA_RELOC_WRITE;
    clr.dest.bpp = util_format_get_blocksize(dst_res->internal_format);
+   clr.dest.end = clr.dest.addr;
+   clr.dest.end.offset = dst_level->offset + dst_level->size - 1;
+   clr.dest.end.flags = ETNA_RELOC_READ;
    clr.dest.stride = dst_level->stride;
    clr.dest.tiling = dst_res->layout;
 
@@ -568,7 +586,7 @@ etna_blit_clear_zs_blt(struct pipe_context *pctx, struct pipe_surface *dst,
       clr.rect_h = dst_level->height * msaa_yscale;
    }
 
-   emit_blt_clearimage(ctx->stream, &clr);
+   emit_blt_clearimage(ctx, &clr);
 
    /* This made the TS valid */
    if (dst_level->ts_size) {
@@ -858,6 +876,9 @@ etna_try_blt_blit(struct pipe_context *pctx,
       op.src.addr.offset = src_lev->offset + blit_info->src.box.z * src_lev->layer_stride;
       op.src.addr.flags = ETNA_RELOC_READ;
       op.src.bpp = util_format_get_blocksize(src->internal_format);
+      op.src.end = op.src.addr;
+      op.src.end.offset = src_lev->offset + src_lev->size - 1;
+      op.src.end.flags = ETNA_RELOC_READ;
 
       /* Only convert across the sRGB<->linear boundary. A same-encoding copy is
        * bit-preserving and a decode+encode roundtrip would only lose precision.
@@ -890,6 +911,9 @@ etna_try_blt_blit(struct pipe_context *pctx,
       op.dest.addr.bo = dst->bo;
       op.dest.addr.offset = dst_lev->offset + blit_info->dst.box.z * dst_lev->layer_stride;
       op.dest.addr.flags = ETNA_RELOC_WRITE;
+      op.dest.end = op.dest.addr;
+      op.dest.end.offset = dst_lev->offset + dst_lev->size - 1;
+      op.dest.end.flags = ETNA_RELOC_READ;
       op.dest.format = dst_format;
       op.dest.srgb = dst_is_srgb && !src_is_srgb;
       op.dest.stride = dst_lev->stride;
@@ -949,13 +973,13 @@ etna_try_blt_blit(struct pipe_context *pctx,
 
       etna_set_state(ctx->stream, VIVS_GL_FLUSH_CACHE, 0x00000c23);
       etna_set_state(ctx->stream, VIVS_TS_FLUSH_CACHE, 0x00000001);
-      emit_blt_copyimage(ctx->stream, &op);
+      emit_blt_copyimage(ctx, &op);
 
       if (format_is_128bit(blit_info->dst.format)) {
          op.src.addr.offset += etna_resource_level_second_plane_offset(src_lev);
          op.dest.addr.offset += etna_resource_level_second_plane_offset(dst_lev);
 
-         emit_blt_copyimage(ctx->stream, &op);
+         emit_blt_copyimage(ctx, &op);
       }
    }
 

@@ -361,6 +361,8 @@ etna_emit_state(struct etna_context *ctx)
    if (likely(dirty & (ETNA_DIRTY_INDEX_BUFFER))) {
       /*00644*/ EMIT_STATE_RELOC(FE_INDEX_STREAM_BASE_ADDR, &ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR);
       /*00648*/ EMIT_STATE(FE_INDEX_STREAM_CONTROL, ctx->index_buffer.FE_INDEX_STREAM_CONTROL);
+      if (ctx->is_robust)
+         /*007F8*/ EMIT_STATE_RELOC(FE_INDEX_STREAM_ROBUSTNESS, &ctx->index_buffer.FE_INDEX_STREAM_ROBUSTNESS);
    }
    if (likely(dirty & (ETNA_DIRTY_INDEX_BUFFER))) {
       /*00674*/ EMIT_STATE(FE_PRIMITIVE_RESTART_INDEX, ctx->index_buffer.FE_PRIMITIVE_RESTART_INDEX);
@@ -369,6 +371,11 @@ etna_emit_state(struct etna_context *ctx)
       if (screen->info->halti >= 2) { /* HALTI2+: NFE_VERTEX_STREAMS */
          for (int x = 0; x < ctx->vertex_buffer.count; ++x) {
             /*14600*/ EMIT_STATE_RELOC(NFE_VERTEX_STREAMS_BASE_ADDR(x), &ctx->vertex_buffer.cvb[x].FE_VERTEX_STREAM_BASE_ADDR);
+         }
+         if (ctx->is_robust) {
+            for (int x = 0; x < ctx->vertex_buffer.count; ++x) {
+               /*146C0*/ EMIT_STATE_RELOC(NFE_VERTEX_STREAMS_ROBUSTNESS(x), &ctx->vertex_buffer.cvb[x].FE_VERTEX_STREAM_ROBUSTNESS);
+            }
          }
       } else if(screen->info->gpu.stream_count > 1) { /* hw w/ multiple vertex streams */
          for (int x = 0; x < ctx->vertex_buffer.count; ++x) {
@@ -550,6 +557,10 @@ etna_emit_state(struct etna_context *ctx)
          /*01464*/ EMIT_STATE_RELOC(PE_PIPE_COLOR_ADDR(1), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[0][1]);
          /*01480*/ EMIT_STATE_RELOC(PE_PIPE_DEPTH_ADDR(0), &ctx->framebuffer.PE_PIPE_DEPTH_ADDR[0]);
          /*01484*/ EMIT_STATE_RELOC(PE_PIPE_DEPTH_ADDR(1), &ctx->framebuffer.PE_PIPE_DEPTH_ADDR[1]);
+         if (ctx->is_robust) {
+            /*149C0*/ EMIT_STATE_RELOC(PE_RT_ROBUSTNESS(0), &ctx->framebuffer.PE_RT_ROBUSTNESS[0]);
+            /*014C4*/ EMIT_STATE_RELOC(PE_DEPTH_ROBUSTNESS, &ctx->framebuffer.PE_DEPTH_ROBUSTNESS);
+         }
       } else {
          /*01430*/ EMIT_STATE_RELOC(PE_COLOR_ADDR, &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[0][0]);
          /*01434*/ EMIT_STATE(PE_COLOR_STRIDE, ctx->framebuffer.PE_COLOR_STRIDE);
@@ -604,6 +615,8 @@ etna_emit_state(struct etna_context *ctx)
             /*01500*/ EMIT_STATE_RELOC(PE_RT_ADDR_4_PIPE(rt, 0), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[i][0]);
             /*01520*/ EMIT_STATE_RELOC(PE_RT_ADDR_4_PIPE(rt, 1), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[i][1]);
             /*01580*/ EMIT_STATE(PE_RT_CONFIG_4(rt), ctx->framebuffer.PE_RT_CONFIG[rt]);
+            if (ctx->is_robust)
+               /*149C0*/ EMIT_STATE_RELOC(PE_RT_ROBUSTNESS(i), &ctx->framebuffer.PE_RT_ROBUSTNESS[i]);
          }
       } else if (screen->specs.num_rts == 8) {
          for (int i = 1; i < ctx->framebuffer.num_rt; i++) {
@@ -611,6 +624,8 @@ etna_emit_state(struct etna_context *ctx)
             /*14800*/ EMIT_STATE_RELOC(PE_RT_ADDR_8_PIPE(rt, 0), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[i][0]);
             /*14800*/ EMIT_STATE_RELOC(PE_RT_ADDR_8_PIPE(rt, 1), &ctx->framebuffer.PE_RT_PIPE_COLOR_ADDR[i][1]);
             /*14900*/ EMIT_STATE(PE_RT_CONFIG_8(rt), ctx->framebuffer.PE_RT_CONFIG[rt]);
+            if (ctx->is_robust)
+               /*149C0*/ EMIT_STATE_RELOC(PE_RT_ROBUSTNESS(i), &ctx->framebuffer.PE_RT_ROBUSTNESS[i]);
          }
       }
    }

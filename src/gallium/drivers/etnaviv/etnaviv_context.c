@@ -422,6 +422,11 @@ etna_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
       ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.flags = ETNA_RELOC_READ;
       ctx->index_buffer.FE_INDEX_STREAM_CONTROL = translate_index_size(info->index_size);
 
+      /* bound the fetch to the last valid byte of the buffer */
+      ctx->index_buffer.FE_INDEX_STREAM_ROBUSTNESS.bo = etna_buffer_resource(indexbuf)->bo;
+      ctx->index_buffer.FE_INDEX_STREAM_ROBUSTNESS.offset = indexbuf->width0 - 1;
+      ctx->index_buffer.FE_INDEX_STREAM_ROBUSTNESS.flags = ETNA_RELOC_READ;
+
       if (!ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.bo) {
          BUG("Unsupported or no index buffer");
          return;
@@ -430,6 +435,7 @@ etna_draw_vbo(struct pipe_context *pctx, const struct pipe_draw_info *info,
       ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.bo = 0;
       ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.offset = 0;
       ctx->index_buffer.FE_INDEX_STREAM_BASE_ADDR.flags = 0;
+      ctx->index_buffer.FE_INDEX_STREAM_ROBUSTNESS.bo = 0;
       ctx->index_buffer.FE_INDEX_STREAM_CONTROL = 0;
    }
    ctx->dirty |= ETNA_DIRTY_INDEX_BUFFER;
@@ -724,6 +730,30 @@ etna_set_debug_callback(struct pipe_context *pctx,
    u_default_set_debug_callback(pctx, cb);
 }
 
+static enum pipe_reset_status
+etna_get_device_reset_status(struct pipe_context *pctx)
+{
+   struct etna_context *ctx = etna_context(pctx);
+   uint32_t global_reset_count, context_reset_count;
+   enum pipe_reset_status status;
+
+   ASSERTED int ret = etna_gpu_reset_query(ctx->screen->gpu, &global_reset_count,
+                                           &context_reset_count);
+   assert(!ret);
+
+   if (context_reset_count != ctx->context_reset_count)
+      status = PIPE_GUILTY_CONTEXT_RESET;
+   else if (global_reset_count != ctx->global_reset_count)
+      status = PIPE_INNOCENT_CONTEXT_RESET;
+   else
+      status = PIPE_NO_RESET;
+
+   ctx->global_reset_count = global_reset_count;
+   ctx->context_reset_count = context_reset_count;
+
+   return status;
+}
+
 struct pipe_context *
 etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
 {
@@ -775,12 +805,21 @@ etna_context_create(struct pipe_screen *pscreen, void *priv, unsigned flags)
 
    ctx->in_fence_fd = -1;
 
+   if (screen->has_reset_counter) {
+      ASSERTED int ret = etna_gpu_reset_query(screen->gpu, &ctx->global_reset_count,
+                                              &ctx->context_reset_count);
+      assert(!ret);
+   }
+
+   ctx->is_robust = flags & PIPE_CONTEXT_ROBUST_BUFFER_ACCESS;
+
    pctx->destroy = etna_context_destroy;
    pctx->draw_vbo = etna_draw_vbo;
    pctx->ml_subgraph_invoke = etna_ml_subgraph_invoke;
    pctx->ml_subgraph_read_output = etna_ml_subgraph_read_outputs;
    pctx->flush = etna_context_flush;
    pctx->set_debug_callback = etna_set_debug_callback;
+   pctx->get_device_reset_status = etna_get_device_reset_status;
    pctx->create_fence_fd = etna_create_fence_fd;
    pctx->fence_server_sync = etna_fence_server_sync;
    pctx->emit_string_marker = etna_emit_string_marker;
