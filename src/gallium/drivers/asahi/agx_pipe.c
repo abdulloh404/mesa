@@ -3,6 +3,7 @@
  * Copyright 2014-2017 Broadcom
  * Copyright 2019-2020 Collabora, Ltd.
  * Copyright 2006 VMware, Inc.
+ * Copyright 2026 NXP
  * SPDX-License-Identifier: MIT
  */
 #include <errno.h>
@@ -1935,6 +1936,8 @@ agx_init_shader_caps(struct pipe_screen *pscreen)
       caps->integers = true;
 
       caps->fp16 = caps->glsl_16bit_consts = caps->fp16_derivatives = !is_no16;
+      /* Apple GPU lacks FP32 denormal support. */
+      caps->fp32_no_denorms = true;
       /* GLSL compiler is broken. Flip this on when Panfrost does. */
       caps->int16 = false;
       /* This cap is broken, see 9a38dab2d18 ("zink: disable

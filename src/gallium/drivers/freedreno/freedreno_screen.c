@@ -1,5 +1,6 @@
 /*
  * Copyright © 2012 Rob Clark <robclark@freedesktop.org>
+ * Copyright © 2026 NXP
  * SPDX-License-Identifier: MIT
  *
  * Authors:
@@ -281,6 +282,8 @@ fd_init_shader_caps(struct fd_screen *screen)
          (i == MESA_SHADER_COMPUTE || i == MESA_SHADER_FRAGMENT) &&
          !FD_DBG(NOFP16);
       caps->fp16_no_denorms = caps->fp16 && screen->gen < 8;
+      /* No Adreno generation supports HW FP32 denormals. */
+      caps->fp32_no_denorms = true;
       caps->glsl_16bit_load_dst = true;
 
       caps->max_texture_samplers =
