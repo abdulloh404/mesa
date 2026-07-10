@@ -3518,27 +3518,43 @@ panfrost_compatible_batch_state(struct panfrost_batch *batch,
 }
 
 static struct panfrost_batch *
+get_batch(struct panfrost_context *ctx)
+{
+   /* Do some common setup */
+   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   if (!batch)
+      return NULL;
+
+   /* Don't add too many jobs to a single batch.
+    * Technically speakling, the JM hardware has a hard limit of 65536 jobs
+    * per job chain, so on JM GPUs, we'd need to stay under this limit anyway.
+    * A draw issues a maximum of 3 jobs (a vertex, a tiler and a compute job
+    * is XFB is enabled), we could use 65536 / 3 as a limit.
+    *
+    * However, to reduce the risk of timeouts, we choose an arbitrary, smaller
+    * soft limit here instead. This might not always be ideal, but it avoids
+    * real problems.
+    */
+   if (unlikely(batch->draw_count * 3 + batch->compute_count > 30000 ||
+                batch->compute_count > 20)) {
+      batch = panfrost_get_fresh_batch_for_fbo(ctx, "Too many draws");
+      if (!batch)
+         return NULL;
+   }
+
+   return batch;
+}
+
+static struct panfrost_batch *
 prepare_draw(struct pipe_context *pipe, const struct pipe_draw_info *info)
 {
    struct panfrost_context *ctx = pan_context(pipe);
    struct panfrost_device *dev = pan_device(pipe->screen);
 
    /* Do some common setup */
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
+   struct panfrost_batch *batch = get_batch(ctx);
    if (!batch)
       return NULL;
-
-   /* Don't add too many jobs to a single batch. Job manager hardware has a
-    * hard limit of 65536 jobs per job chain. Given a draw issues a maximum
-    * of 3 jobs (a vertex, a tiler and a compute job is XFB is enabled), we
-    * could use 65536 / 3 as a limit, but we choose a smaller soft limit
-    * (arbitrary) to avoid the risk of timeouts. This might not be a good
-    * idea. */
-   if (unlikely(batch->draw_count > 10000)) {
-      batch = panfrost_get_fresh_batch_for_fbo(ctx, "Too many draws");
-      if (!batch)
-         return NULL;
-   }
 
    enum mesa_prim reduced_prim = u_reduced_prim(info->mode);
 
@@ -3783,14 +3799,13 @@ panfrost_launch_grid(struct pipe_context *pipe,
 {
    struct panfrost_context *ctx = pan_context(pipe);
 
-   /* XXX - shouldn't be necessary with working memory barriers. Affected
-    * test: KHR-GLES31.core.compute_shader.pipeline-post-xfb */
-   panfrost_flush_all_batches(ctx, "Launch grid pre-barrier");
+   struct panfrost_batch *batch = get_batch(ctx);
+   if (!batch) {
+      mesa_loge("get_batch failed");
+      return;
+   }
 
-   struct panfrost_batch *batch = panfrost_get_batch_for_fbo(ctx);
    panfrost_launch_grid_on_batch(pipe, batch, info);
-
-   panfrost_flush_all_batches(ctx, "Launch grid post-barrier");
 }
 
 #define AFBC_BLOCK_ALIGN 16
