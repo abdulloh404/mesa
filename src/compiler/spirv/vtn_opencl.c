@@ -1,5 +1,6 @@
 /*
  * Copyright © 2018 Red Hat
+ * Copyright © 2026 NXP
  * SPDX-License-Identifier: MIT
  */
 
