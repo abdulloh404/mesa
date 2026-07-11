@@ -350,6 +350,7 @@ impl MemoryBuffer {
                     self.device_addr,
                     self.host_addr,
                     self.size() as u32,
+                    false,
                     name.as_ptr(),
                 );
             }
