@@ -1359,6 +1359,7 @@ VkResult anv_CreateDevice(
       BITSET_CLEAR(device->gfx_dirty_state, ANV_GFX_STATE_PMA_FIX);
 
    BITSET_CLEAR(device->gfx_dirty_state, ANV_GFX_STATE_WA_14024997852);
+   BITSET_CLEAR(device->gfx_dirty_state, ANV_GFX_STATE_PSS_STALL_REQUIRED);
 
    device->queue_count = 0;
    for (uint32_t i = 0; i < pCreateInfo->queueCreateInfoCount; i++) {

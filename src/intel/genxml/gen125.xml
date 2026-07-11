@@ -1045,6 +1045,7 @@
     <field name="Render Target Fast Clear Enable" dword="6" bits="8:8" type="bool" />
     <field name="Overlapping Subspans Enable" dword="6" bits="9:9" type="bool" />
     <field name="Push Constant Enable" dword="6" bits="11:11" type="bool" />
+    <field name="Pixel Scoreboard Disable" dword="6" bits="21:21" type="bool" />
     <field name="Maximum Number of Threads Per PSD" dword="6" bits="31:23" type="uint" />
     <field name="Dispatch GRF Start Register For Constant/Setup Data 2" dword="7" bits="6:0" type="uint" />
     <field name="Dispatch GRF Start Register For Constant/Setup Data 1" dword="7" bits="14:8" type="uint" />

@@ -2069,6 +2069,7 @@ enum anv_gfx_state_bits {
    ANV_GFX_STATE_WA_18038825448, /* Fake state to implement workaround */
    ANV_GFX_STATE_WA_14024997852, /* Fake state to implement workaround */
    ANV_GFX_STATE_WA_18019110168, /* Fake state to implement workaround */
+   ANV_GFX_STATE_PSS_STALL_REQUIRED, /* Fake state to request a PSS stall */
    ANV_GFX_STATE_TBIMR_TILE_PASS_INFO,
    ANV_GFX_STATE_FS_CONFIG,
    ANV_GFX_STATE_FS_COLOR_MAP,
@@ -2233,6 +2234,10 @@ struct anv_gfx_dynamic_state {
       bool     _8PixelDispatchEnable;
       bool     _16PixelDispatchEnable;
       bool     _32PixelDispatchEnable;
+
+      /* Gfx12+ only */
+      bool     PixelScoreboardDisable;
+      bool     OverlappingSubspansEnable;
 
       /* Gfx20+ only */
       bool     Kernel0Enable;
