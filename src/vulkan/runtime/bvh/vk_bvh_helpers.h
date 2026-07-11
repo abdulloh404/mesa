@@ -334,10 +334,13 @@ fetch_task(REF(vk_ir_header) header, bool did_work)
    }
 
    barrier();
-   if (DEREF(header).sync_data.phase_index == TASK_INDEX_INVALID)
-      return TASK_INDEX_INVALID;
 
    num_tasks_to_skip = shared_phase_index - phase_index;
+
+   barrier();
+
+   if (DEREF(header).sync_data.phase_index == TASK_INDEX_INVALID)
+      return TASK_INDEX_INVALID;
 
    uint32_t local_task_index = global_task_index - DEREF(header).sync_data.current_phase_start_counter;
    return local_task_index * gl_WorkGroupSize.x + gl_LocalInvocationID.x;
@@ -347,6 +350,7 @@ bool
 should_execute_phase()
 {
    if (num_tasks_to_skip > 0) {
+      barrier();
       /* Skip to next phase. */
       ++phase_index;
       --num_tasks_to_skip;
