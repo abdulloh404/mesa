@@ -319,6 +319,14 @@ blorp_exec_on_render(struct blorp_batch *batch,
    }
 #endif
 
+#if GFX_VER >= 12
+   if (hw_state->ps.PixelScoreboardDisable) {
+      /* BLORP will enable the scoreboard and disable overlapping subspans. */
+      hw_state->ps.PixelScoreboardDisable = false;
+      hw_state->ps.OverlappingSubspansEnable = false;
+   }
+#endif
+
 #if INTEL_WA_18019816803_GFX_VER
    /* Check if blorp ds state matches ours. */
    if (intel_needs_workaround(cmd_buffer->device->info, 18019816803)) {
