@@ -173,6 +173,7 @@ static const nir_shader_compiler_options ir3_base_options = {
     */
    .has_fmulz = true,
    .lower_fmulz_with_abs_min = true,
+   .lower_fquantize2f16 = true,
 
    .lower_cs_local_index_to_id = true,
    .lower_wpos_pntc = true,
