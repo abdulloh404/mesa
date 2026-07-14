@@ -1833,3 +1833,77 @@ pub fn test_float_ops() {
         c.check(sm);
     }
 }
+
+// Encode a block of instructions to machine code without invoking nvdisasm.
+// Same shader scaffold as disassemble_instrs, but stops at encode_shader — so
+// this runs anywhere, with or without the CUDA tools installed.
+fn encode_instrs(instrs: Vec<Instr>, sm: u8) -> Vec<u32> {
+    let mut label_alloc = LabelAllocator::new();
+    let block = BasicBlock {
+        label: label_alloc.alloc(),
+        uniform: true,
+        instrs,
+    };
+
+    let mut cfg = CFGBuilder::<_, _, FxBuildHasher>::new();
+    cfg.add_node(0, block);
+
+    let f = Function {
+        ssa_alloc: SSAValueAllocator::new(),
+        phi_alloc: PhiAllocator::new(),
+        blocks: cfg.as_cfg(true),
+    };
+
+    let cs_info = ComputeShaderInfo {
+        local_size: [32, 1, 1],
+        smem_size: 0,
+    };
+    let info = ShaderInfo {
+        max_warps_per_sm: 0,
+        num_gprs: 0,
+        num_control_barriers: 0,
+        num_instrs: 0,
+        num_static_cycles: 0,
+        num_spills_to_mem: 0,
+        num_fills_from_mem: 0,
+        num_spills_to_reg: 0,
+        num_fills_from_reg: 0,
+        slm_size: 0,
+        max_crs_depth: 0,
+        uses_global_mem: true,
+        writes_global_mem: true,
+        uses_fp64: false,
+        stage: ShaderStageInfo::Compute(cs_info),
+        io: ShaderIoInfo::None,
+    };
+
+    let sm = ShaderModelInfo::new(sm, 0);
+    let s = Shader {
+        sm: &sm,
+        info,
+        functions: vec![f],
+    };
+    s.sm.encode_shader(&s)
+}
+
+// Regression test for the F2F immediate-encoding assert on SM50: an OpF2F whose
+// float immediate does not fit a signed 20-bit integer (e.g. 1.0f = 0x3f800000)
+// must be encoded via the f20 setter, which its legalize pass guarantees.  The
+// old code used the i20 setter and this panicked in encode_shader.  No nvdisasm.
+#[test]
+fn test_f2f_imm_f20_encodes() {
+    let r0 = RegRef::new(RegFile::GPR, 0, 1);
+    let instrs = vec![OpF2F {
+        dst: Dst::Reg(r0),
+        src: 0x3f800000_u32.into(), // 1.0f — low 12 bits zero, high bits not sign-extendable
+        src_type: FloatType::F32,
+        dst_type: FloatType::F16,
+        rnd_mode: FRndMode::Zero,
+        ftz: true,
+        integer_rnd: false,
+    }
+    .into()];
+    // Must not panic:
+    let code = encode_instrs(instrs, 50);
+    assert!(!code.is_empty());
+}
