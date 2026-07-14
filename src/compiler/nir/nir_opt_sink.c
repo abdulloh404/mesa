@@ -288,6 +288,10 @@ can_sink_instr(nir_instr *instr, nir_move_options options, bool *can_mov_out_of_
          *can_mov_out_of_loop = true;
          return true;
 
+      case nir_intrinsic_load_push_data_intel:
+      case nir_intrinsic_load_inline_data_intel:
+         return true;
+
       default:
          return false;
       }
