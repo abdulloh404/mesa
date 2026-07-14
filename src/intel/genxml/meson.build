@@ -143,6 +143,7 @@ genX_bits_included_symbols = [
   'RENDER_SURFACE_STATE::Render Target View Extent',
   'RENDER_SURFACE_STATE::Tile Mode',
   'RENDER_SURFACE_STATE::Minimum Array Element',
+  'RENDER_SURFACE_STATE::Software Size',
   'CLEAR_COLOR',
   'VERTEX_BUFFER_STATE::Buffer Starting Address',
   'CPS_STATE',

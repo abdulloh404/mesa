@@ -355,6 +355,7 @@
     </field>
     <field name="Surface Base Address" dword="8" bits="63:0" type="address" />
     <field name="Quilt Width" dword="10" bits="4:0" type="uint" />
+    <field name="Software Size" dword="10" bits="31:0" type="uint" />
     <field name="Quilt Height" dword="10" bits="9:5" type="uint" />
     <field name="Auxiliary Surface Base Address" dword="10" bits="63:12" type="address" />
     <field name="Auxiliary Table Index for Media Compressed Surface" dword="10" bits="31:21" type="uint" />

@@ -412,6 +412,7 @@
     <field name="Auxiliary Surface Base Address" dword="10" bits="63:12" type="address" />
     <field name="Compression Format" dword="12" bits="4:0" type="uint" />
     <field name="Clear Value Address" dword="12" bits="47:6" type="address" />
+    <field name="Software Size" dword="14" bits="31:0" type="uint" />
   </struct>
   <struct name="SLICE_HASH_TABLE" length="224">
     <group count="7" dword="0" size="1024">

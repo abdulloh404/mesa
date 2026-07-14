@@ -323,7 +323,7 @@ isl_device_init(struct isl_device *dev,
    /* A must on Gfx7+, preferred on Gfx6, first possible on Gfx5 */
    dev->use_separate_stencil = ISL_GFX_VER(dev) >= 6;
    dev->has_bit6_swizzling = info->has_bit6_swizzle;
-   dev->buffer_length_in_aux_addr = false;
+   dev->buffer_length_in_software_ss = false;
    dev->sampler_route_to_lsc = false;
    dev->requires_padding = false;
 

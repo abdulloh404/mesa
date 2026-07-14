@@ -226,6 +226,7 @@
     <field name="Caching Expanded Formats" dword="10" bits="11:11" type="uint" />
     <field name="Auxiliary Surface Base Address" dword="10" bits="63:12" type="address" />
     <field name="Clear Value Address" dword="12" bits="47:6" type="address" />
+    <field name="Software Size" dword="14" bits="31:0" type="uint" />
   </struct>
   <struct name="SAMPLER_STATE" length="4">
     <field name="Anisotropic Algorithm" dword="0" bits="0:0" type="uint">

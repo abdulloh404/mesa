@@ -303,6 +303,7 @@
     <field name="Compression Format" dword="12" bits="3:0" type="UNIFIED_COMPRESSION_FORMAT" />
     <field name="Mip Region Depth In Log2" dword="12" bits="7:4" type="uint" />
     <field name="Disallowlowqualityfiltering" dword="13" bits="31:31" type="bool" />
+    <field name="Software Size" dword="14" bits="31:0" type="uint" />
   </struct>
   <struct name="RESOURCE_BARRIER_BODY" length="4">
     <field name="Wait Stage" dword="0" bits="11:0" type="RESOURCE_BARRIER_STAGE" />

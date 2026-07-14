@@ -1387,14 +1387,9 @@ struct isl_device {
    bool l1_storage_wt;
 
    /**
-    * Write buffer length in the upper dword of the
-    * RENDER_SURFACE_STATE::AuxilliarySurfaceBaseAddress field.
-    *
-    * This field is unused for buffer surfaces so we can reuse it store the
-    * buffer length. This is useful when you want to load a vec4 with (main
-    * address, size).
+    * Write buffer length in the RENDER_SURFACE_STATE::SoftwareSize field.
     */
-   bool buffer_length_in_aux_addr;
+   bool buffer_length_in_software_ss;
 
    /**
     * True if the driver is running with scratch page disabled and requires

@@ -3058,7 +3058,7 @@ anv_physical_device_try_create(struct vk_instance *vk_instance,
    device->compiler->spilling_rate = instance->drirc.debug.shader_spilling_rate;
 
    isl_device_init(&device->isl_dev, &device->info);
-   device->isl_dev.buffer_length_in_aux_addr = !intel_needs_workaround(device->isl_dev.info, 14019708328);
+   device->isl_dev.buffer_length_in_software_ss = true;
    device->isl_dev.sampler_route_to_lsc = instance->drirc.debug.sampler_route_to_lsc;
    device->isl_dev.l1_storage_wt = instance->drirc.debug.storage_l1_wt;
    device->isl_dev.requires_padding = !device->has_scratch_page;

@@ -217,92 +217,18 @@ lower_buffer_intrinsic(nir_builder *b,
 
    nir_def *heap_offset = intrin->src[0].ssa;
 
-   nir_def *addr;
-   if (pdevice->isl_dev.buffer_length_in_aux_addr) {
-      nir_def *surface_addr =
-         build_load_descriptor_mem(b, 4, 32, heap_offset,
-                                   RENDER_SURFACE_STATE_SurfaceBaseAddress_start(devinfo) / 8,
-                                   pdevice);
-      nir_def *addr_ldw = nir_channel(b, surface_addr, 0);
-      nir_def *addr_udw = nir_channel(b, surface_addr, 1);
-      nir_def *length = nir_channel(b, surface_addr, 3);
+   nir_def *surface_addr =
+      build_load_descriptor_mem(b, 2, 32, heap_offset,
+                                RENDER_SURFACE_STATE_SurfaceBaseAddress_start(devinfo) / 8,
+                                pdevice);
+   nir_def *length =
+      build_load_descriptor_mem(b, 1, 32, heap_offset,
+                                RENDER_SURFACE_STATE_SoftwareSize_start(devinfo) / 8,
+                                pdevice);
+   nir_def *addr_ldw = nir_channel(b, surface_addr, 0);
+   nir_def *addr_udw = nir_channel(b, surface_addr, 1);
 
-      addr = nir_vec4(b, addr_ldw, addr_udw, length, nir_imm_int(b, 0));
-   } else {
-      /* Wa_14019708328 */
-      assert(((RENDER_SURFACE_STATE_SurfaceBaseAddress_start(devinfo) +
-               RENDER_SURFACE_STATE_SurfaceBaseAddress_bits(devinfo) - 1) -
-              RENDER_SURFACE_STATE_Width_start(devinfo)) / 8 <= 32);
-
-      nir_def *surface_addr =
-         build_load_descriptor_mem(b, 2, 32, heap_offset,
-                                   RENDER_SURFACE_STATE_SurfaceBaseAddress_start(devinfo) / 8,
-                                   pdevice);
-      nir_def *addr_ldw = nir_channel(b, surface_addr, 0);
-      nir_def *addr_udw = nir_channel(b, surface_addr, 1);
-
-      /* Take all the RENDER_SURFACE_STATE fields from the beginning of the
-       * structure up to the Depth field.
-       */
-      const uint32_t type_sizes_dwords =
-         DIV_ROUND_UP(RENDER_SURFACE_STATE_Depth_start(devinfo) +
-                      RENDER_SURFACE_STATE_Depth_bits(devinfo), 32);
-      nir_def *type_sizes =
-         build_load_descriptor_mem(b, type_sizes_dwords, 32, heap_offset, 0, pdevice);
-
-      const unsigned width_start = RENDER_SURFACE_STATE_Width_start(devinfo);
-      /* SKL PRMs, Volume 2d: Command Reference: Structures, RENDER_SURFACE_STATE
-       *
-       *    Width:  "bits [6:0]   of the number of entries in the buffer - 1"
-       *    Height: "bits [20:7]  of the number of entries in the buffer - 1"
-       *    Depth:  "bits [31:21] of the number of entries in the buffer - 1"
-       */
-      const unsigned width_bits = 7;
-      nir_def *width =
-         nir_ubitfield_extract_imm(
-            b,
-            nir_channel(b, type_sizes, width_start / 32),
-            width_start % 32, width_bits);
-
-      const unsigned height_start = RENDER_SURFACE_STATE_Height_start(devinfo);
-      const unsigned height_bits = RENDER_SURFACE_STATE_Height_bits(devinfo);
-      nir_def *height =
-         nir_ubitfield_extract_imm(
-            b,
-            nir_channel(b, type_sizes, height_start / 32),
-            height_start % 32, height_bits);
-
-      const unsigned depth_start = RENDER_SURFACE_STATE_Depth_start(devinfo);
-      const unsigned depth_bits = RENDER_SURFACE_STATE_Depth_bits(devinfo);
-      nir_def *depth =
-         nir_ubitfield_extract_imm(
-            b,
-            nir_channel(b, type_sizes, depth_start / 32),
-            depth_start % 32, depth_bits);
-
-      nir_def *length = width;
-      length = nir_ior(b, length, nir_ishl_imm(b, height, width_bits));
-      length = nir_ior(b, length, nir_ishl_imm(b, depth, width_bits + height_bits));
-      length = nir_iadd_imm(b, length, 1);
-
-      /* Check the surface type, if it's SURFTYPE_NULL, set the length of the
-       * buffer to 0.
-       */
-      const unsigned type_start = RENDER_SURFACE_STATE_SurfaceType_start(devinfo);
-      const unsigned type_dw = type_start / 32;
-      nir_def *type =
-         nir_iand_imm(b,
-                      nir_ishr_imm(b,
-                                   nir_channel(b, type_sizes, type_dw),
-                                   type_start % 32),
-                      (1u << RENDER_SURFACE_STATE_SurfaceType_bits(devinfo)) - 1);
-
-      length = nir_bcsel(b,
-                         nir_ieq_imm(b, type, 7 /* SURFTYPE_NULL */),
-                         nir_imm_int(b, 0), length);
-
-      addr = nir_vec4(b, addr_ldw, addr_udw, length, nir_imm_int(b, 0));
-   }
+   nir_def *addr = nir_vec4(b, addr_ldw, addr_udw, length, nir_imm_int(b, 0));
 
    nir_def_replace(&intrin->def, addr);
 
