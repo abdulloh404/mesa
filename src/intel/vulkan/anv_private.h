@@ -3533,6 +3533,13 @@ struct anv_sampled_image_descriptor {
     * to the dynamic state base address.
     */
    uint32_t sampler;
+
+   /** Buffer view element size
+    *
+    * Must be at the same offset as
+    * anv_storage_image_descriptor::software_size
+    */
+   uint32_t software_size;
 };
 
 /** Struct representing a storage image descriptor */
@@ -3566,6 +3573,16 @@ struct anv_storage_image_descriptor {
     */
    uint32_t image_depth;
 
+   /** Buffer view element size
+    *
+    * Must be at the same offset as
+    * anv_sampled_image_descriptor::software_size
+    */
+   uint32_t software_size;
+
+   /** Image Format (enum isl_format) */
+   uint32_t format;
+
    /** Image address */
    uint64_t image_address;
 
@@ -3580,9 +3597,6 @@ struct anv_storage_image_descriptor {
 
    /** Image Q pitch (rows between array slices) */
    uint32_t qpitch;
-
-   /** Image Format (enum isl_format) */
-   uint32_t format;
 
    /** Image View VkImageSubresourceRange::baseArrayLayer */
    uint32_t min_array_element;
@@ -3851,6 +3865,8 @@ struct anv_buffer_view {
    struct vk_buffer_view vk;
 
    enum isl_format format;
+
+   uint32_t n_elements;
 
    struct anv_address address;
 
@@ -6620,7 +6636,8 @@ void anv_fill_buffer_surface_state(struct anv_device *device,
                                    struct isl_swizzle swizzle,
                                    isl_surf_usage_flags_t usage,
                                    struct anv_address address,
-                                   uint64_t range, uint32_t stride);
+                                   uint64_t range, uint32_t stride,
+                                   bool is_typed);
 
 
 struct gfx8_border_color {

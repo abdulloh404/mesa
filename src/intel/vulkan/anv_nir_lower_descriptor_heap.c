@@ -316,6 +316,14 @@ lower_param_intrinsic(nir_builder *b,
          RENDER_SURFACE_STATE_MinimumArrayElement_bits(devinfo));
       break;
    }
+   case ISL_SURF_PARAM_SOFTWARE_SIZE: {
+      assert(RENDER_SURFACE_STATE_SoftwareSize_start(devinfo) % 32 == 0);
+      data = build_load_descriptor_mem(
+         b, 1, 32, heap_offset,
+         4 * (RENDER_SURFACE_STATE_SoftwareSize_start(devinfo) / 32),
+         pdevice);
+      break;
+   }
    default:
       UNREACHABLE("Invalid surface parameter");
    }

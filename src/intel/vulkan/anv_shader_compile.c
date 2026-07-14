@@ -264,6 +264,9 @@ anv_shader_init_uuid(struct anv_physical_device *device)
    const bool r11g11b10_wa = device->instance->drirc.debug.r11g11b10_atomic_swap_wa;
    _mesa_blake3_update(&ctx, &r11g11b10_wa, sizeof(r11g11b10_wa));
 
+   const bool larger_buffer_view = device->instance->drirc.debug.emulate_large_buffer_views;
+   _mesa_blake3_update(&ctx, &larger_buffer_view, sizeof(larger_buffer_view));
+
    uint8_t blake3[BLAKE3_KEY_LEN];
    _mesa_blake3_final(&ctx, blake3);
    memcpy(device->shader_binary_uuid, blake3, sizeof(device->shader_binary_uuid));
@@ -1370,6 +1373,9 @@ anv_shader_lower_nir(struct anv_device *device,
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
 
    NIR_PASS(_, nir, nir_lower_memory_model);
+
+   if (pdevice->instance->drirc.debug.emulate_large_buffer_views)
+      NIR_PASS(_, nir, anv_nir_lower_buffer_view_to_image_view, device->info);
 
    /* Apply lowering for 64bit atomics pre-Xe2 */
    const bool lower_64bit_atomics = devinfo->ver < 20;

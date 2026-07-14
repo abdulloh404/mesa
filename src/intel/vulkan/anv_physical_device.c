@@ -1400,8 +1400,7 @@ static void
 get_properties(const struct anv_physical_device *pdevice,
                struct vk_properties *props)
 {
-
-      const struct intel_device_info *devinfo = &pdevice->info;
+   const struct intel_device_info *devinfo = &pdevice->info;
 
    uint64_t page_size;
    if (!os_get_page_size(&page_size))
@@ -1442,7 +1441,8 @@ get_properties(const struct anv_physical_device *pdevice,
       .maxImageDimension3D                      = (1 << 11),
       .maxImageDimensionCube                    = (1 << 14),
       .maxImageArrayLayers                      = (1 << 11),
-      .maxTexelBufferElements                   = 128 * 1024 * 1024,
+      .maxTexelBufferElements                   = pdevice->instance->drirc.debug.emulate_large_buffer_views ?
+                                                  UINT32_MAX : 128 * 1024 * 1024,
 
       .maxUniformBufferRange                    = intel_indirect_ubos_use_sampler(devinfo) ? (1u << 27) : (1u << 30),
       .maxStorageBufferRange                    = MIN3(pdevice->isl_dev.max_buffer_size, max_heap_size, UINT32_MAX),

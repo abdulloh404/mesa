@@ -161,6 +161,9 @@ bool anv_nir_lower_resource_intel(nir_shader *shader,
 
 bool anv_nir_add_base_work_group_id(nir_shader *shader);
 
+bool anv_nir_lower_buffer_view_to_image_view(nir_shader *nir,
+                                             const struct intel_device_info *devinfo);
+
 uint32_t anv_nir_compute_used_push_descriptors(nir_shader *shader,
                                                struct anv_descriptor_set_layout * const *set_layouts,
                                                uint32_t set_count);

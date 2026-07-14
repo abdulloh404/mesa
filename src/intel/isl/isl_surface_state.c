@@ -1015,6 +1015,12 @@ isl_genX(surf_fill_state_s)(const struct isl_device *dev, void *state,
 #endif
    }
 
+
+#if GFX_VER >= 9
+   assert(info->software_size == 0 || info->aux_address == 0);
+   s.SoftwareSize = info->software_size;
+#endif
+
    GENX(RENDER_SURFACE_STATE_pack)(NULL, state, &s);
 }
 

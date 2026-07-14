@@ -1603,7 +1603,7 @@ anv_descriptor_set_create(struct anv_device *device,
                                        format, ISL_SWIZZLE_IDENTITY,
                                        ISL_SURF_USAGE_CONSTANT_BUFFER_BIT,
                                        set->desc_surface_addr,
-                                       descriptor_buffer_surface_size, 1);
+                                       descriptor_buffer_surface_size, 1, false);
       }
    } else {
       set->desc_surface_mem = ANV_STATE_NULL;
@@ -2208,6 +2208,7 @@ anv_descriptor_set_write_buffer_view(struct anv_device *device,
       struct anv_sampled_image_descriptor desc_data = {
          .image = anv_surface_state_to_handle(
             device->physical, buffer_view->general.state),
+         .software_size = buffer_view->n_elements,
       };
       memcpy(desc_map, &desc_data, sizeof(desc_data));
    }
@@ -2219,6 +2220,7 @@ anv_descriptor_set_write_buffer_view(struct anv_device *device,
          .image_address = anv_address_physical(buffer_view->address),
          /* tile_mode, row_pitch_B, qpitch = 0 */
          .format = buffer_view->format,
+         .software_size = buffer_view->n_elements,
       };
       memcpy(desc_map, &desc_data, sizeof(desc_data));
    }
@@ -2248,7 +2250,9 @@ anv_descriptor_write_surface_state(struct anv_device *device,
       anv_isl_format_for_descriptor_type(device, desc->type);
    anv_fill_buffer_surface_state(device, bview->general.state.map,
                                  format, ISL_SWIZZLE_IDENTITY,
-                                 usage, bview->address, bview->vk.range, 1);
+                                 usage, bview->address, bview->vk.range, 1,
+                                 desc->type == VK_DESCRIPTOR_TYPE_UNIFORM_TEXEL_BUFFER ||
+                                 desc->type == VK_DESCRIPTOR_TYPE_STORAGE_TEXEL_BUFFER);
 }
 
 void
@@ -2837,7 +2841,7 @@ void anv_GetDescriptorEXT(
                                        ISL_SURF_USAGE_TEXTURE_BIT,
                                        anv_address_from_u64(addr_info->address),
                                        align_down_npot_u64(addr_info->range, format_bs),
-                                       format_bs);
+                                       format_bs, true);
       } else {
          memcpy(pDescriptor, device->host_null_surface_state,
                 ANV_SURFACE_STATE_SIZE);
@@ -2862,7 +2866,7 @@ void anv_GetDescriptorEXT(
                                        ISL_SURF_USAGE_STORAGE_BIT,
                                        anv_address_from_u64(addr_info->address),
                                        align_down_npot_u64(addr_info->range, format_bs),
-                                       format_bs);
+                                       format_bs, true);
       } else {
          memcpy(pDescriptor, device->host_null_surface_state,
                 ANV_SURFACE_STATE_SIZE);
@@ -3109,7 +3113,7 @@ VkResult anv_WriteResourceDescriptorsEXT(
                ISL_SURF_USAGE_STORAGE_BIT : ISL_SURF_USAGE_TEXTURE_BIT,
                anv_address_from_u64(texel_info->addressRange.address),
                align_down_npot_u64(texel_info->addressRange.size, format_bs),
-               format_bs);
+               format_bs, true);
          } else {
             memcpy(out->address, device->host_null_surface_state,
                    ANV_SURFACE_STATE_SIZE);

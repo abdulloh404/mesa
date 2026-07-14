@@ -1907,6 +1907,8 @@ struct isl_surf_fill_state_info {
     * This is used to turn off a performance workaround.
     */
    bool robust_image_access;
+
+   uint32_t software_size;
 };
 
 struct isl_buffer_fill_state_info {
@@ -1948,6 +1950,8 @@ struct isl_buffer_fill_state_info {
     * Indicates the usage of the buffer
     */
    isl_surf_usage_flags_t usage;
+
+   uint32_t software_size;
 };
 
 struct isl_depth_stencil_hiz_emit_info {
@@ -2050,6 +2054,7 @@ enum isl_surf_param {
    ISL_SURF_PARAM_QPITCH,
    ISL_SURF_PARAM_FORMAT,
    ISL_SURF_PARAM_MIN_ARRAY_ELEMENT,
+   ISL_SURF_PARAM_SOFTWARE_SIZE,
 };
 
 /*

@@ -1612,6 +1612,15 @@ lower_image_load_intel_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
             offsetof(struct anv_storage_image_descriptor, min_array_element),
             1, 32, state);
          break;
+      case ISL_SURF_PARAM_SOFTWARE_SIZE: {
+         desc = build_load_descriptor_mem_from_res_index(
+            b, res_index,
+            offsetof(struct anv_storage_image_descriptor, software_size),
+            1, 32, state);
+         STATIC_ASSERT(offsetof(struct anv_storage_image_descriptor, software_size) ==
+                       offsetof(struct anv_sampled_image_descriptor, software_size));
+         break;
+      }
       default:
          UNREACHABLE("Invalid surface parameter");
       }
@@ -1687,6 +1696,13 @@ lower_image_load_intel_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin,
             b, min_arr_el_dword,
             RENDER_SURFACE_STATE_MinimumArrayElement_start(devinfo) % 32,
             RENDER_SURFACE_STATE_MinimumArrayElement_bits(devinfo));
+         break;
+      }
+      case ISL_SURF_PARAM_SOFTWARE_SIZE: {
+         desc = build_load_descriptor_mem_from_res_index(
+            b, res_index,
+            4 * (RENDER_SURFACE_STATE_SoftwareSize_start(devinfo) / 32),
+            1, 32, state);
          break;
       }
       default:
