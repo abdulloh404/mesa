@@ -228,15 +228,6 @@ tu_sparse_vma_finish(struct tu_device *dev,
    dev->instance->knl->sparse_vma_finish(dev, vma);
 }
 
-int
-tu_bo_get_metadata(struct tu_device *dev, struct tu_bo *bo,
-                   void *metadata, uint32_t metadata_size)
-{
-   if (!dev->instance->knl->bo_get_metadata)
-      return -ENOSYS;
-   return dev->instance->knl->bo_get_metadata(dev, bo, metadata, metadata_size);
-}
-
 VkResult
 tu_drm_device_init(struct tu_device *dev)
 {
