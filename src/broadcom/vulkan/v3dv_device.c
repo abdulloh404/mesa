@@ -268,6 +268,8 @@ get_device_extensions(const struct v3dv_physical_device *device,
       .EXT_pipeline_robustness              = true,
       .EXT_robustness2                      = true,
       .EXT_primitive_topology_list_restart  = true,
+      .EXT_rasterization_order_attachment_access = true,
+      .ARM_rasterization_order_attachment_access = true,
       .EXT_private_data                     = true,
       .EXT_provoking_vertex                 = true,
       .EXT_queue_family_foreign             = true,
@@ -316,6 +318,18 @@ get_features(const struct v3dv_physical_device *physical_device,
    const bool webgpu = v3dv_webgpu_override_enabled();
 
    *features = (struct vk_features) {
+
+      /* VK_EXT_rasterization_order_attachment_access
+       *
+       * We only expose the color aspect: TLB color reads are executed after the
+       * per-pixel scoreboard lock has been acquired, so they observe the results
+       * of all overlapping fragments rasterized earlier, which is exactly the
+       * guarantee this feature requires. There is no equivalent TLB *read* path
+       * for depth or stencil, so those aspects are not supported.
+       */
+      .rasterizationOrderColorAttachmentAccess = true,
+      .rasterizationOrderDepthAttachmentAccess = false,
+      .rasterizationOrderStencilAttachmentAccess = false,
       /* Vulkan 1.0 */
       .robustBufferAccess = true, /* This feature is mandatory */
       .fullDrawIndexUint32 = physical_device->devinfo.ver >= 71,
