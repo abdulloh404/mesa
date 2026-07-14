@@ -519,15 +519,54 @@ min_algorithm(struct spill_ctx *ctx,
    u_sparse_bitset_dup(&sb->W_out, &ctx->W);
 }
 
+static bool
+var_used_in_block(struct spill_block *blk, unsigned var)
+{
+   dist_t dist_in = DIST_INFINITY;
+   dist_t dist_out = DIST_INFINITY;
+   bool have_in = false;
+   bool have_out = false;
+
+   foreach_next_use(&blk->next_use_in, it) {
+      if (it->index == var) {
+         dist_in = it->dist;
+         have_in = true;
+         break;
+      }
+   }
+
+   /* Not live-in or no more uses */
+   if (!have_in || dist_in == DIST_INFINITY)
+      return false;
+
+   foreach_next_use(&blk->next_use_out, it) {
+      if (it->index == var) {
+         dist_out = it->dist;
+         have_out = true;
+         break;
+      }
+   }
+
+   /* Last use within block */
+   if (!have_out || dist_out == DIST_INFINITY)
+      return true;
+
+   return dist_in < dist_out + blk->cycles;
+}
+
 /*
- * TODO: Implement section 4.2 of the paper.
- *
- * For now, we implement the simpler heuristic in Hack's thesis: sort
- * the live-in set (+ destinations of phis) by next-use distance.
+ * Compute W_entry for a loop header. Section 4.2 of the paper.
  */
 static ATTRIBUTE_NOINLINE void
 compute_w_entry_loop_header(struct spill_ctx *ctx, jay_block *block)
 {
+   unsigned int header_idx = block->index;
+   unsigned int footer_idx = 0;
+   jay_foreach_predecessor(block, P, ctx->file) {
+      footer_idx = MAX2(footer_idx, (*P)->index); 
+   }
+   assert(header_idx <= footer_idx);
+
    unsigned j = 0;
    foreach_next_use(&ctx->blocks[block->index].next_use_in, it) {
       assert(j < ctx->n);
@@ -543,14 +582,42 @@ compute_w_entry_loop_header(struct spill_ctx *ctx, jay_block *block)
       }
    }
 
+   unsigned int m = 0;
+   for (unsigned int i = 0; i < j; ++i) {
+      bool used_in_loop = false;
+      for (unsigned int curr_blk = header_idx; curr_blk <= footer_idx; ++curr_blk) {
+         if (var_used_in_block(&ctx->blocks[curr_blk], ctx->candidates[i].index)) {
+            used_in_loop = true;
+            break;
+         }
+      }
+
+      if (used_in_loop) {
+         struct next_use temp = ctx->candidates[m];
+         ctx->candidates[m] = ctx->candidates[i];
+         ctx->candidates[i] = temp;
+         ++m;
+      }
+   }
+   assert(m <= j && "subset size cannot be larger than set");
+
    /* Take the best candidates sorted by next-use distance */
-   unsigned n = MIN2(j, ctx->k - ctx->nW);
-   if (n < j) {
-      util_qsort_r(ctx->candidates, j, sizeof(struct next_use), cmp_dist, ctx);
+   unsigned n = MIN2(m, ctx->k - ctx->nW);
+   if (n < m) {
+      util_qsort_r(ctx->candidates, m, sizeof(struct next_use), cmp_dist, ctx);
    }
 
    for (unsigned i = 0; i < n; ++i) {
       insert_W(ctx, ctx->candidates[i].index);
+   }
+
+   n = MIN2(j - m, ctx->k - ctx->nW);
+   if (n < j - m) {
+      util_qsort_r(&ctx->candidates[m], j - m, sizeof(struct next_use), cmp_dist, ctx);
+   }
+
+   for (unsigned int i = 0; i < n; ++i) {
+      insert_W(ctx, ctx->candidates[m + i].index);
    }
 }
 
