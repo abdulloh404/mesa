@@ -54,3 +54,15 @@ prefix = "without-format-emulation-"
 tests_per_group = 5000
 [deqp.env]
   anv_emulate_read_without_format = "true"
+
+# Rerun texel buffer tests with emulation for larger buffers (244
+# tests)
+[[deqp]]
+deqp = "/deqp-vk/external/vulkancts/modules/vulkan/deqp-vk"
+caselists = ["/deqp-vk/mustpass/vk-main.txt"]
+renderer_check = "ADL GT2"
+include = ["dEQP-VK.api.buffer_view.access.*_texel_buffer.*"]
+prefix = "large_buffer_view-emulation-"
+tests_per_group = 5000
+[deqp.env]
+  anv_emulate_large_buffer_views = "true"
