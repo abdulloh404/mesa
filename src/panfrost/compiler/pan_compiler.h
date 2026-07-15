@@ -45,6 +45,10 @@ struct pan_compile_inputs {
    /* Varying layout in memory, if known */
    const struct pan_varying_layout *varying_layout;
 
+   /* Size of the gl_ClipDistance array written by the VS. Zero disables clip
+    * distance lowering. */
+   uint8_t clip_distance_array_size;
+
    /* Optimizations as nir_opt_varyings can erase all flat types to float, when
     * this field is false, varying types are inferred from their usage.
     */
@@ -499,6 +503,9 @@ struct pan_shader_info {
           * used by the varying shader
           */
          uint64_t secondary_preload;
+
+         /* Size of the gl_ClipDistance array written by the shader */
+         uint8_t clip_distance_array_size;
       } vs;
 
       struct {
