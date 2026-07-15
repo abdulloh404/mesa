@@ -554,6 +554,122 @@ is_minmax_compatible(nir_op limit_op, nir_op alu_op, bool limit_rhs, bool invert
    }
 }
 
+/* Is "block" the header block of a loop that strictly encloses "loop"? */
+static bool
+block_is_enclosing_loop_header(nir_block *block, const nir_loop *loop)
+{
+   for (nir_cf_node *node = loop->cf_node.parent;
+        node != NULL; node = node->parent) {
+      if (node->type != nir_cf_node_loop)
+         continue;
+
+      nir_loop *outer = nir_cf_node_as_loop(node);
+      if (nir_loop_first_block(outer) == block)
+         return true;
+   }
+
+   return false;
+}
+
+/* If "scalar" is the induction variable of a loop strictly enclosing "loop"
+ * (a header phi with a constant init and positive constant step), store its
+ * init in *init_out. The init is a valid lower bound within "loop".
+ */
+static bool
+get_enclosing_increasing_iv_init(nir_scalar scalar, const nir_loop *loop,
+                                 uint64_t *init_out)
+{
+   if (nir_def_instr_type(scalar.def) != nir_instr_type_phi)
+      return false;
+
+   nir_phi_instr *phi = nir_def_as_phi(scalar.def);
+   nir_block *block = phi->instr.block;
+
+   if (!block_is_enclosing_loop_header(block, loop))
+      return false;
+
+   nir_block *preheader = nir_block_cf_tree_prev(block);
+
+   nir_def *init = NULL;
+   nir_def *update = NULL;
+   nir_foreach_phi_src(src, phi) {
+      if (src->pred == preheader)
+         init = src->src.ssa;
+      else if (!update)
+         update = src->src.ssa;
+      else
+         return false; /* more than one back-edge; bail */
+   }
+   if (!init || !update)
+      return false;
+
+   nir_scalar init_s = nir_get_scalar(init, scalar.comp);
+   if (!nir_scalar_is_const(init_s))
+      return false;
+
+   /* update must be "phi + const_step" with step > 0. */
+   nir_scalar upd_s = nir_get_scalar(update, scalar.comp);
+   if (!nir_scalar_is_alu(upd_s) || nir_scalar_alu_op(upd_s) != nir_op_iadd)
+      return false;
+
+   nir_scalar a = nir_scalar_chase_alu_src(upd_s, 0);
+   nir_scalar b = nir_scalar_chase_alu_src(upd_s, 1);
+   nir_scalar step_s;
+   if (a.def == &phi->def)
+      step_s = b;
+   else if (b.def == &phi->def)
+      step_s = a;
+   else
+      return false;
+
+   if (!nir_scalar_is_const(step_s) || nir_scalar_as_int(step_s) <= 0)
+      return false;
+
+   *init_out = nir_scalar_as_uint(init_s);
+   return true;
+}
+
+/* Match a limit of the form "a - b" (isub(a, b) or iadd(a, ineg(b))) where "b"
+ * is the induction variable of an enclosing loop. On success set *a_out to "a"
+ * and *iv_init_out to b's init.
+ */
+static bool
+match_enclosing_iv_subtraction(nir_scalar limit, const nir_loop *loop,
+                               nir_scalar *a_out, uint64_t *iv_init_out)
+{
+   if (!nir_scalar_is_alu(limit))
+      return false;
+
+   nir_op limit_op = nir_scalar_alu_op(limit);
+   nir_scalar a = { NULL, 0 };
+   nir_scalar b = { NULL, 0 };
+
+   if (limit_op == nir_op_isub) {
+      a = nir_scalar_chase_alu_src(limit, 0);
+      b = nir_scalar_chase_alu_src(limit, 1);
+   } else if (limit_op == nir_op_iadd) {
+      nir_scalar s0 = nir_scalar_chase_alu_src(limit, 0);
+      nir_scalar s1 = nir_scalar_chase_alu_src(limit, 1);
+      if (nir_scalar_is_alu(s1) && nir_scalar_alu_op(s1) == nir_op_ineg) {
+         a = s0;
+         b = nir_scalar_chase_alu_src(s1, 0);
+      } else if (nir_scalar_is_alu(s0) && nir_scalar_alu_op(s0) == nir_op_ineg) {
+         a = s1;
+         b = nir_scalar_chase_alu_src(s0, 0);
+      } else {
+         return false;
+      }
+   } else {
+      return false;
+   }
+
+   if (!get_enclosing_increasing_iv_init(b, loop, iv_init_out))
+      return false;
+
+   *a_out = a;
+   return true;
+}
+
 static bool
 try_find_limit(nir_scalar limit, nir_const_value *limit_val, nir_op alu_op,
                bool invert_cond, nir_loop_terminator *terminator,
@@ -572,6 +688,45 @@ try_find_limit(nir_scalar limit, nir_const_value *limit_val, nir_op alu_op,
                terminator->exact_trip_count_unknown = true;
                return true;
             }
+         }
+      }
+
+      /* Bound a limit of the form "a - b" where "b" is the induction variable
+       * of an enclosing loop, e.g.
+       *
+       *    for (int foo = 0; foo < n; foo++)
+       *       for (int bar = 0; bar < n - foo; bar++)
+       *          ...
+       *
+       * Within the inner loop "foo" is invariant and its minimum is its init,
+       * so the limit is bounded above by uub(n) - init(foo). Restricted to the
+       * subtraction shape and "induction < limit" break so ordinary loops are
+       * unaffected.
+       */
+      nir_scalar sub_a;
+      uint64_t iv_init;
+      if ((alu_op == nir_op_ilt || alu_op == nir_op_ult ||
+           alu_op == nir_op_ige || alu_op == nir_op_uge) &&
+          limit.def->bit_size <= 32 &&
+          match_enclosing_iv_subtraction(limit, state->loop, &sub_a,
+                                         &iv_init)) {
+         nir_function_impl *impl = nir_cf_node_get_function(&state->loop->cf_node);
+         unsigned a_uub = nir_unsigned_upper_bound(impl->function->shader,
+                                                   state->range_ht, sub_a);
+
+         /* Only proceed when "a" has a real upper bound >= init, so the
+          * subtraction doesn't wrap.
+          */
+         if (a_uub != ~0u && a_uub >= iv_init) {
+            unsigned uub = a_uub - (unsigned)iv_init;
+
+            if ((alu_op == nir_op_ilt || alu_op == nir_op_ige) &&
+                util_sign_extend(uub, limit.def->bit_size) < 0)
+               return false;
+
+            *limit_val = nir_const_value_for_uint(uub, limit.def->bit_size);
+            terminator->exact_trip_count_unknown = true;
+            return true;
          }
       }
    } else {
