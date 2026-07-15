@@ -197,6 +197,7 @@ brw_optimize(brw_shader &s)
 
    OPT(brw_opt_dead_code_eliminate);
    OPT(brw_opt_register_coalesce);
+   OPT(brw_opt_dpas_dst_src0_coalesce);
 
    /* Logical sends and load_payload can have large VGRFs that cannot be
     * split. Once all of the lowering passes and optimization passes that
