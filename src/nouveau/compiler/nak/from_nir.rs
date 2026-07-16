@@ -1273,6 +1273,25 @@ impl<'a> ShaderFromNir<'a> {
                 }
                 dst
             }
+            nir_op_fmul3_nv => {
+                let dst = b.alloc_ssa_vec(RegFile::GPR, 1);
+                let factor = alu
+                    .get_src(2)
+                    .comp_as_uint(0)
+                    .expect("fmul3_nv only with constants supported")
+                    as u32;
+                b.push_op(OpFMul {
+                    dst: dst.clone().into(),
+                    srcs: [srcs(0), srcs(1)],
+                    saturate: self.try_saturate_alu_dst(&alu.def),
+                    rnd_mode: self.float_ctl[FloatType::F32].rnd_mode,
+                    ftz: self.float_ctl[FloatType::F32].ftz,
+                    dnz: false,
+                    src0_factor: FMulFactor::try_from(f32::from_bits(factor))
+                        .unwrap(),
+                });
+                dst
+            }
             nir_op_fmulz => {
                 assert!(alu.def.bit_size() == 32);
                 // DNZ implies FTZ so we need FTZ set or this is invalid
