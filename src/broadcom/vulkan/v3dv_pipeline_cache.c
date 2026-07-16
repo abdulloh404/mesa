@@ -308,7 +308,7 @@ v3dv_pipeline_cache_search_for_pipeline(struct v3dv_pipeline_cache *cache,
 
 #ifdef ENABLE_SHADER_CACHE
    struct v3dv_device *device = cache->device;
-   struct disk_cache *disk_cache = device->pdevice->disk_cache;
+   struct disk_cache *disk_cache = device->pdevice->vk.disk_cache;
    /* Note that the on-disk-cache can be independently disabled, while keeping
     * the pipeline cache working, by using the environment variable
     * MESA_SHADER_CACHE_DISABLE. In that case the calls to disk_cache_put/get
@@ -485,7 +485,7 @@ pipeline_cache_upload_shared_data(struct v3dv_pipeline_cache *cache,
       return;
 
    struct v3dv_device *device = cache->device;
-   struct disk_cache *disk_cache = device->pdevice->disk_cache;
+   struct disk_cache *disk_cache = device->pdevice->vk.disk_cache;
    if (disk_cache) {
       struct blob binary;
       blob_init(&binary);

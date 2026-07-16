@@ -756,10 +756,10 @@ static void
 v3dv_physical_device_free_disk_cache(struct v3dv_physical_device *device)
 {
 #ifdef ENABLE_SHADER_CACHE
-   if (device->disk_cache)
-      disk_cache_destroy(device->disk_cache);
+   if (device->vk.disk_cache)
+      disk_cache_destroy(device->vk.disk_cache);
 #else
-   assert(device->disk_cache == NULL);
+   assert(device->vk.disk_cache == NULL);
 #endif
 }
 
@@ -935,9 +935,10 @@ v3dv_physical_device_init_disk_cache(struct v3dv_physical_device *device)
    _mesa_blake3_format(timestamp, device->driver_build_sha1);
 
    assert(device->name);
-   device->disk_cache = disk_cache_create(device->name, timestamp, v3d_mesa_debug);
+   device->vk.disk_cache = disk_cache_create(device->name, timestamp,
+                                             v3d_mesa_debug);
 #else
-   device->disk_cache = NULL;
+   device->vk.disk_cache = NULL;
 #endif
 }
 

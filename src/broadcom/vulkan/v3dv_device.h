@@ -79,8 +79,6 @@ struct v3dv_physical_device {
    struct vk_sync_timeline_type sync_timeline_type;
    const struct vk_sync_type *sync_types[3];
 
-   struct disk_cache *disk_cache;
-
    mtx_t mutex;
 
    struct wsi_device wsi_device;
