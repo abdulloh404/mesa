@@ -446,6 +446,43 @@ tu_lrz_begin_secondary_cmdbuf(struct tu_cmd_buffer *cmd)
    }
 }
 
+enum tu_lrz_cb_ticket {
+   TU_LRZ_CB_TICKET_BV_REUSE,
+   TU_LRZ_CB_TICKET_LOAD_REUSE,
+};
+
+static bool
+tu_lrz_will_disable_for_next_rp(struct tu_cmd_buffer *cmd);
+
+static uint64_t
+tu_lrz_cb_ticket_iova(struct tu_image *image, enum tu_lrz_cb_ticket ticket)
+{
+   uint64_t base = image->iova + image->lrz_layout.lrz_fc_offset;
+
+   switch (ticket) {
+   case TU_LRZ_CB_TICKET_BV_REUSE:
+      return base;
+   case TU_LRZ_CB_TICKET_LOAD_REUSE:
+      return base + 16;
+   }
+
+   UNREACHABLE("invalid LRZ CB ticket");
+}
+
+static void
+tu_lrz_cb_wait_and_issue_ticket(struct tu_cs *cs, struct tu_image *image,
+                                enum tu_lrz_cb_ticket ticket)
+{
+   /* BV_RES_LRZ stalls on an existing matching LRZ table entry, then adds the
+    * same entry again. BR later retires the ticket with CLEAR_LRZ_RESOURCE.
+    */
+   tu_cs_emit_pkt7(cs, CP_RESOURCE_LIST, 4);
+   tu_cs_emit(cs, 1); /* BV count */
+   tu_cs_emit_qw(cs, CP_BV_RESOURCE_0_ENCODING(BV_RES_LRZ) |
+                     tu_lrz_cb_ticket_iova(image, ticket));
+   tu_cs_emit(cs, 0); /* BR count */
+}
+
 void
 tu_lrz_cb_begin(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
 {
@@ -461,12 +498,9 @@ tu_lrz_cb_begin(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
    if (!cmd->state.lrz.image_view)
       return;
 
+   struct tu_image *image = cmd->state.lrz.image_view->image;
    uint64_t iova =
-      cmd->state.lrz.image_view->image->iova +
-      cmd->state.lrz.image_view->image->lrz_layout.lrz_offset;
-   uint64_t fc_iova =
-      cmd->state.lrz.image_view->image->iova +
-      cmd->state.lrz.image_view->image->lrz_layout.lrz_fc_offset;
+      image->iova + image->lrz_layout.lrz_offset;
 
    if (cmd->state.lrz.reuse_previous_state) {
       tu_cs_emit_pkt7(cs, CP_RESOURCE_LIST, 4);
@@ -485,10 +519,14 @@ tu_lrz_cb_begin(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
    }
 
    /* See tu_lrz_before_tiles() */
-   tu_cs_emit_pkt7(cs, CP_RESOURCE_LIST, 4);
-   tu_cs_emit(cs, 1); /* BV count */
-   tu_cs_emit_qw(cs, CP_BV_RESOURCE_0_ENCODING(BV_RES_LRZ) | fc_iova);
-   tu_cs_emit(cs, 0); /* BR count */
+   tu_lrz_cb_wait_and_issue_ticket(cs, image, TU_LRZ_CB_TICKET_BV_REUSE);
+
+   bool will_disable_for_next_rp = tu_lrz_will_disable_for_next_rp(cmd);
+   if (cmd->state.lrz.reuse_previous_state || will_disable_for_next_rp) {
+      tu_lrz_cb_wait_and_issue_ticket(cs, image, TU_LRZ_CB_TICKET_LOAD_REUSE);
+      cmd->state.lrz.load_reuse_ticket_held_until_br_end =
+         will_disable_for_next_rp;
+   }
 }
 
 template <chip CHIP>
@@ -595,16 +633,68 @@ tu_lrz_after_bv(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
 TU_GENX(tu_lrz_after_bv);
 
 static void
-tu_lrz_clear_resource(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
+tu_lrz_cb_retire_ticket(struct tu_cs *cs, struct tu_image *image,
+                        enum tu_lrz_cb_ticket ticket)
 {
-   uint64_t fc_iova =
-      cmd->state.lrz.image_view->image->iova +
-      cmd->state.lrz.image_view->image->lrz_layout.lrz_fc_offset;
-
    tu_cs_emit_pkt7(cs, CP_EVENT_WRITE7, 3);
    tu_cs_emit(cs, CP_EVENT_WRITE7_0_EVENT(DUMMY_EVENT) |
                   CP_EVENT_WRITE7_0_CLEAR_LRZ_RESOURCE);
-   tu_cs_emit_qw(cs, fc_iova); /* resource to clear */
+   tu_cs_emit_qw(cs, tu_lrz_cb_ticket_iova(image, ticket));
+}
+
+static void
+tu_lrz_cb_retire_bound_ticket(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
+                              enum tu_lrz_cb_ticket ticket)
+{
+   tu_lrz_cb_retire_ticket(cs, cmd->state.lrz.image_view->image, ticket);
+}
+
+static bool
+tu_lrz_will_disable_for_next_rp(struct tu_cmd_buffer *cmd)
+{
+   /* If we haven't disabled LRZ during renderpass, we need to disable it here
+    * for next renderpass to not use invalid LRZ values.
+    */
+   bool disable_for_next_rp = cmd->state.lrz.valid_at_start &&
+      !cmd->state.lrz.valid;
+
+   /* If the render pass writes depth (with direction) but doesn't set
+    * direction on the GPU, the LRZ buffer cannot be used in subsequent
+    * render passes because the direction information is lost.
+    */
+   if (!cmd->state.lrz.gpu_dir_set &&
+       cmd->state.lrz.prev_direction != TU_LRZ_UNKNOWN) {
+      disable_for_next_rp = true;
+   }
+
+   return cmd->state.lrz.gpu_dir_tracking && disable_for_next_rp;
+}
+
+static void
+tu_lrz_cb_wait_and_issue_ticket_for_br(struct tu_cmd_buffer *cmd,
+                                       struct tu_cs *cs,
+                                       struct tu_image *image,
+                                       enum tu_lrz_cb_ticket ticket)
+{
+   tu_cs_emit_pkt7(cs, CP_THREAD_CONTROL, 1);
+   tu_cs_emit(cs, CP_THREAD_CONTROL_0_THREAD(CP_SET_THREAD_BOTH));
+
+   tu_cs_emit_pkt7(cs, CP_MODIFY_TIMESTAMP, 1);
+   tu_cs_emit(cs, CP_MODIFY_TIMESTAMP_0_ADD(1) |
+                  CP_MODIFY_TIMESTAMP_0_OP(MODIFY_TIMESTAMP_ADD_LOCAL));
+
+   tu_cs_emit_pkt7(cs, CP_THREAD_CONTROL, 1);
+   tu_cs_emit(cs, CP_THREAD_CONTROL_0_THREAD(CP_SET_THREAD_BV));
+
+   tu7_wait_onchip_val(cs, TU_ONCHIP_CB_RESLIST_OVERFLOW, 0);
+
+   tu_lrz_cb_wait_and_issue_ticket(cs, image, ticket);
+
+   tu7_write_onchip_timestamp(cs, TU_ONCHIP_CB_BV_TIMESTAMP);
+
+   tu7_set_thread_br_patchpoint(cmd, cs, false);
+
+   tu7_wait_onchip_timestamp(cs, TU_ONCHIP_CB_BV_TIMESTAMP);
 }
 
 template <chip CHIP>
@@ -619,7 +709,7 @@ tu_lrz_before_tiles(struct tu_cmd_buffer *cmd, struct tu_cs *cs, bool use_cb)
    if (!cmd->state.lrz.image_view)
       return;
 
-   /* By clearing the LRZ resource before rendering, we make any future
+   /* 1. By clearing the LRZ resource before rendering, we make any future
     * binning pass writing to the same LRZ image wait for all renderpasses
     * before this one. Crucially this includes any earlier renderpass reading
     * from the same LRZ buffer. Because LRZ is only double-buffered but it's
@@ -646,10 +736,26 @@ tu_lrz_before_tiles(struct tu_cmd_buffer *cmd, struct tu_cs *cs, bool use_cb)
     * starts, which technically isn't necessary, but it will also cause RP 3
     * BV to stall until RP 2 BR has started and RP 1 BR has finished.
     *
-    * This pairs with the last CP_RESOURCE_LIST in tu_lrz_cb_begin().
+    * 2. If the renderpass will disable LRZ for the next renderpass at
+    * tu_lrz_tiling_end(), hold the LOAD_REUSE ticket until after that BR-side
+    * metadata update. Otherwise a later BV renderpass loading the same depth
+    * image could observe stale LRZ metadata. Renderpasses which clear depth
+    * don't wait on the LOAD_REUSE ticket because they don't reuse previous
+    * LRZ metadata.
+    *
+    * This pairs with the BV_REUSE ticket issued in
+    * tu_lrz_cb_begin().
+    *
     */
-   if (use_cb)
-      tu_lrz_clear_resource(cmd, cs);
+   if (use_cb) {
+      if (cmd->state.lrz.reuse_previous_state &&
+          !cmd->state.lrz.load_reuse_ticket_held_until_br_end) {
+         tu_lrz_cb_retire_bound_ticket(cmd, cs,
+                                       TU_LRZ_CB_TICKET_LOAD_REUSE);
+      }
+
+      tu_lrz_cb_retire_bound_ticket(cmd, cs, TU_LRZ_CB_TICKET_BV_REUSE);
+   }
 }
 TU_GENX(tu_lrz_before_tiles);
 
@@ -714,7 +820,7 @@ tu_lrz_before_sysmem_br(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
    if (!lrz->image_view) {
       tu6_emit_lrz_buffer<CHIP>(cs, NULL);
    } else {
-      tu_lrz_clear_resource(cmd, cs);
+      tu_lrz_cb_retire_bound_ticket(cmd, cs, TU_LRZ_CB_TICKET_BV_REUSE);
 
       tu6_emit_lrz_buffer<CHIP>(cs, lrz->image_view->image);
 
@@ -802,21 +908,7 @@ tu_lrz_tiling_end(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
       tu6_write_lrz_cntl<CHIP>(cmd, cs, {.enable = false});
    }
 
-   /* If we haven't disabled LRZ during renderpass, we need to disable it here
-    * for next renderpass to not use invalid LRZ values.
-    */
-   bool disable_for_next_rp = cmd->state.lrz.valid_at_start &&
-       !cmd->state.lrz.valid;
-   /* If the render pass writes depth (with direction) but doesn't set
-    * direction on the GPU, the LRZ buffer cannot be used in subsequent
-    * render passes because the direction information is lost.
-    */
-   if (!cmd->state.lrz.gpu_dir_set &&
-       cmd->state.lrz.prev_direction != TU_LRZ_UNKNOWN) {
-      disable_for_next_rp = true;
-   }
-
-   if (cmd->state.lrz.gpu_dir_tracking && disable_for_next_rp) {
+   if (tu_lrz_will_disable_for_next_rp(cmd)) {
       tu6_write_lrz_reg(cmd, cs, A6XX_GRAS_LRZ_VIEW_INFO(
          .base_layer = 0b11111111111,
          .layer_count = 0b11111111111,
@@ -825,6 +917,12 @@ tu_lrz_tiling_end(struct tu_cmd_buffer *cmd, struct tu_cs *cs)
 
       tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_CLEAR);
       tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLUSH);
+      if (CHIP >= A7XX &&
+          cmd->state.lrz.load_reuse_ticket_held_until_br_end) {
+         tu_lrz_cb_retire_bound_ticket(cmd, cs,
+                                       TU_LRZ_CB_TICKET_LOAD_REUSE);
+         cmd->state.lrz.load_reuse_ticket_held_until_br_end = false;
+      }
    } else {
       tu_emit_event_write<CHIP>(cmd, cs, FD_LRZ_FLUSH);
    }
@@ -904,51 +1002,18 @@ tu_disable_lrz(struct tu_cmd_buffer *cmd, struct tu_cs *cs,
    trace_start_disable_lrz(&cmd->trace, &cmd->cs, cmd, image->vk.format,
                            image->vk.extent.width, image->vk.extent.height);
 
-   uint64_t lrz_iova = image->iova + image->lrz_layout.lrz_offset;
-
    /* Synchronize writes in BV with subsequent render passes against this
     * write in BR.
     */
-   if (CHIP >= A7XX) {
-      tu_cs_emit_pkt7(cs, CP_THREAD_CONTROL, 1);
-      tu_cs_emit(cs, CP_THREAD_CONTROL_0_THREAD(CP_SET_THREAD_BOTH));
-
-      tu_cs_emit_pkt7(cs, CP_MODIFY_TIMESTAMP, 1);
-      tu_cs_emit(cs, CP_MODIFY_TIMESTAMP_0_ADD(1) |
-                     CP_MODIFY_TIMESTAMP_0_OP(MODIFY_TIMESTAMP_ADD_LOCAL));
-
-      tu_cs_emit_pkt7(cs, CP_THREAD_CONTROL, 1);
-      tu_cs_emit(cs, CP_THREAD_CONTROL_0_THREAD(CP_SET_THREAD_BV));
-
-      tu7_wait_onchip_val(cs, TU_ONCHIP_CB_RESLIST_OVERFLOW, 0);
-
-      tu_cs_emit_pkt7(cs, CP_RESOURCE_LIST, 4);
-      tu_cs_emit(cs, 0); /* BV count */
-      tu_cs_emit(cs, CP_RESOURCE_LIST_BR_0_BR_COUNT(1) |
-                     CP_RESOURCE_LIST_BR_0_OVERFLOW |
-                     CP_RESOURCE_LIST_BR_0_OVERFLOW_ONCHIP_ADDR(TU_ONCHIP_CB_RESLIST_OVERFLOW));
-      tu_cs_emit_qw(cs, lrz_iova);
-
-      tu7_write_onchip_timestamp(cs, TU_ONCHIP_CB_BV_TIMESTAMP);
-
-      tu7_set_thread_br_patchpoint(cmd, cs, false);
-
-      tu7_wait_onchip_timestamp(cs, TU_ONCHIP_CB_BV_TIMESTAMP);
-   }
+   if (CHIP >= A7XX)
+      tu_lrz_cb_wait_and_issue_ticket_for_br(cmd, cs, image,
+                                             TU_LRZ_CB_TICKET_LOAD_REUSE);
 
    tu6_emit_lrz_buffer<CHIP>(cs, image);
    tu6_disable_lrz_via_depth_view<CHIP>(cmd, cs);
 
-   if (CHIP >= A7XX) {
-      tu_cs_emit_pkt7(cs, CP_EVENT_WRITE7, 4);
-      tu_cs_emit(cs, CP_EVENT_WRITE7_0_EVENT(DUMMY_EVENT) |
-                     CP_EVENT_WRITE7_0_CLEAR_RENDER_RESOURCE |
-                     CP_EVENT_WRITE7_0_WRITE_DST(EV_DST_ONCHIP) |
-                     CP_EVENT_WRITE7_0_WRITE_SRC(EV_WRITE_USER_32B) |
-                     CP_EVENT_WRITE7_0_WRITE_ENABLED);
-      tu_cs_emit_qw(cs, TU_ONCHIP_CB_RESLIST_OVERFLOW);
-      tu_cs_emit(cs, 0); /* value */
-   }
+   if (CHIP >= A7XX)
+      tu_lrz_cb_retire_ticket(cs, image, TU_LRZ_CB_TICKET_LOAD_REUSE);
 
    trace_end_disable_lrz(&cmd->trace, &cmd->cs);
 }
@@ -986,6 +1051,10 @@ tu_lrz_clear_depth_image(struct tu_cmd_buffer *cmd,
                      tu_lrzfc_depth_supported<CHIP>(pDepthStencil->depth) &&
                      !TU_DEBUG(NOLRZFC);
 
+   if (CHIP >= A7XX)
+      tu_lrz_cb_wait_and_issue_ticket_for_br(cmd, &cmd->cs, image,
+                                             TU_LRZ_CB_TICKET_LOAD_REUSE);
+
    tu6_emit_lrz_buffer<CHIP>(&cmd->cs, image);
 
    tu6_write_lrz_reg(cmd, &cmd->cs, A6XX_GRAS_LRZ_VIEW_INFO(
@@ -1008,6 +1077,9 @@ tu_lrz_clear_depth_image(struct tu_cmd_buffer *cmd,
    if (!fast_clear) {
       tu6_clear_lrz<CHIP>(cmd, &cmd->cs, image, (const VkClearValue*) pDepthStencil);
    }
+
+   if (CHIP >= A7XX)
+      tu_lrz_cb_retire_ticket(&cmd->cs, image, TU_LRZ_CB_TICKET_LOAD_REUSE);
 }
 TU_GENX(tu_lrz_clear_depth_image);
 

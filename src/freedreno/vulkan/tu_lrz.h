@@ -52,6 +52,7 @@ struct tu_lrz_state
    bool has_lrz_write_with_skipped_color_writes : 1;
 
    bool store : 1;
+   bool load_reuse_ticket_held_until_br_end : 1;
 
    enum tu_lrz_direction prev_direction;
 };
