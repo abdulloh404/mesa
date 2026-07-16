@@ -351,10 +351,10 @@ radv_use_htile_for_image(const struct radv_device *device, const struct radv_ima
       return false;
 
    /* Do not enable HTILE for very small images because it seems less performant but make sure it's
-    * allowed with VRS attachments because we need HTILE on GFX10.3.
+    * allowed with VRS attachments because we need HTILE on GFX10.3 and GFX13.
     */
    if (image->vk.extent.width * image->vk.extent.height < 8 * 8 &&
-       !(gfx_level == GFX10_3 && device->vk.enabled_features.attachmentFragmentShadingRate))
+       !((gfx_level == GFX10_3 || gfx_level >= GFX13) && device->vk.enabled_features.attachmentFragmentShadingRate))
       return false;
 
    return (image->vk.mip_levels == 1 || use_htile_for_mips) && !image->vk.external_handle_types;

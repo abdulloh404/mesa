@@ -8393,8 +8393,9 @@ radv_dst_access_flush(struct radv_cmd_buffer *cmd_buffer, VkPipelineStageFlags2 
       flush_bits |= AC_BARRIER_INV_VMEM | AC_BARRIER_INV_SMEM;
    }
 
-   if (pdev->info.gfx_level == GFX10_3 && (dst_flags & VK_ACCESS_2_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR)) {
-      /* When VRS rates are copies from the VRS image to HTILE using VMEM. */
+   if ((pdev->info.gfx_level == GFX10_3 || pdev->info.gfx_level >= GFX13) &&
+       (dst_flags & VK_ACCESS_2_FRAGMENT_SHADING_RATE_ATTACHMENT_READ_BIT_KHR)) {
+      /* When VRS rates are copied from the VRS image to HTILE using VMEM. */
       flush_bits |= AC_BARRIER_INV_VMEM;
    }
 

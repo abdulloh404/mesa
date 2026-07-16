@@ -173,7 +173,7 @@ radv_emulated_graphics_queue_enabled(const struct radv_physical_device *pdev)
 static bool
 radv_vrs_attachment_enabled(const struct radv_physical_device *pdev)
 {
-   return pdev->info.gfx_level >= GFX11 || pdev->use_hiz;
+   return (pdev->info.gfx_level >= GFX11 && pdev->info.gfx_level < GFX13) || pdev->use_hiz;
 }
 
 static bool

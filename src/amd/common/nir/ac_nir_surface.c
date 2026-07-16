@@ -177,6 +177,7 @@ nir_def *ac_nir_htile_addr_from_coord(nir_builder *b, enum amd_gfx_level gfx_lev
                                       nir_def *x, nir_def *y, nir_def *z,
                                       nir_def *pipe_xor)
 {
+   /* TODO: add gfx13 HTILE equation to calculate address in VRS copy shader. */
    assert(gfx_level >= GFX10);
    return gfx10_nir_meta_addr_from_coord(b, gb_addr_config, equation, -4, 2,
                                             htile_pitch, htile_slice_size,
