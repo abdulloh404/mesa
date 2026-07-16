@@ -92,6 +92,11 @@ vk_meta_device_init(struct vk_device *device,
    meta->cmd_draw_rects = vk_meta_draw_rects;
    meta->cmd_draw_volume = vk_meta_draw_volume;
 
+   /* most drivers will use 64 bit addresses, so default to this
+    * and let the driver override if it wants to
+    */
+   meta->phys_ssbo_addr_format = nir_address_format_64bit_global;
+
    return VK_SUCCESS;
 }
 
