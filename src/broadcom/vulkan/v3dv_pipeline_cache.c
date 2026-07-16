@@ -640,7 +640,10 @@ v3dv_pipeline_shared_data_create_from_blob(struct v3dv_pipeline_cache *cache,
 
 fail:
    for (int i = 0; i < BROADCOM_SHADER_STAGES; i++) {
-      if (maps[i])
+      /* Binning stages alias the render stage descriptor maps, don't free
+       * them twice.
+       */
+      if (maps[i] && !broadcom_shader_stage_is_binning(i))
          vk_free2(&cache->device->vk.alloc, NULL, maps[i]);
       if (variants[i])
          v3dv_shader_variant_destroy(cache->device, variants[i]);
