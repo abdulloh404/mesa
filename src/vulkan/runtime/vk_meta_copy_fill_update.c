@@ -573,7 +573,7 @@ trim_img_coords(nir_builder *b, VkImageViewType view_type, nir_def *coords)
 }
 
 static nir_def *
-copy_img_buf_addr(nir_builder *b, enum pipe_format pfmt, nir_def *coords)
+copy_img_buf_addr(nir_builder *b, enum pipe_format pfmt, nir_def *coords, nir_address_format addr_format)
 {
    nir_def *buf_row_stride =
       load_info(b, struct vk_meta_copy_buffer_image_info, buf.row_stride);
@@ -919,7 +919,7 @@ build_image_to_buffer_shader(const struct vk_meta_device *meta,
                              const void *key_data)
 {
    const struct vk_meta_copy_buffer_image_key *key = key_data;
-
+   nir_address_format addr_format = meta->phys_ssbo_addr_format;
    nir_builder builder = nir_builder_init_simple_shader(
       MESA_SHADER_COMPUTE, NULL, "vk-meta-copy-image-to-buffer");
    nir_builder *b = &builder;
@@ -987,7 +987,7 @@ build_image_to_buffer_shader(const struct vk_meta_device *meta,
     * that's fine because we pass a write_mask to store_global.
     */
    assert(texel->num_components >= comp_count);
-   nir_store_global(b, texel, copy_img_buf_addr(b, buf_pfmt, copy_id),
+   nir_store_global(b, texel, copy_img_buf_addr(b, buf_pfmt, copy_id, addr_format),
                     .write_mask = nir_component_mask(comp_count));
 
    nir_pop_if(b, NULL);
@@ -1032,6 +1032,7 @@ build_buffer_to_image_fs(const struct vk_meta_device *meta,
    /* Don't read out of bounds for helpers */
    nir_terminate_if(b, nir_is_helper_invocation(b, 1));
 
+   nir_address_format addr_format = meta->phys_ssbo_addr_format;
    VkFormat buf_fmt =
       copy_img_buf_format_for_aspect(&key->img.view, key->img.aspect);
 
@@ -1061,7 +1062,7 @@ build_buffer_to_image_fs(const struct vk_meta_device *meta,
    coords = nir_iadd(b, coords, img_offs);
 
    nir_def *texel = nir_load_global(b,
-      comp_count, comp_sz, copy_img_buf_addr(b, buf_pfmt, coords),
+      comp_count, comp_sz, copy_img_buf_addr(b, buf_pfmt, coords, addr_format),
       .align_mul = 1 << (ffs(blk_sz) - 1));
 
    /* We don't do compressed formats. The driver should select a non-compressed
@@ -1102,7 +1103,7 @@ build_buffer_to_image_cs(const struct vk_meta_device *meta,
                          const void *key_data)
 {
    const struct vk_meta_copy_buffer_image_key *key = key_data;
-
+   nir_address_format addr_format = meta->phys_ssbo_addr_format;
    nir_builder builder = nir_builder_init_simple_shader(
       MESA_SHADER_COMPUTE, NULL, "vk-meta-copy-buffer-to-image-compute");
    nir_builder *b = &builder;
@@ -1159,7 +1160,7 @@ build_buffer_to_image_cs(const struct vk_meta_device *meta,
    unsigned comp_count = blk_sz * 8 / bit_sz;
 
    nir_def *texel = nir_load_global(b,
-         comp_count, bit_sz, copy_img_buf_addr(b, buf_pfmt, copy_id),
+         comp_count, bit_sz, copy_img_buf_addr(b, buf_pfmt, copy_id, addr_format),
          .align_mul = 1 << (ffs(blk_sz) - 1));
 
    texel = convert_texel(b, buf_fmt, img_fmt, texel);
