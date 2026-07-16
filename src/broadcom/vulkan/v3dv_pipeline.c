@@ -1850,15 +1850,16 @@ get_ucp_enable_mask(struct v3dv_pipeline_stage *p_stage)
 static VkResult
 pipeline_stage_init_nir(struct v3dv_pipeline_stage *p_stage,
                         struct v3dv_pipeline *pipeline,
-                        struct v3dv_pipeline_cache *cache)
+                        struct vk_pipeline_cache *cache)
 {
    int64_t stage_start = os_time_get_nano();
 
+   struct v3dv_device *device = pipeline->device;
    nir_shader *nir = NULL;
    const nir_shader_compiler_options *nir_options =
-      v3dv_pipeline_get_nir_options(&pipeline->device->devinfo);
+      v3dv_pipeline_get_nir_options(&device->devinfo);
 
-   nir = v3dv_pipeline_cache_search_for_nir(pipeline, cache,
+   nir = v3dv_pipeline_cache_search_for_nir(device, cache,
                                             nir_options,
                                             p_stage->shader_blake3);
 
@@ -1878,23 +1879,20 @@ pipeline_stage_init_nir(struct v3dv_pipeline_stage *p_stage,
    }
 
    VkResult result =
-      shader_module_compile_to_nir(pipeline->device, p_stage, &nir);
+      shader_module_compile_to_nir(device, p_stage, &nir);
    if (result != VK_SUCCESS)
       return result;
    assert(nir);
 
-   struct v3dv_pipeline_cache *default_cache =
-      &pipeline->device->default_pipeline_cache;
-
-   v3dv_pipeline_cache_upload_nir(pipeline, cache, nir,
+   v3dv_pipeline_cache_upload_nir(device, cache, nir,
                                   p_stage->shader_blake3);
 
    /* Ensure that the variant is on the default cache, as cmd_buffer could
     * need to change the current variant
     */
-   if (default_cache != cache) {
-      v3dv_pipeline_cache_upload_nir(pipeline, default_cache, nir,
-                                     p_stage->shader_blake3);
+   if (cache != NULL && cache != device->default_pipeline_cache) {
+      v3dv_pipeline_cache_upload_nir(device, device->default_pipeline_cache,
+                                     nir, p_stage->shader_blake3);
    }
 
    p_stage->feedback.duration += os_time_get_nano() - stage_start;
@@ -2193,8 +2191,10 @@ v3dv_pipeline_shared_data_new_empty(const unsigned char blake3_key[BLAKE3_KEY_LE
    new_entry->maps[BROADCOM_SHADER_GEOMETRY_BIN] =
       new_entry->maps[BROADCOM_SHADER_GEOMETRY];
 
-   new_entry->ref_cnt = 1;
    memcpy(new_entry->blake3_key, blake3_key, BLAKE3_KEY_LEN);
+   vk_pipeline_cache_object_init(&pipeline->device->vk, &new_entry->base,
+                                 &v3dv_pipeline_shared_data_ops,
+                                 new_entry->blake3_key, BLAKE3_KEY_LEN);
 
    return new_entry;
 
@@ -2296,7 +2296,7 @@ multiview_gs_output_primitive_from_pipeline(struct v3dv_pipeline *pipeline)
 
 static VkResult
 pipeline_add_multiview_gs(struct v3dv_pipeline *pipeline,
-                          struct v3dv_pipeline_cache *cache,
+                          struct vk_pipeline_cache *cache,
                           const VkAllocationCallbacks *pAllocator)
 {
    /* Create the passthrough GS from the VS output interface */
@@ -2443,7 +2443,7 @@ pipeline_check_buffer_device_address(struct v3dv_pipeline *pipeline)
  */
 static VkResult
 pipeline_compile_graphics(struct v3dv_pipeline *pipeline,
-                          struct v3dv_pipeline_cache *cache,
+                          struct vk_pipeline_cache *cache,
                           const struct vk_graphics_pipeline_state *state,
                           const VkGraphicsPipelineCreateInfo *pCreateInfo,
                           const VkAllocationCallbacks *pAllocator)
@@ -2575,9 +2575,10 @@ pipeline_compile_graphics(struct v3dv_pipeline *pipeline,
       bool cache_hit = false;
 
       pipeline->shared_data =
-         v3dv_pipeline_cache_search_for_pipeline(cache,
+         v3dv_pipeline_cache_search_for_pipeline(pipeline->device,
+                                                 cache,
                                                  pipeline->blake3,
-                                                 &cache_hit);
+                                                 cache ? &cache_hit : NULL);
 
       if (pipeline->shared_data != NULL) {
          /* A correct pipeline must have at least a VS and FS */
@@ -2589,7 +2590,7 @@ pipeline_compile_graphics(struct v3dv_pipeline *pipeline,
          assert(!pipeline->stages[BROADCOM_SHADER_GEOMETRY] ||
                 pipeline->shared_data->variants[BROADCOM_SHADER_GEOMETRY_BIN]);
 
-         if (cache_hit && cache != &pipeline->device->default_pipeline_cache)
+         if (cache_hit)
             pipeline_feedback.flags |=
                VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
 
@@ -2962,7 +2963,7 @@ pipeline_init_dynamic_state(struct v3dv_device *device,
 static VkResult
 pipeline_init(struct v3dv_pipeline *pipeline,
               struct v3dv_device *device,
-              struct v3dv_pipeline_cache *cache,
+              struct vk_pipeline_cache *cache,
               const VkGraphicsPipelineCreateInfo *pCreateInfo,
               const VkAllocationCallbacks *pAllocator)
 {
@@ -3076,17 +3077,13 @@ graphics_pipeline_create(VkDevice _device,
                          VkPipelineCreateFlagBits2KHR *flags)
 {
    V3DV_FROM_HANDLE(v3dv_device, device, _device);
-   V3DV_FROM_HANDLE(v3dv_pipeline_cache, cache, _cache);
+   VK_FROM_HANDLE(vk_pipeline_cache, cache, _cache);
 
    struct v3dv_pipeline *pipeline;
    VkResult result;
 
    *flags = pipeline_create_info_get_flags(pCreateInfo->flags,
                                            pCreateInfo->pNext);
-
-   /* Use the default pipeline cache if none is specified */
-   if (cache == NULL && device->instance->default_pipeline_cache_enabled)
-      cache = &device->default_pipeline_cache;
 
    pipeline = vk_object_zalloc(&device->vk, pAllocator, sizeof(*pipeline),
                                VK_OBJECT_TYPE_PIPELINE);
@@ -3200,7 +3197,7 @@ lower_compute(struct nir_shader *nir)
 
 static VkResult
 pipeline_compile_compute(struct v3dv_pipeline *pipeline,
-                         struct v3dv_pipeline_cache *cache,
+                         struct vk_pipeline_cache *cache,
                          const VkComputePipelineCreateInfo *info,
                          const VkAllocationCallbacks *alloc)
 {
@@ -3259,11 +3256,13 @@ pipeline_compile_compute(struct v3dv_pipeline *pipeline,
 
       bool cache_hit = false;
       pipeline->shared_data =
-         v3dv_pipeline_cache_search_for_pipeline(cache, pipeline->blake3, &cache_hit);
+         v3dv_pipeline_cache_search_for_pipeline(pipeline->device, cache,
+                                                 pipeline->blake3,
+                                                 cache ? &cache_hit : NULL);
 
       if (pipeline->shared_data != NULL) {
          assert(pipeline->shared_data->variants[BROADCOM_SHADER_COMPUTE]);
-         if (cache_hit && cache != &pipeline->device->default_pipeline_cache)
+         if (cache_hit)
             pipeline_feedback.flags |=
                VK_PIPELINE_CREATION_FEEDBACK_APPLICATION_PIPELINE_CACHE_HIT_BIT;
 
@@ -3335,7 +3334,7 @@ success:
 static VkResult
 compute_pipeline_init(struct v3dv_pipeline *pipeline,
                       struct v3dv_device *device,
-                      struct v3dv_pipeline_cache *cache,
+                      struct vk_pipeline_cache *cache,
                       const VkComputePipelineCreateInfo *info,
                       const VkAllocationCallbacks *alloc)
 {
@@ -3361,17 +3360,13 @@ compute_pipeline_create(VkDevice _device,
                          VkPipelineCreateFlagBits2KHR *flags)
 {
    V3DV_FROM_HANDLE(v3dv_device, device, _device);
-   V3DV_FROM_HANDLE(v3dv_pipeline_cache, cache, _cache);
+   VK_FROM_HANDLE(vk_pipeline_cache, cache, _cache);
 
    struct v3dv_pipeline *pipeline;
    VkResult result;
 
    *flags = pipeline_create_info_get_flags(pCreateInfo->flags,
                                            pCreateInfo->pNext);
-
-   /* Use the default pipeline cache if none is specified */
-   if (cache == NULL && device->instance->default_pipeline_cache_enabled)
-      cache = &device->default_pipeline_cache;
 
    pipeline = vk_object_zalloc(&device->vk, pAllocator, sizeof(*pipeline),
                                VK_OBJECT_TYPE_PIPELINE);

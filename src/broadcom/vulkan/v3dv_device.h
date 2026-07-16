@@ -354,7 +354,11 @@ struct v3dv_device {
       VkPipeline copy_pipeline[8];
    } queries;
 
-   struct v3dv_pipeline_cache default_pipeline_cache;
+   /* Device-global pipeline cache, used when the application doesn't provide
+    * one. Runs in weak reference mode, so it only tracks live pipelines and
+    * doesn't keep them alive on its own. NULL if disabled.
+    */
+   struct vk_pipeline_cache *default_pipeline_cache;
 
    /* GL_SHADER_STATE_RECORD needs to specify default attribute values. The
     * following covers the most common case, that is all attributes format

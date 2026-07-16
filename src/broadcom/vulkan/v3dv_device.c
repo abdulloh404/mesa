@@ -2073,8 +2073,19 @@ v3dv_CreateDevice(VkPhysicalDevice physicalDevice,
 #endif
    init_device_meta(device);
    v3dv_bo_cache_init(device);
-   v3dv_pipeline_cache_init(&device->default_pipeline_cache, device, 0,
-                            device->instance->default_pipeline_cache_enabled);
+
+   if (device->instance->default_pipeline_cache_enabled) {
+      struct vk_pipeline_cache_create_info cache_info = {
+         .weak_ref = true,
+      };
+      device->default_pipeline_cache =
+         vk_pipeline_cache_create(&device->vk, &cache_info, NULL);
+      if (device->default_pipeline_cache == NULL) {
+         result = vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+         goto fail;
+      }
+   }
+
    device->default_attribute_float =
       v3d_X((&device->devinfo), create_default_attribute_values)(device, NULL);
 
@@ -2113,10 +2124,14 @@ v3dv_CreateDevice(VkPhysicalDevice physicalDevice,
    return VK_SUCCESS;
 
 fail:
-   destroy_device_meta(device);
-   v3dv_pipeline_cache_finish(&device->default_pipeline_cache);
+   /* The default cache is in weak reference mode, so it must outlive every
+    * pipeline that was inserted into it.
+    */
    v3dv_event_free_resources(device);
    v3dv_query_free_resources(device);
+   destroy_device_meta(device);
+   if (device->default_pipeline_cache)
+      vk_pipeline_cache_destroy(device->default_pipeline_cache, NULL);
    v3dv_bo_free(device, device->null_bo);
 fail_queues_init:
    for (uint32_t i = 0; i < device->queue_count; i++)
@@ -2149,7 +2164,8 @@ v3dv_DestroyDevice(VkDevice _device,
    v3dv_query_free_resources(device);
 
    destroy_device_meta(device);
-   v3dv_pipeline_cache_finish(&device->default_pipeline_cache);
+   if (device->default_pipeline_cache)
+      vk_pipeline_cache_destroy(device->default_pipeline_cache, NULL);
 
    if (device->default_attribute_float) {
       v3dv_bo_free(device, device->default_attribute_float);
