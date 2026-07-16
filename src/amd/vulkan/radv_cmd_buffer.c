@@ -5249,11 +5249,34 @@ radv_cmd_buffer_get_vrs_image(struct radv_cmd_buffer *cmd_buffer)
 }
 
 static void
-radv_gfx12_emit_fb_ds_state(struct radv_cmd_buffer *cmd_buffer, const struct radv_ds_buffer_info *ds)
+radv_gfx12_emit_fb_ds_state(struct radv_cmd_buffer *cmd_buffer, struct radv_ds_buffer_info *ds,
+                            struct radv_image_view *iview)
 {
    struct radv_device *device = radv_cmd_buffer_device(cmd_buffer);
    const struct radv_physical_device *pdev = radv_device_physical(device);
    struct radv_cmd_stream *cs = cmd_buffer->cs;
+   uint64_t db_htile_data_base = ds->ac.u.gfx13.db_htile_data_base;
+   uint32_t db_htile_surface = ds->ac.u.gfx13.db_htile_surface;
+   uint32_t db_z_info = ds->ac.db_z_info;
+
+   if (pdev->info.gfx_level >= GFX13) {
+      if (!cmd_buffer->state.render.vrs_att.iview) {
+         db_htile_surface &= C_028ABC_VRS_HTILE_ENCODING;
+      } else {
+         /* On GFX13, when a subpass uses VRS attachment but HTILE can't be enabled, we fallback to
+          * our internal HTILE buffer.
+          */
+         if (!radv_htile_enabled(iview->image, iview->vk.base_mip_level) && radv_cmd_buffer_get_vrs_image(cmd_buffer)) {
+            struct radv_buffer *htile_buffer = device->vrs.buffer;
+
+            assert(!G_028018_TILE_SURFACE_ENABLE(db_z_info) && !db_htile_data_base && !db_htile_surface);
+            db_z_info |= S_028018_TILE_SURFACE_ENABLE(1);
+            db_htile_data_base = radv_buffer_get_va(htile_buffer->bo) >> 8;
+            db_htile_surface = S_028ABC_FULL_CACHE(1) | S_028ABC_PIPE_ALIGNED(1) |
+                               S_028ABC_VRS_HTILE_ENCODING(V_028ABC_VRS_HTILE_4BIT_ENCODING);
+         }
+      }
+   }
 
    radeon_begin(cs);
    gfx12_begin_context_regs();
@@ -5261,7 +5284,7 @@ radv_gfx12_emit_fb_ds_state(struct radv_cmd_buffer *cmd_buffer, const struct rad
    gfx12_set_context_reg(R_028008_DB_DEPTH_VIEW1, ds->ac.u.gfx12.db_depth_view1);
    gfx12_opt_set_context_reg(R_028010_DB_RENDER_OVERRIDE2, AC_TRACKED_DB_RENDER_OVERRIDE2, ds->db_render_override2);
    gfx12_set_context_reg(R_028014_DB_DEPTH_SIZE_XY, ds->ac.db_depth_size);
-   gfx12_set_context_reg(R_028018_DB_Z_INFO, ds->ac.db_z_info);
+   gfx12_set_context_reg(R_028018_DB_Z_INFO, db_z_info);
    gfx12_set_context_reg(R_02801C_DB_STENCIL_INFO, ds->ac.db_stencil_info);
    gfx12_set_context_reg(R_028020_DB_Z_READ_BASE, ds->ac.db_depth_base);
    gfx12_set_context_reg(R_028024_DB_Z_READ_BASE_HI, S_028024_BASE_HI(ds->ac.db_depth_base >> 32));
@@ -5273,10 +5296,9 @@ radv_gfx12_emit_fb_ds_state(struct radv_cmd_buffer *cmd_buffer, const struct rad
    gfx12_set_context_reg(R_02803C_DB_STENCIL_WRITE_BASE_HI, S_02803C_BASE_HI(ds->ac.db_stencil_base >> 32));
 
    if (pdev->info.gfx_level >= GFX13) {
-      gfx12_set_context_reg(R_028098_DB_HTILE_DATA_BASE, ds->ac.u.gfx13.db_htile_data_base);
-      gfx12_set_context_reg(R_02809C_DB_HTILE_DATA_BASE_HI,
-                            S_02809C_BASE_HI(ds->ac.u.gfx13.db_htile_data_base >> 32));
-      gfx12_set_context_reg(R_028ABC_DB_HTILE_SURFACE, ds->ac.u.gfx13.db_htile_surface);
+      gfx12_set_context_reg(R_028098_DB_HTILE_DATA_BASE, db_htile_data_base);
+      gfx12_set_context_reg(R_02809C_DB_HTILE_DATA_BASE_HI, S_02809C_BASE_HI(db_htile_data_base >> 32));
+      gfx12_set_context_reg(R_028ABC_DB_HTILE_SURFACE, db_htile_surface);
    } else {
       gfx12_set_context_reg(R_028B94_PA_SC_HIZ_INFO, ds->ac.u.gfx12.hiz_info);
 
@@ -6192,7 +6214,7 @@ radv_emit_framebuffer_state(struct radv_cmd_buffer *cmd_buffer)
       }
 
       if (pdev->info.gfx_level >= GFX12) {
-         radv_gfx12_emit_fb_ds_state(cmd_buffer, &render->ds_att.ds);
+         radv_gfx12_emit_fb_ds_state(cmd_buffer, &render->ds_att.ds, iview);
       } else if (pdev->info.gfx_level >= GFX11) {
          radv_gfx11_emit_fb_ds_state(cmd_buffer, &render->ds_att.ds, depth_compressed, stencil_compressed);
       } else {
@@ -6205,7 +6227,8 @@ radv_emit_framebuffer_state(struct radv_cmd_buffer *cmd_buffer)
           */
          radv_load_ds_clear_metadata(cmd_buffer, iview);
       }
-   } else if (pdev->info.gfx_level == GFX10_3 && render->vrs_att.iview && radv_cmd_buffer_get_vrs_image(cmd_buffer)) {
+   } else if ((pdev->info.gfx_level == GFX10_3 || pdev->info.gfx_level >= GFX13) && render->vrs_att.iview &&
+              radv_cmd_buffer_get_vrs_image(cmd_buffer)) {
       /* When a subpass uses a VRS attachment without binding a depth/stencil attachment, we have to
        * bind our internal depth buffer that contains the VRS data as part of HTILE.
        */
@@ -6233,13 +6256,17 @@ radv_emit_framebuffer_state(struct radv_cmd_buffer *cmd_buffer)
                            },
                            NULL);
 
-      radv_initialise_vrs_surface(image, htile_buffer, &ds);
+      radv_initialise_vrs_surface(pdev->info.gfx_level, image, htile_buffer, &ds);
 
       radv_cs_add_buffer(device->ws, cs->b, htile_buffer->bo);
 
-      bool depth_compressed =
-         radv_layout_is_htile_compressed(device, image, 0, layout, radv_image_queue_family_mask(image, cmd_buffer->qf));
-      radv_gfx6_emit_fb_ds_state(cmd_buffer, &ds, &iview, depth_compressed, false);
+      if (pdev->info.gfx_level >= GFX13) {
+         radv_gfx12_emit_fb_ds_state(cmd_buffer, &ds, &iview);
+      } else {
+         bool depth_compressed = radv_layout_is_htile_compressed(device, image, 0, layout,
+                                                                 radv_image_queue_family_mask(image, cmd_buffer->qf));
+         radv_gfx6_emit_fb_ds_state(cmd_buffer, &ds, &iview, depth_compressed, false);
+      }
 
       radv_image_view_finish(&iview);
    } else if (pdev->info.gfx_level >= GFX12) {
@@ -11606,7 +11633,7 @@ radv_cmd_buffer_begin_rendering(struct radv_cmd_buffer *cmd_buffer, const VkRend
    }
 
    if (!(pRenderingInfo->flags & VK_RENDERING_RESUMING_BIT)) {
-      if (vrs_att.iview && pdev->info.gfx_level == GFX10_3) {
+      if (vrs_att.iview && (pdev->info.gfx_level == GFX10_3 || pdev->info.gfx_level >= GFX13)) {
          VkRect2D render_area = pRenderingInfo->renderArea;
          if (ds_att.iview && radv_htile_enabled(ds_att.iview->image, ds_att.iview->vk.base_mip_level)) {
             /* When we have a VRS attachment and a depth/stencil attachment, we just need to copy the

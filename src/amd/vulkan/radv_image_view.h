@@ -107,7 +107,7 @@ void radv_make_texture_descriptor(struct radv_device *device, struct radv_image 
                                   const VkImageViewSlicedCreateInfoEXT *sliced_3d, bool fmask_as_storage_image,
                                   bool gfx6_bc_1d_workaround, bool gfx103_mall_non_temporal);
 
-void radv_initialise_vrs_surface(struct radv_image *image, struct radv_buffer *htile_buffer,
-                                 struct radv_ds_buffer_info *ds);
+void radv_initialise_vrs_surface(enum amd_gfx_level gfx_level, struct radv_image *image,
+                                 struct radv_buffer *htile_buffer, struct radv_ds_buffer_info *ds);
 
 #endif /* RADV_IMAGE_VIEW_H */
