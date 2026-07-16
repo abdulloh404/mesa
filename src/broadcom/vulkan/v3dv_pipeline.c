@@ -1084,7 +1084,7 @@ lower_roaa_input_attachment_cb(nir_builder *b, nir_instr *instr, void *data)
       return false;
 
    nir_tex_instr *tex = nir_instr_as_tex(instr);
-   if (tex->op != nir_texop_txf)
+   if (tex->op != nir_texop_txf && tex->op != nir_texop_txf_ms)
       return false;
 
    /* Input attachment loads keep their subpass sampler dim after
