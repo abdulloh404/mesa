@@ -922,7 +922,7 @@ draw_store_aos_array(struct gallivm_state *gallivm,
    if (attrib == 0 && !is_per_prim) {
       /* store vertex header for each of the n vertices */
       LLVMValueRef val, cliptmp;
-      int vertex_id_pad_edgeflag;
+      int64_t vertex_id_pad_edgeflag;
 
       /* If this assertion fails, it means we need to update the bit twidding
        * code here.  See struct vertex_header in draw_private.h.
@@ -930,12 +930,12 @@ draw_store_aos_array(struct gallivm_state *gallivm,
       assert(DRAW_TOTAL_CLIP_PLANES==14);
       /* initialize vertex id:16 = 0xffff, pad:1 = 0, edgeflag:1 = 1 */
       if (!need_edgeflag) {
-         vertex_id_pad_edgeflag = (0xffff << 16) | (1 << DRAW_TOTAL_CLIP_PLANES);
+         vertex_id_pad_edgeflag = (0xffffu << 16) | (1 << DRAW_TOTAL_CLIP_PLANES);
       } else {
-         vertex_id_pad_edgeflag = (0xffff << 16);
+         vertex_id_pad_edgeflag = (0xffffu << 16);
       }
       if (vector_length == 1)
-         val = lp_build_const_int32(gallivm, vertex_id_pad_edgeflag);
+         val = lp_build_const_int64(gallivm, vertex_id_pad_edgeflag);
       else
          val = lp_build_const_int_vec(gallivm, lp_int_type(soa_type),
                                       vertex_id_pad_edgeflag);
