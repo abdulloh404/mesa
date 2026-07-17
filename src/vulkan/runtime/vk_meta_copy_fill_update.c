@@ -97,6 +97,81 @@ struct vk_meta_copy_image_key {
                           sizeof(((__type *)NULL)->__field_name) * 8,          \
                           nir_imm_int(b, offsetof(__type, __field_name)))
 
+static nir_def *
+load_push_constant_addr(nir_builder *b, nir_def *offset,
+                        nir_address_format addr_format)
+{
+   switch(addr_format) {
+   case nir_address_format_2x32bit_global:
+      return nir_load_push_constant(b, 2, 32, offset);
+   case nir_address_format_32bit_global:
+      return nir_load_push_constant(b, 1, 32, offset);
+   case nir_address_format_64bit_global:
+      return nir_load_push_constant(b, 1, 64, offset);
+   default:
+      UNREACHABLE("unknown address format");
+   }
+}
+
+#define STORE_GLOBAL_DEFAULT_ALIGN 0
+#define STORE_GLOBAL_DEFAULT_MASK  0
+
+static void
+store_global_helper(nir_builder *b, nir_def *texel, nir_def *buf_addr,
+                    nir_address_format addr_format,
+                    unsigned align_size, unsigned mask)
+{
+   switch(addr_format) {
+   case nir_address_format_2x32bit_global:
+      nir_store_global_2x32(b, texel, buf_addr,
+                            .write_mask = mask,
+                            .align_mul = align_size);
+      break;
+   default:
+      nir_store_global(b, texel, buf_addr,
+                       .write_mask = mask,
+                       .align_mul = align_size);
+      break;
+   }
+}
+
+
+static nir_def *
+load_global_aligned(nir_builder *b, unsigned chunk_comp_count, unsigned chunk_bit_size,
+                    nir_def *src_addr, nir_address_format addr_format,
+                    unsigned align_size)
+{
+   nir_def *data;
+   switch(addr_format) {
+   case nir_address_format_2x32bit_global:
+      data = nir_load_global_2x32(b, chunk_comp_count, chunk_bit_size,
+                                  src_addr,
+                                  .align_mul = align_size);
+      break;
+   default:
+      data = nir_load_global(b, chunk_comp_count, chunk_bit_size,
+                             src_addr,
+                             .align_mul = align_size);
+      break;
+   }
+   return data;
+}
+
+static nir_def *
+adjust_offset_size(nir_builder *b, nir_def *offset, nir_address_format addr_format)
+{
+   switch(addr_format) {
+   case nir_address_format_64bit_global:
+      return nir_u2u64(b, offset);
+   default:
+      return offset;
+   }
+}
+
+#define load_info_addr(__b, __type, __field_name, __addr_mode)          \
+   load_push_constant_addr((__b),                                              \
+                           nir_imm_int(b, offsetof(__type, __field_name)), (__addr_mode))
+
 struct vk_meta_fill_buffer_info {
    uint64_t buf_addr;
    uint32_t data;
@@ -579,8 +654,7 @@ copy_img_buf_addr(nir_builder *b, enum pipe_format pfmt, nir_def *coords, nir_ad
       load_info(b, struct vk_meta_copy_buffer_image_info, buf.row_stride);
    nir_def *buf_img_stride =
       load_info(b, struct vk_meta_copy_buffer_image_info, buf.image_stride);
-   nir_def *buf_addr =
-      load_info(b, struct vk_meta_copy_buffer_image_info, buf.addr);
+   nir_def *buf_addr;
    nir_def *offset = nir_imul(b, nir_channel(b, coords, 2), buf_img_stride);
    unsigned blk_sz = util_format_get_blocksize(pfmt);
 
@@ -589,7 +663,11 @@ copy_img_buf_addr(nir_builder *b, enum pipe_format pfmt, nir_def *coords, nir_ad
    offset = nir_iadd(b, offset,
                      nir_imul_imm(b, nir_channel(b, coords, 0), blk_sz));
 
-   return nir_iadd(b, buf_addr, nir_u2u64(b, offset));
+   offset = adjust_offset_size(b, offset, addr_format);
+   buf_addr =
+      load_info_addr(b, struct vk_meta_copy_buffer_image_info, buf.addr, addr_format);
+   buf_addr = nir_build_addr_iadd(b, buf_addr, addr_format, nir_var_mem_global, offset);
+   return buf_addr;
 }
 
 static VkFormat
@@ -987,9 +1065,10 @@ build_image_to_buffer_shader(const struct vk_meta_device *meta,
     * that's fine because we pass a write_mask to store_global.
     */
    assert(texel->num_components >= comp_count);
-   nir_store_global(b, texel, copy_img_buf_addr(b, buf_pfmt, copy_id, addr_format),
-                    .write_mask = nir_component_mask(comp_count));
-
+   nir_def *buf_addr = copy_img_buf_addr(b, buf_pfmt, copy_id, addr_format);
+   store_global_helper(b, texel, buf_addr, addr_format,
+                       STORE_GLOBAL_DEFAULT_ALIGN,
+                       nir_component_mask(comp_count));
    nir_pop_if(b, NULL);
 
    return b->shader;
@@ -1061,9 +1140,12 @@ build_buffer_to_image_fs(const struct vk_meta_device *meta,
 
    coords = nir_iadd(b, coords, img_offs);
 
-   nir_def *texel = nir_load_global(b,
-      comp_count, comp_sz, copy_img_buf_addr(b, buf_pfmt, coords, addr_format),
-      .align_mul = 1 << (ffs(blk_sz) - 1));
+   nir_def *load_src_addr = copy_img_buf_addr(b, buf_pfmt, coords, addr_format);
+   nir_def *texel;
+
+   texel = load_global_aligned(b, comp_count, comp_sz,
+                               load_src_addr, addr_format,
+                               1 << (ffs(blk_sz) - 1));
 
    /* We don't do compressed formats. The driver should select a non-compressed
     * format with the same block size. */
@@ -1159,10 +1241,12 @@ build_buffer_to_image_cs(const struct vk_meta_device *meta,
    unsigned bit_sz = blk_sz & 1 ? 8 : blk_sz & 2 ? 16 : 32;
    unsigned comp_count = blk_sz * 8 / bit_sz;
 
-   nir_def *texel = nir_load_global(b,
-         comp_count, bit_sz, copy_img_buf_addr(b, buf_pfmt, copy_id, addr_format),
-         .align_mul = 1 << (ffs(blk_sz) - 1));
+   nir_def *load_src_addr = copy_img_buf_addr(b, buf_pfmt, copy_id, addr_format);
+   nir_def *texel;
 
+   texel = load_global_aligned(b, comp_count, bit_sz,
+                               load_src_addr, addr_format,
+                               1 << (ffs(blk_sz) - 1));
    texel = convert_texel(b, buf_fmt, img_fmt, texel);
 
    /* If the image view format matches buf_fmt, convert_texel() does nothing,
@@ -2376,6 +2460,7 @@ build_copy_buffer_shader(const struct vk_meta_device *meta,
                          const void *key_data)
 {
    const struct vk_meta_copy_buffer_key *key = key_data;
+   nir_address_format addr_format = meta->phys_ssbo_addr_format;
    nir_builder builder = nir_builder_init_simple_shader(
       MESA_SHADER_COMPUTE, NULL, "vk-meta-copy-buffer");
    nir_builder *b = &builder;
@@ -2405,17 +2490,21 @@ build_copy_buffer_shader(const struct vk_meta_device *meta,
 
    nir_push_if(b, nir_ult(b, offset, size));
 
-   offset = nir_u2u64(b, offset);
+   offset = adjust_offset_size(b, offset, addr_format);
+   nir_def *src_addr = load_info_addr(b, struct vk_meta_copy_buffer_info, src_addr, addr_format);
+   nir_def *dst_addr = load_info_addr(b, struct vk_meta_copy_buffer_info, dst_addr, addr_format);
+   nir_def *data;
 
-   nir_def *src_addr = load_info(b, struct vk_meta_copy_buffer_info, src_addr);
-   nir_def *dst_addr = nir_load_push_constant(b, 1, 64, nir_imm_int(b, 8));
-   nir_def *data = nir_load_global(b, chunk_comp_count, chunk_bit_size,
-                                         nir_iadd(b, src_addr, offset),
-                                         .align_mul = chunk_bit_size / 8);
-
-   nir_store_global(b, data, nir_iadd(b, dst_addr, offset),
-                          .align_mul = key->chunk_size);
-
+   src_addr = nir_build_addr_iadd(b, src_addr, addr_format,
+                                  nir_var_mem_global, offset);
+   dst_addr = nir_build_addr_iadd(b, dst_addr, addr_format,
+                                  nir_var_mem_global, offset);
+   data = load_global_aligned(b, chunk_comp_count, chunk_bit_size,
+                              src_addr, addr_format,
+                              chunk_bit_size / 8);
+   store_global_helper(b, data, dst_addr, addr_format,
+                       key->chunk_size,
+                       STORE_GLOBAL_DEFAULT_MASK);
    nir_pop_if(b, NULL);
 
    return b->shader;
@@ -2606,6 +2695,7 @@ build_fill_buffer_shader(const struct vk_meta_device *meta,
 {
    nir_builder builder = nir_builder_init_simple_shader(
       MESA_SHADER_COMPUTE, NULL, "vk-meta-fill-buffer");
+   nir_address_format addr_format = meta->phys_ssbo_addr_format;
    nir_builder *b = &builder;
 
    b->shader->info.workgroup_size[0] = vk_meta_buffer_access_wg_size(meta, 4);
@@ -2620,14 +2710,14 @@ build_fill_buffer_shader(const struct vk_meta_device *meta,
 
    nir_push_if(b, nir_ult(b, offset, size));
 
-   offset = nir_u2u64(b, offset);
-
    nir_def *buf_addr =
-      load_info(b, struct vk_meta_fill_buffer_info, buf_addr);
+      load_info_addr(b, struct vk_meta_fill_buffer_info, buf_addr, addr_format);
 
-   nir_store_global(b, data, nir_iadd(b, buf_addr, offset),
-                          .align_mul = 4);
-
+   offset = adjust_offset_size(b, offset, addr_format);
+   buf_addr = nir_build_addr_iadd(b, buf_addr, addr_format,
+                                  nir_var_mem_global, offset);
+   store_global_helper(b, data, buf_addr, addr_format,
+                       4, STORE_GLOBAL_DEFAULT_MASK);
    nir_pop_if(b, NULL);
 
    return b->shader;
