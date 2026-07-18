@@ -761,6 +761,25 @@ gamma_file_view_radv::run()
       } else {
          ImGui::TableNextColumnText("--");
       }
+
+      ImGui::TableNextColumnText("box_iteration_count");
+      if (selected_invocation)
+         ImGui::TableNextColumnText("%u", selected_invocation->box_iteration_count);
+      else
+         ImGui::TableNextColumnText("--");
+
+      ImGui::TableNextColumnText("instance_iteration_count");
+      if (selected_invocation)
+         ImGui::TableNextColumnText("%u", selected_invocation->instance_iteration_count);
+      else
+         ImGui::TableNextColumnText("--");
+
+      ImGui::TableNextColumnText("primitive_iteration_count");
+      if (selected_invocation)
+         ImGui::TableNextColumnText("%u", selected_invocation->primitive_iteration_count);
+      else
+         ImGui::TableNextColumnText("--");
+
       ImGui::EndTable();
    }
    ImGui::BeginChild("traces");
