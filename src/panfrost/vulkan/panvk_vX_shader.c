@@ -1451,6 +1451,9 @@ panvk_compile_shader(struct panvk_device *dev,
             var->data.driver_location =
                var->data.location - VERT_ATTRIB_GENERIC0;
          }
+
+         NIR_PASS(_, nir, pan_nir_lower_cull_distance_vs);
+
          nir_assign_io_var_locations(nir, nir_var_shader_out);
          panvk_lower_nir_io(nir);
          /* This somehow folds the location for multi-slot nir_load/nir_store */
@@ -1468,6 +1471,7 @@ panvk_compile_shader(struct panvk_device *dev,
          }
 
          inputs.clip_distance_array_size = nir->info.clip_distance_array_size;
+         inputs.cull_distance_array_size = nir->info.cull_distance_array_size;
 
          variant->own_bin = true;
 
