@@ -3086,7 +3086,7 @@ get_mem_access_size_align(nir_intrinsic_op intrin, uint8_t bytes,
       }
 
       return (nir_mem_access_size_align) {
-         .bit_size = bytes * 8,
+         .bit_size = MIN2(bytes, align) * 8,
          .num_components = 1,
          .align = MIN2(align, 4),
          .shift = nir_mem_access_shift_method_scalar,
