@@ -537,11 +537,8 @@ pub fn encode_header(
 
             // This isn't so much a "Do we write multiple render targets?" bit
             // as a "Should color0 be broadcast to all render targets?" bit. In
-            // other words, it's the gl_FragCoord behavior, not gl_FragData.
-            //
-            // For now, we always set it to true because Vulkan requires
-            // explicit fragment output locations.
-            sph.set_multiple_render_target_enable(true);
+            // other words, it's the gl_FragColor behavior, not gl_FragData.
+            sph.set_multiple_render_target_enable(!io.broadcast_color0);
 
             sph.set_omap_sample_mask(io.writes_sample_mask);
             sph.set_omap_depth(io.writes_depth);

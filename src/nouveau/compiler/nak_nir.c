@@ -472,7 +472,8 @@ nak_fs_out_addr(gl_frag_result slot, uint32_t blend_idx)
       UNREACHABLE("EXT_shader_stencil_export not supported");
 
    case FRAG_RESULT_COLOR:
-      UNREACHABLE("Vulkan alway uses explicit locations");
+      assert(blend_idx == 0);
+      return NAK_FS_OUT_COLOR0;
 
    case FRAG_RESULT_SAMPLE_MASK:
       assert(blend_idx == 0);
@@ -1705,6 +1706,7 @@ nak_postprocess_nir(nir_shader *nir,
           type_size_vec4, nir_lower_io_lower_64bit_to_32_new |
           nir_lower_io_use_interpolated_input_intrinsics);
       OPT(nir, nir_opt_constant_folding);
+      OPT(nir, nir_opt_fragdata_to_fragcolor);
       OPT(nir, nak_nir_lower_fs_inputs, nak, fs_key);
       OPT(nir, nak_nir_lower_fs_outputs);
       break;

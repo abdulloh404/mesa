@@ -189,6 +189,9 @@ fn init_info_from_nir(
                 writes_color: 0,
                 writes_sample_mask: false,
                 writes_depth: false,
+                broadcast_color0: nir.info.outputs_written
+                    & (1 << FRAG_RESULT_COLOR)
+                    != 0,
             }),
             MESA_SHADER_VERTEX
             | MESA_SHADER_GEOMETRY

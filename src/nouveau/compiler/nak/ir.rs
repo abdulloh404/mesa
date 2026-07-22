@@ -9516,6 +9516,7 @@ pub struct FragmentIoInfo {
     pub writes_color: u32,
     pub writes_sample_mask: bool,
     pub writes_depth: bool,
+    pub broadcast_color0: bool,
 }
 
 impl FragmentIoInfo {
