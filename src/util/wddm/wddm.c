@@ -10,7 +10,6 @@
 #undef WIN32_NO_STATUS
 #include <ntstatus.h>
 
-#include <winddk_compat.h>
 #include <d3dkmthk.h>
 #include <d3dukmdt.h>
 
