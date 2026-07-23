@@ -129,11 +129,17 @@ panfrost_blitter_draw_rectangle(struct blitter_context *blitter,
 struct blitter_context *
 panfrost_blitter_create(struct pipe_context *pipe)
 {
+   unsigned arch = pan_screen(pipe->screen)->dev.arch;
    struct blitter_context *blitter;
 
-   blitter = util_blitter_create(pipe, 0);
+   unsigned flags = 0;
+   /* Work around varying-precision issue on early Valhall GPUs */
+   if (arch >= 9 && arch < 11)
+      flags |= UTIL_BLITTER_FORCE_POLYGON_OFFSET;
 
-   if (pan_screen(pipe->screen)->dev.arch >= 9)
+   blitter = util_blitter_create(pipe, flags);
+
+   if (arch >= 9)
       blitter->draw_rectangle = panfrost_blitter_draw_rectangle;
 
    return blitter;
