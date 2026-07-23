@@ -219,7 +219,7 @@ optimizations = [
 
 # An instruction with src = bcsel selecting between 2 constants makes that src
 # non-constant, but we can make it constant by folding the operation into bcsel.
-for op in ['idiv', 'udiv', 'umod', 'umod', 'irem']:
+for op in ['idiv', 'udiv', 'umod', 'irem']:
     optimizations += [((op, a, ('bcsel', b, '#c', '#d')), ('bcsel', b, (op, a, c), (op, a, d)))]
 
 optimizations += [
@@ -406,6 +406,17 @@ optimizations += [
     has_fmulz), {'mb': b}),
    *add_fabs_fneg((('bcsel', ('feq', b, 0.0), 1.0, ('fexp2', ('fmulz', a, 'mb'))),
     ('fexp2', ('fmulz', a, 'mb'))), {'mb': b}),
+
+   # Signed pow() used in Control. It's not enough to match just the
+   # copysign piece because we would require extra instructions to handle
+   # the various floating point special cases. Specializing to the pow
+   # sequence lets us collapse all the sign fixup code.
+   (('fmul', ('fexp2', ('fmul', ('flog2', ('fabs', a)), b)),
+      ('i2f', ('iadd', ('b2i', ('flt', 0.0, a)),
+                      ('ineg', ('b2i', ('flt', a, 0.0)))))),
+    ('bcsel', ('flt', a, 0.0),
+       ('fneg', ('fexp2', ('fmul', ('flog2', ('fabs', a)), b))),
+                ('fexp2', ('fmul', ('flog2', ('fabs', a)), b))), 'true', TestStatus.XFAIL), # XFAIL is that a=0.0, b=-1.0 ends up producing inf instead of NaN (thanks to eliding an fmul(inf, 0.0))
 ]
 
 # float multadd related rules
@@ -1232,18 +1243,6 @@ for s in [16, 32, 64]:
        (('bcsel@{}'.format(s), ('feq', a, 0.0), 1.0, ('i2f{}'.format(s), ('iadd', ('b2i{}'.format(s), ('flt', 0.0, 'a@{}'.format(s))), ('ineg', ('b2i{}'.format(s), ('flt', 'a@{}'.format(s), 0.0)))))),
         ('i2f{}'.format(s), ('iadd', ('b2i32', ('fge', a, 0.0)), ('ineg', ('b2i32', ('flt', a, 0.0)))))),
 
-       # Signed pow() used in Control. It's not enough to match just the
-       # copysign piece because we would require extra instructions to handle
-       # the various floating point special cases. Specializing to the pow
-       # sequence lets us collapse all the sign fixup code.
-       (('fmul', ('fexp2', ('fmul', ('flog2', ('fabs', a)), b)),
-         ('i2f', ('iadd',           ('b2i', ('flt', 0.0, a)),
-                          ('ineg', ('b2i', ('flt', a, 0.0)))))),
-
-        ('bcsel', ('flt', a, 0.0),
-         ('fneg', ('fexp2', ('fmul', ('flog2', ('fabs', a)), b))),
-                  ('fexp2', ('fmul', ('flog2', ('fabs', a)), b))), 'true', TestStatus.XFAIL), # XFAIL is that a=0.0, b=-1.0 ends up producing inf instead of NaN (thanks to eliding an fmul(inf, 0.0))
-
        # The C spec says, "If the value of the integral part cannot be represented
        # by the integer type, the behavior is undefined."  "Undefined" can mean
        # "the conversion doesn't happen at all."
@@ -1591,8 +1590,6 @@ for s in [8, 16, 32, 64]:
 optimizations.extend([
    (('iand', ('ineg', ('b2i', 'a@1')), b),
     ('bcsel', a, b, 0)),
-   (('ior', ('ineg', ('b2i','a@1')), ('ineg', ('b2i', 'b@1'))),
-    ('ineg', ('b2i', ('ior', a, b)))),
    (('ige', ('ineg', ('b2i', 'a@1')), 0), ('inot', a)),
    (('ilt', ('ineg', ('b2i', 'a@1')), 0), a),
    (('bcsel', a, ('b2i', 'b@1'), ('b2i', 'c@1')), ('b2i', ('bcsel', a, b, c))),
@@ -1674,8 +1671,6 @@ optimizations.extend([
    (('feq', ('fneg', a), a), ('feq', a, 0.0)),
    # Emulating booleans
    (('imul', ('b2i', 'a@1'), ('b2i', 'b@1')), ('b2i', ('iand', a, b))),
-   (('iand', ('b2i', 'a@1'), ('b2i', 'b@1')), ('b2i', ('iand', a, b))),
-   (('ior', ('b2i', 'a@1'), ('b2i', 'b@1')), ('b2i', ('ior', a, b))),
    (('fmul', ('b2f', 'a@1'), ('b2f', 'b@1')), ('b2f', ('iand', a, b))),
    (('ffma', ('b2f', 'a@1'), ('b2f', 'b@1'), c), ('fadd', ('b2f', ('iand', a, b)), c)),
    (('fadd', 1.0, ('fneg', ('b2f', a))), ('b2f', ('inot', a))),
@@ -1982,7 +1977,6 @@ optimizations.extend([
    (('u2fmp', ('u2u32', 'a@16')), ('u2f16', a), 'true', TestStatus.UNSUPPORTED),
 
    (('f2fmp', ('b2f32', 'a@1')), ('b2f16', a), 'true', TestStatus.UNSUPPORTED),
-   (('i2imp', ('b2i32', 'a@1')), ('b2i16', a), 'true', TestStatus.UNSUPPORTED),
    (('i2imp', ('b2i32', 'a@1')), ('b2i16', a), 'true', TestStatus.UNSUPPORTED),
 
    (('f2imp', ('b2f32', 'a@1')), ('b2i16', a), 'true', TestStatus.UNSUPPORTED),
@@ -2326,8 +2320,6 @@ optimizations.extend([
     ('imul', ('u2u32', a), ('u2u32', b))),
    (('unpack_64_2x32_split_x', ('imul(is_used_once)', 'a@64', b)),
     ('imul', ('u2u32', a), ('u2u32', b))),
-
-   (('u2f32', ('u2u64', 'a@32')), ('u2f32', a)),
 
    # UINT32_MAX < a just checks the high half of a 64-bit value. This occurs
    # when lowering convert_uint_sat(ulong). Although the replacement is more
@@ -3057,7 +3049,6 @@ for t in ['i', 'u']:
         x2xN = '{0}2{0}{1}'.format(t, N)
         optimizations += [
             ((x2xN, ('pack_64_2x32_split', a, b)), (x2xN, a)),
-            ((x2xN, ('pack_64_2x32_split', a, b)), (x2xN, a)),
         ]
 
 # Optimize comparisons with up-casts
@@ -3153,10 +3144,13 @@ for f2f16 in ['f2f16', 'f2f16_rtz', 'f2f16_rtne']:
       ((f2f16, ('vec2(is_used_once)', ('fmin(is_used_once)', a, '#b'), ('fmin(is_used_once)', c, '#d'))),
       ('fmin', (f2f16, ('vec2', a, c)), (f2f16, ('vec2', b, d))), 'options->support_16bit_alu'),
 
-      ((f2f16, ('f2f32', 'a@16')), ('fcanonicalize', a)),
       ((f2f16, ('bcsel', a, '#b', c)), ('bcsel', a, (f2f16, b), (f2f16, c)), 'options->support_16bit_alu'),
       ((f2f16, ('bcsel', a, b, '#c')), ('bcsel', a, (f2f16, b), (f2f16, c)), 'options->support_16bit_alu'),
    ]
+optimizations += [
+   (('f2f16_rtz', ('f2f32', 'a@16')), ('fcanonicalize', a)),
+   (('f2f16_rtne', ('f2f32', 'a@16')), ('fcanonicalize', a)),
+]
 
 optimizations += [
    (('pack_half_2x16_rtz_split', ('fmax(is_used_once)', a, '#b'), ('fmax(is_used_once)', c, '#d')),
@@ -3481,7 +3475,7 @@ for op in ['fpow']:
         (('bcsel', a, (op, b, c), (op + '(is_used_once)', d, c)), (op, ('bcsel', a, b, d), c)),
     ]
 
-for op in ['frcp', 'frsq', 'fsqrt', 'fexp2', 'flog2', 'fsign', 'fsin', 'fcos', 'fsin_normalized_2_pi', 'fcos_normalized_2_pi', 'fsin_mdg', 'fcos_mdg', 'fsin_agx', 'fneg', 'fabs', 'fsign', 'fcanonicalize']:
+for op in ['frcp', 'frsq', 'fsqrt', 'fexp2', 'flog2', 'fsign', 'fsin', 'fcos', 'fsin_normalized_2_pi', 'fcos_normalized_2_pi', 'fsin_mdg', 'fcos_mdg', 'fsin_agx', 'fneg', 'fabs', 'fcanonicalize']:
     optimizations += [
         (('bcsel', c, (op + '(is_used_once)', a), (op + '(is_used_once)', b)), (op, ('bcsel', c, a, b))),
     ]
@@ -4201,7 +4195,6 @@ late_optimizations += [
   (('f2fmp', a), ('f2f16', a), "!options->preserve_mediump", TestStatus.UNSUPPORTED),
   (('f2imp', a), ('f2i16', a), "!options->preserve_mediump", TestStatus.UNSUPPORTED),
   (('f2ump', a), ('f2u16', a), "!options->preserve_mediump", TestStatus.UNSUPPORTED),
-  (('i2imp', a), ('i2i16', a), "!options->preserve_mediump", TestStatus.UNSUPPORTED),
   (('i2fmp', a), ('i2f16', a), "!options->preserve_mediump", TestStatus.UNSUPPORTED),
   (('i2imp', a), ('u2u16', a), "!options->preserve_mediump", TestStatus.UNSUPPORTED),
   (('u2fmp', a), ('u2f16', a), "!options->preserve_mediump", TestStatus.UNSUPPORTED),
