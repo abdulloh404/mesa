@@ -78,7 +78,8 @@ panfrost_blitter_draw_rectangle(struct blitter_context *blitter,
    if (pctx->has_blit_loop)
       panfrost_get_fresh_render_batch(pctx, "Blit feedback loop flush");
 
-   if (scr->dev.arch <= 8 || depth != 0.0f || num_instances > 1)
+   assert(scr->dev.arch >= 9);
+   if (depth != 0.0f || num_instances > 1)
       goto fallback;
 
    /* Map viewport to the dest rect of the framebuffer. The tiler will then be
@@ -131,7 +132,9 @@ panfrost_blitter_create(struct pipe_context *pipe)
    struct blitter_context *blitter;
 
    blitter = util_blitter_create(pipe, 0);
-   blitter->draw_rectangle = panfrost_blitter_draw_rectangle;
+
+   if (pan_screen(pipe->screen)->dev.arch >= 9)
+      blitter->draw_rectangle = panfrost_blitter_draw_rectangle;
 
    return blitter;
 }
