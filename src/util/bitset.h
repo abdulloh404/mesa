@@ -507,6 +507,20 @@ __bitset_next_range(unsigned *start, unsigned *end, const BITSET_WORD *set,
         __start < __size; \
         __bitset_next_range(&__start, &__end, __set, __size))
 
+/**
+ * Iterates over each contiguous range of set bits in a set from a start point
+ *
+ * @param __start the first 1 bit of the current range, also the start point
+ * @param __end   the bit after the last 1 bit of the current range
+ * @param __set   the bitset to iterate (will not be modified)
+ * @param __size  number of bits in the set to consider
+ */
+#define BITSET_FOREACH_RANGE_FROM(__start, __end, __set, __size) \
+   __end = __end >= __start ? __end : __start; \
+   for (__bitset_next_range(&__start, &__end, __set, __size); \
+        __start < __size; \
+        __bitset_next_range(&__start, &__end, __set, __size))
+
 static inline BITSET_WORD *
 BITSET_CALLOC(unsigned size)
 {
