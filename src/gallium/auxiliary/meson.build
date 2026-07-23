@@ -108,8 +108,9 @@ files_libgallium = files(
   'util/u_viewport.h',
 )
 
-if with_gfx_compute
+if with_gfx_compute or with_gallium_va
   files_libgallium += files(
+    'tgsi/tgsi_ureg.c',
     'cso_cache/cso_cache.c',
     'cso_cache/cso_cache.h',
     'cso_cache/cso_context.c',
