@@ -95,6 +95,7 @@ wsi_device_init(struct wsi_device *wsi,
 #define WSI_GET_CB(func) \
    PFN_vk##func func = (PFN_vk##func)proc_addr(pdevice, "vk" #func)
    WSI_GET_CB(GetPhysicalDeviceExternalSemaphoreProperties);
+   WSI_GET_CB(GetPhysicalDeviceImageFormatProperties2);
    WSI_GET_CB(GetPhysicalDeviceProperties2);
    WSI_GET_CB(GetPhysicalDeviceMemoryProperties);
    WSI_GET_CB(GetPhysicalDeviceQueueFamilyProperties);
@@ -181,6 +182,45 @@ wsi_device_init(struct wsi_device *wsi,
    wsi->has_host_query_reset =
       supported_extensions->EXT_host_query_reset;
 
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   if (supported_extensions->KHR_external_memory_win32) {
+      const VkPhysicalDeviceExternalImageFormatInfo external_info = {
+         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO,
+         .handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT,
+      };
+      const VkPhysicalDeviceImageFormatInfo2 format_info = {
+         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2,
+         .pNext = &external_info,
+         .format = VK_FORMAT_B8G8R8A8_UNORM,
+         .type = VK_IMAGE_TYPE_2D,
+         .tiling = VK_IMAGE_TILING_OPTIMAL,
+         .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                  VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                  VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+      };
+      VkExternalImageFormatProperties external_props = {
+         .sType = VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES,
+      };
+      VkImageFormatProperties2 format_props = {
+         .sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2,
+         .pNext = &external_props,
+      };
+      GetPhysicalDeviceImageFormatProperties2(pdevice, &format_info, &format_props);
+
+      if (external_props.externalMemoryProperties.externalMemoryFeatures &
+           VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT) {
+         wsi->has_d3d12_memory_import = true;
+      }
+   }
+   if (supported_extensions->KHR_external_semaphore_win32) {
+      if (wsi->has_timeline_semaphore &&
+          (wsi->timeline_semaphore_export_handle_types &
+           VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT)) {
+         wsi->has_d3d12_timeline_semaphore_export = true;
+      }
+   }
+#endif
+
    /* We cannot expose KHR_present_wait without timeline semaphores. */
    assert(!wsi->has_present_wait || wsi->has_timeline_semaphore);
 
@@ -230,6 +270,10 @@ wsi_device_init(struct wsi_device *wsi,
    WSI_GET_CB(GetCalibratedTimestampsKHR);
    WSI_GET_CB(GetQueryPoolResults);
    WSI_GET_CB(GetSemaphoreFdKHR);
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   WSI_GET_CB(GetMemoryWin32HandlePropertiesKHR);
+   WSI_GET_CB(GetSemaphoreWin32HandleKHR);
+#endif
    WSI_GET_CB(ResetFences);
    WSI_GET_CB(QueueSubmit2);
    WSI_GET_CB(SetDebugUtilsObjectNameEXT);
@@ -582,12 +626,21 @@ wsi_swapchain_init(const struct wsi_device *wsi,
    if (result != VK_SUCCESS)
       goto fail;
 
-   if (chain->blit.queue != NULL) {
+   if (chain->blit.queue != NULL || chain->image_info.blit != NULL) {
       chain->blit.semaphores = vk_zalloc(pAllocator,
                                          sizeof (*chain->blit.semaphores) * num_images,
                                          sizeof (*chain->blit.semaphores),
                                          VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
       if (!chain->blit.semaphores) {
+         result = VK_ERROR_OUT_OF_HOST_MEMORY;
+         goto fail;
+      }
+
+      chain->blit.timeline_values = vk_zalloc(pAllocator,
+                                         sizeof (*chain->blit.timeline_values) * num_images,
+                                         sizeof (*chain->blit.timeline_values),
+                                         VK_SYSTEM_ALLOCATION_SCOPE_OBJECT);
+      if (!chain->blit.timeline_values) {
          result = VK_ERROR_OUT_OF_HOST_MEMORY;
          goto fail;
       }
@@ -694,6 +747,7 @@ wsi_swapchain_finish(struct wsi_swapchain *chain)
          chain->wsi->DestroySemaphore(chain->device, chain->blit.semaphores[i], &chain->alloc);
 
       vk_free(&chain->alloc, chain->blit.semaphores);
+      vk_free(&chain->alloc, chain->blit.timeline_values);
    }
    chain->wsi->DestroySemaphore(chain->device, chain->dma_buf_semaphore,
                                 &chain->alloc);
@@ -2733,7 +2787,7 @@ wsi_common_queue_present(const struct wsi_device *wsi,
             swapchain->get_wsi_image(swapchain, image_index);
 
          bool separate_queue_blit = swapchain->blit.type != WSI_SWAPCHAIN_NO_BLIT &&
-                                    swapchain->blit.queue != NULL;
+                                    (swapchain->blit.queue != NULL || swapchain->image_info.blit != NULL);
 
          /* For TIMING_QUEUE_FULL_EXT, ensure sync objects are signaled,
           * but don't do any real work. */
@@ -2773,6 +2827,7 @@ wsi_common_queue_present(const struct wsi_device *wsi,
                .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
                .stageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                .semaphore = swapchain->blit.semaphores[image_index],
+               .value = ++swapchain->blit.timeline_values[image_index],
             };
             continue;
          }
@@ -2828,32 +2883,44 @@ wsi_common_queue_present(const struct wsi_device *wsi,
          continue;
 
       bool separate_queue_blit = swapchain->blit.type != WSI_SWAPCHAIN_NO_BLIT &&
-                                 swapchain->blit.queue != NULL;
+                                 (swapchain->blit.queue != NULL || swapchain->image_info.blit != NULL);
 
       if (!separate_queue_blit)
          continue;
+
+      if (swapchain->image_info.blit) {
+         results[i] = swapchain->image_info.blit(swapchain, image_index);
+         if (results[i] != VK_SUCCESS)
+            continue;
+      }
 
       const VkSemaphoreSubmitInfo blit_semaphore_info = {
          .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
          .stageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,
          .semaphore = swapchain->blit.semaphores[image_index],
+         .value = swapchain->blit.timeline_values[image_index],
       };
 
       VkCommandBufferSubmitInfo command_buffer_infos[2];
       uint32_t command_buffer_count = 0;
 
-      command_buffer_infos[command_buffer_count++] = (VkCommandBufferSubmitInfo) {
-         .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-         .commandBuffer = image->blit.cmd_buffers[0],
-      };
-
-      if (needs_timing_command_buffer) {
+      if (swapchain->image_info.blit == NULL) {
          command_buffer_infos[command_buffer_count++] = (VkCommandBufferSubmitInfo) {
             .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
-            .commandBuffer = image->timestamp_cmd_buffers[0],
+            .commandBuffer = image->blit.cmd_buffers[0],
          };
       }
 
+      if (needs_timing_command_buffer) {
+         const uint32_t cmd_buffer_index =
+            swapchain->blit.queue ? 0 : queue->queue_family_index;
+         command_buffer_infos[command_buffer_count++] = (VkCommandBufferSubmitInfo) {
+            .sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO,
+            .commandBuffer = image->timestamp_cmd_buffers[cmd_buffer_index],
+         };
+      }
+
+      struct vk_queue *blit_queue = swapchain->blit.queue ? swapchain->blit.queue : queue;
       const VkSubmitInfo2 submit_info = {
          .sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
          .waitSemaphoreInfoCount = 1,
@@ -2863,7 +2930,7 @@ wsi_common_queue_present(const struct wsi_device *wsi,
          .signalSemaphoreInfoCount = image_signal_infos[i].semaphore_count,
          .pSignalSemaphoreInfos = image_signal_infos[i].semaphore_infos,
       };
-      results[i] = wsi_queue_submit2_unordered(wsi, swapchain->blit.queue,
+      results[i] = wsi_queue_submit2_unordered(wsi, blit_queue,
                                                &submit_info,
                                                image_signal_infos[i].fence_count,
                                                image_signal_infos[i].fences);

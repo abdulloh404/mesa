@@ -47,6 +47,7 @@ extern const struct vk_device_entrypoint_table wsi_device_entrypoints;
 #include <util/list.h>
 
 struct wsi_interface;
+struct wsi_swapchain;
 struct vk_instance;
 struct vk_queue;
 
@@ -75,6 +76,10 @@ struct wsi_device {
    bool has_import_memory_host;
    bool has_timeline_semaphore;
    bool has_host_query_reset;
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   bool has_d3d12_memory_import;
+   bool has_d3d12_timeline_semaphore_export;
+#endif
 
    /** Whether the device uses 32bpp formats for 24bpp
     *
@@ -143,6 +148,7 @@ struct wsi_device {
    } x11;
 
    struct {
+      void *(*get_d3d12_device)(VkDevice device);
       void *(*get_d3d12_command_queue)(VkDevice device);
       /* Needs to be per VkDevice, not VkPhysicalDevice, depends on queue config */
       bool (*requires_blits)(VkDevice device);
@@ -253,6 +259,10 @@ struct wsi_device {
    WSI_CB(GetPhysicalDeviceQueueFamilyProperties);
    WSI_CB(GetQueryPoolResults);
    WSI_CB(GetSemaphoreFdKHR);
+#ifdef VK_USE_PLATFORM_WIN32_KHR
+   WSI_CB(GetMemoryWin32HandlePropertiesKHR);
+   WSI_CB(GetSemaphoreWin32HandleKHR);
+#endif
    WSI_CB(ResetFences);
    WSI_CB(QueueSubmit2);
    WSI_CB(SetDebugUtilsObjectNameEXT);
