@@ -30,6 +30,15 @@
 /* Maximum kmod BO label length, including NUL-terminator */
 #define PANTHOR_BO_LABEL_MAXLEN 4096
 
+#define pan_dev_to_panthor_dev(dev) \
+   container_of(dev, struct panthor_kmod_dev, base)
+
+#define pan_vm_to_panthor_vm(vm) \
+   container_of(vm, struct panthor_kmod_vm, base)
+
+#define pan_bo_to_panthor_bo(bo) \
+   container_of(bo, struct panthor_kmod_bo, base)
+
 const struct pan_kmod_ops panthor_kmod_ops;
 
 /* Objects used to track VAs returned through async unmaps. */
@@ -355,8 +364,7 @@ err_free_dev:
 static void
 panthor_kmod_dev_destroy(struct pan_kmod_dev *dev)
 {
-   struct panthor_kmod_dev *panthor_dev =
-      container_of(dev, struct panthor_kmod_dev, base);
+   struct panthor_kmod_dev *panthor_dev = pan_dev_to_panthor_dev(dev);
 
    os_munmap(panthor_dev->flush_id, getpagesize());
    pan_kmod_dev_cleanup(dev);
@@ -366,8 +374,7 @@ panthor_kmod_dev_destroy(struct pan_kmod_dev *dev)
 static struct pan_kmod_va_range
 panthor_kmod_dev_query_user_va_range(const struct pan_kmod_dev *dev)
 {
-   struct panthor_kmod_dev *panthor_dev =
-      container_of(dev, struct panthor_kmod_dev, base);
+   struct panthor_kmod_dev *panthor_dev = pan_dev_to_panthor_dev(dev);
    uint8_t va_bits = MMU_FEATURES_VA_BITS(panthor_dev->props.gpu.mmu_features);
 
    /* If we have less than 32-bit VA space it starts to be tricky, so let's
@@ -414,8 +421,7 @@ panthor_kmod_bo_alloc(struct pan_kmod_dev *dev,
    }
 
    struct panthor_kmod_vm *panthor_vm =
-      exclusive_vm ? container_of(exclusive_vm, struct panthor_kmod_vm, base)
-                   : NULL;
+      exclusive_vm ? pan_vm_to_panthor_vm(exclusive_vm) : NULL;
    struct panthor_kmod_bo *bo = pan_kmod_dev_alloc(dev, sizeof(*bo));
    if (!bo) {
       mesa_loge("failed to allocate a panthor_kmod_bo object");
@@ -462,8 +468,7 @@ err_free_bo:
 static void
 panthor_kmod_bo_free(struct pan_kmod_bo *bo)
 {
-   struct panthor_kmod_bo *panthor_bo =
-      container_of(bo, struct panthor_kmod_bo, base);
+   struct panthor_kmod_bo *panthor_bo = pan_bo_to_panthor_bo(bo);
 
    pan_kmod_bo_cleanup(bo);
 
@@ -569,8 +574,7 @@ err_close_handle:
 static inline int
 panthor_kmod_bo_post_export(struct pan_kmod_bo *bo, int dmabuf_fd)
 {
-   struct panthor_kmod_bo *panthor_bo =
-      container_of(bo, struct panthor_kmod_bo, base);
+   struct panthor_kmod_bo *panthor_bo = pan_bo_to_panthor_bo(bo);
 
    bool shared =
       bo->flags & (PAN_KMOD_BO_FLAG_EXPORTED | PAN_KMOD_BO_FLAG_IMPORTED);
@@ -667,8 +671,7 @@ static bool
 panthor_kmod_bo_wait(struct pan_kmod_bo *bo, int64_t timeout_ns,
                      bool for_read_only_access)
 {
-   struct panthor_kmod_bo *panthor_bo =
-      container_of(bo, struct panthor_kmod_bo, base);
+   struct panthor_kmod_bo *panthor_bo = pan_bo_to_panthor_bo(bo);
    bool shared =
       bo->flags & (PAN_KMOD_BO_FLAG_EXPORTED | PAN_KMOD_BO_FLAG_IMPORTED);
 
@@ -768,12 +771,9 @@ int
 panthor_kmod_bo_attach_sync_point(struct pan_kmod_bo *bo, uint32_t sync_handle,
                                   uint64_t sync_point, bool written)
 {
-   struct panthor_kmod_bo *panthor_bo =
-      container_of(bo, struct panthor_kmod_bo, base);
+   struct panthor_kmod_bo *panthor_bo = pan_bo_to_panthor_bo(bo);
    struct panthor_kmod_vm *panthor_vm =
-      bo->exclusive_vm
-         ? container_of(bo->exclusive_vm, struct panthor_kmod_vm, base)
-         : NULL;
+      bo->exclusive_vm ? pan_vm_to_panthor_vm(bo->exclusive_vm) : NULL;
    bool shared =
       bo->flags & (PAN_KMOD_BO_FLAG_EXPORTED | PAN_KMOD_BO_FLAG_IMPORTED);
 
@@ -844,8 +844,7 @@ int
 panthor_kmod_bo_get_sync_point(struct pan_kmod_bo *bo, uint32_t *sync_handle,
                                uint64_t *sync_point, bool for_read_only_access)
 {
-   struct panthor_kmod_bo *panthor_bo =
-      container_of(bo, struct panthor_kmod_bo, base);
+   struct panthor_kmod_bo *panthor_bo = pan_bo_to_panthor_bo(bo);
    bool shared =
       bo->flags & (PAN_KMOD_BO_FLAG_EXPORTED | PAN_KMOD_BO_FLAG_IMPORTED);
 
@@ -1005,8 +1004,7 @@ panthor_kmod_vm_collect_freed_vas(struct panthor_kmod_vm *vm)
 static void
 panthor_kmod_vm_destroy(struct pan_kmod_vm *vm)
 {
-   struct panthor_kmod_vm *panthor_vm =
-      container_of(vm, struct panthor_kmod_vm, base);
+   struct panthor_kmod_vm *panthor_vm = pan_vm_to_panthor_vm(vm);
    struct drm_panthor_vm_destroy req = {.id = vm->handle};
    int ret = pan_kmod_ioctl(vm->dev->fd, DRM_IOCTL_PANTHOR_VM_DESTROY, &req);
    if (ret)
@@ -1080,8 +1078,7 @@ static int
 panthor_kmod_vm_bind(struct pan_kmod_vm *vm, enum pan_kmod_vm_op_mode mode,
                      struct pan_kmod_vm_op *ops, uint32_t op_count)
 {
-   struct panthor_kmod_vm *panthor_vm =
-      container_of(vm, struct panthor_kmod_vm, base);
+   struct panthor_kmod_vm *panthor_vm = pan_vm_to_panthor_vm(vm);
    struct drm_panthor_vm_bind_op bind_ops_storage[16];
    struct drm_panthor_vm_bind_op *bind_ops = NULL;
    struct drm_panthor_sync_op sync_ops_storage[16];
@@ -1378,8 +1375,7 @@ panthor_kmod_vm_query_state(struct pan_kmod_vm *vm)
 uint32_t
 panthor_kmod_vm_sync_handle(struct pan_kmod_vm *vm)
 {
-   struct panthor_kmod_vm *panthor_vm =
-      container_of(vm, struct panthor_kmod_vm, base);
+   struct panthor_kmod_vm *panthor_vm = pan_vm_to_panthor_vm(vm);
 
    assert(vm->flags & PAN_KMOD_VM_FLAG_TRACK_ACTIVITY);
    return panthor_vm->sync.handle;
@@ -1388,8 +1384,7 @@ panthor_kmod_vm_sync_handle(struct pan_kmod_vm *vm)
 uint64_t
 panthor_kmod_vm_sync_lock(struct pan_kmod_vm *vm)
 {
-   struct panthor_kmod_vm *panthor_vm =
-      container_of(vm, struct panthor_kmod_vm, base);
+   struct panthor_kmod_vm *panthor_vm = pan_vm_to_panthor_vm(vm);
 
    assert(vm->flags & PAN_KMOD_VM_FLAG_TRACK_ACTIVITY);
 
@@ -1400,8 +1395,7 @@ panthor_kmod_vm_sync_lock(struct pan_kmod_vm *vm)
 void
 panthor_kmod_vm_sync_unlock(struct pan_kmod_vm *vm, uint64_t new_sync_point)
 {
-   struct panthor_kmod_vm *panthor_vm =
-      container_of(vm, struct panthor_kmod_vm, base);
+   struct panthor_kmod_vm *panthor_vm = pan_vm_to_panthor_vm(vm);
 
    assert(vm->flags & PAN_KMOD_VM_FLAG_TRACK_ACTIVITY);
    assert(new_sync_point >= panthor_vm->sync.point);
@@ -1419,8 +1413,7 @@ panthor_kmod_vm_sync_unlock(struct pan_kmod_vm *vm, uint64_t new_sync_point)
 uint32_t
 panthor_kmod_get_flush_id(const struct pan_kmod_dev *dev)
 {
-   struct panthor_kmod_dev *panthor_dev =
-      container_of(dev, struct panthor_kmod_dev, base);
+   struct panthor_kmod_dev *panthor_dev = pan_dev_to_panthor_dev(dev);
 
    return *(panthor_dev->flush_id);
 }
@@ -1428,8 +1421,7 @@ panthor_kmod_get_flush_id(const struct pan_kmod_dev *dev)
 const struct drm_panthor_csif_info *
 panthor_kmod_get_csif_props(const struct pan_kmod_dev *dev)
 {
-   struct panthor_kmod_dev *panthor_dev =
-      container_of(dev, struct panthor_kmod_dev, base);
+   struct panthor_kmod_dev *panthor_dev = pan_dev_to_panthor_dev(dev);
 
    return &panthor_dev->props.csif;
 }
