@@ -74,20 +74,29 @@ struct ib {
    uint32_t ibsize;
 };
 
-struct prefetch_state {
+struct ib_prefetch_state {
    struct ib history[MAX_PREFETCH_IBS];
    unsigned num, next;
+
+   /* IB index + rem we currently believe the crash is in. We may update this
+    * as we back up, sometimes recursively!
+    */
+   unsigned crash_ib, crash_rem;
+};
+
+struct prefetch_state {
+   struct ib_prefetch_state states[3];
 };
 
 static void
-push_ib(struct prefetch_state *s, struct ib *ib)
+push_ib(struct ib_prefetch_state *s, struct ib *ib)
 {
    s->history[s->next++ % ARRAY_SIZE(s->history)] = *ib;
    s->num = MIN2(s->num + 1, ARRAY_SIZE(s->history));
 }
 
 static struct ib *
-get_ib(struct prefetch_state *s, int n)
+get_ib(struct ib_prefetch_state *s, int n)
 {
    if ((n >= s->num) || (n < 0))
       return NULL;
@@ -96,42 +105,83 @@ get_ib(struct prefetch_state *s, int n)
 }
 
 static void
-reset_state(struct prefetch_state *s)
+reset_state(struct ib_prefetch_state *s)
 {
    s->num = s->next = 0;
 }
 
-/**
- * Once we find the ROQ prefetch position, work backwards to find the SQE
- * position.
- */
-static struct ib *
-reverse_prefetch(struct prefetch_state *s, int lvl)
+static bool
+backup_state(struct prefetch_state *state, int lvl, unsigned dwords)
 {
-   unsigned rem = options.ibs[lvl].rem;
+   struct ib_prefetch_state *s = &state->states[lvl];
+   struct ib *ib = get_ib(s, s->crash_ib);
 
-   for (int n = s->num - 1; n >= 0; n--) {
-      struct ib *ib = get_ib(s, n);
-      if (ib->ibsize > rem) {
-         options.ibs[lvl].crash_found = 1;
-         options.ibs[lvl].base = ib->ibaddr;
-         options.ibs[lvl].rem = rem;
+   s->crash_rem += dwords;
 
-         return ib;
-      }
-      rem -= ib->ibsize;
+   while (s->crash_rem > ib->ibsize) {
+      if (s->crash_ib == 0)
+         return false;
+      s->crash_rem -= ib->ibsize;
+      s->crash_ib--;
+      ib = get_ib(s, s->crash_ib);
+
+      /* We backed into the previous IB so have to recursively back up the
+       * parent state.
+       */
+      assert(lvl > 0);
+      if (!backup_state(state, lvl - 1, 4 /* dwords per CP_INDIRECT_BUFFER */))
+         return false;
    }
 
-   return NULL;
+   return true;
+}
+
+
+/**
+ * Once we have processed IB(lvl-1) up to where the SQE was, work backwards to
+ * find the SQE position in IB(lvl).
+ */
+static bool
+reverse_prefetch(struct prefetch_state *s, int lvl)
+{
+   int n;
+
+   /* If the crash happens in IB2, but IB1 has a sequence of CP_INDIRECT_BUFFER's
+    * then IB1 could actually be further ahead than IB2, ie:
+    *
+    *    IB1:CP_INDIRECT_BUFFER
+    *        IB2: .. crash somewhere in here ..
+    *    IB1:CP_INDIRECT_BUFFER
+    *    IB1:CP_INDIRECT_BUFFER  <-- detected IB1 position
+    *
+    * This is because SQE has pushed IBs onto the queue that ROQ has not yet
+    * read. Back up until we find an IB address matching what ROQ is
+    * processing. This assumes that we don't repeat the same IB in a
+    * sequence of IBs, which is a fair assumption with current drivers.
+    */
+   for (n = s->states[lvl].num - 1; n >= 0; n--) {
+      struct ib *ib = get_ib(&s->states[lvl], n);
+      if (ib->ibaddr == options.ibs[lvl].base)
+         break;
+      if (!backup_state(s, lvl - 1, 4 /* dwords per CP_INDIRECT_BUFFER */))
+         return false;
+   }
+
+   /* return if we couldn't find the matching IB. */
+   if (n == -1)
+      return false;
+
+   s->states[lvl].crash_ib = n;
+   s->states[lvl].crash_rem = 0;
+   return backup_state(s, lvl, options.ibs[lvl].rem);
 }
 
 /**
  * Scan cmdstream looking for CP_INDIRECT_BUFFER packets, tracking history
- * of consecutive CP_INDIRECT_BUFFER packets, until we find the one that
- * matches CP_IBn_BASE.
+ * of consecutive CP_INDIRECT_BUFFER packets.
  */
-static struct ib *
-scan_cmdstream(struct prefetch_state *s, int lvl, const uint32_t *dwords,
+static void
+scan_cmdstream(struct ib_prefetch_state *s, const uint32_t *dwords,
                uint32_t sizedwords)
 {
    int dwords_left = sizedwords;
@@ -146,12 +196,6 @@ scan_cmdstream(struct prefetch_state *s, int lvl, const uint32_t *dwords,
 
             parse_cp_indirect(&dwords[1], count - 1, &ibaddr, &ibsize);
             push_ib(s, &(struct ib){ ibaddr, ibsize });
-
-            /* If we've found the IB indicated by CP_IBn_BASE, then we can
-             * search backwards from here to find the SQE position:
-             */
-            if (ibaddr == options.ibs[lvl].base)
-               return reverse_prefetch(s, lvl);
 
             goto next_pkt;
          }
@@ -169,79 +213,62 @@ next_pkt:
       dwords += count;
       dwords_left -= count;
    }
+}
 
-   return NULL;
+/* Given prefetch state for IB(lvl), scan for a sequence of IBs up to where
+ * the SQE reached and then backtrack to figure out where the SQE reached for
+ * IB(lvl+1).
+ */
+static bool
+scan_prefetch(struct prefetch_state *s, int lvl)
+{
+   for (int n = 0; n <= s->states[lvl].crash_ib; n++) {
+      struct ib *ib = get_ib(&s->states[lvl], n);
+      const uint32_t *ibaddr = hostptr(ib->ibaddr);
+      if (!ibaddr)
+         return false;
+
+      uint32_t size = ib->ibsize -
+         (n == s->states[lvl].crash_ib ? s->states[lvl].crash_rem : 0);
+
+      scan_cmdstream(&s->states[lvl + 1], ibaddr, size);
+   }
+
+   return reverse_prefetch(s, lvl + 1);
 }
 
 void
 handle_prefetch(const uint32_t *dwords, uint32_t sizedwords)
 {
-   struct prefetch_state rb_state = {};
+   struct prefetch_state state = {};
 
    /* If the GPU crashed in RB, skip processing IB1 */
    if (!options.ibs[1].rem)
       return;
 
-   struct ib *ib1 = scan_cmdstream(&rb_state, 1, dwords, sizedwords);
+   /* leave states[0].crash_ib and states[0].crash_rem at 0 - we pretend there
+    * is a single fake "IB" in RB.
+    */
+   push_ib(&state.states[0], &(struct ib){ 0 /* unused */, sizedwords });
 
-   if (!ib1)
+   scan_cmdstream(&state.states[1], dwords, sizedwords);
+
+   if (!reverse_prefetch(&state, 1))
       return;
 
    /* If the gpu crashed in IB1, we can skip the rest: */
-   if (!options.ibs[2].rem)
-      return;
+   if (options.ibs[2].rem) {
+      if (!scan_prefetch(&state, 1))
+         return;
 
-   struct prefetch_state ib1_state = {};
-
-   /* Once we find the actual IB1 position, we need to find the IB2 position.
-    * But because IB2 prefetch can span IB1 CP_INDIRECT_BUFFER targets.  But
-    * there are a limited # of buffers that can be prefetched, and we already
-    * have a history of enough  RB->IB1 IB's, so we can simply scan forward
-    * from our oldest history entry until we find the IB2 match..
-    */
-   for (int n = 0; n < rb_state.num; n++) {
-      struct ib *ib = get_ib(&rb_state, n);
-      uint32_t *ibaddr = hostptr(ib->ibaddr);
-      if (!ibaddr)
-         break;
-      struct ib *ib2 = scan_cmdstream(&ib1_state, 2, ibaddr, ib->ibsize);
-
-      /* If the crash happens in IB2, but IB1 has a sequence of CP_INDIRECT_BUFFER's
-       * then IB1 could actually be further ahead than IB2, ie:
-       *
-       *    IB1:CP_INDIRECT_BUFFER
-       *        IB2: .. crash somewhere in here ..
-       *    IB1:CP_INDIRECT_BUFFER
-       *    IB1:CP_INDIRECT_BUFFER  <-- detected IB1 position
-       *
-       * Our logic for detecting the correct IB1 position is not incorrect.
-       * It is just that SQE has already consumed some additional IB's.  So
-       * reset the IB1 crash position back to the oldest RB->IB1 IB that we
-       * remember.
-       *
-       * This isn't *quite* correct, but cffdec will only mark the crash when
-       * it finds the location in IB2 if we've determined that the crash is
-       * in IB2, but will only consider the address in IB2 if it has seen the
-       * IB1 base.
-       *
-       * The main case we are trying to account for here is GMEM mode crash in
-       * IB2 which *isn't* the first bin/tile.  Ie. the crash happens later
-       * than the first time we encounter the IB2 crash address.
-       *
-       * This approach works in practice because there will be some other pkts
-       * in IB1 to setup for the next tile, breaking up prefetch.
-       */
-      if (ib2) {
-         assert(options.ibs[2].crash_found);
-         struct ib *first_rb_ib = get_ib(&rb_state, 0);
-
-         options.ibs[1].base = first_rb_ib->ibaddr;
-         options.ibs[1].rem = first_rb_ib->ibsize;
-
-         break;
-      }
-
-      if (ib == ib1)
-         break;
+      struct ib *ib2 = get_ib(&state.states[2], state.states[2].crash_ib);
+      options.ibs[2].base = ib2->ibaddr;
+      options.ibs[2].rem = state.states[2].crash_rem;
+      options.ibs[2].crash_found = true;
    }
+
+   struct ib *ib1 = get_ib(&state.states[1], state.states[1].crash_ib);
+   options.ibs[1].base = ib1->ibaddr;
+   options.ibs[1].rem = state.states[1].crash_rem;
+   options.ibs[1].crash_found = true;
 }

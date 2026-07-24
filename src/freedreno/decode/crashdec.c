@@ -561,6 +561,7 @@ dump_cmdstream(void)
       }
 
       unsigned cmdszdw = mod_add(ringbuffers[id].wptr, -rptr);
+      unsigned prefetch_cmdszdw = mod_add(rb_rptr, -rptr);
 
       printf("got cmdszdw=%d\n", cmdszdw);
       uint32_t *buf = malloc(cmdszdw * 4);
@@ -574,7 +575,7 @@ dump_cmdstream(void)
       options.ibs[0].rem = mod_add(ringbuffers[id].wptr, -rb_rptr);
       options.ibs[0].size = cmdszdw;
 
-      handle_prefetch(buf, cmdszdw);
+      handle_prefetch(buf, prefetch_cmdszdw);
 
       if (snapshot) {
          parse_ibs(buf, cmdszdw);
