@@ -1101,3 +1101,12 @@ pub fn test_mufu() {
         c.check(sm);
     }
 }
+
+#[test]
+pub fn test_bpt() {
+    for &sm in sm_list() {
+        let mut c = DisasmCheck::new();
+        c.push(OpBpt {}, "bpt.trap 0x0;");
+        c.check(sm);
+    }
+}

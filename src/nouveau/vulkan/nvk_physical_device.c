@@ -543,6 +543,9 @@ nvk_get_device_features(const struct nv_device_info *info,
       /* VK_KHR_shader_relaxed_extended_instruction */
       .shaderRelaxedExtendedInstruction = true,
 
+      /* VK_KHR_shader_abort */
+      .shaderAbort = true,
+
       /* VK_KHR_shader_clock */
       .shaderSubgroupClock = true,
       .shaderDeviceClock = true,

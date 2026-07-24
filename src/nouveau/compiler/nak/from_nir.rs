@@ -2245,6 +2245,9 @@ impl<'a> ShaderFromNir<'a> {
     ) {
         let srcs = intrin.srcs_as_slice();
         match intrin.intrinsic {
+            nir_intrinsic_abort => {
+                b.push_op(OpBpt {});
+            }
             nir_intrinsic_al2p_nv => {
                 let offset = self.get_src(&srcs[0]);
                 let addr = u16::try_from(intrin.base()).unwrap();
