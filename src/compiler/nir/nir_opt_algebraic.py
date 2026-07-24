@@ -402,6 +402,157 @@ optimizations = [
     (('usub_sat@64', a, b), ('bcsel', ('ult', a, b), 0, ('isub', a, b)), '(options->lower_int64_options & nir_lower_usub_sat64) != 0'),
 ]
 
+# Integer multiplication / division optimization patterns (sorted by opcode, moved to top)
+optimizations += [
+    # amul
+    # Address/offset calculations:
+    # Drivers supporting imul24 should use a pass like nir_lower_amul(), this
+    # rule converts everyone else to imul:
+    (('amul', a, b), ('imul', a, b), '!options->has_imul24 && !options->has_amul'),
+    # udiv_aligned_4 assumes the source is a multiple of 4 specifically to enable
+    # this identity. Usually this transform would require masking.
+    (('amul', ('udiv_aligned_4', a), 4), a),
+
+    # idiv
+    (('idiv', a, 1), a),
+    (('idiv', a, '#b(is_pos_power_of_two)'), ('imul', ('isign', a), ('ushr', ('iabs', a), ('find_lsb', b))), '!options->lower_bitops'),
+    (('idiv', a, '#b(is_neg_power_of_two)'), ('ineg', ('imul', ('isign', a), ('ushr', ('iabs', a), ('find_lsb', ('iabs', b))))), '!options->lower_bitops'),
+    (('idiv', a, ('bcsel', b, '#c', '#d')), ('bcsel', b, ('idiv', a, c), ('idiv', a, d))),
+    # Drop mul-div by the same value when there's no wrapping.
+    (('idiv', ('imul(no_signed_wrap)', a, b), b), a, 'true', TestStatus.UNSUPPORTED), # No support for testing nsw
+
+    # imad24_ir3
+    (('imad24_ir3', a, b, 0), ('imul24', a, b)),
+    (('imad24_ir3', a, 0, c), (c)),
+    (('imad24_ir3', a, 1, c), ('iadd', a, c)), # this is not correct -- a's sign extension gets dropped.
+    # if first two srcs are const, crack apart the imad so constant folding
+    # can clean up the imul:
+    # TODO ffma should probably get a similar rule:
+    (('imad24_ir3', '#a', '#b', c), ('iadd', ('imul24', a, b), c)),
+
+    # imadsh_mix16
+    # '(al * bh) << 16 + c': If either 'al' or 'bh' is zero, return 'c'.
+    (('imadsh_mix16', '#a@32(is_lower_half_zero)', 'b@32', 'c@32'), ('c')),
+    (('imadsh_mix16', 'a@32', '#b@32(is_upper_half_zero)', 'c@32'), ('c')),
+
+    # imod
+    (('imod', a, 1), 0),
+    (('imod', a, -1), 0),
+    (('imod', a, '#b(is_pos_power_of_two)'), ('iand', a, ('isub', b, 1)), '!options->lower_bitops'),
+    (('imod', a, '#b(is_neg_power_of_two)'), ('bcsel', ('ieq', ('ior', a, b), b), 0, ('ior', a, b)), '!options->lower_bitops'),
+
+    # imul
+    (('imul', a, '#b(is_pos_power_of_two)'), ('ishl', a, ('find_lsb', b)), '!options->lower_bitops'),
+    (('imul', a, '#b(is_neg_power_of_two)'), ('ineg', ('ishl', a, ('find_lsb', ('iabs', b)))), '!options->lower_bitops'),
+    (('imul@64', a, '#b(is_bitcount2)'), ('iadd', ('ishl', a, ('ufind_msb', b)), ('ishl', a, ('find_lsb', b))),
+     '!options->lower_bitops && (options->lower_int64_options & (nir_lower_imul64 | nir_lower_shift64)) == nir_lower_imul64'),
+    (('imul', a, 0), 0),
+    (('imul', a, 1), a),
+    (('imul', a, -1), ('ineg', a)),
+    # (a << #b) * #c  =>  a * (#c << #b)
+    (('imul', ('ishl', a, '#b'), '#c'), ('imul', a, ('ishl', c, b))),
+    # (a + #b) * #c => (a * #c) + (#b * #c)
+    (('imul', ('iadd(is_used_once)', a, '#b'), '#c'), ('iadd', ('imul', a, c), ('imul', b, c))),
+    # ((a + #b) + c) * #d => ((a + c) * #d) + (#b * #d)
+    (('imul', ('iadd(is_used_once)', ('iadd(is_used_once)', a, '#b'), c), '#d'),
+     ('iadd', ('imul', ('iadd', a, c), d), ('imul', b, d))),
+    (('imul', ('b2i', 'a@1'), b), ('bcsel', a, b, 0)),
+    (('imul', ('ineg', ('b2i', 'a@1')), b), ('ineg', ('bcsel', a, b, 0))),
+    (('imul', ('b2i', 'a@1'), ('b2i', 'b@1')), ('b2i', ('iand', a, b))),
+    (('imul', ('ineg', a), b), ('ineg', ('imul', a, b))),
+    (('imul', ('imul(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('imul', ('imul', a, c), b)),
+    (('imul', '#a', ('imul', b, '#c')), ('imul', ('imul', a, c), b)),
+    (('imul', ('udiv_aligned_4', a), 4), a),
+    (('imul(only_lower_8_bits_used)', ('extract_u8', a, 0), b), ('imul', a, b)),
+    (('imul(only_lower_8_bits_used)', ('extract_i8', a, 0), b), ('imul', a, b)),
+    (('imul(only_lower_16_bits_used)', ('extract_u16', a, 0), b), ('imul', a, b)),
+    (('imul(only_lower_16_bits_used)', ('extract_i16', a, 0), b), ('imul', a, b)),
+    (('imul', ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, ('imul', b, d), ('imul', c, d))),
+
+    # imul24
+    # These will turn 24b address/offset calc back into 32b shifts, but
+    # it should be safe to get back some of the bits of precision that we
+    # already decided were no necessary:
+    (('imul24', a, '#b@32(is_pos_power_of_two)'), ('ishl', a, ('find_lsb', b)), '!options->lower_bitops'),
+    (('imul24', a, '#b@32(is_neg_power_of_two)'), ('ineg', ('ishl', a, ('find_lsb', ('iabs', b)))), '!options->lower_bitops'),
+    (('imul24', a, 0), (0)),
+
+    # imul24_relaxed
+    (('imul24_relaxed', a, '#b(is_pos_power_of_two)'), ('ishl', a, ('find_lsb', b)), '!options->lower_bitops'),
+    (('imul24_relaxed', a, 0), 0),
+    (('imul24_relaxed', a, 1), a),
+    (('imul24_relaxed', a, -1), ('ineg', a)),
+    (('imul24_relaxed', a, b), ('imul24', a, b), '!options->has_mul24_relaxed && options->has_imul24'),
+    (('imul24_relaxed', a, b), ('imul', a, b), '!options->has_mul24_relaxed && !options->has_imul24'),
+
+    # imul_2x32_64
+    (('imul_2x32_64', a, b), ('pack_64_2x32_split', ('imul', a, b), ('imul_high', a, b)), 'options->lower_mul_2x32_64'),
+
+    # imul_32x16
+    (('imul_32x16', a, b), ('imul', a, ('extract_i16', b, 0)), 'options->lower_mul_32x16'),
+
+    # imul_high
+    (('imul_high@16', a, b), ('i2i16', ('ishr', ('imul24_relaxed', ('i2i32', a), ('i2i32', b)), 16)), 'options->lower_mul_high16'),
+
+    # irem
+    (('irem', a, 1), 0),
+    (('irem', a, -1), 0),
+    # 'irem(a, b)' -> 'a - ((a < 0 ? (a + b - 1) : a) & -b)'
+    (('irem', a, '#b(is_pos_power_of_two)'),
+     ('isub', a, ('iand', ('bcsel', ('ilt', a, 0), ('iadd', a, ('isub', b, 1)), a), ('ineg', b))),
+     '!options->lower_bitops'),
+    (('irem', a, '#b(is_neg_power_of_two)'), ('irem', a, ('iabs', b)), '!options->lower_bitops'),
+    (('irem', a, ('bcsel', b, '#c', '#d')), ('bcsel', b, ('irem', a, c), ('irem', a, d))),
+
+    # udiv
+    (('udiv', a, 1), a),
+    (('udiv', a, '#b(is_pos_power_of_two)'), ('ushr', a, ('find_lsb', b)), '!options->lower_bitops'),
+    (('udiv', a, ('bcsel', b, '#c', '#d')), ('bcsel', b, ('udiv', a, c), ('udiv', a, d))),
+
+    # umad24
+    (('umad24', a, b, c),
+     ('iadd', ('imul', ('iand', a, 0xffffff), ('iand', b, 0xffffff)), c),
+     '!options->has_umad24'),
+
+    # umad24_relaxed
+    (('umad24_relaxed', a, b, c), ('umad24', a, b, c),  'options->has_umad24'),
+    (('umad24_relaxed', a, b, c), ('iadd', ('umul24_relaxed', a, b), c), '!options->has_umad24'),
+
+    # umod
+    (('umod', a, 1), 0),
+    (('umod', a, '#b(is_pos_power_of_two)'), ('iand', a, ('isub', b, 1)), '!options->lower_bitops'),
+    (('umod', a, ('bcsel', b, '#c', '#d')), ('bcsel', b, ('umod', a, c), ('umod', a, d))),
+
+    # umul24
+    (('umul24', a, b),
+     ('imul', ('iand', a, 0xffffff), ('iand', b, 0xffffff)),
+     '!options->has_umul24'),
+
+    # umul24_relaxed
+    (('umul24_relaxed', a, '#b(is_pos_power_of_two)'), ('ishl', a, ('find_lsb', b)), '!options->lower_bitops'),
+    (('umul24_relaxed', a, 0), 0),
+    (('umul24_relaxed', a, 1), a),
+    (('umul24_relaxed', a, b), ('umul24', a, b), '!options->has_mul24_relaxed && options->has_umul24'),
+    (('umul24_relaxed', a, b), ('imul', a, b), '!options->has_mul24_relaxed && !options->has_umul24'),
+
+    # umul_16x16
+    # 'al * bl': If either 'al' or 'bl' is zero, return zero.
+    (('umul_16x16', '#a(is_lower_half_zero)', 'b'), (0)),
+
+    # umul_2x32_64
+    (('umul_2x32_64', a, b), ('pack_64_2x32_split', ('imul', a, b), ('umul_high', a, b)), 'options->lower_mul_2x32_64'),
+
+    # umul_32x16
+    (('umul_32x16', a, b), ('imul', a, ('extract_u16', b, 0)), 'options->lower_mul_32x16'),
+
+    # umul_high
+    (('umul_high@16', a, b), ('u2u16', ('ushr', ('umul24_relaxed', ('u2u32', a), ('u2u32', b)), 16)), 'options->lower_mul_high16'),
+
+    # umul_unorm_4x8_vc4
+    (('umul_unorm_4x8_vc4', a, 0), 0),
+    (('umul_unorm_4x8_vc4', a, ~0), a),
+]
+
 optimizations += [
    # These will be recreated by late_algebraic if supported.
    # Lowering here means we don't have to duplicate all other optimization patterns.
@@ -410,43 +561,11 @@ optimizations += [
    (('fneo', 0.0, a), ('flt', 0.0, ('fabs', a))),
    (('fequ', 0.0, a), ('inot', ('flt', 0.0, ('fabs', a)))),
 
-   (('imul', a, '#b(is_pos_power_of_two)'), ('ishl', a, ('find_lsb', b)), '!options->lower_bitops'),
-   (('imul24_relaxed', a, '#b(is_pos_power_of_two)'), ('ishl', a, ('find_lsb', b)), '!options->lower_bitops'),
-   (('umul24_relaxed', a, '#b(is_pos_power_of_two)'), ('ishl', a, ('find_lsb', b)), '!options->lower_bitops'),
-   (('imul', a, '#b(is_neg_power_of_two)'), ('ineg', ('ishl', a, ('find_lsb', ('iabs', b)))), '!options->lower_bitops'),
    (('ishl', a, '#b'), ('imul', a, ('ishl', 1, b)), 'options->lower_bitops'),
-
-   (('imul@64', a, '#b(is_bitcount2)'), ('iadd', ('ishl', a, ('ufind_msb', b)), ('ishl', a, ('find_lsb', b))),
-    '!options->lower_bitops && (options->lower_int64_options & (nir_lower_imul64 | nir_lower_shift64)) == nir_lower_imul64'),
 
    (('unpack_64_2x32_split_x', ('imul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
    (('unpack_64_2x32_split_x', ('umul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
-   (('imul_2x32_64', a, b), ('pack_64_2x32_split', ('imul', a, b), ('imul_high', a, b)), 'options->lower_mul_2x32_64'),
-   (('umul_2x32_64', a, b), ('pack_64_2x32_split', ('imul', a, b), ('umul_high', a, b)), 'options->lower_mul_2x32_64'),
-   (('udiv', a, 1), a),
-   (('idiv', a, 1), a),
-   (('umod', a, 1), 0),
-   (('imod', a, 1), 0),
-   (('imod', a, -1), 0),
-   (('irem', a, 1), 0),
-   (('irem', a, -1), 0),
-   (('udiv', a, '#b(is_pos_power_of_two)'), ('ushr', a, ('find_lsb', b)), '!options->lower_bitops'),
-   (('idiv', a, '#b(is_pos_power_of_two)'), ('imul', ('isign', a), ('ushr', ('iabs', a), ('find_lsb', b))), '!options->lower_bitops'),
-   (('idiv', a, '#b(is_neg_power_of_two)'), ('ineg', ('imul', ('isign', a), ('ushr', ('iabs', a), ('find_lsb', ('iabs', b))))), '!options->lower_bitops'),
-   (('umod', a, '#b(is_pos_power_of_two)'), ('iand', a, ('isub', b, 1)), '!options->lower_bitops'),
-   (('imod', a, '#b(is_pos_power_of_two)'), ('iand', a, ('isub', b, 1)), '!options->lower_bitops'),
-   (('imod', a, '#b(is_neg_power_of_two)'), ('bcsel', ('ieq', ('ior', a, b), b), 0, ('ior', a, b)), '!options->lower_bitops'),
-   # 'irem(a, b)' -> 'a - ((a < 0 ? (a + b - 1) : a) & -b)'
-   (('irem', a, '#b(is_pos_power_of_two)'),
-    ('isub', a, ('iand', ('bcsel', ('ilt', a, 0), ('iadd', a, ('isub', b, 1)), a), ('ineg', b))),
-    '!options->lower_bitops'),
-   (('irem', a, '#b(is_neg_power_of_two)'), ('irem', a, ('iabs', b)), '!options->lower_bitops'),
 ]
-
-# An instruction with src = bcsel selecting between 2 constants makes that src
-# non-constant, but we can make it constant by folding the operation into bcsel.
-for op in ['idiv', 'udiv', 'umod', 'irem']:
-    optimizations += [((op, a, ('bcsel', b, '#c', '#d')), ('bcsel', b, (op, a, c), (op, a, d)))]
 
 optimizations += [
    (('fmul', ('fsign', a), ('ffloor', ('fadd', ('fabs', a), 0.5))), ('ftrunc', ('fadd', a, ('fmul', ('fsign', a), 0.5))), '!options->lower_ftrunc || options->lower_ffloor'),
@@ -498,18 +617,8 @@ optimizations += [
    (('ffmaz(nsz)', a, 'b(is_finite_not_zero)', c), ('ffma', a, b, c)),
    (('ffmaz', 'a(is_finite)', 'b(is_finite)', c), ('ffma', a, b, c)),
    (('ffmaz', a, a, b), ('ffma', a, a, b)),
-   (('imul', a, 0), 0),
-   (('imul24_relaxed', a, 0), 0),
-   (('umul24_relaxed', a, 0), 0),
-   (('umul_unorm_4x8_vc4', a, 0), 0),
-   (('umul_unorm_4x8_vc4', a, ~0), a),
    (('fmul', a, 1.0), ('fcanonicalize', a)),
-   (('imul', a, 1), a),
-   (('imul24_relaxed', a, 1), a),
-   (('umul24_relaxed', a, 1), a),
    (('fmul', a, -1.0), ('fneg', a)),
-   (('imul', a, -1), ('ineg', a)),
-   (('imul24_relaxed', a, -1), ('ineg', a)),
    # If a < 0: fsign(a)*a*a => -1*a*a => -a*a => abs(a)*a
    # If a > 0: fsign(a)*a*a => 1*a*a => a*a => abs(a)*a
    # If a == 0: fsign(a)*a*a => 0*0*0 => abs(0)*0
@@ -807,8 +916,6 @@ optimizations.extend([
 
    # (a * #b) << #c  =>  a * (#b << #c)
    (('ishl', ('imul', a, '#b'), '#c'), ('imul', a, ('ishl', b, c))),
-   # (a << #b) * #c  =>  a * (#c << #b)
-   (('imul', ('ishl', a, '#b'), '#c'), ('imul', a, ('ishl', c, b))),
 ])
 
 optimizations.extend(optimize_fcanonicalize)
@@ -939,12 +1046,6 @@ optimizations.extend([
    (('ishl', ('iadd(is_used_once)', ('iadd(is_used_once)', ('iadd', a, '#b'), c), d), '#e'),
     ('iadd', ('ishl', ('iadd', ('iadd', a, c), d), e), ('ishl', b, e))),
 
-   # (a + #b) * #c => (a * #c) + (#b * #c)
-   (('imul', ('iadd(is_used_once)', a, '#b'), '#c'), ('iadd', ('imul', a, c), ('imul', b, c))),
-
-   # ((a + #b) + c) * #d => ((a + c) * #d) + (#b * #d)
-   (('imul', ('iadd(is_used_once)', ('iadd(is_used_once)', a, '#b'), c), '#d'),
-    ('iadd', ('imul', ('iadd', a, c), d), ('imul', b, d))),
    (('ishl', ('iadd(is_used_once)', ('iadd(is_used_once)', a, '#b'), c), '#d'),
     ('iadd', ('ishl', ('iadd', a, c), d), ('ishl', b, d))),
 
@@ -1813,9 +1914,6 @@ optimizations.extend([
    (('ine', ('b2i', 'a@1'), ('ineg', ('b2i', 'b@1'))), ('ior', a, b)),
    (('ieq', ('b2i', 'a@1'), ('ineg', ('b2i', 'b@1'))), ('inot', ('ior', a, b))),
 
-   (('imul', ('b2i', 'a@1'), b), ('bcsel', a, b, 0)),
-   (('imul', ('ineg', ('b2i', 'a@1')), b), ('ineg', ('bcsel', a, b, 0))),
-
    (('ishl', ('b2i', 'a@1'), '#b'), ('bcsel', a, ('ishl', 1, b), 0)),
    (('ishl', ('ineg', ('b2i', 'a@1')), '#b'), ('bcsel', a, ('ishl', -1, b), 0)),
 ])
@@ -1869,7 +1967,6 @@ optimizations.extend([
    (('fneu', ('fneg', a), a), ('fneu', a, 0.0)),
    (('feq', ('fneg', a), a), ('feq', a, 0.0)),
    # Emulating booleans
-   (('imul', ('b2i', 'a@1'), ('b2i', 'b@1')), ('b2i', ('iand', a, b))),
    (('fmul', ('b2f', 'a@1'), ('b2f', 'b@1')), ('b2f', ('iand', a, b))),
    (('ffma', ('b2f', 'a@1'), ('b2f', 'b@1'), c), ('fadd', ('b2f', ('iand', a, b)), c)),
    (('fadd', 1.0, ('fneg', ('b2f', a))), ('b2f', ('inot', a))),
@@ -2570,13 +2667,11 @@ optimizations.extend([
    (('fmulz(is_used_by_non_fsat,nsz)', ('fneg', a), b), ('fneg', ('fmulz', a, b))),
    (('ffma', ('fneg', a), ('fneg', b), c), ('ffma', a, b, c)),
    (('ffmaz', ('fneg', a), ('fneg', b), c), ('ffmaz', a, b, c)),
-   (('imul', ('ineg', a), b), ('ineg', ('imul', a, b))),
 
    # Propagate constants up multiplication chains
    (('~fmul', ('fmul(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('fmul', ('fmul', a, c), b)),
    (('~fmulz', ('fmulz(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('fmulz', ('fmulz', a, c), b)),
    (('~fmul', ('fmulz(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c(is_finite_not_zero)'), ('fmulz', ('fmul', a, c), b)),
-   (('imul', ('imul(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('imul', ('imul', a, c), b)),
    # Prefer moving out a multiplication for more MAD/FMA-friendly code
    (('~fadd', ('fadd(is_used_once)', 'a(is_not_const)', 'b(is_fmul)'), '#c'), ('fadd', ('fadd', a, c), b)),
    (('~fadd', ('fadd(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('fadd', ('fadd', a, c), b)),
@@ -2591,7 +2686,6 @@ optimizations.extend([
    (('~fmul', '#a', ('fmul', b, '#c')), ('fmul', ('fmul', a, c), b)),
    (('~fmulz', '#a', ('fmulz', b, '#c')), ('fmulz', ('fmulz', a, c), b)),
    (('~fmul', '#a(is_finite_not_zero)', ('fmulz', b, '#c')), ('fmulz', ('fmul', a, c), b)),
-   (('imul', '#a', ('imul', b, '#c')), ('imul', ('imul', a, c), b)),
    (('~fadd', '#a',          ('fadd', b, '#c')),  ('fadd', ('fadd', a,          c),           b)),
    (('~fadd', '#a', ('fneg', ('fadd', b, '#c'))), ('fadd', ('fadd', a, ('fneg', c)), ('fneg', b))),
    (('iand', '#a', ('iand', b, '#c')), ('iand', ('iand', a, c), b)),
@@ -2601,9 +2695,6 @@ optimizations.extend([
 
    # Reassociate add chains for more MAD/FMA-friendly code
    (('~fadd', ('fadd(is_used_once)', 'a(is_fmul)', 'b(is_fmul)'), 'c(is_not_fmul)'), ('fadd', ('fadd', a, c), b)),
-
-   # Drop mul-div by the same value when there's no wrapping.
-   (('idiv', ('imul(no_signed_wrap)', a, b), b), a, 'true', TestStatus.UNSUPPORTED), # No support for testing nsw
 
    # By definition...
    (('bcsel', ('ige', ('find_lsb', a), 0), ('find_lsb', a), -1), ('find_lsb', a)),
@@ -2679,9 +2770,6 @@ optimizations.extend([
    # hand-rolled iadd64
    (('vec2', ('iadd@32', a, c), ('iadd', ('iadd', b, d), ('uadd_carry', a, c))),
      ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('pack_64_2x32_split', c, d))), '!(options->lower_int64_options & nir_lower_iadd64)'),
-
-   (('imul_32x16', a, b), ('imul', a, ('extract_i16', b, 0)), 'options->lower_mul_32x16'),
-   (('umul_32x16', a, b), ('imul', a, ('extract_u16', b, 0)), 'options->lower_mul_32x16'),
 
    # These are done here instead of in the backend because the int64 lowering
    # pass will make a mess of the patterns.  The first patterns are
@@ -2932,50 +3020,6 @@ optimizations.extend([
    # 0' or 'a == 0'.
    (('fsign', a), ('fsub', ('b2f', ('flt(preserve_nan_inf)', 0.0, a)), ('b2f', ('flt(preserve_nan_inf)', a, 0.0))), 'options->lower_fsign'),
    (('fsign', 'a@64'), ('fsub', ('b2f', ('flt(preserve_nan_inf)', 0.0, a)), ('b2f', ('flt(preserve_nan_inf)', a, 0.0))), 'options->lower_doubles_options & nir_lower_dsign'),
-
-   # Address/offset calculations:
-   # Drivers supporting imul24 should use a pass like nir_lower_amul(), this
-   # rule converts everyone else to imul:
-   (('amul', a, b), ('imul', a, b), '!options->has_imul24 && !options->has_amul'),
-
-   # udiv_aligned_4 assumes the source is a multiple of 4 specifically to enable
-   # this identity. Usually this transform would require masking.
-   (('amul', ('udiv_aligned_4', a), 4), a),
-   (('imul', ('udiv_aligned_4', a), 4), a),
-
-   (('umul24', a, b),
-    ('imul', ('iand', a, 0xffffff), ('iand', b, 0xffffff)),
-    '!options->has_umul24'),
-   (('umad24', a, b, c),
-    ('iadd', ('imul', ('iand', a, 0xffffff), ('iand', b, 0xffffff)), c),
-    '!options->has_umad24'),
-
-   # Relaxed 24bit ops
-   (('imul24_relaxed', a, b), ('imul24', a, b), '!options->has_mul24_relaxed && options->has_imul24'),
-   (('imul24_relaxed', a, b), ('imul', a, b), '!options->has_mul24_relaxed && !options->has_imul24'),
-   (('umad24_relaxed', a, b, c), ('umad24', a, b, c),  'options->has_umad24'),
-   (('umad24_relaxed', a, b, c), ('iadd', ('umul24_relaxed', a, b), c), '!options->has_umad24'),
-   (('umul24_relaxed', a, b), ('umul24', a, b), '!options->has_mul24_relaxed && options->has_umul24'),
-   (('umul24_relaxed', a, b), ('imul', a, b), '!options->has_mul24_relaxed && !options->has_umul24'),
-
-   (('imad24_ir3', a, b, 0), ('imul24', a, b)),
-   (('imad24_ir3', a, 0, c), (c)),
-   (('imad24_ir3', a, 1, c), ('iadd', a, c)), # this is not correct -- a's sign extension gets dropped.
-
-   # if first two srcs are const, crack apart the imad so constant folding
-   # can clean up the imul:
-   # TODO ffma should probably get a similar rule:
-   (('imad24_ir3', '#a', '#b', c), ('iadd', ('imul24', a, b), c)),
-
-   # These will turn 24b address/offset calc back into 32b shifts, but
-   # it should be safe to get back some of the bits of precision that we
-   # already decided were no necessary:
-   (('imul24', a, '#b@32(is_pos_power_of_two)'), ('ishl', a, ('find_lsb', b)), '!options->lower_bitops'),
-   (('imul24', a, '#b@32(is_neg_power_of_two)'), ('ineg', ('ishl', a, ('find_lsb', ('iabs', b)))), '!options->lower_bitops'),
-   (('imul24', a, 0), (0)),
-
-   (('imul_high@16', a, b), ('i2i16', ('ishr', ('imul24_relaxed', ('i2i32', a), ('i2i32', b)), 16)), 'options->lower_mul_high16'),
-   (('umul_high@16', a, b), ('u2u16', ('ushr', ('umul24_relaxed', ('u2u32', a), ('u2u32', b)), 16)), 'options->lower_mul_high16'),
 
    # Optimize vec2 unsigned comparison predicates to usub_sat with clamp.
    (('b2i16', ('vec2', ('ult', 'a@16', b), ('ult', 'c@16', d))),
@@ -3301,7 +3345,7 @@ for M in [8, 16]:
             ((bcsel_M_bits, c, a, (extract_xM, b, 0)), ('bcsel', c, a, b)),
         ]
 
-        for op in ['imul', 'iand', 'ior', 'ixor']:
+        for op in ['iand', 'ior', 'ixor']:
             op_M_bits = '{0}(only_lower_{1}_bits_used)'.format(op, M)
             optimizations += [
                 ((op_M_bits, (extract_xM, a, 0), b), (op, a, b)),
@@ -3465,19 +3509,10 @@ for op in ['flt', 'fge', 'feq']:
 #    mix(1, (a-1)+1, condition)
 #
 # Other optimizations will rearrange the constants.
-for op in ['fadd', 'fmul', 'fmulz', 'imul']:
+for op in ['fadd', 'fmul', 'fmulz']:
    optimizations += [
       ((op, ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, (op, b, d), (op, c, d)))
    ]
-
-# Some optimizations for ir3-specific instructions.
-optimizations += [
-   # 'al * bl': If either 'al' or 'bl' is zero, return zero.
-   (('umul_16x16', '#a(is_lower_half_zero)', 'b'), (0)),
-   # '(al * bh) << 16 + c': If either 'al' or 'bh' is zero, return 'c'.
-   (('imadsh_mix16', '#a@32(is_lower_half_zero)', 'b@32', 'c@32'), ('c')),
-   (('imadsh_mix16', 'a@32', '#b@32(is_upper_half_zero)', 'c@32'), ('c')),
-]
 
 # These kinds of sequences can occur after nir_opt_peephole_select.
 #
