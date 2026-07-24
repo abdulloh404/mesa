@@ -402,6 +402,26 @@ optimizations = [
     (('usub_sat@64', a, b), ('bcsel', ('ult', a, b), 0, ('isub', a, b)), '(options->lower_int64_options & nir_lower_usub_sat64) != 0'),
 ]
 
+# Unary integer sign / absolute / negation optimization patterns
+optimizations += [
+    # iabs
+    (('iabs', ('iabs', a)), ('iabs', a)),
+    (('iabs', ('ineg', a)), ('iabs', a)),
+    (('iabs', ('ishr', ('iabs', a), b)), ('ushr', ('iabs', a), b)),
+    (('iabs', ('ushr', ('iabs', a), b)), ('ushr', ('iabs', a), b)),
+    (('iabs', ('bcsel', c, '#a', '#b')), ('bcsel', c, ('iabs', a), ('iabs', b))),
+
+    # ineg
+    (('ineg', ('ineg', a)), a),
+    # There are no 64bit booleans in NIR
+    (('ineg', ('b2i32', 'a@32')), a),
+    (('ineg', ('bcsel', c, '#a', '#b')), ('bcsel', c, ('ineg', a), ('ineg', b))),
+
+    # isign
+    (('isign', a), ('imin', ('imax', a, -1), 1), 'options->lower_isign'),
+    (('isign', ('bcsel', c, '#a', '#b')), ('bcsel', c, ('isign', a), ('isign', b))),
+]
+
 # Integer multiplication / division optimization patterns (sorted by opcode, moved to top)
 optimizations += [
     # amul
@@ -573,11 +593,8 @@ optimizations += [
    (('fmul_rtz@32', a, b), ('fmul', a, b), 'nir_is_rounding_mode_rtz(info->float_controls_execution_mode, 32)'),
 
    (('fneg', ('fneg', a)), ('fcanonicalize', a)),
-   (('ineg', ('ineg', a)), a),
    (('fabs', ('fneg', a)), ('fabs', a)),
    (('fabs', ('u2f', a)), ('u2f', a)),
-   (('iabs', ('iabs', a)), ('iabs', a)),
-   (('iabs', ('ineg', a)), ('iabs', a)),
    (('fadd(nsz)', a, 0.0), ('fcanonicalize', a)),
    (('fadd', a, -0.0), ('fcanonicalize', a)),
    (('fadd', ('b2f', a), 0.0), ('b2f', a)),
@@ -1718,11 +1735,6 @@ for s in [8, 16, 32, 64]:
        (('iand', ('uge(is_used_once)', f'a@{s}', c), ('uge', b, c)), ('uge', ('umin', a, b), c), '!'+lower_umin),
     ])
 
-    # There are no 64bit booleans in NIR
-    if s == 32:
-        # True/False are ~0 and 0 in NIR.  b2i of True is 1, and -1 is ~0 (True).
-        optimizations.extend([(('ineg', ('b2i{}'.format(s), 'a@{}'.format(s))), a)])
-
 optimizations.extend([
    # Common pattern like 'if (i == 0 || i == 1 || ...)'
    (('ior', ('ieq', a, 0), ('ieq', a, 1)), ('uge', 1, a)),
@@ -1834,8 +1846,6 @@ optimizations.extend([
    # negative.
    (('bcsel', ('ilt', a, 0), ('ineg', ('ishr', a, b)), ('ishr', a, b)),
     ('iabs', ('ishr', a, b))),
-   (('iabs', ('ishr', ('iabs', a), b)), ('ushr', ('iabs', a), b)),
-   (('iabs', ('ushr', ('iabs', a), b)), ('ushr', ('iabs', a), b)),
 
    (('fabs', ('slt', a, b)), ('slt', a, b)),
    (('fabs', ('sge', a, b)), ('sge', a, b)),
@@ -3012,7 +3022,6 @@ optimizations.extend([
     ('ior', ('ishl', ('u2u32', ('f2f16', b)), 16), ('u2u32', ('f2f16', a))),
     'options->lower_pack_split'),
 
-   (('isign', a), ('imin', ('imax', a, -1), 1), 'options->lower_isign'),
    (('imin', ('imax', a, -1), 1), ('isign', a), '!options->lower_isign'),
    (('imax', ('imin', a, 1), -1), ('isign', a), '!options->lower_isign'),
    # float(0 < NaN) - float(NaN < 0) = float(False) - float(False) = 0 - 0 = 0
@@ -3551,7 +3560,7 @@ for op in ['frcp', 'frsq', 'fsqrt', 'fexp2', 'flog2', 'fsign', 'fsin', 'fcos', '
         (('bcsel', c, (op + '(is_used_once)', a), (op + '(is_used_once)', b)), (op, ('bcsel', c, a, b))),
     ]
 
-for op in ['ineg', 'iabs', 'inot', 'isign', 'fcanonicalize']:
+for op in ['inot', 'fcanonicalize']:
     optimizations += [
         ((op, ('bcsel', c, '#a', '#b')), ('bcsel', c, (op, a), (op, b))),
     ]
