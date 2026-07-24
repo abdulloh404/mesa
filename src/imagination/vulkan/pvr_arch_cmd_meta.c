@@ -100,7 +100,37 @@ pvr_vk_get_image_properties(struct pvr_image *img)
 
    /* TODO: no idea if this is correct! */
    if (!vk_format_is_depth_or_stencil(img->vk.format)) {
-      props.color.view_format = img->vk.format;
+      enum pipe_format pfmt = vk_format_to_pipe_format(img->vk.format);
+      unsigned blk_sz = util_format_get_blocksize(pfmt);
+      switch(blk_sz) {
+      case 1:
+         props.color.view_format = VK_FORMAT_R8_UINT;
+         break;
+      case 2:
+         props.color.view_format = VK_FORMAT_R16_UINT;
+         break;
+      case 3:
+         props.color.view_format = VK_FORMAT_R8G8B8_UINT;
+         break;
+      case 4:
+         props.color.view_format = VK_FORMAT_R32_UINT;
+         break;
+      case 6:
+         props.color.view_format = VK_FORMAT_R16G16B16_UINT;
+         break;
+      case 8:
+         props.color.view_format = VK_FORMAT_R16G16B16A16_UINT;
+         break;
+      case 12:
+         props.color.view_format = VK_FORMAT_R32G32B32_UINT;
+         break;
+      case 16:
+         props.color.view_format = VK_FORMAT_R32G32B32A32_UINT;
+         break;
+      default:
+         props.color.view_format = img->vk.format;
+         break;
+      }
    } else {
       switch (img->vk.format) {
       case VK_FORMAT_D16_UNORM:
