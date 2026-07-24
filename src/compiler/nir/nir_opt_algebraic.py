@@ -171,7 +171,238 @@ optimize_fcanonicalize = [
    (('fcanonicalize', 'a(is_integral)'), a),
 ]
 
+# XCOM 2 (OpenGL) open-codes bitfieldReverse()
+def bitfield_reverse_xcom2(u):
+    step1 = ('iadd', ('ishl', u, 16), ('ushr', u, 16))
+    step2 = ('iadd', ('iand', ('ishl', step1, 1), 0xaaaaaaaa), ('iand', ('ushr', step1, 1), 0x55555555))
+    step3 = ('iadd', ('iand', ('ishl', step2, 2), 0xcccccccc), ('iand', ('ushr', step2, 2), 0x33333333))
+    step4 = ('iadd', ('iand', ('ishl', step3, 4), 0xf0f0f0f0), ('iand', ('ushr', step3, 4), 0x0f0f0f0f))
+    step5 = ('iadd(many-comm-expr)', ('iand', ('ishl', step4, 8), 0xff00ff00), ('iand', ('ushr', step4, 8), 0x00ff00ff))
+
+    return step5
+
+# VKD3D-Proton DXBC f32 to f16 conversion implements a float conversion using PackHalf2x16.
+# Because the spec does not specify a rounding mode or behaviour regarding infinity,
+# it emits a sequence to ensure D3D-like behaviour for infinity.
+# When we know the current backend already behaves like we need, we can eliminate the extra sequence.
+#
+# Input is f32, output is u32 that has the f16 packed into its low bits.
+def vkd3d_proton_packed_f2f16_rtz_lo(a, abs_a):
+    packed_half = ('pack_half_2x16_rtz_split', a, 0)
+    f32_was_not_inf = ('fneu', abs_a, 0x7f800000)
+    f16_is_now_inf = ('ieq', ('iand', packed_half, 0x7fff), 0x7c00)
+    return ('iadd', packed_half, ('ineg', ('b2i', ('iand', f32_was_not_inf, f16_is_now_inf))))
+
+def vkd3d_proton_msad():
+   pattern = None
+   for i in range(4):
+      ref = ('extract_u8', 'a@32', i)
+      src = ('extract_u8', 'b@32', i)
+      sad = ('iabs', ('iadd', ref, ('ineg', src)))
+      msad = ('bcsel', ('ieq', ref, 0), 0, sad)
+      if pattern == None:
+         pattern = msad
+      else:
+         pattern = ('iadd', pattern, msad)
+   pattern = (pattern[0] + '(many-comm-expr)', *pattern[1:])
+   return pattern
+
+# Integer addition / subtraction optimization patterns
 optimizations = [
+    # iadd
+    (('iadd', a, 0), a),
+
+    (('iadd', ('imul', a, b), ('imul', a, c)), ('imul', a, ('iadd', b, c))),
+    (('iadd', ('ishl', b, a), ('ishl', c, a)), ('ishl', ('iadd', b, c), a)),
+
+    (('iadd', ('ineg', a), a), 0),
+    (('iadd', ('ineg', a), ('iadd', a, b)), b),
+    (('iadd', a, ('iadd', ('ineg', a), b)), b),
+
+    (('iadd', ('sdot_4x8_iadd(is_used_once)', a, b, '#c'), '#d'), ('sdot_4x8_iadd', a, b, ('iadd', c, d))),
+    (('iadd', ('udot_4x8_uadd(is_used_once)', a, b, '#c'), '#d'), ('udot_4x8_uadd', a, b, ('iadd', c, d))),
+    (('iadd', ('sudot_4x8_iadd(is_used_once)', a, b, '#c'), '#d'), ('sudot_4x8_iadd', a, b, ('iadd', c, d))),
+    (('iadd', ('sdot_2x16_iadd(is_used_once)', a, b, '#c'), '#d'), ('sdot_2x16_iadd', a, b, ('iadd', c, d))),
+    (('iadd', ('udot_2x16_uadd(is_used_once)', a, b, '#c'), '#d'), ('udot_2x16_uadd', a, b, ('iadd', c, d))),
+
+    (('iadd', ('sdot_4x8_iadd', a, b, 0), c), ('sdot_4x8_iadd', a, b, c)),
+    (('iadd', ('udot_4x8_uadd', a, b, 0), c), ('udot_4x8_uadd', a, b, c)),
+    (('iadd', ('sudot_4x8_iadd', a, b, 0), c), ('sudot_4x8_iadd', a, b, c)),
+    (('iadd', ('sdot_2x16_iadd', a, b, 0), c), ('sdot_2x16_iadd', a, b, c)),
+    (('iadd', ('udot_2x16_uadd', a, b, 0), c), ('udot_2x16_uadd', a, b, c)),
+
+    # Since b2i(inot(a)) == 1 - b2i(a), 1 - b2i(inot(a)) == b2i(a).
+    (('iadd', '#a', ('ineg', ('b2i', ('inot', b)))), ('iadd', ('iadd', a, -1),          ('b2i', b) )),
+    (('iadd', '#a',          ('b2i', ('inot', b)) ), ('iadd', ('iadd', a,  1), ('ineg', ('b2i', b)))),
+
+    (('iadd', ('b2i16', ('flt', 0, 'a@16')), ('ineg', ('b2i16', ('flt', 'a@16', 0)))), ('f2i16', ('fsign', a)), '!options->lower_fsign'),
+    (('iadd', ('b2i32', ('flt', 0, 'a@32')), ('ineg', ('b2i32', ('flt', 'a@32', 0)))), ('f2i32', ('fsign', a)), '!options->lower_fsign'),
+    (('iadd', ('b2i64', ('flt', 0, 'a@64')), ('ineg', ('b2i64', ('flt', 'a@64', 0)))), ('f2i64', ('fsign', a)), '!options->lower_fsign'),
+
+    (('iadd', ('pack_half_2x16', ('vec2', a, 0)), ('pack_half_2x16', ('vec2', 0, b))), ('pack_half_2x16', ('vec2', a, b))),
+    (('iadd', ('pack_half_2x16_split', a, 0), ('pack_half_2x16_split', 0, b)), ('pack_half_2x16_split', a, b)),
+    (('iadd', ('pack_half_2x16_rtz_split', a, 0), ('pack_half_2x16_rtz_split', 0, b)), ('pack_half_2x16_rtz_split', a, b)),
+
+    (('iadd', ('iadd(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('iadd', ('iadd', a, c), b)),
+    (('iadd', '#a', ('iadd', b, '#c')), ('iadd', ('iadd', a, c), b)),
+
+    (('iadd', ('iand', a, b), ('iand', ('inot', a), c)), ('bitfield_select', a, b, c), 'options->has_bitfield_select'),
+    # open-coded BFM
+    (('iadd@32', ('ishl', 1, a), -1), ('bfm', a, 0), 'options->has_bfm'),
+
+    (('iadd(only_lower_8_bits_used)',  ('extract_u8',  a, 0), b), ('iadd', a, b)),
+    (('iadd(only_lower_8_bits_used)',  ('extract_i8',  a, 0), b), ('iadd', a, b)),
+    (('iadd(only_lower_16_bits_used)', ('extract_u16', a, 0), b), ('iadd', a, b)),
+    (('iadd(only_lower_16_bits_used)', ('extract_i16', a, 0), b), ('iadd', a, b)),
+
+    (bitfield_reverse_xcom2('x@32'), ('bitfield_reverse', 'x'), '!options->lower_bitfield_reverse'),
+
+    (vkd3d_proton_packed_f2f16_rtz_lo('x', ('fabs', 'x')), ('pack_half_2x16_rtz_split', 'x', 0)),
+    (vkd3d_proton_packed_f2f16_rtz_lo('x(is_not_negative)', 'x'), ('pack_half_2x16_rtz_split', 'x', 0)),
+    (vkd3d_proton_packed_f2f16_rtz_lo(('fneg', 'x'), ('fabs', 'x')), ('pack_half_2x16_rtz_split', ('fneg', 'x'), 0)),
+
+    (vkd3d_proton_msad(), ('msad_4x8', a, b, 0), 'options->has_msad'),
+    (('iadd', ('msad_4x8', a, b, 0), c), ('msad_4x8', a, b, c)),
+
+    (('iadd', ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, ('iadd', b, d), ('iadd', c, d))),
+
+    # iadd_sat
+    (('iadd_sat', a, 0), a),
+
+    # int64_t sum = a + b;
+    #
+    # if (a < 0 && b < 0 && a < sum)
+    #    sum = INT64_MIN;
+    # } else if (a >= 0 && b >= 0 && sum < a)
+    #    sum = INT64_MAX;
+    # }
+    #
+    # A couple optimizations are applied.
+    #
+    # 1. a < sum => sum >= 0.  This replacement works because it is known that
+    #    a < 0 and b < 0, so sum should also be < 0 unless there was
+    #    underflow.
+    #
+    # 2. sum < a => sum < 0.  This replacement works because it is known that
+    #    a >= 0 and b >= 0, so sum should also be >= 0 unless there was
+    #    overflow.
+    #
+    # 3. Invert the second if-condition and swap the order of parameters for
+    #    the bcsel. !(a >= 0 && b >= 0 && sum < 0) becomes !(a >= 0) || !(b >=
+    #    0) || !(sum < 0), and that becomes (a < 0) || (b < 0) || (sum >= 0)
+    #
+    # On Intel Gen11, this saves ~11 instructions.
+    (('iadd_sat@64', a, b), ('bcsel',
+                            ('iand', ('iand', ('ilt', a, 0), ('ilt', b, 0)), ('ige', ('iadd', a, b), 0)),
+                            0x8000000000000000,
+                            ('bcsel',
+                                ('ior', ('ior', ('ilt', a, 0), ('ilt', b, 0)), ('ige', ('iadd', a, b), 0)),
+                                ('iadd', a, b),
+                                0x7fffffffffffffff)),
+     '(options->lower_int64_options & nir_lower_iadd_sat64) != 0'),
+
+    (('iadd_sat@8', a, b),
+     ('bcsel', ('ige', b, 1), ('bcsel', ('ilt', ('iadd', a, b), a), 0x7f, ('iadd', a, b)),
+                              ('bcsel', ('ilt', a, ('iadd', a, b)), 0x80, ('iadd', a, b))), 'options->lower_iadd_sat'),
+    (('iadd_sat@16', a, b),
+     ('bcsel', ('ige', b, 1), ('bcsel', ('ilt', ('iadd', a, b), a), 0x7fff, ('iadd', a, b)),
+                              ('bcsel', ('ilt', a, ('iadd', a, b)), 0x8000, ('iadd', a, b))), 'options->lower_iadd_sat'),
+    (('iadd_sat@32', a, b),
+     ('bcsel', ('ige', b, 1), ('bcsel', ('ilt', ('iadd', a, b), a), 0x7fffffff, ('iadd', a, b)),
+                              ('bcsel', ('ilt', a, ('iadd', a, b)), 0x80000000, ('iadd', a, b))), 'options->lower_iadd_sat'),
+    (('iadd_sat@64', a, b),
+     ('bcsel', ('ige', b, 1), ('bcsel', ('ilt', ('iadd', a, b), a), 0x7fffffffffffffff, ('iadd', a, b)),
+                              ('bcsel', ('ilt', a, ('iadd', a, b)), 0x8000000000000000, ('iadd', a, b))), 'options->lower_iadd_sat'),
+
+    # ihadd
+    (('ihadd', a, b), ('iadd', ('iand', a, b), ('ishr', ('ixor', a, b), 1)), 'options->lower_hadd'),
+    (('ihadd@64', a, b), ('iadd', ('iand', a, b), ('ishr', ('ixor', a, b), 1)), 'options->lower_hadd64 || (options->lower_int64_options & nir_lower_iadd64) != 0'),
+
+    # irhadd
+    (('irhadd', a, b), ('isub', ('ior', a, b), ('ishr', ('ixor', a, b), 1)), 'options->lower_hadd'),
+    (('irhadd@64', a, b), ('isub', ('ior', a, b), ('ishr', ('ixor', a, b), 1)), 'options->lower_hadd64 || (options->lower_int64_options & nir_lower_iadd64) != 0'),
+
+    # isub
+    # Lower all Subtractions first - they can get recombined later
+    (('isub', a, b), ('iadd', a, ('ineg', b))),
+
+    # isub_sat
+    (('isub_sat', a, 0), a),
+
+    # int64_t sum = a - b;
+    #
+    # if (a < 0 && b >= 0 && a < sum)
+    #    sum = INT64_MIN;
+    # } else if (a >= 0 && b < 0 && a >= sum)
+    #    sum = INT64_MAX;
+    # }
+    #
+    # Optimizations similar to the iadd_sat case are applied here.
+    (('isub_sat@64', a, b), ('bcsel',
+                            ('iand', ('iand', ('ilt', a, 0), ('ige', b, 0)), ('ige', ('isub', a, b), 0)),
+                            0x8000000000000000,
+                            ('bcsel',
+                                ('ior', ('ior', ('ilt', a, 0), ('ige', b, 0)), ('ige', ('isub', a, b), 0)),
+                                ('isub', a, b),
+                                0x7fffffffffffffff)),
+     '(options->lower_int64_options & nir_lower_iadd_sat64) != 0'),
+
+    (('isub_sat@8', a, b),
+     ('bcsel', ('ilt', b, 0), ('bcsel', ('ilt', ('isub', a, b), a), 0x7f, ('isub', a, b)),
+                              ('bcsel', ('ilt', a, ('isub', a, b)), 0x80, ('isub', a, b))), 'options->lower_iadd_sat'),
+    (('isub_sat@16', a, b),
+     ('bcsel', ('ilt', b, 0), ('bcsel', ('ilt', ('isub', a, b), a), 0x7fff, ('isub', a, b)),
+                              ('bcsel', ('ilt', a, ('isub', a, b)), 0x8000, ('isub', a, b))), 'options->lower_iadd_sat'),
+    (('isub_sat@32', a, b),
+     ('bcsel', ('ilt', b, 0), ('bcsel', ('ilt', ('isub', a, b), a), 0x7fffffff, ('isub', a, b)),
+                              ('bcsel', ('ilt', a, ('isub', a, b)), 0x80000000, ('isub', a, b))), 'options->lower_iadd_sat'),
+    (('isub_sat@64', a, b),
+     ('bcsel', ('ilt', b, 0), ('bcsel', ('ilt', ('isub', a, b), a), 0x7fffffffffffffff, ('isub', a, b)),
+                              ('bcsel', ('ilt', a, ('isub', a, b)), 0x8000000000000000, ('isub', a, b))),
+     'options->lower_iadd_sat || (options->lower_int64_options & nir_lower_iadd_sat64) != 0'),
+
+    # uabs_isub
+    # This is correct.  We don't need isub_sat because the result type is unsigned, so it cannot overflow.
+    (('uabs_isub', a, b), ('bcsel', ('ilt', a, b), ('ineg', ('isub', a, b)), ('isub', a, b))),
+
+    # uabs_usub
+    (('uabs_usub', a, b), ('bcsel', ('ult', a, b), ('ineg', ('isub', a, b)), ('isub', a, b))),
+
+    # uadd_carry
+    (('uadd_carry', a, b), ('b2i', ('ult', ('iadd', a, b), a)), 'options->lower_uadd_carry'),
+
+    # uadd_sat
+    (('uadd_sat', a, 0), a),
+    (('uadd_sat@64', a, b), ('bcsel', ('ult', ('iadd', a, b), a), -1, ('iadd', a, b)),
+     'options->lower_uadd_sat || (options->lower_int64_options & (nir_lower_iadd64 | nir_lower_uadd_sat64)) != 0'),
+    (('uadd_sat', a, b), ('bcsel', ('ult', ('iadd', a, b), a), -1, ('iadd', a, b)), 'options->lower_uadd_sat'),
+
+    # uhadd
+    (('uhadd', a, b), ('iadd', ('iand', a, b), ('ushr', ('ixor', a, b), 1)), 'options->lower_hadd'),
+    (('uhadd@64', a, b), ('iadd', ('iand', a, b), ('ushr', ('ixor', a, b), 1)), 'options->lower_hadd64 || (options->lower_int64_options & nir_lower_iadd64) != 0'),
+
+    # urhadd
+    (('urhadd', a, b), ('isub', ('ior', a, b), ('ushr', ('ixor', a, b), 1)), 'options->lower_hadd'),
+    (('urhadd@64', a, b), ('isub', ('ior', a, b), ('ushr', ('ixor', a, b), 1)), 'options->lower_hadd64 || (options->lower_int64_options & nir_lower_iadd64) != 0'),
+
+    # usadd_4x8_vc4
+    (('usadd_4x8_vc4', a, 0), a),
+    (('usadd_4x8_vc4', a, ~0), ~0),
+
+    # ussub_4x8_vc4
+    (('ussub_4x8_vc4', a, 0), a),
+    (('ussub_4x8_vc4', a, ~0), 0),
+
+    # usub_borrow
+    (('usub_borrow', a, b), ('b2i', ('ult', a, b)), 'options->lower_usub_borrow'),
+
+    # usub_sat
+    (('usub_sat', a, 0), a),
+    (('usub_sat', a, b), ('bcsel', ('ult', a, b), 0, ('isub', a, b)), 'options->lower_usub_sat'),
+    (('usub_sat@64', a, b), ('bcsel', ('ult', a, b), 0, ('isub', a, b)), '(options->lower_int64_options & nir_lower_usub_sat64) != 0'),
+]
+
+optimizations += [
    # These will be recreated by late_algebraic if supported.
    # Lowering here means we don't have to duplicate all other optimization patterns.
    (('fgeu', a, b), ('inot', ('flt', a, b))),
@@ -231,17 +462,8 @@ optimizations += [
    (('fadd(nsz)', a, 0.0), ('fcanonicalize', a)),
    (('fadd', a, -0.0), ('fcanonicalize', a)),
    (('fadd', ('b2f', a), 0.0), ('b2f', a)),
-   (('iadd', a, 0), a),
-   (('iadd_sat', a, 0), a),
-   (('isub_sat', a, 0), a),
-   (('uadd_sat', a, 0), a),
-   (('usub_sat', a, 0), a),
-   (('usadd_4x8_vc4', a, 0), a),
-   (('usadd_4x8_vc4', a, ~0), ~0),
    (('~fadd', ('fmul', a, b), ('fmul', a, c)), ('fmul', a, ('fadd', b, c))),
    (('~fadd', ('fmulz', a, b), ('fmulz', a, c)), ('fmulz', a, ('fadd', b, c))),
-   (('iadd', ('imul', a, b), ('imul', a, c)), ('imul', a, ('iadd', b, c))),
-   (('iadd', ('ishl', b, a), ('ishl', c, a)), ('ishl', ('iadd', b, c), a)),
    (('iand', ('iand', a, b), ('iand(is_used_once)', a, c)), ('iand', ('iand', a, b), c)),
    (('ior', ('ior', a, b), ('ior(is_used_once)', a, c)), ('ior', ('ior', a, b), c)),
    (('iand', ('ior(is_used_once)', a, b), ('ior(is_used_once)', a, c)), ('ior', a, ('iand', b, c))),
@@ -260,9 +482,6 @@ optimizations += [
    (('ine', ('ushr(is_used_once)', a, '#b'), 0), ('uge', a, ('ishl', 1, b))),
    (('~fadd', ('fneg', a), a), 0.0),
    (('fadd(nnan)', ('fneg', a), a), 0.0),
-   (('iadd', ('ineg', a), a), 0),
-   (('iadd', ('ineg', a), ('iadd', a, b)), b),
-   (('iadd', a, ('iadd', ('ineg', a), b)), b),
    (('~fadd', ('fneg', a), ('fadd', a, b)), ('fcanonicalize', b)),
    (('~fadd', a, ('fadd', ('fneg', a), b)), ('fcanonicalize', b)),
    (('fadd', ('fsat', a), ('fsat', ('fneg', a))), ('fsat', ('fabs', a))),
@@ -335,19 +554,8 @@ optimizations += [
    (('sudot_4x8_iadd_sat', a, 0, b), b),
    (('sudot_4x8_iadd_sat', 0, a, b), b),
 
-   (('iadd', ('sdot_4x8_iadd(is_used_once)', a, b, '#c'), '#d'), ('sdot_4x8_iadd', a, b, ('iadd', c, d))),
-   (('iadd', ('udot_4x8_uadd(is_used_once)', a, b, '#c'), '#d'), ('udot_4x8_uadd', a, b, ('iadd', c, d))),
-   (('iadd', ('sudot_4x8_iadd(is_used_once)', a, b, '#c'), '#d'), ('sudot_4x8_iadd', a, b, ('iadd', c, d))),
-   (('iadd', ('sdot_2x16_iadd(is_used_once)', a, b, '#c'), '#d'), ('sdot_2x16_iadd', a, b, ('iadd', c, d))),
-   (('iadd', ('udot_2x16_uadd(is_used_once)', a, b, '#c'), '#d'), ('udot_2x16_uadd', a, b, ('iadd', c, d))),
-
    # Try to let constant folding eliminate the dot-product part.  These are
    # safe because the dot product cannot overflow 32 bits.
-   (('iadd', ('sdot_4x8_iadd', a, b, 0), c), ('sdot_4x8_iadd', a, b, c)),
-   (('iadd', ('udot_4x8_uadd', a, b, 0), c), ('udot_4x8_uadd', a, b, c)),
-   (('iadd', ('sudot_4x8_iadd', a, b, 0), c), ('sudot_4x8_iadd', a, b, c)),
-   (('iadd', ('sdot_2x16_iadd', a, b, 0), c), ('sdot_2x16_iadd', a, b, c)),
-   (('iadd', ('udot_2x16_uadd', a, b, 0), c), ('udot_2x16_uadd', a, b, c)),
    (('sdot_4x8_iadd', '#a', '#b', c), ('iadd', ('sdot_4x8_iadd', a, b, 0), c)),
    (('udot_4x8_uadd', '#a', '#b', c), ('iadd', ('udot_4x8_uadd', a, b, 0), c)),
    (('sudot_4x8_iadd', '#a', '#b', c), ('iadd', ('sudot_4x8_iadd', a, b, 0), c)),
@@ -946,9 +1154,6 @@ optimizations.extend([
    (('bcsel(is_only_used_as_float)',     a, b, ('fadd', b, -1.0)), ('fadd', b, ('fneg', ('b2f', ('inot', a))))),
    (('bcsel(is_only_used_as_float_nsz)', a, b, ('fadd', b,  1.0)), ('fadd', b,          ('b2f', ('inot', a)) )),
 
-   # Since b2i(inot(a)) == 1 - b2i(a), 1 - b2i(inot(a)) == b2i(a).
-   (('iadd', '#a', ('ineg', ('b2i', ('inot', b)))), ('iadd', ('iadd', a, -1),          ('b2i', b) )),
-   (('iadd', '#a',          ('b2i', ('inot', b)) ), ('iadd', ('iadd', a,  1), ('ineg', ('b2i', b)))),
    (('~fadd', '#a', ('fneg', ('b2f', ('inot', b)))), ('fadd', ('fadd', a, -1.0),          ('b2f', b) )),
    (('~fadd', '#a',          ('b2f', ('inot', b)) ), ('fadd', ('fadd', a,  1.0), ('fneg', ('b2f', b)))),
 
@@ -1252,7 +1457,6 @@ for s in [16, 32, 64]:
        (('~f2u{}'.format(s), ('u2f', 'a@{}'.format(s))), a),
 
        (('fadd', ('b2f{}'.format(s), ('flt', 0.0, 'a@{}'.format(s))), ('fneg', ('b2f{}'.format(s), ('flt', 'a@{}'.format(s), 0.0)))), ('fsign', a), match_fsign_cond),
-       (('iadd', ('b2i{}'.format(s), ('flt', 0, 'a@{}'.format(s))), ('ineg', ('b2i{}'.format(s), ('flt', 'a@{}'.format(s), 0)))), ('f2i{}'.format(s), ('fsign', a)), match_fsign_cond),
 
        # float? -> float? -> floatS ==> float? -> floatS
        (('~f2f{}'.format(s), ('f2f', a)), ('f2f{}'.format(s), a)),
@@ -2260,10 +2464,7 @@ optimizations.extend([
    (('ishl', ('pack_half_2x16', ('vec2', a, 0)), 16), ('pack_half_2x16', ('vec2', 0, a))),
    (('ushr', ('pack_half_2x16', ('vec2', 0, a)), 16), ('pack_half_2x16', ('vec2', a, 0))),
 
-   (('iadd', ('pack_half_2x16', ('vec2', a, 0)), ('pack_half_2x16', ('vec2', 0, b))),
-    ('pack_half_2x16', ('vec2', a, b))),
-   (('ior', ('pack_half_2x16', ('vec2', a, 0)), ('pack_half_2x16', ('vec2', 0, b))),
-    ('pack_half_2x16', ('vec2', a, b))),
+   (('ior', ('pack_half_2x16', ('vec2', a, 0)), ('pack_half_2x16', ('vec2', 0, b))), ('pack_half_2x16', ('vec2', a, b))),
 
    (('ishl', ('pack_half_2x16_split', a, 0), 16), ('pack_half_2x16_split', 0, a)),
    (('ushr', ('pack_half_2x16_split', 0, a), 16), ('pack_half_2x16_split', a, 0)),
@@ -2273,10 +2474,7 @@ optimizations.extend([
    (('ushr', ('pack_half_2x16_rtz_split', 0, a), 16), ('pack_half_2x16_rtz_split', a, 0)),
    (('extract_u16', ('pack_half_2x16_rtz_split', 0, a), 1), ('pack_half_2x16_rtz_split', a, 0)),
 
-   (('iadd', ('pack_half_2x16_split', a, 0), ('pack_half_2x16_split', 0, b)), ('pack_half_2x16_split', a, b)),
    (('ior',  ('pack_half_2x16_split', a, 0), ('pack_half_2x16_split', 0, b)), ('pack_half_2x16_split', a, b)),
-
-   (('iadd', ('pack_half_2x16_rtz_split', a, 0), ('pack_half_2x16_rtz_split', 0, b)), ('pack_half_2x16_rtz_split', a, b)),
    (('ior',  ('pack_half_2x16_rtz_split', a, 0), ('pack_half_2x16_rtz_split', 0, b)), ('pack_half_2x16_rtz_split', a, b)),
 
    (('pack_uint_2x16', ('vec2', ('pack_half_2x16_rtz_split', a, 0), ('pack_half_2x16_rtz_split', b, 0))), ('pack_half_2x16_rtz_split', a, b)),
@@ -2363,15 +2561,8 @@ for op, repl in [('ieq', 'ieq'), ('ine', 'ine'),
    ])
 
 optimizations.extend([
-   # Subtracts
-   (('ussub_4x8_vc4', a, 0), a),
-   (('ussub_4x8_vc4', a, ~0), 0),
    # Lower all Subtractions first - they can get recombined later
    (('fsub', a, b), ('fadd', a, ('fneg', b))),
-   (('isub', a, b), ('iadd', a, ('ineg', b))),
-   (('uabs_usub', a, b), ('bcsel', ('ult', a, b), ('ineg', ('isub', a, b)), ('isub', a, b))),
-   # This is correct.  We don't need isub_sat because the result type is unsigned, so it cannot overflow.
-   (('uabs_isub', a, b), ('bcsel', ('ilt', a, b), ('ineg', ('isub', a, b)), ('isub', a, b))),
    (('bitz', a, b), ('inot', ('bitnz', a, b))),
 
    # Propagate negation up multiplication chains
@@ -2389,7 +2580,6 @@ optimizations.extend([
    # Prefer moving out a multiplication for more MAD/FMA-friendly code
    (('~fadd', ('fadd(is_used_once)', 'a(is_not_const)', 'b(is_fmul)'), '#c'), ('fadd', ('fadd', a, c), b)),
    (('~fadd', ('fadd(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('fadd', ('fadd', a, c), b)),
-   (('iadd', ('iadd(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('iadd', ('iadd', a, c), b)),
 
    # Previous rules can strand a constant fadd between two fmuls, blocking the folding chain
    (('~fadd', ('fadd(is_used_once)', ('fmul', a, '#b'), '#c'), ('fmul', a, '#d')), ('fadd', ('fmul', a, ('fadd', b, d)), c)),
@@ -2404,7 +2594,6 @@ optimizations.extend([
    (('imul', '#a', ('imul', b, '#c')), ('imul', ('imul', a, c), b)),
    (('~fadd', '#a',          ('fadd', b, '#c')),  ('fadd', ('fadd', a,          c),           b)),
    (('~fadd', '#a', ('fneg', ('fadd', b, '#c'))), ('fadd', ('fadd', a, ('fneg', c)), ('fneg', b))),
-   (('iadd', '#a', ('iadd', b, '#c')), ('iadd', ('iadd', a, c), b)),
    (('iand', '#a', ('iand', b, '#c')), ('iand', ('iand', a, c), b)),
    (('ior',  '#a', ('ior',  b, '#c')), ('ior',  ('ior',  a, c), b)),
    (('ixor', '#a', ('ixor', b, '#c')), ('ixor', ('ixor', a, c), b)),
@@ -2486,80 +2675,13 @@ optimizations.extend([
    # Misc. lowering
    (('fmod', a, b), ('fsub', a, ('fmul', b, ('ffloor', ('fdiv', a, b)))), 'options->lower_fmod'),
    (('frem', a, b), ('fsub', a, ('fmul', b, ('ftrunc', ('fdiv', a, b)))), 'options->lower_fmod'),
-   (('uadd_carry', a, b), ('b2i', ('ult', ('iadd', a, b), a)), 'options->lower_uadd_carry'),
-   (('usub_borrow', a, b), ('b2i', ('ult', a, b)), 'options->lower_usub_borrow'),
 
    # hand-rolled iadd64
    (('vec2', ('iadd@32', a, c), ('iadd', ('iadd', b, d), ('uadd_carry', a, c))),
      ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('pack_64_2x32_split', c, d))), '!(options->lower_int64_options & nir_lower_iadd64)'),
 
-   (('ihadd', a, b), ('iadd', ('iand', a, b), ('ishr', ('ixor', a, b), 1)), 'options->lower_hadd'),
-   (('uhadd', a, b), ('iadd', ('iand', a, b), ('ushr', ('ixor', a, b), 1)), 'options->lower_hadd'),
-   (('irhadd', a, b), ('isub', ('ior', a, b), ('ishr', ('ixor', a, b), 1)), 'options->lower_hadd'),
-   (('urhadd', a, b), ('isub', ('ior', a, b), ('ushr', ('ixor', a, b), 1)), 'options->lower_hadd'),
-   (('ihadd@64', a, b), ('iadd', ('iand', a, b), ('ishr', ('ixor', a, b), 1)), 'options->lower_hadd64 || (options->lower_int64_options & nir_lower_iadd64) != 0'),
-   (('uhadd@64', a, b), ('iadd', ('iand', a, b), ('ushr', ('ixor', a, b), 1)), 'options->lower_hadd64 || (options->lower_int64_options & nir_lower_iadd64) != 0'),
-   (('irhadd@64', a, b), ('isub', ('ior', a, b), ('ishr', ('ixor', a, b), 1)), 'options->lower_hadd64 || (options->lower_int64_options & nir_lower_iadd64) != 0'),
-   (('urhadd@64', a, b), ('isub', ('ior', a, b), ('ushr', ('ixor', a, b), 1)), 'options->lower_hadd64 || (options->lower_int64_options & nir_lower_iadd64) != 0'),
-
    (('imul_32x16', a, b), ('imul', a, ('extract_i16', b, 0)), 'options->lower_mul_32x16'),
    (('umul_32x16', a, b), ('imul', a, ('extract_u16', b, 0)), 'options->lower_mul_32x16'),
-
-   (('uadd_sat@64', a, b), ('bcsel', ('ult', ('iadd', a, b), a), -1, ('iadd', a, b)),
-    'options->lower_uadd_sat || (options->lower_int64_options & (nir_lower_iadd64 | nir_lower_uadd_sat64)) != 0'),
-   (('uadd_sat', a, b), ('bcsel', ('ult', ('iadd', a, b), a), -1, ('iadd', a, b)), 'options->lower_uadd_sat'),
-   (('usub_sat', a, b), ('bcsel', ('ult', a, b), 0, ('isub', a, b)), 'options->lower_usub_sat'),
-   (('usub_sat@64', a, b), ('bcsel', ('ult', a, b), 0, ('isub', a, b)), '(options->lower_int64_options & nir_lower_usub_sat64) != 0'),
-
-   # int64_t sum = a + b;
-   #
-   # if (a < 0 && b < 0 && a < sum)
-   #    sum = INT64_MIN;
-   # } else if (a >= 0 && b >= 0 && sum < a)
-   #    sum = INT64_MAX;
-   # }
-   #
-   # A couple optimizations are applied.
-   #
-   # 1. a < sum => sum >= 0.  This replacement works because it is known that
-   #    a < 0 and b < 0, so sum should also be < 0 unless there was
-   #    underflow.
-   #
-   # 2. sum < a => sum < 0.  This replacement works because it is known that
-   #    a >= 0 and b >= 0, so sum should also be >= 0 unless there was
-   #    overflow.
-   #
-   # 3. Invert the second if-condition and swap the order of parameters for
-   #    the bcsel. !(a >= 0 && b >= 0 && sum < 0) becomes !(a >= 0) || !(b >=
-   #    0) || !(sum < 0), and that becomes (a < 0) || (b < 0) || (sum >= 0)
-   #
-   # On Intel Gen11, this saves ~11 instructions.
-   (('iadd_sat@64', a, b), ('bcsel',
-                            ('iand', ('iand', ('ilt', a, 0), ('ilt', b, 0)), ('ige', ('iadd', a, b), 0)),
-                            0x8000000000000000,
-                            ('bcsel',
-                             ('ior', ('ior', ('ilt', a, 0), ('ilt', b, 0)), ('ige', ('iadd', a, b), 0)),
-                             ('iadd', a, b),
-                             0x7fffffffffffffff)),
-    '(options->lower_int64_options & nir_lower_iadd_sat64) != 0'),
-
-   # int64_t sum = a - b;
-   #
-   # if (a < 0 && b >= 0 && a < sum)
-   #    sum = INT64_MIN;
-   # } else if (a >= 0 && b < 0 && a >= sum)
-   #    sum = INT64_MAX;
-   # }
-   #
-   # Optimizations similar to the iadd_sat case are applied here.
-   (('isub_sat@64', a, b), ('bcsel',
-                            ('iand', ('iand', ('ilt', a, 0), ('ige', b, 0)), ('ige', ('isub', a, b), 0)),
-                            0x8000000000000000,
-                            ('bcsel',
-                             ('ior', ('ior', ('ilt', a, 0), ('ige', b, 0)), ('ige', ('isub', a, b), 0)),
-                             ('isub', a, b),
-                             0x7fffffffffffffff)),
-    '(options->lower_int64_options & nir_lower_iadd_sat64) != 0'),
 
    # These are done here instead of in the backend because the int64 lowering
    # pass will make a mess of the patterns.  The first patterns are
@@ -2605,7 +2727,6 @@ optimizations.extend([
    (('bitfield_select', ('ineg', ('b2i', 'a@1')), b, c), ('bcsel', a, b, c)),
 
    (('ior', ('iand', a, b), ('iand', ('inot', a), c)), ('bitfield_select', a, b, c), 'options->has_bitfield_select'),
-   (('iadd', ('iand', a, b), ('iand', ('inot', a), c)), ('bitfield_select', a, b, c), 'options->has_bitfield_select'),
    (('ixor', ('iand', a, b), ('iand', ('inot', a), c)), ('bitfield_select', a, b, c), 'options->has_bitfield_select'),
    (('ixor', ('iand', a, ('ixor', b, c)), c), ('bitfield_select', a, b, c), 'options->has_bitfield_select'),
 
@@ -2631,7 +2752,6 @@ optimizations.extend([
     ('bfm', 'width', 'offset'), 'true', TestStatus.XFAIL),
 
    # open-coded BFM
-   (('iadd@32', ('ishl', 1, a), -1), ('bfm', a, 0), 'options->has_bfm'),
    (('ishl', ('bfm', a, 0), b), ('bfm', a, b)),
 
    # Section 8.8 (Integer Functions) of the GLSL 4.60 spec says:
@@ -2956,21 +3076,6 @@ for bit_size in [8, 16, 32, 64]:
       (('bcsel', ('ine', ('usub_borrow', a, b), 0), 0, (add, a, ('ineg', b))), ('usub_sat', a, b), cond),
    ]
 
-# bit_size dependent lowerings
-for bit_size in [8, 16, 32, 64]:
-   # convenience constants
-   intmax = (1 << (bit_size - 1)) - 1
-   intmin = 1 << (bit_size - 1)
-
-   optimizations += [
-      (('iadd_sat@' + str(bit_size), a, b),
-       ('bcsel', ('ige', b, 1), ('bcsel', ('ilt', ('iadd', a, b), a), intmax, ('iadd', a, b)),
-                                ('bcsel', ('ilt', a, ('iadd', a, b)), intmin, ('iadd', a, b))), 'options->lower_iadd_sat'),
-      (('isub_sat@' + str(bit_size), a, b),
-       ('bcsel', ('ilt', b, 0), ('bcsel', ('ilt', ('isub', a, b), a), intmax, ('isub', a, b)),
-                                ('bcsel', ('ilt', a, ('isub', a, b)), intmin, ('isub', a, b))), 'options->lower_iadd_sat'),
-   ]
-
 invert = OrderedDict([('feq', 'fneu'), ('fneu', 'feq')])
 
 for left, right in itertools.combinations_with_replacement(invert.keys(), 2):
@@ -3196,7 +3301,7 @@ for M in [8, 16]:
             ((bcsel_M_bits, c, a, (extract_xM, b, 0)), ('bcsel', c, a, b)),
         ]
 
-        for op in ['iadd', 'imul', 'iand', 'ior', 'ixor']:
+        for op in ['imul', 'iand', 'ior', 'ixor']:
             op_M_bits = '{0}(only_lower_{1}_bits_used)'.format(op, M)
             optimizations += [
                 ((op_M_bits, (extract_xM, a, 0), b), (op, a, b)),
@@ -3282,16 +3387,6 @@ optimizations += [
    (('fexp2(contract,ninf)', ('u2f', a)), ('ldexp', 1.0, ('u2u32', a)), 'options->has_ldexp'),
 ]
 
-# XCOM 2 (OpenGL) open-codes bitfieldReverse()
-def bitfield_reverse_xcom2(u):
-    step1 = ('iadd', ('ishl', u, 16), ('ushr', u, 16))
-    step2 = ('iadd', ('iand', ('ishl', step1, 1), 0xaaaaaaaa), ('iand', ('ushr', step1, 1), 0x55555555))
-    step3 = ('iadd', ('iand', ('ishl', step2, 2), 0xcccccccc), ('iand', ('ushr', step2, 2), 0x33333333))
-    step4 = ('iadd', ('iand', ('ishl', step3, 4), 0xf0f0f0f0), ('iand', ('ushr', step3, 4), 0x0f0f0f0f))
-    step5 = ('iadd(many-comm-expr)', ('iand', ('ishl', step4, 8), 0xff00ff00), ('iand', ('ushr', step4, 8), 0x00ff00ff))
-
-    return step5
-
 # Unreal Engine 4 demo applications open-codes bitfieldReverse()
 def bitfield_reverse_ue4(u):
     step1 = ('ior', ('ishl', u, 16), ('ushr', u, 16))
@@ -3312,46 +3407,8 @@ def bitfield_reverse_cp2077(u):
 
     return step5
 
-optimizations += [(bitfield_reverse_xcom2('x@32'), ('bitfield_reverse', 'x'), '!options->lower_bitfield_reverse')]
 optimizations += [(bitfield_reverse_ue4('x@32'), ('bitfield_reverse', 'x'), '!options->lower_bitfield_reverse')]
 optimizations += [(bitfield_reverse_cp2077('x@32'), ('bitfield_reverse', 'x'), '!options->lower_bitfield_reverse')]
-
-# VKD3D-Proton DXBC f32 to f16 conversion implements a float conversion using PackHalf2x16.
-# Because the spec does not specify a rounding mode or behaviour regarding infinity,
-# it emits a sequence to ensure D3D-like behaviour for infinity.
-# When we know the current backend already behaves like we need, we can eliminate the extra sequence.
-#
-# Input is f32, output is u32 that has the f16 packed into its low bits.
-def vkd3d_proton_packed_f2f16_rtz_lo(a, abs_a):
-    packed_half = ('pack_half_2x16_rtz_split', a, 0)
-    f32_was_not_inf = ('fneu', abs_a, 0x7f800000)
-    f16_is_now_inf = ('ieq', ('iand', packed_half, 0x7fff), 0x7c00)
-    return ('iadd', packed_half, ('ineg', ('b2i', ('iand', f32_was_not_inf, f16_is_now_inf))))
-
-optimizations += [
-   (vkd3d_proton_packed_f2f16_rtz_lo('x', ('fabs', 'x')), ('pack_half_2x16_rtz_split', 'x', 0)),
-   (vkd3d_proton_packed_f2f16_rtz_lo('x(is_not_negative)', 'x'), ('pack_half_2x16_rtz_split', 'x', 0)),
-   (vkd3d_proton_packed_f2f16_rtz_lo(('fneg', 'x'), ('fabs', 'x')), ('pack_half_2x16_rtz_split', ('fneg', 'x'), 0)),
-]
-
-def vkd3d_proton_msad():
-   pattern = None
-   for i in range(4):
-      ref = ('extract_u8', 'a@32', i)
-      src = ('extract_u8', 'b@32', i)
-      sad = ('iabs', ('iadd', ref, ('ineg', src)))
-      msad = ('bcsel', ('ieq', ref, 0), 0, sad)
-      if pattern == None:
-         pattern = msad
-      else:
-         pattern = ('iadd', pattern, msad)
-   pattern = (pattern[0] + '(many-comm-expr)', *pattern[1:])
-   return pattern
-
-optimizations += [
-   (vkd3d_proton_msad(), ('msad_4x8', a, b, 0), 'options->has_msad'),
-   (('iadd', ('msad_4x8', a, b, 0), c), ('msad_4x8', a, b, c)),
-]
 
 # VKD3D-Proton patterns for FP16_OVFL=1 conversion to e4m3fn
 def vkd3d_proton_f2e4m3_ovfl(variant, x, nan):
@@ -3408,7 +3465,7 @@ for op in ['flt', 'fge', 'feq']:
 #    mix(1, (a-1)+1, condition)
 #
 # Other optimizations will rearrange the constants.
-for op in ['fadd', 'fmul', 'fmulz', 'iadd', 'imul']:
+for op in ['fadd', 'fmul', 'fmulz', 'imul']:
    optimizations += [
       ((op, ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, (op, b, d), (op, c, d)))
    ]
