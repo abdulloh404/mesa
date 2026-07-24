@@ -499,8 +499,13 @@ dump_cmdstream(void)
       uint32_t ib1_rem = regval("CP_ROQ_AVAIL_IB1") >> 16;
       uint32_t ib2_rem = regval("CP_ROQ_AVAIL_IB2") >> 16;
       rb_rem = regval("CP_ROQ_AVAIL_RB") >> 16;
-      options.ibs[1].rem += ib1_rem ? ib1_rem - 1 : 0;
-      options.ibs[2].rem += ib2_rem ? ib2_rem - 1 : 0;
+      if (is_a6xx()) {
+         options.ibs[1].rem += ib1_rem ? ib1_rem - 1 : 0;
+         options.ibs[2].rem += ib2_rem ? ib2_rem - 1 : 0;
+      } else {
+         options.ibs[1].rem += ib1_rem;
+         options.ibs[2].rem += ib2_rem;
+      }
    }
 
    printf("IB1: %" PRIx64 ", %u\n", options.ibs[1].base, options.ibs[1].rem);
