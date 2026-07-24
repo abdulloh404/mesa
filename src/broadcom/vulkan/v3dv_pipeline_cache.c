@@ -124,17 +124,22 @@ shader_variant_create_from_blob(struct v3dv_device *device,
 {
    VkResult result;
 
-   enum broadcom_shader_stage stage = blob_read_uint32(blob);
+   uint32_t stage = blob_read_uint32(blob);
+   if (stage >= BROADCOM_SHADER_STAGES)
+      return NULL;
 
    uint32_t prog_data_size = blob_read_uint32(blob);
-   /* FIXME: as we include the stage perhaps we can avoid prog_data_size? */
-   assert(prog_data_size == v3d_prog_data_size(broadcom_shader_stage_to_gl(stage)));
+   if (prog_data_size != v3d_prog_data_size(broadcom_shader_stage_to_gl(stage)))
+      return NULL;
 
    const void *prog_data = blob_read_bytes(blob, prog_data_size);
    if (blob->overrun)
       return NULL;
 
    uint32_t ulist_count = blob_read_uint32(blob);
+   if (ulist_count > (blob->end - blob->current) / sizeof(enum quniform_contents))
+      return NULL;
+
    uint32_t contents_size = sizeof(enum quniform_contents) * ulist_count;
    const void *contents_data = blob_read_bytes(blob, contents_size);
    if (blob->overrun)
@@ -154,19 +159,31 @@ shader_variant_create_from_blob(struct v3dv_device *device,
     * from the blob
     */
    struct v3d_prog_data *new_prog_data = rzalloc_size(NULL, prog_data_size);
+   if (new_prog_data == NULL)
+      return NULL;
+
    memcpy(new_prog_data, prog_data, prog_data_size);
    struct v3d_uniform_list *ulist = &new_prog_data->uniforms;
    ulist->count = ulist_count;
    ulist->contents = ralloc_array(new_prog_data, enum quniform_contents, ulist->count);
-   memcpy(ulist->contents, contents_data, contents_size);
    ulist->data = ralloc_array(new_prog_data, uint32_t, ulist->count);
+   if (ulist->contents == NULL || ulist->data == NULL) {
+      ralloc_free(new_prog_data);
+      return NULL;
+   }
+   memcpy(ulist->contents, contents_data, contents_size);
    memcpy(ulist->data, ulist_data_data, ulist_data_size);
 
-   return v3dv_shader_variant_create(device, stage,
-                                     new_prog_data, prog_data_size,
-                                     assembly_offset,
-                                     NULL, qpu_insts_size,
-                                     &result);
+   struct v3dv_shader_variant *variant =
+      v3dv_shader_variant_create(device, stage,
+                                 new_prog_data, prog_data_size,
+                                 assembly_offset,
+                                 NULL, qpu_insts_size,
+                                 &result);
+   if (variant == NULL)
+      ralloc_free(new_prog_data);
+
+   return variant;
 }
 
 static struct v3dv_pipeline_shared_data *
@@ -246,6 +263,10 @@ v3dv_pipeline_shared_data_deserialize(struct vk_pipeline_cache *cache,
    uint8_t descriptor_maps_count = blob_read_uint8(blob);
    for (uint8_t count = 0; count < descriptor_maps_count; count++) {
       uint8_t stage = blob_read_uint8(blob);
+      if (stage >= BROADCOM_SHADER_STAGES ||
+          broadcom_shader_stage_is_binning(stage) ||
+          maps[stage] != NULL)
+         goto fail;
 
       const struct v3dv_descriptor_maps *current_maps =
          blob_read_bytes(blob, sizeof(struct v3dv_descriptor_maps));
@@ -270,11 +291,17 @@ v3dv_pipeline_shared_data_deserialize(struct vk_pipeline_cache *cache,
 
    uint8_t variant_count = blob_read_uint8(blob);
 
+   uint64_t variants_assembly_size = 0;
    for (uint8_t count = 0; count < variant_count; count++) {
       uint8_t stage = blob_read_uint8(blob);
-      struct v3dv_shader_variant *variant =
-         shader_variant_create_from_blob(device, blob);
-      variants[stage] = variant;
+      if (stage >= BROADCOM_SHADER_STAGES || variants[stage] != NULL)
+         goto fail;
+
+      variants[stage] = shader_variant_create_from_blob(device, blob);
+      if (variants[stage] == NULL || variants[stage]->stage != stage)
+         goto fail;
+
+      variants_assembly_size += variants[stage]->qpu_insts_size;
    }
 
    uint32_t total_assembly_size = blob_read_uint32(blob);
@@ -282,6 +309,12 @@ v3dv_pipeline_shared_data_deserialize(struct vk_pipeline_cache *cache,
       blob_read_bytes(blob, total_assembly_size);
 
    if (blob->overrun)
+      goto fail;
+
+   /* Serializing reads the sum of the variants' qpu_insts_size back out of
+    * the assembly BO, so it must not exceed what the BO will hold.
+    */
+   if (variants_assembly_size != total_assembly_size)
       goto fail;
 
    struct v3dv_pipeline_shared_data *data =
