@@ -16,3 +16,4 @@ schedulingControls on panvk/v6-7
 VK_KHR_synchronization2 on pvr
 VK_KHR_shader_subgroup_uniform_control_flow on panvk/v6-7
 VK_KHR_shader_maximal_reconvergence on panvk/v6-7
+VK_KHR_shader_quad_control on panvk/v6-7
