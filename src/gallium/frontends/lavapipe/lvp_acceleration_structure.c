@@ -45,7 +45,8 @@ lvp_get_as_size_internal(VkGeometryTypeKHR geometry_type, uint32_t leaf_node_cou
 static VkDeviceSize
 lvp_get_as_size(VkDevice device, const struct vk_acceleration_structure_build_state *state)
 {
-   return lvp_get_as_size_internal(vk_get_as_geometry_type(state->build_info), state->leaf_node_count);
+   /* max_leaf_node_count leaves room for triangle-split duplicates. */
+   return lvp_get_as_size_internal(vk_get_as_geometry_type(state->build_info), state->max_leaf_node_count);
 }
 
 static void
@@ -145,6 +146,7 @@ lvp_enqueue_encode(VkCommandBuffer commandBuffer, struct vk_device *device, stru
       cmd->intermediate_as_addr = intermediate_bvh_addr;
       cmd->intermediate_header_addr = intermediate_header_addr;
       cmd->leaf_count = state->leaf_node_count;
+      cmd->max_leaf_count = state->max_leaf_node_count;
       cmd->geometry_type = vk_get_as_geometry_type(state->build_info);
       cmd->natural_order = state->config.internal_type == VK_INTERNAL_BUILD_TYPE_TOPDOWN;
 
@@ -366,7 +368,7 @@ ret:
 void
 lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediate_as_addr,
               VkDeviceAddress intermediate_header_addr, uint32_t leaf_count,
-              VkGeometryTypeKHR geometry_type, bool natural_order)
+              uint32_t max_leaf_count, VkGeometryTypeKHR geometry_type, bool natural_order)
 {
    const struct vk_ir_header *header = (const void *)(uintptr_t)intermediate_header_addr;
    const uint8_t *ir_bvh = (const void *)(uintptr_t)intermediate_as_addr;
@@ -377,8 +379,13 @@ lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediat
    uint32_t ir_leaf_node_size = vk_ir_node_size(geometry_type, 0);
    uint32_t output_leaf_node_size = lvp_get_leaf_node_size(geometry_type);
 
-   uint32_t root_offset = leaf_count * ir_leaf_node_size;
+   /* The IR internal-node region starts after max_leaf_count leaf slots
+    * (leaf_count originals + the triangle-split budget). */
+   uint32_t root_offset = max_leaf_count * ir_leaf_node_size;
    const struct vk_ir_box_node *ir_box_nodes = (const void *)(ir_bvh + root_offset);
+
+   /* Splitting appends duplicated triangle leaves after the originals. */
+   uint32_t total_leaf_count = leaf_count + header->td_split_leaf_alloc;
 
    output_header->bounds =
       ir_box_nodes[natural_order ? 0 : header->ir_internal_node_count - 1].base.aabb;
@@ -388,15 +395,15 @@ lvp_encode_as(struct vk_acceleration_structure *dst, VkDeviceAddress intermediat
    else
       output_header->instance_count = 0;
 
-   output_header->leaf_node_count = leaf_count;
+   output_header->leaf_node_count = total_leaf_count;
    output_header->leaf_nodes_offset = sizeof(struct lvp_bvh_header) + header->ir_internal_node_count * sizeof(struct lvp_bvh_box_node);
 
-   uint32_t bvh_size = lvp_get_as_size_internal(geometry_type, leaf_count);
+   uint32_t bvh_size = lvp_get_as_size_internal(geometry_type, max_leaf_count);
    output_header->compacted_size = bvh_size;
    output_header->serialization_size = sizeof(struct lvp_accel_struct_serialization_header) +
                                        sizeof(uint64_t) * output_header->instance_count + bvh_size;
 
-   for (uint32_t i = 0; i < header->active_leaf_count; i++) {
+   for (uint32_t i = 0; i < total_leaf_count; i++) {
       const void *ir_leaf = ir_bvh + i * ir_leaf_node_size;
       void *output_leaf = output + output_header->leaf_nodes_offset + i * output_leaf_node_size;
       switch (geometry_type) {

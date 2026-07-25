@@ -264,6 +264,10 @@ struct encode_args {
    REF(vk_ir_header) header;
    uint32_t output_bvh_offset;
    uint32_t leaf_node_count;
+   /* leaf_node_count plus the triangle-split budget: the IR (and output)
+    * internal-node regions start after this many leaf slots, and split
+    * builds append duplicated leaves after the originals. */
+   uint32_t max_leaf_node_count;
    uint32_t geometry_type;
 };
 

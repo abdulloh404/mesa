@@ -83,7 +83,8 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
       last_internal_node_min_child_count = 3;
 
    /* See CalcAccelStructInternalNodeCount (gpurt). */
-   uint32_t internal_count = (state->leaf_node_count * internal_node_max_child_count) /
+   /* max_leaf_node_count: leaves room for triangle-split duplicates. */
+   uint32_t internal_count = (state->max_leaf_node_count * internal_node_max_child_count) /
                                 (last_internal_node_min_child_count * (internal_node_max_child_count - 1)) +
                              1;
 
@@ -123,7 +124,7 @@ radv_get_acceleration_structure_layout(struct radv_device *device,
    uint32_t internal_node_size =
       radv_use_bvh8(pdev) ? sizeof(struct radv_gfx12_box_node) : sizeof(struct radv_bvh_box32_node);
 
-   uint32_t hw_leaf_node_count = state->leaf_node_count;
+   uint32_t hw_leaf_node_count = state->max_leaf_node_count;
    if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
       hw_leaf_node_count = DIV_ROUND_UP(hw_leaf_node_count, 2);
 
@@ -214,6 +215,14 @@ radv_GetAccelerationStructureBuildSizesKHR(VkDevice _device, VkAccelerationStruc
                          &device->meta_state.accel_struct_build.build_args);
 }
 
+/* Default triangle-split budget for top-down PREFER_FAST_TRACE builds, as
+ * a percentage of the leaf count (RADV_TOPDOWN_SPLIT_BUDGET overrides;
+ * 0 disables splitting).  A generous cap: the alpha overlap gate keeps
+ * actual demand well below it on real content (single-digit percent of
+ * leaves), and unused budget only costs scratch/AS sizing, not build
+ * work. */
+#define RADV_TOPDOWN_SPLIT_BUDGET_DEFAULT 50
+
 static VkDeviceSize
 radv_get_as_size(VkDevice _device, const struct vk_acceleration_structure_build_state *state)
 {
@@ -299,6 +308,21 @@ radv_get_build_config(VkDevice _device, struct vk_acceleration_structure_build_s
        state->config.internal_type != VK_INTERNAL_BUILD_TYPE_UPDATE) {
       state->config.internal_type = VK_INTERNAL_BUILD_TYPE_TOPDOWN;
       state->config.u64_keys = false;
+
+      /* Triangle-split budget (% of the leaf count; the common code
+       * clears it for builds splitting cannot handle).  The gfx12/BVH8
+       * encode's leaf-offset bookkeeping is unaudited for duplicated
+       * leaves, so keep it to the BVH4 encode for now. */
+      if (!radv_use_bvh8(pdev) &&
+          !(state->build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_DATA_ACCESS_KHR)) {
+         static int32_t budget_pct = -1;
+         if (budget_pct < 0) {
+            const char *env = getenv("RADV_TOPDOWN_SPLIT_BUDGET");
+            budget_pct = env ? atoi(env) : RADV_TOPDOWN_SPLIT_BUDGET_DEFAULT;
+            budget_pct = CLAMP(budget_pct, 0, 100);
+         }
+         state->config.split_budget_percent = budget_pct;
+      }
    }
 
    state->config.build_flags = radv_default_build_flags(pdev);
@@ -609,6 +633,7 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
          .header = intermediate_header_addr,
          .output_bvh_offset = layout.bvh_offset,
          .leaf_node_count = state->leaf_node_count,
+         .max_leaf_node_count = state->max_leaf_node_count,
          .geometry_type = vk_get_as_geometry_type(state->build_info),
       };
       radv_bvh_build_set_args(commandBuffer, &args, sizeof(args));
@@ -616,7 +641,8 @@ radv_encode_as(VkCommandBuffer commandBuffer, struct vk_device *vk_device, struc
       struct radv_dispatch_info dispatch = {
          .unaligned = true,
          .ordered = true,
-         .blocks = {MAX2(state->leaf_node_count, 1), 1, 1},
+         /* Enough threads for original + split-duplicated leaves. */
+         .blocks = {MAX2(state->max_leaf_node_count, 1), 1, 1},
       };
 
       radv_compute_dispatch(cmd_buffer, &dispatch);
@@ -680,8 +706,12 @@ radv_encode_as_gfx12(VkCommandBuffer commandBuffer, struct vk_device *vk_device,
 
       uint32_t header_update_size =
          offsetof(struct vk_ir_header, driver_internal) - offsetof(struct vk_ir_header, sync_data);
+      /* Batch compression also needs the driver_internal[] counters reset,
+       * but nothing past them: the top-down builder's td_* fields follow and
+       * header.comp still reads td_split_leaf_alloc after this update. */
       if (state->config.build_flags & RADV_BUILD_FLAG_BATCH_COMPRESS_TRIANGLES)
-         header_update_size = sizeof(struct vk_ir_header) - offsetof(struct vk_ir_header, sync_data);
+         header_update_size = offsetof(struct vk_ir_header, driver_internal) + sizeof(header.driver_internal) -
+                              offsetof(struct vk_ir_header, sync_data);
 
       const uint8_t *update_data = ((const uint8_t *)&header + offsetof(struct vk_ir_header, sync_data));
       radv_update_memory_cp(cmd_buffer, intermediate_header_addr + offsetof(struct vk_ir_header, sync_data),
@@ -1223,6 +1253,12 @@ radv_device_init_accel_struct_build_state(struct radv_device *device)
    build_args->has_update = true;
    build_args->morton_sort_workgroup_size = 512;
    build_args->morton_sort_kvs_per_thread = 2;
+
+   /* SBVH overlap gate (RADV_TOPDOWN_SPLIT_ALPHA; 0/unset = the common
+    * code's TD_SPLIT_EVAL_ALPHA default; a tiny positive value such as
+    * 1e-30 effectively disables the gate for A/B). */
+   const char *alpha_env = getenv("RADV_TOPDOWN_SPLIT_ALPHA");
+   build_args->topdown_split_alpha = alpha_env ? MAX2(strtof(alpha_env, NULL), 0.0f) : 0.0f;
 }
 
 VKAPI_ATTR void VKAPI_CALL

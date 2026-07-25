@@ -135,6 +135,17 @@ struct vk_ir_header {
    int32_t td_root_centroid_min[3];
    int32_t td_root_centroid_max[3];
    uint32_t td_root_flags_and;
+
+   /* Remaining global triangle-split allowance for this build, seeded by
+    * the driver from the split budget (leaf_count * budget% -- the extra
+    * capacity every budget-scaled buffer was sized with).  Split-eval
+    * last-finishers claim their grant from it; transiently negative
+    * during concurrent claims (claimers return any over-claim), total
+    * grants never exceed the seed. */
+   int32_t td_split_budget;
+   /* Bump allocator for duplicated IR leaf nodes: the j-th split creates
+    * its right half at leaf index original_leaf_count + j. */
+   uint32_t td_split_leaf_alloc;
 };
 
 struct vk_ir_node {
@@ -468,7 +479,13 @@ TYPE(vk_prefix_scan_partition, 4);
 #define VK_BUILD_FLAG_64BIT_KEYS (1 << 2)
 #define VK_BUILD_FLAG_HAS_QUADS (1 << 3)
 #define VK_BUILD_FLAG_TOPDOWN (1 << 4)
-#define VK_BUILD_FLAG_COUNT 5
+/* Top-down builder pipeline variant with the triangle-splitting machinery
+ * compiled in (enter/exit bin counters, the split-eval phase, the
+ * partition split path).  Builds with a zero split budget use the
+ * variant without it, whose codegen -- register allocation included --
+ * is unaffected by the splitting code. */
+#define VK_BUILD_FLAG_TOPDOWN_SPLITS (1 << 5)
+#define VK_BUILD_FLAG_COUNT 6
 
 #define VK_LEAF_BUILD_FLAGS (VK_BUILD_FLAG_ALWAYS_ACTIVE | VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | \
                              VK_BUILD_FLAG_HAS_QUADS | VK_BUILD_FLAG_TOPDOWN)
@@ -593,6 +610,14 @@ struct sah_bin {
    int32_t aabb_max[3];
    uint32_t count;
    uint32_t num_prims;
+   /* Bin of the ref's AABB min/max coordinate (same grid as count's
+    * centroid bin, clamped).  The straddler count at the boundary between
+    * bins k and k+1 is prefix(enter, k) - prefix(exit, k): refs whose box
+    * begins at or before k but ends after it.  Lets the binning
+    * last-finisher skip the split-eval phase when the chosen plane has no
+    * straddlers at all. */
+   uint32_t enter;
+   uint32_t exit;
 };
 
 /* Sentinel pool-slot index returned by find_and_claim in out_slot when no
@@ -637,21 +662,30 @@ struct sah_bin {
  * exhausted) set scratch_slot == TD_POOL_SCRATCH_SLOT_NONE; the worker
  * processes all phases inline without consulting `phase`.
  *
- * Multi-chunk tasks run two chunked phases: phase 0 = SAH binning,
- * phase 1 = single-pass partition.  The SAH split evaluation and the
- * box-node creation + child spawn are small and folded into the
- * last-finisher code of phases 0 and 1 respectively, so they never
- * appear as standalone chunked phases.  The phase advance rewrites
- * unfinished_chunks / phase and republishes the slot's header with the
- * next phase's claimable chunk count.
+ * Multi-chunk tasks cycle through TD_PHASE_BINNING → TD_PHASE_PARTITION,
+ * with TD_PHASE_SPLIT_EVAL in between when the task is a triangle-split
+ * candidate (splits pipeline variant, see topdown_taskpool.comp).  The
+ * SAH plane pick and the box-node/spawn work are small and folded into
+ * the binning and partition last-finishers respectively.  Each phase
+ * advance rewrites unfinished_chunks / phase and republishes the slot's
+ * header with the new claimable chunk count.
  */
 struct td_pool_task {
-   uint32_t start;            /* BRef start index in the level's sort buffer */
-   uint32_t count;            /* BRef count */
+   uint32_t start;            /* start of this task's RANGE in the level's sort buffer */
+   uint32_t count;            /* valid BRef count within the range */
+   /* Range size (>= count).  The slack beyond count is empty space for
+    * triangle splitting to grow into (Ganestam-Doggett rebalancing: each
+    * child inherits a share of its parent's slack proportional to its ref
+    * count).  The valid refs sit contiguously at the FRONT of the range
+    * (a left child, written ascending by the parent's partition) or at
+    * the BACK (a right child, written descending) -- refs_at_back picks;
+    * dst writes always span the full range, front/back toward the middle. */
+   uint32_t space;
+   uint32_t refs_at_back;
    uint32_t parent_id;        /* ir_node_id of the parent box node */
    uint32_t child_index;      /* 0 or 1: which child slot of the parent */
    uint32_t level;            /* tree level (picks src/dst ping-pong) */
-   uint32_t phase;            /* 0 = binning, 1 = partition (chunked phases) */
+   uint32_t phase;            /* TD_PHASE_* (chunked phases) */
    int32_t unfinished_chunks; /* decremented by finishers; last-to-zero advances */
    uint32_t scratch_slot;     /* index into pool_chunk_scratch[], or _NONE */
    /* Note: the claim counter lives in pool_header[slot] (the distributed
@@ -713,6 +747,22 @@ struct td_pool_task {
  * (< K_MIN * subgroup_size BRefs) skips the pool and runs single-warp.
  * The paper uses 14; 3 was empirically faster here. */
 #define TD_POOL_K_MIN 3u
+
+/* Chunked task phases (td_pool_task.phase). */
+#define TD_PHASE_BINNING    0u
+#define TD_PHASE_SPLIT_EVAL 1u
+#define TD_PHASE_PARTITION  2u
+
+/* SBVH overlap gate (Stich et al. 2009 Sec. 4.5): the split-eval phase is
+ * only attempted when the chosen object split's children overlap by more
+ * than this fraction of the ROOT box's surface area (lambda = SA(B1 ^ B2)
+ * > alpha * SA(root)).  Overlap deep in the tree is small relative to the
+ * root and affects few rays, so most split attempts concentrate near the
+ * top, where they pay.  The paper found alpha = 1e-5 reaches practically
+ * all of the attainable SAH improvement across scenes.  A tiny positive
+ * value (e.g. 1e-30) effectively disables the gate: any task with
+ * straddlers has lambda > 0. */
+#define TD_SPLIT_EVAL_ALPHA 1e-5
 
 /* SAH bin count for the task-pool builder.  One bin per subgroup lane,
  * capped at 32 (TD_POOL_MAX_BINS), so the lane-per-bin sweep in
@@ -783,9 +833,41 @@ struct td_pool_chunk_scratch {
    int32_t rc_centroid_min[3];
    int32_t rc_centroid_max[3];
    uint32_t rc_flags_and;
+   /* Split-evaluation (TD_PHASE_SPLIT_EVAL) accumulators, valid only for
+    * tasks that run the eval phase (inited by advance_phase_0).  Six sets
+    * at the chosen plane, Ganestam-Doggett terminology: D = disjoint refs
+    * (AABB entirely on one side), O = straddling refs binned by midpoint
+    * side (their full AABBs), S = the two split-clipped halves of each
+    * straddler (each straddler contributes one AABB to BOTH sides; the
+    * splits variant is only built for triangle-only geometry, so every
+    * straddler is splittable).  Emulated-float for atomic min/max. */
+   int32_t se_dl_min[3];
+   int32_t se_dl_max[3];
+   int32_t se_dr_min[3];
+   int32_t se_dr_max[3];
+   int32_t se_ol_min[3];
+   int32_t se_ol_max[3];
+   int32_t se_or_min[3];
+   int32_t se_or_max[3];
+   int32_t se_sl_min[3];
+   int32_t se_sl_max[3];
+   int32_t se_sr_min[3];
+   int32_t se_sr_max[3];
+   uint32_t se_n_dl;
+   uint32_t se_n_dr;
+   uint32_t se_n_ol;      /* straddlers with midpoint left */
+   uint32_t se_n_or;
+   /* Split execution state for the partition phase: how many straddlers
+    * this task may actually split (claimed from the global
+    * td_split_budget by the split-eval last-finisher; 0 when eval was
+    * skipped, lost, or the budget ran dry) and the atomic consumption
+    * counter partition chunks claim slots from. */
+   uint32_t split_grant;
+   uint32_t split_taken;
 };
 
-#define VK_TOPDOWN_BUILD_FLAGS (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS)
+#define VK_TOPDOWN_BUILD_FLAGS \
+   (VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS | VK_BUILD_FLAG_TOPDOWN_SPLITS)
 
 /* Push constants for the task-pool topdown shader:
  * a pool of task descriptors (pool_tasks) and a parallel per-slot header
@@ -810,10 +892,19 @@ struct topdown_pool_args {
    VOID_REF pool_header;            /* int32_t[pool_size], per-slot state */
    VOID_REF pool_chunk_scratch;     /* td_pool_chunk_scratch[TD_POOL_SCRATCH_SLOTS] */
    uint32_t internal_node_offset;
+   uint32_t ir_leaf_size;
    uint32_t original_leaf_count;
+   uint32_t max_leaf_count;         /* original_leaf_count + split budget: capacity
+                                     * of the sort/IR-leaf buffers and the root
+                                     * task's range (space) */
    uint32_t pool_size;
    uint32_t init_mode;              /* 1 = init dispatch (clear headers, seed root); 0 = main build */
    uint32_t persistent_wg_count;    /* W: workgroup count of the main-loop dispatch */
+   float split_alpha;               /* SBVH overlap gate: min child-overlap
+                                     * area as a fraction of the root box's
+                                     * surface area for split-eval to run
+                                     * (TD_SPLIT_EVAL_ALPHA when the driver
+                                     * passes 0) */
 };
 
 #endif

@@ -249,6 +249,27 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
    if (device->as_build_ops->get_build_config)
       device->as_build_ops->get_build_config(vk_device_to_handle(device), state);
 
+   /* Triangle splitting (top-down builder): keep the driver-requested
+    * budget only for builds splitting can handle.  Duplicated refs mean
+    * any-hit can fire more than once per triangle, so any geometry with
+    * NO_DUPLICATE_ANY_HIT_INVOCATION disables it; clipped leaf AABBs
+    * cannot be refit, so ALLOW_UPDATE disables it too. */
+   uint32_t split_pct = state->config.split_budget_percent;
+   if (state->config.internal_type != VK_INTERNAL_BUILD_TYPE_TOPDOWN ||
+       build_info->type != VK_ACCELERATION_STRUCTURE_TYPE_BOTTOM_LEVEL_KHR ||
+       vk_get_as_geometry_type(build_info) != VK_GEOMETRY_TYPE_TRIANGLES_KHR ||
+       (build_info->flags & VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR))
+      split_pct = 0;
+   for (uint32_t i = 0; split_pct > 0 && i < build_info->geometryCount; ++i) {
+      const VkAccelerationStructureGeometryKHR *geom =
+         build_info->pGeometries ? &build_info->pGeometries[i] : build_info->ppGeometries[i];
+      if (geom->flags & VK_GEOMETRY_NO_DUPLICATE_ANY_HIT_INVOCATION_BIT_KHR)
+         split_pct = 0;
+   }
+   state->split_leaf_budget = (uint32_t)((uint64_t)leaf_count * split_pct / 100);
+   state->max_leaf_node_count = leaf_count + state->split_leaf_budget;
+   state->internal_node_count = MAX2(state->max_leaf_node_count, 2) - 1;
+
    if (state->config.updateable)
       state->config.build_flags |= VK_BUILD_FLAG_ALWAYS_ACTIVE;
    if (args->propagate_cull_flags)
@@ -297,11 +318,17 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
    /* The encode passes should not need node sorting state. Reuse the space reserved for node sorting. */
    uint32_t encode_scratch_end = offset + encode_scratch_size;
 
+   /* The top-down builder ping-pongs these as td_bref arrays and needs
+    * capacity for the triangle-split budget on top of the sortable leaf
+    * count. */
+   uint32_t keyvals_size =
+      MAX2(leaf_count * keyval_size, state->max_leaf_node_count * sizeof(struct td_bref));
+
    state->scratch.sort_buffer_offset[0] = offset;
-   offset += leaf_count * keyval_size;
+   offset += keyvals_size;
 
    state->scratch.sort_buffer_offset[1] = offset;
-   offset += leaf_count * keyval_size;
+   offset += keyvals_size;
 
    state->scratch.sort_internal_offset = offset;
    /* Internal sorting data is not needed when PLOC/LBVH are invoked,
@@ -320,7 +347,9 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
    offset = MAX2(offset, encode_scratch_end);
 
    state->scratch.ir_offset = offset;
-   offset += ir_leaf_size * leaf_count;
+   state->scratch.ir_leaf_size = ir_leaf_size;
+   /* max_leaf_node_count leaves room for duplicated split leaves. */
+   offset += ir_leaf_size * state->max_leaf_node_count;
 
    state->scratch.internal_node_offset = offset;
    offset += sizeof(struct vk_ir_box_node) * state->internal_node_count;
@@ -334,13 +363,14 @@ vk_acceleration_structure_build_state_init(struct vk_acceleration_structure_buil
        * (store_task scans the header array for a free slot; completed
        * tasks free theirs), so the pool only holds the live frontier.
        * Trivial (<= 2 leaf) children are resolved inline at spawn time
-       * and never stored, so every stored task covers a disjoint segment
-       * of >= 3 leaves of the root range -- at most leaf_count / 3 slots
-       * are ever occupied at once, and leaf_count / 3 slots always leave
+       * and never stored, so every stored task covers a disjoint range of
+       * >= 3 slots of the root range -- at most max_leaf_node_count / 3
+       * slots are ever occupied at once, and that many slots always leave
        * a free one for a store.  (The init dispatch stores the root
-       * unconditionally, hence the floor of one slot.)  Work discovery
-       * is a distributed spreading scan of the header array. */
-      uint32_t pool_slots = MAX2(leaf_count / 3, 1u);
+       * unconditionally, hence the floor of one slot.)  Sized for the
+       * budgeted max ref count, since splitting grows the frontier.  Work
+       * discovery is a distributed spreading scan of the header array. */
+      uint32_t pool_slots = MAX2(state->max_leaf_node_count / 3, 1u);
       state->scratch.td_pool_size = pool_slots;
       state->scratch.td_pool_tasks_offset = offset;
       offset += sizeof(struct td_pool_task) * pool_slots;
@@ -1275,22 +1305,13 @@ topdown_taskpool_build_internal(VkCommandBuffer commandBuffer,
                                 struct vk_acceleration_structure_build_state *states,
                                 uint32_t build_count)
 {
-   VkPipeline pipeline;
    VkPipelineLayout layout;
 
-   uint32_t flags = 0;
+   uint32_t base_flags = 0;
    if (args->propagate_cull_flags)
-      flags |= VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS;
+      base_flags |= VK_BUILD_FLAG_PROPAGATE_CULL_FLAGS;
 
-   VkResult result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_TOPDOWN_TASKPOOL,
-                                                    topdown_taskpool_spv, sizeof(topdown_taskpool_spv),
-                                                    sizeof(struct topdown_pool_args),
-                                                    args, flags, &pipeline,
-                                                    false /* unaligned_dispatch */);
-   if (result != VK_SUCCESS)
-      return result;
-
-   result = vk_get_bvh_build_pipeline_layout(device, meta, sizeof(struct topdown_pool_args), &layout);
+   VkResult result = vk_get_bvh_build_pipeline_layout(device, meta, sizeof(struct topdown_pool_args), &layout);
    if (result != VK_SUCCESS)
       return result;
 
@@ -1306,8 +1327,6 @@ topdown_taskpool_build_internal(VkCommandBuffer commandBuffer,
    const uint32_t persistent_wg_count = args->topdown_persistent_wg_count ?
       args->topdown_persistent_wg_count : TD_POOL_PERSISTENT_WG_COUNT_DEFAULT;
 
-   disp->CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-
    for (uint32_t i = 0; i < build_count; ++i) {
       if (states[i].config.internal_type != VK_INTERNAL_BUILD_TYPE_TOPDOWN)
          continue;
@@ -1315,6 +1334,25 @@ topdown_taskpool_build_internal(VkCommandBuffer commandBuffer,
       uint64_t scratch_addr = states[i].build_info->scratchData.deviceAddress;
       uint64_t header_addr = scratch_addr + states[i].scratch.header_offset;
       uint32_t original_leaf_count = states[i].leaf_node_count;
+
+      /* Splitting machinery (enter/exit counters, the eval phase, the
+       * partition split path) is a pipeline variant: builds that can
+       * grant splits (budget > 0) use it; everything else gets codegen
+       * untouched by the splitting code. */
+      uint32_t flags = base_flags;
+      if (states[i].split_leaf_budget > 0)
+         flags |= VK_BUILD_FLAG_TOPDOWN_SPLITS;
+
+      VkPipeline pipeline;
+      result = vk_get_bvh_build_pipeline_spv(device, meta, VK_META_OBJECT_KEY_TOPDOWN_TASKPOOL,
+                                             topdown_taskpool_spv, sizeof(topdown_taskpool_spv),
+                                             sizeof(struct topdown_pool_args),
+                                             args, flags, &pipeline,
+                                             false /* unaligned_dispatch */);
+      if (result != VK_SUCCESS)
+         return result;
+
+      disp->CmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
 
       struct topdown_pool_args consts = {
          .header = header_addr,
@@ -1325,10 +1363,13 @@ topdown_taskpool_build_internal(VkCommandBuffer commandBuffer,
          .pool_header = scratch_addr + states[i].scratch.td_pool_header_offset,
          .pool_chunk_scratch = scratch_addr + states[i].scratch.td_pool_chunk_scratch_offset,
          .internal_node_offset = states[i].scratch.internal_node_offset - states[i].scratch.ir_offset,
+         .ir_leaf_size = states[i].scratch.ir_leaf_size,
          .original_leaf_count = original_leaf_count,
+         .max_leaf_count = states[i].max_leaf_node_count,
          .pool_size = states[i].scratch.td_pool_size,
          .init_mode = 1,
          .persistent_wg_count = persistent_wg_count,
+         .split_alpha = args->topdown_split_alpha,
       };
 
       /* Init dispatch: mark every pool slot free (TD_POOL_EMPTY) so
@@ -1437,6 +1478,8 @@ vk_cmd_build_acceleration_structures(VkCommandBuffer commandBuffer,
          struct vk_ir_header header = {
             .min_bounds = {0x7fffffff, 0x7fffffff, 0x7fffffff},
             .max_bounds = {0x80000000, 0x80000000, 0x80000000},
+            /* Triangle-split allowance (0 = splitting disabled). */
+            .td_split_budget = (int32_t)states[i].split_leaf_budget,
             /* Identity for the task-pool topdown root scene bounds
              * (emulated-float INF/-INF); flags AND-identity = all bits so the
              * inverted cull mask in the upper bits survives propagation. */

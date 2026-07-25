@@ -58,7 +58,11 @@ main()
 
    uint32_t ir_leaf_node_size = vk_ir_node_size(args.geometry_type);
    uint32_t output_leaf_node_size;
-   if (gl_GlobalInvocationID.x < args.leaf_node_count) {
+   /* Triangle splitting appends duplicated leaves after the original
+    * leaf_node_count slots; td_split_leaf_alloc is how many. */
+   uint32_t total_leaf_count =
+      args.leaf_node_count + DEREF(args.header).td_split_leaf_alloc;
+   if (gl_GlobalInvocationID.x < total_leaf_count) {
       switch (args.geometry_type) {
       case VK_GEOMETRY_TYPE_TRIANGLES_KHR: {
          output_leaf_node_size = SIZEOF(radv_bvh_triangle_node);
@@ -105,8 +109,10 @@ main()
       ? gl_GlobalInvocationID.x
       : (ir_internal_node_count - 1 - gl_GlobalInvocationID.x);
 
-   uint32_t intermediate_leaf_nodes_size = args.leaf_node_count * ir_leaf_node_size;
-   uint32_t dst_internal_offset = dst_leaf_offset + args.leaf_node_count * output_leaf_node_size;
+   /* Both leaf regions are sized for max_leaf_node_count slots (originals
+    * plus the split budget); the internal-node regions start after them. */
+   uint32_t intermediate_leaf_nodes_size = args.max_leaf_node_count * ir_leaf_node_size;
+   uint32_t dst_internal_offset = dst_leaf_offset + args.max_leaf_node_count * output_leaf_node_size;
 
    REF(vk_ir_box_node) intermediate_internal_nodes =
       REF(vk_ir_box_node)OFFSET(args.intermediate_bvh, intermediate_leaf_nodes_size);

@@ -105,6 +105,12 @@ struct vk_build_config {
    bool u64_keys;
    bool late_pair_compression;
    uint32_t build_flags;
+   /* Triangle-split budget for the top-down builder as a percentage of the
+    * leaf count (0 = splitting disabled).  Set by the driver's
+    * get_build_config; the common code additionally clears it for builds
+    * splitting cannot handle (non-triangle geometry, ALLOW_UPDATE,
+    * NO_DUPLICATE_ANY_HIT geometries, non-top-down internal type). */
+   uint32_t split_budget_percent;
 };
 
 struct vk_scratch_layout {
@@ -123,6 +129,7 @@ struct vk_scratch_layout {
    uint32_t hploc_ranges_offset;
 
    uint32_t ir_offset;
+   uint32_t ir_leaf_size;               /* stride of one IR leaf node */
    uint32_t internal_node_offset;
 
    /* Top-down SAH build scratch regions */
@@ -136,6 +143,13 @@ struct vk_acceleration_structure_build_state {
    const VkAccelerationStructureBuildGeometryInfoKHR *build_info;
    const VkAccelerationStructureBuildRangeInfoKHR *build_range_infos;
    uint32_t leaf_node_count;
+   /* Maximum leaf count the build can produce: leaf_node_count plus the
+    * triangle-split budget (== leaf_node_count when splitting is off).
+    * Size leaf-scaled buffers -- IR leaves, sort/ref buffers, the output
+    * AS leaf region -- with this; dispatch and SAH weighting keep using
+    * leaf_node_count. */
+   uint32_t max_leaf_node_count;
+   uint32_t split_leaf_budget;
    uint32_t internal_node_count;
    struct vk_scratch_layout scratch;
    struct vk_build_config config;
@@ -165,6 +179,10 @@ struct vk_acceleration_structure_build_args {
    bool propagate_cull_flags;
    bool emit_markers;
    bool has_update;
+   /* SBVH alpha gate for the top-down builder's split evaluation: minimum
+    * child-overlap area as a fraction of the root box's surface area
+    * (0 = the TD_SPLIT_EVAL_ALPHA default). */
+   float topdown_split_alpha;
 };
 
 struct vk_acceleration_structure_build_ops {
