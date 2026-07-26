@@ -422,6 +422,70 @@ optimizations += [
     (('isign', ('bcsel', c, '#a', '#b')), ('bcsel', c, ('isign', a), ('isign', b))),
 ]
 
+# Bitfield / counting optimization patterns
+optimizations += [
+    # find_lsb
+    # ufind_msb_rev can only have a 32-bit source, so we gate this on 32-bit.
+    (('find_lsb', ('bitfield_reverse', 'a@32')), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('find_lsb', 'value@64'),
+     ('ufind_msb', ('iand', 'value', ('ineg', 'value'))),
+     'options->lower_find_lsb'),
+    (('find_lsb', 'value'),
+     ('ufind_msb', ('u2u32', ('iand', 'value', ('ineg', 'value')))),
+     'options->lower_find_lsb'),
+
+    # ifind_msb
+    (('ifind_msb', ('f2i32(is_used_once)', a)), ('ufind_msb', ('f2i32', ('fabs', a))), 'true', TestStatus.XFAIL), # ifind_msb(f2i32(-1.0)) goes from ~0 to 0.
+    (('ifind_msb', ('extract_u8', a, b)),       ('ufind_msb', ('extract_u8', a, b))),
+    (('ifind_msb', ('extract_u16', a, b)),      ('ufind_msb', ('extract_u16', a, b))),
+    (('ifind_msb', ('imax', a, 1)),             ('ufind_msb', ('imax', a, 1))),
+    (('ifind_msb', 'value'),
+     ('ufind_msb', ('bcsel', ('ilt', 'value', 0), ('inot', 'value'), 'value')),
+     'options->lower_ifind_msb && !options->has_find_msb_rev && !options->has_uclz'),
+    (('ifind_msb', 'value'),
+     ('bcsel', ('ige', ('ifind_msb_rev', 'value'), 0),
+               ('isub', 31, ('ifind_msb_rev', 'value')),
+               ('ifind_msb_rev', 'value')),
+     'options->lower_ifind_msb && options->has_find_msb_rev'),
+    # uclz of an absolute value source almost always does the right thing.
+    # There are a couple problem values:
+    #
+    # * 0x80000000.  Since abs(0x80000000) == 0x80000000, uclz returns 0.
+    #   However, findMSB(int(0x80000000)) == 30.
+    #
+    # * 0xffffffff.  Since abs(0xffffffff) == 1, uclz returns 31.  Section 8.8
+    #   (Integer Functions) of the GLSL 4.50 spec says:
+    #
+    #    For a value of zero or negative one, -1 will be returned.
+    #
+    # * Negative powers of two.  uclz(abs(-(1<<x))) returns x, but
+    #   findMSB(-(1<<x)) should return x-1.
+    #
+    # For all negative number cases, including 0x80000000 and 0xffffffff, the
+    # correct value is obtained from uclz if instead of negating the (already
+    # negative) value the logical-not is used.  A conditional logical-not can
+    # be achieved by (x ^ (x >> 31)).
+    (('ifind_msb', 'value'),
+     ('isub', 31, ('uclz', ('ixor', 'value', ('ishr', 'value', 31)))),
+     'options->lower_ifind_msb && options->has_uclz'),
+
+    # uclz
+    (('uclz', a), ('umin', 32, ('ufind_msb_rev', a)), '!options->has_uclz && options->has_find_msb_rev'),
+
+    # ufind_msb
+    (('ufind_msb', 'value@32'),
+     ('bcsel', ('ige', ('ufind_msb_rev', 'value'), 0),
+               ('isub', 31, ('ufind_msb_rev', 'value')),
+               ('ufind_msb_rev', 'value')),
+     'options->lower_ufind_msb && options->has_find_msb_rev'),
+    (('ufind_msb', 'value@32'),
+     ('isub', 31, ('uclz', 'value')),
+     'options->lower_ufind_msb && options->has_uclz'),
+
+    # ufind_msb_rev
+    (('ufind_msb_rev', ('bitfield_reverse', 'a@32')), ('find_lsb', a), '!options->lower_find_lsb'),
+]
+
 # Integer multiplication / division optimization patterns (sorted by opcode, moved to top)
 optimizations += [
     # amul
@@ -2751,15 +2815,6 @@ optimizations.extend([
    # Clear the LSB
    (('iand', a, ('inot', ('ishl', 1, ('find_lsb', a)))), ('iand', a, ('inot', ('ineg', a)))),
 
-   # ufind_msb_rev can only have a 32-bit source, so we gate this on 32-bit.
-   (('find_lsb', ('bitfield_reverse', 'a@32')), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('ufind_msb_rev', ('bitfield_reverse', 'a@32')), ('find_lsb', a), '!options->lower_find_lsb'),
-
-   (('ifind_msb', ('f2i32(is_used_once)', a)), ('ufind_msb', ('f2i32', ('fabs', a))), 'true', TestStatus.XFAIL), # ifind_msb(f2i32(-1.0)) goes from ~0 to 0.
-   (('ifind_msb', ('extract_u8', a, b)),       ('ufind_msb', ('extract_u8', a, b))),
-   (('ifind_msb', ('extract_u16', a, b)),      ('ufind_msb', ('extract_u16', a, b))),
-   (('ifind_msb', ('imax', a, 1)),             ('ufind_msb', ('imax', a, 1))),
-
    (('fmul', ('bcsel(is_used_once)', c, -1.0, 1.0), b), ('bcsel', c, ('fneg', b), ('fcanonicalize', b))),
    (('fmul', ('bcsel(is_used_once)', c, 1.0, -1.0), b), ('bcsel', c, ('fcanonicalize', b), ('fneg', b))),
    (('fmulz(nsz)', ('bcsel(is_used_once)', c, -1.0, 1.0), b), ('bcsel', c, ('fneg', b), ('fcanonicalize', b))),
@@ -2874,58 +2929,6 @@ optimizations.extend([
    (('ine', ('iand(is_used_once)', ('ishl', a, '#b'), '#c'), 0), ('ine', ('iand', a, ('ushr', c, b)), 0)),
    (('ieq', ('iand(is_used_once)', ('ushr', a, '#b'), '#c'), 0), ('ieq', ('iand', a, ('ishl', c, b)), 0)),
    (('ieq', ('iand(is_used_once)', ('ishl', a, '#b'), '#c'), 0), ('ieq', ('iand', a, ('ushr', c, b)), 0)),
-
-   (('ifind_msb', 'value'),
-    ('ufind_msb', ('bcsel', ('ilt', 'value', 0), ('inot', 'value'), 'value')),
-    'options->lower_ifind_msb && !options->has_find_msb_rev && !options->has_uclz'),
-
-   (('ifind_msb', 'value'),
-    ('bcsel', ('ige', ('ifind_msb_rev', 'value'), 0),
-     ('isub', 31, ('ifind_msb_rev', 'value')),
-     ('ifind_msb_rev', 'value')),
-    'options->lower_ifind_msb && options->has_find_msb_rev'),
-
-   # uclz of an absolute value source almost always does the right thing.
-   # There are a couple problem values:
-   #
-   # * 0x80000000.  Since abs(0x80000000) == 0x80000000, uclz returns 0.
-   #   However, findMSB(int(0x80000000)) == 30.
-   #
-   # * 0xffffffff.  Since abs(0xffffffff) == 1, uclz returns 31.  Section 8.8
-   #   (Integer Functions) of the GLSL 4.50 spec says:
-   #
-   #    For a value of zero or negative one, -1 will be returned.
-   #
-   # * Negative powers of two.  uclz(abs(-(1<<x))) returns x, but
-   #   findMSB(-(1<<x)) should return x-1.
-   #
-   # For all negative number cases, including 0x80000000 and 0xffffffff, the
-   # correct value is obtained from uclz if instead of negating the (already
-   # negative) value the logical-not is used.  A conditional logical-not can
-   # be achieved by (x ^ (x >> 31)).
-   (('ifind_msb', 'value'),
-    ('isub', 31, ('uclz', ('ixor', 'value', ('ishr', 'value', 31)))),
-    'options->lower_ifind_msb && options->has_uclz'),
-
-   (('ufind_msb', 'value@32'),
-    ('bcsel', ('ige', ('ufind_msb_rev', 'value'), 0),
-     ('isub', 31, ('ufind_msb_rev', 'value')),
-     ('ufind_msb_rev', 'value')),
-    'options->lower_ufind_msb && options->has_find_msb_rev'),
-
-   (('ufind_msb', 'value@32'),
-    ('isub', 31, ('uclz', 'value')),
-    'options->lower_ufind_msb && options->has_uclz'),
-
-   (('uclz', a), ('umin', 32, ('ufind_msb_rev', a)), '!options->has_uclz && options->has_find_msb_rev'),
-
-   (('find_lsb', 'value@64'),
-    ('ufind_msb', ('iand', 'value', ('ineg', 'value'))),
-    'options->lower_find_lsb'),
-
-   (('find_lsb', 'value'),
-    ('ufind_msb', ('u2u32', ('iand', 'value', ('ineg', 'value')))),
-    'options->lower_find_lsb'),
 
    (('extract_i8', a, 'b@32'),
     ('ishr', ('ishl', a, ('imul', ('isub', 3, b), 8)), 24),
