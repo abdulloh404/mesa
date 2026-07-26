@@ -1053,6 +1053,62 @@ optimizations += [
          'cond')),
 ]
 
+# Integer min / max optimization patterns
+optimizations += [
+    # imax
+   (('imax', a, a), a),
+   (('imax', ('imax', a, b), b), ('imax', a, b)),
+   (('imax', ('imax', ('imax', a, b), c), a), ('imax', ('imax', a, b), c)),
+   (('imax', ('imin', a, b), a), a),
+   (('imax', a, ('ineg', ('iabs', a))), a),
+   (('imax', a, ('iabs', a)), ('iabs', a)),
+   (('imax', a, ('ineg', a)), ('iabs', a), '!options->lower_iabs'),
+    # With D3D booleans, imax is AND and umax is OR
+   (('imax', ('ineg', ('b2i', 'a@1')), ('ineg', ('b2i', 'b@1'))),
+    ('ineg', ('b2i', ('iand', a, b)))),
+   (('imax', ('imin', a, 1), -1), ('isign', a), '!options->lower_isign'),
+
+    # imin
+   (('imin', a, a), a),
+   (('imin', ('imin', a, b), b), ('imin', a, b)),
+   (('imin', ('imin', ('imin', a, b), c), a), ('imin', ('imin', a, b), c)),
+   (('imin', ('imax', a, b), a), a),
+   (('imin', a, ('ineg', a)), ('ineg', ('iabs', a))),
+   (('imin', a, ('ineg', ('iabs', a))), ('ineg', ('iabs', a))),
+   (('imin', a, ('iabs', a)), a),
+   (('imin', ('imax', ('imin', ('imax', a, b), c), b), c), ('imin', ('imax', a, b), c)),
+   (('imin', ('ineg', ('b2i', 'a@1')), ('ineg', ('b2i', 'b@1'))),
+    ('ineg', ('b2i', ('ior', a, b)))),
+   (('imin', ('imax', a, -1), 1), ('isign', a), '!options->lower_isign'),
+
+    # umax
+   (('umax', a, a), a),
+   (('umax', a, 0), a),
+   (('umax', a, -1), -1),
+   (('umax', ('umax', a, b), b), ('umax', a, b)),
+   (('umax', ('umax', ('umax', a, b), c), a), ('umax', ('umax', a, b), c)),
+   (('umax', ('umin', a, b), a), a),
+   (('umax', ('ineg', ('b2i', 'a@1')), ('ineg', ('b2i', 'b@1'))),
+    ('ineg', ('b2i', ('ior', a, b)))),
+   (('umax', ('b2i', 'a@1'), ('b2i', 'b@1')), ('b2i', ('ior',  a, b))),
+
+    # umin
+   (('umin', a, a), a),
+   (('umin', a, 0), 0),
+   (('umin', a, -1), a),
+   (('umin', ('umin', a, b), b), ('umin', a, b)),
+   (('umin', ('umin', ('umin', a, b), c), a), ('umin', ('umin', a, b), c)),
+   (('umin', ('umax', a, b), a), a),
+   (('umin', ('umax', ('umin', ('umax', a, b), c), b), c), ('umin', ('umax', a, b), c)),
+    # Other patterns may optimize the resulting iand tree further.
+   (('umin', ('iand', a, '#b(is_pos_power_of_two)'), ('iand', c, b)),
+    ('iand', ('iand', a, b), ('iand', c, b))),
+   (('umin', ('ineg', ('b2i', 'a@1')), ('ineg', ('b2i', 'b@1'))),
+    ('ineg', ('b2i', ('iand', a, b)))),
+   (('umin', ('b2i', 'a@1'), ('b2i', 'b@1')), ('b2i', ('iand', a, b))),
+    # 0x0f << 3 == 0x78, so that's already the maximum possible value.
+   (('umin', ('ishl', ('iand', a, 0xf), 3), 0x78), ('ishl', ('iand', a, 0xf), 3)),
+]
 
 optimizations += [
    # These will be recreated by late_algebraic if supported.
@@ -1754,32 +1810,12 @@ optimizations.extend([
    (('bcsel', a, False, b), ('iand', ('inot', a), b)),
    (('fmin', a, a), ('fcanonicalize', a)),
    (('fmax', a, a), ('fcanonicalize', a)),
-   (('imin', a, a), a),
-   (('imax', a, a), a),
-   (('umin', a, a), a),
-   (('umin', a, 0), 0),
-   (('umin', a, -1), a),
-   (('umax', a, a), a),
-   (('umax', a, 0), a),
-   (('umax', a, -1), -1),
    (('fmax', ('fmax', a, b), b), ('fmax', a, b)),
-   (('umax', ('umax', a, b), b), ('umax', a, b)),
-   (('imax', ('imax', a, b), b), ('imax', a, b)),
    (('fmin', ('fmin', a, b), b), ('fmin', a, b)),
-   (('umin', ('umin', a, b), b), ('umin', a, b)),
-   (('imin', ('imin', a, b), b), ('imin', a, b)),
    (('fmax', ('fmax', ('fmax', a, b), c), a), ('fmax', ('fmax', a, b), c)),
-   (('umax', ('umax', ('umax', a, b), c), a), ('umax', ('umax', a, b), c)),
-   (('imax', ('imax', ('imax', a, b), c), a), ('imax', ('imax', a, b), c)),
    (('fmin', ('fmin', ('fmin', a, b), c), a), ('fmin', ('fmin', a, b), c)),
-   (('umin', ('umin', ('umin', a, b), c), a), ('umin', ('umin', a, b), c)),
-   (('imin', ('imin', ('imin', a, b), c), a), ('imin', ('imin', a, b), c)),
    (('fmin', ('fmax', 'a(is_finite)', b), a), ('fmul', 1.0, a)),
    (('fmax', ('fmin', 'a(is_finite)', b), a), ('fmul', 1.0, a)),
-   (('umin', ('umax', a, b), a), a),
-   (('umax', ('umin', a, b), a), a),
-   (('imin', ('imax', a, b), a), a),
-   (('imax', ('imin', a, b), a), a),
    (('fmax(nsz)', 'a(is_a_number_not_negative)', 'b(is_not_positive)'), ('fcanonicalize', a)),
    (('fmin(nsz)', 'a(is_a_number_not_positive)', 'b(is_not_negative)'), ('fcanonicalize', a)),
    (('fmax', 'a(is_a_number_not_negative)', 'b(is_lt_zero)'), ('fcanonicalize', a)),
@@ -1803,17 +1839,11 @@ for s in [8, 16, 32, 64]:
 
 optimizations.extend([
    (('fmin', a, ('fneg', a)), ('fneg', ('fabs', a))),
-   (('imin', a, ('ineg', a)), ('ineg', ('iabs', a))),
    (('fmin', a, ('fneg', ('fabs', a))), ('fneg', ('fabs', a))),
-   (('imin', a, ('ineg', ('iabs', a))), ('ineg', ('iabs', a))),
    (('fmin', a, ('fabs', a)), ('fcanonicalize', a)),
-   (('imin', a, ('iabs', a)), a),
    (('fmax', a, ('fneg', ('fabs', a))), ('fcanonicalize', a)),
-   (('imax', a, ('ineg', ('iabs', a))), a),
    (('fmax', a, ('fabs', a)), ('fabs', a)),
-   (('imax', a, ('iabs', a)), ('iabs', a)),
    (('fmax', a, ('fneg', a)), ('fabs', a)),
-   (('imax', a, ('ineg', a)), ('iabs', a), '!options->lower_iabs'),
    (('fmax(nnan)', ('fabs', a), 0.0), ('fabs', a)),
    (('fmin', ('fmax', a, 0.0), 1.0), ('fsat', a), '!options->lower_fsat'),
    # fmax(fmin(a, 1.0), 0.0) is not NaN correct because it returns 1.0 on NaN, while
@@ -1838,8 +1868,6 @@ optimizations.extend([
    (('fsat', ('fabs(is_used_once)', ('fmul(is_used_once)', a, b))), ('fsat', ('fmul', ('fabs', a), ('fabs', b))), '!options->lower_fsat'),
    (('fsat', ('fabs(is_used_once)', ('fmul_rtz(is_used_once)', a, b))), ('fsat', ('fmul_rtz', ('fabs', a), ('fabs', b))), '!options->lower_fsat'),
    (('fmin', ('fmax', ('fmin', ('fmax', a, b), c), b), c), ('fmin', ('fmax', a, b), c)),
-   (('imin', ('imax', ('imin', ('imax', a, b), c), b), c), ('imin', ('imax', a, b), c)),
-   (('umin', ('umax', ('umin', ('umax', a, b), c), b), c), ('umin', ('umax', a, b), c)),
    # Both the left and right patterns are "b" when isnan(a), so this is exact.
    (('fmax', ('fsat', a), '#b(is_zero_to_one)'), ('fsat', ('fmax', a, b))),
    (('fmax', ('fsat(is_used_once)', a), ('fsat(is_used_once)', b)), ('fsat', ('fmax', a, b))),
@@ -1911,10 +1939,6 @@ optimizations.extend([
    # This is how SpvOpFOrdNotEqual might be implemented.  If both values are
    # numbers, then it can be replaced with fneu.
    (('ior', ('flt', 'a(is_a_number)', 'b(is_a_number)'), ('flt', b, a)), ('fneu', a, b)),
-
-   # Other patterns may optimize the resulting iand tree further.
-   (('umin', ('iand', a, '#b(is_pos_power_of_two)'), ('iand', c, b)),
-    ('iand', ('iand', a, b), ('iand', c, b))),
 ])
 
 # Float sizes
@@ -2563,18 +2587,6 @@ optimizations.extend([
    (('bcsel', a, b, b), b),
    (('fcsel', a, b, b), ('fcanonicalize', b)),
 
-   # With D3D booleans, imax is AND and umax is OR
-   (('imax', ('ineg', ('b2i', 'a@1')), ('ineg', ('b2i', 'b@1'))),
-    ('ineg', ('b2i', ('iand', a, b)))),
-   (('imin', ('ineg', ('b2i', 'a@1')), ('ineg', ('b2i', 'b@1'))),
-    ('ineg', ('b2i', ('ior', a, b)))),
-   (('umax', ('ineg', ('b2i', 'a@1')), ('ineg', ('b2i', 'b@1'))),
-    ('ineg', ('b2i', ('ior', a, b)))),
-   (('umin', ('ineg', ('b2i', 'a@1')), ('ineg', ('b2i', 'b@1'))),
-    ('ineg', ('b2i', ('iand', a, b)))),
-   (('umax', ('b2i', 'a@1'), ('b2i', 'b@1')), ('b2i', ('ior',  a, b))),
-   (('umin', ('b2i', 'a@1'), ('b2i', 'b@1')), ('b2i', ('iand', a, b))),
-
    # Clean up LLVM booleans. b2i output is 0/1 so iand is a no-op.
    (('iand', ('b2i', a), 1), ('b2i', a)),
 
@@ -2914,9 +2926,6 @@ optimizations.extend([
    (('iand', ('bfi', 0x00000007, '#a', b), 0xfffffffc),
     ('bfi', 0x00000007, ('iand', a, 0xfffffffc), b)),
 
-   # 0x0f << 3 == 0x78, so that's already the maximum possible value.
-   (('umin', ('ishl', ('iand', a, 0xf), 3), 0x78), ('ishl', ('iand', a, 0xf), 3)),
-
    (('extract_i8', ('pack_32_4x8_split', a, b, c, d), 0), ('i2i', a)),
    (('extract_i8', ('pack_32_4x8_split', a, b, c, d), 1), ('i2i', b)),
    (('extract_i8', ('pack_32_4x8_split', a, b, c, d), 2), ('i2i', c)),
@@ -3231,8 +3240,6 @@ optimizations.extend([
     ('ior', ('ishl', ('u2u32', ('f2f16', b)), 16), ('u2u32', ('f2f16', a))),
     'options->lower_pack_split'),
 
-   (('imin', ('imax', a, -1), 1), ('isign', a), '!options->lower_isign'),
-   (('imax', ('imin', a, 1), -1), ('isign', a), '!options->lower_isign'),
    # float(0 < NaN) - float(NaN < 0) = float(False) - float(False) = 0 - 0 = 0
    # Mark the new comparisons precise to prevent them being changed to 'a !=
    # 0' or 'a == 0'.
