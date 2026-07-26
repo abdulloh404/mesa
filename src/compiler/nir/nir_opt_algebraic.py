@@ -193,6 +193,22 @@ def add_fabs_fneg(pattern, replacements, commutative = True):
         result.append(to_tuple(curr))
     return result
 
+# Collapses ubfe(ubfe(a, b, c), d, e) when b, c, d, e are constants.
+def ubfe_ubfe(a, b, c, d, e):
+    inner_offset = ('iand', b, 0x1f)
+    inner_bits = ('umin', ('iand', c, 0x1f), ('isub', 32, inner_offset))
+    outer_offset = ('iand', d, 0x1f)
+    outer_bits = ('iand', e, 0x1f)
+
+    offset = ('iadd', inner_offset, outer_offset)
+    bits = ('umin', outer_bits, ('imax', ('isub', inner_bits, outer_offset), 0))
+    collapsed = ('ubfe', a, offset, bits)
+    offset_out_of_range = ('ilt', 31, offset)
+
+    # This will be constant-folded to either 0 or the collapsed ubfe,
+    # whose offset and bits operands will also be constant folded.
+    return ('bcsel', offset_out_of_range, 0, collapsed)
+
 optimize_fcanonicalize = [
    # Eliminate all fcanonicalize if we are not required to flush denormals.
    # Technically this is inexact for the case where we don't know the denorms
@@ -1573,6 +1589,154 @@ optimizations += [
     (('ixor(only_lower_16_bits_used)', ('extract_i16', a, 0), b), ('ixor', a, b)),
 ]
 
+# Integer shifts/rotates optimization patterns
+optimizations += [
+    # ishl
+    (('ishl', a, '#b'), ('imul', a, ('ishl', 1, b)), 'options->lower_bitops'),
+    # (a * #b + #c) << #d
+    # ((a * #b) << #d) + (#c << #d)
+    # (a * (#b << #d)) + (#c << #d)
+    (('ishl', ('iadd', ('imul', a, '#b'), '#c'), '#d'),
+     ('iadd', ('imul', a, ('ishl', b, d)), ('ishl', c, d))),
+    # (a * #b) << #c  =>  a * (#b << #c)
+    (('ishl', ('imul', a, '#b'), '#c'), ('imul', a, ('ishl', b, c))),
+
+    # Care must be taken here.  Shifts in NIR uses only the lower log2(bitsize)
+    # bits of the second source.  These replacements must correctly handle the
+    # case where (b % bitsize) + (c % bitsize) >= bitsize.
+    *[t for s in [8, 16, 32, 64] for t in (
+        (('ishl@{}'.format(s), ('ishl@{}'.format(s), a, '#b'), '#c'),
+         ('bcsel', ('ult', ('iadd', ('iand', b, s - 1), ('iand', c, s - 1)), s), ('ishl@{}'.format(s), a, ('iadd', b, c)), 0)),
+        (('ishl@{}'.format(s), ('iadd(is_used_once)', ('ishl@{}(is_used_once)'.format(s), a, '#b'), ('ishl@{}(is_used_once)'.format(s), c, '#d')), '#e'),
+         ('iadd', ('bcsel', ('ult', ('iadd', ('iand', b, s - 1), ('iand', e, s - 1)), s), ('ishl', a, ('iand', ('iadd', b, e), s - 1)), 0),
+                  ('bcsel', ('ult', ('iadd', ('iand', d, s - 1), ('iand', e, s - 1)), s), ('ishl', c, ('iand', ('iadd', d, e), s - 1)), 0))),
+    )],
+
+    # Optimize a pattern of address calculation created by DXVK where the offset is
+    # divided by 4 and then multipled by 4. This can be turned into an iand and the
+    # additions before can be reassociated to CSE the iand instruction.
+    *[t for size, mask in ((8, 0xff), (16, 0xffff), (32, 0xffffffff), (64, 0xffffffffffffffff)) for t in (
+        # 'a >> #b << #b' -> 'a & ~((1 << #b) - 1)'
+        (('ishl', ('ushr', 'a@{}'.format(size), '#b'), b), ('iand', a, ('ishl', mask, b))),
+        (('ishl', ('ishr', 'a@{}'.format(size), '#b'), b), ('iand', a, ('ishl', mask, b))),
+    )],
+
+    *[t for i in [1, 2, 16, 24] for t in (
+        # This pattern seems to only help in the soft-fp64 code.
+        (('ishl@32', ('iand', 'a@32', 0xffffffff >> i), i), ('ishl', a, i)),
+    )],
+
+    # This is common for address calculations.  Reassociating may enable the
+    # 'a<<c' to be CSE'd.  It also helps architectures that have an ISHLADD
+    # instruction or a constant offset field for in load / store instructions.
+    (('ishl', ('iadd', a, '#b'), '#c'), ('iadd', ('ishl', a, c), ('ishl', b, c))),
+    (('ishl', ('iadd(is_used_once)', ('iadd', a, '#b'), c), '#d'),
+     ('iadd', ('ishl', ('iadd', a, c), d), ('ishl', b, d))),
+    (('ishl', ('iadd(is_used_once)', ('iadd(is_used_once)', ('iadd', a, '#b'), c), d), '#e'),
+     ('iadd', ('ishl', ('iadd', ('iadd', a, c), d), e), ('ishl', b, e))),
+    (('ishl', ('iadd(is_used_once)', ('iadd(is_used_once)', a, '#b'), c), '#d'),
+     ('iadd', ('ishl', ('iadd', a, c), d), ('ishl', b, d))),
+
+    # SM5 32-bit shifts are defined to use the 5 least significant bits (or 4 bits for 16 bits)
+    *[t for s in [8, 16, 32, 64] for t in (
+        (('ishl', f'a@{s}', ('iand', s - 1, b)), ('ishl', a, b)),
+    )],
+
+    (('ishl', ('b2i32', ('ine', ('iand', 'a@32', '#b(is_pos_power_of_two)'), 0)), '#c'),
+     ('bcsel', ('ige', ('iand', c, 31), ('find_lsb', b)),
+               ('ishl', ('iand', a, b), ('iadd', ('iand', c, 31), ('ineg', ('find_lsb', b)))),
+               ('ushr', ('iand', a, b), ('iadd', ('ineg', ('iand', c, 31)), ('find_lsb', b))))),
+    (('ishl', ('ineg', ('b2i', a)), '#b'),
+     ('iand', ('ishl', -1, b), ('ineg', ('b2i', a)))),
+    (('ishl', ('b2i', 'a@1'), '#b'), ('bcsel', a, ('ishl', 1, b), 0)),
+    (('ishl', ('ineg', ('b2i', 'a@1')), '#b'), ('bcsel', a, ('ishl', -1, b), 0)),
+    (('ishl', 0, a), 0),
+    (('ishl', a, 0), a),
+    (('ishl', ('pack_half_2x16', ('vec2', a, 0)), 16), ('pack_half_2x16', ('vec2', 0, a))),
+    (('ishl', ('pack_half_2x16_split', a, 0), 16), ('pack_half_2x16_split', 0, a)),
+    (('ishl', ('pack_half_2x16_rtz_split', a, 0), 16), ('pack_half_2x16_rtz_split', 0, a)),
+    (('ishl', ('bfm', a, 0), b), ('bfm', a, b)),
+
+    # ishr
+    *[t for s in [8, 16, 32, 64] for t in (
+        # To get get -1 for large shifts of negative values, ishr must instead
+        # clamp the shift count to the maximum value.
+        (('ishr@{}'.format(s), ('ishr@{}'.format(s), a, '#b'), '#c'),
+         ('ishr@{}'.format(s), a, ('imin', ('iadd', ('iand', b, s - 1), ('iand', c, s - 1)), s - 1))),
+    )],
+    # SM5 32-bit shifts are defined to use the 5 least significant bits (or 4 bits for 16 bits)
+    *[t for s in [8, 16, 32, 64] for t in (
+        (('ishr', f'a@{s}', ('iand', s - 1, b)), ('ishr', a, b)),
+    )],
+    (('ishr', 0, a), 0),
+    (('ishr', -1, a), -1),
+    (('ishr', a, 0), a),
+    # Byte extraction
+    (('ishr', 'a@16',  8), ('extract_i8', a, 1), '!options->lower_extract_byte'),
+    (('ishr', 'a@32', 24), ('extract_i8', a, 3), '!options->lower_extract_byte'),
+    (('ishr', 'a@64', 56), ('extract_i8', a, 7), '!options->lower_extract_byte'),
+    (('ishr', ('iand', 'a@32', 0x0000ff00),  8), ('extract_u8', a, 1), '!options->lower_extract_byte'),
+    (('ishr', ('iand', 'a@64', 0x0000ff00),  8), ('extract_u8', a, 1), '!options->lower_extract_byte'),
+    (('ishr', ('iand',  a,     0x00ff0000), 16), ('extract_u8', a, 2), '!options->lower_extract_byte'),
+    # Word extraction
+    (('ishr', ('ishl', 'a@32', 16), 16), ('extract_i16', a, 0), '!options->lower_extract_word'),
+    (('ishr', 'a@32', 16), ('extract_i16', a, 1), '!options->lower_extract_word'),
+
+    # urol
+    (('urol@8',  a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub',  8, b))), '!options->has_rotate8'),
+    (('urol@16', a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub', 16, b))), '!options->has_rotate16'),
+    (('urol@32', a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub', 32, b))), '!options->has_rotate32'),
+    (('urol@64', a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub', 64, b)))),
+
+    # uror
+    (('uror@8',  a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub',  8, b))), '!options->has_rotate8'),
+    (('uror@16', a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub', 16, b))), '!options->has_rotate16'),
+    (('uror@32', a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub', 32, b))), '!options->has_rotate32'),
+    (('uror@64', a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub', 64, b)))),
+
+    # ushr
+    *[t for s in [8, 16, 32, 64] for t in (
+        (('ushr@{}'.format(s), ('ushr@{}'.format(s), a, '#b'), '#c'),
+         ('bcsel', ('ult', ('iadd', ('iand', b, s - 1), ('iand', c, s - 1)), s), ('ushr@{}'.format(s), a, ('iadd', b, c)), 0)),
+    )],
+
+    *[t for size, mask in ((8, 0xff), (16, 0xffff), (32, 0xffffffff), (64, 0xffffffffffffffff)) for t in (
+        # This does not trivially work with ishr.
+        (('ushr', ('ishl', 'a@{}'.format(size), '#b'), b), ('iand', a, ('ushr', mask, b))),
+    )],
+
+    # Create bitfield extract from right-shift + and pattern.
+    (('ushr', ('iand', a, ('bfm', c, b)), b), ('ubfe', a, b, c), 'options->has_bfe'),
+    (('ushr@32', ('iand(is_used_once)', a, '#b(is_const_bfm)'), '#c'),
+     ('bcsel', ('ilt', ('find_lsb', b), ('iand', c, 31)),
+              ('ushr', ('ubfe', a, ('find_lsb', b), ('bit_count', b)), ('isub', c, ('find_lsb', b))),
+              ('ishl', ('ubfe', a, ('find_lsb', b), ('bit_count', b)), ('isub', ('find_lsb', b), c))),
+     'options->has_bfe && !options->avoid_ternary_with_two_constants'),
+    # Collapse non-zero right-shift into bitfield extract.
+    (('ushr@32', ('ubfe', a, '#b', '#c'), '#d(is_5lsb_not_zero)'), ubfe_ubfe(a, b, c, d, 31)),
+
+    # SM5 32-bit shifts are defined to use the 5 least significant bits (or 4 bits for 16 bits)
+    *[t for s in [8, 16, 32, 64] for t in (
+        (('ushr', f'a@{s}', ('iand', s - 1, b)), ('ushr', a, b)),
+        (('ushr', f'a@{s}', ('ishl(is_used_once)', ('iand', b, 1), int(math.log2(s)) - 1)), ('ushr', a, ('ishl', b, int(math.log2(s)) - 1))),
+        (('ushr', f'a@{s}', ('ishl(is_used_once)', ('iand', b, 3), int(math.log2(s)) - 2)), ('ushr', a, ('ishl', b, int(math.log2(s)) - 2))),
+    )],
+    (('ushr', ('ineg', ('b2i', a)), '#b'),
+     ('iand', ('ushr', -1, b), ('ineg', ('b2i', a)))),
+    (('ushr', 0, a), 0),
+    (('ushr', a, 0), a),
+    # Byte extraction
+    (('ushr', 'a@16',  8), ('extract_u8', a, 1), '!options->lower_extract_byte'),
+    (('ushr', 'a@32', 24), ('extract_u8', a, 3), '!options->lower_extract_byte'),
+    (('ushr', 'a@64', 56), ('extract_u8', a, 7), '!options->lower_extract_byte'),
+    # Word extraction
+    (('ushr', ('ishl', 'a@32', 16), 16), ('extract_u16', a, 0), '!options->lower_extract_word'),
+    (('ushr', 'a@32', 16), ('extract_u16', a, 1), '!options->lower_extract_word'),
+
+    (('ushr', ('pack_half_2x16', ('vec2', 0, a)), 16), ('pack_half_2x16', ('vec2', a, 0))),
+    (('ushr', ('pack_half_2x16_split', 0, a), 16), ('pack_half_2x16_split', a, 0)),
+    (('ushr', ('pack_half_2x16_rtz_split', 0, a), 16), ('pack_half_2x16_rtz_split', a, 0)),
+]
 
 optimizations += [
    # These will be recreated by late_algebraic if supported.
@@ -1581,8 +1745,6 @@ optimizations += [
    (('fltu', a, b), ('inot', ('fge', a, b))),
    (('fneo', 0.0, a), ('flt', 0.0, ('fabs', a))),
    (('fequ', 0.0, a), ('inot', ('flt', 0.0, ('fabs', a)))),
-
-   (('ishl', a, '#b'), ('imul', a, ('ishl', 1, b)), 'options->lower_bitops'),
 
    (('unpack_64_2x32_split_x', ('imul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
    (('unpack_64_2x32_split_x', ('umul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
@@ -1897,126 +2059,17 @@ optimizations.extend([
    # If x < 0: 1 - fsat(x) => 1 - 0 => 1 and fsat(1 - x) => fsat(> 1) => 1
    # If x > 1: 1 - fsat(x) => 1 - 1 => 0 and fsat(1 - x) => fsat(< 0) => 0
    (('fadd', ('fneg(is_used_once)', ('fsat(is_used_once,nnan)', 'a(is_not_fmul)')), 1.0), ('fsat', ('fadd', 1.0, ('fneg', a)))),
-
-   # (a * #b + #c) << #d
-   # ((a * #b) << #d) + (#c << #d)
-   # (a * (#b << #d)) + (#c << #d)
-   (('ishl', ('iadd', ('imul', a, '#b'), '#c'), '#d'),
-    ('iadd', ('imul', a, ('ishl', b, d)), ('ishl', c, d))),
-
-   # (a * #b) << #c  =>  a * (#b << #c)
-   (('ishl', ('imul', a, '#b'), '#c'), ('imul', a, ('ishl', b, c))),
 ])
 
 optimizations.extend(optimize_fcanonicalize)
 
-# Care must be taken here.  Shifts in NIR uses only the lower log2(bitsize)
-# bits of the second source.  These replacements must correctly handle the
-# case where (b % bitsize) + (c % bitsize) >= bitsize.
-for s in [8, 16, 32, 64]:
-   mask = s - 1
-
-   ishl = "ishl@{}".format(s)
-   ishl_once = "ishl@{}(is_used_once)".format(s)
-   ishr = "ishr@{}".format(s)
-   ushr = "ushr@{}".format(s)
-
-   in_bounds = lambda x, y: ('ult', ('iadd', ('iand', x, mask), ('iand', y, mask)), s)
-
-   optimizations.extend([
-       ((ishl, (ishl, a, '#b'), '#c'), ('bcsel', in_bounds(b, c), (ishl, a, ('iadd', b, c)), 0)),
-       ((ushr, (ushr, a, '#b'), '#c'), ('bcsel', in_bounds(b, c), (ushr, a, ('iadd', b, c)), 0)),
-
-       # To get get -1 for large shifts of negative values, ishr must instead
-       # clamp the shift count to the maximum value.
-       ((ishr, (ishr, a, '#b'), '#c'),
-        (ishr, a, ('imin', ('iadd', ('iand', b, mask), ('iand', c, mask)), s - 1))),
-
-       ((ishl, ('iadd(is_used_once)', (ishl_once, a, '#b'), (ishl_once, c, '#d')), '#e'),
-        ('iadd', ('bcsel', in_bounds(b, e), ('ishl', a, ('iand', ('iadd', b, e), mask)), 0),
-                 ('bcsel', in_bounds(d, e), ('ishl', c, ('iand', ('iadd', d, e), mask)), 0))),
-   ])
-
-# Optimize a pattern of address calculation created by DXVK where the offset is
-# divided by 4 and then multipled by 4. This can be turned into an iand and the
-# additions before can be reassociated to CSE the iand instruction.
-
-for size, mask in ((8, 0xff), (16, 0xffff), (32, 0xffffffff), (64, 0xffffffffffffffff)):
-    a_sz = 'a@{}'.format(size)
-
-    optimizations.extend([
-       # 'a >> #b << #b' -> 'a & ~((1 << #b) - 1)'
-       (('ishl', ('ushr', a_sz, '#b'), b), ('iand', a, ('ishl', mask, b))),
-       (('ishl', ('ishr', a_sz, '#b'), b), ('iand', a, ('ishl', mask, b))),
-
-       # This does not trivially work with ishr.
-       (('ushr', ('ishl', a_sz, '#b'), b), ('iand', a, ('ushr', mask, b))),
-    ])
-
-# Collapses ubfe(ubfe(a, b, c), d, e) when b, c, d, e are constants.
-def ubfe_ubfe(a, b, c, d, e):
-    inner_offset = ('iand', b, 0x1f)
-    inner_bits = ('umin', ('iand', c, 0x1f), ('isub', 32, inner_offset))
-    outer_offset = ('iand', d, 0x1f)
-    outer_bits = ('iand', e, 0x1f)
-
-    offset = ('iadd', inner_offset, outer_offset)
-    bits = ('umin', outer_bits, ('imax', ('isub', inner_bits, outer_offset), 0))
-    collapsed = ('ubfe', a, offset, bits)
-    offset_out_of_range = ('ilt', 31, offset)
-
-    # This will be constant-folded to either 0 or the collapsed ubfe,
-    # whose offset and bits operands will also be constant folded.
-    return ('bcsel', offset_out_of_range, 0, collapsed)
-
 optimizations.extend([
-    # Create bitfield extract from right-shift + and pattern.
-    (('ushr', ('iand', a, ('bfm', c, b)), b),
-     ('ubfe', a, b, c), 'options->has_bfe'),
-
-    (('ushr@32', ('iand(is_used_once)', a, '#b(is_const_bfm)'), '#c'),
-     ('bcsel', ('ilt', ('find_lsb', b), ('iand', c, 0x1f)),
-      ('ushr', ('ubfe', a, ('find_lsb', b), ('bit_count', b)), ('isub', c, ('find_lsb', b))),
-      ('ishl', ('ubfe', a, ('find_lsb', b), ('bit_count', b)), ('isub', ('find_lsb', b), c))),
-     'options->has_bfe && !options->avoid_ternary_with_two_constants'),
-
     # Collapse two bitfield extracts with constant operands into a single one.
     (('ubfe', ('ubfe', a, '#b', '#c'), '#d', '#e'),
      ubfe_ubfe(a, b, c, d, e)),
-
-    # Collapse non-zero right-shift into bitfield extract.
-    (('ushr@32', ('ubfe', a, '#b', '#c'), '#d(is_5lsb_not_zero)'),
-     ubfe_ubfe(a, b, c, d, 31)),
 ])
 
-# To save space in the state tables, reduce to the set that is known to help.
-# Previously, this was range(1, 32).  In addition, a couple rules inside the
-# loop are commented out.  Revisit someday, probably after mesa/#2635 has some
-# resolution.
-for i in [1, 2, 16, 24]:
-    lo_mask = 0xffffffff >> i
-    hi_mask = (0xffffffff << i) & 0xffffffff
-
-    optimizations.extend([
-        # This pattern seems to only help in the soft-fp64 code.
-        (('ishl@32', ('iand', 'a@32', lo_mask), i), ('ishl', a, i)),
-#        (('ushr@32', ('iand', 'a@32', hi_mask), i), ('ushr', a, i)),
-#        (('ishr@32', ('iand', 'a@32', hi_mask), i), ('ishr', a, i)),
-    ])
-
 optimizations.extend([
-   # This is common for address calculations.  Reassociating may enable the
-   # 'a<<c' to be CSE'd.  It also helps architectures that have an ISHLADD
-   # instruction or a constant offset field for in load / store instructions.
-   (('ishl', ('iadd', a, '#b'), '#c'), ('iadd', ('ishl', a, c), ('ishl', b, c))),
-   (('ishl', ('iadd(is_used_once)', ('iadd', a, '#b'), c), '#d'),
-    ('iadd', ('ishl', ('iadd', a, c), d), ('ishl', b, d))),
-   (('ishl', ('iadd(is_used_once)', ('iadd(is_used_once)', ('iadd', a, '#b'), c), d), '#e'),
-    ('iadd', ('ishl', ('iadd', ('iadd', a, c), d), e), ('ishl', b, e))),
-
-   (('ishl', ('iadd(is_used_once)', ('iadd(is_used_once)', a, '#b'), c), '#d'),
-    ('iadd', ('ishl', ('iadd', a, c), d), ('ishl', b, d))),
-
    # This helps some shaders because, after some optimizations, they end up
    # with patterns like (-a < -b) || (b < a).  In an ideal world, this sort of
    # matching would be handled by CSE.
@@ -2444,24 +2497,10 @@ for s in [8, 16, 32, 64]:
        (('bcsel', ('ilt', 'a@{}'.format(s), b), b, a), ('imax', a, b), '!'+lower_imax),
        (('bcsel', ('ige', 'a@{}'.format(s), b), b, a), ('imin', a, b), '!'+lower_imin),
        (('bcsel', ('ige', 'b@{}'.format(s), a), b, a), ('imax', a, b), '!'+lower_imax),
-
-       # SM5 32-bit shifts are defined to use the 5 least significant bits (or 4 bits for 16 bits)
-       (('ishl', 'a@{}'.format(s), ('iand', s - 1, b)), ('ishl', a, b)),
-       (('ishr', 'a@{}'.format(s), ('iand', s - 1, b)), ('ishr', a, b)),
-       (('ushr', 'a@{}'.format(s), ('iand', s - 1, b)), ('ushr', a, b)),
-       (('ushr', 'a@{}'.format(s), ('ishl(is_used_once)', ('iand', b, 1), amount_bits - 1)), ('ushr', a, ('ishl', b, amount_bits - 1))),
-       (('ushr', 'a@{}'.format(s), ('ishl(is_used_once)', ('iand', b, 3), amount_bits - 2)), ('ushr', a, ('ishl', b, amount_bits - 2))),
     ])
 
 optimizations.extend([
    (('b2i', ('ine', 'a@1', 'b@1')), ('b2i', ('ixor', a, b))),
-
-   (('ishl', ('b2i32', ('ine', ('iand', 'a@32', '#b(is_pos_power_of_two)'), 0)), '#c'),
-    ('bcsel', ('ige', ('iand', c, 31), ('find_lsb', b)),
-              ('ishl', ('iand', a, b), ('iadd', ('iand', c, 31), ('ineg', ('find_lsb', b)))),
-              ('ushr', ('iand', a, b), ('iadd', ('ineg', ('iand', c, 31)), ('find_lsb', b)))
-    )
-   ),
 
    (('b2i32', ('ine', ('iand', 'a@32', '#b(is_pos_power_of_two)'), 0)),
     ('ushr', ('iand', a, b), ('find_lsb', b)), '!options->lower_bitops'),
@@ -2549,14 +2588,6 @@ optimizations.extend([
    (('bcsel', a, ('ineg', ('b2i', 'b@1')), -1), ('ineg', ('b2i', ('bcsel', a, b, True)))),
    (('bcsel', a, 0, ('ineg', ('b2i', 'b@1'))), ('ineg', ('b2i', ('bcsel', a, False, b)))),
    (('bcsel', a, -1, ('ineg', ('b2i', 'b@1'))), ('ineg', ('b2i', ('bcsel', a, True, b)))),
-
-   (('ishl', ('ineg', ('b2i', a)), '#b'),
-    ('iand', ('ishl', -1, b), ('ineg', ('b2i', a)))),
-   (('ushr', ('ineg', ('b2i', a)), '#b'),
-    ('iand', ('ushr', -1, b), ('ineg', ('b2i', a)))),
-
-   (('ishl', ('b2i', 'a@1'), '#b'), ('bcsel', a, ('ishl', 1, b), 0)),
-   (('ishl', ('ineg', ('b2i', 'a@1')), '#b'), ('bcsel', a, ('ishl', -1, b), 0)),
 ])
 
 for compare in [('fneu', a, 0.0), ('inot', ('feq', a, 0.0))]:
@@ -2628,27 +2659,12 @@ optimizations.extend([
    (('fneu', 'a(is_a_number)', a), False),
 
    # Shift optimizations
-   (('ishl', 0, a), 0),
-   (('ishl', a, 0), a),
-   (('ishr', 0, a), 0),
-   (('ishr', -1, a), -1),
-   (('ishr', a, 0), a),
-   (('ushr', 0, a), 0),
-   (('ushr', a, 0), a),
    (('bcsel', ('ieq', b, 0), a, ('ushr', a, b)), ('ushr', a, b)),
    (('bcsel', ('ieq', b, 0), a, ('ishr', a, b)), ('ishr', a, b)),
    (('bcsel', ('ieq', b, 0), a, ('ishl', a, b)), ('ishl', a, b)),
    (('bcsel', ('ine', b, 0), ('ushr', a, b), a), ('ushr', a, b)),
    (('bcsel', ('ine', b, 0), ('ishr', a, b), a), ('ishr', a, b)),
    (('bcsel', ('ine', b, 0), ('ishl', a, b), a), ('ishl', a, b)),
-   (('urol@8',  a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub',  8, b))), '!options->has_rotate8'),
-   (('urol@16', a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub', 16, b))), '!options->has_rotate16'),
-   (('urol@32', a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub', 32, b))), '!options->has_rotate32'),
-   (('urol@64', a, b), ('ior', ('ishl', a, b), ('ushr', a, ('isub', 64, b)))),
-   (('uror@8',  a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub',  8, b))), '!options->has_rotate8'),
-   (('uror@16', a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub', 16, b))), '!options->has_rotate16'),
-   (('uror@32', a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub', 32, b))), '!options->has_rotate32'),
-   (('uror@64', a, b), ('ior', ('ushr', a, b), ('ishl', a, ('isub', 64, b)))),
 
    (('bitfield_select', 0xff000000, ('ishl', 'b@32', 24), ('ushr', a, 8)), ('shfr', b, a, 8), 'options->has_shfr32'),
    (('bitfield_select', 0xffff0000, ('ishl', 'b@32', 16), ('extract_u16', a, 1)), ('shfr', b, a, 16), 'options->has_shfr32'),
@@ -2918,17 +2934,6 @@ optimizations.extend([
    (('pack_64_2x32', ('vec2', ('pack_32_2x16', ('vec2', a, b)), ('pack_32_2x16', ('vec2', c, d)))),
     ('pack_64_4x16', ('vec4', a, b, c, d)), '!options->lower_pack_64_4x16'),
 
-   # Byte extraction
-   (('ushr', 'a@16',  8), ('extract_u8', a, 1), '!options->lower_extract_byte'),
-   (('ushr', 'a@32', 24), ('extract_u8', a, 3), '!options->lower_extract_byte'),
-   (('ushr', 'a@64', 56), ('extract_u8', a, 7), '!options->lower_extract_byte'),
-   (('ishr', 'a@16',  8), ('extract_i8', a, 1), '!options->lower_extract_byte'),
-   (('ishr', 'a@32', 24), ('extract_i8', a, 3), '!options->lower_extract_byte'),
-   (('ishr', 'a@64', 56), ('extract_i8', a, 7), '!options->lower_extract_byte'),
-   (('ishr', ('iand', 'a@32', 0x0000ff00),  8), ('extract_u8', a, 1), '!options->lower_extract_byte'),
-   (('ishr', ('iand', 'a@64', 0x0000ff00),  8), ('extract_u8', a, 1), '!options->lower_extract_byte'),
-   (('ishr', ('iand',  a,     0x00ff0000), 16), ('extract_u8', a, 2), '!options->lower_extract_byte'),
-
    # Common pattern in many Vulkan CTS tests that read 8-bit integers from a
    # storage buffer.
    (('u2u8', ('extract_u16', a, 1)), ('u2u8', ('extract_u8', a, 2)), '!options->lower_extract_byte'),
@@ -2970,11 +2975,6 @@ optimizations.extend([
    (('extract_u8', ('extract_u16', a, 1), 1), ('extract_u8', a, 3)),
 
     # Word extraction
-   (('ushr', ('ishl', 'a@32', 16), 16), ('extract_u16', a, 0), '!options->lower_extract_word'),
-   (('ushr', 'a@32', 16), ('extract_u16', a, 1), '!options->lower_extract_word'),
-   (('ishr', ('ishl', 'a@32', 16), 16), ('extract_i16', a, 0), '!options->lower_extract_word'),
-   (('ishr', 'a@32', 16), ('extract_i16', a, 1), '!options->lower_extract_word'),
-
    (('ubfe', a,  0, 16), ('extract_u16', a, 0), '!options->lower_extract_word'),
    (('ubfe', a, 16, 16), ('extract_u16', a, 1), '!options->lower_extract_word'),
    (('ibfe', a,  0, 16), ('extract_i16', a, 0), '!options->lower_extract_word'),
@@ -3027,15 +3027,7 @@ optimizations.extend([
    (('unpack_32_2x16_split_x', ('extract_u16', a, 1)), ('unpack_32_2x16_split_y', a)),
 
    # Optimize half packing
-   (('ishl', ('pack_half_2x16', ('vec2', a, 0)), 16), ('pack_half_2x16', ('vec2', 0, a))),
-   (('ushr', ('pack_half_2x16', ('vec2', 0, a)), 16), ('pack_half_2x16', ('vec2', a, 0))),
-
-   (('ishl', ('pack_half_2x16_split', a, 0), 16), ('pack_half_2x16_split', 0, a)),
-   (('ushr', ('pack_half_2x16_split', 0, a), 16), ('pack_half_2x16_split', a, 0)),
    (('extract_u16', ('pack_half_2x16_split', 0, a), 1), ('pack_half_2x16_split', a, 0)),
-
-   (('ishl', ('pack_half_2x16_rtz_split', a, 0), 16), ('pack_half_2x16_rtz_split', 0, a)),
-   (('ushr', ('pack_half_2x16_rtz_split', 0, a), 16), ('pack_half_2x16_rtz_split', a, 0)),
    (('extract_u16', ('pack_half_2x16_rtz_split', 0, a), 1), ('pack_half_2x16_rtz_split', a, 0)),
 
    (('pack_uint_2x16', ('vec2', ('pack_half_2x16_rtz_split', a, 0), ('pack_half_2x16_rtz_split', b, 0))), ('pack_half_2x16_rtz_split', a, b)),
@@ -3233,9 +3225,6 @@ optimizations.extend([
     ('ibfe', 'value', 'offset', 'width'), 'true', TestStatus.XFAIL),
    (('bfm', ('umin', 'width', ('iadd', 32, ('ineg', ('iand', 31, 'offset')))), 'offset'),
     ('bfm', 'width', 'offset'), 'true', TestStatus.XFAIL),
-
-   # open-coded BFM
-   (('ishl', ('bfm', a, 0), b), ('bfm', a, b)),
 
    # Section 8.8 (Integer Functions) of the GLSL 4.60 spec says:
    #
