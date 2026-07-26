@@ -124,13 +124,12 @@ def partial_bcsel_eval(op, commutative):
             ((op, '#d', ('bcsel', a, '#b', '#c')), ('bcsel', a, (op, d, b), (op, d, c))),
         ])
 
-    if not op in ['bitz', 'bitnz']:
-        result.extend([
-            ((op, ('b2f', 'a@1'), '#b'), ('bcsel', a, (op, 1.0, b), (op, 0.0, b))),
-            ((op, ('b2i', 'a@1'), '#b'), ('bcsel', a, (op, 1, b), (op, 0, b))),
-        ])
+    result.extend([
+        ((op, ('b2f', 'a@1'), '#b'), ('bcsel', a, (op, 1.0, b), (op, 0.0, b))),
+        ((op, ('b2i', 'a@1'), '#b'), ('bcsel', a, (op, 1, b), (op, 0, b))),
+    ])
 
-    if not op in ['bitz', 'bitnz'] and not commutative:
+    if not commutative:
         result.extend([
             ((op, '#b', ('b2f', 'a@1')), ('bcsel', a, (op, b, 1.0), (op, b, 0.0))),
             ((op, '#b', ('b2i', 'a@1')), ('bcsel', a, (op, b, 1), (op, b, 0))),
@@ -666,6 +665,395 @@ optimizations += [
     (('umul_unorm_4x8_vc4', a, ~0), a),
 ]
 
+def opt_packed_icomp(op, repl):
+    return [
+        ((op, ('pack_64_2x32_split', a, 0), ('pack_64_2x32_split', b, 0)), (repl, a, b)),
+        ((op, ('pack_64_2x32_split', a, 0), '#b(is_upper_half_zero)'), (repl, a, ('unpack_64_2x32_split_x', b))),
+        ((op, '#a(is_upper_half_zero)', ('pack_64_2x32_split', b, 0)), (repl, ('unpack_64_2x32_split_x', a), b)),
+
+        ((op, ('pack_64_2x32_split', 0, a), ('pack_64_2x32_split', 0, b)), (op, a, b)),
+        ((op, ('pack_64_2x32_split', 0, a), '#b(is_lower_half_zero)'), (op, a, ('unpack_64_2x32_split_y', b))),
+        ((op, '#a(is_lower_half_zero)', ('pack_64_2x32_split', 0, b)), (op, ('unpack_64_2x32_split_y', a), b)),
+    ]
+
+# Optimize comparisons with up-casts
+def skip_comp_upcast(op, type, commutative):
+    prefix = type[0]
+    result = []
+
+    for N, M in itertools.product(type_sizes(type), repeat=2):
+        if N == 1 or N >= M:
+            continue
+
+        cond = 'true'
+        if N == 8:
+            cond = 'options->support_8bit_alu'
+        elif N == 16:
+            cond = 'options->support_16bit_alu'
+        x2xM = '{0}2{0}{1}'.format(prefix, M)
+        x2xN = '{0}2{0}{1}'.format(prefix, N)
+        aN = 'a@' + str(N)
+
+        # Up-casts are lossless so for correctly signed comparisons of
+        # up-casted values we can do the comparison at the largest of the two
+        # original sizes and drop one or both of the casts.  (We have
+        # optimizations to drop the no-op casts which this may generate.)
+        for P in type_sizes(type):
+            if P == 1 or P > N:
+                continue
+
+            bP = 'b@' + str(P)
+            result.append(((op, (x2xM, aN), (x2xM, bP)), (op, a, (x2xN, b)), cond))
+
+            if not commutative:
+                result.append(((op, (x2xM, bP), (x2xM, aN)), (op, (x2xN, b), a), cond))
+
+    return result
+
+# Generic substitution helper (mirrors add_fabs_fneg()'s machinery): deep
+# replace the placeholder tokens in a nested-tuple rule with the values in
+# `replacements`.
+def replace(pattern, replacements):
+    if isinstance(pattern, tuple):
+        return tuple(replace(x, replacements) for x in pattern)
+    return replacements.get(pattern, pattern) if isinstance(pattern, str) else pattern
+
+# Instantiate `pattern` for the domain implied by its op over every (N, M)
+# up-cast pair, ad-hoc replacing the placeholder tokens with the size/bound
+# values.  The conversion family ('i2iM'/'i2iN' for int, 'u2uM'/'u2uN' for uint),
+# plus placeholder tokens ('aN', 'bN', 'lo', 'hi', 'cond') are substituted per
+# (N, M).  lo/hi are the smaller/larger bound of the small type.
+def foreach_int_size(pattern):
+    op = pattern[0][0]
+    signed = op[0] == 'i'
+    results = []
+
+    for N, M in itertools.product(type_sizes('int'), repeat=2):
+        if N == 1 or N >= M:
+            continue
+
+        cond = 'options->support_8bit_alu' if N == 8 else \
+               'options->support_16bit_alu' if N == 16 else 'true'
+        aN, bN = 'a@{0}'.format(N), 'b@{0}'.format(N)
+
+        if signed:
+            lo, hi = -(1 << (N - 1)), (1 << (N - 1)) - 1
+        else:
+            lo, hi = 0, (1 << N) - 1
+
+        replacements = {
+            'i2iM': 'i2i{0}'.format(M), 'i2iN': 'i2i{0}'.format(N),
+            'u2uM': 'u2u{0}'.format(M), 'u2uN': 'u2u{0}'.format(N),
+            'aN': aN, 'bN': bN, 'lo': lo, 'hi': hi, 'cond': cond,
+        }
+        results.append(tuple(replace(elem, replacements) for elem in pattern))
+
+    return results
+
+# Integer comparisons optimization patterns
+optimizations += [
+    # ball_iequalN
+    # "all_equal(eq(a, b), vec(~0))" is the same as "all_equal(a, b)"
+    *[t for ncomp in [2, 3, 4, 8, 16] for t in (
+        # The test suite rejects the tests for the >=4 components, because they're just too slow to run
+        (('ball_iequal' + str(ncomp), ('ieq', a, b), ~0), ('ball_iequal' + str(ncomp), a, b),
+         'true', TestStatus.UNSUPPORTED if ncomp >= 4 else TestStatus.PASS),
+        (('ball_iequal' + str(ncomp), ('feq', a, b), ~0), ('ball_fequal' + str(ncomp), a, b),
+         'true', TestStatus.UNSUPPORTED if ncomp >= 4 else TestStatus.PASS),
+    )],
+
+    # bany_inequalN
+    # "any_nequal(neq(a, b), vec(0))" is the same as "any_nequal(a, b)"
+    *[t for ncomp in [2, 3, 4, 8, 16] for t in (
+        # The test suite rejects the tests for the >=4 components, because they're just too slow to run
+        (('bany_inequal' + str(ncomp), ('ine', a, b), 0), ('bany_inequal' + str(ncomp), a, b),
+         'true', TestStatus.UNSUPPORTED if ncomp >= 4 else TestStatus.PASS),
+        (('bany_inequal' + str(ncomp), ('fneu', a, b), 0), ('bany_fnequal' + str(ncomp), a, b),
+         'true', TestStatus.UNSUPPORTED if ncomp >= 4 else TestStatus.PASS),
+    )],
+
+    # bitnz
+    (('bitnz', ('bcsel(is_used_once)', a, b, '#c'), '#d'), ('bcsel', a, ('bitnz', b, d), ('bitnz', c, d))),
+    (('bitnz', ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, ('bitnz', b, d), ('bitnz', c, d))),
+    (('bitnz', ('bcsel', a, '#b', '#c'), '#d'), ('bcsel', a, ('bitnz', b, d), ('bitnz', c, d))),
+    (('bitnz', '#d', ('bcsel(is_used_once)', a, b, '#c')), ('bcsel', a, ('bitnz', d, b), ('bitnz', d, c))),
+    (('bitnz', '#d', ('bcsel(is_used_once)', a, '#b', c)), ('bcsel', a, ('bitnz', d, b), ('bitnz', d, c))),
+    (('bitnz', '#d', ('bcsel', a, '#b', '#c')), ('bcsel', a, ('bitnz', d, b), ('bitnz', d, c))),
+
+    # bitz
+    (('bitz', ('bcsel(is_used_once)', a, b, '#c'), '#d'), ('bcsel', a, ('bitz', b, d), ('bitz', c, d))),
+    (('bitz', ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, ('bitz', b, d), ('bitz', c, d))),
+    (('bitz', ('bcsel', a, '#b', '#c'), '#d'), ('bcsel', a, ('bitz', b, d), ('bitz', c, d))),
+    (('bitz', '#d', ('bcsel(is_used_once)', a, b, '#c')), ('bcsel', a, ('bitz', d, b), ('bitz', d, c))),
+    (('bitz', '#d', ('bcsel(is_used_once)', a, '#b', c)), ('bcsel', a, ('bitz', d, b), ('bitz', d, c))),
+    (('bitz', '#d', ('bcsel', a, '#b', '#c')), ('bcsel', a, ('bitz', d, b), ('bitz', d, c))),
+    (('bitz', a, b), ('inot', ('bitnz', a, b))),
+
+    # ieq
+    (('ieq', ('iand', a, '#b(is_pos_power_of_two)'), b), ('ine', ('iand', a, b), 0)),
+    (('ieq', ('ushr(is_used_once)', a, '#b'), 0), ('ult', a, ('ishl', 1, b))),
+    (('ieq', 'a', ('inot', 'a')), False),
+    (('ieq', ('ineg', a), '#b'),  ('ieq', a, ('ineg', b))),
+    (('ieq', ('inot', a), '#b'),  ('ieq', a, ('inot', b))),
+    (('ieq', ('iabs', a), 0),  ('ieq', a, 0)),
+    (('ieq', ('bit_count(is_used_once)', a), 0),  ('ieq', a, 0)),
+    (('ieq', ('ineg', a), ('ineg', b)), ('ieq', a, b)),
+    (('ieq', ('inot', a), ('inot', b)), ('ieq', a, b)),
+    (('ieq', ('iadd', a, b), a), ('ieq', b, 0)),
+    (('ieq', 'a@1', False), ('inot', a)),
+    (('ieq', 'a@1', True), a),
+    (('ieq', ('b2i', 'a@1'), ('b2i', 'b@1')), ('ieq', a, b)),
+    *partial_bcsel_eval('ieq', True),
+
+    # Simplify logic to detect sign of an integer.
+    *[t for s in [8, 16, 32, 64] for t in (
+        (('ieq', ('iand', 'a@{}'.format(s), 1 << (s - 1)), 0),            ('ige', a, 0)),
+        (('ieq', ('iand', 'a@{}'.format(s), 1 << (s - 1)), 1 << (s - 1)), ('ilt', a, 0)),
+        (('ieq', ('ushr', 'a@{}'.format(s), s - 1), 0), ('ige', a, 0)),
+        (('ieq', ('ushr', 'a@{}'.format(s), s - 1), 1), ('ilt', a, 0)),
+        (('ieq', ('ishr', 'a@{}'.format(s), s - 1), 0), ('ige', a, 0)),
+        (('ieq', ('ishr', 'a@{}'.format(s), s - 1), -1), ('ilt', a, 0)),
+    )],
+
+    # These follow from the preceeding uge and ult patterns if various patterns
+    # like uge(0, a) or ult(a, 1) are replaced with ieq or ine comparisons with
+    # zero.
+    (('ieq', ('umin', '#a', b), 0), ('ior', ('ieq', a, 0), ('ieq', b, 0))),
+    (('ieq', ('umax', '#a', b), 0), ('iand', ('ieq', a, 0), ('ieq', b, 0))),
+
+    (('ieq', ('b2i', 'a@1'), ('ineg', ('b2i', 'b@1'))), ('inot', ('ior', a, b))),
+    (('ieq', a, a), True),
+    (('ieq', a, True), a),
+    (('ieq(is_not_used_by_if)', a, False), ('inot', 'a')),
+
+    (('ieq', ('umin', ('ineg', ('b2i', 'a@1')), b), 0), ('ior', ('inot', a), ('ieq', b, 0))),
+    (('ieq', ('umax', ('ineg', ('b2i', 'a@1')), b), 0), ('iand' , ('inot', a), ('ieq', b, 0))),
+    (('ieq', ('umin', ('b2i', 'a@1'), b), 0), ('ior', ('inot', a), ('ieq', b, 0))),
+    (('ieq', ('umax', ('b2i', 'a@1'), b), 0), ('iand' , ('inot', a), ('ieq', b, 0))),
+    (('ieq', ('iand', ('extract_u8',  a, '#b'), '#c'), 0), ('ieq', ('iand', a, ('ishl', ('iand', c, 0x00ff), ('imul', ('i2i32', b),  8))), 0)),
+    (('ieq', ('iand', ('extract_u16(is_used_once)', a, '#b'), '#c'), 0), ('ieq', ('iand', a, ('ishl', ('iand', c, 0xffff), ('imul', ('i2i32', b), 16))), 0)),
+
+    *opt_packed_icomp('ieq', 'ieq'),
+
+    (('ieq', 'a@64', 0), ('ieq', ('ior', ('unpack_64_2x32_split_x', a), ('unpack_64_2x32_split_y', a)), 0), '(options->lower_int64_options & nir_lower_icmp64) != 0'),
+    (('ieq', ('ibfe(is_used_once)', a, '#b', '#c'), 0), ('ieq', ('iand', a, ('ishl', ('ushr', 0xffffffff, ('ineg', c)), b)), 0), 'true', TestStatus.XFAIL),
+    (('ieq', ('ubfe(is_used_once)', a, '#b', '#c'), 0), ('ieq', ('iand', a, ('ishl', ('ushr', 0xffffffff, ('ineg', c)), b)), 0), 'true', TestStatus.XFAIL),
+    (('ieq', ('iand(is_used_once)', ('ushr', a, '#b'), '#c'), 0), ('ieq', ('iand', a, ('ishl', c, b)), 0)),
+    (('ieq', ('iand(is_used_once)', ('ishl', a, '#b'), '#c'), 0), ('ieq', ('iand', a, ('ushr', c, b)), 0)),
+
+    *skip_comp_upcast('ieq', 'int', True),
+    *skip_comp_upcast('ieq', 'uint', True),
+
+    # The next bit doesn't work on floats because the range checks would
+    # get way too complicated.  These are only emitted for int/uint.  If we're
+    # up-casting and comparing to a constant, we can unfold the comparison into a
+    # comparison with the shrunk down constant and a check that the constant fits
+    # in the smaller bit size.
+    *foreach_int_size(
+        (('ieq', ('i2iM', 'aN'), '#b'),
+         ('iand', ('ieq', a, ('i2iN', b)), ('ieq', ('i2iM', ('i2iN', b)), b)),
+         'cond')),
+    *foreach_int_size(
+        (('ieq', ('u2uM', 'aN'), '#b'),
+         ('iand', ('ieq', a, ('u2uN', b)), ('ieq', ('u2uM', ('u2uN', b)), b)),
+         'cond')),
+
+    # ige
+    (('ige', ('iand', a, b), '#b(is_pos_power_of_two)'), ('ine', ('iand', a, b), 0)),
+    *partial_bcsel_eval('ige', False),
+
+    (('ige', a, ('imin', b, a)), True),
+    (('ige', ('imax', a, b), a), True),
+    (('ige', a, ('imax', b, a)), ('ige', a, b)),
+    (('ige', ('imin', a, b), a), ('ige', b, a)),
+    (('ige', '#a', ('imin', '#b', c)), ('ior', ('ige', a, b), ('ige', a, c))),
+    (('ige', ('imax', '#a', b), '#c'), ('ior', ('ige', a, c), ('ige', b, c))),
+    (('ige', '#a', ('imax', '#b', c)), ('iand', ('ige', a, b), ('ige', a, c))),
+    (('ige', ('imin', '#a', b), '#c'), ('iand', ('ige', a, c), ('ige', b, c))),
+    (('ige', ('ineg', ('b2i', 'a@1')), 0), ('inot', a)),
+    (('ige', a, a), True),
+
+    *opt_packed_icomp('ige', 'uge'),
+    # These are done here instead of in the backend because the int64 lowering
+    # pass will make a mess of the patterns.  The first patterns are
+    # conditioned on nir_lower_minmax64 because it was not clear that it was
+    # always an improvement on platforms that have real int64 support.  No
+    # shaders in shader-db hit this, so it was hard to say one way or the
+    # other.
+    (('ige', ('imax(is_used_once)', 'a@64', 'b@64'), 0), ('ige', ('imax', ('unpack_64_2x32_split_y', a), ('unpack_64_2x32_split_y', b)), 0), '(options->lower_int64_options & nir_lower_minmax64) != 0'),
+    (('ige', ('imin(is_used_once)', 'a@64', 'b@64'), 0), ('ige', ('imin', ('unpack_64_2x32_split_y', a), ('unpack_64_2x32_split_y', b)), 0), '(options->lower_int64_options & nir_lower_minmax64) != 0'),
+    (('ige', 'a@64', 0), ('ige', ('unpack_64_2x32_split_y', a), 0), '(options->lower_int64_options & nir_lower_icmp64) != 0'),
+
+    *skip_comp_upcast('ige', 'int', False),
+    *foreach_int_size(
+        (('ige', ('i2iM', 'aN'), '#b'),
+         ('iand', ('ige', 'hi', b), ('ior', ('ige', 'lo', b), ('ige', a, ('i2iN', b)))),
+         'cond')),
+    *foreach_int_size(
+        (('ige', '#a', ('i2iM', 'bN')),
+         ('iand', ('ige', a, 'lo'), ('ior', ('ige', a, 'hi'), ('ige', ('i2iN', a), b))),
+         'cond')),
+
+    # ilt
+    (('ilt', ('iand', a, b), '#b(is_pos_power_of_two)'), ('ieq', ('iand', a, b), 0)),
+    *partial_bcsel_eval('ilt', False),
+
+    (('ilt', a, ('imax', b, a)), ('ilt', a, b)),
+    (('ilt', ('imin', a, b), a), ('ilt', b, a)),
+    (('ilt', a, ('imin', b, a)), False),
+    (('ilt', ('imax', a, b), a), False),
+    (('ilt', '#a', ('imax', '#b', c)), ('ior', ('ilt', a, b), ('ilt', a, c))),
+    (('ilt', ('imin', '#a', b), '#c'), ('ior', ('ilt', a, c), ('ilt', b, c))),
+    (('ilt', '#a', ('imin', '#b', c)), ('iand', ('ilt', a, b), ('ilt', a, c))),
+    (('ilt', ('imax', '#a', b), '#c'), ('iand', ('ilt', a, c), ('ilt', b, c))),
+    (('ilt', ('ineg', ('b2i', 'a@1')), 0), a),
+    (('ilt', a, a), False),
+
+    *opt_packed_icomp('ilt', 'ult'),
+
+    (('ilt', ('imax(is_used_once)', 'a@64', 'b@64'), 0), ('ilt', ('imax', ('unpack_64_2x32_split_y', a), ('unpack_64_2x32_split_y', b)), 0), '(options->lower_int64_options & nir_lower_minmax64) != 0'),
+    (('ilt', ('imin(is_used_once)', 'a@64', 'b@64'), 0), ('ilt', ('imin', ('unpack_64_2x32_split_y', a), ('unpack_64_2x32_split_y', b)), 0), '(options->lower_int64_options & nir_lower_minmax64) != 0'),
+    (('ilt', 'a@64', 0), ('ilt', ('unpack_64_2x32_split_y', a), 0), '(options->lower_int64_options & nir_lower_icmp64) != 0'),
+
+    *skip_comp_upcast('ilt', 'int', False),
+    *foreach_int_size(
+        (('ilt', ('i2iM', 'aN'), '#b'),
+         ('iand', ('ilt', 'lo', b), ('ior', ('ilt', 'hi', b), ('ilt', a, ('i2iN', b)))),
+         'cond')),
+    *foreach_int_size(
+        (('ilt', '#a', ('i2iM', 'bN')),
+         ('iand', ('ilt', a, 'hi'), ('ior', ('ilt', a, 'lo'), ('ilt', ('i2iN', a), b))),
+         'cond')),
+
+    # ine
+    (('ine', ('iand', a, '#b(is_pos_power_of_two)'), b), ('ieq', ('iand', a, b), 0)),
+    (('ine', ('ushr(is_used_once)', a, '#b'), 0), ('uge', a, ('ishl', 1, b))),
+    (('ine', 'a', ('inot', 'a')), True),
+    (('ine', ('ineg', a), '#b'),  ('ine', a, ('ineg', b))),
+    (('ine', ('inot', a), '#b'),  ('ine', a, ('inot', b))),
+    (('ine', ('iabs', a), 0),  ('ine', a, 0)),
+    (('ine', ('bit_count(is_used_once)', a), 0),  ('ine', a, 0)),
+    (('ine', ('ineg', a), ('ineg', b)), ('ine', a, b)),
+    (('ine', ('inot', a), ('inot', b)), ('ine', a, b)),
+    (('ine', ('iadd', a, b), a), ('ine', b, 0)),
+    (('ine', 'a@1', False), a),
+    (('ine', 'a@1', True), ('inot', a)),
+    (('ine', ('b2i', 'a@1'), ('b2i', 'b@1')), ('ixor', a, b)),
+    *partial_bcsel_eval('ine', True),
+
+    # Simplify logic to detect sign of an integer.
+    *[t for s in [8, 16, 32, 64] for t in (
+       (('ine', ('iand', 'a@{}'.format(s), 1 << (s - 1)), 1 << (s - 1)), ('ige', a, 0)),
+       (('ine', ('iand', 'a@{}'.format(s), 1 << (s - 1)), 0),            ('ilt', a, 0)),
+       (('ine', ('ushr', 'a@{}'.format(s), s - 1), 0), ('ilt', a, 0)),
+       (('ine', ('ushr', 'a@{}'.format(s), s - 1), 1), ('ige', a, 0)),
+       (('ine', ('ishr', 'a@{}'.format(s), s - 1), 0), ('ilt', a, 0)),
+       (('ine', ('ishr', 'a@{}'.format(s), s - 1), -1), ('ige', a, 0)),
+    )],
+
+    (('ine', ('umax', '#a', b), 0), ('ior', ('ine', a, 0), ('ine', b, 0))),
+    (('ine', ('umin', '#a', b), 0), ('iand', ('ine', a, 0), ('ine', b, 0))),
+    (('ine', ('b2i', 'a@1'), ('ineg', ('b2i', 'b@1'))), ('ior', a, b)),
+    (('ine', a, a), False),
+    (('ine(is_not_used_by_if)', a, True), ('inot', a)),
+    (('ine', a, False), a),
+    (('ine', ('umin', ('ineg', ('b2i', 'a@1')), b), 0), ('iand', a, ('ine', b, 0))),
+    (('ine', ('umax', ('ineg', ('b2i', 'a@1')), b), 0), ('ior' , a, ('ine', b, 0))),
+    (('ine', ('umin', ('b2i', 'a@1'), b), 0), ('iand', a, ('ine', b, 0))),
+    (('ine', ('umax', ('b2i', 'a@1'), b), 0), ('ior' , a, ('ine', b, 0))),
+    (('ine', ('iand', ('extract_u8',  a, '#b'), '#c'), 0), ('ine', ('iand', a, ('ishl', ('iand', c, 0x00ff), ('imul', ('i2i32', b),  8))), 0)),
+    (('ine', ('iand', ('extract_u16(is_used_once)', a, '#b'), '#c'), 0), ('ine', ('iand', a, ('ishl', ('iand', c, 0xffff), ('imul', ('i2i32', b), 16))), 0)),
+
+    *opt_packed_icomp('ine', 'ine'),
+
+    (('ine', 'a@64', 0), ('ine', ('ior', ('unpack_64_2x32_split_x', a), ('unpack_64_2x32_split_y', a)), 0), '(options->lower_int64_options & nir_lower_icmp64) != 0'),
+    (('ine', ('ibfe(is_used_once)', a, '#b', '#c'), 0), ('ine', ('iand', a, ('ishl', ('ushr', 0xffffffff, ('ineg', c)), b)), 0), 'true', TestStatus.XFAIL),
+    (('ine', ('ubfe(is_used_once)', a, '#b', '#c'), 0), ('ine', ('iand', a, ('ishl', ('ushr', 0xffffffff, ('ineg', c)), b)), 0), 'true', TestStatus.XFAIL),
+    (('ine', ('iand(is_used_once)', ('ushr', a, '#b'), '#c'), 0), ('ine', ('iand', a, ('ishl', c, b)), 0)),
+    (('ine', ('iand(is_used_once)', ('ishl', a, '#b'), '#c'), 0), ('ine', ('iand', a, ('ushr', c, b)), 0)),
+
+    *skip_comp_upcast('ine', 'int', True),
+    *skip_comp_upcast('ine', 'uint', True),
+    *foreach_int_size(
+        (('ine', ('i2iM', 'aN'), '#b'),
+         ('ior', ('ine', a, ('i2iN', b)), ('ine', ('i2iM', ('i2iN', b)), b)),
+         'cond')),
+    *foreach_int_size(
+        (('ine', ('u2uM', 'aN'), '#b'),
+         ('ior', ('ine', a, ('u2uN', b)), ('ine', ('u2uM', ('u2uN', b)), b)),
+         'cond')),
+
+    # uge
+    (('uge', ('iand', a, '#b(is_pos_power_of_two)'), b), ('ine', ('iand', a, b), 0)),
+    *partial_bcsel_eval('uge', False),
+
+    (('uge', a, 1), ('ine', a, 0)),
+    (('uge', 0, a), ('ieq', a, 0)),
+    (('uge', a, ('umin', b, a)), True),
+    (('uge', ('umax', a, b), a), True),
+    (('uge', a, ('umax', b, a)), ('uge', a, b)),
+    (('uge', ('umin', a, b), a), ('uge', b, a)),
+    (('uge', a, ('iand', b, a)), True),
+    (('uge', ('ior', a, b), a), True),
+    (('uge', '#a', ('umin', '#b', c)), ('ior', ('uge', a, b), ('uge', a, c))),
+    (('uge', ('umax', '#a', b), '#c'), ('ior', ('uge', a, c), ('uge', b, c))),
+    (('uge', '#a', ('umax', '#b', c)), ('iand', ('uge', a, b), ('uge', a, c))),
+    (('uge', ('umin', '#a', b), '#c'), ('iand', ('uge', a, c), ('uge', b, c))),
+    (('uge', a, a), True),
+
+    *opt_packed_icomp('uge', 'uge'),
+    *skip_comp_upcast('uge', 'uint', False),
+    *foreach_int_size(
+        (('uge', ('u2uM', 'aN'), '#b'),
+         ('iand', ('uge', 'hi', b), ('ior', ('uge', 'lo', b), ('uge', a, ('u2uN', b)))),
+         'cond')),
+    *foreach_int_size(
+        (('uge', '#a', ('u2uM', 'bN')),
+         ('iand', ('uge', a, 'lo'), ('ior', ('uge', a, 'hi'), ('uge', ('u2uN', a), b))),
+         'cond')),
+
+    # ult
+    (('ult', ('iand', a, '#b(is_pos_power_of_two)'), b), ('ieq', ('iand', a, b), 0)),
+    *partial_bcsel_eval('ult', False),
+
+    (('ult', a, 1), ('ieq', a, 0)),
+    (('ult', 0, a), ('ine', a, 0)),
+    (('ult', a, ('umax', b, a)), ('ult', a, b)),
+    (('ult', ('umin', a, b), a), ('ult', b, a)),
+    (('ult', a, ('umin', b, a)), False),
+    (('ult', ('umax', a, b), a), False),
+    (('ult', a, ('iand', b, a)), False),
+    (('ult', ('ior', a, b), a), False),
+    (('ult', '#a', ('umax', '#b', c)), ('ior', ('ult', a, b), ('ult', a, c))),
+    (('ult', ('umin', '#a', b), '#c'), ('ior', ('ult', a, c), ('ult', b, c))),
+    (('ult', '#a', ('umin', '#b', c)), ('iand', ('ult', a, b), ('ult', a, c))),
+    (('ult', ('umax', '#a', b), '#c'), ('iand', ('ult', a, c), ('ult', b, c))),
+    (('ult', a, a), False),
+    (('ult', a, 0), False),
+    # UINT32_MAX < a just checks the high half of a 64-bit value. This occurs
+    # when lowering convert_uint_sat(ulong). Although the replacement is more
+    # instructions, it replaces a 64-bit instruction with a 32-bit instruction
+    # and a move that will likely be coalesced.
+    (('ult', 0xffffffff, 'a@64'), ('ine', ('unpack_64_2x32_split_y', a), 0)),
+
+    *opt_packed_icomp('ult', 'ult'),
+    # 0u < uint(a) <=> uint(a) != 0u
+    (('ult', 0, 'a@64'), ('ine', ('ior', ('unpack_64_2x32_split_x', a), ('unpack_64_2x32_split_y', a)), 0), '(options->lower_int64_options & nir_lower_icmp64) != 0'),
+    (('ult', a, ('umin', ('iand', a, b), c)), False),
+    (('ult', 31, ('umin', '#bits(is_ult_32)', a)), False),
+
+    *skip_comp_upcast('ult', 'uint', False),
+    *foreach_int_size(
+        (('ult', ('u2uM', 'aN'), '#b'),
+         ('iand', ('ult', 'lo', b), ('ior', ('ult', 'hi', b), ('ult', a, ('u2uN', b)))),
+         'cond')),
+    *foreach_int_size(
+        (('ult', '#a', ('u2uM', 'bN')),
+         ('iand', ('ult', a, 'hi'), ('ior', ('ult', a, 'lo'), ('ult', ('u2uN', a), b))),
+         'cond')),
+]
+
+
 optimizations += [
    # These will be recreated by late_algebraic if supported.
    # Lowering here means we don't have to duplicate all other optimization patterns.
@@ -701,14 +1089,6 @@ optimizations += [
    (('ior', ('iand', a, b), ('ior', a, c)), ('ior', a, c)),
    # (a & b) & (a | c)  =>  b & (a & (a | c))  =>  b & a
    (('iand', ('iand', a, b), ('ior', a, c)), ('iand', a, b)),
-   (('ieq', ('iand', a, '#b(is_pos_power_of_two)'), b), ('ine', ('iand', a, b), 0)),
-   (('ine', ('iand', a, '#b(is_pos_power_of_two)'), b), ('ieq', ('iand', a, b), 0)),
-   (('uge', ('iand', a, '#b(is_pos_power_of_two)'), b), ('ine', ('iand', a, b), 0)),
-   (('ult', ('iand', a, '#b(is_pos_power_of_two)'), b), ('ieq', ('iand', a, b), 0)),
-   (('ige', ('iand', a, b), '#b(is_pos_power_of_two)'), ('ine', ('iand', a, b), 0)),
-   (('ilt', ('iand', a, b), '#b(is_pos_power_of_two)'), ('ieq', ('iand', a, b), 0)),
-   (('ieq', ('ushr(is_used_once)', a, '#b'), 0), ('ult', a, ('ishl', 1, b))),
-   (('ine', ('ushr(is_used_once)', a, '#b'), 0), ('uge', a, ('ishl', 1, b))),
    (('~fadd', ('fneg', a), a), 0.0),
    (('fadd(nnan)', ('fneg', a), a), 0.0),
    (('~fadd', ('fneg', a), ('fadd', a, b)), ('fcanonicalize', b)),
@@ -1177,9 +1557,6 @@ optimizations.extend([
    (('iand', ('ilt', a, b), ('ilt', b, a)), False),
    (('iand', ('ult', a, b), ('ult', b, a)), False),
 
-   (('ieq', 'a', ('inot', 'a')), False),
-   (('ine', 'a', ('inot', 'a')), True),
-
    # This helps some shaders because, after some optimizations, they end up
    # with patterns like (-a < -b) || (b < a).  In an ideal world, this sort of
    # matching would be handled by CSE.
@@ -1199,22 +1576,6 @@ optimizations.extend([
    (('fge', -0.0, a), ('fge', 0.0, a)),
    (('fneu', a, -0.0), ('fneu', 0.0, a)),
    (('feq', -0.0, a), ('feq', a, 0.0)),
-
-   (('ieq', ('ineg', a), '#b'),  ('ieq', a, ('ineg', b))),
-   (('ine', ('ineg', a), '#b'),  ('ine', a, ('ineg', b))),
-   (('ieq', ('inot', a), '#b'),  ('ieq', a, ('inot', b))),
-   (('ine', ('inot', a), '#b'),  ('ine', a, ('inot', b))),
-   (('ieq', ('iabs', a), 0),  ('ieq', a, 0)),
-   (('ine', ('iabs', a), 0),  ('ine', a, 0)),
-
-   (('ieq', ('bit_count(is_used_once)', a), 0),  ('ieq', a, 0)),
-   (('ine', ('bit_count(is_used_once)', a), 0),  ('ine', a, 0)),
-
-   (('ieq', ('ineg', a), ('ineg', b)), ('ieq', a, b)),
-   (('ine', ('ineg', a), ('ineg', b)), ('ine', a, b)),
-   (('ieq', ('inot', a), ('inot', b)), ('ieq', a, b)),
-   (('ine', ('inot', a), ('inot', b)), ('ine', a, b)),
-
    (('fneu', ('fabs', a), 0.0), ('fneu', a, 0.0)),
    (('feq', ('fabs', a), 0.0), ('feq', a, 0.0)),
    (('fneu', ('fabs', a), ('fabs', a)), ('fneu', a, a)),
@@ -1294,18 +1655,6 @@ optimizations.extend([
    (('fneu', ('~fadd(is_used_once)', a, '#b(is_finite)'), '#c(is_finite)'), ('fneu', a, ('fadd', c, ('fneg', b)))),
    (('flt',  '#c(is_finite)', ('~fadd(is_used_once)', a, '#b(is_finite)')), ('flt', ('fadd', c, ('fneg', b)), a)),
    (('fge',  '#c(is_finite)', ('~fadd(is_used_once)', a, '#b(is_finite)')), ('fge', ('fadd', c, ('fneg', b)), a)),
-
-
-   # Cannot remove the addition from ilt or ige due to overflow.
-   (('ieq', ('iadd', a, b), a), ('ieq', b, 0)),
-   (('ine', ('iadd', a, b), a), ('ine', b, 0)),
-
-   (('ieq', 'a@1', False), ('inot', a)),
-   (('ieq', 'a@1', True), a),
-   (('ieq', ('b2i', 'a@1'), ('b2i', 'b@1')), ('ieq', a, b)),
-   (('ine', 'a@1', False), a),
-   (('ine', 'a@1', True), ('inot', a)),
-   (('ine', ('b2i', 'a@1'), ('b2i', 'b@1')), ('ixor', a, b)),
 
    (('fneu', ('u2f', a), 0.0), ('ine', a, 0)),
    (('feq', ('u2f', a), 0.0), ('ieq', a, 0)),
@@ -1443,28 +1792,13 @@ optimizations.extend([
    (('fmax(nsz)', a, -0.0), ('fmax', a, 0.0)),
 ])
 
-for op in ['ine', 'ieq', 'ilt', 'ige', 'ult', 'uge', 'bitz', 'bitnz',
-           'fneu', 'feq', 'flt', 'fge', 'fneo', 'fequ']:
-    optimizations.extend(partial_bcsel_eval(op, op in ['feq', 'fneu', 'fequ', 'fneo', 'ine', 'ieq']))
+for op in ['fneu', 'feq', 'flt', 'fge', 'fneo', 'fequ']:
+    optimizations.extend(partial_bcsel_eval(op, op in ['feq', 'fneu', 'fequ', 'fneo']))
 
 # Integer sizes
 for s in [8, 16, 32, 64]:
     optimizations.extend([
        (('iand@{}'.format(s), a, ('inot', ('ishr', a, s - 1))), ('imax', a, 0)),
-
-       # Simplify logic to detect sign of an integer.
-       (('ieq', ('iand', 'a@{}'.format(s), 1 << (s - 1)), 0),            ('ige', a, 0)),
-       (('ine', ('iand', 'a@{}'.format(s), 1 << (s - 1)), 1 << (s - 1)), ('ige', a, 0)),
-       (('ine', ('iand', 'a@{}'.format(s), 1 << (s - 1)), 0),            ('ilt', a, 0)),
-       (('ieq', ('iand', 'a@{}'.format(s), 1 << (s - 1)), 1 << (s - 1)), ('ilt', a, 0)),
-       (('ine', ('ushr', 'a@{}'.format(s), s - 1), 0), ('ilt', a, 0)),
-       (('ieq', ('ushr', 'a@{}'.format(s), s - 1), 0), ('ige', a, 0)),
-       (('ieq', ('ushr', 'a@{}'.format(s), s - 1), 1), ('ilt', a, 0)),
-       (('ine', ('ushr', 'a@{}'.format(s), s - 1), 1), ('ige', a, 0)),
-       (('ine', ('ishr', 'a@{}'.format(s), s - 1), 0), ('ilt', a, 0)),
-       (('ieq', ('ishr', 'a@{}'.format(s), s - 1), 0), ('ige', a, 0)),
-       (('ieq', ('ishr', 'a@{}'.format(s), s - 1), -1), ('ilt', a, 0)),
-       (('ine', ('ishr', 'a@{}'.format(s), s - 1), -1), ('ige', a, 0)),
     ])
 
 optimizations.extend([
@@ -1816,11 +2150,6 @@ optimizations.extend([
 
    (('ior', a, ('ieq', a, False)), True),
 
-   (('uge', a, 1), ('ine', a, 0)),
-   (('ult', a, 1), ('ieq', a, 0)),
-   (('uge', 0, a), ('ieq', a, 0)),
-   (('ult', 0, a), ('ine', a, 0)),
-
    (('b2i', ('ine', 'a@1', 'b@1')), ('b2i', ('ixor', a, b))),
 
    (('ishl', ('b2i32', ('ine', ('iand', 'a@32', '#b(is_pos_power_of_two)'), 0)), '#c'),
@@ -1862,52 +2191,6 @@ optimizations.extend([
    (('flt', ('fmax', a, b), a), False),
    (('fge(nnan)', a, ('fmax', b, a)), ('fge', a, b)),
    (('fge(nnan)', ('fmin', a, b), a), ('fge', b, a)),
-
-   (('ilt', a, ('imax', b, a)), ('ilt', a, b)),
-   (('ilt', ('imin', a, b), a), ('ilt', b, a)),
-   (('ige', a, ('imin', b, a)), True),
-   (('ige', ('imax', a, b), a), True),
-   (('ult', a, ('umax', b, a)), ('ult', a, b)),
-   (('ult', ('umin', a, b), a), ('ult', b, a)),
-   (('uge', a, ('umin', b, a)), True),
-   (('uge', ('umax', a, b), a), True),
-   (('ilt', a, ('imin', b, a)), False),
-   (('ilt', ('imax', a, b), a), False),
-   (('ige', a, ('imax', b, a)), ('ige', a, b)),
-   (('ige', ('imin', a, b), a), ('ige', b, a)),
-   (('ult', a, ('umin', b, a)), False),
-   (('ult', ('umax', a, b), a), False),
-   (('uge', a, ('umax', b, a)), ('uge', a, b)),
-   (('uge', ('umin', a, b), a), ('uge', b, a)),
-   (('ult', a, ('iand', b, a)), False),
-   (('ult', ('ior', a, b), a), False),
-   (('uge', a, ('iand', b, a)), True),
-   (('uge', ('ior', a, b), a), True),
-
-   (('ilt', '#a', ('imax', '#b', c)), ('ior', ('ilt', a, b), ('ilt', a, c))),
-   (('ilt', ('imin', '#a', b), '#c'), ('ior', ('ilt', a, c), ('ilt', b, c))),
-   (('ige', '#a', ('imin', '#b', c)), ('ior', ('ige', a, b), ('ige', a, c))),
-   (('ige', ('imax', '#a', b), '#c'), ('ior', ('ige', a, c), ('ige', b, c))),
-   (('ult', '#a', ('umax', '#b', c)), ('ior', ('ult', a, b), ('ult', a, c))),
-   (('ult', ('umin', '#a', b), '#c'), ('ior', ('ult', a, c), ('ult', b, c))),
-   (('uge', '#a', ('umin', '#b', c)), ('ior', ('uge', a, b), ('uge', a, c))),
-   (('uge', ('umax', '#a', b), '#c'), ('ior', ('uge', a, c), ('uge', b, c))),
-   (('ilt', '#a', ('imin', '#b', c)), ('iand', ('ilt', a, b), ('ilt', a, c))),
-   (('ilt', ('imax', '#a', b), '#c'), ('iand', ('ilt', a, c), ('ilt', b, c))),
-   (('ige', '#a', ('imax', '#b', c)), ('iand', ('ige', a, b), ('ige', a, c))),
-   (('ige', ('imin', '#a', b), '#c'), ('iand', ('ige', a, c), ('ige', b, c))),
-   (('ult', '#a', ('umin', '#b', c)), ('iand', ('ult', a, b), ('ult', a, c))),
-   (('ult', ('umax', '#a', b), '#c'), ('iand', ('ult', a, c), ('ult', b, c))),
-   (('uge', '#a', ('umax', '#b', c)), ('iand', ('uge', a, b), ('uge', a, c))),
-   (('uge', ('umin', '#a', b), '#c'), ('iand', ('uge', a, c), ('uge', b, c))),
-
-   # These follow from the preceeding uge and ult patterns if various patterns
-   # like uge(0, a) or ult(a, 1) are replaced with ieq or ine comparisons with
-   # zero.
-   (('ieq', ('umin', '#a', b), 0), ('ior', ('ieq', a, 0), ('ieq', b, 0))),
-   (('ine', ('umax', '#a', b), 0), ('ior', ('ine', a, 0), ('ine', b, 0))),
-   (('ieq', ('umax', '#a', b), 0), ('iand', ('ieq', a, 0), ('ieq', b, 0))),
-   (('ine', ('umin', '#a', b), 0), ('iand', ('ine', a, 0), ('ine', b, 0))),
 
    # Thanks to sign extension, the ishr(a, b) is negative if and only if a is
    # negative.
@@ -1967,8 +2250,6 @@ for s in [8, 16, 32, 64]:
 optimizations.extend([
    (('iand', ('ineg', ('b2i', 'a@1')), b),
     ('bcsel', a, b, 0)),
-   (('ige', ('ineg', ('b2i', 'a@1')), 0), ('inot', a)),
-   (('ilt', ('ineg', ('b2i', 'a@1')), 0), a),
    (('bcsel', a, ('b2i', 'b@1'), ('b2i', 'c@1')), ('b2i', ('bcsel', a, b, c))),
    (('bcsel', a, ('b2i', 'b@1'), 0), ('b2i', ('bcsel', a, b, False))),
    (('bcsel', a, ('b2i', 'b@1'), 1), ('b2i', ('bcsel', a, b, True))),
@@ -1987,9 +2268,6 @@ optimizations.extend([
     ('iand', ('ishl', -1, b), ('ineg', ('b2i', a)))),
    (('ushr', ('ineg', ('b2i', a)), '#b'),
     ('iand', ('ushr', -1, b), ('ineg', ('b2i', a)))),
-
-   (('ine', ('b2i', 'a@1'), ('ineg', ('b2i', 'b@1'))), ('ior', a, b)),
-   (('ieq', ('b2i', 'a@1'), ('ineg', ('b2i', 'b@1'))), ('inot', ('ior', a, b))),
 
    (('ishl', ('b2i', 'a@1'), '#b'), ('bcsel', a, ('ishl', 1, b), 0)),
    (('ishl', ('ineg', ('b2i', 'a@1')), '#b'), ('bcsel', a, ('ishl', -1, b), 0)),
@@ -2069,12 +2347,6 @@ optimizations.extend([
    # float versions when the source must be a number.  Generally, NaN cmp NaN
    # produces the opposite result of X cmp X.  flt is the outlier.  NaN < NaN
    # is false, and, for any number X, X < X is also false.
-   (('ilt', a, a), False),
-   (('ige', a, a), True),
-   (('ieq', a, a), True),
-   (('ine', a, a), False),
-   (('ult', a, a), False),
-   (('uge', a, a), True),
    (('flt', a, a), False),
    (('fge', 'a(is_a_number)', a), True),
    (('feq', 'a(is_a_number)', a), True),
@@ -2282,12 +2554,8 @@ optimizations.extend([
    # Trig
    (('fsin', a), lowered_sincos(0.5), 'options->lower_sincos'),
    (('fcos', a), lowered_sincos(0.75), 'options->lower_sincos'),
-   # Boolean simplifications
-   (('ieq', a, True), a),
-   (('ine(is_not_used_by_if)', a, True), ('inot', a)),
-   (('ine', a, False), a),
-   (('ieq(is_not_used_by_if)', a, False), ('inot', 'a')),
-   (('bcsel', a, True, False), a),
+    # Boolean simplifications
+    (('bcsel', a, True, False), a),
    (('bcsel', a, False, True), ('inot', a)),
    (('bcsel', True, b, c), b),
    (('bcsel', False, b, c), c),
@@ -2309,15 +2577,6 @@ optimizations.extend([
 
    # Clean up LLVM booleans. b2i output is 0/1 so iand is a no-op.
    (('iand', ('b2i', a), 1), ('b2i', a)),
-
-   (('ine', ('umin', ('ineg', ('b2i', 'a@1')), b), 0), ('iand', a, ('ine', b, 0))),
-   (('ine', ('umax', ('ineg', ('b2i', 'a@1')), b), 0), ('ior' , a, ('ine', b, 0))),
-   (('ine', ('umin', ('b2i', 'a@1'), b), 0), ('iand', a, ('ine', b, 0))),
-   (('ine', ('umax', ('b2i', 'a@1'), b), 0), ('ior' , a, ('ine', b, 0))),
-   (('ieq', ('umin', ('ineg', ('b2i', 'a@1')), b), 0), ('ior', ('inot', a), ('ieq', b, 0))),
-   (('ieq', ('umax', ('ineg', ('b2i', 'a@1')), b), 0), ('iand' , ('inot', a), ('ieq', b, 0))),
-   (('ieq', ('umin', ('b2i', 'a@1'), b), 0), ('ior', ('inot', a), ('ieq', b, 0))),
-   (('ieq', ('umax', ('b2i', 'a@1'), b), 0), ('iand' , ('inot', a), ('ieq', b, 0))),
 
    # Conversions
    (('f2i', ('ftrunc', a)), ('f2i', a)),
@@ -2418,8 +2677,6 @@ optimizations.extend([
    (('flt', 'a(is_not_negative)',          'b(is_not_positive)'),          False),
    (('flt', 'a(is_a_number_not_positive)', 'b(is_a_number_gt_zero)'),      True),
    (('flt', 'a(is_a_number_lt_zero)',      'b(is_a_number_not_negative)'), True),
-
-   (('ult', a, 0), False),
 ])
 
 # Doing a 32-bit fadd/fmul on 16-bit operands is equivalent to a 16-bit
@@ -2559,11 +2816,6 @@ optimizations.extend([
    (('iand', ('extract_u8',  a, 0), '#b'), ('iand', a, ('iand', b, 0x00ff))),
    (('iand', ('extract_u16', a, 0), '#b'), ('iand', a, ('iand', b, 0xffff))),
 
-   (('ieq', ('iand', ('extract_u8',  a, '#b'), '#c'), 0), ('ieq', ('iand', a, ('ishl', ('iand', c, 0x00ff), ('imul', ('i2i32', b),  8))), 0)),
-   (('ine', ('iand', ('extract_u8',  a, '#b'), '#c'), 0), ('ine', ('iand', a, ('ishl', ('iand', c, 0x00ff), ('imul', ('i2i32', b),  8))), 0)),
-   (('ieq', ('iand', ('extract_u16(is_used_once)', a, '#b'), '#c'), 0), ('ieq', ('iand', a, ('ishl', ('iand', c, 0xffff), ('imul', ('i2i32', b), 16))), 0)),
-   (('ine', ('iand', ('extract_u16(is_used_once)', a, '#b'), '#c'), 0), ('ine', ('iand', a, ('ishl', ('iand', c, 0xffff), ('imul', ('i2i32', b), 16))), 0)),
-
     # Word extraction
    (('ushr', ('ishl', 'a@32', 16), 16), ('extract_u16', a, 0), '!options->lower_extract_word'),
    (('ushr', 'a@32', 16), ('extract_u16', a, 1), '!options->lower_extract_word'),
@@ -2688,12 +2940,6 @@ optimizations.extend([
    (('unpack_64_2x32_split_x', ('imul(is_used_once)', 'a@64', b)),
     ('imul', ('u2u32', a), ('u2u32', b))),
 
-   # UINT32_MAX < a just checks the high half of a 64-bit value. This occurs
-   # when lowering convert_uint_sat(ulong). Although the replacement is more
-   # instructions, it replaces a 64-bit instruction with a 32-bit instruction
-   # and a move that will likely be coalesced.
-   (('ult', 0xffffffff, 'a@64'), ('ine', ('unpack_64_2x32_split_y', a), 0)),
-
    # Redundant trip through 8-bit
    (('i2i16', ('u2u8', ('iand', 'a@16', 1))), ('iand', 'a@16', 1)),
    (('u2u16', ('u2u8', ('iand', 'a@16', 1))), ('iand', 'a@16', 1)),
@@ -2721,26 +2967,9 @@ for op in ('extract_u8', 'extract_i8'):
    optimizations.extend([((op, ('ishl', 'a@32', 24 - 8 * i), 3), (op, a, i)) for i in range(2, -1, -1)])
    optimizations.extend([((op, ('ishl', 'a@64', 56 - 8 * i), 7), (op, a, i)) for i in range(6, -1, -1)])
 
-def opt_packed_icomp(op, repl):
-    return [
-        ((op, ('pack_64_2x32_split', a, 0), ('pack_64_2x32_split', b, 0)), (repl, a, b)),
-        ((op, ('pack_64_2x32_split', a, 0), '#b(is_upper_half_zero)'), (repl, a, ('unpack_64_2x32_split_x', b))),
-        ((op, '#a(is_upper_half_zero)', ('pack_64_2x32_split', b, 0)), (repl, ('unpack_64_2x32_split_x', a), b)),
-
-        ((op, ('pack_64_2x32_split', 0, a), ('pack_64_2x32_split', 0, b)), (op, a, b)),
-        ((op, ('pack_64_2x32_split', 0, a), '#b(is_lower_half_zero)'), (op, a, ('unpack_64_2x32_split_y', b))),
-        ((op, '#a(is_lower_half_zero)', ('pack_64_2x32_split', 0, b)), (op, ('unpack_64_2x32_split_y', a), b)),
-    ]
-
-for op, repl in [('ieq', 'ieq'), ('ine', 'ine'),
-                 ('ult', 'ult'), ('ilt', 'ult'),
-                 ('uge', 'uge'), ('ige', 'uge')]:
-    optimizations.extend(opt_packed_icomp(op, repl))
-
 optimizations.extend([
    # Lower all Subtractions first - they can get recombined later
    (('fsub', a, b), ('fadd', a, ('fneg', b))),
-   (('bitz', a, b), ('inot', ('bitnz', a, b))),
 
    # Propagate negation up multiplication chains
    (('fmul(is_used_by_non_fsat)', ('fneg', a), b), ('fneg', ('fmul', a, b))),
@@ -2842,24 +3071,6 @@ optimizations.extend([
    (('vec2', ('iadd@32', a, c), ('iadd', ('iadd', b, d), ('uadd_carry', a, c))),
      ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('pack_64_2x32_split', c, d))), '!(options->lower_int64_options & nir_lower_iadd64)'),
 
-   # These are done here instead of in the backend because the int64 lowering
-   # pass will make a mess of the patterns.  The first patterns are
-   # conditioned on nir_lower_minmax64 because it was not clear that it was
-   # always an improvement on platforms that have real int64 support.  No
-   # shaders in shader-db hit this, so it was hard to say one way or the
-   # other.
-   (('ilt', ('imax(is_used_once)', 'a@64', 'b@64'), 0), ('ilt', ('imax', ('unpack_64_2x32_split_y', a), ('unpack_64_2x32_split_y', b)), 0), '(options->lower_int64_options & nir_lower_minmax64) != 0'),
-   (('ilt', ('imin(is_used_once)', 'a@64', 'b@64'), 0), ('ilt', ('imin', ('unpack_64_2x32_split_y', a), ('unpack_64_2x32_split_y', b)), 0), '(options->lower_int64_options & nir_lower_minmax64) != 0'),
-   (('ige', ('imax(is_used_once)', 'a@64', 'b@64'), 0), ('ige', ('imax', ('unpack_64_2x32_split_y', a), ('unpack_64_2x32_split_y', b)), 0), '(options->lower_int64_options & nir_lower_minmax64) != 0'),
-   (('ige', ('imin(is_used_once)', 'a@64', 'b@64'), 0), ('ige', ('imin', ('unpack_64_2x32_split_y', a), ('unpack_64_2x32_split_y', b)), 0), '(options->lower_int64_options & nir_lower_minmax64) != 0'),
-   (('ilt', 'a@64', 0), ('ilt', ('unpack_64_2x32_split_y', a), 0), '(options->lower_int64_options & nir_lower_icmp64) != 0'),
-   (('ige', 'a@64', 0), ('ige', ('unpack_64_2x32_split_y', a), 0), '(options->lower_int64_options & nir_lower_icmp64) != 0'),
-
-   (('ine', 'a@64', 0), ('ine', ('ior', ('unpack_64_2x32_split_x', a), ('unpack_64_2x32_split_y', a)), 0), '(options->lower_int64_options & nir_lower_icmp64) != 0'),
-   (('ieq', 'a@64', 0), ('ieq', ('ior', ('unpack_64_2x32_split_x', a), ('unpack_64_2x32_split_y', a)), 0), '(options->lower_int64_options & nir_lower_icmp64) != 0'),
-   # 0u < uint(a) <=> uint(a) != 0u
-   (('ult', 0, 'a@64'), ('ine', ('ior', ('unpack_64_2x32_split_x', a), ('unpack_64_2x32_split_y', a)), 0), '(options->lower_int64_options & nir_lower_icmp64) != 0'),
-
    (('ibitfield_extract', 'value@32', 'offset', 'bits'),
     ('bcsel', ('ult', 31, 'bits'), 'value',
               ('ibfe', 'value', 'offset', 'bits')),
@@ -2901,8 +3112,6 @@ optimizations.extend([
    (('bfm', ('iand', 31, 'bits'), 'offset'), ('bfm', 'bits', 'offset')),
 
    # Optimizations for ubitfield_extract(value, offset, umin(bits, 32-(offset&0x1f))) and such
-   (('ult', a, ('umin', ('iand', a, b), c)), False),
-   (('ult', 31, ('umin', '#bits(is_ult_32)', a)), False),
    (('ubfe', 'value', 'offset', ('umin', 'width', ('iadd', 32, ('ineg', ('iand', 31, 'offset'))))),
     ('ubfe', 'value', 'offset', 'width'), 'true', TestStatus.XFAIL),
    (('ibfe', 'value', 'offset', ('umin', 'width', ('iadd', 32, ('ineg', ('iand', 31, 'offset'))))),
@@ -2926,15 +3135,6 @@ optimizations.extend([
 
    (('b2i32', ('ine', ('ubfe', a, b, 1), 0)), ('ubfe', a, b, 1)),
    (('b2i32', ('ine', ('ibfe', a, b, 1), 0)), ('ubfe', a, b, 1)), # ubfe in the replacement is correct
-   (('ine', ('ibfe(is_used_once)', a, '#b', '#c'), 0), ('ine', ('iand', a, ('ishl', ('ushr', 0xffffffff, ('ineg', c)), b)), 0), 'true', TestStatus.XFAIL),
-   (('ieq', ('ibfe(is_used_once)', a, '#b', '#c'), 0), ('ieq', ('iand', a, ('ishl', ('ushr', 0xffffffff, ('ineg', c)), b)), 0), 'true', TestStatus.XFAIL),
-   (('ine', ('ubfe(is_used_once)', a, '#b', '#c'), 0), ('ine', ('iand', a, ('ishl', ('ushr', 0xffffffff, ('ineg', c)), b)), 0), 'true', TestStatus.XFAIL),
-   (('ieq', ('ubfe(is_used_once)', a, '#b', '#c'), 0), ('ieq', ('iand', a, ('ishl', ('ushr', 0xffffffff, ('ineg', c)), b)), 0), 'true', TestStatus.XFAIL),
-
-   (('ine', ('iand(is_used_once)', ('ushr', a, '#b'), '#c'), 0), ('ine', ('iand', a, ('ishl', c, b)), 0)),
-   (('ine', ('iand(is_used_once)', ('ishl', a, '#b'), '#c'), 0), ('ine', ('iand', a, ('ushr', c, b)), 0)),
-   (('ieq', ('iand(is_used_once)', ('ushr', a, '#b'), '#c'), 0), ('ieq', ('iand', a, ('ishl', c, b)), 0)),
-   (('ieq', ('iand(is_used_once)', ('ishl', a, '#b'), '#c'), 0), ('ieq', ('iand', a, ('ushr', c, b)), 0)),
 
    (('extract_i8', a, 'b@32'),
     ('ishr', ('ishl', a, ('imul', ('isub', 3, b), 8)), 24),
@@ -3213,147 +3413,8 @@ for t in ['i', 'u']:
             ((x2xN, ('pack_64_2x32_split', a, b)), (x2xN, a)),
         ]
 
-# Optimize comparisons with up-casts
-def skip_comp_upcast(op, type, commutative):
-    prefix = type[0]
-    result = []
-
-    for N, M in itertools.product(type_sizes(type), repeat=2):
-        if N == 1 or N >= M:
-            continue
-
-        cond = 'true'
-        if N == 8:
-            cond = 'options->support_8bit_alu'
-        elif N == 16:
-            cond = 'options->support_16bit_alu'
-        x2xM = '{0}2{0}{1}'.format(prefix, M)
-        x2xN = '{0}2{0}{1}'.format(prefix, N)
-        aN = 'a@' + str(N)
-
-        # Up-casts are lossless so for correctly signed comparisons of
-        # up-casted values we can do the comparison at the largest of the two
-        # original sizes and drop one or both of the casts.  (We have
-        # optimizations to drop the no-op casts which this may generate.)
-        for P in type_sizes(type):
-            if P == 1 or P > N:
-                continue
-
-            bP = 'b@' + str(P)
-            result.append(((op, (x2xM, aN), (x2xM, bP)), (op, a, (x2xN, b)), cond))
-
-            if not commutative:
-                result.append(((op, (x2xM, bP), (x2xM, aN)), (op, (x2xN, b), a), cond))
-
-    return result
-
-for op in ['ieq', 'ine', 'ige', 'ilt']:
-    optimizations.extend(skip_comp_upcast(op, 'int', op in ('ieq', 'ine')))
-
-for op in ['ieq', 'ine', 'uge', 'ult']:
-    optimizations.extend(skip_comp_upcast(op, 'uint', op in ('ieq', 'ine')))
-
 for op in ['feq', 'fneu', 'fge', 'flt']:
     optimizations.extend(skip_comp_upcast(op, 'float', op in ('feq', 'fneu')))
-
-# Generic substitution helper (mirrors add_fabs_fneg()'s machinery): deep
-# replace the placeholder tokens in a nested-tuple rule with the values in
-# `replacements`.
-def replace(pattern, replacements):
-    if isinstance(pattern, tuple):
-        return tuple(replace(x, replacements) for x in pattern)
-    return replacements.get(pattern, pattern) if isinstance(pattern, str) else pattern
-
-def foreach_int_size(pattern):
-    """Instantiate `pattern`, a single (lhs, rhs, cond) template, for the
-    domain implied by its op over every (N, M) up-cast pair, ad-hoc replacing
-    the placeholder tokens with the size/bound values."""
-    op = pattern[0][0]
-    signed = op[0] == 'i'
-    results = []
-
-    for N, M in itertools.product(type_sizes('int'), repeat=2):
-        if N == 1 or N >= M:
-            continue
-
-        cond = 'options->support_8bit_alu' if N == 8 else \
-               'options->support_16bit_alu' if N == 16 else 'true'
-        aN, bN = 'a@{0}'.format(N), 'b@{0}'.format(N)
-
-        if signed:
-            lo, hi = -(1 << (N - 1)), (1 << (N - 1)) - 1
-        else:
-            lo, hi = 0, (1 << N) - 1
-
-        replacements = {
-            'i2iM': 'i2i{0}'.format(M), 'i2iN': 'i2i{0}'.format(N),
-            'u2uM': 'u2u{0}'.format(M), 'u2uN': 'u2u{0}'.format(N),
-            'aN': aN, 'bN': bN, 'lo': lo, 'hi': hi, 'cond': cond,
-        }
-        results.append(tuple(replace(elem, replacements) for elem in pattern))
-
-    return results
-
-# The next bit doesn't work on floats because the range checks would
-# get way too complicated.  These are only emitted for int/uint.  If we're
-# up-casting and comparing to a constant, we can unfold the comparison into a
-# comparison with the shrunk down constant and a check that the constant fits
-# in the smaller bit size.  Each rule is written with the op and the concrete
-# conversion family ('i2iM'/'i2iN' for int, 'u2uM'/'u2uN' for uint) inlined,
-# plus placeholder tokens ('aN', 'bN', 'lo', 'hi', 'cond') that are
-# substituted per (N, M).  eq/ne have one rule; the ordered ops have two.  lo/hi
-# are the smaller/larger bound of the small type; the *ge variants use the
-# swapped lo/hi order since they compare in the opposite direction.
-optimizations += [
-    *foreach_int_size(
-        (('ieq', ('i2iM', 'aN'), '#b'),
-         ('iand', ('ieq', a, ('i2iN', b)), ('ieq', ('i2iM', ('i2iN', b)), b)),
-         'cond')),
-    *foreach_int_size(
-        (('ieq', ('u2uM', 'aN'), '#b'),
-         ('iand', ('ieq', a, ('u2uN', b)), ('ieq', ('u2uM', ('u2uN', b)), b)),
-         'cond')),
-    *foreach_int_size(
-        (('ine', ('i2iM', 'aN'), '#b'),
-         ('ior', ('ine', a, ('i2iN', b)), ('ine', ('i2iM', ('i2iN', b)), b)),
-         'cond')),
-    *foreach_int_size(
-        (('ine', ('u2uM', 'aN'), '#b'),
-         ('ior', ('ine', a, ('u2uN', b)), ('ine', ('u2uM', ('u2uN', b)), b)),
-         'cond')),
-    *foreach_int_size(
-        (('ilt', ('i2iM', 'aN'), '#b'),
-         ('iand', ('ilt', 'lo', b), ('ior', ('ilt', 'hi', b), ('ilt', a, ('i2iN', b)))),
-         'cond')),
-    *foreach_int_size(
-        (('ilt', '#a', ('i2iM', 'bN')),
-         ('iand', ('ilt', a, 'hi'), ('ior', ('ilt', a, 'lo'), ('ilt', ('i2iN', a), b))),
-         'cond')),
-    *foreach_int_size(
-        (('ige', ('i2iM', 'aN'), '#b'),
-         ('iand', ('ige', 'hi', b), ('ior', ('ige', 'lo', b), ('ige', a, ('i2iN', b)))),
-         'cond')),
-    *foreach_int_size(
-        (('ige', '#a', ('i2iM', 'bN')),
-         ('iand', ('ige', a, 'lo'), ('ior', ('ige', a, 'hi'), ('ige', ('i2iN', a), b))),
-         'cond')),
-    *foreach_int_size(
-        (('ult', ('u2uM', 'aN'), '#b'),
-         ('iand', ('ult', 'lo', b), ('ior', ('ult', 'hi', b), ('ult', a, ('u2uN', b)))),
-         'cond')),
-    *foreach_int_size(
-        (('ult', '#a', ('u2uM', 'bN')),
-         ('iand', ('ult', a, 'hi'), ('ior', ('ult', a, 'lo'), ('ult', ('u2uN', a), b))),
-         'cond')),
-    *foreach_int_size(
-        (('uge', ('u2uM', 'aN'), '#b'),
-         ('iand', ('uge', 'hi', b), ('ior', ('uge', 'lo', b), ('uge', a, ('u2uN', b)))),
-         'cond')),
-    *foreach_int_size(
-        (('uge', '#a', ('u2uM', 'bN')),
-         ('iand', ('uge', a, 'lo'), ('ior', ('uge', a, 'hi'), ('uge', ('u2uN', a), b))),
-         'cond')),
-]
 
 # Convert masking followed by signed downcast to just unsigned downcast
 optimizations += [
@@ -3565,18 +3626,6 @@ for var0, var1 in itertools.product(range(3), repeat=2):
       (('f2e4m3fn_sat', ('vec2', vkd3d_proton_f2e4m3_ovfl(var0, a, b),
                                  vkd3d_proton_f2e4m3_ovfl(var1, c, d))),
        ('f2e4m3fn_satfn', ('vec2', a, c)), 'options->has_f2e4m3fn_satfn', TestStatus.UNSUPPORTED), # All inputs skipped
-   ]
-
-# "all_equal(eq(a, b), vec(~0))" is the same as "all_equal(a, b)"
-# "any_nequal(neq(a, b), vec(0))" is the same as "any_nequal(a, b)"
-for ncomp in [2, 3, 4, 8, 16]:
-   # The test suite rejects the tests for the >=4 components, because they're just too slow to run
-   status = TestStatus.UNSUPPORTED if ncomp >= 4 else TestStatus.PASS
-   optimizations += [
-      (('ball_iequal' + str(ncomp), ('ieq', a, b), ~0), ('ball_iequal' + str(ncomp), a, b), 'true', status),
-      (('ball_iequal' + str(ncomp), ('feq', a, b), ~0), ('ball_fequal' + str(ncomp), a, b), 'true', status),
-      (('bany_inequal' + str(ncomp), ('ine', a, b), 0), ('bany_inequal' + str(ncomp), a, b), 'true', status),
-      (('bany_inequal' + str(ncomp), ('fneu', a, b), 0), ('bany_fnequal' + str(ncomp), a, b), 'true', status),
    ]
 
 # For any float comparison operation, "cmp", if you have "a == a && a cmp b"
