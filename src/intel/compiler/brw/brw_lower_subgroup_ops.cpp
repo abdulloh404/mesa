@@ -706,6 +706,90 @@ brw_lower_read_from_channel(brw_shader &s, brw_inst *inst)
    return true;
 }
 
+static bool
+brw_lower_partition(brw_shader &s, brw_inst *inst)
+{
+   const brw_builder bld(inst);
+   const brw_reg value = inst->src[0];
+
+   /* If the source is uniform, then every live channel will match every other live channel.
+    * The result is therefore just the live channel mask.
+    */
+   if (is_uniform(value) || value.is_scalar) {
+      const brw_reg tmp = bld.vgrf(BRW_TYPE_UD);
+      bld.exec_all().emit(SHADER_OPCODE_LOAD_LIVE_CHANNELS, tmp);
+      bld.MOV(inst->dst, component(tmp, 0));
+      inst->remove();
+      return true;
+   }
+
+   /* Each SIMD lane will be compared with all of the other SIMD lanes, and
+    * the resulting flags values will be stored in the destination. To make
+    * this as efficient as possible, all of the flags registers are used.
+    *
+    * Each flags register is preloaded with 0. Then blocks of compares
+    * followed by blocks of moves are emitted.
+    */
+   unsigned num_flags = s.devinfo->ver < 20 ? 2 : 4;
+
+   /* If the dispatch width is less than 32, then the 16-bit subregisters can
+    * be used independently. This doubles the number of effective flags
+    * registers.
+    */
+   if (s.dispatch_width < 32)
+      num_flags *= 2;
+
+   assert(num_flags <= 8);
+   assert(s.dispatch_width % num_flags == 0);
+
+   const brw_builder ubld = bld.uniform();
+   brw_reg flag[8];
+
+   for (unsigned i = 0; i < num_flags; i++) {
+      if (s.dispatch_width < 32) {
+         flag[i] = brw_flag_reg(i / 2, i % 2);
+
+         /* Initialize both halves of the flags register in a single write. */
+         if (i % 2 == 0)
+            ubld.MOV(retype(flag[i], BRW_TYPE_UD), brw_imm_ud(0));
+      } else {
+         flag[i] = retype(brw_flag_reg(i, 0), BRW_TYPE_UD);
+         ubld.MOV(flag[i], brw_imm_ud(0));
+      }
+   }
+
+   const brw_reg tmp = bld.vgrf(inst->dst.type);
+
+   for (unsigned i = 0; i < s.dispatch_width; i += num_flags) {
+      /* Fill all of the flags registers. */
+      for (unsigned j = 0; j < num_flags; j++) {
+         brw_reg value_i = component(value, i + j);
+
+         brw_inst *cmp = bld.CMP(bld.null_reg_d(),
+                                 value_i, value, BRW_CONDITIONAL_EQ);
+
+         /* FINISHME: Add a method that will properly decode a brw_reg of
+          * ARF_FLAGS to flag_subreg notation.
+          */
+         cmp->flag_subreg = s.dispatch_width < 32 ? j : j * 2;
+      }
+
+      /* Copy the flags registers into channels of the (temporary) result
+       * register.
+       */
+      for (unsigned j = 0; j < num_flags; j++)
+         ubld.MOV(byte_offset(tmp, (i + j) * 4), flag[j]);
+   }
+
+   /* Copy the temporary result register, which was written with exec_all, to
+    * the actual result with the default channel write enables.
+    */
+   bld.MOV(inst->dst, tmp);
+
+   inst->remove();
+   return true;
+}
+
 bool
 brw_lower_subgroup_ops(brw_shader &s)
 {
@@ -742,6 +826,10 @@ brw_lower_subgroup_ops(brw_shader &s)
 
       case SHADER_OPCODE_READ_FROM_CHANNEL:
          progress |= brw_lower_read_from_channel(s, inst);
+         break;
+
+      case SHADER_OPCODE_PARTITION:
+         progress |= brw_lower_partition(s, inst);
          break;
 
       default:

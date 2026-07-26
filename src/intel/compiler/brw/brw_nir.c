@@ -2404,6 +2404,8 @@ lower_bit_size_callback(const nir_instr *instr, void *data)
       case nir_intrinsic_quad_swap_horizontal:
       case nir_intrinsic_quad_swap_vertical:
       case nir_intrinsic_quad_swap_diagonal:
+      case nir_intrinsic_partition_feq_ext:
+      case nir_intrinsic_partition_ieq_ext:
          if (intrin->src[0].ssa->bit_size == 8)
             return 16;
          return 0;
@@ -2411,6 +2413,9 @@ lower_bit_size_callback(const nir_instr *instr, void *data)
       case nir_intrinsic_reduce:
       case nir_intrinsic_inclusive_scan:
       case nir_intrinsic_exclusive_scan:
+      case nir_intrinsic_partitioned_exclusive_scan_ext:
+      case nir_intrinsic_partitioned_inclusive_scan_ext:
+      case nir_intrinsic_partitioned_reduce_ext:
          /* There are a couple of register region issues that make things
           * complicated for 8-bit types:
           *
@@ -2614,6 +2619,7 @@ brw_preprocess_nir(const struct brw_compiler *compiler, nir_shader *nir,
       .lower_subgroup_masks = jay,
       /* TODO: Optimize reduces. Or don't. I'm not your Mom. */
       .lower_reduce = jay,
+      .lower_partitioned_reduce = true,
       .lower_vote = jay,
       .lower_vote_feq = jay,
       .lower_vote_ieq = jay,

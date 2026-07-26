@@ -319,6 +319,9 @@ brw_instruction_name(const struct brw_isa_info *isa, const brw_inst *inst)
       return "fill_lsc";
    case SHADER_OPCODE_LSC_SPILL:
       return "spill_lsc";
+
+   case SHADER_OPCODE_PARTITION:
+      return "partition";
    }
 
    UNREACHABLE("not reached");

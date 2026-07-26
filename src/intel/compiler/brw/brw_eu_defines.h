@@ -531,6 +531,12 @@ enum ENUM_PACKED opcode {
 
    SHADER_OPCODE_LSC_FILL,
    SHADER_OPCODE_LSC_SPILL,
+
+   /**
+    * Each active SIMD lane gets a mask of other active SIMD lanes whose value
+    * matches src0.
+    */
+   SHADER_OPCODE_PARTITION,
 };
 
 enum send_srcs {

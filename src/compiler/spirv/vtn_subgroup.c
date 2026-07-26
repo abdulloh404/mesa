@@ -233,6 +233,58 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
       break;
    }
 
+   case SpvOpGroupNonUniformPartitionEXT: {
+      vtn_fail_if(dest_type->type != glsl_vector_type(GLSL_TYPE_INT, 4) &&
+                  dest_type->type != glsl_vector_type(GLSL_TYPE_UINT, 4),
+                  "OpGroupNonUniformPartitionEXT must return a uvec4 or an ivec4");
+
+      nir_intrinsic_op op;
+      switch (glsl_get_base_type(vtn_ssa_value(b, w[3])->type)) {
+      case GLSL_TYPE_FLOAT:
+      case GLSL_TYPE_FLOAT16:
+      case GLSL_TYPE_DOUBLE:
+         op = nir_intrinsic_partition_feq_ext;
+         break;
+      case GLSL_TYPE_UINT:
+      case GLSL_TYPE_INT:
+      case GLSL_TYPE_UINT8:
+      case GLSL_TYPE_INT8:
+      case GLSL_TYPE_UINT16:
+      case GLSL_TYPE_INT16:
+      case GLSL_TYPE_UINT64:
+      case GLSL_TYPE_INT64:
+      case GLSL_TYPE_BOOL:
+         op = nir_intrinsic_partition_ieq_ext;
+         break;
+      default:
+         UNREACHABLE("Unhandled type");
+      }
+
+      nir_def *value = vtn_get_nir_ssa(b, w[3]);
+      nir_def *result = NULL;
+
+      for (unsigned i = 0; i < value->num_components; i++) {
+         nir_def *value_swiz = nir_swizzle(&b->nb, value, &i, 1);
+
+         nir_intrinsic_instr *partition =
+            nir_intrinsic_instr_create(b->nb.shader, op);
+
+         partition->src[0] = nir_src_for_ssa(value_swiz);
+
+         nir_def_init(&partition->instr, &partition->def, 4, 32);
+
+         partition->num_components = 4;
+
+         nir_builder_instr_insert(&b->nb, &partition->instr);
+
+         result = result == NULL ? &partition->def :
+            nir_iand(&b->nb, result, &partition->def);
+      }
+
+      vtn_push_nir_ssa(b, w[2], result);
+      break;
+   }
+
    case SpvOpGroupNonUniformShuffle:
    case SpvOpGroupNonUniformShuffleXor:
    case SpvOpGroupNonUniformShuffleUp:
@@ -465,6 +517,8 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
 
       nir_intrinsic_op op;
       unsigned cluster_size = 0;
+      nir_def *ballot = NULL;
+
       switch ((SpvGroupOperation)w[4]) {
       case SpvGroupOperationReduce:
          op = nir_intrinsic_reduce;
@@ -480,12 +534,24 @@ vtn_handle_subgroup(struct vtn_builder *b, SpvOp opcode,
          assert(count == 7);
          cluster_size = vtn_constant_uint(b, w[6]);
          break;
+      case SpvGroupOperationPartitionedReduceEXT:
+         op = nir_intrinsic_partitioned_reduce_ext;
+         ballot = vtn_get_nir_ssa(b, w[6]);
+         break;
+      case SpvGroupOperationPartitionedInclusiveScanEXT:
+         op = nir_intrinsic_partitioned_inclusive_scan_ext;
+         ballot = vtn_get_nir_ssa(b, w[6]);
+         break;
+      case SpvGroupOperationPartitionedExclusiveScanEXT:
+         op = nir_intrinsic_partitioned_exclusive_scan_ext;
+         ballot = vtn_get_nir_ssa(b, w[6]);
+         break;
       default:
          UNREACHABLE("Invalid group operation");
       }
 
       vtn_push_ssa_value(b, w[2],
-         vtn_build_subgroup_instr(b, op, vtn_ssa_value(b, w[5]), NULL, NULL,
+         vtn_build_subgroup_instr(b, op, vtn_ssa_value(b, w[5]), NULL, ballot,
                                   reduction_op, cluster_size));
       break;
    }

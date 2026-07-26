@@ -5410,6 +5410,25 @@ brw_from_nir_emit_intrinsic(nir_to_brw_state &ntb,
       break;
    }
 
+   case nir_intrinsic_partition_feq_ext:
+   case nir_intrinsic_partition_ieq_ext: {
+      assert(!dest.is_scalar);
+
+      dest.type = instr->def.bit_size > 32 ? BRW_TYPE_UQ : BRW_TYPE_UD;
+
+      brw_reg value = get_nir_src(ntb, instr->src[0], 0);
+
+      const brw_reg_type base_type =
+         instr->intrinsic == nir_intrinsic_partition_ieq_ext ?
+         BRW_TYPE_D : BRW_TYPE_F;
+
+      value.type = brw_type_with_size(base_type,
+                                      brw_type_size_bits(value.type));
+
+      bld.emit(SHADER_OPCODE_PARTITION, dest, value);
+      break;
+   }
+
    case nir_intrinsic_read_invocation: {
       const brw_reg value = get_nir_src(ntb, instr->src[0], 0);
       const brw_reg invocation = get_nir_src_imm(ntb, instr->src[1]);

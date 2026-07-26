@@ -1224,6 +1224,34 @@ split_64bit_subgroup_op(nir_builder *b, const nir_intrinsic_instr *intrin)
 }
 
 static nir_def *
+build_partition_ieq(nir_builder *b, nir_def *x, unsigned num_components,
+                    unsigned bit_size)
+{
+   nir_intrinsic_instr *part =
+      nir_intrinsic_instr_create(b->shader, nir_intrinsic_partition_ieq_ext);
+   part->src[0] = nir_src_for_ssa(x);
+   part->num_components = num_components;
+   nir_def_init(&part->instr, &part->def, num_components, bit_size);
+   nir_builder_instr_insert(b, &part->instr);
+   return &part->def;
+}
+
+static nir_def *
+lower_partition_ieq(nir_builder *b, const nir_intrinsic_instr *intrin)
+{
+   nir_def *x = intrin->src[0].ssa;
+
+   assert(intrin->num_components == intrin->def.num_components);
+   return nir_iand(b,
+                   build_partition_ieq(b, nir_unpack_64_2x32_split_x(b, x),
+                                       intrin->def.num_components,
+                                       intrin->def.bit_size),
+                   build_partition_ieq(b, nir_unpack_64_2x32_split_y(b, x),
+                                       intrin->def.num_components,
+                                       intrin->def.bit_size));
+}
+
+static nir_def *
 build_vote_ieq(nir_builder *b, nir_def *x)
 {
    nir_intrinsic_instr *vote =
@@ -1321,6 +1349,7 @@ should_lower_int64_intrinsic(const nir_intrinsic_instr *intrin,
       return intrin->def.bit_size == 64 &&
              (options->lower_int64_options & nir_lower_subgroup_shuffle64);
 
+   case nir_intrinsic_partition_ieq_ext:
    case nir_intrinsic_vote_ieq:
       return intrin->src[0].ssa->bit_size == 64 &&
              (options->lower_int64_options & nir_lower_vote_ieq64);
@@ -1371,6 +1400,9 @@ lower_int64_intrinsic(nir_builder *b, nir_intrinsic_instr *intrin)
 
    case nir_intrinsic_vote_ieq:
       return lower_vote_ieq(b, intrin->src[0].ssa);
+
+   case nir_intrinsic_partition_ieq_ext:
+      return lower_partition_ieq(b, intrin);
 
    case nir_intrinsic_reduce:
    case nir_intrinsic_inclusive_scan:

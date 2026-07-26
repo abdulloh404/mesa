@@ -639,6 +639,74 @@ try_opt_atomic_to_load(nir_builder *b, nir_intrinsic_instr *intrin)
 }
 
 static bool
+intrinsics_equal(const nir_intrinsic_instr *intrinsic1,
+                 const nir_intrinsic_instr *intrinsic2)
+{
+   const nir_intrinsic_info *info =
+      &nir_intrinsic_infos[intrinsic1->intrinsic];
+
+   if (intrinsic1->intrinsic != intrinsic2->intrinsic ||
+       intrinsic1->num_components != intrinsic2->num_components)
+      return false;
+
+   if (info->has_dest && intrinsic1->def.num_components !=
+       intrinsic2->def.num_components)
+      return false;
+
+   if (info->has_dest && intrinsic1->def.bit_size !=
+       intrinsic2->def.bit_size)
+      return false;
+
+   for (unsigned i = 0; i < info->num_srcs; i++) {
+      if (!nir_srcs_equal(intrinsic1->src[i], intrinsic2->src[i]))
+         return false;
+   }
+
+   for (unsigned i = 0; i < info->num_indices; i++) {
+      if (intrinsic1->const_index[i] != intrinsic2->const_index[i])
+         return false;
+   }
+
+   return true;
+}
+
+static bool
+try_opt_ballot(nir_intrinsic_instr *intrin)
+{
+   bool progress = false;
+
+   nir_instr *prev = nir_instr_prev(&intrin->instr);
+   nir_intrinsic_instr *prev_intrin = NULL;
+   while (prev != NULL) {
+      if (prev->type == nir_instr_type_intrinsic) {
+         prev_intrin = nir_instr_as_intrinsic(prev);
+
+         if (prev_intrin->intrinsic == nir_intrinsic_demote ||
+             prev_intrin->intrinsic == nir_intrinsic_demote_if ||
+             prev_intrin->intrinsic == nir_intrinsic_terminate ||
+             prev_intrin->intrinsic == nir_intrinsic_terminate_if) {
+            prev_intrin = NULL;
+            break;
+         }
+
+         if (intrinsics_equal(prev_intrin, intrin))
+            break;
+      }
+
+      prev = nir_instr_prev(prev);
+      prev_intrin = NULL;
+   }
+
+   if (prev_intrin != NULL) {
+      assert(prev_intrin != intrin);
+      nir_def_replace(&intrin->def, &prev_intrin->def);
+      progress = true;
+   }
+
+   return progress;
+}
+
+static bool
 opt_intrinsics_intrin(nir_builder *b, nir_intrinsic_instr *intrin)
 {
    bool progress = false;
@@ -707,6 +775,10 @@ opt_intrinsics_intrin(nir_builder *b, nir_intrinsic_instr *intrin)
       progress |= try_opt_atomic_exchange_to_store(b, intrin);
       progress |= try_opt_atomic_to_load(b, intrin);
       return progress;
+   case nir_intrinsic_ballot:
+   case nir_intrinsic_partition_feq_ext:
+   case nir_intrinsic_partition_ieq_ext:
+      return try_opt_ballot(intrin);
    default:
       return false;
    }

@@ -182,7 +182,9 @@ lower_intrinsic_instr(nir_builder *b, nir_intrinsic_instr *intrin,
 {
    switch (intrin->intrinsic) {
    case nir_intrinsic_ballot:
-   case nir_intrinsic_ballot_relaxed: {
+   case nir_intrinsic_ballot_relaxed:
+   case nir_intrinsic_partition_feq_ext:
+   case nir_intrinsic_partition_ieq_ext: {
       b->cursor = nir_before_instr(&intrin->instr);
 
       nir_alu_type type = nir_type_uint;
@@ -209,7 +211,10 @@ lower_intrinsic_instr(nir_builder *b, nir_intrinsic_instr *intrin,
    case nir_intrinsic_quad_swap_diagonal:
    case nir_intrinsic_reduce:
    case nir_intrinsic_inclusive_scan:
-   case nir_intrinsic_exclusive_scan: {
+   case nir_intrinsic_exclusive_scan:
+   case nir_intrinsic_partitioned_exclusive_scan_ext:
+   case nir_intrinsic_partitioned_inclusive_scan_ext:
+   case nir_intrinsic_partitioned_reduce_ext: {
       const unsigned old_bit_size = intrin->def.bit_size;
       assert(old_bit_size < bit_size);
 
@@ -245,7 +250,8 @@ lower_intrinsic_instr(nir_builder *b, nir_intrinsic_instr *intrin,
       nir_builder_instr_insert(b, &new_intrin->instr);
 
       nir_def *res = &new_intrin->def;
-      if (intrin->intrinsic == nir_intrinsic_exclusive_scan) {
+      if (intrin->intrinsic == nir_intrinsic_exclusive_scan ||
+          intrin->intrinsic == nir_intrinsic_partitioned_exclusive_scan_ext) {
          /* For exclusive scan, we have to be careful because the identity
           * value for the higher bit size may get added into the mix by
           * disabled channels.  For some cases (imin/imax in particular),

@@ -662,6 +662,24 @@ intrinsic("lane_permute_16_amd", src_comp=[1, 1, 1], dest_comp=1, bit_sizes=src0
 # Returns zero for invocations that try to read out of bounds
 intrinsic("dpp16_shift_amd", src_comp=[0], dest_comp=0, bit_sizes=src0, indices=[BASE], flags=[CAN_ELIMINATE])
 
+# paritioned subgroup operations
+intrinsic("partitioned_reduce_ext", src_comp=[0, -1], dest_comp=0, bit_sizes=src0,
+          indices=[REDUCTION_OP], flags=SUBGROUP_FLAGS)
+intrinsic("partitioned_exclusive_scan_ext", src_comp=[0, -1], dest_comp=0, bit_sizes=src0,
+          indices=[REDUCTION_OP], flags=SUBGROUP_FLAGS)
+intrinsic("partitioned_inclusive_scan_ext", src_comp=[0, -1], dest_comp=0, bit_sizes=src0,
+          indices=[REDUCTION_OP], flags=SUBGROUP_FLAGS)
+
+# The spec says the sources can be scalar or vector. There's no way in NIR to
+# have an intrinsic with variable source component count and variable
+# destination component count that are not equal. For the same reasons ballot
+# has variable destination component count, this also chooses variable
+# destination component count. Variable source component count can be handled
+# by emitting multiple instructions and taking the intersection of the
+# results.
+intrinsic("partition_feq_ext", src_comp=[-1], dest_comp=0, flags=SUBGROUP_FLAGS)
+intrinsic("partition_ieq_ext", src_comp=[-1], dest_comp=0, flags=SUBGROUP_FLAGS)
+
 # Basic Geometry Shader intrinsics.
 #
 # emit_vertex implements GLSL's EmitStreamVertex() built-in.  It takes a single
