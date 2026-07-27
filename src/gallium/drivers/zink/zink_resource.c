@@ -1037,8 +1037,13 @@ negotiate_image_config(struct zink_screen *screen, VkImageCreateInfo *ici, const
          if (can_disjoint(screen, templ, bind, feats))
             ici->flags |= VK_IMAGE_CREATE_DISJOINT_BIT;
          VkImageUsageFlags usage = get_image_usage_for_feats(screen, feats, templ, bind, &need_extended);
+         if (need_extended) {
+            ici->flags |= VK_IMAGE_CREATE_EXTENDED_USAGE_BIT |
+                          VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
+            usage = get_image_usage_for_feats(screen, UINT32_MAX, templ, bind, &need_extended);
+         }
          add_2d_view_flag(screen, templ, usage, &ici->flags);
-         assert(!need_extended);
+         assert(!need_extended || util_format_is_yuv(templ->format));
          if (try_usage_mutable(screen, ici, usage, DRM_FORMAT_MOD_LINEAR)) {
             mod = DRM_FORMAT_MOD_LINEAR;
             goto found;
@@ -1172,7 +1177,15 @@ init_ici(struct zink_screen *screen, VkImageCreateInfo *ici, const struct pipe_r
       ici->flags = VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT;
    else
       ici->flags = 0;
-   if (ici->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT)
+   /* Natively-stored chroma-subsampled YUV has no second plane to alias, so
+    * mesa/st instead asks for a same-block-size RGBA-shaped view of the
+    * resource itself (see setup_format_list()). Keep the format list in that
+    * case so the view remains creatable even when the image is also mutable.
+    */
+   bool need_subsampled_view = util_format_is_yuv(templ->format) &&
+                               util_format_get_num_planes(templ->format) == 1 &&
+                               vk_find_struct_const(ici->pNext, IMAGE_FORMAT_LIST_CREATE_INFO);
+   if ((ici->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) && !need_subsampled_view)
       /* unset VkImageFormatListCreateInfo if mutable */
       ici->pNext = NULL;
    else if (ici->pNext)
@@ -1182,7 +1195,8 @@ init_ici(struct zink_screen *screen, VkImageCreateInfo *ici, const struct pipe_r
       ici->flags |= VK_IMAGE_CREATE_EXTENDED_USAGE_BIT;
 
    /* assume we're going to be doing some CompressedTexSubImage */
-   if (util_format_is_compressed(templ->format) && (ici->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) &&
+   if (!need_subsampled_view &&
+       util_format_is_compressed(templ->format) && (ici->flags & VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT) &&
        !vk_find_struct_const(ici->pNext, IMAGE_FORMAT_LIST_CREATE_INFO))
       ici->flags |= VK_IMAGE_CREATE_BLOCK_TEXEL_VIEW_COMPATIBLE_BIT;
 
@@ -1988,11 +2002,16 @@ setup_format_list(struct zink_screen *screen, const struct pipe_resource *templ,
       formats[0] = zink_get_format(screen, templ->format);
       for (unsigned i = 0; i < num_planes; i++)
          formats[i + 1] = zink_get_format(screen, util_format_get_plane_format(templ->format, i));
+   } else if (util_format_is_yuv(templ->format) && num_planes == 1) {
+      formats[0] = zink_get_format(screen, templ->format);
    }
-   if (formats[0] && formats[1]) {
+   if (formats[0]) {
       format_list->sType = VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO;
       format_list->pNext = NULL;
-      format_list->viewFormatCount = formats[2] ? 3 : 2;
+      unsigned count = 0;
+      for (unsigned i = 0; i < 4 && formats[i]; i++)
+         count++;
+      format_list->viewFormatCount = count;
       format_list->pViewFormats = formats;
       ici->pNext = format_list;
    } else {
@@ -2034,7 +2053,7 @@ create_image(struct zink_screen *screen, struct zink_resource_object *obj,
    }
 
    bool success = false;
-   VkImageFormatListCreateInfo *fmtlist = (formats[0] && formats[1]) ? &format_list : NULL;
+   VkImageFormatListCreateInfo *fmtlist = formats[0] ? &format_list : NULL;
    uint64_t mod = negotiate_image_config(screen, &ici, templ, templ->bind, ici_modifier_count, ici_modifiers, fmtlist, pnext, &success);
    if (ici.format == VK_FORMAT_A8_UNORM_KHR && !success) {
       ici.format = zink_get_format(screen, zink_format_get_emulated_alpha(templ->format));
