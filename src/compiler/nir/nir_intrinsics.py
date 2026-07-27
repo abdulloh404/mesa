@@ -3216,6 +3216,12 @@ intrinsic("load_cvec_tile_ssbo_intel", dest_comp=0, bit_sizes=[32],
           indices=[MATRIX_INTERPRETATION, MATRIX_LAYOUT, MATMUL_M, MATMUL_K,
                    TILE_M, TILE_K, ALIGN_MUL, ALIGN_OFFSET],
           flags=[CAN_ELIMINATE, CAN_REORDER])
+# Contiguous positional cooperative-vector tile block load (64 or 32 dwords).
+# src[] = { address64 }
+intrinsic("load_cvec_tile_block_global_intel", dest_comp=0, bit_sizes=[32],
+          src_comp=[1],
+          indices=[ACCESS, ALIGN_MUL, ALIGN_OFFSET],
+          flags=[CAN_ELIMINATE, CAN_REORDER])
 # Decode a packed 128-byte (u32x2) FP8 positional tile into a 256-byte (u32x4)
 # FP16 positional tile.
 # src[] = { raw_tile }

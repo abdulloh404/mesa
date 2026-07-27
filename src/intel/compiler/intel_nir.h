@@ -50,6 +50,7 @@ bool intel_nir_lower_sparse_intrinsics(nir_shader *nir, bool jay);
 bool intel_nir_lower_local_ids(nir_shader *nir);
 bool intel_nir_lower_vec2_surface_sampler(nir_shader *nir);
 
+bool intel_nir_opt_cvec_tile_loads(nir_shader *nir);
 bool intel_nir_opt_peephole_ffma(nir_shader *shader);
 bool intel_nir_opt_peephole_imul32x16(nir_shader *shader);
 
