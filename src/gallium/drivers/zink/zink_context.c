@@ -830,6 +830,14 @@ update_descriptor_state_sampler(struct zink_context *ctx, mesa_shader_stage shad
                ctx->di.textures[shader][slot].sampler = sampler;
             }
          }
+         /* Guard against the transient window between sampler-view and
+          * sampler atom updates for YUV plane slots — Vulkan requires a
+          * valid VkSampler in every combined image sampler descriptor.
+          */
+         if (!ctx->di.textures[shader][slot].sampler) {
+            struct zink_screen *screen = zink_screen(ctx->base.screen);
+            ctx->di.textures[shader][slot].sampler = screen->null_sampler;
+         }
       }
    } else {
       ctx->di.textures[shader][slot].imageView = VK_NULL_HANDLE;

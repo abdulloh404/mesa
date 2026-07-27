@@ -1577,6 +1577,11 @@ struct zink_screen {
    struct renderonly *ro;
 #endif
 
+   /* Fallback sampler satisfying Vulkan's requirement that a combined image
+    * sampler descriptor always carry a valid VkSampler.
+    */
+   VkSampler null_sampler;
+
    struct slab_parent_pool transfer_pool;
    struct disk_cache *disk_cache;
    struct util_queue cache_put_thread;

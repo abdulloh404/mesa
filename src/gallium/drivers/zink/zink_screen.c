@@ -1715,6 +1715,8 @@ zink_destroy_screen(struct pipe_screen *pscreen)
 
    zink_descriptor_layouts_deinit(screen);
 
+   VKSCR(DestroySampler)(screen->dev, screen->null_sampler, NULL);
+
    if (screen->sem)
       VKSCR(DestroySemaphore)(screen->dev, screen->sem, NULL);
 
@@ -4117,6 +4119,26 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
       if (!screen->driver_name_is_inferred)
          mesa_loge("zink: failed to create timeline semaphore");
       goto fail;
+   }
+
+   {
+      const VkSamplerCreateInfo null_sci = {
+         .sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
+         .magFilter = VK_FILTER_NEAREST,
+         .minFilter = VK_FILTER_NEAREST,
+         .mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST,
+         .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+         .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+         .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+         .maxLod = 0.25f,
+      };
+      VkResult result = VKSCR(CreateSampler)(screen->dev, &null_sci, NULL,
+                                             &screen->null_sampler);
+      if (result != VK_SUCCESS) {
+         mesa_loge("ZINK: vkCreateSampler failed for null sampler (%s)",
+                   vk_Result_to_str(result));
+         goto fail;
+      }
    }
 
    bool can_db = true;
