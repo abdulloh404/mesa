@@ -106,6 +106,32 @@ store_array_element(nir_builder *b, nir_deref_instr *array, nir_def *index,
       value, 0x1);
 }
 
+/* Check whether any dynamic part of the deref chain is divergent.  We
+ * can't just look at deref->def.divergent because bindless SSBO derefs
+ * are per-lane even when every lane picks the same descriptor.
+ */
+static bool
+deref_has_divergent_part(const nir_deref_instr *deref)
+{
+   const nir_deref_instr *root = deref;
+
+   for (const nir_deref_instr *d = deref; d;
+        d = nir_deref_instr_parent(d)) {
+      root = d;
+
+      if ((d->deref_type == nir_deref_type_array ||
+           d->deref_type == nir_deref_type_ptr_as_array) &&
+          d->arr.index.ssa->divergent)
+         return true;
+   }
+
+   /* A cast root can wrap a divergent pointer directly (e.g. from a phi or
+    * bcsel) without any array index along the chain.
+    */
+   return root->deref_type == nir_deref_type_cast &&
+          root->parent.ssa->divergent;
+}
+
 /* Cast a logical or physical pointer source to an element-typed deref usable
  * with nir_build_deref_ptr_as_array.
  */
@@ -231,6 +257,12 @@ struct matmul_info {
 
    nir_def *matrix_raw_ptr;
    nir_def *bias_raw_ptr;
+
+   /* Original derefs, kept so the waterfall loop can broadcast their
+    * dynamic parts.
+    */
+   nir_deref_instr *matrix_deref;
+   nir_deref_instr *bias_deref;
    bool has_bias;
 
    enum gl_access_qualifier access;
@@ -436,19 +468,16 @@ acc_to_result_elem(nir_builder *b, const struct matmul_info *mm, nir_def *acc)
    }
 }
 
+/* Emit all DPAS M tiles and store each one.  When match is non-NULL,
+ * only lanes matching the current waterfall leader store the result.
+ */
 static void
-emit_matmul_dpas(nir_builder *b, const struct matmul_info *mm)
+emit_dpas_tiles(nir_builder *b, const struct matmul_info *mm,
+                nir_def **b_operand, nir_def *match)
 {
    const unsigned n_m_tiles = DIV_ROUND_UP(mm->M, 8);
    const unsigned n_k_tiles = DIV_ROUND_UP(mm->K, matmul_k_tile_width(mm));
    const bool result_is_fp = glsl_base_type_is_float(mm->dst.element_base_type);
-
-   /* Packed SINT8 can represent four logical K values per cooperative-vector
-    * component, so size this from logical K rather than the component limit.
-    */
-   nir_def **b_operand = ralloc_array(b->shader, nir_def *, n_k_tiles);
-   for (unsigned kt = 0; kt < n_k_tiles; kt++)
-      b_operand[kt] = build_b_operand(b, mm, kt);
 
    /* Don't have unsigned configurations at the moment. */
    assert(result_is_fp || mm->result_signed);
@@ -486,12 +515,200 @@ emit_matmul_dpas(nir_builder *b, const struct matmul_info *mm)
                               .repeat_count = 8);
       }
 
+      if (match != NULL)
+         nir_push_if(b, match);
+
       for (unsigned r = 0; r < 8 && mt * 8 + r < mm->M; r++) {
          store_array_element_imm(
             b, mm->dst.deref, mt * 8 + r,
             acc_to_result_elem(b, mm, nir_channel(b, acc, r)));
       }
+
+      if (match != NULL)
+         nir_pop_if(b, NULL);
    }
+}
+
+/* Rebuild deref using values broadcast from leader, and fold the
+ * per-lane equality checks into match.
+ */
+static nir_deref_instr *
+broadcast_deref(nir_builder *b, nir_deref_instr *deref, nir_def *leader,
+                nir_def **match)
+{
+   nir_deref_path path;
+   nir_deref_path_init(&path, deref, NULL);
+
+   nir_deref_instr *root = path.path[0];
+   nir_deref_instr *nd;
+   unsigned first;
+
+   if (root->deref_type == nir_deref_type_cast) {
+      /* Scalarize because read_invocation is scalar-only in the backend. */
+      nir_def *ptr = root->parent.ssa;
+      nir_def *comps[NIR_MAX_VEC_COMPONENTS];
+
+      for (unsigned i = 0; i < ptr->num_components; i++)
+         comps[i] = nir_read_invocation(b, nir_channel(b, ptr, i), leader);
+
+      nir_def *bcast = nir_vec(b, comps, ptr->num_components);
+      *match = nir_iand(b, *match, nir_ball_iequal(b, ptr, bcast));
+
+      nd = nir_build_deref_cast(b, bcast, root->modes, root->type,
+                                root->cast.ptr_stride);
+      nd->cast.align_mul = root->cast.align_mul;
+      nd->cast.align_offset = root->cast.align_offset;
+      first = 1;
+   } else {
+      assert(root->deref_type == nir_deref_type_var);
+      nd = root;
+      first = 1;
+   }
+
+   for (unsigned i = first; path.path[i] != NULL; i++) {
+      nir_deref_instr *d = path.path[i];
+
+      switch (d->deref_type) {
+      case nir_deref_type_array:
+      case nir_deref_type_ptr_as_array: {
+         nir_def *idx = d->arr.index.ssa;
+
+         if (!nir_src_is_const(d->arr.index)) {
+            nir_def *bcast = nir_read_invocation(b, idx, leader);
+            *match = nir_iand(b, *match, nir_ieq(b, idx, bcast));
+            idx = bcast;
+         }
+
+         nd = d->deref_type == nir_deref_type_array ?
+            nir_build_deref_array(b, nd, idx) :
+            nir_build_deref_ptr_as_array(b, nd, idx);
+         break;
+      }
+
+      case nir_deref_type_cast:
+         nd = nir_build_deref_cast(b, &nd->def, d->modes, d->type,
+                                   d->cast.ptr_stride);
+         nd->cast.align_mul = d->cast.align_mul;
+         nd->cast.align_offset = d->cast.align_offset;
+         break;
+
+      default:
+         nd = nir_build_deref_follower(b, nd, d);
+         break;
+      }
+   }
+
+   nir_deref_path_finish(&path);
+   return nd;
+}
+
+/* Use a waterfall loop when matrix/bias operands can vary across the
+ * subgroup.  B only depends on the per-lane input, so build it once
+ * outside the loop.
+ */
+static void
+emit_matmul_dpas(nir_builder *b, const struct matmul_info *mm)
+{
+   const unsigned n_k_tiles = DIV_ROUND_UP(mm->K, matmul_k_tile_width(mm));
+   /* Packed SINT8 can represent four logical K values per cooperative-vector
+    * component, so size this from logical K rather than the component limit.
+    */
+   nir_def **b_operand = ralloc_array(b->shader, nir_def *, n_k_tiles);
+   for (unsigned kt = 0; kt < n_k_tiles; kt++)
+      b_operand[kt] = build_b_operand(b, mm, kt);
+
+   const bool stride_divergent =
+      !nir_def_is_const(mm->stride) && mm->stride->divergent;
+   const bool operands_uniform = !stride_divergent &&
+      !(mm->access & ACCESS_NON_UNIFORM) &&
+      !mm->matrix_offset->divergent &&
+      (mm->has_bias ? !mm->bias_offset->divergent : true) &&
+      (mm->matrix_raw_ptr ? !mm->matrix_raw_ptr->divergent : true) &&
+      (mm->bias_raw_ptr ? !mm->bias_raw_ptr->divergent : true) &&
+      (mm->matrix_deref ? !deref_has_divergent_part(mm->matrix_deref) : true) &&
+      (mm->bias_deref ? !deref_has_divergent_part(mm->bias_deref) : true);
+
+   if (operands_uniform) {
+      struct matmul_info mml = *mm;
+      mml.access &= ~ACCESS_NON_UNIFORM;
+      emit_dpas_tiles(b, &mml, b_operand, NULL);
+      return;
+   }
+
+   nir_deref_instr *done_var =
+      nir_build_deref_var(b, nir_local_variable_create(
+                              b->impl, glsl_bool_type(), "cvec_matmul_done"));
+   nir_store_deref(b, done_var, nir_imm_false(b), 0x1);
+
+   nir_loop *loop = nir_push_loop(b);
+   {
+      nir_def *done = nir_load_deref(b, done_var);
+      nir_def *want = nir_ballot(b, 1, 32, nir_inot(b, done));
+      nir_break_if(b, nir_ieq_imm(b, want, 0));
+      nir_def *leader = nir_find_lsb(b, want);
+
+      struct matmul_info mml = *mm;
+      mml.matrix_offset = nir_read_invocation(b, mm->matrix_offset, leader);
+      mml.access &= ~ACCESS_NON_UNIFORM;
+
+      nir_def *match = nir_iand(b, nir_inot(b, done),
+                                nir_ieq(b, mm->matrix_offset,
+                                        mml.matrix_offset));
+
+      if (stride_divergent) {
+         mml.stride = nir_read_invocation(b, mm->stride, leader);
+         match = nir_iand(b, match, nir_ieq(b, mm->stride, mml.stride));
+      }
+
+      if (mm->matrix_deref != NULL) {
+         nir_deref_instr *nd =
+            broadcast_deref(b, mm->matrix_deref, leader, &match);
+         mml.matrix_cast32 =
+            nir_build_deref_cast(b, &nd->def, nd->modes,
+                                 glsl_uint_type(), 4);
+      }
+
+      if (mm->matrix_raw_ptr != NULL) {
+         nir_def *ptr = nir_read_invocation(b, mm->matrix_raw_ptr, leader);
+         match = nir_iand(b, match, nir_ieq(b, mm->matrix_raw_ptr, ptr));
+         mml.matrix_raw_ptr = ptr;
+         mml.matrix_cast32 =
+            nir_build_deref_cast(b, ptr, nir_var_mem_global,
+                                 glsl_uint_type(), 4);
+      }
+
+      if (mm->has_bias) {
+         const unsigned bias_elem_B = cvec_type_size_B(mm->bias_interp);
+
+         mml.bias_offset = nir_read_invocation(b, mm->bias_offset, leader);
+         match = nir_iand(b, match,
+                          nir_ieq(b, mm->bias_offset, mml.bias_offset));
+
+         if (mm->bias_deref != NULL) {
+            nir_deref_instr *nd =
+               broadcast_deref(b, mm->bias_deref, leader, &match);
+            mml.bias_cast =
+               nir_build_deref_cast(b, &nd->def, nd->modes,
+                                    uint_type_for_bits(bias_elem_B * 8),
+                                    bias_elem_B);
+         }
+
+         if (mm->bias_raw_ptr != NULL) {
+            nir_def *ptr = nir_read_invocation(b, mm->bias_raw_ptr, leader);
+            match = nir_iand(b, match, nir_ieq(b, mm->bias_raw_ptr, ptr));
+            mml.bias_raw_ptr = ptr;
+            mml.bias_cast =
+               nir_build_deref_cast(b, ptr, nir_var_mem_global,
+                                    uint_type_for_bits(bias_elem_B * 8),
+                                    bias_elem_B);
+         }
+      }
+
+      emit_dpas_tiles(b, &mml, b_operand, match);
+
+      nir_store_deref(b, done_var, nir_ior(b, done, match), 0x1);
+   }
+   nir_pop_loop(b, loop);
 }
 
 static void
@@ -519,6 +736,7 @@ lower_cvec_matmul(nir_builder *b, nir_intrinsic_instr *intrin)
    mm.input_signed = (signed_mask & NIR_CMAT_B_SIGNED) != 0;
    mm.result_signed = (signed_mask & NIR_CMAT_RESULT_SIGNED) != 0;
 
+   mm.matrix_deref = nir_src_as_deref(intrin->src[2]);
    mm.matrix_cast32 = cast_pointer_deref(
       b, intrin->src[2], glsl_uint_type());
    if (nir_src_as_deref(intrin->src[2]) == NULL)
@@ -528,6 +746,7 @@ lower_cvec_matmul(nir_builder *b, nir_intrinsic_instr *intrin)
    if (has_bias) {
       mm.bias_interp = nir_intrinsic_bias_interpretation(intrin);
       const unsigned bias_elem_B = cvec_type_size_B(mm.bias_interp);
+      mm.bias_deref = nir_src_as_deref(intrin->src[4]);
       mm.bias_cast = cast_pointer_deref(
          b, intrin->src[4], uint_type_for_bits(bias_elem_B * 8));
       mm.bias_offset = intrin->src[5].ssa;
@@ -801,6 +1020,11 @@ intel_nir_lower_cvec(nir_shader *shader)
       progress |= nir_opt_deref(shader);
       progress |= nir_opt_dce(shader);
    }
+
+   /* Uniformity helps decide whether DPAS can avoid using the waterfall
+    * codepath.
+    */
+   nir_divergence_analysis(shader);
 
    progress |= nir_shader_lower_instructions(
       shader, lower_cvec_filter, lower_cvec_instr, NULL);
