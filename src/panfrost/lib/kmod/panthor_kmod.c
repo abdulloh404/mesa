@@ -583,7 +583,7 @@ panthor_kmod_init_imported_bo(struct pan_kmod_dev *dev,
    /* Create a unsignalled syncobj on import. Will serve as a
     * temporary container for the exported dmabuf sync file.
     */
-   ret = drmSyncobjCreate(dev->fd, 0, &panthor_bo->sync.handle);
+   ret = pan_kmod_sync_create(dev, 0, &panthor_bo->sync.handle);
    if (ret) {
       mesa_loge("drmSyncobjCreate() failed (err=%d)", errno);
       return ret;
@@ -670,8 +670,8 @@ panthor_kmod_bo_post_export(struct pan_kmod_bo *bo, int dmabuf_fd)
          struct dma_buf_import_sync_file isync = {
             .flags = DMA_BUF_SYNC_RW,
          };
-         int ret = drmSyncobjExportSyncFile(bo->dev->fd,
-                                            panthor_bo->sync.handle, &isync.fd);
+         int ret = pan_kmod_sync_export_file(bo->dev, panthor_bo->sync.handle,
+                                             &isync.fd);
          if (ret) {
             mesa_loge("drmSyncobjExportSyncFile() failed (err=%d)", errno);
             return -1;
@@ -689,7 +689,7 @@ panthor_kmod_bo_post_export(struct pan_kmod_bo *bo, int dmabuf_fd)
       /* Make sure we reset the syncobj on export. We will use it as a
        * temporary binary syncobj to import sync_file FD from now on.
        */
-      int ret = drmSyncobjReset(bo->dev->fd, &panthor_bo->sync.handle, 1);
+      int ret = pan_kmod_sync_reset(bo->dev, &panthor_bo->sync.handle, 1);
       if (ret) {
          mesa_loge("drmSyncobjReset() failed (err=%d)", errno);
          return -1;
@@ -803,9 +803,10 @@ panthor_kmod_bo_wait(struct pan_kmod_bo *bo, int64_t timeout_ns,
       int64_t abs_timeout_ns = timeout_ns < INT64_MAX - os_time_get_nano()
                                   ? timeout_ns + os_time_get_nano()
                                   : INT64_MAX;
-      int ret = drmSyncobjTimelineWait(bo->dev->fd, &panthor_bo->sync.handle,
-                                       &sync_point, 1, abs_timeout_ns,
-                                       DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL, NULL);
+      int ret = pan_kmod_sync_timeline_wait(bo->dev, &panthor_bo->sync.handle,
+                                            &sync_point, 1, abs_timeout_ns,
+                                            DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL,
+                                            NULL);
       if (ret >= 0)
          return true;
 
@@ -869,7 +870,7 @@ panthor_kmod_bo_attach_sync_point(struct pan_kmod_bo *bo, uint32_t sync_handle,
          .flags = written ? DMA_BUF_SYNC_RW : DMA_BUF_SYNC_READ,
       };
       int dmabuf_fd;
-      int ret = drmSyncobjExportSyncFile(bo->dev->fd, sync_handle, &isync.fd);
+      int ret = pan_kmod_sync_export_file(bo->dev, sync_handle, &isync.fd);
       if (ret) {
          mesa_loge("drmSyncobjExportSyncFile() failed (err=%d)", errno);
          return -1;
@@ -906,8 +907,8 @@ panthor_kmod_bo_attach_sync_point(struct pan_kmod_bo *bo, uint32_t sync_handle,
       uint32_t new_sync_point =
          MAX2(panthor_bo->sync.write_point, panthor_bo->sync.read_point) + 1;
 
-      int ret = drmSyncobjTransfer(bo->dev->fd, panthor_bo->sync.handle,
-                                   new_sync_point, sync_handle, sync_point, 0);
+      int ret = pan_kmod_sync_transfer(bo->dev, panthor_bo->sync.handle,
+                                       new_sync_point, sync_handle, sync_point, 0);
       if (ret) {
          mesa_loge("drmSyncobjTransfer() failed (err=%d)", errno);
          return -1;
@@ -956,8 +957,8 @@ panthor_kmod_bo_get_sync_point(struct pan_kmod_bo *bo, uint32_t *sync_handle,
       /* We store the resulting sync in our BO syncobj, which will be assigned
        * a new sync next time we enter this function.
        */
-      ret = drmSyncobjImportSyncFile(bo->dev->fd, panthor_bo->sync.handle,
-                                     esync.fd);
+      ret = pan_kmod_sync_import_file(bo->dev, panthor_bo->sync.handle,
+                                      esync.fd);
       close(esync.fd);
       if (ret) {
          mesa_loge("drmSyncobjImportSyncFile() failed (err=%d)", errno);
@@ -1009,9 +1010,9 @@ panthor_kmod_vm_create(struct pan_kmod_dev *dev, uint32_t flags,
    if (flags & PAN_KMOD_VM_FLAG_TRACK_ACTIVITY) {
       simple_mtx_init(&panthor_vm->sync.lock, mtx_plain);
       panthor_vm->sync.point = 0;
-      if (drmSyncobjCreate(dev->fd, DRM_SYNCOBJ_CREATE_SIGNALED,
-                           &panthor_vm->sync.handle)) {
-         mesa_loge("drmSyncobjCreate() failed (err=%d)", errno);
+      if (pan_kmod_sync_create(dev, DRM_SYNCOBJ_CREATE_SIGNALED,
+                               &panthor_vm->sync.handle)) {
+         mesa_loge("pan_kmod_sync_create() failed (err=%d)", errno);
          goto err_free_vm;
       }
    }
@@ -1030,7 +1031,7 @@ panthor_kmod_vm_create(struct pan_kmod_dev *dev, uint32_t flags,
 
 err_destroy_sync:
    if (flags & PAN_KMOD_VM_FLAG_TRACK_ACTIVITY) {
-      drmSyncobjDestroy(dev->fd, panthor_vm->sync.handle);
+      pan_kmod_sync_destroy(dev, panthor_vm->sync.handle);
       simple_mtx_destroy(&panthor_vm->sync.lock);
    }
 
@@ -1068,8 +1069,8 @@ panthor_kmod_vm_collect_freed_vas(struct panthor_kmod_vm *vm)
    {
       /* Unmaps are queued in order of execution */
       if (!done) {
-         int ret = drmSyncobjTimelineWait(
-            vm->base.dev->fd, &vm->sync.handle, &req->sync_point, 1, 0,
+         int ret = pan_kmod_sync_timeline_wait(
+            vm->base.dev, &vm->sync.handle, &req->sync_point, 1, 0,
             DRM_SYNCOBJ_WAIT_FLAGS_WAIT_ALL, NULL);
          if (ret >= 0)
             done = true;
@@ -1095,7 +1096,7 @@ panthor_kmod_vm_destroy(struct pan_kmod_vm *vm)
    assert(!ret);
 
    if (panthor_vm->base.flags & PAN_KMOD_VM_FLAG_TRACK_ACTIVITY) {
-      drmSyncobjDestroy(vm->dev->fd, panthor_vm->sync.handle);
+      pan_kmod_sync_destroy(vm->dev, panthor_vm->sync.handle);
       simple_mtx_destroy(&panthor_vm->sync.lock);
    }
 
@@ -1484,8 +1485,8 @@ panthor_kmod_vm_sync_unlock(struct pan_kmod_vm *vm, uint64_t new_sync_point)
 
    /* Check that the new syncpoint has a fence attached to it. */
    assert(new_sync_point == panthor_vm->sync.point ||
-          drmSyncobjTimelineWait(
-             vm->dev->fd, &panthor_vm->sync.handle, &new_sync_point, 1, 0,
+          pan_kmod_sync_timeline_wait(
+             vm->dev, &panthor_vm->sync.handle, &new_sync_point, 1, 0,
              DRM_SYNCOBJ_WAIT_FLAGS_WAIT_AVAILABLE, NULL) >= 0);
 
    panthor_vm->sync.point = new_sync_point;
