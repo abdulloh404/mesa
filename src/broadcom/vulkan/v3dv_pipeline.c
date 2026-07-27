@@ -2684,7 +2684,11 @@ pipeline_compile_graphics(struct v3dv_pipeline *pipeline,
    if (!upload_assembly(pipeline))
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
-   v3dv_pipeline_cache_upload_pipeline(pipeline, cache);
+   /* We skipped the hash if we are capturing internal representations, so
+    * pipeline->blake3 is not a valid key and we must not cache this pipeline.
+    */
+   if (!needs_executable_info)
+      v3dv_pipeline_cache_upload_pipeline(pipeline, cache);
 
  success:
 
@@ -3300,7 +3304,11 @@ pipeline_compile_compute(struct v3dv_pipeline *pipeline,
    if (!upload_assembly(pipeline))
       return VK_ERROR_OUT_OF_DEVICE_MEMORY;
 
-   v3dv_pipeline_cache_upload_pipeline(pipeline, cache);
+   /* We skipped the hash if we are capturing internal representations, so
+    * pipeline->blake3 is not a valid key and we must not cache this pipeline.
+    */
+   if (!needs_executable_info)
+      v3dv_pipeline_cache_upload_pipeline(pipeline, cache);
 
 success:
 
