@@ -109,6 +109,35 @@ def lowered_sincos(c):
 def intBitsToFloat(i):
     return struct.unpack('!f', struct.pack('!I', i))[0]
 
+
+def partial_bcsel_eval(op, commutative):
+    result = [
+        ((op, ('bcsel(is_used_once)', a, b, '#c'), '#d'), ('bcsel', a, (op, b, d), (op, c, d))),
+        ((op, ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, (op, b, d), (op, c, d))),
+        ((op, ('bcsel', a, '#b', '#c'), '#d'), ('bcsel', a, (op, b, d), (op, c, d))),
+    ]
+
+    if not commutative:
+        result.extend([
+            ((op, '#d', ('bcsel(is_used_once)', a, b, '#c')), ('bcsel', a, (op, d, b), (op, d, c))),
+            ((op, '#d', ('bcsel(is_used_once)', a, '#b', c)), ('bcsel', a, (op, d, b), (op, d, c))),
+            ((op, '#d', ('bcsel', a, '#b', '#c')), ('bcsel', a, (op, d, b), (op, d, c))),
+        ])
+
+    if not op in ['bitz', 'bitnz']:
+        result.extend([
+            ((op, ('b2f', 'a@1'), '#b'), ('bcsel', a, (op, 1.0, b), (op, 0.0, b))),
+            ((op, ('b2i', 'a@1'), '#b'), ('bcsel', a, (op, 1, b), (op, 0, b))),
+        ])
+
+    if not op in ['bitz', 'bitnz'] and not commutative:
+        result.extend([
+            ((op, '#b', ('b2f', 'a@1')), ('bcsel', a, (op, b, 1.0), (op, b, 0.0))),
+            ((op, '#b', ('b2i', 'a@1')), ('bcsel', a, (op, b, 1), (op, b, 0))),
+        ])
+
+    return result
+
 # Takes a pattern as input and returns a list of patterns where each
 # pattern has a different permutation of fneg/fabs(value) as the replacement
 # for the key operands in replacements.
@@ -1416,33 +1445,7 @@ optimizations.extend([
 
 for op in ['ine', 'ieq', 'ilt', 'ige', 'ult', 'uge', 'bitz', 'bitnz',
            'fneu', 'feq', 'flt', 'fge', 'fneo', 'fequ']:
-
-    commutative = op in ['feq', 'fneu', 'fequ', 'fneo', 'ine', 'ieq']
-
-    optimizations.extend([
-        ((op, ('bcsel(is_used_once)', a, b, '#c'), '#d'), ('bcsel', a, (op, b, d), (op, c, d))),
-        ((op, ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, (op, b, d), (op, c, d))),
-        ((op, ('bcsel', a, '#b', '#c'), '#d'), ('bcsel', a, (op, b, d), (op, c, d))),
-    ])
-
-    if not commutative:
-        optimizations.extend([
-            ((op, '#d', ('bcsel(is_used_once)', a, b, '#c')), ('bcsel', a, (op, d, b), (op, d, c))),
-            ((op, '#d', ('bcsel(is_used_once)', a, '#b', c)), ('bcsel', a, (op, d, b), (op, d, c))),
-            ((op, '#d', ('bcsel', a, '#b', '#c')), ('bcsel', a, (op, d, b), (op, d, c))),
-        ])
-
-    if not op in ['bitz', 'bitnz']:
-        optimizations.extend([
-            ((op, ('b2f', 'a@1'), '#b'), ('bcsel', a, (op, 1.0, b), (op, 0.0, b))),
-            ((op, ('b2i', 'a@1'), '#b'), ('bcsel', a, (op, 1, b), (op, 0, b))),
-        ])
-
-    if not op in ['bitz', 'bitnz'] and not commutative:
-        optimizations.extend([
-            ((op, '#b', ('b2f', 'a@1')), ('bcsel', a, (op, b, 1.0), (op, b, 0.0))),
-            ((op, '#b', ('b2i', 'a@1')), ('bcsel', a, (op, b, 1), (op, b, 0))),
-        ])
+    optimizations.extend(partial_bcsel_eval(op, op in ['feq', 'fneu', 'fequ', 'fneo', 'ine', 'ieq']))
 
 # Integer sizes
 for s in [8, 16, 32, 64]:
