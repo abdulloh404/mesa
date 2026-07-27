@@ -426,6 +426,12 @@ v3dv_pipeline_shared_data_new(struct v3dv_pipeline_cache *cache,
    return new_entry;
 
 fail:
+   /* The caller keeps ownership of the maps and variants arrays on
+    * failure: detach them so the unref below only destroys what this
+    * function created.
+    */
+   memset(new_entry->maps, 0, sizeof(new_entry->maps));
+   memset(new_entry->variants, 0, sizeof(new_entry->variants));
    v3dv_pipeline_shared_data_unref(cache->device, new_entry);
    return NULL;
 }
