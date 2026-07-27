@@ -16,7 +16,7 @@ anv_fill_buffer_view_surface_state(struct anv_device *device,
    anv_fill_buffer_surface_state(device,
                                  state->state_data.data,
                                  format, swizzle, usage,
-                                 address, range, stride);
+                                 address, range, stride, true);
 
    if (state->state.map)
       memcpy(state->state.map, state->state_data.data, ANV_SURFACE_STATE_SIZE);
@@ -51,6 +51,8 @@ anv_CreateBufferView(VkDevice _device,
    const uint32_t format_bs = isl_format_get_layout(format.isl_format)->bpb / 8;
    const uint64_t align_range =
       align_down_npot_u64(view->vk.range, format_bs);
+
+   view->n_elements = view->vk.range / format_bs;
 
    view->address = anv_address_add(buffer->address, pCreateInfo->offset);
 

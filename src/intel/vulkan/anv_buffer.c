@@ -346,17 +346,54 @@ anv_fill_buffer_surface_state(struct anv_device *device,
                               struct isl_swizzle swizzle,
                               isl_surf_usage_flags_t usage,
                               struct anv_address address,
-                              uint64_t range, uint32_t stride)
+                              uint64_t range, uint32_t stride,
+                              bool is_typed)
 {
    if (address.bo && address.bo->alloc_flags & ANV_BO_ALLOC_PROTECTED)
       usage |= ISL_SURF_USAGE_PROTECTED_BIT;
-   isl_buffer_fill_state(&device->isl_dev, surface_state_ptr,
-                         .address = anv_address_physical(address),
-                         .mocs = isl_mocs(&device->isl_dev, usage,
-                                          address.bo && anv_bo_is_external(address.bo)),
-                         .size_B = range,
-                         .format = format,
-                         .swizzle = swizzle,
-                         .stride_B = stride,
-                         .usage = usage);
+   if (is_typed &&
+       device->physical->instance->drirc.debug.emulate_large_buffer_views) {
+      const uint32_t format_bs = isl_format_get_layout(format)->bpb / 8;
+      const uint64_t n_elms    = range / format_bs;
+      const uint64_t width     = n_elms >= 16384 ? 16384 : n_elms;
+      const uint64_t height    = n_elms >= (16384 * 16384) ? 16384 : DIV_ROUND_UP(n_elms, 16384);
+      const uint64_t array_len = DIV_ROUND_UP(n_elms, 16384 * 16384);
+      struct isl_surf surf;
+      bool ok = isl_surf_init(&device->isl_dev, &surf,
+                              .dim = ISL_SURF_DIM_2D,
+                              .format = format,
+                              .width = width,
+                              .height = height,
+                              .depth = 1,
+                              .levels = 1,
+                              .array_len = array_len,
+                              .samples = 1,
+                              .min_alignment_B = 0,
+                              .row_pitch_B = width * format_bs,
+                              .usage = usage,
+                              .tiling_flags = ISL_TILING_LINEAR_BIT);
+      assert(ok);
+      struct isl_view view = {
+         .usage = usage,
+         .format = format,
+         .levels = 1,
+         .array_len = array_len,
+         .swizzle = swizzle,
+      };
+
+      isl_surf_fill_state(&device->isl_dev, surface_state_ptr,
+                          .surf = &surf, .view = &view,
+                          .address = anv_address_physical(address),
+                          .mocs = anv_mocs(device, address.bo, usage),
+                          .software_size = range);
+   } else {
+      isl_buffer_fill_state(&device->isl_dev, surface_state_ptr,
+                            .address = anv_address_physical(address),
+                            .mocs = anv_mocs(device, address.bo, usage),
+                            .size_B = range,
+                            .format = format,
+                            .swizzle = swizzle,
+                            .stride_B = stride,
+                            .usage = usage);
+   }
 }

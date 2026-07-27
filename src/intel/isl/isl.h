@@ -1387,14 +1387,9 @@ struct isl_device {
    bool l1_storage_wt;
 
    /**
-    * Write buffer length in the upper dword of the
-    * RENDER_SURFACE_STATE::AuxilliarySurfaceBaseAddress field.
-    *
-    * This field is unused for buffer surfaces so we can reuse it store the
-    * buffer length. This is useful when you want to load a vec4 with (main
-    * address, size).
+    * Write buffer length in the RENDER_SURFACE_STATE::SoftwareSize field.
     */
-   bool buffer_length_in_aux_addr;
+   bool buffer_length_in_software_ss;
 
    /**
     * True if the driver is running with scratch page disabled and requires
@@ -1912,6 +1907,8 @@ struct isl_surf_fill_state_info {
     * This is used to turn off a performance workaround.
     */
    bool robust_image_access;
+
+   uint32_t software_size;
 };
 
 struct isl_buffer_fill_state_info {
@@ -1953,6 +1950,8 @@ struct isl_buffer_fill_state_info {
     * Indicates the usage of the buffer
     */
    isl_surf_usage_flags_t usage;
+
+   uint32_t software_size;
 };
 
 struct isl_depth_stencil_hiz_emit_info {
@@ -2055,6 +2054,7 @@ enum isl_surf_param {
    ISL_SURF_PARAM_QPITCH,
    ISL_SURF_PARAM_FORMAT,
    ISL_SURF_PARAM_MIN_ARRAY_ELEMENT,
+   ISL_SURF_PARAM_SOFTWARE_SIZE,
 };
 
 /*

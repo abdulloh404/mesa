@@ -2551,7 +2551,7 @@ emit_dynamic_buffer_binding_table_entry(struct anv_cmd_buffer *cmd_buffer,
    anv_fill_buffer_surface_state(cmd_buffer->device,
                                  surface_state.map,
                                  format, ISL_SWIZZLE_IDENTITY,
-                                 usage, address, range, 1);
+                                 usage, address, range, 1, false);
 
    return surface_state;
 }
@@ -3035,7 +3035,8 @@ genX(cmd_buffer_emit_push_descriptor_buffer_surface)(struct anv_cmd_buffer *cmd_
                                  format, ISL_SWIZZLE_IDENTITY,
                                  ISL_SURF_USAGE_CONSTANT_BUFFER_BIT,
                                  set->desc_surface_addr,
-                                 layout->descriptor_buffer_surface_size, 1);
+                                 layout->descriptor_buffer_surface_size, 1,
+                                 false);
 }
 
 /* This functions generates surface states used by a pipeline for push
@@ -3382,7 +3383,7 @@ update_descriptor_set_surface_state(struct anv_cmd_buffer *cmd_buffer,
          format, ISL_SWIZZLE_IDENTITY,
          ISL_SURF_USAGE_CONSTANT_BUFFER_BIT,
          anv_address_from_u64(pipe_state->descriptor_buffers[set_idx].address),
-         set_size, 1);
+         set_size, 1, false);
 
       pipe_state->descriptor_buffers[set_idx].state = surface_state;
    }

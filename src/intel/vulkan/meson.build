@@ -218,6 +218,7 @@ libanv_files = files(
   'anv_nir_apply_pipeline_layout.c',
   'anv_nir_clear_shader_analysis.c',
   'anv_nir_compute_push_layout.c',
+  'anv_nir_lower_buffer_view_to_image_view.c',
   'anv_nir_lower_descriptor_heap.c',
   'anv_nir_lower_driver_values.c',
   'anv_nir_lower_multiview.c',
