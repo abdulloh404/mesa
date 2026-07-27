@@ -3621,7 +3621,8 @@ zink_transfer_flush_region(struct pipe_context *pctx,
          src_offset = box->x + (trans->staging_res ? trans->offset : ptrans->box.x);
          dst_offset = box->x + ptrans->box.x;
       } else {
-         size = (VkDeviceSize)box->width * box->height * util_format_get_blocksize(m->base.b.format);
+         size = (VkDeviceSize)util_format_get_stride(m->base.b.format, box->width) *
+                util_format_get_nblocksy(m->base.b.format, box->height);
          src_offset = trans->offset +
                   box->z * trans->depthPitch +
                   util_format_get_2d_size(m->base.b.format, trans->base.b.stride, box->y) +
