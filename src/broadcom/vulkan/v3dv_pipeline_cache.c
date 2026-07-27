@@ -412,6 +412,7 @@ v3dv_pipeline_shared_data_new(struct v3dv_pipeline_cache *cache,
       mesa_loge("failed to allocate memory for shaders assembly\n");
       goto fail;
    }
+   new_entry->assembly_bo = bo;
 
    bool ok = v3dv_bo_map(cache->device, bo, total_assembly_size);
    if (!ok) {
@@ -420,8 +421,6 @@ v3dv_pipeline_shared_data_new(struct v3dv_pipeline_cache *cache,
    }
 
    memcpy(bo->map, total_assembly, total_assembly_size);
-
-   new_entry->assembly_bo = bo;
 
    return new_entry;
 
