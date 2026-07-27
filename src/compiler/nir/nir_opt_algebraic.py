@@ -1309,6 +1309,8 @@ optimizations += [
     (('iand', a, ('inot', a)), 0),
     (('iand', ('ior', a, b), b), b),
     (('iand', ('iand', a, b), b), ('iand', a, b)),
+    (('iand', ('inot', ('iand', a, b)), ('ior', a, b)),                    ('ixor', a, b)),
+    (('iand', ('ior', ('inot', a), b), ('ior', a,  ('inot', b))), ('inot', ('ixor', a, b))),
     # It is common for sequences of (x & 1) to occur in large trees.  Replacing
     # an expression like ((a & 1) & (b & 1)) with ((a & b) & 1) allows the "&
     # 1" to eventually bubble up to the top of the tree.
@@ -1493,6 +1495,8 @@ optimizations += [
     (('ior', a, ('inot', a)), -1),
     (('ior', ('iand', a, b), b), b),
     (('ior', ('ior', a, b), b), ('ior', a, b)),
+    (('ior',  ('inot', ('ior', a, b)), ('iand', a, b)),           ('inot', ('ixor', a, b))),
+    (('ior', ('iand', ('inot', a), b), ('iand', a, ('inot', b))),          ('ixor', a, b)),
 
     (('ior@64', a, '#b(is_lower_half_zero)'),
      ('pack_64_2x32_split', ('unpack_64_2x32_split_x', a), ('ior', ('unpack_64_2x32_split_y', a), ('unpack_64_2x32_split_y', b))),
@@ -1736,6 +1740,196 @@ optimizations += [
     (('ushr', ('pack_half_2x16', ('vec2', 0, a)), 16), ('pack_half_2x16', ('vec2', a, 0))),
     (('ushr', ('pack_half_2x16_split', 0, a), 16), ('pack_half_2x16_split', a, 0)),
     (('ushr', ('pack_half_2x16_rtz_split', 0, a), 16), ('pack_half_2x16_rtz_split', a, 0)),
+]
+
+# Bitfield operations optimization patterns
+optimizations += [
+    # bfi
+    # bfi(X, a, b) = (b & ~X) | (a & X)
+    # If X = ~0: (b & 0) | (a & 0xffffffff) = a
+    # If X = 0:  (b & 0xffffffff) | (a & 0) = b
+    (('bfi', 0xffffffff, a, b), a),
+    (('bfi', 0x00000000, a, b), b),
+    # The result of -int(some_bool) is 0 or 0xffffffff, so the result of the
+    # bfi is either b or c.
+    (('bfi', ('ineg', ('b2i', 'a@1')), b, c), ('bcsel', a, b, c)),
+    # bfi(a, 0, b) = (0 << find_lsb(a)) & a) | (b & ~a)
+    #              = b & ~a
+    (('bfi', a, 0, b), ('iand', ('inot', a), b)),
+    # bfi(a, b, b) = ((b << find_lsb(a)) & a) | (b & ~a)
+    #              = (a & b) | (b & ~a)    If a is odd, find_lsb(a) == 0
+    #              = b
+    (('bfi', '#a(is_odd)', b, b), b),
+    # bfi(a, a, b) = ((a << find_lsb(a)) & a) | (b & ~a)
+    #              = (a & a) | (b & ~a)    If a is odd, find_lsb(a) == 0
+    #              = a | (b & ~a)
+    #              = a | b
+    (('bfi', '#a(is_odd)', a, b), ('ior', a, b)),
+    # bfi(a, b, 0) = ((b << find_lsb(a)) & a) | (0 & ~a)
+    #              = ((b << find_lsb(a)) & a)
+    #              = (b & a)               If a is odd, find_lsb(a) == 0
+    (('bfi', '#a(is_odd)', b, 0), ('iand', a, b)),
+
+    (('bfi', '#a(is_odd)', b, c), ('bitfield_select', a, b, c), 'options->has_bitfield_select'),
+
+    (('bfi', 0xffff0000, ('pack_half_2x16_split', a, b), ('pack_half_2x16_split', c, d)),
+     ('pack_half_2x16_split', c, a)),
+
+    # bfi is ((mask & ...) | (~mask & ...)). Since the two sources of the ior
+    # will never both have the same bits set, replacing the ior with an iadd
+    # is safe (i.e., a carry out of a bit can never be generated). The iadd is
+    # more likely to participate in other optimization patterns (e.g., iadd of
+    # constant reassociation)
+    *[t for s in range(0, 31) for t in (
+        (('bfi', 0xffffffff << s, a, '#b'), ('iadd', ('ishl', a, s), ('iand', b, ~(0xffffffff << s))),
+         'options->avoid_ternary_with_two_constants'),
+    )],
+
+    # bfm
+   (('bfm', 'bits', ('iand', 31, 'offset')), ('bfm', 'bits', 'offset')),
+   (('bfm', ('iand', 31, 'bits'), 'offset'), ('bfm', 'bits', 'offset')),
+   (('bfm', ('umin', 'width', ('iadd', 32, ('ineg', ('iand', 31, 'offset')))), 'offset'),
+    ('bfm', 'width', 'offset'), 'true', TestStatus.XFAIL),
+
+    # bitfield_insert
+    # Alternative 32-bit lowerings that use bitfield_select/bfi.
+    (('bitfield_insert', 'base@32', 'insert', 'offset', 'bits'),
+     ('bcsel', ('ult', 31, 'bits'), 'insert',
+               ('bitfield_select', ('bfm', 'bits', 'offset'), ('ishl', 'insert', 'offset'), 'base')),
+     'options->lower_bitfield_insert && options->has_bfm && options->has_bitfield_select && !options->has_bfi'),
+    (('bitfield_insert', 'base@32', 'insert', 'offset', 'bits'),
+     ('bcsel', ('ult', 31, 'bits'), 'insert',
+               ('bfi', ('bfm', 'bits', 'offset'), 'insert', 'base')),
+     'options->lower_bitfield_insert && options->has_bfm && options->has_bfi'),
+
+    # Alternative 8-bit/16-bit lowerings that use bitfield_select/bfi.
+    *[t for sz in [8, 16] for t in (
+        (('bitfield_insert', f'base@{sz}', 'insert', 'offset', 'bits'),
+         ('bitfield_select', (f'u2u{sz}', ('bfm', 'bits', 'offset')), ('ishl', 'insert', 'offset'), 'base'),
+         'options->lower_bitfield_insert && options->has_bfm && options->has_bitfield_select && !options->has_bfi'),
+        (('bitfield_insert', f'base@{sz}', 'insert', 'offset', 'bits'),
+         (f'u2u{sz}', ('bfi', ('bfm', 'bits', 'offset'), ('u2u32', 'insert'), ('u2u32', 'base'))),
+         'options->lower_bitfield_insert && options->has_bfm && options->has_bfi'),       
+    )],
+
+    # Alternative lowering that doesn't rely on bfi or bfm.
+    *[t for sz in [8, 16, 32, 64] for t in (
+        (('bitfield_insert', f'base@{sz}', 'insert', 'offset', 'bits'),
+         ('bcsel', ('ult', sz - 1, 'bits'), 'insert',
+         (('ior',
+          ('iand', 'base', ('inot', ('ishl', ('isub', ('ishl', 1, 'bits'), 1), 'offset'))),
+          ('iand', ('ishl', 'insert', 'offset'), ('ishl', ('isub', ('ishl', 1, 'bits'), 1), 'offset'))))),
+         'true' if sz == 64 else 'options->lower_bitfield_insert && (!options->has_bfm || (!options->has_bfi && !options->has_bitfield_select))',
+         TestStatus.XFAIL if sz == 64 else TestStatus.PASS),
+    )],
+
+    # bitfield_select
+    (('bitfield_select', 0xff000000, ('ishl', 'b@32', 24), ('ushr', a, 8)), ('shfr', b, a, 8), 'options->has_shfr32'),
+    (('bitfield_select', 0xffff0000, ('ishl', 'b@32', 16), ('extract_u16', a, 1)), ('shfr', b, a, 16), 'options->has_shfr32'),
+    (('bitfield_select', 0xffffff00, ('ishl', 'b@32', 8), ('extract_u8', a, 3)), ('shfr', b, a, 24), 'options->has_shfr32'),
+    # (src0 & src1) | (~src0 & src2). Constant fold if a src is 0/-1.
+    (('bitfield_select', a, b, 0), ('iand', a, b)),
+    (('bitfield_select', a, 0, b), ('iand', ('inot', a), b)),
+    (('bitfield_select', 0, a, b), b),
+    (('bitfield_select', a, b, -1), ('ior', ('inot', a), b)),
+    (('bitfield_select', a, -1, b), ('ior', a, b)),
+    (('bitfield_select', -1, a, b), a),
+    (('bitfield_select', a, b, b), b),
+    (('bitfield_select', a, ('inot', b), b), ('ixor', a, b)),
+    (('bitfield_select', a, b, ('inot', b)), ('inot', ('ixor', a, b))),
+    (('bitfield_select', a, ('iand', a, b), c), ('bitfield_select', a, b, c)),
+    (('bitfield_select', a, b, ('iand', ('inot', a), c)), ('bitfield_select', a, b, c)),
+    (('bitfield_select', ('inot', a), b, c), ('bitfield_select', a, c, b)),
+    (('bitfield_select', ('ineg', ('b2i', 'a@1')), b, c), ('bcsel', a, b, c)),
+
+    # The patterns above could create 1bit bitfield_select, but that's really just bcsel.
+    (('bitfield_select@1', a, b, c), ('bcsel', a, b, c)),
+
+    # ibfe
+    # Note that these opcodes are defined to only use the five least significant bits of 'offset' and 'bits'
+    (('ibfe', a,  0, 8), ('extract_i8', a, 0), '!options->lower_extract_byte'),
+    (('ibfe', a,  8, 8), ('extract_i8', a, 1), '!options->lower_extract_byte'),
+    (('ibfe', a, 16, 8), ('extract_i8', a, 2), '!options->lower_extract_byte'),
+    (('ibfe', a, 24, 8), ('extract_i8', a, 3), '!options->lower_extract_byte'),
+
+    # Word extraction
+    (('ibfe', a,  0, 16), ('extract_i16', a, 0), '!options->lower_extract_word'),
+    (('ibfe', a, 16, 16), ('extract_i16', a, 1), '!options->lower_extract_word'),
+
+    (('ibfe', 'value', 'offset', ('iand', 31, 'bits')), ('ibfe', 'value', 'offset', 'bits')),
+    (('ibfe', 'value', ('iand', 31, 'offset'), 'bits'), ('ibfe', 'value', 'offset', 'bits')),
+    (('ibfe', 'value', 'offset', ('umin', 'width', ('iadd', 32, ('ineg', ('iand', 31, 'offset'))))),
+     ('ibfe', 'value', 'offset', 'width'), 'true', TestStatus.XFAIL),
+
+    # Section 8.8 (Integer Functions) of the GLSL 4.60 spec says:
+    #
+    #    If bits is zero, the result will be zero.
+    #
+    # These patterns prevent other patterns from generating invalid results
+    # when count is zero.
+   (('ibfe', a, b, 0), 0),
+
+    # ibitfield_extract
+    (('ibitfield_extract', 'value@32', 'offset', 'bits'),
+     ('bcsel', ('ult', 31, 'bits'), 'value',
+               ('ibfe', 'value', 'offset', 'bits')),
+     'options->lower_bitfield_extract && options->has_bfe'),
+
+    # 64bit lowering is handled by nir_lower_int64
+    *[t for sz in [8, 16, 32] for t in (
+        (('ibitfield_extract', f'value@{sz}', 'offset', 'bits'),
+         ('bcsel', ('ieq', 0, 'bits'),
+          0,
+          ('ishr',
+           ('ishl', 'value', ('isub', ('isub', sz, 'bits'), 'offset')),
+           ('isub', sz, 'bits'))),
+         f'options->lower_bitfield_extract{sz if sz != 32 else " && !options->has_bfe"}'),
+    )],
+
+    # ubfe
+    # Note that these opcodes are defined to only use the five least significant bits of 'offset' and 'bits'
+    # Collapse two bitfield extracts with constant operands into a single one.
+    (('ubfe', ('ubfe', a, '#b', '#c'), '#d', '#e'), ubfe_ubfe(a, b, c, d, e)),
+
+    (('ubfe', a,  0, 8), ('extract_u8', a, 0), '!options->lower_extract_byte'),
+    (('ubfe', a,  8, 8), ('extract_u8', a, 1), '!options->lower_extract_byte'),
+    (('ubfe', a, 16, 8), ('extract_u8', a, 2), '!options->lower_extract_byte'),
+    (('ubfe', a, 24, 8), ('extract_u8', a, 3), '!options->lower_extract_byte'),
+
+    # Word extraction
+    (('ubfe', a,  0, 16), ('extract_u16', a, 0), '!options->lower_extract_word'),
+    (('ubfe', a, 16, 16), ('extract_u16', a, 1), '!options->lower_extract_word'),
+
+    (('ubfe', 'value', 'offset', ('iand', 31, 'bits')), ('ubfe', 'value', 'offset', 'bits')),
+    (('ubfe', 'value', ('iand', 31, 'offset'), 'bits'), ('ubfe', 'value', 'offset', 'bits')),
+    (('ubfe', 'value', 'offset', ('umin', 'width', ('iadd', 32, ('ineg', ('iand', 31, 'offset'))))),
+     ('ubfe', 'value', 'offset', 'width'), 'true', TestStatus.XFAIL),
+
+    # Section 8.8 (Integer Functions) of the GLSL 4.60 spec says:
+    #
+    #    If bits is zero, the result will be zero.
+    #
+    # These patterns prevent other patterns from generating invalid results
+    # when count is zero.
+    (('ubfe', a, b, 0), 0),
+    (('ubfe', a, 0, '#b'), ('iand', a, ('ushr', 0xffffffff, ('ineg', b))), 'true', TestStatus.XFAIL),
+
+    # ubitfield_extract
+    (('ubitfield_extract', 'value@32', 'offset', 'bits'),
+     ('bcsel', ('ult', 31, 'bits'), 'value',
+               ('ubfe', 'value', 'offset', 'bits')),
+     'options->lower_bitfield_extract && options->has_bfe'),
+
+    # 64bit lowering is handled by nir_lower_int64
+    *[t for sz in [8, 16, 32] for t in (
+        (('ubitfield_extract', f'value@{sz}', 'offset', 'bits'),
+         ('iand',
+          ('ushr', 'value', 'offset'),
+          ('bcsel', ('ieq', 'bits', sz),
+           -1,
+           ('isub', ('ishl', 1, 'bits'), 1))),
+         f'options->lower_bitfield_extract{sz if sz != 32 else " && !options->has_bfe"}'),
+    )],
 ]
 
 optimizations += [
@@ -2062,12 +2256,6 @@ optimizations.extend([
 ])
 
 optimizations.extend(optimize_fcanonicalize)
-
-optimizations.extend([
-    # Collapse two bitfield extracts with constant operands into a single one.
-    (('ubfe', ('ubfe', a, '#b', '#c'), '#d', '#e'),
-     ubfe_ubfe(a, b, c, d, e)),
-])
 
 optimizations.extend([
    # This helps some shaders because, after some optimizations, they end up
@@ -2666,43 +2854,8 @@ optimizations.extend([
    (('bcsel', ('ine', b, 0), ('ishr', a, b), a), ('ishr', a, b)),
    (('bcsel', ('ine', b, 0), ('ishl', a, b), a), ('ishl', a, b)),
 
-   (('bitfield_select', 0xff000000, ('ishl', 'b@32', 24), ('ushr', a, 8)), ('shfr', b, a, 8), 'options->has_shfr32'),
-   (('bitfield_select', 0xffff0000, ('ishl', 'b@32', 16), ('extract_u16', a, 1)), ('shfr', b, a, 16), 'options->has_shfr32'),
-   (('bitfield_select', 0xffffff00, ('ishl', 'b@32', 8), ('extract_u8', a, 3)), ('shfr', b, a, 24), 'options->has_shfr32'),
    (('bcsel', ('ieq', c, 0), a, ('ior', ('ishl', 'b@32', ('iadd', 32, ('ineg', c))), ('ushr@32', a, c))), ('shfr', b, a, c), 'options->has_shfr32', TestStatus.XFAIL),
    (('bcsel', ('ine', c, 0), ('ior', ('ishl', 'b@32', ('iadd', 32, ('ineg', c))), ('ushr@32', a, c)), a), ('shfr', b, a, c), 'options->has_shfr32', TestStatus.XFAIL),
-
-   # bfi(X, a, b) = (b & ~X) | (a & X)
-   # If X = ~0: (b & 0) | (a & 0xffffffff) = a
-   # If X = 0:  (b & 0xffffffff) | (a & 0) = b
-   (('bfi', 0xffffffff, a, b), a),
-   (('bfi', 0x00000000, a, b), b),
-
-   # The result of -int(some_bool) is 0 or 0xffffffff, so the result of the
-   # bfi is either b or c.
-   (('bfi', ('ineg', ('b2i', 'a@1')), b, c), ('bcsel', a, b, c)),
-
-   # bfi(a, 0, b) = (0 << find_lsb(a)) & a) | (b & ~a)
-   #              = b & ~a
-   (('bfi', a, 0, b), ('iand', ('inot', a), b)),
-
-   # bfi(a, b, b) = ((b << find_lsb(a)) & a) | (b & ~a)
-   #              = (a & b) | (b & ~a)    If a is odd, find_lsb(a) == 0
-   #              = b
-   (('bfi', '#a(is_odd)', b, b), b),
-
-   # bfi(a, a, b) = ((a << find_lsb(a)) & a) | (b & ~a)
-   #              = (a & a) | (b & ~a)    If a is odd, find_lsb(a) == 0
-   #              = a | (b & ~a)
-   #              = a | b
-   (('bfi', '#a(is_odd)', a, b), ('ior', a, b)),
-
-   # bfi(a, b, 0) = ((b << find_lsb(a)) & a) | (0 & ~a)
-   #              = ((b << find_lsb(a)) & a)
-   #              = (b & a)               If a is odd, find_lsb(a) == 0
-   (('bfi', '#a(is_odd)', b, 0), ('iand', a, b)),
-
-   (('bfi', '#a(is_odd)', b, c), ('bitfield_select', a, b, c), 'options->has_bitfield_select'),
 
    # Because 'a' is a positive power of two, the result of the bfi is either 0
    # or 'a' depending on whether or not 'b' is odd.  Use 'b&1' for the zero
@@ -2943,15 +3096,6 @@ optimizations.extend([
    (('i2i16', ('u2u8', ('extract_u8', a, b))), ('i2i16', ('extract_i8', a, b))),
    (('u2u16', ('u2u8', ('extract_u8', a, b))), ('u2u16', ('extract_u8', a, b))),
 
-   (('ubfe', a,  0, 8), ('extract_u8', a, 0), '!options->lower_extract_byte'),
-   (('ubfe', a,  8, 8), ('extract_u8', a, 1), '!options->lower_extract_byte'),
-   (('ubfe', a, 16, 8), ('extract_u8', a, 2), '!options->lower_extract_byte'),
-   (('ubfe', a, 24, 8), ('extract_u8', a, 3), '!options->lower_extract_byte'),
-   (('ibfe', a,  0, 8), ('extract_i8', a, 0), '!options->lower_extract_byte'),
-   (('ibfe', a,  8, 8), ('extract_i8', a, 1), '!options->lower_extract_byte'),
-   (('ibfe', a, 16, 8), ('extract_i8', a, 2), '!options->lower_extract_byte'),
-   (('ibfe', a, 24, 8), ('extract_i8', a, 3), '!options->lower_extract_byte'),
-
    (('extract_u8', ('extract_i8', a, b), 0), ('extract_u8', a, b)),
    (('extract_u8', ('extract_u8', a, b), 0), ('extract_u8', a, b)),
 
@@ -2973,12 +3117,6 @@ optimizations.extend([
    (('extract_u8', ('extract_i16', a, 1), 1), ('extract_u8', a, 3)),
    (('extract_u8', ('extract_u16', a, 1), 0), ('extract_u8', a, 2)),
    (('extract_u8', ('extract_u16', a, 1), 1), ('extract_u8', a, 3)),
-
-    # Word extraction
-   (('ubfe', a,  0, 16), ('extract_u16', a, 0), '!options->lower_extract_word'),
-   (('ubfe', a, 16, 16), ('extract_u16', a, 1), '!options->lower_extract_word'),
-   (('ibfe', a,  0, 16), ('extract_i16', a, 0), '!options->lower_extract_word'),
-   (('ibfe', a, 16, 16), ('extract_i16', a, 1), '!options->lower_extract_word'),
 
    (('u2u32', ('unpack_32_2x16_split_x', a)), ('extract_u16', a, 0), '!options->lower_extract_word'),
    (('u2u32', ('unpack_32_2x16_split_y', a)), ('extract_u16', a, 1), '!options->lower_extract_word'),
@@ -3031,9 +3169,6 @@ optimizations.extend([
    (('extract_u16', ('pack_half_2x16_rtz_split', 0, a), 1), ('pack_half_2x16_rtz_split', a, 0)),
 
    (('pack_uint_2x16', ('vec2', ('pack_half_2x16_rtz_split', a, 0), ('pack_half_2x16_rtz_split', b, 0))), ('pack_half_2x16_rtz_split', a, b)),
-
-   (('bfi', 0xffff0000, ('pack_half_2x16_split', a, b), ('pack_half_2x16_split', c, d)),
-    ('pack_half_2x16_split', c, a)),
 
    (('extract_i8', ('pack_32_4x8_split', a, b, c, d), 0), ('i2i', a)),
    (('extract_i8', ('pack_32_4x8_split', a, b, c, d), 1), ('i2i', b)),
@@ -3182,61 +3317,6 @@ optimizations.extend([
    (('vec2', ('iadd@32', a, c), ('iadd', ('iadd', b, d), ('uadd_carry', a, c))),
      ('unpack_64_2x32', ('iadd', ('pack_64_2x32_split', a, b), ('pack_64_2x32_split', c, d))), '!(options->lower_int64_options & nir_lower_iadd64)'),
 
-   (('ibitfield_extract', 'value@32', 'offset', 'bits'),
-    ('bcsel', ('ult', 31, 'bits'), 'value',
-              ('ibfe', 'value', 'offset', 'bits')),
-    'options->lower_bitfield_extract && options->has_bfe'),
-
-   (('ubitfield_extract', 'value@32', 'offset', 'bits'),
-    ('bcsel', ('ult', 31, 'bits'), 'value',
-              ('ubfe', 'value', 'offset', 'bits')),
-    'options->lower_bitfield_extract && options->has_bfe'),
-
-   # (src0 & src1) | (~src0 & src2). Constant fold if a src is 0/-1.
-   (('bitfield_select', a, b, 0), ('iand', a, b)),
-   (('bitfield_select', a, 0, b), ('iand', ('inot', a), b)),
-   (('bitfield_select', 0, a, b), b),
-   (('bitfield_select', a, b, -1), ('ior', ('inot', a), b)),
-   (('bitfield_select', a, -1, b), ('ior', a, b)),
-   (('bitfield_select', -1, a, b), a),
-   (('bitfield_select', a, b, b), b),
-   (('bitfield_select', a, ('inot', b), b), ('ixor', a, b)),
-   (('bitfield_select', a, b, ('inot', b)), ('inot', ('ixor', a, b))),
-   (('bitfield_select', a, ('iand', a, b), c), ('bitfield_select', a, b, c)),
-   (('bitfield_select', a, b, ('iand', ('inot', a), c)), ('bitfield_select', a, b, c)),
-   (('bitfield_select', ('inot', a), b, c), ('bitfield_select', a, c, b)),
-   (('bitfield_select', ('ineg', ('b2i', 'a@1')), b, c), ('bcsel', a, b, c)),
-
-   # The patterns above could create 1bit bitfield_select, but that's really just bcsel.
-   (('bitfield_select@1', a, b, c), ('bcsel', a, b, c)),
-
-   # Note that these opcodes are defined to only use the five least significant bits of 'offset' and 'bits'
-   (('ubfe', 'value', 'offset', ('iand', 31, 'bits')), ('ubfe', 'value', 'offset', 'bits')),
-   (('ubfe', 'value', ('iand', 31, 'offset'), 'bits'), ('ubfe', 'value', 'offset', 'bits')),
-   (('ibfe', 'value', 'offset', ('iand', 31, 'bits')), ('ibfe', 'value', 'offset', 'bits')),
-   (('ibfe', 'value', ('iand', 31, 'offset'), 'bits'), ('ibfe', 'value', 'offset', 'bits')),
-   (('bfm', 'bits', ('iand', 31, 'offset')), ('bfm', 'bits', 'offset')),
-   (('bfm', ('iand', 31, 'bits'), 'offset'), ('bfm', 'bits', 'offset')),
-
-   # Optimizations for ubitfield_extract(value, offset, umin(bits, 32-(offset&0x1f))) and such
-   (('ubfe', 'value', 'offset', ('umin', 'width', ('iadd', 32, ('ineg', ('iand', 31, 'offset'))))),
-    ('ubfe', 'value', 'offset', 'width'), 'true', TestStatus.XFAIL),
-   (('ibfe', 'value', 'offset', ('umin', 'width', ('iadd', 32, ('ineg', ('iand', 31, 'offset'))))),
-    ('ibfe', 'value', 'offset', 'width'), 'true', TestStatus.XFAIL),
-   (('bfm', ('umin', 'width', ('iadd', 32, ('ineg', ('iand', 31, 'offset')))), 'offset'),
-    ('bfm', 'width', 'offset'), 'true', TestStatus.XFAIL),
-
-   # Section 8.8 (Integer Functions) of the GLSL 4.60 spec says:
-   #
-   #    If bits is zero, the result will be zero.
-   #
-   # These patterns prevent other patterns from generating invalid results
-   # when count is zero.
-   (('ubfe', a, b, 0), 0),
-   (('ibfe', a, b, 0), 0),
-
-   (('ubfe', a, 0, '#b'), ('iand', a, ('ushr', 0xffffffff, ('ineg', b))), 'true', TestStatus.XFAIL),
-
    (('b2i32', ('ine', ('ubfe', a, b, 1), 0)), ('ubfe', a, b, 1)),
    (('b2i32', ('ine', ('ibfe', a, b, 1), 0)), ('ubfe', a, b, 1)), # ubfe in the replacement is correct
 
@@ -3365,67 +3445,6 @@ for bit_size in [8, 16, 32, 64]:
       (('bcsel', ('ieq', ('uadd_carry', a, b), 0), (add, a, b), -1), ('uadd_sat', a, b), cond),
       (('bcsel', ('ine', ('uadd_carry', a, b), 0), -1, (add, a, b)), ('uadd_sat', a, b), cond),
    ]
-
-optimizations += [
-   # Alternative 32-bit lowerings that use bitfield_select/bfi.
-   (('bitfield_insert', 'base@32', 'insert', 'offset', 'bits'),
-    ('bcsel', ('ult', 31, 'bits'), 'insert',
-              ('bitfield_select', ('bfm', 'bits', 'offset'), ('ishl', 'insert', 'offset'), 'base')),
-    'options->lower_bitfield_insert && options->has_bfm && options->has_bitfield_select && !options->has_bfi'),
-   (('bitfield_insert', 'base@32', 'insert', 'offset', 'bits'),
-    ('bcsel', ('ult', 31, 'bits'), 'insert',
-              ('bfi', ('bfm', 'bits', 'offset'), 'insert', 'base')),
-    'options->lower_bitfield_insert && options->has_bfm && options->has_bfi'),
-]
-
-# 64bit lowering is handled by nir_lower_int64
-for bit_size in [8, 16, 32]:
-   bit_size_str = f'{bit_size}' if bit_size < 32 else ''
-   extract_opt = f'options->lower_bitfield_extract{bit_size_str}'
-   if bit_size == 32:
-       extract_opt += ' && !options->has_bfe'
-
-   optimizations += [
-       (('ibitfield_extract', f'value@{bit_size}', 'offset', 'bits'),
-        ('bcsel', ('ieq', 0, 'bits'),
-         0,
-         ('ishr',
-          ('ishl', 'value', ('isub', ('isub', bit_size, 'bits'), 'offset')),
-          ('isub', bit_size, 'bits'))),
-        extract_opt),
-
-       (('ubitfield_extract', f'value@{bit_size}', 'offset', 'bits'),
-        ('iand',
-         ('ushr', 'value', 'offset'),
-         ('bcsel', ('ieq', 'bits', bit_size),
-          -1,
-          ('isub', ('ishl', 1, 'bits'), 1))),
-        extract_opt),
-   ]
-
-for sz in [8, 16, 32, 64]:
-   base = f'base@{sz}'
-
-   if sz == 8 or sz == 16:
-      optimizations += [
-         # Alternative 8-bit/16-bit lowerings that use bitfield_select/bfi.
-         (('bitfield_insert', base, 'insert', 'offset', 'bits'),
-          ('bitfield_select', (f'u2u{sz}', ('bfm', 'bits', 'offset')), ('ishl', 'insert', 'offset'), 'base'),
-          'options->lower_bitfield_insert && options->has_bfm && options->has_bitfield_select && !options->has_bfi'),
-         (('bitfield_insert', base, 'insert', 'offset', 'bits'),
-          (f'u2u{sz}', ('bfi', ('bfm', 'bits', 'offset'), ('u2u32', 'insert'), ('u2u32', 'base'))),
-          'options->lower_bitfield_insert && options->has_bfm && options->has_bfi'),
-      ]
-
-   optimizations += [
-       # Alternative lowering that doesn't rely on bfi or bfm.
-       (('bitfield_insert', base, 'insert', 'offset', 'bits'),
-        ('bcsel', ('ult', sz - 1, 'bits'), 'insert',
-        (('ior',
-         ('iand', 'base', ('inot', ('ishl', ('isub', ('ishl', 1, 'bits'), 1), 'offset'))),
-         ('iand', ('ishl', 'insert', 'offset'), ('ishl', ('isub', ('ishl', 1, 'bits'), 1), 'offset'))))),
-        'true' if sz == 64 else 'options->lower_bitfield_insert && (!options->has_bfm || (!options->has_bfi && !options->has_bitfield_select))', TestStatus.XFAIL if sz == 64 else TestStatus.PASS),
-    ]
 
 for bit_size in [8, 16, 32, 64]:
    cond = '!options->lower_usub_sat'
@@ -3766,19 +3785,6 @@ optimizations.extend([
                ('iand', a, 1 << 31),
                ('!f2f32', ('!f2f16_rtne', a))),
      'options->lower_fquantize2f16'),
-    ])
-
-for s in range(0, 31):
-    mask = 0xffffffff << s
-
-    # bfi is ((mask & ...) | (~mask & ...)). Since the two sources of the ior
-    # will never both have the same bits set, replacing the ior with an iadd
-    # is safe (i.e., a carry out of a bit can never be generated). The iadd is
-    # more likely to participate in other optimization patterns (e.g., iadd of
-    # constant reassociation)
-    optimizations.extend([
-        (('bfi', mask, a, '#b'), ('iadd', ('ishl', a, s), ('iand', b, ~mask)),
-         'options->avoid_ternary_with_two_constants'),
     ])
 
 # NaN propagation: Binary opcodes. If any operand is NaN, replace it with NaN.
