@@ -50,7 +50,7 @@ struct nir_shader_compiler_options;
  * limit) because input attachment *indices* refer to slots in the subpass
  * description, which may contain more entries than a shader can access.
  */
-#define V3DV_MAX_ROAA_INPUT_ATTACHMENTS 8
+#define V3DV_MAX_ROAA_INPUT_ATTACHMENTS V3D_MAX_DRAW_BUFFERS
 
 /* Value in roaa_map[] meaning "input attachment does not alias any color
  * attachment of the subpass (or rasterization order access is disabled)".

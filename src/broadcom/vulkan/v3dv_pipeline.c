@@ -1145,15 +1145,28 @@ lower_roaa_input_attachment_cb(nir_builder *b, nir_instr *instr, void *data)
     * select chain (the backend reads all the samples from the TLB on the
     * first read and caches them, so the extra loads are just MOVs).
     */
-   nir_def *out = roaa_load_tlb_color(b, pipeline, rt, 0);
-   if (pipeline->msaa) {
+   nir_def *out;
+   if (!pipeline->msaa) {
+      out = roaa_load_tlb_color(b, pipeline, rt, 0);
+   } else {
       int ms_idx = nir_tex_instr_src_index(tex, nir_tex_src_ms_index);
-      if (ms_idx >= 0) {
-         nir_def *sample = tex->src[ms_idx].src.ssa;
-         for (unsigned i = 1; i < V3D_MAX_SAMPLES; i++) {
-            out = nir_bcsel(b, nir_ieq_imm(b, sample, i),
-                            roaa_load_tlb_color(b, pipeline, rt, i), out);
+      if (ms_idx >= 0 && ms_idx < tex->num_srcs) {
+         nir_src ms_idx_src = tex->src[ms_idx].src;
+         if (nir_src_is_const(ms_idx_src)) {
+            unsigned sample_idx = nir_src_as_uint(ms_idx_src);
+            out = roaa_load_tlb_color(b, pipeline, rt,
+                                      sample_idx < V3D_MAX_SAMPLES ?
+                                      sample_idx : 0);
+         } else {
+            nir_def *sample = ms_idx_src.ssa;
+            out = roaa_load_tlb_color(b, pipeline, rt, 0);
+            for (unsigned i = 1; i < V3D_MAX_SAMPLES; i++) {
+               out = nir_bcsel(b, nir_ieq_imm(b, sample, i),
+                               roaa_load_tlb_color(b, pipeline, rt, i), out);
+            }
          }
+      } else {
+         out = roaa_load_tlb_color(b, pipeline, rt, 0);
       }
    }
 
