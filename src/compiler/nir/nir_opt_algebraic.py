@@ -1932,6 +1932,292 @@ optimizations += [
     )],
 ]
 
+# Conditional select optimization patterns
+optimizations += [
+    # bcsel
+    # (min(abs(a), abs(b)) == 0.0 ? 0.0 : a * b) -> fmulz(a,b)
+    *add_fabs_fneg((('bcsel', ('feq', ('fmin', ('fabs', a), ('fabs', b)), 0.0), 0.0, ('fmul@32', 'ma', 'mb')),
+                    ('fmulz', 'ma', 'mb'), has_fmulz), {'ma': a, 'mb': b}),
+    # b == 0.0 ? 1.0 : fexp2(fmul(a, b)) -> fexp2(fmulz(a, b))
+    *add_fabs_fneg((('bcsel(nsz,nnan,ninf)', ('feq', b, 0.0), 1.0, ('fexp2', ('fmul@32', a, 'mb'))),
+                    ('fexp2', ('fmulz', a, 'mb')), has_fmulz), {'mb': b}),
+    *add_fabs_fneg((('bcsel', ('feq', b, 0.0), 1.0, ('fexp2', ('fmulz', a, 'mb'))),
+                    ('fexp2', ('fmulz', a, 'mb'))), {'mb': b}),
+
+    (('bcsel', ('feq', a, 'b(is_a_number_not_zero)'), b, a), a),
+    (('bcsel', ('fneu', a, 'b(is_a_number_not_zero)'), a, b), a),
+    (('bcsel(is_only_used_as_float_nsz)', ('feq', a, 0.0), 0.0, a),  a),
+    (('bcsel(is_only_used_as_float_nsz)', ('fneu', a, 0.0), a, 0.0), a),
+    (('bcsel(is_only_used_as_float_nsz)', ('feq', a, 0.0), -0.0, a),  a),
+    (('bcsel(is_only_used_as_float_nsz)', ('fneu', a, 0.0), a, -0.0), a),
+    (('bcsel(is_only_used_as_float_nsz)', ('ior',  ('feq', a, 0.0),  b), 0.0, a), ('bcsel', b, 0, a)),
+    (('bcsel(is_only_used_as_float_nsz)', ('iand', ('fneu', a, 0.0), b), a, 0.0), ('bcsel', b, a, 0)),
+    (('bcsel(is_only_used_as_float_nsz)', ('ior',  ('feq', a, 0.0),  b), -0.0, a), ('bcsel', b, 0, a)),
+    (('bcsel(is_only_used_as_float_nsz)', ('iand', ('fneu', a, 0.0), b), a, -0.0), ('bcsel', b, a, 0)),
+    (('bcsel', ('feq', a, 0), 0, ('fsat', ('fmul', a, 'b(is_a_number)'))), ('fsat(preserve_sz)', ('fmul', a, b))),
+    (('bcsel', ('fneu', a, 0), ('fsat', ('fmul', a, 'b(is_a_number)')), 0), ('fsat(preserve_sz)', ('fmul', a, b))),
+    (('bcsel', ('feq', a, 0), 0, ('fsat', ('fmul_rtz', a, 'b(is_a_number)'))), ('fsat(preserve_sz)', ('fmul_rtz', a, b))),
+    (('bcsel', ('fneu', a, 0), ('fsat', ('fmul_rtz', a, 'b(is_a_number)')), 0), ('fsat(preserve_sz)', ('fmul_rtz', a, b))),
+    (('bcsel', ('feq', a, 0), b, ('fadd', a, 'b(is_not_zero)')), ('fadd', a, b)),
+    (('bcsel', ('fneu', a, 0), ('fadd', a, 'b(is_not_zero)'), b), ('fadd', a, b)),
+
+    (('bcsel', a, ('b2f', 'b@1'), 0), ('b2f', ('bcsel', a, b, False))),
+    (('bcsel', a, ('b2f', 'b@1'), 1.0), ('b2f', ('bcsel', a, b, True))),
+    (('bcsel', a, 0, ('b2f', 'b@1')), ('b2f', ('bcsel', a, False, b))),
+    (('bcsel', a, 1.0, ('b2f', 'b@1')), ('b2f', ('bcsel', a, True, b))),
+
+    # These patterns can occur especially when continue statements are removed
+    # from loops like 'for (i = 0; i < x; i++)'.
+    (('bcsel', a, ('iadd', b, -1), b), ('iadd', b, ('ineg', ('b2i', a)))),
+    (('bcsel', a, ('iadd', b,  1), b), ('iadd', b,          ('b2i', a) )),
+    (('bcsel(is_only_used_as_float)',     a, ('fadd', b, -1.0), b), ('fadd', b, ('fneg', ('b2f', a)))),
+    (('bcsel(is_only_used_as_float_nsz)', a, ('fadd', b,  1.0), b), ('fadd', b,          ('b2f', a) )),
+
+    (('bcsel', a, b, ('iadd', b, -1)), ('iadd', b, ('ineg', ('b2i', ('inot', a))))),
+    (('bcsel', a, b, ('iadd', b,  1)), ('iadd', b,          ('b2i', ('inot', a)) )),
+    (('bcsel(is_only_used_as_float)',     a, b, ('fadd', b, -1.0)), ('fadd', b, ('fneg', ('b2f', ('inot', a))))),
+    (('bcsel(is_only_used_as_float_nsz)', a, b, ('fadd', b,  1.0)), ('fadd', b,          ('b2f', ('inot', a)) )),
+
+    (('bcsel(is_only_used_as_float_nsz)', ('flt', b, 'a(is_a_number)'), b, a), ('fmin(preserve_nan_inf)', a, b)),
+    (('bcsel(is_only_used_as_float_nsz)', ('flt', 'a(is_a_number)', b), b, a), ('fmax(preserve_nan_inf)', a, b)),
+    (('bcsel(is_only_used_as_float_nsz)', ('fge', 'a(is_a_number)', b), b, a), ('fmin(preserve_nan_inf)', a, b)),
+    (('bcsel(is_only_used_as_float_nsz)', ('fge', b, 'a(is_a_number)'), b, a), ('fmax(preserve_nan_inf)', a, b)),
+    (('bcsel', ('inot', a), b, c), ('bcsel', a, c, b)),
+    (('bcsel', a, ('bcsel', a, b, c), d), ('bcsel', a, b, d)),
+    (('bcsel', a, b, ('bcsel', a, c, d)), ('bcsel', a, b, d)),
+    (('bcsel', a, ('bcsel', b, c, d), ('bcsel(is_used_once)', b, c, 'e')), ('bcsel', b, c, ('bcsel', a, d, 'e'))),
+    (('bcsel', a, ('bcsel(is_used_once)', b, c, d), ('bcsel', b, c, 'e')), ('bcsel', b, c, ('bcsel', a, d, 'e'))),
+    (('bcsel', a, ('bcsel', b, c, d), ('bcsel(is_used_once)', b, 'e', d)), ('bcsel', b, ('bcsel', a, c, 'e'), d)),
+    (('bcsel', a, ('bcsel(is_used_once)', b, c, d), ('bcsel', b, 'e', d)), ('bcsel', b, ('bcsel', a, c, 'e'), d)),
+    (('bcsel', a, True, b), ('ior', a, b)),
+    (('bcsel', a, a, b), ('ior', a, b)),
+    (('bcsel', a, b, False), ('iand', a, b)),
+    (('bcsel', a, b, a), ('iand', a, b)),
+    (('bcsel', a, b, True), ('ior', ('inot', a), b)),
+    (('bcsel', a, False, b), ('iand', ('inot', a), b)),
+
+    # The (i2f32, ...) part is an open-coded fsign.  When that is combined
+    # with the bcsel, it's basically copysign(1.0, a).  There are some
+    # behavior differences between this pattern and copysign w.r.t. ±0 and
+    # NaN.  copysign(x, y) blindly takes the sign bit from y and applies it
+    # to x, regardless of whether either or both values are NaN.
+    #
+    # If a != a: bcsel(False, 1.0, i2f(b2i(False) - b2i(False))) = 0,
+    #            int(NaN >= 0.0) - int(NaN < 0.0) = 0 - 0 = 0
+    # If a == ±0: bcsel(True, 1.0, ...) = 1.0,
+    #            int(±0.0 >= 0.0) - int(±0.0 < 0.0) = 1 - 0 = 1
+    #
+    # For all other values of 'a', the original and replacement behave as
+    # copysign.
+    #
+    # Note: Use b2i32 in the replacement because some platforms that
+    # support fp16 don't support int16.
+    *[t for s in [16, 32, 64] for t in (
+        ((f'bcsel@{s}', ('feq', a, 0.0), 1.0, (f'i2f{s}', ('iadd', (f'b2i{s}', ('flt', 0.0, f'a@{s}')), ('ineg', (f'b2i{s}', ('flt', f'a@{s}', 0.0)))))),
+         (f'i2f{s}', ('iadd', ('b2i32', ('fge', a, 0.0)), ('ineg', ('b2i32', ('flt', a, 0.0)))))),
+    )],
+    (('bcsel', a, ('b2f(is_used_once)', 'b@32'), ('b2f', 'c@32')), ('b2f', ('bcsel', a, b, c))),
+
+    # Integer sizes
+    *[t for s in [8, 16, 32, 64] for t in (
+        (('bcsel', ('ult', f'b@{s}', a), b, a), ('umin', a, b),
+         '!' + ('(options->lower_umin || (options->lower_int64_options & nir_lower_minmax64) != 0)' if s == 64 else 'options->lower_umin')),
+        (('bcsel', ('ult', f'a@{s}', b), b, a), ('umax', a, b),
+         '!' + ('(options->lower_umax || (options->lower_int64_options & nir_lower_minmax64) != 0)' if s == 64 else 'options->lower_umax')),
+        (('bcsel', ('uge', f'a@{s}', b), b, a), ('umin', a, b),
+         '!' + ('(options->lower_umin || (options->lower_int64_options & nir_lower_minmax64) != 0)' if s == 64 else 'options->lower_umin')),
+        (('bcsel', ('uge', f'b@{s}', a), b, a), ('umax', a, b),
+         '!' + ('(options->lower_umax || (options->lower_int64_options & nir_lower_minmax64) != 0)' if s == 64 else 'options->lower_umax')),
+        (('bcsel', ('ilt', f'b@{s}', a), b, a), ('imin', a, b),
+         '!' + ('((options->lower_int64_options & nir_lower_minmax64) != 0)' if s == 64 else 'false')),
+        (('bcsel', ('ilt', f'a@{s}', b), b, a), ('imax', a, b),
+         '!' + ('((options->lower_int64_options & nir_lower_minmax64) != 0)' if s == 64 else 'false')),
+        (('bcsel', ('ige', f'a@{s}', b), b, a), ('imin', a, b),
+        '!' + ('((options->lower_int64_options & nir_lower_minmax64) != 0)' if s == 64 else 'false')),
+        (('bcsel', ('ige', f'b@{s}', a), b, a), ('imax', a, b),
+         '!' + ('((options->lower_int64_options & nir_lower_minmax64) != 0)' if s == 64 else 'false')),
+    )],
+
+    # Thanks to sign extension, the ishr(a, b) is negative if and only if a is
+    # negative.
+    (('bcsel', ('ilt', a, 0), ('ineg', ('ishr', a, b)), ('ishr', a, b)),
+     ('iabs', ('ishr', a, b))),
+
+    # D3D Boolean emulation
+    *[t for s in [8, 16, 32, 64] for t in (
+        ((f'bcsel@{s}', a, -1, 0), ('ineg', ('b2i', 'a@1')),
+         '!(options->lower_int64_options & nir_lower_conv64)' if s == 64 else 'true'),
+        ((f'bcsel@{s}', a, 0, -1), ('ineg', ('b2i', ('inot', a))),
+         '!(options->lower_int64_options & nir_lower_conv64)' if s == 64 else 'true'),
+        ((f'bcsel@{s}', a, 1, 0), ('b2i', 'a@1'),
+         '!(options->lower_int64_options & nir_lower_conv64)' if s == 64 else 'true'),
+        ((f'bcsel@{s}', a, 0, 1), ('b2i', ('inot', a)),
+         '!(options->lower_int64_options & nir_lower_conv64)' if s == 64 else 'true'),
+    )],
+
+    (('bcsel', a, ('b2i', 'b@1'), ('b2i', 'c@1')), ('b2i', ('bcsel', a, b, c))),
+    (('bcsel', a, ('b2i', 'b@1'), 0), ('b2i', ('bcsel', a, b, False))),
+    (('bcsel', a, ('b2i', 'b@1'), 1), ('b2i', ('bcsel', a, b, True))),
+    (('bcsel', a, 0, ('b2i', 'b@1')), ('b2i', ('bcsel', a, False, b))),
+    (('bcsel', a, 1, ('b2i', 'b@1')), ('b2i', ('bcsel', a, True, b))),
+
+    (('bcsel', a, ('ineg', ('b2i', 'b@1')), ('ineg', ('b2i', 'c@1'))), ('ineg', ('b2i', ('bcsel', a, b, c)))),
+    (('bcsel', a, ('ineg', ('b2i', 'b@1')), 0), ('ineg', ('b2i', ('bcsel', a, b, False)))),
+    (('bcsel', a, ('ineg', ('b2i', 'b@1')), -1), ('ineg', ('b2i', ('bcsel', a, b, True)))),
+    (('bcsel', a, 0, ('ineg', ('b2i', 'b@1'))), ('ineg', ('b2i', ('bcsel', a, False, b)))),
+    (('bcsel', a, -1, ('ineg', ('b2i', 'b@1'))), ('ineg', ('b2i', ('bcsel', a, True, b)))),
+
+    # Shift optimizations
+    (('bcsel', ('ieq', b, 0), a, ('ushr', a, b)), ('ushr', a, b)),
+    (('bcsel', ('ieq', b, 0), a, ('ishr', a, b)), ('ishr', a, b)),
+    (('bcsel', ('ieq', b, 0), a, ('ishl', a, b)), ('ishl', a, b)),
+    (('bcsel', ('ine', b, 0), ('ushr', a, b), a), ('ushr', a, b)),
+    (('bcsel', ('ine', b, 0), ('ishr', a, b), a), ('ishr', a, b)),
+    (('bcsel', ('ine', b, 0), ('ishl', a, b), a), ('ishl', a, b)),
+    (('bcsel', ('ieq', c, 0), a, ('ior', ('ishl', 'b@32', ('iadd', 32, ('ineg', c))), ('ushr@32', a, c))), ('shfr', b, a, c), 'options->has_shfr32', TestStatus.XFAIL),
+    (('bcsel', ('ine', c, 0), ('ior', ('ishl', 'b@32', ('iadd', 32, ('ineg', c))), ('ushr@32', a, c)), a), ('shfr', b, a, c), 'options->has_shfr32', TestStatus.XFAIL),
+
+    (('bcsel', ('flt', a, 0.0), 0.0, ('fsqrt(nnan,nsz)', a)), ('fsqrt', ('fmax', a, 0.0))),
+    (('bcsel', ('fge', 0.0, a), 0.0, ('fsqrt(nnan)', a)), ('fsqrt', ('fmax', a, 0.0))),
+    (('bcsel', ('flt', 0.0, a), ('fsqrt', a), 0.0), ('fsqrt', ('fmax', a, 0.0))),
+    (('bcsel', ('fge', a, 0.0), ('fsqrt(nsz)', a), 0.0), ('fsqrt', ('fmax', a, 0.0))),
+
+    # Boolean simplifications
+    (('bcsel', a, True, False), a),
+    (('bcsel', a, False, True), ('inot', a)),
+    (('bcsel', True, b, c), b),
+    (('bcsel', False, b, c), c),
+    (('bcsel', a, b, b), b),
+
+    *[t for bits in [16, 32, 64] for t in (
+        ((f'bcsel@{bits}', a, 1.0, 0.0), ('b2f(preserve_sz)', a),
+         '!(options->lower_doubles_options & nir_lower_fp64_full_software)' if bits == 64 else 'true'),
+        ((f'bcsel@{bits}', a, 0.0, 1.0), ('b2f(preserve_sz)', ('inot', a)),
+         '!(options->lower_doubles_options & nir_lower_fp64_full_software)' if bits == 64 else 'true'),
+        ((f'bcsel@{bits}', a, -1.0, -0.0), ('fneg(preserve_sz)', ('b2f(preserve_sz)', a)),
+         '!(options->lower_doubles_options & nir_lower_fp64_full_software)' if bits == 64 else 'true'),
+        ((f'bcsel@{bits}', a, -0.0, -1.0), ('fneg(preserve_sz)', ('b2f(preserve_sz)', ('inot', a))),
+         '!(options->lower_doubles_options & nir_lower_fp64_full_software)' if bits == 64 else 'true'),
+        ((f'bcsel@{bits}' + '(is_only_used_as_float_nsz)', a, 1.0, -0.0), ('b2f', a),
+         '!(options->lower_doubles_options & nir_lower_fp64_full_software)' if bits == 64 else 'true'),
+        ((f'bcsel@{bits}' + '(is_only_used_as_float_nsz)', a, -0.0, 1.0), ('b2f', ('inot', a)),
+         '!(options->lower_doubles_options & nir_lower_fp64_full_software)' if bits == 64 else 'true'),
+        ((f'bcsel@{bits}' + '(is_only_used_as_float_nsz)', a, -1.0, 0.0), ('fneg', ('b2f', a)),
+         '!(options->lower_doubles_options & nir_lower_fp64_full_software)' if bits == 64 else 'true'),
+        ((f'bcsel@{bits}' + '(is_only_used_as_float_nsz)', a, 0.0, -1.0), ('fneg', ('b2f', ('inot', a))),
+         '!(options->lower_doubles_options & nir_lower_fp64_full_software)' if bits == 64 else 'true'),
+    )],
+
+    # By definition...
+    (('bcsel', ('ige', ('find_lsb', a), 0), ('find_lsb', a), -1), ('find_lsb', a)),
+    (('bcsel', ('ige', ('ifind_msb', a), 0), ('ifind_msb', a), -1), ('ifind_msb', a)),
+    (('bcsel', ('ige', ('ufind_msb', a), 0), ('ufind_msb', a), -1), ('ufind_msb', a)),
+    (('bcsel', ('ige', ('ifind_msb_rev', a), 0), ('ifind_msb_rev', a), -1), ('ifind_msb_rev', a)),
+    (('bcsel', ('ige', ('ufind_msb_rev', a), 0), ('ufind_msb_rev', a), -1), ('ufind_msb_rev', a)),
+
+    (('bcsel', ('ine', a, 0), ('find_lsb', a), -1), ('find_lsb', a)),
+    (('bcsel', ('ine', a, 0), ('ifind_msb', a), -1), ('ifind_msb', a)),
+    (('bcsel', ('ine', a, 0), ('ufind_msb', a), -1), ('ufind_msb', a)),
+    (('bcsel', ('ine', a, 0), ('ifind_msb_rev', a), -1), ('ifind_msb_rev', a)),
+    (('bcsel', ('ine', a, 0), ('ufind_msb_rev', a), -1), ('ufind_msb_rev', a)),
+    (('bcsel', ('ine', a, -1), ('ifind_msb', a), -1), ('ifind_msb', a)),
+    (('bcsel', ('ine', a, -1), ('ifind_msb_rev', a), -1), ('ifind_msb_rev', a)),
+
+    (('bcsel', ('ine', ('ifind_msb', 'a@32'), -1), ('iadd', 31, ('ineg', ('ifind_msb', a))), -1), ('ifind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ine', ('ufind_msb', 'a@32'), -1), ('iadd', 31, ('ineg', ('ufind_msb', a))), -1), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ieq', ('ifind_msb', 'a@32'), -1), -1, ('iadd', 31, ('ineg', ('ifind_msb', a)))), ('ifind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ieq', ('ufind_msb', 'a@32'), -1), -1, ('iadd', 31, ('ineg', ('ufind_msb', a)))), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ine', ('ifind_msb', 'a@32'), -1), ('iadd', 31, ('ineg', ('ifind_msb', a))), ('ifind_msb', a)), ('ifind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ine', ('ufind_msb', 'a@32'), -1), ('iadd', 31, ('ineg', ('ufind_msb', a))), ('ufind_msb', a)), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ieq', ('ifind_msb', 'a@32'), -1), ('ifind_msb', a), ('iadd', 31, ('ineg', ('ifind_msb', a)))), ('ifind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ieq', ('ufind_msb', 'a@32'), -1), ('ufind_msb', a), ('iadd', 31, ('ineg', ('ufind_msb', a)))), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ine', 'a@32', 0), ('iadd', 31, ('ineg', ('ufind_msb', a))), -1), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ieq', 'a@32', 0), -1, ('iadd', 31, ('ineg', ('ufind_msb', a)))), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ine', 'a@32', 0), ('iadd', 31, ('ineg', ('ufind_msb', a))), ('ufind_msb', a)), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
+    (('bcsel', ('ieq', 'a@32', 0), ('ufind_msb', a), ('iadd', 31, ('ineg', ('ufind_msb', a)))), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
+
+    (('bcsel', ('ine', ('ifind_msb_rev', 'a@32'), -1), ('iadd', 31, ('ineg', ('ifind_msb_rev', a))), -1), ('ifind_msb', a), '!options->lower_ifind_msb'),
+    (('bcsel', ('ine', ('ufind_msb_rev', 'a@32'), -1), ('iadd', 31, ('ineg', ('ufind_msb_rev', a))), -1), ('ufind_msb', a), '!options->lower_ufind_msb'),
+    (('bcsel', ('ieq', ('ifind_msb_rev', 'a@32'), -1), -1, ('iadd', 31, ('ineg', ('ifind_msb_rev', a)))), ('ifind_msb', a), '!options->lower_ifind_msb'),
+    (('bcsel', ('ieq', ('ufind_msb_rev', 'a@32'), -1), -1, ('iadd', 31, ('ineg', ('ufind_msb_rev', a)))), ('ufind_msb', a), '!options->lower_ufind_msb'),
+    (('bcsel', ('ine', ('ifind_msb_rev', 'a@32'), -1), ('iadd', 31, ('ineg', ('ifind_msb_rev', a))), ('ifind_msb_rev', a)), ('ifind_msb', a), '!options->lower_ifind_msb'),
+    (('bcsel', ('ine', ('ufind_msb_rev', 'a@32'), -1), ('iadd', 31, ('ineg', ('ufind_msb_rev', a))), ('ufind_msb_rev', a)), ('ufind_msb', a), '!options->lower_ufind_msb'),
+    (('bcsel', ('ieq', ('ifind_msb_rev', 'a@32'), -1), ('ifind_msb_rev', a), ('iadd', 31, ('ineg', ('ifind_msb_rev', a)))), ('ifind_msb', a), '!options->lower_ifind_msb'),
+    (('bcsel', ('ieq', ('ufind_msb_rev', 'a@32'), -1), ('ufind_msb_rev', a), ('iadd', 31, ('ineg', ('ufind_msb_rev', a)))), ('ufind_msb', a), '!options->lower_ufind_msb'),
+    (('bcsel', ('ine', 'a@32', 0), ('iadd', 31, ('ineg', ('ufind_msb_rev', a))), -1), ('ufind_msb', a), '!options->lower_ufind_msb'),
+    (('bcsel', ('ieq', 'a@32', 0), -1, ('iadd', 31, ('ineg', ('ufind_msb_rev', a)))), ('ufind_msb', a), '!options->lower_ufind_msb'),
+    (('bcsel', ('ine', 'a@32', 0), ('iadd', 31, ('ineg', ('ufind_msb_rev', a))), ('ufind_msb_rev', a)), ('ufind_msb', a), '!options->lower_ufind_msb'),
+    (('bcsel', ('ieq', 'a@32', 0), ('ufind_msb_rev', a), ('iadd', 31, ('ineg', ('ufind_msb_rev', a)))), ('ufind_msb', a), '!options->lower_ufind_msb'),
+
+    (('bcsel(is_only_used_as_float_nsz)', ('flt', a, 0.0), ('fneg', a), a), ('fabs', a)),
+
+    (('bcsel', a, ('bcsel(is_used_once)', b, c, d), d), ('bcsel', ('iand', a, b), c, d)),
+    (('bcsel', a, ('bcsel(is_used_once)', b, d, c), d), ('bcsel', ('iand', a, ('inot', b)), c, d)),
+    (('bcsel', a, b, ('bcsel(is_used_once)', c, b, d)), ('bcsel', ('ior', a, c), b, d)),
+    (('bcsel', a, b, ('bcsel(is_used_once)', c, d, b)), ('bcsel', ('iand', c, ('inot', a)), d, b)),
+
+    *[t for bit_size in [8, 16, 32, 64] for t in (
+        (('bcsel', ('ult', ('iadd', a, b), a), -1, ('iadd@' + str(bit_size), a, b)), ('uadd_sat', a, b),
+         '!options->lower_uadd_sat' if bit_size < 64 else '!options->lower_uadd_sat && !(options->lower_int64_options & (nir_lower_iadd64 | nir_lower_uadd_sat64))'),
+        (('bcsel', ('uge', ('iadd', a, b), a), ('iadd@' + str(bit_size), a, b), -1), ('uadd_sat', a, b),
+         '!options->lower_uadd_sat' if bit_size < 64 else '!options->lower_uadd_sat && !(options->lower_int64_options & (nir_lower_iadd64 | nir_lower_uadd_sat64))'),
+        (('bcsel', ('ieq', ('uadd_carry', a, b), 0), ('iadd@' + str(bit_size), a, b), -1), ('uadd_sat', a, b),
+         '!options->lower_uadd_sat' if bit_size < 64 else '!options->lower_uadd_sat && !(options->lower_int64_options & (nir_lower_iadd64 | nir_lower_uadd_sat64))'),
+        (('bcsel', ('ine', ('uadd_carry', a, b), 0), -1, ('iadd@' + str(bit_size), a, b)), ('uadd_sat', a, b),
+         '!options->lower_uadd_sat' if bit_size < 64 else '!options->lower_uadd_sat && !(options->lower_int64_options & (nir_lower_iadd64 | nir_lower_uadd_sat64))'),
+    )],
+    *[t for bit_size in [8, 16, 32, 64] for t in (
+        (('bcsel', ('ult', a, b), 0, ('iadd@' + str(bit_size), a, ('ineg', b))), ('usub_sat', a, b),
+         '!options->lower_usub_sat' if bit_size < 64 else '!options->lower_usub_sat && !(options->lower_int64_options & nir_lower_usub_sat64)'),
+        (('bcsel', ('uge', a, b), ('iadd@' + str(bit_size), a, ('ineg', b)), 0), ('usub_sat', a, b),
+         '!options->lower_usub_sat' if bit_size < 64 else '!options->lower_usub_sat && !(options->lower_int64_options & nir_lower_usub_sat64)'),
+        (('bcsel', ('ieq', ('usub_borrow', a, b), 0), ('iadd@' + str(bit_size), a, ('ineg', b)), 0), ('usub_sat', a, b),
+         '!options->lower_usub_sat' if bit_size < 64 else '!options->lower_usub_sat && !(options->lower_int64_options & nir_lower_usub_sat64)'),
+        (('bcsel', ('ine', ('usub_borrow', a, b), 0), 0, ('iadd@' + str(bit_size), a, ('ineg', b))), ('usub_sat', a, b),
+         '!options->lower_usub_sat' if bit_size < 64 else '!options->lower_usub_sat && !(options->lower_int64_options & nir_lower_usub_sat64)'),
+    )],
+
+    # The bottom N bits of the output only depends on the bottom N bits of each
+    # of the inputs so we can remove casts
+    *[t for M in [8, 16] for x in ['u', 'i'] for t in (
+        ((f'bcsel(only_lower_{M}_bits_used)', c, (f'extract_{x}{M}', a, 0), b), ('bcsel', c, a, b)),
+        ((f'bcsel(only_lower_{M}_bits_used)', c, a, (f'extract_{x}{M}', b, 0)), ('bcsel', c, a, b)),
+    )],
+
+    # These kinds of sequences can occur after nir_opt_peephole_select.
+    #
+    # NOTE: fadd is not handled here because that gets in the way of ffma
+    # generation in the i965 driver.  Instead, fadd and ffma are handled in
+    # late_optimizations.
+    *[t for op in ['flrp'] for t in (
+        (('bcsel', a, (op + '(is_used_once)', b, c, d), (op, b, c, e)), (op, b, c, ('bcsel', a, d, e))),
+        (('bcsel', a, (op, b, c, d), (op + '(is_used_once)', b, c, e)), (op, b, c, ('bcsel', a, d, e))),
+        (('bcsel', a, (op + '(is_used_once)', b, c, d), (op, b, e, d)), (op, b, ('bcsel', a, c, e), d)),
+        (('bcsel', a, (op, b, c, d), (op + '(is_used_once)', b, e, d)), (op, b, ('bcsel', a, c, e), d)),
+        (('bcsel', a, (op + '(is_used_once)', b, c, d), (op, e, c, d)), (op, ('bcsel', a, b, e), c, d)),
+        (('bcsel', a, (op, b, c, d), (op + '(is_used_once)', e, c, d)), (op, ('bcsel', a, b, e), c, d)),
+    )],
+    *[t for op in ['fmulz', 'fmul', 'iadd', 'imul', 'iand', 'ior', 'ixor', 'fmin', 'fmax', 'imin', 'imax', 'umin', 'umax'] for t in (
+        (('bcsel', a, (op + '(is_used_once)', b, c), (op, b, 'd(is_not_const)')), (op, b, ('bcsel', a, c, d))),
+        (('bcsel', a, (op + '(is_used_once)', b, 'c(is_not_const)'), (op, b, d)), (op, b, ('bcsel', a, c, d))),
+        (('bcsel', a, (op, b, 'c(is_not_const)'), (op + '(is_used_once)', b, d)), (op, b, ('bcsel', a, c, d))),
+        (('bcsel', a, (op, b, c), (op + '(is_used_once)', b, 'd(is_not_const)')), (op, b, ('bcsel', a, c, d))),
+    )],
+    *[t for op in ['fpow'] for t in (
+        (('bcsel', a, (op + '(is_used_once)', b, c), (op, b, d)), (op, b, ('bcsel', a, c, d))),
+        (('bcsel', a, (op, b, c), (op + '(is_used_once)', b, d)), (op, b, ('bcsel', a, c, d))),
+        (('bcsel', a, (op + '(is_used_once)', b, c), (op, d, c)), (op, ('bcsel', a, b, d), c)),
+        (('bcsel', a, (op, b, c), (op + '(is_used_once)', d, c)), (op, ('bcsel', a, b, d), c)),
+    )],
+    *[t for op in ['frcp', 'frsq', 'fsqrt', 'fexp2', 'flog2', 'fsign', 'fsin', 'fcos', 'fsin_normalized_2_pi', 'fcos_normalized_2_pi', 'fsin_mdg', 'fcos_mdg', 'fsin_agx', 'fneg', 'fabs', 'fcanonicalize'] for t in (
+        (('bcsel', c, (op + '(is_used_once)', a), (op + '(is_used_once)', b)), (op, ('bcsel', c, a, b))),
+    )],
+
+    # fcsel
+    (('fcsel', a, b, b), ('fcanonicalize', b)),
+]
+
+
 optimizations += [
    # These will be recreated by late_algebraic if supported.
    # Lowering here means we don't have to duplicate all other optimization patterns.
@@ -2050,16 +2336,9 @@ optimizations += [
    # b2f(!(a == 0.0 || b)) * (b ? 0.0 : a)
    *add_fabs_fneg((('fmul@32(nsz)', ('b2f', ('inot', ('ior', ('feq', a, 0.0), b))), ('bcsel', b, 0.0, 'ma')),
     ('fmulz', 'ma', ('b2f', ('inot', b))), has_fmulz), {'ma' : a}),
-
-
-   # (min(abs(a), abs(b)) == 0.0 ? 0.0 : a * b) -> fmulz(a,b)
-   *add_fabs_fneg((('bcsel', ('feq', ('fmin', ('fabs', a), ('fabs', b)), 0.0), 0.0, ('fmul@32', 'ma', 'mb')),
-    ('fmulz', 'ma', 'mb'), has_fmulz), {'ma': a, 'mb': b}),
-
    # a * (a == 0.0 ? 0.0 : b(is_non_const_zero))
    *add_fabs_fneg((('fmul@32(nsz)', 'ma', ('bcsel', ('feq', a, 0.0), 0.0, '#b(is_not_const_zero)')),
     ('fmulz', 'ma', b), has_fmulz), {'ma' : a}),
-
    # ffma(b==0.0 ? 0.0 : a, a==0.0 ? 0.0 : b, c) -> ffmaz(a, b, c)
    *add_fabs_fneg((('ffma@32(nsz)', ('bcsel', ('feq', b, 0.0), 0.0, 'ma'), ('bcsel', ('feq', a, 0.0), 0.0, 'mb'), c),
     ('ffmaz', 'ma', 'mb', c), has_ffmaz), {'ma' : a, 'mb' : b}),
@@ -2069,13 +2348,6 @@ optimizations += [
     ('ffmaz', 'ma', ('b2f', b), c), has_ffmaz), {'ma' : a}),
    *add_fabs_fneg((('ffma@32(nsz)', ('b2f', ('inot', ('ior', ('feq', a, 0.0), b))), ('bcsel', b, 0.0, 'ma'), c),
     ('ffmaz', 'ma', ('b2f', ('inot', b)), c), has_ffmaz), {'ma' : a}),
-
-   # b == 0.0 ? 1.0 : fexp2(fmul(a, b)) -> fexp2(fmulz(a, b))
-   *add_fabs_fneg((('bcsel(nsz,nnan,ninf)', ('feq', b, 0.0), 1.0, ('fexp2', ('fmul@32', a, 'mb'))),
-    ('fexp2', ('fmulz', a, 'mb')),
-    has_fmulz), {'mb': b}),
-   *add_fabs_fneg((('bcsel', ('feq', b, 0.0), 1.0, ('fexp2', ('fmulz', a, 'mb'))),
-    ('fexp2', ('fmulz', a, 'mb'))), {'mb': b}),
 
    # Signed pow() used in Control. It's not enough to match just the
    # copysign piece because we would require extra instructions to handle
@@ -2300,23 +2572,6 @@ optimizations.extend([
    # 0 < fsat(NaN) -> 0 < 0 -> false, and 0 < NaN -> false.
    (('flt', 0.0, ('fsat(is_used_once)', a)), ('flt', 0.0, a)),
 
-   (('bcsel', ('feq', a, 'b(is_a_number_not_zero)'), b, a), a),
-   (('bcsel', ('fneu', a, 'b(is_a_number_not_zero)'), a, b), a),
-   (('bcsel(is_only_used_as_float_nsz)', ('feq', a, 0.0), 0.0, a),  a),
-   (('bcsel(is_only_used_as_float_nsz)', ('fneu', a, 0.0), a, 0.0), a),
-   (('bcsel(is_only_used_as_float_nsz)', ('feq', a, 0.0), -0.0, a),  a),
-   (('bcsel(is_only_used_as_float_nsz)', ('fneu', a, 0.0), a, -0.0), a),
-   (('bcsel(is_only_used_as_float_nsz)', ('ior',  ('feq', a, 0.0),  b), 0.0, a), ('bcsel', b, 0, a)),
-   (('bcsel(is_only_used_as_float_nsz)', ('iand', ('fneu', a, 0.0), b), a, 0.0), ('bcsel', b, a, 0)),
-   (('bcsel(is_only_used_as_float_nsz)', ('ior',  ('feq', a, 0.0),  b), -0.0, a), ('bcsel', b, 0, a)),
-   (('bcsel(is_only_used_as_float_nsz)', ('iand', ('fneu', a, 0.0), b), a, -0.0), ('bcsel', b, a, 0)),
-   (('bcsel', ('feq', a, 0), 0, ('fsat', ('fmul', a, 'b(is_a_number)'))), ('fsat(preserve_sz)', ('fmul', a, b))),
-   (('bcsel', ('fneu', a, 0), ('fsat', ('fmul', a, 'b(is_a_number)')), 0), ('fsat(preserve_sz)', ('fmul', a, b))),
-   (('bcsel', ('feq', a, 0), 0, ('fsat', ('fmul_rtz', a, 'b(is_a_number)'))), ('fsat(preserve_sz)', ('fmul_rtz', a, b))),
-   (('bcsel', ('fneu', a, 0), ('fsat', ('fmul_rtz', a, 'b(is_a_number)')), 0), ('fsat(preserve_sz)', ('fmul_rtz', a, b))),
-   (('bcsel', ('feq', a, 0), b, ('fadd', a, 'b(is_not_zero)')), ('fadd', a, b)),
-   (('bcsel', ('fneu', a, 0), ('fadd', a, 'b(is_not_zero)'), b), ('fadd', a, b)),
-
    (('fneu', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1')), 0.0), ('ior', a, b)),
    (('fneu', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))),      ('ior', a, b)),
    (('fneu', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))), 0.0), ('ixor', a, b)),
@@ -2387,23 +2642,6 @@ optimizations.extend([
    (('fmin',                        ('b2f(is_used_once)', 'a@1'),           ('b2f', 'b@1')),           ('b2f', ('iand', a, b))),
    (('fmin', ('fneg(is_used_once)', ('b2f(is_used_once)', 'a@1')), ('fneg', ('b2f', 'b@1'))), ('fneg', ('b2f', ('ior', a, b)))),
 
-   (('bcsel', a, ('b2f', 'b@1'), 0), ('b2f', ('bcsel', a, b, False))),
-   (('bcsel', a, ('b2f', 'b@1'), 1.0), ('b2f', ('bcsel', a, b, True))),
-   (('bcsel', a, 0, ('b2f', 'b@1')), ('b2f', ('bcsel', a, False, b))),
-   (('bcsel', a, 1.0, ('b2f', 'b@1')), ('b2f', ('bcsel', a, True, b))),
-
-   # These patterns can occur especially when continue statements are removed
-   # from loops like 'for (i = 0; i < x; i++)'.
-   (('bcsel', a, ('iadd', b, -1), b), ('iadd', b, ('ineg', ('b2i', a)))),
-   (('bcsel', a, ('iadd', b,  1), b), ('iadd', b,          ('b2i', a) )),
-   (('bcsel(is_only_used_as_float)',     a, ('fadd', b, -1.0), b), ('fadd', b, ('fneg', ('b2f', a)))),
-   (('bcsel(is_only_used_as_float_nsz)', a, ('fadd', b,  1.0), b), ('fadd', b,          ('b2f', a) )),
-
-   (('bcsel', a, b, ('iadd', b, -1)), ('iadd', b, ('ineg', ('b2i', ('inot', a))))),
-   (('bcsel', a, b, ('iadd', b,  1)), ('iadd', b,          ('b2i', ('inot', a)) )),
-   (('bcsel(is_only_used_as_float)',     a, b, ('fadd', b, -1.0)), ('fadd', b, ('fneg', ('b2f', ('inot', a))))),
-   (('bcsel(is_only_used_as_float_nsz)', a, b, ('fadd', b,  1.0)), ('fadd', b,          ('b2f', ('inot', a)) )),
-
    (('~fadd', '#a', ('fneg', ('b2f', ('inot', b)))), ('fadd', ('fadd', a, -1.0),          ('b2f', b) )),
    (('~fadd', '#a',          ('b2f', ('inot', b)) ), ('fadd', ('fadd', a,  1.0), ('fneg', ('b2f', b)))),
 
@@ -2425,23 +2663,6 @@ optimizations.extend([
 
    (('flt', ('fadd(is_used_once)', a, ('fneg', b)), 0.0), ('flt', a, b)),
 
-   (('bcsel(is_only_used_as_float_nsz)', ('flt', b, 'a(is_a_number)'), b, a), ('fmin(preserve_nan_inf)', a, b)),
-   (('bcsel(is_only_used_as_float_nsz)', ('flt', 'a(is_a_number)', b), b, a), ('fmax(preserve_nan_inf)', a, b)),
-   (('bcsel(is_only_used_as_float_nsz)', ('fge', 'a(is_a_number)', b), b, a), ('fmin(preserve_nan_inf)', a, b)),
-   (('bcsel(is_only_used_as_float_nsz)', ('fge', b, 'a(is_a_number)'), b, a), ('fmax(preserve_nan_inf)', a, b)),
-   (('bcsel', ('inot', a), b, c), ('bcsel', a, c, b)),
-   (('bcsel', a, ('bcsel', a, b, c), d), ('bcsel', a, b, d)),
-   (('bcsel', a, b, ('bcsel', a, c, d)), ('bcsel', a, b, d)),
-   (('bcsel', a, ('bcsel', b, c, d), ('bcsel(is_used_once)', b, c, 'e')), ('bcsel', b, c, ('bcsel', a, d, 'e'))),
-   (('bcsel', a, ('bcsel(is_used_once)', b, c, d), ('bcsel', b, c, 'e')), ('bcsel', b, c, ('bcsel', a, d, 'e'))),
-   (('bcsel', a, ('bcsel', b, c, d), ('bcsel(is_used_once)', b, 'e', d)), ('bcsel', b, ('bcsel', a, c, 'e'), d)),
-   (('bcsel', a, ('bcsel(is_used_once)', b, c, d), ('bcsel', b, 'e', d)), ('bcsel', b, ('bcsel', a, c, 'e'), d)),
-   (('bcsel', a, True, b), ('ior', a, b)),
-   (('bcsel', a, a, b), ('ior', a, b)),
-   (('bcsel', a, b, False), ('iand', a, b)),
-   (('bcsel', a, b, a), ('iand', a, b)),
-   (('bcsel', a, b, True), ('ior', ('inot', a), b)),
-   (('bcsel', a, False, b), ('iand', ('inot', a), b)),
    (('fmin', a, a), ('fcanonicalize', a)),
    (('fmax', a, a), ('fcanonicalize', a)),
    (('fmax', ('fmax', a, b), b), ('fmax', a, b)),
@@ -2537,25 +2758,6 @@ for s in [16, 32, 64]:
     else:
         match_fsign_cond = "!options->lower_fsign"
     optimizations.extend([
-       # The (i2f32, ...) part is an open-coded fsign.  When that is combined
-       # with the bcsel, it's basically copysign(1.0, a).  There are some
-       # behavior differences between this pattern and copysign w.r.t. ±0 and
-       # NaN.  copysign(x, y) blindly takes the sign bit from y and applies it
-       # to x, regardless of whether either or both values are NaN.
-       #
-       # If a != a: bcsel(False, 1.0, i2f(b2i(False) - b2i(False))) = 0,
-       #            int(NaN >= 0.0) - int(NaN < 0.0) = 0 - 0 = 0
-       # If a == ±0: bcsel(True, 1.0, ...) = 1.0,
-       #            int(±0.0 >= 0.0) - int(±0.0 < 0.0) = 1 - 0 = 1
-       #
-       # For all other values of 'a', the original and replacement behave as
-       # copysign.
-       #
-       # Note: Use b2i32 in the replacement because some platforms that
-       # support fp16 don't support int16.
-       (('bcsel@{}'.format(s), ('feq', a, 0.0), 1.0, ('i2f{}'.format(s), ('iadd', ('b2i{}'.format(s), ('flt', 0.0, 'a@{}'.format(s))), ('ineg', ('b2i{}'.format(s), ('flt', 'a@{}'.format(s), 0.0)))))),
-        ('i2f{}'.format(s), ('iadd', ('b2i32', ('fge', a, 0.0)), ('ineg', ('b2i32', ('flt', a, 0.0)))))),
-
        # The C spec says, "If the value of the integral part cannot be represented
        # by the integer type, the behavior is undefined."  "Undefined" can mean
        # "the conversion doesn't happen at all."
@@ -2585,9 +2787,6 @@ for s in [16, 32, 64]:
        # HLSL's sign function returns an integer
        (('i2f{}'.format(s), ('f2i', ('fsign', 'a@{}'.format(s)))), ('fsign', a)),
     ])
-
-    if s == 32:
-        optimizations.extend([(('bcsel', a, ('b2f(is_used_once)', 'b@{}'.format(s)), ('b2f', 'c@{}'.format(s))), ('b2f', ('bcsel', a, b, c)))])
 
     for B in [32, 64]:
         if s < B:
@@ -2660,32 +2859,6 @@ for op in ['iand', 'ior', 'ixor']:
         (('u2u8', (op, ('u2u16', ('u2u8', 'a@32')), ('u2u16', ('u2u8', 'b@32')))), ('u2u8', (op, a, b))),
     ])
 
-# Integer sizes
-for s in [8, 16, 32, 64]:
-    amount_bits = int(math.log2(s))
-
-    lower_umin = 'options->lower_umin'
-    lower_umax = 'options->lower_umax'
-    lower_imin = 'false'
-    lower_imax = 'false'
-    lower_ior = 'options->lower_bitops'
-    if s == 64:
-       lower_umin = '(options->lower_umin || (options->lower_int64_options & nir_lower_minmax64) != 0)'
-       lower_umax = '(options->lower_umax || (options->lower_int64_options & nir_lower_minmax64) != 0)'
-       lower_imin = '((options->lower_int64_options & nir_lower_minmax64) != 0)'
-       lower_imax = '((options->lower_int64_options & nir_lower_minmax64) != 0)'
-       lower_ior = '(options->lower_bitops || (options->lower_int64_options & nir_lower_logic64) != 0)'
-
-    optimizations.extend([
-       (('bcsel', ('ult', 'b@{}'.format(s), a), b, a), ('umin', a, b), '!'+lower_umin),
-       (('bcsel', ('ult', 'a@{}'.format(s), b), b, a), ('umax', a, b), '!'+lower_umax),
-       (('bcsel', ('uge', 'a@{}'.format(s), b), b, a), ('umin', a, b), '!'+lower_umin),
-       (('bcsel', ('uge', 'b@{}'.format(s), a), b, a), ('umax', a, b), '!'+lower_umax),
-       (('bcsel', ('ilt', 'b@{}'.format(s), a), b, a), ('imin', a, b), '!'+lower_imin),
-       (('bcsel', ('ilt', 'a@{}'.format(s), b), b, a), ('imax', a, b), '!'+lower_imax),
-       (('bcsel', ('ige', 'a@{}'.format(s), b), b, a), ('imin', a, b), '!'+lower_imin),
-       (('bcsel', ('ige', 'b@{}'.format(s), a), b, a), ('imax', a, b), '!'+lower_imax),
-    ])
 
 optimizations.extend([
    (('b2i', ('ine', 'a@1', 'b@1')), ('b2i', ('ixor', a, b))),
@@ -2708,11 +2881,6 @@ optimizations.extend([
    (('flt', ('fmax', a, b), a), False),
    (('fge(nnan)', a, ('fmax', b, a)), ('fge', a, b)),
    (('fge(nnan)', ('fmin', a, b), a), ('fge', b, a)),
-
-   # Thanks to sign extension, the ishr(a, b) is negative if and only if a is
-   # negative.
-   (('bcsel', ('ilt', a, 0), ('ineg', ('ishr', a, b)), ('ishr', a, b)),
-    ('iabs', ('ishr', a, b))),
 
    (('fabs', ('slt', a, b)), ('slt', a, b)),
    (('fabs', ('sge', a, b)), ('sge', a, b)),
@@ -2749,33 +2917,6 @@ optimizations.extend([
    # Avoid some NaNs being converted to Inf if the lsb are cut off.
    (('f2bf', a), ('bcsel', ('fneu(preserve_nan_inf)', a, a), -1, ('unpack_32_2x16_split_y', a)), 'options->lower_bfloat16_conversions'),
    (('bf2f', a), ('pack_32_2x16', ('vec2', 0, a)), 'options->lower_bfloat16_conversions'),
-])
-
-# D3D Boolean emulation
-for s in [8, 16, 32, 64]:
-   cond = 'true'
-   if s == 64:
-       cond = '!(options->lower_int64_options & nir_lower_conv64)'
-
-   optimizations.extend([
-      (('bcsel@{}'.format(s), a, -1, 0), ('ineg', ('b2i', 'a@1')), cond),
-      (('bcsel@{}'.format(s), a, 0, -1), ('ineg', ('b2i', ('inot', a))), cond),
-      (('bcsel@{}'.format(s), a, 1, 0), ('b2i', 'a@1'), cond),
-      (('bcsel@{}'.format(s), a, 0, 1), ('b2i', ('inot', a)), cond),
-   ])
-
-optimizations.extend([
-   (('bcsel', a, ('b2i', 'b@1'), ('b2i', 'c@1')), ('b2i', ('bcsel', a, b, c))),
-   (('bcsel', a, ('b2i', 'b@1'), 0), ('b2i', ('bcsel', a, b, False))),
-   (('bcsel', a, ('b2i', 'b@1'), 1), ('b2i', ('bcsel', a, b, True))),
-   (('bcsel', a, 0, ('b2i', 'b@1')), ('b2i', ('bcsel', a, False, b))),
-   (('bcsel', a, 1, ('b2i', 'b@1')), ('b2i', ('bcsel', a, True, b))),
-
-   (('bcsel', a, ('ineg', ('b2i', 'b@1')), ('ineg', ('b2i', 'c@1'))), ('ineg', ('b2i', ('bcsel', a, b, c)))),
-   (('bcsel', a, ('ineg', ('b2i', 'b@1')), 0), ('ineg', ('b2i', ('bcsel', a, b, False)))),
-   (('bcsel', a, ('ineg', ('b2i', 'b@1')), -1), ('ineg', ('b2i', ('bcsel', a, b, True)))),
-   (('bcsel', a, 0, ('ineg', ('b2i', 'b@1'))), ('ineg', ('b2i', ('bcsel', a, False, b)))),
-   (('bcsel', a, -1, ('ineg', ('b2i', 'b@1'))), ('ineg', ('b2i', ('bcsel', a, True, b)))),
 ])
 
 for compare in [('fneu', a, 0.0), ('inot', ('feq', a, 0.0))]:
@@ -2846,17 +2987,6 @@ optimizations.extend([
    (('feq', 'a(is_a_number)', a), True),
    (('fneu', 'a(is_a_number)', a), False),
 
-   # Shift optimizations
-   (('bcsel', ('ieq', b, 0), a, ('ushr', a, b)), ('ushr', a, b)),
-   (('bcsel', ('ieq', b, 0), a, ('ishr', a, b)), ('ishr', a, b)),
-   (('bcsel', ('ieq', b, 0), a, ('ishl', a, b)), ('ishl', a, b)),
-   (('bcsel', ('ine', b, 0), ('ushr', a, b), a), ('ushr', a, b)),
-   (('bcsel', ('ine', b, 0), ('ishr', a, b), a), ('ishr', a, b)),
-   (('bcsel', ('ine', b, 0), ('ishl', a, b), a), ('ishl', a, b)),
-
-   (('bcsel', ('ieq', c, 0), a, ('ior', ('ishl', 'b@32', ('iadd', 32, ('ineg', c))), ('ushr@32', a, c))), ('shfr', b, a, c), 'options->has_shfr32', TestStatus.XFAIL),
-   (('bcsel', ('ine', c, 0), ('ior', ('ishl', 'b@32', ('iadd', 32, ('ineg', c))), ('ushr@32', a, c)), a), ('shfr', b, a, c), 'options->has_shfr32', TestStatus.XFAIL),
-
    # Because 'a' is a positive power of two, the result of the bfi is either 0
    # or 'a' depending on whether or not 'b' is odd.  Use 'b&1' for the zero
    # value to help platforms that can't have two constants in a bcsel.
@@ -2896,10 +3026,6 @@ optimizations.extend([
    (('flog2(contract)', ('frsq', a)), ('fmul', -0.5, ('flog2', a))),
    (('flog2(contract)', ('fpow', a, b)), ('fmul', b, ('flog2', a))),
    (('~fmul', ('fexp2(is_used_once)', a), ('fexp2(is_used_once)', b)), ('fexp2', ('fadd', a, b))),
-   (('bcsel', ('flt', a, 0.0), 0.0, ('fsqrt(nnan,nsz)', a)), ('fsqrt', ('fmax', a, 0.0))),
-   (('bcsel', ('fge', 0.0, a), 0.0, ('fsqrt(nnan)', a)), ('fsqrt', ('fmax', a, 0.0))),
-   (('bcsel', ('flt', 0.0, a), ('fsqrt', a), 0.0), ('fsqrt', ('fmax', a, 0.0))),
-   (('bcsel', ('fge', a, 0.0), ('fsqrt(nsz)', a), 0.0), ('fsqrt', ('fmax', a, 0.0))),
    (('fmul(contract)', ('fsqrt', a), ('fsqrt', a)), ('fabs',a)),
    (('fmulz(contract)', ('fsqrt', a), ('fsqrt', a)), ('fabs', a)),
    # Division and reciprocal
@@ -2912,14 +3038,6 @@ optimizations.extend([
    # Trig
    (('fsin', a), lowered_sincos(0.5), 'options->lower_sincos'),
    (('fcos', a), lowered_sincos(0.75), 'options->lower_sincos'),
-    # Boolean simplifications
-    (('bcsel', a, True, False), a),
-   (('bcsel', a, False, True), ('inot', a)),
-   (('bcsel', True, b, c), b),
-   (('bcsel', False, b, c), c),
-
-   (('bcsel', a, b, b), b),
-   (('fcsel', a, b, b), ('fcanonicalize', b)),
 
    # Conversions
    (('f2i', ('ftrunc', a)), ('f2i', a)),
@@ -3028,21 +3146,6 @@ for op in ['fadd', 'fmul']:
     optimizations += [
         (('f2fmp', (f'{op}(is_used_once,contract)', ('f2f32', 'a@16'), '#b(is_representable_as_f16)')), (op, a, ('f2fmp', b)), 'true', TestStatus.UNSUPPORTED),
         (('f2fmp', (f'{op}(is_used_once,contract)', ('f2f32', 'a@16'), ('f2f32', 'b@16'))), (op, a, b), 'true', TestStatus.UNSUPPORTED),
-    ]
-
-for bits in [16, 32, 64]:
-    cond = '!(options->lower_doubles_options & nir_lower_fp64_full_software)' if bits == 64 else 'true'
-    bcsel = 'bcsel@{}'.format(bits)
-    bcsel_nsz = bcsel + '(is_only_used_as_float_nsz)'
-    optimizations += [
-        ((bcsel, a, 1.0, 0.0), ('b2f(preserve_sz)', a), cond),
-        ((bcsel, a, 0.0, 1.0), ('b2f(preserve_sz)', ('inot', a)), cond),
-        ((bcsel, a, -1.0, -0.0), ('fneg(preserve_sz)', ('b2f(preserve_sz)', a)), cond),
-        ((bcsel, a, -0.0, -1.0), ('fneg(preserve_sz)', ('b2f(preserve_sz)', ('inot', a))), cond),
-        ((bcsel_nsz, a, 1.0, -0.0), ('b2f', a), cond),
-        ((bcsel_nsz, a, -0.0, 1.0), ('b2f', ('inot', a)), cond),
-        ((bcsel_nsz, a, -1.0, 0.0), ('fneg', ('b2f', a)), cond),
-        ((bcsel_nsz, a, 0.0, -1.0), ('fneg', ('b2f', ('inot', a))), cond),
     ]
 
 # Packing and then unpacking does nothing
@@ -3254,60 +3357,12 @@ optimizations.extend([
    # Reassociate add chains for more MAD/FMA-friendly code
    (('~fadd', ('fadd(is_used_once)', 'a(is_fmul)', 'b(is_fmul)'), 'c(is_not_fmul)'), ('fadd', ('fadd', a, c), b)),
 
-   # By definition...
-   (('bcsel', ('ige', ('find_lsb', a), 0), ('find_lsb', a), -1), ('find_lsb', a)),
-   (('bcsel', ('ige', ('ifind_msb', a), 0), ('ifind_msb', a), -1), ('ifind_msb', a)),
-   (('bcsel', ('ige', ('ufind_msb', a), 0), ('ufind_msb', a), -1), ('ufind_msb', a)),
-   (('bcsel', ('ige', ('ifind_msb_rev', a), 0), ('ifind_msb_rev', a), -1), ('ifind_msb_rev', a)),
-   (('bcsel', ('ige', ('ufind_msb_rev', a), 0), ('ufind_msb_rev', a), -1), ('ufind_msb_rev', a)),
-
-   (('bcsel', ('ine', a, 0), ('find_lsb', a), -1), ('find_lsb', a)),
-   (('bcsel', ('ine', a, 0), ('ifind_msb', a), -1), ('ifind_msb', a)),
-   (('bcsel', ('ine', a, 0), ('ufind_msb', a), -1), ('ufind_msb', a)),
-   (('bcsel', ('ine', a, 0), ('ifind_msb_rev', a), -1), ('ifind_msb_rev', a)),
-   (('bcsel', ('ine', a, 0), ('ufind_msb_rev', a), -1), ('ufind_msb_rev', a)),
-
-   (('bcsel', ('ine', a, -1), ('ifind_msb', a), -1), ('ifind_msb', a)),
-   (('bcsel', ('ine', a, -1), ('ifind_msb_rev', a), -1), ('ifind_msb_rev', a)),
-
-   (('bcsel', ('ine', ('ifind_msb', 'a@32'), -1), ('iadd', 31, ('ineg', ('ifind_msb', a))), -1), ('ifind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ine', ('ufind_msb', 'a@32'), -1), ('iadd', 31, ('ineg', ('ufind_msb', a))), -1), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ieq', ('ifind_msb', 'a@32'), -1), -1, ('iadd', 31, ('ineg', ('ifind_msb', a)))), ('ifind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ieq', ('ufind_msb', 'a@32'), -1), -1, ('iadd', 31, ('ineg', ('ufind_msb', a)))), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ine', ('ifind_msb', 'a@32'), -1), ('iadd', 31, ('ineg', ('ifind_msb', a))), ('ifind_msb', a)), ('ifind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ine', ('ufind_msb', 'a@32'), -1), ('iadd', 31, ('ineg', ('ufind_msb', a))), ('ufind_msb', a)), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ieq', ('ifind_msb', 'a@32'), -1), ('ifind_msb', a), ('iadd', 31, ('ineg', ('ifind_msb', a)))), ('ifind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ieq', ('ufind_msb', 'a@32'), -1), ('ufind_msb', a), ('iadd', 31, ('ineg', ('ufind_msb', a)))), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ine', 'a@32', 0), ('iadd', 31, ('ineg', ('ufind_msb', a))), -1), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ieq', 'a@32', 0), -1, ('iadd', 31, ('ineg', ('ufind_msb', a)))), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ine', 'a@32', 0), ('iadd', 31, ('ineg', ('ufind_msb', a))), ('ufind_msb', a)), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
-   (('bcsel', ('ieq', 'a@32', 0), ('ufind_msb', a), ('iadd', 31, ('ineg', ('ufind_msb', a)))), ('ufind_msb_rev', a), 'options->has_find_msb_rev'),
-
-   (('bcsel', ('ine', ('ifind_msb_rev', 'a@32'), -1), ('iadd', 31, ('ineg', ('ifind_msb_rev', a))), -1), ('ifind_msb', a), '!options->lower_ifind_msb'),
-   (('bcsel', ('ine', ('ufind_msb_rev', 'a@32'), -1), ('iadd', 31, ('ineg', ('ufind_msb_rev', a))), -1), ('ufind_msb', a), '!options->lower_ufind_msb'),
-   (('bcsel', ('ieq', ('ifind_msb_rev', 'a@32'), -1), -1, ('iadd', 31, ('ineg', ('ifind_msb_rev', a)))), ('ifind_msb', a), '!options->lower_ifind_msb'),
-   (('bcsel', ('ieq', ('ufind_msb_rev', 'a@32'), -1), -1, ('iadd', 31, ('ineg', ('ufind_msb_rev', a)))), ('ufind_msb', a), '!options->lower_ufind_msb'),
-   (('bcsel', ('ine', ('ifind_msb_rev', 'a@32'), -1), ('iadd', 31, ('ineg', ('ifind_msb_rev', a))), ('ifind_msb_rev', a)), ('ifind_msb', a), '!options->lower_ifind_msb'),
-   (('bcsel', ('ine', ('ufind_msb_rev', 'a@32'), -1), ('iadd', 31, ('ineg', ('ufind_msb_rev', a))), ('ufind_msb_rev', a)), ('ufind_msb', a), '!options->lower_ufind_msb'),
-   (('bcsel', ('ieq', ('ifind_msb_rev', 'a@32'), -1), ('ifind_msb_rev', a), ('iadd', 31, ('ineg', ('ifind_msb_rev', a)))), ('ifind_msb', a), '!options->lower_ifind_msb'),
-   (('bcsel', ('ieq', ('ufind_msb_rev', 'a@32'), -1), ('ufind_msb_rev', a), ('iadd', 31, ('ineg', ('ufind_msb_rev', a)))), ('ufind_msb', a), '!options->lower_ufind_msb'),
-   (('bcsel', ('ine', 'a@32', 0), ('iadd', 31, ('ineg', ('ufind_msb_rev', a))), -1), ('ufind_msb', a), '!options->lower_ufind_msb'),
-   (('bcsel', ('ieq', 'a@32', 0), -1, ('iadd', 31, ('ineg', ('ufind_msb_rev', a)))), ('ufind_msb', a), '!options->lower_ufind_msb'),
-   (('bcsel', ('ine', 'a@32', 0), ('iadd', 31, ('ineg', ('ufind_msb_rev', a))), ('ufind_msb_rev', a)), ('ufind_msb', a), '!options->lower_ufind_msb'),
-   (('bcsel', ('ieq', 'a@32', 0), ('ufind_msb_rev', a), ('iadd', 31, ('ineg', ('ufind_msb_rev', a)))), ('ufind_msb', a), '!options->lower_ufind_msb'),
-
    (('fmul', ('bcsel(is_used_once)', c, -1.0, 1.0), b), ('bcsel', c, ('fneg', b), ('fcanonicalize', b))),
    (('fmul', ('bcsel(is_used_once)', c, 1.0, -1.0), b), ('bcsel', c, ('fcanonicalize', b), ('fneg', b))),
    (('fmulz(nsz)', ('bcsel(is_used_once)', c, -1.0, 1.0), b), ('bcsel', c, ('fneg', b), ('fcanonicalize', b))),
    (('fmulz(nsz)', ('bcsel(is_used_once)', c, 1.0, -1.0), b), ('bcsel', c, ('fcanonicalize', b), ('fneg', b))),
    (('fabs', ('bcsel(is_used_once)', b, ('fneg', a), a)), ('fabs', a)),
    (('fabs', ('bcsel(is_used_once)', b, a, ('fneg', a))), ('fabs', a)),
-   (('bcsel(is_only_used_as_float_nsz)', ('flt', a, 0.0), ('fneg', a), a), ('fabs', a)),
-
-   (('bcsel', a, ('bcsel(is_used_once)', b, c, d), d), ('bcsel', ('iand', a, b), c, d)),
-   (('bcsel', a, ('bcsel(is_used_once)', b, d, c), d), ('bcsel', ('iand', a, ('inot', b)), c, d)),
-   (('bcsel', a, b, ('bcsel(is_used_once)', c, b, d)), ('bcsel', ('ior', a, c), b, d)),
-   (('bcsel', a, b, ('bcsel(is_used_once)', c, d, b)), ('bcsel', ('iand', c, ('inot', a)), d, b)),
 
    # Misc. lowering
    (('fmod', a, b), ('fsub', a, ('fmul', b, ('ffloor', ('fdiv', a, b)))), 'options->lower_fmod'),
@@ -3432,32 +3487,6 @@ optimizations.extend([
     ('umin', 1, ('usub_sat', ('iadd', ('vec2', a, c), 1), ('vec2', b, d))),
     'options->vectorize_vec2_16bit && !options->lower_usub_sat'),
 ])
-
-for bit_size in [8, 16, 32, 64]:
-   cond = '!options->lower_uadd_sat'
-   if bit_size == 64:
-      cond += ' && !(options->lower_int64_options & (nir_lower_iadd64 | nir_lower_uadd_sat64))'
-   add = 'iadd@' + str(bit_size)
-
-   optimizations += [
-      (('bcsel', ('ult', ('iadd', a, b), a), -1, (add, a, b)), ('uadd_sat', a, b), cond),
-      (('bcsel', ('uge', ('iadd', a, b), a), (add, a, b), -1), ('uadd_sat', a, b), cond),
-      (('bcsel', ('ieq', ('uadd_carry', a, b), 0), (add, a, b), -1), ('uadd_sat', a, b), cond),
-      (('bcsel', ('ine', ('uadd_carry', a, b), 0), -1, (add, a, b)), ('uadd_sat', a, b), cond),
-   ]
-
-for bit_size in [8, 16, 32, 64]:
-   cond = '!options->lower_usub_sat'
-   if bit_size == 64:
-      cond += ' && !(options->lower_int64_options & nir_lower_usub_sat64)'
-   add = 'iadd@' + str(bit_size)
-
-   optimizations += [
-      (('bcsel', ('ult', a, b), 0, (add, a, ('ineg', b))), ('usub_sat', a, b), cond),
-      (('bcsel', ('uge', a, b), (add, a, ('ineg', b)), 0), ('usub_sat', a, b), cond),
-      (('bcsel', ('ieq', ('usub_borrow', a, b), 0), (add, a, ('ineg', b)), 0), ('usub_sat', a, b), cond),
-      (('bcsel', ('ine', ('usub_borrow', a, b), 0), 0, (add, a, ('ineg', b))), ('usub_sat', a, b), cond),
-   ]
 
 # Optimize x2yN(b2x(x)) -> b2y
 for x, y in itertools.product(['f', 'u', 'i'], ['f', 'u', 'i']):
@@ -3599,12 +3628,6 @@ for M in [8, 16]:
             ((extract_xM_M_bits, a, 0), a),
         ]
 
-        bcsel_M_bits = 'bcsel(only_lower_{0}_bits_used)'.format(M)
-        optimizations += [
-            ((bcsel_M_bits, c, (extract_xM, a, 0), b), ('bcsel', c, a, b)),
-            ((bcsel_M_bits, c, a, (extract_xM, b, 0)), ('bcsel', c, a, b)),
-        ]
-
 def fexp2i(exp, bits):
    # Generate an expression which constructs value 2.0^exp or 0.0.
    #
@@ -3723,43 +3746,6 @@ for op in ['fadd', 'fmul', 'fmulz']:
    optimizations += [
       ((op, ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, (op, b, d), (op, c, d)))
    ]
-
-# These kinds of sequences can occur after nir_opt_peephole_select.
-#
-# NOTE: fadd is not handled here because that gets in the way of ffma
-# generation in the i965 driver.  Instead, fadd and ffma are handled in
-# late_optimizations.
-
-for op in ['flrp']:
-    optimizations += [
-        (('bcsel', a, (op + '(is_used_once)', b, c, d), (op, b, c, e)), (op, b, c, ('bcsel', a, d, e))),
-        (('bcsel', a, (op, b, c, d), (op + '(is_used_once)', b, c, e)), (op, b, c, ('bcsel', a, d, e))),
-        (('bcsel', a, (op + '(is_used_once)', b, c, d), (op, b, e, d)), (op, b, ('bcsel', a, c, e), d)),
-        (('bcsel', a, (op, b, c, d), (op + '(is_used_once)', b, e, d)), (op, b, ('bcsel', a, c, e), d)),
-        (('bcsel', a, (op + '(is_used_once)', b, c, d), (op, e, c, d)), (op, ('bcsel', a, b, e), c, d)),
-        (('bcsel', a, (op, b, c, d), (op + '(is_used_once)', e, c, d)), (op, ('bcsel', a, b, e), c, d)),
-    ]
-
-for op in ['fmulz', 'fmul', 'iadd', 'imul', 'iand', 'ior', 'ixor', 'fmin', 'fmax', 'imin', 'imax', 'umin', 'umax']:
-    optimizations += [
-        (('bcsel', a, (op + '(is_used_once)', b, c), (op, b, 'd(is_not_const)')), (op, b, ('bcsel', a, c, d))),
-        (('bcsel', a, (op + '(is_used_once)', b, 'c(is_not_const)'), (op, b, d)), (op, b, ('bcsel', a, c, d))),
-        (('bcsel', a, (op, b, 'c(is_not_const)'), (op + '(is_used_once)', b, d)), (op, b, ('bcsel', a, c, d))),
-        (('bcsel', a, (op, b, c), (op + '(is_used_once)', b, 'd(is_not_const)')), (op, b, ('bcsel', a, c, d))),
-    ]
-
-for op in ['fpow']:
-    optimizations += [
-        (('bcsel', a, (op + '(is_used_once)', b, c), (op, b, d)), (op, b, ('bcsel', a, c, d))),
-        (('bcsel', a, (op, b, c), (op + '(is_used_once)', b, d)), (op, b, ('bcsel', a, c, d))),
-        (('bcsel', a, (op + '(is_used_once)', b, c), (op, d, c)), (op, ('bcsel', a, b, d), c)),
-        (('bcsel', a, (op, b, c), (op + '(is_used_once)', d, c)), (op, ('bcsel', a, b, d), c)),
-    ]
-
-for op in ['frcp', 'frsq', 'fsqrt', 'fexp2', 'flog2', 'fsign', 'fsin', 'fcos', 'fsin_normalized_2_pi', 'fcos_normalized_2_pi', 'fsin_mdg', 'fcos_mdg', 'fsin_agx', 'fneg', 'fabs', 'fcanonicalize']:
-    optimizations += [
-        (('bcsel', c, (op + '(is_used_once)', a), (op + '(is_used_once)', b)), (op, ('bcsel', c, a, b))),
-    ]
 
 for op in ['fcanonicalize']:
     optimizations += [
