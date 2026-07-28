@@ -2838,6 +2838,77 @@ optimizations += [
     (('sne', '#a(is_nan)', b), 1.0), # commutative
 ]
 
+# Float min / max optimization patterns
+optimizations += [
+    # fmax
+    # Note: fmin(-a, -b) == -fmax(a, b)
+    (('fmax',                        ('b2f(is_used_once)', 'a@1'),           ('b2f', 'b@1')),           ('b2f', ('ior', a, b))),
+    (('fmax', ('fneg(is_used_once)', ('b2f(is_used_once)', 'a@1')), ('fneg', ('b2f', 'b@1'))), ('fneg', ('b2f', ('iand', a, b)))),
+    (('fmax', a, a), ('fcanonicalize', a)),
+    (('fmax', ('fmax', a, b), b), ('fmax', a, b)),
+    (('fmax', ('fmax', ('fmax', a, b), c), a), ('fmax', ('fmax', a, b), c)),
+    (('fmax', ('fmin', 'a(is_finite)', b), a), ('fmul', 1.0, a)),
+    (('fmax(nsz)', 'a(is_a_number_not_negative)', 'b(is_not_positive)'), ('fcanonicalize', a)),
+    (('fmax', 'a(is_a_number_not_negative)', 'b(is_lt_zero)'), ('fcanonicalize', a)),
+    (('fmax(nsz)', a, -0.0), ('fmax', a, 0.0)),
+    (('fmax', a, ('fneg', ('fabs', a))), ('fcanonicalize', a)),
+    (('fmax', a, ('fabs', a)), ('fabs', a)),
+    (('fmax', a, ('fneg', a)), ('fabs', a)),
+    (('fmax(nnan)', ('fabs', a), 0.0), ('fabs', a)),
+    # fmax(fmin(a, 1.0), 0.0) is not NaN correct because it returns 1.0 on NaN, while
+    # fsat(a) returns 0.0.
+    (('fmax', ('fmin(nnan)', a, 1.0), 0.0), ('fsat', a), '!options->lower_fsat'),
+    # fmax(fmin(a, 0.0), -1.0) is inexact because it returns 0.0 on NaN, while
+    # fneg(fsat(fneg(a))) returns -0.0 on NaN.
+    (('fmax', ('fmin(nsz)', a,  0.0), -1.0), ('fneg', ('fsat', ('fneg', a))), '!options->lower_fsat'),
+    # Both the left and right patterns are "b" when isnan(a), so this is exact.
+    (('fmax', ('fsat', a), '#b(is_zero_to_one)'), ('fsat', ('fmax', a, b))),
+    (('fmax', ('fsat(is_used_once)', a), ('fsat(is_used_once)', b)), ('fsat', ('fmax', a, b))),
+    # max(-min(b, a), b) -> max(abs(b), -a)
+    (('fmax', ('fneg', ('fmin', b, a)), b), ('fmax', ('fabs', b), ('fneg', a))),
+    # This should be NaN safe since max(NaN, 0) = fsat(NaN) = 0.
+    (('fmax', 'a(is_le_pos_one)', 0.0), ('fsat', a), '!options->lower_fsat'),
+    (('fmax', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))), 0.0), ('b2f', ('iand', a, ('inot', b)))),
+    # NaN propagation: Pick the non-NaN operand.
+    (('fmax', '#a(is_nan)', b), b), # commutative
+
+    # fmin
+    (('fmin',                        ('b2f(is_used_once)', 'a@1'),           ('b2f', 'b@1')),           ('b2f', ('iand', a, b))),
+    (('fmin', ('fneg(is_used_once)', ('b2f(is_used_once)', 'a@1')), ('fneg', ('b2f', 'b@1'))), ('fneg', ('b2f', ('ior', a, b)))),
+    # fmin(b2f(a), b)
+    # bcsel(a, fmin(b2f(a), b), fmin(b2f(a), b))
+    # bcsel(a, fmin(b2f(True), b), fmin(b2f(False), b))
+    # bcsel(a, fmin(1.0, b), fmin(0.0, b))
+    #
+    # Since b is a constant, constant folding will eliminate the fmin and the
+    # fmax.  If b is > 1.0, the bcsel will be replaced with a b2f.
+    (('fmin', ('b2f', 'a@1'), '#b'), ('bcsel', a, ('fmin', b, 1.0), ('fmin', b, 0.0))),
+    (('fmin', a, a), ('fcanonicalize', a)),
+    (('fmin', ('fmin', a, b), b), ('fmin', a, b)),
+    (('fmin', ('fmin', ('fmin', a, b), c), a), ('fmin', ('fmin', a, b), c)),
+    (('fmin', ('fmax', 'a(is_finite)', b), a), ('fmul', 1.0, a)),
+    (('fmin(nsz)', 'a(is_a_number_not_positive)', 'b(is_not_negative)'), ('fcanonicalize', a)),
+    (('fmin', 'a(is_a_number_not_positive)', 'b(is_gt_zero)'), ('fcanonicalize', a)),
+    (('fmin(nsz)', a, -0.0), ('fmin', a, 0.0)),
+    (('fmin', a, ('fneg', a)), ('fneg', ('fabs', a))),
+    (('fmin', a, ('fneg', ('fabs', a))), ('fneg', ('fabs', a))),
+    (('fmin', a, ('fabs', a)), ('fcanonicalize', a)),
+    (('fmin', ('fmax', a, 0.0), 1.0), ('fsat', a), '!options->lower_fsat'),
+    # fmin(fmax(a, -1.0), 0.0) is not NaN/signed zero correct because it returns -1.0 on NaN, while
+    # fneg(fsat(fneg(a))) returns -0.0 on NaN.
+    (('fmin(nsz)', ('fmax(nnan)', a, -1.0),  0.0), ('fneg', ('fsat', ('fneg', a))), '!options->lower_fsat'),
+    (('fmin', ('fmax', ('fmin', ('fmax', a, b), c), b), c), ('fmin', ('fmax', a, b), c)),
+    # The left pattern is 0.0 when isnan(a) (because fmin(fsat(NaN), b) ->
+    # fmin(0.0, b)) while the right one is "b", so this optimization is not NaN correct.
+    (('fmin(nsz)', ('fsat(nnan)', a), '#b(is_zero_to_one)'), ('fsat', ('fmin', a, b))),
+    # min(-max(b, a), b) -> min(-abs(b), -a)
+    (('fmin', ('fneg', ('fmax', b, a)), b), ('fmin', ('fneg', ('fabs', b)), ('fneg', a))),
+    (('fmin(nsz)', 'a(is_a_number_not_negative)', 1.0), ('fsat', a), '!options->lower_fsat'),
+    # NaN propagation: Pick the non-NaN operand.
+    (('fmin', '#a(is_nan)', b), b), # commutative
+]
+
+
 optimizations += [
    (('unpack_64_2x32_split_x', ('imul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
    (('unpack_64_2x32_split_x', ('umul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
@@ -2988,55 +3059,6 @@ optimizations.extend([
 optimizations.extend(optimize_fcanonicalize)
 
 optimizations.extend([
-   # Note: fmin(-a, -b) == -fmax(a, b)
-   (('fmax',                        ('b2f(is_used_once)', 'a@1'),           ('b2f', 'b@1')),           ('b2f', ('ior', a, b))),
-   (('fmax', ('fneg(is_used_once)', ('b2f(is_used_once)', 'a@1')), ('fneg', ('b2f', 'b@1'))), ('fneg', ('b2f', ('iand', a, b)))),
-   (('fmin',                        ('b2f(is_used_once)', 'a@1'),           ('b2f', 'b@1')),           ('b2f', ('iand', a, b))),
-   (('fmin', ('fneg(is_used_once)', ('b2f(is_used_once)', 'a@1')), ('fneg', ('b2f', 'b@1'))), ('fneg', ('b2f', ('ior', a, b)))),
-
-   # fmin(b2f(a), b)
-   # bcsel(a, fmin(b2f(a), b), fmin(b2f(a), b))
-   # bcsel(a, fmin(b2f(True), b), fmin(b2f(False), b))
-   # bcsel(a, fmin(1.0, b), fmin(0.0, b))
-   #
-   # Since b is a constant, constant folding will eliminate the fmin and the
-   # fmax.  If b is > 1.0, the bcsel will be replaced with a b2f.
-   (('fmin', ('b2f', 'a@1'), '#b'), ('bcsel', a, ('fmin', b, 1.0), ('fmin', b, 0.0))),
-
-   (('fmin', a, a), ('fcanonicalize', a)),
-   (('fmax', a, a), ('fcanonicalize', a)),
-   (('fmax', ('fmax', a, b), b), ('fmax', a, b)),
-   (('fmin', ('fmin', a, b), b), ('fmin', a, b)),
-   (('fmax', ('fmax', ('fmax', a, b), c), a), ('fmax', ('fmax', a, b), c)),
-   (('fmin', ('fmin', ('fmin', a, b), c), a), ('fmin', ('fmin', a, b), c)),
-   (('fmin', ('fmax', 'a(is_finite)', b), a), ('fmul', 1.0, a)),
-   (('fmax', ('fmin', 'a(is_finite)', b), a), ('fmul', 1.0, a)),
-   (('fmax(nsz)', 'a(is_a_number_not_negative)', 'b(is_not_positive)'), ('fcanonicalize', a)),
-   (('fmin(nsz)', 'a(is_a_number_not_positive)', 'b(is_not_negative)'), ('fcanonicalize', a)),
-   (('fmax', 'a(is_a_number_not_negative)', 'b(is_lt_zero)'), ('fcanonicalize', a)),
-   (('fmin', 'a(is_a_number_not_positive)', 'b(is_gt_zero)'), ('fcanonicalize', a)),
-   (('fmin(nsz)', a, -0.0), ('fmin', a, 0.0)),
-   (('fmax(nsz)', a, -0.0), ('fmax', a, 0.0)),
-])
-
-optimizations.extend([
-   (('fmin', a, ('fneg', a)), ('fneg', ('fabs', a))),
-   (('fmin', a, ('fneg', ('fabs', a))), ('fneg', ('fabs', a))),
-   (('fmin', a, ('fabs', a)), ('fcanonicalize', a)),
-   (('fmax', a, ('fneg', ('fabs', a))), ('fcanonicalize', a)),
-   (('fmax', a, ('fabs', a)), ('fabs', a)),
-   (('fmax', a, ('fneg', a)), ('fabs', a)),
-   (('fmax(nnan)', ('fabs', a), 0.0), ('fabs', a)),
-   (('fmin', ('fmax', a, 0.0), 1.0), ('fsat', a), '!options->lower_fsat'),
-   # fmax(fmin(a, 1.0), 0.0) is not NaN correct because it returns 1.0 on NaN, while
-   # fsat(a) returns 0.0.
-   (('fmax', ('fmin(nnan)', a, 1.0), 0.0), ('fsat', a), '!options->lower_fsat'),
-   # fmin(fmax(a, -1.0), 0.0) is not NaN/signed zero correct because it returns -1.0 on NaN, while
-   # fneg(fsat(fneg(a))) returns -0.0 on NaN.
-   (('fmin(nsz)', ('fmax(nnan)', a, -1.0),  0.0), ('fneg', ('fsat', ('fneg', a))), '!options->lower_fsat'),
-   # fmax(fmin(a, 0.0), -1.0) is inexact because it returns 0.0 on NaN, while
-   # fneg(fsat(fneg(a))) returns -0.0 on NaN.
-   (('fmax', ('fmin(nsz)', a,  0.0), -1.0), ('fneg', ('fsat', ('fneg', a))), '!options->lower_fsat'),
    # fsat(fsign(NaN)) = fsat(0) = 0, and b2f(0 < NaN) = b2f(False) = 0. Mark
    # the new comparison precise to prevent it being changed to 'a != 0'.
    (('fsat', ('fsign', a)), ('b2f', ('flt(preserve_nan_inf)', 0.0, a))),
@@ -3049,28 +3071,11 @@ optimizations.extend([
    (('fsat(nsz)', ('fneg(is_used_once)', ('fmulz(is_used_once)', a, b))), ('fsat', ('fmulz', ('fneg', a), b)), '!options->lower_fsat'),
    (('fsat', ('fabs(is_used_once)', ('fmul(is_used_once)', a, b))), ('fsat', ('fmul', ('fabs', a), ('fabs', b))), '!options->lower_fsat'),
    (('fsat', ('fabs(is_used_once)', ('fmul_rtz(is_used_once)', a, b))), ('fsat', ('fmul_rtz', ('fabs', a), ('fabs', b))), '!options->lower_fsat'),
-   (('fmin', ('fmax', ('fmin', ('fmax', a, b), c), b), c), ('fmin', ('fmax', a, b), c)),
-   # Both the left and right patterns are "b" when isnan(a), so this is exact.
-   (('fmax', ('fsat', a), '#b(is_zero_to_one)'), ('fsat', ('fmax', a, b))),
-   (('fmax', ('fsat(is_used_once)', a), ('fsat(is_used_once)', b)), ('fsat', ('fmax', a, b))),
-   # The left pattern is 0.0 when isnan(a) (because fmin(fsat(NaN), b) ->
-   # fmin(0.0, b)) while the right one is "b", so this optimization is not NaN correct.
-   (('fmin(nsz)', ('fsat(nnan)', a), '#b(is_zero_to_one)'), ('fsat', ('fmin', a, b))),
 
    (('fsat', 'a(is_a_number_ge_pos_one)'), 1.0),
    (('fsat', 'a(is_not_positive)'), 0.0),
 
    (('fsat(nsz)', 'a(is_a_number_zero_to_one)'), ('fcanonicalize', a)),
-
-   # max(-min(b, a), b) -> max(abs(b), -a)
-   # min(-max(b, a), b) -> min(-abs(b), -a)
-   (('fmax', ('fneg', ('fmin', b, a)), b), ('fmax', ('fabs', b), ('fneg', a))),
-   (('fmin', ('fneg', ('fmax', b, a)), b), ('fmin', ('fneg', ('fabs', b)), ('fneg', a))),
-
-   # This should be NaN safe since max(NaN, 0) = fsat(NaN) = 0.
-   (('fmax', 'a(is_le_pos_one)', 0.0), ('fsat', a), '!options->lower_fsat'),
-
-   (('fmin(nsz)', 'a(is_a_number_not_negative)', 1.0), ('fsat', a), '!options->lower_fsat'),
 
    (('fsat', ('fmax', a, 'b(is_not_positive)')), ('fsat', a)),
    (('fsat', ('fmin', 'a(is_a_number)', 'b(is_ge_pos_one)')), ('fsat', a)),
@@ -3203,7 +3208,6 @@ optimizations.extend([
 optimizations.extend([
    (('fsat', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1'))), ('b2f', ('ior', a, b))),
    (('fsat', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1')))), ('b2f', ('iand', a, ('inot', b)))),
-   (('fmax', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))), 0.0), ('b2f', ('iand', a, ('inot', b)))),
 
    # Because 'a' is a positive power of two, the result of the bfi is either 0
    # or 'a' depending on whether or not 'b' is odd.  Use 'b&1' for the zero
@@ -3904,10 +3908,6 @@ for op in ['flrp']:
     optimizations += [((op, '#a(is_nan)', b, c), NAN)]
     optimizations += [((op, a, '#b(is_nan)', c), NAN)]
     optimizations += [((op, a, b, '#c(is_nan)'), NAN)]
-
-# NaN propagation: FP min/max. Pick the non-NaN operand.
-for op in ['fmin', 'fmax']:
-    optimizations += [((op, '#a(is_nan)', b), b)] # commutative
 
 # NaN propagation: ldexp is NaN if the first operand is NaN.
 optimizations += [(('ldexp', '#a(is_nan)', b), NAN, 'true', TestStatus.XFAIL)] # XFAIL is ldexp(NaN, 0.0) producing NaN instead of 0.0.
