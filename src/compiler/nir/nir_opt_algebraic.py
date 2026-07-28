@@ -2569,15 +2569,276 @@ optimizations += [
     (('fmulz', ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, ('fmulz', b, d), ('fmulz', c, d))),
 ]
 
+# Float comparisons optimization patterns
+optimizations += [
+    # feq
+    (('feq', ('fneg', a), ('fneg', b)), ('feq', b, a)),
+    (('feq', '#b', ('fneg', a)), ('feq', a, ('fneg', b))),
+    (('feq', -0.0, a), ('feq', a, 0.0)),
+    (('feq', ('fabs', a), 0.0), ('feq', a, 0.0)),
+    (('feq', ('fabs', a), ('fabs', a)), ('feq', a, a)),
+    # b == fsat(NaN) -> b == 0 -> false, and b == NaN -> false.
+    (('feq', ('fsat(is_used_once)', a), '#b(is_a_number_gt_0_and_lt_1)'), ('feq', a, b)),
+    (('feq', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1')), 0.0), ('inot', ('ior', a, b))),
+    (('feq', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))),      ('inot', ('ior', a, b))),
+    (('feq', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))), 0.0), ('ieq', a, b)),
+    (('feq',          ('b2f', 'a@1') ,          ('b2f', 'b@1') ),      ('ieq', a, b)),
+
+    (('feq(nnan,ninf)', ('fadd', a, b), a), ('feq', b, 0.0)),
+    (('feq',  ('~fadd(is_used_once)', a, '#b(is_finite)'), '#c(is_finite)'), ('feq', a,  ('fadd', c, ('fneg', b)))),
+    (('feq', ('u2f', a), 0.0), ('ieq', a, 0)),
+    (('feq', ('i2f', a), 0.0), ('ieq', a, 0)),
+
+    *partial_bcsel_eval('feq', True),
+
+    (('feq', ('seq', a, b), 1.0), ('feq', a, b)),
+    (('feq', ('sne', a, b), 1.0), ('fneu', a, b)),
+    (('feq', ('slt', a, b), 1.0), ('flt', a, b)),
+    (('feq', ('sge', a, b), 1.0), ('fge', a, b)),
+    (('feq', ('seq', a, b), 0.0), ('fneu', a, b)),
+    (('feq', ('sne', a, b), 0.0), ('feq', a, b)),
+    (('feq', ('slt', a, b), 0.0), ('fge', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
+    (('feq', ('sge', a, b), 0.0), ('flt', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
+
+    (('feq', ('fneg', a), a), ('feq', a, 0.0)),
+    # Comparison with the same args.  Note that these are only done for the
+    # float versions when the source must be a number.  Generally, NaN cmp NaN
+    # produces the opposite result of X cmp X.  flt is the outlier.  NaN < NaN
+    # is false, and, for any number X, X < X is also false.
+    (('feq', 'a(is_a_number)', a), True),
+    (('feq', 'a(is_not_zero)', 0.0), False),
+
+    *skip_comp_upcast('feq', 'float', True),
+
+    # NaN propagation: Replace it with false.
+    (('feq', '#a(is_nan)', b), False),
+
+    # fequ
+    (('fequ', 0.0, a), ('inot', ('flt', 0.0, ('fabs', a)))),
+    *partial_bcsel_eval('fequ', True),
+
+    # fge
+    (('fge', ('fneg', a), ('fneg', b)), ('fge', b, a)),
+    (('fge', ('fneg', a), '#b'), ('fge', ('fneg', b), a)),
+    (('fge', '#b', ('fneg', a)), ('fge', a, ('fneg', b))),
+    (('fge', a, -0.0), ('fge', a, 0.0)),
+    (('fge', -0.0, a), ('fge', 0.0, a)),
+    # fsat(NaN) >= b -> 0 >= b -> false, and NaN >= b -> false.
+    (('fge', ('fsat(is_used_once)', a), '#b(is_a_number_gt_0_and_lt_1)'), ('fge', a, b)),
+    # fsat(NaN) >= 1 -> 0 >= 1 -> false, and NaN >= 1 -> false.
+    (('fge', ('fsat(is_used_once)', a), 1.0), ('fge', a, 1.0)),
+    # 0 >= b2f(a) + b2f(b)
+    # 0 == b2f(a) + b2f(b)       b2f must be 0 or 1, so the sum is non-negative
+    # !(a || b)
+    (('fge', 0.0, ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1'))), ('inot', ('ior', a, b))),
+    (('fge', a, ('fneg', a)), ('fge', a, 0.0)),
+    (('fge(nnan,ninf)', ('fadd', a, b), a), ('fge', b, 0.0)),
+    (('fge',  ('~fadd(is_used_once)', a, '#b(is_finite)'), '#c(is_finite)'), ('fge', a,  ('fadd', c, ('fneg', b)))),
+    (('fge',  '#c(is_finite)', ('~fadd(is_used_once)', a, '#b(is_finite)')), ('fge', ('fadd', c, ('fneg', b)), a)),
+    (('fge', ('u2f', a), 0.0), True),
+    (('fge', 0.0, ('u2f', a)), ('ieq', 0, a)),
+    (('fge', ('i2f', a), 0.0), ('ige', a, 0)),
+    (('fge', 0.0, ('i2f', a)), ('ige', 0, a)),
+    # 0.0 >= fabs(a)
+    # 0.0 == fabs(a)   because fabs(a) must be >= 0
+    # 0.0 == a
+    (('fge', 0.0, ('fabs', a)), ('feq', a, 0.0)),
+
+    *partial_bcsel_eval('fge', False),
+
+    (('fge(nnan)', a, ('fmin', b, a)), True),
+    (('fge(nnan)', ('fmax', a, b), a), True),
+    (('fge(nnan)', a, ('fmax', b, a)), ('fge', a, b)),
+    (('fge(nnan)', ('fmin', a, b), a), ('fge', b, a)),
+
+    (('fge', 'a(is_a_number)', a), True),
+
+    # In this chart, + means value > 0 and - means value < 0.
+    #
+    # + >= + -> unknown  0 >= + -> false    - >= + -> false
+    # + >= 0 -> true     0 >= 0 -> true     - >= 0 -> false
+    # + >= - -> true     0 >= - -> true     - >= - -> unknown
+    #
+    # Using grouping conceptually similar to a Karnaugh map...
+    #
+    # (+ >= 0, + >= -, 0 >= 0, 0 >= -) == (is_not_negative >= is_not_positive) -> true
+    # (0 >= +, - >= +) == (is_not_positive >= gt_zero) -> false
+    # (- >= +, - >= 0) == (lt_zero >= is_not_negative) -> false
+    #
+    # The flt cases just invert the expected result.
+    #
+    # The results expecting true, must be marked imprecise.  The results
+    # expecting false are fine because NaN compared >= or < anything is false.
+    (('fge', 'a(is_a_number_not_negative)', 'b(is_a_number_not_positive)'), True),
+    (('fge', 'a(is_not_positive)',          'b(is_gt_zero)'),               False),
+    (('fge', 'a(is_lt_zero)',               'b(is_not_negative)'),          False),
+
+    *skip_comp_upcast('fge', 'float', False),
+
+    (('fge', '#a(is_nan)', b), False),
+    (('fge', a, '#b(is_nan)'), False),
+
+    # fgeu
+    # These will be recreated by late_algebraic if supported.
+    # Lowering here means we don't have to duplicate all other optimization patterns.
+    (('fgeu', a, b), ('inot', ('flt', a, b))),
+
+    # fisnormal
+    (('fisnormal', 'a@16'), ('ult', 0xfff, ('iadd', ('ishl', a, 1), 0x800)), 'options->lower_fisnormal'),
+    (('fisnormal', 'a@32'), ('ult', 0x1ffffff, ('iadd', ('ishl', a, 1), 0x1000000)), 'options->lower_fisnormal'),
+    (('fisnormal', 'a@64'), ('ult', 0x3fffffffffffff, ('iadd', ('ishl', a, 1), 0x20000000000000)), 'options->lower_fisnormal'),
+
+    # flt
+    # This helps some shaders because, after some optimizations, they end up
+    # with patterns like (-a < -b) || (b < a).  In an ideal world, this sort of
+    # matching would be handled by CSE.
+    (('flt', ('fneg', a), ('fneg', b)), ('flt', b, a)),
+    (('flt', ('fneg', a), '#b'), ('flt', ('fneg', b), a)),
+    (('flt', '#b', ('fneg', a)), ('flt', a, ('fneg', b))),
+    (('flt', a, -0.0), ('flt', a, 0.0)),
+    (('flt', -0.0, a), ('flt', 0.0, a)),
+    # b < fsat(NaN) -> b < 0 -> false, and b < Nan -> false.
+    (('flt', '#b(is_a_number_gt_0_and_lt_1)', ('fsat(is_used_once)', a)), ('flt', b, a)),
+    # 0 < fsat(NaN) -> 0 < 0 -> false, and 0 < NaN -> false.
+    (('flt', 0.0, ('fsat(is_used_once)', a)), ('flt', 0.0, a)),
+    # 0 < b2f(a) + b2f(b)
+    # 0 != b2f(a) + b2f(b)       b2f must be 0 or 1, so the sum is non-negative
+    # a || b
+    (('flt', 0.0, ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1'))), ('ior', a, b)),
+    (('flt', a, ('fneg', a)), ('flt', a, 0.0)),
+    # Some optimizations (below) convert things like (a < b || c < b) into
+    # (min(a, c) < b).  However, this interfers with the previous optimizations
+    # that try to remove comparisons with negated sums of b2f.  This just
+    # breaks that apart.
+    (('flt', ('fmin', c, ('fneg', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1')))), 0.0),
+     ('ior', ('flt', c, 0.0), ('ior', a, b))),
+    (('flt(nnan,ninf)', ('fadd', a, b), a), ('flt', b, 0.0)),
+    (('flt',  ('~fadd(is_used_once)', a, '#b(is_finite)'), '#c(is_finite)'), ('flt', a,  ('fadd', c, ('fneg', b)))),
+    (('flt',  '#c(is_finite)', ('~fadd(is_used_once)', a, '#b(is_finite)')), ('flt', ('fadd', c, ('fneg', b)), a)),
+    (('flt', ('u2f', a), 0.0), False),
+    (('flt', 0.0, ('u2f', a)), ('ine', 0, a)),
+    (('flt', ('i2f', a), 0.0), ('ilt', a, 0)),
+    (('flt', 0.0, ('i2f', a)), ('ilt', 0, a)),
+    # 0.0 < fabs(a)
+    # fabs(a) > 0.0
+    # fabs(a) != 0.0 because fabs(a) must be >= 0
+    # a != 0.0
+    (('flt(nnan)', 0.0, ('fabs', a)), ('fneu', a, 0.0)),
+    (('flt', ('fadd(is_used_once)', a, ('fneg', b)), 0.0), ('flt', a, b)),
+
+    *partial_bcsel_eval('flt', False),
+
+    # These patterns can result when (a < b || a < c) => (a < min(b, c))
+    # transformations occur before constant propagation and loop-unrolling.
+    #
+    # The flt versions are exact.  If isnan(a), the original pattern is
+    # trivially false, and the replacements are false too.  If isnan(b):
+    #
+    #    a < fmax(NaN, a) => a < a => false vs a < NaN => false
+    (('flt', a, ('fmax', b, a)), ('flt', a, b)),
+    (('flt', ('fmin', a, b), a), ('flt', b, a)),
+    (('flt', a, ('fmin', b, a)), False),
+    (('flt', ('fmax', a, b), a), False),
+    # Comparison with the same args.  Note that these are only done for the
+    # float versions when the source must be a number.  Generally, NaN cmp NaN
+    # produces the opposite result of X cmp X.  flt is the outlier.  NaN < NaN
+    # is false, and, for any number X, X < X is also false.
+    (('flt', a, a), False),
+    (('flt', 'a(is_not_negative)',          'b(is_not_positive)'),          False),
+    (('flt', 'a(is_a_number_not_positive)', 'b(is_a_number_gt_zero)'),      True),
+    (('flt', 'a(is_a_number_lt_zero)',      'b(is_a_number_not_negative)'), True),
+
+    *skip_comp_upcast('flt', 'float', False),
+
+    (('flt', '#a(is_nan)', b), False),
+    (('flt', a, '#b(is_nan)'), False),
+
+    # fltu
+    (('fltu', a, b), ('inot', ('fge', a, b))),
+
+    # fneo
+    (('fneo', 0.0, a), ('flt', 0.0, ('fabs', a))),
+    *partial_bcsel_eval('fneo', True),
+
+    # fneu
+    (('fneu', ('fneg', a), ('fneg', b)), ('fneu', b, a)),
+    (('fneu', ('fneg', a), '#b'), ('fneu', ('fneg', b), a)),
+    (('fneu', a, -0.0), ('fneu', 0.0, a)),
+    (('fneu', ('fabs', a), 0.0), ('fneu', a, 0.0)),
+    (('fneu', ('fabs', a), ('fabs', a)), ('fneu', a, a)),
+    # b != fsat(NaN) -> b != 0 -> true, and b != NaN -> true.
+    (('fneu', ('fsat(is_used_once)', a), '#b(is_a_number_gt_0_and_lt_1)'), ('fneu', a, b)),
+    (('fneu', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1')), 0.0), ('ior', a, b)),
+    (('fneu', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))),      ('ior', a, b)),
+    (('fneu', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))), 0.0), ('ixor', a, b)),
+    (('fneu',          ('b2f', 'a@1') ,          ('b2f', 'b@1') ),      ('ixor', a, b)),
+
+    (('fneu(nnan,ninf)', ('fadd', a, b), a), ('fneu', b, 0.0)),
+    (('fneu', ('~fadd(is_used_once)', a, '#b(is_finite)'), '#c(is_finite)'), ('fneu', a, ('fadd', c, ('fneg', b)))),
+    (('fneu', ('u2f', a), 0.0), ('ine', a, 0)),
+    (('fneu', ('i2f', a), 0.0), ('ine', a, 0)),
+
+    *partial_bcsel_eval('fneu', True),
+
+    (('fneu', ('seq', a, b), 0.0), ('feq', a, b)),
+    (('fneu', ('sne', a, b), 0.0), ('fneu', a, b)),
+    (('fneu', ('slt', a, b), 0.0), ('flt', a, b)),
+    (('fneu', ('sge', a, b), 0.0), ('fge', a, b)),
+    (('fneu', ('seq', a, b), 1.0), ('fneu', a, b)),
+    (('fneu', ('sne', a, b), 1.0), ('feq', a, b)),
+    (('fneu', ('slt', a, b), 1.0), ('fge', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
+    (('fneu', ('sge', a, b), 1.0), ('flt', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
+
+    (('fneu', ('fneg', a), a), ('fneu', a, 0.0)),
+    (('fneu', 'a(is_a_number)', a), False),
+    (('fneu', 'a(is_not_zero)', 0.0), True),
+
+    *skip_comp_upcast('fneu', 'float', True),
+
+    (('fneu', '#a(is_nan)', b), True),
+
+    # seq
+    (('seq', a, b), ('b2f', ('feq', a, b)), 'options->lower_scmp'),
+    (('seq', a, -0.0), ('seq', a, 0.0)),
+    (('seq', ('seq', a, b), 1.0), ('seq', a, b)),
+    (('seq', ('sne', a, b), 1.0), ('sne', a, b)),
+    (('seq', ('slt', a, b), 1.0), ('slt', a, b)),
+    (('seq', ('sge', a, b), 1.0), ('sge', a, b)),
+    (('seq', ('seq', a, b), 0.0), ('sne', a, b)),
+    (('seq', ('sne', a, b), 0.0), ('seq', a, b)),
+    (('seq', ('slt', a, b), 0.0), ('sge', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
+    (('seq', ('sge', a, b), 0.0), ('slt', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
+    (('seq', '#a(is_nan)', b), 0.0),
+
+    # sge
+    (('sge', a, b), ('b2f', ('fge', a, b)), 'options->lower_scmp'),
+    (('sge', a, -0.0), ('sge', a, 0.0)),
+    (('sge', -0.0, a), ('sge', 0.0, a)),
+    (('sge', '#a(is_nan)', b), 0.0),
+    (('sge', a, '#b(is_nan)'), 0.0),
+
+    # slt
+    (('slt', a, b), ('b2f', ('flt', a, b)), 'options->lower_scmp'),
+    (('slt', a, -0.0), ('slt', a, 0.0)),
+    (('slt', -0.0, a), ('slt', 0.0, a)),
+    (('slt', '#a(is_nan)', b), 0.0),
+    (('slt', a, '#b(is_nan)'), 0.0),
+
+    # sne
+    (('sne', a, b), ('b2f', ('fneu', a, b)), 'options->lower_scmp'),
+    (('sne', a, -0.0), ('sne', a, 0.0)),
+    (('sne', ('seq', a, b), 0.0), ('seq', a, b)),
+    (('sne', ('sne', a, b), 0.0), ('sne', a, b)),
+    (('sne', ('slt', a, b), 0.0), ('slt', a, b)),
+    (('sne', ('sge', a, b), 0.0), ('sge', a, b)),
+    (('sne', ('seq', a, b), 1.0), ('sne', a, b)),
+    (('sne', ('sne', a, b), 1.0), ('seq', a, b)),
+    (('sne', ('slt', a, b), 1.0), ('sge', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
+    (('sne', ('sge', a, b), 1.0), ('slt', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
+    (('sne', '#a(is_nan)', b), 1.0), # commutative
+]
 
 optimizations += [
-   # These will be recreated by late_algebraic if supported.
-   # Lowering here means we don't have to duplicate all other optimization patterns.
-   (('fgeu', a, b), ('inot', ('flt', a, b))),
-   (('fltu', a, b), ('inot', ('fge', a, b))),
-   (('fneo', 0.0, a), ('flt', 0.0, ('fabs', a))),
-   (('fequ', 0.0, a), ('inot', ('flt', 0.0, ('fabs', a)))),
-
    (('unpack_64_2x32_split_x', ('imul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
    (('unpack_64_2x32_split_x', ('umul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
 ]
@@ -2727,112 +2988,6 @@ optimizations.extend([
 optimizations.extend(optimize_fcanonicalize)
 
 optimizations.extend([
-   # This helps some shaders because, after some optimizations, they end up
-   # with patterns like (-a < -b) || (b < a).  In an ideal world, this sort of
-   # matching would be handled by CSE.
-   (('flt', ('fneg', a), ('fneg', b)), ('flt', b, a)),
-   (('fge', ('fneg', a), ('fneg', b)), ('fge', b, a)),
-   (('feq', ('fneg', a), ('fneg', b)), ('feq', b, a)),
-   (('fneu', ('fneg', a), ('fneg', b)), ('fneu', b, a)),
-   (('flt', ('fneg', a), '#b'), ('flt', ('fneg', b), a)),
-   (('flt', '#b', ('fneg', a)), ('flt', a, ('fneg', b))),
-   (('fge', ('fneg', a), '#b'), ('fge', ('fneg', b), a)),
-   (('fge', '#b', ('fneg', a)), ('fge', a, ('fneg', b))),
-   (('fneu', ('fneg', a), '#b'), ('fneu', ('fneg', b), a)),
-   (('feq', '#b', ('fneg', a)), ('feq', a, ('fneg', b))),
-   (('flt', a, -0.0), ('flt', a, 0.0)),
-   (('flt', -0.0, a), ('flt', 0.0, a)),
-   (('fge', a, -0.0), ('fge', a, 0.0)),
-   (('fge', -0.0, a), ('fge', 0.0, a)),
-   (('fneu', a, -0.0), ('fneu', 0.0, a)),
-   (('feq', -0.0, a), ('feq', a, 0.0)),
-   (('fneu', ('fabs', a), 0.0), ('fneu', a, 0.0)),
-   (('feq', ('fabs', a), 0.0), ('feq', a, 0.0)),
-   (('fneu', ('fabs', a), ('fabs', a)), ('fneu', a, a)),
-   (('feq', ('fabs', a), ('fabs', a)), ('feq', a, a)),
-
-   # b < fsat(NaN) -> b < 0 -> false, and b < Nan -> false.
-   (('flt', '#b(is_a_number_gt_0_and_lt_1)', ('fsat(is_used_once)', a)), ('flt', b, a)),
-
-   # fsat(NaN) >= b -> 0 >= b -> false, and NaN >= b -> false.
-   (('fge', ('fsat(is_used_once)', a), '#b(is_a_number_gt_0_and_lt_1)'), ('fge', a, b)),
-
-   # b == fsat(NaN) -> b == 0 -> false, and b == NaN -> false.
-   (('feq', ('fsat(is_used_once)', a), '#b(is_a_number_gt_0_and_lt_1)'), ('feq', a, b)),
-
-   # b != fsat(NaN) -> b != 0 -> true, and b != NaN -> true.
-   (('fneu', ('fsat(is_used_once)', a), '#b(is_a_number_gt_0_and_lt_1)'), ('fneu', a, b)),
-
-   # fsat(NaN) >= 1 -> 0 >= 1 -> false, and NaN >= 1 -> false.
-   (('fge', ('fsat(is_used_once)', a), 1.0), ('fge', a, 1.0)),
-
-   # 0 < fsat(NaN) -> 0 < 0 -> false, and 0 < NaN -> false.
-   (('flt', 0.0, ('fsat(is_used_once)', a)), ('flt', 0.0, a)),
-
-   (('fneu', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1')), 0.0), ('ior', a, b)),
-   (('fneu', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))),      ('ior', a, b)),
-   (('fneu', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))), 0.0), ('ixor', a, b)),
-   (('fneu',          ('b2f', 'a@1') ,          ('b2f', 'b@1') ),      ('ixor', a, b)),
-   (('feq', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1')), 0.0), ('inot', ('ior', a, b))),
-   (('feq', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))),      ('inot', ('ior', a, b))),
-   (('feq', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))), 0.0), ('ieq', a, b)),
-   (('feq',          ('b2f', 'a@1') ,          ('b2f', 'b@1') ),      ('ieq', a, b)),
-
-   # 0 < b2f(a) + b2f(b)
-   # 0 != b2f(a) + b2f(b)       b2f must be 0 or 1, so the sum is non-negative
-   # a || b
-   (('flt', 0.0, ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1'))), ('ior', a, b)),
-
-   # 0 >= b2f(a) + b2f(b)
-   # 0 == b2f(a) + b2f(b)       b2f must be 0 or 1, so the sum is non-negative
-   # !(a || b)
-   (('fge', 0.0, ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1'))), ('inot', ('ior', a, b))),
-
-   (('flt', a, ('fneg', a)), ('flt', a, 0.0)),
-   (('fge', a, ('fneg', a)), ('fge', a, 0.0)),
-
-   # Some optimizations (below) convert things like (a < b || c < b) into
-   # (min(a, c) < b).  However, this interfers with the previous optimizations
-   # that try to remove comparisons with negated sums of b2f.  This just
-   # breaks that apart.
-   (('flt', ('fmin', c, ('fneg', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1')))), 0.0),
-    ('ior', ('flt', c, 0.0), ('ior', a, b))),
-
-   (('flt(nnan,ninf)', ('fadd', a, b), a), ('flt', b, 0.0)),
-   (('fge(nnan,ninf)', ('fadd', a, b), a), ('fge', b, 0.0)),
-   (('feq(nnan,ninf)', ('fadd', a, b), a), ('feq', b, 0.0)),
-   (('fneu(nnan,ninf)', ('fadd', a, b), a), ('fneu', b, 0.0)),
-   (('flt',  ('~fadd(is_used_once)', a, '#b(is_finite)'), '#c(is_finite)'), ('flt', a,  ('fadd', c, ('fneg', b)))),
-   (('fge',  ('~fadd(is_used_once)', a, '#b(is_finite)'), '#c(is_finite)'), ('fge', a,  ('fadd', c, ('fneg', b)))),
-   (('feq',  ('~fadd(is_used_once)', a, '#b(is_finite)'), '#c(is_finite)'), ('feq', a,  ('fadd', c, ('fneg', b)))),
-   (('fneu', ('~fadd(is_used_once)', a, '#b(is_finite)'), '#c(is_finite)'), ('fneu', a, ('fadd', c, ('fneg', b)))),
-   (('flt',  '#c(is_finite)', ('~fadd(is_used_once)', a, '#b(is_finite)')), ('flt', ('fadd', c, ('fneg', b)), a)),
-   (('fge',  '#c(is_finite)', ('~fadd(is_used_once)', a, '#b(is_finite)')), ('fge', ('fadd', c, ('fneg', b)), a)),
-
-   (('fneu', ('u2f', a), 0.0), ('ine', a, 0)),
-   (('feq', ('u2f', a), 0.0), ('ieq', a, 0)),
-   (('fge', ('u2f', a), 0.0), True),
-   (('fge', 0.0, ('u2f', a)), ('ieq', 0, a)),
-   (('flt', ('u2f', a), 0.0), False),
-   (('flt', 0.0, ('u2f', a)), ('ine', 0, a)),
-   (('fneu', ('i2f', a), 0.0), ('ine', a, 0)),
-   (('feq', ('i2f', a), 0.0), ('ieq', a, 0)),
-   (('fge', ('i2f', a), 0.0), ('ige', a, 0)),
-   (('fge', 0.0, ('i2f', a)), ('ige', 0, a)),
-   (('flt', ('i2f', a), 0.0), ('ilt', a, 0)),
-   (('flt', 0.0, ('i2f', a)), ('ilt', 0, a)),
-
-   # 0.0 < fabs(a)
-   # fabs(a) > 0.0
-   # fabs(a) != 0.0 because fabs(a) must be >= 0
-   # a != 0.0
-   (('flt(nnan)', 0.0, ('fabs', a)), ('fneu', a, 0.0)),
-
-   # 0.0 >= fabs(a)
-   # 0.0 == fabs(a)   because fabs(a) must be >= 0
-   # 0.0 == a
-   (('fge', 0.0, ('fabs', a)), ('feq', a, 0.0)),
-
    # Note: fmin(-a, -b) == -fmax(a, b)
    (('fmax',                        ('b2f(is_used_once)', 'a@1'),           ('b2f', 'b@1')),           ('b2f', ('ior', a, b))),
    (('fmax', ('fneg(is_used_once)', ('b2f(is_used_once)', 'a@1')), ('fneg', ('b2f', 'b@1'))), ('fneg', ('b2f', ('iand', a, b)))),
@@ -2847,8 +3002,6 @@ optimizations.extend([
    # Since b is a constant, constant folding will eliminate the fmin and the
    # fmax.  If b is > 1.0, the bcsel will be replaced with a b2f.
    (('fmin', ('b2f', 'a@1'), '#b'), ('bcsel', a, ('fmin', b, 1.0), ('fmin', b, 0.0))),
-
-   (('flt', ('fadd(is_used_once)', a, ('fneg', b)), 0.0), ('flt', a, b)),
 
    (('fmin', a, a), ('fcanonicalize', a)),
    (('fmax', a, a), ('fcanonicalize', a)),
@@ -2865,9 +3018,6 @@ optimizations.extend([
    (('fmin(nsz)', a, -0.0), ('fmin', a, 0.0)),
    (('fmax(nsz)', a, -0.0), ('fmax', a, 0.0)),
 ])
-
-for op in ['fneu', 'feq', 'flt', 'fge', 'fneo', 'fequ']:
-    optimizations.extend(partial_bcsel_eval(op, op in ['feq', 'fneu', 'fequ', 'fneo']))
 
 optimizations.extend([
    (('fmin', a, ('fneg', a)), ('fneg', ('fabs', a))),
@@ -3044,49 +3194,6 @@ optimizations.extend([
    (('b2i32', ('ine', ('iand', 'a@32', '#b(is_pos_power_of_two)'), 0)),
     ('ushr', ('iand', a, b), ('find_lsb', b)), '!options->lower_bitops'),
 
-   # These patterns can result when (a < b || a < c) => (a < min(b, c))
-   # transformations occur before constant propagation and loop-unrolling.
-   #
-   # The flt versions are exact.  If isnan(a), the original pattern is
-   # trivially false, and the replacements are false too.  If isnan(b):
-   #
-   #    a < fmax(NaN, a) => a < a => false vs a < NaN => false
-   (('flt', a, ('fmax', b, a)), ('flt', a, b)),
-   (('flt', ('fmin', a, b), a), ('flt', b, a)),
-   (('fge(nnan)', a, ('fmin', b, a)), True),
-   (('fge(nnan)', ('fmax', a, b), a), True),
-   (('flt', a, ('fmin', b, a)), False),
-   (('flt', ('fmax', a, b), a), False),
-   (('fge(nnan)', a, ('fmax', b, a)), ('fge', a, b)),
-   (('fge(nnan)', ('fmin', a, b), a), ('fge', b, a)),
-
-   (('slt', a, b), ('b2f', ('flt', a, b)), 'options->lower_scmp'),
-   (('sge', a, b), ('b2f', ('fge', a, b)), 'options->lower_scmp'),
-   (('seq', a, b), ('b2f', ('feq', a, b)), 'options->lower_scmp'),
-   (('sne', a, b), ('b2f', ('fneu', a, b)), 'options->lower_scmp'),
-   (('slt', a, -0.0), ('slt', a, 0.0)),
-   (('slt', -0.0, a), ('slt', 0.0, a)),
-   (('sge', a, -0.0), ('sge', a, 0.0)),
-   (('sge', -0.0, a), ('sge', 0.0, a)),
-   (('seq', a, -0.0), ('seq', a, 0.0)),
-   (('sne', a, -0.0), ('sne', a, 0.0)),
-   (('seq', ('seq', a, b), 1.0), ('seq', a, b)),
-   (('seq', ('sne', a, b), 1.0), ('sne', a, b)),
-   (('seq', ('slt', a, b), 1.0), ('slt', a, b)),
-   (('seq', ('sge', a, b), 1.0), ('sge', a, b)),
-   (('sne', ('seq', a, b), 0.0), ('seq', a, b)),
-   (('sne', ('sne', a, b), 0.0), ('sne', a, b)),
-   (('sne', ('slt', a, b), 0.0), ('slt', a, b)),
-   (('sne', ('sge', a, b), 0.0), ('sge', a, b)),
-   (('seq', ('seq', a, b), 0.0), ('sne', a, b)),
-   (('seq', ('sne', a, b), 0.0), ('seq', a, b)),
-   (('seq', ('slt', a, b), 0.0), ('sge', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
-   (('seq', ('sge', a, b), 0.0), ('slt', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
-   (('sne', ('seq', a, b), 1.0), ('sne', a, b)),
-   (('sne', ('sne', a, b), 1.0), ('seq', a, b)),
-   (('sne', ('slt', a, b), 1.0), ('sge', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
-   (('sne', ('sge', a, b), 1.0), ('slt', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
-
    # Vulkan allows us to use any rounding mode, so choose rtz because it's simple.
    # Avoid some NaNs being converted to Inf if the lsb are cut off.
    (('f2bf', a), ('bcsel', ('fneu(preserve_nan_inf)', a, a), -1, ('unpack_32_2x16_split_y', a)), 'options->lower_bfloat16_conversions'),
@@ -3094,37 +3201,9 @@ optimizations.extend([
 ])
 
 optimizations.extend([
-   (('feq', ('seq', a, b), 1.0), ('feq', a, b)),
-   (('feq', ('sne', a, b), 1.0), ('fneu', a, b)),
-   (('feq', ('slt', a, b), 1.0), ('flt', a, b)),
-   (('feq', ('sge', a, b), 1.0), ('fge', a, b)),
-   (('fneu', ('seq', a, b), 0.0), ('feq', a, b)),
-   (('fneu', ('sne', a, b), 0.0), ('fneu', a, b)),
-   (('fneu', ('slt', a, b), 0.0), ('flt', a, b)),
-   (('fneu', ('sge', a, b), 0.0), ('fge', a, b)),
-   (('feq', ('seq', a, b), 0.0), ('fneu', a, b)),
-   (('feq', ('sne', a, b), 0.0), ('feq', a, b)),
-   (('feq', ('slt', a, b), 0.0), ('fge', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
-   (('feq', ('sge', a, b), 0.0), ('flt', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
-   (('fneu', ('seq', a, b), 1.0), ('fneu', a, b)),
-   (('fneu', ('sne', a, b), 1.0), ('feq', a, b)),
-   (('fneu', ('slt', a, b), 1.0), ('fge', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
-   (('fneu', ('sge', a, b), 1.0), ('flt', a, b), 'true', TestStatus.XFAIL), # XFAIL is that a=NaN, b=0.0 produces the wrong answer
-
-   (('fneu', ('fneg', a), a), ('fneu', a, 0.0)),
-   (('feq', ('fneg', a), a), ('feq', a, 0.0)),
    (('fsat', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1'))), ('b2f', ('ior', a, b))),
    (('fsat', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1')))), ('b2f', ('iand', a, ('inot', b)))),
    (('fmax', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))), 0.0), ('b2f', ('iand', a, ('inot', b)))),
-
-   # Comparison with the same args.  Note that these are only done for the
-   # float versions when the source must be a number.  Generally, NaN cmp NaN
-   # produces the opposite result of X cmp X.  flt is the outlier.  NaN < NaN
-   # is false, and, for any number X, X < X is also false.
-   (('flt', a, a), False),
-   (('fge', 'a(is_a_number)', a), True),
-   (('feq', 'a(is_a_number)', a), True),
-   (('fneu', 'a(is_a_number)', a), False),
 
    # Because 'a' is a positive power of two, the result of the bfi is either 0
    # or 'a' depending on whether or not 'b' is odd.  Use 'b&1' for the zero
@@ -3243,34 +3322,6 @@ optimizations.extend([
    (('ffract(nnan)', 'a(is_integral)'), 0.0),
    (('ffract', 'a(is_a_number_gt_0_and_lt_1)'), a),
    (('ffract', ('ffract', a)), ('ffract', a)),
-
-   (('fneu', 'a(is_not_zero)', 0.0), True),
-   (('feq', 'a(is_not_zero)', 0.0), False),
-
-   # In this chart, + means value > 0 and - means value < 0.
-   #
-   # + >= + -> unknown  0 >= + -> false    - >= + -> false
-   # + >= 0 -> true     0 >= 0 -> true     - >= 0 -> false
-   # + >= - -> true     0 >= - -> true     - >= - -> unknown
-   #
-   # Using grouping conceptually similar to a Karnaugh map...
-   #
-   # (+ >= 0, + >= -, 0 >= 0, 0 >= -) == (is_not_negative >= is_not_positive) -> true
-   # (0 >= +, - >= +) == (is_not_positive >= gt_zero) -> false
-   # (- >= +, - >= 0) == (lt_zero >= is_not_negative) -> false
-   #
-   # The flt cases just invert the expected result.
-   #
-   # The results expecting true, must be marked imprecise.  The results
-   # expecting false are fine because NaN compared >= or < anything is false.
-
-   (('fge', 'a(is_a_number_not_negative)', 'b(is_a_number_not_positive)'), True),
-   (('fge', 'a(is_not_positive)',          'b(is_gt_zero)'),               False),
-   (('fge', 'a(is_lt_zero)',               'b(is_not_negative)'),          False),
-
-   (('flt', 'a(is_not_negative)',          'b(is_not_positive)'),          False),
-   (('flt', 'a(is_a_number_not_positive)', 'b(is_a_number_gt_zero)'),      True),
-   (('flt', 'a(is_a_number_lt_zero)',      'b(is_a_number_not_negative)'), True),
 ])
 
 # Doing a 32-bit fadd/fmul on 16-bit operands is equivalent to a 16-bit
@@ -3646,9 +3697,6 @@ for t in ['i', 'u']:
             ((x2xN, ('pack_64_2x32_split', a, b)), (x2xN, a)),
         ]
 
-for op in ['feq', 'fneu', 'fge', 'flt']:
-    optimizations.extend(skip_comp_upcast(op, 'float', op in ('feq', 'fneu')))
-
 # Convert masking followed by signed downcast to just unsigned downcast
 optimizations += [
     (('i2i32', ('iand', 'a@64', 0xffffffff)), ('u2u32', a)),
@@ -3831,13 +3879,6 @@ for op in ['fcanonicalize']:
         ((op, ('bcsel', c, '#a', '#b')), ('bcsel', c, (op, a), (op, b))),
     ]
 
-optimizations.extend([
-    (('fisnormal', 'a@16'), ('ult', 0xfff, ('iadd', ('ishl', a, 1), 0x800)), 'options->lower_fisnormal'),
-    (('fisnormal', 'a@32'), ('ult', 0x1ffffff, ('iadd', ('ishl', a, 1), 0x1000000)), 'options->lower_fisnormal'),
-    (('fisnormal', 'a@64'), ('ult', 0x3fffffffffffff, ('iadd', ('ishl', a, 1), 0x20000000000000)), 'options->lower_fisnormal')
-    ])
-
-
 """
   if (fabs(val) < SMALLEST_NORMALIZED_FLOAT16)
      return (val & SIGN_BIT) /* +0.0 or -0.0 as appropriate */;
@@ -3874,25 +3915,6 @@ optimizations += [(('ldexp', '#a(is_nan)', b), NAN, 'true', TestStatus.XFAIL)] #
 # NaN propagation: Dot opcodes. If any component is NaN, replace it with NaN.
 for op in ['fdot2', 'fdot3', 'fdot4', 'fdot5', 'fdot8', 'fdot16']:
     optimizations += [((op, '#a(is_any_comp_nan)', b), NAN)] # commutative
-
-# NaN propagation: FP comparison opcodes except !=. Replace it with false.
-for op in ['feq', 'fge', 'flt']:
-    optimizations += [((op, '#a(is_nan)', b), False)]
-    optimizations += [((op, a, '#b(is_nan)'), False)] # some opcodes are not commutative
-
-# NaN propagation: FP comparison opcodes using !=. Replace it with true.
-# Operator != is the only opcode where a comparison with NaN returns true.
-for op in ['fneu']:
-    optimizations += [((op, '#a(is_nan)', b), True)] # commutative
-
-# NaN propagation: FP comparison opcodes except != returning FP 0 or 1.
-for op in ['seq', 'sge', 'slt']:
-    optimizations += [((op, '#a(is_nan)', b), 0.0)]
-    optimizations += [((op, a, '#b(is_nan)'), 0.0)] # some opcodes are not commutative
-
-# NaN propagation: FP comparison opcodes using != returning FP 0 or 1.
-# Operator != is the only opcode where a comparison with NaN returns true.
-optimizations += [(('sne', '#a(is_nan)', b), 1.0)] # commutative
 
 # This section contains optimizations to propagate downsizing conversions of
 # constructed vectors into vectors of downsized components. Whether this is
