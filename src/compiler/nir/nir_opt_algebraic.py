@@ -2344,6 +2344,232 @@ optimizations += [
     (('fsub', a, '#b(is_nan)'), NAN, 'true'),
 ]
 
+# Takes a (search, replace) pattern for b2f(bool-compare) * a (or the
+# matching ffma with accumulator b) and returns a list of fneg/fabs
+# permutations of the pattern.
+def add_fabs_fneg_b2f_cmp(pattern, replacement):
+    op = pattern[0]
+    b2f = pattern[1]
+    tail = pattern[2:]
+    mod = [a, ('fneg', a), ('fabs', a), ('fneg', ('fabs', a))]
+    opt = []
+
+    for i in range(len(mod)):
+        for neg_b2f in [False, True]:
+            search_mod = mod[i]
+            search_b2f = ('fneg', b2f) if neg_b2f else b2f
+            search = (op, search_b2f) + tuple(replace(p, {'a': search_mod}) for p in tail)
+
+            repl = replace(replacement, {'a': mod[i ^ neg_b2f]})
+            repl = ('fcanonicalize', a) if repl == a else repl
+            opt.append((search, repl))
+
+    return opt
+
+# Float multiplication optimization patterns
+optimizations += [
+    # ffma
+    (('ffma(nsz,nnan)', 0.0, a, b), ('fcanonicalize', b)),
+    (('ffma(nsz,nnan)', -0.0, a, b), ('fcanonicalize', b)),
+    (('ffma(nsz)', a, b, 0.0), ('fmul', a, b)),
+    (('ffma', a, b, -0.0), ('fmul', a, b)),
+    (('ffma', 1.0, a, b), ('fadd', a, b)),
+    (('ffma', -1.0, a, b), ('fadd', ('fneg', a), b)),
+
+    # ffma(b==0.0 ? 0.0 : a, a==0.0 ? 0.0 : b, c) -> ffmaz(a, b, c)
+    *add_fabs_fneg((('ffma@32(nsz)', ('bcsel', ('feq', b, 0.0), 0.0, 'ma'), ('bcsel', ('feq', a, 0.0), 0.0, 'mb'), c),
+        ('ffmaz', 'ma', 'mb', c), has_ffmaz), {'ma' : a, 'mb' : b}),
+    *add_fabs_fneg((('ffma@32(nsz)', 'ma', ('bcsel', ('feq', a, 0.0), 0.0, '#b(is_not_const_zero)'), c),
+        ('ffmaz', 'ma', b, c), has_ffmaz), {'ma' : a}),
+    *add_fabs_fneg((('ffma@32(nsz)', ('b2f', ('iand', ('fneu', a, 0.0), b)), ('bcsel', b, 'ma', 0.0), c),
+        ('ffmaz', 'ma', ('b2f', b), c), has_ffmaz), {'ma' : a}),
+    *add_fabs_fneg((('ffma@32(nsz)', ('b2f', ('inot', ('ior', ('feq', a, 0.0), b))), ('bcsel', b, 0.0, 'ma'), c),
+        ('ffmaz', 'ma', ('b2f', ('inot', b)), c), has_ffmaz), {'ma' : a}),
+
+    *add_fabs_fneg_b2f_cmp(('ffma', ('b2f', ('fneu', a, 0.0)), a, b), ('fadd', a, b)),
+    *add_fabs_fneg_b2f_cmp(('ffma', ('b2f', ('inot', ('feq', a, 0.0))), a, b), ('fadd', a, b)),
+
+    # Emulating booleans
+    (('ffma', ('b2f', 'a@1'), ('b2f', 'b@1'), c), ('fadd', ('b2f', ('iand', a, b)), c)),
+    # Propagate negation up multiplication chains
+    (('ffma', ('fneg', a), ('fneg', b), c), ('ffma', a, b, c)),
+
+    # NaN propagation: If any operand is NaN, replace it with NaN.
+    (('ffma', '#a(is_nan)', b, c), NAN),
+    (('ffma', a, b, '#c(is_nan)'), NAN),
+
+    # ffmaz
+    (('ffmaz(nsz)', a, 'b(is_finite_not_zero)', c), ('ffma', a, b, c)),
+    (('ffmaz', 'a(is_finite)', 'b(is_finite)', c), ('ffma', a, b, c)),
+    (('ffmaz', a, a, b), ('ffma', a, a, b)),
+
+    (('ffmaz', 0.0, a, b), ('fadd', 0.0, b)),
+    (('ffmaz', -0.0, a, b), ('fadd', 0.0, b)),
+    (('ffmaz(nsz)', a, b, 0.0), ('fmulz', a, b)),
+    (('ffmaz', a, b, -0.0), ('fmulz', a, b)),
+    (('ffmaz(nsz)', 1.0, a, b), ('fadd', a, b)),
+    (('ffmaz(nsz)', -1.0, a, b), ('fadd', ('fneg', a), b)),
+    # Propagate negation up multiplication chains
+    (('ffmaz', ('fneg', a), ('fneg', b), c), ('ffmaz', a, b, c)),
+
+    # ffma_weak
+    *[t for sz in [16, 32, 64] for t in (
+        # Split contract ffma_weak for better optimizations. It will be refused later.
+        ((f'ffma_weak@{sz}(contract)', a, b, c), ('fadd', ('fmul', a, b), c),
+         f'!(options->float_mul_add{sz} & nir_float_muladd_support_keep_weak_ffma)'),
+
+        # Convert ffma_weak to backend supported ops
+        ((f'ffma_weak@{sz}', a, b, c), ('ffma', a, b, c),
+         f'!(options->float_mul_add{sz} & nir_float_muladd_support_keep_weak_ffma) && ' +
+         f'!(options->float_mul_add{sz} & nir_float_muladd_support_prefers_split) && ' +
+         f'(options->float_mul_add{sz} & nir_float_muladd_support_has_ffma)'),
+
+        ((f'ffma_weak@{sz}', a, b, c), ('fadd', ('fmul', a, b), c),
+         f'!(options->float_mul_add{sz} & nir_float_muladd_support_keep_weak_ffma) && (' +
+         f'(options->float_mul_add{sz} & nir_float_muladd_support_prefers_split) ||' +
+         f'(options->float_mul_add{sz} & nir_float_muladd_support_has_fmad) || (!options->float_mul_add{sz}))'),
+    )],
+
+    # fmad
+    # Split fmad better for optimizations. It might get merged to fmad later.
+    (('fmad', a, b, c), ('fadd', ('fmul', a, b), c)),
+
+    # fmadz
+    (('fmadz', a, b, c), ('fadd', ('fmulz', a, b), c)),
+
+    # fmul
+    (('fmul', ('fsign', a), ('ffloor', ('fadd', ('fabs', a), 0.5))),
+      ('ftrunc', ('fadd', a, ('fmul', ('fsign', a), 0.5))),
+      '!options->lower_ftrunc || options->lower_ffloor'),
+
+    # The only effect a*0.0 should have is when 'a' is infinity, -0.0 or NaN
+    (('fmul(nsz,nnan)', 'a', 0.0), 0.0),
+    (('fmul(nsz,nnan)', 'a', -0.0), 0.0),
+    (('fmul', a, 1.0), ('fcanonicalize', a)),
+    (('fmul', a, -1.0), ('fneg', a)),
+
+    # If a < 0: fsign(a)*a*a => -1*a*a => -a*a => abs(a)*a
+    # If a > 0: fsign(a)*a*a => 1*a*a => a*a => abs(a)*a
+    # If a == 0: fsign(a)*a*a => 0*0*0 => abs(0)*0
+    # If a != a: fsign(a)*a*a => 0*NaN*NaN => abs(NaN)*NaN
+    (('fmul', ('fsign', a), ('fmul', a, a)), ('fmul', ('fabs', a), a)),
+    (('fmul', ('fmul', ('fsign', a), a), a), ('fmul', ('fabs', a), a)),
+
+    # Optimize open-coded fmulz.
+    # (b==0.0 ? 0.0 : a) * (a==0.0 ? 0.0 : b) -> fmulz(a, b)
+    *add_fabs_fneg((('fmul@32(nsz)', ('bcsel', ('feq', b, 0.0), 0.0, 'ma'), ('bcsel', ('feq', a, 0.0), 0.0, 'mb')),
+        ('fmulz', 'ma', 'mb'), has_fmulz), {'ma' : a, 'mb' : b}),
+    # (b!=0.0 ? a : 0.0) * (a==0.0 ? 0.0 : b) -> fmulz(a, b)
+    *add_fabs_fneg((('fmul@32(nsz)', ('bcsel', ('fneu', b, 0.0), 'ma', 0.0), ('bcsel', ('feq', a, 0.0), 0.0, 'mb')),
+        ('fmulz', 'ma', 'mb'), has_fmulz), {'ma' : a, 'mb' : b}),
+    # (b!=0.0 ? a : 0.0) * (a!=0.0 ? b : 0.0) -> fmulz(a, b)
+    *add_fabs_fneg((('fmul@32(nsz)', ('bcsel', ('fneu', b, 0.0), 'ma', 0.0), ('bcsel', ('fneu', a, 0.0), 'mb', 0.0)),
+        ('fmulz', 'ma', 'mb'), has_fmulz), {'ma' : a, 'mb' : b}),
+    # b2f(a != 0.0 && b) * (b ? a : 0.0)
+    *add_fabs_fneg((('fmul@32(nsz)', ('b2f', ('iand', ('fneu', a, 0.0), b)), ('bcsel', b, 'ma', 0.0)),
+        ('fmulz', 'ma', ('b2f', b)), has_fmulz), {'ma' : a}),
+    # b2f(!(a == 0.0 || b)) * (b ? 0.0 : a)
+    *add_fabs_fneg((('fmul@32(nsz)', ('b2f', ('inot', ('ior', ('feq', a, 0.0), b))), ('bcsel', b, 0.0, 'ma')),
+        ('fmulz', 'ma', ('b2f', ('inot', b))), has_fmulz), {'ma' : a}),
+    # a * (a == 0.0 ? 0.0 : b(is_non_const_zero))
+    *add_fabs_fneg((('fmul@32(nsz)', 'ma', ('bcsel', ('feq', a, 0.0), 0.0, '#b(is_not_const_zero)')),
+        ('fmulz', 'ma', b), has_fmulz), {'ma' : a}),
+
+    # Signed pow() used in Control. It's not enough to match just the
+    # copysign piece because we would require extra instructions to handle
+    # the various floating point special cases. Specializing to the pow
+    # sequence lets us collapse all the sign fixup code.
+    (('fmul', ('fexp2', ('fmul', ('flog2', ('fabs', a)), b)),
+        ('i2f', ('iadd', ('b2i', ('flt', 0.0, a)),
+                         ('ineg', ('b2i', ('flt', a, 0.0)))))),
+        ('bcsel', ('flt', a, 0.0),
+            ('fneg', ('fexp2', ('fmul', ('flog2', ('fabs', a)), b))),
+            ('fexp2', ('fmul', ('flog2', ('fabs', a)), b))), 'true', TestStatus.XFAIL), # XFAIL is that a=0.0, b=-1.0 ends up producing inf instead of NaN (thanks to eliding an fmul(inf, 0.0))
+
+    (('fmul', ('fadd', ('bcsel', a, ('fmul', b, c), 0), '#d'), '#e'),
+     ('bcsel', a, ('fmul', ('fadd', ('fmul', b, c), d), e), ('fmul', ('fadd', d, 0.0), e))),
+
+    *add_fabs_fneg_b2f_cmp(('fmul', ('b2f', ('fneu', a, 0.0)), a), a),
+    *add_fabs_fneg_b2f_cmp(('fmul', ('b2f', ('inot', ('feq', a, 0.0))), a), a),
+
+
+    # Emulating booleans
+    (('fmul', ('b2f', 'a@1'), ('b2f', 'b@1')), ('b2f', ('iand', a, b))),
+
+    # For this optimization, there are a few things to consider:
+    # The replacement must flush denorms, fcanonicalize/fneg takes care of that.
+    # For fmul, if b is not finite, b2f(False) * b would need to be NaN.
+    # If b is negative, b2f(False) * b would be -0.0, not +0.0, hence the nsz.
+    # For fmulz, if b is -0.0, b2f(True) * b would need to be +0.0, not b.
+    # So even there nsz is needed.
+    # When the multiplication is only used by fadd, it's not a clear win
+    # because of potential fma fusion.
+    (('fmul(nsz,is_not_only_used_by_fadd)',  ('b2f', 'a@1'), 'b(is_finite)'),           ('bcsel', a, ('fcanonicalize', b), 0.0)),
+    (('fmul(nsz,is_not_only_used_by_fadd)',  ('fneg', ('b2f', 'a@1')), 'b(is_finite)'), ('bcsel', a, ('fneg', b), 0.0)),
+
+    (('~fmul', ('fexp2(is_used_once)', a), ('fexp2(is_used_once)', b)), ('fexp2', ('fadd', a, b))),
+    (('fmul(contract)', ('fsqrt', a), ('fsqrt', a)), ('fabs',a)),
+
+    # Propagate negation up multiplication chains
+    (('fmul(is_used_by_non_fsat)', ('fneg', a), b), ('fneg', ('fmul', a, b))),
+
+    # Propagate constants up multiplication chains
+    (('~fmul', ('fmul(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('fmul', ('fmul', a, c), b)),
+    (('~fmul', ('fmulz(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c(is_finite_not_zero)'), ('fmulz', ('fmul', a, c), b)),
+
+    # Reassociate constants in add/mul chains so they can be folded together.
+    # For now, we mostly only handle cases where the constants are separated by
+    # a single non-constant.  We could do better eventually.
+    (('~fmul', '#a', ('fmul', b, '#c')), ('fmul', ('fmul', a, c), b)),
+    (('~fmul', '#a(is_finite_not_zero)', ('fmulz', b, '#c')), ('fmulz', ('fmul', a, c), b)),
+
+    (('fmul', ('bcsel(is_used_once)', c, -1.0, 1.0), b), ('bcsel', c, ('fneg', b), ('fcanonicalize', b))),
+    (('fmul', ('bcsel(is_used_once)', c, 1.0, -1.0), b), ('bcsel', c, ('fcanonicalize', b), ('fneg', b))),
+
+    # For example, this converts things like
+    #
+    #    1 + mix(0, a - 1, condition)
+    #
+    # into
+    #
+    #    mix(1, (a-1)+1, condition)
+    #
+    # Other optimizations will rearrange the constants.
+    (('fmul', ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, ('fmul', b, d), ('fmul', c, d))),
+
+    # NaN propagation: If any operand is NaN, replace it with NaN.
+    (('fmul', '#a(is_nan)', b), NAN),
+
+    # fmul_rtz
+    (('fmul_rtz@32', a, b), ('fmul', a, b), 'nir_is_rounding_mode_rtz(info->float_controls_execution_mode, 32)'),
+
+    # fmulz
+    (('fmulz', a, 0.0), 0.0),
+    (('fmulz', a, -0.0), 0.0),
+    (('fmulz(nsz)', a, 'b(is_finite_not_zero)'), ('fmul', a, b)),
+    (('fmulz(nsz)', 'a(is_finite)', 'b(is_finite)'), ('fmul', a, b)),
+    (('fmulz', a, a), ('fmul', a, a)),
+
+    (('fmulz(nsz,is_not_only_used_by_fadd)', ('b2f', 'a@1'), b),           ('bcsel', a, ('fcanonicalize', b), 0.0)),
+    (('fmulz(nsz,is_not_only_used_by_fadd)', ('fneg', ('b2f', 'a@1')), b), ('bcsel', a, ('fneg', b), 0.0)),
+
+    (('fmulz(contract)', ('fsqrt', a), ('fsqrt', a)), ('fabs', a)),
+    # Propagate negation up multiplication chains
+    (('fmulz(is_used_by_non_fsat,nsz)', ('fneg', a), b), ('fneg', ('fmulz', a, b))),
+
+    # Propagate constants up multiplication chains
+    (('~fmulz', ('fmulz(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('fmulz', ('fmulz', a, c), b)),
+
+    # Reassociate constants
+    (('~fmulz', '#a', ('fmulz', b, '#c')), ('fmulz', ('fmulz', a, c), b)),
+
+    (('fmulz(nsz)', ('bcsel(is_used_once)', c, -1.0, 1.0), b), ('bcsel', c, ('fneg', b), ('fcanonicalize', b))),
+    (('fmulz(nsz)', ('bcsel(is_used_once)', c, 1.0, -1.0), b), ('bcsel', c, ('fcanonicalize', b), ('fneg', b))),
+
+    (('fmulz', ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, ('fmulz', b, d), ('fmulz', c, d))),
+]
+
+
 optimizations += [
    # These will be recreated by late_algebraic if supported.
    # Lowering here means we don't have to duplicate all other optimization patterns.
@@ -2357,41 +2583,6 @@ optimizations += [
 ]
 
 optimizations += [
-   (('fmul', ('fsign', a), ('ffloor', ('fadd', ('fabs', a), 0.5))), ('ftrunc', ('fadd', a, ('fmul', ('fsign', a), 0.5))), '!options->lower_ftrunc || options->lower_ffloor'),
-
-   (('fmul_rtz@32', a, b), ('fmul', a, b), 'nir_is_rounding_mode_rtz(info->float_controls_execution_mode, 32)'),
-
-   # The only effect a*0.0 should have is when 'a' is infinity, -0.0 or NaN
-   (('fmul(nsz,nnan)', 'a', 0.0), 0.0),
-   (('fmul(nsz,nnan)', 'a', -0.0), 0.0),
-   (('fmulz', a, 0.0), 0.0),
-   (('fmulz', a, -0.0), 0.0),
-   (('fmulz(nsz)', a, 'b(is_finite_not_zero)'), ('fmul', a, b)),
-   (('fmulz(nsz)', 'a(is_finite)', 'b(is_finite)'), ('fmul', a, b)),
-   (('fmulz', a, a), ('fmul', a, a)),
-   (('ffmaz(nsz)', a, 'b(is_finite_not_zero)', c), ('ffma', a, b, c)),
-   (('ffmaz', 'a(is_finite)', 'b(is_finite)', c), ('ffma', a, b, c)),
-   (('ffmaz', a, a, b), ('ffma', a, a, b)),
-   (('fmul', a, 1.0), ('fcanonicalize', a)),
-   (('fmul', a, -1.0), ('fneg', a)),
-   # If a < 0: fsign(a)*a*a => -1*a*a => -a*a => abs(a)*a
-   # If a > 0: fsign(a)*a*a => 1*a*a => a*a => abs(a)*a
-   # If a == 0: fsign(a)*a*a => 0*0*0 => abs(0)*0
-   # If a != a: fsign(a)*a*a => 0*NaN*NaN => abs(NaN)*NaN
-   (('fmul', ('fsign', a), ('fmul', a, a)), ('fmul', ('fabs', a), a)),
-   (('fmul', ('fmul', ('fsign', a), a), a), ('fmul', ('fabs', a), a)),
-   (('ffma(nsz,nnan)', 0.0, a, b), ('fcanonicalize', b)),
-   (('ffma(nsz,nnan)', -0.0, a, b), ('fcanonicalize', b)),
-   (('ffmaz', 0.0, a, b), ('fadd', 0.0, b)),
-   (('ffmaz', -0.0, a, b), ('fadd', 0.0, b)),
-   (('ffma(nsz)', a, b, 0.0), ('fmul', a, b)),
-   (('ffmaz(nsz)', a, b, 0.0), ('fmulz', a, b)),
-   (('ffma', a, b, -0.0), ('fmul', a, b)),
-   (('ffmaz', a, b, -0.0), ('fmulz', a, b)),
-   (('ffma', 1.0, a, b), ('fadd', a, b)),
-   (('ffmaz(nsz)', 1.0, a, b), ('fadd', a, b)),
-   (('ffma', -1.0, a, b), ('fadd', ('fneg', a), b)),
-   (('ffmaz(nsz)', -1.0, a, b), ('fadd', ('fneg', a), b)),
    (('flrp(nnan,nsz)', a, b, 0.0), ('fcanonicalize', a)),
    (('flrp(nnan,nsz)', a, b, -0.0), ('fcanonicalize', a)),
    (('flrp(nnan,nsz)', a, b, 1.0), ('fcanonicalize', b)),
@@ -2430,68 +2621,6 @@ optimizations += [
    (('sudot_4x8_iadd_sat', '#a', '#b', c), ('iadd_sat', ('sudot_4x8_iadd', a, b, 0), c), '!options->lower_iadd_sat'),
    (('sdot_2x16_iadd_sat', '#a', '#b', c), ('iadd_sat', ('sdot_2x16_iadd', a, b, 0), c), '!options->lower_iadd_sat'),
    (('udot_2x16_uadd_sat', '#a', '#b', c), ('uadd_sat', ('udot_2x16_uadd', a, b, 0), c), '!options->lower_uadd_sat'),
-
-   # Optimize open-coded fmulz.
-   # (b==0.0 ? 0.0 : a) * (a==0.0 ? 0.0 : b) -> fmulz(a, b)
-   *add_fabs_fneg((('fmul@32(nsz)', ('bcsel', ('feq', b, 0.0), 0.0, 'ma'), ('bcsel', ('feq', a, 0.0), 0.0, 'mb')),
-    ('fmulz', 'ma', 'mb'), has_fmulz), {'ma' : a, 'mb' : b}),
-   # (b!=0.0 ? a : 0.0) * (a==0.0 ? 0.0 : b) -> fmulz(a, b)
-   *add_fabs_fneg((('fmul@32(nsz)', ('bcsel', ('fneu', b, 0.0), 'ma', 0.0), ('bcsel', ('feq', a, 0.0), 0.0, 'mb')),
-    ('fmulz', 'ma', 'mb'), has_fmulz), {'ma' : a, 'mb' : b}),
-   # (b!=0.0 ? a : 0.0) * (a!=0.0 ? b : 0.0) -> fmulz(a, b)
-   *add_fabs_fneg((('fmul@32(nsz)', ('bcsel', ('fneu', b, 0.0), 'ma', 0.0), ('bcsel', ('fneu', a, 0.0), 'mb', 0.0)),
-    ('fmulz', 'ma', 'mb'), has_fmulz), {'ma' : a, 'mb' : b}),
-   # b2f(a != 0.0 && b) * (b ? a : 0.0)
-   *add_fabs_fneg((('fmul@32(nsz)', ('b2f', ('iand', ('fneu', a, 0.0), b)), ('bcsel', b, 'ma', 0.0)),
-    ('fmulz', 'ma', ('b2f', b)), has_fmulz), {'ma' : a}),
-   # b2f(!(a == 0.0 || b)) * (b ? 0.0 : a)
-   *add_fabs_fneg((('fmul@32(nsz)', ('b2f', ('inot', ('ior', ('feq', a, 0.0), b))), ('bcsel', b, 0.0, 'ma')),
-    ('fmulz', 'ma', ('b2f', ('inot', b))), has_fmulz), {'ma' : a}),
-   # a * (a == 0.0 ? 0.0 : b(is_non_const_zero))
-   *add_fabs_fneg((('fmul@32(nsz)', 'ma', ('bcsel', ('feq', a, 0.0), 0.0, '#b(is_not_const_zero)')),
-    ('fmulz', 'ma', b), has_fmulz), {'ma' : a}),
-   # ffma(b==0.0 ? 0.0 : a, a==0.0 ? 0.0 : b, c) -> ffmaz(a, b, c)
-   *add_fabs_fneg((('ffma@32(nsz)', ('bcsel', ('feq', b, 0.0), 0.0, 'ma'), ('bcsel', ('feq', a, 0.0), 0.0, 'mb'), c),
-    ('ffmaz', 'ma', 'mb', c), has_ffmaz), {'ma' : a, 'mb' : b}),
-   *add_fabs_fneg((('ffma@32(nsz)', 'ma', ('bcsel', ('feq', a, 0.0), 0.0, '#b(is_not_const_zero)'), c),
-    ('ffmaz', 'ma', b, c), has_ffmaz), {'ma' : a}),
-   *add_fabs_fneg((('ffma@32(nsz)', ('b2f', ('iand', ('fneu', a, 0.0), b)), ('bcsel', b, 'ma', 0.0), c),
-    ('ffmaz', 'ma', ('b2f', b), c), has_ffmaz), {'ma' : a}),
-   *add_fabs_fneg((('ffma@32(nsz)', ('b2f', ('inot', ('ior', ('feq', a, 0.0), b))), ('bcsel', b, 0.0, 'ma'), c),
-    ('ffmaz', 'ma', ('b2f', ('inot', b)), c), has_ffmaz), {'ma' : a}),
-
-   # Signed pow() used in Control. It's not enough to match just the
-   # copysign piece because we would require extra instructions to handle
-   # the various floating point special cases. Specializing to the pow
-   # sequence lets us collapse all the sign fixup code.
-   (('fmul', ('fexp2', ('fmul', ('flog2', ('fabs', a)), b)),
-      ('i2f', ('iadd', ('b2i', ('flt', 0.0, a)),
-                      ('ineg', ('b2i', ('flt', a, 0.0)))))),
-    ('bcsel', ('flt', a, 0.0),
-       ('fneg', ('fexp2', ('fmul', ('flog2', ('fabs', a)), b))),
-                ('fexp2', ('fmul', ('flog2', ('fabs', a)), b))), 'true', TestStatus.XFAIL), # XFAIL is that a=0.0, b=-1.0 ends up producing inf instead of NaN (thanks to eliding an fmul(inf, 0.0))
-]
-
-# float multadd related rules
-for sz in (16, 32, 64):
-    has_ffma = f'(options->float_mul_add{sz} & nir_float_muladd_support_has_ffma)'
-    has_fmad = f'(options->float_mul_add{sz} & nir_float_muladd_support_has_fmad)'
-    has_none = f'(!options->float_mul_add{sz})'
-    prefers_split = f'(options->float_mul_add{sz} & nir_float_muladd_support_prefers_split)'
-    keep_ffma_weak = f'(options->float_mul_add{sz} & nir_float_muladd_support_keep_weak_ffma)'
-    optimizations += [
-        # Split contract ffma_weak for better optimizations. It will be refused later.
-        ((f'ffma_weak@{sz}(contract)', a, b, c), ('fadd', ('fmul', a, b), c), f'!{keep_ffma_weak}'),
-
-        # Convert ffma_weak to backend supported ops
-        ((f'ffma_weak@{sz}', a, b, c), ('ffma', a, b, c), f'!{keep_ffma_weak} && !{prefers_split} && {has_ffma}'),
-        ((f'ffma_weak@{sz}', a, b, c), ('fadd', ('fmul', a, b), c), f'!{keep_ffma_weak} && ({prefers_split} || {has_fmad} || {has_none})'),
-    ]
-
-optimizations += [
-    # Split fmad better for optimizations. It might get merged to fmad later.
-    (('fmad', a, b, c), ('fadd', ('fmul', a, b), c)),
-    (('fmadz', a, b, c), ('fadd', ('fmulz', a, b), c)),
 ]
 
 # Shorthand for the expansion of just the dot product part of the [iu]dp4a
@@ -2567,9 +2696,6 @@ optimizations.extend([
    (('ffract@64', a), ('fsub', a, ('ffloor', a)),
     '(options->lower_ffract || (options->lower_doubles_options & nir_lower_dfract)) && !(options->lower_doubles_options & nir_lower_dfloor)'),
    (('fceil', a), ('fneg', ('ffloor', ('fneg', a))), 'options->lower_fceil'),
-
-   (('fmul', ('fadd', ('bcsel', a, ('fmul', b, c), 0), '#d'), '#e'),
-    ('bcsel', a, ('fmul', ('fadd', ('fmul', b, c), d), e), ('fmul', ('fadd', d, 0.0), e))),
 
    (('fdph', a, b), ('fdot4', ('vec4', 'a.x', 'a.y', 'a.z', 1.0), b), 'options->lower_fdph'),
 
@@ -2967,32 +3093,6 @@ optimizations.extend([
    (('bf2f', a), ('pack_32_2x16', ('vec2', 0, a)), 'options->lower_bfloat16_conversions'),
 ])
 
-# Takes a (search, replace) pattern for b2f(bool-compare) * a (or the
-# matching ffma with accumulator b) and returns a list of fneg/fabs
-# permutations of the pattern.
-def add_fabs_fneg_b2f_cmp(pattern, replacement):
-    op = pattern[0]
-    b2f = pattern[1]
-    tail = pattern[2:]
-    mod = [a, ('fneg', a), ('fabs', a), ('fneg', ('fabs', a))]
-    opt = []
-
-    for i in range(len(mod)):
-        for neg_b2f in [False, True]:
-            search_mod = mod[i]
-            search_b2f = ('fneg', b2f) if neg_b2f else b2f
-            search = (op, search_b2f) + tuple(replace(p, {'a': search_mod}) for p in tail)
-
-            repl = replace(replacement, {'a': mod[i ^ neg_b2f]})
-            repl = ('fcanonicalize', a) if repl == a else repl
-            opt.append((search, repl))
-
-    return opt
-
-for cmp in (('fneu', a, 0.0), ('inot', ('feq', a, 0.0))):
-    optimizations.extend(add_fabs_fneg_b2f_cmp(('fmul', ('b2f', cmp), a), a))
-    optimizations.extend(add_fabs_fneg_b2f_cmp(('ffma', ('b2f', cmp), a, b), ('fadd', a, b)))
-
 optimizations.extend([
    (('feq', ('seq', a, b), 1.0), ('feq', a, b)),
    (('feq', ('sne', a, b), 1.0), ('fneu', a, b)),
@@ -3013,25 +3113,9 @@ optimizations.extend([
 
    (('fneu', ('fneg', a), a), ('fneu', a, 0.0)),
    (('feq', ('fneg', a), a), ('feq', a, 0.0)),
-   # Emulating booleans
-   (('fmul', ('b2f', 'a@1'), ('b2f', 'b@1')), ('b2f', ('iand', a, b))),
-   (('ffma', ('b2f', 'a@1'), ('b2f', 'b@1'), c), ('fadd', ('b2f', ('iand', a, b)), c)),
    (('fsat', ('fadd', ('b2f', 'a@1'), ('b2f', 'b@1'))), ('b2f', ('ior', a, b))),
    (('fsat', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1')))), ('b2f', ('iand', a, ('inot', b)))),
    (('fmax', ('fadd', ('b2f', 'a@1'), ('fneg', ('b2f', 'b@1'))), 0.0), ('b2f', ('iand', a, ('inot', b)))),
-
-   # For this optimization, there are a few things to consider:
-   # The replacement must flush denorms, fcanonicalize/fneg takes care of that.
-   # For fmul, if b is not finite, b2f(False) * b would need to be NaN.
-   # If b is negative, b2f(False) * b would be -0.0, not +0.0, hence the nsz.
-   # For fmulz, if b is -0.0, b2f(True) * b would need to be +0.0, not b.
-   # So even there nsz is needed.
-   # When the multiplication is only used by fadd, it's not a clear win
-   # because of potential fma fusion.
-   (('fmul(nsz,is_not_only_used_by_fadd)',  ('b2f', 'a@1'), 'b(is_finite)'),           ('bcsel', a, ('fcanonicalize', b), 0.0)),
-   (('fmul(nsz,is_not_only_used_by_fadd)',  ('fneg', ('b2f', 'a@1')), 'b(is_finite)'), ('bcsel', a, ('fneg', b), 0.0)),
-   (('fmulz(nsz,is_not_only_used_by_fadd)', ('b2f', 'a@1'), b),           ('bcsel', a, ('fcanonicalize', b), 0.0)),
-   (('fmulz(nsz,is_not_only_used_by_fadd)', ('fneg', ('b2f', 'a@1')), b), ('bcsel', a, ('fneg', b), 0.0)),
 
    # Comparison with the same args.  Note that these are only done for the
    # float versions when the source must be a number.  Generally, NaN cmp NaN
@@ -3080,9 +3164,6 @@ optimizations.extend([
    (('flog2(contract)', ('frcp', a)), ('fneg', ('flog2', a))),
    (('flog2(contract)', ('frsq', a)), ('fmul', -0.5, ('flog2', a))),
    (('flog2(contract)', ('fpow', a, b)), ('fmul', b, ('flog2', a))),
-   (('~fmul', ('fexp2(is_used_once)', a), ('fexp2(is_used_once)', b)), ('fexp2', ('fadd', a, b))),
-   (('fmul(contract)', ('fsqrt', a), ('fsqrt', a)), ('fabs',a)),
-   (('fmulz(contract)', ('fsqrt', a), ('fsqrt', a)), ('fabs', a)),
    # Division and reciprocal
    (('fdiv(contract)', 1.0, a), ('frcp', a)),
    (('fdiv', a, b), ('fmul', a, ('frcp', b)), 'options->lower_fdiv'),
@@ -3376,29 +3457,6 @@ for op in ('extract_u8', 'extract_i8'):
    optimizations.extend([((op, ('ishl', 'a@64', 56 - 8 * i), 7), (op, a, i)) for i in range(6, -1, -1)])
 
 optimizations.extend([
-   # Propagate negation up multiplication chains
-   (('fmul(is_used_by_non_fsat)', ('fneg', a), b), ('fneg', ('fmul', a, b))),
-   (('fmulz(is_used_by_non_fsat,nsz)', ('fneg', a), b), ('fneg', ('fmulz', a, b))),
-   (('ffma', ('fneg', a), ('fneg', b), c), ('ffma', a, b, c)),
-   (('ffmaz', ('fneg', a), ('fneg', b), c), ('ffmaz', a, b, c)),
-
-   # Propagate constants up multiplication chains
-   (('~fmul', ('fmul(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('fmul', ('fmul', a, c), b)),
-   (('~fmulz', ('fmulz(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c'), ('fmulz', ('fmulz', a, c), b)),
-   (('~fmul', ('fmulz(is_used_once)', 'a(is_not_const)', 'b(is_not_const)'), '#c(is_finite_not_zero)'), ('fmulz', ('fmul', a, c), b)),
-
-   # Reassociate constants in add/mul chains so they can be folded together.
-   # For now, we mostly only handle cases where the constants are separated by
-   # a single non-constant.  We could do better eventually.
-   (('~fmul', '#a', ('fmul', b, '#c')), ('fmul', ('fmul', a, c), b)),
-   (('~fmulz', '#a', ('fmulz', b, '#c')), ('fmulz', ('fmulz', a, c), b)),
-   (('~fmul', '#a(is_finite_not_zero)', ('fmulz', b, '#c')), ('fmulz', ('fmul', a, c), b)),
-
-   (('fmul', ('bcsel(is_used_once)', c, -1.0, 1.0), b), ('bcsel', c, ('fneg', b), ('fcanonicalize', b))),
-   (('fmul', ('bcsel(is_used_once)', c, 1.0, -1.0), b), ('bcsel', c, ('fcanonicalize', b), ('fneg', b))),
-   (('fmulz(nsz)', ('bcsel(is_used_once)', c, -1.0, 1.0), b), ('bcsel', c, ('fneg', b), ('fcanonicalize', b))),
-   (('fmulz(nsz)', ('bcsel(is_used_once)', c, 1.0, -1.0), b), ('bcsel', c, ('fcanonicalize', b), ('fneg', b))),
-
    # Misc. lowering
    (('fmod', a, b), ('fsub', a, ('fmul', b, ('ffloor', ('fdiv', a, b)))), 'options->lower_fmod'),
    (('frem', a, b), ('fsub', a, ('fmul', b, ('ftrunc', ('fdiv', a, b)))), 'options->lower_fmod'),
@@ -3768,20 +3826,6 @@ for var0, var1 in itertools.product(range(3), repeat=2):
        ('f2e4m3fn_satfn', ('vec2', a, c)), 'options->has_f2e4m3fn_satfn', TestStatus.UNSUPPORTED), # All inputs skipped
    ]
 
-# For example, this converts things like
-#
-#    1 + mix(0, a - 1, condition)
-#
-# into
-#
-#    mix(1, (a-1)+1, condition)
-#
-# Other optimizations will rearrange the constants.
-for op in ['fmul', 'fmulz']:
-   optimizations += [
-      ((op, ('bcsel(is_used_once)', a, '#b', c), '#d'), ('bcsel', a, (op, b, d), (op, c, d)))
-   ]
-
 for op in ['fcanonicalize']:
     optimizations += [
         ((op, ('bcsel', c, '#a', '#b')), ('bcsel', c, (op, a), (op, b))),
@@ -3810,14 +3854,14 @@ optimizations.extend([
 
 # NaN propagation: Binary opcodes. If any operand is NaN, replace it with NaN.
 # (unary opcodes with NaN are evaluated by nir_opt_constant_folding, not here)
-for op in ['fdiv', 'fmod', 'fmul', 'fpow', 'frem']:
+for op in ['fdiv', 'fmod', 'fpow', 'frem']:
     optimizations += [((op, '#a(is_nan)', b), NAN, 'true', TestStatus.XFAIL if op == 'fpow' else TestStatus.PASS)] # XFAIL is fpow(NaN, 0.0) producing NaN instead of 1.0.
     optimizations += [((op, a, '#b(is_nan)'), NAN, 'true', TestStatus.XFAIL if op == 'fpow' else TestStatus.PASS)] # some opcodes are not commutative.  XFAIL is fpow(1.0, NaN) producing NaN instead of 1.0.
 
 # NaN propagation: Trinary opcodes. If any operand is NaN, replace it with NaN.
-for op in ['ffma', 'flrp']:
+for op in ['flrp']:
     optimizations += [((op, '#a(is_nan)', b, c), NAN)]
-    optimizations += [((op, a, '#b(is_nan)', c), NAN)] # some opcodes are not commutative
+    optimizations += [((op, a, '#b(is_nan)', c), NAN)]
     optimizations += [((op, a, b, '#c(is_nan)'), NAN)]
 
 # NaN propagation: FP min/max. Pick the non-NaN operand.
