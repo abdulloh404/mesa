@@ -2908,6 +2908,35 @@ optimizations += [
     (('fmin', '#a(is_nan)', b), b), # commutative
 ]
 
+# Float interpolation optimization patterns
+optimizations += [
+    # flrp
+    (('flrp(nnan,nsz)', a, b, 0.0), ('fcanonicalize', a)),
+    (('flrp(nnan,nsz)', a, b, -0.0), ('fcanonicalize', a)),
+    (('flrp(nnan,nsz)', a, b, 1.0), ('fcanonicalize', b)),
+    (('~flrp', a, a, b), ('fcanonicalize', a)),
+    (('flrp(nnan,nsz)', 0.0, a, b), ('fmul', a, b)),
+    (('flrp(nnan,nsz)', -0.0, a, b), ('fmul', a, b)),
+
+    # flrp(a, a + b, c) => a + flrp(0, b, c) => a + (b * c)
+    (('~flrp', a, ('fadd(is_used_once)', a, b), c), ('fadd', ('fmul', b, c), a)),
+
+    *[t for s in [16, 32, 64] for t in (
+        ((f'~flrp@{s}', a, b, ('b2f', 'c@1')), ('bcsel', c, ('fcanonicalize', b), ('fcanonicalize', a)), f'options->lower_flrp{s}'),
+        ((f'~flrp@{s}', a, ('fadd', a, b), c), ('fadd', ('fmul', b, c), a), f'options->lower_flrp{s}'),
+        ((f'~flrp@{s}', ('fadd(is_used_once)', a, b), ('fadd(is_used_once)', a, c), d), ('fadd', ('flrp', b, c, d), a), f'options->lower_flrp{s}'),
+        ((f'~flrp@{s}', a, ('fmul(is_used_once)', a, b), c), ('fmul', ('flrp', 1.0, b, c), a), f'options->lower_flrp{s}'),
+    )],
+
+    (('~flrp', ('fmul(is_used_once)', a, b), ('fmul(is_used_once)', a, c), d), ('fmul', ('flrp', b, c, d), a)),
+    (('~flrp', a, 0.0, c), ('fadd', ('fmul', ('fneg', a), c), a)),
+
+    # NaN propagation:If any operand is NaN, replace it with NaN.
+    (('flrp', '#a(is_nan)', b, c), NAN),
+    (('flrp', a, '#b(is_nan)', c), NAN),
+    (('flrp', a, b, '#c(is_nan)'), NAN),
+]
+
 
 optimizations += [
    (('unpack_64_2x32_split_x', ('imul_2x32_64(is_used_once)', a, b)), ('imul', a, b)),
@@ -2915,16 +2944,6 @@ optimizations += [
 ]
 
 optimizations += [
-   (('flrp(nnan,nsz)', a, b, 0.0), ('fcanonicalize', a)),
-   (('flrp(nnan,nsz)', a, b, -0.0), ('fcanonicalize', a)),
-   (('flrp(nnan,nsz)', a, b, 1.0), ('fcanonicalize', b)),
-   (('~flrp', a, a, b), ('fcanonicalize', a)),
-   (('flrp(nnan,nsz)', 0.0, a, b), ('fmul', a, b)),
-   (('flrp(nnan,nsz)', -0.0, a, b), ('fmul', a, b)),
-
-   # flrp(a, a + b, c) => a + flrp(0, b, c) => a + (b * c)
-   (('~flrp', a, ('fadd(is_used_once)', a, b), c), ('fadd', ('fmul', b, c), a)),
-
    (('sdot_4x8_iadd', a, 0, b), b),
    (('udot_4x8_uadd', a, 0, b), b),
    (('sdot_4x8_iadd_sat', a, 0, b), b),
@@ -3000,21 +3019,7 @@ optimizations.extend([
    (('sdot_2x16_iadd_sat', a, b, c), ('iadd_sat', sdot_2x16_a_b, c), '!options->has_dot_2x16'),
 ])
 
-# Float sizes
-for s in [16, 32, 64]:
-    optimizations.extend([
-       (('~flrp@{}'.format(s), a, b, ('b2f', 'c@1')), ('bcsel', c, ('fcanonicalize', b), ('fcanonicalize', a)), 'options->lower_flrp{}'.format(s)),
-
-       (('~flrp@{}'.format(s), a, ('fadd', a, b), c), ('fadd', ('fmul', b, c), a), 'options->lower_flrp{}'.format(s)),
-       (('~flrp@{}'.format(s), ('fadd(is_used_once)', a, b), ('fadd(is_used_once)', a, c), d), ('fadd', ('flrp', b, c, d), a), 'options->lower_flrp{}'.format(s)),
-       (('~flrp@{}'.format(s), a, ('fmul(is_used_once)', a, b), c), ('fmul', ('flrp', 1.0, b, c), a), 'options->lower_flrp{}'.format(s)),
-    ])
-
 optimizations.extend([
-   (('~flrp', ('fmul(is_used_once)', a, b), ('fmul(is_used_once)', a, c), d), ('fmul', ('flrp', b, c, d), a)),
-
-   (('~flrp', a, 0.0, c), ('fadd', ('fmul', ('fneg', a), c), a)),
-
    (('ftrunc@16', a), ('bcsel', ('flt', a, 0.0), ('fneg', ('ffloor', ('fabs', a))), ('ffloor', ('fabs', a))), 'options->lower_ftrunc'),
    (('ftrunc@32', a), ('bcsel', ('flt', a, 0.0), ('fneg', ('ffloor', ('fabs', a))), ('ffloor', ('fabs', a))), 'options->lower_ftrunc'),
    (('ftrunc@64', a), ('bcsel', ('flt', a, 0.0), ('fneg', ('ffloor', ('fabs', a))), ('ffloor', ('fabs', a))),
@@ -3902,12 +3907,6 @@ optimizations.extend([
 for op in ['fdiv', 'fmod', 'fpow', 'frem']:
     optimizations += [((op, '#a(is_nan)', b), NAN, 'true', TestStatus.XFAIL if op == 'fpow' else TestStatus.PASS)] # XFAIL is fpow(NaN, 0.0) producing NaN instead of 1.0.
     optimizations += [((op, a, '#b(is_nan)'), NAN, 'true', TestStatus.XFAIL if op == 'fpow' else TestStatus.PASS)] # some opcodes are not commutative.  XFAIL is fpow(1.0, NaN) producing NaN instead of 1.0.
-
-# NaN propagation: Trinary opcodes. If any operand is NaN, replace it with NaN.
-for op in ['flrp']:
-    optimizations += [((op, '#a(is_nan)', b, c), NAN)]
-    optimizations += [((op, a, '#b(is_nan)', c), NAN)]
-    optimizations += [((op, a, b, '#c(is_nan)'), NAN)]
 
 # NaN propagation: ldexp is NaN if the first operand is NaN.
 optimizations += [(('ldexp', '#a(is_nan)', b), NAN, 'true', TestStatus.XFAIL)] # XFAIL is ldexp(NaN, 0.0) producing NaN instead of 0.0.
