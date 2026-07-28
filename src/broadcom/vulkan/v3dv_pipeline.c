@@ -2961,11 +2961,11 @@ pipeline_init_dynamic_state(struct v3dv_device *device,
 }
 
 static VkResult
-pipeline_init(struct v3dv_pipeline *pipeline,
-              struct v3dv_device *device,
-              struct vk_pipeline_cache *cache,
-              const VkGraphicsPipelineCreateInfo *pCreateInfo,
-              const VkAllocationCallbacks *pAllocator)
+graphics_pipeline_init(struct v3dv_pipeline *pipeline,
+                       struct v3dv_device *device,
+                       struct vk_pipeline_cache *cache,
+                       const VkGraphicsPipelineCreateInfo *pCreateInfo,
+                       const VkAllocationCallbacks *pAllocator)
 {
    VkResult result = VK_SUCCESS;
 
@@ -3092,7 +3092,8 @@ graphics_pipeline_create(VkDevice _device,
       return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
 
    pipeline->flags = *flags;
-   result = pipeline_init(pipeline, device, cache, pCreateInfo, pAllocator);
+   result = graphics_pipeline_init(pipeline, device, cache, pCreateInfo,
+                                   pAllocator);
 
    if (result != VK_SUCCESS) {
       v3dv_destroy_pipeline(pipeline, device, pAllocator);
