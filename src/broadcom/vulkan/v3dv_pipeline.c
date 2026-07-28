@@ -35,8 +35,6 @@
 #include "qpu/qpu_disasm.h"
 
 #include "compiler/nir/nir_builder.h"
-#include "compiler/nir/nir_lower_blend.h"
-#include "nir/nir_serialize.h"
 
 #include "util/format/u_format.h"
 #include "util/shader_stats.h"
