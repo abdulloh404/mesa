@@ -215,10 +215,21 @@ struct kk_rt_pipeline {
 VK_DEFINE_NONDISP_HANDLE_CASTS(kk_rt_pipeline, base.base, VkPipeline,
                                VK_OBJECT_TYPE_PIPELINE)
 
+VkResult kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
+                            struct vk_shader_compile_info *infos,
+                            const struct vk_graphics_pipeline_state *state,
+                            const struct vk_features *enabled_features,
+                            const VkAllocationCallbacks *pAllocator,
+                            struct vk_shader **shaders_out);
+
 VkResult kk_compile_ray_tracing_pipeline(
    struct kk_device *device, uint32_t shader_count,
    struct vk_shader_compile_info *infos, struct kk_rt_group *groups,
    uint32_t group_count, uint32_t max_recursion_depth,
    struct vk_shader **shaders_out, size_t *scratch_buffer_size_out);
+
+void kk_preprocess_nir(UNUSED struct vk_physical_device *vk_pdev,
+                       nir_shader *nir,
+                       UNUSED const struct vk_pipeline_robustness_state *rs);
 
 #endif /* KK_SHADER_H */

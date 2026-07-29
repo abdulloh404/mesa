@@ -4,6 +4,7 @@
 
 libmsl_compiler_files = files(
     'nir_to_msl.c',
+    'nir_to_msl_rt.c',
     'msl_type_inference.c',
     'msl_iomap.c',
     'msl_nir_gather_common.c',

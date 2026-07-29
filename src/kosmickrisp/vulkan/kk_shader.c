@@ -12,6 +12,7 @@
 #include "kk_descriptor_set_layout.h"
 #include "kk_device.h"
 #include "kk_format.h"
+#include "kk_nir_lower_sbt.h"
 #include "kk_nir_lower_vbo.h"
 #include "kk_physical_device.h"
 #include "kk_sampler.h"
@@ -21,6 +22,7 @@
 #include "kosmickrisp/compiler/nir_to_msl.h"
 
 #include "nir_builder.h"
+#include "nir_deref.h"
 #include "nir_lower_blend.h"
 
 #include "poly/nir/poly_nir.h"
@@ -30,6 +32,7 @@
 #include "vk_graphics_state.h"
 #include "vk_nir_convert_ycbcr.h"
 #include "vk_pipeline.h"
+#include "vk_pipeline_layout.h"
 
 static const nir_shader_compiler_options *
 kk_get_nir_options(struct vk_physical_device *vk_pdev, mesa_shader_stage stage,
@@ -64,7 +67,9 @@ kk_get_spirv_options(struct vk_physical_device *vk_pdev,
    };
 }
 
-static void
+static void kk_nir_lower_rt(nir_shader *nir);
+
+void
 kk_preprocess_nir(UNUSED struct vk_physical_device *vk_pdev, nir_shader *nir,
                   UNUSED const struct vk_pipeline_robustness_state *rs)
 {
@@ -72,6 +77,15 @@ kk_preprocess_nir(UNUSED struct vk_physical_device *vk_pdev, nir_shader *nir,
     * inputs_read and system_values_read are accurately set.
     */
    nir_shader_gather_info(nir, nir_shader_get_entrypoint(nir));
+
+   /* msl_preprocess_nir may lower large function temporaries directly to
+    * scratch.  Reserve the fixed hit-attribute prefix before that happens so
+    * those temporaries cannot overlap attributes shared by the intersection,
+    * any-hit, and closest-hit stages. */
+   if (nir->info.stage == MESA_SHADER_ANY_HIT ||
+       nir->info.stage == MESA_SHADER_CLOSEST_HIT ||
+       nir->info.stage == MESA_SHADER_INTERSECTION)
+      nir->scratch_size = MAX2(nir->scratch_size, KK_RAY_HIT_ATTRIBS_SIZE);
 
    msl_preprocess_nir(nir);
 
@@ -497,6 +511,272 @@ kk_lower_fs(struct kk_device *dev, nir_shader *nir,
    }
 }
 
+static bool
+resize_deref(nir_builder *b, nir_deref_instr *deref, unsigned num_components,
+             unsigned bit_size)
+{
+   if (deref->def.num_components == num_components &&
+       deref->def.bit_size == bit_size)
+      return false;
+
+   /* NIR requires array indices have to match the deref bit size */
+   if (deref->def.bit_size != bit_size &&
+       (deref->deref_type == nir_deref_type_array ||
+        deref->deref_type == nir_deref_type_ptr_as_array)) {
+      b->cursor = nir_before_instr(&deref->instr);
+      nir_def *idx;
+      if (nir_src_is_const(deref->arr.index)) {
+         idx = nir_imm_intN_t(b, nir_src_as_int(deref->arr.index), bit_size);
+      } else {
+         idx = nir_i2iN(b, deref->arr.index.ssa, bit_size);
+      }
+      nir_src_rewrite(&deref->arr.index, idx);
+   }
+
+   deref->def.num_components = num_components;
+   deref->def.bit_size = bit_size;
+
+   return true;
+}
+
+/**
+ * Lower ray tracing derefs by changing shader_call_data and ray_hit_attrib
+ * to function_temp with runtime offsets. Based on
+ * lvp_lower_ray_tracing_derefs().
+ */
+static bool
+kk_lower_ray_tracing_derefs(nir_shader *nir)
+{
+   nir_function_impl *impl = nir_shader_get_entrypoint(nir);
+   bool progress = false;
+   nir_builder _b = nir_builder_at(nir_before_impl(impl));
+   nir_builder *b = &_b;
+
+   /* Load runtime offset for shader_call_data (payloads/callable data).
+    * This is set by trace_ray_recursive() / execute_callable() before calling
+    * each shader. Formula: shader_call_data_offset = payload_location -
+    * stack_size (See lavapipe lvp_ray_tracing_pipeline.c:106, 746, 459) */
+   nir_def *arg_offset = nir_load_shader_call_data_offset_kk(b);
+
+   /* An any-hit shader runs inside the stack level of the intersection shader
+    * that dispatched it, so its own frame starts at a runtime base offset
+    * instead of at the base of the level.  Bake that base into the local
+    * variable offsets here so the MSL backend does not have to guess which
+    * region an offset belongs to: hit attributes and incoming call data live
+    * at the base of the level and must never be shifted by it. */
+   nir_def *shader_base = nir->info.stage == MESA_SHADER_ANY_HIT
+                             ? nir_load_shader_base_offset_kk(b)
+                             : NULL;
+
+   nir_foreach_block(block, impl) {
+      nir_foreach_instr_safe(instr, block) {
+         if (instr->type != nir_instr_type_deref)
+            continue;
+
+         nir_deref_instr *deref = nir_instr_as_deref(instr);
+
+         if (shader_base && nir_deref_mode_is(deref, nir_var_function_temp)) {
+            if (deref->deref_type != nir_deref_type_var)
+               continue;
+
+            b->cursor = nir_before_instr(&deref->instr);
+            nir_def *offset =
+               nir_iadd_imm(b, shader_base, deref->var->data.driver_location);
+            nir_deref_instr *replacement = nir_build_deref_cast(
+               b, offset, nir_var_function_temp, deref->var->type, 0);
+            nir_def_replace(&deref->def, &replacement->def);
+            progress = true;
+            continue;
+         }
+
+         if (!nir_deref_mode_is_one_of(
+                deref, nir_var_shader_call_data | nir_var_ray_hit_attrib))
+            continue;
+
+         bool is_shader_call_data =
+            nir_deref_mode_is(deref, nir_var_shader_call_data);
+
+         /* Change mode from shader_call_data/ray_hit_attrib to function_temp.
+          * This allows subsequent nir_lower_explicit_io to handle them
+          * uniformly. */
+         deref->modes = nir_var_function_temp;
+         progress = true;
+
+         /* For base derefs (var references), add runtime offset via deref_cast.
+          * - Payload (shader_call_data): use arg_offset (runtime
+          * shader_call_data_offset)
+          * - Hit attributes (ray_hit_attrib): use offset 0 (always at recursion
+          * level base) (See lavapipe lvp_ray_tracing_pipeline.c:125) */
+         if (deref->deref_type == nir_deref_type_var) {
+            b->cursor = nir_before_instr(&deref->instr);
+            nir_def *offset =
+               is_shader_call_data ? arg_offset : nir_imm_int(b, 0);
+            nir_deref_instr *replacement = nir_build_deref_cast(
+               b, offset, nir_var_function_temp, deref->var->type, 0);
+            nir_def_replace(&deref->def, &replacement->def);
+         }
+      }
+   }
+
+   return nir_progress(progress, impl, nir_metadata_control_flow);
+}
+
+static bool
+kk_lower_shader_call_payload_to_offset(nir_builder *b,
+                                       nir_intrinsic_instr *intr,
+                                       UNUSED void *data)
+{
+   if (intr->intrinsic != nir_intrinsic_trace_ray &&
+       intr->intrinsic != nir_intrinsic_execute_callable)
+      return false;
+
+   nir_src *payload_src = nir_get_shader_call_payload_src(intr);
+   nir_deref_instr *payload = nir_src_as_deref(*payload_src);
+   assert(payload->deref_type == nir_deref_type_var);
+
+   b->cursor = nir_before_instr(&intr->instr);
+
+   nir_def *offset;
+   if (payload->var->data.mode == nir_var_shader_call_data) {
+      offset = nir_iadd_imm(b, nir_load_shader_call_data_offset_kk(b),
+                            payload->var->data.driver_location);
+   } else {
+      assert(payload->var->data.mode == nir_var_shader_temp ||
+             payload->var->data.mode == nir_var_function_temp);
+      offset = nir_imm_int(b, payload->var->data.driver_location);
+   }
+
+   nir_src_rewrite(payload_src, offset);
+   return true;
+}
+
+/* Adds the current shader's frame base to a scratch access that
+ * msl_preprocess_nir already lowered out of a local variable, before
+ * kk_nir_lower_rt() gets to see it as a deref.  Only ever run on any-hit
+ * shaders, the one stage whose frame does not start at the base of its
+ * recursion level. */
+static bool
+kk_rebase_scratch_to_shader_base(nir_builder *b, nir_intrinsic_instr *intr,
+                                 UNUSED void *data)
+{
+   unsigned offset_src;
+   if (intr->intrinsic == nir_intrinsic_load_scratch)
+      offset_src = 0;
+   else if (intr->intrinsic == nir_intrinsic_store_scratch)
+      offset_src = 1;
+   else
+      return false;
+
+   b->cursor = nir_before_instr(&intr->instr);
+   nir_src_rewrite(&intr->src[offset_src],
+                   nir_iadd(b, intr->src[offset_src].ssa,
+                            nir_load_shader_base_offset_kk(b)));
+   return true;
+}
+
+/**
+ * Ray tracing shader lowering following lavapipe/radv standard approach.
+ * This replaces our old custom intrinsic-based lowering.
+ *
+ * Lowering pipeline:
+ * 0. kk_rebase_scratch_to_shader_base - Rebase locals already moved to scratch
+ * 1. nir_lower_vars_to_explicit_types - Assign compile-time offsets to all RT
+ * variables
+ * 2. kk_lower_ray_tracing_derefs - Add runtime offsets, change to function_temp
+ * 3. nir_lower_explicit_io - Lower to load_scratch/store_scratch intrinsics
+ *
+ * Note: Runtime stack_ptr management is handled directly in MSL generation, not
+ * in NIR. The MSL backend will emit rt_ctx.scratch[rt_ctx.stack_ptr + offset]
+ * for all scratch access.
+ */
+static void
+kk_nir_lower_rt(nir_shader *nir)
+{
+   /* Protect ray query variables from RT scratch lowering.
+    * Ray queries are opaque types that MSL generation handles directly as
+    * Metal intersection_query objects - they must keep their deref chains
+    * intact.  Move them from impl->locals to nir->variables as shader_temp
+    * so the explicit-types and explicit-IO phases below skip them entirely.
+    * nir_lower_global_vars_to_local in msl_preprocess_nir will automatically
+    * restore them to function_temp afterward.
+    */
+   nir_function_impl *impl = nir_shader_get_entrypoint(nir);
+   nir_foreach_function_temp_variable_safe(var, impl) {
+      if (var->data.ray_query) {
+         exec_node_remove(&var->node);
+         var->data.mode = nir_var_shader_temp;
+         exec_list_push_tail(&nir->variables, &var->node);
+      }
+   }
+   nir_fixup_deref_modes(nir);
+
+   /* Phase 0: msl_preprocess_nir() already moved large local variables to
+    * scratch, so those accesses reach us as intrinsics rather than derefs.
+    * Rebase them onto the shader's own frame here; the deref-based accesses
+    * get the same treatment in kk_lower_ray_tracing_derefs() below. */
+   if (nir->info.stage == MESA_SHADER_ANY_HIT) {
+      NIR_PASS(_, nir, nir_shader_intrinsics_pass,
+               kk_rebase_scratch_to_shader_base, nir_metadata_control_flow,
+               NULL);
+   }
+
+   /* Phase 1: Add explicit types (assigns compile-time offsets to variables).
+    * Incoming call data has its own NIR address space, but both it and local
+    * variables use the same MSL scratch frame.  Allocate call data first and
+    * reserve its range before assigning local-variable offsets.
+    */
+   NIR_PASS(_, nir, nir_lower_vars_to_explicit_types,
+            nir_var_shader_call_data | nir_var_ray_hit_attrib,
+            glsl_get_natural_size_align_bytes);
+
+   unsigned call_data_size = 0;
+   nir_foreach_variable_with_modes(var, nir, nir_var_shader_call_data) {
+      unsigned size = glsl_get_explicit_size(var->type, false);
+      call_data_size = MAX2(call_data_size, var->data.driver_location + size);
+   }
+   nir->scratch_size = MAX2(nir->scratch_size, call_data_size);
+
+   NIR_PASS(_, nir, nir_lower_vars_to_explicit_types, nir_var_function_temp,
+            glsl_get_natural_size_align_bytes);
+
+   /* Shader-call intrinsics retain a dereference to their payload even after
+    * ordinary variable accesses are lowered.  Convert it to the scratch
+    * offset consumed by the MSL call-stack implementation. */
+   NIR_PASS(_, nir, nir_shader_intrinsics_pass,
+            kk_lower_shader_call_payload_to_offset, nir_metadata_control_flow,
+            NULL);
+
+   /* TODO: Any-hit shaders share stack space with intersection shaders.
+    * Ideally, we should adjust any-hit local variable offsets by isec_size here
+    * to prevent trampling. Currently works because most intersection shaders
+    * have minimal locals (just call reportIntersectionEXT). Proper fix would be
+    * to add an offset adjustment pass for any-hit shader locals after lowering.
+    */
+
+   /* Phase 2: Convert shader_call_data/ray_hit_attrib to function_temp with
+    * runtime offset. This adds the runtime stack_ptr and
+    * shader_call_data_offset handling.
+    */
+   NIR_PASS(_, nir, kk_lower_ray_tracing_derefs);
+
+   /* Phase 3: Lower to load_scratch/store_scratch intrinsics with 32-bit
+    * offsets. Now all RT variables are function_temp with explicit offsets, so
+    * lower them to explicit load/store operations.
+    */
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_function_temp,
+            nir_address_format_32bit_offset);
+
+   /* Phase 4: Lower shader record derefs (constant memory from
+    * load_shader_record_ptr) These are cast/struct derefs that access callable
+    * shader record data.
+    */
+   NIR_PASS(_, nir, nir_lower_explicit_io, nir_var_mem_constant,
+            nir_address_format_64bit_global);
+
+   /* Restore protected ray-query objects to entrypoint locals. */
+   NIR_PASS(_, nir, nir_lower_global_vars_to_local);
+}
+
 static void
 kk_lower_nir(struct kk_device *dev, nir_shader *nir, bool emulated_stage,
              const struct vk_pipeline_robustness_state *rs,
@@ -616,6 +896,17 @@ kk_lower_nir(struct kk_device *dev, nir_shader *nir, bool emulated_stage,
       NIR_PASS(_, nir, kk_nir_lower_null_images);
 
    NIR_PASS(_, nir, nir_lower_global_vars_to_local);
+
+   /* Keep shader-call payload dereferences intact through ordinary variable
+    * optimization.  Those dereferences tell NIR that trace_ray and
+    * execute_callable may replace the payload contents. */
+   if (mesa_shader_stage_is_rt(nir->info.stage))
+      kk_nir_lower_rt(nir);
+
+   if (nir->info.ray_queries > 0) {
+      NIR_PASS(_, nir, nir_opt_ray_queries);
+      NIR_PASS(_, nir, nir_opt_ray_query_ranges);
+   }
 }
 
 static const struct vk_shader_ops kk_shader_ops;
@@ -628,7 +919,13 @@ kk_shader_destroy(struct vk_device *vk_dev, struct kk_shader *shader,
 
    struct kk_pipeline_handles *pipe = &shader->pipeline;
 
-   if (shader->info.stage == MESA_SHADER_COMPUTE) {
+   if (mesa_shader_stage_is_rt(shader->info.stage)) {
+      mtl_release(pipe->rt);
+      pipe->rt = NULL;
+      ralloc_free(shader->nir);
+      ralloc_free((void *)shader->entrypoint_name);
+      ralloc_free((void *)shader->msl_code);
+   } else if (shader->info.stage == MESA_SHADER_COMPUTE) {
       mtl_release(pipe->cs);
       pipe->cs = NULL;
    } else if (shader->info.stage == MESA_SHADER_VERTEX) {
@@ -657,9 +954,11 @@ kk_shader_destroy(struct vk_device *vk_dev, struct kk_shader *shader,
       }
    }
 
-   struct msl_compile_data *data = &shader->msl_data[shader->info.stage];
-   ralloc_free((void *)data->entrypoint_name);
-   ralloc_free((void *)data->code);
+   if (!mesa_shader_stage_is_rt(shader->info.stage)) {
+      struct msl_compile_data *data = &shader->msl_data[shader->info.stage];
+      ralloc_free((void *)data->entrypoint_name);
+      ralloc_free((void *)data->code);
+   }
 
    vk_shader_free(&dev->vk, pAllocator, &shader->vk);
 }
@@ -696,6 +995,13 @@ gather_shader_info(struct kk_shader *shader, nir_shader *nir,
       shader->info.cs.local_size.x = nir->info.workgroup_size[0];
       shader->info.cs.local_size.y = nir->info.workgroup_size[1];
       shader->info.cs.local_size.z = nir->info.workgroup_size[2];
+   } else if (nir->info.stage == MESA_SHADER_RAYGEN) {
+      // Set maximum allowed threadgroup size for ray tracing pipeline
+      // This is the upper bound - actual dispatch size is set in
+      // kk_cmd_dispatch.c
+      shader->info.rt.local_size.x = 1024;
+      shader->info.rt.local_size.y = 1;
+      shader->info.rt.local_size.z = 1;
    }
 }
 
@@ -834,6 +1140,16 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
    msl_optimize_nir(nir);
    modify_nir_info(nir);
 
+   if (mesa_shader_stage_is_rt(stage)) {
+      /* Ray tracing stages are translated together once the complete pipeline
+       * and shader-group layout are known. */
+      shader->vk.stack_size = nir->scratch_size;
+      shader->vk.scratch_size = nir->scratch_size;
+      shader->nir = nir;
+      *shader_out = shader;
+      return result;
+   }
+
    struct nir_to_msl_options translate_options = {
       .mem_ctx = NULL,
       .disabled_workarounds = dev->disabled_workarounds,
@@ -846,9 +1162,9 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
       }
       for (uint32_t i = 0u; i < state->rp->color_attachment_count; ++i) {
          uint8_t logical_index = kk_get_logical_color_att_index(state, i);
-         if (logical_index == MESA_VK_ATTACHMENT_UNUSED) {
+         if (logical_index == MESA_VK_ATTACHMENT_UNUSED)
             continue;
-         }
+
          enum pipe_format format =
             vk_format_to_pipe_format(state->rp->color_attachment_formats[i]);
          if (format != PIPE_FORMAT_NONE) {
@@ -857,6 +1173,7 @@ kk_compile_shader(struct kk_device *dev, nir_shader *nir,
          }
       }
    }
+
    struct msl_compile_data *data = &shader->msl_data[stage];
    data->code = nir_to_msl(nir, &translate_options);
    const char *entrypoint_name = nir_shader_get_entrypoint(nir)->function->name;
@@ -1295,7 +1612,155 @@ destroy_vertex:
    return result;
 }
 
-static VkResult
+/**
+ * Compute scratch buffer layout following lavapipe's approach.
+ * Uses worst-case stack size calculation to support recursion.
+ *
+ * Formula from lavapipe (lvp_ray_tracing_pipeline.c:1104-1107):
+ * scratch_size = raygen_size +
+ *                MIN2(maxRecursionDepth, 1) * MAX3(chit_size, miss_size,
+ * isec_size + ahit_size) + MAX2(0, maxRecursionDepth - 1) * MAX2(chit_size,
+ * miss_size) + 31 * callable_size
+ *
+ * KosmicKrisp additionally floors both per-recursion-level terms at
+ * KK_RAY_HIT_ATTRIBS_SIZE, because the traversal loop writes the hit attribute
+ * prefix at every callee frame even when the pipeline has no hit group shader
+ * that reads it.
+ */
+static void
+compute_scratch_layout(struct nir_shader **shaders, uint32_t shader_count,
+                       uint32_t max_recursion_depth,
+                       struct kk_rt_scratch_layout *layout)
+{
+   memset(layout, 0, sizeof(*layout));
+
+   /* Track max scratch_size per shader type (like lavapipe's compiler.*_size) */
+   uint32_t raygen_size = 0;
+   uint32_t ahit_size = 0;
+   uint32_t chit_size = 0;
+   uint32_t miss_size = 0;
+   uint32_t isec_size = 0;
+   uint32_t callable_size = 0;
+
+   for (uint32_t i = 0; i < shader_count; i++) {
+      nir_shader *nir = shaders[i];
+      switch (nir->info.stage) {
+      case MESA_SHADER_RAYGEN:
+         raygen_size = MAX2(raygen_size, nir->scratch_size);
+         break;
+      case MESA_SHADER_ANY_HIT:
+         ahit_size = MAX2(ahit_size, nir->scratch_size);
+         break;
+      case MESA_SHADER_CLOSEST_HIT:
+         chit_size = MAX2(chit_size, nir->scratch_size);
+         break;
+      case MESA_SHADER_MISS:
+         miss_size = MAX2(miss_size, nir->scratch_size);
+         break;
+      case MESA_SHADER_INTERSECTION:
+         isec_size = MAX2(isec_size, nir->scratch_size);
+         break;
+      case MESA_SHADER_CALLABLE:
+         callable_size = MAX2(callable_size, nir->scratch_size);
+         break;
+      default:
+         break;
+      }
+   }
+
+   /* Calculate total scratch size.  Payload accesses use a negative
+    * shader_call_data_offset to reach back into the caller's frame, so the
+    * callee frame only needs its own stage scratch size.
+    *
+    * Every recursion level still needs room for the hit attribute prefix the
+    * traversal loop writes at the callee's stack offset, even when the
+    * pipeline has no hit group shaders to consume it.
+    */
+   uint32_t hit_scratch =
+      MAX2(KK_RAY_HIT_ATTRIBS_SIZE,
+           MAX3(chit_size, miss_size, isec_size + ahit_size));
+   uint32_t recursion_scratch =
+      MAX2(KK_RAY_HIT_ATTRIBS_SIZE, MAX2(chit_size, miss_size));
+
+   layout->total_size =
+      raygen_size + MIN2(max_recursion_depth, 1) * hit_scratch +
+      MAX2(0, (int)max_recursion_depth - 1) * recursion_scratch +
+      31 * callable_size;
+
+   /* Store individual shader sizes for stack_ptr management in MSL generation */
+   layout->raygen_size = raygen_size;
+   layout->ahit_size = ahit_size;
+   layout->chit_size = chit_size;
+   layout->miss_size = miss_size;
+   layout->isec_size = isec_size;
+   layout->callable_size = callable_size;
+}
+
+VkResult
+kk_compile_ray_tracing_pipeline(struct kk_device *device, uint32_t shader_count,
+                                struct vk_shader_compile_info *infos,
+                                struct kk_rt_group *groups,
+                                uint32_t group_count,
+                                uint32_t max_recursion_depth,
+                                struct vk_shader **shaders_out,
+                                size_t *scratch_buffer_size_out)
+{
+   /* shader_count is application-controlled, so keep this off the stack. */
+   nir_shader **rt_nir_shaders = vk_zalloc(
+      &device->vk.alloc, MAX2(shader_count, 1) * sizeof(*rt_nir_shaders), 8,
+      VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
+   if (!rt_nir_shaders)
+      return vk_error(device, VK_ERROR_OUT_OF_HOST_MEMORY);
+
+   for (uint32_t i = 0; i < shader_count; ++i) {
+      rt_nir_shaders[i] = infos[i].nir;
+   }
+
+   struct kk_rt_scratch_layout scratch_layout = {0};
+   compute_scratch_layout(rt_nir_shaders, shader_count, max_recursion_depth,
+                          &scratch_layout);
+
+   // Store scratch buffer size for the caller
+   if (scratch_buffer_size_out)
+      *scratch_buffer_size_out = scratch_layout.total_size;
+
+   /* Find the raygen shader (not necessarily at index 0 when using pipeline
+    * libraries) */
+   uint32_t raygen_idx = 0;
+   for (uint32_t i = 0; i < shader_count; i++) {
+      if (rt_nir_shaders[i]->info.stage == MESA_SHADER_RAYGEN) {
+         raygen_idx = i;
+         break;
+      }
+   }
+
+   struct kk_shader *ray_gen_shader =
+      container_of(shaders_out[raygen_idx], struct kk_shader, vk);
+
+   const struct shader_binding_table_info sbt_info =
+      kk_nir_lower_sbt_options_kk();
+   ray_gen_shader->msl_code =
+      rt_nir_to_msl(rt_nir_shaders, shader_count, &scratch_layout, groups,
+                    group_count, infos[0].rt_flags, &sbt_info, NULL);
+
+   if (KK_DEBUG(MSL))
+      mesa_logi("RT mega shader MSL:\n%s\n", ray_gen_shader->msl_code);
+
+   const char *entrypoint_name =
+      nir_shader_get_entrypoint(rt_nir_shaders[raygen_idx])->function->name;
+
+   /* We need to steal so it doesn't get destroyed with the nir. Needs to happen
+    * after nir_to_msl since that's where we rename the entrypoint.
+    */
+   ralloc_steal(NULL, (void *)entrypoint_name);
+   ray_gen_shader->entrypoint_name = entrypoint_name;
+
+   vk_free(&device->vk.alloc, rt_nir_shaders);
+
+   return VK_SUCCESS;
+}
+
+VkResult
 kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
                    struct vk_shader_compile_info *infos,
                    const struct vk_graphics_pipeline_state *state,
@@ -1307,9 +1772,21 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
    struct kk_device *dev = container_of(device, struct kk_device, vk);
 
    /* Vulkan doesn't enforce a fragment shader to build pipelines. We may need
-    * to create one. */
-   nir_shader *nir_shaders[shader_count + 1u];
-   struct kk_shader *shaders[shader_count + 1u];
+    * to create one. shader_count is application-controlled for ray tracing
+    * pipelines, so these arrays cannot live on the stack. */
+   const size_t shader_array_count = (size_t)shader_count + 1u;
+   nir_shader **nir_shaders =
+      vk_zalloc(&dev->vk.alloc, shader_array_count * sizeof(*nir_shaders),
+                alignof(nir_shader *), VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
+   struct kk_shader **shaders = vk_zalloc(
+      &dev->vk.alloc, shader_array_count * sizeof(*shaders),
+      alignof(struct kk_shader *), VK_SYSTEM_ALLOCATION_SCOPE_COMMAND);
+   if (!nir_shaders || !shaders) {
+      vk_free(&dev->vk.alloc, nir_shaders);
+      vk_free(&dev->vk.alloc, shaders);
+      memset(shaders_out, 0, shader_count * sizeof(*shaders_out));
+      return vk_error(dev, VK_ERROR_OUT_OF_HOST_MEMORY);
+   }
 
    /* Determine if the pipeline contains tessellation stages */
    bool tess = false;
@@ -1353,13 +1830,20 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
       total_shaders += 1u;
    }
 
-   nir_opt_varyings_bulk(nir_shaders, total_shaders, true, UINT32_MAX,
-                         UINT32_MAX, nir_opts, NULL);
-   /* Second pass is required because some dEQP-VK.glsl.matrix.sub.dynamic.*
-    * would fail otherwise due to vertex outputting vec4 while fragments reading
-    * vec3 when in reality only vec3 is needed. */
-   nir_opt_varyings_bulk(nir_shaders, total_shaders, true, UINT32_MAX,
-                         UINT32_MAX, nir_opts, NULL);
+   /* Inter-shader varying optimization - only for graphics pipelines.
+    * Ray tracing shaders don't have traditional varyings, so skip this. */
+   mesa_shader_stage first_stage = nir_shaders[0]->info.stage;
+   bool is_ray_tracing = mesa_shader_stage_is_rt(first_stage);
+
+   if (!is_ray_tracing) {
+      nir_opt_varyings_bulk(nir_shaders, total_shaders, true, UINT32_MAX,
+                            UINT32_MAX, nir_opts, NULL);
+      /* Second pass is required because some dEQP-VK.glsl.matrix.sub.dynamic.*
+       * would fail otherwise due to vertex outputting vec4 while fragments
+       * reading vec3 when in reality only vec3 is needed. */
+      nir_opt_varyings_bulk(nir_shaders, total_shaders, true, UINT32_MAX,
+                            UINT32_MAX, nir_opts, NULL);
+   }
 
    for (uint32_t i = 0; i < total_shaders; i++) {
       struct kk_shader *prev_stage = i > 0 ? shaders[i - 1] : NULL;
@@ -1379,8 +1863,13 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
          /* Memset the output array */
          memset(shaders_out, 0, shader_count * sizeof(*shaders_out));
 
-         return result;
+         goto out;
       }
+   }
+
+   if (is_ray_tracing) {
+      memcpy(shaders_out, shaders, shader_count * sizeof(*shaders_out));
+      goto out;
    }
 
    /* Compile pipeline:
@@ -1416,6 +1905,9 @@ kk_compile_shaders(struct vk_device *device, uint32_t shader_count,
       memcpy(shaders_out, shaders, shader_count * sizeof(*shaders_out));
    }
 
+out:
+   vk_free(&dev->vk.alloc, nir_shaders);
+   vk_free(&dev->vk.alloc, shaders);
    return result;
 }
 
@@ -1621,6 +2113,29 @@ kk_vk_shader_destroy(struct vk_device *vk_dev, struct vk_shader *vk_shader,
                      pAllocator);
 }
 
+static void
+kk_cmd_set_rt_state(struct vk_command_buffer *cmd_buffer,
+                    VkDeviceSize scratch_size, uint32_t ray_queries,
+                    const uint8_t *dynamic_descriptor_offsets)
+{
+   /* TODO_KOSMICKRISP: Store RT state in command buffer for tracing */
+}
+
+static void
+kk_cmd_set_stack_size(struct vk_command_buffer *cmd_buffer,
+                      VkDeviceSize stack_size)
+{
+   struct kk_cmd_buffer *cmd =
+      container_of(cmd_buffer, struct kk_cmd_buffer, vk);
+
+   /* The raygen kernel reads this stride through the root descriptor table.
+    * Dispatch clamps it to the pipeline's compiled maximum before allocating
+    * the bounded worker scratch buffer.
+    */
+   cmd->state.rt.stack_size = stack_size;
+   cmd->state.rt.stack_size_set = true;
+}
+
 static const struct vk_shader_ops kk_shader_ops = {
    .destroy = kk_vk_shader_destroy,
    .serialize = kk_shader_serialize,
@@ -1641,4 +2156,6 @@ const struct vk_device_shader_ops kk_device_shader_ops = {
    .deserialize = kk_deserialize_shader,
    .cmd_set_dynamic_graphics_state = vk_cmd_set_dynamic_graphics_state,
    .cmd_bind_shaders = kk_cmd_bind_shaders,
+   .cmd_set_rt_state = kk_cmd_set_rt_state,
+   .cmd_set_stack_size = kk_cmd_set_stack_size,
 };
