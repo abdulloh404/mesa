@@ -9,6 +9,7 @@
 
 #include "kk_entrypoints.h"
 
+#include "kk_acceleration_structure.h"
 #include "kk_buffer.h"
 #include "kk_cmd_buffer.h"
 #include "kk_format.h"

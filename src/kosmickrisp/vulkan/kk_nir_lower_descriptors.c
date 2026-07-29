@@ -233,6 +233,7 @@ is_idx_intrin(nir_intrinsic_instr *intrin)
 
 static nir_def *
 load_descriptor_for_idx_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
+                               nir_descriptor_type desc_type,
                                const struct lower_descriptors_ctx *ctx)
 {
    nir_def *index = nir_imm_int(b, 0);
@@ -247,7 +248,13 @@ load_descriptor_for_idx_intrin(nir_builder *b, nir_intrinsic_instr *intrin,
    uint32_t binding = nir_intrinsic_binding(intrin);
    index = nir_iadd(b, index, intrin->src[0].ssa);
 
-   return load_descriptor(b, 4, 32, set, binding, index, 0, ctx);
+   bool is_acceleration_structure =
+      desc_type == nir_descriptor_type_acceleration_structure;
+   uint32_t num_components = is_acceleration_structure ? 1 : 4;
+   uint32_t bit_size = is_acceleration_structure ? 64 : 32;
+
+   return load_descriptor(b, num_components, bit_size, set, binding, index, 0,
+                          ctx);
 }
 
 static bool
@@ -264,7 +271,8 @@ try_lower_load_vulkan_descriptor(nir_builder *b, nir_intrinsic_instr *intrin,
       return false;
    }
 
-   nir_def *desc = load_descriptor_for_idx_intrin(b, idx_intrin, ctx);
+   nir_def *desc =
+      load_descriptor_for_idx_intrin(b, idx_intrin, desc_type, ctx);
 
    nir_def_rewrite_uses(&intrin->def, desc);
 

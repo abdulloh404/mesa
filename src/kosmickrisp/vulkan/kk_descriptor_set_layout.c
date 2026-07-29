@@ -81,6 +81,12 @@ kk_descriptor_stride_align_for_type(
       *stride = align(*stride, *alignment);
       break;
 
+   case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+   case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_NV:
+      *stride = *alignment =
+         sizeof(struct kk_acceleration_structure_descriptor);
+      break;
+
    default:
       UNREACHABLE("Invalid descriptor type");
    }

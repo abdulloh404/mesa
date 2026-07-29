@@ -7,6 +7,7 @@
 
 #include "kk_device.h"
 
+#include "kk_acceleration_structure.h"
 #include "kk_cmd_buffer.h"
 #include "kk_entrypoints.h"
 #include "kk_instance.h"
@@ -333,11 +334,30 @@ kk_CreateDevice(VkPhysicalDevice physicalDevice,
    if (dev->residency_set.handle == NULL)
       goto fail_compiler;
 
+   simple_mtx_init(&dev->deferred_retired_buffers_lock, mtx_plain);
+   dev->deferred_retired_buffers = UTIL_DYNARRAY_INIT;
+
+   /* The buffer address map has to exist before anything can bind buffer
+    * memory, and the acceleration structure bookkeeping before anything can
+    * create one, so set them up alongside the residency set rather than after
+    * the helpers below have run. */
+   simple_mtx_init(&dev->buffer_addr_lock, mtx_plain);
+   rb_tree_init(&dev->buffer_addr_tree);
+   simple_mtx_init(&dev->blas_registry_lock, mtx_plain);
+   dev->blas_registry = UTIL_DYNARRAY_INIT;
+
+   simple_mtx_init(&dev->as_serialization_lock, mtx_plain);
+   dev->as_serialization_map = _mesa_hash_table_u64_create(NULL);
+   if (!dev->as_serialization_map) {
+      result = VK_ERROR_OUT_OF_HOST_MEMORY;
+      goto fail_ray_tracing;
+   }
+
    if (pCreateInfo->queueCreateInfoCount > 0) {
       result =
          kk_queue_init(dev, &dev->queue, &pCreateInfo->pQueueCreateInfos[0], 0);
       if (result != VK_SUCCESS)
-         goto fail_vab_memory;
+         goto fail_as_map;
       dev->has_queue = true;
    }
 
@@ -373,7 +393,17 @@ fail_mem_cache:
       kk_queue_finish(dev, &dev->queue);
       dev->has_queue = false;
    }
-fail_vab_memory:
+fail_as_map:
+   _mesa_hash_table_u64_destroy(dev->as_serialization_map);
+   dev->as_serialization_map = NULL;
+fail_ray_tracing:
+   simple_mtx_destroy(&dev->as_serialization_lock);
+   util_dynarray_fini(&dev->blas_registry);
+   simple_mtx_destroy(&dev->blas_registry_lock);
+   simple_mtx_destroy(&dev->buffer_addr_lock);
+   kk_device_release_retired_buffers(dev, &dev->deferred_retired_buffers);
+   util_dynarray_fini(&dev->deferred_retired_buffers);
+   simple_mtx_destroy(&dev->deferred_retired_buffers_lock);
    mtl_release(dev->residency_set.handle);
    simple_mtx_destroy(&dev->residency_set.mutex);
 fail_compiler:
@@ -414,6 +444,19 @@ kk_DestroyDevice(VkDevice _device, const VkAllocationCallbacks *pAllocator)
       dev->has_queue = false;
    }
 
+   kk_device_release_retired_buffers(dev, &dev->deferred_retired_buffers);
+   util_dynarray_fini(&dev->deferred_retired_buffers);
+   simple_mtx_destroy(&dev->deferred_retired_buffers_lock);
+
+   util_dynarray_fini(&dev->blas_registry);
+   simple_mtx_destroy(&dev->blas_registry_lock);
+
+   /* Cleanup AS serialization mapping */
+   _mesa_hash_table_u64_destroy(dev->as_serialization_map);
+   simple_mtx_destroy(&dev->as_serialization_lock);
+
+   simple_mtx_destroy(&dev->buffer_addr_lock);
+
    /* Release the residency set last once all BOs are released. */
    mtl_release(dev->residency_set.handle);
    simple_mtx_destroy(&dev->residency_set.mutex);
@@ -447,35 +490,20 @@ kk_GetDeviceProcAddr(VkDevice _device, const char *pName)
 }
 
 void
-kk_device_add_heap_to_residency_set(struct kk_device *dev, mtl_heap *heap)
+kk_device_add_allocation_to_residency_set(struct kk_device *dev,
+                                          mtl_allocation *allocation)
 {
    simple_mtx_lock(&dev->residency_set.mutex);
-   mtl_residency_set_add_allocation(dev->residency_set.handle, heap);
+   mtl_residency_set_add_allocation(dev->residency_set.handle, allocation);
    simple_mtx_unlock(&dev->residency_set.mutex);
 }
 
 void
-kk_device_remove_heap_from_residency_set(struct kk_device *dev, mtl_heap *heap)
+kk_device_remove_allocation_from_residency_set(struct kk_device *dev,
+                                               mtl_allocation *allocation)
 {
    simple_mtx_lock(&dev->residency_set.mutex);
-   mtl_residency_set_remove_allocation(dev->residency_set.handle, heap);
-   simple_mtx_unlock(&dev->residency_set.mutex);
-}
-
-void
-kk_device_add_buffer_to_residency_set(struct kk_device *dev, mtl_buffer *buffer)
-{
-   simple_mtx_lock(&dev->residency_set.mutex);
-   mtl_residency_set_add_allocation(dev->residency_set.handle, buffer);
-   simple_mtx_unlock(&dev->residency_set.mutex);
-}
-
-void
-kk_device_remove_buffer_from_residency_set(struct kk_device *dev,
-                                           mtl_buffer *buffer)
-{
-   simple_mtx_lock(&dev->residency_set.mutex);
-   mtl_residency_set_remove_allocation(dev->residency_set.handle, buffer);
+   mtl_residency_set_remove_allocation(dev->residency_set.handle, allocation);
    simple_mtx_unlock(&dev->residency_set.mutex);
 }
 
@@ -486,4 +514,119 @@ kk_device_make_resources_resident(struct kk_device *dev)
    mtl_residency_set_commit(dev->residency_set.handle);
    mtl_residency_set_request_residency(dev->residency_set.handle);
    simple_mtx_unlock(&dev->residency_set.mutex);
+}
+
+void
+kk_device_defer_retired_buffers(struct kk_device *dev,
+                                struct util_dynarray *buffers)
+{
+   simple_mtx_lock(&dev->deferred_retired_buffers_lock);
+   util_dynarray_foreach(buffers, mtl_buffer *, buffer) {
+      util_dynarray_append(&dev->deferred_retired_buffers, *buffer);
+   }
+   util_dynarray_clear(buffers);
+   simple_mtx_unlock(&dev->deferred_retired_buffers_lock);
+}
+
+void
+kk_device_take_deferred_retired_buffers(struct kk_device *dev,
+                                        struct util_dynarray *buffers)
+{
+   simple_mtx_lock(&dev->deferred_retired_buffers_lock);
+   *buffers = dev->deferred_retired_buffers;
+   dev->deferred_retired_buffers = UTIL_DYNARRAY_INIT;
+   simple_mtx_unlock(&dev->deferred_retired_buffers_lock);
+}
+
+void
+kk_device_release_retired_buffers(struct kk_device *dev,
+                                  struct util_dynarray *buffers)
+{
+   util_dynarray_foreach(buffers, mtl_buffer *, buffer) {
+      kk_device_remove_allocation_from_residency_set(dev, *buffer);
+      mtl_release(*buffer);
+   }
+   util_dynarray_clear(buffers);
+}
+
+void
+kk_blas_registry_add(struct kk_device *dev,
+                     struct kk_acceleration_structure *blas)
+{
+   simple_mtx_lock(&dev->blas_registry_lock);
+   util_dynarray_append_typed(&dev->blas_registry,
+                              struct kk_acceleration_structure *, blas);
+   simple_mtx_unlock(&dev->blas_registry_lock);
+}
+
+void
+kk_blas_registry_remove(struct kk_device *dev,
+                        struct kk_acceleration_structure *blas)
+{
+   simple_mtx_lock(&dev->blas_registry_lock);
+   util_dynarray_delete_unordered(&dev->blas_registry,
+                                  struct kk_acceleration_structure *, blas);
+   simple_mtx_unlock(&dev->blas_registry_lock);
+}
+
+uint32_t
+kk_blas_registry_count(struct kk_device *dev)
+{
+   simple_mtx_lock(&dev->blas_registry_lock);
+   uint32_t count = util_dynarray_num_elements(
+      &dev->blas_registry, struct kk_acceleration_structure *);
+   simple_mtx_unlock(&dev->blas_registry_lock);
+   return count;
+}
+
+void
+kk_as_serialization_purge_range(struct kk_device *dev, uint64_t start,
+                                uint64_t end)
+{
+   simple_mtx_lock(&dev->as_serialization_lock);
+   hash_table_u64_foreach(dev->as_serialization_map, entry) {
+      if (entry.key >= start && entry.key <= end)
+         _mesa_hash_table_u64_remove(dev->as_serialization_map, entry.key);
+   }
+   simple_mtx_unlock(&dev->as_serialization_lock);
+}
+
+static int
+kk_blas_lookup_entry_compare(const void *a, const void *b)
+{
+   uint64_t lhs = ((const struct kk_blas_lookup_entry *)a)->address;
+   uint64_t rhs = ((const struct kk_blas_lookup_entry *)b)->address;
+
+   return (lhs > rhs) - (lhs < rhs);
+}
+
+bool
+kk_blas_registry_snapshot(struct kk_device *dev,
+                          struct kk_blas_lookup_entry *entries,
+                          uint32_t entry_capacity, uint32_t *out_count)
+{
+   simple_mtx_lock(&dev->blas_registry_lock);
+   uint32_t count = util_dynarray_num_elements(
+      &dev->blas_registry, struct kk_acceleration_structure *);
+   *out_count = count;
+
+   if (count > entry_capacity) {
+      simple_mtx_unlock(&dev->blas_registry_lock);
+      return false;
+   }
+
+   uint32_t index = 0;
+   util_dynarray_foreach(&dev->blas_registry,
+                         struct kk_acceleration_structure *, ptr_ptr) {
+      entries[index++] = (struct kk_blas_lookup_entry){
+         .address = (*ptr_ptr)->header_address,
+         .resource_id = (*ptr_ptr)->gpu_resource_id,
+      };
+   }
+   simple_mtx_unlock(&dev->blas_registry_lock);
+
+   /* The instance-conversion shader binary searches this table, so it has to
+    * be ordered by address. Header addresses are unique per structure. */
+   qsort(entries, count, sizeof(*entries), kk_blas_lookup_entry_compare);
+   return true;
 }

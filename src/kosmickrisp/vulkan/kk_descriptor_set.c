@@ -7,6 +7,7 @@
 
 #include "kk_descriptor_set.h"
 
+#include "kk_acceleration_structure.h"
 #include "kk_bo.h"
 #include "kk_buffer.h"
 #include "kk_buffer_view.h"
@@ -226,6 +227,22 @@ write_inline_uniform_data(struct kk_descriptor_set *set,
    write_desc(set, binding, offset, info->pData, info->dataSize);
 }
 
+static void
+write_acceleration_structure_desc(struct kk_descriptor_set *set,
+                                  const VkAccelerationStructureKHR *const info,
+                                  uint32_t binding, uint32_t elem,
+                                  uint32_t descriptorCount)
+{
+   for (uint32_t i = 0; i < descriptorCount; i++) {
+      VK_FROM_HANDLE(kk_acceleration_structure, accel_struct, info[i]);
+      const struct kk_acceleration_structure_descriptor desc = {
+         .acceleration_structure_header_gpu_address =
+            accel_struct ? accel_struct->header_address : 0,
+      };
+      write_desc(set, binding, elem + i, &desc, sizeof(desc));
+   }
+}
+
 VKAPI_ATTR void VKAPI_CALL
 kk_UpdateDescriptorSets(VkDevice device, uint32_t descriptorWriteCount,
                         const VkWriteDescriptorSet *pDescriptorWrites,
@@ -292,6 +309,18 @@ kk_UpdateDescriptorSets(VkDevice device, uint32_t descriptorWriteCount,
          break;
       }
 
+      case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: {
+         const VkWriteDescriptorSetAccelerationStructureKHR *accel_write =
+            vk_find_struct_const(
+               write->pNext, WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR);
+         assert(accel_write->accelerationStructureCount ==
+                write->descriptorCount);
+         write_acceleration_structure_desc(
+            set, accel_write->pAccelerationStructures, write->dstBinding,
+            write->dstArrayElement, write->descriptorCount);
+         break;
+      }
+
       default:
          break;
       }
@@ -354,7 +383,7 @@ kk_push_descriptor_set_update(struct kk_push_descriptor_set *push_set,
 
    for (uint32_t w = 0; w < write_count; w++) {
       const VkWriteDescriptorSet *write = &writes[w];
-      assert(write->dstSet == VK_NULL_HANDLE);
+      /* dstSet is ignored for push descriptor writes. */
 
       switch (write->descriptorType) {
       case VK_DESCRIPTOR_TYPE_SAMPLER:
@@ -392,6 +421,18 @@ kk_push_descriptor_set_update(struct kk_push_descriptor_set *push_set,
                               write->dstArrayElement + j);
          }
          break;
+
+      case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR: {
+         const VkWriteDescriptorSetAccelerationStructureKHR *accel_write =
+            vk_find_struct_const(
+               write->pNext, WRITE_DESCRIPTOR_SET_ACCELERATION_STRUCTURE_KHR);
+         assert(accel_write->accelerationStructureCount ==
+                write->descriptorCount);
+         write_acceleration_structure_desc(
+            &set, accel_write->pAccelerationStructures, write->dstBinding,
+            write->dstArrayElement, write->descriptorCount);
+         break;
+      }
 
       default:
          break;
@@ -770,6 +811,16 @@ kk_descriptor_set_write_template(
       case VK_DESCRIPTOR_TYPE_INLINE_UNIFORM_BLOCK:
          write_desc(set, entry->binding, entry->array_element,
                     data + entry->offset, entry->array_count);
+         break;
+
+      case VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR:
+         for (uint32_t j = 0; j < entry->array_count; j++) {
+            const VkAccelerationStructureKHR *accel_struct =
+               data + entry->offset + j * entry->stride;
+
+            write_acceleration_structure_desc(set, accel_struct, entry->binding,
+                                              entry->array_element + j, 1);
+         }
          break;
 
       default:

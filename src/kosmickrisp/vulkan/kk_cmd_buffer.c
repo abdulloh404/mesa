@@ -7,6 +7,7 @@
 
 #include "kk_cmd_buffer.h"
 
+#include "kk_acceleration_structure.h"
 #include "kk_buffer.h"
 #include "kk_cmd_pool.h"
 #include "kk_descriptor_set_layout.h"
@@ -39,6 +40,7 @@ kk_cmd_release_resources(struct kk_device *dev, struct kk_cmd_buffer *cmd)
    struct kk_cmd_pool *pool = kk_cmd_buffer_pool(cmd);
 
    kk_cmd_release_dynamic_ds_state(cmd);
+   kk_descriptor_state_fini(cmd, &cmd->state.rt.descriptors);
    kk_descriptor_state_fini(cmd, &cmd->state.gfx.descriptors);
    kk_descriptor_state_fini(cmd, &cmd->state.cs.descriptors);
 
@@ -55,6 +57,25 @@ kk_cmd_release_resources(struct kk_device *dev, struct kk_cmd_buffer *cmd)
       kk_destroy_bo(dev, *bo);
    }
    util_dynarray_clear(&cmd->large_bos);
+
+   /* A submitted command buffer may only be reset or freed after its work has
+    * completed, so any buffers left here are safe to release. An unsubmitted
+    * command buffer has no such ordering guarantee relative to earlier work:
+    * defer its retired buffers until a later queue completion instead. */
+   if (cmd->submitted)
+      kk_device_release_retired_buffers(dev, &cmd->retired_buffers);
+   else
+      kk_device_defer_retired_buffers(dev, &cmd->retired_buffers);
+
+   /* Release the ray tracing scratch buffer. It is only reused while the
+    * command buffer keeps recording; a reset clears the state that points at
+    * it, so holding on to it would leak the allocation and its residency set
+    * entry. */
+   if (cmd->state.rt.scratch_bo) {
+      kk_destroy_bo(dev, cmd->state.rt.scratch_bo);
+      cmd->state.rt.scratch_bo = NULL;
+      cmd->state.rt.scratch_bo_size = 0;
+   }
 }
 
 static void
@@ -87,6 +108,7 @@ kk_destroy_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer)
    kk_cmd_release_resources(dev, cmd);
    util_dynarray_fini(&cmd->submit_cmd_bufs);
    util_dynarray_fini(&cmd->large_bos);
+   util_dynarray_fini(&cmd->retired_buffers);
 
    vk_free(&pool->vk.alloc, cmd);
 }
@@ -137,8 +159,9 @@ kk_create_cmd_buffer(struct vk_command_pool *vk_pool,
 
    {
       mtl_argument_table_descriptor *desc = mtl_new_argument_table_descriptor();
-      /* Root at 0, samplers at 1 and per draw data at 2 */
-      mtl_set_max_buffer_binding_count(desc, 3u);
+      /* Root at 0, samplers at 1, per-draw/IFT at 2. RT helper kernels use
+       * temporary bindings through index 8. */
+      mtl_set_max_buffer_binding_count(desc, 9u);
       cmd->argument_table = mtl_new_argument_table(dev->mtl_handle, desc);
       mtl_set_address(cmd->argument_table, dev->samplers.table.bo->gpu, 1u);
       mtl_release(desc);
@@ -146,6 +169,7 @@ kk_create_cmd_buffer(struct vk_command_pool *vk_pool,
 
    cmd->submit_cmd_bufs = UTIL_DYNARRAY_INIT;
    cmd->large_bos = UTIL_DYNARRAY_INIT;
+   cmd->retired_buffers = UTIL_DYNARRAY_INIT;
 
    cmd->vk.dynamic_graphics_state.vi = &cmd->state.gfx._dynamic_vi;
    cmd->vk.dynamic_graphics_state.ms.sample_locations =
@@ -195,6 +219,7 @@ kk_reset_cmd_buffer_internal(struct kk_cmd_buffer *cmd)
 
    memset(&cmd->state, 0, sizeof(cmd->state));
    cmd->uses_heap = false;
+   cmd->submitted = false;
 }
 
 static void
@@ -206,7 +231,6 @@ kk_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer,
 
    vk_command_buffer_reset(&cmd->vk);
    kk_reset_cmd_buffer_internal(cmd);
-   cmd->submitted = false;
    cmd->one_time_submit = false;
 }
 
@@ -410,9 +434,11 @@ kk_CmdPipelineBarrier2(VkCommandBuffer commandBuffer,
       /* We chain encoders, so an intra-encoder barrier is enough here:
        * no need to tear down and recreate the encoder.
        */
-      mtl_barrier_after_encoder_stages(cmd->pre_gfx->encoder,
-                                       MTL_STAGE_DISPATCH | MTL_STAGE_BLIT,
-                                       MTL_STAGE_DISPATCH | MTL_STAGE_BLIT);
+      mtl_barrier_after_encoder_stages(
+         cmd->pre_gfx->encoder,
+         MTL_STAGE_DISPATCH | MTL_STAGE_BLIT | MTL_STAGE_ACCELERATION_STRUCTURE,
+         MTL_STAGE_DISPATCH | MTL_STAGE_BLIT |
+            MTL_STAGE_ACCELERATION_STRUCTURE);
    }
 }
 
@@ -483,6 +509,17 @@ kk_bind_descriptor_sets(struct kk_descriptor_state *desc,
    desc->root_dirty = true;
 }
 
+static bool
+kk_is_ray_tracing_stage(VkShaderStageFlags stageFlags)
+{
+   const VkShaderStageFlags rt_stages =
+      VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_ANY_HIT_BIT_KHR |
+      VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR | VK_SHADER_STAGE_MISS_BIT_KHR |
+      VK_SHADER_STAGE_INTERSECTION_BIT_KHR | VK_SHADER_STAGE_CALLABLE_BIT_KHR;
+
+   return !!(stageFlags & rt_stages);
+}
+
 VKAPI_ATTR void VKAPI_CALL
 kk_CmdBindDescriptorSets2KHR(
    VkCommandBuffer commandBuffer,
@@ -497,6 +534,11 @@ kk_CmdBindDescriptorSets2KHR(
 
    if (pBindDescriptorSetsInfo->stageFlags & VK_SHADER_STAGE_COMPUTE_BIT) {
       kk_bind_descriptor_sets(&cmd->state.cs.descriptors,
+                              pBindDescriptorSetsInfo);
+   }
+
+   if (kk_is_ray_tracing_stage(pBindDescriptorSetsInfo->stageFlags)) {
+      kk_bind_descriptor_sets(&cmd->state.rt.descriptors,
                               pBindDescriptorSetsInfo);
    }
 }
@@ -561,6 +603,11 @@ kk_CmdPushDescriptorSet2KHR(
       kk_push_descriptor_set(cmd, &cmd->state.cs.descriptors,
                              pPushDescriptorSetInfo);
    }
+
+   if (kk_is_ray_tracing_stage(pPushDescriptorSetInfo->stageFlags)) {
+      kk_push_descriptor_set(cmd, &cmd->state.rt.descriptors,
+                             pPushDescriptorSetInfo);
+   }
 }
 
 static void
@@ -583,6 +630,10 @@ kk_CmdPushConstants2KHR(VkCommandBuffer commandBuffer,
 
    if (pPushConstantsInfo->stageFlags & VK_SHADER_STAGE_COMPUTE_BIT)
       kk_push_constants(cmd, &cmd->state.cs.descriptors, pPushConstantsInfo);
+
+   if (kk_is_ray_tracing_stage(pPushConstantsInfo->stageFlags)) {
+      kk_push_constants(cmd, &cmd->state.rt.descriptors, pPushConstantsInfo);
+   }
 }
 
 void
@@ -603,6 +654,13 @@ kk_cmd_buffer_alloc_bo(struct kk_cmd_buffer *cmd, struct kk_cmd_bo **bo_out)
 
    list_addtail(&(*bo_out)->link, &cmd->uploader.bos);
    return VK_SUCCESS;
+}
+
+void
+kk_cmd_buffer_retire_buffer(struct kk_cmd_buffer *cmd, mtl_buffer *buffer)
+{
+   if (buffer)
+      util_dynarray_append(&cmd->retired_buffers, buffer);
 }
 
 struct kk_ptr
