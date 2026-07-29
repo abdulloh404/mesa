@@ -2332,6 +2332,36 @@ BEGIN_TEST(optimizer.literal64_fold)
    finish_opt_test();
 END_TEST
 
+BEGIN_TEST(validate.const.c64_extension)
+   //>> s2: %a:s[0-1], v2: %b:v[0-1] = p_startpgm
+   if (!setup_cs("s2 v2", GFX13))
+      return;
+   //>> Validation results:
+
+   /* A c64 whose extension matches the opcode is fine: a signed 64-bit op
+    * sign-extends its literal, an unsigned one zero-extends.
+    */
+   bld.vopc(aco_opcode::v_cmp_lt_i64, bld.def(bld.lm), Operand::c64(0xffffffffdeadbeefull),
+            inputs[1]);
+   bld.vopc(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm), Operand::c64(0x00000000deadbeefull),
+            inputs[1]);
+
+   /* A zero-extended c64 on a signed op would be sign-extended by hardware to a
+    * different value.
+    */
+   //! 64-bit literal extension does not match operand type: s2: %_ = v_cmp_lt_i64 zext(0xdeadbeef), %b
+   bld.vopc(aco_opcode::v_cmp_lt_i64, bld.def(bld.lm), Operand::c64(0x00000000deadbeefull),
+            inputs[1]);
+
+   /* A sign-extended c64 on an unsigned op would be zero-extended by hardware. */
+   //! 64-bit literal extension does not match operand type: s2: %_ = v_cmp_lt_u64 sext(0xdeadbeef), %b
+   bld.vopc(aco_opcode::v_cmp_lt_u64, bld.def(bld.lm), Operand::c64(0xffffffffdeadbeefull),
+            inputs[1]);
+
+   //! Validation failed
+   finish_validator_test();
+END_TEST
+
 BEGIN_TEST(optimizer.mul_b2f)
    //>> v1: %a:v[0], s2: %b:s[0-1] = p_startpgm
    if (!setup_cs("v1 s2", GFX11))

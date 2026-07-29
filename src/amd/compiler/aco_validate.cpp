@@ -495,6 +495,25 @@ validate_ir(Program* program)
                check(!op.isLiteral64() || (!instr->isVOP3() && !instr->isVOP3P()),
                      "64-bit literal not allowed on VOP3/VOP3P", instr.get());
 
+               /* When a 32-bit literal is used as a 64-bit integer operand, the
+                * hardware extends it to 64 bits: sign-extended for signed operands,
+                * zero-extended for unsigned ones. Check that this gives the value
+                * the operand is supposed to have, otherwise the upper 32 bits would
+                * be wrong.
+                */
+               if (op.bytes() == 8 && !op.isLiteral64() && i < 4) {
+                  aco_type type = get_operand_type(instr, i);
+                  if (type.base_type == aco_base_type_int ||
+                      type.base_type == aco_base_type_uint) {
+                     bool sext = type.base_type == aco_base_type_int;
+                     uint64_t hw = sext ? (uint64_t)(int64_t)(int32_t)op.constantValue()
+                                        : (uint64_t)op.constantValue();
+                     check(hw == op.constantValue64(),
+                           "64-bit literal extension does not match operand type",
+                           instr.get());
+                  }
+               }
+
                check(literal.isUndefined() || (literal.size() == op.size() &&
                                                literal.constantValue64() == op.constantValue64()),
                      "Only 1 Literal allowed", instr.get());
