@@ -4517,6 +4517,7 @@ macro_rules! sm70_op_match {
             Op::BSync($x) => $y,
             Op::Bra($x) => $y,
             Op::Exit($x) => $y,
+            Op::Bpt($x) => $y,
             Op::WarpSync($x) => $y,
             Op::Bar($x) => $y,
             Op::CS2R($x) => $y,
@@ -4544,6 +4545,13 @@ impl SM70Op for Op {
     }
     fn encode(&self, e: &mut SM70Encoder<'_>) {
         sm70_op_match!(self, |op| op.encode(e));
+    }
+}
+
+impl SM70Op for OpBpt {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {}
+    fn encode(&self, e: &mut SM70Encoder<'_>) {
+        e.set_opcode(0x95c);
     }
 }
 

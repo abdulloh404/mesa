@@ -7218,6 +7218,17 @@ impl_display_for_op!(OpPCnt);
 #[derive(Clone, SrcsAsSlice, DstsAsSlice)]
 pub struct OpExit {}
 
+#[repr(C)]
+#[derive(Clone, SrcsAsSlice, DstsAsSlice)]
+pub struct OpBpt {}
+
+impl DisplayOp for OpBpt {
+    fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "bpt.int")
+    }
+}
+
+
 impl DisplayOp for OpExit {
     fn fmt_op(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "exit")
@@ -8134,6 +8145,7 @@ pub enum Op {
     SSy(OpSSy),
     Sync(OpSync),
     Brk(OpBrk),
+    Bpt(OpBpt),
     PBk(OpPBk),
     Cont(OpCont),
     PCnt(OpPCnt),
@@ -8314,6 +8326,7 @@ impl Op {
             | Op::PCnt(_)
             | Op::Bra(_)
             | Op::Exit(_)
+            | Op::Bpt(_)
             | Op::WarpSync(_) => false,
 
             // The barrier half is HW scoreboarded by the GPR isn't.  When
@@ -8371,6 +8384,7 @@ impl Op {
                 | Op::PCnt(_)
                 | Op::Bra(_)
                 | Op::Exit(_)
+                | Op::Bpt(_)
         )
     }
 
@@ -8499,6 +8513,7 @@ impl Op {
             | Op::PCnt(_)
             | Op::Bra(_)
             | Op::Exit(_)
+            | Op::Bpt(_)
             | Op::WarpSync(_) => false,
 
             // Barrier
@@ -9042,6 +9057,7 @@ impl Instr {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Exit(_)
+            | Op::Bpt(_)
             | Op::WarpSync(_)
             | Op::Bar(_)
             | Op::TexDepBar(_)

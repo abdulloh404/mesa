@@ -105,6 +105,7 @@ impl ShaderModel for ShaderModel50 {
             | Op::Cont(_)
             | Op::PCnt(_)
             | Op::Exit(_)
+            | Op::Bpt(_)
             | Op::Bar(_)
             | Op::Kill(_)
             | Op::OutFinal(_) => 13,
@@ -3111,6 +3112,13 @@ impl SM50Op for OpExit {
     }
 }
 
+impl SM50Op for OpBpt {
+    fn legalize(&mut self, _b: &mut LegalizeBuilder) {}
+    fn encode(&self, e: &mut SM50Encoder<'_>) {
+        e.set_opcode(0xe3a0);
+    }
+}
+
 impl SM50Op for OpBar {
     fn legalize(&mut self, _b: &mut LegalizeBuilder) {
         // Nothing to do
@@ -3350,6 +3358,7 @@ macro_rules! sm50_op_match {
             Op::Cont($x) => $y,
             Op::PCnt($x) => $y,
             Op::Exit($x) => $y,
+            Op::Bpt($x) => $y,
             Op::Bar($x) => $y,
             Op::SuLd($x) => $y,
             Op::SuAtom($x) => $y,
