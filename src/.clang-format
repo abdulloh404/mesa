@@ -68,6 +68,7 @@ ForEachMacros:
   - rb_tree_foreach_rev_safe
   - rb_tree_foreach_safe
   - uinterval_tree_foreach
+  - u64interval_tree_foreach
 
   - set_foreach
   - set_foreach_remove

@@ -538,12 +538,12 @@ Vulkan 1.4 -- all DONE: anv, hk, lvp, nvk, panvk/v10+, radv/gfx8+, tu/a7xx+, vn
 
 Khronos extensions that are not part of any Vulkan version:
 
-  VK_KHR_acceleration_structure                         DONE (anv/gfx12.5+, lvp, radv/gfx10.3+, tu/a740+, vn)
+  VK_KHR_acceleration_structure                         DONE (anv/gfx12.5+, kk, lvp, radv/gfx10.3+, tu/a740+, vn)
   VK_KHR_calibrated_timestamps                          DONE (anv, hasvk, hk, kk, nvk, panvk/v10+, radv, tu/a750+, vn)
   VK_KHR_compute_shader_derivatives                     DONE (anv, lvp, nvk, panvk/v9+, radv, tu, vn)
   VK_KHR_cooperative_matrix                             DONE (anv, lvp, nvk/Turing+, radv/gfx11+, vn)
   VK_KHR_copy_memory_indirect                           DONE (anv, lvp, nvk, panvk/v10+, radv/gfx8+)
-  VK_KHR_deferred_host_operations                       DONE (anv, hasvk, lvp, radv, tu, vn)
+  VK_KHR_deferred_host_operations                       DONE (anv, hasvk, kk, lvp, radv, tu, vn)
   VK_KHR_depth_clamp_zero_one                           DONE (anv, nvk, panvk, radv, tu, vn)
   VK_KHR_device_address_commands                        DONE (anv, lvp, radv)
   VK_KHR_device_fault                                   DONE (radv)
@@ -570,14 +570,14 @@ Khronos extensions that are not part of any Vulkan version:
   VK_KHR_performance_query                              DONE (anv, radv/gfx10.3, radv/gfx11, tu, v3dv)
   VK_KHR_pipeline_binary                                DONE (anv, hk, nvk, panvk, radv)
   VK_KHR_pipeline_executable_properties                 DONE (anv, hasvk, hk, nvk, panvk, pvr, radv, tu, v3dv)
-  VK_KHR_pipeline_library                               DONE (anv, hk, lvp, nvk, panvk, radv, tu, vn)
+  VK_KHR_pipeline_library                               DONE (anv, hk, kk, lvp, nvk, panvk, radv, tu, vn)
   VK_KHR_present_id                                     DONE (anv, hasvk, hk, nvk, panvk, pvr, radv, tu, v3dv, vn)
   VK_KHR_present_id2                                    DONE (anv, hasvk, hk, nvk, panvk, pvr, radv, tu, v3dv, vn)
   VK_KHR_present_wait                                   DONE (anv, hasvk, hk, nvk, panvk, pvr, radv, tu, v3dv, vn)
   VK_KHR_present_wait2                                  DONE (anv, hasvk, hk, nvk, panvk, pvr, radv, tu, v3dv, vn)
-  VK_KHR_ray_query                                      DONE (anv/gfx12.5+, lvp, radv/gfx10.3+, tu/a740+, vn)
-  VK_KHR_ray_tracing_maintenance1                       DONE (anv/gfx12.5+, lvp, radv/gfx10.3+, tu/a740+, vn)
-  VK_KHR_ray_tracing_pipeline                           DONE (anv/gfx12.5+, lvp, radv/gfx10.3+, vn)
+  VK_KHR_ray_query                                      DONE (anv/gfx12.5+, kk (*), lvp, radv/gfx10.3+, tu/a740+, vn)
+  VK_KHR_ray_tracing_maintenance1                       DONE (anv/gfx12.5+, kk, lvp, radv/gfx10.3+, tu/a740+, vn)
+  VK_KHR_ray_tracing_pipeline                           DONE (anv/gfx12.5+, kk (*), lvp, radv/gfx10.3+, vn)
   VK_KHR_ray_tracing_position_fetch                     DONE (anv, lvp, radv/gfx10.3+, vn)
   VK_KHR_robustness2                                    DONE (anv, hasvk, hk, kk, lvp, nvk, panvk/v10+, pvr, radv, tu, v3dv, vn)
   VK_KHR_shader_abort                                   DONE (radv)
@@ -753,6 +753,16 @@ Khronos extensions that are not part of any Vulkan version:
   VK_VALVE_mutable_descriptor_type                      DONE (anv, hasvk, hk, nvk, panvk/v9+, radv, tu, vn)
   VK_VALVE_shader_mixed_float_dot_product               DONE (radv/{vega20,navi14,gfx10.3+})
   VK_VALVE_video_encode_rgb_conversion                  DONE (radv)
+
+(*) kk relies on Metal's fixed-function triangle intersector and cannot enforce
+    the watertightness rules the Vulkan specification requires. Both traversal
+    paths use that intersector, so the dEQP-VK.ray_query.watertightness.* and
+    dEQP-VK.ray_tracing_pipeline.watertightness.* cases are affected. The ray
+    query single-hit triangle cases are known to fail. On the pipeline side
+    only dEQP-VK.ray_tracing_pipeline.watertightness.{0..9}.4096 has been run,
+    where all 10 cases pass; the 16384 and 65536 variants stay excluded from
+    routine runs because of their runtime, so no result is claimed for the
+    group as a whole. See docs/drivers/kosmickrisp.rst for details.
 
 Rusticl OpenCL 1.0 -- all DONE:
   Image support                                         DONE
