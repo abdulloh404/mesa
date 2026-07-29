@@ -1224,16 +1224,24 @@ static bool
 lower_16bit_norm(nir_builder *b, nir_intrinsic_instr *intr, void *data)
 {
         if (intr->intrinsic != nir_intrinsic_load_output &&
-            intr->intrinsic != nir_intrinsic_store_output)
-                return false;
-
-        nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
-        if (sem.location < FRAG_RESULT_DATA0)
+            intr->intrinsic != nir_intrinsic_store_output &&
+            intr->intrinsic != nir_intrinsic_load_tlb_color_brcm)
                 return false;
 
         struct v3d_compile *c = data;
 
-        unsigned rt = sem.location - FRAG_RESULT_DATA0;
+        unsigned rt;
+        if (intr->intrinsic == nir_intrinsic_load_tlb_color_brcm) {
+                if (!nir_src_is_const(intr->src[0]))
+                        return false;
+                rt = nir_src_as_uint(intr->src[0]);
+        } else {
+                nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+                if (sem.location < FRAG_RESULT_DATA0)
+                        return false;
+                rt = sem.location - FRAG_RESULT_DATA0;
+        }
+
         bool norm = c->fs_key->norm_16 & (1 << rt);
 
         if (!norm)

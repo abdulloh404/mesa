@@ -1053,27 +1053,6 @@ roaa_expand_color(nir_builder *b, VkFormat format, nir_def *color,
    return nir_vec(b, comps, num_components);
 }
 
-/* For 16-bit normalized formats the TLB read returns the raw integer values
- * (these RTs are marked f32_color_rb in the FS key, see
- * v3d_fs_key_set_color_attachment()), so we need to convert them to float,
- * mirroring what lower_16bit_norm() in vir.c does for load_output. We use the
- * portable software conversion helpers, which are correct on all HW versions.
- */
-static nir_def *
-roaa_convert_norm16(nir_builder *b, struct v3dv_pipeline *pipeline,
-                    unsigned rt, nir_def *out)
-{
-   VkFormat vk_format = pipeline->rendering_info.color_attachment_formats[rt];
-   assert(vk_format != VK_FORMAT_UNDEFINED);
-   const struct util_format_description *desc = vk_format_description(vk_format);
-   if ((desc->is_unorm || desc->is_snorm) && desc->channel[0].size == 16) {
-      static const unsigned bits_16[4] = {16, 16, 16, 16};
-      out = desc->is_snorm ? nir_format_snorm_to_float(b, out, bits_16) :
-                             nir_format_unorm_to_float(b, out, bits_16);
-   }
-   return out;
-}
-
 static bool
 lower_roaa_input_attachment_cb(nir_builder *b, nir_instr *instr, void *data)
 {
@@ -1170,7 +1149,6 @@ lower_roaa_input_attachment_cb(nir_builder *b, nir_instr *instr, void *data)
       }
    }
 
-   out = roaa_convert_norm16(b, pipeline, rt, out);
    out = roaa_expand_color(b,
                           pipeline->rendering_info.color_attachment_formats[rt],
                           out, tex->def.num_components);
@@ -1205,15 +1183,20 @@ roaa_written_rts(nir_shader *nir)
                nir_variable *var =
                   nir_deref_instr_get_variable(nir_src_as_deref(intr->src[0]));
                if (var && var->data.mode == nir_var_shader_out &&
-                   var->data.index == 0)
+                   (var->data.index == 0 ||
+                    var->data.index == NIR_VARIABLE_NO_INDEX)) {
                   location = var->data.location;
+               }
             } else if (intr->intrinsic == nir_intrinsic_store_output) {
-               location = nir_intrinsic_io_semantics(intr).location;
+               nir_io_semantics sem = nir_intrinsic_io_semantics(intr);
+               if (sem.dual_source_blend_index == 0)
+                  location = sem.location;
             }
 
             if (location >= FRAG_RESULT_DATA0 &&
-                location <= FRAG_RESULT_DATA7)
+                location <= FRAG_RESULT_DATA7) {
                written |= 1u << (location - FRAG_RESULT_DATA0);
+            }
          }
       }
    }
@@ -1254,6 +1237,11 @@ static void
 lower_roaa_input_attachments(nir_shader *nir, struct v3dv_pipeline *pipeline)
 {
    assert(nir->info.stage == MESA_SHADER_FRAGMENT);
+
+   if (!pipeline->device->vk.enabled_extensions.
+       EXT_rasterization_order_attachment_access) {
+      return;
+   }
 
    bool any_aliased = false;
    for (unsigned i = 0; i < ARRAY_SIZE(pipeline->roaa_map); i++)
@@ -1299,9 +1287,9 @@ lower_roaa_input_attachments(nir_shader *nir, struct v3dv_pipeline *pipeline)
     */
    uint32_t written = roaa_written_rts(nir);
    uint32_t pending = state.read_rts & ~written;
+   nir_function_impl *impl = nir_shader_get_entrypoint(nir);
 
    if (pending) {
-      nir_function_impl *impl = nir_shader_get_entrypoint(nir);
       nir_builder b = nir_builder_at(nir_after_impl(impl));
 
       u_foreach_bit(rt, pending) {
@@ -1314,13 +1302,12 @@ lower_roaa_input_attachments(nir_shader *nir, struct v3dv_pipeline *pipeline)
                                roaa_load_tlb_color(&b, pipeline, rt, i), val);
             }
          }
-         val = roaa_convert_norm16(&b, pipeline, rt, val);
          nir_store_var(&b, var, val, BITFIELD_MASK(val->num_components));
       }
-
-      nir->info.fs.uses_fbfetch_output = true;
-      nir_progress(true, impl, nir_metadata_control_flow);
    }
+
+   nir->info.fs.uses_fbfetch_output = true;
+   nir_progress(true, impl, nir_metadata_control_flow);
 }
 
 /* Fills pipeline->roaa_map. Only pipelines created against a render pass
@@ -1333,6 +1320,11 @@ pipeline_setup_roaa_map(struct v3dv_pipeline *pipeline,
                         const VkGraphicsPipelineCreateInfo *pCreateInfo)
 {
    memset(pipeline->roaa_map, V3DV_ROAA_UNUSED, sizeof(pipeline->roaa_map));
+
+   if (!pipeline->device->vk.enabled_extensions.
+       EXT_rasterization_order_attachment_access) {
+      return;
+   }
 
    if (!pipeline->pass || !pipeline->subpass)
       return;
