@@ -58,6 +58,7 @@ kk_files = files(
   'kk_buffer_view.c',
   'kk_buffer.h',
   'kk_buffer.c',
+  'kk_cmd_acceleration_structure.c',
   'kk_cmd_buffer.h',
   'kk_cmd_buffer.c',
   'kk_cmd_clear.c',

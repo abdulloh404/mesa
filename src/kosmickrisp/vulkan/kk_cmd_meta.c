@@ -32,7 +32,12 @@ kk_cmd_bind_map_buffer(struct vk_command_buffer *vk_cmd,
    /* Need to retain since VkBuffers release the mtl_handle too */
    mtl_retain(buf.buffer);
    buffer->mtl_handle = buf.buffer;
+   buffer->mtl_handle_offset = buf.offset;
    buffer->vk.device_address = buf.gpu;
+
+   struct kk_device *dev = kk_cmd_buffer_device(cmd);
+   kk_buffer_add_to_addr_tree(dev, buffer);
+
    *map_out = buf.cpu;
 
    return VK_SUCCESS;
@@ -77,6 +82,10 @@ struct kk_meta_save {
             enum mtl_visibility_result_mode occlusion;
             bool is_ds_dynamic;
          } gfx;
+         struct {
+            mtl_compute_pipeline_state *pipeline_state;
+            struct mtl_size local_size;
+         } rt;
       };
    } pipeline;
    struct kk_conditional_rendering_state cond_render;
@@ -113,9 +122,12 @@ kk_meta_begin(struct kk_cmd_buffer *cmd, struct kk_meta_save *save,
       cmd->state.gfx.occlusion.mode = MTL_VISIBILITY_RESULT_MODE_DISABLED;
       cmd->state.gfx.dirty |= KK_DIRTY_OCCLUSION;
       desc->root_dirty = true;
-   } else {
+   } else if (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
       save->shaders[MESA_SHADER_COMPUTE] =
          cmd->state.shaders[MESA_SHADER_COMPUTE];
+   } else { // VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR
+      save->pipeline.rt.pipeline_state = cmd->state.rt.pipeline_state;
+      save->pipeline.rt.local_size = cmd->state.rt.local_size;
    }
 
    save->cond_render = cmd->state.cond_render;
@@ -179,8 +191,11 @@ kk_meta_end(struct kk_cmd_buffer *cmd, struct kk_meta_save *save,
       cmd->state.gfx.dirty |= KK_DIRTY_OCCLUSION;
 
       desc->root_dirty = true;
-   } else {
+   } else if (bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) {
       kk_cmd_bind_compute_shader(cmd, save->shaders[MESA_SHADER_COMPUTE]);
+   } else { // VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR
+      cmd->state.rt.local_size = save->pipeline.rt.local_size;
+      cmd->state.rt.pipeline_state = save->pipeline.rt.pipeline_state;
    }
 
    cmd->state.cond_render = save->cond_render;
