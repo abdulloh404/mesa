@@ -317,6 +317,19 @@ fs_output_block(nir_shader *shader, struct nir_to_msl_ctx *ctx)
    P_IND(ctx, "};\n")
 }
 
+static void
+rayintersection_input_block(nir_shader *shader, struct nir_to_msl_ctx *ctx)
+{
+   P(ctx, "struct BoundingBoxIntersection {\n");
+   ctx->indentlevel++;
+   P_IND(ctx, "float hit_t [[distance]];\n");
+   P_IND(ctx, "/* uint kind; */\n");
+   P_IND(ctx, "bool accept [[accept_intersection]];\n");
+   P_IND(ctx, "/* bool continue_search [[continue_search]]; */\n");
+   ctx->indentlevel--;
+   P(ctx, "};\n");
+}
+
 struct gather_ctx {
    struct io_slot_info *input;
    struct io_slot_info *output;
@@ -441,6 +454,14 @@ msl_emit_io_blocks(struct nir_to_msl_ctx *ctx, nir_shader *shader)
       break;
    case MESA_SHADER_COMPUTE:
    case MESA_SHADER_TESS_CTRL:
+      break;
+   case MESA_SHADER_RAYGEN:
+   case MESA_SHADER_ANY_HIT:
+   case MESA_SHADER_INTERSECTION:
+   case MESA_SHADER_CLOSEST_HIT:
+   case MESA_SHADER_MISS:
+   case MESA_SHADER_CALLABLE:
+      rayintersection_input_block(shader, ctx);
       break;
    default:
       assert(0);

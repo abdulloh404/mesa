@@ -24,6 +24,7 @@ typedef enum ti_type {
    TYPE_FLOAT,
    TYPE_SAMPLER,
    TYPE_TEXTURE,
+   TYPE_MATRIX_FLOAT4X3, /* Ray query transform matrices */
 } ti_type;
 
 static ti_type
@@ -271,8 +272,17 @@ infer_types_from_alu(struct hash_table *types, nir_alu_instr *alu)
 }
 
 static void
-infer_types_from_intrinsic(struct hash_table *types, nir_intrinsic_instr *instr)
+infer_types_from_intrinsic(struct hash_table *types, nir_shader *shader,
+                           nir_intrinsic_instr *instr)
 {
+   /* Only ray tracing stages rebase scratch accesses by a runtime
+    * shader_call_data_offset / shader_base_offset, which the RT lowering can
+    * make negative.  Everywhere else scratch offsets are plain byte counts and
+    * must stay unsigned so the backward propagation through iadd/ishl/... does
+    * not turn ordinary spill address math signed. */
+   const ti_type scratch_offset_type =
+      mesa_shader_stage_is_rt(shader->info.stage) ? TYPE_INT : TYPE_UINT;
+
    switch (instr->intrinsic) {
    case nir_intrinsic_load_input:
    case nir_intrinsic_load_interpolated_input:
@@ -341,15 +351,21 @@ infer_types_from_intrinsic(struct hash_table *types, nir_intrinsic_instr *instr)
       set_type(types, &instr->src[0], TYPE_NONE);
       set_type(types, &instr->def, TYPE_NONE);
       break;
-   case nir_intrinsic_load_scratch:
    case nir_intrinsic_load_shared:
       set_type(types, &instr->def, TYPE_UINT);
       set_type(types, &instr->src[0], TYPE_UINT);
       break;
-   case nir_intrinsic_store_scratch:
    case nir_intrinsic_store_shared:
       set_type(types, &instr->src[0], TYPE_UINT);
       set_type(types, &instr->src[1], TYPE_UINT);
+      break;
+   case nir_intrinsic_load_scratch:
+      set_type(types, &instr->def, TYPE_UINT);
+      set_type(types, &instr->src[0], scratch_offset_type);
+      break;
+   case nir_intrinsic_store_scratch:
+      set_type(types, &instr->src[0], TYPE_UINT);
+      set_type(types, &instr->src[1], scratch_offset_type);
       break;
    case nir_intrinsic_load_first_vertex:
    case nir_intrinsic_load_base_instance:
@@ -370,6 +386,10 @@ infer_types_from_intrinsic(struct hash_table *types, nir_intrinsic_instr *instr)
    case nir_intrinsic_load_subgroup_invocation:
    case nir_intrinsic_load_amplification_id_kk:
       set_type(types, &instr->def, TYPE_UINT);
+      break;
+   case nir_intrinsic_load_shader_call_data_offset_kk:
+   case nir_intrinsic_load_shader_base_offset_kk:
+      set_type(types, &instr->def, TYPE_INT);
       break;
    case nir_intrinsic_load_vulkan_descriptor:
    case nir_intrinsic_load_barycentric_at_sample:
@@ -505,6 +525,143 @@ infer_types_from_intrinsic(struct hash_table *types, nir_intrinsic_instr *instr)
          break;
       }
       break;
+   case nir_intrinsic_rq_initialize:
+      /* src 0: ray query (pass) */
+      /* src 1: acceleration structure (pass) */
+      set_type(types, &instr->src[2], TYPE_UINT);  /* ray flags */
+      set_type(types, &instr->src[3], TYPE_UINT);  /* cull mask */
+      set_type(types, &instr->src[4], TYPE_FLOAT); /* origin */
+      set_type(types, &instr->src[5], TYPE_FLOAT); /* tmin */
+      set_type(types, &instr->src[6], TYPE_FLOAT); /* direction */
+      set_type(types, &instr->src[7], TYPE_FLOAT); /* tmax */
+      break;
+   case nir_intrinsic_rq_proceed:
+      set_type(types, &instr->def, TYPE_BOOL);
+      break;
+   case nir_intrinsic_rq_generate_intersection:
+      set_type(types, &instr->src[1], TYPE_FLOAT); /* t */
+      break;
+   case nir_intrinsic_rq_load:
+      /* src 0: ray query (pass) */
+      if (nir_intrinsic_has_ray_query_value(instr)) {
+         nir_ray_query_value value = nir_intrinsic_ray_query_value(instr);
+         switch (value) {
+         /* Float vector types (float3) */
+         case nir_ray_query_value_intersection_object_ray_direction:
+         case nir_ray_query_value_intersection_object_ray_origin:
+         case nir_ray_query_value_world_ray_direction:
+         case nir_ray_query_value_world_ray_origin:
+            set_type(types, &instr->def, TYPE_FLOAT);
+            break;
+         /* Float scalar types */
+         case nir_ray_query_value_intersection_t:
+         case nir_ray_query_value_tmin:
+            set_type(types, &instr->def, TYPE_FLOAT);
+            break;
+         /* Float2 types (barycentrics) */
+         case nir_ray_query_value_intersection_barycentrics:
+            set_type(types, &instr->def, TYPE_FLOAT);
+            break;
+         /* Matrix types (float4x3) or their columns (float3) */
+         case nir_ray_query_value_intersection_object_to_world:
+         case nir_ray_query_value_intersection_world_to_object:
+            if (nir_intrinsic_has_column(instr)) {
+               /* Accessing a column of the matrix - returns float3 */
+               set_type(types, &instr->def, TYPE_FLOAT);
+            } else {
+               /* Returning the entire matrix - returns float4x3 */
+               set_type(types, &instr->def, TYPE_MATRIX_FLOAT4X3);
+            }
+            break;
+         /* Bool types */
+         case nir_ray_query_value_intersection_front_face:
+         case nir_ray_query_value_intersection_candidate_aabb_opaque:
+            set_type(types, &instr->def, TYPE_BOOL);
+            break;
+         /* Everything else is uint (intersection type, IDs, indices, etc.) */
+         default:
+            set_type(types, &instr->def, TYPE_UINT);
+            break;
+         }
+      } else if (nir_intrinsic_has_column(instr)) {
+         /* Accessing a column of a transform matrix - returns float3 */
+         set_type(types, &instr->def, TYPE_FLOAT);
+      } else if (nir_intrinsic_has_committed(instr)) {
+         set_type(types, &instr->def, TYPE_UINT);
+      }
+      break;
+   case nir_intrinsic_load_ray_launch_id:
+   case nir_intrinsic_load_ray_launch_size:
+      set_type(types, &instr->def, TYPE_UINT);
+      break;
+   case nir_intrinsic_trace_ray:
+      /* src 0: acceleration structure (pass) */
+      set_type(types, &instr->src[1], TYPE_UINT);          /* ray flags */
+      set_type(types, &instr->src[2], TYPE_UINT);          /* cull mask */
+      set_type(types, &instr->src[3], TYPE_UINT);          /* sbt offset */
+      set_type(types, &instr->src[4], TYPE_UINT);          /* sbt stride */
+      set_type(types, &instr->src[5], TYPE_UINT);          /* miss shader idx */
+      set_type(types, &instr->src[6], TYPE_FLOAT);         /* ray origin */
+      set_type(types, &instr->src[7], TYPE_FLOAT);         /* ray tmin */
+      set_type(types, &instr->src[8], TYPE_FLOAT);         /* ray direction */
+      set_type(types, &instr->src[9], TYPE_FLOAT);         /* ray tmax */
+      set_type(types, &instr->src[10], TYPE_GENERIC_DATA); /* payload */
+      break;
+   case nir_intrinsic_report_ray_intersection:
+      set_type(types, &instr->src[0], TYPE_FLOAT); /* hit_t */
+      set_type(types, &instr->src[1], TYPE_UINT);  /* hit_kind */
+      set_type(types, &instr->def, TYPE_BOOL);
+      break;
+   case nir_intrinsic_load_ray_t_min:
+      set_type(types, &instr->def, TYPE_FLOAT);
+      break;
+   case nir_intrinsic_load_ray_t_max:
+      set_type(types, &instr->def, TYPE_FLOAT);
+      break;
+   case nir_intrinsic_load_ray_instance_custom_index:
+      set_type(types, &instr->def, TYPE_UINT);
+      break;
+   case nir_intrinsic_load_ray_world_direction:
+      set_type(types, &instr->def, TYPE_FLOAT);
+      break;
+   case nir_intrinsic_load_ray_world_origin:
+      set_type(types, &instr->def, TYPE_FLOAT);
+      break;
+   case nir_intrinsic_load_ray_object_direction:
+      set_type(types, &instr->def, TYPE_FLOAT);
+      break;
+   case nir_intrinsic_load_ray_object_origin:
+      set_type(types, &instr->def, TYPE_FLOAT);
+      break;
+   case nir_intrinsic_load_ray_world_to_object:
+      if (nir_intrinsic_has_column(instr)) {
+         /* Accessing a column of the matrix - returns float3 */
+         set_type(types, &instr->def, TYPE_FLOAT);
+      } else {
+         /* Returning the entire matrix - returns float4x3 */
+         set_type(types, &instr->def, TYPE_MATRIX_FLOAT4X3);
+      }
+      break;
+   case nir_intrinsic_load_ray_object_to_world:
+      if (nir_intrinsic_has_column(instr)) {
+         /* Accessing a column of the matrix - returns float3 */
+         set_type(types, &instr->def, TYPE_FLOAT);
+      } else {
+         /* Returning the entire matrix - returns float4x3 */
+         set_type(types, &instr->def, TYPE_MATRIX_FLOAT4X3);
+      }
+      break;
+   case nir_intrinsic_load_ray_flags:
+      set_type(types, &instr->def, TYPE_UINT);
+      break;
+   case nir_intrinsic_load_ray_hit_kind:
+      set_type(types, &instr->def, TYPE_UINT);
+      break;
+   case nir_intrinsic_execute_callable:
+      set_type(types, &instr->src[0], TYPE_UINT); /* sbt offset */
+      set_type(types, &instr->src[1],
+               TYPE_UINT); /* scratch offset (after deref lowering) */
+      break;
    default:
       break;
    }
@@ -556,14 +713,15 @@ infer_types_from_tex(struct hash_table *types, nir_tex_instr *tex)
 }
 
 static void
-infer_types_from_instr(struct hash_table *types, nir_instr *instr)
+infer_types_from_instr(struct hash_table *types, nir_shader *shader,
+                       nir_instr *instr)
 {
    switch (instr->type) {
    case nir_instr_type_alu:
       infer_types_from_alu(types, nir_instr_as_alu(instr));
       return;
    case nir_instr_type_intrinsic:
-      infer_types_from_intrinsic(types, nir_instr_as_intrinsic(instr));
+      infer_types_from_intrinsic(types, shader, nir_instr_as_intrinsic(instr));
       return;
    case nir_instr_type_tex:
       infer_types_from_tex(types, nir_instr_as_tex(instr));
@@ -696,6 +854,8 @@ ti_type_to_msl_type(ti_type type, uint8_t bit_width, uint8_t num_components)
       break;
    case TYPE_SAMPLER:
       return "sampler";
+   case TYPE_MATRIX_FLOAT4X3:
+      return "float4x3";
    default:
       return NULL;
    }
@@ -858,7 +1018,7 @@ msl_infer_types(nir_shader *shader)
    nir_foreach_function_impl(impl, shader) {
       nir_foreach_block(block, impl) {
          nir_foreach_instr(instr, block) {
-            infer_types_from_instr(types, instr);
+            infer_types_from_instr(types, shader, instr);
          }
       }
    }

@@ -1042,6 +1042,17 @@ system_value("view_index", 1)
 system_value("subgroup_size", 1)
 system_value("subgroup_invocation", 1)
 system_value("amplification_id_kk", 1)
+# KosmicKrisp: Runtime offset for shader_call_data (ray payloads/callable data)
+# Formula: shader_call_data_offset = payload_location - stack_size
+# (See lavapipe lvp_ray_tracing_pipeline.c:746, 459)
+system_value("shader_call_data_offset_kk", 1)
+
+# KosmicKrisp: Base offset of the current ray tracing shader's own scratch
+# frame, relative to the recursion level's stack pointer. Non-zero for any-hit
+# shaders, which share a stack level with the intersection shader that
+# dispatched them. Baked into local-variable scratch offsets at lowering time
+# so payload and hit attribute accesses are never shifted by it.
+system_value("shader_base_offset_kk", 1)
 
 # These intrinsics provide a bitmask for all invocations, with one bit per
 # invocation starting with the least significant bit, according to the
