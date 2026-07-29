@@ -14,6 +14,20 @@
 #include "intel_nir.h"
 #include "compiler/nir/nir_builder.h"
 #include "compiler/nir/nir_deref.h"
+#include "compiler/nir/nir_worklist.h"
+#include "util/bitset.h"
+#include "util/u_dynarray.h"
+
+struct lower_cvec_state {
+   struct set *matmul_accumulate;
+};
+
+static bool
+cvec_matmul_accumulates(const struct lower_cvec_state *state,
+                        const nir_intrinsic_instr *intrin)
+{
+   return _mesa_set_search(state->matmul_accumulate, intrin) != NULL;
+}
 
 struct cvec_array_info {
    nir_deref_instr *deref;
@@ -23,7 +37,8 @@ struct cvec_array_info {
 };
 
 static struct cvec_array_info
-cvec_array_info(nir_deref_instr *deref)
+cvec_array_info(nir_builder *b, const struct lower_cvec_state *state,
+                nir_deref_instr *deref)
 {
    assert(deref != NULL && glsl_type_is_array(deref->type));
    const glsl_type *element_type = glsl_get_array_element(deref->type);
@@ -176,14 +191,15 @@ store_element_at(nir_builder *b, nir_deref_instr *pointer,
 }
 
 static void
-lower_cvec_load_store(nir_builder *b, nir_intrinsic_instr *intrin)
+lower_cvec_load_store(nir_builder *b, nir_intrinsic_instr *intrin,
+                      const struct lower_cvec_state *state)
 {
    const bool load = intrin->intrinsic == nir_intrinsic_cvec_load;
    const unsigned vec_src = load ? 0 : 1;
    const unsigned ptr_src = load ? 1 : 0;
 
    struct cvec_array_info array =
-      cvec_array_info(nir_src_as_deref(intrin->src[vec_src]));
+      cvec_array_info(b, state, nir_src_as_deref(intrin->src[vec_src]));
    const unsigned bytes = glsl_get_bit_size(array.element_type) / 8;
    const enum gl_access_qualifier access = nir_intrinsic_access(intrin);
    nir_deref_instr *pointer =
@@ -264,6 +280,7 @@ struct matmul_info {
    nir_deref_instr *matrix_deref;
    nir_deref_instr *bias_deref;
    bool has_bias;
+   bool accumulate;
 
    enum gl_access_qualifier access;
    nir_cvec_type input_interp;
@@ -499,14 +516,20 @@ emit_dpas_tiles(nir_builder *b, const struct matmul_info *mm,
 
    for (unsigned mt = 0; mt < n_m_tiles; mt++) {
       nir_def *acc;
-      if (mm->has_bias) {
+      if (mm->has_bias || mm->accumulate) {
          nir_def *comps[8];
+
          for (unsigned r = 0; r < ARRAY_SIZE(comps); r++) {
             const unsigned m = mt * 8 + r;
-            comps[r] = m < mm->M ?
-               load_bias_element(b, mm, nir_imm_int(b, m)) :
-               nir_imm_int(b, 0);
+            if (m >= mm->M) {
+               comps[r] = nir_imm_int(b, 0);
+            } else if (mm->has_bias) {
+               comps[r] = load_bias_element(b, mm, nir_imm_int(b, m));
+            } else {
+               comps[r] = read_array_element_imm(b, &mm->dst, m);
+            }
          }
+
          acc = nir_vec(b, comps, ARRAY_SIZE(comps));
       } else {
          acc = nir_imm_zero(b, 8, 32);
@@ -719,13 +742,14 @@ emit_matmul_dpas(nir_builder *b, const struct matmul_info *mm)
 }
 
 static void
-lower_cvec_matmul(nir_builder *b, nir_intrinsic_instr *intrin)
+lower_cvec_matmul(nir_builder *b, nir_intrinsic_instr *intrin,
+                  const struct lower_cvec_state *state)
 {
    const bool has_bias = intrin->intrinsic == nir_intrinsic_cvec_matmuladd;
 
    struct matmul_info mm = {
-      .dst = cvec_array_info(nir_src_as_deref(intrin->src[0])),
-      .input = cvec_array_info(nir_src_as_deref(intrin->src[1])),
+      .dst = cvec_array_info(b, state, nir_src_as_deref(intrin->src[0])),
+      .input = cvec_array_info(b, state, nir_src_as_deref(intrin->src[1])),
       .matrix_offset = intrin->src[3].ssa,
       .input_interp = nir_intrinsic_input_interpretation(intrin),
       .matrix_interp = nir_intrinsic_matrix_interpretation(intrin),
@@ -750,6 +774,13 @@ lower_cvec_matmul(nir_builder *b, nir_intrinsic_instr *intrin)
       mm.matrix_raw_ptr = intrin->src[2].ssa;
 
    mm.has_bias = has_bias;
+   mm.accumulate = !has_bias && cvec_matmul_accumulates(state, intrin);
+
+   if (mm.accumulate) {
+      assert(!has_bias && !nir_intrinsic_saturate(intrin));
+      assert(glsl_get_bit_size(mm.dst.element_type) == 32);
+   }
+
    if (has_bias) {
       mm.bias_interp = nir_intrinsic_bias_interpretation(intrin);
       const unsigned bias_elem_B = cvec_type_size_B(mm.bias_interp);
@@ -771,6 +802,728 @@ lower_cvec_matmul(nir_builder *b, nir_intrinsic_instr *intrin)
    }
 
    emit_matmul_dpas(b, &mm);
+}
+
+struct cvec_fuse_ctx {
+   void *tmp_ctx;
+   nir_function_impl *impl;
+   struct lower_cvec_state *state;
+
+   /* Tracked scalar coopvec temp variables, indexed 0..num_vars - 1. */
+   struct hash_table *var_to_idx;
+   unsigned num_vars;
+   unsigned words;
+   BITSET_WORD *escaped;
+
+   /* Per-block bitsets indexed by block->index (0..impl->num_blocks). */
+   BITSET_WORD *use;
+   BITSET_WORD *def;
+   BITSET_WORD *live_in;
+   BITSET_WORD *live_out;
+
+   /* Reusable scratch state for try_fuse_at(). */
+   BITSET_WORD *invalidated;
+   BITSET_WORD *written;
+   BITSET_WORD *op_vars[2];
+   struct util_dynarray to_delete;
+   struct util_dynarray op_hops[2];
+};
+
+static BITSET_WORD *
+cvec_block_bits(BITSET_WORD *base, const struct cvec_fuse_ctx *ctx,
+                unsigned block_idx)
+{
+   return &base[block_idx * ctx->words];
+}
+
+static int
+cvec_var_index_from_var(const struct cvec_fuse_ctx *ctx,
+                        const nir_variable *var)
+{
+   if (var == NULL)
+      return -1;
+   struct hash_entry *entry = _mesa_hash_table_search(ctx->var_to_idx, var);
+   return entry != NULL ? (int)(uintptr_t)entry->data - 1 : -1;
+}
+
+static int
+cvec_var_index(const struct cvec_fuse_ctx *ctx, const nir_deref_instr *deref)
+{
+   if (deref == NULL || deref->deref_type != nir_deref_type_var)
+      return -1;
+   return cvec_var_index_from_var(ctx, deref->var);
+}
+
+static bool
+is_cvec_iadd(const nir_intrinsic_instr *intrin)
+{
+   return intrin->intrinsic == nir_intrinsic_cvec_binary_op &&
+          nir_intrinsic_alu_op(intrin) == nir_op_iadd;
+}
+
+static bool
+is_cvec_copy(const nir_intrinsic_instr *intrin,
+             nir_deref_instr **dst, nir_deref_instr **src)
+{
+   if (intrin->intrinsic != nir_intrinsic_cvec_copy &&
+       intrin->intrinsic != nir_intrinsic_copy_deref)
+      return false;
+
+   *dst = nir_src_as_deref(intrin->src[0]);
+   *src = nir_src_as_deref(intrin->src[1]);
+   return *dst != NULL && *src != NULL &&
+          glsl_type_is_cvec((*dst)->type) && (*dst)->type == (*src)->type;
+}
+
+static bool
+is_fusable_cvec_matmul(const struct lower_cvec_state *state,
+                       const nir_intrinsic_instr *intrin)
+{
+   if (intrin->intrinsic != nir_intrinsic_cvec_matmul ||
+       nir_intrinsic_saturate(intrin) ||
+       cvec_matmul_accumulates(state, intrin))
+      return false;
+
+   nir_deref_instr *dst = nir_src_as_deref(intrin->src[0]);
+   if (dst == NULL || !glsl_type_is_cvec(dst->type))
+      return false;
+
+   const glsl_type *elem = glsl_get_cvec_element(dst->type);
+   return glsl_type_is_integer(elem) && glsl_get_bit_size(elem) == 32;
+}
+
+static bool
+cvec_intrinsic_writes_dst(const struct lower_cvec_state *state,
+                          const nir_intrinsic_instr *intrin,
+                          bool *full_write)
+{
+   switch (intrin->intrinsic) {
+   case nir_intrinsic_cvec_construct:
+   case nir_intrinsic_cvec_load:
+   case nir_intrinsic_cvec_convert:
+   case nir_intrinsic_cvec_unary_op:
+   case nir_intrinsic_cvec_binary_op:
+   case nir_intrinsic_cvec_scalar_op:
+   case nir_intrinsic_cvec_bitcast:
+   case nir_intrinsic_cvec_copy:
+   case nir_intrinsic_copy_deref:
+   case nir_intrinsic_cvec_matmuladd:
+      *full_write = true;
+      return true;
+   case nir_intrinsic_cvec_matmul:
+      *full_write = !cvec_matmul_accumulates(state, intrin);
+      return true;
+   case nir_intrinsic_cvec_insert:
+      *full_write = false;
+      return true;
+   default:
+      *full_write = false;
+      return false;
+   }
+}
+
+static bool
+cvec_intrinsic_is_read_only(const nir_intrinsic_instr *intrin)
+{
+   return intrin->intrinsic == nir_intrinsic_cvec_store ||
+          intrin->intrinsic == nir_intrinsic_cvec_extract;
+}
+
+static int
+cvec_instr_write_var(const struct cvec_fuse_ctx *ctx, const nir_instr *instr,
+                     bool *full_write)
+{
+   *full_write = false;
+   if (instr->type != nir_instr_type_intrinsic)
+      return -1;
+
+   const nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+   if (!cvec_intrinsic_writes_dst(ctx->state, intrin, full_write))
+      return -1;
+
+   return cvec_var_index(ctx, nir_src_as_deref(intrin->src[0]));
+}
+
+static unsigned
+cvec_intrinsic_first_read_src(const struct cvec_fuse_ctx *ctx,
+                              const nir_intrinsic_instr *intrin)
+{
+   bool full_write = false;
+   bool writes_dst = cvec_intrinsic_writes_dst(ctx->state, intrin, &full_write);
+   return (writes_dst && full_write) ? 1 : 0;
+}
+
+static void
+cvec_instr_mark_reads(const struct cvec_fuse_ctx *ctx, const nir_instr *instr,
+                      BITSET_WORD *dst, const BITSET_WORD *mask_out)
+{
+   if (instr->type != nir_instr_type_intrinsic)
+      return;
+
+   const nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+   unsigned num_srcs = nir_intrinsic_infos[intrin->intrinsic].num_srcs;
+   for (unsigned i = cvec_intrinsic_first_read_src(ctx, intrin); i < num_srcs; i++) {
+      int v = cvec_var_index(ctx, nir_src_as_deref(intrin->src[i]));
+      if (v >= 0 && (mask_out == NULL || !BITSET_TEST(mask_out, v)))
+         BITSET_SET(dst, v);
+   }
+}
+
+static bool
+cvec_instr_reads_any(const struct cvec_fuse_ctx *ctx, const nir_instr *instr,
+                     const BITSET_WORD *vars)
+{
+   if (instr->type != nir_instr_type_intrinsic)
+      return false;
+
+   const nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+   unsigned num_srcs = nir_intrinsic_infos[intrin->intrinsic].num_srcs;
+   for (unsigned i = cvec_intrinsic_first_read_src(ctx, intrin); i < num_srcs; i++) {
+      int v = cvec_var_index(ctx, nir_src_as_deref(intrin->src[i]));
+      if (v >= 0 && BITSET_TEST(vars, v))
+         return true;
+   }
+   return false;
+}
+
+static bool
+cvec_intrinsic_refs_var(const struct cvec_fuse_ctx *ctx,
+                        const nir_intrinsic_instr *intrin, int var_idx)
+{
+   unsigned num_srcs = nir_intrinsic_infos[intrin->intrinsic].num_srcs;
+   for (unsigned i = 0; i < num_srcs; i++) {
+      if (cvec_var_index(ctx, nir_src_as_deref(intrin->src[i])) == var_idx)
+         return true;
+   }
+   return false;
+}
+
+static bool
+cvec_instr_may_alias_deref(const nir_instr *instr, nir_deref_instr *target)
+{
+   if (instr->type != nir_instr_type_intrinsic)
+      return false;
+
+   const nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+   unsigned num_srcs = nir_intrinsic_infos[intrin->intrinsic].num_srcs;
+   for (unsigned i = 0; i < num_srcs; i++) {
+      nir_deref_instr *deref = nir_src_as_deref(intrin->src[i]);
+      if (deref != NULL &&
+          (nir_compare_derefs(deref, target) & nir_derefs_may_alias_bit))
+         return true;
+   }
+   return false;
+}
+
+static bool
+def_dominates_instr(const nir_def *def, const nir_instr *at)
+{
+   const nir_instr *di = nir_def_instr(def);
+   if (di->type == nir_instr_type_load_const || di->block == NULL)
+      return true;
+   if (di->block == at->block)
+      return di->index < at->index;
+   return nir_block_dominates(di->block, at->block);
+}
+
+static bool
+valid_accum_deref(const nir_deref_instr *deref)
+{
+   if (deref == NULL || !glsl_type_is_cvec(deref->type))
+      return false;
+
+   const glsl_type *elem = glsl_get_cvec_element(deref->type);
+   if (!glsl_type_is_integer(elem) || glsl_get_bit_size(elem) != 32)
+      return false;
+
+   if (!nir_deref_mode_is_one_of(deref, nir_var_function_temp |
+                                        nir_var_shader_temp))
+      return false;
+
+   for (const nir_deref_instr *d = deref; d != NULL;
+        d = nir_deref_instr_parent(d)) {
+      if (d->deref_type == nir_deref_type_var)
+         return true;
+      if (d->deref_type != nir_deref_type_struct &&
+          d->deref_type != nir_deref_type_array)
+         return false;
+   }
+   return false;
+}
+
+static bool
+deref_rebuildable_before(nir_deref_instr *deref, const nir_instr *at)
+{
+   for (nir_deref_instr *d = deref; d != NULL; d = nir_deref_instr_parent(d)) {
+      if (d->deref_type == nir_deref_type_array &&
+          !nir_src_is_const(d->arr.index) &&
+          !def_dominates_instr(d->arr.index.ssa, at))
+         return false;
+   }
+   return true;
+}
+
+static nir_deref_instr *
+clone_deref_before(nir_builder *b, nir_deref_instr *deref, void *tmp_ctx)
+{
+   nir_deref_path path;
+   nir_deref_path_init(&path, deref, tmp_ctx);
+
+   assert(path.path[0]->deref_type == nir_deref_type_var);
+   nir_deref_instr *dst = nir_build_deref_var(b, path.path[0]->var);
+   for (unsigned i = 1; path.path[i] != NULL; i++) {
+      nir_deref_instr *step = path.path[i];
+      if (step->deref_type == nir_deref_type_struct) {
+         dst = nir_build_deref_struct(b, dst, step->strct.index);
+      } else {
+         assert(step->deref_type == nir_deref_type_array);
+         nir_def *idx = nir_src_is_const(step->arr.index) ?
+            nir_imm_intN_t(b, nir_src_as_uint(step->arr.index),
+                           step->arr.index.ssa->bit_size) :
+            step->arr.index.ssa;
+         dst = nir_build_deref_array(b, dst, idx);
+      }
+   }
+
+   return dst;
+}
+
+static bool
+cvec_compute_liveness(struct cvec_fuse_ctx *ctx)
+{
+   nir_function_impl *impl = ctx->impl;
+   ctx->var_to_idx = _mesa_pointer_hash_table_create(ctx->tmp_ctx);
+
+   nir_foreach_function_temp_variable(var, impl) {
+      if (glsl_type_is_cvec(var->type)) {
+         _mesa_hash_table_insert(ctx->var_to_idx, var,
+                                 (void *)(uintptr_t)(++ctx->num_vars));
+      }
+   }
+   nir_foreach_variable_with_modes(var, impl->function->shader,
+                                   nir_var_shader_temp) {
+      if (glsl_type_is_cvec(var->type)) {
+         _mesa_hash_table_insert(ctx->var_to_idx, var,
+                                 (void *)(uintptr_t)(++ctx->num_vars));
+      }
+   }
+
+   if (ctx->num_vars == 0)
+      return false;
+
+   const unsigned words = BITSET_WORDS(ctx->num_vars);
+   const unsigned num_blocks = impl->num_blocks + 1; /* include end_block */
+   ctx->words = words;
+   ctx->escaped = rzalloc_array(ctx->tmp_ctx, BITSET_WORD, words);
+   ctx->use = rzalloc_array(ctx->tmp_ctx, BITSET_WORD, num_blocks * words);
+   ctx->def = rzalloc_array(ctx->tmp_ctx, BITSET_WORD, num_blocks * words);
+   ctx->live_in = rzalloc_array(ctx->tmp_ctx, BITSET_WORD, num_blocks * words);
+   ctx->live_out = rzalloc_array(ctx->tmp_ctx, BITSET_WORD, num_blocks * words);
+   ctx->invalidated = ralloc_array(ctx->tmp_ctx, BITSET_WORD, words);
+   ctx->written = ralloc_array(ctx->tmp_ctx, BITSET_WORD, words);
+   ctx->op_vars[0] = ralloc_array(ctx->tmp_ctx, BITSET_WORD, words);
+   ctx->op_vars[1] = ralloc_array(ctx->tmp_ctx, BITSET_WORD, words);
+   util_dynarray_init(&ctx->to_delete, ctx->tmp_ctx);
+   util_dynarray_init(&ctx->op_hops[0], ctx->tmp_ctx);
+   util_dynarray_init(&ctx->op_hops[1], ctx->tmp_ctx);
+
+   /* Single forward pass: reject calls, detect escaped temp derefs, and
+    * compute per-block upward-exposed reads (use) and complete overwrites (def).
+    */
+   nir_foreach_block(block, impl) {
+      BITSET_WORD *use_b = cvec_block_bits(ctx->use, ctx, block->index);
+      BITSET_WORD *def_b = cvec_block_bits(ctx->def, ctx, block->index);
+
+      nir_foreach_instr(instr, block) {
+         if (instr->type == nir_instr_type_call ||
+             instr->type == nir_instr_type_cmat_call)
+            return false;
+
+         if (instr->type == nir_instr_type_deref) {
+            nir_deref_instr *deref = nir_instr_as_deref(instr);
+            if (deref->deref_type == nir_deref_type_var) {
+               int idx = cvec_var_index_from_var(ctx, deref->var);
+               if (idx >= 0) {
+                  nir_foreach_use_including_if(use_src, &deref->def) {
+                     if (nir_src_is_if(use_src) ||
+                         nir_src_use_instr(use_src)->type !=
+                         nir_instr_type_intrinsic) {
+                        BITSET_SET(ctx->escaped, idx);
+                        break;
+                     }
+                  }
+               }
+            } else if (nir_deref_mode_may_be(deref, nir_var_function_temp |
+                                                    nir_var_shader_temp)) {
+               nir_variable *var = nir_deref_instr_get_variable(deref);
+               if (var == NULL)
+                  return false;
+               int idx = cvec_var_index_from_var(ctx, var);
+               if (idx >= 0)
+                  BITSET_SET(ctx->escaped, idx);
+            }
+            continue;
+         }
+
+         cvec_instr_mark_reads(ctx, instr, use_b, def_b);
+         bool full_write = false;
+         int w = cvec_instr_write_var(ctx, instr, &full_write);
+         if (w >= 0 && full_write)
+            BITSET_SET(def_b, w);
+      }
+   }
+
+   if (!impl->function->is_entrypoint) {
+      BITSET_WORD *end_in = cvec_block_bits(ctx->live_in, ctx,
+                                            impl->end_block->index);
+      nir_foreach_variable_with_modes(var, impl->function->shader,
+                                      nir_var_shader_temp) {
+         int idx = cvec_var_index_from_var(ctx, var);
+         if (idx >= 0)
+            BITSET_SET(end_in, idx);
+      }
+   }
+
+   /* Standard backward dataflow worklist for live_in / live_out. */
+   nir_block_worklist worklist;
+   nir_block_worklist_init(&worklist, impl->num_blocks, ctx->tmp_ctx);
+   nir_foreach_block(block, impl)
+      nir_block_worklist_push_head(&worklist, block);
+
+   while (!nir_block_worklist_is_empty(&worklist)) {
+      nir_block *block = nir_block_worklist_pop_head(&worklist);
+      BITSET_WORD *out_b = cvec_block_bits(ctx->live_out, ctx, block->index);
+      BITSET_WORD *in_b = cvec_block_bits(ctx->live_in, ctx, block->index);
+      const BITSET_WORD *use_b = cvec_block_bits(ctx->use, ctx, block->index);
+      const BITSET_WORD *def_b = cvec_block_bits(ctx->def, ctx, block->index);
+
+      memset(out_b, 0, words * sizeof(BITSET_WORD));
+      for (unsigned i = 0; i < 2; i++) {
+         if (block->successors[i] != NULL) {
+            const BITSET_WORD *succ_in =
+               cvec_block_bits(ctx->live_in, ctx, block->successors[i]->index);
+            for (unsigned w = 0; w < words; w++)
+               out_b[w] |= succ_in[w];
+         }
+      }
+
+      bool changed = false;
+      for (unsigned w = 0; w < words; w++) {
+         BITSET_WORD next = use_b[w] | (out_b[w] & ~def_b[w]);
+         if (next != in_b[w]) {
+            in_b[w] = next;
+            changed = true;
+         }
+      }
+
+      if (changed) {
+         nir_foreach_pred(pred, block)
+            nir_block_worklist_push_tail(&worklist, pred);
+      }
+   }
+
+   return true;
+}
+
+static nir_intrinsic_instr *
+find_prev_writer(const struct cvec_fuse_ctx *ctx, nir_instr *before,
+                 int var_idx)
+{
+   for (nir_instr *p = nir_instr_prev(before); p != NULL; p = nir_instr_prev(p)) {
+      if (p->type != nir_instr_type_intrinsic)
+         continue;
+
+      nir_intrinsic_instr *pi = nir_instr_as_intrinsic(p);
+      bool full_write = false;
+      bool writes_dst = cvec_intrinsic_writes_dst(ctx->state, pi, &full_write);
+      if (writes_dst && cvec_var_index(ctx, nir_src_as_deref(pi->src[0])) == var_idx)
+         return full_write ? pi : NULL;
+
+      if (!writes_dst && !cvec_intrinsic_is_read_only(pi) &&
+          cvec_intrinsic_refs_var(ctx, pi, var_idx))
+         return NULL;
+   }
+   return NULL;
+}
+
+enum cvec_op_origin {
+   CVEC_ORIGIN_NONE,
+   CVEC_ORIGIN_ACCUM,
+   CVEC_ORIGIN_MATMUL,
+};
+
+struct cvec_traced_operand {
+   enum cvec_op_origin kind;
+   nir_instr *origin;
+   struct util_dynarray *hops;
+   BITSET_WORD *vars;
+};
+
+static void
+trace_add_operand(const struct cvec_fuse_ctx *ctx, nir_intrinsic_instr *add,
+                  nir_deref_instr *start_deref, nir_deref_instr *acc_write,
+                  const BITSET_WORD *live, struct cvec_traced_operand *out)
+{
+   out->kind = CVEC_ORIGIN_NONE;
+   out->origin = NULL;
+   util_dynarray_clear(out->hops);
+   memset(out->vars, 0, ctx->words * sizeof(BITSET_WORD));
+
+   if (start_deref == NULL)
+      return;
+
+   if (nir_compare_derefs(start_deref, acc_write) & nir_derefs_equal_bit) {
+      out->kind = CVEC_ORIGIN_ACCUM;
+      out->origin = &add->instr;
+      return;
+   }
+
+   nir_deref_instr *cur_deref = start_deref;
+   nir_instr *cur_instr = &add->instr;
+
+   while (true) {
+      int v = cvec_var_index(ctx, cur_deref);
+      if (v < 0 || BITSET_TEST(ctx->escaped, v) || BITSET_TEST(live, v) ||
+          (nir_compare_derefs(cur_deref, acc_write) & nir_derefs_may_alias_bit))
+         return;
+
+      nir_intrinsic_instr *writer = find_prev_writer(ctx, cur_instr, v);
+      if (writer == NULL)
+         return;
+
+      BITSET_SET(out->vars, v);
+
+      if (is_fusable_cvec_matmul(ctx->state, writer)) {
+         out->kind = CVEC_ORIGIN_MATMUL;
+         out->origin = &writer->instr;
+         return;
+      }
+
+      nir_deref_instr *copy_dst, *copy_src;
+      if (!is_cvec_copy(writer, &copy_dst, &copy_src))
+         return;
+
+      util_dynarray_append(out->hops, &writer->instr);
+
+      if (nir_compare_derefs(copy_src, acc_write) & nir_derefs_equal_bit) {
+         out->kind = CVEC_ORIGIN_ACCUM;
+         out->origin = &writer->instr;
+         return;
+      }
+
+      cur_deref = copy_src;
+      cur_instr = &writer->instr;
+   }
+}
+
+static bool
+dynarray_contains_instr(const struct util_dynarray *arr, const nir_instr *instr)
+{
+   util_dynarray_foreach(arr, nir_instr *, elem) {
+      if (*elem == instr)
+         return true;
+   }
+   return false;
+}
+
+static bool
+try_fuse_at(struct cvec_fuse_ctx *ctx, nir_instr *end_instr,
+            const BITSET_WORD *live)
+{
+   if (end_instr->type != nir_instr_type_intrinsic)
+      return false;
+
+   nir_intrinsic_instr *end_intrin = nir_instr_as_intrinsic(end_instr);
+   nir_deref_instr *acc_write = NULL;
+   nir_intrinsic_instr *add = NULL;
+
+   struct util_dynarray *to_delete = &ctx->to_delete;
+   util_dynarray_clear(to_delete);
+   BITSET_WORD *invalidated = ctx->invalidated;
+   memset(invalidated, 0, ctx->words * sizeof(BITSET_WORD));
+
+   nir_deref_instr *copy_src = NULL;
+   if (is_cvec_copy(end_intrin, &acc_write, &copy_src)) {
+      if (!valid_accum_deref(acc_write))
+         return false;
+
+      util_dynarray_append(to_delete, end_instr);
+
+      nir_deref_instr *cur_deref = copy_src;
+      nir_instr *cur_instr = end_instr;
+      while (true) {
+         int v = cvec_var_index(ctx, cur_deref);
+         if (v < 0 || BITSET_TEST(ctx->escaped, v) || BITSET_TEST(live, v) ||
+             (nir_compare_derefs(cur_deref, acc_write) & nir_derefs_may_alias_bit))
+            return false;
+
+         nir_intrinsic_instr *writer = find_prev_writer(ctx, cur_instr, v);
+         if (writer == NULL)
+            return false;
+
+         BITSET_SET(invalidated, v);
+         util_dynarray_append(to_delete, &writer->instr);
+
+         if (is_cvec_iadd(writer)) {
+            add = writer;
+            break;
+         }
+
+         nir_deref_instr *hop_dst, *hop_src;
+         if (!is_cvec_copy(writer, &hop_dst, &hop_src))
+            return false;
+
+         cur_deref = hop_src;
+         cur_instr = &writer->instr;
+      }
+   } else if (is_cvec_iadd(end_intrin)) {
+      acc_write = nir_src_as_deref(end_intrin->src[0]);
+      if (!valid_accum_deref(acc_write))
+         return false;
+      add = end_intrin;
+      util_dynarray_append(to_delete, end_instr);
+   } else {
+      return false;
+   }
+
+   struct cvec_traced_operand ops[2] = {
+      { .hops = &ctx->op_hops[0], .vars = ctx->op_vars[0] },
+      { .hops = &ctx->op_hops[1], .vars = ctx->op_vars[1] },
+   };
+   for (unsigned i = 0; i < 2; i++) {
+      trace_add_operand(ctx, add, nir_src_as_deref(add->src[1 + i]),
+                        acc_write, live, &ops[i]);
+   }
+
+   unsigned mm_idx;
+   if (ops[0].kind == CVEC_ORIGIN_MATMUL && ops[1].kind == CVEC_ORIGIN_ACCUM)
+      mm_idx = 0;
+   else if (ops[1].kind == CVEC_ORIGIN_MATMUL && ops[0].kind == CVEC_ORIGIN_ACCUM)
+      mm_idx = 1;
+   else
+      return false;
+
+   struct cvec_traced_operand *mm_op = &ops[mm_idx];
+   struct cvec_traced_operand *acc_op = &ops[1 - mm_idx];
+   nir_intrinsic_instr *matmul = nir_instr_as_intrinsic(mm_op->origin);
+   nir_deref_instr *matmul_dst = nir_src_as_deref(matmul->src[0]);
+   nir_deref_instr *matmul_input = nir_src_as_deref(matmul->src[1]);
+
+   if (matmul_dst->type != acc_write->type ||
+       (nir_compare_derefs(matmul_input, acc_write) & nir_derefs_may_alias_bit) ||
+       !deref_rebuildable_before(acc_write, &matmul->instr))
+      return false;
+
+   for (unsigned w = 0; w < ctx->words; w++)
+      invalidated[w] |= mm_op->vars[w] | acc_op->vars[w];
+
+   int acc_var = cvec_var_index(ctx, acc_write);
+   if (acc_var >= 0 && BITSET_TEST(invalidated, acc_var))
+      return false;
+
+   util_dynarray_foreach(mm_op->hops, nir_instr *, hop)
+      util_dynarray_append(to_delete, *hop);
+   util_dynarray_foreach(acc_op->hops, nir_instr *, hop)
+      util_dynarray_append(to_delete, *hop);
+
+   /* Verify no intervening instruction between the earliest read/write and
+    * end_instr aliases the accumulator or observes an invalidated temporary.
+    */
+   nir_instr *first_instr = matmul->instr.index < acc_op->origin->index ?
+      &matmul->instr : acc_op->origin;
+   BITSET_WORD *written = ctx->written;
+   memset(written, 0, ctx->words * sizeof(BITSET_WORD));
+
+   for (nir_instr *cur = first_instr; cur != NULL; cur = nir_instr_next(cur)) {
+      if (cur == &matmul->instr) {
+         int in_var = cvec_var_index(ctx, matmul_input);
+         if (in_var >= 0 && BITSET_TEST(written, in_var))
+            return false;
+         int dst_var = cvec_var_index(ctx, matmul_dst);
+         assert(dst_var >= 0);
+         BITSET_SET(written, dst_var);
+      } else if (dynarray_contains_instr(to_delete, cur)) {
+         nir_intrinsic_instr *ci = nir_instr_as_intrinsic(cur);
+         int dst_var = cvec_var_index(ctx, nir_src_as_deref(ci->src[0]));
+         if (dst_var >= 0 && BITSET_TEST(invalidated, dst_var))
+            BITSET_SET(written, dst_var);
+      } else {
+         if (cvec_instr_may_alias_deref(cur, acc_write) ||
+             cvec_instr_reads_any(ctx, cur, written))
+            return false;
+         bool full_write = false;
+         int w = cvec_instr_write_var(ctx, cur, &full_write);
+         if (w >= 0 && full_write)
+            BITSET_CLEAR(written, w);
+      }
+
+      if (cur == end_instr)
+         break;
+   }
+
+   nir_builder b = nir_builder_at(nir_before_instr(&matmul->instr));
+   nir_deref_instr *new_acc = clone_deref_before(&b, acc_write, ctx->tmp_ctx);
+   nir_src_rewrite(&matmul->src[0], &new_acc->def);
+   _mesa_set_add(ctx->state->matmul_accumulate, matmul);
+
+   util_dynarray_foreach(to_delete, nir_instr *, r)
+      nir_instr_remove(*r);
+
+   return true;
+}
+
+static bool
+fuse_direct_matmul_accumulate(nir_function_impl *impl,
+                              struct lower_cvec_state *state)
+{
+   nir_metadata_require(impl, nir_metadata_dominance |
+                              nir_metadata_block_index |
+                              nir_metadata_instr_index);
+
+   void *tmp_ctx = ralloc_context(NULL);
+   struct cvec_fuse_ctx ctx = {
+      .tmp_ctx = tmp_ctx,
+      .impl = impl,
+      .state = state,
+   };
+
+   if (!cvec_compute_liveness(&ctx)) {
+      ralloc_free(tmp_ctx);
+      return nir_no_progress(impl);
+   }
+
+   BITSET_WORD *live = ralloc_array(tmp_ctx, BITSET_WORD, ctx.words);
+   bool progress = false;
+
+   nir_foreach_block(block, impl) {
+      memcpy(live, cvec_block_bits(ctx.live_out, &ctx, block->index),
+             ctx.words * sizeof(BITSET_WORD));
+
+      nir_instr *instr = nir_block_last_instr(block);
+      while (instr != NULL) {
+         nir_instr *after = nir_instr_next(instr);
+         if (try_fuse_at(&ctx, instr, live)) {
+            progress = true;
+            /* Deleting the fused chain leaves live unchanged right before
+             * after because every invalidated temporary was already dead.
+             */
+            instr = after != NULL ? nir_instr_prev(after) :
+                                    nir_block_last_instr(block);
+            continue;
+         }
+
+         bool full_write = false;
+         int w = cvec_instr_write_var(&ctx, instr, &full_write);
+         if (w >= 0 && full_write)
+            BITSET_CLEAR(live, w);
+         cvec_instr_mark_reads(&ctx, instr, live, NULL);
+
+         instr = nir_instr_prev(instr);
+      }
+   }
+
+   ralloc_free(tmp_ctx);
+   return nir_progress(progress, impl, nir_metadata_control_flow);
 }
 
 static bool
@@ -800,16 +1553,20 @@ lower_cvec_filter(const nir_instr *instr, const void *data)
 static nir_def *
 lower_cvec_instr(nir_builder *b, nir_instr *instr, void *data)
 {
+   const struct lower_cvec_state *state = data;
    nir_intrinsic_instr *intrin = nir_instr_as_intrinsic(instr);
+
    switch (intrin->intrinsic) {
    case nir_intrinsic_cvec_load:
    case nir_intrinsic_cvec_store:
-      lower_cvec_load_store(b, intrin);
+      lower_cvec_load_store(b, intrin, state);
       break;
+
    case nir_intrinsic_cvec_matmul:
    case nir_intrinsic_cvec_matmuladd:
-      lower_cvec_matmul(b, intrin);
+      lower_cvec_matmul(b, intrin, state);
       break;
+
    default:
       UNREACHABLE("invalid cooperative-vector intrinsic");
    }
@@ -1021,7 +1778,15 @@ lower_cvec_to_arrays(nir_shader *shader)
 bool
 intel_nir_lower_cvec(nir_shader *shader)
 {
+   void *mem_ctx = ralloc_context(NULL);
+   struct lower_cvec_state state = {
+      .matmul_accumulate = _mesa_pointer_set_create(mem_ctx),
+   };
+
    bool progress = false;
+   nir_foreach_function_impl(impl, shader)
+      progress |= fuse_direct_matmul_accumulate(impl, &state);
+
    if (shader->info.has_cooperative_vector) {
       progress |= lower_cvec_to_arrays(shader);
       progress |= nir_opt_deref(shader);
@@ -1034,7 +1799,8 @@ intel_nir_lower_cvec(nir_shader *shader)
    nir_divergence_analysis(shader);
 
    progress |= nir_shader_lower_instructions(
-      shader, lower_cvec_filter, lower_cvec_instr, NULL);
+      shader, lower_cvec_filter, lower_cvec_instr, &state);
 
+   ralloc_free(mem_ctx);
    return progress;
 }
