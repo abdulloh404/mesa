@@ -31,6 +31,8 @@ struct kk_oq_state {
    unsigned queries;
 };
 
+struct kk_device;
+
 struct kk_query_pool {
    struct vk_query_pool vk;
 
@@ -50,5 +52,9 @@ VK_DEFINE_NONDISP_HANDLE_CASTS(kk_query_pool, vk.base, VkQueryPool,
                                VK_OBJECT_TYPE_QUERY_POOL)
 
 uint16_t *kk_pool_index_ptr(const struct kk_query_pool *pool);
+
+uint64_t kk_query_report_addr(struct kk_device *dev, struct kk_query_pool *pool,
+                              uint32_t query);
+uint64_t kk_query_available_addr(struct kk_query_pool *pool, uint32_t query);
 
 #endif /* KK_QUERY_POOL_H */
