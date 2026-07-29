@@ -20,17 +20,20 @@
 #include "vk_standard_sample_locations.h"
 
 #include "nv_push_cl902d.h"
+#include "nv_push_cl906f.h"
 #include "nv_push_cl9097.h"
 #include "nv_push_cl9297.h"
 #include "nv_push_cl90b5.h"
 #include "nv_push_cl90c0.h"
 #include "nv_push_cla097.h"
+#include "nv_push_cla040.h"
 #include "nv_push_clb097.h"
 #include "nv_push_clb197.h"
 #include "nv_push_clc197.h"
 #include "nv_push_clc397.h"
 #include "nv_push_clc597.h"
 #include "nv_push_clc797.h"
+#include "nv_push_clc86f.h"
 #include "nv_push_clcb97.h"
 #include "nv_push_clcd97.h"
 #include "clc7c0.h"
@@ -5937,12 +5940,14 @@ nvk_CmdEndTransformFeedback2EXT(VkCommandBuffer commandBuffer,
 }
 
 static void
-nvk_cmd_begin_cond_render_copy_engine(struct nvk_cmd_buffer *cmd,
-                                      const VkConditionalRenderingBeginInfo2EXT *pConditionalRenderingBegin)
+nvk_cmd_begin_cond_render_copy(struct nvk_cmd_buffer *cmd,
+                               const VkConditionalRenderingBeginInfo2EXT *pConditionalRenderingBegin)
 {
    const uint64_t addr = pConditionalRenderingBegin->addressRange.address;
    bool inverted = pConditionalRenderingBegin->flags &
       VK_CONDITIONAL_RENDERING_INVERTED_BIT_EXT;
+
+   uint8_t subc = nvk_cmd_buffer_last_subchannel(cmd);
 
    /* From the Vulkan 1.3.280 spec:
     *
@@ -5964,38 +5969,90 @@ nvk_cmd_begin_cond_render_copy_engine(struct nvk_cmd_buffer *cmd,
       /* Zero-initialize the beginning of the buffer. As an invariant, the bytes
        * for operand B and the upper half of operand A are always zero.
        */
-      assert(cmd->cond_render_mem->mem->size_B > 32);
-      memset(cmd->cond_render_mem->mem->map, 0x00, 32);
+      assert(cmd->cond_render_mem->mem->size_B > 36);
+      memset(cmd->cond_render_mem->mem->map, 0x00, 36);
+
+      /* Reset semaphore value and ensure it's visible */
+      cmd->cond_render_semaphore_value = 0;
+      const uint64_t semaphore_addr = cmd->cond_render_mem->mem->va->addr + 32;
+      struct nv_push *p = nvk_cmd_buffer_push(cmd, 10);
+      __push_mthd(p, subc, NV906F_SEMAPHOREA);
+      P_NV906F_SEMAPHOREA(p, semaphore_addr >> 32);
+      P_NV906F_SEMAPHOREB(p, (semaphore_addr & UINT32_MAX) >> 2);
+      P_NV906F_SEMAPHOREC(p, 0);
+      P_NV906F_SEMAPHORED(p, {
+         .operation = OPERATION_RELEASE,
+         .release_size = RELEASE_SIZE_4BYTE,
+         .release_wfi = RELEASE_WFI_DIS,
+      });
+      __push_mthd(p, subc, NV906F_SEMAPHOREA);
+      P_NV906F_SEMAPHOREA(p, semaphore_addr >> 32);
+      P_NV906F_SEMAPHOREB(p, (semaphore_addr & UINT32_MAX) >> 2);
+      P_NV906F_SEMAPHOREC(p, 0);
+      P_NV906F_SEMAPHORED(p, {
+         .operation = OPERATION_ACQUIRE,
+         .acquire_switch = ACQUIRE_SWITCH_ENABLED,
+         .release_size = RELEASE_SIZE_4BYTE,
+      });
    }
    const uint64_t tmp_addr = cmd->cond_render_mem->mem->va->addr;
 
    /* Frustratingly, the u64s are not packed together */
    const uint64_t operand_a_addr = tmp_addr + 0;
+   const uint64_t semaphore_addr = tmp_addr + 32;
 
-   struct nv_push *p = nvk_cmd_buffer_push(cmd, 15);
+   /* Copy value into operand A with I2M */
+   const uint32_t cond_render_semaphore_wait_value =
+      ++cmd->cond_render_semaphore_value;
 
-   /* Copy value into operand A */
-   P_MTHD(p, NV90B5, OFFSET_IN_UPPER);
-   P_NV90B5_OFFSET_IN_UPPER(p, addr >> 32);
-   P_NV90B5_OFFSET_IN_LOWER(p, addr & 0xffffffff);
-   P_NV90B5_OFFSET_OUT_UPPER(p, operand_a_addr >> 32);
-   P_NV90B5_OFFSET_OUT_LOWER(p, operand_a_addr & 0xffffffff);
-   P_NV90B5_PITCH_IN(p, 1);
-   P_NV90B5_PITCH_OUT(p, 1);
-   P_NV90B5_LINE_LENGTH_IN(p, 4);
-   P_NV90B5_LINE_COUNT(p, 1);
+   if (subc != SUBC_NV90C0 && subc != SUBC_NV9097)
+      subc = SUBC_NV9097;
 
-   P_IMMD(p, NV90B5, LAUNCH_DMA, {
-      .data_transfer_type = DATA_TRANSFER_TYPE_PIPELINED,
-      .multi_line_enable = MULTI_LINE_ENABLE_FALSE,
-      .flush_enable = FLUSH_ENABLE_TRUE,
-      .src_memory_layout = SRC_MEMORY_LAYOUT_PITCH,
+   /* Queue a I2M transfer with semaphore release */
+   struct nv_push *p = nvk_cmd_buffer_push(cmd, 11);
+   __push_mthd(p, subc, NVA040_SET_I2M_SEMAPHORE_A);
+   P_NVA040_SET_I2M_SEMAPHORE_A(p, semaphore_addr >> 32);
+   P_NVA040_SET_I2M_SEMAPHORE_B(p, semaphore_addr & UINT32_MAX);
+   P_NVA040_SET_I2M_SEMAPHORE_C(p, 1);
+
+   __push_mthd(p, subc, NVA040_LINE_LENGTH_IN);
+   P_NVA040_LINE_LENGTH_IN(p, 4);
+   P_NVA040_LINE_COUNT(p, 1);
+   P_NVA040_OFFSET_OUT_UPPER(p, operand_a_addr >> 32);
+   P_NVA040_OFFSET_OUT(p, operand_a_addr & 0xffffffff);
+   __push_1inc(p, subc, NVA040_LAUNCH_DMA);
+   P_NVA040_LAUNCH_DMA(p, {
       .dst_memory_layout = DST_MEMORY_LAYOUT_PITCH,
-      .remap_enable = REMAP_ENABLE_FALSE,
+      .completion_type = COMPLETION_TYPE_RELEASE_SEMAPHORE,
+      .semaphore_struct_size = SEMAPHORE_STRUCT_SIZE_ONE_WORD,
+      .reduction_enable = REDUCTION_ENABLE_TRUE,
+      .reduction_op = REDUCTION_OP_RED_ADD,
+      .reduction_format = REDUCTION_FORMAT_UNSIGNED_32,
+      .sysmembar_disable = SYSMEMBAR_DISABLE_FALSE,
+   });
+   nv_push_update_count(p, 1);
+   nvk_cmd_buffer_push_indirect(cmd, addr, 4);
+
+   /* Ensure that the I2M transfer complete with a semaphore acquire.
+    * Normally, we do not need to wait if we know that the transfer will be
+    * used on the same subchannel, however in case of conditional rendering
+    * we can end up setting things on 3D and directly after that dispatch a
+    * shader on Compute without the I2M transfer being visible.
+    */
+   p = nvk_cmd_buffer_push(cmd, 5);
+   __push_mthd(p, subc, NV906F_SEMAPHOREA);
+   P_NV906F_SEMAPHOREA(p, semaphore_addr >> 32);
+   P_NV906F_SEMAPHOREB(p, (semaphore_addr & UINT32_MAX) >> 2);
+   P_NV906F_SEMAPHOREC(p, cond_render_semaphore_wait_value);
+   P_NV906F_SEMAPHORED(p, {
+      .operation = OPERATION_ACQUIRE,
+      .acquire_switch = ACQUIRE_SWITCH_ENABLED,
+      .release_size = RELEASE_SIZE_4BYTE,
    });
 
    /* Compare the operands */
-   if (nvk_cmd_buffer_last_subchannel(cmd) == SUBC_NV9097) {
+   p = nvk_cmd_buffer_push(cmd, 4);
+   if (subc == SUBC_NV9097) {
       P_MTHD(p, NV9097, SET_GLOBAL_RENDER_ENABLE_A);
       P_NV9097_SET_GLOBAL_RENDER_ENABLE_A(p, tmp_addr >> 32);
       P_NV9097_SET_GLOBAL_RENDER_ENABLE_B(p, tmp_addr & 0xfffffff0);
@@ -6075,7 +6132,7 @@ nvk_CmdBeginConditionalRendering2EXT(VkCommandBuffer commandBuffer,
    if (pdev->info.cls_eng3d >= TURING_A) {
       nvk_cmd_begin_cond_render_mme(cmd, pConditionalRenderingBegin);
    } else {
-      nvk_cmd_begin_cond_render_copy_engine(cmd, pConditionalRenderingBegin);
+      nvk_cmd_begin_cond_render_copy(cmd, pConditionalRenderingBegin);
    }
 }
 

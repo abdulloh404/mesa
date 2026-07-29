@@ -128,6 +128,7 @@ nvk_reset_cmd_buffer(struct vk_command_buffer *vk_cmd_buffer,
    cmd->push_mem_limit = NULL;
    cmd->push = (struct nv_push) {0};
    cmd->cond_render_mem = NULL;
+   cmd->cond_render_semaphore_value = 0;
 
    util_dynarray_clear(&cmd->pushes);
    util_dynarray_clear(&cmd->copy_memory_indirect_temps);
